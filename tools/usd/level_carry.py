@@ -490,6 +490,108 @@ if _ui:
 if EXTRA:
     lines += ['add_existing_resource_with_chunks "%s" 1%s' % (n, CHUNKS) for n in EXTRA]
 
+# WHAT A CARRIED PARTITION NEEDS BESIDE IT, IN ITS OWN BUNDLE.
+#
+# The sky read flat blue for days with every byte of its data shipped and correct. The runtime
+# probe said why: the visual environment was live -- priority 6000, sky on, carrying the brightness
+# and sun size straight out of ve_mp_001_bazaar -- and all eight of its texture references, plus
+# the colour-grading one, resolved to nil. Scalars bound, textures did not. That is exactly the
+# picture on screen: the sun drew, the fog drew, the dome did not.
+#
+# They resolved to nil because of WHERE they shipped, not whether. The recipe drops a carry line
+# whenever the emitter also names that partition, on the rule that the emitter is authoritative for
+# anything it emits. That is right for a mesh the emitter EDITS and wrong here: it moved all eight
+# textures out of the level's own bundle into the emitter's, which the client loads afterwards. By
+# the time the VE bound its references, none of them existed yet.
+#
+# So the carry now states what each partition it ships references. A referenced partition has to
+# stay in the same bundle and IN FRONT of the partition naming it -- the same bundle-order rule
+# every other resource here already follows. /tmp/carry_refs.json lets the recipe keep that true
+# across the de-dup instead of silently breaking it.
+_refs_of = {}
+
+for _g, _n in sorted(names.items(), key=lambda kv: kv[1] or ''):
+    _doc = _dump_for(_g)
+
+    if not _doc or not _n:
+        continue
+
+    _r = set()
+    refs(_doc.get('Instances') or {}, _r)
+    _needs = sorted({names[_x] for _x in _r if _x in names and _x != _g and names[_x]})
+
+    if _needs:
+        _refs_of[_n] = _needs
+
+json.dump(_refs_of, open('/tmp/carry_refs.json', 'w'), indent=1)
+
+# WHICH OF THOSE MAY SHIP LATE, AND WHICH MAY NOT.
+#
+# Pulling a referenced partition INTO the level's bundle is the wrong half of the fix: the level
+# bundle would not take the sky's nine textures and their chunks, and the server died writing
+# through a negative size at the same instruction every run. The other half works because the two
+# kinds of carried partition are not alike, and the build log says which is which:
+#
+#   Added resource (levels/mp_001/lighting/enlighten_mp_001)   <- resource-backed
+#   Could not find resource (levels/mp_001/lighting/ve_mp_001_bazaar)  <- EBX only
+#
+# A resource-backed partition has a payload the engine reads BY NAME while registering the level,
+# before any entity exists, so it has to be in the level's own bundle -- that is what put Enlighten
+# there and what killed the client at "Init render modules" when it was not. A pure-EBX partition
+# is just data an entity reads when the entity is created, which happens after every bundle has
+# loaded. So the visual environment can ship at the END of the emitter's bundle, after the very
+# textures it references, and bind them.
+_rb = source_bundle()
+_res_names = bundle_resources(_rb) if _rb and _rb != '0' else {}
+_late = sorted(_n for _n in _refs_of if _n.lower() not in _res_names)
+open('/tmp/carry_late.txt' if os.environ.get('CARRY_LATE_REFERRERS') == '1'
+     else '/tmp/carry_late.candidates.txt', 'w').write('\n'.join(_late) + ('\n' if _late else ''))
+print('carry     %d EBX-only referencing partition(s) may ship after their references: %s'
+      % (len(_late), ', '.join(_n.rsplit('/', 1)[-1] for _n in _late) or '-'))
+
+
+print('carry     %d carried partition(s) reference %d other(s) that must ship beside them'
+      % (len(_refs_of), len({_x for _v in _refs_of.values() for _x in _v})))
+
+# A partition AFTER everything it references. _ship_named_partitions sorts by name, which put the
+# visual environment ahead of six of its own textures purely because "lighting" sorts before "sky".
+# A partition AFTER everything it references. _ship_named_partitions sorts by name, which put the
+# visual environment ahead of six of its own textures purely because "lighting" sorts before "sky",
+# and the engine then bound nine null references. VERIFIED: with this ordering (and the recipe
+# keeping those textures in the VE's own bundle) the probe stops reporting "reference did not
+# resolve" on a build that loads and joins. CARRY_ORDER_REFS=0 restores the old name order.
+if os.environ.get('CARRY_ORDER_REFS', '1') == '1':
+  _raw = [_l for _l in lines if _l.startswith('add_raw_partition ')]
+  _rest = [_l for _l in lines if not _l.startswith('add_raw_partition ')]
+  _by_name, _ordered, _placed = {}, [], set()
+
+  for _l in _raw:
+      _m = re.match(r'add_raw_partition\s+"([^"]+)"', _l)
+
+      if _m:
+          _by_name[_m.group(1)] = _l
+
+
+  def _emit_after_deps(name, stack=()):
+      """Place `name` once, after everything it references. Cycles stop at the repeated name."""
+      if name in _placed or name not in _by_name or name in stack:
+          return
+
+      for _d in _refs_of.get(name, ()):
+          _emit_after_deps(_d, stack + (name,))
+
+      _placed.add(name)
+      _ordered.append(_by_name[name])
+
+
+  for _l in _raw:
+      _m = re.match(r'add_raw_partition\s+"([^"]+)"', _l)
+
+      if _m:
+          _emit_after_deps(_m.group(1))
+
+  lines = _rest + _ordered
+
 open('/tmp/carry_lines.txt', 'w').write('\n'.join(lines) + '\n')
 print('carry     %s -> %d partition(s) closed, %d shipped, %d extra resource(s)'
       % (','.join(sorted(set(added))), len(seen), len(got), len(EXTRA)))
