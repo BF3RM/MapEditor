@@ -40,15 +40,50 @@ ME_CONFIG = {
 	-- an admin can do from the editor anyway, but keep it off outside dev instances.
 	DEV_RCON_HARNESS = false,
 
-	-- Component types "add component" may build at runtime, by exact type name. ALLOWLIST, because
-	-- the measured rule is "an entity built from a runtime-constructed container cannot be torn
-	-- down": BoolEntityData survives add / value edit / second add / remove / delete once such
-	-- entities are disabled rather than destroyed; CompareBoolEntityData builds but the next
-	-- teardown of its object still kills the dedicated server; a SpotLightEntityData died the same
-	-- way (docs/VERIFICATION.md). Types not listed are refused with a logged error. Set
-	-- COMPONENT_ADD_UNRESTRICTED = true on a dev instance to measure a new type.
-	COMPONENT_ADD_ALLOWED = { BoolEntityData = true },
+	-- Component types "add component" may build at runtime, by exact type name. ALLOWLIST: each
+	-- listed type was measured through add / value edit / second add / remove / structural revert /
+	-- re-add / delete on the dedicated server with the engine's live-entity list confirming no leak
+	-- (tools/e2e/server/server_component_sweep.py, docs/VERIFICATION.md 2026-12-09). The teardown
+	-- rule that made this possible is COMPONENT_ADD_TEARDOWN below; what is still per type is
+	-- whether the engine can BUILD the entity from a constructed container at all (TimerEntityData
+	-- is refused by the engine on add; an unknown type could fault on the build). Types not listed
+	-- are refused with a logged error. COMPONENT_ADD_UNRESTRICTED = true on a dev instance to
+	-- measure a new type, then add it here.
+	COMPONENT_ADD_ALLOWED = {
+		BoolEntityData = true,
+		CompareBoolEntityData = true,
+		EventSplitterEntityData = true,
+		DelayEntityData = true,
+		EventGateEntityData = true,
+		SpotLightEntityData = true,
+		PointLightEntityData = true,
+	},
 	COMPONENT_ADD_UNRESTRICTED = false,
+
+	-- What GameObject:Destroy does with an entity built from a runtime-added component:
+	--   'leave'   (default, measured) nothing -- it sits in the root entity's `components`, and the
+	--             ROOT entity's teardown frees it (the engine's live list drops it). Touching it
+	--             ourselves as well is the double teardown that killed the dedicated server.
+	--   'disable' fire Disable + Stop at it first (the old BoolEntityData workaround; fatal for a
+	--             CompareBoolEntity -- stock ones included -- on either event).
+	--   'destroy' Destroy() it ourselves (fatal together with the root's teardown, either order).
+	COMPONENT_ADD_TEARDOWN = 'leave',
+	-- Give the new container the blueprint's next free indexInBlueprint instead of the constructor's
+	-- 65535 (false: leave it). Stock-like; neither cause nor cure of the teardown deaths.
+	COMPONENT_ADD_INDEX = true,
+	-- Realm a runtime-built component's entity is built in when the add carries no `realm` field
+	-- (Realm enum values: 0 Client, 1 Server, 2 ClientAndServer). The constructor leaves Server,
+	-- which makes the dedicated server build an entity for a client-only type: a SpotLightEntityData
+	-- added that way killed it on the add. '*' is the default for unlisted types. Constants, not a
+	-- lookup into loaded data, so both realms build the same thing from the same override.
+	COMPONENT_ADD_DEFAULT_REALM = {
+		['*'] = 2,
+		SpotLightEntityData = 0,
+		PointLightEntityData = 0,
+	},
+	-- Dev: print one line per entity before GameObject:Destroy touches it, so a native death names
+	-- the entity it died on (the log line before the exception).
+	DEV_DESTROY_TRACE = false,
 
 	-- Dev/test: let the editor open WITHOUT a live soldier.
 	--

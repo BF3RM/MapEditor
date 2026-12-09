@@ -93,15 +93,26 @@ def main():
             f = bools[0].get("$fields", {})
             rep.step("round %d initial value round-trips" % r, f.get("DefaultValue", {}).get("$value") is True,
                      "DefaultValue=%s" % f.get("DefaultValue"))
-        # a type outside the allowlist is refused, not built: no override, server alive
-        key_den = fresh_guid(n); n += 1
-        h.edit(a, op_add("components", "SpotLightEntityData", key_den, {"radius": {"type": "Float32", "value": 8.0}}))
-        time.sleep(2)
-        od = h.object(a)
-        rep.step("round %d non-allowlisted SpotLightEntityData refused" % r,
-                 not any(key_den in k for k in (od.get("overrides") or [])), "overrides=%d" % len(od.get("overrides") or []))
-        if not h.check(rep, "round %d alive after refused add" % r, 2.0):
-            return rep.summary()
+        # a type outside the allowlist is refused, not built: no override, server alive. SoundEntityData
+        # exists and is not allowlisted; when the staged copy runs COMPONENT_ADD_UNRESTRICTED (a type
+        # sweep) nothing is refused and the step is skipped rather than building an unmeasured type.
+        unrestricted = False
+        try:
+            pr = h.raw("mapeditor.probe", "runtime")
+            unrestricted = pr and pr[0] == "OK" and json.loads(pr[1]).get("unrestricted") == "true"
+        except Exception:
+            pass
+        if unrestricted:
+            rep.step("round %d non-allowlisted type refused" % r, True, "skipped: COMPONENT_ADD_UNRESTRICTED on this copy")
+        else:
+            key_den = fresh_guid(n); n += 1
+            h.edit(a, op_add("components", "SoundEntityData", key_den, {}))
+            time.sleep(2)
+            od = h.object(a)
+            rep.step("round %d non-allowlisted SoundEntityData refused" % r,
+                     not any(key_den in k for k in (od.get("overrides") or [])), "overrides=%d" % len(od.get("overrides") or []))
+            if not h.check(rep, "round %d alive after refused add" % r, 2.0):
+                return rep.summary()
 
         # 3. the shared blueprint must be untouched: a fresh sibling has the stock component count
         s = fresh_guid(n); n += 1

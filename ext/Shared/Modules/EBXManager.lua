@@ -17,17 +17,60 @@ end
 
 --- Was the container with this instance guid constructed at runtime by an add op?
 ---
---- Entities built from such a container must never be Destroy()ed: measured on a BoolEntityData
---- added to a LoadingPallet -- the add builds fine (a BoolEntity appears), and the next teardown
---- of that object (a value edit, a remove, a second add, or a plain delete) kills the dedicated
---- server with eip = 0 inside the entity destruction (callers vu.com+0x156C8C / +0x6E1BF0), every
---- time, in four separate sequences. Disabling them instead is the treatment vehicles already get.
+--- Entities built from such a container are freed by their PARENT entity's teardown, and must not
+--- be Destroy()ed or sent Disable/Stop by GameObject:Destroy (see the runtime branch there).
+--- Measured 2026-12-09 on a LoadingPallet (docs/VERIFICATION.md): Destroy() of the runtime
+--- entity through the engine alone is fine and the engine stops listing it; Destroy() of it AND
+--- of the object's root entity, in either order, kills the dedicated server (an execute fault at
+--- 0x69746E45, "Enti", or eip = 0); left alone, the root's teardown frees it and the engine's
+--- live list is back to the stock count. Firing Disable/Stop at it is a separate hazard: a
+--- CompareBoolEntity dies on either event even when it is a STOCK gamemode entity.
 function EBXManager:IsRuntimeGuid(p_Guid)
 	if p_Guid == nil or self.m_RuntimeGuids == nil then
 		return false
 	end
 
 	return self.m_RuntimeGuids[tostring(p_Guid):upper()] == true
+end
+
+--- The highest indexInBlueprint among the array's owner, its members and their nested components
+--- (nil when none of them carries one, e.g. an array that is not of GameObjectData).
+function EBXManager:MaxIndexInBlueprint(p_Instance, p_Array)
+	local s_Max = nil
+
+	local function Visit(p_DC, p_Depth)
+		if p_DC == nil or p_Depth > 8 then
+			return
+		end
+
+		pcall(function()
+			local s_Typed = _G[p_DC.typeInfo.name](p_DC)
+			local s_Index = s_Typed.indexInBlueprint
+
+			if type(s_Index) == 'number' and s_Index < 65535 and (s_Max == nil or s_Index > s_Max) then
+				s_Max = s_Index
+			end
+
+			local s_Children = s_Typed.components
+
+			if s_Children ~= nil then
+				for i = 1, #s_Children do
+					Visit(s_Children[i], p_Depth + 1)
+				end
+			end
+		end)
+	end
+
+	Visit(p_Instance, 0)
+
+	local s_Count = 0
+	pcall(function() s_Count = #p_Array end)
+
+	for i = 1, s_Count do
+		Visit(p_Array[i], 1)
+	end
+
+	return s_Max
 end
 
 --- Is this override node a STRUCTURAL edit (add/remove an array element) rather than a value?
@@ -91,11 +134,66 @@ function EBXManager:ApplyArrayOp(p_Instance, p_Field, p_Path)
 			return nil
 		end
 
+		-- The container is NOT registered in a partition on purpose. DatabasePartition:AddInstance
+		-- works at runtime (the container then reports the partition and ResourceManager finds it)
+		-- and was measured to change nothing about the teardown deaths, so it buys only a second
+		-- owner to keep consistent (docs/VERIFICATION.md, 2026-12-09).
+
+		-- A constructed GameObjectData carries indexInBlueprint = 65535 (uint16 "unset"); every
+		-- stock entity data in a blueprint carries its position in the blueprint's entity list
+		-- (root object 0, components 1, 2, ...). Give the new one the next free index. Measured to
+		-- be neither the cause of nor the cure for the teardown deaths; kept because it is what a
+		-- stock component carries and the bake emits it.
+		if ME_CONFIG.COMPONENT_ADD_INDEX ~= false then
+			local s_Max = self:MaxIndexInBlueprint(p_Instance, s_Array)
+
+			if s_Max ~= nil then
+				pcall(function() s_New.indexInBlueprint = s_Max + 1 end)
+			end
+		end
+
+		-- Enum-typed members of the new type (realm, isEventConnectionTarget, ...): written as numbers
+		-- below, because SetField's value path has no printable spelling for an enum leaf.
+		local s_EnumFields = {}
+
+		pcall(function()
+			for _, l_Info in ipairs(getFields(s_New.typeInfo)) do
+				if l_Info.typeInfo ~= nil and l_Info.typeInfo.enum then
+					s_EnumFields[firstToLower(l_Info.name)] = true
+				end
+			end
+		end)
+
+		-- The realm the engine builds this component's entity in. The constructor leaves
+		-- Realm_Server, which makes the SERVER build an entity for a client-only type (a
+		-- SpotLightEntityData with realm Server killed the dedicated server on the add, measured).
+		-- The chain may carry `fields.realm`; otherwise the per-type default from Config is used,
+		-- the same on both realms because it is a constant, not a lookup into loaded data.
+		if s_EnumFields.realm and (p_Field.fields == nil or p_Field.fields.realm == nil) then
+			local s_Defaults = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM or {}
+			local s_Realm = s_Defaults[s_TypeName]
+
+			if s_Realm == nil then
+				s_Realm = s_Defaults['*'] or Realm.Realm_ClientAndServer
+			end
+
+			pcall(function() s_New.realm = s_Realm end)
+		end
+
 		-- Initial field values, each written through the normal value path (type checks included).
 		for l_Name, l_Leaf in pairs(p_Field.fields or {}) do
 			local s_LeafField = { field = l_Name, type = l_Leaf.type, value = l_Leaf.value, ref = l_Leaf.ref }
 
-			if self:SetField(s_New, s_LeafField, '') == nil then
+			if s_EnumFields[tostring(l_Name)] then
+				local s_Number = tonumber(l_Leaf.value)
+				local s_EnumOk = s_Number ~= nil and pcall(function() s_New[l_Name] = s_Number end)
+
+				if not s_EnumOk then
+					m_Logger:Error("ApplyArrayOp: enum value for '" .. tostring(l_Name) .. "' on the new " ..
+						s_TypeName .. " was refused (" .. tostring(l_Leaf.value) .. "); the component is NOT added")
+					return nil
+				end
+			elseif self:SetField(s_New, s_LeafField, '') == nil then
 				m_Logger:Error("ApplyArrayOp: initial value for '" .. tostring(l_Name) .. "' on the new " ..
 					s_TypeName .. " was refused; the component is NOT added")
 				return nil

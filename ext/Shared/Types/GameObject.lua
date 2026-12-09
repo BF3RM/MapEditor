@@ -253,9 +253,10 @@ local VEHICLE_DESTROY_DELAY = 1.0
 -- Disable is exactly what the vanilla path already does for entities we are not allowed to free,
 -- so vehicles just join that side of the same fork. It leaks the entity bus, which is the price of
 -- not crashing; the object still disappears, which is what delete has to mean to the user.
-local function MustNotDestroy(p_GameEntity)
-	-- An entity built from a container the editor constructed at runtime (a component added
-	-- through the inspector) cannot be freed: see EBXManager:IsRuntimeGuid for the measurement.
+--- Was this entity built from a container the editor constructed at runtime (an added component)?
+--- See EBXManager:IsRuntimeGuid and the runtime branch in Destroy for why such entities get their
+--- own teardown (their parent entity frees them).
+local function IsRuntimeEntity(p_GameEntity)
 	local s_DataGuid = nil
 
 	pcall(function()
@@ -266,7 +267,11 @@ local function MustNotDestroy(p_GameEntity)
 		end
 	end)
 
-	if s_DataGuid ~= nil and EBXManager ~= nil and EBXManager:IsRuntimeGuid(s_DataGuid) then
+	return s_DataGuid ~= nil and EBXManager ~= nil and EBXManager:IsRuntimeGuid(s_DataGuid)
+end
+
+local function MustNotDestroy(p_GameEntity)
+	if IsRuntimeEntity(p_GameEntity) then
 		return true
 	end
 
@@ -340,7 +345,34 @@ function GameObject:Destroy() -- this will effectively destroy all entities and 
 	if self.gameEntities ~= nil then
 		for _, l_GameEntity in pairs(self.gameEntities) do
 			if l_GameEntity ~= nil then
-				if l_GameEntity.isEditorSpawned and MustNotDestroy(l_GameEntity) and DEFER_VEHICLE_DESTROY then
+				if ME_CONFIG.DEV_DESTROY_TRACE == true then
+					print('[MapEditor] DESTROY-TRACE obj=' .. tostring(self.guid):sub(-6) .. ' entity=' ..
+						tostring(l_GameEntity.typeName) .. ' editorSpawned=' .. tostring(l_GameEntity.isEditorSpawned) ..
+						' runtimeData=' .. tostring(IsRuntimeEntity(l_GameEntity)) .. ' mode=' ..
+						tostring(ME_CONFIG.COMPONENT_ADD_TEARDOWN))
+				end
+
+				if l_GameEntity.isEditorSpawned and IsRuntimeEntity(l_GameEntity) then
+					-- Built from a container the editor constructed at runtime (an added component,
+					-- living in the root entity data's `components`). The ROOT entity's teardown
+					-- frees it: measured 2026-12-09 on the dedicated server, the engine's live list
+					-- drops it after the root is destroyed with nothing done to it here, while
+					-- destroying it here as well (either order) or firing Disable/Stop at it killed
+					-- the server every time (docs/VERIFICATION.md). So the default is to leave it to
+					-- its parent; the knob exists so the other two modes can be re-measured.
+					local s_Mode = ME_CONFIG.COMPONENT_ADD_TEARDOWN
+
+					if s_Mode == 'destroy' then
+						local s_Ok, s_Err = pcall(function() l_GameEntity:Destroy() end)
+
+						if not s_Ok then
+							print("[MapEditor] runtime entity Destroy failed (" .. tostring(s_Err) .. "); disabling instead")
+							pcall(function() l_GameEntity:Disable() end)
+						end
+					elseif s_Mode ~= 'leave' then
+						pcall(function() l_GameEntity:Disable() end)
+					end
+				elseif l_GameEntity.isEditorSpawned and MustNotDestroy(l_GameEntity) and DEFER_VEHICLE_DESTROY then
 					-- Disable now, free on a LATER frame.
 					--
 					-- Freeing a vehicle entity inline is the native access violation that took the

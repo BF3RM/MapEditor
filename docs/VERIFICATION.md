@@ -8,6 +8,143 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-09 (latest): runtime-added components -- the teardown death, root-caused
+
+### The defect
+
+Any object carrying a component added at runtime (`EBXManager:ApplyArrayOp`) killed the dedicated
+server on its next teardown (value edit, remove, second add, revert, delete) for every type but
+`BoolEntityData`, which only survived because such entities were disabled instead of destroyed. The
+allowlist `COMPONENT_ADD_ALLOWED = { BoolEntityData }` was the containment. The previous reading
+("an entity built from a Lua-constructed container cannot be freed; the engine owns data through
+the partition") was tested here and is wrong.
+
+### Instruments added
+
+- `mapeditor.probe <what>` RCON command (`ext/Server/DevHarness.lua`, dev-only): `knob` flips an
+  `ME_CONFIG` value on the running server; `ctor`/`find` show a constructed container's fields next
+  to a stock instance's; `addinstance` tries `DatabasePartition:AddInstance` live; `entities` lists
+  the ENGINE's live entities of a type with the guid of the data each came from
+  (`EntityManager:GetIterator`); `fire`/`destroyentity` act on ONE live entity; `clonecomp` reads
+  the clone's components through Lua. The VM has no `load`/`loadstring` (measured), so there is no
+  generic Lua-chunk command.
+- `tools/e2e/server/server_component_sweep.py`: per type, add -> value edit -> second add ->
+  remove -> structural revert -> re-add -> delete, N rounds, with `probe entities` as the leak check.
+- `ME_CONFIG.DEV_DESTROY_TRACE`: one log line per entity before `GameObject:Destroy` touches it, so
+  the +seh exception names the entity it followed.
+
+### What was ruled out (one cold boot each, `server_component_probe.py` / ad-hoc drivers, all on
+CompareBoolEntityData unless noted; every death the same signature: +seh
+`c0000005 info[0]=8 info[1]=69746E45`, an EXECUTE fault at the bytes "Enti", i.e. a call through a
+function pointer overwritten by a type-name string)
+
+| treatment | result |
+|---|---|
+| control: Lua-owned container, entity disabled on teardown (the shipped state) | add, then value edit: died |
+| `DatabasePartition:AddInstance` of the new container into the blueprint's partition (the container then reports `partition`, `ResourceManager:SearchForInstanceByGuid` finds it) | died on the value edit, and on a plain delete |
+| stock-like `indexInBlueprint` (ctor leaves 65535; stock components carry 0, 1, 2) | assigned (serialized clone shows 2); died on delete |
+| build the container with `DataContainer:Clone()` of a STOCK CompareBoolEntityData (realm 2, connection targets 2, index 2) instead of the constructor | died on delete |
+| Destroy() instead of Disable (index 2) | died on delete, the trace line before the fault is our entity |
+| BoolEntityData, Destroy(), index 2 | died on delete (so Bool was never "safe", only Disable-tolerant) |
+| **leave the runtime entity untouched** on delete (siblings torn down as before) | alive, and `probe entities` no longer lists it afterwards: the engine freed it with its parent |
+
+### The controls that settled it (stock entities, `probe fire` / `probe destroyentity`)
+
+| operation on a STOCK entity | result |
+|---|---|
+| `FireEvent("Disable")` on the conquest gamemode's CompareBoolEntity | server died (twice) |
+| `FireEvent("Stop")` on it | server died |
+| `Destroy()` on it | alive |
+| `FireEvent("Disable")`, `"Stop"`, `Destroy()` on a stock BoolEntity | all alive |
+| `Destroy()` on OUR CompareBoolEntity alone, through the engine | alive; the engine stops listing it; the container still reads fine through Lua |
+| ...and then the object's root entity destroyed | died |
+| root (and part component) destroyed with OUR entity left alone | alive, ours gone from the live list |
+
+### Root cause
+
+Two independent facts, both unrelated to how the container was built or who owns it:
+
+1. An entity built from a member of the root entity data's `components` is freed by the ROOT
+   entity's teardown. `GameObject:Destroy` freeing it as well (before or after the root) is a
+   double teardown; the old "disable" workaround was a third kind of touch. Stock components
+   (`PartComponentData` -> ServerPartComponent) tolerate the separate Destroy because a
+   ComponentEntity unlinks from its parent; a logic/light EntityData placed in `components` is not
+   a ComponentEntity and does not, so the parent's list dangles.
+2. `FireEvent("Disable")`/`"Stop"` on a `CompareBoolEntity` kills the dedicated server, stock
+   entity or not. This is why the disable workaround "worked for Bool and not for CompareBool".
+
+Fix (`GameObject:Destroy`, `ME_CONFIG.COMPONENT_ADD_TEARDOWN = 'leave'`): entities built from a
+runtime-added component are not touched; their parent frees them. `COMPONENT_ADD_DEFAULT_REALM`
+gives a constructed component a realm (ctor default is Server, which made the server build a light
+entity and die on the add; lights default to Client, everything else to ClientAndServer; an add may
+carry `fields.realm`). Enum-typed initial fields are now written as numbers. `indexInBlueprint`
+is assigned stock-like (harmless, bake-consistent). Not kept: partition registration and the
+clone-build path (measured irrelevant).
+
+### Measured (server realm, `server_component_sweep.py`, same scenario before and after)
+
+Before, teardown `disable` (the shipped workaround), 1 round: died at the first CompareBoolEntityData
+teardown (its value edit); BoolEntityData completed (17 steps). Before, teardown `destroy`: died at
+the first teardown of all, BoolEntityData's value edit (4 steps). Both exactly as predicted by the
+table above.
+
+After, teardown `leave`, 1 round, one boot, 8 types: 94/95 steps -- BoolEntityData,
+CompareBoolEntityData, EventSplitterEntityData, DelayEntityData, EventGateEntityData,
+SpotLightEntityData, PointLightEntityData each through the full cycle with 0 entities of theirs left
+in the engine's live list and 0 custom objects / clones leaked; TimerEntityData is not a type in
+this VU build (`unknown type`, refused, alive). Lights build no server entity (realm Client), the
+data is in the clone for the client and the bake.
+
+After, teardown `leave`, **3 rounds**, one boot, 8 types: **276/277 steps, 0 deaths** (the one FAIL
+is the TimerEntityData refusal), 21 full add/edit/add/remove/revert/re-add/delete cycles, each with
+0 leaked entities and 0 leaked objects/clones. Crash count on the same scenario: before 1 of 1 boot
+(disable) and 1 of 1 (destroy), each at the first teardown of the first non-tolerant type; after 0
+of 1 boot across 21 cycles. Earlier in the same session, 9 single-sequence cold boots with the old
+treatments died 9 times; the same sequences with `leave` survived every time they were run.
+
+`--with-apply` (Bool, CompareBool, SpotLight, 1 round, one boot): 52/52, alive. Apply to Blueprint
+REFUSES the structural ops (`ApplyOverridesToBlueprint: replacement write failed for
+'.object.components#add:...'`/`#remove:...`, logged), keeps them per instance, and a sibling spawned
+afterwards is stock (2 entities, no overrides); Revert blueprint overrides afterwards is alive. So
+"apply" of an added component is a refusal today, not a crash -- the shared blueprint is never
+given a runtime component.
+
+Regression on a fresh boot afterwards: `server_component_revert.py` 20/20, `server_prefab.py` 23/23,
+`server_stress.py --rounds 2` 36/36, `server_component.py --rounds 2` 39/41 -- the two FAILs were
+the scenario asserting that SpotLightEntityData is refused, which it no longer is (now a
+non-existent type stands in for "not allowlisted", and the step is skipped when the staged copy
+runs unrestricted).
+
+Final build (measuring-only knobs removed, SHIPPED allowlist, `COMPONENT_ADD_UNRESTRICTED = false`),
+fresh boot: `server_component_sweep.py --rounds 1` 94/95 (TimerEntityData now refused by the
+allowlist, alive), `server_component.py --rounds 2` 41/41 (SoundEntityData refused by the allowlist
+both rounds, alive).
+
+Observed while measuring, not a result: the bot server (`rm-vu-server`) restarting took the shared
+wineserver down with it and left this dev server alive-but-frozen (unit active, all threads asleep,
+RCON listener gone, log stopped) in the middle of a scenario, which read as "connection refused"
+mid-run. A `dev server stop` + boot and a re-run settled it. If a scenario dies with the unit still
+active, check `ps` for a wineserver younger than your server before reading it as a freeze of yours.
+
+Observed while measuring, not understood: 2 of ~25 cold boots wedged before "Registering team"
+(after "Update check complete"; unit active, no progress for minutes, no exception), both after a
+long series of back-to-back boots in the shared prefix. `dev server stop` + boot cleared it. Not
+related to the mod (the mod's level code had not run yet); recorded so the next person does not
+read it as a crash.
+
+### Not verified
+
+- The CLIENT realm: nothing here ran in a client (session expired, scripted login off limits). The
+  realm default for lights (Client) means the client now builds a light entity from the added
+  component; whether the client's teardown of it is as clean as the server's is unmeasured, as is
+  whether Gameface shows the new chips.
+- Types outside the allowlist: `COMPONENT_ADD_UNRESTRICTED` stays a dev knob. The teardown rule is
+  general, but whether the engine can BUILD an entity from a constructed container is per type
+  (Timer does not exist; a type whose server entity cannot stand alone could still fault on the add),
+  so the allowlist is extended with the measured types rather than lifted.
+- Apply to Blueprint of a structural add writes the new component into the SHARED blueprint and
+  rebuilds every instance; see the with-apply numbers above for what was measured.
+
 ## 2026-12-09 (later): WebUI for prefabs and component add/remove, structural revert
 
 ### What exists now

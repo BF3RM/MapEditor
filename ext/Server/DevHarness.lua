@@ -23,6 +23,7 @@
 ---  mapeditor.save <projectName>         save the project (ProjectManager)
 ---  mapeditor.projects                   project headers
 ---  mapeditor.serialize <guid> [offset]  the object's clone/overlay partition JSON, 3000 chars a call
+---  mapeditor.probe <what> ...           fixed probes: globals/knob/ctor/find/partition/addinstance/entities/fire/destroyentity/clonecomp/runtime
 DevHarness = class 'DevHarness'
 
 local m_Logger = Logger("DevHarness", false)
@@ -290,13 +291,24 @@ function DevHarness:RegisterCommands()
 		s_Summary.isUserModified = s_GO:IsUserModified()
 
 		local s_Types = {}
+		local s_Details = {}
 
 		for _, l_GE in pairs(s_GO.gameEntities or {}) do
 			s_Types[#s_Types + 1] = tostring(l_GE.typeName)
+
+			local s_Row = { type = tostring(l_GE.typeName), instanceId = l_GE.instanceId,
+				editorSpawned = l_GE.isEditorSpawned == true }
+
+			pcall(function()
+				s_Row.dataGuid = l_GE.initiatorRef ~= nil and tostring(l_GE.initiatorRef.instanceGuid) or nil
+			end)
+
+			s_Details[#s_Details + 1] = s_Row
 		end
 
 		table.sort(s_Types)
 		s_Summary.entityTypes = s_Types
+		s_Summary.entityDetails = s_Details
 
 		return Reply(s_Summary)
 	end)
@@ -507,6 +519,256 @@ function DevHarness:RegisterCommands()
 		end
 
 		return { "OK", tostring(#s_Json), tostring(s_Next), s_Piece }
+	end)
+
+	-- Fixed probes (the VM has no load/loadstring, measured; a Lua-chunk command is not possible). Each answers one API question on the running server.
+	--   mapeditor.probe globals                          which loaders exist
+	--   mapeditor.probe knob <ME_CONFIG key> <value>     set a knob at runtime (true/false/number/string/nil)
+	--   mapeditor.probe ctor <Type> [guid]               construct a container: guid / partition / readOnly
+	--   mapeditor.probe partition <blueprintName>        the blueprint's partition and its object's components
+	--   mapeditor.probe addinstance <Type> <guid> <bp>   construct + DatabasePartition:AddInstance into the bp's partition
+	--   mapeditor.probe find <Type> [limit]              stock instances of a type with their fields (the control for ctor)
+	--   mapeditor.probe entities <EntityType>            the engine's LIVE entities of a type, with their data guids
+	--   mapeditor.probe fire <EntityType> <id> <Event>   FireEvent on one live entity (cold-boot experiment)
+	--   mapeditor.probe destroyentity <EntityType> <id>  Destroy() one live entity (cold-boot experiment)
+	--   mapeditor.probe clonecomp <objectGuid>           the per-instance clone's object.components, read through Lua
+	--   mapeditor.probe runtime                          EBXManager's runtime guid bookkeeping + the add knobs
+	self:Register("mapeditor.probe", function(p_Self, p_Args)
+		local s_What = p_Args[1]
+
+		local function BlueprintOf(p_Name)
+			local s_DC = ResourceManager:SearchForDataContainer(tostring(p_Name))
+
+			if s_DC == nil then
+				error("no such blueprint: " .. tostring(p_Name))
+			end
+
+			return _G[s_DC.typeInfo.name](s_DC)
+		end
+
+		-- Every printable field of a container (own type and bases), as strings.
+		local function Fields(p_DC)
+			local s_Out = {}
+			local s_Typed = _G[p_DC.typeInfo.name](p_DC)
+
+			for _, l_Field in ipairs(getFields(p_DC.typeInfo)) do
+				if l_Field.typeInfo ~= nil and (isPrintable(l_Field.typeInfo.name) or l_Field.typeInfo.enum) then
+					local s_Name = firstToLower(l_Field.name)
+					local s_Value = nil
+					pcall(function() s_Value = s_Typed[s_Name] end)
+					s_Out[s_Name] = tostring(s_Value)
+				end
+			end
+
+			return s_Out
+		end
+
+		local function Describe(p_DC, p_WithFields)
+			return {
+				type = p_DC.typeInfo.name,
+				instanceGuid = tostring(p_DC.instanceGuid),
+				partition = p_DC.partition ~= nil and tostring(p_DC.partition.name) or nil,
+				partitionGuid = tostring(p_DC.partitionGuid),
+				isReadOnly = p_DC.isReadOnly,
+				isLazyLoaded = p_DC.isLazyLoaded,
+				fields = p_WithFields and Fields(p_DC) or nil,
+			}
+		end
+
+		if s_What == "globals" then
+			local s_Out = {}
+
+			for _, l_Name in ipairs({ "load", "loadstring", "dofile", "require", "setfenv", "debug", "collectgarbage" }) do
+				s_Out[l_Name] = rawget(_G, l_Name) ~= nil
+			end
+
+			return Reply(s_Out)
+		elseif s_What == "knob" then
+			local s_Key, s_Raw = p_Args[2], p_Args[3]
+
+			if s_Key == nil then
+				return Fail("usage: mapeditor.probe knob <key> <value>")
+			end
+
+			local s_Value = s_Raw
+
+			if s_Raw == "true" then
+				s_Value = true
+			elseif s_Raw == "false" then
+				s_Value = false
+			elseif s_Raw == "nil" or s_Raw == nil then
+				s_Value = nil
+			elseif tonumber(s_Raw) ~= nil then
+				s_Value = tonumber(s_Raw)
+			end
+
+			ME_CONFIG[s_Key] = s_Value
+
+			return Reply({ key = s_Key, value = tostring(ME_CONFIG[s_Key]), valueType = type(ME_CONFIG[s_Key]) })
+		elseif s_What == "ctor" then
+			local s_Ctor = _G[tostring(p_Args[2])]
+
+			if s_Ctor == nil then
+				return Fail("unknown type " .. tostring(p_Args[2]))
+			end
+
+			local s_New = p_Args[3] ~= nil and s_Ctor(Guid(p_Args[3])) or s_Ctor()
+
+			return Reply(Describe(s_New, true))
+		elseif s_What == "find" then
+			-- Stock instances of a type in the loaded partitions (PartitionSerializer's cache), with
+			-- their fields: the control a constructed container is compared against.
+			local s_Type = tostring(p_Args[2])
+			local s_Limit = tonumber(p_Args[3] or "3") or 3
+			local s_Out = {}
+
+			for _, l_Partition in pairs(PartitionSerializer.m_Partitions or {}) do
+				for _, l_Instance in pairs(l_Partition.instances) do
+					if l_Instance.typeInfo.name == s_Type then
+						s_Out[#s_Out + 1] = Describe(l_Instance, true)
+
+						if #s_Out >= s_Limit then
+							return Reply(s_Out)
+						end
+					end
+				end
+			end
+
+			return Reply(s_Out)
+		elseif s_What == "partition" then
+			local s_BP = BlueprintOf(p_Args[2])
+			local s_Partition = s_BP.partition
+			local s_Object = _G[s_BP.object.typeInfo.name](s_BP.object)
+			local s_Components = {}
+
+			for i = 1, #s_Object.components do
+				s_Components[#s_Components + 1] = Describe(s_Object.components[i])
+			end
+
+			return Reply({
+				blueprint = Describe(s_BP),
+				partitionName = s_Partition ~= nil and s_Partition.name or nil,
+				instances = s_Partition ~= nil and #s_Partition.instances or nil,
+				object = Describe(s_Object),
+				components = s_Components,
+			})
+		elseif s_What == "addinstance" then
+			local s_Ctor = _G[tostring(p_Args[2])]
+
+			if s_Ctor == nil or p_Args[3] == nil or p_Args[4] == nil then
+				return Fail("usage: mapeditor.probe addinstance <Type> <guid> <blueprintName>")
+			end
+
+			local s_BP = BlueprintOf(p_Args[4])
+			local s_Partition = s_BP.partition
+			local s_Before = #s_Partition.instances
+			local s_New = s_Ctor(Guid(p_Args[3]))
+			s_Partition:AddInstance(s_New)
+			local s_Found = s_Partition:FindInstance(Guid(p_Args[3]))
+
+			return Reply({
+				before = s_Before,
+				after = #s_Partition.instances,
+				new = Describe(s_New),
+				found = s_Found ~= nil and Describe(s_Found) or nil,
+				viaResourceManager = ResourceManager:SearchForInstanceByGuid(Guid(p_Args[3])) ~= nil,
+			})
+		elseif s_What == "entities" then
+			-- The LIVE entities of a type as the engine lists them (EntityManager:GetIterator), with
+			-- the guid of the data each was built from: a GameEntity wrapper whose entity is not in
+			-- this list is stale, and touching it is a use-after-free.
+			local s_Type = tostring(p_Args[2])
+			local s_Out = {}
+			local s_Iterator = EntityManager:GetIterator(s_Type)
+			local s_Entity = s_Iterator:Next()
+
+			while s_Entity ~= nil do
+				local s_Row = { instanceId = s_Entity.instanceId, type = s_Entity.typeInfo.name }
+
+				pcall(function()
+					s_Row.dataGuid = tostring(s_Entity.data.instanceGuid)
+					s_Row.dataType = s_Entity.data.typeInfo.name
+				end)
+
+				s_Out[#s_Out + 1] = s_Row
+				s_Entity = s_Iterator:Next()
+			end
+
+			return Reply({ type = s_Type, count = #s_Out, entities = s_Out })
+		elseif s_What == "fire" or s_What == "destroyentity" then
+			-- Fire an event on (or Destroy) ONE live entity, picked by type and instanceId -- a cold
+			-- boot experiment: a STOCK entity of the type is the control for a runtime-built one.
+			--   mapeditor.probe fire <EntityType> <instanceId> <EventName>
+			--   mapeditor.probe destroyentity <EntityType> <instanceId>
+			local s_Type = tostring(p_Args[2])
+			local s_Id = tonumber(p_Args[3])
+			local s_Iterator = EntityManager:GetIterator(s_Type)
+			local s_Entity = s_Iterator:Next()
+
+			while s_Entity ~= nil and s_Entity.instanceId ~= s_Id do
+				s_Entity = s_Iterator:Next()
+			end
+
+			if s_Entity == nil then
+				return Fail("no live " .. s_Type .. " with instanceId " .. tostring(s_Id))
+			end
+
+			local s_DataGuid = nil
+			pcall(function() s_DataGuid = tostring(s_Entity.data.instanceGuid) end)
+
+			if s_What == "fire" then
+				s_Entity:FireEvent(tostring(p_Args[4]))
+			else
+				s_Entity:Destroy()
+			end
+
+			return Reply({ done = s_What, type = s_Type, instanceId = s_Id, dataGuid = s_DataGuid, event = p_Args[4] })
+		elseif s_What == "clonecomp" then
+			-- Read the per-instance clone's object.components through Lua (type, guid, fields): a
+			-- container the engine freed under us reads as garbage or faults here.
+			local s_GO = GameObjectManager:GetGameObject(tostring(p_Args[2]):upper())
+
+			if s_GO == nil then
+				return Fail("no such object")
+			end
+
+			local s_Clone = GameObjectManager:GetInstanceClone(s_GO.guid)
+
+			if s_Clone == nil then
+				return Fail("no clone")
+			end
+
+			local s_Root = _G[s_Clone.typeInfo.name](s_Clone)
+			local s_Object = _G[s_Root.object.typeInfo.name](s_Root.object)
+			local s_Out = {}
+
+			for i = 1, #s_Object.components do
+				local s_Row = { index = i }
+				local s_Ok, s_Err = pcall(function()
+					s_Row.described = Describe(s_Object.components[i], true)
+				end)
+				s_Row.ok = s_Ok
+				s_Row.err = s_Ok and nil or tostring(s_Err)
+				s_Out[#s_Out + 1] = s_Row
+			end
+
+			return Reply({ clone = tostring(s_Clone.instanceGuid), components = s_Out })
+		elseif s_What == "runtime" then
+			local s_Runtime = {}
+
+			for l_Guid, _ in pairs(EBXManager.m_RuntimeGuids or {}) do
+				s_Runtime[#s_Runtime + 1] = l_Guid
+			end
+
+			return Reply({
+				runtime = s_Runtime,
+				pinned = #(EBXManager.m_Pinned or {}),
+				teardown = tostring(ME_CONFIG.COMPONENT_ADD_TEARDOWN),
+				unrestricted = tostring(ME_CONFIG.COMPONENT_ADD_UNRESTRICTED),
+			})
+		end
+
+		return Fail("unknown probe " .. tostring(s_What))
 	end)
 end
 
