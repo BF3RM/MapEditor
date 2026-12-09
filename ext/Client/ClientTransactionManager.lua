@@ -378,11 +378,16 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		end
 
 		if s_CARResponseType == CARResponseType.Success then
-			if s_CommandActionResult.gameObjectTransferData == nil then
+			-- Same as the server: a revert/undo-apply succeeds with no result to echo to the WebUI.
+			if s_CommandActionResult == nil then
+				m_Logger:Write("Command " .. tostring(l_Command.type) .. " succeeded without a result")
+			elseif s_CommandActionResult.gameObjectTransferData == nil then
 				m_Logger:Error("There must be a gameObjectTransferData defined for sending back the CommandActionResult.")
 			end
 
-			if s_CommandActionResult.type == CARType.UndeletedGameObject then
+			if s_CommandActionResult == nil then
+				-- nothing to echo
+			elseif s_CommandActionResult.type == CARType.UndeletedGameObject then
 				-- Vanilla undeleted objects are already spawned and in lua, we set the parent ready so it's sent alongside
 				-- its children plus all their entities to WebUI
 				local s_GameObject = GameObjectManager.m_GameObjects[s_CommandActionResult.gameObjectTransferData.guid]

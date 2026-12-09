@@ -247,6 +247,19 @@ class Harness:
         time.sleep(seconds)
         return self.server_alive()
 
+    def check(self, rep, tag, seconds=2.0):
+        """Settle, then one Report step: alive (with any new error lines) or SERVER DIED."""
+        ok = self.settle(seconds)
+        new = []
+        if ok:
+            try:
+                new = self.errors(clear=True).get("recent") or []
+            except Exception as e:
+                ok = self.server_alive()
+                new = ["harness: %s" % e] if ok else []
+        detail = "SERVER DIED" if not ok else (("errors: " + " | ".join(e[:100] for e in new[-3:])) if new else "")
+        return rep.step(tag, ok, detail)
+
 
 class Report:
     """PASS/FAIL lines plus an exit code; names the first step that killed the realm."""

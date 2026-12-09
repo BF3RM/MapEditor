@@ -2497,6 +2497,16 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 		m_Logger:Write("ApplyOverridesToBlueprint: not rebuilding instances of '" ..
 			tostring(s_GameObject.blueprintCtrRef.name) .. "' -- rebuilding a networked blueprint's " ..
 			"instances crashes the realm. New spawns carry the value; existing ones need a reload.")
+
+		-- The applier's overrides still have to move to the blueprint layer. Skipping the loop
+		-- above skipped this too, so after Apply the server kept the instance overrides while the
+		-- CAR told the WebUI they were gone: the two disagreed, the object stayed "modified", a
+		-- save carried the value twice (instance + applied blueprint), and the harness read
+		-- instance=[gravity] blueprint=[gravity] after every apply. Keep only the writes that
+		-- failed (they never became the base); the clone stays, it holds the same values the base
+		-- now has, and no respawn happens here.
+		s_GameObject.overrides = s_Failed
+		s_GameObject:SetField('overrides', s_GameObject.overrides)
 	end
 
 	for _, l_Guid in ipairs(s_SkipRebuild and {} or s_InstanceGuids) do

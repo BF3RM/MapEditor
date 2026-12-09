@@ -331,6 +331,31 @@ function DevHarness:RegisterCommands()
 		})
 	end)
 
+	-- Every blueprint the level loaded (what the editor's browser lists), optionally filtered by a
+	-- substring of the name or by exact type name.
+	self:Register("mapeditor.blueprints", function(p_Self, p_Args)
+		local s_Filter = p_Args[1] ~= nil and p_Args[1]:lower() or nil
+		local s_Out = {}
+
+		for _, l_Bp in pairs(InstanceParser.m_Blueprints or {}) do
+			local s_Name = tostring(l_Bp.name or "")
+
+			if s_Filter == nil or s_Name:lower():find(s_Filter, 1, true) ~= nil or
+				tostring(l_Bp.typeName):lower() == s_Filter then
+				s_Out[#s_Out + 1] = {
+					name = s_Name,
+					typeName = l_Bp.typeName,
+					instanceGuid = l_Bp.instanceGuid,
+					partitionGuid = l_Bp.partitionGuid,
+				}
+			end
+		end
+
+		table.sort(s_Out, function(a, b) return a.name < b.name end)
+
+		return Reply(s_Out)
+	end)
+
 	self:Register("mapeditor.errors", function(p_Self, p_Args)
 		local s_Out = { total = p_Self.m_ErrorTotal, recent = {} }
 

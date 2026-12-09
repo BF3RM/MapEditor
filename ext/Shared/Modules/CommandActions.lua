@@ -473,10 +473,20 @@ function CommandActions:ApplyBlueprintOverrides(p_Command, p_UpdatePass)
 		return nil, CARResponseType.Failure
 	end
 
+	-- Echo what the instance STILL carries, not an unconditional {}: an override whose write to the
+	-- shared blueprint was refused is kept on the instance (so the edit is not lost), and the
+	-- WebUI must keep showing it rather than drop it on the strength of this echo.
+	local s_Remaining = {}
+	local s_Applier = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid)
+
+	if s_Applier ~= nil and s_Applier.overrides ~= nil then
+		s_Remaining = s_Applier.overrides
+	end
+
 	local s_CommandActionResult = {
 		sender = p_Command.sender,
 		type = CARType.SetField,
-		gameObjectTransferData = { guid = p_Command.gameObjectTransferData.guid, overrides = {} }
+		gameObjectTransferData = { guid = p_Command.gameObjectTransferData.guid, overrides = s_Remaining }
 	}
 
 	return s_CommandActionResult, CARResponseType.Success

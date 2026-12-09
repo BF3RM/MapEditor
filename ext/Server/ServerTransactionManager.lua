@@ -334,13 +334,22 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		end
 
 		if s_CARResponseType == CARResponseType.Success then
-			if s_CommandActionResult.gameObjectTransferData == nil then
-				m_Logger:Error("There must be a gameObjectTransferData defined for sending back the CommandActionResult.")
+			-- A command may succeed without producing a result to echo (RevertBlueprintOverrides,
+			-- UndoApplyBlueprintOverrides return nil, Success). Indexing that nil threw
+			-- "attempt to index a nil value (local 's_CommandActionResult')" out of this loop, so a
+			-- successful revert aborted the rest of the batch. Such a command is still executed on
+			-- every client (it is broadcast below); it just records no transaction guid.
+			local s_GameObjectTransferData = s_CommandActionResult ~= nil and s_CommandActionResult.gameObjectTransferData or nil
+
+			if s_GameObjectTransferData == nil then
+				m_Logger:Write("Command " .. tostring(l_Command.type) .. " succeeded without a gameObjectTransferData; nothing to record")
 			end
 
-			local s_GameObjectTransferData = s_CommandActionResult.gameObjectTransferData
 			table.insert(s_ExecutedCommands, l_Command)
-			table.insert(self.m_Transactions, s_GameObjectTransferData.guid) -- Store that this transaction has happened.
+
+			if s_GameObjectTransferData ~= nil then
+				table.insert(self.m_Transactions, s_GameObjectTransferData.guid) -- Store that this transaction has happened.
+			end
 		elseif s_CARResponseType == CARResponseType.Queue then
 			m_Logger:Write("Queued command: " .. l_Command.type)
 			table.insert(self.m_Queue, l_Command)

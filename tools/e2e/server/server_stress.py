@@ -35,11 +35,7 @@ def main():
     n = 0
 
     def alive(tag):
-        ok = h.settle(1.5)
-        errs = h.errors(clear=True)
-        new = errs.get("recent") or []
-        detail = "" if not new else ("errors: " + " | ".join(e[:90] for e in new[-3:]))
-        return rep.step(tag, ok, detail if ok else "SERVER DIED")
+        return h.check(rep, tag, 1.5)
 
     st = h.status()
     print("start:", st, flush=True)
