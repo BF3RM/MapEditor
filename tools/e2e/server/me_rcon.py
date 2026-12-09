@@ -65,6 +65,27 @@ def chain(path, type_name, value, old_value=None):
     return {"field": "object", "type": "GameObjectData", "value": node}
 
 
+def op_add(array_path, type_name, key, fields=None):
+    """Structural override: append a new `type_name` container to the array at `array_path`
+    (dotted, under `object`), under guid `key`, with initial leaf values
+    fields={name: {'type': 'Float32', 'value': 5}}. Recorded as '<path>.<array>#add:<key>'."""
+    parts = array_path.split(".")
+    node = {"field": parts[-1], "op": "add", "typeName": type_name, "key": key, "fields": fields or {}}
+    for p in reversed(parts[:-1]):
+        node = {"field": p, "value": node}
+    return {"field": "object", "type": "GameObjectData", "value": node}
+
+
+def op_remove(array_path, element_guid):
+    """Structural override: remove the element whose instanceGuid is `element_guid` from the array
+    at `array_path`. Recorded as '<path>.<array>#remove:<guid>'."""
+    parts = array_path.split(".")
+    node = {"field": parts[-1], "op": "remove", "guid": element_guid}
+    for p in reversed(parts[:-1]):
+        node = {"field": p, "value": node}
+    return {"field": "object", "type": "GameObjectData", "value": node}
+
+
 class Harness:
     def __init__(self, host, port, password, instance=None, unit=None):
         self.host, self.port, self.password = host, int(port), password
@@ -153,6 +174,31 @@ class Harness:
 
     def projects(self):
         return self.call("mapeditor.projects")
+
+    # --- editor prefabs (PrefabManager via mapeditor.prefab) -----------------------------------
+    def prefab_save(self, name, guids):
+        return self.call("mapeditor.prefab", "save", name, json.dumps(list(guids)))
+
+    def prefab_list(self):
+        return self.call("mapeditor.prefab", "list")
+
+    def prefab_get(self, name):
+        return self.call("mapeditor.prefab", "get", name)
+
+    def prefab_place(self, name, pos):
+        return self.call("mapeditor.prefab", "place", name, json.dumps(transform_at(*pos)))
+
+    def prefab_update(self, instance_id):
+        return self.call("mapeditor.prefab", "update", instance_id)
+
+    def prefab_revert(self, instance_id):
+        return self.call("mapeditor.prefab", "revert", instance_id)
+
+    def prefab_delete(self, name):
+        return self.call("mapeditor.prefab", "delete", name)
+
+    def prefab_instances(self, name):
+        return self.call("mapeditor.prefab", "instances", name)
 
     def serialize(self, guid):
         out, offset = "", 1

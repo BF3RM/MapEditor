@@ -674,7 +674,8 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 					gameEntities = {},
 					isEnabled = l_GameObjectSaveData.isEnabled or true,
 					isDeleted = l_GameObjectSaveData.isDeleted or false,
-					overrides = l_GameObjectSaveData.overrides
+					overrides = l_GameObjectSaveData.overrides,
+					prefab = l_GameObjectSaveData.prefab
 				}
 			}
 

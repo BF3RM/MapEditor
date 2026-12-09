@@ -75,7 +75,8 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		s_GameObjectTransferData.variation,
 		false,
 		s_GameObjectTransferData.overrides,
-		s_GameObjectTransferData.timeStamp
+		s_GameObjectTransferData.timeStamp,
+		s_GameObjectTransferData.prefab
 	)
 
 	if s_SpawnResult == false then

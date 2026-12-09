@@ -649,7 +649,7 @@ end
 ---@param p_IsPreviewSpawn boolean
 ---@param p_Overrides table
 ---@param p_TimeStamp number
-function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn, p_Overrides, p_TimeStamp)
+function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn, p_Overrides, p_TimeStamp, p_Prefab)
 	if p_BlueprintPartitionGuid == nil or
 		p_BlueprintInstanceGuid == nil or
 		p_LinearTransform == nil then
@@ -686,7 +686,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 
 	-- m_Logger:Write('Invoking spawning of blueprint: '.. s_ObjectBlueprint.name .. " | ".. s_Blueprint.typeInfo.name .. ", ID: " .. p_GameObjectGuid .. ", Instance: " .. tostring(p_BlueprintInstanceGuid) .. ", Variation: " .. p_Variation)
 	if p_IsPreviewSpawn == false then
-		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp }
+		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp, prefab = p_Prefab }
 	else
 		local s_PreviewSpawnParentData = GameObjectParentData {
 			guid = EMPTY_GUID, -- Root
@@ -932,6 +932,11 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		-- The sibling adoption for injected objects a few lines below is already guarded this way.
 		if s_PendingCustomBlueprintInfo.overrides ~= nil then
 			s_GameObject.overrides = s_PendingCustomBlueprintInfo.overrides
+		end
+
+		-- Editor prefab membership, carried by PrefabManager placements and by project loads.
+		if type(s_PendingCustomBlueprintInfo.prefab) == 'table' then
+			s_GameObject.prefab = s_PendingCustomBlueprintInfo.prefab
 		end
 	end
 
@@ -2163,7 +2168,7 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 
 	self:DeleteGameObject(p_Guid, true)
 	--function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn)
-	self:InvokeBlueprintSpawn(p_Guid, "server", s_TransferData.blueprintCtrRef.partitionGuid, s_TransferData.blueprintCtrRef.instanceGuid, s_TransferData.parentData, s_TransferData.transform, p_Variation, false, s_TransferData.overrides)
+	self:InvokeBlueprintSpawn(p_Guid, "server", s_TransferData.blueprintCtrRef.partitionGuid, s_TransferData.blueprintCtrRef.instanceGuid, s_TransferData.parentData, s_TransferData.transform, p_Variation, false, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
 	return true
 end
 
@@ -2183,6 +2188,19 @@ function GameObjectManager:RegisterInstanceClone(p_Guid, p_CloneDC, p_OriginalRe
 		originalRef = p_OriginalRefTable,
 		vanillaRef = p_VanillaRef or (s_Existing ~= nil and s_Existing.vanillaRef or nil),
 	}
+end
+
+-- Forget an object's clone CONTAINER but keep the entry's identity (originalRef, vanillaRef), so the
+-- next SetOverrides makes a fresh clone from the shared blueprint and the save still knows which
+-- vanilla ROD this object replaced. Used before replaying overrides onto a fresh clone.
+function GameObjectManager:DropInstanceCloneDC(p_Guid)
+	local s_Entry = self.m_InstanceClones[tostring(p_Guid)]
+
+	if s_Entry ~= nil then
+		s_Entry.dc = nil
+	end
+
+	self.m_PendingReinstantiate[tostring(p_Guid)] = nil
 end
 
 -- Returns the cloned DataContainer for an editor GameObject, or nil if the instance hasn't been
@@ -2216,14 +2234,14 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 	-- KEEPS the per-instance clone, which is what the respawn below builds from.
 	self:DeleteGameObject(p_Guid, true)
 
-	self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp)
+	self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
 	return true
 end
 
 -- Like InvokeBlueprintSpawn, but spawns from a runtime clone DataContainer instead of resolving
 -- a registered blueprint by guid. Pending is keyed on the clone's (unique) instanceGuid, since
 -- the create hook fires with the clone as p_Blueprint.
-function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_SenderName, p_CloneDC, p_ParentData, p_LinearTransform, p_Variation, p_Overrides, p_TimeStamp)
+function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_SenderName, p_CloneDC, p_ParentData, p_LinearTransform, p_Variation, p_Overrides, p_TimeStamp, p_Prefab)
 	if p_CloneDC == nil or p_LinearTransform == nil then
 		m_Logger:Error('InvokeBlueprintSpawnFromClone: clone or transform is nil.')
 		return false
@@ -2259,7 +2277,7 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 	-- entity up by the guid of the blueprint it was built from.
 	local s_CloneGuid = tostring(s_SpawnDC.instanceGuid)
 
-	self.m_PendingCustomBlueprintGuids[s_CloneGuid] = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp }
+	self.m_PendingCustomBlueprintGuids[s_CloneGuid] = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp, prefab = p_Prefab }
 
 	local s_Params = EntityCreationParams()
 	s_Params.transform = p_LinearTransform

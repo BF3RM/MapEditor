@@ -9,6 +9,158 @@ function EBXManager:__init(p_Realm)
 end
 
 function EBXManager:OnLevelDestroy()
+	-- Containers constructed in Lua and added to an array (ApplyArrayOp) are Lua-owned: the array
+	-- holds no reference the collector respects, so they are pinned here for the level's lifetime.
+	self.m_Pinned = {}
+	self.m_RuntimeGuids = {}
+end
+
+--- Was the container with this instance guid constructed at runtime by an add op?
+---
+--- Entities built from such a container must never be Destroy()ed: measured on a BoolEntityData
+--- added to a LoadingPallet -- the add builds fine (a BoolEntity appears), and the next teardown
+--- of that object (a value edit, a remove, a second add, or a plain delete) kills the dedicated
+--- server with eip = 0 inside the entity destruction (callers vu.com+0x156C8C / +0x6E1BF0), every
+--- time, in four separate sequences. Disabling them instead is the treatment vehicles already get.
+function EBXManager:IsRuntimeGuid(p_Guid)
+	if p_Guid == nil or self.m_RuntimeGuids == nil then
+		return false
+	end
+
+	return self.m_RuntimeGuids[tostring(p_Guid):upper()] == true
+end
+
+--- Is this override node a STRUCTURAL edit (add/remove an array element) rather than a value?
+---
+--- Node shape: { field = 'components', op = 'add', typeName = 'SpotLightEntityData',
+---               key = '<guid of the new element>', fields = { radius = { type = 'Float32', value = 5 }, ... } }
+---         or: { field = 'components', op = 'remove', guid = '<instanceGuid of the element>' }
+--- The override path such a node records is '<path>.<field>#add:<key>' / '#remove:<guid>', so each
+--- op is its own entry and survives save/load like a value override does.
+function EBXManager:IsArrayOp(p_Field)
+	return type(p_Field) == 'table' and (p_Field.op == 'add' or p_Field.op == 'remove')
+end
+
+--- Apply an add/remove to the array `p_Instance[p_Field.field]`. p_Instance is already writable and
+--- cast (SetField did that). Returns the override path, or nil (logged) when refused.
+---
+--- The VEXT array wrapper exposes add() and clear() (both used by LevelInjector/Patches); there is
+--- no remove(), so a removal rebuilds the array: read every member, clear, add back all but one.
+--- Members are re-added through their TYPED wrapper -- a raw DataContainer is silently dropped.
+function EBXManager:ApplyArrayOp(p_Instance, p_Field, p_Path)
+	local s_FieldName = tostring(p_Field.field)
+	local s_Array = nil
+	local s_Ok, s_Err = pcall(function() s_Array = p_Instance[s_FieldName] end)
+
+	if not s_Ok or s_Array == nil then
+		m_Logger:Error("ApplyArrayOp: no array '" .. s_FieldName .. "' on " ..
+			tostring(p_Instance.typeInfo and p_Instance.typeInfo.name) .. " (" .. tostring(s_Err) .. ")")
+		return nil
+	end
+
+	if p_Field.op == 'add' then
+		local s_TypeName = tostring(p_Field.typeName)
+		local s_Ctor = _G[s_TypeName]
+
+		if type(s_Ctor) ~= 'table' and type(s_Ctor) ~= 'function' and type(s_Ctor) ~= 'userdata' then
+			m_Logger:Error("ApplyArrayOp: unknown type '" .. s_TypeName .. "'")
+			return nil
+		end
+
+		-- Only types measured to survive a full add / edit / remove / delete cycle may be built at
+		-- runtime (ME_CONFIG.COMPONENT_ADD_ALLOWED); the measured failure is not the build but the
+		-- later teardown of an entity built from a runtime container (docs/VERIFICATION.md).
+		if ME_CONFIG.COMPONENT_ADD_UNRESTRICTED ~= true and
+			not (ME_CONFIG.COMPONENT_ADD_ALLOWED or {})[s_TypeName] then
+			m_Logger:Error("ApplyArrayOp: refusing to add a " .. s_TypeName .. ": not in " ..
+				"ME_CONFIG.COMPONENT_ADD_ALLOWED (only types measured to survive teardown are built at runtime)")
+			return nil
+		end
+
+		local s_Key = tostring(p_Field.key or GenerateGuid())
+		local s_New = nil
+		local s_CtorOk, s_CtorErr = pcall(function() s_New = s_Ctor(Guid(s_Key)) end)
+
+		if not s_CtorOk or s_New == nil then
+			-- Not every type takes a guid; fall back to the no-arg constructor.
+			s_CtorOk, s_CtorErr = pcall(function() s_New = s_Ctor() end)
+		end
+
+		if not s_CtorOk or s_New == nil then
+			m_Logger:Error("ApplyArrayOp: could not construct a " .. s_TypeName .. ": " .. tostring(s_CtorErr))
+			return nil
+		end
+
+		-- Initial field values, each written through the normal value path (type checks included).
+		for l_Name, l_Leaf in pairs(p_Field.fields or {}) do
+			local s_LeafField = { field = l_Name, type = l_Leaf.type, value = l_Leaf.value, ref = l_Leaf.ref }
+
+			if self:SetField(s_New, s_LeafField, '') == nil then
+				m_Logger:Error("ApplyArrayOp: initial value for '" .. tostring(l_Name) .. "' on the new " ..
+					s_TypeName .. " was refused; the component is NOT added")
+				return nil
+			end
+		end
+
+		local s_AddOk, s_AddErr = pcall(function() s_Array:add(s_New) end)
+
+		if not s_AddOk then
+			m_Logger:Error("ApplyArrayOp: add() refused the new " .. s_TypeName .. ": " .. tostring(s_AddErr))
+			return nil
+		end
+
+		self.m_Pinned = self.m_Pinned or {}
+		self.m_Pinned[#self.m_Pinned + 1] = s_New
+		self.m_RuntimeGuids = self.m_RuntimeGuids or {}
+		self.m_RuntimeGuids[s_Key:upper()] = true
+
+		return p_Path .. '.' .. s_FieldName .. '#add:' .. s_Key
+	end
+
+	-- remove
+	local s_Target = tostring(p_Field.guid)
+	local s_Kept = {}
+	local s_Removed = false
+	local s_Count = 0
+
+	pcall(function() s_Count = #s_Array end)
+
+	for i = 1, s_Count do
+		local s_Member = s_Array[i]
+
+		if s_Member ~= nil then
+			local s_Guid = nil
+			pcall(function() s_Guid = tostring(s_Member.instanceGuid) end)
+
+			if s_Guid == s_Target and not s_Removed then
+				s_Removed = true
+			else
+				local s_Typed = s_Member
+				pcall(function() s_Typed = _G[s_Member.typeInfo.name](s_Member) end)
+				s_Kept[#s_Kept + 1] = s_Typed
+			end
+		end
+	end
+
+	if not s_Removed then
+		m_Logger:Error("ApplyArrayOp: no element " .. s_Target .. " in '" .. s_FieldName .. "' to remove")
+		return nil
+	end
+
+	local s_RebuildOk, s_RebuildErr = pcall(function()
+		s_Array:clear()
+
+		for _, l_Member in ipairs(s_Kept) do
+			s_Array:add(l_Member)
+		end
+	end)
+
+	if not s_RebuildOk then
+		m_Logger:Error("ApplyArrayOp: rebuilding '" .. s_FieldName .. "' failed: " .. tostring(s_RebuildErr))
+		return nil
+	end
+
+	return p_Path .. '.' .. s_FieldName .. '#remove:' .. s_Target
 end
 
 function EBXManager:SetFields(p_Overrides)
@@ -42,8 +194,9 @@ function EBXManager:CollectPathContainers(p_Instance, p_Field, p_Out)
 	end
 
 	-- A reference assignment terminates here just like a printable leaf: its `value` is a
-	-- {partitionGuid, instanceGuid} descriptor, not another node to descend into.
-	if isPrintable(p_Field.type) or p_Field.ref == true then
+	-- {partitionGuid, instanceGuid} descriptor, not another node to descend into. So does an
+	-- array op: the container that OWNS the array is the last one that has to be cloned.
+	if isPrintable(p_Field.type) or p_Field.ref == true or self:IsArrayOp(p_Field) then
 		return
 	end
 
@@ -91,6 +244,11 @@ function EBXManager:SetField(p_Instance, p_Field, p_Path)
 		if p_Instance.instanceGuid ~= nil then
 			p_Instance:MakeWritable()
 			p_Instance = _G[p_Instance.typeInfo.name](p_Instance)
+		end
+
+		-- Structural edit: add/remove an element of the array this node names.
+		if self:IsArrayOp(p_Field) then
+			return self:ApplyArrayOp(p_Instance, p_Field, p_Path)
 		end
 
 		-- Reference assignment -------------------------------------------------------------

@@ -25,6 +25,44 @@ function MessageActions:RegisterVars()
 	self.RequestDeleteProjectMessage = self.RequestDeleteProject
 	self.RequestProjectDataMessage = self.RequestProjectData
 	self.RequestImportProjectMessage = self.RequestImportProject
+	-- Editor prefabs (server-side PrefabManager). Payloads: name, guids[], transform, instanceId.
+	self.SavePrefabMessage = self.SavePrefab
+	self.ListPrefabsMessage = self.ListPrefabs
+	self.PlacePrefabMessage = self.PlacePrefab
+	self.UpdatePrefabMessage = self.UpdatePrefab
+	self.RevertPrefabMessage = self.RevertPrefab
+	self.DeletePrefabMessage = self.DeletePrefab
+end
+
+function MessageActions:SavePrefab(p_Message)
+	NetEvents:SendLocal('PrefabManager:Save', p_Message.name, p_Message.guids or {})
+	return CARResponseType.Success
+end
+
+function MessageActions:ListPrefabs(p_Message)
+	NetEvents:SendLocal('PrefabManager:List')
+	return CARResponseType.Success
+end
+
+function MessageActions:PlacePrefab(p_Message)
+	-- transform arrives as the WebUI's {left,up,forward,trans} table; the server rebuilds it.
+	NetEvents:SendLocal('PrefabManager:Place', p_Message.name, p_Message.transform)
+	return CARResponseType.Success
+end
+
+function MessageActions:UpdatePrefab(p_Message)
+	NetEvents:SendLocal('PrefabManager:Update', p_Message.instanceId)
+	return CARResponseType.Success
+end
+
+function MessageActions:RevertPrefab(p_Message)
+	NetEvents:SendLocal('PrefabManager:Revert', p_Message.instanceId)
+	return CARResponseType.Success
+end
+
+function MessageActions:DeletePrefab(p_Message)
+	NetEvents:SendLocal('PrefabManager:Delete', p_Message.name)
+	return CARResponseType.Success
 end
 
 ---@param p_Message IMessage

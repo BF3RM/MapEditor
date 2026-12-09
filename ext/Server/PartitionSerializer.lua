@@ -457,9 +457,14 @@ function PartitionSerializer:_PairSubtree(p_CloneRoot, p_OriginalRoot)
 			s_Pairs[s_Guid] = { clone = s_Item.clone, original = s_Item.original }
 			s_Order[#s_Order + 1] = s_Guid
 
-			-- Only descend where BOTH sides still have a container; a shape mismatch (shouldn't
-			-- happen with DeepClone) simply stops the pairing there and leaves the node dirty.
-			for _, l_Child in ipairs(self:_PairedChildren(s_Item.clone, s_Item.original)) do
+			-- Descend where both sides have a container, and into runtime-added members that have
+			-- no original (paired with nil). A container with no original, or whose array lengths
+			-- differ from the original's, is dirty by construction: _ValuesDiffer compares field
+			-- values and sees neither.
+			local s_Children, s_Structural = self:_PairedChildren(s_Item.clone, s_Item.original)
+			s_Pairs[s_Guid].forceDirty = s_Structural or s_Item.original == nil
+
+			for _, l_Child in ipairs(s_Children) do
 				if self:_IsRuntimeDc(l_Child.clone) then
 					local s_ChildGuid = nil
 					pcall(function() s_ChildGuid = tostring(l_Child.clone.instanceGuid) end)
@@ -480,14 +485,16 @@ end
 
 --- Child DataContainers of both sides, paired by field name and array index.
 ---@return table[] { {clone=, original=}, ... }
+---@return table children {clone, original|nil}[], boolean structuralChange (an array length differs)
 function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 	local s_Children = {}
+	local s_StructuralChange = false
 
 	local s_TypeInfo = nil
 	pcall(function() s_TypeInfo = p_Clone.typeInfo end)
 
-	if s_TypeInfo == nil then
-		return s_Children
+	if s_TypeInfo == nil or p_Original == nil then
+		return s_Children, s_StructuralChange
 	end
 
 	local s_CloneCast, s_OrigCast = p_Clone, p_Original
@@ -516,20 +523,37 @@ function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 			pcall(function() s_LenC = #s_CloneVal end)
 			pcall(function() s_LenO = #s_OrigVal end)
 
-			if s_LenC == s_LenO then
-				for i = 1, s_LenC do
-					local s_C, s_O
-					pcall(function() s_C = s_CloneVal[i]; s_O = s_OrigVal[i] end)
+			-- Pair by index up to the shorter length. A clone array LONGER than the original holds
+			-- runtime-added members (the "add component" op): those have no original, are paired
+			-- with nil and emitted as new containers. Any length difference (add or remove) makes
+			-- the OWNER structurally different, which `_ValuesDiffer` cannot see on its own, so it
+			-- is flagged here and `_ComputeDirty` seeds it. Before this, an array of a different
+			-- length paired nothing, and a runtime-added component silently never reached the
+			-- overlay -- the bake would have dropped it.
+			local s_Min = math.min(s_LenC, s_LenO)
 
-					local s_BothDc = false
-					pcall(function()
-						s_BothDc = s_C ~= nil and s_O ~= nil and
-							s_C.instanceGuid ~= nil and s_O.instanceGuid ~= nil
-					end)
+			if s_LenC ~= s_LenO then
+				s_StructuralChange = true
+			end
 
-					if s_BothDc then
-						s_Children[#s_Children + 1] = { clone = s_C, original = s_O }
-					end
+			for i = 1, s_LenC do
+				local s_C, s_O
+				pcall(function() s_C = s_CloneVal[i] end)
+
+				if i <= s_Min then
+					pcall(function() s_O = s_OrigVal[i] end)
+				end
+
+				local s_CloneIsDc = false
+				pcall(function() s_CloneIsDc = s_C ~= nil and s_C.instanceGuid ~= nil end)
+
+				local s_OrigIsDc = false
+				pcall(function() s_OrigIsDc = s_O ~= nil and s_O.instanceGuid ~= nil end)
+
+				if s_CloneIsDc and s_OrigIsDc then
+					s_Children[#s_Children + 1] = { clone = s_C, original = s_O }
+				elseif s_CloneIsDc and i > s_Min then
+					s_Children[#s_Children + 1] = { clone = s_C, original = nil }
 				end
 			end
 		else
@@ -546,7 +570,7 @@ function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 		::continue::
 	end
 
-	return s_Children
+	return s_Children, s_StructuralChange
 end
 
 --- Mark containers whose own values differ from their original, then propagate to ancestors.
@@ -557,7 +581,7 @@ function PartitionSerializer:_ComputeDirty(p_Pairs, p_Order, p_Parents)
 	for _, l_Guid in ipairs(p_Order) do
 		local s_Entry = p_Pairs[l_Guid]
 
-		if self:_ValuesDiffer(s_Entry.clone, s_Entry.original) then
+		if s_Entry.forceDirty or s_Entry.original == nil or self:_ValuesDiffer(s_Entry.clone, s_Entry.original) then
 			s_Dirty[l_Guid] = true
 		end
 	end

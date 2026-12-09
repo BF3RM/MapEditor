@@ -254,6 +254,22 @@ local VEHICLE_DESTROY_DELAY = 1.0
 -- so vehicles just join that side of the same fork. It leaks the entity bus, which is the price of
 -- not crashing; the object still disappears, which is what delete has to mean to the user.
 local function MustNotDestroy(p_GameEntity)
+	-- An entity built from a container the editor constructed at runtime (a component added
+	-- through the inspector) cannot be freed: see EBXManager:IsRuntimeGuid for the measurement.
+	local s_DataGuid = nil
+
+	pcall(function()
+		if p_GameEntity.initiatorRef ~= nil then
+			s_DataGuid = p_GameEntity.initiatorRef.instanceGuid
+		elseif p_GameEntity.entity ~= nil and p_GameEntity.entity.data ~= nil then
+			s_DataGuid = p_GameEntity.entity.data.instanceGuid
+		end
+	end)
+
+	if s_DataGuid ~= nil and EBXManager ~= nil and EBXManager:IsRuntimeGuid(s_DataGuid) then
+		return true
+	end
+
 	local s_TypeName = p_GameEntity.typeName
 
 	if type(s_TypeName) ~= 'string' then
@@ -458,7 +474,9 @@ function GameObject:GetGameObjectTransferData()
 		blueprintOverrides = (GameObjectManager ~= nil and self.blueprintCtrRef ~= nil)
 			and GameObjectManager:GetBlueprintOverrides(self.blueprintCtrRef.instanceGuid) or nil,
 		isPlaceholder = self.isPlaceholder,
-		originalRef = self.originalRef:GetTable()
+		originalRef = self.originalRef:GetTable(),
+		-- Editor prefab membership (PrefabManager): { name, instanceId, member, version } or nil.
+		prefab = self.prefab,
 		-- entities have to be set externally
 	}
 
@@ -529,6 +547,14 @@ local function m_OverridePath(p_Field)
 
 	while type(s_Node) == 'table' and s_Node.field ~= nil do
 		s_Path = s_Path .. '.' .. tostring(s_Node.field)
+
+		-- A structural node ends the chain and is keyed by its op (same form as EBXManager:ApplyArrayOp).
+		if s_Node.op == 'add' then
+			return s_Path .. '#add:' .. tostring(s_Node.key)
+		elseif s_Node.op == 'remove' then
+			return s_Path .. '#remove:' .. tostring(s_Node.guid)
+		end
+
 		s_Node = s_Node.value
 	end
 
@@ -555,6 +581,47 @@ function GameObject:SetOverrides(p_Overrides)
 		self:SetField('overrides', self.overrides)
 
 		return true, ''
+	end
+
+	-- A STRUCTURAL edit (add/remove an array element) never mutates a clone that entities have
+	-- already been built from. Measured: the first add of a BoolEntityData to a LoadingPallet
+	-- builds fine (entities 2 -> 3); a second add on the same object -- any type, BoolEntityData
+	-- again included -- kills the dedicated server on the rebuild (eip = 0, callers vu.com+0x156C8C
+	-- / +0x6E1BF0, the same frames as the light that died the same way one step earlier). The
+	-- first add changed a FRESH clone; the second changed a clone the engine had built from, then
+	-- rebuilt. Value edits survive that (they change no layout), structural ones do not. So: drop
+	-- the built clone, and replay every override this object carries plus the new ones onto a
+	-- fresh copy, in order (adds, removes, values). The clone path below does the rest.
+	if not self.isPlaceholder and self.isCloneRespawn and self.internalBlueprint ~= nil then
+		local s_Structural = false
+
+		for _, l_Field in pairs(p_Overrides or {}) do
+			if EBXManager:IsArrayOp(l_Field) then
+				s_Structural = true
+				break
+			end
+		end
+
+		if s_Structural then
+			local s_Merged = {}
+
+			for l_Path, l_Field in pairs(self.overrides or {}) do
+				s_Merged[l_Path] = l_Field
+			end
+
+			for l_Path, l_Field in pairs(p_Overrides) do
+				s_Merged[l_Path] = l_Field
+			end
+
+			-- Warning, not Write: a re-clone is a notable event and this logger is class-gated.
+			m_Logger:Warning("Structural edit on a built clone of '" .. tostring(self.name) ..
+				"': re-cloning and replaying " .. tostring(GetLength(s_Merged)) .. " override(s)")
+
+			self.internalBlueprint = nil
+			self.overrides = {}
+			GameObjectManager:DropInstanceCloneDC(self.guid)
+			p_Overrides = s_Merged
+		end
 	end
 
 	-- Per-instance clone-on-first-edit (Unity prefab semantics). The FIRST EBX edit to an
@@ -704,9 +771,33 @@ function GameObject:SetOverrides(p_Overrides)
 
 	local s_AnyApplied = false
 
+	-- Apply in a DEFINED order: structural adds first, then removes, then value edits, each group
+	-- by key. `overrides` is a map, and pairs() order is arbitrary, which is fine for independent
+	-- value edits but not for a value edit addressed by array index into an element that an add in
+	-- the same map creates (components.3.radius after components#add:...). Reloading a save with
+	-- both would then write into the wrong element, or nothing, depending on hash order.
+	local s_Ordered = {}
 
 	for l_Key, l_Field in pairs(p_Overrides) do
-		local s_Ok, s_Path = self:SetOverride(l_Field)
+		local s_Rank = 2
+
+		if EBXManager:IsArrayOp(l_Field) then
+			s_Rank = l_Field.op == 'add' and 0 or 1
+		end
+
+		s_Ordered[#s_Ordered + 1] = { rank = s_Rank, key = tostring(l_Key), field = l_Field }
+	end
+
+	table.sort(s_Ordered, function(a, b)
+		if a.rank ~= b.rank then
+			return a.rank < b.rank
+		end
+
+		return a.key < b.key
+	end)
+
+	for _, l_Entry in ipairs(s_Ordered) do
+		local s_Ok, s_Path = self:SetOverride(l_Entry.field)
 
 		if s_Ok and s_Path ~= nil and s_Path ~= '' then
 			s_AnyApplied = true

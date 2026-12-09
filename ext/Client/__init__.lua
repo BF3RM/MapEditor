@@ -38,6 +38,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ReceiveProjectHeaders', self, self.OnReceiveProjectHeaders)
 	NetEvents:Subscribe('MapEditorClient:ReceiveCurrentProjectHeader', self, self.OnReceiveCurrentProjectHeader)
 	NetEvents:Subscribe('MapEditorClient:ProjectImportFinished', self, self.OnProjectImportFinished)
+	NetEvents:Subscribe('MapEditorClient:ReceivePrefabs', self, self.OnReceivePrefabs)
 
 	-- WebUI events
 	Events:Subscribe('MapEditor:UIReloaded', self, self.OnUIReloaded)
@@ -398,6 +399,10 @@ end
 
 function MapEditorClient:OnReceiveCurrentProjectHeader(p_CurrentProjectHeader)
 	WebUpdater:AddUpdate('SetCurrentProjectHeader', p_CurrentProjectHeader)
+end
+
+function MapEditorClient:OnReceivePrefabs(p_Prefabs)
+	WebUpdater:AddUpdate('SetPrefabs', p_Prefabs)
 end
 
 function MapEditorClient:OnEnableFreeCamMovement()

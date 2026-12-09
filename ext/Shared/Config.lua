@@ -40,6 +40,16 @@ ME_CONFIG = {
 	-- an admin can do from the editor anyway, but keep it off outside dev instances.
 	DEV_RCON_HARNESS = false,
 
+	-- Component types "add component" may build at runtime, by exact type name. ALLOWLIST, because
+	-- the measured rule is "an entity built from a runtime-constructed container cannot be torn
+	-- down": BoolEntityData survives add / value edit / second add / remove / delete once such
+	-- entities are disabled rather than destroyed; CompareBoolEntityData builds but the next
+	-- teardown of its object still kills the dedicated server; a SpotLightEntityData died the same
+	-- way (docs/VERIFICATION.md). Types not listed are refused with a logged error. Set
+	-- COMPONENT_ADD_UNRESTRICTED = true on a dev instance to measure a new type.
+	COMPONENT_ADD_ALLOWED = { BoolEntityData = true },
+	COMPONENT_ADD_UNRESTRICTED = false,
+
 	-- Dev/test: let the editor open WITHOUT a live soldier.
 	--
 	-- UIManager:EnableFreeCam refuses while PlayerManager:GetLocalPlayer().soldier is nil, and

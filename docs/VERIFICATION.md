@@ -41,14 +41,109 @@ this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the 
 
 ### Crashes seen
 
-- Server, native AV reading `0xFF990010`, eip `vu.com+0x1F2497`, esi `0xFF990000` (a
-  never-allocated table base, the signature family in the memory notes). Sequence (first
-  `server_apply.py` run, round 1 of 2): edit exitAllowed + gravity -> Apply (exitAllowed refused by
-  design: root-object replacement, kept per instance) -> spawn -> edit gravity -> spawn a
-  duplicate carrying both overrides. Round 0 of the identical sequence passed. Minidump
-  `5ea4ec7f-90b1-4b6f-aece-75ae462a0d57.dmp` (03:41:39). Not reproduced by the same sequence
-  without the top-level field (3 rounds) nor by the top-level field without Apply (6 rounds);
-  with Apply: see the next entry once run. Status: OPEN, not understood, do not claim a cause.
+- Server, native AV reading `<wild>+0x10`, eip `vu.com+0x1F2497`, esi `0xFF990000` then
+  `0xFFD80000` (a never-allocated table base, the signature family in the memory notes).
+  Sequence (`server_apply_orig.py`): edit exitAllowed + gravity -> Apply (exitAllowed refused by
+  design, kept per instance) -> spawn -> edit gravity -> duplicate carrying both overrides ->
+  delete -> spawn -> UndoApply (fails: applier gone) -> Revert -> delete, repeated. Died at round 1
+  of 2 (03:41:39, dump `5ea4ec7f...`) and at round 2 of 3 (03:5x, dump via `dev diag crash`),
+  both on a vehicle SPAWN after prior Apply/Revert replacements. Narrower sequences did not
+  reproduce it: same without exitAllowed (3 rounds), exitAllowed without Apply (6), with Apply but
+  without Revert/Undo (6).
+  **Fix (hypothesis: collector)**: VehiclePreview's ReplaceField swapped a Lua-owned clone into the
+  partition and kept no reference to it; both clone and original are now pinned for the level.
+  Measured after the fix: the exact sequence survives 6 rounds (84/84). Two deaths before, none
+  after, is evidence, not proof; the scenario stays in the suite.
+
+- Server, native AV on the clone rebuild after a SECOND structural add on the same object:
+  first seen as a `SpotLightEntityData` added after a `BoolEntityData` (read 0x0, eip
+  `vu.com+0xDE579F`), then as a `CompareBoolEntityData` after a `BoolEntityData` (eip = 0, callers
+  `vu.com+0x156C8C / +0x6E1BF0 / +0x6E08F2`), then as a second `BoolEntityData` after a first one
+  (`server_component_probe.py --types BoolEntityData,BoolEntityData`): the TYPE is irrelevant, the
+  second add is what dies. The first add mutates a fresh clone; the second mutates a clone the
+  engine already built entities from, then rebuilds. (The light denylist written after the first
+  death was a wrong first reading; it is kept as an empty-by-default knob,
+  `COMPONENT_ADD_DENIED_BASES`, until a light is tried as a FIRST add.)
+  First fix attempt: a structural edit on a built clone drops the clone and replays every
+  accumulated override onto a fresh copy (GameObject:SetOverrides, `DropInstanceCloneDC`). Kept,
+  but it did NOT stop the death. Isolation with `server_component_probe.py`, one cold boot per
+  sequence (all with the re-clone in place):
+
+  | sequence | result |
+  |---|---|
+  | add Bool, then a VALUE edit on the same object | died on the value edit |
+  | add Bool on A, new object B, add Bool on B | both adds fine; died deleting the objects |
+  | add Bool, remove it | died on the remove |
+  | add Bool, add Bool | died on the second add |
+
+  Every death is a TEARDOWN of an object that carries an entity built from a Lua-constructed
+  container (value edit, remove and second add all delete + rebuild; the plain delete dies too).
+  Adding is never what dies. GameObject:Destroy frees editor-spawned entities with Destroy(), and
+  freeing one whose data is a runtime container is the null call (eip = 0).
+  Fix: such entities are treated as unfreeable (disabled, like vehicles): EBXManager records the
+  guids it constructs (`IsRuntimeGuid`), MustNotDestroy consults it. Measured after the fix, one
+  cold boot each:
+
+  | sequence | result |
+  |---|---|
+  | add Bool, value edit, add Bool, remove last, delete (one object) | all alive; entities 3 -> 3 -> 4 -> 3 |
+  | add Bool on A, new B, add CompareBool on B, value edit on B | died on B's value edit: AV reading `0x69746E45` ("Enti" as a pointer: freed memory), callers `vu.com+0x14CF9C` |
+
+  So the treatment holds for BoolEntityData and not for CompareBoolEntityData, and a
+  SpotLightEntityData died the same way earlier. Decision: runtime component adding is
+  ALLOWLISTED by exact type (`ME_CONFIG.COMPONENT_ADD_ALLOWED = { BoolEntityData = true }`,
+  `COMPONENT_ADD_UNRESTRICTED` for measuring new types on a dev instance); anything else is
+  refused with a logged error rather than built. Why a runtime-built entity cannot be torn down
+  (and why some types survive disabling) is NOT understood: OPEN. Likely direction: the engine
+  owns entity data through the partition, and a container that is in no partition is freed or
+  rewritten under the entity; `DatabasePartition:AddInstance` of the new container is the
+  untested next step (registering clones that way crashed in the vehicle work, so it needs its
+  own cold-boot probes).
+
+### Component adding (runtime, per instance)
+
+Structural override nodes (`EBXManager:ApplyArrayOp`): `{field:'components', op:'add',
+typeName, key, fields}` appends a new container to the clone's array, `{op:'remove', guid}`
+rebuilds the array without that element (the VEXT array wrapper has add()/clear(), no remove()).
+Recorded as `.object.components#add:<key>` / `#remove:<guid>`, applied adds -> removes -> values
+on every respawn/load, persisted like any override, and emitted by the overlay serializer.
+Measured by `server_component.py --rounds 2` on the allowlisted build: 41/41, server alive. Per
+round: add BoolEntityData (entities 2 -> 3, override recorded, clone), add a second one, the
+serialized overlay holds both new instances with their initial value, a sibling spawned from the
+shared blueprint stays stock (2 entities), a duplicate spawned with the overrides rebuilds to the
+same entity count, a non-allowlisted SpotLightEntityData is refused (no override, alive), remove
+drops one (entities back to 3, gone from the overlay), the project save carries both structural
+override keys and the project_ebx overlay row holds the added BoolEntityData, delete all, no
+leaked custom objects. The overlay serializer needed a fix for this: it paired array members
+only when the clone and original arrays had the SAME length, so a runtime-added member was never
+emitted (and would have been dropped by the bake); it now pairs up to the shorter length, pairs
+extra clone members with nil (emitted as new) and marks the owner dirty on any length change.
+
+### Editor prefabs
+
+`ext/Server/PrefabManager.lua`: save a selection (pivot = first member, members with relative
+transforms, blueprint refs, variations, per-instance overrides) into mod.db table `prefabs`
+(name, version, data); place as a tagged group through ordinary SpawnGameObjectCommands; update
+a prefab from a placed instance (new version); revert an instance to the definition; delete.
+Tags `{name, instanceId, member, version}` travel in transfer and save data. Driven from the WebUI
+through `SavePrefabMessage` / `ListPrefabsMessage` / `PlacePrefabMessage` / `UpdatePrefabMessage` /
+`RevertPrefabMessage` / `DeletePrefabMessage` (MessageActions) and listed back as `SetPrefabs`.
+The WebUI panel for it is NOT built yet; `server_prefab.py` measures the whole server side.
+First full run: save / list / get (pivot-relative offsets, override carried) / place (every
+member at the right offset, override and tags carried) all passed; the placed instance then
+showed 2 of 3 members. Cause: a member that carries an override is respawned from its clone
+right after the spawn, and the clone respawn rebuilt the GameObject from pending info that had no
+`prefab` field, so the tag was lost (the same loss applied to any edited prefab member, and to
+SetVariation). Fixed by carrying the tag through both respawn paths. Also found on the way:
+`SQL:Open()` returns false when the connection is already open (DataBaseManager opened it at
+init), so a table create gated on it never ran ("no such table: prefabs"); the create is now lazy
+and verified against sqlite_master.
+After both fixes `server_prefab.py`: 23/23, server alive -- save v1, list, get (pivot identity,
+offsets, override), source objects tagged, place (3 members at the right offsets, override and
+tags carried, instance tracked), move a member + Update -> v2 with the new local transform,
+second placement reflects v2, drift a member + Revert -> same instance id, fresh objects, back at
+the definition, project save carries the prefab tags (6 tagged objects), delete prefab, delete
+all, no leaked custom objects.
 
 ### Not verified
 

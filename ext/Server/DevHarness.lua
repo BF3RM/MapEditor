@@ -356,6 +356,52 @@ function DevHarness:RegisterCommands()
 		return Reply(s_Out)
 	end)
 
+	-- Editor prefabs (PrefabManager): mapeditor.prefab save <name> <json guids> | list | place <name>
+	-- <json transform> | update <instanceId> | revert <instanceId> | delete <name> | instances <name>
+	self:Register("mapeditor.prefab", function(p_Self, p_Args)
+		local s_Verb = p_Args[1]
+
+		if s_Verb == "list" then
+			return Reply(PrefabManager:List())
+		elseif s_Verb == "save" then
+			local s_Guids = json.decode(p_Args[3] or "[]")
+			local s_Ok, s_Result, s_InstanceId = PrefabManager:Save(p_Args[2], s_Guids)
+			return s_Ok and Reply({ version = s_Result, instanceId = s_InstanceId }) or Fail(s_Result)
+		elseif s_Verb == "place" then
+			local s_Transform = json.decode(p_Args[3] or "null")
+			local s_Ok, s_Result, s_Guids = PrefabManager:Place(p_Args[2], s_Transform, nil, "harness")
+			return s_Ok and Reply({ instanceId = s_Result, guids = s_Guids }) or Fail(s_Result)
+		elseif s_Verb == "update" then
+			local s_Ok, s_Result = PrefabManager:Update(p_Args[2])
+			return s_Ok and Reply({ version = s_Result }) or Fail(s_Result)
+		elseif s_Verb == "revert" then
+			local s_Ok, s_Result = PrefabManager:Revert(p_Args[2], "harness")
+			return s_Ok and Reply({ instanceId = s_Result }) or Fail(s_Result)
+		elseif s_Verb == "delete" then
+			return PrefabManager:Delete(p_Args[2]) and Reply({ deleted = p_Args[2] }) or Fail("delete failed")
+		elseif s_Verb == "instances" then
+			local s_Out = {}
+
+			for _, l_Id in ipairs(PrefabManager:InstancesOf(p_Args[2])) do
+				local s_Members = {}
+
+				for _, l_GO in ipairs(PrefabManager:InstanceMembers(l_Id)) do
+					s_Members[#s_Members + 1] = p_Self:ObjectSummary(l_GO)
+					s_Members[#s_Members].member = l_GO.prefab.member
+					s_Members[#s_Members].version = l_GO.prefab.version
+				end
+
+				s_Out[#s_Out + 1] = { instanceId = l_Id, members = s_Members }
+			end
+
+			return Reply(s_Out)
+		elseif s_Verb == "get" then
+			return Reply(PrefabManager:Get(p_Args[2]) or { found = false })
+		end
+
+		return Fail("usage: mapeditor.prefab save|list|place|update|revert|delete|instances|get ...")
+	end)
+
 	self:Register("mapeditor.errors", function(p_Self, p_Args)
 		local s_Out = { total = p_Self.m_ErrorTotal, recent = {} }
 

@@ -10,6 +10,7 @@ require "DataBaseManager"
 require "ServerGameObjectManager"
 require "FBSettingsManager"
 require "PartitionSerializer"
+require "PrefabManager"
 require "DevHarness"
 
 function MapEditorServer:__init()
