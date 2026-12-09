@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Drive MapEditor's server-side harness (ext/Server/DevHarness.lua) over RCON.
+
+No client needed: the server executes queued editor commands with nobody connected, so spawn /
+edit / delete / vehicle sequences can be run against a cold-booted dedicated server from a shell
+and the realm's survival read off its systemd unit. Needs ME_CONFIG.DEV_RCON_HARNESS = true on the
+staged copy.
+
+    h = Harness.from_instance('/home/powos/Games/VeniceUnleashed/mapeditor', port=47201)
+    bp = h.blueprint('Vehicles/BMP2/BMP2')
+    guid = h.spawn(bp, (0, 120, 0))
+    h.wait_object(guid)
+    h.edit(guid, chain('components.1.vehicleConfig.gravityModifier', 'Float32', -2.0))
+    h.delete(guid)
+    assert h.server_alive()
+
+The RCON client is PowOS' stdlib-only vu-rcon.py (VU_RCON_PY to override its path).
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import uuid
+
+VU_RCON_PY = os.environ.get("VU_RCON_PY", "/var/lib/powos/src/lib/mods/vu-rcon.py")
+sys.path.insert(0, os.path.dirname(VU_RCON_PY))
+import importlib.util  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("vu_rcon", VU_RCON_PY)
+vu_rcon = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(vu_rcon)
+
+ROOT_PARENT = {"guid": "00000000-0000-0000-0000-000000000000", "typeName": "custom_root",
+               "primaryInstanceGuid": "00000000-0000-0000-0000-000000000000",
+               "partitionGuid": "00000000-0000-0000-0000-000000000000"}
+
+_RUN_TAG = "%08X" % (int(time.time()) & 0xFFFFFFFF)
+
+
+def fresh_guid(index=0):
+    """Unique per run: spawning a guid that already exists is silently refused."""
+    return "ED170122-5E55-0000-0000-%s%04X" % (_RUN_TAG, index & 0xFFFF)
+
+
+def transform_at(x, y, z):
+    return {"left": {"x": 1, "y": 0, "z": 0}, "up": {"x": 0, "y": 1, "z": 0},
+            "forward": {"x": 0, "y": 0, "z": 1}, "trans": {"x": x, "y": y, "z": z}}
+
+
+def chain(path, type_name, value, old_value=None):
+    """Build the WebUI's nested override chain for a dotted path under `object`.
+
+    'components.1.vehicleConfig.gravityModifier' -> {field:'object', type:'GameObjectData',
+    value:{field:'components', ...}} with the printable leaf carrying type/value/oldValue.
+    Array elements are addressed 1-based by name, as the WebUI sends them."""
+    parts = path.split(".")
+    leaf = {"field": parts[-1], "type": type_name, "value": value}
+    if old_value is not None:
+        leaf["oldValue"] = old_value
+    node = leaf
+    for p in reversed(parts[:-1]):
+        node = {"field": p, "value": node}   # intermediate nodes carry no type, as the WebUI sends them
+    return {"field": "object", "type": "GameObjectData", "value": node}
+
+
+class Harness:
+    def __init__(self, host, port, password, instance=None, unit=None):
+        self.host, self.port, self.password = host, int(port), password
+        self.instance = instance
+        self.unit = unit or ("vu-%s-server" % os.path.basename(instance.rstrip("/")) if instance else None)
+        self.rcon = None
+        self.connect()
+
+    @classmethod
+    def from_instance(cls, instance, port, host="127.0.0.1"):
+        startup = os.path.join(instance, "Admin", "Startup.txt")
+        pw = None
+        with open(startup) as f:
+            for line in f:
+                m = re.match(r'^admin\.password\s+"(.*)"', line.strip())
+                if m:
+                    pw = m.group(1)
+        if pw is None:
+            raise SystemExit("no admin.password in %s" % startup)
+        return cls(host, port, pw, instance=instance)
+
+    def connect(self):
+        if self.rcon is not None:
+            self.rcon.close()
+        self.rcon = vu_rcon.Rcon(self.host, self.port, self.password, timeout=20).login()
+
+    # --- raw ---------------------------------------------------------------------------------
+    def raw(self, *words):
+        try:
+            return self.rcon.command(*words)
+        except (OSError, IOError):
+            self.connect()
+            return self.rcon.command(*words)
+
+    def call(self, name, *args):
+        """mapeditor.* command -> parsed JSON (raises on an error word)."""
+        r = self.raw(name, *[str(a) for a in args])
+        if not r or r[0] != "OK":
+            raise RuntimeError("%s %s -> %r" % (name, args, r))
+        if len(r) == 1:
+            return None
+        try:
+            return json.loads(r[1])
+        except ValueError:
+            return r[1:]
+
+    # --- liveness ----------------------------------------------------------------------------
+    def server_alive(self):
+        if self.unit:
+            return subprocess.run(["systemctl", "--user", "is-active", "-q", self.unit]).returncode == 0
+        try:
+            return self.raw("mapeditor.ping")[:2] == ["OK", "pong"]
+        except Exception:
+            return False
+
+    # --- harness commands --------------------------------------------------------------------
+    def ping(self):
+        return self.raw("mapeditor.ping")
+
+    def status(self):
+        return self.call("mapeditor.status")
+
+    def errors(self, clear=False):
+        return self.call("mapeditor.errors", *(["clear"] if clear else []))
+
+    def objects(self, substring=None):
+        return self.call("mapeditor.objects", *([substring] if substring else []))
+
+    def object(self, guid):
+        return self.call("mapeditor.object", guid)
+
+    def blueprint(self, name):
+        bp = self.call("mapeditor.blueprint", name)
+        if not bp.get("found"):
+            raise RuntimeError("blueprint not loaded on this level: %s" % name)
+        return bp
+
+    def cmd(self, command):
+        return self.call("mapeditor.cmd", json.dumps(command))
+
+    def cmds(self, commands):
+        return self.call("mapeditor.cmds", json.dumps(commands))
+
+    def save(self, name):
+        return self.call("mapeditor.save", name)
+
+    def projects(self):
+        return self.call("mapeditor.projects")
+
+    def serialize(self, guid):
+        out, offset = "", 1
+        while True:
+            r = self.raw("mapeditor.serialize", guid, str(offset))
+            if not r or r[0] != "OK":
+                raise RuntimeError("serialize %s -> %r" % (guid, r))
+            total, nxt, piece = int(r[1]), int(r[2]), r[3]
+            out += piece
+            if nxt == 0:
+                break
+            offset = nxt
+        assert len(out) == total, (len(out), total)
+        return json.loads(out)
+
+    # --- editor verbs (the same JSON the WebUI sends) -----------------------------------------
+    def spawn_command(self, bp, guid, pos, variation=0, overrides=None, parent=None):
+        gotd = {"guid": guid, "name": bp["name"],
+                "blueprintCtrRef": {"typeName": bp["typeName"], "name": bp["name"],
+                                    "partitionGuid": bp["partitionGuid"], "instanceGuid": bp["instanceGuid"]},
+                "parentData": parent or ROOT_PARENT, "transform": transform_at(*pos),
+                "variation": variation, "isDeleted": False, "isEnabled": True}
+        if overrides is not None:
+            gotd["overrides"] = overrides
+        return {"type": "SpawnGameObjectCommand", "sender": "harness", "gameObjectTransferData": gotd}
+
+    def spawn(self, bp, pos, guid=None, variation=0, overrides=None):
+        guid = guid or fresh_guid(int(time.time() * 1000) & 0xFFFF)
+        self.cmd(self.spawn_command(bp, guid, pos, variation, overrides))
+        return guid
+
+    def delete(self, guid):
+        return self.cmd({"type": "DeleteGameObjectCommand", "sender": "harness",
+                         "gameObjectTransferData": {"guid": guid}})
+
+    def edit(self, guid, *chains):
+        return self.cmd({"type": "SetEBXFieldCommand", "sender": "harness",
+                         "gameObjectTransferData": {"guid": guid, "overrides": list(chains)}})
+
+    def apply(self, guid):
+        return self.cmd({"type": "ApplyBlueprintOverridesCommand", "sender": "harness",
+                         "gameObjectTransferData": {"guid": guid, "overrides": []}})
+
+    def move(self, guid, pos):
+        return self.cmd({"type": "SetTransformCommand", "sender": "harness",
+                         "gameObjectTransferData": {"guid": guid, "transform": transform_at(*pos)}})
+
+    def enable(self, guid, on=True):
+        return self.cmd({"type": "EnableGameObjectCommand" if on else "DisableGameObjectCommand",
+                         "sender": "harness", "gameObjectTransferData": {"guid": guid}})
+
+    def set_variation(self, guid, variation):
+        return self.cmd({"type": "SetVariationCommand", "sender": "harness",
+                         "gameObjectTransferData": {"guid": guid, "variation": variation}})
+
+    # --- waiting -----------------------------------------------------------------------------
+    def wait_object(self, guid, present=True, timeout=20):
+        """Wait until the object exists (present=True) or is gone/deleted (present=False)."""
+        deadline = time.time() + timeout
+        last = None
+        while time.time() < deadline:
+            try:
+                o = self.object(guid)
+            except Exception as e:
+                last = e
+                if not self.server_alive():
+                    return None
+                time.sleep(1)
+                continue
+            found = bool(o.get("found")) and not o.get("isDeleted")
+            if found == present:
+                return o
+            last = o
+            time.sleep(0.5)
+        raise TimeoutError("object %s present=%s not reached: %r" % (guid, present, last))
+
+    def wait_override(self, guid, path, timeout=20):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            o = self.object(guid)
+            if o.get("found") and path in (o.get("overrides") or []):
+                return o
+            time.sleep(0.5)
+        raise TimeoutError("override %s on %s never recorded (%r)" % (path, guid, o.get("overrides")))
+
+    def settle(self, seconds=2.0):
+        time.sleep(seconds)
+        return self.server_alive()
+
+
+class Report:
+    """PASS/FAIL lines plus an exit code; names the first step that killed the realm."""
+
+    def __init__(self):
+        self.steps = []
+
+    def step(self, name, ok, detail=""):
+        self.steps.append((name, ok, detail))
+        print("  %s %-44s %s" % ("PASS" if ok else "FAIL", name, detail), flush=True)
+        return ok
+
+    def summary(self):
+        failed = [s for s in self.steps if not s[1]]
+        print("%d steps, %d failed" % (len(self.steps), len(failed)))
+        return 1 if failed else 0

@@ -34,6 +34,12 @@ ME_CONFIG = {
 	-- (deploy + F1). F1 still toggles back to play. Set false for pure play-testing.
 	DEV_AUTO_ENTER_EDITOR = false,
 
+	-- Dev/test: register the mapeditor.* RCON commands (ext/Server/DevHarness.lua) so editor
+	-- commands can be queued and the object table read from a shell, with no client connected.
+	-- Anyone with the RCON password can then spawn/edit/delete through it -- which is exactly what
+	-- an admin can do from the editor anyway, but keep it off outside dev instances.
+	DEV_RCON_HARNESS = false,
+
 	-- Dev/test: let the editor open WITHOUT a live soldier.
 	--
 	-- UIManager:EnableFreeCam refuses while PlayerManager:GetLocalPlayer().soldier is nil, and

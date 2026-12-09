@@ -10,6 +10,7 @@ require "DataBaseManager"
 require "ServerGameObjectManager"
 require "FBSettingsManager"
 require "PartitionSerializer"
+require "DevHarness"
 
 function MapEditorServer:__init()
 	m_Logger:Write("Initializing MapEditorServer")
