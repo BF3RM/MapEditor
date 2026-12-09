@@ -25,6 +25,12 @@ this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the 
 - `server_topfield.py --field exitAllowed --rounds 6` (no apply): 36/36. A top-level
   VehicleEntityData field edited per instance and carried into a duplicate is safe server-side.
 
+### Final regression on the finished build (commit ad7830f4, one boot, both servers active)
+
+`server_stress.py --rounds 3`: 53/53. `server_apply.py --rounds 2`: 36/36. `server_component.py
+--rounds 2`: 41/41. `server_prefab.py`: 23/23. `server_apply_orig.py --rounds 6`: 84/84 (on the
+pin commit). Custom objects and clones back to 0 after each.
+
 ### Fixed (each with the measurement that found it)
 
 - Wrong field name threw a native binding error out of the command loop
