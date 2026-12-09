@@ -576,19 +576,7 @@ end
 ---@param p_Field table override chain node
 ---@return table|nil
 local function m_StructuralLeaf(p_Field)
-	local s_Node = p_Field
-	local s_Guard = 0
-
-	while type(s_Node) == 'table' and s_Guard < 64 do
-		if EBXManager:IsArrayOp(s_Node) then
-			return s_Node
-		end
-
-		s_Node = s_Node.value
-		s_Guard = s_Guard + 1
-	end
-
-	return nil
+	return EBXManager:StructuralLeaf(p_Field)
 end
 
 --- The dot-path EBXManager:SetField would have returned for this override chain, derived without
@@ -616,7 +604,44 @@ local function m_OverridePath(p_Field)
 	return s_Path
 end
 
-function GameObject:SetOverrides(p_Overrides)
+--- The blueprint LAYER's structural ops for this object's blueprint (an add/remove that was Applied
+--- to Blueprint), path -> a shallow copy of the recorded chain flagged `layer = 'blueprint'`, so
+--- SetOverride applies it like any other chain but never records it as an instance override.
+--- Empty when the blueprint has none.
+local function m_LayerOps(p_GameObject)
+	if p_GameObject.blueprintCtrRef == nil or GameObjectManager == nil or
+		GameObjectManager.GetBlueprintLayerOps == nil then
+		return {}
+	end
+
+	return GameObjectManager:GetBlueprintLayerOps(p_GameObject.blueprintCtrRef.instanceGuid)
+end
+
+--- The layer's ops with the object's own chains on top, keyed by path. An own chain whose path the
+--- layer already provides is left out: a duplicate spawned before Apply carries the same
+--- `#add:<key>` the layer now applies to every instance, and replaying both would add the
+--- component twice.
+local function m_WithLayer(p_LayerOps, p_Own)
+	local s_Merged = {}
+
+	for l_Path, l_Field in pairs(p_LayerOps) do
+		s_Merged[l_Path] = l_Field
+	end
+
+	for _, l_Field in pairs(p_Own or {}) do
+		local s_Path = m_OverridePath(l_Field)
+
+		if p_LayerOps[s_Path] == nil then
+			s_Merged[s_Path] = l_Field
+		end
+	end
+
+	return s_Merged
+end
+
+--- p_ForceReclone: rebuild from a fresh clone even with nothing to apply (the caller dropped this
+--- object's clone because the blueprint LAYER changed under it; see GameObjectManager:RebuildInstancesOf).
+function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 	-- A PLACEHOLDER has no engine entities and no instantiated blueprint by design (GH #394): the
 	-- blueprint faults natively if handed to CreateEntitiesFromBlueprint, which is the whole reason
 	-- it is a marker. Record the override so it still saves and bakes, but do not try to clone or
@@ -645,7 +670,15 @@ function GameObject:SetOverrides(p_Overrides)
 	-- the object is re-cloned and every remaining override replayed (same reasoning as the
 	-- structural branch below -- the clone that was built from must not be mutated in place).
 	-- With nothing left, the object is rebuilt from a fresh, untouched clone and is vanilla again.
-	local s_ForceReclone = false
+	local s_ForceReclone = p_ForceReclone == true
+
+	-- The blueprint layer (structural ops Applied to Blueprint) is part of every clone built for an
+	-- instance of this blueprint: it goes in whenever a clone is (re)built below, under the object's
+	-- own overrides, and is never recorded on the instance (GameObject:SetOverride skips flagged
+	-- nodes). It is NOT applied to a clone that already has it -- a structural op on a built clone
+	-- is the measured death -- which is why it is merged only on the three (re)clone paths.
+	local s_LayerOps = m_LayerOps(self)
+	local s_HasLayer = next(s_LayerOps) ~= nil
 
 	do
 		local s_Kept = {}
@@ -679,14 +712,14 @@ function GameObject:SetOverrides(p_Overrides)
 					return true, ''
 				end
 			elseif self.internalBlueprint ~= nil or GameObjectManager:GetInstanceClone(self.guid) ~= nil then
-				local s_Merged = {}
-
-				for l_Path, l_Field in pairs(self.overrides or {}) do
-					s_Merged[l_Path] = l_Field
-				end
+				local s_Merged = m_WithLayer(s_LayerOps, self.overrides)
 
 				for _, l_Field in pairs(p_Overrides) do
-					s_Merged[m_OverridePath(l_Field)] = l_Field
+					local s_Path = m_OverridePath(l_Field)
+
+					if s_LayerOps[s_Path] == nil then
+						s_Merged[s_Path] = l_Field
+					end
 				end
 
 				m_Logger:Warning("Structural revert on '" .. tostring(self.name) .. "': re-cloning and replaying " ..
@@ -735,14 +768,14 @@ function GameObject:SetOverrides(p_Overrides)
 		end
 
 		if s_Structural then
-			local s_Merged = {}
+			local s_Merged = m_WithLayer(s_LayerOps, self.overrides)
 
-			for l_Path, l_Field in pairs(self.overrides or {}) do
-				s_Merged[l_Path] = l_Field
-			end
+			for _, l_Field in pairs(p_Overrides) do
+				local s_Path = m_OverridePath(l_Field)
 
-			for l_Path, l_Field in pairs(p_Overrides) do
-				s_Merged[l_Path] = l_Field
+				if s_LayerOps[s_Path] == nil then
+					s_Merged[s_Path] = l_Field
+				end
 			end
 
 			-- Warning, not Write: a re-clone is a notable event and this logger is class-gated.
@@ -754,6 +787,28 @@ function GameObject:SetOverrides(p_Overrides)
 			GameObjectManager:DropInstanceCloneDC(self.guid)
 			p_Overrides = s_Merged
 		end
+	end
+
+	-- A FRESH clone is about to be built (no clone yet, or the one it had was dropped): the blueprint
+	-- layer goes in under this object's own chains. This is how an instance spawned from the shared
+	-- blueprint -- a new spawn, a project load, every instance rebuilt after Apply -- comes to carry
+	-- a component that was Applied to Blueprint, without the SHARED container ever being written:
+	-- both ways of writing it (in place, or replacing the root object) are measured client killers.
+	-- An own override the layer now provides is dropped from the instance (it would be saved and
+	-- replayed on top of the layer on the next load -- the component twice).
+	local s_NeedsLayer = s_HasLayer and self.internalBlueprint == nil and
+		GameObjectManager:GetInstanceClone(self.guid) == nil
+
+	if s_NeedsLayer then
+		for l_Path, _ in pairs(s_LayerOps) do
+			if self.overrides ~= nil and self.overrides[l_Path] ~= nil then
+				m_Logger:Write("'" .. tostring(self.name) .. "': instance override " .. l_Path ..
+					" is now provided by the blueprint layer; dropping the instance copy")
+				self.overrides[l_Path] = nil
+			end
+		end
+
+		p_Overrides = m_WithLayer(s_LayerOps, p_Overrides)
 	end
 
 	-- Per-instance clone-on-first-edit (Unity prefab semantics). The FIRST EBX edit to an
@@ -1072,6 +1127,13 @@ function GameObject:SetOverride(p_Field)
 	end
 
 	local s_Path = EBXManager:SetField(self.internalBlueprint, p_Field, '')
+
+	-- A blueprint-LAYER op (see m_LayerOps) is applied to this instance's clone like any other
+	-- chain, but it belongs to every instance of the blueprint, not to this object: never recorded
+	-- here, so it is neither saved per instance nor shown as an instance override.
+	if s_Path and p_Field.layer == 'blueprint' then
+		return s_Path ~= '', s_Path
+	end
 
 	if s_Path then
 		local s_Op = m_StructuralLeaf(p_Field)

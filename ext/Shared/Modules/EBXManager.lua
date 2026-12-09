@@ -84,6 +84,27 @@ function EBXManager:IsArrayOp(p_Field)
 	return type(p_Field) == 'table' and (p_Field.op == 'add' or p_Field.op == 'remove')
 end
 
+--- The STRUCTURAL node of an override chain (the add/remove op it ends in), or nil for a value
+--- chain. A chain arrives wrapped (`{field='object', value={field='components', op='add', ...}}`),
+--- so IsArrayOp on the top node answers for the wrapper, never for the op.
+---@param p_Field table override chain node
+---@return table|nil
+function EBXManager:StructuralLeaf(p_Field)
+	local s_Node = p_Field
+	local s_Guard = 0
+
+	while type(s_Node) == 'table' and s_Guard < 64 do
+		if self:IsArrayOp(s_Node) then
+			return s_Node
+		end
+
+		s_Node = s_Node.value
+		s_Guard = s_Guard + 1
+	end
+
+	return nil
+end
+
 --- Apply an add/remove to the array `p_Instance[p_Field.field]`. p_Instance is already writable and
 --- cast (SetField did that). Returns the override path, or nil (logged) when refused.
 ---

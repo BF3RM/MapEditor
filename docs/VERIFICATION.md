@@ -8,7 +8,156 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
-## 2026-12-09 (latest): runtime-added components -- the teardown death, root-caused
+## 2026-12-09 (latest): Disable/Stop on stock logic entities, and Apply to Blueprint of a structural add
+
+### 1. The editor fired Disable/Stop at entities that die on it -- stock ones included
+
+Every disable path of the editor -- `GameObject:Disable` (hide), `MarkAsDeleted` (deleting a VANILLA
+object), the Disable/Enable refresh after an edit, `GameEntity:Destroy`'s fallback for a type without
+`Destroy` -- goes through `GameEntity:_fire`, which sent `Disable` + `Stop` to every entity of the
+object, including the ones that came with the level. The previous round measured that a
+`CompareBoolEntity` dies on either event even as a stock gamemode entity.
+
+Who owns those on MP_001 Conquest (`mapeditor.probe owners CompareBoolEntity`, new): all 9 live
+`CompareBoolEntity` are wrapped by VANILLA editor GameObjects -- `Gameplay/GameModes/Conquest`
+(35 entities, 16 types) and eight `Vehicles/Common/LogicalPrefabs/ArmorSwitcher` (5 entities each).
+So hiding or deleting any of those nine objects in the editor killed the dedicated server.
+
+**The denylist alone was not enough (measured).** With `CompareBoolEntity` denied,
+`DisableGameObjectCommand` on the Conquest object died the same way (+seh `c0000005` at
+`69746E45`, "Enti"). `ME_CONFIG.DEV_EVENT_TRACE` (new: one log line per event before it is fired)
+named the type: the last line before the fault was `CompareFloatEntity Disable`. The same trace showed
+`AndEntity`, `BoolToEventEntity`, `CompareEntity`, `FloatEntity`, `MathOpEntity`, `NotEntity`,
+`ServerTeamFilterEntity` receiving Disable + Stop and living. A gamemode prefab holds a dozen logic
+types nobody has fired these events at, and other levels and gamemodes hold others, so a denylist
+found one death per boot is never complete.
+
+**Fix (`GameEntity:IsEventDenied`, checked once in `_fire`, so every path above is covered):**
+
+- `ME_CONFIG.EVENT_DENIED_ENTITY_TYPES` -- measured deaths by live type name
+  (`CompareBoolEntity`, `CompareFloatEntity`). Never fired at, on either direction.
+- `ME_CONFIG.EVENT_SKIP_UNMEASURED_LOGIC = true` -- a SPATIAL entity (`entity:Is('SpatialEntity')`:
+  meshes, physics, lights, triggers, i.e. what hiding an object is about and what the editor has
+  disabled for years) is fired at exactly as before; a LOGIC entity (not spatial) is fired at only
+  when its type is on `EVENT_SAFE_LOGIC_ENTITY_TYPES` (the survivors above plus `BoolEntity`).
+  Unmeasured logic types are skipped instead of guessed at. Enable/Start are withheld from the same
+  set: nothing was disabled, so there is nothing to re-enable, and those two are unmeasured on them.
+- To measure a new type on a dev server: `mapeditor.probe knob EVENT_SKIP_UNMEASURED_LOGIC false`,
+  `knob DEV_EVENT_TRACE true`, disable the owning object, read the trace.
+
+**Measured (`tools/e2e/server/server_disable_guard.py`, new; dedicated server, one boot): 45/45,
+alive.** `probe gedisable` (`GameEntity:Disable` + `:Enable` through the owner's wrapper) on every one
+of the 9 stock `CompareBoolEntity`: alive, `denied = true`; on 3 stock `BoolEntity`: alive,
+`denied = false` (the guard changes nothing for a measured-safe type); then
+`DisableGameObjectCommand` + `EnableGameObjectCommand` and `DeleteGameObjectCommand` +
+`UndeleteGameObjectCommand` on the Conquest object and on all eight ArmorSwitchers: alive, live
+`CompareBoolEntity` count 9 -> 9. The trace of that run shows Disable/Stop/Enable/Start reaching
+`ServerStaticModelEntity`, `ServerCombatAreaTriggerEntity`, `ServerTicketCounterEntity`,
+`ServerAutoTeamEntity`, `ServerHumanPlayerEntity`, `ServerInputRestrictionEntity`,
+`ServerLevelControlEntity`, `ServerPreRoundEntity` (spatial per the engine) and the safe-listed logic
+types, all alive. Before the fix the same first command (Conquest, Disable) killed the server; the raw
+`probe fire CompareBoolEntity <id> Disable` control from the previous round is re-run as the last step of
+this round's session (`--kill-control`), see below.
+
+Found on the way: `UndeleteGameObjectCommand` without `origin` throws in `SanitizeEnum` (the WebUI always
+sends it); the harness now sends it. Not a product change.
+
+### 2. Apply to Blueprint of a structural add: implemented as a blueprint LAYER, measured through a save + reload
+
+Why the shared container is not written: the add targets `object.components`, an array on the
+blueprint's ROOT object. Writing it in place makes the shared blueprint writable (every later spawn of
+it kills the client; `m_WritableBlueprints` exists to refuse those spawns), and writing it by
+replacement means `ReplaceInstance` of the root object, the top-level write that two recorded client
+crash sessions died on and that `WriteChainByReplacement` refuses. Both are client-realm deaths and
+there is no client in this loop to re-measure them, so the engine's shared container is left alone.
+
+What Apply does instead (`GameObjectManager:ApplyOverridesToBlueprint`): value chains go onto the
+shared container by replacement as before; structural ops (`#add:` / `#remove:`) move off the applier
+onto the blueprint LAYER (`m_BlueprintOverrides[bp]`, the table the inspector already shows as
+`blueprintOverrides`) and are materialised per instance through the clone path:
+`GameObject:SetOverrides` merges `GetBlueprintLayerOps` into every clone it (re)builds for an instance
+of that blueprint, under the object's own overrides, flagged so `SetOverride` never records them as
+instance overrides. Every instance is rebuilt from a fresh clone at Apply (clone-less ones too), every
+later spawn gets a clone with the layer (create hook + `OnPendingOverridesPump`), a value edit on such an
+instance replays the layer when it re-clones, and `RevertBlueprintOverride` / `UndoApply` drop the op
+from the layer and rebuild every instance (`RebuildInstancesOf`; with nothing left, a forced re-clone
+brings the object back to stock). Refused for networked blueprints (their instances cannot be rebuilt
+from a clone). `m_AppliedBlueprints` (the stock partition shadow for the bake) is now set only when a
+VALUE landed on the shared container; the layer reaches the bake through each instance's overlay row.
+
+Save format, extended minimally: a new side table `project_blueprint_layer` (header id, blueprint guid,
+blueprint name, `layer_json` = path -> override chain), one row per blueprint with structural ops,
+written by `ProjectManager:SaveBlueprintLayer` after the per-instance overlay rows and read back by
+`RestoreBlueprintLayer` BEFORE the project's objects are spawned, so each spawn's clone carries it.
+Additive like `project_ebx`: old saves load unchanged, `SAVE_VERSION` does not move, `DeleteProject`
+drops the rows. Value-layer entries are not persisted (unchanged: the editor never restored those on
+load either; they reach the bake through `m_AppliedBlueprints`).
+
+Also fixed on the way: project Load on a server with no running round. `OnRequestProjectLoad` used
+`mapList.restartRound`, which answers `NoRuningLevel` with nobody connected, so the load did nothing
+while the loading state stayed armed and the NEXT level load, whatever caused it, loaded the project.
+It now falls back to the clear/add/runNextRound reload.
+
+**Measured (`tools/e2e/server/server_component_apply.py`, new; dedicated server): 31/31, alive**, on
+the boot after the one above. On `Objects/LoadingPallet_01` (2 entities): add `CompareBoolEntityData`
++ `BoolEntityData` -> 4 entities -> Apply -> instance overrides `[]`, `blueprintOverrides` carries both
+`#add:` paths, `mapeditor.layer` (new) agrees, A keeps 4 entities -> a STOCK sibling B spawned
+afterwards comes up with 4 entities, no instance overrides, a clone -> value edit on B: alive, 4
+entities, 1 instance override -> delete B -> `mapeditor.save` -> `mapeditor.load` (new; the level is
+torn down, A disappears) -> A respawns from the save with 4 entities, no instance overrides, the two
+layer paths restored from `project_blueprint_layer` -> C spawned after the reload: 4 entities ->
+`RevertBlueprintOverridesCommand`: A and C back to 2 entities, layer empty -> D spawned after: stock ->
+delete all, 0 of this run's `CompareBoolEntity` / `BoolEntity` left in the engine's live list, 0 custom
+objects of this run. Same scenario on the previous boot: 29/31, the two FAILs being the load that did
+nothing (fixed above) and the leak check counting the level's own two LoadingPallets, which Apply
+converts to tracked custom objects with a clone (the same conversion a per-instance edit of a vanilla
+object performs; Revert leaves them tracked, stock, 2 entities) -- recorded, not a leak.
+
+Independent confirmation of the restore from the database: on that previous boot, after the save, a
+manual `mapList.runNextRound` reloaded the level (`Level:Destroy` wipes every editor table), and the
+armed load then loaded the project: `mapeditor.layer` showed the two structural paths back, A (saved
+without instance overrides) had 4 entities and a clone.
+
+Regression on the same boot, after the apply scenario: `server_component_sweep.py --rounds 3` (the
+previous round's 276/277 scenario) **275/277, 0 deaths** -- the two FAILs are the TimerEntityData
+refusal (not a type in this VU build, as before) and the end-of-run leak check counting the two
+LoadingPallets the apply scenario had converted (now counted by run prefix); all seven allowlisted
+types through 3 full cycles, 0 leaked entities. `server_component_sweep.py --rounds 1 --with-apply`
+(Bool, CompareBool, SpotLight): 57/58, alive, the one FAIL the same leak count; per type the re-added
+component moves onto the layer, the stock sibling comes up with it (3 entities), Revert brings the
+applier back to 2. That run also showed an instance's `#add:<k>` + `#remove:<k>` pair (add a component,
+remove it again) riding onto the layer together; Apply now cancels such pairs instead of applying them.
+Then `server_disable_guard.py` again on the same boot: 45/45, this time with a working Undelete.
+
+The session's last step on that boot, the control: `server_disable_guard.py --kill-control` runs the 45
+steps again and then the raw `mapeditor.probe fire CompareBoolEntity <id> Disable`, the event the guard
+withholds: 29/29 and then **the server died** (unit inactive within 4 s), as measured before. So on one
+boot: the editor's own disable paths at the same entity, alive; the raw event, dead. (29 steps rather
+than 45 because after the project load earlier on that boot `probe owners` found no owning object for
+the 9 entities -- they were driven through built wrappers -- an observation about ownership after a
+load, not about the guard.)
+
+Cold save + load (`server_component_apply.py --cold`, fresh boot, the server REBOOTED between the save
+and the load so nothing but the database carries the layer): **32/32, alive** -- A respawned with 4
+entities, no instance overrides, both layer paths back; C after the reload 4; Revert back to 2; D stock.
+Same boot afterwards, `server_component_sweep.py --rounds 1 --with-apply` (Bool, CompareBool) with the
+pair cancellation in place: **39/39**, the layer carrying exactly the one re-added component per type.
+
+### Not verified
+
+- The CLIENT realm, again: nothing here ran in a client. `IsEventDenied` runs on both realms with the
+  same lists (client logic entity types differ; unmeasured either way, and unmeasured means skipped).
+  The layer reaches the client's `m_BlueprintOverrides` through the existing `MapEditor:BlueprintOverrides`
+  broadcast on Apply/Revert/restore; a client joining later does not receive it (pre-existing gap of
+  that layer, now with a visible consequence: its instances would build without the component until a
+  reload). The client's own `SetOverrides` would build the same clones from the same ops; unmeasured.
+- The bake of a layered blueprint: each instance's overlay row carries the added member (the serializer
+  change from the previous round); not baked and loaded this round.
+- Structural `#remove:` on the layer: same code path as `#add:`, exercised by the sweep's remove per
+  instance but not Applied in this round's scenarios.
+- Value-layer overrides still do not survive an editor reload (unchanged, documented above).
+
+## 2026-12-09: runtime-added components -- the teardown death, root-caused
 
 ### The defect
 

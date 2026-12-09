@@ -144,16 +144,29 @@ def main():
                 return dead(tag + " re-add")
 
             if args.with_apply and key3 is not None:
+                # Apply moves the add onto the blueprint LAYER (not into the shared container):
+                # the applier loses the instance override, a stock sibling spawned afterwards
+                # comes up with the component, Revert blueprint overrides takes it off again.
+                want = ".object.components#add:" + key3
                 h.apply(a)
                 time.sleep(1.5)
                 if not h.check(rep, tag + " apply -> alive", 3.0):
                     return dead(tag + " apply")
+                oa = h.object(a)
+                lay = sorted((oa.get("blueprintOverrides") or {}).keys()) if isinstance(oa.get("blueprintOverrides"), dict) else []
+                rep.step(tag + " apply -> layer", want in lay and want not in (oa.get("overrides") or []),
+                         "instance=%s layer=%s entities=%s" % (oa.get("overrides"), lay, oa.get("entities")))
                 b = guid()
                 h.spawn(bp, (ORIGIN[0] + n[0] * 4, ORIGIN[1] + 5, ORIGIN[2]), guid=b)
                 ob = h.wait_object(b)
                 if ob is None:
                     return dead(tag + " spawn after apply")
-                rep.step(tag + " sibling after apply", True, "entities=%s overrides=%s" % (ob.get("entities"), ob.get("overrides")))
+                deadline = time.time() + 15
+                while time.time() < deadline and (ob.get("entities") != base + built or not ob.get("hasClone")):
+                    time.sleep(0.5)
+                    ob = h.object(b)
+                rep.step(tag + " sibling carries the layer", ob.get("entities") == base + built and (ob.get("overrides") or []) == [],
+                         "entities=%s (want %d) overrides=%s" % (ob.get("entities"), base + built, ob.get("overrides")))
                 h.delete(b)
                 if not h.check(rep, tag + " delete sibling -> alive", 2.5):
                     return dead(tag + " delete sibling")
@@ -161,9 +174,16 @@ def main():
                        "gameObjectTransferData": {"guid": a, "blueprintCtrRef": {
                            "typeName": bp["typeName"], "name": bp["name"],
                            "partitionGuid": bp["partitionGuid"], "instanceGuid": bp["instanceGuid"]}}})
-                time.sleep(1.5)
+                time.sleep(2.0)
                 if not h.check(rep, tag + " revert blueprint -> alive", 3.0):
                     return dead(tag + " revert blueprint")
+                oa = h.object(a)
+                deadline = time.time() + 15
+                while time.time() < deadline and oa.get("entities") != base:
+                    time.sleep(0.5)
+                    oa = h.object(a)
+                rep.step(tag + " revert blueprint -> stock", oa.get("entities") == base and not (isinstance(oa.get("blueprintOverrides"), dict) and oa["blueprintOverrides"]),
+                         "entities=%s (want %d) layer=%s" % (oa.get("entities"), base, oa.get("blueprintOverrides")))
 
             h.delete(a)
             h.wait_object(a, present=False)
@@ -176,7 +196,10 @@ def main():
             verdict[t] = "ok (%d round%s, builds %d entit%s on the server)" % (r, "" if r == 1 else "s", built, "y" if built == 1 else "ies")
 
     st = h.status()
-    rep.step("no leaked custom objects", st.get("custom") == 0, "custom=%s clones=%s" % (st.get("custom"), st.get("clones")))
+    # Only this run's objects: an Apply earlier on the same boot converts the level's own instances of
+    # the blueprint into tracked custom objects (stock after Revert), which are not leaks of this run.
+    ours = [o for o in h.objects() if o.get("guid", "").startswith("ED170122-5E55")]
+    rep.step("no leaked custom objects of this run", not ours, "ours=%d (all custom=%s clones=%s)" % (len(ours), st.get("custom"), st.get("clones")))
     print("verdict:")
     for t, v in verdict.items():
         print("  %-28s %s" % (t, v))

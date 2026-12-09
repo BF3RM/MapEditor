@@ -20,6 +20,10 @@ local m_SaveFile_Text_Column_Name = "save_file_json"
 -- compile them into the custom bundle and repoint the object at its OWN blueprint (GH #396).
 -- Without this, EBX overrides survive save/reload inside the editor but vanish silently at bake.
 local m_DB_Ebx_Table_Name = "project_ebx"
+-- Blueprint LAYER side table (structural ops Applied to Blueprint), keyed by header id like
+-- project_ebx: additive, old saves load unchanged, SAVE_VERSION does not move. One row per blueprint:
+-- blueprint_guid, blueprint_name, layer_json = { "<path>": <override chain>, ... }.
+local m_DB_Layer_Table_Name = "project_blueprint_layer"
 local m_ObjectGuid_Text_Column_Name = "object_guid"
 local m_PartitionName_Text_Column_Name = "partition_name"
 local m_PartitionJson_Text_Column_Name = "partition_json"
@@ -147,7 +151,103 @@ function DataBaseManager:CreateOrUpdateDatabase()
 		return
 	end
 
+	self:EnsureLayerTable()
+
 	m_Logger:Write("Successfully created database!")
+end
+
+--- Create the blueprint-layer table if missing, and verify it exists on THIS connection.
+---
+--- Lazy and idempotent, called before every access (the prefab table taught this: a CREATE at init
+--- "succeeded" and the first write still reported "no such table"). SQL:Open() returns false when the
+--- connection is already open, so its result is not the verdict; the sqlite_master check is.
+---@return boolean
+function DataBaseManager:EnsureLayerTable()
+	if self.m_LayerTableReady then
+		return true
+	end
+
+	pcall(function() SQL:Open() end)
+
+	local s_Query = [[
+		CREATE TABLE IF NOT EXISTS ]] .. m_DB_Layer_Table_Name .. [[ (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			]] .. m_ProjectHeader_Id_Column_Name .. [[ INTEGER REFERENCES ]] .. m_DB_Header_Table_Name .. [[(id) ON DELETE CASCADE,
+			blueprint_guid TEXT,
+			blueprint_name TEXT,
+			layer_json TEXT
+		);
+	]]
+
+	if not SQL:Query(s_Query) then
+		m_Logger:Error('Failed to create the blueprint layer table: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	local s_Check = SQL:Query("SELECT name FROM sqlite_master WHERE type='table' AND name='" .. m_DB_Layer_Table_Name .. "'")
+
+	if not s_Check or s_Check[1] == nil then
+		m_Logger:Error('Blueprint layer table still missing after CREATE (' .. tostring(SQL:Error()) .. ')')
+		return false
+	end
+
+	self.m_LayerTableReady = true
+
+	return true
+end
+
+---Store one blueprint's structural layer for a saved project.
+---@param p_HeaderId number
+---@param p_BlueprintGuid string
+---@param p_BlueprintName string|nil
+---@param p_LayerJson string path -> override chain, JSON
+---@return boolean
+function DataBaseManager:SaveProjectBlueprintLayer(p_HeaderId, p_BlueprintGuid, p_BlueprintName, p_LayerJson)
+	if not self:EnsureLayerTable() then
+		return false
+	end
+
+	local s_Query = 'INSERT INTO ' .. m_DB_Layer_Table_Name .. ' (' .. m_ProjectHeader_Id_Column_Name ..
+		', blueprint_guid, blueprint_name, layer_json) VALUES (?, ?, ?, ?)'
+
+	if not SQL:Query(s_Query, p_HeaderId, tostring(p_BlueprintGuid), tostring(p_BlueprintName or ''), p_LayerJson) then
+		m_Logger:Error('Failed to store the blueprint layer: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	return true
+end
+
+---The saved structural layer of a project: blueprintGuid -> { name, overrides = path -> chain }.
+---Empty for saves written before the table existed.
+---@param p_HeaderId number
+---@return table
+function DataBaseManager:GetProjectBlueprintLayer(p_HeaderId)
+	local s_Out = {}
+
+	if not self:EnsureLayerTable() then
+		return s_Out
+	end
+
+	local s_Rows = SQL:Query('SELECT blueprint_guid, blueprint_name, layer_json FROM ' .. m_DB_Layer_Table_Name ..
+		' WHERE ' .. m_ProjectHeader_Id_Column_Name .. ' = ?', math.floor(p_HeaderId))
+
+	if not s_Rows then
+		m_Logger:Error('Failed to read the blueprint layer: ' .. tostring(SQL:Error()))
+		return s_Out
+	end
+
+	for _, l_Row in ipairs(s_Rows) do
+		local s_Ok, s_Layer = pcall(function() return json.decode(l_Row.layer_json) end)
+
+		if s_Ok and type(s_Layer) == 'table' then
+			s_Out[tostring(l_Row.blueprint_guid)] = { name = l_Row.blueprint_name, overrides = s_Layer }
+		else
+			m_Logger:Error('Blueprint layer row for ' .. tostring(l_Row.blueprint_guid) .. ' does not decode: ' .. tostring(s_Layer))
+		end
+	end
+
+	return s_Out
 end
 
 ---@param p_ProjectName string
@@ -372,6 +472,11 @@ function DataBaseManager:DeleteProject(p_ProjectId)
 
 	SQL:Query('DELETE FROM ' .. m_DB_Header_Table_Name .. ' WHERE id = ' .. s_ProjectHeader.id) -- this should cascade delete the according data table
 	SQL:Query('DELETE FROM ' .. m_DB_Data_Table_Name .. ' WHERE '.. m_ProjectHeader_Id_Column_Name .. ' = ' .. s_ProjectHeader.id)
+
+	if self:EnsureLayerTable() then
+		SQL:Query('DELETE FROM ' .. m_DB_Layer_Table_Name .. ' WHERE ' .. m_ProjectHeader_Id_Column_Name .. ' = ' .. s_ProjectHeader.id)
+	end
+
 	return true
 end
 

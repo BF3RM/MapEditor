@@ -315,6 +315,9 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 			self:BroadcastTimeStamps(self.m_GUID_To_Timestamps)
 		end
 
+		-- The blueprint layer first: the spawns queued below build their clones from it.
+		self:RestoreBlueprintLayer(self.m_CurrentProjectHeader.id)
+
 		self:CreateAndExecuteImitationCommands(s_ProjectSave[DataBaseManager.m_ExportDataName])
 	end
 end
@@ -398,10 +401,24 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	-- With load-screen injection we can NOT use restartRound on the same map: the LevelData
 	-- partition stays mounted, Partition:Loaded doesn't re-fire, and the level is never re-patched.
 	-- A full clear/add/runNextRound re-mounts the level so injection sees a fresh LevelData.
+	local s_Restarted = false
+
 	if self.m_MapName == s_MapName and not ME_CONFIG.LOAD_INJECTION then
 		--Events:Dispatch('MapLoader:LoadLevel', { header = s_Project.header, data = s_Project.data, vanillaOnly = true })
-		RCON:SendCommand('mapList.restartRound')
-	else
+		-- With nobody connected the round has not started and restartRound answers "NoRuningLevel":
+		-- the load then did nothing (measured on the dedicated server, 2026-12-09) while the loading
+		-- state stayed armed and the NEXT level load, whatever caused it, loaded the project. Fall
+		-- through to the full reload below in that case.
+		local s_Response = RCON:SendCommand('mapList.restartRound')
+		s_Restarted = s_Response ~= nil and s_Response[1] == 'OK'
+
+		if not s_Restarted then
+			m_Logger:Warning('mapList.restartRound refused (' .. tostring(s_Response and s_Response[1]) ..
+				'); reloading the level through the map list instead')
+		end
+	end
+
+	if not s_Restarted then
 		local s_Response = RCON:SendCommand('mapList.clear')
 		if s_Response[1] ~= 'OK' then
 			m_Logger:Error('Couldn\'t clear maplist. ' .. s_Response[1])
@@ -482,6 +499,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 
 	if s_Success and s_HeaderId ~= nil then
 		self:SaveClonedBlueprints(s_HeaderId)
+		self:SaveBlueprintLayer(s_HeaderId)
 	end
 
 	if s_Success then
@@ -603,6 +621,54 @@ function ProjectManager:SaveClonedBlueprints(p_HeaderId)
 	if s_Saved > 0 then
 		m_Logger:Write("Stored " .. tostring(s_Saved) .. " cloned blueprint partition(s)")
 	end
+end
+
+--- Persist the blueprint LAYER's structural ops (component add/remove Applied to Blueprint), one row
+--- per blueprint (DataBaseManager.project_blueprint_layer). These live in no instance's overrides --
+--- Apply moved them off the applier -- and in no shared container, so without this row a reload
+--- would bring every instance back stock. Restored by RestoreBlueprintLayer before the project's
+--- objects are spawned. Value-layer overrides are not persisted here (unchanged: they reach the
+--- bake through m_AppliedBlueprints and were never restored into the editor on load).
+---@param p_HeaderId number
+function ProjectManager:SaveBlueprintLayer(p_HeaderId)
+	local s_Layer = GameObjectManager:ExportBlueprintLayer()
+	local s_Saved = 0
+
+	for l_BpGuid, l_Entry in pairs(s_Layer) do
+		local s_Ok, s_Json = pcall(function() return json.encode(l_Entry.overrides) end)
+
+		if s_Ok and s_Json ~= nil then
+			if DataBaseManager:SaveProjectBlueprintLayer(p_HeaderId, l_BpGuid, l_Entry.name, s_Json) then
+				s_Saved = s_Saved + 1
+			end
+		else
+			m_Logger:Error("Could not encode the blueprint layer of " .. tostring(l_BpGuid) .. ": " .. tostring(s_Json))
+		end
+	end
+
+	if s_Saved > 0 then
+		m_Logger:Write("Stored the structural layer of " .. tostring(s_Saved) .. " blueprint(s)")
+	end
+end
+
+--- Put a loaded project's blueprint layer back BEFORE its objects are spawned, so every spawn's clone
+--- carries the applied components (GameObjectManager:RestoreBlueprintLayer publishes it to clients).
+---@param p_HeaderId number
+function ProjectManager:RestoreBlueprintLayer(p_HeaderId)
+	local s_Ok, s_Layer = pcall(function() return DataBaseManager:GetProjectBlueprintLayer(p_HeaderId) end)
+
+	if not s_Ok or type(s_Layer) ~= 'table' then
+		m_Logger:Error("Could not read the blueprint layer: " .. tostring(s_Layer))
+		return 0
+	end
+
+	local s_Count = GameObjectManager:RestoreBlueprintLayer(s_Layer)
+
+	if s_Count > 0 then
+		m_Logger:Write("Restored the structural layer of " .. tostring(s_Count) .. " blueprint(s)")
+	end
+
+	return s_Count
 end
 
 ---We're creating commands from the savefile, basically imitating every step that has been undertaken

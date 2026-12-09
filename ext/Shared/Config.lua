@@ -81,9 +81,46 @@ ME_CONFIG = {
 		SpotLightEntityData = 0,
 		PointLightEntityData = 0,
 	},
+	-- Entity types the editor must never fire Disable/Stop (or Enable/Start) at, by live entity
+	-- type name (entity.typeInfo.name). DENYLIST: every other type is treated exactly as before.
+	-- FireEvent("Disable") or ("Stop") on a CompareBoolEntity kills the dedicated server, STOCK
+	-- gamemode entity or not (mapeditor.probe fire, 2026-12-09; Destroy() of the same entity is
+	-- fine, a BoolEntity survives all three). The editor fires these on its disable paths at
+	-- entities it did not build -- GameObject:Disable, MarkAsDeleted (deleting a vanilla object),
+	-- the Disable/Enable refresh after an edit, the Destroy fallback for a type without Destroy --
+	-- so a vanilla object owning one of these would take the server down on a plain hide or delete.
+	-- GameEntity:_fire checks this list; the entity is left untouched (invisible to the toggle).
+	EVENT_DENIED_ENTITY_TYPES = {
+		CompareBoolEntity = true,
+		-- Disabling the Conquest gamemode object with CompareBoolEntity already denied died here
+		-- (DEV_EVENT_TRACE: the last line before the +seh fault was "CompareFloatEntity Disable").
+		CompareFloatEntity = true,
+	},
+	-- The denylist is open-ended (see above), so for a LOGIC entity (one that is not a SpatialEntity)
+	-- the events are fired only when its type is on the measured-safe list below; spatial entities --
+	-- what hiding an object is about -- are fired at as before. To MEASURE a new logic type on a dev
+	-- server: `mapeditor.probe knob EVENT_SKIP_UNMEASURED_LOGIC false`, `knob DEV_EVENT_TRACE true`,
+	-- disable the owning object, read the trace; survivors go below, a death goes above.
+	EVENT_SKIP_UNMEASURED_LOGIC = true,
+	-- Logic entity types that received Disable + Stop (and Enable + Start) on the dedicated server
+	-- and lived (event trace of the Conquest gamemode object, 2026-12-09; BoolEntity via probe fire).
+	EVENT_SAFE_LOGIC_ENTITY_TYPES = {
+		BoolEntity = true,
+		AndEntity = true,
+		NotEntity = true,
+		CompareEntity = true,
+		FloatEntity = true,
+		MathOpEntity = true,
+		BoolToEventEntity = true,
+		ServerTeamFilterEntity = true,
+	},
 	-- Dev: print one line per entity before GameObject:Destroy touches it, so a native death names
 	-- the entity it died on (the log line before the exception).
 	DEV_DESTROY_TRACE = false,
+	-- Dev: print one line per Disable/Stop/Enable/Start before GameEntity fires it (type, event,
+	-- instanceId), so a native death on a disable path names the entity type it followed. This is
+	-- how the EVENT_DENIED_ENTITY_TYPES list is extended: flip it with `mapeditor.probe knob`.
+	DEV_EVENT_TRACE = false,
 
 	-- Dev/test: let the editor open WITHOUT a live soldier.
 	--

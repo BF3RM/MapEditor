@@ -19,5 +19,23 @@ ME_CONFIG = {
 
 	SAVE_LOAD_DELAY = 5,
 
-	LOADING_TIMEOUT = 1000
+	LOADING_TIMEOUT = 1000,
+
+	-- Entity types the editor must never fire Disable/Stop at (see Config.lua): a CompareBoolEntity
+	-- dies on either event, stock gamemode entity or not, and takes the dedicated server with it.
+	EVENT_DENIED_ENTITY_TYPES = {
+		CompareBoolEntity = true,
+		CompareFloatEntity = true,
+	},
+	EVENT_SKIP_UNMEASURED_LOGIC = true,
+	EVENT_SAFE_LOGIC_ENTITY_TYPES = {
+		BoolEntity = true,
+		AndEntity = true,
+		NotEntity = true,
+		CompareEntity = true,
+		FloatEntity = true,
+		MathOpEntity = true,
+		BoolToEventEntity = true,
+		ServerTeamFilterEntity = true,
+	}
 }

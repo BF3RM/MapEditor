@@ -62,7 +62,29 @@ local function _fire(p_GameEntity, p_Events)
 		return
 	end
 
+	-- Some entity types die on these events. FireEvent("Disable") or ("Stop") on a
+	-- CompareBoolEntity kills the dedicated server -- a STOCK gamemode one included, so this is
+	-- not about who built the entity (measured 2026-12-09 with mapeditor.probe fire, twice for
+	-- Disable, once for Stop; Destroy() on the same entity is fine; a BoolEntity survives all
+	-- three; docs/VERIFICATION.md). Every Disable/Stop the editor fires at an entity it did not
+	-- build comes through here (GameObject:Disable, MarkAsDeleted, the Disable/Enable refresh,
+	-- Destroy's no-Destroy fallback), so the denylist is checked here, once. A denied type is
+	-- skipped on Enable/Start as well: nothing was disabled, so there is nothing to re-enable, and
+	-- those two events are unmeasured on it. Everything else is fired exactly as before.
+	if p_GameEntity:IsEventDenied() then
+		return
+	end
+
 	for _, l_Event in ipairs(p_Events) do
+		if ME_CONFIG.DEV_EVENT_TRACE == true then
+			-- One line per event BEFORE it is fired, so a native death names the entity type and
+			-- event it followed (the line before the +seh exception in the server log).
+			local s_TypeName = nil
+			pcall(function() s_TypeName = p_GameEntity.entity.typeInfo.name end)
+			print('[MapEditor] EVENT-TRACE ' .. tostring(s_TypeName or p_GameEntity.typeName) .. ' ' ..
+				tostring(l_Event) .. ' id=' .. tostring(p_GameEntity.instanceId))
+		end
+
 		local s_Ok = pcall(function() p_GameEntity.entity:FireEvent(l_Event) end)
 
 		if not s_Ok then
@@ -71,6 +93,57 @@ local function _fire(p_GameEntity, p_Events)
 			return
 		end
 	end
+end
+
+--- Is this an entity type that Disable/Stop must never be fired at (ME_CONFIG.EVENT_DENIED_ENTITY_TYPES)?
+---
+--- The type is read off the LIVE entity (entity.typeInfo.name), not off self.typeName: the wrapper's
+--- name comes from the create hook and is the same thing for entities the hook saw, but a wrapper
+--- built around a found entity (DevHarness) may not carry one. A dead handle throws on typeInfo;
+--- that reads as "not denied" and _fire's own pcall then drops the handle as before.
+function GameEntity:IsEventDenied()
+	if self.entity == nil then
+		return false
+	end
+
+	local s_TypeName = nil
+	pcall(function() s_TypeName = self.entity.typeInfo.name end)
+
+	if s_TypeName == nil then
+		s_TypeName = self.typeName
+	end
+
+	s_TypeName = s_TypeName ~= nil and tostring(s_TypeName) or nil
+
+	-- 1. Measured deaths, by type.
+	local s_Denied = ME_CONFIG.EVENT_DENIED_ENTITY_TYPES
+
+	if type(s_Denied) == 'table' and s_TypeName ~= nil and s_Denied[s_TypeName] == true then
+		return true
+	end
+
+	-- 2. The rule for everything not measured: a SPATIAL entity (meshes, physics, lights, triggers --
+	-- what hiding an object is about, and what the editor has disabled for years) is fired at as
+	-- before; a LOGIC entity (not spatial) is fired at only when its type is on the measured-safe
+	-- list. The denylist above was found to be open-ended: with CompareBoolEntity denied, disabling
+	-- the Conquest gamemode object died on the next type (CompareFloatEntity, event trace), and a
+	-- gamemode prefab holds a dozen logic types nobody has fired these events at. Measuring them
+	-- one death per boot is possible (DEV_EVENT_TRACE) but never complete for every level and
+	-- gamemode, so unmeasured logic types are skipped instead of guessed at.
+	if ME_CONFIG.EVENT_SKIP_UNMEASURED_LOGIC == true then
+		local s_Spatial = false
+		pcall(function() s_Spatial = self.entity:Is('SpatialEntity') end)
+
+		if s_Spatial then
+			return false
+		end
+
+		local s_Safe = ME_CONFIG.EVENT_SAFE_LOGIC_ENTITY_TYPES
+
+		return not (type(s_Safe) == 'table' and s_TypeName ~= nil and s_Safe[s_TypeName] == true)
+	end
+
+	return false
 end
 
 function GameEntity:Disable()
@@ -107,7 +180,7 @@ function GameEntity:Destroy()
 		-- instead of via an exception.
 		if self.entity.Destroy ~= nil then
 			self.entity:Destroy()
-		elseif self.entity.FireEvent ~= nil then
+		elseif self.entity.FireEvent ~= nil and not self:IsEventDenied() then
 			self.entity:FireEvent("Disable")
 		end
 	end
@@ -157,7 +230,9 @@ function GameEntity:SetTransform(p_LinearTransform, p_UpdateCollision, p_Enabled
 			end
 		else
 			s_Entity.transform = ToWorld(self.transform, LinearTransform(p_LinearTransform))
-			if p_UpdateCollision and p_Enabled then
+			-- Spatial entities only (guarded above), so a CompareBoolEntity never reaches this
+			-- cycle; the denylist is still honoured so the rule has one exception list, not two.
+			if p_UpdateCollision and p_Enabled and not self:IsEventDenied() then
 				s_Entity:FireEvent("Disable")
 				s_Entity:FireEvent("Stop")
 				s_Entity:FireEvent("Enable")

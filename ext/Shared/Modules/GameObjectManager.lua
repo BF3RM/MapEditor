@@ -372,7 +372,8 @@ function GameObjectManager:OnPendingOverridesPump()
 		local s_GameObject = self.m_GameObjects[s_Queue[s_Idx]]
 
 		-- Skip anything deleted or already re-instantiated between queueing and now.
-		if s_GameObject ~= nil and not s_GameObject.isCloneRespawn and s_GameObject:HasOverrides() then
+		if s_GameObject ~= nil and not s_GameObject.isCloneRespawn and (s_GameObject:HasOverrides() or
+			(s_GameObject.blueprintCtrRef ~= nil and self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid))) then
 			pcall(function() s_GameObject:SetOverrides(s_GameObject.overrides) end)
 		end
 
@@ -1320,7 +1321,10 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	-- load. Loading a save with 321 recoloured lights killed the client outright — the save could
 	-- be written but never reopened. Spreading them over frames is the same treatment the injected
 	-- -ready queue above already gets, and for the same reason.
-	if not s_GameObject.isCloneRespawn and s_GameObject:HasOverrides() then
+	-- Also queued when the BLUEPRINT LAYER carries structural ops: such an instance needs a clone
+	-- with the layer applied even when it has no overrides of its own (SetOverrides builds it).
+	if not s_GameObject.isCloneRespawn and (s_GameObject:HasOverrides() or
+		(s_GameObject.blueprintCtrRef ~= nil and self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid))) then
 		self.m_PendingOverrides[#self.m_PendingOverrides + 1] = tostring(s_GameObject.guid)
 	end
 end
@@ -1707,6 +1711,152 @@ function GameObjectManager:GetBlueprintOverrides(p_BlueprintGuid)
 	return self.m_BlueprintOverrides[tostring(p_BlueprintGuid)] or {}
 end
 
+---The STRUCTURAL part of the blueprint layer (component add/remove ops Applied to Blueprint), as
+---path -> a shallow copy of the recorded chain flagged `layer = 'blueprint'`.
+---
+---Value overrides on the layer live in the SHARED container (written by replacement); structural
+---ones cannot -- the array sits on the blueprint's root object, and both ways of writing that
+---(in place, or ReplaceInstance of the root) are measured client killers. So they are materialised
+---per instance instead: GameObject:SetOverrides puts these into every clone it builds for an
+---instance of the blueprint, under the object's own overrides, without recording them on it.
+function GameObjectManager:GetBlueprintLayerOps(p_BlueprintGuid)
+	local s_Out = {}
+
+	for l_Path, l_Field in pairs(self.m_BlueprintOverrides[tostring(p_BlueprintGuid)] or {}) do
+		if EBXManager:StructuralLeaf(l_Field) ~= nil then
+			local s_Copy = {}
+
+			for l_Key, l_Value in pairs(l_Field) do
+				s_Copy[l_Key] = l_Value
+			end
+
+			s_Copy.layer = 'blueprint'
+			s_Out[l_Path] = s_Copy
+		end
+	end
+
+	return s_Out
+end
+
+---Does this blueprint carry structural ops on its layer? (Cheap form of GetBlueprintLayerOps for the
+---spawn path: an instance of such a blueprint needs a clone even when it has no overrides of its own.)
+function GameObjectManager:BlueprintHasLayer(p_BlueprintGuid)
+	for _, l_Field in pairs(self.m_BlueprintOverrides[tostring(p_BlueprintGuid)] or {}) do
+		if EBXManager:StructuralLeaf(l_Field) ~= nil then
+			return true
+		end
+	end
+
+	return false
+end
+
+---Rebuild every live instance of a blueprint from a fresh clone after its LAYER changed: drop the
+---clone (keeping the entry's identity, so the save still knows which vanilla ROD it replaced) and
+---replay the instance's own overrides on top of the new layer. With nothing left to apply the object
+---is still re-cloned (p_ForceReclone), so a revert of the last layer op brings it back to stock.
+---Networked blueprints are skipped (their rebuild is the measured realm killer; structural ops are
+---refused for them at Apply, so there is nothing of theirs on the layer to rebuild for).
+---@return number rebuilt
+function GameObjectManager:RebuildInstancesOf(p_BlueprintGuid)
+	local s_BpGuid = tostring(p_BlueprintGuid)
+	local s_Guids = {}
+
+	for l_Guid, l_GO in pairs(self.m_GameObjects) do
+		if l_GO ~= nil and not l_GO.isPlaceholder and l_GO.blueprintCtrRef ~= nil and
+			tostring(l_GO.blueprintCtrRef.instanceGuid) == s_BpGuid then
+			table.insert(s_Guids, l_Guid)
+		end
+	end
+
+	local s_Rebuilt = 0
+
+	for _, l_Guid in ipairs(s_Guids) do
+		local l_GO = self.m_GameObjects[l_Guid]
+
+		if l_GO ~= nil and not VehiclePreview:IsNetworkedBlueprint(l_GO) then
+			self:DropInstanceCloneDC(l_Guid)
+			l_GO.internalBlueprint = nil
+
+			local s_Ok, s_Err = pcall(function() l_GO:SetOverrides(l_GO.overrides or {}, true) end)
+
+			if s_Ok then
+				s_Rebuilt = s_Rebuilt + 1
+			else
+				m_Logger:Error("RebuildInstancesOf: '" .. tostring(l_GO.name) .. "' threw: " .. tostring(s_Err))
+			end
+		end
+	end
+
+	return s_Rebuilt
+end
+
+---The structural layer of every blueprint, for the project save: blueprintGuid -> { name, overrides }.
+---Value-layer overrides are not included: those live in the shared container and reach the bake through
+---m_AppliedBlueprints (the stock partition serialized under its own name); the editor never restored
+---them on load either, and that is unchanged here.
+function GameObjectManager:ExportBlueprintLayer()
+	local s_Out = {}
+
+	for l_BpGuid, l_Overrides in pairs(self.m_BlueprintOverrides) do
+		local s_Structural = {}
+		local s_Any = false
+
+		for l_Path, l_Field in pairs(l_Overrides) do
+			if EBXManager:StructuralLeaf(l_Field) ~= nil then
+				s_Structural[l_Path] = l_Field
+				s_Any = true
+			end
+		end
+
+		if s_Any then
+			local s_Name = nil
+
+			for _, l_GO in pairs(self.m_GameObjects) do
+				if l_GO ~= nil and l_GO.blueprintCtrRef ~= nil and tostring(l_GO.blueprintCtrRef.instanceGuid) == l_BpGuid then
+					s_Name = l_GO.blueprintCtrRef.name
+					break
+				end
+			end
+
+			s_Out[l_BpGuid] = { name = s_Name, overrides = s_Structural }
+		end
+	end
+
+	return s_Out
+end
+
+---Put a saved structural layer back (project load, before the project's objects are spawned, so each
+---spawn's clone carries it). Replaces the layer's structural part per blueprint; value-layer entries
+---are left alone. Published to clients when called on the server.
+---@param p_Layer table blueprintGuid -> { name, overrides = path -> chain }
+---@return number blueprints restored
+function GameObjectManager:RestoreBlueprintLayer(p_Layer)
+	local s_Count = 0
+
+	for l_BpGuid, l_Entry in pairs(p_Layer or {}) do
+		local s_BpGuid = tostring(l_BpGuid)
+		local s_Overrides = type(l_Entry) == 'table' and l_Entry.overrides or nil
+
+		if type(s_Overrides) == 'table' then
+			self.m_BlueprintOverrides[s_BpGuid] = self.m_BlueprintOverrides[s_BpGuid] or {}
+
+			for l_Path, l_Field in pairs(s_Overrides) do
+				if EBXManager:StructuralLeaf(l_Field) ~= nil then
+					self.m_BlueprintOverrides[s_BpGuid][tostring(l_Path)] = l_Field
+				end
+			end
+
+			s_Count = s_Count + 1
+
+			if not SharedUtils:IsClientModule() then
+				self:PublishBlueprintOverrides(s_BpGuid)
+			end
+		end
+	end
+
+	return s_Count
+end
+
 ---Revert ONE blueprint-layer override back to the value the game shipped.
 ---
 ---Vanilla is kept separately from the undo stack on purpose: undo walks back through applies in
@@ -1719,6 +1869,28 @@ function GameObjectManager:RevertBlueprintOverride(p_BlueprintGuid, p_Path)
 	if s_Overrides == nil or s_Overrides[p_Path] == nil then
 		m_Logger:Warning('RevertBlueprintOverride: no blueprint override at ' .. tostring(p_Path))
 		return false
+	end
+
+	-- A STRUCTURAL layer op has no vanilla value and never touched the shared container: reverting
+	-- it is dropping it from the layer and rebuilding every instance from a fresh clone (the same
+	-- re-clone path the instance-level structural revert uses, measured alive).
+	if EBXManager:StructuralLeaf(s_Overrides[p_Path]) ~= nil then
+		s_Overrides[p_Path] = nil
+
+		if next(s_Overrides) == nil then
+			self.m_AppliedBlueprints[s_BpGuid] = nil
+		end
+
+		local s_Rebuilt = self:RebuildInstancesOf(s_BpGuid)
+
+		if not SharedUtils:IsClientModule() then
+			self:PublishBlueprintOverrides(s_BpGuid)
+		end
+
+		m_Logger:Warning('RevertBlueprintOverride: ' .. tostring(p_Path) .. ' dropped from the layer; ' ..
+			tostring(s_Rebuilt) .. ' instance(s) rebuilt')
+
+		return true
 	end
 
 	if s_Vanilla == nil or s_Vanilla[p_Path] == nil then
@@ -1842,6 +2014,34 @@ function GameObjectManager:UndoApplyOverridesToBlueprint(p_Guid)
 
 	VehiclePreview:ForgetBlueprint(tostring(s_Entry.blueprintGuid))
 	VehiclePreview:Resume()
+
+	-- Structural ops that apply moved onto the layer: take them off it again and rebuild the
+	-- instances (nothing was ever written to the shared container for these).
+	if s_Entry.structural ~= nil and next(s_Entry.structural) ~= nil then
+		local s_Layer = self.m_BlueprintOverrides[tostring(s_Entry.blueprintGuid)] or {}
+		local s_Dropped = 0
+
+		for l_Key, _ in pairs(s_Entry.structural) do
+			if s_Layer[l_Key] ~= nil then
+				s_Layer[l_Key] = nil
+				s_Dropped = s_Dropped + 1
+			end
+		end
+
+		if s_Dropped > 0 then
+			if next(s_Layer) == nil then
+				self.m_AppliedBlueprints[tostring(s_Entry.blueprintGuid)] = nil
+			end
+
+			self:RebuildInstancesOf(s_Entry.blueprintGuid)
+
+			if not SharedUtils:IsClientModule() then
+				self:PublishBlueprintOverrides(s_Entry.blueprintGuid)
+			end
+
+			s_Restored = s_Restored + s_Dropped
+		end
+	end
 
 	m_Logger:Warning('UndoApply: restored ' .. s_Restored .. ' path(s) on ' ..
 		tostring(s_GameObject.name))
@@ -2384,6 +2584,56 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 	local s_Failed = {}
 	local s_FailedCount = 0
 
+	-- VALUE chains are written onto the shared container by replacement (below). STRUCTURAL ops
+	-- (component add/remove) cannot be: the array sits on the blueprint's ROOT object, and the two
+	-- ways of writing that are both measured client killers (in place poisons every later spawn;
+	-- ReplaceInstance of the root is the refused top-level write). They go onto the blueprint LAYER
+	-- instead and are materialised per instance through the clone path (GetBlueprintLayerOps):
+	-- every instance is rebuilt from a fresh clone carrying them, every later spawn gets one too,
+	-- and the save persists the layer (ProjectManager). The shared container is never touched.
+	-- Refused for a NETWORKED blueprint, whose instances cannot be rebuilt from a clone at all.
+	local s_Values = {}
+	local s_Structural = {}
+	local s_Networked = false
+
+	pcall(function() s_Networked = s_Shared.needNetworkId == true end)
+
+	-- An add and a remove of the SAME runtime element (the instance added a component, then removed
+	-- it: both ops stay recorded and replay to nothing) cancel out here instead of riding onto the
+	-- layer as a pair every instance would replay for no effect.
+	local s_Cancelled = {}
+
+	for l_Key, l_Field in pairs(s_Applied) do
+		local s_Op = EBXManager:StructuralLeaf(l_Field)
+
+		if s_Op ~= nil and s_Op.op == 'remove' then
+			local s_AddKey = tostring(l_Key):gsub('#remove:', '#add:')
+
+			if s_Applied[s_AddKey] ~= nil then
+				s_Cancelled[l_Key] = true
+				s_Cancelled[s_AddKey] = true
+			end
+		end
+	end
+
+	for l_Key, l_Field in pairs(s_Applied) do
+		if s_Cancelled[l_Key] then
+			m_Logger:Write("ApplyOverridesToBlueprint: '" .. tostring(l_Key) .. "' cancels against its pair; not applied")
+		elseif EBXManager:StructuralLeaf(l_Field) ~= nil then
+			if s_Networked then
+				m_Logger:Error("ApplyOverridesToBlueprint: refusing to put '" .. tostring(l_Key) ..
+					"' on the blueprint layer of networked blueprint " .. tostring(s_GameObject.blueprintCtrRef.name) ..
+					" (its instances cannot be rebuilt from a clone); keeping it as an instance override.")
+				s_Failed[l_Key] = l_Field
+				s_FailedCount = s_FailedCount + 1
+			else
+				s_Structural[l_Key] = l_Field
+			end
+		else
+			s_Values[l_Key] = l_Field
+		end
+	end
+
 	-- Snapshot what the blueprint held BEFORE this apply, so undo has something to restore.
 	-- ApplyBlueprintOverridesCommand.undo() used to be an empty no-op: the entry still sat in the
 	-- history, so undoing it moved the pointer, reverted nothing, and every vehicle spawned
@@ -2391,7 +2641,7 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 	-- the history but newly spawned ones still get the gravity I set".
 	local s_Previous = {}
 
-	for l_Key, l_Field in pairs(s_Applied) do
+	for l_Key, l_Field in pairs(s_Values) do
 		local s_Ok, s_Before = pcall(function()
 			return VehiclePreview:ReadChain(s_Shared, l_Field)
 		end)
@@ -2412,9 +2662,11 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 
 	self.m_AppliedUndo = self.m_AppliedUndo or {}
 	table.insert(self.m_AppliedUndo, { blueprintGuid = s_BpGuid, previous = s_Previous,
-		fields = s_Applied, guid = tostring(p_Guid) })
+		fields = s_Values, structural = s_Structural, guid = tostring(p_Guid) })
 
-	for l_Key, l_Field in pairs(s_Applied) do
+	local s_ValueApplied = 0
+
+	for l_Key, l_Field in pairs(s_Values) do
 		-- Write by REPLACEMENT, not in place.
 		--
 		-- An in-place write makes the shared blueprint's containers writable, and spawning that
@@ -2445,6 +2697,7 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 			-- so it stays visible and stays revertible.
 			self.m_BlueprintOverrides[s_BpGuid] = self.m_BlueprintOverrides[s_BpGuid] or {}
 			self.m_BlueprintOverrides[s_BpGuid][l_Key] = l_Field
+			s_ValueApplied = s_ValueApplied + 1
 		end
 
 		if s_Path == nil or s_Path == '' then
@@ -2461,6 +2714,18 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 			tostring(GetLength(s_Applied)) .. " override(s) did not apply to the shared blueprint.")
 	end
 
+	-- Structural ops: onto the LAYER (see above). Instances are rebuilt in step 3 whenever the
+	-- layer changed, clone-less ones included, since the layer only exists inside a clone.
+	local s_LayerChanged = false
+
+	for l_Key, l_Field in pairs(s_Structural) do
+		self.m_BlueprintOverrides[s_BpGuid] = self.m_BlueprintOverrides[s_BpGuid] or {}
+		self.m_BlueprintOverrides[s_BpGuid][l_Key] = l_Field
+		s_LayerChanged = true
+		m_Logger:Warning("ApplyOverridesToBlueprint: '" .. tostring(l_Key) .. "' is now on the blueprint layer of " ..
+			tostring(s_GameObject.blueprintCtrRef.name) .. " (applied to every instance through its clone)")
+	end
+
 	-- Remember that this blueprint's shared DC is no longer stock. The overrides are cleared from
 	-- the instance right after this, so this table is the ONLY remaining record that the baked
 	-- level has to ship a modified copy of the blueprint (GH #396).
@@ -2471,10 +2736,15 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 	-- stale. Left in place, the next restore would put the pre-Apply value back and undo this.
 	VehiclePreview:ForgetBlueprint(s_BpGuid)
 
-	self.m_AppliedBlueprints[s_BpGuid] = {
-		partitionGuid = tostring(s_GameObject.blueprintCtrRef.partitionGuid),
-		name = tostring(s_GameObject.blueprintCtrRef.name),
-	}
+	-- Only when a VALUE actually landed on the shared container: a structural-only apply changes
+	-- nothing in the stock partition (the layer travels in each instance's clone and overlay row),
+	-- so shadowing the stock partition with an identical copy would be noise in the bake.
+	if s_ValueApplied > 0 then
+		self.m_AppliedBlueprints[s_BpGuid] = {
+			partitionGuid = tostring(s_GameObject.blueprintCtrRef.partitionGuid),
+			name = tostring(s_GameObject.blueprintCtrRef.name),
+		}
+	end
 
 	-- Mirror the blueprint layer to the client.
 	--
@@ -2544,10 +2814,12 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 			l_GO.overrides = {}
 			l_GO:SetField('overrides', l_GO.overrides)
 
-			if l_HadClone or next(l_Remaining) ~= nil then
-				-- Was unique (or still has its own overrides): re-clone from the new base and
-				-- re-apply the remaining overrides. SetOverrides respawns client-side only (safe).
-				l_GO:SetOverrides(l_Remaining)
+			if l_HadClone or next(l_Remaining) ~= nil or s_LayerChanged then
+				-- Was unique (or still has its own overrides, or the layer changed): re-clone from
+				-- the new base and re-apply the remaining overrides. SetOverrides respawns
+				-- client-side only (safe). A layer change rebuilds clone-less instances too: the
+				-- layer exists only inside a clone, so Disable/Enable would show nothing.
+				l_GO:SetOverrides(l_Remaining, s_LayerChanged)
 			else
 				-- Clone-less, no overrides: its live entities read the shared DC directly, so a
 				-- Disable/Enable re-reads the new base (the original crash-free refresh).

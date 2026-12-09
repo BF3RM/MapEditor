@@ -22,8 +22,10 @@
 ---  mapeditor.errors [clear]             the recent Logger:Error lines (ring of 40)
 ---  mapeditor.save <projectName>         save the project (ProjectManager)
 ---  mapeditor.projects                   project headers
+---  mapeditor.load <projectId|name>      load a saved project (round restart + respawn, the WebUI's Load path)
+---  mapeditor.layer                      the blueprint layer per blueprint (value + structural paths)
 ---  mapeditor.serialize <guid> [offset]  the object's clone/overlay partition JSON, 3000 chars a call
----  mapeditor.probe <what> ...           fixed probes: globals/knob/ctor/find/partition/addinstance/entities/fire/destroyentity/clonecomp/runtime
+---  mapeditor.probe <what> ...           fixed probes: globals/knob/ctor/find/partition/addinstance/entities/owners/fire/gedisable/destroyentity/clonecomp/runtime
 DevHarness = class 'DevHarness'
 
 local m_Logger = Logger("DevHarness", false)
@@ -444,6 +446,64 @@ function DevHarness:RegisterCommands()
 		return Reply(DataBaseManager:GetProjectHeaders() or {})
 	end)
 
+	-- Load a saved project by id or name: the same path the WebUI's Load takes
+	-- (ProjectManager:OnRequestProjectLoad -> mapList.restartRound -> objects respawned post-load),
+	-- so a driver can measure a save + reload cycle. The RCON connection may drop across the round
+	-- restart; drivers reconnect (me_rcon.Harness.raw does).
+	self:Register("mapeditor.load", function(p_Self, p_Args)
+		local s_Arg = p_Args[1]
+
+		if s_Arg == nil then
+			return Fail("usage: mapeditor.load <projectId|projectName>")
+		end
+
+		local s_Id = tonumber(s_Arg)
+
+		if s_Id == nil then
+			for _, l_Header in ipairs(DataBaseManager:GetProjectHeaders() or {}) do
+				if l_Header.projectName == s_Arg then
+					s_Id = l_Header.id
+				end
+			end
+		end
+
+		if s_Id == nil then
+			return Fail("no such project: " .. tostring(s_Arg))
+		end
+
+		ProjectManager:OnRequestProjectLoad(nil, s_Id)
+
+		return Reply({ loading = s_Id })
+	end)
+
+	-- The blueprint LAYER as the server holds it: per blueprint the override paths (value and
+	-- structural), plus the applied-blueprint and apply-undo bookkeeping.
+	self:Register("mapeditor.layer", function()
+		local s_Layers = {}
+
+		for l_BpGuid, l_Overrides in pairs(GameObjectManager.m_BlueprintOverrides or {}) do
+			local s_Structural, s_Values = {}, {}
+
+			for l_Path, l_Field in pairs(l_Overrides) do
+				if EBXManager:StructuralLeaf(l_Field) ~= nil then
+					s_Structural[#s_Structural + 1] = tostring(l_Path)
+				else
+					s_Values[#s_Values + 1] = tostring(l_Path)
+				end
+			end
+
+			table.sort(s_Structural)
+			table.sort(s_Values)
+			s_Layers[l_BpGuid] = { structural = s_Structural, values = s_Values }
+		end
+
+		return Reply({
+			layers = s_Layers,
+			appliedBlueprints = GetLength(GameObjectManager.m_AppliedBlueprints or {}),
+			undoDepth = #(GameObjectManager.m_AppliedUndo or {}),
+		})
+	end)
+
 	self:Register("mapeditor.serialize", function(p_Self, p_Args)
 		local s_Guid = p_Args[1]
 		local s_Offset = tonumber(p_Args[2] or "1") or 1
@@ -529,7 +589,9 @@ function DevHarness:RegisterCommands()
 	--   mapeditor.probe addinstance <Type> <guid> <bp>   construct + DatabasePartition:AddInstance into the bp's partition
 	--   mapeditor.probe find <Type> [limit]              stock instances of a type with their fields (the control for ctor)
 	--   mapeditor.probe entities <EntityType>            the engine's LIVE entities of a type, with their data guids
+	--   mapeditor.probe owners <EntityType>              which GameObject owns each live entity of a type
 	--   mapeditor.probe fire <EntityType> <id> <Event>   FireEvent on one live entity (cold-boot experiment)
+	--   mapeditor.probe gedisable <EntityType> <id>      GameEntity:Disable + :Enable on one live entity (the guarded path)
 	--   mapeditor.probe destroyentity <EntityType> <id>  Destroy() one live entity (cold-boot experiment)
 	--   mapeditor.probe clonecomp <objectGuid>           the per-instance clone's object.components, read through Lua
 	--   mapeditor.probe runtime                          EBXManager's runtime guid bookkeeping + the add knobs
@@ -723,6 +785,67 @@ function DevHarness:RegisterCommands()
 			end
 
 			return Reply({ done = s_What, type = s_Type, instanceId = s_Id, dataGuid = s_DataGuid, event = p_Args[4] })
+		elseif s_What == "owners" then
+			-- Which editor GameObject owns each live entity of a type (m_EntityOwners), and whether
+			-- the owner's wrapper would reach it on a Disable/Delete: the question behind the
+			-- Disable/Stop denylist (a vanilla object owning a CompareBoolEntity hides/deletes
+			-- through GameEntity:Disable).
+			--   mapeditor.probe owners <EntityType>
+			local s_Type = tostring(p_Args[2])
+			local s_Out = {}
+			local s_Iterator = EntityManager:GetIterator(s_Type)
+			local s_Entity = s_Iterator:Next()
+
+			while s_Entity ~= nil do
+				local s_Row = { instanceId = s_Entity.instanceId }
+				local s_Owner = GameObjectManager.m_EntityOwners[s_Entity.instanceId]
+
+				if s_Owner ~= nil then
+					s_Row.owner = tostring(s_Owner.guid)
+					s_Row.ownerName = s_Owner.name
+					s_Row.ownerOrigin = s_Owner.origin
+					s_Row.wrapped = s_Owner.gameEntities ~= nil and s_Owner.gameEntities[s_Entity.instanceId] ~= nil
+				end
+
+				s_Out[#s_Out + 1] = s_Row
+				s_Entity = s_Iterator:Next()
+			end
+
+			return Reply({ type = s_Type, count = #s_Out, entities = s_Out })
+		elseif s_What == "gedisable" then
+			-- Run the editor's OWN disable path (GameEntity:Disable, then :Enable) against one live
+			-- entity: the owner's wrapper when the editor has one, else a wrapper built here around
+			-- the found entity. This is the guarded path; `probe fire <Type> <id> Disable` is the
+			-- raw FireEvent control that kills the server on a CompareBoolEntity.
+			--   mapeditor.probe gedisable <EntityType> <instanceId>
+			local s_Type = tostring(p_Args[2])
+			local s_Id = tonumber(p_Args[3])
+			local s_Iterator = EntityManager:GetIterator(s_Type)
+			local s_Entity = s_Iterator:Next()
+
+			while s_Entity ~= nil and s_Entity.instanceId ~= s_Id do
+				s_Entity = s_Iterator:Next()
+			end
+
+			if s_Entity == nil then
+				return Fail("no live " .. s_Type .. " with instanceId " .. tostring(s_Id))
+			end
+
+			local s_Owner = GameObjectManager.m_EntityOwners[s_Id]
+			local s_GE = s_Owner ~= nil and s_Owner.gameEntities ~= nil and s_Owner.gameEntities[s_Id] or nil
+			local s_Source = 'owner'
+
+			if s_GE == nil then
+				s_GE = GameEntity { entity = s_Entity, instanceId = s_Id, typeName = s_Entity.typeInfo.name }
+				s_Source = 'built'
+			end
+
+			local s_Denied = s_GE:IsEventDenied()
+			s_GE:Disable()
+			s_GE:Enable()
+
+			return Reply({ done = "gedisable", type = s_Type, instanceId = s_Id, wrapper = s_Source,
+				denied = s_Denied, handleAlive = s_GE.entity ~= nil })
 		elseif s_What == "clonecomp" then
 			-- Read the per-instance clone's object.components through Lua (type, guid, fields): a
 			-- container the engine freed under us reads as garbage or faults here.
