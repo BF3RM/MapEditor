@@ -86,6 +86,25 @@ def op_remove(array_path, element_guid):
     return {"field": "object", "type": "GameObjectData", "value": node}
 
 
+def op_revert(chain):
+    """The structural REVERT of an op_add/op_remove chain: the same chain with `revert: true` on its
+    op node. The ext drops the recorded '#add:'/'#remove:' override and re-clones from the shared
+    blueprint, replaying what remains (GameObject:SetOverrides). This is what the WebUI's undo and
+    the Overrides panel send for an array op (modules/StructuralOverrides.ts invertStructuralChain)."""
+    import copy
+    out = copy.deepcopy(chain)
+    node = out
+    while isinstance(node, dict):
+        if node.get("op") in ("add", "remove"):
+            if node.get("revert"):
+                del node["revert"]
+            else:
+                node["revert"] = True
+            return out
+        node = node.get("value")
+    raise ValueError("op_revert: chain has no structural node")
+
+
 class Harness:
     def __init__(self, host, port, password, instance=None, unit=None):
         self.host, self.port, self.password = host, int(port), password

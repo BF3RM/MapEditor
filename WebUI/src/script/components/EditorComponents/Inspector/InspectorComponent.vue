@@ -29,6 +29,28 @@
 						{{ blueprintType ? blueprintType : 'No type' }}
 					</span>
 					<span class="blueprint-type" v-else> Multiselection </span>
+					<!-- Editor prefab membership (ext PrefabManager tag). Update writes this placed
+					     instance back as a new version; Revert rebuilds it from the definition. -->
+					<div v-if="!multiSelection && prefabTag" class="prefab-badge">
+						<span class="prefab-label" :title="'instance ' + prefabTag.instanceId">
+							Prefab <b>{{ prefabTag.name }}</b> v{{ prefabTag.version }} &middot; member
+							{{ prefabTag.member }}
+						</span>
+						<button
+							class="prefab-btn"
+							title="Write the current state of this placed instance (all members) back into the prefab as a new version"
+							@click="onPrefabUpdate"
+						>
+							Update prefab
+						</button>
+						<button
+							class="prefab-btn"
+							title="Rebuild this placed instance from the prefab's definition (same instance, fresh objects)"
+							@click="onPrefabRevert"
+						>
+							Revert instance
+						</button>
+					</div>
 					<!-- Gameface port: native checkbox doesn't toggle reliably -> plain
 				     clickable div (same enable()/disable() path). -->
 					<div class="fx-checkbox" :class="{ checked: enabled, disabled: multiSelection }">
@@ -199,6 +221,8 @@ import { Promised } from 'vue-promised';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { WORLD_SPACE } from '@/script/types/Enums';
 import SetEBXFieldCommand, { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
+import { IPrefabTag } from '@/script/types/GameObjectTransferData';
+import { RevertPrefabMessage, UpdatePrefabMessage } from '@/script/messages/MessagesIndex';
 
 @Component({
 	components: { LinearTransformControl, EditorComponent, Partition, ArrayProperty, ReferenceProperty, Promised }
@@ -263,6 +287,24 @@ export default class InspectorComponent extends EditorComponent {
 		this.$nextTick(() => this.$forceUpdate());
 	}
 
+	get prefabTag(): IPrefabTag | undefined {
+		return this.selectedGameObject ? this.selectedGameObject.prefab : undefined;
+	}
+
+	onPrefabUpdate() {
+		const tag = this.prefabTag;
+		if (tag) {
+			window.vext.SendMessage(new UpdatePrefabMessage(String(tag.instanceId)));
+		}
+	}
+
+	onPrefabRevert() {
+		const tag = this.prefabTag;
+		if (tag) {
+			window.vext.SendMessage(new RevertPrefabMessage(String(tag.instanceId)));
+		}
+	}
+
 	beforeDestroy() {
 		document.removeEventListener('click', this.boundCloseVariationMenu);
 	}
@@ -305,7 +347,13 @@ export default class InspectorComponent extends EditorComponent {
 
 	onEBXInput(value: IEBXFieldData, addObjectsField = false) {
 		if (this.selectedGameObject) {
-			value.guid = this.selectedGameObject.guid;
+			// Legacy stamp of the object guid on the first chain node. NOT on a structural op: a
+			// `remove` op names the ELEMENT it drops in `guid`, and stamping over it sent the
+			// object's own guid to the ext (measured in the standalone smoke test). The command
+			// payload below carries the object guid at its top level, which is what is read.
+			if (!(value as any).op) {
+				value.guid = this.selectedGameObject.guid;
+			}
 			const field = addObjectsField ? 'objects' : 'object';
 
 			// The blueprint ROOT reference (fields.object) renders a ReferenceProperty directly,
@@ -744,6 +792,47 @@ export default class InspectorComponent extends EditorComponent {
 			font-weight: 500;
 			box-sizing: border-box;
 			padding: 0 0 0 2px;
+		}
+
+		/* Prefab membership badge + its two actions (flex, Gameface has no grid). */
+		.prefab-badge {
+			display: flex;
+			flex-direction: row;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 6px;
+			margin: -8px 0 10px 0;
+			padding: 5px 7px;
+			font-size: 12px;
+			color: #dfe4ea;
+			background: rgba(3, 127, 255, 0.08);
+			border: 1px solid rgba(3, 127, 255, 0.35);
+			border-radius: 6px;
+
+			.prefab-label {
+				flex: 1 1 100%;
+				min-width: 0;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+			}
+
+			.prefab-btn {
+				flex: 0 0 auto;
+				height: 22px;
+				padding: 0 8px;
+				color: #dfe4ea;
+				background: #313848;
+				border: 1px solid rgba(255, 255, 255, 0.15);
+				border-radius: 4px;
+				cursor: pointer;
+				white-space: nowrap;
+
+				&:hover {
+					color: #037fff;
+					border-color: #037fff;
+				}
+			}
 		}
 
 		/*label {

@@ -123,6 +123,18 @@ export default Vue.extend({
 			// "point this field at that instance" needs its own terminal: a `ref: true` node whose
 			// value is {partitionGuid, instanceGuid}. Mark it here, where the field NAME is known —
 			// the picker itself only knows the target.
+			// A STRUCTURAL op from ArrayProperty (add/remove a component) is already terminal: it
+			// names no value, so it must not be wrapped in one. Attach the field name and the
+			// instance it lives on, and pass it up as the chain's end (StructuralOverrides.ts).
+			if (newValue && (newValue.op === 'add' || newValue.op === 'remove') && newValue.field === undefined) {
+				const opOut: any = {
+					...newValue,
+					reference: new CtrRef(undefined, undefined, this.partition.guid, this.instance.guid),
+					field: field
+				};
+				this.$emit('input', opOut);
+				return;
+			}
 			if (newValue && newValue.__ref === true) {
 				const refOut: any = {
 					reference: new CtrRef(undefined, undefined, this.partition.guid, this.instance.guid),

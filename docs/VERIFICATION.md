@@ -8,6 +8,77 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-09 (later): WebUI for prefabs and component add/remove, structural revert
+
+### What exists now
+
+- WebUI prefab library (`WebUI/src/script/components/WindowComponents/PrefabsComponent.vue`, menu
+  `Prefabs > Prefab library` / `Save selection as prefab...`): list (`SetPrefabs`), Save selection
+  (name prompt, selected guids), Place (pivot at the last viewport cursor position, like a blueprint
+  spawn), Delete (two clicks), and Update from instance / Revert instance when a selected object
+  carries a prefab tag. The inspector shows a badge with the same two actions on a tagged object.
+  Messages: `messages/PrefabMessages.ts`; bridge: `VEXT.ts SetPrefabs`; the transfer data and the
+  GameObject carry `prefab`.
+- Inspector component add/remove (`EBXComponents/ArrayProperty.vue` on any `components` array):
+  per-element Remove, a chip per allowlisted type + "Add component". The allowlist is PUSHED by the
+  client ext on UI init (`Editor:InitializeUIData` -> `SetEditorConfig`, from
+  `ME_CONFIG.COMPONENT_ADD_ALLOWED`), so the WebUI offers exactly what the realm builds. The grammar
+  lives in `modules/StructuralOverrides.ts` (no imports; unit-tested offline, `WebUI/tests/run.sh`).
+  Runtime adds are listed under the array; removed elements are struck through; the Overrides panel
+  lists both (`components + BoolEntityData` / `components - <guid>`) with revert; undo works.
+- Structural REVERT (new, ext): an op node re-sent with `revert = true` drops the recorded
+  `#add:`/`#remove:` override and rebuilds the object from a fresh clone, replaying what remains
+  (`GameObject:SetOverrides`). This is what undo and the Overrides panel send for an array op.
+
+### Fixed on the way
+
+- `GameObject:SetOverrides` tested `EBXManager:IsArrayOp` on the chain's WRAPPER node
+  (`{field='object', value={field='components', op='add', ...}}`), never on the op, so the
+  "structural edit on a built clone re-clones and replays" branch and the adds-first ordering never
+  fired (and the first revert attempt matched nothing). Now `m_StructuralLeaf` walks to the op.
+  With the branch actually firing, `server_component.py --rounds 2` is still 41/41.
+- First revert implementation rebuilt the object from the SHARED blueprint
+  (`RequestReinstantiate(guid, sharedDC)`): the dedicated server exited silently on the first revert,
+  no minidump, RCON gone with the unit still active. Routed through the clone path instead (fresh
+  root-only clone, nothing replayed): alive.
+- WebUI: `InspectorComponent.onEBXInput` stamped the object guid onto the first chain node, which
+  for a `remove` op IS the element guid -- the remove named the object, not the component. Found by
+  the standalone smoke test; ops are no longer stamped.
+
+### Verified (server realm, dedicated server `vu-mapeditor-server`, one boot)
+
+- `server_component_revert.py --rounds 1`: 20/20. add BoolEntityData (2 -> 3 entities) -> revert
+  the add (override gone, 3 -> 2, alive) -> add -> remove a stock component -> revert the remove
+  (add kept) -> revert the add (0 overrides, back to 2 entities) -> delete; 0 leaked objects/clones.
+  Each revert is a teardown of an object carrying a runtime-built BoolEntity.
+- Regression on the same boot afterwards: `server_component.py --rounds 2` 41/41,
+  `server_prefab.py` 23/23.
+
+### Verified (WebUI, no realm)
+
+- `WebUI/tests/run.sh` (tsc + node, `dev webui test MapEditor`): 7/7 on the override grammar
+  (paths, structural leaf, invert, labels, guid shape).
+- `dev webui smoke MapEditor mapeditor_prefabs_smoke.mjs` (headless Chromium against the built
+  dist, VEXT emulator, a routed partition fixture for the inspector): 20/20. Save sends
+  `{name, guids}`, the list renders v1 / 1 member, Place sends `{name, transform{left,up,forward,trans}}`,
+  Delete arms then sends, Add sends `{field:'object', value:{field:'components', op:'add', typeName,
+  key}}` with no value node, the Overrides panel shows and reverts it (`revert:true`, same key),
+  Remove sends the ELEMENT guid and strikes the element through. Screenshots in `--out`.
+- Production build compiles with 0 errors; `ui.vuic` packed (14 MB) with
+  `powos mods vu mod build MapEditor`.
+
+### Not verified
+
+- Anything on the CLIENT realm: the VU client sits at `webui://main/login` (session expired) and a
+  scripted login is off limits, so the new WebUI has not run in Gameface. Gameface-specific risks:
+  the new controls are plain divs/buttons/inputs (no `<select>`), flex only, but untested there.
+  `SetEditorConfig` arriving through `WebUpdater` and `prefab` tags reaching the WebUI's GameObject
+  via `SpawnedGameObject` are wired by reading, not measured.
+- `PlacePrefabMessage` -> `TableToTransform` on the server with a WebUI `toTable()` transform: the
+  shape matches the harness' `transform_at` which `server_prefab.py` measured; the WebUI path itself
+  is unmeasured on a realm.
+- Revert of a `#remove:` of a component that a VALUE edit also addressed by index afterwards.
+
 ## 2026-12-09
 
 ### Verified (server realm)

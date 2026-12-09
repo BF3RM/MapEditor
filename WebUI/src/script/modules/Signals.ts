@@ -87,5 +87,23 @@ export const signals = {
 	setActiveView: new Signal<(mode: VIEW) => void>(),
 	setLoadingInfo: new Signal<(info: string) => void>(),
 	setCurrentProjectHeader: new Signal<(projectHeader: any) => void>(),
-	saveRequested: new Signal<() => void>()
+	saveRequested: new Signal<() => void>(),
+
+	// Editor prefabs (ext PrefabManager): the server's list, pushed after every change.
+	setPrefabs: new Signal<(prefabs: IPrefabHeader[]) => void>(),
+	// Editor knobs the ext pushes on UI init (component add allowlist, ...).
+	setEditorConfig: new Signal<(config: IEditorConfig) => void>()
 };
+
+export interface IPrefabHeader {
+	id: number;
+	name: string;
+	version: number;
+	timestamp: number;
+	members: number;
+}
+
+export interface IEditorConfig {
+	componentAddAllowed: string[];
+	componentAddUnrestricted: boolean;
+}

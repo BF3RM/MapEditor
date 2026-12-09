@@ -11,6 +11,7 @@
 			<ProjectSettingsComponent />
 			<ImportProjectComponent />
 			<HotkeysComponent />
+			<PrefabsComponent />
 		</div>
 	</div>
 </template>
@@ -22,28 +23,30 @@ import GoldenLayoutHolder from '@/script/components/GoldenLayoutHolder.vue';
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
+import PrefabsComponent from '@/script/components/WindowComponents/PrefabsComponent.vue';
 
 export default defineComponent({
-    name: 'EditorView',
-    components: {
-        GoldenLayoutHolder,
-        EditorToolbar,
-        ProjectSettingsComponent,
-        ImportProjectComponent,
-        HotkeysComponent
-    },
-    methods: {
-        onMouseUp(e: any) {
-            window.editor.threeManager.onDragStop(e);
-        }
-    },
-    mounted() {
-        // NOTE (Gameface port): removed the golden-layout hack that set
-        // id="viewport-container" on viewport.parentElement.parentElement. In the
-        // flexbox layout that element is `.fx-top`, and the global rule
-        // `#viewport-container * { background: none !important }` was wiping the
-        // background off every panel inside fx-top (i.e. the Hierarchy panel).
-    }
+	name: 'EditorView',
+	components: {
+		GoldenLayoutHolder,
+		EditorToolbar,
+		ProjectSettingsComponent,
+		ImportProjectComponent,
+		HotkeysComponent,
+		PrefabsComponent
+	},
+	methods: {
+		onMouseUp(e: any) {
+			window.editor.threeManager.onDragStop(e);
+		}
+	},
+	mounted() {
+		// NOTE (Gameface port): removed the golden-layout hack that set
+		// id="viewport-container" on viewport.parentElement.parentElement. In the
+		// flexbox layout that element is `.fx-top`, and the global rule
+		// `#viewport-container * { background: none !important }` was wiping the
+		// background off every panel inside fx-top (i.e. the Hierarchy panel).
+	}
 });
 </script>
 

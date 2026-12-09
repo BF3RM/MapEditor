@@ -479,6 +479,8 @@ export default class Editor {
 		if (transferData.overrides) {
 			gameObject.overrides = transferData.overrides as any;
 		}
+		// A respawn carries the prefab tag the ext re-adopted (or none, after a prefab is deleted).
+		gameObject.prefab = transferData.prefab;
 
 		if (wasSelected) {
 			gameObject.onSelect();

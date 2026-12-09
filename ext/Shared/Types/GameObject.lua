@@ -536,6 +536,29 @@ local function m_IsRevertToBase(p_Field)
 	return m_ValuesEqual(s_Leaf.value, s_Leaf.oldValue)
 end
 
+--- The STRUCTURAL node of an override chain (the add/remove op it ends in), or nil for a value
+--- chain. A chain arrives wrapped (`{field='object', value={field='components', op='add', ...}}`),
+--- so EBXManager:IsArrayOp on the top node answers for the wrapper, never for the op: the
+--- structural branches below tested the wrapper and therefore never fired (measured 2026-12-09:
+--- no "re-cloning" line ever logged on a second add, no revert ever dropped its override).
+---@param p_Field table override chain node
+---@return table|nil
+local function m_StructuralLeaf(p_Field)
+	local s_Node = p_Field
+	local s_Guard = 0
+
+	while type(s_Node) == 'table' and s_Guard < 64 do
+		if EBXManager:IsArrayOp(s_Node) then
+			return s_Node
+		end
+
+		s_Node = s_Node.value
+		s_Guard = s_Guard + 1
+	end
+
+	return nil
+end
+
 --- The dot-path EBXManager:SetField would have returned for this override chain, derived without
 --- touching a blueprint. Placeholders have none, so the path has to be computed rather than
 --- produced as a side effect of writing the value.
@@ -583,6 +606,83 @@ function GameObject:SetOverrides(p_Overrides)
 		return true, ''
 	end
 
+	-- A structural REVERT: the recorded add/remove node sent back with `revert = true` (the WebUI's
+	-- undo of an add, or the Overrides panel reverting one). A value edit reverts by re-sending the
+	-- base value; an array op has no base value to send, so this is its only way back. Nothing is
+	-- applied from such a node: the recorded override is dropped and, when a clone has been built,
+	-- the object is re-cloned and every remaining override replayed (same reasoning as the
+	-- structural branch below -- the clone that was built from must not be mutated in place).
+	-- With nothing left, the object is rebuilt from a fresh, untouched clone and is vanilla again.
+	local s_ForceReclone = false
+
+	do
+		local s_Kept = {}
+		local s_Dropped = 0
+
+		for _, l_Field in pairs(p_Overrides or {}) do
+			local s_Op = m_StructuralLeaf(l_Field)
+
+			if s_Op ~= nil and s_Op.revert == true then
+				local s_Path = m_OverridePath(l_Field)
+
+				if self.overrides ~= nil and self.overrides[s_Path] ~= nil then
+					self.overrides[s_Path] = nil
+					s_Dropped = s_Dropped + 1
+				else
+					m_Logger:Warning("Structural revert of '" .. s_Path .. "' on '" .. tostring(self.name) ..
+						"': no such override recorded; ignoring")
+				end
+			else
+				s_Kept[#s_Kept + 1] = l_Field
+			end
+		end
+
+		if s_Dropped > 0 then
+			p_Overrides = s_Kept
+
+			if self.isPlaceholder then
+				self:SetField('overrides', self.overrides)
+
+				if next(p_Overrides) == nil then
+					return true, ''
+				end
+			elseif self.internalBlueprint ~= nil or GameObjectManager:GetInstanceClone(self.guid) ~= nil then
+				local s_Merged = {}
+
+				for l_Path, l_Field in pairs(self.overrides or {}) do
+					s_Merged[l_Path] = l_Field
+				end
+
+				for _, l_Field in pairs(p_Overrides) do
+					s_Merged[m_OverridePath(l_Field)] = l_Field
+				end
+
+				m_Logger:Warning("Structural revert on '" .. tostring(self.name) .. "': re-cloning and replaying " ..
+					tostring(GetLength(s_Merged)) .. " override(s)")
+
+				self.internalBlueprint = nil
+				self.overrides = {}
+				GameObjectManager:DropInstanceCloneDC(self.guid)
+				p_Overrides = s_Merged
+
+				if next(p_Overrides) == nil then
+					-- Nothing left to replay. Still go through the clone path below with an EMPTY set:
+					-- a fresh root-only clone, nothing applied, re-instantiated from that clone. The
+					-- first version of this rebuilt from the SHARED blueprint instead
+					-- (RequestReinstantiate with the registered root) and the dedicated server exited
+					-- silently on it, no minidump (2026-12-09, server_component_revert.py, first revert
+					-- of a BoolEntityData add). Everything measured alive so far respawns from a clone,
+					-- so the revert does too.
+					s_ForceReclone = true
+				end
+			elseif next(p_Overrides) == nil then
+				self:SetField('overrides', self.overrides)
+
+				return true, ''
+			end
+		end
+	end
+
 	-- A STRUCTURAL edit (add/remove an array element) never mutates a clone that entities have
 	-- already been built from. Measured: the first add of a BoolEntityData to a LoadingPallet
 	-- builds fine (entities 2 -> 3); a second add on the same object -- any type, BoolEntityData
@@ -596,7 +696,7 @@ function GameObject:SetOverrides(p_Overrides)
 		local s_Structural = false
 
 		for _, l_Field in pairs(p_Overrides or {}) do
-			if EBXManager:IsArrayOp(l_Field) then
+			if m_StructuralLeaf(l_Field) ~= nil then
 				s_Structural = true
 				break
 			end
@@ -765,7 +865,7 @@ function GameObject:SetOverrides(p_Overrides)
 	-- Nothing to do, and not an error. SetOverrides gets called with an empty set on some paths
 	-- (a re-instantiate after Apply has cleared the instance's overrides, for one), and reporting
 	-- that as "no field applied" put an alarming line in the log describing a non-event.
-	if p_Overrides == nil or next(p_Overrides) == nil then
+	if (p_Overrides == nil or next(p_Overrides) == nil) and not s_ForceReclone then
 		return true, ''
 	end
 
@@ -780,9 +880,10 @@ function GameObject:SetOverrides(p_Overrides)
 
 	for l_Key, l_Field in pairs(p_Overrides) do
 		local s_Rank = 2
+		local s_Op = m_StructuralLeaf(l_Field)
 
-		if EBXManager:IsArrayOp(l_Field) then
-			s_Rank = l_Field.op == 'add' and 0 or 1
+		if s_Op ~= nil then
+			s_Rank = s_Op.op == 'add' and 0 or 1
 		end
 
 		s_Ordered[#s_Ordered + 1] = { rank = s_Rank, key = tostring(l_Key), field = l_Field }
@@ -804,7 +905,7 @@ function GameObject:SetOverrides(p_Overrides)
 		end
 	end
 
-	if not s_AnyApplied then
+	if not s_AnyApplied and not s_ForceReclone then
 		-- Name the paths that failed. This used to say only that SOMETHING did not apply, which
 		-- left "my edit does nothing" with no way to find out why -- reported from the field
 		-- exactly that way. EBXManager logs the specific refusal per field; this ties them to the
@@ -941,7 +1042,9 @@ function GameObject:SetOverride(p_Field)
 	local s_Path = EBXManager:SetField(self.internalBlueprint, p_Field, '')
 
 	if s_Path then
-		if m_IsRevertToBase(p_Field) then
+		local s_Op = m_StructuralLeaf(p_Field)
+
+		if m_IsRevertToBase(p_Field) or (s_Op ~= nil and s_Op.revert == true) then
 			self.overrides[s_Path] = nil -- reverted to base: stop tracking it
 		else
 			self.overrides[s_Path] = p_Field

@@ -8,6 +8,13 @@ import { AxisAlignedBoundingBox } from '@/script/types/AxisAlignedBoundingBox';
 import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 
+export interface IPrefabTag {
+	name: string;
+	instanceId: string;
+	member: number;
+	version: number;
+}
+
 export class GameObjectTransferData {
 	public guid: any;
 	public name: any;
@@ -27,6 +34,8 @@ export class GameObjectTransferData {
 	public realm: REALM;
 	/** Placed but deliberately not instantiated — see GH #394. */
 	public isPlaceholder: boolean;
+	/** Editor prefab membership (ext PrefabManager): which prefab, which placed instance, which member. */
+	public prefab?: IPrefabTag;
 
 	constructor(args: any = {}) {
 		if (Object.keys(args).length !== 0 && args.guid === undefined) {
@@ -49,6 +58,7 @@ export class GameObjectTransferData {
 		this.blueprintOverrides = (args as any).blueprintOverrides;
 		this.realm = args.realm;
 		this.isPlaceholder = args.isPlaceholder === true;
+		this.prefab = args.prefab && typeof args.prefab === 'object' ? (args.prefab as IPrefabTag) : undefined;
 	}
 
 	public static FromTable(table: any) {

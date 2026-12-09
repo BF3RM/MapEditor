@@ -181,6 +181,23 @@ function Editor:InitializeUIData(p_CommandActionResults)
 
 	WebUpdater:AddUpdate('RegisterBlueprints', json.encode(InstanceParser.m_Blueprints))
 
+	-- Editor knobs the WebUI has to agree with the ext on. The component allowlist is the one that
+	-- matters: the ext refuses an "add component" of any other type (EBXManager:ApplyArrayOp), so
+	-- the inspector offers exactly the types the realm will build rather than a refused edit.
+	local s_AllowedTypes = {}
+
+	for l_TypeName, l_Allowed in pairs(ME_CONFIG.COMPONENT_ADD_ALLOWED or {}) do
+		if l_Allowed then
+			s_AllowedTypes[#s_AllowedTypes + 1] = tostring(l_TypeName)
+		end
+	end
+
+	table.sort(s_AllowedTypes)
+	WebUpdater:AddUpdate('SetEditorConfig', {
+		componentAddAllowed = s_AllowedTypes,
+		componentAddUnrestricted = ME_CONFIG.COMPONENT_ADD_UNRESTRICTED == true,
+	})
+
 	for _, l_CommandActionResult in pairs(p_CommandActionResults) do
 		WebUpdater:AddUpdate('HandleResponse', json.decode(l_CommandActionResult))
 	end

@@ -248,6 +248,13 @@ function EBXManager:SetField(p_Instance, p_Field, p_Path)
 
 		-- Structural edit: add/remove an element of the array this node names.
 		if self:IsArrayOp(p_Field) then
+			-- A revert node is consumed by GameObject:SetOverrides (it drops the recorded op and
+			-- re-clones). One reaching this point has nothing to apply; report its path, touch nothing.
+			if p_Field.revert == true then
+				local s_Suffix = p_Field.op == 'add' and ('#add:' .. tostring(p_Field.key)) or ('#remove:' .. tostring(p_Field.guid))
+				return p_Path .. '.' .. tostring(p_Field.field) .. s_Suffix
+			end
+
 			return self:ApplyArrayOp(p_Instance, p_Field, p_Path)
 		end
 

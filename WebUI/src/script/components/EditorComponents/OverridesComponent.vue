@@ -73,6 +73,7 @@ import { isPrintable } from '@/script/modules/Utils';
 import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
 import SetEBXFieldCommand from '@/script/commands/SetEBXFieldCommand';
 import ApplyBlueprintOverridesCommand from '@/script/commands/ApplyBlueprintOverridesCommand';
+import { invertStructuralChain, structuralLeaf } from '@/script/modules/StructuralOverrides';
 
 @Component({
 	components: {
@@ -162,6 +163,26 @@ export default class OverridesComponent extends EditorComponent {
 		if (!this.selectedGameObject) return;
 		const stored = this.selectedGameObject.overrides[o.path];
 		if (!stored) return;
+
+		// A structural op (component add/remove) has no base value to re-send: its revert is the
+		// recorded op with `revert: true`, which the ext drops and re-clones from (the command's
+		// own undo re-applies the op).
+		if (structuralLeaf(stored) !== null) {
+			window.editor.execute(
+				new SetEBXFieldCommand({
+					guid: this.selectedGameObject.guid,
+					reference: this.selectedGameObject.originalRef,
+					field: stored.field,
+					type: stored.type,
+					value: invertStructuralChain(stored.value)
+				})
+			);
+			const nextOps = { ...this.selectedGameObject.overrides };
+			delete nextOps[o.path];
+			this.selectedGameObject.overrides = nextOps;
+			this.$forceUpdate();
+			return;
+		}
 
 		const revertLeaf = (node: IEBXFieldData): IEBXFieldData => {
 			const clone: IEBXFieldData = { ...node };

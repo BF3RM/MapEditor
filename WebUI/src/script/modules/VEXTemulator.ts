@@ -18,7 +18,12 @@ import { Terrain } from '@/script/modules/Terrain';
 import { Lighting } from '@/script/modules/Lighting';
 import { MobileLayout } from '@/script/modules/MobileLayout';
 import {
-	StandaloneUI, disableDragSelection, enableCameraControls, enableMeshPicking, frameLevel, requestedLevel
+	StandaloneUI,
+	disableDragSelection,
+	enableCameraControls,
+	enableMeshPicking,
+	frameLevel,
+	requestedLevel
 } from '@/script/modules/StandaloneUI';
 import { Guid } from '@/script/types/Guid';
 import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
@@ -47,6 +52,14 @@ export class VEXTemulator {
 		this.messages.RequestProjectDataMessage = this.RequestProjectDataMessage;
 		this.messages.SetScreenToWorldPositionMessage = this.SetScreenToWorldPositionMessage;
 		this.messages.MoveObjectMessage = this.MoveObjectMessage;
+		// Editor prefabs: an in-memory stand-in for the server's PrefabManager, so the Prefabs
+		// window is exercisable standalone. Every change answers with the whole list, like the ext.
+		this.messages.SavePrefabMessage = this.SavePrefabMessage.bind(this);
+		this.messages.ListPrefabsMessage = this.ListPrefabsMessage.bind(this);
+		this.messages.PlacePrefabMessage = this.ListPrefabsMessage.bind(this);
+		this.messages.UpdatePrefabMessage = this.UpdatePrefabMessage.bind(this);
+		this.messages.RevertPrefabMessage = this.ListPrefabsMessage.bind(this);
+		this.messages.DeletePrefabMessage = this.DeletePrefabMessage.bind(this);
 
 		this.events = {};
 		this.events.UIReloaded = this.UIReloaded;
@@ -79,6 +92,51 @@ export class VEXTemulator {
 		s_NativeOnly.forEach((l_Name: string) => {
 			this.events[l_Name] = () => {};
 		});
+	}
+
+	/** Standalone prefab store: name -> header (what the ext's PrefabManager:List returns). */
+	public prefabs: {
+		[name: string]: { id: number; name: string; version: number; timestamp: number; members: number };
+	} = {};
+
+	private SavePrefabMessage(args: { name: string; guids: string[] }) {
+		const existing = this.prefabs[args.name];
+		const guids = Array.isArray(args.guids) ? args.guids : [];
+		if (guids.length === 0) {
+			console.error('SavePrefabMessage: nothing selected');
+			return this.ListPrefabsMessage();
+		}
+		this.prefabs[args.name] = {
+			id: existing ? existing.id : Object.keys(this.prefabs).length + 1,
+			name: args.name,
+			version: existing ? existing.version + 1 : 1,
+			timestamp: Date.now(),
+			members: guids.length
+		};
+		return this.ListPrefabsMessage();
+	}
+
+	private UpdatePrefabMessage(args: { instanceId: string }) {
+		// Standalone there is no placed instance to read back; bump the first prefab so the window
+		// shows a version change.
+		const first = Object.values(this.prefabs)[0];
+		if (first) {
+			first.version += 1;
+			first.timestamp = Date.now();
+		}
+		return this.ListPrefabsMessage();
+	}
+
+	private DeletePrefabMessage(args: { name: string }) {
+		delete this.prefabs[args.name];
+		return this.ListPrefabsMessage();
+	}
+
+	private ListPrefabsMessage() {
+		return {
+			type: 'SetPrefabs',
+			payload: Object.values(this.prefabs).sort((a, b) => a.name.localeCompare(b.name))
+		};
 	}
 
 	public Receive(commands: any[]) {
@@ -440,7 +498,12 @@ export class VEXTemulator {
 	}
 
 	/** Keep asking for geometry that was not extracted yet, backing off as it converges. */
-	private static async FillPendingMeshes(meshes: MeshManager, ui: any, level: string, objects: number): Promise<void> {
+	private static async FillPendingMeshes(
+		meshes: MeshManager,
+		ui: any,
+		level: string,
+		objects: number
+	): Promise<void> {
 		// Keep going past the point where geometry is complete: textures land later still.
 		for (let attempt = 0; attempt < 60; attempt++) {
 			await new Promise((resolve) => setTimeout(resolve, 4000));
@@ -454,9 +517,17 @@ export class VEXTemulator {
 		}
 
 		const settled = meshes.stats;
-		console.log('WebX: geometry settled at ' + settled.attached + ' meshes (' +
-			meshes.pendingCount + ' still extracting, ' + settled.missing +
-			' blueprints with no geometry, ' + settled.containers + ' containers)');
+		console.log(
+			'WebX: geometry settled at ' +
+				settled.attached +
+				' meshes (' +
+				meshes.pendingCount +
+				' still extracting, ' +
+				settled.missing +
+				' blueprints with no geometry, ' +
+				settled.containers +
+				' containers)'
+		);
 	}
 
 	/**
@@ -498,15 +569,17 @@ export class VEXTemulator {
 		const ground = new Terrain(level);
 		// `data` marks a texture that is not colour -- a normal or a mask -- so it skips the sRGB
 		// decode and takes the route that can read the formats the DDS loader cannot.
-		const terrain = ground.load(meshes.groundMaterial,
-			(resource, data) => (data ? meshes.loadData(resource) : meshes.load(resource)))
+		const terrain = ground
+			.load(meshes.groundMaterial, (resource, data) => (data ? meshes.loadData(resource) : meshes.load(resource)))
 			.then((patches) => {
 				if (patches > 0) {
 					console.log('Rime: terrain built from ' + patches + ' heightfield patches');
 					(window as any).editor.threeManager.setPendingRender();
 				}
 			})
-			.catch(() => { /* a level without terrain is not a failed load */ });
+			.catch(() => {
+				/* a level without terrain is not a failed load */
+			});
 
 		// Roads are ribbons painted on the terrain, not meshes, so nothing else in this function
 		// draws them -- and on a city level that is most of the ground. The material texture is the
@@ -521,8 +594,7 @@ export class VEXTemulator {
 			// No match means no texture -- a plain surface, not a borrowed one.
 			const surface = await (async () => {
 				try {
-					const response = await fetch('/meshes/textures/' +
-						level.split('/').pop() + '.json');
+					const response = await fetch('/meshes/textures/' + level.split('/').pop() + '.json');
 
 					if (!response.ok) {
 						return null;
@@ -592,18 +664,20 @@ export class VEXTemulator {
 			// and the tank tracks that were never ribbons at all. Where a level ships one, the
 			// ribbons are the worse copy of a subset of it and must not be drawn on top.
 			const baked = await new TerrainDecals(level).load(
-				(resource: string, data?: boolean) =>
-					(data ? meshes.loadData(resource) : meshes.load(resource)),
-				(x: number, z: number) => ground.heightAt(x, z));
+				(resource: string, data?: boolean) => (data ? meshes.loadData(resource) : meshes.load(resource)),
+				(x: number, z: number) => ground.heightAt(x, z)
+			);
 
 			if (baked > 0) {
 				(window as any).editor.threeManager.setPendingRender();
 				return;
 			}
 
-			const drawn = await new RoadRibbons(level).load(material,
+			const drawn = await new RoadRibbons(level).load(
+				material,
 				(resource: string) => meshes.load(resource),
-				(x: number, z: number) => ground.heightAt(x, z));
+				(x: number, z: number) => ground.heightAt(x, z)
+			);
 
 			if (drawn > 0) {
 				console.log('Rime: ' + drawn + ' road ribbon(s) drawn (no baked decals for this level)');
@@ -658,8 +732,15 @@ export class VEXTemulator {
 
 		if (drawn > 0) {
 			const batched = models.instanced.stats;
-			console.log('Rime: ' + batched.instances + ' placements drawn as ' + drawn +
-				' instanced meshes (' + batched.meshes + ' unique)');
+			console.log(
+				'Rime: ' +
+					batched.instances +
+					' placements drawn as ' +
+					drawn +
+					' instanced meshes (' +
+					batched.meshes +
+					' unique)'
+			);
 		}
 
 		if (statics > 0) {
@@ -672,7 +753,7 @@ export class VEXTemulator {
 		const lighting = new Lighting(source);
 
 		if (await lighting.apply(level)) {
-			console.log('WebX: lit from the level\'s VisualEnvironment');
+			console.log("WebX: lit from the level's VisualEnvironment");
 		}
 
 		// Started before the level walk; joined here so a caller awaiting the load knows the ground
@@ -681,13 +762,16 @@ export class VEXTemulator {
 
 		// The sky doubles as the environment distant surfaces are painted from. Off the critical
 		// path: the texture may still be extracting, and nothing below it should wait on that.
-		void lighting.environment(level, (resource) => meshes.load(resource))
+		void lighting
+			.environment(level, (resource) => meshes.load(resource))
 			.then((bound) => {
 				if (bound) {
 					console.log('WebX: sky bound as the scene environment');
 				}
 			})
-			.catch(() => { /* no sky is not a failure worth stopping the level for */ });
+			.catch(() => {
+				/* no sky is not a failure worth stopping the level for */
+			});
 
 		// Fill in geometry as the server finishes extracting it. Nothing is lost if this never
 		// converges -- the objects are all there, some just have no mesh yet.

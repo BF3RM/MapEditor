@@ -15,3 +15,4 @@ export * from './RequestLoadProjectMessage';
 export * from './RequestProjectDataMessage';
 export * from './RequestImportProjectMessage';
 export * from './RequestDeleteProjectMessage';
+export * from './PrefabMessages';

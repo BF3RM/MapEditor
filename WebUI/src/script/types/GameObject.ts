@@ -1,4 +1,4 @@
-import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
+import { GameObjectTransferData, IPrefabTag } from '@/script/types/GameObjectTransferData';
 import { MoveObjectMessage } from '@/script/messages/MoveObjectMessage';
 import { Guid } from '@/script/types/Guid';
 import { CtrRef } from '@/script/types/CtrRef';
@@ -12,6 +12,13 @@ import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import { FBPartition } from '@/script/types/gameData/FBPartition';
 import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
 import { isPrintable } from '@/script/modules/Utils';
+import {
+	chainPath,
+	describeStructural,
+	isStructuralNode,
+	IStructuralNode,
+	structuralLeaf
+} from '@/script/modules/StructuralOverrides';
 import { SpatialGameEntity } from './SpatialGameEntity';
 
 /**
@@ -61,6 +68,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	 */
 	public blueprintOverrides: { [path: string]: IEBXFieldData } = {};
 	public realm: REALM;
+	/** Editor prefab membership, or undefined for a free object. Set by the ext, never locally. */
+	public prefab?: IPrefabTag;
 
 	public get localTransform(): LinearTransform {
 		if (this.parent) {
@@ -91,7 +100,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		realm: REALM = REALM.CLIENT_AND_SERVER,
 		overrides: { [path: string]: IEBXFieldData } = {},
 		isPlaceholder: boolean = false,
-		blueprintOverrides: { [path: string]: IEBXFieldData } = {}
+		blueprintOverrides: { [path: string]: IEBXFieldData } = {},
+		prefab?: IPrefabTag
 	) {
 		super();
 		this.guid = guid;
@@ -110,6 +120,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		this.isPlaceholder = isPlaceholder;
 		this.originalRef = originalRef;
 		this.realm = realm;
+		this.prefab = prefab;
 		// Carry per-instance EBX overrides through construction. The ext sends them in the
 		// transfer data (GameObject:GetGameObjectTransferData), keyed by dot-path. Without this,
 		// a GameObject rebuilt on reselect/duplicate (CreateWithTransferData) started with an
@@ -170,7 +181,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			gameObjectTransferData.realm,
 			gameObjectTransferData.overrides as any,
 			gameObjectTransferData.isPlaceholder,
-			(gameObjectTransferData as any).blueprintOverrides
+			(gameObjectTransferData as any).blueprintOverrides,
+			gameObjectTransferData.prefab
 		);
 	}
 
@@ -322,22 +334,25 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	private _GetPath(field: IEBXFieldData, path: string): string {
-		if (!isPrintable(field.type)) {
-			if (path === '') {
-				path = field.field;
-			} else {
-				path = path + '.' + field.field;
-			}
-			return this._GetPath(field.value, path);
-		}
-		if (path === '') {
-			return field.field;
-		}
-		return path + '.' + field.field;
+		// Same key the ext records (minus its leading dot): a structural op ends the chain at
+		// `...components#add:<key>` / `#remove:<guid>` instead of a printable leaf.
+		const own = chainPath(field, isPrintable);
+		return path === '' ? own : path + '.' + own;
 	}
 
 	public setOverride(newOverride: IEBXFieldData) {
 		const path = this._GetPath(newOverride, '');
+
+		// A structural REVERT (undo of an add/remove) drops the recorded op; nothing to merge.
+		const op = structuralLeaf(newOverride);
+		if (op !== null && op.revert === true) {
+			if (this.overrides[path] !== undefined) {
+				const next = { ...this.overrides };
+				delete next[path];
+				this.overrides = next;
+			}
+			return;
+		}
 
 		// A field set back to its base value is NOT an override — drop it from tracking. This is
 		// what makes Revert (which re-sends the field's captured base value) actually clear the
@@ -395,6 +410,12 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	public get overrideSummary(): { path: string; label: string; newValue: any; oldValue: any }[] {
 		const out: { path: string; label: string; newValue: any; oldValue: any }[] = [];
 		for (const [path, override] of Object.entries(this.overrides)) {
+			const op = structuralLeaf(override);
+			if (op !== null) {
+				const d = describeStructural(op);
+				out.push({ path, label: d.label, newValue: d.newValue, oldValue: d.oldValue });
+				continue;
+			}
 			let node: IEBXFieldData = override;
 			while (node && !isPrintable(node.type)) {
 				node = node.value as IEBXFieldData;
@@ -407,6 +428,18 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 					newValue: node.value,
 					oldValue: (node as any).oldValue
 				});
+			}
+		}
+		return out;
+	}
+
+	/** Structural ops (component adds/removes) recorded on this object, keyed like `overrides`. */
+	public get structuralOverrides(): { path: string; node: IStructuralNode }[] {
+		const out: { path: string; node: IStructuralNode }[] = [];
+		for (const [path, override] of Object.entries(this.overrides)) {
+			const op = structuralLeaf(override);
+			if (op !== null) {
+				out.push({ path, node: op });
 			}
 		}
 		return out;
@@ -550,6 +583,17 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	private MergeOverride(out: any, override: IEBXFieldData): Object {
+		// A structural op is not a value to fan into a field control: park it on the array's node
+		// under `__ops` so ArrayProperty can list runtime adds/removes next to the base elements.
+		if (isStructuralNode(override)) {
+			if (!out[override.field] || typeof out[override.field] !== 'object') {
+				out[override.field] = {};
+			}
+			const ops: IStructuralNode[] = out[override.field].__ops || [];
+			ops.push(override);
+			out[override.field].__ops = ops;
+			return out;
+		}
 		if (out[override.field]) {
 			if (isPrintable(override.type)) {
 				out[override.field].value = override.value;

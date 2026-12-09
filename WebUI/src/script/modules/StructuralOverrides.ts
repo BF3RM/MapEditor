@@ -1,0 +1,136 @@
+/**
+ * Structural overrides: add / remove an element of an EBX array at runtime, per instance.
+ *
+ * A value override is a chain of `{field, value}` nodes ending in a printable leaf. A STRUCTURAL
+ * override is a chain ending in an OP node instead -- the ext (EBXManager:ApplyArrayOp) consumes:
+ *
+ *   { field: 'components', op: 'add', typeName: 'BoolEntityData', key: '<guid>', fields: {...} }
+ *   { field: 'components', op: 'remove', guid: '<instanceGuid of the element>' }
+ *
+ * and records it under `<path>.components#add:<key>` / `#remove:<guid>`. The same node sent back
+ * with `revert: true` drops the recorded op again (GameObject:SetOverrides, server side); that is
+ * the structural equivalent of re-sending a value leaf's oldValue, and what undo uses.
+ *
+ * This module has NO imports on purpose: it is the one piece of the override grammar that is
+ * tested offline with plain node (WebUI/tests/), so it must compile standalone.
+ */
+
+export type StructuralOp = 'add' | 'remove';
+
+export interface IStructuralNode {
+	field: string;
+	op: StructuralOp;
+	/** add: the type to construct. */
+	typeName?: string;
+	/** add: guid of the new element (chosen by the WebUI so the path is stable across realms). */
+	key?: string;
+	/** add: initial leaf values, { name: { type, value } }. */
+	fields?: { [name: string]: { type: string; value: any } };
+	/** remove: instanceGuid of the element to drop. */
+	guid?: string;
+	/** Undo marker: drop the recorded op instead of applying it. */
+	revert?: boolean;
+	/** Carried like on any node; the ext ignores it for ops. */
+	reference?: any;
+	type?: string;
+}
+
+export function isStructuralNode(node: any): node is IStructuralNode {
+	return !!node && typeof node === 'object' && (node.op === 'add' || node.op === 'remove');
+}
+
+/** Walk a chain to its terminal op node, or null when it ends in a value leaf. */
+export function structuralLeaf(chain: any): IStructuralNode | null {
+	let node = chain;
+	let guard = 0;
+	while (node && typeof node === 'object' && guard++ < 64) {
+		if (isStructuralNode(node)) {
+			return node;
+		}
+		node = node.value;
+	}
+	return null;
+}
+
+/** The override key the ext records for an op node at `pathSoFar` (no leading dot). */
+export function structuralSuffix(node: IStructuralNode): string {
+	return node.op === 'add' ? `#add:${node.key}` : `#remove:${node.guid}`;
+}
+
+/**
+ * Dot-path of a chain, matching the ext's key (without its leading dot): value chains give
+ * `object.components.1.radius`; structural ones `object.components#add:<key>`.
+ */
+export function chainPath(chain: any, isPrintable: (type: any) => boolean): string {
+	const parts: string[] = [];
+	let node = chain;
+	let guard = 0;
+	while (node && typeof node === 'object' && 'field' in node && guard++ < 64) {
+		parts.push(String(node.field));
+		if (isStructuralNode(node)) {
+			return parts.join('.') + structuralSuffix(node);
+		}
+		if (isPrintable(node.type) || node.ref === true) {
+			break;
+		}
+		node = node.value;
+	}
+	return parts.join('.');
+}
+
+/** The same chain with its op node's `revert` flag toggled (undo of an add/remove, redo of an undo). */
+export function invertStructuralChain(chain: any): any {
+	if (isStructuralNode(chain)) {
+		const out: any = { ...chain };
+		if (chain.revert === true) {
+			delete out.revert;
+		} else {
+			out.revert = true;
+		}
+		return out;
+	}
+	if (chain && typeof chain === 'object' && chain.value !== undefined) {
+		return { ...chain, value: invertStructuralChain(chain.value) };
+	}
+	return chain;
+}
+
+/** A fresh element guid for an add. Random v4-shaped, upper-case like every other guid on the wire. */
+export function newElementKey(random: () => number = Math.random): string {
+	const hex = (n: number) => {
+		let out = '';
+		for (let i = 0; i < n; i++) {
+			out += ((random() * 16) | 0).toString(16);
+		}
+		return out;
+	};
+	// 4 = version nibble; the variant nibble is one of 8,9,a,b.
+	const variant = ((random() * 4) | 0) + 8;
+	return `${hex(8)}-${hex(4)}-4${hex(3)}-${variant.toString(16)}${hex(3)}-${hex(12)}`.toUpperCase();
+}
+
+export function addComponentNode(
+	arrayField: string,
+	typeName: string,
+	fields: { [name: string]: { type: string; value: any } } = {},
+	key: string = newElementKey()
+): IStructuralNode {
+	return { field: arrayField, op: 'add', typeName, key, fields };
+}
+
+export function removeComponentNode(arrayField: string, elementGuid: string): IStructuralNode {
+	return { field: arrayField, op: 'remove', guid: String(elementGuid).toUpperCase() };
+}
+
+/** Human label for the Overrides panel: `components +BoolEntityData` / `components -<guid>`. */
+export function describeStructural(node: IStructuralNode): { label: string; newValue: string; oldValue: string } {
+	if (node.op === 'add') {
+		return {
+			label: `${node.field} + ${node.typeName}`,
+			oldValue: 'absent',
+			newValue: `added ${node.typeName}`
+		};
+	}
+	const short = String(node.guid || '').slice(0, 8);
+	return { label: `${node.field} − ${short}`, oldValue: 'present', newValue: 'removed' };
+}

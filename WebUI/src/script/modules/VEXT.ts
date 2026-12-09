@@ -49,7 +49,9 @@ export default class VEXTInterface {
 			GetProjectsMessage: signals.getProjects.emit,
 			SetProjectHeaders: signals.setProjectHeaders.emit,
 			SetProjectData: signals.setProjectData.emit,
-			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit
+			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit,
+			SetPrefabs: signals.setPrefabs.emit,
+			SetEditorConfig: this.SetEditorConfig
 		};
 		this.paused = false;
 		this.executing = false;
@@ -274,6 +276,23 @@ export default class VEXTInterface {
 
 	public ProjectImportFinished(msg: string) {
 		signals.projectImportFinished.emit(msg);
+	}
+
+	/** The ext's prefab list (MapEditorClient:ReceivePrefabs -> WebUpdater 'SetPrefabs'). */
+	public SetPrefabs(prefabs: any) {
+		signals.setPrefabs.emit(Array.isArray(prefabs) ? prefabs : Object.values(prefabs || {}));
+	}
+
+	/** Editor knobs from the ext (Editor:InitializeUIData). An empty Lua table arrives as {} -- normalise. */
+	public SetEditorConfig(config: any) {
+		const allowed = config && config.componentAddAllowed;
+		const list: string[] = Array.isArray(allowed) ? allowed.map(String) : Object.values(allowed || {}).map(String);
+		editor.config.componentAddAllowed = list;
+		editor.config.componentAddUnrestricted = !!(config && config.componentAddUnrestricted);
+		signals.setEditorConfig.emit({
+			componentAddAllowed: list,
+			componentAddUnrestricted: editor.config.componentAddUnrestricted
+		});
 	}
 
 	SetProjectData(projectDataJSON: any) {

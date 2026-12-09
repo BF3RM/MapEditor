@@ -9,7 +9,23 @@
 		</div>
 		<div class="table-container" v-if="visible">
 			<div class="table is-array-element">
-				<div v-for="value in field.value" :key="value.name">
+				<div
+					v-for="value in field.value"
+					:key="value.name"
+					class="array-row"
+					:class="{ 'runtime-removed': isRemoved(value) }"
+				>
+					<!-- Component arrays get a per-element Remove (a structural override the ext
+					     applies on this instance's clone). A removed element stays listed, struck
+					     through, until the ext echoes the rebuilt object; Revert lives in Overrides. -->
+					<button
+						v-if="isComponentArray && !isRemoved(value)"
+						class="comp-remove"
+						title="Remove this component from this instance (recorded as an override; revert from the Overrides panel)"
+						@click.stop="onRemoveComponent(value)"
+					>
+						&minus;
+					</button>
 					<property
 						:overrides="getOverrides(value.name)"
 						class="arrayEntry"
@@ -21,6 +37,46 @@
 						@input="onInput($event, value)"
 					></property>
 				</div>
+				<!-- Components this instance added at runtime (structural overrides). They are not in
+				     the base partition, so they cannot render as fields; list them so the add is visible. -->
+				<div v-for="op in runtimeAdds" :key="'add-' + op.key" class="array-row runtime-added">
+					<span class="comp-badge">runtime</span>
+					<span class="comp-type">{{ op.typeName }}</span>
+					<span class="comp-key">{{ String(op.key).slice(0, 8) }}</span>
+				</div>
+			</div>
+			<div v-if="isComponentArray" class="comp-add">
+				<template v-if="allowedTypes.length > 0 || unrestricted">
+					<!-- Gameface port: no native <select>; the allowlisted types are chips, like variations. -->
+					<div v-if="!unrestricted" class="comp-add-types">
+						<span
+							v-for="t in allowedTypes"
+							:key="t"
+							class="comp-add-chip"
+							:class="{ active: addType === t }"
+							@click.stop="addType = t"
+							>{{ t }}</span
+						>
+					</div>
+					<input
+						v-else
+						v-model="addType"
+						class="comp-add-type"
+						placeholder="Type name (unrestricted dev instance)"
+					/>
+					<button
+						class="comp-add-btn"
+						:disabled="!addType"
+						:class="{ disabled: !addType }"
+						title="Append a new component of this type to this instance. Only types the ext allowlists (ME_CONFIG.COMPONENT_ADD_ALLOWED) are offered; anything else is refused by the realm."
+						@click.stop="onAddComponent"
+					>
+						+ Add component
+					</button>
+				</template>
+				<span v-else class="comp-add-none" title="ME_CONFIG.COMPONENT_ADD_ALLOWED is empty or not received yet">
+					Add component: no type allowlisted
+				</span>
 			</div>
 		</div>
 	</div>
@@ -34,6 +90,9 @@ import Field from '../../../../types/ebx/Field';
 
 import Property from './Property.vue';
 import Instance from '@/script/types/ebx/Instance';
+import Reference from '@/script/types/ebx/Reference';
+import { addComponentNode, IStructuralNode, removeComponentNode } from '@/script/modules/StructuralOverrides';
+import { IEditorConfig, signals } from '@/script/modules/Signals';
 
 export default Vue.extend({
 	name: 'ArrayProperty',
@@ -69,6 +128,31 @@ export default Vue.extend({
 			required: false
 		}
 	},
+	computed: {
+		/** The `components` array of a GameObjectData (or any nested one): element refs to component data. */
+		isComponentArray(): boolean {
+			if (this.field.name !== 'components') {
+				return false;
+			}
+			const first = (this.field.value as any[])[0];
+			return first === undefined || (first && first.value instanceof Reference);
+		},
+		/** Structural ops parked on this array by GameObject.MergeOverride (`__ops`). */
+		runtimeOps(): IStructuralNode[] {
+			const ops = this.overrides && (this.overrides as any).__ops;
+			return Array.isArray(ops) ? ops : [];
+		},
+		runtimeAdds(): IStructuralNode[] {
+			return this.runtimeOps.filter((op: IStructuralNode) => op.op === 'add');
+		},
+		removedGuids(): Set<string> {
+			return new Set(
+				this.runtimeOps
+					.filter((op: IStructuralNode) => op.op === 'remove')
+					.map((op: IStructuralNode) => String(op.guid).toUpperCase())
+			);
+		}
+	},
 	methods: {
 		onInput(event: any) {
 			this.$emit('input', event);
@@ -77,14 +161,66 @@ export default Vue.extend({
 			if (this.overrides) {
 				return this.overrides[Number(field)];
 			}
+		},
+		isRemoved(element: Field<any>): boolean {
+			const ref = element && (element.value as any);
+			if (!(ref instanceof Reference)) {
+				return false;
+			}
+			return this.removedGuids.has(ref.instanceGuid.toString().toUpperCase());
+		},
+		// Emits a BARE op node (no `field`): the parent Property names the array and attaches the
+		// owning instance, exactly as it does for a value edit (Property.onChangeValue).
+		onAddComponent() {
+			if (!this.addType) {
+				return;
+			}
+			const node = addComponentNode(this.field.name, this.addType);
+			const bare: any = { ...node };
+			delete bare.field;
+			this.$emit('input', bare);
+		},
+		onRemoveComponent(element: Field<any>) {
+			const ref = element.value as any;
+			if (!(ref instanceof Reference)) {
+				return;
+			}
+			const node = removeComponentNode(this.field.name, ref.instanceGuid.toString());
+			const bare: any = { ...node };
+			delete bare.field;
+			this.$emit('input', bare);
 		}
 	},
 	data() {
+		// The allowlist the ext pushed (SetEditorConfig). Kept in data, not read off editor.config
+		// in a computed: editor.config is a plain object, so a computed would freeze on whatever it
+		// held when this array first rendered -- empty, when the inspector opened before the push.
+		const cfg = (window as any).editor && (window as any).editor.config;
+		const allowed: string[] = cfg && Array.isArray(cfg.componentAddAllowed) ? cfg.componentAddAllowed.slice() : [];
 		return {
+			allowedTypes: allowed,
+			unrestricted: !!(cfg && cfg.componentAddUnrestricted),
+			addType: allowed.length > 0 ? allowed[0] : '',
 			visible:
 				this.field.value.length <= 10 &&
 				['propertyConnections', 'linkConnections', 'eventConnections'].indexOf(this.field.name) < 0
 		};
+	},
+	mounted() {
+		const onConfig = (config: IEditorConfig) => {
+			this.allowedTypes = (config.componentAddAllowed || []).slice();
+			this.unrestricted = !!config.componentAddUnrestricted;
+			if (!this.addType || (!this.unrestricted && this.allowedTypes.indexOf(this.addType) < 0)) {
+				this.addType = this.allowedTypes.length > 0 ? this.allowedTypes[0] : '';
+			}
+		};
+		(this as any).configConnection = signals.setEditorConfig.connect(onConfig);
+	},
+	beforeDestroy() {
+		const c = (this as any).configConnection;
+		if (c) {
+			c.disconnect();
+		}
 	}
 });
 </script>
@@ -134,5 +270,145 @@ export default Vue.extend({
 	margin-top: 2px;
 	padding-top: 2px;
 	border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+/* Component add/remove (structural overrides). Flex, not grid: Gameface. */
+.array-row {
+	display: flex;
+	flex-direction: row;
+	align-items: flex-start;
+	min-width: 0;
+
+	> .arrayEntry {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+
+	&.runtime-removed {
+		opacity: 0.45;
+		text-decoration: line-through;
+	}
+
+	&.runtime-added {
+		align-items: center;
+		gap: 6px;
+		padding: 3px 6px;
+		font-size: 12px;
+		color: #dfe4ea;
+		background: rgba(224, 182, 78, 0.07);
+		border-radius: 4px;
+	}
+}
+
+.comp-remove {
+	flex: 0 0 auto;
+	width: 18px;
+	height: 18px;
+	margin: 3px 4px 0 0;
+	padding: 0;
+	line-height: 16px;
+	font-size: 13px;
+	color: #8da1b6;
+	background: #161924;
+	border: 1px solid rgba(255, 255, 255, 0.15);
+	border-radius: 4px;
+	cursor: pointer;
+
+	&:hover {
+		color: #ff6b6b;
+		border-color: #ff6b6b;
+	}
+}
+
+.comp-badge {
+	font-size: 10px;
+	text-transform: uppercase;
+	color: #e0b64e;
+	font-weight: 600;
+}
+
+.comp-type {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.comp-key {
+	color: #8da1b6;
+	font-family: monospace;
+	font-size: 11px;
+}
+
+.comp-add {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	margin: 6px 0 2px 10px;
+	font-size: 12px;
+
+	.comp-add-types {
+		flex: 1 1 auto;
+		min-width: 0;
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+
+	.comp-add-chip {
+		padding: 2px 8px;
+		color: #8da1b6;
+		background: #161924;
+		border: 1px solid rgba(255, 255, 255, 0.15);
+		border-radius: 10px;
+		cursor: pointer;
+		white-space: nowrap;
+
+		&.active {
+			color: #037fff;
+			border-color: #037fff;
+			background: #313848;
+		}
+	}
+
+	.comp-add-type {
+		flex: 1 1 auto;
+		min-width: 0;
+		height: 24px;
+		color: #dfe4ea;
+		background: #161924;
+		border: 1px solid rgba(255, 255, 255, 0.15);
+		border-radius: 4px;
+		padding: 0 6px;
+	}
+
+	.comp-add-btn {
+		flex: 0 0 auto;
+		height: 24px;
+		padding: 0 10px;
+		color: #dfe4ea;
+		background: #313848;
+		border: 1px solid rgba(255, 255, 255, 0.15);
+		border-radius: 4px;
+		cursor: pointer;
+		white-space: nowrap;
+
+		&:hover {
+			color: #037fff;
+			border-color: #037fff;
+		}
+
+		&.disabled {
+			opacity: 0.5;
+			cursor: default;
+		}
+	}
+
+	.comp-add-none {
+		color: #8da1b6;
+		font-style: italic;
+	}
 }
 </style>
