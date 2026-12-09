@@ -294,7 +294,9 @@ def level_roots(ebx):
     for path in ebx.paths.values():
         parts = path.split('/')
 
-        if len(parts) == 3 and parts[0] == 'Levels' and parts[1] == parts[2]:
+        # Case-insensitive: the dictionary served lowercase paths ('levels/xp1_001/xp1_001') and
+        # the capitalised compare found no level at all -- every level request came back 404.
+        if len(parts) == 3 and parts[0].lower() == 'levels' and parts[1].lower() == parts[2].lower():
             found.append(path)
 
     return sorted(found)
