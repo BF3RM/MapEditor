@@ -96,6 +96,11 @@ function ServerTransactionManager:OnClientReady(p_Player)
 
 	-- TODO: maybe do #self.m_PlayersReady to know if it's the first player that is ready
 	ServerGameObjectManager:ClientReady(p_Player)
+
+	-- The blueprint LAYER (component add/remove Applied to Blueprint) is broadcast on Apply/Revert/
+	-- restore only; a client joining later has to be given the current one, and before the sync
+	-- below replays the commands that spawn its instances.
+	GameObjectManager:SendBlueprintLayerTo(p_Player)
 	self:SyncClient(p_Player, 0)
 end
 

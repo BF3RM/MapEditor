@@ -100,6 +100,26 @@ def load_project(con, pid):
     except sqlite3.OperationalError:
         pass
 
+    # The blueprint LAYER (component add/remove Applied to Blueprint), one row per blueprint. The
+    # editor restores it on load; the bake does not need it, because every instance of a layered
+    # blueprint gets its own overlay row above (the layer is materialised per instance) -- it is
+    # carried so a bake input is self-describing and a generator can one day emit it once per
+    # blueprint instead. Absent on saves older than the table.
+    blueprint_layer = []
+    try:
+        rows = con.execute(
+            "SELECT blueprint_guid, blueprint_name, layer_json FROM project_blueprint_layer "
+            "WHERE project_header_id=? ORDER BY id", (pid,)
+        ).fetchall()
+        for bp_guid, bp_name, layer_json in rows:
+            blueprint_layer.append({
+                "blueprintGuid": bp_guid,
+                "name": bp_name,
+                "overrides": json.loads(layer_json),
+            })
+    except sqlite3.OperationalError:
+        pass
+
     header = {
         "projectName": name,
         "timeStamp": timestamp,
@@ -109,7 +129,7 @@ def load_project(con, pid):
         "requiredBundles": bundles,
         "saveVersion": save_version,
     }
-    return {"header": header, "data": objects, "ebx": ebx}
+    return {"header": header, "data": objects, "ebx": ebx, "blueprintLayer": blueprint_layer}
 
 
 def resolve_id(con, args):

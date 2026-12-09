@@ -196,6 +196,7 @@ function DevHarness:RegisterCommands()
 			pendingReinstantiate = s_PendingReinst,
 			pendingOverrides = #(GameObjectManager.m_PendingOverrides or {}),
 			appliedBlueprints = s_Applied,
+			replacedVanilla = GetLength(GameObjectManager.m_ReplacedVanilla or {}),
 			queue = #(ServerTransactionManager.m_Queue or {}),
 			transactions = #(ServerTransactionManager.m_Transactions or {}),
 			errorsTotal = p_Self.m_ErrorTotal,
@@ -889,6 +890,61 @@ function DevHarness:RegisterCommands()
 				teardown = tostring(ME_CONFIG.COMPONENT_ADD_TEARDOWN),
 				unrestricted = tostring(ME_CONFIG.COMPONENT_ADD_UNRESTRICTED),
 			})
+		-- What the join path (ServerTransactionManager:OnClientReady -> GameObjectManager:
+		-- SendBlueprintLayerTo) sends a client that joins NOW: one MapEditor:BlueprintOverrides payload
+		-- per blueprint with a non-empty layer. `joinlayer send <playerName>` performs the send to a
+		-- connected player (the same function the handshake calls).
+		elseif s_What == "joinlayer" then
+			local s_Entries = GameObjectManager:BlueprintLayerForJoin()
+			local s_Out = {}
+
+			for _, l_Entry in ipairs(s_Entries) do
+				local s_Paths = {}
+
+				for l_Path, _ in pairs(l_Entry.overrides) do
+					s_Paths[#s_Paths + 1] = tostring(l_Path)
+				end
+
+				table.sort(s_Paths)
+				s_Out[#s_Out + 1] = { guid = l_Entry.guid, paths = s_Paths, payloadBytes = #json.encode(l_Entry) }
+			end
+
+			local s_Players = {}
+
+			for _, l_Player in pairs(PlayerManager:GetPlayers() or {}) do
+				s_Players[#s_Players + 1] = l_Player.name
+			end
+
+			local s_Sent = nil
+
+			if p_Args[2] == "send" then
+				local s_Player = p_Args[3] ~= nil and PlayerManager:GetPlayerByName(p_Args[3]) or nil
+
+				if s_Player == nil then
+					return Fail("joinlayer send: no connected player named " .. tostring(p_Args[3]))
+				end
+
+				s_Sent = GameObjectManager:SendBlueprintLayerTo(s_Player)
+			end
+
+			return Reply({ blueprints = #s_Out, entries = s_Out, players = s_Players, sent = s_Sent })
+		-- Vanilla objects a clone respawn replaced (Apply on a blueprint the level instantiates), i.e.
+		-- the ones RestoreReplacedVanilla can put back once the layer is empty.
+		elseif s_What == "replaced" then
+			local s_Out = {}
+
+			for l_Guid, l_GO in pairs(GameObjectManager.m_ReplacedVanilla or {}) do
+				local s_Current = GameObjectManager.m_GameObjects[l_Guid]
+				s_Out[#s_Out + 1] = {
+					guid = l_Guid, name = l_GO.name, vanillaDeleted = l_GO.isDeleted == true,
+					currentOrigin = s_Current ~= nil and s_Current.origin or nil,
+					currentIsVanilla = s_Current == l_GO,
+				}
+			end
+
+			table.sort(s_Out, function(a, b) return a.guid < b.guid end)
+
+			return Reply({ replaced = s_Out })
 		end
 
 		return Fail("unknown probe " .. tostring(s_What))

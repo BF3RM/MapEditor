@@ -8,7 +8,83 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
-## 2026-12-09 (latest): Disable/Stop on stock logic entities, and Apply to Blueprint of a structural add
+## 2026-12-09 (latest): the layer in the bake, on join, and Revert giving the level its objects back
+
+Three items the previous section left open, in its order. Dedicated server `vu-mapeditor-server`, one boot
+for everything below (`tools/e2e/server/server_component_bake.py`, new, then the two regressions).
+
+### 1. Bake of a layered blueprint -- the overlay rows were missing
+
+The bake path for a project is host-side, not in `ext/Server`: `tools/export_save.py` reads `mod.db` into
+the JSON LevelLoaderGen consumes, `~/Projects/LevelLoaderGen/ebx_json.py::build_override_partitions` turns
+the save's per-instance overlay rows (`project_ebx`, keyed by object guid) into override partitions, and
+`tools/bake_run.sh` builds the superbundle with the Rime shim. `project_blueprint_layer` is read by the
+EDITOR on load only; nothing in the bake reads it. So what has to hold is that every instance of a layered
+blueprint has an overlay row carrying the added member.
+
+It did not. `ProjectManager:SaveClonedBlueprints` wrote a row only for instances with overrides of their
+own, and after Apply the applier's overrides are EMPTY (Apply moved them onto the layer) and the level's own
+instances never had any -- the previous section's "the layer reaches the bake through each instance's
+overlay row" was wrong. Control, from the database: the previous section's own save (`layer-171A0000`,
+project 64, saved with the old code after the same Apply) has **0** `project_ebx` rows and 1 layer row.
+Fix: a row is written when the instance has overrides OR its blueprint's layer has structural ops
+(`BlueprintHasLayer`). `export_save.py` additionally carries the layer table as a `blueprintLayer`
+section (self-describing input; the generator does not need it).
+
+**Measured (`server_component_bake.py`): 30/30, alive.** Spawn A (2 entities) -> add CompareBool + Bool ->
+Apply (instance overrides `{}`, layer carries both, 4 entities) -> the level's two LoadingPallets are
+converted (`probe replaced` lists both; each has 4 entities, no overrides, a clone) -> save -> `export_save.py`
+on the instance's `mod.db`: **3 ebx rows** (A and both converted instances), each partition naming both
+component types; `blueprintLayer` carries the two paths; A and the converted instances are saved objects ->
+LevelLoaderGen's `build_override_partitions` on that export: an override partition for A
+(`CustomLevels/MP_001/<a>`) and for each converted instance, A's still naming both types. Not measured:
+building the superbundle and loading the generated mod in a realm (stage 2/3 of the bake pipeline; stage 3
+needs a client).
+
+### 2. Late join: the layer is sent in the ClientReady handshake
+
+`ServerTransactionManager:OnClientReady` is where a joining client gets its initial state
+(`ServerGameObjectManager:ClientReady`, then `SyncClient(player, 0)`). It now calls
+`GameObjectManager:SendBlueprintLayerTo(player)` in between: one `MapEditor:BlueprintOverrides` payload per
+blueprint with a non-empty layer (`BlueprintLayerForJoin`, the same shape the broadcast sends, so the
+client's existing `OnBlueprintOverrides` adopts it), BEFORE the sync replays the commands that spawn the
+instances. One log line per join (`BlueprintLayer: sent the layer of N blueprint(s) to <name> on join`).
+
+Server-side proof only (no client in this loop): `mapeditor.probe joinlayer` reports what the join path would
+send now -- in the scenario above, 1 blueprint, the two `#add:` paths, 532 bytes, `players = {}`.
+`probe joinlayer send <playerName>` performs the send to a connected player through the same function.
+Whether the client builds its instances with it is unmeasured (the client's `SetOverrides` is the same code).
+
+### 3. Revert gives a converted vanilla instance back to the level
+
+Apply rebuilds every instance of the blueprint, the level's own included: `ReinstantiateFromClone` marks the
+vanilla object deleted (entities disabled, never destroyed) and the clone respawn takes its guid as a Custom
+object. Revert then re-cloned a stock copy that stayed tracked forever. Now the create hook
+(`ResolveRootObject`) stashes the replaced vanilla GameObject in `m_ReplacedVanilla`, and
+`RebuildInstancesOf` -- when the layer is empty and the instance has no overrides of its own -- calls
+`RestoreReplacedVanilla`: the Custom incarnation goes the way a user delete goes (entities destroyed, clone
+dropped), the level's object is re-registered under its guid, re-owns its entities and is undeleted through
+`GameEntity:Enable` (guarded). Not `p_AutoModified`, so `isDeleted` compares equal to its original again and
+the save leaves the object alone.
+
+**Measured (same run): after Revert, `probe replaced` empty; both level instances report origin Vanilla,
+not deleted, enabled, no clone, no overrides, and the entity counts they had at the baseline (1 and 2 -- the
+editor tracked them differently at level load, so the check is per guid); `status` back to the pre-run
+baseline: custom 0 -> 0, clones 0 -> 0, replacedVanilla 0.** Regressions on the same boot:
+`server_component_sweep.py --rounds 1 --with-apply` (Bool, CompareBool): **39/39, 0 deaths, and the end-of-run
+leak line now reads `all custom=0 clones=0`** (the previous section's runs ended with the two converted
+LoadingPallets still counted there).
+`server_component_apply.py` (with the save + `mapeditor.load` round restart): **31/31**, its last line now
+`vanilla instances converted by apply: 0` where the previous section recorded 2.
+
+### Not verified
+
+- The client realm, as before: the restore runs on both realms through the shared command code; unmeasured.
+- Stage 2/3 of the bake (superbundle build, load in a realm) for a layered blueprint.
+- A converted vanilla instance that ALSO carries overrides of its own stays tracked (correct) and is not
+  restored when it later loses them through a value revert (only `RebuildInstancesOf` restores).
+
+## 2026-12-09: Disable/Stop on stock logic entities, and Apply to Blueprint of a structural add
 
 ### 1. The editor fired Disable/Stop at entities that die on it -- stock ones included
 

@@ -540,7 +540,15 @@ function ProjectManager:SaveClonedBlueprints(p_HeaderId)
 		local s_HasOverrides = s_GameObject ~= nil and s_GameObject.overrides ~= nil
 			and next(s_GameObject.overrides) ~= nil
 
-		if s_Dc ~= nil and s_HasOverrides then
+		-- An instance of a blueprint whose LAYER carries structural ops differs from the blueprint by
+		-- exactly those components, even with no overrides of its own: Apply moved the applier's adds
+		-- onto the layer and emptied its overrides, and a stock sibling gets the layer with none. The
+		-- bake reads only the per-instance overlay rows (project_ebx; project_blueprint_layer is the
+		-- editor's reload table), so without this the baked level drops every Applied component.
+		local s_HasLayer = s_GameObject ~= nil and s_GameObject.blueprintCtrRef ~= nil and
+			GameObjectManager:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid)
+
+		if s_Dc ~= nil and (s_HasOverrides or s_HasLayer) then
 			-- Partition names must be unique within the bundle and stable across saves, so key it
 			-- on the editor guid rather than the blueprint name (several instances of one prefab
 			-- can each carry different overrides).

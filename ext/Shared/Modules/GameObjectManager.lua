@@ -460,6 +460,14 @@ function GameObjectManager:RegisterVars()
 	-- Saving needs this list to serialize those partitions too (GH #396).
 	self.m_AppliedBlueprints = {}
 
+	-- VANILLA GameObjects that a clone respawn replaced at their own guid (keyed by that guid). Apply
+	-- rebuilds every instance of the blueprint, the level's own included: the vanilla object is marked
+	-- deleted (entities disabled, never destroyed) and a Custom incarnation built from the clone takes
+	-- its place in m_GameObjects. Kept so that, once the layer is empty again and the instance has no
+	-- overrides of its own, RestoreReplacedVanilla can put the level's object back untracked instead
+	-- of leaving a tracked custom object that is stock in every way but its bookkeeping.
+	self.m_ReplacedVanilla = {}
+
 	-- Set to the editor guid while one of OUR CreateEntitiesFromBlueprint calls is in flight.
 	-- The generic EntityFactory:Create hook fires for every entity the engine makes and carries no
 	-- indication of who asked for it, so this window is the only way to tell entities we own from
@@ -1369,6 +1377,16 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 	-- 	self:InsertTimestamp(p_GameObject)
 	-- end
 
+	-- A clone respawn taking a VANILLA object's place (ReinstantiateFromClone marked the level's object
+	-- deleted and spawned the clone under its guid): keep that object so a later revert of everything
+	-- that made this instance unique can put it back (RestoreReplacedVanilla).
+	local s_Existing = self.m_GameObjects[tostring(p_GameObject.guid)]
+
+	if s_Existing ~= nil and s_Existing ~= p_GameObject and p_GameObject.origin == GameObjectOriginType.Custom and
+		(s_Existing.origin == GameObjectOriginType.Vanilla or s_Existing.origin == GameObjectOriginType.NoHavok) then
+		self.m_ReplacedVanilla[tostring(p_GameObject.guid)] = s_Existing
+	end
+
 	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
 end
 
@@ -1769,11 +1787,23 @@ function GameObjectManager:RebuildInstancesOf(p_BlueprintGuid)
 	end
 
 	local s_Rebuilt = 0
+	local s_HasLayer = self:BlueprintHasLayer(s_BpGuid)
 
 	for _, l_Guid in ipairs(s_Guids) do
 		local l_GO = self.m_GameObjects[l_Guid]
 
 		if l_GO ~= nil and not VehiclePreview:IsNetworkedBlueprint(l_GO) then
+			-- A VANILLA instance that Apply converted, with nothing left to materialise (layer empty,
+			-- no overrides of its own): put the level's own object back instead of re-cloning a
+			-- stock copy that stays tracked as a custom object forever.
+			if not s_HasLayer and next(l_GO.overrides or {}) == nil and self.m_ReplacedVanilla[l_Guid] ~= nil then
+				if self:RestoreReplacedVanilla(l_Guid) then
+					s_Rebuilt = s_Rebuilt + 1
+				end
+
+				goto next_instance
+			end
+
 			self:DropInstanceCloneDC(l_Guid)
 			l_GO.internalBlueprint = nil
 
@@ -1785,9 +1815,94 @@ function GameObjectManager:RebuildInstancesOf(p_BlueprintGuid)
 				m_Logger:Error("RebuildInstancesOf: '" .. tostring(l_GO.name) .. "' threw: " .. tostring(s_Err))
 			end
 		end
+
+		::next_instance::
 	end
 
 	return s_Rebuilt
+end
+
+---Put a replaced VANILLA object back (see m_ReplacedVanilla). The Custom incarnation at the guid goes
+---the way a user delete goes (entities destroyed, descendants untracked, clone dropped); the level's
+---own object -- marked deleted by ReinstantiateFromClone, its entities disabled and still alive -- is
+---re-registered under its guid, re-owns its entities and is undeleted (Enable through GameEntity, so
+---the Disable/Stop guard applies). It is then exactly what it was before Apply: Vanilla origin, no
+---clone, not user-modified, counted by nothing.
+---@return boolean restored
+function GameObjectManager:RestoreReplacedVanilla(p_Guid)
+	local s_Guid = tostring(p_Guid)
+	local s_Vanilla = self.m_ReplacedVanilla[s_Guid]
+	local s_Custom = self.m_GameObjects[s_Guid]
+
+	if s_Vanilla == nil or s_Custom == nil or s_Custom == s_Vanilla then
+		return false
+	end
+
+	self:DeleteGameObject(s_Guid, false)
+	self.m_ReplacedVanilla[s_Guid] = nil
+	self.m_GameObjects[s_Guid] = s_Vanilla
+	self.m_VanillaGameObjectGuids[s_Guid] = s_Vanilla.guid
+
+	-- ForgetEntitiesOf dropped these when the vanilla object was marked deleted.
+	for l_InstanceId, _ in pairs(s_Vanilla.gameEntities or {}) do
+		self.m_EntityOwners[l_InstanceId] = s_Vanilla
+	end
+
+	-- Not p_AutoModified: isDeleted goes back to its original value and the field compares equal, so
+	-- the object is no longer user-modified and the save leaves it alone.
+	local s_Ok, s_Err = pcall(function() s_Vanilla:MarkAsUndeleted() end)
+
+	if not s_Ok then
+		m_Logger:Error("RestoreReplacedVanilla: undelete of '" .. tostring(s_Vanilla.name) .. "' threw: " .. tostring(s_Err))
+	end
+
+	m_Logger:Warning("RestoreReplacedVanilla: '" .. tostring(s_Vanilla.name) .. "' (" .. s_Guid ..
+		") is the level's own object again")
+
+	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_Vanilla)
+
+	return true
+end
+
+---Everything a client joining NOW has to be told about the blueprint layer: one entry per blueprint
+---with a non-empty layer, shaped like the MapEditor:BlueprintOverrides payload Apply/Revert/restore
+---broadcast. Sorted so a probe and a log line read the same every time.
+---@return table[] { guid, overrides }
+function GameObjectManager:BlueprintLayerForJoin()
+	local s_Out = {}
+
+	for l_BpGuid, l_Overrides in pairs(self.m_BlueprintOverrides or {}) do
+		if type(l_Overrides) == 'table' and next(l_Overrides) ~= nil then
+			s_Out[#s_Out + 1] = { guid = tostring(l_BpGuid), overrides = l_Overrides }
+		end
+	end
+
+	table.sort(s_Out, function(a, b) return a.guid < b.guid end)
+
+	return s_Out
+end
+
+---Server: send the current blueprint layer to ONE player, on join. The broadcast on Apply/Revert/
+---restore reaches only the clients connected at that moment; a client joining later had an empty
+---m_BlueprintOverrides and built its instances without the Applied components until the next reload.
+---Called from the ClientReady handshake BEFORE the transaction sync, so the layer is in place when the
+---client replays the commands that spawn the instances.
+---@return number blueprints sent
+function GameObjectManager:SendBlueprintLayerTo(p_Player)
+	if p_Player == nil then
+		return 0
+	end
+
+	local s_Entries = self:BlueprintLayerForJoin()
+
+	for _, l_Entry in ipairs(s_Entries) do
+		NetEvents:SendTo('MapEditor:BlueprintOverrides', p_Player, json.encode(l_Entry))
+	end
+
+	m_Logger:Warning('BlueprintLayer: sent the layer of ' .. tostring(#s_Entries) .. ' blueprint(s) to ' ..
+		tostring(p_Player.name) .. ' on join')
+
+	return #s_Entries
 end
 
 ---The structural layer of every blueprint, for the project save: blueprintGuid -> { name, overrides }.
