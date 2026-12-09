@@ -60,9 +60,9 @@ def main():
         rep.step("static %d move" % r, abs(o["transform"]["trans"]["y"] - (ORIGIN[1] + 2)) < 0.01, "y=%s" % o["transform"]["trans"]["y"])
 
         # an EBX edit on the per-instance clone, then the clone respawn it schedules
-        h.edit(a, chain("castSunShadowEnable", "Boolean", False, True))
+        h.edit(a, chain("excludeFromNearbyObjectDestruction", "Boolean", True, False))
         try:
-            o = h.wait_override(a, "object.castSunShadowEnable", timeout=10)
+            o = h.wait_override(a, "object.excludeFromNearbyObjectDestruction", timeout=10)
             rep.step("static %d edit recorded" % r, True, "overrides=%s clone=%s" % (o["overrides"], o["hasClone"]))
         except TimeoutError as e:
             rep.step("static %d edit recorded" % r, False, str(e)[:120])

@@ -366,9 +366,16 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		end
 
 		m_Logger:Write('Executing command ' .. l_Command.type)
-		local s_CommandActionResult, s_CARResponseType = s_CommandAction(self, l_Command, p_UpdatePass)
+		-- Same guard as the server: a throwing command is a failed command, not an aborted batch
+		-- (and, mid-sync, not a load that never reaches its progress target).
+		local s_Called, s_CommandActionResult, s_CARResponseType = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
 		---@cast s_CommandActionResult CommandActionResult
 		---@cast s_CARResponseType CARResponseType
+
+		if not s_Called then
+			m_Logger:Error("Command " .. tostring(l_Command.type) .. " threw: " .. tostring(s_CommandActionResult))
+			s_CommandActionResult, s_CARResponseType = nil, CARResponseType.Failure
+		end
 
 		if s_CARResponseType == CARResponseType.Success then
 			if s_CommandActionResult.gameObjectTransferData == nil then

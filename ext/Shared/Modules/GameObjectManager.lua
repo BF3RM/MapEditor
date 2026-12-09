@@ -1959,7 +1959,64 @@ function GameObjectManager:IsDescendantOf(p_Object, p_Ancestor)
 	return false
 end
 
-function GameObjectManager:DeleteGameObject(p_Guid)
+---Untrack every descendant GameObject of a custom object that is going away, and tell the WebUI.
+---
+---GameObject:Destroy disables/frees child ENTITIES but never removes the child GameObjects from
+---m_GameObjects, so each deleted vehicle left its 14 sub-blueprint objects (DefaultTankHUD,
+---Tank1pFX, ArmorSwitcher, ...) tracked forever: measured 84 orphans after deleting 6 vehicles.
+---They count as user-modified, so they were written into every later project save as well.
+---@return string[] the untracked guids
+function GameObjectManager:UntrackDescendants(p_GameObject)
+	local s_Stale = {}
+
+	local function s_Collect(p_Object)
+		if p_Object == nil or p_Object.children == nil then
+			return
+		end
+
+		for _, l_Child in pairs(p_Object.children) do
+			s_Collect(l_Child)
+			s_Stale[#s_Stale + 1] = tostring(l_Child.guid)
+		end
+	end
+
+	s_Collect(p_GameObject)
+
+	if #s_Stale == 0 then
+		return s_Stale
+	end
+
+	local s_Removals = {}
+
+	for _, l_Guid in ipairs(s_Stale) do
+		local s_Child = self.m_GameObjects[l_Guid]
+
+		if s_Child ~= nil then
+			self:ForgetEntitiesOf(s_Child)
+		end
+
+		self.m_GameObjects[l_Guid] = nil
+		self.m_InstanceClones[l_Guid] = nil
+		s_Removals[#s_Removals + 1] = {
+			type = CARType.DeletedGameObject,
+			gameObjectTransferData = { guid = l_Guid },
+		}
+	end
+
+	if WebUpdater ~= nil then
+		WebUpdater:AddUpdate('HandleResponse', s_Removals)
+	end
+
+	p_GameObject.children = {}
+
+	return s_Stale
+end
+
+---@param p_Guid string|Guid
+---@param p_KeepClone boolean|nil true when the caller respawns the same editor object right after
+---(ReinstantiateFromClone, SetVariation): the per-instance clone must survive the delete. A USER
+---delete drops it, or m_InstanceClones grows by one entry per deleted edited object.
+function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
 
 	if s_GameObject == nil then
@@ -1976,7 +2033,13 @@ function GameObjectManager:DeleteGameObject(p_Guid)
 		s_GameObject:MarkAsDeleted()
 	else
 		s_GameObject:Destroy()
+		self:UntrackDescendants(s_GameObject)
 		self.m_GameObjects[tostring(p_Guid)] = nil
+
+		if not p_KeepClone then
+			self.m_InstanceClones[tostring(p_Guid)] = nil
+			self.m_PendingReinstantiate[tostring(p_Guid)] = nil
+		end
 	end
 
 	self.m_Placeholders[tostring(p_Guid)] = nil
@@ -2098,7 +2161,7 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	s_TransferData.variation = p_Variation
 
-	self:DeleteGameObject(p_Guid)
+	self:DeleteGameObject(p_Guid, true)
 	--function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn)
 	self:InvokeBlueprintSpawn(p_Guid, "server", s_TransferData.blueprintCtrRef.partitionGuid, s_TransferData.blueprintCtrRef.instanceGuid, s_TransferData.parentData, s_TransferData.transform, p_Variation, false, s_TransferData.overrides)
 	return true
@@ -2148,46 +2211,10 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 
-	-- Collect the CURRENT incarnation's descendants before we tear it down. Respawning a prefab
-	-- creates fresh child GameObjects with new guids, and GameObject:Destroy only disables child
-	-- ENTITIES — it never untracks the child GameObjects. Without this, every edit left its
-	-- predecessor's children behind: the tracked-object count grew by one per edit (and they'd be
-	-- saved into the project), on top of the WebUI keeping ghost tree entries.
-	local s_Stale = {}
-
-	local function s_Collect(p_Object)
-		if p_Object.children == nil then
-			return
-		end
-
-		for _, l_Child in pairs(p_Object.children) do
-			s_Collect(l_Child)
-			table.insert(s_Stale, tostring(l_Child.guid))
-		end
-	end
-
-	s_Collect(s_GameObject)
-
-	self:DeleteGameObject(p_Guid)
-
-	-- Untrack the stale children and tell the WebUI to drop them (the fresh spawn sends its own).
-	if #s_Stale > 0 then
-		local s_Removals = {}
-
-		for _, l_Guid in ipairs(s_Stale) do
-			self.m_GameObjects[l_Guid] = nil
-			table.insert(s_Removals, {
-				type = CARType.DeletedGameObject,
-				gameObjectTransferData = { guid = l_Guid },
-			})
-		end
-
-		if WebUpdater ~= nil then
-			WebUpdater:AddUpdate('HandleResponse', s_Removals)
-		end
-	end
-
-	s_GameObject.children = {}
+	-- Respawning a prefab creates fresh child GameObjects with new guids; the delete untracks the
+	-- current incarnation's descendants (UntrackDescendants) and tells the WebUI to drop them, and
+	-- KEEPS the per-instance clone, which is what the respawn below builds from.
+	self:DeleteGameObject(p_Guid, true)
 
 	self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp)
 	return true

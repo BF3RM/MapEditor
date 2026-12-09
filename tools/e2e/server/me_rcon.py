@@ -230,10 +230,15 @@ class Harness:
         raise TimeoutError("object %s present=%s not reached: %r" % (guid, present, last))
 
     def wait_override(self, guid, path, timeout=20):
+        """Wait until an override is recorded under `path` ('object.a.b'); the ext stores the key
+        with a leading dot ('.object.a.b', EBXManager:SetField builds it from '' + '.' + field)."""
         deadline = time.time() + timeout
+        want = path.lstrip(".")
+        o = {}
         while time.time() < deadline:
             o = self.object(guid)
-            if o.get("found") and path in (o.get("overrides") or []):
+            have = [p.lstrip(".") for p in (o.get("overrides") or [])]
+            if o.get("found") and want in have:
                 return o
             time.sleep(0.5)
         raise TimeoutError("override %s on %s never recorded (%r)" % (path, guid, o.get("overrides")))

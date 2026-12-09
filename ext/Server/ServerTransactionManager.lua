@@ -323,7 +323,15 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			return nil
 		end
 
-		local s_CommandActionResult, s_CARResponseType = s_CommandAction(self, l_Command, p_UpdatePass)
+		-- A command that throws must not take the rest of the batch (or the frame) with it. Before
+		-- this, one bad edit -- a field name the engine type does not have -- raised out of here, the
+		-- remaining commands of the batch were never run, and the client was never told.
+		local s_Called, s_CommandActionResult, s_CARResponseType = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+
+		if not s_Called then
+			m_Logger:Error("Command " .. tostring(l_Command.type) .. " threw: " .. tostring(s_CommandActionResult))
+			s_CommandActionResult, s_CARResponseType = nil, CARResponseType.Failure
+		end
 
 		if s_CARResponseType == CARResponseType.Success then
 			if s_CommandActionResult.gameObjectTransferData == nil then

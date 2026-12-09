@@ -60,6 +60,20 @@ function EBXManager:CollectPathContainers(p_Instance, p_Field, p_Out)
 	self:CollectPathContainers(s_Next, p_Field.value, p_Out)
 end
 
+--- Assign one field on a VEXT usertype, catching the binding's throw.
+---
+--- `instance[name] = value` on a field the type does not have (or with a value the binding cannot
+--- convert) does not return false -- sol raises "cannot set (new_index) into this object", and
+--- that is a Lua error thrown out of whatever command is running, which aborts the rest of the
+--- command batch on that realm. Measured with a Boolean written to a field name that exists on
+--- ReferenceObjectData but not on StaticModelEntityData. A refused write must be a return value.
+---@return boolean ok, string|nil err
+local function m_Assign(p_Instance, p_FieldName, p_Value)
+	return pcall(function()
+		p_Instance[p_FieldName] = p_Value
+	end)
+end
+
 function EBXManager:SetField(p_Instance, p_Field, p_Path)
 	-- Guard a malformed override chain: a non-printable node whose nested `.value` is nil (e.g.
 	-- the edited path runs through a null/unresolved reference, as in some VisualEnvironment
@@ -204,7 +218,13 @@ function EBXManager:SetField(p_Instance, p_Field, p_Path)
 				pcall(function() s_Assign = _G[s_Target.typeInfo.name](s_Target) end)
 			end
 
-			p_Instance[p_Field.field] = s_Assign
+			local s_AssignOk, s_AssignErr = m_Assign(p_Instance, p_Field.field, s_Assign)
+
+			if not s_AssignOk then
+				m_Logger:Error("Refusing reference write to '" .. tostring(p_Field.field) .. "' on " ..
+					tostring(p_Instance.typeInfo and p_Instance.typeInfo.name) .. ": " .. tostring(s_AssignErr))
+				return nil
+			end
 
 			return p_Path .. '.' .. p_Field.field
 		end
@@ -222,7 +242,16 @@ function EBXManager:SetField(p_Instance, p_Field, p_Path)
 				return nil
 			end
 
-			p_Instance[p_Field.field] = s_Value
+			local s_AssignOk, s_AssignErr = m_Assign(p_Instance, p_Field.field, s_Value)
+
+			if not s_AssignOk then
+				-- Typically "no such field on this type": the inspector's field name did not match
+				-- the engine type's binding (or the type has no such member at all).
+				m_Logger:Error("Refusing to write '" .. tostring(p_Field.field) .. "' on " ..
+					tostring(p_Instance.typeInfo and p_Instance.typeInfo.name) .. ": " .. tostring(s_AssignErr))
+				return nil
+			end
+
 			return p_Path .. '.' .. p_Field.field
 		else
 			local s_TypeInfo = p_Instance.typeInfo
@@ -239,7 +268,13 @@ function EBXManager:SetField(p_Instance, p_Field, p_Path)
 						return nil
 					end
 
-					p_Instance[p_Field.field] = s_Enum
+					local s_AssignOk, s_AssignErr = m_Assign(p_Instance, p_Field.field, s_Enum)
+
+					if not s_AssignOk then
+						m_Logger:Error("Refusing to write enum '" .. tostring(p_Field.field) .. "': " .. tostring(s_AssignErr))
+						return nil
+					end
+
 					return p_Path .. '.' .. p_Field.field
 				else
 					return self:SetField(p_Instance[p_Field.field], p_Field.value, p_Path .. '.' .. p_Field.field)
