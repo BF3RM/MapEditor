@@ -82,6 +82,19 @@ local REFRESH_DEBOUNCE_TICKS = 12
 --- Every loaded partition, so a container's owner can be found for ReplaceInstance.
 local m_Partitions = {}
 
+--- Every clone ever swapped into a partition by ReplaceField, for the lifetime of the level.
+---
+--- A clone made in Lua (DataContainer:Clone) is a Lua-owned object. ReplaceInstance makes the
+--- PARTITION point at it, but nothing on the engine side keeps it alive: once the Lua local that
+--- held it is gone it is collectable, and when the collector gets to it the partition's references
+--- dangle. The next build from that blueprint then reads a freed container -- which is exactly the
+--- shape of the server death the apply scenario reproduced twice (native AV reading a wild
+--- `table base + 0x10`, esi = 0xFF990000 / 0xFFD80000, eip vu.com+0x1F2497), always on a spawn
+--- some time after a sequence of Apply / Revert / Apply replacements, never on the first, and at a
+--- different round each run: collector timing, not program order. Pinning every replacement here
+--- costs one shallow clone per applied write; they are released with the level.
+local m_ReplacementClones = {}
+
 function VehiclePreview:RegisterVars()
 	---{ guid, bpGuid, restore = { [path] = <override leaf carrying the ORIGINAL value> } }
 	self.m_Active = nil
@@ -160,6 +173,8 @@ end
 
 function VehiclePreview:OnLevelDestroy()
 	self:RegisterVars()
+	-- The partitions these were swapped into go away with the level.
+	m_ReplacementClones = {}
 end
 
 ---Is `p_GameObject` a networked blueprint (i.e. one that cannot be previewed by respawning)?
@@ -329,6 +344,12 @@ local function ReplaceField(p_Container, p_Field, p_Value)
 	s_Clone:MakeWritable()          -- the CLONE, which nothing was built from
 	s_Clone[p_Field] = p_Value
 	s_Partition:ReplaceInstance(p_Container, s_Clone, true)
+
+	-- The partition now references a Lua-owned container: keep it alive (see m_ReplacementClones).
+	-- The ORIGINAL is kept too: a later Revert/Undo replaces back towards values read from it, and
+	-- the engine may still hold references the swap did not rewrite.
+	m_ReplacementClones[#m_ReplacementClones + 1] = s_Clone
+	m_ReplacementClones[#m_ReplacementClones + 1] = p_Container
 
 	return p_Container
 end
