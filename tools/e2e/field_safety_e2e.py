@@ -34,14 +34,31 @@ SPAWNS_AFTER_WRITE = 4
 
 
 def server_alive():
-    out = subprocess.run(["pgrep", "-f", "serverInstancePath.*-server"],
-                         capture_output=True, text=True).stdout.split()
-    for pid in out:
+    """Is THIS instance's dedicated server still running?
+
+    Never `pgrep -f`: it matches our own shell and every other vu.com on the box (the shared and
+    the experiment servers), so it reported "server alive" for a server that had died minutes ago
+    as long as any other server was up. Scope it to one instance: VU_INSTANCE (the instance dir;
+    dev e2e sets it) is matched against each vu.com/vu.exe command line by /proc, and when a
+    vu-devenv unit exists for it (VU_UNIT, else vu-<basename>-server) systemd is asked first."""
+    inst = os.environ.get("VU_INSTANCE", "")
+    unit = os.environ.get("VU_UNIT") or ("vu-%s-server" % os.path.basename(inst.rstrip("/")) if inst else "")
+    if unit:
+        r = subprocess.run(["systemctl", "--user", "is-active", "-q", unit])
+        if r.returncode == 0:
+            return True
+    needle = ("serverInstancePath Z:%s " % inst) if inst else "-server"
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
         try:
-            if open("/proc/%s/comm" % pid).read().strip() not in ("bash", "sh", "dash", "zsh"):
-                return True
+            if open("/proc/%s/comm" % pid).read().strip() not in ("vu.com", "vu.exe"):
+                continue
+            cmd = open("/proc/%s/cmdline" % pid, "rb").read().replace(b"\x00", b" ").decode("utf-8", "replace")
         except OSError:
             continue
+        if needle in cmd and "-server" in cmd:
+            return True
     return False
 
 
