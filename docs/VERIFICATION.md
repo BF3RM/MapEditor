@@ -8,6 +8,42 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-11: the LinearTransform attribution WITHDRAWN; standalone repro does not reproduce
+
+The section below ("2026-12-10 (evening)") says reading a LinearTransform value from Lua corrupts the
+server heap. **That attribution is withdrawn.**
+
+**The standalone repro survived every arm.** vu-devenv `repros/lt-heap` is a one-file mod, the only mod
+on its instance, on MP_001. It reads the stock Vehicles/BMP2/BMP2 partition's fields every frame (or
+from RCON callbacks), discards them and runs a full Lua GC. Arms covered:
+- the 238 LinearTransform fields, read bare and down to x/y/z;
+- every field of every instance, including re-casting every round;
+- a full serializer with json.encode;
+- the Partition:Loaded handle MapEditor caches;
+- a Float32 / all-but-transform control for each.
+
+Results:
+- Every arm survived 240-300 s cold-boot runs (2900-9000 rounds each), standalone.
+- Co-loaded with MapEditor, it also survived.
+- On that co-loaded instance, MapEditor's own `probe serpart` loop with `SERIALIZE_TRANSFORMS = true` --
+  the loop that died at round 1 on 2026-12-10 -- survived 30/30 rounds, twice.
+- The deaths that motivated the claim were 1-3 samples. Deaths also continued with transforms unread
+  (`soak_e2e --arms vehdup`: cycle 20 with the read, cycle 9 with Vec2/3/4 unread as well).
+
+**Changes this round:**
+- `SERIALIZE_TRANSFORMS` is back to true (the inspector shows transforms again). The knob and
+  `DEV_SER_SKIP_TYPES` remain for measurement.
+- `LIVE_BOX_MEASURE = false` stays. It avoids live entity reads from a NetEvent-driven path that an
+  older comment already blamed for an exit-8, but its benefit is unmeasured (vehdup soak: cycle 6
+  before, 16 after; one sample each).
+- `_IsRuntimeDc` by identity stays. It is a correctness fix: the overlay of a BMP2 edit is 4 instances,
+  not the whole stock graph.
+
+**Still open:** the server deaths themselves: OOM 0x8d39bd12 from a Lua allocation, and exit 0 with
+ASCII execute faults in the minidumps. They are reproducible only with a client joined. The traffic
+that kills fastest is an edited BMP2 being selected and duplicated (`soak_e2e --arms vehdup`: cycles
+6-20). The same edit/duplicate/delete traffic over RCON with no client survives 12 rounds.
+
 ## 2026-12-10 (evening): the two unexplained server deaths, the UI gaps, runtime lights
 
 ### 1. The deaths: one cause found and removed from two paths; a residual rate remains

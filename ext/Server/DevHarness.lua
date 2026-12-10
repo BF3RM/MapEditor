@@ -1002,6 +1002,37 @@ function DevHarness:RegisterCommands()
 			end
 
 			return Reply({ instances = s_Part ~= nil and #s_Part["$instances"] or -1, bytes = s_Bytes })
+		-- `deploy <playerName> [x y z]`: give a joined player a soldier, the way the DEPLOY button would,
+		-- so the editor's freecam opens (UIManager:EnableFreeCam refuses without a live soldier) and
+		-- the world is rendered for a screenshot. The deploy screen is native UI that CDP cannot
+		-- click. Queued and run on the next Engine:Update (Admin/Mods/Dust2Probe's sequence: an
+		-- EntryInput kept referenced, a kit, an appearance, SpawnSoldierAt before AttachSoldier).
+		-- Refused for a player on no team: CreateSoldier on a TeamNeutral player exits the server
+		-- (measured in the dust2 port).
+		elseif s_What == "deploy" then
+			local s_Player = nil
+
+			if p_Args[2] == '*' then
+				s_Player = PlayerManager:GetPlayers()[1]          -- the (only) joined player
+			else
+				s_Player = PlayerManager:GetPlayerByName(tostring(p_Args[2]))
+			end
+
+			if s_Player == nil then
+				return Fail("no such player")
+			end
+
+			if s_Player.teamId == TeamId.TeamNeutral then
+				return Fail("player is on no team")
+			end
+
+			local s_At = Vec3(tonumber(p_Args[3]) or 0.0, tonumber(p_Args[4]) or 85.0, tonumber(p_Args[5]) or 0.0)
+			p_Self.m_DeployQueue = p_Self.m_DeployQueue or {}
+			p_Self.m_DeployQueue[#p_Self.m_DeployQueue + 1] = { name = s_Player.name, at = s_At }
+			p_Self:EnsureDeployPump()
+
+			return Reply({ queued = s_Player.name, team = tostring(s_Player.teamId),
+				hasSoldier = s_Player.soldier ~= nil })
 		-- `bigreply <n>`: an RCON reply carrying n characters (bisects the RCON transport itself).
 		elseif s_What == "bigreply" then
 			return { "OK", string.rep("x", tonumber(p_Args[2]) or 3000) }
@@ -1035,6 +1066,79 @@ function DevHarness:RegisterCommands()
 		end
 
 		return Fail("unknown probe " .. tostring(s_What))
+	end)
+end
+
+--- Engine:Update pump for `probe deploy` (subscribed on first use only).
+function DevHarness:EnsureDeployPump()
+	if self.m_DeploySub ~= nil then
+		return
+	end
+
+	self.m_DeployInputs = {}
+	self.m_DeploySub = Events:Subscribe('Engine:Update', function()
+		local s_Job = self.m_DeployQueue ~= nil and table.remove(self.m_DeployQueue, 1) or nil
+
+		if s_Job == nil then
+			return
+		end
+
+		local s_Ok, s_Err = pcall(function()
+			local s_Player = PlayerManager:GetPlayerByName(s_Job.name)
+
+			if s_Player == nil or s_Player.teamId == TeamId.TeamNeutral then
+				print('[DevHarness] deploy: ' .. tostring(s_Job.name) .. ' gone or on no team')
+				return
+			end
+
+			local s_Input = EntryInput()
+			s_Input.deltaTime = 1.0 / SharedUtils:GetTickrate()
+			s_Input.flags = EntryInputFlags.AuthoritativeAiming
+			s_Player.input = s_Input
+			self.m_DeployInputs[s_Player.id] = s_Input -- a collected input takes the soldier with it
+
+			if s_Player.selectedKit == nil then
+				s_Player.selectedKit = ResourceManager:SearchForDataContainer('Characters/Soldiers/MpSoldier')
+			end
+
+			if s_Player.soldier ~= nil then
+				print('[DevHarness] deploy: ' .. tostring(s_Job.name) .. ' already has a soldier')
+				return
+			end
+
+			local s_Team = s_Player.teamId == TeamId.Team2 and 'Ru' or 'Us'
+			local s_Appearance = nil
+
+			for _, l_Path in ipairs({
+				'Persistence/Unlocks/Soldiers/Visual/MP/' .. s_Team .. '/MP_' .. s_Team:upper() .. '_Assault_Appearance01',
+				'Persistence/Unlocks/Soldiers/Visual/MP/Us/MP_US_Assault_Appearance01' }) do
+				if s_Appearance == nil then
+					pcall(function() s_Appearance = ResourceManager:SearchForDataContainer(l_Path) end)
+				end
+			end
+
+			if s_Appearance ~= nil then
+				s_Player:SelectUnlockAssets(s_Player.selectedKit, { s_Appearance })
+			end
+
+			local s_Transform = LinearTransform()
+			s_Transform.trans = s_Job.at
+			local s_Soldier = s_Player:CreateSoldier(s_Player.selectedKit, s_Transform)
+
+			if s_Soldier == nil then
+				print('[DevHarness] deploy: CreateSoldier returned nothing')
+				return
+			end
+
+			s_Player:SpawnSoldierAt(s_Soldier, s_Transform, CharacterPoseType.CharacterPoseType_Stand)
+			s_Player:AttachSoldier(s_Soldier)
+			print(string.format('[DevHarness] deploy: spawned %s at (%.1f,%.1f,%.1f)', s_Player.name,
+				s_Job.at.x, s_Job.at.y, s_Job.at.z))
+		end)
+
+		if not s_Ok then
+			print('[DevHarness] deploy failed: ' .. tostring(s_Err))
+		end
 	end)
 end
 

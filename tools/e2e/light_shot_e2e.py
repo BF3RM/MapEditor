@@ -53,10 +53,24 @@ def main():
     ap.add_argument("--type", default="PointLightEntityData")
     ap.add_argument("--outdir", default="/tmp/me-light")
     ap.add_argument("--min-delta", type=float, default=6.0)
+    ap.add_argument("--player", default="*", help="joined player to deploy first (* = the first one, '' = do not)")
+    ap.add_argument("--deploy-at", type=float, nargs=3, default=[0.0, 85.0, 0.0])
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
     if not enter_game(CC.ADDR) or not wait_for_editor(CC.ADDR):
         print("SETUP: editor not reachable"); return 2
+
+    # A world to look at: without a live soldier the client sits on BF3's native deploy screen (no
+    # freecam, the world not drawn) and every capture is a picture of that screen. The server gives
+    # the joined player a soldier (mapeditor.probe deploy); the editor's pending enter then takes.
+    if args.player:
+        from me_rcon import Harness
+        h = Harness.from_instance(os.environ.get("VU_INSTANCE", "/home/powos/Games/VeniceUnleashed/mapeditor"),
+                                  int(os.environ.get("VU_RCON_PORT", "47201")))
+        print("deploy:", h.call("mapeditor.probe", "deploy", args.player, *[str(v) for v in args.deploy_at]), flush=True)
+        time.sleep(10)
+        ok_shot, out = shot(os.path.join(args.outdir, "0-after-deploy.png"))
+        print("after-deploy shot:", ok_shot, flush=True)
 
     a = fresh_guid(0)
     spawn_at(CC.ADDR, "Objects/LoadingPallet_01/LoadingPallet_01", a, 0.0)

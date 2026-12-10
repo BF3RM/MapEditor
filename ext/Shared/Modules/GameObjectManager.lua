@@ -1228,12 +1228,17 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			local s_Entity = SpatialEntity(l_Entity)
 
 			s_GameEntity.isSpatial = true
-			s_GameEntity.transform = ToLocal(s_Entity.transform, p_Transform)
-			s_GameEntity.aabb = AABB {
-				min = SanitizeVec3(s_Entity.aabb.min:Clone()),
-				max = SanitizeVec3(s_Entity.aabb.max:Clone()),
-				transform = ToLocal(s_Entity.aabbTransform, p_Transform)
-			}
+
+			-- ME_CONFIG.DEV_HOOK_READS = false: do not read the new entity's transform / aabb at all
+			-- (A/B for the LinearTransform-read heap corruption; outlines lose their boxes).
+			if ME_CONFIG.DEV_HOOK_READS ~= false then
+				s_GameEntity.transform = ToLocal(s_Entity.transform, p_Transform)
+				s_GameEntity.aabb = AABB {
+					min = SanitizeVec3(s_Entity.aabb.min:Clone()),
+					max = SanitizeVec3(s_Entity.aabb.max:Clone()),
+					transform = ToLocal(s_Entity.aabbTransform, p_Transform)
+				}
+			end
 		end
 
 		if s_GameEntity.initiatorRef == nil and s_GameEntity.entity.data then

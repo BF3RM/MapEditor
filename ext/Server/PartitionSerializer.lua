@@ -37,8 +37,8 @@ local CHUNK_SIZE = 8000
 -- Chunk-messages flushed per Engine:Update tick, so a big partition never hitches the server.
 local MSGS_PER_TICK = 10
 
--- Reading a LinearTransform FIELD off a DataContainer corrupts the native heap (see
--- m_IsUnreadableType). Such fields are emitted unread unless ME_CONFIG.SERIALIZE_TRANSFORMS is true.
+-- LinearTransform fields are emitted unread when ME_CONFIG.SERIALIZE_TRANSFORMS is false (default
+-- true; see Config.lua for why the 2026-12-10 heap-corruption attribution was withdrawn).
 local function m_IsUnreadableType(p_TypeName)
 	if p_TypeName == "LinearTransform" and ME_CONFIG.SERIALIZE_TRANSFORMS ~= true then
 		return true
@@ -847,16 +847,10 @@ function PartitionSerializer:_SerializeFields(p_Casted, p_TypeInfo, p_Depth)
 		local s_MemberName = firstToLower(l_Field.name)
 		m_Trace('field', p_TypeInfo.name, s_MemberName)
 
-		-- NOT READ: a LinearTransform field (or an array of them). Measured 2026-12-10 on the dedicated
-		-- server with no client: serialize the stock Vehicles/BMP2/BMP2 partition, full Lua GC,
-		-- repeat -> dead within 1-3 rounds, every run (4 runs, with and without vehicle deletes in
-		-- between): "Your game has run out of memory" (one allocation of 0x8d3a0000 bytes, a size
-		-- read from garbage) or a silent exit 0 -- the two unexplained deaths of the client-realm
-		-- runs, where the inspector's partition requests did this read and the damage surfaced later
-		-- at whatever touched the heap next (DataContainerExt:DeepCopy, a spawn). Skipping these
-		-- fields: 8/8 rounds alive, twice (with and without the deletes). Reading the field and
-		-- touching nothing else died on round 1, so it is the read itself; keeping the wrapper alive
-		-- did not reliably help. The inspector shows such a field as unreadable.
+		-- Left unread when ME_CONFIG.SERIALIZE_TRANSFORMS is false (or listed in DEV_SER_SKIP_TYPES).
+		-- WITHDRAWN 2026-12-11: this was added on the claim that reading a LinearTransform here
+		-- corrupts the heap. The deaths behind that claim were 1-3 samples; a controlled repro
+		-- (vu-devenv repros/lt-heap) and 30/30 x2 runs of this loop with the read on did not die.
 		if m_IsUnreadableType(l_Field.typeInfo.name) or
 			(l_Field.typeInfo.array and l_Field.typeInfo.elementType ~= nil and
 			m_IsUnreadableType(l_Field.typeInfo.elementType.name)) then

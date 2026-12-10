@@ -72,12 +72,26 @@ def main():
     # button clears it locally and would hide the bug).
     ok_moved = bool(edited) and edited[0]['personal'] == 0
 
+    # Leave the blueprint as we found it. The apply above stays on the BMP2 blueprint for the rest of
+    # the session otherwise, and every later script that spawns a BMP2 (no_leak, gravity,
+    # apply_twice) then measured OUR gravity -4 and failed.
+    cdp_eval(A.ADDR, """(function(){window.vext.SendCommand({type:'UndoApplyBlueprintOverridesCommand', sender:'',
+      gameObjectTransferData:{guid:%s, overrides:[]}}); return JSON.stringify({s:1});})()""" % json.dumps(g))
+    time.sleep(6)
+    after_undo = probe('after undo')
+    cleaned = all(o['blueprint'] == 0 for o in after_undo if o['guid'] in (guid_a[-6:], guid_b[-6:]))
+    for gg in (g, guid_ending(guid_b[-6:])):
+        if gg:
+            cdp_eval(A.ADDR, """(function(){window.vext.SendCommand({type:'DeleteGameObjectCommand', sender:'',
+              gameObjectTransferData:{guid:%s}}); return JSON.stringify({s:1});})()""" % json.dumps(gg))
+
     print()
+    print('cleanup: apply undone, layer empty again       : %s' % cleaned)
     print('applied-to instance shows the blueprint layer : %s' % ok_edited)
     print('applied-to instance has no personal override  : %s' % ok_moved)
     print('fresh instance inherits the blueprint layer   : %s' % ok_fresh)
 
-    if ok_edited and ok_fresh and ok_moved:
+    if ok_edited and ok_fresh and ok_moved and cleaned:
         print('\nPASS: the applied value stays visible as a blueprint override')
         return 0
 

@@ -67,9 +67,11 @@ ME_CONFIG = {
 	SPAWN_OVERRIDES_SETTLE = 1.0,
 
 	-- Let the partition serializer (the inspector, the overlay save) read LinearTransform FIELDS of
-	-- DataContainers. false: they are emitted unread. Reading them corrupts the server's native heap
-	-- (measured 2026-12-10, PartitionSerializer:_SerializeFields); true only to re-measure.
-	SERIALIZE_TRANSFORMS = false,
+	-- DataContainers. Briefly false on 2026-12-10 on the claim that the read corrupts the heap; that
+	-- claim did not survive a controlled repro (vu-devenv repros/lt-heap: every read arm alive for
+	-- thousands of rounds, and this serializer with transforms on alive 30/30 twice), so the read is
+	-- back on. false leaves them unread ($unread in the WebUI).
+	SERIALIZE_TRANSFORMS = true,
 	-- Re-measure a selected editor-spawned object's live entities for its outline
 	-- (GameObjectManager:ReplicateSpatialEntities). Off: the box captured at spawn is used. The
 	-- re-measure reads LinearTransforms off live entities several times a second (see above).
