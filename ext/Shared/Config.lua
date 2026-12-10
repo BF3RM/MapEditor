@@ -60,6 +60,12 @@ ME_CONFIG = {
 	},
 	COMPONENT_ADD_UNRESTRICTED = false,
 
+	-- Seconds a freshly spawned object waits before the overrides it was spawned WITH are applied
+	-- (GameObjectManager:OnPendingOverridesPump). Applying them a frame after the spawn tore down
+	-- entities the engine had just built and killed the client (Duplicate of an edited static,
+	-- prefab placement with an edited member). 0 restores the old immediate behaviour.
+	SPAWN_OVERRIDES_SETTLE = 1.0,
+
 	-- What GameObject:Destroy does with an entity built from a runtime-added component:
 	--   'leave'   (default, measured) nothing -- it sits in the root entity's `components`, and the
 	--             ROOT entity's teardown frees it (the engine's live list drops it). Touching it

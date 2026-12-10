@@ -39,6 +39,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ReceiveCurrentProjectHeader', self, self.OnReceiveCurrentProjectHeader)
 	NetEvents:Subscribe('MapEditorClient:ProjectImportFinished', self, self.OnProjectImportFinished)
 	NetEvents:Subscribe('MapEditorClient:ReceivePrefabs', self, self.OnReceivePrefabs)
+	NetEvents:Subscribe('MapEditorClient:PrefabTags', self, self.OnPrefabTags)
 
 	-- WebUI events
 	Events:Subscribe('MapEditor:UIReloaded', self, self.OnUIReloaded)
@@ -403,6 +404,20 @@ end
 
 function MapEditorClient:OnReceivePrefabs(p_Prefabs)
 	WebUpdater:AddUpdate('SetPrefabs', p_Prefabs)
+end
+
+--- Objects saved as a prefab became its first instance on the server (PrefabManager:Save): adopt the
+--- tag on this realm's GameObject and hand it to the WebUI.
+function MapEditorClient:OnPrefabTags(p_Tags)
+	for _, l_Tag in pairs(p_Tags or {}) do
+		local s_GO = GameObjectManager:GetGameObject(tostring(l_Tag.guid))
+
+		if s_GO ~= nil then
+			s_GO.prefab = l_Tag.prefab
+		end
+	end
+
+	WebUpdater:AddUpdate('SetPrefabTags', p_Tags)
 end
 
 function MapEditorClient:OnEnableFreeCamMovement()

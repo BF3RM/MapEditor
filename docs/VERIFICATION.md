@@ -8,6 +8,123 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-10: client realm -- the real game client, end to end
+
+First measurement of the client realm on this branch (the VU login had expired; it is signed in again and the
+Wine registry keeps it). Same isolated instance as below, a real client joined with `-dwebui` (`dev client play
+--instance mapeditor`), scripts driven over CDP from `tools/e2e/`. Many cold boots: every realm death was
+reproduced, bisected and re-run after its fix. Server log: the instance's `logs/server.log`; there is no client
+log on this box (`powos mods vu play` drops `-debuglog`), so a client death is "vu.exe gone / CDP refused".
+
+### Results per script (last run on the final build unless noted)
+
+| Script | Result |
+|---|---|
+| `mapeditor_e2e.py` (smoke) | 8/8, three runs (first boot, after the fixes, final build) |
+| `hierarchy_e2e.py` | PASS (81 top-level nodes, 3261 descendants, depth 6) |
+| `reference_edit_e2e.py` | PASS (reassigned, shared blueprint intact) |
+| `bulk_edit_e2e.py` | 40/40 edits recorded |
+| `inspector_chips_e2e.py` | 4/4 chips resolved and expand |
+| `inspector_order_e2e.py` | PASS (16 instances, inheritance order, nothing lost) |
+| `inspector_sweep_e2e.py` | 40/40, then (after the serializer change) 40, 40, 60 and 20: zero drops, zero errors |
+| `duplicate_crash_e2e.py` | was a VACUOUS pass; once fixed it killed the server 4/4; after the fix SURVIVED 4/4 |
+| `delete_crash_e2e.py --arm clean` | SURVIVED (script did not start before: `fresh_guid` not imported) |
+| `delete_crash_e2e.py --arm edited` | not run: needs the `RawWrite` probe removed in 7df13798 |
+| `field_safety_e2e.py` | not run: same `RawWrite` dependency |
+| `blueprint_layer_e2e.py` | FAIL on the first boot, PASS after the fix (2 runs) |
+| `apply_sweep_e2e.py` | 10/10 fields applied, both realms alive |
+| `no_leak_e2e.py` | PASS (the unapplied edit stayed on its instance: B fell -9.13 m) |
+| `gravity_e2e.py` | PASS (edit moves nothing, apply -> fresh spawn rises, undo -> next does not) |
+| `apply_twice_e2e.py` | PASS (+2.83 m, then -5.30 m) |
+| `apply_from_new_e2e.py` | PASS |
+| `live_edit_e2e.py` | FAIL by design: a standing vehicle never shows an edit (peak +0.00 m); VehiclePreview gives networked blueprints no live view and LIVE_RESPAWN is gone |
+| `client_component_e2e.py --vehicle` (new) | 46/46 |
+| `client_prefab_e2e.py` (new) | 32/32 |
+
+The gravity family (`gravity`, `apply_twice`, `apply_from_new`, `live_edit`) read positions through a
+client->server `ProbePositions` NetEvent that 7df13798 removed, so every one of them silently measured
+nothing. They now ask the RCON harness (`mapeditor.probe positions <name>`, new; `tools/e2e/server_positions.py`).
+
+### Crashes found, cause, fix
+
+1. **Duplicate of an edited vehicle killed the dedicated server** ("Your game has run out of memory", exit 8;
+   `WINEDEBUG=+seh`: `allocate_virtual_memory` of 0x8d3a0000 bytes). Hidden until now because the script's
+   selection called a method that does not exist (`selectionGroup.selectGameObject`), so nothing was
+   duplicated and the run "survived". Bisect, one variable at a time: the identical spawn command sent from
+   the WebUI without a selection survived (2/2), selecting the edited source then spawning died (3/3),
+   waiting 4 s between them survived, dropping the inspector's partition request survived, throttling its
+   reply to one chunk a tick still died, and the same serialization from an RCON handler back to back with
+   the same spawn survived (server only, 2/2). So: serving `MapEditor:RequestPartitionData` INSIDE the
+   NetEvent handler, in the same moment as the copy's DeepClone + spawn. Fix:
+   `PartitionSerializer:OnRequestPartitionData` only queues; `OnEngineUpdate` serves one request a tick.
+   After: `duplicate_crash` 4/4, select-then-spawn 1/1, inspector sweeps unaffected.
+2. **Spawning a static that carries overrides killed the CLIENT** (vu.exe gone) within 1-3 spawns: the
+   prefab placement with an edited member, or a Duplicate/Paste of an edited object. Bisected with batch
+   spawns over RCON while the client watched: plain pallets 6/6 alive; the SAME edit sent after the spawn
+   had settled 5/5 alive; a pallet spawned WITH the override died in round 0-2 (4 runs); vehicles not
+   needed. The pending-overrides pump applied the overrides one frame after the spawn, i.e. the just-built
+   entities were torn down ~0.2 s after creation (clone + debounced respawn). Fix:
+   `ME_CONFIG.SPAWN_OVERRIDES_SETTLE = 1.0`: a fresh spawn's overrides wait that long
+   (`GameObjectManager:OnPendingOverridesPump`). After: the same batch 6/6 alive, `client_prefab` 32/32 twice
+   with a vehicle member (it had died on Place and on Revert before).
+3. **Component add on a vehicle, then Duplicate, exited the server silently** (exit 0). The add never built
+   anything on either realm (server entity count 184 -> 184, nothing on the client: a networked entity
+   cannot be built from runtime data, docs/bake-pipeline.md section 11), but the op was recorded and travelled
+   with the copy. Fix: `GameObject:SetOverrides` refuses add/remove on a networked blueprint (logged error,
+   nothing recorded; a structural revert is still let through). `client_component --vehicle` now asserts the
+   refusal, then duplicates and deletes with both realms alive.
+
+### Bugs found, not crashes
+
+- **Applied (blueprint-layer) overrides never reached live instances in the WebUI** -- the open "delivery
+  half" of 6469deca. The client stored the layer but only a NEW spawn's transfer data carried it. Fix: the
+  client forwards each `MapEditor:BlueprintOverrides` to the WebUI (`VEXT.SetBlueprintOverrides`), which
+  updates every live instance of that blueprint. `blueprint_layer_e2e` FAIL -> PASS.
+- **A duplicated vehicle carried every override twice** (`object.components#add:K` and
+  `.object.components#add:K`): the WebUI keys its map without the leading dot, the ext with it, and a spawn
+  adopted the WebUI's map verbatim. Fix: `GameObject.CanonicalOverrides` re-keys a spawn's (and an injected
+  object's) overrides by the canonical path.
+- **Saving a selection as a prefab tagged the source objects on the server only**, so the WebUI never offered
+  Update/Revert on them. Fix: `MapEditorClient:PrefabTags` broadcast on Save, adopted by the client and the
+  WebUI (`VEXT.SetPrefabTags`); the Prefabs window re-reads the selection when the list arrives.
+  `client_prefab` 31/32 -> 32/32.
+
+### Server realm after these changes (client joined throughout)
+
+| Scenario | Steps | Failed |
+|---|---|---|
+| `server_stress.py --rounds 2` | 36 | 0 |
+| `server_component.py --rounds 2` | 41 | 0 |
+| `server_prefab.py` | 23 | 0 |
+| `server_apply.py --rounds 1` | 19 | 0 |
+| `server_component_revert.py` | 20 | 0 |
+| `server_vehicle_duplicate.py --arm layer --same-spot` (new) | 11 | 0 |
+
+`server_vehicle_duplicate.py` was written for the bisect of crash 1: with no client, plain / layer /
+same-spot / serialize-stock-then-duplicate arms all survive (so that crash needs a joined client).
+
+### Still not verified / open
+
+- **The 0x8d3a0000 out-of-memory is not closed.** Crash 1's fix removed one trigger, but the same allocation
+  (same size, same message) ended one `server_component.py --rounds 1` run with a client joined (17:49, on a
+  `WINEDEBUG=+seh` boot late in a long session: structural remove + clone respawn, no partition request in
+  flight). The re-run on a fresh boot with the client joined passed 41/41. Engine-side, unattributed; the
+  `+seh` trace shows only the failed allocation, no preceding exception.
+
+- **Silent server exits (exit 0, no error line)**: four on this day, 5-11 min after boot, during
+  inspector/serializer traffic or a vehicle duplicate (16:31, 16:44, 17:00, 17:38). Not reproduced on demand:
+  the inspector sweep re-run 4 times (40/40/60/20 selections) stayed up, and a `+seh` boot showed zero
+  Lua longjmp unwinds (`code=80000026`) across a 20-blueprint sweep, so it is not the error-flood pattern
+  of the RM server. Unattributed; the next one should be caught on a `WINEDEBUG=+seh` boot.
+- A standing vehicle does not show a per-instance edit (by design today, `live_edit_e2e` FAIL).
+- `delete_crash --arm edited` and `field_safety` need a raw-write path that no longer exists.
+- The inspector still OFFERS "Add component" on a vehicle; the ext refuses it (logged). The WebUI should
+  hide it for networked blueprints.
+- The WebUI keeps a personal override shown on the applier after an Apply sent as a bare command (the
+  inspector's own Apply clears it locally); the server has it as `{}`.
+- Lights added at runtime are built on the client (SpotLight/PointLight entities appear in the client's
+  transfer data) but whether they LIGHT anything was not looked at (no screenshot verdict taken).
+
 ## 2026-12-10: full server-realm regression on the current build (da61721c)
 
 One boot of `vu-mapeditor-server` (MP_001 ConquestLarge0, RCON harness), the bot server running alongside on its

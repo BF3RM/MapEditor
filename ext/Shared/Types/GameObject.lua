@@ -604,6 +604,39 @@ local function m_OverridePath(p_Field)
 	return s_Path
 end
 
+--- Adopt an overrides map that came from OUTSIDE the ext (a spawn's transfer data: the WebUI's
+--- Duplicate/Paste, a prefab placement, a project load), re-keyed by the canonical path the ext
+--- records under ('.object.a.b', '.object.x#add:<key>').
+---
+--- The WebUI keys its own map without the leading dot ('object.a.b'), and for an object whose
+--- transfer data the ext never refreshes in the WebUI -- a networked vehicle -- that local key is
+--- what a Duplicate sends. Adopted verbatim, the next SetOverrides recorded the same chain AGAIN
+--- under the dotted key, so the copy carried every override twice (measured 2026-12-10 in the
+--- client realm: a BMP2 with one component add duplicated into an object with both
+--- 'object.components#add:K' and '.object.components#add:K'), and every later replay/save saw two.
+---@param p_Overrides table|nil
+---@return table|nil
+function GameObject.CanonicalOverrides(p_Overrides)
+	if type(p_Overrides) ~= 'table' then
+		return p_Overrides
+	end
+
+	local s_Out = {}
+
+	for l_Key, l_Field in pairs(p_Overrides) do
+		local s_Path = type(l_Field) == 'table' and m_OverridePath(l_Field) or ''
+
+		if s_Path == '' then
+			-- Not a chain (nothing to derive a path from): keep it as it came.
+			s_Path = tostring(l_Key)
+		end
+
+		s_Out[s_Path] = l_Field
+	end
+
+	return s_Out
+end
+
 --- The blueprint LAYER's structural ops for this object's blueprint (an add/remove that was Applied
 --- to Blueprint), path -> a shallow copy of the recorded chain flagged `layer = 'blueprint'`, so
 --- SetOverride applies it like any other chain but never records it as an instance override.
@@ -642,6 +675,43 @@ end
 --- p_ForceReclone: rebuild from a fresh clone even with nothing to apply (the caller dropped this
 --- object's clone because the blueprint LAYER changed under it; see GameObjectManager:RebuildInstancesOf).
 function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
+	-- Component add/remove on a NETWORKED blueprint (a vehicle) is refused, the way a type outside
+	-- COMPONENT_ADD_ALLOWED is refused: dropped with a logged error, nothing recorded. A networked
+	-- entity cannot be built from anything produced at runtime (docs/bake-pipeline.md section 11),
+	-- so the add never reached either realm (measured 2026-12-10, client realm: BoolEntityData on a
+	-- BMP2 -> server entity count 184 -> 184, nothing on the client), while the recorded op still
+	-- travelled with the object -- and duplicating that BMP2 exited the dedicated server silently
+	-- (exit 0, no error line; tools/e2e/client_component_e2e.py --vehicle). A structural REVERT is
+	-- let through so an op recorded before this rule can still be removed.
+	if p_Overrides ~= nil and VehiclePreview ~= nil and VehiclePreview:IsNetworkedBlueprint(self) then
+		local s_Kept, s_Dropped = {}, 0
+
+		for l_Key, l_Field in pairs(p_Overrides) do
+			local s_Op = EBXManager:StructuralLeaf(l_Field)
+
+			if s_Op ~= nil and s_Op.revert ~= true then
+				s_Dropped = s_Dropped + 1
+
+				if self.overrides ~= nil then
+					self.overrides[m_OverridePath(l_Field)] = nil
+					self.overrides[l_Key] = nil
+				end
+			else
+				s_Kept[l_Key] = l_Field
+			end
+		end
+
+		if s_Dropped > 0 then
+			m_Logger:Error("Refused " .. s_Dropped .. " component add/remove on '" .. tostring(self.name) ..
+				"': a networked blueprint (vehicle) cannot build runtime components")
+			p_Overrides = s_Kept
+
+			if next(s_Kept) == nil then
+				return false, 'structural edit refused on a networked blueprint'
+			end
+		end
+	end
+
 	-- A PLACEHOLDER has no engine entities and no instantiated blueprint by design (GH #394): the
 	-- blueprint faults natively if handed to CreateEntitiesFromBlueprint, which is the whole reason
 	-- it is a marker. Record the override so it still saves and bakes, but do not try to clone or

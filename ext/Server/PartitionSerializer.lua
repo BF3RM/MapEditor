@@ -44,6 +44,8 @@ function PartitionSerializer:__init()
 	-- FIFO of outgoing responses, each { player, msgs = {...}, idx }. A list, not one slot: a
 	-- single slot meant a new request discarded whatever was still being sent.
 	self.m_SendQueue = {}
+	-- Requests received over the network, served one per Engine:Update (see OnRequestPartitionData).
+	self.m_Requests = {}
 	self:RegisterEvents()
 end
 
@@ -80,6 +82,7 @@ function PartitionSerializer:OnLevelDestroy()
 	-- entry before returning it and evicts it if the engine has torn it down. A genuinely new
 	-- level re-fires Partition:Loaded and overwrites these entries anyway.
 	self.m_SendQueue = {}
+	self.m_Requests = {}
 end
 
 --============================ Public API ============================--
@@ -1155,9 +1158,29 @@ end
 --============================ Transport (NetEvent, chunked) ============================--
 
 --- Client requested a partition. Payload is a JSON string { requestId, guid, name }.
+---
+--- The handler only QUEUES the request; the serialization runs on the next Engine:Update
+--- (_ServeRequest). Serializing here -- inside the NetEvent handler -- killed the dedicated server:
+--- select an edited (cloned) vehicle in the editor and duplicate it within a second, and the
+--- inspector's partition request (the BMP2 blueprint partition, 880 KB of JSON) was served in the
+--- same moment the duplicate's DeepClone + networked spawn ran, and the server died with "Your
+--- game has run out of memory" (wine: allocate_virtual_memory of 0x8d3a0000 bytes). Measured
+--- 2026-12-10 in the client realm (tools/e2e/duplicate_crash_e2e.py, 4/4 deaths; select+spawn
+--- 3/3): dropping the request instead survived, throttling the reply to 1 chunk a tick did not,
+--- and the SAME serialization driven from an RCON handler back to back with the same spawn
+--- survived. After this change the same sequences survived 4/4 and 1/1. It does NOT close the
+--- whole class: the identical allocation (0x8d3a0000) also ended a server_component.py run with a
+--- client joined and no partition request in flight (structural remove + clone respawn), so the
+--- request was one trigger of an engine-side failure, not its cause. Compare the RequestBoxes note
+--- in GameObjectManager:ReplicateSpatialEntities (engine reads from a NetEvent handler).
 ---@param p_Player Player
 ---@param p_RequestJson string
 function PartitionSerializer:OnRequestPartitionData(p_Player, p_RequestJson)
+	self.m_Requests[#self.m_Requests + 1] = { player = p_Player, json = p_RequestJson }
+end
+
+--- Serve one queued request (from OnEngineUpdate).
+function PartitionSerializer:_ServeRequest(p_Player, p_RequestJson)
 	local s_Ok, s_Request = pcall(function() return json.decode(p_RequestJson) end)
 
 	if not s_Ok or type(s_Request) ~= "table" then
@@ -1240,6 +1263,18 @@ function PartitionSerializer:_QueueChunked(p_Player, p_RequestId, p_Json)
 end
 
 function PartitionSerializer:OnEngineUpdate()
+	-- One request a tick: a selection fires several (one per reference the inspector renders), and
+	-- each can be a large partition.
+	local s_Request = table.remove(self.m_Requests, 1)
+
+	if s_Request ~= nil then
+		local s_Ok, s_Err = pcall(function() self:_ServeRequest(s_Request.player, s_Request.json) end)
+
+		if not s_Ok then
+			m_Logger:Error("Partition request failed: " .. tostring(s_Err))
+		end
+	end
+
 	local s_Sent = 0
 
 	-- Drain the head of the queue; when a response is fully sent, move on to the next one in the

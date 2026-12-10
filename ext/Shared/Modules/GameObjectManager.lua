@@ -358,7 +358,9 @@ function GameObjectManager:OnReinstantiatePump(p_Delta)
 end
 
 --- Apply saved overrides to load-injected objects, a few per frame.
-function GameObjectManager:OnPendingOverridesPump()
+function GameObjectManager:OnPendingOverridesPump(p_DeltaTime)
+	self.m_PumpClock = (self.m_PumpClock or 0) + (p_DeltaTime or 0.016)
+
 	local s_Queue = self.m_PendingOverrides
 
 	if s_Queue == nil or #s_Queue == 0 then
@@ -369,6 +371,24 @@ function GameObjectManager:OnPendingOverridesPump()
 	local s_Done = 0
 
 	while s_Idx <= #s_Queue and s_Done < OVERRIDES_PER_TICK do
+		-- A FRESH spawn waits ME_CONFIG.SPAWN_OVERRIDES_SETTLE seconds before its overrides are
+		-- applied (the queue is in spawn order, so the head is the oldest: stop at the first entry
+		-- not yet due). Applying them a frame after the spawn meant the entities the engine had JUST
+		-- built were torn down ~0.2 s later (SetOverrides -> clone -> debounced delete + respawn),
+		-- and in the CLIENT realm that killed the game: spawning a static that carries overrides
+		-- (a Duplicate/Paste of an edited object, a prefab placement with an edited member) took the
+		-- client process down within 1-3 spawns, while the same edit sent AFTER the spawn had
+		-- settled survived every round (measured 2026-12-10, /tmp bisect of client_prefab_e2e.py).
+		local s_Due = self.m_PendingOverridesDue and self.m_PendingOverridesDue[s_Queue[s_Idx]]
+
+		if s_Due ~= nil and s_Due > self.m_PumpClock then
+			break
+		end
+
+		if self.m_PendingOverridesDue then
+			self.m_PendingOverridesDue[s_Queue[s_Idx]] = nil
+		end
+
 		local s_GameObject = self.m_GameObjects[s_Queue[s_Idx]]
 
 		-- Skip anything deleted or already re-instantiated between queueing and now.
@@ -452,6 +472,8 @@ function GameObjectManager:RegisterVars()
 	-- in ResolveRootObject). Drained a few per frame by OnPendingOverridesPump.
 	self.m_PendingOverrides = {}
 	self.m_PendingOverridesIdx = 1
+	-- guid -> pump-clock time before which its overrides are not applied (SPAWN_OVERRIDES_SETTLE).
+	self.m_PendingOverridesDue = {}
 
 	-- Blueprints whose SHARED DataContainer has been permanently modified by Apply-to-Blueprint,
 	-- keyed by blueprint instance guid -> { partitionGuid, name }. Apply writes the stock,
@@ -940,7 +962,8 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		--
 		-- The sibling adoption for injected objects a few lines below is already guarded this way.
 		if s_PendingCustomBlueprintInfo.overrides ~= nil then
-			s_GameObject.overrides = s_PendingCustomBlueprintInfo.overrides
+			-- Re-keyed: the WebUI's keys lack the leading dot (GameObject.CanonicalOverrides).
+			s_GameObject.overrides = GameObject.CanonicalOverrides(s_PendingCustomBlueprintInfo.overrides)
 		end
 
 		-- Editor prefab membership, carried by PrefabManager placements and by project loads.
@@ -969,7 +992,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		end
 
 		if s_InjectedInfo.overrides then
-			s_GameObject.overrides = s_InjectedInfo.overrides
+			s_GameObject.overrides = GameObject.CanonicalOverrides(s_InjectedInfo.overrides)
 		end
 
 		s_GameObject.isDeleted = s_InjectedInfo.isDeleted or false
@@ -1334,6 +1357,9 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	if not s_GameObject.isCloneRespawn and (s_GameObject:HasOverrides() or
 		(s_GameObject.blueprintCtrRef ~= nil and self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid))) then
 		self.m_PendingOverrides[#self.m_PendingOverrides + 1] = tostring(s_GameObject.guid)
+		self.m_PendingOverridesDue = self.m_PendingOverridesDue or {}
+		self.m_PendingOverridesDue[tostring(s_GameObject.guid)] =
+			(self.m_PumpClock or 0) + (ME_CONFIG.SPAWN_OVERRIDES_SETTLE or 0)
 	end
 end
 
@@ -1721,6 +1747,18 @@ function GameObjectManager:OnBlueprintOverrides(p_Payload)
 	-- json.decode turns an empty Lua table into {} either way; storing it as-is is correct, since
 	-- an empty set is exactly what "everything was reverted to vanilla" looks like.
 	self.m_BlueprintOverrides[tostring(s_Data.guid)] = s_Data.overrides or {}
+
+	-- Tell the WebUI. The layer only ever reached it inside a GameObject's transfer data, i.e. on a
+	-- NEW spawn: the instance that was applied (and every other live instance) kept showing no
+	-- blueprint overrides, so an Apply looked like it emptied the panel (6469deca's open "delivery
+	-- half"; measured in the client realm by tools/e2e/blueprint_layer_e2e.py). The WebUI updates
+	-- every live instance of the blueprint from this one message (VEXT.SetBlueprintOverrides).
+	if WebUpdater ~= nil then
+		WebUpdater:AddUpdate('SetBlueprintOverrides', {
+			guid = tostring(s_Data.guid),
+			overrides = s_Data.overrides or {},
+		})
+	end
 end
 
 

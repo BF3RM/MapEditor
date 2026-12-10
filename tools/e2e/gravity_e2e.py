@@ -52,11 +52,8 @@ def heights():
     only refreshes while the native viewport draws, which a scripted session never activates. The
     first version of this probe read that stale box and reported the spawn height for everything,
     including vehicles that had long since hit the ground."""
-    cdp_eval(ADDR, """(function(){window.__probePos=null;
-      window.vext.SendEvent('ProbePositions'); return JSON.stringify({s:1});})()""")
-    time.sleep(3)
-    r = cdp_eval(ADDR, "(function(){return JSON.stringify(window.__probePos||{});})()")
-    return r if isinstance(r, dict) else {}
+    from server_positions import server_positions   # ProbePositions is gone (7df13798); ask over RCON
+    return server_positions('BMP2')
 
 
 def set_gravity(guid, value):

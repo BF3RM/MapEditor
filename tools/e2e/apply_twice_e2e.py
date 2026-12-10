@@ -30,11 +30,8 @@ MARGIN = 1.5
 
 
 def positions():
-    cdp_eval(ADDR, """(function(){window.__probePos=null;
-      window.vext.SendEvent('ProbePositions'); return JSON.stringify({s:1});})()""")
-    time.sleep(3)
-    r = cdp_eval(ADDR, "(function(){return JSON.stringify(window.__probePos||{});})()")
-    return r if isinstance(r, dict) else {}
+    from server_positions import server_positions   # ProbePositions is gone (7df13798); ask over RCON
+    return server_positions('BMP2')
 
 
 def placements():

@@ -340,6 +340,19 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		return path === '' ? own : path + '.' + own;
 	}
 
+	/** Replace the applied (blueprint-layer) set, keyed by path like the constructor builds it. */
+	public setBlueprintOverrides(overrides: { [path: string]: IEBXFieldData } | IEBXFieldData[]) {
+		if (Array.isArray(overrides)) {
+			const bpMap: { [path: string]: IEBXFieldData } = {};
+			for (const o of overrides) {
+				bpMap[this._GetPath(o, '')] = o;
+			}
+			this.blueprintOverrides = bpMap;
+		} else {
+			this.blueprintOverrides = { ...(overrides || {}) };
+		}
+	}
+
 	public setOverride(newOverride: IEBXFieldData) {
 		const path = this._GetPath(newOverride, '');
 

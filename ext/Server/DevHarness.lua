@@ -945,6 +945,34 @@ function DevHarness:RegisterCommands()
 			table.sort(s_Out, function(a, b) return a.guid < b.guid end)
 
 			return Reply({ replaced = s_Out })
+		-- Where the PHYSICS put each object whose name contains <substring> (default BMP2): the y of
+		-- its first live spatial entity, keyed by the last 6 chars of the editor guid. Vehicles are
+		-- server-simulated, so this is the honest "did it rise or fall" observable for the gravity
+		-- e2e scripts (tools/e2e/apply_twice_e2e.py positions()). It replaces the client->server
+		-- ProbePositions NetEvent round trip removed in 7df13798.
+		elseif s_What == "positions" then
+			local s_Needle = tostring(p_Args[2] or "BMP2")
+			local s_Out = {}
+
+			for l_Guid, l_Object in pairs(GameObjectManager.m_GameObjects or {}) do
+				if l_Object ~= nil and l_Object.gameEntities ~= nil and l_Object.name ~= nil and
+					string.find(tostring(l_Object.name), s_Needle, 1, true) ~= nil then
+					for _, l_GE in pairs(l_Object.gameEntities) do
+						if l_GE.entity ~= nil and l_GE.isSpatial then
+							local s_Ok, s_Y = pcall(function()
+								return SpatialEntity(l_GE.entity).transform.trans.y
+							end)
+
+							if s_Ok and s_Y ~= nil then
+								s_Out[tostring(l_Guid):sub(-6)] = math.floor(s_Y * 100) / 100
+								break
+							end
+						end
+					end
+				end
+			end
+
+			return Reply(s_Out)
 		end
 
 		return Fail("unknown probe " .. tostring(s_What))

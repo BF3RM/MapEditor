@@ -277,13 +277,23 @@ function PrefabManager:Save(p_Name, p_Guids)
 	-- The objects it was captured from ARE an instance of it from now on (member 1 is the pivot),
 	-- so Update/Revert work on them without placing a copy first.
 	local s_InstanceId = tostring(GenerateCustomGuid())
+	local s_Tags = {}
 
 	for i, l_Guid in ipairs(p_Guids) do
 		local s_GO = GameObjectManager:GetGameObject(tostring(l_Guid):upper())
 
 		if s_GO ~= nil then
 			s_GO.prefab = { name = p_Name, instanceId = s_InstanceId, member = i, version = s_Version }
+			s_Tags[#s_Tags + 1] = { guid = tostring(s_GO.guid), prefab = s_GO.prefab }
 		end
+	end
+
+	-- The tags only existed on the SERVER: the clients' GameObjects (and so the WebUI) never learned
+	-- that the source objects became an instance, so selecting them offered no Update/Revert until a
+	-- reload (measured 2026-12-10, tools/e2e/client_prefab_e2e.py). Placements carry their tag in the
+	-- spawn transfer data; the source objects get it here.
+	if #s_Tags > 0 then
+		NetEvents:BroadcastLocal('MapEditorClient:PrefabTags', s_Tags)
 	end
 
 	self:Broadcast()

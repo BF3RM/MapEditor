@@ -278,6 +278,46 @@ export default class VEXTInterface {
 		signals.projectImportFinished.emit(msg);
 	}
 
+	/**
+	 * The blueprint layer of one blueprint changed (Apply / Revert to Vanilla on any client): the
+	 * client ext forwards the server's MapEditor:BlueprintOverrides here. Every LIVE instance of
+	 * that blueprint takes the new set; before this only a new spawn's transfer data carried it,
+	 * so the applied instance showed nothing after Apply. An empty Lua table arrives as [] or {}.
+	 */
+	public SetBlueprintOverrides(payload: any) {
+		if (!payload || payload.guid === undefined) {
+			return;
+		}
+		const bpGuid = String(payload.guid).toUpperCase();
+		// [] is how an empty Lua table encodes; a map is keyed by path exactly as the transfer data is.
+		const raw = payload.overrides || {};
+		for (const gameObject of editor.gameObjects.values()) {
+			const ref = gameObject && gameObject.blueprintCtrRef;
+			if (!ref || String(ref.instanceGuid).toUpperCase() !== bpGuid) {
+				continue;
+			}
+			gameObject.setBlueprintOverrides(raw);
+		}
+	}
+
+	/** Prefab tags the server gave existing objects (the source objects of a Save). */
+	public SetPrefabTags(tags: any) {
+		const list: any[] = Array.isArray(tags) ? tags : Object.values(tags || {});
+		for (const tag of list) {
+			if (!tag || tag.guid === undefined) {
+				continue;
+			}
+			const want = String(tag.guid).toUpperCase();
+			for (const gameObject of editor.gameObjects.values()) {
+				if (gameObject && String(gameObject.guid).toUpperCase() === want) {
+					gameObject.prefab = tag.prefab;
+					break;
+				}
+			}
+		}
+		// The Prefabs window re-reads the selection's tags when the list arrives (SetPrefabs follows).
+	}
+
 	/** The ext's prefab list (MapEditorClient:ReceivePrefabs -> WebUpdater 'SetPrefabs'). */
 	public SetPrefabs(prefabs: any) {
 		signals.setPrefabs.emit(Array.isArray(prefabs) ? prefabs : Object.values(prefabs || {}));

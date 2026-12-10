@@ -44,7 +44,17 @@ def main():
     y0 = float(before[guid_a[-6:]])
     print('settled at y=%.2f' % y0, flush=True)
 
-    send('SetEBXFieldCommand', g, [chain('components.1.vehicleConfig.gravityModifier', 'Float32', -4.0)])
+    # The leaf carries oldValue, as the inspector sends it (VehiclePreview only previews a field it
+    # can put back). NOTE: this still FAILS by design on the current build -- VehiclePreview:Show
+    # gives a NETWORKED blueprint no live view at all (a standing vehicle keeps the container it
+    # was built from; writing the shared blueprint only leaks the edit onto the next spawn), and
+    # LIVE_RESPAWN was removed in 7df13798. Measured 2026-12-10 in the client realm: peak +0.00 m.
+    edit = chain('components.1.vehicleConfig.gravityModifier', 'Float32', -4.0)
+    leaf = edit
+    while isinstance(leaf.get('value'), dict):
+        leaf = leaf['value']
+    leaf['oldValue'] = 1.0
+    send('SetEBXFieldCommand', g, [edit])
 
     best = y0
 

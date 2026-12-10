@@ -223,6 +223,9 @@ export default defineComponent({
 				// The list arriving IS the acknowledgement of whatever we just asked for.
 				this.hint = '';
 			}
+			// A Save tags the selected source objects (SetPrefabTags arrives just before this list),
+			// so the selection may have just become an instance: re-read it.
+			this.onSelectionChanged();
 		},
 		onSelectionChanged() {
 			const group = window.editor.selectionGroup;
