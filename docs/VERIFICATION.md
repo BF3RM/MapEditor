@@ -8,6 +8,26 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-10: full server-realm regression on the current build (da61721c)
+
+One boot of `vu-mapeditor-server` (MP_001 ConquestLarge0, RCON harness), the bot server running alongside on its
+own ports, every scenario in sequence, the unit's invocation id unchanged from first to last (no death):
+
+| Scenario | Steps | Failed |
+|---|---|---|
+| `server_stress.py --rounds 3` (statics and vehicles: spawn, move, per-instance edit, duplicate, delete) | 53 | 0 |
+| `server_apply.py --rounds 2` (edit, Apply to Blueprint, spawn after apply, Revert) | 36 | 0 |
+| `server_component.py --rounds 2` (runtime component add/remove) | 41 | 0 |
+| `server_prefab.py` (editor prefabs) | 23 | 0 |
+| `server_apply_orig.py --rounds 6` (the sequence that crashed before the pin fix) | 84 | 0 |
+| `server_component_bake.py` (layered blueprint in the bake) | 30 | 0 |
+| `server_component_revert.py` | 20 | 0 |
+| `server_disable_guard.py` (Disable/Stop on stock logic entities) | 45 | 0 |
+| `server_topfield.py --field exitAllowed --rounds 3` (top-level vehicle field per instance) | 18 | 0 |
+
+350 steps, 0 failed; custom objects and clones back to 0 after each. Still not verified: the client realm (the VU
+client login has expired; no client e2e ran).
+
 ## 2026-12-09 (latest): the layer in the bake, on join, and Revert giving the level its objects back
 
 Three items the previous section left open, in its order. Dedicated server `vu-mapeditor-server`, one boot
