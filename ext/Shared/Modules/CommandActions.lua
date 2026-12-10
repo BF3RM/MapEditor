@@ -487,7 +487,11 @@ function CommandActions:ApplyBlueprintOverrides(p_Command, p_UpdatePass)
 	local s_CommandActionResult = {
 		sender = p_Command.sender,
 		type = CARType.SetField,
-		gameObjectTransferData = { guid = p_Command.gameObjectTransferData.guid, overrides = s_Remaining }
+		-- replaceOverrides: the WebUI REPLACES the instance's personal set with s_Remaining instead of
+		-- merging it (a merge of {} changed nothing, so an Apply sent as a bare command -- another
+		-- client's, the harness's -- left the moved value showing as a personal override).
+		gameObjectTransferData = { guid = p_Command.gameObjectTransferData.guid, overrides = s_Remaining,
+			replaceOverrides = true }
 	}
 
 	return s_CommandActionResult, CARResponseType.Success

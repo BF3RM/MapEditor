@@ -269,8 +269,23 @@ export class FrostbiteDataManager {
 	}
 
 	private onSetEBXField(commandActionResult: CommandActionResult) {
+		const gotd: any = commandActionResult.gameObjectTransferData;
+		// The ext sends either a list or a path-keyed map (an empty Lua table arrives as []).
+		const overrides: any[] = Array.isArray(gotd.overrides) ? gotd.overrides : Object.values(gotd.overrides || {});
+		// Apply to Blueprint echoes what the instance STILL carries, flagged replaceOverrides: the
+		// personal set becomes exactly that (the applied values now live on the blueprint layer).
+		if (gotd.replaceOverrides) {
+			const gameObject = editor.getGameObjectByGuid(gotd.guid);
+			if (gameObject) {
+				gameObject.overrides = {};
+				for (const override of overrides) {
+					gameObject.setOverride(override);
+				}
+			}
+			return;
+		}
 		// IEBXFieldData
-		for (const override of commandActionResult.gameObjectTransferData.overrides) {
+		for (const override of overrides) {
 			const gameObject = editor.getGameObjectByGuid(commandActionResult.gameObjectTransferData.guid);
 			if (gameObject) {
 				gameObject.setOverride(override);

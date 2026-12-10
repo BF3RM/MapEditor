@@ -950,6 +950,65 @@ function DevHarness:RegisterCommands()
 		-- server-simulated, so this is the honest "did it rise or fall" observable for the gravity
 		-- e2e scripts (tools/e2e/apply_twice_e2e.py positions()). It replaces the client->server
 		-- ProbePositions NetEvent round trip removed in 7df13798.
+		-- A full Lua garbage collection, and the heap before/after (KB). Lets a scenario make "the
+		-- clone of a deleted object has actually been freed" happen NOW instead of whenever the
+		-- incremental collector gets to it.
+		-- Has a RUNTIME clone leaked into the STOCK graph of a blueprint? Walks <blueprintName>'s shared
+		-- object.components (and their components, 3 levels) and reports every container whose guid
+		-- DataContainerExt:ShallowCopy recorded as a clone. A clone made from a container whose array
+		-- was written in place would show up here.
+		elseif s_What == "stockleak" then
+			local s_BP = BlueprintOf(p_Args[2])
+			local s_Leaks, s_Seen = {}, 0
+
+			local function Walk(p_Dc, p_Path, p_Depth)
+				if p_Dc == nil or p_Depth > 3 then
+					return
+				end
+
+				local s_Guid = tostring(p_Dc.instanceGuid):upper()
+				s_Seen = s_Seen + 1
+
+				if g_RuntimeCloneGuids ~= nil and g_RuntimeCloneGuids[s_Guid] then
+					s_Leaks[#s_Leaks + 1] = { path = p_Path, guid = s_Guid, type = p_Dc.typeInfo.name }
+				end
+
+				local s_Cast = _G[p_Dc.typeInfo.name](p_Dc)
+				local s_Components = nil
+				pcall(function() s_Components = s_Cast.components end)
+
+				if s_Components ~= nil then
+					for i = 1, #s_Components do
+						Walk(s_Components[i], p_Path .. '.components.' .. i, p_Depth + 1)
+					end
+				end
+			end
+
+			local s_Object = s_BP.object
+			Walk(s_BP, 'blueprint', 0)
+			Walk(s_Object, 'object', 0)
+
+			return Reply({ seen = s_Seen, leaks = s_Leaks })
+		-- Serialize a blueprint's STOCK partition the way the inspector's request does
+		-- (PartitionSerializer:SerializePartition), optionally json.encode it, and report sizes only.
+		-- `serpart <blueprintName> [json]`. For bisecting the heap corruption of 2026-12-10.
+		elseif s_What == "serpart" then
+			local s_BP = BlueprintOf(p_Args[2])
+			local s_Part = PartitionSerializer:SerializePartition(tostring(s_BP.partitionGuid), tostring(p_Args[2]))
+			local s_Bytes = nil
+
+			if p_Args[3] == "json" and s_Part ~= nil then
+				s_Bytes = #json.encode(s_Part)
+			end
+
+			return Reply({ instances = s_Part ~= nil and #s_Part["$instances"] or -1, bytes = s_Bytes })
+		-- `bigreply <n>`: an RCON reply carrying n characters (bisects the RCON transport itself).
+		elseif s_What == "bigreply" then
+			return { "OK", string.rep("x", tonumber(p_Args[2]) or 3000) }
+		elseif s_What == "gc" then
+			local s_Before = collectgarbage("count")
+			collectgarbage("collect")
+			return Reply({ beforeKb = math.floor(s_Before), afterKb = math.floor(collectgarbage("count")) })
 		elseif s_What == "positions" then
 			local s_Needle = tostring(p_Args[2] or "BMP2")
 			local s_Out = {}

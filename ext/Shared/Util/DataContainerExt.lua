@@ -73,6 +73,13 @@ function DataContainerExt:ShallowCopy(p_Instance, p_Guid)
 
 	local s_Clone = p_Instance:Clone(p_Guid)
 
+	-- Remember that this guid is a RUNTIME clone. "No partition guid" cannot tell (VEXT reports the
+	-- zero guid for any container reached through another one, stock or not), and the overlay
+	-- serializer, trusting it, walked a BMP2 clone's whole stock graph down into SoundGraphData --
+	-- a type whose field reads kill the server (PartitionSerializer:_IsRuntimeDc).
+	g_RuntimeCloneGuids = g_RuntimeCloneGuids or {}
+	pcall(function() g_RuntimeCloneGuids[tostring(s_Clone.instanceGuid):upper()] = true end)
+
 	local s_CastedClone = _G[s_Clone.typeInfo.name](s_Clone)
 
 	if s_CastedClone ~= nil and s_CastedClone.typeInfo.name ~= s_Clone.typeInfo.name then

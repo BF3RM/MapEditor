@@ -8,6 +8,143 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-10 (evening): the two unexplained server deaths, the UI gaps, runtime lights
+
+### 1. The deaths: one cause found and removed from two paths; a residual rate remains
+
+The client-realm section below left two deaths unexplained: an allocation of 0x8d3a0000 bytes ("Your game
+has run out of memory", exit 8) and silent exits with code 0.
+
+**Making it reproducible.** `tools/e2e/soak_e2e.py` (new) loops the traffic that came before them --
+inspector selections, an edited BMP2 selected, duplicated and deleted, a component add/revert on a static,
+a prefab placement -- with a timestamped line per action. With the client joined, the build of the
+afternoon died in cycle 1-5, every run.
+
+**Finding the caller.** I attached `winedbg --gdb` to the mapeditor server only (the bot server shares the
+prefix and was not touched). gdb Python breakpoints, which never stop the process:
+- `NtAllocateVirtualMemory`, firing only for requests over 1 GiB;
+- `NtTerminateProcess`.
+
+Each dumps registers, the module-resolved native stack and the Lua stack. The Lua stack comes from a
+walker over the Lua 5.4.2 `lua_State`/`CallInfo` of VU's lua.dll (source:line and string locals). The
+scripts live outside this repo; this paragraph is the recipe.
+- The 2.3 GB request is a Lua allocation of 0x8d39bd12 bytes: lua.dll -> veniceext -> vu-core -> vu.com's
+  heap. It comes from `DataContainerExt.lua:223` (reading an array field of a fresh VehicleBlueprint clone)
+  in `GameObject:SetOverrides`, i.e. an array length read out of corrupted memory. That is a symptom.
+- Without any client: serialize the stock Vehicles/BMP2/BMP2 partition, run a full Lua GC
+  (`mapeditor.probe gc`, new), repeat. The server dies at round 1-3 in every run, with either signature.
+  `ME_CONFIG.DEV_SER_TRACE` (new: one log line before each serializer field read) puts the last read on
+  component `transform` fields.
+
+**The cause, by elimination.** Same loop on one boot each, `mapeditor.probe serpart` (new), 20 rounds:
+
+| Variant | Result |
+|---|---|
+| LinearTransform fields NOT read | 20/20 alive (also with json.encode: 20/20) |
+| LinearTransform fields read (`ME_CONFIG.SERIALIZE_TRANSFORMS = true`) | dead at round 1 |
+| read the field, touch nothing else | dead at round 1 |
+| read it and keep the wrapper alive forever | 8/8 once, then dead at round 1 (with deletes) |
+
+**Reading a LinearTransform value from Lua corrupts the server's native heap.** This is a VEXT binding
+issue. The damage surfaces at whatever next touches the heap: a DeepCopy, a spawn, an exit. That is why
+the deaths moved around. The PartitionSerializer queue added this afternoon only changed their timing; its
+comment is corrected.
+
+**Changes.**
+- `PartitionSerializer:_SerializeFields` no longer reads LinearTransform fields (or arrays of them). They
+  are sent as `$unread`, and the WebUI shows "not read" instead of failing the partition (`Field.parseValue`,
+  `Property.vue`). `_ValuesDiffer` skips them too, so a transform edit on a component is not seen as dirty
+  by the overlay. `ME_CONFIG.SERIALIZE_TRANSFORMS = true` re-enables the read for measurement;
+  `DEV_SER_SKIP_TYPES` adds more types to the skip list for bisecting.
+- `GameObjectManager:ReplicateSpatialEntities` no longer re-measures a selected object's live entities
+  (`LIVE_BOX_MEASURE = false`). That re-measure read `transform`/`aabbTransform` several times a second
+  while a vehicle was selected. Outlines now use the box captured at spawn.
+- The overlay serializer (project save, `mapeditor.serialize` of an edited object) walked an edited
+  BMP2's entire stock graph, down into SoundGraphData. `_IsRuntimeDc` treated a zero partition guid as
+  "runtime", but VEXT reports that for every container reached through another one. It now decides by
+  identity: `DataContainerExt:ShallowCopy` records clone guids, plus EBXManager's added components; sound
+  and voice types are never read. The overlay of a BMP2 gravity edit is now 4 instances. Edit + serialize
+  the clone + delete + GC: dead at round 0-5 before, 10/10 rounds after.
+
+**Soak results after the changes (one run each, so the numbers are indicative only):**
+
+| Arms (`--arms`) | Before | After |
+|---|---|---|
+| all four | died in cycle 1-5 (many runs) | died in cycle 8 (exit 0) |
+| inspect only | -- | died in cycle 131 (about 520 selections, OOM) |
+| comp,prefab | -- | 12 min, 41 cycles, alive |
+| vehdup only | died in cycle 6 (exit 0, before `LIVE_BOX_MEASURE`) | died in cycle 16 (exit 0) |
+
+Server only, no client:
+- edit + duplicate + delete of a BMP2: 12 rounds alive;
+- 24 vehicle spawn/deletes: alive;
+- stock serialize after 3 vehicle deletes: 8/8 alive.
+
+**Still open: a residual death rate in the client realm**, highest with an edited vehicle selected. The
+full suite below also lost the server once (exit 0, during `server_component` after about 16 minutes of
+mixed traffic on one boot). Candidates, unmeasured:
+- the other math types the serializer still reads (Vec2/3/4: `DEV_SER_SKIP_TYPES=Vec2,Vec3,Vec4` is
+  the next A/B);
+- the LinearTransform reads on live entities that remain in the create hook (`SpatialEntity.transform`,
+  `aabbTransform` for every spawned entity) and in `NativeViewport` on the client.
+
+### 2. UI gaps
+
+- **No component add/remove on a vehicle.** `ArrayProperty.networked` (from the inspected partition's
+  primary type, or the selection's blueprint) hides the Add and Remove buttons and says why.
+  `client_component_e2e.py --vehicle` now checks this in the rendered inspector: the static offers
+  Add (`addBtn: true`), the BMP2 does not (`networked: true, addBtn: false`). 48/48.
+- **After an Apply sent as a bare command, the WebUI shows the applied state.** Two defects:
+  - `GameObjectTransferData` dropped the `replaceOverrides` flag that Apply's echo carries, so the
+    WebUI merged an empty set;
+  - for a vehicle no echo reached the WebUI at all, because the client's own Apply has nothing to apply.
+
+  The server now broadcasts `MapEditor:InstanceOverrides` (the applier's remaining set) after every
+  Apply. The client adopts it and the WebUI replaces the personal set. `blueprint_layer_e2e.py` now also
+  asserts `personal == 0` on the applier: it FAILED on the build without these two fixes (personal 1)
+  -- result after them in the table below.
+
+### 3. Runtime lights: not verified visually
+
+`tools/e2e/light_shot_e2e.py` (new) adds a saturated PointLight/SpotLight to a framed pallet and compares
+screenshots. The client did build the entities (`PointLightEntity` / `SpotLightEntity` in its entity list).
+But the screenshots show BF3's native DEPLOY screen covering the world. The harness enters the editor
+without spawning a soldier, and the deploy screen is native UI that CDP cannot click. The colour deltas
+(0.9 / -0.2) therefore measure nothing. Whether a runtime light lights anything is still unknown. It needs
+a deployed soldier (by hand, or a server-side spawn the harness does not have yet).
+
+### 4. Full suites on the final build
+
+Two runs on the final build: a full sequence on one boot (21:01-21:23), then a fresh boot for the gravity
+family and the scripts touched by the last fixes (21:26-21:34).
+
+| Script | Result |
+|---|---|
+| `mapeditor_e2e.py` | 8/8 (twice) |
+| `client_component_e2e.py --vehicle` | 48/48 (incl. the two inspector checks); the re-run lost the CLIENT at "remove a stock component" on the static (27 steps, 2 failed) -- that step had passed 4 times before |
+| `blueprint_layer_e2e.py` | FAIL before the InstanceOverrides/flag fix (personal 1), PASS after (personal 0, layer on both) |
+| `client_prefab_e2e.py` | 32/32 |
+| `duplicate_crash_e2e.py` | SURVIVED (BMP2 count 3 -> 4) |
+| `hierarchy`, `reference_edit`, `bulk_edit` (40/40), `inspector_order` | PASS |
+| `inspector_chips` | PASS (4/5 chips resolved, one expands) |
+| `inspector_sweep` | 40/40, no drops, no errors |
+| `delete_crash --arm clean` | SURVIVED |
+| `no_leak`, `gravity`, `apply_twice`, `apply_from_new` | PASS on a fresh boot. FAIL / SETUP when run after `blueprint_layer` in the same session: that script applies gravity -4 to the BMP2 blueprint and leaves it applied, so later spawns rise. A test-order dependency, not a product failure |
+| `apply_sweep` | 10/10 |
+| `live_edit` | FAIL, by design (no live view for vehicles) |
+| `server_stress --rounds 2` | 36/36 |
+| `server_component --rounds 2` | 41/41 on the fresh boot. On the long boot the SERVER DIED during it (exit 0) after about 16 minutes of mixed client traffic -- the residual death above |
+| `server_prefab` 23/23, `server_apply` 19/19, `server_component_revert` 20/20, `server_vehicle_duplicate --arm layer --same-spot` 11/11, `server_clone_gc --rounds 6 --serialize` 36/36 | PASS |
+
+The exit-0 deaths do leave minidumps in the shared prefix (`AppData/Local/VeniceUnleashed/dumps`, one per
+server death today, 20:18 / 20:28 / 20:52 / 21:17). Exception records:
+- execute access violations at addresses that are ASCII text (0x32313039 "9012", 0x61656c63 "clea",
+  0x65646e69 "inde");
+- twice at `veniceext.dll+0x78182b0` (execute, i.e. a corrupted function pointer).
+
+These are corrupted function pointers, overwritten with string bytes -- the same heap corruption, seen
+from the other end.
+
 ## 2026-12-10: client realm -- the real game client, end to end
 
 First measurement of the client realm on this branch (the VU login had expired; it is signed in again and the

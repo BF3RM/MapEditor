@@ -116,6 +116,25 @@ def new_guids_since_dup(name=None):
     return r.get("g", []) if isinstance(r, dict) else []
 
 
+def inspector_component_arrays(guid, wait=8.0):
+    """Select `guid` and report every rendered ArrayProperty on a `components` array in the inspector:
+    whether it treats the object as NETWORKED (offers no add/remove) and whether an Add button exists."""
+    cdp_eval(ADDR, """(function(){var e=window.editor,v=e.gameObjects.values();
+      for(var i=0;i<v.length;i++){if(v[i]&&v[i].guid.toString().toUpperCase()===%s){
+        e.editorCore.select(v[i].guid,false,false,false);break;}}
+      return JSON.stringify({s:1});})()""" % json.dumps(guid.upper()))
+    time.sleep(wait)
+    r = cdp_eval(ADDR, """(function(){var out=[];
+      function walk(vm,d){ if(!vm||d>60) return;
+        if(vm.$options&&vm.$options.name==='ArrayProperty'&&vm.isComponentArray){
+          out.push({networked:!!vm.networked, addBtn:!!(vm.$el&&vm.$el.querySelector&&vm.$el.querySelector('.comp-add-btn'))});}
+        (vm.$children||[]).forEach(function(c){walk(c,d+1);}); }
+      var roots=document.querySelectorAll('*'); var seen=0;
+      for(var i=0;i<roots.length&&seen<1;i++){ if(roots[i].__vue__ && !roots[i].parentElement.__vue__){ walk(roots[i].__vue__.$root,0); seen++; } }
+      return JSON.stringify({arrays:out});})()""", timeout=30)
+    return (r or {}).get("arrays", []) if isinstance(r, dict) else []
+
+
 def has_key(o, needle):
     return any(needle.upper() in k.upper() for k in (o.get("overrides") or []))
 
@@ -153,6 +172,10 @@ def component_arm(run, bp, label, origin_dx, n0, with_lights=True, with_dup=True
     base_c, base_s = o.get("entities"), so.get("entities")
     if not run.both("%s alive after spawn" % label):
         return n, made, False
+    if not networked:
+        arrays = inspector_component_arrays(a)
+        rep.step("%s inspector offers Add component on a static" % label,
+                 bool(arrays) and any(not x.get("networked") for x in arrays), "component arrays rendered=%s" % arrays)
 
     # 1. BoolEntityData: realm ClientAndServer by default -> both realms build it
     k_bool = fresh_guid(n); n += 1
@@ -166,6 +189,10 @@ def component_arm(run, bp, label, origin_dx, n0, with_lights=True, with_dup=True
                  not any("#add:" + k_bool in k for k in (so.get("overrides") or [])), "server overrides=%s" % so.get("overrides"))
         if not run.both("%s alive after the refused add" % label):
             return n, made, False
+        arrays = inspector_component_arrays(a)
+        rep.step("%s inspector offers no Add/Remove component on the vehicle" % label,
+                 bool(arrays) and all(x.get("networked") and not x.get("addBtn") for x in arrays),
+                 "component arrays rendered=%s" % arrays)
         if with_dup:
             duplicate(a)
             time.sleep(6)

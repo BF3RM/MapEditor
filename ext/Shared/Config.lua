@@ -66,6 +66,15 @@ ME_CONFIG = {
 	-- prefab placement with an edited member). 0 restores the old immediate behaviour.
 	SPAWN_OVERRIDES_SETTLE = 1.0,
 
+	-- Let the partition serializer (the inspector, the overlay save) read LinearTransform FIELDS of
+	-- DataContainers. false: they are emitted unread. Reading them corrupts the server's native heap
+	-- (measured 2026-12-10, PartitionSerializer:_SerializeFields); true only to re-measure.
+	SERIALIZE_TRANSFORMS = false,
+	-- Re-measure a selected editor-spawned object's live entities for its outline
+	-- (GameObjectManager:ReplicateSpatialEntities). Off: the box captured at spawn is used. The
+	-- re-measure reads LinearTransforms off live entities several times a second (see above).
+	LIVE_BOX_MEASURE = false,
+
 	-- What GameObject:Destroy does with an entity built from a runtime-added component:
 	--   'leave'   (default, measured) nothing -- it sits in the root entity's `components`, and the
 	--             ROOT entity's teardown frees it (the engine's live list drops it). Touching it

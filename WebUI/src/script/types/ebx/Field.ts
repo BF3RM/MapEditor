@@ -57,6 +57,10 @@ function parseValue(json: EBX.JSON.Field<any>): any {
 				})
 			);
 		}
+	} else if ((json as any).$unread === true) {
+		// The server deliberately did not read this field (PartitionSerializer: a LinearTransform read
+		// off a DataContainer corrupts the server's heap). No value, not a broken partition.
+		return null;
 	} else if (customDeserializers[json.$type]) {
 		return customDeserializers[json.$type](json.$value);
 	} else if (json.$ref) {

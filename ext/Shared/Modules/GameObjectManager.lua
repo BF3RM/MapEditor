@@ -50,6 +50,7 @@ function GameObjectManager:RegisterEvents()
 	if SharedUtils:IsClientModule() then
 		NetEvents:Subscribe('MapEditor:ReplicatedEntities', self, self.OnReplicatedEntities)
 		NetEvents:Subscribe('MapEditor:BlueprintOverrides', self, self.OnBlueprintOverrides)
+		NetEvents:Subscribe('MapEditor:InstanceOverrides', self, self.OnInstanceOverrides)
 	end
 
 	Events:Subscribe("Shared:StoreTimeStamps", self, self.StoreTimeStamps)
@@ -1627,8 +1628,15 @@ function GameObjectManager:ReplicateSpatialEntities(p_GameObject, p_Player)
 			-- that -- a native fault is not a Lua error, as deleting vehicle entities established
 			-- earlier on this branch. So for anything we did not spawn, trust what was captured
 			-- at create time and touch nothing live.
-			local s_MayMeasure = p_GameObject.origin == GameObjectOriginType.Custom or
-				p_GameObject.origin == GameObjectOriginType.CustomChild
+			-- And since 2026-12-10 not even for objects we spawned, unless ME_CONFIG.LIVE_BOX_MEASURE:
+			-- this reads LinearTransform properties (transform, aabbTransform) off a live entity a
+			-- few times a second while a vehicle is selected, and reading LinearTransforms from Lua
+			-- is what corrupted the server's heap (PartitionSerializer: m_IsUnreadableType). With the
+			-- serializer fixed, a soak that only spawned, edited, SELECTED and duplicated a BMP2 still
+			-- died by cycle 6, while the same traffic without the selection lived 41 cycles.
+			local s_MayMeasure = ME_CONFIG.LIVE_BOX_MEASURE == true and
+				(p_GameObject.origin == GameObjectOriginType.Custom or
+				p_GameObject.origin == GameObjectOriginType.CustomChild)
 
 			local s_Alive = false
 
@@ -1761,6 +1769,30 @@ function GameObjectManager:OnBlueprintOverrides(p_Payload)
 	end
 end
 
+
+---Client: the server's word on what an instance carries of its own after an Apply. Adopted on this
+---realm's GameObject and pushed to the WebUI, which REPLACES the instance's personal set with it.
+function GameObjectManager:OnInstanceOverrides(p_Payload)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Payload) end)
+
+	if not s_Ok or type(s_Data) ~= 'table' or s_Data.guid == nil then
+		return
+	end
+
+	local s_GameObject = self:GetGameObject(tostring(s_Data.guid))
+
+	if s_GameObject ~= nil then
+		s_GameObject.overrides = GameObject.CanonicalOverrides(s_Data.overrides or {})
+	end
+
+	if WebUpdater ~= nil then
+		WebUpdater:AddUpdate('HandleResponse', { {
+			type = CARType.SetField,
+			gameObjectTransferData = { guid = tostring(s_Data.guid), overrides = s_Data.overrides or {},
+				replaceOverrides = true },
+		} })
+	end
+end
 
 ---The blueprint-layer overrides for a blueprint: applied, shared by every instance, revertible.
 function GameObjectManager:GetBlueprintOverrides(p_BlueprintGuid)
@@ -2983,6 +3015,21 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 	end
 
 	VehiclePreview:Resume()
+
+	-- Tell every client what the APPLIER now carries of its own. The command's echo (a SetField
+	-- result flagged replaceOverrides) reaches a WebUI only through the realm that ran the command
+	-- locally -- and for a networked object (a vehicle) the client's own Apply has nothing to apply,
+	-- so no echo came and the WebUI kept showing the moved value as a personal override (measured
+	-- 2026-12-10, blueprint_layer_e2e.py: personal 1 after Apply while the server held {}).
+	if not SharedUtils:IsClientModule() then
+		local s_Applier = self:GetGameObject(p_Guid)
+
+		NetEvents:Broadcast('MapEditor:InstanceOverrides', json.encode({
+			guid = tostring(p_Guid),
+			overrides = s_Applier ~= nil and s_Applier.overrides or {},
+		}))
+	end
+
 	return true
 end
 

@@ -231,6 +231,21 @@ export default Vue.extend({
 					case 'Vec4':
 						return Vec4Control;
 					case 'LinearTransform':
+						// null = the server left it unread on purpose (see Field.parseValue, $unread).
+						if (this.field.value == null) {
+							return {
+								render(h: any) {
+									return h(
+										'span',
+										{
+											class: 'unread-field',
+											attrs: { title: 'Not read: reading transforms off EBX crashes the server' }
+										},
+										'not read'
+									);
+								}
+							};
+						}
 						return LinearTransformControl;
 					case 'Boolean':
 						return BoolControl;

@@ -19,7 +19,7 @@
 					     applies on this instance's clone). A removed element stays listed, struck
 					     through, until the ext echoes the rebuilt object; Revert lives in Overrides. -->
 					<button
-						v-if="isComponentArray && !isRemoved(value)"
+						v-if="isComponentArray && !networked && !isRemoved(value)"
 						class="comp-remove"
 						title="Remove this component from this instance (recorded as an override; revert from the Overrides panel)"
 						@click.stop="onRemoveComponent(value)"
@@ -46,7 +46,16 @@
 				</div>
 			</div>
 			<div v-if="isComponentArray" class="comp-add">
-				<template v-if="allowedTypes.length > 0 || unrestricted">
+				<!-- A vehicle (networked blueprint) cannot build a runtime component on either realm, and
+				     the ext refuses the op (GameObject:SetOverrides) -- so offer nothing to click. -->
+				<span
+					v-if="networked"
+					class="comp-add-none comp-add-networked"
+					title="A networked blueprint (vehicle) cannot build or drop components at runtime; the realms refuse the edit"
+				>
+					Components cannot be added or removed on a vehicle
+				</span>
+				<template v-else-if="allowedTypes.length > 0 || unrestricted">
 					<!-- Gameface port: no native <select>; the allowlisted types are chips, like variations. -->
 					<div v-if="!unrestricted" class="comp-add-types">
 						<span
@@ -141,6 +150,21 @@ export default Vue.extend({
 		runtimeOps(): IStructuralNode[] {
 			const ops = this.overrides && (this.overrides as any).__ops;
 			return Array.isArray(ops) ? ops : [];
+		},
+		/**
+		 * Is this array on a NETWORKED blueprint (a vehicle)? The partition being inspected is the
+		 * blueprint's, so its primary instance names the type; the selected object's blueprint ref
+		 * is the fallback while the partition is still loading.
+		 */
+		networked(): boolean {
+			const p: any = this.partition;
+			const primary = p && p.primaryInstance;
+			if (primary && primary.typeName) {
+				return primary.typeName === 'VehicleBlueprint';
+			}
+			const e: any = (window as any).editor;
+			const sel = e && e.selectionGroup ? e.selectionGroup.selectedGameObjects : [];
+			return sel.some((go: any) => go && go.blueprintCtrRef && go.blueprintCtrRef.typeName === 'VehicleBlueprint');
 		},
 		runtimeAdds(): IStructuralNode[] {
 			return this.runtimeOps.filter((op: IStructuralNode) => op.op === 'add');

@@ -36,6 +36,8 @@ export class GameObjectTransferData {
 	public isPlaceholder: boolean;
 	/** Editor prefab membership (ext PrefabManager): which prefab, which placed instance, which member. */
 	public prefab?: IPrefabTag;
+	/** A SetField result that REPLACES the instance's personal overrides (Apply's echo). */
+	public replaceOverrides?: boolean;
 
 	constructor(args: any = {}) {
 		if (Object.keys(args).length !== 0 && args.guid === undefined) {
@@ -59,6 +61,9 @@ export class GameObjectTransferData {
 		this.realm = args.realm;
 		this.isPlaceholder = args.isPlaceholder === true;
 		this.prefab = args.prefab && typeof args.prefab === 'object' ? (args.prefab as IPrefabTag) : undefined;
+		// Without this the flag the ext sets on Apply's echo was dropped right here, so the WebUI
+		// merged an empty set and the moved value stayed listed as a personal override.
+		this.replaceOverrides = args.replaceOverrides === true;
 	}
 
 	public static FromTable(table: any) {

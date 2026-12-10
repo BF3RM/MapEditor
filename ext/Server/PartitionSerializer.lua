@@ -37,6 +37,27 @@ local CHUNK_SIZE = 8000
 -- Chunk-messages flushed per Engine:Update tick, so a big partition never hitches the server.
 local MSGS_PER_TICK = 10
 
+-- Reading a LinearTransform FIELD off a DataContainer corrupts the native heap (see
+-- m_IsUnreadableType). Such fields are emitted unread unless ME_CONFIG.SERIALIZE_TRANSFORMS is true.
+local function m_IsUnreadableType(p_TypeName)
+	if p_TypeName == "LinearTransform" and ME_CONFIG.SERIALIZE_TRANSFORMS ~= true then
+		return true
+	end
+
+	-- Dev: further types to leave unread, comma-separated (bisecting the same heap corruption).
+	local s_Extra = ME_CONFIG.DEV_SER_SKIP_TYPES
+
+	return type(s_Extra) == 'string' and string.find(',' .. s_Extra .. ',', ',' .. tostring(p_TypeName) .. ',', 1, true) ~= nil
+end
+
+-- ME_CONFIG.DEV_SER_TRACE: one log line BEFORE each native field read of the serializer, so a native
+-- death names the type and field it followed (the server log flushes per line).
+local function m_Trace(p_Where, p_Type, p_Field)
+	if ME_CONFIG.DEV_SER_TRACE == true then
+		print('[SER-TRACE] ' .. p_Where .. ' ' .. tostring(p_Type) .. '.' .. tostring(p_Field))
+	end
+end
+
 function PartitionSerializer:__init()
 	m_Logger:Write("Initializing PartitionSerializer")
 	-- partitionGuidLower -> DatabasePartition (the live engine object)
@@ -148,16 +169,33 @@ function PartitionSerializer:_IsRuntimeDc(p_Dc)
 		return false
 	end
 
-	local s_PartitionGuid = nil
-	pcall(function() s_PartitionGuid = p_Dc.partitionGuid end)
+	-- By identity, not by partition guid. VEXT reports the zero guid for EVERY container reached
+	-- through another container, stock ones included, so the old test ("no partition guid ->
+	-- runtime") made the overlay of a BMP2 clone descend through the vehicle's entire stock graph
+	-- -- track wheels, unlocks, and down into SoundGraphData, whose field reads exit the dedicated
+	-- server silently (measured 2026-12-10, tools/e2e/server/server_clone_gc.py --serialize with
+	-- ME_CONFIG.DEV_SER_TRACE: the last line before each death was a sound/unlock container deep in
+	-- the stock graph). A container is runtime when the editor made it: a clone
+	-- (DataContainerExt:ShallowCopy records it) or an added component (EBXManager).
+	local s_Guid = nil
+	pcall(function() s_Guid = tostring(p_Dc.instanceGuid):upper() end)
 
-	if s_PartitionGuid == nil then
+	if s_Guid == nil then
+		return false
+	end
+
+	if g_RuntimeCloneGuids ~= nil and g_RuntimeCloneGuids[s_Guid] then
 		return true
 	end
 
-	local s_Str = tostring(s_PartitionGuid)
+	return EBXManager ~= nil and EBXManager:IsRuntimeGuid(s_Guid)
+end
 
-	return s_Str == "" or s_Str == ZERO_GUID
+--- Container types whose field reads are known to kill the realm. Never read into them; the
+--- same guard _SerializeFields and DataContainerExt already apply.
+local function m_UnsafeType(p_TypeName)
+	local s_Lower = tostring(p_TypeName):lower()
+	return string.match(s_Lower, "voice") ~= nil or string.match(s_Lower, "sound") ~= nil
 end
 
 --- Collect every runtime DataContainer reachable from p_Root (inclusive), following only fields
@@ -496,7 +534,7 @@ function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 	local s_TypeInfo = nil
 	pcall(function() s_TypeInfo = p_Clone.typeInfo end)
 
-	if s_TypeInfo == nil or p_Original == nil then
+	if s_TypeInfo == nil or p_Original == nil or m_UnsafeType(s_TypeInfo.name) then
 		return s_Children, s_StructuralChange
 	end
 
@@ -511,6 +549,7 @@ function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 
 		local s_Name = firstToLower(l_Field.name)
 		local s_CloneVal, s_OrigVal
+		m_Trace('pair', s_TypeInfo.name, s_Name)
 
 		local s_Ok = pcall(function()
 			s_CloneVal = s_CloneCast[s_Name]
@@ -634,6 +673,10 @@ function PartitionSerializer:_ValuesDiffer(p_Clone, p_Original)
 		return true
 	end
 
+	if m_UnsafeType(s_TypeInfo.name) then
+		return false
+	end
+
 	local s_CloneCast, s_OrigCast = p_Clone, p_Original
 	pcall(function() s_CloneCast = _G[s_TypeInfo.name](p_Clone) end)
 	pcall(function() s_OrigCast = _G[s_TypeInfo.name](p_Original) end)
@@ -643,13 +686,16 @@ function PartitionSerializer:_ValuesDiffer(p_Clone, p_Original)
 			goto continue
 		end
 
-		-- Skip anything that is (or contains) a container reference.
-		if not (l_Field.typeInfo.enum or isPrintable(l_Field.typeInfo.name)) then
+		-- Skip anything that is (or contains) a container reference, and the fields reading would
+		-- corrupt the heap (m_IsUnreadableType: a transform edit on a component is therefore not seen
+		-- as a difference here).
+		if not (l_Field.typeInfo.enum or isPrintable(l_Field.typeInfo.name)) or m_IsUnreadableType(l_Field.typeInfo.name) then
 			goto continue
 		end
 
 		local s_Name = firstToLower(l_Field.name)
 		local s_A, s_B
+		m_Trace('diff', s_TypeInfo.name, s_Name)
 
 		pcall(function() s_A = self:_EncodeField(l_Field.typeInfo, s_CloneCast[s_Name], 0) end)
 		pcall(function() s_B = self:_EncodeField(l_Field.typeInfo, s_OrigCast[s_Name], 0) end)
@@ -799,6 +845,25 @@ function PartitionSerializer:_SerializeFields(p_Casted, p_TypeInfo, p_Depth)
 		end
 
 		local s_MemberName = firstToLower(l_Field.name)
+		m_Trace('field', p_TypeInfo.name, s_MemberName)
+
+		-- NOT READ: a LinearTransform field (or an array of them). Measured 2026-12-10 on the dedicated
+		-- server with no client: serialize the stock Vehicles/BMP2/BMP2 partition, full Lua GC,
+		-- repeat -> dead within 1-3 rounds, every run (4 runs, with and without vehicle deletes in
+		-- between): "Your game has run out of memory" (one allocation of 0x8d3a0000 bytes, a size
+		-- read from garbage) or a silent exit 0 -- the two unexplained deaths of the client-realm
+		-- runs, where the inspector's partition requests did this read and the damage surfaced later
+		-- at whatever touched the heap next (DataContainerExt:DeepCopy, a spawn). Skipping these
+		-- fields: 8/8 rounds alive, twice (with and without the deletes). Reading the field and
+		-- touching nothing else died on round 1, so it is the read itself; keeping the wrapper alive
+		-- did not reliably help. The inspector shows such a field as unreadable.
+		if m_IsUnreadableType(l_Field.typeInfo.name) or
+			(l_Field.typeInfo.array and l_Field.typeInfo.elementType ~= nil and
+			m_IsUnreadableType(l_Field.typeInfo.elementType.name)) then
+			s_Fields[l_Field.name] = { ["$type"] = l_Field.typeInfo.name, ["$ref"] = true, ["$unread"] = true }
+			goto continue
+		end
+
 
 		local s_Ok, s_Value = pcall(function() return p_Casted[s_MemberName] end)
 		if not s_Ok then
@@ -1160,19 +1225,15 @@ end
 --- Client requested a partition. Payload is a JSON string { requestId, guid, name }.
 ---
 --- The handler only QUEUES the request; the serialization runs on the next Engine:Update
---- (_ServeRequest). Serializing here -- inside the NetEvent handler -- killed the dedicated server:
---- select an edited (cloned) vehicle in the editor and duplicate it within a second, and the
---- inspector's partition request (the BMP2 blueprint partition, 880 KB of JSON) was served in the
---- same moment the duplicate's DeepClone + networked spawn ran, and the server died with "Your
---- game has run out of memory" (wine: allocate_virtual_memory of 0x8d3a0000 bytes). Measured
---- 2026-12-10 in the client realm (tools/e2e/duplicate_crash_e2e.py, 4/4 deaths; select+spawn
---- 3/3): dropping the request instead survived, throttling the reply to 1 chunk a tick did not,
---- and the SAME serialization driven from an RCON handler back to back with the same spawn
---- survived. After this change the same sequences survived 4/4 and 1/1. It does NOT close the
---- whole class: the identical allocation (0x8d3a0000) also ended a server_component.py run with a
---- client joined and no partition request in flight (structural remove + clone respawn), so the
---- request was one trigger of an engine-side failure, not its cause. Compare the RequestBoxes note
---- in GameObjectManager:ReplicateSpatialEntities (engine reads from a NetEvent handler).
+--- (_ServeRequest), one request a tick, outside the network callback.
+---
+--- History, corrected: this was introduced as THE fix for "duplicate an edited vehicle -> the server
+--- runs out of memory" (it moved the request away from the duplicate's spawn and 4/4 runs survived).
+--- The real cause was found later the same day: reading a LinearTransform field off a
+--- DataContainer corrupts the native heap (see m_IsUnreadableType in _SerializeFields), and
+--- the corruption surfaced at whatever touched the heap next. Moving the request changed only WHEN
+--- that happened. The queue is kept because it is harmless and keeps engine reads out of a network
+--- callback.
 ---@param p_Player Player
 ---@param p_RequestJson string
 function PartitionSerializer:OnRequestPartitionData(p_Player, p_RequestJson)

@@ -67,12 +67,17 @@ def main():
 
     ok_edited = bool(edited) and edited[0]['blueprint'] > 0
     ok_fresh = bool(fresh) and fresh[0]['blueprint'] > 0
+    # Apply MOVES the value: the applier must not keep showing it as its own override (the apply
+    # here is a bare command, like another client's or the harness's -- the inspector's own Apply
+    # button clears it locally and would hide the bug).
+    ok_moved = bool(edited) and edited[0]['personal'] == 0
 
     print()
     print('applied-to instance shows the blueprint layer : %s' % ok_edited)
+    print('applied-to instance has no personal override  : %s' % ok_moved)
     print('fresh instance inherits the blueprint layer   : %s' % ok_fresh)
 
-    if ok_edited and ok_fresh:
+    if ok_edited and ok_fresh and ok_moved:
         print('\nPASS: the applied value stays visible as a blueprint override')
         return 0
 
