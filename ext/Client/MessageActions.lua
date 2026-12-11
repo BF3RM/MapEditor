@@ -32,6 +32,56 @@ function MessageActions:RegisterVars()
 	self.UpdatePrefabMessage = self.UpdatePrefab
 	self.RevertPrefabMessage = self.RevertPrefab
 	self.DeletePrefabMessage = self.DeletePrefab
+	-- Editor-authored blueprint assets (server-side AssetManager). Each message is forwarded as one
+	-- JSON payload; the server replies with MapEditorClient:AssetResult and publishes MapEditor:Assets.
+	self.CreateAssetMessage = self.CreateAsset
+	self.EditAssetMessage = self.EditAsset
+	self.DeleteAssetMessage = self.DeleteAsset
+	self.CreateAssetVariantMessage = self.CreateAssetVariant
+	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
+	self.PlaceAssetMessage = self.PlaceAsset
+	self.ListAssetsMessage = self.ListAssets
+end
+
+---{ name, members?, connections?, transform? }
+function MessageActions:CreateAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Create', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name, ops = [...] }
+function MessageActions:EditAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Edit', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name }
+function MessageActions:DeleteAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Delete', p_Message.name)
+	return CARResponseType.Success
+end
+
+---{ name, base }
+function MessageActions:CreateAssetVariant(p_Message)
+	NetEvents:SendLocal('AssetManager:CreateVariant', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name, guids = [...], replace = true }
+function MessageActions:CreateAssetFromSelection(p_Message)
+	NetEvents:SendLocal('AssetManager:CreateFromSelection', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name, transform }
+function MessageActions:PlaceAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Place', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+function MessageActions:ListAssets(p_Message)
+	NetEvents:SendLocal('AssetManager:List')
+	return CARResponseType.Success
 end
 
 function MessageActions:SavePrefab(p_Message)

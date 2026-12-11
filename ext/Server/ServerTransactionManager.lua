@@ -101,6 +101,9 @@ function ServerTransactionManager:OnClientReady(p_Player)
 	-- restore only; a client joining later has to be given the current one, and before the sync
 	-- below replays the commands that spawn its instances.
 	GameObjectManager:SendBlueprintLayerTo(p_Player)
+	-- Editor-authored assets the same way: a client builds them from their recipes before it replays
+	-- the spawns that name them.
+	AssetManager:SendLibraryTo(p_Player)
 	self:SyncClient(p_Player, 0)
 end
 

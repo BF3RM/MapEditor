@@ -315,7 +315,8 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 			self:BroadcastTimeStamps(self.m_GUID_To_Timestamps)
 		end
 
-		-- The blueprint layer first: the spawns queued below build their clones from it.
+		-- The assets the project uses, then the blueprint layer: the spawns queued below build from both.
+		AssetManager:RestoreFromProject(self.m_CurrentProjectHeader.id)
 		self:RestoreBlueprintLayer(self.m_CurrentProjectHeader.id)
 
 		self:CreateAndExecuteImitationCommands(s_ProjectSave[DataBaseManager.m_ExportDataName])
@@ -500,6 +501,8 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	if s_Success and s_HeaderId ~= nil then
 		self:SaveClonedBlueprints(s_HeaderId)
 		self:SaveBlueprintLayer(s_HeaderId)
+		-- Editor-authored assets the project's objects are instances of: recipes + baked partitions.
+		AssetManager:SaveIntoProject(s_HeaderId)
 	end
 
 	if s_Success then

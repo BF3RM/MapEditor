@@ -60,6 +60,23 @@ ME_CONFIG = {
 	},
 	COMPONENT_ADD_UNRESTRICTED = false,
 
+	-- Editor-authored assets (AssetFactory): entity data types an asset may carry as a MEMBER (a
+	-- component of a new GameObject), by exact type name, in ADDITION to COMPONENT_ADD_ALLOWED.
+	-- ReferenceObjectData and its subtypes (a nested blueprint, a vehicle spawner) are always allowed:
+	-- they reference whole blueprints. ALLOWLIST for the same reason as above: each type listed was
+	-- measured through build / spawn / delete on the dedicated server (docs/VERIFICATION.md).
+	ASSET_MEMBER_ALLOWED = {
+	},
+	ASSET_MEMBER_UNRESTRICTED = false,
+	-- Set interfaceHasConnections on an asset that has connections (stock prefabs with internal wiring
+	-- carry True).
+	ASSET_INTERFACE_HAS_CONNECTIONS = true,
+	-- Engine-side owner for an asset's built containers besides the Lua pins (AssetFactory:Anchor):
+	-- 'none' | 'holder' | 'partition' | 'descriptor' (comma-separated combinations allowed).
+	ASSET_ANCHOR = 'none',
+	-- indexInBlueprint of asset members: 'position' (1, 2, ...), 'none' (65535), or a number base.
+	ASSET_MEMBER_INDEX = 'position',
+
 	-- Seconds a freshly spawned object waits before the overrides it was spawned WITH are applied
 	-- (GameObjectManager:OnPendingOverridesPump). Applying them a frame after the spawn tore down
 	-- entities the engine had just built and killed the client (Duplicate of an edited static,

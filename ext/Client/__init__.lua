@@ -40,6 +40,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ProjectImportFinished', self, self.OnProjectImportFinished)
 	NetEvents:Subscribe('MapEditorClient:ReceivePrefabs', self, self.OnReceivePrefabs)
 	NetEvents:Subscribe('MapEditorClient:PrefabTags', self, self.OnPrefabTags)
+	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
 
 	-- WebUI events
 	Events:Subscribe('MapEditor:UIReloaded', self, self.OnUIReloaded)
@@ -404,6 +405,15 @@ end
 
 function MapEditorClient:OnReceivePrefabs(p_Prefabs)
 	WebUpdater:AddUpdate('SetPrefabs', p_Prefabs)
+end
+
+--- The server's verdict on an asset operation: { ok, result } (result is the error text on failure).
+function MapEditorClient:OnAssetResult(p_Json)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
+
+	if s_Ok and type(s_Data) == 'table' then
+		WebUpdater:AddUpdate('AssetResult', s_Data)
+	end
 end
 
 --- Objects saved as a prefab became its first instance on the server (PrefabManager:Save): adopt the

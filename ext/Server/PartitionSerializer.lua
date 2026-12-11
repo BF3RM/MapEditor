@@ -184,6 +184,13 @@ function PartitionSerializer:_IsRuntimeDc(p_Dc)
 		return false
 	end
 
+	-- An editor-authored asset is serialized with a filter that names exactly ITS containers
+	-- (AssetManager:SerializeAsset): another asset it nests is a reference to that asset's own
+	-- partition, not part of this one.
+	if self.m_RuntimeFilter ~= nil then
+		return self.m_RuntimeFilter(s_Guid) == true
+	end
+
 	if g_RuntimeCloneGuids ~= nil and g_RuntimeCloneGuids[s_Guid] then
 		return true
 	end

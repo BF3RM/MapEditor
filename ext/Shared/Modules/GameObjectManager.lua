@@ -692,7 +692,25 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 
 	p_Variation = p_Variation or 0
 
-	local s_Blueprint = ResourceManager:FindInstanceByGuid(Guid(tostring(p_BlueprintPartitionGuid)), Guid(tostring(p_BlueprintInstanceGuid)))
+	local s_Blueprint = nil
+
+	-- An editor-authored asset (AssetFactory) lives in no engine partition: resolve it by guid. Any
+	-- version's guid spawns the CURRENT version, so an instance always follows its asset.
+	if AssetFactory:IsAssetGuid(p_BlueprintInstanceGuid) then
+		local s_AssetErr, s_CurrentGuid
+		s_Blueprint, s_AssetErr, s_CurrentGuid = AssetFactory:Resolve(p_BlueprintInstanceGuid)
+
+		if s_Blueprint == nil then
+			m_Logger:Error("Couldn't build asset " .. tostring(AssetFactory:AssetNameOf(p_BlueprintInstanceGuid)) ..
+				": " .. tostring(s_AssetErr))
+			return false
+		end
+
+		p_BlueprintInstanceGuid = s_CurrentGuid
+		p_BlueprintPartitionGuid = AssetFactory.PartitionGuidOf(AssetFactory:AssetNameOf(s_CurrentGuid))
+	else
+		s_Blueprint = ResourceManager:FindInstanceByGuid(Guid(tostring(p_BlueprintPartitionGuid)), Guid(tostring(p_BlueprintInstanceGuid)))
+	end
 
 	if s_Blueprint == nil then
 		m_Logger:Error("Couldn't find the specified instance: Partition: " .. tostring(p_BlueprintPartitionGuid) .. " | Instance: " .. tostring(p_BlueprintInstanceGuid))
