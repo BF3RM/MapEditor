@@ -112,6 +112,19 @@ select and duplicate it, then delete all; 8 min per arm, a cold boot each):
   the rules, the run stopped there: no login was attempted. The client_component x3 repro and
   light_shot did not run. S_vehdup and S_clone_gc ran server-realm with no client.
 
+**Blocked since 05:48 (not a MapEditor problem).** Every vu.com launch on the box, servers and
+client alike, stalls before "Server Instance directory". BF3's EA license check fails with
+"Mismatched machine hash in license / License Failure 3" (`gl_log_*.log` in the prefix's
+`ProgramData/EA Logs`). It needs re-activation through the owner's EA account. These are queued
+and not yet measured:
+- blueprint_layer, for the undo-layer fix;
+- client_component x3 on one boot;
+- light_shot with the deploy probe;
+- capturing the stock-remove client death (S_revert repeatedly with gdb on the client:
+  `/tmp/me-client/step2.sh`);
+- the long soak;
+- more cold boots for vu-devenv `repros/clone-alias`.
+
 **Which earlier deaths were not MapEditor's (shared wineserver).** The MapEditor server and the RM
 bot server share one Wine prefix, so they share one wineserver. Until 2026-12-11 ~05:25, that
 wineserver lived in the cgroup of whichever unit started first. Stopping that unit killed the other
