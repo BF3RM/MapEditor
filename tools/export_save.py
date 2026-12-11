@@ -21,11 +21,18 @@ Usage:
 """
 import argparse
 import json
+import uuid
 import os
 import sqlite3
 import sys
 
 DEFAULT_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mod.db')
+
+
+# LevelLoaderGen ebx_json.OVERRIDE_PARTITION_NS: the generator names a blueprint-wide partition
+# uuid5(this, 'blueprint:' + its $guid). Duplicated here (not imported) so this script runs without
+# the generator checked out; a change there must be mirrored.
+OVERRIDE_PARTITION_NS = uuid.UUID('6f9619ff-8b86-d011-b42d-00c04fc964ff')
 
 
 def connect(db_path):
@@ -99,6 +106,32 @@ def load_project(con, pid):
             })
     except sqlite3.OperationalError:
         pass
+
+    # Editor-authored assets (ext/Server/AssetManager.lua) are stored as blueprint-wide rows (empty
+    # object guid) named MapEditorAssets/<name>: LevelLoaderGen emits each under
+    # uuid5(OVERRIDE_PARTITION_NS, 'blueprint:' + $guid) and repoints every object naming its
+    # $primaryInstance. An asset NESTED in another one is referenced by its editor partition guid,
+    # which that remap would leave dangling (and strip_dangling_references would drop the child), so
+    # rewrite those references to the guid the generator will give the nested asset.
+    asset_partitions = {e["partition"].get("$guid"): e for e in ebx
+                        if not e["objectGuid"] and str(e["name"]).startswith("MapEditorAssets/")}
+    if asset_partitions:
+        remap = {str(g).lower(): str(uuid.uuid5(OVERRIDE_PARTITION_NS, "blueprint:" + str(g)))
+                 for g in asset_partitions if g}
+
+        def rewrite(node):
+            if isinstance(node, dict):
+                pg = node.get("$partitionGuid")
+                if isinstance(pg, str) and pg.lower() in remap and "$instanceGuid" in node:
+                    node["$partitionGuid"] = remap[pg.lower()]
+                for v in node.values():
+                    rewrite(v)
+            elif isinstance(node, list):
+                for v in node:
+                    rewrite(v)
+
+        for e in asset_partitions.values():
+            rewrite(e["partition"].get("$instances"))
 
     # The blueprint LAYER (component add/remove Applied to Blueprint), one row per blueprint. The
     # editor restores it on load; the bake does not need it, because every instance of a layered
