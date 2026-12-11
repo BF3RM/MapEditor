@@ -8,6 +8,44 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-11: editor-authored assets (a new GameObject from nothing) -- first engine facts
+
+Branch `create-features`, instance `mapeditor2` (ports 25202/47202/7950, own server key), server
+realm only. What an asset is and why it is a recipe: `ext/Shared/Modules/AssetFactory.lua` header.
+
+**Measured (one boot, RCON harness, `mapeditor.asset` + `mapeditor.probe`):**
+
+| Step | Result |
+|---|---|
+| construct `SpatialPrefabBlueprint(Guid)` / `ReferenceObjectData(Guid)` / `VehicleSpawnReferenceObjectData(Guid)` from Lua | all construct; ROD defaults `isEvent/PropertyConnectionTarget = 3`, `castSunShadowEnable = true`, `indexInBlueprint = 65535`; `DatabasePartition` has no guid constructor |
+| spawn an EMPTY built `SpatialPrefabBlueprint` (no members, in no partition) through the ordinary SpawnGameObjectCommand | entity bus returned; the editor makes a GameObject with 0 entities; delete of it: alive, 2 of 2 |
+| spawn a built prefab whose members are two RODs to stock statics (LoadingPallet, OilBarrel at +2 m) | both children built (CustomChild, 2 and 3 entities: ServerStaticModelEntity/ServerPartComponent, RandomDelay/ServerBanger/ServerPartComponent) at the right offsets |
+| **delete that instance** | **server died, 2 of 2 boots** (exit 0; `+seh`: execute fault at `eip = 0`) |
+| control: spawn + delete a STOCK `SpatialPrefabBlueprint` with ROD children (OfficeDesk_01_prefab, StoreStack_01_DoubleStack01_Prefab) | alive, 2 of 2 |
+
+So the engine accepts a Lua-built prefab and builds its children; what kills the realm is tearing
+down children built from Lua-OWNED reference containers. `eip = 0` is the signature the
+runtime-component work recorded for a double teardown. Leading hypothesis (NOT verified): the
+engine releases the member ROD when the child's bus is destroyed and a Lua-constructed container
+has no engine-side owner, so it is freed while still referenced. Arms queued
+(`ME_CONFIG.ASSET_ANCHOR` = `partition` | `holder` | `descriptor`, `ASSET_MEMBER_INDEX` =
+`none`, `DEV_DESTROY_TRACE`), scenario `tools/e2e/server/server_asset.py`; blocked
+since 05:48 by the BF3 license failure that stops every vu.com boot on this box.
+
+**Measured offline (no game):**
+- `tools/e2e/server/asset_recipe_test.lua` (lua54): 27/27 -- `NameHash` equals Venice-EBX's resolved
+  ids (Geometry 838548383, OnCaptured 2099208964, CaptureRadius 1043301209, AlternativeSpawnPoints
+  -2001390482), derived member guids are deterministic with no collision in 20000 seeds, variants
+  follow base changes, cycles through nesting are refused, edit ops.
+- `tools/e2e/server/asset_bake_offline_test.py`: 9/9 -- an instance of an asset that nests another
+  goes through `export_save.py` and LevelLoaderGen's override pass with the instance's ROD repointed
+  at the baked asset, the asset registered, and the nested reference pointing at the nested asset's
+  BAKED partition (without the export rewrite it named a partition no bundle has). Rime compile and
+  an in-engine load of such a bake are NOT measured.
+- Standalone browser editor (no game): the Assets window drives create / add component / add child
+  by name / connect / reorder / variant + override + revert, 9/9 (headless Chromium against
+  `pnpm serve`, emulator stand-in for AssetManager).
+
 ## 2026-12-11: vehicle-edit deaths -- the edit's DeepCopy walk dies under the Lua collector; fixed
 
 **Cause:** the per-instance edit's `DataContainerExt:DeepCopy` dies when a Lua collection lands
