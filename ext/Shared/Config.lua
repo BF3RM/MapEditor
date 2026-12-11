@@ -76,6 +76,8 @@ ME_CONFIG = {
 	ASSET_ANCHOR = 'none',
 	-- indexInBlueprint of asset members: 'position' (1, 2, ...), 'none' (65535), or a number base.
 	ASSET_MEMBER_INDEX = 'position',
+	-- How asset containers are made: 'ctor' (guid constructor) or 'clone' (Clone() of a template).
+	ASSET_BUILD = 'ctor',
 
 	-- Seconds a freshly spawned object waits before the overrides it was spawned WITH are applied
 	-- (GameObjectManager:OnPendingOverridesPump). Applying them a frame after the spawn tore down

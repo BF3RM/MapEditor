@@ -369,6 +369,19 @@ function AssetFactory:IsMemberAllowed(p_TypeName)
 		(ME_CONFIG.COMPONENT_ADD_ALLOWED or {})[p_TypeName] == true
 end
 
+---Construct a container of a type under a guid. ME_CONFIG.ASSET_BUILD (measurement knob):
+---'ctor' (the type's guid constructor) or 'clone' (DataContainer:Clone of a constructed template,
+---the way DataContainerExt makes the per-instance clones whose entities are torn down safely).
+function AssetFactory:Construct(p_Ctor, p_Guid)
+	if ME_CONFIG.ASSET_BUILD == 'clone' then
+		local s_Template = p_Ctor()
+		local s_Clone = s_Template:Clone(Guid(p_Guid))
+		return _G[s_Clone.typeInfo.name](s_Clone)
+	end
+
+	return p_Ctor(Guid(p_Guid))
+end
+
 ---Resolve a member's blueprint reference to a container on THIS realm.
 function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth)
 	if type(p_Ref) ~= 'table' then
@@ -427,7 +440,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 
 	local s_Guid = AssetFactory.MemberGuid(p_VersionGuid, p_Member.key)
 	local s_New = nil
-	local s_Ok, s_Err = pcall(function() s_New = s_Ctor(Guid(s_Guid)) end)
+	local s_Ok, s_Err = pcall(function() s_New = self:Construct(s_Ctor, s_Guid) end)
 
 	if not s_Ok or s_New == nil then
 		return nil, 'could not construct a ' .. s_TypeName .. ': ' .. tostring(s_Err)
@@ -564,7 +577,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth)
 	end
 
 	local s_Pins = {}
-	local s_Blueprint = SpatialPrefabBlueprint(Guid(s_VersionGuid))
+	local s_Blueprint = self:Construct(SpatialPrefabBlueprint, s_VersionGuid)
 	s_Pins[#s_Pins + 1] = s_Blueprint
 
 	s_Blueprint.name = ASSET_NAME_PREFIX .. tostring(p_Recipe.name)
