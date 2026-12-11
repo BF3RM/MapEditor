@@ -60,6 +60,18 @@ export class VEXTemulator {
 		this.messages.UpdatePrefabMessage = this.UpdatePrefabMessage.bind(this);
 		this.messages.RevertPrefabMessage = this.ListPrefabsMessage.bind(this);
 		this.messages.DeletePrefabMessage = this.DeletePrefabMessage.bind(this);
+		// Editor-authored assets: an in-memory stand-in for the server's AssetManager (recipes only;
+		// nothing is built or placed standalone). Every change answers with the changed recipe.
+		this.messages.CreateAssetMessage = this.CreateAssetMessage.bind(this);
+		this.messages.EditAssetMessage = this.EditAssetMessage.bind(this);
+		this.messages.DeleteAssetMessage = this.DeleteAssetMessage.bind(this);
+		this.messages.CreateAssetVariantMessage = this.CreateAssetVariantMessage.bind(this);
+		this.messages.CreateAssetFromSelectionMessage = this.CreateAssetFromSelectionMessage.bind(this);
+		this.messages.PlaceAssetMessage = () => ({
+			type: 'AssetResult',
+			payload: { ok: true, result: 'placed (standalone: nothing to build)' }
+		});
+		this.messages.ListAssetsMessage = this.ListAssetsMessage.bind(this);
 
 		this.events = {};
 		this.events.UIReloaded = this.UIReloaded;
@@ -92,6 +104,119 @@ export class VEXTemulator {
 		s_NativeOnly.forEach((l_Name: string) => {
 			this.events[l_Name] = () => {};
 		});
+	}
+
+	/** Standalone asset store: name -> recipe (the shape ext/Shared/Modules/AssetFactory.lua documents). */
+	public assets: { [name: string]: any } = {};
+
+	private static Guid() {
+		const h = () =>
+			Math.floor(Math.random() * 0x10000)
+				.toString(16)
+				.toUpperCase()
+				.padStart(4, '0');
+		return h() + h() + '-' + h() + '-' + h() + '-' + h() + '-' + h() + h() + h();
+	}
+
+	private AssetsReply(names: string[], removed: string[] = []) {
+		return { type: 'SetAssets', payload: { recipes: names.map((n) => this.assets[n]).filter((r) => r), removed } };
+	}
+
+	private CreateAssetMessage(args: { name: string; members?: any[] }) {
+		if (!args.name || this.assets[args.name]) {
+			return { type: 'AssetResult', payload: { ok: false, result: 'bad or duplicate name' } };
+		}
+		this.assets[args.name] = {
+			name: args.name,
+			version: 1,
+			guid: VEXTemulator.Guid(),
+			members: [],
+			connections: [],
+			history: []
+		};
+		if (args.members && args.members.length) {
+			this.EditAssetMessage({ name: args.name, ops: args.members.map((m) => ({ op: 'addMember', member: m })) });
+		}
+		return this.AssetsReply([args.name]);
+	}
+
+	private CreateAssetFromSelectionMessage(args: { name: string; guids: string[] }) {
+		const members = (args.guids || []).map((g) => ({
+			typeName: 'ReferenceObjectData',
+			label: 'object ' + String(g).slice(0, 8),
+			blueprint: { name: 'selected ' + g }
+		}));
+		return this.CreateAssetMessage({ name: args.name, members });
+	}
+
+	private CreateAssetVariantMessage(args: { name: string; base: string }) {
+		if (!this.assets[args.base] || this.assets[args.name]) {
+			return { type: 'AssetResult', payload: { ok: false, result: 'no base / duplicate name' } };
+		}
+		this.assets[args.name] = {
+			name: args.name,
+			version: 1,
+			guid: VEXTemulator.Guid(),
+			base: args.base,
+			ops: [],
+			history: []
+		};
+		return this.AssetsReply([args.name]);
+	}
+
+	private EditAssetMessage(args: { name: string; ops: any[] }) {
+		const r = this.assets[args.name];
+		if (!r) {
+			return { type: 'AssetResult', payload: { ok: false, result: 'no such asset' } };
+		}
+		const find = (key: string) => (r.members || []).findIndex((m: any) => String(m.key) === String(key));
+		for (const op of args.ops || []) {
+			if (r.base) {
+				const map: any = {
+					addMember: 'add',
+					removeMember: 'remove',
+					setField: 'set',
+					setTransform: 'transform',
+					connect: 'connect',
+					disconnect: 'disconnect'
+				};
+				if (op.op === 'revertOverride') {
+					r.ops.splice(op.index - 1, 1);
+				} else if (map[op.op]) {
+					r.ops.push({ ...op, op: map[op.op] });
+				}
+				continue;
+			}
+			if (op.op === 'addMember') {
+				r.members.push({ key: VEXTemulator.Guid(), ...op.member });
+			} else if (op.op === 'removeMember' && find(op.key) >= 0) {
+				r.members.splice(find(op.key), 1);
+				r.connections = r.connections.filter((c: any) => c.source !== op.key && c.target !== op.key);
+			} else if (op.op === 'moveMember' && find(op.key) >= 0) {
+				const [m] = r.members.splice(find(op.key), 1);
+				r.members.splice(op.index - 1, 0, m);
+			} else if (op.op === 'setField' && find(op.key) >= 0) {
+				const m = r.members[find(op.key)];
+				m.fields = { ...(m.fields || {}), [op.field]: { type: op.type, value: op.value } };
+			} else if (op.op === 'connect') {
+				r.connections.push({ id: VEXTemulator.Guid(), ...op.connection });
+			} else if (op.op === 'disconnect') {
+				r.connections = r.connections.filter((c: any) => c.id !== op.id);
+			}
+		}
+		r.history.push(r.guid);
+		r.guid = VEXTemulator.Guid();
+		r.version += 1;
+		return this.AssetsReply([args.name]);
+	}
+
+	private DeleteAssetMessage(args: { name: string }) {
+		delete this.assets[args.name];
+		return this.AssetsReply([], [args.name]);
+	}
+
+	private ListAssetsMessage() {
+		return this.AssetsReply(Object.keys(this.assets));
 	}
 
 	/** Standalone prefab store: name -> header (what the ext's PrefabManager:List returns). */

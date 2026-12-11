@@ -8,6 +8,7 @@ export class Config {
 	 * will actually build; the ext refuses anything else. Empty until the ext has spoken.
 	 */
 	public componentAddAllowed: string[] = [];
+	public assetMemberAllowed: string[] = [];
 	/** Dev knob: the ext builds any type (ME_CONFIG.COMPONENT_ADD_UNRESTRICTED); the picker allows free text. */
 	public componentAddUnrestricted = false;
 

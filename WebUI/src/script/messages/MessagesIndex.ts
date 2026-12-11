@@ -16,3 +16,4 @@ export * from './RequestProjectDataMessage';
 export * from './RequestImportProjectMessage';
 export * from './RequestDeleteProjectMessage';
 export * from './PrefabMessages';
+export * from './AssetMessages';

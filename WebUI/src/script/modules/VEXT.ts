@@ -51,6 +51,8 @@ export default class VEXTInterface {
 			SetProjectData: signals.setProjectData.emit,
 			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit,
 			SetPrefabs: signals.setPrefabs.emit,
+			SetAssets: (payload: any) => this.SetAssets(payload),
+			AssetResult: (payload: any) => this.AssetResult(payload),
 			SetEditorConfig: this.SetEditorConfig
 		};
 		this.paused = false;
@@ -323,15 +325,34 @@ export default class VEXTInterface {
 		signals.setPrefabs.emit(Array.isArray(prefabs) ? prefabs : Object.values(prefabs || {}));
 	}
 
+	/** Asset recipes from the ext (AssetFactory:OnAssets -> 'SetAssets'): { recipes, removed }. */
+	public SetAssets(payload: any) {
+		const list = (v: any) => (Array.isArray(v) ? v : Object.values(v || {}));
+		signals.setAssets.emit({
+			recipes: list(payload && payload.recipes),
+			removed: list(payload && payload.removed)
+		});
+	}
+
+	/** The server's answer to one asset operation (MapEditorClient:AssetResult). */
+	public AssetResult(result: any) {
+		signals.assetResult.emit({ ok: !!(result && result.ok), result: result ? result.result : undefined });
+	}
+
 	/** Editor knobs from the ext (Editor:InitializeUIData). An empty Lua table arrives as {} -- normalise. */
 	public SetEditorConfig(config: any) {
 		const allowed = config && config.componentAddAllowed;
 		const list: string[] = Array.isArray(allowed) ? allowed.map(String) : Object.values(allowed || {}).map(String);
 		editor.config.componentAddAllowed = list;
 		editor.config.componentAddUnrestricted = !!(config && config.componentAddUnrestricted);
+		const assetAllowed = config && config.assetMemberAllowed;
+		editor.config.assetMemberAllowed = Array.isArray(assetAllowed)
+			? assetAllowed.map(String)
+			: Object.values(assetAllowed || {}).map(String);
 		signals.setEditorConfig.emit({
 			componentAddAllowed: list,
-			componentAddUnrestricted: editor.config.componentAddUnrestricted
+			componentAddUnrestricted: editor.config.componentAddUnrestricted,
+			assetMemberAllowed: editor.config.assetMemberAllowed
 		});
 	}
 
