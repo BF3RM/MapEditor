@@ -95,7 +95,10 @@ def main():
         print('\nPASS: the applied value stays visible as a blueprint override')
         return 0
 
-    print('\nFAIL: the applied value is invisible after apply (the reported bug)')
+    if ok_edited and ok_fresh and ok_moved:
+        print('\nFAIL: the layer works, but undoing the apply left the value on the blueprint layer')
+    else:
+        print('\nFAIL: the applied value is invisible after apply (the reported bug)')
     return 1
 
 

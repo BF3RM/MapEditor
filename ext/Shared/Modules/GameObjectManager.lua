@@ -2205,6 +2205,30 @@ function GameObjectManager:UndoApplyOverridesToBlueprint(p_Guid)
 	VehiclePreview:ForgetBlueprint(tostring(s_Entry.blueprintGuid))
 	VehiclePreview:Resume()
 
+	-- Put the LAYER back for the value keys as well: the entry an earlier apply left there, or none.
+	if s_Entry.layerBefore ~= nil and next(s_Entry.layerBefore) ~= nil then
+		local s_BpKey = tostring(s_Entry.blueprintGuid)
+		local s_Layer = self.m_BlueprintOverrides[s_BpKey] or {}
+
+		for l_Key, l_Before in pairs(s_Entry.layerBefore) do
+			if l_Before == false then
+				s_Layer[l_Key] = nil
+			else
+				s_Layer[l_Key] = l_Before
+			end
+		end
+
+		self.m_BlueprintOverrides[s_BpKey] = s_Layer
+
+		if next(s_Layer) == nil then
+			self.m_AppliedBlueprints[s_BpKey] = nil
+		end
+
+		if not SharedUtils:IsClientModule() then
+			self:PublishBlueprintOverrides(s_Entry.blueprintGuid)
+		end
+	end
+
 	-- Structural ops that apply moved onto the layer: take them off it again and rebuild the
 	-- instances (nothing was ever written to the shared container for these).
 	if s_Entry.structural ~= nil and next(s_Entry.structural) ~= nil then
@@ -2850,9 +2874,20 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 		end
 	end
 
+	-- What the blueprint LAYER held for each key before this apply (false = nothing), so undo can put
+	-- the layer back too. Undo used to restore the value on the blueprint but leave the value key on
+	-- the layer: the inspector kept showing a blueprint override for a value that was stock again
+	-- (blueprint_layer_e2e's cleanup check, 2026-12-11).
+	local s_LayerBefore = {}
+	local s_ExistingLayer = self.m_BlueprintOverrides[s_BpGuid] or {}
+
+	for l_Key, _ in pairs(s_Values) do
+		s_LayerBefore[l_Key] = s_ExistingLayer[l_Key] or false
+	end
+
 	self.m_AppliedUndo = self.m_AppliedUndo or {}
 	table.insert(self.m_AppliedUndo, { blueprintGuid = s_BpGuid, previous = s_Previous,
-		fields = s_Values, structural = s_Structural, guid = tostring(p_Guid) })
+		fields = s_Values, structural = s_Structural, guid = tostring(p_Guid), layerBefore = s_LayerBefore })
 
 	local s_ValueApplied = 0
 

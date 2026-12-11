@@ -89,6 +89,29 @@ select and duplicate it, then delete all; 8 min per arm, a cold boot each):
 | `v:lav25:edit+sel+dup` | died at cycle 9 (exit 8) | alive, 33 cycles (DeepCopy guard only) |
 | `v:bmp2:` / `v:bmp2:sel` / `v:pallet:edit+sel+dup` | alive, 78 / 58 / 33 cycles | -- |
 
+**Full suite on 94549305** (one boot with client, `final_suite.sh`, 05:22-05:44):
+- **Passed, 26 scripts:**
+  - client realm: mapeditor 8/8, client_component --vehicle 48/48 (stock remove included),
+    client_prefab 32/32, duplicate_crash, hierarchy, reference_edit, bulk_edit 40/40,
+    inspector_chips, inspector_order, inspector_sweep 40 blueprints, delete_clean, no_leak,
+    gravity, apply_twice, apply_from_new, apply_sweep;
+  - server realm: S_stress 36, S_component 41, S_prefab 23, S_apply 19, S_revert 20,
+    S_vehdup 11, S_clone_gc 36.
+- **live_edit:** FAIL, by design, as before (no live view for vehicles).
+- **blueprint_layer:** FAIL in its new cleanup check only; the three layer checks passed. Undoing
+  an apply restored the value but left the value key on the blueprint layer, so the inspector kept
+  showing a blueprint override for a stock value. Fixed in GameObjectManager:
+  - apply records `layerBefore`;
+  - undo puts the layer back and republishes it.
+  **The fix is NOT yet measured**: blueprint_layer could not be re-run (see below).
+- **The CLIENT was gone after S_revert,** with the server alive. S_revert is the server-realm run
+  that removes a STOCK component and reverts it. This matches the earlier stock-remove client death
+  (client_component re-run, 2026-12-10). The collector pause does not cover it, so it is **still
+  open**. There was no client minidump.
+- **The client restart that followed came up at the VU login screen** (signed out). Following
+  the rules, the run stopped there: no login was attempted. The client_component x3 repro and
+  light_shot did not run. S_vehdup and S_clone_gc ran server-realm with no client.
+
 **Which earlier deaths were not MapEditor's (shared wineserver).** The MapEditor server and the RM
 bot server share one Wine prefix, so they share one wineserver. Until 2026-12-11 ~05:25, that
 wineserver lived in the cgroup of whichever unit started first. Stopping that unit killed the other
