@@ -1354,6 +1354,24 @@ function PartitionSerializer:OnEngineUpdate()
 	end
 end
 
+-- Every entry point that walks EBX by reflection runs with the Lua collector paused. A collection
+-- landing inside such a walk kills the realm (0x8d39bd12-byte allocation, exit 8 / ASCII faults);
+-- see WithLuaCollectorPaused in Util/DataContainerExt.lua. DeepCopy was the edit's walk; this is
+-- the inspector's: an edited BMP2 selected right after the edit (soak_e2e v:bmp2:edit+sel+dup)
+-- still died in cycle 1 with only DeepCopy guarded (2026-12-11).
+for _, l_Name in ipairs({ 'SerializePartition', 'SerializeCloneSubtree', 'SerializeOverlayPartition',
+		'_SerializeInstanceFallback', '_ServeRequest' }) do
+	local s_Inner = PartitionSerializer[l_Name]
+
+	PartitionSerializer[l_Name] = function(...)
+		local s_Args = table.pack(...)
+
+		return WithLuaCollectorPaused(function()
+			return s_Inner(table.unpack(s_Args, 1, s_Args.n))
+		end)
+	end
+end
+
 PartitionSerializer = PartitionSerializer()
 
 return PartitionSerializer

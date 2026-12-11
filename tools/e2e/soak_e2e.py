@@ -104,6 +104,49 @@ def main():
                     CC.delete(g)
                 log("ACTION vehdup: deleted %d" % (1 + len(dups)))
                 time.sleep(3)
+            elif arm.startswith("v:"):
+                # Bisect arm: v:<short>:<flags>. short = bmp2|lav25|pallet; flags (+-joined) from
+                #   edit  gravity (vehicles) / excludeFromNearbyObjectDestruction (pallet) per-instance edit
+                #   sel   select it in the editor (inspector + outline traffic)
+                #   dup   the editor's Duplicate() (needs sel; Copy+Paste of the selection)
+                #   cmd   a duplicate as a bare SpawnGameObjectCommand with the source's transfer data
+                _, short, flags = arm.split(":")
+                flags = set(flags.split("+")) if flags else set()
+                bp = {"bmp2": VEH, "lav25": "Vehicles/LAV25/LAV25", "pallet": PAL}[short]
+                a = fresh_guid(n); n += 1
+                spawn_at(CC.ADDR, bp, a, 15.0)
+                CC.wait_client(a, lambda x: x.get("found"), 20)
+                log("ACTION %s: spawned %s" % (arm, a[-6:]))
+                time.sleep(2)
+                if "edit" in flags:
+                    if short == "pallet":
+                        CC.send_edit(a, chain("excludeFromNearbyObjectDestruction", "Boolean", True, False))
+                    else:
+                        CC.send_edit(a, chain("components.1.vehicleConfig.gravityModifier", "Float32", -2.0, 1.0))
+                    time.sleep(2)
+                if "sel" in flags:
+                    select(a)
+                    time.sleep(2)
+                dups = []
+                if "dup" in flags:
+                    CC.duplicate(a)
+                    time.sleep(4)
+                    dups = [g for g in CC.new_guids_since_dup(bp) if g.upper() != a.upper()]
+                if "cmd" in flags or "cmdoff" in flags:
+                    off = 12 if "cmdoff" in flags else 0     # cmdoff: the copy 12 m away, not on top
+                    d = fresh_guid(n); n += 1
+                    cdp_eval(CC.ADDR, """(function(){var e=window.editor,v=e.gameObjects.values(),o=null;
+                      for(var i=0;i<v.length;i++){if(v[i]&&v[i].guid.toString().toUpperCase()===%s){o=v[i];break;}}
+                      if(!o) return JSON.stringify({err:1});
+                      var t=JSON.parse(JSON.stringify(o.getGameObjectTransferData())); t.guid=%s; t.transform.trans.z+=%d;
+                      window.vext.SendCommand({type:'SpawnGameObjectCommand', sender:'', gameObjectTransferData:t});
+                      return JSON.stringify({ok:1});})()""" % (json.dumps(a.upper()), json.dumps(d), off))
+                    time.sleep(4)
+                    dups.append(d)
+                log("ACTION %s: copies %d" % (arm, len(dups)))
+                for g in [a] + dups:
+                    CC.delete(g)
+                time.sleep(3)
             elif arm == "comp":
                 a = fresh_guid(n); n += 1
                 spawn_at(CC.ADDR, PAL, a, -10.0)

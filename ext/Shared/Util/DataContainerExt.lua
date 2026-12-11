@@ -8,6 +8,40 @@ require "__shared/Util/StringExtensions"
 local m_PrintedObjects = nil
 local m_CopiedObjects = nil
 
+-- Run a reflective walk of EBX with the Lua collector PAUSED.
+--
+-- Walking a blueprint's fields (typeInfo -> arrays -> struct elements -> their fields) while the
+-- collector is running kills the realm: the native side ends up asking Lua for a 0x8d39bd12-byte
+-- allocation ("Your game has run out of memory", exit 8) or faults at an ASCII address (exit 0).
+-- Measured 2026-12-11, no client, no spawn, nothing but DeepCopy of Vehicles/BMP2/BMP2's edited
+-- path in a loop: dead after 12-53 copies on 4 of 4 boots; with the collector stopped for the
+-- copy, 300 of 300 on 2 of 2. The same walk in a bare mod (vu-devenv repros/clone-alias, no
+-- MapEditor) survives the default collector because its tiny heap almost never collects mid-walk,
+-- and dies on the first copy once the collector is made as busy as it is in MapEditor's heap --
+-- with no Clone() at all, only reads of the stock blueprint. So this is not MapEditor's data; it
+-- is a collection landing inside the walk. Every vehicle edit, on both realms, went through here.
+--
+-- Nested walks run inside the outer pause; an error restarts the collector and is re-raised.
+-- Global (WithLuaCollectorPaused) because the PartitionSerializer's walks need the same guard.
+local function m_WithCollectorPaused(p_Fn)
+	if not collectgarbage('isrunning') then
+		return p_Fn()
+	end
+
+	collectgarbage('stop')
+	local s_Results = table.pack(pcall(p_Fn))
+	collectgarbage('restart')
+
+	if not s_Results[1] then
+		m_CopiedObjects = nil
+		error(s_Results[2], 0)
+	end
+
+	return table.unpack(s_Results, 2, s_Results.n)
+end
+
+WithLuaCollectorPaused = m_WithCollectorPaused
+
 function DataContainerExt:MakeWritable(p_Instance)
 	if p_Instance == nil then
 		m_Logger:Error('Parameter p_Instance was nil.')
@@ -165,6 +199,12 @@ function DataContainerExt:DeepCopy(p_Instance, p_DeepCopiedChildrenGuids, p_Curr
 	p_DeepCopiedChildrenGuids = p_DeepCopiedChildrenGuids or {}
 	p_CurrentDepth = p_CurrentDepth or 0
 
+	if p_CurrentDepth == 0 and collectgarbage('isrunning') then
+		return m_WithCollectorPaused(function()
+			return self:DeepCopy(p_Instance, p_DeepCopiedChildrenGuids, 0)
+		end)
+	end
+
 	if p_Instance == nil then
 		m_Logger:Error("Instance is nil")
 		return
@@ -299,6 +339,13 @@ end
 function DataContainerExt:DeepClone(p_Instance, p_Guid, p_CurrentDepth)
 	p_CurrentDepth = p_CurrentDepth or 0
 	p_Guid = p_Guid or GenerateGuid()
+
+	-- Same walk as DeepCopy, same hazard: see m_WithCollectorPaused.
+	if p_CurrentDepth == 0 and collectgarbage('isrunning') then
+		return m_WithCollectorPaused(function()
+			return self:DeepClone(p_Instance, p_Guid, 0)
+		end)
+	end
 
 	if p_Instance == nil then
 		m_Logger:Error("Instance is nil")

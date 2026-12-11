@@ -8,6 +8,107 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-11: vehicle-edit deaths -- the edit's DeepCopy walk dies under the Lua collector; fixed
+
+**Cause:** the per-instance edit's `DataContainerExt:DeepCopy` dies when a Lua collection lands
+inside it. The section below says those deaths needed a client, and this corrects it: they do
+not. The fix pauses the collector for the walk (`m_WithCollectorPaused` in
+`Util/DataContainerExt.lua`, used by `DeepCopy` and `DeepClone`). The code is Shared, so it covers
+both realms.
+
+**Bisect, server realm, no client** (RCON harness, a cold boot per row):
+
+| Arm | Before | After the fix |
+|---|---|---|
+| BMP2 spawn + delete, 40 rounds (`server_clone_gc --no-edit`) | alive, 2 of 2 | -- |
+| BMP2 spawn + gravity edit + delete, 40 rounds | 6 of 7 died: rounds 9, 9, 6, 11, 6 and one unlogged | alive, 40 rounds, 3 of 3 |
+| LoadingPallet edit, 40 rounds | alive | -- |
+| `probe deepcopy` of BMP2's edited path only (no spawn, edit, registration or client) | died after 12-53 copies, 4 of 4 | alive, 300 copies, 4 of 4 (3 copy, 1 copy+SetField) |
+| the same, collector stopped for the copy (`nogc`) | alive, 300 copies, 2 of 2 | -- |
+| vu-devenv's port of the walk, run in MapEditor's process | died after 3 copies, 2 of 2 | -- |
+| the same with the ShellPool unmounted (no ShellManifest) | died after 119, 16 and 34 copies | -- |
+
+The earlier "no client survives" evidence was at most 12 rounds of RCON traffic. That is below the
+round at which most edit loops die, so it never showed that a client was needed.
+
+Every death has one of two signatures:
+- exit 8, "Your game has run out of memory": a 0x8d39bd12-byte Lua allocation, the same value
+  every time;
+- exit 0: ASCII execute faults.
+
+gdb on the dying server puts the allocation in `_deepCopyFields`, at the read of a Blueprint
+field after `AlwaysCreateEntityBusServer`, under `GameObject:SetOverrides`.
+
+**Standalone (vu-devenv `repros/clone-alias`, the only mod, no client):**
+- A faithful port of the walk survives 300 copies with the default collector.
+- It dies on copy 1 once the collector is made busy (`collectgarbage('incremental', 10, 1000, 0)`
+  plus heap ballast, roughly MapEditor's state). It dies after 4 copies in 2 of 2 boots when it
+  walks the STOCK blueprint with nothing cloned at all.
+- The walk survives that collector when it skips arrays, or skips struct recursion on the stock
+  walk.
+- These survive a busy collector:
+  - a full GC between operations;
+  - dropping a clone's owner;
+  - dropping an array object;
+  - bare connection-array indexing.
+
+So this is a collection landing inside a reflective EBX walk, which is a VEXT-level hazard and
+not MapEditor data. `Clone()` does not alias arrays (`cloneal.check`), and the child-clone
+lifetime is not the cause (`pin=1` still dies). The REPRO.md there is the VU report candidate.
+The exact native call inside the walk is not isolated yet.
+
+**The inspector's walk needed the same guard.** With only DeepCopy/DeepClone paused, the
+client-joined soak survived three arms but one `v:bmp2:edit+sel+dup` boot still died in cycle 1
+(exit 8, the same allocation):
+
+| Arm | Result |
+|---|---|
+| `v:bmp2:edit+sel+dup` | 33 cycles |
+| `v:bmp2:edit` | 58 cycles |
+| `v:lav25:edit+sel+dup` | 33 cycles |
+| `v:bmp2:edit+sel+dup` | **died in cycle 1** |
+
+Selecting the object makes the server serialize its partition for the inspector. That is
+PartitionSerializer, the other reflective EBX walk. Its entry points now run under the same pause
+(`WithLuaCollectorPaused`):
+- `SerializePartition`;
+- `SerializeCloneSubtree`;
+- `SerializeOverlayPartition`;
+- `_SerializeInstanceFallback`;
+- `_ServeRequest`.
+
+**Client-joined soak** (`soak_e2e --arms v:<vehicle>:<flags>`: spawn an object, optionally edit,
+select and duplicate it, then delete all; 8 min per arm, a cold boot each):
+
+| Arm | Before (2026-12-10/11) | After both guards |
+|---|---|---|
+| `v:bmp2:edit+sel+dup` | died at cycle 1 (exit 8); earlier vehdup runs died at cycles 6-20 | alive, 3 of 3 (33, 33, 31 cycles) |
+| `v:bmp2:edit` | died at cycle 20, 2 of 2 (exit 5, exit 0) | alive, 58 cycles (DeepCopy guard only) |
+| `v:bmp2:edit+sel` | died at cycle 14 | -- |
+| `v:bmp2:sel+dup` (unedited) | died at cycle 1 once (exit 8), survived 38 once | alive, 38 cycles |
+| `v:lav25:edit+sel+dup` | died at cycle 9 (exit 8) | alive, 33 cycles (DeepCopy guard only) |
+| `v:bmp2:` / `v:bmp2:sel` / `v:pallet:edit+sel+dup` | alive, 78 / 58 / 33 cycles | -- |
+
+**Which earlier deaths were not MapEditor's (shared wineserver).** The MapEditor server and the RM
+bot server share one Wine prefix, so they share one wineserver. Until 2026-12-11 ~05:25, that
+wineserver lived in the cgroup of whichever unit started first. Stopping that unit killed the other
+server too. It is fixed in vu-devenv: a persistent `vu-wineserver` unit, which `dev server boot`
+starts before every server.
+
+I matched each death against `journalctl --user -u rm-vu-server` stop and exit times:
+- **2026-12-11 00:00-04:28:** RM was down from 23:02 to 04:28. None of these deaths can be this
+  kill: the client bisect (including the exit-0 deaths at cycle 20), the server-only edit loops,
+  the `probe deepcopy` arms and the standalone repro.
+- **The 04:35 death (cycle 1) after the DeepCopy guard:** exit 8 with the OOM line, and no RM
+  stop near it. MapEditor's.
+- **2026-12-10 soak deaths (18:00-21:46):** each has a per-line timestamp. No RM stop or exit
+  falls within the detection window (about 15 s) before any of them, so they are MapEditor's.
+  The kill ran the other way at least twice: RM exited 34 s after soak4b's death and stopped 45 s
+  after soakA's, which fits the dead unit's cleanup taking the shared wineserver with it.
+- **2026-12-10 afternoon deaths (duplicate_crash, v_selcmd*, client_component; 15:39-17:00):**
+  these are timed only by log mtime. `v_selcmd_noboxes` (16:11) came 2 min after an RM stop
+  (16:08:54) and **may** be the cross-unit kill. The others have no RM stop nearby.
+
 ## 2026-12-11: the LinearTransform attribution WITHDRAWN; standalone repro does not reproduce
 
 The section below ("2026-12-10 (evening)") says reading a LinearTransform value from Lua corrupts the
@@ -39,8 +140,9 @@ Results:
 - `_IsRuntimeDc` by identity stays. It is a correctness fix: the overlay of a BMP2 edit is 4 instances,
   not the whole stock graph.
 
-**Still open:** the server deaths themselves: OOM 0x8d39bd12 from a Lua allocation, and exit 0 with
-ASCII execute faults in the minidumps. They are reproducible only with a client joined. The traffic
+**Still open (CLOSED above, "vehicle-edit deaths"; the next sentence was wrong):** the server
+deaths themselves: OOM 0x8d39bd12 from a Lua allocation, and exit 0 with ASCII execute faults in
+the minidumps. They are reproducible only with a client joined. The traffic
 that kills fastest is an edited BMP2 being selected and duplicated (`soak_e2e --arms vehdup`: cycles
 6-20). The same edit/duplicate/delete traffic over RCON with no client survives 12 rounds.
 

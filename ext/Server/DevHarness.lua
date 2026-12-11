@@ -957,6 +957,91 @@ function DevHarness:RegisterCommands()
 		-- object.components (and their components, 3 levels) and reports every container whose guid
 		-- DataContainerExt:ShallowCopy recorded as a clone. A clone made from a container whose array
 		-- was written in place would show up here.
+		-- `bparrays <blueprintName>`: the STOCK blueprint's own arrays, its object guid and the object's
+		-- components, read the way DataContainerExt:DeepCopy reads them. A count that changes between
+		-- rounds of an edit loop is the stock graph being written; a garbage count is the corruption
+		-- the vehicle edit soak dies on (2026-12-11).
+		elseif s_What == "bparrays" then
+			local s_BP = BlueprintOf(p_Args[2])
+			local s_Cast = _G[s_BP.typeInfo.name](s_BP)
+			local s_R = { bp = tostring(s_BP.instanceGuid) }
+
+			for _, l_Name in ipairs({ 'propertyConnections', 'linkConnections', 'eventConnections' }) do
+				local s_Ok, s_N = pcall(function() return #s_Cast[l_Name] end)
+				s_R[l_Name] = s_Ok and s_N or ('err: ' .. tostring(s_N))
+			end
+
+			pcall(function()
+				local s_Obj = _G[s_Cast.object.typeInfo.name](s_Cast.object)
+				s_R.object = tostring(s_Obj.instanceGuid)
+				s_R.components = #s_Obj.components
+				local s_G = {}
+
+				for i = 1, #s_Obj.components do
+					s_G[#s_G + 1] = tostring(s_Obj.components[i].instanceGuid):sub(1, 8)
+				end
+
+				s_R.componentGuids = table.concat(s_G, ',')
+			end)
+
+			return Reply(s_R)
+		-- `deepcopy <blueprintName> <n> <copy|set> <dotted.path> <Type> <value>`: what a per-instance
+		-- edit does to the blueprint, n times, and NOTHING else -- no spawn, no delete, no registration.
+		-- copy: CollectPathContainers + DataContainerExt:DeepCopy, then drop the clone.
+		-- set:  as copy, then EBXManager:SetField on the clone (the edit itself).
+		-- For bisecting the vehicle-edit server death of 2026-12-11.
+		elseif s_What == "deepcopy" then
+			local s_BP = BlueprintOf(p_Args[2])
+			local s_N = tonumber(p_Args[3]) or 1
+			local s_Mode = p_Args[4] or 'copy'
+			local s_Parts = {}
+
+			for l_Part in tostring(p_Args[5]):gmatch('[^%.]+') do
+				s_Parts[#s_Parts + 1] = l_Part
+			end
+
+			local s_Value = p_Args[7]
+
+			if p_Args[6] == 'Float32' then
+				s_Value = tonumber(s_Value)
+			elseif p_Args[6] == 'Boolean' then
+				s_Value = s_Value == 'true'
+			end
+
+			local function Chain()
+				local s_Node = { field = s_Parts[#s_Parts], type = p_Args[6], value = s_Value }
+
+				for i = #s_Parts - 1, 1, -1 do
+					s_Node = { field = s_Parts[i], value = s_Node }
+				end
+
+				return { field = 'object', type = 'GameObjectData', value = s_Node }
+			end
+
+			local s_Done, s_Guids = 0, 0
+
+			for _ = 1, s_N do
+				local s_Field = Chain()
+				local s_PathGuids = { [tostring(s_BP.instanceGuid)] = GenerateGuid() }
+				local s_Found = {}
+				EBXManager:CollectPathContainers(s_BP, s_Field, s_Found)
+
+				for l_Guid, _ in pairs(s_Found) do
+					s_PathGuids[l_Guid] = s_PathGuids[l_Guid] or GenerateGuid()
+				end
+
+				s_Guids = GetLength(s_PathGuids)
+				local s_Clone = g_DataContainerExt:DeepCopy(s_BP, s_PathGuids)
+
+				if s_Mode == 'set' then
+					EBXManager:SetField(s_Clone, s_Field, '')
+				end
+
+				s_Clone = nil
+				s_Done = s_Done + 1
+			end
+
+			return Reply({ done = s_Done, pathGuids = s_Guids })
 		elseif s_What == "stockleak" then
 			local s_BP = BlueprintOf(p_Args[2])
 			local s_Leaks, s_Seen = {}, 0

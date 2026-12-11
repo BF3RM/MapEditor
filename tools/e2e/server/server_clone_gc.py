@@ -34,6 +34,8 @@ def main():
     ap.add_argument("--blueprint", default="Vehicles/BMP2/BMP2")
     ap.add_argument("--rounds", type=int, default=8)
     ap.add_argument("--no-gc", action="store_true")
+    ap.add_argument("--watch", action="store_true", help="read the stock blueprint's arrays after every step")
+    ap.add_argument("--no-edit", action="store_true", help="control: spawn + delete only, no field edit")
     ap.add_argument("--serialize", action="store_true",
                     help="serialize the edited object (its clone) after each edit, as the inspector does")
     ap.add_argument("--serialize-stock", action="store_true",
@@ -46,11 +48,27 @@ def main():
     bp = h.blueprint(args.blueprint)
     path, typ, val, old = FIELDS[args.blueprint]
     n = 0
+    last = [None]
+
+    def watch(tag):
+        if not args.watch:
+            return
+        try:
+            cur = h.call("mapeditor.probe", "bparrays", args.blueprint)
+        except Exception as e:
+            print("    WATCH %s: %s" % (tag, str(e)[:100]), flush=True)
+            return
+        if cur != last[0]:
+            print("    WATCH %s CHANGED: %s" % (tag, cur), flush=True)
+            last[0] = cur
+
+    watch("start")
     for r in range(args.rounds):
         g = fresh_guid(n); n += 1
         h.spawn(bp, (20.0 + 10 * (r % 5), 120.0, 40.0), guid=g)
         if h.wait_object(g) is None:
             rep.step("r%d spawn" % r, False); return rep.summary()
+        watch("r%d spawn" % r)
         if args.serialize_stock:
             st = fresh_guid(1000 + r)
             h.spawn(bp, (20.0 + 10 * (r % 5), 120.0, 60.0), guid=st)
@@ -64,13 +82,15 @@ def main():
             if not h.check(rep, "r%d alive after stock serialize + GC" % r, 2.0):
                 return rep.summary()
             h.delete(st)
-        h.edit(g, chain(path, typ, val - 0.1 * r if typ == "Float32" else val, old))
-        try:
-            h.wait_override(g, "object." + path, timeout=10)
-        except TimeoutError as e:
-            rep.step("r%d edit recorded" % r, False, str(e)[:120])
-        if not h.check(rep, "r%d alive after edit (clone)" % r, 2.0):
-            return rep.summary()
+        if not args.no_edit:
+            h.edit(g, chain(path, typ, val - 0.1 * r if typ == "Float32" else val, old))
+            try:
+                h.wait_override(g, "object." + path, timeout=10)
+            except TimeoutError as e:
+                rep.step("r%d edit recorded" % r, False, str(e)[:120])
+            if not h.check(rep, "r%d alive after edit (clone)" % r, 2.0):
+                return rep.summary()
+            watch("r%d edit" % r)
         if args.serialize:
             try:
                 part = h.serialize(g)
@@ -83,6 +103,7 @@ def main():
         h.wait_object(g, present=False)
         if not h.check(rep, "r%d alive after delete" % r, 2.0):
             return rep.summary()
+        watch("r%d delete" % r)
         if not args.no_gc:
             try:
                 gc = h.call("mapeditor.probe", "gc")
