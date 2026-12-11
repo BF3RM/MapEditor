@@ -62,3 +62,17 @@ export class ListAssetsMessage extends Message {
 		super('ListAssetsMessage');
 	}
 }
+
+/** Move placed objects under an asset instance: they become members of its asset (every instance gets them). */
+export class ReparentToAssetMessage extends Message {
+	constructor(public guids: string[], public parent: string) {
+		super('ReparentToAssetMessage');
+	}
+}
+
+/** Take a child object out of its asset instance: the member leaves the asset, a standalone copy stays. */
+export class UnparentFromAssetMessage extends Message {
+	constructor(public guid: string) {
+		super('UnparentFromAssetMessage');
+	}
+}

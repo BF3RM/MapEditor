@@ -209,6 +209,22 @@
 					Group selection
 				</button>
 				<button
+					v-if="parentCandidate"
+					@click="Reparent"
+					class="btn btn-lg btn-dark"
+					title="The other selected objects become children of the last selected asset instance (every instance of that asset gets them)"
+				>
+					Parent under instance
+				</button>
+				<button
+					v-if="unparentCandidate"
+					@click="Unparent"
+					class="btn btn-lg btn-dark"
+					title="Take this child out of its asset; a standalone copy stays where it is"
+				>
+					Unparent
+				</button>
+				<button
 					@click="Begin('variant')"
 					:disabled="!selected"
 					:class="{ disabled: !selected }"
@@ -246,7 +262,9 @@ import {
 	DeleteAssetMessage,
 	EditAssetMessage,
 	ListAssetsMessage,
-	PlaceAssetMessage
+	PlaceAssetMessage,
+	ReparentToAssetMessage,
+	UnparentFromAssetMessage
 } from '@/script/messages/MessagesIndex';
 import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetsPayload, signals } from '@/script/modules/Signals';
 import { Log } from '@/script/modules/Logger';
@@ -272,6 +290,9 @@ export default defineComponent({
 			lastError: false,
 			confirmDelete: false,
 			selectionCount: 0,
+			parentCandidate: '' as string,
+			childrenToParent: [] as string[],
+			unparentCandidate: '' as string,
 			addType: '',
 			addBlueprint: '',
 			suggestions: [] as { name: string }[],
@@ -430,7 +451,37 @@ export default defineComponent({
 		},
 		onSelectionChanged() {
 			const group = window.editor && window.editor.selectionGroup;
-			this.selectionCount = group ? group.selectedGameObjects.length : 0;
+			const selected = group ? group.selectedGameObjects : [];
+			this.selectionCount = selected.length;
+			const isAsset = (go: any) =>
+				go && go.blueprintCtrRef && String(go.blueprintCtrRef.name || '').indexOf('MapEditor/Assets/') === 0;
+			// Parent: the LAST selected object that is an asset instance; the others become its children.
+			const parent = selected.slice().reverse().find(isAsset);
+			this.parentCandidate = parent && selected.length > 1 ? parent.guid.toString() : '';
+			this.childrenToParent = parent
+				? selected.filter((go) => go !== parent).map((go) => go.guid.toString())
+				: [];
+			// Unparent: one selected object whose parent is an asset instance.
+			let unparent = '';
+			if (selected.length === 1 && selected[0].parentData && selected[0].parentData.guid) {
+				const p = window.editor.getGameObjectByGuidStr(selected[0].parentData.guid.toString());
+				unparent = isAsset(p) ? selected[0].guid.toString() : '';
+			}
+			this.unparentCandidate = unparent;
+		},
+		Reparent() {
+			if (this.parentCandidate && this.childrenToParent.length) {
+				window.vext.SendMessage(new ReparentToAssetMessage(this.childrenToParent, this.parentCandidate));
+				this.status = 'Moving ' + this.childrenToParent.length + ' object(s) into the asset...';
+				this.lastError = false;
+			}
+		},
+		Unparent() {
+			if (this.unparentCandidate) {
+				window.vext.SendMessage(new UnparentFromAssetMessage(this.unparentCandidate));
+				this.status = 'Taking the object out of its asset...';
+				this.lastError = false;
+			}
 		},
 		cursor() {
 			return window.editor.editorCore.screenToWorldTransform.clone().toTable();

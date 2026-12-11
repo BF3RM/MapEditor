@@ -41,6 +41,8 @@ function MessageActions:RegisterVars()
 	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
 	self.PlaceAssetMessage = self.PlaceAsset
 	self.ListAssetsMessage = self.ListAssets
+	self.ReparentToAssetMessage = self.ReparentToAsset
+	self.UnparentFromAssetMessage = self.UnparentFromAsset
 end
 
 ---{ name, members?, connections?, transform? }
@@ -76,6 +78,18 @@ end
 ---{ name, transform }
 function MessageActions:PlaceAsset(p_Message)
 	NetEvents:SendLocal('AssetManager:Place', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ guids = [...], parent = <asset instance guid> }
+function MessageActions:ReparentToAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Reparent', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ guid = <child object of an asset instance> }
+function MessageActions:UnparentFromAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Unparent', tostring(p_Message.guid))
 	return CARResponseType.Success
 end
 

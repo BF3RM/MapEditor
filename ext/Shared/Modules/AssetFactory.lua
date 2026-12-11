@@ -162,6 +162,8 @@ function AssetFactory:Reset()
 	self.m_Pinned = {}
 	-- member instance guid (upper) -> true (containers the factory built)
 	self.m_MemberGuids = {}
+	-- member instance guid (upper) -> the member's recipe key
+	self.m_MemberKeys = {}
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -522,6 +524,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	end
 
 	self.m_MemberGuids[s_Guid:upper()] = tostring(p_VersionGuid):upper()
+	self.m_MemberKeys[s_Guid:upper()] = tostring(p_Member.key):upper()
 
 	return s_New
 end
@@ -758,6 +761,11 @@ end
 ---Did the factory build the container with this guid (a member of some asset)?
 function AssetFactory:IsMemberGuid(p_Guid)
 	return p_Guid ~= nil and self.m_MemberGuids[tostring(p_Guid):upper()] ~= nil
+end
+
+---The recipe key of the member whose container has this guid (the ROD a child object was built from).
+function AssetFactory:MemberKeyOf(p_Guid)
+	return p_Guid ~= nil and self.m_MemberKeys[tostring(p_Guid):upper()] or nil
 end
 
 ---The version guid whose build made the container with this guid (the blueprint itself, a member, or

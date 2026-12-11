@@ -33,6 +33,8 @@ function AssetManager:__init()
 	NetEvents:Subscribe('AssetManager:CreateFromSelection', self, self.OnNetCreateFromSelection)
 	NetEvents:Subscribe('AssetManager:Place', self, self.OnNetPlace)
 	NetEvents:Subscribe('AssetManager:List', self, self.OnNetList)
+	NetEvents:Subscribe('AssetManager:Reparent', self, self.OnNetReparent)
+	NetEvents:Subscribe('AssetManager:Unparent', self, self.OnNetUnparent)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 end
 
@@ -766,7 +768,7 @@ function AssetManager:CreateFromSelection(p_Name, p_Guids, p_Replace, p_Sender)
 			s_Blueprint = { asset = s_AssetName }
 		else
 			s_Blueprint = { instanceGuid = tostring(s_Ref.instanceGuid), partitionGuid = tostring(s_Ref.partitionGuid),
-				name = s_Ref.name }
+				name = s_Ref.name, typeName = s_Ref.typeName }
 		end
 
 		s_Members[#s_Members + 1] = {
@@ -801,6 +803,146 @@ function AssetManager:CreateFromSelection(p_Name, p_Guids, p_Replace, p_Sender)
 	ServerTransactionManager:QueueCommands(s_Deletes)
 
 	return self:Place(p_Name, LinearTransform(s_Pivot), p_Sender)
+end
+
+---The asset instance (root) an object is, or nil.
+function AssetManager:AssetOfInstance(p_GO)
+	if p_GO == nil or p_GO.isDeleted or p_GO.blueprintCtrRef == nil or p_GO.origin ~= GameObjectOriginType.Custom then
+		return nil
+	end
+
+	return AssetFactory:AssetNameOf(p_GO.blueprintCtrRef.instanceGuid)
+end
+
+---REPARENT placed objects under an asset instance: each becomes a member of the instance's asset at its
+---current transform relative to the instance, and the placed original is deleted. The asset gets a new
+---version, so EVERY instance of it gains the child (prefab semantics: the hierarchy is the asset's).
+---@return boolean ok, string|table err | new version recipe
+function AssetManager:Reparent(p_ChildGuids, p_ParentGuid, p_Sender)
+	local s_Parent = GameObjectManager:GetGameObject(tostring(p_ParentGuid):upper())
+	local s_Name = self:AssetOfInstance(s_Parent)
+
+	if s_Name == nil then
+		return false, 'the new parent must be a placed instance of an asset'
+	end
+
+	local s_Ops, s_Deletes = {}, {}
+
+	for _, l_Guid in ipairs(p_ChildGuids or {}) do
+		local s_Child = GameObjectManager:GetGameObject(tostring(l_Guid):upper())
+
+		if s_Child == nil or s_Child.isDeleted or s_Child == s_Parent then
+			return false, 'cannot reparent ' .. tostring(l_Guid)
+		end
+
+		if s_Child.origin ~= GameObjectOriginType.Custom then
+			return false, tostring(s_Child.name) .. ' is not a placed root object (level objects and children of ' ..
+				'other objects cannot be moved into an asset)'
+		end
+
+		if s_Child.overrides ~= nil and next(s_Child.overrides) ~= nil then
+			return false, tostring(s_Child.name) .. ' has per-instance edits; Apply or revert them first'
+		end
+
+		local s_ChildAsset = self:AssetOfInstance(s_Child)
+		local s_Blueprint
+
+		if s_ChildAsset ~= nil then
+			s_Blueprint = { asset = s_ChildAsset }
+		else
+			s_Blueprint = { instanceGuid = tostring(s_Child.blueprintCtrRef.instanceGuid),
+				partitionGuid = tostring(s_Child.blueprintCtrRef.partitionGuid), name = s_Child.blueprintCtrRef.name,
+				typeName = s_Child.blueprintCtrRef.typeName }
+		end
+
+		s_Ops[#s_Ops + 1] = { op = 'addMember', member = {
+			typeName = 'ReferenceObjectData', label = s_Child.name, blueprint = s_Blueprint,
+			transform = TransformToTable(ToLocal(s_Child.transform, s_Parent.transform)), variation = s_Child.variation or 0,
+		} }
+		s_Deletes[#s_Deletes + 1] = { type = CommandActionType.DeleteGameObjectCommand, sender = p_Sender or 'asset',
+			gameObjectTransferData = { guid = tostring(s_Child.guid) } }
+	end
+
+	if #s_Ops == 0 then
+		return false, 'nothing to reparent'
+	end
+
+	-- Edit first (refuses a cycle: an asset instance moved into itself or into something it nests).
+	local s_Ok, s_Result = self:Edit(s_Name, s_Ops, p_Sender)
+
+	if not s_Ok then
+		return false, s_Result
+	end
+
+	ServerTransactionManager:QueueCommands(s_Deletes)
+
+	return true, s_Result
+end
+
+---UNPARENT a child object of an asset instance: the member it was built from leaves the asset (new
+---version, every instance loses it) and a standalone object of the same blueprint is placed where the
+---child was in the world.
+---@return boolean ok, string err | new object guid
+function AssetManager:Unparent(p_ChildGuid, p_Sender)
+	local s_Child = GameObjectManager:GetGameObject(tostring(p_ChildGuid):upper())
+
+	if s_Child == nil or s_Child.isDeleted then
+		return false, 'no such object'
+	end
+
+	-- The child was built from a member ROD of its parent's asset: its originalRef names that ROD.
+	local s_RodGuid = s_Child.originalRef ~= nil and s_Child.originalRef.instanceGuid or nil
+	local s_Key = AssetFactory:MemberKeyOf(s_RodGuid)
+	local s_Parent = s_Child.parentData ~= nil and GameObjectManager:GetGameObject(tostring(s_Child.parentData.guid)) or nil
+	local s_Name = self:AssetOfInstance(s_Parent)
+
+	if s_Key == nil or s_Name == nil then
+		return false, 'not a child of an asset instance'
+	end
+
+	local s_Recipe = AssetFactory:GetRecipe(s_Name)
+	local s_Members = AssetFactory:Effective(s_Recipe) or {}
+	local s_Member = nil
+
+	for _, l_M in ipairs(s_Members) do
+		if tostring(l_M.key):upper() == s_Key then
+			s_Member = l_M
+		end
+	end
+
+	if s_Member == nil or type(s_Member.blueprint) ~= 'table' then
+		return false, 'member ' .. s_Key .. ' is not a child object of ' .. s_Name
+	end
+
+	local s_World = ToWorld(AssetFactory.TableToTransform(s_Member.transform), s_Parent.transform)
+	local s_Ok, s_Err = self:Edit(s_Name, { { op = 'removeMember', key = s_Key } }, p_Sender)
+
+	if not s_Ok then
+		return false, s_Err
+	end
+
+	if s_Member.blueprint.asset ~= nil then
+		return self:Place(s_Member.blueprint.asset, s_World, p_Sender)
+	end
+
+	local s_Guid = tostring(GenerateCustomGuid()):upper()
+	ServerTransactionManager:QueueCommands({ {
+		type = CommandActionType.SpawnGameObjectCommand,
+		sender = p_Sender or 'asset',
+		gameObjectTransferData = {
+			guid = s_Guid,
+			name = s_Member.blueprint.name,
+			blueprintCtrRef = { typeName = s_Member.blueprint.typeName or 'ObjectBlueprint', name = s_Member.blueprint.name,
+				partitionGuid = s_Member.blueprint.partitionGuid, instanceGuid = s_Member.blueprint.instanceGuid },
+			parentData = GameObjectParentData:GetRootParentData(),
+			transform = s_World,
+			variation = s_Member.variation or 0,
+			isDeleted = false,
+			isEnabled = true,
+		},
+	} })
+
+	return true, s_Guid
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1072,6 +1214,17 @@ end
 function AssetManager:OnNetPlace(p_Player, p_Json)
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:Place(s_Args.name, s_Args.transform, p_Player and p_Player.name or nil)
+	self:Reply(p_Player, s_Ok, s_Result)
+end
+
+function AssetManager:OnNetReparent(p_Player, p_Json)
+	local s_Args = json.decode(p_Json or '{}') or {}
+	local s_Ok, s_Result = self:Reparent(s_Args.guids, s_Args.parent, p_Player and p_Player.name or nil)
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version } or s_Result)
+end
+
+function AssetManager:OnNetUnparent(p_Player, p_Guid)
+	local s_Ok, s_Result = self:Unparent(p_Guid, p_Player and p_Player.name or nil)
 	self:Reply(p_Player, s_Ok, s_Result)
 end
 
