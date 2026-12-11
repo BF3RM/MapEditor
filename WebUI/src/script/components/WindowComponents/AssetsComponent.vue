@@ -468,6 +468,14 @@ export default defineComponent({
 				unparent = isAsset(p) ? selected[0].guid.toString() : '';
 			}
 			this.unparentCandidate = unparent;
+			// Selecting a placed instance opens its asset (Unity: select an instance, edit its prefab).
+			const last = selected[selected.length - 1];
+			if (last && isAsset(last)) {
+				const name = String(last.blueprintCtrRef.name).slice('MapEditor/Assets/'.length);
+				if (this.recipes[name]) {
+					this.Select(name);
+				}
+			}
 		},
 		Reparent() {
 			if (this.parentCandidate && this.childrenToParent.length) {
