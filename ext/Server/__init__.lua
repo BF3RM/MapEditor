@@ -15,6 +15,7 @@ require "AssetManager"
 require "VehiclePartManager"
 require "TerrainEditManager"
 require "DevVehicleHarness"
+require "AssetServer"
 require "DevHarness"
 
 function MapEditorServer:__init()

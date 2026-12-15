@@ -4,6 +4,7 @@
 			<property
 				v-for="value in field.value"
 				:key="value.name"
+				:shaderColorName="value.name === 'value' ? shaderColorName : ''"
 				:overrides="getOverrides(value.name)"
 				:partition="partition"
 				:instance="instance"
@@ -75,6 +76,15 @@ export default Vue.extend({
 				return {};
 			},
 			required: false
+		}
+	},
+	computed: {
+		shaderColorName(): string {
+			const parameter = this.field.value;
+			if (this.field.type !== 'VectorShaderParameter' || parameter?.value?.type !== 'Vec4') return '';
+			const type = parameter.parameterType?.enumValue;
+			if (type !== 'ShaderParameterType_Color' && type !== 'Color') return '';
+			return parameter.parameterName?.value || 'Color';
 		}
 	},
 	methods: {

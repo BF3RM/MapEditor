@@ -13,6 +13,17 @@
 		</div>
 		<div class="field-value">
 			<div class="field-spacer">
+				<label v-if="shaderColorName" class="shader-color">
+					<span :style="{ backgroundColor: shaderHex }"></span>
+					{{ shaderColorName }}
+					<input
+						aria-label="Color for selection"
+						title="Apply an sRGB hex color to this selection. Alpha stays unchanged."
+						maxlength="7"
+						:value="shaderHex"
+						@change="setShaderColor"
+					/>
+				</label>
 				<component
 					:type="field.type"
 					:class="field.type"
@@ -44,6 +55,8 @@
 
 <script lang="ts">
 import Vue, { PropType } from 'vue';
+import { Color } from 'three';
+import { Vec4 } from '@/script/types/primitives/Vec4';
 
 import Partition from '../../../../types/ebx/Partition';
 import Field from '../../../../types/ebx/Field';
@@ -103,6 +116,10 @@ const WIDE_TYPES = new Set(['Vec2', 'Vec3', 'Vec4', 'LinearTransform']);
 export default Vue.extend({
 	name: 'Property',
 	props: {
+		shaderColorName: {
+			type: String,
+			default: ''
+		},
 		partition: {
 			type: Object as PropType<Partition>,
 			required: true
@@ -132,6 +149,17 @@ export default Vue.extend({
 		}
 	},
 	methods: {
+		setShaderColor(event: Event) {
+			const input = event.target as HTMLInputElement;
+			const hex = input.value.trim().replace(/^#/, '');
+			if (!/^[a-f0-9]{6}$/i.test(hex)) {
+				input.value = this.shaderHex;
+				return;
+			}
+			const color = new Color().setHex(parseInt(hex, 16), 'srgb-linear').convertSRGBToLinear();
+			const value = new Vec4(color.r, color.g, color.b, this.shaderColor.w);
+			this.onChangeValue(this.field.name, value);
+		},
 		onChangeValue(field: string, newValue: any) {
 			// A reference pick (ReferenceProperty) is not a value edit. The ext's edit grammar
 			// recurses on field names until the type is printable and then assigns a scalar, so
@@ -193,6 +221,18 @@ export default Vue.extend({
 		}
 	},
 	computed: {
+		shaderColor(): Vec4 {
+			return this.getValue() as unknown as Vec4;
+		},
+		shaderHex(): string {
+			const value = this.shaderColor;
+			const color = new Color(value.x, value.y, value.z).convertLinearToSRGB();
+			const hex = color.toArray().map((channel) => {
+				const byte = Math.round(Math.max(0, Math.min(1, channel)) * 255);
+				return byte.toString(16).padStart(2, '0');
+			});
+			return '#' + hex.join('');
+		},
 		// An override exists for THIS field (getOverrides fanned a value down to us). Also true
 		// for the container rows on the path to a leaf override, which get the highlight but no
 		// revert button (revert is per-value, shown only on leaves).
@@ -326,6 +366,26 @@ export default Vue.extend({
    Palette reused from the editor theme (style.scss / EditorComponent.vue):
      muted label  #8da1b6   value text #dfe4ea   accent #037fff
      deep field bg #161924  hairline rgba(255,255,255,.15) */
+
+.shader-color {
+	display: flex;
+	align-items: center;
+	color: #dfe4ea;
+	margin-bottom: 4px;
+
+	span {
+		width: 15px;
+		height: 15px;
+		margin-right: 6px;
+		border: 1px solid #161924;
+	}
+
+	input {
+		width: 76px;
+		margin-left: auto;
+		font-family: monospace;
+	}
+}
 
 .row {
 	border-radius: 4px;

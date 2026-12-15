@@ -13,6 +13,7 @@ require "ClientTransactionManager"
 require "ClientGameObjectManager"
 require "PartitionInspector"
 require "TerrainBrush"
+require "AssetClient"
 local m_NativeViewport = require "NativeViewport"
 
 function MapEditorClient:__init()

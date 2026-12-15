@@ -32,6 +32,7 @@
 							</template>
 						</div>
 					</div>
+					<div class="fx-menu-title" @click="$emit('assets')">Assets</div>
 				</div>
 				<!-- Gameface port: element-ui el-radio-group swallows all clicks in Gameface
 				     (same as the el-menu dropdowns), so the gizmo tool + world-space

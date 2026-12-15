@@ -1,9 +1,15 @@
 <template>
 	<div @mouseup="onMouseUp">
-		<EditorToolbar />
+		<EditorToolbar @assets="toggleAssets" />
 		<TerrainToolbar />
 		<div id="ViewportContainer"></div>
 		<GoldenLayoutHolder />
+		<AssetWorkbench
+			v-if="assetsOpen"
+			v-show="showAssets"
+			@hide="showAssets = false"
+			@close="assetsOpen = showAssets = false"
+		/>
 		<!-- Overlays (File menu windows). Each WindowComponent is v-show-hidden until
 		     opened, so the fullscreen backdrop only exists while a window is visible;
 		     the wrapper is pointer-events:none so it never blocks the editor when all
@@ -21,6 +27,7 @@
 
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
+import AssetWorkbench from '../EditorComponents/AssetWorkbench.vue';
 import EditorToolbar from '../EditorComponents/EditorToolbar.vue';
 import TerrainToolbar from '../EditorComponents/TerrainToolbar.vue';
 import GoldenLayoutHolder from '@/script/components/GoldenLayoutHolder.vue';
@@ -34,6 +41,7 @@ import VehiclePartsComponent from '@/script/components/WindowComponents/VehicleP
 export default defineComponent({
 	name: 'EditorView',
 	components: {
+		AssetWorkbench,
 		GoldenLayoutHolder,
 		EditorToolbar,
 		TerrainToolbar,
@@ -44,7 +52,14 @@ export default defineComponent({
 		AssetsComponent,
 		VehiclePartsComponent
 	},
+	data() {
+		return { assetsOpen: false, showAssets: false };
+	},
 	methods: {
+		toggleAssets() {
+			this.assetsOpen = true;
+			this.showAssets = !this.showAssets;
+		},
 		onMouseUp(e: any) {
 			window.editor.threeManager.onDragStop(e);
 		}
