@@ -48,8 +48,18 @@ container the OLD guid, so Apply's "is the current chassis ours" test (by guid) 
 for stock; it now recognises our chassis by content (it carries a part this layer built). (2) the
 bot stalled the editor's command queue (ServerTransactionManager: a bot is not a client).
 
-Not measured yet: a client (visuals, the client-side chassis swap, late join), project save/load
-and a level reload with parts, collision. A MeshComponentData part has NO collision: it is a render
+Persistence (same day, `server_vehicle_parts_persist.py`, XP5_001, 12/12): parts set -> project
+saved -> parts cleared -> `mapeditor.load` -> layer restored, chassis carries exactly the 2 parts,
+a new bike builds ServerWingComponent + ServerMeshComponent -> full level reload
+(`mapList.runNextRound`) -> the same three checks pass. A level reload passes with the apply inside
+Partition:Loaded and with it left to Level:Loaded (`VEHICLE_PART_APPLY_AT_PARTITION_LOAD`, 1 boot
+each). Side finding: deferring the harness's `mapeditor.load` to a self-unsubscribing
+Engine:Update killed the server on the load (exit 0) on MP_001 and XP5_001 with NO parts, while
+the nested form survived on both maps; the harness stays nested. One earlier XP5 load with parts
+wedged the game thread (Lua waiting in a native call, `debug/threads-persist2`) before the
+version-float fix; not reproduced in the one run since, not root-caused.
+
+Not measured yet: a client (visuals, the client-side chassis swap, late join), collision. A MeshComponentData part has NO collision: it is a render
 component; collision would need a Havok asset carrying the shape.
 
 ## 2026-12-16: the "prefab delete" death is a double free of an owned component -- root-caused, fixed
