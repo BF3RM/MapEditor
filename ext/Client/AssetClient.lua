@@ -4,6 +4,7 @@ local received = 0
 local active = false
 local pending, model, controls
 local changed = false
+local target
 
 local function reply(kind, text)
 	WebUI:ExecuteJS('if(window.__assetEvent)window.__assetEvent(' .. json.encode(kind) .. ',' .. json.encode(text) .. ')')
@@ -25,17 +26,28 @@ local function removeLight()
 	model.light, model.lightData = nil, nil
 end
 
+local function destroyTarget()
+	if not target then return end
+	ClientUtils:DestroyRenderTargetView(target.id)
+	target = nil
+	reply('target', 0)
+end
+
 local function updateCamera()
-	if controls.view == 'map' then
-		removeLight()
-		ClientUtils:ClearPreviewView()
-		return
-	end
-	local bounds = model.asset.bounds
-	local low, high = vector(bounds[1]), vector(bounds[2])
 	local rect = controls.rect
 	local size = ClientUtils:GetWindowSize()
-	local aspect = (size.x * rect[3]) / (size.y * rect[4])
+	local width = size and math.floor(size.x * rect[3] + 0.5) or 0
+	local height = size and math.floor(size.y * rect[4] + 0.5) or 0
+	if controls.view == 'map' or width <= 0 or height <= 0 then
+		removeLight()
+		destroyTarget()
+		return
+	end
+	if target and (width ~= target.width or height ~= target.height) then destroyTarget() end
+
+	local bounds = model.asset.bounds
+	local low, high = vector(bounds[1]), vector(bounds[2])
+	local aspect = width / height
 	local center = model.transform.trans + (high + low) * 0.5
 	local distance = high:Distance(low) * 1.4 / math.min(1, aspect)
 	local camera = LinearTransform()
@@ -67,7 +79,24 @@ local function updateCamera()
 	if controls.view == 'inspect' then
 		camera.trans = center + camera.forward * (distance / controls.zoom)
 	end
-	ClientUtils:SetPreviewView(camera, Vec2(rect[1], rect[2]), Vec2(rect[3], rect[4]))
+
+	local id = target and target.id or ClientUtils:CreateRenderTargetView(width, height)
+	if id == 0 or not ClientUtils:UpdateRenderTargetView(id, camera, math.rad(45)) then
+		if target then
+			destroyTarget()
+		elseif id ~= 0 then
+			ClientUtils:DestroyRenderTargetView(id)
+		end
+		removeLight()
+		reply('status', 'Could not render the inspection view')
+		return
+	end
+	if not target then
+		target = {id = id, width = width, height = height}
+		reply('target', id)
+	end
+	target.origin = Vec2(rect[1], rect[2])
+	target.size = Vec2(rect[3], rect[4])
 end
 
 local function destroyEntities()
@@ -120,6 +149,7 @@ local function load(asset)
 	asset.native = nil
 	local name = ResourceManager:StagePreviewBundle(native.toc, native.sb)
 	if not name then
+		destroyTarget()
 		reply('status', 'Could not stage the preview bundle')
 		return
 	end
@@ -152,6 +182,7 @@ local function spawn()
 end
 
 local function unload()
+	if not pending then destroyTarget() end
 	removeLight()
 	if model.bus then
 		destroyEntities()
@@ -190,7 +221,7 @@ local function close()
 	pending, controls = nil, nil
 	chunks = {}
 	received = 0
-	ClientUtils:ClearPreviewView()
+	destroyTarget()
 end
 
 Events:Subscribe('Level:Destroy', function()
@@ -244,7 +275,11 @@ local function worldPoint(transform, x, y, z)
 end
 
 local function drawLine(a, b, color)
-	DebugRenderer:DrawPreviewLine(a, b, color)
+	if controls.view == 'map' then
+		DebugRenderer:DrawLine(a, b, color, color)
+	elseif target then
+		DebugRenderer:DrawRenderTargetLine(target.id, a, b, color, target.origin, target.size)
+	end
 end
 
 local function drawSphere(center, radius, color)

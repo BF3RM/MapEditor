@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import Vue from 'vue';
 
 import type { AnimationGraph, MaterialGraph } from './AssetGraph';
 
@@ -71,6 +72,8 @@ export interface PreviewOptions {
 	origin?: number[];
 }
 
+export const renderTarget = Vue.observable({ id: 0, style: {} });
+
 export class AssetPreview {
 	private origin: THREE.Vector3;
 	private options?: PreviewOptions;
@@ -92,7 +95,7 @@ export class AssetPreview {
 		return this.origin.clone();
 	}
 
-	private resize = () => {
+	resize = () => {
 		if (this.options) this.send(this.options);
 	};
 
@@ -105,11 +108,19 @@ export class AssetPreview {
 		const top = Math.max(0, view?.top || 0);
 		const right = Math.min(window.innerWidth, view?.right || window.innerWidth, panel?.left || window.innerWidth);
 		const bottom = Math.min(window.innerHeight, view?.bottom || window.innerHeight);
+		const width = Math.max(0, right - left);
+		const height = Math.max(0, bottom - top);
+		renderTarget.style = {
+			left: left + 'px',
+			top: top + 'px',
+			width: width + 'px',
+			height: height + 'px'
+		};
 		const rect = [
 			left / window.innerWidth,
 			top / window.innerHeight,
-			(right - left) / window.innerWidth,
-			(bottom - top) / window.innerHeight
+			width / window.innerWidth,
+			height / window.innerHeight
 		];
 		const message = JSON.stringify({ ...options, origin: this.origin.toArray(), rect });
 		native.Call('DispatchEventLocal', 'MapEditor:AssetControls', message);

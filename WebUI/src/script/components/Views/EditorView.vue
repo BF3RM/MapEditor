@@ -3,7 +3,14 @@
 		<EditorToolbar @assets="toggleAssets" />
 		<TerrainToolbar />
 		<div id="ViewportContainer"></div>
-		<GoldenLayoutHolder />
+		<img
+			v-if="renderTarget.id"
+			class="asset-preview"
+			:src="'fb://render-target/' + renderTarget.id"
+			:style="renderTarget.style"
+			alt=""
+		/>
+		<GoldenLayoutHolder @resize="resizePreview" />
 		<AssetWorkbench
 			v-if="assetsOpen"
 			v-show="showAssets"
@@ -27,6 +34,8 @@
 
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
+import { renderTarget } from '@/script/modules/AssetPreview';
+import { resizePreview } from '@/script/modules/AssetSession';
 import AssetWorkbench from '../EditorComponents/AssetWorkbench.vue';
 import EditorToolbar from '../EditorComponents/EditorToolbar.vue';
 import TerrainToolbar from '../EditorComponents/TerrainToolbar.vue';
@@ -53,9 +62,16 @@ export default defineComponent({
 		VehiclePartsComponent
 	},
 	data() {
-		return { assetsOpen: false, showAssets: false };
+		return { assetsOpen: false, showAssets: false, renderTarget };
+	},
+	watch: {
+		showAssets() {
+			// Gameface runs animation callbacks before layout. Let v-show take effect for one frame.
+			requestAnimationFrame(() => requestAnimationFrame(resizePreview));
+		}
 	},
 	methods: {
+		resizePreview,
 		toggleAssets() {
 			this.assetsOpen = true;
 			this.showAssets = !this.showAssets;
@@ -75,6 +91,10 @@ export default defineComponent({
 </script>
 
 <style scoped>
+.asset-preview {
+	position: absolute;
+	pointer-events: none;
+}
 .overlays {
 	position: absolute;
 	top: 0;

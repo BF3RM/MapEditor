@@ -1,5 +1,5 @@
 import Vue from 'vue';
-import { AssetPreview, Asset, AssetEdits, PreviewOptions } from './AssetPreview';
+import { AssetPreview, Asset, AssetEdits, PreviewOptions, renderTarget } from './AssetPreview';
 
 export const session = Vue.observable({
 	asset: null as Asset | null,
@@ -81,6 +81,7 @@ export function connect() {
 			if (kind === 'asset') receive(JSON.parse(data));
 			if (kind === 'owner') session.owner = data === 'yes';
 			if (kind === 'status') session.status = data;
+			if (kind === 'target') renderTarget.id = Number(data);
 			if (kind === 'preview' && !session.owner) {
 				const options = JSON.parse(data);
 				view?.update(options);
@@ -142,6 +143,10 @@ export function preview(options: PreviewOptions) {
 	if (native() && session.owner) send('preview', { ...options, origin: view?.placement().toArray() });
 }
 
+export function resizePreview() {
+	view?.resize();
+}
+
 export function build() {
 	if (!session.owner) return;
 	buildRequested = true;
@@ -156,6 +161,7 @@ export function close() {
 	window.clearInterval(timer);
 	view?.dispose();
 	view = undefined;
+	renderTarget.id = 0;
 	session.revision = 0;
 	sending = false;
 	buildRequested = false;

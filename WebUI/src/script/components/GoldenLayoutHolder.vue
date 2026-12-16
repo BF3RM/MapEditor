@@ -104,6 +104,7 @@ export default defineComponent({
 			const onUp = () => {
 				document.removeEventListener('mousemove', onMove);
 				document.removeEventListener('mouseup', onUp);
+				this.$emit('resize');
 			};
 			document.addEventListener('mousemove', onMove);
 			document.addEventListener('mouseup', onUp);
