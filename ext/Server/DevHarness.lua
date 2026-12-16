@@ -645,6 +645,43 @@ function DevHarness:RegisterCommands()
 		})
 	end)
 
+	-- Terrain edits as the server holds them, and terrain heights as the server's physics sees them.
+	--   mapeditor.terrain                    -> { available, count, strokes = [{id, op, dabs (count), author}] }
+	--   mapeditor.terrain height x z [x z..] -> { heights = [{x, z, y|nil, kind}] } (vertical ray, terrain only)
+	--   mapeditor.terrain full               -> the layer with the encoded dabs
+	self:Register("mapeditor.terrain", function(p_Self, p_Args)
+		local s_Verb = p_Args[1] or 'layer'
+
+		if s_Verb == 'height' then
+			local s_Out = {}
+
+			for i = 2, #p_Args - 1, 2 do
+				local x, z = tonumber(p_Args[i]), tonumber(p_Args[i + 1])
+
+				if x == nil or z == nil then
+					return Fail("height wants pairs of numbers: x z [x z ...]")
+				end
+
+				local y, s_Kind = TerrainEdits.SampleHeight(x, z)
+				s_Out[#s_Out + 1] = { x = x, z = z, y = y, kind = s_Kind }
+			end
+
+			return Reply({ heights = s_Out })
+		end
+
+		local s_Strokes = {}
+
+		for _, l_Stroke in ipairs(TerrainEdits:Strokes()) do
+			local s_Dabs = TerrainEdits.DecodeDabs(l_Stroke.dabs) or {}
+			s_Strokes[#s_Strokes + 1] = {
+				id = l_Stroke.id, op = l_Stroke.op, author = l_Stroke.author, dabCount = #s_Dabs,
+				dabs = s_Verb == 'full' and l_Stroke.dabs or nil,
+			}
+		end
+
+		return Reply({ available = TerrainEdits:IsAvailable(), count = #s_Strokes, strokes = s_Strokes })
+	end)
+
 	self:Register("mapeditor.serialize", function(p_Self, p_Args)
 		local s_Guid = p_Args[1]
 		local s_Offset = tonumber(p_Args[2] or "1") or 1

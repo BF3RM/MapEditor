@@ -13,6 +13,7 @@ require "PartitionSerializer"
 require "PrefabManager"
 require "AssetManager"
 require "VehiclePartManager"
+require "TerrainEditManager"
 require "DevVehicleHarness"
 require "DevHarness"
 

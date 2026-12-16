@@ -37,7 +37,9 @@ export default class VEXTInterface {
 			SetVariation: signals.setVariation.emit,
 			EnabledGameObject: signals.enabledGameObject.emit,
 			DisabledGameObject: signals.disabledGameObject.emit,
-			SetField: signals.setEBXField.emit
+			SetField: signals.setEBXField.emit,
+			TerrainStrokeApplied: (result: CommandActionResult) => editor.terrainBrush.onStrokeApplied(result.raw),
+			TerrainStrokeReverted: (result: CommandActionResult) => editor.terrainBrush.onStrokeReverted(result.raw)
 		};
 
 		this.messages = {
@@ -379,6 +381,28 @@ export default class VEXTInterface {
 		}
 
 		signals.setActiveView.emit(view);
+	}
+
+	// Terrain mode, from the client Lua (ext/Client/TerrainBrush.lua through WebUpdater).
+
+	/** A stroke the in-game brush finished painting: make it one undoable command. */
+	public TerrainStrokeFinished(stroke: any) {
+		editor.terrainBrush.onStrokeFinished(stroke);
+	}
+
+	/** The server's whole terrain layer (join, project load). */
+	public SetTerrainLayer(strokes: any) {
+		editor.terrainBrush.setLayer(strokes);
+	}
+
+	/** Answer to MapEditor:TerrainReport (tests / support). */
+	public TerrainReport(report: any) {
+		editor.terrainBrush.onReport(report);
+	}
+
+	/** Answer to MapEditor:TerrainProbe: the client's own physics heights (tests / support). */
+	public TerrainProbeResult(result: any) {
+		(window as any).__terrainProbe = result;
 	}
 
 	public SetLoadingInfo(info: string) {

@@ -1,0 +1,571 @@
+---@class TerrainBrush
+---The in-game terrain brush: where it is, how it is drawn, and what a stroke paints.
+---
+---Gameface has no canvas, so the WebUI cannot draw anything into the world. It owns the brush
+---SETTINGS (mode on/off, operation, radius, strength: the toolbar) and the mouse; this side owns
+---everything that needs the engine:
+---
+---  * the cursor ray: the WebUI sends the world direction under the mouse (MapEditor:TerrainBrushRay,
+---    from the same picking camera it selects objects with). The direction is stored in the camera's
+---    own frame, so the brush stays under the cursor while the camera flies with the mouse still;
+---  * the circle: DebugRenderer lines from UI:DrawHud, a FLAT ring in the world's horizontal plane at
+---    the hit height (not tilted to the slope), a half-strength ring (the falloff is a smoothstep,
+---    which is exactly 0.5 there), a centre mark, a strength arrow, and plumb lines from the ring
+---    down/up to the ground so the ring reads correctly on a slope;
+---  * painting: while the button is held, every PreSim frame adds strength * dt to the current dab
+---    (a new dab starts once the cursor has moved a quarter radius) and previews it on this client
+---    at once. On release the stroke goes to the WebUI (TerrainStrokeFinished), which turns it into
+---    one undoable ApplyTerrainStrokeCommand. When that command comes back from the server the
+---    preview is swapped for the real stroke (TerrainEdits:ApplyStroke), in the same frame.
+TerrainBrush = class 'TerrainBrush'
+
+local m_Logger = Logger("TerrainBrush", true)
+
+local MAX_RAY = 3000
+local RAY_FLAGS = 180 -- DontCheckWater 4 + DontCheckRagdoll 16 + DontCheckCharacter 32 + DontCheckPhantoms 128
+local SPACING = 0.25 -- of the radius: how far the cursor moves before a new dab starts
+local PREVIEW_TIMEOUT = 15 -- seconds a sent stroke may stay unconfirmed before its preview is taken out
+local RING_SEGMENTS = 72
+local PLUMB_COUNT = 12
+local PLUMB_REFRESH = 0.15 -- seconds between plumb-line height samples
+
+local m_Colors = {
+	raise = Vec4(0.35, 1.0, 0.45, 1.0),
+	lower = Vec4(1.0, 0.5, 0.2, 1.0),
+	flatten = Vec4(0.35, 0.75, 1.0, 1.0),
+	smooth = Vec4(1.0, 0.88, 0.3, 1.0),
+}
+local m_White = Vec4(1, 1, 1, 0.9)
+
+local function Scaled(p_Color, p_Factor, p_Alpha)
+	return Vec4(p_Color.x * p_Factor, p_Color.y * p_Factor, p_Color.z * p_Factor, p_Alpha or p_Color.w)
+end
+
+function TerrainBrush:__init()
+	self:ResetVars()
+end
+
+function TerrainBrush:ResetVars()
+	self.m_Active = false
+	self.m_Settings = { op = 'raise', radius = 12, strength = 2 }
+	self.m_RayLocal = nil -- direction in the camera frame { left, up, forward }
+	self.m_Hit = nil
+	self.m_HitKind = 'none'
+	self.m_Painting = false
+	self.m_Invert = false
+	self.m_Stroke = nil
+	self.m_Plumbs = nil
+	self.m_PlumbAge = 0
+	self.m_PlumbCenter = nil
+	self.m_DrawnFrames = 0
+	self.m_StrokesSent = 0
+	self.m_LayerParts = nil
+end
+
+function TerrainBrush:OnLevelDestroy()
+	self:ResetVars()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- WebUI events
+
+---MapEditor:TerrainBrush { active, op, radius, strength }
+function TerrainBrush:OnSettings(p_Json)
+	local s_Ok, s_Settings = pcall(function() return json.decode(p_Json) end)
+
+	if not s_Ok or type(s_Settings) ~= 'table' then
+		return
+	end
+
+	local s_WasActive = self.m_Active
+	self.m_Active = s_Settings.active == true
+
+	if m_Colors[s_Settings.op] ~= nil then
+		self.m_Settings.op = s_Settings.op
+	end
+
+	local s_Radius = tonumber(s_Settings.radius)
+
+	if s_Radius ~= nil then
+		self.m_Settings.radius = math.max(TerrainEdits.MIN_RADIUS, math.min(TerrainEdits.MAX_RADIUS, s_Radius))
+	end
+
+	local s_Strength = tonumber(s_Settings.strength)
+
+	if s_Strength ~= nil then
+		self.m_Settings.strength = math.max(0.01, math.min(100, s_Strength))
+	end
+
+	if s_WasActive and not self.m_Active then
+		self:EndStroke()
+		self.m_Hit = nil
+	end
+end
+
+---MapEditor:TerrainBrushRay { x, y, z } -- world direction under the cursor, or {} when the cursor left
+---the world (over a panel).
+function TerrainBrush:OnRay(p_Json)
+	local s_Ok, s_Dir = pcall(function() return json.decode(p_Json) end)
+
+	if not s_Ok or type(s_Dir) ~= 'table' or s_Dir.x == nil then
+		self.m_RayLocal = nil
+		self.m_Hit = nil
+		return
+	end
+
+	local s_Camera = ClientUtils:GetCameraTransform()
+
+	if s_Camera == nil then
+		return
+	end
+
+	local s_D = Vec3(tonumber(s_Dir.x) or 0, tonumber(s_Dir.y) or 0, tonumber(s_Dir.z) or 0)
+
+	self.m_RayLocal = {
+		s_D:Dot(s_Camera.left), s_D:Dot(s_Camera.up), s_D:Dot(s_Camera.forward)
+	}
+end
+
+---MapEditor:TerrainBrushPaint { down, invert }
+function TerrainBrush:OnPaint(p_Json)
+	local s_Ok, s_Paint = pcall(function() return json.decode(p_Json) end)
+
+	if not s_Ok or type(s_Paint) ~= 'table' then
+		return
+	end
+
+	self.m_Invert = s_Paint.invert == true
+
+	if s_Paint.down == true then
+		if self.m_Active then
+			self.m_Painting = true
+		end
+	else
+		self.m_Painting = false
+		self:EndStroke()
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Frame
+
+function TerrainBrush:IsEditorOpen()
+	return UIManager ~= nil and UIManager.m_ActiveMode == EditorMode.Editor
+end
+
+---@param p_Delta number
+function TerrainBrush:OnUpdatePassPreSim(p_Delta)
+	TerrainEdits:AgePreviews(p_Delta, PREVIEW_TIMEOUT, self.m_Stroke ~= nil and self.m_Stroke.id or nil)
+
+	if not self.m_Active or not self:IsEditorOpen() then
+		if self.m_Painting then
+			self.m_Painting = false
+			self:EndStroke()
+		end
+
+		self.m_Hit = nil
+		return
+	end
+
+	self:UpdateHit()
+
+	if self.m_Painting and self.m_Hit ~= nil then
+		self:PaintStep(p_Delta)
+	end
+
+	self:UpdatePlumbs(p_Delta)
+end
+
+function TerrainBrush:UpdateHit()
+	if self.m_RayLocal == nil then
+		self.m_Hit = nil
+		return
+	end
+
+	local s_Camera = ClientUtils:GetCameraTransform()
+
+	if s_Camera == nil or s_Camera.trans == Vec3(0, 0, 0) then
+		self.m_Hit = nil
+		return
+	end
+
+	local l = self.m_RayLocal
+	local s_Dir = s_Camera.left * l[1] + s_Camera.up * l[2] + s_Camera.forward * l[3]
+	local s_From = s_Camera.trans
+	local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Dir * MAX_RAY, RAY_FLAGS)
+
+	if s_Hit == nil then
+		self.m_Hit = nil
+		self.m_HitKind = 'none'
+		return
+	end
+
+	local s_Type = nil
+	pcall(function() s_Type = s_Hit.rigidBody.typeInfo.name end)
+
+	self.m_Hit = s_Hit.position
+	self.m_HitKind = s_Type == 'TerrainPhysicsEntity' and 'terrain' or 'object'
+end
+
+function TerrainBrush:Op()
+	local s_Op = self.m_Settings.op
+
+	if self.m_Invert then
+		if s_Op == 'raise' then
+			return 'lower'
+		elseif s_Op == 'lower' then
+			return 'raise'
+		end
+	end
+
+	return s_Op
+end
+
+---Height the flatten/smooth brushes work from: the terrain under the point, or the cursor's own hit
+---height when an object covers the ground there.
+function TerrainBrush:GroundAt(p_X, p_Z, p_Hint)
+	local s_Y = TerrainEdits.SampleHeight(p_X, p_Z, p_Hint + 200, p_Hint - 400)
+	return s_Y
+end
+
+---How far this frame moves the ground at the brush centre, by operation.
+function TerrainBrush:FrameDelta(p_Delta)
+	local s_Op = self:Op()
+	local s_Step = self.m_Settings.strength * p_Delta
+	local s_Hit = self.m_Hit
+
+	if s_Op == 'raise' then
+		return s_Step
+	elseif s_Op == 'lower' then
+		return -s_Step
+	end
+
+	local s_Here = self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y
+	local s_Target
+
+	if s_Op == 'flatten' then
+		s_Target = self.m_Stroke.target
+	else -- smooth: toward the mean of the ground at half the radius (and the centre)
+		local s_Sum, s_N = s_Here, 1
+		local s_R = self.m_Settings.radius * 0.5
+
+		for i = 0, 7 do
+			local a = i * math.pi / 4
+			local y = self:GroundAt(s_Hit.x + math.cos(a) * s_R, s_Hit.z + math.sin(a) * s_R, s_Hit.y)
+
+			if y ~= nil then
+				s_Sum, s_N = s_Sum + y, s_N + 1
+			end
+		end
+
+		s_Target = s_Sum / s_N
+		s_Step = s_Step * 0.5
+	end
+
+	local s_Diff = s_Target - s_Here
+
+	return math.max(-s_Step, math.min(s_Step, s_Diff))
+end
+
+function TerrainBrush:BeginStroke()
+	local s_Hit = self.m_Hit
+
+	self.m_Stroke = {
+		id = tostring(GenerateGuid()):upper(),
+		op = self:Op(),
+		radius = TerrainEdits.QuantiseDab(0, 0, self.m_Settings.radius, 0)[3],
+		dabs = {},
+		target = self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y,
+	}
+end
+
+function TerrainBrush:PaintStep(p_Delta)
+	if self.m_Stroke == nil then
+		self:BeginStroke()
+	end
+
+	local s_Stroke = self.m_Stroke
+	local s_Delta = self:FrameDelta(p_Delta)
+
+	if math.abs(s_Delta) < 0.00001 then
+		return
+	end
+
+	local s_Hit = self.m_Hit
+	local s_Dab = s_Stroke.dabs[#s_Stroke.dabs]
+	local s_Spacing = s_Stroke.radius * SPACING
+
+	if s_Dab ~= nil then
+		local dx, dz = s_Hit.x - s_Dab[1], s_Hit.z - s_Dab[2]
+
+		if dx * dx + dz * dz > s_Spacing * s_Spacing then
+			s_Dab = nil
+		end
+	end
+
+	if s_Dab == nil then
+		if #s_Stroke.dabs >= TerrainEdits.MAX_DABS_PER_STROKE then
+			-- Seamless split: this stroke is sent, painting carries on in a new one.
+			self:EndStroke()
+			self:BeginStroke()
+			s_Stroke = self.m_Stroke
+		end
+
+		local q = TerrainEdits.QuantiseDab(s_Hit.x, s_Hit.z, s_Stroke.radius, 0)
+		s_Dab = { q[1], q[2], q[3], 0 }
+		table.insert(s_Stroke.dabs, s_Dab)
+	end
+
+	if TerrainEdits:PreviewDab(s_Stroke.id, s_Dab[1], s_Dab[2], s_Dab[3], s_Delta) then
+		s_Dab[4] = s_Dab[4] + s_Delta
+	end
+end
+
+---Send the stroke being painted (if any) to the WebUI, which makes it one undoable command.
+function TerrainBrush:EndStroke()
+	local s_Stroke = self.m_Stroke
+	self.m_Stroke = nil
+
+	if s_Stroke == nil then
+		return
+	end
+
+	local s_Dabs = {}
+
+	for _, l_Dab in ipairs(s_Stroke.dabs) do
+		local q = TerrainEdits.QuantiseDab(l_Dab[1], l_Dab[2], l_Dab[3], l_Dab[4])
+
+		if q[4] ~= 0 then
+			table.insert(s_Dabs, q)
+		end
+	end
+
+	if #s_Dabs == 0 then
+		TerrainEdits:DropPreview(s_Stroke.id)
+		return
+	end
+
+	self.m_StrokesSent = self.m_StrokesSent + 1
+
+	WebUpdater:AddUpdate('TerrainStrokeFinished', {
+		id = s_Stroke.id,
+		op = s_Stroke.op,
+		dabs = TerrainEdits.EncodeDabs(s_Dabs),
+		dabCount = #s_Dabs,
+	})
+end
+
+---Ground heights under PLUMB_COUNT points of the ring, for the plumb lines. Re-sampled a few times a
+---second, or as soon as the brush moved.
+function TerrainBrush:UpdatePlumbs(p_Delta)
+	local s_Hit = self.m_Hit
+
+	if s_Hit == nil then
+		self.m_Plumbs = nil
+		return
+	end
+
+	self.m_PlumbAge = self.m_PlumbAge + p_Delta
+
+	local s_Moved = self.m_PlumbCenter == nil or
+		(self.m_PlumbCenter.x - s_Hit.x) ^ 2 + (self.m_PlumbCenter.z - s_Hit.z) ^ 2 > 0.25
+
+	if not s_Moved and self.m_PlumbAge < PLUMB_REFRESH then
+		return
+	end
+
+	self.m_PlumbAge = 0
+	self.m_PlumbCenter = Vec3(s_Hit.x, s_Hit.y, s_Hit.z)
+
+	local s_Plumbs = {}
+	local r = self.m_Settings.radius
+
+	for i = 1, PLUMB_COUNT do
+		local a = (i - 1) / PLUMB_COUNT * math.pi * 2
+		local x, z = s_Hit.x + math.cos(a) * r, s_Hit.z + math.sin(a) * r
+		s_Plumbs[i] = { x = x, z = z, y = self:GroundAt(x, z, s_Hit.y) }
+	end
+
+	self.m_Plumbs = s_Plumbs
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Drawing (UI:DrawHud only: the one event DebugRenderer paints from)
+
+local function Ring(p_Center, p_Y, p_R, p_Color, p_Segments)
+	local s_Prev = nil
+
+	for i = 0, p_Segments do
+		local a = i / p_Segments * math.pi * 2
+		local s_P = Vec3(p_Center.x + math.cos(a) * p_R, p_Y, p_Center.z + math.sin(a) * p_R)
+
+		if s_Prev ~= nil then
+			DebugRenderer:DrawLine(s_Prev, s_P, p_Color, p_Color)
+		end
+
+		s_Prev = s_P
+	end
+end
+
+function TerrainBrush:OnDraw()
+	if not self.m_Active or self.m_Hit == nil or not self:IsEditorOpen() then
+		return
+	end
+
+	local s_Hit = self.m_Hit
+	local s_R = self.m_Settings.radius
+	local s_Op = self:Op()
+	local s_Color = m_Colors[s_Op] or m_White
+	local s_Y = s_Hit.y + 0.06
+
+	if self.m_HitKind ~= 'terrain' then
+		-- Over an object: the edit still lands on the terrain below, but say so with a dimmer ring.
+		s_Color = Scaled(s_Color, 0.6, 0.8)
+	end
+
+	-- Outer ring (the edit's radius). Painting: doubled and brighter.
+	Ring(s_Hit, s_Y, s_R, s_Color, RING_SEGMENTS)
+
+	if self.m_Painting then
+		Ring(s_Hit, s_Y + 0.12, s_R * 1.004, s_Color, RING_SEGMENTS)
+		Ring(s_Hit, s_Y + 0.24, s_R, m_White, RING_SEGMENTS)
+	end
+
+	-- Half-strength ring: 1 - smoothstep(0.5) = 0.5.
+	Ring(s_Hit, s_Y, s_R * 0.5, Scaled(s_Color, 0.7, 0.55), 48)
+
+	-- Centre cross.
+	local c = s_R * 0.06 + 0.2
+	DebugRenderer:DrawLine(Vec3(s_Hit.x - c, s_Y, s_Hit.z), Vec3(s_Hit.x + c, s_Y, s_Hit.z), m_White, m_White)
+	DebugRenderer:DrawLine(Vec3(s_Hit.x, s_Y, s_Hit.z - c), Vec3(s_Hit.x, s_Y, s_Hit.z + c), m_White, m_White)
+
+	-- Strength arrow: up for raise, down for lower, a bar for flatten/smooth. Length grows with
+	-- strength (1 m/s = 10% of the radius), capped at the radius.
+	local s_Len = math.min(s_R, math.max(0.5, self.m_Settings.strength * s_R * 0.1))
+	local s_Dir = (s_Op == 'lower') and -1 or 1
+
+	if s_Op == 'raise' or s_Op == 'lower' then
+		local s_Tip = Vec3(s_Hit.x, s_Y + s_Dir * s_Len, s_Hit.z)
+		DebugRenderer:DrawLine(Vec3(s_Hit.x, s_Y, s_Hit.z), s_Tip, s_Color, s_Color)
+		local h = s_Len * 0.25
+		DebugRenderer:DrawLine(s_Tip, Vec3(s_Tip.x + h * 0.5, s_Tip.y - s_Dir * h, s_Tip.z), s_Color, s_Color)
+		DebugRenderer:DrawLine(s_Tip, Vec3(s_Tip.x - h * 0.5, s_Tip.y - s_Dir * h, s_Tip.z), s_Color, s_Color)
+		DebugRenderer:DrawLine(s_Tip, Vec3(s_Tip.x, s_Tip.y - s_Dir * h, s_Tip.z + h * 0.5), s_Color, s_Color)
+		DebugRenderer:DrawLine(s_Tip, Vec3(s_Tip.x, s_Tip.y - s_Dir * h, s_Tip.z - h * 0.5), s_Color, s_Color)
+	else
+		local s_Top = s_Y + s_Len
+		DebugRenderer:DrawLine(Vec3(s_Hit.x, s_Y, s_Hit.z), Vec3(s_Hit.x, s_Top, s_Hit.z), s_Color, s_Color)
+		Ring(s_Hit, s_Top, s_R * 0.12, s_Color, 16)
+
+		if s_Op == 'flatten' and self.m_Stroke ~= nil and self.m_Stroke.target ~= nil then
+			-- The height being flattened to.
+			Ring(s_Hit, self.m_Stroke.target + 0.06, s_R * 0.75, Scaled(s_Color, 1.0, 0.5), 48)
+		end
+	end
+
+	-- Plumb lines from the flat ring to the ground below/above it.
+	for _, l_P in ipairs(self.m_Plumbs or {}) do
+		if l_P.y ~= nil and math.abs(l_P.y - s_Y) > 0.15 then
+			local s_Faint = Scaled(s_Color, 0.8, 0.45)
+			DebugRenderer:DrawLine(Vec3(l_P.x, s_Y, l_P.z), Vec3(l_P.x, l_P.y, l_P.z), s_Faint, s_Faint)
+		end
+	end
+
+	self.m_DrawnFrames = self.m_DrawnFrames + 1
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Layer from the server (join, project load)
+
+---MapEditor:TerrainLayer { seq, part, parts, strokes } -- a replace-the-layer message, maybe in parts.
+function TerrainBrush:OnLayer(p_Json)
+	local s_Ok, s_Msg = pcall(function() return json.decode(p_Json) end)
+
+	if not s_Ok or type(s_Msg) ~= 'table' then
+		m_Logger:Error("TerrainLayer: undecodable message")
+		return
+	end
+
+	if self.m_LayerParts == nil or self.m_LayerParts.seq ~= s_Msg.seq then
+		self.m_LayerParts = { seq = s_Msg.seq, got = 0, strokes = {} }
+	end
+
+	local s_Parts = self.m_LayerParts
+
+	for _, l_Stroke in ipairs(s_Msg.strokes or {}) do
+		table.insert(s_Parts.strokes, l_Stroke)
+	end
+
+	s_Parts.got = s_Parts.got + 1
+
+	if s_Parts.got < (tonumber(s_Msg.parts) or 1) then
+		return
+	end
+
+	self.m_LayerParts = nil
+
+	local s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(s_Parts.strokes)
+	m_Logger:Write("Terrain layer from the server: " .. #s_Parts.strokes .. " stroke(s), " .. s_Applied ..
+		" applied, " .. s_Reverted .. " reverted, " .. s_Failed .. " failed")
+
+	WebUpdater:AddUpdate('SetTerrainLayer', TerrainEdits:Strokes(), true)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Test / support hooks
+
+---MapEditor:TerrainReport -> window.vext 'TerrainReport' (window.__terrainReport in the WebUI).
+function TerrainBrush:OnReport()
+	local s_Hit = self.m_Hit
+	local s_Ids = {}
+
+	for i, l_Stroke in ipairs(TerrainEdits:Strokes()) do
+		s_Ids[i] = l_Stroke.id
+	end
+
+	local s_Previews = 0
+
+	for _ in pairs(TerrainEdits.m_Previews) do
+		s_Previews = s_Previews + 1
+	end
+
+	WebUpdater:AddUpdate('TerrainReport', {
+		available = TerrainEdits:IsAvailable(),
+		active = self.m_Active,
+		editorOpen = self:IsEditorOpen(),
+		op = self:Op(),
+		radius = self.m_Settings.radius,
+		strength = self.m_Settings.strength,
+		hit = s_Hit ~= nil and { x = s_Hit.x, y = s_Hit.y, z = s_Hit.z } or nil,
+		hitKind = self.m_HitKind,
+		painting = self.m_Painting,
+		drawnFrames = self.m_DrawnFrames,
+		strokesSent = self.m_StrokesSent,
+		previews = s_Previews,
+		layer = s_Ids,
+	})
+end
+
+---MapEditor:TerrainProbe { points = [[x, z], ...] } -> 'TerrainProbeResult' { heights = [{x, z, y, kind}] }
+---(the client's own physics heights, for checks that the client terrain matches the server's).
+function TerrainBrush:OnProbe(p_Json)
+	local s_Ok, s_Req = pcall(function() return json.decode(p_Json) end)
+	local s_Out = {}
+
+	if s_Ok and type(s_Req) == 'table' then
+		for _, l_P in ipairs(s_Req.points or {}) do
+			local x, z = tonumber(l_P[1]), tonumber(l_P[2])
+
+			if x ~= nil and z ~= nil then
+				local y, s_Kind = TerrainEdits.SampleHeight(x, z)
+				table.insert(s_Out, { x = x, z = z, y = y, kind = s_Kind })
+			end
+		end
+	end
+
+	WebUpdater:AddUpdate('TerrainProbeResult', { heights = s_Out, tag = s_Ok and s_Req and s_Req.tag or nil })
+end
+
+TerrainBrush = TerrainBrush()
+
+return TerrainBrush

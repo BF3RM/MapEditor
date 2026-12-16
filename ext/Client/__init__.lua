@@ -12,6 +12,7 @@ require "MessageActions"
 require "ClientTransactionManager"
 require "ClientGameObjectManager"
 require "PartitionInspector"
+require "TerrainBrush"
 local m_NativeViewport = require "NativeViewport"
 
 function MapEditorClient:__init()
@@ -42,6 +43,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:PrefabTags', self, self.OnPrefabTags)
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
 	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
+	NetEvents:Subscribe('MapEditor:TerrainLayer', TerrainBrush, TerrainBrush.OnLayer)
 
 	-- WebUI events
 	Events:Subscribe('MapEditor:UIReloaded', self, self.OnUIReloaded)
@@ -64,6 +66,13 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:controlEnd', self, self.OnCameraControlEnd)
 	Events:Subscribe('MapEditor:controlUpdate', self, self.OnCameraControlUpdate)
 	Events:Subscribe('MapEditor:FocusCamera', self, self.OnFocusCamera)
+	-- Terrain mode (ext/Client/TerrainBrush.lua): toolbar settings, the cursor ray, paint on/off,
+	-- and two test/support hooks.
+	Events:Subscribe('MapEditor:TerrainBrush', TerrainBrush, TerrainBrush.OnSettings)
+	Events:Subscribe('MapEditor:TerrainBrushRay', TerrainBrush, TerrainBrush.OnRay)
+	Events:Subscribe('MapEditor:TerrainBrushPaint', TerrainBrush, TerrainBrush.OnPaint)
+	Events:Subscribe('MapEditor:TerrainReport', TerrainBrush, TerrainBrush.OnReport)
+	Events:Subscribe('MapEditor:TerrainProbe', TerrainBrush, TerrainBrush.OnProbe)
 
 	-- Hooks
 	Hooks:Install('Input:PreUpdate', 200, self, self.OnUpdateInputHook)
@@ -138,6 +147,7 @@ end
 function MapEditorClient:OnUpdatePass(p_Delta, p_Pass)
 	if p_Pass == UpdatePass.UpdatePass_PreSim then
 		Editor:OnUpdatePassPreSim()
+		TerrainBrush:OnUpdatePassPreSim(p_Delta)
 	end
 
 	ClientTransactionManager:OnUpdatePass(p_Delta, p_Pass)
@@ -147,6 +157,7 @@ function MapEditorClient:OnDrawHud()
 	Editor:OnDrawHud()
 	-- DebugRenderer draws must be issued from UI:DrawHud (not Engine:Update).
 	m_NativeViewport:OnDraw()
+	TerrainBrush:OnDraw()
 end
 
 ---@param p_Json string
@@ -337,6 +348,7 @@ function MapEditorClient:OnLevelDestroy()
 	ClientTransactionManager:OnLevelDestroy()
 	ClientGameObjectManager:OnLevelDestroy()
 	UIManager:OnLevelDestroy()
+	TerrainBrush:OnLevelDestroy()
 end
 
 function MapEditorClient:OnLoadResources()

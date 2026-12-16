@@ -42,12 +42,24 @@
 						v-for="item in tools"
 						:key="item"
 						class="fx-tool-btn"
-						:class="{ active: tool === item }"
+						:class="{ active: tool === item && !terrainActive }"
 						:id="item"
 						v-tooltip="getTooltipText(item)"
 						@click="onToolClick(item)"
 					>
 						<img class="tool-icon" :src="iconFor(item)" alt="" />
+					</div>
+				</div>
+				<!-- Terrain mode (modules/TerrainBrush.ts): its options bar is TerrainToolbar.vue. -->
+				<div id="terrainTool" class="fx-tool-group">
+					<div
+						class="fx-tool-btn"
+						:class="{ active: terrainActive }"
+						id="terrain"
+						v-tooltip="getTooltipText('terrain')"
+						@click="onTerrainClick"
+					>
+						<img class="tool-icon" :src="iconFor('terrain')" alt="" />
 					</div>
 				</div>
 				<div id="worldSpace" class="fx-tool-group">
@@ -111,6 +123,7 @@ export default class EditorToolbar extends Vue {
 	worldSpace = window.editor.threeManager.worldSpace;
 	worldSpaces = ['world', 'local'];
 	tools = ['select', 'translate', 'rotate', 'scale'];
+	terrainActive = window.editor.terrainBrush.active;
 
 	// Index of the currently open top-level menu (File=0/Edit=1...), or null.
 	openMenu: number | null = null;
@@ -232,6 +245,9 @@ export default class EditorToolbar extends Vue {
 		signals.gizmoModeChanged.connect(this.onGizmoModeUpdated.bind(this));
 		signals.worldSpaceChanged.connect(this.onWorldSpaceUpdated.bind(this));
 		signals.menuRegistered.connect(this.onMenuRegistered.bind(this));
+		signals.terrainBrushChanged.connect(() => {
+			this.terrainActive = window.editor.terrainBrush.active;
+		});
 		// Close any open menu when clicking elsewhere (the title/entry handlers use
 		// @click.stop so they don't trigger this).
 		document.addEventListener('click', this.closeMenus);
@@ -311,6 +327,8 @@ export default class EditorToolbar extends Vue {
 				return 'Rotate';
 			case 'scale':
 				return 'Scale';
+			case 'terrain':
+				return 'Terrain (T): raise, lower, flatten or smooth the ground';
 			case 'world':
 				return 'World space';
 			case 'local':
@@ -329,6 +347,7 @@ export default class EditorToolbar extends Vue {
 			rotate: 'rotate-3d',
 			scale: 'arrow-expand',
 			local: 'cube-outline',
+			terrain: 'terrain',
 			world: 'earth'
 		};
 		const name = map[item];
@@ -402,8 +421,13 @@ export default class EditorToolbar extends Vue {
 	// (same reason the el-menu dropdowns don't open), so wire the native click on
 	// each button directly to the same setGizmoMode / setWorldSpace path.
 	onToolClick(item: string) {
+		window.editor.terrainBrush.setActive(false);
 		this.tool = item as GIZMO_MODE;
 		this.onToolChange(item);
+	}
+
+	onTerrainClick() {
+		window.editor.terrainBrush.toggle();
 	}
 
 	onWorldSpaceClick(item: string) {
@@ -576,6 +600,7 @@ export default class EditorToolbar extends Vue {
 }
 
 div#worldSpace,
+div#terrainTool,
 div#tools {
 	margin-left: 10px;
 }
@@ -588,6 +613,7 @@ div#tools:first-of-type {
 #toolbarCenter,
 #toolbarRight,
 #toolbarLeft #tools,
+#toolbarLeft #terrainTool,
 #toolbarLeft #worldSpace {
 	display: flex;
 }
