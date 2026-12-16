@@ -55,16 +55,25 @@ function ServerTransactionManager:OnRealmsSynced()
 	self.m_ReadyToProcess = true
 end
 
---- True when at least one player is connected. Several gates below exist to keep the server in
+--- True when at least one CLIENT is connected. Several gates below exist to keep the server in
 --- step with clients; with nobody connected they can never be satisfied and would stall the queue
 --- indefinitely rather than merely delay it.
+---
+--- A bot (PlayerManager:CreatePlayer, onlineId 0) is a player with no client: it never runs the
+--- realm handshake or ACKs a batch. Counting it stalled every queued command for as long as it
+--- existed (measured 2026-12-16: one server-side bot on XP5_001, an editor spawn sat in the queue
+--- indefinitely) -- the same stall a fun-bots server would hit.
 ---@return boolean
 function ServerTransactionManager:_HasConnectedPlayers()
 	local s_Any = false
 
 	pcall(function()
-		local s_Players = PlayerManager:GetPlayers()
-		s_Any = s_Players ~= nil and #s_Players > 0
+		for _, l_Player in pairs(PlayerManager:GetPlayers() or {}) do
+			if l_Player ~= nil and l_Player.onlineId ~= 0 then
+				s_Any = true
+				return
+			end
+		end
 	end)
 
 	return s_Any
