@@ -8,6 +8,50 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-16 (later): vehicle parts -- a wing on the dirt bike flies it (server realm)
+
+Instrument: `tools/e2e/server/server_vehicle_lift.py` on instance `mapeditor` (clean key),
+XP5_001 ConquestLarge0 (`dev_boot.sh mapeditor --map "XP5_001 ConquestLarge0 1"`), no client. A
+server-side bot (`mapeditor.vehicle drive`) holds full throttle on a fresh KLR650 spawned at
+(560, 125, -205), sampled 4x/s; height is compared with the stock run at the same distance along
+the runway (5 m bins), so terrain cancels. Raw runs: `debug/lift_run1.json`, `debug/lift_run2_aoa10.json`.
+
+Parts used: the AH1Z stub wing (WingComponentData A24406C4, its WingPhysicsData copied on write
+with `lift` overridden) and the AH1Z AIM-9 MeshComponentData, added to the KLR650 chassis.
+
+What the engine did, every run (2 boots, 6 part edits, 10 drives, 10 vehicle deletes, 0 deaths):
+- the server's respawned bike has a live ServerWingComponent and ServerMeshComponent built from
+  the part containers (57+ entities vs 56 stock), and the vehicle is still networked;
+- the chassis carries exactly the 2 parts after each edit (no stacking across versions);
+- `clear` puts the stock chassis back: the stock control after 4 edits repeats the first stock
+  run to 0.00 m in every bin.
+
+Lift, height above the stock run (m), bins of 5 m from the start:
+
+| run | top speed m/s | 25-60 m into the runway |
+|---|---|---|
+| wing, lift 18 (AH1Z value), 0 deg incidence | 17.9 | +0.00..+0.03 |
+| wing, lift 4000, 0 deg | 18.1 | -0.23..+0.44 (pitching on bumps only) |
+| wing, lift 18, baseAngleOfAttack 10 | 12.2 | +0.15..+0.85 |
+| wing, lift 400, baseAngleOfAttack 10 | 11.8 | +2.07..+2.86 |
+| wing, lift 4000, baseAngleOfAttack 10 | 12.9 | +2.15..+3.52, still climbing 0.3-0.4 m/s |
+
+So a WingComponentData works on a MotorbikePhysics chassis -- no AeroDynamicPhysics needed. The
+stub wing's LiftCoefficient curve is 0 between -0.75 and +0.75 deg angle of attack, and a bike on
+level ground sits at ~0 deg, so without an incidence angle the wing gives lift * 0 whatever the
+multiplier; with 10 deg it lifts the bike off the ground and its drag costs a third of the top
+speed. 400 vs 4000 differ little: not explained yet (speed-limited by the wing's own drag is the
+first guess, unmeasured).
+
+Two defects found and fixed on the way: (1) `ReplaceInstance(old, new, true)` gives the new
+container the OLD guid, so Apply's "is the current chassis ours" test (by guid) took our own clone
+for stock; it now recognises our chassis by content (it carries a part this layer built). (2) the
+bot stalled the editor's command queue (ServerTransactionManager: a bot is not a client).
+
+Not measured yet: a client (visuals, the client-side chassis swap, late join), project save/load
+and a level reload with parts, collision. A MeshComponentData part has NO collision: it is a render
+component; collision would need a Havok asset carrying the shape.
+
 ## 2026-12-16: the "prefab delete" death is a double free of an owned component -- root-caused, fixed
 
 Instrument: server realm, `tools/e2e/server/bisect_runner.py` on instance `mapeditor` (its own

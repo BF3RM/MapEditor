@@ -101,7 +101,8 @@ function VehicleParts:__init()
 	---[BPGUID] = layer entry (see the header)
 	self.m_Layer = {}
 	---[BPGUID] = { stock = chassis container, index = i in VehicleEntityData.components,
-	---             applied = guid of the chassis we swapped in, version = layer version applied }
+	---             applied = guid our clone was built with (the engine then shows it under the STOCK
+	---             guid, see CarriesOurParts), version = layer version applied }
 	self.m_State = {}
 	---guid (upper) of every container a part owns (the part itself and its copy-on-write clones)
 	self.m_Owned = {}
@@ -210,6 +211,26 @@ local function FindChassis(p_Object)
 	end
 
 	return nil, nil
+end
+
+---Is this chassis one we swapped in? Recognised by CONTENT (it carries a part this layer built), not
+---by guid: ReplaceInstance(old, new, true) gives the new container the OLD guid (measured 2026-12-16:
+---after a swap the slot holds our clone, parts and all, under the stock chassis guid). A guid test
+---took our own clone for stock, so the next edit cloned it and stacked every part a second time.
+function VehicleParts:CarriesOurParts(p_Chassis)
+	if p_Chassis == nil then
+		return false
+	end
+
+	for i = 1, #p_Chassis.components do
+		local s_C = p_Chassis.components[i]
+
+		if s_C ~= nil and self.m_Owned[Upper(s_C.instanceGuid)] then
+			return true
+		end
+	end
+
+	return false
 end
 
 function VehicleParts:PartGuid(p_Entry, p_Seed)
@@ -384,12 +405,14 @@ function VehicleParts:Apply(p_BpGuid)
 
 		-- The current chassis is ours only when it is the one we last swapped in; anything else (first
 		-- apply, a reloaded partition) IS the stock chassis.
-		if s_State == nil or s_State.applied ~= Upper(s_Current.instanceGuid) then
+		local s_Ours = s_State ~= nil and s_State.applied ~= nil and self:CarriesOurParts(s_Current)
+
+		if not s_Ours then
 			s_State = { stock = Pin(s_Current), index = s_Index }
 			self.m_State[Upper(p_BpGuid)] = s_State
 		end
 
-		if s_State.version == s_Entry.version and s_State.applied == Upper(s_Current.instanceGuid) then
+		if s_Ours and s_State.version == s_Entry.version then
 			return true, nil, { already = true, chassis = s_State.applied }
 		end
 
@@ -460,7 +483,7 @@ function VehicleParts:Revert(p_BpGuid)
 
 		local s_Index, s_Current = FindChassis(s_Object)
 
-		if s_Index == nil or Upper(s_Current.instanceGuid) ~= s_State.applied then
+		if s_Index == nil or not self:CarriesOurParts(s_Current) then
 			return true, nil
 		end
 

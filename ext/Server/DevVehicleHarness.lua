@@ -202,7 +202,7 @@ function DevVehicleHarness:Drive(p_Guid, p_Throttle, p_Seconds, p_Pitch)
 	pcall(function() s_Start = SpatialEntity(s_Vehicle).transform.trans end)
 
 	self.m_Samples = {}
-	self.m_Drive = { vehicle = s_Vehicle, throttle = p_Throttle, pitch = p_Pitch, left = p_Seconds, t = 0,
+	self.m_Drive = { guid = tostring(p_Guid), vehicle = s_Vehicle, throttle = p_Throttle, pitch = p_Pitch, left = p_Seconds, t = 0,
 		next = 0, start = s_Start, last = nil }
 
 	return Reply({ driving = true, start = V(s_Start), seconds = p_Seconds })
@@ -245,13 +245,17 @@ function DevVehicleHarness:OnEngineUpdate(p_Delta)
 	if s_Drive.t >= s_Drive.next then
 		s_Drive.next = s_Drive.next + SAMPLE_EVERY
 
-		local s_Pos = nil
-		local s_Ok = pcall(function() s_Pos = SpatialEntity(s_Drive.vehicle).transform.trans end)
+		-- Re-resolve through the GameObject every sample: a held entity handle outlives a respawn or
+		-- re-instantiate, and reading a dead one is a native error.
+		local s_Vehicle = VehicleEntityOf(GameObjectManager.m_GameObjects[s_Drive.guid])
 
-		if not s_Ok or s_Pos == nil then
-			self:StopDrive('vehicle gone')
+		if s_Vehicle == nil then
+			self:StopDrive('vehicle gone (no live vehicle entity on ' .. s_Drive.guid .. ')')
 			return
 		end
+
+		s_Drive.vehicle = s_Vehicle
+		local s_Pos = SpatialEntity(s_Vehicle).transform.trans
 
 		local s_Speed, s_Climb = 0, 0
 
