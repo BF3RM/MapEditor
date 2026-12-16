@@ -330,17 +330,22 @@ function VehicleParts:BuildPart(p_Entry, p_Part)
 	s_DC:MakeWritable()
 	self.m_Owned[Upper(s_Guid)] = true
 
-	if p_Part.transform ~= nil then
-		local s_T = TableToTransform(p_Part.transform)
-		local s_Ok = pcall(function() s_DC.transform = s_T end)
+	-- A chassis holds components; ask the type before writing a ComponentData field (a field the type
+	-- lacks raises from the native binding, which can take the server down even under pcall).
+	local s_IsComponent = s_DC:Is('ComponentData')
 
-		if not s_Ok then
-			return nil, TypeName(s_DC) .. ' has no transform'
+	if p_Part.transform ~= nil then
+		if not s_IsComponent then
+			return nil, TypeName(s_DC) .. ' is not a component (no transform)'
 		end
+
+		ComponentData(s_DC).transform = TableToTransform(p_Part.transform)
 	end
 
 	-- Visible and active unless an edit says otherwise.
-	pcall(function() s_DC.excluded = false end)
+	if s_IsComponent then
+		ComponentData(s_DC).excluded = false
+	end
 
 	for i, l_Chain in ipairs(p_Part.edits or {}) do
 		local s_Ok, s_Err = self:ApplyEdit(p_Entry, p_Part, s_DC, l_Chain, '')

@@ -459,10 +459,18 @@ function VehiclePartManager:Components(p_Vehicle)
 			local s_Typed = p_DC
 			pcall(function() s_Typed = _G[p_DC.typeInfo.name](p_DC) end)
 			s_Out.components[#s_Out.components + 1] = { type = s_Typed.typeInfo.name,
-				guid = tostring(s_Typed.instanceGuid), depth = p_Depth, parent = p_Parent }
+				guid = tostring(s_Typed.instanceGuid), partitionGuid = tostring(s_Typed.partitionGuid),
+				depth = p_Depth, parent = p_Parent }
 
+			-- Ask the type, never index blind: a field a type lacks raises from the native binding,
+			-- and those errors are what take a VU server down even under pcall.
 			local s_Children = nil
-			pcall(function() s_Children = s_Typed.components end)
+
+			if s_Typed:Is('ComponentData') then
+				s_Children = ComponentData(s_Typed).components
+			elseif s_Typed:Is('GameEntityData') then
+				s_Children = GameEntityData(s_Typed).components
+			end
 
 			if s_Children ~= nil then
 				for i = 1, #s_Children do
