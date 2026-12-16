@@ -40,6 +40,10 @@ ME_CONFIG = {
 	-- an admin can do from the editor anyway, but keep it off outside dev instances.
 	DEV_RCON_HARNESS = false,
 
+	-- Dev/test: time every MapEditor event/hook handler per level load and print the top ones
+	-- ([LoadProfile] lines in the server console; ext/Shared/Util/LoadProfile.lua).
+	DEV_LOAD_PROFILE = false,
+
 	-- Component types "add component" may build at runtime, by exact type name. ALLOWLIST: each
 	-- listed type was measured through add / value edit / second add / remove / structural revert /
 	-- re-add / delete on the dedicated server with the engine's live-entity list confirming no leak

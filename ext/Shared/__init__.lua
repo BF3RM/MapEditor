@@ -2,6 +2,7 @@
 MapEditorShared = class 'MapEditorShared'
 
 require "__shared/Config"
+require "__shared/Util/LoadProfile"   -- first after Config: it wraps Events/Hooks for every module below
 require "__shared/Util/Logger"
 -- require "__shared/Util/Coroutiner"
 require "__shared/Util/Util"
