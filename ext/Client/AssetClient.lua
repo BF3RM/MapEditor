@@ -5,6 +5,7 @@ local active = false
 local pending, model, controls
 local changed = false
 local target
+local fourViews
 
 local function reply(kind, text)
 	WebUI:ExecuteJS('if(window.__assetEvent)window.__assetEvent(' .. json.encode(kind) .. ',' .. json.encode(text) .. ')')
@@ -33,7 +34,23 @@ local function destroyTarget()
 	reply('target', 0)
 end
 
+local function orbitCamera(yaw, pitch)
+	local camera = LinearTransform()
+	local x, z = math.sin(yaw), math.cos(yaw)
+	camera.left = Vec3(z, 0, -x)
+	camera.up = Vec3(-x * math.sin(pitch), math.cos(pitch), -z * math.sin(pitch))
+	camera.forward = Vec3(x * math.cos(pitch), math.sin(pitch), z * math.cos(pitch))
+	return camera
+end
+
+local function assetBounds()
+	local bounds = model.asset.bounds
+	local low, high = vector(bounds[1]), vector(bounds[2])
+	return model.transform.trans + (high + low) * 0.5, high:Distance(low)
+end
+
 local function updateCamera()
+	if fourViews then return end
 	local rect = controls.rect
 	local size = ClientUtils:GetWindowSize()
 	local width = size and math.floor(size.x * rect[3] + 0.5) or 0
@@ -45,19 +62,13 @@ local function updateCamera()
 	end
 	if target and (width ~= target.width or height ~= target.height) then destroyTarget() end
 
-	local bounds = model.asset.bounds
-	local low, high = vector(bounds[1]), vector(bounds[2])
-	local aspect = width / height
-	local center = model.transform.trans + (high + low) * 0.5
-	local distance = high:Distance(low) * 1.4 / math.min(1, aspect)
-	local camera = LinearTransform()
+	local center, diameter = assetBounds()
+	local distance = diameter * 1.4 / math.min(1, width / height)
+	local camera
 	if controls.view == 'inspect' then
-		local yaw, pitch = math.rad(controls.orbit), math.rad(controls.tilt)
-		local x, z = math.sin(yaw), math.cos(yaw)
-		camera.left = Vec3(z, 0, -x)
-		camera.up = Vec3(-x * math.sin(pitch), math.cos(pitch), -z * math.sin(pitch))
-		camera.forward = Vec3(x * math.cos(pitch), math.sin(pitch), z * math.cos(pitch))
+		camera = orbitCamera(math.rad(controls.orbit), math.rad(controls.tilt))
 	else
+		camera = LinearTransform()
 		distance = 0.75
 	end
 	camera.trans = center + camera.forward * distance
@@ -76,12 +87,22 @@ local function updateCamera()
 		model.light = EntityManager:CreateEntity(data, camera)
 		if model.light then model.light:Init(Realm.Realm_Client, true) end
 	end
+	local fov = math.rad(45)
+	local orthoHeight = 0
+	local shading = 'lit'
 	if controls.view == 'inspect' then
-		camera.trans = center + camera.forward * (distance / controls.zoom)
+		shading = controls.shading
+		local zoomDistance = distance / controls.zoom
+		if controls.ortho then
+			-- Match the perspective frame at the orbit center without moving through the mesh.
+			orthoHeight = 2 * zoomDistance * math.tan(fov / 2)
+		else
+			camera.trans = center + camera.forward * zoomDistance
+		end
 	end
 
 	local id = target and target.id or ClientUtils:CreateRenderTargetView(width, height)
-	if id == 0 or not ClientUtils:UpdateRenderTargetView(id, camera, math.rad(45)) then
+	if id == 0 or not ClientUtils:UpdateRenderTargetView(id, camera, fov, orthoHeight, shading) then
 		if target then
 			destroyTarget()
 		elseif id ~= 0 then
@@ -198,7 +219,58 @@ local function unload()
 	end
 end
 
+local function closeFourViews()
+	if not fourViews then return end
+	for _, id in ipairs(fourViews) do ClientUtils:DestroyRenderTargetView(id) end
+	fourViews = nil
+	WebUI:ExecuteJS('if(window.__setFourViews)window.__setFourViews([])')
+	changed = true
+end
+
+local function updateLevelView()
+	local camera = ClientUtils:GetCameraTransform()
+	return camera and ClientUtils:UpdateRenderTargetView(fourViews[1], camera, math.rad(FreeCam:GetCameraFOV() or 55))
+end
+
+Events:Subscribe('MapEditor:FourViews', function(message)
+	closeFourViews()
+	if message == 'close' then return end
+	local size = json.decode(message)
+	local camera = ClientUtils:GetCameraTransform()
+	if not camera then return end
+
+	local center, diameter
+	if model and model.bus then
+		center, diameter = assetBounds()
+	else
+		center = viewport:GetSelectionCenter() or camera.trans - camera.forward * 10
+		diameter = 12
+	end
+	local height = diameter * 1.15 / math.min(1, size[1] / size[2])
+	local function ortho(id, yaw, pitch, mode)
+		local view = orbitCamera(math.rad(yaw), math.rad(pitch))
+		view.trans = center + view.forward * diameter
+		return ClientUtils:UpdateRenderTargetView(id, view, math.rad(45), height, mode)
+	end
+
+	destroyTarget()
+	fourViews = {}
+	for i = 1, 4 do
+		local id = ClientUtils:CreateRenderTargetView(size[1], size[2])
+		if id == 0 then return closeFourViews() end
+		fourViews[i] = id
+	end
+	if not updateLevelView()
+		or not ortho(fourViews[2], 0, 90, 'lit')
+		or not ortho(fourViews[3], -90, 0, 'wireframe')
+		or not ortho(fourViews[4], 90, 0, 'shadedWireframe') then
+		return closeFourViews()
+	end
+	WebUI:ExecuteJS('if(window.__setFourViews)window.__setFourViews(' .. json.encode(fourViews) .. ')')
+end)
+
 Events:Subscribe('Engine:Update', function()
+	if fourViews and (not viewport.m_Active or not updateLevelView()) then closeFourViews() end
 	if model and model.loading then
 		if not ResourceManager:PollBundleOperation(model.loading) then return end
 		model.failed = not ResourceManager:EndLoadData(model.loading)
@@ -225,6 +297,7 @@ local function close()
 end
 
 Events:Subscribe('Level:Destroy', function()
+	closeFourViews()
 	close()
 	if model and model.loading then ResourceManager:CancelBundleOperation(model.loading) end
 	model = nil
@@ -360,6 +433,7 @@ end
 local orange = Vec4(1, 0.55, 0.1, 1)
 local green = Vec4(0.25, 0.9, 0.5, 1)
 Events:Subscribe('UI:DrawHud', function()
+	if fourViews then return end
 	if not model or not model.bus or not controls or not (controls.collision or controls.supports) then return end
 	local asset = model.asset
 	local physics, animation

@@ -52,6 +52,32 @@
 					Collision
 				</button>
 			</div>
+			<div v-if="view === 'inspect'" class="row wrap">
+				<button
+					:class="{ active: ortho }"
+					:aria-pressed="ortho"
+					title="Orthographic projection"
+					@click="
+						ortho = !ortho;
+						show();
+					"
+				>
+					Ortho
+				</button>
+				<div class="grow"></div>
+				<button
+					v-for="(label, value) in shadingModes"
+					:key="value"
+					:class="{ active: shading === value }"
+					:aria-pressed="shading === value"
+					@click="
+						shading = value;
+						show();
+					"
+				>
+					{{ label }}
+				</button>
+			</div>
 			<div v-if="view === 'inspect'" class="row camera">
 				<label>Orbit <input v-model.number="orbit" type="range" min="-180" max="180" @input="show()" /></label>
 				<label>Tilt <input v-model.number="tilt" type="range" min="-90" max="90" @input="show()" /></label>
@@ -459,6 +485,15 @@ export default class AssetWorkbench extends Vue {
 	slot = '';
 	part = '';
 	view = 'map';
+	ortho = false;
+	shading = 'lit';
+	shadingModes = {
+		lit: 'Lit',
+		shaded: 'Simple shaded',
+		wireframe: 'Wireframe',
+		shadedWireframe: 'Shaded wireframe',
+		normals: 'Normals'
+	};
 	orbit = 0;
 	tilt = 0;
 	zoom = 1;
@@ -543,6 +578,8 @@ export default class AssetWorkbench extends Vue {
 		this.collision = !!options.collision;
 		this.supports = !!options.supports;
 		this.view = options.view;
+		this.ortho = options.ortho;
+		this.shading = options.shading;
 		this.orbit = options.orbit;
 		this.tilt = options.tilt;
 		this.zoom = options.zoom;
@@ -635,6 +672,8 @@ export default class AssetWorkbench extends Vue {
 	show(event?: string, frame = this.session.frame, blend = 0) {
 		preview({
 			view: this.view,
+			ortho: this.ortho,
+			shading: this.shading,
 			orbit: this.orbit,
 			tilt: this.tilt,
 			zoom: this.zoom,

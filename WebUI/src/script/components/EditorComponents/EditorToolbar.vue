@@ -33,6 +33,9 @@
 						</div>
 					</div>
 					<div class="fx-menu-title" @click="$emit('assets')">Assets</div>
+					<div v-if="nativeViews" class="fx-menu-title" :class="{ active: fourViews }" @click="$emit('four-views')">
+						Four views
+					</div>
 				</div>
 				<!-- Gameface port: element-ui el-radio-group swallows all clicks in Gameface
 				     (same as the el-menu dropdowns), so the gizmo tool + world-space
@@ -108,7 +111,7 @@
 </template>
 
 <script lang="ts">
-import { Vue, Component } from 'vue-property-decorator';
+import { Vue, Component, Prop } from 'vue-property-decorator';
 import { signals } from '@/script/modules/Signals';
 import IMenuEntry from '@/script/interfaces/IMenuEntry';
 import RecursiveMenubar from '@/script/components/widgets/RecursiveMenubar.vue';
@@ -119,6 +122,8 @@ import KeyTip from '@/script/components/KeyTip.vue';
 
 @Component({ components: { InfoTopBar, RecursiveMenubar, KeyTip } })
 export default class EditorToolbar extends Vue {
+	@Prop(Boolean) readonly fourViews!: boolean;
+	nativeViews = !!(window as any).WebUI;
 	worldView = 0;
 	tool = window.editor.threeManager.gizmoMode;
 	worldSpace = window.editor.threeManager.worldSpace;
@@ -503,6 +508,7 @@ export default class EditorToolbar extends Vue {
 	user-select: none;
 }
 .fx-menu.open .fx-menu-title,
+.fx-menu-title.active,
 .fx-menu-title:hover {
 	background-color: #037fff;
 }

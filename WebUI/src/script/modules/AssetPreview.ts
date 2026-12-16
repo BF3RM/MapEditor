@@ -55,6 +55,8 @@ export interface AssetEdits {
 
 export interface PreviewOptions {
 	view: string;
+	ortho: boolean;
+	shading: string;
 	orbit: number;
 	tilt: number;
 	zoom: number;

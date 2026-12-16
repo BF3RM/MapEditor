@@ -1,6 +1,6 @@
 <template>
 	<div @mouseup="onMouseUp">
-		<EditorToolbar @assets="toggleAssets" />
+		<EditorToolbar :four-views="views.length > 0" @assets="toggleAssets" @four-views="toggleViews" />
 		<TerrainToolbar />
 		<div id="ViewportContainer"></div>
 		<img
@@ -10,7 +10,13 @@
 			:style="renderTarget.style"
 			alt=""
 		/>
-		<GoldenLayoutHolder @resize="resizePreview" />
+		<GoldenLayoutHolder @resize="resizeViewport" />
+		<div v-if="views.length" class="four-views" :style="viewRect">
+			<div v-for="(id, index) in views" :key="id" class="view">
+				<img :src="'fb://render-target/' + id" :alt="labels[index]" />
+				<span>{{ labels[index] }}</span>
+			</div>
+		</div>
 		<AssetWorkbench
 			v-if="assetsOpen"
 			v-show="showAssets"
@@ -62,7 +68,14 @@ export default defineComponent({
 		VehiclePartsComponent
 	},
 	data() {
-		return { assetsOpen: false, showAssets: false, renderTarget };
+		return {
+			assetsOpen: false,
+			showAssets: false,
+			renderTarget,
+			views: [] as number[],
+			viewRect: {},
+			labels: ['Level', 'Top · Lit', 'Left · Wireframe', 'Right · Shaded wireframe']
+		};
 	},
 	watch: {
 		showAssets() {
@@ -71,8 +84,31 @@ export default defineComponent({
 		}
 	},
 	methods: {
-		resizePreview,
+		resizeViewport() {
+			if (this.views.length) this.openViews();
+			else resizePreview();
+		},
+		openViews() {
+			const rect = document.querySelector('.fx-viewport .panel-body')!.getBoundingClientRect();
+			this.viewRect = {
+				left: rect.left + 'px',
+				top: rect.top + 'px',
+				width: rect.width + 'px',
+				height: rect.height + 'px'
+			};
+			const size = [Math.round(rect.width / 2), Math.round(rect.height / 2)];
+			(window as any).WebUI.Call('DispatchEventLocal', 'MapEditor:FourViews', JSON.stringify(size));
+		},
+		toggleViews() {
+			if (this.views.length) {
+				(window as any).WebUI.Call('DispatchEventLocal', 'MapEditor:FourViews', 'close');
+			} else {
+				this.showAssets = false;
+				this.openViews();
+			}
+		},
 		toggleAssets() {
+			if (this.views.length) this.toggleViews();
 			this.assetsOpen = true;
 			this.showAssets = !this.showAssets;
 		},
@@ -80,7 +116,16 @@ export default defineComponent({
 			window.editor.threeManager.onDragStop(e);
 		}
 	},
+	beforeDestroy() {
+		if (this.views.length) this.toggleViews();
+		window.removeEventListener('resize', this.resizeViewport);
+		delete (window as any).__setFourViews;
+	},
 	mounted() {
+		(window as any).__setFourViews = (ids: number[]) => {
+			this.views = ids;
+		};
+		window.addEventListener('resize', this.resizeViewport);
 		// NOTE (Gameface port): removed the golden-layout hack that set
 		// id="viewport-container" on viewport.parentElement.parentElement. In the
 		// flexbox layout that element is `.fx-top`, and the global rule
@@ -91,6 +136,32 @@ export default defineComponent({
 </script>
 
 <style scoped>
+.four-views {
+	position: absolute;
+	display: flex;
+	flex-wrap: wrap;
+	background: #101620;
+}
+.view {
+	position: relative;
+	width: 50%;
+	height: 50%;
+	box-sizing: border-box;
+	border: 1px solid #101620;
+}
+.view img {
+	width: 100%;
+	height: 100%;
+}
+.view span {
+	position: absolute;
+	top: 0;
+	left: 0;
+	padding: 4px 8px;
+	background: rgba(16, 22, 32, 0.88);
+	color: #d7e3ef;
+	font-size: 12px;
+}
 .asset-preview {
 	position: absolute;
 	pointer-events: none;
