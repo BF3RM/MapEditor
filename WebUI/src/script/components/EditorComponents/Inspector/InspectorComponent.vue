@@ -166,6 +166,13 @@
 						<template v-slot="data">
 							<div class="ebx-wrapper">
 								<div v-if="data && data.primaryInstance && data.primaryInstance.fields.object">
+									<material-inspector
+										v-if="!selectedVariation"
+										:key="gameObjectGuid"
+										:blueprint="data"
+										:overrides="selectedGameObject.EBXOverrides"
+										@input="onEBXInput($event)"
+									/>
 									<reference-property
 										:overrides="selectedGameObject.EBXOverrides"
 										:gameObject="selectedGameObject"
@@ -219,6 +226,7 @@ import LinearTransformControl from '@/script/components/controls/LinearTransform
 import { GameObject } from '@/script/types/GameObject';
 import SetVariationCommand from '@/script/commands/SetVariationCommand';
 import Partition from './EBXComponents/Partition.vue';
+import MaterialInspector from './MaterialInspector.vue';
 import Reference from '@/script/types/ebx/Reference';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from '@/script/components/EditorComponents/Inspector/EBXComponents/ReferenceProperty.vue';
@@ -230,7 +238,15 @@ import { IPrefabTag } from '@/script/types/GameObjectTransferData';
 import { RevertPrefabMessage, UpdatePrefabMessage } from '@/script/messages/MessagesIndex';
 
 @Component({
-	components: { LinearTransformControl, EditorComponent, Partition, ArrayProperty, ReferenceProperty, Promised }
+	components: {
+		LinearTransformControl,
+		EditorComponent,
+		Partition,
+		ArrayProperty,
+		ReferenceProperty,
+		MaterialInspector,
+		Promised
+	}
 })
 export default class InspectorComponent extends EditorComponent {
 	data() {

@@ -110,14 +110,14 @@ export function compileMaterial(graph: MaterialGraph) {
 			functions.push(
 				'float4 custom_' +
 					name +
-					'(float4 Color) {\n' +
+					'(float4 Color, float2 UV) {\n' +
 					node.code
 						.split('\n')
 						.map((line) => '    ' + line)
 						.join('\n') +
 					'\n}'
 			);
-			expression = 'custom_' + name + '(' + input.name + ')';
+			expression = 'custom_' + name + '(' + input.name + ', UV)';
 		} else {
 			const a = get('A');
 			const b = get('B');
@@ -137,6 +137,6 @@ export function compileMaterial(graph: MaterialGraph) {
 	const output = resolve('output');
 	if (!output) return;
 	body.push('    return ' + output.name + ';');
-	functions.push('float4 MaterialColor() {\n' + body.join('\n') + '\n}');
+	functions.push('float4 MaterialColor(float2 UV) {\n' + body.join('\n') + '\n}');
 	return { source: functions.join('\n\n'), color: output.color };
 }

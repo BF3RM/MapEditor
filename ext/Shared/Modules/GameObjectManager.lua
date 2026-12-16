@@ -1120,7 +1120,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 
 	--- Save ReferenceObjectDatas that the blueprint might have, to resolve parents of descendants.
 	--For prefabs:
-	if s_Blueprint.objects ~= nil then
+	if s_Blueprint:Is('PrefabBlueprint') then
 		for _, l_Member in pairs(s_Blueprint.objects) do
 			-- A Frostbite object array can hold NULL entries; pairs yields them as nil and the
 			-- :Is() below then dies with "attempt to index a nil value". This runs inside the
@@ -1133,7 +1133,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	end
 
 	-- For blueprints:
-	if s_Blueprint.object ~= nil then
+	if s_Blueprint:Is('ObjectBlueprint') and s_Blueprint.object ~= nil then
 		if s_Blueprint.object:Is('ReferenceObjectData') then
 			self.m_ReferenceObjectDatas[tostring(s_Blueprint.object.instanceGuid)] = { parentGuid = s_GameObject.guid, typeName = s_Blueprint.object.typeInfo.name }
 		end
@@ -2764,6 +2764,18 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 		end
 
 		return false
+	end
+
+	if SharedUtils:IsClientModule() and not s_Params.networked and (p_Variation or 0) == 0 then
+		for _, l_Override in pairs(p_Overrides or {}) do
+			if GameObject.MaterialSlot(l_Override) then
+				local s_Entity = s_EntityBus:GetEntity(s_ObjectBlueprint.object)
+				if s_Entity == nil or not ClientUtils:ApplyMaterialOverrides(s_Entity) then
+					m_Logger:Warning('Could not apply material overrides to ' .. tostring(p_GameObjectGuid))
+				end
+				break
+			end
+		end
 	end
 
 	return true

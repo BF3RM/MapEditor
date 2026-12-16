@@ -34,7 +34,7 @@ function receive(asset: Asset) {
 		buildRequested = false;
 		view?.dispose();
 		session.asset = Object.freeze(asset);
-		session.status = native() ? 'Game overlay' : 'Local preview';
+		session.status = native() ? 'Loading model' : 'Open MapEditor in the game to preview';
 		view = new AssetPreview(asset, (frame) => (session.frame = frame), previous);
 	}
 }
@@ -62,7 +62,7 @@ async function refresh() {
 		const current = await request('revision');
 		if (!current) session.status = 'Send an asset from Blender';
 		else if (current !== session.revision && !sending) {
-			const asset = await request('asset');
+			const asset = await request('metadata');
 			if (!sending && asset.revision >= session.revision) receive(asset);
 		}
 	} catch {
@@ -133,8 +133,7 @@ async function flush() {
 
 export function publish(editor: AssetEdits) {
 	if (!session.owner) return;
-	pending = editor;
-	view?.edit(editor);
+	pending = native() ? { ...editor, placement: view?.placement().toArray() } : editor;
 	flush();
 }
 

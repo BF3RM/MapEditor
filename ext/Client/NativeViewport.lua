@@ -348,7 +348,11 @@ end
 -- Lua table rebuilt from JSON -- passing it fails with "expected userdata, received table". The
 -- engine type is not constructible from Lua as far as this codebase knows, but DrawLine takes
 -- ordinary Vec3s, so the box is drawn edge by edge instead. Same picture, no userdata needed.
-local function DrawBoxEdges(p_Min, p_Max, p_Transform, p_Color)
+local function DrawLine(p_From, p_To, p_Color)
+	DebugRenderer:DrawLine(p_From, p_To, p_Color, p_Color)
+end
+
+local function DrawBoxEdges(p_Min, p_Max, p_Transform, p_Color, p_DrawLine)
 	local function Corner(p_X, p_Y, p_Z)
 		return Vec3(
 			p_Transform.trans.x + p_Transform.left.x * p_X + p_Transform.up.x * p_Y + p_Transform.forward.x * p_Z,
@@ -367,7 +371,7 @@ local function DrawBoxEdges(p_Min, p_Max, p_Transform, p_Color)
 	local s_Edges = { {1,2},{2,3},{3,4},{4,1}, {5,6},{6,7},{7,8},{8,5}, {1,5},{2,6},{3,7},{4,8} }
 
 	for _, l_E in ipairs(s_Edges) do
-		DebugRenderer:DrawLine(c[l_E[1]], c[l_E[2]], p_Color, p_Color)
+		p_DrawLine(c[l_E[1]], c[l_E[2]], p_Color)
 	end
 end
 
@@ -421,7 +425,7 @@ local function DrawGameObject(p_GameObject, p_Color)
 					s_Transform = ToWorld(s_Transform, p_GameObject.transform)
 				end
 
-				DrawBoxEdges(l_GameEntity.aabb.min, l_GameEntity.aabb.max, s_Transform, p_Color)
+				DrawBoxEdges(l_GameEntity.aabb.min, l_GameEntity.aabb.max, s_Transform, p_Color, DrawLine)
 			end)
 
 			-- TEMP DIAG: this runs per frame, so report only the first outcome. A pcall here would
@@ -698,4 +702,5 @@ function NativeViewport:GetSelectionCenter()
 	return Vec3(s_Sum.x / s_Count, s_Sum.y / s_Count, s_Sum.z / s_Count)
 end
 
+NativeViewport.DrawBoxEdges = DrawBoxEdges
 return NativeViewport()

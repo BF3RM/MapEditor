@@ -20,7 +20,7 @@
 		</div>
 		<template v-else>
 			<div class="row">
-				<span class="tag">Overlay</span>
+				<span class="tag">View</span>
 				<button
 					v-for="(label, value) in views"
 					:key="value"
@@ -52,6 +52,14 @@
 					Collision
 				</button>
 			</div>
+			<div v-if="view === 'inspect'" class="row camera">
+				<label>Orbit <input v-model.number="orbit" type="range" min="-180" max="180" @input="show()" /></label>
+				<label>Tilt <input v-model.number="tilt" type="range" min="-90" max="90" @input="show()" /></label>
+				<label
+					>Zoom <input v-model.number="zoom" type="range" min="0.5" max="3" step="0.05" @input="show()"
+				/></label>
+				<button @click="fit">Fit</button>
+			</div>
 			<div class="tabs">
 				<button v-for="name in tabs" :key="name" :class="{ active: tab === name }" @click="switchTab(name)">
 					{{ name }}
@@ -78,8 +86,8 @@
 						<div class="row wrap">
 							<img v-if="material.texture" :src="material.texture" class="swatch" alt="Base texture" />
 							<span class="grow"
-								>{{ draft.colors[slot] ? 'Editor override' : 'From Blender' }} ·
-								{{ material.texture ? 'Textured' : 'Solid color' }}</span
+								>{{ draft.scopes[slot] ? 'Editor override' : 'From Blender' }} ·
+								{{ material.texture ? 'Texture × base color' : 'Solid color' }}</span
 							>
 							<template v-if="session.owner">
 								<span>Apply to</span>
@@ -94,9 +102,13 @@
 								<button v-if="draft.scopes[slot]" @click="resetMaterial">Reset</button>
 							</template>
 						</div>
-						<div class="row wrap" v-if="canEdit">
+						<div class="row wrap">
 							<button @click="showCode = !showCode" :class="{ active: showCode }">HLSL</button>
-							<button v-for="type in operations" :key="type" @click="addNode(type)">+ {{ type }}</button>
+							<template v-if="canEdit">
+								<button v-for="type in operations" :key="type" @click="addNode(type)">
+									+ {{ type }}
+								</button>
+							</template>
 						</div>
 					</template>
 				</template>
@@ -233,8 +245,8 @@
 						</div>
 						<template v-if="selectedNode.type === 'Custom'">
 							<p>
-								Custom shader source · HLSL with float4 Color input. Source only. The overlay keeps the
-								last evaluated tint.
+								Return a float4 color. Color is the connected input and UV is the mesh texture
+								coordinate. Press Ctrl+Enter to apply.
 							</p>
 							<textarea
 								aria-label="Custom shader code"
@@ -394,8 +406,11 @@
 			</div>
 			<div class="bar">
 				<button @click="cancel">Cancel preview</button>
-				<span class="grow tag build-target">MP_Subway · Fixed prop · Color only</span>
-				<button v-if="session.owner" class="primary" @click="build">Build local mod</button>
+				<span v-if="incomplete" class="grow">Connect all inputs for {{ incomplete.name }}.</span>
+				<span v-else class="grow tag build-target">MP_Subway</span>
+				<button v-if="session.owner" class="primary" :disabled="!!incomplete" @click="build">
+					Build local mod
+				</button>
 			</div>
 		</template>
 	</div>
@@ -444,6 +459,9 @@ export default class AssetWorkbench extends Vue {
 	slot = '';
 	part = '';
 	view = 'map';
+	orbit = 0;
+	tilt = 0;
+	zoom = 1;
 	mesh = true;
 	collision = false;
 	supports = false;
@@ -480,6 +498,12 @@ export default class AssetWorkbench extends Vue {
 	}
 	get compiled() {
 		return this.graph ? compileMaterial(this.graph) : undefined;
+	}
+	get incomplete() {
+		return this.asset?.materials.find((m) => {
+			const graph = this.draft.graphs[m.id];
+			return this.draft.scopes[m.id] && graph && !compileMaterial(graph);
+		});
 	}
 	get nodes(): NodePosition[] {
 		return this.graph ? this.graph.nodes : this.animation.states;
@@ -519,6 +543,9 @@ export default class AssetWorkbench extends Vue {
 		this.collision = !!options.collision;
 		this.supports = !!options.supports;
 		this.view = options.view;
+		this.orbit = options.orbit;
+		this.tilt = options.tilt;
+		this.zoom = options.zoom;
 		this.part = options.part || '';
 	}
 
@@ -588,14 +615,29 @@ export default class AssetWorkbench extends Vue {
 	save() {
 		if (!this.session.owner) return;
 		const editor = JSON.parse(JSON.stringify(this.draft));
+		editor.sources = {};
 		for (const id of Object.keys(editor.graphs)) {
-			if (!editor.scopes[id]) delete editor.graphs[id];
+			if (!editor.scopes[id]) {
+				delete editor.graphs[id];
+				continue;
+			}
+			const program = compileMaterial(editor.graphs[id]);
+			if (program) editor.sources[id] = program.source;
 		}
 		publish(editor);
+	}
+	fit() {
+		this.orbit = 0;
+		this.tilt = 0;
+		this.zoom = 1;
+		this.show();
 	}
 	show(event?: string, frame = this.session.frame, blend = 0) {
 		preview({
 			view: this.view,
+			orbit: this.orbit,
+			tilt: this.tilt,
+			zoom: this.zoom,
 			mesh: this.mesh,
 			collision: this.collision,
 			supports: this.supports,
@@ -629,7 +671,7 @@ export default class AssetWorkbench extends Vue {
 			this.message = '';
 		} else {
 			this.message = this.compiled
-				? 'Custom source saved. The overlay keeps the last evaluated tint.'
+				? 'Custom code saved for compilation.'
 				: 'Connect all inputs used by Material. The last valid tint remains active.';
 		}
 		this.save();
@@ -963,6 +1005,17 @@ export default class AssetWorkbench extends Vue {
 	textarea[disabled] {
 		cursor: default;
 		opacity: 0.55;
+	}
+	.camera label {
+		display: flex;
+		align-items: center;
+		flex: 1;
+		min-width: 0;
+	}
+	.camera input {
+		width: 100%;
+		min-width: 0;
+		margin: 0 8px;
 	}
 	.tabs {
 		background-color: #101620;

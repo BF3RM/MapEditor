@@ -33,10 +33,14 @@ local function fetch()
 				notify(viewer.player, 'status', current and 'Send an asset from Blender' or 'Start the host asset service')
 			end
 		elseif revision ~= current then
-			Net:GetHTTPAsync(service .. '/asset', function(result)
+			Net:GetHTTPAsync(service .. '/preview', function(result)
 				if result and result.status == 200 then
 					snapshot = result.body
 					revision = current
+				else
+					for _, viewer in pairs(viewers) do
+						notify(viewer.player, 'status', 'Could not build the preview')
+					end
 				end
 				fetching = false
 			end)

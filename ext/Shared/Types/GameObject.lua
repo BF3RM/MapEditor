@@ -675,6 +675,24 @@ local function m_OverridePath(p_Field)
 	return s_Path
 end
 
+function GameObject.MaterialSlot(p_Field)
+	local s_Index = m_OverridePath(p_Field):match('^%.object%.mesh%.materials%.(%d+)%.shader%.vectorParameters%.')
+	return tonumber(s_Index)
+end
+
+local function m_MaterialGuid(p_Blueprint, p_Index)
+	if p_Blueprint == nil then
+		return nil
+	end
+	local s_Object = ObjectBlueprint(p_Blueprint).object
+	if s_Object == nil or not s_Object:Is('StaticModelEntityData') then
+		return nil
+	end
+	local s_Mesh = StaticModelEntityData(s_Object).mesh
+	local s_Material = s_Mesh and MeshAsset(s_Mesh).materials[p_Index]
+	return s_Material and tostring(s_Material.instanceGuid)
+end
+
 --- Adopt an overrides map that came from OUTSIDE the ext (a spawn's transfer data: the WebUI's
 --- Duplicate/Paste, a prefab placement, a project load), re-keyed by the canonical path the ext
 --- records under ('.object.a.b', '.object.x#add:<key>').
@@ -898,17 +916,19 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 	-- rebuilt. Value edits survive that (they change no layout), structural ones do not. So: drop
 	-- the built clone, and replay every override this object carries plus the new ones onto a
 	-- fresh copy, in order (adds, removes, values). The clone path below does the rest.
-	if not self.isPlaceholder and self.isCloneRespawn and self.internalBlueprint ~= nil then
-		local s_Structural = false
-
+	-- A path clone contains only the materials reached by the earlier edits.
+	local s_Reclone = false
+	if not self.isPlaceholder and (self.internalBlueprint or GameObjectManager:GetInstanceClone(self.guid)) then
 		for _, l_Field in pairs(p_Overrides or {}) do
-			if m_StructuralLeaf(l_Field) ~= nil then
-				s_Structural = true
+			local s_NewMaterial = GameObject.MaterialSlot(l_Field) and
+				(self.overrides == nil or not self.overrides[m_OverridePath(l_Field)])
+			if s_NewMaterial or (self.isCloneRespawn and self.internalBlueprint and m_StructuralLeaf(l_Field)) then
+				s_Reclone = true
 				break
 			end
 		end
 
-		if s_Structural then
+		if s_Reclone then
 			local s_Merged = m_WithLayer(s_LayerOps, self.overrides)
 
 			for _, l_Field in pairs(p_Overrides) do
@@ -920,7 +940,7 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 			end
 
 			-- Warning, not Write: a re-clone is a notable event and this logger is class-gated.
-			m_Logger:Warning("Structural edit on a built clone of '" .. tostring(self.name) ..
+			m_Logger:Warning("Edit on a built clone of '" .. tostring(self.name) ..
 				"': re-cloning and replaying " .. tostring(GetLength(s_Merged)) .. " override(s)")
 
 			self.internalBlueprint = nil
@@ -1265,6 +1285,16 @@ function GameObject:SetOverride(p_Field)
 	-- user's edit is silently dropped -- so self-heal rather than fail.
 	if self.overrides == nil then
 		self.overrides = {}
+	end
+
+	local s_Index = GameObject.MaterialSlot(p_Field)
+	if s_Index then
+		local s_Copy = m_MaterialGuid(self.internalBlueprint, s_Index)
+		local s_Original = m_MaterialGuid(self.blueprintCtrRef:Get(), s_Index)
+		if not s_Copy or not s_Original or s_Copy == s_Original then
+			m_Logger:Error('Cannot edit a shared mesh material on ' .. tostring(self.name))
+			return false, ''
+		end
 	end
 
 	local s_Path = EBXManager:SetField(self.internalBlueprint, p_Field, '')
