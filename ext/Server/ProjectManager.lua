@@ -746,7 +746,8 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 					transform = l_GameObjectSaveData.transform,
 					variation = l_GameObjectSaveData.variation or 0,
 					gameEntities = {},
-					isEnabled = l_GameObjectSaveData.isEnabled or true,
+					-- not `isEnabled or true`: false or true is true, so a disabled object came back enabled
+					isEnabled = l_GameObjectSaveData.isEnabled ~= false,
 					isDeleted = l_GameObjectSaveData.isDeleted or false,
 					overrides = l_GameObjectSaveData.overrides,
 					prefab = l_GameObjectSaveData.prefab
@@ -757,6 +758,35 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 		end
 
 		::continue::
+	end
+
+	-- State the spawn itself does not restore, as the same commands the editor sends for it. Load-screen
+	-- injection places objects natively and carries neither the name nor the enabled flag, and the spawn
+	-- command above never disabled anything: a renamed object came back with its blueprint's name and a
+	-- disabled one came back enabled (vu-devenv mapeditor_check, "reload project matches (server)").
+	for _, l_GameObjectSaveData in ipairs(p_ProjectSaveData) do
+		if l_GameObjectSaveData.isDeleted ~= true and l_GameObjectSaveData.origin ~= GameObjectOriginType.CustomChild then
+			local s_Guid = l_GameObjectSaveData.guid:upper()
+			local s_BpName = l_GameObjectSaveData.blueprintCtrRef and l_GameObjectSaveData.blueprintCtrRef.name
+
+			if ME_CONFIG.LOAD_INJECTION and l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName then
+				table.insert(s_SaveFileCommands, {
+					guid = s_Guid,
+					sender = "LoadingSaveFile",
+					type = CommandActionType.SetObjectNameCommand,
+					gameObjectTransferData = { guid = s_Guid, name = l_GameObjectSaveData.name }
+				})
+			end
+
+			if l_GameObjectSaveData.isEnabled == false then
+				table.insert(s_SaveFileCommands, {
+					guid = s_Guid,
+					sender = "LoadingSaveFile",
+					type = CommandActionType.DisableGameObjectCommand,
+					gameObjectTransferData = { guid = s_Guid }
+				})
+			end
+		end
 	end
 
 	ServerTransactionManager:QueueCommands(s_SaveFileCommands)
