@@ -153,6 +153,10 @@ ME_CONFIG = {
 	-- Dev: print one line per entity before GameObject:Destroy touches it, so a native death names
 	-- the entity it died on (the log line before the exception).
 	DEV_DESTROY_TRACE = false,
+	-- Dev bisect: comma list of entity type names GameObject:Destroy leaves alone (nil = none).
+	DEV_DESTROY_SKIP = nil,
+	-- Re-measure knob: true restores destroying component entities their owner also frees (GameObject:Destroy).
+	DESTROY_OWNED_COMPONENTS = false,
 	-- Dev: print one line per Disable/Stop/Enable/Start before GameEntity fires it (type, event,
 	-- instanceId), so a native death on a disable path names the entity type it followed. This is
 	-- how the EVENT_DENIED_ENTITY_TYPES list is extended: flip it with `mapeditor.probe knob`.

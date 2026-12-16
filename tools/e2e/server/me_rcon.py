@@ -370,3 +370,10 @@ class Report:
         failed = [s for s in self.steps if not s[1]]
         print("%d steps, %d failed" % (len(self.steps), len(failed)))
         return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    # One command by hand:  me_rcon.py <instance dir> <rcon port> <word> [word ...]  -> the raw reply words.
+    if len(sys.argv) < 4:
+        raise SystemExit("usage: me_rcon.py <instance dir> <rcon port> <command> [args ...]")
+    print(json.dumps(Harness.from_instance(sys.argv[1], int(sys.argv[2])).raw(*sys.argv[3:])))

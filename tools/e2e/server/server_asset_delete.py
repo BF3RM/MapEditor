@@ -46,6 +46,8 @@ def main():
     ap.add_argument("--control", action="store_true", help="stock SpatialPrefab instead of an asset")
     ap.add_argument("--control-bp", default=STOCK_PREFAB, help="the stock blueprint --control spawns")
     ap.add_argument("--members", default="pallet,barrel", help="comma list of pallet|barrel")
+    ap.add_argument("--count", default="", help="comma list of entity types whose live count must return "
+                    "to its pre-place value after each delete (a leak check: 'left to its owner' must mean freed)")
     args = ap.parse_args()
 
     h = Harness.from_instance(args.instance, args.port)
@@ -68,7 +70,13 @@ def main():
         rep.step("create %s (%d members)" % (asset, len(members)), made is not None, str(made)[:100])
     stock = None if asset else h.blueprint(args.control_bp)
 
+    counted = [t for t in args.count.split(",") if t]
+
+    def counts():
+        return {t: h.entity_count(t) for t in counted}
+
     for r in range(1, args.rounds + 1):
+        before = counts()
         pos = (ORIGIN[0] + 4.0 * r, ORIGIN[1], ORIGIN[2])
         if asset:
             guid = h.asset_place(asset, pos)
@@ -80,11 +88,16 @@ def main():
         rep.step("r%d place" % r, present, "children=%s entities=%s" % (n, obj.get("entities") if isinstance(obj, dict) else None))
         if not h.check(rep, "r%d alive after place" % r):
             return 4
+        placed = counts()
         h.delete(guid)
         gone = h.wait_object(guid, False)
         rep.step("r%d delete" % r, gone)
         if not h.check(rep, "r%d alive after delete" % r, seconds=4.0):
             return 4
+        if counted:
+            after = counts()
+            rep.step("r%d freed (live count back to pre-place)" % r, after == before,
+                     " ".join("%s %s->%s->%s" % (t, before[t], placed[t], after[t]) for t in counted))
     if asset:
         try:
             h.asset("delete", asset)

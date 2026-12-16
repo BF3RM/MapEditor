@@ -8,6 +8,42 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-16: the "prefab delete" death is a double free of an owned component -- root-caused, fixed
+
+Instrument: server realm, `tools/e2e/server/bisect_runner.py` on instance `mapeditor` (its own
+`mapeditor-dev.key`, MP_001), one cold boot per arm; results in `debug/mapeditor_clean.jsonl`.
+Earlier runs on `mapeditor2` are VOID: its `dev-2.key` was live elsewhere, Zeus dropped the
+server every ~3 s and it exited 0 even idle. Every death below was re-run on the clean key.
+
+| arm (clean key) | result |
+|---|---|
+| idle 180 s | alive |
+| stock OfficeDesk_01_prefab place/delete | 4/4 alive |
+| asset [pallet, pallet] place/delete | 4/4 alive |
+| stock OilBarrel_01 place/delete | DIED round 1 |
+| asset [pallet, barrel] / asset [barrel] | DIED round 1 (both) |
+
+So it was never about prefabs or assets: deleting a stock OilBarrel kills the server.
+`DEV_DESTROY_TRACE` named its three entities, destroyed in this order: ServerPartComponent,
+ServerBangerEntity, RandomDelayEntity; then `+seh` shows an execute fault at eip=0, a call
+through a freed object. The barrel's BangerEntityData lists `Components: [PartComponentData,
+RandomDelayEntityData]`. Bisect with `DEV_DESTROY_SKIP` (types Destroy leaves alone), stock barrel,
+3 rounds each: skip RandomDelayEntity -> alive 3/3; skip ServerBangerEntity -> alive 3/3; skip
+ServerPartComponent -> DIED round 1. Destroying the banger AND the RandomDelayEntity it carries is
+the death: the banger's teardown frees its components, and the editor freed one a second time.
+The desk survived only because its StaticModelEntity's sole component is a PartComponent, whose
+double destroy happens not to fault.
+
+Fix (GameObject:Destroy): an entity whose data guid is listed in the `components` of another
+entity's data in the same object (GameEntityData/ComponentData `components`, recursively) is left
+to its owner's teardown. This is the rule the 2026-12-09 runtime-added-component teardown already
+measured, generalised from "components the editor added" to all components. Measured after the fix:
+stock barrel 4/4 alive with the live RandomDelayEntity count back to its pre-place value every
+round (15->16->15: the owner frees it, nothing leaks); desk 4/4; asset [pallet, barrel] 4/4.
+Control in the same session: `DESTROY_OWNED_COMPONENTS=true` (the old behaviour) -> DIED round 1.
+Not measured: the client realm (same code path; needs the client slot). ServerPartComponent is not
+visible to `mapeditor.probe entities`, so its count was not checked.
+
 ## 2026-12-11: editor-authored assets (a new GameObject from nothing) -- first engine facts
 
 Branch `create-features`, instance `mapeditor2` (ports 25202/47202/7950, own server key), server
