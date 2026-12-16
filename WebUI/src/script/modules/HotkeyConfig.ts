@@ -136,10 +136,79 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		false,
 		() => {
+			if (editor.terrainBrush.active) {
+				editor.terrainBrush.setActive(false);
+				return;
+			}
 			editor.DeselectAll();
 		},
 		HOTKEY_TYPE.Down,
-		'Clear selection.'
+		'Clear selection (in terrain mode: leave terrain mode).'
+	),
+	// Terrain mode (modules/TerrainBrush.ts). Global (Down) rather than canvas-only so they still
+	// work right after a click on the terrain toolbar; inputs are excluded by InputControls.
+	new Hotkey(
+		KEYCODE.KEY_T,
+		false,
+		false,
+		() => {
+			editor.terrainBrush.toggle();
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode on / off (paint with the left mouse button, Shift inverts raise/lower).'
+	),
+	new Hotkey(
+		KEYCODE.OPEN_BRACKET,
+		false,
+		false,
+		() => {
+			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1 / 1.15);
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode: smaller brush.'
+	),
+	new Hotkey(
+		KEYCODE.CLOSE_BRACKET,
+		false,
+		false,
+		() => {
+			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1.15);
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode: bigger brush.'
+	),
+	new Hotkey(
+		KEYCODE.OPEN_BRACKET,
+		false,
+		true,
+		() => {
+			if (editor.terrainBrush.active) editor.terrainBrush.scaleStrength(1 / 1.25);
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode: weaker brush.'
+	),
+	new Hotkey(
+		KEYCODE.CLOSE_BRACKET,
+		false,
+		true,
+		() => {
+			if (editor.terrainBrush.active) editor.terrainBrush.scaleStrength(1.25);
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode: stronger brush.'
+	),
+	...(['raise', 'lower', 'flatten', 'smooth'] as const).map(
+		(op, i) =>
+			new Hotkey(
+				KEYCODE.KEY_1 + i,
+				false,
+				false,
+				() => {
+					if (editor.terrainBrush.active) editor.terrainBrush.setOp(op);
+				},
+				HOTKEY_TYPE.Down,
+				'Terrain mode: ' + op + ' brush.'
+			)
 	),
 	new Hotkey(
 		KEYCODE.KEY_M,
@@ -202,6 +271,7 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		false,
 		() => {
+			editor.terrainBrush.setActive(false);
 			editor.threeManager.setGizmoMode(GIZMO_MODE.select);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
@@ -256,7 +326,8 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		false,
 		() => {
-			editor.selectionGroup.rotateBy(AXIS_Y, -90);
+			// In terrain mode the brackets size the brush instead.
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, -90);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
 		'Rotate selection -90 degrees (yaw).'
@@ -266,7 +337,8 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		false,
 		() => {
-			editor.selectionGroup.rotateBy(AXIS_Y, 90);
+			// In terrain mode the brackets size the brush instead.
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, 90);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
 		'Rotate selection +90 degrees (yaw).'
@@ -276,7 +348,8 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		true,
 		() => {
-			editor.selectionGroup.rotateBy(AXIS_X, -90);
+			// In terrain mode the brackets size the brush instead.
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, -90);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
 		'Rotate selection -90 degrees (pitch).'
@@ -286,7 +359,8 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		true,
 		() => {
-			editor.selectionGroup.rotateBy(AXIS_X, 90);
+			// In terrain mode the brackets size the brush instead.
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, 90);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
 		'Rotate selection +90 degrees (pitch).'

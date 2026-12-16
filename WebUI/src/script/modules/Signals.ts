@@ -98,7 +98,11 @@ export const signals = {
 	// The server's verdict on one asset operation.
 	assetResult: new Signal<(result: { ok: boolean; result: any }) => void>(),
 	// The server's answer to a vehicle-part edit or describe (ext VehiclePartManager).
-	vehiclePartResult: new Signal<(result: any) => void>()
+	vehiclePartResult: new Signal<(result: any) => void>(),
+	// Terrain mode (modules/TerrainBrush.ts): settings / painting / report changed, and the number of
+	// strokes applied.
+	terrainBrushChanged: new Signal<(change: any) => void>(),
+	terrainLayerChanged: new Signal<(count: number) => void>()
 };
 
 /** One member of an asset: a component (entity data) or a reference to a blueprint / another asset. */

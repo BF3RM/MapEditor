@@ -4,6 +4,9 @@ export class CommandActionResult {
 	public type: string;
 	public sender: string;
 	public gameObjectTransferData: GameObjectTransferData;
+	/** The result as it arrived. GameObjectTransferData.FromTable keeps only known fields; commands
+	 * that carry more (terrain strokes) read them from here. */
+	public raw?: any;
 
 	constructor(type: string, name: string, gameObjectTransferData: GameObjectTransferData) {
 		this.type = type;
@@ -16,6 +19,8 @@ export class CommandActionResult {
 		const sender = table.sender;
 		const gameObjectTransferData = GameObjectTransferData.FromTable(table.gameObjectTransferData);
 
-		return new CommandActionResult(type, sender, gameObjectTransferData);
+		const result = new CommandActionResult(type, sender, gameObjectTransferData);
+		result.raw = table;
+		return result;
 	}
 }

@@ -297,6 +297,8 @@ export class THREEManager {
 
 	public RenderLoop() {
 		const scope = this;
+		// Standalone terrain painting runs per frame (in game the client Lua paints).
+		editor.terrainBrush.tick();
 		const delta = scope.clock.getDelta();
 		const hasControlsUpdated = scope.cameraControls.update(delta);
 		this.gizmoControls.updateMatrixWorld();
@@ -419,6 +421,11 @@ export class THREEManager {
 				this.updateGizmoDrag(e);
 				return;
 			}
+			// Terrain mode owns the viewport's mouse: the brush follows it, nothing is highlighted.
+			if (editor.terrainBrush.active) {
+				editor.terrainBrush.onMouseMove(e, overUi(e));
+				return;
+			}
 			if (overUi(e)) return;
 			if (this.highlightingEnabled && !this.miniBrushEnabled) {
 				this.highlight(this.getMousePos(e));
@@ -436,6 +443,14 @@ export class THREEManager {
 			if (e.altKey && e.button === 2 && editor.selectionGroup.selectedGameObjects.length > 0) {
 				this.beginDolly(e);
 				e.preventDefault();
+				return;
+			}
+			// Terrain mode: the left button paints (Shift inverts raise/lower). Alt still orbits.
+			if (editor.terrainBrush.active) {
+				if (editor.terrainBrush.onMouseDown(e)) {
+					this.renderer.domElement.focus();
+					e.preventDefault();
+				}
 				return;
 			}
 			// UE-style Ctrl + drag (any button): move/rotate/scale the selection along
@@ -519,6 +534,7 @@ export class THREEManager {
 	}
 
 	public onMouseUp(event: MouseEvent) {
+		editor.terrainBrush.onMouseUp();
 		if (this.orbitActive) {
 			this.endOrbit();
 		}
@@ -884,6 +900,11 @@ export class THREEManager {
 		// Gameface port: the gizmo is drawn natively via DebugRenderer, so tell Lua
 		// which mode is active ('select' hides it). Mirrors the SetSelection bridge.
 		window.vext.SendEvent('SetGizmoMode', mode);
+
+		// Picking a gizmo tool leaves terrain mode (the terrain tool itself switches to select).
+		if (mode !== GIZMO_MODE.select && editor.terrainBrush.active) {
+			editor.terrainBrush.setActive(false);
+		}
 
 		if (mode === GIZMO_MODE.select) {
 			this.hideGizmo();

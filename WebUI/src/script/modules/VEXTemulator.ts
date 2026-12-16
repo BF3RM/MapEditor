@@ -45,6 +45,12 @@ export class VEXTemulator {
 		this.commands.EnableGameObjectCommand = this.EnableGameObject;
 		this.commands.DisableGameObjectCommand = this.DisableGameObject;
 		this.commands.SetEBXFieldCommand = this.SetEBXField;
+		// Terrain strokes: standalone there is one realm, the browser, and the heightfield the brush
+		// paints is modules/Terrain.ts. Echo the stroke back exactly as the ext's CommandActions does;
+		// TerrainBrush applies it to the patches.
+		this.commands.ApplyTerrainStrokeCommand = (command: any) => this.TerrainStroke(command, 'TerrainStrokeApplied');
+		this.commands.RevertTerrainStrokeCommand = (command: any) =>
+			this.TerrainStroke(command, 'TerrainStrokeReverted');
 
 		this.messages = {};
 		this.messages.GetProjectsMessage = this.GetProjectsMessage;
@@ -87,6 +93,13 @@ export class VEXTemulator {
 		//
 		// Accept them silently. Add a real handler above if one ever needs to do something.
 		const s_NativeOnly = [
+			// Terrain mode: in game the client Lua raycasts, draws and previews; standalone the
+			// WebUI's TerrainBrush does all of it itself.
+			'TerrainBrush',
+			'TerrainBrushRay',
+			'TerrainBrushPaint',
+			'TerrainReport',
+			'TerrainProbe',
 			'controlEnd',
 			'DisableEditorMode',
 			'EnableFreeCamMovement',
@@ -517,6 +530,15 @@ export class VEXTemulator {
 				name: commandActionResult.gameObjectTransferData.name,
 				variation: commandActionResult.gameObjectTransferData.variation
 			}
+		};
+	}
+
+	private TerrainStroke(command: any, type: string) {
+		const data = command.gameObjectTransferData || {};
+		return {
+			type,
+			sender: command.sender,
+			gameObjectTransferData: { guid: String(data.guid), terrainStroke: data.terrainStroke }
 		};
 	}
 

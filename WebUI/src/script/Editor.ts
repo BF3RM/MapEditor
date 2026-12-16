@@ -31,6 +31,7 @@ import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
 import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
+import { TerrainBrush } from './modules/TerrainBrush';
 
 export default class Editor {
 	public config = new Config();
@@ -42,6 +43,8 @@ export default class Editor {
 	public blueprintManager = new BlueprintManager();
 	public gameContext = new GameContext();
 	public fbdMan = new FrostbiteDataManager();
+	/** Terrain mode: the brush, its settings and the strokes applied (modules/TerrainBrush.ts). */
+	public terrainBrush = new TerrainBrush();
 
 	public playerName: string;
 	public gameObjects = new Collections.Dictionary<Guid, GameObject>();

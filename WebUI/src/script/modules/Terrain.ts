@@ -28,6 +28,15 @@ import { TerrainMaterial } from '@/script/modules/TerrainMaterial';
 
 const BORDER = 2;
 
+/** 1 - smoothstep(t): the engine's terrain-edit falloff (same as TerrainBrush.terrainFalloff). */
+function terrainFalloffOf(t: number): number {
+	if (t >= 1) {
+		return 0;
+	}
+	const c = Math.max(0, t);
+	return 1 - c * c * (3 - 2 * c);
+}
+
 /** How many tiles to have in flight at once. The server extracts each one from the game. */
 const MAX_IN_FLIGHT = 6;
 
@@ -89,9 +98,190 @@ export class Terrain {
 	/** The inline tiles, held so they can be dropped once streamed levels cover them. */
 	private baseTiles: THREE.Mesh[] = [];
 
+	/** The level's terrain while the standalone editor shows one: what the terrain brush paints. */
+	public static current: Terrain | null = null;
+
+	/**
+	 * Terrain edits on top of the decoded surface, by key (a stroke id, or 'preview:<id>' while it
+	 * is being painted): lists of dabs [x, z, radius, delta], the same data the engine is given in
+	 * game (modules/TerrainBrush.ts). A vertex's height is its base height plus every dab over it,
+	 * so reverting a stroke recomputes from the base and comes back exactly.
+	 */
+	private edits = new Map<string, number[][]>();
+	/** Unedited vertex heights of each patch, taken the first time an edit touches the patch. */
+	private baseHeights = new Map<THREE.BufferGeometry, Float32Array>();
+	private dirtyNormals = new Set<THREE.BufferGeometry>();
+
 	public constructor(level: string, base = '/meshes') {
 		this.level = level.replace(/\/$/, '').split('/').pop() as string;
 		this.base = base;
+		Terrain.current = this;
+	}
+
+	/** The drawn patches (what the brush raycasts against). */
+	public patches(): THREE.Object3D[] {
+		return this.group === null ? [] : this.group.children;
+	}
+
+	public hasEdit(key: string): boolean {
+		return this.edits.has(key);
+	}
+
+	/** Replace one stroke's dabs (apply a stroke). */
+	public setEdit(key: string, dabs: number[][]) {
+		const old = this.edits.get(key) || [];
+		this.edits.set(key, dabs);
+		this.rebuild(old.concat(dabs));
+	}
+
+	/** Take one stroke out (revert, or a preview replaced by its stroke). */
+	public removeEdit(key: string) {
+		const old = this.edits.get(key);
+		if (old === undefined) {
+			return;
+		}
+		this.edits.delete(key);
+		this.rebuild(old);
+	}
+
+	/**
+	 * Add delta to the dab of a live preview at (x, z): the per-frame path while painting. Updates
+	 * only the vertices under the dab, incrementally.
+	 */
+	public previewDab(key: string, x: number, z: number, r: number, delta: number) {
+		let dabs = this.edits.get(key);
+		if (dabs === undefined) {
+			dabs = [];
+			this.edits.set(key, dabs);
+		}
+		const last = dabs[dabs.length - 1];
+		if (last !== undefined && last[0] === x && last[1] === z && last[2] === r) {
+			last[3] += delta;
+		} else {
+			dabs.push([x, z, r, delta]);
+		}
+		this.forVerticesNear(x, z, r, (position, index, wx, wz) => {
+			const d = Math.sqrt((wx - x) ** 2 + (wz - z) ** 2);
+			position.setY(index, position.getY(index) + delta * terrainFalloffOf(d / r));
+		});
+	}
+
+	/** The summed edit at a point (0 where nothing was painted). */
+	public editAt(x: number, z: number): number {
+		let sum = 0;
+		for (const dabs of this.edits.values()) {
+			for (const d of dabs) {
+				const dist2 = (x - d[0]) ** 2 + (z - d[1]) ** 2;
+				if (dist2 < d[2] * d[2]) {
+					sum += d[3] * terrainFalloffOf(Math.sqrt(dist2) / d[2]);
+				}
+			}
+		}
+		return sum;
+	}
+
+	/** Ground height with the edits, or null where no tile covers the point. */
+	public editedHeightAt(x: number, z: number): number | null {
+		const base = this.heightAt(x, z);
+		return base === null ? null : base + this.editAt(x, z);
+	}
+
+	/** Recompute the normals of the patches edits touched since the last call (lighting). */
+	public refreshNormals() {
+		for (const geometry of this.dirtyNormals) {
+			geometry.computeVertexNormals();
+		}
+		this.dirtyNormals.clear();
+	}
+
+	/** Recompute every vertex under any of p_Dabs from its base height plus all current edits. */
+	private rebuild(region: number[][]) {
+		if (region.length === 0) {
+			return;
+		}
+		const all: number[][] = [];
+		for (const dabs of this.edits.values()) {
+			for (const d of dabs) all.push(d);
+		}
+		let minX = Infinity;
+		let maxX = -Infinity;
+		let minZ = Infinity;
+		let maxZ = -Infinity;
+		for (const d of region) {
+			minX = Math.min(minX, d[0] - d[2]);
+			maxX = Math.max(maxX, d[0] + d[2]);
+			minZ = Math.min(minZ, d[1] - d[2]);
+			maxZ = Math.max(maxZ, d[1] + d[2]);
+		}
+		this.forVerticesInBox(minX, maxX, minZ, maxZ, (position, index, wx, wz, base) => {
+			let y = base;
+			for (const d of all) {
+				const dist2 = (wx - d[0]) ** 2 + (wz - d[1]) ** 2;
+				if (dist2 < d[2] * d[2]) {
+					y += d[3] * terrainFalloffOf(Math.sqrt(dist2) / d[2]);
+				}
+			}
+			position.setY(index, y);
+		});
+		this.refreshNormals();
+	}
+
+	private forVerticesNear(
+		x: number,
+		z: number,
+		r: number,
+		visit: (p: THREE.BufferAttribute, i: number, wx: number, wz: number, base: number) => void
+	) {
+		this.forVerticesInBox(x - r, x + r, z - r, z + r, (p, i, wx, wz, base) => {
+			if ((wx - x) ** 2 + (wz - z) ** 2 < r * r) {
+				visit(p, i, wx, wz, base);
+			}
+		});
+	}
+
+	private forVerticesInBox(
+		minX: number,
+		maxX: number,
+		minZ: number,
+		maxZ: number,
+		visit: (p: THREE.BufferAttribute, i: number, wx: number, wz: number, base: number) => void
+	) {
+		for (const child of this.patches()) {
+			const mesh = child as THREE.Mesh;
+			const geometry = mesh.geometry as THREE.BufferGeometry;
+			if (geometry.boundingBox === null) {
+				geometry.computeBoundingBox();
+			}
+			const box = geometry.boundingBox as THREE.Box3;
+			const ox = mesh.position.x;
+			const oz = mesh.position.z;
+			if (box.max.x + ox < minX || box.min.x + ox > maxX || box.max.z + oz < minZ || box.min.z + oz > maxZ) {
+				continue;
+			}
+			const position = geometry.attributes.position as THREE.BufferAttribute;
+			let base = this.baseHeights.get(geometry);
+			if (base === undefined) {
+				base = new Float32Array(position.count);
+				for (let i = 0; i < position.count; i++) base[i] = position.getY(i);
+				this.baseHeights.set(geometry, base);
+			}
+			let touched = false;
+			for (let i = 0; i < position.count; i++) {
+				const wx = position.getX(i) + ox;
+				const wz = position.getZ(i) + oz;
+				if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) {
+					continue;
+				}
+				visit(position, i, wx, wz, base[i]);
+				touched = true;
+			}
+			if (touched) {
+				position.needsUpdate = true;
+				geometry.computeBoundingBox();
+				geometry.computeBoundingSphere();
+				this.dirtyNormals.add(geometry);
+			}
+		}
 	}
 
 	/**
@@ -100,8 +290,10 @@ export class Terrain {
 	 * Streamed levels keep going after this resolves: the tiles arrive over the following seconds
 	 * and each is added as it lands, so the ground fills in rather than appearing all at once.
 	 */
-	public async load(material: THREE.Material,
-		load?: (resource: string, data?: boolean) => Promise<THREE.Texture | null>): Promise<number> {
+	public async load(
+		material: THREE.Material,
+		load?: (resource: string, data?: boolean) => Promise<THREE.Texture | null>
+	): Promise<number> {
 		let terrain: TerrainData;
 
 		try {
@@ -123,8 +315,11 @@ export class Terrain {
 		let painted: THREE.Material | null = null;
 
 		if (load !== undefined) {
-			painted = await new TerrainMaterial(this.level, this.base)
-				.build(Terrain.extent(terrain), terrain as any, load);
+			painted = await new TerrainMaterial(this.level, this.base).build(
+				Terrain.extent(terrain),
+				terrain as any,
+				load
+			);
 		}
 
 		if (painted !== null) {
@@ -223,9 +418,10 @@ export class Terrain {
 				}
 
 				const tile = drawn[index];
-				const samples = tile.data !== null && tile.data !== undefined
-					? Terrain.decode(tile.data, terrain.samplesPerSide)
-					: await this.tile(tile.chunk as string, terrain.samplesPerSide);
+				const samples =
+					tile.data !== null && tile.data !== undefined
+						? Terrain.decode(tile.data, terrain.samplesPerSide)
+						: await this.tile(tile.chunk as string, terrain.samplesPerSide);
 
 				if (samples === null) {
 					continue;
@@ -252,8 +448,9 @@ export class Terrain {
 
 		await Promise.all(workers);
 
-		console.log('Rime: terrain built from ' + built + ' of ' + drawn.length + ' tiles (' +
-			tiles.length + ' in the tree)');
+		console.log(
+			'Rime: terrain built from ' + built + ' of ' + drawn.length + ' tiles (' + tiles.length + ' in the tree)'
+		);
 
 		return built;
 	}
@@ -263,8 +460,12 @@ export class Terrain {
 	}
 
 	/** Drops a coarse tile once every child that is coming has been drawn. */
-	private retire(node: StreamNode, meshes: Map<string, THREE.Mesh>,
-		arrived: Map<string, number>, expected: Map<string, number>): void {
+	private retire(
+		node: StreamNode,
+		meshes: Map<string, THREE.Mesh>,
+		arrived: Map<string, number>,
+		expected: Map<string, number>
+	): void {
 		if (node.depth <= 0) {
 			return;
 		}
@@ -392,14 +593,13 @@ export class Terrain {
 				continue;
 			}
 
-			const fu = (x - min[0]) / span * (inner - 1);
-			const fv = (z - min[2]) / (max[2] - min[2]) * (inner - 1);
+			const fu = ((x - min[0]) / span) * (inner - 1);
+			const fv = ((z - min[2]) / (max[2] - min[2])) * (inner - 1);
 			const u0 = Math.max(0, Math.min(inner - 1, Math.floor(fu)));
 			const v0 = Math.max(0, Math.min(inner - 1, Math.floor(fv)));
 			const u1 = Math.min(inner - 1, u0 + 1);
 			const v1 = Math.min(inner - 1, v0 + 1);
-			const at = (u: number, v: number): number =>
-				samples[(v + BORDER) * this.side + (u + BORDER)];
+			const at = (u: number, v: number): number => samples[(v + BORDER) * this.side + (u + BORDER)];
 			const floor = (min[1] - 1) / this.scaleY;
 			const corners = [at(u0, v0), at(u1, v0), at(u0, v1), at(u1, v1)];
 
@@ -420,12 +620,16 @@ export class Terrain {
 	}
 
 	/** One node's surface, as a grid of its interior samples. */
-	private patch(min: number[], max: number[], samples: Uint16Array, terrain: TerrainData,
-		material: THREE.Material): THREE.Mesh | null {
+	private patch(
+		min: number[],
+		max: number[],
+		samples: Uint16Array,
+		terrain: TerrainData,
+		material: THREE.Material
+	): THREE.Mesh | null {
 		const side = terrain.samplesPerSide;
 		const inner = side - BORDER * 2;
-		const geometry = new THREE.PlaneGeometry(
-			max[0] - min[0], max[2] - min[2], inner - 1, inner - 1);
+		const geometry = new THREE.PlaneGeometry(max[0] - min[0], max[2] - min[2], inner - 1, inner - 1);
 		const position = geometry.attributes.position;
 
 		// A tile only carries samples for the ground it is actually responsible for.
@@ -483,9 +687,7 @@ export class Terrain {
 	//
 	// covering() is generic now: the refactor's node shape is no longer TerrainNode, and the only
 	// thing either method needs is depth/indexX/indexY.
-	private static covering<T extends { depth: number; indexX: number; indexY: number }>(
-		nodes: T[]
-	): T[] {
+	private static covering<T extends { depth: number; indexX: number; indexY: number }>(nodes: T[]): T[] {
 		const all = new Map<string, T>();
 
 		for (const node of nodes) {
@@ -496,8 +698,9 @@ export class Terrain {
 			const found: T[] = [];
 
 			for (let i = 0; i < 4; i++) {
-				const child = all.get(Terrain.key(
-					node.depth + 1, node.indexX * 2 + (i & 1), node.indexY * 2 + (i >> 1)));
+				const child = all.get(
+					Terrain.key(node.depth + 1, node.indexX * 2 + (i & 1), node.indexY * 2 + (i >> 1))
+				);
 
 				if (child !== undefined) {
 					found.push(child);
@@ -553,7 +756,10 @@ export class Terrain {
 	}
 
 	private static extent(terrain: TerrainData): number[] {
-		let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+		let minX = Infinity,
+			minZ = Infinity,
+			maxX = -Infinity,
+			maxZ = -Infinity;
 
 		const consider = (min: number[] | null, max: number[] | null): void => {
 			if (min === null || max === null) {
@@ -580,5 +786,4 @@ export class Terrain {
 
 		return [minX, minZ, maxX - minX, maxZ - minZ];
 	}
-
 }

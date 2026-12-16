@@ -80,6 +80,8 @@ function ProjectManager:OnRequestProjectData(p_Player, p_ProjectId)
 	m_Logger:Write("Data requested: " .. p_ProjectId)
 
 	local s_ProjectData = DataBaseManager:GetProjectByProjectId(p_ProjectId)
+	-- The project's terrain strokes travel with the export ("terrainEdits"; absent when there are none).
+	s_ProjectData = TerrainEditManager:AddToExport(s_ProjectData, p_ProjectId)
 
 	NetEvents:SendToLocal("MapEditorClient:ReceiveProjectData", p_Player, s_ProjectData)
 end
@@ -91,6 +93,10 @@ function ProjectManager:OnRequestProjectDelete(p_Player, p_ProjectId)
 
 	--TODO: if the project that gets deleted is the currently loaded project, we need to clear all data and reload an empty map.
 	local s_Success = DataBaseManager:DeleteProject(p_ProjectId)
+
+	if s_Success then
+		TerrainEditManager:DeleteProject(p_ProjectId)
+	end
 
 	if s_Success then
 		NetEvents:BroadcastLocal("MapEditorClient:ReceiveProjectHeaders", DataBaseManager:GetProjectHeaders())
@@ -209,7 +215,12 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 		local s_Header = s_ProjectSave[DataBaseManager.m_ExportHeaderName]
 		local s_Data = s_ProjectSave[DataBaseManager.m_ExportDataName]
 
-		s_Success, s_Msg = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
+		local s_HeaderId
+		s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
+
+		if s_Success then
+			TerrainEditManager:ImportInto(s_HeaderId, s_ProjectSave)
+		end
 	end
 
 	if s_Success then
@@ -318,6 +329,9 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		-- The assets the project uses, then the blueprint layer: the spawns queued below build from both.
 		AssetManager:RestoreFromProject(self.m_CurrentProjectHeader.id)
 		self:RestoreBlueprintLayer(self.m_CurrentProjectHeader.id)
+		-- The terrain first: objects are placed by absolute transform, but anything that settles on
+		-- the ground (physics, a spawn's raycast) should meet the edited surface.
+		TerrainEditManager:LoadForProject(self.m_CurrentProjectHeader.id)
 
 		self:CreateAndExecuteImitationCommands(s_ProjectSave[DataBaseManager.m_ExportDataName])
 	end
@@ -508,6 +522,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 		-- Editor-authored assets the project's objects are instances of: recipes + baked partitions.
 		AssetManager:SaveIntoProject(s_HeaderId)
 		VehiclePartManager:SaveIntoProject(s_HeaderId)
+		TerrainEditManager:SaveIntoProject(s_HeaderId)
 	end
 
 	if s_Success then

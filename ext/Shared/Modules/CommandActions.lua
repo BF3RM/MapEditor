@@ -27,6 +27,8 @@ function CommandActions:RegisterVars()
 	self.SetObjectNameCommand = self.SetObjectName
 	self.SetEBXFieldCommand = self.SetEBXField
 	self.ApplyBlueprintOverridesCommand = self.ApplyBlueprintOverrides
+	self.ApplyTerrainStrokeCommand = self.ApplyTerrainStroke
+	self.RevertTerrainStrokeCommand = self.RevertTerrainStroke
 end
 
 function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
@@ -520,6 +522,62 @@ function CommandActions:ApplyBlueprintOverrides(p_Command, p_UpdatePass)
 	}
 
 	return s_CommandActionResult, CARResponseType.Success
+end
+
+-- Terrain strokes (ext/Shared/Modules/TerrainEdits.lua). The command carries the whole stroke, so
+-- apply and revert are both self-contained: redo re-sends the same data, and a realm that never saw
+-- a stroke can still revert it (a no-op) or apply it. Both are idempotent.
+--   gameObjectTransferData = { guid = <stroke id>, terrainStroke = { op, dabs = "x,z,r,d;..." } }
+
+local function TerrainResult(p_Command, p_Type, p_Stroke)
+	return {
+		sender = p_Command.sender,
+		type = p_Type,
+		gameObjectTransferData = { guid = p_Command.gameObjectTransferData.guid, terrainStroke = p_Stroke }
+	}
+end
+
+function CommandActions:ApplyTerrainStroke(p_Command, p_UpdatePass)
+	local s_Data = p_Command.gameObjectTransferData
+
+	if s_Data == nil or s_Data.guid == nil or s_Data.terrainStroke == nil then
+		m_Logger:Error("ApplyTerrainStrokeCommand needs gameObjectTransferData.guid and .terrainStroke")
+		return nil, CARResponseType.Failure
+	end
+
+	-- Terrain physics is read by the simulation: change it between frames, like spawns.
+	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
+		return nil, CARResponseType.Queue
+	end
+
+	local s_Stroke = s_Data.terrainStroke
+	s_Stroke.author = s_Stroke.author or p_Command.sender
+
+	local s_Ok, s_Err = TerrainEdits:ApplyStroke(s_Stroke, s_Data.guid)
+
+	if not s_Ok then
+		m_Logger:Error("ApplyTerrainStroke " .. tostring(s_Data.guid) .. ": " .. tostring(s_Err))
+		return nil, CARResponseType.Failure
+	end
+
+	return TerrainResult(p_Command, CARType.TerrainStrokeApplied, s_Stroke), CARResponseType.Success
+end
+
+function CommandActions:RevertTerrainStroke(p_Command, p_UpdatePass)
+	local s_Data = p_Command.gameObjectTransferData
+
+	if s_Data == nil or s_Data.guid == nil then
+		m_Logger:Error("RevertTerrainStrokeCommand needs gameObjectTransferData.guid")
+		return nil, CARResponseType.Failure
+	end
+
+	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
+		return nil, CARResponseType.Queue
+	end
+
+	TerrainEdits:RevertStroke(s_Data.guid)
+
+	return TerrainResult(p_Command, CARType.TerrainStrokeReverted, s_Data.terrainStroke), CARResponseType.Success
 end
 
 if SharedUtils:IsClientModule() then
