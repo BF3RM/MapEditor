@@ -308,8 +308,19 @@ function UIManager:EnableFreeCam()
 		if not self.m_BootPending then
 			self.m_BootPending = true
 			self.m_EnterAfterReady = true
-			print('[MapEditor] Booting editor UI... (F1 again once it appears, if needed)')
+			print('[MapEditor] Booting editor UI... (the editor opens by itself once it is ready)')
 		end
+		return false
+	end
+
+	-- Booted, but the web app has not reported ready yet (MapEditor:UIReady): the enter is already queued
+	-- (m_EnterAfterReady -> OnUIReady -> m_EnterPending). A second F1 in this window (a human pressing it again
+	-- because the boot takes seconds, or an X key autorepeat) used to run the whole enter chain against a page
+	-- that was still parsing its bundles: HideAll, FreeCam:Enable, BringToFront/EnableMouse, then the real enter
+	-- again once ready. On the Docker client that ended with "Could not spawn camera" and a WebUI whose CDP never
+	-- answered again (vu-devenv evidence mac-test-20261216-013140 / -015354-editor). Keep the request instead.
+	if not WebUpdater.m_IsUIReady then
+		self.m_EnterAfterReady = true
 		return false
 	end
 

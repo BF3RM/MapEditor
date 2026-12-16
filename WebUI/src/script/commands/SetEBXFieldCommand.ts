@@ -27,6 +27,27 @@ export interface IEBXFieldData {
 	fields?: { [name: string]: { type: string; value: any } };
 	revert?: boolean;
 }
+/**
+ * The undo of a value edit: the same chain with the leaf's value and oldValue swapped. The inspector sends its edit as a
+ * chain whose LEAF carries oldValue (InspectorComponent.onEBXInput); the top-level oldValue is unset, and sending that
+ * as the undo made the ext log "SetField: nil field at path '.object'" and keep the edit (vu-devenv mapeditor_check,
+ * step "EBX override (inspector) + undo/redo").
+ */
+function invertValueChain(node: any): any {
+	if (node === null || typeof node !== 'object') {
+		return node;
+	}
+	const copy = { ...node };
+	const v = node.value;
+	if (v !== null && typeof v === 'object' && v.field !== undefined) {
+		copy.value = invertValueChain(v);
+	} else {
+		copy.value = node.oldValue;
+		copy.oldValue = node.value;
+	}
+	return copy;
+}
+
 /** Dot-path of the edited leaf (e.g. "objects.2.radius"), used as the merge identity. */
 function describePath(node: any): string {
 	return chainPath(node, isPrintable);
@@ -104,7 +125,10 @@ export default class SetEBXFieldCommand extends Command {
 			overrides: [
 				{
 					field: this.EBXFieldUpdateData.field,
-					value: this.EBXFieldUpdateData.oldValue,
+					value:
+						this.EBXFieldUpdateData.oldValue !== undefined || this.EBXFieldUpdateData.ref
+							? this.EBXFieldUpdateData.oldValue
+							: invertValueChain(this.EBXFieldUpdateData.value),
 					type: this.EBXFieldUpdateData.type,
 					ref: this.EBXFieldUpdateData.ref,
 					reference: this.EBXFieldUpdateData.reference

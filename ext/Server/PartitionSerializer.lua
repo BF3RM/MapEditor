@@ -111,12 +111,18 @@ end
 --- Serialize a partition to the WebUI EBX table. Returns nil on failure.
 ---@param p_GuidOrName string partition GUID (preferred) or the name the caller knows
 ---@param p_Name string|nil optional display name to echo into "$name"
+---@param p_MissHandled boolean|nil the caller has a fallback for a miss (logged as info, not an error)
 ---@return table|nil
-function PartitionSerializer:SerializePartition(p_GuidOrName, p_Name)
+function PartitionSerializer:SerializePartition(p_GuidOrName, p_Name, p_MissHandled)
 	local s_Partition = self:_ResolvePartition(p_GuidOrName)
 
 	if s_Partition == nil then
-		m_Logger:Error("Partition not found / not loaded: " .. tostring(p_GuidOrName))
+		if p_MissHandled then
+			m_Logger:Write("Partition not cached, trying the instance fallback: " .. tostring(p_GuidOrName))
+		else
+			m_Logger:Error("Partition not found / not loaded: " .. tostring(p_GuidOrName))
+		end
+
 		return nil
 	end
 
@@ -1255,7 +1261,11 @@ function PartitionSerializer:_ServeRequest(p_Player, p_RequestJson)
 
 	m_Logger:Write("Partition requested: " .. tostring(s_Key) .. " (req " .. tostring(s_RequestId) .. ")")
 
-	local s_Partition = self:SerializePartition(s_Key, s_Request.name)
+	-- A request with an instance hint is the inspector resolving a reference whose partition may
+	-- not be cached (or is keyed by the instance guid itself, ReferenceProperty.resolveGlobally): a
+	-- miss is expected there and handled by the fallback below, which logs its own error if it
+	-- fails too. Logging the miss as an error made every such lookup look like a failure.
+	local s_Partition = self:SerializePartition(s_Key, s_Request.name, s_Request.instance ~= nil)
 
 	-- Fallback for references whose PARTITION isn't in the Partition:Loaded cache (blueprint
 	-- partitions that loaded lazily or before we subscribed — e.g. VehicleSpawnReferenceObjectData

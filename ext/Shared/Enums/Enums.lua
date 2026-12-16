@@ -67,6 +67,7 @@ CARType = {
 	SelectedGameObject = "SelectedGameObject",
 	SetTransform = "SetTransform",
 	SetVariation = "SetVariation",
+	SetObjectName = "SetObjectName",
 	SetField = "SetField"
 }
 

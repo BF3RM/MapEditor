@@ -2587,6 +2587,20 @@ function GameObjectManager:SetTransform(p_Guid, p_LinearTransform, p_UpdateColli
 	return s_GameObject:SetTransform(p_LinearTransform, p_UpdateCollision)
 end
 
+function GameObjectManager:SetObjectName(p_Guid, p_Name)
+	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
+
+	if s_GameObject == nil then
+		m_Logger:Write("SetObjectName: no object " .. tostring(p_Guid))
+		return false
+	end
+
+	-- a traceable field: a renamed vanilla object counts as user-modified and is saved with its name
+	s_GameObject:SetField("name", p_Name)
+
+	return true
+end
+
 function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
 

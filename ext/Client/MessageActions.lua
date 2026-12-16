@@ -148,7 +148,9 @@ end
 ---@param p_Message IMessage
 ---@return integer
 function MessageActions:GetProjects(p_Message)
-	NetEvents:SendLocal('GetProjectHeaders')
+	-- The server subscribes 'ProjectManager:RequestProjectHeaders' (ProjectManager.lua); 'GetProjectHeaders' had no
+	-- subscriber, so opening Project Settings never refreshed the project list.
+	NetEvents:SendLocal('ProjectManager:RequestProjectHeaders')
 	return CARResponseType.Success
 end
 
