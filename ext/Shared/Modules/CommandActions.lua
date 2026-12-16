@@ -24,6 +24,7 @@ function CommandActions:RegisterVars()
 	self.EnableGameObjectCommand = self.EnableGameObject
 	self.DisableGameObjectCommand = self.DisableGameObject
 	self.SetVariationCommand = self.SetVariation
+	self.SetObjectNameCommand = self.SetObjectName
 	self.SetEBXFieldCommand = self.SetEBXField
 	self.ApplyBlueprintOverridesCommand = self.ApplyBlueprintOverrides
 end
@@ -267,6 +268,30 @@ function CommandActions:SetTransform(p_Command, p_UpdatePass)
 		sender = p_Command.sender,
 		type = CARType.SetTransform,
 		gameObjectTransferData = s_GameObjectTransferData
+	}
+
+	return s_CommandActionResult, CARResponseType.Success
+end
+
+-- Rename (the inspector's name field, SetObjectNameCommand). There was no handler: the server logged
+-- "unknown command" and dropped the rest of the batch, so a rename never happened and never reached a save.
+function CommandActions:SetObjectName(p_Command, p_UpdatePass)
+	local s_Data = p_Command.gameObjectTransferData
+
+	if s_Data == nil or type(s_Data.name) ~= "string" or s_Data.name == "" then
+		m_Logger:Error("The SetObjectNameCommand needs a gameObjectTransferData with a non-empty name.")
+		return nil, CARResponseType.Failure
+	end
+
+	if GameObjectManager:SetObjectName(s_Data.guid, s_Data.name) == false then
+		m_Logger:Write("Failed to rename object " .. tostring(s_Data.guid))
+		return nil, CARResponseType.Failure
+	end
+
+	local s_CommandActionResult = {
+		sender = p_Command.sender,
+		type = CARType.SetObjectName,
+		gameObjectTransferData = { guid = s_Data.guid, name = s_Data.name }
 	}
 
 	return s_CommandActionResult, CARResponseType.Success
