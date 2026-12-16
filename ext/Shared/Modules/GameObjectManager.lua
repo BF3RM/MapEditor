@@ -31,6 +31,49 @@ local function m_DiagNet(p_Event, p_Text)
 	end
 end
 
+-- The spawn transform without scale (unit axes), and whether the given one was scaled.
+--
+-- Building entities from a blueprint with a SCALED transform kills the client (vu.exe access
+-- violation reading 0x18, from the VEXT CreateEntitiesFromBlueprint call): scale a static object
+-- with the gizmo (that path rescales existing entities and is fine), then let any client join late
+-- or load the project -- its spawn of that object takes it down. vu-devenv mapeditor_check, late-join
+-- bisect: core steps + "scale x2" -> the joining client crashed 120 s in, every time; without the
+-- scale step it stayed. So spawn unscaled and scale afterwards the way the gizmo does.
+local function m_SplitScale(p_Transform)
+	local s_Scaled = false
+
+	local function Unit(p_Vec)
+		local s_Len = math.sqrt(p_Vec.x * p_Vec.x + p_Vec.y * p_Vec.y + p_Vec.z * p_Vec.z)
+
+		if s_Len < 1e-6 then
+			return Vec3(p_Vec.x, p_Vec.y, p_Vec.z)
+		end
+
+		if math.abs(s_Len - 1) > 1e-3 then
+			s_Scaled = true
+		end
+
+		return Vec3(p_Vec.x / s_Len, p_Vec.y / s_Len, p_Vec.z / s_Len)
+	end
+
+	local s_Unscaled = LinearTransform(Unit(p_Transform.left), Unit(p_Transform.up), Unit(p_Transform.forward),
+		Vec3(p_Transform.trans.x, p_Transform.trans.y, p_Transform.trans.z))
+
+	return s_Unscaled, s_Scaled
+end
+
+-- After an unscaled spawn: give the object (and its entities) the scaled transform it was asked for.
+function GameObjectManager:m_ApplySpawnScale(p_GameObjectGuid, p_LinearTransform)
+	local s_GameObject = self.m_GameObjects[tostring(p_GameObjectGuid)]
+
+	if s_GameObject == nil then
+		m_Logger:Error("Spawned " .. tostring(p_GameObjectGuid) .. " unscaled but cannot find it to scale it")
+		return
+	end
+
+	s_GameObject:SetTransform(LinearTransform(p_LinearTransform), true, true)
+end
+
 
 ---@param p_Realm Realm
 function GameObjectManager:__init(p_Realm)
@@ -746,7 +789,8 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 	end
 
 	local s_Params = EntityCreationParams()
-	s_Params.transform = p_LinearTransform
+	local s_SpawnTransform, s_Scaled = m_SplitScale(p_LinearTransform)
+	s_Params.transform = s_SpawnTransform -- never build entities scaled (m_SplitScale)
 	s_Params.variationNameHash = p_Variation
 	s_Params.networked = s_ObjectBlueprint.needNetworkId
 
@@ -780,6 +824,10 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 		m_Logger:Error("Spawning failed")
 		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = nil
 		return false
+	end
+
+	if s_Scaled and not p_IsPreviewSpawn then
+		self:m_ApplySpawnScale(p_GameObjectGuid, p_LinearTransform)
 	end
 
 	return true
@@ -2708,7 +2756,8 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 	self.m_PendingCustomBlueprintGuids[s_CloneGuid] = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp, prefab = p_Prefab }
 
 	local s_Params = EntityCreationParams()
-	s_Params.transform = p_LinearTransform
+	local s_SpawnTransform, s_Scaled = m_SplitScale(p_LinearTransform)
+	s_Params.transform = s_SpawnTransform -- never build entities scaled (m_SplitScale)
 	s_Params.variationNameHash = p_Variation
 	-- NON-networked: the clone DC isn't registered in ResourceManager, so replicating it would
 	-- hand the peer a blueprint guid it can't resolve. Each realm renders its own clone locally.
@@ -2746,6 +2795,10 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 		end
 
 		return false
+	end
+
+	if s_Scaled then
+		self:m_ApplySpawnScale(p_GameObjectGuid, p_LinearTransform)
 	end
 
 	return true
