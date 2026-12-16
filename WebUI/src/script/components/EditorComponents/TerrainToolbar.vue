@@ -4,7 +4,7 @@
 	     <input type="range"> do not work in Gameface), <img> icons, no canvas. The wrapper is
 	     click-through; the bar itself is a "window" so THREEManager's overUi() keeps clicks on it
 	     from painting the terrain behind it. -->
-	<div v-if="active" class="fx-terrain-anchor">
+	<div v-if="active" class="fx-terrain-anchor" :style="anchorStyle">
 		<div id="terrain-toolbar" class="fx-terrain-window" @mousedown.stop @mouseup="refocus">
 			<div class="tt-title">
 				<img class="tt-icon" :src="icon" alt="" />
@@ -75,6 +75,7 @@
 			</div>
 
 			<div class="tt-hint">LMB paint · Shift invert · [ ] size · Shift+[ ] strength · 1-4 tool · Esc exit</div>
+			<div v-if="warning" id="terrain-warning" class="tt-warning">{{ warning }}</div>
 		</div>
 	</div>
 </template>
@@ -100,12 +101,18 @@ export default class TerrainToolbar extends Vue {
 	strength = 2;
 	painting = false;
 	strokeCount = 0;
+	clientLive: boolean | null = null;
+	serverLive: boolean | null = null;
+	anchorTop = 46;
+	anchorLeft = 0;
+	anchorWidth = 0;
 	ops = TERRAIN_OPS;
 	sliding: Field | null = null;
 	sliderEl: HTMLElement | null = null;
 
 	private boundMove = this.onSlideMove.bind(this);
 	private boundUp = this.onSlideUp.bind(this);
+	private boundPlace = () => this.place();
 
 	get icon(): string {
 		// eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -114,6 +121,7 @@ export default class TerrainToolbar extends Vue {
 
 	mounted() {
 		this.sync();
+		window.addEventListener('resize', this.boundPlace);
 		signals.terrainBrushChanged.connect(this.onBrushChanged.bind(this));
 		signals.terrainLayerChanged.connect((count: number) => {
 			this.strokeCount = count;
@@ -121,18 +129,71 @@ export default class TerrainToolbar extends Vue {
 	}
 
 	beforeDestroy() {
+		window.removeEventListener('resize', this.boundPlace);
 		document.removeEventListener('mousemove', this.boundMove);
 		document.removeEventListener('mouseup', this.boundUp);
 	}
 
 	private sync() {
 		const brush = window.editor.terrainBrush;
+		if (brush.active && !this.active) {
+			this.place();
+		}
 		this.active = brush.active;
 		this.op = brush.op;
 		this.radius = brush.radius;
 		this.strength = brush.strength;
 		this.painting = brush.isPainting;
 		this.strokeCount = brush.strokes.size;
+		this.clientLive = brush.status.clientLive;
+		this.serverLive = brush.status.serverLive;
+	}
+
+	/** VU applies terrain edits on the first level a game process loads only (ext TerrainEdits.lua). */
+	get warning(): string {
+		if (this.clientLive === false && this.serverLive === false) {
+			return 'Terrain edits do not take on this level: VU applies them on the first level after a restart only. Restart the server and the game, then edit; a saved project brings its terrain back when it is loaded first.';
+		}
+		if (this.serverLive === false) {
+			return 'The server no longer applies terrain edits on this level (VU: first level after a server restart only): strokes show here and are saved, but do not change the server.';
+		}
+		if (this.clientLive === false) {
+			return 'Your game no longer shows terrain edits on this level (VU: first level after a game restart only): strokes are saved and applied on the server. Rejoin to see them.';
+		}
+		return '';
+	}
+
+	/**
+	 * Over the viewport panel, under its title, not over the side panels; and under the standalone
+	 * build's level picker, which sits top centre too.
+	 */
+	private place() {
+		const viewport = document.getElementById('viewport-component');
+		const rect = viewport ? viewport.getBoundingClientRect() : null;
+		if (rect && rect.width > 0) {
+			this.anchorLeft = Math.round(rect.left);
+			this.anchorWidth = Math.round(rect.width);
+			this.anchorTop = Math.round(rect.top + 30);
+		} else {
+			this.anchorLeft = 0;
+			this.anchorWidth = 0;
+			this.anchorTop = 46;
+		}
+		const bar = document.getElementById('standalone-bar');
+		const barRect = bar ? bar.getBoundingClientRect() : null;
+		if (barRect && barRect.height > 0 && barRect.bottom + 6 > this.anchorTop) {
+			this.anchorTop = Math.round(barRect.bottom + 6);
+		}
+	}
+
+	get anchorStyle(): Record<string, string> {
+		const style: Record<string, string> = { top: this.anchorTop + 'px' };
+		if (this.anchorWidth > 0) {
+			style.left = this.anchorLeft + 'px';
+			style.width = this.anchorWidth + 'px';
+			style.right = 'auto';
+		}
+		return style;
 	}
 
 	private onBrushChanged() {
@@ -247,7 +308,7 @@ export default class TerrainToolbar extends Vue {
 	flex-direction: row;
 	flex-wrap: wrap;
 	align-items: center;
-	max-width: calc(100vw - 32px);
+	max-width: calc(100% - 16px);
 	padding: 6px 10px;
 	background-color: rgba(22, 25, 36, 0.92);
 	border: 1px solid #05070b;
@@ -372,6 +433,17 @@ export default class TerrainToolbar extends Vue {
 .tt-painting {
 	color: #fff;
 	font-weight: 600;
+}
+.tt-warning {
+	flex-basis: 100%;
+	margin-top: 4px;
+	padding: 4px 8px;
+	border-radius: 4px;
+	background-color: rgba(180, 110, 20, 0.35);
+	border: 1px solid rgba(255, 170, 60, 0.6);
+	color: #ffd9a0;
+	font-size: 11px;
+	line-height: 1.35;
 }
 .tt-hint {
 	color: #6c7787;

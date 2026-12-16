@@ -43,6 +43,19 @@ end
 
 function TerrainBrush:__init()
 	self:ResetVars()
+	self.m_ServerLive = nil
+	-- this realm's per-level probe finished (TerrainEdits:ProbeLive): tell the toolbar
+	TerrainEdits.OnLiveChanged = function() self:SendStatus() end
+end
+
+---MapEditor:TerrainServerLive { live }: the server's own probe of the level it is on.
+function TerrainBrush:OnServerLive(p_Json)
+	local s_Ok, s_Msg = pcall(function() return json.decode(p_Json) end)
+
+	if s_Ok and type(s_Msg) == 'table' then
+		self.m_ServerLive = s_Msg.live
+		self:SendStatus()
+	end
 end
 
 function TerrainBrush:ResetVars()
@@ -504,11 +517,37 @@ function TerrainBrush:OnLayer(p_Json)
 
 	self.m_LayerParts = nil
 
-	local s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(s_Parts.strokes)
-	m_Logger:Write("Terrain layer from the server: " .. #s_Parts.strokes .. " stroke(s), " .. s_Applied ..
-		" applied, " .. s_Reverted .. " reverted, " .. s_Failed .. " failed")
+	local s_Applied, s_Reverted, s_Failed
+
+	if s_Msg.carry == true then
+		-- a project load: the layer rides the coming level reload (TerrainEdits:CarryIntoNextLevel)
+		s_Applied, s_Reverted, s_Failed = TerrainEdits:CarryIntoNextLevel(s_Parts.strokes)
+	else
+		s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(s_Parts.strokes)
+	end
+
+	if s_Msg.serverLive ~= nil then
+		self.m_ServerLive = s_Msg.serverLive
+	end
+
+	m_Logger:Write("Terrain layer from the server" .. (s_Msg.carry == true and " (carried into the reload)" or "") .. ": " ..
+		#s_Parts.strokes .. " stroke(s), " .. s_Applied .. " applied, " .. s_Reverted .. " reverted, " .. s_Failed .. " failed")
 
 	WebUpdater:AddUpdate('SetTerrainLayer', TerrainEdits:Strokes(), true)
+	self:SendStatus()
+end
+
+---Whether edits take on this level, here and on the server (VU applies them on a process's first
+---level only, TerrainEdits.lua): the toolbar says so instead of letting strokes vanish silently.
+function TerrainBrush:SendStatus()
+	WebUpdater:AddUpdate('TerrainStatus', { clientLive = TerrainEdits:IsLive(), serverLive = self.m_ServerLive,
+		levelLoads = TerrainEdits.m_LevelLoads }, true)
+end
+
+--- The WebUI finished booting (it boots on the first F1, usually after the layer arrived).
+function TerrainBrush:OnUIReady()
+	WebUpdater:AddUpdate('SetTerrainLayer', TerrainEdits:Strokes(), true)
+	self:SendStatus()
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -540,6 +579,9 @@ function TerrainBrush:OnReport()
 		hitKind = self.m_HitKind,
 		painting = self.m_Painting,
 		drawnFrames = self.m_DrawnFrames,
+		clientLive = TerrainEdits:IsLive(),
+		serverLive = self.m_ServerLive,
+		levelLoads = TerrainEdits.m_LevelLoads,
 		strokesSent = self.m_StrokesSent,
 		previews = s_Previews,
 		layer = s_Ids,
@@ -563,7 +605,24 @@ function TerrainBrush:OnProbe(p_Json)
 		end
 	end
 
-	WebUpdater:AddUpdate('TerrainProbeResult', { heights = s_Out, tag = s_Ok and s_Req and s_Req.tag or nil })
+	-- { test = {x, z, r, d} }: one raw engine edit on this client, measured and taken back out
+	local s_Test = nil
+
+	if s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:IsAvailable() then
+		local x, z = tonumber(s_Req.test[1]), tonumber(s_Req.test[2])
+		local r, d = tonumber(s_Req.test[3]) or 12, tonumber(s_Req.test[4]) or 3
+
+		if x ~= nil and z ~= nil then
+			local s_Before = TerrainEdits.SampleHeight(x, z)
+			local s_Id = TerrainEditing:ApplyHeightEdit(x, z, r, d)
+			local s_After = TerrainEdits.SampleHeight(x, z)
+			local s_Reverted = TerrainEditing:RevertEdit(s_Id)
+			s_Test = { before = s_Before, after = s_After, back = TerrainEdits.SampleHeight(x, z), id = s_Id,
+				reverted = s_Reverted }
+		end
+	end
+
+	WebUpdater:AddUpdate('TerrainProbeResult', { heights = s_Out, test = s_Test, tag = s_Ok and s_Req and s_Req.tag or nil })
 end
 
 TerrainBrush = TerrainBrush()

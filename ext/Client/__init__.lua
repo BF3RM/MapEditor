@@ -44,6 +44,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
 	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
 	NetEvents:Subscribe('MapEditor:TerrainLayer', TerrainBrush, TerrainBrush.OnLayer)
+	NetEvents:Subscribe('MapEditor:TerrainServerLive', TerrainBrush, TerrainBrush.OnServerLive)
 
 	-- WebUI events
 	Events:Subscribe('MapEditor:UIReloaded', self, self.OnUIReloaded)
@@ -73,6 +74,8 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:TerrainBrushPaint', TerrainBrush, TerrainBrush.OnPaint)
 	Events:Subscribe('MapEditor:TerrainReport', TerrainBrush, TerrainBrush.OnReport)
 	Events:Subscribe('MapEditor:TerrainProbe', TerrainBrush, TerrainBrush.OnProbe)
+	-- the WebUI boots lazily (first F1), after the layer of a late join arrived: hand it the layer again
+	Events:Subscribe('MapEditor:UIReady', TerrainBrush, TerrainBrush.OnUIReady)
 
 	-- Hooks
 	Hooks:Install('Input:PreUpdate', 200, self, self.OnUpdateInputHook)
@@ -406,6 +409,7 @@ end
 function MapEditorClient:OnUIReloaded()
 	Editor:InitializeUIData(ClientTransactionManager:GetExecutedCommandActions())
 	UIManager:OnUIReloaded()
+	TerrainBrush:OnUIReady()
 end
 
 function MapEditorClient:OnReceiveProjectHeaders(p_ProjectHeaders)

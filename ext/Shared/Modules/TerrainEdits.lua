@@ -15,6 +15,15 @@
 ---20 ms on the client; the falloff is 1 - smoothstep(d / radius), evaluated on the heightfield's
 ---sample grid (4 m on MP_001).
 ---
+---AND, the limit everything below is shaped by: the library only works on the FIRST level a game
+---process loads. After the next level load (a round restart, a map change, MapEditor's own project
+---load) ApplyHeightEdit, RevertEdit and RevertAll still return ids / true and change nothing, on the
+---server and the client alike, for the rest of that process. What carries a terrain into the next
+---level is the engine's own re-apply of the edits that exist when the first level is destroyed --
+---and that set is then frozen. Measured with mapeditor.terrain test/apply over three round
+---restarts. So: a realm probes once per level whether edits take (ProbeLive) and says so, and a
+---project load puts its layer in BEFORE the level goes down (CarryIntoNextLevel) instead of after.
+---
 ---So everything the editor does is built from raise/lower "dabs" ({x, z, radius, delta}). A STROKE
 ---(mouse down to mouse up) is an ordered list of dabs and is the unit of undo, replication and
 ---saving. Flatten and smooth are brushes that CHOOSE their dabs from sampled heights; once chosen,
@@ -41,6 +50,9 @@ TerrainEdits.MAX_DABS_PER_STROKE = 150
 TerrainEdits.MIN_RADIUS = 2.5
 TerrainEdits.MAX_RADIUS = 200
 
+-- Seconds after Level:Loaded before this realm probes whether live edits take (TerrainEdits:ProbeLive)
+local PROBE_DELAY = 1.0
+
 local function Round(p_Value, p_Step)
 	return math.floor(p_Value / p_Step + 0.5) * p_Step
 end
@@ -53,7 +65,17 @@ function TerrainEdits:__init()
 	-- applied twice (orphans plus the re-sent layer). Start from a clean terrain.
 	self:RevertEngine()
 
+	-- per process, never reset: how many levels this process has loaded (the engine limit above)
+	self.m_LevelLoads = 0
+	-- does an edit change this realm's terrain on the current level: nil = not probed yet
+	self.m_Live = nil
+	self.m_ProbeIn = nil
+	-- set by CarryIntoNextLevel: the next Level:Destroy keeps the layer for the engine to carry over
+	self.m_Carry = false
+
+	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+	Events:Subscribe('UpdateManager:Update', self, self.OnUpdatePass)
 end
 
 function TerrainEdits:ResetVars()
@@ -83,14 +105,115 @@ function TerrainEdits:RevertEngine()
 end
 
 --- The engine keeps edits across a level load and re-applies them to the next level. The editor's
---- layer belongs to the level it was made on (a project load re-applies it), so drop everything.
+--- layer belongs to the level it was made on, so it is dropped -- unless a project load asked for
+--- it to be carried (CarryIntoNextLevel): then the engine's re-apply IS how the project's terrain
+--- reaches the new level, and the bookkeeping stays with it.
 function TerrainEdits:OnLevelDestroy()
 	local s_Count = #self.m_Order
+	self.m_Live = nil
+	self.m_ProbeIn = nil
+
+	if self.m_Carry then
+		self.m_Carry = false
+
+		for l_Id in pairs(self.m_Previews) do
+			self:DropPreview(l_Id)
+		end
+
+		m_Logger:Write("Level destroyed: " .. s_Count .. " terrain stroke(s) carried into the next level")
+		return
+	end
+
 	self:RevertEngine()
 	self:ResetVars()
 
 	if s_Count > 0 then
 		m_Logger:Write("Level destroyed: reverted " .. s_Count .. " terrain stroke(s)")
+	end
+end
+
+function TerrainEdits:OnLevelLoaded()
+	self.m_LevelLoads = self.m_LevelLoads + 1
+	self.m_ProbeIn = PROBE_DELAY
+end
+
+---A project load: make p_Strokes this realm's layer NOW, on the level that is about to go, and keep
+---it through the coming Level:Destroy so the engine re-applies it to the next level (the only way a
+---layer reaches a level after the first, see the header). Returns SetLayer's counts.
+function TerrainEdits:CarryIntoNextLevel(p_Strokes)
+	local s_Applied, s_Reverted, s_Failed = self:SetLayer(p_Strokes)
+	self.m_Carry = true
+
+	if self.m_Live == false then
+		m_Logger:Warning("Terrain layer of " .. #self.m_Order .. " stroke(s) cannot be carried: terrain edits " ..
+			"no longer take in this process (level " .. self.m_LevelLoads .. "; VU applies them on the first level only)")
+	end
+
+	return s_Applied, s_Reverted, s_Failed
+end
+
+---true / false: whether an edit changes this realm's terrain on the current level; nil: not known yet.
+function TerrainEdits:IsLive()
+	return self.m_Live
+end
+
+---One small edit at open terrain near the level's centre, measured and taken back out in the same
+---frame (nothing is drawn in between).
+function TerrainEdits:ProbeLive()
+	if not self:IsAvailable() then
+		return false
+	end
+
+	for l_Ring = 0, 30 do
+		local s_Steps = math.max(1, l_Ring * 6)
+
+		for k = 0, s_Steps - 1 do
+			local a = 2 * math.pi * k / s_Steps
+			local x, z = l_Ring * 33 * math.cos(a), l_Ring * 33 * math.sin(a)
+			local s_Before, s_Kind = TerrainEdits.SampleHeight(x, z)
+
+			if s_Kind == 'terrain' then
+				local s_Id = TerrainEditing:ApplyHeightEdit(x, z, 10, 1)
+				local s_After = TerrainEdits.SampleHeight(x, z)
+
+				if s_Id ~= nil and s_Id >= 0 then
+					TerrainEditing:RevertEdit(s_Id)
+				end
+
+				return s_After ~= nil and math.abs(s_After - s_Before) > 0.3, x, z
+			end
+		end
+	end
+
+	return nil
+end
+
+function TerrainEdits:OnUpdatePass(p_Delta, p_Pass)
+	if p_Pass ~= UpdatePass.UpdatePass_PreSim or self.m_ProbeIn == nil then
+		return
+	end
+
+	self.m_ProbeIn = self.m_ProbeIn - p_Delta
+
+	if self.m_ProbeIn > 0 then
+		return
+	end
+
+	self.m_ProbeIn = nil
+	local s_Live, x, z = self:ProbeLive()
+	self.m_Live = s_Live
+
+	if s_Live == false then
+		m_Logger:Warning(string.format("Terrain edits do not take on this level (level %d of this process, probed at " ..
+			"%.0f, %.0f): VU's TerrainEditing works on the first level a process loads only. %d stroke(s) in " ..
+			"effect are the ones carried from that level.", self.m_LevelLoads, x, z, #self.m_Order))
+	else
+		m_Logger:Write("Terrain edits live on this level (level " .. self.m_LevelLoads .. " of this process): " ..
+			tostring(s_Live))
+	end
+
+	if self.OnLiveChanged ~= nil then
+		self.OnLiveChanged(s_Live)
 	end
 end
 
