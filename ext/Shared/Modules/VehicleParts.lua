@@ -135,6 +135,11 @@ function VehicleParts:SetEntry(p_Entry)
 
 	local s_Key = Upper(p_Entry.instanceGuid)
 
+	-- Numbers that crossed JSON (a NetEvent, a project row) arrive as floats: 1.0, not 1. The version
+	-- seeds every part guid (PartGuid), so "1.0" vs "1" would give the same part two guids across
+	-- realms and across a save/load.
+	p_Entry.version = math.tointeger(tonumber(p_Entry.version) or 0) or p_Entry.version
+
 	if p_Entry.parts == nil or #p_Entry.parts == 0 then
 		local s_Ok, s_Err = self:Revert(s_Key)
 		self.m_Layer[s_Key] = nil
@@ -532,6 +537,20 @@ end
 ---and apply the layer now -- at load, before anything is built from it.
 function VehicleParts:OnPartitionLoaded(p_Partition)
 	if p_Partition == nil or next(self.m_Layer) == nil then
+		return
+	end
+
+	-- Bisect knob (2026-12-16): a level reload wedged the server right after this apply ran inside
+	-- Partition:Loaded. false = forget the state here and leave the apply to Level:Loaded.
+	if ME_CONFIG.VEHICLE_PART_APPLY_AT_PARTITION_LOAD == false then
+		local s_Guid = Upper(p_Partition.guid)
+
+		for l_Key, l_Entry in pairs(self.m_Layer) do
+			if Upper(l_Entry.partitionGuid) == s_Guid then
+				self.m_State[l_Key] = nil
+			end
+		end
+
 		return
 	end
 

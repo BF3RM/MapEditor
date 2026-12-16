@@ -84,6 +84,8 @@ ME_CONFIG = {
 	-- Respawn the editor's instances of a vehicle once every realm holds its new chassis (false: they
 	-- keep the old one until they next spawn).
 	VEHICLE_PART_RESPAWN = true,
+	-- Apply vehicle parts inside Partition:Loaded (true) or only at Level:Loaded (false). Bisect knob.
+	VEHICLE_PART_APPLY_AT_PARTITION_LOAD = true,
 
 	-- Seconds a freshly spawned object waits before the overrides it was spawned WITH are applied
 	-- (GameObjectManager:OnPendingOverridesPump). Applying them a frame after the spawn tore down

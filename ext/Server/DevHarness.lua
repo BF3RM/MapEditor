@@ -609,6 +609,9 @@ function DevHarness:RegisterCommands()
 			return Fail("no such project: " .. tostring(s_Arg))
 		end
 
+		-- Inside this RCON handler, on purpose. Deferring it to the next Engine:Update (a one-shot
+		-- subscription that unsubscribes itself) KILLED the server on the load, exit 0, 2 of 2 (MP_001 and
+		-- XP5_001, no vehicle parts involved), while this nested form survives (2026-12-16).
 		ProjectManager:OnRequestProjectLoad(nil, s_Id)
 
 		return Reply({ loading = s_Id })
