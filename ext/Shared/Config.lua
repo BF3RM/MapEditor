@@ -78,6 +78,12 @@ ME_CONFIG = {
 	ASSET_MEMBER_INDEX = 'position',
 	-- How asset containers are made: 'ctor' (guid constructor) or 'clone' (Clone() of a template).
 	ASSET_BUILD = 'ctor',
+	-- Vehicle parts (Modules/VehicleParts.lua): also file each part container in the vehicle's own
+	-- partition (DatabasePartition:AddInstance), so it is resolvable by guid like stock data.
+	VEHICLE_PART_ADD_INSTANCE = true,
+	-- Respawn the editor's instances of a vehicle once every realm holds its new chassis (false: they
+	-- keep the old one until they next spawn).
+	VEHICLE_PART_RESPAWN = true,
 
 	-- Seconds a freshly spawned object waits before the overrides it was spawned WITH are applied
 	-- (GameObjectManager:OnPendingOverridesPump). Applying them a frame after the spawn tore down

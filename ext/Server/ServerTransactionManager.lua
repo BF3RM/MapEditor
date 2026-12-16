@@ -104,6 +104,8 @@ function ServerTransactionManager:OnClientReady(p_Player)
 	-- Editor-authored assets the same way: a client builds them from their recipes before it replays
 	-- the spawns that name them.
 	AssetManager:SendLibraryTo(p_Player)
+	-- Vehicle parts before the object sync: the vehicles it spawns must build from the parted chassis.
+	VehiclePartManager:SendLayerTo(p_Player)
 	self:SyncClient(p_Player, 0)
 end
 

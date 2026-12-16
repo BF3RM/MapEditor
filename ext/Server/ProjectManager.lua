@@ -387,6 +387,10 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 
 	self:UpdateClientProjectHeader(nil)
 
+	-- Vehicle parts become the layer BEFORE the reload, so each vehicle partition gets them at load,
+	-- before anything is built from it (VehicleParts:OnPartitionLoaded).
+	VehiclePartManager:LoadForProject(p_ProjectId)
+
 	-- Arm the level injector so the project's objects load NATIVELY during the loading screen
 	-- (no post-load popping). Set on the server (persists through the restart) and push to
 	-- connected clients CHUNKED over frames (a single NetEvent with a 2500+ object save is too big
@@ -503,6 +507,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 		self:SaveBlueprintLayer(s_HeaderId)
 		-- Editor-authored assets the project's objects are instances of: recipes + baked partitions.
 		AssetManager:SaveIntoProject(s_HeaderId)
+		VehiclePartManager:SaveIntoProject(s_HeaderId)
 	end
 
 	if s_Success then
