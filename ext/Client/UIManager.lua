@@ -131,6 +131,21 @@ function UIManager:RequestDevAutoEnter()
 end
 
 function UIManager:TickAutoEnter(p_Delta)
+	-- A screen pushed while the soldier-less editor is open (see OnPushScreen): hide it again and give
+	-- the view back to the freecam once it is up.
+	if self.m_ReassertTimer ~= nil then
+		self.m_ReassertTimer = self.m_ReassertTimer - (p_Delta or 0.016)
+		if self.m_ReassertTimer <= 0 then
+			self.m_ReassertTimer = nil
+			if self.m_ActiveMode == EditorMode.Editor then
+				pcall(function() m_HudToggle:HideAll() end)
+				pcall(function() FreeCam:TakeControl() end)
+				pcall(function() WebUI:BringToFront() end)
+				print('[MapEditor] editor re-asserted over a pushed screen (DEV_FREECAM_WITHOUT_SOLDIER)')
+			end
+		end
+	end
+
 	if not self.m_DevAutoEnterPending then
 		return
 	end
@@ -143,6 +158,7 @@ function UIManager:TickAutoEnter(p_Delta)
 end
 
 function UIManager:OnLevelDestroy()
+	self.m_ReassertCount, self.m_ReassertTimer = nil, nil
 	if self.m_WebUIBooted then
 		WebUI:ExecuteJS("window.location = window.location")
 	end
@@ -158,6 +174,17 @@ end
 ----------- Game functions----------------
 function UIManager:OnPushScreen(p_Hook, p_Screen, p_GraphPriority, p_ParentGraph)
 	self:RemoveUINodes(p_Hook, p_Screen, p_GraphPriority, p_ParentGraph)
+
+	-- Soldier-less editor (dev/test): the auto-enter fires 5 s after Level:Loaded, and on a slow client the
+	-- game pushes the DEPLOY screen after that. It then covered the editor and took the camera for good:
+	-- every vu-devenv check screenshot showed the deploy screen with only the gizmo drawn over it, and F-focus
+	-- never moved the camera. Re-assert the editor a moment after any later push (TickAutoEnter).
+	-- At most 5 times per level: HideAll itself must not be able to start an endless push/hide loop.
+	if ME_CONFIG.DEV_FREECAM_WITHOUT_SOLDIER and self.m_ActiveMode == EditorMode.Editor and
+		(self.m_ReassertCount or 0) < 5 then
+		self.m_ReassertCount = (self.m_ReassertCount or 0) + 1
+		self.m_ReassertTimer = 1.0
+	end
 end
 
 function UIManager:RemoveUINodes(p_Hook, p_Screen, p_GraphPriority, p_ParentGraph)
