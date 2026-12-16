@@ -207,7 +207,15 @@ export default class Editor {
 
 	public Paste() {
 		this.DeselectAll();
-		this.editorCore.PasteObjects(this.copy);
+		// Every paste spawns NEW objects. Re-executing the copied commands themselves sent the first paste's guids
+		// again on every later paste: the second Ctrl+V made no object (vu-devenv mapeditor_check "copy + paste twice").
+		const commands = (this.copy || []).map(
+			(command: SpawnGameObjectCommand) =>
+				new SpawnGameObjectCommand(
+					new GameObjectTransferData({ ...command.gameObjectTransferData, guid: Guid.create() })
+				)
+		);
+		this.editorCore.PasteObjects(commands);
 	}
 
 	public Cut() {
