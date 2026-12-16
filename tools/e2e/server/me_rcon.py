@@ -153,6 +153,17 @@ class Harness:
 
     # --- liveness ----------------------------------------------------------------------------
     def server_alive(self):
+        # A server in a container (vu-devenv docker/gpu-client): its container is the unit, plus a ping, since
+        # a wedged server keeps the container running.
+        box = os.environ.get("VU_SERVER_CONTAINER")
+        if box:
+            r = subprocess.run(["podman", "inspect", "-f", "{{.State.Running}}", box], capture_output=True, text=True)
+            if r.stdout.strip() != "true":
+                return False
+            try:
+                return self.raw("mapeditor.ping")[:2] == ["OK", "pong"]
+            except Exception:
+                return False
         if self.unit:
             return subprocess.run(["systemctl", "--user", "is-active", "-q", self.unit]).returncode == 0
         try:
