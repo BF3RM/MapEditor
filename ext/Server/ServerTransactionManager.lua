@@ -163,7 +163,9 @@ function ServerTransactionManager:SyncClient(p_Player, p_TransactionId)
 	for l_TransactionId = p_TransactionId + 1, s_LastTransaction do
 		local s_Guid = self.m_Transactions[l_TransactionId]
 
-		if s_Guid ~= nil then
+		if s_Guid == false then
+			-- a transaction with no game object (see ExecuteCommands): nothing to resend
+		elseif s_Guid ~= nil then
 			local s_GameObject = GameObjectManager:GetGameObject(s_Guid)
 
 			if s_GameObject == nil then
@@ -366,9 +368,13 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 
 			table.insert(s_ExecutedCommands, l_Command)
 
-			if s_GameObjectTransferData ~= nil then
-				table.insert(self.m_Transactions, s_GameObjectTransferData.guid) -- Store that this transaction has happened.
-			end
+			-- Every broadcast command is one transaction: the client advances its transaction id by the
+			-- number of commands it receives and compares that with #m_Transactions. A command without a
+			-- transfer data (ApplyBlueprintOverrides, its undo, RevertBlueprintOverrides) used to record
+			-- nothing, so the counts drifted apart by one per such command, the client saw "not synced",
+			-- requested a resync, and that resync's LoadingComplete closed its open editor (2026-12-16,
+			-- the editor check's apply-to-blueprint step). `false` keeps the count with no object to resend.
+			table.insert(self.m_Transactions, s_GameObjectTransferData ~= nil and s_GameObjectTransferData.guid or false)
 		elseif s_CARResponseType == CARResponseType.Queue then
 			m_Logger:Write("Queued command: " .. l_Command.type)
 			table.insert(self.m_Queue, l_Command)
