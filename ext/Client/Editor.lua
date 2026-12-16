@@ -171,7 +171,6 @@ function Editor:InitializeUIData(p_CommandActionResults)
 	local s_LocalPlayer = PlayerManager:GetLocalPlayer()
 
 	if s_LocalPlayer ~= nil then
-		m_Logger:Error("Local player is nil")
 		WebUpdater:AddUpdate('SetPlayerName', s_LocalPlayer.name)
 	end
 
