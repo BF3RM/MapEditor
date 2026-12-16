@@ -91,6 +91,15 @@ export class TerrainBrush {
 	public strokes = new Map<string, ITerrainStroke>();
 	/** Last report from the client Lua (tests / support): window.__terrainReport too. */
 	public lastReport: any = null;
+	/**
+	 * Whether an edit takes on the current level, per realm (null = not known yet). VU applies
+	 * terrain edits on the first level a game process loads only (ext TerrainEdits.lua).
+	 */
+	public status: { clientLive: boolean | null; serverLive: boolean | null; levelLoads: number } = {
+		clientLive: null,
+		serverLive: null,
+		levelLoads: 0
+	};
 
 	private painting = false;
 	private invert = false;
@@ -350,6 +359,19 @@ export class TerrainBrush {
 			}
 		}
 		signals.terrainLayerChanged.emit(this.strokes.size);
+	}
+
+	/** ext TerrainBrush:SendStatus. */
+	public onStatus(status: any) {
+		if (!status) {
+			return;
+		}
+		this.status = {
+			clientLive: typeof status.clientLive === 'boolean' ? status.clientLive : null,
+			serverLive: typeof status.serverLive === 'boolean' ? status.serverLive : null,
+			levelLoads: Number(status.levelLoads) || 0
+		};
+		signals.terrainBrushChanged.emit({ status: this.status });
 	}
 
 	public onReport(report: any) {

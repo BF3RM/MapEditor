@@ -7,8 +7,11 @@
 ---
 ---  * a client that joins later gets the whole layer (SendLayerTo, from the ClientReady handshake) --
 ---    the transaction resync only replays game objects;
----  * the layer is saved with the project (table project_terrain_edits) and re-applied on every realm
----    when the project loads, after the level is up;
+---  * the layer is saved with the project (table project_terrain_edits) and goes in on every realm when
+---    a project loads -- BEFORE the level reload (CarryForProject), because VU's TerrainEditing only
+---    takes edits on the first level a process loads and carries what exists then into the next one
+---    (TerrainEdits.lua, header); the after-load SetLayer (LoadForProject) is then a no-op that tells
+---    clients the layer;
 ---  * the layer rides along in the exported project JSON ("terrainEdits") and comes back on import.
 ---
 ---Big layers go out in several NetEvents (LAYER_CHUNK_BYTES): a reliable NetEvent is limited to
@@ -24,6 +27,10 @@ TerrainEditManager.EXPORT_KEY = 'terrainEdits'
 function TerrainEditManager:__init()
 	self.m_TableReady = false
 	self.m_Seq = 0
+	-- the server's per-level probe (TerrainEdits:ProbeLive): every client's toolbar shows it
+	TerrainEdits.OnLiveChanged = function(p_Live)
+		NetEvents:BroadcastLocal('MapEditor:TerrainServerLive', json.encode({ live = p_Live }))
+	end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -31,7 +38,7 @@ end
 
 ---Send p_Strokes to one player (or everyone), as a replace-the-layer message in chunks. The client
 ---reconciles: it applies what it lacks and reverts what is not listed (TerrainEdits:SetLayer).
-function TerrainEditManager:SendLayer(p_Player, p_Strokes)
+function TerrainEditManager:SendLayer(p_Player, p_Strokes, p_Carry)
 	self.m_Seq = self.m_Seq + 1
 
 	local s_Chunks = {}
@@ -54,7 +61,8 @@ function TerrainEditManager:SendLayer(p_Player, p_Strokes)
 	table.insert(s_Chunks, s_Current)
 
 	for i, l_Chunk in ipairs(s_Chunks) do
-		local s_Payload = json.encode({ seq = self.m_Seq, part = i, parts = #s_Chunks, strokes = l_Chunk })
+		local s_Payload = json.encode({ seq = self.m_Seq, part = i, parts = #s_Chunks, strokes = l_Chunk,
+			carry = p_Carry == true, serverLive = TerrainEdits:IsLive() })
 
 		if p_Player == nil then
 			NetEvents:BroadcastLocal('MapEditor:TerrainLayer', s_Payload)
@@ -159,6 +167,23 @@ function TerrainEditManager:DeleteProject(p_HeaderId)
 	if self:CreateTable() then
 		SQL:Query('DELETE FROM ' .. PROJECT_TABLE .. ' WHERE header_id = ?', p_HeaderId)
 	end
+end
+
+---A project is about to load (ProjectManager:LoadProject, before the level restart): its strokes
+---become the layer NOW, on the server and on every client in the game, and ride the level reload
+---(the engine re-applies them to the new level's terrain; see TerrainEdits:CarryIntoNextLevel).
+function TerrainEditManager:CarryForProject(p_HeaderId)
+	local s_Strokes = self:ReadProject(p_HeaderId)
+	local s_Applied, s_Reverted, s_Failed = TerrainEdits:CarryIntoNextLevel(s_Strokes)
+
+	if #s_Strokes > 0 or s_Reverted > 0 then
+		m_Logger:Write('Project ' .. tostring(p_HeaderId) .. ': terrain layer of ' .. #s_Strokes .. ' stroke(s) carried ' ..
+			'into the reload (' .. s_Applied .. ' applied, ' .. s_Reverted .. ' reverted, ' .. s_Failed .. ' failed)')
+	end
+
+	self:SendLayer(nil, TerrainEdits:Strokes(), true)
+
+	return #s_Strokes
 end
 
 ---A project finished loading its level (ProjectManager, PendingProjectLoad): its strokes become the

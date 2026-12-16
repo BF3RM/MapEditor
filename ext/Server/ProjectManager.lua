@@ -405,6 +405,10 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	-- before anything is built from it (VehicleParts:OnPartitionLoaded).
 	VehiclePartManager:LoadForProject(p_ProjectId)
 
+	-- Terrain edits too: VU only carries terrain edits that exist when a level goes down into the
+	-- next one (TerrainEdits.lua), so the project's layer goes in before the restart.
+	TerrainEditManager:CarryForProject(p_ProjectId)
+
 	-- Arm the level injector so the project's objects load NATIVELY during the loading screen
 	-- (no post-load popping). Set on the server (persists through the restart) and push to
 	-- connected clients CHUNKED over frames (a single NetEvent with a 2500+ object save is too big

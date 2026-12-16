@@ -395,6 +395,11 @@ export default class VEXTInterface {
 		editor.terrainBrush.setLayer(strokes);
 	}
 
+	/** Whether terrain edits take on this level, on the client and the server. */
+	public TerrainStatus(status: any) {
+		editor.terrainBrush.onStatus(status);
+	}
+
 	/** Answer to MapEditor:TerrainReport (tests / support). */
 	public TerrainReport(report: any) {
 		editor.terrainBrush.onReport(report);

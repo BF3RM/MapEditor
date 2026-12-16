@@ -25,6 +25,7 @@
 ---  mapeditor.load <projectId|name>      load a saved project (round restart + respawn, the WebUI's Load path)
 ---  mapeditor.layer                      the blueprint layer per blueprint (value + structural paths)
 ---  mapeditor.serialize <guid> [offset]  the object's clone/overlay partition JSON, 3000 chars a call
+---  mapeditor.terrain [layer|full|live|test|height x z ...]  terrain edits and physics heights
 ---  mapeditor.probe <what> ...           fixed probes: globals/knob/ctor/find/partition/addinstance/entities/owners/fire/gedisable/destroyentity/clonecomp/runtime
 DevHarness = class 'DevHarness'
 
@@ -649,8 +650,53 @@ function DevHarness:RegisterCommands()
 	--   mapeditor.terrain                    -> { available, count, strokes = [{id, op, dabs (count), author}] }
 	--   mapeditor.terrain height x z [x z..] -> { heights = [{x, z, y|nil, kind}] } (vertical ray, terrain only)
 	--   mapeditor.terrain full               -> the layer with the encoded dabs
+	--   mapeditor.terrain live               -> does an edit take on this level: { live (the level's probe),
+	--                                           probeNow, levelLoads } (VU: first level of a process only)
+	--   mapeditor.terrain test x z [r] [d]   -> one raw edit, measured, reverted: { before, after, back, took }
+	--   mapeditor.terrain apply x z [r] [d] | revertall   raw engine calls (experiments)
 	self:Register("mapeditor.terrain", function(p_Self, p_Args)
 		local s_Verb = p_Args[1] or 'layer'
+
+		-- one raw engine edit, measured and taken back out: does TerrainEditing work here, now?
+		if s_Verb == 'test' then
+			local x, z = tonumber(p_Args[2]), tonumber(p_Args[3])
+			local r, d = tonumber(p_Args[4] or "12") or 12, tonumber(p_Args[5] or "3") or 3
+
+			if x == nil or z == nil then
+				return Fail("usage: mapeditor.terrain test x z [radius] [delta]")
+			end
+
+			local s_Before, s_Kind = TerrainEdits.SampleHeight(x, z)
+			local s_Id = TerrainEditing:ApplyHeightEdit(x, z, r, d)
+			local s_After = TerrainEdits.SampleHeight(x, z)
+			local s_Reverted = TerrainEditing:RevertEdit(s_Id)
+			local s_Back = TerrainEdits.SampleHeight(x, z)
+			return Reply({ kind = s_Kind, before = s_Before, after = s_After, back = s_Back, id = s_Id,
+				reverted = s_Reverted, took = s_Before ~= nil and s_After ~= nil and math.abs(s_After - s_Before) > 0.1 * math.abs(d) })
+		end
+
+		-- one raw engine edit that stays (experiments on how edits survive a level load)
+		if s_Verb == 'apply' or s_Verb == 'revertall' then
+			if s_Verb == 'revertall' then
+				TerrainEditing:RevertAll()
+				return Reply({ revertedAll = true })
+			end
+
+			local x, z = tonumber(p_Args[2]), tonumber(p_Args[3])
+			local r, d = tonumber(p_Args[4] or "12") or 12, tonumber(p_Args[5] or "3") or 3
+
+			if x == nil or z == nil then
+				return Fail("usage: mapeditor.terrain apply x z [radius] [delta]")
+			end
+
+			return Reply({ id = TerrainEditing:ApplyHeightEdit(x, z, r, d), after = TerrainEdits.SampleHeight(x, z) })
+		end
+
+		if s_Verb == 'live' then
+			local s_Probe, x, z = TerrainEdits:ProbeLive()
+			return Reply({ live = TerrainEdits:IsLive(), probeNow = s_Probe, x = x, z = z,
+				levelLoads = TerrainEdits.m_LevelLoads, count = TerrainEdits:Count() })
+		end
 
 		if s_Verb == 'height' then
 			local s_Out = {}
