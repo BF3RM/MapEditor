@@ -96,7 +96,9 @@ export const signals = {
 	// Editor-authored blueprint assets (ext AssetManager): recipes pushed on join and on every change.
 	setAssets: new Signal<(payload: IAssetsPayload) => void>(),
 	// The server's verdict on one asset operation.
-	assetResult: new Signal<(result: { ok: boolean; result: any }) => void>()
+	assetResult: new Signal<(result: { ok: boolean; result: any }) => void>(),
+	// The server's answer to a vehicle-part edit or describe (ext VehiclePartManager).
+	vehiclePartResult: new Signal<(result: any) => void>()
 };
 
 /** One member of an asset: a component (entity data) or a reference to a blueprint / another asset. */

@@ -13,6 +13,7 @@
 			<HotkeysComponent />
 			<PrefabsComponent />
 			<AssetsComponent />
+			<VehiclePartsComponent />
 		</div>
 	</div>
 </template>
@@ -26,6 +27,7 @@ import ImportProjectComponent from '@/script/components/WindowComponents/ImportP
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
 import PrefabsComponent from '@/script/components/WindowComponents/PrefabsComponent.vue';
 import AssetsComponent from '@/script/components/WindowComponents/AssetsComponent.vue';
+import VehiclePartsComponent from '@/script/components/WindowComponents/VehiclePartsComponent.vue';
 
 export default defineComponent({
 	name: 'EditorView',
@@ -36,7 +38,8 @@ export default defineComponent({
 		ImportProjectComponent,
 		HotkeysComponent,
 		PrefabsComponent,
-		AssetsComponent
+		AssetsComponent,
+		VehiclePartsComponent
 	},
 	methods: {
 		onMouseUp(e: any) {

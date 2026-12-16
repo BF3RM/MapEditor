@@ -41,6 +41,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ReceivePrefabs', self, self.OnReceivePrefabs)
 	NetEvents:Subscribe('MapEditorClient:PrefabTags', self, self.OnPrefabTags)
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
+	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
 
 	-- WebUI events
 	Events:Subscribe('MapEditor:UIReloaded', self, self.OnUIReloaded)
@@ -413,6 +414,15 @@ function MapEditorClient:OnAssetResult(p_Json)
 
 	if s_Ok and type(s_Data) == 'table' then
 		WebUpdater:AddUpdate('AssetResult', s_Data)
+	end
+end
+
+--- The server's answer to a vehicle-part edit or describe (VehiclePartManager): { ok, error?, entry? | describe? }.
+function MapEditorClient:OnVehiclePartResult(p_Json)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
+
+	if s_Ok and type(s_Data) == 'table' then
+		WebUpdater:AddUpdate('VehiclePartResult', s_Data)
 	end
 end
 

@@ -53,6 +53,7 @@ export default class VEXTInterface {
 			SetPrefabs: signals.setPrefabs.emit,
 			SetAssets: (payload: any) => this.SetAssets(payload),
 			AssetResult: (payload: any) => this.AssetResult(payload),
+			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
 			SetEditorConfig: this.SetEditorConfig
 		};
 		this.paused = false;

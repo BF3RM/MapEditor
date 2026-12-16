@@ -71,6 +71,11 @@ export class BlueprintManager {
 		return out;
 	}
 
+	/** Every loaded blueprint of one type (the vehicle-parts window lists VehicleBlueprints). */
+	public byType(typeName: string): Blueprint[] {
+		return this.blueprints.values().filter((bp) => bp.typeName === typeName);
+	}
+
 	public getBlueprintByGuid(instanceGuid: Guid) {
 		const bp = this.blueprints.getValue(instanceGuid);
 		if (!bp) {
