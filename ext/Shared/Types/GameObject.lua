@@ -553,8 +553,8 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 	return true
 end
 
-function GameObject:GetGameObjectTransferData()
-	local s_GameObjectTransferData = {
+function GameObject:GetGameObjectData()
+	return {
 		guid = tostring(self.guid),
 		name = self.name,
 		blueprintCtrRef = self.blueprintCtrRef:GetTable(),
@@ -580,9 +580,11 @@ function GameObject:GetGameObjectTransferData()
 		originalRef = self.originalRef:GetTable(),
 		-- Editor prefab membership (PrefabManager): { name, instanceId, member, version } or nil.
 		prefab = self.prefab,
-		-- entities have to be set externally
 	}
+end
 
+function GameObject:GetGameObjectTransferData()
+	local s_GameObjectTransferData = self:GetGameObjectData()
 	local s_GameEntityTransferDatas = {}
 
 	for _, l_GameEntity in pairs(self.gameEntities) do

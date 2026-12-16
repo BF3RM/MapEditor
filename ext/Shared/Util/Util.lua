@@ -119,6 +119,14 @@ function ToWorld(p_Local, p_ParentWorld)
 end
 
 function ToLocal(p_World, p_ParentWorld)
+	-- The native inverse supports orthogonal axes with scale. Keep the general
+	-- inverse below for sheared and degenerate parents.
+	local s_Left, s_Up, s_Forward = p_ParentWorld.left, p_ParentWorld.up, p_ParentWorld.forward
+	if s_Left:Dot(s_Left) >= 0.000001 and s_Up:Dot(s_Up) >= 0.000001 and s_Forward:Dot(s_Forward) >= 0.000001
+		and s_Left:Dot(s_Up) == 0 and s_Left:Dot(s_Forward) == 0 and s_Up:Dot(s_Forward) == 0 then
+		return SanitizeLT(p_World * p_ParentWorld:Inverse())
+	end
+
 	p_World = SanitizeLT(p_World)
 	p_ParentWorld = SanitizeLT(p_ParentWorld)
 

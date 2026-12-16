@@ -162,6 +162,13 @@ end
 function UIManager:SetEditorMode(p_Mode)
 	m_Logger:Write('Setting editor mode to ' .. p_Mode)
 	self.m_ActiveMode = p_Mode
+	if self.m_WebUIBooted then
+		if p_Mode == EditorMode.Playing then
+			WebUI:Hide()
+		else
+			WebUI:Show()
+		end
+	end
 	WebUpdater:AddUpdate('EditorModeChanged', p_Mode)
 end
 
@@ -175,9 +182,8 @@ function UIManager:RemoveUINodes(p_Hook, p_Screen, p_GraphPriority, p_ParentGrap
 
 	if s_Screen.name == 'UI/Flow/Screen/PreRoundWaitingScreen' or
 	s_Screen.name == 'UI/Flow/Screen/HudMatchPreroundScreen' or
-	s_Screen.name == 'UI/Flow/Screen/HudMatchPreroundScreen' or
 	s_Screen.name == 'UI/Flow/Screen/CommRoseScreen' then
-		p_Hook:Return(nil)
+		p_Hook:Return(false)
 	end
 end
 

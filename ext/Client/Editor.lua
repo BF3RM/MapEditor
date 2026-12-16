@@ -214,8 +214,8 @@ function Editor:InitializeUIData(p_CommandActionResults)
 		assetMemberAllowed = s_AssetTypes,
 	})
 
-	for _, l_CommandActionResult in pairs(p_CommandActionResults) do
-		WebUpdater:AddUpdate('HandleResponse', json.decode(l_CommandActionResult))
+	for _, l_CommandActionResult in ipairs(p_CommandActionResults) do
+		WebUpdater:AddResponse(l_CommandActionResult)
 	end
 
 	NetEvents:SendLocal("ProjectManager:RequestProjectHeaders") -- Todo: move this to other class

@@ -67,14 +67,14 @@ function ServerGameObjectManager:GetServerOnlyGameObjectsTransferDatas(p_Guids)
 			m_Logger:Error('Received guid of a server-only object that doesn\' exist')
 		else
 			GameObjectManager:UpdateGameObjectRealm(l_GuidString, Realm.Realm_Server)
-			table.insert(s_ServerOnlyGameObjectTransferDatas, s_GameObject:GetGameObjectTransferData())
+			table.insert(s_ServerOnlyGameObjectTransferDatas, s_GameObject:GetGameObjectData())
 		end
 	end
 
 	return s_ServerOnlyGameObjectTransferDatas
 end
 
-function ServerGameObjectManager:OnClientOnlyGameObjectsTransferData(p_Player, p_TransferDatas)
+function ServerGameObjectManager:OnClientOnlyGameObjectsTransferData(p_Player, p_Data)
 	-- Check just in case if server has already received client-only objects from another client (shouldn't happen unless two clients join at the same time).
 	if self.m_FirstPlayerLoaded then
 		return
@@ -83,9 +83,10 @@ function ServerGameObjectManager:OnClientOnlyGameObjectsTransferData(p_Player, p
 	-- We dont set self.m_FirstPlayerLoaded to true until server-only are processed too, which
 	-- is updated in the next netevent.
 
-	m_Logger:Write("Received ".. #p_TransferDatas .." client-only GameObjects")
+	local s_TransferDatas = DecodeParams(json.decode(p_Data))
+	m_Logger:Write("Received ".. #s_TransferDatas .." client-only GameObjects")
 
-	for _, l_TransferData in pairs(p_TransferDatas) do
+	for _, l_TransferData in ipairs(s_TransferDatas) do
 		self:ProcessClientOnlyGameObject(l_TransferData)
 	end
 

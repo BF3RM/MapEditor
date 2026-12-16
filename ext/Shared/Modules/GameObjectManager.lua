@@ -1173,7 +1173,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	-- TEMP DIAG: how big is the bus, and how much of it does this object actually keep? A spawned
 	-- vehicle reaching the WebUI with gameEntitiesData = [] has to be one of: an empty bus, or a
 	-- bus whose entities were all pre-claimed elsewhere.
-	do
+	if DIAG_ENABLED and s_PendingCustomBlueprintInfo ~= nil then
 		local s_Total, s_Claimed = 0, 0
 
 		for _, l_E in pairs(s_EntityBus.entities) do
@@ -1184,15 +1184,12 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			end
 		end
 
-		if s_PendingCustomBlueprintInfo ~= nil then
-			local s_Line = 'BUS obj=' .. tostring(s_GameObject.guid):sub(-6) ..
-				' entities=' .. s_Total .. ' preclaimed=' .. s_Claimed
-
-			if SharedUtils:IsClientModule() then
-				m_DiagNet('MapEditor:AabbDiag', s_Line)
-			else
-				m_Diag('AABB-DIAG SERVER ' .. s_Line)
-			end
+		local s_Line = 'BUS obj=' .. tostring(s_GameObject.guid):sub(-6) ..
+			' entities=' .. s_Total .. ' preclaimed=' .. s_Claimed
+		if SharedUtils:IsClientModule() then
+			m_DiagNet('MapEditor:AabbDiag', s_Line)
+		else
+			m_Diag('AABB-DIAG SERVER ' .. s_Line)
 		end
 	end
 
@@ -1277,33 +1274,9 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 
 	--- If its a root object all children are now resolved so we update WebUI.
 	if s_GameObject.parentData.guid == nil then
-		local s_UnresolvedRODCount = GetLength(self.m_ReferenceObjectDatas)
-
-		if s_UnresolvedRODCount ~= 0 then
-			-- TODO: update blueprint data with the correct realm if its client or server only
-			if self.m_Realm == Realm.Realm_Server then
-				m_Logger:Write(s_UnresolvedRODCount .. ' client-only gameobjects weren\'t resolved')
-				-- for l_Guid, l_Value in pairs(self.m_ReferenceObjectDatas) do
-				-- 	m_Logger:Write(tostring(l_Guid) .. ', '..l_Value.typeName)
-				-- end
-			elseif self.m_Realm == Realm.Realm_Client then
-				m_Logger:Write(s_UnresolvedRODCount .. ' server-only gameobjects weren\'t resolved')
-				-- for l_Guid, l_Value in pairs(self.m_ReferenceObjectDatas) do
-				-- 	m_Logger:Write(tostring(l_Guid) .. ', '..l_Value.typeName)
-				-- end
-			end
-
-			-- Do NOT wipe the table here.
-			--
-			-- An entry is removed the moment it is used (see the resolve above), so what is left
-			-- is precisely the parent links nothing has claimed YET -- children that had not been
-			-- created when their parent's root finished. Wiping on every root threw those away,
-			-- and each such child then resolved as a ROOT of its own: a vehicle's components
-			-- landed beside the vehicle instead of under it, and the tree filled up with objects
-			-- that plainly have parents.
-			--
-			-- Keeping them costs a {parentGuid, typeName} pair per unclaimed reference, and
-			-- OnLevelDestroy -> RegisterVars clears the whole table between levels.
+		-- Keep unclaimed parent links until their children arrive. Level destruction clears them.
+		if DIAG_ENABLED then
+			m_Diag("Unresolved references: " .. GetLength(self.m_ReferenceObjectDatas))
 		end
 
 		if s_GameObject.guid ~= PREVIEW_GUID then
@@ -3181,7 +3154,7 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 	-- m_PendingBlueprint is keyed by PARTITION, and two BMP2s share one partition, so this slot is
 	-- a single cell two objects fight over. Log every time the entity we are about to attach lands
 	-- on an object other than the one being spawned. Silence here means this route is innocent.
-	if s_PendingGameObject ~= nil and self.m_SpawningForGuid ~= nil and
+	if DIAG_ENABLED and s_PendingGameObject ~= nil and self.m_SpawningForGuid ~= nil and
 		tostring(s_PendingGameObject.guid) ~= self.m_SpawningForGuid then
 		local s_Line = 'MISMATCH entity->object=' .. tostring(s_PendingGameObject.guid):sub(-6) ..
 			' spawningFor=' .. tostring(self.m_SpawningForGuid):sub(-6)
@@ -3191,7 +3164,7 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		else
 			m_Diag('AABB-DIAG SERVER ' .. s_Line)
 		end
-	elseif s_PendingGameObject ~= nil and self.m_SpawningForGuid == nil then
+	elseif DIAG_ENABLED and s_PendingGameObject ~= nil and self.m_SpawningForGuid == nil then
 		local s_Line = 'LATE entity->object=' .. tostring(s_PendingGameObject.guid):sub(-6) ..
 			' (no spawn in flight)'
 

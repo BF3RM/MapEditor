@@ -6,12 +6,9 @@ local m_Logger = Logger("WebUpdater", false)
 
 local UI_UPDATE_TIME = 0.016667 -- 60 fps
 
--- Max WebUI updates flushed per tick. A B2K/XP1 level streams ~17k object updates into the
--- editor; sending them all in one batch makes Gameface build its tree in a single blocking
--- burst (multi-second freeze, esp. on entering the editor). Capping the batch drains the
--- backlog PROGRESSIVELY over many frames so objects load in the background and the game stays
--- responsive. (CEF tolerated the burst; Cohtml/Gameface does not.)
+-- A single response can contain a whole subtree. Keep it together for the tree builder.
 local MAX_UPDATES_PER_TICK = 40
+local MAX_BATCH_BYTES = 256 * 1024
 
 function WebUpdater:__init()
 	m_Logger:Write("Initializing WebUpdater")
@@ -21,6 +18,7 @@ end
 
 function WebUpdater:RegisterVars()
 	self.m_WebUpdateStack = {}
+	self.m_FirstUpdate = 1
 	self.m_IsUIReady = false
 	self.m_ElapsedTime = 0
 end
@@ -42,21 +40,24 @@ function WebUpdater:AddUpdate(p_Path, p_Payload, p_RemoveDuplicates)
 		return
 	end
 
-	m_Logger:Write('Added update. Path: '..p_Path)
-
+	local s_Json = assert(json.encode({ path = p_Path, payload = p_Payload }))
 	if p_RemoveDuplicates then
-		for i, l_WebUpdate in pairs(self.m_WebUpdateStack) do
-			if l_WebUpdate.path == p_Path then
-				self.m_WebUpdateStack[i].payload = p_Payload
+		for i = self.m_FirstUpdate, #self.m_WebUpdateStack do
+			local s_Update = self.m_WebUpdateStack[i]
+			if s_Update.path == p_Path then
+				s_Update.json = s_Json
 				return
 			end
 		end
 	end
 
-	table.insert(self.m_WebUpdateStack, {
-		path = p_Path,
-		payload = p_Payload
-	})
+	table.insert(self.m_WebUpdateStack, { path = p_Path, json = s_Json })
+end
+
+function WebUpdater:AddResponse(p_Response)
+	if UIManager.m_WebUIBooted then
+		table.insert(self.m_WebUpdateStack, { response = p_Response })
+	end
 end
 
 function WebUpdater:OnUpdate(p_DeltaTime, p_SimulationDelta)
@@ -65,35 +66,33 @@ function WebUpdater:OnUpdate(p_DeltaTime, p_SimulationDelta)
 	end
 
 	self.m_ElapsedTime = self.m_ElapsedTime + p_DeltaTime
-
-	if self.m_ElapsedTime > UI_UPDATE_TIME then
-		self.m_ElapsedTime = 0
-
-		if self.m_WebUpdateStack ~= nil and #self.m_WebUpdateStack > 0 then
-			local s_Count = #self.m_WebUpdateStack
-
-			if s_Count <= MAX_UPDATES_PER_TICK then
-				-- Small backlog: send it all.
-				WebUI:ExecuteJS(string.format("window.vext.WebUpdateBatch(%s)", json.encode(self.m_WebUpdateStack)))
-				self.m_WebUpdateStack = {}
-			else
-				-- Big backlog: send only the first MAX_UPDATES_PER_TICK this tick, keep the rest
-				-- queued for following ticks so the WebUI ingests them progressively.
-				local s_Batch = {}
-				for i = 1, MAX_UPDATES_PER_TICK do
-					s_Batch[i] = self.m_WebUpdateStack[i]
-				end
-
-				local s_Rest = {}
-				for i = MAX_UPDATES_PER_TICK + 1, s_Count do
-					s_Rest[#s_Rest + 1] = self.m_WebUpdateStack[i]
-				end
-				self.m_WebUpdateStack = s_Rest
-
-				WebUI:ExecuteJS(string.format("window.vext.WebUpdateBatch(%s)", json.encode(s_Batch)))
-			end
-		end
+	if self.m_ElapsedTime < UI_UPDATE_TIME or #self.m_WebUpdateStack == 0 then
+		return
 	end
+	self.m_ElapsedTime = 0
+
+	local s_Batch = {}
+	local s_Bytes = 0
+	local s_Queue = self.m_WebUpdateStack
+	while self.m_FirstUpdate <= #s_Queue and #s_Batch < MAX_UPDATES_PER_TICK do
+		local s_Update = s_Queue[self.m_FirstUpdate]
+		local s_Size = #(s_Update.json or s_Update.response)
+		if s_Bytes > 0 and s_Bytes + s_Size > MAX_BATCH_BYTES then
+			break
+		end
+
+		local s_Json = s_Update.json or '{"path":"HandleResponse","payload":' .. s_Update.response .. '}'
+		table.insert(s_Batch, s_Json)
+		s_Bytes = s_Bytes + #s_Json
+		s_Queue[self.m_FirstUpdate] = false
+		self.m_FirstUpdate = self.m_FirstUpdate + 1
+	end
+
+	if self.m_FirstUpdate > #s_Queue then
+		self.m_WebUpdateStack = {}
+		self.m_FirstUpdate = 1
+	end
+	WebUI:ExecuteJS("window.vext.WebUpdateBatch([" .. table.concat(s_Batch, ",") .. "])")
 end
 
 WebUpdater = WebUpdater()

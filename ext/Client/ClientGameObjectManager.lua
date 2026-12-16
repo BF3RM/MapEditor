@@ -50,11 +50,13 @@ function ClientGameObjectManager:OnServerGameObjectsGuidsReceived(p_GameObjectsG
 			m_Logger:Error("Couldn't find client-only GameObject with guid: ".. tostring(l_Guid))
 		else
 			s_GameObject.realm = Realm.Realm_Client
-			table.insert(s_ClientOnlyGameObjectTransferDatas, s_GameObject:GetGameObjectTransferData())
+			table.insert(s_ClientOnlyGameObjectTransferDatas, s_GameObject:GetGameObjectData())
 		end
 	end
 
-	NetEvents:SendLocal("ServerGameObjectManager:ClientOnlyGameObjectsTransferData", s_ClientOnlyGameObjectTransferDatas)
+	-- The server needs the object hierarchy, but has no handles for client-only entities.
+	local s_Data = assert(json.encode(s_ClientOnlyGameObjectTransferDatas))
+	NetEvents:SendLocal("ServerGameObjectManager:ClientOnlyGameObjectsTransferData", s_Data)
 	NetEvents:SendLocal("ServerGameObjectManager:ServerOnlyGameObjectsGuids", s_ServerOnlyGuids)
 	m_Logger:Write("Done resolving")
 end
