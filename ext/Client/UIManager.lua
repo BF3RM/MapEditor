@@ -112,6 +112,16 @@ function UIManager:SetLoadingInfo(p_Info)
 end
 
 function UIManager:OnLoadingComplete()
+	-- LoadingComplete also fires when a mid-session resync finishes (ClientTransactionManager:
+	-- OnSyncClientContext after a 'Client is not synced, requesting sync'). Switching to Playing then
+	-- threw the user out of an open editor: every panel hidden and the camera left where it was
+	-- (measured 2026-12-16: the editor check's apply-to-blueprint step at 13:33:03). Only a real load
+	-- (not in the editor) goes to Playing; an open editor stays open.
+	if self.m_ActiveMode == EditorMode.Editor then
+		m_Logger:Write('LoadingComplete while the editor is open (a resync): staying in the editor')
+		return
+	end
+
 	self:SetEditorMode(EditorMode.Playing)
 
 	-- Dev/test: auto-enter the editor once (see ME_CONFIG.DEV_AUTO_ENTER_EDITOR) so e2e tests can
