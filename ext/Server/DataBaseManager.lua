@@ -337,6 +337,38 @@ function DataBaseManager:SaveProjectEbx(p_HeaderId, p_ObjectGuid, p_PartitionNam
 	return true
 end
 
+---The cloned blueprint partitions saved with a project (project_ebx), in the export file's shape:
+---{ objectGuid, name, partition = decoded JSON }. Empty for a project without overrides.
+---@param p_HeaderId number
+---@return table[]
+function DataBaseManager:GetProjectEbx(p_HeaderId)
+	local s_Out = {}
+	local s_Rows = SQL:Query('SELECT ' .. m_ObjectGuid_Text_Column_Name .. ', ' .. m_PartitionName_Text_Column_Name .. ', ' ..
+		m_PartitionJson_Text_Column_Name .. ' FROM ' .. m_DB_Ebx_Table_Name .. ' WHERE ' ..
+		m_ProjectHeader_Id_Column_Name .. ' = ? ORDER BY id', math.floor(p_HeaderId))
+
+	if not s_Rows then
+		m_Logger:Error('Failed to read cloned blueprints: ' .. tostring(SQL:Error()))
+		return s_Out
+	end
+
+	for _, l_Row in ipairs(s_Rows) do
+		local s_Ok, s_Partition = pcall(function() return json.decode(l_Row[m_PartitionJson_Text_Column_Name]) end)
+
+		if s_Ok and type(s_Partition) == 'table' then
+			table.insert(s_Out, {
+				objectGuid = l_Row[m_ObjectGuid_Text_Column_Name],
+				name = l_Row[m_PartitionName_Text_Column_Name],
+				partition = s_Partition
+			})
+		else
+			m_Logger:Error('Cloned blueprint ' .. tostring(l_Row[m_PartitionName_Text_Column_Name]) .. ' does not decode')
+		end
+	end
+
+	return s_Out
+end
+
 ---@return ProjectHeader[]|nil projectHeaders
 function DataBaseManager:GetProjectHeaders()
 	local s_ProjectHeaderRows = SQL:Query('SELECT * FROM ' .. m_DB_Header_Table_Name)

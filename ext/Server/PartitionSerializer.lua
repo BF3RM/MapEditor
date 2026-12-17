@@ -353,6 +353,18 @@ function PartitionSerializer:_RefPartitionGuid(p_Value)
 	local s_Guid = nil
 	pcall(function() s_Guid = p_Value.partitionGuid end)
 
+	-- VEXT reports no partitionGuid for a container reached THROUGH another container (a blueprint's
+	-- Mesh, PhysicsData, components). Its partition still knows: without this a clone's references
+	-- to the stock mesh were written as local, the generator could not resolve them, and the baked
+	-- object had no mesh or physics (the server ran it; a client never finished loading the level).
+	if s_Guid == nil or tostring(s_Guid) == "" or tostring(s_Guid) == "nil" or tostring(s_Guid) == ZERO_GUID then
+		pcall(function()
+			if p_Value.partition ~= nil then
+				s_Guid = p_Value.partition.guid
+			end
+		end)
+	end
+
 	if s_Guid == nil then
 		return ZERO_GUID
 	end

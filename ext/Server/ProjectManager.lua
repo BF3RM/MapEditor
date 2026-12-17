@@ -204,6 +204,10 @@ function ProjectManager:OnRequestProjectData(p_Player, p_ProjectId)
 	local s_ProjectData = DataBaseManager:GetProjectByProjectId(p_ProjectId)
 	-- The project's terrain strokes travel with the export ("terrainEdits"; absent when there are none).
 	s_ProjectData = TerrainEditManager:AddToExport(s_ProjectData, p_ProjectId)
+	-- ...and so do the cloned blueprints of overridden instances ("ebx") and the blueprint layer
+	-- ("blueprintLayer"): the same file tools/export_save.py writes, so an export is a complete
+	-- LevelLoaderGen input and an import of it is the same project.
+	s_ProjectData = self:AddEbxToExport(s_ProjectData, p_ProjectId)
 
 	NetEvents:SendToLocal("MapEditorClient:ReceiveProjectData", p_Player, s_ProjectData)
 end
@@ -314,6 +318,67 @@ function ProjectManager:InsertTimestampsIntoObjects(p_Data)
 	end
 end
 
+---@param p_ProjectSave ProjectSave|nil
+---@param p_HeaderId integer
+---@return ProjectSave|nil
+function ProjectManager:AddEbxToExport(p_ProjectSave, p_HeaderId)
+	if p_ProjectSave == nil then
+		return p_ProjectSave
+	end
+
+	local s_Ebx = DataBaseManager:GetProjectEbx(p_HeaderId)
+
+	if #s_Ebx > 0 then
+		p_ProjectSave.ebx = s_Ebx
+	end
+
+	local s_Layer = {}
+
+	for l_BpGuid, l_Entry in pairs(DataBaseManager:GetProjectBlueprintLayer(p_HeaderId)) do
+		table.insert(s_Layer, { blueprintGuid = l_BpGuid, name = l_Entry.name, overrides = l_Entry.overrides })
+	end
+
+	if #s_Layer > 0 then
+		p_ProjectSave.blueprintLayer = s_Layer
+	end
+
+	return p_ProjectSave
+end
+
+--- Stores an imported file's cloned blueprints and blueprint layer under its new header id (both
+--- absent on files exported before they travelled with the export: the editor rebuilds the clones
+--- from the objects' overrides on load and rewrites project_ebx on the next save).
+---@param p_HeaderId integer
+---@param p_ProjectSave ProjectSave
+function ProjectManager:ImportEbxInto(p_HeaderId, p_ProjectSave)
+	local s_Ebx, s_Layer, s_N = p_ProjectSave.ebx, p_ProjectSave.blueprintLayer, 0
+
+	if type(s_Ebx) == 'table' then
+		for _, l_Entry in ipairs(s_Ebx) do
+			local s_Ok, s_Json = pcall(function() return json.encode(l_Entry.partition) end)
+
+			if s_Ok and s_Json ~= nil and DataBaseManager:SaveProjectEbx(p_HeaderId, tostring(l_Entry.objectGuid or ''),
+					tostring(l_Entry.name or ''), s_Json) then
+				s_N = s_N + 1
+			end
+		end
+	end
+
+	if type(s_Layer) == 'table' then
+		for _, l_Entry in ipairs(s_Layer) do
+			local s_Ok, s_Json = pcall(function() return json.encode(l_Entry.overrides) end)
+
+			if s_Ok and s_Json ~= nil and l_Entry.blueprintGuid ~= nil then
+				DataBaseManager:SaveProjectBlueprintLayer(p_HeaderId, l_Entry.blueprintGuid, l_Entry.name, s_Json)
+			end
+		end
+	end
+
+	if s_N > 0 then
+		m_Logger:Write("Imported " .. tostring(s_N) .. " cloned blueprint(s)")
+	end
+end
+
 ---@param p_Player Player
 ---@param p_ProjectSaveJSON string
 function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
@@ -342,6 +407,7 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 
 		if s_Success then
 			TerrainEditManager:ImportInto(s_HeaderId, s_ProjectSave)
+			self:ImportEbxInto(s_HeaderId, s_ProjectSave)
 		end
 	end
 
@@ -386,11 +452,14 @@ function ProjectManager:ParseJSONProject(p_ProjectSaveJSON)
 		return nil, 'Save header missing necessary field(s)'
 	end
 
-	-- Keep the terrain strokes ("terrainEdits"): dropping them here imported every project without its terrain.
+	-- Keep the terrain strokes ("terrainEdits"), the cloned blueprints ("ebx") and the blueprint layer
+	-- ("blueprintLayer"): dropping them here imported every project without them.
 	return {
 		[DataBaseManager.m_ExportHeaderName] = s_Header,
 		[DataBaseManager.m_ExportDataName] = s_Data,
 		[TerrainEditManager.EXPORT_KEY] = s_ProjectSave[TerrainEditManager.EXPORT_KEY],
+		ebx = s_ProjectSave.ebx,
+		blueprintLayer = s_ProjectSave.blueprintLayer,
 	}
 end
 
