@@ -833,6 +833,8 @@ export class VEXTemulator {
 		})();
 
 		await source.open();
+		// FBPartition reads blueprint EBX for the inspector from this same source.
+		(window as any).webxSource = source;
 
 		new MobileLayout().install();
 		ui.mount(source, { game: forGame, level: level });

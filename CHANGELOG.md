@@ -18,6 +18,7 @@ This entry covers everything since then.
 - **New optional keys in the export JSON:** `ebx` (per-instance blueprint clones) and `terrainEdits` (terrain strokes). Each is present only when the project uses that feature. LevelLoaderGen ignores keys it does not know.
 
 ### In-game editor: Gameface port
+- **Inspector cleanup:** readable labels, checkboxes and vector fields laid out for Gameface; consistent icons, buttons and font faces supported by the runtime. An offline font guard prevents unsupported faces from returning.
 - The WebUI was ported to VU's Coherent Gameface runtime. Changes that come with the port:
   - native DebugRenderer selection boxes and gizmo,
   - a flexbox dock that replaces golden-layout,

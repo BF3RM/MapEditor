@@ -48,7 +48,7 @@ export default class EditorComponent extends Vue {
 	flex: 0 0 auto;
 	padding: 6px 10px;
 	font-size: 12px;
-	font-weight: 600;
+	font-weight: 700;
 	background: rgba(22, 25, 36, 1);
 	border-bottom: 1px solid rgba(5, 7, 11, 0.6);
 	color: #8fa6c0;
@@ -90,7 +90,9 @@ export default class EditorComponent extends Vue {
 }
 .EditorComponent.tree-panel > .panel-body > .scrollable,
 .EditorComponent.grid-component > .panel-body > .scrollable {
-	flex: 1 1 0;
+	flex-grow: 1;
+	flex-shrink: 1;
+	flex-basis: 0px;
 	min-height: 0;
 }
 

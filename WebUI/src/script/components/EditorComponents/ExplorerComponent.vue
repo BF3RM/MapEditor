@@ -107,7 +107,7 @@
 .ex-tab {
 	padding: 6px 14px;
 	font-size: 12px;
-	font-weight: 600;
+	font-weight: 700;
 	color: #6b7a8d;
 	cursor: pointer;
 }
