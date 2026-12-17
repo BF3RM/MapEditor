@@ -1,0 +1,93 @@
+# Changelog
+
+## 0.4.0-rc.1 (release candidate)
+
+First release from the `standalone-emulator` line, merged into `development`. Last release from `development` was 0.3.1 (2024-08).
+This entry covers everything since then.
+
+### Upgrading from 0.3.x: read this first
+
+- **Save format 0.1.2 → 0.1.3.** Saves from 0.3.x are upgraded automatically. This applies to imported JSON and to projects already in `mod.db`. On the first import or load:
+  - objects without a `timeStamp` get one,
+  - timestamps that collide (bulk spawns in the same millisecond) are re-spaced once, keeping the save's order,
+  - the header is stamped `0.1.3`.
+
+  After that, object order in the save and in Scene Instances stays the same from one load to the next. This was tested on all 21 RealityMod saves in `RMLevelLoaderGen/in/map_saves` (0.1.1 and 0.1.2, up to 16,720 objects): no objects lost, every timestamp unique, and saves that were already clean keep their order (`tools/e2e/server/save_upgrade_test.lua`).
+- **The upgrade is one way.** 0.3.x refuses a 0.1.3 save ("higher save format version than supported"). Keep a copy of your exported JSON if you might go back.
+- **New tables in `mod.db`:** `project_ebx`, `project_blueprint_layer`, `project_terrain_edits`, and the prefab, asset and vehicle-part tables. They are created on first start and are additive. Existing projects load unchanged, and projects with no overrides or terrain edits save the same rows as before.
+- **New optional keys in the export JSON:** `ebx` (per-instance blueprint clones) and `terrainEdits` (terrain strokes). Each is present only when the project uses that feature. LevelLoaderGen ignores keys it does not know.
+
+### In-game editor: Gameface port
+- The WebUI was ported to VU's Coherent Gameface runtime. Changes that come with the port:
+  - native DebugRenderer selection boxes and gizmo,
+  - a flexbox dock that replaces golden-layout,
+  - virtualised trees,
+  - Unreal-style camera: F frames the selection, Alt+LMB orbits, Alt+RMB dollies,
+  - multi-select and visibility toggles.
+- The WebUI boots lazily, so it no longer adds to the memory peak during level load.
+- Large saves load in batches that wait for each batch to finish. Saves with 10k+ objects no longer crash the client. Objects that cannot be spawned are skipped with a log line instead of aborting the load.
+- B2K and XP1 levels perform better: baked statics are skipped, hover is culled and WebUI updates are throttled.
+
+### Terrain editing (new)
+- Terrain mode: toolbar mountain button or T. It has Raise, Lower, Flatten and Smooth brushes, with size and strength controls.
+- Each stroke is one undoable command and shows in History.
+- Strokes are saved per project, exported and imported as `terrainEdits`, carried through a project load, and sent to clients that join late.
+- The toolbar warns when the engine will no longer apply edits. See Known limitations below.
+
+### EBX editing, overrides and prefabs (new)
+- **Live in-game EBX editing:** edit an object's blueprint fields in the inspector.
+- **Per-instance overrides:** the first edit clones the blueprint for that instance only, so other instances of the same blueprint are not affected.
+- **Overrides panel:** dockable, with revert and Apply-to-Blueprint. Apply is undoable. Applied changes are kept as a separate blueprint layer: vanilla, then applied, then personal.
+- Overrides survive save and reload, and they bake. `project_ebx` and `tools/export_save.py` give LevelLoaderGen a per-instance override partition for each edited instance (copy-on-write: only changed fields are emitted).
+- **Reference picker:** search for compatible targets and repoint a reference. A mismatched reference is refused instead of crashing the client.
+- **Editor prefabs:** save a selection as a prefab, place it, update it (instances follow), and add or remove allowlisted components at runtime.
+- **Assets window:** author blueprint assets from nothing. Assets can have components, children, nesting, connections and variants. Placed objects can be reparented under an asset instance.
+- **Vehicle parts:** add, offset, edit and remove parts on a vehicle. Parts persist through save and load and through a level reload.
+- Inspector fields are grouped by the type that declares them, base-most first.
+
+### Standalone web editor (new)
+- MapEditor runs in a normal browser with no game attached. Run `pnpm serve` and open `localhost:8080`.
+- It loads any of the 49 levels from WebX EBX and draws them with geometry, textures, terrain, sky, roads and baked statics. These are extracted from your game install with Rime on demand by `tools/meshes/mesh_server.py`.
+- The hierarchy, inspector, gizmos, selection and undo are the same code as in game. The layout works on mobile. See `docs/standalone-editor.md`.
+
+### Saving, loading and projects
+- Object order in saves is deterministic (save format 0.1.3, #384).
+- Loading a project restores object names and disabled objects.
+- A loaded project is applied even when no client is connected.
+- Every Paste makes new objects with fresh GUIDs.
+- Rename reaches the server.
+- Undo of an inspector field edit restores the old value.
+- The History panel's highlight, duplicate entries and time-travel are fixed.
+- Project Settings refreshes the project list again.
+- Commands sent before the client is ready are held instead of lost. A connected bot no longer stalls the command queue.
+- Client resync: syncing no longer hangs after errors, and the editor stays open through a resync.
+- New `tools/export_save.py` exports a project from `mod.db` into the JSON that LevelLoaderGen bakes. It includes the `ebx` override section, which the copy-paste Export textarea does not.
+
+### Stability
+These all used to crash or hang the server or client:
+- deleting vehicles,
+- spawning weapons,
+- spawning BMP2 and other awkward blueprints,
+- paste,
+- deleting runtime-added components,
+- sending Disable or Stop to logic entities that die on it,
+- the type guard hanging the game,
+- RealityMod's own levels.
+
+Other fixes:
+- Entity buses the editor creates are freed (#391). Spawns no longer leak child objects.
+- An EBX edit no longer desyncs the realms (#391).
+- InstanceManager is hardened against freed instances.
+- Gameplay prefabs that cannot be instantiated are placed as markers (#394).
+- Viewport overlays have visibility controls (#395).
+
+### Tooling and CI
+- In-game e2e harness (`tools/e2e/`): a server-side RCON harness, and record and replay of editor sessions.
+- Offline Lua tests: the asset recipe test and the save-format upgrade test. Offline WebUI tests. CI runs all three.
+- CI checks that `Config.release.lua` matches `Config.lua`. In this release the release config was missing 26 keys added since 0.3.1 (including `LAZY_WEBUI` and the component and asset allowlists), and is now resynced.
+- The release workflow uses current actions (artifact v4), takes pnpm and node from `package.json`, sets any `mod.json` version, and allows vextpack's install script, so the release build gets `vuicc.exe` and produces `ui.vuic`.
+- A USD level export and import pipeline for research lives under `tools/usd` and `tools/meshes`. It is not part of the mod at runtime.
+
+### Known limitations
+- **Terrain edits apply only on the first level a server or client process loads** (an engine limit, measured). A project load carries its terrain once. Painting after a later round restart needs a server restart. See `docs/terrain-editing.md`.
+- `LOAD_INJECTION` (spawning saved objects during the loading screen) is off by default. It can hit an engine crash on very large saves.
