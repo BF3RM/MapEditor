@@ -8,12 +8,14 @@
 				:class="{ current: undoEntry.id === currentId }"
 				@click="goToState(undoEntry.id)"
 			>
-				{{ FormatTime(undoEntry.timeStamp) }} - {{ undoEntry.name }}
+				<span class="history-time">{{ FormatTime(undoEntry.timeStamp) }}</span>
+				<span class="history-name">{{ undoEntry.name }}</span>
 			</li>
 		</ul>
 		<ul class="redos">
 			<li v-for="redoEntry in redos" :key="redoEntry.id" class="history-entry" @click="goToState(redoEntry.id)">
-				{{ FormatTime(redoEntry.timeStamp) }} - {{ redoEntry.name }}
+				<span class="history-time">{{ FormatTime(redoEntry.timeStamp) }}</span>
+				<span class="history-name">{{ redoEntry.name }}</span>
 			</li>
 		</ul>
 	</EditorComponent>
@@ -132,9 +134,37 @@ export default class HistoryComponent extends EditorComponent {
 <style lang="scss" scoped>
 /* Gameface (Cohtml) restricts descendant combinators and :last-child, so the current step is
    marked with an explicitly bound class instead of inferring it from tree position. */
+/* Same type scale as the Inspector rows: 12px, muted time, readable name. */
+.undos,
+.redos {
+	margin: 0;
+	padding: 2px 0;
+	list-style: none;
+}
+
 .history-entry {
+	display: flex;
+	align-items: center;
 	cursor: pointer;
-	padding: 2px 6px;
+	padding: 2px 10px;
+	font-size: 12px;
+	line-height: 1.4;
+	color: #dfe4ea;
+}
+
+.history-time {
+	flex: 0 0 auto;
+	margin-right: 8px;
+	color: #7a8797;
+	font-size: 11px;
+}
+
+.history-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
 .history-entry:hover {
@@ -144,6 +174,10 @@ export default class HistoryComponent extends EditorComponent {
 .history-entry.current {
 	background-color: #0a6aa1;
 	color: #fff;
+}
+
+.history-entry.current .history-time {
+	color: #cfe6ff;
 }
 
 /* Redone-away entries: dimmed, and separated from the applied ones. */

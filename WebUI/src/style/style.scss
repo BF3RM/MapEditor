@@ -39,6 +39,18 @@
 		url("./fonts/roboto-v30-latin-900.woff") format("woff");
 }
 
+/* Gameface (Cohtml 2.2.7) draws Roboto at weights 400, 500 and 700 only, and never italic. Any
+   other weight or style -- 300 and 900 included, though their files are declared above -- falls
+   back to the engine's default monospace font, which has none of the punctuation the UI uses (an
+   em dash became a missing-glyph box). Measured in-game 2026-12-17 (width of ten 'i' vs ten 'M':
+   52/181 px at 400, 120/120 at 600 and italic). Chromium picks the nearest face, so a browser never
+   shows it. The stylesheets use only 400/500/700 and no italics for that reason; `i`/`em` are
+   reset here because their UA style is italic. */
+i,
+em {
+	font-style: normal;
+}
+
 *,
 html {
 	font-family: "Roboto", sans-serif !important;
@@ -327,7 +339,7 @@ textarea {
 	padding: 0 50px 0 10px !important;
 	font-size: 12px !important;
 	text-transform: uppercase;
-	font-weight: 600;
+	font-weight: 700;
 	color: #7a8797 !important;
 	border-top-right-radius: 6px;
 	border-top-left-radius: 6px;

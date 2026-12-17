@@ -196,7 +196,7 @@ export default class ViewportComponent extends EditorComponent {
 }
 .overlay-popover .row.master {
 	color: #b9cbe0;
-	font-weight: 600;
+	font-weight: 700;
 }
 /* Categories stay clickable while the master switch is off, so you can set up what you want
    before turning them back on — they just read as inactive. */

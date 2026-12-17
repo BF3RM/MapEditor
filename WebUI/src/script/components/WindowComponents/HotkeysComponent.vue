@@ -156,7 +156,7 @@ export default defineComponent({
 		font-size: 14px;
 		margin-bottom: 16px;
 		text-transform: uppercase;
-		font-weight: 600;
+		font-weight: 700;
 		margin-top: 28px;
 
 		&:first-of-type {
@@ -173,7 +173,9 @@ export default defineComponent({
 		margin-bottom: 6px;
 
 		.hotkey-col {
-			flex: 1 1 0;
+			flex-grow: 1;
+			flex-shrink: 1;
+			flex-basis: 0px;
 			min-width: 0;
 			display: flex;
 			flex-direction: column;

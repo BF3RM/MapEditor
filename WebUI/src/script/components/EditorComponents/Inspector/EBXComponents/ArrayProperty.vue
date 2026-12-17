@@ -1,11 +1,11 @@
 <template>
 	<div class="value">
 		<div @click="visible = !visible" class="elements">
-			<template v-if="field.value.length">
-				<i :class="{ 'el-icon-arrow-down': visible, 'el-icon-arrow-right': !visible }"></i>
-			</template>
-			<template v-if="field.value.length === 1"> {{ field.value.length }} element </template>
-			<template v-else> {{ field.value.length }} elements </template>
+			<!-- CSS-triangle caret. This was element-ui's arrow icon (an <i> with an icon-font class), whose glyph
+			     is `content: "\e6df"` in the icon font: Gameface prints a CSS escape in `content`
+			     literally, so the header read "\e6df 2 elements". -->
+			<span v-if="field.value.length" class="elements-caret" :class="{ open: visible }"></span>
+			<span class="elements-count">{{ countLabel }}</span>
 		</div>
 		<div class="table-container" v-if="visible">
 			<div class="table is-array-element">
@@ -18,14 +18,15 @@
 					<!-- Component arrays get a per-element Remove (a structural override the ext
 					     applies on this instance's clone). A removed element stays listed, struck
 					     through, until the ext echoes the rebuilt object; Revert lives in Overrides. -->
-					<button
+					<!-- Gameface draws a native <button> with its own white face, ignoring our colours:
+					     every inspector action is a plain element instead. -->
+					<span
 						v-if="isComponentArray && !networked && !isRemoved(value)"
 						class="comp-remove"
 						title="Remove this component from this instance (recorded as an override; revert from the Overrides panel)"
 						@click.stop="onRemoveComponent(value)"
-					>
-						&minus;
-					</button>
+						><span class="comp-remove-bar"></span
+					></span>
 					<property
 						:overrides="getOverrides(value.name)"
 						class="arrayEntry"
@@ -73,15 +74,14 @@
 						class="comp-add-type"
 						placeholder="Type name (unrestricted dev instance)"
 					/>
-					<button
+					<span
 						class="comp-add-btn"
-						:disabled="!addType"
 						:class="{ disabled: !addType }"
 						title="Append a new component of this type to this instance. Only types the ext allowlists (ME_CONFIG.COMPONENT_ADD_ALLOWED) are offered; anything else is refused by the realm."
 						@click.stop="onAddComponent"
 					>
 						+ Add component
-					</button>
+					</span>
 				</template>
 				<span v-else class="comp-add-none" title="ME_CONFIG.COMPONENT_ADD_ALLOWED is empty or not received yet">
 					Add component: no type allowlisted
@@ -138,6 +138,10 @@ export default Vue.extend({
 		}
 	},
 	computed: {
+		countLabel(): string {
+			const n = this.field.value.length;
+			return n + (n === 1 ? ' element' : ' elements');
+		},
 		/** The `components` array of a GameObjectData (or any nested one): element refs to component data. */
 		isComponentArray(): boolean {
 			if (this.field.name !== 'components') {
@@ -255,23 +259,33 @@ export default Vue.extend({
 .elements {
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	padding: 3px 6px;
-	margin-bottom: 4px;
+	padding: 2px 6px;
+	margin-bottom: 2px;
 	font-size: 12px;
 	color: #8da1b6;
 	cursor: pointer;
 	border-radius: 4px;
 	user-select: none;
 
-	i {
-		font-size: 12px;
-		color: #037fff;
-	}
-
 	&:hover {
-		background: rgba(141, 161, 182, 0.07);
+		background-color: rgba(141, 161, 182, 0.07);
 		color: #dfe4ea;
+	}
+}
+
+/* Same CSS triangle as the inspector's other carets (InstanceProperty .type-caret). */
+.elements-caret {
+	flex: 0 0 auto;
+	display: inline-block;
+	width: 0;
+	height: 0;
+	margin-right: 6px;
+	border-left: 5px solid #4ea3ff;
+	border-top: 4px solid transparent;
+	border-bottom: 4px solid transparent;
+
+	&.open {
+		transform: rotate(90deg);
 	}
 }
 
@@ -326,21 +340,32 @@ export default Vue.extend({
 
 .comp-remove {
 	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	width: 18px;
 	height: 18px;
-	margin: 3px 4px 0 0;
-	padding: 0;
-	line-height: 16px;
-	font-size: 13px;
-	color: #8da1b6;
-	background: #161924;
+	margin: 5px 4px 0 0;
+	box-sizing: border-box;
+	background-color: #161924;
 	border: 1px solid rgba(255, 255, 255, 0.15);
 	border-radius: 4px;
 	cursor: pointer;
 
+	/* A drawn minus: the glyph is not in every font Gameface may fall back to. */
+	.comp-remove-bar {
+		width: 8px;
+		height: 2px;
+		background-color: #8da1b6;
+		pointer-events: none;
+	}
+
 	&:hover {
-		color: #ff6b6b;
 		border-color: #ff6b6b;
+
+		.comp-remove-bar {
+			background-color: #ff6b6b;
+		}
 	}
 }
 
@@ -348,7 +373,7 @@ export default Vue.extend({
 	font-size: 10px;
 	text-transform: uppercase;
 	color: #e0b64e;
-	font-weight: 600;
+	font-weight: 700;
 }
 
 .comp-type {
@@ -410,10 +435,13 @@ export default Vue.extend({
 
 	.comp-add-btn {
 		flex: 0 0 auto;
+		display: flex;
+		align-items: center;
 		height: 24px;
+		box-sizing: border-box;
 		padding: 0 10px;
 		color: #dfe4ea;
-		background: #313848;
+		background-color: #313848;
 		border: 1px solid rgba(255, 255, 255, 0.15);
 		border-radius: 4px;
 		cursor: pointer;
@@ -431,8 +459,7 @@ export default Vue.extend({
 	}
 
 	.comp-add-none {
-		color: #8da1b6;
-		font-style: italic;
+		color: #7a8797;
 	}
 }
 </style>

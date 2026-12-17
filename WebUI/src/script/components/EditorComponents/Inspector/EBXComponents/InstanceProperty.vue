@@ -160,7 +160,7 @@ input[type='text'].input {
 
 .type-name {
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 700;
 	letter-spacing: 0.4px;
 	text-transform: uppercase;
 	color: #7f93a8;
