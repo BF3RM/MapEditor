@@ -20,9 +20,18 @@
 ---load) ApplyHeightEdit, RevertEdit and RevertAll still return ids / true and change nothing, on the
 ---server and the client alike, for the rest of that process. What carries a terrain into the next
 ---level is the engine's own re-apply of the edits that exist when the first level is destroyed --
----and that set is then frozen. Measured with mapeditor.terrain test/apply over three round
----restarts. So: a realm probes once per level whether edits take (ProbeLive) and says so, and a
----project load puts its layer in BEFORE the level goes down (CarryIntoNextLevel) instead of after.
+---and that set is then frozen for the rest of the process: RevertAll does not remove it, on any
+---later level. Measured on build 21097 (docs/terrain-editing.md, "The engine limit"), and NOT caused
+---by anything MapEditor does: a server that made no TerrainEditing call at all before its second
+---level (no probe, no RevertAll) is dead on that level too, and so is a different map loaded third.
+---
+---So this realm is either LIVE (its first level: edits take, revert exactly) or FROZEN (any later
+---level: the terrain is the set carried out of the first level, and nothing changes it until the
+---process restarts). IsLive() says which (a probe per level, ProbeLive). A frozen realm keeps its
+---layer EQUAL to what the engine holds: it refuses new strokes and reverts instead of recording
+---edits that do not exist, so the layer a server sends a late joiner is what the server's physics
+---has. A project load on a live realm puts its layer in BEFORE the level goes down
+---(CarryIntoNextLevel), which is how it reaches the next level at all.
 ---
 ---So everything the editor does is built from raise/lower "dabs" ({x, z, radius, delta}). A STROKE
 ---(mouse down to mouse up) is an ordered list of dabs and is the unit of undo, replication and
@@ -72,6 +81,8 @@ function TerrainEdits:__init()
 	self.m_ProbeIn = nil
 	-- set by CarryIntoNextLevel: the next Level:Destroy keeps the layer for the engine to carry over
 	self.m_Carry = false
+	-- strokes refused because this realm is frozen (a count for the status line)
+	self.m_Refused = 0
 
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
@@ -110,16 +121,25 @@ end
 --- reaches the new level, and the bookkeeping stays with it.
 function TerrainEdits:OnLevelDestroy()
 	local s_Count = #self.m_Order
+	local s_Frozen = self:IsFrozen()
 	self.m_Live = nil
 	self.m_ProbeIn = nil
 
+	for l_Id in pairs(self.m_Previews) do
+		self:DropPreview(l_Id)
+	end
+
+	if s_Frozen then
+		-- Nothing done here reaches the engine: what it holds (the first level's set, which the
+		-- layer already equals) stays, on every level this process loads from now on.
+		self.m_Carry = false
+		m_Logger:Write("Level destroyed: the " .. s_Count .. " frozen terrain stroke(s) stay (VU: first level of a " ..
+			"process only)")
+		return
+	end
+
 	if self.m_Carry then
 		self.m_Carry = false
-
-		for l_Id in pairs(self.m_Previews) do
-			self:DropPreview(l_Id)
-		end
-
 		m_Logger:Write("Level destroyed: " .. s_Count .. " terrain stroke(s) carried into the next level")
 		return
 	end
@@ -144,17 +164,36 @@ function TerrainEdits:CarryIntoNextLevel(p_Strokes)
 	local s_Applied, s_Reverted, s_Failed = self:SetLayer(p_Strokes)
 	self.m_Carry = true
 
-	if self.m_Live == false then
-		m_Logger:Warning("Terrain layer of " .. #self.m_Order .. " stroke(s) cannot be carried: terrain edits " ..
-			"no longer take in this process (level " .. self.m_LevelLoads .. "; VU applies them on the first level only)")
-	end
-
 	return s_Applied, s_Reverted, s_Failed
 end
 
 ---true / false: whether an edit changes this realm's terrain on the current level; nil: not known yet.
 function TerrainEdits:IsLive()
 	return self.m_Live
+end
+
+---true when this realm's terrain can no longer change (see the header). Before this level's probe
+---has run (its first second), a process past its first level is taken to be frozen: that is what
+---every probe of a later level has measured.
+function TerrainEdits:IsFrozen()
+	if self.m_Live ~= nil then
+		return self.m_Live == false
+	end
+
+	return self.m_LevelLoads >= 2
+end
+
+---The realm's terrain state for status lines: { live, levelLoads, count, refused }
+function TerrainEdits:Status()
+	return { live = self.m_Live, frozen = self:IsFrozen(), levelLoads = self.m_LevelLoads, count = #self.m_Order,
+		refused = self.m_Refused }
+end
+
+local FROZEN_ERROR = 'terrain edits cannot take effect on this level: VU applies them on the first level a game ' ..
+	'process loads only, and this process has loaded %d'
+
+function TerrainEdits:FrozenError()
+	return string.format(FROZEN_ERROR, self.m_LevelLoads)
 end
 
 ---One small edit at open terrain near the level's centre, measured and taken back out in the same
@@ -349,6 +388,13 @@ function TerrainEdits:ApplyStroke(p_Stroke, p_Id)
 		return true
 	end
 
+	if self:IsFrozen() then
+		-- ApplyHeightEdit would return ids and change nothing: do not record an edit that does not exist.
+		self:DropPreview(s_Stroke.id)
+		self.m_Refused = self.m_Refused + 1
+		return false, self:FrozenError(), 'frozen'
+	end
+
 	local s_Ids, s_ApplyErr = self:ApplyDabs(s_Dabs)
 
 	if s_Ids == nil then
@@ -376,6 +422,12 @@ function TerrainEdits:RevertStroke(p_Id)
 		return true
 	end
 
+	if self:IsFrozen() then
+		-- RevertEdit would say true and leave the stroke in the terrain.
+		self.m_Refused = self.m_Refused + 1
+		return false, self:FrozenError(), 'frozen'
+	end
+
 	local s_Missing = self:RevertIds(s_Entry.engineIds)
 	self.m_Applied[s_Id] = nil
 
@@ -399,6 +451,17 @@ end
 function TerrainEdits:SetLayer(p_Strokes)
 	local s_Want = {}
 	local s_Applied, s_Reverted, s_Failed = 0, 0, 0
+
+	if self:IsFrozen() then
+		-- Count what would have to change; change nothing (the engine would not).
+		if not self:SameLayer(p_Strokes) then
+			s_Failed = 1
+			m_Logger:Warning("SetLayer: this realm's terrain is frozen (" .. self:FrozenError() .. "); it keeps its " ..
+				#self.m_Order .. " stroke(s) instead of the " .. #(p_Strokes or {}) .. " asked for")
+		end
+
+		return 0, 0, s_Failed
+	end
 
 	for _, l_Stroke in ipairs(p_Strokes or {}) do
 		if type(l_Stroke) == 'table' and l_Stroke.id ~= nil then
@@ -446,6 +509,21 @@ function TerrainEdits:Count()
 	return #self.m_Order
 end
 
+---Whether p_Strokes is exactly the layer this realm has (same stroke ids; order does not matter).
+function TerrainEdits:SameLayer(p_Strokes)
+	local s_Count = 0
+
+	for _, l_Stroke in ipairs(p_Strokes or {}) do
+		if type(l_Stroke) ~= 'table' or self.m_Applied[tostring(l_Stroke.id or ''):upper()] == nil then
+			return false
+		end
+
+		s_Count = s_Count + 1
+	end
+
+	return s_Count == #self.m_Order
+end
+
 function TerrainEdits:IsApplied(p_Id)
 	return self.m_Applied[tostring(p_Id or ''):upper()] ~= nil
 end
@@ -456,7 +534,7 @@ end
 ---Apply one preview dab of a stroke that is being painted.
 ---@return boolean
 function TerrainEdits:PreviewDab(p_StrokeId, p_X, p_Z, p_R, p_D)
-	if not self:IsAvailable() or p_D == 0 then
+	if not self:IsAvailable() or p_D == 0 or self:IsFrozen() then
 		return false
 	end
 

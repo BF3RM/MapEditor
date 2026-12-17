@@ -75,7 +75,24 @@
 			</div>
 
 			<div class="tt-hint">LMB paint · Shift invert · [ ] size · Shift+[ ] strength · 1-4 tool · Esc exit</div>
-			<div v-if="warning" id="terrain-warning" class="tt-warning">{{ warning }}</div>
+			<div v-if="warning" id="terrain-warning" class="tt-warning" :class="{ flash: flashing }">
+				<div class="tt-warning-text">{{ warning }}</div>
+				<div v-if="serverFrozen" class="tt-warning-actions">
+					<span v-if="boot" id="terrain-boot-armed" class="tt-armed">
+						Armed: "{{ boot.projectName }}" loads with the next server start.
+					</span>
+					<div
+						v-if="project !== null && (!boot || boot.id !== project)"
+						id="terrain-boot-arm"
+						class="tt-action"
+						@click="armBoot(project)"
+					>
+						Load this project at the next server start
+					</div>
+					<span v-if="project === null" class="tt-armed">Save the project first (File &gt; Save as).</span>
+					<div v-if="boot" id="terrain-boot-disarm" class="tt-action" @click="armBoot(-1)">Disarm</div>
+				</div>
+			</div>
 		</div>
 	</div>
 </template>
@@ -84,6 +101,7 @@
 import { Vue, Component } from 'vue-property-decorator';
 import { signals } from '@/script/modules/Signals';
 import { TERRAIN_LIMITS, TERRAIN_OPS, TerrainOp } from '@/script/modules/TerrainBrush';
+import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 
 // Both sliders are logarithmic: a 3 m brush and a 150 m brush both need fine control.
 const RANGES = {
@@ -103,6 +121,15 @@ export default class TerrainToolbar extends Vue {
 	strokeCount = 0;
 	clientLive: boolean | null = null;
 	serverLive: boolean | null = null;
+	clientFrozen = false;
+	serverFrozen = false;
+	levelLoads = 0;
+	serverLevelLoads = 0;
+	projectCount: number | null = null;
+	boot: { id: number; projectName: string } | null = null;
+	project: number | null = null;
+	flashing = false;
+	private flashTimer: any = null;
 	anchorTop = 46;
 	anchorLeft = 0;
 	anchorWidth = 0;
@@ -145,20 +172,49 @@ export default class TerrainToolbar extends Vue {
 		this.strength = brush.strength;
 		this.painting = brush.isPainting;
 		this.strokeCount = brush.strokes.size;
-		this.clientLive = brush.status.clientLive;
-		this.serverLive = brush.status.serverLive;
+		const status = brush.status;
+		this.clientLive = status.clientLive;
+		this.serverLive = status.serverLive;
+		this.clientFrozen = status.clientFrozen;
+		this.serverFrozen = status.serverFrozen;
+		this.levelLoads = status.levelLoads;
+		this.serverLevelLoads = status.serverLevelLoads;
+		this.projectCount = status.projectCount;
+		this.boot = status.boot;
+		this.project = status.project;
 	}
 
-	/** VU applies terrain edits on the first level a game process loads only (ext TerrainEdits.lua). */
+	armBoot(projectId: number) {
+		window.vext.SendMessage(new RequestBootProjectMessage(projectId));
+	}
+
+	/**
+	 * VU applies terrain edits on the first level a game process loads only (ext TerrainEdits.lua): past it,
+	 * a realm's terrain is frozen. Painting is off then (it would change nothing, or not everywhere), and this
+	 * says why and what brings editing back.
+	 */
 	get warning(): string {
-		if (this.clientLive === false && this.serverLive === false) {
-			return 'Terrain edits do not take on this level: VU applies them on the first level after a restart only. Restart the server and the game, then edit; a saved project brings its terrain back when it is loaded first.';
+		const pending =
+			this.projectCount !== null
+				? ' The loaded project has ' +
+				  this.projectCount +
+				  ' terrain stroke(s) that are not in it; they stay saved with the project and are applied when the server starts with it.'
+				: '';
+		if (this.serverFrozen) {
+			return (
+				'Terrain painting is off: the server can no longer change its terrain. VU applies terrain edits only on the first level a server process loads, and this one has loaded ' +
+				this.serverLevelLoads +
+				' (a project load or round restart reloads the level). Every player sees the terrain the server has.' +
+				pending +
+				' To edit terrain again: load the project at the next server start (below), restart the server, and rejoin with a freshly started game.'
+			);
 		}
-		if (this.serverLive === false) {
-			return 'The server no longer applies terrain edits on this level (VU: first level after a server restart only): strokes show here and are saved, but do not change the server.';
-		}
-		if (this.clientLive === false) {
-			return 'Your game no longer shows terrain edits on this level (VU: first level after a game restart only): strokes are saved and applied on the server. Rejoin to see them.';
+		if (this.clientFrozen) {
+			return (
+				'Terrain painting is off for you: your game can no longer change or show terrain edits. VU applies them only on the first level a game process loads, and your game has loaded ' +
+				this.levelLoads +
+				' (a project load or round restart while you were in, or an earlier server). The server and the other players are not affected. Restart your game and rejoin to edit terrain.'
+			);
 		}
 		return '';
 	}
@@ -196,8 +252,15 @@ export default class TerrainToolbar extends Vue {
 		return style;
 	}
 
-	private onBrushChanged() {
+	private onBrushChanged(change?: any) {
 		this.sync();
+		if (change && change.refused) {
+			this.flashing = true;
+			clearTimeout(this.flashTimer);
+			this.flashTimer = setTimeout(() => {
+				this.flashing = false;
+			}, 600);
+		}
 	}
 
 	get radiusText(): string {
@@ -444,6 +507,31 @@ export default class TerrainToolbar extends Vue {
 	color: #ffd9a0;
 	font-size: 11px;
 	line-height: 1.35;
+}
+.tt-warning.flash {
+	background-color: rgba(220, 120, 20, 0.75);
+}
+.tt-warning-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	margin-top: 4px;
+}
+.tt-armed {
+	margin-right: 8px;
+	color: #ffe9c4;
+}
+.tt-action {
+	margin-right: 8px;
+	padding: 2px 8px;
+	border-radius: 4px;
+	background-color: #1f2633;
+	border: 1px solid rgba(255, 170, 60, 0.6);
+	color: #fff;
+	cursor: pointer;
+}
+.tt-action:hover {
+	background-color: #2a3446;
 }
 .tt-hint {
 	color: #6c7787;

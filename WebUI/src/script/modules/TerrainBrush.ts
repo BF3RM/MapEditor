@@ -82,6 +82,24 @@ interface ILiveStroke {
 const STORAGE_KEY = 'mapeditor.terrainBrush';
 const RAY_INTERVAL_MS = 30;
 
+/** ext TerrainBrush:SendStatus: can this game and the server still change their terrain (VU: first level only). */
+export interface ITerrainStatus {
+	clientLive: boolean | null;
+	clientFrozen: boolean;
+	serverLive: boolean | null;
+	serverFrozen: boolean;
+	levelLoads: number;
+	serverLevelLoads: number;
+	/** strokes in the server's terrain */
+	serverCount: number;
+	/** strokes of the loaded project when they are not what the (frozen) server has */
+	projectCount: number | null;
+	/** the project armed for the next server start */
+	boot: { id: number; projectName: string; mapName: string } | null;
+	/** the loaded project's id (null: never saved) */
+	project: number | null;
+}
+
 export class TerrainBrush {
 	public active = false;
 	public op: TerrainOp = 'raise';
@@ -95,11 +113,20 @@ export class TerrainBrush {
 	 * Whether an edit takes on the current level, per realm (null = not known yet). VU applies
 	 * terrain edits on the first level a game process loads only (ext TerrainEdits.lua).
 	 */
-	public status: { clientLive: boolean | null; serverLive: boolean | null; levelLoads: number } = {
+	public status: ITerrainStatus = {
 		clientLive: null,
+		clientFrozen: false,
 		serverLive: null,
-		levelLoads: 0
+		serverFrozen: false,
+		levelLoads: 0,
+		serverLevelLoads: 0,
+		serverCount: 0,
+		projectCount: null,
+		boot: null,
+		project: null
 	};
+	/** performance.now() of the last click the client refused to paint (a frozen realm): the toolbar flashes. */
+	public refusedAt = 0;
 
 	private painting = false;
 	private invert = false;
@@ -260,6 +287,11 @@ export class TerrainBrush {
 		if (!this.active || e.button !== 0 || e.altKey || e.ctrlKey) {
 			return false;
 		}
+		if (!this.standalone && !this.canPaint) {
+			// A stroke would change nothing here or on the server (VU: first level only): the toolbar says why.
+			this.onPaintRefused();
+			return true;
+		}
 		this.painting = true;
 		this.invert = e.shiftKey;
 		// Make sure the brush ray is current before the first paint frame.
@@ -366,12 +398,33 @@ export class TerrainBrush {
 		if (!status) {
 			return;
 		}
+		const bool = (v: any) => (typeof v === 'boolean' ? v : null);
 		this.status = {
-			clientLive: typeof status.clientLive === 'boolean' ? status.clientLive : null,
-			serverLive: typeof status.serverLive === 'boolean' ? status.serverLive : null,
-			levelLoads: Number(status.levelLoads) || 0
+			clientLive: bool(status.clientLive),
+			clientFrozen: status.clientFrozen === true,
+			serverLive: bool(status.serverLive),
+			serverFrozen: status.serverFrozen === true,
+			levelLoads: Number(status.levelLoads) || 0,
+			serverLevelLoads: Number(status.serverLevelLoads) || 0,
+			serverCount: Number(status.serverCount) || 0,
+			projectCount: typeof status.projectCount === 'number' ? status.projectCount : null,
+			boot: status.boot && typeof status.boot === 'object' ? status.boot : null,
+			project: typeof status.project === 'number' ? status.project : null
 		};
+		(window as any).__terrainStatus = this.status;
 		signals.terrainBrushChanged.emit({ status: this.status });
+	}
+
+	/** ext TerrainBrush:OnPaint refused a click: this game or the server can no longer change its terrain. */
+	public onPaintRefused() {
+		this.refusedAt = performance.now();
+		this.endPaint();
+		signals.terrainBrushChanged.emit({ refused: true });
+	}
+
+	/** Whether a stroke painted now changes the terrain on this game and the server. */
+	public get canPaint(): boolean {
+		return !this.status.serverFrozen && !this.status.clientFrozen;
 	}
 
 	public onReport(report: any) {

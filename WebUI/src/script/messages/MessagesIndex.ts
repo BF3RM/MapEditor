@@ -18,3 +18,4 @@ export * from './RequestDeleteProjectMessage';
 export * from './PrefabMessages';
 export * from './AssetMessages';
 export * from './VehiclePartMessages';
+export * from './RequestBootProjectMessage';
