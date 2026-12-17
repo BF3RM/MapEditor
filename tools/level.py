@@ -92,6 +92,7 @@ def cmd_import(a):
 def cmd_build(a):
     llg = generator()
     out = os.path.abspath(a.out)
+    a.base = os.path.abspath(a.base) if a.base else None
     work = tempfile.mkdtemp(prefix='level-build-')
     saves = os.path.join(work, 'in', 'map_saves')
     os.makedirs(saves)
@@ -118,8 +119,14 @@ def cmd_build(a):
         rime = os.path.join(llg, 'rime')
         if not any(os.path.exists(os.path.join(d, 'RimeREPL.dll')) for d in (rime, os.path.join(rime, 'src', 'bin', 'Release'))):
             run([sys.executable, os.path.join(llg, 'rime.py'), 'build', rime])
+        version = a.version
+        if version is None:
+            # RMLevelLoaderGen numbers a build after its latest release (RealityMod depends on ^that)
+            nv = os.path.join(a.base or '', 'next-version.py')
+            version = subprocess.run([sys.executable, nv], cwd=a.base, capture_output=True, text=True,
+                                     check=True).stdout.strip() if a.base and os.path.isfile(nv) else '0.0.1'
         run([sys.executable, os.path.join(llg, 'generate.py'), '-i', 'in', '-o', os.path.join(work, 'mods'),
-             '--rimepath', rime, a.name, a.version], cwd=work)
+             '--rimepath', rime, a.name, version], cwd=work)
         run([sys.executable, os.path.join(llg, 'report.py'), '-i', 'in', '-m', os.path.join('mods', a.name),
              '--intermediate', 'intermediate'], cwd=work)
         if os.path.exists(out):
@@ -246,7 +253,7 @@ def main():
     p.add_argument('--base', help="RMLevelLoaderGen checkout (or an in/ folder): every other map's save from there")
     p.add_argument('-o', '--out', default='mods/rm-levelloader')
     p.add_argument('--name', default='rm-levelloader')
-    p.add_argument('--version', default='0.0.0-local')
+    p.add_argument('--version', help="default: the base's next-version.py (the patch after its latest release)")
     p.set_defaults(fn=cmd_build)
 
     p = sub.add_parser('install', help='merge a built mod into <Server>/Admin/Mods')
