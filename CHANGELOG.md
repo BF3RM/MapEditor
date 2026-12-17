@@ -97,4 +97,9 @@ Other fixes:
 
 ### Known limitations
 - **Terrain edits apply only on the first level a server or client process loads** (an engine limit, measured). A second level is frozen, even on a different map. Edits that were live when the first level went down stay frozen into every later level. MapEditor reports this state and stays consistent with it, but cannot lift it: painting again needs a server restart (use "load at next server start"). See `docs/terrain-editing.md`.
+- **A RealityMod save loads fully only when its `requiredBundles` are mounted.** RealityMod mounts them when it runs alongside MapEditor; MapEditor itself never mounts them, in this release or on `development`. On a MapEditor-only server, objects whose blueprints live in another level's bundle are skipped:
+  - the server logs one "Couldn't find the specified instance" error per object,
+  - the client logs a warning with the count, "Project loaded with N objects skipped".
+
+  The rest of the save loads where it was placed. Tested with RealityMod's `XP1_004_Wake.json` on a MapEditor-only server: 109 of 558 objects placed as saved, 449 skipped across 11 blueprints.
 - `LOAD_INJECTION` (spawning saved objects during the loading screen) is off by default. It can hit an engine crash on very large saves.
