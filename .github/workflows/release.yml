@@ -19,15 +19,17 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
       - name: Install pnpm
-        uses: pnpm/action-setup@v2
+        uses: pnpm/action-setup@v4
         with:
-          version: 7
+          package_json_file: "WebUI/package.json"
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v6
         with:
-          node-version: 18
+          node-version-file: "WebUI/package.json"
+          cache: "pnpm"
+          cache-dependency-path: "WebUI/pnpm-lock.yaml"
       - name: Install dependencies
         working-directory: './WebUI'
         run: pnpm install --frozen-lockfile
@@ -37,7 +39,7 @@ jobs:
           $env:VERSION='${{ github.event.inputs.version }}'
           pnpm build
       - name: Upload WebUI Artifact
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v4
         with:
           name: webui-build
           retention-days: 1
@@ -47,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Rename Config .release files
@@ -58,9 +60,9 @@ jobs:
 #          mv ./mod.release.json ./mod.json
       - name: Update version in mod.json
         run: |
-          sed -i '/"Version": "0.0.0"/s/"0.0.0"/"${{ github.event.inputs.version }}"/' mod.json
+          sed -i -E 's/"Version": "[^"]*"/"Version": "${{ github.event.inputs.version }}"/' mod.json
       - name: Upload Lua Artifact
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v4
         with:
           name: lua-build
           retention-days: 1
@@ -73,11 +75,11 @@ jobs:
     needs: [build_ui, build_lua]
     steps:
       - name: Download WebUI Artifact
-        uses: actions/download-artifact@v2
+        uses: actions/download-artifact@v4
         with:
           name: webui-build
       - name: Download Lua Artifact
-        uses: actions/download-artifact@v2
+        uses: actions/download-artifact@v4
         with:
           name: lua-build
       - name: Create Zip File

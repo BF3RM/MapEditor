@@ -19,3 +19,6 @@ tools/e2e/spawn_sweep_progress.jsonl
 # Geometry extracted from the game by tools/meshes/export_level_meshes.py.
 # Generated, large, and game assets -- not source.
 .mesh-cache/
+
+# Stray shell-redirect logs from ad-hoc runs at the repo root.
+/.*.log
