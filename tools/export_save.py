@@ -153,6 +153,20 @@ def load_project(con, pid):
     except sqlite3.OperationalError:
         pass
 
+    # Terrain strokes (ext/Server/TerrainEditManager.lua, table project_terrain_edits), exported under
+    # the same key as the in-game export so LevelLoaderGen bakes them. Absent when there are none, and
+    # on databases older than the table.
+    terrain = []
+    try:
+        rows = con.execute(
+            "SELECT stroke_id, op, author, dabs FROM project_terrain_edits "
+            "WHERE header_id=? ORDER BY stroke_index ASC", (pid,)
+        ).fetchall()
+        for stroke_id, op, author, dabs in rows:
+            terrain.append({"id": stroke_id, "op": op, "author": author, "dabs": dabs})
+    except sqlite3.OperationalError:
+        pass
+
     header = {
         "projectName": name,
         "timeStamp": timestamp,
@@ -162,7 +176,10 @@ def load_project(con, pid):
         "requiredBundles": bundles,
         "saveVersion": save_version,
     }
-    return {"header": header, "data": objects, "ebx": ebx, "blueprintLayer": blueprint_layer}
+    save = {"header": header, "data": objects, "ebx": ebx, "blueprintLayer": blueprint_layer}
+    if terrain:
+        save["terrainEdits"] = terrain
+    return save
 
 
 def resolve_id(con, args):

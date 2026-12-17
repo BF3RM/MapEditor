@@ -13,12 +13,16 @@ MODNAME="${2:-rm-levelloader-test}"
 ME="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${BAKE_WORKDIR:-$HOME/Projects/mapeditor-bake}"
 GEN="${LEVELLOADERGEN:-$HOME/Projects/LevelLoaderGen}"
-RIME_SHIM="$WORK/rime"
+# Rime built from the source LevelLoaderGen pins (its rime.py; ~20 s the first time), or a folder
+# holding a RimeREPL.exe if you point RIME_PATH at one.
+RIME="${RIME_PATH:-$WORK/rime}"
 
 export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
 export PATH="$DOTNET_ROOT:$PATH"
 
-[ -x "$RIME_SHIM/RimeREPL.exe" ] || { echo "no Rime shim at $RIME_SHIM/RimeREPL.exe — see docs/bake-pipeline.md"; exit 2; }
+if ! find "$RIME" \( -name RimeREPL.dll -o -name RimeREPL.exe \) -print -quit 2>/dev/null | grep -q .; then
+	python3 "$GEN/rime.py" build "$RIME"
+fi
 
 mkdir -p "$WORK/in/map_saves"
 python3 "$ME/tools/export_save.py" --db "$ME/mod.db" --project "$PROJECT" \
@@ -26,11 +30,12 @@ python3 "$ME/tools/export_save.py" --db "$ME/mod.db" --project "$PROJECT" \
 
 rm -rf "$WORK/mods/$MODNAME" "$WORK/intermediate"
 
-# --rimepath must be ABSOLUTE: bundles.py runs Rime with cwd=rime_path, so a relative path is
-# resolved against Rime's own directory and the run dies with FileNotFoundError.
-cd "$WORK" && python3 "$GEN/generate.py" "$MODNAME" 0.1.0 -i ./in -o ./mods --rimepath "$RIME_SHIM"
+cd "$WORK" && python3 "$GEN/generate.py" "$MODNAME" 0.1.0 -i ./in -o ./mods --rimepath "$RIME"
+# Everything the save holds, per category, against what the build contains; non-zero on any drop.
+python3 "$GEN/report.py" -i ./in -m "./mods/$MODNAME" --intermediate ./intermediate
 
 SB=$(find "$WORK/mods/$MODNAME/sb" -name '*.sb' 2>/dev/null | head -1)
 [ -n "$SB" ] || { echo "FAIL: generated mod has an EMPTY sb/ — superbundle went somewhere else"; exit 1; }
 echo "superbundle: $SB ($(du -h "$SB" | cut -f1))"
 echo "generated: $WORK/mods/$MODNAME"
+echo "install:   python3 $GEN/install.py $WORK/mods/$MODNAME <Server>/Admin/Mods   (not cp -r: see docs/bake-pipeline.md)"
