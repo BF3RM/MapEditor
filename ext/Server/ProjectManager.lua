@@ -386,7 +386,12 @@ function ProjectManager:ParseJSONProject(p_ProjectSaveJSON)
 		return nil, 'Save header missing necessary field(s)'
 	end
 
-	return { [DataBaseManager.m_ExportHeaderName] = s_Header, [DataBaseManager.m_ExportDataName] = s_Data }
+	-- Keep the terrain strokes ("terrainEdits"): dropping them here imported every project without its terrain.
+	return {
+		[DataBaseManager.m_ExportHeaderName] = s_Header,
+		[DataBaseManager.m_ExportDataName] = s_Data,
+		[TerrainEditManager.EXPORT_KEY] = s_ProjectSave[TerrainEditManager.EXPORT_KEY],
+	}
 end
 
 ---@param p_Map string

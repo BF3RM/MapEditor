@@ -179,6 +179,12 @@ export default defineComponent({
 
 		signals.menuRegistered.emit(['File', 'Project Settings'], () => {
 			window.vext.SendMessage(new GetProjectsMessage());
+			// open on the loaded project, not on whatever was clicked last time (it may since have been deleted)
+			const current = this.currentProjectHeader.projectName;
+			if (current && current !== 'Untitled Project') {
+				this.selectedProjectName = current;
+				this.selectCurrentSave();
+			}
 			this.showNewSave = false;
 			this.title = 'Project Settings';
 			this.state.visible = true;
@@ -289,6 +295,10 @@ export default defineComponent({
 				projectsObj[name].sort((a: any, b: any) => (b.timeStamp || 0) - (a.timeStamp || 0));
 			}
 			this.projects = projectsObj;
+			if (!projectsObj[this.selectedProjectName]) {
+				// the selected project is gone (deleted): fall back to the loaded one
+				this.selectedProjectName = projectsObj[this.currentProjectHeader.projectName] ? this.currentProjectHeader.projectName : '';
+			}
 			this.selectCurrentSave();
 		},
 		FormatTime(unixTimestamp: number, type: string = 'timestamp') {
