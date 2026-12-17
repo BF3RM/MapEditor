@@ -43,19 +43,36 @@ end
 
 function TerrainBrush:__init()
 	self:ResetVars()
-	self.m_ServerLive = nil
+	-- the server's terrain state (TerrainEditManager:Status): { live, frozen, levelLoads, count, projectCount, boot }
+	self.m_Server = {}
 	-- this realm's per-level probe finished (TerrainEdits:ProbeLive): tell the toolbar
 	TerrainEdits.OnLiveChanged = function() self:SendStatus() end
 end
 
----MapEditor:TerrainServerLive { live }: the server's own probe of the level it is on.
-function TerrainBrush:OnServerLive(p_Json)
+---MapEditor:TerrainServerStatus: the server's own terrain state (its probe of the level it is on, and
+---whether a loaded project's terrain is waiting for a server start).
+function TerrainBrush:OnServerStatus(p_Json)
 	local s_Ok, s_Msg = pcall(function() return json.decode(p_Json) end)
 
 	if s_Ok and type(s_Msg) == 'table' then
-		self.m_ServerLive = s_Msg.live
+		self.m_Server = s_Msg
 		self:SendStatus()
 	end
+end
+
+---Whether a stroke painted now would change the terrain everywhere: false + why when this game or the
+---server can no longer change its terrain (VU: first level of a process only).
+---@return boolean, string|nil
+function TerrainBrush:CanPaint()
+	if self.m_Server.frozen == true then
+		return false, 'server'
+	end
+
+	if TerrainEdits:IsFrozen() then
+		return false, 'client'
+	end
+
+	return true
 end
 
 function TerrainBrush:ResetVars()
@@ -77,6 +94,8 @@ end
 
 function TerrainBrush:OnLevelDestroy()
 	self:ResetVars()
+	-- the server says again once this client is in (ClientReady -> TerrainEditManager:SendLayerTo)
+	self.m_Server = {}
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -150,7 +169,13 @@ function TerrainBrush:OnPaint(p_Json)
 	self.m_Invert = s_Paint.invert == true
 
 	if s_Paint.down == true then
-		if self.m_Active then
+		local s_Can, s_Why = self:CanPaint()
+
+		if self.m_Active and not s_Can then
+			-- the toolbar already says so; say it again where the click went
+			WebUpdater:AddUpdate('TerrainPaintRefused', { why = s_Why }, true)
+			self:SendStatus()
+		elseif self.m_Active then
 			self.m_Painting = true
 		end
 	else
@@ -526,10 +551,6 @@ function TerrainBrush:OnLayer(p_Json)
 		s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(s_Parts.strokes)
 	end
 
-	if s_Msg.serverLive ~= nil then
-		self.m_ServerLive = s_Msg.serverLive
-	end
-
 	m_Logger:Write("Terrain layer from the server" .. (s_Msg.carry == true and " (carried into the reload)" or "") .. ": " ..
 		#s_Parts.strokes .. " stroke(s), " .. s_Applied .. " applied, " .. s_Reverted .. " reverted, " .. s_Failed .. " failed")
 
@@ -540,8 +561,20 @@ end
 ---Whether edits take on this level, here and on the server (VU applies them on a process's first
 ---level only, TerrainEdits.lua): the toolbar says so instead of letting strokes vanish silently.
 function TerrainBrush:SendStatus()
-	WebUpdater:AddUpdate('TerrainStatus', { clientLive = TerrainEdits:IsLive(), serverLive = self.m_ServerLive,
-		levelLoads = TerrainEdits.m_LevelLoads }, true)
+	local s_Server = self.m_Server or {}
+
+	WebUpdater:AddUpdate('TerrainStatus', {
+		clientLive = TerrainEdits:IsLive(),
+		clientFrozen = TerrainEdits:IsFrozen(),
+		levelLoads = TerrainEdits.m_LevelLoads,
+		serverLive = s_Server.live,
+		serverFrozen = s_Server.frozen,
+		serverLevelLoads = s_Server.levelLoads,
+		serverCount = s_Server.count,
+		projectCount = s_Server.projectCount,
+		boot = s_Server.boot,
+		project = s_Server.project,
+	}, true)
 end
 
 --- The WebUI finished booting (it boots on the first F1, usually after the layer arrived).
@@ -580,7 +613,9 @@ function TerrainBrush:OnReport()
 		painting = self.m_Painting,
 		drawnFrames = self.m_DrawnFrames,
 		clientLive = TerrainEdits:IsLive(),
-		serverLive = self.m_ServerLive,
+		clientFrozen = TerrainEdits:IsFrozen(),
+		serverLive = self.m_Server.live,
+		serverFrozen = self.m_Server.frozen,
 		levelLoads = TerrainEdits.m_LevelLoads,
 		strokesSent = self.m_StrokesSent,
 		previews = s_Previews,

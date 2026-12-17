@@ -553,10 +553,25 @@ function CommandActions:ApplyTerrainStroke(p_Command, p_UpdatePass)
 	local s_Stroke = s_Data.terrainStroke
 	s_Stroke.author = s_Stroke.author or p_Command.sender
 
-	local s_Ok, s_Err = TerrainEdits:ApplyStroke(s_Stroke, s_Data.guid)
+	local s_Ok, s_Err, s_Why = TerrainEdits:ApplyStroke(s_Stroke, s_Data.guid)
 
 	if not s_Ok then
-		m_Logger:Error("ApplyTerrainStroke " .. tostring(s_Data.guid) .. ": " .. tostring(s_Err))
+		if s_Why == 'frozen' and SharedUtils:IsClientModule() then
+			-- The server applied it (it only broadcasts what it applied); this game process can no longer
+			-- show it. The toolbar says so (TerrainStatus); the command still counts as executed here, or
+			-- the client's transaction count would drift from the server's.
+			m_Logger:Warning("ApplyTerrainStroke " .. tostring(s_Data.guid) .. " not shown on this client: " .. tostring(s_Err))
+			return TerrainResult(p_Command, CARType.TerrainStrokeApplied, s_Stroke), CARResponseType.Success
+		end
+
+		-- On the server a frozen terrain refuses the stroke: recording it would make the server's layer (what a
+		-- late joiner gets, what is saved) disagree with the terrain its physics has.
+		if s_Why == 'frozen' then
+			m_Logger:Warning("ApplyTerrainStroke " .. tostring(s_Data.guid) .. " refused: " .. tostring(s_Err))
+		else
+			m_Logger:Error("ApplyTerrainStroke " .. tostring(s_Data.guid) .. ": " .. tostring(s_Err))
+		end
+
 		return nil, CARResponseType.Failure
 	end
 
@@ -575,7 +590,17 @@ function CommandActions:RevertTerrainStroke(p_Command, p_UpdatePass)
 		return nil, CARResponseType.Queue
 	end
 
-	TerrainEdits:RevertStroke(s_Data.guid)
+	local s_Ok, s_Err, s_Why = TerrainEdits:RevertStroke(s_Data.guid)
+
+	if not s_Ok then
+		if s_Why == 'frozen' and SharedUtils:IsClientModule() then
+			m_Logger:Warning("RevertTerrainStroke " .. tostring(s_Data.guid) .. " not shown on this client: " .. tostring(s_Err))
+			return TerrainResult(p_Command, CARType.TerrainStrokeReverted, s_Data.terrainStroke), CARResponseType.Success
+		end
+
+		m_Logger:Warning("RevertTerrainStroke " .. tostring(s_Data.guid) .. " refused: " .. tostring(s_Err))
+		return nil, CARResponseType.Failure
+	end
 
 	return TerrainResult(p_Command, CARType.TerrainStrokeReverted, s_Data.terrainStroke), CARResponseType.Success
 end
