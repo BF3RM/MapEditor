@@ -452,11 +452,14 @@ function ProjectManager:ParseJSONProject(p_ProjectSaveJSON)
 		return nil, 'Save header missing necessary field(s)'
 	end
 
-	-- Keep the terrain strokes ("terrainEdits"): dropping them here imported every project without its terrain.
+	-- Keep the terrain strokes ("terrainEdits"), the cloned blueprints ("ebx") and the blueprint layer
+	-- ("blueprintLayer"): dropping them here imported every project without them.
 	return {
 		[DataBaseManager.m_ExportHeaderName] = s_Header,
 		[DataBaseManager.m_ExportDataName] = s_Data,
 		[TerrainEditManager.EXPORT_KEY] = s_ProjectSave[TerrainEditManager.EXPORT_KEY],
+		ebx = s_ProjectSave.ebx,
+		blueprintLayer = s_ProjectSave.blueprintLayer,
 	}
 end
 
