@@ -167,6 +167,16 @@ def load_project(con, pid):
     except sqlite3.OperationalError:
         pass
 
+    # The rest of what makes up a project in the editor, so a file imported back with
+    # tools/import_save.py is the same project (the in-game Import carries header, data and terrain
+    # only). Raw rows, read back by the editor: editor-authored asset recipes (AssetManager) and
+    # vehicle parts (VehiclePartManager). LevelLoaderGen ignores both; it bakes the ebx section.
+    assets = optional_rows(con, "SELECT name, recipe_json FROM project_assets WHERE project_header_id=? ORDER BY id",
+                           pid, lambda n, r: {"name": n, "recipe": json.loads(r) if r else None})
+    vehicle_parts = optional_rows(con, "SELECT blueprint_guid, blueprint_name, data FROM project_vehicle_parts "
+                                  "WHERE header_id=? ORDER BY id", pid,
+                                  lambda g, n, d: {"blueprintGuid": g, "name": n, "data": json.loads(d) if d else None})
+
     header = {
         "projectName": name,
         "timeStamp": timestamp,
@@ -179,7 +189,19 @@ def load_project(con, pid):
     save = {"header": header, "data": objects, "ebx": ebx, "blueprintLayer": blueprint_layer}
     if terrain:
         save["terrainEdits"] = terrain
+    if assets:
+        save["assets"] = assets
+    if vehicle_parts:
+        save["vehicleParts"] = vehicle_parts
     return save
+
+
+def optional_rows(con, query, pid, shape):
+    """Rows of a table that older databases do not have (then: none)."""
+    try:
+        return [shape(*row) for row in con.execute(query, (pid,)).fetchall()]
+    except sqlite3.OperationalError:
+        return []
 
 
 def resolve_id(con, args):
@@ -222,8 +244,8 @@ def main():
         print(text)
     else:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-        with open(args.out, 'w') as f:
-            f.write(text)
+        with open(args.out, 'w', newline='\n') as f:
+            f.write(text + '\n')
         h = payload["header"]
         print(f"wrote {args.out}: {len(payload['data'])} object(s), "
               f"{len(payload['ebx'])} overridden blueprint(s), "
