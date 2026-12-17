@@ -2,6 +2,7 @@
 MapEditorShared = class 'MapEditorShared'
 
 require "__shared/Config"
+require "__shared/Util/LoadProfile"   -- first after Config: it wraps Events/Hooks for every module below
 require "__shared/Util/Logger"
 -- require "__shared/Util/Coroutiner"
 require "__shared/Util/Util"
@@ -12,8 +13,11 @@ require "__shared/Modules/GameObjectManager"
 require "__shared/Modules/ShellPool"
 require "__shared/Modules/VehiclePreview"
 require "__shared/Modules/LevelInjector"
+require "__shared/Modules/TerrainEdits"
 require "__shared/Modules/CommandActions"
 require "__shared/Modules/InstanceParser"
+require "__shared/Modules/AssetFactory"
+require "__shared/Modules/VehicleParts"
 require "__shared/Enums/Enums"
 require "__shared/GameData/GameModes"
 require "__shared/GameData/Maps"

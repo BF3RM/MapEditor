@@ -32,6 +32,86 @@ function MessageActions:RegisterVars()
 	self.UpdatePrefabMessage = self.UpdatePrefab
 	self.RevertPrefabMessage = self.RevertPrefab
 	self.DeletePrefabMessage = self.DeletePrefab
+	-- Editor-authored blueprint assets (server-side AssetManager). Each message is forwarded as one
+	-- JSON payload; the server replies with MapEditorClient:AssetResult and publishes MapEditor:Assets.
+	self.CreateAssetMessage = self.CreateAsset
+	self.EditAssetMessage = self.EditAsset
+	self.DeleteAssetMessage = self.DeleteAsset
+	self.CreateAssetVariantMessage = self.CreateAssetVariant
+	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
+	self.PlaceAssetMessage = self.PlaceAsset
+	self.ListAssetsMessage = self.ListAssets
+	self.ReparentToAssetMessage = self.ReparentToAsset
+	self.UnparentFromAssetMessage = self.UnparentFromAsset
+	-- Vehicle parts (server-side VehiclePartManager): { vehicle, ops } / { vehicle }, answered with
+	-- MapEditorClient:VehiclePartResult.
+	self.VehiclePartEditMessage = self.VehiclePartEdit
+	self.VehiclePartDescribeMessage = self.VehiclePartDescribe
+end
+
+---{ vehicle = blueprint name or guid, ops = [...] } (VehiclePartManager:Edit)
+function MessageActions:VehiclePartEdit(p_Message)
+	NetEvents:SendLocal('VehiclePartManager:Edit', json.encode({ vehicle = p_Message.vehicle, ops = p_Message.ops }))
+	return CARResponseType.Success
+end
+
+---{ vehicle } -> its chassis components and current parts (the picker's data)
+function MessageActions:VehiclePartDescribe(p_Message)
+	NetEvents:SendLocal('VehiclePartManager:Describe', json.encode({ vehicle = p_Message.vehicle }))
+	return CARResponseType.Success
+end
+
+---{ name, members?, connections?, transform? }
+function MessageActions:CreateAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Create', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name, ops = [...] }
+function MessageActions:EditAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Edit', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name }
+function MessageActions:DeleteAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Delete', p_Message.name)
+	return CARResponseType.Success
+end
+
+---{ name, base }
+function MessageActions:CreateAssetVariant(p_Message)
+	NetEvents:SendLocal('AssetManager:CreateVariant', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name, guids = [...], replace = true }
+function MessageActions:CreateAssetFromSelection(p_Message)
+	NetEvents:SendLocal('AssetManager:CreateFromSelection', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name, transform }
+function MessageActions:PlaceAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Place', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ guids = [...], parent = <asset instance guid> }
+function MessageActions:ReparentToAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Reparent', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ guid = <child object of an asset instance> }
+function MessageActions:UnparentFromAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Unparent', tostring(p_Message.guid))
+	return CARResponseType.Success
+end
+
+function MessageActions:ListAssets(p_Message)
+	NetEvents:SendLocal('AssetManager:List')
+	return CARResponseType.Success
 end
 
 function MessageActions:SavePrefab(p_Message)
@@ -68,7 +148,9 @@ end
 ---@param p_Message IMessage
 ---@return integer
 function MessageActions:GetProjects(p_Message)
-	NetEvents:SendLocal('GetProjectHeaders')
+	-- The server subscribes 'ProjectManager:RequestProjectHeaders' (ProjectManager.lua); 'GetProjectHeaders' had no
+	-- subscriber, so opening Project Settings never refreshed the project list.
+	NetEvents:SendLocal('ProjectManager:RequestProjectHeaders')
 	return CARResponseType.Success
 end
 

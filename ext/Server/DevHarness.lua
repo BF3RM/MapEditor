@@ -25,6 +25,7 @@
 ---  mapeditor.load <projectId|name>      load a saved project (round restart + respawn, the WebUI's Load path)
 ---  mapeditor.layer                      the blueprint layer per blueprint (value + structural paths)
 ---  mapeditor.serialize <guid> [offset]  the object's clone/overlay partition JSON, 3000 chars a call
+---  mapeditor.terrain [layer|full|live|test|height x z ...]  terrain edits and physics heights
 ---  mapeditor.probe <what> ...           fixed probes: globals/knob/ctor/find/partition/addinstance/entities/owners/fire/gedisable/destroyentity/clonecomp/runtime
 DevHarness = class 'DevHarness'
 
@@ -44,6 +45,7 @@ function DevHarness:__init()
 
 	self:HookLogger()
 	self:RegisterCommands()
+	DevVehicleHarness:Register(self)
 	m_Logger:Warning("DEV RCON harness enabled (ME_CONFIG.DEV_RCON_HARNESS): mapeditor.* RCON commands are live")
 end
 
@@ -417,6 +419,142 @@ function DevHarness:RegisterCommands()
 		return Fail("usage: mapeditor.prefab save|list|place|update|revert|delete|instances|get ...")
 	end)
 
+	-- Editor-authored assets (AssetManager / AssetFactory):
+	--   mapeditor.asset list | get <name> | create <name> [json members] [json connections]
+	--   | edit <name> <json ops> | variant <name> <base> | delete <name> | place <name> <json transform> [guid]
+	--   | instances <name> | fromselection <name> <json guids> [keep] | built <name>
+	self:Register("mapeditor.asset", function(p_Self, p_Args)
+		local s_Verb = p_Args[1]
+
+		local function Decode(p_Raw, p_Default)
+			if p_Raw == nil or p_Raw == '' then
+				return p_Default
+			end
+
+			return json.decode(p_Raw)
+		end
+
+		if s_Verb == "list" then
+			local s_Out = {}
+
+			for _, l_Recipe in ipairs(AssetManager:LibraryInOrder()) do
+				s_Out[#s_Out + 1] = { name = l_Recipe.name, version = l_Recipe.version, guid = l_Recipe.guid,
+					base = l_Recipe.base, members = l_Recipe.members ~= nil and #l_Recipe.members or nil,
+					ops = l_Recipe.ops ~= nil and #l_Recipe.ops or nil,
+					instances = #AssetManager:InstancesOf(l_Recipe.name) }
+			end
+
+			return Reply(s_Out)
+		elseif s_Verb == "get" then
+			return Reply(AssetFactory:GetRecipe(p_Args[2]) or { found = false })
+		elseif s_Verb == "create" then
+			local s_Ok, s_Result = AssetManager:Create(p_Args[2], Decode(p_Args[3], nil), Decode(p_Args[4], nil))
+			return s_Ok and Reply({ name = s_Result.name, guid = s_Result.guid, version = s_Result.version }) or Fail(s_Result)
+		elseif s_Verb == "edit" then
+			local s_Ok, s_Result, s_Changed = AssetManager:Edit(p_Args[2], Decode(p_Args[3], {}), "harness")
+			local s_Names = {}
+
+			for l_Name, _ in pairs(s_Changed or {}) do
+				s_Names[#s_Names + 1] = l_Name
+			end
+
+			table.sort(s_Names)
+
+			return s_Ok and Reply({ name = s_Result.name, guid = s_Result.guid, version = s_Result.version, changed = s_Names }) or Fail(s_Result)
+		elseif s_Verb == "variant" then
+			local s_Ok, s_Result = AssetManager:CreateVariant(p_Args[2], p_Args[3])
+			return s_Ok and Reply({ name = s_Result.name, guid = s_Result.guid }) or Fail(s_Result)
+		elseif s_Verb == "delete" then
+			local s_Ok, s_Result = AssetManager:Delete(p_Args[2])
+			return s_Ok and Reply({ deleted = p_Args[2] }) or Fail(s_Result)
+		elseif s_Verb == "place" then
+			local s_Ok, s_Result = AssetManager:Place(p_Args[2], Decode(p_Args[3], nil), "harness", nil, p_Args[4])
+			return s_Ok and Reply({ guid = s_Result }) or Fail(s_Result)
+		elseif s_Verb == "instances" then
+			local s_Out = {}
+
+			for _, l_GO in ipairs(AssetManager:InstancesOf(p_Args[2])) do
+				local s_Summary = p_Self:ObjectSummary(l_GO)
+				s_Summary.blueprintGuid = tostring(l_GO.blueprintCtrRef.instanceGuid)
+				s_Out[#s_Out + 1] = s_Summary
+			end
+
+			return Reply(s_Out)
+		elseif s_Verb == "fromselection" then
+			local s_Ok, s_Result = AssetManager:CreateFromSelection(p_Args[2], Decode(p_Args[3], {}), p_Args[4] ~= "keep", "harness")
+			return s_Ok and Reply({ name = p_Args[2], instance = s_Result }) or Fail(s_Result)
+		elseif s_Verb == "reparent" then
+			local s_Ok, s_Result = AssetManager:Reparent(Decode(p_Args[2], {}), p_Args[3], "harness")
+			return s_Ok and Reply({ name = s_Result.name, version = s_Result.version, guid = s_Result.guid }) or Fail(s_Result)
+		elseif s_Verb == "unparent" then
+			local s_Ok, s_Result = AssetManager:Unparent(p_Args[2], "harness")
+			return s_Ok and Reply({ guid = s_Result }) or Fail(s_Result)
+		elseif s_Verb == "built" then
+			-- Read the BUILT containers back through the engine: what the engine holds, not the recipe.
+			local s_Recipe = AssetFactory:GetRecipe(p_Args[2])
+
+			if s_Recipe == nil then
+				return Fail("no such asset")
+			end
+
+			local s_BP, s_Err = AssetFactory:Materialize(s_Recipe)
+
+			if s_BP == nil then
+				return Fail(s_Err)
+			end
+
+			local s_Typed = SpatialPrefabBlueprint(s_BP)
+			local s_Members = {}
+
+			for i = 1, #s_Typed.objects do
+				local s_M = s_Typed.objects[i]
+				local s_Row = { type = s_M.typeInfo.name, guid = tostring(s_M.instanceGuid) }
+
+				pcall(function()
+					local s_G = GameObjectData(s_M)
+					s_Row.indexInBlueprint = s_G.indexInBlueprint
+					s_Row.ev = s_G.isEventConnectionTarget
+					s_Row.pr = s_G.isPropertyConnectionTarget
+				end)
+				pcall(function()
+					if s_M:Is('ReferenceObjectData') then
+						local s_R = ReferenceObjectData(s_M)
+						s_Row.blueprint = s_R.blueprint ~= nil and _G[s_R.blueprint.typeInfo.name](s_R.blueprint).name or nil
+						s_Row.blueprintGuid = s_R.blueprint ~= nil and tostring(s_R.blueprint.instanceGuid) or nil
+					end
+				end)
+
+				s_Members[#s_Members + 1] = s_Row
+			end
+
+			local s_Events = {}
+
+			for i = 1, #s_Typed.eventConnections do
+				local s_C = s_Typed.eventConnections[i]
+				s_Events[#s_Events + 1] = {
+					source = tostring(s_C.source.instanceGuid), target = tostring(s_C.target.instanceGuid),
+					sourceEvent = s_C.sourceEvent.id, targetEvent = s_C.targetEvent.id, targetType = s_C.targetType,
+				}
+			end
+
+			local s_Props = {}
+
+			for i = 1, #s_Typed.propertyConnections do
+				local s_C = s_Typed.propertyConnections[i]
+				s_Props[#s_Props + 1] = {
+					source = tostring(s_C.source.instanceGuid), target = tostring(s_C.target.instanceGuid),
+					sourceFieldId = s_C.sourceFieldId, targetFieldId = s_C.targetFieldId,
+				}
+			end
+
+			return Reply({ guid = tostring(s_BP.instanceGuid), name = s_Typed.name, members = s_Members,
+				eventConnections = s_Events, propertyConnections = s_Props, links = #s_Typed.linkConnections,
+				interfaceHasConnections = s_Typed.interfaceHasConnections })
+		end
+
+		return Fail("usage: mapeditor.asset list|get|create|edit|variant|delete|place|instances|fromselection|built ...")
+	end)
+
 	self:Register("mapeditor.errors", function(p_Self, p_Args)
 		local s_Out = { total = p_Self.m_ErrorTotal, recent = {} }
 
@@ -472,6 +610,9 @@ function DevHarness:RegisterCommands()
 			return Fail("no such project: " .. tostring(s_Arg))
 		end
 
+		-- Inside this RCON handler, on purpose. Deferring it to the next Engine:Update (a one-shot
+		-- subscription that unsubscribes itself) KILLED the server on the load, exit 0, 2 of 2 (MP_001 and
+		-- XP5_001, no vehicle parts involved), while this nested form survives (2026-12-16).
 		ProjectManager:OnRequestProjectLoad(nil, s_Id)
 
 		return Reply({ loading = s_Id })
@@ -503,6 +644,88 @@ function DevHarness:RegisterCommands()
 			appliedBlueprints = GetLength(GameObjectManager.m_AppliedBlueprints or {}),
 			undoDepth = #(GameObjectManager.m_AppliedUndo or {}),
 		})
+	end)
+
+	-- Terrain edits as the server holds them, and terrain heights as the server's physics sees them.
+	--   mapeditor.terrain                    -> { available, count, strokes = [{id, op, dabs (count), author}] }
+	--   mapeditor.terrain height x z [x z..] -> { heights = [{x, z, y|nil, kind}] } (vertical ray, terrain only)
+	--   mapeditor.terrain full               -> the layer with the encoded dabs
+	--   mapeditor.terrain live               -> does an edit take on this level: { live (the level's probe),
+	--                                           probeNow, levelLoads } (VU: first level of a process only)
+	--   mapeditor.terrain test x z [r] [d]   -> one raw edit, measured, reverted: { before, after, back, took }
+	--   mapeditor.terrain apply x z [r] [d] | revertall   raw engine calls (experiments)
+	self:Register("mapeditor.terrain", function(p_Self, p_Args)
+		local s_Verb = p_Args[1] or 'layer'
+
+		-- one raw engine edit, measured and taken back out: does TerrainEditing work here, now?
+		if s_Verb == 'test' then
+			local x, z = tonumber(p_Args[2]), tonumber(p_Args[3])
+			local r, d = tonumber(p_Args[4] or "12") or 12, tonumber(p_Args[5] or "3") or 3
+
+			if x == nil or z == nil then
+				return Fail("usage: mapeditor.terrain test x z [radius] [delta]")
+			end
+
+			local s_Before, s_Kind = TerrainEdits.SampleHeight(x, z)
+			local s_Id = TerrainEditing:ApplyHeightEdit(x, z, r, d)
+			local s_After = TerrainEdits.SampleHeight(x, z)
+			local s_Reverted = TerrainEditing:RevertEdit(s_Id)
+			local s_Back = TerrainEdits.SampleHeight(x, z)
+			return Reply({ kind = s_Kind, before = s_Before, after = s_After, back = s_Back, id = s_Id,
+				reverted = s_Reverted, took = s_Before ~= nil and s_After ~= nil and math.abs(s_After - s_Before) > 0.1 * math.abs(d) })
+		end
+
+		-- one raw engine edit that stays (experiments on how edits survive a level load)
+		if s_Verb == 'apply' or s_Verb == 'revertall' then
+			if s_Verb == 'revertall' then
+				TerrainEditing:RevertAll()
+				return Reply({ revertedAll = true })
+			end
+
+			local x, z = tonumber(p_Args[2]), tonumber(p_Args[3])
+			local r, d = tonumber(p_Args[4] or "12") or 12, tonumber(p_Args[5] or "3") or 3
+
+			if x == nil or z == nil then
+				return Fail("usage: mapeditor.terrain apply x z [radius] [delta]")
+			end
+
+			return Reply({ id = TerrainEditing:ApplyHeightEdit(x, z, r, d), after = TerrainEdits.SampleHeight(x, z) })
+		end
+
+		if s_Verb == 'live' then
+			local s_Probe, x, z = TerrainEdits:ProbeLive()
+			return Reply({ live = TerrainEdits:IsLive(), probeNow = s_Probe, x = x, z = z,
+				levelLoads = TerrainEdits.m_LevelLoads, count = TerrainEdits:Count() })
+		end
+
+		if s_Verb == 'height' then
+			local s_Out = {}
+
+			for i = 2, #p_Args - 1, 2 do
+				local x, z = tonumber(p_Args[i]), tonumber(p_Args[i + 1])
+
+				if x == nil or z == nil then
+					return Fail("height wants pairs of numbers: x z [x z ...]")
+				end
+
+				local y, s_Kind = TerrainEdits.SampleHeight(x, z)
+				s_Out[#s_Out + 1] = { x = x, z = z, y = y, kind = s_Kind }
+			end
+
+			return Reply({ heights = s_Out })
+		end
+
+		local s_Strokes = {}
+
+		for _, l_Stroke in ipairs(TerrainEdits:Strokes()) do
+			local s_Dabs = TerrainEdits.DecodeDabs(l_Stroke.dabs) or {}
+			s_Strokes[#s_Strokes + 1] = {
+				id = l_Stroke.id, op = l_Stroke.op, author = l_Stroke.author, dabCount = #s_Dabs,
+				dabs = s_Verb == 'full' and l_Stroke.dabs or nil,
+			}
+		end
+
+		return Reply({ available = TerrainEdits:IsAvailable(), count = #s_Strokes, strokes = s_Strokes })
 	end)
 
 	self:Register("mapeditor.serialize", function(p_Self, p_Args)
@@ -1121,6 +1344,53 @@ function DevHarness:RegisterCommands()
 		-- `bigreply <n>`: an RCON reply carrying n characters (bisects the RCON transport itself).
 		elseif s_What == "bigreply" then
 			return { "OK", string.rep("x", tonumber(p_Args[2]) or 3000) }
+		-- `dump <blueprintName|asset:Name> [memberIndex]`: EVERY field of a blueprint (or of its
+		-- objects[memberIndex]), references included (type of the target, or nil), arrays as counts.
+		-- The control for an asset: dump a stock SpatialPrefabBlueprint next to it.
+		elseif s_What == "dump" then
+			local s_DC
+
+			if tostring(p_Args[2]):sub(1, 6) == 'asset:' then
+				s_DC = AssetFactory:Materialize(AssetFactory:GetRecipe(tostring(p_Args[2]):sub(7)))
+			else
+				s_DC = BlueprintOf(p_Args[2])
+			end
+
+			s_DC = _G[s_DC.typeInfo.name](s_DC)
+
+			if p_Args[3] ~= nil then
+				local s_Member = s_DC.objects[tonumber(p_Args[3])]
+				s_DC = _G[s_Member.typeInfo.name](s_Member)
+			end
+
+			local s_Out = { type = s_DC.typeInfo.name, guid = tostring(s_DC.instanceGuid),
+				partitionGuid = tostring(s_DC.partitionGuid), fields = {} }
+
+			for _, l_Field in ipairs(getFields(s_DC.typeInfo)) do
+				local s_Name = firstToLower(l_Field.name)
+				local s_Row = nil
+
+				pcall(function()
+					local s_Value = s_DC[s_Name]
+					local s_Type = l_Field.typeInfo ~= nil and l_Field.typeInfo.name or '?'
+
+					if l_Field.typeInfo ~= nil and l_Field.typeInfo.array then
+						s_Row = s_Type .. '[' .. tostring(s_Value ~= nil and #s_Value or 'nil') .. ']'
+					elseif l_Field.typeInfo ~= nil and (isPrintable(s_Type) or l_Field.typeInfo.enum) then
+						s_Row = tostring(s_Value)
+					elseif s_Value == nil then
+						s_Row = 'nil (' .. s_Type .. ')'
+					elseif type(s_Value) == 'userdata' and s_Value.typeInfo ~= nil and s_Value.instanceGuid ~= nil then
+						s_Row = 'ref ' .. s_Value.typeInfo.name .. ' ' .. tostring(s_Value.instanceGuid)
+					else
+						s_Row = 'struct ' .. s_Type
+					end
+				end)
+
+				s_Out.fields[s_Name] = s_Row or 'unreadable'
+			end
+
+			return Reply(s_Out)
 		elseif s_What == "gc" then
 			local s_Before = collectgarbage("count")
 			collectgarbage("collect")

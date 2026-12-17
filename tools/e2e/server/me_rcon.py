@@ -153,6 +153,17 @@ class Harness:
 
     # --- liveness ----------------------------------------------------------------------------
     def server_alive(self):
+        # A server in a container (vu-devenv docker/gpu-client): its container is the unit, plus a ping, since
+        # a wedged server keeps the container running.
+        box = os.environ.get("VU_SERVER_CONTAINER")
+        if box:
+            r = subprocess.run(["podman", "inspect", "-f", "{{.State.Running}}", box], capture_output=True, text=True)
+            if r.stdout.strip() != "true":
+                return False
+            try:
+                return self.raw("mapeditor.ping")[:2] == ["OK", "pong"]
+            except Exception:
+                return False
         if self.unit:
             return subprocess.run(["systemctl", "--user", "is-active", "-q", self.unit]).returncode == 0
         try:
@@ -218,6 +229,35 @@ class Harness:
 
     def prefab_instances(self, name):
         return self.call("mapeditor.prefab", "instances", name)
+
+    # --- editor-authored assets (AssetManager via mapeditor.asset) ------------------------------
+    def asset(self, verb, *args):
+        return self.call("mapeditor.asset", verb, *[a if isinstance(a, str) else json.dumps(a) for a in args])
+
+    def asset_create(self, name, members=None, connections=None):
+        args = [name]
+        if members is not None or connections is not None:
+            args += [members or [], connections or []]
+        return self.asset("create", *args)
+
+    def asset_edit(self, name, ops):
+        return self.asset("edit", name, ops)
+
+    def asset_place(self, name, pos, guid=None):
+        args = [name, transform_at(*pos)] + ([guid] if guid else [])
+        return self.asset("place", *args)["guid"]
+
+    def asset_instances(self, name):
+        return self.asset("instances", name)
+
+    def asset_get(self, name):
+        return self.asset("get", name)
+
+    def asset_built(self, name):
+        return self.asset("built", name)
+
+    def entity_count(self, entity_type):
+        return self.call("mapeditor.probe", "entities", entity_type)["count"]
 
     def serialize(self, guid):
         out, offset = "", 1
@@ -341,3 +381,10 @@ class Report:
         failed = [s for s in self.steps if not s[1]]
         print("%d steps, %d failed" % (len(self.steps), len(failed)))
         return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    # One command by hand:  me_rcon.py <instance dir> <rcon port> <word> [word ...]  -> the raw reply words.
+    if len(sys.argv) < 4:
+        raise SystemExit("usage: me_rcon.py <instance dir> <rcon port> <command> [args ...]")
+    print(json.dumps(Harness.from_instance(sys.argv[1], int(sys.argv[2])).raw(*sys.argv[3:])))

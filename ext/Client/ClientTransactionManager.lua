@@ -24,6 +24,8 @@ function ClientTransactionManager:ResetVars()
 	}
 
 	self.m_IsPlayerReady = false
+	-- Editor commands sent before the client is ready (see OnSendCommandsToServer).
+	self.m_PendingOutgoing = {}
 	self.m_Syncing = {
 		inProgress = false,
 		targetCommandNum = 0,
@@ -67,6 +69,13 @@ end
 function ClientTransactionManager:ClientUnready()
 	m_Logger:Write("Client Unready")
 	self.m_IsPlayerReady = false
+
+	-- Held commands belong to the level that is going away.
+	if self.m_PendingOutgoing ~= nil and #self.m_PendingOutgoing > 0 then
+		m_Logger:Warning('Dropping ' .. #self.m_PendingOutgoing .. ' editor command batch(es) held before ready: level unloading')
+	end
+
+	self.m_PendingOutgoing = {}
 end
 
 function ClientTransactionManager:ClientReady()
@@ -80,6 +89,18 @@ function ClientTransactionManager:ClientReady()
 	end
 
 	NetEvents:SendLocal("ClientTransactionManager:ClientReady")
+
+	-- Now the server accepts them: send what the editor issued before this point, in order.
+	local s_Pending = self.m_PendingOutgoing or {}
+	self.m_PendingOutgoing = {}
+
+	for _, l_CommandsJson in ipairs(s_Pending) do
+		NetEvents:SendLocal('ClientTransactionManager:InvokeCommands', l_CommandsJson)
+	end
+
+	if #s_Pending > 0 then
+		m_Logger:Write('Sent ' .. #s_Pending .. ' editor command batch(es) held until ready')
+	end
 end
 
 ---Syncs client content, queuing the missing commands and updating the project loading/syncing state
@@ -555,6 +576,17 @@ function ClientTransactionManager:OnUpdateGameObjectRealm(p_GameObject)
 end
 
 function ClientTransactionManager:OnSendCommandsToServer(p_Commands)
+	-- The editor can be open before the client is in game (the WebUI boots on Level:Loaded, e.g. the
+	-- DEV_AUTO_ENTER_EDITOR path, ~2 s before CoreEnteredIngameMessage on a slow client). The server
+	-- drops commands from a player that is not ready yet, with only a console warning, while the
+	-- WebUI already recorded them in its history: a spawn made in that window silently never
+	-- happened. Hold them until ClientReady instead.
+	if not self.m_IsPlayerReady then
+		table.insert(self.m_PendingOutgoing, p_Commands)
+		m_Logger:Write('Holding editor commands until the client is ready (' .. #self.m_PendingOutgoing .. ' batch(es))')
+		return
+	end
+
 	NetEvents:SendLocal('ClientTransactionManager:InvokeCommands', p_Commands)
 end
 

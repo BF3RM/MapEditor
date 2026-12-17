@@ -80,6 +80,8 @@ function ProjectManager:OnRequestProjectData(p_Player, p_ProjectId)
 	m_Logger:Write("Data requested: " .. p_ProjectId)
 
 	local s_ProjectData = DataBaseManager:GetProjectByProjectId(p_ProjectId)
+	-- The project's terrain strokes travel with the export ("terrainEdits"; absent when there are none).
+	s_ProjectData = TerrainEditManager:AddToExport(s_ProjectData, p_ProjectId)
 
 	NetEvents:SendToLocal("MapEditorClient:ReceiveProjectData", p_Player, s_ProjectData)
 end
@@ -91,6 +93,10 @@ function ProjectManager:OnRequestProjectDelete(p_Player, p_ProjectId)
 
 	--TODO: if the project that gets deleted is the currently loaded project, we need to clear all data and reload an empty map.
 	local s_Success = DataBaseManager:DeleteProject(p_ProjectId)
+
+	if s_Success then
+		TerrainEditManager:DeleteProject(p_ProjectId)
+	end
 
 	if s_Success then
 		NetEvents:BroadcastLocal("MapEditorClient:ReceiveProjectHeaders", DataBaseManager:GetProjectHeaders())
@@ -209,7 +215,12 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 		local s_Header = s_ProjectSave[DataBaseManager.m_ExportHeaderName]
 		local s_Data = s_ProjectSave[DataBaseManager.m_ExportDataName]
 
-		s_Success, s_Msg = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
+		local s_HeaderId
+		s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
+
+		if s_Success then
+			TerrainEditManager:ImportInto(s_HeaderId, s_ProjectSave)
+		end
 	end
 
 	if s_Success then
@@ -315,8 +326,12 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 			self:BroadcastTimeStamps(self.m_GUID_To_Timestamps)
 		end
 
-		-- The blueprint layer first: the spawns queued below build their clones from it.
+		-- The assets the project uses, then the blueprint layer: the spawns queued below build from both.
+		AssetManager:RestoreFromProject(self.m_CurrentProjectHeader.id)
 		self:RestoreBlueprintLayer(self.m_CurrentProjectHeader.id)
+		-- The terrain first: objects are placed by absolute transform, but anything that settles on
+		-- the ground (physics, a spawn's raycast) should meet the edited surface.
+		TerrainEditManager:LoadForProject(self.m_CurrentProjectHeader.id)
 
 		self:CreateAndExecuteImitationCommands(s_ProjectSave[DataBaseManager.m_ExportDataName])
 	end
@@ -385,6 +400,14 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	end
 
 	self:UpdateClientProjectHeader(nil)
+
+	-- Vehicle parts become the layer BEFORE the reload, so each vehicle partition gets them at load,
+	-- before anything is built from it (VehicleParts:OnPartitionLoaded).
+	VehiclePartManager:LoadForProject(p_ProjectId)
+
+	-- Terrain edits too: VU only carries terrain edits that exist when a level goes down into the
+	-- next one (TerrainEdits.lua), so the project's layer goes in before the restart.
+	TerrainEditManager:CarryForProject(p_ProjectId)
 
 	-- Arm the level injector so the project's objects load NATIVELY during the loading screen
 	-- (no post-load popping). Set on the server (persists through the restart) and push to
@@ -500,6 +523,10 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	if s_Success and s_HeaderId ~= nil then
 		self:SaveClonedBlueprints(s_HeaderId)
 		self:SaveBlueprintLayer(s_HeaderId)
+		-- Editor-authored assets the project's objects are instances of: recipes + baked partitions.
+		AssetManager:SaveIntoProject(s_HeaderId)
+		VehiclePartManager:SaveIntoProject(s_HeaderId)
+		TerrainEditManager:SaveIntoProject(s_HeaderId)
 	end
 
 	if s_Success then
@@ -746,7 +773,8 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 					transform = l_GameObjectSaveData.transform,
 					variation = l_GameObjectSaveData.variation or 0,
 					gameEntities = {},
-					isEnabled = l_GameObjectSaveData.isEnabled or true,
+					-- not `isEnabled or true`: false or true is true, so a disabled object came back enabled
+					isEnabled = l_GameObjectSaveData.isEnabled ~= false,
 					isDeleted = l_GameObjectSaveData.isDeleted or false,
 					overrides = l_GameObjectSaveData.overrides,
 					prefab = l_GameObjectSaveData.prefab
@@ -757,6 +785,35 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 		end
 
 		::continue::
+	end
+
+	-- State the spawn itself does not restore, as the same commands the editor sends for it. Neither the
+	-- spawn command above (the GameObject takes its blueprint's name; it was never disabled) nor load-screen
+	-- injection carries the name or the enabled flag: a renamed object came back with its blueprint's name
+	-- and a disabled one came back enabled (vu-devenv mapeditor_check, "reload project matches (server)").
+	for _, l_GameObjectSaveData in ipairs(p_ProjectSaveData) do
+		if l_GameObjectSaveData.isDeleted ~= true and l_GameObjectSaveData.origin ~= GameObjectOriginType.CustomChild then
+			local s_Guid = l_GameObjectSaveData.guid:upper()
+			local s_BpName = l_GameObjectSaveData.blueprintCtrRef and l_GameObjectSaveData.blueprintCtrRef.name
+
+			if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName then
+				table.insert(s_SaveFileCommands, {
+					guid = s_Guid,
+					sender = "LoadingSaveFile",
+					type = CommandActionType.SetObjectNameCommand,
+					gameObjectTransferData = { guid = s_Guid, name = l_GameObjectSaveData.name }
+				})
+			end
+
+			if l_GameObjectSaveData.isEnabled == false then
+				table.insert(s_SaveFileCommands, {
+					guid = s_Guid,
+					sender = "LoadingSaveFile",
+					type = CommandActionType.DisableGameObjectCommand,
+					gameObjectTransferData = { guid = s_Guid }
+				})
+			end
+		end
 	end
 
 	ServerTransactionManager:QueueCommands(s_SaveFileCommands)

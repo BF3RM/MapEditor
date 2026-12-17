@@ -37,7 +37,9 @@ export default class VEXTInterface {
 			SetVariation: signals.setVariation.emit,
 			EnabledGameObject: signals.enabledGameObject.emit,
 			DisabledGameObject: signals.disabledGameObject.emit,
-			SetField: signals.setEBXField.emit
+			SetField: signals.setEBXField.emit,
+			TerrainStrokeApplied: (result: CommandActionResult) => editor.terrainBrush.onStrokeApplied(result.raw),
+			TerrainStrokeReverted: (result: CommandActionResult) => editor.terrainBrush.onStrokeReverted(result.raw)
 		};
 
 		this.messages = {
@@ -51,6 +53,9 @@ export default class VEXTInterface {
 			SetProjectData: signals.setProjectData.emit,
 			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit,
 			SetPrefabs: signals.setPrefabs.emit,
+			SetAssets: (payload: any) => this.SetAssets(payload),
+			AssetResult: (payload: any) => this.AssetResult(payload),
+			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
 			SetEditorConfig: this.SetEditorConfig
 		};
 		this.paused = false;
@@ -323,15 +328,34 @@ export default class VEXTInterface {
 		signals.setPrefabs.emit(Array.isArray(prefabs) ? prefabs : Object.values(prefabs || {}));
 	}
 
+	/** Asset recipes from the ext (AssetFactory:OnAssets -> 'SetAssets'): { recipes, removed }. */
+	public SetAssets(payload: any) {
+		const list = (v: any) => (Array.isArray(v) ? v : Object.values(v || {}));
+		signals.setAssets.emit({
+			recipes: list(payload && payload.recipes),
+			removed: list(payload && payload.removed)
+		});
+	}
+
+	/** The server's answer to one asset operation (MapEditorClient:AssetResult). */
+	public AssetResult(result: any) {
+		signals.assetResult.emit({ ok: !!(result && result.ok), result: result ? result.result : undefined });
+	}
+
 	/** Editor knobs from the ext (Editor:InitializeUIData). An empty Lua table arrives as {} -- normalise. */
 	public SetEditorConfig(config: any) {
 		const allowed = config && config.componentAddAllowed;
 		const list: string[] = Array.isArray(allowed) ? allowed.map(String) : Object.values(allowed || {}).map(String);
 		editor.config.componentAddAllowed = list;
 		editor.config.componentAddUnrestricted = !!(config && config.componentAddUnrestricted);
+		const assetAllowed = config && config.assetMemberAllowed;
+		editor.config.assetMemberAllowed = Array.isArray(assetAllowed)
+			? assetAllowed.map(String)
+			: Object.values(assetAllowed || {}).map(String);
 		signals.setEditorConfig.emit({
 			componentAddAllowed: list,
-			componentAddUnrestricted: editor.config.componentAddUnrestricted
+			componentAddUnrestricted: editor.config.componentAddUnrestricted,
+			assetMemberAllowed: editor.config.assetMemberAllowed
 		});
 	}
 
@@ -357,6 +381,33 @@ export default class VEXTInterface {
 		}
 
 		signals.setActiveView.emit(view);
+	}
+
+	// Terrain mode, from the client Lua (ext/Client/TerrainBrush.lua through WebUpdater).
+
+	/** A stroke the in-game brush finished painting: make it one undoable command. */
+	public TerrainStrokeFinished(stroke: any) {
+		editor.terrainBrush.onStrokeFinished(stroke);
+	}
+
+	/** The server's whole terrain layer (join, project load). */
+	public SetTerrainLayer(strokes: any) {
+		editor.terrainBrush.setLayer(strokes);
+	}
+
+	/** Whether terrain edits take on this level, on the client and the server. */
+	public TerrainStatus(status: any) {
+		editor.terrainBrush.onStatus(status);
+	}
+
+	/** Answer to MapEditor:TerrainReport (tests / support). */
+	public TerrainReport(report: any) {
+		editor.terrainBrush.onReport(report);
+	}
+
+	/** Answer to MapEditor:TerrainProbe: the client's own physics heights (tests / support). */
+	public TerrainProbeResult(result: any) {
+		(window as any).__terrainProbe = result;
 	}
 
 	public SetLoadingInfo(info: string) {

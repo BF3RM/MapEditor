@@ -40,6 +40,10 @@ ME_CONFIG = {
 	-- an admin can do from the editor anyway, but keep it off outside dev instances.
 	DEV_RCON_HARNESS = false,
 
+	-- Dev/test: time every MapEditor event/hook handler per level load and print the top ones
+	-- ([LoadProfile] lines in the server console; ext/Shared/Util/LoadProfile.lua).
+	DEV_LOAD_PROFILE = false,
+
 	-- Component types "add component" may build at runtime, by exact type name. ALLOWLIST: each
 	-- listed type was measured through add / value edit / second add / remove / structural revert /
 	-- re-add / delete on the dedicated server with the engine's live-entity list confirming no leak
@@ -59,6 +63,33 @@ ME_CONFIG = {
 		PointLightEntityData = true,
 	},
 	COMPONENT_ADD_UNRESTRICTED = false,
+
+	-- Editor-authored assets (AssetFactory): entity data types an asset may carry as a MEMBER (a
+	-- component of a new GameObject), by exact type name, in ADDITION to COMPONENT_ADD_ALLOWED.
+	-- ReferenceObjectData and its subtypes (a nested blueprint, a vehicle spawner) are always allowed:
+	-- they reference whole blueprints. ALLOWLIST for the same reason as above: each type listed was
+	-- measured through build / spawn / delete on the dedicated server (docs/VERIFICATION.md).
+	ASSET_MEMBER_ALLOWED = {
+	},
+	ASSET_MEMBER_UNRESTRICTED = false,
+	-- Set interfaceHasConnections on an asset that has connections (stock prefabs with internal wiring
+	-- carry True).
+	ASSET_INTERFACE_HAS_CONNECTIONS = true,
+	-- Engine-side owner for an asset's built containers besides the Lua pins (AssetFactory:Anchor):
+	-- 'none' | 'holder' | 'partition' | 'descriptor' (comma-separated combinations allowed).
+	ASSET_ANCHOR = 'none',
+	-- indexInBlueprint of asset members: 'position' (1, 2, ...), 'none' (65535), or a number base.
+	ASSET_MEMBER_INDEX = 'position',
+	-- How asset containers are made: 'ctor' (guid constructor) or 'clone' (Clone() of a template).
+	ASSET_BUILD = 'ctor',
+	-- Vehicle parts (Modules/VehicleParts.lua): also file each part container in the vehicle's own
+	-- partition (DatabasePartition:AddInstance), so it is resolvable by guid like stock data.
+	VEHICLE_PART_ADD_INSTANCE = true,
+	-- Respawn the editor's instances of a vehicle once every realm holds its new chassis (false: they
+	-- keep the old one until they next spawn).
+	VEHICLE_PART_RESPAWN = true,
+	-- Apply vehicle parts inside Partition:Loaded (true) or only at Level:Loaded (false). Bisect knob.
+	VEHICLE_PART_APPLY_AT_PARTITION_LOAD = true,
 
 	-- Seconds a freshly spawned object waits before the overrides it was spawned WITH are applied
 	-- (GameObjectManager:OnPendingOverridesPump). Applying them a frame after the spawn tore down
@@ -134,6 +165,10 @@ ME_CONFIG = {
 	-- Dev: print one line per entity before GameObject:Destroy touches it, so a native death names
 	-- the entity it died on (the log line before the exception).
 	DEV_DESTROY_TRACE = false,
+	-- Dev bisect: comma list of entity type names GameObject:Destroy leaves alone (nil = none).
+	DEV_DESTROY_SKIP = nil,
+	-- Re-measure knob: true restores destroying component entities their owner also frees (GameObject:Destroy).
+	DESTROY_OWNED_COMPONENTS = false,
 	-- Dev: print one line per Disable/Stop/Enable/Start before GameEntity fires it (type, event,
 	-- instanceId), so a native death on a disable path names the entity type it followed. This is
 	-- how the EVENT_DENIED_ENTITY_TYPES list is extended: flip it with `mapeditor.probe knob`.

@@ -12,6 +12,7 @@ require "MessageActions"
 require "ClientTransactionManager"
 require "ClientGameObjectManager"
 require "PartitionInspector"
+require "TerrainBrush"
 local m_NativeViewport = require "NativeViewport"
 
 function MapEditorClient:__init()
@@ -40,6 +41,10 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ProjectImportFinished', self, self.OnProjectImportFinished)
 	NetEvents:Subscribe('MapEditorClient:ReceivePrefabs', self, self.OnReceivePrefabs)
 	NetEvents:Subscribe('MapEditorClient:PrefabTags', self, self.OnPrefabTags)
+	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
+	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
+	NetEvents:Subscribe('MapEditor:TerrainLayer', TerrainBrush, TerrainBrush.OnLayer)
+	NetEvents:Subscribe('MapEditor:TerrainServerLive', TerrainBrush, TerrainBrush.OnServerLive)
 
 	-- WebUI events
 	Events:Subscribe('MapEditor:UIReloaded', self, self.OnUIReloaded)
@@ -62,6 +67,15 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:controlEnd', self, self.OnCameraControlEnd)
 	Events:Subscribe('MapEditor:controlUpdate', self, self.OnCameraControlUpdate)
 	Events:Subscribe('MapEditor:FocusCamera', self, self.OnFocusCamera)
+	-- Terrain mode (ext/Client/TerrainBrush.lua): toolbar settings, the cursor ray, paint on/off,
+	-- and two test/support hooks.
+	Events:Subscribe('MapEditor:TerrainBrush', TerrainBrush, TerrainBrush.OnSettings)
+	Events:Subscribe('MapEditor:TerrainBrushRay', TerrainBrush, TerrainBrush.OnRay)
+	Events:Subscribe('MapEditor:TerrainBrushPaint', TerrainBrush, TerrainBrush.OnPaint)
+	Events:Subscribe('MapEditor:TerrainReport', TerrainBrush, TerrainBrush.OnReport)
+	Events:Subscribe('MapEditor:TerrainProbe', TerrainBrush, TerrainBrush.OnProbe)
+	-- the WebUI boots lazily (first F1), after the layer of a late join arrived: hand it the layer again
+	Events:Subscribe('MapEditor:UIReady', TerrainBrush, TerrainBrush.OnUIReady)
 
 	-- Hooks
 	Hooks:Install('Input:PreUpdate', 200, self, self.OnUpdateInputHook)
@@ -136,6 +150,7 @@ end
 function MapEditorClient:OnUpdatePass(p_Delta, p_Pass)
 	if p_Pass == UpdatePass.UpdatePass_PreSim then
 		Editor:OnUpdatePassPreSim()
+		TerrainBrush:OnUpdatePassPreSim(p_Delta)
 	end
 
 	ClientTransactionManager:OnUpdatePass(p_Delta, p_Pass)
@@ -145,6 +160,7 @@ function MapEditorClient:OnDrawHud()
 	Editor:OnDrawHud()
 	-- DebugRenderer draws must be issued from UI:DrawHud (not Engine:Update).
 	m_NativeViewport:OnDraw()
+	TerrainBrush:OnDraw()
 end
 
 ---@param p_Json string
@@ -335,6 +351,7 @@ function MapEditorClient:OnLevelDestroy()
 	ClientTransactionManager:OnLevelDestroy()
 	ClientGameObjectManager:OnLevelDestroy()
 	UIManager:OnLevelDestroy()
+	TerrainBrush:OnLevelDestroy()
 end
 
 function MapEditorClient:OnLoadResources()
@@ -392,6 +409,7 @@ end
 function MapEditorClient:OnUIReloaded()
 	Editor:InitializeUIData(ClientTransactionManager:GetExecutedCommandActions())
 	UIManager:OnUIReloaded()
+	TerrainBrush:OnUIReady()
 end
 
 function MapEditorClient:OnReceiveProjectHeaders(p_ProjectHeaders)
@@ -404,6 +422,24 @@ end
 
 function MapEditorClient:OnReceivePrefabs(p_Prefabs)
 	WebUpdater:AddUpdate('SetPrefabs', p_Prefabs)
+end
+
+--- The server's verdict on an asset operation: { ok, result } (result is the error text on failure).
+function MapEditorClient:OnAssetResult(p_Json)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
+
+	if s_Ok and type(s_Data) == 'table' then
+		WebUpdater:AddUpdate('AssetResult', s_Data)
+	end
+end
+
+--- The server's answer to a vehicle-part edit or describe (VehiclePartManager): { ok, error?, entry? | describe? }.
+function MapEditorClient:OnVehiclePartResult(p_Json)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
+
+	if s_Ok and type(s_Data) == 'table' then
+		WebUpdater:AddUpdate('VehiclePartResult', s_Data)
+	end
 end
 
 --- Objects saved as a prefab became its first instance on the server (PrefabManager:Save): adopt the

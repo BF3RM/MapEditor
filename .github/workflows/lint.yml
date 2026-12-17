@@ -35,6 +35,7 @@ jobs:
         with:
           node-version-file: "WebUI/package.json"
           cache: "pnpm"
+          cache-dependency-path: "WebUI/pnpm-lock.yaml"
       - name: Install dependencies
         working-directory: "./WebUI"
         run: pnpm install

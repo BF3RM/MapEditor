@@ -270,6 +270,66 @@ local function IsRuntimeEntity(p_GameEntity)
 	return s_DataGuid ~= nil and EBXManager ~= nil and EBXManager:IsRuntimeGuid(s_DataGuid)
 end
 
+local function DataGuidOf(p_GameEntity)
+	local s_DataGuid = nil
+
+	pcall(function()
+		if p_GameEntity.entity ~= nil and p_GameEntity.entity.data ~= nil then
+			s_DataGuid = tostring(p_GameEntity.entity.data.instanceGuid):upper()
+		end
+	end)
+
+	return s_DataGuid
+end
+
+--- The data guids that entities of THIS object list as their own `components`.
+---
+--- An entity built from one of those is owned by the entity whose data lists it, and that owner's
+--- teardown frees it. Destroying it here as well is a double free: measured 2026-12-16 on a stock
+--- OilBarrel (ServerBangerEntity carrying [PartComponentData, RandomDelayEntityData]), delete killed
+--- the server 4 of 4 boots (execute fault eip=0) while leaving either the banger or the RandomDelay
+--- alone survived 3 of 3. It is the same rule the runtime-added component branch below measured on
+--- 2026-12-09; this generalises it from "components the editor added" to "components, full stop".
+local function CollectComponents(p_Components, p_Owned, p_Depth)
+	if p_Components == nil or p_Depth > 8 then
+		return
+	end
+
+	for i = 1, #p_Components do
+		local s_Component = p_Components[i]
+
+		if s_Component ~= nil then
+			p_Owned[tostring(s_Component.instanceGuid):upper()] = true
+
+			-- A component's own components (a part's children) belong to the same owner.
+			if s_Component:Is('ComponentData') then
+				CollectComponents(ComponentData(s_Component).components, p_Owned, p_Depth + 1)
+			end
+		end
+	end
+end
+
+local function OwnedComponentGuids(p_GameEntities)
+	local s_Owned = {}
+
+	for _, l_GE in pairs(p_GameEntities or {}) do
+		local s_Data = nil
+		pcall(function() s_Data = l_GE.entity ~= nil and l_GE.entity.data or nil end)
+
+		-- `components` is declared on GameEntityData (BangerEntityData, StaticModelEntityData, ...)
+		-- and on ComponentData.
+		if s_Data ~= nil then
+			if s_Data:Is('GameEntityData') then
+				CollectComponents(GameEntityData(s_Data).components, s_Owned, 0)
+			elseif s_Data:Is('ComponentData') then
+				CollectComponents(ComponentData(s_Data).components, s_Owned, 0)
+			end
+		end
+	end
+
+	return s_Owned
+end
+
 local function MustNotDestroy(p_GameEntity)
 	if IsRuntimeEntity(p_GameEntity) then
 		return true
@@ -343,6 +403,8 @@ function GameObject:Destroy() -- this will effectively destroy all entities and 
 	end
 
 	if self.gameEntities ~= nil then
+		local s_OwnedComponents = OwnedComponentGuids(self.gameEntities)
+
 		for _, l_GameEntity in pairs(self.gameEntities) do
 			if l_GameEntity ~= nil then
 				if ME_CONFIG.DEV_DESTROY_TRACE == true then
@@ -352,7 +414,16 @@ function GameObject:Destroy() -- this will effectively destroy all entities and 
 						tostring(ME_CONFIG.COMPONENT_ADD_TEARDOWN))
 				end
 
-				if l_GameEntity.isEditorSpawned and IsRuntimeEntity(l_GameEntity) then
+				local s_Skip = type(ME_CONFIG.DEV_DESTROY_SKIP) == 'string' and
+					(',' .. ME_CONFIG.DEV_DESTROY_SKIP .. ','):find(',' .. tostring(l_GameEntity.typeName) .. ',', 1, true) ~= nil
+
+				if s_Skip then
+					-- Dev bisect only (DEV_DESTROY_SKIP): leave this type to whatever else frees it.
+					print('[MapEditor] DESTROY-TRACE skip ' .. tostring(l_GameEntity.typeName))
+				elseif l_GameEntity.isEditorSpawned and ME_CONFIG.DESTROY_OWNED_COMPONENTS ~= true and
+					s_OwnedComponents[DataGuidOf(l_GameEntity) or ''] then
+					-- A component of another entity of this object: its owner frees it (OwnedComponentGuids).
+				elseif l_GameEntity.isEditorSpawned and IsRuntimeEntity(l_GameEntity) then
 					-- Built from a container the editor constructed at runtime (an added component,
 					-- living in the root entity data's `components`). The ROOT entity's teardown
 					-- frees it: measured 2026-12-09 on the dedicated server, the engine's live list

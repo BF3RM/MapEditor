@@ -1,6 +1,7 @@
 <template>
 	<div @mouseup="onMouseUp">
 		<EditorToolbar />
+		<TerrainToolbar />
 		<div id="ViewportContainer"></div>
 		<GoldenLayoutHolder />
 		<!-- Overlays (File menu windows). Each WindowComponent is v-show-hidden until
@@ -12,6 +13,8 @@
 			<ImportProjectComponent />
 			<HotkeysComponent />
 			<PrefabsComponent />
+			<AssetsComponent />
+			<VehiclePartsComponent />
 		</div>
 	</div>
 </template>
@@ -19,21 +22,27 @@
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
 import EditorToolbar from '../EditorComponents/EditorToolbar.vue';
+import TerrainToolbar from '../EditorComponents/TerrainToolbar.vue';
 import GoldenLayoutHolder from '@/script/components/GoldenLayoutHolder.vue';
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
 import PrefabsComponent from '@/script/components/WindowComponents/PrefabsComponent.vue';
+import AssetsComponent from '@/script/components/WindowComponents/AssetsComponent.vue';
+import VehiclePartsComponent from '@/script/components/WindowComponents/VehiclePartsComponent.vue';
 
 export default defineComponent({
 	name: 'EditorView',
 	components: {
 		GoldenLayoutHolder,
 		EditorToolbar,
+		TerrainToolbar,
 		ProjectSettingsComponent,
 		ImportProjectComponent,
 		HotkeysComponent,
-		PrefabsComponent
+		PrefabsComponent,
+		AssetsComponent,
+		VehiclePartsComponent
 	},
 	methods: {
 		onMouseUp(e: any) {

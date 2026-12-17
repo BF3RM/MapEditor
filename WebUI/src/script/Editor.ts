@@ -31,6 +31,7 @@ import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
 import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
+import { TerrainBrush } from './modules/TerrainBrush';
 
 export default class Editor {
 	public config = new Config();
@@ -42,6 +43,8 @@ export default class Editor {
 	public blueprintManager = new BlueprintManager();
 	public gameContext = new GameContext();
 	public fbdMan = new FrostbiteDataManager();
+	/** Terrain mode: the brush, its settings and the strokes applied (modules/TerrainBrush.ts). */
+	public terrainBrush = new TerrainBrush();
 
 	public playerName: string;
 	public gameObjects = new Collections.Dictionary<Guid, GameObject>();
@@ -207,7 +210,15 @@ export default class Editor {
 
 	public Paste() {
 		this.DeselectAll();
-		this.editorCore.PasteObjects(this.copy);
+		// Every paste spawns NEW objects. Re-executing the copied commands themselves sent the first paste's guids
+		// again on every later paste: the second Ctrl+V made no object (vu-devenv mapeditor_check "copy + paste twice").
+		const commands = (this.copy || []).map(
+			(command: SpawnGameObjectCommand) =>
+				new SpawnGameObjectCommand(
+					new GameObjectTransferData({ ...command.gameObjectTransferData, guid: Guid.create() })
+				)
+		);
+		this.editorCore.PasteObjects(commands);
 	}
 
 	public Cut() {

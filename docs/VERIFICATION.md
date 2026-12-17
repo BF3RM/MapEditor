@@ -8,6 +8,134 @@ Instance used: an isolated dedicated server (`vu-devenv`: `dev stage mapeditor`,
 `vu-mapeditor-server`, ports 25201/47201/7949, `-unlisted`, MP_001 ConquestLarge0), staged from
 this repo with `DEV_AUTO_ENTER_EDITOR` and `DEV_RCON_HARNESS` flipped on in the copy only.
 
+## 2026-12-16 (later): vehicle parts -- a wing on the dirt bike flies it (server realm)
+
+Instrument: `tools/e2e/server/server_vehicle_lift.py` on instance `mapeditor` (clean key),
+XP5_001 ConquestLarge0 (`dev_boot.sh mapeditor --map "XP5_001 ConquestLarge0 1"`), no client. A
+server-side bot (`mapeditor.vehicle drive`) holds full throttle on a fresh KLR650 spawned at
+(560, 125, -205), sampled 4x/s; height is compared with the stock run at the same distance along
+the runway (5 m bins), so terrain cancels. Raw runs: `debug/lift_run1.json`, `debug/lift_run2_aoa10.json`.
+
+Parts used: the AH1Z stub wing (WingComponentData A24406C4, its WingPhysicsData copied on write
+with `lift` overridden) and the AH1Z AIM-9 MeshComponentData, added to the KLR650 chassis.
+
+What the engine did, every run (2 boots, 6 part edits, 10 drives, 10 vehicle deletes, 0 deaths):
+- the server's respawned bike has a live ServerWingComponent and ServerMeshComponent built from
+  the part containers (57+ entities vs 56 stock), and the vehicle is still networked;
+- the chassis carries exactly the 2 parts after each edit (no stacking across versions);
+- `clear` puts the stock chassis back: the stock control after 4 edits repeats the first stock
+  run to 0.00 m in every bin.
+
+Lift, height above the stock run (m), bins of 5 m from the start:
+
+| run | top speed m/s | 25-60 m into the runway |
+|---|---|---|
+| wing, lift 18 (AH1Z value), 0 deg incidence | 17.9 | +0.00..+0.03 |
+| wing, lift 4000, 0 deg | 18.1 | -0.23..+0.44 (pitching on bumps only) |
+| wing, lift 18, baseAngleOfAttack 10 | 12.2 | +0.15..+0.85 |
+| wing, lift 400, baseAngleOfAttack 10 | 11.8 | +2.07..+2.86 |
+| wing, lift 4000, baseAngleOfAttack 10 | 12.9 | +2.15..+3.52, still climbing 0.3-0.4 m/s |
+
+So a WingComponentData works on a MotorbikePhysics chassis -- no AeroDynamicPhysics needed. The
+stub wing's LiftCoefficient curve is 0 between -0.75 and +0.75 deg angle of attack, and a bike on
+level ground sits at ~0 deg, so without an incidence angle the wing gives lift * 0 whatever the
+multiplier; with 10 deg it lifts the bike off the ground and its drag costs a third of the top
+speed. 400 vs 4000 differ little: not explained yet (speed-limited by the wing's own drag is the
+first guess, unmeasured).
+
+Two defects found and fixed on the way: (1) `ReplaceInstance(old, new, true)` gives the new
+container the OLD guid, so Apply's "is the current chassis ours" test (by guid) took our own clone
+for stock; it now recognises our chassis by content (it carries a part this layer built). (2) the
+bot stalled the editor's command queue (ServerTransactionManager: a bot is not a client).
+
+Persistence (same day, `server_vehicle_parts_persist.py`, XP5_001, 12/12): parts set -> project
+saved -> parts cleared -> `mapeditor.load` -> layer restored, chassis carries exactly the 2 parts,
+a new bike builds ServerWingComponent + ServerMeshComponent -> full level reload
+(`mapList.runNextRound`) -> the same three checks pass. A level reload passes with the apply inside
+Partition:Loaded and with it left to Level:Loaded (`VEHICLE_PART_APPLY_AT_PARTITION_LOAD`, 1 boot
+each). Side finding: deferring the harness's `mapeditor.load` to a self-unsubscribing
+Engine:Update killed the server on the load (exit 0) on MP_001 and XP5_001 with NO parts, while
+the nested form survived on both maps; the harness stays nested. One earlier XP5 load with parts
+wedged the game thread (Lua waiting in a native call, `debug/threads-persist2`) before the
+version-float fix; not reproduced in the one run since, not root-caused.
+
+Not measured yet: a client (visuals, the client-side chassis swap, late join), collision. A MeshComponentData part has NO collision: it is a render
+component; collision would need a Havok asset carrying the shape.
+
+## 2026-12-16: the "prefab delete" death is a double free of an owned component -- root-caused, fixed
+
+Instrument: server realm, `tools/e2e/server/bisect_runner.py` on instance `mapeditor` (its own
+`mapeditor-dev.key`, MP_001), one cold boot per arm; results in `debug/mapeditor_clean.jsonl`.
+Earlier runs on `mapeditor2` are VOID: its `dev-2.key` was live elsewhere, Zeus dropped the
+server every ~3 s and it exited 0 even idle. Every death below was re-run on the clean key.
+
+| arm (clean key) | result |
+|---|---|
+| idle 180 s | alive |
+| stock OfficeDesk_01_prefab place/delete | 4/4 alive |
+| asset [pallet, pallet] place/delete | 4/4 alive |
+| stock OilBarrel_01 place/delete | DIED round 1 |
+| asset [pallet, barrel] / asset [barrel] | DIED round 1 (both) |
+
+So it was never about prefabs or assets: deleting a stock OilBarrel kills the server.
+`DEV_DESTROY_TRACE` named its three entities, destroyed in this order: ServerPartComponent,
+ServerBangerEntity, RandomDelayEntity; then `+seh` shows an execute fault at eip=0, a call
+through a freed object. The barrel's BangerEntityData lists `Components: [PartComponentData,
+RandomDelayEntityData]`. Bisect with `DEV_DESTROY_SKIP` (types Destroy leaves alone), stock barrel,
+3 rounds each: skip RandomDelayEntity -> alive 3/3; skip ServerBangerEntity -> alive 3/3; skip
+ServerPartComponent -> DIED round 1. Destroying the banger AND the RandomDelayEntity it carries is
+the death: the banger's teardown frees its components, and the editor freed one a second time.
+The desk survived only because its StaticModelEntity's sole component is a PartComponent, whose
+double destroy happens not to fault.
+
+Fix (GameObject:Destroy): an entity whose data guid is listed in the `components` of another
+entity's data in the same object (GameEntityData/ComponentData `components`, recursively) is left
+to its owner's teardown. This is the rule the 2026-12-09 runtime-added-component teardown already
+measured, generalised from "components the editor added" to all components. Measured after the fix:
+stock barrel 4/4 alive with the live RandomDelayEntity count back to its pre-place value every
+round (15->16->15: the owner frees it, nothing leaks); desk 4/4; asset [pallet, barrel] 4/4.
+Control in the same session: `DESTROY_OWNED_COMPONENTS=true` (the old behaviour) -> DIED round 1.
+Not measured: the client realm (same code path; needs the client slot). ServerPartComponent is not
+visible to `mapeditor.probe entities`, so its count was not checked.
+
+## 2026-12-11: editor-authored assets (a new GameObject from nothing) -- first engine facts
+
+Branch `create-features`, instance `mapeditor2` (ports 25202/47202/7950, own server key), server
+realm only. What an asset is and why it is a recipe: `ext/Shared/Modules/AssetFactory.lua` header.
+
+**Measured (one boot, RCON harness, `mapeditor.asset` + `mapeditor.probe`):**
+
+| Step | Result |
+|---|---|
+| construct `SpatialPrefabBlueprint(Guid)` / `ReferenceObjectData(Guid)` / `VehicleSpawnReferenceObjectData(Guid)` from Lua | all construct; ROD defaults `isEvent/PropertyConnectionTarget = 3`, `castSunShadowEnable = true`, `indexInBlueprint = 65535`; `DatabasePartition` has no guid constructor |
+| spawn an EMPTY built `SpatialPrefabBlueprint` (no members, in no partition) through the ordinary SpawnGameObjectCommand | entity bus returned; the editor makes a GameObject with 0 entities; delete of it: alive, 2 of 2 |
+| spawn a built prefab whose members are two RODs to stock statics (LoadingPallet, OilBarrel at +2 m) | both children built (CustomChild, 2 and 3 entities: ServerStaticModelEntity/ServerPartComponent, RandomDelay/ServerBanger/ServerPartComponent) at the right offsets |
+| **delete that instance** | **server died, 2 of 2 boots** (exit 0; `+seh`: execute fault at `eip = 0`) |
+| control: spawn + delete a STOCK `SpatialPrefabBlueprint` with ROD children (OfficeDesk_01_prefab, StoreStack_01_DoubleStack01_Prefab) | alive, 2 of 2 |
+
+So the engine accepts a Lua-built prefab and builds its children; what kills the realm is tearing
+down children built from Lua-OWNED reference containers. `eip = 0` is the signature the
+runtime-component work recorded for a double teardown. Leading hypothesis (NOT verified): the
+engine releases the member ROD when the child's bus is destroyed and a Lua-constructed container
+has no engine-side owner, so it is freed while still referenced. Arms queued
+(`ME_CONFIG.ASSET_ANCHOR` = `partition` | `holder` | `descriptor`, `ASSET_MEMBER_INDEX` =
+`none`, `DEV_DESTROY_TRACE`), scenario `tools/e2e/server/server_asset.py`; blocked
+since 05:48 by the BF3 license failure that stops every vu.com boot on this box.
+
+**Measured offline (no game):**
+- `tools/e2e/server/asset_recipe_test.lua` (lua54): 27/27 -- `NameHash` equals Venice-EBX's resolved
+  ids (Geometry 838548383, OnCaptured 2099208964, CaptureRadius 1043301209, AlternativeSpawnPoints
+  -2001390482), derived member guids are deterministic with no collision in 20000 seeds, variants
+  follow base changes, cycles through nesting are refused, edit ops.
+- `tools/e2e/server/asset_bake_offline_test.py`: 9/9 -- an instance of an asset that nests another
+  goes through `export_save.py` and LevelLoaderGen's override pass with the instance's ROD repointed
+  at the baked asset, the asset registered, and the nested reference pointing at the nested asset's
+  BAKED partition (without the export rewrite it named a partition no bundle has). Rime compile and
+  an in-engine load of such a bake are NOT measured.
+- Standalone browser editor (no game): the Assets window drives create / add component / add child
+  by name / connect / reorder / variant + override + revert, 9/9 (headless Chromium against
+  `pnpm serve`, emulator stand-in for AssetManager).
+
 ## 2026-12-11: vehicle-edit deaths -- the edit's DeepCopy walk dies under the Lua collector; fixed
 
 **Cause:** the per-instance edit's `DataContainerExt:DeepCopy` dies when a Lua collection lands
