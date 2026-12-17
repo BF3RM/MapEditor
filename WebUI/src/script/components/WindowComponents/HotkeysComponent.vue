@@ -173,7 +173,9 @@ export default defineComponent({
 		margin-bottom: 6px;
 
 		.hotkey-col {
-			flex: 1 1 0;
+			flex-grow: 1;
+			flex-shrink: 1;
+			flex-basis: 0px;
 			min-width: 0;
 			display: flex;
 			flex-direction: column;

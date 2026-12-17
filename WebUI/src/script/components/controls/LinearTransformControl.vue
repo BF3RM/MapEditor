@@ -182,11 +182,16 @@ export default defineComponent({
 
 <style lang="scss" scoped>
 /* Gameface-safe: flexbox only, no grid / :not() / pseudo-elements. */
+.transformControls {
+	width: 100%;
+}
+
 .pos-control,
 .rot-control,
 .scale-control {
 	display: flex;
-	flex-flow: row nowrap;
+	flex-direction: row;
+	flex-wrap: nowrap;
 	align-items: center;
 }
 
@@ -203,7 +208,8 @@ export default defineComponent({
 .actions {
 	flex: 0 0 auto;
 	display: flex;
-	flex-flow: row nowrap;
+	flex-direction: row;
+	flex-wrap: nowrap;
 	align-items: center;
 	margin-left: 4px;
 

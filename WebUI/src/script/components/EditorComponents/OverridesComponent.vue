@@ -3,8 +3,11 @@
 		<div class="overrides-body">
 			<div v-if="!selectedGameObject" class="overrides-empty">Select an object to see its overrides.</div>
 			<div v-else-if="overrideList.length === 0 && appliedList.length === 0" class="overrides-empty">
-				No overrides on <span class="ov-name">{{ shortName }}</span
-				>. Edit a field to override it.
+				<!-- Separate lines: Gameface wraps an inline name onto its own line and strands the
+				     sentence's punctuation on the next. -->
+				<div>No overrides on</div>
+				<div class="ov-name">{{ shortName }}</div>
+				<div>Edit a field to override it.</div>
 			</div>
 			<template v-else>
 				<div class="overrides-head">
@@ -237,6 +240,9 @@ export default class OverridesComponent extends EditorComponent {
 
 	.ov-name {
 		color: #dfe4ea;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 }
 

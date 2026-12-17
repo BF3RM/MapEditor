@@ -687,11 +687,16 @@ export default class InspectorComponent extends EditorComponent {
 	width: 18px;
 	height: 18px;
 	border-radius: 3px;
-	background: #eee;
+	/* Dark, outlined when off (was a bright #eee square). This rule is global, so it is also what
+	   the EBX tree's BoolControl boxes get in Gameface. */
+	box-sizing: border-box;
+	background-color: rgba(255, 255, 255, 0.06);
+	border: 1px solid #5c6f84;
 	cursor: pointer;
 }
 .fx-checkbox.checked .fx-checkbox-box {
-	background: #037fff;
+	background-color: #037fff;
+	border-color: #037fff;
 }
 .fx-check {
 	display: none;
@@ -699,8 +704,8 @@ export default class InspectorComponent extends EditorComponent {
 .fx-checkbox.checked .fx-check {
 	display: block;
 	position: absolute;
-	left: 6px;
-	top: 1px;
+	left: 5px;
+	top: 0px;
 	width: 6px;
 	height: 11px;
 	border: solid #fff;
@@ -1035,7 +1040,9 @@ export default class InspectorComponent extends EditorComponent {
 		.Vec2Control .vue-draggable-number-container,
 		.Vec3Control .vue-draggable-number-container,
 		.Vec4Control .vue-draggable-number-container {
-			flex: 1 1 0 !important;
+			flex-grow: 1 !important;
+			flex-shrink: 1 !important;
+			flex-basis: auto !important;
 			min-width: 30px !important;
 		}
 

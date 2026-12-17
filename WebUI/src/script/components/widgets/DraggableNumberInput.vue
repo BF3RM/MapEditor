@@ -238,7 +238,9 @@ export default defineComponent({
 	   earlier user-select fix didn't take. */
 	::v-deep input {
 		order: 1;
-		flex: 1 1 0;
+		flex-grow: 1;
+		flex-shrink: 1;
+		flex-basis: 0px;
 		min-width: 0;
 		width: 100%;
 		height: 24px;

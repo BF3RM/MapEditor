@@ -6,6 +6,8 @@
 //     back to a monospace font without the UI's punctuation (an em dash became a missing-glyph box).
 //   - An icon font's glyph is `content: "\e6df"`: Gameface prints the escape as text ("\e6df 2 elements").
 //     So element-ui's el-icon-* classes are off limits in templates.
+//   - The `flex-flow` shorthand is ignored: `flex-flow: column nowrap` left every vector/struct label
+//     beside its value instead of above it, squeezing the value boxes. Write flex-direction + flex-wrap.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -68,6 +70,10 @@ test('no italic or oblique text (Gameface has no italic face)', () => {
 
 test('no element-ui icon-font classes in templates (the escape prints as text)', () => {
 	assert.deepEqual(hits(/\bel-icon-[a-z]/), []);
+});
+
+test('no flex-flow shorthand (Gameface ignores it; use flex-direction and flex-wrap)', () => {
+	assert.deepEqual(hits(/(^|[;{\s])flex-flow\s*:/), []);
 });
 
 console.log(passed + ' passed');

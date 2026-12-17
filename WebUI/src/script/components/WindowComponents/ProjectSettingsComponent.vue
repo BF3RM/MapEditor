@@ -377,7 +377,9 @@ export default defineComponent({
 		gap: 7px;
 
 		.list-wrapper {
-			flex: 1 1 0;
+			flex-grow: 1;
+			flex-shrink: 1;
+			flex-basis: 0px;
 			min-width: 0;
 			height: 260px;
 			overflow-y: auto;

@@ -90,7 +90,9 @@ export default class EditorComponent extends Vue {
 }
 .EditorComponent.tree-panel > .panel-body > .scrollable,
 .EditorComponent.grid-component > .panel-body > .scrollable {
-	flex: 1 1 0;
+	flex-grow: 1;
+	flex-shrink: 1;
+	flex-basis: 0px;
 	min-height: 0;
 }
 

@@ -50,12 +50,15 @@ export default defineComponent({
 	width: 18px;
 	height: 18px;
 	border-radius: 3px;
-	background: #eee;
+	/* Dark, outlined when off: the old #eee face was a bright white square in the dark panel. */
+	background-color: rgba(255, 255, 255, 0.06);
+	border: 1px solid #5c6f84;
 	cursor: pointer;
 	box-sizing: border-box;
 }
 .BoolControl .fx-checkbox-box.checked {
-	background: #037fff;
+	background-color: #037fff;
+	border-color: #037fff;
 }
 .BoolControl .fx-check {
 	display: none;
@@ -63,8 +66,8 @@ export default defineComponent({
 .BoolControl .fx-checkbox-box.checked .fx-check {
 	display: block;
 	position: absolute;
-	left: 6px;
-	top: 1px;
+	left: 5px;
+	top: 0px;
 	width: 6px;
 	height: 11px;
 	border: solid #fff;

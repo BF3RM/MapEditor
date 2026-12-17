@@ -395,13 +395,16 @@ export default Vue.extend({
    value column is sized by what it holds (row-type-*), so a checkbox does not reserve the width of
    a text box. Margins, not `gap`: the layout must not depend on gap support in Gameface. */
 .row-inline {
-	flex-flow: row nowrap;
+	flex-direction: row;
+	flex-wrap: nowrap;
 	align-items: center;
 	padding: 2px 6px;
 	min-height: 26px;
 
 	> .field-name {
-		flex: 1 1 0;
+		flex-grow: 1;
+		flex-shrink: 1;
+		flex-basis: 0px;
 		margin-right: 8px;
 		white-space: normal;
 		line-height: 1.25;
@@ -419,8 +422,14 @@ export default Vue.extend({
 		flex: 0 0 88px;
 	}
 
+	/* The spacer's width:100% inside an auto-sized column made Gameface give the checkbox the
+	   whole row, squeezing the label to nothing (a bare checkbox with no name). */
 	&.row-type-bool > .field-value {
 		flex: 0 0 auto;
+
+		> .field-spacer {
+			width: auto;
+		}
 	}
 
 	/* An open enum list grows the value downwards; keep the label on the first line. */
@@ -439,7 +448,8 @@ export default Vue.extend({
 
 /* --- wide: label above a full-width control (Vec3 / LinearTransform) --- */
 .row-wide {
-	flex-flow: column nowrap;
+	flex-direction: column;
+	flex-wrap: nowrap;
 	padding: 4px 6px;
 
 	> .field-name {
@@ -449,6 +459,12 @@ export default Vue.extend({
 		letter-spacing: 0.2px;
 	}
 
+	/* Explicit: Gameface does not stretch a column item to the row, so without a width the
+	   vector boxes shrank to their content ("0.0(" in 29px) with the rest of the row empty. */
+	> .field-value {
+		width: 100%;
+	}
+
 	&:hover {
 		background-color: rgba(141, 161, 182, 0.05);
 	}
@@ -456,7 +472,8 @@ export default Vue.extend({
 
 /* --- container: label header above an indented nested block --- */
 .row-container {
-	flex-flow: column nowrap;
+	flex-direction: column;
+	flex-wrap: nowrap;
 	padding: 4px 6px;
 
 	> .field-name {

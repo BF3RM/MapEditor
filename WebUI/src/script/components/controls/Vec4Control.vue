@@ -1,5 +1,5 @@
 <template>
-	<div class="Vec4Control">
+	<div class="Vec4Control" :class="{ 'has-label': !!label }">
 		<!-- v-if on the div, not the span: Gameface has no :empty, so an empty label div kept
 		     its 50px column and starved the value boxes of every EBX vector field. -->
 		<div class="label" v-if="label">
@@ -136,22 +136,39 @@ export default defineComponent({
 .Vec4Control {
 	/* Gameface (Cohtml 2.2.7) does NOT render CSS Grid -> flexbox. */
 	display: flex;
-	flex-flow: row nowrap;
+	flex-direction: row;
+	flex-wrap: nowrap;
 	align-items: center;
 
 	> .label {
-		flex: 0 0 50px;
+		flex: 0 0 auto;
+		width: 20%;
 		overflow: hidden;
 		min-width: 0;
 	}
 
+	/* Sized by percentage, not by flex-grow: inside the EBX tree Gameface left grow-from-zero
+	   axes at their content width (29px inputs, "0.0(") in a 272px row, while a percentage
+	   of the control resolves. flex-grow stays for the browser to spend any remainder. */
 	> .x,
 	> .y,
 	> .z,
 	> .w {
-		flex: 1 1 0;
+		flex-grow: 1;
+		flex-shrink: 1;
+		flex-basis: auto;
+		width: 24%;
 		min-width: 0;
 		margin-left: 3px;
+	}
+
+	&.has-label {
+		> .x,
+		> .y,
+		> .z,
+		> .w {
+			width: 19%;
+		}
 	}
 
 	.vue-draggable-number-container {
