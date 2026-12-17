@@ -580,7 +580,7 @@ export default class InspectorComponent extends EditorComponent {
 .inspector-component .override-panel-head label {
 	color: #4ea3ff;
 	font-size: 12px;
-	font-weight: 600;
+	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0.03em;
 }
@@ -592,7 +592,7 @@ export default class InspectorComponent extends EditorComponent {
 	border-radius: 4px;
 	padding: 4px 10px;
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 700;
 	cursor: pointer;
 }
 

@@ -540,7 +540,7 @@ export default class ReferenceComponent extends Vue {
 		white-space: nowrap;
 		color: #4ea3ff;
 		font-size: 12px;
-		font-weight: 600;
+		font-weight: 700;
 
 		/* CSS-triangle caret — unicode arrows render as tofu in Gameface. */
 		&::before {
@@ -603,7 +603,7 @@ export default class ReferenceComponent extends Vue {
 	   give it the readable body colour and let it wrap instead of truncating the tail. */
 	.path.name {
 		color: #cdd6e0;
-		font-weight: 600;
+		font-weight: 700;
 	}
 
 	/* Loading: identical chip, just a faint pulse so it reads as "filling in" rather

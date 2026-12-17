@@ -1,7 +1,7 @@
 <template>
 	<div class="value">
 		<div @click="visible = !visible" class="elements">
-			<!-- CSS-triangle caret. This was element-ui's <i class="el-icon-arrow-down">, whose glyph
+			<!-- CSS-triangle caret. This was element-ui's arrow icon (an <i> with an icon-font class), whose glyph
 			     is `content: "\e6df"` in the icon font: Gameface prints a CSS escape in `content`
 			     literally, so the header read "\e6df 2 elements". -->
 			<span v-if="field.value.length" class="elements-caret" :class="{ open: visible }"></span>
@@ -373,7 +373,7 @@ export default Vue.extend({
 	font-size: 10px;
 	text-transform: uppercase;
 	color: #e0b64e;
-	font-weight: 600;
+	font-weight: 700;
 }
 
 .comp-type {

@@ -353,7 +353,7 @@ export default class ExpandableTreeSlot extends Vue {
 		font-size: 11px;
 		// color: #000;
 		// text-transform: uppercase;
-		// font-weight: 900;
+		// font-weight: 700;
 	}
 }
 </style>

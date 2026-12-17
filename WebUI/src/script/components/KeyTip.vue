@@ -80,7 +80,7 @@ export default defineComponent({
 		color: #fff;
 		text-transform: uppercase;
 		font-variant-numeric: tabular-nums;
-		font-weight: 600;
+		font-weight: 700;
 		font-size: 1.25vmin;
 		line-height: 1.45vmin;
 

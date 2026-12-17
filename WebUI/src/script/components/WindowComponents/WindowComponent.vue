@@ -94,7 +94,7 @@ export default defineComponent({
 		background: rgba(22, 25, 36, 1);
 		color: #8fa6c0;
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: 700;
 
 		/* Gameface port: the close "×" drawn as two rotated bars (glyph text — `\00d7`,
 		   `&times;` — doesn't render reliably in Cohtml; `content:''` boxes do). */

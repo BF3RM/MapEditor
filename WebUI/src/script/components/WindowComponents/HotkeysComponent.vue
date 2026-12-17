@@ -156,7 +156,7 @@ export default defineComponent({
 		font-size: 14px;
 		margin-bottom: 16px;
 		text-transform: uppercase;
-		font-weight: 600;
+		font-weight: 700;
 		margin-top: 28px;
 
 		&:first-of-type {

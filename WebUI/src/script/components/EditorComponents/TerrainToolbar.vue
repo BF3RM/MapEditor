@@ -384,7 +384,7 @@ export default class TerrainToolbar extends Vue {
 .tt-title {
 	display: flex;
 	align-items: center;
-	font-weight: 600;
+	font-weight: 700;
 	font-size: 13px;
 	margin-right: 12px;
 	color: #fff;
@@ -421,7 +421,7 @@ export default class TerrainToolbar extends Vue {
 }
 .tt-op.active {
 	color: #0b0e14;
-	font-weight: 600;
+	font-weight: 700;
 }
 .tt-op-raise.active {
 	background-color: #59ff73;
@@ -440,7 +440,7 @@ export default class TerrainToolbar extends Vue {
 	color: #929ead;
 	text-transform: uppercase;
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 700;
 }
 .tt-slider {
 	position: relative;
@@ -495,7 +495,7 @@ export default class TerrainToolbar extends Vue {
 }
 .tt-painting {
 	color: #fff;
-	font-weight: 600;
+	font-weight: 700;
 }
 .tt-warning {
 	flex-basis: 100%;
