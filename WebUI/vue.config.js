@@ -26,6 +26,7 @@ module.exports = {
 		proxy: {
 			'/authoring': {
 				target: 'http://127.0.0.1:8092',
+				changeOrigin: true,
 				pathRewrite: { '^/authoring': '' }
 			},
 			// Level geometry, extracted from the game on demand by tools/meshes/mesh_server.py

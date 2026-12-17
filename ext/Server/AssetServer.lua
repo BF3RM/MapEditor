@@ -1,13 +1,10 @@
--- The host runs the project service. Viewers receive complete revisions over
--- the same local mod event channel as the partition inspector.
-local service = 'http://127.0.0.1:8092'
+local started = AssetCompiler:Start()
+local pending
 local viewers = {}
 local owner
 local preview
 local snapshot
 local revision = 0
-local elapsed = 0
-local fetching = false
 local chunkSize = 8000
 
 local function notify(player, kind, value)
@@ -15,6 +12,7 @@ local function notify(player, kind, value)
 end
 
 local function leave(player)
+	if pending == viewers[player.name] then pending = nil end
 	viewers[player.name] = nil
 	if owner == player.name then
 		owner = next(viewers)
@@ -24,30 +22,19 @@ local function leave(player)
 	end
 end
 
-local function fetch()
-	fetching = true
-	Net:GetHTTPAsync(service .. '/revision', function(response)
-		local current = response and tonumber(response.body)
-		if not current or current == 0 then
-			for _, viewer in pairs(viewers) do
-				notify(viewer.player, 'status', current and 'Send an asset from Blender' or 'Start the host asset service')
-			end
-		elseif revision ~= current then
-			Net:GetHTTPAsync(service .. '/preview', function(result)
-				if result and result.status == 200 then
-					snapshot = result.body
-					revision = current
-				else
-					for _, viewer in pairs(viewers) do
-						notify(viewer.player, 'status', 'Could not build the preview')
-					end
-				end
-				fetching = false
-			end)
-			return
+local function pollCompiler()
+	local data, status, result = AssetCompiler:Poll()
+	if status ~= 0 then
+		if pending then
+			notify(pending.player, 'saved', result)
+			if status == 409 then pending.revision = 0 end
 		end
-		fetching = false
-	end)
+		pending = nil
+	end
+	if data ~= '' then
+		snapshot = data
+		revision = revision + 1
+	end
 end
 
 NetEvents:Subscribe('MapEditor:AssetRequest', function(player, message)
@@ -57,6 +44,11 @@ NetEvents:Subscribe('MapEditor:AssetRequest', function(player, message)
 		owner = owner or name
 		viewers[name] = {player = player, revision = 0}
 		notify(player, 'owner', owner == name and 'yes' or 'no')
+		if not started then
+			notify(player, 'status', 'Asset compiler unavailable. Check the server log.')
+		elseif not snapshot then
+			notify(player, 'status', 'Send an asset from Blender')
+		end
 	elseif action == 'close' then
 		leave(player)
 	elseif owner == name then
@@ -66,28 +58,20 @@ NetEvents:Subscribe('MapEditor:AssetRequest', function(player, message)
 				if key ~= name then notify(viewer.player, 'preview', data) end
 			end
 		elseif action == 'edit' or action == 'build' then
-			if action == 'build' then
-				local request = json.decode(data)
-				data = json.encode({id = request.id, revision = request.revision})
+			if not started then
+				notify(player, 'saved', '{"message":"Asset compiler unavailable."}')
+			elseif AssetCompiler:BuildAsync(action, data) then
+				pending = viewers[name]
+			else
+				notify(player, 'saved', '{"message":"A build is already in progress."}')
 			end
-			Net:PostHTTPAsync(service .. '/' .. action, data, function(response)
-				local viewer = viewers[name]
-				if not viewer then return end
-				local result = response and response.body or '{"message":"Host asset service unavailable"}'
-				notify(viewer.player, 'saved', result)
-				if response and response.status == 409 then viewer.revision = 0 end
-			end)
 		end
 	end
 end)
 
-Events:Subscribe('Engine:Update', function(dt)
-	if not owner then return end
-	elapsed = elapsed + dt
-	if not fetching and elapsed >= 0.75 then
-		elapsed = 0
-		fetch()
-	end
+Events:Subscribe('Engine:Update', function()
+	if not started or not owner then return end
+	pollCompiler()
 	for _, viewer in pairs(viewers) do
 		if snapshot and viewer.revision ~= revision then
 			viewer.revision = revision
@@ -112,7 +96,6 @@ Events:Subscribe('Player:Left', leave)
 Events:Subscribe('Level:Destroy', function()
 	viewers = {}
 	owner = nil
-	snapshot = nil
 	preview = nil
-	revision = 0
+	pending = nil
 end)

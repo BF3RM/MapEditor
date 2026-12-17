@@ -51,7 +51,7 @@ async function request(path: string, data?: any) {
 			: { cache: 'no-store' }
 	);
 	const result = await response.json();
-	if (!response.ok) throw new Error(result.message || 'Asset service unavailable');
+	if (!response.ok) throw new Error(result.message || 'MapEditor server unavailable');
 	return result;
 }
 
@@ -66,7 +66,7 @@ async function refresh() {
 			if (!sending && asset.revision >= session.revision) receive(asset);
 		}
 	} catch {
-		session.status = 'Start the local asset service';
+		session.status = 'Start the local MapEditor server';
 	} finally {
 		checking = false;
 	}
