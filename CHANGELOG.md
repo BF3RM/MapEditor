@@ -31,8 +31,9 @@ This entry covers everything since then.
 ### Terrain editing (new)
 - Terrain mode: toolbar mountain button or T. It has Raise, Lower, Flatten and Smooth brushes, with size and strength controls.
 - Each stroke is one undoable command and shows in History.
-- Strokes are saved per project, exported and imported as `terrainEdits`, carried through a project load, and sent to clients that join late.
-- The toolbar warns when the engine will no longer apply edits. See Known limitations below.
+- Strokes are saved per project, exported and imported as `terrainEdits` (import keeps them), carried through a project load, and sent to clients that join late.
+- Each realm is either **live** or **frozen** (see Known limitations). On a frozen realm the toolbar turns painting off and says why and what to do. The server refuses strokes it cannot apply, so its physics and late joiners always match what the engine shows. A project loaded on a frozen server keeps its strokes: they are saved and exported with it, and applied when the server next starts with it.
+- **Load at next server start** (Terrain toolbar): a one-shot that loads the project with the server's first level, the only level where its terrain can be applied and edited again.
 
 ### EBX editing, overrides and prefabs (new)
 - **Live in-game EBX editing:** edit an object's blueprint fields in the inspector.
@@ -58,7 +59,13 @@ This entry covers everything since then.
 - Rename reaches the server.
 - Undo of an inspector field edit restores the old value.
 - The History panel's highlight, duplicate entries and time-travel are fixed.
-- Project Settings refreshes the project list again.
+- Projects load onto the running level without a round restart when nothing has been edited on it yet: same map and mode, and no commands, blueprint layer, vehicle parts or strokes. Otherwise they reload as before.
+- Project Settings:
+  - It refreshes the project list again.
+  - It no longer closes as soon as it opens once a project has been saved or loaded.
+  - It opens on the loaded project.
+  - File > Save saves the loaded project, and New Save has its own name field.
+- Sliders and other controls respond to every press again. Gameface events carry no `timeStamp`, and Vue dropped bubbled events because of it. A polyfill (`hacks/EventTimeStamp.ts`) fixes this.
 - Commands sent before the client is ready are held instead of lost. A connected bot no longer stalls the command queue.
 - Client resync: syncing no longer hangs after errors, and the editor stays open through a resync.
 - New `tools/export_save.py` exports a project from `mod.db` into the JSON that LevelLoaderGen bakes. It includes the `ebx` override section, which the copy-paste Export textarea does not.
@@ -89,5 +96,5 @@ Other fixes:
 - A USD level export and import pipeline for research lives under `tools/usd` and `tools/meshes`. It is not part of the mod at runtime.
 
 ### Known limitations
-- **Terrain edits apply only on the first level a server or client process loads** (an engine limit, measured). A project load carries its terrain once. Painting after a later round restart needs a server restart. See `docs/terrain-editing.md`.
+- **Terrain edits apply only on the first level a server or client process loads** (an engine limit, measured). A second level is frozen, even on a different map. Edits that were live when the first level went down stay frozen into every later level. MapEditor reports this state and stays consistent with it, but cannot lift it: painting again needs a server restart (use "load at next server start"). See `docs/terrain-editing.md`.
 - `LOAD_INJECTION` (spawning saved objects during the loading screen) is off by default. It can hit an engine crash on very large saves.

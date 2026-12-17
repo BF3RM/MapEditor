@@ -44,7 +44,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
 	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
 	NetEvents:Subscribe('MapEditor:TerrainLayer', TerrainBrush, TerrainBrush.OnLayer)
-	NetEvents:Subscribe('MapEditor:TerrainServerLive', TerrainBrush, TerrainBrush.OnServerLive)
+	NetEvents:Subscribe('MapEditor:TerrainServerStatus', TerrainBrush, TerrainBrush.OnServerStatus)
 
 	-- WebUI events
 	Events:Subscribe('MapEditor:UIReloaded', self, self.OnUIReloaded)

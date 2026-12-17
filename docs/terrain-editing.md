@@ -75,36 +75,67 @@ It paints the level's heightfield through VU's
 
 ## The engine limit: first level per process
 
-This was measured with the `mapeditor.terrain live|test|apply|revertall` verbs, over three round
-restarts on MP_001, on both server and client.
+**TerrainEditing changes the terrain only on the first level a game process loads.** This holds for the
+server and for every client. After any later level load (a round restart, a map change, a project load
+that reloads the level), `ApplyHeightEdit` still returns ids and `RevertEdit` / `RevertAll` still return
+`true`, but the terrain does not change, for the rest of that process. The official docs (build 20939)
+do not mention this; they only say edits survive a level load.
 
-- **TerrainEditing changes the terrain only on the first level a game process loads.** After any
-  later level load, `ApplyHeightEdit`, `RevertEdit` and `RevertAll` keep returning ids and `true`, but
-  they change nothing. A later level load means a round restart, a map change, or a project load
-  (which restarts the round). This holds for the rest of the process.
-- **Edits that exist when the first level is destroyed are applied by the engine to the next level,
-  and are then frozen there.** `RevertAll` on level 2 does not remove them. An edit made on level 2
-  does not carry to level 3. `RevertAll` *during* level 1's `Level:Destroy` does work.
+Measured on the dev server (build 21097, MP_001), each against the same probe on the first level, where a
++3 m edit reads 79.64 -> 82.64 in the same frame:
 
-The editor works within this limit:
+| Experiment | Level 2 (or later) |
+|---|---|
+| Round restart with no edit alive and no `RevertAll` at `Level:Destroy` | dead: 79.64 -> 79.64 |
+| Same, with NO TerrainEditing call at all before it (no probe, no `RevertAll` at start) | dead |
+| A different map (MP_003) as the fourth level | dead |
+| An edit made on level 2, read on level 3 | absent |
+| An edit applied during level 3's `Level:LoadResources`, before its terrain exists | absent |
+| An edit alive when level 1 was destroyed | present on level 2 and level 3; `RevertAll` cannot remove it |
+| An edit alive when level 1 was destroyed, `RevertAll` in that `Level:Destroy` (the default) | gone on level 2 |
+| An edit applied during level 2's `Level:LoadResources` (the first transition) | absent on level 2 |
 
-- **Loading a project carries its terrain.** Before the round restarts, the server sets the project's
-  layer as the live edits, on both realms, and they are not reverted at `Level:Destroy`. The engine
-  then carries them into the reloaded level.
+So nothing MapEditor does causes it, and nothing a mod can call undoes it: the only way back is a new
+process. The edits alive when the first level is destroyed are carried into every later level and are
+then **frozen** there.
 
-  Verified in game:
-  1. Paint a stroke, then save the project.
-  2. Load the project. The round restarts, and the client drops on the known reload timeout.
-  3. Rejoin.
-  4. The server reads 82.34 at the stroke's centre, where the terrain was 73.84 before the stroke.
-     The rejoined client reads the same 82.34.
-- **Each realm probes whether edits are live.** Shortly after each level load it applies a 1 m test
-  dab at open terrain, measures it, and reverts it in the same frame. The server broadcasts the result
-  to the clients. The toolbar warns when this realm's edits, or the server's, no longer take effect.
-  See `evidence/level2-warning.png` in the PR.
-- **This means:** terrain edits work from a fresh server start (level 1), and a project load carries
-  them once. Painting after a second level load on the same server process needs a server restart.
-  A client that joins later is a fresh process, so its own first level is live.
+### How the editor handles it
+
+- **Each realm probes** shortly after each level load: a 1 m test dab at open terrain, measured and
+  reverted in the same frame. The server sends its result to every client (`MapEditor:TerrainServerStatus`).
+- **A frozen realm keeps its layer equal to what its engine has.** The server refuses strokes and undos
+  it cannot apply instead of recording edits that do not exist, so what it sends a late joiner and what
+  every client shows is the terrain the server's physics (soldiers, vehicles, bullets, bots) collides
+  with. A frozen client keeps counting the server's commands but cannot show them.
+- **Painting is off on a frozen realm,** and the terrain toolbar says why and what to do:
+  - the server is frozen: every player's toolbar offers *Load this project at the next server start*;
+  - only this client is frozen: restart the game and rejoin. The server and the other players are fine.
+- **A project loads without a level reload when it can,** so nobody's terrain freezes: same map and mode,
+  nothing edited on the level yet (no command run, no blueprint layer, vehicle parts or terrain strokes),
+  every bundle it needs mounted, and no vehicle parts in the project. That is the case right after a
+  server start. Otherwise it reloads the level, as before.
+- **A project load that reloads the level carries its terrain** while the server is still live: its
+  strokes become the layer before the round restarts, on the server and every client, and the engine
+  re-applies them to the new level. After that, the server is frozen.
+- **A project loaded on a frozen server** keeps its strokes as the project's layer: they are not shown
+  (the server does not have them), they are saved and exported with the project, and the toolbar says so.
+- **Load at the next server start** (`ProjectManager:ArmBootProject`, the toolbar button, or
+  `mapeditor.boot <id>` over RCON) arms a project for one server start. That start loads the project with
+  its first level, the only level on which its terrain can be applied and edited again. It is one-shot:
+  a project that fails to load cannot take every later start down with it.
+
+### What a player has to do
+
+| Situation | Terrain editing |
+|---|---|
+| Fresh server, fresh game, load a project, edit | works for everyone (the project loads in place) |
+| A project load or round restart reloaded the level | frozen on the server and on every game that was in. Arm the project, restart the server, players restart their game and rejoin |
+| A player joins a live server with a freshly started game | works for them |
+| A player who stayed through a reload | frozen for that player only until they restart their game |
+
+VU has no RCON command that restarts the server process, so the editor cannot restart it itself: that
+is the host's restart (a hosting panel, `systemctl restart`, `./dev docker reload --restart` in
+vu-devenv).
 
 ## Testing
 
