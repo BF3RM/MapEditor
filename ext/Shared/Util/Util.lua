@@ -222,7 +222,8 @@ function dus_MatrixParent(o)
 	if type(o) == 'table' then
 		local s = '{ '
 
-		for k, v in pairs(o) do
+		for l_Key, v in pairs(o) do
+			local k = l_Key
 			if type(k) ~= 'number' then k = '"' .. k .. '"' end
 			s = s .. '[' .. k .. '] = ' .. dus_MatrixParent(v) .. ','
 		end
@@ -369,7 +370,8 @@ function dump(o)
 	if type(o) == 'table' then
 		local s = '{ '
 
-		for k, v in pairs(o) do
+		for l_Key, v in pairs(o) do
+			local k = l_Key
 			if type(k) ~= 'number' then k = '"' .. k .. '"' end
 			s = s .. '[' .. k .. '] = ' .. dump(v) .. ','
 		end
