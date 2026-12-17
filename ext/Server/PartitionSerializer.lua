@@ -62,6 +62,8 @@ function PartitionSerializer:__init()
 	m_Logger:Write("Initializing PartitionSerializer")
 	-- partitionGuidLower -> DatabasePartition (the live engine object)
 	self.m_Partitions = {}
+	-- The level the cached handles belong to (see OnLoadResources).
+	self.m_CacheLevel = nil
 	-- FIFO of outgoing responses, each { player, msgs = {...}, idx }. A list, not one slot: a
 	-- single slot meant a new request discarded whatever was still being sent.
 	self.m_SendQueue = {}
@@ -74,6 +76,7 @@ function PartitionSerializer:RegisterEvents()
 	-- Cache every partition as it loads so we can serialize it on demand later.
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+	Events:Subscribe('Level:LoadResources', self, self.OnLoadResources)
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 
 	-- WebUI (via client Lua) asks for a partition's live data.
@@ -88,6 +91,28 @@ function PartitionSerializer:OnPartitionLoaded(p_Partition)
 	end
 
 	self.m_Partitions[tostring(p_Partition.guid):lower()] = p_Partition
+end
+
+---A DIFFERENT level is starting to load: every cached handle belongs to the old one.
+---
+---OnLevelDestroy keeps the cache because a project load restarts the SAME level with its partitions
+---still mounted (GH #390). A real map change is different: the old level's partitions are freed, and
+---the cached handles point at freed memory. Touching one is a native fault, not a Lua error, so
+---pcall does not catch it: loading RealityMod's XP1_004 save (a map change from MP_001) and then
+---selecting an object made the inspector resolve a reference, miss the cache, walk every stale
+---handle in _ResolvePartition's name loop and take the server down (exit 5, access violation in
+---veniceext reading p_Partition.guid). This fires before the new level's partitions load, so the
+---cache refills from Partition:Loaded for the level that is really there.
+---@param p_LevelName string
+function PartitionSerializer:OnLoadResources(p_LevelName)
+	local s_Level = tostring(p_LevelName)
+
+	if self.m_CacheLevel ~= nil and self.m_CacheLevel ~= s_Level then
+		m_Logger:Write("Level changed (" .. self.m_CacheLevel .. " -> " .. s_Level .. "): dropping cached partitions")
+		self.m_Partitions = {}
+	end
+
+	self.m_CacheLevel = s_Level
 end
 
 function PartitionSerializer:OnLevelDestroy()
@@ -1140,6 +1165,20 @@ function PartitionSerializer:_ResolvePartition(p_GuidOrName)
 
 	-- Direct GUID hit (the WebUI sends FBPartition.guid).
 	local s_Key = tostring(p_GuidOrName):lower()
+
+	-- Ask the engine first: a live lookup never hands back a freed handle, and it also finds
+	-- partitions that stayed mounted across a map change (Partition:Loaded does not re-fire for
+	-- those, so the cache dropped in OnLoadResources would miss them). Only for guid-shaped keys:
+	-- Guid() on a name raises from inside the native binding, which is not safe to pcall.
+	if s_Key:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$') then
+		local s_Live = nil
+		pcall(function() s_Live = ResourceManager:FindDatabasePartition(Guid(s_Key:upper())) end)
+
+		if s_Live ~= nil then
+			self.m_Partitions[s_Key] = s_Live
+			return s_Live
+		end
+	end
 	local s_ByGuid = self.m_Partitions[s_Key]
 
 	if s_ByGuid ~= nil then
