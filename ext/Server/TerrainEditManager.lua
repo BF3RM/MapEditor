@@ -16,6 +16,15 @@
 ---
 ---Big layers go out in several NetEvents (LAYER_CHUNK_BYTES): a reliable NetEvent is limited to
 ---~8 KB, and one save can hold hundreds of strokes.
+---
+---Past this server process's first level the terrain is FROZEN (TerrainEdits.lua, header): what the
+---server's physics has can no longer change. Then:
+---  * the layer clients are sent is the frozen one -- what the server's physics really has -- so every
+---    player sees the terrain soldiers, vehicles and bullets collide with;
+---  * a project loaded meanwhile keeps its own strokes as the PROJECT layer (m_ProjectLayer): saved with
+---    the project, exported, and applied when the server next starts with that project
+---    (ProjectManager:ArmBootProject), but not shown, because it is not what the server has;
+---  * every client is told (MapEditor:TerrainServerStatus) and its toolbar says why and what to do.
 TerrainEditManager = class 'TerrainEditManager'
 
 local m_Logger = Logger("TerrainEditManager", true)
@@ -27,10 +36,73 @@ TerrainEditManager.EXPORT_KEY = 'terrainEdits'
 function TerrainEditManager:__init()
 	self.m_TableReady = false
 	self.m_Seq = 0
+	-- the loaded project's strokes when they differ from what this (frozen) server has; nil: the same
+	self.m_ProjectLayer = nil
 	-- the server's per-level probe (TerrainEdits:ProbeLive): every client's toolbar shows it
 	TerrainEdits.OnLiveChanged = function(p_Live)
-		NetEvents:BroadcastLocal('MapEditor:TerrainServerLive', json.encode({ live = p_Live }))
+		self:SendStatus(nil)
 	end
+end
+
+---The server's terrain state, for every client's toolbar: { live, frozen, levelLoads, count,
+---projectCount (strokes of the loaded project when they are not what the server has), boot }
+function TerrainEditManager:Status()
+	local s_Status = TerrainEdits:Status()
+
+	if self.m_ProjectLayer ~= nil then
+		s_Status.projectCount = #self.m_ProjectLayer
+	end
+
+	s_Status.boot = ProjectManager ~= nil and ProjectManager.GetBootProject ~= nil and ProjectManager:GetBootProject() or nil
+	s_Status.project = ProjectManager ~= nil and ProjectManager.m_CurrentProjectHeader ~= nil and
+		ProjectManager.m_CurrentProjectHeader.id or nil
+
+	return s_Status
+end
+
+---MapEditor:TerrainServerStatus to one player, or everyone.
+function TerrainEditManager:SendStatus(p_Player)
+	local s_Json = json.encode(self:Status())
+
+	if p_Player == nil then
+		NetEvents:BroadcastLocal('MapEditor:TerrainServerStatus', s_Json)
+	else
+		NetEvents:SendToLocal('MapEditor:TerrainServerStatus', p_Player, s_Json)
+	end
+end
+
+---The strokes a save of the loaded project must hold: its own layer when the server is frozen on
+---another one, else what the server has.
+function TerrainEditManager:ProjectStrokes()
+	return self.m_ProjectLayer or TerrainEdits:Strokes()
+end
+
+---p_Strokes become the loaded project's layer: in the terrain when this server can still change it,
+---else kept as the project layer (pending a server start with this project).
+---@return integer applied, integer reverted, integer failed
+function TerrainEditManager:TakeProjectLayer(p_Strokes, p_Carry)
+	local s_Applied, s_Reverted, s_Failed
+
+	if TerrainEdits:IsFrozen() then
+		s_Applied, s_Reverted, s_Failed = 0, 0, 0
+		self.m_ProjectLayer = (not TerrainEdits:SameLayer(p_Strokes)) and p_Strokes or nil
+
+		if self.m_ProjectLayer ~= nil then
+			m_Logger:Warning('The project has ' .. #p_Strokes .. ' terrain stroke(s) this server cannot apply: its terrain ' ..
+				'is frozen with ' .. TerrainEdits:Count() .. ' (' .. TerrainEdits:FrozenError() .. '). They are kept with ' ..
+				'the project; arm the project for the next server start (the Terrain toolbar) and restart the server to apply them.')
+		end
+	else
+		self.m_ProjectLayer = nil
+
+		if p_Carry then
+			s_Applied, s_Reverted, s_Failed = TerrainEdits:CarryIntoNextLevel(p_Strokes)
+		else
+			s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(p_Strokes)
+		end
+	end
+
+	return s_Applied, s_Reverted, s_Failed
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -62,7 +134,7 @@ function TerrainEditManager:SendLayer(p_Player, p_Strokes, p_Carry)
 
 	for i, l_Chunk in ipairs(s_Chunks) do
 		local s_Payload = json.encode({ seq = self.m_Seq, part = i, parts = #s_Chunks, strokes = l_Chunk,
-			carry = p_Carry == true, serverLive = TerrainEdits:IsLive() })
+			carry = p_Carry == true })
 
 		if p_Player == nil then
 			NetEvents:BroadcastLocal('MapEditor:TerrainLayer', s_Payload)
@@ -78,6 +150,7 @@ end
 ---Sent even when empty: the client may still carry edits from a previous level or server.
 function TerrainEditManager:SendLayerTo(p_Player)
 	local s_Strokes = TerrainEdits:Strokes()
+	self:SendStatus(p_Player)
 	self:SendLayer(p_Player, s_Strokes)
 
 	if #s_Strokes > 0 then
@@ -136,7 +209,7 @@ function TerrainEditManager:WriteProject(p_HeaderId, p_Strokes)
 end
 
 function TerrainEditManager:SaveIntoProject(p_HeaderId)
-	local s_Count = self:WriteProject(p_HeaderId, nil)
+	local s_Count = self:WriteProject(p_HeaderId, self:ProjectStrokes())
 
 	if s_Count > 0 then
 		m_Logger:Write('Saved ' .. s_Count .. ' terrain stroke(s) into project ' .. tostring(p_HeaderId))
@@ -174,14 +247,16 @@ end
 ---(the engine re-applies them to the new level's terrain; see TerrainEdits:CarryIntoNextLevel).
 function TerrainEditManager:CarryForProject(p_HeaderId)
 	local s_Strokes = self:ReadProject(p_HeaderId)
-	local s_Applied, s_Reverted, s_Failed = TerrainEdits:CarryIntoNextLevel(s_Strokes)
+	local s_Applied, s_Reverted, s_Failed = self:TakeProjectLayer(s_Strokes, true)
 
-	if #s_Strokes > 0 or s_Reverted > 0 then
+	if (#s_Strokes > 0 or (s_Reverted or 0) > 0) and self.m_ProjectLayer == nil then
 		m_Logger:Write('Project ' .. tostring(p_HeaderId) .. ': terrain layer of ' .. #s_Strokes .. ' stroke(s) carried ' ..
 			'into the reload (' .. s_Applied .. ' applied, ' .. s_Reverted .. ' reverted, ' .. s_Failed .. ' failed)')
 	end
 
+	-- Clients carry what the server has: on a frozen server that is the frozen layer, not the project's.
 	self:SendLayer(nil, TerrainEdits:Strokes(), true)
+	self:SendStatus(nil)
 
 	return #s_Strokes
 end
@@ -191,14 +266,15 @@ end
 ---in their ClientReady handshake). Runs before the object commands are queued.
 function TerrainEditManager:LoadForProject(p_HeaderId)
 	local s_Strokes = self:ReadProject(p_HeaderId)
-	local s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(s_Strokes)
+	local s_Applied, s_Reverted, s_Failed = self:TakeProjectLayer(s_Strokes, false)
 
-	if #s_Strokes > 0 or s_Reverted > 0 then
+	if (#s_Strokes > 0 or s_Reverted > 0) and self.m_ProjectLayer == nil then
 		m_Logger:Write('Project ' .. tostring(p_HeaderId) .. ': terrain layer of ' .. #s_Strokes .. ' stroke(s) (' ..
 			s_Applied .. ' applied, ' .. s_Reverted .. ' reverted, ' .. s_Failed .. ' failed)')
 	end
 
 	self:SendLayer(nil, TerrainEdits:Strokes())
+	self:SendStatus(nil)
 
 	return #s_Strokes
 end

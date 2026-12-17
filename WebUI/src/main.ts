@@ -1,3 +1,5 @@
+// Before Vue: Gameface events have no timeStamp, which made Vue drop bubbled events (see the file).
+import '@/script/hacks/EventTimeStamp';
 import Vue from 'vue';
 import App from './App.vue';
 import store from './store';

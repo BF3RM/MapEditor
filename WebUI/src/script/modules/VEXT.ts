@@ -400,6 +400,11 @@ export default class VEXTInterface {
 		editor.terrainBrush.onStatus(status);
 	}
 
+	/** A click the client refused to paint: this game or the server can no longer change its terrain. */
+	public TerrainPaintRefused() {
+		editor.terrainBrush.onPaintRefused();
+	}
+
 	/** Answer to MapEditor:TerrainReport (tests / support). */
 	public TerrainReport(report: any) {
 		editor.terrainBrush.onReport(report);
