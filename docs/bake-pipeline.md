@@ -5,6 +5,37 @@ whole thing on Linux. Everything here was established by running it, not from up
 
 ---
 
+## 0. The pipeline in one page
+
+One file carries a level edit from the editor to production: the **project file**
+(`{"header", "data", "ebx", "blueprintLayer", "terrainEdits", ...}`). Every step reads or writes it,
+and each step is one command.
+
+| step | command | why there |
+|---|---|---|
+| save | in game: Project Settings > Save | the editor stores the project in its `mod.db`, with the cloned blueprint of every overridden object (`project_ebx`), which only exists while the level runs |
+| export | `tools/level.py export "<project>" [-o FILE]` (run where the server's `mod.db` is; `--db PATH` otherwise) | a game client cannot write files (VEXT has no file access, Gameface no downloads), so the file comes from the database the server wrote. In game, Project Settings > Export shows the same project (now including `ebx` and `blueprintLayer`) |
+| import | `tools/level.py import FILE [--db PATH] [--replace]`, or in game Project Settings > Import with the file's text | both store every table the editor reads; the in-game Import now keeps `ebx` and `blueprintLayer` too |
+| check | `tools/level.py roundtrip FILE`, `tools/level.py diff A B` | import + export through a scratch database must give the same project; `diff` compares two files by object guid, partition and stroke |
+| build | `tools/level.py build FILE --base <RMLevelLoaderGen> [-o mods/rm-levelloader]` | LevelLoaderGen, the generator CI uses, with Rime built from the commit it pins; the file replaces that map's save in the base, every other level comes from the base. Prints the drop report: anything the save holds that the build cannot express fails the build |
+| install | `tools/level.py install mods/rm-levelloader <Server>/Admin/Mods` | merges into an installed loader, keeps the other levels and a correct `mod.json` |
+
+**For production** the same file goes to RMLevelLoaderGen instead: put it in `in/map_saves/` (replacing
+that map's save), open a pull request, and the repository's CI builds `rm-levelloader` on Linux with the
+same generator and pinned Rime, checks the build is byte-reproducible, and attaches it to the run as the
+`rm-levelloader-ci` artifact. A tester downloads that artifact and runs `install` above. Releases stay a
+manual workflow there.
+
+**End to end, recorded:** vu-devenv's `contrib/devenv/MapEditor/level-e2e` runs the whole chain in the
+game: edit (object, EBX override, terrain stroke) and save, export to a file, import that file on a fresh
+server and compare, build and install, boot it under RealityMod without MapEditor, and probe the object,
+the override and the terrain heights in engine against a control boot of the released loader.
+
+Terrain strokes apply on the first level a server loads only (an engine limit, see §6), so a level
+with terrain edits must be the server's first map.
+
+---
+
 ## 1. The pipeline
 
 ```
