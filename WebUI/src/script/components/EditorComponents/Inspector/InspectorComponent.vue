@@ -2,33 +2,39 @@
 	<div class="EditorComponent panel inspector-component scrollable">
 		<div class="panel-header">Inspector</div>
 		<div class="panel-body">
-			<div class="header" style="display: flex; flex-direction: column; gap: 10px; padding: 12px">
-				<div
-					id="IconAndEnable"
-					:class="enabled ? 'enabled' : ''"
-					style="flex: 0 0 auto; width: 48px; height: 48px"
-				>
-					<div class="icon-wrapper" style="width: 48px; height: 48px; padding: 6px; box-sizing: border-box">
-						<img :class="'Large Icon Icon-' + objectType" alt="" v-if="!multiSelection" />
-						<img :class="'Large Icon Icon-MultiSelection'" alt="" v-else />
+			<div class="header">
+				<!-- Icon beside the name, not a 48px square above it. The icon was an <img> with no
+				     src, drawn by a `.Icon-<type>` CSS background that Gameface never paints, so
+				     in-game it was an empty box taking a row of its own. Real src, like the
+				     Explorer's type icons. -->
+				<div class="title-row">
+					<div id="IconAndEnable" :class="enabled ? 'enabled' : ''">
+						<img class="type-icon" :src="typeIconSrc" alt="" />
 					</div>
+					<input
+						class="name-input"
+						:class="{ disabled: multiSelection }"
+						:value="displayName"
+						:disabled="multiSelection"
+						id="name"
+						@blur="onNameChange"
+					/>
 				</div>
-				<div id="NameAndVariation" style="width: 100%; min-width: 0">
-					<div>
-						<input
-							style="width: 100%; box-sizing: border-box"
-							class="name-input"
-							:class="{ disabled: multiSelection }"
-							:value="displayName"
-							:disabled="multiSelection"
-							id="name"
-							@blur="onNameChange"
-						/>
+				<div id="NameAndVariation">
+					<div class="type-row">
+						<span class="blueprint-type" v-if="!multiSelection">
+							{{ blueprintType ? blueprintType : 'No type' }}
+						</span>
+						<span class="blueprint-type" v-else> Multiselection </span>
+						<!-- Gameface port: native checkbox doesn't toggle reliably -> plain
+						     clickable div (same enable()/disable() path). -->
+						<div class="fx-checkbox" :class="{ checked: enabled, disabled: multiSelection }">
+							<span class="fx-checkbox-box" @click="onToggleEnable">
+								<span class="fx-check"></span>
+							</span>
+							<span class="fx-checkbox-label" @click="onToggleEnable">Enabled</span>
+						</div>
 					</div>
-					<span class="blueprint-type" v-if="!multiSelection">
-						{{ blueprintType ? blueprintType : 'No type' }}
-					</span>
-					<span class="blueprint-type" v-else> Multiselection </span>
 					<!-- Editor prefab membership (ext PrefabManager tag). Update writes this placed
 					     instance back as a new version; Revert rebuilds it from the definition. -->
 					<div v-if="!multiSelection && prefabTag" class="prefab-badge">
@@ -36,28 +42,20 @@
 							Prefab <b>{{ prefabTag.name }}</b> v{{ prefabTag.version }} &middot; member
 							{{ prefabTag.member }}
 						</span>
-						<button
+						<span
 							class="prefab-btn"
 							title="Write the current state of this placed instance (all members) back into the prefab as a new version"
 							@click="onPrefabUpdate"
 						>
 							Update prefab
-						</button>
-						<button
+						</span>
+						<span
 							class="prefab-btn"
 							title="Rebuild this placed instance from the prefab's definition (same instance, fresh objects)"
 							@click="onPrefabRevert"
 						>
 							Revert instance
-						</button>
-					</div>
-					<!-- Gameface port: native checkbox doesn't toggle reliably -> plain
-				     clickable div (same enable()/disable() path). -->
-					<div class="fx-checkbox" :class="{ checked: enabled, disabled: multiSelection }">
-						<span class="fx-checkbox-box" @click="onToggleEnable">
-							<span class="fx-check"></span>
 						</span>
-						<span class="fx-checkbox-label">Enable / Disable</span>
 					</div>
 				</div>
 				<div
@@ -153,10 +151,17 @@
 					/>
 				</div>
 				<div class="container ebx-container" v-if="selectedGameObject && !multiSelection">
-					<div class="alert">Experimental features, use with caution!</div>
+					<!-- Was a full-width red "Experimental features, use with caution!" banner: a
+					     section title with a small tag says the same without the space. -->
+					<div class="section-title">
+						<span>Blueprint data</span>
+						<span class="experimental-tag" title="Editing blueprint EBX is experimental: use with caution"
+							>experimental</span
+						>
+					</div>
 					<Promised :promise="partition">
 						<template v-slot:pending>
-							<div class="loading">Loading...</div>
+							<div class="ebx-loading">Loading...</div>
 						</template>
 						<template v-slot="data">
 							<div class="ebx-wrapper">
@@ -195,7 +200,7 @@
 							</div>
 						</template>
 						<template v-slot:rejected="error">
-							<div class="alert">Error: {{ error.message }}</div>
+							<div class="ebx-error">Error: {{ error.message }}</div>
 						</template>
 					</Promised>
 				</div>
@@ -451,6 +456,18 @@ export default class InspectorComponent extends EditorComponent {
 		this.$data.partition = this.selectedGameObject.partition;
 	}
 
+	// Same per-type icon set as the Explorer and Hierarchy (a real <img src>; see the template).
+	get typeIconSrc(): string {
+		const type = this.multiSelection ? 'MultiSelection' : this.objectType || 'Default';
+		try {
+			// eslint-disable-next-line @typescript-eslint/no-var-requires
+			return require('@/icons/types/new/' + type + '.svg');
+		} catch (e) {
+			// eslint-disable-next-line @typescript-eslint/no-var-requires
+			return require('@/icons/types/new/Default.svg');
+		}
+	}
+
 	get isEmpty() {
 		return this.nOfObjectsInGroup === 0;
 	}
@@ -652,7 +669,6 @@ export default class InspectorComponent extends EditorComponent {
 .fx-checkbox {
 	display: flex;
 	align-items: center;
-	gap: 8px;
 	font-size: 13px;
 	color: #fff;
 	user-select: none;
@@ -662,7 +678,8 @@ export default class InspectorComponent extends EditorComponent {
 	pointer-events: none;
 }
 .fx-checkbox-label {
-	cursor: default;
+	margin-left: 6px;
+	cursor: pointer;
 }
 .fx-checkbox-box {
 	position: relative;
@@ -696,13 +713,13 @@ export default class InspectorComponent extends EditorComponent {
 .variation-list {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
 	max-height: 180px;
 	overflow-y: auto;
 }
 .variation-option {
-	padding: 5px 10px;
-	font-size: 13px;
+	margin-bottom: 2px;
+	padding: 4px 10px;
+	font-size: 12px;
 	color: #dfe4ea;
 	background: #1f2633;
 	border: 1px solid #05070b;
@@ -739,79 +756,101 @@ export default class InspectorComponent extends EditorComponent {
 	}
 
 	.inner {
-		padding: 1.5vh;
+		padding: 8px 10px;
 		min-width: 0;
 	}
 
+	/* Flex column, no grid: Gameface has no CSS Grid. Spacing by margins, not `gap`. */
 	.header {
-		padding: 1.5vh;
-		background: rgba(50, 58, 74, 0.4);
-		display: grid;
-		grid-template-columns: 20% minmax(0, 1fr);
-		grid-gap: 1.5vh;
+		display: flex;
+		flex-direction: column;
+		padding: 10px 12px 6px;
+		background-color: rgba(50, 58, 74, 0.4);
+	}
+
+	.title-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		min-width: 0;
 	}
 
 	#IconAndEnable {
-		display: flex;
-		flex-flow: column;
+		flex: 0 0 30px;
+		width: 30px;
+		height: 30px;
+		margin-right: 8px;
+		padding: 5px;
+		box-sizing: border-box;
+		background-color: #161924;
+		border-radius: 4px;
 		opacity: 0.5;
 
-		div.icon-wrapper {
-			margin: 0;
-			text-align: center;
+		.type-icon {
+			display: block;
 			width: 100%;
-			background: #161924;
-			border-radius: 0.5vh;
-			padding: 1.5vh;
-			box-sizing: border-box;
-
-			.Icon {
-				height: 100%;
-				width: 100%;
-			}
+			height: 100%;
 		}
+
 		&.enabled {
 			opacity: 1;
 		}
+	}
+
+	.name-input {
+		flex: 1 1 auto;
+		min-width: 0;
+		height: 30px;
+		font-size: 14px;
 	}
 
 	#NameAndVariation {
 		width: 100%;
 		min-width: 0;
 
-		.name-input {
-			height: 30px;
-			margin-bottom: 10px;
+		.type-row {
+			display: flex;
+			flex-direction: row;
+			align-items: center;
+			min-width: 0;
+			margin: 6px 0 4px;
 		}
 
 		span.blueprint-type {
-			margin-bottom: 14px;
-			font-size: 13px;
-			width: 100%;
-			display: inline-block;
+			flex: 1 1 auto;
+			min-width: 0;
+			overflow: hidden;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+			margin-right: 8px;
+			font-size: 12px;
 			font-weight: 500;
-			box-sizing: border-box;
-			padding: 0 0 0 2px;
+			color: #8da1b6;
 		}
 
-		/* Prefab membership badge + its two actions (flex, Gameface has no grid). */
+		.fx-checkbox {
+			flex: 0 0 auto;
+			font-size: 12px;
+		}
+
+		/* Prefab membership badge + its two actions. */
 		.prefab-badge {
 			display: flex;
 			flex-direction: row;
 			flex-wrap: wrap;
 			align-items: center;
-			gap: 6px;
-			margin: -8px 0 10px 0;
+			margin: 2px 0 4px 0;
 			padding: 5px 7px;
 			font-size: 12px;
 			color: #dfe4ea;
-			background: rgba(3, 127, 255, 0.08);
+			background-color: rgba(3, 127, 255, 0.08);
 			border: 1px solid rgba(3, 127, 255, 0.35);
 			border-radius: 6px;
 
 			.prefab-label {
 				flex: 1 1 100%;
 				min-width: 0;
+				margin-bottom: 4px;
 				overflow: hidden;
 				text-overflow: ellipsis;
 				white-space: nowrap;
@@ -819,10 +858,14 @@ export default class InspectorComponent extends EditorComponent {
 
 			.prefab-btn {
 				flex: 0 0 auto;
+				display: flex;
+				align-items: center;
 				height: 22px;
+				box-sizing: border-box;
+				margin-right: 6px;
 				padding: 0 8px;
 				color: #dfe4ea;
-				background: #313848;
+				background-color: #313848;
 				border: 1px solid rgba(255, 255, 255, 0.15);
 				border-radius: 4px;
 				cursor: pointer;
@@ -834,22 +877,11 @@ export default class InspectorComponent extends EditorComponent {
 				}
 			}
 		}
-
-		/*label {
-				input#enabled {
-					width: 16px;
-					margin: 0;
-					display: flex;
-					align-items: center;
-					justify-content: flex-start;
-				}
-			}*/
 	}
 
 	.variations,
 	.details {
 		width: 100%;
-		grid-column: span 2 / auto;
 
 		.toggle {
 			i {
@@ -863,14 +895,14 @@ export default class InspectorComponent extends EditorComponent {
 
 		/* Gameface has no CSS Grid -> flexbox. */
 		.details-grid {
-			margin-top: 12px;
+			margin: 4px 0 6px;
 			display: flex;
 			flex-direction: column;
-			gap: 7px;
 
 			> div {
 				width: 100%;
 				min-width: 0;
+				margin-bottom: 6px;
 			}
 
 			label {
@@ -883,13 +915,15 @@ export default class InspectorComponent extends EditorComponent {
 			input {
 				width: 100%;
 				box-sizing: border-box;
+				height: 24px;
+				font-size: 11px;
 			}
 		}
 
 		.variations-grid {
 			display: flex;
 			flex-direction: column;
-			gap: 7px;
+			margin: 4px 0 6px;
 
 			.el-select {
 				margin-top: 12px;
@@ -899,29 +933,61 @@ export default class InspectorComponent extends EditorComponent {
 	}
 
 	.transform-container {
-		margin-bottom: 14px;
+		margin-bottom: 8px;
 
 		/* Gameface has no CSS Grid -> flexbox column. */
 		.transformControls {
 			display: flex;
 			flex-direction: column;
-			gap: 7px;
 		}
 	}
 
 	.ebx-container {
-		margin-top: 6px;
+		margin-top: 2px;
 
-		.alert {
+		.section-title {
+			display: flex;
+			flex-direction: row;
+			align-items: center;
+			font-size: 11px;
+			font-weight: 500;
+			letter-spacing: 0.4px;
+			text-transform: uppercase;
+			color: #8fa6c0;
+		}
+
+		.experimental-tag {
+			margin-left: 8px;
+			padding: 0 5px;
+			font-size: 9px;
+			line-height: 14px;
+			letter-spacing: 0.3px;
+			color: #ff9b9b;
+			background-color: rgba(255, 138, 138, 0.14);
+			border: 1px solid rgba(255, 45, 45, 0.45);
+			border-radius: 3px;
+		}
+
+		.ebx-loading {
+			padding: 12px 0;
+			text-align: center;
+			color: #7a8797;
+		}
+
+		.ebx-error {
+			margin-top: 8px;
+			padding: 6px 9px;
 			font-size: 12px;
-			padding: 8px 11px;
-			margin-bottom: 12px;
+			color: #ffb3b3;
+			background-color: rgba(255, 138, 138, 0.14);
+			border-left: 2px solid rgba(255, 45, 45, 0.8);
+			border-radius: 3px;
 		}
 	}
 
 	/* The recursive EBX field tree — comfortable, consistent inspector sizing. */
 	.ebx-wrapper {
-		margin-top: 12px;
+		margin-top: 6px;
 		font-size: 12px;
 		line-height: 1.45;
 
@@ -973,6 +1039,12 @@ export default class InspectorComponent extends EditorComponent {
 			min-width: 30px !important;
 		}
 
+		/* A blueprint transform deep in the tree has a third of the panel's width; spend it on
+		   the values. Copy/paste stays on the object transform at the top. */
+		.transformControls .actions {
+			display: none;
+		}
+
 		/* Keep number/text inputs on-theme and compact throughout the tree. */
 		input {
 			height: 24px;
@@ -983,7 +1055,7 @@ export default class InspectorComponent extends EditorComponent {
 	/* Divider above the EBX property tree so it reads as its own section under
 	   the transform block. */
 	.transform-container {
-		padding-bottom: 14px;
+		padding-bottom: 8px;
 		border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 	}
 
@@ -999,8 +1071,8 @@ export default class InspectorComponent extends EditorComponent {
 		cursor: pointer;
 		display: flex;
 		align-items: center;
-		font-size: 13px;
-		padding: 3px 0;
+		font-size: 12px;
+		padding: 2px 0;
 	}
 }
 </style>

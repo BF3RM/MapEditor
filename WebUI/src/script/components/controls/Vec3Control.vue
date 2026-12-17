@@ -1,7 +1,9 @@
 <template>
 	<div class="Vec3Control">
-		<div class="label">
-			<span v-if="label">{{ label }}</span>
+		<!-- v-if on the div, not the span: Gameface has no :empty, so an empty label div kept
+		     its 50px column and starved the value boxes of every EBX vector field. -->
+		<div class="label" v-if="label">
+			<span>{{ label }}</span>
 		</div>
 		<DraggableNumberInput
 			class="x"
@@ -124,16 +126,18 @@ export default defineComponent({
 </script>
 
 <style lang="scss" scoped>
+/* Compact: the value boxes get the width. The row label was 42px of 14px/900 type and each value
+   box ~38px, so in-game positions read "76.2!" and "157.!". Margins rather than `gap`. */
 .Vec3Control {
 	/* Gameface (Cohtml 2.2.7) does NOT render CSS Grid -> flexbox. */
 	display: flex;
 	flex-flow: row nowrap;
 	align-items: center;
-	gap: 3px;
 
 	> .label {
-		flex: 0 0 42px;
+		flex: 0 0 50px;
 		min-width: 0;
+		overflow: hidden;
 	}
 
 	> .x,
@@ -141,14 +145,20 @@ export default defineComponent({
 	> .z {
 		flex: 1 1 0;
 		min-width: 0;
+		margin-left: 3px;
 	}
 
 	.vue-draggable-number-container {
-		font-weight: 900;
-		font-size: 14px;
+		font-weight: 700;
+		font-size: 11px;
 
 		&::v-deep input {
-			margin-left: 4px;
+			margin-left: 0;
+		}
+
+		&::v-deep label {
+			padding-left: 2px;
+			padding-right: 0;
 		}
 
 		&.x {
@@ -167,8 +177,9 @@ export default defineComponent({
 	span {
 		font-size: 10px;
 		text-transform: uppercase;
-		font-weight: 600;
-		color: #fff;
+		font-weight: 500;
+		letter-spacing: 0.3px;
+		color: #dfe4ea;
 	}
 }
 </style>

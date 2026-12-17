@@ -1,7 +1,9 @@
 <template>
 	<div class="Vec2Control">
-		<div class="label">
-			<span v-if="label">{{ label }}</span>
+		<!-- v-if on the div, not the span: Gameface has no :empty, so an empty label div kept
+		     its 50px column and starved the value boxes of every EBX vector field. -->
+		<div class="label" v-if="label">
+			<span>{{ label }}</span>
 		</div>
 		<DraggableNumberInput
 			class="x"
@@ -102,10 +104,10 @@ export default defineComponent({
 	display: flex;
 	flex-flow: row nowrap;
 	align-items: center;
-	gap: 3px;
 
 	> .label {
-		flex: 0 0 42px;
+		flex: 0 0 50px;
+		overflow: hidden;
 		min-width: 0;
 	}
 
@@ -113,14 +115,20 @@ export default defineComponent({
 	> .y {
 		flex: 1 1 0;
 		min-width: 0;
+		margin-left: 3px;
 	}
 
 	.vue-draggable-number-container {
-		font-weight: 900;
-		font-size: 14px;
+		font-weight: 700;
+		font-size: 11px;
 
 		&::v-deep input {
-			margin-left: 4px;
+			margin-left: 0;
+		}
+
+		&::v-deep label {
+			padding-left: 2px;
+			padding-right: 0;
 		}
 
 		&.x {
@@ -135,8 +143,9 @@ export default defineComponent({
 	span {
 		font-size: 10px;
 		text-transform: uppercase;
-		font-weight: 600;
-		color: #fff;
+		font-weight: 500;
+		letter-spacing: 0.3px;
+		color: #dfe4ea;
 	}
 }
 </style>

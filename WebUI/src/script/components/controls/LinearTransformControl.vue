@@ -188,7 +188,11 @@ export default defineComponent({
 	display: flex;
 	flex-flow: row nowrap;
 	align-items: center;
-	gap: 4px;
+}
+
+.rot-control,
+.scale-control {
+	margin-top: 4px;
 }
 
 .lt-row-control {
@@ -201,23 +205,24 @@ export default defineComponent({
 	display: flex;
 	flex-flow: row nowrap;
 	align-items: center;
+	margin-left: 4px;
 
 	.copy-btn,
 	.paste-btn {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 20px;
-		height: 20px;
+		width: 18px;
+		height: 18px;
 		box-sizing: border-box;
 		padding: 3px;
-		background: #037fff;
+		background-color: #037fff;
 		border-radius: 3px;
 		cursor: pointer;
 	}
 
 	.copy-btn {
-		margin-right: 4px;
+		margin-right: 3px;
 	}
 
 	/* The <img> must not swallow the click: in Gameface a click on a child <img> does not

@@ -1,5 +1,9 @@
 <template>
-	<div v-if="field.name !== 'name'" class="row" :class="['row-' + rowKind, { overridden: isOverridden }]">
+	<div
+		v-if="field.name !== 'name'"
+		class="row"
+		:class="['row-' + rowKind, 'row-type-' + valueKind, { overridden: isOverridden }]"
+	>
 		<div
 			class="is-family-code is-narrow field-name"
 			:class="{ numbered: !isNaN(Number(field.name)) }"
@@ -22,16 +26,18 @@
 					:instance="instance"
 					:reference="field.value"
 					:overrides="getOverrides()"
+					:enumType="enumType || undefined"
 				></component>
 			</div>
-			<button
+			<!-- An <img>, not a glyph: the revert arrow is in no font Gameface has. A plain element,
+			     not a <button>: Gameface paints a native white button face over our colours. -->
+			<span
 				v-if="isOverridden && isLeaf"
 				class="field-revert"
 				@click="revert"
 				title="Revert this field to the blueprint value"
-			>
-				⟲
-			</button>
+				><img class="field-revert-icon" :src="revertIcon" alt=""
+			/></span>
 		</div>
 	</div>
 </template>
@@ -80,8 +86,17 @@ const NUMBER_TYPES = new Set([
 	'Byte'
 ]);
 const STRING_TYPES = new Set(['String', 'CString']);
+const BOOL_TYPES = new Set(['Boolean', 'Bool']);
+// Fields Frostbite declares as a plain integer but which hold an enum. WebX types
+// GameObjectData.isEventConnectionTarget as SByte, yet the engine (and the ext, see
+// AssetFactory.lua) writes Realm values into it -- so show the Realm name, not "3.00".
+const FIELD_ENUMS: { [field: string]: string } = {
+	isEventConnectionTarget: 'Realm',
+	isPropertyConnectionTarget: 'Realm'
+};
+const REVERT_ICON = require('@/icons/editor/new/revert.svg');
 // Single-line label|value row (primitives + guid + enum + bool).
-const INLINE_TYPES = new Set([...NUMBER_TYPES, ...STRING_TYPES, 'Boolean', 'Guid']);
+const INLINE_TYPES = new Set([...NUMBER_TYPES, ...STRING_TYPES, ...BOOL_TYPES, 'Guid']);
 // Full-width label-above-control row (grouped vector/transform editors).
 const WIDE_TYPES = new Set(['Vec2', 'Vec3', 'Vec4', 'LinearTransform']);
 
@@ -188,6 +203,30 @@ export default Vue.extend({
 		isLeaf(): boolean {
 			return this.rowKind !== 'container';
 		},
+		revertIcon(): string {
+			return REVERT_ICON;
+		},
+		// The enum a field holds, when its EBX type is not itself the enum (see FIELD_ENUMS).
+		enumType(): string {
+			const mapped = FIELD_ENUMS[this.field.name];
+			return mapped && typeof this.field.value === 'number' ? mapped : '';
+		},
+		// What the value control is, for sizing the value column (styling only).
+		valueKind(): string {
+			if (this.field.isEnum() || this.enumType) {
+				return 'enum';
+			}
+			if (BOOL_TYPES.has(this.field.type)) {
+				return 'bool';
+			}
+			if (NUMBER_TYPES.has(this.field.type)) {
+				return 'number';
+			}
+			if (STRING_TYPES.has(this.field.type) || this.field.type === 'Guid') {
+				return 'text';
+			}
+			return 'other';
+		},
 		// Layout hint for styling only (does NOT affect which control renders):
 		//   inline    -> label | value on one line (primitives, enums, bools)
 		//   wide      -> label above a full-width control (Vec3 / LinearTransform)
@@ -220,7 +259,7 @@ export default Vue.extend({
 			const type: any = async () => {
 				// Enums first: their $type is the enum's own name, so it must not be
 				// mistaken for an unknown struct and fall through to ObjectProperty.
-				if (this.field.isEnum()) {
+				if (this.field.isEnum() || this.enumType) {
 					return import('./EnumProperty.vue');
 				}
 				switch (this.field.type) {
@@ -248,6 +287,7 @@ export default Vue.extend({
 						}
 						return LinearTransformControl;
 					case 'Boolean':
+					case 'Bool':
 						return BoolControl;
 					case 'Guid':
 						return GuidControl;
@@ -317,82 +357,111 @@ export default Vue.extend({
    revert button to the right of the input. Highlight also lands on the container rows on the
    path to the override (Unity-style); the revert button only renders on leaf value rows. */
 .row.overridden {
-	background: rgba(224, 182, 78, 0.07);
+	background-color: rgba(224, 182, 78, 0.07);
 }
 .row.overridden > .field-name {
 	color: #e0b64e;
-	font-weight: 600;
+	font-weight: 500;
 }
 .field-revert {
 	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	margin-left: 6px;
-	background: rgba(255, 255, 255, 0.06);
-	color: #cdd6e0;
-	border: 1px solid rgba(255, 255, 255, 0.15);
-	border-radius: 4px;
+	box-sizing: border-box;
 	width: 20px;
 	height: 20px;
-	padding: 0;
-	font-size: 12px;
-	line-height: 1;
+	padding: 2px;
+	background-color: rgba(255, 255, 255, 0.06);
+	border: 1px solid rgba(255, 255, 255, 0.15);
+	border-radius: 4px;
 	cursor: pointer;
 }
 .field-revert:hover {
-	background: rgba(224, 82, 82, 0.2);
+	background-color: rgba(224, 82, 82, 0.2);
 	border-color: #e05252;
-	color: #ff8c8c;
+}
+/* Gameface does not reliably bubble a click from a child <img> to its parent's handler. */
+.field-revert-icon {
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
 }
 
 /* --- inline: single-line label | value (strings, numbers, bools, enums) --- */
+/* The label takes what the value leaves and WRAPS rather than truncating: "Is Event Connection
+   Target" used to read "Is Event Connect...", and a label you cannot read is not a label. The
+   value column is sized by what it holds (row-type-*), so a checkbox does not reserve the width of
+   a text box. Margins, not `gap`: the layout must not depend on gap support in Gameface. */
 .row-inline {
 	flex-flow: row nowrap;
 	align-items: center;
-	gap: 10px;
-	padding: 3px 6px;
+	padding: 2px 6px;
 	min-height: 26px;
 
 	> .field-name {
-		flex: 0 0 42%;
-		max-width: 42%;
-		padding-top: 1px;
+		flex: 1 1 0;
+		margin-right: 8px;
+		white-space: normal;
+		line-height: 1.25;
+		word-wrap: break-word;
 	}
 
 	> .field-value {
-		flex: 1 1 0;
+		flex: 0 0 52%;
 		display: flex;
+		align-items: center;
 		justify-content: flex-end;
 	}
 
+	&.row-type-number > .field-value {
+		flex: 0 0 88px;
+	}
+
+	&.row-type-bool > .field-value {
+		flex: 0 0 auto;
+	}
+
+	/* An open enum list grows the value downwards; keep the label on the first line. */
+	&.row-type-enum {
+		align-items: flex-start;
+
+		> .field-name {
+			padding-top: 4px;
+		}
+	}
+
 	&:hover {
-		background: rgba(141, 161, 182, 0.07);
+		background-color: rgba(141, 161, 182, 0.07);
 	}
 }
 
 /* --- wide: label above a full-width control (Vec3 / LinearTransform) --- */
 .row-wide {
 	flex-flow: column nowrap;
-	padding: 5px 6px;
-	gap: 5px;
+	padding: 4px 6px;
 
 	> .field-name {
 		flex: 0 0 auto;
+		margin-bottom: 4px;
 		font-weight: 500;
 		letter-spacing: 0.2px;
 	}
 
 	&:hover {
-		background: rgba(141, 161, 182, 0.05);
+		background-color: rgba(141, 161, 182, 0.05);
 	}
 }
 
 /* --- container: label header above an indented nested block --- */
 .row-container {
 	flex-flow: column nowrap;
-	padding: 5px 6px;
-	gap: 5px;
+	padding: 4px 6px;
 
 	> .field-name {
 		flex: 0 0 auto;
+		margin-bottom: 4px;
 		font-weight: 500;
 		letter-spacing: 0.2px;
 		color: #9fb2c6;
@@ -416,7 +485,6 @@ export default Vue.extend({
 /* Compact, right-aligned number boxes. */
 .field-value ::v-deep .NumberControl {
 	width: 100%;
-	max-width: 130px;
 
 	input {
 		text-align: right;
@@ -441,7 +509,6 @@ export default Vue.extend({
 .field-value ::v-deep .transformControls {
 	display: flex;
 	flex-direction: column;
-	gap: 5px;
 }
 
 .field-value ::v-deep .BoolControl {

@@ -3,12 +3,16 @@
 	     let a click copy it to the clipboard (same affordance as the Details guids). -->
 	<div class="GuidControl" :title="copied ? 'Copied!' : 'Click to copy'" @click="copy">
 		<span class="guid-text">{{ display }}</span>
-		<span class="copy-hint">{{ copied ? '✓' : '⧉' }}</span>
+		<!-- An icon, not the ✓/⧉ glyphs: neither is in the packaged Roboto subset. -->
+		<span v-if="copied" class="copied-hint">copied</span>
+		<img v-else class="copy-hint" :src="copyIcon" alt="" />
 	</div>
 </template>
 
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
+
+const COPY_ICON = require('@/icons/editor/new/copy.svg');
 
 export default defineComponent({
     name: 'GuidControl',
@@ -25,6 +29,9 @@ export default defineComponent({
         };
     },
     computed: {
+        copyIcon(): string {
+            return COPY_ICON;
+        },
         display(): string {
             const v = this.value;
             if (v === null || v === undefined || v === '') {
@@ -58,10 +65,8 @@ export default defineComponent({
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
-	gap: 6px;
 	width: 100%;
 	cursor: pointer;
-	font-family: 'Consolas', 'Menlo', monospace;
 	font-size: 11px;
 	color: #8da1b6;
 	overflow: hidden;
@@ -79,8 +84,17 @@ export default defineComponent({
 
 	.copy-hint {
 		flex: 0 0 auto;
+		width: 12px;
+		height: 12px;
+		margin-left: 6px;
+		opacity: 0.7;
+		pointer-events: none;
+	}
+
+	.copied-hint {
+		flex: 0 0 auto;
+		margin-left: 6px;
 		color: #037fff;
-		font-size: 12px;
 	}
 }
 </style>

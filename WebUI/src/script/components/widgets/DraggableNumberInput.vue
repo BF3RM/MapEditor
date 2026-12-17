@@ -20,6 +20,25 @@ import { defineComponent } from '@vue/composition-api';
 
 import LazyInput from './LazyInput.vue';
 
+// EBX integer types (both the live serializer's engine names and WebX's pipeline names). A field
+// of one of these is shown and edited as a whole number: "Index In Blueprint 0", not "0.00".
+const INTEGER_TYPES = new Set([
+	'Int8',
+	'Int16',
+	'Int32',
+	'Int64',
+	'Uint8',
+	'Uint16',
+	'Uint32',
+	'Uint64',
+	'UInt8',
+	'UInt16',
+	'UInt32',
+	'UInt64',
+	'SByte',
+	'Byte'
+]);
+
 export default defineComponent({
 	name: 'DraggableNumberInput',
 	components: {
@@ -76,15 +95,32 @@ export default defineComponent({
 		cursorDirection(): 'ns-resize' | 'ew-resize' {
 			return this.dragDirection === 'Y' ? 'ns-resize' : 'ew-resize';
 		},
+		isInteger(): boolean {
+			return INTEGER_TYPES.has(this.type);
+		},
+		// Drag sensitivity: a float step of 0.014/px would take a 70px drag to move an integer by one.
+		dragStep(): number {
+			return this.isInteger ? Math.max(this.step, 0.1) : this.step;
+		},
 		inputName(): string {
 			return `draggable-number-${this.label.toLowerCase().replace(' ', '-')}`;
 		},
 		formattedValue: {
 			get(): string {
+				if (this.isInteger) {
+					return String(Math.round(Number(this.value)));
+				}
 				return Number(this.value).toFixed(2);
 			},
 			set(val: string) {
 				let newVal = val === '' ? 0 : Number(val);
+
+				if (Number.isNaN(newVal)) {
+					return;
+				}
+				if (this.isInteger) {
+					newVal = Math.round(newVal);
+				}
 
 				if (this.min !== undefined && !Number.isNaN(this.min) && newVal < this.min) {
 					newVal = Math.max(newVal, this.min);
@@ -92,10 +128,6 @@ export default defineComponent({
 				if (this.max !== undefined && !Number.isNaN(this.max) && newVal > this.max) {
 					newVal = Math.min(newVal, this.max);
 				}
-
-				// TODO: Sanitize
-				console.log('Numba: ' + newVal);
-				console.log('TODO: ' + this.type);
 
 				this.$emit('input', newVal);
 			}
@@ -129,7 +161,7 @@ export default defineComponent({
 				if (active && active.blur) active.blur();
 				this.$emit('dragstart');
 			}
-			this.formattedValue = (this.fieldStartVal + dx * this.step).toFixed(2);
+			this.formattedValue = (this.fieldStartVal + dx * this.dragStep).toFixed(2);
 			e.preventDefault();
 		},
 		onFieldUp(): void {
@@ -209,9 +241,11 @@ export default defineComponent({
 		flex: 1 1 0;
 		min-width: 0;
 		width: 100%;
+		height: 24px;
 		box-sizing: border-box;
-		border-radius: 0.3vmin;
-		padding-left: 0.5vmin;
+		border-radius: 4px;
+		padding: 0 4px;
+		font-size: 12px;
 		/* Cohtml selects the number on drag despite preventDefault/user-select. Make the
 		   input transparent to the mouse so mousedown hits the container (drag scrubs,
 		   no text selection); typing still works via the programmatic focus in

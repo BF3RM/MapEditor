@@ -149,7 +149,24 @@ export class FBPartition {
 			// In case the same thing is requested rapidly
 			return this.promise;
 		}
-		if (editor.debug) {
+		const webx = (window as any).webxSource;
+		if (editor.debug && webx) {
+			// Standalone editor: the level came from WebX, so its blueprints do too. Ask the same
+			// source by partition GUID -- the object's name is only the blueprint's short name
+			// ("acunit_01"), not a WebX path, and the old localhost:8899 CORS proxy is gone, so the
+			// path below left the inspector at "Error: Network Error" for every object.
+			this.promise = webx
+				.partition(this.guid.toString())
+				.then((json: EBX.JSON.Partition | null) => {
+					if (json === null) {
+						throw new Error('WebX has no partition ' + this.guid.toString());
+					}
+					return this.ingest(json);
+				})
+				.catch((e: any) => {
+					throw this.reportLoadFailure(e);
+				});
+		} else if (editor.debug) {
 			// Browser dev: no game to ask, so pull the prebaked JSON from the local CORS
 			// proxy (localhost) or webx directly.
 			this.promise = axios

@@ -14,19 +14,36 @@
 				:class="{ expanded: expanded && instance, loading: loading, 'not-loaded': notLoaded }"
 				@click="toggle"
 			>
-				<div class="type">{{ (instance && instance.typeName) || type || 'Reference' }}</div>
-				<div v-if="referenceName" class="path name" :title="referenceName">{{ referenceName }}</div>
-				<div class="path">
-					{{ cleanPath }}<span class="guid">{{ guid || reference.instanceGuid }}</span>
+				<!-- Type and the Replace action share the first line. Replace used to be a
+				     `float: right` <button>: Gameface has no float, so it became a full-width row, and
+				     it paints a native white face on a <button>, so it read as a blank white bar. -->
+				<div class="ref-head">
+					<div class="type">{{ (instance && instance.typeName) || type || 'Reference' }}</div>
+					<!-- stop: clicking Replace must not also expand the chip -->
+					<span
+						class="ref-replace"
+						:class="{ active: picking }"
+						@click.stop="togglePicker"
+						title="Point this field at a different instance"
+						>{{ picking ? 'Cancel' : 'Replace' }}</span
+					>
 				</div>
-				<div v-if="instance && instance.typeName === 'ReferenceObjectData'" class="path">
+				<div v-if="referenceName" class="path name" :title="referenceName">{{ referenceName }}</div>
+				<div
+					v-if="instance && instance.typeName === 'ReferenceObjectData' && referenceObjectBlueprint"
+					class="path name"
+					:title="referenceObjectBlueprint"
+				>
 					{{ referenceObjectBlueprint }}
 				</div>
+				<!-- One line: where the target lives, then its guid, shortened (the full one is in the
+				     tooltip and in Details). Two spans in a flex row, because Gameface wrapped the
+				     inline guid span onto its own line. -->
+				<div class="path ref-loc" :title="fullGuid">
+					<span v-if="cleanPath" class="ref-rel">{{ cleanPath }}</span>
+					<span class="guid">{{ shortGuid }}</span>
+				</div>
 				<div class="path hint" v-if="notLoaded">not loaded</div>
-				<!-- stop: clicking Replace must not also expand the chip -->
-				<button class="ref-replace" @click.stop="togglePicker" title="Point this field at a different instance">
-					{{ picking ? '×' : 'Replace' }}
-				</button>
 			</div>
 
 			<!-- Picker. Compatible candidates only by default, because a reference pointed at the
@@ -39,15 +56,16 @@
 					class="ref-search"
 					v-model="query"
 					type="text"
-					:placeholder="'Search ' + (expectedType || 'instances') + '…'"
+					:placeholder="'Search ' + (expectedType || 'instances') + '...'"
 				/>
-				<label class="ref-compat">
-					<input type="checkbox" v-model="compatibleOnly" />
+				<!-- A native checkbox does not toggle in Gameface (see BoolControl): clickable row. -->
+				<div class="ref-compat" @click="compatibleOnly = !compatibleOnly">
+					<span class="ref-compat-box" :class="{ checked: compatibleOnly }"></span>
 					compatible only ({{ expectedType || 'any' }})
-				</label>
+				</div>
 				<div class="ref-results">
 					<div v-if="candidates.length === 0" class="ref-empty">
-						no matches{{ compatibleOnly ? ' — try turning off the type filter' : '' }}
+						no matches{{ compatibleOnly ? ', try turning off the type filter' : '' }}
 					</div>
 					<div
 						v-for="c in candidates"
@@ -60,7 +78,7 @@
 						<span class="ref-r-type">{{ c.typeName }}</span>
 						<span class="ref-r-name">{{ c.name }}</span>
 					</div>
-					<div v-if="truncated" class="ref-empty">…refine the search to see more</div>
+					<div v-if="truncated" class="ref-empty">Refine the search to see more</div>
 				</div>
 			</div>
 			<template v-if="expanded && partition && instance">
@@ -200,6 +218,15 @@ export default class ReferenceComponent extends Vue {
 	}
 
 	/** The type this field wants, used to filter candidates. */
+	get fullGuid(): string {
+		return String(this.$data.guid || (this.reference ? this.reference.instanceGuid : ''));
+	}
+
+	get shortGuid(): string {
+		const g = this.fullGuid;
+		return g.length > 8 ? g.substring(0, 8) : g;
+	}
+
 	get expectedType(): string {
 		const inst = this.$data.instance;
 		return (inst && inst.typeName) || this.type || '';
@@ -422,7 +449,11 @@ export default class ReferenceComponent extends Vue {
 		}
 		this.$data.cleanPath = './';
 		const regEx = new RegExp(this.currentPath.substring(0, this.currentPath.lastIndexOf('/')), 'ig');
-		if (partition.name && partition.name.toLowerCase() !== this.currentPath.toLowerCase()) {
+		if (partition.name && String(partition.name).toLowerCase() === String(instance.guid).toLowerCase()) {
+			// resolveGlobally() keys its synthetic partition by the INSTANCE guid, so the
+			// "partition path" is that guid again; printing it gave the chip the same guid twice.
+			this.$data.cleanPath = '';
+		} else if (partition.name && partition.name.toLowerCase() !== this.currentPath.toLowerCase()) {
 			const path = partition.name.replace(regEx, '');
 			this.$data.cleanPath = path.startsWith('/') ? '.' + path + '/' : path + '/';
 		}
@@ -493,13 +524,23 @@ export default class ReferenceComponent extends Vue {
 		border-bottom: 0;
 	}
 
+	.ref-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		min-width: 0;
+	}
+
 	.type {
+		flex: 1 1 auto;
 		display: flex;
 		align-items: center;
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
 		color: #4ea3ff;
 		font-size: 12px;
 		font-weight: 600;
-		margin-bottom: 3px;
 
 		/* CSS-triangle caret — unicode arrows render as tofu in Gameface. */
 		&::before {
@@ -531,19 +572,31 @@ export default class ReferenceComponent extends Vue {
 		margin-top: 2px;
 	}
 
+	.ref-loc {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.ref-rel {
+		flex: 0 1 auto;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		margin-right: 6px;
+	}
+
 	.guid {
+		flex: 0 0 auto;
 		color: #5f6f80;
-		margin-left: 6px;
 	}
 
 	.path.null {
 		color: #7a8797;
-		font-style: italic;
 	}
 
 	.path.hint {
 		color: #7a8797;
-		font-style: italic;
 	}
 
 	/* The target's own name/path (which blueprint this points to) — the most useful line, so
@@ -592,20 +645,22 @@ export default class ReferenceComponent extends Vue {
 /* Reference picker. Kept inside the chip's own block so it scrolls with the inspector rather
    than floating over it — Gameface has no portal/overlay layer to rely on. */
 .ref-replace {
-	float: right;
-	font-size: 9px;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-	padding: 1px 5px;
-	margin-left: 6px;
-	border: 1px solid rgba(255, 255, 255, 0.18);
-	border-radius: 2px;
-	background: rgba(255, 255, 255, 0.06);
-	color: #cfd6e4;
+	flex: 0 0 auto;
+	margin-left: 8px;
+	padding: 1px 6px;
+	font-size: 10px;
+	line-height: 14px;
+	color: #8da1b6;
+	background-color: #1f2633;
+	border: 1px solid rgba(255, 255, 255, 0.15);
+	border-radius: 3px;
 	cursor: pointer;
+	white-space: nowrap;
 }
-.ref-replace:hover {
-	background: rgba(120, 170, 255, 0.22);
+.ref-replace:hover,
+.ref-replace.active {
+	color: #dfe4ea;
+	border-color: #037fff;
 }
 .ref-picker {
 	padding: 6px;
@@ -623,10 +678,27 @@ export default class ReferenceComponent extends Vue {
 	font-size: 11px;
 }
 .ref-compat {
-	display: block;
+	display: flex;
+	align-items: center;
 	font-size: 10px;
-	opacity: 0.75;
+	color: #8da1b6;
 	margin: 4px 0;
+	cursor: pointer;
+}
+.ref-compat-box {
+	flex: 0 0 auto;
+	width: 10px;
+	height: 10px;
+	margin-right: 6px;
+	box-sizing: border-box;
+	border: 1px solid rgba(255, 255, 255, 0.35);
+	border-radius: 2px;
+	background-color: #161924;
+
+	&.checked {
+		background-color: #037fff;
+		border-color: #037fff;
+	}
 }
 .ref-results {
 	max-height: 180px;
