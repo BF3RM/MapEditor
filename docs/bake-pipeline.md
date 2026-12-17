@@ -5,6 +5,37 @@ whole thing on Linux. Everything here was established by running it, not from up
 
 ---
 
+## 0. The pipeline in one page
+
+One file carries a level edit from the editor to production: the **project file**
+(`{"header", "data", "ebx", "blueprintLayer", "terrainEdits", ...}`). Every step reads or writes it,
+and each step is one command.
+
+| step | command | why there |
+|---|---|---|
+| save | in game: Project Settings > Save | the editor stores the project in its `mod.db`, with the cloned blueprint of every overridden object (`project_ebx`), which only exists while the level runs |
+| export | `tools/level.py export "<project>" [-o FILE]` (run where the server's `mod.db` is; `--db PATH` otherwise) | a game client cannot write files (VEXT has no file access, Gameface no downloads), so the file comes from the database the server wrote. In game, Project Settings > Export shows the same project (now including `ebx` and `blueprintLayer`) |
+| import | `tools/level.py import FILE [--db PATH] [--replace]`, or in game Project Settings > Import with the file's text | both store every table the editor reads; the in-game Import now keeps `ebx` and `blueprintLayer` too |
+| check | `tools/level.py roundtrip FILE`, `tools/level.py diff A B` | import + export through a scratch database must give the same project; `diff` compares two files by object guid, partition and stroke |
+| build | `tools/level.py build FILE --base <RMLevelLoaderGen> [-o mods/rm-levelloader]` | LevelLoaderGen, the generator CI uses, with Rime built from the commit it pins; the file replaces that map's save in the base, every other level comes from the base. Prints the drop report: anything the save holds that the build cannot express fails the build |
+| install | `tools/level.py install mods/rm-levelloader <Server>/Admin/Mods` | merges into an installed loader, keeps the other levels and a correct `mod.json` |
+
+**For production** the same file goes to RMLevelLoaderGen instead: put it in `in/map_saves/` (replacing
+that map's save), open a pull request, and the repository's CI builds `rm-levelloader` on Linux with the
+same generator and pinned Rime, checks the build is byte-reproducible, and attaches it to the run as the
+`rm-levelloader-ci` artifact. A tester downloads that artifact and runs `install` above. Releases stay a
+manual workflow there.
+
+**End to end, recorded:** vu-devenv's `contrib/devenv/MapEditor/level-e2e` runs the whole chain in the
+game: edit (object, EBX override, terrain stroke) and save, export to a file, import that file on a fresh
+server and compare, build and install, boot it under RealityMod without MapEditor, and probe the object,
+the override and the terrain heights in engine against a control boot of the released loader.
+
+Terrain strokes apply on the first level a server loads only (an engine limit, see §6), so a level
+with terrain edits must be the server's first map.
+
+---
+
 ## 1. The pipeline
 
 ```
@@ -28,42 +59,25 @@ the generator, pulled in as a submodule.
 
 ## 2. Toolchain on Linux — no wine required
 
-The commonly circulated `RimeREPL.exe` is a Windows binary from a personal file host, last modified
-**2023-12-31**. Don't use it. Rime is open source and its REPL targets `net8.0` — only the WPF GUI
-is `net8.0-windows` — so it builds and runs as a native Linux ELF.
+Rime is built from source at the commit LevelLoaderGen pins in its `RIME_VERSION`; LevelLoaderGen's
+`rime.py` does it, and `tools/bake_run.sh` calls it the first time. The REPL is a plain .NET app, so it
+runs natively on Linux, macOS and Windows. Don't use the `RimeREPL.exe` that circulates on a personal file
+host: it is an unversioned 2023 binary and LevelLoaderGen no longer downloads it.
 
 ```bash
-# .NET 8 SDK, user-local (no root, safe on an immutable OS)
-curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 8.0 --install-dir "$HOME/.dotnet" --no-path
+# .NET SDK matching Rime's TargetFramework (currently 10.0), user-local (no root, safe on an immutable OS)
+curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0 --install-dir "$HOME/.dotnet" --no-path
 export DOTNET_ROOT="$HOME/.dotnet"; export PATH="$HOME/.dotnet:$PATH"
 
-git clone --depth 1 https://github.com/ModdersLink/Rime
-dotnet build Rime/Utils/RimeREPL/RimeREPL.csproj -c Release      # ~3 min
-# -> Rime/bin/Release/RimeREPL   (ELF 64-bit, takes a commands file)
-```
-
-`LevelLoaderGen` hardcodes the name `RimeREPL.exe`. Rather than patching upstream, give it a shim
-of that name on the `--rimepath`:
-
-```bash
-cat > rime/RimeREPL.exe <<'EOF'
-#!/usr/bin/env bash
-export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
-export PATH="$DOTNET_ROOT:$PATH"
-exec /path/to/Rime/bin/Release/RimeREPL "$@"
-EOF
-chmod +x rime/RimeREPL.exe
-```
-
-Then:
-
-```bash
-# placement only (upstream generator)
+python3 LevelLoaderGen/rime.py build ./rime        # clone the pinned commit + build, ~20 s
 python3 LevelLoaderGen/generate.py rm-levelloader 0.1.0 -i ./in -o ./mods --rimepath ./rime
-
-# placement + per-instance EBX overrides (wraps the above, no upstream patch)
-tools/bake.py --project MyProject --generator /path/to/LevelLoaderGen --rimepath ./rime
+python3 LevelLoaderGen/report.py -i ./in -m ./mods/rm-levelloader --intermediate ./intermediate
 ```
+
+`tools/bake.py` is gone: per-instance overrides, terrain strokes and everything else are baked by
+LevelLoaderGen itself. Two builds of the same saves are byte-identical, and the generator refuses a save
+it cannot bake as the mapper made it instead of silently leaving objects out; `report.py` lists every
+category per map and exits non-zero on any drop.
 
 ---
 
@@ -90,13 +104,15 @@ generator renames `left` → `right`), and `blueprintCtrRef` already has the gui
 | | |
 |---|---|
 | Placement / rotation of custom objects | ✅ |
-| Variations (via `VariationMap.json`) | ✅ |
-| Deleted vanilla objects | ✅ (recorded as excluded RODs in the generated Lua) |
+| Variations (via `VariationMap.json`) | ✅ (an unknown variation fails the bake) |
+| Deleted / disabled vanilla objects | ✅ (recorded as excluded RODs in the generated Lua) |
+| Moved vanilla objects | ✅ original excluded, a ROD at the new transform |
+| Vanilla children of `PrefabBlueprint` / `SpatialPrefabBlueprint`, moved or deleted | ✅ excluded in the prefab's partition, so in **every** instance of that prefab, as the editor's own load does |
+| `origin == 3` (custom children) | ✅ instantiated by the parent prefab's ROD; a child moved or edited away from its prefab fails the bake |
 | Objects that cannot be instantiated (capture points — see #394) | ✅ placeholders bake into real RODs |
-| **Per-instance EBX overrides** | ✅ via `tools/bake.py` (see §5) |
-| **Apply-to-blueprint** | ❌ skipped — needs partition shadowing (§5) |
-| `origin == 3` (custom children) | ❌ skipped: *"custom children not supported"* |
-| Vanilla children of `PrefabBlueprint` / `SpatialPrefabBlueprint` | ❌ skipped: *"prefab system not yet implemented"* |
+| **Per-instance EBX overrides** | ✅ (see §5) |
+| **Apply-to-blueprint** | ✅ for every ROD the bake emits; untouched level objects keep the stock blueprint (§5) |
+| **Terrain strokes** | ✅ applied at runtime by the level loader, on the first level a process loads only |
 
 Placeholders are worth calling out: an object the editor deliberately never instantiates still
 bakes into a genuine `ReferenceObjectData` with the correct blueprint pair, because the bake only
@@ -138,6 +154,11 @@ stock one.
 > `ResourceManager:LoadBundles` hook at priority 100 that rewrites the bundle list so the custom
 > bundle precedes `SharedUtils:GetLevelName()`, then calls `hook:Pass(bundles, compartment)`.
 >
+> **Superseded in LevelLoaderGen (f144da8):** shadowing a stock partition from the level bundle was
+> built and did **not** take in game, so a blueprint-wide override is emitted as a partition of its own
+> and every ROD the bake emits for that blueprint is repointed at it. Level objects the mapper never
+> touched still resolve the stock blueprint.
+>
 > Still to do here: `bundles.py` names partitions `CustomLevels/<map>/<file>`, so shadowing an
 > arbitrary stock partition name needs a change there, plus that LoadBundles hook. New partitions
 > must also carry fresh guids (the guide is explicit). Superbundle and bundle names must begin with
@@ -153,7 +174,7 @@ The pipeline is split so a failure says WHICH half broke; stage 2 needs no game 
 # 1. in game: make edits and save a project
 ./.powos-e2e-run.sh bake_save_e2e.py --name BAKETEST
 
-# 2. host: export that project and bake it (needs the Rime shim, see §2)
+# 2. host: export that project and bake it (builds Rime the first time, see §2)
 tools/bake_run.sh BAKETEST
 
 # 3. install the generated mod, enable it in ModList.txt, then verify in game
@@ -169,12 +190,9 @@ the level partition, `<gamemode>.d/<editor-guid>.json` is one override partition
 instance, and the generated `ext/Shared/Levels/<map>/<map>_<gamemode>.lua` is the list of vanilla
 ReferenceObjectDatas to EXCLUDE (the originals the overridden copies replace).
 
-**`--rimepath` must be absolute.** `bundles.py` runs Rime with `cwd=rime_path`, so a relative path
-is resolved against Rime's own directory and the run dies with `FileNotFoundError`. The same
-mechanism used to silently misplace the OUTPUT: a relative `-o` wrote the superbundle to
-`<rime>/mods/<name>/sb/` and shipped a mod with an empty `sb/`, with Rime still reporting
-"Superbundle successfully built!". Fixed in LevelLoaderGen 75c59a8; `bake_run.sh` fails loudly if
-the generated `sb/` ends up empty.
+A relative `--rimepath` or `-o` used to break the bake (Rime runs with its own directory as cwd, and once
+shipped a mod with an empty `sb/` while reporting success). LevelLoaderGen resolves both to absolute paths
+now; `bake_run.sh` still fails loudly if the generated `sb/` ends up empty.
 
 ---
 
@@ -183,9 +201,12 @@ the generated `sb/` ends up empty.
 - **Request the running gamemode's subworld.** A server on `ConquestLarge0` loads
   `Levels/<map>/Conquest_Large`, not `Conquest`. Asking for the wrong one returns
   *"Partition not loaded on server"*, which reads like a serializer failure but isn't.
-- **`cp -r` into an existing `rm-levelloader` merges.** It also overwrites `mod.json`, and since
-  that file lists every superbundle, dropping in a one-level build **disables every other level**.
-  Merge the `Superbundles` array instead of replacing it, or install to a clean directory.
+- **Install with LevelLoaderGen's `install.py`, not `cp -r`.** Copying a build into an existing
+  `rm-levelloader` merges the folders but overwrites `mod.json`, and since that file lists every
+  superbundle, a one-level build **disables every other level**. `install.py mods/<name> <Server>/Admin/Mods`
+  merges and rewrites `mod.json` from the superbundles actually installed.
+- **Terrain strokes take effect on the first level a process loads.** Restart the server on the map whose
+  terrain was edited; a client sees them on the first level after it launches.
 - **`powos mods vu server start` can exit 0 without starting anything.** Launch the generated
   script directly under a PTY instead: `setsid script -qfec './.powos-server-launch.sh' logs/server.log`.
   The PTY wrap is load-bearing — VU renders its console through wine's terminal backend, so without
