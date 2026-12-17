@@ -452,7 +452,13 @@ function ClientTransactionManager:UpdateSyncingProgress()
 		Events:DispatchLocal('UIManager:LoadingComplete')
 
 		if self.m_SyncSkippedCount > 0 then
-			m_Logger:Warning('Project loaded with ' .. self.m_SyncSkippedCount .. ' objects skipped: their assets are not loaded on this level (save from another map, or made with extra content/bundle mods?)')
+			local s_Message = 'Project loaded with ' .. self.m_SyncSkippedCount .. ' objects skipped: their blueprints are not loaded on this level. ' ..
+				'The save needs bundles this server does not load (another map\'s props, or a content mod); ' ..
+				'for a RealityMod map, run the RMBundles mod next to MapEditor.'
+			m_Logger:Warning(s_Message)
+			-- Shown in the editor's Console panel too: in the game log alone nobody sees it, and the
+			-- project just looks incomplete (RealityMod's Wake save: 449 of 558 objects missing).
+			WebUI:ExecuteJS('if(window.Log){window.Log(3,' .. json.encode(s_Message) .. ');}')
 			self.m_SyncSkippedCount = 0
 		end
 
