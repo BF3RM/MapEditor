@@ -1,7 +1,12 @@
 import CameraControls from 'camera-controls';
+import { Vector3 } from 'three';
 import { GIZMO_MODE, KEYCODE } from '../types/Enums';
 import { Hotkey, HOTKEY_TYPE } from './Hotkey';
 import { signals } from './Signals';
+
+// World axes for the quick-rotate hotkeys below.
+const AXIS_X = new Vector3(1, 0, 0);
+const AXIS_Y = new Vector3(0, 1, 0);
 
 export const HOTKEYS: Hotkey[] = [
 	// KeyDown
@@ -131,10 +136,79 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		false,
 		() => {
+			if (editor.terrainBrush.active) {
+				editor.terrainBrush.setActive(false);
+				return;
+			}
 			editor.DeselectAll();
 		},
 		HOTKEY_TYPE.Down,
-		'Clear selection.'
+		'Clear selection (in terrain mode: leave terrain mode).'
+	),
+	// Terrain mode (modules/TerrainBrush.ts). Global (Down) rather than canvas-only so they still
+	// work right after a click on the terrain toolbar; inputs are excluded by InputControls.
+	new Hotkey(
+		KEYCODE.KEY_T,
+		false,
+		false,
+		() => {
+			editor.terrainBrush.toggle();
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode on / off (paint with the left mouse button, Shift inverts raise/lower).'
+	),
+	new Hotkey(
+		KEYCODE.OPEN_BRACKET,
+		false,
+		false,
+		() => {
+			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1 / 1.15);
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode: smaller brush.'
+	),
+	new Hotkey(
+		KEYCODE.CLOSE_BRACKET,
+		false,
+		false,
+		() => {
+			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1.15);
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode: bigger brush.'
+	),
+	new Hotkey(
+		KEYCODE.OPEN_BRACKET,
+		false,
+		true,
+		() => {
+			if (editor.terrainBrush.active) editor.terrainBrush.scaleStrength(1 / 1.25);
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode: weaker brush.'
+	),
+	new Hotkey(
+		KEYCODE.CLOSE_BRACKET,
+		false,
+		true,
+		() => {
+			if (editor.terrainBrush.active) editor.terrainBrush.scaleStrength(1.25);
+		},
+		HOTKEY_TYPE.Down,
+		'Terrain mode: stronger brush.'
+	),
+	...(['raise', 'lower', 'flatten', 'smooth'] as const).map(
+		(op, i) =>
+			new Hotkey(
+				KEYCODE.KEY_1 + i,
+				false,
+				false,
+				() => {
+					if (editor.terrainBrush.active) editor.terrainBrush.setOp(op);
+				},
+				HOTKEY_TYPE.Down,
+				'Terrain mode: ' + op + ' brush.'
+			)
 	),
 	new Hotkey(
 		KEYCODE.KEY_M,
@@ -197,6 +271,7 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		false,
 		() => {
+			editor.terrainBrush.setActive(false);
 			editor.threeManager.setGizmoMode(GIZMO_MODE.select);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
@@ -241,6 +316,54 @@ export const HOTKEYS: Hotkey[] = [
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
 		'While moving gizmo to snap to grid.'
+	),
+	// Quick 90-degree rotations of the whole selection around the group pivot. The bracket keys
+	// are used because Q/W/E/R are already taken by the gizmo modes and the freecam. Repeated
+	// presses compose, so 180 / 270 need no bindings of their own. InputControls matches modifiers
+	// EXACTLY, so the plain and the Shift variants can't collide.
+	new Hotkey(
+		KEYCODE.OPEN_BRACKET,
+		false,
+		false,
+		() => {
+			// In terrain mode the brackets size the brush instead.
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, -90);
+		},
+		HOTKEY_TYPE.CanvasOnlyDown,
+		'Rotate selection -90 degrees (yaw).'
+	),
+	new Hotkey(
+		KEYCODE.CLOSE_BRACKET,
+		false,
+		false,
+		() => {
+			// In terrain mode the brackets size the brush instead.
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, 90);
+		},
+		HOTKEY_TYPE.CanvasOnlyDown,
+		'Rotate selection +90 degrees (yaw).'
+	),
+	new Hotkey(
+		KEYCODE.OPEN_BRACKET,
+		false,
+		true,
+		() => {
+			// In terrain mode the brackets size the brush instead.
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, -90);
+		},
+		HOTKEY_TYPE.CanvasOnlyDown,
+		'Rotate selection -90 degrees (pitch).'
+	),
+	new Hotkey(
+		KEYCODE.CLOSE_BRACKET,
+		false,
+		true,
+		() => {
+			// In terrain mode the brackets size the brush instead.
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, 90);
+		},
+		HOTKEY_TYPE.CanvasOnlyDown,
+		'Rotate selection +90 degrees (pitch).'
 	),
 	// Freecam
 	new Hotkey(KEYCODE.KEY_W, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Move forward.'),

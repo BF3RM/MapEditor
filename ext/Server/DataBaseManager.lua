@@ -16,6 +16,18 @@ local m_DB_Data_Table_Name = "project_data"
 local m_ProjectHeader_Id_Column_Name = "project_header_id"
 local m_SaveFile_Text_Column_Name = "save_file_json"
 
+-- Per-instance blueprint clones, serialized as standalone EBX partitions so the level generator can
+-- compile them into the custom bundle and repoint the object at its OWN blueprint (GH #396).
+-- Without this, EBX overrides survive save/reload inside the editor but vanish silently at bake.
+local m_DB_Ebx_Table_Name = "project_ebx"
+-- Blueprint LAYER side table (structural ops Applied to Blueprint), keyed by header id like
+-- project_ebx: additive, old saves load unchanged, SAVE_VERSION does not move. One row per blueprint:
+-- blueprint_guid, blueprint_name, layer_json = { "<path>": <override chain>, ... }.
+local m_DB_Layer_Table_Name = "project_blueprint_layer"
+local m_ObjectGuid_Text_Column_Name = "object_guid"
+local m_PartitionName_Text_Column_Name = "partition_name"
+local m_PartitionJson_Text_Column_Name = "partition_json"
+
 function DataBaseManager:__init()
 	m_Logger:Write("Initializing DataBaseManager")
 
@@ -61,7 +73,10 @@ function DataBaseManager:SaveProject(p_ProjectName, p_MapName, p_GameModeName, p
 
 	if s_Success then
 		---@cast s_HeaderId -nil
-		return self:SaveProjectData(s_HeaderId, s_GameObjectSaveDatasJson)
+		-- Pass the header id back: cloned-blueprint partitions are written against it afterwards
+		-- (SaveProjectEbx), and the caller has no other way to learn which row it just created.
+		local s_DataOk, s_DataErr = self:SaveProjectData(s_HeaderId, s_GameObjectSaveDatasJson)
+		return s_DataOk, s_DataErr, s_HeaderId
 	else
 		return s_Success, s_ErrorMsg
 	end
@@ -119,7 +134,120 @@ function DataBaseManager:CreateOrUpdateDatabase()
 		return
 	end
 
+	-- Cloned-blueprint EBX table. Purely additive: a side table keyed by header id, so saves
+	-- written before it existed still load and SAVE_VERSION does not move.
+	local s_CreateProjectEbxTableQuery = [[
+		CREATE TABLE IF NOT EXISTS ]] .. m_DB_Ebx_Table_Name .. [[ (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			]] .. m_ProjectHeader_Id_Column_Name .. [[ INTEGER REFERENCES ]] .. m_DB_Header_Table_Name .. [[(id) ON DELETE CASCADE,
+			]] .. m_ObjectGuid_Text_Column_Name .. [[ TEXT,
+			]] .. m_PartitionName_Text_Column_Name .. [[ TEXT,
+			]] .. m_PartitionJson_Text_Column_Name .. [[ TEXT
+		);
+	]]
+
+	if not SQL:Query(s_CreateProjectEbxTableQuery) then
+		m_Logger:Error('Failed to execute query: ' .. SQL:Error())
+		return
+	end
+
+	self:EnsureLayerTable()
+
 	m_Logger:Write("Successfully created database!")
+end
+
+--- Create the blueprint-layer table if missing, and verify it exists on THIS connection.
+---
+--- Lazy and idempotent, called before every access (the prefab table taught this: a CREATE at init
+--- "succeeded" and the first write still reported "no such table"). SQL:Open() returns false when the
+--- connection is already open, so its result is not the verdict; the sqlite_master check is.
+---@return boolean
+function DataBaseManager:EnsureLayerTable()
+	if self.m_LayerTableReady then
+		return true
+	end
+
+	pcall(function() SQL:Open() end)
+
+	local s_Query = [[
+		CREATE TABLE IF NOT EXISTS ]] .. m_DB_Layer_Table_Name .. [[ (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			]] .. m_ProjectHeader_Id_Column_Name .. [[ INTEGER REFERENCES ]] .. m_DB_Header_Table_Name .. [[(id) ON DELETE CASCADE,
+			blueprint_guid TEXT,
+			blueprint_name TEXT,
+			layer_json TEXT
+		);
+	]]
+
+	if not SQL:Query(s_Query) then
+		m_Logger:Error('Failed to create the blueprint layer table: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	local s_Check = SQL:Query("SELECT name FROM sqlite_master WHERE type='table' AND name='" .. m_DB_Layer_Table_Name .. "'")
+
+	if not s_Check or s_Check[1] == nil then
+		m_Logger:Error('Blueprint layer table still missing after CREATE (' .. tostring(SQL:Error()) .. ')')
+		return false
+	end
+
+	self.m_LayerTableReady = true
+
+	return true
+end
+
+---Store one blueprint's structural layer for a saved project.
+---@param p_HeaderId number
+---@param p_BlueprintGuid string
+---@param p_BlueprintName string|nil
+---@param p_LayerJson string path -> override chain, JSON
+---@return boolean
+function DataBaseManager:SaveProjectBlueprintLayer(p_HeaderId, p_BlueprintGuid, p_BlueprintName, p_LayerJson)
+	if not self:EnsureLayerTable() then
+		return false
+	end
+
+	local s_Query = 'INSERT INTO ' .. m_DB_Layer_Table_Name .. ' (' .. m_ProjectHeader_Id_Column_Name ..
+		', blueprint_guid, blueprint_name, layer_json) VALUES (?, ?, ?, ?)'
+
+	if not SQL:Query(s_Query, p_HeaderId, tostring(p_BlueprintGuid), tostring(p_BlueprintName or ''), p_LayerJson) then
+		m_Logger:Error('Failed to store the blueprint layer: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	return true
+end
+
+---The saved structural layer of a project: blueprintGuid -> { name, overrides = path -> chain }.
+---Empty for saves written before the table existed.
+---@param p_HeaderId number
+---@return table
+function DataBaseManager:GetProjectBlueprintLayer(p_HeaderId)
+	local s_Out = {}
+
+	if not self:EnsureLayerTable() then
+		return s_Out
+	end
+
+	local s_Rows = SQL:Query('SELECT blueprint_guid, blueprint_name, layer_json FROM ' .. m_DB_Layer_Table_Name ..
+		' WHERE ' .. m_ProjectHeader_Id_Column_Name .. ' = ?', math.floor(p_HeaderId))
+
+	if not s_Rows then
+		m_Logger:Error('Failed to read the blueprint layer: ' .. tostring(SQL:Error()))
+		return s_Out
+	end
+
+	for _, l_Row in ipairs(s_Rows) do
+		local s_Ok, s_Layer = pcall(function() return json.decode(l_Row.layer_json) end)
+
+		if s_Ok and type(s_Layer) == 'table' then
+			s_Out[tostring(l_Row.blueprint_guid)] = { name = l_Row.blueprint_name, overrides = s_Layer }
+		else
+			m_Logger:Error('Blueprint layer row for ' .. tostring(l_Row.blueprint_guid) .. ' does not decode: ' .. tostring(s_Layer))
+		end
+	end
+
+	return s_Out
 end
 
 ---@param p_ProjectName string
@@ -186,6 +314,59 @@ function DataBaseManager:SaveProjectData(p_HeaderId, p_GameObjectSaveDatasJson)
 
 	m_Logger:Write('Inserted data. Insert ID: ' .. tostring(SQL:LastInsertId()) .. '. Rows affected: ' .. tostring(SQL:AffectedRows()))
 	return true
+end
+
+---Store one cloned-blueprint partition for a saved project (GH #396).
+---@param p_HeaderId number
+---@param p_ObjectGuid string editor GameObject guid the clone belongs to
+---@param p_PartitionName string
+---@param p_PartitionJson string
+---@return boolean
+function DataBaseManager:SaveProjectEbx(p_HeaderId, p_ObjectGuid, p_PartitionName, p_PartitionJson)
+	local s_Query = 'INSERT INTO ' .. m_DB_Ebx_Table_Name .. ' (' ..
+		m_ProjectHeader_Id_Column_Name .. ', ' ..
+		m_ObjectGuid_Text_Column_Name .. ', ' ..
+		m_PartitionName_Text_Column_Name .. ', ' ..
+		m_PartitionJson_Text_Column_Name .. ') VALUES (?, ?, ?, ?)'
+
+	if not SQL:Query(s_Query, p_HeaderId, p_ObjectGuid, p_PartitionName, p_PartitionJson) then
+		m_Logger:Error('Failed to store cloned blueprint: ' .. SQL:Error())
+		return false
+	end
+
+	return true
+end
+
+---The cloned blueprint partitions saved with a project (project_ebx), in the export file's shape:
+---{ objectGuid, name, partition = decoded JSON }. Empty for a project without overrides.
+---@param p_HeaderId number
+---@return table[]
+function DataBaseManager:GetProjectEbx(p_HeaderId)
+	local s_Out = {}
+	local s_Rows = SQL:Query('SELECT ' .. m_ObjectGuid_Text_Column_Name .. ', ' .. m_PartitionName_Text_Column_Name .. ', ' ..
+		m_PartitionJson_Text_Column_Name .. ' FROM ' .. m_DB_Ebx_Table_Name .. ' WHERE ' ..
+		m_ProjectHeader_Id_Column_Name .. ' = ? ORDER BY id', math.floor(p_HeaderId))
+
+	if not s_Rows then
+		m_Logger:Error('Failed to read cloned blueprints: ' .. tostring(SQL:Error()))
+		return s_Out
+	end
+
+	for _, l_Row in ipairs(s_Rows) do
+		local s_Ok, s_Partition = pcall(function() return json.decode(l_Row[m_PartitionJson_Text_Column_Name]) end)
+
+		if s_Ok and type(s_Partition) == 'table' then
+			table.insert(s_Out, {
+				objectGuid = l_Row[m_ObjectGuid_Text_Column_Name],
+				name = l_Row[m_PartitionName_Text_Column_Name],
+				partition = s_Partition
+			})
+		else
+			m_Logger:Error('Cloned blueprint ' .. tostring(l_Row[m_PartitionName_Text_Column_Name]) .. ' does not decode')
+		end
+	end
+
+	return s_Out
 end
 
 ---@return ProjectHeader[]|nil projectHeaders
@@ -323,6 +504,11 @@ function DataBaseManager:DeleteProject(p_ProjectId)
 
 	SQL:Query('DELETE FROM ' .. m_DB_Header_Table_Name .. ' WHERE id = ' .. s_ProjectHeader.id) -- this should cascade delete the according data table
 	SQL:Query('DELETE FROM ' .. m_DB_Data_Table_Name .. ' WHERE '.. m_ProjectHeader_Id_Column_Name .. ' = ' .. s_ProjectHeader.id)
+
+	if self:EnsureLayerTable() then
+		SQL:Query('DELETE FROM ' .. m_DB_Layer_Table_Name .. ' WHERE ' .. m_ProjectHeader_Id_Column_Name .. ' = ' .. s_ProjectHeader.id)
+	end
+
 	return true
 end
 

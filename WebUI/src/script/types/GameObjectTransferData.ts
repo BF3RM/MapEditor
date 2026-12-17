@@ -8,6 +8,13 @@ import { AxisAlignedBoundingBox } from '@/script/types/AxisAlignedBoundingBox';
 import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 
+export interface IPrefabTag {
+	name: string;
+	instanceId: string;
+	member: number;
+	version: number;
+}
+
 export class GameObjectTransferData {
 	public guid: any;
 	public name: any;
@@ -22,7 +29,15 @@ export class GameObjectTransferData {
 	public isUserModified: boolean;
 	public originalRef: CtrRef;
 	public overrides: IEBXFieldData[];
+	/** Applied blueprint-layer overrides: shared by every instance of this blueprint. */
+	public blueprintOverrides?: { [path: string]: IEBXFieldData } | IEBXFieldData[];
 	public realm: REALM;
+	/** Placed but deliberately not instantiated — see GH #394. */
+	public isPlaceholder: boolean;
+	/** Editor prefab membership (ext PrefabManager): which prefab, which placed instance, which member. */
+	public prefab?: IPrefabTag;
+	/** A SetField result that REPLACES the instance's personal overrides (Apply's echo). */
+	public replaceOverrides?: boolean;
 
 	constructor(args: any = {}) {
 		if (Object.keys(args).length !== 0 && args.guid === undefined) {
@@ -42,7 +57,13 @@ export class GameObjectTransferData {
 		this.isUserModified = args.isUserModified;
 		this.originalRef = args.originalRef;
 		this.overrides = args.overrides;
+		this.blueprintOverrides = (args as any).blueprintOverrides;
 		this.realm = args.realm;
+		this.isPlaceholder = args.isPlaceholder === true;
+		this.prefab = args.prefab && typeof args.prefab === 'object' ? (args.prefab as IPrefabTag) : undefined;
+		// Without this the flag the ext sets on Apply's echo was dropped right here, so the WebUI
+		// merged an empty set and the moved value stayed listed as a personal override.
+		this.replaceOverrides = args.replaceOverrides === true;
 	}
 
 	public static FromTable(table: any) {

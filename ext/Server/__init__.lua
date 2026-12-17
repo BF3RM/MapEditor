@@ -9,10 +9,19 @@ require "ProjectManager"
 require "DataBaseManager"
 require "ServerGameObjectManager"
 require "FBSettingsManager"
+require "PartitionSerializer"
+require "PrefabManager"
+require "AssetManager"
+require "VehiclePartManager"
+require "TerrainEditManager"
+require "DevVehicleHarness"
+require "DevHarness"
 
 function MapEditorServer:__init()
 	m_Logger:Write("Initializing MapEditorServer")
 	self:RegisterEvents()
+	-- a project armed for this start loads with the first level (before its bundles are requested)
+	ProjectManager:TakeBootProject()
 end
 
 function MapEditorServer:RegisterEvents()
@@ -102,6 +111,7 @@ end
 
 function MapEditorServer:OnLoadResources()
 	ServerTransactionManager:OnLoadResources()
+	ProjectManager:OnLoadResources()
 end
 
 function MapEditorServer:SetInputRestriction(p_Player, p_Enabled)

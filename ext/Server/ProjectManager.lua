@@ -3,16 +3,127 @@ ProjectManager = class 'ProjectManager'
 
 local m_Logger = Logger("ProjectManager", false)
 
-local SAVE_VERSION = "0.1.2"
+-- 0.1.3: object order is now guaranteed by unique, strictly-increasing creation timestamps.
+-- Saves written before this can contain COLLIDING timestamps (bulk spawns landed in the same
+-- millisecond), so upgrading re-spaces them once — see RespaceDuplicateTimestamps.
+local SAVE_VERSION = "0.1.3"
+
+-- Guid+timestamp pairs per NetEvent. A guid string plus a number is ~50 bytes, so 100 keeps each
+-- message around 5KB — inside the reliable-channel limit that a whole-table broadcast blew past.
+local TIMESTAMP_CHUNK_SIZE = 100
+
+-- One row: the project this server loads with its FIRST level the next time it starts (one-shot).
+-- VU's TerrainEditing changes the terrain on a process's first level only (TerrainEdits.lua), so a
+-- project's terrain becomes editable again only through a server start with that project loaded then.
+local BOOT_TABLE = 'mapeditor_boot_project'
 
 function ProjectManager:__init()
 	m_Logger:Write("Initializing ProjectManager")
 
 	self.m_CurrentProjectHeader = nil -- dont reset this, is required info for map restart
 	self.m_ProjectLoadingState = ProjectLoadingState.Loaded
+	-- the project armed for the next server start (GetBootProject), and the one this start is loading
+	self.m_BootProject = nil
+	self.m_BootLoading = nil
 
 	self:RegisterVars()
 	self:RegisterEvents()
+	-- TakeBootProject runs from MapEditorServer:__init, once DataBaseManager exists
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- The project a server start loads with its first level
+
+function ProjectManager:BootTable()
+	pcall(function() SQL:Open() end)
+
+	if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. BOOT_TABLE .. ' (id INTEGER PRIMARY KEY, project_id INTEGER)') then
+		m_Logger:Error('Failed to create ' .. BOOT_TABLE .. ': ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	return true
+end
+
+---Arm (p_ProjectId) or disarm (nil) the project the next server start loads with its first level.
+---@return table|nil header of the armed project, string|nil error
+function ProjectManager:ArmBootProject(p_ProjectId)
+	if not self:BootTable() then
+		return nil, 'database'
+	end
+
+	SQL:Query('DELETE FROM ' .. BOOT_TABLE)
+	self.m_BootProject = nil
+
+	if p_ProjectId == nil then
+		m_Logger:Write('No project armed for the next server start')
+		return nil
+	end
+
+	local s_Id = math.tointeger(tonumber(p_ProjectId)) or math.floor(tonumber(p_ProjectId) or -1)
+	local s_Header = DataBaseManager:GetProjectHeader(s_Id)
+
+	if s_Header == nil then
+		return nil, 'no project ' .. tostring(p_ProjectId)
+	end
+
+	SQL:Query('INSERT INTO ' .. BOOT_TABLE .. ' (id, project_id) VALUES (1, ?)', s_Id)
+	self.m_BootProject = { id = s_Id, projectName = s_Header.projectName, mapName = s_Header.mapName }
+	m_Logger:Write('Project ' .. tostring(s_Header.projectName) .. ' (' .. s_Id .. ') armed for the next server start')
+
+	return s_Header
+end
+
+---{ id, projectName, mapName } of the armed project, or nil.
+function ProjectManager:GetBootProject()
+	return self.m_BootProject
+end
+
+---Server start: take the armed project (and disarm it: one start only, so a project that fails to
+---load cannot take every later start down with it) and load it with this first level -- the only
+---level on which its terrain can be applied and edited. The header is set before the level's
+---bundles load, so EditorCommon mounts the bundles it needs, exactly as a reload would.
+function ProjectManager:TakeBootProject()
+	if not self:BootTable() then
+		return
+	end
+
+	local s_Rows = SQL:Query('SELECT project_id FROM ' .. BOOT_TABLE .. ' WHERE id = 1') or {}
+	local s_Id = s_Rows[1] and tonumber(s_Rows[1].project_id)
+
+	if s_Id == nil then
+		return
+	end
+
+	if SharedUtils:GetLevelName() ~= nil then
+		-- an extension reload in a running level, not a server start: the project stays armed for the start
+		local s_Header = DataBaseManager:GetProjectHeader(s_Id)
+		self.m_BootProject = s_Header and { id = s_Id, projectName = s_Header.projectName, mapName = s_Header.mapName } or nil
+		return
+	end
+
+	SQL:Query('DELETE FROM ' .. BOOT_TABLE)
+
+	local s_Project = DataBaseManager:GetProjectByProjectId(s_Id)
+
+	if s_Project == nil or s_Project.header == nil then
+		m_Logger:Error('The project armed for this server start (' .. tostring(s_Id) .. ') is not in the database')
+		return
+	end
+
+	self.m_CurrentProjectHeader = s_Project.header
+	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
+	self.m_BootLoading = s_Id
+	m_Logger:Write('Server start: loading project ' .. tostring(s_Project.header.projectName) .. ' (' .. s_Id .. ') with the first level')
+end
+
+---Level:LoadResources: the first level of a start that loads a project gets that project's vehicle parts
+---before its partitions load (what OnRequestProjectLoad does before a reload).
+function ProjectManager:OnLoadResources()
+	if self.m_BootLoading ~= nil then
+		VehiclePartManager:LoadForProject(self.m_BootLoading)
+		self.m_BootLoading = nil
+	end
 end
 
 function ProjectManager:RegisterVars()
@@ -30,6 +141,24 @@ function ProjectManager:RegisterEvents()
 	NetEvents:Subscribe('ProjectManager:RequestProjectLoad', self, self.OnRequestProjectLoad)
 	NetEvents:Subscribe('ProjectManager:RequestProjectDelete', self, self.OnRequestProjectDelete)
 	NetEvents:Subscribe('ProjectManager:RequestProjectImport', self, self.OnRequestProjectImport)
+	NetEvents:Subscribe('ProjectManager:RequestBootProject', self, self.OnRequestBootProject)
+end
+
+---A player arms (projectId) or disarms (nil / -1) the project the next server start loads.
+function ProjectManager:OnRequestBootProject(p_Player, p_ProjectId)
+	local s_Id = tonumber(p_ProjectId)
+
+	if s_Id ~= nil and s_Id < 0 then
+		s_Id = nil
+	end
+
+	local _, s_Err = self:ArmBootProject(s_Id)
+
+	if s_Err ~= nil then
+		m_Logger:Error('Arming project ' .. tostring(p_ProjectId) .. ' for the next server start: ' .. s_Err)
+	end
+
+	TerrainEditManager:SendStatus(nil)
 end
 
 function ProjectManager:OnLoadBundles(p_Bundles, p_Compartment)
@@ -73,6 +202,12 @@ function ProjectManager:OnRequestProjectData(p_Player, p_ProjectId)
 	m_Logger:Write("Data requested: " .. p_ProjectId)
 
 	local s_ProjectData = DataBaseManager:GetProjectByProjectId(p_ProjectId)
+	-- The project's terrain strokes travel with the export ("terrainEdits"; absent when there are none).
+	s_ProjectData = TerrainEditManager:AddToExport(s_ProjectData, p_ProjectId)
+	-- ...and so do the cloned blueprints of overridden instances ("ebx") and the blueprint layer
+	-- ("blueprintLayer"): the same file tools/export_save.py writes, so an export is a complete
+	-- LevelLoaderGen input and an import of it is the same project.
+	s_ProjectData = self:AddEbxToExport(s_ProjectData, p_ProjectId)
 
 	NetEvents:SendToLocal("MapEditorClient:ReceiveProjectData", p_Player, s_ProjectData)
 end
@@ -84,6 +219,10 @@ function ProjectManager:OnRequestProjectDelete(p_Player, p_ProjectId)
 
 	--TODO: if the project that gets deleted is the currently loaded project, we need to clear all data and reload an empty map.
 	local s_Success = DataBaseManager:DeleteProject(p_ProjectId)
+
+	if s_Success then
+		TerrainEditManager:DeleteProject(p_ProjectId)
+	end
 
 	if s_Success then
 		NetEvents:BroadcastLocal("MapEditorClient:ReceiveProjectHeaders", DataBaseManager:GetProjectHeaders())
@@ -116,6 +255,7 @@ function ProjectManager:UpgradeSaveStructure(p_ProjectSave)
 		-- New version updates are handled here
 		local s_Data = p_ProjectSave[DataBaseManager.m_ExportDataName]
 		self:InsertTimestampsIntoObjects(s_Data)
+		self:RespaceDuplicateTimestamps(s_Data)
 
 		-- Update save version
 		p_ProjectSave[DataBaseManager.m_ExportHeaderName].saveVersion = SAVE_VERSION
@@ -125,12 +265,117 @@ function ProjectManager:UpgradeSaveStructure(p_ProjectSave)
 	end
 end
 
+--- Give every object a UNIQUE timestamp, preserving the save's current order.
+--- Pre-0.1.3 saves can hold many objects sharing one millisecond (bulk spawns), which the
+--- non-stable sort then reshuffled on each load. Freezing the order once, here, makes such a save
+--- permanently stable from its next write onwards. The order we freeze is the save's own
+--- (timestamp, guid) order — the same total order the save path now uses — so nothing moves for a
+--- file that was already collision-free.
+---@param p_Data table
+function ProjectManager:RespaceDuplicateTimestamps(p_Data)
+	local s_HasDuplicate = false
+	local s_Seen = {}
+
+	for _, l_DataEntry in ipairs(p_Data) do
+		local s_Stamp = l_DataEntry.timeStamp or 0
+
+		if s_Seen[s_Stamp] then
+			s_HasDuplicate = true
+			break
+		end
+
+		s_Seen[s_Stamp] = true
+	end
+
+	if not s_HasDuplicate then
+		return
+	end
+
+	table.sort(p_Data, function(a, b)
+		local s_A = a.timeStamp or 0
+		local s_B = b.timeStamp or 0
+
+		if s_A == s_B then
+			return tostring(a.guid) < tostring(b.guid)
+		end
+
+		return s_A < s_B
+	end)
+
+	for l_Index, l_DataEntry in ipairs(p_Data) do
+		l_DataEntry.timeStamp = 1000000000000 + l_Index
+	end
+
+	m_Logger:Write('Re-spaced ' .. tostring(#p_Data) .. ' colliding save timestamps (order frozen)')
+end
+
 ---@param p_Data table
 function ProjectManager:InsertTimestampsIntoObjects(p_Data)
 	for l_Index, l_DataEntry in ipairs(p_Data) do
 		if not l_DataEntry.timeStamp then
 			l_DataEntry.timeStamp = 1000000000000 + l_Index
 		end
+	end
+end
+
+---@param p_ProjectSave ProjectSave|nil
+---@param p_HeaderId integer
+---@return ProjectSave|nil
+function ProjectManager:AddEbxToExport(p_ProjectSave, p_HeaderId)
+	if p_ProjectSave == nil then
+		return p_ProjectSave
+	end
+
+	local s_Ebx = DataBaseManager:GetProjectEbx(p_HeaderId)
+
+	if #s_Ebx > 0 then
+		p_ProjectSave.ebx = s_Ebx
+	end
+
+	local s_Layer = {}
+
+	for l_BpGuid, l_Entry in pairs(DataBaseManager:GetProjectBlueprintLayer(p_HeaderId)) do
+		table.insert(s_Layer, { blueprintGuid = l_BpGuid, name = l_Entry.name, overrides = l_Entry.overrides })
+	end
+
+	if #s_Layer > 0 then
+		p_ProjectSave.blueprintLayer = s_Layer
+	end
+
+	return p_ProjectSave
+end
+
+--- Stores an imported file's cloned blueprints and blueprint layer under its new header id (both
+--- absent on files exported before they travelled with the export: the editor rebuilds the clones
+--- from the objects' overrides on load and rewrites project_ebx on the next save).
+---@param p_HeaderId integer
+---@param p_ProjectSave ProjectSave
+function ProjectManager:ImportEbxInto(p_HeaderId, p_ProjectSave)
+	local s_Ebx, s_Layer, s_N = p_ProjectSave.ebx, p_ProjectSave.blueprintLayer, 0
+
+	if type(s_Ebx) == 'table' then
+		for _, l_Entry in ipairs(s_Ebx) do
+			local s_Ok, s_Json = pcall(function() return json.encode(l_Entry.partition) end)
+
+			if s_Ok and s_Json ~= nil and DataBaseManager:SaveProjectEbx(p_HeaderId, tostring(l_Entry.objectGuid or ''),
+					tostring(l_Entry.name or ''), s_Json) then
+				s_N = s_N + 1
+			end
+		end
+	end
+
+	if type(s_Layer) == 'table' then
+		for _, l_Entry in ipairs(s_Layer) do
+			local s_Ok, s_Json = pcall(function() return json.encode(l_Entry.overrides) end)
+
+			if s_Ok and s_Json ~= nil and l_Entry.blueprintGuid ~= nil then
+				DataBaseManager:SaveProjectBlueprintLayer(p_HeaderId, l_Entry.blueprintGuid, l_Entry.name, s_Json)
+			end
+		end
+	end
+
+	if s_N > 0 then
+		m_Logger:Write("Imported " .. tostring(s_N) .. " cloned blueprint(s)")
 	end
 end
 
@@ -157,7 +402,13 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 		local s_Header = s_ProjectSave[DataBaseManager.m_ExportHeaderName]
 		local s_Data = s_ProjectSave[DataBaseManager.m_ExportDataName]
 
-		s_Success, s_Msg = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
+		local s_HeaderId
+		s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
+
+		if s_Success then
+			TerrainEditManager:ImportInto(s_HeaderId, s_ProjectSave)
+			self:ImportEbxInto(s_HeaderId, s_ProjectSave)
+		end
 	end
 
 	if s_Success then
@@ -201,7 +452,15 @@ function ProjectManager:ParseJSONProject(p_ProjectSaveJSON)
 		return nil, 'Save header missing necessary field(s)'
 	end
 
-	return { [DataBaseManager.m_ExportHeaderName] = s_Header, [DataBaseManager.m_ExportDataName] = s_Data }
+	-- Keep the terrain strokes ("terrainEdits"), the cloned blueprints ("ebx") and the blueprint layer
+	-- ("blueprintLayer"): dropping them here imported every project without them.
+	return {
+		[DataBaseManager.m_ExportHeaderName] = s_Header,
+		[DataBaseManager.m_ExportDataName] = s_Data,
+		[TerrainEditManager.EXPORT_KEY] = s_ProjectSave[TerrainEditManager.EXPORT_KEY],
+		ebx = s_ProjectSave.ebx,
+		blueprintLayer = s_ProjectSave.blueprintLayer,
+	}
 end
 
 ---@param p_Map string
@@ -223,7 +482,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 
 	if self.m_ProjectLoadingState == ProjectLoadingState.PendingProjectLoad then
 		if self.m_CurrentProjectHeader == nil or self.m_CurrentProjectHeader.id == nil or self.m_CurrentProjectHeader.projectName == nil then
-			self.m_CurrentProjectHeader = ProjectLoadingState.Loaded
+			self.m_ProjectLoadingState = ProjectLoadingState.Loaded
 			m_Logger:Warning('Pending load of project cancelled due to missing project data')
 			return
 		end
@@ -260,11 +519,53 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 				self.m_GUID_To_Timestamps[l_Value.guid] = l_Value.timeStamp
 				-- print(l_Value.timeStamp)
 			end
-			NetEvents:BroadcastLocal("Shared:StoreTimeStamps", self.m_GUID_To_Timestamps)
+			self:BroadcastTimeStamps(self.m_GUID_To_Timestamps)
 		end
+
+		-- The assets the project uses, then the blueprint layer: the spawns queued below build from both.
+		AssetManager:RestoreFromProject(self.m_CurrentProjectHeader.id)
+		self:RestoreBlueprintLayer(self.m_CurrentProjectHeader.id)
+		-- The terrain first: objects are placed by absolute transform, but anything that settles on
+		-- the ground (physics, a spawn's raycast) should meet the edited surface.
+		TerrainEditManager:LoadForProject(self.m_CurrentProjectHeader.id)
 
 		self:CreateAndExecuteImitationCommands(s_ProjectSave[DataBaseManager.m_ExportDataName])
 	end
+end
+
+--- Send the guid -> timestamp table to clients in chunks.
+---
+--- This used to be one BroadcastLocal of the whole table. A 624-object save makes that a 33.5KB
+--- reliable NetEvent — over four times the 8000-byte payload PartitionSerializer already chunks
+--- for, and the same limit LevelInjector ran into. The client was dropped mid-load and the load
+--- aborted before CreateAndExecuteImitationCommands ever ran, so neither the client NOR the server
+--- ended up with the project: loading a large save simply did nothing and kicked you.
+---
+--- Small saves fit in one event, which is why this only ever showed up on big ones.
+---@param p_TimeStamps table guid -> timestamp
+function ProjectManager:BroadcastTimeStamps(p_TimeStamps)
+	local s_Chunk = {}
+	local s_Count = 0
+	local s_Sent = 0
+
+	for l_Guid, l_TimeStamp in pairs(p_TimeStamps) do
+		s_Chunk[l_Guid] = l_TimeStamp
+		s_Count = s_Count + 1
+
+		if s_Count >= TIMESTAMP_CHUNK_SIZE then
+			NetEvents:BroadcastLocal("Shared:StoreTimeStamps", s_Chunk)
+			s_Sent = s_Sent + s_Count
+			s_Chunk = {}
+			s_Count = 0
+		end
+	end
+
+	if s_Count > 0 then
+		NetEvents:BroadcastLocal("Shared:StoreTimeStamps", s_Chunk)
+		s_Sent = s_Sent + s_Count
+	end
+
+	m_Logger:Write("Broadcast " .. tostring(s_Sent) .. " timestamps in chunks")
 end
 
 ---@param p_Player Player
@@ -296,12 +597,61 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 
 	self:UpdateClientProjectHeader(nil)
 
+	local s_InPlace, s_Why = self:CanLoadInPlace(s_Project.header, p_ProjectId)
+
+	if s_InPlace then
+		-- Nothing has been edited on this level and the project is for it: load onto it as it is, the
+		-- way a reload ends (PendingProjectLoad, next PreSim). No level load means this server and every
+		-- client keep editable terrain (VU: TerrainEditing works on a process's first level only).
+		m_Logger:Write('Loading project ' .. tostring(s_Project.header.projectName) .. ' onto the current level ' ..
+			'(nothing edited on it yet): no reload')
+		self.m_ProjectLoadingState = ProjectLoadingState.PendingProjectLoad
+		return
+	end
+
+	m_Logger:Write('Loading project ' .. tostring(s_Project.header.projectName) .. ' with a level reload: ' .. tostring(s_Why))
+
+	-- Vehicle parts become the layer BEFORE the reload, so each vehicle partition gets them at load,
+	-- before anything is built from it (VehicleParts:OnPartitionLoaded).
+	VehiclePartManager:LoadForProject(p_ProjectId)
+
+	-- Terrain edits too: VU only carries terrain edits that exist when a level goes down into the
+	-- next one (TerrainEdits.lua), so the project's layer goes in before the restart.
+	TerrainEditManager:CarryForProject(p_ProjectId)
+
+	-- Arm the level injector so the project's objects load NATIVELY during the loading screen
+	-- (no post-load popping). Set on the server (persists through the restart) and push to
+	-- connected clients CHUNKED over frames (a single NetEvent with a 2500+ object save is too big
+	-- for the reliable channel → the client times out / gets kicked). A client whose VM reloads on
+	-- a map change re-requests it (LevelInjector).
+	if ME_CONFIG.LOAD_INJECTION then
+		LevelInjector:SetData({ header = s_Project.header, data = s_Project.data })
+		LevelInjector:SendChunked(nil)
+	end
+
 	-- TODO: Check if we need to delay the restart to ensure all clients have properly updated headers. Would be nice to show a 'Loading Project' screen too (?)
 	-- Invoke Restart
-	if self.m_MapName == s_MapName then
+	-- With load-screen injection we can NOT use restartRound on the same map: the LevelData
+	-- partition stays mounted, Partition:Loaded doesn't re-fire, and the level is never re-patched.
+	-- A full clear/add/runNextRound re-mounts the level so injection sees a fresh LevelData.
+	local s_Restarted = false
+
+	if self.m_MapName == s_MapName and not ME_CONFIG.LOAD_INJECTION then
 		--Events:Dispatch('MapLoader:LoadLevel', { header = s_Project.header, data = s_Project.data, vanillaOnly = true })
-		RCON:SendCommand('mapList.restartRound')
-	else
+		-- With nobody connected the round has not started and restartRound answers "NoRuningLevel":
+		-- the load then did nothing (measured on the dedicated server, 2026-12-09) while the loading
+		-- state stayed armed and the NEXT level load, whatever caused it, loaded the project. Fall
+		-- through to the full reload below in that case.
+		local s_Response = RCON:SendCommand('mapList.restartRound')
+		s_Restarted = s_Response ~= nil and s_Response[1] == 'OK'
+
+		if not s_Restarted then
+			m_Logger:Warning('mapList.restartRound refused (' .. tostring(s_Response and s_Response[1]) ..
+				'); reloading the level through the map list instead')
+		end
+	end
+
+	if not s_Restarted then
 		local s_Response = RCON:SendCommand('mapList.clear')
 		if s_Response[1] ~= 'OK' then
 			m_Logger:Error('Couldn\'t clear maplist. ' .. s_Response[1])
@@ -318,6 +668,47 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 			m_Logger:Error('Couldn\'t run next round. ' .. s_Response[1])
 		end
 	end
+end
+
+---Whether a project can load onto the level that is running, without the reload: the same map and
+---mode, nothing edited on this level yet (no command has run, no blueprint layer, vehicle parts or
+---terrain strokes in effect), every bundle it needs mounted, no vehicle parts in the project (they
+---go into vehicle partitions as those load) and no load-screen injection.
+---@return boolean, string|nil why not
+function ProjectManager:CanLoadInPlace(p_Header, p_ProjectId)
+	if ME_CONFIG.LOAD_INJECTION then
+		return false, 'load-screen injection is on'
+	end
+
+	if self.m_MapName == nil or p_Header.mapName == nil or
+		self.m_MapName:gsub(".*/", "") ~= p_Header.mapName:gsub(".*/", "") or
+		tostring(self.m_GameMode):gsub(".*/", "") ~= tostring(p_Header.gameModeName):gsub(".*/", "") then
+		return false, 'another map or mode'
+	end
+
+	if #ServerTransactionManager.m_Transactions > 0 or #ServerTransactionManager.m_Queue > 0 then
+		return false, 'this level has been edited'
+	end
+
+	if GetLength(GameObjectManager.m_AppliedBlueprints or {}) > 0 then
+		return false, 'a blueprint layer is in effect'
+	end
+
+	if GetLength(VehicleParts:Entries() or {}) > 0 or GetLength(VehiclePartManager:ReadProject(p_ProjectId)) > 0 then
+		return false, 'vehicle parts'
+	end
+
+	if TerrainEdits:Count() > 0 then
+		return false, 'terrain strokes are in effect'
+	end
+
+	for l_Bundle, _ in pairs(p_Header.requiredBundles or {}) do
+		if type(l_Bundle) == 'string' and not self.m_LoadedBundles[l_Bundle] then
+			return false, 'bundle ' .. l_Bundle .. ' is not mounted'
+		end
+	end
+
+	return true
 end
 
 function ProjectManager:OnRequestProjectSave(p_Player, p_ProjectHeader)
@@ -347,8 +738,22 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 		end
 	end
 
+	-- Restore creation order from the guid-keyed (i.e. unordered) walk above. Lua's table.sort is
+	-- NOT stable, so equal timestamps would come out in an arbitrary — and differently arbitrary
+	-- each run — order, which is what made the Scene Instances list reshuffle on every reload.
+	-- Tie-breaking on the guid makes this a TOTAL order, so the result is deterministic even for
+	-- legacy saves that still contain colliding timestamps. (New saves can't collide: see
+	-- GameObjectManager:NextTimeStamp.) The `or 0` guards a save missing a timestamp entirely,
+	-- which would otherwise throw inside the comparator.
 	table.sort(s_GameObjectSaveDatas, function(a, b)
-		return a.timeStamp < b.timeStamp
+		local s_A = a.timeStamp or 0
+		local s_B = b.timeStamp or 0
+
+		if s_A == s_B then
+			return tostring(a.guid) < tostring(b.guid)
+		end
+
+		return s_A < s_B
 	end)
 
 	-- m_Logger:Write("vvvvvvvvvvvvvvvvv")
@@ -364,7 +769,19 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 		gameModeName = self.m_GameMode,
 		requiredBundles = self.m_LoadedBundles
 	}
-	local s_Success, s_Msg = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, self.m_LoadedBundles, s_GameObjectSaveDatas, SAVE_VERSION)
+	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, self.m_LoadedBundles, s_GameObjectSaveDatas, SAVE_VERSION)
+
+	if s_Success and s_HeaderId ~= nil then
+		-- The saved header as the database has it (id, timeStamp): the project list marks it current,
+		-- and the terrain status can offer it for the next server start.
+		self.m_CurrentProjectHeader = DataBaseManager:GetProjectHeader(s_HeaderId) or self.m_CurrentProjectHeader
+		self:SaveClonedBlueprints(s_HeaderId)
+		self:SaveBlueprintLayer(s_HeaderId)
+		-- Editor-authored assets the project's objects are instances of: recipes + baked partitions.
+		AssetManager:SaveIntoProject(s_HeaderId)
+		VehiclePartManager:SaveIntoProject(s_HeaderId)
+		TerrainEditManager:SaveIntoProject(s_HeaderId)
+	end
 
 	if s_Success then
 		NetEvents:BroadcastLocal("MapEditorClient:ReceiveProjectHeaders", DataBaseManager:GetProjectHeaders())
@@ -374,12 +791,190 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	end
 end
 
+--- Persist every per-instance blueprint clone as a standalone EBX partition (GH #396).
+---
+--- An EBX override means "this instance uses a MODIFIED blueprint". The modification lives in a
+--- runtime DeepClone that exists only in this process, so a save that records the override deltas
+--- alone cannot be baked: the level generator has no blueprint to point at. Serializing the clone
+--- subtree here gives it one — the generator compiles these as real partitions and repoints the
+--- object's ReferenceObjectData at its own blueprint instead of the stock one.
+---
+--- Failures are logged and skipped rather than aborting the save: losing an override in the bake is
+--- bad, losing the whole project save is worse.
+---@param p_HeaderId number
+function ProjectManager:SaveClonedBlueprints(p_HeaderId)
+	if PartitionSerializer == nil or GameObjectManager.m_InstanceClones == nil then
+		return
+	end
+
+	local s_Saved = 0
+
+	for l_Guid, l_Entry in pairs(GameObjectManager.m_InstanceClones) do
+		local s_Dc = l_Entry ~= nil and l_Entry.dc or nil
+
+		-- A clone with no overrides behind it is byte-identical to the blueprint it came from, so
+		-- baking it would pin the instance to today's blueprint for no benefit. This is not
+		-- hypothetical: Apply-to-Blueprint clears the applier's overrides and then rebuilds it,
+		-- and the rebuild path re-clones unconditionally — so the applying instance ended up with
+		-- its own baked partition instead of sharing the blueprint it had just written.
+		local s_GameObject = GameObjectManager.m_GameObjects[tostring(l_Guid)]
+		local s_HasOverrides = s_GameObject ~= nil and s_GameObject.overrides ~= nil
+			and next(s_GameObject.overrides) ~= nil
+
+		-- An instance of a blueprint whose LAYER carries structural ops differs from the blueprint by
+		-- exactly those components, even with no overrides of its own: Apply moved the applier's adds
+		-- onto the layer and emptied its overrides, and a stock sibling gets the layer with none. The
+		-- bake reads only the per-instance overlay rows (project_ebx; project_blueprint_layer is the
+		-- editor's reload table), so without this the baked level drops every Applied component.
+		local s_HasLayer = s_GameObject ~= nil and s_GameObject.blueprintCtrRef ~= nil and
+			GameObjectManager:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid)
+
+		if s_Dc ~= nil and (s_HasOverrides or s_HasLayer) then
+			-- Partition names must be unique within the bundle and stable across saves, so key it
+			-- on the editor guid rather than the blueprint name (several instances of one prefab
+			-- can each carry different overrides).
+			local s_Name = "CustomBlueprints/" .. tostring(l_Guid):lower()
+
+			-- Copy-on-write against the blueprint this clone came from: emit only what actually
+			-- changed and reference stock content for the rest. A full copy takes the whole render
+			-- chain with it under fresh guids, and the baked object then references meshes the
+			-- level has never seen — it is placed correctly and draws nothing.
+			local s_Original = nil
+
+			if l_Entry.originalRef ~= nil then
+				pcall(function() s_Original = CtrRef(l_Entry.originalRef):Get() end)
+			end
+
+			local s_Ok, s_Partition, s_Emitted, s_Total
+
+			if s_Original ~= nil then
+				s_Ok, s_Partition, s_Emitted, s_Total = pcall(function()
+					return PartitionSerializer:SerializeOverlayPartition(s_Dc, s_Original, s_Name,
+						l_Entry.originalRef and l_Entry.originalRef.partitionGuid or nil)
+				end)
+			end
+
+			if s_Ok and s_Partition ~= nil then
+				m_Logger:Write("Overlay for " .. tostring(l_Guid) .. ": emitted " ..
+					tostring(s_Emitted) .. " of " .. tostring(s_Total) .. " containers")
+			else
+				-- No resolvable original (or the pairing failed): fall back to the full copy, which
+				-- at least preserves the data even though such an object may not render.
+				m_Logger:Warning("Overlay failed for " .. tostring(l_Guid) .. "; emitting full clone")
+				s_Ok, s_Partition = pcall(function()
+					return PartitionSerializer:SerializeCloneSubtree(s_Dc, s_Name)
+				end)
+			end
+
+			if s_Ok and s_Partition ~= nil then
+				local s_JsonOk, s_Json = pcall(function() return json.encode(s_Partition) end)
+
+				if s_JsonOk and s_Json ~= nil then
+					if DataBaseManager:SaveProjectEbx(p_HeaderId, tostring(l_Guid), s_Name, s_Json) then
+						s_Saved = s_Saved + 1
+					end
+				else
+					m_Logger:Error("Could not encode cloned blueprint for " .. tostring(l_Guid) .. ": " .. tostring(s_Json))
+				end
+			else
+				m_Logger:Error("Could not serialize cloned blueprint for " .. tostring(l_Guid) .. ": " .. tostring(s_Partition))
+			end
+		end
+	end
+
+	-- Blueprints permanently modified via Apply-to-Blueprint. These are stock, partition-resident
+	-- containers rather than runtime clones, so the whole ORIGINAL partition is serialized and
+	-- stored under its own name. The generator emits it under that same name so the custom bundle
+	-- SHADOWS the stock partition — which is what makes an applied change reach every instance,
+	-- including vanilla ReferenceObjectDatas the editor never tracked and therefore cannot repoint.
+	-- Marked by an empty object_guid: these belong to a blueprint, not to one instance.
+	for l_BpGuid, l_Info in pairs(GameObjectManager.m_AppliedBlueprints or {}) do
+		local s_Ok, s_Partition = pcall(function()
+			return PartitionSerializer:SerializePartition(l_Info.partitionGuid, l_Info.name)
+		end)
+
+		if s_Ok and s_Partition ~= nil then
+			local s_JsonOk, s_Json = pcall(function() return json.encode(s_Partition) end)
+
+			if s_JsonOk and s_Json ~= nil then
+				if DataBaseManager:SaveProjectEbx(p_HeaderId, '', l_Info.name, s_Json) then
+					s_Saved = s_Saved + 1
+				end
+			end
+		else
+			m_Logger:Error("Could not serialize applied blueprint " .. tostring(l_BpGuid) ..
+				": " .. tostring(s_Partition))
+		end
+	end
+
+	if s_Saved > 0 then
+		m_Logger:Write("Stored " .. tostring(s_Saved) .. " cloned blueprint partition(s)")
+	end
+end
+
+--- Persist the blueprint LAYER's structural ops (component add/remove Applied to Blueprint), one row
+--- per blueprint (DataBaseManager.project_blueprint_layer). These live in no instance's overrides --
+--- Apply moved them off the applier -- and in no shared container, so without this row a reload
+--- would bring every instance back stock. Restored by RestoreBlueprintLayer before the project's
+--- objects are spawned. Value-layer overrides are not persisted here (unchanged: they reach the
+--- bake through m_AppliedBlueprints and were never restored into the editor on load).
+---@param p_HeaderId number
+function ProjectManager:SaveBlueprintLayer(p_HeaderId)
+	local s_Layer = GameObjectManager:ExportBlueprintLayer()
+	local s_Saved = 0
+
+	for l_BpGuid, l_Entry in pairs(s_Layer) do
+		local s_Ok, s_Json = pcall(function() return json.encode(l_Entry.overrides) end)
+
+		if s_Ok and s_Json ~= nil then
+			if DataBaseManager:SaveProjectBlueprintLayer(p_HeaderId, l_BpGuid, l_Entry.name, s_Json) then
+				s_Saved = s_Saved + 1
+			end
+		else
+			m_Logger:Error("Could not encode the blueprint layer of " .. tostring(l_BpGuid) .. ": " .. tostring(s_Json))
+		end
+	end
+
+	if s_Saved > 0 then
+		m_Logger:Write("Stored the structural layer of " .. tostring(s_Saved) .. " blueprint(s)")
+	end
+end
+
+--- Put a loaded project's blueprint layer back BEFORE its objects are spawned, so every spawn's clone
+--- carries the applied components (GameObjectManager:RestoreBlueprintLayer publishes it to clients).
+---@param p_HeaderId number
+function ProjectManager:RestoreBlueprintLayer(p_HeaderId)
+	local s_Ok, s_Layer = pcall(function() return DataBaseManager:GetProjectBlueprintLayer(p_HeaderId) end)
+
+	if not s_Ok or type(s_Layer) ~= 'table' then
+		m_Logger:Error("Could not read the blueprint layer: " .. tostring(s_Layer))
+		return 0
+	end
+
+	local s_Count = GameObjectManager:RestoreBlueprintLayer(s_Layer)
+
+	if s_Count > 0 then
+		m_Logger:Write("Restored the structural layer of " .. tostring(s_Count) .. " blueprint(s)")
+	end
+
+	return s_Count
+end
+
 ---We're creating commands from the savefile, basically imitating every step that has been undertaken
 ---@param p_ProjectSaveData ProjectDataEntry[]
 function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 	local s_SaveFileCommands = {}
 
-	for _, l_GameObjectSaveData in pairs(p_ProjectSaveData) do
+	-- ipairs, not pairs: the save array is written in sorted creation order and the commands are
+	-- queued/executed in the order we build them here, so iteration order IS the load order that
+	-- the Scene Instances tree ends up showing. pairs() gives no ordering guarantee.
+	for _, l_GameObjectSaveData in ipairs(p_ProjectSaveData) do
+		-- With load-screen injection, Vanilla/Custom/NoHavok are placed natively during load and
+		-- CustomChild isn't command-driven yet, so there's nothing to queue post-load.
+		if ME_CONFIG.LOAD_INJECTION then
+			goto continue
+		end
+
 		local s_Guid = l_GameObjectSaveData.guid:upper()
 
 		--if (GameObjectManager.m_GameObjects[l_Guid] == nil) then
@@ -432,18 +1027,57 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 					transform = l_GameObjectSaveData.transform,
 					variation = l_GameObjectSaveData.variation or 0,
 					gameEntities = {},
-					isEnabled = l_GameObjectSaveData.isEnabled or true,
+					-- not `isEnabled or true`: false or true is true, so a disabled object came back enabled
+					isEnabled = l_GameObjectSaveData.isEnabled ~= false,
 					isDeleted = l_GameObjectSaveData.isDeleted or false,
-					overrides = l_GameObjectSaveData.overrides
+					overrides = l_GameObjectSaveData.overrides,
+					prefab = l_GameObjectSaveData.prefab
 				}
 			}
 
 			table.insert(s_SaveFileCommands, s_Command)
 		end
+
+		::continue::
+	end
+
+	-- State the spawn itself does not restore, as the same commands the editor sends for it. Neither the
+	-- spawn command above (the GameObject takes its blueprint's name; it was never disabled) nor load-screen
+	-- injection carries the name or the enabled flag: a renamed object came back with its blueprint's name
+	-- and a disabled one came back enabled (vu-devenv mapeditor_check, "reload project matches (server)").
+	for _, l_GameObjectSaveData in ipairs(p_ProjectSaveData) do
+		if l_GameObjectSaveData.isDeleted ~= true and l_GameObjectSaveData.origin ~= GameObjectOriginType.CustomChild then
+			local s_Guid = l_GameObjectSaveData.guid:upper()
+			local s_BpName = l_GameObjectSaveData.blueprintCtrRef and l_GameObjectSaveData.blueprintCtrRef.name
+
+			if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName then
+				table.insert(s_SaveFileCommands, {
+					guid = s_Guid,
+					sender = "LoadingSaveFile",
+					type = CommandActionType.SetObjectNameCommand,
+					gameObjectTransferData = { guid = s_Guid, name = l_GameObjectSaveData.name }
+				})
+			end
+
+			if l_GameObjectSaveData.isEnabled == false then
+				table.insert(s_SaveFileCommands, {
+					guid = s_Guid,
+					sender = "LoadingSaveFile",
+					type = CommandActionType.DisableGameObjectCommand,
+					gameObjectTransferData = { guid = s_Guid }
+				})
+			end
+		end
 	end
 
 	ServerTransactionManager:QueueCommands(s_SaveFileCommands)
-	ServerTransactionManager:SetLoadingProjectLastTransactionId(#s_SaveFileCommands)
+	-- IMPORTANT: pass nil (not 0) when there are no commands. The client's OnSyncClientContext
+	-- does `if p_ProjectLastTransactionId then` and 0 is TRUTHY in Lua, so it would enter syncing
+	-- mode with target 0, and 'LoadingComplete' (only fired while processing a command batch)
+	-- would NEVER dispatch -> client stuck in Loading, editor UI dead. With injection there are
+	-- usually 0 commands, so this is essential.
+	local s_CommandCount = #s_SaveFileCommands
+	ServerTransactionManager:SetLoadingProjectLastTransactionId(s_CommandCount > 0 and s_CommandCount or nil)
 end
 
 ProjectManager = ProjectManager()

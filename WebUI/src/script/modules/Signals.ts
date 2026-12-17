@@ -87,5 +87,73 @@ export const signals = {
 	setActiveView: new Signal<(mode: VIEW) => void>(),
 	setLoadingInfo: new Signal<(info: string) => void>(),
 	setCurrentProjectHeader: new Signal<(projectHeader: any) => void>(),
-	saveRequested: new Signal<() => void>()
+	saveRequested: new Signal<() => void>(),
+
+	// Editor prefabs (ext PrefabManager): the server's list, pushed after every change.
+	setPrefabs: new Signal<(prefabs: IPrefabHeader[]) => void>(),
+	// Editor knobs the ext pushes on UI init (component add allowlist, ...).
+	setEditorConfig: new Signal<(config: IEditorConfig) => void>(),
+	// Editor-authored blueprint assets (ext AssetManager): recipes pushed on join and on every change.
+	setAssets: new Signal<(payload: IAssetsPayload) => void>(),
+	// The server's verdict on one asset operation.
+	assetResult: new Signal<(result: { ok: boolean; result: any }) => void>(),
+	// The server's answer to a vehicle-part edit or describe (ext VehiclePartManager).
+	vehiclePartResult: new Signal<(result: any) => void>(),
+	// Terrain mode (modules/TerrainBrush.ts): settings / painting / report changed, and the number of
+	// strokes applied.
+	terrainBrushChanged: new Signal<(change: any) => void>(),
+	terrainLayerChanged: new Signal<(count: number) => void>()
 };
+
+/** One member of an asset: a component (entity data) or a reference to a blueprint / another asset. */
+export interface IAssetMember {
+	key: string;
+	typeName: string;
+	label?: string;
+	blueprint?: { instanceGuid?: string; partitionGuid?: string; name?: string; asset?: string };
+	transform?: any;
+	variation?: number;
+	fields?: { [name: string]: { type: string; value: any; ref?: boolean } };
+	realm?: number;
+}
+
+export interface IAssetConnection {
+	id: string;
+	kind: 'property' | 'link' | 'event';
+	source: string;
+	sourceField: string | number;
+	target: string;
+	targetField: string | number;
+	targetType?: number;
+}
+
+/** The current version of an asset (ext/Shared/Modules/AssetFactory.lua). */
+export interface IAssetRecipe {
+	name: string;
+	version: number;
+	guid: string;
+	base?: string;
+	ops?: any[];
+	members?: IAssetMember[];
+	connections?: IAssetConnection[];
+	history?: string[];
+}
+
+export interface IAssetsPayload {
+	recipes: IAssetRecipe[];
+	removed: string[];
+}
+
+export interface IPrefabHeader {
+	id: number;
+	name: string;
+	version: number;
+	timestamp: number;
+	members: number;
+}
+
+export interface IEditorConfig {
+	componentAddAllowed: string[];
+	componentAddUnrestricted: boolean;
+	assetMemberAllowed?: string[];
+}
