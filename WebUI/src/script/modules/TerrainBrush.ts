@@ -90,6 +90,8 @@ export interface ITerrainStatus {
 	serverFrozen: boolean;
 	levelLoads: number;
 	serverLevelLoads: number;
+	/** another level's terrain this level loads (a RealityMod map's extra bundles): terrain editing is off */
+	foreignTerrain: string | null;
 	/** strokes in the server's terrain */
 	serverCount: number;
 	/** strokes of the loaded project when they are not what the (frozen) server has */
@@ -119,6 +121,7 @@ export class TerrainBrush {
 		serverLive: null,
 		serverFrozen: false,
 		levelLoads: 0,
+		foreignTerrain: null,
 		serverLevelLoads: 0,
 		serverCount: 0,
 		projectCount: null,
@@ -405,6 +408,7 @@ export class TerrainBrush {
 			serverLive: bool(status.serverLive),
 			serverFrozen: status.serverFrozen === true,
 			levelLoads: Number(status.levelLoads) || 0,
+			foreignTerrain: typeof status.foreignTerrain === 'string' ? status.foreignTerrain : null,
 			serverLevelLoads: Number(status.serverLevelLoads) || 0,
 			serverCount: Number(status.serverCount) || 0,
 			projectCount: typeof status.projectCount === 'number' ? status.projectCount : null,

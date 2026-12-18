@@ -568,6 +568,7 @@ function TerrainBrush:SendStatus()
 		clientLive = TerrainEdits:IsLive(),
 		clientFrozen = TerrainEdits:IsFrozen(),
 		levelLoads = TerrainEdits.m_LevelLoads,
+		foreignTerrain = TerrainEdits.m_ForeignTerrains[1] or s_Server.foreignTerrain,
 		serverLive = s_Server.live,
 		serverFrozen = s_Server.frozen,
 		serverLevelLoads = s_Server.levelLoads,
