@@ -115,10 +115,15 @@ function TerrainEdits:RevertEngine()
 	end
 end
 
---- The engine keeps edits across a level load and re-applies them to the next level. The editor's
---- layer belongs to the level it was made on, so it is dropped -- unless a project load asked for
---- it to be carried (CarryIntoNextLevel): then the engine's re-apply IS how the project's terrain
---- reaches the new level, and the bookkeeping stays with it.
+--- The editor's layer belongs to the level it was made on, so it is dropped -- unless a project load
+--- asked for it to be carried (CarryIntoNextLevel): then the engine's re-apply IS how the project's
+--- terrain reaches the new level, and the bookkeeping stays with it.
+---
+--- No engine call here. RevertAll during Level:Destroy makes the dying level's heightfield write its
+--- saved tile baselines back while it is being torn down, and the process then dies ~5-17 s into the
+--- NEXT level's load (read fault in lua.dll as VU unloads the mods; no log line, no minidump). Bisected
+--- on XP1_002 -> XP1_001: strokes without that revert survive, strokes with it die. The edits left in
+--- the engine did not show on the other map (measured at the stroke's spot).
 function TerrainEdits:OnLevelDestroy()
 	local s_Count = #self.m_Order
 	local s_Frozen = self:IsFrozen()
@@ -144,11 +149,11 @@ function TerrainEdits:OnLevelDestroy()
 		return
 	end
 
-	self:RevertEngine()
 	self:ResetVars()
 
 	if s_Count > 0 then
-		m_Logger:Write("Level destroyed: reverted " .. s_Count .. " terrain stroke(s)")
+		m_Logger:Write("Level destroyed: dropped " .. s_Count .. " terrain stroke(s) from the layer (no engine call " ..
+			"during a level destroy)")
 	end
 end
 
