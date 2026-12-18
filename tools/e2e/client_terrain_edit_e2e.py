@@ -45,6 +45,10 @@ def probe(addr, req, timeout=30):
     return None
 
 
+# vu-devenv's client wrapper writes vu.exe's exit code, its last log lines and any minidump to the run's evidence
+DEATH_HINT = "how it ended: game-exit.txt in the client's vu-devenv evidence folder"
+
+
 def alive(addr):
     try:
         r = cdp_eval(addr, "JSON.stringify({ok:!!window.vext})", timeout=10)
@@ -77,7 +81,12 @@ def main():
     for i in range(a.edits):
         s = spots[i % len(spots)]
         t = probe(a.addr, {"points": [], "tag": "edit%d" % i, "test": [s["x"], s["z"], 12, 3]})
-        test = (t or {}).get("test") or {}
+        if t is None:
+            # no TerrainProbeResult: say which -- a client that died inside the edit, or one that is up and silent
+            state = "is up but sent no result" if alive(a.addr) else "died during the edit"
+            print("FAIL edit %d at %.0f,%.0f: the client %s (%s)" % (i, s["x"], s["z"], state, DEATH_HINT), flush=True)
+            return 1
+        test = t.get("test") or {}
         print("EDIT %d at %.0f,%.0f: %s" % (i, s["x"], s["z"], json.dumps(test)), flush=True)
         if test.get("refused"):
             refused += 1
@@ -88,7 +97,7 @@ def main():
     while time.time() - start < a.watch:
         time.sleep(10)
         if not alive(a.addr):
-            print("FAIL client dead %.0f s after the edit" % (time.time() - start)); return 1
+            print("FAIL client died %.0f s after the last edit (%s)" % (time.time() - start, DEATH_HINT)); return 1
     ok = (refused == a.edits) if a.expect_refused else (took == a.edits)
     print("%s client alive %d s after %d edit(s): %d took, %d refused" % ("PASS" if ok else "FAIL", a.watch, a.edits, took, refused))
     return 0 if ok else 1

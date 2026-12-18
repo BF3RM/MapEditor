@@ -783,6 +783,46 @@ function DevHarness:RegisterCommands()
 	-- The project the next server start loads with its first level (ProjectManager:ArmBootProject).
 	--   mapeditor.boot                 -> { boot = {id, projectName, mapName} | null }
 	--   mapeditor.boot <projectId>     arm it;  mapeditor.boot clear   disarm
+	-- mapeditor.bundles [get]          -> BundleSync:Status() (manifest, applied, every client's match, level)
+	-- mapeditor.bundles set <json>     -> apply a manifest to the running level and reload it, like the Bundle Manager's
+	--                                     Apply with no project loaded (the project's own manifest is not changed)
+	-- mapeditor.bundles clear          -> the same with no packs and no mounts: e.g. a control run of a level without
+	--                                     its content pack, no restart needed
+	self:Register("mapeditor.bundles", function(p_Self, p_Args)
+		local s_Verb = p_Args[1] or 'get'
+
+		if s_Verb == 'get' then
+			return Reply(BundleSync:Status())
+		end
+
+		local s_Manifest
+
+		if s_Verb == 'clear' then
+			s_Manifest = { packs = {}, mounts = {} }
+		elseif s_Verb == 'set' then
+			local s_Ok, s_Decoded = pcall(function() return json.decode(table.concat(p_Args, ' ', 2)) end)
+
+			if not s_Ok or type(s_Decoded) ~= 'table' then
+				return Fail('usage: mapeditor.bundles set {"packs":["RealityMod"],"mounts":[]}')
+			end
+
+			s_Manifest = BundleManager:Normalize(s_Decoded)
+
+			for _, l_Mount in ipairs(s_Manifest.mounts) do
+				if not BundleSync:InCatalog(l_Mount) then
+					return Fail("not in the catalog: " .. tostring(l_Mount.superBundle))
+				end
+			end
+		else
+			return Fail("usage: mapeditor.bundles [get | set <json> | clear]")
+		end
+
+		BundleManager:SetManifest(s_Manifest)
+		BundleSync:Broadcast()
+		BundleSync:ReloadLevel()
+		return Reply({ manifest = BundleManager:GetManifest(), reloading = SharedUtils:GetLevelName() })
+	end)
+
 	self:Register("mapeditor.boot", function(p_Self, p_Args)
 		local s_Arg = p_Args[1]
 
