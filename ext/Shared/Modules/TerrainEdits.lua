@@ -347,7 +347,10 @@ function TerrainEdits:OnUpdatePass(p_Delta, p_Pass)
 	local s_Live, x, z = self:ProbeLive()
 	self.m_Live = s_Live
 
-	if s_Live == false then
+	if s_Live == false and x == nil then   -- not probed: no TerrainEditing, or another level's terrain is loaded
+		m_Logger:Warning(self:HasForeignTerrain() and self:FrozenError()
+			or "Terrain edits are off on this level: VU's TerrainEditing is not available")
+	elseif s_Live == false then
 		m_Logger:Warning(string.format("Terrain edits do not take on this level (level %d of this process, probed at " ..
 			"%.0f, %.0f): VU's TerrainEditing works on the first level a process loads only. %d stroke(s) in " ..
 			"effect are the ones carried from that level.", self.m_LevelLoads, x, z, #self.m_Order))

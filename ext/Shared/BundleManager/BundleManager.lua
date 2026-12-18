@@ -17,6 +17,16 @@ and one broadcast at the server's Level:Destroy or Level:LoadResources arrives b
 Level:Destroy on a map change. The client VM is not reloaded by a map change, so it keeps the last
 manifest it was sent. Each client reports the manifest it actually loaded, and the server compares.
 
+What "applied" means. A level reload on the SAME level and game mode (mapList.runNextRound with only
+this level, restartRound -- how Apply and project loads reload) keeps the Game compartment: the
+engine skips ResourceManager:LoadBundles for it, so a changed manifest silently loads nothing. VU's
+ResourceManager:AlwaysClearGameCompartment(true) makes a level load a full one; it is switched on only
+while the next manifest differs from what is loaded (UpdateReloadMode), so a reload that changes no
+bundle keeps the fast path (~6 s against ~15 s server / ~35 s client on MP_001). The client follows
+the server's choice (the level setup it receives). And "applied" is
+taken from the bundle list the Game compartment's LoadBundles actually carried, not from the manifest:
+when a load keeps resources it stays what the previous load really loaded.
+
 The server is authoritative (ext/Server/BundleSync.lua); this file holds what both realms share.
 --]]
 
@@ -44,10 +54,16 @@ function BundleManager:__init()
 	self.m_Catalog = nil
 	-- The manifest the NEXT level load applies (server: its decision; client: the last one received).
 	self.m_Manifest = self:Normalize({ packs = ME_CONFIG.DEFAULT_CONTENT_PACKS or {} })
-	-- The manifest THIS level was loaded with (snapshot at Level:LoadResources).
+	-- The manifest THIS level load asks for (snapshot at Level:LoadResources, cleared at Level:Destroy).
+	self.m_Requested = nil
+	-- What the Game compartment actually loaded: m_Requested filtered by the bundle list its
+	-- LoadBundles carried. Kept across Level:Destroy: a load that keeps resources loads nothing new.
 	self.m_Applied = nil
 	-- Primary instances of mounted bundles that carry a registry, captured as they load.
 	self.m_MountedPrimaries = {}
+
+	self.m_FullReload = nil
+	self:UpdateReloadMode()
 
 	Events:Subscribe('Level:LoadResources', self, self.OnLoadResources)
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
@@ -136,27 +152,90 @@ function BundleManager:SetManifest(p_Manifest)
 	local s_New = self:Normalize(p_Manifest)
 	local s_Changed = self:Encode(s_New) ~= self:Encode(self.m_Manifest)
 	self.m_Manifest = s_New
+	self:UpdateReloadMode()
 	return s_Changed
+end
+
+---A reload of the same level keeps the Game compartment (no LoadBundles) unless VU is told to clear it:
+---ask for that exactly while the next manifest is not what the Game compartment holds (see the header).
+function BundleManager:UpdateReloadMode()
+	if ResourceManager.AlwaysClearGameCompartment == nil then
+		if self.m_FullReload == nil then
+			self.m_FullReload = false
+			m_Logger:Warning("ResourceManager:AlwaysClearGameCompartment is missing: a reload of the same level keeps its old bundles")
+		end
+
+		return
+	end
+
+	-- Before the first level load nothing is held; that load is a full one anyway.
+	local s_Full = self.m_Applied ~= nil and self:Encode(self.m_Manifest) ~= self:Encode(self.m_Applied)
+
+	if s_Full ~= self.m_FullReload then
+		self.m_FullReload = s_Full
+		ResourceManager:AlwaysClearGameCompartment(s_Full)
+
+		if s_Full then
+			m_Logger:Write("The next level load reloads its bundles (" .. self:Encode(self.m_Applied) .. " -> " .. self:Encode(self.m_Manifest) .. ")")
+		end
+	end
 end
 
 function BundleManager:GetManifest()
 	return self.m_Manifest
 end
 
----The manifest this level was loaded with, or nil before the first level load.
+---What the loaded level really loaded (see m_Applied), or nil before the first Game bundle load.
 function BundleManager:GetApplied()
 	return self.m_Applied
 end
 
+---Called with the final Game-compartment bundle list of a level load (ContentPacks:GetBundles).
+---@param p_Bundles string[]
+function BundleManager:OnGameBundles(p_Bundles)
+	local s_Requested = self.m_Requested or self.m_Manifest
+	local s_Loaded = {}
+
+	for _, l_Bundle in ipairs(p_Bundles) do
+		s_Loaded[l_Bundle:lower()] = true
+	end
+
+	local s_Applied = { packs = {}, mounts = {} }
+
+	for _, l_Pack in ipairs(s_Requested.packs) do
+		table.insert(s_Applied.packs, l_Pack)
+	end
+
+	for _, l_Mount in ipairs(s_Requested.mounts) do
+		local s_Mount = { superBundle = l_Mount.superBundle, bundles = {} }
+
+		for _, l_Bundle in ipairs(l_Mount.bundles) do
+			if s_Loaded[l_Bundle] then
+				table.insert(s_Mount.bundles, l_Bundle)
+			else
+				m_Logger:Warning("Mounted bundle '" .. l_Bundle .. "' is not in the level's bundle list")
+			end
+		end
+
+		if #s_Mount.bundles > 0 then
+			table.insert(s_Applied.mounts, s_Mount)
+		end
+	end
+
+	self.m_Applied = s_Applied
+	m_Logger:Write("Game compartment loaded with " .. self:Encode(s_Applied))
+	self:UpdateReloadMode()
+end
+
 ---The packs this level loads (ContentPacks).
 function BundleManager:ActivePacks()
-	return (self.m_Applied or self.m_Manifest).packs
+	return (self.m_Requested or self.m_Manifest).packs
 end
 
 ---The mounts as a content-pack config (ContentPacks loads them like any pack's level config).
 ---@return table
 function BundleManager:MountsConfig()
-	local s_Manifest = self.m_Applied or self.m_Manifest
+	local s_Manifest = self.m_Requested or self.m_Manifest
 	local s_SuperBundles, s_Bundles = {}, {}
 
 	for _, l_Mount in ipairs(s_Manifest.mounts) do
@@ -184,24 +263,24 @@ function BundleManager:Catalog()
 end
 
 function BundleManager:OnLoadResources()
-	self.m_Applied = self:Normalize(self.m_Manifest)
+	self.m_Requested = self:Normalize(self.m_Manifest)
 	self.m_MountedPrimaries = {}
 
-	if not self:IsEmpty(self.m_Applied) then
-		m_Logger:Write("Level loads with " .. self:Encode(self.m_Applied))
+	if not self:IsEmpty(self.m_Requested) then
+		m_Logger:Write("Level loads with " .. self:Encode(self.m_Requested))
 	end
 end
 
 ---Capture the primary instance of each mounted bundle: a level or sub-level's own partition is named
 ---like its bundle, and holds the registry the server needs to replicate what is spawned from it.
 function BundleManager:OnPartitionLoaded(p_Partition)
-	if self.m_Applied == nil or #self.m_Applied.mounts == 0 then
+	if self.m_Requested == nil or #self.m_Requested.mounts == 0 then
 		return
 	end
 
 	local s_Name = p_Partition.name and p_Partition.name:lower()
 
-	for _, l_Mount in ipairs(self.m_Applied.mounts) do
+	for _, l_Mount in ipairs(self.m_Requested.mounts) do
 		for _, l_Bundle in ipairs(l_Mount.bundles) do
 			if s_Name == l_Bundle then
 				table.insert(self.m_MountedPrimaries, p_Partition.primaryInstance)
@@ -230,9 +309,10 @@ function BundleManager:OnRegisterEntityResources()
 end
 
 function BundleManager:OnLevelDestroy()
-	-- m_Manifest is kept: it is what the next level loads with. m_Applied goes, so what loads before
+	-- m_Manifest is kept: it is what the next level loads with. m_Requested goes, so what loads before
 	-- the next Level:LoadResources (the loading screen's UI bundles) follows the next manifest.
-	self.m_Applied = nil
+	-- m_Applied stays: it is what is loaded until a Game bundle load replaces it.
+	self.m_Requested = nil
 	self.m_MountedPrimaries = {}
 end
 

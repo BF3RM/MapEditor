@@ -187,6 +187,10 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 	end
 
 	if s_Added == 0 then
+		if p_Compartment == ResourceCompartment.ResourceCompartment_Game then
+			BundleManager:OnGameBundles(p_Bundles)
+		end
+
 		return nil
 	end
 
@@ -194,6 +198,10 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 
 	for _, l_Bundle in ipairs(p_Bundles) do
 		s_Bundles[#s_Bundles + 1] = l_Bundle
+	end
+
+	if p_Compartment == ResourceCompartment.ResourceCompartment_Game then
+		BundleManager:OnGameBundles(s_Bundles)
 	end
 
 	return s_Bundles

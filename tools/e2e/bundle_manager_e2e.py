@@ -75,7 +75,7 @@ def main():
                                "bundles": ["levels/sp_tank/sp_tank", "levels/sp_tank/desertfort"]})
 
     if not (wait_for_editor(a.addr, timeout=300) or {}).get("ready"):
-        print("STEP editor never came up"); return 2
+        print("STEP editor never came up: this script waits for an open editor and does not open it. Boot with ME_DEV_FLAGS=\"DEV_RCON_HARNESS DEV_AUTO_ENTER_EDITOR\", or deploy and press F1 first"); return 2
 
     cdp_eval(a.addr, CAPTURE_JS)
     before = read_status(a.addr)
