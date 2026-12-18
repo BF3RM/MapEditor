@@ -645,7 +645,9 @@ function TerrainBrush:OnProbe(p_Json)
 	-- { test = {x, z, r, d} }: one raw engine edit on this client, measured and taken back out
 	local s_Test = nil
 
-	if s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:IsAvailable() then
+	if s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:HasForeignTerrain() then
+		s_Test = { refused = TerrainEdits:FrozenError() }
+	elseif s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:IsAvailable() then
 		local x, z = tonumber(s_Req.test[1]), tonumber(s_Req.test[2])
 		local r, d = tonumber(s_Req.test[3]) or 12, tonumber(s_Req.test[4]) or 3
 

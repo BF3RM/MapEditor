@@ -38,13 +38,20 @@
 ---saving. Flatten and smooth are brushes that CHOOSE their dabs from sampled heights; once chosen,
 ---a stroke is just data, so every realm applies exactly the same thing and a revert is exact.
 ---
----FOREIGN TERRAINS. A level that loads another level's terrain asset (RMBundles and the RealityMod
----bundle lists mount 2-4 other maps per level and cancel their terrains in a Terrain:Load hook)
----leaves VU's TerrainEditManager with an entry it should not walk: ApplyHeightEdit then reads freed
----memory and kills the game (client: page fault at vu-core+0x223580, build 21097, 3 of 3 loads of
----XP1_004 with RMBundles, 0 of 3 without). So this realm watches every terrain name a level asks for
----(TerrainEdits:OnTerrainLoad) and, when one belongs to another level, makes NO TerrainEditing call on
----that level: no probe, no strokes, no revert. IsFrozen() is true and FrozenError() says why.
+---FOREIGN TERRAINS. A level that loads another level's terrain asset (a content pack such as
+---RealityMod, or RMBundles, mounts 2-4 whole other levels for their assets) has their visual terrains
+---cancelled in a VisualTerrain:Load hook, or the 32-bit client runs out of memory loading them (DXVK
+---allocation failure, measured with the cancel off). A cancelled load hands the engine VU's 12-byte
+---placeholder, and VU's TerrainEditManager adds every visual terrain the renderer prepares, that
+---placeholder included, to the list each edit walks until the level ends. Any ApplyHeightEdit,
+---RevertEdit or RevertAll then reads past it and kills the client (page fault at vu-core+0x223580):
+---one edit on XP1_004 with the RealityMod pack killed a client that had been in for 13 minutes,
+---within 10 s. So this realm watches every terrain name a level asks for (OnTerrainLoad, highest
+---priority, before anything cancels one) and, when one belongs to another level, makes NO
+---TerrainEditing call on that level: no probe, no strokes, no revert. The server does the same so
+---its physics never holds ground the clients cannot show. IsFrozen() is true and FrozenError() says
+---why. This lifts when the pack stops mounting whole levels (a bundle that references only the
+---assets it uses from the player's own game files loads no foreign terrain).
 ---
 ---Each realm keeps the LAYER: the strokes currently applied, in order, with the engine ids each
 ---one got here. Because dabs are additive, the order strokes are applied in does not change the
@@ -76,6 +83,9 @@ end
 
 function TerrainEdits:__init()
 	m_Logger:Write("Initializing TerrainEdits")
+	-- the terrains the level being loaded asked for that belong to another level (see the header)
+	self.m_ForeignTerrains = {}
+	self.m_LoadingLevel = nil
 	self:ResetVars()
 
 	-- An extension reload drops this Lua state but not the engine's edits, which would then be
@@ -91,10 +101,6 @@ function TerrainEdits:__init()
 	self.m_Carry = false
 	-- strokes refused because this realm is frozen (a count for the status line)
 	self.m_Refused = 0
-
-	-- the terrains the level being loaded asked for that belong to another level (see the header)
-	self.m_ForeignTerrains = {}
-	self.m_LoadingLevel = nil
 
 	-- highest priority, so this sees a terrain before a hook that cancels it (RMBundles: 999)
 	Hooks:Install('Terrain:Load', 65535, self, self.OnTerrainLoad)
@@ -143,8 +149,11 @@ function TerrainEdits.IsForeignTerrain(p_TerrainName, p_LevelName)
 		return false
 	end
 
+	-- A level's own terrain sits in a folder that STARTS with the level's folder name: XP4_Parl's is
+	-- under levels/xp4_parliament/.
 	local s_Name = p_TerrainName:lower()
-	return s_Name:match('^levels/') ~= nil and s_Name:sub(1, #s_Folder) ~= s_Folder
+	local s_Prefix = s_Folder:sub(1, -2)
+	return s_Name:match('^levels/') ~= nil and s_Name:sub(1, #s_Prefix) ~= s_Prefix
 end
 
 function TerrainEdits:OnLevelLoadResources(p_LevelName)
