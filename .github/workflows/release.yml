@@ -16,7 +16,7 @@ on:
 jobs:
   build_ui:
     name: Build UI
-    runs-on: windows-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - name: Checkout
         uses: actions/checkout@v3
@@ -44,10 +44,10 @@ jobs:
           path: ui.vuic
   build_lua:
     name: Build Lua
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: useblacksmith/checkout@v1
         with:
           submodules: recursive
       - name: Rename Config .release files
@@ -69,7 +69,7 @@ jobs:
             mod.json
   publish:
     name: Publish Release
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     needs: [build_ui, build_lua]
     steps:
       - name: Download WebUI Artifact

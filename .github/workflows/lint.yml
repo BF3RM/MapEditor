@@ -5,10 +5,10 @@ on: [push]
 jobs:
   changes:
     name: Check Changes
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: useblacksmith/checkout@v1
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -22,10 +22,10 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ui == 'true' }}
     name: Lint WebUI
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: useblacksmith/checkout@v1
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
