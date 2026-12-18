@@ -98,6 +98,7 @@ Other fixes:
 - A USD level export and import pipeline for research lives under `tools/usd` and `tools/meshes`. It is not part of the mod at runtime.
 
 ### Known limitations
+- **Terrain editing is off on a level that loads another level's content**, such as a RealityMod map's extra bundles. VU client build 21097's `TerrainEditing` exits the game client when another level's bundle is loaded, even one without a terrain. It was reproduced with a minimal mod and no MapEditor, and is reported to VU. The toolbar says why, and objects stay editable. See `docs/terrain-editing.md`.
 - **Terrain edits do not take on a level whose load kept the previous level's resources** (an engine limit, measured): an admin `restartRound`, or a one-level map list rotating onto itself. Any full load makes them live again, and MapEditor makes every level load a full one. On a full load an edit takes on most of a level's terrain but not every spot (MP_003). See `docs/terrain-editing.md`. (This was first measured as "the first level of a process only"; that reading came from same-level restarts and a one-spot probe.)
 - **A RealityMod save loads fully only when its `requiredBundles` are mounted.** RealityMod mounts them when it runs alongside MapEditor; MapEditor itself never mounts them, in this release or on `development`. On a MapEditor-only server, objects whose blueprints live in another level's bundle are skipped:
   - the server logs one "Couldn't find the specified instance" error per object,

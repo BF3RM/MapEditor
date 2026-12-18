@@ -60,6 +60,12 @@
 ---why. This lifts when the pack stops mounting whole levels (a bundle that references only the
 ---assets it uses from the player's own game files loads no foreign terrain).
 ---
+---Another level's OBJECTS crash it too, with no terrain of theirs loaded: VU client build 21097's
+---TerrainEditing:ApplyHeightEdit dies inside the call (exit 5, a lua_gettop on a garbage state from
+---vu-core.dll) on XP1_004 with MP_013's main bundle loaded as a terrain-free clone, and takes three
+---edits at the same spot without it (a minimal mod, no MapEditor: 2026-12-18). So any bundle from
+---another level's folder (ContentPacks reports it, original or clone) turns edits off the same way.
+---
 ---Each realm keeps the LAYER: the strokes currently applied, in order, with the engine ids each
 ---one got here. Because dabs are additive, the order strokes are applied in does not change the
 ---result, which is what makes late joins and out-of-order undo safe.
@@ -92,6 +98,7 @@ function TerrainEdits:__init()
 	m_Logger:Write("Initializing TerrainEdits")
 	-- the terrains the level being loaded asked for that belong to another level (see the header)
 	self.m_ForeignTerrains = {}
+	self.m_ForeignContent = nil   -- the first bundle from another level's folder this level loads
 	self.m_LoadingLevel = nil
 	self:ResetVars()
 
@@ -167,6 +174,7 @@ end
 
 function TerrainEdits:OnLevelLoadResources(p_LevelName)
 	self.m_ForeignTerrains = {}
+	self.m_ForeignContent = nil
 	self.m_LoadingLevel = p_LevelName
 
 	-- The engine re-applies its edits to the same level's terrain on every load; another level's
@@ -208,8 +216,22 @@ function TerrainEdits:HasForeignTerrain()
 	return #self.m_ForeignTerrains > 0
 end
 
+---ContentPacks: this level's Game bundles include one from another level's folder (see the header).
+function TerrainEdits:OnForeignContent(p_Bundle)
+	if self.m_ForeignContent == nil then
+		self.m_ForeignContent = tostring(p_Bundle)
+		m_Logger:Warning("Level loads another level's objects (" .. self.m_ForeignContent .. "): terrain editing is off " ..
+			"on this level (VU's TerrainEditing crashes the client with them loaded)")
+	end
+end
+
+---true when no TerrainEditing call is safe on this level: another level's terrain or objects are loaded.
+function TerrainEdits:HasForeignContent()
+	return self:HasForeignTerrain() or self.m_ForeignContent ~= nil
+end
+
 function TerrainEdits:RevertEngine()
-	if self:IsAvailable() and not self:HasForeignTerrain() then
+	if self:IsAvailable() and not self:HasForeignContent() then
 		pcall(function() TerrainEditing:RevertAll() end)
 	end
 end
@@ -279,7 +301,7 @@ end
 ---true when this realm's terrain can no longer change on this level (see the header). Before this
 ---level's probe has run (its first second), a level whose load kept resources is taken to be frozen.
 function TerrainEdits:IsFrozen()
-	if self:HasForeignTerrain() then
+	if self:HasForeignContent() then
 		return true
 	end
 
@@ -294,7 +316,7 @@ end
 ---The realm's terrain state for status lines: { live, levelLoads, count, refused }
 function TerrainEdits:Status()
 	return { live = self.m_Live, frozen = self:IsFrozen(), levelLoads = self.m_LevelLoads, count = #self.m_Order,
-		refused = self.m_Refused, foreignTerrain = self.m_ForeignTerrains[1] }
+		refused = self.m_Refused, foreignTerrain = self.m_ForeignTerrains[1], foreignContent = self.m_ForeignContent }
 end
 
 local FROZEN_ERROR = 'terrain edits cannot take effect on this level: it was reloaded keeping its resources, and ' ..
@@ -306,13 +328,18 @@ function TerrainEdits:FrozenError()
 			'), and VU\'s TerrainEditing crashes the game when one is loaded'
 	end
 
+	if self.m_ForeignContent ~= nil then
+		return 'terrain edits are off on this level: it loads another level\'s objects (' .. self.m_ForeignContent ..
+			'), and VU\'s TerrainEditing crashes the client when they are loaded'
+	end
+
 	return FROZEN_ERROR
 end
 
 ---One small edit at open terrain near the level's centre, measured and taken back out in the same
 ---frame (nothing is drawn in between).
 function TerrainEdits:ProbeLive()
-	if not self:IsAvailable() or self:HasForeignTerrain() then
+	if not self:IsAvailable() or self:HasForeignContent() then
 		return false
 	end
 
@@ -376,7 +403,7 @@ function TerrainEdits:OnUpdatePass(p_Delta, p_Pass)
 	self.m_Live = s_Live
 
 	if s_Live == false and x == nil then   -- not probed: no TerrainEditing, or another level's terrain is loaded
-		m_Logger:Warning(self:HasForeignTerrain() and self:FrozenError()
+		m_Logger:Warning(self:HasForeignContent() and self:FrozenError()
 			or "Terrain edits are off on this level: VU's TerrainEditing is not available")
 	elseif s_Live == false then
 		m_Logger:Warning(string.format("Terrain edits do not take on this level (level %d of this process, probed at " ..
@@ -450,7 +477,7 @@ end
 ---@param p_Dabs table[]
 ---@return table|nil engineIds, string|nil error
 function TerrainEdits:ApplyDabs(p_Dabs)
-	if self:HasForeignTerrain() then
+	if self:HasForeignContent() then
 		return nil, self:FrozenError()
 	end
 
@@ -478,7 +505,7 @@ end
 function TerrainEdits:RevertIds(p_Ids)
 	local s_Missing = 0
 
-	if self:HasForeignTerrain() then   -- no engine call (see the header); nothing was applied here anyway
+	if self:HasForeignContent() then   -- no engine call (see the header); nothing was applied here anyway
 		return #p_Ids
 	end
 

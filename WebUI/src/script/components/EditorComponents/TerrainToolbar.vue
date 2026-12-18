@@ -126,6 +126,7 @@ export default class TerrainToolbar extends Vue {
 	levelLoads = 0;
 	serverLevelLoads = 0;
 	foreignTerrain: string | null = null;
+	foreignContent: string | null = null;
 	projectCount: number | null = null;
 	boot: { id: number; projectName: string } | null = null;
 	project: number | null = null;
@@ -181,6 +182,7 @@ export default class TerrainToolbar extends Vue {
 		this.levelLoads = status.levelLoads;
 		this.serverLevelLoads = status.serverLevelLoads;
 		this.foreignTerrain = status.foreignTerrain;
+		this.foreignContent = status.foreignContent;
 		this.projectCount = status.projectCount;
 		this.boot = status.boot;
 		this.project = status.project;
@@ -207,6 +209,13 @@ export default class TerrainToolbar extends Vue {
 				"Terrain painting is off on this level: it loads another level's terrain (" +
 				this.foreignTerrain +
 				", from the extra bundles a RealityMod map mounts), and VU's terrain editing crashes the game when one is loaded. Objects can still be edited."
+			);
+		}
+		if (this.foreignContent) {
+			return (
+				"Terrain painting is off on this level: it loads another level's objects (" +
+				this.foreignContent +
+				", from the extra bundles a RealityMod map mounts), and VU's terrain editing crashes the game client while they are loaded. Objects can still be edited."
 			);
 		}
 		if (this.serverFrozen) {

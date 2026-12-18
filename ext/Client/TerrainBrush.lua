@@ -569,6 +569,7 @@ function TerrainBrush:SendStatus()
 		clientFrozen = TerrainEdits:IsFrozen(),
 		levelLoads = TerrainEdits.m_LevelLoads,
 		foreignTerrain = TerrainEdits.m_ForeignTerrains[1] or s_Server.foreignTerrain,
+		foreignContent = TerrainEdits.m_ForeignContent or s_Server.foreignContent,
 		serverLive = s_Server.live,
 		serverFrozen = s_Server.frozen,
 		serverLevelLoads = s_Server.levelLoads,
@@ -645,7 +646,7 @@ function TerrainBrush:OnProbe(p_Json)
 	-- { test = {x, z, r, d} }: one raw engine edit on this client, measured and taken back out
 	local s_Test = nil
 
-	if s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:HasForeignTerrain() then
+	if s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:HasForeignContent() then
 		s_Test = { refused = TerrainEdits:FrozenError() }
 	elseif s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:IsAvailable() then
 		local x, z = tonumber(s_Req.test[1]), tonumber(s_Req.test[2])

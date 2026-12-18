@@ -153,6 +153,26 @@ VU has no RCON command that restarts the server process, so the editor cannot re
 is the host's restart (a hosting panel, `systemctl restart`, `./dev docker reload --restart` in
 vu-devenv).
 
+## The other limit: another level's content loaded
+
+VU client build 21097's `TerrainEditing:ApplyHeightEdit` exits the game (vu.exe exit 5, no minidump) when the
+level also loads a bundle from another level's folder, even one with no terrain of its own. This is what
+RealityMod maps do: XP1_004 mounts MP_013, MP_012 and Coop_006.
+
+The measurement used a minimal mod with no MapEditor (2026-12-18):
+- XP1_004 with MP_013's main bundle loaded as a terrain-free, references-only clone: the client died inside
+  the first edit.
+- The same mod without that bundle: three edits at the same spot applied and reverted.
+
+A wine `+seh` trace puts the fault in VU's own code: a `lua_gettop` on a garbage `lua_State`, reached from
+`vu-core.dll` after a loop over corrupted records. It is reported to VU with that repro.
+
+Until VU fixes it, MapEditor turns terrain editing off on such a level, the same way it does for another
+level's terrain:
+- `ContentPacks` reports the first bundle from another level's folder (`TerrainEdits:OnForeignContent`).
+- From then on neither realm makes a `TerrainEditing` call on that level.
+- The toolbar says why. Objects stay editable.
+
 ## Testing
 
 - **In game:** vu-devenv's `contrib/devenv/MapEditor` check has steps for terrain mode and the brush

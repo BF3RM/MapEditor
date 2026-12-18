@@ -7,6 +7,12 @@ Levels/<Level>.lua, Levels/<Level>/<GameMode>.lua and GameModes/<GameMode>.lua, 
 BF3RM/RMBundleLoader (MIT, (c) 2023 Flash_Hit a/k/a Bree_Arnold), whose loading logic this ports.
 The RealityMod pack is copied from RMBundleLoader by tools/content_packs/sync_realitymod.sh.
 
+A pack may also carry Refs.lua (tools/content_packs/build_refs.py): for each other level's bundle it
+loads that carries a terrain, a references-only clone without the terrain, in a superbundle the mod
+ships. A clone loads in its place, so the level gets the other level's objects but not its terrain
+(which VU's terrain editing cannot live with) and no game bytes are shipped: every entry resolves
+from the player's own game.
+
 Which packs a level loads is the project's choice (BundleManager: its manifest names the packs and
 any extra mounts; the server sends it to every client before their level load). Within a pack, client
 and server pick the same entries from nothing but the level and game mode.
@@ -51,10 +57,13 @@ function ContentPacks:__init()
 	self.m_Common = {}
 	self.m_Active = {}             -- level, level+mode and mode configs of every pack, for this level
 	self.m_CommonMounted = {}
+	self.m_Refs = {}               -- pack -> Refs.lua: { superBundle, bundles = { [bundle] = clone } }
+	self.m_RefsMounted = {}
 	self.m_LevelSuperBundles = {}  -- mounted for this level only; unmounted at Level:Destroy
 
 	for _, l_Pack in ipairs(self.m_Packs) do
 		self.m_Common[l_Pack] = _Require(string.format("__shared/ContentPacks/%s/Common", l_Pack))
+		self.m_Refs[l_Pack] = _Require(string.format("__shared/ContentPacks/%s/Refs", l_Pack))
 	end
 
 	-- Only the VISUAL terrain of another level is dropped. Cancelling Terrain:Load makes VU hand the
@@ -166,9 +175,25 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 
 	local s_Bundles = {}
 	local s_Added = 0
+	local s_Own = _LevelFolder(SharedUtils:GetLevelName())
+	local s_Substituted = {}   -- requested bundle -> its clone, for BundleManager's applied record
 
 	local function _Add(p_List)
 		for _, l_Bundle in ipairs(p_List or {}) do
+			if _LevelFolder(l_Bundle) ~= s_Own then
+				-- another level's objects: VU's terrain editing crashes with them loaded (TerrainEdits header)
+				if _LevelFolder(l_Bundle) ~= nil and p_Compartment == ResourceCompartment.ResourceCompartment_Game then
+					TerrainEdits:OnForeignContent(l_Bundle)
+				end
+
+				local s_Clone = self:RefFor(l_Bundle)
+
+				if s_Clone ~= l_Bundle then
+					s_Substituted[l_Bundle:lower()] = s_Clone
+					l_Bundle = s_Clone
+				end
+			end
+
 			if not _Contains(s_Bundles, l_Bundle) and not _Contains(p_Bundles, l_Bundle) then
 				s_Bundles[#s_Bundles + 1] = l_Bundle
 				s_Added = s_Added + 1
@@ -188,7 +213,7 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 
 	if s_Added == 0 then
 		if p_Compartment == ResourceCompartment.ResourceCompartment_Game then
-			BundleManager:OnGameBundles(p_Bundles)
+			BundleManager:OnGameBundles(p_Bundles, s_Substituted)
 		end
 
 		return nil
@@ -201,10 +226,34 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 	end
 
 	if p_Compartment == ResourceCompartment.ResourceCompartment_Game then
-		BundleManager:OnGameBundles(s_Bundles)
+		BundleManager:OnGameBundles(s_Bundles, s_Substituted)
 	end
 
 	return s_Bundles
+end
+
+---The terrain-free references-only clone standing for another level's bundle (any pack's Refs.lua),
+---its superbundle mounted for the session; the bundle itself when there is none.
+---@param p_Bundle string
+---@return string
+function ContentPacks:RefFor(p_Bundle)
+	local s_Key = p_Bundle:lower()
+
+	for _, l_Pack in ipairs(self.m_Packs) do
+		local s_Refs = self.m_Refs[l_Pack] or {}
+		local s_Clone = s_Refs.bundles and s_Refs.bundles[s_Key]
+
+		if s_Clone and s_Refs.superBundle then
+			if not self.m_RefsMounted[l_Pack] then
+				ResourceManager:MountSuperBundle(s_Refs.superBundle)
+				self.m_RefsMounted[l_Pack] = true
+			end
+
+			return s_Clone
+		end
+	end
+
+	return p_Bundle
 end
 
 function ContentPacks:OnRegisterEntityResources(p_LevelData)

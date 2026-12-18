@@ -220,12 +220,20 @@ end
 
 ---Called with the final Game-compartment bundle list of a level load (ContentPacks:GetBundles).
 ---@param p_Bundles string[]
-function BundleManager:OnGameBundles(p_Bundles)
+---@param p_Substituted table|nil requested bundle (lowercase) -> the clone that loaded in its place
+function BundleManager:OnGameBundles(p_Bundles, p_Substituted)
 	local s_Requested = self.m_Requested or self.m_Manifest
 	local s_Loaded = {}
 
 	for _, l_Bundle in ipairs(p_Bundles) do
 		s_Loaded[l_Bundle:lower()] = true
+	end
+
+	-- a mount loaded as its terrain-free clone (ContentPacks:RefFor) is still that mount
+	for l_Bundle, l_Clone in pairs(p_Substituted or {}) do
+		if s_Loaded[l_Clone:lower()] then
+			s_Loaded[l_Bundle] = true
+		end
 	end
 
 	local s_Applied = { packs = {}, mounts = {} }
