@@ -23,6 +23,7 @@ export const signals = {
 	setProjectHeaders: new Signal(),
 	setProjectData: new Signal(),
 	projectImportFinished: new Signal(),
+	realityModImportProgress: new Signal(),
 
 	gizmoModeChanged: new Signal<(mode: GIZMO_MODE) => void>(),
 	worldSpaceChanged: new Signal<(mode: WORLD_SPACE) => void>(),

@@ -20,6 +20,7 @@
 		</div>
 		<div class="footer">
 			<button @click="Close" class="btn btn-lg btn-dark">Close</button>
+			<button @click="ImportRealityMod" class="btn btn-lg btn-dark" title="Download every RealityMod level and add it as a project">Import RealityMod levels</button>
 			<button @click="Import" class="btn btn-lg btn-dark">Import</button>
 		</div>
 	</WindowComponent>
@@ -27,7 +28,7 @@
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
 import WindowComponent from './WindowComponent.vue';
-import { RequestImportProjectMessage } from '@/script/messages/MessagesIndex';
+import { RequestImportProjectMessage, RequestImportRealityModLevelsMessage } from '@/script/messages/MessagesIndex';
 
 import { signals } from '@/script/modules/Signals';
 
@@ -95,6 +96,10 @@ export default defineComponent({
 				this.displayMessage = 'Invalid text format';
 			}
 		},
+		ImportRealityMod() {
+			this.displayMessage = 'Downloading the RealityMod levels...';
+			window.vext.SendMessage(new RequestImportRealityModLevelsMessage());
+		},
 		ProjectImportFinished(msg: string) {
 			this.displayMessage = msg;
 		},
@@ -110,7 +115,12 @@ export default defineComponent({
 			this.title = 'Import Project';
 			this.state.visible = true;
 		});
+		signals.menuRegistered.emit(['File', 'Import RealityMod Levels'], () => {
+			this.title = 'Import RealityMod Levels';
+			this.state.visible = true;
+		});
 		signals.projectImportFinished.connect(this.ProjectImportFinished.bind(this));
+		signals.realityModImportProgress.connect(this.ProjectImportFinished.bind(this));
 	}
 });
 </script>

@@ -14,6 +14,7 @@ require "PrefabManager"
 require "AssetManager"
 require "VehiclePartManager"
 require "TerrainEditManager"
+require "RealityModLevels"
 require "DevVehicleHarness"
 require "DevHarness"
 
@@ -86,6 +87,7 @@ function MapEditorServer:OnLevelDestroy()
 	GameObjectManager:OnLevelDestroy()
 	ServerTransactionManager:OnLevelDestroy()
 	ServerGameObjectManager:OnLevelDestroy()
+	ProjectManager:OnLevelDestroy()
 end
 
 function MapEditorServer:OnPartitionLoaded(p_Partition)
@@ -101,8 +103,8 @@ function MapEditorServer:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 end
 
 function MapEditorServer:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
-	EditorCommon:OnLoadBundles(p_Hook, p_Bundles, p_Compartment, ProjectManager.m_CurrentProjectHeader)
-	ProjectManager:OnLoadBundles(p_Bundles, p_Compartment)
+	local s_Bundles = EditorCommon:OnLoadBundles(p_Hook, p_Bundles, p_Compartment, ProjectManager.m_CurrentProjectHeader)
+	ProjectManager:OnLoadBundles(s_Bundles, p_Compartment)
 end
 
 function MapEditorServer:OnPlayerLeft(p_Player)

@@ -161,6 +161,12 @@ function ProjectManager:OnRequestBootProject(p_Player, p_ProjectId)
 	TerrainEditManager:SendStatus(nil)
 end
 
+---What a save records as requiredBundles: the bundles THIS level loaded (reset at Level:Destroy;
+---it used to collect every bundle since the server started).
+function ProjectManager:OnLevelDestroy()
+	self.m_LoadedBundles = {}
+end
+
 function ProjectManager:OnLoadBundles(p_Bundles, p_Compartment)
 	for _, l_Bundle in pairs(p_Bundles) do
 		self.m_LoadedBundles[l_Bundle] = true
@@ -384,8 +390,20 @@ end
 function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 	m_Logger:Write("Import requested")
 
+	local _, s_Msg = self:ImportProjectJSON(p_ProjectSaveJSON)
+
+	NetEvents:SendToLocal("MapEditorClient:ProjectImportFinished", p_Player, s_Msg)
+end
+
+---Parse, upgrade and store a save file as a project. Used by the paste import and the RealityMod
+---level import (RealityModLevels.lua).
+---@param p_ProjectSaveJSON string
+---@param p_ProjectName string|nil overrides the name in the save's header
+---@return boolean success, string message, integer|nil headerId
+function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName)
 	local s_ProjectSave, s_Msg = self:ParseJSONProject(p_ProjectSaveJSON)
 	local s_Success = s_ProjectSave ~= nil
+	local s_HeaderId
 
 	-- Update save structure to newest save version
 	if s_ProjectSave then
@@ -402,7 +420,10 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 		local s_Header = s_ProjectSave[DataBaseManager.m_ExportHeaderName]
 		local s_Data = s_ProjectSave[DataBaseManager.m_ExportDataName]
 
-		local s_HeaderId
+		if p_ProjectName ~= nil then
+			s_Header.projectName = p_ProjectName
+		end
+
 		s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
 
 		if s_Success then
@@ -416,12 +437,10 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 		-- Update clients with new save.
 		NetEvents:BroadcastLocal("MapEditorClient:ReceiveProjectHeaders", DataBaseManager:GetProjectHeaders())
 	else
-		m_Logger:Write('Error importing save file: ' .. s_Msg)
+		m_Logger:Write('Error importing save file: ' .. tostring(s_Msg))
 	end
 
-	s_Msg = s_Msg or 'Successfully imported save file.'
-
-	NetEvents:SendToLocal("MapEditorClient:ProjectImportFinished", p_Player, s_Msg)
+	return s_Success, s_Msg or 'Successfully imported save file.', s_HeaderId
 end
 
 ---@param p_ProjectSaveJSON string
@@ -587,12 +606,15 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	local s_MapName = s_Project.header.mapName
 	local s_GameModeName = s_Project.header.gameModeName
 
-	if s_MapName == nil or
-		Maps[s_MapName] == nil or
-		s_GameModeName == nil or
-		GameModes[s_GameModeName] == nil then
-		m_Logger:Error("Failed to load project, one or more fields of the project header are not set: " .. s_MapName .. " | " .. s_GameModeName)
+	if type(s_MapName) ~= "string" or s_MapName == "" or type(s_GameModeName) ~= "string" or s_GameModeName == "" then
+		m_Logger:Error("Failed to load project, the header names no map or game mode: " .. tostring(s_MapName) .. " | " .. tostring(s_GameModeName))
 		return
+	end
+
+	-- A level that is not one of the 29 vanilla maps (a custom level from another mod) still loads:
+	-- the server's map list decides whether it exists, and its answer is logged below.
+	if Maps[s_MapName] == nil or GameModes[s_GameModeName] == nil then
+		m_Logger:Warning("Project is for a level or game mode MapEditor does not list: " .. s_MapName .. " | " .. s_GameModeName)
 	end
 
 	self:UpdateClientProjectHeader(nil)

@@ -39,6 +39,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ReceiveProjectHeaders', self, self.OnReceiveProjectHeaders)
 	NetEvents:Subscribe('MapEditorClient:ReceiveCurrentProjectHeader', self, self.OnReceiveCurrentProjectHeader)
 	NetEvents:Subscribe('MapEditorClient:ProjectImportFinished', self, self.OnProjectImportFinished)
+	NetEvents:Subscribe('MapEditorClient:RealityModImportProgress', self, self.OnRealityModImportProgress)
 	NetEvents:Subscribe('MapEditorClient:ReceivePrefabs', self, self.OnReceivePrefabs)
 	NetEvents:Subscribe('MapEditorClient:PrefabTags', self, self.OnPrefabTags)
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
@@ -402,6 +403,10 @@ end
 
 function MapEditorClient:OnProjectImportFinished(p_Msg)
 	WebUpdater:AddUpdate('ProjectImportFinished', p_Msg)
+end
+
+function MapEditorClient:OnRealityModImportProgress(p_Msg)
+	WebUpdater:AddUpdate('RealityModImportProgress', p_Msg)
 end
 
 ----------- WebUI functions----------------

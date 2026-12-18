@@ -1,0 +1,284 @@
+--[[
+Content packs: the extra bundles, superbundles and registries a family of levels needs, loaded by
+MapEditor itself so nobody has to install or configure a separate bundle-loader mod.
+
+A pack is a folder under ext/Shared/ContentPacks/<Pack>/ holding Common.lua (every level),
+Levels/<Level>.lua, Levels/<Level>/<GameMode>.lua and GameModes/<GameMode>.lua, in the format of
+BF3RM/RMBundleLoader (MIT, (c) 2023 Flash_Hit a/k/a Bree_Arnold), whose loading logic this ports.
+The RealityMod pack is copied from RMBundleLoader by tools/content_packs/sync_realitymod.sh.
+
+Client and server pick the same pack entries from nothing but the level and game mode, so both
+always load the same content -- a client cannot be told what to load before its own level load.
+--]]
+
+---@class ContentPacks
+---@overload fun():ContentPacks
+ContentPacks = class 'ContentPacks'
+
+local m_Logger = Logger("ContentPacks", false)
+
+local UiBundleTypes = { Unknown = 0, Loading = 1, Playing = 2, PreEndOfRound = 3, EndOfRound = 4 }
+
+local function _Require(p_Path)
+	local s_Ok, s_Config = pcall(require, p_Path)
+	return s_Ok and type(s_Config) == "table" and s_Config or {}
+end
+
+local function _Contains(p_Bundles, p_Bundle)
+	p_Bundle = p_Bundle:lower()
+
+	for _, l_Bundle in ipairs(p_Bundles) do
+		if l_Bundle:lower() == p_Bundle then
+			return true
+		end
+	end
+
+	return false
+end
+
+---"levels/mp_001/" for "Levels/MP_001/MP_001", or nil.
+local function _LevelFolder(p_Name)
+	if type(p_Name) ~= "string" then
+		return nil
+	end
+
+	return p_Name:lower():match("^(levels/[^/]+/)")
+end
+
+function ContentPacks:__init()
+	self.m_Packs = ME_CONFIG.CONTENT_PACKS or {}
+	self.m_Common = {}
+	self.m_Active = {}             -- level, level+mode and mode configs of every pack, for this level
+	self.m_CommonMounted = {}
+	self.m_LevelSuperBundles = {}  -- mounted for this level only; unmounted at Level:Destroy
+
+	for _, l_Pack in ipairs(self.m_Packs) do
+		self.m_Common[l_Pack] = _Require(string.format("__shared/ContentPacks/%s/Common", l_Pack))
+	end
+
+	-- Only the VISUAL terrain of another level is dropped. Cancelling Terrain:Load makes VU hand the
+	-- engine a placeholder in place of the TerrainStreamingTree, and VU's terrain editing
+	-- (TerrainEditing:ApplyHeightEdit) then walks a heightfield that does not exist and takes the
+	-- client down. A streaming tree whose level world is never created is only data.
+	Hooks:Install("VisualTerrain:Load", 999, self, self.OnVisualTerrainLoad)
+	Hooks:Install("EntityFactory:CreateFromBlueprint", 999, self, self.OnEntityCreateFromBlueprint)
+	Events:Subscribe("Level:RegisterEntityResources", self, self.OnRegisterEntityResources)
+	Events:Subscribe("Level:Destroy", self, self.OnLevelDestroy)
+end
+
+---Every config that applies right now: each pack's Common first, then its level, level+mode and mode
+---configs -- the order RMBundleLoader uses.
+function ContentPacks:Configs()
+	local s_Configs = {}
+
+	for _, l_Pack in ipairs(self.m_Packs) do
+		s_Configs[#s_Configs + 1] = self.m_Common[l_Pack]
+
+		for _, l_Config in ipairs(self.m_Active[l_Pack] or {}) do
+			s_Configs[#s_Configs + 1] = l_Config
+		end
+	end
+
+	return s_Configs
+end
+
+function ContentPacks:UpdateConfig()
+	local s_LevelPath = SharedUtils:GetLevelName() or ""
+	local s_Level = s_LevelPath:gsub(".*/", "")
+	local s_GameMode = SharedUtils:GetCurrentGameMode() or ""
+
+	for _, l_Pack in ipairs(self.m_Packs) do
+		local s_Root = "__shared/ContentPacks/" .. l_Pack
+		local s_LevelConfig = _Require(string.format("%s/Levels/%s", s_Root, s_Level))
+		local s_LevelModeConfig = _Require(string.format("%s/Levels/%s/%s", s_Root, s_Level, s_GameMode))
+		local s_ModeConfig = _Require(string.format("%s/GameModes/%s", s_Root, s_GameMode))
+
+		for _, l_Pattern in ipairs(s_ModeConfig.exceptionLevelList or {}) do
+			if s_LevelPath:match(l_Pattern) then
+				s_ModeConfig = {}
+				break
+			end
+		end
+
+		for _, l_Pattern in ipairs(s_LevelConfig.exceptionGameModeList or {}) do
+			if s_GameMode:match(l_Pattern) then
+				s_LevelConfig = {}
+				break
+			end
+		end
+
+		self.m_Active[l_Pack] = { s_LevelConfig, s_LevelModeConfig, s_ModeConfig }
+	end
+end
+
+function ContentPacks:MountSuperBundles()
+	for _, l_Pack in ipairs(self.m_Packs) do
+		-- Common superbundles stay mounted for the whole session.
+		if not self.m_CommonMounted[l_Pack] then
+			for _, l_SuperBundle in ipairs(self.m_Common[l_Pack].superBundles or {}) do
+				ResourceManager:MountSuperBundle(l_SuperBundle)
+			end
+
+			self.m_CommonMounted[l_Pack] = true
+		end
+
+		for _, l_Config in ipairs(self.m_Active[l_Pack] or {}) do
+			for _, l_SuperBundle in ipairs(l_Config.superBundles or {}) do
+				ResourceManager:MountSuperBundle(l_SuperBundle)
+				self.m_LevelSuperBundles[#self.m_LevelSuperBundles + 1] = l_SuperBundle
+			end
+		end
+	end
+end
+
+local function _UiBundleType(p_Bundles)
+	for _, l_Bundle in ipairs(p_Bundles) do
+		if l_Bundle:match("UiLoading") then return UiBundleTypes.Loading end
+		if l_Bundle:match("UiPlaying") then return UiBundleTypes.Playing end
+		if l_Bundle:match("UiPreEndOfRound") then return UiBundleTypes.PreEndOfRound end
+		if l_Bundle:match("UiEndOfRound") then return UiBundleTypes.EndOfRound end
+	end
+
+	return UiBundleTypes.Unknown
+end
+
+---The bundle list for this compartment: the packs' bundles ahead of the engine's own, as
+---RMBundleLoader orders them. Returns nil when no pack adds anything.
+---@param p_Bundles string[]
+---@param p_Compartment ResourceCompartment|integer
+---@return string[]|nil
+function ContentPacks:GetBundles(p_Bundles, p_Compartment)
+	if p_Compartment == ResourceCompartment.ResourceCompartment_Game then
+		self:UpdateConfig()
+		self:MountSuperBundles()
+	end
+
+	local s_Bundles = {}
+	local s_Added = 0
+
+	local function _Add(p_List)
+		for _, l_Bundle in ipairs(p_List or {}) do
+			if not _Contains(s_Bundles, l_Bundle) and not _Contains(p_Bundles, l_Bundle) then
+				s_Bundles[#s_Bundles + 1] = l_Bundle
+				s_Added = s_Added + 1
+			end
+		end
+	end
+
+	local s_UiType = p_Compartment == ResourceCompartment.ResourceCompartment_Frontend and _UiBundleType(p_Bundles) or nil
+
+	for _, l_Config in ipairs(self:Configs()) do
+		_Add(l_Config.bundles and l_Config.bundles[p_Compartment])
+
+		if s_UiType and l_Config.uiBundles then
+			_Add(l_Config.uiBundles[s_UiType])
+		end
+	end
+
+	if s_Added == 0 then
+		return nil
+	end
+
+	m_Logger:Write(string.format("Compartment %s: +%d bundle(s) from content packs", tostring(p_Compartment), s_Added))
+
+	for _, l_Bundle in ipairs(p_Bundles) do
+		s_Bundles[#s_Bundles + 1] = l_Bundle
+	end
+
+	return s_Bundles
+end
+
+function ContentPacks:OnRegisterEntityResources(p_LevelData)
+	for _, l_Config in ipairs(self:Configs()) do
+		for l_Compartment, l_Names in pairs(l_Config.registries or {}) do
+			for _, l_Name in ipairs(l_Names) do
+				local s_Container = ResourceManager:SearchForDataContainer(l_Name)
+
+				if s_Container == nil then
+					m_Logger:Warning("No container '" .. l_Name .. "' for its registry")
+				else
+					s_Container = _G[s_Container.typeInfo.name](s_Container)
+
+					if s_Container.registryContainer ~= nil then
+						ResourceManager:AddRegistry(s_Container.registryContainer, l_Compartment)
+					else
+						m_Logger:Warning("'" .. l_Name .. "' has no registry container")
+					end
+				end
+			end
+		end
+	end
+end
+
+---Folders ("levels/sp_tank/") of the other levels whose bundles the active packs inject.
+function ContentPacks:InjectedLevelFolders()
+	local s_Own = _LevelFolder(SharedUtils:GetLevelName())
+	local s_Folders = {}
+
+	for _, l_Config in ipairs(self:Configs()) do
+		for _, l_Bundles in pairs(l_Config.bundles or {}) do
+			for _, l_Bundle in ipairs(l_Bundles) do
+				local s_Folder = _LevelFolder(l_Bundle)
+
+				if s_Folder and s_Folder ~= s_Own then
+					s_Folders[s_Folder] = true
+				end
+			end
+		end
+	end
+
+	return s_Folders
+end
+
+---A level config can name its terrain; otherwise the terrains of the injected levels are dropped and
+---everything else draws (a level's own terrain is not always under its own folder: XP4_Parl's is
+---under Levels/XP4_Parliament/).
+function ContentPacks:OnVisualTerrainLoad(p_HookCtx, p_TerrainName)
+	local s_Name = p_TerrainName:lower()
+
+	for _, l_Pack in ipairs(self.m_Packs) do
+		local s_Active = self.m_Active[l_Pack] or {}
+
+		-- Level+mode first, then level, as RMBundleLoader does.
+		for _, l_Config in ipairs({ s_Active[2] or {}, s_Active[1] or {} }) do
+			if l_Config.terrainAssetName then
+				if not s_Name:find(l_Config.terrainAssetName:lower(), 1, true) then
+					p_HookCtx:Return()
+				end
+
+				return
+			end
+		end
+	end
+
+	for l_Folder, _ in pairs(self:InjectedLevelFolders()) do
+		if s_Name:sub(1, #l_Folder) == l_Folder then
+			p_HookCtx:Return()
+			return
+		end
+	end
+end
+
+function ContentPacks:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint)
+	local s_Guid = tostring(p_Blueprint.instanceGuid)
+
+	for _, l_Config in ipairs(self:Configs()) do
+		if l_Config.blueprintGuidsToBlock and l_Config.blueprintGuidsToBlock[s_Guid] then
+			p_HookCtx:Return()
+			return
+		end
+	end
+end
+
+function ContentPacks:OnLevelDestroy()
+	for _, l_SuperBundle in ipairs(self.m_LevelSuperBundles) do
+		ResourceManager:UnmountSuperBundle(l_SuperBundle)
+	end
+
+	self.m_LevelSuperBundles = {}
+	self.m_Active = {}
+end
+
+ContentPacks = ContentPacks()
+
+return ContentPacks

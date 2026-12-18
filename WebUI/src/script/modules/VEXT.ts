@@ -283,6 +283,10 @@ export default class VEXTInterface {
 		signals.projectImportFinished.emit(msg);
 	}
 
+	public RealityModImportProgress(msg: string) {
+		signals.realityModImportProgress.emit(msg);
+	}
+
 	/**
 	 * The blueprint layer of one blueprint changed (Apply / Revert to Vanilla on any client): the
 	 * client ext forwards the server's MapEditor:BlueprintOverrides here. Every LIVE instance of

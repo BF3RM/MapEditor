@@ -14,6 +14,7 @@ export * from './TeleportMouseMessage';
 export * from './RequestLoadProjectMessage';
 export * from './RequestProjectDataMessage';
 export * from './RequestImportProjectMessage';
+export * from './RequestImportRealityModLevelsMessage';
 export * from './RequestDeleteProjectMessage';
 export * from './PrefabMessages';
 export * from './AssetMessages';

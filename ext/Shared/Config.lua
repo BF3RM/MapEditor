@@ -1,4 +1,9 @@
 ME_CONFIG = {
+	-- Content packs MapEditor loads itself (ext/Shared/ContentPacks/<name>/): the extra bundles a
+	-- family of levels needs, so they open and edit with nothing else installed. RealityMod's is
+	-- synced from BF3RM/RMBundleLoader (tools/content_packs/sync_realitymod.sh).
+	CONTENT_PACKS = { "RealityMod" },
+
 	LOAD_VANILLA = true,
 	LOGGER_ENABLED = true,
 	LOGGER_PRINT_ALL = false,

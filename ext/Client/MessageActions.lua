@@ -25,6 +25,7 @@ function MessageActions:RegisterVars()
 	self.RequestDeleteProjectMessage = self.RequestDeleteProject
 	self.RequestProjectDataMessage = self.RequestProjectData
 	self.RequestImportProjectMessage = self.RequestImportProject
+	self.RequestImportRealityModLevelsMessage = self.RequestImportRealityModLevels
 	self.RequestBootProjectMessage = self.RequestBootProject
 	-- Editor prefabs (server-side PrefabManager). Payloads: name, guids[], transform, instanceId.
 	self.SavePrefabMessage = self.SavePrefab
@@ -168,6 +169,13 @@ end
 ---@return integer
 function MessageActions:RequestBootProject(p_Message)
 	NetEvents:SendLocal("ProjectManager:RequestBootProject", tonumber(p_Message.projectId) or -1)
+	return CARResponseType.Success
+end
+
+---@param p_Message IMessage
+---@return integer
+function MessageActions:RequestImportRealityModLevels(p_Message)
+	NetEvents:SendLocal("RealityModLevels:RequestImport")
 	return CARResponseType.Success
 end
 
