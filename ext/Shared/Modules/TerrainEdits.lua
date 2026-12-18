@@ -38,6 +38,14 @@
 ---saving. Flatten and smooth are brushes that CHOOSE their dabs from sampled heights; once chosen,
 ---a stroke is just data, so every realm applies exactly the same thing and a revert is exact.
 ---
+---FOREIGN TERRAINS. A level that loads another level's terrain asset (RMBundles and the RealityMod
+---bundle lists mount 2-4 other maps per level and cancel their terrains in a Terrain:Load hook)
+---leaves VU's TerrainEditManager with an entry it should not walk: ApplyHeightEdit then reads freed
+---memory and kills the game (client: page fault at vu-core+0x223580, build 21097, 3 of 3 loads of
+---XP1_004 with RMBundles, 0 of 3 without). So this realm watches every terrain name a level asks for
+---(TerrainEdits:OnTerrainLoad) and, when one belongs to another level, makes NO TerrainEditing call on
+---that level: no probe, no strokes, no revert. IsFrozen() is true and FrozenError() says why.
+---
 ---Each realm keeps the LAYER: the strokes currently applied, in order, with the engine ids each
 ---one got here. Because dabs are additive, the order strokes are applied in does not change the
 ---result, which is what makes late joins and out-of-order undo safe.
@@ -84,6 +92,14 @@ function TerrainEdits:__init()
 	-- strokes refused because this realm is frozen (a count for the status line)
 	self.m_Refused = 0
 
+	-- the terrains the level being loaded asked for that belong to another level (see the header)
+	self.m_ForeignTerrains = {}
+	self.m_LoadingLevel = nil
+
+	-- highest priority, so this sees a terrain before a hook that cancels it (RMBundles: 999)
+	Hooks:Install('Terrain:Load', 65535, self, self.OnTerrainLoad)
+	Hooks:Install('VisualTerrain:Load', 65535, self, self.OnTerrainLoad)
+	Events:Subscribe('Level:LoadResources', self, self.OnLevelLoadResources)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
 	Events:Subscribe('UpdateManager:Update', self, self.OnUpdatePass)
@@ -109,8 +125,59 @@ function TerrainEdits:IsAvailable()
 	return self.m_Available
 end
 
+---"levels/xp1_004/" for "Levels/XP1_004/XP1_004" (the folder a level's own assets live in), or nil.
+function TerrainEdits.LevelFolder(p_LevelName)
+	if type(p_LevelName) ~= 'string' or p_LevelName == '' then
+		return nil
+	end
+
+	local s_Folder = p_LevelName:lower():match('^(levels/[^/]+/)')
+	return s_Folder
+end
+
+---true when p_TerrainName belongs to another level than p_LevelName ("Levels/MP_012/..." on XP1_004).
+function TerrainEdits.IsForeignTerrain(p_TerrainName, p_LevelName)
+	local s_Folder = TerrainEdits.LevelFolder(p_LevelName)
+
+	if s_Folder == nil or type(p_TerrainName) ~= 'string' then
+		return false
+	end
+
+	local s_Name = p_TerrainName:lower()
+	return s_Name:match('^levels/') ~= nil and s_Name:sub(1, #s_Folder) ~= s_Folder
+end
+
+function TerrainEdits:OnLevelLoadResources(p_LevelName)
+	self.m_ForeignTerrains = {}
+	self.m_LoadingLevel = p_LevelName
+end
+
+---Terrain:Load / VisualTerrain:Load: records, never changes what loads.
+function TerrainEdits:OnTerrainLoad(p_Hook, p_TerrainName)
+	local s_Level = self.m_LoadingLevel or SharedUtils:GetLevelName()
+
+	if TerrainEdits.IsForeignTerrain(p_TerrainName, s_Level) then
+		local s_Name = tostring(p_TerrainName)
+
+		for _, l_Name in ipairs(self.m_ForeignTerrains) do
+			if l_Name == s_Name then
+				return
+			end
+		end
+
+		table.insert(self.m_ForeignTerrains, s_Name)
+		m_Logger:Warning("Level " .. tostring(s_Level) .. " loads another level's terrain (" .. s_Name .. "): terrain " ..
+			"editing is off on this level (VU's TerrainEditing crashes the game with a foreign terrain loaded)")
+	end
+end
+
+---true when the current level loaded another level's terrain: no TerrainEditing call is safe.
+function TerrainEdits:HasForeignTerrain()
+	return #self.m_ForeignTerrains > 0
+end
+
 function TerrainEdits:RevertEngine()
-	if self:IsAvailable() then
+	if self:IsAvailable() and not self:HasForeignTerrain() then
 		pcall(function() TerrainEditing:RevertAll() end)
 	end
 end
@@ -176,6 +243,10 @@ end
 ---has run (its first second), a process past its first level is taken to be frozen: that is what
 ---every probe of a later level has measured.
 function TerrainEdits:IsFrozen()
+	if self:HasForeignTerrain() then
+		return true
+	end
+
 	if self.m_Live ~= nil then
 		return self.m_Live == false
 	end
@@ -186,20 +257,25 @@ end
 ---The realm's terrain state for status lines: { live, levelLoads, count, refused }
 function TerrainEdits:Status()
 	return { live = self.m_Live, frozen = self:IsFrozen(), levelLoads = self.m_LevelLoads, count = #self.m_Order,
-		refused = self.m_Refused }
+		refused = self.m_Refused, foreignTerrain = self.m_ForeignTerrains[1] }
 end
 
 local FROZEN_ERROR = 'terrain edits cannot take effect on this level: VU applies them on the first level a game ' ..
 	'process loads only, and this process has loaded %d'
 
 function TerrainEdits:FrozenError()
+	if self:HasForeignTerrain() then
+		return 'terrain edits are off on this level: it loads another level\'s terrain (' .. self.m_ForeignTerrains[1] ..
+			'), and VU\'s TerrainEditing crashes the game when one is loaded'
+	end
+
 	return string.format(FROZEN_ERROR, self.m_LevelLoads)
 end
 
 ---One small edit at open terrain near the level's centre, measured and taken back out in the same
 ---frame (nothing is drawn in between).
 function TerrainEdits:ProbeLive()
-	if not self:IsAvailable() then
+	if not self:IsAvailable() or self:HasForeignTerrain() then
 		return false
 	end
 
@@ -314,6 +390,10 @@ end
 ---@param p_Dabs table[]
 ---@return table|nil engineIds, string|nil error
 function TerrainEdits:ApplyDabs(p_Dabs)
+	if self:HasForeignTerrain() then
+		return nil, self:FrozenError()
+	end
+
 	if not self:IsAvailable() then
 		return nil, 'TerrainEditing is not available on this VU build'
 	end
@@ -337,6 +417,10 @@ end
 
 function TerrainEdits:RevertIds(p_Ids)
 	local s_Missing = 0
+
+	if self:HasForeignTerrain() then   -- no engine call (see the header); nothing was applied here anyway
+		return #p_Ids
+	end
 
 	for i = #p_Ids, 1, -1 do
 		if not TerrainEditing:RevertEdit(p_Ids[i]) then
