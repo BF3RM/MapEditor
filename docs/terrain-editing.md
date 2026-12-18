@@ -92,8 +92,17 @@ Measured on the dev server (build 21097, MP_001), each against the same probe on
 | An edit made on level 2, read on level 3 | absent |
 | An edit applied during level 3's `Level:LoadResources`, before its terrain exists | absent |
 | An edit alive when level 1 was destroyed | present on level 2 and level 3; `RevertAll` cannot remove it |
-| An edit alive when level 1 was destroyed, `RevertAll` in that `Level:Destroy` (the default) | gone on level 2 |
+| An edit alive when level 1 was destroyed, `RevertAll` in that `Level:Destroy` (the old default) | gone on level 2, but see below |
 | An edit applied during level 2's `Level:LoadResources` (the first transition) | absent on level 2 |
+
+**`RevertAll` in `Level:Destroy` is not safe, and the editor no longer does it.** With edits alive, it makes
+the dying level's heightfield write its saved tile baselines back while the level is torn down; the
+client (and sometimes the server) then dies 5-17 s into the next level's load, a read fault in `lua.dll`
+while VU unloads the mods, with no log line and no minidump. Bisected on XP1_002 -> XP1_001 under
+RealityMod with the generated loader, one variable at a time: no strokes survive, strokes without the
+revert survive, strokes with it die. Without it, the edits measured on XP1_002 did not show on XP1_001
+at the same spot. What a same-map round restart keeps follows the row above (present, frozen); a frozen
+leftover beats a dead client.
 
 So nothing MapEditor does causes it, and nothing a mod can call undoes it: the only way back is a new
 process. The edits alive when the first level is destroyed are carried into every later level and are
