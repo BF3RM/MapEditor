@@ -61,7 +61,7 @@ function TerrainBrush:OnServerStatus(p_Json)
 end
 
 ---Whether a stroke painted now would change the terrain everywhere: false + why when this game or the
----server can no longer change its terrain (VU: first level of a process only).
+---server can no longer change its terrain (this level kept resources, TerrainEdits.lua).
 ---@return boolean, string|nil
 function TerrainBrush:CanPaint()
 	if self.m_Server.frozen == true then

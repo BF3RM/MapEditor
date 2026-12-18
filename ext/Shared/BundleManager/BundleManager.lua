@@ -20,10 +20,11 @@ manifest it was sent. Each client reports the manifest it actually loaded, and t
 What "applied" means. A level reload on the SAME level and game mode (mapList.runNextRound with only
 this level, restartRound -- how Apply and project loads reload) keeps the Game compartment: the
 engine skips ResourceManager:LoadBundles for it, so a changed manifest silently loads nothing. VU's
-ResourceManager:AlwaysClearGameCompartment(true) makes a level load a full one; it is switched on only
-while the next manifest differs from what is loaded (UpdateReloadMode), so a reload that changes no
-bundle keeps the fast path (~6 s against ~15 s server / ~35 s client on MP_001). The client follows
-the server's choice (the level setup it receives). And "applied" is
+ResourceManager:AlwaysClearGameCompartment(true) makes every level load a full one, and MapEditor keeps
+it on (UpdateReloadMode): a kept-resources load also freezes VU's TerrainEditing for that level
+(TerrainEdits.lua), and an editor must stay editable after any reload, an admin restartRound included.
+The cost on MP_001: ~15 s server / ~33 s client per reload against ~9 s / ~18 s. The client follows the
+server's choice (the level setup it receives). And "applied" is
 taken from the bundle list the Game compartment's LoadBundles actually carried, not from the manifest:
 when a load keeps resources it stays what the previous load really loaded.
 
@@ -62,6 +63,10 @@ function BundleManager:__init()
 	-- Primary instances of mounted bundles that carry a registry, captured as they load.
 	self.m_MountedPrimaries = {}
 
+	-- why the next level load must be a full one although the manifest did not change (RequestFullReload)
+	self.m_ForceFull = nil
+	-- whether this level's load went through the Game compartment's LoadBundles (false: it kept resources)
+	self.m_GameLoadedThisLevel = false
 	self.m_FullReload = nil
 	self:UpdateReloadMode()
 
@@ -169,16 +174,39 @@ function BundleManager:UpdateReloadMode()
 	end
 
 	-- Before the first level load nothing is held; that load is a full one anyway.
-	local s_Full = self.m_Applied ~= nil and self:Encode(self.m_Manifest) ~= self:Encode(self.m_Applied)
+	local s_Changed = self.m_Applied ~= nil and self:Encode(self.m_Manifest) ~= self:Encode(self.m_Applied)
+	-- Always full (see the header): the bundles may be unchanged and the terrain still must stay editable.
+	local s_Full = true
 
 	if s_Full ~= self.m_FullReload then
 		self.m_FullReload = s_Full
 		ResourceManager:AlwaysClearGameCompartment(s_Full)
 
-		if s_Full then
-			m_Logger:Write("The next level load reloads its bundles (" .. self:Encode(self.m_Applied) .. " -> " .. self:Encode(self.m_Manifest) .. ")")
-		end
+		m_Logger:Write("Every level load is a full one (VU's AlwaysClearGameCompartment)")
 	end
+
+	if s_Changed then
+		m_Logger:Write("The next level load reloads its bundles (" .. self:Encode(self.m_Applied) .. " -> " .. self:Encode(self.m_Manifest) .. ")")
+	end
+end
+
+---Make the next level load a full one (it reloads the Game compartment) although the bundles do not
+---change. A load that keeps resources also freezes VU's TerrainEditing for that level (TerrainEdits.lua).
+---@param p_Reason string for the log
+function BundleManager:RequestFullReload(p_Reason)
+	self.m_ForceFull = p_Reason or "requested"
+	self:UpdateReloadMode()
+end
+
+---Whether the next level load will be a full one.
+function BundleManager:FullReloadPending()
+	return self.m_FullReload == true
+end
+
+---Whether the current level's load kept the previous level's resources (no Game LoadBundles): a reload of
+---the same level and game mode that nothing asked to be full. Only meaningful after Level:LoadResources.
+function BundleManager:KeptResources()
+	return self.m_Requested ~= nil and not self.m_GameLoadedThisLevel
 end
 
 function BundleManager:GetManifest()
@@ -223,6 +251,8 @@ function BundleManager:OnGameBundles(p_Bundles)
 	end
 
 	self.m_Applied = s_Applied
+	self.m_GameLoadedThisLevel = true
+	self.m_ForceFull = nil
 	m_Logger:Write("Game compartment loaded with " .. self:Encode(s_Applied))
 	self:UpdateReloadMode()
 end
@@ -265,6 +295,8 @@ end
 function BundleManager:OnLoadResources()
 	self.m_Requested = self:Normalize(self.m_Manifest)
 	self.m_MountedPrimaries = {}
+	-- Level:LoadResources comes before the level's Game LoadBundles, which a kept-resources load skips
+	self.m_GameLoadedThisLevel = false
 
 	if not self:IsEmpty(self.m_Requested) then
 		m_Logger:Write("Level loads with " .. self:Encode(self.m_Requested))

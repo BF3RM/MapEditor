@@ -652,7 +652,7 @@ function DevHarness:RegisterCommands()
 	--   mapeditor.terrain height x z [x z..] -> { heights = [{x, z, y|nil, kind}] } (vertical ray, terrain only)
 	--   mapeditor.terrain full               -> the layer with the encoded dabs
 	--   mapeditor.terrain live               -> does an edit take on this level: { live (the level's probe),
-	--                                           probeNow, levelLoads } (VU: first level of a process only)
+	--                                           probeNow, levelLoads } (frozen: the load kept resources)
 	--   mapeditor.terrain test x z [r] [d]   -> one raw edit, measured, reverted: { before, after, back, took }
 	--   mapeditor.terrain project <id>       -> the strokes a saved project holds: { project, count, ids }
 	--   mapeditor.terrain carry | atload x z [r] [d] | revertatload   level-transition experiments (docs/terrain-editing.md)

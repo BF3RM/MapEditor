@@ -33,8 +33,9 @@ This entry covers everything since then.
 - Terrain mode: toolbar mountain button or T. It has Raise, Lower, Flatten and Smooth brushes, with size and strength controls.
 - Each stroke is one undoable command and shows in History.
 - Strokes are saved per project, exported and imported as `terrainEdits` (import keeps them), carried through a project load, and sent to clients that join late.
-- Each realm is either **live** or **frozen** (see Known limitations). On a frozen realm the toolbar turns painting off and says why and what to do. The server refuses strokes it cannot apply, so its physics and late joiners always match what the engine shows. A project loaded on a frozen server keeps its strokes: they are saved and exported with it, and applied when the server next starts with it.
-- **Load at next server start** (Terrain toolbar): a one-shot that loads the project with the server's first level, the only level where its terrain can be applied and edited again.
+- Each realm is either **live** or **frozen** (see Known limitations). On a frozen realm the toolbar turns painting off and says why and what to do. The server refuses strokes it cannot apply, so its physics and late joiners always match what the engine shows.
+- **Every level load on a MapEditor server is a full one** (VU's `AlwaysClearGameCompartment`), so terrain stays editable after a project load, a Bundle Manager change or an admin `restartRound`. A reload takes ~15 s on the server and ~33 s on a client instead of ~9 s / ~18 s.
+- **Load at next server start** (Terrain toolbar): a one-shot that loads the project with the server's first level.
 
 ### EBX editing, overrides and prefabs (new)
 - **Live in-game EBX editing:** edit an object's blueprint fields in the inspector.
@@ -97,7 +98,7 @@ Other fixes:
 - A USD level export and import pipeline for research lives under `tools/usd` and `tools/meshes`. It is not part of the mod at runtime.
 
 ### Known limitations
-- **Terrain edits apply only on the first level a server or client process loads** (an engine limit, measured). A second level is frozen, even on a different map. Edits that were live when the first level went down stay frozen into every later level. MapEditor reports this state and stays consistent with it, but cannot lift it: painting again needs a server restart (use "load at next server start"). See `docs/terrain-editing.md`.
+- **Terrain edits do not take on a level whose load kept the previous level's resources** (an engine limit, measured): an admin `restartRound`, or a one-level map list rotating onto itself. Any full load makes them live again, and MapEditor makes every level load a full one. On a full load an edit takes on most of a level's terrain but not every spot (MP_003). See `docs/terrain-editing.md`. (This was first measured as "the first level of a process only"; that reading came from same-level restarts and a one-spot probe.)
 - **A RealityMod save loads fully only when its `requiredBundles` are mounted.** RealityMod mounts them when it runs alongside MapEditor; MapEditor itself never mounts them, in this release or on `development`. On a MapEditor-only server, objects whose blueprints live in another level's bundle are skipped:
   - the server logs one "Couldn't find the specified instance" error per object,
   - the client logs a warning with the count, "Project loaded with N objects skipped".

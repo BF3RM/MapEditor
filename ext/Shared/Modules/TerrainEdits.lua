@@ -15,23 +15,30 @@
 ---20 ms on the client; the falloff is 1 - smoothstep(d / radius), evaluated on the heightfield's
 ---sample grid (4 m on MP_001).
 ---
----AND, the limit everything below is shaped by: the library only works on the FIRST level a game
----process loads. After the next level load (a round restart, a map change, MapEditor's own project
----load) ApplyHeightEdit, RevertEdit and RevertAll still return ids / true and change nothing, on the
----server and the client alike, for the rest of that process. What carries a terrain into the next
----level is the engine's own re-apply of the edits that exist when the first level is destroyed --
----and that set is then frozen for the rest of the process: RevertAll does not remove it, on any
----later level. Measured on build 21097 (docs/terrain-editing.md, "The engine limit"), and NOT caused
----by anything MapEditor does: a server that made no TerrainEditing call at all before its second
----level (no probe, no RevertAll) is dead on that level too, and so is a different map loaded third.
+---AND, the limit everything below is shaped by: a level load that KEEPS the previous level's
+---resources -- a reload of the same level and game mode (restartRound, a one-level map list) that
+---nothing asked to be full -- freezes TerrainEditing for that level: ApplyHeightEdit, RevertEdit and
+---RevertAll return ids / true and change nothing, on the server and the client alike. Any FULL load
+---makes it live again: a level or game-mode change, or a same-level reload with the Game compartment
+---cleared (BundleManager:RequestFullReload, VU's ResourceManager:AlwaysClearGameCompartment). Across
+---every load, full or kept, the engine keeps its edits and re-applies them to the level's terrain: a
+---+3 m edit survived full, kept and full reloads on MP_001, and RevertAll on the later live level took
+---it out (measured 2026-12-18, server rcon + client e2e: 2 client edits took +3 m and reverted exactly
+---on the 4th level of a process). This was long read as "the first level of a process only" (build
+---21097, docs/terrain-editing.md) because every later level measured came through a same-level restart
+---or was probed at a spot that does not take: on a full load an edit takes on most of a level's terrain
+---but not everywhere (MP_003, even as the first level: -200,100 and -400,-400 take, 33,0 and 500,0 do
+---not), while after a kept-resources restart no spot takes. Hence a probe of several spots (ProbeLive).
 ---
----So this realm is either LIVE (its first level: edits take, revert exactly) or FROZEN (any later
----level: the terrain is the set carried out of the first level, and nothing changes it until the
----process restarts). IsLive() says which (a probe per level, ProbeLive). A frozen realm keeps its
----layer EQUAL to what the engine holds: it refuses new strokes and reverts instead of recording
----edits that do not exist, so the layer a server sends a late joiner is what the server's physics
----has. A project load on a live realm puts its layer in BEFORE the level goes down
----(CarryIntoNextLevel), which is how it reaches the next level at all.
+---So this realm is LIVE (edits take, revert exactly) or FROZEN (this level kept resources: the terrain
+---is what the engine carried into it, and nothing changes it until the next full load). IsLive() says
+---which (a probe per level, ProbeLive); before the probe, a level that kept resources is taken to be
+---frozen (BundleManager:KeptResources). A frozen realm keeps its layer EQUAL to what the engine holds:
+---it refuses new strokes and reverts instead of recording edits that do not exist, so the layer a
+---server sends a late joiner is what the server's physics has. The layer follows the engine across a
+---load of the same level (the engine re-applies it); a project load puts its layer in BEFORE the level
+---goes down (CarryIntoNextLevel) and asks for a full reload, so the project's terrain arrives on a
+---level that can still be edited.
 ---
 ---So everything the editor does is built from raise/lower "dabs" ({x, z, radius, delta}). A STROKE
 ---(mouse down to mouse up) is an ordered list of dabs and is the unit of undo, replication and
@@ -92,8 +99,10 @@ function TerrainEdits:__init()
 	-- applied twice (orphans plus the re-sent layer). Start from a clean terrain.
 	self:RevertEngine()
 
-	-- per process, never reset: how many levels this process has loaded (the engine limit above)
+	-- per process, never reset: how many levels this process has loaded (for the log)
 	self.m_LevelLoads = 0
+	-- the level the layer's strokes were made on: a load of another level drops the layer
+	self.m_LayerLevel = nil
 	-- does an edit change this realm's terrain on the current level: nil = not probed yet
 	self.m_Live = nil
 	self.m_ProbeIn = nil
@@ -159,6 +168,20 @@ end
 function TerrainEdits:OnLevelLoadResources(p_LevelName)
 	self.m_ForeignTerrains = {}
 	self.m_LoadingLevel = p_LevelName
+
+	-- The engine re-applies its edits to the same level's terrain on every load; another level's
+	-- terrain does not show them (measured at the stroke's spot), so the layer does not follow there.
+	if self.m_LayerLevel ~= nil and tostring(p_LevelName):lower() ~= self.m_LayerLevel and not self.m_Carry then
+		if #self.m_Order > 0 then
+			m_Logger:Write("Loading another level: dropped the " .. #self.m_Order .. " terrain stroke(s) made on " ..
+				self.m_LayerLevel)
+		end
+
+		self:ResetVars()
+	end
+
+	self.m_Carry = false
+	self.m_LayerLevel = nil
 end
 
 ---Terrain:Load / VisualTerrain:Load: records, never changes what loads.
@@ -191,9 +214,10 @@ function TerrainEdits:RevertEngine()
 	end
 end
 
---- The editor's layer belongs to the level it was made on, so it is dropped -- unless a project load
---- asked for it to be carried (CarryIntoNextLevel): then the engine's re-apply IS how the project's
---- terrain reaches the new level, and the bookkeeping stays with it.
+--- The layer stays with the engine: VU re-applies its edits to the same level's terrain on the next
+--- load, full or kept (see the header), so the bookkeeping must stay equal to that. The next level's
+--- Level:LoadResources drops it when that is ANOTHER level (its terrain does not show them), unless a
+--- project load asked for it to be carried there (CarryIntoNextLevel).
 ---
 --- No engine call here. RevertAll during Level:Destroy makes the dying level's heightfield write its
 --- saved tile baselines back while it is being torn down, and the process then dies ~5-17 s into the
@@ -202,7 +226,6 @@ end
 --- the engine did not show on the other map (measured at the stroke's spot).
 function TerrainEdits:OnLevelDestroy()
 	local s_Count = #self.m_Order
-	local s_Frozen = self:IsFrozen()
 	self.m_Live = nil
 	self.m_ProbeIn = nil
 
@@ -210,26 +233,11 @@ function TerrainEdits:OnLevelDestroy()
 		self:DropPreview(l_Id)
 	end
 
-	if s_Frozen then
-		-- Nothing done here reaches the engine: what it holds (the first level's set, which the
-		-- layer already equals) stays, on every level this process loads from now on.
-		self.m_Carry = false
-		m_Logger:Write("Level destroyed: the " .. s_Count .. " frozen terrain stroke(s) stay (VU: first level of a " ..
-			"process only)")
-		return
-	end
-
-	if self.m_Carry then
-		self.m_Carry = false
-		m_Logger:Write("Level destroyed: " .. s_Count .. " terrain stroke(s) carried into the next level")
-		return
-	end
-
-	self:ResetVars()
+	self.m_LayerLevel = (SharedUtils:GetLevelName() or ''):lower()
 
 	if s_Count > 0 then
-		m_Logger:Write("Level destroyed: dropped " .. s_Count .. " terrain stroke(s) from the layer (no engine call " ..
-			"during a level destroy)")
+		m_Logger:Write("Level destroyed: " .. s_Count .. " terrain stroke(s) stay with the engine for the next load" ..
+			(self.m_Carry and " (a project load carries them)" or " of this level"))
 	end
 end
 
@@ -268,9 +276,8 @@ function TerrainEdits:IsLive()
 	return self.m_Live
 end
 
----true when this realm's terrain can no longer change (see the header). Before this level's probe
----has run (its first second), a process past its first level is taken to be frozen: that is what
----every probe of a later level has measured.
+---true when this realm's terrain can no longer change on this level (see the header). Before this
+---level's probe has run (its first second), a level whose load kept resources is taken to be frozen.
 function TerrainEdits:IsFrozen()
 	if self:HasForeignTerrain() then
 		return true
@@ -280,7 +287,8 @@ function TerrainEdits:IsFrozen()
 		return self.m_Live == false
 	end
 
-	return self.m_LevelLoads >= 2
+	-- not probed yet: a load that kept resources is frozen (see the header)
+	return BundleManager ~= nil and BundleManager:KeptResources() or false
 end
 
 ---The realm's terrain state for status lines: { live, levelLoads, count, refused }
@@ -289,8 +297,8 @@ function TerrainEdits:Status()
 		refused = self.m_Refused, foreignTerrain = self.m_ForeignTerrains[1] }
 end
 
-local FROZEN_ERROR = 'terrain edits cannot take effect on this level: VU applies them on the first level a game ' ..
-	'process loads only, and this process has loaded %d'
+local FROZEN_ERROR = 'terrain edits cannot take effect on this level: it was reloaded keeping its resources, and ' ..
+	'VU\'s TerrainEditing does not change a level loaded that way. Loading the project again reloads it fully'
 
 function TerrainEdits:FrozenError()
 	if self:HasForeignTerrain() then
@@ -298,7 +306,7 @@ function TerrainEdits:FrozenError()
 			'), and VU\'s TerrainEditing crashes the game when one is loaded'
 	end
 
-	return string.format(FROZEN_ERROR, self.m_LevelLoads)
+	return FROZEN_ERROR
 end
 
 ---One small edit at open terrain near the level's centre, measured and taken back out in the same
@@ -308,8 +316,14 @@ function TerrainEdits:ProbeLive()
 		return false
 	end
 
-	for l_Ring = 0, 30 do
-		local s_Steps = math.max(1, l_Ring * 6)
+	-- Several spots: on a full load an edit takes on most of a level's terrain but not everywhere (MP_003:
+	-- it took at -200,100 and -400,-400 and not at 33,0, 100,-300 or 500,0), so one spot cannot tell a
+	-- frozen level (no spot takes: a load that kept resources) from such a patch. Spread over the rings,
+	-- live as soon as one takes.
+	local s_Tried, s_LastX, s_LastZ = 0, nil, nil
+
+	for l_Ring = 0, 30, 3 do
+		local s_Steps = math.max(1, l_Ring * 2)
 
 		for k = 0, s_Steps - 1 do
 			local a = 2 * math.pi * k / s_Steps
@@ -324,9 +338,23 @@ function TerrainEdits:ProbeLive()
 					TerrainEditing:RevertEdit(s_Id)
 				end
 
-				return s_After ~= nil and math.abs(s_After - s_Before) > 0.3, x, z
+				if s_After ~= nil and math.abs(s_After - s_Before) > 0.3 then
+					return true, x, z
+				end
+
+				s_Tried, s_LastX, s_LastZ = s_Tried + 1, x, z
+
+				if s_Tried >= 12 then
+					return false, s_LastX, s_LastZ
+				end
+
+				break   -- one spot per ring: spread out
 			end
 		end
+	end
+
+	if s_Tried > 0 then
+		return false, s_LastX, s_LastZ
 	end
 
 	return nil
@@ -352,8 +380,8 @@ function TerrainEdits:OnUpdatePass(p_Delta, p_Pass)
 			or "Terrain edits are off on this level: VU's TerrainEditing is not available")
 	elseif s_Live == false then
 		m_Logger:Warning(string.format("Terrain edits do not take on this level (level %d of this process, probed at " ..
-			"%.0f, %.0f): VU's TerrainEditing works on the first level a process loads only. %d stroke(s) in " ..
-			"effect are the ones carried from that level.", self.m_LevelLoads, x, z, #self.m_Order))
+			"%.0f, %.0f; its load kept resources: %s). %d stroke(s) in effect are the ones the engine carried in.",
+			self.m_LevelLoads, x, z, tostring(BundleManager:KeptResources()), #self.m_Order))
 	else
 		m_Logger:Write("Terrain edits live on this level (level " .. self.m_LevelLoads .. " of this process): " ..
 			tostring(s_Live))

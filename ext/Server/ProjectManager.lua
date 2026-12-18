@@ -13,8 +13,8 @@ local SAVE_VERSION = "0.1.3"
 local TIMESTAMP_CHUNK_SIZE = 100
 
 -- One row: the project this server loads with its FIRST level the next time it starts (one-shot).
--- VU's TerrainEditing changes the terrain on a process's first level only (TerrainEdits.lua), so a
--- project's terrain becomes editable again only through a server start with that project loaded then.
+-- (Once needed because terrain edits were thought to take on a process's first level only; a full level
+-- load now does the same, TerrainEdits.lua. Kept: a server that starts straight into a project.)
 local BOOT_TABLE = 'mapeditor_boot_project'
 
 function ProjectManager:__init()
@@ -633,7 +633,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	if s_InPlace then
 		-- Nothing has been edited on this level and the project is for it: load onto it as it is, the
 		-- way a reload ends (PendingProjectLoad, next PreSim). No level load means this server and every
-		-- client keep editable terrain (VU: TerrainEditing works on a process's first level only).
+		-- client keep editable terrain (a reload that keeps resources freezes it, TerrainEdits.lua).
 		m_Logger:Write('Loading project ' .. tostring(s_Project.header.projectName) .. ' onto the current level ' ..
 			'(nothing edited on it yet): no reload')
 		self.m_ProjectLoadingState = ProjectLoadingState.PendingProjectLoad
@@ -646,8 +646,9 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	-- before anything is built from it (VehicleParts:OnPartitionLoaded).
 	VehiclePartManager:LoadForProject(p_ProjectId)
 
-	-- Terrain edits too: VU only carries terrain edits that exist when a level goes down into the
-	-- next one (TerrainEdits.lua), so the project's layer goes in before the restart.
+	-- Terrain edits too: VU carries the edits that exist when a level goes down into the next one
+	-- (TerrainEdits.lua), so the project's layer goes in before the restart, which is then a full one
+	-- when terrain is involved (a reload that keeps resources would leave the terrain frozen).
 	TerrainEditManager:CarryForProject(p_ProjectId)
 
 	-- Arm the level injector so the project's objects load NATIVELY during the loading screen
@@ -667,7 +668,9 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	-- A full clear/add/runNextRound re-mounts the level so injection sees a fresh LevelData.
 	local s_Restarted = false
 
-	if self.m_MapName == s_MapName and not ME_CONFIG.LOAD_INJECTION then
+	-- A full reload (BundleManager) goes through the map list: restartRound repeats the current level's
+	-- setup, which does not carry the request to the clients.
+	if self.m_MapName == s_MapName and not ME_CONFIG.LOAD_INJECTION and not BundleManager:FullReloadPending() then
 		--Events:Dispatch('MapLoader:LoadLevel', { header = s_Project.header, data = s_Project.data, vanillaOnly = true })
 		-- With nobody connected the round has not started and restartRound answers "NoRuningLevel":
 		-- the load then did nothing (measured on the dedicated server, 2026-12-09) while the loading

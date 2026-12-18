@@ -31,8 +31,8 @@ game: edit (object, EBX override, terrain stroke) and save, export to a file, im
 server and compare, build and install, boot it under RealityMod without MapEditor, and probe the object,
 the override and the terrain heights in engine against a control boot of the released loader.
 
-Terrain strokes apply on the first level a server loads only (an engine limit, see §6), so a level
-with terrain edits must be the server's first map.
+Terrain strokes do not apply on a level whose load kept the previous level's resources (a same-level
+round restart; an engine limit, see §6 and docs/terrain-editing.md). Any full level load applies them.
 
 ---
 
@@ -112,7 +112,7 @@ generator renames `left` → `right`), and `blueprintCtrRef` already has the gui
 | Objects that cannot be instantiated (capture points — see #394) | ✅ placeholders bake into real RODs |
 | **Per-instance EBX overrides** | ✅ (see §5) |
 | **Apply-to-blueprint** | ✅ for every ROD the bake emits; untouched level objects keep the stock blueprint (§5) |
-| **Terrain strokes** | ✅ applied at runtime by the level loader, on the first level a process loads only |
+| **Terrain strokes** | ✅ applied at runtime by the level loader, on any full level load (not on a same-level restart that keeps resources) |
 
 Placeholders are worth calling out: an object the editor deliberately never instantiates still
 bakes into a genuine `ReferenceObjectData` with the correct blueprint pair, because the bake only
@@ -205,8 +205,8 @@ now; `bake_run.sh` still fails loudly if the generated `sb/` ends up empty.
   `rm-levelloader` merges the folders but overwrites `mod.json`, and since that file lists every
   superbundle, a one-level build **disables every other level**. `install.py mods/<name> <Server>/Admin/Mods`
   merges and rewrites `mod.json` from the superbundles actually installed.
-- **Terrain strokes take effect on the first level a process loads.** Restart the server on the map whose
-  terrain was edited; a client sees them on the first level after it launches.
+- **Terrain strokes do not take effect on a level whose load kept resources** (a same-level round restart).
+  A map change, a game-mode change or a server start is a full load and applies them.
 - **`powos mods vu server start` can exit 0 without starting anything.** Launch the generated
   script directly under a PTY instead: `setsid script -qfec './.powos-server-launch.sh' logs/server.log`.
   The PTY wrap is load-bearing — VU renders its console through wine's terminal backend, so without
