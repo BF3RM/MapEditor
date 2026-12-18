@@ -159,7 +159,22 @@ end
 
 function TerrainEdits:OnLevelLoaded()
 	self.m_LevelLoads = self.m_LevelLoads + 1
-	self.m_ProbeIn = PROBE_DELAY
+
+	-- Only the server probes by itself. VU's TerrainEditing paints the heightfield inside the Lua call
+	-- while the client's render job reads it and terrain is still streaming in; a client that joined
+	-- with other levels' terrain loaded (a content pack) died ~50 s after this probe, 2 of 2, and lived
+	-- with it off. The client probes when terrain editing is first used (RequestProbe), long after the
+	-- load. The server has no render job.
+	if not SharedUtils:IsClientModule() then
+		self.m_ProbeIn = PROBE_DELAY
+	end
+end
+
+---Probe on the next frame if this level has not been probed yet (client: on first use of the brush).
+function TerrainEdits:RequestProbe()
+	if self.m_Live == nil and self.m_ProbeIn == nil then
+		self.m_ProbeIn = 0
+	end
 end
 
 ---A project load: make p_Strokes this realm's layer NOW, on the level that is about to go, and keep

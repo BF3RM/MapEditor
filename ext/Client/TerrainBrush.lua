@@ -110,6 +110,7 @@ function TerrainBrush:OnSettings(p_Json)
 	end
 
 	local s_WasActive = self.m_Active
+	TerrainEdits:RequestProbe()
 	self.m_Active = s_Settings.active == true
 
 	if m_Colors[s_Settings.op] ~= nil then

@@ -114,6 +114,8 @@ function ProjectManager:TakeBootProject()
 	self.m_CurrentProjectHeader = s_Project.header
 	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
 	self.m_BootLoading = s_Id
+	-- Its packs and mounts load with this first level (no client is connected yet).
+	BundleSync:SetFromProject(s_Project.header)
 	m_Logger:Write('Server start: loading project ' .. tostring(s_Project.header.projectName) .. ' (' .. s_Id .. ') with the first level')
 end
 
@@ -400,7 +402,8 @@ end
 ---@param p_ProjectSaveJSON string
 ---@param p_ProjectName string|nil overrides the name in the save's header
 ---@return boolean success, string message, integer|nil headerId
-function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName)
+---@param p_DefaultManifest table|nil the bundle manifest to give the project when its save names none
+function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName, p_DefaultManifest)
 	local s_ProjectSave, s_Msg = self:ParseJSONProject(p_ProjectSaveJSON)
 	local s_Success = s_ProjectSave ~= nil
 	local s_HeaderId
@@ -427,6 +430,8 @@ function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName)
 		s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
 
 		if s_Success then
+			local s_Manifest = BundleManager:Normalize(s_Header.bundleManifest or p_DefaultManifest)
+			DataBaseManager:SetProjectBundleManifest(s_HeaderId, not BundleManager:IsEmpty(s_Manifest) and s_Manifest or nil)
 			TerrainEditManager:ImportInto(s_HeaderId, s_ProjectSave)
 			self:ImportEbxInto(s_HeaderId, s_ProjectSave)
 		end
@@ -619,6 +624,10 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 
 	self:UpdateClientProjectHeader(nil)
 
+	-- The project's packs and mounts (Bundle Manager) load with the level; every client is sent them
+	-- now, and again as the level changes, before its own level load.
+	BundleSync:SetFromProject(s_Project.header)
+
 	local s_InPlace, s_Why = self:CanLoadInPlace(s_Project.header, p_ProjectId)
 
 	if s_InPlace then
@@ -724,6 +733,10 @@ function ProjectManager:CanLoadInPlace(p_Header, p_ProjectId)
 		return false, 'terrain strokes are in effect'
 	end
 
+	if not BundleSync:MatchesLevel(p_Header) then
+		return false, 'it loads other content packs or bundles than this level'
+	end
+
 	for l_Bundle, _ in pairs(p_Header.requiredBundles or {}) do
 		if type(l_Bundle) == 'string' and not self.m_LoadedBundles[l_Bundle] then
 			return false, 'bundle ' .. l_Bundle .. ' is not mounted'
@@ -794,6 +807,9 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, self.m_LoadedBundles, s_GameObjectSaveDatas, SAVE_VERSION)
 
 	if s_Success and s_HeaderId ~= nil then
+		-- What this level was loaded with (packs + mounts) is part of the project.
+		local s_Manifest = BundleManager:GetApplied() or BundleManager:GetManifest()
+		DataBaseManager:SetProjectBundleManifest(s_HeaderId, not BundleManager:IsEmpty(s_Manifest) and s_Manifest or nil)
 		-- The saved header as the database has it (id, timeStamp): the project list marks it current,
 		-- and the terrain status can offer it for the next server start.
 		self.m_CurrentProjectHeader = DataBaseManager:GetProjectHeader(s_HeaderId) or self.m_CurrentProjectHeader

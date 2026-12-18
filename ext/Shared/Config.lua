@@ -1,8 +1,12 @@
 ME_CONFIG = {
-	-- Content packs MapEditor loads itself (ext/Shared/ContentPacks/<name>/): the extra bundles a
-	-- family of levels needs, so they open and edit with nothing else installed. RealityMod's is
-	-- synced from BF3RM/RMBundleLoader (tools/content_packs/sync_realitymod.sh).
+	-- Content packs MapEditor carries (ext/Shared/ContentPacks/<name>/): the extra bundles a family of
+	-- levels needs, so its levels open and edit with nothing else installed. A project chooses which
+	-- of them its level loads (Bundle Manager); RealityMod levels imported with "Import RealityMod
+	-- levels" choose RealityMod. RealityMod's pack is synced from BF3RM/RMBundleLoader
+	-- (tools/content_packs/sync_realitymod.sh).
 	CONTENT_PACKS = { "RealityMod" },
+	-- The packs a level loads when no project has chosen (a fresh server, a new project).
+	DEFAULT_CONTENT_PACKS = {},
 
 	LOAD_VANILLA = true,
 	LOGGER_ENABLED = true,

@@ -15,6 +15,7 @@
 			<PrefabsComponent />
 			<AssetsComponent />
 			<VehiclePartsComponent />
+			<BundleManagerComponent />
 		</div>
 	</div>
 </template>
@@ -30,6 +31,7 @@ import HotkeysComponent from '@/script/components/WindowComponents/HotkeysCompon
 import PrefabsComponent from '@/script/components/WindowComponents/PrefabsComponent.vue';
 import AssetsComponent from '@/script/components/WindowComponents/AssetsComponent.vue';
 import VehiclePartsComponent from '@/script/components/WindowComponents/VehiclePartsComponent.vue';
+import BundleManagerComponent from '@/script/components/WindowComponents/BundleManagerComponent.vue';
 
 export default defineComponent({
 	name: 'EditorView',
@@ -42,7 +44,8 @@ export default defineComponent({
 		HotkeysComponent,
 		PrefabsComponent,
 		AssetsComponent,
-		VehiclePartsComponent
+		VehiclePartsComponent,
+		BundleManagerComponent
 	},
 	methods: {
 		onMouseUp(e: any) {

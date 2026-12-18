@@ -56,6 +56,8 @@ export default class VEXTInterface {
 			SetAssets: (payload: any) => this.SetAssets(payload),
 			AssetResult: (payload: any) => this.AssetResult(payload),
 			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
+			BundleCatalog: (payload: any) => signals.bundleCatalog.emit(payload || {}),
+			BundleStatus: (payload: any) => signals.bundleStatus.emit(payload || {}),
 			SetEditorConfig: this.SetEditorConfig
 		};
 		this.paused = false;
@@ -212,8 +214,20 @@ export default class VEXTInterface {
 	public WebUpdateBatch(updates: any[]) {
 		// console.log('[VEXT] WebUpdateBatch');
 		// console.log(JSON.stringify(updates));
+		// A path is a method of this class or, failing that, an entry of `messages` (VehiclePartResult,
+		// SetProjectData, BundleStatus... are only there). Each update runs on its own: one that throws
+		// must not drop the rest of the batch.
 		updates.forEach((obj: any) => {
-			(this as any)[obj.path](obj.payload);
+			const handler = (this as any)[obj.path] || this.messages[obj.path];
+			if (typeof handler !== 'function') {
+				window.LogError('No handler for the update ' + obj.path);
+				return;
+			}
+			try {
+				handler.call(this, obj.payload);
+			} catch (e) {
+				window.LogError('Update ' + obj.path + ' failed: ' + e);
+			}
 		});
 	}
 

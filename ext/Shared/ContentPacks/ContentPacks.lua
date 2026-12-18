@@ -7,8 +7,9 @@ Levels/<Level>.lua, Levels/<Level>/<GameMode>.lua and GameModes/<GameMode>.lua, 
 BF3RM/RMBundleLoader (MIT, (c) 2023 Flash_Hit a/k/a Bree_Arnold), whose loading logic this ports.
 The RealityMod pack is copied from RMBundleLoader by tools/content_packs/sync_realitymod.sh.
 
-Client and server pick the same pack entries from nothing but the level and game mode, so both
-always load the same content -- a client cannot be told what to load before its own level load.
+Which packs a level loads is the project's choice (BundleManager: its manifest names the packs and
+any extra mounts; the server sends it to every client before their level load). Within a pack, client
+and server pick the same entries from nothing but the level and game mode.
 --]]
 
 ---@class ContentPacks
@@ -66,18 +67,21 @@ function ContentPacks:__init()
 	Events:Subscribe("Level:Destroy", self, self.OnLevelDestroy)
 end
 
----Every config that applies right now: each pack's Common first, then its level, level+mode and mode
----configs -- the order RMBundleLoader uses.
+---Every config that applies right now: each active pack's Common first, then its level, level+mode and
+---mode configs -- the order RMBundleLoader uses -- then the project's mounts.
 function ContentPacks:Configs()
 	local s_Configs = {}
 
-	for _, l_Pack in ipairs(self.m_Packs) do
-		s_Configs[#s_Configs + 1] = self.m_Common[l_Pack]
+	for _, l_Pack in ipairs(BundleManager:ActivePacks()) do
+		s_Configs[#s_Configs + 1] = self.m_Common[l_Pack] or {}
 
 		for _, l_Config in ipairs(self.m_Active[l_Pack] or {}) do
 			s_Configs[#s_Configs + 1] = l_Config
 		end
 	end
+
+	-- The project's own mounts (Bundle Manager) last, like one more level config.
+	s_Configs[#s_Configs + 1] = BundleManager:MountsConfig()
 
 	return s_Configs
 end
@@ -87,7 +91,9 @@ function ContentPacks:UpdateConfig()
 	local s_Level = s_LevelPath:gsub(".*/", "")
 	local s_GameMode = SharedUtils:GetCurrentGameMode() or ""
 
-	for _, l_Pack in ipairs(self.m_Packs) do
+	self.m_Active = {}
+
+	for _, l_Pack in ipairs(BundleManager:ActivePacks()) do
 		local s_Root = "__shared/ContentPacks/" .. l_Pack
 		local s_LevelConfig = _Require(string.format("%s/Levels/%s", s_Root, s_Level))
 		local s_LevelModeConfig = _Require(string.format("%s/Levels/%s/%s", s_Root, s_Level, s_GameMode))
@@ -112,10 +118,10 @@ function ContentPacks:UpdateConfig()
 end
 
 function ContentPacks:MountSuperBundles()
-	for _, l_Pack in ipairs(self.m_Packs) do
+	for _, l_Pack in ipairs(BundleManager:ActivePacks()) do
 		-- Common superbundles stay mounted for the whole session.
 		if not self.m_CommonMounted[l_Pack] then
-			for _, l_SuperBundle in ipairs(self.m_Common[l_Pack].superBundles or {}) do
+			for _, l_SuperBundle in ipairs((self.m_Common[l_Pack] or {}).superBundles or {}) do
 				ResourceManager:MountSuperBundle(l_SuperBundle)
 			end
 
@@ -128,6 +134,11 @@ function ContentPacks:MountSuperBundles()
 				self.m_LevelSuperBundles[#self.m_LevelSuperBundles + 1] = l_SuperBundle
 			end
 		end
+	end
+
+	for _, l_SuperBundle in ipairs(BundleManager:MountsConfig().superBundles) do
+		ResourceManager:MountSuperBundle(l_SuperBundle)
+		self.m_LevelSuperBundles[#self.m_LevelSuperBundles + 1] = l_SuperBundle
 	end
 end
 
@@ -236,7 +247,7 @@ end
 function ContentPacks:OnVisualTerrainLoad(p_HookCtx, p_TerrainName)
 	local s_Name = p_TerrainName:lower()
 
-	for _, l_Pack in ipairs(self.m_Packs) do
+	for _, l_Pack in ipairs(BundleManager:ActivePacks()) do
 		local s_Active = self.m_Active[l_Pack] or {}
 
 		-- Level+mode first, then level, as RMBundleLoader does.
