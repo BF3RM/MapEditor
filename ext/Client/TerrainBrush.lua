@@ -619,6 +619,7 @@ function TerrainBrush:OnReport()
 		clientFrozen = TerrainEdits:IsFrozen(),
 		serverLive = self.m_Server.live,
 		serverFrozen = self.m_Server.frozen,
+		foreignContent = TerrainEdits.m_ForeignContent or self.m_Server.foreignContent,
 		levelLoads = TerrainEdits.m_LevelLoads,
 		strokesSent = self.m_StrokesSent,
 		previews = s_Previews,

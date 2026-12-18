@@ -747,7 +747,8 @@ function DevHarness:RegisterCommands()
 			local s_Status = TerrainEditManager:Status()
 			return Reply({ live = TerrainEdits:IsLive(), frozen = TerrainEdits:IsFrozen(), probeNow = s_Probe, x = x, z = z,
 				levelLoads = TerrainEdits.m_LevelLoads, count = TerrainEdits:Count(), projectCount = s_Status.projectCount,
-				refused = s_Status.refused, boot = s_Status.boot, project = s_Status.project })
+				refused = s_Status.refused, boot = s_Status.boot, project = s_Status.project,
+				foreignContent = TerrainEdits.m_ForeignContent, foreignTerrain = TerrainEdits.m_ForeignTerrains[1] })
 		end
 
 		if s_Verb == 'height' then
