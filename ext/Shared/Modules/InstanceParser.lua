@@ -107,96 +107,81 @@ function InstanceParser:OnLevelLoaded(p_MapName, p_GameModeName)
 	end
 end
 
+local m_IndexTypes = {
+	"Blueprint", "MeshAsset", "MeshVariationDatabase", "ObjectVariation",
+	"StaticModelGroupEntityData", "LevelData"
+}
+
 function InstanceParser:OnPartitionLoaded(p_Partition)
 	if p_Partition == nil then
 		return
 	end
 
-	local s_Instances = p_Partition.instances
-
-	local s_PrimaryInstance = _G[p_Partition.primaryInstance.typeInfo.name](p_Partition.primaryInstance)
-	local s_Blueprint = false
-
+	local s_PrimaryInstance = p_Partition.primaryInstance
 	if s_PrimaryInstance == nil then
 		m_Logger:Error("Primary instance is nil")
 		return
 	end
 
-	if s_PrimaryInstance:Is("Blueprint") then
-		s_PrimaryInstance = _G[s_PrimaryInstance.typeInfo.name](s_PrimaryInstance)
-		s_Blueprint = true
-	end
+	local s_Blueprint = s_PrimaryInstance:Is("Blueprint")
+	local s_PartitionGuid = tostring(p_Partition.guid)
+	self.m_PrimaryInstances[s_PartitionGuid] = tostring(s_PrimaryInstance.instanceGuid)
 
-	self.m_PrimaryInstances[tostring(p_Partition.guid)] = tostring(s_PrimaryInstance.instanceGuid);
-
+	-- Blueprint ownership also covers child instances that have no separate index.
+	local s_Instances = s_Blueprint and p_Partition.instances or p_Partition:GetInstancesByType(m_IndexTypes)
 	for _, l_Instance in ipairs(s_Instances) do
 		if l_Instance == nil then
 			m_Logger:Write('Instance is null?')
 			goto continue
 		end
 
-		if s_Blueprint == true then
-			local s_Autogen = false
-
-			if string.match(s_PrimaryInstance.name, "nongroupable_autogen") ~= nil then
-				s_Autogen = true
-			end
-
-			-- If the map uses both the autogen and the original prefab, use the original prefab instead.
-			--if self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] ~= nil then
-			--	if s_Autogen == false then
-			--		m_Logger:Write("Replacing Autogen: " .. s_PrimaryInstance.name .. " - " .. tostring(l_Instance.instanceGuid))
-			--		self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] = tostring(p_Partition.guid)
-			--	end
-			--else
-			self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] = tostring(p_Partition.guid)
-			--end
+		if s_Blueprint then
+			self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] = s_PartitionGuid
 		end
 
-		-- Catch all blueprints
+		local s_Type = l_Instance.typeInfo
+		local s_TypeName = s_Type.name
 		if l_Instance:Is("Blueprint") then
-			local s_Instance = _G[l_Instance.typeInfo.name](l_Instance)
-			-- m_Logger:Write(tostring(l_Instance.instanceGuid).." --- "..tostring(p_Partition.guid))
-			-- We're not storing the actual instance since we'd rather look it up manually in case of a reload.
-
-			self.m_Blueprints[tostring(l_Instance.instanceGuid)] = {
-				instanceGuid = tostring(l_Instance.instanceGuid),
-				partitionGuid = tostring(p_Partition.guid),
+			local s_Instance = _G[s_TypeName](l_Instance)
+			local s_Guid = tostring(l_Instance.instanceGuid)
+			self.m_Blueprints[s_Guid] = {
+				instanceGuid = s_Guid,
+				partitionGuid = s_PartitionGuid,
 				name = s_Instance.name,
-				typeName = l_Instance.typeInfo.name,
+				typeName = s_TypeName,
 				variations = {}
 			}
 		end
 
 		-- Catch all mesh assets
-		if l_Instance.typeInfo.super.name == "MeshAsset" then
+		if s_Type.super.name == "MeshAsset" then
 			local s_Instance = MeshAsset(l_Instance)
 			self.m_Meshes[s_Instance.name:lower()] = tostring(l_Instance.instanceGuid)
 		end
 
 		-- Catch all variations
-		if l_Instance.typeInfo.name == "MeshVariationDatabase" then
+		if s_TypeName == "MeshVariationDatabase" then
 			local s_Instance = MeshVariationDatabase(l_Instance)
 			table.insert(self.m_MeshVariationDatabases, s_Instance)
 		end
 
-		if l_Instance.typeInfo.name == "ObjectVariation" then
+		if s_TypeName == "ObjectVariation" then
 			local s_Instance = ObjectVariation(l_Instance)
 			self.m_ObjectVariations[s_Instance.nameHash] = s_Instance.name
 		end
 
-		if l_Instance.typeInfo.name == "StaticModelGroupEntityData" then
+		if s_TypeName == "StaticModelGroupEntityData" then
 			table.insert(self.m_StaticModelGroupEntityDataGuids, {
 				instanceGuid = l_Instance.instanceGuid,
 				partitionGuid = p_Partition.guid
 			})
 		end
 
-		if l_Instance.typeInfo.name == "LevelData" then
+		if s_TypeName == "LevelData" then
 			local s_Instance = LevelData(l_Instance)
 			m_Logger:Write(s_Instance.name)
 			self.m_LevelDatas[tostring(l_Instance.instanceGuid)] = {
-				partitionGuid = tostring(p_Partition.guid),
+				partitionGuid = s_PartitionGuid,
 				instanceGuid = tostring(l_Instance.instanceGuid),
 				name = s_Instance.name
 			}

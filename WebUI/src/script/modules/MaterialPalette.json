@@ -1,0 +1,1088 @@
+{
+  "operations": [
+    {
+      "op": "Scalar",
+      "category": "Values",
+      "fields": [
+        "value"
+      ],
+      "inputs": [],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Vector",
+      "category": "Values",
+      "fields": [
+        "value"
+      ],
+      "inputs": [],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatK",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Color",
+      "category": "Values",
+      "fields": [
+        "value"
+      ],
+      "inputs": [],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float4",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "TextureCoordinate",
+      "category": "Coordinates",
+      "fields": [],
+      "inputs": [],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float2",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Add",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Subtract",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Multiply",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Divide",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "MultiplyAdd",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "c",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Min",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Max",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Power",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Abs",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Negate",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "OneMinus",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Reciprocal",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Sqrt",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "ReciprocalSqrt",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Exp2",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Log2",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Sign",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Saturate",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Clamp",
+      "category": "Arithmetic",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "min",
+          "type": "floatN",
+          "default": "0.0"
+        },
+        {
+          "key": "max",
+          "type": "floatN",
+          "default": "1.0"
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Lerp",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "alpha",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Step",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "edge",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "SmoothStep",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "min",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "max",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Floor",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Ceil",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Round",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Truncate",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Frac",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Sine",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Cosine",
+      "category": "Curves and masks",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Dot",
+      "category": "Vectors",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Cross",
+      "category": "Vectors",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "float3",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "float3",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float3",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Normalize",
+      "category": "Vectors",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatN",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Length",
+      "category": "Vectors",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Distance",
+      "category": "Vectors",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatN",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatN",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Append",
+      "category": "Vectors",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatA",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "floatB",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatK",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Swizzle",
+      "category": "Vectors",
+      "fields": [
+        "components"
+      ],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatA",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "floatK",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Split",
+      "category": "Vectors",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "a",
+          "type": "floatA",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "x",
+          "type": "float",
+          "default": null
+        },
+        {
+          "key": "y",
+          "type": "float",
+          "default": null
+        },
+        {
+          "key": "z",
+          "type": "float",
+          "default": null
+        },
+        {
+          "key": "w",
+          "type": "float",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "ScaleOffset",
+      "category": "Coordinates",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "uv",
+          "type": "float2",
+          "default": "uv0"
+        },
+        {
+          "key": "scale",
+          "type": "float2",
+          "default": "1.0"
+        },
+        {
+          "key": "offset",
+          "type": "float2",
+          "default": "0.0"
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float2",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Rotate",
+      "category": "Coordinates",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "uv",
+          "type": "float2",
+          "default": "uv0"
+        },
+        {
+          "key": "center",
+          "type": "float2",
+          "default": "0.5"
+        },
+        {
+          "key": "angle",
+          "type": "float",
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float2",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Sample",
+      "category": "Images and sampling",
+      "fields": [
+        "texture"
+      ],
+      "inputs": [
+        {
+          "key": "uv",
+          "type": "float2",
+          "default": "uv0"
+        }
+      ],
+      "outputs": [
+        {
+          "key": "rgba",
+          "type": "float4",
+          "default": null
+        },
+        {
+          "key": "rgb",
+          "type": "float3",
+          "default": null
+        },
+        {
+          "key": "r",
+          "type": "float",
+          "default": null
+        },
+        {
+          "key": "g",
+          "type": "float",
+          "default": null
+        },
+        {
+          "key": "b",
+          "type": "float",
+          "default": null
+        },
+        {
+          "key": "a",
+          "type": "float",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Custom",
+      "category": "Composition",
+      "fields": [
+        "code"
+      ],
+      "inputs": [
+        {
+          "key": "color",
+          "type": "float4",
+          "default": null
+        },
+        {
+          "key": "uv",
+          "type": "float2",
+          "default": "uv0"
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float4",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "MaterialColor",
+      "category": "Composition",
+      "fields": [
+        "code"
+      ],
+      "inputs": [
+        {
+          "key": "uv",
+          "type": "float2",
+          "default": "uv0"
+        }
+      ],
+      "outputs": [
+        {
+          "key": "value",
+          "type": "float4",
+          "default": null
+        }
+      ]
+    },
+    {
+      "op": "Surface",
+      "category": "Output",
+      "fields": [],
+      "inputs": [
+        {
+          "key": "diffuse",
+          "type": "float3",
+          "default": null
+        }
+      ],
+      "outputs": []
+    }
+  ],
+  "unavailable": [
+    {
+      "op": "Parameter",
+      "input": null,
+      "reason": "The color pass binds only the slot color (Tint). Named parameters need material constant bindings."
+    },
+    {
+      "op": "VertexColor",
+      "input": null,
+      "reason": "The color pass does not read vertex color."
+    },
+    {
+      "op": "Time",
+      "input": null,
+      "reason": "The color pass binds no time constant."
+    },
+    {
+      "op": "Surface",
+      "input": "normal",
+      "reason": "The color pass writes a fixed normal, smoothness and specular and no emissive or coverage."
+    },
+    {
+      "op": "Surface",
+      "input": "smoothness",
+      "reason": "The color pass writes a fixed normal, smoothness and specular and no emissive or coverage."
+    },
+    {
+      "op": "Surface",
+      "input": "specular",
+      "reason": "The color pass writes a fixed normal, smoothness and specular and no emissive or coverage."
+    },
+    {
+      "op": "Surface",
+      "input": "emissive",
+      "reason": "The color pass writes a fixed normal, smoothness and specular and no emissive or coverage."
+    },
+    {
+      "op": "Surface",
+      "input": "opacity",
+      "reason": "The color pass writes a fixed normal, smoothness and specular and no emissive or coverage."
+    }
+  ]
+}

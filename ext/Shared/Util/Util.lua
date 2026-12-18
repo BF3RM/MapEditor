@@ -267,7 +267,8 @@ end
 
 ---@return Guid guid
 function GenerateTempGuid()
-	return Guid(TEMP_GUID_PREFIX .. "-" .. h() .. h() .. "-" .. h() .. h() .. "-" .. h() .. h() .. "-" .. h() .. h() .. h() .. h() .. h() .. h(), "D")
+	local s_Guid = tostring(MathUtils:RandomGuid())
+	return Guid(TEMP_GUID_PREFIX .. s_Guid:sub(#TEMP_GUID_PREFIX + 1), "D")
 end
 
 --- Generates a random guid.

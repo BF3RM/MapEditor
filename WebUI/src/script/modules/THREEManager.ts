@@ -3,6 +3,7 @@ import { ILinearTransform, LinearTransform } from '@/script/types/primitives/Lin
 import { GameObject } from '@/script/types/GameObject';
 import { Vec2 } from '@/script/types/primitives/Vec2';
 import { signals } from '@/script/modules/Signals';
+import { renderTarget } from './AssetPreview';
 
 import CameraControlWrapper from '@/script/modules/three/CameraControlWrapper';
 import GizmoWrapper from '@/script/modules/three/GizmoWrapper';
@@ -351,6 +352,7 @@ export class THREEManager {
 		// UI panel/toolbar/divider -- otherwise clicking Scene Instances etc. would
 		// also raycast-select a box behind the panel.
 		const overUi = (e: MouseEvent): boolean => {
+			if (renderTarget.panelOpen && renderTarget.id) return true;
 			let t = e.target as HTMLElement | null;
 			// Walk up manually (Gameface's closest() is unreliable with :not()): if the
 			// cursor is over the toolbar, a divider, or any panel that ISN'T the
@@ -474,6 +476,12 @@ export class THREEManager {
 				}
 				// Ctrl/Shift = add to the multi-selection (covers 'select' mode + first pick).
 				this.onMouseDown(true, e.shiftKey || e.ctrlKey, this.getMousePos(e));
+			}
+			// Gameface port: hold right mouse over the viewport to fly the freecam. The viewport
+			// canvas is stubbed, so the trigger lives here. Lua catches the matching mouse up,
+			// because the game owns the mouse by then.
+			if (e.button === 2 && !e.ctrlKey && !e.altKey) {
+				window.vext.SendEvent('EnableFreeCamMovement');
 			}
 		});
 		// Space cycles the gizmo mode (translate -> rotate -> scale). Only in the
@@ -1013,6 +1021,7 @@ export class THREEManager {
 	}
 
 	public highlight(mousePos: Vec2) {
+		if (renderTarget.panelOpen && renderTarget.id) return;
 		if (this.highlightingEnabled && !this.miniBrushEnabled) {
 			this.highlightWithRaycast(mousePos);
 		}

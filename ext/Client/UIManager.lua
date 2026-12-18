@@ -43,7 +43,7 @@ end
 --- the F1 handler does (boot requested by PumpPendingBoot, enter by OnUIReady -> OnUpdateInput),
 --- so it's safe to call from any context. Lets an e2e harness open the editor over CDP without
 --- injecting physical deploy/F1 input.
-function UIManager:DevEnterEditor()
+function UIManager:RequestEditor()
 	if self.m_ActiveMode == EditorMode.Editor then
 		return
 	end
@@ -148,7 +148,7 @@ function UIManager:TickAutoEnter(p_Delta)
 	if self.m_DevAutoEnterTimer >= 5.0 then
 		self.m_DevAutoEnterPending = false
 		self.m_DevAutoEntered = true
-		self:DevEnterEditor()
+		self:RequestEditor()
 	end
 end
 
@@ -248,8 +248,8 @@ function UIManager:OnUpdateInput(p_Delta)
 	-- mode; it dispatches 'MapEditor:EnableFreeCamMovement'. We only handle the UP
 	-- here, because by then the game owns the mouse again.)
 
-	-- We let go of right mouse button. Activate the UI again.
-	if InputManager:WentMouseButtonUp(InputDeviceMouseButtons.IDB_Button_1) then
+	-- Re-enabling the mouse after a context click would move focus from the menu to the map.
+	if InputManager:WentMouseButtonUp(InputDeviceMouseButtons.IDB_Button_1) and self.m_MovementActive then
 		self:DisableFreeCamMovement()
 	end
 end

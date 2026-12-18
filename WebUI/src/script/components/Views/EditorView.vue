@@ -4,8 +4,13 @@
 		<TerrainToolbar />
 		<div id="ViewportContainer"></div>
 		<img
-			v-if="renderTarget.id"
+			v-if="renderTarget.id && showAssets && assetLayout.preview"
 			class="asset-preview"
+			:class="{ docked: assetLayout.expanded }"
+			draggable="false"
+			@mousedown.stop="dragPreview"
+			@wheel.stop.prevent="zoomPreview"
+			@contextmenu.prevent
 			:src="'fb://render-target/' + renderTarget.id"
 			:style="renderTarget.style"
 			alt=""
@@ -18,10 +23,12 @@
 			</div>
 		</div>
 		<AssetWorkbench
+			ref="workbench"
 			v-if="assetsOpen"
 			v-show="showAssets"
 			@hide="showAssets = false"
-			@close="assetsOpen = showAssets = false"
+			@close="closeAssets"
+			@layout="assetLayout = $event"
 		/>
 		<!-- Overlays (File menu windows). Each WindowComponent is v-show-hidden until
 		     opened, so the fullscreen backdrop only exists while a window is visible;
@@ -72,6 +79,7 @@ export default defineComponent({
 			assetsOpen: false,
 			showAssets: false,
 			renderTarget,
+			assetLayout: { expanded: false, preview: true },
 			views: [] as number[],
 			viewRect: {},
 			labels: ['Level', 'Top · Lit', 'Left · Wireframe', 'Right · Shaded wireframe']
@@ -79,6 +87,7 @@ export default defineComponent({
 	},
 	watch: {
 		showAssets() {
+			renderTarget.panelOpen = this.showAssets;
 			// Gameface runs animation callbacks before layout. Let v-show take effect for one frame.
 			requestAnimationFrame(() => requestAnimationFrame(resizePreview));
 		}
@@ -112,6 +121,16 @@ export default defineComponent({
 			this.assetsOpen = true;
 			this.showAssets = !this.showAssets;
 		},
+		closeAssets() {
+			this.assetsOpen = this.showAssets = false;
+			this.assetLayout = { expanded: false, preview: true };
+		},
+		dragPreview(e: MouseEvent) {
+			(this.$refs.workbench as AssetWorkbench).dragPreview(e);
+		},
+		zoomPreview(e: WheelEvent) {
+			(this.$refs.workbench as AssetWorkbench).zoomPreview(e);
+		},
 		onMouseUp(e: any) {
 			window.editor.threeManager.onDragStop(e);
 		}
@@ -120,8 +139,14 @@ export default defineComponent({
 		if (this.views.length) this.toggleViews();
 		window.removeEventListener('resize', this.resizeViewport);
 		delete (window as any).__setFourViews;
+		delete (window as any).__showAssetPreview;
 	},
 	mounted() {
+		(window as any).__showAssetPreview = () => {
+			if (!this.showAssets) this.toggleAssets();
+			const workbench = this.$refs.workbench as AssetWorkbench;
+			if (workbench) workbench.inspect();
+		};
 		(window as any).__setFourViews = (ids: number[]) => {
 			this.views = ids;
 		};
@@ -164,7 +189,16 @@ export default defineComponent({
 }
 .asset-preview {
 	position: absolute;
-	pointer-events: none;
+	z-index: 20;
+	pointer-events: auto;
+	cursor: grab;
+}
+.asset-preview:active {
+	cursor: grabbing;
+}
+/* In the graph workspace the preview sits in the workspace's left column, above the panel background. */
+.asset-preview.docked {
+	z-index: 51;
 }
 .overlays {
 	position: absolute;

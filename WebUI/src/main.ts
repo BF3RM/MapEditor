@@ -57,18 +57,6 @@ window.vext = new VEXTInterface(debugMode);
 window.Log = Log;
 window.LogError = LogError;
 
-// Gameface port: the freecam "fly" trigger (hold RIGHT mouse) used to be detected
-// by the three.js viewport canvas, which is stubbed out now. Detect it here in JS
-// instead: on right-mouse DOWN the WebUI still owns the mouse, so tell Lua to hand
-// input to the game (EnableFreeCamMovement). The matching right-mouse UP is caught
-// on the Lua side (the game owns the mouse by then).
-document.addEventListener('mousedown', (e: MouseEvent) => {
-	// Ctrl+RMB (axis drag) and Alt+RMB (dolly zoom) are handled in THREEManager, not
-	// freecam.
-	if (e.button === 2 && !e.ctrlKey && !e.altKey && (window as any).vext) {
-		(window as any).vext.SendEvent('EnableFreeCamMovement');
-	}
-});
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // Gameface port: Vue component errors are EXPENSIVE to surface in-engine. With no custom

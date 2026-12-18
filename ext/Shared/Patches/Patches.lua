@@ -17,12 +17,17 @@ function Patches:__init()
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
 end
 
+local m_PatchTypes = {
+	"LevelData", "LevelDescriptionAsset", "SequenceEntityData", "HealthStateData",
+	"MeshProxyEntityData", "DynamicModelEntityData", "VegetationTreeEntityData"
+}
+
 function Patches:OnPartitionLoaded(p_Partition)
 	if p_Partition == nil then
 		return
 	end
 
-	local s_Instances = p_Partition.instances
+	local s_Instances = p_Partition:GetInstancesByType(m_PatchTypes)
 
 	for _, l_Instance in ipairs(s_Instances) do
 		if l_Instance == nil then

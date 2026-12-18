@@ -310,9 +310,10 @@ function FreeCam:UpdateCameraControls(p_Delta)
 		return
 	end
 
-	local s_MoveX = InputManager:GetLevel(InputConceptIdentifiers.ConceptMoveLR)
+	-- The player input restriction clears the cached movement axes while editing.
+	local s_MoveX = InputManager:GetLevel(InputConceptIdentifiers.ConceptMoveLR, false)
 	local s_MoveY = 0.0
-	local s_MoveZ = -InputManager:GetLevel(InputConceptIdentifiers.ConceptMoveFB)
+	local s_MoveZ = -InputManager:GetLevel(InputConceptIdentifiers.ConceptMoveFB, false)
 
 	if InputManager:IsKeyDown(InputDeviceKeys.IDK_E) then
 		s_MoveY = 1.0
