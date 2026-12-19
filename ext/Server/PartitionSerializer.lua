@@ -60,7 +60,10 @@ end
 
 function PartitionSerializer:__init()
 	m_Logger:Write("Initializing PartitionSerializer")
-	-- partitionGuidLower -> DatabasePartition (the live engine object)
+	-- partitionGuidLower -> partition name (lowercase), STRINGS only. Never an engine handle: a cached
+	-- handle outlives its partition whenever a level unloads bundles under it, and every read of a
+	-- freed handle (even `.guid`, even inside pcall) is a native access violation that takes the
+	-- server down. Partitions are resolved live through the engine on every lookup.
 	self.m_Partitions = {}
 	-- The level the cached handles belong to (see OnLoadResources).
 	self.m_CacheLevel = nil
@@ -77,6 +80,7 @@ function PartitionSerializer:RegisterEvents()
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
 	Events:Subscribe('Level:LoadResources', self, self.OnLoadResources)
+	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 
 	-- WebUI (via client Lua) asks for a partition's live data.
@@ -90,19 +94,24 @@ function PartitionSerializer:OnPartitionLoaded(p_Partition)
 		return
 	end
 
-	self.m_Partitions[tostring(p_Partition.guid):lower()] = p_Partition
+	local s_Name = nil
+	pcall(function() s_Name = p_Partition.name end)
+	self.m_Partitions[tostring(p_Partition.guid):lower()] = s_Name ~= nil and tostring(s_Name):lower() or ''
 end
 
----A DIFFERENT level is starting to load: every cached handle belongs to the old one.
+---A DIFFERENT level is starting to load: the cached names belong to the old one.
 ---
----OnLevelDestroy keeps the cache because a project load restarts the SAME level with its partitions
----still mounted (GH #390). A real map change is different: the old level's partitions are freed, and
----the cached handles point at freed memory. Touching one is a native fault, not a Lua error, so
----pcall does not catch it: loading RealityMod's XP1_004 save (a map change from MP_001) and then
----selecting an object made the inspector resolve a reference, miss the cache, walk every stale
----handle in _ResolvePartition's name loop and take the server down (exit 5, access violation in
----veniceext reading p_Partition.guid). This fires before the new level's partitions load, so the
----cache refills from Partition:Loaded for the level that is really there.
+---Why the cache holds names and not partition handles: a cached handle outlives its partition, and
+---reading a freed one is a native fault, not a Lua error, so pcall does not catch it. It happened
+---twice, both exit 5 with an access violation in veniceext reading `p_Partition.guid`:
+--- * a map change (RealityMod's XP1_004 save loaded from MP_001), then selecting an object: the
+---   inspector missed the cache and walked every stale handle in the name lookup;
+--- * a project reload of the SAME level with a content mod's bundles in the Game compartment
+---   (RMBundles): the level's own partitions stay mounted, but the mod's are unloaded and loaded
+---   again, so their handles went stale even though the level never changed. A partition request
+---   from the client arrived mid-reload (with a vehicle spawned beforehand, reliably), and the
+---   lookup's liveness probe read `.guid` from a freed handle.
+---Dropping the map here only keeps names of partitions that no longer exist from piling up.
 ---@param p_LevelName string
 function PartitionSerializer:OnLoadResources(p_LevelName)
 	local s_Level = tostring(p_LevelName)
@@ -124,11 +133,17 @@ function PartitionSerializer:OnLevelDestroy()
 	-- "Partition not loaded on server" until the server was fully restarted, which is exactly what
 	-- made the inspector go blank for every object after a project load (GH #390).
 	--
-	-- Stale handles are handled where it is safe to do so — _ResolvePartition validates a cached
-	-- entry before returning it and evicts it if the engine has torn it down. A genuinely new
-	-- level re-fires Partition:Loaded and overwrites these entries anyway.
+	-- The cache holds names, not handles, so nothing in it can be stale in a dangerous way:
+	-- _ResolvePartition asks the engine for the live partition on every lookup.
 	self.m_SendQueue = {}
 	self.m_Requests = {}
+	-- Requests that arrive while the next level loads wait for it (OnEngineUpdate): served now, they
+	-- would look for partitions that are not there yet and answer "not loaded".
+	self.m_LevelLoading = true
+end
+
+function PartitionSerializer:OnLevelLoaded()
+	self.m_LevelLoading = false
 end
 
 --============================ Public API ============================--
@@ -1163,61 +1178,39 @@ function PartitionSerializer:_ResolvePartition(p_GuidOrName)
 		return nil
 	end
 
-	-- Direct GUID hit (the WebUI sends FBPartition.guid).
 	local s_Key = tostring(p_GuidOrName):lower()
+	local s_Guid = nil
 
-	-- Ask the engine first: a live lookup never hands back a freed handle, and it also finds
-	-- partitions that stayed mounted across a map change (Partition:Loaded does not re-fire for
-	-- those, so the cache dropped in OnLoadResources would miss them). Only for guid-shaped keys:
-	-- Guid() on a name raises from inside the native binding, which is not safe to pcall.
+	-- The WebUI sends FBPartition.guid; anything else is a partition name, mapped to its guid through
+	-- the names recorded at Partition:Loaded.
 	if s_Key:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$') then
-		local s_Live = nil
-		pcall(function() s_Live = ResourceManager:FindDatabasePartition(Guid(s_Key:upper())) end)
-
-		if s_Live ~= nil then
-			self.m_Partitions[s_Key] = s_Live
-			return s_Live
+		s_Guid = s_Key
+	else
+		for l_Guid, l_Name in pairs(self.m_Partitions) do
+			if l_Name == s_Key then
+				s_Guid = l_Guid
+				break
+			end
 		end
 	end
-	local s_ByGuid = self.m_Partitions[s_Key]
 
-	if s_ByGuid ~= nil then
-		if self:_IsPartitionAlive(s_ByGuid) then
-			return s_ByGuid
-		end
-
-		-- Handle belongs to a level that really did go away: evict rather than hand back a dead
-		-- pointer, and let the caller report a miss.
-		self.m_Partitions[s_Key] = nil
+	if s_Guid == nil then
+		return nil
 	end
 
-	-- Fall back to a name match against the live partition name, if the engine exposes one.
-	for l_Key, l_Partition in pairs(self.m_Partitions) do
-		if not self:_IsPartitionAlive(l_Partition) then
-			self.m_Partitions[l_Key] = nil
-			goto continue
-		end
+	-- Ask the engine every time: a live lookup never hands back a freed partition, and it also finds
+	-- partitions that stayed mounted across a reload (Partition:Loaded does not re-fire for those).
+	-- Guid() is only ever called on a guid-shaped string: on a name it raises from inside the native
+	-- binding, which is not safe to pcall.
+	local s_Live = nil
+	pcall(function() s_Live = ResourceManager:FindDatabasePartition(Guid(s_Guid:upper())) end)
 
-		local s_Name = nil
-		pcall(function() s_Name = l_Partition.name end)
-		if s_Name ~= nil and tostring(s_Name):lower() == tostring(p_GuidOrName):lower() then
-			return l_Partition
-		end
-
-		::continue::
+	if s_Live == nil then
+		-- Gone with the bundle that carried it: forget it rather than look again.
+		self.m_Partitions[s_Guid] = nil
 	end
 
-	return nil
-end
-
---- A cached partition handle is only usable while the engine still owns it. Reading a torn-down
---- handle throws, so probe it rather than trusting the cache.
----@param p_Partition DatabasePartition
----@return boolean
-function PartitionSerializer:_IsPartitionAlive(p_Partition)
-	local s_Ok, s_Guid = pcall(function() return p_Partition.guid end)
-
-	return s_Ok and s_Guid ~= nil
+	return s_Live
 end
 
 function PartitionSerializer:_PartitionName(p_Partition, p_Fallback)
@@ -1387,8 +1380,13 @@ end
 
 function PartitionSerializer:OnEngineUpdate()
 	-- One request a tick: a selection fires several (one per reference the inspector renders), and
-	-- each can be a large partition.
-	local s_Request = table.remove(self.m_Requests, 1)
+	-- each can be a large partition. None while a level loads: the client's inspector keeps asking
+	-- through a reload, and the partitions it names are not back yet (see OnLevelDestroy).
+	local s_Request = nil
+
+	if not self.m_LevelLoading then
+		s_Request = table.remove(self.m_Requests, 1)
+	end
 
 	if s_Request ~= nil then
 		local s_Ok, s_Err = pcall(function() self:_ServeRequest(s_Request.player, s_Request.json) end)

@@ -79,7 +79,10 @@ local PREVIEW_ENABLED = true
 local PREVIEW_SERVER_ONLY = true
 local REFRESH_DEBOUNCE_TICKS = 12
 
---- Every loaded partition, so a container's owner can be found for ReplaceInstance.
+--- The guid of every loaded partition, so a container's owner can be found for ReplaceInstance.
+--- Guids, never handles: a handle outlives its partition when bundles unload under it (a map change,
+--- or a content mod's bundles on a reload of the same level), and any read of a freed handle is a
+--- native fault that pcall does not catch. Each is resolved live when it is needed.
 local m_Partitions = {}
 
 --- Every clone ever swapped into a partition by ReplaceField, for the lifetime of the level.
@@ -167,7 +170,7 @@ end
 
 function VehiclePreview:OnPartitionLoaded(p_Partition)
 	if p_Partition ~= nil then
-		m_Partitions[tostring(p_Partition.guid)] = p_Partition
+		m_Partitions[tostring(p_Partition.guid)] = true
 	end
 end
 
@@ -321,13 +324,18 @@ local function ReplaceField(p_Container, p_Field, p_Value)
 
 	local s_Partition = nil
 
-	for _, l_P in pairs(m_Partitions) do
-		-- Guard each probe too: a partition can be unloaded underneath us mid-walk.
-		local s_Ok, s_Found = pcall(function() return l_P:FindInstance(p_Container.instanceGuid) end)
+	for l_Guid, _ in pairs(m_Partitions) do
+		local s_P = ResourceManager:FindDatabasePartition(Guid(l_Guid))
 
-		if s_Ok and s_Found ~= nil then
-			s_Partition = l_P
-			break
+		if s_P == nil then
+			m_Partitions[l_Guid] = nil
+		else
+			local s_Ok, s_Found = pcall(function() return s_P:FindInstance(p_Container.instanceGuid) end)
+
+			if s_Ok and s_Found ~= nil then
+				s_Partition = s_P
+				break
+			end
 		end
 	end
 
