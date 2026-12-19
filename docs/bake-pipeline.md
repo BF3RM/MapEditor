@@ -22,7 +22,8 @@ and each step is one command.
 
 **Extra content.** A project that chose content in the Bundle Manager (a content pack, mounts) carries it as
 `header.bundleManifest`. `build` then also writes `mods/rm-levelloader-content` (`tools/content_mod.py`):
-MapEditor's content-pack runtime, the packs the levels use, their references-only clone superbundle, and a
+MapEditor's content-pack runtime, the packs the levels use, their terrain-free clones of other levels' bundles
+(`tools/content_packs/build_refs.py`, built from the local game with the build's Rime: `--game`/`$BF3_GAME`), and a
 table of which level and game mode loads what (each save's own mode and every mode `gamemode_map.json` serves
 it in). Add it to `ModList.txt` next to the loader; the built levels then load their content with neither
 MapEditor nor another bundle loader installed. Two saves that load different content for the same level and

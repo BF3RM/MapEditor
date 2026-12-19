@@ -8,10 +8,9 @@ BF3RM/RMBundleLoader (MIT, (c) 2023 Flash_Hit a/k/a Bree_Arnold), whose loading 
 The RealityMod pack is copied from RMBundleLoader by tools/content_packs/sync_realitymod.sh.
 
 A pack may also carry Refs.lua (tools/content_packs/build_refs.py): for each other level's bundle it
-loads that carries a terrain, a references-only clone without the terrain, in a superbundle the mod
-ships. A clone loads in its place, so the level gets the other level's objects but not its terrain
-(which VU's terrain editing cannot live with) and no game bytes are shipped: every entry resolves
-from the player's own game.
+loads that carries a terrain, a clone without the terrain, in a superbundle build_refs.py builds from
+the local game (never committed). A clone loads in its place, so the level gets the other level's
+objects but not its terrain (memory, and VU's terrain editing cannot live with another terrain).
 
 Which packs a level loads is the project's choice (BundleManager: its manifest names the packs and
 any extra mounts; the server sends it to every client before their level load). Within a pack, client
@@ -240,7 +239,7 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 	return s_Bundles
 end
 
----The terrain-free references-only clone standing for another level's bundle (any pack's Refs.lua),
+---The terrain-free clone standing for another level's bundle (any pack's Refs.lua),
 ---its superbundle mounted for the session; the bundle itself when there is none.
 ---@param p_Bundle string
 ---@return string

@@ -7,8 +7,8 @@ that choice as `bundleManifest = {packs, mounts}`. LevelLoaderGen bakes the leve
 `tools/level.py build` writes this second mod next to the level loader:
 
     <name>-content/
-      mod.json                              Superbundles: every pack's references-only clones (Refs.lua)
-      sb/Win32/<pack refs>.{sb,toc}         the clones (sha1 refs into the player's own game: no game bytes)
+      mod.json                              Superbundles: every pack's terrain-free clones (Refs.lua)
+      sb/Win32/<pack refs>.{sb,toc}         the clones (tools/content_packs/build_refs.py, from the local game)
       ext/Shared/__init__.lua               LoadBundles hook -> ContentPacks:GetBundles
       ext/Shared/ContentPacks/...           MapEditor's ContentPacks runtime and the packs, unchanged
       ext/Shared/Content/Levels.lua         "<level>/<mode>" -> {packs, mounts}, from the saves
@@ -108,7 +108,7 @@ def lua(value, indent=0):
 
 
 def refs_superbundle(pack):
-    """The superbundle holding a pack's references-only clones (its Refs.lua), or None."""
+    """The superbundle holding a pack's terrain-free clones (its Refs.lua), or None."""
     path = os.path.join(PACKS_DIR, pack, 'Refs.lua')
     if not os.path.isfile(path):
         return None
@@ -122,9 +122,10 @@ def write(path, text):
         f.write(text)
 
 
-def build(saves, out, name, version, gamemode_map=None):
+def build(saves, out, name, version, gamemode_map=None, sb_root=None):
     """Write the content mod for `saves` [(path, save dict)] to `out`. Returns the level keys it serves, or []
-    (and writes nothing) when no save loads extra content. `gamemode_map`: the build's gamemode_map.json."""
+    (and writes nothing) when no save loads extra content. `gamemode_map`: the build's gamemode_map.json.
+    `sb_root`: where the packs' clone superbundles were built (default: this MapEditor; build_refs.py)."""
     levels = manifests(saves, gamemode_map)
     if not levels:
         return []
@@ -161,7 +162,7 @@ def build(saves, out, name, version, gamemode_map=None):
         if sb is None:
             continue
         for ext in ('sb', 'toc'):
-            src = os.path.join(ME, 'sb', 'Win32', sb + '.' + ext)
+            src = os.path.join(sb_root or ME, 'sb', 'Win32', sb + '.' + ext)
             if not os.path.isfile(src):
                 raise SystemExit('error: %s missing; run tools/content_packs/build_refs.py --pack %s' % (src, pack))
             dst = os.path.join(out, 'sb', 'Win32', sb + '.' + ext)
