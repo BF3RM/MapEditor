@@ -5,9 +5,10 @@
     tools/level.py import  <FILE> [--db mod.db] [--replace]       file -> project (Project Settings lists it)
     tools/level.py diff    <A> <B> [--keys data,ebx,...]          are two project files the same project?
     tools/level.py roundtrip <FILE>                               import + export through a scratch mod.db: lossless?
-    tools/level.py build   <FILE|DIR>... [--base RMLevelLoaderGen] [-o OUT]
+    tools/level.py build   <FILE|DIR>... [--base RMLevelLoaderGen] [-o OUT] [--no-content]
                                                                   files -> the rm-levelloader mod, with the generator
-                                                                  CI uses (Rime from pinned source, drop report)
+                                                                  CI uses (Rime from pinned source, drop report), and
+                                                                  OUT-content: the levels' Bundle Manager content
     tools/level.py install <MOD> <Server/Admin/Mods>              merge into a server, mod.json kept right
 
 The production path is the same file going the other way round: put it in RMLevelLoaderGen's
@@ -140,12 +141,16 @@ def cmd_build(a):
         import content_mod
         all_saves = [(n, load(os.path.join(saves, n))) for n in sorted(os.listdir(saves))]
         content = content_out(out)
+        if a.no_content:
+            all_saves = []
         gm_path = os.path.join(work, 'in', 'gamemode_map.json')
         gamemode_map = load(gm_path) if os.path.isfile(gm_path) else None
         levels = content_mod.build(all_saves, content, os.path.basename(content), version, gamemode_map)
         if levels:
             print('built %s: content for %s (installed with the loader; add %s to ModList.txt)'
                   % (content, ', '.join(levels), os.path.basename(content)))
+            print('  on a RealityMod server its own bundle loader already loads the RealityMod pack, and RealityMod stops '
+                  'a server running a mod it does not allow: build with --no-content for one')
         elif os.path.exists(content):
             shutil.rmtree(content)
     finally:
@@ -278,6 +283,8 @@ def main():
     p.add_argument('-o', '--out', default='mods/rm-levelloader')
     p.add_argument('--name', default='rm-levelloader')
     p.add_argument('--version', help="default: the base's next-version.py (the patch after its latest release)")
+    p.add_argument('--no-content', action='store_true',
+                   help="no <out>-content mod for the projects' Bundle Manager content (a server that loads it another way)")
     p.set_defaults(fn=cmd_build)
 
     p = sub.add_parser('install', help='merge a built mod into <Server>/Admin/Mods')

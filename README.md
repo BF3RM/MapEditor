@@ -27,6 +27,11 @@ Alternatively, the mod can be installed manually by downloading the zip file att
 - Open cmd, cd to ``.../Server/Admin/Mods/MapEditor/WebUI`` and run `pnpm i`.
 - After all the dependencies are installed run ``pnpm build``.
 
+## Using it
+
+**[docs/user-guide.md](docs/user-guide.md)**: install, edit, the Bundle Manager, RealityMod maps in one click,
+save and export, building a level a server runs, and what to do when something goes wrong.
+
 ## Controls:
 
 A list of controls can be found in-game. To reveal it, navigate in the toolbar to File->Hotkeys
@@ -46,8 +51,9 @@ current VU builds during conversion; prefer the offline generator
 [NoHavokGen](https://github.com/BF3RM/NoHavokGen) over runtime conversion.
 
 ## Running saves for playing
-Export a project's save from `MapEditor` to a `.json`, then use
-[LevelLoaderGen](https://github.com/BF3RM/LevelLoaderGen) to generate the loader mod.
+Project Settings > Export shows the commands for the selected save: `tools/level.py export`, `build` (the
+level loader mod, with [LevelLoaderGen](https://github.com/BF3RM/LevelLoaderGen), plus the content mod when the
+project chose Bundle Manager content) and `install`. See [docs/user-guide.md](docs/user-guide.md) section 6.
 If the level used NoHavok, run that as well.
 
 ## Used libraries and tools

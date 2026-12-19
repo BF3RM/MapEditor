@@ -24,6 +24,10 @@
 					@focus="$event.target.select()"
 					v-model="projectData"
 				/>
+				<div class="build-label">
+					Build it into a level a server runs (in the MapEditor folder, where the server's mod.db is):
+				</div>
+				<textarea class="buildCommands" readonly @focus="$event.target.select()" :value="buildCommands" />
 			</div>
 			<div class="footer">
 				<button @click="CloseExportWindow" class="btn btn-lg btn-dark">Cancel</button>
@@ -162,6 +166,27 @@ export default defineComponent({
 				return project[this.selectedSaveIndex] || null;
 			}
 			return null;
+		},
+		/** The shell commands that turn the selected save into a level loader mod (docs/bake-pipeline.md): a game
+		 * client cannot write files, so the build runs where the server's mod.db is. */
+		buildCommands(): string {
+			const save = this.selectedSave;
+			if (!save) {
+				return '';
+			}
+			const quote = (v: string) => "'" + String(v).replace(/'/g, "'\\''") + "'";
+			const file = quote(save.mapName + '_' + save.projectName + '.json');
+			const manifest = save.bundleManifest || {};
+			const content =
+				(manifest.packs && manifest.packs.length) || (manifest.mounts && manifest.mounts.length)
+					? '# its Bundle Manager content builds into mods/rm-levelloader-content: enable it next to the loader\n'
+					: '';
+			return (
+				'tools/level.py export --id ' + save.id + ' --db <Server>/Admin/Mods/MapEditor/mod.db -o ' + file + '\n' +
+				'tools/level.py build ' + file + ' -o mods/rm-levelloader\n' +
+				'tools/level.py install mods/rm-levelloader <Server>/Admin/Mods\n' +
+				content
+			);
 		},
 		buttonsDisabled(): boolean {
 			return this.projectsArray.length === 0 || this.selectedProject === null || this.selectedSave == null;
@@ -365,6 +390,19 @@ export default defineComponent({
 	&.export-container {
 		.alert {
 			margin-bottom: 7px;
+		}
+	}
+
+	&.export-container {
+		.build-label {
+			margin: 7px 0 4px 0;
+			color: #dfe4ea;
+		}
+
+		.buildCommands {
+			flex: 0 0 auto;
+			height: 80px;
+			font-family: monospace;
 		}
 	}
 
