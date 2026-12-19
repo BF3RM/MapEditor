@@ -63,8 +63,12 @@
 ---Another level's OBJECTS crash it too, with no terrain of theirs loaded: VU client build 21097's
 ---TerrainEditing:ApplyHeightEdit dies inside the call (exit 5, a lua_gettop on a garbage state from
 ---vu-core.dll) on XP1_004 with MP_013's main bundle loaded as a terrain-free clone, and takes three
----edits at the same spot without it (a minimal mod, no MapEditor: 2026-12-18). So any bundle from
----another level's folder (ContentPacks reports it, original or clone) turns edits off the same way.
+---edits at the same spot without it (a minimal mod, no MapEditor: 2026-12-18). And so does content
+---from no level at all: one references-only bundle of vehicle blueprints (no terrain, no level folder)
+---on XP1_004 killed the client at its first edit in 2 of 3 runs (2026-12-19, VeniceUnleashed#945). So
+---ANY bundle a mod adds to the level's compartments (ContentPacks reports its own, original or clone;
+---OnLoadBundlesLast sees every other mod's) turns edits off the same way. The one exception is
+---MapEditor's own shell bundle (ShellPool), loaded on every level the terrain e2e has ever edited.
 ---
 ---Each realm keeps the LAYER: the strokes currently applied, in order, with the engine ids each
 ---one got here. Because dabs are additive, the order strokes are applied in does not change the
@@ -222,12 +226,12 @@ function TerrainEdits:HasForeignTerrain()
 	return #self.m_ForeignTerrains > 0
 end
 
----ContentPacks: this level's Game bundles include one from another level's folder (see the header).
+---This level's bundles include one a mod added: another level's, a clone, or any other (see the header).
 function TerrainEdits:OnForeignContent(p_Bundle)
 	if self.m_ForeignContent == nil then
 		self.m_ForeignContent = tostring(p_Bundle)
-		m_Logger:Warning("Level loads another level's objects (" .. self.m_ForeignContent .. "): terrain editing is off " ..
-			"on this level (VU's TerrainEditing crashes the client with them loaded)")
+		m_Logger:Warning("Level loads content a mod adds (" .. self.m_ForeignContent .. "): terrain editing is off " ..
+			"on this level (VU's TerrainEditing crashes the client with it loaded, VeniceUnleashed#945)")
 	end
 end
 
@@ -235,10 +239,16 @@ local function LevelFolder(p_Bundle)
 	return tostring(p_Bundle):lower():match('^levels/([^/]+)/')
 end
 
----The folders of the levels the engine itself asked bundles from in this call (the level's own).
+-- MapEditor's own bundle (ShellPool): on every level the terrain e2e has edited, so not foreign content.
+local s_ShellsOk, s_Shells = pcall(require, '__shared/ShellManifest')
+local OWN_BUNDLE = s_ShellsOk and type(s_Shells) == 'table' and type(s_Shells.bundle) == 'string' and s_Shells.bundle:lower() or nil
+
+---The bundles the engine itself asked for in this call (the level's own), and their level folders.
 function TerrainEdits:OnLoadBundlesFirst(p_Hook, p_Bundles, p_Compartment)
 	-- per level (reset in OnLevelLoadResources): the level loads its compartments in several calls
 	self.m_EngineFolders = self.m_EngineFolders or {}
+	-- per call: OnLoadBundlesLast of the same call compares against it
+	self.m_EngineBundles = {}
 	local s_Level = LevelFolder(self.m_LoadingLevel or SharedUtils:GetLevelName() or '')
 
 	if s_Level ~= nil then
@@ -247,6 +257,7 @@ function TerrainEdits:OnLoadBundlesFirst(p_Hook, p_Bundles, p_Compartment)
 
 	for _, l_Bundle in ipairs(p_Bundles) do
 		local s_Folder = LevelFolder(l_Bundle)
+		self.m_EngineBundles[tostring(l_Bundle):lower()] = true
 
 		if s_Folder ~= nil then
 			self.m_EngineFolders[s_Folder] = true
@@ -254,15 +265,20 @@ function TerrainEdits:OnLoadBundlesFirst(p_Hook, p_Bundles, p_Compartment)
 	end
 end
 
----The list as it is loaded: a bundle a mod added from a level folder the engine's own list does not
----use is another level's content.
+---The list as it is loaded, after every mod's hook: a bundle the engine did not ask for is content a mod added
+---(another level's, or none's: see the header), except MapEditor's own shells and the loading screens' UI.
 function TerrainEdits:OnLoadBundlesLast(p_Hook, p_Bundles, p_Compartment)
-	local s_Own = self.m_EngineFolders or {}
+	local s_Engine = self.m_EngineBundles or {}
+	self.m_EngineBundles = nil
+
+	if p_Compartment == ResourceCompartment.ResourceCompartment_Frontend then
+		return
+	end
 
 	for _, l_Bundle in ipairs(p_Bundles) do
-		local s_Folder = LevelFolder(l_Bundle)
+		local s_Name = tostring(l_Bundle):lower()
 
-		if s_Folder ~= nil and not s_Own[s_Folder] then
+		if not s_Engine[s_Name] and s_Name ~= OWN_BUNDLE then
 			self:OnForeignContent(l_Bundle)
 			break
 		end
@@ -373,8 +389,8 @@ function TerrainEdits:FrozenError()
 	end
 
 	if self.m_ForeignContent ~= nil then
-		return 'terrain edits are off on this level: it loads another level\'s objects (' .. self.m_ForeignContent ..
-			'), and VU\'s TerrainEditing crashes the client when they are loaded'
+		return 'terrain edits are off on this level: it loads content a mod adds (' .. self.m_ForeignContent ..
+			'), and VU\'s TerrainEditing crashes the client with it loaded (VeniceUnleashed#945)'
 	end
 
 	return FROZEN_ERROR

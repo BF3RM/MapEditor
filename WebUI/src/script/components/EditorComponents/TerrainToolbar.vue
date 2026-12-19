@@ -213,9 +213,9 @@ export default class TerrainToolbar extends Vue {
 		}
 		if (this.foreignContent) {
 			return (
-				"Terrain painting is off on this level: it loads another level's objects (" +
+				"Terrain painting is off on this level: it loads extra content (" +
 				this.foreignContent +
-				", from the extra bundles a RealityMod map mounts), and VU's terrain editing crashes the game client while they are loaded. Objects can still be edited."
+				", added by a content pack or another mod), and VU's terrain editing crashes the game client while any is loaded (VU issue #945). Objects can still be edited. Remove the extra bundles in the Bundle Manager to paint terrain."
 			);
 		}
 		if (this.serverFrozen) {

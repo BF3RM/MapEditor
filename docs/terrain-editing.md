@@ -167,11 +167,20 @@ The measurement used a minimal mod with no MapEditor (2026-12-18):
 A wine `+seh` trace puts the fault in VU's own code: a `lua_gettop` on a garbage `lua_State`, reached from
 `vu-core.dll` after a loop over corrupted records. It is reported to VU with that repro.
 
+It is not about other levels at all. On 2026-12-19 one references-only bundle of vehicle blueprints, from no
+level's folder and with no terrain, killed the client at its first edit on XP1_004 in 2 of 3 runs (posted on
+VeniceUnleashed#945). Any bundle a mod adds to the level counts; MapEditor's own shell bundle
+(`mapeditor/shellsb`) is the one exception, loaded on every level the terrain tests have edited.
+
 Until VU fixes it, MapEditor turns terrain editing off on such a level, the same way it does for another
 level's terrain:
-- `ContentPacks` reports the first bundle from another level's folder (`TerrainEdits:OnForeignContent`).
+- `TerrainEdits` hooks `ResourceManager:LoadBundles` twice: first (highest priority) to record what the
+  engine asked for, last (lowest) to see the list every mod's hook made of it. The first bundle that the
+  engine did not ask for, other than the shells and the loading screens' UI, turns editing off
+  (`TerrainEdits:OnForeignContent`). `ContentPacks` reports its own bundles the same way.
 - From then on neither realm makes a `TerrainEditing` call on that level.
-- The toolbar says why. Objects stay editable.
+- The toolbar says why. Objects stay editable. Removing the extra content in the Bundle Manager (or the mod
+  that adds it) makes terrain editable again on the next load.
 
 ## Testing
 
