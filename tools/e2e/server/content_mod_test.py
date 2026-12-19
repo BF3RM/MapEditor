@@ -49,9 +49,16 @@ GAMEMODE_MAP = {'XP1_002/ConquestLarge0': ['XP1_002/AdvanceAndSecureStd']}
 def main():
     work = tempfile.mkdtemp(prefix='content-mod-test-')
     try:
+        # The clone superbundle is built from a local game (tools/content_packs/build_refs.py, not committed):
+        # stand-ins with known bytes, which the mod must carry unchanged.
+        sb_root = os.path.join(work, 'me')
+        os.makedirs(os.path.join(sb_root, 'sb', 'Win32', 'mapeditor'))
+        for ext in ('sb', 'toc'):
+            with open(os.path.join(sb_root, 'sb', 'Win32', 'mapeditor', 'realitymod_refs.' + ext), 'w') as f:
+                f.write('stand-in ' + ext)
         out = os.path.join(work, 'a', 'rm-levelloader-content')
         print('build')
-        levels = content_mod.build(SAVES, out, 'rm-levelloader-content', '1.2.3', GAMEMODE_MAP)
+        levels = content_mod.build(SAVES, out, 'rm-levelloader-content', '1.2.3', GAMEMODE_MAP, sb_root)
         check('levels served', levels == ['mp_001/conquestlarge0', 'xp1_002/advanceandsecurestd', 'xp1_002/conquestlarge0'], levels)
         mod = json.load(open(os.path.join(out, 'mod.json')))
         check('mod.json names the clones\' superbundle', mod.get('Superbundles') == ['Win32/mapeditor/realitymod_refs'], mod.get('Superbundles'))
@@ -65,7 +72,7 @@ def main():
         check('editor-only pack files left out', not os.path.exists(os.path.join(out, 'ext/Shared/ContentPacks/RealityMod/Saves.lua')))
 
         again = os.path.join(work, 'b', 'rm-levelloader-content')
-        content_mod.build(SAVES, again, 'rm-levelloader-content', '1.2.3', GAMEMODE_MAP)
+        content_mod.build(SAVES, again, 'rm-levelloader-content', '1.2.3', GAMEMODE_MAP, sb_root)
         cmp = filecmp.dircmp(out, again)
 
         def same(c):

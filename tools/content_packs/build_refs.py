@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
-"""Build a content pack's references-only, terrain-free copies of the other levels' bundles it loads.
+"""Build a content pack's terrain-free copies of the other levels' bundles it loads.
 
 A content pack (ext/Shared/ContentPacks/<Pack>) loads bundles of OTHER levels for their objects (RealityMod's
 XP1_004 loads MP_013's and MP_012's main bundles for their vehicles and buildings). A level's main bundle also
-carries that level's terrain, so the running level streams extra terrains, and VU's terrain editing is unusable:
-a cancelled terrain load leaves a placeholder that the next edit walks into, killing the client
-(ext/Shared/Modules/TerrainEdits.lua).
+carries that level's terrain, so the running level would stream extra terrains (memory, and VU's terrain editing
+breaks: VeniceUnleashed#945).
 
-This tool clones every such bundle with Rime, takes its terrains out (remove_terrain), and writes the clones as
-REFERENCES ONLY (Rime build_sb ... refsonly): each entry is the sha1 of the game's own data, so the result
-holds no game bytes and resolves from the player's own install. The clones go into one superbundle the mod
-ships (sb/Win32/mapeditor/<pack>_refs), and <Pack>/Refs.lua tells ContentPacks which clone stands for
-which bundle. A bundle that carries no terrain keeps loading from its own level.
+This tool clones every such bundle with Rime, takes its terrains out (remove_terrain), and writes the clones
+into one cas superbundle (sb/Win32/mapeditor/<pack>_refs) in Rime's default cas mode: what the game's shared
+catalog (cas.cat) holds is written as a sha1 reference into the player's own install, and the rest (expansion
+pack content that lives only inside its own level superbundle) is embedded. The superbundle is therefore built
+on the machine that uses it, from that machine's game, and is never committed (.gitignore). <Pack>/Refs.lua
+tells ContentPacks which clone stands for which bundle; it holds names only and is committed.
 
-    tools/content_packs/build_refs.py --rime <RimeREPL.dll> --game "<Battlefield 3 folder>" [--pack RealityMod]
+    tools/content_packs/build_refs.py --rime <RimeREPL.dll|rime dir> --game "<Battlefield 3 folder>" [--pack RealityMod]
 
-Needs Rime with refsonly and remove_terrain (ModdersLink/Rime feature/cas-refs-only). Run it again after
-sync_realitymod.sh changes the pack, then add the superbundle to mod.json once (Refs.lua prints its name).
+tools/level.py build runs it for every pack a build uses (and skips it when the superbundle is current), and the
+editor needs it run once per pack before it starts. Needs Rime with remove_terrain (ModdersLink/Rime integration).
 """
 import argparse
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -49,108 +51,142 @@ def pack_bundles(pack_dir):
     return sorted(found)
 
 
-def rime(args, commands, log_path):
+def rime_command(rime, dotnet=None):
+    """argv prefix running RimeREPL: a RimeREPL.dll, a native RimeREPL, or a folder holding either."""
+    if os.path.isdir(rime):
+        for d in (rime, os.path.join(rime, "bin", "Release"), os.path.join(rime, "src", "bin", "Release")):
+            for n in ("RimeREPL.dll", "RimeREPL.exe", "RimeREPL"):
+                if os.path.isfile(os.path.join(d, n)):
+                    return rime_command(os.path.join(d, n), dotnet)
+        sys.exit("no RimeREPL in " + rime)
+    if rime.endswith(".dll"):
+        return [dotnet or os.environ.get("DOTNET") or shutil.which("dotnet")
+                or os.path.expanduser("~/.dotnet/dotnet"), rime]
+    return [rime]
+
+
+def run_rime(cmd, commands, log_path):
     with open(log_path, "w") as log:
-        cmd = [args.dotnet, args.rime] if args.rime.endswith(".dll") else [args.rime]
         r = subprocess.run(cmd + [commands], stdout=log, stderr=subprocess.STDOUT)
-    out = open(log_path, encoding="utf-8", errors="replace").read()
-    return r.returncode, out
+    return r.returncode, open(log_path, encoding="utf-8", errors="replace").read()
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--rime", required=True, help="RimeREPL.dll (run with --dotnet) or a native RimeREPL")
-    ap.add_argument("--game", required=True, help="Battlefield 3 install folder")
-    ap.add_argument("--pack", default="RealityMod")
-    ap.add_argument("--dotnet", default=os.environ.get("DOTNET", "dotnet"))
-    a = ap.parse_args()
+def names(pack):
+    tag = pack.lower() + "_refs"
+    return "Win32/mapeditor/" + tag, "mapeditor/" + tag, tag
 
-    pack_dir = os.path.join(ROOT, "ext", "Shared", "ContentPacks", a.pack)
-    tag = a.pack.lower() + "_refs"
-    sb_name, mount = "Win32/mapeditor/" + tag, "mapeditor/" + tag
+
+def clone_name(mount, b):
+    return "%s/%s" % (mount, b[len("levels/"):].replace("/", "_"))
+
+
+def stamp(pack, rime_cmd, game, bundles):
+    """What the superbundle was built from: the bundle list, the Rime build and the game's catalogs."""
+    h = hashlib.sha1()
+    h.update(json.dumps(bundles).encode())
+    for p in rime_cmd[-1:] + [os.path.join(game, "Data", "cas.cat"), os.path.join(game, "Data", "layout.toc")]:
+        st = os.stat(p) if os.path.exists(p) else None
+        h.update(("%s %s %s" % (os.path.basename(p), st and st.st_size, st and int(st.st_mtime))).encode())
+    return h.hexdigest()
+
+
+def build(pack, rime, game, dotnet=None, force=False, quiet=False):
+    """Build <pack>'s clone superbundle into ROOT/sb (and its Refs.lua) unless it is current.
+    Returns the superbundle's mount name, or None when the pack loads no other level's bundle."""
+    say = (lambda *a: None) if quiet else print
+    pack_dir = os.path.join(ROOT, "ext", "Shared", "ContentPacks", pack)
+    sb_name, mount, tag = names(pack)
     bundles = pack_bundles(pack_dir)
     if not bundles:
-        sys.exit("no level bundles in " + pack_dir)
-
-    def clone_name(b):
-        return "%s/%s" % (mount, b[len("levels/"):].replace("/", "_"))
+        return None
+    rime_cmd = rime_command(rime, dotnet)
+    dest = os.path.join(ROOT, "sb", "Win32", "mapeditor")
+    stamp_path = os.path.join(dest, tag + ".stamp")
+    key = stamp(pack, rime_cmd, game, bundles)
+    refs = os.path.join(pack_dir, "Refs.lua")
+    if (not force and os.path.isfile(refs) and all(os.path.isfile(os.path.join(dest, tag + e)) for e in (".sb", ".toc"))
+            and os.path.isfile(stamp_path) and open(stamp_path).read().strip() == key):
+        say("%s: sb/%s is current" % (pack, sb_name))
+        return mount
 
     work = tempfile.mkdtemp(prefix="build_refs_")
     try:
         # Pass 1: which of them carry a terrain (Rime says, per bundle).
         cmds = os.path.join(work, "probe.cmds")
         with open(cmds, "w") as f:
-            f.write('mount_game "%s" Frostbite2_0 true\n' % a.game)
-            f.write('build_sb %s Frostbite2_0 "%s" true refsonly\n' % (sb_name, os.path.join(work, "probe")))
+            f.write('mount_game "%s" Frostbite2_0 true\n' % game)
+            f.write('build_sb %s Frostbite2_0 "%s" true\n' % (sb_name, os.path.join(work, "probe")))
             for b in bundles:
-                f.write("build_bundle Win32/%s\nclone_bundle win32/%s 1\nremove_terrain\nexit\n" % (clone_name(b), b))
+                f.write("build_bundle Win32/%s\nclone_bundle win32/%s 1\nremove_terrain\nexit\n" % (clone_name(mount, b), b))
             f.write("exit\nexit\n")
-        code, out = rime(a, cmds, os.path.join(work, "probe.log"))
+        code, out = run_rime(rime_cmd, cmds, os.path.join(work, "probe.log"))
         counts = [int(m.group(1)) for m in re.finditer(r"remove_terrain: (\d+) terrain\(s\)", out)]
         if code != 0 or len(counts) != len(bundles):
             sys.exit("rime probe failed (exit %d, %d of %d bundles):\n%s" % (code, len(counts), len(bundles), out[-3000:]))
         with_terrain = [b for b, n in zip(bundles, counts) if n > 0]
-        print("%d level bundle(s) in the %s pack; %d carry a terrain" % (len(bundles), a.pack, len(with_terrain)))
+        say("%d level bundle(s) in the %s pack; %d carry a terrain" % (len(bundles), pack, len(with_terrain)))
 
-        # Pass 2: which of those can be written as references only. Expansion-pack levels keep much of their
-        # content inside their own superbundle rather than the game's shared catalogs, so there is no
-        # catalog entry to reference; such a bundle keeps loading (with its terrain) from its own level.
-        refable, skipped = [], []
-        for i, b in enumerate(with_terrain):
-            cmds = os.path.join(work, "try%d.cmds" % i)
-            with open(cmds, "w") as f:
-                f.write('mount_game "%s" Frostbite2_0 true\n' % a.game)
-                f.write('build_sb %s Frostbite2_0 "%s" true refsonly\n' % (sb_name, os.path.join(work, "try%d" % i)))
-                f.write("build_bundle Win32/%s\nclone_bundle win32/%s 1\nremove_terrain\nbuild\nbuild\nexit\n" % (clone_name(b), b))
-            code, out = rime(a, cmds, os.path.join(work, "try%d.log" % i))
-            if code == 0 and "Superbundle successfully built" in out:
-                refable.append(b)
-            else:
-                missing = len(re.findall(r"not in the game's cas\.cat", out))
-                skipped.append(b)
-                print("  %s: not references-only (%d game entries are in no shared catalog); it keeps loading from its "
-                      "own level, terrain included" % (b, missing))
-        with_terrain = refable
-
-        # Pass 3: the terrain-free references-only clones.
+        # Pass 2: the terrain-free clones, game content referenced where cas.cat holds it and embedded otherwise.
         out_dir = os.path.join(work, "out")
         cmds = os.path.join(work, "build.cmds")
         with open(cmds, "w") as f:
-            f.write('mount_game "%s" Frostbite2_0 true\n' % a.game)
-            f.write('build_sb %s Frostbite2_0 "%s" true refsonly\n' % (sb_name, out_dir))
+            f.write('mount_game "%s" Frostbite2_0 true\n' % game)
+            f.write('build_sb %s Frostbite2_0 "%s" true\n' % (sb_name, out_dir))
             for b in with_terrain:
-                f.write("build_bundle Win32/%s\nclone_bundle win32/%s 1\nremove_terrain\nbuild\n" % (clone_name(b), b))
+                f.write("build_bundle Win32/%s\nclone_bundle win32/%s 1\nremove_terrain\nbuild\n" % (clone_name(mount, b), b))
             f.write("build\nexit\n")
-        code, out = rime(a, cmds, os.path.join(work, "build.log"))
+        code, out = run_rime(rime_cmd, cmds, os.path.join(work, "build.log"))
         if code != 0 or "Superbundle successfully built" not in out:
             sys.exit("rime build failed (exit %d):\n%s" % (code, out[-3000:]))
-        for line in out.splitlines():
-            if line.startswith("refs-only:") or (line.startswith("remove_terrain:") and "terrain(s)" not in line):
-                print("  " + line)
-
-        dest = os.path.join(ROOT, "sb", "Win32", "mapeditor")
+        built = os.path.join(out_dir, "Win32", "mapeditor")
+        produced = sorted(os.listdir(built))
+        if tag + ".sb" not in produced or tag + ".toc" not in produced:
+            sys.exit("rime wrote no %s.sb/.toc in %s (%s)" % (tag, built, produced))
+        extra = [n for n in produced if not n.startswith(tag + ".")]
+        if extra:
+            sys.exit("rime wrote files besides the superbundle, which the mod would not ship: %s" % extra)
         os.makedirs(dest, exist_ok=True)
         for ext in (".sb", ".toc"):
-            src = os.path.join(out_dir, "Win32", "mapeditor", tag + ext)
-            if not os.path.exists(src):
-                sys.exit("rime wrote no %s" % src)
-            shutil.copyfile(src, os.path.join(dest, tag + ext))
+            shutil.copyfile(os.path.join(built, tag + ext), os.path.join(dest, tag + ext))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
-    refs = os.path.join(pack_dir, "Refs.lua")
     with open(refs, "w", newline="\n") as f:
         f.write("-- Generated by tools/content_packs/build_refs.py: do not edit.\n")
-        f.write("-- The level bundles this pack loads that carry a terrain, each with its terrain-free references-only\n")
-        f.write("-- clone in the mod's superbundle (no game bytes: every entry resolves from the player's own game).\n")
+        f.write("-- The level bundles this pack loads that carry a terrain, each with its terrain-free clone in the\n")
+        f.write("-- superbundle build_refs.py builds from the local game (sb/%s, not committed).\n" % sb_name)
         f.write("return {\n\tsuperBundle = '%s',\n\tbundles = {\n" % mount)
         for b in with_terrain:
-            f.write("\t\t['%s'] = '%s',\n" % (b, clone_name(b)))
+            f.write("\t\t['%s'] = '%s',\n" % (b, clone_name(mount, b)))
         f.write("\t}\n}\n")
-    size = os.path.getsize(os.path.join(ROOT, "sb", "Win32", "mapeditor", tag + ".sb"))
-    print("wrote sb/%s.sb (%.1f MB) and %s" % (sb_name, size / 1e6, os.path.relpath(refs, ROOT)))
+    with open(stamp_path, "w") as f:
+        f.write(key + "\n")
+    size = os.path.getsize(os.path.join(dest, tag + ".sb"))
+    say("wrote sb/%s.sb (%.1f MB, %d clone(s)) and %s" % (sb_name, size / 1e6, len(with_terrain), os.path.relpath(refs, ROOT)))
     if sb_name not in open(os.path.join(ROOT, "mod.json"), encoding="utf-8").read():
-        print("add \"%s\" to mod.json's superbundles" % sb_name)
+        say("add \"%s\" to mod.json's superbundles" % sb_name)
+    return mount
+
+
+def default_game():
+    for p in (os.environ.get("BF3_GAME"), os.path.expanduser("~/.local/share/Steam/steamapps/common/Battlefield 3")):
+        if p and os.path.isfile(os.path.join(p, "Data", "cas.cat")):
+            return p
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rime", required=True, help="RimeREPL.dll (run with --dotnet), a native RimeREPL, or its folder")
+    ap.add_argument("--game", default=default_game(), help="Battlefield 3 install folder (default: $BF3_GAME, Steam's)")
+    ap.add_argument("--pack", default="RealityMod")
+    ap.add_argument("--dotnet", default=None)
+    ap.add_argument("--force", action="store_true", help="rebuild even when the superbundle is current")
+    a = ap.parse_args()
+    if not a.game:
+        sys.exit("--game: no Battlefield 3 install found")
+    if build(a.pack, a.rime, a.game, a.dotnet, a.force) is None:
+        sys.exit("no level bundles in the %s pack" % a.pack)
 
 
 if __name__ == "__main__":

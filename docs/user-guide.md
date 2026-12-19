@@ -9,6 +9,10 @@ entry or command that does it. Deeper documents are linked where a step has more
 - `vumm install mapeditor@preview` in the server's `Admin` folder, or unpack a release zip into
   `Admin/Mods/MapEditor` and add `mapeditor` to `ModList.txt`.
 - In `Admin/Startup.txt`: `vu.DisablePreRound true`. With a pre-round the round restarts on join.
+- For the RealityMod content pack (section 3): build its terrain-free clones of other levels' bundles from your
+  own game once, in the MapEditor folder: `tools/content_packs/build_refs.py --rime <RimeREPL.dll> --game
+  "<Battlefield 3 folder>"`. They are partly game content, so no release ships them. `tools/level.py build`
+  builds them itself.
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
 
 ## 2. Edit
@@ -64,7 +68,8 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
 - `build` bakes the project into the level loader mod (`rm-levelloader`) with LevelLoaderGen, and prints a
   drop report: anything it could not bake fails the build instead of going missing.
 - When the project chose Bundle Manager content, `build` also writes `mods/rm-levelloader-content`, and
-  `install` installs it. Add both to `ModList.txt`. The level then loads with its content on a server that
+  `install` installs it. Add both to `ModList.txt`. A content pack's clones are built from the game on this
+  machine (`--game`, default `$BF3_GAME` or Steam's Battlefield 3) with the generator's Rime. The level then loads with its content on a server that
   has neither MapEditor nor any other bundle loader.
 - **RealityMod servers:** pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from
   the team's saves, and `--no-content`: RealityMod's own bundle loader already loads the RealityMod pack, and
