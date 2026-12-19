@@ -4,9 +4,10 @@
     python3 tools/e2e/server/content_mod_test.py        (LUA: a Lua 5.4 interpreter, default lua5.4)
 
 No game and no Rime: the closure build is Rime's, so this checks everything around it. The roots a save places
-(objects and EBX overrides, not the override partitions themselves), the bundle planned per save (every mode it is
-served in, gamemode_map.json's too, built against the level's main bundle alone: the sub-world that places from it
-never sees a game-mode bundle), the Rime probe and build commands (shader slice ahead of the roots, the mesh
+(objects and EBX overrides, not the override partitions themselves), the bundles planned per save (the save's own
+mode, whose custom level the loader may nest under one of its game-mode sub-worlds, and the modes gamemode_map.json
+adds, built against the main bundle alone), the choice of that game-mode sub-world from the probe's duplicates, the
+Rime probe and build commands (shader slice ahead of the roots, the mesh
 variation database after them), the reading of a Rime log and of check_built_textures' duplicate report, the mod
 written from stand-in superbundle files (twice, byte for byte the same), that two saves claiming one level and mode
 are refused, and that a bundle carrying nothing is left out. Then runs content_mod_test.lua against the written mod
@@ -95,14 +96,21 @@ def main():
         print('plan')
         bundles = content_mod.plan(SAVES, 'xp1-002-b', GAMEMODE_MAP, ['Levels/RM/Core'])
         got = [(b['bundle'], b['keys']) for b in bundles]
-        check('one bundle per save, for every mode it is served in', got == [
-            ('mapeditor/xp1_002_b/xp1_002', ['xp1_002/conquestlarge0', 'xp1_002/advanceandsecurestd']),
+        check('the save\'s own mode, the modes gamemode_map adds, a save in one mode', got == [
+            ('mapeditor/xp1_002_b/xp1_002_conquestlarge0', ['xp1_002/conquestlarge0']),
+            ('mapeditor/xp1_002_b/xp1_002', ['xp1_002/advanceandsecurestd']),
             ('mapeditor/xp1_002_b/mp_003', ['mp_003/conquestlarge0'])], got)
-        check('built against the main bundle, globals and shared: never a game-mode bundle or another level',
-              bundles[0]['deps'] == list(content_mod.GLOBAL_BUNDLES) + ['win32/levels/rm/core', 'win32/levels/xp1_002/xp1_002'],
-              bundles[0]['deps'])
-        check('loads in the sub-world call unless asked', bundles[0]['load'] == 'sub-world'
-              and content_mod.plan(SAVES, 'x', None, (), 'main')[0]['load'] == 'main')
+        base = list(content_mod.GLOBAL_BUNDLES) + ['win32/levels/rm/core', 'win32/levels/xp1_002/xp1_002']
+        check('built against the main bundle, globals and shared until a game-mode sub-world is chosen',
+              bundles[0]['deps'] == base and bundles[1]['deps'] == base, bundles[0]['deps'])
+        check('only the save\'s own mode may nest, under the game-mode bundles it loads',
+              bundles[0]['candidates'] == ['win32/levels/xp1_002/cq_l'] and bundles[1]['candidates'] == []
+              and bundles[2]['candidates'] == [], [b['candidates'] for b in bundles])
+        main_plan = content_mod.plan(SAVES, 'xp1-002-b', GAMEMODE_MAP, ['Levels/RM/Core'], 'main')
+        check('loads in the sub-world call unless asked; in the main call, one bundle per save and no nesting',
+              bundles[0]['load'] == 'sub-world' and [(b['load'], b['keys'], b['candidates']) for b in main_plan] == [
+                  ('main', ['xp1_002/conquestlarge0', 'xp1_002/advanceandsecurestd'], []), ('main', ['mp_003/conquestlarge0'], [])],
+              main_plan)
         try:
             content_mod.plan(SAVES, 'x', None, (), 'conquest')
             check('an unknown load position: refused', False)
@@ -121,7 +129,7 @@ def main():
         bundles[0].update(slice='mapeditor/xp1_002_b/xp1_002/shaderdb', slice_file='/w/slice_0.txt', mvdb=[A])
         cmds = content_mod.rime_commands(bundles, '/game', '/out', 'Win32/mapeditor/xp1_002_b')
         check('Rime: one bundle each, terrain excluded, roots by guid, non-strict',
-              cmds.count('build_bundle Win32/mapeditor/xp1_002_b/') == 2 and cmds.count('exclude_terrain') == 2
+              cmds.count('build_bundle Win32/mapeditor/xp1_002_b/') == 3 and cmds.count('exclude_terrain') == 3
               and 'reference_existing_partition %s 1 false' % A in cmds and cmds.rstrip().endswith('build\nexit'), cmds)
         first = cmds.index('reference_existing_partition %s' % A)
         check('the slice ahead of the roots, the database over the roots it adds after them',
@@ -133,13 +141,37 @@ def main():
         check('added roots with where they came from', reports[0]['added'] == {
             A: ('levels/mp_013/props/crate', 'win32/levels/mp_013/mp_013 / win32/levels/mp_013/mp_013')}, reports[0]['added'])
         check('an unresolved root', reports[0]['unresolved_roots'] == [B], reports[0]['unresolved_roots'])
-        check('a root the level carries', reports[1]['covered'] == [A] and reports[1]['partitions'] == 0, reports[1])
+        check('a root the level carries', reports[2]['covered'] == [A] and reports[2]['partitions'] == 0, reports[2])
+
+        print('game-mode sub-world')
+        choice_log = ('3 partition(s) carried that the level\'s own bundles carry too.\n'
+                      '  Win32/mapeditor/xp1_002_b/xp1_002_conquestlarge0: 2\n'
+                      '    DUP levels/mp_013/props/crate (ObjectBlueprint) also in Win32/levels/xp1_002/cq_l\n'
+                      '    DUP levels/mp_013/props/crate_mesh (RigidMeshAsset) also in Win32/levels/xp1_002/cq_l, Win32/levels/xp1_002/rush\n'
+                      '  Win32/mapeditor/xp1_002_b/xp1_002: 1\n'
+                      '    DUP levels/mp_013/props/crate (ObjectBlueprint) also in Win32/levels/xp1_002/cq_l\n')
+        real = content_mod.run_rime
+        content_mod.run_rime = lambda *a, **k: (0, choice_log, '/w/choose.log')
+        try:
+            content_mod.choose_parents(bundles, reports, 'rime', '/game', '/probe.sb', work)
+        finally:
+            content_mod.run_rime = real
+        check('nested under the game-mode bundle holding most of the placed roots, and built against it',
+              bundles[0]['parent'] == 'win32/levels/xp1_002/cq_l' and bundles[0]['deps'][-1] == 'win32/levels/xp1_002/cq_l'
+              and bundles[0]['choice'] == {'win32/levels/xp1_002/cq_l': (1, 2)}, bundles[0])
+        check('its roots that bundle carries leave the mesh variation database', bundles[0]['covered_by_parent'] == [A],
+              bundles[0]['covered_by_parent'])
+        check('a mode gamemode_map adds stays in the level, against the main bundle',
+              bundles[1]['parent'] is None and bundles[1]['deps'] == base, bundles[1])
+        check('the level loader is told', content_mod.parents(list(zip(bundles, reports))) == {
+            'XP1_002/ConquestLarge0': 'levels/xp1_002/cq_l'}, content_mod.parents(list(zip(bundles, reports))))
         check('terrain left out, content tallies', reports[0]['terrains'] and reports[0]['content']['chunk']['inline_bytes'] == 500000)
         reports[0]['duplicates'] = [('levels/mp_013/props/crate', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l'),
                                     ('vehicles/lav25/lav25_ad_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp1_002/cq_l'),
                                     ('architecture/me_house01/me_house01_garage_destruction', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l')]
         lines = content_mod.summary(list(zip(bundles, reports)))
-        check('a summary line per bundle', len([l for l in lines if l.startswith('mapeditor/')]) == 2, lines)
+        check('a summary line per bundle', len([l for l in lines if l.startswith('mapeditor/')]) == 3, lines)
+        check('where it nests', any('custom level nested under levels/xp1_002/cq_l' in l for l in lines), lines)
         check('duplicates counted, the breakable ones named',
               any('3 partition(s) the level\'s own bundles carry too, 1 of them breakable' in l for l in lines)
               and any('me_house01_garage_destruction (ObjectBlueprint; also in win32/levels/xp1_002/cq_l)' in l for l in lines)
@@ -162,8 +194,10 @@ def main():
         check('levels served (a bundle carrying nothing is left out)',
               levels == ['xp1_002/advanceandsecurestd', 'xp1_002/conquestlarge0'], levels)
         table = open(os.path.join(out, 'ext/Shared/Content/Levels.lua')).read()
-        check('Levels.lua: after the main bundle alone, in the sub-world call',
-              table.count('["after"] = {\n\t\t\t\t"levels/xp1_002/xp1_002",\n\t\t\t},') == 2
+        check('Levels.lua: the own mode after the main bundle and its parent, the others after the main bundle alone',
+              table.count('["after"] = {\n\t\t\t\t"levels/xp1_002/xp1_002",\n\t\t\t\t"levels/xp1_002/cq_l",\n\t\t\t},') == 1
+              and table.count('["after"] = {\n\t\t\t\t"levels/xp1_002/xp1_002",\n\t\t\t},') == 1
+              and table.count('["parent"] = "levels/xp1_002/cq_l"') == 1
               and table.count('["load"] = "sub-world"') == 2, table)
         mod = json.load(open(os.path.join(out, 'mod.json')))
         check('mod.json names the closure superbundle', mod.get('Superbundles') == ['Win32/mapeditor/xp1_002_b'], mod.get('Superbundles'))
@@ -183,7 +217,7 @@ def main():
 
         empty = os.path.join(work, 'c', 'x-content')
         check('nothing placed from other levels: nothing written',
-              content_mod.write(bundles[1:], reports[1:], files, empty, 'x-content', '1') == [] and not os.path.exists(empty))
+              content_mod.write(bundles[2:], reports[2:], files, empty, 'x-content', '1') == [] and not os.path.exists(empty))
 
         print('fold')
         loader = os.path.join(work, 'loader')
@@ -205,7 +239,8 @@ def main():
             check('a Lua 5.4 interpreter (LUA=...)', False)
         else:
             main = os.path.join(work, 'm', 'xp1-002-b-content')
-            content_mod.write([dict(b, load='main') for b in bundles], reports, files, main, 'xp1-002-b-content', '1.2.3')
+            main_reports = [reports[0], reports[2]]
+            content_mod.write(main_plan, main_reports, files, main, 'xp1-002-b-content', '1.2.3')
             for mod, load in ((out, 'sub-world'), (main, 'main')):
                 r = subprocess.run(lua.split() + [os.path.join(HERE, 'content_mod_test.lua'), mod, load])
                 check('content_mod_test.lua (%s)' % load, r.returncode == 0, 'exit %d' % r.returncode)

@@ -42,10 +42,11 @@ def run(argv, **kw):
         sys.exit(rc)
 
 
-# The LevelLoaderGen commit this MapEditor's builds were verified in-engine with (level-e2e: MP_001 + the RealityMod
-# pack, and RealityMod's XP3_Desert, with neither MapEditor nor another bundle loader on the server). It pins the
-# Rime that builds the content packs' hybrid clones. LEVELLOADERGEN_REF=master builds with the generator's latest.
-LLG_VERIFIED = 'c2a735a069f19b5ba3abf8c7a771c32a0952f43b'
+# The LevelLoaderGen commit MapEditor builds with: feature/rime-integration (verified in-engine at c2a735a with
+# level-e2e: MP_001 + the RealityMod pack, and RealityMod's XP3_Desert, with neither MapEditor nor another bundle
+# loader on the server) plus in/subworld_parents.json, which nests a custom level under the game-mode sub-world its
+# placed content was built against (tools/content_mod.py). It pins the Rime that builds the content packs' clones. LEVELLOADERGEN_REF=master builds with the generator's latest.
+LLG_VERIFIED = 'ebd53d9fb500dabbb766ff5d8b34dec332a02d8b'
 
 
 # The Rime that builds what a map places from other levels (tools/content_mod.py): partition closures rooted at
@@ -147,8 +148,9 @@ def cmd_build(a):
             for name in sorted(os.listdir(os.path.join(base_in, 'map_saves'))):
                 if name.endswith('.json'):
                     shutil.copy(os.path.join(base_in, 'map_saves', name), saves)
-            if os.path.isfile(os.path.join(base_in, 'gamemode_map.json')):
-                shutil.copy(os.path.join(base_in, 'gamemode_map.json'), os.path.join(work, 'in'))
+            for extra in ('gamemode_map.json', 'subworld_parents.json'):
+                if os.path.isfile(os.path.join(base_in, extra)):
+                    shutil.copy(os.path.join(base_in, extra), os.path.join(work, 'in'))
         if a.gamemode_map:
             # the modes LevelLoaderGen serves each save in, and so the modes its content must load in
             shutil.copy(a.gamemode_map, os.path.join(work, 'in', 'gamemode_map.json'))
@@ -173,22 +175,13 @@ def cmd_build(a):
             nv = os.path.join(a.base or '', 'next-version.py')
             version = subprocess.run([sys.executable, nv], cwd=a.base, capture_output=True, text=True,
                                      check=True).stdout.strip() if a.base and os.path.isfile(nv) else '0.0.1'
-        run([sys.executable, os.path.join(llg, 'generate.py'), '-i', 'in', '-o', os.path.join(work, 'mods'),
-             '--rimepath', rime, a.name, version], cwd=work)
-        run([sys.executable, os.path.join(llg, 'report.py'), '-i', 'in', '-m', os.path.join('mods', a.name),
-             '--intermediate', 'intermediate'], cwd=work)
-        if os.path.exists(out):
-            shutil.rmtree(out)
-        shutil.copytree(os.path.join(work, 'mods', a.name), out)
-        print('built %s (%d level save(s)); install: tools/level.py install %s <Server>/Admin/Mods'
-              % (out, len(os.listdir(saves)), out))
-
         # What the saves place from other levels, built from this machine's game into the mod: one Rime partition
         # closure bundle per save (tools/content_mod.py), so the built levels load with neither MapEditor nor
         # another bundle loader installed.
         import content_mod
         all_saves = [] if a.no_content else [(n, load(os.path.join(saves, n))) for n in sorted(os.listdir(saves))]
         content = content_out(out)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
         gm_path = os.path.join(work, 'in', 'gamemode_map.json')
         gamemode_map = load(gm_path) if os.path.isfile(gm_path) else None
         levels = []
@@ -203,6 +196,26 @@ def cmd_build(a):
                                                 log_path=out + '-content.log', load=a.content_load)
             for line in content_mod.summary(results):
                 print(line)
+            # The level loader nests each custom level under the game-mode sub-world its closure was built
+            # against (LevelLoaderGen in/subworld_parents.json), so the closure need not copy that bundle. Every
+            # save's closure was just built, so this replaces whatever the base said.
+            parents_path = os.path.join(work, 'in', 'subworld_parents.json')
+            nested = content_mod.parents(results)
+            if nested:
+                with open(parents_path, 'w', encoding='utf-8') as f:
+                    json.dump(nested, f, indent=1, sort_keys=True)
+            elif os.path.exists(parents_path):
+                os.remove(parents_path)
+        run([sys.executable, os.path.join(llg, 'generate.py'), '-i', 'in', '-o', os.path.join(work, 'mods'),
+             '--rimepath', rime, a.name, version], cwd=work)
+        run([sys.executable, os.path.join(llg, 'report.py'), '-i', 'in', '-m', os.path.join('mods', a.name),
+             '--intermediate', 'intermediate'], cwd=work)
+        if os.path.exists(out):
+            shutil.rmtree(out)
+        shutil.copytree(os.path.join(work, 'mods', a.name), out)
+        print('built %s (%d level save(s)); install: tools/level.py install %s <Server>/Admin/Mods'
+              % (out, len(os.listdir(saves)), out))
+
         if levels and a.separate_content:
             print('built %s: what %s place from other levels (installed with the loader; add %s to ModList.txt)'
                   % (content, ', '.join(levels), os.path.basename(content)))

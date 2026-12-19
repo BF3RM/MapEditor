@@ -78,8 +78,9 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
 - `build` (LevelLoaderGen at the commit the builds were verified with; `LEVELLOADERGEN_REF` overrides) bakes the project into the level loader mod (`rm-levelloader`) with LevelLoaderGen, and prints a
   drop report: anything it could not bake fails the build instead of going missing.
 - What the project places from other levels (whatever the Bundle Manager loaded while you edited) goes into the
-  same mod, and only that: one bundle per save holding the placed partitions the level's main bundle does not
-  carry, with everything they reference, its own shader slice and mesh variation database, terrains left out (`--separate-content` writes it as a second mod
+  same mod, and only that: per save, a bundle holding the placed partitions the level does not carry where its
+  custom level loads (the main bundle, and in the save's own mode the game-mode bundle the custom level is nested
+  under), with everything they reference, its own shader slice and mesh variation database, terrains left out (`--separate-content` writes it as a second mod
   `<out>-content` instead). It is built from the game on this machine (`--game`, default `$BF3_GAME` or Steam's
   Battlefield 3) with a pinned Rime (`--rime` or `$RIME_CONTENT` for another). What the game's catalog holds is a
   reference into the player's own install; the expansions' content is copied in. `build` prints per bundle what

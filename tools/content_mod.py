@@ -22,15 +22,19 @@ slice and its own mesh variation database:
 
 Where it loads decides what it may leave out. Each sub-world (every game-mode bundle, and the level loader's
 CustomLevels/<level>/<mode>, which places the save's objects) loads into a compartment of its own, a child of the
-main bundle's, and a partition resolves its references only up its compartment's parent chain. So the closure
-must load where the sub-world sees it, in the main bundle's compartment or the sub-world's own, and it can only
-leave out what the main bundle carries: the game-mode bundles are siblings the sub-world never sees.
+compartment of the sub-world that references it, and a partition resolves its references only up that parent
+chain. The closure loads in the CustomLevels call, so it sees what the custom level sees: the main bundle, and,
+in the save's own mode, the game-mode bundle the level loader nests the custom level under (LevelLoaderGen
+in/subworld_parents.json, which `build` writes from parents()). That bundle is the one of the save mode's game-mode
+bundles (its requiredBundles) that holds most of the placed roots a probe built against the main bundle had to
+copy. Sibling game-mode bundles stay invisible.
 
 What the closure leaves out:
-  - whatever the level's main bundle carries. What a placed object needs from a game-mode bundle (wrecks, mostly)
-    it carries itself, a byte-identical copy of the game's; check_built_textures lists each such partition, and
-    the build summary names the breakable/destruction ones. Loaded in the sub-world's own call (the default),
-    those copies sit in a compartment only the sub-world reads, never next to the game-mode bundle's own;
+  - whatever the level's main bundle carries, and in the save's own mode whatever its nesting game-mode bundle
+    carries. A mode gamemode_map.json adds gets a second bundle, built against the main bundle and nested in the
+    level itself, since such a mode may not load the save mode's bundles. What a placed object needs from a sibling
+    game-mode bundle it carries, a byte-identical copy of the game's; check_built_textures lists each such
+    partition, and the build summary names the breakable/destruction blueprints among them;
   - the game's always-loaded bundles (GLOBAL_BUNDLES) and any `shared` bundles the caller names (the hook for a
     shared gameplay pack, RMBundles, loaded by another mod);
   - every terrain (Rime `exclude_terrain`): another level's objects, never its terrain (memory, and VU's terrain
@@ -125,6 +129,13 @@ def level_bundle(header):
     return 'win32/levels/%s/%s' % (level, level)
 
 
+def mode_bundles(header):
+    """The level's game-mode bundles the save's own mode loads (the editor recorded them in requiredBundles)."""
+    level = str(header['mapName']).split('/')[-1].lower()
+    return sorted({'win32/' + b.lower() for b in header.get('requiredBundles') or {}
+                   if b.lower().startswith('levels/%s/' % level)} - {level_bundle(header)})
+
+
 def slug(text):
     return re.sub(r'[^a-z0-9]+', '_', text.lower()).strip('_')
 
@@ -154,17 +165,27 @@ def plan(saves, mod_name, gamemode_map=None, shared=(), load='sub-world'):
             if key in claimed:
                 raise SystemExit('error: %s and %s are both loaded as %s' % (claimed[key], path, key))
             claimed[key] = path
-        # Built against the level's MAIN bundle only. Every sub-world (each game-mode bundle, and the level
-        # loader's CustomLevels/<level>/<mode>) loads into a compartment of its own whose parent is the main
-        # bundle's, and a partition resolves its references only up that parent chain. The sub-world that
-        # places from the closure never sees a game-mode bundle's partitions, so whatever a placed object needs
-        # from one, the closure carries (check_built_textures lists each such duplicate; the copies are the game's
-        # own bytes). A closure loaded in a game-mode bundle's call is invisible to the sub-world: XP3_Shield
-        # resolved 4042 of 7620 placements that way.
+        # Every sub-world (each game-mode bundle, and the level loader's CustomLevels/<level>/<mode>) loads into a
+        # compartment of its own, a child of the compartment of the sub-world that references it, and a partition
+        # resolves its references only up that parent chain. The closure loads in the CustomLevels call, so it
+        # sees what the custom level sees: the main bundle, and, when the level loader nests the custom level
+        # under one of the save mode's game-mode sub-worlds (`parent`, chosen in closures()), that game-mode
+        # bundle too. Sibling game-mode bundles stay invisible: what a placed object needs from one, the closure
+        # carries (check_built_textures lists each such duplicate). Only the save's own mode is known to load its
+        # game-mode bundles; the modes gamemode_map.json adds get a second bundle, built against the main bundle
+        # and nested in the level itself.
         main = level_bundle(header)
-        bundles.append({'bundle': '%s/%s' % (mount, keys[0].split('/')[0]), 'keys': keys,
-                        'deps': list(GLOBAL_BUNDLES) + shared + [main], 'roots': roots(save),
-                        'save': os.path.basename(path), 'load': load})
+        base = list(GLOBAL_BUNDLES) + shared + [main]
+        level = keys[0].split('/')[0]
+        modes = mode_bundles(header) if load == 'sub-world' else []
+        common = {'roots': roots(save), 'save': os.path.basename(path), 'load': load,
+                  'header_key': '%s/%s' % (str(header['mapName']).split('/')[-1], header['gameModeName'])}
+        if modes and len(keys) > 1:
+            bundles.append(dict(common, bundle='%s/%s_%s' % (mount, level, slug(keys[0].split('/')[1])),
+                                keys=keys[:1], deps=list(base), candidates=modes))
+            bundles.append(dict(common, bundle='%s/%s' % (mount, level), keys=keys[1:], deps=list(base), candidates=[]))
+        else:
+            bundles.append(dict(common, bundle='%s/%s' % (mount, level), keys=keys, deps=list(base), candidates=modes))
     return bundles
 
 
@@ -307,7 +328,7 @@ def slices(bundles, reports, probe_dir, work):
     other database holds) and its database's roots (the roots it adds). Fails on a shader no database holds."""
     uncovered = []
     for i, (b, r) in enumerate(zip(bundles, reports)):
-        b['mvdb'] = [root for root in b['roots'] if root in r['added']]
+        b['mvdb'] = [root for root in b['roots'] if root in r['added'] and root not in (b.get('covered_by_parent') or ())]
         path = os.path.join(probe_dir, 'shaders_%d.json' % i)
         missing = json.load(open(path))['missing'] if os.path.isfile(path) else []
         wanted = sorted({m['shader'] for m in missing if m['databases']})
@@ -373,6 +394,35 @@ def parse_duplicates(text):
     return dups
 
 
+def choose_parents(bundles, probe, rime, game, sb, work):
+    """The game-mode sub-world each bundle's custom level is nested under (b['parent'], also a dependency): of the
+    save mode's game-mode bundles, the one carrying most of the placed roots the probe (built against the main
+    bundle alone) had to copy, then most of the partitions; none when it copied nothing a game-mode bundle carries.
+    The roots that bundle carries leave the bundle's mesh variation database (b['covered_by_parent'])."""
+    code, text, log_path = run_rime(rime, 'mount_game "%s" Frostbite2_0 true\nselect_game 1\ncheck_built_textures "%s" 0 "%s" "%s"\nexit\n'
+                                    % (game, sb, ','.join(sorted({d for b in bundles for d in b['deps']})), ','.join(sorted({'win32/levels/%s/' % b['keys'][0].split('/')[0] for b in bundles}))),
+                                    work, 'choose')
+    if 'partition(s) carried that the level' not in text:
+        raise SystemExit('error: Rime listed no duplicates to choose the game-mode sub-world from (log %s)' % log_path)
+    dups = parse_duplicates(text)
+    for b, r in zip(bundles, probe):
+        b['parent'], b['covered_by_parent'] = None, []
+        if not b['candidates']:
+            continue
+        mine = dups.get(('win32/' + b['bundle']).lower(), [])
+        names = {n.lower(): g for g, (n, _) in r['added'].items()}
+        score = {}
+        for c in b['candidates']:
+            held = [p.lower() for p, _, where in mine if c in [w.strip().lower() for w in where.split(',')]]
+            score[c] = (len([p for p in held if p in names]), len(held), held)
+        best = max(b['candidates'], key=lambda c: score[c][:2])
+        b['choice'] = {c: score[c][:2] for c in b['candidates']}
+        if score[best][1]:
+            b['parent'] = best
+            b['deps'].append(best)
+            b['covered_by_parent'] = sorted(names[p] for p in score[best][2] if p in names)
+
+
 def closures(bundles, rime, game, sb_name, log_path=None):
     """Build the closure bundles into one superbundle with Rime: a probe (closures, mesh variation databases over
     every root, shader coverage against the level's own databases), then the build (each bundle's shader slice
@@ -386,7 +436,10 @@ def closures(bundles, rime, game, sb_name, log_path=None):
     if code != 0 or 'Superbundle successfully built' not in text:
         raise SystemExit('error: the Rime probe failed (exit %d, log %s):\n%s' % (code, plog, text[-3000:]))
     check_complete(text, plog)
-    slices(bundles, parse_log(text, bundles), probe_dir, work)
+    probe = parse_log(text, bundles)
+    if any(b['candidates'] for b in bundles):
+        choose_parents(bundles, probe, rime, game, os.path.join(work, 'probe-out', *sb_name.split('/')) + '.sb', work)
+    slices(bundles, probe, probe_dir, work)
 
     out_dir = os.path.join(work, 'out')
     code, text, log_path = run_rime(rime, rime_commands(bundles, game, out_dir, sb_name), work, 'closure', log_path)
@@ -438,7 +491,9 @@ def write(bundles, reports, files, out, name, version):
     def own(b):
         prefix = 'win32/levels/%s/' % b['keys'][0].split('/')[0]
         return [d[len('win32/'):] for d in b['deps'] if d.startswith(prefix)]
-    levels = {k: {'bundle': b['bundle'], 'after': own(b), 'load': b.get('load', LOADS[0])} for b, _ in kept for k in b['keys']}
+    levels = {k: dict({'bundle': b['bundle'], 'after': own(b), 'load': b.get('load', LOADS[0])},
+                      **({'parent': b['parent'][len('win32/'):]} if b.get('parent') else {}))
+              for b, _ in kept for k in b['keys']}
     _write(os.path.join(shared, 'Content', 'Levels.lua'),
            header + '-- The bundle each level and game mode loads: what its save places from other levels, with its\n'
            '-- closure (tools/content_mod.py), after the level\'s own bundles it was built against (`after`), in the\n'
@@ -477,6 +532,12 @@ def build(saves, out, name, version, rime, game, gamemode_map=None, shared=(), l
     return levels, list(zip(bundles, reports))
 
 
+def parents(results):
+    """For the level loader (LevelLoaderGen in/subworld_parents.json): "<Level>/<GameMode>" of each save -> the
+    game-mode sub-world its custom level is nested under, for the bundles that carry something and chose one."""
+    return {b['header_key']: b['parent'][len('win32/'):] for b, r in results if b.get('parent') and r['partitions'] > 0}
+
+
 def summary(results):
     """Lines describing what each closure bundle carries and what it could not resolve."""
     lines = []
@@ -502,6 +563,11 @@ def summary(results):
                      % (r.get('slice', (0, 0))[0], r.get('slice', (0, 0))[1], r.get('mvdb_entries', 0), len(b.get('mvdb') or [])))
         for item in r['terrains']:
             lines.append('  terrain left out: %s' % item)
+        if b.get('candidates'):
+            choice = ', '.join('%s %d root(s)/%d partition(s)' % (c[len('win32/'):], n, m)
+                               for c, (n, m) in sorted((b.get('choice') or {}).items()))
+            lines.append('  custom level nested under %s (what the main-bundle probe copied from each: %s)'
+                         % (b['parent'][len('win32/'):] if b.get('parent') else 'the level itself', choice or 'nothing'))
         if 'duplicates' in r:
             dups = r['duplicates']
             named = sorted((p, k, w) for p, k, w in dups if breakable(p, k))

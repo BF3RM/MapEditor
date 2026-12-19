@@ -116,7 +116,10 @@ end
 
 local GAME = ResourceCompartment.ResourceCompartment_Game
 
-local BUNDLE = 'mapeditor/xp1_002_b/xp1_002'
+-- sub-world: the save's own mode has its own bundle (built against CQ_L too, the custom level nested under it),
+-- the modes gamemode_map adds another; main: one bundle for every mode
+local OWN = LOAD == 'main' and 'mapeditor/xp1_002_b/xp1_002' or 'mapeditor/xp1_002_b/xp1_002_conquestlarge0'
+local OTHER = 'mapeditor/xp1_002_b/xp1_002'
 local SUB = 'CustomLevels/XP1_002/ConquestLarge0'
 local DYN = ResourceCompartment.ResourceCompartment_Dynamic_Begin_
 
@@ -138,8 +141,9 @@ local function LoadAll(p_Level, p_Mode, p_Modes)
 	return s_Calls
 end
 
-for _, l_Case in ipairs({ { 'ConquestLarge0', { 'Levels/XP1_002/CQ_L' }, 'the save\'s own mode' },
-		{ 'AdvanceAndSecureStd', {}, 'gamemode_map serves the ConquestLarge0 save here' } }) do
+for _, l_Case in ipairs({ { 'ConquestLarge0', { 'Levels/XP1_002/CQ_L' }, 'the save\'s own mode', OWN },
+		{ 'AdvanceAndSecureStd', {}, 'gamemode_map serves the ConquestLarge0 save here', OTHER } }) do
+	local BUNDLE = l_Case[4]
 	Say('XP1_002 ' .. l_Case[1] .. ' (' .. l_Case[3] .. '), load ' .. LOAD)
 	local s_Calls = LoadAll('XP1_002', l_Case[1], l_Case[2])
 	Check('hook installed', s_Hooks['ResourceManager:LoadBundles'] ~= nil)
@@ -158,6 +162,9 @@ for _, l_Case in ipairs({ { 'ConquestLarge0', { 'Levels/XP1_002/CQ_L' }, 'the sa
 			table.concat(s_Calls[l_Index] or {}, ','))
 	end
 	Check('every call logged as the engine made it', Diagnosed({ SUB }), table.concat(s_Printed, ' | '))
+	local s_Warned = false
+	for _, l_Line in ipairs(s_Printed) do s_Warned = s_Warned or l_Line:find('WARNING', 1, true) ~= nil end
+	Check('no warning: what it was built against had loaded', not s_Warned, table.concat(s_Printed, ' | '))
 	Check('nothing added to a call of another kind', LoadBundles({ 'UI/Flow/Bundle/LoadingBundleMp' }, ResourceCompartment.ResourceCompartment_Frontend) == nil)
 	Fire('Level:Destroy')
 end
@@ -167,7 +174,7 @@ Check('the superbundle is mounted once per session', #s_EverMounted == 1 and s_E
 -- ---- another loader got there first ---------------------------------------------------------------
 Say('XP1_002 ConquestLarge0 with the bundle already in the list')
 s_Level, s_Mode = 'Levels/XP1_002/XP1_002', 'ConquestLarge0'
-local s_List = LoadBundles({ 'Levels/XP1_002/XP1_002', BUNDLE, SUB }, GAME)
+local s_List = LoadBundles({ 'Levels/XP1_002/XP1_002', 'Levels/XP1_002/CQ_L', OWN, SUB }, GAME)
 Check('not added twice', s_List == nil, table.concat(s_List or {}, ','))
 Fire('Level:Destroy')
 

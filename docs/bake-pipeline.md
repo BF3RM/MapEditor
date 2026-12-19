@@ -24,14 +24,16 @@ and each step is one command.
 placeable while editing). The level loader references each placed blueprint by its partition, so whatever the
 level does not load itself must come along. `build` folds exactly that into the mod it writes, so a built map is
 one mod (`content_mod.fold`; `--separate-content` keeps it as a second mod `mods/rm-levelloader-content`). What it
-is (`tools/content_mod.py`): per save, one bundle built with Rime as a partition closure. The roots are the
-partition of every placed blueprint and every partition an EBX override references. It is built against the
-level's main bundle (`add_dependency_bundle`: that, the game's always-loaded bundles and `--shared-bundles`), never
-its game-mode bundles: every sub-world, each game-mode bundle and the level loader's `CustomLevels/<level>/<mode>`
-that places the save's objects, loads into a compartment of its own under the main bundle's, and a partition
-resolves references only up its own compartment's parent chain, so the sub-world never sees a game-mode bundle.
-What a placed object needs from one (wrecks, mostly) the closure carries itself. One bundle per save then serves
-every mode `gamemode_map.json` serves it in. Terrains are left out (`exclude_terrain`); Rime writes each root's
+is (`tools/content_mod.py`): per save, a bundle built with Rime as a partition closure. The roots are the
+partition of every placed blueprint and every partition an EBX override references. Every sub-world (each
+game-mode bundle, and the level loader's `CustomLevels/<level>/<mode>` that places the save's objects) loads into a
+compartment of its own under the compartment of whatever references it, and a partition resolves references only
+up its own compartment's parent chain. In the save's own mode the level loader nests the custom level under one of
+the mode's game-mode sub-worlds (LevelLoaderGen `in/subworld_parents.json`, written by `build`): the one holding
+most of the placed roots a probe built against the main bundle had to copy. That bundle's closure is built against
+it as well as the main bundle (`add_dependency_bundle`, with the game's always-loaded bundles and
+`--shared-bundles`); a mode `gamemode_map.json` adds gets a second bundle, against the main bundle alone, nested in
+the level. Sibling game-mode bundles stay invisible to the custom level. What a placed object needs from a sibling the closure carries itself. Terrains are left out (`exclude_terrain`); Rime writes each root's
 partitions dependencies first. Each bundle gets its own shader slice ahead of its roots (the shaders it draws that
 the level's own shader databases lack, from `shader_coverage` over a probe build; a shader no database holds fails
 the build; never a whole foreign database, which would override the level's own) and its own mesh variation
