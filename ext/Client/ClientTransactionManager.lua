@@ -354,7 +354,8 @@ function ClientTransactionManager:OnServerCommandsSkipped(p_Count)
 	end
 
 	self.m_Syncing.currentCommandNum = self.m_Syncing.currentCommandNum + p_Count
-	self.m_SyncSkippedCount = self.m_SyncSkippedCount + p_Count
+	-- Counts arrive over NetEvents as floats (449.0); keep an integer so the message reads "449".
+	self.m_SyncSkippedCount = self.m_SyncSkippedCount + math.floor(tonumber(p_Count) or 0)
 	self:UpdateSyncingProgress()
 end
 
