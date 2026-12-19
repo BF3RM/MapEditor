@@ -127,6 +127,21 @@ def roots(save):
     return sorted(found - own - {ZERO_GUID})
 
 
+def scales(save):
+    """{blueprint partition guid: (its name, the scales it is placed at other than 1)}: every placed object's world
+    scale (a prefab's children carry the prefab's), to 3 decimals."""
+    out = {}
+    for obj in save.get('data') or []:
+        ref = obj.get('blueprintCtrRef') or {}
+        g, t = ref.get('partitionGuid'), obj.get('transform') or {}
+        if not isinstance(g, str) or not g or not isinstance(t.get('left'), dict):
+            continue
+        scale = round(sum(float(v) ** 2 for v in t['left'].values()) ** 0.5, 3)
+        if abs(scale - 1) > 1e-3:
+            out.setdefault(g.lower(), (str(ref.get('name') or '').lower(), set()))[1].add(scale)
+    return out
+
+
 def level_bundle(header):
     """The level's main bundle: what every game mode of it loads."""
     level = str(header['mapName']).split('/')[-1].lower()
@@ -182,7 +197,7 @@ def plan(saves, mod_name, gamemode_map=None, shared=(), load='sub-world'):
         base = list(GLOBAL_BUNDLES) + shared + [main]
         level = keys[0].split('/')[0]
         modes = mode_bundles(header) if load == 'sub-world' else []
-        common = {'roots': roots(save), 'save': os.path.basename(path), 'load': load,
+        common = {'roots': roots(save), 'scales': scales(save), 'save': os.path.basename(path), 'load': load,
                   'header_key': '%s/%s' % (str(header['mapName']).split('/')[-1], header['gameModeName'])}
         if modes and len(keys) > 1:
             bundles.append(dict(common, bundle='%s/%s_%s' % (mount, level, slug(keys[0].split('/')[1])),
@@ -214,6 +229,8 @@ def rime_commands(bundles, game, out_dir, sb_name, probe_dir=None):
             lines.append('build_shader_slice %s "@%s"' % (b['slice'], b['slice_file']))
         # strict=false: an unresolved root is reported by the build, not a stop halfway through the list
         lines += ['reference_existing_partition %s 1 false' % r for r in b['roots']]
+        # the scaled physics the level lacks for the roots it carries (scaled_physics); the build only
+        lines += ['add_existing_resource %s 1' % r for r in (b.get('scaled_physics') or []) if probe_dir is None]
         # The renderer looks every drawn mesh up in the loaded mesh variation databases; a mesh the level never
         # shipped has no entry and the client null-derefs once it is in view. One database per bundle, with every
         # root: a root's placements decide the variation its meshes are looked up with.
@@ -533,6 +550,67 @@ def choose_parents(bundles, probe, rime, game, sb, work):
             b['covered_by_parent'] = sorted(names[p] for p in score[best][3] if p in names)
 
 
+def havok_scales(partition):
+    """[(resource name, scale)] of a dumped partition's HavokAssets: a physics entity's ScaledAssets, one per scale
+    the blueprint ships physics for."""
+    out = []
+    for inst in (partition.get('Instances') or {}).values():
+        if isinstance(inst, dict) and inst.get('$type') == 'HavokAsset' and inst.get('Name'):
+            out.append((str(inst['Name']).lower(), float(inst.get('Scale') or 1.0)))
+    return out
+
+
+def scaled_physics(bundles, probe, rime, game, work):
+    """The physics a placement's scale selects that the level does not ship (b['scaled_physics']).
+
+    A blueprint with physics ships one HavokAsset per scale it is drawn at, and an object placed at exactly one of
+    those scales uses that one. A level ships only the scales it places: XP5_002 carries FlatbedTrailer_01's 1.0 and
+    1.5 physics and not its 1.25, so two trailers a save places at 1.25 stop the server while it loads (vu.com exit
+    5, no dump), though the trailer's partition is the level's and the closure rightly skips it. For each root the
+    bundle's dependencies already carry and the save places scaled, the matching assets' resources not in one of
+    those dependencies are carried as resources: the partition itself stays the level's."""
+    todo = {}
+    for b, r in zip(bundles, probe):
+        covered = set(r['covered'])
+        for g, (name, placed) in (b.get('scales') or {}).items():
+            if g in covered and name:
+                todo.setdefault(name, set()).update(placed)
+    for b in bundles:
+        b['scaled_physics'] = []
+    if not todo:
+        return
+    dumps = {n: os.path.join(work, 'scaled_%d.json' % i) for i, n in enumerate(sorted(todo))}
+    lines = ['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1']
+    lines += ['dump_partition_json %s "%s"' % (n, p) for n, p in dumps.items()]
+    run_rime(rime, '\n'.join(lines + ['exit']) + '\n', work, 'scaled', keep_going=True)
+    wanted = {}
+    for n, p in dumps.items():
+        if not os.path.isfile(p):
+            continue
+        for res, scale in havok_scales(json.load(open(p, encoding='utf-8'))):
+            if abs(scale - 1) > 1e-3 and any(abs(scale - s) <= 1e-3 for s in todo[n]):
+                wanted.setdefault(res, set()).add(n)
+    if not wanted:
+        return
+    lines = ['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1'] + ['where_is ' + r for r in sorted(wanted)]
+    _, text, _ = run_rime(rime, '\n'.join(lines + ['exit']) + '\n', work, 'scaled_where', keep_going=True)
+    # where_is rows: kind, superbundle, bundle, the name it answers (tab separated)
+    where = {}
+    for line in text.splitlines():
+        cols = line.rstrip('\r').split('\t')
+        if len(cols) == 4 and cols[0] == 'resource':
+            where.setdefault(cols[3].strip().lower(), set()).add(cols[1].strip().lower())
+    for b, r in zip(bundles, probe):
+        deps = {d.lower() for d in b['deps']}
+        names = {b['scales'][g][0] for g in r['covered'] if g in (b.get('scales') or {})}
+        for res, owners in sorted(wanted.items()):
+            if owners & names and not (where.get(res, set()) & deps):
+                if where.get(res):
+                    b['scaled_physics'].append(res)
+                else:
+                    r.setdefault('unresolved', []).append('resource %s (scaled physics of %s)' % (res, ', '.join(sorted(owners))))
+
+
 def closures(bundles, rime, game, sb_name, log_path=None):
     """Build the closure bundles into one superbundle with Rime: a probe (closures, mesh variation databases over
     every root, shader coverage against the level's own databases), then the build (each bundle's shader slice
@@ -549,6 +627,7 @@ def closures(bundles, rime, game, sb_name, log_path=None):
     probe = parse_log(text, bundles)
     if any(b['candidates'] for b in bundles):
         choose_parents(bundles, probe, rime, game, os.path.join(work, 'probe-out', *sb_name.split('/')) + '.sb', work)
+    scaled_physics(bundles, probe, rime, game, work)
     slices(bundles, probe, probe_dir, work)
 
     out_dir = os.path.join(work, 'out')
@@ -584,7 +663,7 @@ def write(bundles, reports, files, out, name, version):
     """Write the content mod: the closure superbundle, the per-level table and the hook. Returns the level keys
     it serves ([] and nothing written when no bundle carries anything)."""
     sb_name, mount = names(name)
-    kept = [(b, r) for b, r in zip(bundles, reports) if r['partitions'] > 0]
+    kept = [(b, r) for b, r in zip(bundles, reports) if r['partitions'] > 0 or b.get('scaled_physics')]
     if not kept:
         return []
     if os.path.exists(out):
@@ -664,6 +743,8 @@ def summary(results):
                                   len(r['covered']), len(r['unresolved_roots']), r['partitions'], r['resources'],
                                   r['chunks'], inline / 1e6, chunk.get('inline_bytes', 0) / 1e6, refs / 1e6,
                                   chunk.get('ref_bytes', 0) / 1e6))
+        if b.get('scaled_physics'):
+            lines.append('  scaled physics the level lacks for objects placed at that scale: ' + ', '.join(b['scaled_physics']))
         for root in r['unresolved_roots']:
             lines.append('  WARNING: placed partition %s is in no mounted superbundle; the objects using it cannot load'
                          % root)

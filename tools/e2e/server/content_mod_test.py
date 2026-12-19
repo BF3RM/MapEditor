@@ -221,6 +221,48 @@ def main():
               content_mod.parents(list(zip(bundles, empty))) == {
                   'XP1_002/ConquestLarge0': ['levels/xp1_002/conquest', 'levels/xp1_002/cq_l']},
               content_mod.parents(list(zip(bundles, empty))))
+        # scaled physics: XP5_002 ships FlatbedTrailer_01's 1.0 and 1.5 physics, not its 1.25
+        T = 'dddddddd-0000-0000-0000-00000000000d'
+        def placed(guid, scale):
+            return {'guid': 'x', 'blueprintCtrRef': {'typeName': 'ObjectBlueprint', 'partitionGuid': guid.upper(),
+                                                      'name': 'Objects/FlatbedTrailer_01/FlatbedTrailer_01'},
+                    'transform': {'left': {'x': scale, 'y': 0, 'z': 0}, 'up': {'x': 0, 'y': scale, 'z': 0},
+                                  'forward': {'x': 0, 'y': 0, 'z': scale}, 'trans': {'x': 0, 'y': 0, 'z': 0}}}
+        sc = content_mod.scales({'data': [placed(T, 1.25), placed(T, 1.5), placed(T, 1.0), placed(T, 1.2501)]})
+        check('the scales each partition is placed at, 1 left out', sc == {T: ('objects/flatbedtrailer_01/flatbedtrailer_01', {1.25, 1.5})}, sc)
+        trailer = {'Instances': {'a': {'$type': 'HavokAsset', 'Name': 'Objects/FlatbedTrailer_01/FlatbedTrailer_01_Physics_0_Win32', 'Scale': 1.0},
+                                 'b': {'$type': 'HavokAsset', 'Name': 'Objects/FlatbedTrailer_01/FlatbedTrailer_01_Physics_1_Win32', 'Scale': 1.25},
+                                 'c': {'$type': 'HavokAsset', 'Name': 'Objects/FlatbedTrailer_01/FlatbedTrailer_01_Physics_2_Win32', 'Scale': 1.5}}}
+        # Rime's where_is rows from a command file (no command echo): kind, superbundle, bundle, name
+        where_log = ('resource\twin32/levels/mp_017/mp_017\twin32/levels/mp_017/mp_017\t'
+                     'objects/flatbedtrailer_01/flatbedtrailer_01_physics_1_win32\n'
+                     'resource\twin32/levels/xp5_002/xp5_002\tWin32/levels/xp5_002/xp5_002\t'
+                     'objects/flatbedtrailer_01/flatbedtrailer_01_physics_2_win32\n')
+        asked = []
+        def fake_scaled(rime, commands, work_dir, tag, log_path=None, keep_going=False):
+            asked.append(commands)
+            for m in re.finditer(r'^dump_partition_json (\S+) "([^"]+)"', commands, re.M):
+                if m.group(1) == 'objects/flatbedtrailer_01/flatbedtrailer_01':
+                    with open(m.group(2), 'w') as f:
+                        json.dump(trailer, f)
+            return 0, where_log if 'where_is' in commands else '', '/w/%s.log' % tag
+        sb = [{'scales': sc, 'deps': ['win32/levels/xp5_002/xp5_002'], 'roots': [T]},
+              {'scales': sc, 'deps': ['win32/levels/xp5_002/xp5_002'], 'roots': [T]}]
+        sp = [{'covered': [T], 'unresolved': []}, {'covered': [], 'unresolved': []}]
+        content_mod.run_rime = fake_scaled
+        try:
+            content_mod.scaled_physics(sb, sp, 'rime', '/game', work)
+        finally:
+            content_mod.run_rime = real
+        check('the scaled physics the level lacks is carried for a root the level carries: 1.25, not the 1.5 it ships',
+              sb[0]['scaled_physics'] == ['objects/flatbedtrailer_01/flatbedtrailer_01_physics_1_win32'], sb[0])
+        check('a root the closure adds brings its own physics', sb[1]['scaled_physics'] == [], sb[1])
+        cmds = content_mod.rime_commands([dict(bundles[0], scaled_physics=sb[0]['scaled_physics'])], '/game', '/o', 'mapeditor/x')
+        check('the build adds it as a resource, after the roots',
+              'add_existing_resource objects/flatbedtrailer_01/flatbedtrailer_01_physics_1_win32 1' in cmds
+              and cmds.index('add_existing_resource') > cmds.index('reference_existing_partition'), cmds)
+        check('the probe does not', 'add_existing_resource' not in content_mod.rime_commands(
+            [dict(bundles[0], scaled_physics=sb[0]['scaled_physics'])], '/game', '/o', 'mapeditor/x', '/probe'))
         check('terrain left out, content tallies', reports[0]['terrains'] and reports[0]['content']['chunk']['inline_bytes'] == 500000)
         reports[0]['duplicates'] = [('levels/mp_013/props/crate', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l'),
                                     ('vehicles/lav25/lav25_ad_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp1_002/cq_l'),
