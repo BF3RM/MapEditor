@@ -10,6 +10,8 @@
                                                                   CI uses (Rime from pinned source, drop report), and
                                                                   OUT-content: the levels' Bundle Manager content
     tools/level.py install <MOD> <Server/Admin/Mods>              merge into a server, mod.json kept right
+    tools/level.py ship    <project>|--id N --server <Server>     all of the above in one: export, build, install,
+                                                                  and enable both mods in ModList.txt
 
 The production path is the same file going the other way round: put it in RMLevelLoaderGen's
 in/map_saves (replacing that map's save), open a pull request, and CI there builds the mod with the same
@@ -17,7 +19,7 @@ generator and attaches it to the run as an artifact a tester installs with `inst
 docs/bake-pipeline.md, "The pipeline in one page".
 
 Settings (environment): BF3_GAME (the game the content packs' clones are built from), LEVELLOADERGEN (a LevelLoaderGen checkout; default: one cloned into
-~/.cache/mapeditor at LEVELLOADERGEN_REF, default master), MAPEDITOR_DB (default for --db).
+~/.cache/mapeditor at LEVELLOADERGEN_REF, default the commit builds were verified with), MAPEDITOR_DB (default for --db).
 """
 import argparse
 import json
@@ -39,6 +41,12 @@ def run(argv, **kw):
         sys.exit(rc)
 
 
+# The LevelLoaderGen commit this MapEditor's builds were verified in-engine with (level-e2e: MP_001 + the RealityMod
+# pack, and RealityMod's XP3_Desert, with neither MapEditor nor another bundle loader on the server). It pins the
+# Rime that builds the content packs' hybrid clones. LEVELLOADERGEN_REF=master builds with the generator's latest.
+LLG_VERIFIED = 'c2a735a069f19b5ba3abf8c7a771c32a0952f43b'
+
+
 def default_db():
     return os.environ.get('MAPEDITOR_DB') or os.path.join(ME, 'mod.db')
 
@@ -50,7 +58,7 @@ def generator():
         if not os.path.isfile(os.path.join(path, 'generate.py')):
             sys.exit('error: LEVELLOADERGEN=%s is not a LevelLoaderGen checkout' % path)
         return os.path.abspath(path)
-    ref = os.environ.get('LEVELLOADERGEN_REF', 'master')
+    ref = os.environ.get('LEVELLOADERGEN_REF', LLG_VERIFIED)
     path = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor', 'LevelLoaderGen')
     if not os.path.isdir(os.path.join(path, '.git')):
         run(['git', 'clone', '-q', LLG_REPO, path])
@@ -183,6 +191,49 @@ def cmd_install(a):
         print('installed %s; enable it in ModList.txt with the loader' % content_mod.install(content, a.mods))
 
 
+def enable(modlist, names):
+    """Add each mod to <Server>/Admin/ModList.txt unless it is listed (case-insensitive): a built level whose
+    content mod is installed but not listed loads without its content, which looks like a build fault."""
+    lines = open(modlist, encoding='utf-8').read().splitlines() if os.path.isfile(modlist) else []
+    have = {l.strip().lower() for l in lines}
+    new = [n for n in names if n.lower() not in have]
+    if new:
+        with open(modlist, 'w', encoding='utf-8') as f:
+            f.write('\n'.join([l for l in lines] + new) + '\n')
+    return new
+
+
+def cmd_ship(a):
+    """export + build + install + enable: a MapEditor save to a level the server runs, in one command."""
+    admin = os.path.join(a.server, 'Admin') if os.path.isdir(os.path.join(a.server, 'Admin')) else a.server
+    mods = os.path.join(admin, 'Mods')
+    if not os.path.isdir(mods):
+        sys.exit('error: %s has no Admin/Mods: give the server folder' % a.server)
+    a.db = a.db or os.path.join(mods, 'MapEditor', 'mod.db')
+    if not os.path.isfile(a.db):
+        sys.exit('error: no MapEditor mod.db at %s (--db)' % a.db)
+    work = os.path.abspath(a.work)
+    os.makedirs(work, exist_ok=True)
+    a.out = None
+    cwd = os.getcwd()
+    os.chdir(work)   # the export names its file <map>_<project>.json here
+    try:
+        before = set(os.listdir(work))
+        cmd_export(a)
+        made = sorted(set(os.listdir(work)) - before) or sorted(n for n in os.listdir(work) if n.endswith('.json'))
+    finally:
+        os.chdir(cwd)
+    save = os.path.join(work, [n for n in made if n.endswith('.json')][-1])
+    b = argparse.Namespace(saves=[save], base=a.base, out=os.path.join(work, 'mods', a.name), name=a.name,
+                           version=a.version, no_content=a.no_content, game=a.game, rime=a.rime)
+    cmd_build(b)
+    cmd_install(argparse.Namespace(mod=b.out, mods=mods))
+    names = [a.name] + ([os.path.basename(content_out(b.out))] if os.path.isdir(content_out(b.out)) else [])
+    added = enable(os.path.join(admin, 'ModList.txt'), names)
+    print('shipped %s: %s %s ModList.txt; restart the server (or load the level) to run it'
+          % (os.path.basename(save), ', '.join(names), 'added to' if added else 'already in'))
+
+
 # What makes two project files the same project: the sections, each keyed so that order does not matter
 # where the editor does not care about it (objects, partitions), and numbers equal to within what a
 # JSON round trip through the game's Lua can change.
@@ -306,6 +357,20 @@ def main():
     p.add_argument('mod')
     p.add_argument('mods')
     p.set_defaults(fn=cmd_install)
+
+    p = sub.add_parser('ship', help='export + build + install + enable in ModList.txt, in one command')
+    p.add_argument('project', nargs='?', help='project name (the newest save of it)')
+    p.add_argument('--id', type=int, help='or the project id (Project Settings)')
+    p.add_argument('--server', required=True, help='the VU server folder (the one with Admin/)')
+    p.add_argument('--db', help='default: <Server>/Admin/Mods/MapEditor/mod.db')
+    p.add_argument('--work', default='build', help='where the project file and built mods are kept (default ./build)')
+    p.add_argument('--base', help="RMLevelLoaderGen checkout: every other map's save from there")
+    p.add_argument('--name', default='rm-levelloader')
+    p.add_argument('--version')
+    p.add_argument('--no-content', action='store_true', help='as build --no-content (a RealityMod server)')
+    p.add_argument('--game')
+    p.add_argument('--rime')
+    p.set_defaults(fn=cmd_ship)
 
     p = sub.add_parser('diff', help='are two project files the same project')
     p.add_argument('a')
