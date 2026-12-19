@@ -11,8 +11,8 @@ entry or command that does it. Deeper documents are linked where a step has more
 - In `Admin/Startup.txt`: `vu.DisablePreRound true`. With a pre-round the round restarts on join.
 - For the RealityMod content pack (section 3): build its terrain-free clones of other levels' bundles from your
   own game once, in the MapEditor folder: `tools/content_packs/build_refs.py --rime <RimeREPL.dll> --game
-  "<Battlefield 3 folder>"`. They are partly game content, so no release ships them. `tools/level.py build`
-  builds them itself.
+  "<Battlefield 3 folder>"`. They are partly game content, so no release ships them. The editor loads them;
+  a built map does not (section 6).
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
 
 ## 2. Edit
@@ -77,10 +77,16 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
 
 - `build` (LevelLoaderGen at the commit the builds were verified with; `LEVELLOADERGEN_REF` overrides) bakes the project into the level loader mod (`rm-levelloader`) with LevelLoaderGen, and prints a
   drop report: anything it could not bake fails the build instead of going missing.
-- When the project chose Bundle Manager content, `build` folds it into the same mod (`--separate-content`
-  writes it as a second mod `<out>-content` instead). A content pack's clones are built from the game on this
-  machine (`--game`, default `$BF3_GAME` or Steam's Battlefield 3) with the generator's Rime. The level then loads with its content on a server that
-  has neither MapEditor nor any other bundle loader.
+- What the project places from other levels (whatever the Bundle Manager loaded while you edited) goes into the
+  same mod, and only that: one bundle per level and mode holding the placed partitions the level does not load
+  itself, with everything they reference, terrains left out (`--separate-content` writes it as a second mod
+  `<out>-content` instead). It is built from the game on this machine (`--game`, default `$BF3_GAME` or Steam's
+  Battlefield 3) with a pinned Rime (`--rime` or `$RIME_CONTENT` for another). What the game's catalog holds is a
+  reference into the player's own install; the expansions' content is copied in. `build` prints per bundle what
+  it carries and every placed blueprint it could not find. The level then loads on a server that has neither
+  MapEditor nor any other bundle loader. `--gamemode-map` gives the modes a save is also served in (default:
+  the base's `gamemode_map.json`); `--shared-bundles` names bundles another mod loads with every level
+  (RMBundles), whose content no map then carries.
 - **RealityMod servers:** pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from
   the team's saves, and `--no-content`: RealityMod's own bundle loader already loads the RealityMod pack, and
   RealityMod stops a server that runs a mod it does not allow. For production, the project file goes to

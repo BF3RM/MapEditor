@@ -20,17 +20,24 @@ and each step is one command.
 | build | `tools/level.py build FILE --base <RMLevelLoaderGen> [-o mods/rm-levelloader]` | LevelLoaderGen, the generator CI uses, with Rime built from the commit it pins; the file replaces that map's save in the base, every other level comes from the base. Prints the drop report: anything the save holds that the build cannot express fails the build |
 | install | `tools/level.py install mods/rm-levelloader <Server>/Admin/Mods` | merges into an installed loader, keeps the other levels and a correct `mod.json`. A mod with its content folded in replaces the installed copy instead, and refuses when that copy carries other levels |
 
-**Extra content.** A project that chose content in the Bundle Manager (a content pack, mounts) carries it as
-`header.bundleManifest`. `build` folds that content into the level loader mod it writes, so a built map is one
-mod (`content_mod.fold`; `--separate-content` keeps it as a second mod `mods/rm-levelloader-content`, which is
-what the content is (`tools/content_mod.py`):
-MapEditor's content-pack runtime, the packs the levels use, their terrain-free clones of other levels' bundles
-(`tools/content_packs/build_refs.py`, built from the local game with the build's Rime: `--game`/`$BF3_GAME`), and a
-table of which level and game mode loads what (each save's own mode and every mode `gamemode_map.json` serves
-it in). The built levels then load their content with neither
-MapEditor nor another bundle loader installed. Two saves that load different content for the same level and
-mode fail the build. `level-e2e --realitymod none --base none --project FILE` checks it in game on a vanilla
-server.
+**Placed content.** A project places blueprints of other levels (the Bundle Manager's packs and mounts make them
+placeable while editing). The level loader references each placed blueprint by its partition, so whatever the
+level does not load itself must come along. `build` folds exactly that into the mod it writes, so a built map is
+one mod (`content_mod.fold`; `--separate-content` keeps it as a second mod `mods/rm-levelloader-content`). What it
+is (`tools/content_mod.py`): per save, one bundle built with Rime as a partition closure. The roots are the
+partition of every placed blueprint and every partition an EBX override references; whatever the level's own
+bundles carry is left out (`add_dependency_bundle`: the main bundle, the game's always-loaded bundles, and in the
+save's own mode its game-mode bundles; a mode `gamemode_map.json` also serves the save in gets a second bundle
+with the main bundle alone, because it loads none of the save mode's bundles); terrains are left out
+(`exclude_terrain`); Rime writes each root's partitions dependencies first. The superbundle is cas: what the
+game's `cas.cat` holds is a sha1 reference into the player's install, the rest (expansion content that lives only
+inside its level superbundle) is embedded, so it is built on the machine that uses it (`--game`/`$BF3_GAME`)
+with a pinned Rime (`RIME_CONTENT` in `tools/level.py`). A table maps each level and mode to its bundle, and a
+LoadBundles hook adds it after the level's own bundles. `build` prints per bundle the roots added, already the
+level's and unresolved, and the bytes inline and referenced. The content packs and their clones are the
+editor's and are not shipped. Two saves loaded as the same level and mode fail the build. `--shared-bundles`
+names bundles another mod loads with every level (RMBundles): their content is left out of every map.
+`level-e2e --realitymod none --base none --project FILE` checks it in game on a vanilla server.
 
 **For production** the same file goes to RMLevelLoaderGen instead: put it in `in/map_saves/` (replacing
 that map's save), open a pull request, and the repository's CI builds `rm-levelloader` on Linux with the

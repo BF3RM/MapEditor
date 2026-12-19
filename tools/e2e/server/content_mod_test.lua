@@ -5,7 +5,7 @@
 --
 -- Loads the mod's ext/Shared/__init__.lua against stubs of the VEXT globals it touches, then calls its
 -- ResourceManager:LoadBundles hook the way the engine does on a level load and checks the bundle list it
--- passes on, the superbundles it mounts and what it unmounts at Level:Destroy.
+-- passes on and the superbundle it mounts.
 
 local MOD = assert(arg and arg[1], 'usage: content_mod_test.lua <built content mod>')
 
@@ -113,44 +113,37 @@ end
 
 local GAME = ResourceCompartment.ResourceCompartment_Game
 
--- ---- the level with a mount -----------------------------------------------------------------------
-print('MP_001 ConquestLarge0 (mount of levels/sp_tank)')
-local s_List = LoadLevel('MP_001', 'ConquestLarge0')
+-- ---- the save's own mode ----------------------------------------------------------------------------
+local OWN = 'mapeditor/xp1_002_b/xp1_002_conquestlarge0'
+local OTHER = 'mapeditor/xp1_002_b/xp1_002'
+
+print('XP1_002 ConquestLarge0 (the save\'s own mode)')
+local s_List = LoadLevel('XP1_002', 'ConquestLarge0')
 Check('hook installed', s_Hooks['ResourceManager:LoadBundles'] ~= nil)
-Check('bundles added', s_List ~= nil)
-Check('the mount\'s bundle loads (as its terrain-free clone when the pack has one)',
-	Has(s_List, 'mapeditor/realitymod_refs/sp_tank_sp_tank') or Has(s_List, 'levels/sp_tank/sp_tank'), table.concat(s_List or {}, ','))
-Check('the level\'s own bundle is still in the list, after the added ones',
-	Index(s_List, 'Levels/MP_001/MP_001') == #(s_List or {}), table.concat(s_List or {}, ','))
-Check('the mount\'s superbundle is mounted', Has(s_Mounted, 'levels/sp_tank/sp_tank'), table.concat(s_Mounted, ','))
+Check('the closure bundle of the save\'s mode loads', Has(s_List, OWN) and not Has(s_List, OTHER), table.concat(s_List or {}, ','))
+Check('after the level\'s own bundles (it leaves out what they carry)', Index(s_List, OWN) == #(s_List or {}) and
+	Index(s_List, 'Levels/XP1_002/XP1_002') == 1, table.concat(s_List or {}, ','))
+Check('its superbundle is mounted', Has(s_Mounted, 'mapeditor/xp1_002_b'), table.concat(s_Mounted, ','))
+Check('only the Game compartment', LoadBundles({ 'UI/Flow/Bundle/LoadingBundleMp' }, ResourceCompartment.ResourceCompartment_Frontend) == nil)
 Fire('Level:Destroy')
-Check('it is unmounted at Level:Destroy', Has(s_Unmounted, 'levels/sp_tank/sp_tank'), table.concat(s_Unmounted, ','))
 
--- ---- a level served through gamemode_map.json ---------------------------------------------------------
-print('XP1_002 AdvanceAndSecureStd (the RealityMod pack, the save is ConquestLarge0, gamemode_map serves it here)')
+-- ---- a mode gamemode_map.json serves the save in --------------------------------------------------------
+print('XP1_002 AdvanceAndSecureStd (gamemode_map serves the ConquestLarge0 save here)')
 s_List = LoadLevel('XP1_002', 'AdvanceAndSecureStd')
-Check('the pack\'s bundles load', s_List ~= nil and #s_List > 1, table.concat(s_List or {}, ','))
-Check('another level\'s bundle loads as its terrain-free clone (Refs.lua)',
-	Has(s_List, 'mapeditor/realitymod_refs/sp_tank_sp_tank') and not Has(s_List, 'Levels/SP_Tank/SP_Tank'),
-	table.concat(s_List or {}, ','))
--- mounted once per session, by the first level that needed a clone
-Check('the clones\' superbundle is mounted', Has(s_EverMounted, 'mapeditor/realitymod_refs'), table.concat(s_EverMounted, ','))
-Fire('Level:Destroy')
-
-s_List = LoadLevel('XP1_002', 'ConquestLarge0')
-Check('and in the save\'s own mode', s_List ~= nil and Has(s_List, 'mapeditor/realitymod_refs/sp_tank_sp_tank'))
+Check('the other modes\' closure bundle loads (only the main bundle is the level\'s there)',
+	Has(s_List, OTHER) and not Has(s_List, OWN), table.concat(s_List or {}, ','))
+Check('the superbundle is mounted once per session', #s_Mounted == 0 and #s_EverMounted == 1, table.concat(s_EverMounted, ','))
 Fire('Level:Destroy')
 
 -- ---- another loader got there first ---------------------------------------------------------------
-print('XP1_002 ConquestLarge0 with RMBundles (higher priority) having added the originals')
+print('XP1_002 ConquestLarge0 with the bundle already in the list')
 s_Level, s_Mode = 'Levels/XP1_002/XP1_002', 'ConquestLarge0'
-s_List = LoadBundles({ 'Levels/SP_Tank/SP_Tank', 'Levels/XP1_002/XP1_002' }, GAME)
-Check('no clone of a bundle whose original is already loading (it would load twice)',
-	not Has(s_List or {}, 'mapeditor/realitymod_refs/sp_tank_sp_tank'), table.concat(s_List or {}, ','))
+s_List = LoadBundles({ 'Levels/XP1_002/XP1_002', OWN }, GAME)
+Check('not added twice', s_List == nil, table.concat(s_List or {}, ','))
 Fire('Level:Destroy')
 
--- ---- a level no save loads content for -------------------------------------------------------------
-print('MP_003 ConquestLarge0 (no save)')
+-- ---- a level no save places content on ------------------------------------------------------------
+print('MP_003 ConquestLarge0 (nothing placed from other levels)')
 s_List = LoadLevel('MP_003', 'ConquestLarge0')
 Check('nothing added', s_List == nil, table.concat(s_List or {}, ','))
 Check('nothing mounted', #s_Mounted == 0, table.concat(s_Mounted, ','))
