@@ -16,6 +16,7 @@ under real Lua: the LoadBundles hook, in both load positions.
 import filecmp
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -150,28 +151,78 @@ def main():
                       '    DUP levels/mp_013/props/crate_mesh (RigidMeshAsset) also in Win32/levels/xp1_002/cq_l, Win32/levels/xp1_002/rush\n'
                       '  Win32/mapeditor/xp1_002_b/xp1_002: 1\n'
                       '    DUP levels/mp_013/props/crate (ObjectBlueprint) also in Win32/levels/xp1_002/cq_l\n')
+        # the game's sub-world graph, as Rime dumps it: XP1_002's LevelData references Conquest (ConquestLarge0 and
+        # ConquestSmall0), whose SubWorldData references CQ_L (ConquestLarge0); Conquest is not among the save's bundles
+        def swd(kind, refs):
+            inst = {'p': {'$type': kind, 'Objects': [{'InstanceGuid': 'r%d' % i} for i in range(len(refs))]}}
+            for i, (bundle, modes) in enumerate(refs):
+                inst['r%d' % i] = {'$type': 'SubWorldReferenceObjectData', 'BundleName': bundle, 'AutoLoad': True,
+                                   'InclusionSettings': {'InstanceGuid': 's%d' % i}}
+                inst['s%d' % i] = {'$type': 'SubWorldInclusionSettings', 'Settings': [{'InstanceGuid': 't%d' % i}]}
+                inst['t%d' % i] = {'$type': 'SubWorldInclusionSetting', 'Criterion': {'InstanceGuid': 'gm'},
+                                   'EnabledOptions': modes}
+            return {'PrimaryInstanceGuid': 'p', 'Instances': inst}
+        game_data = {
+            'levels/xp1_002/xp1_002': swd('LevelData', [('Levels/XP1_002/Conquest', ['ConquestLarge0', 'ConquestSmall0']),
+                                                         ('Levels/XP1_002/Rush', ['RushLarge0'])]),
+            'levels/xp1_002/conquest': swd('SubWorldData', [('Levels/XP1_002/CQ_L', ['ConquestLarge0'])]),
+            'levels/xp1_002/cq_l': swd('SubWorldData', []),
+            'levelLayerInclusion'.lower(): {'PrimaryInstanceGuid': 'gm', 'Instances': {
+                'gm': {'$type': 'WorldPartInclusionCriterion', 'Name': 'GameMode'}}},
+        }
+        dumped = []
+
+        def fake_rime(rime, commands, work_dir, tag, log_path=None, keep_going=False):
+            for line in commands.splitlines():
+                m = re.match(r'^dump_partition_json (\S+) "(.*)"$', line)
+                if m:
+                    dumped.append(m.group(1))
+                    if m.group(1) in game_data:
+                        with open(m.group(2), 'w') as f:
+                            json.dump(game_data[m.group(1)], f)
+            return 0, choice_log if 'check_built_textures' in commands else '', '/w/%s.log' % tag
         real = content_mod.run_rime
-        content_mod.run_rime = lambda *a, **k: (0, choice_log, '/w/choose.log')
+        content_mod.run_rime = fake_rime
         try:
             content_mod.choose_parents(bundles, reports, 'rime', '/game', '/probe.sb', work)
         finally:
             content_mod.run_rime = real
-        check('nested under the game-mode bundle holding most of the placed roots, and built against it',
-              bundles[0]['parent'] == 'win32/levels/xp1_002/cq_l' and bundles[0]['deps'][-1] == 'win32/levels/xp1_002/cq_l'
+        check('the sub-worlds between the LevelData and a candidate are dumped too, nothing outside the level',
+              'levels/xp1_002/conquest' in dumped and 'levels/xp1_002/rush' in dumped
+              and not any(d.startswith('levels/mp_003') and d != 'levels/mp_003/mp_003' for d in dumped), dumped)
+        check('nested under the game-mode bundle holding most of the placed roots, down the chain that reaches it, and '
+              'built against every sub-world on it',
+              bundles[0]['parent'] == 'win32/levels/xp1_002/cq_l'
+              and bundles[0]['chain'] == ['levels/xp1_002/conquest', 'levels/xp1_002/cq_l']
+              and bundles[0]['deps'][-2:] == ['win32/levels/xp1_002/conquest', 'win32/levels/xp1_002/cq_l']
               and bundles[0]['choice'] == {'win32/levels/xp1_002/cq_l': (1, 2)}, bundles[0])
+        graph = content_mod.subworld_graph({k: v for k, v in game_data.items() if k != 'levellayerinclusion'})
+        check('a sub-world the mode does not load is not reachable',
+              content_mod.subworld_chain(graph, 'levels/xp1_002/xp1_002', 'levels/xp1_002/cq_l', 'ConquestSmall0', 'gm') is None
+              and content_mod.subworld_chain(graph, 'levels/xp1_002/xp1_002', 'levels/xp1_002/cq_l', 'ConquestLarge0', 'other') is None)
+        unreach = [dict(bundles[0], candidates=['win32/levels/xp1_002/dm'], deps=list(base)), bundles[1], bundles[2]]
+        content_mod.run_rime = fake_rime
+        try:
+            content_mod.choose_parents(unreach, reports, 'rime', '/game', '/probe.sb', work)
+        finally:
+            content_mod.run_rime = real
+        check('a candidate no chain reaches is never the parent: nothing left out for it',
+              unreach[0]['parent'] is None and unreach[0]['deps'] == base and unreach[0]['covered_by_parent'] == []
+              and unreach[0]['unreachable'] == ['win32/levels/xp1_002/dm'], unreach[0])
         check('its roots that bundle carries leave the mesh variation database', bundles[0]['covered_by_parent'] == [A],
               bundles[0]['covered_by_parent'])
         check('a mode gamemode_map adds stays in the level, against the main bundle',
               bundles[1]['parent'] is None and bundles[1]['deps'] == base, bundles[1])
-        check('the level loader is told', content_mod.parents(list(zip(bundles, reports))) == {
-            'XP1_002/ConquestLarge0': 'levels/xp1_002/cq_l'}, content_mod.parents(list(zip(bundles, reports))))
+        check('the level loader is told the chain', content_mod.parents(list(zip(bundles, reports))) == {
+            'XP1_002/ConquestLarge0': ['levels/xp1_002/conquest', 'levels/xp1_002/cq_l']},
+              content_mod.parents(list(zip(bundles, reports))))
         check('terrain left out, content tallies', reports[0]['terrains'] and reports[0]['content']['chunk']['inline_bytes'] == 500000)
         reports[0]['duplicates'] = [('levels/mp_013/props/crate', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l'),
                                     ('vehicles/lav25/lav25_ad_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp1_002/cq_l'),
                                     ('architecture/me_house01/me_house01_garage_destruction', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l')]
         lines = content_mod.summary(list(zip(bundles, reports)))
         check('a summary line per bundle', len([l for l in lines if l.startswith('mapeditor/')]) == 3, lines)
-        check('where it nests', any('custom level nested under levels/xp1_002/cq_l' in l for l in lines), lines)
+        check('where it nests', any('custom level nested under levels/xp1_002/conquest > levels/xp1_002/cq_l' in l for l in lines), lines)
         check('duplicates counted, the breakable ones named',
               any('3 partition(s) the level\'s own bundles carry too, 1 of them breakable' in l for l in lines)
               and any('me_house01_garage_destruction (ObjectBlueprint; also in win32/levels/xp1_002/cq_l)' in l for l in lines)
@@ -194,8 +245,9 @@ def main():
         check('levels served (a bundle carrying nothing is left out)',
               levels == ['xp1_002/advanceandsecurestd', 'xp1_002/conquestlarge0'], levels)
         table = open(os.path.join(out, 'ext/Shared/Content/Levels.lua')).read()
-        check('Levels.lua: the own mode after the main bundle and its parent, the others after the main bundle alone',
-              table.count('["after"] = {\n\t\t\t\t"levels/xp1_002/xp1_002",\n\t\t\t\t"levels/xp1_002/cq_l",\n\t\t\t},') == 1
+        check('Levels.lua: the own mode after the main bundle and its chain, the others after the main bundle alone',
+              table.count('["after"] = {\n\t\t\t\t"levels/xp1_002/xp1_002",\n\t\t\t\t"levels/xp1_002/conquest",\n'
+                          '\t\t\t\t"levels/xp1_002/cq_l",\n\t\t\t},') == 1
               and table.count('["after"] = {\n\t\t\t\t"levels/xp1_002/xp1_002",\n\t\t\t},') == 1
               and table.count('["parent"] = "levels/xp1_002/cq_l"') == 1
               and table.count('["load"] = "sub-world"') == 2, table)

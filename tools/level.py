@@ -46,7 +46,7 @@ def run(argv, **kw):
 # level-e2e: MP_001 + the RealityMod pack, and RealityMod's XP3_Desert, with neither MapEditor nor another bundle
 # loader on the server) plus in/subworld_parents.json, which nests a custom level under the game-mode sub-world its
 # placed content was built against (tools/content_mod.py). It pins the Rime that builds the content packs' clones. LEVELLOADERGEN_REF=master builds with the generator's latest.
-LLG_VERIFIED = 'ebd53d9fb500dabbb766ff5d8b34dec332a02d8b'
+LLG_VERIFIED = 'c710c11d028394fc44c611c83949d085f78c300d'
 
 
 # The Rime that builds what a map places from other levels (tools/content_mod.py): partition closures rooted at

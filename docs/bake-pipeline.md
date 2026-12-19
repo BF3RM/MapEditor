@@ -29,9 +29,11 @@ partition of every placed blueprint and every partition an EBX override referenc
 game-mode bundle, and the level loader's `CustomLevels/<level>/<mode>` that places the save's objects) loads into a
 compartment of its own under the compartment of whatever references it, and a partition resolves references only
 up its own compartment's parent chain. In the save's own mode the level loader nests the custom level under one of
-the mode's game-mode sub-worlds (LevelLoaderGen `in/subworld_parents.json`, written by `build`): the one holding
-most of the placed roots a probe built against the main bundle had to copy. That bundle's closure is built against
-it as well as the main bundle (`add_dependency_bundle`, with the game's always-loaded bundles and
+the mode's game-mode sub-worlds (LevelLoaderGen `in/subworld_parents.json`, written by `build`): of those a chain of
+sub-world references from the LevelData reaches in that mode (game-mode sub-worlds nest: XP5_002's LevelData
+references Conquest, which references CQL; `build` reads the chain from the game's own data), the one whose chain
+holds most of the placed roots a probe built against the main bundle had to copy. That bundle's closure is built
+against every sub-world on the chain as well as the main bundle (`add_dependency_bundle`, with the game's always-loaded bundles and
 `--shared-bundles`); a mode `gamemode_map.json` adds gets a second bundle, against the main bundle alone, nested in
 the level. Sibling game-mode bundles stay invisible to the custom level. What a placed object needs from a sibling the closure carries itself. Terrains are left out (`exclude_terrain`); Rime writes each root's
 partitions dependencies first. Each bundle gets its own shader slice ahead of its roots (the shaders it draws that

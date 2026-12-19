@@ -141,7 +141,7 @@ local function LoadAll(p_Level, p_Mode, p_Modes)
 	return s_Calls
 end
 
-for _, l_Case in ipairs({ { 'ConquestLarge0', { 'Levels/XP1_002/CQ_L' }, 'the save\'s own mode', OWN },
+for _, l_Case in ipairs({ { 'ConquestLarge0', { 'Levels/XP1_002/Conquest', 'Levels/XP1_002/CQ_L' }, 'the save\'s own mode', OWN },
 		{ 'AdvanceAndSecureStd', {}, 'gamemode_map serves the ConquestLarge0 save here', OTHER } }) do
 	local BUNDLE = l_Case[4]
 	Say('XP1_002 ' .. l_Case[1] .. ' (' .. l_Case[3] .. '), load ' .. LOAD)
@@ -174,7 +174,7 @@ Check('the superbundle is mounted once per session', #s_EverMounted == 1 and s_E
 -- ---- another loader got there first ---------------------------------------------------------------
 Say('XP1_002 ConquestLarge0 with the bundle already in the list')
 s_Level, s_Mode = 'Levels/XP1_002/XP1_002', 'ConquestLarge0'
-local s_List = LoadBundles({ 'Levels/XP1_002/XP1_002', 'Levels/XP1_002/CQ_L', OWN, SUB }, GAME)
+local s_List = LoadBundles({ 'Levels/XP1_002/XP1_002', 'Levels/XP1_002/Conquest', 'Levels/XP1_002/CQ_L', OWN, SUB }, GAME)
 Check('not added twice', s_List == nil, table.concat(s_List or {}, ','))
 Fire('Level:Destroy')
 

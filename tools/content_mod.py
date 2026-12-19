@@ -25,9 +25,13 @@ CustomLevels/<level>/<mode>, which places the save's objects) loads into a compa
 compartment of the sub-world that references it, and a partition resolves its references only up that parent
 chain. The closure loads in the CustomLevels call, so it sees what the custom level sees: the main bundle, and,
 in the save's own mode, the game-mode bundle the level loader nests the custom level under (LevelLoaderGen
-in/subworld_parents.json, which `build` writes from parents()). That bundle is the one of the save mode's game-mode
-bundles (its requiredBundles) that holds most of the placed roots a probe built against the main bundle had to
-copy. Sibling game-mode bundles stay invisible.
+in/subworld_parents.json, which `build` writes from parents()), and every sub-world above that one. Game-mode
+sub-worlds nest (XP5_002's LevelData references Conquest, whose SubWorldData references CQL), so the nesting is a
+chain from the LevelData down, found offline in the game's own LevelData and SubWorldDatas: every link an autoLoad
+reference whose inclusion settings load it in the save's mode. Of the save mode's game-mode bundles (its
+requiredBundles) a chain reaches, the parent is the one whose chain holds most of the placed roots a probe built
+against the main bundle had to copy. One no chain reaches is never chosen, so nothing is left out for a nesting
+the loader cannot make. Sibling game-mode bundles stay invisible.
 
 What the closure leaves out:
   - whatever the level's main bundle carries, and in the save's own mode whatever its nesting game-mode bundle
@@ -303,13 +307,14 @@ def rime_command(rime, dotnet=None):
     return [rime]
 
 
-def run_rime(rime, commands, work, tag, log_path=None):
+def run_rime(rime, commands, work, tag, log_path=None, keep_going=False):
     cmds = os.path.join(work, tag + '.cmds')
     with open(cmds, 'w', encoding='utf-8') as f:
         f.write(commands)
     log_path = log_path or os.path.join(work, tag + '.log')
     with open(log_path, 'w', encoding='utf-8') as log:
-        code = subprocess.call(rime_command(rime) + [cmds], stdout=log, stderr=subprocess.STDOUT)
+        code = subprocess.call(rime_command(rime) + (['--keep-going'] if keep_going else []) + [cmds],
+                               stdout=log, stderr=subprocess.STDOUT)
     return code, open(log_path, encoding='utf-8', errors='replace').read(), log_path
 
 
@@ -394,33 +399,138 @@ def parse_duplicates(text):
     return dups
 
 
+# The partition holding the game's inclusion criteria; its "GameMode" criterion is what a game-mode sub-world's
+# SubWorldInclusionSettings name.
+INCLUSION_PARTITION = 'levellayerinclusion'
+
+
+def subworld_graph(partitions):
+    """{sub-world partition (lower case): [(referenced sub-world, autoLoad, [(criterion guid, enabled options)])]}
+    from the EBX json of sub-world partitions (a LevelData and SubWorldDatas, Rime dump_partition_json)."""
+    graph = {}
+    for name, d in partitions.items():
+        inst = d.get('Instances') or {}
+
+        def get(ref):
+            return inst.get((ref or {}).get('InstanceGuid')) if isinstance(ref, dict) else None
+        primary = inst.get(d.get('PrimaryInstanceGuid')) or {}
+        edges = []
+        for ref in primary.get('Objects') or []:
+            o = get(ref)
+            if not o or o.get('$type') != 'SubWorldReferenceObjectData' or not o.get('BundleName'):
+                continue
+            settings = []
+            for sref in (get(o.get('InclusionSettings')) or {}).get('Settings') or []:
+                st = get(sref) or {}
+                settings.append((str((st.get('Criterion') or {}).get('InstanceGuid') or '').lower(),
+                                 [str(x).lower() for x in st.get('EnabledOptions') or []]))
+            edges.append((o['BundleName'].lower(), bool(o.get('AutoLoad')), settings))
+        graph[name.lower()] = edges
+    return graph
+
+
+def game_mode_criterion(inclusion):
+    """The guid of the "GameMode" WorldPartInclusionCriterion in the levellayerinclusion partition's json."""
+    for guid, i in (inclusion.get('Instances') or {}).items():
+        if i.get('$type') == 'WorldPartInclusionCriterion' and str(i.get('Name')).lower() == 'gamemode':
+            return guid.lower()
+    return None
+
+
+def subworld_chain(graph, main, target, mode, criterion):
+    """The sub-worlds from the LevelData `main` down to `target` (both partition names, lower case) that the game
+    loads in `mode`, as a list ending in `target`: every link an autoLoad SubWorldReferenceObjectData whose
+    inclusion settings are all the game-mode criterion enabling `mode`. None when there is no such path (a link
+    whose settings name another criterion counts as not loaded: nothing here can tell)."""
+    mode = mode.lower()
+
+    def included(settings):
+        return all(c == criterion and mode in opts for c, opts in settings)
+    paths, todo = {main: []}, [main]
+    while todo:
+        node = todo.pop(0)
+        for child, auto, settings in graph.get(node, []):
+            if child in paths or not auto or not included(settings):
+                continue
+            paths[child] = paths[node] + [child]
+            if child == target:
+                return paths[child]
+            todo.append(child)
+    return None
+
+
 def choose_parents(bundles, probe, rime, game, sb, work):
-    """The game-mode sub-world each bundle's custom level is nested under (b['parent'], also a dependency): of the
-    save mode's game-mode bundles, the one carrying most of the placed roots the probe (built against the main
-    bundle alone) had to copy, then most of the partitions; none when it copied nothing a game-mode bundle carries.
-    The roots that bundle carries leave the bundle's mesh variation database (b['covered_by_parent'])."""
-    code, text, log_path = run_rime(rime, 'mount_game "%s" Frostbite2_0 true\nselect_game 1\ncheck_built_textures "%s" 0 "%s" "%s"\nexit\n'
-                                    % (game, sb, ','.join(sorted({d for b in bundles for d in b['deps']})), ','.join(sorted({'win32/levels/%s/' % b['keys'][0].split('/')[0] for b in bundles}))),
-                                    work, 'choose')
+    """The game-mode sub-world each bundle's custom level is nested under (b['chain']: the sub-worlds from the
+    LevelData down to it, each referencing the next, all loaded in the save's mode, offline from the game's own
+    LevelData and SubWorldDatas; b['parent'] its last). Every sub-world on the chain is above the custom level, so
+    all of them are dependencies. Of the save mode's game-mode bundles a chain reaches, the one whose chain holds
+    most of the placed roots the probe (built against the main bundle alone) had to copy, then most of the
+    partitions, then the deeper; none when the probe copied nothing a reachable one carries. Only a reachable
+    parent is chosen, so the closure never leaves out content for a nesting the loader cannot make. The roots the
+    chain carries leave the bundle's mesh variation database (b['covered_by_parent'])."""
+    levels = sorted({b['keys'][0].split('/')[0] for b in bundles})
+    dumps = {}
+
+    def want(name):
+        if name not in dumps:
+            dumps[name] = os.path.join(work, 'swd_%d.json' % len(dumps))
+    for b in bundles:
+        for c in [level_bundle({'mapName': b['keys'][0].split('/')[0]})] + b['candidates']:
+            want(c[len('win32/'):])
+    want(INCLUSION_PARTITION)
+    lines = ['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1']
+    lines += ['dump_partition_json %s "%s"' % (n, p) for n, p in dumps.items()]
+    lines.append('check_built_textures "%s" 0 "%s" "%s"' % (sb, ','.join(sorted({d for b in bundles for d in b['deps']})),
+                                                          ','.join('win32/levels/%s/' % l for l in levels)))
+    # a sub-world partition the game lacks is only not reachable: run on past it
+    code, text, log_path = run_rime(rime, '\n'.join(lines + ['exit']) + '\n', work, 'choose', keep_going=True)
     if 'partition(s) carried that the level' not in text:
         raise SystemExit('error: Rime listed no duplicates to choose the game-mode sub-world from (log %s)' % log_path)
+    # the sub-worlds between the LevelData and a candidate need not be among the save's bundles: dump what the
+    # dumped ones reference in the level's folder until nothing new turns up
+    for round in range(4):
+        loaded = {n: json.load(open(p, encoding='utf-8')) for n, p in dumps.items() if os.path.isfile(p)}
+        graph = subworld_graph({n: d for n, d in loaded.items() if n != INCLUSION_PARTITION})
+        more = sorted({c for edges in graph.values() for c, _, _ in edges
+                       if c not in dumps and any(c.startswith('levels/%s/' % l) for l in levels)})
+        if not more:
+            break
+        for c in more:
+            want(c)
+        run_rime(rime, '\n'.join(['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1']
+                                 + ['dump_partition_json %s "%s"' % (c, dumps[c]) for c in more] + ['exit']) + '\n',
+                 work, 'subworlds_%d' % round, keep_going=True)
+    loaded = {n: json.load(open(p, encoding='utf-8')) for n, p in dumps.items() if os.path.isfile(p)}
+    criterion = game_mode_criterion(loaded.pop(INCLUSION_PARTITION, {}))
+    graph = subworld_graph(loaded)
     dups = parse_duplicates(text)
     for b, r in zip(bundles, probe):
-        b['parent'], b['covered_by_parent'] = None, []
+        b['parent'], b['chain'], b['covered_by_parent'], b['unreachable'] = None, [], [], []
         if not b['candidates']:
             continue
+        level, mode = b['keys'][0].split('/')
+        main = level_bundle({'mapName': level})[len('win32/'):]
         mine = dups.get(('win32/' + b['bundle']).lower(), [])
         names = {n.lower(): g for g, (n, _) in r['added'].items()}
-        score = {}
+        score, chains = {}, {}
         for c in b['candidates']:
-            held = [p.lower() for p, _, where in mine if c in [w.strip().lower() for w in where.split(',')]]
-            score[c] = (len([p for p in held if p in names]), len(held), held)
-        best = max(b['candidates'], key=lambda c: score[c][:2])
-        b['choice'] = {c: score[c][:2] for c in b['candidates']}
+            chain = subworld_chain(graph, main, c[len('win32/'):], mode, criterion) if criterion else None
+            if chain is None:
+                b['unreachable'].append(c)
+                continue
+            chains[c] = chain
+            seen = {'win32/' + x for x in chain}
+            held = [p.lower() for p, _, where in mine if seen & {w.strip().lower() for w in where.split(',')}]
+            score[c] = (len([p for p in held if p in names]), len(held), len(chain), held)
+        b['choice'] = {c: score[c][:2] for c in score}
+        if not score:
+            continue
+        best = max(score, key=lambda c: score[c][:3])
         if score[best][1]:
+            b['chain'] = chains[best]
             b['parent'] = best
-            b['deps'].append(best)
-            b['covered_by_parent'] = sorted(names[p] for p in score[best][2] if p in names)
+            b['deps'] += ['win32/' + x for x in chains[best]]
+            b['covered_by_parent'] = sorted(names[p] for p in score[best][3] if p in names)
 
 
 def closures(bundles, rime, game, sb_name, log_path=None):
@@ -492,7 +602,7 @@ def write(bundles, reports, files, out, name, version):
         prefix = 'win32/levels/%s/' % b['keys'][0].split('/')[0]
         return [d[len('win32/'):] for d in b['deps'] if d.startswith(prefix)]
     levels = {k: dict({'bundle': b['bundle'], 'after': own(b), 'load': b.get('load', LOADS[0])},
-                      **({'parent': b['parent'][len('win32/'):]} if b.get('parent') else {}))
+                      **({'parent': b['parent'][len('win32/'):], 'chain': list(b['chain'])} if b.get('parent') else {}))
               for b, _ in kept for k in b['keys']}
     _write(os.path.join(shared, 'Content', 'Levels.lua'),
            header + '-- The bundle each level and game mode loads: what its save places from other levels, with its\n'
@@ -534,8 +644,9 @@ def build(saves, out, name, version, rime, game, gamemode_map=None, shared=(), l
 
 def parents(results):
     """For the level loader (LevelLoaderGen in/subworld_parents.json): "<Level>/<GameMode>" of each save -> the
-    game-mode sub-world its custom level is nested under, for the bundles that carry something and chose one."""
-    return {b['header_key']: b['parent'][len('win32/'):] for b, r in results if b.get('parent') and r['partitions'] > 0}
+    sub-worlds from the LevelData down to the one its custom level is nested under, each referencing the next, for
+    the bundles that carry something and chose one."""
+    return {b['header_key']: list(b['chain']) for b, r in results if b.get('parent') and r['partitions'] > 0}
 
 
 def summary(results):
@@ -566,8 +677,12 @@ def summary(results):
         if b.get('candidates'):
             choice = ', '.join('%s %d root(s)/%d partition(s)' % (c[len('win32/'):], n, m)
                                for c, (n, m) in sorted((b.get('choice') or {}).items()))
-            lines.append('  custom level nested under %s (what the main-bundle probe copied from each: %s)'
-                         % (b['parent'][len('win32/'):] if b.get('parent') else 'the level itself', choice or 'nothing'))
+            lines.append('  custom level nested under %s (what the main-bundle probe copied from each reachable one, with '
+                         'its chain: %s%s)' % (' > '.join(b['chain']) if b.get('parent') else 'the level itself',
+                                                 choice or 'nothing',
+                                                 '; not reachable in this mode: ' + ', '.join(
+                                                     c[len('win32/'):] for c in b['unreachable'])
+                                                 if b.get('unreachable') else ''))
         if 'duplicates' in r:
             dups = r['duplicates']
             named = sorted((p, k, w) for p, k, w in dups if breakable(p, k))
