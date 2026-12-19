@@ -145,13 +145,16 @@ def scales(save):
 
 
 def variations(save):
-    """The (blueprint, object variation) pairs a save places, as 'partition guid@hash' (hash decimal): every placed
-    object with a variation, deleted ones left out."""
+    """The (blueprint, object variation) pairs a save places, as 'partition guid@hash' (hash decimal), deleted ones
+    left out. A placement without a variation is placed plainly, @0: a blueprint the level's own bundles carry (so
+    the closure adds no database entry for it) can still have a mesh no database loaded with the level binds plainly
+    (XP5_002 placed missilecontainer_01, flatbedtrailer_01 and metalstack_01 so, and the client died drawing them at
+    0x017DA96F)."""
     out = set()
     for obj in save.get('data') or []:
         g, v = (obj.get('blueprintCtrRef') or {}).get('partitionGuid'), obj.get('variation')
-        if isinstance(g, str) and g and isinstance(v, int) and v and not obj.get('isDeleted'):
-            out.add('%s@%d' % (g.lower(), v & 0xffffffff))
+        if isinstance(g, str) and g and not obj.get('isDeleted'):
+            out.add('%s@%d' % (g.lower(), (v if isinstance(v, int) else 0) & 0xffffffff))
     return sorted(out)
 
 
@@ -655,7 +658,12 @@ def placed_variations(bundles, probe, rime, game, work):
     dependencies and the save mode's game-mode bundles); a pair no database in the game binds stops the build."""
     for b in bundles:
         b['placed_variations'] = []
-    todo = [(i, b) for i, b in enumerate(bundles) if b.get('variations')]
+    # a root the closure adds is in the bundle's own database with its plain entries (slices(): b['mvdb'])
+    plain = [{g.lower() for g in r.get('added') or {} if g not in (b.get('covered_by_parent') or ())}
+             for b, r in zip(bundles, probe)]
+    pairs = [[v for v in b.get('variations') or [] if not (v.endswith('@0') and v.rsplit('@', 1)[0] in own)]
+             for b, own in zip(bundles, plain)]
+    todo = [(i, dict(b, variations=p)) for i, (b, p) in enumerate(zip(bundles, pairs)) if p]
     if not todo:
         return
     lines = ['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1']
@@ -671,6 +679,7 @@ def placed_variations(bundles, probe, rime, game, work):
         raise SystemExit('error: Rime check_placed_variations failed (exit %d, log %s):\n%s' % (code, log_path, text[-3000:]))
     nowhere = []
     for (i, b), part in zip(todo, parts):
+        b = bundles[i]
         b['placed_variations'] = sorted({m.group(1) for m in re.finditer(r'^MISSING (\S+?):', part, re.M)})
         nowhere += ['%s (%s)' % (m.group(1), b['save']) for m in re.finditer(r'^UNBOUND (\S+?):', part, re.M)]
     if nowhere:
