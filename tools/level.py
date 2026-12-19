@@ -53,13 +53,29 @@ LLG_VERIFIED = '367af1140b3bfc331de8b89b2af03241513c6a2e'
 # placed partition guids, terrains left out, dependencies first, with a per-bundle content report. The level
 # generator keeps its own pinned Rime. RIME_CONTENT=<RimeREPL.dll|folder> (or --rime) uses another build.
 RIME_REPO = 'https://github.com/ModdersLink/Rime.git'
-RIME_CONTENT = '6c5298d3507047e4d7b498254567439075429b0a'
+RIME_CONTENT = '0f281a18f9f79edef8ccf1ed2ed7e668e0fc0d10'
+
+
+def cache_lock(name):
+    """An exclusive lock on a checkout in the cache: builds run side by side share it, and two git fetches into one
+    repository fail on its shallow.lock (a build that lost the race exited 128)."""
+    import fcntl
+    base = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor')
+    os.makedirs(base, exist_ok=True)
+    f = open(os.path.join(base, name + '.lock'), 'w')
+    fcntl.flock(f, fcntl.LOCK_EX)
+    return f
 
 
 def content_rime():
     """A RimeREPL for the content: $RIME_CONTENT, else Rime at RIME_CONTENT built in the cache."""
     if os.environ.get('RIME_CONTENT'):
         return os.environ['RIME_CONTENT']
+    with cache_lock('Rime-content'):
+        return _content_rime()
+
+
+def _content_rime():
     src = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor', 'Rime-content')
     dll = os.path.join(src, 'bin', 'Release', 'RimeREPL.dll')
     head = subprocess.run(['git', '-C', src, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip() \
@@ -96,10 +112,11 @@ def generator():
         return os.path.abspath(path)
     ref = os.environ.get('LEVELLOADERGEN_REF', LLG_VERIFIED)
     path = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor', 'LevelLoaderGen')
-    if not os.path.isdir(os.path.join(path, '.git')):
-        run(['git', 'clone', '-q', LLG_REPO, path])
-    run(['git', '-C', path, 'fetch', '-q', 'origin', ref])
-    run(['git', '-C', path, 'checkout', '-q', '--detach', 'FETCH_HEAD'])
+    with cache_lock('LevelLoaderGen'):
+        if not os.path.isdir(os.path.join(path, '.git')):
+            run(['git', 'clone', '-q', LLG_REPO, path])
+        run(['git', '-C', path, 'fetch', '-q', 'origin', ref])
+        run(['git', '-C', path, 'checkout', '-q', '--detach', 'FETCH_HEAD'])
     return path
 
 
