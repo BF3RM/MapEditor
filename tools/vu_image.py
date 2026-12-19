@@ -61,7 +61,7 @@ def _module_range(pid):
         a, b = (int(x, 16) for x in span.split('-'))
 
         if lo is None:
-            if a == BASE and line.rstrip().endswith('vu.com'):
+            if a == BASE and line.rstrip().endswith(('vu.com', 'vu.exe')):   # the docker client runs it as vu.exe
                 lo, hi = a, b
             continue
 
@@ -88,7 +88,7 @@ def cmd_dump(args):
     lo, hi = _module_range(pid)
 
     if lo is None:
-        sys.exit('pid %d has no vu.com mapping at 0x%X' % (pid, BASE))
+        sys.exit('pid %d has no vu.com or vu.exe mapping at 0x%X' % (pid, BASE))
 
     os.makedirs(STORE, exist_ok=True)
 
