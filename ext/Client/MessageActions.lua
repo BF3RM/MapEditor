@@ -25,6 +25,7 @@ function MessageActions:RegisterVars()
 	self.RequestDeleteProjectMessage = self.RequestDeleteProject
 	self.RequestProjectDataMessage = self.RequestProjectData
 	self.RequestImportProjectMessage = self.RequestImportProject
+	self.RequestImportRealityModLevelsMessage = self.RequestImportRealityModLevels
 	self.RequestBootProjectMessage = self.RequestBootProject
 	-- Editor prefabs (server-side PrefabManager). Payloads: name, guids[], transform, instanceId.
 	self.SavePrefabMessage = self.SavePrefab
@@ -48,6 +49,27 @@ function MessageActions:RegisterVars()
 	-- MapEditorClient:VehiclePartResult.
 	self.VehiclePartEditMessage = self.VehiclePartEdit
 	self.VehiclePartDescribeMessage = self.VehiclePartDescribe
+	-- Bundle Manager: the catalog is local (generated, ext/Shared/BundleManager/Catalog.lua); status
+	-- and Apply go to the server (BundleSync), which answers with MapEditorClient:BundleStatus.
+	self.RequestBundleCatalogMessage = self.RequestBundleCatalog
+	self.RequestBundleStatusMessage = self.RequestBundleStatus
+	self.ApplyBundlesMessage = self.ApplyBundles
+end
+
+function MessageActions:RequestBundleCatalog(p_Message)
+	WebUpdater:AddUpdate('BundleCatalog', BundleManager:Catalog())
+	return CARResponseType.Success
+end
+
+function MessageActions:RequestBundleStatus(p_Message)
+	NetEvents:SendLocal('BundleManager:RequestStatus')
+	return CARResponseType.Success
+end
+
+---{ manifest = { packs = [...], mounts = [{ superBundle, bundles = [...] }] } }
+function MessageActions:ApplyBundles(p_Message)
+	NetEvents:SendLocal('BundleManager:Apply', json.encode(p_Message.manifest or {}))
+	return CARResponseType.Success
 end
 
 ---{ vehicle = blueprint name or guid, ops = [...] } (VehiclePartManager:Edit)
@@ -168,6 +190,13 @@ end
 ---@return integer
 function MessageActions:RequestBootProject(p_Message)
 	NetEvents:SendLocal("ProjectManager:RequestBootProject", tonumber(p_Message.projectId) or -1)
+	return CARResponseType.Success
+end
+
+---@param p_Message IMessage
+---@return integer
+function MessageActions:RequestImportRealityModLevels(p_Message)
+	NetEvents:SendLocal("RealityModLevels:RequestImport")
 	return CARResponseType.Success
 end
 

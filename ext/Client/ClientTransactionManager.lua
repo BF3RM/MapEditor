@@ -354,7 +354,8 @@ function ClientTransactionManager:OnServerCommandsSkipped(p_Count)
 	end
 
 	self.m_Syncing.currentCommandNum = self.m_Syncing.currentCommandNum + p_Count
-	self.m_SyncSkippedCount = self.m_SyncSkippedCount + p_Count
+	-- Counts arrive over NetEvents as floats (449.0); keep an integer so the message reads "449".
+	self.m_SyncSkippedCount = self.m_SyncSkippedCount + math.floor(tonumber(p_Count) or 0)
 	self:UpdateSyncingProgress()
 end
 
@@ -452,7 +453,14 @@ function ClientTransactionManager:UpdateSyncingProgress()
 		Events:DispatchLocal('UIManager:LoadingComplete')
 
 		if self.m_SyncSkippedCount > 0 then
-			m_Logger:Warning('Project loaded with ' .. self.m_SyncSkippedCount .. ' objects skipped: their assets are not loaded on this level (save from another map, or made with extra content/bundle mods?)')
+			local s_Message = 'Project loaded with ' .. self.m_SyncSkippedCount .. ' objects skipped: their blueprints ' ..
+				'are not loaded on this level. The save needs bundles this level does not load (another map\'s props, ' ..
+				'or a content mod\'s). For a RealityMod map, open it with File > Import RealityMod Levels, or turn the ' ..
+				'RealityMod pack on in File > Bundle Manager.'
+			m_Logger:Warning(s_Message)
+			-- In the editor's Console panel too: in the game log alone nobody sees it, and the project just
+			-- looks incomplete (RealityMod's Wake save without its pack: 449 of 558 objects missing).
+			WebUI:ExecuteJS('if(window.Log){window.Log(3,' .. json.encode(s_Message) .. ');}')
 			self.m_SyncSkippedCount = 0
 		end
 

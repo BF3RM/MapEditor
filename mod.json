@@ -14,7 +14,8 @@
 		"mapeditor"
 	],
 	"Superbundles": [
-		"Win32/mapeditor/shells"
+		"Win32/mapeditor/shells",
+		"Win32/mapeditor/realitymod_refs"
 	],
 	"Dependencies": {
 		"veniceext": "^1.0.0"

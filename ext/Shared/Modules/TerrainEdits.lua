@@ -15,28 +15,60 @@
 ---20 ms on the client; the falloff is 1 - smoothstep(d / radius), evaluated on the heightfield's
 ---sample grid (4 m on MP_001).
 ---
----AND, the limit everything below is shaped by: the library only works on the FIRST level a game
----process loads. After the next level load (a round restart, a map change, MapEditor's own project
----load) ApplyHeightEdit, RevertEdit and RevertAll still return ids / true and change nothing, on the
----server and the client alike, for the rest of that process. What carries a terrain into the next
----level is the engine's own re-apply of the edits that exist when the first level is destroyed --
----and that set is then frozen for the rest of the process: RevertAll does not remove it, on any
----later level. Measured on build 21097 (docs/terrain-editing.md, "The engine limit"), and NOT caused
----by anything MapEditor does: a server that made no TerrainEditing call at all before its second
----level (no probe, no RevertAll) is dead on that level too, and so is a different map loaded third.
+---AND, the limit everything below is shaped by: a level load that KEEPS the previous level's
+---resources -- a reload of the same level and game mode (restartRound, a one-level map list) that
+---nothing asked to be full -- freezes TerrainEditing for that level: ApplyHeightEdit, RevertEdit and
+---RevertAll return ids / true and change nothing, on the server and the client alike. Any FULL load
+---makes it live again: a level or game-mode change, or a same-level reload with the Game compartment
+---cleared (BundleManager:RequestFullReload, VU's ResourceManager:AlwaysClearGameCompartment). Across
+---every load, full or kept, the engine keeps its edits and re-applies them to the level's terrain: a
+---+3 m edit survived full, kept and full reloads on MP_001, and RevertAll on the later live level took
+---it out (measured 2026-12-18, server rcon + client e2e: 2 client edits took +3 m and reverted exactly
+---on the 4th level of a process). This was long read as "the first level of a process only" (build
+---21097, docs/terrain-editing.md) because every later level measured came through a same-level restart
+---or was probed at a spot that does not take: on a full load an edit takes on most of a level's terrain
+---but not everywhere (MP_003, even as the first level: -200,100 and -400,-400 take, 33,0 and 500,0 do
+---not), while after a kept-resources restart no spot takes. Hence a probe of several spots (ProbeLive).
 ---
----So this realm is either LIVE (its first level: edits take, revert exactly) or FROZEN (any later
----level: the terrain is the set carried out of the first level, and nothing changes it until the
----process restarts). IsLive() says which (a probe per level, ProbeLive). A frozen realm keeps its
----layer EQUAL to what the engine holds: it refuses new strokes and reverts instead of recording
----edits that do not exist, so the layer a server sends a late joiner is what the server's physics
----has. A project load on a live realm puts its layer in BEFORE the level goes down
----(CarryIntoNextLevel), which is how it reaches the next level at all.
+---So this realm is LIVE (edits take, revert exactly) or FROZEN (this level kept resources: the terrain
+---is what the engine carried into it, and nothing changes it until the next full load). IsLive() says
+---which (a probe per level, ProbeLive); before the probe, a level that kept resources is taken to be
+---frozen (BundleManager:KeptResources). A frozen realm keeps its layer EQUAL to what the engine holds:
+---it refuses new strokes and reverts instead of recording edits that do not exist, so the layer a
+---server sends a late joiner is what the server's physics has. The layer follows the engine across a
+---load of the same level (the engine re-applies it); a project load puts its layer in BEFORE the level
+---goes down (CarryIntoNextLevel) and asks for a full reload, so the project's terrain arrives on a
+---level that can still be edited.
 ---
 ---So everything the editor does is built from raise/lower "dabs" ({x, z, radius, delta}). A STROKE
 ---(mouse down to mouse up) is an ordered list of dabs and is the unit of undo, replication and
 ---saving. Flatten and smooth are brushes that CHOOSE their dabs from sampled heights; once chosen,
 ---a stroke is just data, so every realm applies exactly the same thing and a revert is exact.
+---
+---FOREIGN TERRAINS. A level that loads another level's terrain asset (a content pack such as
+---RealityMod, or RMBundles, mounts 2-4 whole other levels for their assets) has their visual terrains
+---cancelled in a VisualTerrain:Load hook, or the 32-bit client runs out of memory loading them (DXVK
+---allocation failure, measured with the cancel off). A cancelled load hands the engine VU's 12-byte
+---placeholder, and VU's TerrainEditManager adds every visual terrain the renderer prepares, that
+---placeholder included, to the list each edit walks until the level ends. Any ApplyHeightEdit,
+---RevertEdit or RevertAll then reads past it and kills the client (page fault at vu-core+0x223580):
+---one edit on XP1_004 with the RealityMod pack killed a client that had been in for 13 minutes,
+---within 10 s. So this realm watches every terrain name a level asks for (OnTerrainLoad, highest
+---priority, before anything cancels one) and, when one belongs to another level, makes NO
+---TerrainEditing call on that level: no probe, no strokes, no revert. The server does the same so
+---its physics never holds ground the clients cannot show. IsFrozen() is true and FrozenError() says
+---why. This lifts when the pack stops mounting whole levels (a bundle that references only the
+---assets it uses from the player's own game files loads no foreign terrain).
+---
+---Another level's OBJECTS crash it too, with no terrain of theirs loaded: VU client build 21097's
+---TerrainEditing:ApplyHeightEdit dies inside the call (exit 5, a lua_gettop on a garbage state from
+---vu-core.dll) on XP1_004 with MP_013's main bundle loaded as a terrain-free clone, and takes three
+---edits at the same spot without it (a minimal mod, no MapEditor: 2026-12-18). And so does content
+---from no level at all: one references-only bundle of vehicle blueprints (no terrain, no level folder)
+---on XP1_004 killed the client at its first edit in 2 of 3 runs (2026-12-19, VeniceUnleashed#945). So
+---ANY bundle a mod adds to the level's compartments (ContentPacks reports its own, original or clone;
+---OnLoadBundlesLast sees every other mod's) turns edits off the same way. The one exception is
+---MapEditor's own shell bundle (ShellPool), loaded on every level the terrain e2e has ever edited.
 ---
 ---Each realm keeps the LAYER: the strokes currently applied, in order, with the engine ids each
 ---one got here. Because dabs are additive, the order strokes are applied in does not change the
@@ -68,14 +100,20 @@ end
 
 function TerrainEdits:__init()
 	m_Logger:Write("Initializing TerrainEdits")
+	-- the terrains the level being loaded asked for that belong to another level (see the header)
+	self.m_ForeignTerrains = {}
+	self.m_ForeignContent = nil   -- the first bundle from another level's folder this level loads
+	self.m_LoadingLevel = nil
 	self:ResetVars()
 
 	-- An extension reload drops this Lua state but not the engine's edits, which would then be
 	-- applied twice (orphans plus the re-sent layer). Start from a clean terrain.
 	self:RevertEngine()
 
-	-- per process, never reset: how many levels this process has loaded (the engine limit above)
+	-- per process, never reset: how many levels this process has loaded (for the log)
 	self.m_LevelLoads = 0
+	-- the level the layer's strokes were made on: a load of another level drops the layer
+	self.m_LayerLevel = nil
 	-- does an edit change this realm's terrain on the current level: nil = not probed yet
 	self.m_Live = nil
 	self.m_ProbeIn = nil
@@ -84,6 +122,15 @@ function TerrainEdits:__init()
 	-- strokes refused because this realm is frozen (a count for the status line)
 	self.m_Refused = 0
 
+	-- highest priority, so this sees a terrain before a hook that cancels it (RMBundles: 999)
+	Hooks:Install('Terrain:Load', 65535, self, self.OnTerrainLoad)
+	Hooks:Install('VisualTerrain:Load', 65535, self, self.OnTerrainLoad)
+	-- The bundle list as the engine asked for it (first) and as it is loaded (last, after every mod's
+	-- hook): another level's bundle added by ANY mod (MapEditor's content packs, RMBundles, ...) turns
+	-- terrain editing off, not only the ones MapEditor added itself.
+	Hooks:Install('ResourceManager:LoadBundles', 65535, self, self.OnLoadBundlesFirst)
+	Hooks:Install('ResourceManager:LoadBundles', 1, self, self.OnLoadBundlesLast)
+	Events:Subscribe('Level:LoadResources', self, self.OnLevelLoadResources)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
 	Events:Subscribe('UpdateManager:Update', self, self.OnUpdatePass)
@@ -109,15 +156,150 @@ function TerrainEdits:IsAvailable()
 	return self.m_Available
 end
 
+---"levels/xp1_004/" for "Levels/XP1_004/XP1_004" (the folder a level's own assets live in), or nil.
+function TerrainEdits.LevelFolder(p_LevelName)
+	if type(p_LevelName) ~= 'string' or p_LevelName == '' then
+		return nil
+	end
+
+	local s_Folder = p_LevelName:lower():match('^(levels/[^/]+/)')
+	return s_Folder
+end
+
+---true when p_TerrainName belongs to another level than p_LevelName ("Levels/MP_012/..." on XP1_004).
+function TerrainEdits.IsForeignTerrain(p_TerrainName, p_LevelName)
+	local s_Folder = TerrainEdits.LevelFolder(p_LevelName)
+
+	if s_Folder == nil or type(p_TerrainName) ~= 'string' then
+		return false
+	end
+
+	-- A level's own terrain sits in a folder that STARTS with the level's folder name: XP4_Parl's is
+	-- under levels/xp4_parliament/.
+	local s_Name = p_TerrainName:lower()
+	local s_Prefix = s_Folder:sub(1, -2)
+	return s_Name:match('^levels/') ~= nil and s_Name:sub(1, #s_Prefix) ~= s_Prefix
+end
+
+function TerrainEdits:OnLevelLoadResources(p_LevelName)
+	self.m_ForeignTerrains = {}
+	self.m_ForeignContent = nil
+	self.m_EngineFolders = nil
+	self.m_LoadingLevel = p_LevelName
+
+	-- The engine re-applies its edits to the same level's terrain on every load; another level's
+	-- terrain does not show them (measured at the stroke's spot), so the layer does not follow there.
+	if self.m_LayerLevel ~= nil and tostring(p_LevelName):lower() ~= self.m_LayerLevel and not self.m_Carry then
+		if #self.m_Order > 0 then
+			m_Logger:Write("Loading another level: dropped the " .. #self.m_Order .. " terrain stroke(s) made on " ..
+				self.m_LayerLevel)
+		end
+
+		self:ResetVars()
+	end
+
+	self.m_Carry = false
+	self.m_LayerLevel = nil
+end
+
+---Terrain:Load / VisualTerrain:Load: records, never changes what loads.
+function TerrainEdits:OnTerrainLoad(p_Hook, p_TerrainName)
+	local s_Level = self.m_LoadingLevel or SharedUtils:GetLevelName()
+
+	if TerrainEdits.IsForeignTerrain(p_TerrainName, s_Level) then
+		local s_Name = tostring(p_TerrainName)
+
+		for _, l_Name in ipairs(self.m_ForeignTerrains) do
+			if l_Name == s_Name then
+				return
+			end
+		end
+
+		table.insert(self.m_ForeignTerrains, s_Name)
+		m_Logger:Warning("Level " .. tostring(s_Level) .. " loads another level's terrain (" .. s_Name .. "): terrain " ..
+			"editing is off on this level (VU's TerrainEditing crashes the game with a foreign terrain loaded)")
+	end
+end
+
+---true when the current level loaded another level's terrain: no TerrainEditing call is safe.
+function TerrainEdits:HasForeignTerrain()
+	return #self.m_ForeignTerrains > 0
+end
+
+---This level's bundles include one a mod added: another level's, a clone, or any other (see the header).
+function TerrainEdits:OnForeignContent(p_Bundle)
+	if self.m_ForeignContent == nil then
+		self.m_ForeignContent = tostring(p_Bundle)
+		m_Logger:Warning("Level loads content a mod adds (" .. self.m_ForeignContent .. "): terrain editing is off " ..
+			"on this level (VU's TerrainEditing crashes the client with it loaded, VeniceUnleashed#945)")
+	end
+end
+
+local function LevelFolder(p_Bundle)
+	return tostring(p_Bundle):lower():match('^levels/([^/]+)/')
+end
+
+-- MapEditor's own bundle (ShellPool): on every level the terrain e2e has edited, so not foreign content.
+local s_ShellsOk, s_Shells = pcall(require, '__shared/ShellManifest')
+local OWN_BUNDLE = s_ShellsOk and type(s_Shells) == 'table' and type(s_Shells.bundle) == 'string' and s_Shells.bundle:lower() or nil
+
+---The bundles the engine itself asked for in this call (the level's own), and their level folders.
+function TerrainEdits:OnLoadBundlesFirst(p_Hook, p_Bundles, p_Compartment)
+	-- per level (reset in OnLevelLoadResources): the level loads its compartments in several calls
+	self.m_EngineFolders = self.m_EngineFolders or {}
+	-- per call: OnLoadBundlesLast of the same call compares against it
+	self.m_EngineBundles = {}
+	local s_Level = LevelFolder(self.m_LoadingLevel or SharedUtils:GetLevelName() or '')
+
+	if s_Level ~= nil then
+		self.m_EngineFolders[s_Level] = true
+	end
+
+	for _, l_Bundle in ipairs(p_Bundles) do
+		local s_Folder = LevelFolder(l_Bundle)
+		self.m_EngineBundles[tostring(l_Bundle):lower()] = true
+
+		if s_Folder ~= nil then
+			self.m_EngineFolders[s_Folder] = true
+		end
+	end
+end
+
+---The list as it is loaded, after every mod's hook: a bundle the engine did not ask for is content a mod added
+---(another level's, or none's: see the header), except MapEditor's own shells and the loading screens' UI.
+function TerrainEdits:OnLoadBundlesLast(p_Hook, p_Bundles, p_Compartment)
+	local s_Engine = self.m_EngineBundles or {}
+	self.m_EngineBundles = nil
+
+	if p_Compartment == ResourceCompartment.ResourceCompartment_Frontend then
+		return
+	end
+
+	for _, l_Bundle in ipairs(p_Bundles) do
+		local s_Name = tostring(l_Bundle):lower()
+
+		if not s_Engine[s_Name] and s_Name ~= OWN_BUNDLE then
+			self:OnForeignContent(l_Bundle)
+			break
+		end
+	end
+end
+
+---true when no TerrainEditing call is safe on this level: another level's terrain or objects are loaded.
+function TerrainEdits:HasForeignContent()
+	return self:HasForeignTerrain() or self.m_ForeignContent ~= nil
+end
+
 function TerrainEdits:RevertEngine()
-	if self:IsAvailable() then
+	if self:IsAvailable() and not self:HasForeignContent() then
 		pcall(function() TerrainEditing:RevertAll() end)
 	end
 end
 
---- The editor's layer belongs to the level it was made on, so it is dropped -- unless a project load
---- asked for it to be carried (CarryIntoNextLevel): then the engine's re-apply IS how the project's
---- terrain reaches the new level, and the bookkeeping stays with it.
+--- The layer stays with the engine: VU re-applies its edits to the same level's terrain on the next
+--- load, full or kept (see the header), so the bookkeeping must stay equal to that. The next level's
+--- Level:LoadResources drops it when that is ANOTHER level (its terrain does not show them), unless a
+--- project load asked for it to be carried there (CarryIntoNextLevel).
 ---
 --- No engine call here. RevertAll during Level:Destroy makes the dying level's heightfield write its
 --- saved tile baselines back while it is being torn down, and the process then dies ~5-17 s into the
@@ -126,7 +308,6 @@ end
 --- the engine did not show on the other map (measured at the stroke's spot).
 function TerrainEdits:OnLevelDestroy()
 	local s_Count = #self.m_Order
-	local s_Frozen = self:IsFrozen()
 	self.m_Live = nil
 	self.m_ProbeIn = nil
 
@@ -134,32 +315,32 @@ function TerrainEdits:OnLevelDestroy()
 		self:DropPreview(l_Id)
 	end
 
-	if s_Frozen then
-		-- Nothing done here reaches the engine: what it holds (the first level's set, which the
-		-- layer already equals) stays, on every level this process loads from now on.
-		self.m_Carry = false
-		m_Logger:Write("Level destroyed: the " .. s_Count .. " frozen terrain stroke(s) stay (VU: first level of a " ..
-			"process only)")
-		return
-	end
-
-	if self.m_Carry then
-		self.m_Carry = false
-		m_Logger:Write("Level destroyed: " .. s_Count .. " terrain stroke(s) carried into the next level")
-		return
-	end
-
-	self:ResetVars()
+	self.m_LayerLevel = (SharedUtils:GetLevelName() or ''):lower()
 
 	if s_Count > 0 then
-		m_Logger:Write("Level destroyed: dropped " .. s_Count .. " terrain stroke(s) from the layer (no engine call " ..
-			"during a level destroy)")
+		m_Logger:Write("Level destroyed: " .. s_Count .. " terrain stroke(s) stay with the engine for the next load" ..
+			(self.m_Carry and " (a project load carries them)" or " of this level"))
 	end
 end
 
 function TerrainEdits:OnLevelLoaded()
 	self.m_LevelLoads = self.m_LevelLoads + 1
-	self.m_ProbeIn = PROBE_DELAY
+
+	-- Only the server probes by itself. VU's TerrainEditing paints the heightfield inside the Lua call
+	-- while the client's render job reads it and terrain is still streaming in; a client that joined
+	-- with other levels' terrain loaded (a content pack) died ~50 s after this probe, 2 of 2, and lived
+	-- with it off. The client probes when terrain editing is first used (RequestProbe), long after the
+	-- load. The server has no render job.
+	if not SharedUtils:IsClientModule() then
+		self.m_ProbeIn = PROBE_DELAY
+	end
+end
+
+---Probe on the next frame if this level has not been probed yet (client: on first use of the brush).
+function TerrainEdits:RequestProbe()
+	if self.m_Live == nil and self.m_ProbeIn == nil then
+		self.m_ProbeIn = 0
+	end
 end
 
 ---A project load: make p_Strokes this realm's layer NOW, on the level that is about to go, and keep
@@ -177,39 +358,59 @@ function TerrainEdits:IsLive()
 	return self.m_Live
 end
 
----true when this realm's terrain can no longer change (see the header). Before this level's probe
----has run (its first second), a process past its first level is taken to be frozen: that is what
----every probe of a later level has measured.
+---true when this realm's terrain can no longer change on this level (see the header). Before this
+---level's probe has run (its first second), a level whose load kept resources is taken to be frozen.
 function TerrainEdits:IsFrozen()
+	if self:HasForeignContent() then
+		return true
+	end
+
 	if self.m_Live ~= nil then
 		return self.m_Live == false
 	end
 
-	return self.m_LevelLoads >= 2
+	-- not probed yet: a load that kept resources is frozen (see the header)
+	return BundleManager ~= nil and BundleManager:KeptResources() or false
 end
 
 ---The realm's terrain state for status lines: { live, levelLoads, count, refused }
 function TerrainEdits:Status()
 	return { live = self.m_Live, frozen = self:IsFrozen(), levelLoads = self.m_LevelLoads, count = #self.m_Order,
-		refused = self.m_Refused }
+		refused = self.m_Refused, foreignTerrain = self.m_ForeignTerrains[1], foreignContent = self.m_ForeignContent }
 end
 
-local FROZEN_ERROR = 'terrain edits cannot take effect on this level: VU applies them on the first level a game ' ..
-	'process loads only, and this process has loaded %d'
+local FROZEN_ERROR = 'terrain edits cannot take effect on this level: it was reloaded keeping its resources, and ' ..
+	'VU\'s TerrainEditing does not change a level loaded that way. Loading the project again reloads it fully'
 
 function TerrainEdits:FrozenError()
-	return string.format(FROZEN_ERROR, self.m_LevelLoads)
+	if self:HasForeignTerrain() then
+		return 'terrain edits are off on this level: it loads another level\'s terrain (' .. self.m_ForeignTerrains[1] ..
+			'), and VU\'s TerrainEditing crashes the game when one is loaded'
+	end
+
+	if self.m_ForeignContent ~= nil then
+		return 'terrain edits are off on this level: it loads content a mod adds (' .. self.m_ForeignContent ..
+			'), and VU\'s TerrainEditing crashes the client with it loaded (VeniceUnleashed#945)'
+	end
+
+	return FROZEN_ERROR
 end
 
 ---One small edit at open terrain near the level's centre, measured and taken back out in the same
 ---frame (nothing is drawn in between).
 function TerrainEdits:ProbeLive()
-	if not self:IsAvailable() then
+	if not self:IsAvailable() or self:HasForeignContent() then
 		return false
 	end
 
-	for l_Ring = 0, 30 do
-		local s_Steps = math.max(1, l_Ring * 6)
+	-- Several spots: on a full load an edit takes on most of a level's terrain but not everywhere (MP_003:
+	-- it took at -200,100 and -400,-400 and not at 33,0, 100,-300 or 500,0), so one spot cannot tell a
+	-- frozen level (no spot takes: a load that kept resources) from such a patch. Spread over the rings,
+	-- live as soon as one takes.
+	local s_Tried, s_LastX, s_LastZ = 0, nil, nil
+
+	for l_Ring = 0, 30, 3 do
+		local s_Steps = math.max(1, l_Ring * 2)
 
 		for k = 0, s_Steps - 1 do
 			local a = 2 * math.pi * k / s_Steps
@@ -224,9 +425,23 @@ function TerrainEdits:ProbeLive()
 					TerrainEditing:RevertEdit(s_Id)
 				end
 
-				return s_After ~= nil and math.abs(s_After - s_Before) > 0.3, x, z
+				if s_After ~= nil and math.abs(s_After - s_Before) > 0.3 then
+					return true, x, z
+				end
+
+				s_Tried, s_LastX, s_LastZ = s_Tried + 1, x, z
+
+				if s_Tried >= 12 then
+					return false, s_LastX, s_LastZ
+				end
+
+				break   -- one spot per ring: spread out
 			end
 		end
+	end
+
+	if s_Tried > 0 then
+		return false, s_LastX, s_LastZ
 	end
 
 	return nil
@@ -247,10 +462,13 @@ function TerrainEdits:OnUpdatePass(p_Delta, p_Pass)
 	local s_Live, x, z = self:ProbeLive()
 	self.m_Live = s_Live
 
-	if s_Live == false then
+	if s_Live == false and x == nil then   -- not probed: no TerrainEditing, or another level's terrain is loaded
+		m_Logger:Warning(self:HasForeignContent() and self:FrozenError()
+			or "Terrain edits are off on this level: VU's TerrainEditing is not available")
+	elseif s_Live == false then
 		m_Logger:Warning(string.format("Terrain edits do not take on this level (level %d of this process, probed at " ..
-			"%.0f, %.0f): VU's TerrainEditing works on the first level a process loads only. %d stroke(s) in " ..
-			"effect are the ones carried from that level.", self.m_LevelLoads, x, z, #self.m_Order))
+			"%.0f, %.0f; its load kept resources: %s). %d stroke(s) in effect are the ones the engine carried in.",
+			self.m_LevelLoads, x, z, tostring(BundleManager:KeptResources()), #self.m_Order))
 	else
 		m_Logger:Write("Terrain edits live on this level (level " .. self.m_LevelLoads .. " of this process): " ..
 			tostring(s_Live))
@@ -319,6 +537,10 @@ end
 ---@param p_Dabs table[]
 ---@return table|nil engineIds, string|nil error
 function TerrainEdits:ApplyDabs(p_Dabs)
+	if self:HasForeignContent() then
+		return nil, self:FrozenError()
+	end
+
 	if not self:IsAvailable() then
 		return nil, 'TerrainEditing is not available on this VU build'
 	end
@@ -342,6 +564,10 @@ end
 
 function TerrainEdits:RevertIds(p_Ids)
 	local s_Missing = 0
+
+	if self:HasForeignContent() then   -- no engine call (see the header); nothing was applied here anyway
+		return #p_Ids
+	end
 
 	for i = #p_Ids, 1, -1 do
 		if not TerrainEditing:RevertEdit(p_Ids[i]) then

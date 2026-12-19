@@ -39,10 +39,12 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ReceiveProjectHeaders', self, self.OnReceiveProjectHeaders)
 	NetEvents:Subscribe('MapEditorClient:ReceiveCurrentProjectHeader', self, self.OnReceiveCurrentProjectHeader)
 	NetEvents:Subscribe('MapEditorClient:ProjectImportFinished', self, self.OnProjectImportFinished)
+	NetEvents:Subscribe('MapEditorClient:RealityModImportProgress', self, self.OnRealityModImportProgress)
 	NetEvents:Subscribe('MapEditorClient:ReceivePrefabs', self, self.OnReceivePrefabs)
 	NetEvents:Subscribe('MapEditorClient:PrefabTags', self, self.OnPrefabTags)
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
 	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
+	NetEvents:Subscribe('MapEditorClient:BundleStatus', self, self.OnBundleStatus)
 	NetEvents:Subscribe('MapEditor:TerrainLayer', TerrainBrush, TerrainBrush.OnLayer)
 	NetEvents:Subscribe('MapEditor:TerrainServerStatus', TerrainBrush, TerrainBrush.OnServerStatus)
 
@@ -404,6 +406,10 @@ function MapEditorClient:OnProjectImportFinished(p_Msg)
 	WebUpdater:AddUpdate('ProjectImportFinished', p_Msg)
 end
 
+function MapEditorClient:OnRealityModImportProgress(p_Msg)
+	WebUpdater:AddUpdate('RealityModImportProgress', p_Msg)
+end
+
 ----------- WebUI functions----------------
 
 function MapEditorClient:OnUIReloaded()
@@ -439,6 +445,16 @@ function MapEditorClient:OnVehiclePartResult(p_Json)
 
 	if s_Ok and type(s_Data) == 'table' then
 		WebUpdater:AddUpdate('VehiclePartResult', s_Data)
+	end
+end
+
+--- The Bundle Manager's state from the server (BundleSync:Status), plus what THIS client loaded.
+function MapEditorClient:OnBundleStatus(p_Json)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
+
+	if s_Ok and type(s_Data) == 'table' then
+		s_Data.clientApplied = BundleManager:GetApplied()
+		WebUpdater:AddUpdate('BundleStatus', s_Data)
 	end
 end
 

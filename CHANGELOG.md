@@ -33,8 +33,9 @@ This entry covers everything since then.
 - Terrain mode: toolbar mountain button or T. It has Raise, Lower, Flatten and Smooth brushes, with size and strength controls.
 - Each stroke is one undoable command and shows in History.
 - Strokes are saved per project, exported and imported as `terrainEdits` (import keeps them), carried through a project load, and sent to clients that join late.
-- Each realm is either **live** or **frozen** (see Known limitations). On a frozen realm the toolbar turns painting off and says why and what to do. The server refuses strokes it cannot apply, so its physics and late joiners always match what the engine shows. A project loaded on a frozen server keeps its strokes: they are saved and exported with it, and applied when the server next starts with it.
-- **Load at next server start** (Terrain toolbar): a one-shot that loads the project with the server's first level, the only level where its terrain can be applied and edited again.
+- Each realm is either **live** or **frozen** (see Known limitations). On a frozen realm the toolbar turns painting off and says why and what to do. The server refuses strokes it cannot apply, so its physics and late joiners always match what the engine shows.
+- **Every level load on a MapEditor server is a full one** (VU's `AlwaysClearGameCompartment`), so terrain stays editable after a project load, a Bundle Manager change or an admin `restartRound`. A reload takes ~15 s on the server and ~33 s on a client instead of ~9 s / ~18 s.
+- **Load at next server start** (Terrain toolbar): a one-shot that loads the project with the server's first level.
 
 ### EBX editing, overrides and prefabs (new)
 - **Live in-game EBX editing:** edit an object's blueprint fields in the inspector.
@@ -46,6 +47,11 @@ This entry covers everything since then.
 - **Assets window:** author blueprint assets from nothing. Assets can have components, children, nesting, connections and variants. Placed objects can be reparented under an asset instance.
 - **Vehicle parts:** add, offset, edit and remove parts on a vehicle. Parts persist through save and load and through a level reload.
 - Inspector fields are grouped by the type that declares them, base-most first.
+
+### Extra content: content packs and the Bundle Manager (new)
+- A project chooses the extra content its level loads (content packs such as RealityMod, and mounts of other levels' bundles) in the Bundle Manager. It is saved with the project, exported and imported as `header.bundleManifest`, and applied on the server and every client at the level load.
+- **Built levels bring their content with them.** `tools/level.py build` writes a second mod next to the level loader, `<loader>-content`, when any project in the build chose extra content: MapEditor's content-pack runtime with a per-level table of what each level loads (including the game modes `gamemode_map.json` serves a save in). `tools/level.py install` installs both. The built level then loads with neither MapEditor nor another bundle loader installed. Covered offline by `tools/e2e/server/content_mod_test.py` and in game by vu-devenv's `level-e2e --realitymod none` (a content pack on a vanilla level).
+- A content pack never loads another level's bundle twice: when another loader (RMBundles) already added the original, its terrain-free clone is not added on top.
 
 ### Standalone web editor (new)
 - MapEditor runs in a normal browser with no game attached. Run `pnpm serve` and open `localhost:8080`.
@@ -97,7 +103,8 @@ Other fixes:
 - A USD level export and import pipeline for research lives under `tools/usd` and `tools/meshes`. It is not part of the mod at runtime.
 
 ### Known limitations
-- **Terrain edits apply only on the first level a server or client process loads** (an engine limit, measured). A second level is frozen, even on a different map. Edits that were live when the first level went down stay frozen into every later level. MapEditor reports this state and stays consistent with it, but cannot lift it: painting again needs a server restart (use "load at next server start"). See `docs/terrain-editing.md`.
+- **Terrain editing is off on a level that loads extra content**, such as a RealityMod map's extra bundles or any other mod's added bundle. VU client build 21097's `TerrainEditing` exits the game client when another level's bundle is loaded, even one without a terrain, and also with a references-only bundle of vehicle blueprints from no level at all (VeniceUnleashed#945). It was reproduced with a minimal mod and no MapEditor. Every bundle a mod adds to the level counts, except MapEditor's own shells. The toolbar says why, and objects stay editable. See `docs/terrain-editing.md`.
+- **Terrain edits do not take on a level whose load kept the previous level's resources** (an engine limit, measured): an admin `restartRound`, or a one-level map list rotating onto itself. Any full load makes them live again, and MapEditor makes every level load a full one. On a full load an edit takes on most of a level's terrain but not every spot (MP_003). See `docs/terrain-editing.md`. (This was first measured as "the first level of a process only"; that reading came from same-level restarts and a one-spot probe.)
 - **A RealityMod save loads fully only when its `requiredBundles` are mounted.** RealityMod mounts them when it runs alongside MapEditor; MapEditor itself never mounts them, in this release or on `development`. On a MapEditor-only server, objects whose blueprints live in another level's bundle are skipped:
   - the server logs one "Couldn't find the specified instance" error per object,
   - the client logs a warning with the count, "Project loaded with N objects skipped".

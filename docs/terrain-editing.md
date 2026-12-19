@@ -73,78 +73,114 @@ It paints the level's heightfield through VU's
 - **Late join:** the server sends a joining client the whole layer. The client re-sends it to its
   WebUI when the WebUI boots, because the WebUI boots lazily.
 
-## The engine limit: first level per process
+## The engine limit: a reload that keeps resources
 
-**TerrainEditing changes the terrain only on the first level a game process loads.** This holds for the
-server and for every client. After any later level load (a round restart, a map change, a project load
-that reloads the level), `ApplyHeightEdit` still returns ids and `RevertEdit` / `RevertAll` still return
-`true`, but the terrain does not change, for the rest of that process. The official docs (build 20939)
-do not mention this; they only say edits survive a level load.
+**TerrainEditing does not change the terrain on a level whose load kept the previous level's resources.**
+That is a reload of the same level and game mode that nothing asked to be full: `mapList.restartRound`,
+or `mapList.runNextRound` with only that level in the list. The engine then skips loading the level's
+bundles (the `ResourceManager:LoadBundles` hook does not fire for the Game compartment) and reloads the
+terrain in place, and `ApplyHeightEdit` still returns ids and `RevertEdit` / `RevertAll` still return
+`true`, but nothing changes, on the server and on every client that came through that reload. **Any full
+load makes editing live again**: a change of level or game mode, or a same-level reload with the Game
+compartment cleared (`ResourceManager:AlwaysClearGameCompartment(true)`, which MapEditor keeps on, so
+every level load on a MapEditor server is a full one). The official docs (build 20939) mention neither; they only say
+edits survive a level load.
 
-Measured on the dev server (build 21097, MP_001), each against the same probe on the first level, where a
-+3 m edit reads 79.64 -> 82.64 in the same frame:
+Across every load, full or kept, the engine keeps its edits and re-applies them to that level's terrain.
 
-| Experiment | Level 2 (or later) |
+Measured 2026-12-18 on the dev server (MP_001 and MP_003; server `mapeditor.terrain` over RCON, client
+`tools/e2e/client_terrain_edit_e2e.py`):
+
+| Experiment | Result |
 |---|---|
-| Round restart with no edit alive and no `RevertAll` at `Level:Destroy` | dead: 79.64 -> 79.64 |
-| Same, with NO TerrainEditing call at all before it (no probe, no `RevertAll` at start) | dead |
-| A different map (MP_003) as the fourth level | dead |
-| An edit made on level 2, read on level 3 | absent |
-| An edit applied during level 3's `Level:LoadResources`, before its terrain exists | absent |
-| An edit alive when level 1 was destroyed | present on level 2 and level 3; `RevertAll` cannot remove it |
-| An edit alive when level 1 was destroyed, `RevertAll` in that `Level:Destroy` (the old default) | gone on level 2, but see below |
-| An edit applied during level 2's `Level:LoadResources` (the first transition) | absent on level 2 |
+| A +3 m edit, then a full reload (mode change), a kept restart, and a full reload back | the edit is present on all three; the full ones are live, the kept one is not |
+| `RevertAll` on the later full-load level | the carried edit is gone |
+| Client, 4th level of the process (a full reload after a kept one) | 2 raw edits took +3 m and reverted exactly; client alive |
+| MP_003, a fresh server's FIRST level, several spots | takes at -200,100 and -400,-400; not at 33,0, 100,-300, 500,0 |
+| MP_003, a kept restart right after | no spot takes, including the two that did |
+| MP_003 first, then MP_001 (a map change, full) | MP_001 live |
 
-**`RevertAll` in `Level:Destroy` is not safe, and the editor no longer does it.** With edits alive, it makes
+So on a full load an edit takes on most of a level's terrain but not every spot, and **a probe of one
+spot cannot tell a frozen level from such a patch**. The editor's probe tries several spots
+(`TerrainEdits:ProbeLive`).
+
+This section used to say the limit was "the first level a game process loads, for the rest of that
+process" (build 21097). Every later level measured then came through a same-level round restart, and
+the one different map (MP_003) was probed at a spot that does not take even on a fresh server.
+
+**`RevertAll` in `Level:Destroy` is not safe, and the editor does not do it.** With edits alive, it makes
 the dying level's heightfield write its saved tile baselines back while the level is torn down; the
 client (and sometimes the server) then dies 5-17 s into the next level's load, a read fault in `lua.dll`
 while VU unloads the mods, with no log line and no minidump. Bisected on XP1_002 -> XP1_001 under
 RealityMod with the generated loader, one variable at a time: no strokes survive, strokes without the
 revert survive, strokes with it die. Without it, the edits measured on XP1_002 did not show on XP1_001
-at the same spot. What a same-map round restart keeps follows the row above (present, frozen); a frozen
-leftover beats a dead client.
-
-So nothing MapEditor does causes it, and nothing a mod can call undoes it: the only way back is a new
-process. The edits alive when the first level is destroyed are carried into every later level and are
-then **frozen** there.
+at the same spot.
 
 ### How the editor handles it
 
-- **Each realm probes** shortly after each level load: a 1 m test dab at open terrain, measured and
-  reverted in the same frame. The server sends its result to every client (`MapEditor:TerrainServerStatus`).
+- **Each realm probes** shortly after each level load (the server by itself, a client when the brush is
+  first used): a 1 m test dab at several open-terrain spots, each measured and reverted in the same
+  frame; live as soon as one takes. The server sends its result to every client
+  (`MapEditor:TerrainServerStatus`). Before the probe, a level whose load kept resources is taken to be
+  frozen (`BundleManager:KeptResources`).
+- **Every level load is a full one** (`BundleManager`, VU's `AlwaysClearGameCompartment`): project loads,
+  Bundle Manager changes and an admin `restartRound` alike, so terrain stays editable after any reload. A
+  project's strokes become the layer before the level goes down, on the server and every client, and the
+  engine re-applies them to the new level. The cost on MP_001: ~15 s server / ~33 s client per reload
+  instead of ~9 s / ~18 s.
+- **The layer follows the engine.** It stays across a load of the same level (the engine re-applies it)
+  and is dropped when another level loads (its terrain does not show the edits).
 - **A frozen realm keeps its layer equal to what its engine has.** The server refuses strokes and undos
   it cannot apply instead of recording edits that do not exist, so what it sends a late joiner and what
   every client shows is the terrain the server's physics (soldiers, vehicles, bullets, bots) collides
-  with. A frozen client keeps counting the server's commands but cannot show them.
-- **Painting is off on a frozen realm,** and the terrain toolbar says why and what to do:
-  - the server is frozen: every player's toolbar offers *Load this project at the next server start*;
-  - only this client is frozen: restart the game and rejoin. The server and the other players are fine.
-- **A project loads without a level reload when it can,** so nobody's terrain freezes: same map and mode,
-  nothing edited on the level yet (no command run, no blueprint layer, vehicle parts or terrain strokes),
-  every bundle it needs mounted, and no vehicle parts in the project. That is the case right after a
-  server start. Otherwise it reloads the level, as before.
-- **A project load that reloads the level carries its terrain** while the server is still live: its
-  strokes become the layer before the round restarts, on the server and every client, and the engine
-  re-applies them to the new level. After that, the server is frozen.
-- **A project loaded on a frozen server** keeps its strokes as the project's layer: they are not shown
-  (the server does not have them), they are saved and exported with the project, and the toolbar says so.
+  with. Painting is off and the toolbar says why; loading the project again reloads the level fully.
+- **A project loads without a level reload when it can:** same map and mode, nothing edited on the level
+  yet (no command run, no blueprint layer, vehicle parts or terrain strokes), every bundle it needs
+  mounted, and no vehicle parts in the project.
 - **Load at the next server start** (`ProjectManager:ArmBootProject`, the toolbar button, or
-  `mapeditor.boot <id>` over RCON) arms a project for one server start. That start loads the project with
-  its first level, the only level on which its terrain can be applied and edited again. It is one-shot:
-  a project that fails to load cannot take every later start down with it.
+  `mapeditor.boot <id>` over RCON) still arms a project for one server start.
 
 ### What a player has to do
 
 | Situation | Terrain editing |
 |---|---|
-| Fresh server, fresh game, load a project, edit | works for everyone (the project loads in place) |
-| A project load or round restart reloaded the level | frozen on the server and on every game that was in. Arm the project, restart the server, players restart their game and rejoin |
-| A player joins a live server with a freshly started game | works for them |
-| A player who stayed through a reload | frozen for that player only until they restart their game |
+| Fresh server, fresh game, load a project, edit | works for everyone |
+| A project loaded, or any other reload on a MapEditor server | works for everyone who stayed through it |
+| A server without MapEditor (a released map): a `restartRound` | frozen until the next full load (does not matter: nobody paints there) |
+| A player joins a live server | works for them |
 
 VU has no RCON command that restarts the server process, so the editor cannot restart it itself: that
 is the host's restart (a hosting panel, `systemctl restart`, `./dev docker reload --restart` in
 vu-devenv).
+
+## The other limit: another level's content loaded
+
+VU client build 21097's `TerrainEditing:ApplyHeightEdit` exits the game (vu.exe exit 5, no minidump) when the
+level also loads a bundle from another level's folder, even one with no terrain of its own. This is what
+RealityMod maps do: XP1_004 mounts MP_013, MP_012 and Coop_006.
+
+The measurement used a minimal mod with no MapEditor (2026-12-18):
+- XP1_004 with MP_013's main bundle loaded as a terrain-free, references-only clone: the client died inside
+  the first edit.
+- The same mod without that bundle: three edits at the same spot applied and reverted.
+
+A wine `+seh` trace puts the fault in VU's own code: a `lua_gettop` on a garbage `lua_State`, reached from
+`vu-core.dll` after a loop over corrupted records. It is reported to VU with that repro.
+
+It is not about other levels at all. On 2026-12-19 one references-only bundle of vehicle blueprints, from no
+level's folder and with no terrain, killed the client at its first edit on XP1_004 in 2 of 3 runs (posted on
+VeniceUnleashed#945). Any bundle a mod adds to the level counts; MapEditor's own shell bundle
+(`mapeditor/shellsb`) is the one exception, loaded on every level the terrain tests have edited.
+
+Until VU fixes it, MapEditor turns terrain editing off on such a level, the same way it does for another
+level's terrain:
+- `TerrainEdits` hooks `ResourceManager:LoadBundles` twice: first (highest priority) to record what the
+  engine asked for, last (lowest) to see the list every mod's hook made of it. The first bundle that the
+  engine did not ask for, other than the shells and the loading screens' UI, turns editing off
+  (`TerrainEdits:OnForeignContent`). `ContentPacks` reports its own bundles the same way.
+- From then on neither realm makes a `TerrainEditing` call on that level.
+- The toolbar says why. Objects stay editable. Removing the extra content in the Bundle Manager (or the mod
+  that adds it) makes terrain editable again on the next load.
 
 ## Testing
 

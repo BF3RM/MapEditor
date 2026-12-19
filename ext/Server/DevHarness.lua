@@ -652,7 +652,7 @@ function DevHarness:RegisterCommands()
 	--   mapeditor.terrain height x z [x z..] -> { heights = [{x, z, y|nil, kind}] } (vertical ray, terrain only)
 	--   mapeditor.terrain full               -> the layer with the encoded dabs
 	--   mapeditor.terrain live               -> does an edit take on this level: { live (the level's probe),
-	--                                           probeNow, levelLoads } (VU: first level of a process only)
+	--                                           probeNow, levelLoads } (frozen: the load kept resources)
 	--   mapeditor.terrain test x z [r] [d]   -> one raw edit, measured, reverted: { before, after, back, took }
 	--   mapeditor.terrain project <id>       -> the strokes a saved project holds: { project, count, ids }
 	--   mapeditor.terrain carry | atload x z [r] [d] | revertatload   level-transition experiments (docs/terrain-editing.md)
@@ -747,7 +747,8 @@ function DevHarness:RegisterCommands()
 			local s_Status = TerrainEditManager:Status()
 			return Reply({ live = TerrainEdits:IsLive(), frozen = TerrainEdits:IsFrozen(), probeNow = s_Probe, x = x, z = z,
 				levelLoads = TerrainEdits.m_LevelLoads, count = TerrainEdits:Count(), projectCount = s_Status.projectCount,
-				refused = s_Status.refused, boot = s_Status.boot, project = s_Status.project })
+				refused = s_Status.refused, boot = s_Status.boot, project = s_Status.project,
+				foreignContent = TerrainEdits.m_ForeignContent, foreignTerrain = TerrainEdits.m_ForeignTerrains[1] })
 		end
 
 		if s_Verb == 'height' then
@@ -783,6 +784,46 @@ function DevHarness:RegisterCommands()
 	-- The project the next server start loads with its first level (ProjectManager:ArmBootProject).
 	--   mapeditor.boot                 -> { boot = {id, projectName, mapName} | null }
 	--   mapeditor.boot <projectId>     arm it;  mapeditor.boot clear   disarm
+	-- mapeditor.bundles [get]          -> BundleSync:Status() (manifest, applied, every client's match, level)
+	-- mapeditor.bundles set <json>     -> apply a manifest to the running level and reload it, like the Bundle Manager's
+	--                                     Apply with no project loaded (the project's own manifest is not changed)
+	-- mapeditor.bundles clear          -> the same with no packs and no mounts: e.g. a control run of a level without
+	--                                     its content pack, no restart needed
+	self:Register("mapeditor.bundles", function(p_Self, p_Args)
+		local s_Verb = p_Args[1] or 'get'
+
+		if s_Verb == 'get' then
+			return Reply(BundleSync:Status())
+		end
+
+		local s_Manifest
+
+		if s_Verb == 'clear' then
+			s_Manifest = { packs = {}, mounts = {} }
+		elseif s_Verb == 'set' then
+			local s_Ok, s_Decoded = pcall(function() return json.decode(table.concat(p_Args, ' ', 2)) end)
+
+			if not s_Ok or type(s_Decoded) ~= 'table' then
+				return Fail('usage: mapeditor.bundles set {"packs":["RealityMod"],"mounts":[]}')
+			end
+
+			s_Manifest = BundleManager:Normalize(s_Decoded)
+
+			for _, l_Mount in ipairs(s_Manifest.mounts) do
+				if not BundleSync:InCatalog(l_Mount) then
+					return Fail("not in the catalog: " .. tostring(l_Mount.superBundle))
+				end
+			end
+		else
+			return Fail("usage: mapeditor.bundles [get | set <json> | clear]")
+		end
+
+		BundleManager:SetManifest(s_Manifest)
+		BundleSync:Broadcast()
+		BundleSync:ReloadLevel()
+		return Reply({ manifest = BundleManager:GetManifest(), reloading = SharedUtils:GetLevelName() })
+	end)
+
 	self:Register("mapeditor.boot", function(p_Self, p_Args)
 		local s_Arg = p_Args[1]
 

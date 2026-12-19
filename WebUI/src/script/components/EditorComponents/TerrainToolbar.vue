@@ -125,6 +125,8 @@ export default class TerrainToolbar extends Vue {
 	serverFrozen = false;
 	levelLoads = 0;
 	serverLevelLoads = 0;
+	foreignTerrain: string | null = null;
+	foreignContent: string | null = null;
 	projectCount: number | null = null;
 	boot: { id: number; projectName: string } | null = null;
 	project: number | null = null;
@@ -179,6 +181,8 @@ export default class TerrainToolbar extends Vue {
 		this.serverFrozen = status.serverFrozen;
 		this.levelLoads = status.levelLoads;
 		this.serverLevelLoads = status.serverLevelLoads;
+		this.foreignTerrain = status.foreignTerrain;
+		this.foreignContent = status.foreignContent;
 		this.projectCount = status.projectCount;
 		this.boot = status.boot;
 		this.project = status.project;
@@ -200,6 +204,20 @@ export default class TerrainToolbar extends Vue {
 				  this.projectCount +
 				  ' terrain stroke(s) that are not in it; they stay saved with the project and are applied when the server starts with it.'
 				: '';
+		if (this.foreignTerrain) {
+			return (
+				"Terrain painting is off on this level: it loads another level's terrain (" +
+				this.foreignTerrain +
+				", from the extra bundles a RealityMod map mounts), and VU's terrain editing crashes the game when one is loaded. Objects can still be edited."
+			);
+		}
+		if (this.foreignContent) {
+			return (
+				"Terrain painting is off on this level: it loads extra content (" +
+				this.foreignContent +
+				", added by a content pack or another mod), and VU's terrain editing crashes the game client while any is loaded (VU issue #945). Objects can still be edited. Remove the extra bundles in the Bundle Manager to paint terrain."
+			);
+		}
 		if (this.serverFrozen) {
 			return (
 				'Terrain painting is off: the server can no longer change its terrain. VU applies terrain edits only on the first level a server process loads, and this one has loaded ' +

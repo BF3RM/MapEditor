@@ -18,7 +18,17 @@ and each step is one command.
 | import | `tools/level.py import FILE [--db PATH] [--replace]`, or in game Project Settings > Import with the file's text | both store every table the editor reads; the in-game Import now keeps `ebx` and `blueprintLayer` too |
 | check | `tools/level.py roundtrip FILE`, `tools/level.py diff A B` | import + export through a scratch database must give the same project; `diff` compares two files by object guid, partition and stroke |
 | build | `tools/level.py build FILE --base <RMLevelLoaderGen> [-o mods/rm-levelloader]` | LevelLoaderGen, the generator CI uses, with Rime built from the commit it pins; the file replaces that map's save in the base, every other level comes from the base. Prints the drop report: anything the save holds that the build cannot express fails the build |
-| install | `tools/level.py install mods/rm-levelloader <Server>/Admin/Mods` | merges into an installed loader, keeps the other levels and a correct `mod.json` |
+| install | `tools/level.py install mods/rm-levelloader <Server>/Admin/Mods` | merges into an installed loader, keeps the other levels and a correct `mod.json`; also installs the content mod below when the build made one |
+
+**Extra content.** A project that chose content in the Bundle Manager (a content pack, mounts) carries it as
+`header.bundleManifest`. `build` then also writes `mods/rm-levelloader-content` (`tools/content_mod.py`):
+MapEditor's content-pack runtime, the packs the levels use, their terrain-free clones of other levels' bundles
+(`tools/content_packs/build_refs.py`, built from the local game with the build's Rime: `--game`/`$BF3_GAME`), and a
+table of which level and game mode loads what (each save's own mode and every mode `gamemode_map.json` serves
+it in). Add it to `ModList.txt` next to the loader; the built levels then load their content with neither
+MapEditor nor another bundle loader installed. Two saves that load different content for the same level and
+mode fail the build. `level-e2e --realitymod none --base none --project FILE` checks it in game on a vanilla
+server.
 
 **For production** the same file goes to RMLevelLoaderGen instead: put it in `in/map_saves/` (replacing
 that map's save), open a pull request, and the repository's CI builds `rm-levelloader` on Linux with the
@@ -31,8 +41,8 @@ game: edit (object, EBX override, terrain stroke) and save, export to a file, im
 server and compare, build and install, boot it under RealityMod without MapEditor, and probe the object,
 the override and the terrain heights in engine against a control boot of the released loader.
 
-Terrain strokes apply on the first level a server loads only (an engine limit, see §6), so a level
-with terrain edits must be the server's first map.
+Terrain strokes do not apply on a level whose load kept the previous level's resources (a same-level
+round restart; an engine limit, see §6 and docs/terrain-editing.md). Any full level load applies them.
 
 ---
 
@@ -112,7 +122,7 @@ generator renames `left` → `right`), and `blueprintCtrRef` already has the gui
 | Objects that cannot be instantiated (capture points — see #394) | ✅ placeholders bake into real RODs |
 | **Per-instance EBX overrides** | ✅ (see §5) |
 | **Apply-to-blueprint** | ✅ for every ROD the bake emits; untouched level objects keep the stock blueprint (§5) |
-| **Terrain strokes** | ✅ applied at runtime by the level loader, on the first level a process loads only |
+| **Terrain strokes** | ✅ applied at runtime by the level loader, on any full level load (not on a same-level restart that keeps resources) |
 
 Placeholders are worth calling out: an object the editor deliberately never instantiates still
 bakes into a genuine `ReferenceObjectData` with the correct blueprint pair, because the bake only
@@ -205,8 +215,8 @@ now; `bake_run.sh` still fails loudly if the generated `sb/` ends up empty.
   `rm-levelloader` merges the folders but overwrites `mod.json`, and since that file lists every
   superbundle, a one-level build **disables every other level**. `install.py mods/<name> <Server>/Admin/Mods`
   merges and rewrites `mod.json` from the superbundles actually installed.
-- **Terrain strokes take effect on the first level a process loads.** Restart the server on the map whose
-  terrain was edited; a client sees them on the first level after it launches.
+- **Terrain strokes do not take effect on a level whose load kept resources** (a same-level round restart).
+  A map change, a game-mode change or a server start is a full load and applies them.
 - **`powos mods vu server start` can exit 0 without starting anything.** Launch the generated
   script directly under a PTY instead: `setsid script -qfec './.powos-server-launch.sh' logs/server.log`.
   The PTY wrap is load-bearing — VU renders its console through wine's terminal backend, so without

@@ -5,9 +5,10 @@
     tools/level.py import  <FILE> [--db mod.db] [--replace]       file -> project (Project Settings lists it)
     tools/level.py diff    <A> <B> [--keys data,ebx,...]          are two project files the same project?
     tools/level.py roundtrip <FILE>                               import + export through a scratch mod.db: lossless?
-    tools/level.py build   <FILE|DIR>... [--base RMLevelLoaderGen] [-o OUT]
+    tools/level.py build   <FILE|DIR>... [--base RMLevelLoaderGen] [-o OUT] [--no-content]
                                                                   files -> the rm-levelloader mod, with the generator
-                                                                  CI uses (Rime from pinned source, drop report)
+                                                                  CI uses (Rime from pinned source, drop report), and
+                                                                  OUT-content: the levels' Bundle Manager content
     tools/level.py install <MOD> <Server/Admin/Mods>              merge into a server, mod.json kept right
 
 The production path is the same file going the other way round: put it in RMLevelLoaderGen's
@@ -15,7 +16,7 @@ in/map_saves (replacing that map's save), open a pull request, and CI there buil
 generator and attaches it to the run as an artifact a tester installs with `install`. See
 docs/bake-pipeline.md, "The pipeline in one page".
 
-Settings (environment): LEVELLOADERGEN (a LevelLoaderGen checkout; default: one cloned into
+Settings (environment): BF3_GAME (the game the content packs' clones are built from), LEVELLOADERGEN (a LevelLoaderGen checkout; default: one cloned into
 ~/.cache/mapeditor at LEVELLOADERGEN_REF, default master), MAPEDITOR_DB (default for --db).
 """
 import argparse
@@ -134,19 +135,59 @@ def cmd_build(a):
         shutil.copytree(os.path.join(work, 'mods', a.name), out)
         print('built %s (%d level save(s)); install: tools/level.py install %s <Server>/Admin/Mods'
               % (out, len(os.listdir(saves)), out))
+
+        # The content the projects chose in the Bundle Manager, as a second mod next to the loader, so the
+        # built levels load with neither MapEditor nor another bundle loader installed (tools/content_mod.py).
+        import content_mod
+        all_saves = [(n, load(os.path.join(saves, n))) for n in sorted(os.listdir(saves))]
+        content = content_out(out)
+        if a.no_content:
+            all_saves = []
+        gm_path = os.path.join(work, 'in', 'gamemode_map.json')
+        gamemode_map = load(gm_path) if os.path.isfile(gm_path) else None
+        # Each pack's terrain-free clones of other levels' bundles, built from this machine's game with the
+        # build's Rime (tools/content_packs/build_refs.py; skipped when current). The content mod ships them.
+        packs = sorted({p for m in content_mod.manifests(all_saves, gamemode_map).values() for p in m['packs']})
+        if packs:
+            sys.path.insert(0, os.path.join(HERE, 'content_packs'))
+            import build_refs
+            game = a.game or build_refs.default_game()
+            if not game:
+                raise SystemExit('error: the %s pack(s) need --game (the Battlefield 3 install, or $BF3_GAME)'
+                                 % ', '.join(packs))
+            for pack in packs:
+                build_refs.build(pack, a.rime or rime, game)
+        levels = content_mod.build(all_saves, content, os.path.basename(content), version, gamemode_map)
+        if levels:
+            print('built %s: content for %s (installed with the loader; add %s to ModList.txt)'
+                  % (content, ', '.join(levels), os.path.basename(content)))
+            print('  on a RealityMod server its own bundle loader already loads the RealityMod pack, and RealityMod stops '
+                  'a server running a mod it does not allow: build with --no-content for one')
+        elif os.path.exists(content):
+            shutil.rmtree(content)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def content_out(mod):
+    """Where a build puts its content mod: next to the level loader, named after it."""
+    mod = os.path.normpath(mod)
+    return os.path.join(os.path.dirname(mod), os.path.basename(mod) + '-content')
+
+
 def cmd_install(a):
     run([sys.executable, os.path.join(generator(), 'install.py'), a.mod, a.mods])
+    content = content_out(a.mod)
+    if os.path.isdir(content):
+        import content_mod
+        print('installed %s; enable it in ModList.txt with the loader' % content_mod.install(content, a.mods))
 
 
 # What makes two project files the same project: the sections, each keyed so that order does not matter
 # where the editor does not care about it (objects, partitions), and numbers equal to within what a
 # JSON round trip through the game's Lua can change.
 SECTIONS = {
-    'header': lambda v: {k: (v or {}).get(k) for k in ('projectName', 'mapName', 'gameModeName', 'requiredBundles')},
+    'header': lambda v: {k: (v or {}).get(k) for k in ('projectName', 'mapName', 'gameModeName', 'requiredBundles', 'bundleManifest')},
     'data': lambda v: {str(o.get('guid')).upper(): o for o in v or []},
     'ebx': lambda v: {'%s %s' % (str(e.get('objectGuid') or '').upper(), e.get('name')): e.get('partition') for e in v or []},
     'blueprintLayer': lambda v: {str(e.get('blueprintGuid')).upper(): e.get('overrides') for e in v or []},
@@ -254,6 +295,11 @@ def main():
     p.add_argument('-o', '--out', default='mods/rm-levelloader')
     p.add_argument('--name', default='rm-levelloader')
     p.add_argument('--version', help="default: the base's next-version.py (the patch after its latest release)")
+    p.add_argument('--no-content', action='store_true',
+                   help="no <out>-content mod for the projects' Bundle Manager content (a server that loads it another way)")
+    p.add_argument('--game', help="Battlefield 3 install the content packs' clones are built from (default: $BF3_GAME, "
+                                  "then Steam's)")
+    p.add_argument('--rime', help="Rime for those clones (default: the generator's)")
     p.set_defaults(fn=cmd_build)
 
     p = sub.add_parser('install', help='merge a built mod into <Server>/Admin/Mods')

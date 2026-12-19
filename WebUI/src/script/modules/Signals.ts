@@ -23,6 +23,7 @@ export const signals = {
 	setProjectHeaders: new Signal(),
 	setProjectData: new Signal(),
 	projectImportFinished: new Signal(),
+	realityModImportProgress: new Signal(),
 
 	gizmoModeChanged: new Signal<(mode: GIZMO_MODE) => void>(),
 	worldSpaceChanged: new Signal<(mode: WORLD_SPACE) => void>(),
@@ -99,6 +100,9 @@ export const signals = {
 	assetResult: new Signal<(result: { ok: boolean; result: any }) => void>(),
 	// The server's answer to a vehicle-part edit or describe (ext VehiclePartManager).
 	vehiclePartResult: new Signal<(result: any) => void>(),
+	// Bundle Manager: the local catalog, and the server's state (ext BundleSync).
+	bundleCatalog: new Signal<(catalog: any) => void>(),
+	bundleStatus: new Signal<(status: any) => void>(),
 	// Terrain mode (modules/TerrainBrush.ts): settings / painting / report changed, and the number of
 	// strokes applied.
 	terrainBrushChanged: new Signal<(change: any) => void>(),

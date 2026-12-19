@@ -8,22 +8,22 @@
 ---  * a client that joins later gets the whole layer (SendLayerTo, from the ClientReady handshake) --
 ---    the transaction resync only replays game objects;
 ---  * the layer is saved with the project (table project_terrain_edits) and goes in on every realm when
----    a project loads -- BEFORE the level reload (CarryForProject), because VU's TerrainEditing only
----    takes edits on the first level a process loads and carries what exists then into the next one
----    (TerrainEdits.lua, header); the after-load SetLayer (LoadForProject) is then a no-op that tells
----    clients the layer;
+---    a project loads -- BEFORE the level reload (CarryForProject): VU carries the edits that exist when
+---    a level goes down into the next one, and freezes TerrainEditing on a level whose load kept
+---    resources (TerrainEdits.lua, header), so a project load with terrain asks for a FULL reload and
+---    the after-load SetLayer (LoadForProject) applies what the reload could not carry;
 ---  * the layer rides along in the exported project JSON ("terrainEdits") and comes back on import.
 ---
 ---Big layers go out in several NetEvents (LAYER_CHUNK_BYTES): a reliable NetEvent is limited to
 ---~8 KB, and one save can hold hundreds of strokes.
 ---
----Past this server process's first level the terrain is FROZEN (TerrainEdits.lua, header): what the
----server's physics has can no longer change. Then:
+---On a level whose load kept resources the terrain is FROZEN (TerrainEdits.lua, header): what the
+---server's physics has can no longer change until the next full load. Then:
 ---  * the layer clients are sent is the frozen one -- what the server's physics really has -- so every
 ---    player sees the terrain soldiers, vehicles and bullets collide with;
 ---  * a project loaded meanwhile keeps its own strokes as the PROJECT layer (m_ProjectLayer): saved with
----    the project, exported, and applied when the server next starts with that project
----    (ProjectManager:ArmBootProject), but not shown, because it is not what the server has;
+---    the project, exported, and applied on the next full load of the level (a project load asks for
+---    one) or server start, but not shown, because it is not what the server has;
 ---  * every client is told (MapEditor:TerrainServerStatus) and its toolbar says why and what to do.
 TerrainEditManager = class 'TerrainEditManager'
 
@@ -247,6 +247,13 @@ end
 ---(the engine re-applies them to the new level's terrain; see TerrainEdits:CarryIntoNextLevel).
 function TerrainEditManager:CarryForProject(p_HeaderId)
 	local s_Strokes = self:ReadProject(p_HeaderId)
+
+	-- Terrain on either side of the load: the reload must be a full one, or the level it brings is
+	-- frozen (TerrainEdits.lua) and the project's terrain could neither go in nor be edited there.
+	if #s_Strokes > 0 or TerrainEdits:Count() > 0 or self.m_ProjectLayer ~= nil then
+		BundleManager:RequestFullReload("project " .. tostring(p_HeaderId) .. " has terrain edits")
+	end
+
 	local s_Applied, s_Reverted, s_Failed = self:TakeProjectLayer(s_Strokes, true)
 
 	if (#s_Strokes > 0 or (s_Reverted or 0) > 0) and self.m_ProjectLayer == nil then

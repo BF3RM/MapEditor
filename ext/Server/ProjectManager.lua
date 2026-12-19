@@ -13,8 +13,8 @@ local SAVE_VERSION = "0.1.3"
 local TIMESTAMP_CHUNK_SIZE = 100
 
 -- One row: the project this server loads with its FIRST level the next time it starts (one-shot).
--- VU's TerrainEditing changes the terrain on a process's first level only (TerrainEdits.lua), so a
--- project's terrain becomes editable again only through a server start with that project loaded then.
+-- (Once needed because terrain edits were thought to take on a process's first level only; a full level
+-- load now does the same, TerrainEdits.lua. Kept: a server that starts straight into a project.)
 local BOOT_TABLE = 'mapeditor_boot_project'
 
 function ProjectManager:__init()
@@ -114,6 +114,8 @@ function ProjectManager:TakeBootProject()
 	self.m_CurrentProjectHeader = s_Project.header
 	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
 	self.m_BootLoading = s_Id
+	-- Its packs and mounts load with this first level (no client is connected yet).
+	BundleSync:SetFromProject(s_Project.header)
 	m_Logger:Write('Server start: loading project ' .. tostring(s_Project.header.projectName) .. ' (' .. s_Id .. ') with the first level')
 end
 
@@ -159,6 +161,12 @@ function ProjectManager:OnRequestBootProject(p_Player, p_ProjectId)
 	end
 
 	TerrainEditManager:SendStatus(nil)
+end
+
+---What a save records as requiredBundles: the bundles THIS level loaded (reset at Level:Destroy;
+---it used to collect every bundle since the server started).
+function ProjectManager:OnLevelDestroy()
+	self.m_LoadedBundles = {}
 end
 
 function ProjectManager:OnLoadBundles(p_Bundles, p_Compartment)
@@ -384,8 +392,21 @@ end
 function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 	m_Logger:Write("Import requested")
 
+	local _, s_Msg = self:ImportProjectJSON(p_ProjectSaveJSON)
+
+	NetEvents:SendToLocal("MapEditorClient:ProjectImportFinished", p_Player, s_Msg)
+end
+
+---Parse, upgrade and store a save file as a project. Used by the paste import and the RealityMod
+---level import (RealityModLevels.lua).
+---@param p_ProjectSaveJSON string
+---@param p_ProjectName string|nil overrides the name in the save's header
+---@return boolean success, string message, integer|nil headerId
+---@param p_DefaultManifest table|nil the bundle manifest to give the project when its save names none
+function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName, p_DefaultManifest)
 	local s_ProjectSave, s_Msg = self:ParseJSONProject(p_ProjectSaveJSON)
 	local s_Success = s_ProjectSave ~= nil
+	local s_HeaderId
 
 	-- Update save structure to newest save version
 	if s_ProjectSave then
@@ -402,10 +423,15 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 		local s_Header = s_ProjectSave[DataBaseManager.m_ExportHeaderName]
 		local s_Data = s_ProjectSave[DataBaseManager.m_ExportDataName]
 
-		local s_HeaderId
+		if p_ProjectName ~= nil then
+			s_Header.projectName = p_ProjectName
+		end
+
 		s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
 
 		if s_Success then
+			local s_Manifest = BundleManager:Normalize(s_Header.bundleManifest or p_DefaultManifest)
+			DataBaseManager:SetProjectBundleManifest(s_HeaderId, not BundleManager:IsEmpty(s_Manifest) and s_Manifest or nil)
 			TerrainEditManager:ImportInto(s_HeaderId, s_ProjectSave)
 			self:ImportEbxInto(s_HeaderId, s_ProjectSave)
 		end
@@ -416,12 +442,10 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 		-- Update clients with new save.
 		NetEvents:BroadcastLocal("MapEditorClient:ReceiveProjectHeaders", DataBaseManager:GetProjectHeaders())
 	else
-		m_Logger:Write('Error importing save file: ' .. s_Msg)
+		m_Logger:Write('Error importing save file: ' .. tostring(s_Msg))
 	end
 
-	s_Msg = s_Msg or 'Successfully imported save file.'
-
-	NetEvents:SendToLocal("MapEditorClient:ProjectImportFinished", p_Player, s_Msg)
+	return s_Success, s_Msg or 'Successfully imported save file.', s_HeaderId
 end
 
 ---@param p_ProjectSaveJSON string
@@ -587,22 +611,29 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	local s_MapName = s_Project.header.mapName
 	local s_GameModeName = s_Project.header.gameModeName
 
-	if s_MapName == nil or
-		Maps[s_MapName] == nil or
-		s_GameModeName == nil or
-		GameModes[s_GameModeName] == nil then
-		m_Logger:Error("Failed to load project, one or more fields of the project header are not set: " .. s_MapName .. " | " .. s_GameModeName)
+	if type(s_MapName) ~= "string" or s_MapName == "" or type(s_GameModeName) ~= "string" or s_GameModeName == "" then
+		m_Logger:Error("Failed to load project, the header names no map or game mode: " .. tostring(s_MapName) .. " | " .. tostring(s_GameModeName))
 		return
 	end
 
+	-- A level that is not one of the 29 vanilla maps (a custom level from another mod) still loads:
+	-- the server's map list decides whether it exists, and its answer is logged below.
+	if Maps[s_MapName] == nil or GameModes[s_GameModeName] == nil then
+		m_Logger:Warning("Project is for a level or game mode MapEditor does not list: " .. s_MapName .. " | " .. s_GameModeName)
+	end
+
 	self:UpdateClientProjectHeader(nil)
+
+	-- The project's packs and mounts (Bundle Manager) load with the level; every client is sent them
+	-- now, and again as the level changes, before its own level load.
+	BundleSync:SetFromProject(s_Project.header)
 
 	local s_InPlace, s_Why = self:CanLoadInPlace(s_Project.header, p_ProjectId)
 
 	if s_InPlace then
 		-- Nothing has been edited on this level and the project is for it: load onto it as it is, the
 		-- way a reload ends (PendingProjectLoad, next PreSim). No level load means this server and every
-		-- client keep editable terrain (VU: TerrainEditing works on a process's first level only).
+		-- client keep editable terrain (a reload that keeps resources freezes it, TerrainEdits.lua).
 		m_Logger:Write('Loading project ' .. tostring(s_Project.header.projectName) .. ' onto the current level ' ..
 			'(nothing edited on it yet): no reload')
 		self.m_ProjectLoadingState = ProjectLoadingState.PendingProjectLoad
@@ -615,8 +646,9 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	-- before anything is built from it (VehicleParts:OnPartitionLoaded).
 	VehiclePartManager:LoadForProject(p_ProjectId)
 
-	-- Terrain edits too: VU only carries terrain edits that exist when a level goes down into the
-	-- next one (TerrainEdits.lua), so the project's layer goes in before the restart.
+	-- Terrain edits too: VU carries the edits that exist when a level goes down into the next one
+	-- (TerrainEdits.lua), so the project's layer goes in before the restart, which is then a full one
+	-- when terrain is involved (a reload that keeps resources would leave the terrain frozen).
 	TerrainEditManager:CarryForProject(p_ProjectId)
 
 	-- Arm the level injector so the project's objects load NATIVELY during the loading screen
@@ -636,7 +668,9 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	-- A full clear/add/runNextRound re-mounts the level so injection sees a fresh LevelData.
 	local s_Restarted = false
 
-	if self.m_MapName == s_MapName and not ME_CONFIG.LOAD_INJECTION then
+	-- A full reload (BundleManager) goes through the map list: restartRound repeats the current level's
+	-- setup, which does not carry the request to the clients.
+	if self.m_MapName == s_MapName and not ME_CONFIG.LOAD_INJECTION and not BundleManager:FullReloadPending() then
 		--Events:Dispatch('MapLoader:LoadLevel', { header = s_Project.header, data = s_Project.data, vanillaOnly = true })
 		-- With nobody connected the round has not started and restartRound answers "NoRuningLevel":
 		-- the load then did nothing (measured on the dedicated server, 2026-12-09) while the loading
@@ -700,6 +734,10 @@ function ProjectManager:CanLoadInPlace(p_Header, p_ProjectId)
 
 	if TerrainEdits:Count() > 0 then
 		return false, 'terrain strokes are in effect'
+	end
+
+	if not BundleSync:MatchesLevel(p_Header) then
+		return false, 'it loads other content packs or bundles than this level'
 	end
 
 	for l_Bundle, _ in pairs(p_Header.requiredBundles or {}) do
@@ -772,6 +810,9 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, self.m_LoadedBundles, s_GameObjectSaveDatas, SAVE_VERSION)
 
 	if s_Success and s_HeaderId ~= nil then
+		-- What this level was loaded with (packs + mounts) is part of the project.
+		local s_Manifest = BundleManager:GetApplied() or BundleManager:GetManifest()
+		DataBaseManager:SetProjectBundleManifest(s_HeaderId, not BundleManager:IsEmpty(s_Manifest) and s_Manifest or nil)
 		-- The saved header as the database has it (id, timeStamp): the project list marks it current,
 		-- and the terrain status can offer it for the next server start.
 		self.m_CurrentProjectHeader = DataBaseManager:GetProjectHeader(s_HeaderId) or self.m_CurrentProjectHeader

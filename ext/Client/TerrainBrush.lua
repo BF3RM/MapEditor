@@ -61,7 +61,7 @@ function TerrainBrush:OnServerStatus(p_Json)
 end
 
 ---Whether a stroke painted now would change the terrain everywhere: false + why when this game or the
----server can no longer change its terrain (VU: first level of a process only).
+---server can no longer change its terrain (this level kept resources, TerrainEdits.lua).
 ---@return boolean, string|nil
 function TerrainBrush:CanPaint()
 	if self.m_Server.frozen == true then
@@ -110,6 +110,7 @@ function TerrainBrush:OnSettings(p_Json)
 	end
 
 	local s_WasActive = self.m_Active
+	TerrainEdits:RequestProbe()
 	self.m_Active = s_Settings.active == true
 
 	if m_Colors[s_Settings.op] ~= nil then
@@ -567,6 +568,8 @@ function TerrainBrush:SendStatus()
 		clientLive = TerrainEdits:IsLive(),
 		clientFrozen = TerrainEdits:IsFrozen(),
 		levelLoads = TerrainEdits.m_LevelLoads,
+		foreignTerrain = TerrainEdits.m_ForeignTerrains[1] or s_Server.foreignTerrain,
+		foreignContent = TerrainEdits.m_ForeignContent or s_Server.foreignContent,
 		serverLive = s_Server.live,
 		serverFrozen = s_Server.frozen,
 		serverLevelLoads = s_Server.levelLoads,
@@ -616,6 +619,7 @@ function TerrainBrush:OnReport()
 		clientFrozen = TerrainEdits:IsFrozen(),
 		serverLive = self.m_Server.live,
 		serverFrozen = self.m_Server.frozen,
+		foreignContent = TerrainEdits.m_ForeignContent or self.m_Server.foreignContent,
 		levelLoads = TerrainEdits.m_LevelLoads,
 		strokesSent = self.m_StrokesSent,
 		previews = s_Previews,
@@ -643,7 +647,9 @@ function TerrainBrush:OnProbe(p_Json)
 	-- { test = {x, z, r, d} }: one raw engine edit on this client, measured and taken back out
 	local s_Test = nil
 
-	if s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:IsAvailable() then
+	if s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:HasForeignContent() then
+		s_Test = { refused = TerrainEdits:FrozenError() }
+	elseif s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:IsAvailable() then
 		local x, z = tonumber(s_Req.test[1]), tonumber(s_Req.test[2])
 		local r, d = tonumber(s_Req.test[3]) or 12, tonumber(s_Req.test[4]) or 3
 

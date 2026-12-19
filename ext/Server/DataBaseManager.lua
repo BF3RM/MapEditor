@@ -24,6 +24,9 @@ local m_DB_Ebx_Table_Name = "project_ebx"
 -- project_ebx: additive, old saves load unchanged, SAVE_VERSION does not move. One row per blueprint:
 -- blueprint_guid, blueprint_name, layer_json = { "<path>": <override chain>, ... }.
 local m_DB_Layer_Table_Name = "project_blueprint_layer"
+-- Bundle manifest side table (BundleManager): which content packs and extra bundles a project's level
+-- loads. One row per header id; additive like the tables above, so SAVE_VERSION does not move.
+local m_DB_Bundles_Table_Name = "project_bundle_manifest"
 local m_ObjectGuid_Text_Column_Name = "object_guid"
 local m_PartitionName_Text_Column_Name = "partition_name"
 local m_PartitionJson_Text_Column_Name = "partition_json"
@@ -250,6 +253,68 @@ function DataBaseManager:GetProjectBlueprintLayer(p_HeaderId)
 	return s_Out
 end
 
+---Create the bundle manifest table if missing (lazy and idempotent, like EnsureLayerTable).
+---@return boolean
+function DataBaseManager:EnsureBundleTable()
+	if self.m_BundleTableReady then
+		return true
+	end
+
+	pcall(function() SQL:Open() end)
+
+	if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. m_DB_Bundles_Table_Name .. ' (' ..
+		m_ProjectHeader_Id_Column_Name .. ' INTEGER PRIMARY KEY, manifest_json TEXT);') then
+		m_Logger:Error('Failed to create the bundle manifest table: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	self.m_BundleTableReady = true
+
+	return true
+end
+
+---@param p_HeaderId number
+---@param p_Manifest table|nil nil removes it (the project then loads only its level's own bundles)
+---@return boolean
+function DataBaseManager:SetProjectBundleManifest(p_HeaderId, p_Manifest)
+	if p_HeaderId == nil or not self:EnsureBundleTable() then
+		return false
+	end
+
+	local s_Id = math.floor(p_HeaderId)
+
+	if p_Manifest == nil then
+		return SQL:Query('DELETE FROM ' .. m_DB_Bundles_Table_Name .. ' WHERE ' .. m_ProjectHeader_Id_Column_Name .. ' = ?', s_Id) ~= nil
+	end
+
+	if not SQL:Query('INSERT OR REPLACE INTO ' .. m_DB_Bundles_Table_Name .. ' (' .. m_ProjectHeader_Id_Column_Name ..
+		', manifest_json) VALUES (?, ?)', s_Id, json.encode(p_Manifest)) then
+		m_Logger:Error('Failed to save the bundle manifest: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	return true
+end
+
+---@param p_HeaderId number
+---@return table|nil
+function DataBaseManager:GetProjectBundleManifest(p_HeaderId)
+	if p_HeaderId == nil or not self:EnsureBundleTable() then
+		return nil
+	end
+
+	local s_Rows = SQL:Query('SELECT manifest_json FROM ' .. m_DB_Bundles_Table_Name .. ' WHERE ' ..
+		m_ProjectHeader_Id_Column_Name .. ' = ? LIMIT 1', math.floor(p_HeaderId))
+
+	if not s_Rows or s_Rows[1] == nil then
+		return nil
+	end
+
+	local s_Ok, s_Manifest = pcall(function() return json.decode(s_Rows[1].manifest_json) end)
+
+	return s_Ok and type(s_Manifest) == 'table' and s_Manifest or nil
+end
+
 ---@param p_ProjectName string
 ---@param p_MapName string
 ---@param p_GameModeName string
@@ -392,6 +457,7 @@ function DataBaseManager:GetProjectHeaders()
 			saveVersion = l_Row[m_SaveVersion_Text_Column_Name],
 			id = l_Row['id']
 		}
+		s_Header.bundleManifest = self:GetProjectBundleManifest(s_Header.id)
 
 		table.insert(s_ProjectHeaders, s_Header)
 	end
@@ -423,6 +489,7 @@ function DataBaseManager:GetProjectHeader(p_ProjectId)
 		saveVersion = s_ProjectHeaderRow[1][m_SaveVersion_Text_Column_Name],
 		id = s_ProjectHeaderRow[1]['id']
 	}
+	s_Header.bundleManifest = self:GetProjectBundleManifest(s_Header.id)
 
 	return s_Header
 end
@@ -508,6 +575,8 @@ function DataBaseManager:DeleteProject(p_ProjectId)
 	if self:EnsureLayerTable() then
 		SQL:Query('DELETE FROM ' .. m_DB_Layer_Table_Name .. ' WHERE ' .. m_ProjectHeader_Id_Column_Name .. ' = ' .. s_ProjectHeader.id)
 	end
+
+	self:SetProjectBundleManifest(s_ProjectHeader.id, nil)
 
 	return true
 end

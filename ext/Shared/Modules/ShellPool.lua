@@ -98,8 +98,7 @@ function ShellPool:OnLoadResources()
 			function(p_Instance)
 				-- Keyed by MANIFEST INDEX, never by arrival order: the two realms load these
 				-- independently and must agree on which shell is which.
-				self.m_Shells[l_Index] = _G[p_Instance.typeInfo.name](p_Instance)
-				self.m_LoadedCount = self.m_LoadedCount + 1
+				self:Adopt(l_Index, p_Instance)
 			end)
 	end
 end
@@ -135,8 +134,40 @@ function ShellPool:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 	p_Hook:Pass(s_New, p_Compartment)
 end
 
+---@param p_Index integer manifest index
+---@param p_Instance DataContainer
+function ShellPool:Adopt(p_Index, p_Instance)
+	-- Once per index: a handler registered on a load that kept its resources (below) fires on the
+	-- next full load, alongside that load's own.
+	if self.m_Shells[p_Index] == nil then
+		self.m_LoadedCount = self.m_LoadedCount + 1
+	end
+
+	self.m_Shells[p_Index] = _G[p_Instance.typeInfo.name](p_Instance)
+end
+
+---A reload of the same level that keeps its resources (BundleManager.lua's header) loads nothing, so no
+---load handler fires: the shells are still loaded from before. Find them.
+function ShellPool:AdoptKept()
+	if not self.m_Mounted or self.m_LoadedCount >= #m_Manifest.shells then
+		return
+	end
+
+	for l_Index, l_Shell in ipairs(m_Manifest.shells) do
+		if self.m_Shells[l_Index] == nil then
+			local s_Instance = ResourceManager:FindInstanceByGuid(Guid(l_Shell.partition), Guid(l_Shell.instance))
+
+			if s_Instance ~= nil then
+				self:Adopt(l_Index, s_Instance)
+			end
+		end
+	end
+end
+
 ---Client: report what this realm actually loaded, so the server log can show both sides.
 function ShellPool:OnLevelLoaded()
+	self:AdoptKept()
+
 	if SharedUtils:IsClientModule() then
 		NetEvents:SendLocal('MapEditor:ShellPoolStatus',
 			tostring(self.m_LoadedCount) .. '/' .. tostring(m_Manifest ~= nil and #m_Manifest.shells or 0) ..
