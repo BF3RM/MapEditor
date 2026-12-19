@@ -179,13 +179,15 @@ export default defineComponent({
 			const manifest = save.bundleManifest || {};
 			const content =
 				(manifest.packs && manifest.packs.length) || (manifest.mounts && manifest.mounts.length)
-					? '# its Bundle Manager content builds into mods/rm-levelloader-content: enable it next to the loader\n'
+					? '# its Bundle Manager content becomes rm-levelloader-content, installed and enabled with the loader\n'
 					: '';
 			return (
-				'tools/level.py export --id ' + save.id + ' --db <Server>/Admin/Mods/MapEditor/mod.db -o ' + file + '\n' +
-				'tools/level.py build ' + file + ' -o mods/rm-levelloader\n' +
-				'tools/level.py install mods/rm-levelloader <Server>/Admin/Mods\n' +
-				content
+				'tools/level.py ship --id ' + save.id + ' --server <Server>\n' +
+				content +
+				'# or step by step:\n' +
+				'#   tools/level.py export --id ' + save.id + ' --db <Server>/Admin/Mods/MapEditor/mod.db -o ' + file + '\n' +
+				'#   tools/level.py build ' + file + ' -o mods/rm-levelloader\n' +
+				'#   tools/level.py install mods/rm-levelloader <Server>/Admin/Mods\n'
 			);
 		},
 		buttonsDisabled(): boolean {
