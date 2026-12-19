@@ -21,7 +21,7 @@ function class(p_Name)
 	return s_Class
 end
 
-ResourceCompartment = { ResourceCompartment_Frontend = 1, ResourceCompartment_Game = 3 }
+ResourceCompartment = { ResourceCompartment_Frontend = 1, ResourceCompartment_Game = 3, ResourceCompartment_Dynamic_Begin_ = 4 }
 
 local s_Hooks, s_Events = {}, {}
 Hooks = { Install = function(_, p_Name, p_Priority, p_A, p_B)
@@ -120,25 +120,28 @@ local OTHER = 'mapeditor/xp1_002_b/xp1_002'
 print('XP1_002 ConquestLarge0 (the save\'s own mode)')
 local s_List = LoadLevel('XP1_002', 'ConquestLarge0')
 Check('hook installed', s_Hooks['ResourceManager:LoadBundles'] ~= nil)
+-- built against the game-mode bundle too, so not with the main bundle: that call does not load CQ_L yet
+Check('not in the main bundle\'s call (its game-mode bundle loads later)', s_List == nil, table.concat(s_List or {}, ','))
+s_List = LoadBundles({ 'Levels/XP1_002/CQ_L' }, ResourceCompartment.ResourceCompartment_Dynamic_Begin_)
 Check('the closure bundle of the save\'s mode loads', Has(s_List, OWN) and not Has(s_List, OTHER), table.concat(s_List or {}, ','))
-Check('after the level\'s own bundles (it leaves out what they carry)', Index(s_List, OWN) == #(s_List or {}) and
-	Index(s_List, 'Levels/XP1_002/XP1_002') == 1, table.concat(s_List or {}, ','))
+Check('right after its game-mode bundle, in that call\'s compartment', Index(s_List, OWN) == #(s_List or {}) and
+	Index(s_List, 'Levels/XP1_002/CQ_L') == 1, table.concat(s_List or {}, ','))
 Check('its superbundle is mounted', Has(s_Mounted, 'mapeditor/xp1_002_b'), table.concat(s_Mounted, ','))
-Check('only the Game compartment', LoadBundles({ 'UI/Flow/Bundle/LoadingBundleMp' }, ResourceCompartment.ResourceCompartment_Frontend) == nil)
+Check('nothing added to a call without its bundle', LoadBundles({ 'UI/Flow/Bundle/LoadingBundleMp' }, ResourceCompartment.ResourceCompartment_Frontend) == nil)
 Fire('Level:Destroy')
 
 -- ---- a mode gamemode_map.json serves the save in --------------------------------------------------------
 print('XP1_002 AdvanceAndSecureStd (gamemode_map serves the ConquestLarge0 save here)')
 s_List = LoadLevel('XP1_002', 'AdvanceAndSecureStd')
-Check('the other modes\' closure bundle loads (only the main bundle is the level\'s there)',
-	Has(s_List, OTHER) and not Has(s_List, OWN), table.concat(s_List or {}, ','))
+Check('the other modes\' closure bundle loads with the main bundle (only that one is the level\'s there)',
+	Has(s_List, OTHER) and not Has(s_List, OWN) and Index(s_List, OTHER) == 2, table.concat(s_List or {}, ','))
 Check('the superbundle is mounted once per session', #s_Mounted == 0 and #s_EverMounted == 1, table.concat(s_EverMounted, ','))
 Fire('Level:Destroy')
 
 -- ---- another loader got there first ---------------------------------------------------------------
 print('XP1_002 ConquestLarge0 with the bundle already in the list')
 s_Level, s_Mode = 'Levels/XP1_002/XP1_002', 'ConquestLarge0'
-s_List = LoadBundles({ 'Levels/XP1_002/XP1_002', OWN }, GAME)
+s_List = LoadBundles({ 'Levels/XP1_002/CQ_L', OWN }, GAME)
 Check('not added twice', s_List == nil, table.concat(s_List or {}, ','))
 Fire('Level:Destroy')
 

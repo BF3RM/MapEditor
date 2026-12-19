@@ -7,31 +7,43 @@
 local m_Content = require "__shared/Content/Levels"
 local m_Mounted = false
 
----The closure bundle of the level and game mode that is loading, or nil.
-local function _Bundle()
+---The closure of the level and game mode that is loading ({bundle, after}), or nil.
+local function _Entry()
 	local s_Level = (SharedUtils:GetLevelName() or ""):gsub(".*/", ""):lower()
 	local s_Mode = (SharedUtils:GetCurrentGameMode() or ""):lower()
 
 	return m_Content.levels[s_Level .. "/" .. s_Mode]
 end
 
--- After the level's own bundles, never ahead of them: the closure leaves out what they carry and
--- references it. Lowest priority, so a bundle another loader added is already in the list.
+-- In the LoadBundles call that loads `after`, the last of the level's own bundles the closure was built against,
+-- right after it: the closure leaves out what those bundles carry and references it. A game-mode bundle loads in a
+-- later call (another compartment) than the level's main bundle, so the call is found by its bundles, not by its
+-- compartment. Lowest priority, so a bundle another loader added is already in the list.
 Hooks:Install('ResourceManager:LoadBundles', 2, function(p_Hook, p_Bundles, p_Compartment)
-	if p_Compartment ~= ResourceCompartment.ResourceCompartment_Game then
+	local s_Entry = _Entry()
+
+	if s_Entry == nil then
 		return
 	end
 
-	local s_Bundle = _Bundle()
-
-	if s_Bundle == nil then
-		return
-	end
+	local s_Bundles, s_After = {}, false
 
 	for _, l_Bundle in ipairs(p_Bundles) do
-		if l_Bundle:lower() == s_Bundle then
+		local s_Name = l_Bundle:lower()
+
+		if s_Name == s_Entry.bundle then
 			return
 		end
+
+		s_Bundles[#s_Bundles + 1] = l_Bundle
+
+		if s_Name == s_Entry.after then
+			s_After = true
+		end
+	end
+
+	if not s_After then
+		return
 	end
 
 	if not m_Mounted then
@@ -39,13 +51,7 @@ Hooks:Install('ResourceManager:LoadBundles', 2, function(p_Hook, p_Bundles, p_Co
 		m_Mounted = true
 	end
 
-	local s_Bundles = {}
-
-	for _, l_Bundle in ipairs(p_Bundles) do
-		s_Bundles[#s_Bundles + 1] = l_Bundle
-	end
-
-	s_Bundles[#s_Bundles + 1] = s_Bundle
-	print("[Content] " .. s_Bundle .. " after the level's " .. #p_Bundles .. " bundle(s)")
+	s_Bundles[#s_Bundles + 1] = s_Entry.bundle
+	print("[Content] " .. s_Entry.bundle .. " after " .. s_Entry.after .. " (compartment " .. tostring(p_Compartment) .. ", " .. #p_Bundles .. " bundle(s))")
 	p_Hook:Pass(s_Bundles, p_Compartment)
 end)
