@@ -46,14 +46,14 @@ def run(argv, **kw):
 # level-e2e: MP_001 + the RealityMod pack, and RealityMod's XP3_Desert, with neither MapEditor nor another bundle
 # loader on the server) plus in/subworld_parents.json, which nests a custom level under the game-mode sub-world its
 # placed content was built against (tools/content_mod.py). It pins the Rime that builds the content packs' clones. LEVELLOADERGEN_REF=master builds with the generator's latest.
-LLG_VERIFIED = '367af1140b3bfc331de8b89b2af03241513c6a2e'
+LLG_VERIFIED = '8ae20ae7c7f2723f3dabed33899cde0a3b843c60'
 
 
 # The Rime that builds what a map places from other levels (tools/content_mod.py): partition closures rooted at
 # placed partition guids, terrains left out, dependencies first, with a per-bundle content report. The level
 # generator keeps its own pinned Rime. RIME_CONTENT=<RimeREPL.dll|folder> (or --rime) uses another build.
 RIME_REPO = 'https://github.com/ModdersLink/Rime.git'
-RIME_CONTENT = '0f281a18f9f79edef8ccf1ed2ed7e668e0fc0d10'
+RIME_CONTENT = '658db88f2305134d8a2142b5cf2238d9d8d62ede'
 
 
 def cache_lock(name):
@@ -213,9 +213,21 @@ def cmd_build(a):
                                                 log_path=out + '-content.log', load=a.content_load)
             for line in content_mod.summary(results):
                 print(line)
+            # the placements of a blueprint the closure carries as a fork (content_mod.forks) load the fork
+            for name, n in sorted(content_mod.repoint(results, saves).items()):
+                print('%s: %d placement(s) repointed at forked blueprints' % (name, n))
             # The level loader nests each custom level under the game-mode sub-world its closure was built
             # against (LevelLoaderGen in/subworld_parents.json), so the closure need not copy that bundle. Every
             # save's closure was just built, so this replaces whatever the base said.
+            # The registry entries what each custom level carries needs (content_mod.carried_registry): the level
+            # loader lists them in the custom level's RegistryContainer, which clients resolve carried networked entities by.
+            registry_path = os.path.join(work, 'in', 'content_registry.json')
+            carried = content_mod.registry(results)
+            if carried:
+                with open(registry_path, 'w', encoding='utf-8') as f:
+                    json.dump(carried, f, indent=1, sort_keys=True)
+            elif os.path.exists(registry_path):
+                os.remove(registry_path)
             parents_path = os.path.join(work, 'in', 'subworld_parents.json')
             nested = content_mod.parents(results)
             if nested:

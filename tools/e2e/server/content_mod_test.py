@@ -314,6 +314,65 @@ def main():
         check('with roots, the variations go with them', 'build_mesh_variation_db %s 1 objects/x/x@5' % A in cmds, cmds)
         check('the probe binds none', 'objects/x/x@5' not in content_mod.rime_commands(
             [dict(bundles[0], placed_variations=['objects/x/x@5'])], '/game', '/o', 'mapeditor/x', '/probe'))
+        cmds = content_mod.rime_commands([dict(bundles[0], mvdb=[A], forks_file='/w/forks_0.txt')], '/game', '/o', 'mapeditor/x')
+        check('the blueprints the level loads too are forked after the database, before the bundle is built',
+              cmds.index('build_mesh_variation_db') < cmds.index('fork_partitions "@/w/forks_0.txt"') < cmds.index('\nbuild\n'), cmds)
+        check('the probe forks nothing', 'fork_partitions' not in content_mod.rime_commands(
+            [dict(bundles[0], forks_file='/w/forks_0.txt')], '/game', '/o', 'mapeditor/x', '/probe'))
+        real_check = content_mod.check_textures
+        content_mod.check_textures = lambda *a, **k: ([], {'win32/' + bundles[0]['bundle'].lower(): [
+            ('vehicles/t90/t90_wreck', 'ObjectBlueprint', 'win32/levels/xp5_002/cql'),
+            ('vehicles/t90/t90_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp5_002/cql')]})
+        try:
+            fb = [dict(bundles[0]), dict(bundles[1])]
+            content_mod.forks(fb, 'rime', '/game', '/w/probe.sb', work)
+        finally:
+            content_mod.check_textures = real_check
+        check('only the duplicated blueprints are forked, not their meshes',
+              fb[0]['forks'] == [('vehicles/t90/t90_wreck', 'ObjectBlueprint', 'win32/levels/xp5_002/cql')]
+              and open(fb[0]['forks_file']).read() == 'vehicles/t90/t90_wreck\n' and fb[1]['forks_file'] is None, fb)
+        sd = os.path.join(work, 'saves')
+        os.makedirs(sd, exist_ok=True)
+        with open(os.path.join(sd, 's.json'), 'w') as f:
+            json.dump({'data': [
+                {'blueprintCtrRef': {'partitionGuid': '2D37F1E5-0CA2-11DE-82E0-ACED01FD4B56', 'instanceGuid': '2D37F1E6-0CA2-11DE-82E0-ACED01FD4B56'}},
+                {'blueprintCtrRef': {'partitionGuid': 'AAAAAAAA-0CA2-11DE-82E0-ACED01FD4B56', 'instanceGuid': 'BBBBBBBB-0CA2-11DE-82E0-ACED01FD4B56'}},
+                {'blueprintCtrRef': {'partitionGuid': '2D37F1E5-0CA2-11DE-82E0-ACED01FD4B56', 'instanceGuid': '2D37F1E6-0CA2-11DE-82E0-ACED01FD4B56'},
+                 'originalRef': {'partitionGuid': '2D37F1E5-0CA2-11DE-82E0-ACED01FD4B56'}}]}, f)
+        done = content_mod.repoint([({'save': 's.json'}, {'forked': {
+            '2d37f1e5-0ca2-11de-82e0-aced01fd4b56': 'ceacdf35-6ca0-1f53-8283-8c40ba9e9f84',
+            '2d37f1e6-0ca2-11de-82e0-aced01fd4b56': 'c70cd9ef-78fb-2068-8cc8-838513ce75fe'}}), ({'save': 't.json'}, {})], sd)
+        data = json.load(open(os.path.join(sd, 's.json')))['data']
+        check('placements of a forked blueprint load the fork; others and the original refs are untouched',
+              done == {'s.json': 2} and data[0]['blueprintCtrRef'] == {'partitionGuid': 'CEACDF35-6CA0-1F53-8283-8C40BA9E9F84',
+                                                                       'instanceGuid': 'C70CD9EF-78FB-2068-8CC8-838513CE75FE'}
+              and data[1]['blueprintCtrRef']['partitionGuid'].startswith('AAAAAAAA')
+              and data[2]['originalRef']['partitionGuid'].startswith('2D37F1E5'), (done, data))
+        def fake_registry(rime, commands, work_dir, tag, log_path=None, keep_going=False):
+            out = re.search(r'derive_roots_registry "@([^"]+)" "([^"]+)"', commands)
+            asked.append(open(out.group(1)).read())
+            with open(out.group(2), 'w') as f:
+                json.dump({'RegistryContainer.EntityRegistry': [{'PartitionGuid': '2D37F1E5-0CA2-11DE-82E0-ACED01FD4B56',
+                                                                 'InstanceGuid': '2d37f1e7-0ca2-11de-82e0-aced01fd4b56'}],
+                           'RegistryContainer.AssetRegistry': []}, f)
+            return 0, 'derive_roots_registry: 1 root(s)', '/w/registry.log'
+        asked[:] = []
+        rb = [dict(bundles[0], header_key='XP5_002/ConquestLarge0'), dict(bundles[1], header_key='XP5_002/ConquestLarge0')]
+        rr = [{'added': {'2d37f1e5-0ca2-11de-82e0-aced01fd4b56': ('vehicles/t90/t90_wreck', 'x')},
+               'forked': {'2d37f1e5-0ca2-11de-82e0-aced01fd4b56': 'ceacdf35-6ca0-1f53-8283-8c40ba9e9f84'}}, {'added': {}}]
+        content_mod.run_rime = fake_registry
+        try:
+            content_mod.carried_registry(rb, rr, 'rime', '/game', work)
+        finally:
+            content_mod.run_rime = real
+        check('the carried roots, and only bundles that carry any, get their registry derived',
+              asked == ['2d37f1e5-0ca2-11de-82e0-aced01fd4b56\n'], asked)
+        check('a forked blueprint\'s entries name the fork; empty kinds are dropped',
+              rr[0]['registry'] == {'RegistryContainer.EntityRegistry': [{'PartitionGuid': 'ceacdf35-6ca0-1f53-8283-8c40ba9e9f84',
+                                                                          'InstanceGuid': '2d37f1e7-0ca2-11de-82e0-aced01fd4b56'}]}
+              and rr[1]['registry'] == {}, rr)
+        check('the level loader gets them per save',
+              list(content_mod.registry(list(zip(rb, rr)))) == ['XP5_002/ConquestLarge0'], content_mod.registry(list(zip(rb, rr))))
         check('terrain left out, content tallies', reports[0]['terrains'] and reports[0]['content']['chunk']['inline_bytes'] == 500000)
         reports[0]['duplicates'] = [('levels/mp_013/props/crate', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l'),
                                     ('vehicles/lav25/lav25_ad_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp1_002/cq_l'),

@@ -255,6 +255,9 @@ def rime_commands(bundles, game, out_dir, sb_name, probe_dir=None):
         if mvdb or placed:
             lines.append('build_mesh_variation_db %s 1%s' % (';'.join(mvdb) if mvdb else '-',
                                                               ' ' + ';'.join(placed) if placed else ''))
+        # the blueprints the level loads too, carried under guids of their own (forks)
+        if probe_dir is None and b.get('forks_file'):
+            lines.append('fork_partitions "@%s"' % b['forks_file'])
         if probe_dir is not None and mvdb:
             lines.append('shader_coverage "%s" "%s"' % (shader_dbs(b), os.path.join(probe_dir, 'shaders_%d.json' % i)))
         lines.append('build')
@@ -403,7 +406,7 @@ def breakable(name, kind):
         (kind.endswith('Blueprint') or kind == '?') and bool(BREAKABLE.search(name)))
 
 
-def check_textures(rime, game, sb, work, loaded=(), levels=()):
+def check_textures(rime, game, sb, work, loaded=(), levels=(), gate=True):
     """Rime check_built_textures on the built superbundle: what the client would refuse (a texture CreateTexture2D
     rejects, a chunk unlike the game's, a mesh LOD not carried, a texture a carried shader database names and
     nothing carries). `loaded`: the level's bundles it is built against, whose textures count as carried;
@@ -414,7 +417,7 @@ def check_textures(rime, game, sb, work, loaded=(), levels=()):
                                     % (game, sb, ','.join(loaded), ','.join(levels)), work, 'check')
     report = [l for l in text.splitlines() if not DUP.match(l) and (
         'texture(s)' in l or 'mesh(es)' in l or 'chunk(s)' in l or 'partition(s)' in l or l.startswith('  '))]
-    if code != 0 or not all(any(w in l for l in report) for w in TEXTURES_CLEAN):
+    if code != 0 or gate and not all(any(w in l for l in report) for w in TEXTURES_CLEAN):
         raise SystemExit('error: the built superbundle has content the client would refuse (log %s):\n%s'
                          % (log_path, '\n'.join(report[:60])))
     return report, parse_duplicates(text)
@@ -675,6 +678,109 @@ def placed_variations(bundles, probe, rime, game, work):
                          'would draw it with no variation set: %s (log %s)' % (', '.join(nowhere), log_path))
 
 
+def forks(bundles, rime, game, sb, work):
+    """The blueprints each bundle carries that a bundle of the level loads too (b['forks'], [(partition, type, level
+    bundles)]), which the build carries as forks: fresh guids and a new name, every reference the bundle makes to
+    them repointed (Rime fork_partitions), and the save's placements repointed with them (repoint()).
+
+    A blueprint the level's own bundles carry too is the same partition guid twice, and listed in the custom
+    level's registry (carried_registry) it kept XP3_Shield's layout from ever finishing its load on the server; the
+    same build with the blueprint forked loaded and a client joined. A fork is the same content under guids of its
+    own; what it references keeps pointing at the game's partitions, so meshes, textures and their variations
+    are untouched. Only blueprints are forked: a mesh or texture carried twice is no entity."""
+    _, dups = check_textures(rime, game, sb, work, sorted({d for b in bundles for d in b['deps']}),
+                             sorted({'win32/levels/%s/' % b['keys'][0].split('/')[0] for b in bundles}), gate=False)
+    for i, b in enumerate(bundles):
+        b['forks'] = sorted((p, k, w) for p, k, w in dups.get(('win32/' + b['bundle']).lower(), [])
+                            if k.endswith('Blueprint'))
+        b['forks_file'] = None
+        if b['forks']:
+            b['forks_file'] = os.path.join(work, 'forks_%d.txt' % i)
+            with open(b['forks_file'], 'w', encoding='utf-8') as f:
+                f.write(''.join(p + '\n' for p, _, _ in b['forks']))
+
+
+FORKGUID = re.compile(r'^FORKGUID (\S+) (\S+) (\S+)$', re.M)
+
+
+def repoint(results, saves_dir):
+    """Point the placements of each forked blueprint in the saves (in saves_dir, as the level loader reads them) at
+    the fork: blueprintCtrRef and parentData guids. Returns {save: placements repointed}."""
+    done = {}
+    for b, r in results:
+        remap = r.get('forked') or {}
+        if not remap:
+            continue
+        path = os.path.join(saves_dir, b['save'])
+        with open(path, encoding='utf-8') as f:
+            save = json.load(f)
+        n = 0
+        for obj in save.get('data') or []:
+            hit = False
+            for key in ('blueprintCtrRef', 'parentData'):
+                ref = obj.get(key)
+                if not isinstance(ref, dict):
+                    continue
+                for g in ('partitionGuid', 'instanceGuid', 'guid', 'primaryInstanceGuid'):
+                    new = remap.get(str(ref.get(g) or '').lower())
+                    if new:
+                        ref[g] = new.upper()
+                        hit = True
+            n += hit
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(save, f)
+        done[b['save']] = n
+    return done
+
+
+def carried_registry(bundles, reports, rime, game, work):
+    """The registry entries each bundle's carried content needs (r['registry'], {'RegistryContainer.<Kind>':
+    [{PartitionGuid, InstanceGuid}]}), for the level loader to list in the custom level's RegistryContainer
+    (registry()).
+
+    A client resolves the entities the server ghosts through the registries the level and its sub-worlds list,
+    and a closure bundle has none of its own: with carried vehicle wrecks (from game modes the custom level cannot
+    see) listed nowhere, XP3_Shield and XP5_002 ran on the server and every joining client exited 5 at deploy, and
+    with their entries in the custom level's RegistryContainer the client joins. A game sub-world lists the same
+    entries for the blueprints it ships (XP5_002's CQL: a T90 wreck's PhysicsEntityData and its blueprint). Rime
+    derive_roots_registry derives them from each carried root's closure with the registry rules derive_registry
+    measures against the game; a forked
+    blueprint's entries name the fork."""
+    todo = [(i, b, r) for i, (b, r) in enumerate(zip(bundles, reports)) if r['added']]
+    for r in reports:
+        r['registry'] = {}
+    if not todo:
+        return
+    lines = ['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1']
+    outs = {}
+    for i, b, r in todo:
+        roots = os.path.join(work, 'carried_%d.txt' % i)
+        with open(roots, 'w', encoding='utf-8') as f:
+            f.write(''.join(root + '\n' for root in sorted(r['added'])))
+        outs[i] = os.path.join(work, 'registry_%d.json' % i)
+        lines.append('derive_roots_registry "@%s" "%s"' % (roots, outs[i]))
+    code, text, log_path = run_rime(rime, '\n'.join(lines + ['exit']) + '\n', work, 'registry')
+    for i, b, r in todo:
+        if code != 0 or not os.path.isfile(outs[i]):
+            raise SystemExit('error: Rime derive_roots_registry failed (exit %d, log %s):\n%s' % (code, log_path, text[-3000:]))
+        forked = r.get('forked') or {}
+        with open(outs[i], encoding='utf-8') as f:
+            entries = json.load(f)
+        r['registry'] = {kind: [{k: forked.get(str(v).lower(), str(v).lower()) for k, v in ref.items()} for ref in refs]
+                         for kind, refs in sorted(entries.items()) if refs}
+
+
+def registry(results):
+    """For the level loader (LevelLoaderGen in/content_registry.json): "<Level>/<GameMode>" of each save -> the
+    registry entries its carried content needs (carried_registry)."""
+    out = {}
+    for b, r in results:
+        for kind, refs in (r.get('registry') or {}).items():
+            have = out.setdefault(b['header_key'], {}).setdefault(kind, [])
+            have += [ref for ref in refs if ref not in have]
+    return out
+
+
 def closures(bundles, rime, game, sb_name, log_path=None):
     """Build the closure bundles into one superbundle with Rime: a probe (closures, mesh variation databases over
     every root, shader coverage against the level's own databases), then the build (each bundle's shader slice
@@ -693,6 +799,7 @@ def closures(bundles, rime, game, sb_name, log_path=None):
         choose_parents(bundles, probe, rime, game, os.path.join(work, 'probe-out', *sb_name.split('/')) + '.sb', work)
     scaled_physics(bundles, probe, rime, game, work)
     placed_variations(bundles, probe, rime, game, work)
+    forks(bundles, rime, game, os.path.join(work, 'probe-out', *sb_name.split('/')) + '.sb', work)
     slices(bundles, probe, probe_dir, work)
 
     out_dir = os.path.join(work, 'out')
@@ -715,6 +822,10 @@ def closures(bundles, rime, game, sb_name, log_path=None):
         if lost:
             raise SystemExit('error: %s: placed variation(s) the build did not bind, which the client would draw with '
                              'no variation set: %s (log %s)' % (b['bundle'], ', '.join(lost), log_path))
+        r['forked'] = {m.group(1).lower(): m.group(2).lower() for m in FORKGUID.finditer(part)}
+        if b.get('forks') and not r['forked']:
+            raise SystemExit('error: %s: Rime forked none of the %d blueprint(s) the level loads too (log %s)'
+                             % (b['bundle'], len(b['forks']), log_path))
         if b['slice_shaders'] and r['slice'][0] != len(b['slice_shaders']):
             raise SystemExit('error: %s: the shader slice has %d of %d shaders (log %s)'
                              % (b['bundle'], r['slice'][0], len(b['slice_shaders']), log_path))
@@ -726,8 +837,13 @@ def closures(bundles, rime, game, sb_name, log_path=None):
     # the superbundle is checked as a whole: what any of its bundles was built against counts as loaded
     check, dups = check_textures(rime, game, files['.sb'], work, sorted({d for b in bundles for d in b['deps']}),
                                  sorted({'win32/levels/%s/' % b['keys'][0].split('/')[0] for b in bundles}))
+    carried_registry(bundles, reports, rime, game, work)
     for b, r in zip(bundles, reports):
         r['duplicates'] = dups.get(('win32/' + b['bundle']).lower(), [])
+        twice = [p for p, k, _ in r['duplicates'] if k.endswith('Blueprint')]
+        if twice:
+            raise SystemExit('error: %s carries blueprint(s) the level loads too, not forked (the server hangs loading the level): %s '
+                             '(log %s)' % (b['bundle'], ', '.join(twice), log_path))
     return files, reports, check, work
 
 
@@ -818,6 +934,14 @@ def summary(results):
                                   chunk.get('ref_bytes', 0) / 1e6))
         if b.get('scaled_physics'):
             lines.append('  scaled physics the level lacks for objects placed at that scale: ' + ', '.join(b['scaled_physics']))
+        if r.get('registry'):
+            lines.append('  registered in the custom level\'s RegistryContainer for what it carries (with a carried networked '
+                         'entity listed nowhere, a joining client died at deploy): %s'
+                         % ', '.join('%d %s' % (len(v), k.split('.')[-1]) for k, v in sorted(r['registry'].items())))
+        if b.get('forks'):
+            lines.append('  forked (fresh guids, placements repointed) as the level loads them too (listed in the registry '
+                         'under the level\'s own guid, the server never finished loading): %d blueprint(s):' % len(b['forks']))
+            lines += ['    %s (%s; also in %s)' % (p, k, w) for p, k, w in b['forks']]
         if b.get('placed_variations'):
             lines.append('  placed variations no database loaded with the level binds, bound from the game\'s: '
                          + ', '.join(b['placed_variations']))
