@@ -147,7 +147,7 @@ def main():
         print('game-mode sub-world')
         choice_log = ('3 partition(s) carried that the level\'s own bundles carry too.\n'
                       '  Win32/mapeditor/xp1_002_b/xp1_002_conquestlarge0: 2\n'
-                      '    DUP levels/mp_013/props/crate (ObjectBlueprint) also in Win32/levels/xp1_002/cq_l\n'
+                      '    DUP levels/mp_013/props/crate (ObjectBlueprint) also in Win32/levels/xp1_002/conquest\n'
                       '    DUP levels/mp_013/props/crate_mesh (RigidMeshAsset) also in Win32/levels/xp1_002/cq_l, Win32/levels/xp1_002/rush\n'
                       '  Win32/mapeditor/xp1_002_b/xp1_002: 1\n'
                       '    DUP levels/mp_013/props/crate (ObjectBlueprint) also in Win32/levels/xp1_002/cq_l\n')
@@ -190,12 +190,15 @@ def main():
         check('the sub-worlds between the LevelData and a candidate are dumped too, nothing outside the level',
               'levels/xp1_002/conquest' in dumped and 'levels/xp1_002/rush' in dumped
               and not any(d.startswith('levels/mp_003') and d != 'levels/mp_003/mp_003' for d in dumped), dumped)
-        check('nested under the game-mode bundle holding most of the placed roots, down the chain that reaches it, and '
-              'built against every sub-world on it',
-              bundles[0]['parent'] == 'win32/levels/xp1_002/cq_l'
-              and bundles[0]['chain'] == ['levels/xp1_002/conquest', 'levels/xp1_002/cq_l']
-              and bundles[0]['deps'][-2:] == ['win32/levels/xp1_002/conquest', 'win32/levels/xp1_002/cq_l']
-              and bundles[0]['choice'] == {'win32/levels/xp1_002/cq_l': (1, 2)}, bundles[0])
+        check('never nested deeper than the sub-world the LevelData references (a client dies joining CQ_L): CQ_L, '
+              'two links down, gives way to Conquest at the top of its chain, which holds the placed root, and the '
+              'build is against it; what CQ_L holds is carried, as from a sibling',
+              bundles[0]['parent'] == 'win32/levels/xp1_002/conquest'
+              and bundles[0]['chain'] == ['levels/xp1_002/conquest']
+              and bundles[0]['deps'][-1:] == ['win32/levels/xp1_002/conquest']
+              and 'win32/levels/xp1_002/cq_l' not in bundles[0]['deps']
+              and bundles[0]['too_deep'] == ['win32/levels/xp1_002/cq_l'] and bundles[0]['unreachable'] == []
+              and bundles[0]['choice'] == {'win32/levels/xp1_002/conquest': (1, 1)}, bundles[0])
         graph = content_mod.subworld_graph({k: v for k, v in game_data.items() if k != 'levellayerinclusion'})
         check('a sub-world the mode does not load is not reachable',
               content_mod.subworld_chain(graph, 'levels/xp1_002/xp1_002', 'levels/xp1_002/cq_l', 'ConquestSmall0', 'gm') is None
@@ -214,12 +217,12 @@ def main():
         check('a mode gamemode_map adds stays in the level, against the main bundle',
               bundles[1]['parent'] is None and bundles[1]['deps'] == base, bundles[1])
         check('the level loader is told the chain', content_mod.parents(list(zip(bundles, reports))) == {
-            'XP1_002/ConquestLarge0': ['levels/xp1_002/conquest', 'levels/xp1_002/cq_l']},
+            'XP1_002/ConquestLarge0': ['levels/xp1_002/conquest']},
               content_mod.parents(list(zip(bundles, reports))))
         empty = [dict(reports[0], partitions=0)] + reports[1:]
         check('nested even when the bundle carries nothing: the layout reaches what the chain holds only from under it',
               content_mod.parents(list(zip(bundles, empty))) == {
-                  'XP1_002/ConquestLarge0': ['levels/xp1_002/conquest', 'levels/xp1_002/cq_l']},
+                  'XP1_002/ConquestLarge0': ['levels/xp1_002/conquest']},
               content_mod.parents(list(zip(bundles, empty))))
         # scaled physics: XP5_002 ships FlatbedTrailer_01's 1.0 and 1.5 physics, not its 1.25
         T = 'dddddddd-0000-0000-0000-00000000000d'
@@ -269,7 +272,9 @@ def main():
                                     ('architecture/me_house01/me_house01_garage_destruction', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l')]
         lines = content_mod.summary(list(zip(bundles, reports)))
         check('a summary line per bundle', len([l for l in lines if l.startswith('mapeditor/')]) == 3, lines)
-        check('where it nests', any('custom level nested under levels/xp1_002/conquest > levels/xp1_002/cq_l' in l for l in lines), lines)
+        check('where it nests, and why not deeper',
+              any('custom level nested under levels/xp1_002/conquest (' in l and 'too deep to nest in (a client dies joining): '
+                  'levels/xp1_002/cq_l)' in l for l in lines), lines)
         check('duplicates counted, the breakable ones named',
               any('3 partition(s) the level\'s own bundles carry too, 1 of them breakable' in l for l in lines)
               and any('me_house01_garage_destruction (ObjectBlueprint; also in win32/levels/xp1_002/cq_l)' in l for l in lines)
@@ -294,9 +299,9 @@ def main():
         table = open(os.path.join(out, 'ext/Shared/Content/Levels.lua')).read()
         check('Levels.lua: the own mode after the main bundle and its chain, the others after the main bundle alone',
               table.count('["after"] = {\n\t\t\t\t"levels/xp1_002/xp1_002",\n\t\t\t\t"levels/xp1_002/conquest",\n'
-                          '\t\t\t\t"levels/xp1_002/cq_l",\n\t\t\t},') == 1
+                          '\t\t\t},') == 1
               and table.count('["after"] = {\n\t\t\t\t"levels/xp1_002/xp1_002",\n\t\t\t},') == 1
-              and table.count('["parent"] = "levels/xp1_002/cq_l"') == 1
+              and table.count('["parent"] = "levels/xp1_002/conquest"') == 1
               and table.count('["load"] = "sub-world"') == 2, table)
         mod = json.load(open(os.path.join(out, 'mod.json')))
         check('mod.json names the closure superbundle', mod.get('Superbundles') == ['Win32/mapeditor/xp1_002_b'], mod.get('Superbundles'))

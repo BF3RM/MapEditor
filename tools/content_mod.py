@@ -28,8 +28,10 @@ in the save's own mode, the game-mode bundle the level loader nests the custom l
 in/subworld_parents.json, which `build` writes from parents()), and every sub-world above that one. Game-mode
 sub-worlds nest (XP5_002's LevelData references Conquest, whose SubWorldData references CQL), so the nesting is a
 chain from the LevelData down, found offline in the game's own LevelData and SubWorldDatas: every link an autoLoad
-reference whose inclusion settings load it in the save's mode. Of the save mode's game-mode bundles (its
-requiredBundles) a chain reaches, the parent is the one whose chain holds most of the placed roots a probe built
+reference whose inclusion settings load it in the save's mode. Only a one-link chain is taken: nested any deeper
+(under CQL, or XP3_Shield's ConquestLarge0) the server loads but a client dies joining, so what a placed object
+needs from a deeper game-mode sub-world is carried, as from a sibling. Of the save mode's game-mode bundles (its
+requiredBundles) a one-link chain reaches, the parent is the one whose chain holds most of the placed roots a probe built
 against the main bundle had to copy. One no chain reaches is never chosen, so nothing is left out for a nesting
 the loader cannot make. Sibling game-mode bundles stay invisible.
 
@@ -522,18 +524,29 @@ def choose_parents(bundles, probe, rime, game, sb, work):
     graph = subworld_graph(loaded)
     dups = parse_duplicates(text)
     for b, r in zip(bundles, probe):
-        b['parent'], b['chain'], b['covered_by_parent'], b['unreachable'] = None, [], [], []
+        b['parent'], b['chain'], b['covered_by_parent'], b['unreachable'], b['too_deep'] = None, [], [], [], []
         if not b['candidates']:
             continue
         level, mode = b['keys'][0].split('/')
         main = level_bundle({'mapName': level})[len('win32/'):]
         mine = dups.get(('win32/' + b['bundle']).lower(), [])
         names = {n.lower(): g for g, (n, _) in r['added'].items()}
-        score, chains = {}, {}
-        for c in b['candidates']:
+        score, chains, todo = {}, {}, list(b['candidates'])
+        while todo:
+            c = todo.pop(0)
+            if c in score or c in b['unreachable'] or c in b['too_deep']:
+                continue
             chain = subworld_chain(graph, main, c[len('win32/'):], mode, criterion) if criterion else None
+            # no deeper than a sub-world the LevelData references itself: a custom level nested under XP3_Shield's
+            # ConquestLarge0 (CONQUEST > ConquestLarge0) or XP5_002's CQL loads on a server, but a client dies as it
+            # joins. Content placed from a deeper sub-world is carried, as from a sibling; the sub-world at the top of
+            # its chain, which the mode loads too, is a candidate in its place.
             if chain is None:
                 b['unreachable'].append(c)
+                continue
+            if len(chain) > 1:
+                b['too_deep'].append(c)
+                todo.append('win32/' + chain[0])
                 continue
             chains[c] = chain
             seen = {'win32/' + x for x in chain}
@@ -762,9 +775,12 @@ def summary(results):
             lines.append('  custom level nested under %s (what the main-bundle probe copied from each reachable one, with '
                          'its chain: %s%s)' % (' > '.join(b['chain']) if b.get('parent') else 'the level itself',
                                                  choice or 'nothing',
-                                                 '; not reachable in this mode: ' + ', '.join(
-                                                     c[len('win32/'):] for c in b['unreachable'])
-                                                 if b.get('unreachable') else ''))
+                                                 ''.join('; %s: %s' % (what, ', '.join(c[len('win32/'):] for c in b[key]))
+                                                         for key, what in (
+                                                             ('too_deep', 'below the sub-world the level references, '
+                                                              'so too deep to nest in (a client dies joining)'),
+                                                             ('unreachable', 'not reachable in this mode'))
+                                                         if b.get(key))))
         if 'duplicates' in r:
             dups = r['duplicates']
             named = sorted((p, k, w) for p, k, w in dups if breakable(p, k))
