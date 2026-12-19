@@ -180,6 +180,12 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 
 	local function _Add(p_List)
 		for _, l_Bundle in ipairs(p_List or {}) do
+			-- Already in the list (the engine's own, or another loader such as RMBundles at a higher priority
+			-- added the original): its clone would load the same objects a second time.
+			if _Contains(p_Bundles, l_Bundle) then
+				goto continue
+			end
+
 			if _LevelFolder(l_Bundle) ~= s_Own then
 				-- another level's objects: VU's terrain editing crashes with them loaded (TerrainEdits header)
 				if _LevelFolder(l_Bundle) ~= nil and p_Compartment == ResourceCompartment.ResourceCompartment_Game then
@@ -198,6 +204,8 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 				s_Bundles[#s_Bundles + 1] = l_Bundle
 				s_Added = s_Added + 1
 			end
+
+			::continue::
 		end
 	end
 

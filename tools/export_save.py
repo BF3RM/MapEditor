@@ -186,6 +186,11 @@ def load_project(con, pid):
         "requiredBundles": bundles,
         "saveVersion": save_version,
     }
+    # The Bundle Manager's content for this project (packs + mounts): a build loads it with the level.
+    manifest = optional_rows(con, "SELECT manifest_json FROM project_bundle_manifest WHERE project_header_id=?",
+                             pid, lambda m: json.loads(m) if m else None)
+    if manifest and manifest[0]:
+        header["bundleManifest"] = manifest[0]
     save = {"header": header, "data": objects, "ebx": ebx, "blueprintLayer": blueprint_layer}
     if terrain:
         save["terrainEdits"] = terrain

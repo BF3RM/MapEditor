@@ -134,19 +134,43 @@ def cmd_build(a):
         shutil.copytree(os.path.join(work, 'mods', a.name), out)
         print('built %s (%d level save(s)); install: tools/level.py install %s <Server>/Admin/Mods'
               % (out, len(os.listdir(saves)), out))
+
+        # The content the projects chose in the Bundle Manager, as a second mod next to the loader, so the
+        # built levels load with neither MapEditor nor another bundle loader installed (tools/content_mod.py).
+        import content_mod
+        all_saves = [(n, load(os.path.join(saves, n))) for n in sorted(os.listdir(saves))]
+        content = content_out(out)
+        gm_path = os.path.join(work, 'in', 'gamemode_map.json')
+        gamemode_map = load(gm_path) if os.path.isfile(gm_path) else None
+        levels = content_mod.build(all_saves, content, os.path.basename(content), version, gamemode_map)
+        if levels:
+            print('built %s: content for %s (installed with the loader; add %s to ModList.txt)'
+                  % (content, ', '.join(levels), os.path.basename(content)))
+        elif os.path.exists(content):
+            shutil.rmtree(content)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def content_out(mod):
+    """Where a build puts its content mod: next to the level loader, named after it."""
+    mod = os.path.normpath(mod)
+    return os.path.join(os.path.dirname(mod), os.path.basename(mod) + '-content')
+
+
 def cmd_install(a):
     run([sys.executable, os.path.join(generator(), 'install.py'), a.mod, a.mods])
+    content = content_out(a.mod)
+    if os.path.isdir(content):
+        import content_mod
+        print('installed %s; enable it in ModList.txt with the loader' % content_mod.install(content, a.mods))
 
 
 # What makes two project files the same project: the sections, each keyed so that order does not matter
 # where the editor does not care about it (objects, partitions), and numbers equal to within what a
 # JSON round trip through the game's Lua can change.
 SECTIONS = {
-    'header': lambda v: {k: (v or {}).get(k) for k in ('projectName', 'mapName', 'gameModeName', 'requiredBundles')},
+    'header': lambda v: {k: (v or {}).get(k) for k in ('projectName', 'mapName', 'gameModeName', 'requiredBundles', 'bundleManifest')},
     'data': lambda v: {str(o.get('guid')).upper(): o for o in v or []},
     'ebx': lambda v: {'%s %s' % (str(e.get('objectGuid') or '').upper(), e.get('name')): e.get('partition') for e in v or []},
     'blueprintLayer': lambda v: {str(e.get('blueprintGuid')).upper(): e.get('overrides') for e in v or []},

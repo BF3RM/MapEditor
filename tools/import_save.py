@@ -34,6 +34,8 @@ SAVE_VERSION = '0.1.3'   # ext/Server/ProjectManager.lua SAVE_VERSION; older fil
 SCHEMA = [
     # the editor's own CREATE statements (DataBaseManager, TerrainEditManager, AssetManager,
     # VehiclePartManager), so a fresh database works too
+    # the Bundle Manager's per-project content (packs + mounts), DataBaseManager:EnsureBundleTable
+    'CREATE TABLE IF NOT EXISTS project_bundle_manifest (project_header_id INTEGER PRIMARY KEY, manifest_json TEXT)',
     '''CREATE TABLE IF NOT EXISTS project_header (id INTEGER PRIMARY KEY AUTOINCREMENT, project_name TEXT,
        map_name TEXT, gamemode_name TEXT, required_bundles TEXT, timestamp INTEGER, save_version TEXT)''',
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_project_name ON project_header(project_name)',
@@ -56,7 +58,8 @@ SCHEMA = [
 # (table, header-id column) of every per-project table, cleared before a replace
 PROJECT_TABLES = [('project_data', 'project_header_id'), ('project_ebx', 'project_header_id'),
                   ('project_blueprint_layer', 'project_header_id'), ('project_terrain_edits', 'header_id'),
-                  ('project_assets', 'project_header_id'), ('project_vehicle_parts', 'header_id')]
+                  ('project_assets', 'project_header_id'), ('project_vehicle_parts', 'header_id'),
+                  ('project_bundle_manifest', 'project_header_id')]
 
 
 def compact(value):
@@ -112,6 +115,9 @@ def import_save(con, save, name, replace):
     for asset in save.get('assets') or []:
         con.execute('INSERT INTO project_assets (project_header_id, name, recipe_json) VALUES (?, ?, ?)',
                     (hid, asset.get('name'), compact(asset.get('recipe'))))
+    if header.get('bundleManifest'):
+        con.execute('INSERT INTO project_bundle_manifest (project_header_id, manifest_json) VALUES (?, ?)',
+                    (hid, compact(header['bundleManifest'])))
     for part in save.get('vehicleParts') or []:
         con.execute('INSERT INTO project_vehicle_parts (header_id, blueprint_guid, blueprint_name, data) VALUES (?, ?, ?, ?)',
                     (hid, part.get('blueprintGuid'), part.get('name'), compact(part.get('data'))))
