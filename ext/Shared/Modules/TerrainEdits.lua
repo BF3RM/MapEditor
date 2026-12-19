@@ -121,6 +121,11 @@ function TerrainEdits:__init()
 	-- highest priority, so this sees a terrain before a hook that cancels it (RMBundles: 999)
 	Hooks:Install('Terrain:Load', 65535, self, self.OnTerrainLoad)
 	Hooks:Install('VisualTerrain:Load', 65535, self, self.OnTerrainLoad)
+	-- The bundle list as the engine asked for it (first) and as it is loaded (last, after every mod's
+	-- hook): another level's bundle added by ANY mod (MapEditor's content packs, RMBundles, ...) turns
+	-- terrain editing off, not only the ones MapEditor added itself.
+	Hooks:Install('ResourceManager:LoadBundles', 65535, self, self.OnLoadBundlesFirst)
+	Hooks:Install('ResourceManager:LoadBundles', 1, self, self.OnLoadBundlesLast)
 	Events:Subscribe('Level:LoadResources', self, self.OnLevelLoadResources)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
@@ -175,6 +180,7 @@ end
 function TerrainEdits:OnLevelLoadResources(p_LevelName)
 	self.m_ForeignTerrains = {}
 	self.m_ForeignContent = nil
+	self.m_EngineFolders = nil
 	self.m_LoadingLevel = p_LevelName
 
 	-- The engine re-applies its edits to the same level's terrain on every load; another level's
@@ -222,6 +228,44 @@ function TerrainEdits:OnForeignContent(p_Bundle)
 		self.m_ForeignContent = tostring(p_Bundle)
 		m_Logger:Warning("Level loads another level's objects (" .. self.m_ForeignContent .. "): terrain editing is off " ..
 			"on this level (VU's TerrainEditing crashes the client with them loaded)")
+	end
+end
+
+local function LevelFolder(p_Bundle)
+	return tostring(p_Bundle):lower():match('^levels/([^/]+)/')
+end
+
+---The folders of the levels the engine itself asked bundles from in this call (the level's own).
+function TerrainEdits:OnLoadBundlesFirst(p_Hook, p_Bundles, p_Compartment)
+	-- per level (reset in OnLevelLoadResources): the level loads its compartments in several calls
+	self.m_EngineFolders = self.m_EngineFolders or {}
+	local s_Level = LevelFolder(self.m_LoadingLevel or SharedUtils:GetLevelName() or '')
+
+	if s_Level ~= nil then
+		self.m_EngineFolders[s_Level] = true
+	end
+
+	for _, l_Bundle in ipairs(p_Bundles) do
+		local s_Folder = LevelFolder(l_Bundle)
+
+		if s_Folder ~= nil then
+			self.m_EngineFolders[s_Folder] = true
+		end
+	end
+end
+
+---The list as it is loaded: a bundle a mod added from a level folder the engine's own list does not
+---use is another level's content.
+function TerrainEdits:OnLoadBundlesLast(p_Hook, p_Bundles, p_Compartment)
+	local s_Own = self.m_EngineFolders or {}
+
+	for _, l_Bundle in ipairs(p_Bundles) do
+		local s_Folder = LevelFolder(l_Bundle)
+
+		if s_Folder ~= nil and not s_Own[s_Folder] then
+			self:OnForeignContent(l_Bundle)
+			break
+		end
 	end
 end
 
