@@ -216,6 +216,11 @@ def main():
         check('the level loader is told the chain', content_mod.parents(list(zip(bundles, reports))) == {
             'XP1_002/ConquestLarge0': ['levels/xp1_002/conquest', 'levels/xp1_002/cq_l']},
               content_mod.parents(list(zip(bundles, reports))))
+        empty = [dict(reports[0], partitions=0)] + reports[1:]
+        check('nested even when the bundle carries nothing: the layout reaches what the chain holds only from under it',
+              content_mod.parents(list(zip(bundles, empty))) == {
+                  'XP1_002/ConquestLarge0': ['levels/xp1_002/conquest', 'levels/xp1_002/cq_l']},
+              content_mod.parents(list(zip(bundles, empty))))
         check('terrain left out, content tallies', reports[0]['terrains'] and reports[0]['content']['chunk']['inline_bytes'] == 500000)
         reports[0]['duplicates'] = [('levels/mp_013/props/crate', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l'),
                                     ('vehicles/lav25/lav25_ad_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp1_002/cq_l'),

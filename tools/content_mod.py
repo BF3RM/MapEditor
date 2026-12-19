@@ -645,8 +645,9 @@ def build(saves, out, name, version, rime, game, gamemode_map=None, shared=(), l
 def parents(results):
     """For the level loader (LevelLoaderGen in/subworld_parents.json): "<Level>/<GameMode>" of each save -> the
     sub-worlds from the LevelData down to the one its custom level is nested under, each referencing the next, for
-    the bundles that carry something and chose one."""
-    return {b['header_key']: list(b['chain']) for b, r in results if b.get('parent') and r['partitions'] > 0}
+    the bundles that chose one. Also when the bundle carries nothing and is not written: a chain is chosen only
+    when it holds something the save places, and the layout then reaches that only by being nested under it."""
+    return {b['header_key']: list(b['chain']) for b, r in results if b.get('parent')}
 
 
 def summary(results):
