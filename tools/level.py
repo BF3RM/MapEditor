@@ -53,7 +53,7 @@ LLG_VERIFIED = '367af1140b3bfc331de8b89b2af03241513c6a2e'
 # placed partition guids, terrains left out, dependencies first, with a per-bundle content report. The level
 # generator keeps its own pinned Rime. RIME_CONTENT=<RimeREPL.dll|folder> (or --rime) uses another build.
 RIME_REPO = 'https://github.com/ModdersLink/Rime.git'
-RIME_CONTENT = '8bc43cc408548a0d96f48bec3da02f303c7b976d'
+RIME_CONTENT = '6c5298d3507047e4d7b498254567439075429b0a'
 
 
 def content_rime():

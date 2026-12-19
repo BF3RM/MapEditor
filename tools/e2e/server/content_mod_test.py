@@ -266,6 +266,54 @@ def main():
               and cmds.index('add_existing_resource') > cmds.index('reference_existing_partition'), cmds)
         check('the probe does not', 'add_existing_resource' not in content_mod.rime_commands(
             [dict(bundles[0], scaled_physics=sb[0]['scaled_physics'])], '/game', '/o', 'mapeditor/x', '/probe'))
+        # placed variations: XP3_Shield ships TreeBeech_M_02_Cluster's mesh with variation 2888823937, a save places
+        # it with 3553520786, which only XP3_Alborz and XP5_003 bind
+        TB = 'eeeeeeee-0000-0000-0000-00000000000e'
+        pv = content_mod.variations({'data': [
+            {'blueprintCtrRef': {'partitionGuid': TB.upper()}, 'variation': 3553520786},
+            {'blueprintCtrRef': {'partitionGuid': TB.upper()}, 'variation': 3553520786},
+            {'blueprintCtrRef': {'partitionGuid': TB.upper()}, 'variation': 2888823937},
+            {'blueprintCtrRef': {'partitionGuid': TB.upper()}, 'variation': 0},
+            {'blueprintCtrRef': {'partitionGuid': TB.upper()}},
+            {'blueprintCtrRef': {'partitionGuid': TB.upper()}, 'variation': 12345, 'isDeleted': True}]})
+        check('the placed (blueprint, variation) pairs: each once, none without a variation, none deleted',
+              pv == [TB + '@2888823937', TB + '@3553520786'], pv)
+        check_log = ('MISSING objects/vegetation/treebeech_m_02_cluster/treebeech_m_02_cluster@3553520786: 1 of 1 key(s) unbound here; '
+                     'bound in levels/xp3_alborz/xp3_alborz/meshvariationdb_win32\n'
+                     'check_placed_variations: 2 pair(s) against 3 database(s); 1 bound, 1 missing (another level binds them), 0 bound nowhere.\n')
+        asked = []
+        def fake_variations(rime, commands, work_dir, tag, log_path=None, keep_going=False):
+            asked.append(commands)
+            return 0, check_log, '/w/%s.log' % tag
+        vb = [{'variations': pv, 'deps': ['win32/levels/xp3_shield/xp3_shield'], 'candidates': ['win32/levels/xp3_shield/conquestlarge0'],
+               'save': 's.json'}, {'variations': [], 'deps': [], 'save': 't.json'}]
+        content_mod.run_rime = fake_variations
+        try:
+            content_mod.placed_variations(vb, [{}, {}], 'rime', '/game', work)
+        finally:
+            content_mod.run_rime = real
+        check('checked against what loads with the level: its dependencies and the mode\'s game-mode bundles',
+              len(asked) == 1 and 'win32/levels/xp3_shield/conquestlarge0,win32/levels/xp3_shield/xp3_shield' in asked[0], asked)
+        check('a variation only another level binds is bound by the build',
+              vb[0]['placed_variations'] == ['objects/vegetation/treebeech_m_02_cluster/treebeech_m_02_cluster@3553520786']
+              and vb[1]['placed_variations'] == [], vb)
+        check_log = check_log.replace('MISSING', 'UNBOUND')
+        content_mod.run_rime = fake_variations
+        try:
+            content_mod.placed_variations(vb, [{}, {}], 'rime', '/game', work)
+            stopped = None
+        except SystemExit as e:
+            stopped = str(e)
+        finally:
+            content_mod.run_rime = real
+        check('a variation no database in the game binds stops the build, named', stopped and '@3553520786 (s.json)' in stopped, stopped)
+        cmds = content_mod.rime_commands([dict(bundles[0], mvdb=[], placed_variations=['objects/x/x@5'])], '/game', '/o', 'mapeditor/x')
+        check('a bundle adding no root of its own still builds a database for its placed variations',
+              'build_mesh_variation_db - 1 objects/x/x@5' in cmds, cmds)
+        cmds = content_mod.rime_commands([dict(bundles[0], mvdb=[A], placed_variations=['objects/x/x@5'])], '/game', '/o', 'mapeditor/x')
+        check('with roots, the variations go with them', 'build_mesh_variation_db %s 1 objects/x/x@5' % A in cmds, cmds)
+        check('the probe binds none', 'objects/x/x@5' not in content_mod.rime_commands(
+            [dict(bundles[0], placed_variations=['objects/x/x@5'])], '/game', '/o', 'mapeditor/x', '/probe'))
         check('terrain left out, content tallies', reports[0]['terrains'] and reports[0]['content']['chunk']['inline_bytes'] == 500000)
         reports[0]['duplicates'] = [('levels/mp_013/props/crate', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l'),
                                     ('vehicles/lav25/lav25_ad_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp1_002/cq_l'),

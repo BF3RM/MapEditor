@@ -144,6 +144,17 @@ def scales(save):
     return out
 
 
+def variations(save):
+    """The (blueprint, object variation) pairs a save places, as 'partition guid@hash' (hash decimal): every placed
+    object with a variation, deleted ones left out."""
+    out = set()
+    for obj in save.get('data') or []:
+        g, v = (obj.get('blueprintCtrRef') or {}).get('partitionGuid'), obj.get('variation')
+        if isinstance(g, str) and g and isinstance(v, int) and v and not obj.get('isDeleted'):
+            out.add('%s@%d' % (g.lower(), v & 0xffffffff))
+    return sorted(out)
+
+
 def level_bundle(header):
     """The level's main bundle: what every game mode of it loads."""
     level = str(header['mapName']).split('/')[-1].lower()
@@ -199,7 +210,8 @@ def plan(saves, mod_name, gamemode_map=None, shared=(), load='sub-world'):
         base = list(GLOBAL_BUNDLES) + shared + [main]
         level = keys[0].split('/')[0]
         modes = mode_bundles(header) if load == 'sub-world' else []
-        common = {'roots': roots(save), 'scales': scales(save), 'save': os.path.basename(path), 'load': load,
+        common = {'roots': roots(save), 'scales': scales(save), 'variations': variations(save),
+                  'save': os.path.basename(path), 'load': load,
                   'header_key': '%s/%s' % (str(header['mapName']).split('/')[-1], header['gameModeName'])}
         if modes and len(keys) > 1:
             bundles.append(dict(common, bundle='%s/%s_%s' % (mount, level, slug(keys[0].split('/')[1])),
@@ -237,8 +249,12 @@ def rime_commands(bundles, game, out_dir, sb_name, probe_dir=None):
         # shipped has no entry and the client null-derefs once it is in view. One database per bundle, with every
         # root: a root's placements decide the variation its meshes are looked up with.
         mvdb = b['roots'] if probe_dir is not None else b.get('mvdb')
-        if mvdb:
-            lines.append('build_mesh_variation_db %s 1' % ';'.join(mvdb))
+        # the variations placements use that no database loaded with the level binds (placed_variations), from the
+        # game database that does; '-' when the bundle adds no root of its own
+        placed = [] if probe_dir is not None else b.get('placed_variations') or []
+        if mvdb or placed:
+            lines.append('build_mesh_variation_db %s 1%s' % (';'.join(mvdb) if mvdb else '-',
+                                                              ' ' + ';'.join(placed) if placed else ''))
         if probe_dir is not None and mvdb:
             lines.append('shader_coverage "%s" "%s"' % (shader_dbs(b), os.path.join(probe_dir, 'shaders_%d.json' % i)))
         lines.append('build')
@@ -624,6 +640,41 @@ def scaled_physics(bundles, probe, rime, game, work):
                     r.setdefault('unresolved', []).append('resource %s (scaled physics of %s)' % (res, ', '.join(sorted(owners))))
 
 
+def placed_variations(bundles, probe, rime, game, work):
+    """The object variations placements use that no mesh variation database loaded with the level binds
+    (b['placed_variations'], as 'root name@hash'), which the build binds from the game database that does.
+
+    The client looks every drawn mesh up by (mesh, variation) in the databases loaded and draws one with none with
+    no variation set: a null read once it is in view (XP3_Shield: 25 TreeBeech_M_02_Cluster placed with a variation
+    only XP3_Alborz and XP5_003 bind, a client exit 5 at 0x017DACBE, the server fine). A save records a variation
+    per placement, which no root's own content reaches, and a root the level ships is no exception. Rime
+    check_placed_variations checks each bundle's pairs against the databases of the bundles loaded with it (its
+    dependencies and the save mode's game-mode bundles); a pair no database in the game binds stops the build."""
+    for b in bundles:
+        b['placed_variations'] = []
+    todo = [(i, b) for i, b in enumerate(bundles) if b.get('variations')]
+    if not todo:
+        return
+    lines = ['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1']
+    for i, b in todo:
+        path = os.path.join(work, 'variations_%d.txt' % i)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(b['variations']) + '\n')
+        loaded = sorted({d.lower() for d in b['deps'] + b.get('candidates', [])})
+        lines.append('check_placed_variations "@%s" %s' % (path, ','.join(loaded)))
+    code, text, log_path = run_rime(rime, '\n'.join(lines + ['exit']) + '\n', work, 'variations')
+    parts = re.split(r'^check_placed_variations: .*$', text, flags=re.M)
+    if code != 0 or len(parts) != len(todo) + 1:
+        raise SystemExit('error: Rime check_placed_variations failed (exit %d, log %s):\n%s' % (code, log_path, text[-3000:]))
+    nowhere = []
+    for (i, b), part in zip(todo, parts):
+        b['placed_variations'] = sorted({m.group(1) for m in re.finditer(r'^MISSING (\S+?):', part, re.M)})
+        nowhere += ['%s (%s)' % (m.group(1), b['save']) for m in re.finditer(r'^UNBOUND (\S+?):', part, re.M)]
+    if nowhere:
+        raise SystemExit('error: placed with a variation no mesh variation database in the game binds; the client '
+                         'would draw it with no variation set: %s (log %s)' % (', '.join(nowhere), log_path))
+
+
 def closures(bundles, rime, game, sb_name, log_path=None):
     """Build the closure bundles into one superbundle with Rime: a probe (closures, mesh variation databases over
     every root, shader coverage against the level's own databases), then the build (each bundle's shader slice
@@ -641,6 +692,7 @@ def closures(bundles, rime, game, sb_name, log_path=None):
     if any(b['candidates'] for b in bundles):
         choose_parents(bundles, probe, rime, game, os.path.join(work, 'probe-out', *sb_name.split('/')) + '.sb', work)
     scaled_physics(bundles, probe, rime, game, work)
+    placed_variations(bundles, probe, rime, game, work)
     slices(bundles, probe, probe_dir, work)
 
     out_dir = os.path.join(work, 'out')
@@ -656,6 +708,13 @@ def closures(bundles, rime, game, sb_name, log_path=None):
         r['slice'] = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
         m = re.search(r"^Built '[^']*meshvariationdb[^']*' with (\d+) entries", part, re.M)
         r['mvdb_entries'] = int(m.group(1)) if m else 0
+        # every placed variation found missing is bound by the database built for it, or the build is not shipped
+        bound = {'%s@%s' % (m.group(2).lower(), m.group(1))
+                 for m in re.finditer(r'^Variation (\d+) of (\S+): \d+ key\(s\)', part, re.M)}
+        lost = [v for v in b.get('placed_variations') or [] if v.lower() not in bound]
+        if lost:
+            raise SystemExit('error: %s: placed variation(s) the build did not bind, which the client would draw with '
+                             'no variation set: %s (log %s)' % (b['bundle'], ', '.join(lost), log_path))
         if b['slice_shaders'] and r['slice'][0] != len(b['slice_shaders']):
             raise SystemExit('error: %s: the shader slice has %d of %d shaders (log %s)'
                              % (b['bundle'], r['slice'][0], len(b['slice_shaders']), log_path))
@@ -676,7 +735,8 @@ def write(bundles, reports, files, out, name, version):
     """Write the content mod: the closure superbundle, the per-level table and the hook. Returns the level keys
     it serves ([] and nothing written when no bundle carries anything)."""
     sb_name, mount = names(name)
-    kept = [(b, r) for b, r in zip(bundles, reports) if r['partitions'] > 0 or b.get('scaled_physics')]
+    kept = [(b, r) for b, r in zip(bundles, reports)
+            if r['partitions'] > 0 or b.get('scaled_physics') or b.get('placed_variations')]
     if not kept:
         return []
     if os.path.exists(out):
@@ -758,6 +818,9 @@ def summary(results):
                                   chunk.get('ref_bytes', 0) / 1e6))
         if b.get('scaled_physics'):
             lines.append('  scaled physics the level lacks for objects placed at that scale: ' + ', '.join(b['scaled_physics']))
+        if b.get('placed_variations'):
+            lines.append('  placed variations no database loaded with the level binds, bound from the game\'s: '
+                         + ', '.join(b['placed_variations']))
         for root in r['unresolved_roots']:
             lines.append('  WARNING: placed partition %s is in no mounted superbundle; the objects using it cannot load'
                          % root)
