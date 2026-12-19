@@ -1,13 +1,15 @@
 -- Offline test of a BUILT content mod (tools/content_mod.py) under real Lua 5.4, no game. Driven by
 -- content_mod_test.py, which builds the mod and passes its folder:
 --
---     lua5.4 tools/e2e/server/content_mod_test.lua <built content mod>
+--     lua5.4 tools/e2e/server/content_mod_test.lua <built content mod> [sub-world|main]
 --
 -- Loads the mod's ext/Shared/__init__.lua against stubs of the VEXT globals it touches, then calls its
--- ResourceManager:LoadBundles hook the way the engine does on a level load and checks the bundle list it
--- passes on and the superbundle it mounts.
+-- ResourceManager:LoadBundles hook the way the engine does on a level load (the main bundle, then one call per
+-- sub-world: the game-mode bundles, then the level loader's CustomLevels/... last) and checks the bundle list it
+-- passes on and the superbundle it mounts. The second argument is the load position the mod was built with.
 
-local MOD = assert(arg and arg[1], 'usage: content_mod_test.lua <built content mod>')
+local MOD = assert(arg and arg[1], 'usage: content_mod_test.lua <built content mod> [sub-world|main]')
+local LOAD = arg[2] or 'sub-world'
 
 -- ---- stubs ----------------------------------------------------------------------------------------
 function class(p_Name)
@@ -63,7 +65,8 @@ local s_Printed = {}
 local s_Print = print
 print = function(...) table.insert(s_Printed, table.concat({ ... }, ' ')) end
 dofile(MOD .. '/ext/Shared/__init__.lua')
-print = s_Print
+-- the mod's own prints stay captured (the hook logs every call); the harness writes with Say
+local Say = s_Print
 
 -- ---- harness --------------------------------------------------------------------------------------
 local s_Passed, s_Failed = 0, 0
@@ -71,10 +74,10 @@ local s_Passed, s_Failed = 0, 0
 local function Check(p_Name, p_Ok, p_Detail)
 	if p_Ok then
 		s_Passed = s_Passed + 1
-		print('  PASS ' .. p_Name)
+		Say('  PASS ' .. p_Name)
 	else
 		s_Failed = s_Failed + 1
-		print('  FAIL ' .. p_Name .. (p_Detail and (': ' .. tostring(p_Detail)) or ''))
+		Say('  FAIL ' .. p_Name .. (p_Detail and (': ' .. tostring(p_Detail)) or ''))
 	end
 end
 
@@ -113,47 +116,70 @@ end
 
 local GAME = ResourceCompartment.ResourceCompartment_Game
 
--- ---- the save's own mode ----------------------------------------------------------------------------
-local OWN = 'mapeditor/xp1_002_b/xp1_002_conquestlarge0'
-local OTHER = 'mapeditor/xp1_002_b/xp1_002'
+local BUNDLE = 'mapeditor/xp1_002_b/xp1_002'
+local SUB = 'CustomLevels/XP1_002/ConquestLarge0'
+local DYN = ResourceCompartment.ResourceCompartment_Dynamic_Begin_
 
-print('XP1_002 ConquestLarge0 (the save\'s own mode)')
-local s_List = LoadLevel('XP1_002', 'ConquestLarge0')
-Check('hook installed', s_Hooks['ResourceManager:LoadBundles'] ~= nil)
--- built against the game-mode bundle too, so not with the main bundle: that call does not load CQ_L yet
-Check('not in the main bundle\'s call (its game-mode bundle loads later)', s_List == nil, table.concat(s_List or {}, ','))
-s_List = LoadBundles({ 'Levels/XP1_002/CQ_L' }, ResourceCompartment.ResourceCompartment_Dynamic_Begin_)
-Check('the closure bundle of the save\'s mode loads', Has(s_List, OWN) and not Has(s_List, OTHER), table.concat(s_List or {}, ','))
-Check('right after its game-mode bundle, in that call\'s compartment', Index(s_List, OWN) == #(s_List or {}) and
-	Index(s_List, 'Levels/XP1_002/CQ_L') == 1, table.concat(s_List or {}, ','))
-Check('its superbundle is mounted', Has(s_Mounted, 'mapeditor/xp1_002_b'), table.concat(s_Mounted, ','))
-Check('nothing added to a call without its bundle', LoadBundles({ 'UI/Flow/Bundle/LoadingBundleMp' }, ResourceCompartment.ResourceCompartment_Frontend) == nil)
-Fire('Level:Destroy')
+local function Diagnosed(p_Bundles)
+	for _, l_Line in ipairs(s_Printed) do
+		if l_Line == '[Content] LoadBundles c=' .. tostring(DYN) .. ': ' .. table.concat(p_Bundles, ',') then return true end
+	end
+	return false
+end
 
--- ---- a mode gamemode_map.json serves the save in --------------------------------------------------------
-print('XP1_002 AdvanceAndSecureStd (gamemode_map serves the ConquestLarge0 save here)')
-s_List = LoadLevel('XP1_002', 'AdvanceAndSecureStd')
-Check('the other modes\' closure bundle loads with the main bundle (only that one is the level\'s there)',
-	Has(s_List, OTHER) and not Has(s_List, OWN) and Index(s_List, OTHER) == 2, table.concat(s_List or {}, ','))
-Check('the superbundle is mounted once per session', #s_Mounted == 0 and #s_EverMounted == 1, table.concat(s_EverMounted, ','))
-Fire('Level:Destroy')
+---A whole level load: the main bundle, its game-mode sub-worlds, the level loader's sub-world. Returns the list
+---each call passed on (false: unchanged).
+local function LoadAll(p_Level, p_Mode, p_Modes)
+	local s_Calls = { LoadLevel(p_Level, p_Mode) or false }
+	for _, l_Bundle in ipairs(p_Modes) do
+		table.insert(s_Calls, LoadBundles({ l_Bundle }, DYN) or false)
+	end
+	table.insert(s_Calls, LoadBundles({ SUB }, DYN) or false)
+	return s_Calls
+end
+
+for _, l_Case in ipairs({ { 'ConquestLarge0', { 'Levels/XP1_002/CQ_L' }, 'the save\'s own mode' },
+		{ 'AdvanceAndSecureStd', {}, 'gamemode_map serves the ConquestLarge0 save here' } }) do
+	Say('XP1_002 ' .. l_Case[1] .. ' (' .. l_Case[3] .. '), load ' .. LOAD)
+	local s_Calls = LoadAll('XP1_002', l_Case[1], l_Case[2])
+	Check('hook installed', s_Hooks['ResourceManager:LoadBundles'] ~= nil)
+	local s_Main, s_Sub = s_Calls[1], s_Calls[#s_Calls]
+	if LOAD == 'main' then
+		Check('in the main bundle\'s call, right after it', s_Main and s_Main[1] == 'Levels/XP1_002/XP1_002'
+			and s_Main[2] == BUNDLE and #s_Main == 2, table.concat(s_Main or {}, ','))
+		Check('not in the sub-world\'s call', s_Sub == false, table.concat(s_Sub or {}, ','))
+	else
+		Check('not in the main bundle\'s call', s_Main == false, table.concat(s_Main or {}, ','))
+		Check('in the sub-world\'s call, just ahead of it', s_Sub and s_Sub[1] == BUNDLE and s_Sub[2] == SUB and #s_Sub == 2,
+			table.concat(s_Sub or {}, ','))
+	end
+	for l_Index = 2, #s_Calls - 1 do
+		Check('never in a game-mode bundle\'s call (a compartment the sub-world does not see)', s_Calls[l_Index] == false,
+			table.concat(s_Calls[l_Index] or {}, ','))
+	end
+	Check('every call logged as the engine made it', Diagnosed({ SUB }), table.concat(s_Printed, ' | '))
+	Check('nothing added to a call of another kind', LoadBundles({ 'UI/Flow/Bundle/LoadingBundleMp' }, ResourceCompartment.ResourceCompartment_Frontend) == nil)
+	Fire('Level:Destroy')
+end
+Check('the superbundle is mounted once per session', #s_EverMounted == 1 and s_EverMounted[1] == 'mapeditor/xp1_002_b',
+	table.concat(s_EverMounted, ','))
 
 -- ---- another loader got there first ---------------------------------------------------------------
-print('XP1_002 ConquestLarge0 with the bundle already in the list')
+Say('XP1_002 ConquestLarge0 with the bundle already in the list')
 s_Level, s_Mode = 'Levels/XP1_002/XP1_002', 'ConquestLarge0'
-s_List = LoadBundles({ 'Levels/XP1_002/CQ_L', OWN }, GAME)
+local s_List = LoadBundles({ 'Levels/XP1_002/XP1_002', BUNDLE, SUB }, GAME)
 Check('not added twice', s_List == nil, table.concat(s_List or {}, ','))
 Fire('Level:Destroy')
 
 -- ---- a level no save places content on ------------------------------------------------------------
-print('MP_003 ConquestLarge0 (nothing placed from other levels)')
+Say('MP_003 ConquestLarge0 (nothing placed from other levels)')
 s_List = LoadLevel('MP_003', 'ConquestLarge0')
 Check('nothing added', s_List == nil, table.concat(s_List or {}, ','))
 Check('nothing mounted', #s_Mounted == 0, table.concat(s_Mounted, ','))
 Fire('Level:Destroy')
 
-print(string.format('%d passed, %d failed', s_Passed, s_Failed))
+Say(string.format('%d passed, %d failed', s_Passed, s_Failed))
 if s_Failed > 0 then
-	for _, l_Line in ipairs(s_Printed) do print('  (mod) ' .. l_Line) end
+	for _, l_Line in ipairs(s_Printed) do Say('  (mod) ' .. l_Line) end
 	os.exit(1)
 end

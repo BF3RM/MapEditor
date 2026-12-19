@@ -52,7 +52,7 @@ LLG_VERIFIED = 'c2a735a069f19b5ba3abf8c7a771c32a0952f43b'
 # placed partition guids, terrains left out, dependencies first, with a per-bundle content report. The level
 # generator keeps its own pinned Rime. RIME_CONTENT=<RimeREPL.dll|folder> (or --rime) uses another build.
 RIME_REPO = 'https://github.com/ModdersLink/Rime.git'
-RIME_CONTENT = 'b017ff5f2ac0854309d0887acb7aa6e5f6e70eff'
+RIME_CONTENT = 'a56479ac79c5baf3f6ec651995a2c59216825d75'
 
 
 def content_rime():
@@ -200,7 +200,7 @@ def cmd_build(a):
             levels, results = content_mod.build(all_saves, content, os.path.basename(content), version,
                                                 a.rime or content_rime(), game, gamemode_map,
                                                 a.shared_bundles.split(',') if a.shared_bundles else (),
-                                                log_path=out + '-content.log')
+                                                log_path=out + '-content.log', load=a.content_load)
             for line in content_mod.summary(results):
                 print(line)
         if levels and a.separate_content:
@@ -295,7 +295,8 @@ def cmd_ship(a):
         a.name = re.sub(r'[^a-z0-9]+', '-', ('%s-%s' % (header['mapName'], header['projectName'])).lower()).strip('-')
     b = argparse.Namespace(saves=[save], base=a.base, out=os.path.join(work, 'mods', a.name), name=a.name,
                            version=a.version, no_content=a.no_content, game=a.game, rime=a.rime,
-                           shared_bundles=a.shared_bundles, gamemode_map=a.gamemode_map, separate_content=False)
+                           shared_bundles=a.shared_bundles, gamemode_map=a.gamemode_map, separate_content=False,
+                           content_load=a.content_load)
     cmd_build(b)
     cmd_install(argparse.Namespace(mod=b.out, mods=mods))
     names = [a.name] + ([os.path.basename(content_out(b.out))] if os.path.isdir(content_out(b.out)) else [])
@@ -425,6 +426,9 @@ def main():
     p.add_argument('--shared-bundles', help='comma list of bundles another mod loads with every level (RMBundles): '
                                             'what they carry is left out of every map')
     p.add_argument('--gamemode-map', help="gamemode_map.json: the modes each save is served in (default: the base's)")
+    p.add_argument('--content-load', choices=('sub-world', 'main'), default='sub-world',
+                   help="the LoadBundles call the placed content joins: the level loader's sub-world's own, just "
+                        "ahead of it (default), or the level's main bundle's, right after it")
     p.add_argument('--separate-content', action='store_true',
                    help='write the content as a second mod <out>-content instead of folding it into <out>')
     p.set_defaults(fn=cmd_build)
@@ -448,6 +452,7 @@ def main():
     p.add_argument('--rime')
     p.add_argument('--shared-bundles', help='as build --shared-bundles')
     p.add_argument('--gamemode-map', help='as build --gamemode-map')
+    p.add_argument('--content-load', choices=('sub-world', 'main'), default='sub-world', help='as build --content-load')
     p.set_defaults(fn=cmd_ship)
 
     p = sub.add_parser('diff', help='are two project files the same project')

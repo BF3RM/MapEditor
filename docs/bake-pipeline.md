@@ -25,18 +25,28 @@ placeable while editing). The level loader references each placed blueprint by i
 level does not load itself must come along. `build` folds exactly that into the mod it writes, so a built map is
 one mod (`content_mod.fold`; `--separate-content` keeps it as a second mod `mods/rm-levelloader-content`). What it
 is (`tools/content_mod.py`): per save, one bundle built with Rime as a partition closure. The roots are the
-partition of every placed blueprint and every partition an EBX override references; whatever the level's own
-bundles carry is left out (`add_dependency_bundle`: the main bundle, the game's always-loaded bundles, and in the
-save's own mode its game-mode bundles; a mode `gamemode_map.json` also serves the save in gets a second bundle
-with the main bundle alone, because it loads none of the save mode's bundles); terrains are left out
-(`exclude_terrain`); Rime writes each root's partitions dependencies first. The superbundle is cas: what the
-game's `cas.cat` holds is a sha1 reference into the player's install, the rest (expansion content that lives only
-inside its level superbundle) is embedded, so it is built on the machine that uses it (`--game`/`$BF3_GAME`)
-with a pinned Rime (`RIME_CONTENT` in `tools/level.py`). A table maps each level and mode to its bundle, and a
-LoadBundles hook adds it after the level's own bundles. `build` prints per bundle the roots added, already the
-level's and unresolved, and the bytes inline and referenced. The content packs and their clones are the
-editor's and are not shipped. Two saves loaded as the same level and mode fail the build. `--shared-bundles`
-names bundles another mod loads with every level (RMBundles): their content is left out of every map.
+partition of every placed blueprint and every partition an EBX override references. It is built against the
+level's main bundle (`add_dependency_bundle`: that, the game's always-loaded bundles and `--shared-bundles`), never
+its game-mode bundles: every sub-world, each game-mode bundle and the level loader's `CustomLevels/<level>/<mode>`
+that places the save's objects, loads into a compartment of its own under the main bundle's, and a partition
+resolves references only up its own compartment's parent chain, so the sub-world never sees a game-mode bundle.
+What a placed object needs from one (wrecks, mostly) the closure carries itself. One bundle per save then serves
+every mode `gamemode_map.json` serves it in. Terrains are left out (`exclude_terrain`); Rime writes each root's
+partitions dependencies first. Each bundle gets its own shader slice ahead of its roots (the shaders it draws that
+the level's own shader databases lack, from `shader_coverage` over a probe build; a shader no database holds fails
+the build; never a whole foreign database, which would override the level's own) and its own mesh variation
+database over the roots it adds, after them. The superbundle is cas: what the game's `cas.cat` holds is a sha1
+reference into the player's install, the rest (expansion content that lives only inside its level superbundle) is
+embedded, so it is built on the machine that uses it (`--game`/`$BF3_GAME`) with a pinned Rime (`RIME_CONTENT` in
+`tools/level.py`). `check_built_textures` gates the build (nothing the renderer would refuse, no chunk unlike the
+game's, no mesh LOD and no slice texture missing) and lists every partition a closure carries that the level's own
+bundles carry too; `build` names the breakable/destruction ones, since a breakable loaded twice has killed the
+server. A table maps each level and mode to its bundle, and a LoadBundles hook adds it in the level loader's
+sub-world call, just ahead of the sub-world, in the compartment only that sub-world reads (`--content-load main`:
+in the main bundle's call, right after it). The hook logs every LoadBundles call of the level as
+`[Content] LoadBundles c=<compartment>: <bundles>`. `build` prints per bundle the roots added, already the level's
+and unresolved, the bytes inline and referenced, the slice and the database. The content packs and their clones
+are the editor's and are not shipped. Two saves loaded as the same level and mode fail the build.
 `level-e2e --realitymod none --base none --project FILE` checks it in game on a vanilla server.
 
 **For production** the same file goes to RMLevelLoaderGen instead: put it in `in/map_saves/` (replacing

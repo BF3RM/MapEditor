@@ -4,11 +4,13 @@
     python3 tools/e2e/server/content_mod_test.py        (LUA: a Lua 5.4 interpreter, default lua5.4)
 
 No game and no Rime: the closure build is Rime's, so this checks everything around it. The roots a save places
-(objects and EBX overrides, not the override partitions themselves), the bundles planned per save and mode (the
-save's own mode with its game-mode bundles as dependencies, the modes gamemode_map.json adds with the main bundle
-only), the Rime commands, the reading of a Rime log, the mod written from stand-in superbundle files (twice, byte
-for byte the same), that two saves claiming one level and mode are refused, and that a bundle carrying nothing is
-left out. Then runs content_mod_test.lua against the written mod under real Lua: the LoadBundles hook.
+(objects and EBX overrides, not the override partitions themselves), the bundle planned per save (every mode it is
+served in, gamemode_map.json's too, built against the level's main bundle alone: the sub-world that places from it
+never sees a game-mode bundle), the Rime probe and build commands (shader slice ahead of the roots, the mesh
+variation database after them), the reading of a Rime log and of check_built_textures' duplicate report, the mod
+written from stand-in superbundle files (twice, byte for byte the same), that two saves claiming one level and mode
+are refused, and that a bundle carrying nothing is left out. Then runs content_mod_test.lua against the written mod
+under real Lua: the LoadBundles hook, in both load positions.
 """
 import filecmp
 import json
@@ -93,34 +95,61 @@ def main():
         print('plan')
         bundles = content_mod.plan(SAVES, 'xp1-002-b', GAMEMODE_MAP, ['Levels/RM/Core'])
         got = [(b['bundle'], b['keys']) for b in bundles]
-        check('one bundle for the save\'s mode, one for the modes gamemode_map adds, one for a save in one mode', got == [
-            ('mapeditor/xp1_002_b/xp1_002_conquestlarge0', ['xp1_002/conquestlarge0']),
-            ('mapeditor/xp1_002_b/xp1_002', ['xp1_002/advanceandsecurestd']),
-            ('mapeditor/xp1_002_b/mp_003_conquestlarge0', ['mp_003/conquestlarge0'])], got)
-        check('the save\'s mode depends on its game-mode bundles, other levels\' bundles never',
-              bundles[0]['deps'] == list(content_mod.GLOBAL_BUNDLES) + ['win32/levels/rm/core', 'win32/levels/xp1_002/xp1_002',
-                                                                        'win32/levels/xp1_002/cq_l'], bundles[0]['deps'])
-        check('the other modes depend on the main bundle only', bundles[1]['deps'][-1] == 'win32/levels/xp1_002/xp1_002'
-              and 'win32/levels/xp1_002/cq_l' not in bundles[1]['deps'], bundles[1]['deps'])
+        check('one bundle per save, for every mode it is served in', got == [
+            ('mapeditor/xp1_002_b/xp1_002', ['xp1_002/conquestlarge0', 'xp1_002/advanceandsecurestd']),
+            ('mapeditor/xp1_002_b/mp_003', ['mp_003/conquestlarge0'])], got)
+        check('built against the main bundle, globals and shared: never a game-mode bundle or another level',
+              bundles[0]['deps'] == list(content_mod.GLOBAL_BUNDLES) + ['win32/levels/rm/core', 'win32/levels/xp1_002/xp1_002'],
+              bundles[0]['deps'])
+        check('loads in the sub-world call unless asked', bundles[0]['load'] == 'sub-world'
+              and content_mod.plan(SAVES, 'x', None, (), 'main')[0]['load'] == 'main')
+        try:
+            content_mod.plan(SAVES, 'x', None, (), 'conquest')
+            check('an unknown load position: refused', False)
+        except SystemExit:
+            check('an unknown load position: refused', True)
         try:
             content_mod.plan(SAVES + [('XP1_002_d.json', save('XP1_002', 'AdvanceAndSecureStd'))], 'x', GAMEMODE_MAP)
             check('two saves loaded as one level and mode: refused', False)
         except SystemExit as e:
             check('two saves loaded as one level and mode: refused', 'xp1_002/advanceandsecurestd' in str(e), e)
 
+        probe = content_mod.rime_commands(bundles, '/game', '/out', 'Win32/mapeditor/xp1_002_b', '/probe')
+        check('probe: a database over every root, then shader coverage against the level\'s own databases',
+              'build_mesh_variation_db %s;%s 1\nshader_coverage "^levels/xp1_002/" "/probe/shaders_0.json"' % (A, B) in probe
+              and 'build_shader_slice' not in probe, probe)
+        bundles[0].update(slice='mapeditor/xp1_002_b/xp1_002/shaderdb', slice_file='/w/slice_0.txt', mvdb=[A])
         cmds = content_mod.rime_commands(bundles, '/game', '/out', 'Win32/mapeditor/xp1_002_b')
         check('Rime: one bundle each, terrain excluded, roots by guid, non-strict',
-              cmds.count('build_bundle Win32/mapeditor/xp1_002_b/') == 3 and cmds.count('exclude_terrain') == 3
+              cmds.count('build_bundle Win32/mapeditor/xp1_002_b/') == 2 and cmds.count('exclude_terrain') == 2
               and 'reference_existing_partition %s 1 false' % A in cmds and cmds.rstrip().endswith('build\nexit'), cmds)
+        first = cmds.index('reference_existing_partition %s' % A)
+        check('the slice ahead of the roots, the database over the roots it adds after them',
+              cmds.index('build_shader_slice mapeditor/xp1_002_b/xp1_002/shaderdb "@/w/slice_0.txt"') < first
+              < cmds.index('build_mesh_variation_db %s 1' % A) and 'shader_coverage' not in cmds, cmds)
 
         print('Rime log')
         reports = content_mod.parse_log(fake_log(bundles), bundles)
         check('added roots with where they came from', reports[0]['added'] == {
             A: ('levels/mp_013/props/crate', 'win32/levels/mp_013/mp_013 / win32/levels/mp_013/mp_013')}, reports[0]['added'])
         check('an unresolved root', reports[0]['unresolved_roots'] == [B], reports[0]['unresolved_roots'])
-        check('a root the level carries', reports[2]['covered'] == [A] and reports[2]['partitions'] == 0, reports[2])
+        check('a root the level carries', reports[1]['covered'] == [A] and reports[1]['partitions'] == 0, reports[1])
         check('terrain left out, content tallies', reports[0]['terrains'] and reports[0]['content']['chunk']['inline_bytes'] == 500000)
-        check('a summary line per bundle', len([l for l in content_mod.summary(list(zip(bundles, reports))) if l.startswith('mapeditor/')]) == 3)
+        reports[0]['duplicates'] = [('levels/mp_013/props/crate', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l'),
+                                    ('vehicles/lav25/lav25_ad_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp1_002/cq_l'),
+                                    ('architecture/me_house01/me_house01_garage_destruction', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l')]
+        lines = content_mod.summary(list(zip(bundles, reports)))
+        check('a summary line per bundle', len([l for l in lines if l.startswith('mapeditor/')]) == 2, lines)
+        check('duplicates counted, the breakable ones named',
+              any('3 partition(s) the level\'s own bundles carry too, 1 of them breakable' in l for l in lines)
+              and any('me_house01_garage_destruction (ObjectBlueprint; also in win32/levels/xp1_002/cq_l)' in l for l in lines)
+              and not any('crate (' in l or 'wreck_mesh (' in l for l in lines), lines)
+        dups = content_mod.parse_duplicates(
+            '3 partition(s) carried that the level\'s own bundles carry too.\n  Win32/mapeditor/x/xp1_002: 1\n'
+            '    DUP vehicles/a/a_wreck (ObjectBlueprint) also in Win32/levels/xp1_002/cq_l\n'
+            '40 mesh(es): 0 LOD chunk(s) not carried.\n')
+        check('the duplicate report parses', dups == {'win32/mapeditor/x/xp1_002': [
+            ('vehicles/a/a_wreck', 'ObjectBlueprint', 'Win32/levels/xp1_002/cq_l')]}, dups)
 
         print('write')
         files = {}
@@ -132,6 +161,10 @@ def main():
         levels = content_mod.write(bundles, reports, files, out, 'xp1-002-b-content', '1.2.3')
         check('levels served (a bundle carrying nothing is left out)',
               levels == ['xp1_002/advanceandsecurestd', 'xp1_002/conquestlarge0'], levels)
+        table = open(os.path.join(out, 'ext/Shared/Content/Levels.lua')).read()
+        check('Levels.lua: after the main bundle alone, in the sub-world call',
+              table.count('["after"] = {\n\t\t\t\t"levels/xp1_002/xp1_002",\n\t\t\t},') == 2
+              and table.count('["load"] = "sub-world"') == 2, table)
         mod = json.load(open(os.path.join(out, 'mod.json')))
         check('mod.json names the closure superbundle', mod.get('Superbundles') == ['Win32/mapeditor/xp1_002_b'], mod.get('Superbundles'))
         check('mod.json version and VEXT', mod.get('Version') == '1.2.3' and mod.get('HasVeniceEXT') is True)
@@ -150,7 +183,7 @@ def main():
 
         empty = os.path.join(work, 'c', 'x-content')
         check('nothing placed from other levels: nothing written',
-              content_mod.write(bundles[2:], reports[2:], files, empty, 'x-content', '1') == [] and not os.path.exists(empty))
+              content_mod.write(bundles[1:], reports[1:], files, empty, 'x-content', '1') == [] and not os.path.exists(empty))
 
         print('fold')
         loader = os.path.join(work, 'loader')
@@ -171,9 +204,11 @@ def main():
         if not lua:
             check('a Lua 5.4 interpreter (LUA=...)', False)
         else:
-            argv = lua.split() + [os.path.join(HERE, 'content_mod_test.lua'), out]
-            r = subprocess.run(argv)
-            check('content_mod_test.lua', r.returncode == 0, 'exit %d' % r.returncode)
+            main = os.path.join(work, 'm', 'xp1-002-b-content')
+            content_mod.write([dict(b, load='main') for b in bundles], reports, files, main, 'xp1-002-b-content', '1.2.3')
+            for mod, load in ((out, 'sub-world'), (main, 'main')):
+                r = subprocess.run(lua.split() + [os.path.join(HERE, 'content_mod_test.lua'), mod, load])
+                check('content_mod_test.lua (%s)' % load, r.returncode == 0, 'exit %d' % r.returncode)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print('FAILED: %s' % ', '.join(failed) if failed else 'all passed')

@@ -78,15 +78,16 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
 - `build` (LevelLoaderGen at the commit the builds were verified with; `LEVELLOADERGEN_REF` overrides) bakes the project into the level loader mod (`rm-levelloader`) with LevelLoaderGen, and prints a
   drop report: anything it could not bake fails the build instead of going missing.
 - What the project places from other levels (whatever the Bundle Manager loaded while you edited) goes into the
-  same mod, and only that: one bundle per level and mode holding the placed partitions the level does not load
-  itself, with everything they reference, terrains left out (`--separate-content` writes it as a second mod
+  same mod, and only that: one bundle per save holding the placed partitions the level's main bundle does not
+  carry, with everything they reference, its own shader slice and mesh variation database, terrains left out (`--separate-content` writes it as a second mod
   `<out>-content` instead). It is built from the game on this machine (`--game`, default `$BF3_GAME` or Steam's
   Battlefield 3) with a pinned Rime (`--rime` or `$RIME_CONTENT` for another). What the game's catalog holds is a
   reference into the player's own install; the expansions' content is copied in. `build` prints per bundle what
   it carries and every placed blueprint it could not find. The level then loads on a server that has neither
   MapEditor nor any other bundle loader. `--gamemode-map` gives the modes a save is also served in (default:
   the base's `gamemode_map.json`); `--shared-bundles` names bundles another mod loads with every level
-  (RMBundles), whose content no map then carries.
+  (RMBundles), whose content no map then carries. `--content-load main` loads it with the level's main bundle
+  instead of just ahead of the level loader's sub-world (the default).
 - **RealityMod servers:** pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from
   the team's saves, and `--no-content`: RealityMod's own bundle loader already loads the RealityMod pack, and
   RealityMod stops a server that runs a mod it does not allow. For production, the project file goes to

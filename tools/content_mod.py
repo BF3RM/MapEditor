@@ -5,28 +5,48 @@ A MapEditor project places objects from any level (and from the Bundle Manager's
 loader LevelLoaderGen bakes only the layout: every placed blueprint stays a reference to the game's own partition.
 The partitions the level itself loads resolve; the rest must come along. `tools/level.py build` therefore builds,
 per save, ONE bundle holding the placed partitions the level does not already load, with their whole dependency
-closure, with Rime (`reference_existing_partition` with the level's own bundles as dependencies):
+closure, with Rime (`reference_existing_partition` with the level's main bundle as a dependency), its own shader
+slice and its own mesh variation database:
 
     <name>-content/
       mod.json                              Superbundles: Win32/mapeditor/<tag>
       sb/Win32/mapeditor/<tag>.{sb,toc}     the closure bundles, built from the local game (cas: what the game's
                                             catalog holds is a sha1 ref into the player's install, the rest, the
                                             expansions' noncas content, is embedded)
-      ext/Shared/__init__.lua               LoadBundles hook: the level's closure bundle after its own bundles
+      ext/Shared/__init__.lua               LoadBundles hook: the level's closure bundle in the level loader's
+                                            sub-world call, just ahead of the sub-world (or, --content-load main,
+                                            right after the level's main bundle)
       ext/Shared/Content/Levels.lua         "<level>/<mode>" -> closure bundle
 
 `build` folds this into the level loader mod (`fold`), so a built map is one mod.
 
+Where it loads decides what it may leave out. Each sub-world (every game-mode bundle, and the level loader's
+CustomLevels/<level>/<mode>, which places the save's objects) loads into a compartment of its own, a child of the
+main bundle's, and a partition resolves its references only up its compartment's parent chain. So the closure
+must load where the sub-world sees it, in the main bundle's compartment or the sub-world's own, and it can only
+leave out what the main bundle carries: the game-mode bundles are siblings the sub-world never sees.
+
 What the closure leaves out:
-  - whatever the level's own bundles carry: its main bundle always, and the save's game-mode bundles in the save's
-    own mode. A save `gamemode_map.json` also serves in other modes gets a second bundle for those, with only the
-    main bundle as a dependency, since the other modes do not load the save mode's bundles (XP3_Shield's wrecks
-    are in its ConquestLarge0 bundle, which AdvanceAndSecureStd does not load);
+  - whatever the level's main bundle carries. What a placed object needs from a game-mode bundle (wrecks, mostly)
+    it carries itself, a byte-identical copy of the game's; check_built_textures lists each such partition, and
+    the build summary names the breakable/destruction ones. Loaded in the sub-world's own call (the default),
+    those copies sit in a compartment only the sub-world reads, never next to the game-mode bundle's own;
   - the game's always-loaded bundles (GLOBAL_BUNDLES) and any `shared` bundles the caller names (the hook for a
     shared gameplay pack, RMBundles, loaded by another mod);
   - every terrain (Rime `exclude_terrain`): another level's objects, never its terrain (memory, and VU's terrain
     editing: VeniceUnleashed#945).
 Rime writes each root's partitions dependencies first, so a partition is never ahead of what it references.
+
+What the client needs to draw it, which a level that never shipped the content lacks:
+  - a mesh variation database over the roots it adds (the renderer looks every drawn mesh up; no entry is a null
+    read once the mesh is in view);
+  - a shader slice: the shaders it draws that the level's own shader databases lack (Rime shader_coverage over a
+    probe build), copied into one small database ahead of the roots. Never a whole foreign database: databases
+    stack and the last registered answers, so another level's whole database overrides the level's own.
+Both register with the renderer whichever compartment they load in (a shader database adds itself as it loads;
+the level's game-mode bundles carry no database of their own and draw with the main bundle's). A shader no
+database holds fails the build, and check_built_textures gates it: nothing the renderer would refuse,
+no chunk unlike the game's, no mesh LOD and no slice texture not carried.
 
 The packs (ext/Shared/ContentPacks) are the editor's: they load whole level bundles while a project is edited. A
 built map does not ship them or their clones. Shared gameplay content (soldiers, kits, vehicles) is not a map's.
@@ -99,13 +119,10 @@ def roots(save):
     return sorted(found - own - {ZERO_GUID})
 
 
-def level_bundles(header):
-    """(main bundle, the save's game-mode bundles): the level's own bundles among what the editor had loaded."""
+def level_bundle(header):
+    """The level's main bundle: what every game mode of it loads."""
     level = str(header['mapName']).split('/')[-1].lower()
-    main = 'win32/levels/%s/%s' % (level, level)
-    modes = sorted({'win32/' + b.lower() for b in header.get('requiredBundles') or {}
-                    if b.lower().startswith('levels/%s/' % level)} - {main})
-    return main, modes
+    return 'win32/levels/%s/%s' % (level, level)
 
 
 def slug(text):
@@ -118,9 +135,15 @@ def names(mod_name):
     return 'Win32/mapeditor/' + tag, 'mapeditor/' + tag
 
 
-def plan(saves, mod_name, gamemode_map=None, shared=()):
-    """The closure bundles of a build: one per save and dependency set. [{bundle, keys, deps, roots, save}];
-    `bundle` without the Win32/ prefix (what LoadBundles takes)."""
+LOADS = ('sub-world', 'main')
+
+
+def plan(saves, mod_name, gamemode_map=None, shared=(), load='sub-world'):
+    """The closure bundles of a build: one per save. [{bundle, keys, deps, roots, save, load}]; `bundle` without
+    the Win32/ prefix (what LoadBundles takes). `load`: the LoadBundles call the closure joins (LOADS), the level
+    loader's sub-world's own (default) or the level's main bundle's."""
+    if load not in LOADS:
+        raise SystemExit('error: --content-load is one of %s, not %s' % (', '.join(LOADS), load))
     _, mount = names(mod_name)
     shared = [b.lower() if b.lower().startswith('win32/') else 'win32/' + b.lower() for b in shared]
     bundles, claimed = [], {}
@@ -131,32 +154,49 @@ def plan(saves, mod_name, gamemode_map=None, shared=()):
             if key in claimed:
                 raise SystemExit('error: %s and %s are both loaded as %s' % (claimed[key], path, key))
             claimed[key] = path
-        main, modes = level_bundles(header)
-        save_roots = roots(save)
-        base = list(GLOBAL_BUNDLES) + shared + [main]
-        level, mode = keys[0].split('/')
-        # the save's own mode loads its game-mode bundles; every other mode it is served in only the main one
-        groups = [([keys[0]], base + modes, '%s_%s' % (level, slug(mode)))]
-        if len(keys) > 1:
-            if modes:
-                groups.append((keys[1:], base, level))
-            else:
-                groups[0] = (keys, base, level)
-        for group_keys, deps, bundle in groups:
-            bundles.append({'bundle': '%s/%s' % (mount, bundle), 'keys': group_keys, 'deps': deps,
-                            'roots': save_roots, 'save': os.path.basename(path)})
+        # Built against the level's MAIN bundle only. Every sub-world (each game-mode bundle, and the level
+        # loader's CustomLevels/<level>/<mode>) loads into a compartment of its own whose parent is the main
+        # bundle's, and a partition resolves its references only up that parent chain. The sub-world that
+        # places from the closure never sees a game-mode bundle's partitions, so whatever a placed object needs
+        # from one, the closure carries (check_built_textures lists each such duplicate; the copies are the game's
+        # own bytes). A closure loaded in a game-mode bundle's call is invisible to the sub-world: XP3_Shield
+        # resolved 4042 of 7620 placements that way.
+        main = level_bundle(header)
+        bundles.append({'bundle': '%s/%s' % (mount, keys[0].split('/')[0]), 'keys': keys,
+                        'deps': list(GLOBAL_BUNDLES) + shared + [main], 'roots': roots(save),
+                        'save': os.path.basename(path), 'load': load})
     return bundles
 
 
-def rime_commands(bundles, game, out_dir, sb_name):
+def shader_dbs(bundle):
+    """A regex over the shader databases the bundle is drawn next to: the level's own (levels/<level>/...)."""
+    return '^levels/%s/' % re.escape(bundle['keys'][0].split('/')[0])
+
+
+def rime_commands(bundles, game, out_dir, sb_name, probe_dir=None):
+    """The Rime build. With probe_dir: the probe, each bundle's closure with a mesh variation database over every
+    root and the shaders it draws that the level's own databases lack (shader_coverage, probe_dir/shaders_<i>.json;
+    coverage sees a mesh's shaders only through the bundle's database). Without: the build, each bundle's shader
+    slice (b['slice'], b['slice_file']) ahead of its roots, and its database over the roots it adds (b['mvdb'])."""
     lines = ['mount_game "%s" Frostbite2_0 true' % game,
              'build_sb %s Frostbite2_0 "%s" true' % (sb_name, out_dir)]
-    for b in bundles:
+    for i, b in enumerate(bundles):
         lines.append('build_bundle Win32/' + b['bundle'])
         lines += ['add_dependency_bundle ' + d for d in b['deps']]
         lines.append('exclude_terrain')
+        # the shaders (and the textures they stream) ahead of the content that draws with them
+        if probe_dir is None and b.get('slice_file'):
+            lines.append('build_shader_slice %s "@%s"' % (b['slice'], b['slice_file']))
         # strict=false: an unresolved root is reported by the build, not a stop halfway through the list
         lines += ['reference_existing_partition %s 1 false' % r for r in b['roots']]
+        # The renderer looks every drawn mesh up in the loaded mesh variation databases; a mesh the level never
+        # shipped has no entry and the client null-derefs once it is in view. One database per bundle, with every
+        # root: a root's placements decide the variation its meshes are looked up with.
+        mvdb = b['roots'] if probe_dir is not None else b.get('mvdb')
+        if mvdb:
+            lines.append('build_mesh_variation_db %s 1' % ';'.join(mvdb))
+        if probe_dir is not None and mvdb:
+            lines.append('shader_coverage "%s" "%s"' % (shader_dbs(b), os.path.join(probe_dir, 'shaders_%d.json' % i)))
         lines.append('build')
     lines += ['build', 'exit']
     return '\n'.join(lines) + '\n'
@@ -242,34 +282,139 @@ def rime_command(rime, dotnet=None):
     return [rime]
 
 
-def closures(bundles, rime, game, sb_name, log_path=None):
-    """Build the closure bundles into one superbundle with Rime. Returns ({'.sb': path, '.toc': path} in a
-    temporary folder the caller removes, reports, the folder)."""
-    work = tempfile.mkdtemp(prefix='level-content-')
-    out_dir = os.path.join(work, 'out')
-    cmds = os.path.join(work, 'closure.cmds')
+def run_rime(rime, commands, work, tag, log_path=None):
+    cmds = os.path.join(work, tag + '.cmds')
     with open(cmds, 'w', encoding='utf-8') as f:
-        f.write(rime_commands(bundles, game, out_dir, sb_name))
-    log_path = log_path or os.path.join(work, 'closure.log')
+        f.write(commands)
+    log_path = log_path or os.path.join(work, tag + '.log')
     with open(log_path, 'w', encoding='utf-8') as log:
         code = subprocess.call(rime_command(rime) + [cmds], stdout=log, stderr=subprocess.STDOUT)
-    text = open(log_path, encoding='utf-8', errors='replace').read()
-    if code != 0 or 'Superbundle successfully built' not in text:
-        raise SystemExit('error: Rime could not build the closure bundles (exit %d, log %s):\n%s'
-                         % (code, log_path, text[-3000:]))
-    # Each of these leaves a closure incomplete without failing it: a bundle it would leave out is not known, a
-    # converter or SharpDX is missing (no texture/mesh chunks, no shader textures), the game is partly mounted.
+    return code, open(log_path, encoding='utf-8', errors='replace').read(), log_path
+
+
+def check_complete(text, log_path):
+    """Each of these leaves a closure incomplete without failing it: a bundle it would leave out is not known, a
+    converter or SharpDX is missing (no texture/mesh chunks, no shader textures), the game is partly mounted."""
     incomplete = ('could not enumerate dependency bundle', 'no texture converter', 'no mesh converter',
                   'could not read shader database', 'superbundles mounted')
     problems = sorted({l.strip() for l in text.splitlines() if 'WARN' in l and any(p in l for p in incomplete)})
     if problems:
         raise SystemExit('error: the closures would be incomplete (log %s):\n%s' % (log_path, '\n'.join(problems[:10])))
+
+
+def slices(bundles, reports, probe_dir, work):
+    """From the probe: each bundle's shader slice (the shaders it draws that the level's own databases lack and some
+    other database holds) and its database's roots (the roots it adds). Fails on a shader no database holds."""
+    uncovered = []
+    for i, (b, r) in enumerate(zip(bundles, reports)):
+        b['mvdb'] = [root for root in b['roots'] if root in r['added']]
+        path = os.path.join(probe_dir, 'shaders_%d.json' % i)
+        missing = json.load(open(path))['missing'] if os.path.isfile(path) else []
+        wanted = sorted({m['shader'] for m in missing if m['databases']})
+        uncovered += ['%s draws %s, which no shader database holds' % (b['bundle'], m['shader'])
+                      for m in missing if not m['databases']]
+        b['slice'] = b['bundle'] + '/shaderdb'
+        b['slice_shaders'] = wanted
+        b['slice_file'] = None
+        if wanted:
+            b['slice_file'] = os.path.join(work, 'slice_%d.txt' % i)
+            with open(b['slice_file'], 'w', encoding='utf-8') as f:
+                f.write(''.join(sh + '\n' for sh in wanted))
+    if uncovered:
+        raise SystemExit('error: shaders the level lacks and no database holds (the client would die drawing them):\n'
+                         + '\n'.join(uncovered))
+
+
+TEXTURES_CLEAN = (' 0 the renderer would refuse', ': 0 differ.', ': 0 LOD chunk(s) not carried',
+                  'shader databases: 0 not carried')
+
+
+# A breakable a level loads twice killed the server when it was placed (memory: a breakable garage in another
+# level's bundle and the level's own); the duplicate report names the blueprints that look like one.
+BREAKABLE = re.compile(r'destruct|breakable|wreck|destroy|debris|rubble|_dest(?:[_/]|$)', re.I)
+DUP = re.compile(r'^    DUP (.*) \((\w+|\?)\) also in (.*)$')
+
+
+def breakable(name, kind):
+    """A duplicated partition that is (or may be) a breakable or destruction entity: a blueprint whose name says
+    so, or a type that does. Its meshes and textures are not."""
+    return bool(re.search(r'destruct|breakable', kind, re.I)) or (
+        (kind.endswith('Blueprint') or kind == '?') and bool(BREAKABLE.search(name)))
+
+
+def check_textures(rime, game, sb, work, loaded=(), levels=()):
+    """Rime check_built_textures on the built superbundle: what the client would refuse (a texture CreateTexture2D
+    rejects, a chunk unlike the game's, a mesh LOD not carried, a texture a carried shader database names and
+    nothing carries). `loaded`: the level's bundles it is built against, whose textures count as carried;
+    `levels`: the levels' bundle folders (win32/levels/<level>/), every partition a built bundle carries that one
+    of their bundles carries too is listed. Returns (report lines, {bundle: [(partition, type, level bundles)]}); fails
+    the build unless every texture line is clean."""
+    code, text, log_path = run_rime(rime, 'mount_game "%s" Frostbite2_0 true\nselect_game 1\ncheck_built_textures "%s" 40 "%s" "%s"\nexit\n'
+                                    % (game, sb, ','.join(loaded), ','.join(levels)), work, 'check')
+    report = [l for l in text.splitlines() if not DUP.match(l) and (
+        'texture(s)' in l or 'mesh(es)' in l or 'chunk(s)' in l or 'partition(s)' in l or l.startswith('  '))]
+    if code != 0 or not all(any(w in l for l in report) for w in TEXTURES_CLEAN):
+        raise SystemExit('error: the built superbundle has content the client would refuse (log %s):\n%s'
+                         % (log_path, '\n'.join(report[:60])))
+    return report, parse_duplicates(text)
+
+
+def parse_duplicates(text):
+    """check_built_textures' duplicate report: {built bundle (lower case): [(partition, type, level bundles)]}."""
+    dups, bundle = {}, None
+    for line in text.splitlines():
+        m = re.match(r'^  (\S+): \d+$', line)
+        if m:
+            bundle = m.group(1).lower()
+            continue
+        m = DUP.match(line)
+        if m and bundle:
+            dups.setdefault(bundle, []).append(m.groups())
+    return dups
+
+
+def closures(bundles, rime, game, sb_name, log_path=None):
+    """Build the closure bundles into one superbundle with Rime: a probe (closures, mesh variation databases over
+    every root, shader coverage against the level's own databases), then the build (each bundle's shader slice
+    ahead of its roots and its database over the roots it adds), then check_built_textures as a gate. Returns
+    ({'.sb': path, '.toc': path} in a temporary folder the caller removes, reports, the check's lines, the folder)."""
+    work = tempfile.mkdtemp(prefix='level-content-')
+    probe_dir = os.path.join(work, 'probe')
+    os.makedirs(probe_dir)
+    code, text, plog = run_rime(rime, rime_commands(bundles, game, os.path.join(work, 'probe-out'), sb_name, probe_dir),
+                                work, 'probe', log_path and log_path.replace('.log', '-probe.log'))
+    if code != 0 or 'Superbundle successfully built' not in text:
+        raise SystemExit('error: the Rime probe failed (exit %d, log %s):\n%s' % (code, plog, text[-3000:]))
+    check_complete(text, plog)
+    slices(bundles, parse_log(text, bundles), probe_dir, work)
+
+    out_dir = os.path.join(work, 'out')
+    code, text, log_path = run_rime(rime, rime_commands(bundles, game, out_dir, sb_name), work, 'closure', log_path)
+    if code != 0 or 'Superbundle successfully built' not in text:
+        raise SystemExit('error: Rime could not build the closure bundles (exit %d, log %s):\n%s'
+                         % (code, log_path, text[-3000:]))
+    check_complete(text, log_path)
+    reports = parse_log(text, bundles)
+    # what each bundle's slice and database came to (Rime prints one bundle's lines before its "Building bundle")
+    for b, r, part in zip(bundles, reports, text.split('Building bundle. Please wait...')):
+        m = re.search(r"^Built slice '[^']*' \(\d+ bytes\): (\d+) of (\d+) shader\(s\)", part, re.M)
+        r['slice'] = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+        m = re.search(r"^Built '[^']*meshvariationdb[^']*' with (\d+) entries", part, re.M)
+        r['mvdb_entries'] = int(m.group(1)) if m else 0
+        if b['slice_shaders'] and r['slice'][0] != len(b['slice_shaders']):
+            raise SystemExit('error: %s: the shader slice has %d of %d shaders (log %s)'
+                             % (b['bundle'], r['slice'][0], len(b['slice_shaders']), log_path))
     built = os.path.join(out_dir, *sb_name.split('/'))
     files = {ext: built + ext for ext in ('.sb', '.toc')}
     for path in files.values():
         if not os.path.isfile(path):
             raise SystemExit('error: Rime wrote no %s (log %s)' % (path, log_path))
-    return files, parse_log(text, bundles), work
+    # the superbundle is checked as a whole: what any of its bundles was built against counts as loaded
+    check, dups = check_textures(rime, game, files['.sb'], work, sorted({d for b in bundles for d in b['deps']}),
+                                 sorted({'win32/levels/%s/' % b['keys'][0].split('/')[0] for b in bundles}))
+    for b, r in zip(bundles, reports):
+        r['duplicates'] = dups.get(('win32/' + b['bundle']).lower(), [])
+    return files, reports, check, work
 
 
 def write(bundles, reports, files, out, name, version):
@@ -287,18 +432,17 @@ def write(bundles, reports, files, out, name, version):
     header = '-- Generated by MapEditor tools/level.py build: do not edit.\n'
     for realm in ('Server', 'Client'):
         _write(os.path.join(out, 'ext', realm, '__init__.lua'), header + '-- Everything this mod does is in ext/Shared.\n')
-    # `after`: the level's own bundles the closure was built against (main, and the save mode's game-mode bundles).
-    # The closure references what they carry, so it loads in the LoadBundles call that completes that set, right
-    # after them: game-mode bundles load in later calls than the main bundle, and a closure added to the main
-    # bundle's call references content not loaded yet (the XP3_Shield client exited after Level:Loaded).
-    # (shared bundles, e.g. RMBundles', are another mod's to load: never waited for)
+    # `after`: the level's own bundles the closure was built against (its main bundle), which must have loaded
+    # when it does; `load`: the call it joins (ext/Shared/__init__.lua). Shared bundles, e.g. RMBundles', are
+    # another mod's to load: never waited for.
     def own(b):
         prefix = 'win32/levels/%s/' % b['keys'][0].split('/')[0]
         return [d[len('win32/'):] for d in b['deps'] if d.startswith(prefix)]
-    levels = {k: {'bundle': b['bundle'], 'after': own(b)} for b, _ in kept for k in b['keys']}
+    levels = {k: {'bundle': b['bundle'], 'after': own(b), 'load': b.get('load', LOADS[0])} for b, _ in kept for k in b['keys']}
     _write(os.path.join(shared, 'Content', 'Levels.lua'),
-           header + '-- The bundle each level and game mode loads, once every one of its own bundles it was built\n'
-           '-- against (`after`) has loaded: what its save places from other levels, with its closure (tools/content_mod.py).\n'
+           header + '-- The bundle each level and game mode loads: what its save places from other levels, with its\n'
+           '-- closure (tools/content_mod.py), after the level\'s own bundles it was built against (`after`), in the\n'
+           '-- LoadBundles call `load` names.\n'
            'return ' + lua({'superBundle': mount, 'levels': levels}) + '\n')
     for ext, src in files.items():
         dst = os.path.join(out, 'sb', *sb_name.split('/')) + ext
@@ -317,17 +461,19 @@ def write(bundles, reports, files, out, name, version):
     return sorted(levels)
 
 
-def build(saves, out, name, version, rime, game, gamemode_map=None, shared=(), log_path=None):
+def build(saves, out, name, version, rime, game, gamemode_map=None, shared=(), log_path=None, load='sub-world'):
     """Plan, build with Rime and write the content mod for `saves` [(path, save dict)]. Returns (level keys
     served, [(bundle plan, report)])."""
-    bundles = plan(saves, name, gamemode_map, shared)
+    bundles = plan(saves, name, gamemode_map, shared, load)
     if not any(b['roots'] for b in bundles):
         return [], []
-    files, reports, work = closures(bundles, rime, game, names(name)[0], log_path)
+    files, reports, check, work = closures(bundles, rime, game, names(name)[0], log_path)
     try:
         levels = write(bundles, reports, files, out, name, version)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    for r in reports:
+        r['check'] = check
     return levels, list(zip(bundles, reports))
 
 
@@ -352,8 +498,21 @@ def summary(results):
             lines.append('  WARNING: unresolved %s' % item)
         if len(r['unresolved']) > 20:
             lines.append('  WARNING: ... %d more unresolved' % (len(r['unresolved']) - 20))
+        lines.append('  shader slice: %d of %d shader(s) the level lacks; mesh variation database: %d entries over %d root(s)'
+                     % (r.get('slice', (0, 0))[0], r.get('slice', (0, 0))[1], r.get('mvdb_entries', 0), len(b.get('mvdb') or [])))
         for item in r['terrains']:
             lines.append('  terrain left out: %s' % item)
+        if 'duplicates' in r:
+            dups = r['duplicates']
+            named = sorted((p, k, w) for p, k, w in dups if breakable(p, k))
+            lines.append('  loads in the %s call; %d partition(s) the level\'s own bundles carry too, %d of them '
+                         'breakable/destruction blueprints%s' % (b.get('load', LOADS[0]), len(dups), len(named),
+                                                                 ':' if named else ''))
+            lines += ['    %s (%s; also in %s)' % (p, k, w) for p, k, w in named]
+    if results and results[0][1].get('check'):
+        lines.append('check_built_textures:')
+        lines += ['  ' + l.strip() for l in results[0][1]['check'] if not l.startswith('  ')
+                  and 'level\'s own bundles carry too' not in l]
     return lines
 
 
