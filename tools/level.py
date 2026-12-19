@@ -266,6 +266,11 @@ def enable(modlist, names):
 
 def cmd_ship(a):
     """export + build + install + enable: a MapEditor save to a level the server runs, in one command."""
+    # every path the user gave is resolved before the export changes into the work folder
+    a.server = os.path.abspath(a.server)
+    for k in ('db', 'base', 'gamemode_map', 'rime', 'game'):
+        if getattr(a, k, None):
+            setattr(a, k, os.path.abspath(getattr(a, k)))
     admin = os.path.join(a.server, 'Admin') if os.path.isdir(os.path.join(a.server, 'Admin')) else a.server
     mods = os.path.join(admin, 'Mods')
     if not os.path.isdir(mods):

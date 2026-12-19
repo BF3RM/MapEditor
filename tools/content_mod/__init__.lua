@@ -7,7 +7,7 @@
 local m_Content = require "__shared/Content/Levels"
 local m_Mounted = false
 
----The closure of the level and game mode that is loading ({bundle, after}), or nil.
+---The closure of the level and game mode that is loading ({bundle, after = {bundle, ...}}), or nil.
 local function _Entry()
 	local s_Level = (SharedUtils:GetLevelName() or ""):gsub(".*/", ""):lower()
 	local s_Mode = (SharedUtils:GetCurrentGameMode() or ""):lower()
@@ -15,35 +15,44 @@ local function _Entry()
 	return m_Content.levels[s_Level .. "/" .. s_Mode]
 end
 
--- In the LoadBundles call that loads `after`, the last of the level's own bundles the closure was built against,
--- right after it: the closure leaves out what those bundles carry and references it. A game-mode bundle loads in a
--- later call (another compartment) than the level's main bundle, so the call is found by its bundles, not by its
+-- The level's own bundles loaded so far in this level load.
+local m_Loaded = {}
+local m_Added = false
+
+Events:Subscribe('Level:Destroy', function()
+	m_Loaded = {}
+	m_Added = false
+end)
+
+-- In the LoadBundles call that completes `after`, the level's own bundles the closure was built against, right
+-- after them: the closure leaves out what those bundles carry and references it. Game-mode bundles load in later
+-- calls (other compartments) than the level's main bundle, so the call is found by what has loaded, not by its
 -- compartment. Lowest priority, so a bundle another loader added is already in the list.
 Hooks:Install('ResourceManager:LoadBundles', 2, function(p_Hook, p_Bundles, p_Compartment)
 	local s_Entry = _Entry()
 
-	if s_Entry == nil then
+	if s_Entry == nil or m_Added then
 		return
 	end
 
-	local s_Bundles, s_After = {}, false
+	local s_Bundles = {}
 
 	for _, l_Bundle in ipairs(p_Bundles) do
 		local s_Name = l_Bundle:lower()
 
 		if s_Name == s_Entry.bundle then
+			m_Added = true
 			return
 		end
 
+		m_Loaded[s_Name] = true
 		s_Bundles[#s_Bundles + 1] = l_Bundle
-
-		if s_Name == s_Entry.after then
-			s_After = true
-		end
 	end
 
-	if not s_After then
-		return
+	for _, l_Bundle in ipairs(s_Entry.after) do
+		if not m_Loaded[l_Bundle] then
+			return
+		end
 	end
 
 	if not m_Mounted then
@@ -51,7 +60,8 @@ Hooks:Install('ResourceManager:LoadBundles', 2, function(p_Hook, p_Bundles, p_Co
 		m_Mounted = true
 	end
 
+	m_Added = true
 	s_Bundles[#s_Bundles + 1] = s_Entry.bundle
-	print("[Content] " .. s_Entry.bundle .. " after " .. s_Entry.after .. " (compartment " .. tostring(p_Compartment) .. ", " .. #p_Bundles .. " bundle(s))")
+	print("[Content] " .. s_Entry.bundle .. " after " .. table.concat(s_Entry.after, ", ") .. " (compartment " .. tostring(p_Compartment) .. ")")
 	p_Hook:Pass(s_Bundles, p_Compartment)
 end)
