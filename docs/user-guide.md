@@ -64,8 +64,10 @@ one command, the one the Export panel shows filled in:
 tools/level.py ship --id <id> --server <Server>
 ```
 
-It exports the save to `build/<map>_<project>.json`, builds it, installs the mods into `<Server>/Admin/Mods` and adds
-them to `ModList.txt`. Restart the server. The same, step by step:
+A map is its own mod. `ship` exports the save to `build/<map>_<project>.json`, builds it into one mod named
+`<map>-<project>` (the layout and any content it chose in the Bundle Manager, nothing else to install), installs
+it into `<Server>/Admin/Mods` and adds it to `ModList.txt`. Run it again after the next save: it replaces the mod.
+Restart the server. The same, step by step:
 
 ```
 tools/level.py export --id <id> --db <Server>/Admin/Mods/MapEditor/mod.db -o MP_001_MyLevel.json
@@ -75,8 +77,8 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
 
 - `build` (LevelLoaderGen at the commit the builds were verified with; `LEVELLOADERGEN_REF` overrides) bakes the project into the level loader mod (`rm-levelloader`) with LevelLoaderGen, and prints a
   drop report: anything it could not bake fails the build instead of going missing.
-- When the project chose Bundle Manager content, `build` also writes `mods/rm-levelloader-content`, and
-  `install` installs it. Add both to `ModList.txt`. A content pack's clones are built from the game on this
+- When the project chose Bundle Manager content, `build` folds it into the same mod (`--separate-content`
+  writes it as a second mod `<out>-content` instead). A content pack's clones are built from the game on this
   machine (`--game`, default `$BF3_GAME` or Steam's Battlefield 3) with the generator's Rime. The level then loads with its content on a server that
   has neither MapEditor nor any other bundle loader.
 - **RealityMod servers:** pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from
@@ -95,4 +97,4 @@ The whole pipeline, its guarantees and the engine limits behind them: `bake-pipe
 | terrain painting is off | the toolbar's text says why: extra content loaded (VU#945), or a level reload that kept its resources (load the project again) |
 | a client shows "loaded different content" in the Bundle Manager | it joined with an older manifest: rejoin |
 | the round restarts on join and the editor breaks | `vu.DisablePreRound true` is missing |
-| a built level loads without its extra content | `rm-levelloader-content` is not in `ModList.txt` (`ship` adds it) |
+| a built level loads without its extra content | the map's mod is not in `ModList.txt` (`ship` adds it) |

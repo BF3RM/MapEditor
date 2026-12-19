@@ -183,6 +183,34 @@ def build(saves, out, name, version, gamemode_map=None, sb_root=None):
     return sorted(levels)
 
 
+def fold(content, mod):
+    """Merge a built content mod into the level loader mod `mod`, so a built level is ONE mod: the loader's
+    superbundle plus the content's clones, and one ext/Shared/__init__.lua that runs both. The content's scripts
+    keep their paths (Content/, ContentPacks/, Util/: the loader has none of those); its entry point becomes
+    ext/Shared/Content/Init.lua, required at the end of the loader's. The clones are listed ahead of the
+    level's superbundle: content must be mounted before the partitions that reference it."""
+    shared, cshared = os.path.join(mod, 'ext', 'Shared'), os.path.join(content, 'ext', 'Shared')
+    for name in sorted(os.listdir(cshared)):
+        if name == '__init__.lua':
+            continue
+        if os.path.exists(os.path.join(shared, name)):
+            raise SystemExit('error: cannot fold %s into %s: both have ext/Shared/%s' % (content, mod, name))
+        shutil.copytree(os.path.join(cshared, name), os.path.join(shared, name))
+    os.makedirs(os.path.join(shared, 'Content'), exist_ok=True)
+    shutil.copy(os.path.join(cshared, '__init__.lua'), os.path.join(shared, 'Content', 'Init.lua'))
+    with open(os.path.join(shared, '__init__.lua'), 'a', encoding='utf-8') as f:
+        f.write('\n-- The content this level loads (MapEditor Bundle Manager), folded in by tools/level.py build\n'
+                'require "__shared/Content/Init"\n')
+    if os.path.isdir(os.path.join(content, 'sb')):
+        shutil.copytree(os.path.join(content, 'sb'), os.path.join(mod, 'sb'), dirs_exist_ok=True)
+    with open(os.path.join(mod, 'mod.json'), encoding='utf-8') as f:
+        meta = json.load(f)
+    with open(os.path.join(content, 'mod.json'), encoding='utf-8') as f:
+        extra = json.load(f).get('Superbundles') or []
+    meta['Superbundles'] = extra + [s for s in meta.get('Superbundles') or [] if s not in extra]
+    write(os.path.join(mod, 'mod.json'), json.dumps(meta, indent=2) + '\n')
+
+
 def install(built, mods_dir):
     """Copy a built content mod into <Server>/Admin/Mods (replacing an older copy). Returns its folder there."""
     target = os.path.join(mods_dir, os.path.basename(os.path.normpath(built)))

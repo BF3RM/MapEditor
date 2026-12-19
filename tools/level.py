@@ -23,6 +23,7 @@ Settings (environment): BF3_GAME (the game the content packs' clones are built f
 """
 import argparse
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -166,11 +167,14 @@ def cmd_build(a):
             for pack in packs:
                 build_refs.build(pack, a.rime or rime, game)
         levels = content_mod.build(all_saves, content, os.path.basename(content), version, gamemode_map)
-        if levels:
+        if levels and a.separate_content:
             print('built %s: content for %s (installed with the loader; add %s to ModList.txt)'
                   % (content, ', '.join(levels), os.path.basename(content)))
-            print('  on a RealityMod server its own bundle loader already loads the RealityMod pack, and RealityMod stops '
-                  'a server running a mod it does not allow: build with --no-content for one')
+        elif levels:
+            # one mod per build: the level loader carries its levels' content itself
+            content_mod.fold(content, out)
+            shutil.rmtree(content)
+            print('folded the content for %s into %s: one mod, nothing else to install' % (', '.join(levels), out))
         elif os.path.exists(content):
             shutil.rmtree(content)
     finally:
@@ -183,7 +187,28 @@ def content_out(mod):
     return os.path.join(os.path.dirname(mod), os.path.basename(mod) + '-content')
 
 
+def levels_in(mod):
+    """The levels a level loader mod carries: its ext/Shared/Levels/<level> folders."""
+    d = os.path.join(mod, 'ext', 'Shared', 'Levels')
+    return sorted(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n))) if os.path.isdir(d) else []
+
+
 def cmd_install(a):
+    if os.path.isfile(os.path.join(a.mod, 'ext', 'Shared', 'Content', 'Init.lua')):
+        # A mod with its content folded in is one map's (or one build's) mod: it REPLACES an installed copy.
+        # Merging it into a loader holding other levels would overwrite their content table, so that refuses.
+        with open(os.path.join(a.mod, 'mod.json'), encoding='utf-8') as f:
+            name = json.load(f)['Name']
+        target = os.path.join(a.mods, name)
+        others = sorted(set(levels_in(target)) - set(levels_in(a.mod))) if os.path.isdir(target) else []
+        if others:
+            sys.exit('error: %s also carries %s; build this map under its own name (--name), or build every '
+                     'level together' % (target, ', '.join(others)))
+        if os.path.isdir(target):
+            shutil.rmtree(target)
+        shutil.copytree(a.mod, target)
+        print('installed %s (%s)' % (target, ', '.join(levels_in(a.mod))))
+        return
     run([sys.executable, os.path.join(generator(), 'install.py'), a.mod, a.mods])
     content = content_out(a.mod)
     if os.path.isdir(content):
@@ -224,8 +249,13 @@ def cmd_ship(a):
     finally:
         os.chdir(cwd)
     save = os.path.join(work, [n for n in made if n.endswith('.json')][-1])
+    if a.name is None:
+        # a map is its own mod, named after it: <map>-<project>
+        header = load(save)['header']
+        a.name = re.sub(r'[^a-z0-9]+', '-', ('%s-%s' % (header['mapName'], header['projectName'])).lower()).strip('-')
     b = argparse.Namespace(saves=[save], base=a.base, out=os.path.join(work, 'mods', a.name), name=a.name,
-                           version=a.version, no_content=a.no_content, game=a.game, rime=a.rime)
+                           version=a.version, no_content=a.no_content, game=a.game, rime=a.rime,
+                           separate_content=False)
     cmd_build(b)
     cmd_install(argparse.Namespace(mod=b.out, mods=mods))
     names = [a.name] + ([os.path.basename(content_out(b.out))] if os.path.isdir(content_out(b.out)) else [])
@@ -351,6 +381,8 @@ def main():
     p.add_argument('--game', help="Battlefield 3 install the content packs' clones are built from (default: $BF3_GAME, "
                                   "then Steam's)")
     p.add_argument('--rime', help="Rime for those clones (default: the generator's)")
+    p.add_argument('--separate-content', action='store_true',
+                   help='write the content as a second mod <out>-content instead of folding it into <out>')
     p.set_defaults(fn=cmd_build)
 
     p = sub.add_parser('install', help='merge a built mod into <Server>/Admin/Mods')
@@ -365,7 +397,7 @@ def main():
     p.add_argument('--db', help='default: <Server>/Admin/Mods/MapEditor/mod.db')
     p.add_argument('--work', default='build', help='where the project file and built mods are kept (default ./build)')
     p.add_argument('--base', help="RMLevelLoaderGen checkout: every other map's save from there")
-    p.add_argument('--name', default='rm-levelloader')
+    p.add_argument('--name', help='the mod name (default <map>-<project>: a map is its own mod)')
     p.add_argument('--version')
     p.add_argument('--no-content', action='store_true', help='as build --no-content (a RealityMod server)')
     p.add_argument('--game')
