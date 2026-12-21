@@ -738,6 +738,29 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 		end
 	end
 
+	-- Missing bundles can leave valid RealityMod objects out of the live scene.
+	-- Preserve their full records on save, with any live replacement taking precedence.
+	local s_RequiredBundles = {}
+	for l_Name, l_Value in pairs(self.m_LoadedBundles) do
+		s_RequiredBundles[l_Name] = l_Value
+	end
+	if next(ServerTransactionManager.m_ProjectSpawns) then
+		local s_Present = {}
+		for _, l_Record in ipairs(s_GameObjectSaveDatas) do
+			s_Present[tostring(l_Record.guid):upper()] = true
+		end
+		for _, l_Record in pairs(ServerTransactionManager.m_ProjectSpawns) do
+			local s_Guid = tostring(l_Record.guid):upper()
+			if not s_Present[s_Guid] then
+				table.insert(s_GameObjectSaveDatas, l_Record)
+				s_Present[s_Guid] = true
+			end
+		end
+		for l_Name, l_Value in pairs(self.m_CurrentProjectHeader.requiredBundles or {}) do
+			s_RequiredBundles[l_Name] = l_Value
+		end
+	end
+
 	-- Restore creation order from the guid-keyed (i.e. unordered) walk above. Lua's table.sort is
 	-- NOT stable, so equal timestamps would come out in an arbitrary — and differently arbitrary
 	-- each run — order, which is what made the Scene Instances list reshuffle on every reload.
@@ -767,9 +790,9 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 		projectName = p_ProjectHeader.projectName,
 		mapName = self.m_MapName,
 		gameModeName = self.m_GameMode,
-		requiredBundles = self.m_LoadedBundles
+		requiredBundles = s_RequiredBundles
 	}
-	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, self.m_LoadedBundles, s_GameObjectSaveDatas, SAVE_VERSION)
+	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, s_RequiredBundles, s_GameObjectSaveDatas, SAVE_VERSION)
 
 	if s_Success and s_HeaderId ~= nil then
 		-- The saved header as the database has it (id, timeStamp): the project list marks it current,
@@ -964,6 +987,9 @@ end
 ---@param p_ProjectSaveData ProjectDataEntry[]
 function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 	local s_SaveFileCommands = {}
+	-- Key by the server-created command, never by client-supplied sender or guid.
+	-- Keep the original record only until its spawn succeeds, including across queued retries.
+	ServerTransactionManager.m_ProjectSpawns = {}
 
 	-- ipairs, not pairs: the save array is written in sorted creation order and the commands are
 	-- queued/executed in the order we build them here, so iteration order IS the load order that
@@ -1035,6 +1061,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				}
 			}
 
+			ServerTransactionManager.m_ProjectSpawns[s_Command] = l_GameObjectSaveData
 			table.insert(s_SaveFileCommands, s_Command)
 		end
 

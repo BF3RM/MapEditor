@@ -107,7 +107,11 @@ end
 ---@param p_TransferDatas table
 ---@param p_LastTransactionId any
 ---@param p_ProjectLastTransactionId any
-function ClientTransactionManager:OnSyncClientContext(p_TransferDatas, p_LastTransactionId, p_ProjectLastTransactionId)
+---@param p_PreviousSkips number|nil
+function ClientTransactionManager:OnSyncClientContext(p_TransferDatas, p_LastTransactionId, p_ProjectLastTransactionId, p_PreviousSkips)
+	-- The server has already subtracted earlier failures from the sync target.
+	-- Carry them only for the load report, including when the client joins late.
+	self.m_SyncSkippedCount = p_PreviousSkips or 0
 	m_Logger:Write('Syncing client context')
 
 	if p_LastTransactionId ~= nil and p_TransferDatas ~= nil then -- There is desync
@@ -123,7 +127,7 @@ function ClientTransactionManager:OnSyncClientContext(p_TransferDatas, p_LastTra
 
 			Events:DispatchLocal('UIManager:SyncingProgress', self.m_Syncing.currentCommandNum, self.m_Syncing.targetCommandNum)
 		else
-			Events:DispatchLocal('UIManager:LoadingComplete')
+			self:FinishProjectSync()
 		end
 	end
 end
@@ -438,6 +442,17 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 	return true
 end
 
+function ClientTransactionManager:FinishProjectSync()
+	Events:DispatchLocal('UIManager:LoadingComplete')
+	if self.m_SyncSkippedCount > 0 then
+		local s_Message = string.format('Project loaded with %d objects skipped. Check the required bundles and content packs.', self.m_SyncSkippedCount)
+		m_Logger:Warning(s_Message)
+		-- Logger writes to the game log. Also notify the editor Console (LOGLEVEL.WARNING).
+		WebUI:ExecuteJS('window.Log(3, ' .. json.encode(s_Message) .. ')')
+		self.m_SyncSkippedCount = 0
+	end
+end
+
 ---Advances the syncing UI state, completing the load when the target is reached. Called after
 ---executing a command batch and when the server reports skipped commands.
 function ClientTransactionManager:UpdateSyncingProgress()
@@ -449,12 +464,7 @@ function ClientTransactionManager:UpdateSyncingProgress()
 		Events:DispatchLocal('UIManager:SyncingProgress', self.m_Syncing.currentCommandNum, self.m_Syncing.targetCommandNum)
 	else
 		-- This command batch finished the loading of the project
-		Events:DispatchLocal('UIManager:LoadingComplete')
-
-		if self.m_SyncSkippedCount > 0 then
-			m_Logger:Warning('Project loaded with ' .. self.m_SyncSkippedCount .. ' objects skipped: their assets are not loaded on this level (save from another map, or made with extra content/bundle mods?)')
-			self.m_SyncSkippedCount = 0
-		end
+		self:FinishProjectSync()
 
 		self.m_Syncing = {
 			inProgress = false,
