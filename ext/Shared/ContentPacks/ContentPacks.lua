@@ -94,36 +94,72 @@ function ContentPacks:Configs()
 	return s_Configs
 end
 
--- Old project exports list every bundle the editor observed. Only select installed
--- packs that declare dependencies from another level. Never mount a raw save path.
+local function _PackConfigs(l_Pack, s_LevelPath, s_Level, s_GameMode)
+	local s_Root = "__shared/ContentPacks/" .. l_Pack
+	local s_LevelConfig = _Require(string.format("%s/Levels/%s", s_Root, s_Level))
+	local s_LevelModeConfig = _Require(string.format("%s/Levels/%s/%s", s_Root, s_Level, s_GameMode))
+	local s_ModeConfig = _Require(string.format("%s/GameModes/%s", s_Root, s_GameMode))
+
+	for _, l_Pattern in ipairs(s_ModeConfig.exceptionLevelList or {}) do
+		if s_LevelPath:match(l_Pattern) then
+			s_ModeConfig = {}
+			break
+		end
+	end
+
+	for _, l_Pattern in ipairs(s_LevelConfig.exceptionGameModeList or {}) do
+		if s_GameMode:match(l_Pattern) then
+			s_LevelConfig = {}
+			break
+		end
+	end
+
+	return { s_LevelConfig, s_LevelModeConfig, s_ModeConfig }
+end
+
+-- Server only. Match declared dependencies and exact Rime partition membership.
 function ContentPacks:InferManifest(p_Header, p_Data)
-	local s_Level = (p_Header.mapName or ''):gsub('.*/', ''):lower()
-	if s_Level == '' then return nil end
+	local s_Path = p_Header.mapName or ''
+	local s_Level = s_Path:gsub('.*/', '')
+	local s_Mode = p_Header.gameModeName or ''
+	if not s_Level:match('^[%w_]+$') or not s_Mode:match('^[%w_]*$') then return nil end
+	local s_Folder = 'levels/' .. s_Level:lower() .. '/'
+	local s_Native = { [s_Folder .. s_Level:lower()] = true }
 	local s_Wanted = {}
 	for l_Key, l_Value in pairs(p_Header.requiredBundles or {}) do
 		local s_Name = type(l_Key) == 'number' and l_Value or l_Key
-		local s_Folder = _LevelFolder(s_Name)
-		if l_Value and s_Folder and s_Folder ~= 'levels/' .. s_Level .. '/' then
-			s_Wanted[s_Name:lower()] = true
+		if l_Value and _LevelFolder(s_Name) then
+			if _LevelFolder(s_Name) == s_Folder then
+				s_Native[s_Name:lower()] = true
+			else
+				s_Wanted[s_Name:lower()] = true
+			end
 		end
 	end
-	-- Some exports only recorded the stock bundles. An explicitly placed
-	-- custom blueprint can still name its source level in its asset path.
-	local s_Foreign = {}
+	local s_Index = _Require('BlueprintBundles')
 	for _, l_Record in ipairs(p_Data or {}) do
-		if l_Record.origin == GameObjectOriginType.Custom and l_Record.blueprintCtrRef then
-			local s_Folder = _LevelFolder(l_Record.blueprintCtrRef.name)
-			if s_Folder and s_Folder ~= 'levels/' .. s_Level .. '/' then
-				s_Foreign[s_Folder] = true
+		local s_Ref = l_Record.blueprintCtrRef
+		if l_Record.origin == GameObjectOriginType.Custom and not l_Record.isDeleted and s_Ref and s_Ref.name then
+			local s_Owners = s_Index[s_Ref.name:lower()] or {}
+			local s_Loaded = false
+			for _, l_Name in ipairs(s_Owners) do
+				if s_Native[l_Name] then s_Loaded = true break end
+			end
+			if not s_Loaded then
+				for _, l_Name in ipairs(s_Owners) do s_Wanted[l_Name] = true end
 			end
 		end
 	end
 	local s_Packs = {}
 	for _, l_Pack in ipairs(self.m_Packs) do
+		local s_Configs = _PackConfigs(l_Pack, s_Path, s_Level, s_Mode)
+		table.insert(s_Configs, self.m_Common[l_Pack])
 		local s_Match = false
-		for _, l_Bundles in pairs(self.m_Common[l_Pack].bundles or {}) do
-			for _, l_Name in ipairs(l_Bundles) do
-				if s_Wanted[l_Name:lower()] or s_Foreign[_LevelFolder(l_Name)] then s_Match = true end
+		for _, l_Config in ipairs(s_Configs) do
+			for _, l_Bundles in pairs(l_Config.bundles or {}) do
+				for _, l_Name in ipairs(l_Bundles) do
+					if s_Wanted[l_Name:lower()] then s_Match = true end
+				end
 			end
 		end
 		if s_Match then table.insert(s_Packs, l_Pack) end
@@ -139,26 +175,7 @@ function ContentPacks:UpdateConfig()
 	self.m_Active = {}
 
 	for _, l_Pack in ipairs(BundleManager:ActivePacks()) do
-		local s_Root = "__shared/ContentPacks/" .. l_Pack
-		local s_LevelConfig = _Require(string.format("%s/Levels/%s", s_Root, s_Level))
-		local s_LevelModeConfig = _Require(string.format("%s/Levels/%s/%s", s_Root, s_Level, s_GameMode))
-		local s_ModeConfig = _Require(string.format("%s/GameModes/%s", s_Root, s_GameMode))
-
-		for _, l_Pattern in ipairs(s_ModeConfig.exceptionLevelList or {}) do
-			if s_LevelPath:match(l_Pattern) then
-				s_ModeConfig = {}
-				break
-			end
-		end
-
-		for _, l_Pattern in ipairs(s_LevelConfig.exceptionGameModeList or {}) do
-			if s_GameMode:match(l_Pattern) then
-				s_LevelConfig = {}
-				break
-			end
-		end
-
-		self.m_Active[l_Pack] = { s_LevelConfig, s_LevelModeConfig, s_ModeConfig }
+		self.m_Active[l_Pack] = _PackConfigs(l_Pack, s_LevelPath, s_Level, s_GameMode)
 	end
 end
 

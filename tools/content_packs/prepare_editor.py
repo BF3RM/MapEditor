@@ -1,12 +1,57 @@
-"""Prepare the installed content packs from the editor host's copy of BF3."""
+"""Build local editor references and exact blueprint ownership from the same BF3 install."""
+import json
 import os
 from pathlib import Path
+import re
 import sys
+import tempfile
 
 import build_refs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import content_mod
 import level
+
+TYPES = "PrefabBlueprint,EffectBlueprint,ObjectBlueprint,SpatialPrefabBlueprint,VehicleBlueprint,SoldierBlueprint"
+
+
+def index(root, packs, game, cmd):
+    shared = root / "ext/Shared"
+    catalog = (shared / "BundleManager/Catalog.lua").read_text()
+    supplied = {b for p in packs for b in build_refs.pack_bundles(shared / "ContentPacks" / p)}
+    names = sorted(set(re.findall(r'"(levels/[^"]+)"', catalog)) | supplied)
+    bundles = list(content_mod.GLOBAL_BUNDLES) + ['win32/' + b for b in names]
+    dest = root / "ext/Server/BlueprintBundles.lua"
+    key = '-- ' + build_refs.stamp('editor', cmd, game, [TYPES, bundles, sorted(supplied)])
+    if dest.exists() and dest.read_text().startswith(key + '\n'):
+        return
+    with tempfile.TemporaryDirectory() as work:
+        bp = Path(work) / 'blueprints.txt'
+        script = Path(work) / 'index.cmd'
+        script.write_text(f'mount_game "{game}" Frostbite2_0 true\nselect_game 1\n'
+                          f'find_partitions {TYPES} - - "{bp}"\n' +
+                          ''.join(f'list_bundle_partitions {b}\n' for b in bundles) + 'exit\n')
+        code, log = build_refs.run_rime(cmd, str(script), Path(work) / 'index.log')
+        groups = re.split(r'^(?:Partitions:|This bundle contains no partitions\.)$', log, flags=re.M)[1:]
+        if code or len(groups) != len(bundles) or not bp.exists():
+            sys.exit('Rime could not enumerate editor bundle dependencies: ' + log[-500:])
+        blueprints = set(bp.read_text(encoding='utf-8-sig').lower().splitlines())
+    owners = {}
+    for bundle, group in zip(bundles, groups):
+        members = blueprints.intersection(re.findall(r'^- (.+)$', group.lower(), re.M))
+        if bundle in content_mod.GLOBAL_BUNDLES:
+            blueprints.difference_update(members)
+            continue
+        for name in members:
+            owners.setdefault(name, []).append(bundle[len('win32/'):])
+    rows = [f'[{json.dumps(name)}] = {{' + ','.join(map(json.dumps, providers)) + '},'
+            for name, providers in sorted(owners.items()) if supplied.intersection(providers)]
+    if not rows:
+        sys.exit('No editor blueprint dependencies found in mounted game')
+    tmp = dest.with_suffix('.tmp')
+    tmp.write_text(key + '\nreturn {\n' + '\n'.join(rows) + '\n}\n')
+    tmp.replace(dest)
+    print(f'Indexed {len(rows)} pack blueprints')
 
 
 def main():
@@ -17,17 +62,10 @@ def main():
     game = build_refs.default_game()
     if not game:
         sys.exit("MapEditor content packs need a local Battlefield 3 install. Set BF3_GAME.")
-    rime = os.environ.get("RIME_REPL")
-    if not rime:
-        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-        generator = Path(os.environ.get("LEVELLOADERGEN") or cache / "mapeditor/LevelLoaderGen")
-        rime = generator / "rime"
-        if not any((d / "RimeREPL.dll").is_file() for d in (rime, rime / "src/bin/Release")):
-            generator = Path(level.generator())
-            rime = generator / "rime"
-            level.run([sys.executable, str(generator / "rime.py"), "build", str(rime)])
+    rime = level.content_rime()
     for pack in packs:
         build_refs.build(pack, str(rime), game)
+    index(root, packs, game, build_refs.rime_command(str(rime)))
 
 
 if __name__ == "__main__":

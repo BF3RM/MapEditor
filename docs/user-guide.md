@@ -9,10 +9,10 @@ entry or command that does it. Deeper documents are linked where a step has more
 - `vumm install mapeditor@preview` in the server's `Admin` folder, or unpack a release zip into
   `Admin/Mods/MapEditor` and add `mapeditor` to `ModList.txt`.
 - In `Admin/Startup.txt`: `vu.DisablePreRound true`. With a pre-round the round restarts on join.
-- For the RealityMod content pack (section 3): build its terrain-free clones of other levels' bundles from your
-  own game once, in the MapEditor folder: `tools/content_packs/build_refs.py --rime <RimeREPL.dll> --game
-  "<Battlefield 3 folder>"`. They are partly game content, so no release ships them. The editor loads them;
-  a built map does not (section 6).
+- For RealityMod, run `python3 tools/content_packs/prepare_editor.py` in the source checkout before
+  installing the mod. Set `BF3_GAME` to the Battlefield 3 folder if it is outside the default Steam library.
+  The script uses the map builder's pinned Rime (or `RIME_CONTENT`) and caches local bundle clones and a
+  server blueprint index. Keep the generated files with the server mod. vu-devenv runs this step on startup.
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
 
 ## 2. Edit
@@ -29,6 +29,10 @@ entry or command that does it. Deeper documents are linked where a step has more
 - File > **Hotkeys** lists every key.
 
 ## 3. Extra content: the Bundle Manager
+
+For older projects without a bundle manifest, MapEditor checks recorded bundle names and looks up placed
+blueprints in the local game index. It checks the map and recorded mode bundles before selecting a pack
+that supplies missing content. An explicit pack selection, including an empty one, takes precedence.
 
 File > **Bundle Manager** chooses what else the level loads, saved with the project:
 

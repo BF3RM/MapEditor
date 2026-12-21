@@ -26,3 +26,4 @@ tools/e2e/spawn_sweep_progress.jsonl
 # A content pack's terrain-free clones (tools/content_packs/build_refs.py): built from the local game, and part
 # of them is game content, so never committed.
 sb/Win32/mapeditor/*_refs.*
+/ext/Server/BlueprintBundles.lua

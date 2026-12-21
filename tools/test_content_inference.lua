@@ -16,6 +16,12 @@ end
 package.preload['__shared/ContentPacks/RealityMod/Common'] = function()
 	return dofile('ext/Shared/ContentPacks/RealityMod/Common.lua')
 end
+package.preload.BlueprintBundles = function()
+	return {
+		['objects/barrier'] = {'levels/sp_tank/desertfort'},
+		['objects/native'] = {'levels/sp_tank/desertfort', 'levels/xp1_002/cq_l'}
+	}
+end
 local packs = dofile('ext/Shared/ContentPacks/ContentPacks.lua')
 local function infer(bundles)
 	return packs:InferManifest({ mapName = 'Levels/XP1_004/XP1_004', requiredBundles = bundles })
@@ -30,6 +36,10 @@ assert(infer(nil) == nil)
 GameObjectOriginType = { Custom = 2 }
 local h = { mapName = 'XP1_002', requiredBundles = {'Levels/XP1_002/CQ_L'} }
 local object = { origin = 2, blueprintCtrRef = { name = 'Levels/SP_Tank/Props/Barrier' } }
+assert(packs:InferManifest(h, {object}) == nil)
+object.blueprintCtrRef.name = 'Objects/Native'
+assert(packs:InferManifest(h, {object}) == nil)
+object.blueprintCtrRef.name = 'Objects/Barrier'
 assert(packs:InferManifest(h, {object}).packs[1] == 'RealityMod')
 object.origin = 1
 assert(packs:InferManifest(h, {object}) == nil)
@@ -41,3 +51,20 @@ assert(manager.m_CurrentProjectHeader.bundleManifest.packs[1]=='RealityMod')
 h.bundleManifest={packs={}}
 manager:SelectProjectHeader({header=h, data={object}})
 assert(#manager.m_CurrentProjectHeader.bundleManifest.packs==0)
+
+-- Optional arguments are real RM exports. Run prepare_editor.py first.
+if #arg > 0 then
+	local decode = dofile('tools/e2e/server/decode_json.lua')
+	package.loaded.BlueprintBundles = dofile('ext/Server/BlueprintBundles.lua')
+	table.insert(package.searchers, function(name)
+		return loadfile(name:gsub('^__shared/', 'ext/Shared/') .. '.lua')
+	end)
+	for _, path in ipairs(arg) do
+		local file = assert(io.open(path))
+		local save = decode(file:read('a'))
+		file:close()
+		local manifest = packs:InferManifest(save.header, save.data)
+		assert(manifest and manifest.packs[1] == 'RealityMod', path)
+	end
+	print('PASS: RealityMod pack selected for ' .. #arg .. ' saves')
+end
