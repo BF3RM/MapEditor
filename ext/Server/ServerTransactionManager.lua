@@ -21,7 +21,8 @@ end
 function ServerTransactionManager:RegisterVars()
 	self.m_QueueDelay = 0
 	self.m_Queue = {}
-	self.m_ProjectSpawns = {}
+	self.m_PendingProjectRecords = {}
+	self.m_RealmEdits = {}
 	self.m_Transactions = {}
 	self.m_PlayersReady = {}
 	self.m_LoadingProjectLastTransactionId = nil
@@ -54,6 +55,13 @@ end
 
 function ServerTransactionManager:OnRealmsSynced()
 	self.m_ReadyToProcess = true
+	-- The first client just supplied its client-only vanilla objects. Complete those
+	-- edits through the normal transaction path, including skipped-command reporting.
+	if #self.m_RealmEdits > 0 then
+		self.m_LoadingInProgress = true
+		self:QueueCommands(self.m_RealmEdits)
+		self.m_RealmEdits = {}
+	end
 end
 
 --- True when at least one CLIENT is connected. Several gates below exist to keep the server in
@@ -329,7 +337,15 @@ end
 ---@param p_Commands table
 function ServerTransactionManager:QueueCommands(p_Commands)
 	for _, l_Command in pairs(p_Commands) do
-		table.insert(self.m_Queue, l_Command)
+		-- Dedicated servers can load the whole scene before anyone connects. Keep
+		-- vanilla edits with no server object until the first client supplies its realm.
+		if not self.m_ReadyToProcess and self.m_PendingProjectRecords[l_Command]
+			and l_Command.type ~= CommandActionType.SpawnGameObjectCommand
+			and not GameObjectManager:GetGameObject(l_Command.guid) then
+			table.insert(self.m_RealmEdits, l_Command)
+		else
+			table.insert(self.m_Queue, l_Command)
+		end
 	end
 end
 
@@ -360,7 +376,7 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 
 		if s_CARResponseType == CARResponseType.Success then
 			-- A successful load belongs to the scene now. A later deletion must stay deleted.
-			self.m_ProjectSpawns[l_Command] = nil
+			self.m_PendingProjectRecords[l_Command] = nil
 			-- A command may succeed without producing a result to echo (RevertBlueprintOverrides,
 			-- UndoApplyBlueprintOverrides return nil, Success). Indexing that nil threw
 			-- "attempt to index a nil value (local 's_CommandActionResult')" out of this loop, so a

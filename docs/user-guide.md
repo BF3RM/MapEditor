@@ -57,6 +57,15 @@ File > **Import RealityMod Levels** downloads RealityMod's 21 level saves and st
 `RealityMod <map>` with its dependencies selected. File > **Project Settings**, pick one, **Load**: the level
 loads with the content it needs, nothing else to install. Edit, then save under your own name (File > Save as).
 
+On a RealityMod server, MapEditor keeps the current mode when the destination supports it.
+Otherwise it selects the first compatible mode in the layout’s published order using the server’s
+registered modes. This lets a project open in Training on a training-only map. The saved layout
+stays the same. Standalone servers use the project’s original Battlefield mode.
+
+When a server starts with a project selected, it mounts the bundles immediately. Object placement
+starts after the first client reports its level objects, then proceeds in batches as the client
+confirms each one. Headless development loads preserve client-only edits until a client joins.
+
 ## 5. Save and export
 
 - File > **Save** (Ctrl+S) stores the project in the server's `mod.db`. File > **Save as** starts a new one.

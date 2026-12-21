@@ -19,11 +19,14 @@ else
 	SRC="$TMP/rmbl"; REV=$(git -C "$SRC" rev-parse HEAD)
 fi
 
-# Saves.lua belongs to sync_realitymod_saves.sh; keep it.
-[ -f "$DEST/Saves.lua" ] && cp "$DEST/Saves.lua" "$TMP/Saves.lua"
-rm -rf "$DEST"; mkdir -p "$DEST"
-[ -f "$TMP/Saves.lua" ] && cp "$TMP/Saves.lua" "$DEST/Saves.lua"
-cp -r "$SRC/BundleConfig/." "$DEST/"
+# Replace only loader-managed files. Saves.lua and Modes.lua are generated
+# together by sync_realitymod_saves.sh. Refs.lua belongs to prepare_editor.py.
+python3 "$(dirname "$0")/check_configs.py" "$SRC/BundleConfig"
+mkdir -p "$DEST"
+for entry in Common.lua GameModes Levels; do
+	if [[ -e "$DEST/$entry" ]]; then mv "$DEST/$entry" "$TMP/$entry"; fi
+	cp -R "$SRC/BundleConfig/$entry" "$DEST/$entry"
+done
 printf '%s\n' "BF3RM/RMBundleLoader BundleConfig at $REV" > "$DEST/SOURCE.txt"
 echo "RealityMod pack <- RMBundleLoader $REV ($(find "$DEST" -name '*.lua' | wc -l) configs)"
 python3 "$(dirname "$0")/check_configs.py" "$DEST"

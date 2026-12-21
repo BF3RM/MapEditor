@@ -54,6 +54,9 @@ function ContentPacks:__init()
 	self.m_Projects = _Require('__shared/ProjectContent')
 	self.m_Packs = ME_CONFIG.CONTENT_PACKS or {}
 	self.m_LayoutModes = {}
+	self.m_PackModes = {}
+	self.m_RuntimePaths = {}
+	Events:Subscribe("CLL:MapGameModePaths", self, self.OnMapGameModePaths)
 	self.m_Common = {}
 	self.m_Active = {}             -- level, level+mode and mode configs of every pack, for this level
 	self.m_CommonMounted = {}
@@ -62,12 +65,18 @@ function ContentPacks:__init()
 	self.m_LevelSuperBundles = {}  -- mounted for this level only; unmounted at Level:Destroy
 
 	for _, l_Pack in ipairs(self.m_Packs) do
-		for l_Key, l_Mode in pairs(_Require(string.format("__shared/ContentPacks/%s/Modes", l_Pack))) do
-			local s_Previous = self.m_LayoutModes[l_Key]
-			if s_Previous == nil or s_Previous == l_Mode then
-				self.m_LayoutModes[l_Key] = l_Mode
-			else
-				self.m_LayoutModes[l_Key] = false -- conflicting packs cannot share a layout
+		local s_Modes = _Require(string.format("__shared/ContentPacks/%s/Modes", l_Pack))
+		if s_Modes.preferred then
+			table.insert(self.m_PackModes, s_Modes)
+		end
+		for l_Key, l_Mode in pairs(s_Modes) do
+			if l_Key ~= "preferred" then
+				local s_Previous = self.m_LayoutModes[l_Key]
+				if s_Previous == nil or s_Previous == l_Mode then
+					self.m_LayoutModes[l_Key] = l_Mode
+				else
+					self.m_LayoutModes[l_Key] = false -- conflicting packs cannot share a layout
+				end
 			end
 		end
 		self.m_Common[l_Pack] = _Require(string.format("__shared/ContentPacks/%s/Common", l_Pack))
@@ -156,11 +165,41 @@ function ContentPacks:LayoutMode(p_Map, p_Mode)
 	return (self.m_LayoutModes or {})[s_Level .. '/' .. (p_Mode or ''):lower()] or p_Mode
 end
 
-function ContentPacks:RuntimeMode(p_Map, p_Layout, p_Current)
-	if p_Current and self:LayoutMode(p_Map, p_Current) == p_Layout then
+-- CustomLevelLoader providers publish their installed map/mode pairs. A layout
+-- may be exported for more modes than the current gameplay mod implements.
+function ContentPacks:OnMapGameModePaths(p_Paths)
+	local s_Paths = {}
+	for l_Path in pairs(p_Paths) do
+		s_Paths[l_Path:lower()] = true
+	end
+	self.m_RuntimePaths = s_Paths
+end
+
+function ContentPacks:RuntimeMode(p_Map, p_Layout, p_Current, p_CurrentMap)
+	local s_Level = p_Map:gsub('.*/', ''):lower()
+	local s_Source = (p_CurrentMap or ''):gsub('.*/', ''):lower()
+	local s_Current = (p_Current or ''):lower()
+	local s_Live = self.m_RuntimePaths[s_Source .. '_' .. s_Current]
+	if p_Current and self:LayoutMode(p_Map, p_Current) == p_Layout and
+		(not s_Live or self.m_RuntimePaths[s_Level .. '_' .. s_Current]) then
 		return p_Current
 	end
-	return p_Layout
+
+	local s_Selected, s_KnownLayout
+	for _, l_Modes in ipairs(self.m_PackModes) do
+		local s_Choices = l_Modes[s_Source .. '/' .. s_Current] and l_Modes.preferred[s_Level .. '/' .. p_Layout:lower()]
+		if s_Choices then s_KnownLayout = true end
+		for _, l_Mode in ipairs(s_Choices or {}) do
+			if self:LayoutMode(p_Map, l_Mode) == p_Layout and
+				(not s_Live or self.m_RuntimePaths[s_Level .. '_' .. l_Mode:lower()]) then
+				if s_Selected and s_Selected ~= l_Mode then return nil end
+				s_Selected = l_Mode
+				break
+			end
+		end
+	end
+	if s_Live and s_KnownLayout and not s_Selected then return nil end
+	return s_Selected or p_Layout
 end
 
 -- Server only. Match declared dependencies and exact Rime partition membership.

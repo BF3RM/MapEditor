@@ -21,6 +21,7 @@
 ---  mapeditor.blueprint <name>           resolve a blueprint by name: guids, type, needNetworkId
 ---  mapeditor.errors [clear]             the recent Logger:Error lines (ring of 40)
 ---  mapeditor.save <projectName>         save the project (ProjectManager)
+---  mapeditor.audit <projectId>          compare saved custom placements with the live scene
 ---  mapeditor.projects                   project headers
 ---  mapeditor.load <projectId|name>      load a saved project (round restart + respawn, the WebUI's Load path)
 ---  mapeditor.layer                      the blueprint layer per blueprint (value + structural paths)
@@ -204,6 +205,7 @@ function DevHarness:RegisterCommands()
 			transactions = #(ServerTransactionManager.m_Transactions or {}),
 			errorsTotal = p_Self.m_ErrorTotal,
 			map = ProjectManager.m_MapName,
+			project = ProjectManager.m_CurrentProjectHeader and ProjectManager.m_CurrentProjectHeader.id,
 			gameMode = ProjectManager.m_GameMode,
 		})
 	end)
@@ -580,6 +582,63 @@ function DevHarness:RegisterCommands()
 		ProjectManager:OnRequestProjectSave(nil, { projectName = s_Name })
 
 		return Reply({ saved = s_Name })
+	end)
+
+	-- Compare the stored placements on this realm without thousands of RCON round trips.
+	self:Register("mapeditor.audit", function(p_Self, p_Args)
+		local id = tonumber(p_Args[1])
+		local header = ProjectManager.m_CurrentProjectHeader
+		if not header or header.id ~= id or not id then return Fail("project not active") end
+		local project = DataBaseManager:GetProjectByProjectId(id)
+		if not project then return Fail("usage: mapeditor.audit <projectId>") end
+		local result = {
+			expected = 0, missing = 0, moved = 0, examples = {},
+			children = 0, orphaned = 0, liveChildren = 0,
+			pendingRealm = #ServerTransactionManager.m_RealmEdits,
+			skipped = ServerTransactionManager.m_SkippedDuringLoad or 0,
+			runtimePaths = GetLength(ContentPacks.m_RuntimePaths),
+		}
+		local records = project[DataBaseManager.m_ExportDataName]
+		if not records then return Fail("project data unavailable") end
+		local saved = {}
+		for _, record in pairs(records) do
+			saved[record.guid:upper()] = true
+		end
+		for _, obj in pairs(GameObjectManager.m_GameObjects) do
+			if obj.origin == GameObjectOriginType.CustomChild then
+				result.liveChildren = result.liveChildren + 1
+			end
+		end
+		-- Children are created by the engine with their prefab. Count orphaned
+		-- input records separately so they cannot mask missing root placements.
+		for _, record in pairs(records) do
+			if record.origin == GameObjectOriginType.CustomChild then
+				local parent = record.parentData and record.parentData.guid
+				if parent and saved[parent:upper()] then
+					result.children = result.children + 1
+				else
+					result.orphaned = result.orphaned + 1
+				end
+			elseif record.origin == GameObjectOriginType.Custom then
+				result.expected = result.expected + 1
+				local obj = GameObjectManager:GetGameObject(record.guid:upper())
+				local actual = obj and TransformTable(obj.transform)
+				local target = record.transform.trans
+				local problem
+				if not actual or obj.isDeleted then
+					problem = "missing"
+				elseif math.abs(actual.trans.x - target.x) > 0.05 or math.abs(actual.trans.y - target.y) > 0.05 or math.abs(actual.trans.z - target.z) > 0.05 then
+					problem = "moved"
+				end
+				if problem then
+					result[problem] = result[problem] + 1
+					if #result.examples < 5 then
+						table.insert(result.examples, {guid = record.guid, name = record.name, reason = problem})
+					end
+				end
+			end
+		end
+		return Reply(result)
 	end)
 
 	self:Register("mapeditor.projects", function()

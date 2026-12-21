@@ -83,3 +83,37 @@ assert(inferred == 2)
 legacy.mounts = {{superBundle = 'myassets'}}
 project:SelectProjectHeader({header = {bundleManifest = legacy}})
 assert(inferred == 2 and project.m_CurrentProjectHeader.bundleManifest == legacy)
+
+-- A headless load must preserve client-only vanilla edits until the first realm sync.
+GameObjectOriginType.Vanilla = 1
+CommandActionType.DeleteGameObjectCommand = 'delete'
+function GameObjectManager:GetGameObject(guid) return self.m_GameObjects[guid] end
+local deleted = { guid = 'dust', origin = 1, isDeleted = true, timeStamp = 3 }
+CommandActions.delete = function(_, command)
+	assert(command.guid == 'DUST' and GameObjectManager:GetGameObject(command.guid))
+	return {gameObjectTransferData = command.gameObjectTransferData}, CARResponseType.Success
+end
+tx:RegisterVars()
+project:CreateAndExecuteImitationCommands({deleted})
+assert(#tx.m_Queue == 0 and #tx.m_RealmEdits == 1)
+project:SaveProjectCoroutine({projectName = 'headless'})
+assert(#saved == 1 and saved[1] == deleted)
+GameObjectManager.m_GameObjects.DUST = {}
+tx:OnRealmsSynced()
+tx:OnRealmsSynced()
+assert(#tx.m_Queue == 1 and #tx.m_RealmEdits == 0)
+assert(batch(2) == 1 and tx.m_Transactions[1] == 'DUST')
+assert(not next(tx.m_PendingProjectRecords) and tx.m_SkippedDuringLoad == 0)
+print('PASS: client-only deletion survives a headless save and executes once after realm sync')
+
+UpdatePass = { UpdatePass_PreSim = 1 }
+ProjectLoadingState = { PendingProjectLoad = 1, Loaded = 2 }
+ServerTransactionManager = tx
+project.m_CurrentProjectHeader = nil
+for _, scenario in ipairs({ {false, false, 1}, {false, true, 2}, {true, false, 2} }) do
+	project.m_ProjectLoadingState = ProjectLoadingState.PendingProjectLoad
+	project.m_HeadlessLoad, tx.m_ReadyToProcess = scenario[1], scenario[2]
+	project:OnUpdatePass(0, UpdatePass.UpdatePass_PreSim)
+	assert(project.m_ProjectLoadingState == scenario[3])
+end
+print('PASS: only explicit headless loads proceed before the first client sync')

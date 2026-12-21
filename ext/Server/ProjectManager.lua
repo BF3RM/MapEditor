@@ -25,6 +25,7 @@ function ProjectManager:__init()
 	-- the project armed for the next server start (GetBootProject), and the one this start is loading
 	self.m_BootProject = nil
 	self.m_BootLoading = nil
+	self.m_HeadlessLoad = false
 
 	self:RegisterVars()
 	self:RegisterEvents()
@@ -112,6 +113,7 @@ function ProjectManager:TakeBootProject()
 	end
 
 	self:SelectProjectHeader(s_Project)
+	self.m_HeadlessLoad = false
 	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
 	self.m_BootLoading = s_Id
 	-- Its packs and mounts load with this first level (no client is connected yet).
@@ -556,6 +558,13 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 	end
 
 	if self.m_ProjectLoadingState == ProjectLoadingState.PendingProjectLoad then
+		-- A populated networked scene can drop a joining client before its first
+		-- LoadBundles. Mount with the level, then place objects in acknowledged
+		-- batches once the first client has supplied its vanilla objects.
+		if not self.m_HeadlessLoad and not ServerTransactionManager.m_ReadyToProcess then
+			return
+		end
+		self.m_HeadlessLoad = false
 		if self.m_CurrentProjectHeader == nil or self.m_CurrentProjectHeader.id == nil or self.m_CurrentProjectHeader.projectName == nil then
 			self.m_ProjectLoadingState = ProjectLoadingState.Loaded
 			m_Logger:Warning('Pending load of project cancelled due to missing project data')
@@ -656,9 +665,6 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 		return
 	end
 
-	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
-	self:SelectProjectHeader(s_Project)
-
 	local s_MapName = s_Project.header.mapName
 	local s_GameModeName = s_Project.header.gameModeName
 
@@ -666,6 +672,17 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 		m_Logger:Error("Failed to load project, the header names no map or game mode: " .. tostring(s_MapName) .. " | " .. tostring(s_GameModeName))
 		return
 	end
+
+	local s_RuntimeMode = ContentPacks:RuntimeMode(s_MapName, s_GameModeName, self.m_GameMode, self.m_MapName)
+	if not s_RuntimeMode then
+		m_Logger:Error("No compatible gameplay mode registered for " .. s_MapName .. " / " .. s_GameModeName)
+		return
+	end
+
+	-- Only the explicit server harness runs a project without a game client.
+	self.m_HeadlessLoad = p_Player == nil and ME_CONFIG.DEV_RCON_HARNESS and not ServerTransactionManager:_HasConnectedPlayers()
+	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
+	self:SelectProjectHeader(s_Project)
 
 	-- A level that is not one of the 29 vanilla maps (a custom level from another mod) still loads:
 	-- the server's map list decides whether it exists, and its answer is logged below.
@@ -721,7 +738,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 
 	-- A full reload (BundleManager) goes through the map list: restartRound repeats the current level's
 	-- setup, which does not carry the request to the clients.
-	if self.m_MapName == s_MapName and not ME_CONFIG.LOAD_INJECTION and not BundleManager:FullReloadPending() then
+	if self.m_MapName == s_MapName and self.m_GameMode == s_RuntimeMode and not ME_CONFIG.LOAD_INJECTION and not BundleManager:FullReloadPending() then
 		--Events:Dispatch('MapLoader:LoadLevel', { header = s_Project.header, data = s_Project.data, vanillaOnly = true })
 		-- With nobody connected the round has not started and restartRound answers "NoRuningLevel":
 		-- the load then did nothing (measured on the dedicated server, 2026-12-09) while the loading
@@ -743,7 +760,6 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 			return
 		end
 
-		local s_RuntimeMode = ContentPacks:RuntimeMode(s_MapName, s_GameModeName, self.m_GameMode)
 		s_Response = RCON:SendCommand('mapList.add', { s_MapName, s_RuntimeMode, '1' })
 		if s_Response[1] ~= 'OK' then
 			m_Logger:Error('Couldn\'t add map to maplist. ' .. s_Response[1])
@@ -834,12 +850,12 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	for l_Name, l_Value in pairs(self.m_ProjectBundles) do
 		s_RequiredBundles[l_Name] = l_Value
 	end
-	if next(ServerTransactionManager.m_ProjectSpawns) then
+	if next(ServerTransactionManager.m_PendingProjectRecords) then
 		local s_Present = {}
 		for _, l_Record in ipairs(s_GameObjectSaveDatas) do
 			s_Present[tostring(l_Record.guid):upper()] = true
 		end
-		for _, l_Record in pairs(ServerTransactionManager.m_ProjectSpawns) do
+		for _, l_Record in pairs(ServerTransactionManager.m_PendingProjectRecords) do
 			local s_Guid = tostring(l_Record.guid):upper()
 			if not s_Present[s_Guid] then
 				table.insert(s_GameObjectSaveDatas, l_Record)
@@ -1085,7 +1101,8 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 	local s_SaveFileCommands = {}
 	-- Key by the server-created command, never by client-supplied sender or guid.
 	-- Keep the original record only until its spawn succeeds, including across queued retries.
-	ServerTransactionManager.m_ProjectSpawns = {}
+	ServerTransactionManager.m_PendingProjectRecords = {}
+	ServerTransactionManager.m_RealmEdits = {}
 
 	-- ipairs, not pairs: the save array is written in sorted creation order and the commands are
 	-- queued/executed in the order we build them here, so iteration order IS the load order that
@@ -1132,6 +1149,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				}
 			end
 
+			ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
 			table.insert(s_SaveFileCommands, s_Command)
 		elseif l_GameObjectSaveData.origin == GameObjectOriginType.CustomChild then
 			-- TODO Fool: Handle custom objects' children, they should be handled after the parent is spawned
@@ -1157,7 +1175,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				}
 			}
 
-			ServerTransactionManager.m_ProjectSpawns[s_Command] = l_GameObjectSaveData
+			ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
 			table.insert(s_SaveFileCommands, s_Command)
 		end
 
