@@ -62,7 +62,7 @@ def main():
     game = build_refs.default_game()
     if not game:
         sys.exit("MapEditor content packs need a local Battlefield 3 install. Set BF3_GAME.")
-    rime = level.content_rime()
+    rime = level.generator_rime(level.generator())
     for pack in packs:
         build_refs.build(pack, str(rime), game)
     index(root, packs, game, build_refs.rime_command(str(rime)))

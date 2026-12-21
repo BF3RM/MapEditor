@@ -115,9 +115,21 @@ def generator():
     with cache_lock('LevelLoaderGen'):
         if not os.path.isdir(os.path.join(path, '.git')):
             run(['git', 'clone', '-q', LLG_REPO, path])
+        # Immutable pins already present locally need no network access.
+        if ref == LLG_VERIFIED and subprocess.run(
+                ['git', '-C', path, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip() == ref:
+            return path
         run(['git', '-C', path, 'fetch', '-q', 'origin', ref])
         run(['git', '-C', path, 'checkout', '-q', '--detach', 'FETCH_HEAD'])
     return path
+
+
+def generator_rime(llg):
+    """Use the generator's pinned Rime for the editor's terrain-free bundle clones."""
+    rime = os.path.join(llg, 'rime')
+    if not any(os.path.exists(os.path.join(d, 'RimeREPL.dll')) for d in (rime, os.path.join(rime, 'src', 'bin', 'Release'))):
+        run([sys.executable, os.path.join(llg, 'rime.py'), 'build', rime])
+    return rime
 
 
 def save_key(path):
@@ -183,9 +195,7 @@ def cmd_build(a):
         for f in files:
             shutil.copy(f, saves)
 
-        rime = os.path.join(llg, 'rime')
-        if not any(os.path.exists(os.path.join(d, 'RimeREPL.dll')) for d in (rime, os.path.join(rime, 'src', 'bin', 'Release'))):
-            run([sys.executable, os.path.join(llg, 'rime.py'), 'build', rime])
+        rime = generator_rime(llg)
         version = a.version
         if version is None:
             # RMLevelLoaderGen numbers a build after its latest release (RealityMod depends on ^that)

@@ -11,7 +11,7 @@ entry or command that does it. Deeper documents are linked where a step has more
 - In `Admin/Startup.txt`: `vu.DisablePreRound true`. With a pre-round the round restarts on join.
 - For RealityMod, run `python3 tools/content_packs/prepare_editor.py` in the source checkout before
   installing the mod. Set `BF3_GAME` to the Battlefield 3 folder if it is outside the default Steam library.
-  The script uses the map builder's pinned Rime (or `RIME_CONTENT`) and caches local bundle clones and a
+  The script uses LevelLoaderGen’s pinned Rime and caches local bundle clones and a
   server blueprint index. Keep the generated files with the server mod. vu-devenv runs this step on startup.
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
 
