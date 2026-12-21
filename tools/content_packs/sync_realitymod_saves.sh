@@ -26,3 +26,5 @@ SHA=$(git -C "$TMP/r" rev-parse "origin/$REF" 2>/dev/null || git -C "$TMP/r" rev
 	echo "}"
 } > "$OUT"
 echo "Saves.lua <- $REPO $SHA ($(grep -c '\.json' "$OUT") saves)"
+git -C "$TMP/r" show "$SHA:in/gamemode_map.json" | python3 "$HERE/tools/content_packs/mode_aliases.py" > "$TMP/Modes.lua"
+mv "$TMP/Modes.lua" "$(dirname "$OUT")/Modes.lua"

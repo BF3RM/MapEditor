@@ -10,7 +10,8 @@ Logger = function() return { Write = noop, Warning = noop, Error = noop } end
 NetEvents = { BroadcastLocal = noop }
 json = { encode = function() return '{}' end }
 ME_CONFIG = {}
-ContentPacks = {}
+ContentPacks = dofile("ext/Shared/ContentPacks/ContentPacks.lua")
+ContentPacks.m_LayoutModes = { ["xp1_002/advanceandsecurestd"] = "ConquestLarge0" }
 GameObjectOriginType = { Custom = 2 }
 CommandActionType = { SpawnGameObjectCommand = 'spawn' }
 GameObjectParentData = { GetRootParentData = function() return {} end }
@@ -21,7 +22,8 @@ CommandActions = { spawn = function(_, command, pass)
 	return nil, CARResponseType.Success
 end }
 local saved, bundles
-DataBaseManager = { SaveProject = function(_, _, _, _, required, records)
+DataBaseManager = { SaveProject = function(_, _, _, mode, required, records)
+	assert(mode == "ConquestLarge0")
 	saved, bundles = records, required
 	return true
 end, GetProjectHeaders = noop }
@@ -32,8 +34,10 @@ local tx = dofile('ext/Server/ServerTransactionManager.lua')
 local project = dofile('ext/Server/ProjectManager.lua')
 tx:RegisterVars()
 project:RegisterVars()
+project.m_MapName, project.m_GameMode = "XP1_002", "AdvanceAndSecureStd"
 project.m_CurrentProjectHeader = { requiredBundles = { foreign = true } }
-project.m_LoadedBundles = { localBundle = true }
+project:OnLoadBundles({'localBundle', 'gameplay', 'editor'}, {localbundle = true}, {'gameplay', 'localBundle'})
+assert(project.m_LoadedBundles.gameplay)
 local unavailable = { guid = 'unavailable', origin = 2, timeStamp = 2, overrides = { example = 3 } }
 project:CreateAndExecuteImitationCommands({ unavailable, { guid = 'deleted', origin = 2, timeStamp = 1 } })
 local function batch(pass)
@@ -46,7 +50,7 @@ assert(batch(2) == 1 and tx.m_SkippedDuringLoad == 1)
 -- A successful spawn subsequently removed from the scene must not reappear.
 project:SaveProjectCoroutine({ projectName = 'copy' })
 assert(#saved == 1 and saved[1] == unavailable and saved[1].overrides.example == 3)
-assert(bundles.foreign and bundles.localBundle and not project.m_LoadedBundles.foreign)
+assert(not bundles.gameplay and bundles.editor and bundles.foreign and bundles.localBundle and not project.m_LoadedBundles.foreign)
 local replacement = { guid = 'UNAVAILABLE', IsUserModified = function() return true end }
 GameObjectManager.m_GameObjects = { replacement }
 project:SaveProjectCoroutine({ projectName = 'replacement' })
@@ -63,3 +67,19 @@ project:TranslateProjectRefs({row}, false)
 assert(row.blueprintCtrRef.partitionGuid == 'DEF' and row.parentData.guid == 'UVW' and row.originalRef.guid == 'ABC')
 project:TranslateProjectRefs({row}, true)
 assert(row.blueprintCtrRef.partitionGuid == 'ABC' and row.parentData.guid == 'XYZ')
+
+local inferred = 0
+ContentPacks.InferManifest = function()
+	inferred = inferred + 1
+	return {packs = {'pack'}, packBundles = {'mapeditor/example/layout'}, resolveProject = true}
+end
+project:SelectProjectHeader({header = {bundleManifest = {packs = {}, resolveProject = true}}})
+assert(inferred == 1 and project.m_CurrentProjectHeader.bundleManifest.packBundles[1] == 'mapeditor/example/layout')
+project:SelectProjectHeader({header = {bundleManifest = {packs = {}}}})
+assert(inferred == 1 and #project.m_CurrentProjectHeader.bundleManifest.packs == 0)
+local legacy = {packBundles = {'mapeditor/mapeditor_slice/xp1_002'}}
+project:SelectProjectHeader({header = {bundleManifest = legacy}})
+assert(inferred == 2)
+legacy.mounts = {{superBundle = 'myassets'}}
+project:SelectProjectHeader({header = {bundleManifest = legacy}})
+assert(inferred == 2 and project.m_CurrentProjectHeader.bundleManifest == legacy)

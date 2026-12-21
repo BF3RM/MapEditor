@@ -1,4 +1,5 @@
 """Build local editor references and exact blueprint ownership from the same BF3 install."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -56,6 +57,12 @@ def index(root, packs, game, cmd):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--shared-bundles', help='comma-separated guaranteed gameplay bundles')
+    parser.add_argument('--project-output', type=Path, help='separate directory for provider-specific bundles')
+    args = parser.parse_args()
+    if bool(args.shared_bundles) != bool(args.project_output):
+        parser.error('--shared-bundles and --project-output must be used together')
     root = Path(build_refs.ROOT)
     packs = sorted(p.parent.name for p in (root / "ext/Shared/ContentPacks").glob("*/Refs.lua"))
     if not packs:
@@ -68,7 +75,8 @@ def main():
         build_refs.build(pack, str(rime), game)
     index(root, packs, game, build_refs.rime_command(str(rime)))
     with level.cache_lock('editor-projects'):
-        project_content.prepare(root, game)
+        shared = args.shared_bundles.split(',') if args.shared_bundles else ()
+        project_content.prepare(root, game, shared, args.project_output)
 
 
 if __name__ == "__main__":

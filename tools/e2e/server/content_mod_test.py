@@ -95,6 +95,11 @@ def main():
         check('an editor asset is the save\'s own', content_mod.roots(save('MP_001', 'm', [obj(nested)], [asset])) == [])
 
         print('plan')
+        scoped = content_mod.plan(SAVES, 'example', GAMEMODE_MAP, ['XP1_002=Levels/Shared/Prop'])
+        check('level providers cover every alias of that layout only',
+              ['win32/levels/shared/prop' in b['deps'] for b in scoped] == [True, True, False])
+        check('main bundle remains last for editor insertion',
+              all(b['deps'][-1].endswith('/xp1_002') for b in scoped[:2]))
         bundles = content_mod.plan(SAVES, 'xp1-002-b', GAMEMODE_MAP, ['Levels/RM/Core'])
         got = [(b['bundle'], b['keys']) for b in bundles]
         check('the save\'s own mode, the modes gamemode_map adds, a save in one mode', got == [
@@ -332,6 +337,15 @@ def main():
         check('only the duplicated blueprints are forked, not their meshes',
               fb[0]['forks'] == [('vehicles/t90/t90_wreck', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l')]
               and open(fb[0]['forks_file']).read() == 'vehicles/t90/t90_wreck\n' and fb[1]['forks_file'] is None, fb)
+        fork = fb[0]
+        try:
+            content_mod.confirmed_forks(fork, 'FORKGUID a b unrelated', 'test.log')
+            check('unreported fork rejected', False)
+        except SystemExit as exc:
+            check('unreported fork rejected', 't90_wreck' in str(exc))
+        omitted = 'FORK vehicles/t90/t90_wreck: not carried; nothing to fork'
+        check('parent provides blueprint after probe',
+              content_mod.confirmed_forks(fork, omitted, 'test.log') == {} and not fork['forks'])
         sd = os.path.join(work, 'saves')
         os.makedirs(sd, exist_ok=True)
         with open(os.path.join(sd, 's.json'), 'w') as f:

@@ -53,6 +53,7 @@ end
 function ContentPacks:__init()
 	self.m_Projects = _Require('__shared/ProjectContent')
 	self.m_Packs = ME_CONFIG.CONTENT_PACKS or {}
+	self.m_LayoutModes = {}
 	self.m_Common = {}
 	self.m_Active = {}             -- level, level+mode and mode configs of every pack, for this level
 	self.m_CommonMounted = {}
@@ -61,6 +62,14 @@ function ContentPacks:__init()
 	self.m_LevelSuperBundles = {}  -- mounted for this level only; unmounted at Level:Destroy
 
 	for _, l_Pack in ipairs(self.m_Packs) do
+		for l_Key, l_Mode in pairs(_Require(string.format("__shared/ContentPacks/%s/Modes", l_Pack))) do
+			local s_Previous = self.m_LayoutModes[l_Key]
+			if s_Previous == nil or s_Previous == l_Mode then
+				self.m_LayoutModes[l_Key] = l_Mode
+			else
+				self.m_LayoutModes[l_Key] = false -- conflicting packs cannot share a layout
+			end
+		end
 		self.m_Common[l_Pack] = _Require(string.format("__shared/ContentPacks/%s/Common", l_Pack))
 		self.m_Refs[l_Pack] = _Require(string.format("__shared/ContentPacks/%s/Refs", l_Pack))
 	end
@@ -141,11 +150,24 @@ local function _PackConfigs(l_Pack, s_LevelPath, s_Level, s_GameMode)
 	return { s_LevelConfig, s_LevelModeConfig, s_ModeConfig }
 end
 
+-- Gameplay variants can share a single authored layout. Scope each alias to its level.
+function ContentPacks:LayoutMode(p_Map, p_Mode)
+	local s_Level = (p_Map or ''):gsub('.*/', ''):lower()
+	return (self.m_LayoutModes or {})[s_Level .. '/' .. (p_Mode or ''):lower()] or p_Mode
+end
+
+function ContentPacks:RuntimeMode(p_Map, p_Layout, p_Current)
+	if p_Current and self:LayoutMode(p_Map, p_Current) == p_Layout then
+		return p_Current
+	end
+	return p_Layout
+end
+
 -- Server only. Match declared dependencies and exact Rime partition membership.
 function ContentPacks:InferManifest(p_Header, p_Data)
 	local s_Path = p_Header.mapName or ''
 	local s_Level = s_Path:gsub('.*/', '')
-	local s_Mode = p_Header.gameModeName or ''
+	local s_Mode = self:LayoutMode(s_Level, p_Header.gameModeName) or ''
 	if not s_Level:match('^[%w_]+$') or not s_Mode:match('^[%w_]*$') then return nil end
 	local s_Folder = 'levels/' .. s_Level:lower() .. '/'
 	local s_Native = { [s_Folder .. s_Level:lower()] = true }
@@ -202,8 +224,8 @@ function ContentPacks:InferManifest(p_Header, p_Data)
 	end
 	if #s_Packs == 0 then return nil end
 	-- Prepared projects carry their complete dependency graph in one bundle.
-	if s_Project and s_Project.bundle == '' then return { packs = {} } end
-	if s_Project then return { packs = s_Packs, packBundles = { s_Project.bundle } } end
+	if s_Project and s_Project.bundle == '' then return { packs = {}, resolveProject = true } end
+	if s_Project then return { packs = s_Packs, packBundles = { s_Project.bundle }, resolveProject = true } end
 	-- Sub-worlds reference their parent level. Resolve it through the game's
 	-- bundle catalog, then intersect with the pack at load time.
 	local s_Names = {}
@@ -228,7 +250,7 @@ function ContentPacks:UpdateConfig()
 	self.m_Providers, self.m_ScopedConfigs = nil, nil
 	self.m_Active = {}
 	self.m_Project = nil
-	local s_Project = (self.m_Projects.levels or {})[s_Level:lower() .. '/' .. s_GameMode:lower()]
+	local s_Project = (self.m_Projects.levels or {})[s_Level:lower() .. '/' .. self:LayoutMode(s_Level, s_GameMode):lower()]
 	if s_Project and _Contains(BundleManager:ActivePackBundles() or {}, s_Project.bundle) then
 		self.m_Project = s_Project
 		return

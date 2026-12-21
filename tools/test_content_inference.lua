@@ -26,6 +26,9 @@ package.preload['__shared/BundleManager/Catalog'] = function()
 	return dofile('ext/Shared/BundleManager/Catalog.lua')
 end
 local bundles = dofile('ext/Shared/BundleManager/BundleManager.lua')
+package.preload['__shared/ContentPacks/RealityMod/Modes'] = function()
+	return dofile('ext/Shared/ContentPacks/RealityMod/Modes.lua')
+end
 local packs = dofile('ext/Shared/ContentPacks/ContentPacks.lua')
 local function infer(bundles)
 	return packs:InferManifest({ mapName = 'Levels/XP1_004/XP1_004', requiredBundles = bundles })
@@ -69,7 +72,7 @@ assert(#manager.m_CurrentProjectHeader.bundleManifest.packs==0)
 if #arg > 0 then
 	local decode = dofile('tools/e2e/server/decode_json.lua')
 	package.loaded.BlueprintBundles = dofile('ext/Server/BlueprintBundles.lua')
-	packs.m_Projects = dofile('ext/Shared/ProjectContent.lua')
+	packs.m_Projects = dofile(os.getenv('PROJECT_CONTENT') or 'ext/Shared/ProjectContent.lua')
 	local native, prepared = 0, 0
 	table.insert(package.searchers, function(name)
 		return loadfile(name:gsub('^__shared/', 'ext/Shared/') .. '.lua')
@@ -81,7 +84,7 @@ if #arg > 0 then
 		local manifest = packs:InferManifest(save.header, save.data)
 		local key = (save.header.mapName .. '/' .. save.header.gameModeName):lower()
 		local entry = assert(packs.m_Projects.levels[key], path)
-		assert(manifest, path)
+		assert(manifest and bundles:Normalize(manifest).resolveProject, path)
 		if entry.bundle == '' then
 			assert(#manifest.packs == 0, path)
 			native = native + 1
@@ -99,8 +102,27 @@ if #arg > 0 then
 			local mounted = packs:GetBundles({entry.main, 'next'}, 3)
 			assert(#mounted == 3 and mounted[1] == entry.main and mounted[2] == entry.bundle and mounted[3] == 'next')
 			packs:OnLevelDestroy()
+			for alias, layout in pairs(packs.m_LayoutModes) do
+				local level, mode = alias:match('^([^/]+)/(.+)$')
+				if level == save.header.mapName:lower() and layout == save.header.gameModeName then
+					SharedUtils.GetCurrentGameMode = function() return mode end
+					local variant = packs:GetBundles({'gameplay', entry.main, 'next'}, 3)
+					assert(#variant == 4 and variant[1] == 'gameplay' and variant[2] == entry.main
+						and variant[3] == entry.bundle and variant[4] == 'next', alias)
+					packs:OnLevelDestroy()
+				end
+			end
 			prepared = prepared + 1
 		end
 	end
 	print('PASS: ' .. prepared .. ' compact project bundles, ' .. native .. ' native maps')
 end
+
+for key, layout in pairs(packs.m_LayoutModes) do
+	local level, mode = key:match('^([^/]+)/(.+)$')
+	assert(packs:LayoutMode('Levels/' .. level .. '/' .. level, mode) == layout)
+	assert(packs:RuntimeMode(level, layout, mode) == mode)
+	assert(packs:RuntimeMode(level, layout, 'unrelated') == layout)
+	assert(packs:LayoutMode('unknown', mode) == mode)
+end
+assert(packs:RuntimeMode('XP1_002', 'ConquestLarge0', 'AdvanceAndSecureStd') == 'AdvanceAndSecureStd')

@@ -87,6 +87,7 @@ end
 function BundleManager:Normalize(p_Manifest)
 	p_Manifest = type(p_Manifest) == "table" and p_Manifest or {}
 	local s_Out = { packs = {}, mounts = {} }
+	if p_Manifest.resolveProject == true then s_Out.resolveProject = true end
 	-- Inferred projects load only providers of their dependencies. A manually
 	-- selected pack without a list still exposes the entire editing library.
 	if type(p_Manifest.packBundles) == 'table' then
@@ -251,7 +252,7 @@ function BundleManager:OnGameBundles(p_Bundles, p_Substituted)
 		end
 	end
 
-	local s_Applied = { packs = {}, mounts = {}, packBundles = s_Requested.packBundles }
+	local s_Applied = { packs = {}, mounts = {}, packBundles = s_Requested.packBundles, resolveProject = s_Requested.resolveProject }
 
 	for _, l_Pack in ipairs(s_Requested.packs) do
 		table.insert(s_Applied.packs, l_Pack)

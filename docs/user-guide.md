@@ -97,13 +97,18 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
   reference into the player's own install; the expansions' content is copied in. `build` prints per bundle what
   it carries and every placed blueprint it could not find. The level then loads on a server that has neither
   MapEditor nor any other bundle loader. `--gamemode-map` gives the modes a save is also served in (default:
-  the base's `gamemode_map.json`); `--shared-bundles` names bundles another mod loads with every level
-  (RMBundles), whose content no map then carries. `--content-load main` loads it with the level's main bundle
+  the base's `gamemode_map.json`); `--shared-bundles` lists bundles another mod loads globally
+  or on one level (`level=bundle`). `--content-load main` loads it with the level's main bundle
   instead of just ahead of the level loader's sub-world (the default).
 - **RealityMod servers:** pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from
-  the team's saves, and `--no-content`: RealityMod's own bundle loader already loads the RealityMod pack, and
-  RealityMod stops a server that runs a mod it does not allow. For production, the project file goes to
-  RMLevelLoaderGen's `in/map_saves` as a pull request instead; its CI builds the same thing.
+  the team's saves. Keep content generation enabled. The vu-devenv level workflow reads the target's
+  global and level-specific Game bundles and passes them to `--shared-bundles`. Leave that option unset for standalone maps.
+  In a joint vu-devenv session, open an imported project while the corresponding gameplay mode is
+  running. MapEditor resolves the layout from the level pack's mode aliases and saves the original
+  layout mode. For example, Oman on Advance and Secure uses the Conquest Large layout. Gameplay
+  bundles stay with their provider. Running the editor alone uses the standalone map bundle.
+  Use `--no-content` only when the server already supplies every asset the layout needs.
+  For production, submit the project file to RMLevelLoaderGen's `in/map_saves` as a pull request.
 - `tools/level.py roundtrip FILE` and `tools/level.py diff A B` check a file without a game.
 
 The whole pipeline, its guarantees and the engine limits behind them: `bake-pipeline.md`.

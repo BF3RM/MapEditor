@@ -60,19 +60,24 @@ def install(root, output, registry, key, keys, results):
     tmp.replace(dest)
 
 
-def prepare(root, game):
+def prepare(root, game, shared=(), target=None):
+    if shared and not target:
+        raise ValueError('A shared provider needs its own editor output directory')
+    target = Path(target) if target else root
     files = sources(root)
     cmd = build_refs.rime_command(level.content_rime())
     hashes = [(name, hashlib.sha256(data).hexdigest()) for name, data in files]
     revisions = [hashlib.sha256(Path(path).read_bytes()).hexdigest() for path in (__file__, content_mod.__file__)]
-    key = build_refs.stamp(NAME, cmd, game, [hashes, revisions])
-    dest = root / 'ext/Shared/ProjectContent.lua'
+    key = build_refs.stamp(NAME, cmd, game, [hashes, revisions, sorted(shared)])
+    dest = target / 'ext/Shared/ProjectContent.lua'
     if dest.exists() and dest.read_text().startswith('-- ' + key + '\n') and all(
-            (root / 'sb' / (content_mod.names(NAME)[0] + suffix)).exists() for suffix in ('.toc', '.sb')):
+            (target / 'sb' / (content_mod.names(NAME)[0] + suffix)).exists() for suffix in ('.toc', '.sb')):
         return
     saves = [(name, json.loads(data)) for name, data in files]
     with tempfile.TemporaryDirectory() as work:
         output = Path(work) / 'projects'
         print(f'Building local dependencies for {len(saves)} projects', flush=True)
-        keys, results = content_mod.build(saves, str(output), NAME, '1.0.0', level.content_rime(), game, load='main')
-        install(root, output, content_mod.registry(results), key, keys, results)
+        keys, results = content_mod.build(saves, str(output), NAME, '1.0.0', level.content_rime(), game, shared=shared, load='main')
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        (target / 'sb' / content_mod.names(NAME)[0]).parent.mkdir(parents=True, exist_ok=True)
+        install(target, output, content_mod.registry(results), key, keys, results)

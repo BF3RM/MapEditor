@@ -475,8 +475,8 @@ def main():
     p.add_argument('--game', help='Battlefield 3 install the placed content is built from (default: $BF3_GAME, '
                                   "then Steam's)")
     p.add_argument('--rime', help='Rime for the placed content (default: $RIME_CONTENT, else the pinned one)')
-    p.add_argument('--shared-bundles', help='comma list of bundles another mod loads with every level (RMBundles): '
-                                            'what they carry is left out of every map')
+    p.add_argument('--shared-bundles', help='comma list of guaranteed gameplay bundles (bundle or level=bundle): '
+                                            'omit their assets on the corresponding maps')
     p.add_argument('--gamemode-map', help="gamemode_map.json: the modes each save is served in (default: the base's)")
     p.add_argument('--content-load', choices=('sub-world', 'main'), default='sub-world',
                    help="the LoadBundles call the placed content joins: the level loader's sub-world's own, just "
@@ -499,7 +499,7 @@ def main():
     p.add_argument('--base', help="RMLevelLoaderGen checkout: every other map's save from there")
     p.add_argument('--name', help='the mod name (default <map>-<project>: a map is its own mod)')
     p.add_argument('--version')
-    p.add_argument('--no-content', action='store_true', help='as build --no-content (a RealityMod server)')
+    p.add_argument('--no-content', action='store_true', help='as build --no-content (layout only)')
     p.add_argument('--game')
     p.add_argument('--rime')
     p.add_argument('--shared-bundles', help='as build --shared-bundles')

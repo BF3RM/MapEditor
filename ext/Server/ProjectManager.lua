@@ -156,7 +156,13 @@ end
 -- without changing the stored project until the mapper saves it.
 function ProjectManager:SelectProjectHeader(p_Project)
 	local s_Header = p_Project.header
-	if s_Header.bundleManifest == nil then
+	-- A prepared project may need its own bundle on another host. Keep manual choices explicit.
+	local s_Manifest = s_Header.bundleManifest
+	local s_Providers = s_Manifest and s_Manifest.packBundles or {}
+	-- Older generated manifests named the local slice directly. A mapper's mounts always win.
+	local s_Legacy = #s_Providers == 1 and type(s_Providers[1]) == 'string'
+		and s_Providers[1]:match('^mapeditor/mapeditor_slice/') and not next(s_Manifest.mounts or {})
+	if not s_Manifest or s_Manifest.resolveProject or s_Legacy then
 		s_Header.bundleManifest = ContentPacks:InferManifest(s_Header, p_Project.data)
 	end
 	self.m_CurrentProjectHeader = s_Header
@@ -166,6 +172,7 @@ function ProjectManager:RegisterVars()
 	self.m_MapName = nil
 	self.m_GameMode = nil
 	self.m_LoadedBundles = {}
+	self.m_ProjectBundles = {}
 	self.m_GUID_To_Timestamps = {}
 end
 
@@ -201,11 +208,22 @@ end
 ---it used to collect every bundle since the server started).
 function ProjectManager:OnLevelDestroy()
 	self.m_LoadedBundles = {}
+	self.m_ProjectBundles = {}
 end
 
-function ProjectManager:OnLoadBundles(p_Bundles, p_Compartment)
-	for _, l_Bundle in pairs(p_Bundles) do
+-- Keep gameplay dependencies available for in-place checks without writing them to the save.
+function ProjectManager:OnLoadBundles(p_Bundles, p_Engine, p_Incoming)
+	local s_External = {}
+	for _, l_Name in ipairs(p_Incoming) do
+		if not p_Engine[l_Name:lower()] then
+			s_External[l_Name:lower()] = true
+		end
+	end
+	for _, l_Bundle in ipairs(p_Bundles) do
 		self.m_LoadedBundles[l_Bundle] = true
+		if not s_External[l_Bundle:lower()] then
+			self.m_ProjectBundles[l_Bundle] = true
+		end
 	end
 end
 
@@ -226,8 +244,8 @@ function ProjectManager:UpdateClientProjectHeader(p_Player)
 		self.m_CurrentProjectHeader = {
 			projectName = 'Untitled Project',
 			mapName = self.m_MapName,
-			gameModeName = self.m_GameMode,
-			requiredBundles = self.m_LoadedBundles
+			gameModeName = ContentPacks:LayoutMode(self.m_MapName, self.m_GameMode),
+			requiredBundles = self.m_ProjectBundles
 		}
 	end
 
@@ -725,7 +743,8 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 			return
 		end
 
-		s_Response = RCON:SendCommand('mapList.add', { s_MapName, s_GameModeName, '1' }) -- TODO: add proper map / gameplay support
+		local s_RuntimeMode = ContentPacks:RuntimeMode(s_MapName, s_GameModeName, self.m_GameMode)
+		s_Response = RCON:SendCommand('mapList.add', { s_MapName, s_RuntimeMode, '1' })
 		if s_Response[1] ~= 'OK' then
 			m_Logger:Error('Couldn\'t add map to maplist. ' .. s_Response[1])
 		end
@@ -749,7 +768,7 @@ function ProjectManager:CanLoadInPlace(p_Header, p_ProjectId)
 
 	if self.m_MapName == nil or p_Header.mapName == nil or
 		self.m_MapName:gsub(".*/", "") ~= p_Header.mapName:gsub(".*/", "") or
-		tostring(self.m_GameMode):gsub(".*/", "") ~= tostring(p_Header.gameModeName):gsub(".*/", "") then
+		tostring(ContentPacks:LayoutMode(self.m_MapName, self.m_GameMode)):gsub(".*/", "") ~= tostring(p_Header.gameModeName):gsub(".*/", "") then
 		return false, 'another map or mode'
 	end
 
@@ -812,7 +831,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	-- Missing bundles can leave valid RealityMod objects out of the live scene.
 	-- Preserve their full records on save, with any live replacement taking precedence.
 	local s_RequiredBundles = {}
-	for l_Name, l_Value in pairs(self.m_LoadedBundles) do
+	for l_Name, l_Value in pairs(self.m_ProjectBundles) do
 		s_RequiredBundles[l_Name] = l_Value
 	end
 	if next(ServerTransactionManager.m_ProjectSpawns) then
@@ -862,7 +881,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	self.m_CurrentProjectHeader = {
 		projectName = p_ProjectHeader.projectName,
 		mapName = self.m_MapName,
-		gameModeName = self.m_GameMode,
+		gameModeName = ContentPacks:LayoutMode(self.m_MapName, self.m_GameMode),
 		requiredBundles = s_RequiredBundles
 	}
 	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, s_RequiredBundles, s_GameObjectSaveDatas, SAVE_VERSION)

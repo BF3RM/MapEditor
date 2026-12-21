@@ -191,7 +191,12 @@ def plan(saves, mod_name, gamemode_map=None, shared=(), load='sub-world'):
     if load not in LOADS:
         raise SystemExit('error: --content-load is one of %s, not %s' % (', '.join(LOADS), load))
     _, mount = names(mod_name)
-    shared = [b.lower() if b.lower().startswith('win32/') else 'win32/' + b.lower() for b in shared]
+    providers = {}
+    for item in shared:
+        scope, _, name = item.lower().rpartition('=')
+        if not name or (scope and not re.fullmatch(r'[a-z0-9_]+', scope)):
+            raise ValueError('invalid shared bundle: ' + item)
+        providers.setdefault(scope, []).append(name if name.startswith('win32/') else 'win32/' + name)
     bundles, claimed = [], {}
     for path, save in saves:
         header = save['header']
@@ -210,8 +215,9 @@ def plan(saves, mod_name, gamemode_map=None, shared=(), load='sub-world'):
         # game-mode bundles; the modes gamemode_map.json adds get a second bundle, built against the main bundle
         # and nested in the level itself.
         main = level_bundle(header)
-        base = list(GLOBAL_BUNDLES) + shared + [main]
         level = keys[0].split('/')[0]
+        base = list(GLOBAL_BUNDLES) + providers.get('', []) + providers.get(level.lower(), []) + [main]
+        base = list(dict.fromkeys(d for d in base if d != main)) + [main]
         modes = mode_bundles(header) if load == 'sub-world' else []
         common = {'roots': roots(save), 'scales': scales(save), 'variations': variations(save),
                   'save': os.path.basename(path), 'load': load,
@@ -698,6 +704,21 @@ def level_duplicates(b, dups):
     return matches
 
 
+def confirmed_forks(bundle, part, log_path):
+    # Parent selection after the probe can supply a blueprint from the level itself.
+    # Account for every request. The final SB duplicate check still rejects any carried original.
+    matches = list(FORKGUID.finditer(part))
+    carried = {m[3].lower() for m in matches}
+    omitted = {name.lower() for name in re.findall(r'^FORK (.+): not carried; nothing to fork$', part, re.M)}
+    requested = {name.lower() for name, _, _ in bundle.get('forks', ())}
+    missing = requested - carried - omitted
+    if missing:
+        raise SystemExit('error: %s: unconfirmed blueprint forks: %s (log %s)'
+                         % (bundle['bundle'], ', '.join(sorted(missing)), log_path))
+    bundle['forks'] = [entry for entry in bundle.get('forks', ()) if entry[0].lower() in carried]
+    return {m[1].lower(): m[2].lower() for m in matches}
+
+
 def forks(bundles, rime, game, sb, work):
     """The blueprints each bundle carries that a bundle of the level loads too (b['forks'], [(partition, type, level
     bundles)]), which the build carries as forks: fresh guids and a new name, every reference the bundle makes to
@@ -842,10 +863,7 @@ def closures(bundles, rime, game, sb_name, log_path=None):
         if lost:
             raise SystemExit('error: %s: placed variation(s) the build did not bind, which the client would draw with '
                              'no variation set: %s (log %s)' % (b['bundle'], ', '.join(lost), log_path))
-        r['forked'] = {m.group(1).lower(): m.group(2).lower() for m in FORKGUID.finditer(part)}
-        if b.get('forks') and not r['forked']:
-            raise SystemExit('error: %s: Rime forked none of the %d blueprint(s) the level loads too (log %s)'
-                             % (b['bundle'], len(b['forks']), log_path))
+        r['forked'] = confirmed_forks(b, part, log_path)
         if b['slice_shaders'] and r['slice'][0] != len(b['slice_shaders']):
             raise SystemExit('error: %s: the shader slice has %d of %d shaders (log %s)'
                              % (b['bundle'], r['slice'][0], len(b['slice_shaders']), log_path))
