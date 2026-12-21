@@ -1,5 +1,5 @@
 return {
-	terrainAssetName = 'Levels/MP_012/Terrain/MP_012', 
+	terrainAssetName = 'Levels/MP_012/Terrain/MP_012',
 	superBundles = {
 	},
 	bundles = {
