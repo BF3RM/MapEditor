@@ -18,17 +18,40 @@ and each step is one command.
 | import | `tools/level.py import FILE [--db PATH] [--replace]`, or in game Project Settings > Import with the file's text | both store every table the editor reads; the in-game Import now keeps `ebx` and `blueprintLayer` too |
 | check | `tools/level.py roundtrip FILE`, `tools/level.py diff A B` | import + export through a scratch database must give the same project; `diff` compares two files by object guid, partition and stroke |
 | build | `tools/level.py build FILE --base <RMLevelLoaderGen> [-o mods/rm-levelloader]` | LevelLoaderGen, the generator CI uses, with Rime built from the commit it pins; the file replaces that map's save in the base, every other level comes from the base. Prints the drop report: anything the save holds that the build cannot express fails the build |
-| install | `tools/level.py install mods/rm-levelloader <Server>/Admin/Mods` | merges into an installed loader, keeps the other levels and a correct `mod.json`; also installs the content mod below when the build made one |
+| install | `tools/level.py install mods/rm-levelloader <Server>/Admin/Mods` | merges into an installed loader, keeps the other levels and a correct `mod.json`. A mod with its content folded in replaces the installed copy instead, and refuses when that copy carries other levels |
 
-**Extra content.** A project that chose content in the Bundle Manager (a content pack, mounts) carries it as
-`header.bundleManifest`. `build` then also writes `mods/rm-levelloader-content` (`tools/content_mod.py`):
-MapEditor's content-pack runtime, the packs the levels use, their terrain-free clones of other levels' bundles
-(`tools/content_packs/build_refs.py`, built from the local game with the build's Rime: `--game`/`$BF3_GAME`), and a
-table of which level and game mode loads what (each save's own mode and every mode `gamemode_map.json` serves
-it in). Add it to `ModList.txt` next to the loader; the built levels then load their content with neither
-MapEditor nor another bundle loader installed. Two saves that load different content for the same level and
-mode fail the build. `level-e2e --realitymod none --base none --project FILE` checks it in game on a vanilla
-server.
+**Placed content.** A project places blueprints of other levels (the Bundle Manager's packs and mounts make them
+placeable while editing). The level loader references each placed blueprint by its partition, so whatever the
+level does not load itself must come along. `build` folds exactly that into the mod it writes, so a built map is
+one mod (`content_mod.fold`; `--separate-content` keeps it as a second mod `mods/rm-levelloader-content`). What it
+is (`tools/content_mod.py`): per save, a bundle built with Rime as a partition closure. The roots are the
+partition of every placed blueprint and every partition an EBX override references. Every sub-world (each
+game-mode bundle, and the level loader's `CustomLevels/<level>/<mode>` that places the save's objects) loads into a
+compartment of its own under the compartment of whatever references it, and a partition resolves references only
+up its own compartment's parent chain. In the save's own mode the level loader nests the custom level under one of
+the mode's game-mode sub-worlds (LevelLoaderGen `in/subworld_parents.json`, written by `build`): of those a chain of
+sub-world references from the LevelData reaches in that mode (game-mode sub-worlds nest: XP5_002's LevelData
+references Conquest, which references CQL; `build` reads the chain from the game's own data), the one whose chain
+holds most of the placed roots a probe built against the main bundle had to copy. That bundle's closure is built
+against every sub-world on the chain as well as the main bundle (`add_dependency_bundle`, with the game's always-loaded bundles and
+`--shared-bundles`); a mode `gamemode_map.json` adds gets a second bundle, against the main bundle alone, nested in
+the level. Sibling game-mode bundles stay invisible to the custom level. What a placed object needs from a sibling the closure carries itself. Terrains are left out (`exclude_terrain`); Rime writes each root's
+partitions dependencies first. Each bundle gets its own shader slice ahead of its roots (the shaders it draws that
+the level's own shader databases lack, from `shader_coverage` over a probe build; a shader no database holds fails
+the build; never a whole foreign database, which would override the level's own) and its own mesh variation
+database over the roots it adds, after them. The superbundle is cas: what the game's `cas.cat` holds is a sha1
+reference into the player's install, the rest (expansion content that lives only inside its level superbundle) is
+embedded, so it is built on the machine that uses it (`--game`/`$BF3_GAME`) with a pinned Rime (`RIME_CONTENT` in
+`tools/level.py`). `check_built_textures` gates the build (nothing the renderer would refuse, no chunk unlike the
+game's, no mesh LOD and no slice texture missing) and lists every partition a closure carries that the level's own
+bundles carry too; `build` names the breakable/destruction ones, since a breakable loaded twice has killed the
+server. A table maps each level and mode to its bundle, and a LoadBundles hook adds it in the level loader's
+sub-world call, just ahead of the sub-world, in the compartment only that sub-world reads (`--content-load main`:
+in the main bundle's call, right after it). The hook logs every LoadBundles call of the level as
+`[Content] LoadBundles c=<compartment>: <bundles>`. `build` prints per bundle the roots added, already the level's
+and unresolved, the bytes inline and referenced, the slice and the database. The content packs and their clones
+are the editor's and are not shipped. Two saves loaded as the same level and mode fail the build.
+`level-e2e --realitymod none --base none --project FILE` checks it in game on a vanilla server.
 
 **For production** the same file goes to RMLevelLoaderGen instead: put it in `in/map_saves/` (replacing
 that map's save), open a pull request, and the repository's CI builds `rm-levelloader` on Linux with the

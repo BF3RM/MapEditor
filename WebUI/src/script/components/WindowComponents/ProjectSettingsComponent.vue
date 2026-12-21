@@ -179,9 +179,10 @@ export default defineComponent({
 			const manifest = save.bundleManifest || {};
 			const content =
 				(manifest.packs && manifest.packs.length) || (manifest.mounts && manifest.mounts.length)
-					? '# its Bundle Manager content becomes rm-levelloader-content, installed and enabled with the loader\n'
+					? '# its Bundle Manager content is built into the same mod\n'
 					: '';
 			return (
+				'# one mod for this map (<map>-<project>), installed and enabled in ModList.txt:\n' +
 				'tools/level.py ship --id ' + save.id + ' --server <Server>\n' +
 				content +
 				'# or step by step:\n' +

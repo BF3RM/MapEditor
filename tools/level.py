@@ -8,7 +8,7 @@
     tools/level.py build   <FILE|DIR>... [--base RMLevelLoaderGen] [-o OUT] [--no-content]
                                                                   files -> the rm-levelloader mod, with the generator
                                                                   CI uses (Rime from pinned source, drop report), and
-                                                                  OUT-content: the levels' Bundle Manager content
+                                                                  in it what the saves place from other levels
     tools/level.py install <MOD> <Server/Admin/Mods>              merge into a server, mod.json kept right
     tools/level.py ship    <project>|--id N --server <Server>     all of the above in one: export, build, install,
                                                                   and enable both mods in ModList.txt
@@ -18,11 +18,12 @@ in/map_saves (replacing that map's save), open a pull request, and CI there buil
 generator and attaches it to the run as an artifact a tester installs with `install`. See
 docs/bake-pipeline.md, "The pipeline in one page".
 
-Settings (environment): BF3_GAME (the game the content packs' clones are built from), LEVELLOADERGEN (a LevelLoaderGen checkout; default: one cloned into
+Settings (environment): BF3_GAME (the game the placed content is built from), LEVELLOADERGEN (a LevelLoaderGen checkout; default: one cloned into
 ~/.cache/mapeditor at LEVELLOADERGEN_REF, default the commit builds were verified with), MAPEDITOR_DB (default for --db).
 """
 import argparse
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -41,10 +42,61 @@ def run(argv, **kw):
         sys.exit(rc)
 
 
-# The LevelLoaderGen commit this MapEditor's builds were verified in-engine with (level-e2e: MP_001 + the RealityMod
-# pack, and RealityMod's XP3_Desert, with neither MapEditor nor another bundle loader on the server). It pins the
-# Rime that builds the content packs' hybrid clones. LEVELLOADERGEN_REF=master builds with the generator's latest.
-LLG_VERIFIED = 'c2a735a069f19b5ba3abf8c7a771c32a0952f43b'
+# The LevelLoaderGen commit MapEditor builds with: feature/rime-integration (verified in-engine at c2a735a with
+# level-e2e: MP_001 + the RealityMod pack, and RealityMod's XP3_Desert, with neither MapEditor nor another bundle
+# loader on the server) plus in/subworld_parents.json, which nests a custom level under the game-mode sub-world its
+# placed content was built against (tools/content_mod.py). It pins the Rime that builds the content packs' clones. LEVELLOADERGEN_REF=master builds with the generator's latest.
+LLG_VERIFIED = '8ae20ae7c7f2723f3dabed33899cde0a3b843c60'
+
+
+# The Rime that builds what a map places from other levels (tools/content_mod.py): partition closures rooted at
+# placed partition guids, terrains left out, dependencies first, with a per-bundle content report. The level
+# generator keeps its own pinned Rime. RIME_CONTENT=<RimeREPL.dll|folder> (or --rime) uses another build.
+RIME_REPO = 'https://github.com/ModdersLink/Rime.git'
+RIME_CONTENT = '658db88f2305134d8a2142b5cf2238d9d8d62ede'
+
+
+def cache_lock(name):
+    """An exclusive lock on a checkout in the cache: builds run side by side share it, and two git fetches into one
+    repository fail on its shallow.lock (a build that lost the race exited 128)."""
+    import fcntl
+    base = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor')
+    os.makedirs(base, exist_ok=True)
+    f = open(os.path.join(base, name + '.lock'), 'w')
+    fcntl.flock(f, fcntl.LOCK_EX)
+    return f
+
+
+def content_rime():
+    """A RimeREPL for the content: $RIME_CONTENT, else Rime at RIME_CONTENT built in the cache."""
+    if os.environ.get('RIME_CONTENT'):
+        return os.environ['RIME_CONTENT']
+    with cache_lock('Rime-content'):
+        return _content_rime()
+
+
+def _content_rime():
+    src = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor', 'Rime-content')
+    dll = os.path.join(src, 'bin', 'Release', 'RimeREPL.dll')
+    head = subprocess.run(['git', '-C', src, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip() \
+        if os.path.isdir(os.path.join(src, '.git')) else ''
+    if head == RIME_CONTENT and os.path.isfile(dll):
+        return dll
+    if not os.path.isdir(os.path.join(src, '.git')):
+        run(['git', 'init', '-q', src])
+        run(['git', '-C', src, 'remote', 'add', 'origin', RIME_REPO])
+    run(['git', '-C', src, 'fetch', '-q', '--depth', '1', 'origin', RIME_CONTENT])
+    run(['git', '-C', src, 'checkout', '-q', '--detach', RIME_CONTENT])
+    dotnet = os.environ.get('DOTNET') or shutil.which('dotnet') or os.path.expanduser('~/.dotnet/dotnet')
+    run([dotnet, 'build', os.path.join(src, 'Utils', 'RimeREPL', 'RimeREPL.csproj'), '-c', 'Release', '-nologo', '-v', 'q'])
+    return dll
+
+
+def default_game():
+    for p in (os.environ.get('BF3_GAME'), os.path.expanduser('~/.local/share/Steam/steamapps/common/Battlefield 3')):
+        if p and os.path.isfile(os.path.join(p, 'Data', 'cas.cat')):
+            return p
+    return None
 
 
 def default_db():
@@ -60,10 +112,11 @@ def generator():
         return os.path.abspath(path)
     ref = os.environ.get('LEVELLOADERGEN_REF', LLG_VERIFIED)
     path = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor', 'LevelLoaderGen')
-    if not os.path.isdir(os.path.join(path, '.git')):
-        run(['git', 'clone', '-q', LLG_REPO, path])
-    run(['git', '-C', path, 'fetch', '-q', 'origin', ref])
-    run(['git', '-C', path, 'checkout', '-q', '--detach', 'FETCH_HEAD'])
+    with cache_lock('LevelLoaderGen'):
+        if not os.path.isdir(os.path.join(path, '.git')):
+            run(['git', 'clone', '-q', LLG_REPO, path])
+        run(['git', '-C', path, 'fetch', '-q', 'origin', ref])
+        run(['git', '-C', path, 'checkout', '-q', '--detach', 'FETCH_HEAD'])
     return path
 
 
@@ -87,6 +140,7 @@ def cmd_export(a):
         header = json.loads(listing.stdout)['header']
         out = '%s_%s.json' % (header['mapName'], header['projectName'])
     run(argv + ['--out', out])
+    return out
 
 
 def cmd_import(a):
@@ -111,8 +165,12 @@ def cmd_build(a):
             for name in sorted(os.listdir(os.path.join(base_in, 'map_saves'))):
                 if name.endswith('.json'):
                     shutil.copy(os.path.join(base_in, 'map_saves', name), saves)
-            if os.path.isfile(os.path.join(base_in, 'gamemode_map.json')):
-                shutil.copy(os.path.join(base_in, 'gamemode_map.json'), os.path.join(work, 'in'))
+            for extra in ('gamemode_map.json', 'subworld_parents.json'):
+                if os.path.isfile(os.path.join(base_in, extra)):
+                    shutil.copy(os.path.join(base_in, extra), os.path.join(work, 'in'))
+        if a.gamemode_map:
+            # the modes LevelLoaderGen serves each save in, and so the modes its content must load in
+            shutil.copy(a.gamemode_map, os.path.join(work, 'in', 'gamemode_map.json'))
         files = []
         for p in a.saves:
             files += sorted(os.path.join(p, n) for n in os.listdir(p) if n.endswith('.json')) if os.path.isdir(p) else [p]
@@ -134,6 +192,49 @@ def cmd_build(a):
             nv = os.path.join(a.base or '', 'next-version.py')
             version = subprocess.run([sys.executable, nv], cwd=a.base, capture_output=True, text=True,
                                      check=True).stdout.strip() if a.base and os.path.isfile(nv) else '0.0.1'
+        # What the saves place from other levels, built from this machine's game into the mod: one Rime partition
+        # closure bundle per save (tools/content_mod.py), so the built levels load with neither MapEditor nor
+        # another bundle loader installed.
+        import content_mod
+        all_saves = [] if a.no_content else [(n, load(os.path.join(saves, n))) for n in sorted(os.listdir(saves))]
+        content = content_out(out)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        gm_path = os.path.join(work, 'in', 'gamemode_map.json')
+        gamemode_map = load(gm_path) if os.path.isfile(gm_path) else None
+        levels = []
+        if all_saves:
+            game = a.game or default_game()
+            if not game:
+                raise SystemExit('error: the placed content is built from the game: --game (the Battlefield 3 '
+                                 'install, or $BF3_GAME); --no-content to build the layout alone')
+            levels, results = content_mod.build(all_saves, content, os.path.basename(content), version,
+                                                a.rime or content_rime(), game, gamemode_map,
+                                                a.shared_bundles.split(',') if a.shared_bundles else (),
+                                                log_path=out + '-content.log', load=a.content_load)
+            for line in content_mod.summary(results):
+                print(line)
+            # the placements of a blueprint the closure carries as a fork (content_mod.forks) load the fork
+            for name, n in sorted(content_mod.repoint(results, saves).items()):
+                print('%s: %d placement(s) repointed at forked blueprints' % (name, n))
+            # The level loader nests each custom level under the game-mode sub-world its closure was built
+            # against (LevelLoaderGen in/subworld_parents.json), so the closure need not copy that bundle. Every
+            # save's closure was just built, so this replaces whatever the base said.
+            # The registry entries what each custom level carries needs (content_mod.carried_registry): the level
+            # loader lists them in the custom level's RegistryContainer, which clients resolve carried networked entities by.
+            registry_path = os.path.join(work, 'in', 'content_registry.json')
+            carried = content_mod.registry(results)
+            if carried:
+                with open(registry_path, 'w', encoding='utf-8') as f:
+                    json.dump(carried, f, indent=1, sort_keys=True)
+            elif os.path.exists(registry_path):
+                os.remove(registry_path)
+            parents_path = os.path.join(work, 'in', 'subworld_parents.json')
+            nested = content_mod.parents(results)
+            if nested:
+                with open(parents_path, 'w', encoding='utf-8') as f:
+                    json.dump(nested, f, indent=1, sort_keys=True)
+            elif os.path.exists(parents_path):
+                os.remove(parents_path)
         run([sys.executable, os.path.join(llg, 'generate.py'), '-i', 'in', '-o', os.path.join(work, 'mods'),
              '--rimepath', rime, a.name, version], cwd=work)
         run([sys.executable, os.path.join(llg, 'report.py'), '-i', 'in', '-m', os.path.join('mods', a.name),
@@ -144,33 +245,14 @@ def cmd_build(a):
         print('built %s (%d level save(s)); install: tools/level.py install %s <Server>/Admin/Mods'
               % (out, len(os.listdir(saves)), out))
 
-        # The content the projects chose in the Bundle Manager, as a second mod next to the loader, so the
-        # built levels load with neither MapEditor nor another bundle loader installed (tools/content_mod.py).
-        import content_mod
-        all_saves = [(n, load(os.path.join(saves, n))) for n in sorted(os.listdir(saves))]
-        content = content_out(out)
-        if a.no_content:
-            all_saves = []
-        gm_path = os.path.join(work, 'in', 'gamemode_map.json')
-        gamemode_map = load(gm_path) if os.path.isfile(gm_path) else None
-        # Each pack's terrain-free clones of other levels' bundles, built from this machine's game with the
-        # build's Rime (tools/content_packs/build_refs.py; skipped when current). The content mod ships them.
-        packs = sorted({p for m in content_mod.manifests(all_saves, gamemode_map).values() for p in m['packs']})
-        if packs:
-            sys.path.insert(0, os.path.join(HERE, 'content_packs'))
-            import build_refs
-            game = a.game or build_refs.default_game()
-            if not game:
-                raise SystemExit('error: the %s pack(s) need --game (the Battlefield 3 install, or $BF3_GAME)'
-                                 % ', '.join(packs))
-            for pack in packs:
-                build_refs.build(pack, a.rime or rime, game)
-        levels = content_mod.build(all_saves, content, os.path.basename(content), version, gamemode_map)
-        if levels:
-            print('built %s: content for %s (installed with the loader; add %s to ModList.txt)'
+        if levels and a.separate_content:
+            print('built %s: what %s place from other levels (installed with the loader; add %s to ModList.txt)'
                   % (content, ', '.join(levels), os.path.basename(content)))
-            print('  on a RealityMod server its own bundle loader already loads the RealityMod pack, and RealityMod stops '
-                  'a server running a mod it does not allow: build with --no-content for one')
+        elif levels:
+            # one mod per build: the level loader carries its levels' content itself
+            content_mod.fold(content, out)
+            shutil.rmtree(content)
+            print('folded the content for %s into %s: one mod, nothing else to install' % (', '.join(levels), out))
         elif os.path.exists(content):
             shutil.rmtree(content)
     finally:
@@ -183,7 +265,28 @@ def content_out(mod):
     return os.path.join(os.path.dirname(mod), os.path.basename(mod) + '-content')
 
 
+def levels_in(mod):
+    """The levels a level loader mod carries: its ext/Shared/Levels/<level> folders."""
+    d = os.path.join(mod, 'ext', 'Shared', 'Levels')
+    return sorted(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n))) if os.path.isdir(d) else []
+
+
 def cmd_install(a):
+    if os.path.isfile(os.path.join(a.mod, 'ext', 'Shared', 'Content', 'Init.lua')):
+        # A mod with its content folded in is one map's (or one build's) mod: it REPLACES an installed copy.
+        # Merging it into a loader holding other levels would overwrite their content table, so that refuses.
+        with open(os.path.join(a.mod, 'mod.json'), encoding='utf-8') as f:
+            name = json.load(f)['Name']
+        target = os.path.join(a.mods, name)
+        others = sorted(set(levels_in(target)) - set(levels_in(a.mod))) if os.path.isdir(target) else []
+        if others:
+            sys.exit('error: %s also carries %s; build this map under its own name (--name), or build every '
+                     'level together' % (target, ', '.join(others)))
+        if os.path.isdir(target):
+            shutil.rmtree(target)
+        shutil.copytree(a.mod, target)
+        print('installed %s (%s)' % (target, ', '.join(levels_in(a.mod))))
+        return
     run([sys.executable, os.path.join(generator(), 'install.py'), a.mod, a.mods])
     content = content_out(a.mod)
     if os.path.isdir(content):
@@ -205,6 +308,11 @@ def enable(modlist, names):
 
 def cmd_ship(a):
     """export + build + install + enable: a MapEditor save to a level the server runs, in one command."""
+    # every path the user gave is resolved before the export changes into the work folder
+    a.server = os.path.abspath(a.server)
+    for k in ('db', 'base', 'gamemode_map', 'rime', 'game'):
+        if getattr(a, k, None):
+            setattr(a, k, os.path.abspath(getattr(a, k)))
     admin = os.path.join(a.server, 'Admin') if os.path.isdir(os.path.join(a.server, 'Admin')) else a.server
     mods = os.path.join(admin, 'Mods')
     if not os.path.isdir(mods):
@@ -218,14 +326,19 @@ def cmd_ship(a):
     cwd = os.getcwd()
     os.chdir(work)   # the export names its file <map>_<project>.json here
     try:
-        before = set(os.listdir(work))
-        cmd_export(a)
-        made = sorted(set(os.listdir(work)) - before) or sorted(n for n in os.listdir(work) if n.endswith('.json'))
+        # the file this export wrote, not the newest in the folder: shipping another project into the same
+        # work folder must not pick up a file an earlier ship left there
+        save = os.path.join(work, cmd_export(a))
     finally:
         os.chdir(cwd)
-    save = os.path.join(work, [n for n in made if n.endswith('.json')][-1])
+    if a.name is None:
+        # a map is its own mod, named after it: <map>-<project>
+        header = load(save)['header']
+        a.name = re.sub(r'[^a-z0-9]+', '-', ('%s-%s' % (header['mapName'], header['projectName'])).lower()).strip('-')
     b = argparse.Namespace(saves=[save], base=a.base, out=os.path.join(work, 'mods', a.name), name=a.name,
-                           version=a.version, no_content=a.no_content, game=a.game, rime=a.rime)
+                           version=a.version, no_content=a.no_content, game=a.game, rime=a.rime,
+                           shared_bundles=a.shared_bundles, gamemode_map=a.gamemode_map, separate_content=False,
+                           content_load=a.content_load)
     cmd_build(b)
     cmd_install(argparse.Namespace(mod=b.out, mods=mods))
     names = [a.name] + ([os.path.basename(content_out(b.out))] if os.path.isdir(content_out(b.out)) else [])
@@ -347,10 +460,19 @@ def main():
     p.add_argument('--name', default='rm-levelloader')
     p.add_argument('--version', help="default: the base's next-version.py (the patch after its latest release)")
     p.add_argument('--no-content', action='store_true',
-                   help="no <out>-content mod for the projects' Bundle Manager content (a server that loads it another way)")
-    p.add_argument('--game', help="Battlefield 3 install the content packs' clones are built from (default: $BF3_GAME, "
+                   help='build the layout alone, without what the saves place from other levels (a server that '
+                        'loads that another way)')
+    p.add_argument('--game', help='Battlefield 3 install the placed content is built from (default: $BF3_GAME, '
                                   "then Steam's)")
-    p.add_argument('--rime', help="Rime for those clones (default: the generator's)")
+    p.add_argument('--rime', help='Rime for the placed content (default: $RIME_CONTENT, else the pinned one)')
+    p.add_argument('--shared-bundles', help='comma list of bundles another mod loads with every level (RMBundles): '
+                                            'what they carry is left out of every map')
+    p.add_argument('--gamemode-map', help="gamemode_map.json: the modes each save is served in (default: the base's)")
+    p.add_argument('--content-load', choices=('sub-world', 'main'), default='sub-world',
+                   help="the LoadBundles call the placed content joins: the level loader's sub-world's own, just "
+                        "ahead of it (default), or the level's main bundle's, right after it")
+    p.add_argument('--separate-content', action='store_true',
+                   help='write the content as a second mod <out>-content instead of folding it into <out>')
     p.set_defaults(fn=cmd_build)
 
     p = sub.add_parser('install', help='merge a built mod into <Server>/Admin/Mods')
@@ -365,11 +487,14 @@ def main():
     p.add_argument('--db', help='default: <Server>/Admin/Mods/MapEditor/mod.db')
     p.add_argument('--work', default='build', help='where the project file and built mods are kept (default ./build)')
     p.add_argument('--base', help="RMLevelLoaderGen checkout: every other map's save from there")
-    p.add_argument('--name', default='rm-levelloader')
+    p.add_argument('--name', help='the mod name (default <map>-<project>: a map is its own mod)')
     p.add_argument('--version')
     p.add_argument('--no-content', action='store_true', help='as build --no-content (a RealityMod server)')
     p.add_argument('--game')
     p.add_argument('--rime')
+    p.add_argument('--shared-bundles', help='as build --shared-bundles')
+    p.add_argument('--gamemode-map', help='as build --gamemode-map')
+    p.add_argument('--content-load', choices=('sub-world', 'main'), default='sub-world', help='as build --content-load')
     p.set_defaults(fn=cmd_ship)
 
     p = sub.add_parser('diff', help='are two project files the same project')

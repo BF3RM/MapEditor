@@ -9,11 +9,10 @@ entry or command that does it. Deeper documents are linked where a step has more
 - `vumm install mapeditor@preview` in the server's `Admin` folder, or unpack a release zip into
   `Admin/Mods/MapEditor` and add `mapeditor` to `ModList.txt`.
 - In `Admin/Startup.txt`: `vu.DisablePreRound true`. With a pre-round the round restarts on join.
-- With vu-devenv, `./dev docker up` prepares the content packs before staging. For a standalone
-  server run `python3 tools/content_packs/prepare_editor.py` from the source checkout before installing
-  the mod. Set `BF3_GAME` to your BF3 folder if Steam is elsewhere. The script uses the level
-  generator's Rime build or `RIME_REPL` if supplied. Keep the generated files under `sb/Win32/mapeditor`
-  local to your installation. A second run reuses the cached references.
+- For the RealityMod content pack (section 3): build its terrain-free clones of other levels' bundles from your
+  own game once, in the MapEditor folder: `tools/content_packs/build_refs.py --rime <RimeREPL.dll> --game
+  "<Battlefield 3 folder>"`. They are partly game content, so no release ships them. The editor loads them;
+  a built map does not (section 6).
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
 
 ## 2. Edit
@@ -47,14 +46,6 @@ File > **Import RealityMod Levels** downloads RealityMod's 21 level saves and st
 `RealityMod <map>` with the RealityMod pack chosen. File > **Project Settings**, pick one, **Load**: the level
 loads with the content it needs, nothing else to install. Edit, then save under your own name (File > Save as).
 
-When importing an older JSON file or opening a project without a bundle manifest, the editor
-checks the required bundles and the source levels of custom blueprints against each installed
-pack's common bundle list. An explicit manifest takes precedence, including an empty selection.
-Use **File > Bundle Manager** to change which packs load.
-
-If the Console reports missing assets, the editor keeps the unavailable custom objects when
-you save. Loading extra bundles prevents live terrain edits on affected VU versions.
-
 ## 5. Save and export
 
 - File > **Save** (Ctrl+S) stores the project in the server's `mod.db`. File > **Save as** starts a new one.
@@ -73,8 +64,10 @@ one command, the one the Export panel shows filled in:
 tools/level.py ship --id <id> --server <Server>
 ```
 
-It exports the save to `build/<map>_<project>.json`, builds it, installs the mods into `<Server>/Admin/Mods` and adds
-them to `ModList.txt`. Restart the server. The same, step by step:
+A map is its own mod. `ship` exports the save to `build/<map>_<project>.json`, builds it into one mod named
+`<map>-<project>` (the layout and any content it chose in the Bundle Manager, nothing else to install), installs
+it into `<Server>/Admin/Mods` and adds it to `ModList.txt`. Run it again after the next save: it replaces the mod.
+Restart the server. The same, step by step:
 
 ```
 tools/level.py export --id <id> --db <Server>/Admin/Mods/MapEditor/mod.db -o MP_001_MyLevel.json
@@ -84,10 +77,18 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
 
 - `build` (LevelLoaderGen at the commit the builds were verified with; `LEVELLOADERGEN_REF` overrides) bakes the project into the level loader mod (`rm-levelloader`) with LevelLoaderGen, and prints a
   drop report: anything it could not bake fails the build instead of going missing.
-- When the project chose Bundle Manager content, `build` also writes `mods/rm-levelloader-content`, and
-  `install` installs it. Add both to `ModList.txt`. A content pack's clones are built from the game on this
-  machine (`--game`, default `$BF3_GAME` or Steam's Battlefield 3) with the generator's Rime. The level then loads with its content on a server that
-  has neither MapEditor nor any other bundle loader.
+- What the project places from other levels (whatever the Bundle Manager loaded while you edited) goes into the
+  same mod, and only that: per save, a bundle holding the placed partitions the level does not carry where its
+  custom level loads (the main bundle, and in the save's own mode the game-mode bundle the custom level is nested
+  under), with everything they reference, its own shader slice and mesh variation database, terrains left out (`--separate-content` writes it as a second mod
+  `<out>-content` instead). It is built from the game on this machine (`--game`, default `$BF3_GAME` or Steam's
+  Battlefield 3) with a pinned Rime (`--rime` or `$RIME_CONTENT` for another). What the game's catalog holds is a
+  reference into the player's own install; the expansions' content is copied in. `build` prints per bundle what
+  it carries and every placed blueprint it could not find. The level then loads on a server that has neither
+  MapEditor nor any other bundle loader. `--gamemode-map` gives the modes a save is also served in (default:
+  the base's `gamemode_map.json`); `--shared-bundles` names bundles another mod loads with every level
+  (RMBundles), whose content no map then carries. `--content-load main` loads it with the level's main bundle
+  instead of just ahead of the level loader's sub-world (the default).
 - **RealityMod servers:** pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from
   the team's saves, and `--no-content`: RealityMod's own bundle loader already loads the RealityMod pack, and
   RealityMod stops a server that runs a mod it does not allow. For production, the project file goes to
@@ -104,4 +105,4 @@ The whole pipeline, its guarantees and the engine limits behind them: `bake-pipe
 | terrain painting is off | the toolbar's text says why: extra content loaded (VU#945), or a level reload that kept its resources (load the project again) |
 | a client shows "loaded different content" in the Bundle Manager | it joined with an older manifest: rejoin |
 | the round restarts on join and the editor breaks | `vu.DisablePreRound true` is missing |
-| a built level loads without its extra content | `rm-levelloader-content` is not in `ModList.txt` (`ship` adds it) |
+| a built level loads without its extra content | the map's mod is not in `ModList.txt` (`ship` adds it) |
