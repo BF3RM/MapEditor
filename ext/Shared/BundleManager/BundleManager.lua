@@ -87,6 +87,20 @@ end
 function BundleManager:Normalize(p_Manifest)
 	p_Manifest = type(p_Manifest) == "table" and p_Manifest or {}
 	local s_Out = { packs = {}, mounts = {} }
+	-- Inferred projects load only providers of their dependencies. A manually
+	-- selected pack without a list still exposes the entire editing library.
+	if type(p_Manifest.packBundles) == 'table' then
+		local names = {}
+		for _, name in ipairs(p_Manifest.packBundles) do
+			if type(name) == 'string' and name:match('^levels/[%w_]+/[%w_]+$') then
+				table.insert(names, name)
+			end
+		end
+		if #names > 0 then
+			table.sort(names)
+			s_Out.packBundles = names
+		end
+	end
 	local s_SeenPacks, s_SeenBundles = {}, {}
 
 	for _, l_Pack in ipairs(type(p_Manifest.packs) == "table" and p_Manifest.packs or {}) do
@@ -144,7 +158,8 @@ function BundleManager:Encode(p_Manifest)
 		table.insert(s_Mounts, l_Mount.superBundle .. ":" .. table.concat(l_Mount.bundles, ","))
 	end
 
-	return "packs=" .. table.concat(p_Manifest.packs, ",") .. ";mounts=" .. table.concat(s_Mounts, "|")
+	local scope = p_Manifest.packBundles and ";providers=" .. table.concat(p_Manifest.packBundles, ",") or ""
+	return "packs=" .. table.concat(p_Manifest.packs, ",") .. ";mounts=" .. table.concat(s_Mounts, "|") .. scope
 end
 
 function BundleManager:IsEmpty(p_Manifest)
@@ -236,7 +251,7 @@ function BundleManager:OnGameBundles(p_Bundles, p_Substituted)
 		end
 	end
 
-	local s_Applied = { packs = {}, mounts = {} }
+	local s_Applied = { packs = {}, mounts = {}, packBundles = s_Requested.packBundles }
 
 	for _, l_Pack in ipairs(s_Requested.packs) do
 		table.insert(s_Applied.packs, l_Pack)
@@ -266,6 +281,10 @@ function BundleManager:OnGameBundles(p_Bundles, p_Substituted)
 end
 
 ---The packs this level loads (ContentPacks).
+function BundleManager:ActivePackBundles()
+	return (self.m_Requested or self.m_Manifest).packBundles
+end
+
 function BundleManager:ActivePacks()
 	return (self.m_Requested or self.m_Manifest).packs
 end

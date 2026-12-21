@@ -32,7 +32,9 @@ entry or command that does it. Deeper documents are linked where a step has more
 
 For older projects without a bundle manifest, MapEditor checks recorded bundle names and looks up placed
 blueprints in the local game index. It checks the map and recorded mode bundles before selecting a pack
-that supplies missing content. An explicit pack selection, including an empty one, takes precedence.
+that supplies missing content. Automatic selection loads the matching bundles and their parent levels.
+Use **Load full packs** in the Bundle Manager to browse the entire library, then **Apply and reload level**.
+An explicit pack selection, including an empty one, takes precedence.
 
 File > **Bundle Manager** chooses what else the level loads, saved with the project:
 

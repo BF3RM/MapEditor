@@ -97,7 +97,7 @@ function RealityModLevels:OnEngineUpdate()
 		self.m_Failed[#self.m_Failed + 1] = s_Response.file .. " (HTTP " .. tostring(s_Response.status) .. ")"
 		self:Tell("Could not download " .. s_Response.file .. " (HTTP " .. tostring(s_Response.status) .. ")")
 	else
-		local s_Ok, s_Success, s_Msg = pcall(ProjectManager.ImportProjectJSON, ProjectManager, s_Response.body, self:ProjectName(s_Response.file), { packs = { "RealityMod" } })
+		local s_Ok, s_Success, s_Msg = pcall(ProjectManager.ImportProjectJSON, ProjectManager, s_Response.body, self:ProjectName(s_Response.file))
 
 		if s_Ok and s_Success then
 			self.m_Imported = self.m_Imported + 1

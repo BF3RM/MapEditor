@@ -27,6 +27,11 @@
 				</li>
 			</ul>
 
+			<div class="muted" v-if="pending.packBundles && pending.packBundles.length">
+				Loading {{ pending.packBundles.length }} project bundles from the selected packs.
+				<button class="btn btn-sm btn-dark" @click="pending.packBundles = []">Load full packs</button>
+			</div>
+
 			<div class="section-title">Extra bundles ({{ pendingBundleCount }})</div>
 			<ul class="list">
 				<li v-if="pending.mounts.length === 0" class="empty">None. Add bundles from the catalog below.</li>
@@ -116,6 +121,7 @@ function list<T>(value: any): T[] {
 
 function cleanManifest(m: any): IBundleManifest {
 	return {
+		packBundles: list<string>(m && m.packBundles).slice(),
 		packs: list<string>(m && m.packs).slice(),
 		mounts: list<any>(m && m.mounts).map((mount) => ({
 			superBundle: String(mount.superBundle || ''),
@@ -126,7 +132,8 @@ function cleanManifest(m: any): IBundleManifest {
 
 function encode(m: IBundleManifest): string {
 	return (
-		'packs=' + m.packs.join(',') + ';mounts=' + m.mounts.map((x) => x.superBundle + ':' + x.bundles.join(',')).join('|')
+		'packs=' + m.packs.join(',') + ';mounts=' + m.mounts.map((x) => x.superBundle + ':' + x.bundles.join(',')).join('|') +
+		(m.packBundles && m.packBundles.length ? ';providers=' + m.packBundles.join(',') : '')
 	);
 }
 
@@ -207,6 +214,7 @@ export default defineComponent({
 			return cleanManifest(this.status.applied).packs.indexOf(pack) !== -1;
 		},
 		TogglePack(pack: string) {
+			this.pending.packBundles = [];
 			const i = this.pending.packs.indexOf(pack);
 			if (i === -1) this.pending.packs.push(pack);
 			else this.pending.packs.splice(i, 1);

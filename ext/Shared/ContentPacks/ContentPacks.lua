@@ -7,10 +7,9 @@ Levels/<Level>.lua, Levels/<Level>/<GameMode>.lua and GameModes/<GameMode>.lua, 
 BF3RM/RMBundleLoader (MIT, (c) 2023 Flash_Hit a/k/a Bree_Arnold), whose loading logic this ports.
 The RealityMod pack is copied from RMBundleLoader by tools/content_packs/sync_realitymod.sh.
 
-A pack may also carry Refs.lua (tools/content_packs/build_refs.py): for each other level's bundle it
-loads that carries a terrain, a clone without the terrain, in a superbundle build_refs.py builds from
-the local game (never committed). A clone loads in its place, so the level gets the other level's
-objects but not its terrain (memory, and VU's terrain editing cannot live with another terrain).
+Refs.lua maps catalog-backed bundles to terrain-free references built by build_refs.py. Bundles
+with embedded streaming assets stay in their native superbundles, with foreign visual terrains
+filtered by OnVisualTerrainLoad.
 
 Which packs a level loads is the project's choice (BundleManager: its manifest names the packs and
 any extra mounts; the server sends it to every client before their level load). Within a pack, client
@@ -78,6 +77,8 @@ end
 ---Every config that applies right now: each active pack's Common first, then its level, level+mode and
 ---mode configs -- the order RMBundleLoader uses -- then the project's mounts.
 function ContentPacks:Configs()
+	local s_Providers = BundleManager:ActivePackBundles()
+	if s_Providers and self.m_Providers == s_Providers then return self.m_ScopedConfigs end
 	local s_Configs = {}
 
 	for _, l_Pack in ipairs(BundleManager:ActivePacks()) do
@@ -88,9 +89,31 @@ function ContentPacks:Configs()
 		end
 	end
 
+	if s_Providers then
+		-- Keep the pack's compartment assignments, ordering and chunk mounts.
+		-- Never mutate shared configs, which are cached across level changes.
+		for i, config in ipairs(s_Configs) do
+			local scoped = {}
+			for key, value in pairs(config) do scoped[key] = value end
+			for _, key in ipairs({'bundles', 'registries'}) do
+				scoped[key] = {}
+				for compartment, names in pairs(config[key] or {}) do
+					local selected = {}
+					for _, name in ipairs(names) do
+						if _Contains(s_Providers, name) then table.insert(selected, name) end
+					end
+					scoped[key][compartment] = selected
+				end
+			end
+			s_Configs[i] = scoped
+		end
+	end
+
 	-- The project's own mounts (Bundle Manager) last, like one more level config.
 	s_Configs[#s_Configs + 1] = BundleManager:MountsConfig()
 
+	self.m_Providers = s_Providers
+	self.m_ScopedConfigs = s_Configs
 	return s_Configs
 end
 
@@ -137,6 +160,9 @@ function ContentPacks:InferManifest(p_Header, p_Data)
 		end
 	end
 	local s_Index = _Require('BlueprintBundles')
+	if not next(s_Index) and #self.m_Packs > 0 then
+		m_Logger:Warning('Missing server blueprint index. Run tools/content_packs/prepare_editor.py before staging.')
+	end
 	for _, l_Record in ipairs(p_Data or {}) do
 		local s_Ref = l_Record.blueprintCtrRef
 		if l_Record.origin == GameObjectOriginType.Custom and not l_Record.isDeleted and s_Ref and s_Ref.name then
@@ -150,7 +176,7 @@ function ContentPacks:InferManifest(p_Header, p_Data)
 			end
 		end
 	end
-	local s_Packs = {}
+	local s_Packs, s_Providers, s_Declared = {}, {}, {}
 	for _, l_Pack in ipairs(self.m_Packs) do
 		local s_Configs = _PackConfigs(l_Pack, s_Path, s_Level, s_Mode)
 		table.insert(s_Configs, self.m_Common[l_Pack])
@@ -158,13 +184,31 @@ function ContentPacks:InferManifest(p_Header, p_Data)
 		for _, l_Config in ipairs(s_Configs) do
 			for _, l_Bundles in pairs(l_Config.bundles or {}) do
 				for _, l_Name in ipairs(l_Bundles) do
-					if s_Wanted[l_Name:lower()] then s_Match = true end
+					s_Declared[l_Name:lower()] = true
+					if s_Wanted[l_Name:lower()] then
+						s_Match = true
+						s_Providers[l_Name:lower()] = true
+					end
 				end
 			end
 		end
 		if s_Match then table.insert(s_Packs, l_Pack) end
 	end
-	if #s_Packs > 0 then return { packs = s_Packs } end
+	if #s_Packs == 0 then return nil end
+	-- Sub-worlds reference their parent level. Resolve it through the game's
+	-- bundle catalog, then intersect with the pack at load time.
+	local s_Names = {}
+	for l_Main, l_Bundles in pairs(BundleManager:Catalog()) do
+		for _, l_Bundle in ipairs(l_Bundles) do
+			if s_Declared[l_Main] and s_Providers[l_Bundle] then
+				s_Providers[l_Main] = true
+				break
+			end
+		end
+	end
+	for l_Name in pairs(s_Providers) do table.insert(s_Names, l_Name) end
+	table.sort(s_Names)
+	return { packs = s_Packs, packBundles = s_Names }
 end
 
 function ContentPacks:UpdateConfig()
@@ -172,6 +216,7 @@ function ContentPacks:UpdateConfig()
 	local s_Level = s_LevelPath:gsub(".*/", "")
 	local s_GameMode = SharedUtils:GetCurrentGameMode() or ""
 
+	self.m_Providers, self.m_ScopedConfigs = nil, nil
 	self.m_Active = {}
 
 	for _, l_Pack in ipairs(BundleManager:ActivePacks()) do
@@ -405,6 +450,7 @@ function ContentPacks:OnLevelDestroy()
 	end
 
 	self.m_LevelSuperBundles = {}
+	self.m_Providers, self.m_ScopedConfigs = nil, nil
 	self.m_Active = {}
 end
 

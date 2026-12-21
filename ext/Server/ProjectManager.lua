@@ -412,8 +412,7 @@ end
 ---@param p_ProjectSaveJSON string
 ---@param p_ProjectName string|nil overrides the name in the save's header
 ---@return boolean success, string message, integer|nil headerId
----@param p_DefaultManifest table|nil the bundle manifest to give the project when its save names none
-function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName, p_DefaultManifest)
+function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName)
 	local s_ProjectSave, s_Msg = self:ParseJSONProject(p_ProjectSaveJSON)
 	local s_Success = s_ProjectSave ~= nil
 	local s_HeaderId
@@ -440,7 +439,7 @@ function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName, p_De
 		s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
 
 		if s_Success then
-			local s_Manifest = s_Header.bundleManifest or p_DefaultManifest or ContentPacks:InferManifest(s_Header, s_Data)
+			local s_Manifest = s_Header.bundleManifest or ContentPacks:InferManifest(s_Header, s_Data)
 			DataBaseManager:SetProjectBundleManifest(s_HeaderId, s_Manifest and BundleManager:Normalize(s_Manifest) or nil)
 			TerrainEditManager:ImportInto(s_HeaderId, s_ProjectSave)
 			self:ImportEbxInto(s_HeaderId, s_ProjectSave)

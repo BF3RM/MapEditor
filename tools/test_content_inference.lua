@@ -22,6 +22,10 @@ package.preload.BlueprintBundles = function()
 		['objects/native'] = {'levels/sp_tank/desertfort', 'levels/xp1_002/cq_l'}
 	}
 end
+package.preload['__shared/BundleManager/Catalog'] = function()
+	return dofile('ext/Shared/BundleManager/Catalog.lua')
+end
+local bundles = dofile('ext/Shared/BundleManager/BundleManager.lua')
 local packs = dofile('ext/Shared/ContentPacks/ContentPacks.lua')
 local function infer(bundles)
 	return packs:InferManifest({ mapName = 'Levels/XP1_004/XP1_004', requiredBundles = bundles })
@@ -41,6 +45,15 @@ object.blueprintCtrRef.name = 'Objects/Native'
 assert(packs:InferManifest(h, {object}) == nil)
 object.blueprintCtrRef.name = 'Objects/Barrier'
 assert(packs:InferManifest(h, {object}).packs[1] == 'RealityMod')
+local scoped = bundles:Normalize(packs:InferManifest(h, {object}))
+assert(table.concat(scoped.packBundles, ',') == 'levels/sp_tank/desertfort,levels/sp_tank/sp_tank')
+bundles.m_Manifest = scoped
+local config = packs:Configs()[1]
+assert(#config.bundles[3] == 2 and #config.registries[3] == 1)
+assert(#config.bundles[4] == 0)
+bundles.m_Manifest = bundles:Normalize({packs={'RealityMod'}})
+assert(bundles:Encode(scoped) ~= bundles:Encode(bundles.m_Manifest))
+assert(#packs:Configs()[1].bundles[3] == 5)
 object.origin = 1
 assert(packs:InferManifest(h, {object}) == nil)
 print('PASS: content pack inference from bundle flags and lists, native and unknown bundles ignored')

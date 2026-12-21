@@ -14,6 +14,7 @@ export interface IBundleMount {
 
 export interface IBundleManifest {
 	packs: string[];
+	packBundles?: string[];
 	mounts: IBundleMount[];
 }
 
