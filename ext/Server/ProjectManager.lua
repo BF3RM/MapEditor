@@ -819,11 +819,14 @@ end
 
 function ProjectManager:OnRequestProjectSave(p_Player, p_ProjectHeader)
 	-- TODO: check player's permission once that is implemented
-	self:SaveProjectCoroutine(p_ProjectHeader)
+	return self:SaveProjectCoroutine(p_ProjectHeader)
 end
 
 ---@param p_ProjectHeader ProjectHeader
-function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
+function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_Manifest)
+	if self.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or ServerTransactionManager.m_LoadingInProgress then
+		return false, 'Wait for the project to finish loading before saving'
+	end
 	m_Logger:Write("Save requested: " .. p_ProjectHeader.projectName)
 
 	local s_GameObjectSaveDatas = {}
@@ -894,17 +897,18 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	-- end
 	-- m_Logger:Write(json.encode(s_GameObjectSaveDatas))
 	-- m_Logger:Write("^^^^^^^^^^^^^^^^^")
-	self.m_CurrentProjectHeader = {
+	local s_NewHeader = {
 		projectName = p_ProjectHeader.projectName,
 		mapName = self.m_MapName,
 		gameModeName = ContentPacks:LayoutMode(self.m_MapName, self.m_GameMode),
 		requiredBundles = s_RequiredBundles
 	}
-	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, s_RequiredBundles, s_GameObjectSaveDatas, SAVE_VERSION)
+	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, s_NewHeader.mapName, s_NewHeader.gameModeName, s_RequiredBundles, s_GameObjectSaveDatas, SAVE_VERSION)
 
+	if s_Success then self.m_CurrentProjectHeader = s_NewHeader end
 	if s_Success and s_HeaderId ~= nil then
 		-- What this level was loaded with (packs + mounts) is part of the project.
-		local s_Manifest = BundleManager:GetApplied() or BundleManager:GetManifest()
+		local s_Manifest = p_Manifest or BundleManager:GetApplied() or BundleManager:GetManifest()
 		DataBaseManager:SetProjectBundleManifest(s_HeaderId, s_Manifest)
 		-- The saved header as the database has it (id, timeStamp): the project list marks it current,
 		-- and the terrain status can offer it for the next server start.
@@ -923,6 +927,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	else
 		m_Logger:Error(s_Msg)
 	end
+	return s_Success, s_Msg, s_HeaderId
 end
 
 --- Persist every per-instance blueprint clone as a standalone EBX partition (GH #396).
@@ -1103,6 +1108,21 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 	-- Keep the original record only until its spawn succeeds, including across queued retries.
 	ServerTransactionManager.m_PendingProjectRecords = {}
 	ServerTransactionManager.m_RealmEdits = {}
+
+	-- Preserve detached prefab metadata on resave. Only a prefab can instantiate
+	-- its children. Never turn stale child records into independent placements.
+	local saved = {}
+	for _, record in ipairs(p_ProjectSaveData) do
+		saved[record.guid:upper()] = true
+	end
+	for _, record in ipairs(p_ProjectSaveData) do
+		if record.origin == GameObjectOriginType.CustomChild then
+			local parent = record.parentData and record.parentData.guid
+			if not parent or not saved[parent:upper()] then
+				ServerTransactionManager.m_PendingProjectRecords[record] = record
+			end
+		end
+	end
 
 	-- ipairs, not pairs: the save array is written in sorted creation order and the commands are
 	-- queued/executed in the order we build them here, so iteration order IS the load order that

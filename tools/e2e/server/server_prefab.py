@@ -142,7 +142,7 @@ def main():
     try:
         db = os.path.join(args.instance, "Admin", "Mods", "MapEditor", "mod.db")
         con = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
-        hid = con.execute("SELECT id FROM project_header WHERE project_name=?", (proj,)).fetchone()
+        hid = con.execute("SELECT id FROM project_header WHERE project_name=? ORDER BY id DESC LIMIT 1", (proj,)).fetchone()
         data = con.execute("SELECT save_file_json FROM project_data WHERE project_header_id=?", (hid[0],)).fetchone()
         con.close()
         objs = json.loads(data[0])

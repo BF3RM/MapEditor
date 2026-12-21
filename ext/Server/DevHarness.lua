@@ -579,9 +579,9 @@ function DevHarness:RegisterCommands()
 			return Fail("usage: mapeditor.save <projectName>")
 		end
 
-		ProjectManager:OnRequestProjectSave(nil, { projectName = s_Name })
-
-		return Reply({ saved = s_Name })
+		local ok, err, id = ProjectManager:OnRequestProjectSave(nil, { projectName = s_Name })
+		if not ok then return Fail(err or "save failed") end
+		return Reply({ saved = s_Name, id = id })
 	end)
 
 	-- Compare the stored placements on this realm without thousands of RCON round trips.
@@ -660,13 +660,13 @@ function DevHarness:RegisterCommands()
 
 		if s_Id == nil then
 			for _, l_Header in ipairs(DataBaseManager:GetProjectHeaders() or {}) do
-				if l_Header.projectName == s_Arg then
+				if l_Header.projectName == s_Arg and (not s_Id or l_Header.id > s_Id) then
 					s_Id = l_Header.id
 				end
 			end
 		end
 
-		if s_Id == nil then
+		if s_Id == nil or not DataBaseManager:GetProjectHeader(s_Id) then
 			return Fail("no such project: " .. tostring(s_Arg))
 		end
 
@@ -844,6 +844,7 @@ function DevHarness:RegisterCommands()
 	--   mapeditor.boot                 -> { boot = {id, projectName, mapName} | null }
 	--   mapeditor.boot <projectId>     arm it;  mapeditor.boot clear   disarm
 	-- mapeditor.bundles [get]          -> BundleSync:Status() (manifest, applied, every client's match, level)
+	-- mapeditor.bundles apply <json>   -> persist in the current project and reload as the editor does
 	-- mapeditor.bundles set <json>     -> apply a manifest to the running level and reload it, like the Bundle Manager's
 	--                                     Apply with no project loaded (the project's own manifest is not changed)
 	-- mapeditor.bundles clear          -> the same with no packs and no mounts: e.g. a control run of a level without
@@ -859,6 +860,10 @@ function DevHarness:RegisterCommands()
 
 		if s_Verb == 'clear' then
 			s_Manifest = { packs = {}, mounts = {} }
+		elseif s_Verb == 'apply' then
+			local ok, result = BundleSync:OnRequestApply(nil, table.concat(p_Args, ' ', 2))
+			if not ok then return Fail(result or 'invalid bundle manifest') end
+			return Reply({ applied = true, id = result })
 		elseif s_Verb == 'set' then
 			local s_Ok, s_Decoded = pcall(function() return json.decode(table.concat(p_Args, ' ', 2)) end)
 
@@ -874,7 +879,7 @@ function DevHarness:RegisterCommands()
 				end
 			end
 		else
-			return Fail("usage: mapeditor.bundles [get | set <json> | clear]")
+			return Fail("usage: mapeditor.bundles [get | set <json> | apply <json> | clear]")
 		end
 
 		BundleManager:SetManifest(s_Manifest)

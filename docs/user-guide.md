@@ -68,8 +68,11 @@ confirms each one. Headless development loads preserve client-only edits until a
 
 ## 5. Save and export
 
-- File > **Save** (Ctrl+S) stores the project in the server's `mod.db`. File > **Save as** starts a new one.
-- File > **Project Settings** lists projects and their saves: **Load**, **Delete**, **Export**.
+- File > **Save** (Ctrl+S) adds a revision to the project in the server's `mod.db`. **Save as** with a new name starts a separate history. Each revision has a permanent ID.
+- In **Project Settings**, select a project and a revision. The newest is first. **Load** opens that revision. To restore it as the latest version, load it and press Ctrl+S. The intervening saves remain available.
+- **Apply and reload level** in Bundle Manager saves the current project with the new bundles as a revision. If no project is open, save your work first.
+- **Delete** removes the selected revision. **Export** and the build command use its exact ID. A startup selection also stays on the revision you picked.
+- The command-line importer accepts `--replace` for an existing name and appends a revision. A name-based export uses the newest ID.
 - **Export** shows the project file (JSON: objects, overrides, terrain strokes, Bundle Manager content) to copy,
   and the three commands that build it, filled in for that save. A game client cannot write files, so the
   build runs where the server's `mod.db` is.

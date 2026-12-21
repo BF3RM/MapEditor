@@ -57,20 +57,20 @@
 						<ul v-if="selectedProject" class="save-list">
 							<li
 								v-for="(save, index) in selectedProject"
-								v-bind:key="save.timeStamp"
+								v-bind:key="save.id"
 								@click="selectSave(index)"
 								:class="{
-									selected: selectedSave && selectedSave.timeStamp === save.timeStamp,
-									current: save.timeStamp === currentProjectHeader.timeStamp
+									selected: selectedSave && selectedSave.id === save.id,
+									current: save.id === currentProjectHeader.id
 								}"
 							>
-								{{ FormatTime(save.timeStamp) }}
+								<strong>#{{ save.id }}</strong> · {{ FormatTime(save.timeStamp) }} {{ index === 0 ? "· Latest" : "" }}
 							</li>
 						</ul>
 					</div>
 				</div>
 				<div class="alert alert-success save-info-bar" v-if="selectedSave">
-					<span class="save-info-label">Selected save info:</span>
+					<span class="save-info-label">Revision #{{ selectedSave.id }}</span>
 					<span>Map name: {{ selectedSave.mapName }}</span>
 					<span>Gamemode: {{ selectedSave.gameModeName }}</span>
 					<!--<span v-if="selectedSave">Bundles: {{selectedSave.requiredBundles}}</span>-->
@@ -145,6 +145,7 @@ export default defineComponent({
 				visible: false
 			},
 			currentProjectHeader: {
+				id: 0,
 				projectName: '',
 				timeStamp: 0
 			},
@@ -263,7 +264,7 @@ export default defineComponent({
 		/** Select the save that is loaded now, when it belongs to the selected project. */
 		selectCurrentSave() {
 			const saves = this.projects[this.selectedProjectName] || [];
-			const index = saves.findIndex((save: any) => save.timeStamp === this.currentProjectHeader.timeStamp);
+			const index = saves.findIndex((save: any) => save.id === this.currentProjectHeader.id);
 			this.selectedSaveIndex = index >= 0 ? index : 0;
 		},
 		NewSave() {
@@ -272,7 +273,7 @@ export default defineComponent({
 			this.hint = '';
 			this.showNewSave = true;
 		},
-		/** File > Save saves over the LOADED project (not whichever one is selected in the list); New Save names it. */
+		/** File > Save adds a revision to the LOADED project (not whichever one is selected in the list); New Save names it. */
 		Save(newSave: boolean = false) {
 			const projectHeader = { ...this.currentProjectHeader };
 			projectHeader.projectName = newSave ? this.newSaveName.trim() : this.currentProjectHeader.projectName;
@@ -309,7 +310,7 @@ export default defineComponent({
 		},
 		onGetProjects(availableProjects: any) {
 			console.log(availableProjects);
-			const projectsObj: any = {};
+			const projectsObj: any = Object.create(null);
 			if (Object.keys(availableProjects).length !== 0) {
 				for (const project of availableProjects) {
 					if (projectsObj[project.projectName] === undefined) {
@@ -320,7 +321,7 @@ export default defineComponent({
 			}
 			// newest save first: the list offers the latest one by default
 			for (const name of Object.keys(projectsObj)) {
-				projectsObj[name].sort((a: any, b: any) => (b.timeStamp || 0) - (a.timeStamp || 0));
+				projectsObj[name].sort((a: any, b: any) => b.id - a.id);
 			}
 			this.projects = projectsObj;
 			if (!projectsObj[this.selectedProjectName]) {

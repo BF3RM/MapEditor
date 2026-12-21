@@ -11,8 +11,7 @@
 			</div>
 			<div class="alert">
 				Content packs and extra bundles load <b>with the level</b>, on the server and every client, and
-				are saved with the project. Applying reloads the level<span v-if="status.project">
-				from the saved project: save your edits first</span><span v-else>: unsaved edits are lost</span>.
+				are saved with the project. <span v-if="status.project">Apply saves your edits and bundle choices as a new revision, then reloads the level.</span><span v-else>Save a project first to keep your edits when the level reloads.</span>
 			</div>
 
 			<div class="section-title">Content packs</div>

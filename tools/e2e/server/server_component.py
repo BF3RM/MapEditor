@@ -160,7 +160,7 @@ def main():
         db = os.path.join(args.instance, "Admin", "Mods", "MapEditor", "mod.db")
         try:
             con = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
-            hid = con.execute("SELECT id FROM project_header WHERE project_name=?", (proj,)).fetchone()
+            hid = con.execute("SELECT id FROM project_header WHERE project_name=? ORDER BY id DESC LIMIT 1", (proj,)).fetchone()
             rows = con.execute("SELECT object_guid, partition_json FROM project_ebx WHERE project_header_id=? AND object_guid=?",
                                (hid[0], a)).fetchall() if hid else []
             data = con.execute("SELECT save_file_json FROM project_data WHERE project_header_id=?", (hid[0],)).fetchone() if hid else None

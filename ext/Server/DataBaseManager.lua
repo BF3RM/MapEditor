@@ -4,7 +4,6 @@ DataBaseManager = class 'DataBaseManager'
 local m_Logger = Logger("DataBaseManager", false)
 
 local m_DB_Header_Table_Name = "project_header"
-local m_ProjectName_Unique_Index = "idx_project_name"
 local m_ProjectName_Text_Column_Name = "project_name"
 local m_MapName_Text_Column_Name = "map_name"
 local m_GameModeName_Text_Column_Name = "gamemode_name"
@@ -72,17 +71,24 @@ function DataBaseManager:SaveProject(p_ProjectName, p_MapName, p_GameModeName, p
 	end
 	---@cast s_RequiredBundlesJson -table
 
-	local s_Success, s_ErrorMsg, s_HeaderId = self:SaveProjectHeader(p_ProjectName, p_MapName, p_GameModeName, s_RequiredBundlesJson, p_SaveVersion, s_TimeStamp)
-
-	if s_Success then
-		---@cast s_HeaderId -nil
-		-- Pass the header id back: cloned-blueprint partitions are written against it afterwards
-		-- (SaveProjectEbx), and the caller has no other way to learn which row it just created.
-		local s_DataOk, s_DataErr = self:SaveProjectData(s_HeaderId, s_GameObjectSaveDatasJson)
-		return s_DataOk, s_DataErr, s_HeaderId
-	else
-		return s_Success, s_ErrorMsg
+	-- A header ID identifies one revision. Never replace an earlier save.
+	if not SQL:Query('SAVEPOINT editor_snapshot') then
+		return false, SQL:Error()
 	end
+	local ok, err, id = self:SaveProjectHeader(p_ProjectName, p_MapName, p_GameModeName, s_RequiredBundlesJson, p_SaveVersion, s_TimeStamp)
+	if ok then
+		ok, err = self:SaveProjectData(id, s_GameObjectSaveDatasJson)
+	end
+	if not ok then
+		SQL:Query('ROLLBACK TO editor_snapshot')
+	end
+	if not SQL:Query('RELEASE editor_snapshot') then
+		local reason = SQL:Error()
+		SQL:Query('ROLLBACK TO editor_snapshot')
+		SQL:Query('RELEASE editor_snapshot')
+		return false, reason
+	end
+	return ok, err, id
 end
 
 function DataBaseManager:CreateOrUpdateDatabase()
@@ -103,13 +109,15 @@ function DataBaseManager:CreateOrUpdateDatabase()
 			]] .. m_TimeStamp_Text_Column_Name .. [[ INTEGER,
 			]] .. m_SaveVersion_Text_Column_Name .. [[ TEXT
 		);
-
-		CREATE UNIQUE INDEX IF NOT EXISTS ]] .. m_ProjectName_Unique_Index .. [[ ON ]] .. m_DB_Header_Table_Name .. [[(]] .. m_ProjectName_Text_Column_Name .. [[);
 	]]
 
 	-- m_Logger:Write(createProjectHeaderTableQuery)
 
-	if not SQL:Query(s_CreateProjectHeaderTableQuery) then
+	-- VU prepares one statement per call. Migrate the old unique index
+	-- separately even if the header table was already present.
+	if not SQL:Query(s_CreateProjectHeaderTableQuery)
+		or not SQL:Query('DROP INDEX IF EXISTS idx_project_name')
+		or not SQL:Query('CREATE INDEX IF NOT EXISTS idx_project_history ON project_header(project_name, id)') then
 		m_Logger:Error('Failed to execute query: ' .. SQL:Error())
 		return
 	end
@@ -347,7 +355,8 @@ function DataBaseManager:SaveProjectHeader(p_ProjectName, p_MapName, p_GameModeN
 		return false, "Failed to save Project - header.timeStamp is invalid: " .. tostring(p_TimeStamp)
 	end
 
-	local s_Query = [[INSERT OR REPLACE INTO ]] .. m_DB_Header_Table_Name .. [[ (]] .. m_ProjectName_Text_Column_Name .. [[, ]] .. m_MapName_Text_Column_Name .. [[, ]] .. m_GameModeName_Text_Column_Name .. [[, ]] .. m_RequiredBundles_Text_Column_Name .. [[, ]] .. m_SaveVersion_Text_Column_Name .. [[, ]] .. m_TimeStamp_Text_Column_Name ..[[) VALUES (?, ?, ?, ?, ?, ?)]]
+	local s_Query = [[INSERT INTO project_header (project_name, map_name, gamemode_name, required_bundles,
+		save_version, timestamp) VALUES (?, ?, ?, ?, ?, ?)]]
 
 	m_Logger:Write("Inserting values:")
 	m_Logger:Write(p_ProjectName .. " | " .. p_MapName .. " | " .. p_GameModeName .. " | " .. p_RequiredBundlesJson .. " | " .. p_SaveVersion .. " | " .. tostring(p_TimeStamp))
@@ -479,6 +488,8 @@ function DataBaseManager:GetProjectHeader(p_ProjectId)
 		return
 	end
 
+	if not s_ProjectHeaderRow[1] then return nil end
+
 	---@type ProjectHeader
 	local s_Header = {
 		projectName = s_ProjectHeaderRow[1][m_ProjectName_Text_Column_Name],
@@ -507,7 +518,7 @@ function DataBaseManager:GetProjectDataJSONByProjectId(p_ProjectId)
 		return
 	end
 
-	local s_ProjectDataJSON = s_ProjectDataTable[1][m_SaveFile_Text_Column_Name]
+	local s_ProjectDataJSON = s_ProjectDataTable[1] and s_ProjectDataTable[1][m_SaveFile_Text_Column_Name]
 
 	if not s_ProjectDataJSON then
 		m_Logger:Error('Failed to get project data')

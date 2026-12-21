@@ -130,6 +130,8 @@ assert(packs:RuntimeMode('XP2_Factory', 'Domination0', 'AdvanceAndSecureStd', 'X
 assert(packs:RuntimeMode('XP2_Factory', 'Domination0', 'ConquestLarge0', 'XP1_002') == 'Domination0')
 
 packs:OnMapGameModePaths({XP1_002_AdvanceAndSecureStd = 'v1', XP4_FD_TrainingStd = 'v2'})
+assert(packs:RuntimeMode('XP4_FD', 'ConquestLarge0', nil, nil) == 'TrainingStd')
+assert(packs:RuntimeMode('XP4_FD', 'ConquestLarge0', 'ConquestLarge0', 'XP4_FD') == 'TrainingStd')
 assert(packs:RuntimeMode('XP4_FD', 'ConquestLarge0', 'AdvanceAndSecureStd', 'XP1_002') == 'TrainingStd')
 assert(packs:RuntimeMode('XP1_002', 'ConquestLarge0', 'TrainingStd', 'XP4_FD') == 'AdvanceAndSecureStd')
 assert(packs:RuntimeMode('XP2_Factory', 'Domination0', 'AdvanceAndSecureStd', 'XP1_002') == nil)

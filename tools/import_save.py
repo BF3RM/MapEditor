@@ -17,7 +17,7 @@ Project Settings list (reopen the window) and loads like one saved in game:
     ebx               project_ebx          the baked clone partitions (the editor rewrites them on its next save)
 
 The in-game Import (Project Settings, paste) carries header, data and terrain only. A project of the same
-name is replaced, as a save over it in game would (refused without --replace). Safe with the server
+name gets a new revision with --replace. Earlier revisions remain available. Safe with the server
 running: SQLite locks the file for the one transaction this is, and the editor reads projects from the
 database on demand.
 """
@@ -38,7 +38,8 @@ SCHEMA = [
     'CREATE TABLE IF NOT EXISTS project_bundle_manifest (project_header_id INTEGER PRIMARY KEY, manifest_json TEXT)',
     '''CREATE TABLE IF NOT EXISTS project_header (id INTEGER PRIMARY KEY AUTOINCREMENT, project_name TEXT,
        map_name TEXT, gamemode_name TEXT, required_bundles TEXT, timestamp INTEGER, save_version TEXT)''',
-    'CREATE UNIQUE INDEX IF NOT EXISTS idx_project_name ON project_header(project_name)',
+    'DROP INDEX IF EXISTS idx_project_name',
+    'CREATE INDEX IF NOT EXISTS idx_project_history ON project_header(project_name, id)',
     '''CREATE TABLE IF NOT EXISTS project_data (id INTEGER PRIMARY KEY AUTOINCREMENT,
        project_header_id INTEGER REFERENCES project_header(id) ON DELETE CASCADE, save_file_json TEXT)''',
     '''CREATE TABLE IF NOT EXISTS project_ebx (id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -54,13 +55,6 @@ SCHEMA = [
     '''CREATE TABLE IF NOT EXISTS project_vehicle_parts (id INTEGER PRIMARY KEY AUTOINCREMENT, header_id INTEGER,
        blueprint_guid TEXT, blueprint_name TEXT, data TEXT)''',
 ]
-
-# (table, header-id column) of every per-project table, cleared before a replace
-PROJECT_TABLES = [('project_data', 'project_header_id'), ('project_ebx', 'project_header_id'),
-                  ('project_blueprint_layer', 'project_header_id'), ('project_terrain_edits', 'header_id'),
-                  ('project_assets', 'project_header_id'), ('project_vehicle_parts', 'header_id'),
-                  ('project_bundle_manifest', 'project_header_id')]
-
 
 def compact(value):
     return json.dumps(value, separators=(',', ':'))
@@ -87,12 +81,8 @@ def import_save(con, save, name, replace):
         con.execute(statement)
 
     old = con.execute('SELECT id FROM project_header WHERE project_name=?', (name,)).fetchone()
-    if old is not None:
-        if not replace:
-            sys.exit('error: a project named %r exists (--replace overwrites it, --name imports under another)' % name)
-        for table, column in PROJECT_TABLES:
-            con.execute('DELETE FROM %s WHERE %s=?' % (table, column), (old[0],))
-        con.execute('DELETE FROM project_header WHERE id=?', (old[0],))
+    if old is not None and not replace:
+        sys.exit('error: a project named %r exists (--replace appends a revision, --name imports under another)' % name)
 
     cur = con.execute(
         'INSERT INTO project_header (project_name, map_name, gamemode_name, required_bundles, timestamp, save_version) '
@@ -129,7 +119,7 @@ def main():
     ap.add_argument('file', help="a project file ('-' reads stdin)")
     ap.add_argument('--db', default=DEFAULT_DB, help='path to mod.db (created if missing)')
     ap.add_argument('--name', help="import under this project name (default: the file's)")
-    ap.add_argument('--replace', action='store_true', help='overwrite a project of the same name')
+    ap.add_argument('--replace', action='store_true', help='append a revision to an existing project')
     args = ap.parse_args()
 
     with (sys.stdin if args.file == '-' else open(args.file, encoding='utf-8')) as f:

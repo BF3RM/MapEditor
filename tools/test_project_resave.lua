@@ -10,6 +10,7 @@ Logger = function() return { Write = noop, Warning = noop, Error = noop } end
 NetEvents = { BroadcastLocal = noop }
 json = { encode = function() return '{}' end }
 ME_CONFIG = {}
+ProjectLoadingState = { PendingProjectLoad = 1, Loaded = 2 }
 ContentPacks = dofile("ext/Shared/ContentPacks/ContentPacks.lua")
 ContentPacks.m_LayoutModes = { ["xp1_002/advanceandsecurestd"] = "ConquestLarge0" }
 GameObjectOriginType = { Custom = 2 }
@@ -34,6 +35,7 @@ local tx = dofile('ext/Server/ServerTransactionManager.lua')
 local project = dofile('ext/Server/ProjectManager.lua')
 tx:RegisterVars()
 project:RegisterVars()
+project.m_ProjectLoadingState = ProjectLoadingState.Loaded
 project.m_MapName, project.m_GameMode = "XP1_002", "AdvanceAndSecureStd"
 project.m_CurrentProjectHeader = { requiredBundles = { foreign = true } }
 project:OnLoadBundles({'localBundle', 'gameplay', 'editor'}, {localbundle = true}, {'gameplay', 'localBundle'})
@@ -47,6 +49,7 @@ local function batch(pass)
 end
 assert(batch(1) == 0 and #tx.m_Queue == 2)
 assert(batch(2) == 1 and tx.m_SkippedDuringLoad == 1)
+tx.m_LoadingInProgress = false
 -- A successful spawn subsequently removed from the scene must not reappear.
 project:SaveProjectCoroutine({ projectName = 'copy' })
 assert(#saved == 1 and saved[1] == unavailable and saved[1].overrides.example == 3)
@@ -96,6 +99,7 @@ end
 tx:RegisterVars()
 project:CreateAndExecuteImitationCommands({deleted})
 assert(#tx.m_Queue == 0 and #tx.m_RealmEdits == 1)
+tx.m_LoadingInProgress = false
 project:SaveProjectCoroutine({projectName = 'headless'})
 assert(#saved == 1 and saved[1] == deleted)
 GameObjectManager.m_GameObjects.DUST = {}
@@ -106,8 +110,19 @@ assert(batch(2) == 1 and tx.m_Transactions[1] == 'DUST')
 assert(not next(tx.m_PendingProjectRecords) and tx.m_SkippedDuringLoad == 0)
 print('PASS: client-only deletion survives a headless save and executes once after realm sync')
 
+GameObjectOriginType.CustomChild = 3
+tx:RegisterVars()
+GameObjectManager.m_GameObjects = {}
+local child = {guid = 'detached', origin = 3, parentData = {guid = 'missing'}}
+project:CreateAndExecuteImitationCommands({child})
+assert(#tx.m_Queue == 0)
+project:SaveProjectCoroutine({projectName = 'detached'})
+assert(#saved == 1 and saved[1] == child)
+project:CreateAndExecuteImitationCommands({})
+assert(not next(tx.m_PendingProjectRecords))
+print('PASS: detached child metadata survives resave without spawning a second object')
+
 UpdatePass = { UpdatePass_PreSim = 1 }
-ProjectLoadingState = { PendingProjectLoad = 1, Loaded = 2 }
 ServerTransactionManager = tx
 project.m_CurrentProjectHeader = nil
 for _, scenario in ipairs({ {false, false, 1}, {false, true, 2}, {true, false, 2} }) do
@@ -117,3 +132,21 @@ for _, scenario in ipairs({ {false, false, 1}, {false, true, 2}, {true, false, 2
 	assert(project.m_ProjectLoadingState == scenario[3])
 end
 print('PASS: only explicit headless loads proceed before the first client sync')
+
+project.m_ProjectLoadingState = ProjectLoadingState.Loaded
+local previous = {id = 7, projectName = 'original'}
+project.m_CurrentProjectHeader = previous
+DataBaseManager.SaveProject = function() return false, 'disk full' end
+local ok, reason = project:OnRequestProjectSave(nil, {projectName = 'copy'})
+assert(ok == false and reason == 'disk full' and project.m_CurrentProjectHeader == previous)
+print('PASS: failed save reports the error and keeps the active project')
+
+tx:RegisterVars()
+tx.m_LoadingInProgress, tx.m_WaitingForBatchAck, tx.m_BatchAckSafety = true, true, 20
+tx._HasConnectedPlayers = function() return true end
+tx:OnUpdatePass(1, UpdatePass.UpdatePass_PreSim)
+assert(tx.m_LoadingInProgress and tx.m_WaitingForBatchAck)
+tx._HasConnectedPlayers = function() return false end
+tx:OnUpdatePass(1, UpdatePass.UpdatePass_PreSim)
+assert(not tx.m_LoadingInProgress and not tx.m_WaitingForBatchAck)
+print('PASS: the last batch stops waiting when the client leaves')

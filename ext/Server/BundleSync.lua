@@ -151,23 +151,28 @@ function BundleSync:OnRequestApply(p_Player, p_Json)
 	end
 
 	local s_Header = ProjectManager.m_CurrentProjectHeader
-	m_Logger:Write(p_Player.name .. " applies " .. BundleManager:Encode(s_Manifest))
+	m_Logger:Write((p_Player and p_Player.name or "RCON") .. " applies " .. BundleManager:Encode(s_Manifest))
 
 	if s_Header ~= nil and s_Header.id ~= nil then
-		if not DataBaseManager:SetProjectBundleManifest(s_Header.id, s_Manifest) then
-			self:SendStatus(p_Player, { error = "Could not save the bundles into project " .. tostring(s_Header.projectName) })
-			return
+		-- Applying bundles saves the current edits with the new manifest. The
+		-- selected revision keeps its original objects and dependencies.
+		local ok, reason, id = ProjectManager:SaveProjectCoroutine(s_Header, s_Manifest)
+		if not ok or not id then
+			local s_Error = reason or ("Could not save the bundles into project " .. tostring(s_Header.projectName))
+			self:SendStatus(p_Player, { error = s_Error })
+			return false, s_Error
 		end
 
 		self:SendStatus(nil, { message = "Saved into " .. tostring(s_Header.projectName) .. "; reloading the project with them" })
-		ProjectManager:OnRequestProjectLoad(p_Player, s_Header.id)
-		return
+		ProjectManager:OnRequestProjectLoad(p_Player, id)
+		return true, id
 	end
 
 	BundleManager:SetManifest(s_Manifest)
 	self:Broadcast()
 	self:SendStatus(nil, { message = "Reloading the level with them" })
 	self:ReloadLevel()
+	return true
 end
 
 ---Only bundles the catalog lists can be mounted: a typo would otherwise fail inside the engine's load.

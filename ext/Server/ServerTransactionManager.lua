@@ -249,6 +249,12 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 
 	if #self.m_Queue == 0 then
 		-- Bulk load drained; clear the loading flag once the last batch was ACKed.
+		if self.m_WaitingForBatchAck then
+			self.m_BatchAckSafety = self.m_BatchAckSafety - p_DeltaTime
+			if self.m_BatchAckSafety <= 0 or not self:_HasConnectedPlayers() then
+				self.m_WaitingForBatchAck = false
+			end
+		end
 		if self.m_LoadingInProgress and not self.m_WaitingForBatchAck then
 			self.m_LoadingInProgress = false
 

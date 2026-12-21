@@ -179,7 +179,9 @@ function ContentPacks:RuntimeMode(p_Map, p_Layout, p_Current, p_CurrentMap)
 	local s_Level = p_Map:gsub('.*/', ''):lower()
 	local s_Source = (p_CurrentMap or ''):gsub('.*/', ''):lower()
 	local s_Current = (p_Current or ''):lower()
-	local s_Live = self.m_RuntimePaths[s_Source .. '_' .. s_Current]
+	-- Extensions may reload after Level:Loaded, before we have a current
+	-- map or mode. Registered destination paths still constrain this load.
+	local s_Live = next(self.m_RuntimePaths) ~= nil
 	if p_Current and self:LayoutMode(p_Map, p_Current) == p_Layout and
 		(not s_Live or self.m_RuntimePaths[s_Level .. '_' .. s_Current]) then
 		return p_Current
@@ -187,7 +189,7 @@ function ContentPacks:RuntimeMode(p_Map, p_Layout, p_Current, p_CurrentMap)
 
 	local s_Selected, s_KnownLayout
 	for _, l_Modes in ipairs(self.m_PackModes) do
-		local s_Choices = l_Modes[s_Source .. '/' .. s_Current] and l_Modes.preferred[s_Level .. '/' .. p_Layout:lower()]
+		local s_Choices = (s_Live or l_Modes[s_Source .. '/' .. s_Current]) and l_Modes.preferred[s_Level .. '/' .. p_Layout:lower()]
 		if s_Choices then s_KnownLayout = true end
 		for _, l_Mode in ipairs(s_Choices or {}) do
 			if self:LayoutMode(p_Map, l_Mode) == p_Layout and
