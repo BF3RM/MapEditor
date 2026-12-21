@@ -21,6 +21,7 @@ end
 function ServerTransactionManager:RegisterVars()
 	self.m_QueueDelay = 0
 	self.m_Queue = {}
+	self.m_ProjectSpawns = {}
 	self.m_Transactions = {}
 	self.m_PlayersReady = {}
 	self.m_LoadingProjectLastTransactionId = nil
@@ -146,7 +147,7 @@ function ServerTransactionManager:SyncClient(p_Player, p_TransactionId)
 	if p_TransactionId == #self.m_Transactions then
 		-- m_Logger:Write("Client up to date")
 		-- Empty response, so the player know it has finished syncing.
-		NetEvents:SendToLocal("ServerTransactionManager:SyncClientContext", p_Player, nil, nil, s_ProjectTarget)
+		NetEvents:SendToLocal("ServerTransactionManager:SyncClientContext", p_Player, nil, nil, s_ProjectTarget, self.m_SkippedDuringLoad)
 		return
 	--- Desync should only happen when a player first loads in (transactionId is 0), otherwise we fucked up.
 	elseif p_TransactionId ~= 0 then
@@ -185,7 +186,8 @@ function ServerTransactionManager:SyncClient(p_Player, p_TransactionId)
 		p_Player,
 		s_UpdatedGameObjectTransferDatas,
 		s_LastTransaction,
-		s_ProjectTarget
+		s_ProjectTarget,
+		self.m_SkippedDuringLoad
 	)
 end
 
@@ -357,6 +359,8 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		end
 
 		if s_CARResponseType == CARResponseType.Success then
+			-- A successful load belongs to the scene now. A later deletion must stay deleted.
+			self.m_ProjectSpawns[l_Command] = nil
 			-- A command may succeed without producing a result to echo (RevertBlueprintOverrides,
 			-- UndoApplyBlueprintOverrides return nil, Success). Indexing that nil threw
 			-- "attempt to index a nil value (local 's_CommandActionResult')" out of this loop, so a

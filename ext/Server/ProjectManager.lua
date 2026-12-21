@@ -111,7 +111,7 @@ function ProjectManager:TakeBootProject()
 		return
 	end
 
-	self.m_CurrentProjectHeader = s_Project.header
+	self:SelectProjectHeader(s_Project)
 	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
 	self.m_BootLoading = s_Id
 	-- Its packs and mounts load with this first level (no client is connected yet).
@@ -126,6 +126,16 @@ function ProjectManager:OnLoadResources()
 		VehiclePartManager:LoadForProject(self.m_BootLoading)
 		self.m_BootLoading = nil
 	end
+end
+
+-- Projects already in mod.db predate bundle manifests. Resolve them on selection,
+-- without changing the stored project until the mapper saves it.
+function ProjectManager:SelectProjectHeader(p_Project)
+	local s_Header = p_Project.header
+	if s_Header.bundleManifest == nil then
+		s_Header.bundleManifest = ContentPacks:InferManifest(s_Header, p_Project.data)
+	end
+	self.m_CurrentProjectHeader = s_Header
 end
 
 function ProjectManager:RegisterVars()
@@ -430,8 +440,8 @@ function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName, p_De
 		s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
 
 		if s_Success then
-			local s_Manifest = BundleManager:Normalize(s_Header.bundleManifest or p_DefaultManifest)
-			DataBaseManager:SetProjectBundleManifest(s_HeaderId, not BundleManager:IsEmpty(s_Manifest) and s_Manifest or nil)
+			local s_Manifest = s_Header.bundleManifest or p_DefaultManifest or ContentPacks:InferManifest(s_Header, s_Data)
+			DataBaseManager:SetProjectBundleManifest(s_HeaderId, s_Manifest and BundleManager:Normalize(s_Manifest) or nil)
 			TerrainEditManager:ImportInto(s_HeaderId, s_ProjectSave)
 			self:ImportEbxInto(s_HeaderId, s_ProjectSave)
 		end
@@ -606,7 +616,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 	end
 
 	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
-	self.m_CurrentProjectHeader = s_Project.header
+	self:SelectProjectHeader(s_Project)
 
 	local s_MapName = s_Project.header.mapName
 	local s_GameModeName = s_Project.header.gameModeName
@@ -776,6 +786,29 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 		end
 	end
 
+	-- Missing bundles can leave valid RealityMod objects out of the live scene.
+	-- Preserve their full records on save, with any live replacement taking precedence.
+	local s_RequiredBundles = {}
+	for l_Name, l_Value in pairs(self.m_LoadedBundles) do
+		s_RequiredBundles[l_Name] = l_Value
+	end
+	if next(ServerTransactionManager.m_ProjectSpawns) then
+		local s_Present = {}
+		for _, l_Record in ipairs(s_GameObjectSaveDatas) do
+			s_Present[tostring(l_Record.guid):upper()] = true
+		end
+		for _, l_Record in pairs(ServerTransactionManager.m_ProjectSpawns) do
+			local s_Guid = tostring(l_Record.guid):upper()
+			if not s_Present[s_Guid] then
+				table.insert(s_GameObjectSaveDatas, l_Record)
+				s_Present[s_Guid] = true
+			end
+		end
+		for l_Name, l_Value in pairs(self.m_CurrentProjectHeader.requiredBundles or {}) do
+			s_RequiredBundles[l_Name] = l_Value
+		end
+	end
+
 	-- Restore creation order from the guid-keyed (i.e. unordered) walk above. Lua's table.sort is
 	-- NOT stable, so equal timestamps would come out in an arbitrary — and differently arbitrary
 	-- each run — order, which is what made the Scene Instances list reshuffle on every reload.
@@ -805,14 +838,14 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 		projectName = p_ProjectHeader.projectName,
 		mapName = self.m_MapName,
 		gameModeName = self.m_GameMode,
-		requiredBundles = self.m_LoadedBundles
+		requiredBundles = s_RequiredBundles
 	}
-	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, self.m_LoadedBundles, s_GameObjectSaveDatas, SAVE_VERSION)
+	local s_Success, s_Msg, s_HeaderId = DataBaseManager:SaveProject(p_ProjectHeader.projectName, self.m_CurrentProjectHeader.mapName, self.m_CurrentProjectHeader.gameModeName, s_RequiredBundles, s_GameObjectSaveDatas, SAVE_VERSION)
 
 	if s_Success and s_HeaderId ~= nil then
 		-- What this level was loaded with (packs + mounts) is part of the project.
 		local s_Manifest = BundleManager:GetApplied() or BundleManager:GetManifest()
-		DataBaseManager:SetProjectBundleManifest(s_HeaderId, not BundleManager:IsEmpty(s_Manifest) and s_Manifest or nil)
+		DataBaseManager:SetProjectBundleManifest(s_HeaderId, s_Manifest)
 		-- The saved header as the database has it (id, timeStamp): the project list marks it current,
 		-- and the terrain status can offer it for the next server start.
 		self.m_CurrentProjectHeader = DataBaseManager:GetProjectHeader(s_HeaderId) or self.m_CurrentProjectHeader
@@ -1005,6 +1038,9 @@ end
 ---@param p_ProjectSaveData ProjectDataEntry[]
 function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 	local s_SaveFileCommands = {}
+	-- Key by the server-created command, never by client-supplied sender or guid.
+	-- Keep the original record only until its spawn succeeds, including across queued retries.
+	ServerTransactionManager.m_ProjectSpawns = {}
 
 	-- ipairs, not pairs: the save array is written in sorted creation order and the commands are
 	-- queued/executed in the order we build them here, so iteration order IS the load order that
@@ -1076,6 +1112,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				}
 			}
 
+			ServerTransactionManager.m_ProjectSpawns[s_Command] = l_GameObjectSaveData
 			table.insert(s_SaveFileCommands, s_Command)
 		end
 

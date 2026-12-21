@@ -94,6 +94,43 @@ function ContentPacks:Configs()
 	return s_Configs
 end
 
+-- Old project exports list every bundle the editor observed. Only select installed
+-- packs that declare dependencies from another level. Never mount a raw save path.
+function ContentPacks:InferManifest(p_Header, p_Data)
+	local s_Level = (p_Header.mapName or ''):gsub('.*/', ''):lower()
+	if s_Level == '' then return nil end
+	local s_Wanted = {}
+	for l_Key, l_Value in pairs(p_Header.requiredBundles or {}) do
+		local s_Name = type(l_Key) == 'number' and l_Value or l_Key
+		local s_Folder = _LevelFolder(s_Name)
+		if l_Value and s_Folder and s_Folder ~= 'levels/' .. s_Level .. '/' then
+			s_Wanted[s_Name:lower()] = true
+		end
+	end
+	-- Some exports only recorded the stock bundles. An explicitly placed
+	-- custom blueprint can still name its source level in its asset path.
+	local s_Foreign = {}
+	for _, l_Record in ipairs(p_Data or {}) do
+		if l_Record.origin == GameObjectOriginType.Custom and l_Record.blueprintCtrRef then
+			local s_Folder = _LevelFolder(l_Record.blueprintCtrRef.name)
+			if s_Folder and s_Folder ~= 'levels/' .. s_Level .. '/' then
+				s_Foreign[s_Folder] = true
+			end
+		end
+	end
+	local s_Packs = {}
+	for _, l_Pack in ipairs(self.m_Packs) do
+		local s_Match = false
+		for _, l_Bundles in pairs(self.m_Common[l_Pack].bundles or {}) do
+			for _, l_Name in ipairs(l_Bundles) do
+				if s_Wanted[l_Name:lower()] or s_Foreign[_LevelFolder(l_Name)] then s_Match = true end
+			end
+		end
+		if s_Match then table.insert(s_Packs, l_Pack) end
+	end
+	if #s_Packs > 0 then return { packs = s_Packs } end
+end
+
 function ContentPacks:UpdateConfig()
 	local s_LevelPath = SharedUtils:GetLevelName() or ""
 	local s_Level = s_LevelPath:gsub(".*/", "")

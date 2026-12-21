@@ -1,0 +1,43 @@
+-- From the editor root, run vu-devenv/tools/lua54 tools/test_content_inference.lua.
+local function noop() end
+Logger = function() return { Write = noop, Warning = noop } end
+Hooks, Events = { Install = noop }, { Subscribe = noop }
+ResourceCompartment = { ResourceCompartment_Game = 3 }
+ME_CONFIG = { CONTENT_PACKS = { "RealityMod" } }
+function class()
+	local c = {}
+	c.__index = c
+	return setmetatable(c, { __call = function()
+		local obj = setmetatable({}, c)
+		if obj.__init and c.OnVisualTerrainLoad then obj:__init() end
+		return obj
+	end })
+end
+package.preload['__shared/ContentPacks/RealityMod/Common'] = function()
+	return dofile('ext/Shared/ContentPacks/RealityMod/Common.lua')
+end
+local packs = dofile('ext/Shared/ContentPacks/ContentPacks.lua')
+local function infer(bundles)
+	return packs:InferManifest({ mapName = 'Levels/XP1_004/XP1_004', requiredBundles = bundles })
+end
+assert(infer({['levels/sp_bank/sp_bank'] = true}).packs[1] == 'RealityMod')
+assert(infer({'Levels/SP_Tank/DesertFort'}).packs[1] == 'RealityMod')
+assert(infer({['Levels/SP_Bank/SP_Bank'] = false}) == nil)
+assert(infer({['Levels/XP1_004/XP1_004'] = true, ['gameconfigurations/game'] = true}) == nil)
+assert(infer({'Levels/NotInstalled/Unknown'}) == nil)
+assert(packs:InferManifest({mapName='MP_001', requiredBundles={'Levels/MP_001/Conquest_Large'}}) == nil)
+assert(infer(nil) == nil)
+GameObjectOriginType = { Custom = 2 }
+local h = { mapName = 'XP1_002', requiredBundles = {'Levels/XP1_002/CQ_L'} }
+local object = { origin = 2, blueprintCtrRef = { name = 'Levels/SP_Tank/Props/Barrier' } }
+assert(packs:InferManifest(h, {object}).packs[1] == 'RealityMod')
+object.origin = 1
+assert(packs:InferManifest(h, {object}) == nil)
+print('PASS: content pack inference from bundle flags and lists, native and unknown bundles ignored')
+local manager = dofile('ext/Server/ProjectManager.lua')
+object.origin = 2
+manager:SelectProjectHeader({header=h, data={object}})
+assert(manager.m_CurrentProjectHeader.bundleManifest.packs[1]=='RealityMod')
+h.bundleManifest={packs={}}
+manager:SelectProjectHeader({header=h, data={object}})
+assert(#manager.m_CurrentProjectHeader.bundleManifest.packs==0)

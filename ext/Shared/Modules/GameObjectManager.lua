@@ -717,6 +717,10 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 		return false
 	end
 
+	-- Legacy project files may use lowercase GUIDs. The entity creation callback
+	-- indexes pending spawns using the engine's canonical string representation.
+	p_BlueprintInstanceGuid = tostring(s_Blueprint.instanceGuid)
+
 	local s_ObjectBlueprint = _G[s_Blueprint.typeInfo.name](s_Blueprint)
 
 	-- Some gameplay prefabs cannot be instantiated at all without killing the client (GH #393).

@@ -9,10 +9,11 @@ entry or command that does it. Deeper documents are linked where a step has more
 - `vumm install mapeditor@preview` in the server's `Admin` folder, or unpack a release zip into
   `Admin/Mods/MapEditor` and add `mapeditor` to `ModList.txt`.
 - In `Admin/Startup.txt`: `vu.DisablePreRound true`. With a pre-round the round restarts on join.
-- For the RealityMod content pack (section 3): build its terrain-free clones of other levels' bundles from your
-  own game once, in the MapEditor folder: `tools/content_packs/build_refs.py --rime <RimeREPL.dll> --game
-  "<Battlefield 3 folder>"`. They are partly game content, so no release ships them. `tools/level.py build`
-  builds them itself.
+- With vu-devenv, `./dev docker up` prepares the content packs before staging. For a standalone
+  server run `python3 tools/content_packs/prepare_editor.py` from the source checkout before installing
+  the mod. Set `BF3_GAME` to your BF3 folder if Steam is elsewhere. The script uses the level
+  generator's Rime build or `RIME_REPL` if supplied. Keep the generated files under `sb/Win32/mapeditor`
+  local to your installation. A second run reuses the cached references.
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
 
 ## 2. Edit
@@ -45,6 +46,14 @@ list shows each client loaded the same. Save first: the reload starts from the s
 File > **Import RealityMod Levels** downloads RealityMod's 21 level saves and stores each as a project named
 `RealityMod <map>` with the RealityMod pack chosen. File > **Project Settings**, pick one, **Load**: the level
 loads with the content it needs, nothing else to install. Edit, then save under your own name (File > Save as).
+
+When importing an older JSON file or opening a project without a bundle manifest, the editor
+checks the required bundles and the source levels of custom blueprints against each installed
+pack's common bundle list. An explicit manifest takes precedence, including an empty selection.
+Use **File > Bundle Manager** to change which packs load.
+
+If the Console reports missing assets, the editor keeps the unavailable custom objects when
+you save. Loading extra bundles prevents live terrain edits on affected VU versions.
 
 ## 5. Save and export
 
