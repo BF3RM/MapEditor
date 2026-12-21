@@ -10,6 +10,7 @@ Logger = function() return { Write = noop, Warning = noop, Error = noop } end
 NetEvents = { BroadcastLocal = noop }
 json = { encode = function() return '{}' end }
 ME_CONFIG = {}
+ContentPacks = {}
 GameObjectOriginType = { Custom = 2 }
 CommandActionType = { SpawnGameObjectCommand = 'spawn' }
 GameObjectParentData = { GetRootParentData = function() return {} end }
@@ -55,3 +56,10 @@ project:CreateAndExecuteImitationCommands({})
 project:SaveProjectCoroutine({ projectName = 'other' })
 assert(#saved == 0 and not bundles.foreign)
 print('PASS: queued and skipped spawns, preserved bundles, deletion, replacement and new project')
+
+ContentPacks.m_Project = {forks = {abc = 'def', xyz = 'uvw'}}
+local row = {blueprintCtrRef = {partitionGuid='ABC'}, parentData={guid='XYZ'}, originalRef={guid='ABC'}}
+project:TranslateProjectRefs({row}, false)
+assert(row.blueprintCtrRef.partitionGuid == 'DEF' and row.parentData.guid == 'UVW' and row.originalRef.guid == 'ABC')
+project:TranslateProjectRefs({row}, true)
+assert(row.blueprintCtrRef.partitionGuid == 'ABC' and row.parentData.guid == 'XYZ')

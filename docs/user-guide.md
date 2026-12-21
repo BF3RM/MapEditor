@@ -11,8 +11,10 @@ entry or command that does it. Deeper documents are linked where a step has more
 - In `Admin/Startup.txt`: `vu.DisablePreRound true`. With a pre-round the round restarts on join.
 - For RealityMod, run `python3 tools/content_packs/prepare_editor.py` in the source checkout before
   installing the mod. Set `BF3_GAME` to the Battlefield 3 folder if it is outside the default Steam library.
-  The script uses LevelLoaderGen’s pinned Rime and caches local bundle clones and a
-  server blueprint index. Keep the generated files with the server mod. vu-devenv runs this step on startup.
+  vu-devenv runs this automatically before staging. On first use, allow several minutes for the pinned
+  Rime builds and project content. It reads the exact RMLevelLoaderGen revision in the pack's Saves.lua
+  from a sibling checkout or fetches it into the local cache. Keep the generated files with the server mod.
+  They include local game data and must stay out of source control. Subsequent runs reuse cached builds.
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
 
 ## 2. Edit
@@ -32,7 +34,10 @@ entry or command that does it. Deeper documents are linked where a step has more
 
 For older projects without a bundle manifest, MapEditor checks recorded bundle names and looks up placed
 blueprints in the local game index. It checks the map and recorded mode bundles before selecting a pack
-that supplies missing content. Automatic selection loads the matching bundles and their parent levels.
+that supplies missing content. For published RM projects the server builds a bundle containing only
+the extra assets the project uses, with their shaders, variations and network registry entries.
+Maps covered by the base game load without a pack. For other saves the editor checks bundle membership
+against the installed game and loads the matching providers and their parent levels.
 Use **Load full packs** in the Bundle Manager to browse the entire library, then **Apply and reload level**.
 An explicit pack selection, including an empty one, takes precedence.
 
@@ -49,7 +54,7 @@ list shows each client loaded the same. Save first: the reload starts from the s
 ## 4. RealityMod maps in one click
 
 File > **Import RealityMod Levels** downloads RealityMod's 21 level saves and stores each as a project named
-`RealityMod <map>` with the RealityMod pack chosen. File > **Project Settings**, pick one, **Load**: the level
+`RealityMod <map>` with its dependencies selected. File > **Project Settings**, pick one, **Load**: the level
 loads with the content it needs, nothing else to install. Edit, then save under your own name (File > Save as).
 
 ## 5. Save and export

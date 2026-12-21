@@ -128,6 +128,30 @@ function ProjectManager:OnLoadResources()
 	end
 end
 
+-- Rime gives a duplicate blueprint a separate identity inside the editor
+-- bundle. Only the running level uses those GUIDs. The project keeps BF3's
+-- original references so it can be reopened or exported on another host.
+function ProjectManager:TranslateProjectRefs(p_Records, p_ForSave)
+	local s_Project = ContentPacks.m_Project
+	if not s_Project or not next(s_Project.forks) then return end
+	local s_Map = s_Project.forks
+	if p_ForSave then
+		s_Map = {}
+		for original, fork in pairs(s_Project.forks) do s_Map[fork] = original end
+	end
+	for _, record in ipairs(p_Records) do
+		for _, field in ipairs({'blueprintCtrRef', 'parentData'}) do
+			local ref = record[field]
+			if type(ref) == 'table' then
+				for _, key in ipairs({'partitionGuid', 'instanceGuid', 'guid', 'primaryInstanceGuid'}) do
+					local new = s_Map[tostring(ref[key]):lower()]
+					if new then ref[key] = new:upper() end
+				end
+			end
+		end
+	end
+end
+
 -- Projects already in mod.db predate bundle manifests. Resolve them on selection,
 -- without changing the stored project until the mapper saves it.
 function ProjectManager:SelectProjectHeader(p_Project)
@@ -808,6 +832,8 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 		end
 	end
 
+	self:TranslateProjectRefs(s_GameObjectSaveDatas, true)
+
 	-- Restore creation order from the guid-keyed (i.e. unordered) walk above. Lua's table.sort is
 	-- NOT stable, so equal timestamps would come out in an arbitrary — and differently arbitrary
 	-- each run — order, which is what made the Scene Instances list reshuffle on every reload.
@@ -1036,6 +1062,7 @@ end
 ---We're creating commands from the savefile, basically imitating every step that has been undertaken
 ---@param p_ProjectSaveData ProjectDataEntry[]
 function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
+	self:TranslateProjectRefs(p_ProjectSaveData, false)
 	local s_SaveFileCommands = {}
 	-- Key by the server-created command, never by client-supplied sender or guid.
 	-- Keep the original record only until its spawn succeeds, including across queued retries.

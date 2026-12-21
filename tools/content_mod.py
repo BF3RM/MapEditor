@@ -551,7 +551,7 @@ def choose_parents(bundles, probe, rime, game, sb, work):
             continue
         level, mode = b['keys'][0].split('/')
         main = level_bundle({'mapName': level})[len('win32/'):]
-        mine = dups.get(('win32/' + b['bundle']).lower(), [])
+        mine = level_duplicates(b, dups)
         names = {n.lower(): g for g, (n, _) in r['added'].items()}
         score, chains, todo = {}, {}, list(b['candidates'])
         while todo:
@@ -687,6 +687,17 @@ def placed_variations(bundles, probe, rime, game, work):
                          'would draw it with no variation set: %s (log %s)' % (', '.join(nowhere), log_path))
 
 
+def level_duplicates(b, dups):
+    """The checker scans the whole superbundle. Only this map can collide with its own additions."""
+    prefix = 'win32/levels/' + b['keys'][0].split('/')[0].lower() + '/'
+    matches = []
+    for name, kind, owners in dups.get(('win32/' + b['bundle']).lower(), []):
+        local = [owner for owner in owners.split(', ') if owner.lower().startswith(prefix)]
+        if local:
+            matches.append((name, kind, ', '.join(local)))
+    return matches
+
+
 def forks(bundles, rime, game, sb, work):
     """The blueprints each bundle carries that a bundle of the level loads too (b['forks'], [(partition, type, level
     bundles)]), which the build carries as forks: fresh guids and a new name, every reference the bundle makes to
@@ -700,7 +711,7 @@ def forks(bundles, rime, game, sb, work):
     _, dups = check_textures(rime, game, sb, work, sorted({d for b in bundles for d in b['deps']}),
                              sorted({'win32/levels/%s/' % b['keys'][0].split('/')[0] for b in bundles}), gate=False)
     for i, b in enumerate(bundles):
-        b['forks'] = sorted((p, k, w) for p, k, w in dups.get(('win32/' + b['bundle']).lower(), [])
+        b['forks'] = sorted((p, k, w) for p, k, w in level_duplicates(b, dups)
                             if k.endswith('Blueprint'))
         b['forks_file'] = None
         if b['forks']:
@@ -848,7 +859,7 @@ def closures(bundles, rime, game, sb_name, log_path=None):
                                  sorted({'win32/levels/%s/' % b['keys'][0].split('/')[0] for b in bundles}))
     carried_registry(bundles, reports, rime, game, work)
     for b, r in zip(bundles, reports):
-        r['duplicates'] = dups.get(('win32/' + b['bundle']).lower(), [])
+        r['duplicates'] = level_duplicates(b, dups)
         twice = [p for p, k, _ in r['duplicates'] if k.endswith('Blueprint')]
         if twice:
             raise SystemExit('error: %s carries blueprint(s) the level loads too, not forked (the server hangs loading the level): %s '

@@ -11,6 +11,7 @@ import build_refs
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import content_mod
 import level
+import project_content
 
 TYPES = "PrefabBlueprint,EffectBlueprint,ObjectBlueprint,SpatialPrefabBlueprint,VehicleBlueprint,SoldierBlueprint"
 
@@ -66,6 +67,8 @@ def main():
     for pack in packs:
         build_refs.build(pack, str(rime), game)
     index(root, packs, game, build_refs.rime_command(str(rime)))
+    with level.cache_lock('editor-projects'):
+        project_content.prepare(root, game)
 
 
 if __name__ == "__main__":

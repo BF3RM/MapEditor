@@ -27,3 +27,6 @@ tools/e2e/spawn_sweep_progress.jsonl
 # of them is game content, so never committed.
 sb/Win32/mapeditor/*_refs.*
 /ext/Server/BlueprintBundles.lua
+
+/ext/Shared/ProjectContent.lua
+/sb/Win32/mapeditor/mapeditor_slice.*

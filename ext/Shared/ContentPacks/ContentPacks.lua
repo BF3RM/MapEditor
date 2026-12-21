@@ -51,6 +51,7 @@ local function _LevelFolder(p_Name)
 end
 
 function ContentPacks:__init()
+	self.m_Projects = _Require('__shared/ProjectContent')
 	self.m_Packs = ME_CONFIG.CONTENT_PACKS or {}
 	self.m_Common = {}
 	self.m_Active = {}             -- level, level+mode and mode configs of every pack, for this level
@@ -148,6 +149,8 @@ function ContentPacks:InferManifest(p_Header, p_Data)
 	if not s_Level:match('^[%w_]+$') or not s_Mode:match('^[%w_]*$') then return nil end
 	local s_Folder = 'levels/' .. s_Level:lower() .. '/'
 	local s_Native = { [s_Folder .. s_Level:lower()] = true }
+	local s_Key = s_Level:lower() .. '/' .. s_Mode:lower()
+	local s_Project = (self.m_Projects.levels or {})[s_Key]
 	local s_Wanted = {}
 	for l_Key, l_Value in pairs(p_Header.requiredBundles or {}) do
 		local s_Name = type(l_Key) == 'number' and l_Value or l_Key
@@ -166,6 +169,9 @@ function ContentPacks:InferManifest(p_Header, p_Data)
 	for _, l_Record in ipairs(p_Data or {}) do
 		local s_Ref = l_Record.blueprintCtrRef
 		if l_Record.origin == GameObjectOriginType.Custom and not l_Record.isDeleted and s_Ref and s_Ref.name then
+			if s_Project and not s_Project.roots[tostring(s_Ref.partitionGuid):lower()] then
+				s_Project = nil
+			end
 			local s_Owners = s_Index[s_Ref.name:lower()] or {}
 			local s_Loaded = false
 			for _, l_Name in ipairs(s_Owners) do
@@ -195,6 +201,9 @@ function ContentPacks:InferManifest(p_Header, p_Data)
 		if s_Match then table.insert(s_Packs, l_Pack) end
 	end
 	if #s_Packs == 0 then return nil end
+	-- Prepared projects carry their complete dependency graph in one bundle.
+	if s_Project and s_Project.bundle == '' then return { packs = {} } end
+	if s_Project then return { packs = s_Packs, packBundles = { s_Project.bundle } } end
 	-- Sub-worlds reference their parent level. Resolve it through the game's
 	-- bundle catalog, then intersect with the pack at load time.
 	local s_Names = {}
@@ -218,6 +227,12 @@ function ContentPacks:UpdateConfig()
 
 	self.m_Providers, self.m_ScopedConfigs = nil, nil
 	self.m_Active = {}
+	self.m_Project = nil
+	local s_Project = (self.m_Projects.levels or {})[s_Level:lower() .. '/' .. s_GameMode:lower()]
+	if s_Project and _Contains(BundleManager:ActivePackBundles() or {}, s_Project.bundle) then
+		self.m_Project = s_Project
+		return
+	end
 
 	for _, l_Pack in ipairs(BundleManager:ActivePacks()) do
 		self.m_Active[l_Pack] = _PackConfigs(l_Pack, s_LevelPath, s_Level, s_GameMode)
@@ -268,7 +283,15 @@ end
 function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 	if p_Compartment == ResourceCompartment.ResourceCompartment_Game then
 		self:UpdateConfig()
-		self:MountSuperBundles()
+		if self.m_Project then
+			if not self.m_ProjectMounted then
+				ResourceManager:MountSuperBundle(self.m_Projects.mount)
+				self.m_ProjectMounted = true
+			end
+			TerrainEdits:OnForeignContent(self.m_Project.bundle)
+		else
+			self:MountSuperBundles()
+		end
 	end
 
 	local s_Bundles = {}
@@ -317,6 +340,20 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 		end
 	end
 
+	-- Rime excluded dependencies supplied by the main level. The new
+	-- bundle must be in the same compartment and after the main bundle.
+	if self.m_Project and p_Compartment == ResourceCompartment.ResourceCompartment_Game then
+		local s_Merged = {}
+		for _, l_Name in ipairs(p_Bundles) do
+			table.insert(s_Merged, l_Name)
+			if l_Name:lower() == self.m_Project.main then
+				table.insert(s_Merged, self.m_Project.bundle)
+				s_Added = s_Added + 1
+			end
+		end
+		p_Bundles = s_Merged
+	end
+
 	if s_Added == 0 then
 		if p_Compartment == ResourceCompartment.ResourceCompartment_Game then
 			BundleManager:OnGameBundles(p_Bundles, s_Substituted)
@@ -363,6 +400,17 @@ function ContentPacks:RefFor(p_Bundle)
 end
 
 function ContentPacks:OnRegisterEntityResources(p_LevelData)
+	if self.m_Project then
+		local s_Registry = RegistryContainer()
+		for l_Field, l_Refs in pairs(self.m_Project.registry) do
+			for _, l_Ref in ipairs(l_Refs) do
+				local s_Instance = ResourceManager:FindInstanceByGuid(Guid(l_Ref[1]), Guid(l_Ref[2]))
+				if not s_Instance then error('Missing project registry entry ' .. l_Ref[2]) end
+				s_Registry[l_Field]:add(_G[s_Instance.typeInfo.name](s_Instance))
+			end
+		end
+		ResourceManager:AddRegistry(s_Registry, ResourceCompartment.ResourceCompartment_Game)
+	end
 	for _, l_Config in ipairs(self:Configs()) do
 		for l_Compartment, l_Names in pairs(l_Config.registries or {}) do
 			for _, l_Name in ipairs(l_Names) do
@@ -445,6 +493,7 @@ function ContentPacks:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint)
 end
 
 function ContentPacks:OnLevelDestroy()
+	self.m_Project = nil
 	for _, l_SuperBundle in ipairs(self.m_LevelSuperBundles) do
 		ResourceManager:UnmountSuperBundle(l_SuperBundle)
 	end

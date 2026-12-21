@@ -321,15 +321,16 @@ def main():
             [dict(bundles[0], forks_file='/w/forks_0.txt')], '/game', '/o', 'mapeditor/x', '/probe'))
         real_check = content_mod.check_textures
         content_mod.check_textures = lambda *a, **k: ([], {'win32/' + bundles[0]['bundle'].lower(): [
-            ('vehicles/t90/t90_wreck', 'ObjectBlueprint', 'win32/levels/xp5_002/cql'),
-            ('vehicles/t90/t90_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp5_002/cql')]})
+            ('vehicles/t90/other_level_only', 'ObjectBlueprint', 'win32/levels/xp5_002/cql'),
+            ('vehicles/t90/t90_wreck', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l'),
+            ('vehicles/t90/t90_wreck_mesh', 'RigidMeshAsset', 'win32/levels/xp1_002/cq_l')]})
         try:
             fb = [dict(bundles[0]), dict(bundles[1])]
             content_mod.forks(fb, 'rime', '/game', '/w/probe.sb', work)
         finally:
             content_mod.check_textures = real_check
         check('only the duplicated blueprints are forked, not their meshes',
-              fb[0]['forks'] == [('vehicles/t90/t90_wreck', 'ObjectBlueprint', 'win32/levels/xp5_002/cql')]
+              fb[0]['forks'] == [('vehicles/t90/t90_wreck', 'ObjectBlueprint', 'win32/levels/xp1_002/cq_l')]
               and open(fb[0]['forks_file']).read() == 'vehicles/t90/t90_wreck\n' and fb[1]['forks_file'] is None, fb)
         sd = os.path.join(work, 'saves')
         os.makedirs(sd, exist_ok=True)

@@ -69,6 +69,8 @@ assert(#manager.m_CurrentProjectHeader.bundleManifest.packs==0)
 if #arg > 0 then
 	local decode = dofile('tools/e2e/server/decode_json.lua')
 	package.loaded.BlueprintBundles = dofile('ext/Server/BlueprintBundles.lua')
+	packs.m_Projects = dofile('ext/Shared/ProjectContent.lua')
+	local native, prepared = 0, 0
 	table.insert(package.searchers, function(name)
 		return loadfile(name:gsub('^__shared/', 'ext/Shared/') .. '.lua')
 	end)
@@ -77,7 +79,28 @@ if #arg > 0 then
 		local save = decode(file:read('a'))
 		file:close()
 		local manifest = packs:InferManifest(save.header, save.data)
-		assert(manifest and manifest.packs[1] == 'RealityMod', path)
+		local key = (save.header.mapName .. '/' .. save.header.gameModeName):lower()
+		local entry = assert(packs.m_Projects.levels[key], path)
+		assert(manifest, path)
+		if entry.bundle == '' then
+			assert(#manifest.packs == 0, path)
+			native = native + 1
+		else
+			assert(manifest.packs[1] == 'RealityMod', path)
+			bundles.m_Manifest = bundles:Normalize(manifest)
+			assert(#bundles.m_Manifest.packBundles == 1 and bundles.m_Manifest.packBundles[1] == entry.bundle, path)
+			SharedUtils = {
+				GetLevelName = function() return save.header.mapName end,
+				GetCurrentGameMode = function() return save.header.gameModeName end
+			}
+			ResourceManager = {MountSuperBundle = noop}
+			TerrainEdits = {OnForeignContent = noop}
+			bundles.OnGameBundles = noop
+			local mounted = packs:GetBundles({entry.main, 'next'}, 3)
+			assert(#mounted == 3 and mounted[1] == entry.main and mounted[2] == entry.bundle and mounted[3] == 'next')
+			packs:OnLevelDestroy()
+			prepared = prepared + 1
+		end
 	end
-	print('PASS: RealityMod pack selected for ' .. #arg .. ' saves')
+	print('PASS: ' .. prepared .. ' compact project bundles, ' .. native .. ' native maps')
 end

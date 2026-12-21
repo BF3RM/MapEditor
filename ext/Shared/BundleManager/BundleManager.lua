@@ -92,7 +92,7 @@ function BundleManager:Normalize(p_Manifest)
 	if type(p_Manifest.packBundles) == 'table' then
 		local names = {}
 		for _, name in ipairs(p_Manifest.packBundles) do
-			if type(name) == 'string' and name:match('^levels/[%w_]+/[%w_]+$') then
+			if type(name) == 'string' and (name:match('^levels/[%w_]+/[%w_]+$') or name:match('^mapeditor/[%w_]+/[%w_]+$')) then
 				table.insert(names, name)
 			end
 		end
