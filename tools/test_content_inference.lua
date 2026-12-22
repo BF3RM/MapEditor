@@ -81,7 +81,7 @@ if #arg > 0 then
 		local file = assert(io.open(path))
 		local save = decode(file:read('a'))
 		file:close()
-		local manifest = packs:InferManifest(save.header, save.data)
+		local manifest = save.header.bundleManifest or packs:InferManifest(save.header, save.data)
 		local key = (save.header.mapName .. '/' .. save.header.gameModeName):lower()
 		local entry = assert(packs.m_Projects.levels[key], path)
 		assert(manifest and bundles:Normalize(manifest).resolveProject, path)
@@ -96,19 +96,24 @@ if #arg > 0 then
 				GetLevelName = function() return save.header.mapName end,
 				GetCurrentGameMode = function() return save.header.gameModeName end
 			}
-			ResourceManager = {MountSuperBundle = noop}
+			ResourceManager = {MountSuperBundle = noop, UnmountSuperBundle = noop}
 			TerrainEdits = {OnForeignContent = noop}
 			bundles.OnGameBundles = noop
+			local expected = {entry.main, entry.bundle, 'next'}
+			for _, mount in ipairs(bundles.m_Manifest.mounts) do
+				for _, name in ipairs(mount.bundles) do
+					table.insert(expected, name)
+				end
+			end
 			local mounted = packs:GetBundles({entry.main, 'next'}, 3)
-			assert(#mounted == 3 and mounted[1] == entry.main and mounted[2] == entry.bundle and mounted[3] == 'next')
+			assert(table.concat(mounted, ',') == table.concat(expected, ','), path)
 			packs:OnLevelDestroy()
 			for alias, layout in pairs(packs.m_LayoutModes) do
 				local level, mode = alias:match('^([^/]+)/(.+)$')
 				if level == save.header.mapName:lower() and layout == save.header.gameModeName then
 					SharedUtils.GetCurrentGameMode = function() return mode end
 					local variant = packs:GetBundles({'gameplay', entry.main, 'next'}, 3)
-					assert(#variant == 4 and variant[1] == 'gameplay' and variant[2] == entry.main
-						and variant[3] == entry.bundle and variant[4] == 'next', alias)
+					assert(table.concat(variant, ',') == 'gameplay,' .. table.concat(expected, ','), alias)
 					packs:OnLevelDestroy()
 				end
 			end
@@ -190,6 +195,12 @@ packs.m_Destruction.bundles[slice] = {physics={'house'}}
 bundles.m_Manifest = bundles:Normalize({packs={'RealityMod'}, packBundles={slice},
     mounts={{superBundle=extra, bundles={extra}}}})
 result = packs:GetBundles({main}, 3)
-assert(table.concat(result, ',') == 'garage,copy1,' .. main .. ',' .. slice)
+assert(table.concat(result, ',') == main .. ',' .. slice .. ',garage,copy1')
+assert(substitutions[extra] == 'copy1')
+packs:OnLevelDestroy()
+local native = {'gameplay', main, 'next'}
+result = packs:GetBundles(native, 3)
+assert(table.concat(native, ',') == 'gameplay,' .. main .. ',next')
+assert(table.concat(result, ',') == 'gameplay,' .. main .. ',' .. slice .. ',next,garage,copy1')
 packs:OnLevelDestroy()
 print('PASS: a prepared provider claims its own destruction physics before manual mounts')
