@@ -244,7 +244,7 @@ def main():
                     'transform': {'left': {'x': scale, 'y': 0, 'z': 0}, 'up': {'x': 0, 'y': scale, 'z': 0},
                                   'forward': {'x': 0, 'y': 0, 'z': scale}, 'trans': {'x': 0, 'y': 0, 'z': 0}}}
         sc = content_mod.scales({'data': [placed(T, 1.25), placed(T, 1.5), placed(T, 1.0), placed(T, 1.2501)]})
-        check('the scales each partition is placed at, 1 left out', sc == {T: ('objects/flatbedtrailer_01/flatbedtrailer_01', {1.25, 1.5})}, sc)
+        check('world scales include unit transforms', sc == {T: ('objects/flatbedtrailer_01/flatbedtrailer_01', {1.0, 1.25, 1.5})}, sc)
         trailer = {'Instances': {'a': {'$type': 'HavokAsset', 'Name': 'Objects/FlatbedTrailer_01/FlatbedTrailer_01_Physics_0_Win32', 'Scale': 1.0},
                                  'b': {'$type': 'HavokAsset', 'Name': 'Objects/FlatbedTrailer_01/FlatbedTrailer_01_Physics_1_Win32', 'Scale': 1.25},
                                  'c': {'$type': 'HavokAsset', 'Name': 'Objects/FlatbedTrailer_01/FlatbedTrailer_01_Physics_2_Win32', 'Scale': 1.5}}}
@@ -253,6 +253,8 @@ def main():
                      'objects/flatbedtrailer_01/flatbedtrailer_01_physics_1_win32\n'
                      'resource\twin32/levels/xp5_002/xp5_002\tWin32/levels/xp5_002/xp5_002\t'
                      'objects/flatbedtrailer_01/flatbedtrailer_01_physics_2_win32\n')
+        where_log += ('resource\twin32/levels/xp5_002/xp5_002\tWin32/levels/xp5_002/xp5_002\t'
+                      'objects/flatbedtrailer_01/flatbedtrailer_01_physics_0_win32\n')
         asked = []
         def fake_scaled(rime, commands, work_dir, tag, log_path=None, keep_going=False):
             asked.append(commands)
@@ -272,6 +274,33 @@ def main():
         check('the scaled physics the level lacks is carried for a root the level carries: 1.25, not the 1.5 it ships',
               sb[0]['scaled_physics'] == ['objects/flatbedtrailer_01/flatbedtrailer_01_physics_1_win32'], sb[0])
         check('a root the closure adds brings its own physics', sb[1]['scaled_physics'] == [], sb[1])
+        # A native level carries only the 0.8 variant. A unit transform needs
+        # the 1.1 variant, even though neither scale is exactly one.
+        trailer['Instances']['a']['Scale'] = 0.8
+        trailer['Instances']['b']['Scale'] = 1.1
+        del trailer['Instances']['c']
+        layouts = [dict(sb[0], scales=content_mod.scales({'data': [placed(T, scale)]}))
+                   for scale in (1, 0.8)]
+        probes = [{'covered': [T], 'unresolved': []} for _ in layouts]
+        content_mod.run_rime = fake_scaled
+        try:
+            content_mod.scaled_physics(layouts, probes, 'rime', '/game', work)
+        finally:
+            content_mod.run_rime = real
+        check('unit scale chooses the closer asset without leaking it into another layout',
+              layouts[0]['scaled_physics'] == sb[0]['scaled_physics'] and
+              not layouts[1]['scaled_physics'] and not any(r['unresolved'] for r in probes), layouts)
+        warnings = list(content_mod.collision_warnings(layouts[0]))
+        check('the export explains the collision adjustment and exact matches stay quiet',
+              len(warnings) == 1 and 'requested scale 1, nearest collision scale 1.1' in warnings[0]
+              and not list(content_mod.collision_warnings(layouts[1])), warnings)
+        check('deleted placements do not request collision assets',
+              not content_mod.scales({'data': [dict(placed(T, 1), isDeleted=True)]}))
+        trailer['Instances']['physics_a'] = {'ScaledAssets': [{'InstanceGuid': 'A'}]}
+        trailer['Instances']['physics_b'] = {'ScaledAssets': [{'InstanceGuid': 'B'}]}
+        groups = content_mod.collision_groups(trailer)
+        check('each physics entity has its own set of collision scales',
+              sorted(s for group in groups for _, s in group) == [0.8, 1.1] and len(groups) == 2, groups)
         cmds = content_mod.rime_commands([dict(bundles[0], scaled_physics=sb[0]['scaled_physics'])], '/game', '/o', 'mapeditor/x')
         check('the build adds it as a resource, after the roots',
               'add_existing_resource objects/flatbedtrailer_01/flatbedtrailer_01_physics_1_win32 1' in cmds

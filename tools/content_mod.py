@@ -131,17 +131,16 @@ def roots(save):
 
 
 def scales(save):
-    """{blueprint partition guid: (its name, the scales it is placed at other than 1)}: every placed object's world
+    """{blueprint partition guid: (its name, the scales it is placed at)}: every placed object's world
     scale (a prefab's children carry the prefab's), to 3 decimals."""
     out = {}
     for obj in save.get('data') or []:
         ref = obj.get('blueprintCtrRef') or {}
         g, t = ref.get('partitionGuid'), obj.get('transform') or {}
-        if not isinstance(g, str) or not g or not isinstance(t.get('left'), dict):
+        if obj.get('isDeleted') or not isinstance(g, str) or not g or not isinstance(t.get('left'), dict):
             continue
         scale = round(sum(float(v) ** 2 for v in t['left'].values()) ** 0.5, 3)
-        if abs(scale - 1) > 1e-3:
-            out.setdefault(g.lower(), (str(ref.get('name') or '').lower(), set()))[1].add(scale)
+        out.setdefault(g.lower(), (str(ref.get('name') or '').lower(), set()))[1].add(scale)
     return out
 
 
@@ -601,36 +600,71 @@ def havok_scales(partition):
     return out
 
 
-def scaled_physics(bundles, probe, rime, game, work):
-    """The physics a placement's scale selects that the level does not ship (b['scaled_physics']).
+def collision_groups(partition):
+    """Keep scale choices independent for each physics entity in the blueprint."""
+    instances = {k.lower(): v for k, v in partition.get('Instances', {}).items()}
+    groups = []
+    for entity in instances.values():
+        if not isinstance(entity, dict):
+            continue
+        refs = entity.get('ScaledAssets') or []
+        if refs:
+            group = havok_scales({'Instances': {
+                key: instances[key] for ref in refs if isinstance(ref, dict)
+                for key in [str(ref.get('InstanceGuid')).lower()] if key in instances}})
+            if group:
+                groups.append(group)
+    return groups or [havok_scales(partition)]
 
-    A blueprint with physics ships one HavokAsset per scale it is drawn at, and an object placed at exactly one of
-    those scales uses that one. A level ships only the scales it places: XP5_002 carries FlatbedTrailer_01's 1.0 and
-    1.5 physics and not its 1.25, so two trailers a save places at 1.25 stop the server while it loads (vu.com exit
-    5, no dump), though the trailer's partition is the level's and the closure rightly skips it. For each root the
-    bundle's dependencies already carry and the save places scaled, the matching assets' resources not in one of
-    those dependencies are carried as resources: the partition itself stays the level's."""
-    todo = {}
-    for b, r in zip(bundles, probe):
-        covered = set(r['covered'])
-        for g, (name, placed) in (b.get('scales') or {}).items():
-            if g in covered and name:
-                todo.setdefault(name, set()).update(placed)
+
+def collision_warnings(bundle):
+    for (name, selected), requested in sorted(bundle.get('collision_adjustments', {}).items()):
+        scales_text = ', '.join('%g' % s for s in sorted(requested)[:6])
+        if len(requested) > 6:
+            scales_text += ' (+%d more)' % (len(requested) - 6)
+        yield ('  WARNING: %s requested scale %s, nearest collision scale %s. Visual scale unchanged.'
+               % (name, scales_text, ' or '.join('%g' % s for s in selected)))
+
+
+def scaled_physics(bundles, probe, rime, game, work):
+    """A level can own a blueprint without owning all its collision resources.
+    Resolve the nearest declared Havok scale per placement, even at unit scale.
+    New partitions bring their own resources. For native partitions add only
+    the selected resources absent from this layout's dependencies.
+    """
+    todo = set()
     for b in bundles:
         b['scaled_physics'] = []
+        b['collision_adjustments'] = {}
+        todo.update(name for name, placed in (b.get('scales') or {}).values() if name and placed)
     if not todo:
         return
     dumps = {n: os.path.join(work, 'scaled_%d.json' % i) for i, n in enumerate(sorted(todo))}
     lines = ['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1']
     lines += ['dump_partition_json %s "%s"' % (n, p) for n, p in dumps.items()]
     run_rime(rime, '\n'.join(lines + ['exit']) + '\n', work, 'scaled', keep_going=True)
-    wanted = {}
+    available = {}
     for n, p in dumps.items():
-        if not os.path.isfile(p):
-            continue
-        for res, scale in havok_scales(json.load(open(p, encoding='utf-8'))):
-            if abs(scale - 1) > 1e-3 and any(abs(scale - s) <= 1e-3 for s in todo[n]):
-                wanted.setdefault(res, set()).add(n)
+        if os.path.isfile(p):
+            available[n] = collision_groups(json.load(open(p, encoding='utf-8')))
+    wanted = {}
+    for index, (b, r) in enumerate(zip(bundles, probe)):
+        covered = set(r['covered'])
+        for guid, (name, placed) in (b.get('scales') or {}).items():
+            for assets in available.get(name, []):
+                if not assets:
+                    continue
+                for scale in placed:
+                    # Transforms are rounded to three decimals. At a midpoint
+                    # either adjacent variant may be selected by the engine.
+                    nearest = min(abs(scale - s) for _, s in assets)
+                    matches = [(res, s) for res, s in assets if abs(scale - s) <= nearest + 1e-3]
+                    if nearest > 1e-3:
+                        selected = tuple(sorted({s for _, s in matches}))
+                        b['collision_adjustments'].setdefault((name, selected), set()).add(scale)
+                    if guid in covered:
+                        for res, _ in matches:
+                            wanted.setdefault(res, {}).setdefault(index, set()).add(name)
     if not wanted:
         return
     lines = ['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1'] + ['where_is ' + r for r in sorted(wanted)]
@@ -641,11 +675,11 @@ def scaled_physics(bundles, probe, rime, game, work):
         cols = line.rstrip('\r').split('\t')
         if len(cols) == 4 and cols[0] == 'resource':
             where.setdefault(cols[3].strip().lower(), set()).add(cols[1].strip().lower())
-    for b, r in zip(bundles, probe):
+    for index, (b, r) in enumerate(zip(bundles, probe)):
         deps = {d.lower() for d in b['deps']}
-        names = {b['scales'][g][0] for g in r['covered'] if g in (b.get('scales') or {})}
-        for res, owners in sorted(wanted.items()):
-            if owners & names and not (where.get(res, set()) & deps):
+        for res, by_layout in sorted(wanted.items()):
+            owners = by_layout.get(index)
+            if owners and not (where.get(res, set()) & deps):
                 if where.get(res):
                     b['scaled_physics'].append(res)
                 else:
@@ -970,8 +1004,9 @@ def summary(results):
                                   len(r['covered']), len(r['unresolved_roots']), r['partitions'], r['resources'],
                                   r['chunks'], inline / 1e6, chunk.get('inline_bytes', 0) / 1e6, refs / 1e6,
                                   chunk.get('ref_bytes', 0) / 1e6))
+        lines.extend(collision_warnings(b))
         if b.get('scaled_physics'):
-            lines.append('  scaled physics the level lacks for objects placed at that scale: ' + ', '.join(b['scaled_physics']))
+            lines.append('  collision resources added for placed objects: ' + ', '.join(b['scaled_physics']))
         if r.get('registry'):
             lines.append('  registered in the custom level\'s RegistryContainer for what it carries (with a carried networked '
                          'entity listed nowhere, a joining client died at deploy): %s'

@@ -78,6 +78,16 @@ confirms each one. Headless development loads preserve client-only edits until a
   build runs where the server's `mod.db` is.
 - File > **Import Project** takes a project file's text back in, on any server.
 
+### Collision on scaled objects
+
+The exporter selects the nearest collision size supplied by the blueprint, including
+for objects at scale 1. It adds missing physics resources to the level bundle.
+If the sizes differ, the build log names the object, requested scale and available
+collision scale. The visible model and saved transform keep their original size.
+Collision can extend beyond the mesh or fall inside it. For an exact fit, set the
+object to a reported collision size and export again. At a midpoint the build
+includes both adjacent sizes so the engine can resolve the rounded transform.
+
 ## 6. Build a level and run it
 
 In the MapEditor folder (Python 3, and the .NET SDK for Rime; the first build fetches LevelLoaderGen and builds Rime),
