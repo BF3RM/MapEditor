@@ -165,6 +165,9 @@ def cmd_import(a):
 
 
 def cmd_build(a):
+    probe_saves = getattr(a, 'probe_saves', None)
+    if probe_saves and os.path.exists(probe_saves):
+        raise SystemExit('error: --probe-saves needs a new directory')
     llg = generator()
     out = os.path.abspath(a.out)
     a.base = os.path.abspath(a.base) if a.base else None
@@ -245,6 +248,10 @@ def cmd_build(a):
                     json.dump(nested, f, indent=1, sort_keys=True)
             elif os.path.exists(parents_path):
                 os.remove(parents_path)
+        # Capture the exact blueprint references used by the generator. Every mode alias
+        # uses this same layout. Never rewrite the author's save or ship it in the mod.
+        if probe_saves:
+            shutil.copytree(saves, probe_saves)
         run([sys.executable, os.path.join(llg, 'generate.py'), '-i', 'in', '-o', os.path.join(work, 'mods'),
              '--rimepath', rime, a.name, version], cwd=work)
         run([sys.executable, os.path.join(llg, 'report.py'), '-i', 'in', '-m', os.path.join('mods', a.name),
@@ -481,6 +488,8 @@ def main():
     p.add_argument('--content-load', choices=('sub-world', 'main'), default='sub-world',
                    help="the LoadBundles call the placed content joins: the level loader's sub-world's own, just "
                         "ahead of it (default), or the level's main bundle's, right after it")
+    p.add_argument('--probe-saves', metavar='DIR',
+                   help='copy the final generator input saves to a new directory for placement checks')
     p.add_argument('--separate-content', action='store_true',
                    help='write the content as a second mod <out>-content instead of folding it into <out>')
     p.set_defaults(fn=cmd_build)

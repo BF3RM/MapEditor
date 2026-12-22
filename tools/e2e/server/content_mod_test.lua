@@ -119,7 +119,7 @@ local GAME = ResourceCompartment.ResourceCompartment_Game
 -- sub-world: the save's own mode has its own bundle (built against CQ_L too, the custom level nested under it),
 -- the modes gamemode_map adds another; main: one bundle for every mode
 local OWN = LOAD == 'main' and 'mapeditor/xp1_002_b/xp1_002' or 'mapeditor/xp1_002_b/xp1_002_conquestlarge0'
-local OTHER = 'mapeditor/xp1_002_b/xp1_002'
+local OTHER = LOAD == 'main' and OWN or 'mapeditor/xp1_002_b/xp1_002_advanceandsecurestd'
 local SUB = 'CustomLevels/XP1_002/ConquestLarge0'
 local DYN = ResourceCompartment.ResourceCompartment_Dynamic_Begin_
 

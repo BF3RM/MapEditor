@@ -37,8 +37,8 @@ the loader cannot make. Sibling game-mode bundles stay invisible.
 
 What the closure leaves out:
   - whatever the level's main bundle carries, and in the save's own mode whatever its nesting game-mode bundle
-    carries. A mode gamemode_map.json adds gets a second bundle, built against the main bundle and nested in the
-    level itself, since such a mode may not load the save mode's bundles. What a placed object needs from a sibling
+    carries. A layout with mode aliases uses one bundle built against the main level because its aliases
+    may not load the authored mode's sub-worlds. What a placed object needs from a sibling
     game-mode bundle it carries, a byte-identical copy of the game's; check_built_textures lists each such
     partition, and the build summary names the breakable/destruction blueprints among them;
   - the game's always-loaded bundles (GLOBAL_BUNDLES) and any `shared` bundles the caller names (the hook for a
@@ -61,6 +61,7 @@ no chunk unlike the game's, no mesh LOD and no slice texture not carried.
 The packs (ext/Shared/ContentPacks) are the editor's: they load whole level bundles while a project is edited. A
 built map does not ship them or their clones. Shared gameplay content (soldiers, kits, vehicles) is not a map's.
 """
+from collections import Counter
 import json
 import os
 import re
@@ -211,9 +212,7 @@ def plan(saves, mod_name, gamemode_map=None, shared=(), load='sub-world'):
         # sees what the custom level sees: the main bundle, and, when the level loader nests the custom level
         # under one of the save mode's game-mode sub-worlds (`parent`, chosen in closures()), that game-mode
         # bundle too. Sibling game-mode bundles stay invisible: what a placed object needs from one, the closure
-        # carries (check_built_textures lists each such duplicate). Only the save's own mode is known to load its
-        # game-mode bundles; the modes gamemode_map.json adds get a second bundle, built against the main bundle
-        # and nested in the level itself.
+        # carries. Only a layout with no aliases can rely on its mode-specific parent.
         main = level_bundle(header)
         level = keys[0].split('/')[0]
         base = list(GLOBAL_BUNDLES) + providers.get('', []) + providers.get(level.lower(), []) + [main]
@@ -222,12 +221,13 @@ def plan(saves, mod_name, gamemode_map=None, shared=(), load='sub-world'):
         common = {'roots': roots(save), 'scales': scales(save), 'variations': variations(save),
                   'save': os.path.basename(path), 'load': load,
                   'header_key': '%s/%s' % (str(header['mapName']).split('/')[-1], header['gameModeName'])}
-        if modes and len(keys) > 1:
-            bundles.append(dict(common, bundle='%s/%s_%s' % (mount, level, slug(keys[0].split('/')[1])),
-                                keys=keys[:1], deps=list(base), candidates=modes))
-            bundles.append(dict(common, bundle='%s/%s' % (mount, level), keys=keys[1:], deps=list(base), candidates=[]))
-        else:
-            bundles.append(dict(common, bundle='%s/%s' % (mount, level), keys=keys, deps=list(base), candidates=modes))
+        bundles.append(dict(common, bundle='%s/%s' % (mount, level), keys=keys, deps=base,
+                            candidates=modes if len(keys) == 1 else []))
+    # Independent layouts on the same level still need distinct content paths.
+    counts = Counter(b['bundle'] for b in bundles)
+    for b in bundles:
+        if counts[b['bundle']] > 1:
+            b['bundle'] += '_' + slug(b['keys'][0].split('/')[1])
     return bundles
 
 

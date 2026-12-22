@@ -102,13 +102,13 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
   drop report: anything it could not bake fails the build instead of going missing.
 - What the project places from other levels (whatever the Bundle Manager loaded while you edited) goes into the
   same mod, and only that: per save, a bundle holding the placed partitions the level does not carry where its
-  custom level loads (the main bundle, and in the save's own mode the game-mode bundle the custom level is nested
+  custom level loads (the main bundle and, for single-mode saves, the game-mode bundle the custom level is nested
   under), with everything they reference, its own shader slice and mesh variation database, terrains left out (`--separate-content` writes it as a second mod
   `<out>-content` instead). It is built from the game on this machine (`--game`, default `$BF3_GAME` or Steam's
   Battlefield 3) with a pinned Rime (`--rime` or `$RIME_CONTENT` for another). What the game's catalog holds is a
   reference into the player's own install; the expansions' content is copied in. `build` prints per bundle what
   it carries and every placed blueprint it could not find. The level then loads on a server that has neither
-  MapEditor nor any other bundle loader. `--gamemode-map` gives the modes a save is also served in (default:
+  MapEditor nor any other bundle loader. All modes for one edit share one content bundle. `--gamemode-map` gives the modes a save is also served in (default:
   the base's `gamemode_map.json`); `--shared-bundles` lists bundles another mod loads globally
   or on one level (`level=bundle`). `--content-load main` loads it with the level's main bundle
   instead of just ahead of the level loader's sub-world (the default).

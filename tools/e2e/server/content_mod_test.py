@@ -97,14 +97,21 @@ def main():
         print('plan')
         scoped = content_mod.plan(SAVES, 'example', GAMEMODE_MAP, ['XP1_002=Levels/Shared/Prop'])
         check('level providers cover every alias of that layout only',
-              ['win32/levels/shared/prop' in b['deps'] for b in scoped] == [True, True, False])
+              ['win32/levels/shared/prop' in b['deps'] for b in scoped] == [True, False])
         check('main bundle remains last for editor insertion',
-              all(b['deps'][-1].endswith('/xp1_002') for b in scoped[:2]))
-        bundles = content_mod.plan(SAVES, 'xp1-002-b', GAMEMODE_MAP, ['Levels/RM/Core'])
+              scoped[0]['deps'][-1].endswith('/xp1_002'))
+        aliases = content_mod.plan(SAVES, 'xp1-002-b', GAMEMODE_MAP, ['Levels/RM/Core'])
+        check('one closure for all aliases, with no mode-specific parent',
+              len(aliases) == 2 and aliases[0]['keys'] == ['xp1_002/conquestlarge0', 'xp1_002/advanceandsecurestd']
+              and aliases[0]['candidates'] == [])
+        # Exercise nesting separately with two independently authored layouts.
+        separate = SAVES[:1] + [('aas.json', save('XP1_002', 'AdvanceAndSecureStd',
+                                                 SAVES[0][1]['data'], [OVERRIDE]))] + SAVES[1:]
+        bundles = content_mod.plan(separate, 'xp1-002-b', None, ['Levels/RM/Core'])
         got = [(b['bundle'], b['keys']) for b in bundles]
-        check('the save\'s own mode, the modes gamemode_map adds, a save in one mode', got == [
+        check('independent saves use distinct content paths', got == [
             ('mapeditor/xp1_002_b/xp1_002_conquestlarge0', ['xp1_002/conquestlarge0']),
-            ('mapeditor/xp1_002_b/xp1_002', ['xp1_002/advanceandsecurestd']),
+            ('mapeditor/xp1_002_b/xp1_002_advanceandsecurestd', ['xp1_002/advanceandsecurestd']),
             ('mapeditor/xp1_002_b/mp_003', ['mp_003/conquestlarge0'])], got)
         base = list(content_mod.GLOBAL_BUNDLES) + ['win32/levels/rm/core', 'win32/levels/xp1_002/xp1_002']
         check('built against the main bundle, globals and shared until a game-mode sub-world is chosen',
@@ -154,7 +161,7 @@ def main():
                       '  Win32/mapeditor/xp1_002_b/xp1_002_conquestlarge0: 2\n'
                       '    DUP levels/mp_013/props/crate (ObjectBlueprint) also in Win32/levels/xp1_002/conquest\n'
                       '    DUP levels/mp_013/props/crate_mesh (RigidMeshAsset) also in Win32/levels/xp1_002/cq_l, Win32/levels/xp1_002/rush\n'
-                      '  Win32/mapeditor/xp1_002_b/xp1_002: 1\n'
+                      '  Win32/mapeditor/xp1_002_b/xp1_002_advanceandsecurestd: 1\n'
                       '    DUP levels/mp_013/props/crate (ObjectBlueprint) also in Win32/levels/xp1_002/cq_l\n')
         # the game's sub-world graph, as Rime dumps it: XP1_002's LevelData references Conquest (ConquestLarge0 and
         # ConquestSmall0), whose SubWorldData references CQ_L (ConquestLarge0); Conquest is not among the save's bundles
