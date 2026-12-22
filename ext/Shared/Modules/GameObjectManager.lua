@@ -111,7 +111,7 @@ function GameObjectManager:HoldForOwner(p_GameObject, p_Parent)
 	local s_Owner = nil
 
 	pcall(function()
-		local s_Part = InstanceParser:GetPartition(p_Parent.instanceGuid, p_Parent)
+		local s_Part = InstanceParser:GetPartition(tostring(p_Parent.instanceGuid))
 
 		if s_Part ~= nil then
 			s_Owner = InstanceParser:GetPrimaryInstance(s_Part)
@@ -891,15 +891,17 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	-- anything arriving later is level traffic that must keep using the partition slot.
 
 	local s_BlueprintInstanceGuid = tostring(p_Blueprint.instanceGuid)
-	local s_BlueprintPartitionGuid = InstanceParser:GetPartition(p_Blueprint.instanceGuid, p_Blueprint)
+	local s_BlueprintPartitionGuid = InstanceParser:GetPartition(p_Blueprint.instanceGuid)
 	--local s_BlueprintPrimaryInstance = InstanceParser:GetPrimaryInstance(s_BlueprintPartitionGuid)
 
 	local s_ParentInstanceGuid
-	local s_ParentPartitionGuid
+	-- local s_ParentPartitionGuid
+	-- local s_ParentPrimaryInstance
 
 	if p_Parent ~= nil then
 		s_ParentInstanceGuid = tostring(p_Parent.instanceGuid)
-		s_ParentPartitionGuid = InstanceParser:GetPartition(s_ParentInstanceGuid, p_Parent)
+		-- s_ParentPartitionGuid = InstanceParser:GetPartition(s_ParentInstanceGuid)
+		-- s_ParentPrimaryInstance = InstanceParser:GetPrimaryInstance(s_ParentPartitionGuid)
 	end
 
 	-- Load-screen injection: was this entity pre-injected into the LevelData by LevelInjector?
@@ -933,7 +935,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		s_OriginalRef = CtrRef {
 			typeName = p_Parent.typeInfo.name,
 			instanceGuid = s_ParentInstanceGuid,
-			partitionGuid = s_ParentPartitionGuid
+			partitionGuid = InstanceParser:GetPartition(s_ParentInstanceGuid)
 		}
 
 		-- Overwrite variation if ReferenceObjectData has it
@@ -1265,7 +1267,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			s_GameEntity.initiatorRef = CtrRef {
 				typeName = s_GameEntity.entity.data.typeInfo.name,
 				instanceGuid = tostring(s_GameEntity.entity.data.instanceGuid),
-				partitionGuid = InstanceParser:GetPartition(s_GameEntity.entity.data.instanceGuid, s_GameEntity.entity.data)
+				partitionGuid = InstanceParser:GetPartition(s_GameEntity.entity.data.instanceGuid)
 			}
 		end
 
@@ -1460,9 +1462,9 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 		partitionGuid = p_ParentGameObject.blueprintCtrRef.partitionGuid
 	}
 
-	if p_GameObject.originalRef.partitionGuid == nil then
-		p_GameObject.originalRef.partitionGuid = p_ParentGameObject.blueprintCtrRef.partitionGuid -- TODO: Confirm that this is correct
-	end
+	local s_Ref = p_GameObject.originalRef
+	local s_Owner = p_ParentGameObject.blueprintCtrRef.partitionGuid
+	s_Ref.partitionGuid = InstanceParser:GetPartition(s_Ref.instanceGuid, s_Owner)
 
 	p_GameObject.origin = p_ParentGameObject.origin
 	self.m_GameObjects[tostring(p_GameObject.guid)] = nil -- Remove temp guid from array
@@ -3131,7 +3133,7 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		-- Everything the level creates on its own falls outside the window and stays untagged.
 		isEditorSpawned = self.m_SpawningForGuid ~= nil,
 	}
-	local s_PartitionGuid = InstanceParser:GetPartition(p_EntityData.instanceGuid, p_EntityData);
+	local s_PartitionGuid = InstanceParser:GetPartition(p_EntityData.instanceGuid);
 	s_GameEntity.initiatorRef = CtrRef {
 		typeName = p_EntityData.typeInfo.name,
 		instanceGuid = tostring(p_EntityData.instanceGuid),

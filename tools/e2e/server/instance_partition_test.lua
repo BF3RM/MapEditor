@@ -37,8 +37,8 @@ for _, order in ipairs({ {'house','house_nongroupable_autogen'}, {'house_nongrou
 	local b = load(order[2])
 	load(order[1])
 	assert(parser:GetPartition('shared') == nil)
-	assert(parser:GetPartition('shared', a) == order[1])
-	assert(parser:GetPartition('shared', b) == order[2])
-	assert(parser:GetPartition('shared', {}) == nil)
+	assert(parser:GetPartition('shared', a.partition.guid) == order[1])
+	assert(parser:GetPartition('shared', b.partition.guid) == order[2])
+	assert(parser:GetPartition('shared', 'unrelated') == nil)
 end
 print('PASS duplicate prefab child GUIDs resolve to their owning partitions in both load orders')

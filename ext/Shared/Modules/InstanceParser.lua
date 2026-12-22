@@ -40,14 +40,19 @@ end
 
 -- A prefab and its generated counterpart can share child instance GUIDs.
 -- Keep the common single-owner lookup cheap, but never pick by load order.
-function InstanceParser:GetPartition(p_InstanceGuid, p_Instance)
+function InstanceParser:GetPartition(p_InstanceGuid, p_OwnerGuid)
 	local s_Owner = self.m_BlueprintInstances[tostring(p_InstanceGuid)]
-	if s_Owner ~= false then
+	if s_Owner == nil then return p_OwnerGuid end -- runtime member of a newly created prefab
+	if type(s_Owner) ~= 'table' then
 		return s_Owner
 	end
 
-	local s_Partition = p_Instance and p_Instance.partition
-	return s_Partition and tostring(s_Partition.guid) or nil
+	-- Reading .partition in CreateFromBlueprint can crash the client on
+	-- the following level. Resolve a shared member from its enclosing prefab.
+	if p_OwnerGuid and s_Owner[tostring(p_OwnerGuid)] then
+		return tostring(p_OwnerGuid)
+	end
+	return nil
 end
 
 function InstanceParser:GetPrimaryInstance(p_PartitionGuid)
@@ -146,10 +151,13 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 		if s_Blueprint == true then
 			local s_Key = tostring(l_Instance.instanceGuid)
 			local s_Owner = self.m_BlueprintInstances[s_Key]
+			local s_Partition = tostring(p_Partition.guid)
 			if s_Owner == nil then
-				self.m_BlueprintInstances[s_Key] = tostring(p_Partition.guid)
-			elseif s_Owner ~= tostring(p_Partition.guid) then
-				self.m_BlueprintInstances[s_Key] = false
+				self.m_BlueprintInstances[s_Key] = s_Partition
+			elseif type(s_Owner) == 'table' then
+				s_Owner[s_Partition] = true
+			elseif s_Owner ~= s_Partition then
+				self.m_BlueprintInstances[s_Key] = { [s_Owner] = true, [s_Partition] = true }
 			end
 		end
 
