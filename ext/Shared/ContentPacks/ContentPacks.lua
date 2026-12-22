@@ -343,8 +343,8 @@ local function _UiBundleType(p_Bundles)
 	return UiBundleTypes.Unknown
 end
 
----Prepared projects load their main level and slice before additional content.
----Other compartments and unprepared levels keep RMBundleLoader's pack-first order.
+---The bundle list for this compartment: the packs' bundles ahead of the engine's own, as
+---RMBundleLoader orders them. Returns nil when no pack adds anything.
 ---@param p_Bundles string[]
 ---@param p_Compartment ResourceCompartment|integer
 ---@return string[]|nil
@@ -472,14 +472,7 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 				s_Added = s_Added + 1
 			end
 		end
-		-- Keep the providers first. Prepending foreign bundles put shared destruction
-		-- data ahead of its owners and crashed the server on repeated project reloads.
-		-- Append to our private copy so we never mutate the engine's input list.
-		for _, l_Name in ipairs(s_Bundles) do
-			table.insert(s_Merged, l_Name)
-		end
-		BundleManager:OnGameBundles(s_Merged, s_Substituted)
-		return s_Merged
+		p_Bundles = s_Merged
 	end
 
 	if s_Added == 0 then

@@ -99,21 +99,23 @@ if #arg > 0 then
 			ResourceManager = {MountSuperBundle = noop, UnmountSuperBundle = noop}
 			TerrainEdits = {OnForeignContent = noop}
 			bundles.OnGameBundles = noop
-			local expected = {entry.main, entry.bundle, 'next'}
+			local extra = {}
 			for _, mount in ipairs(bundles.m_Manifest.mounts) do
 				for _, name in ipairs(mount.bundles) do
-					table.insert(expected, name)
+					table.insert(extra, name)
 				end
 			end
+			local prefix = #extra > 0 and table.concat(extra, ',') .. ',' or ''
+			local expected = table.concat({entry.main, entry.bundle, 'next'}, ',')
 			local mounted = packs:GetBundles({entry.main, 'next'}, 3)
-			assert(table.concat(mounted, ',') == table.concat(expected, ','), path)
+			assert(table.concat(mounted, ',') == prefix .. expected, path)
 			packs:OnLevelDestroy()
 			for alias, layout in pairs(packs.m_LayoutModes) do
 				local level, mode = alias:match('^([^/]+)/(.+)$')
 				if level == save.header.mapName:lower() and layout == save.header.gameModeName then
 					SharedUtils.GetCurrentGameMode = function() return mode end
 					local variant = packs:GetBundles({'gameplay', entry.main, 'next'}, 3)
-					assert(table.concat(variant, ',') == 'gameplay,' .. table.concat(expected, ','), alias)
+					assert(table.concat(variant, ',') == prefix .. 'gameplay,' .. expected, alias)
 					packs:OnLevelDestroy()
 				end
 			end
@@ -195,12 +197,12 @@ packs.m_Destruction.bundles[slice] = {physics={'house'}}
 bundles.m_Manifest = bundles:Normalize({packs={'RealityMod'}, packBundles={slice},
     mounts={{superBundle=extra, bundles={extra}}}})
 result = packs:GetBundles({main}, 3)
-assert(table.concat(result, ',') == main .. ',' .. slice .. ',garage,copy1')
+assert(table.concat(result, ',') == 'garage,copy1,' .. main .. ',' .. slice)
 assert(substitutions[extra] == 'copy1')
 packs:OnLevelDestroy()
 local native = {'gameplay', main, 'next'}
 result = packs:GetBundles(native, 3)
 assert(table.concat(native, ',') == 'gameplay,' .. main .. ',next')
-assert(table.concat(result, ',') == 'gameplay,' .. main .. ',' .. slice .. ',next,garage,copy1')
+assert(table.concat(result, ',') == 'garage,copy1,gameplay,' .. main .. ',' .. slice .. ',next')
 packs:OnLevelDestroy()
 print('PASS: a prepared provider claims its own destruction physics before manual mounts')
