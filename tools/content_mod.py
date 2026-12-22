@@ -779,6 +779,80 @@ def carried_registry(bundles, reports, rime, game, work):
                          for kind, refs in sorted(entries.items()) if refs}
 
 
+def transient_bangers(saves, results, rime, game, log_path=None):
+    """For the level loader (LevelLoaderGen in/transient_bangers.json): "<Level>/<GameMode>" of each save -> the
+    blueprints it places that the server keeps as transient bangers, {partition guid: {Name, TimeToLive}}, a
+    forked blueprint under its fork's guid too (repoint). The level loader emits their placements after every
+    other placement.
+
+    Rime find_transient_bangers lists them: a blueprint whose Object is a BangerEntityData and which has no
+    connections (the AH6 and AH-1Z wreck parts, the delivery truck hood). Observed on XP3_Shield and XP5_002
+    layouts: the server removes such a banger TimeToLive seconds after the round starts, and every static banger
+    the level spawned after the first one never reached a client that joined later (the client held the two
+    wrecks placed ahead of the first AH6 wreck and none of the six bangers after it). The game's own levels place
+    none; they are the wreckage a vehicle spawns when it is destroyed."""
+    todo = []
+    for name, save in saves:
+        header = save.get('header') or {}
+        guids = sorted({str((o.get('blueprintCtrRef') or {}).get('partitionGuid') or '').lower()
+                        for o in save.get('data') or []} - {''})
+        if guids:
+            todo.append(('%s/%s' % (str(header.get('mapName')).split('/')[-1], header.get('gameModeName')), name, guids))
+    if not todo:
+        return {}
+    work = tempfile.mkdtemp(prefix='level-transient-')
+    try:
+        lines = ['mount_game "%s" Frostbite2_0 true' % game, 'select_game 1']
+        outs = []
+        for i, (key, name, guids) in enumerate(todo):
+            listed = os.path.join(work, 'blueprints_%d.txt' % i)
+            with open(listed, 'w', encoding='utf-8') as f:
+                f.write(''.join(g + '\n' for g in guids))
+            outs.append(os.path.join(work, 'transient_%d.json' % i))
+            lines.append('find_transient_bangers "@%s" "%s"' % (listed, outs[-1]))
+        code, text, log = run_rime(rime, '\n'.join(lines + ['exit']) + '\n', work, 'transient', log_path)
+        forked = {}
+        for b, r in results:
+            forked.setdefault(b['save'], {}).update(r.get('forked') or {})
+        out = {}
+        for (key, name, guids), path in zip(todo, outs):
+            if code != 0 or not os.path.isfile(path):
+                raise SystemExit('error: Rime find_transient_bangers failed (exit %d, log %s):\n%s' % (code, log, text[-3000:]))
+            with open(path, encoding='utf-8') as f:
+                found = {k.lower(): v for k, v in json.load(f).items()}
+            remap = forked.get(name) or {}
+            found.update({remap[g].lower(): v for g, v in list(found.items()) if g in remap})
+            if found:
+                out.setdefault(key, {}).update(found)
+        return out
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def transient_warnings(transient, saves):
+    """One loud line per transient banger blueprint a save places (transient_bangers): how many placements, and
+    when the server removes them."""
+    lines = []
+    for name, save in saves:
+        header = save.get('header') or {}
+        key = '%s/%s' % (str(header.get('mapName')).split('/')[-1], header.get('gameModeName'))
+        found = transient.get(key) or {}
+        counts = {}
+        for o in save.get('data') or []:
+            g = str((o.get('blueprintCtrRef') or {}).get('partitionGuid') or '').lower()
+            if g in found:
+                counts[g] = counts.get(g, 0) + 1
+        for g, n in sorted(counts.items(), key=lambda p: found[p[0]]['Name']):
+            ttl = float(found[g].get('TimeToLive') or 0)
+            when = ('the server removes each %g s after the round starts (its TimeToLive)' % ttl
+                    if ttl > 0 else 'the server keeps each, but as a dynamic object rather than a level object, which '
+                    'a client that joins later is not sure to get')
+            lines.append('WARNING %s: %d placement(s) of %s are transient bangers: %s. They are emitted after every '
+                         'other placement so they cannot hide the level\'s static objects from joining clients.'
+                         % (key, n, found[g]['Name'], when))
+    return lines
+
+
 def registry(results):
     """For the level loader (LevelLoaderGen in/content_registry.json): "<Level>/<GameMode>" of each save -> the
     registry entries its carried content needs (carried_registry)."""

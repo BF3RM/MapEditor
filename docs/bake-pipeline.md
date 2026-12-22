@@ -51,6 +51,13 @@ in the main bundle's call, right after it). The hook logs every LoadBundles call
 `[Content] LoadBundles c=<compartment>: <bundles>`. `build` prints per bundle the roots added, already the level's
 and unresolved, the bytes inline and referenced, the slice and the database. The content packs and their clones
 are the editor's and are not shipped. Two saves loaded as the same level and mode fail the build.
+A placement whose blueprint the server keeps as a transient banger (its Object is a `BangerEntityData` and the
+blueprint has no event, property or link connection, e.g. the AH6 and AH-1Z wreck parts; Rime
+`find_transient_bangers` decides it from the blueprint, never from a name) is not a level object: the server removes
+it its `TimeToLive` seconds after the round starts, and in boots every static banger the level spawned after the
+first such one never reached a client that joined later. `build` prints a `WARNING` line naming each one, its count
+and when the server removes it, and writes LevelLoaderGen `in/transient_bangers.json`, which emits those placements
+after every other placement so the static ones spawn first, as in the game's own levels (which place none).
 `level-e2e --realitymod none --base none --project FILE` checks it in game on a vanilla server.
 
 **For production** the same file goes to RMLevelLoaderGen instead: put it in `in/map_saves/` (replacing

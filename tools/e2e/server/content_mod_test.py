@@ -444,6 +444,13 @@ def main():
               and 'require "__shared/Content/Init"' in open(os.path.join(loader, 'ext', 'Shared', '__init__.lua')).read()
               and os.path.isfile(os.path.join(loader, 'sb', 'Win32', 'mapeditor', 'xp1_002_b.sb')), meta)
 
+        print('transient bangers')
+        found = {'XP1_002/ConquestLarge0': {A: {'Name': 'vehicles/ah6/ah6_wreckmain', 'TimeToLive': 60.0}}}
+        lines = content_mod.transient_warnings(found, SAVES)
+        check('one warning per transient blueprint a save places, with its count and TimeToLive',
+              len(lines) == 1 and '2 placement(s) of vehicles/ah6/ah6_wreckmain' in lines[0] and '60 s' in lines[0]
+              and lines[0].startswith('WARNING XP1_002/ConquestLarge0'), lines)
+
         print('runtime (Lua)')
         lua = os.environ.get('LUA') or shutil.which('lua5.4') or shutil.which('lua')
         if not lua:
