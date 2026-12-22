@@ -158,6 +158,41 @@ def variations(save):
     return sorted(out)
 
 
+def pin_defaults(saves, rime, game, work):
+    """Check plain placements before building content, including roots the closure adds.
+    Only change the staged copy when the game supplies one unambiguous appearance."""
+    pairs = sorted({v for _, save in saves for v in variations(save) if v.endswith('@0')})
+    if not pairs:
+        return {}
+    path = os.path.join(work, 'plain-placements.txt')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(pairs) + '\n')
+    # Only global UNBOUND results matter here. Per-level coverage is checked later.
+    commands = ('mount_game "%s" Frostbite2_0 true\nselect_game 1\n'
+                'check_placed_variations "@%s" -\nexit\n') % (game, path)
+    code, text, log = run_rime(rime, commands, work, 'defaults')
+    summary = re.search(r'^check_placed_variations: (\d+) pair.*?, (\d+) bound nowhere', text, re.M)
+    if code or not summary or int(summary[1]) != len(pairs) or re.search(r'^GONE ', text, re.M):
+        raise SystemExit('error: incomplete default appearance check: ' + text[-1200:])
+    pins = {guid.lower(): (name, int(value)) for guid, name, value in
+            re.findall(r'^UNIQUE (\S+)@0: (\S+)@(\d+)', text, re.M)}
+    unbound = set(re.findall(r'^UNBOUND (\S+)@0:', text, re.M))
+    unresolved = unbound - {name for name, _ in pins.values()}
+    if unresolved or len(pins) != int(summary[2]):
+        raise SystemExit('error: no safe default appearance. Choose an authored variation for: '
+                         + ', '.join(sorted(unresolved or unbound)))
+    changed = {}
+    for name, save in saves:
+        for obj in save.get('data') or []:
+            guid = (obj.get('blueprintCtrRef') or {}).get('partitionGuid') or ''
+            if obj.get('isDeleted') or obj.get('variation') or guid.lower() not in pins:
+                continue
+            asset, value = pins[guid.lower()]
+            obj['variation'] = value
+            changed.setdefault(name, set()).add((asset, value))
+    return changed
+
+
 def level_bundle(header):
     """The level's main bundle: what every game mode of it loads."""
     level = str(header['mapName']).split('/')[-1].lower()
@@ -259,7 +294,12 @@ def rime_commands(bundles, game, out_dir, sb_name, probe_dir=None):
         mvdb = b['roots'] if probe_dir is not None else b.get('mvdb')
         # the variations placements use that no database loaded with the level binds (placed_variations), from the
         # game database that does; '-' when the bundle adds no root of its own
-        placed = [] if probe_dir is not None else b.get('placed_variations') or []
+        # Shader coverage reads the probe database. Include the appearances
+        # actually placed, even when the blueprint has no base entry.
+        if probe_dir is not None:
+            placed = [v for v in b.get('variations', []) if not v.endswith('@0')]
+        else:
+            placed = b.get('placed_variations') or []
         if mvdb or placed:
             lines.append('build_mesh_variation_db %s 1%s' % (';'.join(mvdb) if mvdb else '-',
                                                               ' ' + ';'.join(placed) if placed else ''))

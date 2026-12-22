@@ -53,7 +53,7 @@ LLG_VERIFIED = '8ae20ae7c7f2723f3dabed33899cde0a3b843c60'
 # placed partition guids, terrains left out, dependencies first, with a per-bundle content report. The level
 # generator keeps its own pinned Rime. RIME_CONTENT=<RimeREPL.dll|folder> (or --rime) uses another build.
 RIME_REPO = 'https://github.com/ModdersLink/Rime.git'
-RIME_CONTENT = '658db88f2305134d8a2142b5cf2238d9d8d62ede'
+RIME_CONTENT = 'ef260c7cbed9a53e814079ffbed1ef1b37b08579'
 
 
 def cache_lock(name):
@@ -220,8 +220,17 @@ def cmd_build(a):
             if not game:
                 raise SystemExit('error: the placed content is built from the game: --game (the Battlefield 3 '
                                  'install, or $BF3_GAME); --no-content to build the layout alone')
+            content_tool = a.rime or content_rime()
+            changed = content_mod.pin_defaults(all_saves, content_tool, game, work)
+            for name, save in all_saves:
+                if name in changed:
+                    for asset, value in sorted(changed[name]):
+                        print('warning: %s: %s has no default appearance. Using the only bound variation %d '
+                              'in the export.' % (name, asset, value))
+                    with open(os.path.join(saves, name), 'w', encoding='utf-8') as f:
+                        json.dump(save, f)
             levels, results = content_mod.build(all_saves, content, os.path.basename(content), version,
-                                                a.rime or content_rime(), game, gamemode_map,
+                                                content_tool, game, gamemode_map,
                                                 a.shared_bundles.split(',') if a.shared_bundles else (),
                                                 log_path=out + '-content.log', load=a.content_load)
             for line in content_mod.summary(results):

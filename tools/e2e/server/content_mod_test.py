@@ -349,6 +349,32 @@ def main():
         finally:
             content_mod.run_rime = real
         check('a variation no database in the game binds stops the build, named', stopped and '@3553520786 (s.json)' in stopped, stopped)
+        probe_commands = content_mod.rime_commands(
+            [dict(bundles[0], variations=[TB + '@55', TB + '@0'])], '/game', '/o', 'mapeditor/x', '/probe')
+        check('shader probe binds placed appearances before checking coverage',
+              TB + '@0' not in probe_commands and probe_commands.index(TB + '@55') < probe_commands.index('shader_coverage'),
+              probe_commands)
+        plain = {'blueprintCtrRef': {'partitionGuid': TB.upper()}}
+        explicit = dict(plain, variation=12)
+        deleted = dict(plain, isDeleted=True)
+        staged = [('edit.json', {'data': [plain, explicit, deleted]})]
+        check_log = ('UNBOUND props/a@0: unavailable\n'
+                     'check_placed_variations: 1 pair(s) against 0 database(s); 0 bound, 0 missing, 1 bound nowhere.\n')
+        content_mod.run_rime = fake_variations
+        try:
+            try:
+                content_mod.pin_defaults(staged, 'rime', '/game', work)
+                stopped = None
+            except SystemExit as exc:
+                stopped = str(exc)
+            check('no unambiguous replacement stops the export', stopped and 'props/a' in stopped, stopped)
+            check_log = 'UNIQUE %s@0: props/a@55\n' % TB.lower() + check_log
+            changes = content_mod.pin_defaults(staged, 'rime', '/game', work)
+            check('pin only a missing default to the unique authored appearance',
+                  changes == {'edit.json': {('props/a', 55)}} and plain['variation'] == 55
+                  and explicit['variation'] == 12 and 'variation' not in deleted, staged)
+        finally:
+            content_mod.run_rime = real
         cmds = content_mod.rime_commands([dict(bundles[0], mvdb=[], placed_variations=['objects/x/x@5'])], '/game', '/o', 'mapeditor/x')
         check('a bundle adding no root of its own still builds a database for its placed variations',
               'build_mesh_variation_db - 1 objects/x/x@5' in cmds, cmds)
