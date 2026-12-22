@@ -76,7 +76,10 @@ def content_rime():
 
 
 def _content_rime():
-    src = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor', 'Rime-content')
+    # One checkout per commit: builds run side by side, and one at another pin must not check out or rebuild the
+    # Rime another build is still running (the lock covers the fetch and build, not the run).
+    src = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor',
+                       'Rime-content-' + RIME_CONTENT[:12])
     dll = os.path.join(src, 'bin', 'Release', 'RimeREPL.dll')
     head = subprocess.run(['git', '-C', src, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip() \
         if os.path.isdir(os.path.join(src, '.git')) else ''
@@ -111,12 +114,20 @@ def generator():
             sys.exit('error: LEVELLOADERGEN=%s is not a LevelLoaderGen checkout' % path)
         return os.path.abspath(path)
     ref = os.environ.get('LEVELLOADERGEN_REF', LLG_VERIFIED)
-    path = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor', 'LevelLoaderGen')
+    cache = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mapeditor')
+    clone = os.path.join(cache, 'LevelLoaderGen')
     with cache_lock('LevelLoaderGen'):
-        if not os.path.isdir(os.path.join(path, '.git')):
-            run(['git', 'clone', '-q', LLG_REPO, path])
-        run(['git', '-C', path, 'fetch', '-q', 'origin', ref])
-        run(['git', '-C', path, 'checkout', '-q', '--detach', 'FETCH_HEAD'])
+        if not os.path.isdir(os.path.join(clone, '.git')):
+            run(['git', 'clone', '-q', LLG_REPO, clone])
+        run(['git', '-C', clone, 'fetch', '-q', 'origin', ref])
+        sha = subprocess.run(['git', '-C', clone, 'rev-parse', 'FETCH_HEAD'], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        # A worktree per commit: builds run side by side, and one at another ref checking out the shared clone
+        # while this build's generator runs from it built a level with the other commit's generator.
+        path = os.path.join(cache, 'LevelLoaderGen-at', sha)
+        if not os.path.isfile(os.path.join(path, 'generate.py')):
+            run(['git', '-C', clone, 'worktree', 'prune'])
+            run(['git', '-C', clone, 'worktree', 'add', '-q', '--detach', '--force', path, sha])
     return path
 
 
