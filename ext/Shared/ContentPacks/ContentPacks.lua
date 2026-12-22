@@ -373,16 +373,19 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 	local s_Physics = {}
 	self.m_ProjectBundleNames = {}
 	local s_Index = self.m_Destruction.bundles or {}
-	for _, l_Name in ipairs(p_Bundles) do
+	local function _Claim(l_Name)
 		local s_Entry = s_Index[l_Name:lower()]
 		if s_Entry then
 			for _, l_Key in ipairs(s_Entry.physics) do s_Physics[l_Key] = true end
 		end
 	end
 
+	for _, l_Name in ipairs(p_Bundles) do _Claim(l_Name) end
+	if self.m_Project then _Claim(self.m_Project.bundle) end
+
 	local function _Resolve(p_Name)
 		local s_Entry = s_Index[p_Name:lower()]
-		if not s_Entry or p_Compartment ~= ResourceCompartment.ResourceCompartment_Game then
+		if not s_Entry or not s_Entry.clone or p_Compartment ~= ResourceCompartment.ResourceCompartment_Game then
 			return self:RefFor(p_Name)
 		end
 

@@ -24,20 +24,23 @@ def shared_resources(names, report):
     return {n: sorted(group & shared) for n, group in resources.items() if group & shared}
 
 
-def commands(groups):
+def commands(groups, projects=()):
     # A side bundle can provide the resource if neither the current level nor
     # a previously mounted bundle owns it. Keep original blueprint GUIDs.
     ids = {r: i for i, r in enumerate(sorted({r for group in groups.values() for r in group}))}
     rows = ['return {', f"    mount = '{MOUNT}',", '    bundles = {']
     outputs = {mount: [] for mount in MOUNTS}
     for i, (name, resources) in enumerate(sorted(groups.items())):
+        parts = ', '.join(f"'{MOUNT}/physics_{ids[r]}'" for r in resources)
+        if name in projects:
+            rows.append(f"        ['{name}'] = {{ physics = {{ {parts} }} }},")
+            continue
         mount = MOUNTS[i % len(MOUNTS)]
         lines = outputs[mount]
         clone = f'{mount}/level_{i}'
         lines += [f'build_bundle Win32/{clone}', f'clone_bundle win32/{name} 1', 'remove_terrain']
         lines += [f'remove_resource {r}' for r in resources]
         lines.append('build')
-        parts = ', '.join(f"'{MOUNT}/physics_{ids[r]}'" for r in resources)
         rows.append(f"        ['{name}'] = {{ mount = '{mount}', clone = '{clone}', physics = {{ {parts} }} }},")
     for name, i in ids.items():
         outputs[MOUNT] += [f'build_bundle Win32/{MOUNT}/physics_{i}', f'add_existing_resource {name} 1', 'build']
@@ -47,10 +50,13 @@ def commands(groups):
 def prepare(root, game, cmd):
     shared = root / 'ext/Shared'
     names = sorted(set(re.findall(r'"(levels/[^"]+)"', (shared / 'BundleManager/Catalog.lua').read_text())))
+    project = (shared / 'ProjectContent.lua').read_text()
+    mount = re.search(r'\["mount"\] = "([^"]+)"', project).group(1)
+    projects = sorted(set(re.findall(r'\["bundle"\] = "([^"]+)"', project)))
     index = shared / 'DestructionContent.lua'
     target = root / 'sb/Win32' / MOUNT
     stamp = target.with_suffix('.stamp')
-    key = build_refs.stamp('destruction', cmd, game, [Path(__file__).read_text(), names])
+    key = build_refs.stamp('destruction', cmd, game, [Path(__file__).read_text(), names, project.splitlines()[0], projects])
     if (stamp.exists() and stamp.read_text() == key and index.exists()
             and all((root / 'sb/Win32' / m).with_suffix(ext).is_file()
                     for m in MOUNTS for ext in ('.sb', '.toc'))):
@@ -64,9 +70,14 @@ def prepare(root, game, cmd):
             if code:
                 raise RuntimeError(report[-4500:])
             return report
-        report = run(['select_game 1'] + ['list_bundle_resources win32/' + n for n in names])
-        groups = shared_resources(names, report)
-        outputs, lua = commands(groups)
+        source = root / 'sb/Win32' / (mount + '.sb')
+        report = run(['select_game 1', f'mount_standalone_sb win32/{mount} "{source}" true'] +
+                     ['list_bundle_resources win32/' + n for n in names + projects])
+        groups = shared_resources(names + projects, report)
+        # Only resources present in a selectable source need a companion bundle.
+        supplied = {r for name in names for r in groups.get(name, [])}
+        groups = {n: sorted(set(v) & supplied) for n, v in groups.items() if supplied.intersection(v)}
+        outputs, lua = commands(groups, projects)
         # Release the serializer's in-memory copy before building the next file.
         for mount, lines in outputs.items():
             report = run([f'build_sb Win32/{mount} Frostbite2_0 "{work}" true', *lines, 'build'])
@@ -81,4 +92,4 @@ def prepare(root, game, cmd):
                 shutil.copyfile((work / 'Win32' / mount).with_suffix(ext), dest)
         index.write_text(lua)
         stamp.write_text(key)
-        print(f'Prepared shared destruction physics for {len(groups)} catalog bundles')
+        print(f'Prepared shared destruction physics for {len(groups)} bundles')

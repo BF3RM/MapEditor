@@ -76,10 +76,10 @@ def main():
         build_refs.build(pack, str(rime), game)
     index(root, packs, game, build_refs.rime_command(str(rime)))
     with level.cache_lock('editor-projects'):
-        # The content build keeps non-CAS DLC chunks and their bundle metadata.
-        destruction.prepare(root, game, build_refs.rime_command(level.content_rime()))
         shared = args.shared_bundles.split(',') if args.shared_bundles else ()
         project_content.prepare(root, game, shared, args.project_output)
+        # The content build keeps non-CAS DLC chunks and their bundle metadata.
+        destruction.prepare(args.project_output or root, game, build_refs.rime_command(level.content_rime()))
 
 
 if __name__ == "__main__":

@@ -183,3 +183,13 @@ result = packs:GetBundles({'unrelated'}, 3)
 assert(table.concat(result, ',') == extra .. ',fence,copy2,unrelated')
 assert(mounted.copies==1 and mounted.physics==1)
 print('PASS: shared destruction physics loaded once across native and manual bundles')
+
+-- A prepared provider can supply a breakable absent from the base level.
+packs.m_Destruction.bundles[main] = nil
+packs.m_Destruction.bundles[slice] = {physics={'house'}}
+bundles.m_Manifest = bundles:Normalize({packs={'RealityMod'}, packBundles={slice},
+    mounts={{superBundle=extra, bundles={extra}}}})
+result = packs:GetBundles({main}, 3)
+assert(table.concat(result, ',') == 'garage,copy1,' .. main .. ',' .. slice)
+packs:OnLevelDestroy()
+print('PASS: a prepared provider claims its own destruction physics before manual mounts')

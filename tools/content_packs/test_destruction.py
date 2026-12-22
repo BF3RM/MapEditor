@@ -20,6 +20,11 @@ class SharedDestructionTest(unittest.TestCase):
         self.assertFalse(any('remove_partition' in line for line in output))
         self.assertNotIn('level/c', lua)
 
+    def test_prepared_content_is_a_provider_only(self):
+        files, lua = commands({'level/a': ['garage'], 'prepared': ['garage']}, ['prepared'])
+        self.assertIn("['prepared'] = { physics", lua)
+        self.assertNotIn('clone_bundle win32/prepared 1', sum(files.values(), []))
+
     def test_missing_result_is_an_error(self):
         with self.assertRaises(ValueError):
             shared_resources(['a', 'b'], 'Resources:\n')
