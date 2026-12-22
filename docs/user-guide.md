@@ -66,6 +66,12 @@ When a server starts with a project selected, it mounts the bundles immediately.
 starts after the first client reports its level objects, then proceeds in batches as the client
 confirms each one. Headless development loads preserve client-only edits until a client joins.
 
+Bundle Manager preserves manually added bundles when reopening a prepared project. During editor
+preparation, MapEditor checks the local BF3 catalog for shared destruction physics. When a building
+is in multiple mounted levels, the editor loads its destruction physics once. Keep about 2.2 GiB
+free for the generated destruction cache on a full DLC install, plus temporary build space.
+These files are local to the editor. Keep them out of gameplay packages and source control.
+
 ## 5. Save and export
 
 - File > **Save** (Ctrl+S) adds a revision to the project in the server's `mod.db`. **Save as** with a new name starts a separate history. Each revision has a permanent ID.

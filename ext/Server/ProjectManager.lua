@@ -165,7 +165,13 @@ function ProjectManager:SelectProjectHeader(p_Project)
 	local s_Legacy = #s_Providers == 1 and type(s_Providers[1]) == 'string'
 		and s_Providers[1]:match('^mapeditor/mapeditor_slice/') and not next(s_Manifest.mounts or {})
 	if not s_Manifest or s_Manifest.resolveProject or s_Legacy then
-		s_Header.bundleManifest = ContentPacks:InferManifest(s_Header, p_Project.data)
+		local s_Resolved = ContentPacks:InferManifest(s_Header, p_Project.data)
+		-- Only the generated providers are host-specific. Keep the mapper's extra mounts.
+		if s_Manifest and next(s_Manifest.mounts or {}) then
+			s_Resolved = s_Resolved or { packs = {}, resolveProject = true }
+			s_Resolved.mounts = s_Manifest.mounts
+		end
+		s_Header.bundleManifest = s_Resolved
 	end
 	self.m_CurrentProjectHeader = s_Header
 end
@@ -223,8 +229,13 @@ function ProjectManager:OnLoadBundles(p_Bundles, p_Engine, p_Incoming)
 	end
 	for _, l_Bundle in ipairs(p_Bundles) do
 		self.m_LoadedBundles[l_Bundle] = true
-		if not s_External[l_Bundle:lower()] then
-			self.m_ProjectBundles[l_Bundle] = true
+		-- Cache names are specific to the local game catalog. Record the
+		-- original bundle, omitting resource-only companions.
+		local s_Name = (ContentPacks.m_ProjectBundleNames or {})[l_Bundle]
+		if s_Name == nil then s_Name = l_Bundle end
+		if s_Name and not s_External[l_Bundle:lower()] then
+			self.m_LoadedBundles[s_Name] = true
+			self.m_ProjectBundles[s_Name] = true
 		end
 	end
 end

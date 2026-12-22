@@ -40,6 +40,10 @@ project.m_MapName, project.m_GameMode = "XP1_002", "AdvanceAndSecureStd"
 project.m_CurrentProjectHeader = { requiredBundles = { foreign = true } }
 project:OnLoadBundles({'localBundle', 'gameplay', 'editor'}, {localbundle = true}, {'gameplay', 'localBundle'})
 assert(project.m_LoadedBundles.gameplay)
+ContentPacks.m_ProjectBundleNames = {copy = 'original', physics = false}
+project:OnLoadBundles({'copy', 'physics'}, {}, {})
+assert(project.m_LoadedBundles.original and project.m_LoadedBundles.copy and project.m_LoadedBundles.physics)
+assert(project.m_ProjectBundles.original and not project.m_ProjectBundles.copy and not project.m_ProjectBundles.physics)
 local unavailable = { guid = 'unavailable', origin = 2, timeStamp = 2, overrides = { example = 3 } }
 project:CreateAndExecuteImitationCommands({ unavailable, { guid = 'deleted', origin = 2, timeStamp = 1 } })
 local function batch(pass)
@@ -86,6 +90,15 @@ assert(inferred == 2)
 legacy.mounts = {{superBundle = 'myassets'}}
 project:SelectProjectHeader({header = {bundleManifest = legacy}})
 assert(inferred == 2 and project.m_CurrentProjectHeader.bundleManifest == legacy)
+
+local manual = {resolveProject = true, mounts = legacy.mounts, packBundles = {'previous'}}
+project:SelectProjectHeader({header = {bundleManifest = manual}})
+local resolved = project.m_CurrentProjectHeader.bundleManifest
+assert(resolved.mounts[1].superBundle == 'myassets' and resolved.packBundles[1] == 'mapeditor/example/layout')
+ContentPacks.InferManifest = function() return nil end
+project:SelectProjectHeader({header = {bundleManifest = manual}})
+resolved = project.m_CurrentProjectHeader.bundleManifest
+assert(resolved.resolveProject and resolved.mounts[1].superBundle == 'myassets' and not resolved.packBundles)
 
 -- A headless load must preserve client-only vanilla edits until the first realm sync.
 GameObjectOriginType.Vanilla = 1

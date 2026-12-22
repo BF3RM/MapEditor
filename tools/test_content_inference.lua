@@ -135,3 +135,51 @@ assert(packs:RuntimeMode('XP4_FD', 'ConquestLarge0', 'ConquestLarge0', 'XP4_FD')
 assert(packs:RuntimeMode('XP4_FD', 'ConquestLarge0', 'AdvanceAndSecureStd', 'XP1_002') == 'TrainingStd')
 assert(packs:RuntimeMode('XP1_002', 'ConquestLarge0', 'TrainingStd', 'XP4_FD') == 'AdvanceAndSecureStd')
 assert(packs:RuntimeMode('XP2_Factory', 'Domination0', 'AdvanceAndSecureStd', 'XP1_002') == nil)
+
+-- A prepared slice and a manual mount must both be available for this load.
+local main, extra = 'levels/local/local', 'levels/foreign/foreign'
+local slice = 'mapeditor/mapeditor_slice/local'
+packs.m_Projects = {mount='mapeditor/mapeditor_slice', levels={
+    ['local/testmode']={main=main, bundle=slice}
+}}
+packs.m_ProjectMounted = nil
+packs.m_Refs = {}
+SharedUtils = {GetLevelName=function() return main end, GetCurrentGameMode=function() return 'TestMode' end}
+local mounted = {}
+ResourceManager = {
+    MountSuperBundle=function(_, name) mounted[name] = (mounted[name] or 0) + 1 end,
+    UnmountSuperBundle=function(_, name) mounted[name] = mounted[name] - 1 end
+}
+TerrainEdits = {OnForeignContent=noop}
+bundles.OnGameBundles = noop
+bundles.m_Manifest = bundles:Normalize({packs={'RealityMod'}, packBundles={slice},
+    mounts={{superBundle=extra, bundles={extra}}}})
+local result = packs:GetBundles({main}, 3)
+assert(mounted[extra] == 1 and mounted[packs.m_Projects.mount] == 1)
+assert(#result == 3 and table.concat(result, ','):find(main .. ',' .. slice, 1, true))
+packs:OnLevelDestroy()
+assert(mounted[extra] == 0 and mounted[packs.m_Projects.mount] == 1)
+print('PASS: prepared project mounts and releases the extra superbundle independently')
+
+-- Native ownership, an earlier extra and a later extra can all overlap.
+local second = 'levels/other/other'
+packs.m_Destruction = {mount='physics', bundles={
+    [main]={physics={'garage'}},
+    [extra]={mount='copies',clone='copy1',physics={'garage','house'}},
+    [second]={mount='copies',clone='copy2',physics={'house','fence'}}
+}}
+bundles.m_Manifest = bundles:Normalize({mounts={
+    {superBundle=extra,bundles={extra}},
+    {superBundle=second,bundles={second}}
+}})
+local substitutions
+bundles.OnGameBundles = function(_, _, map) substitutions = map end
+result = packs:GetBundles({main}, 3)
+assert(table.concat(result, ',') == 'house,copy1,fence,copy2,' .. main)
+assert(substitutions[extra]=='copy1' and substitutions[second]=='copy2')
+assert(mounted.copies==1 and mounted.physics==1)
+packs:OnLevelDestroy()
+result = packs:GetBundles({'unrelated'}, 3)
+assert(table.concat(result, ',') == extra .. ',fence,copy2,unrelated')
+assert(mounted.copies==1 and mounted.physics==1)
+print('PASS: shared destruction physics loaded once across native and manual bundles')

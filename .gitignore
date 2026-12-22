@@ -30,3 +30,4 @@ sb/Win32/mapeditor/*_refs.*
 
 /ext/Shared/ProjectContent.lua
 /sb/Win32/mapeditor/mapeditor_slice.*
+/ext/Shared/DestructionContent.lua

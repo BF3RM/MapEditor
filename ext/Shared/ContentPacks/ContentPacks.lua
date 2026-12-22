@@ -51,6 +51,8 @@ local function _LevelFolder(p_Name)
 end
 
 function ContentPacks:__init()
+	self.m_DestructionMounted = {}
+	self.m_Destruction = _Require('__shared/DestructionContent')
 	self.m_Projects = _Require('__shared/ProjectContent')
 	self.m_Packs = ME_CONFIG.CONTENT_PACKS or {}
 	self.m_LayoutModes = {}
@@ -320,7 +322,10 @@ function ContentPacks:MountSuperBundles()
 			end
 		end
 	end
+end
 
+-- Manual mounts are independent of the prepared project slice.
+function ContentPacks:MountProjectSuperBundles()
 	for _, l_SuperBundle in ipairs(BundleManager:MountsConfig().superBundles) do
 		ResourceManager:MountSuperBundle(l_SuperBundle)
 		self.m_LevelSuperBundles[#self.m_LevelSuperBundles + 1] = l_SuperBundle
@@ -355,6 +360,7 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 		else
 			self:MountSuperBundles()
 		end
+		self:MountProjectSuperBundles()
 	end
 
 	local s_Bundles = {}
@@ -362,11 +368,59 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 	local s_Own = _LevelFolder(SharedUtils:GetLevelName())
 	local s_Substituted = {}   -- requested bundle -> its clone, for BundleManager's applied record
 
+	-- A second copy of a Havok destruction resource crashes the server
+	-- while creating the native building. Track ownership for this load only.
+	local s_Physics = {}
+	self.m_ProjectBundleNames = {}
+	local s_Index = self.m_Destruction.bundles or {}
+	for _, l_Name in ipairs(p_Bundles) do
+		local s_Entry = s_Index[l_Name:lower()]
+		if s_Entry then
+			for _, l_Key in ipairs(s_Entry.physics) do s_Physics[l_Key] = true end
+		end
+	end
+
+	local function _Resolve(p_Name)
+		local s_Entry = s_Index[p_Name:lower()]
+		if not s_Entry or p_Compartment ~= ResourceCompartment.ResourceCompartment_Game then
+			return self:RefFor(p_Name)
+		end
+
+		local s_Overlap = false
+		for _, l_Key in ipairs(s_Entry.physics) do
+			if s_Physics[l_Key] then s_Overlap = true break end
+		end
+
+		if not s_Overlap then
+			for _, l_Key in ipairs(s_Entry.physics) do s_Physics[l_Key] = true end
+			return self:RefFor(p_Name)
+		end
+
+		local function _Mount(p_Mount)
+			if not self.m_DestructionMounted[p_Mount] then
+				ResourceManager:MountSuperBundle(p_Mount)
+				self.m_DestructionMounted[p_Mount] = true
+			end
+		end
+
+		_Mount(s_Entry.mount)
+		for _, l_Key in ipairs(s_Entry.physics) do
+			if not s_Physics[l_Key] then
+				_Mount(self.m_Destruction.mount)
+				self.m_ProjectBundleNames[l_Key] = false
+				table.insert(s_Bundles, l_Key)
+			end
+			s_Physics[l_Key] = true
+		end
+
+		return s_Entry.clone
+	end
+
 	local function _Add(p_List)
 		for _, l_Bundle in ipairs(p_List or {}) do
 			-- Already in the list (the engine's own, or another loader such as RMBundles at a higher priority
 			-- added the original): its clone would load the same objects a second time.
-			if _Contains(p_Bundles, l_Bundle) then
+			if _Contains(p_Bundles, l_Bundle) or _Contains(s_Bundles, l_Bundle) or s_Substituted[l_Bundle:lower()] then
 				goto continue
 			end
 
@@ -376,9 +430,10 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 					TerrainEdits:OnForeignContent(l_Bundle)
 				end
 
-				local s_Clone = self:RefFor(l_Bundle)
+				local s_Clone = _Resolve(l_Bundle)
 
 				if s_Clone ~= l_Bundle then
+					self.m_ProjectBundleNames[s_Clone] = l_Bundle
 					s_Substituted[l_Bundle:lower()] = s_Clone
 					l_Bundle = s_Clone
 				end
