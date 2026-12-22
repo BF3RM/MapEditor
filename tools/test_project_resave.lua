@@ -75,6 +75,16 @@ assert(row.blueprintCtrRef.partitionGuid == 'DEF' and row.parentData.guid == 'UV
 project:TranslateProjectRefs({row}, true)
 assert(row.blueprintCtrRef.partitionGuid == 'ABC' and row.parentData.guid == 'XYZ')
 
+local child = {originalRef = {partitionGuid = 'ABC', instanceGuid = 'XYZ'}}
+local sibling = {originalRef = {partitionGuid = 'OTHER', instanceGuid = 'XYZ'}}
+project:TranslateProjectRefs({child, sibling}, false)
+assert(child.originalRef.partitionGuid == 'DEF' and child.originalRef.instanceGuid == 'UVW')
+assert(sibling.originalRef.partitionGuid == 'OTHER' and sibling.originalRef.instanceGuid == 'XYZ')
+project:TranslateProjectRefs({child, sibling}, true)
+assert(child.originalRef.partitionGuid == 'ABC' and child.originalRef.instanceGuid == 'XYZ')
+assert(sibling.originalRef.instanceGuid == 'XYZ')
+print('PASS: original child references follow only their owning fork and round-trip to source GUIDs')
+
 local inferred = 0
 ContentPacks.InferManifest = function()
 	inferred = inferred + 1

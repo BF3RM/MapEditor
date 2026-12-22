@@ -38,8 +38,16 @@ function InstanceParser:Clear()
 	--self:RegisterVars()
 end
 
-function InstanceParser:GetPartition(p_InstanceGuid)
-	return self.m_BlueprintInstances[tostring(p_InstanceGuid)]
+-- A prefab and its generated counterpart can share child instance GUIDs.
+-- Keep the common single-owner lookup cheap, but never pick by load order.
+function InstanceParser:GetPartition(p_InstanceGuid, p_Instance)
+	local s_Owner = self.m_BlueprintInstances[tostring(p_InstanceGuid)]
+	if s_Owner ~= false then
+		return s_Owner
+	end
+
+	local s_Partition = p_Instance and p_Instance.partition
+	return s_Partition and tostring(s_Partition.guid) or nil
 end
 
 function InstanceParser:GetPrimaryInstance(p_PartitionGuid)
@@ -136,21 +144,13 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 		end
 
 		if s_Blueprint == true then
-			local s_Autogen = false
-
-			if string.match(s_PrimaryInstance.name, "nongroupable_autogen") ~= nil then
-				s_Autogen = true
+			local s_Key = tostring(l_Instance.instanceGuid)
+			local s_Owner = self.m_BlueprintInstances[s_Key]
+			if s_Owner == nil then
+				self.m_BlueprintInstances[s_Key] = tostring(p_Partition.guid)
+			elseif s_Owner ~= tostring(p_Partition.guid) then
+				self.m_BlueprintInstances[s_Key] = false
 			end
-
-			-- If the map uses both the autogen and the original prefab, use the original prefab instead.
-			--if self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] ~= nil then
-			--	if s_Autogen == false then
-			--		m_Logger:Write("Replacing Autogen: " .. s_PrimaryInstance.name .. " - " .. tostring(l_Instance.instanceGuid))
-			--		self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] = tostring(p_Partition.guid)
-			--	end
-			--else
-			self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] = tostring(p_Partition.guid)
-			--end
 		end
 
 		-- Catch all blueprints

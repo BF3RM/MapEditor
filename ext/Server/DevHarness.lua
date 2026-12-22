@@ -345,7 +345,7 @@ function DevHarness:RegisterCommands()
 			name = s_Name,
 			typeName = s_TypeName,
 			instanceGuid = tostring(s_DC.instanceGuid),
-			partitionGuid = tostring(InstanceParser:GetPartition(s_DC.instanceGuid)),
+			partitionGuid = tostring(InstanceParser:GetPartition(s_DC.instanceGuid, s_DC)),
 			needNetworkId = s_NeedNetworkId,
 			isPlaceholder = GameObjectManager:IsPlaceholderBlueprint(s_Name),
 		})

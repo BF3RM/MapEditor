@@ -142,6 +142,18 @@ function ProjectManager:TranslateProjectRefs(p_Records, p_ForSave)
 		for original, fork in pairs(s_Project.forks) do s_Map[fork] = original end
 	end
 	for _, record in ipairs(p_Records) do
+		-- A child ROD in a fork has its own remapped identity. Only translate
+		-- it when its owning partition is mapped. Other prefabs may reuse
+		-- the same instance GUID, and editor object GUIDs are independent.
+		local original = record.originalRef
+		if type(original) == 'table' then
+			local partition = s_Map[tostring(original.partitionGuid):lower()]
+			if partition then
+				original.partitionGuid = partition:upper()
+				local instance = s_Map[tostring(original.instanceGuid):lower()]
+				if instance then original.instanceGuid = instance:upper() end
+			end
+		end
 		for _, field in ipairs({'blueprintCtrRef', 'parentData'}) do
 			local ref = record[field]
 			if type(ref) == 'table' then
