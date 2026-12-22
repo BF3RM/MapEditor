@@ -659,7 +659,9 @@ def scaled_physics(bundles, probe, rime, game, work):
                     # either adjacent variant may be selected by the engine.
                     nearest = min(abs(scale - s) for _, s in assets)
                     matches = [(res, s) for res, s in assets if abs(scale - s) <= nearest + 1e-3]
-                    if nearest > 1e-3:
+                    # Do not turn transform quantization (0.999 vs 1.0) into
+                    # hundreds of warnings because of float subtraction.
+                    if round(nearest, 6) > 1e-3:
                         selected = tuple(sorted({s for _, s in matches}))
                         b['collision_adjustments'].setdefault((name, selected), set()).add(scale)
                     if guid in covered:

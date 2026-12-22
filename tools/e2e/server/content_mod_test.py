@@ -280,7 +280,7 @@ def main():
         trailer['Instances']['b']['Scale'] = 1.1
         del trailer['Instances']['c']
         layouts = [dict(sb[0], scales=content_mod.scales({'data': [placed(T, scale)]}))
-                   for scale in (1, 0.8)]
+                   for scale in (1, 0.8, 0.799)]
         probes = [{'covered': [T], 'unresolved': []} for _ in layouts]
         content_mod.run_rime = fake_scaled
         try:
@@ -293,7 +293,8 @@ def main():
         warnings = list(content_mod.collision_warnings(layouts[0]))
         check('the export explains the collision adjustment and exact matches stay quiet',
               len(warnings) == 1 and 'requested scale 1, nearest collision scale 1.1' in warnings[0]
-              and not list(content_mod.collision_warnings(layouts[1])), warnings)
+              and not list(content_mod.collision_warnings(layouts[1]))
+              and not list(content_mod.collision_warnings(layouts[2])), warnings)
         check('deleted placements do not request collision assets',
               not content_mod.scales({'data': [dict(placed(T, 1), isDeleted=True)]}))
         trailer['Instances']['physics_a'] = {'ScaledAssets': [{'InstanceGuid': 'A'}]}

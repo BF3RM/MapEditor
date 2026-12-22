@@ -80,4 +80,9 @@ def prepare(root, game, shared=(), target=None):
         keys, results = content_mod.build(saves, str(output), NAME, '1.0.0', level.content_rime(), game, shared=shared, load='main')
         dest.parent.mkdir(parents=True, exist_ok=True)
         (target / 'sb' / content_mod.names(NAME)[0]).parent.mkdir(parents=True, exist_ok=True)
+        for plan, _ in results:
+            warnings = list(content_mod.collision_warnings(plan))
+            if warnings:
+                print(f"{plan['save']} collision adjustments ({len(warnings)})", flush=True)
+                print('\n'.join(warnings), flush=True)
         install(target, output, content_mod.registry(results), key, keys, results)
