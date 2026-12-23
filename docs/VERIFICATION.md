@@ -358,7 +358,7 @@ comment is corrected.
   `Property.vue`). `_ValuesDiffer` skips them too, so a transform edit on a component is not seen as dirty
   by the overlay. `ME_CONFIG.SERIALIZE_TRANSFORMS = true` re-enables the read for measurement;
   `DEV_SER_SKIP_TYPES` adds more types to the skip list for bisecting.
-- `GameObjectManager:ReplicateSpatialEntities` no longer re-measures a selected object's live entities
+- `ReplicatedEntities:ReplicateSpatialEntities` no longer re-measures a selected object's live entities
   (`LIVE_BOX_MEASURE = false`). That re-measure read `transform`/`aabbTransform` several times a second
   while a vehicle was selected. Outlines now use the box captured at spawn.
 - The overlay serializer (project save, `mapeditor.serialize` of an edited object) walked an edited
@@ -621,7 +621,7 @@ needs a client).
 
 `ServerTransactionManager:OnClientReady` is where a joining client gets its initial state
 (`ServerGameObjectManager:ClientReady`, then `SyncClient(player, 0)`). It now calls
-`GameObjectManager:SendBlueprintLayerTo(player)` in between: one `MapEditor:BlueprintOverrides` payload per
+`BlueprintRecords:SendBlueprintLayerTo(player)` in between: one `MapEditor:BlueprintOverrides` payload per
 blueprint with a non-empty layer (`BlueprintLayerForJoin`, the same shape the broadcast sends, so the
 client's existing `OnBlueprintOverrides` adopts it), BEFORE the sync replays the commands that spawn the
 instances. One log line per join (`BlueprintLayer: sent the layer of N blueprint(s) to <name> on join`).
@@ -723,7 +723,7 @@ replacement means `ReplaceInstance` of the root object, the top-level write that
 crash sessions died on and that `WriteChainByReplacement` refuses. Both are client-realm deaths and
 there is no client in this loop to re-measure them, so the engine's shared container is left alone.
 
-What Apply does instead (`GameObjectManager:ApplyOverridesToBlueprint`): value chains go onto the
+What Apply does instead (`BlueprintRecords:ApplyOverridesToBlueprint`): value chains go onto the
 shared container by replacement as before; structural ops (`#add:` / `#remove:`) move off the applier
 onto the blueprint LAYER (`m_BlueprintOverrides[bp]`, the table the inspector already shows as
 `blueprintOverrides`) and are materialised per instance through the clone path:

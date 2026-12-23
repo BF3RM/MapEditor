@@ -468,7 +468,7 @@ sentence is the highest-value unverified claim in this document; see §8, experi
 
 ⚠ **Known landmine.** `BangerEntityData` blueprints are explicitly blacklisted from MapEditor's
 level-injection path as crash-prone:
-`ext/Shared/Modules/LevelInjector.lua:513-533` — *"Filter BangerEntityData (crashes when injected
+rc-1's `ext/Shared/Modules/LevelInjector.lua:513-533` (removed on this branch) — *"Filter BangerEntityData (crashes when injected
 this way), same as MapLoader."* That is the ROD-injection path, **not**
 `CreateEntitiesFromBlueprint`, and not the death-state path proposed here — but it is a clear
 warning that bangers have sharp edges. Experiment E1.
@@ -609,7 +609,7 @@ Zero new data, zero risk of the §5 walls. Ship this regardless of what happens 
 
 **Phase 2 — prove the banger path on one prop (1–2 weeks).** Run experiments E1 and E2 (§8). If a
 generated banger blueprint reusing the prop's own mesh and Havok asset works, this is the feature.
-If bangers crash the way `LevelInjector` warns, fall back to 4.3 (dynamic-physics props), which is
+If bangers crash the way rc-1's `LevelInjector` warned, fall back to 4.3 (dynamic-physics props), which is
 strictly simpler and shares most of the plumbing.
 
 **Phase 3 — budgeted bulk conversion (weeks).** A MapEditor pass that converts a *selected,
@@ -657,7 +657,7 @@ one.
   `needs_network_id = False`, and drops instances lacking a pre-baked collision scale.
 - The VU exposed/not-exposed API lists in §4.5, from the `veniceext.dll` type registry
   cross-checked against docs.veniceunleashed.net.
-- `LevelInjector.lua:513-533` blacklists `BangerEntityData` from ROD injection.
+- rc-1's `LevelInjector.lua:513-533` blacklisted `BangerEntityData` from ROD injection.
 - `DynamicModelPatcher.lua:12,37` constructs a new instance and `ReplaceReferences` it — the
   new-instance-of-arbitrary-type precedent.
 
@@ -667,8 +667,8 @@ one.
   (§4.2). Highly plausible — it is the same shape with a different motion type — but unverified, and
   the whole cheap banger path rests on it.
 - That adding a `Health 0.0` + `SpawnedBangerBlueprint` health state to a shipped static prop at
-  `Partition:Loaded` actually produces working destruction rather than a crash. The `LevelInjector`
-  banger blacklist is a warning sign about a *different* code path; whether it generalises is unknown.
+  `Partition:Loaded` actually produces working destruction rather than a crash. rc-1's `LevelInjector`
+  banger blacklist was a warning sign about a *different* code path; whether it generalises is unknown.
 - Whether `BangerEntityData` blueprints survive `CreateEntitiesFromBlueprint` (as opposed to ROD
   injection, where they demonstrably do not).
 - The real per-map budget N for destructible conversions (§5.3). Entirely unmeasured.
@@ -690,7 +690,7 @@ this is a research task. Each is small and decisive.
 - **E1 — banger sanity.** Spawn a shipped banger blueprint
   (`Props/StreetProps/ConstructionFence_01/ConstructionFence_01Banger`) via
   `EntityManager:CreateEntitiesFromBlueprint` at a transform in front of the player. Does it appear,
-  fall, and despawn after `TimeToLive`? This isolates whether the `LevelInjector` banger blacklist
+  fall, and despawn after `TimeToLive`? This isolates whether rc-1's `LevelInjector` banger blacklist
   is path-specific or fundamental.
 - **E2 — the cheap banger path (the decisive one).** At `Partition:Loaded`, take one shipped static
   prop, add a `HealthStateData` with `Health = 0.0`, `PartIndex = 0xFFFFFFFF` and
@@ -720,7 +720,7 @@ of this kind need a **full server restart**, not `ReloadExtensions`.
   through an `InterfaceDescriptorData`, and hero collapses are level-bus logic.
 - `docs/bake-pipeline.md` — how baked content reaches the game; any Phase 3 offline generator ships
   through this path.
-- `docs/prefab-overrides.md` — the clone-on-edit override system a per-object destructibility flag
+- `docs/workspace/prefabs.md` (What the editor has now) — the clone-on-edit override system a per-object destructibility flag
   would live in.
 - [BF3RM/NoHavokGen](https://github.com/BF3RM/NoHavokGen) — the bulk-transformation precedent, and
   the source of the load-time and network-ID warnings in §5.

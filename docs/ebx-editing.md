@@ -59,9 +59,7 @@ generated reference documents this for all 2 492 `fb` types; e.g. `ObjectBluepri
 
 MapEditor already relies on it:
 
-- `ext/Shared/Modules/LevelInjector.lua:407` — `local s_Ref = WorldPartReferenceObjectData()`
-- `ext/Shared/Modules/LevelInjector.lua:426` — `s_World = WorldPartData()`
-- `ext/Shared/Modules/LevelInjector.lua:538,541` — `EffectReferenceObjectData()` / `ReferenceObjectData()`
+- `ext/Shared/ProjectLevel.lua` `Patch` — `local reference = WorldPartReferenceObjectData()`
 - `ext/Shared/Modules/GameObjectManager.lua:94,97` — same pair in `CreateRepresentative`
 - `ext/Shared/Patches/DynamicModelPatcher.lua:12` — `StaticModelEntityData(p_DynamicModel.instanceGuid)`
 
@@ -74,9 +72,9 @@ MapEditor already relies on it:
 Two array methods appear anywhere in `ext/`:
 
 ```lua
-p_World.objects:add(s_Reference)                 -- LevelInjector.lua:574
-p_PrimaryLevel.objects:add(s_Ref)                -- LevelInjector.lua:413
-p_RegistryContainer.blueprintRegistry:add(s_World) -- LevelInjector.lua:427
+p_World.objects:add(s_Reference)                 -- ProjectLevel.lua Patch
+p_PrimaryLevel.objects:add(s_Ref)                -- ProjectLevel.lua Patch
+p_RegistryContainer.blueprintRegistry:add(s_World) -- ProjectLevel.lua Patch
 s_Instance.propertyTracks:clear()                -- Patches/SequencePatcher.lua:13
 s_Instance.customSequenceTracks:clear()          -- Patches/SequencePatcher.lua:14
 s_Instance.startPoints:clear()                   -- Patches/LevelPatcher.lua:33
@@ -86,7 +84,7 @@ s_Category.mode:add(l_GameMode.GameModeName)     -- Patches/LevelPatcher.lua:29
 Index **assignment** is also verified — `DataContainerExt:_deepCloneDC` writes
 `p_Clone[p_FieldName][p_FieldIndex] = self:DeepClone(...)` at
 `ext/Shared/Util/DataContainerExt.lua:389`, and `#array` is used for length at
-`LevelInjector.lua:381,412,569`.
+`ProjectLevel.lua` `Patch`.
 
 There is **no `:remove()`, `:erase()`, `:insert()`, or `:resize()` anywhere in the codebase**, and VU
 Docs does not publish a page for the array wrapper type at all (the `fb` reference documents array
@@ -533,7 +531,7 @@ Do **not** rely on the DC still being reachable: nothing else references it once
 
 ### 5.1 The two semantics, and which one each operation gets
 
-`docs/prefab-overrides.md` and `docs/bake-pipeline.md` §5 establish the split. Restated for
+`docs/workspace/prefabs.md` and `docs/bake-pipeline.md` §5 establish the split. Restated for
 structural edits:
 
 **Per-instance (default).** The first EBX edit deep-clones the blueprint
@@ -543,7 +541,7 @@ derived from the editor guid, registers it on `GameObjectManager.m_InstanceClone
 (`GameObjectManager.lua:151`, debounced). A structural edit fits this unchanged: mutate the clone's
 array, respawn from the clone. Siblings are untouched by construction.
 
-**Apply-to-Blueprint.** `GameObjectManager:ApplyOverridesToBlueprint` (`:1191`) replays the stored
+**Apply-to-Blueprint.** `BlueprintRecords:ApplyOverridesToBlueprint` (`:1191`) replays the stored
 overrides onto the **shared** partition-resident DC, records the blueprint in `m_AppliedBlueprints`,
 then rebuilds every instance. **A structural edit cannot be replayed this way today**, because
 replay is `for _, l_Field in pairs(s_Applied) do EBXManager:SetField(s_Shared, l_Field, '') end`
@@ -583,8 +581,8 @@ that data by the debounced respawn. But the two interact:
 Exactly **three** Frostbite types declare an `excluded` field: `ReferenceObjectData`,
 `ComponentData`, and `SocketData` (grep over all 2 492 `fb/*.md`). Through inheritance that covers
 **126 of the 475** `GameObjectData` descendants — the `ComponentData` closure (117) plus the
-`ReferenceObjectData` closure (9). `LevelInjector` already uses it as the vanilla-delete mechanism
-(`LevelInjector.lua:469-471`).
+`ReferenceObjectData` closure (9). `ProjectLevel` already uses it as the vanilla-delete mechanism
+(`ProjectLevel.lua` `Patch`).
 
 > **Recommendation: for any element that has an `excluded` field, "remove" should set
 > `excluded = true` rather than shrink the array.** It is a scalar assignment — expressible in the
@@ -693,8 +691,8 @@ must come from the game. Two scopes, cheapest first:
 2. **Across loaded partitions.** Requires a new server RPC — walk `PartitionSerializer.m_Partitions`
    (populated on every `Partition:Loaded`, `:58-64`) and return `(partitionGuid, instanceGuid,
    typeName, name)` for instances matching a type predicate. This is a fresh scan over every loaded
-   partition and must be **paged and cached**; the existing chunked transport
-   (`_QueueChunked`, `:755`, 8 000-byte chunks, 10 messages/tick) is the model to copy.
+   partition and must be **paged and cached**. A reply goes as one NetEvent of any size, as
+   `MapEditorClient:PartitionData` does (no chunking).
    `PartitionSerializer` is **server-only** (G11), so client-only partitions — `VisualEnvironments/`,
    `Lighting/*`, effect blueprints — are invisible to this scan until G11 is fixed.
 
@@ -861,9 +859,8 @@ These cannot both hold for `Buildings.txt` — a world part whose members start 
 **This is directly resolvable from the dumps and nobody should reorder anything until it is** — see
 §10 Q10. It is a half-hour of grepping, not a game session.
 
-Meanwhile, `LevelInjector` allocates `#p_World.objects + self.m_IndexCount + 1`
-(`LevelInjector.lua:569`) with `m_IndexCount` estimated by scanning only each world part's last
-element (`:381-389`) — the under-estimate that is **G8**. Whichever way Q10 resolves, **append must
+Meanwhile, `ProjectLevel` numbers placed objects above a base it estimates by scanning only each
+world part's last element (`ProjectLevel.lua` `Patch`) — the under-estimate that is **G8**. Whichever way Q10 resolves, **append must
 allocate an index and the design must state which numbering it is appending to.**
 
 ---
@@ -901,6 +898,50 @@ has a bare-guid `Source` and a `<path>/<GUID>` `Target` in one struct. A picker 
 ## 8. Bake implications
 
 `docs/bake-pipeline.md` §5 is the contract. Against it:
+
+**A level object inside a blueprint placed more than once is changed per placement.** The
+ReferenceObjectData of such an object (a capture point's flagpole prefab inside CapturePointPrefab)
+is shared by every placement, so `BuildLevel.lua` (`PlacementOf`) walks up to the first
+ReferenceObjectData the level places once (one in a SubWorldData or WorldPartData partition) and
+writes the delete and the records as records on that placement's own copy of the blueprint
+(`objects.{rod}.blueprint.objects.{rod}...`). The shared blueprint is never written. A move is a
+record on the copy's `blueprintTransform`: the object's world transform in the frame of its editor
+parent, which is the placement of the blueprint that holds its ReferenceObjectData
+(`ToLocal(world, parent world)`). The editor's own localTransform of such an object is not in that
+frame. A variation is set on the copy's ReferenceObjectData by name hash when the level loads
+(`ProjectLevel.lua`, `variations` of the change), since the ObjectVariation can load after the
+level. A level object that the editor copied for its records (a custom object that keeps the level's
+ReferenceObjectData as originalRef) is excluded at its placement the same way. An object that game logic spawns, such as
+the flagpole a CapturePointEntity creates from its `capturePoint` field, has no ReferenceObjectData:
+the editor refuses its delete and names the capture point whose `capturePoint` to clear.
+
+**A structural edit in the blueprint layer reaches the placed and tracked objects only.** The
+layer's add and remove records are built into the records of each object the editor places or tracks
+(`GameObject.RecordsWithLayer`, the list the editor clones each instance from), never into the stock
+blueprint. Level instances the editor does not rebuild keep the stock data: members of a static model
+group and instances inside other blueprints. The stock data must not get them in any case: a static
+model group reads every component of its member type as a PartComponentData
+(`ServerStaticModelGroupMember::initHealthStateHealths`), and an added BoolEntityData there crashed the
+server at level load. Value records of the layer are still written into the stock data.
+
+**Of two edits to one field, the later one wins.** Apply to Blueprint, a gameplay edit and a
+gameplay Apply stamp their records with `ProjectManager:NextEditSeq` (saved as `seq`), and the build
+applies `data.edits` in stamp order, whatever feature made them. Records without a stamp (private
+surfaces, vehicle parts, level connections, older saves) count as 0 and keep their order. The editor
+writes each live edit when it is made, so it shows the same winner. A gameplay draft is not live, so
+until its Apply the editor shows the earlier value while the build applies the draft.
+
+**A gameplay edit of an array holds the whole list.** `EbxEdits.Write` compares it with the loaded array and
+assigns only elements that are new, because an element that stays can be a reference that is not loaded
+and such a reference cannot be assigned. An edit below a changed array (`WeaponModifierData[3].Modifiers`)
+goes into the array's change. So two mods that change the same list replace each other's result, while two
+mods that change different fields do not. A struct or array that was read before its container became
+writable stays read-only, so `Write` makes the container writable and resolves the path again.
+
+**A copied gameplay record follows its source.** `GameplayEdits.m_Copies` has the source of every copy, and
+`Propagate` writes a source's change into the copies that have no change of their own in that field. The
+build cannot follow references between records, so `ExportForProject` writes the followed values as records
+of kind `inherited`. Loading a project skips them.
 
 **Per-instance structural edits bake, with one caveat.** `SerializeCloneSubtree`
 (`PartitionSerializer.lua:283-316`) walks `_CollectRuntimeSubtree`, which follows only edges to
@@ -955,13 +996,13 @@ found by compiling real data):
 **Verified — computed, or read directly out of code / generated definitions:**
 
 - `array:add(v)` and `array:clear()` exist and are used in production paths —
-  `LevelInjector.lua:413,414,427,544,574`; `Patches/SequencePatcher.lua:13,14`;
+  `ProjectLevel.lua` `Patch`; `Patches/SequencePatcher.lua:13,14`;
   `Patches/LevelPatcher.lua:29,33`.
 - Array index **assignment** works — `DataContainerExt.lua:389`. Array length via `#` —
-  `LevelInjector.lua:381,412,569`.
+  `ProjectLevel.lua` `Patch`.
 - **No** `remove`/`erase`/`insert`/`resize` call exists anywhere in `ext/`, and VU Docs publishes no
   page for the array wrapper type.
-- Any Frostbite type can be constructed from Lua — used at `LevelInjector.lua:407,426,538,541`,
+- Any Frostbite type can be constructed from Lua — used at `ProjectLevel.lua` `Patch`,
   `GameObjectManager.lua:94,97`, `Patches/DynamicModelPatcher.lua:12`; documented for all 2 492
   `fb` types in the VU reference.
 - `fb::hashQuick` (basis `0x1505`, prime `0x21`, reinterpreted as int32) **reproduces**
@@ -1176,12 +1217,12 @@ engineering days for someone already fluent in this codebase, and **exclude** th
 
 ### Phase 4 — connection authoring (≈6 d) — this is G1/G5/G7
 
-17. **Cross-partition endpoint scan** (§6.2 tier 2) — the new server RPC, paged over the chunked
-    transport, cached per level load. Required by §7.5, not optional. **~1 d.**
+17. **Cross-partition endpoint scan** (§6.2 tier 2) — the new server RPC, paged, one NetEvent per
+    page, cached per level load. Required by §7.5, not optional. **~1 d.**
 18. **Connection editor**: endpoint picker + field picker from `getFields` on the
     concrete target + `hashQuick`, and a `targetType` dropdown for events. Must emit both the
     bare-guid and `<path>/<GUID>` endpoint forms. **~3 d.**
-19. **`LevelInjector:CreateWorldParts` writes connections** onto the injected `WorldPartData`
+19. **`ProjectLevel` writes connections** onto the built `WorldPartData`
     (G1). **~1 d.**
 20. **Derive `isEvent/PropertyConnectionTarget`** from the connections that exist (G7) — last, as
     `entity-wiring-and-networking.md` §4 insists. **~1 d.**
@@ -1204,7 +1245,7 @@ with no format migration, no index renumbering, and no new failure mode — and 
 
 - `docs/entity-wiring-and-networking.md` — connections, realms, and gaps G1–G11. **G2 and G3 are
   fixed in the current tree; G6 is fixable from data already shipped.**
-- `docs/prefab-overrides.md` — clone-on-edit and Apply-to-Blueprint.
+- `docs/workspace/prefabs.md` — clone-on-edit and Apply-to-Blueprint.
 - `docs/bake-pipeline.md` — §5 (the two override semantics), §7 (the two JSON shapes), §8 (what Rime
   rejects). Any structural output has to satisfy §8.
 - `tools/e2e/mapeditor_e2e.py` — the harness for every question in §10.

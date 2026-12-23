@@ -152,9 +152,9 @@ Level-**global** across world parts, not per-blueprint. Disjoint ranges observed
 | Clone respawn | `GameObjectManager:InvokeBlueprintSpawnFromClone` | **`networked = false` hardcoded**, client-only (see G2) |
 | Realm | `GameObject.realm` constant `Realm_ClientAndServer`; `UpdateGameObjectRealm`; `ClientGameObjectManager` client-only-guid handshake | derived by diffing vanilla-guid sets between realms |
 | Entity init | `GameObjectManager` `l_Entity:Init(self.m_Realm, true)` | carries a `-- TODO: find out if the blueprint is client or server only` |
-| Level injection | `LevelInjector:CreateWorldParts` | `WorldPartData()` with **only `objects`** populated |
-| Custom ROD | `LevelInjector:AddCustomObject` | ROD / EffectROD, `blueprint`, `blueprintTransform`, `objectVariation`, `indexInBlueprint`, `Realm_None`, `excluded = false` |
-| Vanilla delete | `LevelInjector` | `excluded = true` on the ROD |
+| Built level | `ext/Shared/ProjectLevel.lua` `Patch` | the build's `WorldPartData` with **only `objects`** populated, added to the LevelData through a new `WorldPartReferenceObjectData` |
+| Custom ROD | `ext/Server/BuildLevel.lua` | ROD / EffectROD, `blueprint`, `blueprintTransform`, `Realm_None`, `excluded`; ProjectLevel sets `objectVariation` and `indexInBlueprint` |
+| Vanilla delete | `ProjectLevel` `ChangeLevelObject` | `excluded = true` on the ROD |
 | Serializer | `ext/Server/PartitionSerializer.lua` | **does** inline connection structs; `source`/`target` become `$ref` typed `"DataContainer"` (declared type, not concrete) |
 | Inspector | `ArrayProperty.vue` | connection arrays are **collapsed by default, not hidden** |
 | Destroy | `GameObject:Destroy` | calls `Disable()` on entities; `GameEntity:Destroy` has **zero callers** |
@@ -234,8 +234,7 @@ Suggested approach (unverified — probe before shipping):
 8. Array append/remove in `EBXManager:SetField`.
 9. A `LinkConnection` / `PropertyConnection` / `EventConnection` editor in the inspector, with
    endpoint pickers (object + field, using the G6 name table).
-10. `LevelInjector:CreateWorldParts` writes `propertyConnections` / `eventConnections` onto the
-    injected `WorldPartData`.
+10. `ProjectLevel` writes `propertyConnections` / `eventConnections` onto the built `WorldPartData`.
 11. Only now make `isEvent/PropertyConnectionTarget` data-driven (G7) — derive it from the
     connections actually authored, not from a table of type names.
 12. **Duplicate-with-wiring** (a good first slice of G1): when duplicating a wired vanilla object,
@@ -280,7 +279,7 @@ Suggested approach (unverified — probe before shipping):
 
 ## 6. Related
 
-- `docs/prefab-overrides.md` — the per-instance EBX override system (clone-on-edit, Apply-to-Blueprint).
+- `docs/workspace/prefabs.md` (What the editor has now) — the per-instance EBX override system (clone-on-edit, Apply-to-Blueprint).
 - GH #202 — `parentRepresentative`, implemented ✅. Note it does **not** address G1: a unique
   representative makes per-instance data unique, but does not wire the object into the level bus.
 - `tools/e2e/mapeditor_e2e.py` — the harness any of this work should be verified with.

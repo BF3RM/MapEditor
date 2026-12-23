@@ -504,8 +504,7 @@ already has a purpose-built command.
 
 **What already works.** The bake pipeline (`docs/bake-pipeline.md`, verified end-to-end 2026-08-19)
 turns a MapEditor save into `ReferenceObjectData`s in a custom superbundle via
-`build_sb` / `build_bundle` / `add_json_partition`. MapEditor already ships its own superbundle
-(`mod.json`: `Win32/mapeditor/shells`), and `ext/Shared/Modules/ShellPool.lua:80-130` is a working
+`build_sb` / `build_bundle` / `add_json_partition`. A built level's `ext/Shared/ProjectLevel.lua` is a working
 mount pattern: `ResourceManager:MountSuperBundle(...)` on `Level:LoadResources`, then a
 `ResourceManager:LoadBundles` hook at priority 100 that **prepends** the mod's bundle to the level's
 list. Kit-bashed props keep their shipped collision for free, because a ROD instantiates the full
@@ -584,7 +583,7 @@ interchange" claim real on the read side of both engines.** It is a *viewer*, no
 
 **Stage 2 — prove the cross-level asset path. A day or two, highest information per hour.**
 Take one BF3 prop that MP_001 does not load, run `reference_existing_partition` +
-`mesh_variation_db_add_entry` into a custom superbundle, mount it with the ShellPool pattern, and
+`mesh_variation_db_add_entry` into a custom superbundle, mount it as ProjectLevel mounts a build, and
 place it. Deliverable: a yes/no on §4.2, which decides whether kit-bashing is a real option or a dead
 end. If it works, everything in Stage 3 is placement work the pipeline already does.
 
@@ -1399,43 +1398,8 @@ exists. `s_LocalPlayer` is not read again anywhere in `EnableFreeCam` after the 
 own comment gives it away -- *"Don't change to freecam if the player isnt alive, maybe add message
 saying so?"* -- it is a UX check, not a technical requirement.
 
-So route 3 is real, and it is four lines. Added `ME_CONFIG.DEV_FREECAM_WITHOUT_SOLDIER`,
-**default false so normal MapEditor behaviour is byte-identical**, which lifts two gates:
-
-- the soldier check in `EnableFreeCam` (with an unconditional print of which branch was taken);
-- the `m_ActiveMode == EditorMode.Playing` gate, in `EnableFreeCam` and in the deferred enter in
-  `OnUpdateInput`. That one has the same root cause: `OnLoadingComplete` -- which is what sets
-  `Playing` -- only fires after the deploy and server sync the harness cannot perform on this level,
-  so the mode never leaves `Loading` and the enter request is dropped rather than held.
-
-**Status: implemented, exercised once, NOT demonstrated.**
-
-Correction to an earlier version of this section, which said the proving run "did not get far enough
--- the client was still at soldier-select". That was wrong, and wrong in the usual way: I read the
-run's state while it was still in flight, concluded it had failed, and stopped everything. Its
-result landed afterwards:
-
-```
-[e2e] no editor yet after 154s -- clicking again
-FREECAM enter_game -> True
-page  localhost:8884/json  webui://main/main-menu
-page  localhost:8884/json  webui://mapeditor
-```
-
-So the run completed, with the flag `true`, and returned True. **But that is not evidence the guard
-was lifted successfully**, for a reason established earlier in this document: `enter_game` returns
-True when a `webui://mapeditor` CDP target exists, and that target appears as soon as the WebUI page
-boots -- which happens whether or not the editor enter actually completes. The identical `True` came
-back from the no-probe control before this change existed.
-
-The one signal that would settle it -- the unconditional `EnableFreeCam: no soldier, continuing
-anyway` print -- is a CLIENT-side `print()`, and client prints do not reach the server log. Its
-absence there proves nothing either. **The instrument for this question does not yet exist**: it
-needs relaying to the server over `NetEvents` the way earlier client-side probes did, or a
-screenshot showing the editor chrome rather than the deploy screen.
-
-The flag is left at `false`. Whether lifting the guard produces a working camera remains
-**untested**, and the code reading above is an argument, not a result.
+So route 3 is real. Since 2026-12-22 it is how F1 works: `UIManager:EnableFreeCam` needs no soldier any
+more, and the camera flies on the deploy screen. It was not tried on this level.
 
 ### T26. Session end state
 

@@ -497,7 +497,7 @@ runtime; borrowing one that was baked offline is a different thing entirely.
 
 ### What 0x18 probably is (hypothesis, from the server PDB layouts)
 
-`~/Downloads/pdb_dumps/BF.Main_Win32_Final_server.h` carries the engine's class layouts (no
+The server PDB dump carries the engine's class layouts (no
 addresses, so it cannot name the faulting function). `fb::InternalDatabasePartition`:
 
     struct fb::DatabasePartition { vfptr };                  // 4 bytes
@@ -1083,3 +1083,17 @@ NOT verified from here: the client-side AABB. `gameEntitiesData` reads 0 for eve
 including ones that clearly render, so that is not where the outlines come from and the probe proves
 nothing. The fix rests on the mis-keying being demonstrable in the code, not on a measurement --
 needs an eye on the editor.
+
+## Both realms replace again (2026-12-20)
+
+The server-only swap left the editor's realms apart: after Apply to Blueprint or a gameplay Apply
+the client kept the stock VehicleConfigData (gravityModifier 1.6 against the server's new value),
+although vehicle physics runs on both realms. The record did reach the client
+(`MapEditor:BlueprintOverrides`), but `m_WriteByReplacement` returned early there for a networked
+blueprint, and the gameplay Apply (`GameplayEdits:ReplaceLive`) never sent its record.
+
+Both realms now replace: `m_WriteByReplacement` has no realm check, and `ReplaceLive` and the sync of
+a joining client send a `replace` record that `Client/Gameplay.lua` writes on a swapped-in copy.
+Measured with MP_007 with 35 live vehicles, three cold runs of repeated rounds (Apply to
+Blueprint, spawn, gameplay Apply, spawn): both realms stayed alive, and both report the same value on
+the blueprint, on the VehicleConfigData and on every live and new M1A2.

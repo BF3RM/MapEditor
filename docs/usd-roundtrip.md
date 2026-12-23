@@ -291,8 +291,9 @@ primary instance of nothing.
 
 ## 12. Next
 
-1. **Load it in game.** Everything above is offline. Mount the built superbundle with the ShellPool
-   pattern (`ext/Shared/Modules/ShellPool.lua:80-130`) and confirm the pallet renders. Until this is
+1. **Load it in game.** Everything above is offline. Mount the built superbundle as a built level
+   does (`ext/Shared/ProjectLevel.lua`: `MountSuperBundle` at `Level:LoadResources`, the bundle inserted in
+   `ResourceManager:LoadBundles`) and confirm the pallet renders. Until this is
    done, "works" means "the bytes are right", not "the engine likes it".
 2. **A `meta` argument on `add_resource`**, plus `replace_resource` recomputing it. Small, and it is
    what unlocks topology edits and new meshes.

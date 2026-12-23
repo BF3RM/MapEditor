@@ -868,12 +868,8 @@ all.
 
 ### Harness: the deploy-screen tint is FIXED, the editor panels are not
 
-`HudToggle:HideAll()` fires `ExitUIGraph` on **every** `ClientUIGraphEntity`, not just the HUD graph
-`133D3825-...`, and the vanilla deploy screen's blue tint and blur come off the render. Verified by
-image: `~/Pictures/vu-level-shots/control_realitymod_editor_clean_viewport.png` has a clean viewport
-where every earlier shot carried "SQUAD / CUSTOMIZE / DEPLOY POINTS / US" burned across it. It is
-called only when `ME_CONFIG.DEV_FREECAM_WITHOUT_SOLDIER` is set, because this file's own header is
-right that touching the game-menu graph can cost freecam input on the normal deployed path.
+Since 2026-12-22 F1 opens the editor on the deploy screen too, and the viewport is clean:
+`UIManager:ShowGameUI` stops drawing the game's UI and switches off the effect behind the deploy screen.
 
 The Gameface editor panels still cannot be hidden: `visibility:hidden` and `opacity:0` on
 `document.documentElement` both report success over CDP and change nothing on screen. Roughly a
@@ -978,21 +974,17 @@ reproducible; then, and only then, is an exported level enterable.
 
 The capture half is proven, on stock MP_001 (`ConquestSmall0`), MapEditor mod, no physical input:
 
-- `ME_CONFIG.DEV_AUTO_ENTER_EDITOR` + `DEV_FREECAM_WITHOUT_SOLDIER` open the editor over CDP.
+- `ME_CONFIG.DEV_AUTO_ENTER_EDITOR` opens the editor over CDP.
 - `tools/e2e/dust2_shot.py`'s `FocusCamera` walk flies the real freecam to arbitrary world
   coordinates; six viewpoints over Grand Bazaar were flown and captured, and the shots show the
   actual level -- building facades, street, skyline, the antenna mast -- from the coordinates asked
   for.
 
-Two things the harness still cannot do, both visible in those images and both worth fixing before
-the next attempt:
+One thing the harness still cannot do, visible in those images:
 
 - **The editor's Gameface panels cannot be hidden.** `visibility:hidden` and `opacity:0` on
   `document.documentElement` both report success over CDP and change nothing on screen, so roughly
   half the frame is editor UI. Only the centre "Viewport" region is game.
-- **Without a deployed soldier the deploy screen's blue tint and blur sit over the render.**
-  `HudToggle` fires `ExitUIGraph` on the HUD graph only (`133D3825-...`); the deploy screen is a
-  different `ClientUIGraphEntity`. Firing it on every UIGraph is the obvious thing to try.
 
 Images: `~/Pictures/vu-level-shots/` --
 `stock_{overhead,oblique_se,oblique_nw,street,close,low_wide}.png` (stock MP_001 from the six

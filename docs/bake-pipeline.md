@@ -3,19 +3,22 @@
 How a save becomes a loadable Venice Unleashed mod, what survives the trip, and how to run the
 whole thing on Linux. Everything here was established by running it, not from upstream docs.
 
+This is the offline LevelLoaderGen path (tools/level.py build, bake_run.sh). The editor's File > Save and Build
+Playable Mod builds in the server instead.
+
 ---
 
 ## 0. The pipeline in one page
 
 One file carries a level edit from the editor to production: the **project file**
-(`{"header", "data", "ebx", "blueprintLayer", "terrainEdits", ...}`). Every step reads or writes it,
+(`{"header", "data", "ebx", "blueprintRecords", "terrainEdits", ...}`). Every step reads or writes it,
 and each step is one command.
 
 | step | command | why there |
 |---|---|---|
-| save | in game: Project Settings > Save | the editor stores the project in its `mod.db`, with the cloned blueprint of every overridden object (`project_ebx`), which only exists while the level runs |
-| export | `tools/level.py export "<project>" [-o FILE]` (run where the server's `mod.db` is; `--db PATH` otherwise) | a game client cannot write files (VEXT has no file access, Gameface no downloads), so the file comes from the database the server wrote. In game, Project Settings > Export shows the same project (now including `ebx` and `blueprintLayer`) |
-| import | `tools/level.py import FILE [--db PATH] [--replace]`, or in game Project Settings > Import with the file's text | both store every table the editor reads; the in-game Import now keeps `ebx` and `blueprintLayer` too |
+| save | in game: Project Settings > Save | the editor stores the project in its `mod.db`: the objects with their EbxEdits records, and the records of Apply to Blueprint, vehicle parts, gameplay and level connection edits in `project_edits` (one row per record, a `module` column). A save older than 0.2.0 (override chains, the old record tables) is converted when it is read (`ext/Server/SaveConverter.lua`) |
+| export | `tools/level.py export "<project>" [-o FILE]` (run where the server's `mod.db` is; `--db PATH` otherwise) | a game client cannot write files (VEXT has no file access, Gameface no downloads), so the file comes from the database the server wrote. In game, Project Settings > Export shows the same project, with every section |
+| import | `tools/level.py import FILE [--db PATH] [--replace]`, or in game Project Settings > Import with the file's text | both store every table the editor reads; the in-game Import keeps every section too |
 | check | `tools/level.py roundtrip FILE`, `tools/level.py diff A B` | import + export through a scratch database must give the same project; `diff` compares two files by object guid, partition and stroke |
 | build | `tools/level.py build FILE --base <RMLevelLoaderGen> [-o mods/rm-levelloader]` | LevelLoaderGen, the generator CI uses, with Rime built from the commit it pins; the file replaces that map's save in the base, every other level comes from the base. Prints the drop report: anything the save holds that the build cannot express fails the build |
 | install | `tools/level.py install mods/rm-levelloader <Server>/Admin/Mods` | merges into an installed loader, keeps the other levels and a correct `mod.json` |
@@ -136,7 +139,7 @@ At bake time each overridden instance gets its **own partition** and only that o
 repointed, so isolation holds by construction — siblings keep resolving the stock blueprint.
 
 **Apply-to-blueprint — must affect every instance, including ones the editor never tracked.**
-`GameObjectManager:ApplyOverridesToBlueprint` writes the **shared**, partition-resident DC and then
+`BlueprintRecords:ApplyOverridesToBlueprint` writes the **shared**, partition-resident DC and then
 *clears* the instance's overrides. After it runs, no GameObject records the change at all, so it
 must be captured separately or it vanishes silently: applied blueprints are recorded in
 `m_AppliedBlueprints` and their **original** partition is serialized under its own name, marked in
@@ -533,10 +536,9 @@ Two conclusions, both contradicting what §10 assumed:
 
 ### Status of the code
 
-`ShellPool` is committed with `SHELL_PREVIEW_ENABLED = false`, so MapEditor behaves exactly as it
-did before: vehicles refresh (Disable/Enable) rather than rebuild. The bake tooling, the manifest,
-the mount and the pool are all kept and verified -- what is missing is a way to give a mod-mounted
-blueprint whatever network marking the level's own content gets.
+The pool, its manifest, the `mapeditor/shells` superbundle and `tools/shells/generate_shells.py` were
+removed: vehicles refresh (Disable/Enable) rather than rebuild. What is missing is a way to give a
+mod-mounted blueprint whatever network marking the level's own content gets.
 
 ### The only untested route left
 
