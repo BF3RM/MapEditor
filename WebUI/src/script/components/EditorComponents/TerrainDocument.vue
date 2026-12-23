@@ -7,7 +7,7 @@
 				<div class="value">
 					<span v-if="painting" class="painting">Painting</span>
 					<span v-else-if="checking" class="muted">Checking terrain...</span>
-					<span v-else>{{ strokeCount }} {{ strokeCount === 1 ? 'stroke' : 'strokes' }} this session</span>
+					<span v-else>{{ strokeCount }} {{ strokeCount === 1 ? 'stroke' : 'strokes' }}</span>
 				</div>
 				<div class="action" :class="{ on: active }" @click="toggleActive">{{ active ? 'On' : 'Off' }}</div>
 			</div>
@@ -57,11 +57,11 @@
 				/>
 				<span class="unit">m</span>
 			</div>
-			<div class="field">
+			<div v-if="op !== 'material'" class="field">
 				<div class="label">Strength</div>
 				<div
 					class="slider"
-					@mousedown.prevent="startSlide('strength', $event)"
+					@mousedown.prevent="startSlide(strengthField, $event)"
 					v-tooltip="'Shift+[ and Shift+]'"
 				>
 					<div class="fill" :style="{ width: strengthPercent + '%' }"></div>
@@ -72,9 +72,9 @@
 					type="text"
 					:value="strengthText"
 					@keyup.enter="$event.target.blur()"
-					@blur="commitNumber('strength', $event)"
+					@blur="commitNumber(strengthField, $event)"
 				/>
-				<span class="unit">m/s</span>
+				<span class="unit">{{ op === 'paint' ? '%' : 'm/s' }}</span>
 			</div>
 			<div v-if="op === 'flatten'" class="field">
 				<div class="label">Flatten to</div>
@@ -234,13 +234,13 @@ import { TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
 import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
-// Both sliders are logarithmic: a 3 m brush and a 150 m brush both need fine control.
+// Radius and strength are logarithmic: a 3 m brush and a 150 m brush both need fine control.
 const RANGES = {
 	radius: { min: TERRAIN_LIMITS.minRadius, max: 100 },
 	strength: { min: 0.1, max: 20 }
 };
 
-type Field = 'radius' | 'strength';
+type Field = 'radius' | 'strength' | 'coverage';
 
 interface ILayer {
 	index: number;
@@ -258,6 +258,7 @@ export default class TerrainDocument extends Vue {
 	op: TerrainOp = 'raise';
 	radius = 12;
 	strength = 2;
+	coverage = 40;
 	target: number | null = null;
 	paintLayer: number | null = null;
 	material: number | null = null;
@@ -291,7 +292,7 @@ export default class TerrainDocument extends Vue {
 	private boundMove = this.onSlideMove.bind(this);
 	private boundUp = this.onSlideUp.bind(this);
 	private boundChanged = this.onBrushChanged.bind(this);
-	private boundStrokes = (count: number) => (this.strokeCount = count);
+	private boundStrokes = this.onStrokes.bind(this);
 	private boundLevel = this.onLevelLoaded.bind(this);
 
 	mounted() {
@@ -452,12 +453,17 @@ export default class TerrainDocument extends Vue {
 		window.vext.SendMessage(new RequestBootProjectMessage(projectId));
 	}
 
+	private onStrokes(count: number) {
+		this.strokeCount = count;
+	}
+
 	private sync() {
 		const brush = window.editor.terrainBrush;
 		this.active = brush.active;
 		this.op = brush.op;
 		this.radius = brush.radius;
 		this.strength = brush.strength;
+		this.coverage = brush.coverage;
 		this.target = brush.target;
 		this.paintLayer = brush.paintLayer;
 		this.material = brush.material;
@@ -520,7 +526,13 @@ export default class TerrainDocument extends Vue {
 		return this.radius.toFixed(this.radius < 10 ? 1 : 0);
 	}
 
+	/** The layer brush has a strength in percent. */
+	get strengthField(): Field {
+		return this.op === 'paint' ? 'coverage' : 'strength';
+	}
+
 	get strengthText(): string {
+		if (this.op === 'paint') return String(this.coverage);
 		return this.strength.toFixed(this.strength < 1 ? 2 : 1);
 	}
 
@@ -529,16 +541,17 @@ export default class TerrainDocument extends Vue {
 	}
 
 	get strengthPercent(): number {
-		return this.toPercent('strength', this.strength);
+		return this.op === 'paint' ? this.coverage : this.toPercent('strength', this.strength);
 	}
 
-	private toPercent(field: Field, value: number): number {
+	private toPercent(field: 'radius' | 'strength', value: number): number {
 		const r = RANGES[field];
 		const t = Math.log(Math.min(r.max, Math.max(r.min, value)) / r.min) / Math.log(r.max / r.min);
 		return Math.round(t * 1000) / 10;
 	}
 
 	private fromFraction(field: Field, t: number): number {
+		if (field === 'coverage') return t * 100;
 		const r = RANGES[field];
 		return r.min * Math.pow(r.max / r.min, Math.min(1, Math.max(0, t)));
 	}
@@ -571,6 +584,8 @@ export default class TerrainDocument extends Vue {
 	private apply(field: Field, value: number) {
 		if (field === 'radius') {
 			window.editor.terrainBrush.setRadius(value);
+		} else if (field === 'coverage') {
+			window.editor.terrainBrush.setCoverage(value);
 		} else {
 			window.editor.terrainBrush.setStrength(value);
 		}

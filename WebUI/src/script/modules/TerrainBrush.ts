@@ -117,6 +117,8 @@ export class TerrainBrush {
 	public op: TerrainOp = 'raise';
 	public radius = 12;
 	public strength = 2;
+	/** Strength of op 'paint' in percent. At 100 the centre of the brush is covered in a fifth of a second. */
+	public coverage = 40;
 	/** Flatten target elevation in metres. null: the height under the first press. */
 	public target: number | null = null;
 	/** Native visual layer index for op 'paint'. */
@@ -234,13 +236,25 @@ export class TerrainBrush {
 		this.pushSettings();
 	}
 
+	public setCoverage(percent: number) {
+		if (!Number.isFinite(percent)) {
+			return;
+		}
+		this.coverage = Math.round(Math.min(100, Math.max(1, percent)));
+		this.pushSettings();
+	}
+
 	/** [ and ]: bigger/smaller in steps that feel the same at 3 m and at 150 m. */
 	public scaleRadius(factor: number) {
 		this.setRadius(this.radius * factor);
 	}
 
 	public scaleStrength(factor: number) {
-		this.setStrength(this.strength * factor);
+		if (this.op === 'paint') {
+			this.setCoverage(this.coverage * factor);
+		} else {
+			this.setStrength(this.strength * factor);
+		}
 	}
 
 	private pushSettings() {
@@ -248,7 +262,7 @@ export class TerrainBrush {
 			active: this.active,
 			op: this.op,
 			radius: this.radius,
-			strength: this.strength,
+			strength: this.op === 'paint' ? this.coverage / 20 : this.strength,
 			target: this.target,
 			layer: this.paintLayer,
 			material: this.material
@@ -256,7 +270,12 @@ export class TerrainBrush {
 		try {
 			window.localStorage.setItem(
 				STORAGE_KEY,
-				JSON.stringify({ op: this.op, radius: this.radius, strength: this.strength })
+				JSON.stringify({
+					op: this.op,
+					radius: this.radius,
+					strength: this.strength,
+					coverage: this.coverage
+				})
 			);
 		} catch (e) {
 			/* storage is a convenience: Gameface wipes it, private windows refuse it */
@@ -279,6 +298,7 @@ export class TerrainBrush {
 						TERRAIN_LIMITS.maxStrength,
 						Math.max(TERRAIN_LIMITS.minStrength, s.strength)
 					);
+				if (Number.isFinite(s.coverage)) this.coverage = Math.min(100, Math.max(1, s.coverage));
 			}
 		} catch (e) {
 			/* defaults */

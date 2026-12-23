@@ -16,13 +16,14 @@ It paints the level's heightfield through VU's
   it with `DebugRenderer`, because Gameface has no canvas. In the standalone build it is a three.js
   overlay on the terrain mesh.
 - **Terrain panel:** a dock tab that opens with Terrain mode. It has:
-  - the brush on/off switch, the count of strokes this session, and a warning when an edit cannot take
+  - the brush on/off switch, the count of strokes, and a warning when an edit cannot take
     effect (see the engine limit below);
   - **Sculpt:** Raise, Lower, Flatten and Smooth, with radius (2.5 to 200 m, default 12) and strength
     (0.05 to 50 m/s, default 2), each with a slider and a number field. Flatten goes to the height under
     the first press, or to an elevation typed in metres;
   - **Visual Layers:** the terrain's native layers as Rime reads them, with the scatter meshes of each,
-    and **Paint selected layer**. Shift erases coverage;
+    and **Paint selected layer**. Its strength is in percent, and at 100 % the centre of the brush is covered
+    in a fifth of a second. Shift erases coverage;
   - **Physical Materials:** the terrain's material grid indices, with the background marked, and
     **Paint selected material**;
   - **Heightmap:** **Export** writes a raw 16-bit `.r16` with a `.json` sidecar. **Import** takes a file name
