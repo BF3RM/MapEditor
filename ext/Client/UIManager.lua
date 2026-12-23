@@ -4,6 +4,9 @@ UIManager = class 'UIManager'
 
 local m_Logger = Logger("UIManager", false)
 
+-- UIWeaponGraphMP, the graph that draws the soldier's crosshair
+local m_WeaponGraphGuid = Guid("9F8D5FCA-9B2A-484F-A085-AFF309DC5B7A")
+
 function UIManager:__init()
 	m_Logger:Write("Initializing UIManager")
 	self:RegisterVars()
@@ -12,6 +15,7 @@ end
 
 function UIManager:RegisterVars()
 	self.m_ActiveMode = EditorMode.Loading
+	self.m_CrosshairCallback = nil
 end
 
 function UIManager:RegisterEvents()
@@ -38,6 +42,7 @@ end
 function UIManager:OnLevelDestroy()
 	WebUI:ExecuteJS("window.location = window.location")
 	self:SetEditorMode(EditorMode.Loading)
+	self.m_CrosshairCallback = nil -- Destroyed with the level's UI graphs
 end
 
 function UIManager:SetEditorMode(p_Mode)
@@ -103,7 +108,8 @@ function UIManager:EnableFreeCamMovement()
 end
 
 function UIManager:DisableFreeCamMovement()
-	if FreeCam:GetCameraMode() == CameraMode.FreeCam then
+	-- The camera is in Editor mode when the mouse got lost without flying (e.g. VU console closed), so check for both
+	if FreeCam:GetCameraMode() ~= CameraMode.FirstPerson then
 		Editor:SetPendingRaycast(RaycastType.Camera) -- Recalculate camera raycast when the camera finishes freecam
 		WebUI:EnableMouse()
 		WebUI:EnableKeyboard()
@@ -114,6 +120,55 @@ end
 
 function UIManager:OnDisableEditorMode()
 	self:DisableFreeCam()
+end
+
+function UIManager:GetWeaponGraphEntity()
+	local s_Iterator = EntityManager:GetIterator("ClientUIGraphEntity")
+	local s_Entity = s_Iterator:Next()
+
+	while s_Entity do
+		if s_Entity.data and s_Entity.data.instanceGuid == m_WeaponGraphGuid then
+			return Entity(s_Entity)
+		end
+
+		s_Entity = s_Iterator:Next()
+	end
+end
+
+function UIManager:HideCrosshair()
+	local s_Entity = self:GetWeaponGraphEntity()
+
+	if s_Entity == nil then
+		return
+	end
+
+	-- The game shows it again on its own, e.g. when the soldier stops aiming, so block that while in the editor
+	if self.m_CrosshairCallback == nil then
+		self.m_CrosshairCallback = s_Entity:RegisterEventCallback(self, self.OnWeaponGraphEvent)
+	end
+
+	s_Entity:FireEvent("HideCrosshair")
+end
+
+function UIManager:ShowCrosshair()
+	if self.m_CrosshairCallback == nil then
+		return
+	end
+
+	local s_Entity = self:GetWeaponGraphEntity()
+
+	if s_Entity ~= nil then
+		s_Entity:UnregisterEventCallback(self.m_CrosshairCallback)
+		s_Entity:FireEvent("ShowCrosshair")
+	end
+
+	self.m_CrosshairCallback = nil
+end
+
+function UIManager:OnWeaponGraphEvent(p_Entity, p_EntityEvent)
+	if p_EntityEvent.eventId == MathUtils:FNVHash("ShowCrosshair") then
+		return false
+	end
 end
 
 function UIManager:EnableFreeCam()
@@ -131,6 +186,7 @@ function UIManager:EnableFreeCam()
 	NetEvents:SendLocal('EnableInputRestriction')
 
 	FreeCam:Enable()
+	self:HideCrosshair()
 
 	WebUI:BringToFront()
 	WebUI:EnableMouse()
@@ -146,6 +202,7 @@ function UIManager:DisableFreeCam()
 
 	NetEvents:SendLocal('DisableInputRestriction')
 	FreeCam:Disable()
+	self:ShowCrosshair()
 	self:SetEditorMode(EditorMode.Playing)
 	WebUI:DisableMouse()
 
