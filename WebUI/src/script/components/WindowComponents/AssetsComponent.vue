@@ -262,7 +262,7 @@ import {
 } from '@/script/messages/MessagesIndex';
 import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetsPayload, signals } from '@/script/modules/Signals';
 import DeleteGameObjectCommand from '@/script/commands/DeleteGameObjectCommand';
-import { effectiveOf, placeAssetCommand, store } from '@/script/modules/BlueprintAssets';
+import { assetNameOf, effectiveOf, placeAssetCommand, store } from '@/script/modules/BlueprintAssets';
 import { Log } from '@/script/modules/Logger';
 import { afterLayout, plural } from '@/script/modules/Utils';
 import { LOGLEVEL } from '@/script/types/Enums';
@@ -471,10 +471,8 @@ export default defineComponent({
 			const selected = group ? group.selectedGameObjects : [];
 			this.selectionCount = selected.length;
 			this.hiddenCount = selected.filter((gameObject) => !gameObject.enabled).length;
-			const isAsset = (go: any) =>
-				go && go.blueprintCtrRef && String(go.blueprintCtrRef.name || '').indexOf('MapEditor/Assets/') === 0;
 			// Parent: the LAST selected object that is an asset instance; the others become its children.
-			const parent = selected.slice().reverse().find(isAsset);
+			const parent = selected.slice().reverse().find(assetNameOf);
 			this.parentCandidate = parent && selected.length > 1 ? parent.guid.toString() : '';
 			this.childrenToParent = parent
 				? selected.filter((go) => go !== parent).map((go) => go.guid.toString())
@@ -483,16 +481,14 @@ export default defineComponent({
 			let unparent = '';
 			if (selected.length === 1 && selected[0].parentData && selected[0].parentData.guid) {
 				const p = window.editor.getGameObjectByGuidStr(selected[0].parentData.guid.toString());
-				unparent = isAsset(p) ? selected[0].guid.toString() : '';
+				unparent = p && assetNameOf(p) ? selected[0].guid.toString() : '';
 			}
 			this.unparentCandidate = unparent;
 			// Selecting a placed instance opens its asset (Unity: select an instance, edit its prefab).
 			const last = selected[selected.length - 1];
-			if (last && isAsset(last)) {
-				const name = String(last.blueprintCtrRef.name).slice('MapEditor/Assets/'.length);
-				if (this.recipes[name]) {
-					this.Select(name);
-				}
+			const name = last ? assetNameOf(last) : '';
+			if (this.recipes[name]) {
+				this.Select(name);
 			}
 		},
 		Reparent() {
