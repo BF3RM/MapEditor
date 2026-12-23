@@ -51,7 +51,6 @@ export default class Editor {
 	public gameObjects = new Collections.Dictionary<Guid, GameObject>();
 	public favorites = new Collections.Dictionary<Guid, Blueprint>();
 
-	public spatialGameEntities = new Map();
 	public copy: SpawnGameObjectCommand[];
 
 	public selectionGroup: SelectionGroup;
@@ -425,7 +424,6 @@ export default class Editor {
 		gameObject.getAllChildren().forEach((go) => {
 			go.children.forEach((child) => {
 				if (child instanceof SpatialGameEntity) {
-					this.spatialGameEntities.delete(child.instanceId);
 					child.Delete();
 				}
 			});
@@ -436,7 +434,6 @@ export default class Editor {
 		// Delete children SpatialGameEntities
 		gameObject.children.forEach((child) => {
 			if (child instanceof SpatialGameEntity) {
-				this.spatialGameEntities.delete(child.instanceId);
 				child.Delete();
 			}
 		});
@@ -468,7 +465,6 @@ export default class Editor {
 			.filter((child) => child instanceof SpatialGameEntity)
 			.forEach((child) => {
 				const spatial = child as SpatialGameEntity;
-				this.spatialGameEntities.delete(spatial.instanceId);
 				spatial.Delete();
 				gameObject.remove(spatial);
 			});
@@ -483,7 +479,6 @@ export default class Editor {
 					entityData.aabb
 				);
 				gameObject.add(gameEntity);
-				this.spatialGameEntities.set(entityData.instanceId, gameEntity);
 			}
 		}
 		gameObject.updateMatrixWorld();
@@ -533,7 +528,6 @@ export default class Editor {
 					);
 					gameObject.add(gameEntity);
 					gameObject.updateMatrixWorld(); // update matrix and their children's
-					this.spatialGameEntities.set(entityData.instanceId, gameEntity);
 				}
 			}
 

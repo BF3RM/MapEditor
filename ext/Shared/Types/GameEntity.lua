@@ -27,7 +27,12 @@ end
 
 function GameEntity:OnDestroyed()
 	self.entity = nil
+
+	-- The instanceId is the entity's address, the next entity can get the same one from now on.
+	GameObjectManager.m_PendingEntities[self.instanceId] = nil
+	GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
 end
+
 function GameEntity:GetGameEntityTransferData()
 	local s_GameEntityTransferData = {
 		indexInBlueprint = self.indexInBlueprint,
