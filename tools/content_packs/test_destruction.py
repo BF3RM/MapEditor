@@ -25,6 +25,12 @@ class SharedDestructionTest(unittest.TestCase):
         self.assertIn("['prepared'] = { physics", lua)
         self.assertNotIn('clone_bundle win32/prepared 1', sum(files.values(), []))
 
+    def test_expansion_levels_get_their_own_files(self):
+        base = {f'levels/mp_{i:03}': ['garage'] for i in range(38)}
+        expansions = {f'levels/xp_{i:03}': ['garage'] for i in range(19)}
+        files, _ = commands({**base, **expansions})
+        self.assertLessEqual(max(sum('win32/levels/xp_' in line for line in lines) for lines in files.values()), 1)
+
     def test_missing_result_is_an_error(self):
         with self.assertRaises(ValueError):
             shared_resources(['a', 'b'], 'Resources:\n')

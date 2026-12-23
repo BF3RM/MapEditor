@@ -71,3 +71,7 @@ jobs:
         run: lua5.4 tools/e2e/server/save_upgrade_test.lua rm-saves/in/map_saves/*.json
       - name: Content mod test (tools/level.py build's content mod, its LoadBundles hook under Lua)
         run: python3 tools/e2e/server/content_mod_test.py
+      - name: Content pack tests (mod.json lists only superbundles that are committed)
+        run: |
+          python3 tools/content_packs/test_prepare_editor.py
+          python3 tools/content_packs/test_destruction.py
