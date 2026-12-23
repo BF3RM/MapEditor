@@ -58,16 +58,20 @@ end
 ---or nil and the error
 function WeaponMaterials:Merge(p_Document, p_Model, p_Done)
 	local s_Library = AuthoringProject:Library()
+	local s_Editor = p_Model ~= nil and p_Model.editor or '{}'
 
-	if p_Model == nil then
-		p_Done(p_Document, { editor = '{}', library = s_Library })
+	local s_HasEdits = s_Library ~= 'null' or next(json.decode(s_Editor).scopes or {}) ~= nil
+
+	-- Without edits Rime only keeps the last image of a material that Blender could not read (blender-export.md).
+	if p_Model == nil or not s_HasEdits and not p_Document:find('"textureError"', 1, true) then
+		p_Done(p_Document, { editor = s_Editor, library = s_Library })
 		return
 	end
 
 	local s_Previous = AssetCompiler:JsonFields(AssetCompiler:Read(p_Model.document) or '{}', { 'materials' })
 	local s_Source = AssetCompiler:Put(p_Document)
 
-	self:Inspect(s_Source, { editor = p_Model.editor or '{}', library = s_Library, import = 'true',
+	self:Inspect(s_Source, { editor = s_Editor, library = s_Library, import = 'true',
 		previous = s_Previous.materials or '[]' }, function(p_Report, p_Error)
 		AssetCompiler:Discard(s_Source)
 

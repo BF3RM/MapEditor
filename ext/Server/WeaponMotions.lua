@@ -81,11 +81,10 @@ function WeaponMotions:Import(p_Action)
 	end
 
 	local s_Hash = AssetCompiler:Sha256(p_Action)
+	local s_Present = self:FindHash(s_Hash)
 
-	for _, l_Motion in ipairs(self.m_Motions) do
-		if l_Motion.hash == s_Hash then
-			return l_Motion
-		end
+	if s_Present ~= nil then
+		return s_Present
 	end
 
 	local s_Fields = AssetCompiler:JsonFields(p_Action, { 'id', 'name', 'view', 'action', 'source', 'frames', 'rate', 'rounds', 'markers' })
@@ -109,6 +108,17 @@ function WeaponMotions:Import(p_Action)
 	table.insert(self.m_Motions, s_Motion)
 
 	return s_Motion
+end
+
+---@param p_Hash string the SHA-256 of an Action from Blender
+function WeaponMotions:FindHash(p_Hash)
+	for _, l_Motion in ipairs(self.m_Motions) do
+		if l_Motion.hash == p_Hash then
+			return l_Motion
+		end
+	end
+
+	return nil
 end
 
 ---@param p_Id string

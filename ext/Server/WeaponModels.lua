@@ -20,8 +20,9 @@ local FIELD_LABELS = { Mesh1p = 'held model', Mesh3p = 'seen by others' }
 local EbxEdits = require '__shared/EbxEdits'
 
 function WeaponModels:__init()
-	-- Finished models, oldest first: { id, key, name, use ('Held' or 'Projectile'), joints (names of the weapon joints that
-	-- move geometry), partition, instance, bundle, document, toc, sb, editor }. document, toc and sb are files of the
+	-- Finished models, oldest first: { id, key, name, use ('Held', 'Projectile', 'Attachment' or 'Reticle'), joints (names of the weapon
+	-- joints that move geometry), place (the transform of a rigid attachment on the weapon in Blender, nil for a skinned
+	-- one), partition, instance, bundle, document, toc, sb, editor }. document, toc and sb are files of the
 	-- AssetCompiler store. editor has the material edits the model was made with, as JSON text. source is the SHA-256 of the
 	-- data from Blender, which a material edit does not change. warnings is what Rime says about the model.
 	self.m_Models = {}
@@ -60,13 +61,14 @@ end
 
 ---Starts to make a model from an asset document.
 ---@param p_Document string the document as JSON text
----@param p_Use string 'Held' or 'Projectile'
+---@param p_Use string 'Held', 'Projectile', 'Attachment' or 'Reticle'
 ---@param p_Callback nil|fun(p_Model: table|nil, p_Error: string|nil, p_Details: string|nil) called once every player can see
 ---the model, or with the error and Rime's error object as JSON text
 ---@param p_Materials table|nil the material edits of the document: { editor, library }, both JSON text
 ---@param p_Source string|nil the SHA-256 of the data from Blender that the document is made from
+---@param p_IsSeparate boolean|nil the project gets the model only when p_Callback gives it to Keep
 ---@return table|nil result { id }, string|nil error
-function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Source)
+function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate)
 	if AssetCompiler == nil then
 		return nil, 'The server has no asset compiler.'
 	end
@@ -82,7 +84,7 @@ function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Sourc
 	local s_Model = { id = tostring(MathUtils:RandomGuid()):lower(), key = json.decode(s_Fields.id), name = s_Name:lastSegment(),
 		use = p_Use, document = s_Document, editor = p_Materials and p_Materials.editor, source = p_Source }
 	local s_Request = AssetCompiler:JsonWith(json.encode({ model = { id = s_Model.id, use = p_Use } }), p_Materials or {})
-	local s_Import = { model = s_Model, callback = p_Callback }
+	local s_Import = { model = s_Model, callback = p_Callback, isSeparate = p_IsSeparate }
 
 	local s_Submitted, s_Reason = CompilerJobs:Submit('build_weapon_model', s_Request, function(p_Result)
 		local s_Ok, s_Error, s_Details = self:Built(s_Import, p_Result)
@@ -101,6 +103,17 @@ function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Sourc
 	return { id = s_Model.id }
 end
 
+-- p_Values has left, up, forward and trans one after the other.
+local function m_Transform(p_Values)
+	local s_Transform = {}
+
+	for i, l_Name in ipairs({ 'left', 'up', 'forward', 'trans' }) do
+		s_Transform[l_Name] = { x = p_Values[i * 3 - 2], y = p_Values[i * 3 - 1], z = p_Values[i * 3] }
+	end
+
+	return s_Transform
+end
+
 ---@return boolean ok, string|nil error, string|nil details
 function WeaponModels:Built(p_Import, p_Result)
 	local s_Model = p_Import.model
@@ -116,6 +129,7 @@ function WeaponModels:Built(p_Import, p_Result)
 	s_Model.partition = s_Report.mesh.partition:lower()
 	s_Model.instance = s_Report.mesh.instance:lower()
 	s_Model.joints = s_Report.joints
+	s_Model.place = type(s_Report.place) == 'table' and m_Transform(s_Report.place) or nil
 	-- MountSuperBundle and BeginLoadData add the platform prefix.
 	s_Model.bundle = s_Report.bundle:gsub('^[Ww]in32/', '')
 	s_Model.toc = s_Outputs.toc
@@ -134,17 +148,33 @@ function WeaponModels:Finish(p_Import, p_Error, p_Details)
 		end
 	end
 
-	if p_Error == nil then
-		table.insert(self.m_Models, p_Import.model)
-		m_Logger:Write('Imported ' .. p_Import.model.name .. ' (' .. p_Import.model.bundle .. ')')
-	else
+	if p_Error ~= nil then
 		m_Logger:Error('Could not import ' .. p_Import.model.name .. ': ' .. p_Error)
+		self:Push({ id = p_Import.model.id, name = p_Import.model.name, error = p_Error })
+	elseif not p_Import.isSeparate then
+		self:Keep(p_Import.model)
 	end
-
-	self:Push({ id = p_Import.model.id, name = p_Import.model.name, error = p_Error })
 
 	if p_Import.callback ~= nil then
 		p_Import.callback(p_Error == nil and p_Import.model or nil, p_Error, p_Details)
+	end
+end
+
+---Adds a finished model to the project.
+function WeaponModels:Keep(p_Model)
+	if self:Find(p_Model.id) == nil then
+		table.insert(self.m_Models, p_Model)
+		m_Logger:Write('Imported ' .. p_Model.name .. ' (' .. p_Model.bundle .. ')')
+		self:Push({ id = p_Model.id, name = p_Model.name })
+	end
+end
+
+---Forgets a finished model that the project did not get. The running level keeps its bundle, as that of an earlier version.
+function WeaponModels:Discard(p_Model)
+	if self:Find(p_Model.id) == nil then
+		for _, l_Name in ipairs({ 'document', 'toc', 'sb' }) do
+			AssetCompiler:Discard(p_Model[l_Name])
+		end
 	end
 end
 

@@ -6,8 +6,8 @@
 ---the new one is ready, and one undo takes the whole file back. An item keeps its Blender key: a resend replaces the earlier
 ---version wherever the project uses it. A new item gets a use only when its name, its view or its picked action says which.
 ---
----The note '@received' of the weapon lists what it got: { models = { [model key] = { id, name, use, partition, instance } },
----motions = { [Action key] = { id, name, view } } }.
+---The note '@received' of the weapon lists what it got: { models = { [model key] = { id, name, use, partition, instance,
+---attachment = the type or the unlock that Blender asked for } }, motions = { [Action key] = { id, name, view } } }.
 WeaponReceive = class 'WeaponReceive'
 
 ---@type Logger
@@ -22,9 +22,17 @@ function WeaponReceive:__init()
 	self.m_Open = {}
 	-- The files in the making, as Receive makes them.
 	self.m_Files = {}
+	-- Player name -> the file with only the models, until the complete file from Blender takes them.
+	self.m_Early = {}
 
 	GameplayEdits:AddOp('openWeapon', function(_, p_Args, p_Player)
 		self.m_Open[p_Player.name] = p_Args.weapon
+
+		if p_Args.weapon ~= nil then
+			-- Rime needs some seconds for the first motions, so they are read before the author asks for them.
+			WeaponMotions:Actions(p_Args.weapon, function() end)
+		end
+
 		return {}
 	end, true)
 	GameplayEdits:AddOp('receiveWeapon', function(...) return self:Use(...) end)
@@ -36,10 +44,12 @@ end
 
 function WeaponReceive:OnPlayerLeft(p_Player)
 	self.m_Open[p_Player.name] = nil
+	self:DropEarly(p_Player.name)
 end
 
 function WeaponReceive:OnLevelDestroy()
 	self.m_Open = {}
+	self.m_Early = {}
 
 	for l_File, _ in pairs(self.m_Files) do
 		l_File.answer(503, json.encode({ message = 'The level was closed. Load it, then send again.' }))
@@ -77,8 +87,18 @@ function WeaponReceive:WeaponFor(p_Player, p_Blueprint)
 	return nil, 'Open the weapon that this is for in VeniceEditor, then send again. For a new weapon, open Gameplay, Weapons and press New weapon.'
 end
 
+---Blender sends the SHA-256 of a model or a motion in place of it first.
+---@param p_Item string an item of a file as JSON text
+---@return string|nil hash nil for a whole item
+local function m_Hash(p_Item)
+	return p_Item:sub(1, 1) == '"' and json.decode(p_Item) or nil
+end
+
+---Blender sends the models alone first, with "more", while it still reads the motions. Their build starts at once, and the
+---complete file takes it over when it has the same models.
 ---@param p_Body string the file as JSON text
----@param p_Answer fun(p_Status: integer, p_Body: string) called once, after the build
+---@param p_Answer fun(p_Status: integer, p_Body: string) called once: after the build, at once for a file with "more", or with
+---the hashes of the items that Blender has to send whole, as { missing = hashes }
 function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 	local function s_Refuse(p_Status, p_Message)
 		p_Answer(p_Status, json.encode({ message = p_Message }))
@@ -89,7 +109,7 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 		return
 	end
 
-	local s_Fields = AssetCompiler:JsonFields(p_Body, { 'weapon', 'view', 'models', 'actions' })
+	local s_Fields = AssetCompiler:JsonFields(p_Body, { 'weapon', 'view', 'models', 'actions', 'attachments', 'sceneModels', 'more' })
 	local s_Models = s_Fields and AssetCompiler:JsonItems(s_Fields.models or '[]')
 	local s_Actions = s_Fields and AssetCompiler:JsonItems(s_Fields.actions or '[]')
 
@@ -97,6 +117,8 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 		s_Refuse(400, 'This is not a weapon file from Blender.')
 		return
 	elseif #s_Models + #s_Actions == 0 then
+		-- Blender could not read the motions after it sent the models.
+		self:DropEarly(p_Player.name)
 		s_Refuse(400, 'The file has no models and no Actions.')
 		return
 	end
@@ -108,19 +130,89 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 		return
 	end
 
-	local s_File = { player = p_Player.name, weapon = s_Weapon, view = s_Fields.view and json.decode(s_Fields.view), models = {},
-		motions = {}, asked = {}, builds = {}, errors = {}, remarks = {}, answer = p_Answer, waiting = #s_Models + 1 }
-	self.m_Files[s_File] = true
-	self:Push(s_File, { event = 'weaponReceiving' })
+	-- The files with the same text have the same models for the same use.
+	local s_Parts = { s_Weapon.instance, s_Fields.view or '', s_Fields.attachments or '' }
+	local s_Hashes = {}
 
-	for _, l_Document in ipairs(s_Models) do
-		self:ImportModel(s_File, l_Document)
+	for i, l_Document in ipairs(s_Models) do
+		s_Hashes[i] = m_Hash(l_Document) or AssetCompiler:Sha256(l_Document)
+		table.insert(s_Parts, s_Hashes[i])
 	end
+
+	local s_Early = self.m_Early[p_Player.name]
+	local s_File = { player = p_Player.name, weapon = s_Weapon, view = s_Fields.view and json.decode(s_Fields.view), models = {},
+		motions = {}, asked = {}, builds = {}, errors = {}, remarks = {}, waiting = #s_Models + 1, attachments = {},
+		text = table.concat(s_Parts, ' ') }
+
+	if s_Early ~= nil and s_Early.text == s_File.text then
+		-- It has these models already.
+		s_File, s_Models = s_Early, {}
+	else
+		self:DropEarly(p_Player.name)
+
+		for _, l_Attachment in ipairs(s_Fields.attachments and json.decode(s_Fields.attachments) or {}) do
+			s_File.attachments[l_Attachment.model] = l_Attachment
+		end
+	end
+
+	local s_Received = GameplayEdits:NoteValue(s_Weapon, NOTE)
+
+	for _, l_Key in ipairs(s_Fields.sceneModels and json.decode(s_Fields.sceneModels) or {}) do
+		if s_Received == nil or s_Received.models[l_Key] == nil then
+			s_File.remarks = { 'VeniceEditor does not have all of your models yet. Press Send to VeniceEditor in Blender to send them.' }
+		end
+	end
+
+	local s_Missing = {}
+
+	for i, l_Document in ipairs(s_Models) do
+		if m_Hash(l_Document) ~= nil and self:FindModel(s_File, s_Hashes[i]) == nil then
+			table.insert(s_Missing, s_Hashes[i])
+		end
+	end
+
+	for _, l_Action in ipairs(s_Actions) do
+		local s_Hash = m_Hash(l_Action)
+
+		if s_Hash ~= nil and WeaponMotions:FindHash(s_Hash) == nil then
+			table.insert(s_Missing, s_Hash)
+		end
+	end
+
+	if #s_Missing > 0 then
+		p_Answer(200, json.encode({ missing = s_Missing }))
+		return
+	end
+
+	self.m_Files[s_File] = true
+
+	for i, l_Document in ipairs(s_Models) do
+		self:ImportModel(s_File, l_Document, s_Hashes[i])
+	end
+
+	if s_Fields.more == 'true' then
+		self.m_Early[s_File.player] = s_File
+		s_File.answer = function() end
+		p_Answer(200, '{}')
+		return
+	end
+
+	self.m_Early[s_File.player] = nil
+	s_File.answer = p_Answer
+	self:Push(s_File, { event = 'weaponReceiving' })
 
 	local s_MotionCount = #WeaponMotions.m_Motions
 
 	for _, l_Action in ipairs(s_Actions) do
-		local s_Motion, s_MotionError = WeaponMotions:Import(l_Action)
+		local s_Hash = m_Hash(l_Action)
+		local s_Motion, s_MotionError
+
+		if s_Hash ~= nil then
+			s_Motion = WeaponMotions:FindHash(s_Hash)
+		else
+			s_Motion, s_MotionError = WeaponMotions:Import(l_Action)
+		end
+
 		table.insert(s_Motion ~= nil and s_File.motions or s_File.errors, s_Motion or s_MotionError)
 	end
 
@@ -128,20 +220,42 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 		WeaponMotions:Push()
 	end
 
-	self:PartDone(s_File)
+	if #s_File.motions > 0 then
+		self:Continue(s_File, self.BuildMotions)
+	else
+		self:PartDone(s_File)
+	end
 end
 
----One of the parts that a file waits for is ready. After the last one the motions are built, then everything goes into use.
-function WeaponReceive:PartDone(p_File)
-	p_File.waiting = p_File.waiting - 1
+---Forgets the models that came first when no complete file takes them.
+function WeaponReceive:DropEarly(p_Player)
+	local s_File = self.m_Early[p_Player]
 
-	if p_File.waiting > 0 or not self.m_Files[p_File] then
+	if s_File == nil then
 		return
 	end
 
+	self.m_Early[p_Player] = nil
+	self.m_Files[s_File] = nil
+
+	for _, l_Model in ipairs(s_File.models) do
+		WeaponModels:Discard(l_Model)
+	end
+end
+
+---One of the parts that a file waits for is ready. After the last one everything goes into use.
+function WeaponReceive:PartDone(p_File)
+	p_File.waiting = p_File.waiting - 1
+
+	if p_File.waiting == 0 and self.m_Files[p_File] then
+		self:Continue(p_File, self.Finish)
+	end
+end
+
+---@param p_Step function BuildMotions or Finish
+function WeaponReceive:Continue(p_File, p_Step)
 	GameplayEdits:WhenReady(function()
-		local s_IsMotionsNext = #p_File.motions > 0 and not p_File.hasMotions
-		local s_Ok, s_Error = pcall(s_IsMotionsNext and self.BuildMotions or self.Finish, self, p_File)
+		local s_Ok, s_Error = pcall(p_Step, self, p_File)
 
 		-- Blender waits for an answer, and the client forwards no other request before it.
 		if not s_Ok then
@@ -157,42 +271,76 @@ function WeaponReceive:Fail(p_File, p_Status, p_Error)
 	p_File.answer(p_Status, json.encode({ message = p_Error }))
 end
 
+---The model that was made from the data with this SHA-256, if the weapon can keep it.
+function WeaponReceive:FindModel(p_File, p_Hash)
+	for _, l_Model in ipairs(self:CurrentModels(p_File.weapon)) do
+		local s_IsAttachment = p_File.attachments[l_Model.key] ~= nil
+
+		if l_Model.source == p_Hash and s_IsAttachment == (l_Model.use == 'Attachment')
+			and StagedBundles:Refusal(l_Model.bundle) == nil then
+			return l_Model
+		end
+	end
+
+	return nil
+end
+
 ---@param p_File table the file being received
-function WeaponReceive:ImportModel(p_File, p_Document)
+function WeaponReceive:ModelDone(p_File, p_Name, p_Model, p_Error)
+	if not self.m_Files[p_File] then
+		if p_Model ~= nil then
+			WeaponModels:Discard(p_Model)
+		end
+
+		return
+	end
+
+	if p_Model ~= nil then
+		table.insert(p_File.models, p_Model)
+
+		for _, l_Warning in ipairs(p_Model.warnings or {}) do
+			table.insert(p_File.remarks, p_Name .. ': ' .. l_Warning)
+		end
+	else
+		table.insert(p_File.errors, p_Name .. ': ' .. p_Error)
+	end
+
+	self:PartDone(p_File)
+end
+
+---@param p_File table the file being received
+---@param p_Document string the asset document as JSON text, or its hash when the weapon has the model
+---@param p_Hash string the SHA-256 of the document
+function WeaponReceive:ImportModel(p_File, p_Document, p_Hash)
+	local s_Known = self:FindModel(p_File, p_Hash)
+
+	if s_Known ~= nil then
+		self:ModelDone(p_File, s_Known.name, s_Known)
+		return
+	end
+
 	local s_Fields = AssetCompiler:JsonFields(p_Document, { 'id', 'name', 'bones' })
+	local s_Key = s_Fields ~= nil and s_Fields.id ~= nil and json.decode(s_Fields.id) or nil
 	local s_Name = s_Fields ~= nil and s_Fields.name ~= nil and json.decode(s_Fields.name):lastSegment() or 'A model'
 	local s_HasBones = s_Fields ~= nil and #(AssetCompiler:JsonItems(s_Fields.bones or '[]') or {}) > 0
 	local s_IsHeld = s_HasBones or m_SameName(s_Name, WeaponRecords:WeaponName(p_File.weapon))
 
 	local function s_Done(p_Model, p_Error)
-		if p_Model ~= nil then
-			table.insert(p_File.models, p_Model)
-
-			for _, l_Warning in ipairs(p_Model.warnings or {}) do
-				table.insert(p_File.remarks, s_Name .. ': ' .. l_Warning)
-			end
-		else
-			table.insert(p_File.errors, s_Name .. ': ' .. p_Error)
-		end
-
-		self:PartDone(p_File)
+		self:ModelDone(p_File, s_Name, p_Model, p_Error)
 	end
 
 	local s_Present = nil
 
-	for _, l_Model in ipairs(s_Fields ~= nil and self:CurrentModels(p_File.weapon) or {}) do
-		if s_Fields.id ~= nil and l_Model.key == json.decode(s_Fields.id) then
+	for _, l_Model in ipairs(self:CurrentModels(p_File.weapon)) do
+		if l_Model.key == s_Key then
 			s_Present = l_Model
 		end
 	end
 
-	local s_Source = AssetCompiler:Sha256(p_Document)
 	local s_Use = s_IsHeld and 'Held' or 'Projectile'
 
-	if s_Present ~= nil and s_Present.source == s_Source and s_Present.use == s_Use
-		and StagedBundles:Refusal(s_Present.bundle) == nil then
-		s_Done(s_Present)
-		return
+	if s_Key ~= nil and p_File.attachments[s_Key] ~= nil then
+		s_Use = 'Attachment'
 	end
 
 	WeaponMaterials:Merge(p_Document, s_Present, function(p_Merged, p_Materials)
@@ -201,7 +349,7 @@ function WeaponReceive:ImportModel(p_File, p_Document)
 			return
 		end
 
-		local s_Import, s_Error = WeaponModels:Import(p_Merged, s_Use, s_Done, p_Materials, s_Source)
+		local s_Import, s_Error = WeaponModels:Import(p_Merged, s_Use, s_Done, p_Materials, p_Hash, true)
 
 		if s_Import == nil then
 			s_Done(nil, s_Error)
@@ -209,11 +357,9 @@ function WeaponReceive:ImportModel(p_File, p_Document)
 	end)
 end
 
----Builds the motions of every weapon that the file changes. Each weapon has one build for all of its motions.
+---Builds the motions of every weapon that the file changes, while the models are built. Each weapon has one build for all of
+---its motions. This is one part of the file.
 function WeaponReceive:BuildMotions(p_File)
-	p_File.hasMotions = true
-	p_File.waiting = 1
-
 	for _, l_Weapon in ipairs(WeaponMotions:Weapons(p_File.weapon)) do
 		local s_Before = WeaponMotions:Of(l_Weapon)
 		local s_After, s_Changed, s_Known = self:NewVersions(p_File, s_Before)
@@ -429,9 +575,14 @@ function WeaponReceive:Finish(p_File)
 		if not m_SameMotions(l_Built.before, WeaponMotions:Of(l_Built.weapon)) then
 			-- The author chose other motions during the build.
 			p_File.builds = {}
+			p_File.waiting = 1
 			self:BuildMotions(p_File)
 			return
 		end
+	end
+
+	for _, l_Model in ipairs(p_File.models) do
+		WeaponModels:Keep(l_Model)
 	end
 
 	self.m_Files[p_File] = nil
@@ -580,13 +731,16 @@ function WeaponReceive:Choose(p_Op, p_Args)
 end
 
 ---The entry of a model in the note '@received'.
-local function m_Entry(p_Model)
-	return { id = p_Model.id, name = p_Model.name, use = p_Model.use, partition = p_Model.partition, instance = p_Model.instance }
+---@param p_Attachment string|nil the type or the unlock that Blender asked for
+local function m_Entry(p_Model, p_Attachment)
+	return { id = p_Model.id, name = p_Model.name, use = p_Model.use, partition = p_Model.partition, instance = p_Model.instance,
+		attachment = p_Attachment }
 end
 
 ---Points everything in the project that uses an earlier version of a model at this one.
+---@param p_Weapon table|nil the weapon of the file from Blender
 ---@return boolean|nil ok, string|nil error
-function WeaponReceive:ReplaceModel(p_Op, p_Model)
+function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Weapon)
 	-- The reference to this version by the guid of each earlier one.
 	local s_Old = {}
 
@@ -600,6 +754,14 @@ function WeaponReceive:ReplaceModel(p_Op, p_Model)
 		return true
 	end
 
+	if p_Model.use == 'Attachment' then
+		local s_Ok, s_Error = WeaponAttachments:NewVersion(p_Op, p_Model, p_Weapon)
+
+		if s_Ok == nil then
+			return nil, s_Error
+		end
+	end
+
 	return p_Op:ReplaceValues(function(p_Change)
 		local s_Value, s_Changed = nil, false
 
@@ -608,8 +770,9 @@ function WeaponReceive:ReplaceModel(p_Op, p_Model)
 			s_Changed = WeaponAttachments:ModelReplaced(s_Value, s_Old, p_Model.instance)
 		elseif p_Change.field == '@' .. NOTE then
 			s_Value = GameplayEdits:NoteValue(p_Change, NOTE)
-			s_Changed = s_Value.models[p_Model.key] ~= nil
-			s_Value.models[p_Model.key] = s_Changed and m_Entry(p_Model) or nil
+			local s_Entry = s_Value.models[p_Model.key]
+			s_Changed = s_Entry ~= nil
+			s_Value.models[p_Model.key] = s_Changed and m_Entry(p_Model, s_Entry.attachment) or nil
 		elseif p_Change.scope ~= 'note' then
 			s_Value, s_Changed = GameplayEdits.MapReferences(p_Change.value, s_Old)
 		end
@@ -669,16 +832,76 @@ function WeaponReceive:UseFor(p_Op, p_Weapon, p_Model, p_View)
 	return s_IsFree and m_SameName(p_Model.name, s_Name) and 'projectile' or nil
 end
 
+---Makes the attachment that a model is for, or gives the model to one that the weapon has.
+---@param p_Asked table { name, type or unlock } as in the file
+---@return table|nil unlock nil without an error when the weapon does not have the attachment, string|nil error
+function WeaponReceive:UseAttachment(p_Op, p_Weapon, p_Model, p_Asked)
+	local s_Notes = p_Op:Get(p_Weapon, '@attachments') or {}
+	local s_Model = { imported = p_Model.id, transform = p_Model.place }
+	local s_IsTaken = {}
+
+	for _, l_Note in ipairs(s_Notes) do
+		if l_Note.custom and l_Note.unlock.instance == p_Asked.unlock then
+			if WeaponAttachments:Shows(p_Op, p_Weapon, l_Note.unlock, p_Model) then
+				return l_Note.unlock
+			end
+
+			local s_Ok, s_Error = WeaponAttachments:SetModel(p_Op, { weapon = p_Weapon, unlock = l_Note.unlock, model = s_Model })
+
+			return s_Ok and l_Note.unlock, s_Error
+		end
+
+		s_IsTaken[(l_Note.name or ''):lower()] = true
+	end
+
+	if p_Asked.unlock ~= nil then
+		return nil
+	end
+
+	local s_Name, s_Number = p_Asked.name, 1
+
+	while s_IsTaken[s_Name:lower()] do
+		s_Number = s_Number + 1
+		s_Name = p_Asked.name .. ' ' .. s_Number
+	end
+
+	local s_Made, s_Error = WeaponAttachments:Create(p_Op, { weapon = p_Weapon, name = s_Name, type = p_Asked.type,
+		model = s_Model })
+
+	return s_Made and s_Made.unlock, s_Error
+end
+
 ---Puts the items of a file that are built into use. { weapon, file }
 function WeaponReceive:Use(p_Op, p_Args)
 	local s_File = p_Args.file
 	local s_Note = p_Op:Get(p_Args.weapon, '@' .. NOTE) or { models = {}, motions = {} }
-	local s_Result = { again = false, used = {}, unusedModels = {}, unusedMotions = {} }
+	local s_Result = { again = false, used = {}, unusedModels = {}, unusedMotions = {}, attachments = {} }
+
+	-- True when the file has the model that the weapon holds.
+	local s_HasHeld = false
+
+	-- A new held model switches off the attachments that the weapon has, so those of the file come after it.
+	table.sort(s_File.models, function(p_A, p_B) return p_A.use ~= 'Attachment' and p_B.use == 'Attachment' end)
 
 	for _, l_Model in ipairs(s_File.models) do
-		local s_Ok, s_Error = self:ReplaceModel(p_Op, l_Model)
+		local s_Ok, s_Error = self:ReplaceModel(p_Op, l_Model, p_Args.weapon)
+		local s_Entry = s_Note.models[l_Model.key]
+		local s_Asked = s_File.attachments[l_Model.key]
+		local s_AskedFor = s_Asked ~= nil and (s_Asked.unlock or s_Asked.type) or nil
 
-		if s_Ok and s_Note.models[l_Model.key] == nil then
+		if s_Ok and s_Asked ~= nil and (s_Entry == nil or s_Entry.attachment ~= s_AskedFor) then
+			local s_Unlock = nil
+			s_Unlock, s_Error = self:UseAttachment(p_Op, p_Args.weapon, l_Model, s_Asked)
+			s_Ok = s_Error == nil
+
+			if s_Unlock ~= nil then
+				table.insert(s_Result.attachments, s_Unlock.instance)
+			elseif s_Ok then
+				table.insert(s_File.errors, l_Model.name .. ': this weapon does not have the attachment that was picked in Blender.')
+			end
+
+			table.insert(s_Unlock ~= nil and s_Result.used or s_Result.unusedModels, s_Asked.name)
+		elseif s_Ok and s_Entry == nil then
 			local s_Use = self:UseFor(p_Op, p_Args.weapon, l_Model, s_File.view)
 
 			if s_Use ~= nil then
@@ -694,7 +917,18 @@ function WeaponReceive:Use(p_Op, p_Args)
 			return nil, l_Model.name .. ': ' .. s_Error
 		end
 
-		s_Note.models[l_Model.key] = m_Entry(l_Model)
+		if l_Model.use == 'Held' then
+			local s_Held = p_Op:Get(GameplayEdits:WeaponData(p_Args.weapon), WeaponModels.HeldField('held', 0))
+			s_HasHeld = s_HasHeld or s_Held.instance == l_Model.instance
+		elseif s_HasHeld and l_Model.use == 'Attachment' then
+			s_Ok, s_Error = WeaponAttachments:KeepOn(p_Op, p_Args.weapon, l_Model)
+
+			if s_Ok == nil then
+				return nil, s_Error
+			end
+		end
+
+		s_Note.models[l_Model.key] = m_Entry(l_Model, s_AskedFor)
 	end
 
 	local s_Path = p_Op.m_Args.path
