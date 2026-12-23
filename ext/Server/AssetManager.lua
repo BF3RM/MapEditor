@@ -31,7 +31,6 @@ function AssetManager:__init()
 	NetEvents:Subscribe('AssetManager:Delete', self, self.OnNetDelete)
 	NetEvents:Subscribe('AssetManager:CreateVariant', self, self.OnNetCreateVariant)
 	NetEvents:Subscribe('AssetManager:CreateFromSelection', self, self.OnNetCreateFromSelection)
-	NetEvents:Subscribe('AssetManager:Place', self, self.OnNetPlace)
 	NetEvents:Subscribe('AssetManager:List', self, self.OnNetList)
 	NetEvents:Subscribe('AssetManager:Reparent', self, self.OnNetReparent)
 	NetEvents:Subscribe('AssetManager:Unparent', self, self.OnNetUnparent)
@@ -1288,17 +1287,7 @@ function AssetManager:OnNetCreate(p_Player, p_Json)
 
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:Create(s_Args.name, s_Args.members, s_Args.connections)
-
-	if s_Ok then
-		s_Result = { name = s_Result.name }
-
-		if s_Args.transform ~= nil then
-			local _, s_Instance = self:Place(s_Args.name, s_Args.transform, p_Player and p_Player.name or nil)
-			s_Result.instance = s_Instance
-		end
-	end
-
-	self:Reply(p_Player, s_Ok, s_Result)
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
 end
 
 function AssetManager:OnNetEdit(p_Player, p_Json)
@@ -1336,19 +1325,9 @@ function AssetManager:OnNetCreateFromSelection(p_Player, p_Json)
 	end
 
 	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result = self:CreateFromSelection(s_Args.name, s_Args.guids, s_Args.replace ~= false,
-		p_Player and p_Player.name or nil)
-	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Args.name, instance = s_Result } or s_Result)
-end
-
-function AssetManager:OnNetPlace(p_Player, p_Json)
-	if not self:Authorize(p_Player) then
-		return
-	end
-
-	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result = self:Place(s_Args.name, s_Args.transform, p_Player and p_Player.name or nil)
-	self:Reply(p_Player, s_Ok, s_Ok and { instance = s_Result } or s_Result)
+	-- The editor of the player replaces the objects itself, so that its History has the step.
+	local s_Ok, s_Error = self:CreateFromSelection(s_Args.name, s_Args.guids, false)
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Args.name } or s_Error)
 end
 
 function AssetManager:OnNetReparent(p_Player, p_Json)

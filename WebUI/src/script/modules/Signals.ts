@@ -181,6 +181,7 @@ export interface IAssetRecipe {
 	name: string;
 	version: number;
 	guid: string;
+	partitionGuid: string;
 	base?: string;
 	ops?: any[];
 	members?: IAssetMember[];

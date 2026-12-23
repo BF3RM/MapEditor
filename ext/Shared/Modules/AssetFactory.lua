@@ -855,6 +855,8 @@ function AssetFactory:WebPayload(p_Data)
 				s_Copy[l_Key] = l_Value
 			end
 
+			s_Copy.partitionGuid = AssetFactory.PartitionGuidOf(l_Recipe.name)
+
 			if l_Recipe.base ~= nil then
 				local s_Members, s_Connections, s_Err = self:Effective(l_Recipe)
 

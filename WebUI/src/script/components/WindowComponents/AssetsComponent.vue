@@ -190,7 +190,7 @@
 				<button
 					@click="Begin('new')"
 					class="btn btn-lg btn-dark"
-					title="A new GameObject from nothing, placed at the cursor"
+					title="A new GameObject from nothing, placed in the middle of the view"
 				>
 					New empty object
 				</button>
@@ -257,16 +257,15 @@ import {
 	DeleteAssetMessage,
 	EditAssetMessage,
 	ListAssetsMessage,
-	PlaceAssetMessage,
 	ReparentToAssetMessage,
 	UnparentFromAssetMessage
 } from '@/script/messages/MessagesIndex';
 import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetsPayload, signals } from '@/script/modules/Signals';
-import { effectiveOf, store } from '@/script/modules/BlueprintAssets';
+import DeleteGameObjectCommand from '@/script/commands/DeleteGameObjectCommand';
+import { effectiveOf, placeAssetCommand, store } from '@/script/modules/BlueprintAssets';
 import { Log } from '@/script/modules/Logger';
 import { afterLayout } from '@/script/modules/Utils';
 import { LOGLEVEL } from '@/script/types/Enums';
-import { Guid } from '@/script/types/Guid';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
@@ -286,6 +285,8 @@ export default defineComponent({
 			mode: 'list' as 'list' | 'new' | 'selection' | 'variant',
 			selectedName: '',
 			newName: '',
+			// The asset that Confirm asked for, until the server answers.
+			creating: '',
 			status: '',
 			lastError: false,
 			confirmDelete: false,
@@ -347,7 +348,7 @@ export default defineComponent({
 		},
 		promptText(): string {
 			if (this.mode === 'new') {
-				return 'A new empty GameObject (a prefab asset with no components), placed at the viewport cursor. Add components and children to it afterwards.';
+				return 'A new empty GameObject (a prefab asset with no components), placed in the middle of the view. Add components and children to it afterwards.';
 			}
 			if (this.mode === 'selection') {
 				return (
@@ -440,18 +441,23 @@ export default defineComponent({
 		onAssetResult(result: { ok: boolean; result: any }) {
 			this.lastError = !result.ok;
 			this.status = result.ok ? 'Done.' : String(result.result);
-			if (!result.ok || !result.result) {
-				return;
+			const name = result.ok && result.result && result.result.name;
+			if (name) {
+				this.Select(name);
 			}
-			if (result.result.name) {
-				this.Select(result.result.name);
+			if (name && name === this.creating) {
+				this.onCreated();
 			}
-			if (result.result.instance) {
-				window.editor.DeselectAll();
-				window.editor.editorCore.setPendingSelection(new Guid(result.result.instance));
-				window.editor.editorCore.selectPendingSelections();
-			}
-			if (this.mode === 'selection') {
+			this.creating = '';
+		},
+		onCreated() {
+			const mode = this.mode;
+			this.Begin('list');
+
+			if (mode === 'new') {
+				this.Place();
+			} else if (mode === 'selection') {
+				this.ReplaceSelection();
 				this.Close();
 			}
 		},
@@ -497,29 +503,22 @@ export default defineComponent({
 				this.lastError = false;
 			}
 		},
-		cursor() {
-			return window.editor.editorCore.screenToWorldTransform.clone().toTable();
-		},
 		Confirm() {
 			if (!this.canConfirm) {
 				return;
 			}
 			const name = this.newName.trim();
 			if (this.mode === 'new') {
-				window.vext.SendMessage(new CreateAssetMessage(name, [], [], this.cursor()));
+				window.vext.SendMessage(new CreateAssetMessage(name));
 			} else if (this.mode === 'selection') {
 				const group = window.editor.selectionGroup;
 				const guids = group ? group.selectedGameObjects.map((go) => go.guid.toString()) : [];
-				window.vext.SendMessage(new CreateAssetFromSelectionMessage(name, guids, true));
+				window.vext.SendMessage(new CreateAssetFromSelectionMessage(name, guids));
 			} else if (this.mode === 'variant') {
 				window.vext.SendMessage(new CreateAssetVariantMessage(name, this.selectedName));
 			}
 			Log(LOGLEVEL.INFO, 'Asset ' + this.mode + ': ' + name);
-			this.selectedName = name;
-			// A group shows in the level, so its window closes with the result. The others go on in the list.
-			if (this.mode !== 'selection') {
-				this.Begin('list');
-			}
+			this.creating = name;
 			this.status = 'Creating ' + name + '...';
 			this.lastError = false;
 		},
@@ -578,8 +577,25 @@ export default defineComponent({
 			if (!this.selected) {
 				return;
 			}
-			window.vext.SendMessage(new PlaceAssetMessage(this.selected.name, this.cursor()));
-			Log(LOGLEVEL.INFO, 'Placing asset ' + this.selected.name);
+			const { editorCore } = window.editor;
+			window.editor.DeselectAll();
+			editorCore.PasteObjects(
+				[placeAssetCommand(this.selected, editorCore.getRaycastTransform())],
+				'Place ' + this.selected.name
+			);
+		},
+		/** Puts an instance of the selected asset in the place of the selected objects, as one step in History. */
+		ReplaceSelection() {
+			if (!this.selected) {
+				return;
+			}
+			const { editorCore, selectionGroup } = window.editor;
+			const instance = placeAssetCommand(this.selected, selectionGroup.transform.clone());
+			const deletes = selectionGroup.selectedGameObjects.map(
+				(gameObject) => new DeleteGameObjectCommand(gameObject.getSpawnData())
+			);
+			window.editor.DeselectAll();
+			editorCore.PasteObjects([instance], 'Group as ' + this.selected.name, deletes);
 		},
 		Delete() {
 			if (!this.selected) {

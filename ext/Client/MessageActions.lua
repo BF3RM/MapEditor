@@ -48,7 +48,6 @@ function MessageActions:RegisterVars()
 	self.DeleteAssetMessage = self.DeleteAsset
 	self.CreateAssetVariantMessage = self.CreateAssetVariant
 	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
-	self.PlaceAssetMessage = self.PlaceAsset
 	self.ListAssetsMessage = self.ListAssets
 	self.ReparentToAssetMessage = self.ReparentToAsset
 	self.UnparentFromAssetMessage = self.UnparentFromAsset
@@ -70,7 +69,7 @@ function MessageActions:VehiclePartDescribe(p_Message)
 	return CARResponseType.Success
 end
 
----{ name, members?, connections?, transform? }
+---{ name, members?, connections? }
 function MessageActions:CreateAsset(p_Message)
 	NetEvents:SendLocal('AssetManager:Create', json.encode(p_Message))
 	return CARResponseType.Success
@@ -94,15 +93,9 @@ function MessageActions:CreateAssetVariant(p_Message)
 	return CARResponseType.Success
 end
 
----{ name, guids = [...], replace = true }
+---{ name, guids = [...] }
 function MessageActions:CreateAssetFromSelection(p_Message)
 	NetEvents:SendLocal('AssetManager:CreateFromSelection', json.encode(p_Message))
-	return CARResponseType.Success
-end
-
----{ name, transform }
-function MessageActions:PlaceAsset(p_Message)
-	NetEvents:SendLocal('AssetManager:Place', json.encode(p_Message))
 	return CARResponseType.Success
 end
 

@@ -7,12 +7,17 @@
  */
 import Vue from 'vue';
 import EditAssetCommand from '@/script/commands/EditAssetCommand';
+import SpawnGameObjectCommand from '@/script/commands/SpawnGameObjectCommand';
 import { ListAssetsMessage } from '@/script/messages/MessagesIndex';
 import { IAssetConnection, IAssetMember, IAssetRecipe, signals } from '@/script/modules/Signals';
 import { GameObject } from '@/script/types/GameObject';
 import Instance from '@/script/types/ebx/Instance';
 import Partition from '@/script/types/ebx/Partition';
+import { CtrRef } from '@/script/types/CtrRef';
+import { GameObjectParentData } from '@/script/types/GameObjectParentData';
+import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { Guid } from '@/script/types/Guid';
+import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { BlueprintComponent, friendlyType, numberSiblings, partitionFileName } from '@/script/modules/BlueprintGraph';
 import {
 	BlueprintConnection,
@@ -55,6 +60,29 @@ export function requestAssets() {
 export function assetNameOf(gameObject: GameObject): string {
 	const name = String((gameObject.blueprintCtrRef && gameObject.blueprintCtrRef.name) || '');
 	return name.startsWith(assetPrefix) ? name.slice(assetPrefix.length) : '';
+}
+
+/** Places one instance of an asset. */
+export function placeAssetCommand(recipe: IAssetRecipe, transform: LinearTransform) {
+	const name = assetPrefix + recipe.name;
+
+	return new SpawnGameObjectCommand(
+		new GameObjectTransferData({
+			guid: Guid.create(),
+			name,
+			parentData: GameObjectParentData.GetRootParentData(),
+			blueprintCtrRef: new CtrRef(
+				'SpatialPrefabBlueprint',
+				name,
+				new Guid(recipe.partitionGuid),
+				new Guid(recipe.guid)
+			),
+			transform,
+			variation: 0,
+			isDeleted: false,
+			isEnabled: true
+		})
+	);
 }
 
 /** The current recipe, reactive. The library is asked for once, for a panel opened after the join publish. */

@@ -89,8 +89,7 @@ export class VEXTemulator {
 			'EditAssetMessage',
 			'DeleteAssetMessage',
 			'CreateAssetVariantMessage',
-			'CreateAssetFromSelectionMessage',
-			'PlaceAssetMessage'
+			'CreateAssetFromSelectionMessage'
 		]) {
 			this.messages[name] = () => ({
 				type: 'AssetResult',

@@ -1,5 +1,4 @@
 import { Message } from '@/script/messages/Message';
-import { ILinearTransform } from '@/script/types/primitives/LinearTransform';
 import { IAssetConnection, IAssetMember } from '@/script/modules/Signals';
 
 /**
@@ -8,13 +7,12 @@ import { IAssetConnection, IAssetMember } from '@/script/modules/Signals';
  * recipes with `SetAssets`. Field names are what the Lua decodes.
  */
 
-/** A new asset: empty (a GameObject from nothing) or with initial members; placed at `transform` if given. */
+/** A new asset: empty (a GameObject from nothing) or with initial members. */
 export class CreateAssetMessage extends Message {
 	constructor(
 		public name: string,
 		public members?: Partial<IAssetMember>[],
-		public connections?: Partial<IAssetConnection>[],
-		public transform?: ILinearTransform
+		public connections?: Partial<IAssetConnection>[]
 	) {
 		super('CreateAssetMessage');
 	}
@@ -44,16 +42,10 @@ export class CreateAssetVariantMessage extends Message {
 	}
 }
 
-/** Group the selected objects under a new root asset; `replace` swaps them for one instance of it. */
+/** A new asset with the selected objects as members. The objects stay. */
 export class CreateAssetFromSelectionMessage extends Message {
-	constructor(public name: string, public guids: string[], public replace: boolean = true) {
+	constructor(public name: string, public guids: string[]) {
 		super('CreateAssetFromSelectionMessage');
-	}
-}
-
-export class PlaceAssetMessage extends Message {
-	constructor(public name: string, public transform: ILinearTransform) {
-		super('PlaceAssetMessage');
 	}
 }
 
