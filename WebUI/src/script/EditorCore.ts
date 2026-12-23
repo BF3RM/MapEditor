@@ -194,6 +194,8 @@ export class EditorCore {
 	public CopySingleSelectedObjectTo(copyToLinearTransform: LinearTransform): SpawnGameObjectCommand {
 		const childGameObject = editor.selectionGroup.selectedGameObjects[0];
 		const gameObjectTransferData = childGameObject.getSpawnData().copy(copyToLinearTransform);
+		// One member alone is no use of the prefab.
+		gameObjectTransferData.prefab = undefined;
 		const bp = editor.blueprintManager.getBlueprintByGuid(gameObjectTransferData.blueprintCtrRef.instanceGuid);
 		// Make sure the variation is valid, otherwise set default one.
 		if (bp) {
@@ -222,8 +224,8 @@ export class EditorCore {
 
 		gameObjects.forEach((childGameObject: GameObject) => {
 			const gameObjectTransferData = childGameObject.getSpawnData().copy();
-			if (childGameObject.prefab && !partialUses.has(childGameObject.prefab.instanceId)) {
-				gameObjectTransferData.prefab = childGameObject.prefab;
+			if (childGameObject.prefab && partialUses.has(childGameObject.prefab.instanceId)) {
+				gameObjectTransferData.prefab = undefined;
 			}
 			const bp = editor.blueprintManager.getBlueprintByGuid(gameObjectTransferData.blueprintCtrRef.instanceGuid);
 			// Make sure the variation is valid, otherwise set default one.

@@ -218,6 +218,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	/** The transfer data that places this object again, with the parts of it that the author changed. */
 	public getSpawnData() {
 		const data = this.getGameObjectTransferData();
+		data.prefab = this.prefab;
 
 		if (this.origin === GAMEOBJECT_ORIGIN.CUSTOM) {
 			const descendants = this.getDescendants();
