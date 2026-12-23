@@ -1,0 +1,341 @@
+<template>
+	<div class="weapon-document">
+		<div class="toolbar">
+			<strong class="name">{{ asset.row.name }}</strong>
+			<span v-if="asset.row.source" class="link" @click="openSource">from {{ asset.row.source.name }}</span>
+			<template v-else-if="asset.row.origin === 'game'">
+				<span class="stock">Changes the stock weapon</span>
+				<div
+					v-if="asset.row.unlock"
+					class="button"
+					title="Make a new weapon from this one and leave this one as it is"
+					@click="duplicate"
+				>
+					Duplicate
+				</div>
+			</template>
+			<div class="grow"></div>
+			<span v-if="waiting" class="waiting">Waiting for the server...</span>
+			<div class="button" title="Every record, reference and change of this weapon" @click="$emit('records')">
+				All records
+			</div>
+			<WeaponPlay :document="document" :visible="visible" />
+		</div>
+		<WeaponArrival :document="document" :visible="visible" :focused="focused" />
+		<div v-if="document.error" class="note">Could not read this weapon: {{ document.error }}</div>
+		<div class="body">
+			<div class="parts">
+				<div
+					v-for="part in parts"
+					:key="part.id"
+					class="part"
+					:class="{ on: document.part === part.id, top: part.id === 'weapon' }"
+					@click="open(part.id)"
+				>
+					<span class="dot" :class="{ on: document.model && part.changed(document) }"></span>
+					<span class="part-name">{{ part.id === 'weapon' ? asset.row.name : part.label }}</span>
+					<span
+						v-if="document.model && part.attention && part.attention(document)"
+						class="attention"
+						title="Something here needs a look"
+						>!</span
+					>
+					<span class="part-value">{{ document.model ? part.summary(document) : '' }}</span>
+				</div>
+			</div>
+			<div class="middle">
+				<div class="viewport">
+					<GameplayPreview
+						class="preview"
+						:asset="asset"
+						:visible="visible"
+						:attachments="attachmentObjects"
+						:unlocks="attachmentsOf(document)"
+						:handle="moveHandle"
+						:animation="document.part === 'motions' ? previewAnimation(motion) : null"
+						:inputs="document.part === 'motions' ? previewInputs(motion) : null"
+						:aimed-fov="aimedFov"
+						@time="motion.playedTime = $event"
+						@view="motion.view = $event === 'third' ? 'thirdPerson' : 'firstPerson'"
+					/>
+					<div v-if="previewed.length" class="chips">
+						<div
+							v-for="item in previewed"
+							:key="item.name"
+							class="chip"
+							title="Stop previewing"
+							@click="togglePreview(document, item)"
+						>
+							<span>{{ item.label }} previewed</span>
+							<span class="cross">x</span>
+						</div>
+					</div>
+				</div>
+				<div v-if="current.lower && document.model" class="lower">
+					<component :is="current.lower" :key="current.id" :document="document" :visible="visible" />
+				</div>
+			</div>
+		</div>
+	</div>
+</template>
+<script lang="ts">
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
+import type { GameplayAsset } from '@/script/modules/Gameplay';
+import { gameplay, showGameplay } from '@/script/modules/Gameplay';
+import { assetAnimation, previewAnimation, previewInputs } from '@/script/modules/GameplayAnimationState';
+import { signals } from '@/script/modules/Signals';
+import {
+	previewedAttachments,
+	referenceEdits,
+	refreshWeapon,
+	resolvePreviewed,
+	togglePreview,
+	weaponDocument
+} from '@/script/modules/WeaponDocumentState';
+import type { WeaponPartId } from '@/script/modules/WeaponDocumentState';
+import { fieldNumber, zoomLevelCount } from '@/script/modules/WeaponFields';
+import { attachmentsOf } from '@/script/modules/WeaponPlay';
+import GameplayPreview from '../GameplayPreview.vue';
+import { attachmentObjects, placing } from './WeaponAttachments';
+import WeaponArrival from './WeaponArrival.vue';
+import WeaponPlay from './WeaponPlay.vue';
+import { weaponParts } from './WeaponParts';
+
+@Component({ components: { GameplayPreview, WeaponArrival, WeaponPlay } })
+export default class WeaponDocument extends Vue {
+	@Prop({ required: true }) asset!: GameplayAsset;
+	@Prop({ default: false }) visible!: boolean;
+	@Prop({ default: false }) focused!: boolean;
+
+	gameplay = gameplay;
+	waiting = false;
+	private waitTimer = 0;
+	parts = weaponParts;
+	togglePreview = togglePreview;
+	previewAnimation = previewAnimation;
+	previewInputs = previewInputs;
+	attachmentsOf = attachmentsOf;
+
+	get document() {
+		return weaponDocument(this.asset);
+	}
+
+	// What the Motions part plays in the preview.
+	get motion() {
+		return assetAnimation(this.asset);
+	}
+
+	// How the previewed sight, or the weapon's own, shows the weapon while aiming.
+	get aimedFov() {
+		if (!this.document.model || zoomLevelCount(this.document) < 2) return null;
+		return fieldNumber(this.document, 'aimedWeaponView') || null;
+	}
+
+	get current() {
+		return weaponParts.find((part) => part.id === this.document.part)!;
+	}
+
+	get previewed() {
+		return previewedAttachments(this.document);
+	}
+
+	get attachmentObjects() {
+		return attachmentObjects(this.document);
+	}
+
+	// The attachment that is open in Details can be dragged.
+	get moveHandle() {
+		return placing.document === this.document ? placing.handle : null;
+	}
+
+	get references() {
+		return referenceEdits();
+	}
+
+	@Watch('document', { immediate: true })
+	@Watch('references')
+	refresh() {
+		refreshWeapon(this.document);
+	}
+
+	// Most answers come at once. Only a longer wait is shown.
+	@Watch('gameplay.busy')
+	busyChanged(busy: number, before: number) {
+		if (busy && before) return;
+		window.clearTimeout(this.waitTimer);
+		this.waiting = false;
+		if (busy) this.waitTimer = window.setTimeout(() => (this.waiting = true), 500);
+	}
+
+	beforeDestroy() {
+		window.clearTimeout(this.waitTimer);
+	}
+
+	@Watch('document.previewed')
+	previewedChanged() {
+		resolvePreviewed(this.document);
+	}
+
+	openSource() {
+		showGameplay({ kind: 'weapon', ...this.asset.row.source! });
+	}
+
+	duplicate() {
+		signals.newWeapon.emit(this.asset.row);
+	}
+
+	open(part: WeaponPartId) {
+		this.document.part = part;
+		this.document.search = '';
+		this.document.focus = '';
+		this.$emit('inspect');
+	}
+}
+</script>
+<style lang="scss" scoped>
+@import './controls';
+
+.weapon-document {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	color: #d4d8dd;
+}
+.toolbar {
+	flex: 0 0 36px;
+	display: flex;
+	align-items: center;
+	padding: 0 8px;
+	border-bottom: 1px solid #15181b;
+}
+.name {
+	margin-right: 8px;
+	font-size: 14px;
+	color: #f2f6fb;
+}
+.link {
+	color: #8d96a0;
+	cursor: pointer;
+}
+.link:hover {
+	color: #65b5ed;
+}
+.stock {
+	margin-right: 8px;
+	color: #f2b354;
+}
+.waiting {
+	margin-right: 12px;
+	color: #f2b354;
+}
+.toolbar > .button {
+	margin-right: 4px;
+}
+.body {
+	flex: 1 1 auto;
+	display: flex;
+	min-height: 0;
+}
+.parts {
+	flex: 0 0 250px;
+	padding: 4px 0;
+	border-right: 1px solid #15181b;
+	overflow-y: auto;
+}
+.part {
+	display: flex;
+	align-items: center;
+	height: 28px;
+	padding: 0 10px 0 6px;
+	cursor: pointer;
+}
+.part:hover {
+	background-color: #30353b;
+}
+.part.on {
+	background-color: #2f4b63;
+}
+.part.top {
+	margin-bottom: 4px;
+	font-weight: 700;
+	color: #f2f6fb;
+}
+.part.top .part-name {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.dot {
+	flex: 0 0 6px;
+	height: 6px;
+	margin-right: 8px;
+	border-radius: 3px;
+}
+.dot.on {
+	background-color: #65b5ed;
+}
+.part-name {
+	flex: 1 0 auto;
+	margin-right: 10px;
+	white-space: nowrap;
+}
+.attention {
+	flex: 0 0 auto;
+	margin-right: 6px;
+	color: #f2b354;
+	font-weight: 700;
+}
+.part-value {
+	flex: 0 1 auto;
+	min-width: 0;
+	color: #8d96a0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.middle {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.viewport {
+	position: relative;
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+.preview {
+	flex: 1 1 auto;
+	padding: 0 8px;
+}
+.lower {
+	flex: 0 0 216px;
+	border-top: 1px solid #15181b;
+	overflow: hidden;
+}
+.chips {
+	position: absolute;
+	top: 40px;
+	left: 16px;
+	display: flex;
+}
+.chip {
+	display: flex;
+	white-space: nowrap;
+	margin-right: 6px;
+	padding: 4px 8px;
+	background-color: #332f27;
+	border-radius: 3px;
+	color: #f2b354;
+	cursor: pointer;
+}
+.cross {
+	margin-left: 4px;
+	color: #d4d8dd;
+}
+</style>
