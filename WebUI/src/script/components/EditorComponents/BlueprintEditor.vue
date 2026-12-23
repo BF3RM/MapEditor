@@ -377,6 +377,9 @@ export default class BlueprintEditor extends Vue {
 				this.onPlacedObjects();
 			}),
 			signals.deletedGameObject.connect(() => this.onPlacedObjects()),
+			signals.objectChanged.connect((_object, field) => {
+				if (field === 'name') this.onPlacedObjects();
+			}),
 			signals.setEditorConfig.connect(() => {
 				this.allowedTypes = allowedMemberTypes();
 				this.assetTypes = window.editor.config.assetMemberAllowed.slice();
