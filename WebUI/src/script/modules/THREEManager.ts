@@ -1066,6 +1066,8 @@ export class THREEManager {
 		}
 	}
 
+	// Whether the four views fill the Level panel. The gizmo does not show in them.
+	public fourViews = false;
 	private pendingPickMulti = false;
 	private rightPress: { event: MouseEvent; time: number; camera: THREE.Matrix4 } | null = null;
 	// The right click that waits for the object under the mouse.
@@ -1424,6 +1426,7 @@ export class THREEManager {
 	// caller skips the normal select/deselect. Handles translate/rotate/scale, all
 	// reusing the Inspector's selectionGroup path (onClientOnlyMove -> ...MoveEnd).
 	private tryBeginGizmoDrag(e: MouseEvent): boolean {
+		if (this.fourViews) return false;
 		const mode = this.gizmoMode;
 		if (mode !== GIZMO_MODE.translate && mode !== GIZMO_MODE.rotate && mode !== GIZMO_MODE.scale) {
 			return false;

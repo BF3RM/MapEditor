@@ -25,9 +25,6 @@ local m_ColorX = Vec4(1.0, 0.0, 0.0, 1.0)
 local m_ColorY = Vec4(0.0, 1.0, 0.0, 1.0)
 local m_ColorZ = Vec4(0.0, 0.0, 1.0, 1.0)
 local m_ColorWhite = Vec4(1.0, 1.0, 1.0, 0.6)
--- cyan: objects placed but deliberately not instantiated (GH #394). Distinct from selected
--- (orange) and hover (white) so a marker is never mistaken for a selection.
-local m_ColorPlaceholder = Vec4(0.2, 0.9, 1.0, 0.9)
 
 -- Transparent plane-quad colours: in the original each plane square is coloured by
 -- the axis PERPENDICULAR to it (gizmoTranslate.XY = matBlueTransparent, YZ = red,
@@ -113,45 +110,6 @@ local function DrawBox(p_Center, p_H, p_Color)
 	end
 end
 
--- Marker for a placed-but-not-instantiated object (GH #394). These have no engine entities, so
--- nothing would render them at all: without this they are invisible in the world and reachable
--- only from the Scene Instances tree. Drawn ALWAYS (not just when selected), because the whole
--- point is being able to find and position them.
---
--- Shows position AND facing: a person-sized wire box plus a forward arrow, since a capture point
--- or vehicle spawn placed backwards is a real mistake that a dot alone would hide.
-local function DrawPlaceholderMarker(p_Transform, p_Color)
-	local c = p_Transform.trans
-	local s_Up = p_Transform.up
-	local s_Fwd = p_Transform.forward
-	local s_Left = p_Transform.left
-
-	-- Wire box, 1m across and 2m tall, sitting on the object's origin.
-	local h = 0.5
-	local s_Top = c + s_Up * 2.0
-	local s_Corners = {
-		c + s_Left * h + s_Fwd * h, c - s_Left * h + s_Fwd * h,
-		c - s_Left * h - s_Fwd * h, c + s_Left * h - s_Fwd * h,
-	}
-	local s_TopCorners = {
-		s_Top + s_Left * h + s_Fwd * h, s_Top - s_Left * h + s_Fwd * h,
-		s_Top - s_Left * h - s_Fwd * h, s_Top + s_Left * h - s_Fwd * h,
-	}
-	for i = 1, 4 do
-		local j = (i % 4) + 1
-		LevelView:DrawLine(s_Corners[i], s_Corners[j], p_Color)
-		LevelView:DrawLine(s_TopCorners[i], s_TopCorners[j], p_Color)
-		LevelView:DrawLine(s_Corners[i], s_TopCorners[i], p_Color)
-	end
-
-	-- Facing arrow along +forward, at waist height.
-	local s_Mid = c + s_Up * 1.0
-	local s_Tip = s_Mid + s_Fwd * 1.2
-	LevelView:DrawLine(s_Mid, s_Tip, p_Color)
-	LevelView:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 + s_Left * 0.2, p_Color)
-	LevelView:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 - s_Left * 0.2, p_Color)
-end
-
 -- Outline square in the plane spanned by p_VA, p_VB (the translate/scale plane
 -- handles: Box(0.15,0.15,0.01) -> half-extent 0.075).
 local function DrawSquare(p_Center, p_VA, p_VB, p_H, p_Color)
@@ -195,7 +153,8 @@ function NativeViewport:__init()
 		enabled = true,
 		selection = true,
 		highlight = true,
-		placeholders = true,
+		symbols = true,
+		scenery = false,
 		maxDistance = 0,
 	}
 end
@@ -215,29 +174,6 @@ function NativeViewport:SetOverlaySettings(p_Settings)
 			self.m_Overlays[l_Key] = l_Value
 		end
 	end
-end
-
---- True when a marker at p_Transform is within the configured draw distance of the camera.
----@param p_Transform LinearTransform
----@return boolean
-function NativeViewport:WithinDrawDistance(p_Transform)
-	local s_Max = self.m_Overlays.maxDistance
-
-	if s_Max == nil or s_Max <= 0 then
-		return true
-	end
-
-	local s_Ok, s_Within = pcall(function()
-		local s_Cam = ClientUtils:GetCameraTransform().trans
-		local s_Pos = p_Transform.trans
-		local s_Dx, s_Dy, s_Dz = s_Pos.x - s_Cam.x, s_Pos.y - s_Cam.y, s_Pos.z - s_Cam.z
-
-		return (s_Dx * s_Dx + s_Dy * s_Dy + s_Dz * s_Dz) <= (s_Max * s_Max)
-	end)
-
-	-- No camera (or anything else unexpected) -> draw it; a missing cull is far better than a
-	-- silently blank viewport.
-	return (not s_Ok) or s_Within
 end
 
 -- p_List = {xx,xy,xz, yx,yy,yz, zx,zy,zz} from JS (the 3 gizmo axes).
@@ -415,6 +351,14 @@ local function DrawGameObject(p_GameObject, p_Color)
 	end
 end
 
+---The object whose symbol is at a pixel that LevelView:FindCursor gives.
+---@return string|nil guid
+function NativeViewport:PickSymbol(p_Eye, p_X, p_Y)
+	if self.m_Overlays.enabled and self.m_Overlays.symbols then
+		return Symbols:Pick(p_Eye, p_X, p_Y, self.m_Overlays)
+	end
+end
+
 -- Called from UI:DrawHud each frame.
 function NativeViewport:OnDraw()
 	if not self.m_Active or not self.m_Overlays.visible then
@@ -426,16 +370,10 @@ function NativeViewport:OnDraw()
 
 	local s_Overlays = self.m_Overlays
 
-	-- Placed-but-not-instantiated objects (cyan) — they have no entities, so nothing else draws
-	-- them. Iterates a dedicated table, not every tracked object, and the flag is checked BEFORE
-	-- the loop so switching the category off costs nothing per frame.
-	if s_Overlays.enabled and s_Overlays.placeholders and Placeholders.m_Placeholders ~= nil then
-		for _, l_GameObject in pairs(Placeholders.m_Placeholders) do
-			if l_GameObject ~= nil and l_GameObject.transform ~= nil and l_GameObject.isDeleted ~= true
-				and self:WithinDrawDistance(l_GameObject.transform) then
-				pcall(function() DrawPlaceholderMarker(l_GameObject.transform, m_ColorPlaceholder) end)
-			end
-		end
+	if s_Overlays.enabled and s_Overlays.symbols then
+		Symbols:OnDraw(s_Overlays, function(p_Guid)
+			return self.m_SelectedGuids[p_Guid] and m_ColorSelected or self.m_HighlightedGuid == p_Guid and m_ColorHighlight or nil
+		end)
 	end
 
 	-- A replicated box is a snapshot: the vehicle drives off under physics and the box stays put,

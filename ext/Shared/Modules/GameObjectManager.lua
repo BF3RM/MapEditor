@@ -629,6 +629,10 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	end
 
 	self:AdoptBlueprintEntities(s_GameObject, s_EntityBus, p_Transform, s_PendingCustomBlueprintInfo)
+
+	if SharedUtils:IsClientModule() then
+		Symbols:Add(s_GameObject, p_Blueprint)
+	end
 end
 
 ---The editor spawn record for p_Blueprint, or nil for a vanilla object. The spawn in flight is matched by
@@ -936,6 +940,10 @@ function GameObjectManager:AdoptBlueprintEntities(p_GameObject, p_EntityBus, p_T
 		self.m_ProcessedEntities[l_Entity.instanceId] = true
 
 		::continue::
+	end
+
+	if SharedUtils:IsClientModule() and Placeholders:IsStartPosition(p_GameObject) then
+		Placeholders:Mark(p_GameObject)
 	end
 
 	--- If its a root object all children are now resolved so we update WebUI.
@@ -1344,8 +1352,6 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		-- disabled entities for undo, so its entries stay as well.
 		self:ForgetEntitiesOf(s_GameObject)
 	end
-
-	Placeholders.m_Placeholders[tostring(p_Guid)] = nil
 
 	return true
 end

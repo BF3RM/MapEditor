@@ -78,7 +78,8 @@ interface OverlaySettings {
 	enabled: boolean;
 	selection: boolean;
 	highlight: boolean;
-	placeholders: boolean;
+	symbols: boolean;
+	scenery: boolean;
 	maxDistance: number;
 }
 
@@ -86,7 +87,8 @@ const DEFAULTS: OverlaySettings = {
 	enabled: true,
 	selection: true,
 	highlight: true,
-	placeholders: true,
+	symbols: true,
+	scenery: false,
 	maxDistance: 0
 };
 
@@ -96,12 +98,13 @@ export default class ViewportComponent extends EditorComponent {
 	private menuOpen = false;
 	private showStats = false;
 	private settings: OverlaySettings = { ...DEFAULTS };
-	// Categories the ext can currently draw. #392 adds lights / spawn points / vehicle spawns /
-	// triggers here; each new entry needs a matching flag in NativeViewport.m_Overlays.
+	// Each entry needs a flag with the same key in NativeViewport.m_Overlays. A level of the game has hundreds of
+	// lights, sounds and effects, so their symbols are off at first. Those that the author placed always show.
 	private readonly categories = [
 		{ key: 'selection', label: 'Selection boxes' },
 		{ key: 'highlight', label: 'Hover highlight' },
-		{ key: 'placeholders', label: 'Placeholders' }
+		{ key: 'symbols', label: 'Symbols' },
+		{ key: 'scenery', label: 'Lights, sounds of the level' }
 	];
 
 	mounted() {
@@ -358,7 +361,7 @@ export default class ViewportComponent extends EditorComponent {
 	position: absolute;
 	top: 22px;
 	left: 0;
-	width: 190px;
+	width: 230px;
 	padding: 6px 0;
 	background: #292d32;
 	border: 1px solid #15181b;

@@ -13,6 +13,9 @@ Placeholders = class 'Placeholders'
 ---@type Logger
 local m_Logger = Logger("Placeholders", false)
 
+-- The blueprint of a start position of a new map, in lower case.
+Placeholders.START_POSITION = '^levels/editormap/%w+/.*_spawn_%d+$'
+
 -- Deliberately a conservative PATH match rather than an inferred rule: the principled candidate
 -- ("carries an InterfaceDescriptorData with connections") over-matches today, since logic prefabs
 -- have connections and spawn fine. Extend this list as more offenders are found; a false positive
@@ -41,24 +44,14 @@ local PLACEHOLDER_NAME_PATTERNS = {
 	-- The bases, flags, spawns and Rush stations of a new map. A copy becomes part of its game mode when the level loads again.
 	'^levels/editormap/%w+/base_',
 	'^levels/editormap/%w+/flag_',
-	'^levels/editormap/%w+/.*_spawn_%d+$',
+	Placeholders.START_POSITION,
 	'^levels/editormap/%w+/.*_station_%a$',
 }
 
 function Placeholders:__init()
-	self:ResetVars()
-
 	-- Instance ids for synthetic placeholder entities. Kept far above real engine instance ids so it
 	-- can never collide with one (the WebUI keys its entity map by this).
 	self.m_PlaceholderInstanceId = 2000000000
-
-	Events:Subscribe('Level:Destroy', self, self.ResetVars)
-end
-
-function Placeholders:ResetVars()
-	-- Kept separately from GameObjectManager.m_GameObjects so the viewport can draw them every frame without scanning
-	-- every object.
-	self.m_Placeholders = {}
 end
 
 ---@param p_Name string blueprint name
@@ -122,23 +115,32 @@ function Placeholders:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bluepri
 		instanceGuid = tostring(p_BlueprintInstanceGuid),
 	}
 
-	-- One synthetic spatial entity so the WebUI can build a selectable AABB for it. Without this
-	-- the object exists but can only be reached from the Scene Instances tree, never clicked in
-	-- the world — which defeats the point of placing it.
-	local s_Stub = PlaceholderEntity {
-		instanceId = self:NextPlaceholderInstanceId(),
-		typeName = p_Blueprint.typeInfo.name,
-	}
-	s_GameObject.gameEntities[s_Stub.instanceId] = s_Stub
-
+	self:Mark(s_GameObject)
 	GameObjectManager:AddGameObjectToTable(s_GameObject)
-	self.m_Placeholders[tostring(s_Guid)] = s_GameObject
+
+	if SharedUtils:IsClientModule() then
+		Symbols:Add(s_GameObject, p_ObjectBlueprint)
+	end
 
 	m_Logger:Write('Placed (not instantiated) ' .. tostring(p_ObjectBlueprint.name))
 
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_GameObject)
 
 	return true
+end
+
+---Whether an object is a start position of a new map.
+function Placeholders:IsStartPosition(p_GameObject)
+	return tostring(p_GameObject.name):lower():find(self.START_POSITION) ~= nil
+end
+
+--- Gives an object without a visible entity one synthetic spatial entity, so that the WebUI has a box for it.
+function Placeholders:Mark(p_GameObject)
+	local s_Stub = PlaceholderEntity {
+		instanceId = self:NextPlaceholderInstanceId(),
+		typeName = p_GameObject.blueprintCtrRef.typeName,
+	}
+	p_GameObject.gameEntities[s_Stub.instanceId] = s_Stub
 end
 
 function Placeholders:NextPlaceholderInstanceId()

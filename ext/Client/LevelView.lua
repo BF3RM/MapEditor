@@ -3,11 +3,31 @@
 ---WebUI, so the editor draws them through here, which cuts them at the edges of that part.
 LevelView = class 'LevelView'
 
+---A camera in plain numbers, which are much faster than vectors for hundreds of points: its place, its axes scaled to
+---pixels, and its part of the window in pixels.
+---@param p_Scale number pixels for one metre, of a camera with perspective in one metre distance
+---@param p_IsFlat boolean whether the camera has no perspective
+local function Eye(p_Camera, p_Scale, p_IsFlat, p_MiddleX, p_MiddleY, p_Left, p_Top, p_Right, p_Bottom)
+	local s_Right, s_Up, s_Back, s_Place = p_Camera.left, p_Camera.up, p_Camera.forward, p_Camera.trans
+
+	return {
+		camera = p_Camera, scale = p_Scale, isFlat = p_IsFlat,
+		x = s_Place.x, y = s_Place.y, z = s_Place.z,
+		rightX = s_Right.x * p_Scale, rightY = s_Right.y * p_Scale, rightZ = s_Right.z * p_Scale,
+		upX = s_Up.x * p_Scale, upY = s_Up.y * p_Scale, upZ = s_Up.z * p_Scale,
+		backX = s_Back.x, backY = s_Back.y, backZ = s_Back.z,
+		middleX = p_MiddleX, middleY = p_MiddleY, left = p_Left, top = p_Top, right = p_Right, bottom = p_Bottom,
+	}
+end
+
 function LevelView:__init()
 	-- In screen coordinates from -1 to 1, y up. The whole screen until the WebUI sends its Level panel.
 	self.m_Bounds = { left = -1, right = 1, bottom = -1, top = 1, aspect = 16 / 9 }
 	-- The planes through the camera and the four edges. They face the inside.
 	self.m_Planes = {}
+	-- The camera of the whole Level panel in this frame, and the cameras that the panel shows: this one, or four.
+	self.m_Eye = nil
+	self.m_Eyes = {}
 	-- The render targets that fill the Level panel in two rows, while the four views are open.
 	self.m_Views = nil
 end
@@ -17,7 +37,8 @@ function LevelView:SetBounds(p_Bounds)
 	self.m_Bounds = p_Bounds
 end
 
----@param p_Views number[]|nil ids of the four views, nil when they are closed
+---@param p_Views table[]|nil the four views, nil when they are closed: { id, camera, height }. The first has only the id,
+---it shows the camera of the player. The others have no perspective and show height metres of the level.
 function LevelView:SetViews(p_Views)
 	self.m_Views = p_Views
 end
@@ -51,6 +72,21 @@ function LevelView:OnDraw()
 
 	local s_Bounds = self.m_Bounds
 	local s_ScaleX, s_ScaleY = self:GetScale()
+	local s_Window = ClientUtils:GetWindowSize()
+	local s_MiddleX, s_MiddleY = s_Window.x / 2, s_Window.y / 2
+	local s_Left, s_Right = (1 + s_Bounds.left) * s_MiddleX, (1 + s_Bounds.right) * s_MiddleX
+	local s_Top, s_Bottom = (1 - s_Bounds.top) * s_MiddleY, (1 - s_Bounds.bottom) * s_MiddleY
+	self.m_Eye = Eye(s_Camera, s_MiddleY / s_ScaleY, false, s_MiddleX, s_MiddleY, s_Left, s_Top, s_Right, s_Bottom)
+	self.m_Eyes = { self.m_Eye }
+
+	for i, l_View in ipairs(self.m_Views or {}) do
+		local s_Width, s_Height = (s_Right - s_Left) / 2, (s_Bottom - s_Top) / 2
+		local s_ViewLeft, s_ViewTop = s_Left + (i - 1) % 2 * s_Width, s_Top + (i > 2 and s_Height or 0)
+		self.m_Eyes[i] = Eye(l_View.camera or s_Camera, l_View.height and s_Height / l_View.height or s_Height / 2 / s_ScaleY,
+			l_View.height ~= nil, s_ViewLeft + s_Width / 2, s_ViewTop + s_Height / 2, s_ViewLeft, s_ViewTop,
+			s_ViewLeft + s_Width, s_ViewTop + s_Height)
+	end
+
 	local s_Normals = {
 		s_Camera.left + s_Camera.forward * (s_Bounds.left * s_ScaleX),
 		(s_Camera.left + s_Camera.forward * (s_Bounds.right * s_ScaleX)) * -1,
@@ -75,8 +111,64 @@ function LevelView:DrawInViews(p_From, p_To, p_Color)
 	for i, l_View in ipairs(self.m_Views) do
 		local s_Column, s_Row = (i - 1) % 2, i > 2 and 1 or 0
 		local s_Origin = Vec2((s_Bounds.left + 1) / 2 + s_Column * s_Size.x, (1 - s_Bounds.top) / 2 + s_Row * s_Size.y)
-		DebugRenderer:DrawRenderTargetLine(l_View, p_From, p_To, p_Color, s_Origin, s_Size)
+		DebugRenderer:DrawRenderTargetLine(l_View.id, p_From, p_To, p_Color, s_Origin, s_Size)
 	end
+end
+
+local function IsInside(p_Eye, p_X, p_Y)
+	return p_X >= p_Eye.left and p_X <= p_Eye.right and p_Y >= p_Eye.top and p_Y <= p_Eye.bottom
+end
+
+---The pixel of the window where a camera of m_Eyes shows a point of the level.
+---@param p_Eye table
+---@param p_Point table|Vec3 with x, y and z
+---@return number|nil x nil when the camera does not show the point
+---@return number|nil y
+---@return number|nil depth in metres
+function LevelView:ToScreen(p_Eye, p_Point)
+	local s_X, s_Y, s_Z = p_Point.x - p_Eye.x, p_Point.y - p_Eye.y, p_Point.z - p_Eye.z
+	local s_Depth = -(s_X * p_Eye.backX + s_Y * p_Eye.backY + s_Z * p_Eye.backZ)
+
+	if s_Depth < 0.1 then
+		return nil
+	end
+
+	local s_Divisor = p_Eye.isFlat and 1 or s_Depth
+	local s_Column = p_Eye.middleX + (s_X * p_Eye.rightX + s_Y * p_Eye.rightY + s_Z * p_Eye.rightZ) / s_Divisor
+	local s_Row = p_Eye.middleY - (s_X * p_Eye.upX + s_Y * p_Eye.upY + s_Z * p_Eye.upZ) / s_Divisor
+
+	if IsInside(p_Eye, s_Column, s_Row) then
+		return s_Column, s_Row, s_Depth
+	end
+end
+
+---The camera of m_Eyes under the cursor and the pixel of the cursor. The WebUI knows only the camera of the player, so it
+---sends the ray of that one through the cursor.
+---@return table|nil eye nil when the cursor is not in the Level panel
+---@return number|nil x
+---@return number|nil y
+function LevelView:FindCursor(p_From, p_Direction)
+	local s_X, s_Y = self:ToScreen(self.m_Eye, p_From + p_Direction)
+
+	for _, l_Eye in ipairs(s_X and self.m_Eyes or {}) do
+		if IsInside(l_Eye, s_X, s_Y) then
+			return l_Eye, s_X, s_Y
+		end
+	end
+end
+
+---The ray of a camera of m_Eyes through a pixel of the window.
+---@return Vec3 from
+---@return Vec3 direction
+function LevelView:GetRay(p_Eye, p_X, p_Y)
+	local s_Camera = p_Eye.camera
+	local s_Side = s_Camera.left * ((p_X - p_Eye.middleX) / p_Eye.scale) + s_Camera.up * ((p_Eye.middleY - p_Y) / p_Eye.scale)
+
+	if p_Eye.isFlat then
+		return s_Camera.trans + s_Side, s_Camera.forward * -1
+	end
+
+	return s_Camera.trans, (s_Side - s_Camera.forward):Normalize()
 end
 
 ---Draws the part of a line that is inside the Level panel.

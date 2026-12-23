@@ -25,6 +25,29 @@ The sky light is all the light in the shade. A stock map calculates that light f
 
 A map that was made before the sky light existed has black shade until its **Sky light** strength changes in the panel.
 
+## Symbols
+
+Objects with nothing to see in the game show a small symbol in the viewport that always faces the camera.
+
+| Symbol | Object |
+|---|---|
+| Person | Start position |
+| Vehicle | Vehicle spawn |
+| Flag | Flag, base, Rush station |
+| Lamp | Light |
+| Speaker | Sound |
+| Spark | Effect, for example smoke or fire |
+| Camera | Camera |
+| Frame of four corners | Area, trigger |
+| Joined points | Logic |
+| Diamond | All others |
+
+A click on a symbol selects its object, also when the symbol is far away or behind a wall. A symbol behind a wall is weaker. A start position, a vehicle spawn and a camera show an arrow in the direction in which they look when the mouse is on them or they are selected.
+
+**Overlays > Symbols** turns them off, and **Draw distance** limits them. A map of the game has hundreds of its own lights, sounds, effects and logic objects. Their symbols show only with **Overlays > Lights, sounds of the level**. The symbols of the objects that you placed always show. Symbols are not in Test Build or in the built mod.
+
+An object without a place of its own, such as a light directly in a world part of the level, has no symbol, because a click could only select the whole world part.
+
 ## Objects of the game modes
 
 The outliner shows the objects of the loaded mode under **Vanilla**, in the folder of the mode: `base_us`, `flag_A`, `flag_A_spawn_1`, `stage_1_station_A` and so on. Move, turn, copy and delete them with the normal tools. Undo works as usual. The start positions of Team Deathmatch are in one row for each zone. The tick of that row selects all of them. Players see the change after **Save and Reload**, because the game reads these objects only when a level loads.

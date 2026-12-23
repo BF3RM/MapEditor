@@ -7,6 +7,7 @@ local m_Logger = Logger("MapEditorClient", false)
 require "WebUpdater"
 require "Freecam"
 require "LevelView"
+require "Symbols"
 require "Editor"
 require "UIManager"
 require "MessageActions"
@@ -354,37 +355,49 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 	return s_Best
 end
 
+---The guid of the object under the cursor, or nil. A symbol is in front of everything.
+---@param p_Json string the ray
+---@param p_FindOwner function gives the object of a hit of the engine's raycast
+local function objectUnderCursor(p_Json, p_FindOwner)
+	local s_Ok, s_Guid = pcall(function()
+		local s_Ray = json.decode(p_Json)
+		local s_From = Vec3(s_Ray.ox, s_Ray.oy, s_Ray.oz)
+		local s_Direction = Vec3(s_Ray.dx, s_Ray.dy, s_Ray.dz)
+		local s_Eye, s_X, s_Y = LevelView:FindCursor(s_From, s_Direction)
+
+		if s_Eye == nil then
+			return nil
+		end
+
+		local s_Symbol = m_NativeViewport:PickSymbol(s_Eye, s_X, s_Y)
+
+		if s_Symbol then
+			return s_Symbol
+		end
+
+		s_From, s_Direction = LevelView:GetRay(s_Eye, s_X, s_Y)
+		local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Direction * 2000.0, RayCastFlags.DontCheckWater)
+
+		return s_Hit and p_FindOwner(s_Hit)
+	end)
+
+	return s_Ok and s_Guid or nil
+end
+
 ---@param p_Json string
 function MapEditorClient:OnNativePick(p_Json)
-	local s_Ok, s_D = pcall(function() return json.decode(p_Json) end)
-	if not s_Ok or s_D == nil then return end
-	local s_Guid = ''
-	pcall(function()
-		local s_From = Vec3(s_D.ox, s_D.oy, s_D.oz)
-		local s_To = Vec3(s_D.ox + s_D.dx * 2000.0, s_D.oy + s_D.dy * 2000.0, s_D.oz + s_D.dz * 2000.0)
-		local s_Hit = RaycastManager:Raycast(s_From, s_To, RayCastFlags.DontCheckWater)
-		if s_Hit ~= nil and s_Hit.position ~= nil then
-			s_Guid = self:FindGuidAtPoint(s_Hit.position, s_Hit.rigidBody)
-		end
+	local s_Guid = objectUnderCursor(p_Json, function(p_Hit)
+		return self:FindGuidAtPoint(p_Hit.position, p_Hit.rigidBody)
 	end)
-	local s_Safe = tostring(s_Guid):gsub("[^%x%-]", "")
+	local s_Safe = (s_Guid or ''):gsub("[^%x%-]", "")
 	WebUI:ExecuteJS("if(window.__onNativePick){window.__onNativePick('" .. s_Safe .. "');}")
 end
 
 ---@param p_Json string
 function MapEditorClient:OnNativeHighlight(p_Json)
-	local s_Ok, s_D = pcall(function() return json.decode(p_Json) end)
-	if not s_Ok or s_D == nil then return end
-	local s_Guid = ''
-	pcall(function()
-		local s_From = Vec3(s_D.ox, s_D.oy, s_D.oz)
-		local s_To = Vec3(s_D.ox + s_D.dx * 2000.0, s_D.oy + s_D.dy * 2000.0, s_D.oz + s_D.dz * 2000.0)
-		local s_Hit = RaycastManager:Raycast(s_From, s_To, RayCastFlags.DontCheckWater)
-		if s_Hit ~= nil and s_Hit.position ~= nil then
-			s_Guid = hitOwner(s_Hit.rigidBody)
-		end
-	end)
-	m_NativeViewport:SetHighlight(s_Guid ~= '' and s_Guid or nil)
+	m_NativeViewport:SetHighlight(objectUnderCursor(p_Json, function(p_Hit)
+		return hitOwner(p_Hit.rigidBody)
+	end))
 end
 
 function MapEditorClient:OnLevelDestroy()

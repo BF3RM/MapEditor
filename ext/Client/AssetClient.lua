@@ -355,9 +355,11 @@ Events:Subscribe('MapEditor:FourViews', function(message)
 		diameter = 12
 	end
 	local height = diameter * 1.15 / math.min(1, size[1] / size[2])
+	local views = {}
 	local function ortho(id, yaw, pitch, mode)
 		local view = DocumentPreview.orbitCamera(math.rad(yaw), math.rad(pitch))
 		view.trans = center + view.forward * diameter
+		table.insert(views, { id = id, camera = view, height = height })
 		return ClientUtils:UpdateRenderTargetView(id, view, math.rad(45), height, mode)
 	end
 
@@ -368,13 +370,14 @@ Events:Subscribe('MapEditor:FourViews', function(message)
 		if id == 0 then return closeFourViews() end
 		fourViews[i] = id
 	end
+	views[1] = { id = fourViews[1] }
 	if not updateLevelView()
 		or not ortho(fourViews[2], 0, 90, 'lit')
 		or not ortho(fourViews[3], -90, 0, 'wireframe')
 		or not ortho(fourViews[4], 90, 0, 'shadedWireframe') then
 		return closeFourViews()
 	end
-	LevelView:SetViews(fourViews)
+	LevelView:SetViews(views)
 	WebUpdater:AddUpdate('FourViews', fourViews)
 end)
 
