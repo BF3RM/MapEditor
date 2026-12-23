@@ -30,8 +30,16 @@ It paints the level's heightfield through VU's
     in the server's `Admin/Authoring/terrain/`, previews its size, height range, changed samples, coverage
     and out-of-range samples, then applies it.
 
-  Layer, material and heightmap strokes apply only when the project is built. The game shows no live
-  preview of them. When the loaded terrain does not support one, the panel shows Rime's reason.
+  Layer, material and heightmap strokes apply only when the project is built. When the loaded terrain does
+  not support one, the panel shows Rime's reason.
+
+  While the brush is on, an outline shows each layer stroke in the color that its layer has in the panel.
+  Strokes that erase have a darker outline. The outline follows the ground where the stroke covers a third,
+  because the asphalt of a built map begins to show there. A higher layer covers a lower one, in any order
+  of the strokes. On a map of the game, a build paints a layer only where the terrain has shaders for it
+  together with the layers that are there. The build warns when it leaves out a part of a stroke.
+
+  The brush is off while a Test Build runs, because the server takes no edits then.
 - **Keys:**
 
   | Key | Action |

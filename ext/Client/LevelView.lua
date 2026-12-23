@@ -129,6 +129,21 @@ function LevelView:Contains(p_Center, p_Radius)
 	return true
 end
 
+---@return boolean whether a part of a ball can be inside the Level panel. True while the four views are open.
+function LevelView:Touches(p_Center, p_Radius)
+	if self.m_Views then
+		return true
+	end
+
+	for _, l_Plane in ipairs(self.m_Planes) do
+		if p_Center.x * l_Plane.x + p_Center.y * l_Plane.y + p_Center.z * l_Plane.z - l_Plane.offset < -p_Radius then
+			return false
+		end
+	end
+
+	return true
+end
+
 LevelView = LevelView()
 
 return LevelView

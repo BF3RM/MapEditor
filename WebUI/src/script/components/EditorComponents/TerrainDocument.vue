@@ -113,6 +113,7 @@
 					:class="{ active: paintLayer === layer.index }"
 					@click="selectLayer(layer.index)"
 				>
+					<span class="row-color" :style="{ backgroundColor: layerColor(layer.index) }"></span>
 					<span class="row-name">{{ layer.name || 'Layer ' + layer.index }}</span>
 					<span
 						v-if="layer.scatter && layer.scatter.length"
@@ -160,8 +161,8 @@
 					{{ reason('material', 'Physical material painting is not available on this level.') }}
 				</div>
 				<div v-if="op === 'paint' || op === 'material'" class="hint">
-					Shift erases layer coverage. Layer and material strokes apply when the project is built. The game
-					shows no live preview of them.
+					Shift erases a layer. An outline in its color shows where a layer is painted. The ground itself
+					changes when you build the project.
 				</div>
 			</template>
 
@@ -229,7 +230,14 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { signals } from '@/script/modules/Signals';
-import { TERRAIN_LIMITS, TERRAIN_OPS, TerrainOp, terrainRequest, ITerrainReply } from '@/script/modules/TerrainBrush';
+import {
+	TERRAIN_LIMITS,
+	TERRAIN_OPS,
+	TerrainOp,
+	terrainRequest,
+	ITerrainReply,
+	layerColor
+} from '@/script/modules/TerrainBrush';
 import { TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
 import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
@@ -275,6 +283,8 @@ export default class TerrainDocument extends Vue {
 	project: number | null = null;
 	flashing = false;
 	ops = TERRAIN_OPS;
+	layerColor = layerColor;
+	testing = false;
 	HEIGHTMAP_FOLDER = 'Admin/Authoring/terrain/';
 
 	info: ITerrainReply | null = null;
@@ -468,6 +478,7 @@ export default class TerrainDocument extends Vue {
 		this.paintLayer = brush.paintLayer;
 		this.material = brush.material;
 		this.painting = brush.isPainting;
+		this.testing = brush.testing;
 		this.strokeCount = brush.strokes.size;
 		const status = brush.status;
 		this.clientLive = status.clientLive;
@@ -497,6 +508,9 @@ export default class TerrainDocument extends Vue {
 
 	/** Why painting is off: VU applies terrain edits only on the first level a game process loads. */
 	get warning(): string {
+		if (this.testing) {
+			return 'The brush is off while a Test Build runs. Return to Editing to change the terrain.';
+		}
 		const pending =
 			this.projectCount !== null
 				? ' The loaded project has ' +
@@ -849,6 +863,12 @@ export default class TerrainDocument extends Vue {
 .row.active {
 	border-color: #65b5ed;
 	background-color: #1e2125;
+}
+.row-color {
+	flex: 0 0 auto;
+	width: 10px;
+	height: 10px;
+	margin-right: 6px;
 }
 .row-name {
 	flex: 1 1 auto;

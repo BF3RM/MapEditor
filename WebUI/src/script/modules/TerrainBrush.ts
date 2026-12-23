@@ -81,6 +81,30 @@ export function decodeDabs(text: string): number[][] {
 		.filter((d) => d.length === 4 && d.every((n) => !Number.isNaN(n)));
 }
 
+/** Red, green and blue of the outline of each painted layer. */
+const LAYER_COLORS = [
+	[255, 225, 25],
+	[60, 180, 75],
+	[230, 25, 75],
+	[67, 99, 216],
+	[70, 240, 240],
+	[145, 30, 180],
+	[245, 130, 49],
+	[240, 50, 230],
+	[188, 246, 12],
+	[250, 190, 190],
+	[0, 128, 128],
+	[230, 190, 255],
+	[154, 99, 36],
+	[255, 250, 200],
+	[128, 0, 0],
+	[170, 255, 195]
+];
+
+export function layerColor(layer: number): string {
+	return `rgb(${LAYER_COLORS[layer % LAYER_COLORS.length].join(', ')})`;
+}
+
 const round = (v: number, step: number) => Math.round(v / step) * step;
 
 interface ILiveStroke {
@@ -147,6 +171,8 @@ export class TerrainBrush {
 	};
 	/** performance.now() of the last click the client refused to paint (a frozen realm): the Terrain panel flashes. */
 	public refusedAt = 0;
+	/** A Test Build runs. The server drops every edit until the project is loaded again. */
+	public testing = false;
 
 	private painting = false;
 	private invert = false;
@@ -164,6 +190,11 @@ export class TerrainBrush {
 
 	constructor() {
 		this.restoreSettings();
+		signals.setProjectTest.connect(({ canReturn }) => {
+			this.testing = canReturn === true;
+			this.setActive(this.active);
+			signals.terrainBrushChanged.emit({ testing: this.testing });
+		});
 	}
 
 	private get standalone(): boolean {
@@ -174,6 +205,7 @@ export class TerrainBrush {
 	// Settings
 
 	public setActive(active: boolean) {
+		active = active && !this.testing;
 		if (this.active === active) {
 			return;
 		}
@@ -265,7 +297,8 @@ export class TerrainBrush {
 			strength: this.op === 'paint' ? this.coverage / 20 : this.strength,
 			target: this.target,
 			layer: this.paintLayer,
-			material: this.material
+			material: this.material,
+			layerColors: LAYER_COLORS
 		};
 		try {
 			window.localStorage.setItem(

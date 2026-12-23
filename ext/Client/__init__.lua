@@ -215,7 +215,10 @@ function MapEditorClient:OnDrawHud()
 	LevelView:OnDraw()
 	-- DebugRenderer draws must be issued from UI:DrawHud (not Engine:Update).
 	m_NativeViewport:OnDraw()
-	TerrainBrush:OnDraw()
+
+	if m_NativeViewport.m_Overlays.visible then
+		TerrainBrush:OnDraw()
+	end
 end
 
 ---@param p_Json string
