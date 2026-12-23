@@ -250,6 +250,16 @@ export const HOTKEYS: Hotkey[] = [
 		'Redo.'
 	),
 	new Hotkey(
+		KEYCODE.KEY_Y,
+		true,
+		false,
+		() => {
+			editor.redo();
+		},
+		HOTKEY_TYPE.Down,
+		'Redo.'
+	),
+	new Hotkey(
 		KEYCODE.KEY_Z,
 		true,
 		false,
