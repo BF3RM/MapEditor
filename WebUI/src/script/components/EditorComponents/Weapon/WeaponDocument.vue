@@ -57,7 +57,7 @@
 						:inputs="document.part === 'motions' ? previewInputs(motion) : null"
 						:aimed-fov="aimedFov"
 						:eye="shownEye(document)"
-						@eye="setEye(document, $event)"
+						@eye="takeMeasuredEye(document, $event)"
 						@time="motion.playedTime = $event"
 						@view="motion.view = $event === 'third' ? 'thirdPerson' : 'firstPerson'"
 					/>
@@ -103,7 +103,7 @@ import GameplayPreview from '../GameplayPreview.vue';
 import { attachmentObjects, placing } from './WeaponAttachments';
 import WeaponArrival from './WeaponArrival.vue';
 import WeaponPlay from './WeaponPlay.vue';
-import { setEye, shownEye } from './WeaponSight';
+import { shownEye, takeMeasuredEye } from './WeaponSight';
 import { weaponParts } from './WeaponParts';
 
 @Component({ components: { GameplayPreview, WeaponArrival, WeaponPlay } })
@@ -121,8 +121,8 @@ export default class WeaponDocument extends Vue {
 	previewAnimation = previewAnimation;
 	previewInputs = previewInputs;
 	attachmentsOf = attachmentsOf;
-	setEye = setEye;
 	shownEye = shownEye;
+	takeMeasuredEye = takeMeasuredEye;
 
 	get document() {
 		return weaponDocument(this.asset);

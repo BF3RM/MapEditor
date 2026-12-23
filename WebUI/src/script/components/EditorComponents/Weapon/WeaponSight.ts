@@ -71,6 +71,9 @@ const sightHeights: Record<string, number> = {
 	rx01: 3.4
 };
 
+// The preview measures the eye of the soldier again after each Play, and never twice exactly the same. In metres.
+const MEASURE_ERROR = 0.001;
+
 const OFFSETS = 'AnimationConfiguration.WeaponOffsetModuleData';
 
 const state = Vue.observable({
@@ -89,8 +92,17 @@ export function eyeOf(document: WeaponDocumentState): Eye | null {
 	return state.eyes[recordKey(document.asset.row)] || null;
 }
 
-export function setEye(document: WeaponDocumentState, eye: Eye) {
+function setEye(document: WeaponDocumentState, eye: Eye) {
 	Vue.set(state.eyes, recordKey(document.asset.row), eye);
+}
+
+// Takes the eye that the preview measured. One that the author already has stays, so that his numbers do not move.
+export function takeMeasuredEye(document: WeaponDocumentState, eye: Eye) {
+	const known = eyeOf(document)?.position;
+	const { x, y, z } = eye.position;
+	if (known && Math.hypot(x - known.x, y - known.y, z - known.z) < MEASURE_ERROR) return;
+
+	setEye(document, eye);
 }
 
 // The eye line that the preview draws.
