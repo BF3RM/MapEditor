@@ -4,6 +4,7 @@ MapEditorClient = class 'MapEditorClient'
 ---@type Logger
 local m_Logger = Logger("MapEditorClient", false)
 
+require "FBSettingsManager"
 require "WebUpdater"
 require "Freecam"
 require "Editor"
