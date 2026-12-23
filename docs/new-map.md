@@ -49,3 +49,5 @@ Props do not break, fall or move while you edit, on every map, so a test shot ca
 The server does not know the author's file name, so Test Build has Rime make the same content as `EditorMap` and stages it like the map of a project. **Return to Editing** loads the saved project again. Test Build starts with a new build when the project has no build of its last change.
 
 `ProjectLevel.lua` in the built mod adds the level to the game's list of levels, on the server and on the client. It applies the changes of the map's own objects when the level's data loads, in the editor and in the built mod. It also mounts `Chunks/NAME`. Without that the server waits forever at "Loading terrain".
+
+A round restart loads a built map again instead of keeping its data. The changes would otherwise go into the checksum of the level, and the server would refuse every player who joins after the restart ("Level Checksum Failed!").

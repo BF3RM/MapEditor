@@ -1454,6 +1454,12 @@ function ProjectLevel.Start(p_Data)
 	mode = data.mode and data.mode:lower()
 	dependencies = data.dependencies or { superBundles = {}, before = {}, after = {}, registries = {} }
 
+	-- Load the level again at a restart of its round. With the changed data of the last load its checksum would differ
+	-- from the one of a client that joins later, and the server refuses such a client.
+	if map then
+		ResourceManager:AlwaysClearGameCompartment(true)
+	end
+
 	materials = {}
 
 	edits = {}
