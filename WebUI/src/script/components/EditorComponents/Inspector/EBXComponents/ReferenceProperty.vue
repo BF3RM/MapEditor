@@ -120,6 +120,7 @@ import { GameObject } from '@/script/types/GameObject';
 import { signals } from '@/script/modules/Signals';
 import { getFilename, getPaths } from '@/script/modules/Utils';
 import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
+import { isPartOpen, setPartOpen } from '@/script/modules/OpenParts';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
 @Component({
@@ -238,6 +239,7 @@ export default class ReferenceComponent extends Vue {
 	toggle() {
 		if (this.$data.instance) {
 			this.$data.expanded = !this.$data.expanded;
+			setPartOpen(this, this.$data.expanded);
 		}
 	}
 
@@ -518,9 +520,7 @@ export default class ReferenceComponent extends Vue {
 		this.$data.instance = instance;
 		this.$data.referencePath = partition.name;
 		this.$data.loading = false;
-		if (this.autoOpen) {
-			this.$data.expanded = true;
-		}
+		this.$data.expanded = isPartOpen(this, Boolean(this.autoOpen));
 		// The target lives in another partition, so the asset browser can show it. resolveGlobally() names its
 		// synthetic partition by the instance guid.
 		const name = String(partition.name || '').toLowerCase();

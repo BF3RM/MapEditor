@@ -1,6 +1,6 @@
 <template>
 	<div class="value">
-		<div @click="visible = !visible" class="elements">
+		<div @click="toggle" class="elements">
 			<!-- CSS-triangle caret. This was element-ui's arrow icon (an <i> with an icon-font class), whose glyph
 			     is `content: "\e6df"` in the icon font: Gameface prints a CSS escape in `content`
 			     literally, so the header read "\e6df 2 elements". -->
@@ -99,6 +99,7 @@ import Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
 import { addRecord, IEbxRecord, removeRecord } from '@/script/modules/StructuralOverrides';
 import { IEditorConfig, signals } from '@/script/modules/Signals';
+import { isPartOpen, setPartOpen } from '@/script/modules/OpenParts';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
 export default Vue.extend({
@@ -193,6 +194,10 @@ export default Vue.extend({
 		}
 	},
 	methods: {
+		toggle() {
+			this.visible = !this.visible;
+			setPartOpen(this, this.visible);
+		},
 		onInput(event: any) {
 			this.$emit('input', event);
 		},
@@ -234,9 +239,11 @@ export default Vue.extend({
 			allowedTypes: allowed,
 			unrestricted: !!(cfg && cfg.componentAddUnrestricted),
 			addType: allowed.length > 0 ? allowed[0] : '',
-			visible:
+			visible: isPartOpen(
+				this,
 				this.field.value.length <= 10 &&
-				['propertyConnections', 'linkConnections', 'eventConnections'].indexOf(this.field.name) < 0
+					['propertyConnections', 'linkConnections', 'eventConnections'].indexOf(this.field.name) < 0
+			)
 		};
 	},
 	mounted() {

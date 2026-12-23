@@ -37,6 +37,7 @@
 					:reference="reference"
 					:overrides="getOverrides()"
 					:enumType="enumType || undefined"
+					:axes="channels ? ['R', 'G', 'B', 'A'] : undefined"
 				></component>
 			</div>
 			<!-- An <img>, not a glyph: the revert arrow is in no font Gameface has. A plain element,

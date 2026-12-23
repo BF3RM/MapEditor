@@ -7,7 +7,7 @@
 		</div>
 		<DraggableNumberInput
 			class="x"
-			label="X"
+			:label="axes[0]"
 			type="Float"
 			dragDirection="X"
 			:hideLabel="hideLabel"
@@ -21,7 +21,7 @@
 		/>
 		<DraggableNumberInput
 			class="y"
-			label="Y"
+			:label="axes[1]"
 			type="Float"
 			dragDirection="X"
 			:hideLabel="hideLabel"
@@ -35,7 +35,7 @@
 		/>
 		<DraggableNumberInput
 			class="z"
-			label="Z"
+			:label="axes[2]"
 			type="Float"
 			dragDirection="X"
 			:hideLabel="hideLabel"
@@ -49,7 +49,7 @@
 		/>
 		<DraggableNumberInput
 			class="w"
-			label="W"
+			:label="axes[3]"
 			type="Float"
 			dragDirection="X"
 			:hideLabel="hideLabel"
@@ -94,6 +94,10 @@ export default defineComponent({
         hideLabel: {
             type: Boolean,
             default: false
+        },
+        axes: {
+            type: Array as () => string[],
+            default: () => ['X', 'Y', 'Z', 'W']
         }
     },
     data() {
