@@ -956,17 +956,22 @@ local function MaxIndexInBlueprint(p_Owner, p_Array)
 	return s_Max
 end
 
+---The path of a field name such as 'sourceEvent.id'.
+function EbxEdits.FieldPath(p_Name)
+	local s_Path = {}
+
+	for l_Step in p_Name:gmatch('[^%.]+') do
+		table.insert(s_Path, l_Step)
+	end
+
+	return s_Path
+end
+
 -- Sets p_Fields (name -> { value }) on p_New of type p_TypeInfo. A dotted name sets a field of an inline struct, as
 -- 'sourceEvent.id'.
 local function AssignFields(p_New, p_TypeInfo, p_Fields, p_Copies)
 	for l_Name, l_Field in pairs(p_Fields or {}) do
-		local s_Path = {}
-
-		for l_Step in l_Name:gmatch('[^%.]+') do
-			table.insert(s_Path, l_Step)
-		end
-
-		local s_Target, s_Why = ResolveFrom(p_New, p_TypeInfo, s_Path, p_Copies)
+		local s_Target, s_Why = ResolveFrom(p_New, p_TypeInfo, EbxEdits.FieldPath(l_Name), p_Copies)
 
 		if s_Target == nil then
 			return nil, s_Why

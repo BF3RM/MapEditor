@@ -263,6 +263,7 @@ import {
 import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetsPayload, signals } from '@/script/modules/Signals';
 import { effectiveOf, store } from '@/script/modules/BlueprintAssets';
 import { Log } from '@/script/modules/Logger';
+import { afterLayout } from '@/script/modules/Utils';
 import { LOGLEVEL } from '@/script/types/Enums';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
@@ -410,12 +411,7 @@ export default defineComponent({
 					: 'New variant';
 			this.newName = mode === 'variant' && this.selectedName ? this.selectedName + ' Variant' : '';
 			if (mode !== 'list') {
-				this.$nextTick(() => {
-					const input = this.$refs.nameInput as HTMLInputElement | undefined;
-					if (input && input.focus) {
-						input.focus();
-					}
-				});
+				afterLayout(() => (this.$refs.nameInput as HTMLInputElement)?.focus());
 			}
 		},
 		Close() {

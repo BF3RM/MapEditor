@@ -210,6 +210,14 @@ export class FrostbiteDataManager {
 		return partition;
 	}
 
+	// The next use of the partition reads it again.
+	public forgetPartition(name: string) {
+		const partition = this.getPartitionByName(name);
+		if (!partition) return;
+		this.partitions.remove(name.toLowerCase());
+		this.partitionGuids.remove(partition.id.toLowerCase());
+	}
+
 	public getSuperBundle(superBundleName: string) {
 		// return this.superBundles[superBundleName.toLowerCase()];
 	}

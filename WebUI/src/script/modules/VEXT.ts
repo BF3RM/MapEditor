@@ -113,7 +113,8 @@ export default class VEXTInterface {
 				signals.setAssets.emit({
 					full: payload?.full === true,
 					recipes: asList(payload && payload.recipes).map(assetRecipeOf),
-					removed: asList(payload && payload.removed)
+					removed: asList(payload && payload.removed),
+					types: payload?.types || {}
 				}),
 			AssetResult: (result: any) =>
 				signals.assetResult.emit({ ok: !!(result && result.ok), result: result ? result.result : undefined }),

@@ -16,9 +16,25 @@ import {
 	ConnectionEndRef,
 	readPartition
 } from '@/script/modules/BlueprintConnections';
-import { applyLevelEdits, LevelConnection, LevelOwnerRef, watchOwner } from '@/script/modules/LevelConnections';
+import {
+	applyLevelEdits,
+	LevelConnection,
+	levelConnections,
+	LevelOwnerRef,
+	ownerKey,
+	watchOwner
+} from '@/script/modules/LevelConnections';
 import { loadLevelFields } from '@/script/modules/LevelFields';
-import { fileNameOfPartition, idOf, partitionPath } from '@/script/modules/BlueprintGraph';
+import { assetNameOf } from '@/script/modules/BlueprintAssets';
+import {
+	BlueprintComponent,
+	fileNameOfPartition,
+	friendlyType,
+	idOf,
+	partitionFileName,
+	partitionPath
+} from '@/script/modules/BlueprintGraph';
+import { GAMEOBJECT_ORIGIN } from '@/script/types/Enums';
 
 export interface LevelGraphFocus {
 	/** The LevelData or SubWorldData whose arrays hold the wires. Upper case. */
@@ -79,20 +95,49 @@ export function holderOf(placement: GameObject) {
 	return placement.parentData.partitionGuid;
 }
 
+// An asset has no inputs and outputs, so nothing in the level can connect to it.
+function isWirable(object: GameObject) {
+	return object.origin === GAMEOBJECT_ORIGIN.CUSTOM && !assetNameOf(object);
+}
+
+// The level holds the reference objects of the stock objects without a parent, except those of a spawned soldier.
+async function levelGuid() {
+	const editor = window.editor;
+	const holders = editor.gameObjects
+		.values()
+		.filter(
+			({ origin, parentData }) =>
+				origin === GAMEOBJECT_ORIGIN.VANILLA && !editor.getGameObjectByGuidStr(parentData.guid.toString())
+		)
+		.map((object) => idOf(holderOf(object)));
+	const partitions = await Promise.all([...new Set(holders)].map((guid) => loadPartition(guid)));
+	const level = partitions.find((partition) => partition?.primaryInstance?.typeName === 'LevelData');
+	return idOf(level!.guid);
+}
+
 // The schematics that lead down to a placed object, the level first.
 export async function placesAbove(target: GameObject): Promise<SchematicPlace[]> {
 	const placements: GameObject[] = [];
-	for (
-		let placement: GameObject | undefined = target;
-		placement && placement.originalRef;
-		placement = window.editor.getGameObjectByGuidStr(placement.parentData.guid.toString())
-	) {
+	let placement: GameObject | undefined = target;
+	while (placement && placement.originalRef && placement.origin !== GAMEOBJECT_ORIGIN.CUSTOM) {
 		placements.unshift(placement);
+		placement = window.editor.getGameObjectByGuidStr(placement.parentData.guid.toString());
 	}
 
 	const partitions = await Promise.all(placements.map((placement) => loadPartition(idOf(holderOf(placement)))));
 	const places: SchematicPlace[] = [];
 	let ownerGuid = '';
+
+	if (placement && isWirable(placement)) {
+		const partitionGuid = await levelGuid();
+		places.push({
+			name: fileNameOfPartition(partitionGuid),
+			partitionGuid,
+			ownerGuid: partitionGuid,
+			object: null,
+			childId: idOf(placement.guid)
+		});
+	}
 
 	partitions.forEach((partition, i) => {
 		const primary = partition && partition.primaryInstance;
@@ -132,12 +177,42 @@ export async function levelPlaceOf(object: GameObject): Promise<SchematicPlace |
 	return ownerGuid ? { name: object.name, partitionGuid: guid, ownerGuid, object, childId: '' } : null;
 }
 
-/** The owner's connections with the current level edits that touch the shown partition. Reactive on the edits. */
+/** The owner's connections with the current level edits that touch the shown objects. Reactive on the edits. */
 export function focusConnections(ebx: BlueprintEbx): LevelConnection[] {
 	const level = ebx.level!;
+	const authored = new Set(ebx.authored!.filter(({ outside }) => !outside).map(({ id }) => id));
 	return applyLevelEdits(level.owner, level.base).filter((connection) =>
-		[connection.source, connection.target].some((end) => holds(ebx.partition, end))
+		[connection.source, connection.target].some(
+			(end) => holds(ebx.partition, end) || authored.has(idOf(end.instanceGuid))
+		)
 	);
+}
+
+// The objects that the author added to the owner, and for a level also the ones placed in it.
+function authoredObjects(owner: LevelOwnerRef, ownerPartition: FBPartition): BlueprintComponent[] {
+	const added = levelConnections.owners[ownerKey(owner)].objects.map(({ guid, type }) => ({
+		id: guid.toLowerCase(),
+		name: friendlyType(type),
+		typeName: type,
+		partitionGuid: idOf(owner.partitionGuid),
+		instance: Instance.fromJSON(ownerPartition._data, { ...levelConnections.objectTypes[type], $guid: guid }),
+		nested: null,
+		drawnUnwired: true
+	}));
+	if (ownerPartition.primaryInstance!.typeName !== 'LevelData') return added;
+
+	const placed = window.editor.gameObjects
+		.values()
+		.filter(isWirable)
+		.map((object) => ({
+			id: idOf(object.guid),
+			name: partitionFileName(object.name),
+			typeName: 'ReferenceObjectData',
+			partitionGuid: '',
+			instance: null,
+			nested: idOf(object.blueprintCtrRef.partitionGuid)
+		}));
+	return [...added, ...placed];
 }
 
 /** One layer with the wires its owner holds for it, or the owner itself when both guids are the same. */
@@ -160,14 +235,26 @@ export async function readLevelGraph(partitionGuid: string, ownerGuid: string): 
 	};
 
 	await Promise.all([watchOwner(owner), loadLevelFields()]);
+	const ownerObjects = authoredObjects(owner, ownerPartition);
+	ebx.authored = partition === ownerPartition ? ownerObjects : [];
 	ebx.connections = focusConnections(ebx);
+
+	if (partition !== ownerPartition) {
+		const wired = new Set(
+			ebx.connections.flatMap(({ source, target }) => [source, target]).map((end) => idOf(end.instanceGuid))
+		);
+		ebx.authored = ownerObjects
+			.filter((component) => wired.has(component.id))
+			.map((component) => ({ ...component, outside: ebx.level!.ownerName }));
+	}
+	const authored = new Set(ebx.authored.map((component) => component.id));
 
 	// The other end of a wire can be in the owner or in another layer. Each partition loads once, all at once.
 	const ends = new Map<string, ConnectionEndRef>();
 	const loads: Record<string, Promise<FBPartition | null>> = {};
 	for (const connection of ebx.connections) {
 		for (const end of [connection.source, connection.target]) {
-			if (holds(partition, end)) {
+			if (holds(partition, end) || authored.has(idOf(end.instanceGuid))) {
 				continue;
 			}
 			const guid = idOf(holds(ownerPartition, end) ? ownerPartition.guid : end.partitionGuid);

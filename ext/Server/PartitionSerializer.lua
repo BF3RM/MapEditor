@@ -1283,7 +1283,8 @@ function PartitionSerializer:_ServeRequest(p_Player, p_RequestJson)
 	-- not be cached (or is keyed by the instance guid itself, ReferenceProperty.resolveGlobally): a
 	-- miss is expected there and handled by the fallback below, which logs its own error if it
 	-- fails too. Logging the miss as an error made every such lookup look like a failure.
-	local s_Partition = self:SerializePartition(s_Key, s_Request.name, s_Request.instance ~= nil)
+	local s_Partition = AssetManager:PartitionOf(s_Request.name) or
+		self:SerializePartition(s_Key, s_Request.name, s_Request.instance ~= nil)
 
 	-- Fallback for references whose PARTITION isn't in the Partition:Loaded cache (blueprint
 	-- partitions that loaded lazily or before we subscribed — e.g. VehicleSpawnReferenceObjectData

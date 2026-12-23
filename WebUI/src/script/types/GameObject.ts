@@ -509,10 +509,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		for (const record of Object.values(this.overrides)) {
 			addToTree(out, record.path, { ...record, value: typedTable(record.type || '', record.value) });
 		}
-		if (this.blueprintCtrRef.typeName === 'PrefabBlueprint') {
-			return out.objects;
-		}
-		return out.object;
+		// A blueprint has one object or, as a prefab, a list of them.
+		return out.object || out.objects;
 	}
 
 	public isSelectableWithRaycast(): boolean {

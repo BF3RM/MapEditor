@@ -127,9 +127,29 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Publishing
 
+---The default values of every type of component in the recipes, as the inspector shows an instance.
+local function ComponentTypes(p_Recipes)
+	local s_Types = {}
+
+	WithLuaCollectorPaused(function()
+		for _, l_Recipe in ipairs(p_Recipes) do
+			for _, l_Member in ipairs(AssetFactory:Effective(l_Recipe) or {}) do
+				local s_Type = l_Member.typeName
+
+				if l_Member.blueprint == nil and s_Types[s_Type] == nil and AssetFactory:IsMemberAllowed(s_Type) then
+					s_Types[s_Type] = PartitionSerializer:_SerializeInstance(AssetFactory:NewComponent(s_Type))
+				end
+			end
+		end
+	end)
+
+	return s_Types
+end
+
 ---p_Full: the recipes are the whole library, so a receiver drops every recipe not in it.
 function AssetManager:PayloadFor(p_Recipes, p_Removed, p_Full)
-	return json.encode({ recipes = p_Recipes or {}, removed = p_Removed or {}, full = p_Full or nil })
+	return json.encode({ recipes = p_Recipes or {}, removed = p_Removed or {}, full = p_Full or nil,
+		types = ComponentTypes(p_Recipes or {}) })
 end
 
 ---Every current recipe, dependencies first (so a client building them in order never meets an

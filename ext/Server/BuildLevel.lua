@@ -793,7 +793,11 @@ end
 local CONNECTION_ARRAYS = { event = 'eventConnections', property = 'propertyConnections', link = 'linkConnections' }
 local CONNECTION_TYPES = { event = 'EventConnection', property = 'PropertyConnection', link = 'LinkConnection' }
 
+-- An end without a partition is a placed object (LevelConnections). ProjectLevel knows the reference it got in the build.
 local function EndGuid(p_End, p_OwnerPartition)
+	if p_End.partitionGuid == '' then
+		return { object = p_End.instanceGuid:upper() }
+	end
 	return { partition = IsZero(p_End.partitionGuid) and p_OwnerPartition or p_End.partitionGuid, instance = p_End.instanceGuid }
 end
 
@@ -820,9 +824,21 @@ local function AddWire(p_Owner, p_Kind, p_Wire, p_Label)
 		element = { type = CONNECTION_TYPES[p_Kind], fields = s_Fields } }
 end
 
+-- The wire has both ends in the build. A deleted placed object keeps its wires in the project, because undo can bring it
+-- back.
+local function IsPlaced(p_Wire, p_Placed)
+	for _, l_End in ipairs({ p_Wire.source, p_Wire.target }) do
+		if l_End.partitionGuid == '' and not p_Placed[l_End.instanceGuid:upper()] then
+			return false
+		end
+	end
+	return true
+end
+
 -- Connection edit records (LevelConnections:ExportForProject) as EbxEdits records, appended to p_Out: per owner the
--- removes of the changed and deleted wires, then the adds of the changed and new ones.
-local function LevelConnections(p_Records, p_Out, p_Problems)
+-- added objects, the removes of the changed and deleted wires, then the adds of the changed and new ones.
+-- p_Placed has the ids of the placed objects of the build.
+local function LevelConnections(p_Records, p_Placed, p_Out, p_Problems)
 	for l_Index, l_Record in ipairs(p_Records) do
 		local s_Label = 'connections of ' .. tostring(l_Record.instanceGuid) .. ' (record ' .. l_Index .. ')'
 		local s_Owner = { partition = Lower(l_Record.partitionGuid), instance = Lower(l_Record.instanceGuid) }
@@ -833,6 +849,9 @@ local function LevelConnections(p_Records, p_Out, p_Problems)
 			table.insert(p_Problems, s_Label .. ': no partition or instance')
 		elseif type(l_Record.edits) ~= 'table' then
 			table.insert(p_Problems, s_Label .. ': no edits')
+		end
+		for _, l_Object in ipairs(l_Record.objects or {}) do
+			table.insert(p_Out, { op = 'add', label = s_Label, target = s_Owner, path = { 'objects' }, element = l_Object })
 		end
 		for l_EditIndex, l_Edit in ipairs(type(l_Record.edits) == 'table' and l_Record.edits or {}) do
 			local s_Where = s_Label .. ', edit ' .. l_EditIndex .. ': '
@@ -858,7 +877,7 @@ local function LevelConnections(p_Records, p_Out, p_Problems)
 					table.insert(s_Removes, { op = 'remove', label = s_Label, target = s_Owner,
 						path = { CONNECTION_ARRAYS[s_Kind] }, key = WireKey(s_Before) })
 				end
-				if s_After then
+				if s_After and IsPlaced(s_After, p_Placed) then
 					table.insert(s_Adds, AddWire(s_Owner, s_Kind, s_After, s_Label))
 				end
 			end
@@ -869,6 +888,24 @@ local function LevelConnections(p_Records, p_Out, p_Problems)
 			end
 		end
 	end
+end
+
+-- The names of the placed objects that connections of the level end at, in order.
+local function ConnectedObjects(p_Records, p_Placed)
+	local s_Names = {}
+	for _, l_Record in ipairs(p_Records) do
+		for _, l_Edit in ipairs(l_Record.edits) do
+			for _, l_End in ipairs(l_Edit.after and { l_Edit.after.source, l_Edit.after.target } or {}) do
+				local s_Name = l_End.partitionGuid == '' and p_Placed[l_End.instanceGuid:upper()]
+				if s_Name and not s_Names[s_Name] then
+					s_Names[s_Name] = true
+					table.insert(s_Names, s_Name)
+				end
+			end
+		end
+	end
+	table.sort(s_Names)
+	return s_Names
 end
 
 local function Count(p_Count, p_One, p_Many)
@@ -1034,6 +1071,8 @@ function BuildLevel.Prepare(p_Save)
 
 	local s_Placements = {}
 	local s_Rods = {}
+	-- The names of the placed objects by id.
+	local s_Placed = {}
 	local s_SubWorlds = {}
 	local s_Vanilla = {}
 	local s_VanillaByRod = {}
@@ -1138,6 +1177,7 @@ function BuildLevel.Prepare(p_Save)
 				table.insert(s_Placements, { id = s_Guid, blueprint = BlueprintOf(l_Saved),
 					transform = TransformList(l_Saved.transform), excluded = s_Disabled,
 					variation = s_Map and (l_Saved.variation or 0) or nil })
+				s_Placed[s_Guid] = tostring(l_Saved.name)
 				local s_SubWorld = not s_AssetGuids[Lower(s_Reference.partitionGuid)] and SubWorldOf(s_Reference.partitionGuid)
 				if s_SubWorld then
 					s_SubWorlds[s_SubWorld] = true
@@ -1196,6 +1236,13 @@ function BuildLevel.Prepare(p_Save)
 			', and the project can load with one of them only')
 	end
 
+	-- The placed objects then load with the game mode, on another entity bus than the level.
+	local s_Connected = s_Map == nil and #s_SubWorldNames > 0 and ConnectedObjects(p_Save.levelConnections or {}, s_Placed) or {}
+	if #s_Connected > 0 then
+		table.insert(s_Problems, 'connections of the level cannot reach ' .. table.concat(s_Connected, ', ') ..
+			', because placed objects use blueprints of ' .. s_SubWorldNames[1])
+	end
+
 	local s_WeaponMenu, s_Images = WeaponLoadouts:Menu(p_Save.gameplayEdits or {})
 	local s_Loadouts, s_GameplayEdits = WeaponLoadouts:Choices(p_Save.gameplayEdits or {})
 
@@ -1243,7 +1290,7 @@ function BuildLevel.Prepare(p_Save)
 	local s_Assets = ReferredPartitions(s_ObjectEdits, s_AssetGuids)
 
 	Gameplay(s_GameplayEdits, s_Data.edits, s_Problems)
-	LevelConnections(p_Save.levelConnections or {}, s_Data.edits, s_Problems)
+	LevelConnections(p_Save.levelConnections or {}, s_Placed, s_Data.edits, s_Problems)
 
 	for _, l_Record in ipairs(MotionSounds.Records(WeaponSounds:MarkList(p_Save.gameplayEdits or {}))) do
 		l_Record.label = 'sound at a mark'

@@ -195,6 +195,8 @@ export interface IAssetsPayload {
 	full: boolean;
 	recipes: IAssetRecipe[];
 	removed: string[];
+	/** The default values of each type of component in the recipes. */
+	types: Record<string, EBX.JSON.Instance>;
 }
 
 export interface IPrefabHeader {

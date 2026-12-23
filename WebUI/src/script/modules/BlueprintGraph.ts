@@ -199,6 +199,11 @@ export function components(ebx: BlueprintEbx, members: BlueprintMember[] = []): 
 		}
 	}
 
+	for (const component of ebx.authored || []) {
+		seen.add(component.id);
+		list.push({ ...component });
+	}
+
 	for (const connection of ebx.connections) {
 		for (const end of [connection.source, connection.target]) {
 			const id = end.instanceGuid.toLowerCase();
@@ -485,7 +490,7 @@ function nodeRealm(component: BlueprintComponent, overrides: any): GraphNode['re
 
 function nodeHint(component: BlueprintComponent, owner: BlueprintComponent, full: string[]) {
 	const lines = [component.typeName, 'Instance ' + component.id];
-	if (component.partitionGuid !== owner.partitionGuid) {
+	if (component.partitionGuid && component.partitionGuid !== owner.partitionGuid) {
 		const name = partitionPath(component.partitionGuid);
 		lines.push('Partition ' + (name || component.partitionGuid));
 	}

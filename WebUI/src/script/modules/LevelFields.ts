@@ -6,7 +6,7 @@
  */
 import { clearError, gameplay, keysOf, loadChanges, runOp, showError } from '@/script/modules/Gameplay';
 import { BlueprintComponent, partitionPath } from '@/script/modules/BlueprintGraph';
-import { addToTree, IEbxRecord, IEbxRecordDraft, PathStep } from '@/script/modules/StructuralOverrides';
+import { addToTree, IEbxElement, IEbxRecord, IEbxRecordDraft, PathStep } from '@/script/modules/StructuralOverrides';
 import { errorText } from '@/script/modules/Utils';
 import { inEngine } from '@/script/modules/VEXT';
 import { typedTable } from '@/script/types/GameObject';
@@ -32,7 +32,7 @@ export function levelFieldProblem(component: BlueprintComponent, isRoot: boolean
 }
 
 // The server counts array elements from zero, a record path from one.
-function fieldText(path: PathStep[]): string {
+export function fieldText(path: PathStep[]): string {
 	let text = '';
 	for (const step of path) {
 		const key = typeof step === 'object' ? step.index! : step;
@@ -84,6 +84,15 @@ export function levelOverrides(id: string): any {
 			const record = { op: 'set', value: typedTable(change.type || '', change.value) } as IEbxRecord;
 			addToTree(out, fieldPath(change.field), record);
 		}
+	}
+	return out;
+}
+
+/** The values of an object that the author added to a level or an asset, as the property rows show them. */
+export function objectOverrides(fields: IEbxElement['fields'] = {}): any {
+	const out: any = {};
+	for (const [field, { value }] of Object.entries(fields)) {
+		addToTree(out, fieldPath(field), { op: 'set', value } as IEbxRecord);
 	}
 	return out;
 }

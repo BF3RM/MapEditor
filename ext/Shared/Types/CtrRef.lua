@@ -24,6 +24,10 @@ function CtrRef:GetTable()
 end
 
 function CtrRef:Get()
+	if AssetFactory:IsAssetGuid(self.instanceGuid) then
+		return (AssetFactory:Resolve(self.instanceGuid))
+	end
+
 	local s_Instance = ResourceManager:FindInstanceByGuid(Guid(self.partitionGuid), Guid(self.instanceGuid))
 
 	-- TODO: More resolving for custom objects or whatever? Idk

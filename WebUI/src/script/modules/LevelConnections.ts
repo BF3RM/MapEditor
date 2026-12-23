@@ -1,5 +1,6 @@
 /**
- * Edits of level connection arrays, owned by a LevelData or SubWorldData partition's primary instance.
+ * Edits of level connection arrays and the objects added to the level, owned by a LevelData or SubWorldData partition's
+ * primary instance.
  *
  * The server keeps one record per owner with the edits compacted against the original arrays
  * (ext/Server/LevelConnections.lua). Each edit is a History entry: undo and redo set the owner's edits back to the
@@ -8,6 +9,7 @@
  */
 import Vue from 'vue';
 import { onGameplayPush, request } from '@/script/modules/Gameplay';
+import { IEbxElement, newElementKey } from '@/script/modules/StructuralOverrides';
 import { errorText } from '@/script/modules/Utils';
 import { asList, inEngine, ReplyError } from '@/script/modules/VEXT';
 import ServerEditCommand, { settleServerEdits } from '@/script/commands/ServerEditCommand';
@@ -19,6 +21,7 @@ import {
 	hashName
 } from '@/script/modules/BlueprintConnections';
 
+/** An end without a partition is an object that the author placed: instanceGuid is its id in the editor. */
 export type WireEnd = ConnectionEndRef;
 
 export interface LevelWire {
@@ -44,12 +47,18 @@ export interface LevelOwnerRef {
 	instanceGuid: string;
 }
 
+/** All edits of one owner. objects are the entities that the author added to its `objects` array. */
+interface OwnerEdits {
+	edits: LevelEdit[];
+	objects: IEbxElement[];
+}
+
 /** A request to the server. insertAt places an addition among the current additions, 1-based. */
 interface LevelRequest extends LevelEdit {
 	insertAt?: number;
 }
 
-export interface LevelOwnerState extends LevelOwnerRef {
+export interface LevelOwnerState extends LevelOwnerRef, OwnerEdits {
 	/** As stored by the server. In the standalone browser, the requests in the order they were made. */
 	edits: LevelRequest[];
 	buildRequired: boolean;
@@ -69,8 +78,7 @@ export interface LevelConnection extends BlueprintConnection {
 	changed: boolean;
 }
 
-interface OwnerRecord extends LevelOwnerRef {
-	edits: LevelEdit[];
+interface OwnerRecord extends LevelOwnerRef, OwnerEdits {
 	buildRequired: boolean;
 }
 
@@ -82,7 +90,7 @@ interface Reply {
 // before is the owner's edits before the request, record holds them after it.
 interface EditReply extends Reply {
 	record: OwnerRecord;
-	before: LevelEdit[];
+	before: OwnerEdits;
 }
 
 export const levelConnections = Vue.observable({
@@ -91,6 +99,8 @@ export const levelConnections = Vue.observable({
 	online: inEngine,
 	// The server's records are loaded and current. Edits wait for this.
 	synced: false,
+	// The types that can be added to a level, each with its default values.
+	objectTypes: {} as Record<string, EBX.JSON.Instance>,
 	// A Test Build runs: the level arrays already hold the built edits, so the server sends no records.
 	testing: false
 });
@@ -111,6 +121,7 @@ function stateOf(owner: LevelOwnerRef): LevelOwnerState {
 			partitionGuid: owner.partitionGuid.toUpperCase(),
 			instanceGuid: owner.instanceGuid.toUpperCase(),
 			edits: [],
+			objects: [],
 			buildRequired: true,
 			pending: [],
 			local: !levelConnections.online,
@@ -124,6 +135,7 @@ function stateOf(owner: LevelOwnerRef): LevelOwnerState {
 function receiveRecord(record: OwnerRecord) {
 	const state = stateOf(record);
 	state.edits = asList<LevelEdit>(record.edits);
+	state.objects = asList<IEbxElement>(record.objects);
 	state.buildRequired = record.buildRequired !== false;
 }
 
@@ -134,6 +146,7 @@ function receiveReset(records: OwnerRecord[], generation: number | undefined, te
 
 	for (const state of Object.values(levelConnections.owners)) {
 		state.edits = [];
+		state.objects = [];
 		state.error = '';
 	}
 	records.forEach((record) => receiveRecord(record));
@@ -172,10 +185,14 @@ const loadFailure = 'Could not load the level connection edits: ';
 
 async function loadRecords() {
 	try {
-		const result = await request<{ records: OwnerRecord[]; generation?: number; testing?: boolean }>(
-			'levelConnections'
-		);
+		const result = await request<{
+			records: OwnerRecord[];
+			objectTypes: Record<string, EBX.JSON.Instance>;
+			generation?: number;
+			testing?: boolean;
+		}>('levelConnections');
 		const records = asList<OwnerRecord>(result.records);
+		levelConnections.objectTypes = result.objectTypes;
 		const testing = result.testing === true;
 
 		if (levelConnections.error.startsWith(loadFailure)) {
@@ -351,16 +368,14 @@ function receive(state: LevelOwnerState, reply: EditReply) {
 	return reply;
 }
 
-function editLocal(state: LevelOwnerState, edit: LevelRequest): EditReply {
-	const before = state.edits;
-	state.edits = [...before, edit];
-	return { record: { ...state, edits: state.edits }, before };
+function editsOf({ edits, objects }: OwnerEdits): OwnerEdits {
+	return { edits, objects };
 }
 
-function setEdits(state: LevelOwnerState, expect: LevelEdit[], edits: LevelEdit[]) {
+function setEdits(state: LevelOwnerState, expect: OwnerEdits, next: OwnerEdits): Promise<EditReply> {
 	if (state.local) {
-		state.edits = edits;
-		return Promise.resolve();
+		Object.assign(state, next);
+		return Promise.resolve({ record: { ...state }, before: expect });
 	}
 
 	const { partitionGuid, instanceGuid } = state;
@@ -369,20 +384,48 @@ function setEdits(state: LevelOwnerState, expect: LevelEdit[], edits: LevelEdit[
 		instanceGuid,
 		generation: serverGeneration,
 		expect,
-		edits
+		next
 	}).then((reply) => receive(state, reply));
 }
 
-function send(owner: LevelOwnerRef, edit: LevelRequest, name: string): Promise<boolean> {
-	const state = stateOf(owner);
+// Undo and redo set the edits that the reply holds.
+function editCommand(state: LevelOwnerState, name: string, first: () => Promise<EditReply>, mergeKey?: string) {
+	return new ServerEditCommand<EditReply>(
+		name,
+		first,
+		(reply, undo) => {
+			const after = editsOf(reply.record);
+			return undo ? setEdits(state, after, reply.before) : setEdits(state, reply.before, after);
+		},
+		(error) => refuse(state, error),
+		mergeKey ? { key: mergeKey, join: (earlier, later) => ({ ...later, before: earlier.before }) } : undefined
+	);
+}
+
+// Resolves false when the server refused the edit.
+function execute(command: ServerEditCommand<EditReply>) {
+	window.editor.execute(command);
+	return command.reply.then(
+		() => true,
+		() => false
+	);
+}
+
+function isEditable(state: LevelOwnerState) {
 	levelConnections.error = '';
 	state.error = '';
 
 	if (!state.local && !levelConnections.synced) {
 		state.error = 'The level connection edits are not loaded. Reopen the graph to retry';
 		levelConnections.error = state.error;
-		return Promise.resolve(false);
+		return false;
 	}
+	return true;
+}
+
+function send(owner: LevelOwnerRef, edit: LevelRequest, name: string): Promise<boolean> {
+	const state = stateOf(owner);
+	if (!isEditable(state)) return Promise.resolve(false);
 
 	// A request made before a project load or a map change is refused, also when it is sent after it.
 	const generation = serverGeneration;
@@ -391,7 +434,8 @@ function send(owner: LevelOwnerRef, edit: LevelRequest, name: string): Promise<b
 
 	const first = () => {
 		if (state.local) {
-			return Promise.resolve(editLocal(state, edit));
+			const now = editsOf(state);
+			return setEdits(state, now, { ...now, edits: [...now.edits, edit] });
 		}
 		return request<EditReply>('editLevelConnection', {
 			partitionGuid,
@@ -404,24 +448,24 @@ function send(owner: LevelOwnerRef, edit: LevelRequest, name: string): Promise<b
 			.finally(() => state.pending.splice(state.pending.indexOf(edit), 1));
 	};
 
-	const command = new ServerEditCommand<EditReply>(
-		name,
-		first,
-		(reply, undo) => {
-			const after = reply.record.edits;
-			return undo ? setEdits(state, after, reply.before) : setEdits(state, reply.before, after);
-		},
-		(error) => refuse(state, error)
-	);
-
 	if (!state.local) {
 		state.pending.push(edit);
 	}
-	window.editor.execute(command);
-	return command.reply.then(
-		() => true,
-		() => false
-	);
+	return execute(editCommand(state, name, first));
+}
+
+type Change = (now: OwnerEdits) => OwnerEdits;
+
+// Replaces the edits of an owner. `change` gets the ones the server has when the step runs.
+function changeCommand(state: LevelOwnerState, name: string, change: Change, mergeKey?: string) {
+	const first = () => setEdits(state, editsOf(state), change(editsOf(state)));
+	return editCommand(state, name, first, mergeKey);
+}
+
+function change(owner: LevelOwnerRef, name: string, change: Change, mergeKey?: string) {
+	const state = stateOf(owner);
+	if (!isEditable(state)) return Promise.resolve(false);
+	return execute(changeCommand(state, name, change, mergeKey));
 }
 
 /**
@@ -469,4 +513,57 @@ export function replaceLevelConnection(owner: LevelOwnerRef, connection: LevelCo
 		edit.before = wireOf(connection);
 	}
 	return send(owner, edit, 'Rewire level wire');
+}
+
+export function levelObject(owner: LevelOwnerRef, id: string): IEbxElement | undefined {
+	return stateOf(owner).objects.find((object) => object.guid.toLowerCase() === id);
+}
+
+/** Adds an object of one of the objectTypes to the owner. Resolves its graph id, or '' when refused. */
+export async function addLevelObject(owner: LevelOwnerRef, type: string): Promise<string> {
+	const realm = { value: window.editor.config.componentRealm(type) };
+	const object: IEbxElement = { type, guid: newElementKey(), fields: { realm } };
+	const added = await change(owner, 'Add ' + type, (now) => ({ ...now, objects: [...now.objects, object] }));
+	return added ? object.guid.toLowerCase() : '';
+}
+
+/**
+ * A history step for a copy of some objects. `copies` holds the guid of the copy by the graph id of the original. The
+ * step makes the added objects and the wires between all of them. Placed objects come from the editor's own copy.
+ */
+export function copyLevelObjects(owner: LevelOwnerRef, name: string, copies: Record<string, string>) {
+	const copyOf = (end: WireEnd) => ({ ...end, instanceGuid: copies[end.instanceGuid.toLowerCase()] });
+
+	return changeCommand(stateOf(owner), name, (now) => {
+		const wires = now.edits.flatMap(({ kind, after }) => {
+			if (!after) return [];
+			const wire = { ...after, source: copyOf(after.source), target: copyOf(after.target) };
+			return wire.source.instanceGuid && wire.target.instanceGuid ? [{ kind, index: 0, after: wire }] : [];
+		});
+		const objects = now.objects.flatMap((object) => {
+			const guid = copies[object.guid.toLowerCase()];
+			return guid ? [{ ...object, guid }] : [];
+		});
+		return { edits: [...now.edits, ...wires], objects: [...now.objects, ...objects] };
+	});
+}
+
+/** Removes added objects and every wire that ends at one of them. */
+export function removeLevelObjects(owner: LevelOwnerRef, ids: string[]) {
+	const isEnd = ({ instanceGuid }: WireEnd) => ids.includes(instanceGuid.toLowerCase());
+	const isWired = (edit: LevelEdit) => !!edit.after && (isEnd(edit.after.source) || isEnd(edit.after.target));
+
+	return change(owner, 'Remove ' + (ids.length === 1 ? 'object' : ids.length + ' objects'), (now) => ({
+		edits: now.edits
+			.filter((edit) => edit.index > 0 || !isWired(edit))
+			.map((edit) => (isWired(edit) ? { ...edit, after: undefined } : edit)),
+		objects: now.objects.filter((object) => !ids.includes(object.guid.toLowerCase()))
+	}));
+}
+
+/** Sets one field of an added object. field is a name, or names with dots for a value inside a struct. */
+export function setLevelObjectField(owner: LevelOwnerRef, id: string, field: string, value: any) {
+	const set = (object: IEbxElement) =>
+		object.guid.toLowerCase() === id ? { ...object, fields: { ...object.fields, [field]: { value } } } : object;
+	return change(owner, 'Edit ' + field, (now) => ({ ...now, objects: now.objects.map(set) }), id + '/' + field);
 }

@@ -24,6 +24,7 @@ import {
 	removeRecord,
 	withSteps
 } from '@/script/modules/StructuralOverrides';
+import type { BlueprintComponent } from '@/script/modules/BlueprintGraph';
 import type { LevelGraphFocus } from '@/script/modules/LevelGraph';
 import eventHashes from '@/data/eventHashes.json';
 
@@ -77,6 +78,8 @@ export interface BlueprintEbx {
 	instancePartitions?: Record<string, string>;
 	/** Set on a level owner's graph read by LevelGraph.readLevelGraph. */
 	level?: LevelGraphFocus;
+	/** The objects of a level graph that the author added or placed. They are not in the level's data. */
+	authored?: BlueprintComponent[];
 }
 
 const hashNames = eventHashes as Record<string, string>;

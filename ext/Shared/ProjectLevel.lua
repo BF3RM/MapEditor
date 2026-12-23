@@ -795,11 +795,23 @@ local function ApplyEdits(p_Partition, p_Records)
 	end
 end
 
+-- Gives each end of a connection that names a placed object ({ object = id }) the reference that the build made for it.
+local function FindPlacedEnds(p_Element)
+	for _, field in pairs(p_Element.fields) do
+		if type(field.value) == 'table' and field.value.object then
+			field.value = { partition = data.world.partition, instance = data.world.objects[field.value.object] }
+		end
+	end
+end
+
 local function ApplyLevelRecords()
 	for _, records in pairs(edits) do
 		for _, record in ipairs(records) do
 			local container = record.op ~= 'duplicate' and EbxEdits.Find(record.target)
 			if container and container:Is('SubWorldData') then
+				if record.op == 'add' then
+					FindPlacedEnds(record.element)
+				end
 				ApplyRecord(container, record)
 			end
 		end

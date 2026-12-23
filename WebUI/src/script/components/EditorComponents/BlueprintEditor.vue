@@ -31,8 +31,8 @@
 					v-if="memberTypes.length"
 					class="add-component"
 					value=""
-					placeholder="Add component"
-					:options="memberTypes"
+					:placeholder="addLabel"
+					:options="memberTypes.map((value) => ({ value, label: friendlyType(value) }))"
 					@input="createMember"
 				/>
 				<template v-if="selectedMemberId">
@@ -186,6 +186,7 @@ import { signals } from '@/script/modules/Signals';
 import { trackDrag } from '@/script/modules/Drag';
 import { inputPins, keyName } from '@/script/modules/Graph';
 import type { GraphAction, GraphEdit, GraphView, PinRef } from '@/script/modules/Graph';
+import { isStock, newElementKey } from '@/script/modules/StructuralOverrides';
 import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
 import {
 	BlueprintComponent,
@@ -196,6 +197,7 @@ import {
 	connectionError,
 	drawnComponents,
 	fileNameOfPartition,
+	friendlyType,
 	groupOf,
 	idOf,
 	instanceOverrides,
@@ -254,22 +256,28 @@ import {
 	LevelConnection,
 	LevelOwnerState,
 	addLevelConnection,
+	addLevelObject,
+	copyLevelObjects,
 	levelConnections,
+	levelObject,
 	ownerKey,
 	removeLevelConnection,
+	removeLevelObjects,
 	replaceLevelConnection,
+	setLevelObjectField,
 	wireOf
 } from '@/script/modules/LevelConnections';
 import {
+	fieldText,
 	levelFieldProblem,
 	levelFields,
 	levelOverrides,
+	objectOverrides,
 	setLevelField,
 	unfitLevelFields
 } from '@/script/modules/LevelFields';
 import { gameplay } from '@/script/modules/Gameplay';
 import { matcher } from '@/script/modules/Utils';
-import type { AssetFieldValue } from '@/script/modules/BlueprintAssets';
 import type { IAssetRecipe } from '@/script/modules/Signals';
 import type { Blueprint } from '@/script/types/Blueprint';
 
@@ -336,6 +344,7 @@ export default class BlueprintEditor extends Vue {
 	// Closed groups by name and closed components by id. Other holds data that is rarely wired.
 	collapsed: Record<string, boolean> = { Other: true };
 	groupOf = groupOf;
+	friendlyType = friendlyType;
 	// Pins of the referenced blueprints, by partition guid.
 	interfaces: Record<string, ComponentPins> = {};
 	allowedTypes = allowedMemberTypes();
@@ -354,6 +363,7 @@ export default class BlueprintEditor extends Vue {
 	// Counts opened schematics and level re-reads. One that is no longer the latest is dropped.
 	opening = 0;
 	levelLoad = 0;
+	placedObjectsTimer = 0;
 	connections: { disconnect(): void }[] = [];
 
 	mounted() {
@@ -364,7 +374,9 @@ export default class BlueprintEditor extends Vue {
 			signals.spawnedGameObject.connect((result) => {
 				const { guid } = result.gameObjectTransferData;
 				if (this.stack.some((entry) => entry.object && entry.object.guid.equals(guid))) this.reload();
+				this.onPlacedObjects();
 			}),
+			signals.deletedGameObject.connect(() => this.onPlacedObjects()),
 			signals.setEditorConfig.connect(() => {
 				this.allowedTypes = allowedMemberTypes();
 				this.assetTypes = window.editor.config.assetMemberAllowed.slice();
@@ -382,6 +394,7 @@ export default class BlueprintEditor extends Vue {
 	}
 
 	beforeDestroy() {
+		window.clearTimeout(this.placedObjectsTimer);
 		for (const connection of this.connections) {
 			connection.disconnect();
 		}
@@ -390,6 +403,12 @@ export default class BlueprintEditor extends Vue {
 
 	@Watch('target', { immediate: true })
 	async onTarget() {
+		// An edit of an asset places its instances again. Layout and selection stay.
+		if (this.assetName && this.stack.length && this.stack[0].asset === this.assetName) {
+			this.stack[0].object = this.target;
+			return;
+		}
+
 		this.opening++;
 		this.stack = [];
 		this.undone = [];
@@ -705,12 +724,14 @@ export default class BlueprintEditor extends Vue {
 		}
 
 		// Nodes show the effective values.
-		let overrides;
-		if (this.isLevel) overrides = levelOverrides;
-		else if (this.isPlacement) {
-			overrides = (id: string) => instanceOverrides(entry.ebx!, this.overrideRecords(entry.object!), id);
-		}
-		return toGraph(entry.components, this.drawn, this.connectionList, entry.layout, this.interfaces, overrides);
+		return toGraph(
+			entry.components,
+			this.drawn,
+			this.connectionList,
+			entry.layout,
+			this.interfaces,
+			this.overridesOf
+		);
 	}
 
 	get selectedComponent(): BlueprintComponent | null {
@@ -740,22 +761,41 @@ export default class BlueprintEditor extends Vue {
 
 	get selectedOverrides() {
 		const component = this.selectedComponent;
-		if (component && this.isLevel) {
-			return levelOverrides(component.id);
-		}
-		if (!component || !this.editable || !this.isPlacement) {
+		if (!component || (this.isPlacement && !this.editable)) {
 			return {};
 		}
-		return instanceOverrides(this.current!.ebx!, this.overrideRecords(this.current!.object!), component.id);
+		return this.overridesOf(component.id);
+	}
+
+	// The edited values of a component in the shown graph.
+	overridesOf(id: string) {
+		const { ebx, object } = this.current!;
+		if (this.isPlacement) return instanceOverrides(ebx!, this.overrideRecords(object!), id);
+
+		const authored = this.isAsset ? this.recipe && memberOf(this.recipe, id) : this.addedObject(id);
+		if (authored) return objectOverrides(authored.fields);
+		return this.isLevel ? levelOverrides(id) : {};
+	}
+
+	// An object that the author added to the shown level.
+	addedObject(id: string) {
+		return this.isLevel ? levelObject(this.current!.ebx!.level!.owner, id) : undefined;
+	}
+
+	get addLabel(): string {
+		return this.isLevel ? 'Add object' : 'Add component';
 	}
 
 	// An asset member can be any type the server builds for assets. A placement adds runtime components only.
 	get memberTypes(): string[] {
+		if (this.isLevel) return Object.keys(levelConnections.objectTypes);
 		return this.isAsset ? this.assetTypes : this.allowedTypes;
 	}
 
 	get canAddMembers(): boolean {
 		if (!this.editable) return false;
+		// A layer has no wires of its own, so new objects go into the level or subworld that holds them.
+		if (this.isLevel) return this.current!.id === idOf(this.current!.ebx!.level!.owner.partitionGuid);
 		return this.isAsset || (this.isPlacement && this.current!.members!.supported);
 	}
 
@@ -767,6 +807,10 @@ export default class BlueprintEditor extends Vue {
 	get selectedMemberId(): string {
 		if (this.isAsset) {
 			return this.selectedAssetMember ? this.selectedAssetMember.key : '';
+		}
+		if (this.isLevel) {
+			const id = this.selectedComponent ? this.selectedComponent.id : '';
+			return this.addedObject(id) ? id : '';
 		}
 		return this.selectedMember ? this.selectedMember.instanceGuid : '';
 	}
@@ -834,7 +878,7 @@ export default class BlueprintEditor extends Vue {
 		if (entry.asset) return 'Asset recipe ' + entry.asset;
 		if (entry.ebx!.level) {
 			const state = this.levelState;
-			let where = 'runs in game after a build';
+			let where = 'run in Test Build and in the built mod';
 			if (state && state.local) where = 'not saved, browser only';
 			else if (state && state.pending.length) where = 'saving';
 			return 'Wires of ' + entry.ebx!.level.ownerName + ' / ' + where;
@@ -885,6 +929,10 @@ export default class BlueprintEditor extends Vue {
 		this.problem = this.editProblem('duplicate', nodes);
 		if (this.problem) return;
 
+		if (this.isLevel) {
+			await this.duplicateLevelObjects([...new Set(nodes.map(componentOf))]);
+			return;
+		}
 		const id = componentOf(nodes[0]);
 		if (this.isAsset) {
 			this.selectComponent(duplicateAssetMember(this.recipe!, memberOf(this.recipe!, id)!));
@@ -896,6 +944,40 @@ export default class BlueprintEditor extends Vue {
 		} catch (e) {
 			this.problem = errorText(e);
 		}
+	}
+
+	// Copies added and placed objects with the wires between them. The copy of a placed object is selected in the level.
+	async duplicateLevelObjects(ids: string[]) {
+		const entry = this.current!;
+		const { editorCore } = window.editor;
+		const placed = ids.filter((id) => !this.addedObject(id));
+		const spawns = editorCore.CopyObjects(placed.map((id) => window.editor.getGameObjectByGuidStr(id)!));
+
+		const copies: Record<string, string> = {};
+		placed.forEach((id, i) => (copies[id] = spawns[i].gameObjectTransferData.guid.toString()));
+		ids.filter((id) => !copies[id]).forEach((id) => (copies[id] = newElementKey()));
+
+		for (const { id, x, y } of this.graph.nodes) {
+			if (copies[id]) this.$set(entry.layout.positions, copies[id].toLowerCase(), { x: x + 40, y: y + 40 });
+		}
+		this.saveLayout(entry);
+
+		const name = ids.length === 1 ? 'Copy object' : `Copy ${ids.length} objects`;
+		const step = copyLevelObjects(entry.ebx!.level!.owner, name, copies);
+		if (spawns.length) {
+			window.editor.DeselectAll();
+			editorCore.PasteObjects(spawns, name, [step]);
+		} else {
+			window.editor.execute(step);
+		}
+
+		try {
+			await step.reply;
+		} catch {
+			return;
+		}
+		await this.loadLevel(entry);
+		if (entry === this.current) this.select(Object.values(copies).map(idOf));
 	}
 
 	// Removes components in one history step. An object that only waits in the graph for a wire leaves the graph.
@@ -921,6 +1003,10 @@ export default class BlueprintEditor extends Vue {
 			);
 			return;
 		}
+		if (this.isLevel) {
+			removeLevelObjects(entry.ebx!.level!.owner, owned);
+			return;
+		}
 		try {
 			const members = owned.map((id) => this.member(id)!);
 			const wires = this.connectionList.filter((c) =>
@@ -934,7 +1020,13 @@ export default class BlueprintEditor extends Vue {
 
 	// A component that this graph can remove from the object.
 	isComponent(id: string): boolean {
+		if (this.isLevel) return !!this.addedObject(id);
 		return this.isAsset ? !!this.recipe && !!memberOf(this.recipe, id) : !!this.member(id);
+	}
+
+	// An object of the shown level that the author added or placed.
+	isAuthored(id: string): boolean {
+		return this.current!.ebx!.authored!.some((component) => component.id === id && !component.outside);
 	}
 
 	// An object that is drawn only because it was dragged in or selected.
@@ -951,7 +1043,12 @@ export default class BlueprintEditor extends Vue {
 
 		const ids = [...new Set(nodes.map(componentOf))];
 		if (kind === 'delete' && ids.every((id) => this.isComponent(id) || this.isWaiting(id))) return '';
-		if (this.isLevel) return 'Level graphs cannot add or remove objects';
+		if (this.isLevel && kind === 'duplicate' && ids.every((id) => this.isAuthored(id))) return '';
+		if (this.isLevel) {
+			return kind === 'delete'
+				? 'Only objects that you added in this graph can be removed here'
+				: 'Only objects that you added or placed can be copied';
+		}
 		if (kind === 'delete') return 'Only the components of this object can be removed';
 
 		if (ids.length > 1) return 'Select a single component';
@@ -966,13 +1063,24 @@ export default class BlueprintEditor extends Vue {
 		const entry = this.current;
 		if (!entry || !this.canAddMembers || !this.memberTypes.includes(type)) return;
 		this.problem = '';
+		this.keepPositions();
 		try {
-			const id = this.isAsset
-				? addAssetMember(this.recipe!, { typeName: type })
-				: await addMember(this.current!.object!, type);
+			let id: string;
+			if (this.isAsset) {
+				id = addAssetMember(this.recipe!, { typeName: type });
+			} else if (this.isLevel) {
+				id = await addLevelObject(entry.ebx!.level!.owner, type);
+				await this.loadLevel(entry);
+			} else {
+				id = await addMember(entry.object!, type);
+			}
 			if (entry !== this.current) return;
-			if (position) this.$set(entry.layout.positions, id, { x: position.x, y: position.y });
-			this.selectComponent(id);
+			if (!position) {
+				this.selectComponent(id);
+				return;
+			}
+			this.$set(entry.layout.positions, id, { x: position.x, y: position.y });
+			this.select([id]);
 		} catch (e) {
 			this.problem = errorText(e);
 		}
@@ -992,23 +1100,6 @@ export default class BlueprintEditor extends Vue {
 			}
 		});
 		this.selectComponent(id);
-	}
-
-	setAssetValue(field: string, type: string, value: AssetFieldValue['value']) {
-		const member = this.selectedAssetMember;
-		if (!this.editable || !this.recipe || !member) {
-			return;
-		}
-
-		setAssetField(this.recipe, member, field, { type, value });
-		this.problem = '';
-	}
-
-	clearAssetField(field: string) {
-		const member = this.selectedAssetMember;
-		if (this.editable && this.recipe && member) {
-			setAssetField(this.recipe, member, field, null);
-		}
 	}
 
 	push(ebx: BlueprintEbx, list: BlueprintComponent[], object: GameObject | null, members: BlueprintMembers | null) {
@@ -1096,7 +1187,7 @@ export default class BlueprintEditor extends Vue {
 		try {
 			const place = (await levelPlaceOf(object)) || (await placesAbove(object)).pop();
 			if (opening !== this.opening) return;
-			// An object added in the editor is in no schematic, so its own blueprint opens.
+			// An asset is in no schematic, so its own blueprint opens.
 			if (place) await this.showPlace(place);
 			else await this.pushObject(object);
 		} catch (e: any) {
@@ -1153,6 +1244,25 @@ export default class BlueprintEditor extends Vue {
 		}
 	}
 
+	// Added and removed by this editor, another one, undo or redo.
+	get addedIds(): string {
+		return this.levelState ? this.levelState.objects.map((object) => object.guid).join() : '';
+	}
+
+	@Watch('addedIds')
+	onAddedIds() {
+		if (this.isLevel) this.loadLevel(this.current!);
+	}
+
+	// A project load places many objects one after the other.
+	onPlacedObjects() {
+		if (!this.isLevel) return;
+		window.clearTimeout(this.placedObjectsTimer);
+		this.placedObjectsTimer = window.setTimeout(() => {
+			if (this.isLevel) this.loadLevel(this.current!);
+		}, 100);
+	}
+
 	// Re-reads a level graph in place, so navigation, layout and view stay. Only the latest read applies.
 	async loadLevel(entry: Entry) {
 		const load = ++this.levelLoad;
@@ -1184,6 +1294,9 @@ export default class BlueprintEditor extends Vue {
 	// The object in the level that a component of the shown schematic places.
 	placedObject(component: BlueprintComponent): GameObject | null {
 		if (component.outside) return null;
+
+		const authored = window.editor.getGameObjectByGuidStr(component.id);
+		if (authored) return authored;
 
 		const entry = this.current!;
 		let placed: any[] = [];
@@ -1221,7 +1334,8 @@ export default class BlueprintEditor extends Vue {
 				const layer = window.editor.gameObjects
 					.values()
 					.find((object) => idOf(object.blueprintCtrRef.partitionGuid) === component.partitionGuid);
-				await this.pushLevel(component.partitionGuid, ownerGuid, layer || null, component.id);
+				// A placed object is in the graph of the level.
+				await this.pushLevel(component.partitionGuid || ownerGuid, ownerGuid, layer || null, component.id);
 				return;
 			}
 
@@ -1484,7 +1598,12 @@ export default class BlueprintEditor extends Vue {
 		if (pin) return this.connectActions(pin);
 
 		const actions: GraphAction[] = this.canAddMembers
-			? this.memberTypes.map((name) => ({ key: 'add\n' + name, label: name, category: 'Add component' }))
+			? this.memberTypes.map((name) => ({
+					key: 'add\n' + name,
+					label: friendlyType(name),
+					category: this.addLabel,
+					keywords: name
+			  }))
 			: [];
 		for (const component of this.undrawn) {
 			actions.push({
@@ -1497,7 +1616,8 @@ export default class BlueprintEditor extends Vue {
 		if (actions.length) return actions;
 
 		let reason = this.readOnlyReason || 'No component types enabled by the server';
-		if (this.isLevel) reason = 'Level graphs cannot add or remove objects';
+		if (this.isLevel && !this.canAddMembers)
+			reason = 'Add objects in the graph of ' + this.current!.ebx!.level!.ownerName;
 		else if (this.isPlacement && this.current!.members!.reason) reason = this.current!.members!.reason;
 		return [{ key: 'component', label: 'Add component', category: 'Blueprint', disabled: reason }];
 	}
@@ -1755,6 +1875,17 @@ export default class BlueprintEditor extends Vue {
 		}
 
 		this.problem = '';
+		if (this.isAsset) {
+			const type = component.instance!.fields[String(draft.path[0])].type;
+			const leaf = isStock(draft) ? null : { type, value: draft.value };
+			setAssetField(this.recipe!, this.selectedAssetMember!, fieldText(draft.path), leaf);
+			return;
+		}
+		if (this.addedObject(component.id)) {
+			setLevelObjectField(this.current!.ebx!.level!.owner, component.id, fieldText(draft.path), draft.value);
+			return;
+		}
+
 		const sent = this.isLevel
 			? setLevelField(component, draft)
 			: setInstanceField(this.current!.object!, component.id, draft);

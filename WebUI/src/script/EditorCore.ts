@@ -19,6 +19,7 @@ import { InputControls } from '@/script/modules/InputControls';
 import { Dictionary } from 'typescript-collections';
 import SpawnGameObjectCommand from '@/script/commands/SpawnGameObjectCommand';
 import BulkCommand from '@/script/commands/BulkCommand';
+import Command from '@/script/libs/three/Command';
 import InstanceManager from '@/script/modules/InstanceManager';
 
 export class EditorCore {
@@ -204,18 +205,23 @@ export class EditorCore {
 		return spawnGameObjectCommand;
 	}
 
-	public CopySelectedObjects(copyToLinearTransform?: LinearTransform): SpawnGameObjectCommand[] {
+	public CopySelectedObjects(): SpawnGameObjectCommand[] {
+		return this.CopyObjects(editor.selectionGroup.selectedGameObjects);
+	}
+
+	public CopyObjects(gameObjects: GameObject[]): SpawnGameObjectCommand[] {
 		const commands: SpawnGameObjectCommand[] = [];
+		const copied = new Set(gameObjects);
 		// A copy is a use of the prefab only when all members of the use are copied.
 		const partialUses = new Set<string>();
 		editor.gameObjects.values().forEach((gameObject: GameObject) => {
-			if (gameObject.prefab && !gameObject.selected) {
+			if (gameObject.prefab && !copied.has(gameObject)) {
 				partialUses.add(gameObject.prefab.instanceId);
 			}
 		});
 
-		editor.selectionGroup.selectedGameObjects.forEach((childGameObject: GameObject) => {
-			const gameObjectTransferData = childGameObject.getSpawnData().copy(copyToLinearTransform);
+		gameObjects.forEach((childGameObject: GameObject) => {
+			const gameObjectTransferData = childGameObject.getSpawnData().copy();
 			if (childGameObject.prefab && !partialUses.has(childGameObject.prefab.instanceId)) {
 				gameObjectTransferData.prefab = childGameObject.prefab;
 			}
@@ -246,7 +252,8 @@ export class EditorCore {
 		return copy.length === 1 ? 'Copy ' + getFilename(first.name) : `Copy ${copy.length} objects`;
 	}
 
-	public PasteObjects(copy: SpawnGameObjectCommand[], name = this.copyName(copy)) {
+	/** Spawns the copy and runs the other commands in the same history step. */
+	public PasteObjects(copy: SpawnGameObjectCommand[], name = this.copyName(copy), others: Command[] = []) {
 		const scope = this;
 		// Nothing copied (or the copy produced no commands) -> paste is a no-op. Bail before
 		// building an empty BulkCommand, whose constructor would dereference commands[0].
@@ -261,7 +268,7 @@ export class EditorCore {
 				}
 				scope.setPendingSelection(gameObjectTransferData.guid);
 			});
-			editor.execute(new BulkCommand(copy, name));
+			editor.execute(new BulkCommand([...copy, ...others], name));
 		}
 	}
 

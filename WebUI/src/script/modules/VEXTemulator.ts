@@ -80,7 +80,10 @@ export class VEXTemulator {
 			});
 		}
 		// Editor-authored assets live in the server's AssetManager, which a browser cannot reach.
-		this.messages.ListAssetsMessage = () => ({ type: 'SetAssets', payload: { recipes: [], removed: [] } });
+		this.messages.ListAssetsMessage = () => ({
+			type: 'SetAssets',
+			payload: { recipes: [], removed: [], types: {} }
+		});
 		for (const name of [
 			'CreateAssetMessage',
 			'EditAssetMessage',

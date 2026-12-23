@@ -59,6 +59,26 @@ The outliner shows the objects of the loaded mode under **Vanilla**, in the fold
 - `stage_1_station_A` and `stage_1_station_B` place the crates of a Rush stage and the attack zone around them. A copy of a station does nothing, and a deleted station leaves its crate.
 - A deleted object of the level is not in the outliner after the project loads again. Undo brings it back only before that.
 
+## Logic between objects
+
+Placed objects can switch each other on and off, with a delay if needed. Example: a target that falls when it is hit and stands up again after 3 seconds.
+
+1. Find `PopperTarget_Figure` under **Installed** in the Content Browser, select it and click **Place**.
+2. Select the target in the level and use **Assets > Group selection under new root**. Type a name, for example `popup target`, click **Group** and then **Close**. The target is now an asset that can hold its own logic.
+3. Click **Open Blueprint** in Details. The graph shows the target as a node.
+4. Right-click empty space in the graph, search for `Delay` and click it. Set **Delay** to 3 in Details.
+5. Drag a wire from **Finished** of the target to **In** of the Delay, and one from **Out** of the Delay to **Activate** of the target.
+6. The target lies on the ground when the level starts. Add a second Delay, set it to 1, tick **Auto Start** and drag a wire from its **Out** to **Activate** of the target.
+7. Click **Test Build** and shoot the target.
+
+Logic does not run while you edit. It runs in Test Build and in the built mod.
+
+To make more targets, go back to the tab **Level**, select the target and use **Edit > Duplicate**, or place the asset again. Each one falls and stands up by itself. A change in the graph of the asset reaches all of them. To give one target another delay, select it in the level, type `delay` in **Filter properties** of Details and change the value. It keeps this value when the asset changes.
+
+To join objects of the level without an asset, click **Open Blueprint** for one of them and then the name of the level, `EditorMap`, in the path above the graph. The graph of the level has every placed object. Ctrl+D copies the selected nodes with the wires between them. **Edit > Duplicate** copies only the object, without these wires.
+
+The server and each player run the logic on their own. A player who joins while a target lies on the ground can see it in the wrong position until the next hit.
+
 ## How it works
 
 `ext/Server/MapProject.lua` owns the map of the current project.

@@ -24,7 +24,6 @@
 			<div v-if="scope" class="subtitle" :title="editor.ownerHint()">{{ scope }}</div>
 			<div v-if="selectedCount > 1" class="subtitle">{{ selectedCount }} selected, showing the last</div>
 		</div>
-		<div v-if="error" class="muted">{{ error }}</div>
 
 		<template v-if="wire">
 			<div v-if="wires.length > 1" class="pin-row">
@@ -93,40 +92,7 @@
 				Added to this placement. Connect its pins, or use Remove to discard it.
 			</div>
 
-			<div v-if="assetMember" class="section">
-				<div class="section-head" @click="toggle('Fields')">
-					<span class="caret" :class="{ open: isOpen('Fields') }"></span>
-					Fields
-				</div>
-				<div v-if="isOpen('Fields')" class="section-body" :class="{ readonly: !editor.fieldsEditable }">
-					<div v-for="(leaf, field) in assetMember.fields || {}" :key="field" class="pin-row">
-						<div class="field-name" :title="memberHelp(field) || leaf.type">
-							<span class="cut-name" :class="{ explained: memberHelp(field) }">{{ field }}</span>
-						</div>
-						<ColorPicker
-							v-if="colorChannels(field, leaf.type, leaf.value)"
-							:value="colorChannels(field, leaf.type, leaf.value)"
-							:disabled="!editor.fieldsEditable"
-							@change="setAssetValue(field, leaf.type, $event.join(' '))"
-						/>
-						<input
-							:value="formatFieldValue(leaf.value)"
-							@keydown.enter="$event.target.blur()"
-							@change="setAssetValue(field, leaf.type, $event.target.value)"
-						/>
-						<span class="action" @click="editor.clearAssetField(field)">Clear</span>
-					</div>
-					<div class="pin-row">
-						<Search v-model="fieldName" placeholder="Field name" />
-						<SelectMenu v-model="fieldType" :options="fieldTypes" />
-					</div>
-					<div class="pin-row">
-						<Search v-model="fieldValue" placeholder="Value" @keydown.enter.native="addAssetField" />
-						<span class="action" :class="{ disabled: !fieldName.trim() }" @click="addAssetField">Set</span>
-					</div>
-				</div>
-			</div>
-			<template v-else-if="component.instance">
+			<template v-if="component.instance">
 				<div class="filter">
 					<Search v-model="filter" placeholder="Search details" @keydown.esc.native="filter = ''" />
 				</div>
@@ -164,7 +130,9 @@
 					</div>
 				</div>
 			</template>
-			<div v-else-if="!editor.isAsset && !editor.selectedMember" class="muted">Instance not loaded</div>
+			<div v-else-if="!editor.isAsset && !editor.selectedMember && !editor.fieldProblem" class="muted">
+				Instance not loaded
+			</div>
 
 			<div v-if="editor.isAsset && editor.isRoot && editor.editable" class="section">
 				<div class="section-head" @click="toggle('Child blueprints')">
@@ -246,16 +214,14 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
-import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import Search from '@/script/components/widgets/Search.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import GuidControl from '@/script/components/controls/GuidControl.vue';
 import Property from './Inspector/EBXComponents/Property.vue';
-import { colorChannels } from './Inspector/filters';
+import { assetPartition } from '@/script/modules/BlueprintAssets';
 import { groupOf, isSelfLink, kindNames } from '@/script/modules/BlueprintGraph';
 import { keyName, pinColor } from '@/script/modules/Graph';
-import { propertyHelp } from '@/script/modules/PropertyHelp';
-import Field, { normalizeFieldName } from '@/script/types/ebx/Field';
+import Field from '@/script/types/ebx/Field';
 import { Guid } from '@/script/types/Guid';
 import type { BlueprintConnection, ConnectionKind } from '@/script/modules/BlueprintConnections';
 import type { Blueprint } from '@/script/types/Blueprint';
@@ -323,8 +289,6 @@ function matchesField(field: Field<any>, text: string): boolean {
 	return Object.values(field.value).some((child) => child instanceof Field && matchesField(child, text));
 }
 
-const fieldTypes = ['Float32', 'Int32', 'UInt32', 'Boolean', 'CString', 'Vec3', 'Vec4'];
-
 // EventConnectionTargetType, in Frostbite's value order.
 const routes: Record<number, { label: string; hint: string }> = {
 	0: { label: 'Invalid', hint: 'Neither realm delivers this event.' },
@@ -335,29 +299,8 @@ const routes: Record<number, { label: string; hint: string }> = {
 	5: { label: 'Networked client and server', hint: 'The server fires it and also sends it to clients.' }
 };
 
-function parseFieldValue(type: string, text: string): any {
-	if (type === 'CString') {
-		return text;
-	}
-	if (type === 'Boolean') {
-		return text.trim() === 'true' || text.trim() === '1';
-	}
-
-	const numbers = text.trim().split(/[ ,]+/).map(Number);
-	if (numbers.some(isNaN)) {
-		throw new Error('Enter numbers for a ' + type);
-	}
-	if (type === 'Vec3') {
-		return { x: numbers[0] || 0, y: numbers[1] || 0, z: numbers[2] || 0 };
-	}
-	if (type === 'Vec4') {
-		return { x: numbers[0] || 0, y: numbers[1] || 0, z: numbers[2] || 0, w: numbers[3] || 0 };
-	}
-	return numbers[0];
-}
-
 @Component({
-	components: { ColorPicker, GuidControl, Property, Search, SelectMenu },
+	components: { GuidControl, Property, Search, SelectMenu },
 	provide() {
 		const details = this as BlueprintDetails;
 		return {
@@ -366,7 +309,7 @@ function parseFieldValue(type: string, text: string): any {
 					return !details.editor.fieldsEditable;
 				},
 				get ownOnly() {
-					return details.editor.isLevel;
+					return !details.editor.isPlacement;
 				}
 			}
 		};
@@ -375,7 +318,6 @@ function parseFieldValue(type: string, text: string): any {
 export default class BlueprintDetails extends Vue {
 	@Prop({ required: true }) editor!: BlueprintEditor;
 
-	colorChannels = colorChannels;
 	groupOf = groupOf;
 	pinColor = pinColor;
 	filter = '';
@@ -389,32 +331,24 @@ export default class BlueprintDetails extends Vue {
 		{ value: 'property', label: 'Property' },
 		{ value: 'link', label: 'Link' }
 	];
-	fieldTypes = fieldTypes;
 	routeOptions = [1, 2, 3, 4, 5].map((value) => ({ value, label: routes[value].label }));
 
 	childName = '';
-	fieldName = '';
-	fieldType = 'Float32';
-	fieldValue = '';
 	pinDirection: 'in' | 'out' = 'in';
 	pinKind: ConnectionKind = 'event';
 	pinName = '';
-	error = '';
 
 	// A different component or wire starts with an empty form.
 	@Watch('component')
 	@Watch('wire')
 	onSelection() {
-		this.fieldName = '';
-		this.fieldValue = '';
 		this.pinName = '';
 		this.addingPin = false;
-		this.error = '';
 	}
 
-	// Level entities keep their transforms and what the game's own tools wrote.
+	// Entities of a level or an asset keep their transforms and what the game's own tools wrote.
 	isFixed(field: Field<any>) {
-		return this.editor.isLevel && (field.type === 'LinearTransform' || advancedFields.has(field.name));
+		return !this.editor.isPlacement && (field.type === 'LinearTransform' || advancedFields.has(field.name));
 	}
 
 	get wires(): BlueprintConnection[] {
@@ -429,14 +363,6 @@ export default class BlueprintDetails extends Vue {
 		return this.editor.selectedComponent;
 	}
 
-	memberHelp(field: string) {
-		return propertyHelp(normalizeFieldName(field), this.component!.typeName);
-	}
-
-	get assetMember() {
-		return this.editor.selectedAssetMember;
-	}
-
 	get title() {
 		if (this.wire) return kindNames[this.wire.kind] + ' connection';
 		return this.component ? this.component.name : 'Details';
@@ -446,7 +372,7 @@ export default class BlueprintDetails extends Vue {
 	get scope(): string {
 		if (!this.editor.editable) return this.editor.current ? 'Read-only: ' + this.editor.readOnlyReason : '';
 		if (this.wire || !this.editor.isLevel) return this.editor.ownerLabel;
-		return this.editor.fieldProblem || 'Values run in game after a build';
+		return this.editor.fieldProblem || 'Values are used in Test Build and in the built mod';
 	}
 
 	get selectedCount(): number {
@@ -455,6 +381,7 @@ export default class BlueprintDetails extends Vue {
 
 	// The one that holds the component. An object of another layer is not in the partition of the graph.
 	get partition() {
+		if (this.editor.isAsset) return assetPartition(this.editor.recipe!);
 		return (
 			window.editor.fbdMan.getPartition(new Guid(this.component!.partitionGuid)) ||
 			this.editor.current!.ebx!.partition
@@ -615,32 +542,6 @@ export default class BlueprintDetails extends Vue {
 		this.$nextTick(() => this.editor.graphEditor()?.focus());
 	}
 
-	formatFieldValue(value: any): string {
-		if (value && typeof value === 'object') {
-			return [value.x, value.y, value.z, value.w].filter((n) => n !== undefined).join(' ');
-		}
-		return String(value);
-	}
-
-	setAssetValue(field: string, type: string, text: string) {
-		try {
-			this.editor.setAssetValue(field, type, parseFieldValue(type, text));
-			this.error = '';
-		} catch (e: any) {
-			this.error = e && e.message ? e.message : String(e);
-		}
-	}
-
-	addAssetField() {
-		const field = this.fieldName.trim();
-		if (!field) {
-			return;
-		}
-		this.setAssetValue(field, this.fieldType, this.fieldValue);
-		this.fieldName = '';
-		this.fieldValue = '';
-	}
-
 	addChild(blueprint: Blueprint) {
 		this.editor.addChild(blueprint);
 		this.childName = '';
@@ -673,9 +574,6 @@ export default class BlueprintDetails extends Vue {
 }
 .blueprint-details:focus {
 	outline: none;
-}
-.readonly {
-	pointer-events: none;
 }
 .head {
 	padding: 8px;

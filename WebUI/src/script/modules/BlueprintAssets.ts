@@ -10,6 +10,8 @@ import EditAssetCommand from '@/script/commands/EditAssetCommand';
 import { ListAssetsMessage } from '@/script/messages/MessagesIndex';
 import { IAssetConnection, IAssetMember, IAssetRecipe, signals } from '@/script/modules/Signals';
 import { GameObject } from '@/script/types/GameObject';
+import Instance from '@/script/types/ebx/Instance';
+import Partition from '@/script/types/ebx/Partition';
 import { Guid } from '@/script/types/Guid';
 import { BlueprintComponent, friendlyType, numberSiblings, partitionFileName } from '@/script/modules/BlueprintGraph';
 import {
@@ -22,7 +24,10 @@ import {
 
 const assetPrefix = 'MapEditor/Assets/';
 
-export const store = Vue.observable({ recipes: {} as Record<string, IAssetRecipe> });
+export const store = Vue.observable({
+	recipes: {} as Record<string, IAssetRecipe>,
+	types: {} as Record<string, EBX.JSON.Instance>
+});
 let requested = false;
 
 signals.setAssets.connect((payload) => {
@@ -32,7 +37,9 @@ signals.setAssets.connect((payload) => {
 	}
 	for (const recipe of payload.recipes || []) {
 		next[recipe.name] = recipe;
+		window.editor.fbdMan.forgetPartition(assetPrefix + recipe.name);
 	}
+	store.types = { ...store.types, ...payload.types };
 	store.recipes = next;
 });
 
@@ -74,13 +81,19 @@ export function effectiveOf(recipe: IAssetRecipe): { members: IAssetMember[]; co
 }
 
 function memberName(member: IAssetMember) {
-	if (member.label) return member.label;
+	if (member.label) return partitionFileName(member.label);
 	if (member.blueprint && member.blueprint.asset) return member.blueprint.asset;
 	if (member.blueprint && member.blueprint.name) return partitionFileName(member.blueprint.name);
 	return friendlyType(member.typeName);
 }
 
+/** An asset has no partition, so its components belong to an empty one. */
+export function assetPartition(recipe: IAssetRecipe) {
+	return new Partition(assetPrefix + recipe.name, new Guid(recipe.guid));
+}
+
 export function assetComponents(recipe: IAssetRecipe): BlueprintComponent[] {
+	const partition = assetPartition(recipe);
 	const list: BlueprintComponent[] = [
 		{
 			id: rootIdOf(recipe.name),
@@ -94,12 +107,13 @@ export function assetComponents(recipe: IAssetRecipe): BlueprintComponent[] {
 
 	for (const member of effectiveOf(recipe).members) {
 		const partitionGuid = member.blueprint && member.blueprint.partitionGuid;
+		const type = store.types[member.typeName];
 		list.push({
 			id: String(member.key).toLowerCase(),
 			name: memberName(member),
 			typeName: member.typeName,
 			partitionGuid: '',
-			instance: null,
+			instance: type ? Instance.fromJSON(partition, { ...type, $guid: member.key }) : null,
 			nested: partitionGuid ? partitionGuid.toLowerCase() : null,
 			drawnUnwired: true
 		});

@@ -1,6 +1,7 @@
 ---@class LevelConnections
----Project edits of the connection arrays of LevelData and SubWorldData. A layer (WorldPartData) uses its parent's
----entity bus, so its wires live in the parent and their ends in the parent or the world parts it places.
+---Project edits of the connection arrays of LevelData and SubWorldData, and the objects added to them. A layer
+---(WorldPartData) uses its parent's entity bus, so its wires live in the parent and their ends in the parent or the world
+---parts it places.
 ---
 ---The server checks each edit against the owner's current state. An edit replies with the owner's edits before and
 ---after it, and the WebUI History undoes and redoes it by setting them back (setLevelConnection) with the edits the
@@ -14,6 +15,10 @@
 ---An edit is { kind, index, before?, after? }. index is the 1-based slot in the original array, or 0 for an
 ---addition. before is the original wire. Edits keep the order they were first made in, and a slot set back to its
 ---original wire drops its edit.
+---
+---An added object is an EbxEdits element { type, guid, fields } for the owner's objects array. A wire can end at one, or
+---at an object that the author placed in the level. Such an end has an empty partitionGuid, and its instanceGuid is the
+---id of the placed object. ProjectLevel puts the reference that the build made for that object in its place.
 LevelConnections = class 'LevelConnections'
 
 local EbxEdits = require '__shared/EbxEdits'
@@ -23,6 +28,12 @@ local m_Logger = Logger('LevelConnections', false)
 local ZERO_GUID = '00000000-0000-0000-0000-000000000000'
 local INT32_MIN = -2147483648
 local INT32_MAX = 2147483647
+
+-- Logic without a place in the world. Each type was seen working in a built level.
+local OBJECT_TYPES = {
+	'BoolEntityData', 'CompareBoolEntityData', 'DelayEntityData', 'EventAndGateEntityData', 'EventGateEntityData',
+	'EventSplitterEntityData'
+}
 
 local m_Arrays = {
 	event = { field = 'eventConnections', type = 'EventConnection' },
@@ -38,7 +49,7 @@ function LevelConnections:__init()
 end
 
 function LevelConnections:RegisterVars()
-	-- Owner key -> { partitionGuid, instanceGuid, edits }
+	-- Owner key -> { partitionGuid, instanceGuid, edits, objects }
 	self.m_Owners = {}
 	-- Owner keys in the order they were first edited, which is the project record order.
 	self.m_Order = {}
@@ -207,9 +218,52 @@ function LevelConnections:Originals(p_PartitionGuid, p_InstanceGuid)
 	return s_Originals
 end
 
----Check a wire from a request against the loaded level and return it with lower case guids and real partitions.
+---Check one end of a wire and return it with lower case guids and its real partition.
+---@return table|nil end, string|nil error
+local function m_CheckEnd(p_Side, p_End, p_Originals, p_Objects)
+	local s_Id = m_Int32(p_End.id)
+	local s_Guid = m_Lower(p_End.instanceGuid)
+
+	if s_Id == nil then
+		return nil, 'the ' .. p_Side .. ' id must be a 32-bit integer'
+	elseif EbxEdits.ToGuid(s_Guid) == nil then
+		return nil, 'the ' .. p_Side .. ' has no instance guid'
+	end
+
+	-- Placed and added objects are not in the loaded level data.
+	local s_IsAuthored = p_End.partitionGuid == ''
+
+	for _, l_Object in ipairs(p_Objects) do
+		s_IsAuthored = s_IsAuthored or m_Lower(l_Object.guid) == s_Guid
+	end
+
+	if s_IsAuthored then
+		return { partitionGuid = m_Lower(p_End.partitionGuid), instanceGuid = s_Guid, id = s_Id }
+	end
+
+	local s_Container = EbxEdits.Find({ partition = p_End.partitionGuid, instance = p_End.instanceGuid })
+
+	if s_Container == nil then
+		return nil, 'the ' .. p_Side .. ' ' .. s_Guid .. ' is not loaded in this level'
+	end
+
+	local s_Partition = m_Lower(s_Container.partitionGuid)
+	local s_Given = m_Lower(p_End.partitionGuid)
+
+	if s_Given ~= nil and s_Given ~= ZERO_GUID and s_Given ~= s_Partition then
+		return nil, 'the ' .. p_Side .. ' ' .. s_Guid .. ' is not in partition ' .. s_Given
+	end
+
+	if not p_Originals.partitions[s_Partition] then
+		return nil, 'the ' .. p_Side .. ' ' .. s_Guid .. ' is outside this owner and the world parts it places'
+	end
+
+	return { partitionGuid = s_Partition, instanceGuid = m_Lower(s_Container.instanceGuid), id = s_Id }
+end
+
+---Check a wire from a request against the loaded level and the added objects.
 ---@return table|nil wire, string|nil error
-local function m_CheckWire(p_Kind, p_Wire, p_Originals)
+local function m_CheckWire(p_Kind, p_Wire, p_Originals, p_Objects)
 	if type(p_Wire) ~= 'table' or type(p_Wire.source) ~= 'table' or type(p_Wire.target) ~= 'table' then
 		return nil, 'a wire needs a source and a target'
 	end
@@ -217,33 +271,13 @@ local function m_CheckWire(p_Kind, p_Wire, p_Originals)
 	local s_Wire = {}
 
 	for _, l_Side in ipairs({ 'source', 'target' }) do
-		local s_End = p_Wire[l_Side]
-		local s_Id = m_Int32(s_End.id)
+		local s_End, s_Error = m_CheckEnd(l_Side, p_Wire[l_Side], p_Originals, p_Objects)
 
-		if s_Id == nil then
-			return nil, 'the ' .. l_Side .. ' id must be a 32-bit integer'
+		if s_End == nil then
+			return nil, s_Error
 		end
 
-		local s_Container = EbxEdits.ToGuid(s_End.instanceGuid) ~= nil and
-			EbxEdits.Find({ partition = s_End.partitionGuid, instance = s_End.instanceGuid }) or nil
-
-		if s_Container == nil then
-			return nil, 'the ' .. l_Side .. ' ' .. tostring(s_End.instanceGuid) .. ' is not loaded in this level'
-		end
-
-		local s_Partition = m_Lower(s_Container.partitionGuid)
-		local s_Given = m_Lower(s_End.partitionGuid)
-
-		if s_Given ~= nil and s_Given ~= ZERO_GUID and s_Given ~= s_Partition then
-			return nil, 'the ' .. l_Side .. ' ' .. tostring(s_End.instanceGuid) .. ' is not in partition ' .. s_Given
-		end
-
-		if not p_Originals.partitions[s_Partition] then
-			return nil, 'the ' .. l_Side .. ' ' .. tostring(s_End.instanceGuid) ..
-				' is outside this owner and the world parts it places'
-		end
-
-		s_Wire[l_Side] = { partitionGuid = s_Partition, instanceGuid = m_Lower(s_Container.instanceGuid), id = s_Id }
+		s_Wire[l_Side] = s_End
 	end
 
 	if p_Kind == 'event' then
@@ -273,6 +307,21 @@ local function m_CopyEdits(p_Edits)
 	end
 
 	return s_Copy
+end
+
+---Why an object cannot be added to a level, or nil.
+local function m_ObjectProblem(p_Object)
+	if type(p_Object) ~= 'table' or EbxEdits.ToGuid(p_Object.guid) == nil or type(p_Object.fields) ~= 'table' then
+		return 'an added object needs a guid and fields'
+	end
+
+	for _, l_Type in ipairs(OBJECT_TYPES) do
+		if l_Type == p_Object.type then
+			return nil
+		end
+	end
+
+	return 'a ' .. tostring(p_Object.type) .. ' cannot be added to a level'
 end
 
 ---Position in p_Edits of the n-th addition, or nil.
@@ -321,7 +370,7 @@ end
 
 ---The edits of an owner after one request edit, relative to its current state.
 ---@return table|nil edits, string|nil error
-local function m_ApplyEdit(p_Edits, p_Originals, p_Edit, p_InsertAt)
+local function m_ApplyEdit(p_Current, p_Originals, p_Edit, p_InsertAt)
 	if type(p_Edit) ~= 'table' or m_Arrays[p_Edit.kind] == nil then
 		return nil, "unknown connection kind '" .. tostring(type(p_Edit) == 'table' and p_Edit.kind) .. "'"
 	end
@@ -332,7 +381,7 @@ local function m_ApplyEdit(p_Edits, p_Originals, p_Edit, p_InsertAt)
 		return nil, 'the edit needs an integer index'
 	end
 
-	local s_Edits = m_CopyEdits(p_Edits)
+	local s_Edits = m_CopyEdits(p_Current.edits)
 	local s_Original = s_Index > 0 and p_Originals[p_Edit.kind][s_Index] or nil
 
 	if s_Index > 0 and s_Original == nil then
@@ -344,7 +393,7 @@ local function m_ApplyEdit(p_Edits, p_Originals, p_Edit, p_InsertAt)
 
 	if p_Edit.after ~= nil and not m_SameWire(p_Edit.after, s_Original) then
 		local s_Error = nil
-		s_After, s_Error = m_CheckWire(p_Edit.kind, p_Edit.after, p_Originals)
+		s_After, s_Error = m_CheckWire(p_Edit.kind, p_Edit.after, p_Originals, p_Current.objects)
 
 		if s_After == nil then
 			return nil, s_Error
@@ -421,6 +470,7 @@ function LevelConnections:AddOwner(p_PartitionGuid, p_InstanceGuid)
 		partitionGuid = m_Lower(p_PartitionGuid),
 		instanceGuid = m_Lower(p_InstanceGuid),
 		edits = {},
+		objects = {},
 	}
 
 	self.m_Owners[s_Key] = s_Owner
@@ -429,11 +479,19 @@ function LevelConnections:AddOwner(p_PartitionGuid, p_InstanceGuid)
 	return s_Owner
 end
 
+---The edits and added objects that an owner has now.
+function LevelConnections:Current(p_Args)
+	local s_Owner = self.m_Owners[m_OwnerKey(p_Args.partitionGuid, p_Args.instanceGuid)] or {}
+
+	return { edits = s_Owner.edits or {}, objects = s_Owner.objects or {} }
+end
+
 function LevelConnections:State(p_Owner)
 	return {
 		partitionGuid = p_Owner.partitionGuid,
 		instanceGuid = p_Owner.instanceGuid,
 		edits = p_Owner.edits,
+		objects = p_Owner.objects,
 		buildRequired = true,
 	}
 end
@@ -448,6 +506,19 @@ function LevelConnections:States()
 	return s_States
 end
 
+---The default values of the types that can be added to a level, as the inspector shows an instance.
+function LevelConnections:ObjectTypes()
+	local s_Types = {}
+
+	WithLuaCollectorPaused(function()
+		for _, l_Type in ipairs(OBJECT_TYPES) do
+			s_Types[l_Type] = PartitionSerializer:_SerializeInstance(_G[l_Type]())
+		end
+	end)
+
+	return s_Types
+end
+
 ---@return table|nil owner, string|nil error
 function LevelConnections:Edit(p_Args)
 	local s_Originals, s_Error = self:Originals(p_Args.partitionGuid, p_Args.instanceGuid)
@@ -457,8 +528,7 @@ function LevelConnections:Edit(p_Args)
 	end
 
 	local s_Owner = self.m_Owners[m_OwnerKey(p_Args.partitionGuid, p_Args.instanceGuid)]
-	local s_Edits, s_EditError = m_ApplyEdit(s_Owner ~= nil and s_Owner.edits or {}, s_Originals, p_Args.edit,
-		p_Args.insertAt)
+	local s_Edits, s_EditError = m_ApplyEdit(self:Current(p_Args), s_Originals, p_Args.edit, p_Args.insertAt)
 
 	if s_Edits == nil then
 		return nil, s_EditError
@@ -470,29 +540,35 @@ function LevelConnections:Edit(p_Args)
 	return s_Owner
 end
 
----Replace an owner's edits with ones an earlier edit replied with, if the owner still has the expected ones.
+---Replace an owner's edits and added objects, if the owner still has the expected ones.
 ---@return table|nil owner, string|nil error
 function LevelConnections:Set(p_Args)
-	if type(p_Args.expect) ~= 'table' or type(p_Args.edits) ~= 'table' then
+	local s_Expect = p_Args.expect
+	local s_Next = p_Args.next
+
+	if type(s_Expect) ~= 'table' or type(s_Next) ~= 'table' or type(s_Next.edits) ~= 'table' or
+		type(s_Next.objects) ~= 'table' then
 		return nil, 'the request needs the expected and the new edits'
 	end
 
-	local s_Owner = self.m_Owners[m_OwnerKey(p_Args.partitionGuid, p_Args.instanceGuid)]
+	local s_Current = self:Current(p_Args)
 
-	if not m_SameEdits(s_Owner ~= nil and s_Owner.edits or {}, p_Args.expect) then
+	if not m_SameEdits(s_Current.edits, s_Expect.edits) or not EbxEdits.SameValue(s_Current.objects, s_Expect.objects) then
 		return nil, 'the connections of this owner were changed by someone else'
 	end
 
-	local s_Edits = m_CopyEdits(p_Args.edits)
+	local s_Edits = m_CopyEdits(s_Next.edits)
 	local s_Problem = self:RecordProblem({ partitionGuid = p_Args.partitionGuid, instanceGuid = p_Args.instanceGuid,
-		edits = s_Edits })
+		edits = s_Edits, objects = s_Next.objects })
 
 	if s_Problem ~= nil then
 		return nil, s_Problem
 	end
 
-	s_Owner = s_Owner or self:AddOwner(p_Args.partitionGuid, p_Args.instanceGuid)
+	local s_Owner = self.m_Owners[m_OwnerKey(p_Args.partitionGuid, p_Args.instanceGuid)] or
+		self:AddOwner(p_Args.partitionGuid, p_Args.instanceGuid)
 	s_Owner.edits = s_Edits
+	s_Owner.objects = s_Next.objects
 
 	return s_Owner
 end
@@ -513,6 +589,8 @@ function LevelConnections:OnRequest(p_Player, p_Args)
 		else
 			s_Result = { records = self:States() }
 		end
+
+		s_Result.objectTypes = self:ObjectTypes()
 	elseif BuildTest:IsActive() then
 		s_Result = { error = BuildTest.RUNNING_ERROR }
 	elseif not self.m_LevelLoaded or ProjectManager.m_ProjectLoadingState ~= ProjectLoadingState.Loaded then
@@ -520,8 +598,7 @@ function LevelConnections:OnRequest(p_Player, p_Args)
 	elseif math.tointeger(tonumber(p_Args.generation)) ~= self.m_Generation then
 		s_Result = { error = 'The project or level changed. Reload the connections.' }
 	else
-		local s_Current = self.m_Owners[m_OwnerKey(p_Args.partitionGuid, p_Args.instanceGuid)]
-		local s_Before = m_CopyEdits(s_Current ~= nil and s_Current.edits or {})
+		local s_Before = self:Current(p_Args)
 		local s_Owner, s_Error = nil, nil
 
 		if p_Args.op == 'setLevelConnection' then
@@ -589,11 +666,12 @@ function LevelConnections:ExportForProject()
 	for _, l_Key in ipairs(self.m_Order) do
 		local s_Owner = self.m_Owners[l_Key]
 
-		if #s_Owner.edits > 0 then
+		if #s_Owner.edits > 0 or #s_Owner.objects > 0 then
 			table.insert(s_Records, {
 				partitionGuid = s_Owner.partitionGuid,
 				instanceGuid = s_Owner.instanceGuid,
 				edits = m_CopyEdits(s_Owner.edits),
+				objects = s_Owner.objects,
 			})
 		end
 	end
@@ -608,6 +686,14 @@ function LevelConnections:RecordProblem(p_Owner)
 
 	if s_Originals == nil then
 		return s_Error
+	end
+
+	for _, l_Object in ipairs(p_Owner.objects) do
+		local s_ObjectProblem = m_ObjectProblem(l_Object)
+
+		if s_ObjectProblem ~= nil then
+			return s_ObjectProblem
+		end
 	end
 
 	for _, l_Edit in ipairs(p_Owner.edits) do
@@ -630,7 +716,7 @@ function LevelConnections:RecordProblem(p_Owner)
 		end
 
 		if l_Edit.after ~= nil then
-			local s_Wire, s_WireError = m_CheckWire(l_Edit.kind, l_Edit.after, s_Originals)
+			local s_Wire, s_WireError = m_CheckWire(l_Edit.kind, l_Edit.after, s_Originals, p_Owner.objects)
 
 			if s_Wire == nil then
 				return s_WireError
@@ -664,6 +750,8 @@ function LevelConnections:RestoreFromProject(p_Records)
 					table.insert(s_Owner.edits, l_Edit)
 				end
 			end
+
+			s_Owner.objects = l_Record.objects or {}
 
 			local s_Problem = self:RecordProblem(s_Owner)
 

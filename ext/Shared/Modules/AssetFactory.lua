@@ -398,6 +398,24 @@ function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth)
 	return Cast(s_DC)
 end
 
+---The realm that a component is built in when its member names none.
+local function DefaultRealm(p_TypeName)
+	local s_Defaults = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM or {}
+
+	return s_Defaults[p_TypeName] or s_Defaults['*'] or Realm.Realm_ClientAndServer
+end
+
+---A component as a new member of this type starts, for the inspector.
+function AssetFactory:NewComponent(p_TypeName)
+	local s_New = _G[p_TypeName]()
+
+	if EnumFieldsOf(s_New).realm then
+		s_New.realm = DefaultRealm(p_TypeName)
+	end
+
+	return s_New
+end
+
 ---Build one member container. Returns the typed container or nil, err.
 function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_Depth)
 	local s_TypeName = tostring(p_Member.typeName or 'ReferenceObjectData')
@@ -474,14 +492,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	else
 		-- The realm the entity is built in (the same per-type constants as a runtime component add).
 		if s_Enums.realm then
-			local s_Realm = p_Member.realm
-
-			if s_Realm == nil then
-				local s_Defaults = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM or {}
-				s_Realm = s_Defaults[s_TypeName] or s_Defaults['*'] or Realm.Realm_ClientAndServer
-			end
-
-			pcall(function() s_New.realm = s_Realm end)
+			pcall(function() s_New.realm = p_Member.realm or DefaultRealm(s_TypeName) end)
 		end
 
 		if p_Member.transform ~= nil then
@@ -507,7 +518,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 				s_Value = { partition = s_Value.partitionGuid, instance = s_Value.instanceGuid }
 			end
 
-			local s_Done, s_Why = EbxEdits.Write(s_New, { op = 'set', path = { l_Name }, value = s_Value })
+			local s_Done, s_Why = EbxEdits.Write(s_New, { op = 'set', path = EbxEdits.FieldPath(l_Name), value = s_Value })
 
 			if not s_Done then
 				return nil, 'initial value for ' .. tostring(l_Name) .. ' refused: ' .. tostring(s_Why)
@@ -858,7 +869,7 @@ function AssetFactory:WebPayload(p_Data)
 		end
 	end
 
-	return { full = p_Data.full, recipes = s_Out, removed = p_Data.removed or {} }
+	return { full = p_Data.full, recipes = s_Out, removed = p_Data.removed or {}, types = p_Data.types }
 end
 
 AssetFactory = AssetFactory()
