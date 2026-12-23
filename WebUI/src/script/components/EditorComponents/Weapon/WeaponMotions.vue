@@ -20,6 +20,7 @@
 					<span class="muted count">{{ isOpen(group.label) ? 'Hide' : 'Show' }}</span>
 				</div>
 				<template v-if="!group.label || isOpen(group.label)">
+					<div v-if="group.users" :key="group.label + 'users'" class="muted shared">{{ group.users }}</div>
 					<template v-for="action in group.actions">
 						<div
 							:key="action.id"
@@ -151,6 +152,7 @@ import { plural } from '@/script/modules/Utils';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { readField, weaponField } from '@/script/modules/WeaponFields';
+import { holdOf, holds } from './AttachmentChanges';
 import type { WeaponAction, WeaponMotion } from './WeaponActions';
 import {
 	firesAtStart,
@@ -257,9 +259,20 @@ export default class WeaponMotions extends Vue {
 		return labels
 			.map((label) => {
 				const actions = this.actions!.filter((action) => groupOf(action) === label);
-				return { label, actions, replaced: this.replacedIn(actions) };
+				return { label, actions, replaced: this.replacedIn(actions), users: this.usersOf(actions) };
 			})
 			.filter(({ actions }) => actions.length);
+	}
+
+	// The attachments that make the soldier play these actions. They share the motions.
+	usersOf(actions: WeaponAction[]) {
+		const [motions] = (actions[0]?.id || ':').split(':');
+		if (!motions) return '';
+		const users = this.document
+			.model!.attachments.filter((attachment) => holds[holdOf(attachment)]?.motions === motions)
+			.map(({ label }) => label);
+		if (!users.length) return 'No attachment of this weapon is held like this.';
+		return 'Played with ' + users.join(', ') + '.';
 	}
 
 	// The motions in the place of each replaced game motion, by its controller.

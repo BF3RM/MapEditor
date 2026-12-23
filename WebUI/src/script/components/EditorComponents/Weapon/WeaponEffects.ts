@@ -7,8 +7,9 @@ import { errorText } from '@/script/modules/Utils';
 import { asList, on } from '@/script/modules/VEXT';
 import { currentValue, targetOf, valueAt } from '@/script/modules/WeaponData';
 import type { Owner } from '@/script/modules/WeaponData';
-import { editWeapon, restoreField } from '@/script/modules/WeaponDocumentState';
+import { attachmentId, editWeapon, restoreField } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import { modifierOf } from './AttachmentChanges';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import { fromMatrix } from './WeaponAttachments';
 import type { SoundRecipe } from './WeaponSounds';
@@ -16,7 +17,37 @@ import type { SoundRecipe } from './WeaponSounds';
 // The effects of a weapon: which records name them, the loaded effects to choose from, and playing one.
 
 // The page of Sounds and effects that Details shows.
-export const soundsAndEffects = Vue.observable({ page: 'sounds' as 'sounds' | 'effects' });
+export const soundsAndEffects = Vue.observable({
+	page: 'sounds' as 'sounds' | 'effects',
+	// The attachment whose sounds and effects are shown, '' for those of the weapon. null shows what the previewed
+	// attachments use.
+	attachment: null as string | null
+});
+
+interface FireSource {
+	label: string;
+	// The attachment, '' for the weapon.
+	value: string;
+	owner: Owner;
+}
+
+// The records that say what a shot sounds or looks like: the weapon's own, and the modifiers of its attachments.
+export function fireSources(document: WeaponDocumentState, type: string, own: Owner | null): FireSource[] {
+	const replacing = document.model!.attachments.flatMap((attachment) => {
+		const owner = modifierOf(attachment, type);
+		return owner ? [{ label: 'With ' + attachment.label, value: attachmentId(attachment), owner }] : [];
+	});
+	return own ? [{ label: 'Without attachments', value: '', owner: own }, ...replacing] : replacing;
+}
+
+export function shownSource(document: WeaponDocumentState, type: string, sources: FireSource[]) {
+	const used = document.effective?.modifiers[type]?.owner;
+	return (
+		sources.find(({ value }) => value === soundsAndEffects.attachment) ||
+		sources.find(({ owner }) => owner === used) ||
+		sources[0]
+	);
+}
 
 // fx/weapons/shells/fx_shellejection_m shows as Shellejection m.
 export function effectName(path: string) {

@@ -11,6 +11,7 @@ import type { Panel } from '@/script/modules/DockLayout';
 import type { GameplayRow, GameplayTarget } from '@/script/modules/Gameplay';
 import type { AnimationInspection } from '@/script/modules/RimeRequests';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
+import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 
 export const signals = {
 	setDependencies: new Signal<(dependencies: IProjectDependency[]) => void>(),
@@ -123,6 +124,8 @@ export const signals = {
 	openGameplay: new Signal<(target: GameplayTarget) => void>(),
 	// Opens the dialog that makes a weapon, with source picked when it is given.
 	newWeapon: new Signal<(source?: GameplayRow) => void>(),
+	// Shows the aiming soldier in the preview of a weapon.
+	showAiming: new Signal<(document: WeaponDocumentState) => void>(),
 	openDocument: new Signal<(panel: 'blueprint' | 'shader', object: GameObject) => void>(),
 	openSurface: new Signal<(panel: 'material' | 'shader', surface: string, entry?: MaterialEntry) => void>(),
 	openPrefab: new Signal<(name: string) => void>(),

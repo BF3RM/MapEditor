@@ -1,0 +1,194 @@
+<template>
+	<div>
+		<div class="section">Looking through it</div>
+		<div v-if="!eye" class="muted text">
+			Press Aiming above the preview to see where the player looks. The cross is where shots go.
+		</div>
+		<template v-else>
+			<WeaponAttachmentValue
+				v-for="field in fields"
+				:key="field.key"
+				:label="field.label"
+				unit="cm"
+				:step="0.1"
+				:min="field.min"
+				:max="field.max"
+				:value="Math.round(look[field.key] * 100) / 100"
+				@commit="lookAt({ [field.key]: $event })"
+			/>
+			<div v-if="refusal" class="note">{{ refusal }}</div>
+			<FilePicker
+				label="Reticle"
+				folder="images"
+				:current="reticle ? reticle.file.name : object ? 'The one of the game' : 'None'"
+				@file="draw($event, color)"
+			/>
+			<template v-if="reticle">
+				<div class="line">
+					<div class="label">Colour</div>
+					<ColorPicker :value="color" @change="draw(reticle.file, $event)" />
+				</div>
+				<WeaponAttachmentValue
+					label="Reticle height"
+					unit="cm"
+					:step="0.5"
+					:min="0.1"
+					:max="100"
+					:value="Math.round(size * 1000) / 10"
+					@commit="place($event / 100, distance)"
+				/>
+				<WeaponAttachmentValue
+					label="Reticle distance"
+					unit="cm"
+					:step="1"
+					:min="5"
+					:max="200"
+					:value="Math.round(distance * 1000) / 10"
+					@commit="place(size, $event / 100)"
+				/>
+			</template>
+			<div v-if="busy" class="muted text">Making the reticle...</div>
+			<div v-else class="muted text">
+				The bright parts of the picture show, black and transparent parts do not. It is always where shots go.
+			</div>
+		</template>
+	</div>
+</template>
+<script lang="ts">
+import { Component, Prop, Vue } from 'vue-property-decorator';
+import ColorPicker from '@/script/components/controls/ColorPicker.vue';
+import type { PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
+import { currentValue, referenceTo } from '@/script/modules/WeaponData';
+import type { Attachment } from '@/script/modules/WeaponData';
+import { refreshWeapon } from '@/script/modules/WeaponDocumentState';
+import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import { errorText } from '@/script/modules/Utils';
+import FilePicker from './AuthorFilePicker.vue';
+import { runAttachmentOp } from './WeaponAttachments';
+import WeaponAttachmentValue from './WeaponAttachmentValue.vue';
+import {
+	aimAt,
+	eyeOf,
+	flatTransform,
+	importReticle,
+	lookOf,
+	openSight,
+	pointAt,
+	reticleObject,
+	reticleOf,
+	sightPosition
+} from './WeaponSight';
+import type { Look, Reticle } from './WeaponSight';
+
+// The game's reticles are this far in front of the sight, in metres.
+const DISTANCE = 0.33;
+const SIZE = 0.05;
+
+// Where the player looks through the open sight, and its own reticle.
+@Component({ components: { ColorPicker, FilePicker, WeaponAttachmentValue } })
+export default class WeaponSight extends Vue {
+	@Prop({ required: true }) document!: WeaponDocumentState;
+	@Prop({ required: true }) attachment!: Attachment;
+
+	fields: { key: keyof Look; label: string; min: number; max: number }[] = [
+		{ key: 'up', label: 'Eye line, up', min: -30, max: 30 },
+		{ key: 'right', label: 'Eye line, right', min: -30, max: 30 },
+		{ key: 'eye', label: 'Eye distance', min: 0, max: 100 }
+	];
+
+	refusal = '';
+	busy = false;
+
+	get eye() {
+		return eyeOf(this.document);
+	}
+
+	get reticle() {
+		return this.object ? reticleOf(this.document, this.attachment) : null;
+	}
+
+	get object() {
+		return reticleObject(this.attachment);
+	}
+
+	get color() {
+		return this.reticle ? this.reticle.color : [1, 0, 0];
+	}
+
+	get sight() {
+		return sightPosition(this.attachment);
+	}
+
+	get look() {
+		return lookOf(this.eye!, this.sight);
+	}
+
+	get transform() {
+		return currentValue(this.object!, 'Transform') as PreviewTransform;
+	}
+
+	get size() {
+		const { x, y, z } = this.transform.up;
+		return Math.hypot(x, y, z);
+	}
+
+	get distance() {
+		return this.transform.trans.z - this.sight.z;
+	}
+
+	async lookAt(change: Partial<Look>) {
+		this.refusal = await aimAt(this.document, this.attachment, change);
+	}
+
+	async draw(file: string | Reticle['file'], color: number[]) {
+		this.busy = true;
+		this.refusal = '';
+		try {
+			const rgb = color.slice(0, 3);
+			const built = await importReticle(referenceTo(this.attachment.unlock), file, rgb);
+			const isOwn = !!this.reticle;
+			const reply = await runAttachmentOp(this.document, this.attachment, 'Reticle', 'setReticle', {
+				model: built.model,
+				file: built.file,
+				color: rgb,
+				transform: this.flat(isOwn ? this.size : SIZE, isOwn ? this.distance : DISTANCE)
+			});
+			if (reply?.copied) await refreshWeapon(this.document);
+		} catch (error) {
+			this.refusal = errorText(error);
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	flat(size: number, distance: number) {
+		return flatTransform(pointAt(this.eye!, this.sight.z + distance), size);
+	}
+
+	place(size: number, distance: number) {
+		return runAttachmentOp(this.document, this.attachment, 'Reticle', 'placeAttachment', {
+			objects: [{ object: referenceTo(this.object!), transform: this.flat(size, distance) }]
+		}).catch(() => undefined);
+	}
+
+	mounted() {
+		openSight(this.document);
+	}
+
+	beforeDestroy() {
+		openSight(null);
+	}
+}
+</script>
+<style lang="scss" scoped>
+@use './rows' as *;
+@import './controls';
+
+@include line;
+@include label;
+@include text;
+.section {
+	margin: 10px 0 2px;
+	font-weight: 700;
+}
+</style>

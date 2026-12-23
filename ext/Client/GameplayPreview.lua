@@ -5,12 +5,18 @@
 -- the level's soldier, playing the requested controller or doing what the request's inputs say.
 
 local DocumentPreview = require 'DocumentPreview'
+local ProjectLevel = require '__shared/ProjectLevel'
 
 local SKIN_MARGIN = 0.2
 -- How many updates a clip waits for the soldier's controller to run one of the layers that play it in game.
 local LAYER_WAIT_UPDATES = 300
 -- How many updates a socket object the server has just made may take to reach this client.
 local OBJECT_WAIT_UPDATES = 300
+
+-- In metres. The aiming soldier never holds the weapon quite still.
+local EYE_STEP = 0.0001
+-- How long the eye must rest on the weapon before the page hears where it is.
+local EYE_REST_SECONDS = 0.3
 
 local POSES = {
 	stand = CharacterPoseType.CharacterPoseType_Stand,
@@ -60,9 +66,8 @@ local function weaponMeshGuid(object, view, animation)
 	return mesh and tostring(mesh.instanceGuid)
 end
 
--- The weapon's soldier weapon bundle, its load started on first use.
-local function weaponBundle(data)
-	local name = Blueprint(data.soldierWeaponBlueprint).name .. '_SoldierWeaponBundle'
+-- A soldier weapon bundle, its load started on first use.
+local function weaponBundle(name)
 	local bundle = weaponBundles[name]
 	if not bundle then
 		local compartment = ResourceManager:AllocateDynamicCompartment(name, ResourceCompartment.ResourceCompartment_Game, true)
@@ -70,6 +75,10 @@ local function weaponBundle(data)
 		weaponBundles[name] = bundle
 	end
 	return bundle
+end
+
+local function weaponBundleName(data)
+	return Blueprint(data.soldierWeaponBlueprint).name .. '_SoldierWeaponBundle'
 end
 
 local function cockpitData(vehicle)
@@ -292,10 +301,36 @@ local function animationData(weapon)
 	return weapon.animationData and weapon.animationData.instanceGuid
 end
 
-local function unlockKey(request)
-	local instances = {}
-	for _, item in ipairs(request.unlocks or {}) do instances[#instances + 1] = item.instance end
-	return table.concat(instances, ' ')
+-- What decides how the soldier holds the weapon with the previewed attachments, and the WeaponAnimType among it. A
+-- changed key needs holdWeapon.
+local function holdKey(weapon, request)
+	local key = {}
+	local previewed = {}
+	local animType = nil
+	for _, item in ipairs(request.unlocks or {}) do
+		key[#key + 1] = item.instance
+		previewed[item.instance:lower()] = true
+	end
+	if #key == 0 then return '', nil end
+
+	for _, entry in pairs(weapon.weaponModifierData) do
+		if entry.unlockAsset and previewed[tostring(entry.unlockAsset.instanceGuid):lower()] then
+			for _, modifier in pairs(entry.modifiers) do
+				key[#key + 1] = tostring(modifier.instanceGuid)
+				if modifier:Is('WeaponAnimTypeModifier') then
+					animType = WeaponAnimTypeModifier(modifier).weaponAnimType
+					key[#key + 1] = animType
+				elseif modifier:Is('WeaponAnimationConfigurationModifier') then
+					local config = WeaponAnimationConfigurationModifier(modifier).animationConfiguration
+					local offsets = config and config.weaponOffsetModuleData
+					for _, axis in ipairs(offsets and {'X', 'Y', 'Z'} or {}) do
+						key[#key + 1] = offsets['weaponZoomedOffset' .. axis]
+					end
+				end
+			end
+		end
+	end
+	return table.concat(key, ' '), animType
 end
 
 -- Puts the weapon in the soldier's hands, with the motions its AnimationData gives it now and what the request's
@@ -306,8 +341,10 @@ local function holdWeapon(preview, request)
 	for _, item in ipairs(request.unlocks or {}) do
 		unlocks[#unlocks + 1] = typed(ResourceManager:FindInstanceByGuid(Guid(item.partition), Guid(item.instance)))
 	end
-	preview.unlockKey = unlockKey(request)
+	preview.holdKey, preview.animType = holdKey(gameplay.weapon, request)
 	preview.motions = animationData(gameplay.weapon)
+	-- The page waits for the eye of the new hold, also when it is where it was.
+	preview.eye = nil
 	return EntityManager:HoldAnimationWeapon(preview.body, gameplay.weapons, gameplay.movement, gameplay.weapon,
 		gameplay.stateIndex - 1, preview.meshView == 'first', unlocks)
 end
@@ -411,7 +448,7 @@ local function open(request)
 
 	local view = contains(available, request.view) and request.view or available[1]
 	if view == 'first' and object:Is('SoldierWeaponData') then
-		local bundle = weaponBundle(object)
+		local bundle = weaponBundle(weaponBundleName(object))
 		if bundle.loading then return nil, 'Loading the first person model', available, true end
 		if not bundle.loaded then return nil, 'The first person model could not be loaded', available end
 	end
@@ -546,16 +583,6 @@ local function zoomTime(weapon, from, to)
 	return data.fovTransitionTime
 end
 
-local function updateZoom(entry, delta)
-	local preview = entry.preview
-	local aiming = aims(entry)
-	local zoom, target = preview.zoom or 0, aiming and 1 or 0
-	if zoom == target then return end
-	local seconds = zoomTime(preview.gameplay.weapon, 1 - target, target)
-	local step = seconds > 0 and delta / seconds or 1
-	preview.zoom = math.max(0, math.min(1, zoom + (aiming and step or -step)))
-end
-
 local function usesEye(request)
 	if request.inputs and request.inputs.eye == false then return false end
 	if request.animation then return request.animation.eye and request.animation.view == 'first' end
@@ -581,12 +608,12 @@ end
 
 -- The model of a weapon socket object in the preview's view. nil, true when the object is not here yet. The socket
 -- bones are at the origin of the pose the weapon is assembled in, so an object's own transform places it.
-local function socketModel(preview, item)
+local function socketModel(preview, item, zoomed)
 	local object = typed(ResourceManager:FindInstanceByGuid(Guid(item.partition), Guid(item.instance)))
 	if object == nil then return nil, true end
 
 	local mesh = typed(object.asset3p)
-	if preview.meshView == 'first' then mesh = typed(object.asset1p) end
+	if preview.meshView == 'first' then mesh = typed(zoomed and object.asset1pzoom or object.asset1p) end
 	-- Lights and laser beams are prefabs.
 	if mesh == nil or not mesh:Is('MeshAsset') then return nil end
 
@@ -631,12 +658,25 @@ local function attach(entry)
 
 	preview.attached = preview.attached or {}
 	local wanted = {}
+	local zoomed = preview.zoom == 1
 	entry.missing = false
+	-- An attachment of another weapon has its first person model in that weapon's bundle.
+	if preview.meshView == 'first' and #(entry.request.attachments or {}) > 0 then
+		for _, name in ipairs(ProjectLevel.AttachmentBundles(weaponBundleName(preview.object))) do
+			if weaponBundle(name).loading then
+				entry.missing = true
+				entry.objectWait = OBJECT_WAIT_UPDATES
+			end
+		end
+		if entry.missing then return end
+	end
 	for _, item in ipairs(entry.request.attachments or {}) do
-		wanted[item.key] = true
-		local attached = preview.attached[item.key]
+		-- The game shows other models while the soldier aims, such as the reticle.
+		local key = item.key .. (zoomed and ' zoomed' or '')
+		wanted[key] = true
+		local attached = preview.attached[key]
 		if not attached then
-			local model, missing = socketModel(preview, item)
+			local model, missing = socketModel(preview, item, zoomed)
 			if missing then
 				entry.missing = true
 			else
@@ -646,7 +686,7 @@ local function attach(entry)
 				if attached.entity and model.skeleton then
 					EntityManager:AddAnimationPoseTarget(preview.body, attached.entity, model.skeleton)
 				end
-				preview.attached[item.key] = attached
+				preview.attached[key] = attached
 			end
 		elseif attached.entity then
 			attached.transform = toTransform(item.transform)
@@ -659,6 +699,39 @@ local function attach(entry)
 			if attached.entity then preview:RemoveModel(attached.entity) end
 			preview.attached[key] = nil
 		end
+	end
+end
+
+local function updateZoom(entry, delta)
+	local preview = entry.preview
+	local aiming = aims(entry)
+	local zoom, target = preview.zoom or 0, aiming and 1 or 0
+	if zoom == target then return end
+	local seconds = zoomTime(preview.gameplay.weapon, 1 - target, target)
+	local step = seconds > 0 and delta / seconds or 1
+	preview.zoom = math.max(0, math.min(1, zoom + (aiming and step or -step)))
+	if preview.zoom == 1 or zoom == 1 then attach(entry) end
+end
+
+-- Where the aiming soldier's eye is and where it looks, in the space of the weapon. Shots go along this line.
+local function reportEye(id, entry, delta)
+	local preview = entry.preview
+	if preview.meshView ~= 'first' or preview.zoom ~= 1 then return end
+	local camera = EntityManager:GetAnimationCameraTransform(preview.body)
+	local root = EntityManager:GetAnimationJointTransform(preview.body, 'Wep_Root')
+	if not camera or not root then return end
+
+	local eye = camera * root:Inverse()
+	if not preview.eye or preview.eye:Distance(eye.trans) > EYE_STEP then
+		preview.eye = eye.trans:Clone()
+		preview.eyeRest = 0
+		return
+	end
+
+	local rested = preview.eyeRest >= EYE_REST_SECONDS
+	preview.eyeRest = preview.eyeRest + delta
+	if not rested and preview.eyeRest >= EYE_REST_SECONDS then
+		WebUpdater:AddUpdate('GameplayPreviewEye', {id = id, position = eye.trans, direction = eye.forward * -1})
 	end
 end
 
@@ -676,13 +749,22 @@ local function show(id, entry)
 		return
 	end
 
+	local key, animType
+	if entry.preview.body then
+		key, animType = holdKey(entry.preview.gameplay.weapon, entry.request)
+		if entry.preview.animType ~= animType then
+			-- A soldier keeps the pose that it took the weapon with, so only a new one shows another WeaponAnimType.
+			entry.preview:Close()
+			entry.preview, entry.pending = nil, true
+			return
+		end
+	end
+
 	attach(entry)
 	placeCamera(entry)
 	local viewId, status = entry.preview:Update(entry.request)
 	if status == '' then status = animate(entry) end
-	if entry.preview.body and entry.preview.unlockKey ~= unlockKey(entry.request) then
-		holdWeapon(entry.preview, entry.request)
-	end
+	if entry.preview.body and entry.preview.holdKey ~= key then holdWeapon(entry.preview, entry.request) end
 	startRun(entry)
 	applyInputs(entry)
 	reply(id, viewId, status, entry.views, entry.preview:CameraView())
@@ -760,6 +842,7 @@ Events:Subscribe('Engine:Update', function(delta)
 			reportTime(id, entry)
 			updateRun(id, entry, delta)
 			updateZoom(entry, delta)
+			reportEye(id, entry, delta)
 			followBones(entry.preview)
 		end
 		-- The camera bone moves with the soldier's pose.
@@ -826,4 +909,11 @@ local function PlacementOf(partition, instance)
 	end
 end
 
-return {PlacementOf = PlacementOf}
+-- An edit can change what the previewed attachments do.
+local function OnEditsApplied()
+	for id, entry in pairs(byId) do
+		if entry.preview and entry.preview.body then show(id, entry) end
+	end
+end
+
+return {PlacementOf = PlacementOf, OnEditsApplied = OnEditsApplied}

@@ -32,7 +32,12 @@
 				:camera="cameraView"
 				:width="width"
 				:height="height"
+				:eye="eye"
 			/>
+			<div v-if="view === 'heldAiming' && held" class="shot-cross">
+				<div class="across"></div>
+				<div class="down"></div>
+			</div>
 		</PreviewView>
 	</div>
 </template>
@@ -47,12 +52,20 @@ import type { PreviewAttachment, PreviewCameraView } from '@/script/components/E
 import { GameplayAsset, RecordRef } from '@/script/modules/Gameplay';
 import type { PreviewAnimation, PreviewInputs } from '@/script/modules/GameplayAnimationState';
 import { asList, on } from '@/script/modules/VEXT';
+import type { Eye } from './Weapon/WeaponSight';
 
 const times = new Map<string, (seconds: number) => void>();
 
 // Lua sends the time of the playing clip by preview id.
 on('GameplayPreviewTime', (update: { id: string; seconds: number }) => {
 	times.get(update.id)?.(update.seconds);
+});
+
+const eyes = new Map<string, (eye: Eye) => void>();
+
+// Lua sends where the aiming soldier's eye rests, in the space of the weapon.
+on('GameplayPreviewEye', ({ id, ...eye }: Eye & { id: string }) => {
+	eyes.get(id)?.(eye);
 });
 
 const viewLabels: Record<string, string> = { third: 'Third person', first: 'First person' };
@@ -79,6 +92,8 @@ export default class GameplayPreview extends EnginePreview {
 	@Prop({ default: () => [] }) unlocks!: RecordRef[];
 	// Something on the asset that the author can drag.
 	@Prop({ default: null }) handle!: MoveHandle | null;
+	// The line that the player looks along while aiming.
+	@Prop({ default: null }) eye!: Eye | null;
 
 	views: string[] = [];
 	view = '';
@@ -162,10 +177,12 @@ export default class GameplayPreview extends EnginePreview {
 	mounted() {
 		this.frame();
 		times.set(this.id, (seconds) => this.$emit('time', seconds));
+		eyes.set(this.id, (eye) => this.$emit('eye', eye));
 	}
 
 	beforeDestroy() {
 		times.delete(this.id);
+		eyes.delete(this.id);
 	}
 
 	@Watch('view')
@@ -186,6 +203,12 @@ export default class GameplayPreview extends EnginePreview {
 			this.camera.yaw = 90;
 			this.camera.pitch = 4;
 		}
+	}
+
+	// Shows the aiming soldier with new attachments. The eye so far counts for another hold of the weapon.
+	aim() {
+		this.$emit('eye', null);
+		this.view = 'heldAiming';
 	}
 
 	zoomBy(steps: number) {
@@ -212,6 +235,26 @@ export default class GameplayPreview extends EnginePreview {
 }
 .gap {
 	flex: 1 1 auto;
+}
+.shot-cross {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	pointer-events: none;
+}
+.shot-cross div {
+	position: absolute;
+	background-color: rgba(101, 181, 237, 0.7);
+}
+.across {
+	left: -30px;
+	width: 60px;
+	height: 1px;
+}
+.down {
+	top: -30px;
+	width: 1px;
+	height: 60px;
 }
 .action {
 	flex: 0 0 auto;

@@ -11,6 +11,7 @@
 Gameplay = class 'Gameplay'
 
 local EbxEdits = require '__shared/EbxEdits'
+local GameplayPreview = require 'GameplayPreview'
 
 local m_Logger = Logger("Gameplay", false)
 
@@ -119,6 +120,8 @@ function Gameplay:OnApply(p_Json)
 	end
 
 	WeaponEffects:OnEditsApplied()
+	WeaponLoadouts:OnEditsApplied()
+	GameplayPreview.OnEditsApplied()
 
 	if #s_Errors > 0 then
 		self.m_HasFailedEdits = true

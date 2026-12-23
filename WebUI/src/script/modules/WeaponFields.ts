@@ -162,6 +162,26 @@ export const weaponFields: WeaponField[] = [
 		unused: 'Used by Pump or bolt action.'
 	},
 	{
+		id: 'boltLeavesZoom',
+		part: 'firing',
+		label: 'Leave zoom while cycling bolt',
+		owner: 'primary',
+		field: 'FireLogic.BoltAction.UnZoomOnBoltAction',
+		kind: 'bool',
+		used: inMode(fireModes.bolt),
+		unused: 'Used by Pump or bolt action.'
+	},
+	{
+		id: 'boltWaitsForZoom',
+		part: 'firing',
+		label: 'Wait for zoom release to cycle bolt',
+		owner: 'primary',
+		field: 'FireLogic.BoltAction.HoldBoltActionUntilZoomRelease',
+		kind: 'bool',
+		used: inMode(fireModes.bolt),
+		unused: 'Used by Pump or bolt action.'
+	},
+	{
 		id: 'minHold',
 		part: 'firing',
 		label: 'Shortest hold',

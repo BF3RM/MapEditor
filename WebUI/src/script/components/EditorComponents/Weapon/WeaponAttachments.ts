@@ -2,12 +2,15 @@ import { Euler, Matrix4, Vector3 } from 'three';
 import Vue from 'vue';
 import type { PreviewAttachment, PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
 import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
+import { runOp, weaponArgs } from '@/script/modules/Gameplay';
+import type { OpReply } from '@/script/modules/Gameplay';
 import {
 	currentValue,
 	firesBlueprint,
 	follow,
 	guidOf,
 	isEmptyReference,
+	referenceTo,
 	sameInstance
 } from '@/script/modules/WeaponData';
 import type { Attachment, Owner, RefValue, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
@@ -82,12 +85,18 @@ const REPLACEMENTS: Record<string, Replacement[]> = {
 	WeaponClassModifier: [{ owner: 'data', field: 'WeaponClass', from: 'WeaponClass' }]
 };
 
-const FLAGS: Record<string, { owner: WeaponOwner; from: string }> = {
-	IsSilenced: { owner: 'data', from: 'IsSilenced' },
-	EnableBreathControl: { owner: 'data', from: 'EnableBreathControl' },
-	CanBeInSupportedShooting: { owner: 'data', from: 'CanBeInSupportedShooting' },
-	'FireLogic.BoltAction.UnZoomOnBoltAction': { owner: 'primary', from: 'UnZoomOnBoltAction' },
-	'FireLogic.BoltAction.HoldBoltActionUntilZoomRelease': { owner: 'primary', from: 'HoldBoltActionUntilZoomRelease' }
+// The engine applies a flag of a modifier only when it is not the default of the type, so a modifier can only give it the
+// value in sets.
+const FLAGS: Record<string, { owner: WeaponOwner; from: string; sets: boolean }> = {
+	IsSilenced: { owner: 'data', from: 'IsSilenced', sets: true },
+	EnableBreathControl: { owner: 'data', from: 'EnableBreathControl', sets: true },
+	CanBeInSupportedShooting: { owner: 'data', from: 'CanBeInSupportedShooting', sets: true },
+	'FireLogic.BoltAction.UnZoomOnBoltAction': { owner: 'primary', from: 'UnZoomOnBoltAction', sets: false },
+	'FireLogic.BoltAction.HoldBoltActionUntilZoomRelease': {
+		owner: 'primary',
+		from: 'HoldBoltActionUntilZoomRelease',
+		sets: false
+	}
 };
 
 // The factor of a GunSwayModifierData stance that scales each sway value of the stance.
@@ -212,10 +221,11 @@ export function effectiveValue(effective: EffectiveWeapon, owner: WeaponOwner, f
 
 	const flag = FLAGS[field];
 	if (flag && flag.owner === owner) {
-		// The engine reads the bolt flags from the weapon's own firing function, also when it is replaced. A modifier
-		// can only turn a flag on.
-		const supplier = effective.misc.filter((modifier) => currentValue(modifier.owner, flag.from)).pop();
-		return { base, value: supplier ? true : base, attachments: supplier ? [supplier.attachment] : [] };
+		// The engine reads the bolt flags from the weapon's own firing function, also when it is replaced.
+		const supplier = effective.misc
+			.filter((modifier) => currentValue(modifier.owner, flag.from) === flag.sets)
+			.pop();
+		return { base, value: supplier ? flag.sets : base, attachments: supplier ? [supplier.attachment] : [] };
 	}
 
 	const replacement = replacementOf(effective, owner, field);
@@ -243,6 +253,21 @@ export function effectiveZoomValue(effective: EffectiveWeapon, index: number, fi
 		value: used ? currentValue(used, field) : undefined,
 		attachments: attachment ? [attachment] : []
 	};
+}
+
+// Runs an op on one attachment. The document shows a refusal.
+export function runAttachmentOp(
+	document: WeaponDocumentState,
+	attachment: Attachment,
+	name: string,
+	op: string,
+	args: Record<string, unknown>
+) {
+	return runOp<OpReply>(name + ' of ' + attachment.label, op, {
+		...weaponArgs(document.asset.row),
+		unlock: referenceTo(attachment.unlock),
+		...args
+	});
 }
 
 // Transforms of socket objects by guid while the author drags an attachment. The records change on release.
@@ -284,7 +309,7 @@ export function attachmentObjects(document: WeaponDocumentState): PreviewAttachm
 	return [...objects].map(([instance, object]) => {
 		const { left, up, forward, trans } = transformOf(object) || IDENTITY;
 		const plain = ({ x, y, z }: { x: number; y: number; z: number }) => ({ x, y, z });
-		const meshes = ['Asset1p', 'Asset3p'].map(
+		const meshes = ['Asset1p', 'Asset1pzoom', 'Asset3p'].map(
 			(field) => (currentValue(object, field) as RefValue | null)?.instance
 		);
 		return {
@@ -354,7 +379,7 @@ export function moveObjects(objects: Owner[], placement: Placement) {
 		.multiply(toMatrix(transformOf(objects[0])!).invert());
 
 	return objects.map((object) => ({
-		object: { partition: object.partition, instance: guidOf(object) },
+		object: referenceTo(object),
 		transform: fromMatrix(moved.clone().multiply(toMatrix(transformOf(object)!)))
 	}));
 }

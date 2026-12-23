@@ -91,6 +91,53 @@ end
 -- The unlock identifiers with an entry of this mod in the client's menu.
 local menuIdentifiers = {}
 
+-- The bundles of other weapons with first person models of attachments: the bundle of a weapon -> a list of names. Every
+-- held weapon loads its own bundle, and only the files that it shows.
+local attachmentBundles = {}
+local attachmentHook
+
+local WEAPON_BUNDLE = '_SoldierWeaponBundle'
+
+local function OnLoadWeapon(hook, bundles, compartment)
+	local added = {}
+	for _, bundle in ipairs(bundles) do
+		for _, other in ipairs(attachmentBundles[bundle:lower()] or {}) do
+			table.insert(added, other)
+		end
+	end
+	if #added > 0 then
+		table.move(added, 1, #added, #bundles + 1, bundles)
+		hook:Pass(bundles, compartment)
+	end
+end
+
+local function SetAttachmentBundles(p_Entries)
+	attachmentBundles = {}
+	local added = {}
+	for _, entry in ipairs(p_Entries) do
+		if entry.files then
+			local weapon = (entry.files.weapon .. WEAPON_BUNDLE):lower()
+			local other = entry.files.from .. WEAPON_BUNDLE
+			if not added[weapon .. other] then
+				added[weapon .. other] = true
+				attachmentBundles[weapon] = attachmentBundles[weapon] or {}
+				table.insert(attachmentBundles[weapon], other)
+			end
+		end
+	end
+	if next(attachmentBundles) and not attachmentHook then
+		attachmentHook = Hooks:Install('ResourceManager:LoadBundles', 100, OnLoadWeapon)
+	elseif not next(attachmentBundles) and attachmentHook then
+		attachmentHook:Uninstall()
+		attachmentHook = nil
+	end
+end
+
+---The bundles that a weapon needs besides its own, by the name of its bundle.
+function ProjectLevel.AttachmentBundles(p_Bundle)
+	return attachmentBundles[p_Bundle:lower()] or {}
+end
+
 -- The game's description of an unlock in the deployment screen, below p_Asset (UI/UIMetadata).
 local function FindItemDescription(p_Asset, p_Identifier)
 	for _, item in pairs(p_Asset.items) do
@@ -142,16 +189,18 @@ local function SetPanel(p_Entry, p_Panel)
 	p_Entry.fireModeAuto = p_Panel.automatic
 end
 
----Gives new weapons their name and pictures in the deployment screen and the kill feed, in place of the earlier list.
----Client only. The rest of an entry, such as the category, comes from the game's weapon it was made from.
+---Gives new weapons and attachments their name and pictures in the deployment screen and the kill feed, in place of the
+---earlier list. Client only. The rest of an entry, such as the category, comes from the game's record it was made from.
 ---@param p_Weapons table[] unlock, source and picture (references to unlocks, picture optional), name, description,
 ---texture (the image in the bundle data.menuBundle, the same name with _small and _unlock is its icon and its large image)
----and panel (the values for the information panel: magazine, otherProjectile, ammunition (name, optional), rate, single, burst, automatic, bolt)
+---panel (the values for the information panel: magazine, otherProjectile, ammunition (name, optional), rate, single, burst, automatic, bolt)
+---and files (for an attachment with a model of another weapon: the blueprint names of the weapon and of the other one, from)
 function ProjectLevel.SetWeaponMenu(p_Weapons)
 	for _, identifier in ipairs(menuIdentifiers) do
 		UIManager:RemoveItemDescription(identifier)
 	end
 	menuIdentifiers = {}
+	SetAttachmentBundles(p_Weapons)
 	if #p_Weapons == 0 then return end
 
 	local metadata = UIItemDescriptionAsset(ResourceManager:SearchForDataContainer('UI/UIMetadata'))

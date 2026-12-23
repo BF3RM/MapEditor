@@ -4,9 +4,14 @@
 		<Marks :document="document" />
 	</div>
 	<div v-else>
-		<div v-if="records.length > 1" class="line">
-			<div class="label">Sounds</div>
-			<SelectMenu class="grow" :value="recordIndex" :options="recordOptions" @input="recordIndex = $event" />
+		<div v-if="sources.length > 1" class="line">
+			<div class="label">Fired</div>
+			<SelectMenu
+				class="grow"
+				:value="source.value"
+				:options="sources"
+				@input="soundsAndEffects.attachment = $event"
+			/>
 		</div>
 		<Picker
 			label="Sounds like"
@@ -112,11 +117,11 @@ import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { fieldNumber } from '@/script/modules/WeaponFields';
 import { fireModes } from '@/script/modules/WeaponTiming';
-import { modifiersOf } from './AttachmentChanges';
 import FilePicker from './AuthorFilePicker.vue';
 import Picker from './WeaponAmmunitionPicker.vue';
 import Marks from './WeaponMarkSounds.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
+import { fireSources, shownSource, soundsAndEffects } from './WeaponEffects';
 import {
 	assignSound,
 	changeSound,
@@ -160,7 +165,7 @@ export default class WeaponSounds extends Vue {
 	nothing = noRecord;
 	key = recordKey;
 	layerAction = layerAction;
-	recordIndex = 0;
+	soundsAndEffects = soundsAndEffects;
 	distance = 0;
 	distances = [
 		{ value: 0, label: 'The shooter' },
@@ -176,18 +181,16 @@ export default class WeaponSounds extends Vue {
 	isReading = false;
 
 	// The records that name a sound: the weapon's, and those of attachments that replace it.
-	get records() {
-		const { primary } = this.document.model!;
-		const replacing = modifiersOf(this.document.model!, 'WeaponSoundModifier');
-		return primary ? [{ label: 'Weapon', owner: primary }, ...replacing] : replacing;
+	get sources() {
+		return fireSources(this.document, 'WeaponSoundModifier', this.document.model!.primary);
 	}
 
-	get recordOptions() {
-		return this.records.map(({ label }, value) => ({ label, value }));
+	get source() {
+		return shownSource(this.document, 'WeaponSoundModifier', this.sources);
 	}
 
 	get owner() {
-		return this.records[this.recordIndex]?.owner || this.records[0]?.owner || null;
+		return this.source?.owner || null;
 	}
 
 	get current() {

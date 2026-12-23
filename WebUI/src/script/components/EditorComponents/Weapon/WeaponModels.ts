@@ -26,7 +26,7 @@ export interface ImportedModel extends RecordRef {
 	// The key of the Blender document. Two models with one key are two versions of it.
 	key: string;
 	name: string;
-	use: 'Held' | 'Projectile';
+	use: 'Held' | 'Projectile' | 'Attachment';
 	// The weapon joints that move a part of the model.
 	joints: string[];
 }
@@ -48,6 +48,8 @@ interface Arrival {
 	used: string[];
 	unusedModels: string[];
 	unusedMotions: string[];
+	// Unlock guids of attachments that got a model and are not previewed yet.
+	attachments: string[];
 	// What was not used.
 	errors: string[];
 	// What Rime says about the motions in use.
@@ -89,6 +91,7 @@ onGameplayPush('weaponReceiving', ({ weapon }) => {
 		used: [],
 		unusedModels: [],
 		unusedMotions: [],
+		attachments: [],
 		errors: [],
 		remarks: [],
 		command: null
@@ -116,6 +119,7 @@ onGameplayPush('weaponReceived', (result) => {
 		used: asList(result.used),
 		unusedModels: asList(result.unusedModels),
 		unusedMotions: asList(result.unusedMotions),
+		attachments: asList(result.attachments),
 		errors: failed ? [result.error] : asList(result.errors),
 		remarks: asList(result.remarks),
 		command: entry

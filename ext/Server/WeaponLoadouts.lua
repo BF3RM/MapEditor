@@ -160,15 +160,10 @@ function WeaponLoadouts:Unassign(p_Op, p_Args)
 	return p_Op:Remove(p_Args.part, CHOICES, s_Index)
 end
 
----{ weapon, name, description, picture, image }. Without a field the menu shows the name of the weapon in the project, and
----the description and pictures of its source. image is the name of a file in images (AuthorFiles), or the image of the note.
-function WeaponLoadouts:SetMenu(p_Op, p_Args)
-	local s_Entry = GameplayEdits:EntryOf(tostring(p_Args.weapon.instance):lower())
-
-	if s_Entry == nil or s_Entry.parts == nil then
-		return nil, 'Only a new weapon can have its own name and pictures. Duplicate this weapon first.'
-	end
-
+---The menu text and pictures to save: { name, description, picture, image }. image is the name of a file in images
+---(AuthorFiles), or the image that was saved before.
+---@return table|nil menu, string|nil error
+function WeaponLoadouts:MenuNote(p_Args)
 	local s_Image = p_Args.image
 
 	if type(s_Image) == 'string' then
@@ -181,12 +176,28 @@ function WeaponLoadouts:SetMenu(p_Op, p_Args)
 		s_Image = { name = s_Image, handle = s_Handle }
 	end
 
-	local s_Menu = {
+	return {
 		name = p_Args.name ~= '' and p_Args.name or nil,
 		description = p_Args.description ~= '' and p_Args.description or nil,
 		picture = p_Args.picture,
 		image = s_Image,
 	}
+end
+
+---{ weapon, name, description, picture, image }. Without a field the menu shows the name of the weapon in the project, and
+---the description and pictures of its source.
+function WeaponLoadouts:SetMenu(p_Op, p_Args)
+	local s_Entry = GameplayEdits:EntryOf(tostring(p_Args.weapon.instance):lower())
+
+	if s_Entry == nil or s_Entry.parts == nil then
+		return nil, 'Only a new weapon can have its own name and pictures. Duplicate this weapon first.'
+	end
+
+	local s_Menu, s_Error = self:MenuNote(p_Args)
+
+	if s_Menu == nil then
+		return nil, s_Error
+	end
 
 	return p_Op:Note(p_Args.weapon, 'menu', next(s_Menu) ~= nil and s_Menu or nil)
 end
@@ -249,17 +260,17 @@ local function m_Panel(p_Weapon, p_Stock)
 	}
 end
 
----The menu entries of all new weapons, for ProjectLevel.SetWeaponMenu, and the images that the build has to make for
----them, each the texture name of an entry and a file in the store.
+---The menu entries of all new weapons and attachments, for ProjectLevel.SetWeaponMenu, and the images that the build has
+---to make for them, each the texture name of an entry and a file in the store.
 ---@param p_Records table[] of GameplayEdits:ExportForProject
 ---@return table[] menu, table[] images
 function WeaponLoadouts:Menu(p_Records)
-	local s_Weapons = {}
+	local s_Copies = {}
 	local s_Texts = {}
 
 	for _, l_Record in ipairs(p_Records) do
-		if l_Record.kind == 'duplicate' and l_Record.parts ~= nil then
-			s_Weapons[l_Record.instanceGuid:lower()] = l_Record
+		if l_Record.kind == 'duplicate' then
+			s_Copies[l_Record.instanceGuid:lower()] = l_Record
 		elseif l_Record.scope == 'note' and l_Record.field == '@menu' then
 			s_Texts[l_Record.instanceGuid:lower()] = l_Record.value
 		end
@@ -269,42 +280,61 @@ function WeaponLoadouts:Menu(p_Records)
 	local s_Images = {}
 	local s_Taken = {}
 
-	for _, l_Record in ipairs(p_Records) do
-		if s_Weapons[tostring(l_Record.instanceGuid):lower()] == l_Record then
-			-- A copy of a new weapon shows what the game's weapon at the start has.
-			local s_Stock = l_Record
+	---@param p_Text table what the author set, see MenuNote
+	local function Add(p_Unlock, p_Name, p_Text)
+		-- A copy of something new shows what the game's record at the start has.
+		local s_Source = p_Unlock
 
-			while s_Weapons[s_Stock.sourceInstanceGuid:lower()] ~= nil do
-				s_Stock = s_Weapons[s_Stock.sourceInstanceGuid:lower()]
+		while s_Copies[s_Source.instance:lower()] ~= nil do
+			local s_Copy = s_Copies[s_Source.instance:lower()]
+			s_Source = { partition = s_Copy.partitionGuid, instance = s_Copy.sourceInstanceGuid }
+		end
+
+		local s_Texture = nil
+
+		if p_Text.image ~= nil then
+			-- The menu's script takes only a path that starts with exactly 'UI/Art/' as an image.
+			s_Texture = 'UI/Art/WeaponImages/' .. p_Text.image.handle
+
+			-- Several can have the same image.
+			if not s_Taken[s_Texture] then
+				s_Taken[s_Texture] = true
+				table.insert(s_Images, { name = s_Texture, file = p_Text.image.handle,
+					label = 'The picture ' .. p_Text.image.name .. ' of ' .. p_Name })
 			end
+		end
 
-			local s_Text = s_Texts[l_Record.instanceGuid:lower()] or {}
-			local s_Texture = nil
+		local s_Entry = { unlock = p_Unlock, source = s_Source, name = p_Text.name or p_Name, description = p_Text.description,
+			picture = p_Text.picture, texture = s_Texture }
+		table.insert(s_Menu, s_Entry)
 
-			if s_Text.image ~= nil then
-				-- The menu's script takes only a path that starts with exactly 'UI/Art/' as an image.
-				s_Texture = 'UI/Art/WeaponImages/' .. s_Text.image.handle
+		return s_Entry
+	end
 
-				-- A copy of a weapon has the same image.
-				if not s_Taken[s_Texture] then
-					s_Taken[s_Texture] = true
-					table.insert(s_Images, { name = s_Texture, file = s_Text.image.handle,
-						label = 'The picture ' .. s_Text.image.name .. ' of ' .. l_Record.name })
+	for _, l_Record in ipairs(p_Records) do
+		local s_Unlock = { partition = l_Record.partitionGuid, instance = l_Record.instanceGuid }
+
+		if l_Record.kind == 'duplicate' and l_Record.parts ~= nil then
+			local s_Entry = Add(s_Unlock, l_Record.name, s_Texts[l_Record.instanceGuid:lower()] or {})
+			s_Entry.panel = m_Panel(s_Unlock, s_Entry.source)
+		elseif l_Record.scope == 'note' and l_Record.field == '@attachments' then
+			local s_Weapon = GameplayEdits:FindUnlock(s_Unlock)
+
+			for _, l_Note in ipairs(l_Record.value) do
+				if l_Note.custom then
+					local s_Entry = Add(l_Note.unlock, l_Note.name, l_Note.menu or {})
+
+					-- The first person model is in the bundle of another weapon.
+					if s_Weapon ~= nil and l_Note.files ~= nil then
+						s_Entry.files = { weapon = Blueprint(s_Weapon.weapon).name, from = l_Note.files }
+					end
+
+					-- One that was not made from another attachment has no text of the game that fits.
+					if l_Note.isBlank and s_Entry.description == nil then
+						s_Entry.description = ''
+					end
 				end
 			end
-
-			local s_Unlock = { partition = l_Record.partitionGuid, instance = l_Record.instanceGuid }
-			local s_Source = { partition = s_Stock.partitionGuid, instance = s_Stock.sourceInstanceGuid }
-
-			table.insert(s_Menu, {
-				unlock = s_Unlock,
-				source = s_Source,
-				panel = m_Panel(s_Unlock, s_Source),
-				name = s_Text.name or l_Record.name,
-				description = s_Text.description,
-				picture = s_Text.picture,
-				texture = s_Texture,
-			})
 		end
 	end
 

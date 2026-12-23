@@ -46,8 +46,21 @@ export interface WeaponValue {
 export interface AttachmentSlot {
 	// Sight, Accessory, Barrel, Ammunition or Camouflage.
 	label: string;
-	// The CustomizationUnlockParts that lists the unlocks.
-	part: Owner;
+	// The unlocks a player can pick, in the game's order. The one for no attachment is among them.
+	choices: AttachmentChoice[];
+}
+
+export interface AttachmentChoice extends RefValue {
+	label: string;
+}
+
+// The texts and pictures of an own attachment in the game's menu.
+export interface AttachmentMenu {
+	description?: string;
+	// The unlock of the attachment whose pictures it shows.
+	picture?: RefValue;
+	// The author's file, or its name to take it in.
+	image?: { name: string; handle: string } | string;
 }
 
 export interface Attachment {
@@ -62,6 +75,7 @@ export interface Attachment {
 	allowed: boolean;
 	// Made in this project for this weapon.
 	custom: boolean;
+	menu: AttachmentMenu;
 	// It is switched off because it was placed for another model.
 	otherModel: boolean;
 	// The socket objects it shows on the weapon.
@@ -83,6 +97,7 @@ interface AttachmentNote {
 	allowed: boolean;
 	custom?: boolean;
 	otherModel?: boolean;
+	menu?: AttachmentMenu;
 	// Its place in the slot's list with the switched off attachments in it.
 	index: number;
 }
@@ -105,6 +120,8 @@ export interface WeaponModel {
 	zoomLevels: Owner[];
 	slots: AttachmentSlot[];
 	attachments: Attachment[];
+	// The attachment that every player has on the weapon.
+	extra: AttachmentChoice | null;
 	// Socket objects the weapon always shows, such as its rail.
 	objects: Owner[];
 	// These objects and the ones the author hid.
@@ -219,6 +236,10 @@ export function guidOf(owner: Owner) {
 	return owner.instance.guid.toString().toLowerCase();
 }
 
+export function referenceTo(owner: Owner): RefValue {
+	return { partition: owner.partition, instance: guidOf(owner) };
+}
+
 export function sameInstance(ref: unknown, owner: Owner) {
 	return !!ref && (ref as RefValue).instance === guidOf(owner);
 }
@@ -321,6 +342,7 @@ const ATTACHMENT_LABELS: Record<string, string> = {
 	pks07: 'PKS-07 (7x)',
 	extendedmag: 'Extended magazine',
 	flashlight: 'Tactical light',
+	light: 'Tactical light',
 	targetpointer: 'Laser sight',
 	laser: 'Laser sight',
 	flashsuppressor: 'Flash suppressor',
@@ -338,7 +360,7 @@ const ATTACHMENT_LABELS: Record<string, string> = {
 	buck: 'Buckshot'
 };
 
-function attachmentLabel(name: string) {
+export function attachmentLabel(name: string) {
 	const last = name.split('/').pop()!;
 	const plain = last.toLowerCase().replace(/[^a-z0-9]/g, '');
 	const key = Object.keys(ATTACHMENT_LABELS)
@@ -347,21 +369,28 @@ function attachmentLabel(name: string) {
 	return key ? ATTACHMENT_LABELS[key] : last.replace(/^U_/i, '').replace(/_/g, ' ');
 }
 
-// The unlock of a slot that stands for no attachment, by the end of its name.
-const EMPTY_SLOTS: Record<string, string> = {
-	nooptics: 'Sight',
-	noprimaryaccessory: 'Accessory',
-	nosecondaryrail: 'Accessory',
-	nosecondaryaccessory: 'Barrel',
-	nocamo: 'Camouflage',
-	defaultcamo: 'Camouflage'
-};
+// The game's menu knows a list of attachments by its place.
+const SLOT_LABELS = ['Sight', 'Accessory', 'Barrel', 'Camouflage'];
 
-function emptySlot(unlock: Owner) {
-	return EMPTY_SLOTS[assetName(unlock).split('/').pop()!.toLowerCase()];
+// The unlocks that stand for no attachment, by the end of their name.
+const EMPTY_UNLOCKS = [
+	'nooptics',
+	'noprimaryaccessory',
+	'nosecondaryrail',
+	'nosecondaryaccessory',
+	'nocamo',
+	'defaultcamo'
+];
+
+function unlockName(unlock: Owner) {
+	return assetName(unlock).split('/').pop()!.toLowerCase();
 }
 
-function readNotes<T>(asset: GameplayAsset, field: string): T[] {
+function isEmptyUnlock(unlock: Owner) {
+	return EMPTY_UNLOCKS.includes(unlockName(unlock));
+}
+
+export function readNotes<T>(asset: GameplayAsset, field: string): T[] {
 	const unlock = asset.row.unlock;
 	return asList<T>(unlock && fieldState({ ...unlock, field }, null).value);
 }
@@ -491,6 +520,7 @@ async function readAttachments(
 			label: note?.name || attachmentLabel(name),
 			allowed,
 			custom: !!note?.custom,
+			menu: note?.menu || {},
 			otherModel: !allowed && !!note?.otherModel,
 			objects: sockets.filter((socket) => sameInstance(socket.unlock, unlock)).flatMap((s) => s.objects),
 			modifiers: own.map(({ index, owners }) => ({ index, owners })),
@@ -508,24 +538,30 @@ async function readAttachments(
 		};
 	};
 
-	for (const { part, unlocks } of unlockParts) {
-		if (!unlocks.length) continue;
+	unlockParts.forEach(({ part, unlocks }, index) => {
+		// The game puts ammunition in the place of the barrels, such as for shotguns.
+		const hasBarrels =
+			!unlocks.length || unlocks.some(({ unlock }) => unlockName(unlock) === 'nosecondaryaccessory');
+		const slot = index === 2 && !hasBarrels ? 'Ammunition' : SLOT_LABELS[index];
+		const items = unlocks.map(({ unlock, allowed }) => ({ ...describe(unlock, part, allowed), slot }));
+		slots.push({
+			label: slot,
+			choices: items
+				.filter((item) => item.allowed)
+				.map(({ unlock, label }) => ({ ...referenceTo(unlock), label: isEmptyUnlock(unlock) ? 'None' : label }))
+		});
+		attachments.push(...items.filter((item) => !isEmptyUnlock(item.unlock)));
+	});
 
-		const items = unlocks
-			.filter(({ unlock }) => !emptySlot(unlock))
-			.map(({ unlock, allowed }) => describe(unlock, part, allowed));
-		const replacesFiring = items.some((item) =>
-			item.modifiers.some(({ owners }) =>
-				owners.some((owner) => owner.instance.typeName === 'WeaponFiringDataModifier')
-			)
-		);
-		const empty = unlocks.map(({ unlock }) => emptySlot(unlock)).find(Boolean);
-		const label = empty || (replacesFiring ? 'Ammunition' : 'Accessory');
-		slots.push({ label, part });
-		attachments.push(...items.map((item) => ({ ...item, slot: label })));
-	}
-
-	return { slots, attachments, objects, parts };
+	const extra = asset.row.unlock ? await followFrom(read(asset.row.unlock, null), 'Extra') : null;
+	const own = extra && notes.find((item) => sameInstance(item.unlock, extra));
+	return {
+		slots,
+		attachments,
+		objects,
+		parts,
+		extra: extra && { ...referenceTo(extra), label: own?.name || attachmentLabel(assetName(extra)) }
+	};
 }
 
 // Resolves the records a weapon document shows, each by reference from the blueprint's Object.

@@ -1,6 +1,9 @@
 <template>
 	<div>
 		<template v-if="making">
+			<div class="line">
+				<div class="link" @click="choose">Attachments of other weapons</div>
+			</div>
 			<div class="section">New attachment</div>
 			<div class="line">
 				<div class="label">Name</div>
@@ -9,14 +12,14 @@
 				</InputPlaceholder>
 			</div>
 			<div
-				v-for="slot in slots"
-				:key="slotId(slot)"
+				v-for="type in types"
+				:key="type"
 				class="kind"
-				:class="{ on: making.slot === slotId(slot) }"
-				@click="pickSlot(slotId(slot))"
+				:class="{ on: making.type === type }"
+				@click="pickType(type)"
 			>
-				<strong>{{ slot.label }}</strong>
-				<div class="muted">{{ slotSummaries[slot.label] }}</div>
+				<strong>{{ type }}</strong>
+				<div class="muted">{{ typeSummaries[type] }}</div>
 			</div>
 			<div class="line">
 				<div class="label">Start from</div>
@@ -30,6 +33,18 @@
 				<div class="button" @click="making = null">Cancel</div>
 				<div class="button primary" :class="{ off: !making.name.trim() || busy }" @click="create">Create</div>
 			</div>
+		</template>
+
+		<template v-else-if="choosing">
+			<div class="line">
+				<div class="link" @click="choosing = false">All attachments</div>
+			</div>
+			<div class="section">Add attachment</div>
+			<div class="line buttons">
+				<div class="button" @click="start">New attachment</div>
+				<div class="muted">or one of another weapon:</div>
+			</div>
+			<WeaponAttachmentPicker :document="document" :busy="busy" @pick="take" />
 		</template>
 
 		<template v-else-if="open">
@@ -59,9 +74,14 @@
 					class="grow"
 					:value="openModel"
 					:options="models"
-					@input="run('Change model of ' + open.label, 'setAttachmentModel', { model: refOf($event) })"
+					@input="run('Change model of ' + open.label, 'setAttachmentModel', { model: modelOf($event) })"
 				/>
 				<div v-else class="grow">{{ open.objects.length ? open.label : 'None' }}</div>
+			</div>
+			<div v-if="openImported" class="line">
+				<div class="link" @click="editMaterials(document, openImported.id, openImported.key)">
+					Edit materials
+				</div>
 			</div>
 			<div v-if="open.otherModel" class="note">
 				Off because it was placed for another model. Move it, or keep it where it is.
@@ -92,8 +112,16 @@
 				Its model follows the bones of the weapon, so it has no position of its own.
 			</div>
 
+			<div v-if="refusal" class="note">{{ refusal }}</div>
+			<WeaponSight
+				v-if="open.slot === 'Sight' && open.objects.length && model.aiming"
+				:key="openId"
+				:document="document"
+				:attachment="open"
+			/>
+
 			<div class="section">What it changes</div>
-			<div v-for="text in fixed" :key="text" class="line">{{ text }}</div>
+			<WeaponAttachmentOwn :document="document" :attachment="open" />
 			<WeaponAmmunitionPicker
 				v-if="round !== null"
 				label="Ammunition"
@@ -139,9 +167,32 @@
 				:options="addable"
 				@input="addChange"
 			/>
-			<div v-if="open.custom" class="line buttons">
-				<div class="button" @click="remove">Remove attachment</div>
-			</div>
+			<template v-if="open.custom">
+				<div class="section">In the deployment screen</div>
+				<div class="line">
+					<div class="label">Description</div>
+					<TextInput
+						class="text-input grow"
+						:value="open.menu.description || ''"
+						placeholder="Same as the original"
+						@commit="setMenu({ description: $event })"
+					/>
+				</div>
+				<FilePicker
+					label="Picture"
+					folder="images"
+					:current="pictureName"
+					:value="open.menu.image ? '' : open.menu.picture ? open.menu.picture.instance : 'source'"
+					:before="[{ key: 'source', label: 'Same as the original' }]"
+					:after="pictures"
+					@input="setMenu({ picture: refOf($event), image: undefined })"
+					@file="setMenu({ picture: undefined, image: $event })"
+				/>
+				<div v-if="open.menu.image" class="muted source">Only the built mod shows this file.</div>
+				<div class="line buttons">
+					<div class="button" @click="remove">Remove attachment</div>
+				</div>
+			</template>
 		</template>
 
 		<template v-else>
@@ -172,8 +223,8 @@
 					Preview
 				</div>
 			</div>
-			<div v-if="slots.length" class="line buttons">
-				<div class="button" @click="start">Add attachment</div>
+			<div class="line buttons">
+				<div class="button" @click="choose">Add attachment</div>
 				<div
 					v-if="attachments.some((item) => item.allowed)"
 					class="button"
@@ -186,6 +237,35 @@
 			<div v-if="attachments.length" class="muted source">
 				Players can pick the ticked attachments, one of each type. Preview only changes this view.
 			</div>
+
+			<template v-if="attachments.length">
+				<div class="section">What players start with</div>
+				<div v-for="slot in chosenSlots" :key="slot.label" class="line">
+					<div class="label">{{ slot.label }}</div>
+					<SelectMenu
+						class="grow"
+						:value="slot.choices[0].instance"
+						:options="slot.choices.map((choice) => ({ value: choice.instance, label: choice.label }))"
+						@input="setFirst(slot, $event)"
+					/>
+				</div>
+				<div v-if="chosenSlots.length" class="muted source">
+					For players who never chose. They get the next one while they have not unlocked it. The game lets
+					players choose attachments for the primary weapon only.
+				</div>
+				<div class="line">
+					<div class="label">Always on the weapon</div>
+					<SelectMenu
+						class="grow"
+						:value="model.extra ? model.extra.instance : ''"
+						:options="extras"
+						@input="setExtra"
+					/>
+				</div>
+				<div class="muted source">
+					Every player has it, also with a pistol or another weapon that is not the primary one.
+				</div>
+			</template>
 		</template>
 	</div>
 </template>
@@ -194,34 +274,44 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
+import TextInput from '@/script/components/widgets/TextInput.vue';
 import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
 import { runOp, showWaiting, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply, RecordRef } from '@/script/modules/Gameplay';
-import { currentValue, firesBlueprint, targetOf } from '@/script/modules/WeaponData';
-import type { Attachment, Owner, RefValue } from '@/script/modules/WeaponData';
+import { currentValue, firesBlueprint, referenceTo } from '@/script/modules/WeaponData';
+import type { Attachment, AttachmentMenu, AttachmentSlot, RefValue } from '@/script/modules/WeaponData';
+import { signals } from '@/script/modules/Signals';
 import { attachmentId, refreshWeapon, togglePreview } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import {
 	attachmentChanges,
 	describeAttachment,
-	fixedChanges,
 	formatChange,
 	modelKey,
 	modifierOf,
 	readChange
 } from './AttachmentChanges';
 import type { AttachmentChange } from './AttachmentChanges';
+import FilePicker from './AuthorFilePicker.vue';
 import { ammunition, readAmmunition } from './WeaponAmmunition';
 import WeaponAmmunitionPicker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import { dragged, movableObjects, moveObjects, placeHandle, placementOf } from './WeaponAttachments';
 import type { Placement } from './WeaponAttachments';
+import WeaponAttachmentOwn from './WeaponAttachmentOwn.vue';
+import WeaponAttachmentPicker from './WeaponAttachmentPicker.vue';
+import type { OtherAttachment } from './WeaponAttachmentPicker.vue';
 import WeaponAttachmentValue from './WeaponAttachmentValue.vue';
+import { editMaterials } from './WeaponMaterials';
+import { importedModel, latestModels } from './WeaponModels';
+import { aimAt, eyeOf, reticleOf, sightHeight } from './WeaponSight';
+import type { Look } from './WeaponSight';
+import WeaponSight from './WeaponSight.vue';
 
 const position = { step: 0.1, min: -150, max: 150, unit: 'cm' };
 const angle = { step: 1, min: -180, max: 180, unit: 'deg' };
 
-const slotSummaries: Record<string, string> = {
+const typeSummaries: Record<string, string> = {
 	Sight: 'Sits on top and changes the zoom.',
 	Accessory: 'Such as a foregrip, a bipod or a laser.',
 	Barrel: 'Fits on the muzzle, such as a suppressor.',
@@ -229,21 +319,42 @@ const slotSummaries: Record<string, string> = {
 	Camouflage: 'Changes how the weapon looks.'
 };
 
+const optionOf = (item: Attachment) => ({ value: attachmentId(item), label: item.label });
+
 // The attachments a weapon offers, and one of them opened for editing.
-@Component({ components: { InputPlaceholder, SelectMenu, WeaponAmmunitionPicker, WeaponAttachmentValue } })
+@Component({
+	components: {
+		FilePicker,
+		InputPlaceholder,
+		SelectMenu,
+		TextInput,
+		WeaponAmmunitionPicker,
+		WeaponAttachmentOwn,
+		WeaponAttachmentPicker,
+		WeaponAttachmentValue,
+		WeaponSight
+	}
+})
 export default class WeaponAttachments extends Vue {
 	@Prop({ required: true }) document!: WeaponDocumentState;
 	@Prop({ default: false }) visible!: boolean;
 
 	attachmentId = attachmentId;
 	describeAttachment = describeAttachment;
+	editMaterials = editMaterials;
 	readAmmunition = readAmmunition;
-	slotSummaries = slotSummaries;
 	togglePreview = togglePreview;
+	typeSummaries = typeSummaries;
 
 	openId = '';
-	making: { name: string; slot: string; copyOf: string; model: string } | null = null;
+	choosing = false;
+	making: { name: string; type: string; copyOf: string; model: string } | null = null;
 	busy = false;
+	// The open sight is a new one of another weapon that still needs its aim, how the soldier will look through it, and why
+	// he cannot.
+	needsAim = false;
+	newLook: Partial<Look> | null = null;
+	refusal = '';
 	// Changes that the author added and that have the weapon's own value.
 	added: string[] = [];
 
@@ -264,8 +375,23 @@ export default class WeaponAttachments extends Vue {
 		return this.model.attachments;
 	}
 
-	get slots() {
-		return this.model.slots;
+	// The types the weapon can have. A weapon without a list for one gets it with the first attachment.
+	get types() {
+		const labels = this.model.slots.map((slot) => slot.label);
+		const barrels = labels.includes('Ammunition') ? 'Ammunition' : 'Barrel';
+		return ['Sight', 'Accessory', barrels].concat(labels.includes('Camouflage') ? 'Camouflage' : []);
+	}
+
+	get chosenSlots() {
+		return this.model.slots.filter((slot) => slot.choices.length > 1);
+	}
+
+	get extras(): SelectOption[] {
+		const { extra } = this.model;
+		const options = this.attachments.map(optionOf);
+		if (extra && !options.some((option) => option.value === extra.instance))
+			options.unshift({ value: extra.instance, label: extra.label });
+		return [{ value: '', label: 'Nothing' }].concat(options);
 	}
 
 	get open() {
@@ -282,8 +408,27 @@ export default class WeaponAttachments extends Vue {
 			return true;
 		});
 		return [{ value: '', label: 'None' }].concat(
-			own.map((item) => ({ value: attachmentId(item), label: item.label }))
+			latestModels('Attachment').map((model) => ({ value: model.instance, label: model.name + ' (Blender)' })),
+			own.map(optionOf)
 		);
+	}
+
+	// The model from Blender that the open attachment shows.
+	get openImported() {
+		const object = this.open!.objects[0];
+		return object && importedModel(currentValue(object, 'Asset1p') as RefValue | null);
+	}
+
+	get pictures(): PickerOption[] {
+		return this.attachments
+			.filter((item) => !item.custom)
+			.map((item) => ({ key: attachmentId(item), label: item.label }));
+	}
+
+	get pictureName() {
+		const { picture, image } = this.open!.menu;
+		if (image) return typeof image === 'string' ? image : image.name;
+		return this.pictures.find((item) => item.key === picture?.instance)?.label || 'Same as the original';
 	}
 
 	get unplaced() {
@@ -291,16 +436,16 @@ export default class WeaponAttachments extends Vue {
 	}
 
 	get openModel() {
+		const imported = this.openImported;
+		if (imported) return latestModels('Attachment').find((model) => model.key === imported.key)?.instance || '';
 		const key = modelKey(this.open!);
 		const same = this.attachments.find((item) => key && modelKey(item) === key);
 		return same ? attachmentId(same) : '';
 	}
 
 	get starts(): SelectOption[] {
-		const same = this.attachments.filter((item) => this.slotId(item) === this.making!.slot);
-		return [{ value: '', label: 'Nothing' }].concat(
-			same.map((item) => ({ value: attachmentId(item), label: item.label }))
-		);
+		const same = this.attachments.filter((item) => item.slot === this.making!.type);
+		return [{ value: '', label: 'Nothing' }].concat(same.map(optionOf));
 	}
 
 	get movable() {
@@ -309,10 +454,6 @@ export default class WeaponAttachments extends Vue {
 
 	get placement() {
 		return placementOf(this.movable);
-	}
-
-	get fixed() {
-		return fixedChanges(this.open!);
 	}
 
 	get changes() {
@@ -379,17 +520,19 @@ export default class WeaponAttachments extends Vue {
 
 	refOf(id: string): RecordRef | undefined {
 		const item = this.attachments.find((other) => attachmentId(other) === id);
-		return item && this.unlockOf(item);
+		return item && referenceTo(item.unlock);
 	}
 
-	unlockOf(item: Attachment): RecordRef {
-		return { partition: item.unlock.partition, instance: attachmentId(item) };
+	// What the server takes for an entry of models.
+	modelOf(id: string) {
+		const imported = latestModels('Attachment').find((model) => model.instance === id);
+		return imported ? { imported: imported.id } : this.refOf(id);
 	}
 
 	// Runs an op on the open attachment, or on the one in args. The document shows a refusal.
 	async run(name: string, op: string, args: Record<string, unknown> = {}) {
 		const { row } = this.document.asset;
-		const unlock = this.open && this.unlockOf(this.open);
+		const unlock = this.open && referenceTo(this.open.unlock);
 		this.busy = true;
 		try {
 			return await runOp<OpReply & { unlock?: RecordRef }>(name, op, { ...weaponArgs(row), unlock, ...args });
@@ -402,11 +545,13 @@ export default class WeaponAttachments extends Vue {
 
 	allow(item: Attachment) {
 		const name = (item.allowed ? 'Turn off ' : 'Turn on ') + item.label;
-		this.run(name, 'allowAttachment', { unlock: this.unlockOf(item), allowed: !item.allowed });
+		this.run(name, 'allowAttachment', { unlock: referenceTo(item.unlock), allowed: !item.allowed });
 	}
 
 	openAttachment(item: Attachment) {
 		this.openId = attachmentId(item);
+		this.needsAim = false;
+		this.refusal = '';
 		this.added = [];
 		if (!this.isPreviewed(item)) togglePreview(this.document, item);
 	}
@@ -415,40 +560,105 @@ export default class WeaponAttachments extends Vue {
 		this.openId = '';
 	}
 
+	choose() {
+		this.making = null;
+		this.choosing = true;
+	}
+
 	start() {
-		this.making = { name: '', slot: this.slotId(this.slots[0]), copyOf: '', model: '' };
+		this.making = { name: '', type: this.types[0], copyOf: '', model: '' };
 		this.$nextTick(() => (this.$refs.name as HTMLInputElement)?.focus());
 	}
 
-	// Two slots of a weapon can have the same label.
-	slotId({ part }: { part: Owner }) {
-		return part.instance.guid.toString();
-	}
-
-	pickSlot(slot: string) {
-		this.making!.slot = slot;
+	pickType(type: string) {
+		this.making!.type = type;
 		this.making!.copyOf = '';
 	}
 
 	async create() {
-		const { name, slot, copyOf, model } = this.making!;
+		const { name, type, copyOf, model } = this.making!;
 		if (!name.trim() || this.busy) return;
-		const { part } = this.slots.find((item) => this.slotId(item) === slot)!;
-		const reply = await this.run('Create ' + name.trim(), 'createAttachment', {
-			name: name.trim(),
-			part: { partition: part.partition, instance: targetOf(part, '').instance },
+		await this.add(name.trim(), {
+			type,
 			copyOf: this.refOf(copyOf),
-			model: copyOf ? undefined : this.refOf(model)
+			model: copyOf ? undefined : this.modelOf(model)
 		});
+	}
+
+	take(row: OtherAttachment) {
+		if (this.busy) return;
+		const names = this.attachments.map((item) => item.label.toLowerCase());
+		let name = row.label;
+		for (let i = 2; names.includes(name.toLowerCase()); i++) name = `${row.label} ${i}`;
+		return this.add(name, { type: row.type, copyOf: row.unlock, from: row.weapon });
+	}
+
+	async add(name: string, args: Record<string, unknown>) {
+		const reply = await this.run('Add ' + name, 'createAttachment', { name, ...args });
 		if (!reply?.unlock) return;
 		this.making = null;
+		this.choosing = false;
 		this.openId = reply.unlock.instance;
+		this.refusal = '';
+		this.newLook = null;
+		this.needsAim = !!args.from && args.type === 'Sight';
+	}
+
+	setFirst(slot: AttachmentSlot, instance: string) {
+		const choice = slot.choices.find((item) => item.instance === instance)!;
+		return this.run('Start with ' + choice.label, 'firstAttachment', {
+			unlock: { partition: choice.partition, instance }
+		});
+	}
+
+	setExtra(instance: string) {
+		const { label } = this.extras.find((option) => option.value === instance)!;
+		return this.run('Always have ' + label, 'extraAttachment', { unlock: this.refOf(instance) });
+	}
+
+	setMenu(text: AttachmentMenu) {
+		return this.run('Edit the menu text of ' + this.open!.label, 'attachmentMenu', { ...this.open!.menu, ...text });
 	}
 
 	// The new attachment is in the model once its records are read.
 	@Watch('open')
 	opened(item: Attachment | undefined) {
 		if (item?.custom && !this.isPreviewed(item)) togglePreview(this.document, item);
+	}
+
+	// On a weapon with other sights a new one comes with its aim. An own reticle is still on the eye line of the other
+	// weapon then.
+	get unaimed() {
+		if (!this.open || !this.needsAim) return null;
+		return !this.hasAim(this.open) || reticleOf(this.document, this.open) ? this.open : null;
+	}
+
+	hasAim(item: Attachment) {
+		return !!modifierOf(item, 'WeaponAnimationConfigurationModifier');
+	}
+
+	@Watch('unaimed')
+	async showAim(sight: Attachment | null) {
+		if (!sight) return;
+		signals.showAiming.emit(this.document);
+		if (this.hasAim(sight)) {
+			this.newLook = {};
+			return;
+		}
+		const up = await sightHeight(sight);
+		if (up !== null) this.newLook = { up };
+	}
+
+	// The new sight, once the preview has sent where the aiming soldier's eye is.
+	get aimable() {
+		return this.newLook && eyeOf(this.document) ? this.unaimed : null;
+	}
+
+	@Watch('aimable')
+	async aim(sight: Attachment | null) {
+		if (!sight) return;
+		this.needsAim = false;
+		this.refusal = await aimAt(this.document, sight, this.newLook!);
 	}
 
 	async rename() {
@@ -538,7 +748,8 @@ export default class WeaponAttachments extends Vue {
 		const reading = readChange(this.open!, change);
 		if (!reading) return;
 		const others = this.changes.some((item) => item.change !== change && item.change.modifier === change.modifier);
-		if (change.unchanged === undefined || !others) return this.removeModifier(change.modifier);
+		if (change.unchanged === undefined || (!others && !change.keepsModifier))
+			return this.removeModifier(change.modifier);
 		return this.change(change.modifier, { [change.field]: change.kind === 'bool' ? false : change.unchanged });
 	}
 

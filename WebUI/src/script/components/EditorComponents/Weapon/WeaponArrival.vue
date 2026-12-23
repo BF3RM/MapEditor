@@ -31,6 +31,8 @@ import { request } from '@/script/modules/Gameplay';
 import { signals } from '@/script/modules/Signals';
 import { plural, shortList } from '@/script/modules/Utils';
 import { inEngine } from '@/script/modules/VEXT';
+import type { Attachment } from '@/script/modules/WeaponData';
+import { attachmentId, togglePreview } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { arrivals, readWeaponModels, unlockGuid, unusedModels, weaponModels } from './WeaponModels';
 
@@ -111,6 +113,22 @@ export default class WeaponArrival extends Vue {
 	arrived() {
 		this.showRemarks = false;
 		this.checkHistory();
+	}
+
+	// A new attachment is in the model once its records are read.
+	get arrivedAttachments() {
+		const guids = this.arrival?.attachments || [];
+		return (this.document.model?.attachments || []).filter((item) => guids.includes(attachmentId(item)));
+	}
+
+	@Watch('arrivedAttachments')
+	previewArrived(attachments: Attachment[]) {
+		if (!attachments.length) return;
+		const guids = attachments.map(attachmentId);
+		this.arrival!.attachments = this.arrival!.attachments.filter((guid) => !guids.includes(guid));
+		for (const item of attachments) {
+			if (!this.document.previewed.includes(attachmentId(item))) togglePreview(this.document, item);
+		}
 	}
 
 	checkHistory() {

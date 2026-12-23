@@ -51,7 +51,9 @@
 			<div class="section">Not used yet</div>
 			<div v-for="model in unused" :key="model.id" class="line">
 				<div class="label" :title="model.name">{{ model.name }}</div>
+				<div v-if="model.use === 'Attachment'" class="grow muted">Pick it as the Model of an attachment</div>
 				<SelectMenu
+					v-else
 					class="grow"
 					placeholder="Use as..."
 					:options="usesFor(model)"

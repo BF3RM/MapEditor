@@ -1,4 +1,4 @@
-import { currentValue, enumLabel, isEmptyReference, valueAt } from '@/script/modules/WeaponData';
+import { currentValue, isEmptyReference } from '@/script/modules/WeaponData';
 import type { Attachment, Owner, RefValue, WeaponModel } from '@/script/modules/WeaponData';
 import { hitDamage } from './WeaponAmmunition';
 
@@ -24,6 +24,8 @@ export interface AttachmentChange {
 	start: (model: WeaponModel) => Values;
 	// The modifier's value with which it leaves the weapon's value alone.
 	unchanged?: number;
+	// The modifier also has settings that are not in this list, so Restore keeps it.
+	keepsModifier?: boolean;
 }
 
 const SWAY = 'GunSwayModifierData';
@@ -156,6 +158,21 @@ export const attachmentChanges: AttachmentChange[] = [
 		base: (model) => currentValue(model.data, 'ZoomRenderFov') as number,
 		start: (model) => ({ ZoomRenderFov: currentValue(model.data, 'ZoomRenderFov') })
 	},
+	{
+		id: 'kick',
+		label: 'Visible kick, aimed',
+		modifier: 'WeaponAnimationConfigurationModifier',
+		field: 'AnimationConfiguration.ShootModuleData.ZoomedKickbackFactor',
+		kind: 'factor',
+		unit: '%',
+		step: 5,
+		min: 0,
+		max: 1000,
+		base: () => 1,
+		start: () => ({}),
+		unchanged: 1,
+		keepsModifier: true
+	},
 	flag('silenced', 'Silenced', 'IsSilenced'),
 	flag('breath', 'Hold breath while aiming', 'EnableBreathControl'),
 	flag('supported', 'Supported shooting', 'CanBeInSupportedShooting')
@@ -169,16 +186,6 @@ export function modifierOf(attachment: Attachment, type: string): Owner | undefi
 		.flatMap((entry) => entry.owners)
 		.filter((owner) => owner.instance.typeName === type)
 		.pop();
-}
-
-// The modifiers of a type with the names of their attachments.
-export function modifiersOf(model: WeaponModel, type: string) {
-	return model.attachments.flatMap(({ label, modifiers }) =>
-		modifiers
-			.flatMap(({ owners }) => owners)
-			.filter((owner) => owner.instance.typeName === type)
-			.map((owner) => ({ label: 'With ' + label, owner }))
-	);
 }
 
 export interface ChangeReading {
@@ -206,25 +213,32 @@ export function formatChange(change: AttachmentChange, value: number | boolean) 
 	return Math.round(shown * 100) / 100 + (change.unit ? (change.unit === '%' ? '' : ' ') + change.unit : '');
 }
 
-// What it changes without a setting here.
-const FIXED: Record<string, (modifier: Owner) => string> = {
-	WeaponFiringDataModifier: () => 'Its own firing settings and ammunition',
-	WeaponSoundModifier: () => 'Firing sound',
-	WeaponFiringEffectsModifier: () => 'Muzzle flash',
-	WeaponAnimTypeModifier: (modifier) =>
-		'Held as with ' + enumLabel(enumMember(modifier, 'WeaponAnimType')).toLowerCase()
+// How the soldier can hold a weapon with an attachment, by WeaponAnimType. The game has one set of motions for each. motions
+// is its name in Rime's report.
+export const holds: Record<number, { label: string; motions: string }> = {
+	1: { label: 'Bipod', motions: 'bipod' },
+	2: { label: 'Foregrip', motions: 'foregrip' },
+	3: { label: 'Grenade launcher', motions: 'm320' },
+	4: { label: 'Grenade launcher in use', motions: 'm320' },
+	5: { label: 'Underslung shotgun', motions: 'm26' },
+	6: { label: 'Underslung shotgun in use', motions: 'm26' },
+	7: { label: 'Straight pull bolt', motions: '' }
 };
 
-function enumMember(owner: Owner, field: string) {
-	const found = Object.values(owner.instance.fields).find((item) => item.name.toLowerCase() === field.toLowerCase());
-	return found?.enumValue || String(valueAt(owner.instance, field));
+// The WeaponAnimType that the attachment gives the weapon, 0 when it leaves the hold alone.
+export function holdOf(attachment: Attachment) {
+	const modifier = modifierOf(attachment, 'WeaponAnimTypeModifier');
+	return modifier ? (currentValue(modifier, 'WeaponAnimType') as number) : 0;
 }
 
-export function fixedChanges(attachment: Attachment) {
-	return Object.keys(FIXED).flatMap((type) => {
-		const modifier = modifierOf(attachment, type);
-		return modifier ? [FIXED[type](modifier)] : [];
-	});
+function describeOwn(attachment: Attachment) {
+	const hold = holds[holdOf(attachment)];
+	return [
+		isAmmunition(attachment) ? 'Its own firing settings and ammunition' : '',
+		modifierOf(attachment, 'WeaponSoundModifier') ? 'Firing sound' : '',
+		modifierOf(attachment, 'WeaponFiringEffectsModifier') ? 'Muzzle flash' : '',
+		hold ? 'Held as with ' + hold.label.toLowerCase() : ''
+	];
 }
 
 function ownDamage(attachment: Attachment) {
@@ -262,7 +276,7 @@ export function describeAttachment(attachment: Attachment) {
 		const named = isAmmunition(attachment) ? '' : 'Own ammunition';
 		settings.unshift([named, ownDamage(attachment)].filter(Boolean).join(', '));
 	}
-	const text = fixedChanges(attachment).concat(settings).filter(Boolean).join(', ');
+	const text = describeOwn(attachment).concat(settings).filter(Boolean).join(', ');
 	if (text) return text;
 	if (attachment.objects.length) return 'Model only';
 	return attachment.slot === 'Ammunition' ? "The weapon's own ammunition" : '';

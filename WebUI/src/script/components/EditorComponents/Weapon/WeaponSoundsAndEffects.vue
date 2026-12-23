@@ -27,6 +27,10 @@ export default class WeaponSoundsAndEffects extends Vue {
 	show(page: 'sounds' | 'effects') {
 		soundsAndEffects.page = page;
 	}
+
+	beforeDestroy() {
+		soundsAndEffects.attachment = null;
+	}
 }
 </script>
 <style lang="scss" scoped>

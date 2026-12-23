@@ -3,7 +3,12 @@
 		<div v-if="isSearch" class="section" @click="openPage">Effects</div>
 		<div v-if="sources.length > 1 && views.length" class="line">
 			<div class="label">Fired</div>
-			<SelectMenu class="grow" :value="sourceIndex" :options="sourceOptions" @input="source = $event" />
+			<SelectMenu
+				class="grow"
+				:value="source.value"
+				:options="sources"
+				@input="soundsAndEffects.attachment = $event"
+			/>
 		</div>
 
 		<template v-for="view in views">
@@ -35,6 +40,9 @@
 					:visible="visible"
 				/>
 			</EffectRow>
+			<div v-if="source.value && !view.rows.length" :key="view.id + 'none'" class="muted">
+				Without an effect here the weapon's own effects play.
+			</div>
 			<Picker
 				v-if="!isSearch"
 				:key="view.id + 'add'"
@@ -96,7 +104,6 @@ import { currentValue, fieldAt, referenceAt, targetOf, valueAt } from '@/script/
 import type { Owner, RefValue } from '@/script/modules/WeaponData';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { modifiersOf } from './AttachmentChanges';
 import Picker from './WeaponAmmunitionPicker.vue';
 import EffectPreview from './WeaponEffectPreview.vue';
 import EffectPosition from './WeaponEffectPosition.vue';
@@ -107,12 +114,14 @@ import {
 	entryTransform,
 	fireLabel,
 	fireLists,
+	fireSources,
 	listLength,
 	loadedEffects,
 	openEffect,
 	playEffect,
 	removeEffect,
 	restoreEffect,
+	shownSource,
 	soundsAndEffects
 } from './WeaponEffects';
 import type { FireView, LoadedEffect } from './WeaponEffects';
@@ -147,8 +156,7 @@ export default class WeaponEffects extends Vue {
 	// Shows only the effects with these words.
 	@Prop({ default: '' }) search!: string;
 
-	// Which record of sources is shown. The previewed attachments decide until the author picks one.
-	source: number | null = null;
+	soundsAndEffects = soundsAndEffects;
 	// The key of the row whose position is open.
 	placed = '';
 	// The key of the row whose preview is open.
@@ -185,27 +193,15 @@ export default class WeaponEffects extends Vue {
 	// The records with the lists: the weapon's, and those of attachments that replace them.
 	get sources() {
 		const { primary } = this.document.effective!.records;
-		const replacing = modifiersOf(this.document.model!, 'WeaponFiringEffectsModifier').filter(({ owner }) =>
-			Object.values(fireLists).some((field) => listLength(owner, field))
-		);
-		return primary.owner ? [{ label: 'Without attachments', owner: primary.owner }, ...replacing] : replacing;
+		return fireSources(this.document, 'WeaponFiringEffectsModifier', primary.owner);
 	}
 
-	get sourceOptions() {
-		return this.sources.map(({ label }, value) => ({ label, value }));
-	}
-
-	get sourceIndex() {
-		if (this.source !== null && this.sources[this.source]) return this.source;
-		const used = this.document.effective!.modifiers.WeaponFiringEffectsModifier?.owner;
-		return Math.max(
-			0,
-			this.sources.findIndex(({ owner }) => owner === used)
-		);
+	get source() {
+		return shownSource(this.document, 'WeaponFiringEffectsModifier', this.sources);
 	}
 
 	get owner(): Owner | null {
-		return this.sources[this.sourceIndex]?.owner || null;
+		return this.source?.owner || null;
 	}
 
 	get names() {
@@ -233,15 +229,16 @@ export default class WeaponEffects extends Vue {
 	fireRows(view: FireView): FireRow[] {
 		const owner = this.owner!;
 		const list = fireLists[view];
-		const shipped = fieldState(targetOf(owner, list), valueAt(owner.instance, list)).stock;
+		const { stock } = fieldState(targetOf(owner, list), valueAt(owner.instance, list));
+		const shipped = Array.isArray(stock) ? stock.length : 0;
 		return Array.from({ length: listLength(owner, list) }, (_, index) => {
 			const entry = `${list}[${index}]`;
-			const added = index >= (Array.isArray(shipped) ? shipped.length : 0);
+			const added = index >= shipped;
 			const row = this.row(owner, entry + '.Effect', '');
 			const effect = row.effect && this.names.get(row.effect.instance);
 			return {
 				...row,
-				label: added ? 'Added effect' : fireLabel(row.name || effect || ''),
+				label: added && shipped ? 'Added effect' : fireLabel(row.name || effect || ''),
 				changed: row.changed && !added,
 				entry,
 				index,

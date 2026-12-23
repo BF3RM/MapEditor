@@ -46,6 +46,7 @@
 			<div class="middle">
 				<div class="viewport">
 					<GameplayPreview
+						ref="preview"
 						class="preview"
 						:asset="asset"
 						:visible="visible"
@@ -55,6 +56,8 @@
 						:animation="document.part === 'motions' ? previewAnimation(motion) : null"
 						:inputs="document.part === 'motions' ? previewInputs(motion) : null"
 						:aimed-fov="aimedFov"
+						:eye="shownEye(document)"
+						@eye="setEye(document, $event)"
 						@time="motion.playedTime = $event"
 						@view="motion.view = $event === 'third' ? 'thirdPerson' : 'firstPerson'"
 					/>
@@ -80,6 +83,7 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
+import type { SignalConnection } from 'typed-signals';
 import type { GameplayAsset } from '@/script/modules/Gameplay';
 import { gameplay, showGameplay } from '@/script/modules/Gameplay';
 import { assetAnimation, previewAnimation, previewInputs } from '@/script/modules/GameplayAnimationState';
@@ -99,6 +103,7 @@ import GameplayPreview from '../GameplayPreview.vue';
 import { attachmentObjects, placing } from './WeaponAttachments';
 import WeaponArrival from './WeaponArrival.vue';
 import WeaponPlay from './WeaponPlay.vue';
+import { setEye, shownEye } from './WeaponSight';
 import { weaponParts } from './WeaponParts';
 
 @Component({ components: { GameplayPreview, WeaponArrival, WeaponPlay } })
@@ -110,11 +115,14 @@ export default class WeaponDocument extends Vue {
 	gameplay = gameplay;
 	waiting = false;
 	private waitTimer = 0;
+	private aiming: SignalConnection | null = null;
 	parts = weaponParts;
 	togglePreview = togglePreview;
 	previewAnimation = previewAnimation;
 	previewInputs = previewInputs;
 	attachmentsOf = attachmentsOf;
+	setEye = setEye;
+	shownEye = shownEye;
 
 	get document() {
 		return weaponDocument(this.asset);
@@ -167,7 +175,14 @@ export default class WeaponDocument extends Vue {
 		if (busy) this.waitTimer = window.setTimeout(() => (this.waiting = true), 500);
 	}
 
+	mounted() {
+		this.aiming = signals.showAiming.connect((document) => {
+			if (document === this.document) (this.$refs.preview as GameplayPreview).aim();
+		});
+	}
+
 	beforeDestroy() {
+		this.aiming?.disconnect();
 		window.clearTimeout(this.waitTimer);
 	}
 

@@ -1,5 +1,6 @@
 <template>
 	<div>
+		<div v-if="eyeLine" class="eye-line" :style="eyeLine"></div>
 		<div
 			v-for="arm in arms"
 			:key="arm.name"
@@ -24,6 +25,8 @@ import { Component, Prop, Vue } from 'vue-property-decorator';
 import { Vector3 } from 'three';
 import { trackDrag } from '@/script/modules/Drag';
 import type { PreviewCameraView } from './EnginePreview';
+import { pointAt } from './Weapon/WeaponSight';
+import type { Eye } from './Weapon/WeaponSight';
 
 // A position in centimetres that the author can drag in an engine preview.
 export interface MoveHandle {
@@ -47,6 +50,8 @@ interface Arm {
 }
 
 const armLength = 70;
+// How far ahead of the weapon's root the eye line goes, in metres.
+const eyeLineEnd = 1.5;
 // An axis that points at the camera has no direction to drag in.
 const shortestArm = 12;
 const directions: Record<Axis, Vector3> = {
@@ -62,6 +67,8 @@ export default class PreviewMoveHandle extends Vue {
 	@Prop({ required: true }) camera!: PreviewCameraView;
 	@Prop({ required: true }) width!: number;
 	@Prop({ required: true }) height!: number;
+	// Drawn as a line from the eye over the weapon.
+	@Prop({ default: null }) eye!: Eye | null;
 
 	stopDrag: (() => void) | null = null;
 
@@ -96,6 +103,23 @@ export default class PreviewMoveHandle extends Vue {
 				};
 			})
 			.filter((arm) => arm.length > shortestArm);
+	}
+
+	get eyeLine() {
+		if (!this.eye) return null;
+		const [from, to] = [this.eye.position.z, eyeLineEnd].map((z) => {
+			const point = pointAt(this.eye!, z);
+			return this.project(new Vector3(point.x, point.y, point.z));
+		});
+		if (from.depth <= 0 || to.depth <= 0) return null;
+		const x = to.x - from.x;
+		const y = to.y - from.y;
+		return {
+			left: from.x + 'px',
+			top: from.y + 'px',
+			width: Math.hypot(x, y) + 'px',
+			transform: 'rotate(' + (Math.atan2(y, x) * 180) / Math.PI + 'deg)'
+		};
 	}
 
 	project(point: Vector3) {
@@ -135,6 +159,13 @@ export default class PreviewMoveHandle extends Vue {
 }
 </script>
 <style lang="scss" scoped>
+.eye-line {
+	position: absolute;
+	height: 1px;
+	transform-origin: 0 50%;
+	background-color: #ff5a4a;
+	pointer-events: none;
+}
 .arm {
 	position: absolute;
 	height: 14px;

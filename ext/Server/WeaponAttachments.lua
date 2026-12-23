@@ -6,9 +6,11 @@
 ---switched off attachment is only out of the list, so the rest of it stays.
 ---
 ---The note '@attachments' of the weapon lists the attachments this file made, switched off or placed: { unlock, part, name,
----custom, allowed, otherModel, index, moved, places }. index is the place in the list with the switched off ones in it.
----places has { allowed, transforms } by held model, for the models the weapon does not have now. A held model's key is the
----guid of its first person mesh.
+---custom, allowed, otherModel, index, moved, places, menu, isBlank, files, reticle }. index is the place in the list with the
+---switched off ones in it. places has { allowed, transforms } by held model, for the models the weapon does not have now. A
+---held model's key is the guid of its first person mesh. menu is what the deployment screen shows, as WeaponLoadouts has it
+---for weapons. isBlank marks one that was not made from another attachment. files is the blueprint name of the game's weapon
+---whose bundle has the first person model, for a model of another weapon. reticle is the picture of setReticle: { file, color }.
 WeaponAttachments = class 'WeaponAttachments'
 
 local EbxEdits = require '__shared/EbxEdits'
@@ -40,7 +42,31 @@ local MODIFIERS = {
 	WeaponMiscModifier = true,
 }
 
+-- The list of each type in the customization table. The game's menu, the saved choice and the deployment message know the
+-- lists by their position. The third one of a shotgun has ammunition, and its barrels are in the second.
+local LISTS = { Sight = 1, Accessory = 2, Barrel = 3, Ammunition = 3, Camouflage = 4 }
+
+-- What the game puts into a list for no attachment.
+local EMPTY = {
+	{ partition = '6d3830f2-3528-11e0-b502-b15f9292c9b8', instance = 'a1ad1762-c856-f5d7-66b5-5e485460d3df' },
+	{ partition = '57ce9fb1-3528-11e0-b502-b15f9292c9b8', instance = 'c6f8e97b-a579-263f-c9f6-38397f7706a0' },
+	{ partition = '619781b1-3528-11e0-b502-b15f9292c9b8', instance = 'bbb62e4a-4f15-29f6-0c5c-bab1609b0636' },
+	{ partition = '1667d6af-7996-11e1-9f39-9e1ce599c097', instance = '90da90c5-2ed3-4cac-a01e-8e5e75145945' },
+}
+
+-- NoSecondaryRail, DefaultCamo and 12gBuckshot, which stands for the shells of a shotgun, and those of EMPTY.
+local IS_EMPTY = {
+	['cbcb9523-d315-4974-842e-03f8be3998a9'] = true,
+	['7de14177-6868-59b2-06b5-3c9aa2610eec'] = true,
+	['f2d71573-79f6-47ff-adc4-305c24adf81f'] = true,
+}
+
+for _, l_Unlock in ipairs(EMPTY) do
+	IS_EMPTY[l_Unlock.instance] = true
+end
+
 function WeaponAttachments:__init()
+	GameplayEdits:AddOp('otherAttachments', function(...) return self:Others(...) end, true)
 	GameplayEdits:AddOp('allowAttachment', function(...) return self:Allow(...) end)
 	GameplayEdits:AddOp('turnOffAttachments', function(...) return self:TurnOff(...) end)
 	GameplayEdits:AddOp('leaveAttachmentsOff', function(...) return self:LeaveOff(...) end)
@@ -52,6 +78,12 @@ function WeaponAttachments:__init()
 	GameplayEdits:AddOp('changeAttachment', function(...) return self:Change(...) end)
 	GameplayEdits:AddOp('useWeaponAmmunition', function(...) return self:UseWeaponAmmunition(...) end)
 	GameplayEdits:AddOp('zoomAttachment', function(...) return self:Zoom(...) end)
+	GameplayEdits:AddOp('aimAttachment', function(...) return self:Aim(...) end)
+	GameplayEdits:AddOp('importReticle', function(...) return self:ImportReticle(...) end, true)
+	GameplayEdits:AddOp('setReticle', function(...) return self:SetReticle(...) end)
+	GameplayEdits:AddOp('firstAttachment', function(...) return self:PutFirst(...) end)
+	GameplayEdits:AddOp('extraAttachment', function(...) return self:SetExtra(...) end)
+	GameplayEdits:AddOp('attachmentMenu', function(...) return self:SetMenu(...) end)
 end
 
 local function m_Same(p_A, p_B)
@@ -151,6 +183,19 @@ local function m_Sockets(p_Op, p_Data, p_Unlock)
 	return s_Sockets
 end
 
+---The objects that sockets show, as a list of { object, socket }.
+local function m_ObjectsOf(p_Op, p_Sockets)
+	local s_Objects = {}
+
+	for _, l_Socket in ipairs(p_Sockets) do
+		for _, l_Object in ipairs(m_Check(p_Op:Get(l_Socket, 'AvailableObjects'))) do
+			table.insert(s_Objects, { object = l_Object, socket = l_Socket })
+		end
+	end
+
+	return s_Objects
+end
+
 ---How many sockets of the weapon's attachments show each object, by the guid of the object, and what the sockets of each
 ---attachment show, by the guid of its unlock.
 ---@param p_Unlocks table all attachments of the weapon
@@ -204,7 +249,21 @@ end
 ---origin of the dropped weapon's pose, so both transforms are the same.
 local function m_SetTransform(p_Op, p_Weapon, p_Data, p_Object, p_Transform)
 	local s_Object = m_Check(p_Op:Own(p_Weapon, p_Object))
+	local s_Before = m_Check(p_Op:Get(s_Object, 'Transform'))
+	local s_Followers = {}
+
+	for l_Instance, l_Copy in pairs(GameplayEdits.m_Copies) do
+		if l_Copy.source == s_Object.instance and not GameplayEdits:IsOverridden(l_Instance, 'Transform') then
+			table.insert(s_Followers, GameplayEdits:CopyReference(l_Instance))
+		end
+	end
+
 	m_Check(p_Op:Set(s_Object, 'Transform', p_Transform))
+
+	-- Another attachment or weapon that was made from this one stays as it is.
+	for _, l_Follower in ipairs(s_Followers) do
+		m_Check(p_Op:Set(l_Follower, 'Transform', s_Before))
+	end
 
 	for i = 0, #m_Check(p_Op:Get(p_Data, 'WeaponStates')) - 1 do
 		local s_Field = 'WeaponStates[' .. i .. '].Mesh3pRigidMeshSocketObjectTransforms'
@@ -281,8 +340,8 @@ local function m_SaveLists(p_Op, p_Lists)
 	end
 end
 
-local function m_IndexOf(p_List, p_Unlock)
-	for i, l_Unlock in ipairs(p_List.unlocks) do
+local function m_IndexOf(p_Unlocks, p_Unlock)
+	for i, l_Unlock in ipairs(p_Unlocks) do
 		if m_Same(l_Unlock, p_Unlock) then
 			return i
 		end
@@ -292,7 +351,7 @@ end
 ---The list that has the unlock or that it was taken out of.
 local function m_ListOf(p_Lists, p_Unlock, p_Note)
 	for _, l_List in ipairs(p_Lists) do
-		if m_IndexOf(l_List, p_Unlock) ~= nil or (p_Note ~= nil and m_Same(l_List.part, p_Note.part)) then
+		if m_IndexOf(l_List.unlocks, p_Unlock) ~= nil or (p_Note ~= nil and m_Same(l_List.part, p_Note.part)) then
 			return l_List
 		end
 	end
@@ -321,7 +380,7 @@ end
 
 local function m_SwitchOff(p_Lists, p_Notes, p_Note)
 	local s_List = m_ListOf(p_Lists, p_Note.unlock, p_Note)
-	local s_Index = m_Check(m_IndexOf(s_List, p_Note.unlock)) - 1
+	local s_Index = m_Check(m_IndexOf(s_List.unlocks, p_Note.unlock)) - 1
 	table.remove(s_List.unlocks, s_Index + 1)
 	s_List.changed = true
 
@@ -505,8 +564,20 @@ local function m_KeepLaunchers(p_Op, p_Weapon, p_Data, p_Type)
 	end
 end
 
----Gives an unlock the socket objects of others. p_Objects is a list of { object, socket, shared }. A shared object stays
----the same record, such as a rail that several sights stand on.
+local function m_NewObject(p_Op, p_Weapon, p_Data, p_Model)
+	local s_Type = p_Model.place ~= nil and 'WeaponRegularSocketObjectData' or 'WeaponSkinnedSocketObjectData'
+	local s_Object = m_Check(p_Op:New(s_Type, p_Data.partition, nil, p_Weapon.instance))
+
+	for _, l_Field in ipairs({ 'Asset1p', 'Asset1pzoom', 'Asset3p' }) do
+		m_Check(p_Op:Set(s_Object, l_Field, { partition = p_Model.partition, instance = p_Model.instance }))
+	end
+
+	return s_Object
+end
+
+---Gives an unlock the socket objects of others. p_Objects is a list of { object, socket, shared, transform }. A shared
+---object stays the same record, such as a rail that several sights stand on. They all follow the bone of the first socket.
+---@return table|nil socket
 local function m_AddSocket(p_Op, p_Weapon, p_Data, p_Unlock, p_Objects)
 	if #p_Objects == 0 then
 		return
@@ -539,21 +610,696 @@ local function m_AddSocket(p_Op, p_Weapon, p_Data, p_Unlock, p_Objects)
 	for _, l_Item in ipairs(s_Placed) do
 		m_SetTransform(p_Op, p_Weapon, p_Data, l_Item.object, l_Item.transform)
 	end
+
+	return s_Socket
 end
 
----The objects of an unlock as m_AddSocket takes them.
-local function m_ObjectsToCopy(p_Op, p_Data, p_Notes, p_Unlock)
-	local s_Uses, s_ByUnlock = m_ObjectUses(p_Op, p_Data, m_Unlocks(m_Lists(p_Op, p_Data), p_Notes))
-	local s_Objects = s_ByUnlock[tostring(p_Unlock.instance):lower()] or {}
+-- The root joint of every weapon. Rigid objects are placed relative to it.
+local WEAPON_ROOT = 'Wep_Root'
 
-	for _, l_Item in ipairs(s_Objects) do
-		l_Item.shared = s_Uses[l_Item.object.instance] > 1
+---Gives an unlock a socket with one object.
+---@param p_Bone string|nil the root of the weapon when nil
+local function m_AddObject(p_Op, p_Weapon, p_Data, p_Unlock, p_Object, p_Bone)
+	local s_Socket = m_Check(p_Op:New('SocketData', p_Data.partition, nil, p_Weapon.instance))
+	m_Check(p_Op:Set(s_Socket, 'BoneName', p_Bone or WEAPON_ROOT))
+	m_Check(p_Op:Set(s_Socket, 'UnlockAsset', p_Unlock))
+	m_Check(p_Op:Set(s_Socket, 'AvailableObjects', { p_Object }))
+	m_Check(p_Op:Insert(p_Data, 'Sockets', s_Socket))
+end
+
+---Gives the note of an attachment what comes with the model of another one: the own picture of its reticle.
+local function m_CopySight(p_Note, p_Notes, p_Unlock)
+	local s_Source = m_NoteOf(p_Notes, p_Unlock) or {}
+
+	p_Note.reticle = s_Source.reticle
+end
+
+---The objects of attachments as m_AddSocket takes them, by the guid of the unlock.
+---@param p_Unlocks table[] all of the weapon that count for what is shared
+local function m_AllObjects(p_Op, p_Data, p_Unlocks)
+	local s_Uses, s_ByUnlock = m_ObjectUses(p_Op, p_Data, p_Unlocks)
+
+	for _, l_Objects in pairs(s_ByUnlock) do
+		for _, l_Item in ipairs(l_Objects) do
+			l_Item.shared = s_Uses[l_Item.object.instance] > 1
+		end
 	end
 
-	return s_Objects
+	return s_ByUnlock
 end
 
----@param p_Args table { weapon, name, part, copyOf (unlock) or model (unlock whose model it gets, or nil) }
+local function m_ObjectsToCopy(p_Op, p_Data, p_Notes, p_Unlock)
+	local s_Unlocks = m_Unlocks(m_Lists(p_Op, p_Data), p_Notes)
+
+	return m_AllObjects(p_Op, p_Data, s_Unlocks)[tostring(p_Unlock.instance):lower()] or {}
+end
+
+---Gives an attachment copies of modifiers.
+local function m_CopyModifiers(p_Op, p_Weapon, p_Data, p_Unlock, p_Modifiers)
+	local s_Copies = {}
+
+	for _, l_Modifier in ipairs(p_Modifiers) do
+		table.insert(s_Copies, m_Check(p_Op:Copy(l_Modifier, nil, p_Weapon.instance)))
+	end
+
+	if #s_Copies == 0 then
+		return
+	end
+
+	m_AddEntry(p_Op, p_Data, p_Unlock, s_Copies)
+
+	for _, l_Modifier in ipairs(s_Copies) do
+		local s_Type = p_Op:Type(l_Modifier)
+		m_KeepLaunchers(p_Op, p_Weapon, p_Data, s_Type)
+
+		if s_Type == 'WeaponSoundModifier' then
+			m_Check(WeaponSounds:Keep(p_Op, p_Weapon, l_Modifier))
+		end
+	end
+end
+
+---Gives an attachment copies of sway modifiers in one sway record of the weapon.
+---@param p_Modifiers table[] as m_SwayModifiers gives them
+local function m_CopySway(p_Op, p_Weapon, p_Sway, p_Unlock, p_Modifiers)
+	for _, l_Found in ipairs(p_Modifiers) do
+		local s_Modifier = m_Check(p_Op:Copy(l_Found.modifier, nil, p_Weapon.instance))
+		m_Check(p_Op:Set(s_Modifier, 'UnlockAsset', p_Unlock))
+		m_Check(p_Op:Insert(m_Check(p_Op:Own(p_Weapon, p_Sway)), 'Modifiers', s_Modifier))
+	end
+end
+
+---The modifiers of an attachment in the order of the weapon's entries.
+local function m_ModifiersOf(p_Op, p_Data, p_Unlock)
+	local s_Modifiers = {}
+
+	for _, l_Entry in ipairs(m_Check(p_Op:Get(p_Data, 'WeaponModifierData'))) do
+		if m_Same(l_Entry.UnlockAsset, p_Unlock) then
+			for _, l_Modifier in ipairs(l_Entry.Modifiers) do
+				table.insert(s_Modifiers, l_Modifier)
+			end
+		end
+	end
+
+	return s_Modifiers
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Lists
+
+---@param p_Unlocks table all of a third list
+---@return boolean hasAmmunition true for ammunition in place of barrels, such as the slugs of a shotgun
+local function m_HasAmmunition(p_Unlocks)
+	return #p_Unlocks > 0 and m_IndexOf(p_Unlocks, EMPTY[LISTS.Barrel]) == nil
+end
+
+---Gives a weapon the lists it does not have. Pistols of the game have none or three, and the game's screens read the third
+---one of every weapon with a table.
+local function m_AddLists(p_Op, p_Weapon, p_Data)
+	local s_Count = #m_Lists(p_Op, p_Data)
+
+	if s_Count >= #EMPTY then
+		return
+	end
+
+	local function New(p_Type)
+		return m_Check(p_Op:New(p_Type, p_Data.partition, nil, p_Weapon.instance))
+	end
+
+	local s_Customization = m_Check(p_Op:Get(p_Data, 'Customization'))
+
+	if m_IsEmpty(s_Customization) then
+		s_Customization = New('SoldierWeaponCustomizationAsset')
+		m_Check(p_Op:Set(s_Customization, 'Customization', New('CustomizationTable')))
+		m_Check(p_Op:Set(p_Data, 'Customization', s_Customization))
+	end
+
+	local s_Table = m_Check(p_Op:Own(p_Weapon, m_Check(p_Op:Get(s_Customization, 'Customization'))))
+	local s_Parts = m_Check(p_Op:Get(s_Table, 'UnlockParts'))
+
+	for i = s_Count + 1, #EMPTY do
+		s_Parts[i] = New('CustomizationUnlockParts')
+		m_Check(p_Op:Set(s_Parts[i], 'SelectableUnlocks', { EMPTY[i] }))
+	end
+
+	m_Check(p_Op:Set(s_Table, 'UnlockParts', s_Parts))
+end
+
+---The weapon's own list for a type, made when the weapon has none. An empty list gets the choice for no attachment first,
+---so that nobody has to use the new one.
+---@return table list, integer index
+local function m_ListFor(p_Op, p_Weapon, p_Data, p_Notes, p_Type)
+	local s_Index = m_Check(LISTS[p_Type], 'Choose a type for the attachment.')
+	m_AddLists(p_Op, p_Weapon, p_Data)
+
+	local s_Lists = m_Lists(p_Op, p_Data)
+	local s_List = s_Lists[s_Index]
+
+	if p_Type == 'Barrel' and m_HasAmmunition(m_Unlocks({ s_List }, m_Off(p_Notes, s_List.part))) then
+		s_Index = LISTS.Accessory
+		s_List = s_Lists[s_Index]
+	end
+
+	s_List.part = m_Check(p_Op:Own(p_Weapon, s_List.part))
+
+	if #s_List.unlocks == 0 then
+		local s_Note = nil
+
+		for _, l_Off in ipairs(m_Off(p_Notes, s_List.part)) do
+			if IS_EMPTY[l_Off.unlock.instance] then
+				s_Note = l_Off
+				break
+			end
+		end
+
+		if s_Note ~= nil then
+			m_SwitchOn(s_Lists, p_Notes, s_Note)
+		else
+			s_List.unlocks, s_List.changed = { EMPTY[s_Index] }, true
+		end
+
+		m_SaveLists(p_Op, s_Lists)
+	end
+
+	return s_List, s_Index
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Attachments of other weapons
+
+-- AI_Torch and AI_GuardLight show the light of the weapon's own attachment.
+local function m_IsForBots(p_Name)
+	return p_Name:match('/AI_') ~= nil
+end
+
+---Splits what an attachment shows into its own model and the parts of the weapon that come with it: a mount that several
+---attachments stand on, and the moving parts beside a rigid model, such as the magazine with the suppressor of the PP-2000.
+---The light of the M1911 is shared as a whole, because another attachment is a light and a suppressor.
+---@param p_Objects table[] of m_AllObjects
+---@return table[] model, table[] parts
+local function m_Split(p_Op, p_Objects)
+	local s_Model, s_Parts = {}, {}
+	local s_IsRigid, s_HasOwn = false, false
+
+	for _, l_Item in ipairs(p_Objects) do
+		l_Item.transform = p_Op:Get(l_Item.object, 'Transform')
+		l_Item.mesh = m_Check(p_Op:Get(l_Item.object, 'Asset1p'))
+		s_HasOwn = s_HasOwn or not l_Item.shared
+		s_IsRigid = s_IsRigid or (not l_Item.shared and l_Item.transform ~= nil)
+	end
+
+	for _, l_Item in ipairs(p_Objects) do
+		local s_IsPart = (s_HasOwn and l_Item.shared) or (s_IsRigid and l_Item.transform == nil)
+		table.insert(s_IsPart and s_Parts or s_Model, l_Item)
+	end
+
+	return s_Model, s_Parts
+end
+
+local ROWS = { 'left', 'up', 'forward', 'trans' }
+
+local function m_Matrix(p_Transform)
+	local s_Rows = {}
+
+	for i, l_Row in ipairs(ROWS) do
+		s_Rows[i] = Vec3(p_Transform[l_Row].x, p_Transform[l_Row].y, p_Transform[l_Row].z)
+	end
+
+	return LinearTransform(table.unpack(s_Rows))
+end
+
+local function m_Values(p_Matrix)
+	local s_Values = {}
+
+	for _, l_Row in ipairs(ROWS) do
+		local s_Row = p_Matrix[l_Row]
+		s_Values[l_Row] = { x = s_Row.x, y = s_Row.y, z = s_Row.z }
+	end
+
+	return s_Values
+end
+
+---The unlocks with a model on the weapon and those in its lists. The game's pistols have a suppressor, a laser and a light
+---that no list has. The players get them as weapons of their own.
+local function m_Shown(p_Op, p_Data, p_Notes)
+	local s_Unlocks = m_Unlocks(m_Lists(p_Op, p_Data), p_Notes)
+
+	for _, l_Socket in ipairs(m_Check(p_Op:Get(p_Data, 'Sockets'))) do
+		local s_Unlock = m_Check(p_Op:Get(l_Socket, 'UnlockAsset'))
+
+		if not m_IsEmpty(s_Unlock) and m_IndexOf(s_Unlocks, s_Unlock) == nil and
+			not m_IsForBots(m_Check(p_Op:Get(s_Unlock, 'Name'))) then
+			table.insert(s_Unlocks, s_Unlock)
+		end
+	end
+
+	return s_Unlocks
+end
+
+---What each attachment of m_Shown shows, in the order of the weapon's lists.
+---@return table[] attachments { unlock (its guid), model, parts }, the last two as m_Split gives them
+local function m_ShownModels(p_Op, p_Data, p_Notes)
+	local s_Unlocks = m_Shown(p_Op, p_Data, p_Notes)
+	local s_Objects = m_AllObjects(p_Op, p_Data, s_Unlocks)
+	local s_Attachments = {}
+
+	for _, l_Unlock in ipairs(s_Unlocks) do
+		local s_Model, s_Parts = m_Split(p_Op, s_Objects[l_Unlock.instance] or {})
+		table.insert(s_Attachments, { unlock = l_Unlock.instance, model = s_Model, parts = s_Parts })
+	end
+
+	return s_Attachments
+end
+
+-- In metres. All sights of a weapon sit closer together, and so do all barrels.
+local GUIDE_DISTANCE = 0.1
+
+---The attachment that shows where something of another weapon belongs on this one: both weapons have one with the same
+---model. Of several it is the one that sits closest on the other weapon, the attachment itself if this weapon has it.
+---@param p_Theirs table[] m_ShownModels of the other weapon, the first one wins when several sit at the same distance
+---@param p_Place table where the attachment sits on the other weapon
+---@return table|nil guide { move (the matrix from a place there to the one here), unlock (its guid on this weapon),
+---theirUnlock, parts, socket }
+local function m_Guide(p_Op, p_Data, p_Notes, p_Theirs, p_Place)
+	local s_Ours = {}
+
+	for _, l_Attachment in ipairs(m_ShownModels(p_Op, p_Data, p_Notes)) do
+		local s_Note = m_NoteOf(p_Notes, { instance = l_Attachment.unlock })
+
+		if s_Note == nil or not s_Note.otherModel then
+			for _, l_Item in ipairs(l_Attachment.model) do
+				if l_Item.transform ~= nil and not m_IsEmpty(l_Item.mesh) and s_Ours[l_Item.mesh.instance] == nil then
+					s_Ours[l_Item.mesh.instance] = { unlock = l_Attachment.unlock, item = l_Item, parts = l_Attachment.parts }
+				end
+			end
+		end
+	end
+
+	local s_Guide, s_Closest = nil, GUIDE_DISTANCE
+	local s_Place = m_Matrix(p_Place).trans
+
+	for _, l_Attachment in ipairs(p_Theirs) do
+		for _, l_Item in ipairs(l_Attachment.model) do
+			local s_Same = l_Item.transform ~= nil and not m_IsEmpty(l_Item.mesh) and s_Ours[l_Item.mesh.instance]
+			local s_Distance = s_Same and m_Matrix(l_Item.transform).trans:Distance(s_Place) or math.huge
+
+			if s_Distance < s_Closest then
+				s_Closest = s_Distance
+				s_Guide = { move = m_Matrix(l_Item.transform):Inverse() * m_Matrix(s_Same.item.transform), unlock = s_Same.unlock,
+					theirUnlock = l_Attachment.unlock, parts = s_Same.parts, socket = s_Same.item.socket }
+			end
+		end
+	end
+
+	return s_Guide
+end
+
+---Where a model from Blender starts on a weapon: beside the weapon's own attachments as on the weapon that Blender made it
+---for. Without an attachment that both weapons have, it gets the place that it has in Blender.
+---@param p_Model table an entry of WeaponModels
+---@return table transform, string bone
+local function m_StartOf(p_Op, p_Weapon, p_Data, p_Notes, p_Model)
+	local s_Maker = nil
+
+	for _, l_Change in pairs(GameplayEdits.m_Changes) do
+		if l_Change.field == '@received' and l_Change.value.models[p_Model.key] ~= nil then
+			if m_Same(l_Change, p_Weapon) then
+				return p_Model.place, WEAPON_ROOT
+			end
+
+			s_Maker = { partition = l_Change.partition, instance = l_Change.instance }
+		end
+	end
+
+	local s_MakerData = s_Maker ~= nil and GameplayEdits:WeaponData(s_Maker) or nil
+	local s_Guide = nil
+
+	if s_MakerData ~= nil then
+		local s_Theirs = m_ShownModels(p_Op, s_MakerData, m_Notes(p_Op, s_Maker))
+		s_Guide = m_Guide(p_Op, p_Data, p_Notes, s_Theirs, p_Model.place)
+	end
+
+	if s_Guide == nil then
+		return p_Model.place, WEAPON_ROOT
+	end
+
+	return m_Values(m_Matrix(p_Model.place) * s_Guide.move), m_Check(p_Op:Get(s_Guide.socket, 'BoneName'))
+end
+
+---Gives an unlock a model from Blender, which every view shows. One without a place has parts on joints of the weapon.
+---@param p_Model table an entry of WeaponModels with the use 'Attachment'
+---@param p_Transform table|nil where it sits on the root of the weapon, see m_StartOf when nil
+local function m_AddModel(p_Op, p_Weapon, p_Data, p_Notes, p_Unlock, p_Model, p_Transform)
+	local s_Transform, s_Bone = p_Transform, WEAPON_ROOT
+
+	if p_Model.place ~= nil and s_Transform == nil then
+		s_Transform, s_Bone = m_StartOf(p_Op, p_Weapon, p_Data, p_Notes, p_Model)
+	end
+
+	local s_Object = m_NewObject(p_Op, p_Weapon, p_Data, p_Model)
+	m_AddObject(p_Op, p_Weapon, p_Data, p_Unlock, s_Object, s_Bone)
+
+	if s_Transform ~= nil then
+		m_SetTransform(p_Op, p_Weapon, p_Data, s_Object, s_Transform)
+	end
+end
+
+---Gives an attachment a model.
+---@param p_Model table|nil the unlock of another attachment of the weapon, or { imported = the id of a model from
+---Blender, transform = where it sits, or nil for a start position }
+---@return string|nil files for the note
+local function m_GiveModel(p_Op, p_Weapon, p_Data, p_Notes, p_Unlock, p_Model)
+	if p_Model == nil then
+		return nil
+	elseif p_Model.imported ~= nil then
+		m_AddModel(p_Op, p_Weapon, p_Data, p_Notes, p_Unlock, m_Check(WeaponModels:Find(p_Model.imported),
+			'The project does not have this model.'), p_Model.transform)
+		return nil
+	end
+
+	m_AddSocket(p_Op, p_Weapon, p_Data, p_Unlock, m_ObjectsToCopy(p_Op, p_Data, p_Notes, p_Model))
+
+	local s_Note = m_NoteOf(p_Notes, p_Model)
+
+	return s_Note and s_Note.files
+end
+
+-- What belongs to the weapon that an attachment was made for. The other weapon keeps its own round and launch speed.
+local WEAPON_MODIFIERS = { WeaponFiringDataModifier = true, WeaponProjectileModifier = true, WeaponShotModifier = true }
+
+local AIM = 'WeaponAnimationConfigurationModifier'
+local AIM_FIELD = 'AnimationConfiguration'
+local AIM_OFFSETS = { 'WeaponZoomedOffsetX', 'WeaponZoomedOffsetY', 'WeaponZoomedOffsetZ' }
+
+---How the weapon is held for aiming with an attachment, nil without a value of its own.
+local function m_AimOf(p_Op, p_Data, p_Unlock)
+	for _, l_Modifier in ipairs(m_ModifiersOf(p_Op, p_Data, p_Unlock)) do
+		if p_Op:Type(l_Modifier) == AIM then
+			return m_Check(p_Op:Get(l_Modifier, AIM_FIELD))
+		end
+	end
+end
+
+---Aims through a sight of another weapon as this weapon does through the guide, with the difference that the two sights
+---have on the other weapon.
+local function m_CopyAim(p_Op, p_Weapon, p_Data, p_FromData, p_Unlock, p_Source, p_Guide)
+	local s_Aim = m_AimOf(p_Op, p_FromData, p_Source)
+	local s_Ours = m_AimOf(p_Op, p_Data, { instance = p_Guide.unlock })
+	local s_Theirs = m_AimOf(p_Op, p_FromData, { instance = p_Guide.theirUnlock })
+
+	if s_Aim == nil or s_Ours == nil or s_Theirs == nil then
+		return
+	end
+
+	local s_Offsets = m_Check(p_Op:Copy(s_Ours.WeaponOffsetModuleData, nil, p_Weapon.instance))
+
+	for _, l_Field in ipairs(AIM_OFFSETS) do
+		local s_Difference = m_Check(p_Op:Get(s_Aim.WeaponOffsetModuleData, l_Field)) -
+			m_Check(p_Op:Get(s_Theirs.WeaponOffsetModuleData, l_Field))
+
+		if s_Difference ~= 0 then
+			m_Check(p_Op:Set(s_Offsets, l_Field, m_Check(p_Op:Get(s_Offsets, l_Field)) + s_Difference))
+		end
+	end
+
+	s_Aim.WeaponOffsetModuleData = s_Offsets
+	s_Aim.WeaponSpeedModuleData = s_Ours.WeaponSpeedModuleData
+
+	m_Check(WeaponAttachments:Change(p_Op, { weapon = p_Weapon, unlock = p_Unlock, modifier = AIM,
+		values = { [AIM_FIELD] = s_Aim } }))
+end
+
+-- Above the grip, where the game's revolver has its sight. For weapons that have no sight to go by.
+local SIGHT_PLACE = Vec3(0, 0.06, 0.1)
+
+local function m_BlueprintName(p_Op, p_Weapon)
+	return m_Check(p_Op:Get(m_Check(p_Op:Get(p_Weapon, 'Weapon')), 'Name'))
+end
+
+---Gives an attachment the model and the changes of one of another weapon.
+---@return string|nil files for the note
+local function m_CopyFrom(p_Op, p_Weapon, p_Data, p_Notes, p_Unlock, p_Type, p_From, p_Source)
+	local s_FromData = m_Check(GameplayEdits:WeaponData(p_From))
+	local s_FromNotes = m_Notes(p_Op, p_From)
+	local s_Theirs = m_ShownModels(p_Op, s_FromData, s_FromNotes)
+	local s_Model = {}
+	local s_Place = nil
+
+	-- Other attachments can sit at the same place, so its own model goes first.
+	for i, l_Attachment in ipairs(s_Theirs) do
+		if l_Attachment.unlock == p_Source.instance then
+			s_Model = l_Attachment.model
+			table.insert(s_Theirs, 1, table.remove(s_Theirs, i))
+			break
+		end
+	end
+
+	for _, l_Item in ipairs(s_Model) do
+		s_Place = s_Place or l_Item.transform
+	end
+
+	local s_Guide = s_Place and m_Guide(p_Op, p_Data, p_Notes, s_Theirs, s_Place)
+	local s_Move = LinearTransform()
+
+	if s_Guide ~= nil then
+		s_Move = s_Guide.move
+	elseif s_Place ~= nil and p_Type == 'Sight' then
+		s_Move.trans = SIGHT_PLACE - m_Matrix(s_Place).trans
+	end
+
+	for _, l_Item in ipairs(s_Model) do
+		l_Item.socket = s_Guide and s_Guide.socket or l_Item.socket
+		l_Item.transform = l_Item.transform and m_Values(m_Matrix(l_Item.transform) * s_Move)
+	end
+
+	if s_Guide ~= nil then
+		table.move(s_Guide.parts, 1, #s_Guide.parts, #s_Model + 1, s_Model)
+	end
+
+	local s_Socket = m_AddSocket(p_Op, p_Weapon, p_Data, p_Unlock, s_Model)
+
+	-- A bone of the other weapon, such as the cover of the M249, can be anywhere on this one.
+	if s_Socket ~= nil and s_Guide == nil and s_Place ~= nil then
+		m_Check(p_Op:Set(s_Socket, 'BoneName', WEAPON_ROOT))
+	end
+
+	local s_Modifiers = {}
+	local s_Fire = nil
+
+	for _, l_Modifier in ipairs(m_ModifiersOf(p_Op, s_FromData, p_Source)) do
+		local s_Type = p_Op:Type(l_Modifier)
+
+		if s_Type == 'WeaponFiringDataModifier' then
+			s_Fire = m_Check(p_Op:Get(m_Check(p_Op:Get(l_Modifier, 'WeaponFiring')), 'PrimaryFire'))
+		end
+
+		if s_Type ~= AIM and (not WEAPON_MODIFIERS[s_Type] or #GameplayEdits:EffectiveChanges(l_Modifier.instance, {}) > 0) then
+			table.insert(s_Modifiers, l_Modifier)
+		end
+	end
+
+	m_CopyModifiers(p_Op, p_Weapon, p_Data, p_Unlock, s_Modifiers)
+
+	-- The suppressor of a pistol has its sound in firing settings of its own.
+	if s_Fire ~= nil then
+		m_Check(WeaponAttachments:Change(p_Op, { weapon = p_Weapon, unlock = p_Unlock, modifier = 'WeaponSoundModifier',
+			values = { Sound = m_Check(p_Op:Get(s_Fire, 'Sound')) } }))
+		m_Check(WeaponAttachments:Change(p_Op, { weapon = p_Weapon, unlock = p_Unlock, modifier = 'WeaponFiringEffectsModifier',
+			values = { FireEffects1p = m_Check(p_Op:Get(s_Fire, 'FireEffects1p')), FireEffects3p = m_Check(p_Op:Get(s_Fire, 'FireEffects3p')) } }))
+	end
+
+	if s_Guide ~= nil then
+		m_CopyAim(p_Op, p_Weapon, p_Data, s_FromData, p_Unlock, p_Source, s_Guide)
+	end
+
+	local s_Factors = m_SwayModifiers(p_Op, m_Sways(p_Op, p_From, s_FromData)[1], p_Source)
+
+	for _, l_Sway in ipairs(m_Sways(p_Op, p_Weapon, p_Data)) do
+		m_CopySway(p_Op, p_Weapon, l_Sway, p_Unlock, s_Factors)
+	end
+
+	for _, l_Item in ipairs(s_Model) do
+		if not m_IsEmpty(l_Item.mesh) and WeaponModels:Find(l_Item.mesh.instance) ~= nil then
+			return nil
+		end
+	end
+
+	local s_Note = m_NoteOf(s_FromNotes, p_Source)
+	local s_Files = s_Note and s_Note.files or m_BlueprintName(p_Op, p_From)
+
+	return s_Files ~= m_BlueprintName(p_Op, p_Weapon) and s_Files or nil
+end
+
+-- By the end of the asset name in lower case. The game has these in the list of sights, of accessories or of barrels.
+local TYPE_BY_NAME = {
+	silencer = 'Barrel',
+	suppressor = 'Barrel',
+	heavybarrel = 'Barrel',
+	heavy_barrel = 'Barrel',
+	pointer = 'Accessory',
+	laser = 'Accessory',
+	light = 'Accessory',
+	mag = 'Accessory',
+}
+
+---The type of an attachment by the list it is in.
+local function m_TypeOf(p_Lists, p_Note, p_Notes)
+	local s_List = m_ListOf(p_Lists, p_Note.unlock, p_Note)
+
+	if s_List == p_Lists[LISTS.Barrel] then
+		return m_HasAmmunition(m_Unlocks({ s_List }, m_Off(p_Notes, s_List.part))) and 'Ammunition' or 'Barrel'
+	end
+
+	for l_Type, l_Index in pairs(LISTS) do
+		if s_List == p_Lists[l_Index] then
+			return l_Type
+		end
+	end
+end
+
+---The type of an attachment of the game for another weapon, nil for ammunition and launchers.
+---@param p_Index integer|nil the list it is in
+local function m_GameType(p_Name, p_Index)
+	for l_End, l_Type in pairs(TYPE_BY_NAME) do
+		if p_Name:endsWith(l_End) then
+			return l_Type
+		end
+	end
+
+	return p_Index ~= nil and (p_Index == LISTS.Sight and 'Sight' or 'Accessory') or nil
+end
+
+---The attachments of one weapon of the game that other weapons can have. It reads the records themselves, because this goes
+---through all weapons.
+---@return table[] attachments { unlock, asset, type, model (guid of the first person mesh or nil) }
+local function m_GameAttachments(p_Unlock)
+	local s_Data = SoldierWeaponData(SoldierWeaponBlueprint(p_Unlock.weapon).object)
+	local s_Found, s_ByUnlock = {}, {}
+
+	local function Add(p_Attachment, p_Index)
+		local s_Guid = p_Attachment ~= nil and tostring(p_Attachment.instanceGuid):lower()
+
+		if s_Guid and s_ByUnlock[s_Guid] == nil and not IS_EMPTY[s_Guid] then
+			local s_Name = Asset(p_Attachment).name
+			s_ByUnlock[s_Guid] = { unlock = EbxEdits.Reference(p_Attachment), asset = s_Name, meshes = {},
+				type = not m_IsForBots(s_Name) and m_GameType(s_Name:lower(), p_Index) or nil }
+
+			if s_ByUnlock[s_Guid].type ~= nil then
+				table.insert(s_Found, s_ByUnlock[s_Guid])
+			end
+		end
+
+		return s_ByUnlock[s_Guid]
+	end
+
+	local s_Table = s_Data.customization and SoldierWeaponCustomizationAsset(s_Data.customization).customization
+
+	for i, l_Part in pairs(s_Table and CustomizationTable(s_Table).unlockParts or {}) do
+		local s_Attachments, s_Unlocks = {}, {}
+
+		for _, l_Attachment in pairs(CustomizationUnlockParts(l_Part).selectableUnlocks) do
+			table.insert(s_Attachments, l_Attachment)
+			table.insert(s_Unlocks, EbxEdits.Reference(l_Attachment))
+		end
+
+		if i < LISTS.Barrel or (i == LISTS.Barrel and not m_HasAmmunition(s_Unlocks)) then
+			for _, l_Attachment in ipairs(s_Attachments) do
+				Add(l_Attachment, i)
+			end
+		end
+	end
+
+	-- A mesh that several attachments show is a mount or another part of the weapon.
+	local s_Uses = {}
+
+	for _, l_Socket in pairs(s_Data.sockets) do
+		local s_Entry = Add(SocketData(l_Socket).unlockAsset)
+
+		for _, l_Object in pairs(s_Entry and s_Entry.type and SocketData(l_Socket).availableObjects or {}) do
+			local s_Mesh = EbxEdits.Typed(l_Object).asset1p
+
+			if s_Mesh ~= nil and s_Mesh:Is('MeshAsset') then
+				local s_Guid = tostring(s_Mesh.instanceGuid):lower()
+				table.insert(s_Entry.meshes, s_Guid)
+				s_Uses[s_Guid] = (s_Uses[s_Guid] or 0) + 1
+			end
+		end
+	end
+
+	for _, l_Entry in ipairs(s_Found) do
+		for _, l_Mesh in ipairs(l_Entry.meshes) do
+			l_Entry.model = l_Entry.model or (s_Uses[l_Mesh] == 1 and l_Mesh or nil)
+		end
+	end
+
+	return s_Found
+end
+
+---The attachments of all other weapons of the level and the project. An attachment of the game is listed once for all
+---weapons that have it with the same model.
+---@param p_Args table { weapon }
+---@return table|nil result { attachments = { { unlock, weapon, type, name (of the project's) or asset, weapons (names) } } }
+function WeaponAttachments:Others(p_Op, p_Args)
+	return m_Run(function()
+		local s_Attachments = {}
+		local s_Game = {}
+
+		for _, l_Unlock in ipairs(WeaponRecords:Unlocks()) do
+			if GameplayEdits:EntryOf(l_Unlock.instance) == nil then
+				local s_Unlock = GameplayEdits:FindUnlock(l_Unlock)
+
+				if s_Unlock ~= nil then
+					table.insert(s_Game, { reference = l_Unlock, unlock = s_Unlock, name = WeaponRecords:WeaponName(l_Unlock) })
+				end
+			elseif not m_Same(l_Unlock, p_Args.weapon) then
+				local s_Notes = m_Notes(p_Op, l_Unlock)
+				local s_Lists = #s_Notes > 0 and m_Lists(p_Op, m_Check(GameplayEdits:WeaponData(l_Unlock))) or {}
+
+				for _, l_Note in ipairs(s_Notes) do
+					if l_Note.custom then
+						table.insert(s_Attachments, { unlock = l_Note.unlock, weapon = l_Unlock, name = l_Note.name,
+							type = m_TypeOf(s_Lists, l_Note, s_Notes), weapons = { WeaponRecords:WeaponName(l_Unlock) } })
+					end
+				end
+			end
+		end
+
+		table.sort(s_Game, function(p_A, p_B) return p_A.name < p_B.name end)
+
+		local s_Seen, s_ByModel = {}, {}
+
+		for _, l_Weapon in ipairs(s_Game) do
+			for _, l_Attachment in ipairs(not s_Seen[l_Weapon.name] and m_GameAttachments(l_Weapon.unlock) or {}) do
+				local s_Key = l_Attachment.model or l_Attachment.asset:match('[^_]*$'):lower()
+
+				if s_ByModel[s_Key] ~= nil then
+					table.insert(s_ByModel[s_Key].weapons, l_Weapon.name)
+				else
+					s_ByModel[s_Key] = { unlock = l_Attachment.unlock, weapon = l_Weapon.reference, type = l_Attachment.type,
+						asset = l_Attachment.asset, weapons = { l_Weapon.name } }
+					table.insert(s_Attachments, s_ByModel[s_Key])
+				end
+			end
+
+			s_Seen[l_Weapon.name] = true
+		end
+
+		return { attachments = s_Attachments }
+	end)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- New attachments
+
+---Names the unlock of an attachment. The menu finds an attachment by the hash of its name, and so do saved choices.
+local function m_NameUnlock(p_Op, p_Weapon, p_Unlock, p_Name)
+	local s_Name = m_Check(p_Op:Get(p_Weapon, 'Name')) .. '/' .. p_Name
+	m_Check(p_Op:Set(p_Unlock, 'Name', s_Name))
+	m_Check(p_Op:Set(p_Unlock, 'DebugUnlockId', p_Name))
+	m_Check(p_Op:Set(p_Unlock, 'Identifier', GameplayEdits.HashString(s_Name)))
+end
+
+---@param p_Args table { weapon, name, type (a key of LISTS) } and one of these: copyOf (unlock), with from (the unlock of
+---the other weapon that has it) when it is not one of this weapon, or model (see m_GiveModel)
 function WeaponAttachments:Create(p_Op, p_Args)
 	return m_Run(function()
 		local s_Weapon = p_Args.weapon
@@ -561,55 +1307,80 @@ function WeaponAttachments:Create(p_Op, p_Args)
 		local s_Notes = m_Notes(p_Op, s_Weapon)
 		m_CheckName(s_Notes, p_Args.name)
 
-		local s_Part = m_Check(p_Op:Own(s_Weapon, p_Args.part))
-		local s_Count = #m_Check(p_Op:Get(s_Part, 'SelectableUnlocks'))
-		local s_Source = p_Args.copyOf or m_Check(p_Op:Get(s_Part, 'SelectableUnlocks'))[1]
-		m_Check(s_Source, 'This group has no attachment to start from.')
+		local s_List, s_Index = m_ListFor(p_Op, s_Weapon, s_Data, s_Notes, p_Args.type)
+		local s_Unlock = m_Check(p_Op:Copy(p_Args.copyOf or EMPTY[s_Index], 'New attachment ' .. p_Args.name, s_Weapon.instance))
+		m_NameUnlock(p_Op, s_Weapon, s_Unlock, p_Args.name)
 
-		local s_Name = m_Check(p_Op:Get(s_Weapon, 'Name')) .. '/' .. p_Args.name
-		local s_Unlock = m_Check(p_Op:Copy(s_Source, 'New attachment ' .. p_Args.name, s_Weapon.instance))
-		m_Check(p_Op:Set(s_Unlock, 'Name', s_Name))
-		m_Check(p_Op:Set(s_Unlock, 'DebugUnlockId', p_Args.name))
-		m_Check(p_Op:Set(s_Unlock, 'Identifier', GameplayEdits.HashString(s_Name)))
+		local s_Note = { unlock = s_Unlock, part = s_List.part, name = p_Args.name, custom = true, allowed = true,
+			index = #s_List.unlocks + #m_Off(s_Notes, s_List.part) }
 
-		if p_Args.copyOf ~= nil then
-			m_AddSocket(p_Op, s_Weapon, s_Data, s_Unlock, m_ObjectsToCopy(p_Op, s_Data, s_Notes, p_Args.copyOf))
-
-			local s_Modifiers = {}
-
-			for _, l_Entry in ipairs(m_Check(p_Op:Get(s_Data, 'WeaponModifierData'))) do
-				if m_Same(l_Entry.UnlockAsset, p_Args.copyOf) then
-					for _, l_Modifier in ipairs(l_Entry.Modifiers) do
-						table.insert(s_Modifiers, m_Check(p_Op:Copy(l_Modifier, nil, s_Weapon.instance)))
-					end
-				end
-			end
-
-			if #s_Modifiers > 0 then
-				m_AddEntry(p_Op, s_Data, s_Unlock, s_Modifiers)
-
-				for _, l_Modifier in ipairs(s_Modifiers) do
-					m_KeepLaunchers(p_Op, s_Weapon, s_Data, p_Op:Type(l_Modifier))
-				end
-			end
+		if p_Args.from ~= nil then
+			s_Note.files = m_CopyFrom(p_Op, s_Weapon, s_Data, s_Notes, s_Unlock, p_Args.type,
+				p_Args.from, p_Args.copyOf)
+		elseif p_Args.copyOf ~= nil then
+			s_Note.files = m_GiveModel(p_Op, s_Weapon, s_Data, s_Notes, s_Unlock, p_Args.copyOf)
+			m_CopyModifiers(p_Op, s_Weapon, s_Data, s_Unlock, m_ModifiersOf(p_Op, s_Data, p_Args.copyOf))
 
 			for _, l_Sway in ipairs(m_Sways(p_Op, s_Weapon, s_Data)) do
-				for _, l_Found in ipairs(m_SwayModifiers(p_Op, l_Sway, p_Args.copyOf)) do
-					local s_Modifier = m_Check(p_Op:Copy(l_Found.modifier, nil, s_Weapon.instance))
-					m_Check(p_Op:Set(s_Modifier, 'UnlockAsset', s_Unlock))
-					m_Check(p_Op:Insert(m_Check(p_Op:Own(s_Weapon, l_Sway)), 'Modifiers', s_Modifier))
-				end
+				m_CopySway(p_Op, s_Weapon, l_Sway, s_Unlock, m_SwayModifiers(p_Op, l_Sway, p_Args.copyOf))
 			end
-		elseif p_Args.model ~= nil then
-			m_AddSocket(p_Op, s_Weapon, s_Data, s_Unlock, m_ObjectsToCopy(p_Op, s_Data, s_Notes, p_Args.model))
+		else
+			s_Note.isBlank = true
+			s_Note.menu = p_Args.model ~= nil and p_Args.model.instance ~= nil and { picture = p_Args.model } or nil
+			s_Note.files = m_GiveModel(p_Op, s_Weapon, s_Data, s_Notes, s_Unlock, p_Args.model)
 		end
 
-		m_Check(p_Op:Insert(s_Part, 'SelectableUnlocks', s_Unlock))
-		table.insert(s_Notes, { unlock = s_Unlock, part = s_Part, name = p_Args.name, custom = true, allowed = true,
-			index = s_Count + #m_Off(s_Notes, s_Part) })
+		m_CopySight(s_Note, p_Args.from and m_Notes(p_Op, p_Args.from) or s_Notes, p_Args.copyOf or p_Args.model)
+
+		m_Check(p_Op:Insert(s_List.part, 'SelectableUnlocks', s_Unlock))
+		table.insert(s_Notes, s_Note)
 		m_SaveNotes(p_Op, s_Weapon, s_Notes)
 
 		return { unlock = s_Unlock }
+	end)
+end
+
+---Gives a new weapon the attachments that were made, switched off or moved on the weapon it is a copy of.
+---@param p_Weapon table the unlock of the new weapon
+---@param p_Source table the unlock of the other one
+---@return table|nil result, string|nil error
+function WeaponAttachments:CopyNotes(p_Op, p_Weapon, p_Source)
+	return m_Run(function()
+		local s_Notes = m_Notes(p_Op, p_Source)
+		local s_Own = {}
+
+		if #s_Notes == 0 then
+			return
+		end
+
+		local function Own(p_Target)
+			s_Own[p_Target.instance] = m_Check(p_Op:Own(p_Weapon, p_Target))
+		end
+
+		for _, l_Note in ipairs(s_Notes) do
+			Own(l_Note.part)
+			-- Zoom gives the attachment its own aiming record again.
+			l_Note.aiming = nil
+
+			if l_Note.custom then
+				-- No record refers to a switched off attachment that has no model and changes nothing.
+				if m_Check(WeaponRecords:Graph(p_Weapon)).nodes[l_Note.unlock.instance] ~= nil then
+					Own(l_Note.unlock)
+				else
+					s_Own[l_Note.unlock.instance] = m_Check(p_Op:Copy(l_Note.unlock, nil, p_Weapon.instance))
+				end
+
+				m_NameUnlock(p_Op, p_Weapon, s_Own[l_Note.unlock.instance], l_Note.name)
+			end
+		end
+
+		for _, l_Item in ipairs(m_ObjectsOf(p_Op, m_Check(p_Op:Get(m_Data(p_Op, p_Weapon), 'Sockets')))) do
+			if GameplayEdits:EntryOf(l_Item.object.instance) ~= nil then
+				Own(l_Item.object)
+			end
+		end
+
+		m_SaveNotes(p_Op, p_Weapon, (GameplayEdits.MapReferences(s_Notes, s_Own)))
 	end)
 end
 
@@ -645,20 +1416,25 @@ local function m_IsShared(p_Op, p_Data, p_Object, p_Socket)
 	return false
 end
 
+---Takes a rigid object out of the dropped weapon's list.
+local function m_RemoveTransforms(p_Op, p_Data, p_Object)
+	for i = 0, #m_Check(p_Op:Get(p_Data, 'WeaponStates')) - 1 do
+		local s_Field = 'WeaponStates[' .. i .. '].Mesh3pRigidMeshSocketObjectTransforms'
+		local s_Index = p_Op:Find(p_Data, s_Field, { SocketObject = p_Object })
+
+		if s_Index ~= nil then
+			m_Check(p_Op:Remove(p_Data, s_Field, s_Index))
+		end
+	end
+end
+
 ---Takes the sockets of an attachment made for this weapon off it. The dropped weapon's list keeps the objects that other
 ---sockets use.
 local function m_RemoveSockets(p_Op, p_Data, p_Unlock)
 	for _, l_Socket in ipairs(m_Sockets(p_Op, p_Data, p_Unlock)) do
 		for _, l_Object in ipairs(m_Check(p_Op:Get(l_Socket, 'AvailableObjects'))) do
 			if GameplayEdits:EntryOf(l_Object.instance) ~= nil and not m_IsShared(p_Op, p_Data, l_Object, l_Socket) then
-				for i = 0, #m_Check(p_Op:Get(p_Data, 'WeaponStates')) - 1 do
-					local s_Field = 'WeaponStates[' .. i .. '].Mesh3pRigidMeshSocketObjectTransforms'
-					local s_Index = p_Op:Find(p_Data, s_Field, { SocketObject = l_Object })
-
-					if s_Index ~= nil then
-						m_Check(p_Op:Remove(p_Data, s_Field, s_Index))
-					end
-				end
+				m_RemoveTransforms(p_Op, p_Data, l_Object)
 			end
 		end
 
@@ -743,13 +1519,11 @@ local function m_OwnObject(p_Op, p_Data, p_Unlock, p_Object)
 	local s_Instance = tostring(p_Object.instance):lower()
 	local s_Copy = nil
 
-	for _, l_Socket in ipairs(m_Sockets(p_Op, p_Data, p_Unlock)) do
-		for _, l_Object in ipairs(m_Check(p_Op:Get(l_Socket, 'AvailableObjects'))) do
-			if l_Object.instance == s_Instance then
-				return l_Object
-			elseif GameplayEdits:IsCopyOf(l_Object.instance, s_Instance) then
-				s_Copy = l_Object
-			end
+	for _, l_Item in ipairs(m_ObjectsOf(p_Op, m_Sockets(p_Op, p_Data, p_Unlock))) do
+		if l_Item.object.instance == s_Instance then
+			return l_Item.object
+		elseif GameplayEdits:IsCopyOf(l_Item.object.instance, s_Instance) then
+			s_Copy = l_Item.object
 		end
 	end
 
@@ -786,31 +1560,65 @@ function WeaponAttachments:Place(p_Op, p_Args)
 	end)
 end
 
----Shows the model of another attachment of the weapon where that one has it, or no model.
----@param p_Args table { weapon, unlock, model (unlock) or nil }
+---Shows another model: of another attachment of the weapon, where that one has it, of Blender, or none.
+---@param p_Args table { weapon, unlock, model (see m_GiveModel) }
 function WeaponAttachments:SetModel(p_Op, p_Args)
 	return m_Run(function()
+		if p_Args.model ~= nil and m_Same(p_Args.model, p_Args.unlock) then
+			return
+		end
+
 		local s_Data = m_Data(p_Op, p_Args.weapon)
 		local s_Notes = m_Notes(p_Op, p_Args.weapon)
-		m_CustomNote(s_Notes, p_Args.unlock)
+		local s_Note = m_CustomNote(s_Notes, p_Args.unlock)
 
-		local s_Objects = p_Args.model ~= nil and m_ObjectsToCopy(p_Op, s_Data, s_Notes, p_Args.model) or {}
 		m_RemoveSockets(p_Op, s_Data, p_Args.unlock)
-		m_AddSocket(p_Op, p_Args.weapon, s_Data, p_Args.unlock, s_Objects)
+		s_Note.files = m_GiveModel(p_Op, p_Args.weapon, s_Data, s_Notes, p_Args.unlock, p_Args.model)
+		m_CopySight(s_Note, s_Notes, p_Args.model)
+		m_SaveNotes(p_Op, p_Args.weapon, s_Notes)
 	end)
+end
+
+-- The fields of a firing function that these modifiers replace as a whole.
+local FIRE_FIELDS = {
+	WeaponSoundModifier = { 'Sound' },
+	WeaponFiringEffectsModifier = { 'FireEffects1p', 'FireEffects3p' },
+}
+
+---Gives a new modifier the values that the weapon has without it.
+---@param p_Firing table|nil the firing settings that the attachment brings
+local function m_StartAsWeapon(p_Op, p_Weapon, p_Data, p_Modifier, p_Type, p_Firing)
+	if p_Type == 'WeaponAnimationConfigurationModifier' then
+		m_Check(p_Op:Set(p_Modifier, 'AnimationConfiguration', m_Check(p_Op:Get(p_Data, 'WeaponStates[0].AnimationConfiguration'))))
+	elseif FIRE_FIELDS[p_Type] ~= nil then
+		local s_Primary = m_Check(p_Op:Get(p_Firing or m_Check(p_Op:Get(p_Data, 'WeaponFiring')), 'PrimaryFire'))
+
+		for _, l_Field in ipairs(FIRE_FIELDS[p_Type]) do
+			m_Check(p_Op:Set(p_Modifier, l_Field, m_Check(p_Op:Get(s_Primary, l_Field))))
+		end
+	end
+
+	if p_Type == 'WeaponSoundModifier' then
+		m_Check(WeaponSounds:Keep(p_Op, p_Weapon, p_Modifier))
+	end
 end
 
 ---The attachment's modifier of a type that this weapon alone uses, made when p_Create is set.
 local function m_Modifier(p_Op, p_Weapon, p_Data, p_Unlock, p_Type, p_Create)
 	local s_EntryIndex = nil
+	local s_Firing = nil
 
 	for i, l_Entry in ipairs(m_Check(p_Op:Get(p_Data, 'WeaponModifierData'))) do
 		if m_Same(l_Entry.UnlockAsset, p_Unlock) then
 			s_EntryIndex = i - 1
 
 			for j, l_Modifier in ipairs(l_Entry.Modifiers) do
-				if m_Check(p_Op:Type(l_Modifier)) == p_Type then
+				local s_Type = m_Check(p_Op:Type(l_Modifier))
+
+				if s_Type == p_Type then
 					return m_Check(p_Op:Own(p_Weapon, l_Modifier)), s_EntryIndex, j - 1
+				elseif s_Type == 'WeaponFiringDataModifier' then
+					s_Firing = m_Check(p_Op:Get(l_Modifier, 'WeaponFiring'))
 				end
 			end
 		end
@@ -829,6 +1637,7 @@ local function m_Modifier(p_Op, p_Weapon, p_Data, p_Unlock, p_Type, p_Create)
 	end
 
 	m_KeepLaunchers(p_Op, p_Weapon, p_Data, p_Type)
+	m_StartAsWeapon(p_Op, p_Weapon, p_Data, s_Modifier, p_Type, s_Firing)
 
 	return s_Modifier
 end
@@ -882,14 +1691,15 @@ function WeaponAttachments:RemoveSway(p_Op, p_Weapon, p_Data, p_Unlock)
 	end
 end
 
----Sets fields of one modifier of the attachment, or removes the modifier without values.
+---Sets fields of one modifier of the attachment, or removes the modifier without values. An empty table makes one with the
+---values of the weapon where these are the fields of m_StartAsWeapon.
 ---GunSwayModifierData takes factors, which go into every stance.
 ---@param p_Args table { weapon, unlock, modifier (type), values = { [field] = value } or nil, start = { [field] = value }
 ---or nil, which only a new modifier gets }
 function WeaponAttachments:Change(p_Op, p_Args)
 	return m_Run(function()
 		local s_Data = m_Data(p_Op, p_Args.weapon)
-		local s_HasValues = type(p_Args.values) == 'table' and next(p_Args.values) ~= nil
+		local s_HasValues = type(p_Args.values) == 'table'
 
 		if p_Args.modifier == 'GunSwayModifierData' then
 			if not s_HasValues then
@@ -935,7 +1745,7 @@ function WeaponAttachments:UseWeaponAmmunition(p_Op, p_Args)
 		local s_Data = m_Data(p_Op, p_Args.weapon)
 
 		for i, l_Entry in ipairs(m_Check(p_Op:Get(s_Data, 'WeaponModifierData'))) do
-			if m_IndexOf(p_Args, l_Entry.UnlockAsset) ~= nil then
+			if m_IndexOf(p_Args.unlocks, l_Entry.UnlockAsset) ~= nil then
 				local s_Kept = {}
 
 				for _, l_Modifier in ipairs(l_Entry.Modifiers) do
@@ -950,6 +1760,22 @@ function WeaponAttachments:UseWeaponAmmunition(p_Op, p_Args)
 			end
 		end
 	end)
+end
+
+---True when the modifier of another attachment names p_Record in the same field.
+local function m_IsNamedByOthers(p_Op, p_Data, p_Modifier, p_Field, p_Record)
+	local s_Type = p_Op:Type(p_Modifier)
+
+	for _, l_Entry in ipairs(m_Check(p_Op:Get(p_Data, 'WeaponModifierData'))) do
+		for _, l_Modifier in ipairs(l_Entry.Modifiers) do
+			if p_Op:Type(l_Modifier) == s_Type and not m_Same(l_Modifier, p_Modifier)
+				and m_Same(p_Op:Get(l_Modifier, p_Field), p_Record) then
+				return true
+			end
+		end
+	end
+
+	return false
 end
 
 ---Sets the world field of view while aiming with the attachment. Sights share their aiming records, so the attachment
@@ -967,7 +1793,7 @@ function WeaponAttachments:Zoom(p_Op, p_Args)
 			s_Aiming = m_Check(p_Op:Get(s_Data, 'AimingController'))
 		end
 
-		if not m_Same(s_Note.aiming, s_Aiming) then
+		if not m_Same(s_Note.aiming, s_Aiming) or m_IsNamedByOthers(p_Op, s_Data, s_Modifier, 'AimingController', s_Aiming) then
 			s_Aiming = m_Check(p_Op:Copy(s_Aiming, nil, p_Args.weapon.instance))
 
 			local s_Levels = m_Check(p_Op:Get(s_Aiming, 'ZoomLevels'))
@@ -980,6 +1806,164 @@ function WeaponAttachments:Zoom(p_Op, p_Args)
 
 		local s_Levels = m_Check(p_Op:Get(s_Aiming, 'ZoomLevels'))
 		m_Check(p_Op:Set(s_Levels[#s_Levels], 'FieldOfView', p_Args.fieldOfView))
+		m_SaveNotes(p_Op, p_Args.weapon, s_Notes)
+	end)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Sights. A sight stays on its rail. The WeaponOffsetData of the attachment moves the weapon so that the eye looks
+-- through it. The reticle is a flat picture in front of the sight, which shows only while the soldier aims.
+
+---The WeaponOffsetData that only this attachment uses.
+local function m_OwnOffsets(p_Op, p_Weapon, p_Data, p_Unlock)
+	local s_Field = AIM_FIELD .. '.WeaponOffsetModuleData'
+	local s_Modifier = m_Modifier(p_Op, p_Weapon, p_Data, p_Unlock, AIM, true)
+	local s_Offsets = m_Check(p_Op:Get(s_Modifier, s_Field))
+
+	if GameplayEdits:EntryOf(s_Offsets.instance) == nil or m_IsNamedByOthers(p_Op, p_Data, s_Modifier, s_Field, s_Offsets) then
+		s_Offsets = m_Check(p_Op:Copy(s_Offsets, nil, p_Weapon.instance))
+		m_Check(p_Op:Set(s_Modifier, s_Field, s_Offsets))
+	end
+
+	return s_Offsets
+end
+
+---The object with the reticle: the one that has a model for aiming only.
+---@return table|nil object, table|nil socket
+local function m_Reticle(p_Op, p_Data, p_Unlock)
+	for _, l_Item in ipairs(m_ObjectsOf(p_Op, m_Sockets(p_Op, p_Data, p_Unlock))) do
+		if m_IsEmpty(p_Op:Get(l_Item.object, 'Asset1p')) and not m_IsEmpty(p_Op:Get(l_Item.object, 'Asset1pzoom')) then
+			return l_Item.object, l_Item.socket
+		end
+	end
+end
+
+---Sets how the weapon is held while aiming with the attachment.
+---@param p_Args table { weapon, unlock, offset = { x, y, z } (see WeaponSight.ts), reticle = the new transform of the
+---reticle or nil, eye = where the soldier then looks from, in the space of the weapon }
+function WeaponAttachments:Aim(p_Op, p_Args)
+	return m_Run(function()
+		local s_Data = m_Data(p_Op, p_Args.weapon)
+		local s_Offsets = m_OwnOffsets(p_Op, p_Args.weapon, s_Data, p_Args.unlock)
+
+		for i, l_Axis in ipairs({ 'x', 'y', 'z' }) do
+			m_Check(p_Op:Set(s_Offsets, AIM_OFFSETS[i], p_Args.offset[l_Axis]))
+		end
+
+		if p_Args.reticle ~= nil then
+			m_SeparateObjects(p_Op, p_Args.weapon, s_Data, m_Notes(p_Op, p_Args.weapon), p_Args.unlock)
+			local s_Reticle = m_Reticle(p_Op, s_Data, p_Args.unlock)
+			m_SetTransform(p_Op, p_Args.weapon, s_Data, s_Reticle, p_Args.reticle)
+		end
+
+		return { copied = p_Op.m_Copied }
+	end)
+end
+
+---Starts to make a reticle from a picture. The push 'reticleBuilt' brings { id = build, model (for setReticle) or error }.
+---@param p_Args table { build, unlock, file (a name in images, or { name, handle } of an earlier reticle),
+---color = { r, g, b } }
+---@return table|nil result { file = { name, handle } }
+function WeaponAttachments:ImportReticle(_, p_Args, p_Player)
+	return m_Run(function()
+		local s_File = p_Args.file
+
+		if type(s_File) == 'string' then
+			s_File = { name = s_File, handle = m_Check(AuthorFiles:Store('images', s_File)) }
+		end
+
+		-- The header of a PNG file has its size.
+		local s_Data = AssetCompiler:Read(s_File.handle)
+		m_Check(s_Data:sub(2, 4) == 'PNG' or nil, s_File.name .. ' is not a PNG picture.')
+		local s_Width, s_Height = string.unpack('>I4I4', s_Data, 17)
+		local s_X = s_Width / s_Height / 2
+
+		local s_Document = AssetCompiler:JsonWith(json.encode({
+			id = 'reticle/' .. p_Args.unlock.instance,
+			name = 'reticles/' .. p_Args.unlock.instance,
+			parts = { {
+				id = 'reticle',
+				positions = { s_X, 0.5, 0, -s_X, 0.5, 0, -s_X, -0.5, 0, s_X, -0.5, 0 },
+				normals = { 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1 },
+				uv = { 0, 0, 1, 0, 1, 1, 0, 1 },
+				indices = { 0, 2, 1, 0, 3, 2 },
+				slots = { 0, 0 },
+			} },
+		}), { materials = '[{"id":"reticle","name":"Reticle","color":' .. json.encode(p_Args.color) ..
+			',"texture":"data:image/png;base64,' .. AssetCompiler:ReadBase64(s_File.handle) .. '"}]' })
+
+		local s_Player = p_Player.name
+		m_Check(WeaponModels:Import(s_Document, 'Reticle', function(p_Model, p_Error)
+			GameplayCatalog:PushTo(s_Player, { event = 'reticleBuilt', id = p_Args.build, model = p_Model and p_Model.id,
+				error = p_Error })
+		end))
+
+		return { file = s_File }
+	end)
+end
+
+---Gives the attachment a reticle in place of the one it has.
+---@param p_Args table { weapon, unlock, model (of 'reticleBuilt'), transform, file, color }
+function WeaponAttachments:SetReticle(p_Op, p_Args)
+	return m_Run(function()
+		local s_Weapon = p_Args.weapon
+		local s_Data = m_Data(p_Op, s_Weapon)
+		local s_Notes = m_Notes(p_Op, s_Weapon)
+		local s_Model = m_Check(WeaponModels:Find(p_Args.model), 'The project does not have this reticle.')
+		m_SeparateObjects(p_Op, s_Weapon, s_Data, s_Notes, p_Args.unlock)
+
+		local s_Object = m_Reticle(p_Op, s_Data, p_Args.unlock)
+
+		if s_Object == nil then
+			s_Object = m_Check(p_Op:New('WeaponRegularSocketObjectData', s_Data.partition, nil, s_Weapon.instance))
+			m_AddObject(p_Op, s_Weapon, s_Data, p_Args.unlock, s_Object)
+		end
+
+		s_Object = m_Check(p_Op:Own(s_Weapon, s_Object))
+		m_Check(p_Op:Set(s_Object, 'Asset1pzoom', { partition = s_Model.partition, instance = s_Model.instance }))
+		m_SetTransform(p_Op, s_Weapon, s_Data, s_Object, p_Args.transform)
+
+		local s_Note = m_EnsureNote(p_Op, s_Weapon, m_Lists(p_Op, s_Data), s_Notes, p_Args.unlock)
+		s_Note.reticle = { file = p_Args.file, color = p_Args.color }
+
+		m_SaveNotes(p_Op, s_Weapon, s_Notes)
+
+		return { copied = p_Op.m_Copied }
+	end)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Deployment screen
+
+---Puts an attachment first in its list. A player who never chose one of this type gets the first that he has unlocked.
+---@param p_Args table { weapon, unlock }
+function WeaponAttachments:PutFirst(p_Op, p_Args)
+	return m_Run(function()
+		local s_Lists = m_Lists(p_Op, m_Data(p_Op, p_Args.weapon))
+		local s_List = m_ListOf(s_Lists, p_Args.unlock)
+
+		s_List.part = m_Check(p_Op:Own(p_Args.weapon, s_List.part))
+		table.insert(s_List.unlocks, 1, table.remove(s_List.unlocks, m_IndexOf(s_List.unlocks, p_Args.unlock)))
+		s_List.changed = true
+		m_SaveLists(p_Op, s_Lists)
+	end)
+end
+
+---Gives every player the attachment with the weapon, also in the slots where the game has no choice of attachments.
+---@param p_Args table { weapon, unlock or nil }
+function WeaponAttachments:SetExtra(p_Op, p_Args)
+	return m_Run(function()
+		m_Data(p_Op, p_Args.weapon)
+		m_Check(p_Op:Set(p_Args.weapon, 'Extra', p_Args.unlock or EbxEdits.NULL_REFERENCE))
+	end)
+end
+
+---@param p_Args table { weapon, unlock, description, picture, image }, see WeaponLoadouts:SetMenu. picture is the unlock of
+---another attachment.
+function WeaponAttachments:SetMenu(p_Op, p_Args)
+	return m_Run(function()
+		local s_Notes = m_Notes(p_Op, p_Args.weapon)
+		m_CustomNote(s_Notes, p_Args.unlock).menu = m_Check(WeaponLoadouts:MenuNote(p_Args))
 		m_SaveNotes(p_Op, p_Args.weapon, s_Notes)
 	end)
 end
@@ -1063,6 +2047,89 @@ function WeaponAttachments:ModelReplaced(p_Note, p_Old, p_New)
 	end
 
 	return s_Changed
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Models from Blender
+
+---@param p_Model table an entry of WeaponModels
+---@return boolean shows whether the attachment has this version of the model
+function WeaponAttachments:Shows(p_Op, p_Weapon, p_Unlock, p_Model)
+	local s_Sockets = m_Sockets(p_Op, m_Check(GameplayEdits:WeaponData(p_Weapon)), p_Unlock)
+
+	for _, l_Item in ipairs(m_ObjectsOf(p_Op, s_Sockets)) do
+		if m_Same(p_Op:Get(l_Item.object, 'Asset1p'), p_Model) then
+			return true
+		end
+	end
+
+	return false
+end
+
+---Switches on the attachments with this model that wait for a place on another held model. Both came in one file, so
+---Blender shows where they sit on it.
+---@return table|nil result, string|nil error
+function WeaponAttachments:KeepOn(p_Op, p_Weapon, p_Model)
+	return m_Run(function()
+		for _, l_Note in ipairs(m_Notes(p_Op, p_Weapon)) do
+			if l_Note.otherModel and self:Shows(p_Op, p_Weapon, l_Note.unlock, p_Model) then
+				local s_Ok, s_Error = self:Place(p_Op, { weapon = p_Weapon, unlock = l_Note.unlock, objects = {} })
+				m_Check(s_Ok, s_Error)
+			end
+		end
+	end)
+end
+
+---A new version of an attachment's model came in. Call it before the references to the earlier versions change. On the
+---weapon that the file is for, an attachment that is still where Blender had it follows its place there. All others stay
+---where they are. An object becomes one of the other type when the model gets its first part on a joint or loses the last.
+---@param p_Model table the new version, an entry of WeaponModels
+---@param p_Weapon table|nil the unlock of the weapon that the file is for
+---@return table|nil result, string|nil error
+function WeaponAttachments:NewVersion(p_Op, p_Model, p_Weapon)
+	return m_Run(function()
+		local s_Uses, s_New = {}, {}
+
+		for _, l_Change in pairs(GameplayEdits.m_Changes) do
+			local s_Weapon = { partition = l_Change.partition, instance = l_Change.instance }
+			-- Nil when the weapon is not loaded in this level.
+			local s_Data = l_Change.field == '@' .. NOTE and GameplayEdits:WeaponData(s_Weapon) or nil
+
+			for _, l_Item in ipairs(m_ObjectsOf(p_Op, s_Data and m_Check(p_Op:Get(s_Data, 'Sockets')) or {})) do
+				local s_Mesh = p_Op:Get(l_Item.object, 'Asset1p')
+				local s_Old = not m_IsEmpty(s_Mesh) and WeaponModels:Find(s_Mesh.instance) or nil
+
+				if s_Old ~= nil and s_Old.key == p_Model.key then
+					table.insert(s_Uses, { object = l_Item.object, socket = l_Item.socket, model = s_Old, weapon = s_Weapon })
+				end
+			end
+		end
+
+		for _, l_Use in ipairs(s_Uses) do
+			if (l_Use.model.place == nil) ~= (p_Model.place == nil) then
+				m_RemoveTransforms(p_Op, m_Data(p_Op, l_Use.weapon), l_Use.object)
+				s_New[l_Use.object.instance] = m_NewObject(p_Op, l_Use.weapon, m_Data(p_Op, l_Use.weapon), p_Model)
+			elseif p_Model.place ~= nil and m_Same(l_Use.weapon, p_Weapon)
+				and m_Same(m_Check(p_Op:Get(l_Use.object, 'Transform')), l_Use.model.place) then
+				m_SetTransform(p_Op, l_Use.weapon, m_Data(p_Op, l_Use.weapon), l_Use.object, p_Model.place)
+			end
+		end
+
+		m_Check(p_Op:ReplaceValues(function(p_Change)
+			return GameplayEdits.MapReferences(p_Change.value, s_New)
+		end))
+
+		for _, l_Use in ipairs(s_Uses) do
+			local s_Object = s_New[l_Use.object.instance]
+
+			if s_Object ~= nil and p_Model.place ~= nil then
+				local s_Data = m_Data(p_Op, l_Use.weapon)
+				local s_Transform, s_Bone = m_StartOf(p_Op, l_Use.weapon, s_Data, m_Notes(p_Op, l_Use.weapon), p_Model)
+				m_Check(p_Op:Set(l_Use.socket, 'BoneName', s_Bone))
+				m_SetTransform(p_Op, l_Use.weapon, s_Data, s_Object, s_Transform)
+			end
+		end
+	end)
 end
 
 WeaponAttachments = WeaponAttachments()

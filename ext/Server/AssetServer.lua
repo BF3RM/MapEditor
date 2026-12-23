@@ -273,6 +273,17 @@ local function weaponTimings(row)
 	return timings
 end
 
+-- The attachments that the author made for a weapon, for the Blender add-on.
+local function ownAttachments(unlock)
+	local attachments = {}
+	for _, note in ipairs(unlock and GameplayEdits:NoteValue(unlock, 'attachments') or {}) do
+		if note.custom then
+			attachments[#attachments + 1] = {unlock = note.unlock.instance, name = note.name}
+		end
+	end
+	return attachments
+end
+
 -- The weapons of the level for the Blender add-on. reference names the game's own weapon that a project weapon is made
 -- from, because Rime reads the models and motions from the game files. The timings are those of the edited weapon.
 local function listWeapons()
@@ -284,7 +295,8 @@ local function listWeapons()
 			name = row.name,
 			path = row.path,
 			reference = row.source ~= nil and row.source.path or row.path,
-			timings = weaponTimings(row)
+			timings = weaponTimings(row),
+			attachments = ownAttachments(row.unlock)
 		}
 	end
 	return json.encode({weapons = weapons})
