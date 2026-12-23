@@ -639,17 +639,10 @@ function AssetManager:RespawnInstances(p_Names, p_Sender)
 
 	for _, l_GO in pairs(GameObjectManager.m_GameObjects) do
 		if self:IsStaleInstance(l_GO, p_Names) then
-			local s_Name = AssetFactory:AssetNameOf(l_GO.blueprintCtrRef.instanceGuid)
-			local s_Recipe = AssetFactory:GetRecipe(s_Name)
 			local s_Data = l_GO:GetGameObjectTransferData()
 
+			-- The reference and the paths of the records name the old version. The spawn gives them the current one.
 			s_Data.gameEntities = nil
-			s_Data.blueprintCtrRef = {
-				typeName = 'SpatialPrefabBlueprint',
-				name = ASSET_NAME_PREFIX .. s_Name,
-				partitionGuid = AssetFactory.PartitionGuidOf(s_Name),
-				instanceGuid = tostring(s_Recipe.guid),
-			}
 			s_Data.isDeleted = false
 
 			s_Deletes[#s_Deletes + 1] = {

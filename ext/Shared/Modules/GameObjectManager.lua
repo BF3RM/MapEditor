@@ -534,6 +534,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 			return false
 		end
 
+		p_Overrides = AssetFactory:CurrentRecords(p_Overrides, p_BlueprintInstanceGuid)
 		p_BlueprintInstanceGuid = s_CurrentGuid
 		p_BlueprintPartitionGuid = AssetFactory.PartitionGuidOf(AssetFactory:AssetNameOf(s_CurrentGuid))
 	else

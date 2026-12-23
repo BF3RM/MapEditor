@@ -716,6 +716,32 @@ function AssetFactory:Resolve(p_Guid, p_Depth)
 	return s_BP, s_Err, tostring(s_Recipe.guid):upper()
 end
 
+---The records of an instance that was placed with the version p_Guid. Their paths name the members of that version, so
+---this gives them the members of the current one.
+function AssetFactory:CurrentRecords(p_Records, p_Guid)
+	local s_Recipe = self.m_Recipes[self:AssetNameOf(p_Guid)]
+	local s_Guids = {}
+
+	for _, l_Member in ipairs(self:Effective(s_Recipe) or {}) do
+		s_Guids[AssetFactory.MemberGuid(p_Guid, l_Member.key):upper()] = AssetFactory.MemberGuid(s_Recipe.guid, l_Member.key):upper()
+	end
+
+	local s_Out = {}
+
+	for _, l_Record in pairs(DeepCopyTable(p_Records or {})) do
+		for _, l_Step in ipairs(l_Record.path) do
+			if type(l_Step) == 'table' then
+				l_Step.guid = s_Guids[tostring(l_Step.guid):upper()] or l_Step.guid
+			end
+		end
+
+		l_Record.id = EbxEdits.Id(l_Record)
+		s_Out[l_Record.id] = l_Record
+	end
+
+	return s_Out
+end
+
 ---Did the factory build the container with this guid (a member of some asset)?
 function AssetFactory:IsMemberGuid(p_Guid)
 	return p_Guid ~= nil and self.m_MemberGuids[tostring(p_Guid):upper()] ~= nil
