@@ -60,6 +60,11 @@ export function afterLayout(callback: () => void) {
 	requestAnimationFrame(() => requestAnimationFrame(() => callback()));
 }
 
+/** toFixed, but a value that rounds to zero has no minus sign. */
+export function fixed(value: number, digits: number) {
+	return (Number(value.toFixed(digits)) + 0).toFixed(digits);
+}
+
 export function errorText(error: unknown) {
 	return String((error as Error).message || error);
 }

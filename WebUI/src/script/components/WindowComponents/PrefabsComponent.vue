@@ -242,7 +242,7 @@ import { GameObject } from '@/script/types/GameObject';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { Matrix4, Vector3 } from 'three';
 import DocumentPreview from '@/script/components/EditorComponents/DocumentPreview.vue';
-import { plural } from '@/script/modules/Utils';
+import { fixed, plural } from '@/script/modules/Utils';
 import { inEngine } from '@/script/modules/VEXT';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
@@ -680,9 +680,7 @@ export default defineComponent({
 						index: index,
 						name: name,
 						shortName: name.split('/').pop() || name,
-						offset: position
-							? [position.x, position.y, position.z].map((v) => v.toFixed(2)).join(', ')
-							: '',
+						offset: position ? [position.x, position.y, position.z].map((v) => fixed(v, 2)).join(', ') : '',
 						changes: changes,
 						changed: changes !== '',
 						removed: placement !== undefined && !go,

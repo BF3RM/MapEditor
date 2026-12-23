@@ -18,6 +18,7 @@
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
 import { desktopWindowAt, desktopWindows } from '@/script/modules/DesktopWindows';
+import { fixed } from '@/script/modules/Utils';
 
 import LazyInput from './LazyInput.vue';
 
@@ -111,7 +112,7 @@ export default defineComponent({
 				if (this.isInteger) {
 					return String(Math.round(Number(this.value)));
 				}
-				return Number(this.value).toFixed(2);
+				return fixed(Number(this.value), 2);
 			},
 			set(val: string) {
 				let newVal = val === '' ? 0 : Number(val);

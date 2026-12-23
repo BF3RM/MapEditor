@@ -77,6 +77,7 @@ import { signals } from '@/script/modules/Signals';
 import { GameObject } from '@/script/types/GameObject';
 import SetEBXFieldCommand, { dropEdit } from '@/script/commands/SetEBXFieldCommand';
 import ApplyBlueprintOverridesCommand from '@/script/commands/ApplyBlueprintOverridesCommand';
+import { fixed } from '@/script/modules/Utils';
 
 const REVERT_ICON = require('@/icons/editor/new/revert.svg');
 
@@ -148,7 +149,7 @@ export default class OverridesComponent extends EditorComponent {
 
 	formatVal(v: any): string {
 		if (v === null || v === undefined) return '-';
-		if (typeof v === 'number') return Number.isInteger(v) ? String(v) : v.toFixed(3);
+		if (typeof v === 'number') return Number.isInteger(v) ? String(v) : fixed(v, 3);
 		if (typeof v === 'object') {
 			if ('x' in v) {
 				return ['x', 'y', 'z', 'w']
