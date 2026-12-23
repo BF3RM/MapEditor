@@ -9,7 +9,7 @@
 import { defineComponent } from '@vue/composition-api';
 
 export default defineComponent({
-    name: 'InfoTopBar',
+	name: 'InfoTopBar'
 });
 </script>
 
@@ -29,7 +29,7 @@ export default defineComponent({
 	#logo {
 		margin-left: 0.5em;
 		color: #fff;
-		font-weight: 600;
+		font-weight: 700;
 		font-size: 15px;
 		padding: 4px 11px;
 		height: 100%;

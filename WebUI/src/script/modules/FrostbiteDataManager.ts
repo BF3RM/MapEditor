@@ -173,6 +173,28 @@ export class FrostbiteDataManager {
 		return partition || null;
 	}
 
+	// Register a partition on demand when it isn't in the preloaded metadata. Its
+	// instances lazy-load via FBPartition.data (webx/server). Without this, selecting
+	// an object whose partition wasn't preloaded leaves the inspector stuck loading,
+	// because GameObject.partition returned null -> <Promised :promise="null">.
+	public registerPartition(name: string, guid: Guid, instanceHint?: string): FBPartition {
+		const key = name.toString().toLowerCase();
+		let partition = this.partitions.getValue(key);
+		if (!partition) {
+			partition = new FBPartition(name, guid);
+			this.partitions.setValue(key, partition);
+			if (guid) {
+				this.partitionGuids.setValue(guid.toString().toLowerCase(), partition);
+			}
+		}
+		// Carry a target-instance hint so the server can fall back to single-instance resolution
+		// when the partition isn't cached (see FBPartition.instanceHint / PartitionSerializer).
+		if (instanceHint && !partition.instanceHint) {
+			partition.instanceHint = instanceHint;
+		}
+		return partition;
+	}
+
 	public getSuperBundle(superBundleName: string) {
 		// return this.superBundles[superBundleName.toLowerCase()];
 	}
@@ -247,8 +269,23 @@ export class FrostbiteDataManager {
 	}
 
 	private onSetEBXField(commandActionResult: CommandActionResult) {
+		const gotd: any = commandActionResult.gameObjectTransferData;
+		// The ext sends either a list or a path-keyed map (an empty Lua table arrives as []).
+		const overrides: any[] = Array.isArray(gotd.overrides) ? gotd.overrides : Object.values(gotd.overrides || {});
+		// Apply to Blueprint echoes what the instance STILL carries, flagged replaceOverrides: the
+		// personal set becomes exactly that (the applied values now live on the blueprint layer).
+		if (gotd.replaceOverrides) {
+			const gameObject = editor.getGameObjectByGuid(gotd.guid);
+			if (gameObject) {
+				gameObject.overrides = {};
+				for (const override of overrides) {
+					gameObject.setOverride(override);
+				}
+			}
+			return;
+		}
 		// IEBXFieldData
-		for (const override of commandActionResult.gameObjectTransferData.overrides) {
+		for (const override of overrides) {
 			const gameObject = editor.getGameObjectByGuid(commandActionResult.gameObjectTransferData.guid);
 			if (gameObject) {
 				gameObject.setOverride(override);

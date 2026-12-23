@@ -6,13 +6,24 @@ local m_Logger = Logger("MapEditorServer", false)
 
 require "ServerTransactionManager"
 require "ProjectManager"
+require "BundleSync"
 require "DataBaseManager"
 require "ServerGameObjectManager"
 require "FBSettingsManager"
+require "PartitionSerializer"
+require "PrefabManager"
+require "AssetManager"
+require "VehiclePartManager"
+require "TerrainEditManager"
+require "RealityModLevels"
+require "DevVehicleHarness"
+require "DevHarness"
 
 function MapEditorServer:__init()
 	m_Logger:Write("Initializing MapEditorServer")
 	self:RegisterEvents()
+	-- a project armed for this start loads with the first level (before its bundles are requested)
+	ProjectManager:TakeBootProject()
 end
 
 function MapEditorServer:RegisterEvents()
@@ -29,6 +40,8 @@ function MapEditorServer:RegisterEvents()
 	Events:Subscribe('Player:Chat', self, self.OnChat)
 	Events:Subscribe('Player:Left', self, self.OnPlayerLeft)
 
+	-- Record the engine's list before gameplay mods contribute their own bundles.
+	Hooks:Install('ResourceManager:LoadBundles', 65534, self, self.OnEngineBundles)
 	Hooks:Install('ResourceManager:LoadBundles', 900, self, self.OnLoadBundles)
     Hooks:Install('EntityFactory:CreateFromBlueprint', 900, self, self.OnEntityCreateFromBlueprint)
 	Hooks:Install('EntityFactory:Create', 999, self, self.OnEntityCreate)
@@ -77,6 +90,7 @@ function MapEditorServer:OnLevelDestroy()
 	GameObjectManager:OnLevelDestroy()
 	ServerTransactionManager:OnLevelDestroy()
 	ServerGameObjectManager:OnLevelDestroy()
+	ProjectManager:OnLevelDestroy()
 end
 
 function MapEditorServer:OnPartitionLoaded(p_Partition)
@@ -91,9 +105,16 @@ function MapEditorServer:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 	GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform )
 end
 
+function MapEditorServer:OnEngineBundles(p_Hook, p_Bundles, p_Compartment)
+	self.m_EngineBundles = {}
+	for _, l_Name in ipairs(p_Bundles) do
+		self.m_EngineBundles[l_Name:lower()] = true
+	end
+end
+
 function MapEditorServer:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
-	EditorCommon:OnLoadBundles(p_Hook, p_Bundles, p_Compartment, ProjectManager.m_CurrentProjectHeader)
-	ProjectManager:OnLoadBundles(p_Bundles, p_Compartment)
+	local s_Bundles = EditorCommon:OnLoadBundles(p_Hook, p_Bundles, p_Compartment, ProjectManager.m_CurrentProjectHeader)
+	ProjectManager:OnLoadBundles(s_Bundles, self.m_EngineBundles, p_Bundles)
 end
 
 function MapEditorServer:OnPlayerLeft(p_Player)
@@ -102,6 +123,7 @@ end
 
 function MapEditorServer:OnLoadResources()
 	ServerTransactionManager:OnLoadResources()
+	ProjectManager:OnLoadResources()
 end
 
 function MapEditorServer:SetInputRestriction(p_Player, p_Enabled)

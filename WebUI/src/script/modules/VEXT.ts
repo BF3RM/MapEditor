@@ -37,7 +37,9 @@ export default class VEXTInterface {
 			SetVariation: signals.setVariation.emit,
 			EnabledGameObject: signals.enabledGameObject.emit,
 			DisabledGameObject: signals.disabledGameObject.emit,
-			SetField: signals.setEBXField.emit
+			SetField: signals.setEBXField.emit,
+			TerrainStrokeApplied: (result: CommandActionResult) => editor.terrainBrush.onStrokeApplied(result.raw),
+			TerrainStrokeReverted: (result: CommandActionResult) => editor.terrainBrush.onStrokeReverted(result.raw)
 		};
 
 		this.messages = {
@@ -49,7 +51,14 @@ export default class VEXTInterface {
 			GetProjectsMessage: signals.getProjects.emit,
 			SetProjectHeaders: signals.setProjectHeaders.emit,
 			SetProjectData: signals.setProjectData.emit,
-			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit
+			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit,
+			SetPrefabs: signals.setPrefabs.emit,
+			SetAssets: (payload: any) => this.SetAssets(payload),
+			AssetResult: (payload: any) => this.AssetResult(payload),
+			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
+			BundleCatalog: (payload: any) => signals.bundleCatalog.emit(payload || {}),
+			BundleStatus: (payload: any) => signals.bundleStatus.emit(payload || {}),
+			SetEditorConfig: this.SetEditorConfig
 		};
 		this.paused = false;
 		this.executing = false;
@@ -205,8 +214,20 @@ export default class VEXTInterface {
 	public WebUpdateBatch(updates: any[]) {
 		// console.log('[VEXT] WebUpdateBatch');
 		// console.log(JSON.stringify(updates));
+		// A path is a method of this class or, failing that, an entry of `messages` (VehiclePartResult,
+		// SetProjectData, BundleStatus... are only there). Each update runs on its own: one that throws
+		// must not drop the rest of the batch.
 		updates.forEach((obj: any) => {
-			(this as any)[obj.path](obj.payload);
+			const handler = (this as any)[obj.path] || this.messages[obj.path];
+			if (typeof handler !== 'function') {
+				window.LogError('No handler for the update ' + obj.path);
+				return;
+			}
+			try {
+				handler.call(this, obj.payload);
+			} catch (e) {
+				window.LogError('Update ' + obj.path + ' failed: ' + e);
+			}
 		});
 	}
 
@@ -276,6 +297,86 @@ export default class VEXTInterface {
 		signals.projectImportFinished.emit(msg);
 	}
 
+	public RealityModImportProgress(msg: string) {
+		signals.realityModImportProgress.emit(msg);
+	}
+
+	/**
+	 * The blueprint layer of one blueprint changed (Apply / Revert to Vanilla on any client): the
+	 * client ext forwards the server's MapEditor:BlueprintOverrides here. Every LIVE instance of
+	 * that blueprint takes the new set; before this only a new spawn's transfer data carried it,
+	 * so the applied instance showed nothing after Apply. An empty Lua table arrives as [] or {}.
+	 */
+	public SetBlueprintOverrides(payload: any) {
+		if (!payload || payload.guid === undefined) {
+			return;
+		}
+		const bpGuid = String(payload.guid).toUpperCase();
+		// [] is how an empty Lua table encodes; a map is keyed by path exactly as the transfer data is.
+		const raw = payload.overrides || {};
+		for (const gameObject of editor.gameObjects.values()) {
+			const ref = gameObject && gameObject.blueprintCtrRef;
+			if (!ref || String(ref.instanceGuid).toUpperCase() !== bpGuid) {
+				continue;
+			}
+			gameObject.setBlueprintOverrides(raw);
+		}
+	}
+
+	/** Prefab tags the server gave existing objects (the source objects of a Save). */
+	public SetPrefabTags(tags: any) {
+		const list: any[] = Array.isArray(tags) ? tags : Object.values(tags || {});
+		for (const tag of list) {
+			if (!tag || tag.guid === undefined) {
+				continue;
+			}
+			const want = String(tag.guid).toUpperCase();
+			for (const gameObject of editor.gameObjects.values()) {
+				if (gameObject && String(gameObject.guid).toUpperCase() === want) {
+					gameObject.prefab = tag.prefab;
+					break;
+				}
+			}
+		}
+		// The Prefabs window re-reads the selection's tags when the list arrives (SetPrefabs follows).
+	}
+
+	/** The ext's prefab list (MapEditorClient:ReceivePrefabs -> WebUpdater 'SetPrefabs'). */
+	public SetPrefabs(prefabs: any) {
+		signals.setPrefabs.emit(Array.isArray(prefabs) ? prefabs : Object.values(prefabs || {}));
+	}
+
+	/** Asset recipes from the ext (AssetFactory:OnAssets -> 'SetAssets'): { recipes, removed }. */
+	public SetAssets(payload: any) {
+		const list = (v: any) => (Array.isArray(v) ? v : Object.values(v || {}));
+		signals.setAssets.emit({
+			recipes: list(payload && payload.recipes),
+			removed: list(payload && payload.removed)
+		});
+	}
+
+	/** The server's answer to one asset operation (MapEditorClient:AssetResult). */
+	public AssetResult(result: any) {
+		signals.assetResult.emit({ ok: !!(result && result.ok), result: result ? result.result : undefined });
+	}
+
+	/** Editor knobs from the ext (Editor:InitializeUIData). An empty Lua table arrives as {} -- normalise. */
+	public SetEditorConfig(config: any) {
+		const allowed = config && config.componentAddAllowed;
+		const list: string[] = Array.isArray(allowed) ? allowed.map(String) : Object.values(allowed || {}).map(String);
+		editor.config.componentAddAllowed = list;
+		editor.config.componentAddUnrestricted = !!(config && config.componentAddUnrestricted);
+		const assetAllowed = config && config.assetMemberAllowed;
+		editor.config.assetMemberAllowed = Array.isArray(assetAllowed)
+			? assetAllowed.map(String)
+			: Object.values(assetAllowed || {}).map(String);
+		signals.setEditorConfig.emit({
+			componentAddAllowed: list,
+			componentAddUnrestricted: editor.config.componentAddUnrestricted,
+			assetMemberAllowed: editor.config.assetMemberAllowed
+		});
+	}
+
 	SetProjectData(projectDataJSON: any) {
 		signals.setProjectData.emit(projectDataJSON);
 	}
@@ -298,6 +399,38 @@ export default class VEXTInterface {
 		}
 
 		signals.setActiveView.emit(view);
+	}
+
+	// Terrain mode, from the client Lua (ext/Client/TerrainBrush.lua through WebUpdater).
+
+	/** A stroke the in-game brush finished painting: make it one undoable command. */
+	public TerrainStrokeFinished(stroke: any) {
+		editor.terrainBrush.onStrokeFinished(stroke);
+	}
+
+	/** The server's whole terrain layer (join, project load). */
+	public SetTerrainLayer(strokes: any) {
+		editor.terrainBrush.setLayer(strokes);
+	}
+
+	/** Whether terrain edits take on this level, on the client and the server. */
+	public TerrainStatus(status: any) {
+		editor.terrainBrush.onStatus(status);
+	}
+
+	/** A click the client refused to paint: this game or the server can no longer change its terrain. */
+	public TerrainPaintRefused() {
+		editor.terrainBrush.onPaintRefused();
+	}
+
+	/** Answer to MapEditor:TerrainReport (tests / support). */
+	public TerrainReport(report: any) {
+		editor.terrainBrush.onReport(report);
+	}
+
+	/** Answer to MapEditor:TerrainProbe: the client's own physics heights (tests / support). */
+	public TerrainProbeResult(result: any) {
+		(window as any).__terrainProbe = result;
 	}
 
 	public SetLoadingInfo(info: string) {

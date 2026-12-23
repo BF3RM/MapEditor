@@ -55,6 +55,8 @@ CommandActionType = {
 	SetVariationCommand = "SetVariationCommand",
 	SetEBXFieldCommand = "SetEBXFieldCommand",
 	SetObjectNameCommand = "SetObjectNameCommand",
+	ApplyTerrainStrokeCommand = "ApplyTerrainStrokeCommand",
+	RevertTerrainStrokeCommand = "RevertTerrainStrokeCommand",
 }
 
 ---@class CARType
@@ -67,7 +69,10 @@ CARType = {
 	SelectedGameObject = "SelectedGameObject",
 	SetTransform = "SetTransform",
 	SetVariation = "SetVariation",
-	SetField = "SetField"
+	SetObjectName = "SetObjectName",
+	SetField = "SetField",
+	TerrainStrokeApplied = "TerrainStrokeApplied",
+	TerrainStrokeReverted = "TerrainStrokeReverted"
 }
 
 ---@class CoroutineState

@@ -1,7 +1,7 @@
 <template>
 	<div class="screen-container">
 		<EditorView class="screen" v-show="activeViewName === viewEnum.EDITOR" />
-		<PlayingView class="screen" v-show="activeViewName === viewEnum.PLAYING" />
+		<!-- PlayingView kept out during bisection (passive view). -->
 		<LoadingView class="screen" v-show="activeViewName === viewEnum.LOADING" />
 	</div>
 </template>
@@ -11,14 +11,13 @@ import { defineComponent } from '@vue/composition-api';
 import { VIEW } from '../../types/Enums';
 import { signals } from '@/script/modules/Signals';
 import EditorView from '@/script/components/Views/EditorView.vue';
-import PlayingView from '@/script/components/Views/PlayingView.vue';
+// DIAG: PlayingView kept out during bisection.
 import LoadingView from '@/script/components/Views/LoadingView.vue';
 
 export default defineComponent({
     name: 'ActiveView',
     components: {
         EditorView,
-        PlayingView,
         LoadingView
     },
     data() {
