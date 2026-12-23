@@ -17,6 +17,9 @@ trap 'rm -rf "$OUT"' EXIT
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" \
 	"$WEBUI/src/script/modules/StructuralOverrides.ts"
 
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/TreeOrder.ts"
+node "$HERE/tree_order.test.mjs" "$OUT/TreeOrder.js"
+
 FAIL=0
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
 node "$HERE/gameface_css.test.mjs" "$WEBUI/src" || FAIL=1

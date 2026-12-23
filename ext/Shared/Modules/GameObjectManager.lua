@@ -465,6 +465,10 @@ function GameObjectManager:RegisterVars()
 	-- Last timestamp handed out by NextTimeStamp (keeps creation stamps strictly increasing).
 	self.m_LastTimeStamp = 0
 
+	-- guid -> creation stamp of a deleted custom object. Undoing the delete spawns it again under the
+	-- same guid; with its old stamp it also keeps its place in the scene tree after a save and reload.
+	self.m_DeletedTimeStamps = {}
+
 	-- Objects placed as markers rather than instantiated (see IsPlaceholderBlueprint / GH #394),
 	-- kept separately so the viewport can draw them every frame without scanning every object.
 	self.m_Placeholders = {}
@@ -691,6 +695,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 	end
 
 	p_Variation = p_Variation or 0
+	p_TimeStamp = p_TimeStamp or self.m_DeletedTimeStamps[tostring(p_GameObjectGuid):upper()]
 
 	local s_Blueprint = nil
 
@@ -2473,6 +2478,7 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 	if s_GameObject.origin == GameObjectOriginType.Vanilla or s_GameObject.origin == GameObjectOriginType.NoHavok then
 		s_GameObject:MarkAsDeleted()
 	else
+		self.m_DeletedTimeStamps[tostring(p_Guid):upper()] = s_GameObject.timeStamp
 		s_GameObject:Destroy()
 		self:UntrackDescendants(s_GameObject)
 		self.m_GameObjects[tostring(p_Guid)] = nil
