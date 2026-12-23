@@ -1059,7 +1059,7 @@ function BuildLevel.Prepare(p_Save)
 		if s_Placement and s_Placement.problem then
 			table.insert(s_Problems, s_Label .. ': ' .. s_Placement.problem)
 
-		elseif s_Origin == GameObjectOriginType.Vanilla or s_Map and s_Placement and #s_Placement.steps == 0 then
+		elseif s_Origin == GameObjectOriginType.Vanilla or s_Placement and #s_Placement.steps == 0 then
 			local s_Change = ChangeOf(s_Placement)
 			local s_Excluded = l_Saved.isDeleted == true or s_Disabled
 			if #s_Placement.steps == 0 then
@@ -1090,9 +1090,7 @@ function BuildLevel.Prepare(p_Save)
 		elseif s_Origin == GameObjectOriginType.Custom then
 			-- A level object whose blueprint the editor copied for its records is a custom object with the placement of the
 			-- level's object. The level must not place that one too.
-			if s_Placement and #s_Placement.steps == 0 then
-				ChangeOf(s_Placement).excluded = true
-			elseif s_Placement then
+			if s_Placement then
 				table.insert(ChangeOf(s_Placement).edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'excluded' } }).path,
 					type = 'Boolean', value = true, label = s_Label .. ': excluded' })
 			end

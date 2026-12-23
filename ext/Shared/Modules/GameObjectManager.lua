@@ -1560,6 +1560,13 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 	-- the fatal thing.
 	s_Params.networked = s_ObjectBlueprint.needNetworkId == true
 
+	-- The level's own reference to a light holds its priority. GH #202 is about references made at runtime.
+	local s_VanillaRef = self.m_InstanceClones[tostring(p_GameObjectGuid)].vanillaRef
+
+	if s_VanillaRef ~= nil and s_VanillaRef.typeName == 'VisualEnvironmentReferenceObjectData' then
+		s_Params.parentRepresentative = CtrRef(s_VanillaRef):Get()
+	end
+
 	-- While suspended, a networked object that re-enters SetOverrides is refreshed by Disable/Enable (VehiclePreview:Show).
 	VehiclePreview:Suspend()
 

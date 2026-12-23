@@ -911,7 +911,9 @@ parent, which is the placement of the blueprint that holds its ReferenceObjectDa
 frame. A variation is set on the copy's ReferenceObjectData by name hash when the level loads
 (`ProjectLevel.lua`, `variations` of the change), since the ObjectVariation can load after the
 level. A level object that the editor copied for its records (a custom object that keeps the level's
-ReferenceObjectData as originalRef) is excluded at its placement the same way. An object that game logic spawns, such as
+ReferenceObjectData as originalRef) is excluded at its placement the same way. If the level places it
+once, the records go to the level's own ReferenceObjectData instead, which keeps its other values and
+connections, for example the priority of a light. An object that game logic spawns, such as
 the flagpole a CapturePointEntity creates from its `capturePoint` field, has no ReferenceObjectData:
 the editor refuses its delete and names the capture point whose `capturePoint` to clear.
 
