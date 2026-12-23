@@ -44,10 +44,14 @@
 			</div>
 			<div class="field">
 				<div class="label">Radius</div>
-				<div class="slider" @mousedown.prevent="startSlide('radius', $event)" v-tooltip="'[ and ]'">
-					<div class="fill" :style="{ width: radiusPercent + '%' }"></div>
-					<div class="thumb" :style="{ left: radiusPercent + '%' }"></div>
-				</div>
+				<Slider
+					v-tooltip="'[ and ]'"
+					:value="radiusPercent"
+					:max="100"
+					:step="0.1"
+					@input="slide('radius', $event)"
+					@done="refocus()"
+				/>
 				<input
 					class="number"
 					type="text"
@@ -59,14 +63,14 @@
 			</div>
 			<div v-if="op !== 'material'" class="field">
 				<div class="label">Strength</div>
-				<div
-					class="slider"
-					@mousedown.prevent="startSlide(strengthField, $event)"
+				<Slider
 					v-tooltip="'Shift+[ and Shift+]'"
-				>
-					<div class="fill" :style="{ width: strengthPercent + '%' }"></div>
-					<div class="thumb" :style="{ left: strengthPercent + '%' }"></div>
-				</div>
+					:value="strengthPercent"
+					:max="100"
+					:step="0.1"
+					@input="slide(strengthField, $event)"
+					@done="refocus()"
+				/>
 				<input
 					class="number"
 					type="text"
@@ -241,6 +245,7 @@ import {
 import { TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
 import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import Slider from '@/script/components/widgets/Slider.vue';
 
 // Radius and strength are logarithmic: a 3 m brush and a 150 m brush both need fine control.
 const RANGES = {
@@ -256,7 +261,7 @@ interface ILayer {
 	scatter?: string[];
 }
 
-@Component({ components: { InputPlaceholder } })
+@Component({ components: { InputPlaceholder, Slider } })
 export default class TerrainDocument extends Vue {
 	@Prop({ default: false }) shown!: boolean;
 	/** The page and the level view are both shown, so the brush can paint. */
@@ -296,11 +301,7 @@ export default class TerrainDocument extends Vue {
 	preview: ITerrainReply | null = null;
 	imported = '';
 
-	private sliding: Field | null = null;
-	private sliderEl: HTMLElement | null = null;
 	private flashTimer: any = null;
-	private boundMove = this.onSlideMove.bind(this);
-	private boundUp = this.onSlideUp.bind(this);
 	private boundChanged = this.onBrushChanged.bind(this);
 	private boundStrokes = this.onStrokes.bind(this);
 	private boundLevel = this.onLevelLoaded.bind(this);
@@ -317,8 +318,6 @@ export default class TerrainDocument extends Vue {
 		signals.terrainBrushChanged.disconnect(this.boundChanged);
 		signals.terrainLayerChanged.disconnect(this.boundStrokes);
 		signals.levelLoaded.disconnect(this.boundLevel);
-		document.removeEventListener('mousemove', this.boundMove);
-		document.removeEventListener('mouseup', this.boundUp);
 	}
 
 	@Watch('visible', { immediate: true })
@@ -564,10 +563,10 @@ export default class TerrainDocument extends Vue {
 		return Math.round(t * 1000) / 10;
 	}
 
-	private fromFraction(field: Field, t: number): number {
-		if (field === 'coverage') return t * 100;
+	private fromPercent(field: Field, percent: number): number {
+		if (field === 'coverage') return percent;
 		const r = RANGES[field];
-		return r.min * Math.pow(r.max / r.min, Math.min(1, Math.max(0, t)));
+		return r.min * Math.pow(r.max / r.min, percent / 100);
 	}
 
 	setOp(op: TerrainOp) {
@@ -605,32 +604,11 @@ export default class TerrainDocument extends Vue {
 		}
 	}
 
-	startSlide(field: Field, e: MouseEvent) {
-		this.sliding = field;
-		this.sliderEl = e.currentTarget as HTMLElement;
-		this.onSlideMove(e);
-		document.addEventListener('mousemove', this.boundMove);
-		document.addEventListener('mouseup', this.boundUp);
-	}
-
-	private onSlideMove(e: MouseEvent) {
-		if (this.sliding === null || this.sliderEl === null) {
-			return;
-		}
-		const rect = this.sliderEl.getBoundingClientRect();
-		const t = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0;
-		const value = this.fromFraction(this.sliding, t);
+	slide(field: Field, percent: number) {
+		const value = this.fromPercent(field, percent);
 		// Round to what the number field shows, so the two always agree.
 		const step = value < 1 ? 0.01 : value < 10 ? 0.1 : 1;
-		this.apply(this.sliding, Math.round(value / step) * step);
-	}
-
-	private onSlideUp() {
-		this.sliding = null;
-		this.sliderEl = null;
-		document.removeEventListener('mousemove', this.boundMove);
-		document.removeEventListener('mouseup', this.boundUp);
-		this.refocus();
+		this.apply(field, Math.round(value / step) * step);
 	}
 
 	commitNumber(field: Field, e: Event) {
@@ -791,37 +769,6 @@ export default class TerrainDocument extends Vue {
 .choice.active {
 	border-color: #65b5ed;
 	color: #fff;
-}
-.slider {
-	position: relative;
-	flex: 1 1 auto;
-	min-width: 60px;
-	height: 6px;
-	border-radius: 3px;
-	background-color: #1b1e22;
-	cursor: pointer;
-	/* a taller hit area than the visible track */
-	border-top: 10px solid transparent;
-	border-bottom: 10px solid transparent;
-	background-clip: padding-box;
-}
-.fill {
-	position: absolute;
-	left: 0;
-	top: 0;
-	height: 6px;
-	border-radius: 3px;
-	background-color: #65b5ed;
-}
-.thumb {
-	position: absolute;
-	top: -4px;
-	width: 14px;
-	height: 14px;
-	margin-left: -7px;
-	border-radius: 7px;
-	background-color: #fff;
-	box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
 }
 .number,
 .path {
