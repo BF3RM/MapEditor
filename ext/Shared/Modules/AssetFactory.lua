@@ -34,6 +34,7 @@
 ---    history = { <guid of every earlier version> } }
 AssetFactory = class 'AssetFactory'
 
+local EbxEdits = require "__shared/EbxEdits"
 local m_Logger = Logger("AssetFactory", false)
 
 -- Assets live in no engine partition (DatabasePartition cannot be constructed from Lua). Each asset is
@@ -65,46 +66,14 @@ function AssetFactory.NameHash(p_Name)
 	return s_Hash
 end
 
--- murmur3's finalizer: without it two seeds differing in their last character hash to guids that
--- differ in a few bits only.
-local function Mix32(p_H)
-	p_H = p_H & 0xFFFFFFFF
-	p_H = ((p_H ~ (p_H >> 16)) * 0x85EBCA6B) & 0xFFFFFFFF
-	p_H = ((p_H ~ (p_H >> 13)) * 0xC2B2AE35) & 0xFFFFFFFF
-	return (p_H ~ (p_H >> 16)) & 0xFFFFFFFF
-end
-
-local function Hash32(p_String, p_Seed)
-	local s_Hash = p_Seed
-
-	for i = 1, #p_String do
-		s_Hash = ((s_Hash * 33) ~ p_String:byte(i)) & 0xFFFFFFFF
-	end
-
-	return Mix32(s_Hash)
-end
-
----A guid derived from a string, identical on every realm (so a member container has the same
----instance guid on the server and on each client without any of them sending it).
-function AssetFactory.DeriveGuid(p_Seed)
-	local s_A = Hash32(p_Seed, 5381)
-	local s_B = Hash32(p_Seed .. '|b', 2166136261)
-	local s_C = Hash32(p_Seed .. '|c', 16777619)
-	local s_D = Hash32(p_Seed .. '|d', 1315423911)
-
-	-- Version nibble 5 and the RFC variant bits, so it reads as a name-based guid.
-	return string.format('%08X-%04X-5%03X-%04X-%04X%08X',
-		s_A, (s_B >> 16) & 0xFFFF, s_B & 0x0FFF, ((s_C >> 16) & 0x3FFF) | 0x8000, s_C & 0xFFFF, s_D)
-end
-
 ---The partition guid an asset is filed (and baked) under.
 function AssetFactory.PartitionGuidOf(p_Name)
-	return AssetFactory.DeriveGuid('mapeditor-asset-partition/' .. tostring(p_Name))
+	return EbxEdits.DeriveGuid('mapeditor-asset-partition/' .. tostring(p_Name))
 end
 
 ---The instance guid of member `p_Key` in the version whose blueprint guid is `p_VersionGuid`.
 function AssetFactory.MemberGuid(p_VersionGuid, p_Key)
-	return AssetFactory.DeriveGuid(tostring(p_VersionGuid):upper() .. '/' .. tostring(p_Key):upper())
+	return EbxEdits.DeriveGuid(tostring(p_VersionGuid):upper() .. '/' .. tostring(p_Key):upper())
 end
 
 local function TableToTransform(p_T)
@@ -531,8 +500,18 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 			if s_Number == nil or not pcall(function() s_New[l_Name] = s_Number end) then
 				return nil, 'enum value for ' .. tostring(l_Name) .. ' refused (' .. tostring(l_Leaf.value) .. ')'
 			end
-		elseif EBXManager:SetField(s_New, { field = l_Name, type = l_Leaf.type, value = l_Leaf.value, ref = l_Leaf.ref }, '') == nil then
-			return nil, 'initial value for ' .. tostring(l_Name) .. ' refused'
+		else
+			local s_Value = l_Leaf.value
+
+			if l_Leaf.ref and type(s_Value) == 'table' then
+				s_Value = { partition = s_Value.partitionGuid, instance = s_Value.instanceGuid }
+			end
+
+			local s_Done, s_Why = EbxEdits.Write(s_New, { op = 'set', path = { l_Name }, value = s_Value })
+
+			if not s_Done then
+				return nil, 'initial value for ' .. tostring(l_Name) .. ' refused: ' .. tostring(s_Why)
+			end
 		end
 	end
 
@@ -667,33 +646,22 @@ end
 
 ---Give the built containers an ENGINE-side owner in addition to the Lua pins (measurement knobs,
 ---ME_CONFIG.ASSET_ANCHOR): 'none' | 'holder' (every container added to a never-spawned holder
----blueprint's objects array) | 'partition' (DatabasePartition:AddInstance into a shell partition that
----is loaded on both realms) | 'descriptor' (give the blueprint an InterfaceDescriptorData).
+---blueprint's objects array) | 'descriptor' (give the blueprint an InterfaceDescriptorData).
 function AssetFactory:Anchor(p_VersionGuid, p_Blueprint, p_Pins)
 	local s_Mode = ME_CONFIG.ASSET_ANCHOR or 'none'
 
 	for l_Mode in tostring(s_Mode):gmatch('[^,]+') do
 		local s_Ok, s_Err = pcall(function()
 			if l_Mode == 'holder' then
-				self.m_Holder = self.m_Holder or SpatialPrefabBlueprint(Guid(AssetFactory.DeriveGuid('mapeditor-asset-holder')))
+				self.m_Holder = self.m_Holder or SpatialPrefabBlueprint(Guid(EbxEdits.DeriveGuid('mapeditor-asset-holder')))
 
 				for _, l_DC in ipairs(p_Pins) do
 					if l_DC ~= p_Blueprint and l_DC:Is('GameObjectData') then
 						self.m_Holder.objects:add(_G[l_DC.typeInfo.name](l_DC))
 					end
 				end
-			elseif l_Mode == 'partition' then
-				local s_Host = self:HostPartition()
-
-				if s_Host == nil then
-					error('no host partition loaded')
-				end
-
-				for _, l_DC in ipairs(p_Pins) do
-					s_Host:AddInstance(l_DC)
-				end
 			elseif l_Mode == 'descriptor' then
-				local s_DescGuid = AssetFactory.DeriveGuid(p_VersionGuid .. '/descriptor')
+				local s_DescGuid = EbxEdits.DeriveGuid(p_VersionGuid .. '/descriptor')
 				local s_Descriptor = InterfaceDescriptorData(Guid(s_DescGuid))
 				p_Pins[#p_Pins + 1] = s_Descriptor
 				self.m_MemberGuids[s_DescGuid:upper()] = tostring(p_VersionGuid):upper()
@@ -705,29 +673,6 @@ function AssetFactory:Anchor(p_VersionGuid, p_Blueprint, p_Pins)
 			m_Logger:Error('Anchor ' .. l_Mode .. ' failed: ' .. tostring(s_Err))
 		end
 	end
-end
-
----A partition every realm has loaded and nobody else writes: the LAST entry of the baked shell pool
----(ShellManifest; the pool is disabled, SHELL_PREVIEW_ENABLED = false).
-function AssetFactory:HostPartition()
-	local s_Ok, s_Manifest = pcall(require, '__shared/ShellManifest')
-
-	if not s_Ok or type(s_Manifest) ~= 'table' or s_Manifest.shells == nil then
-		return nil
-	end
-
-	local s_Entry = s_Manifest.shells[#s_Manifest.shells]
-	local s_Partition = nil
-
-	pcall(function()
-		local s_Shell = ResourceManager:FindInstanceByGuid(Guid(s_Entry.partition), Guid(s_Entry.instance))
-
-		if s_Shell ~= nil then
-			s_Partition = s_Shell.partition
-		end
-	end)
-
-	return s_Partition
 end
 
 ---File the asset with InstanceParser so the hook names its partition and the browser lists it.
@@ -805,6 +750,10 @@ function AssetFactory:OnAssets(p_Payload)
 		return
 	end
 
+	if s_Data.full then
+		self.m_Recipes = {}
+	end
+
 	for _, l_Name in ipairs(s_Data.removed or {}) do
 		self:RemoveRecipe(l_Name)
 	end
@@ -824,8 +773,61 @@ function AssetFactory:OnAssets(p_Payload)
 	end
 
 	if WebUpdater ~= nil then
-		WebUpdater:AddUpdate('SetAssets', s_Data)
+		WebUpdater:AddUpdate('SetAssets', self:WebPayload(s_Data))
 	end
+end
+
+function AssetFactory:WebPayload(p_Data)
+	local s_Changed = {}
+	local s_Out = {}
+
+	for _, l_Name in ipairs(p_Data.removed or {}) do
+		s_Changed[l_Name] = true
+	end
+
+	for _, l_Recipe in ipairs(p_Data.recipes or {}) do
+		s_Changed[l_Recipe.name] = true
+	end
+
+	local function Affected(p_Recipe)
+		for _ = 0, MAX_NESTING do
+			if s_Changed[p_Recipe.name] or s_Changed[p_Recipe.base] then
+				return true
+			end
+
+			p_Recipe = self.m_Recipes[p_Recipe.base]
+
+			if p_Recipe == nil then
+				return false
+			end
+		end
+
+		return false
+	end
+
+	for _, l_Recipe in pairs(self.m_Recipes) do
+		if Affected(l_Recipe) then
+			local s_Copy = {}
+
+			for l_Key, l_Value in pairs(l_Recipe) do
+				s_Copy[l_Key] = l_Value
+			end
+
+			if l_Recipe.base ~= nil then
+				local s_Members, s_Connections, s_Err = self:Effective(l_Recipe)
+
+				if s_Members ~= nil then
+					s_Copy.effective = { members = s_Members, connections = s_Connections }
+				else
+					s_Copy.effectiveError = s_Err
+				end
+			end
+
+			s_Out[#s_Out + 1] = s_Copy
+		end
+	end
+
+	return { full = p_Data.full, recipes = s_Out, removed = p_Data.removed or {} }
 end
 
 AssetFactory = AssetFactory()

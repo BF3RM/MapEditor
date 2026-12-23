@@ -15,10 +15,15 @@ function InstanceParser:RegisterVars()
 	self.m_Blueprints = {}
 	self.m_Meshes = {}
 	self.m_Variations = {}
-	self.m_MeshVariationDatabases = {}
+	self.m_MeshVariationDatabaseGuids = {}
 	self.m_StaticModelGroupDatabase = {}
 	self.m_StaticModelGroupEntityDataGuids = {}
 	self.m_ObjectVariations = {}
+	-- Partition guid by instance guid, in lower case: weapon unlocks and projectile data.
+	self.m_WeaponUnlocks = {}
+	self.m_Projectiles = {}
+	-- Name, partition and instance guid, in lower case, of each mesh that a projectile can show.
+	self.m_RigidMeshes = {}
 
 	self.m_IllegalTypes = Set {
 		"DebrisClusterData",
@@ -31,7 +36,7 @@ function InstanceParser:RegisterVars()
 end
 
 function InstanceParser:OnLevelDestroy()
-	self.m_MeshVariationDatabases = {}
+	self:RegisterVars()
 end
 
 function InstanceParser:Clear()
@@ -127,6 +132,11 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 	local s_PartitionGuid = tostring(p_Partition.guid)
 	self.m_PrimaryInstances[s_PartitionGuid] = tostring(s_PrimaryInstance.instanceGuid)
 
+	for _, l_Instance in ipairs(p_Partition:GetInstancesByType({ "SoldierWeaponUnlockAsset", "ProjectileEntityData" })) do
+		local s_List = l_Instance:Is("ProjectileEntityData") and self.m_Projectiles or self.m_WeaponUnlocks
+		s_List[tostring(l_Instance.instanceGuid):lower()] = s_PartitionGuid:lower()
+	end
+
 	-- Blueprint ownership also covers child instances that have no separate index.
 	local s_Instances = s_Blueprint and p_Partition.instances or p_Partition:GetInstancesByType(m_IndexTypes)
 	for _, l_Instance in ipairs(s_Instances) do
@@ -157,12 +167,22 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 		if s_Type.super.name == "MeshAsset" then
 			local s_Instance = MeshAsset(l_Instance)
 			self.m_Meshes[s_Instance.name:lower()] = tostring(l_Instance.instanceGuid)
+
+			if s_TypeName == "RigidMeshAsset" then
+				table.insert(self.m_RigidMeshes, {
+					name = s_Instance.name:lower(),
+					partition = s_PartitionGuid:lower(),
+					instance = tostring(l_Instance.instanceGuid):lower()
+				})
+			end
 		end
 
 		-- Catch all variations
 		if s_TypeName == "MeshVariationDatabase" then
-			local s_Instance = MeshVariationDatabase(l_Instance)
-			table.insert(self.m_MeshVariationDatabases, s_Instance)
+			table.insert(self.m_MeshVariationDatabaseGuids, {
+				instanceGuid = l_Instance.instanceGuid,
+				partitionGuid = p_Partition.guid
+			})
 		end
 
 		if s_TypeName == "ObjectVariation" then
@@ -222,18 +242,24 @@ end
 
 function InstanceParser:FillVariations()
 	--m_Logger:Write("FILL")
-	--m_Logger:Write(#self.m_MeshVariationDatabases)
+	--m_Logger:Write(#self.m_MeshVariationDatabaseGuids)
 	--m_Logger:Write(#self.m_Blueprints)
 	--m_Logger:Write(#self.m_BlueprintInstances)
 
-	for _, l_Database in pairs(self.m_MeshVariationDatabases) do
-		local s_Instance = l_Database
+	for _, l_Data in pairs(self.m_MeshVariationDatabaseGuids) do
+		local s_Instance = ResourceManager:FindInstanceByGuid(l_Data.partitionGuid, l_Data.instanceGuid)
+
+		if s_Instance == nil then
+			goto continue
+		end
+
+		s_Instance = MeshVariationDatabase(s_Instance)
 
 		for _, l_Entry in ipairs(s_Instance.entries) do
 			local s_MeshVariationDatabaseEntry = MeshVariationDatabaseEntry(l_Entry)
 
 			if s_MeshVariationDatabaseEntry.mesh == nil then
-				return
+				goto nextEntry
 			end
 
 			local s_MeshGuid = tostring(Asset(s_MeshVariationDatabaseEntry.mesh).instanceGuid)
@@ -250,7 +276,11 @@ function InstanceParser:FillVariations()
 			}
 
 			self.m_Variations[s_MeshGuid][s_Hash] = s_Variation
+
+			::nextEntry::
 		end
+
+		::continue::
 	end
 
 	for _, l_Blueprint in pairs(self.m_Blueprints) do

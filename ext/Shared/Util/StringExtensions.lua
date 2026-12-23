@@ -28,6 +28,11 @@ function string:getNormalizedNameFromPath()
 	return s_Parts[#s_Parts] -- last part
 end
 
+---The name after the last slash, unchanged.
+function string:lastSegment()
+	return self:match('[^/]+$') or self
+end
+
 
 function string:split(p_Sep)
 	local s_Sep, s_Fields = p_Sep or ":", {}

@@ -1,0 +1,206 @@
+---@class RegisteredCopies
+---New records that need network ids while a level runs, such as a new weapon or projectile (GameplayEdits:MakeCopies).
+---
+---A client that receives the id of a copy it has not registered loses its connection. So the server sends every copy
+---of the level in one retained message, which also reaches a joining client before its level loads. Each client makes
+---the copies at its Level:Loaded, or at once in a running level, and confirms how many it has. Refusal says why a copy
+---cannot be used yet.
+---
+---A network id's size on the wire depends on how many ids its compartment holds. So each entry has a compartment of its
+---own, and both realms register the entries in the same order. The copies that a project has when the level loads are one
+---entry, because the engine has ids for few compartments.
+RegisteredCopies = class 'RegisteredCopies'
+
+local EbxEdits = require '__shared/EbxEdits'
+
+---@type Logger
+local m_Logger = Logger("RegisteredCopies", false)
+
+-- The engine has 100 compartments that both realms number alike (ResourceCompartment_Dynamic_Synchronized_End_).
+local MAX_ENTRIES = 80
+
+function RegisteredCopies:__init()
+	-- The EbxEdits records of each entry, in the order they were made in this level.
+	self.m_Entries = {}
+	self.m_Compartments = {}
+
+	if SharedUtils:IsClientModule() then
+		-- True from the client's Level:Loaded until the server leaves that level.
+		self.m_Active = false
+		-- True after the client left a level, until the server's message that it left that level too. The files of a
+		-- project (StagedBundles) can hold the message back until the client has loaded the next level.
+		self.m_IsAhead = false
+		NetEvents:Subscribe('RegisteredCopies:Set', self, self.OnSet)
+		Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
+	else
+		-- Player id -> { count, error } once the client has loaded the level.
+		self.m_Confirmed = {}
+		NetEvents:Subscribe('RegisteredCopies:Confirm', self, self.OnConfirm)
+		Events:Subscribe('Player:Left', self, self.OnPlayerLeft)
+	end
+
+	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+end
+
+---@return boolean ok, string|nil why
+local function m_Make(p_Records)
+	for _, l_Record in ipairs(p_Records) do
+		local s_Done, s_Why = EbxEdits.Apply(l_Record)
+
+		if not s_Done then
+			return false, s_Why
+		end
+	end
+
+	return true
+end
+
+function RegisteredCopies:Register(p_Records)
+	local s_Compartment = ResourceManager:AllocateDynamicCompartment('RegisteredCopies' .. (#self.m_Compartments + 1),
+		ResourceCompartment.ResourceCompartment_Game, false)
+	table.insert(self.m_Compartments, s_Compartment)
+	EbxEdits.Register(p_Records, s_Compartment)
+end
+
+function RegisteredCopies:OnLevelDestroy()
+	for _, l_Compartment in ipairs(self.m_Compartments) do
+		ResourceManager:DestroyDynamicCompartment(l_Compartment)
+	end
+
+	self.m_Compartments = {}
+
+	if SharedUtils:IsClientModule() then
+		if self.m_Active then
+			self.m_IsAhead = true
+			self.m_Entries = {}
+		end
+
+		self.m_Active = false
+	else
+		self.m_Entries = {}
+		self.m_Confirmed = {}
+		NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode(self.m_Entries))
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Server
+
+---Makes copies on the server and sends them to every client as one entry. Copies this level already has stay as they are.
+---@param p_Lists table[] the EbxEdits records of each copy, its duplicate record first
+---@return table failed why a list could not be made, by its index
+function RegisteredCopies:Add(p_Lists)
+	local s_Made = {}
+
+	for _, l_Entry in ipairs(self.m_Entries) do
+		for _, l_Record in ipairs(l_Entry) do
+			s_Made[l_Record.guid or ''] = true
+		end
+	end
+
+	local s_Records = {}
+	local s_Failed = {}
+
+	for i, l_List in ipairs(p_Lists) do
+		if not s_Made[l_List[1].guid] then
+			local s_Ok, s_Why = false, 'This level has no room for more new records. Save the project and load the level again.'
+
+			if #self.m_Entries < MAX_ENTRIES then
+				s_Ok, s_Why = m_Make(l_List)
+			end
+
+			if s_Ok then
+				table.move(l_List, 1, #l_List, #s_Records + 1, s_Records)
+			else
+				s_Failed[i] = s_Why
+			end
+		end
+	end
+
+	if #s_Records > 0 then
+		self:Register(s_Records)
+		table.insert(self.m_Entries, s_Records)
+		NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode(self.m_Entries))
+	end
+
+	return s_Failed
+end
+
+---Why no soldier may receive a registered copy yet, or nil.
+function RegisteredCopies:Refusal()
+	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
+		-- A bot has onlineId 0 and no client.
+		if #self.m_Entries > 0 and l_Player.onlineId ~= 0 then
+			local s_Confirmed = self.m_Confirmed[l_Player.id]
+
+			if s_Confirmed == nil then
+				return 'Wait for ' .. l_Player.name .. ' to finish loading.'
+			elseif s_Confirmed.error ~= nil then
+				return l_Player.name .. ' could not load it: ' .. s_Confirmed.error
+			elseif s_Confirmed.count < #self.m_Entries then
+				return 'Wait for ' .. l_Player.name .. ' to receive it.'
+			end
+		end
+	end
+
+	return nil
+end
+
+function RegisteredCopies:OnConfirm(p_Player, p_Count, p_Error)
+	self.m_Confirmed[p_Player.id] = { count = p_Count, error = p_Error }
+end
+
+function RegisteredCopies:OnPlayerLeft(p_Player)
+	self.m_Confirmed[p_Player.id] = nil
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Client
+
+function RegisteredCopies:OnSet(p_Json)
+	local s_Entries = json.decode(p_Json)
+
+	if self.m_IsAhead then
+		self.m_IsAhead = #s_Entries > 0
+		return
+	end
+
+	self.m_Entries = s_Entries
+
+	-- The server sends an empty list when it leaves the level. What follows belongs to the next level.
+	if #self.m_Entries == 0 then
+		self.m_Active = false
+	elseif self.m_Active then
+		self:Update()
+	end
+end
+
+function RegisteredCopies:OnLevelLoaded()
+	self.m_Active = true
+	self:Update()
+end
+
+function RegisteredCopies:Update()
+	local s_Error = nil
+
+	while s_Error == nil and #self.m_Compartments < #self.m_Entries do
+		local s_Records = self.m_Entries[#self.m_Compartments + 1]
+		local s_Ok, s_Why = m_Make(s_Records)
+		s_Error = s_Why
+
+		if s_Ok then
+			self:Register(s_Records)
+		end
+	end
+
+	if s_Error ~= nil then
+		m_Logger:Error('Could not make copy ' .. (#self.m_Compartments + 1) .. ': ' .. tostring(s_Error))
+	end
+
+	NetEvents:SendLocal('RegisteredCopies:Confirm', #self.m_Compartments, s_Error)
+	Events:DispatchLocal('RegisteredCopies:Updated')
+end
+
+RegisteredCopies = RegisteredCopies()
+
+return RegisteredCopies
