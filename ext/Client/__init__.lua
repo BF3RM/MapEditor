@@ -6,6 +6,7 @@ local m_Logger = Logger("MapEditorClient", false)
 
 require "WebUpdater"
 require "Freecam"
+require "LevelView"
 require "Editor"
 require "UIManager"
 require "MessageActions"
@@ -107,6 +108,7 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:SetGizmoCenter', self, self.OnSetGizmoCenter)
 	Events:Subscribe('MapEditor:SetGizmoBasis', self, self.OnSetGizmoBasis)
 	Events:Subscribe('MapEditor:SetOverlaySettings', self, self.OnSetOverlaySettings)
+	Events:Subscribe('MapEditor:SetLevelView', self, self.OnSetLevelView)
 	Events:Subscribe('MapEditor:NativePick', self, self.OnNativePick)
 	Events:Subscribe('MapEditor:NativeHighlight', self, self.OnNativeHighlight)
 	Events:Subscribe('MapEditor:EnableFreeCamMovement', self, self.OnEnableFreeCamMovement)
@@ -210,6 +212,7 @@ end
 
 function MapEditorClient:OnDrawHud()
 	Editor:OnDrawHud()
+	LevelView:OnDraw()
 	-- DebugRenderer draws must be issued from UI:DrawHud (not Engine:Update).
 	m_NativeViewport:OnDraw()
 	TerrainBrush:OnDraw()
@@ -281,6 +284,13 @@ function MapEditorClient:OnSetOverlaySettings(p_Json)
 	if s_Ok and type(s_Settings) == 'table' then
 		m_NativeViewport:SetOverlaySettings(s_Settings)
 	end
+end
+
+---The Level panel moved or changed its size.
+---@param p_Json string
+function MapEditorClient:OnSetLevelView(p_Json)
+	LevelView:SetBounds(json.decode(p_Json))
+	Editor:SetPendingRaycast(RaycastType.Camera)
 end
 
 local function hitOwner(p_Entity)
@@ -526,8 +536,6 @@ function MapEditorClient:OnCameraControlUpdate(p_TransformJson)
 	if s_Transform then
 		FreeCam:OnControlUpdate(s_Transform.transform)
 	end
-
-	Editor:OnControlUpdate()
 end
 
 function MapEditorClient:OnFocusCamera(p_Json)

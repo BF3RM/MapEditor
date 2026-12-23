@@ -8,7 +8,7 @@
 ---  * the cursor ray: the WebUI sends the world direction under the mouse (MapEditor:TerrainBrushRay,
 ---    from the same picking camera it selects objects with). The direction is stored in the camera's
 ---    own frame, so the brush stays under the cursor while the camera flies with the mouse still;
----  * the circle: DebugRenderer lines from UI:DrawHud, a FLAT ring in the world's horizontal plane at
+---  * the circle: LevelView lines from UI:DrawHud, a FLAT ring in the world's horizontal plane at
 ---    the hit height (not tilted to the slope), a half-strength ring (the falloff is a smoothstep,
 ---    which is exactly 0.5 there), a centre mark, a strength arrow, and plumb lines from the ring
 ---    down/up to the ground so the ring reads correctly on a slope;
@@ -489,7 +489,7 @@ local function Ring(p_Center, p_Y, p_R, p_Color, p_Segments)
 		local s_P = Vec3(p_Center.x + math.cos(a) * p_R, p_Y, p_Center.z + math.sin(a) * p_R)
 
 		if s_Prev ~= nil then
-			DebugRenderer:DrawLine(s_Prev, s_P, p_Color, p_Color)
+			LevelView:DrawLine(s_Prev, s_P, p_Color)
 		end
 
 		s_Prev = s_P
@@ -525,8 +525,8 @@ function TerrainBrush:OnDraw()
 
 	-- Centre cross.
 	local c = s_R * 0.06 + 0.2
-	DebugRenderer:DrawLine(Vec3(s_Hit.x - c, s_Y, s_Hit.z), Vec3(s_Hit.x + c, s_Y, s_Hit.z), m_White, m_White)
-	DebugRenderer:DrawLine(Vec3(s_Hit.x, s_Y, s_Hit.z - c), Vec3(s_Hit.x, s_Y, s_Hit.z + c), m_White, m_White)
+	LevelView:DrawLine(Vec3(s_Hit.x - c, s_Y, s_Hit.z), Vec3(s_Hit.x + c, s_Y, s_Hit.z), m_White)
+	LevelView:DrawLine(Vec3(s_Hit.x, s_Y, s_Hit.z - c), Vec3(s_Hit.x, s_Y, s_Hit.z + c), m_White)
 
 	-- Strength arrow: up for raise, down for lower, a bar for flatten/smooth. Length grows with
 	-- strength (1 m/s = 10% of the radius), capped at the radius.
@@ -535,15 +535,15 @@ function TerrainBrush:OnDraw()
 
 	if s_Op == 'raise' or s_Op == 'lower' then
 		local s_Tip = Vec3(s_Hit.x, s_Y + s_Dir * s_Len, s_Hit.z)
-		DebugRenderer:DrawLine(Vec3(s_Hit.x, s_Y, s_Hit.z), s_Tip, s_Color, s_Color)
+		LevelView:DrawLine(Vec3(s_Hit.x, s_Y, s_Hit.z), s_Tip, s_Color)
 		local h = s_Len * 0.25
-		DebugRenderer:DrawLine(s_Tip, Vec3(s_Tip.x + h * 0.5, s_Tip.y - s_Dir * h, s_Tip.z), s_Color, s_Color)
-		DebugRenderer:DrawLine(s_Tip, Vec3(s_Tip.x - h * 0.5, s_Tip.y - s_Dir * h, s_Tip.z), s_Color, s_Color)
-		DebugRenderer:DrawLine(s_Tip, Vec3(s_Tip.x, s_Tip.y - s_Dir * h, s_Tip.z + h * 0.5), s_Color, s_Color)
-		DebugRenderer:DrawLine(s_Tip, Vec3(s_Tip.x, s_Tip.y - s_Dir * h, s_Tip.z - h * 0.5), s_Color, s_Color)
+		LevelView:DrawLine(s_Tip, Vec3(s_Tip.x + h * 0.5, s_Tip.y - s_Dir * h, s_Tip.z), s_Color)
+		LevelView:DrawLine(s_Tip, Vec3(s_Tip.x - h * 0.5, s_Tip.y - s_Dir * h, s_Tip.z), s_Color)
+		LevelView:DrawLine(s_Tip, Vec3(s_Tip.x, s_Tip.y - s_Dir * h, s_Tip.z + h * 0.5), s_Color)
+		LevelView:DrawLine(s_Tip, Vec3(s_Tip.x, s_Tip.y - s_Dir * h, s_Tip.z - h * 0.5), s_Color)
 	else
 		local s_Top = s_Y + s_Len
-		DebugRenderer:DrawLine(Vec3(s_Hit.x, s_Y, s_Hit.z), Vec3(s_Hit.x, s_Top, s_Hit.z), s_Color, s_Color)
+		LevelView:DrawLine(Vec3(s_Hit.x, s_Y, s_Hit.z), Vec3(s_Hit.x, s_Top, s_Hit.z), s_Color)
 		Ring(s_Hit, s_Top, s_R * 0.12, s_Color, 16)
 
 		if s_Op == 'flatten' and self.m_Stroke ~= nil and self.m_Stroke.target ~= nil then
@@ -556,7 +556,7 @@ function TerrainBrush:OnDraw()
 	for _, l_P in ipairs(self.m_Plumbs or {}) do
 		if l_P.y ~= nil and math.abs(l_P.y - s_Y) > 0.15 then
 			local s_Faint = Scaled(s_Color, 0.8, 0.45)
-			DebugRenderer:DrawLine(Vec3(l_P.x, s_Y, l_P.z), Vec3(l_P.x, l_P.y, l_P.z), s_Faint, s_Faint)
+			LevelView:DrawLine(Vec3(l_P.x, s_Y, l_P.z), Vec3(l_P.x, l_P.y, l_P.z), s_Faint)
 		end
 	end
 

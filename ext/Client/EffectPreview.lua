@@ -220,17 +220,17 @@ local function m_Pointing(p_Transform)
 	return LinearTransform(p_Transform.left, p_Transform.forward, p_Transform.up * -1, p_Transform.trans)
 end
 
----The surface with a physics material, or any surface for -1, that is nearest to the middle of the editor
----camera's view and faces it.
+---The surface with a physics material, or any surface for -1, that is nearest to the middle of the Level panel
+---and faces the editor camera.
 ---@return RayCastHit|nil hit, Vec3 toCamera the direction from the surface to the editor camera
 local function m_FindSurface(p_Material)
 	local s_Camera = ClientUtils:GetCameraTransform()
+	local s_Middle = LevelView:GetDirection(s_Camera)
 	local s_Best, s_BestOffset, s_ToCamera = nil, math.huge, nil
 
 	for l_Row = -6, 6 do
 		for l_Column = -8, 8 do
-			-- The camera looks along its negative forward axis.
-			local s_Direction = (s_Camera.forward * -1 + s_Camera.left * (l_Column * 0.09) + s_Camera.up * (l_Row * 0.07)):Normalize()
+			local s_Direction = (s_Middle + s_Camera.left * (l_Column * 0.09) + s_Camera.up * (l_Row * 0.07)):Normalize()
 			local s_Hit = RaycastManager:Raycast(s_Camera.trans, s_Camera.trans + s_Direction * SURFACE_REACH,
 				RayCastFlags.DontCheckWater | RayCastFlags.DontCheckCharacter | RayCastFlags.DontCheckRagdoll)
 			if s_Hit ~= nil and s_Hit.material ~= nil and

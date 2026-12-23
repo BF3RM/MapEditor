@@ -53,9 +53,9 @@ local function DrawCone(p_Base, p_Dir, p_H, p_R, p_Perp1, p_Perp2, p_Color)
 	for i = 0, s_Seg do
 		local a = (i / s_Seg) * math.pi * 2.0
 		local s_P = p_Base + p_Perp1 * (math.cos(a) * p_R) + p_Perp2 * (math.sin(a) * p_R)
-		DebugRenderer:DrawLine(s_Apex, s_P, p_Color, p_Color)
+		LevelView:DrawLine(s_Apex, s_P, p_Color)
 		if s_Prev ~= nil then
-			DebugRenderer:DrawLine(s_Prev, s_P, p_Color, p_Color)
+			LevelView:DrawLine(s_Prev, s_P, p_Color)
 		end
 		s_Prev = s_P
 	end
@@ -66,7 +66,7 @@ end
 local function DrawTranslateAxis(p_Center, p_Dir, p_Perp1, p_Perp2, p_G, p_Color)
 	local s_NegDir = p_Dir * -1.0
 	local s_PosEnd = p_Center + p_Dir * (0.5 * p_G)
-	DebugRenderer:DrawLine(p_Center, s_PosEnd, p_Color, p_Color)
+	LevelView:DrawLine(p_Center, s_PosEnd, p_Color)
 	DrawCone(s_PosEnd, p_Dir, 0.1 * p_G, 0.04 * p_G, p_Perp1, p_Perp2, p_Color)
 	local s_NegEnd = p_Center + s_NegDir * (0.5 * p_G)
 	DrawCone(s_NegEnd, s_NegDir, 0.1 * p_G, 0.04 * p_G, p_Perp1, p_Perp2, p_Color)
@@ -86,7 +86,7 @@ local function DrawArc(p_Center, p_VCos, p_VSin, p_R, p_UMax, p_Color)
 			p_Center.y + (p_VCos.y * c + p_VSin.y * s) * p_R,
 			p_Center.z + (p_VCos.z * c + p_VSin.z * s) * p_R)
 		if s_Prev ~= nil then
-			DebugRenderer:DrawLine(s_Prev, s_P, p_Color, p_Color)
+			LevelView:DrawLine(s_Prev, s_P, p_Color)
 		end
 		s_Prev = s_P
 	end
@@ -109,7 +109,7 @@ local function DrawBox(p_Center, p_H, p_Color)
 		{ 1, 5 }, { 2, 6 }, { 3, 7 }, { 4, 8 },
 	}
 	for _, e in ipairs(s_Edges) do
-		DebugRenderer:DrawLine(s_Corners[e[1]], s_Corners[e[2]], p_Color, p_Color)
+		LevelView:DrawLine(s_Corners[e[1]], s_Corners[e[2]], p_Color)
 	end
 end
 
@@ -139,17 +139,17 @@ local function DrawPlaceholderMarker(p_Transform, p_Color)
 	}
 	for i = 1, 4 do
 		local j = (i % 4) + 1
-		DebugRenderer:DrawLine(s_Corners[i], s_Corners[j], p_Color, p_Color)
-		DebugRenderer:DrawLine(s_TopCorners[i], s_TopCorners[j], p_Color, p_Color)
-		DebugRenderer:DrawLine(s_Corners[i], s_TopCorners[i], p_Color, p_Color)
+		LevelView:DrawLine(s_Corners[i], s_Corners[j], p_Color)
+		LevelView:DrawLine(s_TopCorners[i], s_TopCorners[j], p_Color)
+		LevelView:DrawLine(s_Corners[i], s_TopCorners[i], p_Color)
 	end
 
 	-- Facing arrow along +forward, at waist height.
 	local s_Mid = c + s_Up * 1.0
 	local s_Tip = s_Mid + s_Fwd * 1.2
-	DebugRenderer:DrawLine(s_Mid, s_Tip, p_Color, p_Color)
-	DebugRenderer:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 + s_Left * 0.2, p_Color, p_Color)
-	DebugRenderer:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 - s_Left * 0.2, p_Color, p_Color)
+	LevelView:DrawLine(s_Mid, s_Tip, p_Color)
+	LevelView:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 + s_Left * 0.2, p_Color)
+	LevelView:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 - s_Left * 0.2, p_Color)
 end
 
 -- Outline square in the plane spanned by p_VA, p_VB (the translate/scale plane
@@ -161,17 +161,17 @@ local function DrawSquare(p_Center, p_VA, p_VB, p_H, p_Color)
 	local p2 = p_Center + a - b
 	local p3 = p_Center + a + b
 	local p4 = p_Center - a + b
-	DebugRenderer:DrawLine(p1, p2, p_Color, p_Color)
-	DebugRenderer:DrawLine(p2, p3, p_Color, p_Color)
-	DebugRenderer:DrawLine(p3, p4, p_Color, p_Color)
-	DebugRenderer:DrawLine(p4, p1, p_Color, p_Color)
+	LevelView:DrawLine(p1, p2, p_Color)
+	LevelView:DrawLine(p2, p3, p_Color)
+	LevelView:DrawLine(p3, p4, p_Color)
+	LevelView:DrawLine(p4, p1, p_Color)
 end
 
 -- One scale axis: line 0->+0.5 (lineGeometry2) and a cube handle at BOTH +-0.5.
 local function DrawScaleAxis(p_Center, p_Dir, p_G, p_Color)
 	local s_PosEnd = p_Center + p_Dir * (0.5 * p_G)
 	local s_NegEnd = p_Center - p_Dir * (0.5 * p_G)
-	DebugRenderer:DrawLine(p_Center, s_PosEnd, p_Color, p_Color)
+	LevelView:DrawLine(p_Center, s_PosEnd, p_Color)
 	DrawBox(s_PosEnd, 0.05 * p_G, p_Color)
 	DrawBox(s_NegEnd, 0.05 * p_G, p_Color)
 end
@@ -332,15 +332,6 @@ function NativeViewport:SetSelection(p_GuidList)
 end
 
 -- Draw an axis-aligned box as 12 edges, given its extents and a world transform.
---
--- DebugRenderer:DrawOBB wants an engine AxisAlignedBox userdata, and a replicated box is a plain
--- Lua table rebuilt from JSON -- passing it fails with "expected userdata, received table". The
--- engine type is not constructible from Lua as far as this codebase knows, but DrawLine takes
--- ordinary Vec3s, so the box is drawn edge by edge instead. Same picture, no userdata needed.
-local function DrawLine(p_From, p_To, p_Color)
-	DebugRenderer:DrawLine(p_From, p_To, p_Color, p_Color)
-end
-
 local function DrawBoxEdges(p_Min, p_Max, p_Transform, p_Color, p_DrawLine)
 	local function Corner(p_X, p_Y, p_Z)
 		return Vec3(
@@ -364,6 +355,23 @@ local function DrawBoxEdges(p_Min, p_Max, p_Transform, p_Color, p_DrawLine)
 	end
 end
 
+local function DrawLine(p_From, p_To, p_Color)
+	LevelView:DrawLine(p_From, p_To, p_Color)
+end
+
+-- The engine draws a whole box much faster than 12 cut edges.
+local function DrawBounds(p_Box, p_Transform, p_Color)
+	local s_Center = (p_Box.min + p_Box.max) * 0.5
+	local s_World = p_Transform.trans + p_Transform.left * s_Center.x + p_Transform.up * s_Center.y +
+		p_Transform.forward * s_Center.z
+
+	if LevelView:Contains(s_World, (p_Box.max - s_Center).magnitude) then
+		DebugRenderer:DrawOBB(p_Box, p_Transform, p_Color)
+	else
+		DrawBoxEdges(p_Box.min, p_Box.max, p_Transform, p_Color, DrawLine)
+	end
+end
+
 -- Draw every spatial entity's OBB for one game object.
 local function DrawGameObject(p_GameObject, p_Color)
 	if p_GameObject == nil or p_GameObject.gameEntities == nil then
@@ -374,7 +382,7 @@ local function DrawGameObject(p_GameObject, p_Color)
 			pcall(function()
 				local s_Spatial = SpatialEntity(l_GameEntity.entity)
 				if s_Spatial ~= nil and s_Spatial.aabb ~= nil then
-					DebugRenderer:DrawOBB(s_Spatial.aabb, s_Spatial.aabbTransform, p_Color)
+					DrawBounds(s_Spatial.aabb, s_Spatial.aabbTransform, p_Color)
 				end
 			end)
 		elseif l_GameEntity.isSpatial and l_GameEntity.aabb ~= nil then
@@ -575,7 +583,9 @@ function NativeViewport:OnDraw()
 			DrawTranslateAxis(s_Center, s_AZ, s_AX, s_AY, s_G, m_ColorZ)
 			-- (Corner plane handles omitted: no plane-drag yet -> no dead handles.)
 			-- Centre handle -> solid filled sphere.
-			DebugRenderer:DrawSphere(s_Center, 0.1 * s_G, m_ColorWhite, false, false)
+			if LevelView:Contains(s_Center, 0.1 * s_G) then
+				DebugRenderer:DrawSphere(s_Center, 0.1 * s_G, m_ColorWhite, false, false)
+			end
 		elseif self.m_GizmoMode == 'rotate' then
 			-- Full rings r0.5; each is drawn as a fake "tube" = 3 circles offset along
 			-- its own axis so it reads solid/thick like the Chromium mesh gizmo.

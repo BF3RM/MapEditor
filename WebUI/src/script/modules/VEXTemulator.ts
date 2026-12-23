@@ -127,6 +127,7 @@ export class VEXTemulator {
 			'SetGizmoBasis',
 			'SetGizmoCenter',
 			'SetGizmoMode',
+			'SetLevelView',
 			'SetOverlaySettings',
 			'SetSelection',
 			'SetWorldSpace'

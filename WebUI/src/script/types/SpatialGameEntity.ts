@@ -21,7 +21,9 @@ export class SpatialGameEntity extends Object3D implements IGameEntity {
 		this.AABBScale = aabb.max.clone().sub(aabb.min);
 		// Calculate transformation matrix to offset AABB position to correct place
 		const AABBCenter = new Vector3().copy(aabb.min).add(aabb.max).multiplyScalar(0.5);
-		this.AABBTransformMatrix = new Matrix4().makeTranslation(AABBCenter.x, AABBCenter.y, AABBCenter.z);
+		this.AABBTransformMatrix = aabb.transform
+			.toMatrix()
+			.multiply(new Matrix4().makeTranslation(AABBCenter.x, AABBCenter.y, AABBCenter.z));
 
 		this.type = 'SpatialGameEntity';
 		this.matrixAutoUpdate = false;

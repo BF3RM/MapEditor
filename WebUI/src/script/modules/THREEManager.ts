@@ -15,6 +15,8 @@ import InstanceManager from '@/script/modules/InstanceManager';
 import BoxSelectionWrapper from '@/script/modules/three/BoxSelectionWrapper';
 import { Intersection } from 'three';
 import { desktopWindows } from '@/script/modules/DesktopWindows';
+import { levelView } from '@/script/modules/LevelView';
+import { SpatialGameEntity } from '@/script/types/SpatialGameEntity';
 
 /**
  * Gameface (Coherent) has NO working WebGL context, so `new THREE.WebGLRenderer()`
@@ -636,49 +638,37 @@ export class THREEManager {
 		this.scene.remove(gameObject);
 	}
 
-	// Combined world-space bounding sphere of all selected objects, from their spatial
-	// entities' AABBs (GameObjects have no mesh; SpatialGameEntity holds AABBScale +
-	// AABBTransformMatrix). Transforms the 8 AABB corners by each entity's world matrix so
-	// rotation/scale are accounted for. Returns null if the selection has no AABB entities.
-	private computeSelectionBounds(): { center: THREE.Vector3; radius: number } | null {
-		const box = new THREE.Box3();
-		let has = false;
-		const corner = new THREE.Vector3();
-		const half = new THREE.Vector3();
-		const localCenter = new THREE.Vector3();
-		for (const go of editor.selectionGroup.selectedGameObjects) {
-			go.updateMatrixWorld(true);
-			go.traverse((child: any) => {
+	/**
+	 * The box around these objects, from the AABBs of their spatial entities, or from their meshes in the browser.
+	 * In world space, or in the space that toSpace leads to. Empty when they have neither.
+	 */
+	public getBounds(gameObjects: GameObject[], toSpace = new THREE.Matrix4()) {
+		const bounds = new THREE.Box3();
+
+		for (const gameObject of gameObjects) {
+			gameObject.updateMatrixWorld(true);
+			gameObject.traverse((child: any) => {
+				const box = new THREE.Box3();
+
 				if (this.debugMode && child.isMesh && child.geometry) {
 					const geometry = child.geometry;
 					if (!geometry.boundingBox) geometry.computeBoundingBox();
-					box.union(geometry.boundingBox.clone().applyMatrix4(child.matrixWorld));
-					has = true;
-					return;
+					box.copy(geometry.boundingBox);
+				} else if (child instanceof SpatialGameEntity) {
+					box.setFromCenterAndSize(new THREE.Vector3(), child.AABBScale);
+					box.applyMatrix4(child.AABBTransformMatrix);
 				}
-				if (child.type !== 'SpatialGameEntity' || !child.AABBScale) {
-					return;
-				}
-				child.updateMatrixWorld(true);
-				half.copy(child.AABBScale).multiplyScalar(0.5);
-				localCenter.setFromMatrixPosition(child.AABBTransformMatrix);
-				for (let sx = -1; sx <= 1; sx += 2) {
-					for (let sy = -1; sy <= 1; sy += 2) {
-						for (let sz = -1; sz <= 1; sz += 2) {
-							corner.set(
-								localCenter.x + sx * half.x,
-								localCenter.y + sy * half.y,
-								localCenter.z + sz * half.z
-							);
-							corner.applyMatrix4(child.matrixWorld);
-							box.expandByPoint(corner);
-							has = true;
-						}
-					}
-				}
+
+				bounds.union(box.applyMatrix4(toSpace.clone().multiply(child.matrixWorld)));
 			});
 		}
-		if (!has) {
+
+		return bounds;
+	}
+
+	private computeSelectionBounds(): { center: THREE.Vector3; radius: number } | null {
+		const box = this.getBounds(editor.selectionGroup.selectedGameObjects);
+		if (box.isEmpty()) {
 			return null;
 		}
 		const center = new THREE.Vector3();
@@ -686,6 +676,36 @@ export class THREEManager {
 		const sphere = new THREE.Sphere();
 		box.getBoundingSphere(sphere);
 		return { center, radius: sphere.radius };
+	}
+
+	// How far one unit of screen coordinates goes to the side and up, one metre in front of the camera.
+	private viewScale() {
+		const up = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+		return { x: up * this.camera.aspect, y: up };
+	}
+
+	// The direction through the middle of the Level panel, in the camera's own space.
+	private viewAxis() {
+		const scale = this.viewScale();
+		return new THREE.Vector3(
+			((levelView.left + levelView.right) / 2) * scale.x,
+			((levelView.bottom + levelView.top) / 2) * scale.y,
+			-1
+		).normalize();
+	}
+
+	// Turns the camera, upright (no roll) like Unreal, until the point is in the middle of the Level panel.
+	private aimAt(point: THREE.Vector3) {
+		const axis = this.viewAxis();
+		const to = point.clone().sub(this.camera.position).normalize();
+
+		const rise = to.y / Math.hypot(axis.y, axis.z);
+		const pitch = Math.asin(THREE.MathUtils.clamp(rise, -1, 1)) - Math.atan2(axis.y, -axis.z);
+		axis.applyEuler(new THREE.Euler(pitch, 0, 0));
+		const yaw = Math.atan2(to.x, to.z) - Math.atan2(axis.x, axis.z);
+
+		this.camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+		this.camera.updateMatrixWorld();
 	}
 
 	public focus(target?: THREE.Object3D) {
@@ -715,29 +735,21 @@ export class THREEManager {
 			radius = 1.5; // no AABB entities -> pivot + small default
 		}
 
-		// Distance for the whole sphere to fit inside the narrower of the vertical/horizontal
-		// FOV, plus a framing margin, clamped.
-		const vFov = THREE.MathUtils.degToRad(this.camera.fov || 55);
-		const aspect = this.camera.aspect || desktopWindows.width / desktopWindows.height;
-		const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-		const usedFov = Math.min(vFov, hFov);
-		let distance = (radius / Math.tan(usedFov / 2)) * 1.3;
+		// Distance for the whole sphere to fit inside the narrower side of the Level panel,
+		// plus a framing margin, clamped.
+		const scale = this.viewScale();
+		const halfWidth = ((levelView.right - levelView.left) / 2) * scale.x;
+		const halfHeight = ((levelView.top - levelView.bottom) / 2) * scale.y;
+		let distance = (radius / Math.min(halfWidth, halfHeight)) * 1.3;
 		distance = THREE.MathUtils.clamp(distance, 1.5, 600);
 
 		// Move along the CURRENT view direction (preserves the viewing angle) and re-centre
 		// on the bounds centre.
-		const forward = new THREE.Vector3();
-		this.camera.getWorldDirection(forward);
-		if (forward.lengthSq() < 1e-6) {
-			forward.set(0, 0, -1);
-		}
-		const newPos = center.clone().addScaledVector(forward, -distance);
+		const direction = this.viewAxis().applyQuaternion(this.camera.quaternion);
+		const newPos = center.clone().addScaledVector(direction, -distance);
 
-		// Target camera orientation (look at the object, upright/no roll).
 		scope.camera.position.copy(newPos);
-		scope.camera.up.set(0, 1, 0); // keep upright (no roll), like Unreal
-		scope.camera.lookAt(center);
-		scope.camera.updateMatrixWorld();
+		this.aimAt(center);
 
 		// Glide the real freecam to the target over `duration` seconds. The interpolation
 		// runs in LUA (per game frame): doing it in JS piled up controlUpdate events that
@@ -745,7 +757,8 @@ export class THREEManager {
 		// to the target now so gizmo/raycast math is immediately correct.
 		const transform = new LinearTransform().setFromMatrix(scope.camera.matrixWorld);
 		if (this.debugMode && WEBGL_AVAILABLE) {
-			scope.cameraControls.setLookAt(newPos.x, newPos.y, newPos.z, center.x, center.y, center.z, true);
+			const ahead = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(distance).add(newPos);
+			scope.cameraControls.setLookAt(newPos.x, newPos.y, newPos.z, ahead.x, ahead.y, ahead.z, true);
 		} else {
 			window.vext.SendEvent('FocusCamera', { transform, duration: 0.26 });
 		}
@@ -814,9 +827,7 @@ export class THREEManager {
 		if (newDist < 0.5) newDist = 0.5;
 		const newPos = center.clone().add(offset.normalize().multiplyScalar(newDist));
 		this.camera.position.copy(newPos);
-		this.camera.up.set(0, 1, 0);
-		this.camera.lookAt(center);
-		this.camera.updateMatrixWorld();
+		this.aimAt(center);
 
 		const transform = new LinearTransform().setFromMatrix(this.camera.matrixWorld);
 		window.vext.SendEvent('controlUpdate', { transform });
@@ -866,11 +877,7 @@ export class THREEManager {
 			radius * sinPhi * Math.cos(theta)
 		);
 		this.camera.position.copy(center.clone().add(newOffset));
-		// Keep the camera upright (no roll) like Unreal — the freecam's synced up can be
-		// slightly tilted, which would roll lookAt().
-		this.camera.up.set(0, 1, 0);
-		this.camera.lookAt(center);
-		this.camera.updateMatrixWorld();
+		this.aimAt(center);
 
 		const transform = new LinearTransform().setFromMatrix(this.camera.matrixWorld);
 		window.vext.SendEvent('controlUpdate', { transform });

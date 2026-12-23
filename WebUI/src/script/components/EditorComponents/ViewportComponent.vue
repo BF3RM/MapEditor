@@ -65,6 +65,7 @@ import { Component, Prop, Watch } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
 import { dialogs } from '@/script/modules/Dialogs';
+import { readLevelView } from '@/script/modules/LevelView';
 
 // Session-scoped, NOT durable: Gameface starts each client run with an empty localStorage
 // (verified — the key is gone after a client relaunch, though it does survive a WebUI reload,
@@ -107,6 +108,19 @@ export default class ViewportComponent extends EditorComponent {
 		// Push once on boot: the ext defaults to everything-on, so a restored "off" would
 		// otherwise only take effect after the first manual toggle.
 		signals.editor.Ready.connect(this.push.bind(this));
+		signals.editor.Ready.connect(this.resized);
+		window.addEventListener('resize', this.resized);
+	}
+
+	beforeDestroy() {
+		window.removeEventListener('resize', this.resized);
+	}
+
+	// Gameface runs animation callbacks before layout, so wait two frames.
+	private resized() {
+		requestAnimationFrame(() =>
+			requestAnimationFrame(() => readLevelView(this.$el.querySelector('.panel-body') as HTMLElement))
+		);
 	}
 
 	private restore() {
@@ -328,7 +342,7 @@ export default class ViewportComponent extends EditorComponent {
 .overlay-popover {
 	position: absolute;
 	top: 22px;
-	right: 0;
+	left: 0;
 	width: 190px;
 	padding: 6px 0;
 	background: #292d32;

@@ -49,6 +49,7 @@ end
 function Editor:OnDrawHud()
 	if FreeCam:GetCameraMode() == CameraMode.FreeCam and self:CameraHasMoved() == true then
 		self:UpdateCameraTransform()
+		self:SetPendingRaycast(RaycastType.Camera)
 	end
 end
 
@@ -64,7 +65,7 @@ function Editor:Raycast()
 	local s_Direction = self.m_PendingRaycast.direction
 
 	if self.m_PendingRaycast.type == RaycastType.Camera then
-		s_Direction = Vec3(s_Transform.forward.x * -1, s_Transform.forward.y * -1, s_Transform.forward.z * -1)
+		s_Direction = LevelView:GetDirection(s_Transform)
 	end
 
 
@@ -103,11 +104,6 @@ function Editor:Raycast()
 	end
 
 	self.m_PendingRaycast = false
-end
-
-function Editor:OnControlUpdate()
-	-- Recalculate camera raycast when the camera moves
-	Editor:SetPendingRaycast(RaycastType.Camera)
 end
 
 function Editor:CameraHasMoved()
