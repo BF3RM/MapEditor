@@ -19,6 +19,7 @@
 ---  mapeditor.objects [substring]        custom objects (or every object whose name matches)
 ---  mapeditor.object <guid>              one object's transfer data, overrides, clone/entity counts
 ---  mapeditor.blueprint <name>           resolve a blueprint by name: guids, type, needNetworkId
+---  mapeditor.gameplay <json>            one gameplay request (GameplayEdits:Request) as the first player with a client, or without any
 ---  mapeditor.errors [clear]             the recent Logger:Error lines (ring of 40)
 ---  mapeditor.save <projectName>         save the project (ProjectManager)
 ---  mapeditor.projects                   project headers
@@ -292,7 +293,7 @@ function DevHarness:RegisterCommands()
 		s_Summary.transform = TransformTable(s_GO.transform)
 		s_Summary.overrideFields = s_GO.overrides
 		s_Summary.blueprintOverrides = s_GO.blueprintCtrRef ~= nil and
-			GameObjectManager:GetBlueprintOverrides(s_GO.blueprintCtrRef.instanceGuid) or nil
+			BlueprintRecords:GetBlueprintOverrides(s_GO.blueprintCtrRef.instanceGuid) or nil
 		s_Summary.parent = s_GO.parentData ~= nil and tostring(s_GO.parentData.guid) or nil
 		s_Summary.isUserModified = s_GO:IsUserModified()
 
@@ -345,7 +346,7 @@ function DevHarness:RegisterCommands()
 			instanceGuid = tostring(s_DC.instanceGuid),
 			partitionGuid = tostring(InstanceParser:GetPartition(s_DC.instanceGuid)),
 			needNetworkId = s_NeedNetworkId,
-			isPlaceholder = GameObjectManager:IsPlaceholderBlueprint(s_Name),
+			isPlaceholder = Placeholders:IsPlaceholderBlueprint(s_Name),
 		})
 	end)
 
@@ -386,7 +387,7 @@ function DevHarness:RegisterCommands()
 			local s_Ok, s_Result, s_InstanceId = PrefabManager:Save(p_Args[2], s_Guids)
 			return s_Ok and Reply({ version = s_Result, instanceId = s_InstanceId }) or Fail(s_Result)
 		elseif s_Verb == "place" then
-			local s_Transform = json.decode(p_Args[3] or "null")
+			local s_Transform = p_Args[3] and json.decode(p_Args[3])
 			local s_Ok, s_Result, s_Guids = PrefabManager:Place(p_Args[2], s_Transform, nil, "harness")
 			return s_Ok and Reply({ instanceId = s_Result, guids = s_Guids }) or Fail(s_Result)
 		elseif s_Verb == "update" then
@@ -556,6 +557,27 @@ function DevHarness:RegisterCommands()
 		return Fail("usage: mapeditor.asset list|get|create|edit|variant|delete|place|instances|fromselection|built ...")
 	end)
 
+	self:Register("mapeditor.gameplay", function(p_Self, p_Args)
+		-- A test session without a client edits under a name of its own.
+		local s_Player = { name = "server only" }
+
+		for _, l_Player in pairs(PlayerManager:GetPlayers()) do
+			if l_Player.onlineId ~= 0 then
+				s_Player = l_Player
+				break
+			end
+		end
+
+		if type(s_Player) == "table" then
+			ServerTransactionManager:SetPlayerReady(s_Player, true)
+		end
+
+		local s_Result, s_Error = GameplayEdits:Request(s_Player, json.decode(p_Args[1]))
+		GameplayEdits:PushChanges()
+
+		return s_Error == nil and Reply(s_Result) or Fail(s_Error)
+	end)
+
 	self:Register("mapeditor.errors", function(p_Self, p_Args)
 		local s_Out = { total = p_Self.m_ErrorTotal, recent = {} }
 
@@ -577,7 +599,10 @@ function DevHarness:RegisterCommands()
 			return Fail("usage: mapeditor.save <projectName>")
 		end
 
-		ProjectManager:OnRequestProjectSave(nil, { projectName = s_Name })
+		local s_Saved, s_Reason = ProjectManager:OnRequestProjectSave(nil, { projectName = s_Name })
+		if not s_Saved then
+			return Fail(s_Reason or 'The save failed.')
+		end
 
 		return Reply({ saved = s_Name })
 	end)
@@ -619,19 +644,19 @@ function DevHarness:RegisterCommands()
 		return Reply({ loading = s_Id })
 	end)
 
-	-- The blueprint LAYER as the server holds it: per blueprint the override paths (value and
-	-- structural), plus the applied-blueprint and apply-undo bookkeeping.
+	-- The blueprint LAYER as the server holds it: per blueprint the ids of its shared records, structural (add and
+	-- remove) and value (set).
 	self:Register("mapeditor.layer", function()
 		local s_Layers = {}
 
-		for l_BpGuid, l_Overrides in pairs(GameObjectManager.m_BlueprintOverrides or {}) do
+		for l_BpGuid, l_Overrides in pairs(BlueprintRecords.m_BlueprintOverrides or {}) do
 			local s_Structural, s_Values = {}, {}
 
-			for l_Path, l_Field in pairs(l_Overrides) do
-				if EBXManager:StructuralLeaf(l_Field) ~= nil then
-					s_Structural[#s_Structural + 1] = tostring(l_Path)
+			for l_Id, l_Record in pairs(l_Overrides) do
+				if l_Record.op ~= 'set' then
+					s_Structural[#s_Structural + 1] = tostring(l_Id)
 				else
-					s_Values[#s_Values + 1] = tostring(l_Path)
+					s_Values[#s_Values + 1] = tostring(l_Id)
 				end
 			end
 
@@ -640,11 +665,7 @@ function DevHarness:RegisterCommands()
 			s_Layers[l_BpGuid] = { structural = s_Structural, values = s_Values }
 		end
 
-		return Reply({
-			layers = s_Layers,
-			appliedBlueprints = GetLength(GameObjectManager.m_AppliedBlueprints or {}),
-			undoDepth = #(GameObjectManager.m_AppliedUndo or {}),
-		})
+		return Reply({ layers = s_Layers })
 	end)
 
 	-- Terrain edits as the server holds them, and terrain heights as the server's physics sees them.
@@ -1195,7 +1216,7 @@ function DevHarness:RegisterCommands()
 		-- per blueprint with a non-empty layer. `joinlayer send <playerName>` performs the send to a
 		-- connected player (the same function the handshake calls).
 		elseif s_What == "joinlayer" then
-			local s_Entries = GameObjectManager:BlueprintLayerForJoin()
+			local s_Entries = BlueprintRecords:BlueprintLayerForJoin()
 			local s_Out = {}
 
 			for _, l_Entry in ipairs(s_Entries) do
@@ -1224,7 +1245,7 @@ function DevHarness:RegisterCommands()
 					return Fail("joinlayer send: no connected player named " .. tostring(p_Args[3]))
 				end
 
-				s_Sent = GameObjectManager:SendBlueprintLayerTo(s_Player)
+				s_Sent = BlueprintRecords:SendBlueprintLayerTo(s_Player)
 			end
 
 			return Reply({ blueprints = #s_Out, entries = s_Out, players = s_Players, sent = s_Sent })
@@ -1285,63 +1306,6 @@ function DevHarness:RegisterCommands()
 			end)
 
 			return Reply(s_R)
-		-- `deepcopy <blueprintName> <n> <copy|set> <dotted.path> <Type> <value>`: what a per-instance
-		-- edit does to the blueprint, n times, and NOTHING else -- no spawn, no delete, no registration.
-		-- copy: CollectPathContainers + DataContainerExt:DeepCopy, then drop the clone.
-		-- set:  as copy, then EBXManager:SetField on the clone (the edit itself).
-		-- For bisecting the vehicle-edit server death of 2026-12-11.
-		elseif s_What == "deepcopy" then
-			local s_BP = BlueprintOf(p_Args[2])
-			local s_N = tonumber(p_Args[3]) or 1
-			local s_Mode = p_Args[4] or 'copy'
-			local s_Parts = {}
-
-			for l_Part in tostring(p_Args[5]):gmatch('[^%.]+') do
-				s_Parts[#s_Parts + 1] = l_Part
-			end
-
-			local s_Value = p_Args[7]
-
-			if p_Args[6] == 'Float32' then
-				s_Value = tonumber(s_Value)
-			elseif p_Args[6] == 'Boolean' then
-				s_Value = s_Value == 'true'
-			end
-
-			local function Chain()
-				local s_Node = { field = s_Parts[#s_Parts], type = p_Args[6], value = s_Value }
-
-				for i = #s_Parts - 1, 1, -1 do
-					s_Node = { field = s_Parts[i], value = s_Node }
-				end
-
-				return { field = 'object', type = 'GameObjectData', value = s_Node }
-			end
-
-			local s_Done, s_Guids = 0, 0
-
-			for _ = 1, s_N do
-				local s_Field = Chain()
-				local s_PathGuids = { [tostring(s_BP.instanceGuid)] = GenerateGuid() }
-				local s_Found = {}
-				EBXManager:CollectPathContainers(s_BP, s_Field, s_Found)
-
-				for l_Guid, _ in pairs(s_Found) do
-					s_PathGuids[l_Guid] = s_PathGuids[l_Guid] or GenerateGuid()
-				end
-
-				s_Guids = GetLength(s_PathGuids)
-				local s_Clone = g_DataContainerExt:DeepCopy(s_BP, s_PathGuids)
-
-				if s_Mode == 'set' then
-					EBXManager:SetField(s_Clone, s_Field, '')
-				end
-
-				s_Clone = nil
-				s_Done = s_Done + 1
-			end
-
-			return Reply({ done = s_Done, pathGuids = s_Guids })
 		elseif s_What == "stockleak" then
 			local s_BP = BlueprintOf(p_Args[2])
 			local s_Leaks, s_Seen = {}, 0

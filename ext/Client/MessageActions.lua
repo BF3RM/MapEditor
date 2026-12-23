@@ -29,10 +29,18 @@ function MessageActions:RegisterVars()
 	-- Editor prefabs (server-side PrefabManager). Payloads: name, guids[], transform, instanceId.
 	self.SavePrefabMessage = self.SavePrefab
 	self.ListPrefabsMessage = self.ListPrefabs
+	self.AddDependencyMessage = self.AddDependency
+	self.RemoveDependencyMessage = self.RemoveDependency
+	self.ListDependenciesMessage = self.ListDependencies
 	self.PlacePrefabMessage = self.PlacePrefab
 	self.UpdatePrefabMessage = self.UpdatePrefab
 	self.RevertPrefabMessage = self.RevertPrefab
 	self.DeletePrefabMessage = self.DeletePrefab
+	self.GetPrefabMessage = self.GetPrefab
+	self.ApplyPrefabMemberMessage = self.ApplyPrefabMember
+	self.ResetPrefabMemberMessage = self.ResetPrefabMember
+	self.AddPrefabMembersMessage = self.AddPrefabMembers
+	self.RemovePrefabMembersMessage = self.RemovePrefabMembers
 	-- Editor-authored blueprint assets (server-side AssetManager). Each message is forwarded as one
 	-- JSON payload; the server replies with MapEditorClient:AssetResult and publishes MapEditor:Assets.
 	self.CreateAssetMessage = self.CreateAsset
@@ -116,7 +124,22 @@ function MessageActions:ListAssets(p_Message)
 end
 
 function MessageActions:SavePrefab(p_Message)
-	NetEvents:SendLocal('PrefabManager:Save', p_Message.name, p_Message.guids or {})
+	NetEvents:SendLocal('PrefabManager:Save', p_Message.name, p_Message.guids or {}, p_Message.moveFromUses == true)
+	return CARResponseType.Success
+end
+
+function MessageActions:AddDependency(p_Message)
+	NetEvents:SendLocal('ProjectDependencies:Add', p_Message.item)
+	return CARResponseType.Success
+end
+
+function MessageActions:RemoveDependency(p_Message)
+	NetEvents:SendLocal('ProjectDependencies:Remove', p_Message.id)
+	return CARResponseType.Success
+end
+
+function MessageActions:ListDependencies()
+	NetEvents:SendLocal('ProjectDependencies:Request')
 	return CARResponseType.Success
 end
 
@@ -132,7 +155,7 @@ function MessageActions:PlacePrefab(p_Message)
 end
 
 function MessageActions:UpdatePrefab(p_Message)
-	NetEvents:SendLocal('PrefabManager:Update', p_Message.instanceId)
+	NetEvents:SendLocal('PrefabManager:Update', p_Message.instanceId, p_Message.baseVersion, p_Message.updateUses or {})
 	return CARResponseType.Success
 end
 
@@ -143,6 +166,31 @@ end
 
 function MessageActions:DeletePrefab(p_Message)
 	NetEvents:SendLocal('PrefabManager:Delete', p_Message.name)
+	return CARResponseType.Success
+end
+
+function MessageActions:GetPrefab(p_Message)
+	NetEvents:SendLocal('PrefabManager:Get', p_Message.name)
+	return CARResponseType.Success
+end
+
+function MessageActions:ApplyPrefabMember(p_Message)
+	NetEvents:SendLocal('PrefabManager:ApplyMember', p_Message.instanceId, p_Message.member, p_Message.updateUses or {})
+	return CARResponseType.Success
+end
+
+function MessageActions:ResetPrefabMember(p_Message)
+	NetEvents:SendLocal('PrefabManager:ResetMember', p_Message.instanceId, p_Message.member)
+	return CARResponseType.Success
+end
+
+function MessageActions:AddPrefabMembers(p_Message)
+	NetEvents:SendLocal('PrefabManager:AddMembers', p_Message.instanceId, p_Message.guids or {})
+	return CARResponseType.Success
+end
+
+function MessageActions:RemovePrefabMembers(p_Message)
+	NetEvents:SendLocal('PrefabManager:RemoveMembers', p_Message.instanceId, p_Message.guids or {})
 	return CARResponseType.Success
 end
 
@@ -221,6 +269,19 @@ function MessageActions:RequestSaveProject(p_Message)
 
 	if s_ProjectHeaderData then
 		NetEvents:SendLocal("ProjectManager:RequestProjectSave", s_ProjectHeaderData)
+		return CARResponseType.Success
+	else
+		return CARResponseType.Failure
+	end
+end
+
+---@param p_Message IMessage
+---@return integer
+function MessageActions:RequestSaveAndLoadProject(p_Message)
+	local s_ProjectHeaderData = DecodeParams(json.decode(p_Message.projectHeaderJSON))
+
+	if s_ProjectHeaderData then
+		NetEvents:SendLocal("ProjectManager:RequestProjectSaveAndLoad", s_ProjectHeaderData)
 		return CARResponseType.Success
 	else
 		return CARResponseType.Failure

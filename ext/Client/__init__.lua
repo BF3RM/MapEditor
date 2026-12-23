@@ -14,7 +14,46 @@ require "ClientGameObjectManager"
 require "PartitionInspector"
 require "TerrainBrush"
 local m_AssetClient = require "AssetClient"
+local m_DocumentPreview = require "DocumentPreview"
+require "GameplayPreview"
+require "Gameplay"
+require "WeaponPlay"
+require "WeaponLoadouts"
+require "WeaponListen"
+require "EffectPreview"
+require "WeaponEffects"
+require "AssetThumbnail"
 require "LiveInspection"
+require "ShaderEditClient"
+require "BuildTestClient"
+
+Events:Subscribe('MapEditor:BuildProject', function(p_Name)
+	NetEvents:SendLocal('ProjectManager:Build', json.decode(p_Name))
+end)
+
+NetEvents:Subscribe('MapEditorClient:ProjectBuild', function(p_Result)
+	WebUpdater:AddUpdate('ProjectBuild', p_Result)
+end)
+
+-- The members of an enum as this game version defines them. VEXT makes every enum a global table.
+Events:Subscribe('MapEditor:EnumValues', function(p_Json)
+	local s_Request = json.decode(p_Json)
+	local s_Enum = _G[s_Request.type]
+	if type(s_Enum) ~= 'table' then
+		WebUpdater:Reply(s_Request.id, { error = 'Unknown enum ' .. tostring(s_Request.type) })
+		return
+	end
+
+	local s_Members = {}
+	for l_Name, l_Value in pairs(s_Enum) do
+		if type(l_Name) == 'string' and type(l_Value) == 'number' then
+			table.insert(s_Members, { name = l_Name, value = l_Value })
+		end
+	end
+	table.sort(s_Members, function(a, b) return a.value < b.value end)
+	WebUpdater:Reply(s_Request.id, s_Members)
+end)
+
 local m_NativeViewport = require "NativeViewport"
 
 function MapEditorClient:__init()
@@ -43,6 +82,8 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ProjectImportFinished', self, self.OnProjectImportFinished)
 	NetEvents:Subscribe('MapEditorClient:ReceivePrefabs', self, self.OnReceivePrefabs)
 	NetEvents:Subscribe('MapEditorClient:PrefabTags', self, self.OnPrefabTags)
+	NetEvents:Subscribe('MapEditorClient:ReceivePrefab', self, self.OnReceivePrefab)
+	NetEvents:Subscribe('MapEditorClient:PrefabResult', self, self.OnPrefabResult)
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
 	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
 	NetEvents:Subscribe('MapEditor:TerrainLayer', TerrainBrush, TerrainBrush.OnLayer)
@@ -101,6 +142,9 @@ function MapEditorClient:OnUpdate(p_Delta, p_SimulationDelta)
 end
 
 function MapEditorClient:OnLevelLoaded(p_MapName, p_GameModeName)
+	if not ME_CONFIG.LAZY_WEBUI then
+		UIManager:BootWebUI()
+	end
 	InstanceParser:OnLevelLoaded(p_MapName, p_GameModeName)
 	-- Dev/test: schedule the auto-enter (fires ~5s later via TickAutoEnter in OnUpdate).
 	UIManager:RequestDevAutoEnter()
@@ -132,6 +176,7 @@ end
 function MapEditorClient:OnEngineMessage(p_Message)
 	Editor:OnEngineMessage(p_Message)
 	ClientTransactionManager:OnEngineMessage(p_Message)
+	m_AssetClient.OnEngineMessage(p_Message)
 end
 
 function MapEditorClient:OnPushScreen(p_Hook, p_Screen, p_GraphPriority, p_ParentGraph)
@@ -351,12 +396,12 @@ function MapEditorClient:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 end
 
 function MapEditorClient:OnEntityCreate(p_Hook, p_EntityData, p_Transform )
-	if m_AssetClient.creatingPreview then return end
+	if m_DocumentPreview.creatingPreview then return end
 	GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform )
 end
 
 function MapEditorClient:OnEntityCreateFromBlueprint(p_Hook, p_Blueprint, p_Transform, p_Variation, p_Parent )
-	if m_AssetClient.creatingPreview then return end
+	if m_DocumentPreview.creatingPreview then return end
 	GameObjectManager:OnEntityCreateFromBlueprint(p_Hook, p_Blueprint, p_Transform, p_Variation, p_Parent )
 end
 
@@ -401,6 +446,24 @@ end
 
 function MapEditorClient:OnReceivePrefabs(p_Prefabs)
 	WebUpdater:AddUpdate('SetPrefabs', p_Prefabs)
+end
+
+--- One prefab definition with its members (PrefabManager:OnGet), as JSON.
+function MapEditorClient:OnReceivePrefab(p_Json)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
+
+	if s_Ok and type(s_Data) == 'table' then
+		WebUpdater:AddUpdate('SetPrefab', s_Data)
+	end
+end
+
+--- The server's answer to one prefab operation (PrefabManager:Answer): { op, ok, result }.
+function MapEditorClient:OnPrefabResult(p_Json)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
+
+	if s_Ok and type(s_Data) == 'table' then
+		WebUpdater:AddUpdate('PrefabResult', s_Data)
+	end
 end
 
 --- The server's verdict on an asset operation: { ok, result } (result is the error text on failure).

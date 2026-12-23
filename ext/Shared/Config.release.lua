@@ -7,7 +7,6 @@ ME_CONFIG = {
 	-- no post-load popping). OFF: fall back to the post-load command-queue path. Injection hits an
 	-- engine shader-state crash on huge saves (2500+), so we keep it off and load post-load in
 	-- COMPLETION-GATED batches instead (see LOAD_BATCH_SIZE).
-	LOAD_INJECTION = false,
 
 	QUEUE_DELAY_PER_COMMAND = 0.02,
 	QUEUE_MAX_COMMANDS = 50,
@@ -76,7 +75,7 @@ ME_CONFIG = {
 	-- carry True).
 	ASSET_INTERFACE_HAS_CONNECTIONS = true,
 	-- Engine-side owner for an asset's built containers besides the Lua pins (AssetFactory:Anchor):
-	-- 'none' | 'holder' | 'partition' | 'descriptor' (comma-separated combinations allowed).
+	-- 'none' | 'holder' | 'descriptor' (comma-separated combinations allowed).
 	ASSET_ANCHOR = 'none',
 	-- indexInBlueprint of asset members: 'position' (1, 2, ...), 'none' (65535), or a number base.
 	ASSET_MEMBER_INDEX = 'position',
@@ -104,7 +103,7 @@ ME_CONFIG = {
 	-- back on. false leaves them unread ($unread in the WebUI).
 	SERIALIZE_TRANSFORMS = true,
 	-- Re-measure a selected editor-spawned object's live entities for its outline
-	-- (GameObjectManager:ReplicateSpatialEntities). Off: the box captured at spawn is used. The
+	-- (ReplicatedEntities:ReplicateSpatialEntities). Off: the box captured at spawn is used. The
 	-- re-measure reads LinearTransforms off live entities several times a second (see above).
 	LIVE_BOX_MEASURE = false,
 
@@ -116,9 +115,6 @@ ME_CONFIG = {
 	--             CompareBoolEntity -- stock ones included -- on either event).
 	--   'destroy' Destroy() it ourselves (fatal together with the root's teardown, either order).
 	COMPONENT_ADD_TEARDOWN = 'leave',
-	-- Give the new container the blueprint's next free indexInBlueprint instead of the constructor's
-	-- 65535 (false: leave it). Stock-like; neither cause nor cure of the teardown deaths.
-	COMPONENT_ADD_INDEX = true,
 	-- Realm a runtime-built component's entity is built in when the add carries no `realm` field
 	-- (Realm enum values: 0 Client, 1 Server, 2 ClientAndServer). The constructor leaves Server,
 	-- which makes the dedicated server build an entity for a client-only type: a SpotLightEntityData
@@ -173,20 +169,4 @@ ME_CONFIG = {
 	-- instanceId), so a native death on a disable path names the entity type it followed. This is
 	-- how the EVENT_DENIED_ENTITY_TYPES list is extended: flip it with `mapeditor.probe knob`.
 	DEV_EVENT_TRACE = false,
-
-	-- Dev/test: let the editor open WITHOUT a live soldier.
-	--
-	-- UIManager:EnableFreeCam refuses while PlayerManager:GetLocalPlayer().soldier is nil, and
-	-- FreeCam does not actually need one: FreeCam:Create builds its own camera entity with
-	-- EntityManager:CreateEntity and takes its starting pose from ClientUtils:GetCameraTransform().
-	-- Nothing in the enter chain reads the soldier. The guard is a UX check ("don't drop into
-	-- freecam while dead"), and its own comment says as much.
-	--
-	-- That guard is why no in-game screenshot has ever been captured from this repo on a level the
-	-- harness cannot deploy into: at BF3's deploy screen no soldier exists, so the editor never
-	-- opens, and every capture is a picture of the deploy UI. Forcing a spawn instead breaks the
-	-- join outright on some levels.
-	--
-	-- Default FALSE: normal MapEditor use is unchanged.
-	DEV_FREECAM_WITHOUT_SOLDIER = false
 }

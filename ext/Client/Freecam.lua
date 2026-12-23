@@ -30,6 +30,8 @@ function FreeCam:RegisterVars()
 	self.m_Mode = CameraMode.FirstPerson
 	self.m_Camera = nil
 	self.m_CameraData = CameraEntityData()
+	-- Above the cameras of the soldier, its death and the deploy screen, which can come while the editor is open.
+	self.m_CameraData.priority = 1000000
 	self.m_LastTransform = nil
 
 	self.m_CameraYaw = 0.0
@@ -69,7 +71,7 @@ function FreeCam:Create()
 end
 
 function FreeCam:SetCameraMode(p_Mode)
-	if self.m_Mode == CameraMode.Editor and p_Mode == CameraMode.FreeCam then
+	if self.m_Mode ~= CameraMode.FreeCam and p_Mode == CameraMode.FreeCam then
 		self:UpdateFreeCamVars()
 	end
 
@@ -98,6 +100,11 @@ function FreeCam:GetCameraMode()
 end
 
 function FreeCam:OnControlStart()
+	-- The page can send this late, when the author flies already. It would stop the flight.
+	if self.m_Mode == CameraMode.FirstPerson or UIManager.m_MovementActive then
+		return
+	end
+
 	self.m_FocusActive = false -- a manual camera drag / orbit cancels an F-focus glide
 	self:SetCameraMode(CameraMode.Editor)
 end
@@ -105,7 +112,7 @@ end
 -- F-focus: glide the freecam from its current pose to p_Transform over p_Duration secs.
 -- Interpolated per game frame in UpdateFocus (doing it in JS piled up events -> teleport).
 function FreeCam:StartFocus(p_Transform, p_Duration)
-	if p_Transform == nil then
+	if p_Transform == nil or self.m_Mode == CameraMode.FirstPerson then
 		return
 	end
 	self:SetCameraMode(CameraMode.FreeCam)
@@ -153,6 +160,10 @@ function FreeCam:UpdateFocus(p_Delta)
 end
 
 function FreeCam:OnControlEnd()
+	if self.m_Mode == CameraMode.FirstPerson then
+		return
+	end
+
 	self:SetCameraMode(CameraMode.FreeCam)
 end
 
@@ -161,6 +172,10 @@ function FreeCam:OnControlUpdate(p_Transform)
 end
 
 function FreeCam:OnEnableFreeCamMovement()
+	if self.m_Mode == CameraMode.FirstPerson then
+		return
+	end
+
 	self:SetCameraMode(CameraMode.FreeCam)
 end
 

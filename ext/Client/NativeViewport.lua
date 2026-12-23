@@ -16,17 +16,6 @@ local BOX_REFRESH_FRAMES = 15
 -- Most guids asked for in one RequestBoxes message; the server measures each one it is sent.
 local BOX_REQUEST_LIMIT = 64
 
--- TEMP diagnostics from the vehicle-AABB investigation, silenced rather than deleted: they are how
--- the empty client entity bus and the DrawOBB userdata rejection were found, and will be wanted
--- again. They run inside the per-frame draw path, so they stay off unless flipped on.
-local DIAG_ENABLED = false
-
-local function m_DiagNet(p_Event, p_Text)
-	if DIAG_ENABLED then
-		NetEvents:SendLocal(p_Event, p_Text)
-	end
-end
-
 local m_ColorSelected  = Vec4(1.0, 0.45, 0.1, 1.0)  -- orange: selected
 local m_ColorHighlight = Vec4(0.95, 0.95, 0.95, 0.9) -- white: hover highlight
 
@@ -202,6 +191,7 @@ function NativeViewport:__init()
 	-- the toggles existed. maxDistance 0 = unlimited; anything else culls markers further than
 	-- that from the camera, which also bounds the per-frame DebugRenderer cost on a busy level.
 	self.m_Overlays = {
+		visible = true,
 		enabled = true,
 		selection = true,
 		highlight = true,
@@ -377,30 +367,6 @@ end
 
 -- Draw every spatial entity's OBB for one game object.
 local function DrawGameObject(p_GameObject, p_Color)
-	-- TEMP DIAG: reported once. Vehicles draw no box and the per-entity diagnostic never fired, so
-	-- establish whether this function runs at all and what it is looking at.
-	if not _G.__drawObjReported then
-		_G.__drawObjReported = true
-
-		local s_N, s_Detail = 0, ''
-
-		if p_GameObject ~= nil and p_GameObject.gameEntities ~= nil then
-			for _, l_GE in pairs(p_GameObject.gameEntities) do
-				s_N = s_N + 1
-
-				if s_N <= 3 then
-					s_Detail = s_Detail .. ' [ent=' .. tostring(l_GE.entity ~= nil) ..
-						' spatial=' .. tostring(l_GE.isSpatial) ..
-						' aabb=' .. tostring(l_GE.aabb ~= nil) .. ']'
-				end
-			end
-		end
-
-		m_DiagNet('MapEditor:AabbDiag', 'DRAW-OBJ called obj=' ..
-			(p_GameObject ~= nil and tostring(p_GameObject.guid):sub(-6) or 'NIL') ..
-			' entities=' .. s_N .. s_Detail)
-	end
-
 	if p_GameObject == nil or p_GameObject.gameEntities == nil then
 		return
 	end
@@ -418,7 +384,7 @@ local function DrawGameObject(p_GameObject, p_Color)
 			-- vehicle could never be outlined. The server sends its box instead
 			-- (ReplicatedSpatialEntity); it is stored relative to the object, so put it back into
 			-- world space before drawing.
-			local s_Ok, s_Err = pcall(function()
+			pcall(function()
 				local s_Transform = l_GameEntity.aabb.transform
 
 				if p_GameObject.transform ~= nil then
@@ -427,21 +393,6 @@ local function DrawGameObject(p_GameObject, p_Color)
 
 				DrawBoxEdges(l_GameEntity.aabb.min, l_GameEntity.aabb.max, s_Transform, p_Color, DrawLine)
 			end)
-
-			-- TEMP DIAG: this runs per frame, so report only the first outcome. A pcall here would
-			-- otherwise hide a type rejection from DrawOBB completely, and client Lua output is not
-			-- readable from the host.
-			if not _G.__replDrawReported2 then
-				_G.__replDrawReported2 = true
-
-				local s_Aabb = l_GameEntity.aabb
-				local s_Desc = 'ok=' .. tostring(s_Ok) .. ' err=' .. tostring(s_Err) ..
-					' minType=' .. type(s_Aabb.min) ..
-					' transType=' .. type(s_Aabb.transform) ..
-					' objT=' .. tostring(p_GameObject.transform ~= nil)
-
-				m_DiagNet('MapEditor:AabbDiag', 'DRAW-REPL ' .. s_Desc)
-			end
 		end
 	end
 
@@ -459,15 +410,7 @@ end
 
 -- Called from UI:DrawHud each frame.
 function NativeViewport:OnDraw()
-	-- TEMP DIAG: above the guard on purpose. Nothing reported from below it, which cannot
-	-- distinguish "inactive" from "active but drawing nothing".
-	if not _G.__activeReported then
-		_G.__activeReported = true
-
-		m_DiagNet('MapEditor:AabbDiag', 'ONDRAW active=' .. tostring(self.m_Active))
-	end
-
-	if not self.m_Active then
+	if not self.m_Active or not self.m_Overlays.visible then
 		return
 	end
 	if GameObjectManager == nil or GameObjectManager.m_GameObjects == nil then
@@ -479,8 +422,8 @@ function NativeViewport:OnDraw()
 	-- Placed-but-not-instantiated objects (cyan) — they have no entities, so nothing else draws
 	-- them. Iterates a dedicated table, not every tracked object, and the flag is checked BEFORE
 	-- the loop so switching the category off costs nothing per frame.
-	if s_Overlays.enabled and s_Overlays.placeholders and GameObjectManager.m_Placeholders ~= nil then
-		for _, l_GameObject in pairs(GameObjectManager.m_Placeholders) do
+	if s_Overlays.enabled and s_Overlays.placeholders and Placeholders.m_Placeholders ~= nil then
+		for _, l_GameObject in pairs(Placeholders.m_Placeholders) do
 			if l_GameObject ~= nil and l_GameObject.transform ~= nil and l_GameObject.isDeleted ~= true
 				and self:WithinDrawDistance(l_GameObject.transform) then
 				pcall(function() DrawPlaceholderMarker(l_GameObject.transform, m_ColorPlaceholder) end)
@@ -577,19 +520,6 @@ function NativeViewport:OnDraw()
 	end
 
 	-- Selected objects (orange).
-	if not _G.__overlayReported then
-		_G.__overlayReported = true
-
-		local s_Count = 0
-
-		for _, _ in pairs(self.m_SelectedGuids) do
-			s_Count = s_Count + 1
-		end
-
-		m_DiagNet('MapEditor:AabbDiag', 'OVERLAY enabled=' .. tostring(s_Overlays.enabled) ..
-			' selection=' .. tostring(s_Overlays.selection) .. ' selectedGuids=' .. s_Count)
-	end
-
 	if s_Overlays.enabled and s_Overlays.selection then
 		for l_GuidStr, _ in pairs(self.m_SelectedGuids) do
 			DrawGameObject(GameObjectManager.m_GameObjects[l_GuidStr], m_ColorSelected)
@@ -631,8 +561,9 @@ function NativeViewport:OnDraw()
 			local s_Dist = math.sqrt(dx * dx + dy * dy + dz * dz)
 			local s_Factor = s_Dist * math.min(1.9 * math.tan(math.pi * s_Fov / 360.0), 7.0)
 			s_G = s_Factor * 0.8 / 4.0
-			s_CamRight = s_CamT.left     -- unit, perpendicular to forward
-			s_CamUp = s_CamT.up          -- unit, perpendicular to forward + left
+			-- The temporary camera transform can be collected while DrawArc is drawing.
+			s_CamRight = Vec3(s_CamT.left.x, s_CamT.left.y, s_CamT.left.z)
+			s_CamUp = Vec3(s_CamT.up.x, s_CamT.up.y, s_CamT.up.z)
 		end)
 		if s_G < 0.02 then s_G = 0.02 end
 

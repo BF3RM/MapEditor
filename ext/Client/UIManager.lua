@@ -3,8 +3,18 @@
 UIManager = class 'UIManager'
 
 local m_Logger = Logger("UIManager", false)
-local m_HudToggle = require "HudToggle"
 local m_NativeViewport = require "NativeViewport"
+
+-- The visual environment behind the deploy screen. It makes the level dark, blurred and grey.
+local DEPLOY_EFFECT_PRIORITY = 10000001
+
+local function m_SetDeployEffect(p_Enabled)
+	for _, l_State in pairs(VisualEnvironmentManager:GetStates()) do
+		if l_State.priority == DEPLOY_EFFECT_PRIORITY and l_State.excluded == p_Enabled then
+			l_State.excluded = not p_Enabled
+		end
+	end
+end
 
 function UIManager:__init()
 	m_Logger:Write("Initializing UIManager")
@@ -22,6 +32,8 @@ function UIManager:RegisterVars()
 	-- True while the right mouse is held to fly the freecam (WebUI mouse intentionally
 	-- disabled); used to not fight that with the force-enable above.
 	self.m_MovementActive = false
+	self.m_GameUIHidden = false
+	self.m_LeavePending = false
 	-- Whether the Gameface WebUI has been booted (WebUI:Init). With ME_CONFIG.LAZY_WEBUI the
 	-- boot is deferred to the first F1 so its ~400-500MB don't stack on top of the level-load
 	-- memory peak (32-bit process). WebUpdater drops UI updates while this is false.
@@ -47,8 +59,8 @@ function UIManager:RequestEditor()
 	if self.m_ActiveMode == EditorMode.Editor then
 		return
 	end
+	self.m_ActiveMode = EditorMode.Playing
 	if self.m_WebUIBooted then
-		self.m_ActiveMode = EditorMode.Playing
 		self.m_EnterPending = true
 	else
 		self.m_BootPending = true
@@ -85,11 +97,13 @@ function UIManager:RegisterEvents()
 	Events:Subscribe('UIManager:LoadingComplete', self, self.OnLoadingComplete)
 	Events:Subscribe('UIManager:SyncingProgress', self, self.OnSyncingProgress)
 	Events:Subscribe('MapEditor:UIReady', self, self.OnUIReady)
+	Hooks:Install('UI:EnableCursorMode', 100, self, self.OnEnableCursorMode)
+	Hooks:Install('UI:InputConceptEvent', 100, self, self.OnInputConcept)
 end
 
 --- The web app finished booting. If the boot was requested by an F1 (lazy path), request the
 --- editor enter — but do NOT run EnableFreeCam here: this handler runs in the WebUI-event
---- delivery context, where the enter chain (HudToggle/FreeCam/EnableMouse) has never run
+--- delivery context, where the enter chain (FreeCam/EnableMouse) has never run
 --- before (froze the client). The enter is performed from OnUpdateInput (the input context
 --- the eager-boot F1 path always used).
 function UIManager:OnUIReady()
@@ -154,9 +168,13 @@ end
 
 function UIManager:OnLevelDestroy()
 	if self.m_WebUIBooted then
-		WebUI:ExecuteJS("window.location = window.location")
+		WebUI:Destroy()
 	end
-	self:SetEditorMode(EditorMode.Loading)
+	if self.m_GameUIHidden then
+		self:ShowGameUI(true)
+	end
+	WebUpdater:RegisterVars()
+	self:RegisterVars()
 end
 
 function UIManager:SetEditorMode(p_Mode)
@@ -187,22 +205,41 @@ function UIManager:RemoveUINodes(p_Hook, p_Screen, p_GraphPriority, p_ParentGrap
 	end
 end
 
+---The game's screens stay as they are, also the deploy screen. While hidden they get no input.
+function UIManager:ShowGameUI(p_Show)
+	self.m_GameUIHidden = not p_Show
+	UISettings(ResourceManager:GetSettings('UISettings')).drawEnable = p_Show
+	m_SetDeployEffect(p_Show)
+end
+
+function UIManager:OnEnableCursorMode(p_Hook, p_Enable, p_Cursor)
+	if self.m_GameUIHidden then
+		p_Hook:Pass(false, p_Cursor)
+	end
+end
+
+function UIManager:OnInputConcept(p_Hook)
+	if self.m_GameUIHidden then
+		p_Hook:Return()
+	end
+end
+
 function UIManager:OnUpdateInput(p_Delta)
+	-- The deploy screen can also come up while the editor is open.
+	if self.m_GameUIHidden then
+		m_SetDeployEffect(false)
+	end
+
+	if self.m_LeavePending then
+		self.m_LeavePending = false
+		self:DisableFreeCam()
+	end
+
 	-- Deferred lazy-boot editor enter (requested by OnUIReady): run it HERE, in the input
 	-- context where the eager-boot F1 path always ran it.
 	if self.m_EnterPending then
-		if self.m_ActiveMode == EditorMode.Playing or ME_CONFIG.DEV_FREECAM_WITHOUT_SOLDIER then
-			-- Hold the request until it actually takes. EnableFreeCam refuses while the soldier is
-			-- not alive yet, and the request used to be cleared before calling it, so entering
-			-- during a slow spawn was dropped silently and the editor never opened -- a coin flip
-			-- on spawn timing for auto-enter, and the reason the e2e harness could not reach the
-			-- native viewport at all (it reported active=false and no object ever outlined).
-			if self:EnableFreeCam() then
-				self.m_EnterPending = false
-			end
-		else
-			self.m_EnterPending = false
-		end
+		self.m_EnterPending = false
+		self:EnableFreeCam()
 	end
 
 	-- Re-assert the WebUI mouse for a few frames after entering the editor (the first
@@ -215,9 +252,13 @@ function UIManager:OnUpdateInput(p_Delta)
 		WebUI:BringToFront()
 	end
 
+	if WeaponPlay:OnUpdateInput() then
+		return
+	end
+
 	if InputManager:WentKeyDown(InputDeviceKeys.IDK_F1) then
 		if self.m_ActiveMode == EditorMode.Editor then
-			self:DisableFreeCam()
+			self:LeaveEditor()
 		elseif self.m_ActiveMode == EditorMode.Playing then
 			self:EnableFreeCam()
 		else
@@ -240,7 +281,7 @@ function UIManager:OnUpdateInput(p_Delta)
 			s_NewSoldierTransform.forward = Vec3(s_NewSoldierTransform.forward.x * -1, s_NewSoldierTransform.forward.y * -1, s_NewSoldierTransform.forward.z * -1)
 
 			NetEvents:SendLocal("TeleportSoldierToPosition", s_NewSoldierTransform)
-			self:DisableFreeCam()
+			self:LeaveEditor()
 		end
 	end
 
@@ -255,6 +296,11 @@ function UIManager:OnUpdateInput(p_Delta)
 end
 
 function UIManager:OnEnableFreeCamMovement()
+	-- The camera is the soldier's during Play.
+	if WeaponPlay:IsActive() then
+		return
+	end
+
 	self:EnableFreeCamMovement()
 end
 
@@ -284,36 +330,18 @@ function UIManager:DisableFreeCamMovement()
 end
 
 function UIManager:OnDisableEditorMode()
+	if WeaponPlay:IsActive() then
+		WeaponPlay.m_Wanted = WeaponPlayState.Game
+		return
+	end
+
 	self:DisableFreeCam()
 end
 
 function UIManager:EnableFreeCam()
-	-- The mode gate is lifted by the same flag as the soldier gate below, and for the same reason:
-	-- OnLoadingComplete (which sets Playing) only fires after the deploy/sync the harness cannot
-	-- perform on every level, so on those levels the mode never leaves Loading and the editor can
-	-- never open.
-	if self.m_ActiveMode ~= EditorMode.Playing and not ME_CONFIG.DEV_FREECAM_WITHOUT_SOLDIER then
+	if self.m_ActiveMode ~= EditorMode.Playing then
 		m_Logger:Write('EnableFreeCam: not in Playing mode (' .. tostring(self.m_ActiveMode) .. '), abort')
 		return false
-	end
-
-	local s_LocalPlayer = PlayerManager:GetLocalPlayer()
-
-	-- Don't change to freecam if the player isnt alive, maybe add message saying so?
-	--
-	-- ME_CONFIG.DEV_FREECAM_WITHOUT_SOLDIER lifts this. Nothing below reads s_LocalPlayer, and
-	-- FreeCam:Enable -> Create builds its own camera entity and takes its pose from
-	-- ClientUtils:GetCameraTransform() -- the soldier is never touched. So this is a UX guard, not
-	-- a technical requirement, and on a level the harness cannot deploy into it is the single
-	-- reason the editor never opens and no screenshot can be taken.
-	if s_LocalPlayer == nil or s_LocalPlayer.soldier == nil then
-		if not ME_CONFIG.DEV_FREECAM_WITHOUT_SOLDIER then
-			print('[MapEditor] EnableFreeCam: no local player/soldier, abort')
-			return false
-		end
-
-		print('[MapEditor] EnableFreeCam: no soldier, continuing anyway '
-			.. '(ME_CONFIG.DEV_FREECAM_WITHOUT_SOLDIER)')
 	end
 
 	-- Lazy WebUI: this F1 arrives inside the Client:UpdateInput event; calling WebUI:Init()
@@ -340,22 +368,24 @@ function UIManager:EnableFreeCam()
 		return false
 	end
 
-	NetEvents:SendLocal('EnableInputRestriction')
+	self:EnterEditor()
 
-	-- Hide the vanilla BF3 HUD (minimap/tickets/ammo/etc) while in the editor.
-	pcall(function() m_HudToggle:Hide() end)
+	return true
+end
 
-	-- Screenshot mode only: with no soldier the vanilla DEPLOY graph is still up and tints the
-	-- whole render. Nothing else can reach it, so drop every UIGraph. Gated, because on the normal
-	-- deployed path the HUD graph alone is what should go.
-	if ME_CONFIG.DEV_FREECAM_WITHOUT_SOLDIER then
-		pcall(function() m_HudToggle:HideAll() end)
-	end
+---The editor camera, the panels and the native viewport, without the game's HUD.
+function UIManager:EnterEditor()
+	self:ShowGameUI(false)
 	-- Enable the native DebugRenderer viewport overlay (object boxes).
 	pcall(function() m_NativeViewport:SetActive(true) end)
 
 	FreeCam:Enable()
+	self:ShowPanels()
+end
 
+---Gives the input to the editor panels.
+function UIManager:ShowPanels()
+	NetEvents:SendLocal('EnableInputRestriction')
 	WebUI:BringToFront()
 	WebUI:EnableMouse()
 	self:SetEditorMode(EditorMode.Editor)
@@ -364,8 +394,25 @@ function UIManager:EnableFreeCam()
 	-- Re-assert the WebUI mouse over the next several input frames so it reliably grabs
 	-- the cursor on the FIRST activation (see RegisterVars note).
 	self.m_ForceMouseFrames = 8
+end
 
-	return true
+---Gives the input to the game.
+function UIManager:HidePanels()
+	NetEvents:SendLocal('DisableInputRestriction')
+	self:SetEditorMode(EditorMode.Playing)
+	WebUI:DisableMouse()
+	WebUI:DisableKeyboard()
+	-- No flight now, or the next release of the right button in the game would give the input to the page.
+	self.m_MovementActive = false
+end
+
+---Leaves in the next input update. The game turns the cursor of the deploy screen on again only when the page
+---gives the mouse back, so a flight has to end first.
+function UIManager:LeaveEditor()
+	if self.m_MovementActive then
+		self:DisableFreeCamMovement()
+	end
+	self.m_LeavePending = true
 end
 
 function UIManager:DisableFreeCam()
@@ -373,17 +420,12 @@ function UIManager:DisableFreeCam()
 		return
 	end
 
-	NetEvents:SendLocal('DisableInputRestriction')
 	FreeCam:Disable()
-	self:SetEditorMode(EditorMode.Playing)
-	WebUI:DisableMouse()
+	self:HidePanels()
 
-	-- Restore the vanilla HUD when leaving the editor.
-	pcall(function() m_HudToggle:Show() end)
+	self:ShowGameUI(true)
 	-- Stop drawing the native viewport overlay.
 	pcall(function() m_NativeViewport:SetActive(false) end)
-
-	self:EnableFreeCamMovement()
 end
 
 function UIManager:OnUIReloaded()

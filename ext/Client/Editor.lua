@@ -181,7 +181,7 @@ function Editor:InitializeUIData(p_CommandActionResults)
 	WebUpdater:AddUpdate('RegisterBlueprints', json.encode(InstanceParser.m_Blueprints))
 
 	-- Editor knobs the WebUI has to agree with the ext on. The component allowlist is the one that
-	-- matters: the ext refuses an "add component" of any other type (EBXManager:ApplyArrayOp), so
+	-- matters: the ext refuses an "add component" of any other type (EBXManager:RefuseAdd), so
 	-- the inspector offers exactly the types the realm will build rather than a refused edit.
 	local s_AllowedTypes = {}
 
@@ -212,10 +212,25 @@ function Editor:InitializeUIData(p_CommandActionResults)
 		componentAddAllowed = s_AllowedTypes,
 		componentAddUnrestricted = ME_CONFIG.COMPONENT_ADD_UNRESTRICTED == true,
 		assetMemberAllowed = s_AssetTypes,
+		componentAddDefaultRealm = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM or {},
 	})
 
 	for _, l_CommandActionResult in ipairs(p_CommandActionResults) do
 		WebUpdater:AddResponse(l_CommandActionResult)
+	end
+
+	-- A prefab can tag an existing object after its spawn response was recorded, before F1 opens the UI.
+	if UIManager.m_WebUIBooted then
+		local s_Tags = {}
+		for _, l_Object in pairs(GameObjectManager.m_GameObjects) do
+			if l_Object.prefab and not l_Object.isDeleted then
+				s_Tags[#s_Tags + 1] = { guid = tostring(l_Object.guid), prefab = l_Object.prefab }
+			end
+		end
+
+		if #s_Tags > 0 then
+			WebUpdater:AddUpdate('SetPrefabTags', s_Tags)
+		end
 	end
 
 	NetEvents:SendLocal("ProjectManager:RequestProjectHeaders") -- Todo: move this to other class

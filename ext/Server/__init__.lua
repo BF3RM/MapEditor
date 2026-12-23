@@ -8,18 +8,39 @@ require "ServerTransactionManager"
 require "ProjectManager"
 require "DataBaseManager"
 require "ServerGameObjectManager"
-require "FBSettingsManager"
 require "PartitionSerializer"
 require "PrefabManager"
 require "AssetManager"
 require "VehiclePartManager"
 require "TerrainEditManager"
 require "DevVehicleHarness"
+require "BuildTest"
 require "AssetServer"
+require "GameplayCatalog"
+require "WeaponRecords"
+require "GameplayOp"
+require "GameplayEdits"
+require "WeaponPlay"
+require "WeaponLoadouts"
+require "WeaponAttachments"
+require "WeaponAmmunition"
+require "WeaponEffects"
+require "EffectEdits"
+require "WeaponModels"
+require "AuthorFiles"
+require "CompilerJobs"
+require "WeaponSounds"
+require "WeaponMotions"
+require "WeaponReceive"
+require "WeaponMaterials"
+require "LevelConnections"
+require "TerrainServer"
 require "DevHarness"
 
 function MapEditorServer:__init()
 	m_Logger:Write("Initializing MapEditorServer")
+	-- Ids of the players whose editor turned off their game input.
+	self.m_InputRestricted = {}
 	self:RegisterEvents()
 	-- a project armed for this start loads with the first level (before its bundles are requested)
 	ProjectManager:TakeBootProject()
@@ -87,6 +108,11 @@ function MapEditorServer:OnLevelDestroy()
 	GameObjectManager:OnLevelDestroy()
 	ServerTransactionManager:OnLevelDestroy()
 	ServerGameObjectManager:OnLevelDestroy()
+
+	-- Every editor closes with the level, but the restriction belongs to the player and would stay.
+	for l_PlayerId, _ in pairs(self.m_InputRestricted) do
+		self:SetInputRestriction(PlayerManager:GetPlayerById(l_PlayerId), true)
+	end
 end
 
 function MapEditorServer:OnPartitionLoaded(p_Partition)
@@ -107,6 +133,7 @@ function MapEditorServer:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 end
 
 function MapEditorServer:OnPlayerLeft(p_Player)
+	self.m_InputRestricted[p_Player.id] = nil
 	ServerTransactionManager:OnPlayerLeft(p_Player)
 end
 
@@ -116,6 +143,8 @@ function MapEditorServer:OnLoadResources()
 end
 
 function MapEditorServer:SetInputRestriction(p_Player, p_Enabled)
+	self.m_InputRestricted[p_Player.id] = not p_Enabled or nil
+
 	for i = 0, 125 do
 		p_Player:EnableInput(i, p_Enabled)
 	end

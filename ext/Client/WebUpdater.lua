@@ -54,6 +54,11 @@ function WebUpdater:AddUpdate(p_Path, p_Payload, p_RemoveDuplicates)
 	table.insert(self.m_WebUpdateStack, { path = p_Path, json = s_Json })
 end
 
+-- The answer to vext.request. p_Reply is a table or JSON text, and a reply with an error field rejects.
+function WebUpdater:Reply(p_Id, p_Reply)
+	self:AddUpdate('Reply', { id = p_Id, reply = p_Reply })
+end
+
 function WebUpdater:AddResponse(p_Response)
 	if UIManager.m_WebUIBooted then
 		table.insert(self.m_WebUpdateStack, { response = p_Response })
