@@ -11,6 +11,7 @@
 					{{ 'An asset named ' + newName.trim() + ' exists.' }}
 				</div>
 			</div>
+			<div class="info-bar" :class="{ error: lastError }" v-if="status">{{ status }}</div>
 			<div class="footer">
 				<button @click="mode = 'list'" class="btn btn-lg btn-dark">Cancel</button>
 				<button
@@ -265,6 +266,7 @@ import { effectiveOf, store } from '@/script/modules/BlueprintAssets';
 import { Log } from '@/script/modules/Logger';
 import { afterLayout } from '@/script/modules/Utils';
 import { LOGLEVEL } from '@/script/types/Enums';
+import { Guid } from '@/script/types/Guid';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
@@ -400,6 +402,7 @@ export default defineComponent({
 		},
 		Begin(mode: 'list' | 'new' | 'selection' | 'variant') {
 			this.mode = mode;
+			this.status = '';
 			this.confirmDelete = false;
 			this.title =
 				mode === 'list'
@@ -437,8 +440,19 @@ export default defineComponent({
 		onAssetResult(result: { ok: boolean; result: any }) {
 			this.lastError = !result.ok;
 			this.status = result.ok ? 'Done.' : String(result.result);
-			if (result.ok && result.result && result.result.name) {
+			if (!result.ok || !result.result) {
+				return;
+			}
+			if (result.result.name) {
 				this.Select(result.result.name);
+			}
+			if (result.result.instance) {
+				window.editor.DeselectAll();
+				window.editor.editorCore.setPendingSelection(new Guid(result.result.instance));
+				window.editor.editorCore.selectPendingSelections();
+			}
+			if (this.mode === 'selection') {
+				this.Close();
 			}
 		},
 		onSelectionChanged() {
@@ -501,10 +515,13 @@ export default defineComponent({
 				window.vext.SendMessage(new CreateAssetVariantMessage(name, this.selectedName));
 			}
 			Log(LOGLEVEL.INFO, 'Asset ' + this.mode + ': ' + name);
+			this.selectedName = name;
+			// A group shows in the level, so its window closes with the result. The others go on in the list.
+			if (this.mode !== 'selection') {
+				this.Begin('list');
+			}
 			this.status = 'Creating ' + name + '...';
 			this.lastError = false;
-			this.selectedName = name;
-			this.Begin('list');
 		},
 		Op(op: any) {
 			if (!this.selected) {

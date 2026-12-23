@@ -1269,11 +1269,17 @@ function AssetManager:OnNetCreate(p_Player, p_Json)
 
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:Create(s_Args.name, s_Args.members, s_Args.connections)
-	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
 
-	if s_Ok and s_Args.transform ~= nil then
-		self:Place(s_Args.name, s_Args.transform, p_Player and p_Player.name or nil)
+	if s_Ok then
+		s_Result = { name = s_Result.name }
+
+		if s_Args.transform ~= nil then
+			local _, s_Instance = self:Place(s_Args.name, s_Args.transform, p_Player and p_Player.name or nil)
+			s_Result.instance = s_Instance
+		end
 	end
+
+	self:Reply(p_Player, s_Ok, s_Result)
 end
 
 function AssetManager:OnNetEdit(p_Player, p_Json)
@@ -1323,7 +1329,7 @@ function AssetManager:OnNetPlace(p_Player, p_Json)
 
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:Place(s_Args.name, s_Args.transform, p_Player and p_Player.name or nil)
-	self:Reply(p_Player, s_Ok, s_Result)
+	self:Reply(p_Player, s_Ok, s_Ok and { instance = s_Result } or s_Result)
 end
 
 function AssetManager:OnNetReparent(p_Player, p_Json)
