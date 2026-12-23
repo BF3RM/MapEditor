@@ -518,6 +518,10 @@ Events:Subscribe('Level:Loaded', function()
 	local dependencies, bundles = ProjectDependencies:CompilerBundles()
 	local superbundles = {table.unpack(dependencies)}
 	for _, name in ipairs(MapProject:LoadedSuperbundles()) do table.insert(superbundles, name) end
+	for _, name in ipairs(ProjectObjects:LoadedBundles()) do
+		table.insert(superbundles, name)
+		table.insert(bundles, name)
+	end
 	AssetCompiler:CaptureTarget(superbundles, bundles)
 	settleInspections('The level changed. Inspect again.')
 	if running then AuthoringProject:Refresh() end

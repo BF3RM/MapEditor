@@ -270,6 +270,19 @@ function ProjectObjects:OnLevelLoaded()
 	end
 end
 
+---The names of the bundles that this level has. Each is the one bundle of a superbundle with the same name.
+function ProjectObjects:LoadedBundles()
+	local s_Names = {}
+
+	for _, l_Object in pairs(self.m_Objects) do
+		if l_Object.bundle ~= nil and l_Object.waiting == nil then
+			table.insert(s_Names, l_Object.bundle.name)
+		end
+	end
+
+	return s_Names
+end
+
 function ProjectObjects:OnLevelDestroy()
 	self.m_Registering = {}
 	self.m_Unavailable = {}
