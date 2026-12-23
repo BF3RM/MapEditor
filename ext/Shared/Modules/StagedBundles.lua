@@ -171,15 +171,18 @@ end
 
 ---Puts the files of a bundle on the server and sends them to every client, as the bundle of number p_Index.
 function StagedBundles:Stage(p_Index, p_Name, p_Toc, p_Sb)
-	local s_Toc, s_Sb = AssetCompiler:Read(p_Toc), AssetCompiler:Read(p_Sb)
+	-- The collector does work for every new byte, which takes longer than to read the files.
+	return WithLuaCollectorPaused(function()
+		local s_Toc, s_Sb = AssetCompiler:Read(p_Toc), AssetCompiler:Read(p_Sb)
 
-	if s_Toc == nil or s_Sb == nil or not ResourceManager:StageBundle(p_Name, s_Toc, s_Sb) then
-		return false
-	end
+		if s_Toc == nil or s_Sb == nil or not ResourceManager:StageBundle(p_Name, s_Toc, s_Sb) then
+			return false
+		end
 
-	NetEvents:BroadcastRetainedLocal('StagedBundles:File' .. p_Index, p_Name, s_Toc, s_Sb)
+		NetEvents:BroadcastRetainedLocal('StagedBundles:File' .. p_Index, p_Name, s_Toc, s_Sb)
 
-	return true
+		return true
+	end)
 end
 
 ---Adds a bundle to the project and loads it into the running level, on the server and on every client.

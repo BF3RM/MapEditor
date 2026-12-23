@@ -331,9 +331,12 @@ local function handleBlender(player, request)
 		local ok, reason = startInspection(request.body, {callback = answer})
 		if not ok then answer(503, message(reason)) end
 	elseif route == 'POST /weapon' then
-		WeaponReceive:Receive(player, request.body, function(status, body)
-			local current = PlayerManager:GetPlayerByName(name)
-			if current then answerBlender(current, request.id, status, body) end
+		-- The collector does work for every new byte, which doubles the time for a file of many megabytes.
+		WithLuaCollectorPaused(function()
+			WeaponReceive:Receive(player, request.body, function(status, body)
+				local current = PlayerManager:GetPlayerByName(name)
+				if current then answerBlender(current, request.id, status, body) end
+			end)
 		end)
 	elseif change then
 		local claimed = not owner

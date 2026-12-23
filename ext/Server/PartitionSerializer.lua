@@ -1316,7 +1316,7 @@ function PartitionSerializer:_ServeRequest(p_Player, p_RequestJson)
 end
 
 function PartitionSerializer:OnEngineUpdate()
-	if self.m_IsLevelChanging then
+	if self.m_IsLevelChanging or #self.m_Requests == 0 then
 		return
 	end
 
@@ -1324,22 +1324,21 @@ function PartitionSerializer:OnEngineUpdate()
 	-- large partition, so a tick serves them until its time is up. The rest wait for the next tick.
 	local s_Until = SharedUtils:GetTimeNS() + SLICE_NS
 
-	while #self.m_Requests > 0 do
-		local s_Request = table.remove(self.m_Requests, 1)
-		local s_Player = PlayerManager:GetPlayerByName(s_Request.player)
+	-- One pause of the collector for all of them, because every restart runs a collection step of 10 to 30 ms.
+	WithLuaCollectorPaused(function()
+		repeat
+			local s_Request = table.remove(self.m_Requests, 1)
+			local s_Player = PlayerManager:GetPlayerByName(s_Request.player)
 
-		if s_Player ~= nil then
-			local s_Ok, s_Err = pcall(function() self:_ServeRequest(s_Player, s_Request.json) end)
+			if s_Player ~= nil then
+				local s_Ok, s_Err = pcall(function() self:_ServeRequest(s_Player, s_Request.json) end)
 
-			if not s_Ok then
-				m_Logger:Error("Partition request failed: " .. tostring(s_Err))
+				if not s_Ok then
+					m_Logger:Error("Partition request failed: " .. tostring(s_Err))
+				end
 			end
-		end
-
-		if SharedUtils:GetTimeNS() >= s_Until then
-			break
-		end
-	end
+		until #self.m_Requests == 0 or SharedUtils:GetTimeNS() >= s_Until
+	end)
 end
 
 -- Every entry point that walks EBX by reflection runs with the Lua collector paused. A collection
@@ -1348,7 +1347,7 @@ end
 -- the inspector's: an edited BMP2 selected right after the edit (soak_e2e v:bmp2:edit+sel+dup)
 -- still died in cycle 1 with only DeepCopy guarded (2026-12-11).
 for _, l_Name in ipairs({ 'SerializePartition', 'SerializeCloneSubtree', 'SerializeOverlayPartition',
-		'_SerializeInstanceFallback', '_ServeRequest' }) do
+		'_SerializeInstanceFallback' }) do
 	local s_Inner = PartitionSerializer[l_Name]
 
 	PartitionSerializer[l_Name] = function(...)
