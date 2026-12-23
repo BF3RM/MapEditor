@@ -1,15 +1,73 @@
 <template>
-	<WindowComponent :visible="state.visible" :title="title" :isDestructible="true" @update:visible="Close">
-		<template v-if="showNewSave">
+	<WindowComponent
+		:visible="state.visible"
+		:title="title"
+		:class="{ compact: showBuild || showNewSave }"
+		:isDestructible="true"
+		@update:visible="Close"
+	>
+		<template v-if="showBuild">
+			<div class="container build-container">
+				<div class="alert" :class="buildAlertClass" v-if="build.status">
+					<div class="build-title">{{ buildTitle }}</div>
+					<div class="build-line">Project: {{ build.projectName }}</div>
+					<div class="build-line" v-if="build.path">Output folder: {{ build.path }}</div>
+					<div class="build-line" v-if="build.message">{{ build.message }}</div>
+				</div>
+				<div class="alert" :class="testAlertClass" v-if="test.status">
+					<div class="build-title">{{ testTitle }}</div>
+					<div class="build-line" v-if="test.message">{{ test.message }}</div>
+				</div>
+			</div>
+			<div class="footer">
+				<button @click="Close" class="btn btn-lg btn-dark">Close</button>
+				<button
+					v-if="build.status === 'error' && build.retry && canBuild && !testRunning"
+					@click="Build(build.projectName)"
+					class="btn btn-lg btn-success"
+				>
+					Retry
+				</button>
+				<button v-if="canTest" @click="TestBuild('start')" class="btn btn-lg btn-success">Test Build</button>
+				<button
+					v-if="test.status === 'testing' || (test.status === 'error' && test.canReturn)"
+					@click="TestBuild('return')"
+					class="btn btn-lg btn-success"
+				>
+					Return to Editing
+				</button>
+			</div>
+		</template>
+		<template v-else-if="showNewSave">
 			<div class="container new-container">
 				<div class="alert" v-if="hint">
 					{{ hint }}
 				</div>
-				<input placeholder="Project Name" v-model="newSaveName" class="input-large" />
+				<div class="name-label">Project name</div>
+				<input
+					ref="projectName"
+					v-model="newSaveName"
+					class="input-large"
+					@keydown.enter.prevent="
+						buildAfterName ? BuildNamed() : reloadAfterName ? SaveAndReload() : Save(true)
+					"
+					@keydown.esc.prevent="Close"
+				/>
+				<div class="build-help" v-if="buildAfterName">
+					Save the current level and build a mod in the server’s Admin/Authoring/builds folder.
+				</div>
+				<div class="build-help" v-if="reloadAfterName">
+					Saves a new revision of this project, then reloads the level with it so added dependencies load. The
+					editor closes for everyone connected (F1 opens it again) and undo history is cleared.
+				</div>
 			</div>
 			<div class="footer">
-				<button @click="showNewSave = false" class="btn btn-lg btn-dark">Cancel</button>
-				<button @click="Save(true)" class="btn btn-lg btn-success">Save</button>
+				<button @click="Close" class="btn btn-lg btn-dark">Cancel</button>
+				<button v-if="buildAfterName" @click="BuildNamed" class="btn btn-lg btn-success">Save and Build</button>
+				<button v-else-if="reloadAfterName" @click="SaveAndReload" class="btn btn-lg btn-success">
+					Save and Reload
+				</button>
+				<button v-else @click="Save(true)" class="btn btn-lg btn-success">Save</button>
 			</div>
 		</template>
 		<template v-else-if="showExportWindow">
@@ -17,13 +75,13 @@
 				<div class="alert alert-success">
 					{{ hint }}
 				</div>
-				<textarea
-					class="projectDataInput"
-					readonly
-					placeholder="Loading..."
-					@focus="$event.target.select()"
-					v-model="projectData"
-				/>
+				<div class="alert" v-if="exportHasFiles">
+					This text does not hold the models, motions, sounds and pictures of the weapons. They are files on
+					this server. To use the weapons on another server, build the project and copy the built mod.
+				</div>
+				<InputPlaceholder :value="projectData" text="Loading..." multiline>
+					<textarea class="projectDataInput" readonly @focus="$event.target.select()" v-model="projectData" />
+				</InputPlaceholder>
 			</div>
 			<div class="footer">
 				<button @click="CloseExportWindow" class="btn btn-lg btn-dark">Cancel</button>
@@ -31,6 +89,9 @@
 		</template>
 		<template v-else>
 			<div class="container">
+				<div class="alert" v-if="hint">
+					{{ hint }}
+				</div>
 				<div class="saves-wrapper">
 					<div class="list-wrapper">
 						<ul class="project-list">
@@ -109,17 +170,26 @@ import WindowComponent from './WindowComponent.vue';
 import {
 	GetProjectsMessage,
 	RequestSaveProjectMessage,
+	RequestSaveAndLoadProjectMessage,
 	RequestDeleteProjectMessage,
 	RequestLoadProjectMessage,
 	RequestProjectDataMessage
 } from '@/script/messages/MessagesIndex';
 import { signals } from '@/script/modules/Signals';
+import { gameplay, settleGameplayEdits } from '@/script/modules/Gameplay';
+import { renewMotions } from '@/script/components/EditorComponents/Weapon/WeaponMotions';
+import { takeChangedFiles } from '@/script/components/EditorComponents/Weapon/WeaponSounds';
+import { settleLevelConnections } from '@/script/modules/LevelConnections';
+import { IDependencyResult } from '@/script/messages/DependencyMessages';
 import { Log } from '@/script/modules/Logger';
 import { LOGLEVEL } from '@/script/types/Enums';
+import { inEngine, on } from '@/script/modules/VEXT';
+import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
 export default defineComponent({
 	name: 'ProjectSettingsComponent',
 	components: {
+		InputPlaceholder,
 		WindowComponent
 	},
 	data() {
@@ -131,12 +201,13 @@ export default defineComponent({
 			showNewSave: false,
 			showExportWindow: false,
 			projectData: '',
+			exportHasFiles: false,
 			hint: '',
 			// 'save' / 'load' while this window waits for the server to confirm one it sent: the confirmation (a new
 			// current project header) closes the window. Any other header update must not: the server sends the
 			// current header with EVERY project list (ProjectManager:OnRequestProjectHeaders), so once a project
 			// had been saved or loaded, opening Project Settings closed it again at once.
-			pending: '' as '' | 'save' | 'load',
+			pending: '' as '' | 'save' | 'load' | 'reload',
 			state: {
 				visible: false
 			},
@@ -146,10 +217,35 @@ export default defineComponent({
 			},
 			saveMenuRegistered: false,
 			// the name typed into New Save (its own field: typing must not rename the loaded project's header)
-			newSaveName: ''
+			newSaveName: '',
+			// File > Save and Build Playable Mod: the server saves the named project, then builds it and answers
+			// through ProjectBuild
+			showBuild: false,
+			buildAfterName: false,
+			// Content Browser > Save and Reload: the server saves the named project, then loads that revision
+			reloadAfterName: false,
+			beforeReload: null as (() => void) | null,
+			build: {
+				status: '' as '' | 'building' | 'success' | 'error',
+				message: '',
+				path: '',
+				projectName: '',
+				// the server marks a failure that can pass without changes, such as a build already running
+				retry: false
+			},
+			// Test Build plays the latest successful build on the loaded level until Return to Editing. The server
+			// answers through ProjectTest. canReturn: the level runs the build and must reload the project.
+			test: {
+				status: '' as '' | 'starting' | 'testing' | 'returning' | 'error',
+				message: '',
+				canReturn: false
+			}
 		};
 	},
 	computed: {
+		canBuild(): boolean {
+			return inEngine;
+		},
 		projectsArray(): any[] {
 			return Object.values(this.projects);
 		},
@@ -165,6 +261,53 @@ export default defineComponent({
 		},
 		buttonsDisabled(): boolean {
 			return this.projectsArray.length === 0 || this.selectedProject === null || this.selectedSave == null;
+		},
+		buildTitle(): string {
+			switch (this.build.status) {
+				case 'building':
+					return 'Saving and building the playable mod...';
+				case 'success':
+					return 'Playable mod built';
+				case 'error':
+					return 'Build failed';
+				default:
+					return '';
+			}
+		},
+		buildAlertClass(): string {
+			switch (this.build.status) {
+				case 'success':
+					return 'alert-success';
+				case 'building':
+					return 'build-pending';
+				default:
+					return '';
+			}
+		},
+		/** From Test Build until the saved project is back. The server refuses saves, builds and edits meanwhile. */
+		testRunning(): boolean {
+			return this.test.status !== '' && (this.test.status !== 'error' || this.test.canReturn);
+		},
+		/** The server keeps the latest successful build and explains when it cannot be tested. */
+		canTest(): boolean {
+			return this.canBuild && this.build.status !== 'building' && !this.testRunning;
+		},
+		testTitle(): string {
+			switch (this.test.status) {
+				case 'starting':
+					return 'Loading the level with the build...';
+				case 'testing':
+					return 'Testing the build. Editing is paused.';
+				case 'returning':
+					return 'Reloading the saved project...';
+				case 'error':
+					return 'Test Build failed';
+				default:
+					return '';
+			}
+		},
+		testAlertClass(): string {
+			return this.test.status === 'error' ? '' : 'build-pending';
 		}
 	},
 	mounted() {
@@ -172,6 +315,7 @@ export default defineComponent({
 		signals.setProjectHeaders.connect(this.onGetProjects.bind(this));
 
 		signals.menuRegistered.emit(['File', 'Save as'], () => {
+			this.showBuild = false;
 			this.NewSave();
 			this.title = 'New Project';
 			this.state.visible = true;
@@ -185,10 +329,95 @@ export default defineComponent({
 				this.selectedProjectName = current;
 				this.selectCurrentSave();
 			}
+			this.hint = '';
 			this.showNewSave = false;
+			this.showBuild = false;
 			this.title = 'Project Settings';
 			this.state.visible = true;
 		});
+
+		signals.menuRegistered.emit(['File', 'Save and Build Playable Mod'], () => {
+			if (this.build.status === 'building') {
+				this.showBuild = true;
+				this.state.visible = true;
+				return;
+			}
+			const name = this.currentProjectHeader.projectName;
+			if (name && name !== 'Untitled Project') {
+				this.Build(name);
+				return;
+			}
+			this.showBuild = false;
+			this.NewSave();
+			this.buildAfterName = true;
+			this.title = 'Save and Build Playable Mod';
+			this.state.visible = true;
+		});
+
+		on(
+			'ProjectBuild',
+			(result: { status: 'building' | 'success' | 'error'; message: string; path?: string; retry?: boolean }) => {
+				const showResult = this.state.visible && this.showBuild;
+				this.build.status = result.status;
+				this.build.message = result.message || '';
+				this.build.path = result.path || '';
+				this.build.retry = Boolean(result.retry);
+				if (result.status !== 'building') {
+					const succeeded = result.status === 'success';
+					const text = 'Build of ' + this.build.projectName + (succeeded ? ' succeeded' : ' failed');
+					const details = [text, result.message, result.path].filter(Boolean).join(': ');
+					Log(succeeded ? LOGLEVEL.INFO : LOGLEVEL.ERROR, details);
+				}
+				if (showResult) this.title = 'Save and Build Playable Mod';
+			}
+		);
+
+		signals.saveAndReloadRequested.connect((beforeReload: () => void) => {
+			this.showBuild = false;
+			this.NewSave();
+			this.reloadAfterName = true;
+			this.beforeReload = beforeReload;
+			this.title = 'Save and Reload';
+			this.state.visible = true;
+		});
+
+		signals.dependencyResult.connect((result: IDependencyResult) => {
+			if (result.ok || (result.op !== 'reload' && result.op !== 'save')) {
+				return;
+			}
+			Log(LOGLEVEL.ERROR, result.reason || 'Save failed');
+			if (this.pending === result.op) {
+				this.pending = '';
+				this.showRefusal(result.reason || 'The server refused');
+			}
+		});
+
+		signals.menuRegistered.emit(['File', 'Test Build'], () => {
+			this.showNewSave = false;
+			this.showBuild = true;
+			this.title = 'Save and Build Playable Mod';
+			this.state.visible = true;
+		});
+
+		on(
+			'ProjectTest',
+			(result: {
+				status: '' | 'starting' | 'testing' | 'returning' | 'error';
+				message?: string;
+				canReturn?: boolean;
+			}) => {
+				this.test.status = result.status;
+				this.test.message = result.message || '';
+				this.test.canReturn = Boolean(result.canReturn);
+				if (result.status === 'error') {
+					Log(LOGLEVEL.ERROR, 'Test Build: ' + this.test.message);
+				} else if (result.status === 'testing') {
+					Log(LOGLEVEL.INFO, 'Testing the build. File > Test Build has Return to Editing.');
+				} else if (result.status === '') {
+					Log(LOGLEVEL.INFO, 'Test Build ended: ' + (this.test.message || 'back to editing'));
+				}
+			}
+		);
 
 		signals.setCurrentProjectHeader.connect((projectHeader) => {
 			this.currentProjectHeader = projectHeader;
@@ -203,7 +432,10 @@ export default defineComponent({
 				});
 			}
 			if (this.pending !== '') {
-				Log(LOGLEVEL.INFO, (this.pending === 'save' ? 'Saved' : 'Loaded') + ' project: ' + projectHeader.projectName);
+				Log(
+					LOGLEVEL.INFO,
+					(this.pending === 'load' ? 'Loaded' : 'Saved') + ' project: ' + projectHeader.projectName
+				);
 				this.pending = '';
 				this.hint = '';
 				this.showNewSave = false;
@@ -218,6 +450,9 @@ export default defineComponent({
 				return prefix + Number(n).toFixed(3).toString();
 			});
 			this.projectData = beautifiedJSONString;
+			// Records that name a bundle or a picture of the author.
+			const { weaponModels, weaponMotions, gameplayEdits } = projectDataJSON;
+			this.exportHasFiles = /"(toc|image)":/.test(JSON.stringify([weaponModels, weaponMotions, gameplayEdits]));
 			Log(LOGLEVEL.INFO, 'Received project data successfully');
 		});
 	},
@@ -242,10 +477,98 @@ export default defineComponent({
 			const name = this.currentProjectHeader.projectName;
 			this.newSaveName = name && name !== 'Untitled Project' ? name : '';
 			this.hint = '';
+			this.buildAfterName = false;
+			this.reloadAfterName = false;
 			this.showNewSave = true;
+			// Gameface ignores focus on an input whose window is still hidden in this tick, so wait for the next frame.
+			this.$nextTick(() => requestAnimationFrame(() => (this.$refs.projectName as HTMLInputElement)?.focus()));
+		},
+		/** Waits for first and until the server answered this client's edits, so the save includes them. '' when they are stored. */
+		async editsProblem(first?: Promise<void>): Promise<string> {
+			if (gameplay.busy) this.hint = this.build.message = 'Waiting for the server...';
+			try {
+				await first;
+				await Promise.all([settleLevelConnections(), settleGameplayEdits()]);
+				this.hint = this.build.message = '';
+				return '';
+			} catch (error) {
+				Log(LOGLEVEL.ERROR, (error as Error).message);
+				return (error as Error).message.replace(/\.$/, '');
+			}
+		},
+		/** Takes the files again that the author changed, and builds the motions again that another Rime built. */
+		async renewAssets() {
+			await takeChangedFiles();
+			await renewMotions((name) => {
+				this.build.message = 'Building the motions of ' + name + ' again for this version of the editor...';
+			});
+		},
+		/** The server saves the named project and builds that saved revision. */
+		async Build(projectName: string) {
+			this.build.status = 'building';
+			this.build.message = '';
+			this.build.path = '';
+			this.build.retry = false;
+			this.build.projectName = projectName;
+			this.showNewSave = false;
+			this.showBuild = true;
+			this.title = 'Save and Build Playable Mod';
+			this.state.visible = true;
+			if (!this.canBuild) {
+				this.build.status = 'error';
+				this.build.message = 'Building needs the game client. Nothing was saved or built.';
+				return;
+			}
+			if (this.testRunning) {
+				this.build.status = 'error';
+				this.build.message =
+					'A Test Build is running. Choose File, Test Build, Return to Editing first. Nothing was saved or built.';
+				return;
+			}
+			const problem = await this.editsProblem(this.renewAssets());
+			if (problem) {
+				this.build.status = 'error';
+				this.build.message = problem + '. Nothing was saved or built.';
+				return;
+			}
+			Log(LOGLEVEL.INFO, 'Saving and building project: ' + projectName);
+			window.vext.SendEvent('BuildProject', projectName);
+		},
+		/** 'start' plays the latest successful build on the loaded level. 'return' reloads the saved project. */
+		TestBuild(action: 'start' | 'return') {
+			this.test.status = action === 'start' ? 'starting' : 'returning';
+			this.test.message = '';
+			Log(LOGLEVEL.INFO, action === 'start' ? 'Testing build: ' + this.build.path : 'Returning to editing');
+			window.vext.SendEvent('TestBuild', action);
+		},
+		BuildNamed() {
+			const name = this.newSaveName.trim();
+			if (!name || name === 'Untitled Project') {
+				this.hint = 'Name the project first';
+				return;
+			}
+			this.Build(name);
+		},
+		/** File > Save has no window of its own: a refusal opens one. */
+		showRefusal(reason: string) {
+			this.hint = reason;
+			if (!this.state.visible) {
+				this.showNewSave = false;
+				this.showBuild = false;
+				this.title = 'Project not saved';
+				this.state.visible = true;
+			}
 		},
 		/** File > Save saves over the LOADED project (not whichever one is selected in the list); New Save names it. */
-		Save(newSave: boolean = false) {
+		async Save(newSave: boolean = false) {
+			if (this.testRunning) {
+				Log(LOGLEVEL.WARNING, 'A Test Build is running. Return to Editing before saving.');
+				this.showNewSave = false;
+				this.showBuild = true;
+				this.title = 'Save and Build Playable Mod';
+				this.state.visible = true;
+				return;
+			}
 			const projectHeader = { ...this.currentProjectHeader };
 			projectHeader.projectName = newSave ? this.newSaveName.trim() : this.currentProjectHeader.projectName;
 			if (!newSave && (!projectHeader.projectName || projectHeader.projectName === 'Untitled Project')) {
@@ -257,10 +580,44 @@ export default defineComponent({
 				this.hint = 'Name the project first';
 				return;
 			}
+			if (
+				newSave &&
+				projectHeader.projectName !== 'Untitled Project' &&
+				projectHeader.projectName === this.currentProjectHeader.projectName
+			) {
+				this.hint = 'Choose a different name for the copy.';
+				return;
+			}
+			const problem = await this.editsProblem();
+			if (problem) {
+				this.showRefusal(problem + '. Nothing was saved.');
+				return;
+			}
 			this.pending = 'save';
 			window.vext.SendMessage(new RequestSaveProjectMessage(JSON.stringify(projectHeader)));
 			this.hint = 'Saving...';
 			Log(LOGLEVEL.INFO, 'Saving project: ' + projectHeader.projectName);
+		},
+		/** The server saves the named project and loads that revision only if the save succeeded. */
+		async SaveAndReload() {
+			const name = this.newSaveName.trim();
+			if (!name || name === 'Untitled Project') {
+				this.hint = 'Name the project first';
+				return;
+			}
+			const problem = await this.editsProblem();
+			if (problem) {
+				this.hint = problem + '. Nothing was saved or reloaded.';
+				return;
+			}
+			if (this.beforeReload) {
+				this.beforeReload();
+			}
+			const projectHeader = { ...this.currentProjectHeader, projectName: name };
+			this.pending = 'reload';
+			window.vext.SendMessage(new RequestSaveAndLoadProjectMessage(JSON.stringify(projectHeader)));
+			this.hint = 'Saving and reloading...';
+			Log(LOGLEVEL.INFO, 'Saving and reloading project: ' + name);
 		},
 		Export() {
 			this.hint = 'Retrieving save...';
@@ -274,6 +631,7 @@ export default defineComponent({
 			this.hint = '';
 			this.showExportWindow = false;
 			this.projectData = '';
+			this.exportHasFiles = false;
 		},
 		onSelectProject(projectName: string) {
 			this.selectedProjectName = projectName;
@@ -297,7 +655,9 @@ export default defineComponent({
 			this.projects = projectsObj;
 			if (!projectsObj[this.selectedProjectName]) {
 				// the selected project is gone (deleted): fall back to the loaded one
-				this.selectedProjectName = projectsObj[this.currentProjectHeader.projectName] ? this.currentProjectHeader.projectName : '';
+				this.selectedProjectName = projectsObj[this.currentProjectHeader.projectName]
+					? this.currentProjectHeader.projectName
+					: '';
 			}
 			this.selectCurrentSave();
 		},
@@ -355,6 +715,46 @@ export default defineComponent({
 		background-color: #404040;
 	}*/
 
+.compact {
+	.name-label {
+		color: #dce1e6;
+		margin-bottom: 6px;
+	}
+
+	.input-large {
+		height: 32px;
+		border: 1px solid #555d65;
+		border-radius: 2px;
+		background: #15181b;
+		color: #e6eaef;
+
+		&:focus {
+			border-color: #65b5ed;
+		}
+	}
+
+	.build-help {
+		margin-top: 9px;
+		line-height: 18px;
+		color: #b7bec6;
+	}
+
+	.footer .btn {
+		height: 28px;
+		border-radius: 2px;
+		background: #373d42;
+
+		&.btn-success {
+			background: #28618c;
+		}
+	}
+
+	.build-container {
+		max-height: 300px;
+		overflow-y: auto;
+	}
+}
+
 .container {
 	display: flex;
 	flex-direction: column;
@@ -365,6 +765,26 @@ export default defineComponent({
 	&.export-container {
 		.alert {
 			margin-bottom: 7px;
+		}
+	}
+
+	&.build-container {
+		.alert.build-pending {
+			background: rgba(101, 181, 237, 0.22);
+			border-left: 3px solid #65b5ed;
+		}
+
+		.build-title {
+			font-weight: 700;
+			margin-bottom: 6px;
+		}
+
+		.build-line {
+			margin-top: 3px;
+			line-height: 18px;
+			white-space: pre-wrap;
+			user-select: text;
+			word-break: break-all;
 		}
 	}
 

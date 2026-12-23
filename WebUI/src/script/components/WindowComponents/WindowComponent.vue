@@ -1,5 +1,5 @@
 <template>
-	<div class="window-wrapper" v-show="visible">
+	<div class="window-wrapper" v-show="visible" :style="area">
 		<div class="window">
 			<div class="header">
 				<div class="title">{{ title }}</div>
@@ -14,6 +14,7 @@
 </template>
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
+import { desktopWindows } from '@/script/modules/DesktopWindows';
 
 export default defineComponent({
 	name: 'WindowComponent',
@@ -35,6 +36,11 @@ export default defineComponent({
 			default: true
 		}
 	},
+	computed: {
+		area(): Record<string, string> {
+			return { width: desktopWindows.width + 'px', height: desktopWindows.height + 'px' };
+		}
+	},
 	methods: {
 		onClose() {
 			this.$emit('update:visible', false);
@@ -43,20 +49,35 @@ export default defineComponent({
 });
 </script>
 <style lang="scss" scoped>
-/* Gameface port: pin the wrapper to the whole viewport (inset:0, no vw/vh which are
-   unreliable in Cohtml) and center the window with flexbox. */
+/* Gameface port: pin the wrapper to the game area (no vw/vh which are unreliable in Cohtml and
+   would cover desktop windows) and center the window with flexbox. */
 .window-wrapper {
 	position: fixed;
 	top: 0;
 	left: 0;
-	right: 0;
-	bottom: 0;
 	z-index: 1000;
 	pointer-events: none;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 }
+.window-wrapper.compact .window {
+	width: 510px;
+	max-width: 95%;
+	height: auto;
+	border-radius: 3px;
+	border: 1px solid #444a50;
+
+	.header {
+		background: #272b30;
+		color: #e4e6eb;
+	}
+
+	.content {
+		background: #202327;
+	}
+}
+
 .overlay {
 	position: absolute;
 	left: 0;
@@ -65,7 +86,7 @@ export default defineComponent({
 	right: 0;
 	background: rgba(13, 15, 22, 0.78);
 	z-index: 40;
-	pointer-events: all;
+	pointer-events: auto;
 	backdrop-filter: blur(2px);
 }
 

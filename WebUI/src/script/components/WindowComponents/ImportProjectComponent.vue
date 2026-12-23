@@ -10,12 +10,9 @@
 				     Cohtml lay out the whole text and CRASH the client. So we intercept the paste,
 				     keep the full JSON in a NON-reactive var (never in the DOM), and only show a
 				     short summary here. `:value` is one-way; @input covers small manual edits. -->
-				<textarea
-					:value="displayValue"
-					@paste="onPaste"
-					@input="onInput"
-					placeholder="Paste the save JSON here"
-				/>
+				<InputPlaceholder :value="displayValue" text="Paste the save JSON here" multiline>
+					<textarea :value="displayValue" @paste="onPaste" @input="onInput" />
+				</InputPlaceholder>
 			</div>
 		</div>
 		<div class="footer">
@@ -30,10 +27,12 @@ import WindowComponent from './WindowComponent.vue';
 import { RequestImportProjectMessage } from '@/script/messages/MessagesIndex';
 
 import { signals } from '@/script/modules/Signals';
+import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
 export default defineComponent({
 	name: 'ImportProjectComponent',
 	components: {
+		InputPlaceholder,
 		WindowComponent
 	},
 	data() {
