@@ -25,7 +25,7 @@
 					:data-key="block.key"
 				>
 					<div class="label" :title="tooltip(block)">
-						<span :class="{ explained: block.value.help }">{{ block.value.label }}</span>
+						<span class="cut-name" :class="{ explained: block.value.help }">{{ block.value.label }}</span>
 					</div>
 					<template v-if="block.editable">
 						<div
@@ -531,12 +531,6 @@ export default class VehicleDetails extends Vue {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-.label > span {
-	display: block;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 .value {
 	flex: 1 1 auto;

@@ -472,6 +472,14 @@ li.el-menu-item.separator {
 	}
 }
 
+/* A name that ends with dots where it does not fit. */
+.cut-name {
+	display: block;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 /* The name of a property with a hover text. */
 .explained {
 	align-self: flex-start;

@@ -120,7 +120,9 @@
 							class="head-line value-line"
 							:data-help="node.valueHelp && node.valueHelp[i]"
 						>
-							<span :class="{ explained: node.valueHelp && node.valueHelp[i] }">{{ value }}</span>
+							<span class="cut-name" :class="{ explained: node.valueHelp && node.valueHelp[i] }">{{
+								value
+							}}</span>
 						</div>
 						<div
 							v-if="node.headPin"
@@ -2159,12 +2161,6 @@ export default class GraphEditor extends Vue {
 .value-line {
 	position: relative;
 	padding-left: 9px;
-}
-.value-line > span {
-	display: block;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 .value-line::before {
 	content: '';

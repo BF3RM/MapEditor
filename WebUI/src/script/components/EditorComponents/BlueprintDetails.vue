@@ -101,7 +101,7 @@
 				<div v-if="isOpen('Fields')" class="section-body" :class="{ readonly: !editor.fieldsEditable }">
 					<div v-for="(leaf, field) in assetMember.fields || {}" :key="field" class="pin-row">
 						<div class="field-name" :title="memberHelp(field) || leaf.type">
-							<span :class="{ explained: memberHelp(field) }">{{ field }}</span>
+							<span class="cut-name" :class="{ explained: memberHelp(field) }">{{ field }}</span>
 						</div>
 						<ColorPicker
 							v-if="colorChannels(field, leaf.type, leaf.value)"
@@ -915,12 +915,6 @@ export default class BlueprintDetails extends Vue {
 	flex-shrink: 0;
 	overflow: hidden;
 	white-space: nowrap;
-	text-overflow: ellipsis;
-}
-.field-name > span {
-	display: block;
-	max-width: 100%;
-	overflow: hidden;
 	text-overflow: ellipsis;
 }
 </style>

@@ -9,7 +9,7 @@
 			:class="{ numbered: !isNaN(Number(field.name)) }"
 			:title="help || titleName"
 		>
-			<div class="field-label" :class="{ explained: help }">{{ shaderColorName || titleName }}</div>
+			<div class="cut-name" :class="{ explained: help }">{{ shaderColorName || titleName }}</div>
 		</div>
 		<div class="field-value">
 			<div class="field-spacer">
@@ -447,12 +447,6 @@ export default Vue.extend({
 	overflow: hidden;
 	text-overflow: ellipsis;
 	min-width: 0;
-}
-
-.field-label {
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .field-name.numbered {
