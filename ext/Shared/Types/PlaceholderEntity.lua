@@ -57,7 +57,7 @@ function PlaceholderEntity:Destroy() end
 function PlaceholderEntity:SetTransform(p_LinearTransform, p_UpdateCollision, p_IsEnabled)
 	-- The GameObject's own transform is authoritative and is what gets saved; just track it so
 	-- the transfer data stays consistent if it's re-sent.
-	self.transform = LinearTransform(p_LinearTransform)
+	self.transform = LinearTransform(p_LinearTransform):Clone()
 	return true
 end
 

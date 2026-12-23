@@ -840,7 +840,7 @@ function AssetManager:CreateFromSelection(p_Name, p_Guids, p_Replace, p_Sender)
 
 	ServerTransactionManager:QueueCommands(s_Deletes)
 
-	return self:Place(p_Name, LinearTransform(s_Pivot), p_Sender)
+	return self:Place(p_Name, LinearTransform(s_Pivot):Clone(), p_Sender)
 end
 
 ---The asset instance (root) an object is, or nil.

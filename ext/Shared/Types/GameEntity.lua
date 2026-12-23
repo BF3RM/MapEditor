@@ -250,7 +250,7 @@ function GameEntity:SetTransform(p_LinearTransform, p_UpdateCollision, p_Enabled
 				self:Enable()
 			end
 		else
-			s_Entity.transform = ToWorld(self.transform, LinearTransform(p_LinearTransform))
+			s_Entity.transform = ToWorld(self.transform, LinearTransform(p_LinearTransform):Clone())
 			-- Spatial entities only (guarded above), so a CompareBoolEntity never reaches this
 			-- cycle; the denylist is still honoured so the rule has one exception list, not two.
 			if p_UpdateCollision and p_Enabled and not self:IsEventDenied() then

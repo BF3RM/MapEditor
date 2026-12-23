@@ -161,7 +161,7 @@ end
 
 
 function DataContainerExt:_deepCopyFields(p_Clone, p_DeepCopiedChildrenGuids, p_CurrentDepth)
-	-- Casting a struct copies it. Update connection endpoints on the actual array element.
+	-- A struct is not cast, because the cast can be a copy and connection endpoints must change in the array itself.
 	if p_Clone.instanceGuid ~= nil then
 		p_Clone = _G[p_Clone.typeInfo.name](p_Clone)
 	end

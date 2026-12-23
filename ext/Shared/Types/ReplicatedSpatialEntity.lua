@@ -97,7 +97,7 @@ function ReplicatedSpatialEntity:Disable() end
 function ReplicatedSpatialEntity:Destroy() end
 
 function ReplicatedSpatialEntity:SetTransform(p_LinearTransform, p_UpdateCollision, p_IsEnabled)
-	self.transform = LinearTransform(p_LinearTransform)
+	self.transform = LinearTransform(p_LinearTransform):Clone()
 	return true
 end
 

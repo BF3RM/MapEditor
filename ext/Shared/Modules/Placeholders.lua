@@ -94,7 +94,7 @@ function Placeholders:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bluepri
 		guid = s_Guid,
 		name = p_ObjectBlueprint.name,
 		parentData = s_ParentData,
-		transform = LinearTransform(p_LinearTransform),
+		transform = LinearTransform(p_LinearTransform):Clone(),
 		variation = p_Variation or 0,
 		origin = GameObjectOriginType.Custom,
 		timeStamp = p_TimeStamp or GameObjectManager:NextTimeStamp(),
