@@ -282,22 +282,19 @@ local function GroundOnRay(p_From, p_Dir)
 end
 
 function TerrainBrush:UpdateHit()
-	if self.m_RayLocal == nil then
-		self.m_Hit = nil
-		return
-	end
+	-- The camera of the last frame, because LevelView finds the view under the cursor with it.
+	local s_Camera = LevelView.m_Eye ~= nil and LevelView.m_Eye.camera or nil
 
-	local s_Camera = ClientUtils:GetCameraTransform()
-
-	if s_Camera == nil or s_Camera.trans == Vec3(0, 0, 0) then
+	if self.m_RayLocal == nil or s_Camera == nil or s_Camera.trans == Vec3(0, 0, 0) then
 		self.m_Hit = nil
 		return
 	end
 
 	local l = self.m_RayLocal
 	local s_Dir = s_Camera.left * l[1] + s_Camera.up * l[2] + s_Camera.forward * l[3]
+	local s_Eye, s_X, s_Y = LevelView:FindCursor(s_Camera.trans, s_Dir)
 
-	self.m_Hit = GroundOnRay(s_Camera.trans, s_Dir)
+	self.m_Hit = s_Eye ~= nil and GroundOnRay(LevelView:GetRay(s_Eye, s_X, s_Y)) or nil
 end
 
 function TerrainBrush:Op()
