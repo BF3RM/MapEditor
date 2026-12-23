@@ -433,7 +433,8 @@ of already-present content nobody can currently trigger.
 
 Note MapEditor's existing lever is the opposite one:
 `ext/Shared/Patches/HealthStatePatcher.lua:10-14` sets `health = 10000000` on **every**
-`HealthStateData` in the partition — a global "make everything indestructible" switch. Making that
+`HealthStateData` in the partition — a global "make everything indestructible" switch. It is off in a
+Test Build (`Patches:OnLoadResources`). Making that
 bidirectional and per-object is a natural first slice.
 
 ### 4.2 Static → banger conversion — 1–2 weeks, high payoff, broad
@@ -591,7 +592,7 @@ experiment E4.
 
 ### 5.5 Interaction with existing systems
 
-MapEditor's `HealthStatePatcher` currently makes **everything** indestructible
+MapEditor's `HealthStatePatcher` makes **everything** indestructible, except in a Test Build
 (`ext/Shared/Patches/HealthStatePatcher.lua:10-14`, dispatched from `Patches/Patches.lua:39-40`).
 Any destruction feature must coordinate with it or it will be silently neutralised. Likewise
 `DynamicModelPatcher` / `VegetationPatcher` / `MeshProxyPatcher` already rewrite entity data types at

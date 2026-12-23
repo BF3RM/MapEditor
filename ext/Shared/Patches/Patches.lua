@@ -14,20 +14,33 @@ local m_Logger = Logger("Patches", false)
 
 function Patches:__init()
 	m_Logger:Write("Initializing Patches")
+	self.m_IsTestLevel = false
+	Events:Subscribe('Level:LoadResources', self, self.OnLoadResources)
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
 end
+
+local m_LevelTypes = { "LevelData", "LevelDescriptionAsset" }
 
 local m_PatchTypes = {
 	"LevelData", "LevelDescriptionAsset", "SequenceEntityData", "HealthStateData",
 	"MeshProxyEntityData", "DynamicModelEntityData", "VegetationTreeEntityData"
 }
 
+-- The level of a Test Build plays like the mod, so its props break and move.
+function Patches:OnLoadResources()
+	if SharedUtils:IsServerModule() then
+		self.m_IsTestLevel = BuildTest:IsLevelRunning()
+	else
+		self.m_IsTestLevel = ResourceManager:GetTestBuild() ~= nil
+	end
+end
+
 function Patches:OnPartitionLoaded(p_Partition)
 	if p_Partition == nil then
 		return
 	end
 
-	local s_Instances = p_Partition:GetInstancesByType(m_PatchTypes)
+	local s_Instances = p_Partition:GetInstancesByType(self.m_IsTestLevel and m_LevelTypes or m_PatchTypes)
 
 	for _, l_Instance in ipairs(s_Instances) do
 		if l_Instance == nil then

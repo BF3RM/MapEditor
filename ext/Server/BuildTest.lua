@@ -59,6 +59,11 @@ function BuildTest:IsActive()
 	return self.m_State ~= ''
 end
 
+---The level that loads or runs is the one of the build.
+function BuildTest:IsLevelRunning()
+	return self.m_State == 'loading' or self.m_State == 'testing'
+end
+
 ---A successful project edit that no transaction records, such as a gameplay edit, a shader edit or a dependency
 ---change. Restoring a saved project does not count, see ProjectLoaded.
 function BuildTest:Changed()
@@ -162,7 +167,7 @@ function BuildTest:SendStatus(p_Player, p_Status, p_Message)
 	local s_Result = {
 		status = p_Status,
 		message = p_Message or '',
-		canReturn = self.m_State == 'loading' or self.m_State == 'testing'
+		canReturn = self:IsLevelRunning()
 	}
 	if p_Player == nil then
 		NetEvents:BroadcastLocal('BuildTest:Status', s_Result)
@@ -242,19 +247,10 @@ function BuildTest:SendToEveryone(p_Name, p_Toc, p_Sb)
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
 		self.m_Waiting[l_Player.name] = true
-		self:SendPayload(l_Player, false)
+		NetEvents:SendToLocal('BuildTest:Payload', l_Player, self.m_Payload)
 	end
 
 	self:SendStatus(nil, 'starting', 'Sending the build to every player.')
-end
-
----p_Late: the test level already runs.
-function BuildTest:SendPayload(p_Player, p_Late)
-	local s_Payload = self.m_Payload
-	NetEvents:SendToLocal('BuildTest:Payload', p_Player, {
-		id = s_Payload.id, data = s_Payload.data, name = s_Payload.name, toc = s_Payload.toc, sb = s_Payload.sb,
-		late = p_Late
-	})
 end
 
 ---A client staged the payload (p_Ok) or could not.
@@ -278,7 +274,7 @@ function BuildTest:Abort(p_Reason)
 	self.m_Payload = nil
 	self.m_Waiting = {}
 	AssetCompiler:ClearTestBuild()
-	NetEvents:BroadcastLocal('BuildTest:Clear')
+	NetEvents:BroadcastRetainedLocal('BuildTest:Payload', false)
 	local s_Project = ProjectManager:ExportProject(self.m_Build.projectId) or {}
 	StagedBundles:Restore(s_Project)
 	MapProject:UseChanges(s_Project.data)
@@ -301,6 +297,8 @@ function BuildTest:EnterWhenStaged()
 	TerrainEditManager:CarryEmptyForTestBuild()
 	VehiclePartManager:UseLayer({})
 	ProjectLevel.Start(json.decode(s_Build.data))
+	-- Retained, so a client that joins has the build before its level loads.
+	NetEvents:BroadcastRetainedLocal('BuildTest:Payload', self.m_Payload)
 	self.m_State = 'loading'
 
 	local s_Reloaded, s_Reason = ProjectManager:ReloadLevelThroughMapList(s_Header.mapName, s_Header.gameModeName)
@@ -318,7 +316,7 @@ function BuildTest:EnterWhenStaged()
 end
 
 function BuildTest:OnReturn(p_Player)
-	if self.m_State ~= 'loading' and self.m_State ~= 'testing' then
+	if not self:IsLevelRunning() then
 		self:SendStatus(p_Player, self.m_State, self.m_State == '' and 'No Test Build is running.' or nil)
 		return
 	end
@@ -327,15 +325,13 @@ function BuildTest:OnReturn(p_Player)
 	m_Logger:Write(p_Player.name .. ' returned to editing')
 	self.m_State = 'returning'
 	ProjectLevel.Stop()
-	NetEvents:BroadcastLocal('BuildTest:Clear')
+	NetEvents:BroadcastRetainedLocal('BuildTest:Payload', false)
 
 	if not ProjectManager:OnRequestProjectLoad(p_Player, self.m_Build.projectId, true) then
 		-- The test level keeps running. Give everyone the build again, so Return to Editing can be tried again.
 		self.m_State = 'testing'
 		ProjectLevel.Start(json.decode(self.m_Build.data))
-		for _, l_Player in pairs(PlayerManager:GetPlayers()) do
-			self:SendPayload(l_Player, false)
-		end
+		NetEvents:BroadcastRetainedLocal('BuildTest:Payload', self.m_Payload)
 		self:SendStatus(nil, 'error', 'Could not reload the saved project. See the server log.')
 		return
 	end
@@ -346,15 +342,8 @@ end
 ---A client VM started: a joining player, or a client whose VM reloaded with the level. p_Staged is the revision it
 ---holds natively, or ''.
 function BuildTest:OnRequest(p_Player, p_Staged)
-	local s_Running = self.m_State == 'loading' or self.m_State == 'testing'
-	local s_Current = s_Running and self.m_Build.id or ''
-
-	if tostring(p_Staged or '') ~= s_Current then
-		if s_Running then
-			self:SendPayload(p_Player, true)
-		else
-			NetEvents:SendToLocal('BuildTest:Clear', p_Player)
-		end
+	if not self:IsLevelRunning() and p_Staged ~= '' then
+		NetEvents:SendToLocal('BuildTest:Payload', p_Player, false)
 	end
 
 	if self.m_State ~= '' then

@@ -508,7 +508,7 @@ function LevelConnections:OnRequest(p_Player, p_Args)
 		s_Result = { error = 'only a loaded editor client can edit level connections' }
 	elseif p_Args.op == 'levelConnections' then
 		-- The test level's arrays already hold the built edits, so editors show them without the records.
-		if BuildTest.m_State == 'loading' or BuildTest.m_State == 'testing' then
+		if BuildTest:IsLevelRunning() then
 			s_Result = { records = {}, testing = true }
 		else
 			s_Result = { records = self:States() }
