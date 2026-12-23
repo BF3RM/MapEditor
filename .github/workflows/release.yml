@@ -65,6 +65,11 @@ jobs:
       - name: Rename Config .release files
         run: |
           mv ./ext/Shared/Config.release.lua ./ext/Shared/Config.lua
+      - name: Remove dev harnesses
+        # Server/__init__.lua requires both unconditionally, so drop the requires with the files.
+        run: |
+          rm ./ext/Server/DevHarness.lua ./ext/Server/DevVehicleHarness.lua
+          sed -i -E '/^require "Dev(Vehicle)?Harness"$/d' ./ext/Server/__init__.lua
 #      - name: Rename mod.json
 #        run: |
 #          mv ./mod.release.json ./mod.json
@@ -76,10 +81,8 @@ jobs:
         with:
           name: lua-build
           retention-days: 1
-          # sb/: mod.json declares the Win32/mapeditor/shells superbundle, so it ships with the mod
           path: |
             ext
-            sb
             mod.json
   publish:
     name: Publish Release
