@@ -270,8 +270,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		this.children.forEach((go) => {
 			if (go instanceof GameObject) {
 				// console.log(go);
-				out.push(go);
-				out.concat(go.getAllChildren());
+				out.push(go, ...go.getAllChildren());
 			}
 		});
 		return out;
