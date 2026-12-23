@@ -15,6 +15,9 @@ require "PartitionInspector"
 require "TerrainBrush"
 local m_NativeViewport = require "NativeViewport"
 
+-- How many surfaces a click goes through to get past objects that are not selectable.
+local MAX_PICK_CASTS = 8
+
 function MapEditorClient:__init()
 	m_Logger:Write("Initializing MapEditorClient")
 	self:RegisterEvents()
@@ -310,18 +313,37 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity, p_CullSq)
 	return s_Best
 end
 
+-- Guid of the object along a WebUI ray ({ox, oy, oz, dx, dy, dz}), '' if there is none. The ray goes
+-- on through objects that are not selectable, to the one behind them.
+function MapEditorClient:PickAlongRay(p_Ray, p_CullSq)
+	local s_Origin = Vec3(p_Ray.ox, p_Ray.oy, p_Ray.oz)
+	local s_Direction = Vec3(p_Ray.dx, p_Ray.dy, p_Ray.dz)
+	local s_From = s_Origin
+
+	for _ = 1, MAX_PICK_CASTS do
+		local s_Hit = RaycastManager:Raycast(s_From, s_Origin + s_Direction * 2000.0, RayCastFlags.DontCheckWater)
+		if s_Hit == nil or s_Hit.position == nil then
+			return ''
+		end
+
+		local s_Guid = self:FindGuidAtPoint(s_Hit.position, s_Hit.rigidBody, p_CullSq)
+		local s_GameObject = GameObjectManager.m_GameObjects[s_Guid]
+		if s_GameObject == nil or s_GameObject.isSelectable ~= false then
+			return s_Guid
+		end
+		s_From = s_Hit.position + s_Direction * 0.1
+	end
+
+	return ''
+end
+
 ---@param p_Json string
 function MapEditorClient:OnNativePick(p_Json)
 	local s_Ok, s_D = pcall(function() return json.decode(p_Json) end)
 	if not s_Ok or s_D == nil then return end
 	local s_Guid = ''
 	pcall(function()
-		local s_From = Vec3(s_D.ox, s_D.oy, s_D.oz)
-		local s_To = Vec3(s_D.ox + s_D.dx * 2000.0, s_D.oy + s_D.dy * 2000.0, s_D.oz + s_D.dz * 2000.0)
-		local s_Hit = RaycastManager:Raycast(s_From, s_To, RayCastFlags.DontCheckWater)
-		if s_Hit ~= nil and s_Hit.position ~= nil then
-			s_Guid = self:FindGuidAtPoint(s_Hit.position, s_Hit.rigidBody)
-		end
+		s_Guid = self:PickAlongRay(s_D)
 	end)
 	local s_Safe = tostring(s_Guid):gsub("[^%x%-]", "")
 	WebUI:ExecuteJS("if(window.__onNativePick){window.__onNativePick('" .. s_Safe .. "');}")
@@ -333,16 +355,11 @@ function MapEditorClient:OnNativeHighlight(p_Json)
 	if not s_Ok or s_D == nil then return end
 	local s_Guid = ''
 	pcall(function()
-		local s_From = Vec3(s_D.ox, s_D.oy, s_D.oz)
-		local s_To = Vec3(s_D.ox + s_D.dx * 2000.0, s_D.oy + s_D.dy * 2000.0, s_D.oz + s_D.dz * 2000.0)
-		local s_Hit = RaycastManager:Raycast(s_From, s_To, RayCastFlags.DontCheckWater)
-		if s_Hit ~= nil and s_Hit.position ~= nil then
-			-- Hover fires continuously, so cull tighter (50m): only objects near the hovered
-			-- surface get the expensive per-entity test. An occasional missed highlight on a
-			-- huge prefab is fine — the CLICK below uses a generous radius, so selection stays
-			-- accurate.
-			s_Guid = self:FindGuidAtPoint(s_Hit.position, s_Hit.rigidBody, 50.0 * 50.0)
-		end
+		-- Hover fires continuously, so cull tighter (50m): only objects near the hovered
+		-- surface get the expensive per-entity test. An occasional missed highlight on a
+		-- huge prefab is fine — the CLICK above uses a generous radius, so selection stays
+		-- accurate.
+		s_Guid = self:PickAlongRay(s_D, 50.0 * 50.0)
 	end)
 	m_NativeViewport:SetHighlight(s_Guid ~= '' and s_Guid or nil)
 end
