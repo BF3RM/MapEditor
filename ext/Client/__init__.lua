@@ -55,6 +55,7 @@ function MapEditorClient:RegisterEvents()
 
 	Events:Subscribe('MapEditor:SetHighlight', self, self.OnSetHighlight)
 	Events:Subscribe('MapEditor:SetSelection', self, self.OnSetSelection)
+	Events:Subscribe('MapEditor:SetDropMarker', self, self.OnSetDropMarker)
 	Events:Subscribe('MapEditor:BoxReport', self, self.OnBoxReport)
 	Events:Subscribe('MapEditor:SetGizmoMode', self, self.OnSetGizmoMode)
 	Events:Subscribe('MapEditor:SetWorldSpace', self, self.OnSetWorldSpace)
@@ -214,6 +215,13 @@ end
 function MapEditorClient:OnSetGizmoCenter(p_Json)
 	local s_Ok, s_List = pcall(function() return json.decode(p_Json) end)
 	m_NativeViewport:SetGizmoCenter((s_Ok and type(s_List) == 'table') and s_List or nil)
+end
+
+-- Where a blueprint dragged from the asset library would land; an empty list clears it.
+---@param p_Json string
+function MapEditorClient:OnSetDropMarker(p_Json)
+	local s_Ok, s_List = pcall(function() return json.decode(p_Json) end)
+	m_NativeViewport:SetDropMarker((s_Ok and type(s_List) == 'table') and s_List or nil)
 end
 
 ---@param p_Json string

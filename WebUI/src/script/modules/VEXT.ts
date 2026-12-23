@@ -263,7 +263,9 @@ export default class VEXTInterface {
 	}
 
 	public SetScreenToWorldPosition(message: SetScreenToWorldTransformMessage) {
-		editor.setScreenToWorldPosition(Vec3.setFromTable(message.position));
+		const position = Vec3.setFromTable(message.position);
+		editor.setScreenToWorldPosition(position);
+		editor.threeManager.assetDrag.onRayPosition(position.clone(), message.id);
 	}
 
 	public UpdateCameraTransform(transform: ILinearTransform) {

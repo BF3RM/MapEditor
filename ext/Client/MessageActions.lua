@@ -274,7 +274,7 @@ end
 ---@param p_Message IMessage
 ---@return integer
 function MessageActions:SetScreenToWorldPosition(p_Message)
-	Editor:SetPendingRaycast(RaycastType.Mouse, p_Message.direction)
+	Editor:SetPendingRaycast(RaycastType.Mouse, p_Message.direction, p_Message.id)
 	return CARResponseType.Success
 end
 

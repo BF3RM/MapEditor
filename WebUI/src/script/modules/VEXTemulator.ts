@@ -11,6 +11,7 @@ import { LevelLoader } from '@/script/modules/LevelLoader';
 import { MeshManager } from '@/script/modules/MeshManager';
 import { StaticModels } from '@/script/modules/StaticModels';
 import * as THREE from 'three';
+import { GameObject } from '@/script/types/GameObject';
 import { RoadRibbons } from '@/script/modules/RoadRibbons';
 import { TerrainDecals } from '@/script/modules/TerrainDecals';
 import { StandaloneProgress } from '@/script/modules/StandaloneProgress';
@@ -106,6 +107,7 @@ export class VEXTemulator {
 			'FocusCamera',
 			'NativeHighlight',
 			'NativePick',
+			'SetDropMarker',
 			'SetGizmoBasis',
 			'SetGizmoCenter',
 			'SetGizmoHover',
@@ -612,21 +614,26 @@ export class VEXTemulator {
 		};
 	}
 
+	// The ext casts a physics ray. Here: the nearest drawn object or terrain, else the y = 0 plane,
+	// else 10 m ahead (as the ext does when it hits nothing).
 	private SetScreenToWorldPositionMessage(args: SetScreenToWorldTransformMessage) {
-		// const raycaster = new THREE.Raycaster();
-		// raycaster.setFromCamera(args.coordinates, editor.threeManager.camera);
-		// const intersects = raycaster.intersectObjects(editor.threeManager.scene.children, true);
-		// if (intersects.length > 0) {
-		// 	for (const intersect of intersects) {
-		// 		if (intersect.object.name === 'groundPlane') {
-		// 			return {
-		// 				type: 'SetScreenToWorldPositionMessage',
-		// 				position: intersect.point
-		// 			};
-		// 		}
-		// 	}
-		// }
-		return null;
+		const { scene, camera } = editor.threeManager;
+		const raycaster = new THREE.Raycaster();
+		raycaster.setFromCamera(args.coordinates as any, camera);
+		const targets: THREE.Object3D[] = scene.children.filter((c) => c instanceof GameObject && c.visible);
+		if (Terrain.current) {
+			targets.push(...Terrain.current.patches());
+		}
+		const hit = raycaster.intersectObjects(targets, true)[0];
+		const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+		const point =
+			(hit && hit.point) ||
+			raycaster.ray.intersectPlane(ground, new THREE.Vector3()) ||
+			raycaster.ray.at(10, new THREE.Vector3());
+		return {
+			type: 'SetScreenToWorldPositionMessage',
+			payload: { position: { x: point.x, y: point.y, z: point.z }, id: args.id }
+		};
 	}
 
 	private MoveObjectMessage(args: MoveObjectMessage) {

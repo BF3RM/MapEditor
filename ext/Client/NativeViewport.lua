@@ -39,6 +39,7 @@ local m_ColorWhite = Vec4(1.0, 1.0, 1.0, 0.6)
 -- cyan: objects placed but deliberately not instantiated (GH #394). Distinct from selected
 -- (orange) and hover (white) so a marker is never mistaken for a selection.
 local m_ColorPlaceholder = Vec4(0.2, 0.9, 1.0, 0.9)
+local m_ColorDrop = Vec4(1.0, 0.9, 0.1, 1.0) -- yellow: where a dragged blueprint will land
 
 -- Transparent plane-quad colours: in the original each plane square is coloured by
 -- the axis PERPENDICULAR to it (gizmoTranslate.XY = matBlueTransparent, YZ = red,
@@ -103,6 +104,20 @@ local function DrawArc(p_Center, p_VCos, p_VSin, p_R, p_UMax, p_Color)
 		end
 		s_Prev = s_P
 	end
+end
+
+-- Ring on the ground and a pole at p_Pos, growing with the distance so it stays visible.
+local function DrawDropMarker(p_Pos)
+	local s_Size = 0.5
+	local s_Camera = ClientUtils:GetCameraTransform()
+	if s_Camera ~= nil then
+		local s_D = s_Camera.trans - p_Pos
+		s_Size = math.max(s_Size, math.sqrt(s_D.x * s_D.x + s_D.y * s_D.y + s_D.z * s_D.z) * 0.03)
+	end
+	-- Slightly above the surface, or the ring would lie inside it.
+	local s_Center = p_Pos + Vec3(0, 0.05, 0)
+	DrawArc(s_Center, Vec3(1, 0, 0), Vec3(0, 0, 1), s_Size, math.pi * 2.0, m_ColorDrop)
+	DebugRenderer:DrawLine(s_Center, s_Center + Vec3(0, s_Size * 2.0, 0), m_ColorDrop, m_ColorDrop)
 end
 
 -- Axis-aligned wireframe cube, half-extent p_H (scale handle Box(0.08) -> h 0.04,
@@ -191,6 +206,7 @@ end
 
 function NativeViewport:__init()
 	self.m_Active = false
+	self.m_DropMarker = nil
 	self.m_SelectedGuids = {}        -- [guidString] = true
 	self.m_HighlightedGuid = nil     -- single guid string under the cursor
 	self.m_GizmoMode = 'select'      -- select | translate | rotate | scale
@@ -268,6 +284,15 @@ function NativeViewport:SetGizmoCenter(p_List)
 		self.m_GizmoCenter = Vec3(p_List[1], p_List[2], p_List[3])
 	else
 		self.m_GizmoCenter = nil
+	end
+end
+
+-- p_List = {x, y, z} where a blueprint being dragged from the asset library would land, or empty.
+function NativeViewport:SetDropMarker(p_List)
+	if type(p_List) == 'table' and #p_List >= 3 then
+		self.m_DropMarker = Vec3(p_List[1], p_List[2], p_List[3])
+	else
+		self.m_DropMarker = nil
 	end
 end
 
@@ -482,6 +507,9 @@ function NativeViewport:OnDraw()
 
 	if not self.m_Active then
 		return
+	end
+	if self.m_DropMarker ~= nil then
+		DrawDropMarker(self.m_DropMarker)
 	end
 	if GameObjectManager == nil or GameObjectManager.m_GameObjects == nil then
 		return
