@@ -31,7 +31,7 @@
 				:search="search"
 				:content="node.content"
 				:nodeText="nodeText(node)"
-				:selected="node.state.selected"
+				:selected="isTicked(node)"
 				@node:toggle-enable="onNodeToggleEnable"
 				@node:toggle-raycast-enable="onNodeToggleRaycastEnable"
 				@node:toggle-select="onToggleSelect"
@@ -166,7 +166,7 @@ export default class HierarchyComponent extends EditorComponent {
 
 			const parent = nodes.get(gameObject.parentData.guid.toString());
 			if (parent) {
-				parent.children!.push(node);
+				this.addRow(parent.children!, node);
 				return;
 			}
 
@@ -209,13 +209,41 @@ export default class HierarchyComponent extends EditorComponent {
 		};
 	}
 
+	// The start positions of a new map: zone_1_spawn_1 to zone_1_spawn_8 for each zone.
+	private zoneOf(node: INode) {
+		const zone = /^(zone_\d+)_spawn_\d+$/.exec(node.name)?.[1];
+		return zone ? { id: zone + '_' + node.content![0].parentGuid, name: zone.replace('_', ' ') } : null;
+	}
+
+	/** Adds the row of an object to the rows of its parent. The start positions of a zone share one row. */
+	private addRow(rows: INode[], node: INode) {
+		const zone = this.zoneOf(node);
+		if (!zone) {
+			rows.push(node);
+			return;
+		}
+
+		let zoneRow = rows.find((row) => row.id === zone.id);
+		if (!zoneRow) {
+			zoneRow = { type: 'folder', ...zone, children: [] };
+			rows.push(zoneRow);
+		}
+		zoneRow.children!.push(node);
+	}
+
 	nodeText(node: Node) {
 		return node.children.length === 0 ? node.name : node.name + ' (' + node.children.length + ')';
 	}
 
 	onDeletedGameObject(commandActionResult: CommandActionResult) {
 		const node = this.tree.getNodeById(commandActionResult.gameObjectTransferData.guid.toString());
-		if (node) this.infiniteTreeComponent.removeNode(node);
+		if (!node) return;
+
+		const { parent } = node;
+		this.infiniteTreeComponent.removeNode(node);
+		if (parent.id === this.zoneOf(node)?.id && parent.children.length === 0) {
+			this.infiniteTreeComponent.removeNode(parent);
+		}
 	}
 
 	onSpawnedGameObject(commandActionResult: CommandActionResult) {
@@ -247,14 +275,17 @@ export default class HierarchyComponent extends EditorComponent {
 					continue;
 				}
 				const parentId = entry.content[0].parentGuid.toString();
-				if (this.queue.has(parentId)) {
-					this.queue.get(parentId)!.children!.push(entry);
+				const zoneId = this.zoneOf(entry)?.id;
+				if (zoneId && this.tree.getNodeById(zoneId) !== null) {
+					this.existingParents.set(zoneId, [...(this.existingParents.get(zoneId) || []), entry]);
+				} else if (this.queue.has(parentId)) {
+					this.addRow(this.queue.get(parentId)!.children!, entry);
 					// Check if the parent node is already spawned
 				} else if (this.tree.getNodeById(parentId) !== null) {
 					if (!this.existingParents.has(parentId)) {
 						this.existingParents.set(parentId, []);
 					}
-					this.existingParents.get(parentId)!.push(entry);
+					this.addRow(this.existingParents.get(parentId)!, entry);
 				} else {
 					// Entry does not have a parent.
 					const rootId =
@@ -275,7 +306,7 @@ export default class HierarchyComponent extends EditorComponent {
 				if (parentNode === null) {
 					console.error('Missing parent node');
 				} else {
-					this.tree.addChildNodes(this.existingParents.get(parentNodeId) as INode[], undefined, parentNode);
+					this.infiniteTreeComponent.addChildNodes(this.existingParents.get(parentNodeId), parentNode);
 				}
 				this.existingParents.delete(parentNodeId);
 			}
@@ -317,11 +348,7 @@ export default class HierarchyComponent extends EditorComponent {
 		const node = this.tree.getNodeById(guid.toString());
 		if (node) {
 			node.state.selected = false;
-			const nodeIndex = this.selected.findIndex((i) => {
-				// console.log(i.id === node.id);
-				return i.id === node.id;
-			});
-			this.selected.splice(nodeIndex, 1);
+			this.selected = this.selected.filter((selectedNode) => selectedNode.id !== node.id);
 		}
 	}
 
@@ -352,6 +379,14 @@ export default class HierarchyComponent extends EditorComponent {
 	// Multi-select checkbox next to the eye: add/remove this object from the current
 	// selection (the box shows an X when selected).
 	onToggleSelect(node: Node) {
+		if (node.type === 'folder') {
+			const isTicked = this.isTicked(node);
+			this.infiniteTreeComponent
+				.foundNodes(node)
+				.filter((foundNode: Node) => isTicked || !foundNode.state.selected)
+				.forEach((foundNode: Node) => this.onToggleSelect(foundNode));
+			return;
+		}
 		const guid = Guid.parse(node.id.toString());
 		if (guid.isEmpty()) return;
 		if (node.state && node.state.selected) {
@@ -361,6 +396,16 @@ export default class HierarchyComponent extends EditorComponent {
 			// first-selected object.
 			window.editor.Select(guid, true, false, false);
 		}
+	}
+
+	/** A folder has a tick when all its objects are selected, during a search all that the search found. */
+	isTicked(node: Node): boolean {
+		// The nodes are not reactive. This read lets the list draw its rows again when the selection changes.
+		if (this.selected.length === 0) return false;
+		if (node.type !== 'folder') return node.state.selected;
+
+		const nodes = this.infiniteTreeComponent.foundNodes(node);
+		return nodes.length > 0 && nodes.every((foundNode: Node) => foundNode.state.selected);
 	}
 
 	private lastHoverTime = 0;

@@ -26,7 +26,7 @@
 </template>
 
 <script lang="ts">
-import InfiniteTree, { Node } from 'infinite-tree';
+import InfiniteTree, { INode, Node } from 'infinite-tree';
 import { Component, Prop, Ref, Vue, Watch } from 'vue-property-decorator';
 
 const lcfirst = (str: string) => {
@@ -154,8 +154,10 @@ export default class InfiniteTreeComponent extends Vue {
 	onSearchChange(newValue: string) {
 		if (newValue === '') {
 			this.tree.unfilter();
+			this.tree.filter(newValue);
+		} else {
+			this.showFound();
 		}
-		this.tree.filter(newValue);
 		this.treeVersion++; // force re-render (tree is non-reactive)
 
 		// When the search changes, it makes sense to view the results from the top.
@@ -187,10 +189,11 @@ export default class InfiniteTreeComponent extends Vue {
 	// since the tree itself is no longer reactive.
 	private treeVersion = 0;
 
-	private onTreeContentWillUpdate = () => {
+	// A method: this is not the component in an arrow function of the class body.
+	private onTreeContentWillUpdate() {
 		// Force filteredNodes (and the window) to recompute after a tree mutation.
 		this.treeVersion++;
-	};
+	}
 
 	mounted() {
 		// Patch the tree's update() to emit the content lifecycle events (as the
@@ -372,6 +375,27 @@ export default class InfiniteTreeComponent extends Vue {
 		for (let parent = node.parent; parent; parent = parent.parent) {
 			parent.state.total += rowCount;
 		}
+	}
+
+	public addChildNodes(children: INode[], parent: Node) {
+		this.tree.addChildNodes(children, undefined, parent);
+		// New rows have no mark of the search yet.
+		if (this.search) this.showFound();
+	}
+
+	private showFound() {
+		this.tree.filter(this.search);
+		this.foundNodes(this.tree.getRootNode()).forEach((node) => this.openParentNodes(node));
+	}
+
+	/** The topmost nodes below parent that match the search, without folders. */
+	public foundNodes(parent: Node): Node[] {
+		const search = this.search.toLowerCase();
+		const isFound = (node: Node) => node.type !== 'folder' && node.name.toLowerCase().includes(search);
+
+		return parent.children
+			.filter((node) => node.state.filtered !== false)
+			.flatMap((node) => (isFound(node) ? [node] : this.foundNodes(node)));
 	}
 
 	public scrollTo(node: Node) {
