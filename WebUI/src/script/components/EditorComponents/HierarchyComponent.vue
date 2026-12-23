@@ -264,12 +264,12 @@ export default class HierarchyComponent extends EditorComponent {
 		// responding and eventually tore itself down mid-run.
 		const existingNode = this.tree.getNodeById(gameObjectGuid.toString());
 		if (existingNode !== null) {
+			// Its children come before it in the same batch and wait in the queue.
 			existingNode.name = gameObject.getCleanName();
-			return;
+		} else {
+			const currentEntry = this.createNode(gameObject);
+			this.queue.set(currentEntry.id, currentEntry);
 		}
-
-		const currentEntry = this.createNode(gameObject);
-		this.queue.set(currentEntry.id, currentEntry);
 
 		if (!window.vext.executing) {
 			for (const entry of this.queue.values()) {
