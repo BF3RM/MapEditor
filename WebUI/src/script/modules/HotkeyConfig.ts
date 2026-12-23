@@ -116,7 +116,7 @@ export const HOTKEYS: Hotkey[] = [
 		true,
 		false,
 		() => {
-			window.location = (window as any).location;
+			window.location.reload();
 		},
 		HOTKEY_TYPE.Down,
 		'Reload the whole map editor interface.'
