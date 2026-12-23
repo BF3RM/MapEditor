@@ -28,18 +28,19 @@ It paints the level's heightfield through VU's
     **Paint selected material**;
   - **Heightmap:** **Export** writes a raw 16-bit `.r16` with a `.json` sidecar. **Import** takes a file name
     in the server's `Admin/Authoring/terrain/`, previews its size, height range, changed samples, coverage
-    and out-of-range samples, then applies it.
+    and out-of-range samples, then applies it;
+  - **Strokes:** every stroke of the project, the newest first, with its brush radius. A click selects a stroke
+    and draws a white outline around it in the level. **Delete** in its row, or the Delete key, takes it out.
 
   Layer strokes change the ground, its grass and its scattered meshes at once. Material and heightmap strokes
   apply only when the project is built. When the loaded terrain does not support one, the panel shows Rime's
   reason.
 
   While the brush is on, an outline shows each layer stroke in the color that its layer has in the panel.
-  Strokes that erase have a darker outline. The outline follows the ground where the stroke covers a third,
-  because the asphalt of a built map begins to show there. A higher layer covers a lower one, in any order
-  of the strokes. A map of the game shows a layer only where its terrain has a shader that draws the layer
-  together with the layers that are there. Where it has none, the brush is red and the panel says so. A build
-  leaves out the same places and warns about them.
+  Strokes that erase have a darker outline. The outline follows the border of the stroke. A higher layer covers
+  a lower one, in any order of the strokes. A map of the game shows a layer only where its terrain has a shader
+  that draws the layer together with the layers that are there. Where it has none, the brush is red and the
+  panel says so. A build leaves out the same places and warns about them.
 
   The brush is off while a Test Build runs, because the server takes no edits then.
 - **Keys:**
@@ -51,13 +52,15 @@ It paints the level's heightfield through VU's
   | `[` `]` | Brush size |
   | Shift + `[` `]` | Strength |
   | 1 to 4 | Op |
+  | Delete | Delete the stroke that is selected in the panel |
   | Esc | Leave terrain mode |
   | Ctrl+Z, Ctrl+Shift+Z | Undo and redo, as everywhere else |
 
 - **Strokes:** one stroke runs from press to release and becomes one command,
   `ApplyTerrainStrokeCommand`. It appears in History as "Terrain Raise", "Terrain Layer Paint", "Terrain Heightmap Import"
-  and so on. Undo is `RevertTerrainStrokeCommand`. A drag that reaches 150 dabs is sent, and painting
-  carries on in a new stroke.
+  and so on. Undo is `RevertTerrainStrokeCommand`. The delete of a stroke is the same command the other way round:
+  its undo applies the stroke again, in front of the stroke `before`, so that it gets its old place in the order.
+  A drag that reaches 150 dabs is sent, and painting carries on in a new stroke.
 
 ## How it works
 
@@ -118,6 +121,9 @@ client that stayed connected: the probe of the editor finds the edits live on le
 
 A newer VU empties the list of edits after `Level:Destroy`. The strokes of a project that reloads its level
 are applied again at the next `Level:LoadResources`, before the terrain exists.
+
+On the dedicated server a ray of `RaycastManager` sees every edit that a script made before it. Without a ray the
+heights change at the end of the update. A client changes its heights in the next frame.
 
 **VU build 21097 changes the terrain only on the first level that a game process loads.** This holds for the
 server and for every client of that build. The rest of this section is about it. After any later level load (a round restart, a map change, a project load

@@ -11,8 +11,8 @@
 ---  RevertAll()                                  takes every edit back out
 ---  GetTerrainInfo() -> table|nil                the loaded heightfield's bounds and scale, nil without terrain
 ---The engine keeps one edit list per process and applies it to whatever terrain is loaded, also to terrain that
----loads later. A newer VU empties the list after Level:Destroy, VU build 21097 does not. The dedicated server changes its
----heights in the same frame. A client changes them at its next terrain update, one frame later.
+---loads later. A newer VU empties the list after Level:Destroy, VU build 21097 does not. On the dedicated server a ray of
+---a script sees an edit at once. A client changes its heights at its next terrain update, one frame later.
 ---
 ---VU build 21097 only applies edits on the first level a process loads. A newer VU applies them on every level.
 ---projects.md asks for a measurement and not an assumption, so every level is PROBED:
@@ -159,9 +159,18 @@ end
 
 ---Only a carried layer has strokes here. The engine applies them when the terrain loads, so nothing pops.
 function TerrainEdits:OnLoadResources()
-	for _, l_Stroke in ipairs(self.m_Order) do
-		if TerrainEdits.IsLiveOp(l_Stroke.op) then
-			self.m_Applied[l_Stroke.id].engineIds = self:ApplyDabs(TerrainEdits.DecodeDabs(l_Stroke.dabs), l_Stroke.layer) or {}
+	self:ApplyAgainFrom(1)
+end
+
+---Gives the engine the strokes of the layer from p_Index on once more, so that they come after its other edits.
+function TerrainEdits:ApplyAgainFrom(p_Index)
+	for i = p_Index, #self.m_Order do
+		local s_Stroke = self.m_Order[i]
+		local s_Entry = self.m_Applied[s_Stroke.id]
+
+		if TerrainEdits.IsLiveOp(s_Stroke.op) then
+			self:RevertIds(s_Entry.engineIds)
+			s_Entry.engineIds = self:ApplyDabs(TerrainEdits.DecodeDabs(s_Stroke.dabs), s_Stroke.layer) or {}
 		end
 	end
 end
@@ -557,7 +566,17 @@ function TerrainEdits.ReadStroke(p_Stroke, p_Id)
 	return s_Stroke, s_Dabs
 end
 
----Apply a stroke to this realm. Idempotent: a stroke that is already applied succeeds unchanged.
+---The place of a stroke in the layer, or nil.
+function TerrainEdits:IndexOf(p_Id)
+	for i, l_Stroke in ipairs(self.m_Order) do
+		if l_Stroke.id == p_Id then
+			return i
+		end
+	end
+end
+
+---Apply a stroke to this realm. It becomes the last one, or goes in front of the stroke p_Stroke.before when that is
+---still in the layer. Idempotent: a stroke that is already applied succeeds unchanged.
 ---On the client, a brush's preview of the same stroke is swapped for the real thing in the same
 ---frame, so the terrain does not flicker.
 ---@return boolean ok, string|nil error
@@ -573,9 +592,11 @@ function TerrainEdits:ApplyStroke(p_Stroke, p_Id)
 		return true
 	end
 
+	local s_Index = self:IndexOf(p_Stroke.before) or #self.m_Order + 1
+
 	if not TerrainEdits.IsLiveOp(s_Stroke.op) then
 		self.m_Applied[s_Stroke.id] = { stroke = s_Stroke, engineIds = {} }
-		table.insert(self.m_Order, s_Stroke)
+		table.insert(self.m_Order, s_Index, s_Stroke)
 		return true
 	end
 
@@ -596,7 +617,8 @@ function TerrainEdits:ApplyStroke(p_Stroke, p_Id)
 	self:DropPreview(s_Stroke.id)
 
 	self.m_Applied[s_Stroke.id] = { stroke = s_Stroke, engineIds = s_Ids }
-	table.insert(self.m_Order, s_Stroke)
+	table.insert(self.m_Order, s_Index, s_Stroke)
+	self:ApplyAgainFrom(s_Index + 1)
 
 	return true
 end
@@ -620,14 +642,8 @@ function TerrainEdits:RevertStroke(p_Id)
 	end
 
 	local s_Missing = self:RevertIds(s_Entry.engineIds)
+	table.remove(self.m_Order, self:IndexOf(s_Id))
 	self.m_Applied[s_Id] = nil
-
-	for i, l_Stroke in ipairs(self.m_Order) do
-		if l_Stroke.id == s_Id then
-			table.remove(self.m_Order, i)
-			break
-		end
-	end
 
 	if s_Missing > 0 then
 		m_Logger:Warning("RevertStroke " .. s_Id .. ": " .. s_Missing .. " engine edit(s) were already gone")

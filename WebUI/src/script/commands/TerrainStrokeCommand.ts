@@ -15,7 +15,7 @@ export interface ITerrainStroke {
 	source?: string;
 }
 
-const OP_NAMES: { [op: string]: string } = {
+export const OP_NAMES: { [op: string]: string } = {
 	raise: 'Raise',
 	lower: 'Lower',
 	flatten: 'Flatten',
@@ -40,7 +40,8 @@ export class TerrainStrokeCommand extends Command {
 		}
 	}
 
-	private send(type: string) {
+	/** @param before id of the stroke that comes after this one in the layer. Without it the stroke becomes the last. */
+	protected send(type: string, before?: string) {
 		const data: any = {
 			guid: this.stroke.id,
 			terrainStroke: {
@@ -48,7 +49,8 @@ export class TerrainStrokeCommand extends Command {
 				dabs: this.stroke.dabs,
 				layer: this.stroke.layer,
 				material: this.stroke.material,
-				source: this.stroke.source
+				source: this.stroke.source,
+				before
 			}
 		};
 		window.vext.SendCommand(new VextCommand(type, data));
@@ -60,5 +62,22 @@ export class TerrainStrokeCommand extends Command {
 
 	public undo() {
 		this.send('RevertTerrainStrokeCommand');
+	}
+}
+
+/** Takes one stroke out of the layer. Undo puts it back in its place. */
+export class DeleteTerrainStrokeCommand extends TerrainStrokeCommand {
+	constructor(stroke: ITerrainStroke, private before?: string) {
+		super(stroke);
+		this.type = 'DeleteTerrainStrokeCommand';
+		this.name = 'Delete ' + this.name;
+	}
+
+	public execute() {
+		this.send('RevertTerrainStrokeCommand');
+	}
+
+	public undo() {
+		this.send('ApplyTerrainStrokeCommand', this.before);
 	}
 }

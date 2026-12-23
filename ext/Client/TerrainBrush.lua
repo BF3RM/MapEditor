@@ -35,7 +35,6 @@ local RING_SEGMENTS = 72
 local PLUMB_COUNT = 12
 local PLUMB_REFRESH = 0.15 -- seconds between plumb-line height samples
 local OUTLINE_REFRESH = 0.15 -- seconds between the outlines of the stroke that is being painted
-local OUTLINE_COVERAGE = 1 / 3 -- the asphalt of a built map begins to show there
 local OUTLINE_PART = 32 -- metres of ground whose lines are drawn together
 
 local m_Colors = {
@@ -116,11 +115,12 @@ function TerrainBrush:ResetVars()
 	self.m_PlumbCenter = nil
 	self.m_DrawnFrames = 0
 	self.m_StrokesSent = 0
-	-- The outlines of the project's paint strokes by id (Outline), and the strokes that they were made from.
+	-- The outlines of the project's paint strokes by id, and the strokes that they were made from.
 	self.m_Outlines = {}
 	self.m_OutlinedCount = 0
 	self.m_OutlinedHeights = 0
 	self.m_LastOutlined = nil
+	self.m_SelectedOutline = nil
 	self.m_StrokeOutline = nil
 	self.m_StrokeOutlineAge = 0
 end
@@ -140,9 +140,10 @@ local function ReadIndex(p_Value)
 	return s_Index ~= nil and s_Index >= 0 and s_Index or nil
 end
 
----MapEditor:TerrainBrush { active, op, radius, strength, target, layer, material, layerColors } -- target: flatten
+---MapEditor:TerrainBrush { active, op, radius, strength, target, layer, material, layerColors, stroke } -- target: flatten
 ---elevation in metres or null (the ground under the first press); layer / material: native indices for
----the paint / material ops; layerColors: { r, g, b } from 0 to 255 for each layer, which repeat.
+---the paint / material ops; layerColors: { r, g, b } from 0 to 255 for each layer, which repeat; stroke: the id of
+---the stroke that is selected in the panel, or null.
 function TerrainBrush:OnSettings(p_Json)
 	local s_Ok, s_Settings = pcall(function() return json.decode(p_Json) end)
 
@@ -173,6 +174,11 @@ function TerrainBrush:OnSettings(p_Json)
 	self.m_Settings.layer = ReadIndex(s_Settings.layer)
 	self.m_Settings.material = ReadIndex(s_Settings.material)
 	self.m_Settings.layerColors = s_Settings.layerColors
+
+	if s_Settings.stroke ~= self.m_Settings.stroke then
+		self.m_Settings.stroke = s_Settings.stroke
+		self.m_SelectedOutline = nil
+	end
 
 	if s_WasActive and not self.m_Active then
 		self:EndStroke()
@@ -524,19 +530,20 @@ local function Ring(p_Center, p_Y, p_R, p_Color, p_Segments)
 	end
 end
 
----Where a stroke covers the ground, as Rime paints it: [z][x] = 0 to 1, in steps of p_Step metres.
-local function Coverage(p_Dabs, p_Step)
+---How far each point of the ground is inside a stroke: [z][x] = distance to its border, in steps of p_Step metres.
+---Points outside have a negative distance, -p_Step at most, or none.
+local function DistanceInside(p_Dabs, p_Step)
 	local s_Rows = {}
 
 	for _, l_Dab in ipairs(p_Dabs) do
-		local s_X, s_Z, s_R, s_Amount = l_Dab[1], l_Dab[2], l_Dab[3], math.abs(l_Dab[4])
+		local s_X, s_Z, s_R = l_Dab[1], l_Dab[2], l_Dab[3]
 
-		for z = math.ceil((s_Z - s_R) / p_Step), math.floor((s_Z + s_R) / p_Step) do
+		for z = math.ceil((s_Z - s_R) / p_Step) - 1, math.floor((s_Z + s_R) / p_Step) + 1 do
 			s_Rows[z] = s_Rows[z] or {}
 
-			for x = math.ceil((s_X - s_R) / p_Step), math.floor((s_X + s_R) / p_Step) do
-				local t = math.min(1, math.sqrt((x * p_Step - s_X) ^ 2 + (z * p_Step - s_Z) ^ 2) / s_R)
-				s_Rows[z][x] = math.min(1, (s_Rows[z][x] or 0) + s_Amount * (1 - t * t * (3 - 2 * t)))
+			for x = math.ceil((s_X - s_R) / p_Step) - 1, math.floor((s_X + s_R) / p_Step) + 1 do
+				local s_Distance = math.sqrt((x * p_Step - s_X) ^ 2 + (z * p_Step - s_Z) ^ 2)
+				s_Rows[z][x] = math.max(s_Rows[z][x] or -p_Step, s_R - s_Distance)
 			end
 		end
 	end
@@ -544,32 +551,25 @@ local function Coverage(p_Dabs, p_Step)
 	return s_Rows
 end
 
----The border of the ground that a paint stroke covers.
+---The border of the ground that a stroke covers.
 ---@return table[] parts { vertices, center, radius } for each square of OUTLINE_PART metres. A line goes from every
 ---odd vertex to the next.
-function TerrainBrush:Outline(p_Stroke, p_Dabs)
-	local s_Rgb = self.m_Settings.layerColors[p_Stroke.layer % #self.m_Settings.layerColors + 1]
-	local s_Color = Vec4(s_Rgb[1] / 255, s_Rgb[2] / 255, s_Rgb[3] / 255, 1)
-
-	if p_Dabs[1][4] < 0 then
-		s_Color = Scaled(s_Color, 0.4)
-	end
-
+local function Outline(p_Dabs, p_Color)
 	local s_Step = p_Dabs[1][3] / 6
-	local s_Rows = Coverage(p_Dabs, s_Step)
+	local s_Rows = DistanceInside(p_Dabs, s_Step)
 	local s_Parts = {}
 
 	local function AddCrossing(p_Line, p_X1, p_Z1, p_X2, p_Z2)
-		local s_From = s_Rows[p_Z1] and s_Rows[p_Z1][p_X1] or 0
-		local s_To = s_Rows[p_Z2] and s_Rows[p_Z2][p_X2] or 0
+		local s_From = s_Rows[p_Z1] and s_Rows[p_Z1][p_X1] or -s_Step
+		local s_To = s_Rows[p_Z2] and s_Rows[p_Z2][p_X2] or -s_Step
 
-		if (s_From < OUTLINE_COVERAGE) ~= (s_To < OUTLINE_COVERAGE) then
-			local s_Along = (OUTLINE_COVERAGE - s_From) / (s_To - s_From)
+		if (s_From < 0) ~= (s_To < 0) then
+			local s_Along = s_From / (s_From - s_To)
 			local x, z = (p_X1 + (p_X2 - p_X1) * s_Along) * s_Step, (p_Z1 + (p_Z2 - p_Z1) * s_Along) * s_Step
 			local s_Height = TerrainEdits.SampleHeight(x, z)
 
 			if s_Height ~= nil then
-				table.insert(p_Line, DebugVertex(Vec3(x, s_Height + 0.1, z), s_Color))
+				table.insert(p_Line, DebugVertex(Vec3(x, s_Height + 0.1, z), p_Color))
 			end
 		end
 	end
@@ -618,6 +618,14 @@ function TerrainBrush:Outline(p_Stroke, p_Dabs)
 	return s_Outline
 end
 
+---The outline of a paint stroke in the color of its layer, darker when it erases.
+function TerrainBrush:PaintOutline(p_Stroke, p_Dabs)
+	local s_Rgb = self.m_Settings.layerColors[p_Stroke.layer % #self.m_Settings.layerColors + 1]
+	local s_Color = Vec4(s_Rgb[1] / 255, s_Rgb[2] / 255, s_Rgb[3] / 255, 1)
+
+	return Outline(p_Dabs, p_Dabs[1][4] < 0 and Scaled(s_Color, 0.4) or s_Color)
+end
+
 ---Makes the outlines of new strokes. A height stroke can move the ground under all of them.
 function TerrainBrush:UpdateOutlines()
 	local s_Strokes = TerrainEdits.m_Order
@@ -640,12 +648,24 @@ function TerrainBrush:UpdateOutlines()
 	self.m_OutlinedCount = #s_Strokes
 	self.m_OutlinedHeights = s_Heights
 	self.m_LastOutlined = s_Last
+	self.m_SelectedOutline = nil
 	self.m_Outlines = {}
 
 	for _, l_Stroke in ipairs(s_Paint) do
 		self.m_Outlines[l_Stroke.id] = s_Known[l_Stroke.id]
-			or self:Outline(l_Stroke, TerrainEdits.DecodeDabs(l_Stroke.dabs))
+			or self:PaintOutline(l_Stroke, TerrainEdits.DecodeDabs(l_Stroke.dabs))
 	end
+end
+
+---The outline of the stroke that is selected in the panel. A heightmap has none.
+function TerrainBrush:SelectedOutline()
+	local s_Entry = TerrainEdits.m_Applied[self.m_Settings.stroke]
+
+	if self.m_SelectedOutline == nil and s_Entry ~= nil and s_Entry.stroke.op ~= 'heightmap' then
+		self.m_SelectedOutline = Outline(TerrainEdits.DecodeDabs(s_Entry.stroke.dabs), m_White)
+	end
+
+	return self.m_SelectedOutline or {}
 end
 
 function TerrainBrush:UpdateStrokeOutline(p_Delta)
@@ -657,7 +677,7 @@ function TerrainBrush:UpdateStrokeOutline(p_Delta)
 	self.m_StrokeOutlineAge = self.m_StrokeOutlineAge + p_Delta
 
 	if self.m_StrokeOutline == nil or self.m_StrokeOutlineAge >= OUTLINE_REFRESH then
-		self.m_StrokeOutline = self:Outline(self.m_Stroke, self.m_Stroke.dabs)
+		self.m_StrokeOutline = self:PaintOutline(self.m_Stroke, self.m_Stroke.dabs)
 		self.m_StrokeOutlineAge = 0
 	end
 end
@@ -685,6 +705,8 @@ function TerrainBrush:OnDraw()
 	for _, l_Outline in pairs(self.m_Outlines) do
 		DrawOutline(l_Outline)
 	end
+
+	DrawOutline(self:SelectedOutline())
 
 	if self.m_StrokeOutline ~= nil then
 		DrawOutline(self.m_StrokeOutline)

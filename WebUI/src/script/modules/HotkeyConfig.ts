@@ -127,10 +127,12 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		false,
 		() => {
-			editor.DeleteSelected();
+			if (!editor.terrainBrush.deleteSelectedStroke()) {
+				editor.DeleteSelected();
+			}
 		},
 		HOTKEY_TYPE.Down,
-		'Delete selected entity.'
+		'Delete selected entity or terrain stroke.'
 	),
 	new Hotkey(
 		KEYCODE.F5,

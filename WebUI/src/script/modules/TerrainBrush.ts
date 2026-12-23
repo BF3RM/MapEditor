@@ -21,7 +21,11 @@
 import * as THREE from 'three';
 import { signals } from '@/script/modules/Signals';
 import { Terrain } from '@/script/modules/Terrain';
-import { TerrainStrokeCommand, ITerrainStroke } from '@/script/commands/TerrainStrokeCommand';
+import {
+	DeleteTerrainStrokeCommand,
+	TerrainStrokeCommand,
+	ITerrainStroke
+} from '@/script/commands/TerrainStrokeCommand';
 import { GIZMO_MODE } from '@/script/types/Enums';
 import { Guid } from '@/script/types/Guid';
 import { desktopWindows } from '@/script/modules/DesktopWindows';
@@ -149,8 +153,10 @@ export class TerrainBrush {
 	public paintLayer: number | null = null;
 	/** Material grid index for op 'material'. */
 	public material: number | null = null;
-	/** Strokes applied in this session as the WebUI knows them (command echoes and layer syncs). */
+	/** The strokes of the layer in their order, as the WebUI knows them (command echoes and layer syncs). */
 	public strokes = new Map<string, ITerrainStroke>();
+	/** The stroke that is selected in the panel. */
+	public selectedStroke: string | null = null;
 	/** Last report from the client Lua (tests / support): window.__terrainReport too. */
 	public lastReport: any = null;
 	/**
@@ -196,6 +202,7 @@ export class TerrainBrush {
 			this.setActive(this.active);
 			signals.terrainBrushChanged.emit({ testing: this.testing });
 		});
+		signals.selectedGameObject.connect(() => this.selectStroke(null));
 	}
 
 	private get standalone(): boolean {
@@ -219,6 +226,7 @@ export class TerrainBrush {
 		} else {
 			this.endPaint();
 			this.hit = null;
+			this.selectedStroke = null;
 			this.updateVisual();
 		}
 		this.pushSettings();
@@ -257,6 +265,24 @@ export class TerrainBrush {
 	public setMaterial(material: number | null) {
 		this.material = material;
 		this.pushSettings();
+	}
+
+	public selectStroke(id: string | null) {
+		if (this.selectedStroke !== id) {
+			this.selectedStroke = id;
+			this.pushSettings();
+		}
+	}
+
+	/** Returns false when no stroke is selected. */
+	public deleteSelectedStroke(): boolean {
+		const ids = Array.from(this.strokes.keys());
+		const index = ids.indexOf(this.selectedStroke as string);
+		if (index === -1) {
+			return false;
+		}
+		editor.execute(new DeleteTerrainStrokeCommand(this.strokes.get(ids[index])!, ids[index + 1]));
+		return true;
 	}
 
 	public setStrength(strength: number) {
@@ -299,7 +325,8 @@ export class TerrainBrush {
 			target: this.target,
 			layer: this.paintLayer,
 			material: this.material,
-			layerColors: LAYER_COLORS
+			layerColors: LAYER_COLORS,
+			stroke: this.selectedStroke
 		};
 		try {
 			window.localStorage.setItem(
@@ -392,6 +419,7 @@ export class TerrainBrush {
 			return true;
 		}
 		this.painting = true;
+		this.selectStroke(null);
 		this.invert = e.shiftKey;
 		// Make sure the brush ray is current before the first paint frame.
 		this.lastRaySent = 0;
@@ -456,13 +484,20 @@ export class TerrainBrush {
 			material: source.material,
 			source: source.source
 		};
-		this.strokes.set(id, stroke);
+		this.insertStroke(stroke, source.before);
 		if (this.standalone && Terrain.current && isHeightOp(stroke.op)) {
 			Terrain.current.removeEdit('preview:' + id);
 			Terrain.current.setEdit(id, decodeDabs(stroke.dabs));
 			editor.threeManager.setPendingRender();
 		}
 		signals.terrainLayerChanged.emit(this.strokes.size);
+	}
+
+	private insertStroke(stroke: ITerrainStroke, before?: string) {
+		const strokes = Array.from(this.strokes.values());
+		const index = strokes.findIndex(({ id }) => id === before);
+		strokes.splice(index === -1 ? strokes.length : index, 0, stroke);
+		this.strokes = new Map(strokes.map((s): [string, ITerrainStroke] => [s.id, s]));
 	}
 
 	public onStrokeReverted(raw: any) {
@@ -472,6 +507,9 @@ export class TerrainBrush {
 		}
 		const id = String(data.guid).toUpperCase();
 		this.strokes.delete(id);
+		if (this.selectedStroke === id) {
+			this.selectStroke(null);
+		}
 		if (this.standalone && Terrain.current) {
 			Terrain.current.removeEdit('preview:' + id);
 			Terrain.current.removeEdit(id);

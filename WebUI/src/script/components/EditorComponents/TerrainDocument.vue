@@ -233,6 +233,23 @@
 			<div v-if="busy" class="hint">Working...</div>
 			<div v-if="requestError" class="error">{{ requestError }}</div>
 			<div v-if="imported" class="hint">{{ imported }}</div>
+
+			<div class="section-title">Strokes</div>
+			<div v-if="!strokes.length" class="hint">No strokes yet.</div>
+			<div
+				v-for="stroke in strokes"
+				:key="stroke.id"
+				class="row"
+				:class="{ active: selectedStroke === stroke.id }"
+				@click="selectStroke(stroke.id)"
+			>
+				<span class="row-name">{{ strokeName(stroke) }}</span>
+				<span class="row-detail">{{ strokeSize(stroke) }}</span>
+				<div v-if="selectedStroke === stroke.id" class="action small" @click.stop="deleteStroke">Delete</div>
+			</div>
+			<div v-if="strokes.length < strokeCount" class="field">
+				<div class="action" @click="showMoreStrokes">Show more</div>
+			</div>
 		</div>
 	</div>
 </template>
@@ -248,7 +265,7 @@ import {
 	ITerrainReply,
 	layerColor
 } from '@/script/modules/TerrainBrush';
-import { TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
+import { ITerrainStroke, OP_NAMES, TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
 import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import Slider from '@/script/components/widgets/Slider.vue';
@@ -258,6 +275,8 @@ const RANGES = {
 	radius: { min: TERRAIN_LIMITS.minRadius, max: 100 },
 	strength: { min: 0.1, max: 20 }
 };
+
+const STROKES_SHOWN = 50;
 
 type Field = 'radius' | 'strength' | 'coverage';
 
@@ -283,6 +302,10 @@ export default class TerrainDocument extends Vue {
 	material: number | null = null;
 	painting = false;
 	strokeCount = 0;
+	/** The newest strokes first. */
+	strokes: ITerrainStroke[] = [];
+	strokesShown = STROKES_SHOWN;
+	selectedStroke: string | null = null;
 	clientLive: boolean | null = null;
 	serverLive: boolean | null = null;
 	clientFrozen = false;
@@ -315,6 +338,7 @@ export default class TerrainDocument extends Vue {
 
 	mounted() {
 		this.sync();
+		this.onStrokes();
 		signals.terrainBrushChanged.connect(this.boundChanged);
 		signals.terrainLayerChanged.connect(this.boundStrokes);
 		signals.levelLoaded.connect(this.boundLevel);
@@ -469,8 +493,37 @@ export default class TerrainDocument extends Vue {
 		window.vext.SendMessage(new RequestBootProjectMessage(projectId));
 	}
 
-	private onStrokes(count: number) {
-		this.strokeCount = count;
+	private onStrokes() {
+		const strokes = Array.from(window.editor.terrainBrush.strokes.values());
+		this.strokeCount = strokes.length;
+		this.strokes = strokes.slice(-this.strokesShown).reverse();
+	}
+
+	showMoreStrokes() {
+		this.strokesShown += STROKES_SHOWN;
+		this.onStrokes();
+	}
+
+	strokeName(stroke: ITerrainStroke): string {
+		const name = OP_NAMES[stroke.op] || stroke.op;
+		if (stroke.op === 'paint') {
+			const layer = this.layers.find(({ index }) => index === stroke.layer);
+			return name + ': ' + ((layer && layer.name) || 'Layer ' + stroke.layer);
+		}
+		return stroke.op === 'material' ? name + ': ' + this.materialName(stroke.material as number) : name;
+	}
+
+	strokeSize(stroke: ITerrainStroke): string {
+		if (!stroke.dabs) return '';
+		return Number(stroke.dabs.split(',', 3)[2]).toFixed(1) + ' m';
+	}
+
+	selectStroke(id: string) {
+		window.editor.terrainBrush.selectStroke(id);
+	}
+
+	deleteStroke() {
+		window.editor.terrainBrush.deleteSelectedStroke();
 	}
 
 	private sync() {
@@ -485,7 +538,7 @@ export default class TerrainDocument extends Vue {
 		this.material = brush.material;
 		this.painting = brush.isPainting;
 		this.testing = brush.testing;
-		this.strokeCount = brush.strokes.size;
+		this.selectedStroke = brush.selectedStroke;
 		const status = brush.status;
 		this.clientLive = status.clientLive;
 		this.serverLive = status.serverLive;
