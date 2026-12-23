@@ -8,6 +8,7 @@ type Place = 'level' | 'document' | 'beside' | 'left' | 'bottom' | 'side';
 export const panels = {
 	level: { title: 'Level', place: 'level', menu: true },
 	terrain: { title: 'Terrain', place: 'beside', menu: true },
+	light: { title: 'Light', place: 'beside', menu: true },
 	outliner: { title: 'Outliner', place: 'left', menu: true },
 	details: { title: 'Details', place: 'side', menu: true },
 	browser: { title: 'Content Browser', place: 'bottom', menu: true },

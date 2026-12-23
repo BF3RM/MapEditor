@@ -28,6 +28,7 @@ require "LiveInspection"
 require "ShaderEditClient"
 require "BuildTestClient"
 require "MapProjectClient"
+require "Lights"
 
 Events:Subscribe('MapEditor:BuildProject', function(p_Name)
 	NetEvents:SendLocal('ProjectManager:Build', json.decode(p_Name))

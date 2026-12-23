@@ -15,6 +15,16 @@ You fill the map with the usual tools: objects, prefabs, terrain, light and mode
 | Width, length | Whole metres, from `MinSize` to `MaxSize` of `Maps.EditorMap` (`ext/Shared/GameData/Maps.lua`). The centre of the map is at 0, 0, so objects and terrain strokes stay in place when the size changes. |
 | Game modes | At least one of `Maps.EditorMap.GameModes`. With more than one, **Edit in** chooses the mode that loads. |
 
+## Light
+
+The **Light** panel sets the direction, the height, the strength and the colour of the sun and the strength of the sky light. Every change shows at once, can be undone, and is in the save and in the build. Values are records on the map's own visual environment (`VE_EditorMap`), so they can also be edited in the EBX window. **Reset the light** gives back the light that the map was made with.
+
+The panel also changes the sun of a stock map. A stock map can have several lights, and the game shows one of them for each area. The panel opens with the light that you see, and its menu chooses another. The sky light of a stock map comes from Enlighten, so the panel does not show it there.
+
+The sky light is all the light in the shade. A stock map calculates that light for each place with Enlighten, but a new map has one colour from above and one from below for the whole map. So the inside of a closed building is as bright as the shade outside, and a coloured wall does not colour the ground beside it.
+
+A map that was made before the sky light existed has black shade until its **Sky light** strength changes in the panel.
+
 ## Objects of the game modes
 
 The outliner shows the objects of the loaded mode under **Vanilla**, in the folder of the mode: `base_us`, `flag_A`, `flag_A_spawn_1`, `stage_1_station_A` and so on. Move, turn, copy and delete them with the normal tools. Undo works as usual. The start positions of Team Deathmatch are in one row for each zone. The tick of that row selects all of them. Players see the change after **Save and Reload**, because the game reads these objects only when a level loads.

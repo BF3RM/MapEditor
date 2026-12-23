@@ -265,7 +265,15 @@ end
 --- Queue a re-instantiation for an edited object, restarting the debounce timer if one is already
 --- pending. Fired from OnReinstantiatePump once the edits settle.
 function GameObjectManager:RequestReinstantiate(p_Guid, p_CloneDC)
-	self.m_PendingReinstantiate[tostring(p_Guid)] = { dc = p_CloneDC, timer = REINSTANTIATE_DEBOUNCE }
+	local s_Pending = self.m_PendingReinstantiate[tostring(p_Guid)]
+	local s_Timer = REINSTANTIATE_DEBOUNCE
+
+	-- A light is cheap to build, so it follows a slider while the author drags it.
+	if s_Pending ~= nil and p_CloneDC:Is('VisualEnvironmentBlueprint') then
+		s_Timer = s_Pending.timer
+	end
+
+	self.m_PendingReinstantiate[tostring(p_Guid)] = { dc = p_CloneDC, timer = s_Timer }
 end
 
 --- Fire re-instantiations whose debounce window elapsed.
@@ -1477,9 +1485,6 @@ function GameObjectManager:RegisterInstanceClone(p_Guid, p_CloneDC, p_Copies, p_
 		originalRef = p_OriginalRefTable,
 		vanillaRef = p_VanillaRef or (s_Existing ~= nil and s_Existing.vanillaRef or nil),
 	}
-
-	-- A rebuild queued from the previous clone would bring it back.
-	self.m_PendingReinstantiate[tostring(p_Guid)] = nil
 end
 
 -- Forget an object's clone CONTAINER but keep the entry's identity (originalRef, vanillaRef), so the
