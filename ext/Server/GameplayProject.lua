@@ -186,4 +186,10 @@ MapProjectRecords = ProjectRecords('map', 'map', 'map',
 	function() return MapProject:ExportForProject() end,
 	function(p_Records) return MapProject:Restore(p_Records) end)
 
+---Objects of the game that the level does not have and the project places (ProjectObjects). Their files load with the level
+---(StagedBundles:Restore).
+ProjectObjectsRecords = ProjectRecords('objects', 'projectObjects', 'object',
+	function() return ProjectObjects:ExportForProject() end,
+	function(p_Records) return ProjectObjects:RestoreFromProject(p_Records) end)
+
 return GameplayProject

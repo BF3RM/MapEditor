@@ -10,7 +10,7 @@ local AuthoringProject = require "AuthoringProject"
 
 -- Record rows of editor modules in project_edits, saved, exported and imported the same way (GameplayProject.lua).
 local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRecordsProject, VehiclePartsProject, WeaponModelsProject,
-	WeaponMotionsProject, MapProjectRecords }
+	WeaponMotionsProject, MapProjectRecords, ProjectObjectsRecords }
 
 -- 0.1.3: object order is now guaranteed by unique, strictly-increasing creation timestamps.
 -- Saves written before this can contain COLLIDING timestamps (bulk spawns landed in the same
@@ -138,6 +138,7 @@ function ProjectManager:OnLoadResources()
 		VehiclePartsProject:Restore(s_Project)
 		StagedBundles:Restore(s_Project)
 		MapProjectRecords:Restore(s_Project)
+		ProjectObjectsRecords:Restore(s_Project)
 		self.m_BootLoading = nil
 	end
 end
@@ -876,7 +877,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 		return false
 	end
 
-	if MapProject:MakeMissing(p_Player, p_ProjectId, s_Project) then
+	if MapProject:MakeMissing(p_Player, p_ProjectId, s_Project) or ProjectObjects:MakeMissing(p_Player, p_ProjectId, s_Project) then
 		return true
 	end
 
@@ -922,6 +923,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 	VehiclePartsProject:Restore(s_Project)
 	StagedBundles:Restore(s_Project)
 	MapProjectRecords:Restore(s_Project)
+	ProjectObjectsRecords:Restore(s_Project)
 	MapProject:UseChanges(s_Project.data)
 
 	-- Terrain edits too: VU only carries terrain edits that exist when a level goes down into the

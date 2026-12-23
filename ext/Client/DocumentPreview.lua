@@ -20,6 +20,12 @@ local SIDE_MARGIN = 1.15
 local LIGHT = 30
 local LEVEL_LIGHT = 56
 
+-- The types of objects that draw a mesh, besides StaticModelEntityData.
+local MESH_TYPES = {
+	'BreakableModelEntityData', 'DynamicModelEntityData', 'BangerEntityData', 'DebrisClusterData', 'MeshProxyEntityData',
+	'VegetationBaseEntityData', 'VehicleEntityData'
+}
+
 local previews = {}
 local byId = {}
 local frames = 0
@@ -67,13 +73,25 @@ local function collectObject(gameObject, models, seen)
 	end
 end
 
+-- The mesh of an object as StaticModelEntityData has it, or nil when the object draws none.
+local function meshData(object)
+	if object:Is('StaticModelEntityData') then return StaticModelEntityData(object) end
+	for _, name in ipairs(MESH_TYPES) do
+		if object:Is(name) then
+			local data = _G[name](object)
+			local posed = name == 'MeshProxyEntityData' or name == 'VegetationBaseEntityData'
+			local poses = posed and data.basePoseTransforms or {}
+			return {mesh = data.mesh, boneCount = math.max(1, #poses), basePoseTransforms = poses}
+		end
+	end
+end
+
 local function collectBlueprint(blueprint, transform, variation, models, depth)
 	if depth > MAX_BLUEPRINT_DEPTH then return end
 	if blueprint:Is('ObjectBlueprint') then
 		local object = ObjectBlueprint(blueprint).object
-		if object and object:Is('StaticModelEntityData') then
-			models[#models + 1] = {data = StaticModelEntityData(object), transform = transform, variation = variation}
-		end
+		local data = object and meshData(object)
+		if data then models[#models + 1] = {data = data, transform = transform, variation = variation} end
 	elseif blueprint:Is('PrefabBlueprint') then
 		for _, object in pairs(PrefabBlueprint(blueprint).objects) do
 			if object:Is('ReferenceObjectData') then
@@ -418,11 +436,11 @@ Events:Subscribe('MapEditor:DocumentPreview', function(message)
 		return
 	end
 
-	local guids = request.guids or {}
-	local key = table.concat(guids, ',')
+	local source = request.blueprint or {guids = request.guids or {}}
+	local key = source.guids and table.concat(source.guids, ',') or source.instance .. ',' .. source.variation
 	if not preview then
 		local status
-		preview, status = DocumentPreview.Open({guids = guids})
+		preview, status = DocumentPreview.Open(source)
 		if not preview then
 			reply(id, 0, status)
 			return
@@ -431,7 +449,7 @@ Events:Subscribe('MapEditor:DocumentPreview', function(message)
 		byId[id] = preview
 	elseif preview.key ~= key then
 		preview.key = key
-		preview:SetSource({guids = guids})
+		preview:SetSource(source)
 	end
 	reply(id, preview:Update(request))
 end)

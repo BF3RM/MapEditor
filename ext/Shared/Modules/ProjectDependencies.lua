@@ -94,7 +94,6 @@ function ProjectDependencies:__init()
 		NetEvents:Subscribe('ProjectDependencies:Result', self, self.OnResult)
 	else
 		NetEvents:Subscribe('ProjectDependencies:Request', self, self.OnRequest)
-		NetEvents:Subscribe('ProjectDependencies:Add', self, self.OnAdd)
 		NetEvents:Subscribe('ProjectDependencies:Remove', self, self.OnRemove)
 	end
 end
@@ -598,7 +597,8 @@ function ProjectDependencies:Answer(p_Player, p_Op, p_Id, p_Reason)
 	NetEvents:SendToLocal('ProjectDependencies:Result', p_Player, { op = p_Op, id = p_Id, ok = p_Reason == nil, reason = p_Reason })
 end
 
-function ProjectDependencies:OnAdd(p_Player, p_Item)
+---The object that a player wants to place comes with the next level load, when it cannot load now (ProjectObjects).
+function ProjectDependencies:Add(p_Player, p_Item)
 	local s_Record = _ToRecord(p_Item)
 
 	if BuildTest:IsActive() then

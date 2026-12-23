@@ -30,7 +30,6 @@ function MessageActions:RegisterVars()
 	-- Editor prefabs (server-side PrefabManager). Payloads: name, guids[], transform, instanceId.
 	self.SavePrefabMessage = self.SavePrefab
 	self.ListPrefabsMessage = self.ListPrefabs
-	self.AddDependencyMessage = self.AddDependency
 	self.RemoveDependencyMessage = self.RemoveDependency
 	self.ListDependenciesMessage = self.ListDependencies
 	self.PlacePrefabMessage = self.PlacePrefab
@@ -126,11 +125,6 @@ end
 
 function MessageActions:SavePrefab(p_Message)
 	NetEvents:SendLocal('PrefabManager:Save', p_Message.name, p_Message.guids or {}, p_Message.moveFromUses == true)
-	return CARResponseType.Success
-end
-
-function MessageActions:AddDependency(p_Message)
-	NetEvents:SendLocal('ProjectDependencies:Add', p_Message.item)
 	return CARResponseType.Success
 end
 

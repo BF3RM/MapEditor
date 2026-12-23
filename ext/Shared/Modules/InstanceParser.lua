@@ -151,7 +151,8 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 
 		local s_Type = l_Instance.typeInfo
 		local s_TypeName = s_Type.name
-		if l_Instance:Is("Blueprint") then
+		-- The root of the bundle that Rime makes for an object (ProjectObjects) is nothing that an author can place.
+		if l_Instance:Is("Blueprint") and not p_Partition.name:match('^object_%x+$') then
 			local s_Instance = _G[s_TypeName](l_Instance)
 			local s_Guid = tostring(l_Instance.instanceGuid)
 			self.m_Blueprints[s_Guid] = {
@@ -283,10 +284,12 @@ function InstanceParser:FillVariations()
 		::continue::
 	end
 
+	self.m_MeshVariationDatabaseGuids = {}
+
 	for _, l_Blueprint in pairs(self.m_Blueprints) do
 		local s_MeshGuid = self.m_Meshes[l_Blueprint.name:lower() .. "_mesh"]
 
-		if s_MeshGuid == nil then
+		if s_MeshGuid == nil or l_Blueprint.variations[1] ~= nil then
 			--m_Logger:Write("Missing: " .. v.name .. "_mesh")
 		else
 			if self.m_Variations[s_MeshGuid] ~= nil then

@@ -12,23 +12,26 @@ import { Component, Prop } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import PreviewView from '@/script/components/EditorComponents/PreviewView.vue';
 import EnginePreview, { defaultCamera } from '@/script/components/EditorComponents/EnginePreview';
+import type { BlueprintSource } from '@/script/types/Blueprint';
 
-// Shows level objects in their own engine render target. Mount it only in native sessions.
+// Shows level objects, or a loaded blueprint, in their own engine render target. Mount it only in native sessions.
 @Component({ components: { SelectMenu, PreviewView } })
 export default class DocumentPreview extends EnginePreview {
 	@Prop({ default: () => [] }) guids!: string[];
+	@Prop({ default: null }) blueprint!: BlueprintSource | null;
 
 	get event() {
 		return 'DocumentPreview';
 	}
 
 	get active() {
-		return this.guids.length > 0 && this.width > 0 && this.height > 0;
+		return (this.guids.length > 0 || this.blueprint !== null) && this.width > 0 && this.height > 0;
 	}
 
 	get request() {
 		return {
 			guids: this.guids,
+			blueprint: this.blueprint || undefined,
 			width: this.width,
 			height: this.height,
 			...this.camera,

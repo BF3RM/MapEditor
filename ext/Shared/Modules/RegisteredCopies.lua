@@ -1,5 +1,6 @@
 ---@class RegisteredCopies
----New records that need network ids while a level runs, such as a new weapon or projectile (GameplayEdits:MakeCopies).
+---New records that need network ids while a level runs, such as a new weapon or projectile (GameplayEdits:MakeCopies), and
+---the registry of a staged bundle (ProjectObjects), as a record { op = 'registry', bundle }.
 ---
 ---A client that receives the id of a copy it has not registered loses its connection. So the server sends every copy
 ---of the level in one retained message, which also reaches a joining client before its level loads. Each client makes
@@ -32,6 +33,7 @@ function RegisteredCopies:__init()
 		self.m_IsAhead = false
 		NetEvents:Subscribe('RegisteredCopies:Set', self, self.OnSet)
 		Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
+		Events:Subscribe('StagedBundles:LoadedLate', self, self.OnBundlesLoaded)
 	else
 		-- Player id -> { count, error } once the client has loaded the level.
 		self.m_Confirmed = {}
@@ -42,10 +44,20 @@ function RegisteredCopies:__init()
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
 end
 
----@return boolean ok, string|nil why
+local function m_KeyOf(p_Record)
+	return p_Record.guid or p_Record.bundle or ''
+end
+
+---@return boolean ok, string|nil why nil when a bundle is not loaded yet
 local function m_Make(p_Records)
 	for _, l_Record in ipairs(p_Records) do
-		local s_Done, s_Why = EbxEdits.Apply(l_Record)
+		local s_Done, s_Why
+
+		if l_Record.op == 'registry' then
+			s_Done = StagedBundles.RegistryOf(l_Record.bundle) ~= nil
+		else
+			s_Done, s_Why = EbxEdits.Apply(l_Record)
+		end
 
 		if not s_Done then
 			return false, s_Why
@@ -59,6 +71,13 @@ function RegisteredCopies:Register(p_Records)
 	local s_Compartment = ResourceManager:AllocateDynamicCompartment('RegisteredCopies' .. (#self.m_Compartments + 1),
 		ResourceCompartment.ResourceCompartment_Game, false)
 	table.insert(self.m_Compartments, s_Compartment)
+
+	for _, l_Record in ipairs(p_Records) do
+		if l_Record.op == 'registry' then
+			ResourceManager:AddRegistry(StagedBundles.RegistryOf(l_Record.bundle), s_Compartment)
+		end
+	end
+
 	EbxEdits.Register(p_Records, s_Compartment)
 end
 
@@ -94,7 +113,7 @@ function RegisteredCopies:Add(p_Lists)
 
 	for _, l_Entry in ipairs(self.m_Entries) do
 		for _, l_Record in ipairs(l_Entry) do
-			s_Made[l_Record.guid or ''] = true
+			s_Made[m_KeyOf(l_Record)] = true
 		end
 	end
 
@@ -102,7 +121,7 @@ function RegisteredCopies:Add(p_Lists)
 	local s_Failed = {}
 
 	for i, l_List in ipairs(p_Lists) do
-		if not s_Made[l_List[1].guid] then
+		if not s_Made[m_KeyOf(l_List[1])] then
 			local s_Ok, s_Why = false, 'This level has no room for more new records. Save the project and load the level again.'
 
 			if #self.m_Entries < MAX_ENTRIES then
@@ -180,13 +199,18 @@ function RegisteredCopies:OnLevelLoaded()
 	self:Update()
 end
 
-function RegisteredCopies:Update()
-	local s_Error = nil
+function RegisteredCopies:OnBundlesLoaded()
+	if self.m_Active then
+		self:Update()
+	end
+end
 
-	while s_Error == nil and #self.m_Compartments < #self.m_Entries do
+function RegisteredCopies:Update()
+	local s_Ok, s_Error = true, nil
+
+	while s_Ok and #self.m_Compartments < #self.m_Entries do
 		local s_Records = self.m_Entries[#self.m_Compartments + 1]
-		local s_Ok, s_Why = m_Make(s_Records)
-		s_Error = s_Why
+		s_Ok, s_Error = m_Make(s_Records)
 
 		if s_Ok then
 			self:Register(s_Records)

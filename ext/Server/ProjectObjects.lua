@@ -1,0 +1,356 @@
+---@class ProjectObjects
+---Objects of the game that the level does not have. Rime copies an object with all that it needs into a bundle of its own
+---(build_object), and every player loads it (StagedBundles) while the level runs.
+---
+---A bundle stays until a project loads. The project keeps the bundles whose objects it places.
+ProjectObjects = class 'ProjectObjects'
+
+---@type Logger
+local m_Logger = Logger("ProjectObjects", false)
+
+-- Bundles from this size take long enough to reach the players that the author is told.
+local LARGE_BYTES = 5 * 1024 * 1024
+
+function ProjectObjects:__init()
+	-- The objects of this level by the partition of their blueprint: { item, bundle, blueprints, waiting }. item is the
+	-- catalog item, bundle the files as { name, toc, sb }, blueprints the partitions that the bundle can place. waiting
+	-- lists what runs once every player has the bundle, and is nil after that.
+	self.m_Objects = {}
+	-- What runs once every player has registered the network ids of the objects.
+	self.m_Registering = {}
+	-- Objects that Rime could not make again since the level loaded (MakeMissing).
+	self.m_Unavailable = {}
+
+	StagedBundles:AddSource(function(p_Save)
+		local s_Bundles = {}
+
+		for _, l_Record in ipairs(p_Save[ProjectObjectsRecords.EXPORT_KEY] or {}) do
+			table.insert(s_Bundles, { name = l_Record.bundle.name, toc = l_Record.bundle.toc, sb = l_Record.bundle.sb,
+				label = l_Record.item.name })
+		end
+
+		return s_Bundles
+	end)
+
+	NetEvents:Subscribe('ProjectObjects:Get', self, self.OnGet)
+	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
+	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
+	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+end
+
+local function _Lower(p_Text)
+	return tostring(p_Text):lower()
+end
+
+local function _IsLoaded(p_Id)
+	return ResourceManager:FindDatabasePartition(Guid(p_Id:upper())) ~= nil
+end
+
+---The record of RegisteredCopies that gives the blueprints of an object their network ids, or nil when the level does not
+---have its bundle or no blueprint in it needs one.
+local function _RegistryRecord(p_Object)
+	local s_Registry = StagedBundles.RegistryOf(p_Object.bundle.name)
+
+	if s_Registry == nil or
+		#s_Registry.blueprintRegistry + #s_Registry.entityRegistry + #s_Registry.referenceObjectRegistry == 0 then
+		return nil
+	end
+
+	return { op = 'registry', bundle = p_Object.bundle.name }
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Objects for the running level
+
+---An author wants to see an object, or to place it. An object that needs its level's own files comes with the next load
+---of the level instead (ProjectDependencies).
+---@param p_Item table a catalog item
+---@param p_ForPlacing boolean
+function ProjectObjects:OnGet(p_Player, p_Request, p_Item, p_ForPlacing)
+	local function s_Reply(p_Error)
+		NetEvents:SendToLocal('ProjectObjects:Reply', p_Player, p_Request, p_Item.id, p_Error)
+	end
+
+	if BuildTest:IsActive() then
+		s_Reply(BuildTest.RUNNING_ERROR)
+		return
+	end
+
+	local function s_Finish(p_Error)
+		if p_Error ~= nil then
+			m_Logger:Warning(p_Item.name .. ': ' .. p_Error)
+
+			if p_ForPlacing then
+				ProjectDependencies:Add(p_Player, p_Item)
+			end
+		end
+
+		s_Reply(p_Error)
+	end
+
+	self:Load(p_Player, p_Item, function(p_Error)
+		if p_Error == nil and p_ForPlacing then
+			self:Register(_Lower(p_Item.id), s_Finish)
+		else
+			s_Finish(p_Error)
+		end
+	end)
+end
+
+---Has Rime make one bundle with all that these objects need.
+---@param p_Items table[] catalog items
+---@param p_Done fun(p_Error: string|nil, p_Bundle: table|nil, p_Report: table|nil) the bundle is { name, toc, sb }
+function ProjectObjects:Build(p_Name, p_Items, p_Done)
+	local s_Objects = {}
+
+	for _, l_Item in ipairs(p_Items) do
+		table.insert(s_Objects, { blueprint = l_Item.id, source = l_Item.source })
+	end
+
+	local s_Request = json.encode({ name = p_Name, objects = s_Objects })
+
+	local s_Ok, s_Error = CompilerJobs:Submit('build_object', s_Request, function(p_Result)
+		if p_Result.status ~= 200 then
+			p_Done(p_Result.message or 'The object could not be read from the game.')
+			return
+		end
+
+		p_Done(nil, { name = p_Name, toc = p_Result.outputs.toc, sb = p_Result.outputs.sb }, json.decode(p_Result.report))
+	end)
+
+	if not s_Ok then
+		p_Done(s_Error)
+	end
+end
+
+---Has Rime make the bundle of one object, and puts it into the object.
+---@param p_Done fun(p_Error: string|nil, p_Bytes: integer|nil)
+function ProjectObjects:BuildObject(p_Object, p_Done)
+	local s_Name = 'object_' .. _Lower(p_Object.item.id):gsub('-', '')
+
+	self:Build(s_Name, { p_Object.item }, function(p_Error, p_Bundle, p_Report)
+		if p_Error ~= nil then
+			p_Done(p_Error)
+			return
+		end
+
+		p_Object.bundle = p_Bundle
+		p_Object.blueprints = p_Report.blueprints
+		p_Done(nil, p_Report.bytes)
+	end)
+end
+
+---The object with this blueprint, or another one whose bundle has it.
+function ProjectObjects:Find(p_Id)
+	if self.m_Objects[p_Id] ~= nil then
+		return self.m_Objects[p_Id]
+	end
+
+	for _, l_Object in pairs(self.m_Objects) do
+		for _, l_Partition in ipairs(l_Object.blueprints or {}) do
+			if _Lower(l_Partition) == p_Id then
+				return l_Object
+			end
+		end
+	end
+
+	return nil
+end
+
+---Loads the bundle of an object into the running level, on the server and on every client.
+---@param p_Done fun(p_Error: string|nil) runs once every player has it
+function ProjectObjects:Load(p_Player, p_Item, p_Done)
+	local s_Id = _Lower(p_Item.id)
+	local s_Object = self:Find(s_Id)
+
+	if s_Object ~= nil and s_Object.waiting ~= nil then
+		table.insert(s_Object.waiting, p_Done)
+		return
+	elseif _IsLoaded(s_Id) then
+		p_Done(nil)
+		return
+	elseif self.m_Objects[s_Id] ~= nil then
+		p_Done('The level loaded without it.')
+		return
+	end
+
+	s_Object = { item = p_Item, waiting = { p_Done } }
+	self.m_Objects[s_Id] = s_Object
+
+	local function s_Finish(p_Error)
+		local s_Waiting = s_Object.waiting
+		s_Object.waiting = nil
+
+		if p_Error ~= nil then
+			self.m_Objects[s_Id] = nil
+		elseif _RegistryRecord(s_Object) == nil then
+			self:Offer(s_Object)
+		end
+
+		for _, l_Done in ipairs(s_Waiting) do
+			l_Done(p_Error)
+		end
+	end
+
+	self:BuildObject(s_Object, function(p_Error, p_Bytes)
+		if p_Error ~= nil then
+			s_Finish(p_Error)
+			return
+		end
+
+		if p_Bytes > LARGE_BYTES then
+			NetEvents:SendToLocal('ProjectObjects:Large', p_Player, s_Id, p_Bytes)
+		end
+
+		local s_Bundle = s_Object.bundle
+		local s_Added, s_Refused = StagedBundles:Add(s_Bundle.name, s_Bundle.toc, s_Bundle.sb, s_Finish)
+
+		if not s_Added then
+			s_Finish(s_Refused)
+		end
+	end)
+end
+
+---Tells every client that it can place the blueprints of an object.
+function ProjectObjects:Offer(p_Object)
+	NetEvents:BroadcastLocal('ProjectObjects:Offer', p_Object.blueprints)
+end
+
+---Gives the blueprints of a loaded object their network ids. The level has ids for few such objects (RegisteredCopies), so
+---only an object that is placed gets them.
+function ProjectObjects:Register(p_Id, p_Done)
+	local s_Object = self:Find(p_Id)
+	local s_Record = s_Object and _RegistryRecord(s_Object)
+
+	if s_Record == nil then
+		p_Done(nil)
+		return
+	end
+
+	local s_Failed = RegisteredCopies:Add({ { s_Record } })[1]
+
+	if s_Failed ~= nil then
+		p_Done(s_Failed)
+		return
+	end
+
+	table.insert(self.m_Registering, function()
+		self:Offer(s_Object)
+		p_Done(nil)
+	end)
+end
+
+function ProjectObjects:OnEngineUpdate()
+	if #self.m_Registering == 0 or RegisteredCopies:Refusal() ~= nil then
+		return
+	end
+
+	local s_Registering = self.m_Registering
+	self.m_Registering = {}
+
+	for _, l_Done in ipairs(s_Registering) do
+		l_Done()
+	end
+end
+
+---The bundles that came with the level get their network ids as one entry.
+function ProjectObjects:OnLevelLoaded()
+	local s_Lists = {}
+
+	for _, l_Object in pairs(self.m_Objects) do
+		local s_Record = _RegistryRecord(l_Object)
+
+		if s_Record ~= nil then
+			table.insert(s_Lists, { s_Record })
+		end
+	end
+
+	if #s_Lists > 0 then
+		RegisteredCopies:Add(s_Lists)
+	end
+end
+
+function ProjectObjects:OnLevelDestroy()
+	self.m_Registering = {}
+	self.m_Unavailable = {}
+
+	for l_Id, l_Object in pairs(self.m_Objects) do
+		l_Object.waiting = nil
+
+		if l_Object.bundle == nil then
+			self.m_Objects[l_Id] = nil
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- The project
+
+---The objects that the level's placed objects use.
+function ProjectObjects:ExportForProject()
+	local s_Placed = {}
+
+	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
+		if l_GameObject.origin == GameObjectOriginType.Custom and not l_GameObject.isDeleted then
+			s_Placed[_Lower(l_GameObject.blueprintCtrRef.partitionGuid)] = true
+		end
+	end
+
+	local s_Records = {}
+
+	for _, l_Object in pairs(self.m_Objects) do
+		for _, l_Partition in ipairs(l_Object.blueprints or {}) do
+			if s_Placed[_Lower(l_Partition)] then
+				table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints })
+				break
+			end
+		end
+	end
+
+	table.sort(s_Records, function(a, b) return a.item.id < b.item.id end)
+
+	return s_Records
+end
+
+---The objects of a project that is about to load. Their files load with the level (StagedBundles:Restore).
+function ProjectObjects:RestoreFromProject(p_Records)
+	self.m_Objects = {}
+
+	for _, l_Record in ipairs(p_Records) do
+		self.m_Objects[_Lower(l_Record.item.id)] = l_Record
+	end
+
+	return #p_Records
+end
+
+---Makes the next object of a saved project again whose files are not on this server, for example after an import, and
+---then loads the project.
+---@return boolean whether it began
+function ProjectObjects:MakeMissing(p_Player, p_ProjectId, p_Save)
+	local s_Records = p_Save[ProjectObjectsRecords.EXPORT_KEY] or {}
+
+	for _, l_Record in ipairs(s_Records) do
+		local s_HasFiles = AssetCompiler:HasFile(l_Record.bundle.toc) and AssetCompiler:HasFile(l_Record.bundle.sb)
+
+		if not s_HasFiles and not self.m_Unavailable[l_Record.item.id] then
+			self:BuildObject(l_Record, function(p_Error)
+				if p_Error ~= nil then
+					m_Logger:Error(l_Record.item.name .. ': ' .. p_Error)
+					self.m_Unavailable[l_Record.item.id] = true
+				else
+					ProjectObjectsRecords:WriteProject(p_ProjectId, s_Records)
+				end
+
+				ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
+			end)
+
+			return true
+		end
+	end
+
+	return false
+end
+
+ProjectObjects = ProjectObjects()
+
+return ProjectObjects

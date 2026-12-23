@@ -14,6 +14,8 @@
 ---Therefore only the map that was staged last is mounted while a level loads.
 StagedBundles = class 'StagedBundles'
 
+local ProjectLevel = require '__shared/ProjectLevel'
+
 ---@type Logger
 local m_Logger = Logger("StagedBundles", false)
 
@@ -77,7 +79,8 @@ function StagedBundles:__init()
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
-	Hooks:Install('ResourceManager:LoadBundles', 100, self, self.OnLoadBundles)
+	-- ProjectLevel puts the bundles of a Test Build in the order that they need, so it comes first.
+	Hooks:Install('ResourceManager:LoadBundles', ProjectLevel.BUNDLES_PRIORITY - 1, self, self.OnLoadBundles)
 
 	if SharedUtils:IsClientModule() then
 		-- True when the server sent files that this client could not store.
@@ -120,6 +123,7 @@ function StagedBundles:OnLoadResources(p_LevelName)
 	self.m_Active = false
 	self.m_Loaded = {}
 	self.m_Confirmed = {}
+	ProjectLevel.MountExpansionChunks()
 	self:MountMap()
 end
 
@@ -163,13 +167,13 @@ end
 
 ---Lists the staged bundles after the level bundle, which holds what they refer to.
 function StagedBundles:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
-	local s_IsLevel = false
+	local s_IsListed = {}
 
 	for _, l_Bundle in ipairs(p_Bundles) do
-		s_IsLevel = s_IsLevel or l_Bundle:lower() == self.m_LevelName
+		s_IsListed[l_Bundle:lower()] = true
 	end
 
-	if self.m_Listed or not s_IsLevel then
+	if self.m_Listed or not s_IsListed[self.m_LevelName] then
 		return
 	end
 
@@ -181,7 +185,7 @@ function StagedBundles:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 	end
 
 	for _, l_Name in ipairs(s_Names) do
-		if _MapOf(l_Name) == nil then
+		if _MapOf(l_Name) == nil and not s_IsListed[l_Name] then
 			ResourceManager:MountSuperBundle(l_Name)
 			table.insert(p_Bundles, l_Name)
 		end
@@ -231,6 +235,14 @@ function StagedBundles:LoadNext()
 			Events:DispatchLocal('StagedBundles:LoadedLate')
 		end
 	end
+end
+
+---The registry of a bundle that the level has, or nil. The bundle's root partition has its name.
+---@return RegistryContainer|nil
+function StagedBundles.RegistryOf(p_Name)
+	local s_Root = ResourceManager:SearchForDataContainer(p_Name)
+
+	return s_Root and SubWorldData(s_Root).registryContainer
 end
 
 function StagedBundles:OnEngineUpdate()

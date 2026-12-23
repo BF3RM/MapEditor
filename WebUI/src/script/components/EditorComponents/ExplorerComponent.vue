@@ -127,7 +127,9 @@
 								/>
 								<div class="cb-tile-icon" v-else></div>
 							</asset-thumbnail>
-							<div class="cb-tile-name">{{ cell.item.fileName }}</div>
+							<div class="cb-tile-name">
+								<span v-for="(part, i) in nameParts(cell.item.fileName)" :key="i">{{ part }}</span>
+							</div>
 							<div class="cb-tile-type">{{ typeLabel(cell.item.typeName) }}</div>
 						</div>
 					</div>
@@ -151,6 +153,22 @@
 				</template>
 				<div :style="{ height: windowed.bottom + 'px' }"></div>
 				<div class="cb-empty" v-if="results.length === 0">{{ emptyText }}</div>
+			</div>
+
+			<div class="cb-preview" v-if="hasPreview">
+				<div v-if="!previewSource" class="cb-empty">{{ selectedText }}</div>
+				<template v-else-if="selected.typeName === 'EffectBlueprint'">
+					<EffectPreview
+						ref="effect"
+						class="cb-preview-view"
+						:key="previewSource.instance"
+						:effect="previewSource"
+						:play-key="previewSource.instance"
+						:visible="true"
+					/>
+					<div class="cb-button" @click="$refs.effect.play()">Play again</div>
+				</template>
+				<DocumentPreview v-else class="cb-preview-view" :blueprint="previewSource" />
 			</div>
 		</div>
 
@@ -183,17 +201,15 @@
 						Open effect
 					</div>
 				</template>
-				<template v-else-if="needsDependency(selected)">
-					<span class="cb-unloaded">{{ dependencyText(selected) }}</span>
-					<div class="cb-button" v-if="dependencyOf(selected)" @click="removeDependency(selected)">
-						Remove dependency
-					</div>
-					<div class="cb-button primary" v-if="needsReload(selected)" @click="saveAndReload">
-						Save and Reload
-					</div>
-					<div class="cb-button primary" v-else-if="!dependencyOf(selected)" @click="addDependency(selected)">
-						Add dependency
-					</div>
+				<template v-else-if="canGet(selected)">
+					<span class="cb-unloaded">{{ selectedText }}</span>
+					<template v-if="dependencyOf(selected)">
+						<div class="cb-button" @click="removeDependency(selected)">Remove from project</div>
+						<div class="cb-button primary" v-if="needsReload(selected)" @click="saveAndReload">
+							Save and Reload
+						</div>
+					</template>
+					<div class="cb-button primary" v-else @click="placeInstalled(selected)">Place</div>
 				</template>
 				<span class="cb-unloaded" v-else-if="isInstalled(selected)">Not loaded in this level</span>
 				<template v-else-if="selected.entry">
@@ -218,14 +234,13 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator';
 import { IPrefabHeader, signals } from '@/script/modules/Signals';
-import { Blueprint, gameplayKind } from '@/script/types/Blueprint';
+import { Blueprint, BlueprintSource, gameplayKind } from '@/script/types/Blueprint';
 import { openGameplay, showGameplay, kindLabels } from '@/script/modules/Gameplay';
 import { GameObject } from '@/script/types/GameObject';
-import { getPaths, hasLowerCase, hasUpperCase, plural } from '@/script/modules/Utils';
+import { afterLayout, getPaths, hasLowerCase, hasUpperCase, plural } from '@/script/modules/Utils';
 import { library, MaterialEntry, openMaterial, openShader, scanLevel } from '@/script/modules/SurfaceLibrary';
 import { ListPrefabsMessage } from '@/script/messages/PrefabMessages';
 import {
-	AddDependencyMessage,
 	IDependencyResult,
 	IProjectDependency,
 	ListDependenciesMessage,
@@ -234,6 +249,8 @@ import {
 import Search from '@/script/components/widgets/Search.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import AssetThumbnail from './AssetThumbnail.vue';
+import DocumentPreview from './DocumentPreview.vue';
+import EffectPreview from './Weapon/WeaponEffectPreview.vue';
 import {
 	CatalogCategory,
 	CatalogFacet,
@@ -242,6 +259,8 @@ import {
 	searchCatalog,
 	typeLabel
 } from '@/script/modules/AssetCatalog';
+import { createBlueprint } from '@/script/modules/BlueprintManager';
+import { inEngine, on } from '@/script/modules/VEXT';
 import { close as closeAssetSession, connect as connectAssetSession } from '@/script/modules/AssetSession';
 
 interface Folder {
@@ -277,7 +296,8 @@ interface PrefabItem {
 	prefab: IPrefabHeader;
 }
 
-// An installed asset from the catalog. blueprint is the level blueprint with the same partition, if it is loaded.
+// An installed asset from the catalog. blueprint is the level blueprint with the same partition, if it can be placed. shown
+// is the blueprint of an object that was only loaded to be seen.
 interface InstalledItem {
 	id: string;
 	name: string;
@@ -285,6 +305,7 @@ interface InstalledItem {
 	typeName: string;
 	catalog: CatalogItem;
 	blueprint: Blueprint | null;
+	shown: Blueprint | null;
 }
 
 type Item = Blueprint | MaterialItem | ShaderItem | PrefabItem | InstalledItem;
@@ -297,7 +318,7 @@ interface Cell {
 type Source = 'game' | 'installed' | 'favorites' | 'recent' | 'materials' | 'shaders' | 'prefabs';
 
 const TILE_WIDTH = 112;
-const TILE_HEIGHT = 92;
+const TILE_HEIGHT = 118;
 const LIST_HEIGHT = 24;
 const OVERSCAN_ROWS = 3;
 const RECENT_LIMIT = 30;
@@ -305,6 +326,8 @@ const DOUBLE_CLICK_MS = 400;
 const CATALOG_PAGE_SIZE = 200;
 const CATALOG_SEARCH_DELAY_MS = 250;
 const CATALOG_INDEXING_POLL_MS = 2000;
+// How long an object stays selected before the game loads it for the preview.
+const PREVIEW_DELAY_MS = 400;
 const RELOAD_STATE_KEY = 'veContentBrowserReload';
 
 function newFolder(name: string): Folder {
@@ -330,7 +353,7 @@ function collect(folder: Folder, out: Blueprint[]) {
 	}
 }
 
-@Component({ components: { Search, SelectMenu, AssetThumbnail } })
+@Component({ components: { Search, SelectMenu, AssetThumbnail, DocumentPreview, EffectPreview } })
 export default class ExplorerComponent extends Vue {
 	// Assigned frozen: Vue does not observe the tree or the blueprints in it.
 	root: Folder | null = null;
@@ -370,6 +393,13 @@ export default class ExplorerComponent extends Vue {
 	viewWidth = 0;
 	viewHeight = 0;
 
+	// The objects that the game loaded only to be seen, what it does now for an object, and why it could not show or place
+	// one, by lowercase partition guid.
+	shown: { [partitionGuid: string]: Blueprint | null } = {};
+	progress: { [partitionGuid: string]: string } = {};
+	failures: { [partitionGuid: string]: string } = {};
+
+	private previewTimer = 0;
 	private connections: { disconnect(): void }[] = [];
 	private iconCache: { [type: string]: string } = {};
 	private lastDownId = '';
@@ -387,7 +417,8 @@ export default class ExplorerComponent extends Vue {
 			signals.dependencyResult.connect(this.onDependencyResult.bind(this)),
 			signals.spawnedGameObject.connect(this.onLevelChanged.bind(this)),
 			signals.deletedGameObject.connect(this.onLevelChanged.bind(this)),
-			signals.reveal.connect(this.onReveal.bind(this))
+			signals.reveal.connect(this.onReveal.bind(this)),
+			{ disconnect: on('LargeObject', this.onLargeObject.bind(this)) }
 		];
 		this.onFavoritesChanged();
 		window.vext.SendMessage(new ListDependenciesMessage());
@@ -399,7 +430,7 @@ export default class ExplorerComponent extends Vue {
 			this.onBlueprintsRegistered(blueprints);
 		}
 
-		window.addEventListener('resize', this.measure);
+		window.addEventListener('resize', this.resized);
 
 		// Gameface port: per-item listeners drop clicks in Cohtml, so the scroll container
 		// handles mousedown for every tile and row.
@@ -411,9 +442,10 @@ export default class ExplorerComponent extends Vue {
 		for (const connection of this.connections) {
 			connection.disconnect();
 		}
-		window.removeEventListener('resize', this.measure);
+		window.removeEventListener('resize', this.resized);
 		(this.$refs.scroller as HTMLElement).removeEventListener('mousedown', this.onItemMouseDown);
 		window.clearTimeout(this.catalogTimer);
+		window.clearTimeout(this.previewTimer);
 		if (this.catalogConnected) {
 			closeAssetSession();
 		}
@@ -532,7 +564,8 @@ export default class ExplorerComponent extends Vue {
 				fileName: catalog.name.substring(catalog.name.lastIndexOf('/') + 1),
 				typeName: catalog.type,
 				catalog,
-				blueprint: this.blueprintsByPartition[catalog.id.toLowerCase()] || null
+				blueprint: this.blueprintsByPartition[catalog.id.toLowerCase()] || null,
+				shown: this.shown[catalog.id.toLowerCase()] || null
 			})
 		);
 		return Object.freeze(items) as InstalledItem[];
@@ -835,7 +868,7 @@ export default class ExplorerComponent extends Vue {
 			return 'Double-click to open a prefab in the prefab editor';
 		}
 		if (this.isCatalogSource) {
-			return 'Select an asset to place it or add it to the project';
+			return 'Double-click to place objects in the level';
 		}
 		return 'Double-click to open gameplay assets or place objects in the level';
 	}
@@ -881,7 +914,7 @@ export default class ExplorerComponent extends Vue {
 			if (item.blueprint) {
 				return this.placements(item.blueprint);
 			}
-			return `${item.catalog.source} - ${plural(item.catalog.bundles.length, 'bundle')}`;
+			return 'From ' + item.catalog.source.substring(item.catalog.source.lastIndexOf('/') + 1);
 		}
 
 		if ('entry' in item) {
@@ -1046,9 +1079,14 @@ export default class ExplorerComponent extends Vue {
 		}
 	}
 
+	// A panel that comes to the front has its size only after a layout.
+	resized() {
+		afterLayout(this.measure);
+	}
+
 	measure() {
 		const scroller = this.$refs.scroller as HTMLElement;
-		if (!scroller) {
+		if (!scroller || !scroller.clientHeight) {
 			return;
 		}
 		if (scroller.clientWidth !== this.viewWidth) {
@@ -1057,10 +1095,17 @@ export default class ExplorerComponent extends Vue {
 		if (scroller.clientHeight !== this.viewHeight) {
 			this.viewHeight = scroller.clientHeight;
 		}
+
+		// Gameface shows a shorter list from another place without a scroll event.
+		const height = Math.ceil(this.results.length / this.columns) * this.rowHeight;
+		const top = Math.min(scroller.scrollTop, Math.max(0, height - scroller.clientHeight));
+		if (scroller.scrollTop !== top) {
+			scroller.scrollTop = top;
+		}
+		this.scrollTop = top;
 	}
 
 	onScroll() {
-		this.scrollTop = (this.$refs.scroller as HTMLElement).scrollTop;
 		this.measure();
 	}
 
@@ -1135,7 +1180,10 @@ export default class ExplorerComponent extends Vue {
 	open(item: Item) {
 		if (item instanceof Blueprint || 'catalog' in item) {
 			const blueprint = item instanceof Blueprint ? item : item.blueprint;
-			if (!blueprint) return;
+			if (!blueprint) {
+				if (this.canGet(item) && !this.dependencyOf(item)) this.placeInstalled(item);
+				return;
+			}
 			const kind = gameplayKind(blueprint.typeName);
 			if (!kind) return this.place(blueprint);
 			showGameplay({
@@ -1166,6 +1214,11 @@ export default class ExplorerComponent extends Vue {
 		openShader(entry.surface, entry);
 	}
 
+	// A name of the game has no spaces. Its parts can go on in the next line of a tile.
+	nameParts(name: string): string[] {
+		return name.match(/[^_]{0,11}_|[^_]{1,12}/g) || [];
+	}
+
 	hasTypeIcon(item: Item): boolean {
 		return item instanceof Blueprint || 'catalog' in item;
 	}
@@ -1178,13 +1231,14 @@ export default class ExplorerComponent extends Vue {
 		return 'catalog' in item && item.blueprint === null;
 	}
 
-	// An installed object that can be placed once the project loads the bundles it comes from.
-	needsDependency(item: Item): item is InstalledItem {
+	// An object that the level does not have. The game can load it while the level runs (ProjectObjects), or else with the
+	// next level load (ProjectDependencies).
+	canGet(item: Item): item is InstalledItem {
 		return this.isUnloaded(item) && isPlaceableType(item.typeName);
 	}
 
 	itemTitle(item: Item): string {
-		return this.needsDependency(item) ? item.name + '\n' + this.dependencyText(item) : item.name;
+		return this.canGet(item) ? item.name + '\n' + this.dependencyText(item) : item.name;
 	}
 
 	dependencyOf(item: InstalledItem): IProjectDependency | null {
@@ -1194,21 +1248,20 @@ export default class ExplorerComponent extends Vue {
 	dependencyText(item: InstalledItem): string {
 		const refusal = this.dependencyRefusal;
 		if (refusal && refusal.id === item.catalog.id.toLowerCase()) {
-			return `Could not ${refusal.op} the dependency: ${refusal.reason || 'the server refused'}`;
+			return refusal.reason || 'The server refused';
 		}
 
 		const dependency = this.dependencyOf(item);
 		if (!dependency) {
-			return 'Not loaded in this level';
+			return this.failures[item.catalog.id.toLowerCase()] || 'Not in this level yet';
 		}
 		if (dependency.state === 'missing') {
-			return 'Dependency missing: ' + (dependency.reason || 'its bundles are not installed');
+			return 'The game files of this object are missing: ' + (dependency.reason || 'they are not installed');
 		}
 		// A loaded dependency whose blueprint is not registered yet is still waiting for the level load.
-		return 'Dependency added. Save and reload to place it';
+		return 'This object loads with the level. Save and reload to place it';
 	}
 
-	// The dependency is added but its bundles load only with the next level load.
 	needsReload(item: InstalledItem): boolean {
 		const dependency = this.dependencyOf(item);
 		return dependency !== null && dependency.state !== 'missing';
@@ -1233,9 +1286,61 @@ export default class ExplorerComponent extends Vue {
 		this.openSource(state.source);
 	}
 
-	addDependency(item: InstalledItem) {
-		this.dependencyRefusal = null;
-		window.vext.SendMessage(new AddDependencyMessage(item.catalog));
+	get hasPreview(): boolean {
+		return inEngine && (this.selectedBlueprint !== null || (this.selected !== null && this.canGet(this.selected)));
+	}
+
+	get previewSource(): BlueprintSource | null {
+		const item = this.selected;
+		const blueprint = this.selectedBlueprint || (item && 'shown' in item ? item.shown : null);
+		return blueprint && blueprint.getSource();
+	}
+
+	// What the game does now for the selected object, or why it is not in the level.
+	get selectedText(): string {
+		const item = this.selected as InstalledItem;
+		return this.progress[item.catalog.id.toLowerCase()] || this.dependencyText(item);
+	}
+
+	@Watch('selected')
+	onSelected(item: Item | null, last: Item | null) {
+		if (item && last && item.id === last.id) {
+			return;
+		}
+		window.clearTimeout(this.previewTimer);
+		if (item && this.hasPreview && this.previewSource === null && !this.dependencyOf(item as InstalledItem)) {
+			this.previewTimer = window.setTimeout(() => this.getObject(item as InstalledItem, false), PREVIEW_DELAY_MS);
+		}
+	}
+
+	private onLargeObject({ id, bytes }: { id: string; bytes: number }) {
+		if (this.progress[id]) {
+			this.$set(this.progress, id, `This object is large (${Math.round(bytes / 1048576)} MB) and takes longer`);
+		}
+	}
+
+	// The game loads an object that the level does not have on the server and on every client, to show it here or to place
+	// it. Returns whether it could.
+	private async getObject(item: InstalledItem, place: boolean): Promise<boolean> {
+		const id = item.catalog.id.toLowerCase();
+		this.$set(this.progress, id, 'Getting the object from the game');
+		this.$delete(this.failures, id);
+		try {
+			const { blueprint } = await window.vext.request('GetObject', { item: item.catalog, place }, 0);
+			this.$set(this.shown, id, blueprint ? Object.freeze(createBlueprint(blueprint)) : null);
+			return true;
+		} catch (error) {
+			this.$set(this.failures, id, (error as Error).message);
+			return false;
+		} finally {
+			this.$delete(this.progress, id);
+		}
+	}
+
+	async placeInstalled(item: InstalledItem) {
+		if (await this.getObject(item, true)) {
+			this.place(this.blueprintsByPartition[item.catalog.id.toLowerCase()]);
+		}
 	}
 
 	removeDependency(item: InstalledItem) {
@@ -1503,10 +1608,23 @@ export default class ExplorerComponent extends Vue {
 	padding: 16px;
 }
 
+.cb-preview {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 280px;
+	padding: 0 6px;
+	background: #292d32;
+	border-left: 1px solid #15181b;
+}
+.cb-preview .cb-preview-view {
+	flex: 1 1 auto;
+	height: auto;
+}
+
 .cb-grid-row {
 	display: flex;
 	flex-direction: row;
-	height: 92px;
+	height: 118px;
 }
 .cb-tile {
 	display: flex;
@@ -1514,7 +1632,7 @@ export default class ExplorerComponent extends Vue {
 	align-items: center;
 	flex: 0 0 auto;
 	width: 104px;
-	height: 84px;
+	height: 110px;
 	margin: 4px;
 	padding: 6px 4px 0 4px;
 	box-sizing: border-box;
@@ -1547,6 +1665,15 @@ export default class ExplorerComponent extends Vue {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.cb-tile-name {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	justify-content: center;
+	max-height: 42px;
+	line-height: 14px;
+	font-size: 12px;
 }
 .cb-tile-type {
 	color: #abb3bd;

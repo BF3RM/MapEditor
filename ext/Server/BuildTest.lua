@@ -89,8 +89,9 @@ function BuildTest.WithWorld(p_Data, p_Report)
 end
 
 ---AssetServer: a level build of the saved project succeeded. p_Transactions and p_Changes are the transaction count and
----m_Changes right after the save the build came from. p_Request is from UseEditorMap, or nil.
-function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Request)
+---m_Changes right after the save the build came from. p_Request is from UseEditorMap, or nil. p_Superbundles are the
+---files { name, toc, sb } of the finished bundles that the build carries.
+function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Request, p_Superbundles)
 	self.m_Build = {
 		id = tostring(math.tointeger(p_Header.timeStamp) or p_Header.timeStamp),
 		data = p_Data,
@@ -101,7 +102,8 @@ function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Reque
 		levelLoad = self.m_LevelLoad,
 		transactions = p_Transactions,
 		changes = p_Changes,
-		request = p_Request
+		request = p_Request,
+		superbundles = p_Superbundles or {}
 	}
 end
 
@@ -236,6 +238,7 @@ function BuildTest:SendWhenPrepared()
 		return
 	end
 
+	StagedBundles:Use(self.m_Build.superbundles)
 	self:SendToEveryone(s_Name, s_Toc, s_Sb)
 end
 
@@ -291,9 +294,6 @@ function BuildTest:EnterWhenStaged()
 
 	-- The editor's dependency bundles and vehicle parts stay out of the test level. The build carries its own.
 	ProjectDependencies:Set({})
-	if s_Build.request == nil then
-		StagedBundles:Restore({})
-	end
 	TerrainEditManager:CarryEmptyForTestBuild()
 	VehiclePartManager:UseLayer({})
 	ProjectLevel.Start(json.decode(s_Build.data))

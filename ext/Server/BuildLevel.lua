@@ -527,6 +527,26 @@ local function Dependencies(p_Records, p_Map, p_Problems)
 	return s_Out
 end
 
+-- What the mod's bundle with the placed objects has: { name, items }, or nil. A name stands for one content, because the
+-- game keeps the files of a name that it knows (StagedBundles).
+local function ObjectBundle(p_Records, p_Superbundle)
+	if #p_Records == 0 then
+		return nil
+	end
+
+	local s_Items = {}
+	local s_Ids = {}
+
+	for l_Index, l_Object in ipairs(p_Records) do
+		s_Items[l_Index] = l_Object.item
+		s_Ids[l_Index] = l_Object.item.id
+	end
+
+	local s_Content = GuidFor(p_Superbundle, table.unpack(s_Ids)):sub(1, 8)
+
+	return { name = p_Superbundle .. '_' .. s_Content, items = s_Items }
+end
+
 -- The edited surfaces, as ClientUtils:SetSurfaceDatabase takes them.
 local function Shaders(p_Edits, p_Problems)
 	local s_Out = {}
@@ -1152,6 +1172,21 @@ function BuildLevel.Prepare(p_Save)
 	local s_WeaponMenu, s_Images = WeaponLoadouts:Menu(p_Save.gameplayEdits or {})
 	local s_Loadouts, s_GameplayEdits = WeaponLoadouts:Choices(p_Save.gameplayEdits or {})
 
+	-- The mod of a level of the game carries a bundle with the placed objects that the level does not have. Rime puts those
+	-- of a new map into the bundles of the map.
+	local s_Dependencies = Dependencies(p_Save.dependencies or {}, s_Header.mapName, s_Problems)
+	local s_ObjectBundle = nil
+
+	if s_Map == nil then
+		s_ObjectBundle = ObjectBundle(p_Save[ProjectObjectsRecords.EXPORT_KEY] or {}, s_Superbundle)
+	end
+
+	if s_ObjectBundle ~= nil then
+		for _, l_List in ipairs({ 'superBundles', 'after', 'registries' }) do
+			table.insert(s_Dependencies[l_List], s_ObjectBundle.name)
+		end
+	end
+
 	local s_Data = {
 		terrainBundle = s_Terrain and s_Superbundle .. '_terrain',
 		menuBundle = #s_Images > 0 and s_Superbundle .. '_menu' or nil,
@@ -1159,7 +1194,7 @@ function BuildLevel.Prepare(p_Save)
 		objects = s_Rods,
 		blueprints = s_Blueprints,
 		vanilla = s_Vanilla,
-		dependencies = Dependencies(p_Save.dependencies or {}, s_Header.mapName, s_Problems),
+		dependencies = s_Dependencies,
 		shaders = Shaders(p_Save.shaders or {}, s_Problems),
 		weaponMenu = s_WeaponMenu,
 		scopeLenses = ScopeLens:Lenses(p_Save.gameplayEdits or {}),
@@ -1194,7 +1229,8 @@ function BuildLevel.Prepare(p_Save)
 
 	-- A project that only changes level objects, shaders, gameplay or connections has no bundle: no Rime job and no
 	-- superbundle in mod.json.
-	if #s_Partitions == 0 and #s_Placements == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 then
+	if #s_Partitions == 0 and #s_Placements == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 and
+		s_ObjectBundle == nil then
 		s_Superbundle = nil
 	end
 
@@ -1243,6 +1279,7 @@ function BuildLevel.Prepare(p_Save)
 		superbundle = s_Superbundle,
 		partitions = s_Partitions,
 		bundles = #s_Bundles > 0 and s_Bundles or nil,
+		objects = s_ObjectBundle,
 		level = s_Level,
 		world = #s_Placements > 0 and { placements = s_Placements } or nil,
 		terrain = s_Terrain,

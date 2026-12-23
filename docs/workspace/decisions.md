@@ -34,7 +34,7 @@ Use **VeniceEditor** in the interface. Keep MapEditor as the repository, mod and
 - Assign asset references through a searchable picker or by dragging from the Content Browser. Filter by compatibility, offer inline previews and use **Browse to Asset** to locate the current assignment.
 - **Create** in the Content Browser and **New** in each dedicated editor open the same [asset creation dialog](README.md#asset-creation). Offer a visual template gallery, duplication and a blank starting point where supported. Ask for a name and suggest a project folder and bundle.
 - Duplicate the source asset’s own configuration and keep reusable dependencies shared by default. Mark shared references and offer **Make Independent** for each during duplication and later in the editor.
-- Search project and installed game content together. Rank project assets first, then loaded assets. Flag additional dependencies and resolve them automatically on placement. Use Rime to build a persistent catalog and check for content changes at startup. Render thumbnails on demand with an engine render target view and cache them on disk.
+- Search project and installed game content together. Rank project assets first, then loaded assets. Dim assets that the level does not have and [load them on placement](../objects-of-the-game.md). Use Rime to build a persistent catalog and check for content changes at startup. Render thumbnails on demand with an engine render target view and cache them on disk.
 
 ### Models, materials and graphs
 
@@ -215,3 +215,4 @@ Direct component references show separately from events, property connections an
 
 - Installed starts in List view, because levels use very similar filenames and the path tells them apart. A filter that removes the selected result clears the selection.
 - The catalog keeps Rime's platform prefix, and MapEditor removes it when it reads a dependency.
+- An object loads with its own small bundle while the level runs ([how](../objects-of-the-game.md)). Whole bundles of another level load only when Rime cannot make the small one.

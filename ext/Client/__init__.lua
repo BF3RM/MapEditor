@@ -28,6 +28,7 @@ require "LiveInspection"
 require "ShaderEditClient"
 require "BuildTestClient"
 require "MapProjectClient"
+require "ProjectObjectsClient"
 require "Lights"
 
 Events:Subscribe('MapEditor:BuildProject', function(p_Name)

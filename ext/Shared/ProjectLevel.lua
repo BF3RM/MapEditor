@@ -19,6 +19,9 @@
 -- their partition loads again, array edits and the flags they raised go back at the next level load.
 local ProjectLevel = {}
 
+-- The priority of the hook that adds the bundles of the project to those of the level.
+ProjectLevel.BUNDLES_PRIORITY = 100
+
 local EbxEdits = require '__shared/EbxEdits'
 
 -- MapEditor's client replaces this global with a class of its own after it loads this file.
@@ -807,6 +810,15 @@ local function IsProjectLevel(p_Name, p_GameMode)
 	return (not map or p_Name:gsub('.*/', ''):lower() == map) and (not mode or p_GameMode:lower() == mode)
 end
 
+-- The full detail of the models and textures of each expansion pack. The game mounts one of these superbundles only for the
+-- levels of the same pack (Level::loadLevelResources), and a project can place objects of every pack.
+function ProjectLevel.MountExpansionChunks()
+	local auxiliary = 1 -- fb::MediaHint
+	for pack = 1, 5 do
+		ResourceManager:MountSuperBundle('Xp' .. pack .. 'Chunks', auxiliary, true)
+	end
+end
+
 local function OnLoadResources(name, gameMode)
 	RevertArrayEdits()
 	waiting = {}
@@ -821,6 +833,7 @@ local function OnLoadResources(name, gameMode)
 		for _, superBundle in ipairs(dependencies.superBundles) do
 			ResourceManager:MountSuperBundle(superBundle)
 		end
+		ProjectLevel.MountExpansionChunks()
 		-- A project that only changes level objects or shaders has no bundle of its own.
 		if data.superbundle then
 			ResourceManager:MountSuperBundle(data.superbundle)
@@ -1469,7 +1482,7 @@ function ProjectLevel.Start(p_Data)
 		table.insert(edits[partitionGuid], record)
 	end
 
-	bundleHook = Hooks:Install('ResourceManager:LoadBundles', 100, OnLoadBundles)
+	bundleHook = Hooks:Install('ResourceManager:LoadBundles', ProjectLevel.BUNDLES_PRIORITY, OnLoadBundles)
 	subscriptions = {
 		Events:Subscribe('Level:Destroy', OnLevelDestroy),
 		Events:Subscribe('Level:LoadResources', OnLoadResources),

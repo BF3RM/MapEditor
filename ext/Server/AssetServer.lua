@@ -5,8 +5,11 @@ local started = false
 
 -- The Rime inspections that wait for a result, by job. The asset compiler runs them one after the other.
 local inspections = {}
--- The level build in progress, for Test Build: { job, player, data, request, header, transactions, changes }
+-- The level build in progress, for Test Build: { job, player, data, request, where, superbundles, header, transactions,
+-- changes }. job is nil while Rime makes the bundle with the placed objects.
 local levelBuild
+-- The bundle with the placed objects of the last build: {files, bytes}. A build of the same objects uses it again.
+local objectBundle
 local viewers = {}
 local owner
 local preview
@@ -115,6 +118,49 @@ local function projectResult(player, status, text, path, retry)
 	NetEvents:SendToLocal('MapEditorClient:ProjectBuild', player, {status = status, message = text, path = path, retry = retry})
 end
 
+local function failLevelBuild(text, retry)
+	local player = PlayerManager:GetPlayerByName(levelBuild.player)
+	levelBuild = nil
+	if player then
+		projectResult(player, 'error', 'Project saved. ' .. text, nil, retry)
+	end
+end
+
+local function submitLevelBuild(request)
+	local _, generation = AssetCompiler:Target()
+	local job, refusal = AssetCompiler:Submit('build_level', generation, request)
+	levelBuild.job = job
+	if not job then
+		failLevelBuild(refusal, true)
+	end
+end
+
+-- Puts the bundle of the placed objects into the build, and submits it.
+local function buildObjects(build)
+	local objects = build.objects
+	if not objectBundle or objectBundle.files.name ~= objects.name then
+		ProjectObjects:Build(objects.name, objects.items, function(failure, files, report)
+			if failure then
+				failLevelBuild(failure)
+				return
+			end
+			if objectBundle then
+				AssetCompiler:Discard(objectBundle.files.toc)
+				AssetCompiler:Discard(objectBundle.files.sb)
+			end
+			objectBundle = {files = files, bytes = report.bytes}
+			buildObjects(build)
+		end)
+		return
+	end
+
+	build.superbundles = {objectBundle.files}
+	levelBuild.superbundles = build.superbundles
+	levelBuild.where = levelBuild.where .. string.format('\nThe placed objects that this level does not have add %.1f MB, ' ..
+		'which every player downloads.', objectBundle.bytes / 1048576)
+	submitLevelBuild(json.encode(build))
+end
+
 local function buildProject(player, name)
 	if type(name) ~= 'string' or not name:find('%S') then
 		return 'Enter a project name.'
@@ -143,15 +189,10 @@ local function buildProject(player, name)
 	if not build then
 		return 'Project saved. Cannot build this version.\n' .. table.concat(problems, '\n')
 	end
-	local _, generation = AssetCompiler:Target()
-	local job, refusal = AssetCompiler:Submit('build_level', generation, json.encode(build))
-	if not job then
-		return 'Project saved. ' .. refusal, true
-	end
+	local text = json.encode(build)
 	local header = ProjectManager.m_CurrentProjectHeader
 	local request = build.level and BuildTest.UseEditorMap(build, header.mapName)
 	levelBuild = {
-		job = job,
 		player = player.name,
 		data = json.encode(build.data),
 		request = request,
@@ -161,6 +202,12 @@ local function buildProject(player, name)
 		changes = BuildTest.m_Changes
 	}
 	projectResult(player, 'building', 'Project saved. Building the playable mod on the server.')
+
+	if build.objects then
+		buildObjects(build)
+	else
+		submitLevelBuild(text)
+	end
 end
 
 NetEvents:Subscribe('ProjectManager:Build', function(player, name)
@@ -174,18 +221,17 @@ end)
 
 -- Rime's report gives the world identifiers that Test Build needs as well as the mod.
 local function finishLevelBuild(result)
+	if result.status ~= 200 then
+		failLevelBuild(result.message or 'The build failed.', result.status == 503)
+		return
+	end
 	local build = levelBuild
 	levelBuild = nil
 	local player = PlayerManager:GetPlayerByName(build.player)
-	if result.status ~= 200 then
-		if player then
-			projectResult(player, 'error', 'Project saved. ' .. (result.message or 'The build failed.'), nil, result.status == 503)
-		end
-		return
-	end
 
 	local report = result.report and AssetCompiler:JsonFields(result.report, {'warnings'}) or {}
-	BuildTest:SetBuild(BuildTest.WithWorld(build.data, result.report), build.header, build.transactions, build.changes, build.request)
+	BuildTest:SetBuild(BuildTest.WithWorld(build.data, result.report), build.header, build.transactions, build.changes, build.request,
+		build.superbundles)
 	for _, warning in ipairs(report.warnings and json.decode(report.warnings) or {}) do
 		print('Warning of the build: ' .. warning)
 	end
@@ -226,7 +272,7 @@ end
 
 local function pollCompiler()
 	AuthoringProject:Update()
-	local result = levelBuild and AssetCompiler:PollJob(levelBuild.job)
+	local result = levelBuild and levelBuild.job and AssetCompiler:PollJob(levelBuild.job)
 	if result then finishLevelBuild(result) end
 	-- A callback can start an inspection, so the finished ones leave the list first.
 	local finished = {}

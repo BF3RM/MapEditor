@@ -5,17 +5,25 @@ import * as Collections from 'typescript-collections';
 import { Guid } from '@/script/types/Guid';
 import { IBlueprint } from '@/script/interfaces/IBlueprint';
 
+export function createBlueprint({ partitionGuid, instanceGuid, typeName, name, variations }: IBlueprint): Blueprint {
+	return new Blueprint(
+		Guid.parse(partitionGuid as string),
+		Guid.parse(instanceGuid as string),
+		typeName,
+		name,
+		variations
+	);
+}
+
 export class BlueprintManager {
 	private blueprints = new Collections.Dictionary<Guid, Blueprint>();
 
 	public RegisterBlueprint(guid: Guid, blueprint: IBlueprint) {
-		const instanceGuid = Guid.parse(blueprint.instanceGuid as string);
-		const partitionGuid = Guid.parse(blueprint.partitionGuid as string);
-		const bp = new Blueprint(partitionGuid, instanceGuid, blueprint.typeName, blueprint.name, blueprint.variations);
+		const bp = createBlueprint(blueprint);
 		this.blueprints.setValue(guid, bp);
 
 		// The shipped partition list misses some blueprints.
-		window.editor.fbdMan.registerPartition(blueprint.name, partitionGuid);
+		window.editor.fbdMan.registerPartition(blueprint.name, bp.partitionGuid);
 	}
 
 	public RegisterBlueprints(blueprintsRaw: string) {

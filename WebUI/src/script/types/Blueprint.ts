@@ -16,6 +16,12 @@ export function gameplayKind(typeName: string): GameplayKind | undefined {
 	}
 }
 
+export interface BlueprintSource {
+	partition: string;
+	instance: string;
+	variation: number;
+}
+
 export class Blueprint implements IBlueprint {
 	public instanceGuid: Guid;
 	public name: string;
@@ -70,6 +76,15 @@ export class Blueprint implements IBlueprint {
 			this.variations = Object.values(object.variations || {});
 			return this;
 		}
+	}
+
+	/** What the game needs to draw the blueprint, for thumbnails and previews. */
+	public getSource(): BlueprintSource {
+		return {
+			partition: this.partitionGuid.toString().toLowerCase(),
+			instance: this.instanceGuid.toString().toLowerCase(),
+			variation: this.getDefaultVariation()
+		};
 	}
 
 	public getCtrRef() {

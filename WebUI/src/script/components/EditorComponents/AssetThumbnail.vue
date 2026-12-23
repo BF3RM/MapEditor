@@ -11,6 +11,7 @@ import { Blueprint } from '@/script/types/Blueprint';
 import { signals } from '@/script/modules/Signals';
 import { on } from '@/script/modules/VEXT';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
+import type { CatalogItem } from '@/script/modules/AssetCatalog';
 
 // Captured at twice the 36px tile icon. Change SETTINGS whenever the capture framing or lighting
 // in ext/Client/AssetThumbnail.lua changes, so cached images from the old setup are not reused.
@@ -101,17 +102,15 @@ function hash(text: string): string {
 	return (value >>> 0).toString(16);
 }
 
-function blueprintRequest(blueprint: Blueprint, revision: string): ThumbnailRequest {
-	const partition = blueprint.partitionGuid.toString().toLowerCase();
-	const instance = blueprint.instanceGuid.toString().toLowerCase();
-	const variation = blueprint.getDefaultVariation();
+function blueprintRequest(blueprint: Blueprint): ThumbnailRequest {
+	const source = blueprint.getSource();
+	return { key: ['bp', source.partition, source.instance, source.variation, SIZE, SETTINGS].join(':'), ...source };
+}
 
-	return {
-		key: ['bp', partition, instance, variation, revision, SIZE, SETTINGS].join(':'),
-		partition,
-		instance,
-		variation
-	};
+// The key does not need the blueprint, so a picture that was made once also shows on levels that do not have the asset.
+function catalogRequest(catalog: CatalogItem, blueprint: Blueprint | null): ThumbnailRequest {
+	const key = ['catalog', catalog.id.toLowerCase(), catalog.revision, SIZE, SETTINGS].join(':');
+	return { key, ...blueprint?.getSource() };
 }
 
 function materialRequest(entry: MaterialEntry): ThumbnailRequest | null {
@@ -139,17 +138,16 @@ export default class AssetThumbnail extends Vue {
 
 	private key = '';
 
-	// Loaded blueprints, installed catalog items loaded in this level, and materials of level objects. Anything
-	// else, including catalog items that are not loaded, keeps the default slot.
+	// Loaded blueprints, installed catalog items, and materials of level objects. Anything else keeps the default slot.
 	get request(): ThumbnailRequest | null {
 		const asset = this.asset;
 
 		if (asset instanceof Blueprint) {
-			return blueprintRequest(asset, '');
+			return blueprintRequest(asset);
 		}
 
 		if (asset && asset.catalog) {
-			return asset.blueprint ? blueprintRequest(asset.blueprint, String(asset.catalog.revision)) : null;
+			return catalogRequest(asset.catalog, asset.blueprint || asset.shown);
 		}
 
 		if (asset && asset.entry) {
@@ -161,8 +159,8 @@ export default class AssetThumbnail extends Vue {
 	}
 
 	@Watch('request', { immediate: true })
-	onRequest(next: ThumbnailRequest | null) {
-		if (next && next.key === this.key) {
+	onRequest(next: ThumbnailRequest | null, last?: ThumbnailRequest | null) {
+		if (next && next.key === last?.key && next.partition === last.partition) {
 			return;
 		}
 

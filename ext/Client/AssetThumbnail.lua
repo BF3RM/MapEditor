@@ -116,7 +116,8 @@ local function update(delta)
 	end
 end
 
--- {key, partition, instance} for a loaded blueprint, {key, guid} for a level object, {key, cancel = true}.
+-- {key, partition, instance} for a loaded blueprint, {key, guid} for a level object, {key} for an asset that is not loaded,
+-- which can have a picture from before, {key, cancel = true}.
 Events:Subscribe('MapEditor:Thumbnail', function(message)
 	local ok, request = pcall(json.decode, message)
 
@@ -134,6 +135,11 @@ Events:Subscribe('MapEditor:Thumbnail', function(message)
 
 	if url ~= '' then
 		reply(request.key, url)
+		return
+	end
+
+	if not request.partition and not request.guid then
+		reply(request.key, nil)
 		return
 	end
 

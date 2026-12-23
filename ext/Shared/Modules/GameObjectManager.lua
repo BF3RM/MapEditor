@@ -455,7 +455,8 @@ function GameObjectManager:GetGameObject(p_GameObjectGuid)
 end
 
 local function HasNoEntity(p_Blueprint)
-	return SharedUtils:IsServerModule() and p_Blueprint:Is('VisualEnvironmentBlueprint')
+	return SharedUtils:IsServerModule() and
+		(p_Blueprint:Is('VisualEnvironmentBlueprint') or p_Blueprint:Is('EffectBlueprint'))
 end
 
 ---@param p_GameObjectGuid string|Guid
