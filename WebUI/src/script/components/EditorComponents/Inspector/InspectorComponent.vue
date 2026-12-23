@@ -14,6 +14,9 @@
 							@keydown.enter="$event.target.blur()"
 						/>
 						<div v-else class="name">{{ nOfObjectsInGroup }} objects</div>
+						<div v-if="multiSelection && !target" class="subtitle">
+							Transform of {{ pivotName }}, the first selected
+						</div>
 						<div v-if="target" class="subtitle">
 							<span class="type">{{ target.blueprintCtrRef.typeName || 'No type' }}</span>
 							<span
@@ -279,6 +282,7 @@ export default class InspectorComponent extends EditorComponent {
 
 	selectedGameObject: GameObject | null = null;
 	nOfObjectsInGroup = 0;
+	pivotName = '';
 	enabled = true;
 	partition: Promise<any> | null = null;
 	worldSpace: WORLD_SPACE = WORLD_SPACE.local;
@@ -498,6 +502,7 @@ export default class InspectorComponent extends EditorComponent {
 		const group = window.editor.selectionGroup;
 		this.nOfObjectsInGroup = group.selectedGameObjects.length;
 		this.selectedGameObject = this.nOfObjectsInGroup === 1 ? group.selectedGameObjects[0] : null;
+		this.pivotName = group.selectedGameObjects[0]?.getCleanName() ?? '';
 	}
 
 	private onSelectionGroupChanged() {

@@ -512,7 +512,7 @@ export class VEXTemulator {
 			(window as any).vext.Receive('HandleResponse', JSON.parse(XP2SKybar));
 			(window as any).vext.Receive('RegisterBlueprints', XP2SKybarBlueprints);
 			setTimeout(() => {
-				editor.Select(new Guid('ED170122-0000-0000-0000-001325353053'), false, true, true);
+				editor.Select(new Guid('ED170122-0000-0000-0000-001325353053'), false, true);
 			}, 1);
 		});
 	}

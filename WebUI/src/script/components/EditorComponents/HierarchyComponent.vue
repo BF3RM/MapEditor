@@ -386,10 +386,10 @@ export default class HierarchyComponent extends EditorComponent {
 	onToggleSelect(node: Node) {
 		if (node.type === 'folder') {
 			const isTicked = this.isTicked(node);
-			this.infiniteTreeComponent
-				.foundNodes(node)
-				.filter((foundNode: Node) => isTicked || !foundNode.state.selected)
-				.forEach((foundNode: Node) => this.onToggleSelect(foundNode));
+			const objects: Node[] = this.infiniteTreeComponent.foundNodes(node);
+			// All leave the selection first, or an object that was selected before would be the pivot.
+			objects.filter((object) => object.state.selected).forEach((object) => this.onToggleSelect(object));
+			if (!isTicked) objects.forEach((object) => this.onToggleSelect(object));
 			return;
 		}
 		const guid = Guid.parse(node.id.toString());
@@ -397,9 +397,7 @@ export default class HierarchyComponent extends EditorComponent {
 		if (node.state && node.state.selected) {
 			window.editor.Deselect(guid);
 		} else {
-			// multiSelection = true (add), moveGizmo = false so the pivot stays on the
-			// first-selected object.
-			window.editor.Select(guid, true, false, false);
+			window.editor.Select(guid, true);
 		}
 	}
 
@@ -460,7 +458,7 @@ export default class HierarchyComponent extends EditorComponent {
 
 		if (e.button === 2) {
 			if (e.type !== 'mousedown') return;
-			if (!this.tree.getNodeById(o.nodeId).state.selected) window.editor.Select(guid, false, false, true);
+			if (!this.tree.getNodeById(o.nodeId).state.selected) window.editor.Select(guid, false);
 			signals.objectMenuRequested.emit(e.clientX, e.clientY);
 			return;
 		}
@@ -488,7 +486,7 @@ export default class HierarchyComponent extends EditorComponent {
 			const selectedNode = this.tree.getNodeById(o.nodeId);
 			window.editor.SelectMultiple(this.getConsecutiveNodesGuids(selectedNode));
 		} else {
-			window.editor.Select(guid, e.ctrlKey, false, true);
+			window.editor.Select(guid, e.ctrlKey);
 			const object = window.editor.getGameObjectByGuid(guid);
 			if (object && !e.ctrlKey) signals.clickedInOutliner.emit(object);
 		}

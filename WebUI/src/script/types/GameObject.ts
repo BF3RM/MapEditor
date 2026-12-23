@@ -187,21 +187,9 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	public descendantOf(parentGameObject: GameObject): boolean {
-		if (!this.parent || this.parent.type === 'Scene') {
-			return false;
+		for (let parent = this.parent; parent; parent = parent.parent) {
+			if (parent === parentGameObject) return true;
 		}
-		if (this.parent === parentGameObject) {
-			return true;
-		}
-
-		for (const child of this.children) {
-			if (child.constructor !== GameObject) continue;
-
-			if ((child as GameObject).descendantOf(parentGameObject)) {
-				return true;
-			}
-		}
-
 		return false;
 	}
 
@@ -306,8 +294,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 
 		for (const child of this.children) {
 			// children is THREE's list, so it holds this object's entity meshes as well as its
-			// child GameObjects, and only a GameObject has this method. Guarding it matches
-			// descendantOf() above; without it the render loop threw
+			// child GameObjects, and only a GameObject has this method. Without the check the render loop threw
 			// "child.updateChildrenMatrices is not a function" on every frame for any object that
 			// actually has children -- which became every parent once the scene tree started
 			// nesting again instead of listing everything flat under Vanilla.

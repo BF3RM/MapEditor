@@ -141,7 +141,7 @@ export class SelectionGroup extends THREE.Object3D {
 		}
 	}
 
-	public select(gameObject: GameObject, multiSelection: boolean, scrollTo: boolean, moveGizmo: boolean) {
+	public select(gameObject: GameObject, multiSelection: boolean, scrollTo: boolean) {
 		if (!gameObject) {
 			return;
 		}
@@ -168,7 +168,7 @@ export class SelectionGroup extends THREE.Object3D {
 			// Selecting a parent of a selected object(s) should deselect that/those object(s) first.
 			if (this.selectedGameObjects.length > 0 && gameObject.children.length > 0) {
 				// Find out if each selected objects are descendants of the new object.
-				for (const selectedGo of this.selectedGameObjects) {
+				for (const selectedGo of [...this.selectedGameObjects]) {
 					if ((selectedGo as GameObject).descendantOf(gameObject)) {
 						this.deselect(selectedGo);
 					}
@@ -176,8 +176,8 @@ export class SelectionGroup extends THREE.Object3D {
 			}
 		}
 
-		// If first object move group to its position
-		if (this.selectedGameObjects.length === 0 || moveGizmo) {
+		// The first object is the pivot, so the group has its transform.
+		if (this.selectedGameObjects.length === 0) {
 			this.setMatrix(gameObject.matrixWorld);
 		}
 		this.selectedGameObjects.push(gameObject);
@@ -202,6 +202,7 @@ export class SelectionGroup extends THREE.Object3D {
 		if (index === -1) return;
 		gameObject.onDeselect();
 		this.selectedGameObjects.splice(index, 1);
+		if (index === 0) this.RefreshTransform();
 		signals.deselectedGameObject.emit(gameObject.guid);
 		if (!window.vext.executing) {
 			// this.makeParentsInvisible();
@@ -228,7 +229,7 @@ export class SelectionGroup extends THREE.Object3D {
 
 		const go = this.selectedGameObjects[0];
 		if (go.parent != null && go.parent.constructor === GameObject) {
-			this.select(go.parent, false, true, true);
+			this.select(go.parent, false, true);
 		}
 	}
 

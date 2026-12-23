@@ -353,13 +353,13 @@ export default class Editor {
 		Commands
 
 	*/
-	public Select(guid: Guid, multiSelection: boolean, scrollTo: boolean = false, moveGizmo: boolean = false) {
-		this.editorCore.select(guid, multiSelection, scrollTo, moveGizmo);
+	public Select(guid: Guid, multiSelection: boolean, scrollTo: boolean = false) {
+		this.editorCore.select(guid, multiSelection, scrollTo);
 	}
 
 	public SelectMultiple(guids: Guid[]) {
 		guids.forEach((guid: Guid) => {
-			this.editorCore.select(guid, true, false, false);
+			this.editorCore.select(guid, true);
 		});
 	}
 

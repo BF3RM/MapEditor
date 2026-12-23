@@ -463,7 +463,7 @@ export default class VehicleDetails extends Vue {
 	}
 
 	selectPlacement() {
-		window.editor.Select(new Guid(this.asset.placement), false, true, true);
+		window.editor.Select(new Guid(this.asset.placement), false, true);
 		window.editor.threeManager.focus();
 	}
 

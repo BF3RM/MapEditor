@@ -322,7 +322,7 @@ export default class ShaderInspectionPane extends Vue {
 	frameTarget() {
 		const object = this.inspection.materialSlot?.owner || this.inspection.target;
 		if (!object) return;
-		window.editor.Select(object.guid, false, true, true);
+		window.editor.Select(object.guid, false, true);
 		window.editor.threeManager.focus();
 	}
 	chooseReport() {

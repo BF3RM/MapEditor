@@ -288,7 +288,7 @@ export class EditorCore {
 		this.previewBlueprint = null;
 	}
 
-	public select(guid: Guid, multiSelection: boolean, scrollTo: boolean = false, moveGizmo: boolean = false) {
+	public select(guid: Guid, multiSelection: boolean, scrollTo: boolean = false) {
 		// When selecting nothing, deselect all if its not multi selection.
 		if (guid.isEmpty()) {
 			if (!multiSelection) {
@@ -309,7 +309,7 @@ export class EditorCore {
 			editor.threeManager.showGizmo();
 		}
 		this.unhighlight(gameObject.guid);
-		editor.selectionGroup.select(gameObject, multiSelection, scrollTo, moveGizmo);
+		editor.selectionGroup.select(gameObject, multiSelection, scrollTo);
 		editor.threeManager.setPendingRender();
 	}
 

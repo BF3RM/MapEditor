@@ -867,7 +867,7 @@ export default defineComponent({
 				: this.UseObject(member.index);
 
 			if (go) {
-				window.editor.Select(go.guid, event.ctrlKey, true, true);
+				window.editor.Select(go.guid, event.ctrlKey, true);
 			}
 		},
 		OpenDetails() {

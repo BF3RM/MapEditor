@@ -1447,7 +1447,7 @@ export default class BlueprintEditor extends Vue {
 	runNodeAction(key: string, node: string) {
 		const component = this.componentById(componentOf(node))!;
 		if (key === 'open') this.open(component);
-		else window.editor.Select(this.placedObject(component)!.guid, false, true, true);
+		else window.editor.Select(this.placedObject(component)!.guid, false, true);
 	}
 
 	// Puts an unwired object into the graph where the list row is dropped.
