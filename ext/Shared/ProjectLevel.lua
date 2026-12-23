@@ -990,6 +990,32 @@ local function RegistryOf(p_Level, p_Compartment)
 	return Writable(p_Level.registryContainer)
 end
 
+-- The index of each instance in the lists of the registries, by lowercase guid. Made once for each list and load.
+local registryIndices = {}
+
+-- A restart keeps the level's own registry with the copies of the last load. A new copy takes the place of the old one,
+-- so that a client that joins later has the same network ids.
+local function AddToRegistry(p_Registry, p_List, p_Copy)
+	local list = p_Registry[p_List]
+	local key = tostring(p_Registry.partitionGuid) .. p_List
+	local indices = registryIndices[key]
+	if not indices then
+		indices = {}
+		for index, instance in pairs(list) do
+			if instance then
+				indices[tostring(instance.instanceGuid):lower()] = index
+			end
+		end
+		registryIndices[key] = indices
+	end
+	local index = indices[tostring(p_Copy.instanceGuid):lower()]
+	if index then
+		list[index] = p_Copy
+	else
+		list:add(p_Copy)
+	end
+end
+
 -- Points p_Reference at a copy of its blueprint with the object's own records (EbxEdits.ClonePath) written in. The
 -- copies go into the blueprint's partition and registry. A networked blueprint's copied entity data joins the entity
 -- registry, in source guid order, so both realms give them the same network ids.
@@ -1016,8 +1042,7 @@ local function CloneBlueprint(p_Reference, p_Object, p_Level)
 			print('Could not set the variation of ' .. p_Object.guid .. ': ' .. tostring(message))
 		end
 	end
-	local partition = ResourceManager:FindDatabasePartition(blueprint.partitionGuid)
-	local registry = RegistryOf(p_Level, partition.compartment)
+	local registry = RegistryOf(p_Level, ResourceManager:FindDatabasePartition(blueprint.partitionGuid).compartment)
 	local sources = {}
 	-- A path into a nested blueprint copies it too: a networked one needs its entity data registered as well.
 	local networked = blueprint.needNetworkId
@@ -1028,13 +1053,13 @@ local function CloneBlueprint(p_Reference, p_Object, p_Level)
 	table.sort(sources)
 	for _, source in ipairs(sources) do
 		local copy = copies[source]
-		partition:AddInstance(copy)
+		EbxEdits.AddToPartition(copy, blueprint)
 		if networked and copy:Is('GameObjectData') then
-			registry.entityRegistry:add(copy)
+			AddToRegistry(registry, 'entityRegistry', copy)
 		end
 	end
 	p_Reference.blueprint = clone
-	registry.blueprintRegistry:add(clone)
+	AddToRegistry(registry, 'blueprintRegistry', clone)
 	if p_Object.materials and clone:Is('ObjectBlueprint') then
 		materials[tostring(ObjectBlueprint(clone).object.instanceGuid)] = true
 	end
@@ -1096,7 +1121,8 @@ local function AddCopy(p_Change, p_Level)
 	end
 	local reference = FindLevelObject(p_Change)
 	if not reference then return end
-	RegistryOf(p_Level, ResourceManager:FindDatabasePartition(reference.partitionGuid).compartment).referenceObjectRegistry:add(reference)
+	local registry = RegistryOf(p_Level, ResourceManager:FindDatabasePartition(reference.partitionGuid).compartment)
+	AddToRegistry(registry, 'referenceObjectRegistry', reference)
 	if p_Change.edits then
 		CloneBlueprint(reference, p_Change, p_Level)
 	end
@@ -1246,6 +1272,7 @@ local function OnLoadingInfo(info)
 		return
 	end
 	level = LevelData(level)
+	registryIndices = {}
 	if not data.blueprints and not patched then
 		-- The bundles of a new map have its placed objects and register its blueprints.
 		ChangePlacedObjects(level)
@@ -1478,12 +1505,6 @@ function ProjectLevel.Start(p_Data)
 	map = data.map and data.map:lower()
 	mode = data.mode and data.mode:lower()
 	dependencies = data.dependencies or { superBundles = {}, before = {}, after = {}, registries = {} }
-
-	-- Load the level again at a restart of its round. With the changed data of the last load its checksum would differ
-	-- from the one of a client that joins later, and the server refuses such a client.
-	if map then
-		ResourceManager:AlwaysClearGameCompartment(true)
-	end
 
 	materials = {}
 

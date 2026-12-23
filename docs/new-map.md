@@ -105,4 +105,4 @@ The server does not know the author's file name, so Test Build has Rime make the
 
 `ProjectLevel.lua` in the built mod adds the level to the game's list of levels, on the server and on the client. It applies the changes of the map's own objects when the level's data loads, in the editor and in the built mod. It also mounts `Chunks/NAME`. Without that the server waits forever at "Loading terrain".
 
-A round restart loads a built map again instead of keeping its data. The changes would otherwise go into the checksum of the level, and the server would refuse every player who joins after the restart ("Level Checksum Failed!").
+A round restart keeps the data of a built map, as on a map of the game. The server needs a version of VU that keeps the checksum of the level's first load. An older one refuses every player who joins after a restart ("Level Checksum Failed!").

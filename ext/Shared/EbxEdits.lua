@@ -1105,8 +1105,9 @@ local function MarkConnection(p_Owner, p_Connection, p_TypeName)
 	end
 end
 
--- A partition that stays loaded for the next level still has the element of the last one.
-local function AddToPartition(p_New, p_Owner)
+---Adds p_New to the partition of p_Owner. A partition that stays loaded for the next level still has the element of the
+---last one.
+function EbxEdits.AddToPartition(p_New, p_Owner)
 	local s_Partition = p_Owner.partitionGuid and ResourceManager:FindDatabasePartition(p_Owner.partitionGuid)
 
 	if s_Partition == nil then
@@ -1154,7 +1155,7 @@ local function Add(p_Target, p_Record, p_Copies)
 		if p_Copies ~= nil then
 			p_Copies[Key(s_New.instanceGuid)] = s_New
 		else
-			AddToPartition(s_New, p_Target.owner)
+			EbxEdits.AddToPartition(s_New, p_Target.owner)
 		end
 	end
 
