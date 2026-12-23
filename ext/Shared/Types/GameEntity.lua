@@ -23,7 +23,16 @@ end
 
 function GameEntity:OnDestroyed()
 	self.entity = nil
+
+	-- The engine reuses instance ids of destroyed entities. Forget this one, otherwise the next entity that gets
+	-- the same id is mistaken for this one and never gets enabled.
+	if GameObjectManager.m_PendingEntities[self.instanceId] == self then
+		GameObjectManager.m_PendingEntities[self.instanceId] = nil
+	end
+
+	GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
 end
+
 function GameEntity:GetGameEntityTransferData()
 	local s_GameEntityTransferData = {
 		indexInBlueprint = self.indexInBlueprint,
