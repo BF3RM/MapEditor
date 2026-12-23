@@ -170,11 +170,7 @@ export default class HierarchyComponent extends EditorComponent {
 				return;
 			}
 
-			const rootId =
-				gameObject.origin === GAMEOBJECT_ORIGIN.VANILLA || gameObject.origin == GAMEOBJECT_ORIGIN.NOHAVOK
-					? 'vanilla_root'
-					: 'custom_root';
-			this.addRow(roots.get(rootId)!, node);
+			this.addRow(roots.get(node.content![0].rootId)!, node);
 		});
 
 		for (const [rootId, children] of roots) {
@@ -201,6 +197,7 @@ export default class HierarchyComponent extends EditorComponent {
 			content: [
 				{
 					parentGuid: gameObject.parentData.guid,
+					rootId: this.isOfLevel(gameObject) ? 'vanilla_root' : 'custom_root',
 					madeInPlay: gameObject.isMadeInPlay && gameObject.parentData.guid.isEmpty(),
 					enabled: gameObject.enabled,
 					raycastEnabled: gameObject.raycastEnabled,
@@ -208,6 +205,15 @@ export default class HierarchyComponent extends EditorComponent {
 				}
 			]
 		};
+	}
+
+	/** An edited object of the level has the origin of a placed one, but keeps its reference in the level. */
+	private isOfLevel({ origin, originalRef }: GameObject) {
+		return (
+			origin === GAMEOBJECT_ORIGIN.VANILLA ||
+			origin === GAMEOBJECT_ORIGIN.NOHAVOK ||
+			originalRef?.instanceGuid.isEmpty() === false
+		);
 	}
 
 	// The folder that the Outliner makes for some objects, or null.
@@ -292,12 +298,7 @@ export default class HierarchyComponent extends EditorComponent {
 					this.addRow(this.existingParents.get(parentId)!, entry);
 				} else {
 					// Entry does not have a parent.
-					const rootId =
-						gameObject.origin === GAMEOBJECT_ORIGIN.VANILLA ||
-						gameObject.origin == GAMEOBJECT_ORIGIN.NOHAVOK
-							? 'vanilla_root'
-							: 'custom_root';
-
+					const { rootId } = entry.content[0];
 					if (!this.existingParents.has(rootId)) {
 						this.existingParents.set(rootId, []);
 					}
