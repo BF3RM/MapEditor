@@ -17,33 +17,37 @@
 					@mousedown.prevent="start($event, item, pane.stack)"
 				>
 					<span class="dock-label">{{ label(item) }}</span>
-					<span
-						v-if="
-							item.panel !== 'details' ||
-							item.pinned ||
-							selection ||
-							activeGameplay ||
-							activeAsset ||
-							activeBlueprint ||
-							prototypeFocused
-						"
-						class="dock-pin"
-						:title="item.pinned ? 'Unpin tab' : 'Pin tab'"
-						@mousedown.stop
-						@dblclick.stop
-						@click.stop="pin(item, pane.stack)"
-						><i
-					/></span>
-					<span
-						v-if="item.id !== 'level'"
-						class="dock-close"
-						title="Close tab"
-						aria-label="Close tab"
-						@mousedown.stop
-						@dblclick.stop
-						@click.stop="close(item)"
-						><i
-					/></span>
+					<i class="dock-tab-room" />
+					<div class="dock-tab-buttons">
+						<span
+							v-if="
+								item.pinned ||
+								(pane.stack.active === item.id &&
+									(item.panel !== 'details' ||
+										selection ||
+										activeGameplay ||
+										activeAsset ||
+										activeBlueprint ||
+										prototypeFocused))
+							"
+							class="dock-pin"
+							:title="item.pinned ? 'Unpin tab' : 'Pin tab'"
+							@mousedown.stop
+							@dblclick.stop
+							@click.stop="pin(item, pane.stack)"
+							><i
+						/></span>
+						<span
+							v-if="item.id !== 'level'"
+							class="dock-close"
+							title="Close tab"
+							aria-label="Close tab"
+							@mousedown.stop
+							@dblclick.stop
+							@click.stop="close(item)"
+							><i
+						/></span>
+					</div>
 				</div>
 			</div>
 			<span
@@ -147,6 +151,7 @@
 				@ready="setBlueprint(view.tab.id, $event)"
 				@inspect="view.visible && showProperties(view.tab)"
 			/>
+			<history v-else-if="view.tab.panel === 'history'" :visible="view.visible" />
 			<WeaponPrototype v-else-if="view.tab.panel === 'weaponPrototype'" />
 			<component v-else :is="view.tab.panel === 'output' ? 'OutputLog' : view.tab.panel" />
 		</div>
@@ -170,6 +175,7 @@ import {
 	arrange,
 	defaults,
 	insert,
+	Neighbors,
 	removeTab,
 	restoreLayout,
 	restorePopped,
@@ -268,6 +274,8 @@ export default class DockHost extends Vue {
 	nextDetails = 1;
 	focusedTab = '';
 	propertyFocus = '';
+	// Where each closed tab was, by tab id, so that it opens there again.
+	closed: Record<string, Neighbors> = {};
 	// Open blueprint editors by tab id. The unpinned Details shows the focused one.
 	blueprints: Record<string, blueprint> = {};
 	// Open shader documents by tab id, the same way.
@@ -574,8 +582,9 @@ export default class DockHost extends Vue {
 	}
 
 	key(e: KeyboardEvent) {
-		if (e.key === 'Escape' && this.maximized && document.querySelector('.color-picker-popover')) return;
-		if (e.key === 'Escape' && (this.drag || this.maximized)) {
+		const isEscape = e.key === 'Escape' || e.keyCode === 27;
+		if (isEscape && this.maximized && document.querySelector('.color-picker-popover')) return;
+		if (isEscape && (this.drag || this.maximized)) {
 			if (this.drag) this.cancel();
 			else this.maximized = null;
 		} else if (e.ctrlKey && (e.code === 'Space' || e.key === ' ')) {
@@ -661,25 +670,10 @@ export default class DockHost extends Vue {
 	open(name: Panel | 'reset' | 'new-details', object?: GameObject) {
 		this.maximized = null;
 		if (name === 'reset') {
-			for (const { tab } of this.popped.slice()) this.returnTab(tab);
-			const tabs = stacks(this.root).flatMap((group) => group.tabs);
+			for (const { tab } of this.popped) closeDesktopWindow(tab.id);
+			this.popped = [];
+			this.closed = {};
 			this.root = defaults();
-			for (const item of tabs) {
-				const group = this.find(item.id);
-				if (group)
-					group.tabs.splice(
-						group.tabs.findIndex((t) => t.id === item.id),
-						1,
-						item
-					);
-				else {
-					const panel =
-						item.panel === 'details' ? 'details' : opensBesideLevel(item.panel) ? 'outliner' : 'level';
-					insert(this.root, this.find(panel)!, item, 'center');
-				}
-			}
-			this.find('level')!.active = 'level';
-			this.find('details')!.active = 'details';
 			this.changed();
 			return;
 		}
@@ -719,6 +713,8 @@ export default class DockHost extends Vue {
 			const current = existing.tabs.find((t) => t.id === item.id)!;
 			if (item.entry) this.$set(current, 'entry', item.entry);
 			if (item.gameplay) this.$set(current, 'gameplay', item.gameplay);
+		} else if (this.putBack(item, this.closed[item.id] || {})) {
+			delete this.closed[item.id];
 		} else if (panels[item.panel].place === 'bottom') {
 			const bottom = this.placed('bottom');
 			this.root = insert(this.root, bottom || this.root, item, bottom ? 'center' : 'bottom', '', 0.3);
@@ -756,7 +752,35 @@ export default class DockHost extends Vue {
 		this.changed();
 	}
 
+	// The tabs on both sides of a docked one.
+	neighbors(item: Tab): Neighbors {
+		const { tabs } = this.find(item.id)!;
+		const index = tabs.findIndex((t) => t.id === item.id);
+		return { before: tabs[index - 1]?.id, after: tabs[index + 1]?.id };
+	}
+
+	// Docks a tab beside one of its former neighbors. False when both are gone.
+	putBack(item: Tab, { before, after }: Neighbors) {
+		// Terrain never shares a stack with the level, as in move().
+		const level = this.find('level');
+		const home = (neighbor?: string) => {
+			const group = neighbor ? this.find(neighbor) : undefined;
+			return group && !(item.panel === 'terrain' && group === level) ? group : undefined;
+		};
+		const next = home(after);
+		const previous = home(before);
+		if (next) {
+			insert(this.root, next, item, 'center', after);
+		} else if (previous) {
+			const tabs = previous.tabs;
+			const following = tabs[tabs.findIndex((t) => t.id === before) + 1];
+			insert(this.root, previous, item, 'center', following ? following.id : '');
+		}
+		return !!next || !!previous;
+	}
+
 	close(item: Tab) {
+		this.closed[item.id] = this.neighbors(item);
 		this.maximized = null;
 		this.root = removeTab(this.root, item.id)!;
 		this.changed();
@@ -765,13 +789,10 @@ export default class DockHost extends Vue {
 	popOut(item: Tab, rect: Rect) {
 		const width = Math.max(360, Math.round(rect.w));
 		const height = Math.max(300, Math.round(rect.h));
-		const tabs = this.find(item.id)!.tabs;
-		const index = tabs.indexOf(item);
-		const before = index > 0 ? tabs[index - 1].id : undefined;
-		const after = index < tabs.length - 1 ? tabs[index + 1].id : undefined;
+		const neighbors = this.neighbors(item);
 		this.maximized = null;
 		this.root = removeTab(this.root, item.id)!;
-		this.popped.push({ tab: item, width, height, before, after });
+		this.popped.push({ tab: item, width, height, ...neighbors });
 		openDesktopWindow(item.id, this.label(item), width, height);
 		this.focus(item);
 		this.changed();
@@ -798,23 +819,9 @@ export default class DockHost extends Vue {
 	dock(id: string) {
 		const index = this.popped.findIndex((p) => p.tab.id === id);
 		if (index < 0) return;
-		const { tab: item, before, after } = this.popped.splice(index, 1)[0];
-		// Terrain never shares a stack with the level, as in move().
-		const level = this.find('level');
-		const home = (neighbor?: string) => {
-			const group = neighbor ? this.find(neighbor) : undefined;
-			return group && !(item.panel === 'terrain' && group === level) ? group : undefined;
-		};
-		const next = home(after);
-		const previous = home(before);
-		if (next) {
-			insert(this.root, next, item, 'center', after);
-		} else if (previous) {
-			const tabs = previous.tabs;
-			const following = tabs[tabs.findIndex((t) => t.id === before) + 1];
-			insert(this.root, previous, item, 'center', following ? following.id : '');
-		}
-		this.show(item);
+		const [floating] = this.popped.splice(index, 1);
+		this.putBack(floating.tab, floating);
+		this.show(floating.tab);
 	}
 
 	windowsChanged() {
@@ -988,8 +995,10 @@ export default class DockHost extends Vue {
 	}
 	.dock-tab {
 		height: 29px;
-		min-width: 116px;
-		padding: 0 6px 0 10px;
+		position: relative;
+		flex: 0 1 auto;
+		min-width: 48px;
+		padding: 0 8px;
 		border-right: 1px solid #15181b;
 		border-top: 2px solid transparent;
 		cursor: grab;
@@ -997,10 +1006,7 @@ export default class DockHost extends Vue {
 		&:hover {
 			background: #343941;
 		}
-		// The label shrinks before the buttons when the current tab is wider than its pane.
 		&.current {
-			flex-shrink: 0;
-			max-width: 100%;
 			background: #333a42;
 			color: #fff;
 			border-top-color: #65b5ed;
@@ -1011,7 +1017,7 @@ export default class DockHost extends Vue {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		max-width: 235px;
-		min-width: 16px;
+		min-width: 0;
 	}
 	.dock-pin,
 	.dock-max,
@@ -1049,6 +1055,35 @@ export default class DockHost extends Vue {
 			height: 4px;
 			background: #aeb7c0;
 		}
+	}
+	// Room for the buttons. In a narrow panel it goes first, and the buttons lie over the end of the label, so the
+	// labels never move.
+	.dock-tab-room {
+		flex: 0 100 40px;
+		min-width: 0;
+	}
+	.dock-tab-buttons {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		display: flex;
+		align-items: center;
+		.dock-pin,
+		.dock-close {
+			display: none;
+			height: 100%;
+			margin: 0;
+			background: #343941;
+			&:hover {
+				background: #46505b;
+			}
+		}
+	}
+	.dock-tab:hover .dock-tab-buttons .dock-pin,
+	.dock-tab:hover .dock-tab-buttons .dock-close,
+	.pinned .dock-tab-buttons .dock-pin {
+		display: flex;
 	}
 	.pinned .dock-pin i {
 		background: #65b5ed;

@@ -175,14 +175,17 @@ export function restoreLayout(): Layout {
 	return defaults();
 }
 
-// A tab shown in a native desktop window, with the window size to reopen it at
-// and the ids of its neighbors in the stack it left, so it can dock back in place.
-export interface Popped {
+// The ids of the tabs beside a tab in the stack it left, so it can dock back in place.
+export interface Neighbors {
+	before?: string;
+	after?: string;
+}
+
+// A tab shown in a native desktop window, with the window size to reopen it at.
+export interface Popped extends Neighbors {
 	tab: Tab;
 	width: number;
 	height: number;
-	before?: string;
-	after?: string;
 }
 
 const poppedStorage = 'mapeditor.desktop.1';

@@ -12,7 +12,7 @@
 		</div-->
 		<!-- always the last key-outline; class replaces the Gameface-unsupported :last-of-type -->
 		<div class="key-outline key-outline-last">{{ keys }}</div>
-		<span>{{ description }}</span>
+		<span class="key-description">{{ description }}</span>
 	</div>
 </template>
 
@@ -63,15 +63,19 @@ export default defineComponent({
 	font-size: 13px;
 	line-height: 16px;
 
+	.key-description {
+		min-width: 0;
+	}
+
 	.key-outline {
 		border: 0.2vmin solid #fff;
 		border-radius: 0.75vmin;
 		margin: 0 0.5vmin 0 0;
 		height: 3.25vmin;
 		box-sizing: border-box;
-		min-width: 3vmin;
-		max-width: 5vmin;
-		padding: 0 2vmin;
+		min-width: 5vmin;
+		padding: 0 0.75vmin;
+		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;

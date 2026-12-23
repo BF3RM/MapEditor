@@ -23,7 +23,7 @@
 </template>
 
 <script lang="ts">
-import { Component } from 'vue-property-decorator';
+import { Component, Prop, Watch } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
 import Command from '@/script/libs/three/Command';
@@ -33,6 +33,8 @@ import Command from '@/script/libs/three/Command';
 	}
 })
 export default class HistoryComponent extends EditorComponent {
+	@Prop(Boolean) readonly visible!: boolean;
+
 	private connection: { disconnect(): void } | null = null;
 
 	mounted() {
@@ -44,6 +46,12 @@ export default class HistoryComponent extends EditorComponent {
 		if (this.connection) {
 			this.connection.disconnect();
 		}
+	}
+
+	// A hidden panel has no size, so the list goes to the present step when the panel comes to the front.
+	@Watch('visible', { immediate: true })
+	onVisible() {
+		if (this.visible) this.scrollToCurrent();
 	}
 
 	undos: Command[] = [];
@@ -79,18 +87,23 @@ export default class HistoryComponent extends EditorComponent {
 		this.redos = window.editor.history.redos.slice().reverse();
 
 		if (appended) {
-			this.$nextTick(() => this.scrollToLatest());
+			this.scrollToCurrent();
 		}
 	}
 
 	// Gameface: scrollIntoView is unreliable, so set scrollTop on the scrolling container
-	// (EditorComponent's .panel-body) directly.
-	private scrollToLatest() {
-		const body = this.$el ? (this.$el.querySelector('.panel-body') as HTMLElement | null) : null;
+	// (EditorComponent's .panel-body) directly, once the page has laid the entries out.
+	private scrollToCurrent() {
+		requestAnimationFrame(() =>
+			requestAnimationFrame(() => {
+				const body = this.$el.querySelector('.panel-body');
+				const current = this.$el.querySelector('.current');
+				if (!body || !current) return;
 
-		if (body) {
-			body.scrollTop = body.scrollHeight;
-		}
+				const offset = current.getBoundingClientRect().top - body.getBoundingClientRect().top;
+				body.scrollTop += offset - body.clientHeight / 2;
+			})
+		);
 	}
 
 	goToState(id: number) {

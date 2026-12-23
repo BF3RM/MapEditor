@@ -180,15 +180,18 @@ export default defineComponent({
 			display: flex;
 			flex-direction: column;
 			gap: 10px;
+
+			/* Gameface wraps a text at the width of its row, not at what the keys leave of it. */
+			::v-deep .key-description {
+				flex: 1 1 0;
+			}
 		}
 	}
 }
 
 .hotkey-window {
 	.footer {
-		position: absolute;
-		bottom: 1.5vh;
-		right: 1.5vh;
+		padding: 0 1.5vh 1.5vh;
 	}
 
 	::v-deep .window {
