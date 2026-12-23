@@ -491,8 +491,9 @@ export default defineComponent({
 				this.lastError = false;
 			}
 		},
-		cursor() {
-			return window.editor.editorCore.screenToWorldTransform.clone().toTable();
+		/** The point the camera looks at, where a clicked blueprint spawns too. */
+		placement() {
+			return window.editor.editorCore.getRaycastTransform().toTable();
 		},
 		Confirm() {
 			if (!this.canConfirm) {
@@ -500,7 +501,7 @@ export default defineComponent({
 			}
 			const name = this.newName.trim();
 			if (this.mode === 'new') {
-				window.vext.SendMessage(new CreateAssetMessage(name, [], [], this.cursor()));
+				window.vext.SendMessage(new CreateAssetMessage(name, [], [], this.placement()));
 			} else if (this.mode === 'selection') {
 				const group = window.editor.selectionGroup;
 				const guids = group ? group.selectedGameObjects.map((go) => go.guid.toString()) : [];
@@ -569,7 +570,7 @@ export default defineComponent({
 			if (!this.selected) {
 				return;
 			}
-			window.vext.SendMessage(new PlaceAssetMessage(this.selected.name, this.cursor()));
+			window.vext.SendMessage(new PlaceAssetMessage(this.selected.name, this.placement()));
 			Log(LOGLEVEL.INFO, 'Placing asset ' + this.selected.name);
 		},
 		Delete() {

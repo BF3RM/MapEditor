@@ -28,6 +28,7 @@ import { signals } from '@/script/modules/Signals';
 import { EDITOR_MODE, GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
+import SetSelectableCommand from '@/script/commands/SetSelectableCommand';
 import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
@@ -173,8 +174,10 @@ export default class Editor {
 		signals.objectFocused.emit(target);
 	}
 
-	public MiniBrushRandomizedDuplicate() {
-		const spawnTransform = this.editorCore.screenToWorldTransform.clone();
+	/** Copies the selected object to `position`, with a random rotation and scale. */
+	public MiniBrushRandomizedDuplicate(position: Vec3) {
+		const spawnTransform = new LinearTransform();
+		spawnTransform.trans = position;
 		const scaleRandomness = Math.random() / 2 - 0.25; // +- 0.25
 		spawnTransform.scale = new Vec3(
 			spawnTransform.scale.x + scaleRandomness,
@@ -309,11 +312,9 @@ export default class Editor {
 		this.execute(command);
 	}
 
-	public ToggleRaycastEnabled(guid: Guid, enabled: boolean) {
-		const go = this.getGameObjectByGuid(guid);
-		if (go) {
-			go.raycastEnabled = enabled;
-		}
+	/** Can clicks in the viewport select this object and its children? Saved with the project. */
+	public SetSelectable(guid: Guid, selectable: boolean) {
+		this.execute(new SetSelectableCommand(guid, selectable));
 	}
 
 	public getGameObjectByGuidStr(s: string) {
@@ -612,6 +613,14 @@ export default class Editor {
 
 		const isDeletedVanillaObject = commandActionResult.gameObjectTransferData.isDeleted;
 		gameObject.Disable(); // isDeletedVanillaObject:);
+	}
+
+	public onSetSelectable(commandActionResult: CommandActionResult) {
+		const { guid, isSelectable } = commandActionResult.gameObjectTransferData;
+		const gameObject = this.getGameObjectByGuid(guid);
+		if (gameObject) {
+			gameObject.raycastEnabled = isSelectable !== false;
+		}
 	}
 
 	public onObjectChanged(object: GameObject) {

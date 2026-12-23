@@ -98,7 +98,8 @@ function Editor:Raycast()
 	if self.m_PendingRaycast.type == RaycastType.Mouse then
 		WebUpdater:AddUpdate('SetScreenToWorldPosition', {
 			type = "SetScreenToWorldPosition",
-			position = s_Transform.trans
+			position = s_Transform.trans,
+			id = self.m_PendingRaycast.id
 		}, true)
 	end
 
@@ -155,10 +156,12 @@ function Editor:UpdateCameraTransform()
 	self.m_CameraTransform = s_Transform
 end
 
-function Editor:SetPendingRaycast(p_Type, p_Direction)
+-- p_Id: returned with the answer, so the WebUI knows which of its rays it belongs to.
+function Editor:SetPendingRaycast(p_Type, p_Direction, p_Id)
 	self.m_PendingRaycast = {
 		type = p_Type,
-		direction = p_Direction
+		direction = p_Direction,
+		id = p_Id
 	}
 end
 

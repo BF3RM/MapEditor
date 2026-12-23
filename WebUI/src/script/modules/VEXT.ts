@@ -37,6 +37,7 @@ export default class VEXTInterface {
 			SetVariation: signals.setVariation.emit,
 			EnabledGameObject: signals.enabledGameObject.emit,
 			DisabledGameObject: signals.disabledGameObject.emit,
+			SetSelectable: editor.onSetSelectable.bind(editor),
 			SetField: signals.setEBXField.emit,
 			TerrainStrokeApplied: (result: CommandActionResult) => editor.terrainBrush.onStrokeApplied(result.raw),
 			TerrainStrokeReverted: (result: CommandActionResult) => editor.terrainBrush.onStrokeReverted(result.raw)
@@ -262,7 +263,10 @@ export default class VEXTInterface {
 	}
 
 	public SetScreenToWorldPosition(message: SetScreenToWorldTransformMessage) {
-		editor.setScreenToWorldPosition(Vec3.setFromTable(message.position));
+		const position = Vec3.setFromTable(message.position);
+		editor.setScreenToWorldPosition(position);
+		editor.threeManager.assetDrag.onRayPosition(position.clone(), message.id);
+		editor.threeManager.miniBrush.onRayPosition(position.clone(), message.id);
 	}
 
 	public UpdateCameraTransform(transform: ILinearTransform) {

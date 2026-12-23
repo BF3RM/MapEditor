@@ -223,6 +223,7 @@ import Reference from '@/script/types/ebx/Reference';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from '@/script/components/EditorComponents/Inspector/EBXComponents/ReferenceProperty.vue';
 import { Promised } from 'vue-promised';
+import { Matrix4 } from 'three';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { WORLD_SPACE } from '@/script/types/Enums';
 import SetEBXFieldCommand, { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
@@ -417,11 +418,13 @@ export default class InspectorComponent extends EditorComponent {
 	onLocalInput(newTrans: LinearTransform) {
 		const group = window.editor.selectionGroup;
 		if (group !== null) {
-			// Move selection group to the new position.
-			// group.setMatrix(newTrans.toMatrix());
-			group.position.set(newTrans.position.x, newTrans.position.y, newTrans.position.z);
-			group.scale.set(newTrans.scale.x, newTrans.scale.y, newTrans.scale.z);
-			group.rotation.setFromQuaternion(newTrans.rotation);
+			// The fields are relative to the parent of the object, the group moves in the world.
+			const world = new Matrix4().compose(newTrans.position, newTrans.rotation, newTrans.scale);
+			const parent = group.selectedGameObjects[0]?.parent;
+			if (parent) {
+				world.premultiply(parent.matrixWorld);
+			}
+			world.decompose(group.position, group.quaternion, group.scale);
 
 			group.onClientOnlyMove();
 			window.editor.editorCore.RequestUpdate();
