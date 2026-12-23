@@ -469,7 +469,7 @@ export default class HierarchyComponent extends EditorComponent {
 
 		// Double-click (a click event with detail 2) = focus the camera on the object.
 		if (e.type === 'click' && e.detail === 2) {
-			window.editor.Focus(guid);
+			window.editor.threeManager.focus();
 			return;
 		}
 

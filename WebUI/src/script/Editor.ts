@@ -159,23 +159,6 @@ export default class Editor {
 		signals.favoritesChanged.emit();
 	}
 
-	public Focus(guid: Guid) {
-		let target: GameObject | SelectionGroup | undefined;
-		if (guid) {
-			target = this.getGameObjectByGuid(guid);
-		} else {
-			target = this.selectionGroup;
-			if (target.selectedGameObjects.length === 0) {
-				return;
-			} // Nothing specified, nothing selected. skip.
-		}
-		if (target === undefined) {
-			return;
-		}
-		this.threeManager.focus(target);
-		signals.objectFocused.emit(target);
-	}
-
 	public MiniBrushRandomizedDuplicate() {
 		const spawnTransform = this.editorCore.screenToWorldTransform.clone();
 		const scaleRandomness = Math.random() / 2 - 0.25; // +- 0.25

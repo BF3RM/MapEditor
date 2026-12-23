@@ -673,7 +673,15 @@ export class THREEManager {
 	}
 
 	private computeSelectionBounds(): { center: THREE.Vector3; radius: number } | null {
-		const box = this.getBounds(editor.selectionGroup.selectedGameObjects);
+		const box = new THREE.Box3();
+
+		for (const gameObject of editor.selectionGroup.selectedGameObjects) {
+			const bounds = this.getBounds([gameObject]);
+			// A start position or a light has no box.
+			if (bounds.isEmpty()) bounds.expandByPoint(gameObject.getWorldPosition(new THREE.Vector3()));
+			box.union(bounds);
+		}
+
 		if (box.isEmpty()) {
 			return null;
 		}
@@ -714,32 +722,18 @@ export class THREEManager {
 		this.camera.updateMatrixWorld();
 	}
 
-	public focus(target?: THREE.Object3D) {
+	public focus() {
 		const scope = this;
-
-		if (target === undefined) {
-			if (editor.selectionGroup.selectedGameObjects.length !== 1) {
-				target = editor.selectionGroup;
-			}
-			target = editor.selectionGroup.selectedGameObjects[0];
-		}
-		if (!target) {
-			return;
-		}
 
 		// Frame the SELECTION BOUNDS (like Unreal's "Frame Selected"): use the combined
 		// world-space bounding SPHERE of all selected objects (not the pivot) so framing is
 		// correct regardless of object size or an offset pivot.
 		const bounds = this.computeSelectionBounds();
-		const center = new THREE.Vector3();
-		let radius: number;
-		if (bounds) {
-			center.copy(bounds.center);
-			radius = bounds.radius;
-		} else {
-			center.setFromMatrixPosition(target.matrixWorld);
-			radius = 1.5; // no AABB entities -> pivot + small default
+		if (!bounds) {
+			return;
 		}
+		const { center } = bounds;
+		const radius = bounds.radius || 1.5; // one object without a box -> small default
 
 		// Distance for the whole sphere to fit inside the narrower side of the Level panel,
 		// plus a framing margin, clamped.
@@ -767,11 +761,6 @@ export class THREEManager {
 			scope.cameraControls.setLookAt(newPos.x, newPos.y, newPos.z, ahead.x, ahead.y, ahead.z, true);
 		} else {
 			window.vext.SendEvent('FocusCamera', { transform, duration: 0.26 });
-		}
-
-		if (target instanceof GameObject) {
-			const gameObject = target as GameObject;
-			signals.objectFocused.emit(gameObject.guid);
 		}
 
 		scope.setPendingRender();

@@ -87,8 +87,6 @@ export const signals = {
 	objectSelected: new Signal(),
 	objectDeselected: new Signal(),
 
-	objectFocused: new Signal(),
-
 	objectAdded: new Signal(),
 	objectRemoved: new Signal(),
 
