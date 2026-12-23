@@ -175,8 +175,6 @@ def build(pack, rime, game, dotnet=None, force=False, quiet=False):
         f.write(key + "\n")
     size = os.path.getsize(os.path.join(dest, tag + ".sb"))
     say("wrote sb/%s.sb (%.1f MB, %d clone(s)) and %s" % (sb_name, size / 1e6, len(with_terrain), os.path.relpath(refs, ROOT)))
-    if sb_name not in open(os.path.join(ROOT, "mod.json"), encoding="utf-8").read():
-        say("add \"%s\" to mod.json's superbundles" % sb_name)
     return mount
 
 

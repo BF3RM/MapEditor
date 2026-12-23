@@ -17,6 +17,9 @@ import project_content
 
 TYPES = "PrefabBlueprint,EffectBlueprint,ObjectBlueprint,SpatialPrefabBlueprint,VehicleBlueprint,SoldierBlueprint"
 
+# What this script builds (.gitignore): never in the committed mod.json.
+GENERATED = re.compile(r'Win32/mapeditor/(\w+_refs(_\d+)?|mapeditor_slice)$')
+
 
 def index(root, packs, game, cmd):
     shared = root / "ext/Shared"
@@ -57,6 +60,19 @@ def index(root, packs, game, cmd):
     print(f'Indexed {len(rows)} pack blueprints')
 
 
+def declare(root, mounts, output=None):
+    """List the built superbundles in mod.json: VU loads only listed ones, and logs an error for a missing one.
+    With a separate output, the list goes into a copy there, to be installed over the mod with the bundles."""
+    text = (root / 'mod.json').read_text(encoding='utf-8')
+    built = ['Win32/' + m for m in mounts]
+    names = [n for n in json.loads(text)['Superbundles'] if not GENERATED.match(n)] + built
+    rows = ',\n'.join('\t\t' + json.dumps(n) for n in names)
+    new = re.sub(r'"Superbundles": \[.*?\]', lambda _: '"Superbundles": [\n' + rows + '\n\t]', text, count=1, flags=re.S)
+    dest = (output or root) / 'mod.json'
+    if not dest.exists() or dest.read_text(encoding='utf-8') != new:
+        dest.write_text(new, encoding='utf-8')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--shared-bundles', help='comma-separated guaranteed gameplay bundles')
@@ -65,21 +81,22 @@ def main():
     if bool(args.shared_bundles) != bool(args.project_output):
         parser.error('--shared-bundles and --project-output must be used together')
     root = Path(build_refs.ROOT)
-    packs = sorted(p.parent.name for p in (root / "ext/Shared/ContentPacks").glob("*/Refs.lua"))
+    packs = sorted(p.parent.name for p in (root / "ext/Shared/ContentPacks").glob("*/Common.lua"))
     if not packs:
         return
     game = build_refs.default_game()
     if not game:
         sys.exit("MapEditor content packs need a local Battlefield 3 install. Set BF3_GAME.")
     rime = level.generator_rime(level.generator())
-    for pack in packs:
-        build_refs.build(pack, str(rime), game)
+    refs = [build_refs.build(pack, str(rime), game) for pack in packs]
     index(root, packs, game, build_refs.rime_command(str(rime)))
     with level.cache_lock('editor-projects'):
         shared = args.shared_bundles.split(',') if args.shared_bundles else ()
         project_content.prepare(root, game, shared, args.project_output)
         # The content build keeps non-CAS DLC chunks and their bundle metadata.
         destruction.prepare(args.project_output or root, game, build_refs.rime_command(level.content_rime()))
+        slice_mount = content_mod.names(project_content.NAME)[1]
+        declare(root, [m for m in refs if m] + [slice_mount, *destruction.MOUNTS], args.project_output)
 
 
 if __name__ == "__main__":

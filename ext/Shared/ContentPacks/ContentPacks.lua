@@ -7,7 +7,8 @@ Levels/<Level>.lua, Levels/<Level>/<GameMode>.lua and GameModes/<GameMode>.lua, 
 BF3RM/RMBundleLoader (MIT, (c) 2023 Flash_Hit a/k/a Bree_Arnold), whose loading logic this ports.
 The RealityMod pack is copied from RMBundleLoader by tools/content_packs/sync_realitymod.sh.
 
-Refs.lua maps catalog-backed bundles to terrain-free references built by build_refs.py. Bundles
+Refs.lua maps catalog-backed bundles to terrain-free references. build_refs.py generates both locally;
+without them every bundle comes from its native superbundle. Bundles
 with embedded streaming assets stay in their native superbundles, with foreign visual terrains
 filtered by OnVisualTerrainLoad.
 

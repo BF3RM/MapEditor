@@ -10,7 +10,7 @@ import build_refs
 # A client holds a whole file in memory while it downloads it from the server, and exits when its 32-bit
 # address space has no room for it: a 1.2 GB file could not be joined. The 19 expansion levels are not in
 # the game's catalog, so their clones embed 77 to 148 MB each. Adjacent levels go to different files, which
-# gives every expansion level its own. mod.json lists the files.
+# gives every expansion level its own.
 MOUNT = 'mapeditor/destruction_refs'
 MOUNTS = (MOUNT,) + tuple(f'{MOUNT}_{i}' for i in range(1, 20))
 MAX_FILE = 256 << 20
@@ -52,7 +52,9 @@ def commands(groups, projects=()):
 
 def prepare(root, game, cmd):
     shared = root / 'ext/Shared'
-    names = sorted(set(re.findall(r'"(levels/[^"]+)"', (shared / 'BundleManager/Catalog.lua').read_text())))
+    # root can be a separate output directory, which holds only generated files.
+    catalog = Path(build_refs.ROOT) / 'ext/Shared/BundleManager/Catalog.lua'
+    names = sorted(set(re.findall(r'"(levels/[^"]+)"', catalog.read_text())))
     project = (shared / 'ProjectContent.lua').read_text()
     mount = re.search(r'\["mount"\] = "([^"]+)"', project).group(1)
     projects = sorted(set(re.findall(r'\["bundle"\] = "([^"]+)"', project)))
