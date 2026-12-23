@@ -19,6 +19,8 @@ trap 'rm -rf "$OUT"' EXIT
 	"$WEBUI/src/script/modules/GizmoHandles.ts" \
 	"$WEBUI/src/script/modules/FocalPoint.ts"
 
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/MiniBrush.ts"
+node "$HERE/mini_brush.test.mjs" "$OUT/MiniBrush.js"
 FAIL=0
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
 node "$HERE/gizmo_handles.test.mjs" "$OUT/GizmoHandles.js" || FAIL=1

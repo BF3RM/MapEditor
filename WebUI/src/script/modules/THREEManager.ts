@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ILinearTransform, LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { GameObject } from '@/script/types/GameObject';
 import { Vec2 } from '@/script/types/primitives/Vec2';
+import { Vec3 } from '@/script/types/primitives/Vec3';
 import { signals } from '@/script/modules/Signals';
 
 import CameraControlWrapper from '@/script/modules/three/CameraControlWrapper';
@@ -16,6 +17,8 @@ import { AXES, GizmoHandle, IGizmoView, pickGizmoHandle, snap, snapPosition } fr
 import { focalPointFor, isLookingAt, nextFocus } from '@/script/modules/FocalPoint';
 import { Intersection } from 'three';
 import { AssetDrag } from '@/script/modules/AssetDrag';
+import { MiniBrush } from '@/script/modules/MiniBrush';
+import { nextRayId, SetScreenToWorldTransformMessage } from '@/script/messages/SetScreenToWorldTransformMessage';
 
 /**
  * Gameface (Coherent) has NO working WebGL context, so `new THREE.WebGLRenderer()`
@@ -182,6 +185,11 @@ export class THREEManager {
 	private clock = new THREE.Clock();
 	private cameraHasMoved: boolean;
 	public miniBrushEnabled = false;
+	public miniBrush = new MiniBrush<Vec2, Vec3>(
+		() => editor.selectionGroup.selectedGameObjects.length > 0,
+		(mousePos) => this.castWorldRay(mousePos),
+		(position) => editor.MiniBrushRandomizedDuplicate(position)
+	);
 
 	private raycaster = new THREE.Raycaster();
 
@@ -510,9 +518,6 @@ export class THREEManager {
 			editor.editorCore.GetMouseToScreenPosition(event);
 			this.gizmoControls.OnMouseMove(event);
 		}
-		if (this.miniBrushEnabled) {
-			editor.editorCore.GetMouseToScreenPosition(event);
-		}
 	}
 
 	public onMouseUp(event: MouseEvent) {
@@ -549,6 +554,7 @@ export class THREEManager {
 	public DisableMiniBrushMode() {
 		window.Log(LOGLEVEL.VERBOSE, 'Minibrush Mode disabled');
 		this.miniBrushEnabled = false;
+		this.miniBrush.cancel();
 	}
 
 	public enableFreecamMovement() {
@@ -984,7 +990,7 @@ export class THREEManager {
 		}
 
 		if (!this.assetDrag.active && this.miniBrushEnabled && selectionEnabled) {
-			editor.MiniBrushRandomizedDuplicate();
+			this.miniBrush.click(mousePos);
 		}
 	}
 
@@ -1174,6 +1180,15 @@ export class THREEManager {
 		// Reset count to original value
 		instancedMesh.count = cachedCount;
 		return result;
+	}
+
+	/** Casts a ray from the cursor into the world. The answer (SetScreenToWorldPosition) has the returned id. */
+	private castWorldRay(mousePos: Vec2): number {
+		const id = nextRayId();
+		this.raycaster.setFromCamera(mousePos as any, this.camera);
+		const { x, y, z } = this.raycaster.ray.direction;
+		window.vext.SendMessage(new SetScreenToWorldTransformMessage(new Vec3(x, y, z), mousePos, Vec3.Zero, id));
+		return id;
 	}
 
 	public getMouse3D(e: MouseEvent) {

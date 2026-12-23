@@ -267,8 +267,9 @@ export default defineComponent({
 			if (!this.selectedPrefab) {
 				return;
 			}
-			// Same anchor a blueprint spawn uses: the last cursor position in the viewport.
-			const transform = window.editor.editorCore.screenToWorldTransform.clone();
+			// Where a clicked blueprint spawns too: the point the camera looks at. The cursor is on this
+			// window, so it says nothing about where the prefab should go.
+			const transform = window.editor.editorCore.getRaycastTransform();
 			window.vext.SendMessage(new PlacePrefabMessage(this.selectedPrefab.name, transform.toTable()));
 			Log(LOGLEVEL.INFO, 'Placing prefab ' + this.selectedPrefab.name);
 			this.Close();
