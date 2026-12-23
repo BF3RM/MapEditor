@@ -286,13 +286,21 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The project
 
----The objects that the level's placed objects use.
+---The objects that the level's placed objects use, also inside the author's own assets.
 function ProjectObjects:ExportForProject()
 	local s_Placed = {}
 
 	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
 		if l_GameObject.origin == GameObjectOriginType.Custom and not l_GameObject.isDeleted then
 			s_Placed[_Lower(l_GameObject.blueprintCtrRef.partitionGuid)] = true
+		end
+	end
+
+	for l_Name in pairs(AssetManager:AssetsUsedBy(GameObjectManager.m_GameObjects)) do
+		for _, l_Member in ipairs(AssetFactory:Effective(AssetFactory:GetRecipe(l_Name)) or {}) do
+			if l_Member.blueprint ~= nil and l_Member.blueprint.partitionGuid ~= nil then
+				s_Placed[_Lower(l_Member.blueprint.partitionGuid)] = true
+			end
 		end
 	end
 
