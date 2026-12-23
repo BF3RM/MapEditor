@@ -4,6 +4,7 @@ import { Blueprint } from '@/script/types/Blueprint';
 import { Guid } from '@/script/types/Guid';
 import { GameObject } from '@/script/types/GameObject';
 import { LogError } from '@/script/modules/Logger';
+import { getFilename } from '@/script/modules/Utils';
 import { signals } from '@/script/modules/Signals';
 import {
 	SetScreenToWorldTransformMessage,
@@ -240,7 +241,20 @@ export class EditorCore {
 		return commands;
 	}
 
-	public PasteObjects(copy: SpawnGameObjectCommand[], name?: string) {
+	/** The History's name for a paste of copy. All members of one use of a prefab have the name of the prefab. */
+	private copyName(copy: SpawnGameObjectCommand[]) {
+		const [first] = copy.map((command) => command.gameObjectTransferData);
+		const isOneUse =
+			first?.prefab &&
+			copy.every((command) => command.gameObjectTransferData.prefab?.instanceId === first.prefab!.instanceId);
+
+		if (isOneUse) {
+			return 'Copy ' + first.prefab!.name;
+		}
+		return copy.length === 1 ? 'Copy ' + getFilename(first.name) : `Copy ${copy.length} objects`;
+	}
+
+	public PasteObjects(copy: SpawnGameObjectCommand[], name = this.copyName(copy)) {
 		const scope = this;
 		// Nothing copied (or the copy produced no commands) -> paste is a no-op. Bail before
 		// building an empty BulkCommand, whose constructor would dereference commands[0].

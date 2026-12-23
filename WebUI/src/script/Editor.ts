@@ -193,7 +193,7 @@ export default class Editor {
 		this.DeselectAll();
 		const commands: SpawnGameObjectCommand[] = [];
 		commands.push(command);
-		this.editorCore.PasteObjects(commands);
+		this.editorCore.PasteObjects(commands, command.name);
 	}
 
 	public Duplicate() {
