@@ -34,7 +34,8 @@ ME_CONFIG = {
 	-- limit: past it the server corrupts its own memory and dies (on that load, or at the next level
 	-- teardown). Measured: ~15,600 copies of one tree on Kiasar kill the server, and a Kiasar project
 	-- capped at 14,000 still died on its 7th load; 11,799 survived 8 loads. 10,000 leaves room
-	-- for the level's own entities. Raise only on a server build that checks the limit.
+	-- for the level's own entities. The physics world has its own unchecked limit of 16,383 bodies,
+	-- shared with the level. Raise only on a server build that checks both limits.
 	MAX_SPATIAL_ENTITIES = 10000,
 
 	LOADING_TIMEOUT = 1000,

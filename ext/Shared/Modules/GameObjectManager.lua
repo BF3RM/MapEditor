@@ -676,16 +676,6 @@ function GameObjectManager:NextPlaceholderInstanceId()
 	return self.m_PlaceholderInstanceId
 end
 
----@param p_GameObjectGuid string|Guid
----@param p_SenderName string
----@param p_BlueprintPartitionGuid string|Guid
----@param p_BlueprintInstanceGuid string|Guid
----@param p_ParentData table?
----@param p_LinearTransform LinearTransform
----@param p_Variation integer
----@param p_IsPreviewSpawn boolean
----@param p_Overrides table
----@param p_TimeStamp number
 --- True (and logs why) when spawning one more object could push the level's entity grid past the
 --- limit the engine does not check (ME_CONFIG.MAX_SPATIAL_ENTITIES). Refusing loses that object for
 --- this session; going past the limit loses the server.
@@ -710,6 +700,16 @@ function GameObjectManager:SpatialBudgetRefuses(p_Name)
 	return true
 end
 
+---@param p_GameObjectGuid string|Guid
+---@param p_SenderName string
+---@param p_BlueprintPartitionGuid string|Guid
+---@param p_BlueprintInstanceGuid string|Guid
+---@param p_ParentData table?
+---@param p_LinearTransform LinearTransform
+---@param p_Variation integer
+---@param p_IsPreviewSpawn boolean
+---@param p_Overrides table
+---@param p_TimeStamp number
 function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn, p_Overrides, p_TimeStamp, p_Prefab)
 	if p_BlueprintPartitionGuid == nil or
 		p_BlueprintInstanceGuid == nil or
