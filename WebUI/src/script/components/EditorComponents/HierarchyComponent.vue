@@ -174,7 +174,7 @@ export default class HierarchyComponent extends EditorComponent {
 				gameObject.origin === GAMEOBJECT_ORIGIN.VANILLA || gameObject.origin == GAMEOBJECT_ORIGIN.NOHAVOK
 					? 'vanilla_root'
 					: 'custom_root';
-			roots.get(rootId)!.push(node);
+			this.addRow(roots.get(rootId)!, node);
 		});
 
 		for (const [rootId, children] of roots) {
@@ -201,6 +201,10 @@ export default class HierarchyComponent extends EditorComponent {
 			content: [
 				{
 					parentGuid: gameObject.parentData.guid,
+					// The game makes a soldier with its weapons and logic. No reference of the level places them.
+					madeInPlay:
+						gameObject.origin === GAMEOBJECT_ORIGIN.VANILLA &&
+						!/ReferenceObjectData$/.test(gameObject.originalRef?.typeName || ''),
 					enabled: gameObject.enabled,
 					raycastEnabled: gameObject.raycastEnabled,
 					realm: gameObject.realm
@@ -209,26 +213,29 @@ export default class HierarchyComponent extends EditorComponent {
 		};
 	}
 
-	// The start positions of a new map: zone_1_spawn_1 to zone_1_spawn_8 for each zone.
-	private zoneOf(node: INode) {
+	// The folder that the Outliner makes for some objects, or null.
+	private folderOf(node: INode) {
+		if (node.content![0].madeInPlay) return { id: 'made_in_play', name: 'Made in play' };
+
+		// The start positions of a new map: zone_1_spawn_1 to zone_1_spawn_8 for each zone.
 		const zone = /^(zone_\d+)_spawn_\d+$/.exec(node.name)?.[1];
 		return zone ? { id: zone + '_' + node.content![0].parentGuid, name: zone.replace('_', ' ') } : null;
 	}
 
-	/** Adds the row of an object to the rows of its parent. The start positions of a zone share one row. */
+	/** Adds the row of an object to the rows of its parent, or to its folder there. */
 	private addRow(rows: INode[], node: INode) {
-		const zone = this.zoneOf(node);
-		if (!zone) {
+		const folder = this.folderOf(node);
+		if (!folder) {
 			rows.push(node);
 			return;
 		}
 
-		let zoneRow = rows.find((row) => row.id === zone.id);
-		if (!zoneRow) {
-			zoneRow = { type: 'folder', ...zone, children: [] };
-			rows.push(zoneRow);
+		let folderRow = rows.find((row) => row.id === folder.id);
+		if (!folderRow) {
+			folderRow = { type: 'folder', ...folder, children: [] };
+			rows.push(folderRow);
 		}
-		zoneRow.children!.push(node);
+		folderRow.children!.push(node);
 	}
 
 	nodeText(node: Node) {
@@ -241,7 +248,7 @@ export default class HierarchyComponent extends EditorComponent {
 
 		const { parent } = node;
 		this.infiniteTreeComponent.removeNode(node);
-		if (parent.id === this.zoneOf(node)?.id && parent.children.length === 0) {
+		if (parent.id === this.folderOf(node)?.id && parent.children.length === 0) {
 			this.infiniteTreeComponent.removeNode(parent);
 		}
 	}
@@ -275,9 +282,9 @@ export default class HierarchyComponent extends EditorComponent {
 					continue;
 				}
 				const parentId = entry.content[0].parentGuid.toString();
-				const zoneId = this.zoneOf(entry)?.id;
-				if (zoneId && this.tree.getNodeById(zoneId) !== null) {
-					this.existingParents.set(zoneId, [...(this.existingParents.get(zoneId) || []), entry]);
+				const folderId = this.folderOf(entry)?.id;
+				if (folderId && this.tree.getNodeById(folderId) !== null) {
+					this.existingParents.set(folderId, [...(this.existingParents.get(folderId) || []), entry]);
 				} else if (this.queue.has(parentId)) {
 					this.addRow(this.queue.get(parentId)!.children!, entry);
 					// Check if the parent node is already spawned
@@ -298,7 +305,7 @@ export default class HierarchyComponent extends EditorComponent {
 						this.existingParents.set(rootId, []);
 					}
 					// console.log('Root');
-					this.existingParents.get(rootId)!.push(entry);
+					this.addRow(this.existingParents.get(rootId)!, entry);
 				}
 			}
 			for (const parentNodeId of this.existingParents.keys()) {
@@ -445,10 +452,14 @@ export default class HierarchyComponent extends EditorComponent {
 	onNodeClick(o: any) {
 		const guid = Guid.parse(o.nodeId.toString());
 
-		if (guid.isEmpty()) return;
-
 		const e = o.event;
 		if (!e) return;
+
+		// The row of a folder is no object. The next key must not act on objects that the author left.
+		if (guid.isEmpty()) {
+			if (e.button === 0 && !e.ctrlKey && !e.shiftKey) window.editor.DeselectAll();
+			return;
+		}
 
 		if (e.button === 2) {
 			if (e.type !== 'mousedown') return;

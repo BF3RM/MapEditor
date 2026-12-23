@@ -12,7 +12,7 @@
 				<!-- Overlay visibility menu (GH #395). Markers are drawn natively every frame by
 				     NativeViewport; without an off switch a level full of them sits permanently
 				     between you and the geometry you are placing them against. -->
-				<span class="overlay-menu">
+				<span ref="overlayMenu" class="overlay-menu">
 					<span
 						class="viewport-button"
 						:class="{ open: menuOpen, off: !settings.enabled }"
@@ -67,6 +67,7 @@ import { signals } from '@/script/modules/Signals';
 import { dialogs } from '@/script/modules/Dialogs';
 import { readLevelView } from '@/script/modules/LevelView';
 import { afterLayout } from '@/script/modules/Utils';
+import { keyName } from '@/script/modules/Graph';
 
 // Session-scoped, NOT durable: Gameface starts each client run with an empty localStorage
 // (verified — the key is gone after a client relaunch, though it does survive a WebUI reload,
@@ -111,10 +112,14 @@ export default class ViewportComponent extends EditorComponent {
 		signals.editor.Ready.connect(this.push.bind(this));
 		signals.editor.Ready.connect(this.resized);
 		window.addEventListener('resize', this.resized);
+		document.addEventListener('mousedown', this.onMouseDown, true);
+		document.addEventListener('keydown', this.onKey, true);
 	}
 
 	beforeDestroy() {
 		window.removeEventListener('resize', this.resized);
+		document.removeEventListener('mousedown', this.onMouseDown, true);
+		document.removeEventListener('keydown', this.onKey, true);
 	}
 
 	private resized() {
@@ -152,6 +157,18 @@ export default class ViewportComponent extends EditorComponent {
 
 	private toggleMenu() {
 		this.menuOpen = !this.menuOpen;
+	}
+
+	private onMouseDown(e: MouseEvent) {
+		if (!(this.$refs.overlayMenu as HTMLElement).contains(e.target as Node)) this.menuOpen = false;
+	}
+
+	// Esc closes only the menu and keeps the selection.
+	private onKey(e: KeyboardEvent) {
+		if (keyName(e) !== 'escape' || !this.menuOpen) return;
+
+		this.menuOpen = false;
+		e.stopPropagation();
 	}
 
 	private toggle(key: string) {

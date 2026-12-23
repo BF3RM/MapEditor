@@ -156,6 +156,8 @@ export default class InfiniteTreeComponent extends Vue {
 		if (newValue === '') {
 			this.tree.unfilter();
 			this.tree.filter(newValue);
+			this.openedBySearch.forEach((id) => this.tree.closeNode(this.tree.getNodeById(id)));
+			this.openedBySearch = [];
 		} else {
 			this.showFound();
 		}
@@ -384,9 +386,18 @@ export default class InfiniteTreeComponent extends Vue {
 		if (this.search) this.showFound();
 	}
 
+	// The rows that the search opened, inner ones first. They close with the search.
+	private openedBySearch: string[] = [];
+
 	private showFound() {
+		const { state } = this.tree as any;
+		const openBefore = new Set<Node>(state.openNodes);
+
 		this.tree.filter(this.search);
 		this.foundNodes(this.tree.getRootNode()).forEach((node) => this.openParentNodes(node));
+
+		const opened = state.openNodes.filter((node: Node) => !openBefore.has(node));
+		this.openedBySearch = [...opened.map((node: Node) => node.id), ...this.openedBySearch];
 	}
 
 	/** The topmost nodes below parent that match the search, without folders. */
