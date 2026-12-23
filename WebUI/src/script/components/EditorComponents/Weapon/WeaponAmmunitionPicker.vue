@@ -24,7 +24,7 @@
 					:title="option.title"
 					@click="pick(option)"
 				>
-					<span class="grow">{{ option.label }}</span>
+					<div class="grow">{{ option.label }}</div>
 					<span class="muted">{{ option.detail }}</span>
 				</div>
 				<div v-if="options && !found.length" class="muted">Nothing matches "{{ search }}".</div>

@@ -33,14 +33,14 @@
 					@click="open(part.id)"
 				>
 					<span class="dot" :class="{ on: document.model && part.changed(document) }"></span>
-					<span class="part-name">{{ part.id === 'weapon' ? asset.row.name : part.label }}</span>
+					<div class="part-name">{{ part.id === 'weapon' ? asset.row.name : part.label }}</div>
 					<span
 						v-if="document.model && part.attention && part.attention(document)"
 						class="attention"
 						title="Something here needs a look"
 						>!</span
 					>
-					<span class="part-value">{{ document.model ? part.summary(document) : '' }}</span>
+					<div class="part-value">{{ document.model ? part.summary(document) : '' }}</div>
 				</div>
 			</div>
 			<div class="middle">
@@ -69,7 +69,7 @@
 							title="Stop previewing"
 							@click="togglePreview(document, item)"
 						>
-							<span>{{ item.label }} previewed</span>
+							<div class="chip-name">{{ item.label }} previewed</div>
 							<span class="cross">x</span>
 						</div>
 					</div>
@@ -227,9 +227,14 @@ export default class WeaponDocument extends Vue {
 	border-bottom: 1px solid #15181b;
 }
 .name {
+	flex: 0 1 auto;
+	min-width: 0;
 	margin-right: 8px;
 	font-size: 14px;
 	color: #f2f6fb;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .link {
 	color: #8d96a0;
@@ -338,17 +343,28 @@ export default class WeaponDocument extends Vue {
 	position: absolute;
 	top: 40px;
 	left: 16px;
+	right: 16px;
 	display: flex;
+	pointer-events: none;
 }
 .chip {
+	flex: 0 1 auto;
 	display: flex;
-	white-space: nowrap;
+	min-width: 0;
 	margin-right: 6px;
 	padding: 4px 8px;
 	background-color: #332f27;
 	border-radius: 3px;
 	color: #f2b354;
 	cursor: pointer;
+	pointer-events: auto;
+}
+.chip-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .cross {
 	margin-left: 4px;

@@ -689,6 +689,7 @@ export default class WeaponMotions extends Vue {
 	box-sizing: border-box;
 	line-height: 20px;
 	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .off {
 	opacity: 0.45;

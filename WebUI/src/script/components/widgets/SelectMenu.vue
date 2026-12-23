@@ -2,7 +2,7 @@
 	<!-- Gameface does not render <select>: it stacks every option and never selects one. -->
 	<div class="select-menu" :class="{ open }">
 		<div class="select-value" :title="currentLabel" @click="toggle">
-			<span class="select-label" :class="{ placeholder: !current }">{{ currentLabel }}</span>
+			<div class="select-label" :class="{ placeholder: !current }">{{ currentLabel }}</div>
 			<span class="select-caret"></span>
 		</div>
 		<div v-if="open" ref="dropdown" class="select-dropdown" :style="dropdownStyle">

@@ -2,7 +2,7 @@
 	<!-- Gameface does not draw the native placeholder. The slot holds the input or textarea. -->
 	<div class="input-placeholder" :class="{ multiline }">
 		<slot />
-		<span v-show="!value" class="input-hint">{{ text }}</span>
+		<div v-show="!value" class="input-hint">{{ text }}</div>
 	</div>
 </template>
 
