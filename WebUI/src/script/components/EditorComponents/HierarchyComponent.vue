@@ -2,6 +2,8 @@
 	<EditorComponent id="explorer-component" class="tree-panel" title="Scene Instances">
 		<div class="header">
 			<Search v-model="search" />
+			<div class="jump" v-tooltip="'Go to the vanilla objects'" @click="jumpToRoot('vanilla_root')">Vanilla</div>
+			<div class="jump" v-tooltip="'Go to the custom objects'" @click="jumpToRoot('custom_root')">Custom</div>
 		</div>
 		<infinite-tree-component
 			class="scrollable datafont"
@@ -60,6 +62,7 @@ import { GameObject } from '@/script/types/GameObject';
 import { Guid } from '@/script/types/Guid';
 import Search from '@/script/components/widgets/Search.vue';
 import ExpandableTreeSlot from '@/script/components/EditorComponents/ExpandableTreeSlot.vue';
+import { WEBGL_AVAILABLE } from '@/script/modules/THREEManager';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 
 @Component({
@@ -102,6 +105,8 @@ export default class HierarchyComponent extends EditorComponent {
 	search: string = '';
 
 	queue = new Map<string, INode>();
+	// Which root each queued entry goes under if it has no parent.
+	queuedRoots = new Map<string, string>();
 	existingParents = new Map<string, INode[]>();
 
 	@Ref('infiniteTreeComponent')
@@ -143,9 +148,22 @@ export default class HierarchyComponent extends EditorComponent {
 		return node.children.length === 0 ? node.name : node.name + ' (' + node.children.length + ')';
 	}
 
+	jumpToRoot(id: string) {
+		const root = this.tree.getNodeById(id);
+		if (root) {
+			this.infiniteTreeComponent.jumpTo(root);
+		}
+	}
+
 	onDeletedGameObject(commandActionResult: CommandActionResult) {
 		const node = this.tree.getNodeById(commandActionResult.gameObjectTransferData.guid.toString());
 		this.tree.removeNode(node, {});
+	}
+
+	private rootIdFor(gameObject: GameObject): string {
+		return gameObject.origin === GAMEOBJECT_ORIGIN.VANILLA || gameObject.origin === GAMEOBJECT_ORIGIN.NOHAVOK
+			? 'vanilla_root'
+			: 'custom_root';
 	}
 
 	onSpawnedGameObject(commandActionResult: CommandActionResult) {
@@ -168,6 +186,7 @@ export default class HierarchyComponent extends EditorComponent {
 
 		const currentEntry = this.createNode(gameObject);
 		this.queue.set(currentEntry.id, currentEntry);
+		this.queuedRoots.set(currentEntry.id, this.rootIdFor(gameObject));
 
 		if (!window.vext.executing) {
 			for (const entry of this.queue.values()) {
@@ -187,11 +206,7 @@ export default class HierarchyComponent extends EditorComponent {
 					this.existingParents.get(parentId)!.push(entry);
 				} else {
 					// Entry does not have a parent.
-					const rootId =
-						gameObject.origin === GAMEOBJECT_ORIGIN.VANILLA ||
-						gameObject.origin == GAMEOBJECT_ORIGIN.NOHAVOK
-							? 'vanilla_root'
-							: 'custom_root';
+					const rootId = this.queuedRoots.get(entry.id) as string;
 
 					if (!this.existingParents.has(rootId)) {
 						this.existingParents.set(rootId, []);
@@ -210,6 +225,7 @@ export default class HierarchyComponent extends EditorComponent {
 				this.existingParents.delete(parentNodeId);
 			}
 			this.queue.clear();
+			this.queuedRoots.clear();
 		}
 	}
 
@@ -293,6 +309,9 @@ export default class HierarchyComponent extends EditorComponent {
 	private lastHoverTime = 0;
 
 	onNodeHover(nodeId: string) {
+		// The highlight is only drawn with WebGL. In game it drew nothing, but every row that
+		// passed under the cursor still walked the object and updated the whole scene's matrices.
+		if (!WEBGL_AVAILABLE || this.infiniteTreeComponent.isScrolling()) return;
 		// Throttle: onHighlight/onUnhighlight recurse through children/parents, so doing
 		// it on every pixel of mouse movement over the huge list is wasteful.
 		const now = Date.now();
@@ -304,7 +323,9 @@ export default class HierarchyComponent extends EditorComponent {
 	}
 
 	onNodeHoverEnd() {
-		window.editor.editorCore.unhighlight();
+		if (window.editor.editorCore.highlightedObjects.size() > 0) {
+			window.editor.editorCore.unhighlight();
+		}
 	}
 
 	// Gameface port: fired by the delegated listener on the tree scroll container (per-row
@@ -451,5 +472,23 @@ export default class HierarchyComponent extends EditorComponent {
 <style lang="scss" scoped>
 .expand {
 	display: inline;
+}
+
+.header {
+	align-items: center;
+}
+
+.jump {
+	flex: 0 0 auto;
+	margin-left: 5px;
+	padding: 4px 6px;
+	border-radius: 3px;
+	background: #292e3c;
+	font-size: 11px;
+	cursor: pointer;
+
+	&:hover {
+		background: #3a4256;
+	}
 }
 </style>
