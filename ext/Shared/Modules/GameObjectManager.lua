@@ -1422,8 +1422,6 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 	end
 
 	self:DeleteGameObject(s_Guid, false)
-	self.m_ReplacedVanilla[s_Guid] = nil
-	self.m_GameObjects[s_Guid] = s_Vanilla
 	self.m_VanillaGameObjectGuids[s_Guid] = s_Vanilla.guid
 
 	-- Not p_AutoModified: isDeleted goes back to its original value and the field compares equal, so
@@ -1548,6 +1546,11 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		if not p_KeepClone then
 			self.m_InstanceClones[tostring(p_Guid)] = nil
 			self.m_PendingReinstantiate[tostring(p_Guid)] = nil
+
+			-- An edited level object goes back to the level's own object, which is deleted since the edit replaced it.
+			-- The save and a late join take the deletion from there.
+			self.m_GameObjects[tostring(p_Guid)] = self.m_ReplacedVanilla[tostring(p_Guid)]
+			self.m_ReplacedVanilla[tostring(p_Guid)] = nil
 		end
 
 		-- m_EntityOwners / m_ProcessedEntities / m_PendingEntities were written per entity and NEVER
