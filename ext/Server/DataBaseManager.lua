@@ -20,13 +20,40 @@ local m_SaveFile_Text_Column_Name = "save_file_json"
 -- compile them into the custom bundle and repoint the object at its OWN blueprint (GH #396).
 -- Without this, EBX overrides survive save/reload inside the editor but vanish silently at bake.
 local m_DB_Ebx_Table_Name = "project_ebx"
--- Blueprint LAYER side table (structural ops Applied to Blueprint), keyed by header id like
--- project_ebx: additive, old saves load unchanged, SAVE_VERSION does not move. One row per blueprint:
--- blueprint_guid, blueprint_name, layer_json = { "<path>": <override chain>, ... }.
-local m_DB_Layer_Table_Name = "project_blueprint_layer"
+-- Installed partitions from other bundles that the project places (ProjectDependencies), one row per record.
+local m_DB_Dependencies_Table_Name = "project_dependencies"
 local m_ObjectGuid_Text_Column_Name = "object_guid"
 local m_PartitionName_Text_Column_Name = "partition_name"
 local m_PartitionJson_Text_Column_Name = "partition_json"
+
+-- Every table holding rows of one save, with its header id column (the list tools/import_save.py
+-- keeps). VU denies PRAGMA, so foreign keys are off and ON DELETE CASCADE never runs: the rows of a
+-- deleted or replaced save are removed from each of these by hand. The last four are the record tables
+-- of saves older than 0.2.0 (SaveConverter reads them).
+local m_Project_Tables = {
+	{ m_DB_Data_Table_Name, m_ProjectHeader_Id_Column_Name },
+	{ m_DB_Ebx_Table_Name, m_ProjectHeader_Id_Column_Name },
+	{ m_DB_Dependencies_Table_Name, m_ProjectHeader_Id_Column_Name },
+	{ "project_shaders", m_ProjectHeader_Id_Column_Name },
+	{ "project_terrain_edits", "header_id" },
+	{ "project_assets", m_ProjectHeader_Id_Column_Name },
+	{ "project_edits", "header_id" },
+	{ "project_blueprint_layer", m_ProjectHeader_Id_Column_Name },
+	{ "project_vehicle_parts", "header_id" },
+	{ "project_gameplay_edits", "header_id" },
+	{ "project_level_connections", "header_id" },
+}
+
+-- A table that does not exist yet fails its DELETE, which is fine: it has no rows to remove.
+local function DeleteProjectRows(p_HeaderId)
+	for _, l_Table in ipairs(m_Project_Tables) do
+		SQL:Query('DELETE FROM ' .. l_Table[1] .. ' WHERE ' .. l_Table[2] .. ' = ?', p_HeaderId)
+	end
+end
+
+-- The asset authoring workspace of a project (AuthoringProject), by header id; 0 is the unsaved workspace. Not in
+-- m_Project_Tables: a save replaces the rows of those, and these outlive a save. DeleteProject removes them.
+local m_Authoring_Tables = { "authoring_workspace", "authoring_editor" }
 
 function DataBaseManager:__init()
 	m_Logger:Write("Initializing DataBaseManager")
@@ -151,103 +178,16 @@ function DataBaseManager:CreateOrUpdateDatabase()
 		return
 	end
 
-	self:EnsureLayerTable()
+	if not SQL:Query('CREATE TABLE IF NOT EXISTS project_shaders (project_header_id INTEGER PRIMARY KEY, shaders_json TEXT NOT NULL)') then
+		m_Logger:Error('Could not create the shader table: ' .. SQL:Error())
+		return
+	end
+
+	if not self:EnsureAuthoringTables() then
+		return
+	end
 
 	m_Logger:Write("Successfully created database!")
-end
-
---- Create the blueprint-layer table if missing, and verify it exists on THIS connection.
----
---- Lazy and idempotent, called before every access (the prefab table taught this: a CREATE at init
---- "succeeded" and the first write still reported "no such table"). SQL:Open() returns false when the
---- connection is already open, so its result is not the verdict; the sqlite_master check is.
----@return boolean
-function DataBaseManager:EnsureLayerTable()
-	if self.m_LayerTableReady then
-		return true
-	end
-
-	pcall(function() SQL:Open() end)
-
-	local s_Query = [[
-		CREATE TABLE IF NOT EXISTS ]] .. m_DB_Layer_Table_Name .. [[ (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			]] .. m_ProjectHeader_Id_Column_Name .. [[ INTEGER REFERENCES ]] .. m_DB_Header_Table_Name .. [[(id) ON DELETE CASCADE,
-			blueprint_guid TEXT,
-			blueprint_name TEXT,
-			layer_json TEXT
-		);
-	]]
-
-	if not SQL:Query(s_Query) then
-		m_Logger:Error('Failed to create the blueprint layer table: ' .. tostring(SQL:Error()))
-		return false
-	end
-
-	local s_Check = SQL:Query("SELECT name FROM sqlite_master WHERE type='table' AND name='" .. m_DB_Layer_Table_Name .. "'")
-
-	if not s_Check or s_Check[1] == nil then
-		m_Logger:Error('Blueprint layer table still missing after CREATE (' .. tostring(SQL:Error()) .. ')')
-		return false
-	end
-
-	self.m_LayerTableReady = true
-
-	return true
-end
-
----Store one blueprint's structural layer for a saved project.
----@param p_HeaderId number
----@param p_BlueprintGuid string
----@param p_BlueprintName string|nil
----@param p_LayerJson string path -> override chain, JSON
----@return boolean
-function DataBaseManager:SaveProjectBlueprintLayer(p_HeaderId, p_BlueprintGuid, p_BlueprintName, p_LayerJson)
-	if not self:EnsureLayerTable() then
-		return false
-	end
-
-	local s_Query = 'INSERT INTO ' .. m_DB_Layer_Table_Name .. ' (' .. m_ProjectHeader_Id_Column_Name ..
-		', blueprint_guid, blueprint_name, layer_json) VALUES (?, ?, ?, ?)'
-
-	if not SQL:Query(s_Query, p_HeaderId, tostring(p_BlueprintGuid), tostring(p_BlueprintName or ''), p_LayerJson) then
-		m_Logger:Error('Failed to store the blueprint layer: ' .. tostring(SQL:Error()))
-		return false
-	end
-
-	return true
-end
-
----The saved structural layer of a project: blueprintGuid -> { name, overrides = path -> chain }.
----Empty for saves written before the table existed.
----@param p_HeaderId number
----@return table
-function DataBaseManager:GetProjectBlueprintLayer(p_HeaderId)
-	local s_Out = {}
-
-	if not self:EnsureLayerTable() then
-		return s_Out
-	end
-
-	local s_Rows = SQL:Query('SELECT blueprint_guid, blueprint_name, layer_json FROM ' .. m_DB_Layer_Table_Name ..
-		' WHERE ' .. m_ProjectHeader_Id_Column_Name .. ' = ?', math.floor(p_HeaderId))
-
-	if not s_Rows then
-		m_Logger:Error('Failed to read the blueprint layer: ' .. tostring(SQL:Error()))
-		return s_Out
-	end
-
-	for _, l_Row in ipairs(s_Rows) do
-		local s_Ok, s_Layer = pcall(function() return json.decode(l_Row.layer_json) end)
-
-		if s_Ok and type(s_Layer) == 'table' then
-			s_Out[tostring(l_Row.blueprint_guid)] = { name = l_Row.blueprint_name, overrides = s_Layer }
-		else
-			m_Logger:Error('Blueprint layer row for ' .. tostring(l_Row.blueprint_guid) .. ' does not decode: ' .. tostring(s_Layer))
-		end
-	end
-
-	return s_Out
 end
 
 ---@param p_ProjectName string
@@ -282,17 +222,44 @@ function DataBaseManager:SaveProjectHeader(p_ProjectName, p_MapName, p_GameModeN
 		return false, "Failed to save Project - header.timeStamp is invalid: " .. tostring(p_TimeStamp)
 	end
 
-	local s_Query = [[INSERT OR REPLACE INTO ]] .. m_DB_Header_Table_Name .. [[ (]] .. m_ProjectName_Text_Column_Name .. [[, ]] .. m_MapName_Text_Column_Name .. [[, ]] .. m_GameModeName_Text_Column_Name .. [[, ]] .. m_RequiredBundles_Text_Column_Name .. [[, ]] .. m_SaveVersion_Text_Column_Name .. [[, ]] .. m_TimeStamp_Text_Column_Name ..[[) VALUES (?, ?, ?, ?, ?, ?)]]
+	-- A save of an existing project keeps its header id (the armed boot project refers to it) and replaces its rows.
+	-- The unique index on the name is never created (SQL:Query runs only the first statement of the create query),
+	-- so older databases can hold several headers of one name: the newest is kept, the others go.
+	local s_Rows = SQL:Query('SELECT id FROM ' .. m_DB_Header_Table_Name .. ' WHERE ' .. m_ProjectName_Text_Column_Name ..
+		' = ? ORDER BY id DESC', p_ProjectName) or {}
 
-	m_Logger:Write("Inserting values:")
+	for l_Index, l_Row in ipairs(s_Rows) do
+		DeleteProjectRows(l_Row.id)
+
+		if l_Index > 1 then
+			SQL:Query('DELETE FROM ' .. m_DB_Header_Table_Name .. ' WHERE id = ?', l_Row.id)
+		end
+	end
+
+	m_Logger:Write("Saving header:")
 	m_Logger:Write(p_ProjectName .. " | " .. p_MapName .. " | " .. p_GameModeName .. " | " .. p_RequiredBundlesJson .. " | " .. p_SaveVersion .. " | " .. tostring(p_TimeStamp))
+
+	if s_Rows[1] ~= nil then
+		local s_Query = 'UPDATE ' .. m_DB_Header_Table_Name .. ' SET ' .. m_MapName_Text_Column_Name .. ' = ?, ' ..
+			m_GameModeName_Text_Column_Name .. ' = ?, ' .. m_RequiredBundles_Text_Column_Name .. ' = ?, ' ..
+			m_SaveVersion_Text_Column_Name .. ' = ?, ' .. m_TimeStamp_Text_Column_Name .. ' = ? WHERE id = ?'
+
+		if not SQL:Query(s_Query, p_MapName, p_GameModeName, p_RequiredBundlesJson, p_SaveVersion, p_TimeStamp, s_Rows[1].id) then
+			m_Logger:Error('Failed to execute query: ' .. SQL:Error())
+			return false, 'Internal database error, check server output for more info'
+		end
+
+		return true, nil, s_Rows[1].id
+	end
+
+	local s_Query = [[INSERT INTO ]] .. m_DB_Header_Table_Name .. [[ (]] .. m_ProjectName_Text_Column_Name .. [[, ]] .. m_MapName_Text_Column_Name .. [[, ]] .. m_GameModeName_Text_Column_Name .. [[, ]] .. m_RequiredBundles_Text_Column_Name .. [[, ]] .. m_SaveVersion_Text_Column_Name .. [[, ]] .. m_TimeStamp_Text_Column_Name ..[[) VALUES (?, ?, ?, ?, ?, ?)]]
 
 	if not SQL:Query(s_Query, p_ProjectName, p_MapName, p_GameModeName, p_RequiredBundlesJson, p_SaveVersion, p_TimeStamp) then
 		m_Logger:Error('Failed to execute query: ' .. SQL:Error())
 		return false, 'Internal database error, check server output for more info'
 	end
 
-	m_Logger:Write('Inserted header. Insert ID: ' .. tostring(SQL:LastInsertId()) .. '. Rows affected: ' .. tostring(SQL:AffectedRows()))
+	m_Logger:Write('Inserted header. Insert ID: ' .. tostring(SQL:LastInsertId()))
 	return true, nil, SQL:LastInsertId()
 end
 
@@ -369,6 +336,171 @@ function DataBaseManager:GetProjectEbx(p_HeaderId)
 	return s_Out
 end
 
+local function DecodeOrNil(p_Json)
+	local s_Ok, s_Value = pcall(function() return json.decode(p_Json) end)
+
+	return s_Ok and s_Value or nil
+end
+
+---The project's editor-authored asset recipes (project_assets, AssetManager) as tools/export_save.py exports them:
+---{ name, recipe }. Empty when the table does not exist yet.
+---@param p_HeaderId number
+---@return table[] assets
+function DataBaseManager:GetProjectAssets(p_HeaderId)
+	local s_Id = math.floor(p_HeaderId)
+	local s_Assets = {}
+
+	for _, l_Row in ipairs(SQL:Query('SELECT name, recipe_json FROM project_assets WHERE ' ..
+		m_ProjectHeader_Id_Column_Name .. ' = ? ORDER BY id', s_Id) or {}) do
+		table.insert(s_Assets, { name = l_Row.name, recipe = DecodeOrNil(l_Row.recipe_json) })
+	end
+
+	return s_Assets
+end
+
+---Create the project asset table if missing. Lazy and idempotent, like EnsureDependenciesTable.
+---@return boolean
+function DataBaseManager:EnsureProjectAssetsTable()
+	if self.m_ProjectAssetsTableReady then
+		return true
+	end
+
+	pcall(function() SQL:Open() end)
+
+	if not SQL:Query('CREATE TABLE IF NOT EXISTS project_assets (id INTEGER PRIMARY KEY AUTOINCREMENT, ' ..
+		m_ProjectHeader_Id_Column_Name .. ' INTEGER, name TEXT, recipe_json TEXT);') then
+		m_Logger:Error('Failed to create project_assets: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	self.m_ProjectAssetsTableReady = true
+
+	return true
+end
+
+---Store asset recipes ({ name, recipe }, GetProjectAssets' shape) under a header id: a save's, or an imported file's
+---as tools/import_save.py does. The table must exist (EnsureProjectAssetsTable).
+---@param p_HeaderId number
+---@param p_Assets table[]|nil
+---@return boolean ok, string|nil error
+function DataBaseManager:SaveProjectAssets(p_HeaderId, p_Assets)
+	for _, l_Asset in ipairs(p_Assets or {}) do
+		if not SQL:Query('INSERT INTO project_assets (' .. m_ProjectHeader_Id_Column_Name .. ', name, recipe_json) VALUES (?, ?, ?)',
+			p_HeaderId, tostring(l_Asset.name), json.encode(l_Asset.recipe)) then
+			m_Logger:Error('Failed to store asset ' .. tostring(l_Asset.name) .. ': ' .. tostring(SQL:Error()))
+			return false, 'Could not store asset ' .. tostring(l_Asset.name) .. ' with the project'
+		end
+	end
+
+	return true
+end
+
+---Create the dependency table if missing, and verify it exists on THIS connection. Lazy and idempotent, called
+---before every access (a CREATE at init "succeeded" and the first write still reported "no such table"). SQL:Open()
+---returns false when the connection is already open, so its result is not the verdict; the sqlite_master check is.
+---@return boolean
+function DataBaseManager:EnsureDependenciesTable()
+	if self.m_DependenciesTableReady then
+		return true
+	end
+
+	pcall(function() SQL:Open() end)
+
+	local s_Query = [[
+		CREATE TABLE IF NOT EXISTS ]] .. m_DB_Dependencies_Table_Name .. [[ (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			]] .. m_ProjectHeader_Id_Column_Name .. [[ INTEGER REFERENCES ]] .. m_DB_Header_Table_Name .. [[(id) ON DELETE CASCADE,
+			partition_guid TEXT,
+			name TEXT,
+			type TEXT,
+			source TEXT,
+			bundles_json TEXT,
+			revision TEXT
+		);
+	]]
+
+	if not SQL:Query(s_Query) then
+		m_Logger:Error('Failed to create the dependency table: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	local s_Check = SQL:Query("SELECT name FROM sqlite_master WHERE type='table' AND name='" .. m_DB_Dependencies_Table_Name .. "'")
+
+	if not s_Check or s_Check[1] == nil then
+		m_Logger:Error('Dependency table still missing after CREATE (' .. tostring(SQL:Error()) .. ')')
+		return false
+	end
+
+	self.m_DependenciesTableReady = true
+
+	return true
+end
+
+function DataBaseManager:SaveProjectShaders(p_HeaderId, p_Shaders)
+	if #p_Shaders == 0 then
+		return true
+	end
+
+	return SQL:Query('INSERT INTO project_shaders VALUES (?, ?)', p_HeaderId, json.encode(p_Shaders))
+end
+
+function DataBaseManager:GetProjectShaders(p_HeaderId)
+	local s_Rows = SQL:Query('SELECT shaders_json FROM project_shaders WHERE project_header_id = ?', p_HeaderId)
+	if s_Rows and s_Rows[1] then
+		return json.decode(s_Rows[1].shaders_json)
+	end
+end
+
+---Store a saved project's dependency records ({ id, name, type, source, bundles, revision }).
+---@param p_HeaderId number
+---@param p_Dependencies table[]|nil
+---@return boolean
+function DataBaseManager:SaveProjectDependencies(p_HeaderId, p_Dependencies)
+	if not self:EnsureDependenciesTable() then
+		return false
+	end
+
+	local s_Query = 'INSERT INTO ' .. m_DB_Dependencies_Table_Name .. ' (' .. m_ProjectHeader_Id_Column_Name ..
+		', partition_guid, name, type, source, bundles_json, revision) VALUES (?, ?, ?, ?, ?, ?, ?)'
+
+	for _, l_Dependency in ipairs(p_Dependencies or {}) do
+		if not SQL:Query(s_Query, p_HeaderId, tostring(l_Dependency.id), tostring(l_Dependency.name or ''), tostring(l_Dependency.type or ''),
+			tostring(l_Dependency.source), json.encode(l_Dependency.bundles or {}), tostring(l_Dependency.revision or '')) then
+			m_Logger:Error('Failed to store dependency ' .. tostring(l_Dependency.name) .. ': ' .. tostring(SQL:Error()))
+			return false
+		end
+	end
+
+	return true
+end
+
+---A saved project's dependency records in the order they were added. Empty for saves without any.
+---@param p_HeaderId number
+---@return table[]
+function DataBaseManager:GetProjectDependencies(p_HeaderId)
+	local s_Out = {}
+
+	if not self:EnsureDependenciesTable() then
+		return s_Out
+	end
+
+	local s_Rows = SQL:Query('SELECT partition_guid, name, type, source, bundles_json, revision FROM ' .. m_DB_Dependencies_Table_Name ..
+		' WHERE ' .. m_ProjectHeader_Id_Column_Name .. ' = ? ORDER BY id', math.floor(p_HeaderId))
+
+	for _, l_Row in ipairs(s_Rows or {}) do
+		table.insert(s_Out, {
+			id = l_Row.partition_guid,
+			name = l_Row.name,
+			type = l_Row.type,
+			source = l_Row.source,
+			bundles = DecodeOrNil(l_Row.bundles_json) or {},
+			revision = l_Row.revision,
+		})
+	end
+
+	return s_Out
+end
+
 ---@return ProjectHeader[]|nil projectHeaders
 function DataBaseManager:GetProjectHeaders()
 	local s_ProjectHeaderRows = SQL:Query('SELECT * FROM ' .. m_DB_Header_Table_Name)
@@ -413,6 +545,11 @@ function DataBaseManager:GetProjectHeader(p_ProjectId)
 		return
 	end
 
+	if s_ProjectHeaderRow[1] == nil then
+		m_Logger:Error('No project with id ' .. s_ProjectIdInt)
+		return
+	end
+
 	---@type ProjectHeader
 	local s_Header = {
 		projectName = s_ProjectHeaderRow[1][m_ProjectName_Text_Column_Name],
@@ -440,7 +577,7 @@ function DataBaseManager:GetProjectDataJSONByProjectId(p_ProjectId)
 		return
 	end
 
-	local s_ProjectDataJSON = s_ProjectDataTable[1][m_SaveFile_Text_Column_Name]
+	local s_ProjectDataJSON = s_ProjectDataTable[1] and s_ProjectDataTable[1][m_SaveFile_Text_Column_Name]
 
 	if not s_ProjectDataJSON then
 		m_Logger:Error('Failed to get project data')
@@ -490,6 +627,115 @@ function DataBaseManager:GetProjectByProjectId(p_ProjectId)
 	}
 end
 
+---Create the authoring tables if missing. Call it outside a transaction, like EnsureProjectAssetsTable.
+---@return boolean
+function DataBaseManager:EnsureAuthoringTables()
+	if self.m_AuthoringTablesReady then
+		return true
+	end
+
+	if not SQL:Query('CREATE TABLE IF NOT EXISTS authoring_workspace (header_id INTEGER PRIMARY KEY, record TEXT)') or
+		not SQL:Query('CREATE TABLE IF NOT EXISTS authoring_editor (header_id INTEGER, asset TEXT, editor TEXT, PRIMARY KEY(header_id, asset))') then
+		m_Logger:Error('Could not create the authoring tables: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	self.m_AuthoringTablesReady = true
+
+	return true
+end
+
+---The authoring workspace record of a header id (0: unsaved), or nil.
+---@param p_HeaderId integer
+---@return string|nil
+function DataBaseManager:GetAuthoring(p_HeaderId)
+	local s_Rows = SQL:Query('SELECT record FROM authoring_workspace WHERE header_id = ?', math.floor(p_HeaderId))
+
+	return s_Rows and s_Rows[1] and s_Rows[1].record or nil
+end
+
+---Store (or with nil delete) the authoring workspace record of a header id.
+---@param p_HeaderId integer
+---@param p_Record string|nil
+---@return boolean
+function DataBaseManager:SetAuthoring(p_HeaderId, p_Record)
+	if p_Record == nil then
+		return SQL:Query('DELETE FROM authoring_workspace WHERE header_id = ?', math.floor(p_HeaderId)) and true or false
+	end
+
+	return SQL:Query('INSERT OR REPLACE INTO authoring_workspace (header_id, record) VALUES (?, ?)', math.floor(p_HeaderId), p_Record) and true or false
+end
+
+---@param p_HeaderId integer
+---@param p_Asset string
+---@return string|nil
+function DataBaseManager:GetAuthoringEditor(p_HeaderId, p_Asset)
+	local s_Rows = SQL:Query('SELECT editor FROM authoring_editor WHERE header_id = ? AND asset = ?', math.floor(p_HeaderId), p_Asset)
+
+	return s_Rows and s_Rows[1] and s_Rows[1].editor or nil
+end
+
+---Store (or with nil delete) one asset's editor document in a header id's workspace.
+---@param p_HeaderId integer
+---@param p_Asset string
+---@param p_Editor string|nil
+---@return boolean
+function DataBaseManager:SetAuthoringEditor(p_HeaderId, p_Asset, p_Editor)
+	if p_Editor == nil then
+		return SQL:Query('DELETE FROM authoring_editor WHERE header_id = ? AND asset = ?', math.floor(p_HeaderId), p_Asset) and true or false
+	end
+
+	return SQL:Query('INSERT OR REPLACE INTO authoring_editor (header_id, asset, editor) VALUES (?, ?, ?)',
+		math.floor(p_HeaderId), p_Asset, p_Editor) and true or false
+end
+
+---Replace the authoring rows of header id p_To with those of p_From (both tables).
+---@param p_From integer
+---@param p_To integer
+---@return boolean
+function DataBaseManager:MoveAuthoring(p_From, p_To)
+	for _, l_Table in ipairs(m_Authoring_Tables) do
+		if not SQL:Query('DELETE FROM ' .. l_Table .. ' WHERE header_id = ?', math.floor(p_To)) or
+			not SQL:Query('UPDATE ' .. l_Table .. ' SET header_id = ? WHERE header_id = ?', math.floor(p_To), math.floor(p_From)) then
+			m_Logger:Error('Could not move the authoring rows of ' .. tostring(p_From) .. ' to ' .. tostring(p_To) .. ': ' .. tostring(SQL:Error()))
+			return false
+		end
+	end
+
+	return true
+end
+
+---Replace the editor documents of header id p_To with copies of those of p_From.
+---@param p_From integer
+---@param p_To integer
+---@return boolean
+function DataBaseManager:CopyAuthoringEditors(p_From, p_To)
+	if not SQL:Query('DELETE FROM authoring_editor WHERE header_id = ?', math.floor(p_To)) or
+		not SQL:Query('INSERT INTO authoring_editor (header_id, asset, editor) SELECT ?, asset, editor FROM authoring_editor WHERE header_id = ?',
+			math.floor(p_To), math.floor(p_From)) then
+		m_Logger:Error('Could not copy the authoring editors of ' .. tostring(p_From) .. ' to ' .. tostring(p_To) .. ': ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	return true
+end
+
+---True when a saved project other than p_CurrentId has the name p_ProjectName.
+---@param p_ProjectName string
+---@param p_CurrentId integer|nil
+---@return boolean
+function DataBaseManager:ProjectNameTaken(p_ProjectName, p_CurrentId)
+	local s_Rows = SQL:Query('SELECT id FROM ' .. m_DB_Header_Table_Name .. ' WHERE ' .. m_ProjectName_Text_Column_Name .. ' = ?', p_ProjectName) or {}
+
+	for _, l_Row in ipairs(s_Rows) do
+		if l_Row.id == p_CurrentId then
+			return false
+		end
+	end
+
+	return s_Rows[1] ~= nil
+end
+
 ---@param p_ProjectId number
 ---@return boolean success
 function DataBaseManager:DeleteProject(p_ProjectId)
@@ -502,14 +748,50 @@ function DataBaseManager:DeleteProject(p_ProjectId)
 		return false
 	end
 
-	SQL:Query('DELETE FROM ' .. m_DB_Header_Table_Name .. ' WHERE id = ' .. s_ProjectHeader.id) -- this should cascade delete the according data table
-	SQL:Query('DELETE FROM ' .. m_DB_Data_Table_Name .. ' WHERE '.. m_ProjectHeader_Id_Column_Name .. ' = ' .. s_ProjectHeader.id)
+	DeleteProjectRows(s_ProjectHeader.id)
 
-	if self:EnsureLayerTable() then
-		SQL:Query('DELETE FROM ' .. m_DB_Layer_Table_Name .. ' WHERE ' .. m_ProjectHeader_Id_Column_Name .. ' = ' .. s_ProjectHeader.id)
+	for _, l_Table in ipairs(m_Authoring_Tables) do
+		SQL:Query('DELETE FROM ' .. l_Table .. ' WHERE header_id = ?', s_ProjectHeader.id)
 	end
 
+	SQL:Query('DELETE FROM ' .. m_DB_Header_Table_Name .. ' WHERE id = ?', s_ProjectHeader.id)
+
 	return true
+end
+
+---Run p_Fn inside one SQLite transaction and return what it returns. Committed when its first result
+---is true, rolled back when that is false or p_Fn raises. Also much faster for a save's many inserts
+---(one sync instead of one per row).
+---@param p_Fn function
+---@return boolean success, any ...
+function DataBaseManager:Transaction(p_Fn)
+	local s_DatabaseError = 'Internal database error, check server output for more info'
+
+	if not SQL:Query('BEGIN') then
+		m_Logger:Error('Could not begin a transaction: ' .. tostring(SQL:Error()))
+		return false, s_DatabaseError
+	end
+
+	local s_Results = table.pack(pcall(p_Fn))
+
+	if not s_Results[1] then
+		m_Logger:Error('Transaction failed: ' .. tostring(s_Results[2]))
+		SQL:Query('ROLLBACK')
+		return false, s_DatabaseError
+	end
+
+	if not s_Results[2] then
+		SQL:Query('ROLLBACK')
+		return table.unpack(s_Results, 2, s_Results.n)
+	end
+
+	if not SQL:Query('COMMIT') then
+		m_Logger:Error('Could not commit a transaction: ' .. tostring(SQL:Error()))
+		SQL:Query('ROLLBACK')
+		return false, s_DatabaseError
+	end
+
+	return table.unpack(s_Results, 2, s_Results.n)
 end
 
 DataBaseManager = DataBaseManager()

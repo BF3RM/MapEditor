@@ -26,6 +26,8 @@ import os
 import sqlite3
 import sys
 
+from import_save import RECORD_EXPORT_KEYS, TERRAIN_EXTRA_COLUMNS
+
 DEFAULT_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mod.db')
 
 
@@ -133,11 +135,8 @@ def load_project(con, pid):
         for e in asset_partitions.values():
             rewrite(e["partition"].get("$instances"))
 
-    # The blueprint LAYER (component add/remove Applied to Blueprint), one row per blueprint. The
-    # editor restores it on load; the bake does not need it, because every instance of a layered
-    # blueprint gets its own overlay row above (the layer is materialised per instance) -- it is
-    # carried so a bake input is self-describing and a generator can one day emit it once per
-    # blueprint instead. Absent on saves older than the table.
+    # The blueprint layer of a save older than 0.2.0 (override chains Applied to Blueprint), one row per blueprint.
+    # The editor converts it to shared records on import. Newer saves keep those in project_edits.
     blueprint_layer = []
     try:
         rows = con.execute(
@@ -155,27 +154,52 @@ def load_project(con, pid):
 
     # Terrain strokes (ext/Server/TerrainEditManager.lua, table project_terrain_edits), exported under
     # the same key as the in-game export so LevelLoaderGen bakes them. Absent when there are none, and
-    # on databases older than the table.
+    # on databases older than the table. Databases older than paint, material and heightmap strokes
+    # have no layer, material or source column.
     terrain = []
     try:
+        present = {row[1] for row in con.execute("PRAGMA table_info(project_terrain_edits)")}
+        extra = [c for c in TERRAIN_EXTRA_COLUMNS if c in present]
         rows = con.execute(
-            "SELECT stroke_id, op, author, dabs FROM project_terrain_edits "
+            "SELECT " + ", ".join(["stroke_id", "op", "author", "dabs"] + extra) + " FROM project_terrain_edits "
             "WHERE header_id=? ORDER BY stroke_index ASC", (pid,)
         ).fetchall()
-        for stroke_id, op, author, dabs in rows:
-            terrain.append({"id": stroke_id, "op": op, "author": author, "dabs": dabs})
+        for stroke_id, op, author, dabs, *values in rows:
+            stroke = {"id": stroke_id, "op": op, "author": author, "dabs": dabs}
+            stroke.update((c, v) for c, v in zip(extra, values) if v is not None)
+            terrain.append(stroke)
     except sqlite3.OperationalError:
         pass
 
     # The rest of what makes up a project in the editor, so a file imported back with
     # tools/import_save.py is the same project (the in-game Import carries header, data and terrain
-    # only). Raw rows, read back by the editor: editor-authored asset recipes (AssetManager) and
-    # vehicle parts (VehiclePartManager). LevelLoaderGen ignores both; it bakes the ebx section.
+    # only). Raw rows, read back by the editor: editor-authored asset recipes (AssetManager). LevelLoaderGen ignores
+    # them.
     assets = optional_rows(con, "SELECT name, recipe_json FROM project_assets WHERE project_header_id=? ORDER BY id",
                            pid, lambda n, r: {"name": n, "recipe": json.loads(r) if r else None})
-    vehicle_parts = optional_rows(con, "SELECT blueprint_guid, blueprint_name, data FROM project_vehicle_parts "
-                                  "WHERE header_id=? ORDER BY id", pid,
-                                  lambda g, n, d: {"blueprintGuid": g, "name": n, "data": json.loads(d) if d else None})
+    # Placeable objects from other levels (ProjectDependencies), in the export's shape. The editor adds each record's
+    # resolved load plan to its own export; a database has none.
+    dependencies = optional_rows(con, "SELECT partition_guid, name, type, source, bundles_json, revision "
+                                 "FROM project_dependencies WHERE project_header_id=? ORDER BY id", pid,
+                                 lambda g, n, t, s, b, r: {"id": g, "name": n, "type": t, "source": s,
+                                                           "bundles": json.loads(b) if b else [], "revision": r})
+    # The records of the editor modules (ext/Server/GameplayProject.lua, table project_edits), in apply order, under
+    # their export keys. Saves older than 0.2.0 have them in the old tables (project_gameplay_edits,
+    # project_level_connections, project_vehicle_parts).
+    records = {}
+    for module, data in optional_rows(con, "SELECT module, data FROM project_edits WHERE header_id=? "
+                                      "ORDER BY module, ordinal", pid, lambda m, d: (m, json.loads(d))):
+        records.setdefault(RECORD_EXPORT_KEYS[module], []).append(data)
+    records.setdefault("gameplayEdits", optional_rows(
+        con, "SELECT data FROM project_gameplay_edits WHERE header_id=? ORDER BY ordinal", pid, json.loads))
+    records.setdefault("levelConnections", optional_rows(
+        con, "SELECT data FROM project_level_connections WHERE header_id=? ORDER BY ordinal", pid, json.loads))
+    records.setdefault("vehicleParts", optional_rows(
+        con, "SELECT blueprint_guid, blueprint_name, data FROM project_vehicle_parts WHERE header_id=? ORDER BY id", pid,
+        lambda g, n, d: {"blueprintGuid": g, "name": n, "data": json.loads(d) if d else None}))
+    # Edited surfaces (ShaderEditServer:Snapshot()): one row holding the whole array.
+    shader_rows = optional_rows(con, "SELECT shaders_json FROM project_shaders WHERE project_header_id=?", pid, json.loads)
+    shaders = shader_rows[0] if shader_rows else []
 
     header = {
         "projectName": name,
@@ -186,13 +210,18 @@ def load_project(con, pid):
         "requiredBundles": bundles,
         "saveVersion": save_version,
     }
-    save = {"header": header, "data": objects, "ebx": ebx, "blueprintLayer": blueprint_layer}
+    save = {"header": header, "data": objects, "ebx": ebx}
+    if blueprint_layer:
+        save["blueprintLayer"] = blueprint_layer
     if terrain:
         save["terrainEdits"] = terrain
     if assets:
         save["assets"] = assets
-    if vehicle_parts:
-        save["vehicleParts"] = vehicle_parts
+    save.update((key, rows) for key, rows in records.items() if rows)
+    if dependencies:
+        save["dependencies"] = dependencies
+    if shaders:
+        save["shaders"] = shaders
     return save
 
 

@@ -11,14 +11,21 @@ Project Settings list (reopen the window) and loads like one saved in game:
     header            project_header      name, map, gamemode, requiredBundles, timestamp, save version
     data              project_data        the object list (the editor re-creates overrides from it on load)
     terrainEdits      project_terrain_edits
-    blueprintLayer    project_blueprint_layer
+    blueprintLayer    project_blueprint_layer  the Apply to Blueprint chains of a save older than 0.2.0
     assets            project_assets       editor-authored asset recipes
-    vehicleParts      project_vehicle_parts
     ebx               project_ebx          the baked clone partitions (the editor rewrites them on its next save)
+    dependencies      project_dependencies placeable objects from other levels (the export's "load" plans are not stored)
+    shaders           project_shaders      pixel shader replacements, restored when the project loads
+    gameplayEdits     project_edits        gameplay field edits and duplicates (module gameplay)
+    levelConnections  project_edits        level connection edits per owner (module connections)
+    blueprintRecords  project_edits        shared records of blueprints, Apply to Blueprint (module blueprint)
+    vehicleParts      project_edits        vehicle part entries (module parts)
 
-The in-game Import (Project Settings, paste) carries header, data and terrain only. A project of the same
-name is replaced, as a save over it in game would (refused without --replace). Safe with the server
-running: SQLite locks the file for the one transaction this is, and the editor reads projects from the
+A file older than save version 0.2.0 keeps its version, and the editor converts it when it reads the project.
+
+The in-game Import (Project Settings, paste) keeps only the shader replacements this server made itself. This
+tool reads a file the server's operator chose and stores them all. A project of the same name is replaced,
+as a save over it in game would (refused without --replace). Safe with the server running: SQLite locks the file for the one transaction this is, and the editor reads projects from the
 database on demand.
 """
 import argparse
@@ -29,7 +36,9 @@ import sys
 import time
 
 DEFAULT_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mod.db')
-SAVE_VERSION = '0.1.3'   # ext/Server/ProjectManager.lua SAVE_VERSION; older files are upgraded by the editor on load
+SAVE_VERSION = '0.2.0'   # ext/Server/ProjectManager.lua SAVE_VERSION; older files are upgraded by the editor on load
+# project_terrain_edits columns added after the table's first release (TerrainEditManager EXTRA_COLUMNS)
+TERRAIN_EXTRA_COLUMNS = {'layer': 'INTEGER', 'material': 'INTEGER', 'source': 'TEXT'}
 
 SCHEMA = [
     # the editor's own CREATE statements (DataBaseManager, TerrainEditManager, AssetManager,
@@ -46,17 +55,35 @@ SCHEMA = [
        project_header_id INTEGER REFERENCES project_header(id) ON DELETE CASCADE, blueprint_guid TEXT,
        blueprint_name TEXT, layer_json TEXT)''',
     '''CREATE TABLE IF NOT EXISTS project_terrain_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, header_id INTEGER,
-       stroke_index INTEGER, stroke_id TEXT, op TEXT, author TEXT, dabs TEXT)''',
+       stroke_index INTEGER, stroke_id TEXT, op TEXT, author TEXT, dabs TEXT, layer INTEGER, material INTEGER,
+       source TEXT)''',
     '''CREATE TABLE IF NOT EXISTS project_assets (id INTEGER PRIMARY KEY AUTOINCREMENT, project_header_id INTEGER,
        name TEXT, recipe_json TEXT)''',
     '''CREATE TABLE IF NOT EXISTS project_vehicle_parts (id INTEGER PRIMARY KEY AUTOINCREMENT, header_id INTEGER,
        blueprint_guid TEXT, blueprint_name TEXT, data TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS project_dependencies (id INTEGER PRIMARY KEY AUTOINCREMENT,
+       project_header_id INTEGER REFERENCES project_header(id) ON DELETE CASCADE, partition_guid TEXT, name TEXT,
+       type TEXT, source TEXT, bundles_json TEXT, revision TEXT)''',
+    'CREATE TABLE IF NOT EXISTS project_shaders (project_header_id INTEGER PRIMARY KEY, shaders_json TEXT NOT NULL)',
+    '''CREATE TABLE IF NOT EXISTS project_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, header_id INTEGER, module TEXT,
+       ordinal INTEGER, data TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS project_gameplay_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, header_id INTEGER,
+       ordinal INTEGER, data TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS project_level_connections (id INTEGER PRIMARY KEY AUTOINCREMENT, header_id INTEGER,
+       ordinal INTEGER, data TEXT)''',
 ]
 
 # (table, header-id column) of every per-project table, cleared before a replace
 PROJECT_TABLES = [('project_data', 'project_header_id'), ('project_ebx', 'project_header_id'),
                   ('project_blueprint_layer', 'project_header_id'), ('project_terrain_edits', 'header_id'),
-                  ('project_assets', 'project_header_id'), ('project_vehicle_parts', 'header_id')]
+                  ('project_assets', 'project_header_id'), ('project_vehicle_parts', 'header_id'),
+                  ('project_dependencies', 'project_header_id'), ('project_shaders', 'project_header_id'),
+                  ('project_gameplay_edits', 'header_id'), ('project_level_connections', 'header_id'),
+                  ('project_edits', 'header_id')]
+
+# project_edits.module -> export key (ext/Server/GameplayProject.lua).
+RECORD_EXPORT_KEYS = {'gameplay': 'gameplayEdits', 'connections': 'levelConnections',
+                      'blueprint': 'blueprintRecords', 'parts': 'vehicleParts'}
 
 
 def compact(value):
@@ -76,12 +103,20 @@ def check(save):
     for i, stroke in enumerate(save.get('terrainEdits') or []):
         if not isinstance(stroke, dict) or not isinstance(stroke.get('dabs'), str):
             sys.exit('error: terrain stroke %d has no dabs' % i)
+    for i, entry in enumerate(save.get('shaders') or []):
+        # ShaderEditServer.isEntry: the editor skips anything else on load
+        if not isinstance(entry, dict) or not entry.get('surfaceKey') or not entry.get('data'):
+            sys.exit('error: edited surface %d has no surfaceKey or data' % i)
 
 
 def import_save(con, save, name, replace):
     header = save['header']
     for statement in SCHEMA:
         con.execute(statement)
+    present = {row[1] for row in con.execute('PRAGMA table_info(project_terrain_edits)')}
+    for column, kind in TERRAIN_EXTRA_COLUMNS.items():
+        if column not in present:
+            con.execute('ALTER TABLE project_terrain_edits ADD COLUMN %s %s' % (column, kind))
 
     old = con.execute('SELECT id FROM project_header WHERE project_name=?', (name,)).fetchone()
     if old is not None:
@@ -106,15 +141,25 @@ def import_save(con, save, name, replace):
         con.execute('INSERT INTO project_blueprint_layer (project_header_id, blueprint_guid, blueprint_name, layer_json) '
                     'VALUES (?, ?, ?, ?)', (hid, layer.get('blueprintGuid'), layer.get('name'), compact(layer.get('overrides'))))
     for i, stroke in enumerate(save.get('terrainEdits') or [], 1):
-        con.execute('INSERT INTO project_terrain_edits (header_id, stroke_index, stroke_id, op, author, dabs) '
-                    'VALUES (?, ?, ?, ?, ?, ?)', (hid, i, str(stroke.get('id', i)), str(stroke.get('op') or 'raise'),
-                                                  str(stroke.get('author') or ''), stroke['dabs']))
+        con.execute('INSERT INTO project_terrain_edits (header_id, stroke_index, stroke_id, op, author, dabs, layer, '
+                    'material, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    (hid, i, str(stroke.get('id', i)), str(stroke.get('op') or 'raise'), str(stroke.get('author') or ''),
+                     stroke['dabs'], stroke.get('layer'), stroke.get('material'), stroke.get('source')))
     for asset in save.get('assets') or []:
         con.execute('INSERT INTO project_assets (project_header_id, name, recipe_json) VALUES (?, ?, ?)',
                     (hid, asset.get('name'), compact(asset.get('recipe'))))
-    for part in save.get('vehicleParts') or []:
-        con.execute('INSERT INTO project_vehicle_parts (header_id, blueprint_guid, blueprint_name, data) VALUES (?, ?, ?, ?)',
-                    (hid, part.get('blueprintGuid'), part.get('name'), compact(part.get('data'))))
+    for dep in save.get('dependencies') or []:
+        con.execute('INSERT INTO project_dependencies (project_header_id, partition_guid, name, type, source, bundles_json, '
+                    'revision) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    (hid, str(dep.get('id')), str(dep.get('name') or ''), str(dep.get('type') or ''),
+                     str(dep.get('source')), compact(dep.get('bundles') or []), str(dep.get('revision') or '')))
+    shaders = save.get('shaders') or []
+    if shaders:
+        con.execute('INSERT INTO project_shaders (project_header_id, shaders_json) VALUES (?, ?)', (hid, compact(shaders)))
+    for module, key in RECORD_EXPORT_KEYS.items():
+        for i, record in enumerate(save.get(key) or [], 1):
+            con.execute('INSERT INTO project_edits (header_id, module, ordinal, data) VALUES (?, ?, ?, ?)',
+                        (hid, module, i, compact(record)))
     return hid
 
 
