@@ -201,10 +201,7 @@ export default class HierarchyComponent extends EditorComponent {
 			content: [
 				{
 					parentGuid: gameObject.parentData.guid,
-					// The game makes a soldier with its weapons and logic. No reference of the level places them.
-					madeInPlay:
-						gameObject.origin === GAMEOBJECT_ORIGIN.VANILLA &&
-						!/ReferenceObjectData$/.test(gameObject.originalRef?.typeName || ''),
+					madeInPlay: gameObject.isMadeInPlay && gameObject.parentData.guid.isEmpty(),
 					enabled: gameObject.enabled,
 					raycastEnabled: gameObject.raycastEnabled,
 					realm: gameObject.realm

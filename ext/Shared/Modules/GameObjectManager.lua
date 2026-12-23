@@ -80,6 +80,10 @@ function GameObjectManager:HoldForOwner(p_GameObject, p_Parent)
 		return
 	end
 
+	local s_Blueprint = ResourceManager:SearchForInstanceByGuid(Guid(s_Owner))
+	p_GameObject.isMadeInPlay = s_Blueprint ~= nil and
+		(s_Blueprint:Is('VehicleBlueprint') or s_Blueprint:Is('SoldierBlueprint'))
+
 	p_GameObject.pendingParentPrimary = tostring(s_Owner)
 	p_GameObject.pendingParentPlace = p_Parent:Is('ReferenceObjectData') and
 		ReferenceObjectData(p_Parent).blueprintTransform:Clone() or LinearTransform()
@@ -848,6 +852,7 @@ function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p
 		children = {},
 		realm = Realm.Realm_ClientAndServer,
 		originalRef = s_OriginalRef,
+		isMadeInPlay = p_PendingInfo == nil and p_Parent ~= nil and p_Parent:Is('SpawnReferenceObjectData'),
 	}
 
 	if p_PendingInfo ~= nil then
@@ -945,6 +950,7 @@ function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p
 		elseif p_PendingInfo == nil then
 			m_Logger:Write('Found vanilla object without parent. Name: ' .. tostring(s_Blueprint.name) .. ', Guid: ' .. tostring(s_Blueprint.instanceGuid)) -- TODO: do we need to add these objects?
 			-- Ignore, these are usually weapons and soldier entities, which we dont support (at least for now)
+			s_GameObject.isMadeInPlay = true
 			self:ResolveRootObject(s_GameObject, p_PendingInfo)
 		else
 			-- Custom object, parent is root
@@ -1232,6 +1238,7 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 	end
 
 	p_GameObject.origin = p_ParentGameObject.origin
+	p_GameObject.isMadeInPlay = p_GameObject.isMadeInPlay or p_ParentGameObject.isMadeInPlay
 	self.m_GameObjects[tostring(p_GameObject.guid)] = nil -- Remove temp guid from array
 
 	if p_GameObject.origin == GameObjectOriginType.Vanilla then
@@ -1506,6 +1513,61 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 	end
 
 	return true
+end
+
+local function HasLiveEntity(p_GameObject)
+	for _, l_GameEntity in pairs(p_GameObject.gameEntities) do
+		if l_GameEntity.entity ~= nil then
+			return true
+		end
+	end
+
+	for _, l_Child in pairs(p_GameObject.children) do
+		if HasLiveEntity(l_Child) then
+			return true
+		end
+	end
+
+	return false
+end
+
+---Takes out an object that the game made, when the game destroyed the last entity of it.
+---@param p_GameEntity GameEntity
+function GameObjectManager:OnEntityDestroyed(p_GameEntity)
+	local s_GameObject = self.m_EntityOwners[p_GameEntity.instanceId]
+	local s_Destroyed = nil
+
+	while s_GameObject ~= nil and s_GameObject.isMadeInPlay and s_GameObject.origin == GameObjectOriginType.Vanilla and
+		not HasLiveEntity(s_GameObject) do
+		s_Destroyed = s_GameObject
+		s_GameObject = self:GetGameObject(s_GameObject.parentData.guid)
+	end
+
+	if s_Destroyed == nil then
+		return
+	end
+
+	local s_Guid = tostring(s_Destroyed.guid)
+
+	self:UntrackDescendants(s_Destroyed)
+	self:ForgetEntitiesOf(s_Destroyed)
+	self.m_GameObjects[s_Guid] = nil
+	self.m_VanillaGameObjectGuids[s_Guid] = nil
+
+	-- The object above it, which stays.
+	for l_Index, l_Child in ipairs(s_GameObject ~= nil and s_GameObject.children or {}) do
+		if l_Child == s_Destroyed then
+			table.remove(s_GameObject.children, l_Index)
+			break
+		end
+	end
+
+	if ClientTransactionManager ~= nil then
+		ClientTransactionManager:AddResponse({ {
+			type = CARType.DeletedGameObject,
+			gameObjectTransferData = { guid = s_Guid },
+		} })
+	end
 end
 
 ---Drop every per-entity bookkeeping entry belonging to an object, and its children.

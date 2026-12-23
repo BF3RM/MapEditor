@@ -21,6 +21,7 @@ function GameObjectTransferData:__init(arg)
 	---Applied (blueprint-layer) overrides for this object's blueprint: shared by every instance.
 	self.blueprintOverrides = arg.blueprintOverrides
 	self.originalRef = arg.originalRef
+	self.isMadeInPlay = arg.isMadeInPlay
 	---Editor prefab membership { name, instanceId, member, version } (PrefabManager), or nil.
 	self.prefab = arg.prefab
 end
@@ -41,7 +42,8 @@ function GameObjectTransferData:GetGameObject()
 		isUserModified = self.isUserModified,
 		overrides = self.overrides,
 		blueprintOverrides = self.blueprintOverrides,
-		originalRef = CtrRef(self.originalRef)
+		originalRef = CtrRef(self.originalRef),
+		isMadeInPlay = self.isMadeInPlay
 	}
 	s_GameObject.prefab = self.prefab
 

@@ -27,7 +27,9 @@ end
 
 function GameEntity:OnDestroyed()
 	self.entity = nil
+	GameObjectManager:OnEntityDestroyed(self)
 end
+
 function GameEntity:GetGameEntityTransferData()
 	local s_GameEntityTransferData = {
 		indexInBlueprint = self.indexInBlueprint,

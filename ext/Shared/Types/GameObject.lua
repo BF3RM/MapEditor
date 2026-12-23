@@ -94,6 +94,8 @@ function GameObject:__init(arg)
 	-- natively inside CreateEntitiesFromBlueprint, so the editor represents them with a marker and
 	-- persists the real blueprint reference for the level loader. See GH #394.
 	self.isPlaceholder = arg.isPlaceholder or false
+	-- The game made it, as a soldier with its weapons or a vehicle. It goes when the game destroys it.
+	self.isMadeInPlay = arg.isMadeInPlay or false
 
 	self:RegisterUserModifiableField("name", arg.name)
 	self:RegisterUserModifiableField("parentData", arg.parentData)
@@ -557,6 +559,7 @@ function GameObject:GetGameObjectData()
 		blueprintOverrides = (GameObjectManager ~= nil and self.blueprintCtrRef ~= nil)
 			and BlueprintRecords:GetBlueprintOverrides(self.blueprintCtrRef.instanceGuid) or nil,
 		isPlaceholder = self.isPlaceholder,
+		isMadeInPlay = self.isMadeInPlay,
 		originalRef = self.originalRef:GetTable(),
 		-- Editor prefab membership (PrefabManager): { name, instanceId, member, version } or nil.
 		prefab = self.prefab,

@@ -26,8 +26,6 @@ end
 
 function ClientGameObjectManager:ResetVars()
 	self.m_UnresolvedServerOnlyChildren = {}
-	-- Guids linked into a parent's children during the batch being processed.
-	self.m_LinkedToParent = {}
 end
 
 --- Called when this client is done loading. We compare server and client guids to check which objects are client or server
@@ -81,25 +79,23 @@ function ClientGameObjectManager:OnServerOnlyGameObjectsTransferData(p_TransferD
 	-- element). Objects whose parent came from an earlier batch are announced individually --
 	-- their parent node already exists, so the tree finds it.
 	local s_Objects = {}
+	local s_Guids = {}
 
 	for _, l_TransferData in pairs(p_TransferDatas) do
 		local s_GameObject = self:ProcessServerOnlyGameObject(l_TransferData)
 
 		if s_GameObject ~= nil then
 			table.insert(s_Objects, s_GameObject)
+			s_Guids[tostring(s_GameObject.guid)] = true
 		end
 	end
 
 	for _, l_GameObject in ipairs(s_Objects) do
-		-- Linked children ride along inside their parent's subtree; announcing them again would
-		-- add a second node for the same guid.
-		if self.m_LinkedToParent[tostring(l_GameObject.guid)] == nil then
+		-- A child of an object of this batch rides along inside the subtree of its parent.
+		if not s_Guids[tostring(l_GameObject.parentData.guid)] then
 			Events:DispatchLocal("GameObjectManager:GameObjectReady", l_GameObject)
 		end
 	end
-
-
-	self.m_LinkedToParent = {}
 end
 
 function ClientGameObjectManager:ProcessServerOnlyGameObject(p_TransferData)
@@ -119,7 +115,6 @@ function ClientGameObjectManager:ProcessServerOnlyGameObject(p_TransferData)
 			--m_Logger:Write("Resolved child " .. tostring(s_GameObject.guid) .. " with parent " .. tostring(parent.guid))
 
 			table.insert(s_Parent.children, s_GameObject)
-			self.m_LinkedToParent[s_GuidString] = true
 		else
 			if self.m_UnresolvedServerOnlyChildren[s_ParentGuidString] == nil then
 				self.m_UnresolvedServerOnlyChildren[s_ParentGuidString] = { }
@@ -133,7 +128,6 @@ function ClientGameObjectManager:ProcessServerOnlyGameObject(p_TransferData)
 	-- Current GameObject is some previous server-only GameObject's parent
 		for _, l_ChildGameObjectGuidString in pairs(self.m_UnresolvedServerOnlyChildren[s_GuidString]) do
 			table.insert(s_GameObject.children, GameObjectManager:GetGameObject(l_ChildGameObjectGuidString))
-			self.m_LinkedToParent[l_ChildGameObjectGuidString] = true
 			--m_Logger:Write("Resolved child " .. childGameObjectGuidString .. " with parent " .. s_GuidString)
 		end
 

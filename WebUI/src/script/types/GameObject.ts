@@ -72,6 +72,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	public isUserModified: boolean;
 	/** Placed but deliberately not instantiated (GH #394): no engine entities behind it. */
 	public isPlaceholder = false;
+	public isMadeInPlay = false;
 	public originalRef: CtrRef | undefined;
 	/** The parts of this placed prefab that the author deleted. */
 	public deletedParts: GameObjectTransferData[] = [];
@@ -119,7 +120,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		overrides: { [id: string]: IEbxRecord } = {},
 		isPlaceholder: boolean = false,
 		blueprintOverrides: { [id: string]: IEbxRecord } = {},
-		prefab?: IPrefabTag
+		prefab?: IPrefabTag,
+		isMadeInPlay: boolean = false
 	) {
 		super();
 		this.guid = guid;
@@ -136,6 +138,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		this.visible = GameObject.renderGeometry;
 		this.isUserModified = isUserModified;
 		this.isPlaceholder = isPlaceholder;
+		this.isMadeInPlay = isMadeInPlay;
 		this.originalRef = originalRef;
 		this.realm = realm;
 		this.prefab = prefab;
@@ -178,7 +181,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			gameObjectTransferData.overrides,
 			gameObjectTransferData.isPlaceholder,
 			gameObjectTransferData.blueprintOverrides,
-			gameObjectTransferData.prefab
+			gameObjectTransferData.prefab,
+			gameObjectTransferData.isMadeInPlay
 		);
 	}
 

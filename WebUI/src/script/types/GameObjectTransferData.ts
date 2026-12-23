@@ -37,6 +37,8 @@ export class GameObjectTransferData {
 	public realm: REALM;
 	/** Placed but deliberately not instantiated — see GH #394. */
 	public isPlaceholder: boolean;
+	/** The game made it: a soldier with its weapons, a vehicle. No reference of the level places it. */
+	public isMadeInPlay: boolean;
 	/** Editor prefab membership (ext PrefabManager): which prefab, which placed instance, which member. */
 	public prefab?: IPrefabTag;
 	/**
@@ -67,6 +69,7 @@ export class GameObjectTransferData {
 		this.edits = args.edits;
 		this.realm = args.realm;
 		this.isPlaceholder = args.isPlaceholder === true;
+		this.isMadeInPlay = args.isMadeInPlay === true;
 		this.prefab = args.prefab && typeof args.prefab === 'object' ? (args.prefab as IPrefabTag) : undefined;
 		this.parts = args.parts;
 	}
