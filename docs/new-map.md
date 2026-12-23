@@ -20,7 +20,8 @@ You fill the map with the usual tools: objects, prefabs, terrain, light and mode
 The outliner shows the objects of the loaded mode under **Vanilla**, in the folder of the mode: `base_us`, `flag_A`, `flag_A_spawn_1`, `stage_1_station_A` and so on. Move, turn, copy and delete them with the normal tools. Undo works as usual. Players see the change after **Save and Reload**, because the game reads these objects only when a level loads.
 
 - A flag takes its spawns along. Each spawn is also an object of its own, below the flag.
-- A copy of a flag has its own spawns and keeps the letter of the original.
+- A copy of a flag has its own spawns and gets the first letter that no other flag has. Its letter stays when another flag goes later. The outliner shows it with the name of the original.
+- The game has names for flags from A to H, so with eight flags the next copy keeps the letter of its original. The row of flags above the tickets shows seven flags.
 - A copy belongs to the mode of its original. Other placed objects are in every mode.
 - `stage_1_station_A` and `stage_1_station_B` place the crates of a Rush stage and the attack zone around them. A copy of a station does nothing, and a deleted station leaves its crate.
 - A deleted object of the level is not in the outliner after the project loads again. Undo brings it back only before that.

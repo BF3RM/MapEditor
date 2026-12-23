@@ -132,6 +132,36 @@ local function AddMemberRecords(p_Records, p_Blueprint, p_Path)
 	end
 end
 
+-- The texts that a flag of a new map gives its prefab, by their index there: its letter, and for each team the name of the
+-- flag, which ends with the letter. Empty for another object.
+local function FlagTexts(p_Object)
+	local s_Texts = {}
+	if p_Object.blueprintCtrRef.name:find('/flag_%a$') then
+		for l_Index, l_Field in ipairs(PrefabBlueprint(p_Object.blueprintCtrRef:Get()).descriptor.fields) do
+			s_Texts[l_Index] = l_Field.value:match('^CString "(.*)"$')
+		end
+	end
+
+	return s_Texts
+end
+
+-- The first letter that no flag of the level has, after the letters for the copies of flags that were made before p_Copy.
+-- Nil when none is left: the game has names of flags from A to H.
+local function FreeLetter(p_Copy)
+	local s_Used, s_Position = {}, 1
+	for _, l_Object in pairs(GameObjectManager.m_GameObjects) do
+		local _, s_Text = next(l_Object.isDeleted and {} or FlagTexts(l_Object))
+		if s_Text and l_Object.origin == GameObjectOriginType.Vanilla then
+			s_Used[s_Text:sub(-1)] = true
+		elseif s_Text and l_Object.timeStamp < p_Copy.timeStamp then
+			s_Position = s_Position + 1
+		end
+	end
+
+	local s_Free = ('ABCDEFGH'):gsub('%a', function(p_Letter) return s_Used[p_Letter] and '' end)
+	return s_Free:match('%a', s_Position)
+end
+
 -- A copy of a group of a new map becomes a reference next to the original's, with the same links and its own members.
 local function PlacementOfCopy(p_Object)
 	local s_Blueprint = p_Object.blueprintCtrRef
@@ -177,6 +207,11 @@ local function PlacementOfCopy(p_Object)
 
 	local s_Edits = {}
 	AddMemberRecords(s_Edits, s_Blueprint:Get(), {})
+
+	for l_Index, l_Text in pairs(FlagTexts(p_Object)) do
+		table.insert(s_Edits, { op = 'set', label = p_Object.name .. ': letter', path = { 'descriptor', 'fields', l_Index, 'value' },
+			type = 'CString', value = 'CString "' .. l_Text:sub(1, -2) .. (FreeLetter(p_Object) or l_Text:sub(-1)) .. '"' })
+	end
 
 	return { partition = s_Self.partition, instance = s_Self.instance, guid = tostring(p_Object.guid):upper(), steps = {},
 		excluded = false, transform = LocalTransform(p_Object, s_Parent), owner = EbxEdits.Reference(s_Owner), new = s_New, edits = s_Edits }
