@@ -11,6 +11,8 @@ import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand
 export class SelectionGroup extends THREE.Object3D {
 	public selectedGameObjects: GameObject[] = [];
 	public transform: LinearTransform = new LinearTransform();
+	// True while the selection is being moved on the web only, until the move ends and its commands are sent.
+	public isMoving: boolean = false;
 
 	constructor() {
 		super();
@@ -30,11 +32,12 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	public onClientOnlyMoveEnd() {
+		this.isMoving = false;
 		this.updateMatrixWorld(true);
 		const commands = [];
 		for (const gameObject of this.selectedGameObjects) {
 			if (!gameObject.hasMoved()) {
-				return; // No position change
+				continue; // No position change
 			}
 			const transform = new LinearTransform().setFromMatrix(gameObject.matrixWorld);
 			const command = new SetTransformCommand(
@@ -64,6 +67,7 @@ export class SelectionGroup extends THREE.Object3D {
 	 * so we can now apply the transformation matrix to get their new matrices.
 	 */
 	public updateSelectedGameObjects(oldMatrix = this.transform.toMatrix(), newMatrix = this.matrixWorld) {
+		this.isMoving = true;
 		this.updateMatrixWorld(true);
 		const selectionGroupWorld = oldMatrix;
 		const selectionGroupWorldNew = newMatrix;
@@ -88,6 +92,7 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	public setMatrix(matrix: THREE.Matrix4) {
+		this.isMoving = false;
 		this.transform = new LinearTransform().setFromMatrix(matrix);
 		matrix.decompose(this.position, this.quaternion, this.scale);
 		this.updateMatrix();
@@ -134,7 +139,8 @@ export class SelectionGroup extends THREE.Object3D {
 			// Selecting a parent of a selected object(s) should deselect that/those object(s) first.
 			if (this.selectedGameObjects.length > 0 && gameObject.children.length > 0) {
 				// Find out if each selected objects are descendants of the new object.
-				for (const selectedGo of this.selectedGameObjects) {
+				// Iterate over a copy, deselect() removes the object from the array.
+				for (const selectedGo of [...this.selectedGameObjects]) {
 					if ((selectedGo as GameObject).descendantOf(gameObject)) {
 						this.deselect(selectedGo);
 					}

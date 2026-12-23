@@ -123,15 +123,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			return true;
 		}
 
-		for (const child of this.children) {
-			if (child.constructor !== GameObject) continue;
-
-			if ((child as GameObject).descendantOf(parentGameObject)) {
-				return true;
-			}
-		}
-
-		return false;
+		return this.parent.descendantOf(parentGameObject);
 	}
 
 	public getCleanName() {
