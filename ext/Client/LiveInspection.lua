@@ -5,7 +5,7 @@ local draw
 local update
 
 local function reply(kind, data)
-	WebUI:ExecuteJS('if(window.__liveInspection)window.__liveInspection(' .. json.encode(kind) .. ',' .. json.encode(json.encode(data)) .. ')')
+	WebUpdater:AddUpdate('LiveInspection', { kind = kind, data = data })
 end
 
 local function staticModels(gameObject)
@@ -35,8 +35,10 @@ local function slots(entity)
 	if mesh == nil then return result end
 	for i = 1, #mesh.materials do
 		local shader = mesh.materials[i].shader.shader
+		-- A material's private surface is held under the surface it was made from in the level's databases.
+		local name = shader and (PrivateSurfaces.Original(shader.name) or shader.name)
 		-- MeshSubset.materialIndex counts from zero.
-		result[#result + 1] = {index = i - 1, shader = shader and shader.name or json.null}
+		result[#result + 1] = {index = i - 1, shader = name or json.null}
 	end
 	return result
 end
@@ -112,7 +114,13 @@ Events:Subscribe('MapEditor:LiveDraw', function(message)
 		return
 	end
 
-	local id = ClientUtils:InspectDraw(entity, target.slot, target.pass)
+	-- The binding has no overload that takes a nil pass.
+	local id
+	if target.pass ~= nil then
+		id = ClientUtils:InspectDraw(entity, target.slot, target.pass)
+	else
+		id = ClientUtils:InspectDraw(entity, target.slot)
+	end
 	if id == nil then
 		reply('draw', {request = target.request, status = 'unsupported'})
 		return
@@ -157,6 +165,7 @@ Events:Subscribe('MapEditor:LiveAnimation', function(message)
 		playerId = playerId or json.null,
 		['local'] = localPlayer ~= nil and playerId == localPlayer.id,
 		subjects = subjects(player),
+		tickrate = SharedUtils:GetTickrate(),
 		snapshot = playerId and PlayerManager:GetAnimationSnapshot(playerId) or {status = 'noPlayer'}
 	})
 end)

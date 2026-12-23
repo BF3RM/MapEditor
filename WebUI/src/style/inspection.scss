@@ -1,0 +1,171 @@
+// The controls of the game inspection document and its Details: rows, buttons, inputs, lists and notes.
+@mixin inspection-controls {
+	strong {
+		font-weight: 700;
+		color: #f2f6fb;
+	}
+	.grow {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.row,
+	.tabs {
+		display: flex;
+		align-items: center;
+	}
+	.row {
+		padding: 2px 8px;
+	}
+	.row.top {
+		align-items: flex-start;
+	}
+	.wrap {
+		flex-wrap: wrap;
+	}
+	button {
+		font-size: 13px;
+		color: #d4d8dd;
+		cursor: pointer;
+		background-color: #33383f;
+		padding: 3px 8px;
+		line-height: 16px;
+		border: 1px solid transparent;
+		border-radius: 4px;
+		margin: 2px 3px;
+		white-space: nowrap;
+	}
+	button:hover {
+		background-color: #3c424a;
+	}
+	button.active {
+		color: #fff;
+		background-color: #3c424a;
+		border-color: #65b5ed;
+	}
+	button.primary {
+		color: #fff;
+		background-color: #2566a8;
+	}
+	button:focus-visible,
+	input:focus-visible,
+	textarea:focus-visible {
+		outline: 1px solid #ffc878;
+	}
+	button[disabled] {
+		cursor: default;
+		opacity: 0.55;
+	}
+	input,
+	textarea {
+		font-size: 13px;
+		color: #d4d8dd;
+		background-color: #1e2125;
+		border: 1px solid #15181b;
+		border-radius: 3px;
+		margin: 2px 3px;
+		min-width: 0;
+	}
+	.section {
+		padding: 4px 0;
+		border-top: 1px solid #15181b;
+	}
+	.list {
+		max-height: 340px;
+		overflow: auto;
+	}
+	.item {
+		display: block;
+		width: calc(100% - 16px);
+		margin: 1px 8px;
+		text-align: left;
+		overflow: hidden;
+		white-space: normal;
+		overflow-wrap: break-word;
+		background-color: transparent;
+	}
+	.scalar {
+		width: 70px;
+		text-align: right;
+	}
+	.item.record {
+		width: calc(100% - 28px);
+		margin-left: 20px;
+	}
+	.item.selected {
+		color: #fff;
+		border-color: #65b5ed;
+	}
+	.item.edited {
+		color: #ffc878;
+	}
+	.problem,
+	p.problem {
+		color: #ffb3b3;
+	}
+	.tag {
+		color: #abb3bd;
+		margin-right: 8px;
+		white-space: nowrap;
+	}
+	.text {
+		white-space: normal;
+		overflow-wrap: break-word;
+		user-select: text;
+	}
+	.binding,
+	.reference {
+		margin: 4px 0;
+		border-top: 1px solid #15181b;
+	}
+	p,
+	.hint,
+	.note {
+		color: #abb3bd;
+	}
+	p {
+		margin: 0;
+		padding: 3px 10px;
+		overflow-wrap: break-word;
+	}
+	.note {
+		display: inline-block;
+		max-width: 180px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 11px;
+	}
+	.row.note {
+		display: flex;
+		max-width: none;
+	}
+	pre {
+		margin: 4px 8px;
+		font-size: 11px;
+		line-height: 15px;
+		white-space: pre-wrap;
+		user-select: text;
+	}
+}
+
+// The square that shows the group of a blueprint component.
+@mixin component-marker {
+	.marker {
+		width: 8px;
+		height: 8px;
+		margin-right: 8px;
+		flex-shrink: 0;
+		border-radius: 2px;
+		background-color: #5b636d;
+	}
+	.marker.layers,
+	.marker.prefabs {
+		background-color: #a8743a;
+	}
+	.marker.objects {
+		background-color: #963c43;
+	}
+}

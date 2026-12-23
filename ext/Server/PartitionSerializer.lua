@@ -26,16 +26,14 @@
 PartitionSerializer = class 'PartitionSerializer'
 
 local m_Logger = Logger("PartitionSerializer", false)
+local m_HealthStatePatcher = require "__shared/Patches/HealthStatePatcher"
 
 -- Cap struct recursion so a malformed / self-similar struct can never loop forever.
 -- References (DataContainers) are NEVER recursed (emitted as pointers), so real EBX depth is small.
 local MAX_DEPTH = 24
 
--- Serialized JSON is streamed to the requesting client in fixed-size string chunks. A single NetEvent
--- with a whole partition string can exceed the reliable-channel size limit (same lesson as LevelInjector).
-local CHUNK_SIZE = 8000
--- Chunk-messages flushed per Engine:Update tick, so a big partition never hitches the server.
-local MSGS_PER_TICK = 10
+-- How long one update may serve requests, in nanoseconds. It always serves at least one.
+local SLICE_NS = 8000000
 
 -- LinearTransform fields are emitted unread when ME_CONFIG.SERIALIZE_TRANSFORMS is false (default
 -- true; see Config.lua for why the 2026-12-10 heap-corruption attribution was withdrawn).
@@ -62,12 +60,10 @@ function PartitionSerializer:__init()
 	m_Logger:Write("Initializing PartitionSerializer")
 	-- partitionGuidLower -> DatabasePartition (the live engine object)
 	self.m_Partitions = {}
-	-- The level the cached handles belong to (see OnLoadResources).
-	self.m_CacheLevel = nil
-	-- FIFO of outgoing responses, each { player, msgs = {...}, idx }. A list, not one slot: a
-	-- single slot meant a new request discarded whatever was still being sent.
-	self.m_SendQueue = {}
-	-- Requests received over the network, served one per Engine:Update (see OnRequestPartitionData).
+	-- True from Level:Destroy to Level:Loaded. The engine frees and loads partitions over several frames then, so requests
+	-- wait.
+	self.m_IsLevelChanging = false
+	-- Requests received over the network, served on Engine:Update (see OnRequestPartitionData).
 	self.m_Requests = {}
 	self:RegisterEvents()
 end
@@ -76,11 +72,12 @@ function PartitionSerializer:RegisterEvents()
 	-- Cache every partition as it loads so we can serialize it on demand later.
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
-	Events:Subscribe('Level:LoadResources', self, self.OnLoadResources)
+	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
+	Events:Subscribe('ResourceManager:ClearCompartment', self, self.OnClearCompartment)
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 
 	-- WebUI (via client Lua) asks for a partition's live data.
-	-- Payload: a JSON string { requestId, guid, name }.
+	-- Payload: a JSON string { id, guid, name, instance }.
 	NetEvents:Subscribe('MapEditor:RequestPartitionData', self, self.OnRequestPartitionData)
 end
 
@@ -93,49 +90,31 @@ function PartitionSerializer:OnPartitionLoaded(p_Partition)
 	self.m_Partitions[tostring(p_Partition.guid):lower()] = p_Partition
 end
 
----A DIFFERENT level is starting to load: every cached handle belongs to the old one.
----
----OnLevelDestroy keeps the cache because a project load restarts the SAME level with its partitions
----still mounted (GH #390). A real map change is different: the old level's partitions are freed, and
----the cached handles point at freed memory. Touching one is a native fault, not a Lua error, so
----pcall does not catch it: loading RealityMod's XP1_004 save (a map change from MP_001) and then
----selecting an object made the inspector resolve a reference, miss the cache, walk every stale
----handle in _ResolvePartition's name loop and take the server down (exit 5, access violation in
----veniceext reading p_Partition.guid). This fires before the new level's partitions load, so the
----cache refills from Partition:Loaded for the level that is really there.
----@param p_LevelName string
-function PartitionSerializer:OnLoadResources(p_LevelName)
-	local s_Level = tostring(p_LevelName)
-
-	if self.m_CacheLevel ~= nil and self.m_CacheLevel ~= s_Level then
-		m_Logger:Write("Level changed (" .. self.m_CacheLevel .. " -> " .. s_Level .. "): dropping cached partitions")
-		self.m_Partitions = {}
+---Runs before the compartment's partitions are freed. A handle that stayed here would point at freed memory, and reading
+---it is a native fault that pcall does not catch. A restart can keep partitions loaded, for which Partition:Loaded does not
+---fire again, so the other handles stay.
+---@param p_Compartment ResourceCompartment|integer
+function PartitionSerializer:OnClearCompartment(p_Compartment)
+	for l_Guid, l_Partition in pairs(self.m_Partitions) do
+		if l_Partition.compartment == p_Compartment then
+			self.m_Partitions[l_Guid] = nil
+		end
 	end
-
-	self.m_CacheLevel = s_Level
 end
 
 function PartitionSerializer:OnLevelDestroy()
-	-- Do NOT drop the cached partition handles here.
-	--
-	-- Loading a project restarts the level, and on a restart the partitions stay MOUNTED so
-	-- Partition:Loaded never re-fires (the same behaviour LevelInjector documents). Clearing on
-	-- destroy therefore emptied this cache permanently: every inspector lookup afterwards returned
-	-- "Partition not loaded on server" until the server was fully restarted, which is exactly what
-	-- made the inspector go blank for every object after a project load (GH #390).
-	--
-	-- Stale handles are handled where it is safe to do so — _ResolvePartition validates a cached
-	-- entry before returning it and evicts it if the engine has torn it down. A genuinely new
-	-- level re-fires Partition:Loaded and overwrites these entries anyway.
-	self.m_SendQueue = {}
-	self.m_Requests = {}
+	self.m_IsLevelChanging = true
+end
+
+function PartitionSerializer:OnLevelLoaded()
+	self.m_IsLevelChanging = false
 end
 
 --============================ Public API ============================--
 
 --- Serialize a partition to the WebUI EBX table. Returns nil on failure.
 ---@param p_GuidOrName string partition GUID (preferred) or the name the caller knows
----@param p_Name string|nil optional display name to echo into "$name"
+---@param p_Name string|nil "$name" of a partition without a name of its own
 ---@param p_MissHandled boolean|nil the caller has a fallback for a miss (logged as info, not an error)
 ---@return table|nil
 function PartitionSerializer:SerializePartition(p_GuidOrName, p_Name, p_MissHandled)
@@ -153,7 +132,7 @@ function PartitionSerializer:SerializePartition(p_GuidOrName, p_Name, p_MissHand
 
 	local s_Result = {
 		["$guid"] = tostring(s_Partition.guid),
-		["$name"] = p_Name or self:_PartitionName(s_Partition, p_GuidOrName),
+		["$name"] = self:_PartitionName(s_Partition, p_Name or p_GuidOrName),
 		["$primaryInstance"] = "",
 		["$instances"] = {},
 	}
@@ -822,8 +801,7 @@ end
 --- inspector's field list read as arbitrary.
 ---
 --- Encoded as a flat name list plus per-type COUNTS, rather than nesting the names inside the
---- groups, because a partition is streamed to the client in 8KB chunks a few per tick (see
---- _QueueChunked) and a third copy of every field name is bandwidth for nothing. sum(counts) ==
+--- groups, because a third copy of every field name is bandwidth for nothing. sum(counts) ==
 --- #order, and the WebUI slices one from the other.
 ---
 --- Only names actually present in p_Fields are listed, so a field the serializer skipped
@@ -884,8 +862,8 @@ function PartitionSerializer:_SerializeFields(p_Casted, p_TypeInfo, p_Depth)
 	end
 
 	-- Skip container types known to crash on field reads (mirrors DataContainerExt guards).
-	local s_LowerName = tostring(p_TypeInfo.name):lower()
-	if string.match(s_LowerName, "voice") or string.match(s_LowerName, "sound") then
+	-- WeaponSoundModifier holds only a reference to the sound of an attachment.
+	if m_UnsafeType(p_TypeInfo.name) and p_TypeInfo.name ~= "WeaponSoundModifier" then
 		return s_Fields
 	end
 
@@ -912,6 +890,10 @@ function PartitionSerializer:_SerializeFields(p_Casted, p_TypeInfo, p_Depth)
 		local s_Ok, s_Value = pcall(function() return p_Casted[s_MemberName] end)
 		if not s_Ok then
 			s_Value = nil
+		end
+
+		if p_TypeInfo.name == "HealthStateData" and s_MemberName == "health" then
+			s_Value = m_HealthStatePatcher:GetOriginalHealth(p_Casted) or s_Value
 		end
 
 		local s_FieldOk, s_FieldTable = pcall(function()
@@ -973,10 +955,14 @@ function PartitionSerializer:_EncodeField(p_TypeInfo, p_Value, p_Depth)
 	pcall(function() s_IsRef = (p_Value.instanceGuid ~= nil) end)
 
 	if s_IsRef then
+		local s_Target = self:_RefTarget(p_Value)
+		if p_TypeInfo.name == 'SurfaceShaderBaseAsset' then
+			s_Target["$name"] = SurfaceShaderBaseAsset(p_Value).name
+		end
 		return {
 			["$type"] = p_TypeInfo.name,
 			["$ref"] = true,
-			["$value"] = self:_RefTarget(p_Value),
+			["$value"] = s_Target,
 		}
 	end
 
@@ -1166,11 +1152,10 @@ function PartitionSerializer:_ResolvePartition(p_GuidOrName)
 	-- Direct GUID hit (the WebUI sends FBPartition.guid).
 	local s_Key = tostring(p_GuidOrName):lower()
 
-	-- Ask the engine first: a live lookup never hands back a freed handle, and it also finds
-	-- partitions that stayed mounted across a map change (Partition:Loaded does not re-fire for
-	-- those, so the cache dropped in OnLoadResources would miss them). Only for guid-shaped keys:
-	-- Guid() on a name raises from inside the native binding, which is not safe to pcall.
-	if s_Key:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$') then
+	-- Only for guid-shaped keys: Guid() on a name raises from inside the native binding, which is not safe to pcall.
+	local s_IsGuid = s_Key:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$') ~= nil
+
+	if s_IsGuid then
 		local s_Live = nil
 		pcall(function() s_Live = ResourceManager:FindDatabasePartition(Guid(s_Key:upper())) end)
 
@@ -1182,42 +1167,24 @@ function PartitionSerializer:_ResolvePartition(p_GuidOrName)
 	local s_ByGuid = self.m_Partitions[s_Key]
 
 	if s_ByGuid ~= nil then
-		if self:_IsPartitionAlive(s_ByGuid) then
-			return s_ByGuid
-		end
+		return s_ByGuid
+	end
 
-		-- Handle belongs to a level that really did go away: evict rather than hand back a dead
-		-- pointer, and let the caller report a miss.
-		self.m_Partitions[s_Key] = nil
+	-- No partition has a guid as its name, and the walk below takes 0.1 to 0.3 s with a level loaded.
+	if s_IsGuid then
+		return nil
 	end
 
 	-- Fall back to a name match against the live partition name, if the engine exposes one.
-	for l_Key, l_Partition in pairs(self.m_Partitions) do
-		if not self:_IsPartitionAlive(l_Partition) then
-			self.m_Partitions[l_Key] = nil
-			goto continue
-		end
-
+	for _, l_Partition in pairs(self.m_Partitions) do
 		local s_Name = nil
 		pcall(function() s_Name = l_Partition.name end)
 		if s_Name ~= nil and tostring(s_Name):lower() == tostring(p_GuidOrName):lower() then
 			return l_Partition
 		end
-
-		::continue::
 	end
 
 	return nil
-end
-
---- A cached partition handle is only usable while the engine still owns it. Reading a torn-down
---- handle throws, so probe it rather than trusting the cache.
----@param p_Partition DatabasePartition
----@return boolean
-function PartitionSerializer:_IsPartitionAlive(p_Partition)
-	local s_Ok, s_Guid = pcall(function() return p_Partition.guid end)
-
-	return s_Ok and s_Guid ~= nil
 end
 
 function PartitionSerializer:_PartitionName(p_Partition, p_Fallback)
@@ -1278,12 +1245,12 @@ function PartitionSerializer:_SerializeInstanceFallback(p_PartitionGuid, p_Insta
 	}
 end
 
---============================ Transport (NetEvent, chunked) ============================--
+--============================ Transport (NetEvent) ============================--
 
---- Client requested a partition. Payload is a JSON string { requestId, guid, name }.
+--- Client requested a partition. Payload is a JSON string { id, guid, name, instance }.
 ---
 --- The handler only QUEUES the request; the serialization runs on the next Engine:Update
---- (_ServeRequest), one request a tick, outside the network callback.
+--- (OnEngineUpdate), outside the network callback.
 ---
 --- History, corrected: this was introduced as THE fix for "duplicate an edited vehicle -> the server
 --- runs out of memory" (it moved the request away from the duplicate's spawn and 4/4 runs survived).
@@ -1295,7 +1262,7 @@ end
 ---@param p_Player Player
 ---@param p_RequestJson string
 function PartitionSerializer:OnRequestPartitionData(p_Player, p_RequestJson)
-	self.m_Requests[#self.m_Requests + 1] = { player = p_Player, json = p_RequestJson }
+	self.m_Requests[#self.m_Requests + 1] = { player = p_Player.name, json = p_RequestJson }
 end
 
 --- Serve one queued request (from OnEngineUpdate).
@@ -1307,7 +1274,7 @@ function PartitionSerializer:_ServeRequest(p_Player, p_RequestJson)
 		return
 	end
 
-	local s_RequestId = s_Request.requestId
+	local s_RequestId = s_Request.id
 	local s_Key = s_Request.guid or s_Request.name
 
 	m_Logger:Write("Partition requested: " .. tostring(s_Key) .. " (req " .. tostring(s_RequestId) .. ")")
@@ -1345,79 +1312,32 @@ function PartitionSerializer:_ServeRequest(p_Player, p_RequestJson)
 		return
 	end
 
-	self:_QueueChunked(p_Player, s_RequestId, s_Json)
-end
-
---- Split the JSON string into chunk-messages, flushed a few per frame (see OnEngineUpdate).
-function PartitionSerializer:_QueueChunked(p_Player, p_RequestId, p_Json)
-	local s_Total = #p_Json
-	local s_Count = math.max(1, math.ceil(s_Total / CHUNK_SIZE))
-
-	local s_Msgs = {}
-	s_Msgs[#s_Msgs + 1] = {
-		e = "MapEditorClient:PartitionDataBegin",
-		p = { requestId = p_RequestId, chunks = s_Count },
-	}
-
-	local s_Index = 0
-	for i = 1, s_Total, CHUNK_SIZE do
-		s_Index = s_Index + 1
-		s_Msgs[#s_Msgs + 1] = {
-			e = "MapEditorClient:PartitionDataChunk",
-			p = { requestId = p_RequestId, index = s_Index, data = string.sub(p_Json, i, i + CHUNK_SIZE - 1) },
-		}
-	end
-
-	s_Msgs[#s_Msgs + 1] = {
-		e = "MapEditorClient:PartitionDataEnd",
-		p = { requestId = p_RequestId },
-	}
-
-	-- Queue this response BEHIND any still in flight, never over the top of it.
-	--
-	-- This used to be a single slot ("one request at a time is fine for the inspector"), so a new
-	-- request silently discarded whatever was mid-send. That is fine for one fetch at a time and
-	-- wrong for real use: selecting an object fires a fetch per reference it renders, each one
-	-- wiping the last, and the client then sat out its 15s timeout for every dropped response.
-	-- Measured on a 40-object sweep: 8 partitions failed with "Partition request timed out", and
-	-- they were invisible because FBPartition swallowed the rejection and presented an empty
-	-- partition instead.
-	self.m_SendQueue[#self.m_SendQueue + 1] = { player = p_Player, msgs = s_Msgs, idx = 1 }
+	NetEvents:SendToLocal("MapEditorClient:PartitionData", p_Player, { requestId = s_RequestId, data = s_Json })
 end
 
 function PartitionSerializer:OnEngineUpdate()
-	-- One request a tick: a selection fires several (one per reference the inspector renders), and
-	-- each can be a large partition.
-	local s_Request = table.remove(self.m_Requests, 1)
-
-	if s_Request ~= nil then
-		local s_Ok, s_Err = pcall(function() self:_ServeRequest(s_Request.player, s_Request.json) end)
-
-		if not s_Ok then
-			m_Logger:Error("Partition request failed: " .. tostring(s_Err))
-		end
+	if self.m_IsLevelChanging then
+		return
 	end
 
-	local s_Sent = 0
+	-- A selection fires several requests (one per reference the inspector renders), and each can be a
+	-- large partition, so a tick serves them until its time is up. The rest wait for the next tick.
+	local s_Until = SharedUtils:GetTimeNS() + SLICE_NS
 
-	-- Drain the head of the queue; when a response is fully sent, move on to the next one in the
-	-- same tick if there is budget left.
-	while s_Sent < MSGS_PER_TICK do
-		local s_Q = self.m_SendQueue[1]
+	while #self.m_Requests > 0 do
+		local s_Request = table.remove(self.m_Requests, 1)
+		local s_Player = PlayerManager:GetPlayerByName(s_Request.player)
 
-		if s_Q == nil then
-			return
+		if s_Player ~= nil then
+			local s_Ok, s_Err = pcall(function() self:_ServeRequest(s_Player, s_Request.json) end)
+
+			if not s_Ok then
+				m_Logger:Error("Partition request failed: " .. tostring(s_Err))
+			end
 		end
 
-		while s_Q.idx <= #s_Q.msgs and s_Sent < MSGS_PER_TICK do
-			local s_M = s_Q.msgs[s_Q.idx]
-			NetEvents:SendToLocal(s_M.e, s_Q.player, s_M.p)
-			s_Q.idx = s_Q.idx + 1
-			s_Sent = s_Sent + 1
-		end
-
-		if s_Q.idx > #s_Q.msgs then
-			table.remove(self.m_SendQueue, 1)
+		if SharedUtils:GetTimeNS() >= s_Until then
+			break
 		end
 	end
 end
