@@ -1,6 +1,8 @@
+import json
+from pathlib import Path
 import unittest
 
-from destruction import commands, shared_resources
+from destruction import MOUNTS, commands, shared_resources
 
 
 class SharedDestructionTest(unittest.TestCase):
@@ -24,6 +26,16 @@ class SharedDestructionTest(unittest.TestCase):
         files, lua = commands({'level/a': ['garage'], 'prepared': ['garage']}, ['prepared'])
         self.assertIn("['prepared'] = { physics", lua)
         self.assertNotIn('clone_bundle win32/prepared 1', sum(files.values(), []))
+
+    def test_expansion_levels_get_their_own_files(self):
+        base = {f'levels/mp_{i:03}': ['garage'] for i in range(38)}
+        expansions = {f'levels/xp_{i:03}': ['garage'] for i in range(19)}
+        files, _ = commands({**base, **expansions})
+        self.assertLessEqual(max(sum('win32/levels/xp_' in line for line in lines) for lines in files.values()), 1)
+
+    def test_mod_json_lists_every_file(self):
+        mod = json.loads((Path(__file__).parents[2] / 'mod.json').read_text())
+        self.assertEqual([s for s in mod['Superbundles'] if 'destruction' in s], [f'Win32/{m}' for m in MOUNTS])
 
     def test_missing_result_is_an_error(self):
         with self.assertRaises(ValueError):

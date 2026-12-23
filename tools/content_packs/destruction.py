@@ -7,10 +7,13 @@ import tempfile
 
 import build_refs
 
-# The installed game's non-CAS data takes the combined output above
-# Rime's 2 GiB stream limit. Distribute adjacent level bundles across files.
-MOUNTS = ('mapeditor/destruction_refs', 'mapeditor/destruction_extra_refs')
-MOUNT = MOUNTS[0]
+# A client holds a whole file in memory while it downloads it from the server, and exits when its 32-bit
+# address space has no room for it: a 1.2 GB file could not be joined. The 19 expansion levels are not in
+# the game's catalog, so their clones embed 77 to 148 MB each. Adjacent levels go to different files, which
+# gives every expansion level its own. mod.json lists the files.
+MOUNT = 'mapeditor/destruction_refs'
+MOUNTS = (MOUNT,) + tuple(f'{MOUNT}_{i}' for i in range(1, 20))
+MAX_FILE = 256 << 20
 
 
 def shared_resources(names, report):
@@ -84,6 +87,10 @@ def prepare(root, game, cmd):
             if ('Superbundle successfully built' not in report or
                     report.count('Bundle successfully built') != lines.count('build')):
                 raise RuntimeError('Incomplete destruction bundle build: ' + report[-4500:])
+        for mount in outputs:
+            size = (work / 'Win32' / mount).with_suffix('.sb').stat().st_size
+            if size > MAX_FILE:
+                raise RuntimeError(f'{mount}.sb is {size >> 20} MB: clients cannot download it. Add files to MOUNTS.')
         stamp.unlink(missing_ok=True)
         target.parent.mkdir(parents=True, exist_ok=True)
         for mount in outputs:
