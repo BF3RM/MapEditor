@@ -62,7 +62,6 @@ end
 
 function ServerTransactionManager:OnLoadResources()
 	self:RegisterVars()
-	NetEvents:BroadcastLocal('ServerTransactionManager:ResetVars')
 end
 
 function ServerTransactionManager:OnRealmsSynced()

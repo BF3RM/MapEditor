@@ -55,7 +55,6 @@ function ClientTransactionManager:RegisterEvents()
 	NetEvents:Subscribe('ServerTransactionManager:LoadProgress', self, self.OnServerLoadProgress)
 	NetEvents:Subscribe('ServerTransactionManager:CommandRefused', self, self.OnServerCommandRefused)
 	NetEvents:Subscribe('ServerTransactionManager:SyncClientContext', self, self.OnSyncClientContext)
-	NetEvents:Subscribe('ServerTransactionManager:ResetVars', self, self.ResetVars)
 end
 
 ---@param p_Message Message
