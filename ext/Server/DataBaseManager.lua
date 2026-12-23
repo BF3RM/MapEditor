@@ -447,7 +447,17 @@ end
 function DataBaseManager:GetProjectShaders(p_HeaderId)
 	local s_Rows = SQL:Query('SELECT shaders_json FROM project_shaders WHERE project_header_id = ?', p_HeaderId)
 	if s_Rows and s_Rows[1] then
-		return json.decode(s_Rows[1].shaders_json)
+		local s_Shaders = json.decode(s_Rows[1].shaders_json)
+
+		-- An older project has the edits of one program directly in the entry.
+		for _, l_Entry in ipairs(s_Shaders) do
+			if not l_Entry.programs then
+				l_Entry.programs = { { program = l_Entry.program, edits = l_Entry.edits, additions = l_Entry.additions } }
+				l_Entry.program, l_Entry.edits, l_Entry.additions = nil, nil, nil
+			end
+		end
+
+		return s_Shaders
 	end
 end
 

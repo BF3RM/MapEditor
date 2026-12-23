@@ -66,12 +66,9 @@
 				</div>
 				<p>{{ inspection.scopeText }}</p>
 				<p v-if="inspection.liveEdit">
-					In game: {{ inspection.liveEdit.count }} edit{{ inspection.liveEdit.count === 1 ? '' : 's'
-					}}{{
-						inspection.liveEdit.edits === inspection.draftKey
-							? ''
-							: '. These edits differ, apply them to update the game.'
-					}}
+					In game: {{ inspection.liveEdit.edits.length }} edit{{
+						inspection.liveEdit.edits.length === 1 ? '' : 's'
+					}}{{ inspection.draftIsLive ? '' : '. These edits differ, apply them to update the game.' }}
 				</p>
 				<template v-if="inspection.editResult">
 					<div class="row">
@@ -81,9 +78,9 @@
 						<span v-if="!inspection.editResult.refusal" class="tag">{{ inspection.passedChecks }}</span>
 					</div>
 					<p v-if="inspection.editResult.refusal" class="problem">{{ inspection.editResult.refusal }}</p>
-					<template v-for="result in inspection.editResult.programs">
+					<template v-for="result in inspection.passResults">
 						<p
-							v-if="result.status !== 'other-mode' && (result.detail || inspection.shaderForm.advanced)"
+							v-if="result.detail || inspection.shaderForm.advanced"
 							:key="result.program"
 							:class="{ problem: result.status === 'kept' || result.status === 'failed' }"
 						>

@@ -9,8 +9,8 @@ import {
 	PreviewOptions,
 	renderTarget
 } from './AssetPreview';
-import type { ShaderEdit, ShaderEditRequest } from './InspectionGraph';
-import type { AnimationInspectionRequest, CatalogRequest, ShaderInspectionRequest } from './RimeRequests';
+import type { ShaderEditRequest } from './InspectionGraph';
+import type { AnimationInspectionRequest, CatalogRequest, ProgramEdits, ShaderInspectionRequest } from './RimeRequests';
 import { asList, inEngine, on } from '@/script/modules/VEXT';
 
 // Rime's diagnostic for a failed save. node and pin are the graph's own identifiers. command and args are the Rime
@@ -39,8 +39,9 @@ export interface PickResult {
 }
 
 // A read-only Rime inspection of the loaded level or, for catalog, of all installed content. surfaceKey and poolIndex name a live draw's exact solution.
-// shader-edit makes edits of one pixel program in every pixel program of its surface, and makes the game run the edited
-// surface when apply is set. shader-revert restores the level's own surface of an edited surface key.
+// shader-edit makes the edits of a surface's pixel programs in every pixel program that renders in the same mode, and
+// makes the game run the edited surface when apply is set. shader-revert restores the level's own surface of an edited
+// surface key.
 export type InspectRequest =
 	| ({ kind: 'shader' } & ShaderInspectionRequest)
 	| ({ kind: 'shader-edit' } & ShaderEditRequest)
@@ -69,12 +70,11 @@ export const session = Vue.observable({
 	resets: 0
 });
 
-// The edited surfaces the game runs, by surface key, with the program the edits were made on and the surface it belongs
-// to. name is set on a surface that one material names in place of that surface. The client sends the whole set
-// whenever it changes, also while no asset view is open.
+// The edited surfaces the game runs, by surface key, with the edits by the program they were made on and the surface the
+// programs belong to. name is set on a surface that one material names in place of that surface. The client sends the
+// whole set whenever it changes, also while no asset view is open.
 export interface LiveSurface {
-	program: string;
-	edits: ShaderEdit[];
+	programs: ProgramEdits[];
 	surface?: string;
 	name?: string;
 }
@@ -85,9 +85,8 @@ export const liveShaders = Vue.observable({
 on('ShaderLive', (list: any) => {
 	const surfaces: typeof liveShaders.surfaces = {};
 	for (const entry of asList(list)) {
-		const edits = Array.isArray(entry.edits) ? entry.edits : [];
-		if (entry.target && entry.program) {
-			surfaces[entry.target] = { program: entry.program, edits, surface: entry.surface, name: entry.name };
+		if (entry.target) {
+			surfaces[entry.target] = { programs: asList(entry.programs), surface: entry.surface, name: entry.name };
 		}
 	}
 	liveShaders.surfaces = surfaces;

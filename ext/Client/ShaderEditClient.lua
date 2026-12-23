@@ -1,8 +1,8 @@
 -- Loads the server's edited surfaces into this client's renderer and removes them. An edited surface replaces the
 -- level's surface of the same key for every draw in the loaded level.
 
--- The server's edited surfaces by key, with the program the edits were made on, the edits and the surface they were
--- made on. name is the surface of the one material that names it, when the edits apply to that material only.
+-- The server's edited surfaces by key, with the edits by the program they were made on and the surface the programs
+-- belong to. name is the surface of the one material that names it, when the edits apply to that material only.
 local live = {}
 
 local function status(text)
@@ -13,9 +13,7 @@ end
 local function publishLive()
 	local list = {}
 	for target, entry in pairs(live) do
-		list[#list + 1] = {
-			target = target, program = entry.program, edits = entry.edits, surface = entry.surface, name = entry.name
-		}
+		list[#list + 1] = {target = target, programs = entry.programs, surface = entry.surface, name = entry.name}
 	end
 	WebUpdater:AddUpdate('ShaderLive', list)
 end
@@ -31,7 +29,7 @@ NetEvents:Subscribe('MapEditor:ShaderEdit', function(entry)
 		status('Could not apply the shader edit: the database is invalid or has no programs for this render path.')
 		return
 	end
-	live[entry.surfaceKey] = {program = entry.program, edits = entry.edits, surface = entry.surface, name = entry.name}
+	live[entry.surfaceKey] = {programs = entry.programs, surface = entry.surface, name = entry.name}
 	publishLive()
 end)
 

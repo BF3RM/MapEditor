@@ -12,9 +12,7 @@ export interface ShaderInspectionRequest {
 }
 
 export interface SurfaceGenerationRequest {
-	program: string;
-	edits: ShaderEdit[];
-	additions?: ShaderNodeAddition[];
+	programs: ProgramEdits[];
 	surface?: string;
 	surfaceKey?: string;
 	database?: string;
@@ -38,6 +36,12 @@ export interface CatalogRequest {
 	type?: string;
 	offset?: number;
 	limit?: number;
+}
+
+export interface ProgramEdits {
+	program: string;
+	edits: ShaderEdit[];
+	additions?: ShaderNodeAddition[];
 }
 
 export interface ShaderEdit {

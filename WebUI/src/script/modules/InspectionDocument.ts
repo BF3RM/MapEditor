@@ -1,6 +1,6 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { inspect, liveShaders, session } from '@/script/modules/AssetSession';
-import type { InspectRequest, InspectionError } from '@/script/modules/AssetSession';
+import type { InspectRequest, InspectionError, LiveSurface } from '@/script/modules/AssetSession';
 import { live, models, inspectDraw } from '@/script/modules/LiveInspection';
 import type { DrawTarget, SelectedObject } from '@/script/modules/LiveInspection';
 import type { GameObject } from '@/script/types/GameObject';
@@ -53,9 +53,10 @@ import Reference from '@/script/types/ebx/Reference';
 import type { MaterialEntry, ObjectSlot } from '@/script/modules/SurfaceLibrary';
 import SetEBXFieldCommand, { recordEdit } from '@/script/commands/SetEBXFieldCommand';
 import { signals } from '@/script/modules/Signals';
+import { asList } from '@/script/modules/VEXT';
 import ShaderDraftCommand from '@/script/commands/ShaderDraftCommand';
 import AnimationInspectionState from '@/script/modules/AnimationInspectionState';
-import type { AnimationInspection } from '@/script/modules/RimeRequests';
+import type { AnimationInspection, ProgramEdits } from '@/script/modules/RimeRequests';
 
 // Above this many nodes the graph starts with the nodes behind one output.
 
@@ -660,26 +661,23 @@ export default class InspectionDocument extends Vue {
 	get surfaceKey() {
 		return this.shaderReport?.surfaces.find((s) => s.variants.some((v) => v.id === this.variantId))?.key || '';
 	}
-	// The edits the game runs on the shown surface when they were made on the shown program, whoever applied them.
-	get liveEdit() {
-		const live = this.scopeLive;
-		return live ? { target: live.target, edits: editsKey(live.edits), count: live.edits.length } : null;
-	}
-	get surfaceLive() {
-		const live = liveShaders.surfaces[this.surfaceKey];
-		return live && this.program && live.program === this.program.id ? live : null;
-	}
-	// The shown material's own surface, while the material names it and its edits were made on the shown program.
-	get materialLive() {
+	// The edited surface the game runs in the chosen scope. A material has its own while it names it.
+	get liveSurface(): LiveSurface | undefined {
+		if (this.editScope !== 'material') return liveShaders.surfaces[this.surfaceKey];
 		const name = this.privateName;
-		const found = Object.entries(liveShaders.surfaces).find(([, live]) => live.name === name);
-		if (!name || !found || !this.namesPrivateSurface) return null;
-		return this.program && found[1].program === this.program.id ? { target: found[0], ...found[1] } : null;
+		if (!name || !this.namesPrivateSurface) return undefined;
+		return Object.values(liveShaders.surfaces).find((live) => live.name === name);
 	}
-	get scopeLive() {
-		if (this.editScope === 'material') return this.materialLive;
-		const live = this.surfaceLive;
-		return live ? { target: this.surfaceKey, ...live } : null;
+	// The edits the game runs that were made on the shown program, whoever applied them.
+	get liveEdit() {
+		return this.liveSurface?.programs.find((live) => live.program === this.program?.id);
+	}
+	// The edits the game runs that were made on the surface's other programs. Apply and Revert in game keep them.
+	get otherLiveEdits() {
+		return (this.liveSurface?.programs || []).filter((live) => live !== this.liveEdit);
+	}
+	get draftIsLive() {
+		return !!this.liveEdit && editsKey(this.liveEdit.edits) === this.draftKey;
 	}
 	// The name of the surface that Apply makes for the shown material alone.
 	get privateName() {
@@ -709,9 +707,14 @@ export default class InspectionDocument extends Vue {
 		const guid = this.overriddenSurface.toUpperCase();
 		return !!guid && guid !== this.originalSurfaceAsset?.instanceGuid.toUpperCase();
 	}
-	// The programs of the shown pass's mode that the edits regenerate.
+	// The results for the programs that render in a mode of the shown program.
+	get passResults() {
+		const programs = this.editResult?.programs || [];
+		const shown = programs.find((p) => p.program === this.program?.id);
+		return programs.filter((p) => p.modes.some((mode) => shown?.modes.includes(mode)));
+	}
 	get passedChecks() {
-		const programs = (this.editResult?.programs || []).filter((p) => p.status !== 'other-mode');
+		const programs = this.passResults;
 		return programs.filter((p) => p.status === 'generated').length + ' of ' + programs.length + ' programs';
 	}
 	get previewProblem() {
@@ -886,39 +889,44 @@ export default class InspectionDocument extends Vue {
 	redoEdit() {
 		window.editor.redo();
 	}
-	// Rime makes the pending edits in every program of the surface and regenerates them. With apply, the game then runs
+	// Rime makes the edits in every program of the original surface and regenerates them. With apply, the game then runs
 	// the edited surface.
+	generateSurface(programs: ProgramEdits[], apply: boolean) {
+		const request = this.shaderRequest;
+		const material = this.editScope === 'material';
+		return inspect({
+			kind: 'shader-edit',
+			surface: request?.surface,
+			surfaceKey: request?.surfaceKey,
+			database: request?.database,
+			programs,
+			apply,
+			name: material ? this.privateName : undefined,
+			original: material ? this.materialData?.material.surface : undefined
+		}) as Promise<ShaderEditReport>;
+	}
+	// Previews or applies the pending edits.
 	async runEdit(apply: boolean) {
 		if (apply ? this.applyProblem : this.previewProblem) return;
 		const program = this.program!.id;
 		const edits = this.draftEdits;
 		const key = this.draftKey;
-		const request = this.shaderRequest;
 		this.pending = 'edit';
 		this.message = apply ? 'Regenerating and applying the surface...' : 'Regenerating the surface...';
 		try {
-			const material = this.editScope === 'material';
-			const report = (await inspect({
-				kind: 'shader-edit',
-				surface: request?.surface,
-				surfaceKey: request?.surfaceKey,
-				database: request?.database,
-				program,
-				apply,
-				name: material ? this.privateName : undefined,
-				original: material ? this.materialData?.material.surface : undefined,
-				edits
-			})) as ShaderEditReport;
+			const report = await this.generateSurface([...this.otherLiveEdits, { program, edits }], apply);
 			// Lua writes an empty list as {}.
-			if (!Array.isArray(report.programs)) report.programs = [];
+			report.programs = asList(report.programs);
+			report.diagnostics = asList(report.diagnostics);
 			this.$set(this.editResults, program, { edits: key, report: Object.freeze(report) });
 			if (report.refusal) this.message = 'Rime refused the edits. See Details.';
 			else if (!report.surfaceKey) this.message = 'No program of the surface takes these edits. See Details.';
 			else if (!apply) this.message = 'Preview of the regenerated surface.';
 			else {
-				const installed = liveShaders.surfaces[report.surfaceKey];
-				if (installed?.program === program && editsKey(installed.edits) === key) {
-					this.message = 'The game runs the edited surface.';
+				const programs = liveShaders.surfaces[report.surfaceKey]?.programs || [];
+				if (programs.some((live) => live.program === program && editsKey(live.edits) === key)) {
+					const missing = report.diagnostics.find(({ code }) => code === 'missing_program');
+					this.message = 'The game runs the edited surface.' + (missing ? ' ' + missing.message : '');
 					if (report.privateSurface) this.pointMaterial(report.privateSurface);
 				} else {
 					this.message = 'The server accepted the edit. This client has not applied it.';
@@ -933,10 +941,10 @@ export default class InspectionDocument extends Vue {
 	}
 	// The game sends the live edits after each change, so liveEdit follows without help.
 	async revertEdit() {
-		const live = this.liveEdit;
-		if (!live || this.revertProblem) return;
+		if (!this.liveEdit || this.revertProblem) return;
+		const others = this.otherLiveEdits;
 		// The material's own surface stays loaded, so that undo can point the material at it again.
-		if (this.editScope === 'material') {
+		if (this.editScope === 'material' && !others.length) {
 			if (this.originalSurfaceAsset) this.pointMaterial(this.originalSurfaceAsset);
 			this.message = 'The material uses the original surface.';
 			return;
@@ -944,8 +952,13 @@ export default class InspectionDocument extends Vue {
 		this.pending = 'edit';
 		this.message = 'Restoring the original surface...';
 		try {
-			await inspect({ kind: 'shader-revert', target: live.target });
-			this.message = 'The game runs the original surface.';
+			if (others.length) {
+				const report = await this.generateSurface(others, true);
+				this.message = report.refusal || 'The game runs the surface with the edits of the other passes.';
+			} else {
+				await inspect({ kind: 'shader-revert', target: this.surfaceKey });
+				this.message = 'The game runs the original surface.';
+			}
 		} catch (error) {
 			const failure = error as InspectionError;
 			this.message = failure.message + (failure.status ? ' (' + failure.status + ')' : '');
@@ -1476,12 +1489,11 @@ export default class InspectionDocument extends Vue {
 	}
 	@Watch('liveEdit', { immediate: true })
 	seedDraft() {
-		const program = this.program?.id;
-		const live = this.scopeLive;
-		if (!live || this.drafts[program!]) return;
+		const live = this.liveEdit;
+		if (!live || this.drafts[live.program]) return;
 		const draft: Record<string, ShaderEdit> = {};
 		for (const edit of live.edits) draft[editKey(edit.node, edit.pin)] = edit;
-		this.$set(this.drafts, program!, draft);
+		this.$set(this.drafts, live.program, draft);
 	}
 
 	openNode(id: string) {
@@ -1526,7 +1538,7 @@ export default class InspectionDocument extends Vue {
 			request.poolIndex !== undefined ? request.database + '|' + request.path + '|' + request.poolIndex : '';
 		const edited = Object.entries(liveShaders.surfaces)
 			.filter(([key, live]) => live.surface === this.surfaceName || report.surfaces.some((s) => s.key === key))
-			.map(([, live]) => live.program);
+			.flatMap(([, live]) => live.programs.map(({ program }) => program));
 		const pixel = (v: ShaderVariant) => v.stages.find((stage) => stage.stage === 'Pixel')?.program || '';
 		const variant =
 			this.variants.find((v) => v.id === exact) ||

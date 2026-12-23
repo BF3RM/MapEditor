@@ -7,13 +7,10 @@ local entries = {}
 -- Player name -> player, for the players whose level has loaded
 local receivers = {}
 
--- An entry goes out whole as "MapEditor:ShaderEdit", with the program the edits were made on, the edits and the
--- surface they were made on, so that any viewer can show and revert them.
+-- An entry goes out whole, with the edits by the program they were made on and the surface the programs belong to, so
+-- that any viewer can show and revert them.
 local function send(player, entry)
-	NetEvents:SendToLocal('MapEditor:ShaderEdit', player, {
-		surfaceKey = entry.surfaceKey, data = entry.data, program = entry.program, edits = entry.edits,
-		surface = entry.surface, name = entry.name
-	})
+	NetEvents:SendToLocal('MapEditor:ShaderEdit', player, entry)
 end
 
 local function store(entry)
@@ -51,9 +48,7 @@ function ShaderEditServer:Accept(report, apply, original)
 		surfaceKey = result.surfaceKey,
 		surface = type(request.surface) == 'string' and request.surface or original,
 		name = request.name,
-		program = request.program,
-		edits = request.edits,
-		additions = request.additions,
+		programs = request.programs,
 		data = data
 	}
 	if not isEntry(entry) then return false, 'The shader edit report has no surface database.' end
@@ -82,7 +77,7 @@ function ShaderEditServer:Revert(key)
 end
 
 -- The edited surfaces as a plain array, for saving and export. data is the surface's shader database in base64, and
--- program, edits and additions the Rime request that produced it.
+-- programs the edits of the Rime request that produced it.
 function ShaderEditServer:Snapshot()
 	local list = {}
 	for _, entry in pairs(entries) do list[#list + 1] = entry end

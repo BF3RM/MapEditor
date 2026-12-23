@@ -158,10 +158,11 @@ export function editKey(node: string, pin = '') {
 	return node + '|' + pin;
 }
 
-// program is the id of the program the edits were made on. Rime makes them in every pixel program of the surface that
-// renders in its mode and regenerates those programs. With apply the game then runs the edited surface. With name, the
-// edited surface is a new surface of that name, which one material names in place of the original. original names
-// that surface by name for the game. Rime ignores apply and original, since the request can name the surface by key.
+// programs holds the edits by the id of the program they were made on. Rime makes them in every pixel program of the
+// surface that renders in the mode of that program and regenerates those programs. With apply the game then runs the
+// edited surface. With name, the edited surface is a new surface of that name, which one material names in place of the
+// original. original names that surface by name for the game. Rime ignores apply and original, since the request can
+// name the surface by key.
 export type ShaderEditRequest = SurfaceGenerationRequest & { apply?: boolean; original?: string };
 
 // One pixel program of the surface. kept means an edit has no counterpart in it, and detail says which. detail of a
