@@ -21,6 +21,7 @@ function MessageActions:RegisterVars()
 	self.GetProjectsMessage = self.GetProjects
 	self.TeleportMouseMessage = self.TeleportMouse
 	self.RequestSaveProjectMessage = self.RequestSaveProject
+	self.RequestSaveAndLoadProjectMessage = self.RequestSaveAndLoadProject
 	self.RequestLoadProjectMessage = self.RequestLoadProject
 	self.RequestDeleteProjectMessage = self.RequestDeleteProject
 	self.RequestProjectDataMessage = self.RequestProjectData
