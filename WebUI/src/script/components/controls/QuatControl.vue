@@ -62,6 +62,19 @@ import Vec3Control from '@/script/components/controls/Vec3Control.vue';
 import RAD2DEG = MathUtils.RAD2DEG;
 import DEG2RAD = MathUtils.DEG2RAD;
 
+// Radians. Above float noise, below what the inputs can display.
+const SAME_ROTATION_TOLERANCE = 1e-5;
+
+function quatToEuler(quat: Quat): Vec3 {
+    const euler = new Euler().setFromQuaternion(quat);
+    return new Vec3(euler.x * RAD2DEG, euler.y * RAD2DEG, euler.z * RAD2DEG);
+}
+
+function eulerToQuat(euler: Vec3): Quat {
+    return new Quat().setFromEuler(
+        new Euler(euler.x * DEG2RAD, euler.y * DEG2RAD, euler.z * DEG2RAD)
+    ) as Quat;
+}
 
 export default defineComponent({
     name: 'QuatControl',
@@ -91,18 +104,27 @@ export default defineComponent({
             default: false
         }
     },
-    computed: {
-        euler(): Vec3 {
-            const newEuler = new Euler().setFromQuaternion(this.value);
-            return new Vec3(newEuler.x * RAD2DEG, newEuler.y * RAD2DEG, newEuler.z * RAD2DEG);
+    data() {
+        return {
+            // Kept as typed: a quaternion can't tell (0, 120, 0) from (180, 60, 180).
+            euler: quatToEuler(this.value)
+        };
+    },
+    watch: {
+        value: {
+            deep: true,
+            handler(newVal: Quat) {
+                // angleTo treats q and -q as the same rotation.
+                if (newVal.angleTo(eulerToQuat(this.euler)) > SAME_ROTATION_TOLERANCE) {
+                    this.euler = quatToEuler(newVal);
+                }
+            }
         }
     },
     methods: {
         onChangeEuler(newEulerVec3: Vec3) {
-            const newVal = new Quat().setFromEuler(
-                new Euler(newEulerVec3.x * DEG2RAD, newEulerVec3.y * DEG2RAD, newEulerVec3.z * DEG2RAD)
-            );
-            this.$emit('input', newVal);
+            this.euler = newEulerVec3;
+            this.$emit('input', eulerToQuat(newEulerVec3));
         },
         onChangeValue(axis: string, val: number) {
             const newVal = this.value.clone();

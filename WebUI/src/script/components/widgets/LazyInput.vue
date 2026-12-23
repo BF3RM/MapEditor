@@ -45,13 +45,16 @@ export default defineComponent({
 
 	methods: {
 		onBlur() {
-			let emitValue: string | number = this.inputValue;
+			// The displayed value can be rounded, don't write it back if it wasn't edited.
+			if (this.inputValue !== this.value) {
+				let emitValue: string | number = this.inputValue;
 
-			if (this.type === 'number' && this.inputValue !== '') {
-				emitValue = Number(this.inputValue);
+				if (this.type === 'number' && this.inputValue !== '') {
+					emitValue = Number(this.inputValue);
+				}
+
+				this.$emit('input', emitValue);
 			}
-
-			this.$emit('input', emitValue);
 			this.$emit('blur');
 		},
 		onEnterPressed(event: Event) {

@@ -303,11 +303,14 @@ export default class InspectorComponent extends EditorComponent {
 	onLocalInput(newTrans: LinearTransform) {
 		const group = window.editor.selectionGroup;
 		if (group !== null) {
+			// newTrans is relative to the parent of the object, the selection group is in world space.
+			const matrix = newTrans.toMatrix();
+			const parent = group.selectedGameObjects[0]?.parent;
+			if (parent) {
+				matrix.premultiply(parent.matrixWorld);
+			}
 			// Move selection group to the new position.
-			// group.setMatrix(newTrans.toMatrix());
-			group.position.set(newTrans.position.x, newTrans.position.y, newTrans.position.z);
-			group.scale.set(newTrans.scale.x, newTrans.scale.y, newTrans.scale.z);
-			group.rotation.setFromQuaternion(newTrans.rotation);
+			matrix.decompose(group.position, group.quaternion, group.scale);
 
 			group.onClientOnlyMove();
 			window.editor.editorCore.RequestUpdate();
