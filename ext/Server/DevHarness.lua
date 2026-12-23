@@ -558,6 +558,11 @@ function DevHarness:RegisterCommands()
 	end)
 
 	self:Register("mapeditor.gameplay", function(p_Self, p_Args)
+		-- The engine frees the old level over several frames. Handles made in that time outlive their objects.
+		if GameplayCatalog.m_IsLevelChanging then
+			return Fail("The level is still loading.")
+		end
+
 		-- A test session without a client edits under a name of its own.
 		local s_Player = { name = "server only" }
 
