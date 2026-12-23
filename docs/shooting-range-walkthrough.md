@@ -63,7 +63,7 @@ These are the parts of the window:
 
 5. Press **Create**. The new map loads, which can take a minute. The editor opens again by itself.
 
-**You should see now:** an empty field of sand, seen from above. Its ground is at the height 64, so nearly every object in this tutorial has 64 as its middle number.
+**You should see now:** an empty field of sand, seen from above. Its ground is at the height 64, so nearly every object in this tutorial has 64 as its middle number. The green symbols are the start positions of the players. You move them in Part 7.
 
 ## Part 2: Place the first object
 
@@ -96,6 +96,8 @@ Every object goes into the level as the wall did: search, click the row, press *
 | `militarytable` | militarytable_01 | -4 | 64 | 60 | 90 |
 | `ammobox` | ammobox_02 | -4.5 | 65.2 | 60 | 20 |
 
+The search field keeps the old word. Click it and press **Ctrl A** before you type the next one.
+
 The box stands on the table, so its Y is 65.2: the ground at 64, and 1.2 metres for the table. **Details** shows the size of an object below its position.
 
 ![The box on the table](images/range-box-on-table.png)
@@ -120,7 +122,7 @@ A prefab is a group of objects with a name. You place it as if it was one object
 5. Press **Place** in the panel **Prefab**. A second lane appears, and it is already picked.
 6. In **Details**, type the position `-2`, `64`, `64`.
 7. Press **Place** again and type the position `2`, `64`, `64`.
-8. The last lane needs a wall on its right side. Place one more **shoothousewall_01_5m** at `6`, `64`, `64`.
+8. The last lane needs a wall on its other side. Place one more **shoothousewall_01_5m** at `6`, `64`, `64`.
 9. Now the roof. Search for `vehicleshed` and place **vehicleshed_medium** at `0`, `64`, `62`. Press **F** to see it.
 
 ![The lanes under the roof](images/range-roof.png)
@@ -137,7 +139,7 @@ A prefab is a group of objects with a name. You place it as if it was one object
 2. Click the tab **Level** and press **Ctrl D**. This makes a copy at the same place.
 3. In **Details**, type `40` for **Z**.
 4. Repeat steps 2 and 3 for `30`, `20`, `10`, `0`, `-10`, `-20`, `-30` and `-40`. The wall has 10 parts now.
-5. In the **Outliner**, type `hesco` in the search field and tick the box in front of **Custom**. This ticks all rows that you see: **10 selected**.
+5. Click the tab **Outliner** on the left. Type `hesco` in its search field and tick the box in front of **Custom**. This ticks all rows that you see: **10 selected**.
 6. Click the tab **Level**, press **Ctrl D** and type `10` for **X**. This is the wall on the other side.
 
 ![The two walls](images/range-walls.png)
@@ -152,9 +154,9 @@ The signs look at the shooter. To see their front, hold the right mouse button, 
 All four signs say 50. This is right only for the third one. The others get a colour for their distance.
 
 9. In the **Outliner**, search for `signtraffic`. Click the small arrow in front of the first sign, and then **SignsTraffic_01A_MP12** below it.
-10. In **Details**, press **Open material**.
-11. Click the colour below **Color2**. Type `2f9e44` in the field **Hex** and press **Apply**. This is the ring.
-12. Click the colour below **Color3**, type `e3e3e3` and press **Apply**. The number is as white as the sign now.
+10. In **Details**, press **Open material**. A window with many boxes covers the level. You need only the colours in **Details**.
+11. Click the colour below **Color2**. Click the field **Hex**, press **Ctrl A**, type `2f9e44` and press **Apply**. This is the ring.
+12. Do the same with the colour below **Color3** and `e3e3e3`. The number is as white as the sign now.
 
 ![The colour window](images/range-colour-picker.png)
 
@@ -172,9 +174,9 @@ All four signs say 50. This is right only for the third one. The others get a co
 1. In the **Outliner**, search for `signtraffic`, click the last sign and press **F**.
 2. Hold the right mouse button. Look down and fly back with **S**, until you see the end of both walls and the ground behind them.
 3. Click the tab **Level** and press **T**. The brush is on: a green ring follows the mouse, and the panel **Terrain** opens on the left.
-4. Leave **Raise** switched on. Type `8` for **Radius** and `6` for **Strength**.
+4. Leave **Raise** switched on. Click the number beside **Radius**, press **Ctrl A**, type `8` and press **Enter**. Set **Strength** to `6` in the same way. Check that the panel shows **8.0** and **6.0** before you paint.
 5. Put the mouse on the ground behind the walls. The whole ring must stay behind their ends, or the hill covers the last targets.
-6. Hold the left mouse button. Paint slowly from one wall to the other, and back again.
+6. Hold the left mouse button. Paint from one wall to the other and back again, in about 7 seconds. The hill grows as long as you hold the button. If it is too high or covers the ends of the walls, press **Ctrl Z** and paint faster.
 
 ![The bank behind the ends of the walls](images/range-bank.png)
 
@@ -189,8 +191,8 @@ All four signs say 50. This is right only for the third one. The others get a co
 
 A new map has 32 start positions in four zones, all over the field. You keep one zone.
 
-1. Clear the search field of the **Outliner**. Open **Vanilla**, **TeamDeathMatch** and **Objects** with the small arrows.
-2. Tick the boxes of **zone 2**, **zone 3** and **zone 4**. At the bottom you see **24 selected**.
+1. Click the tab **Outliner** and clear its search field. Open **Vanilla**, **TeamDeathMatch** and **Objects** with the small arrows.
+2. Click the name **zone 2**, so that nothing else is picked. Then tick the boxes of **zone 2**, **zone 3** and **zone 4**. At the bottom you see **24 selected**. With another number, **Delete** removes more than the zones.
 
 ![The three zones that go away](images/range-zones.png)
 
@@ -268,7 +270,7 @@ In the editor the targets lie on the ground. They stand up only in the test and 
 **Goal:** a low, warm sun.
 
 1. Choose **Window > Light**.
-2. Type these values in the panel **Light**:
+2. Type these values below **Sun** in the panel **Light**:
 
 | Setting | Value | What it does |
 | --- | --- | --- |
@@ -276,7 +278,8 @@ In the editor the targets lie on the ground. They stand up only in the test and 
 | Height | 16 | How high the sun stands |
 | Strength | 3 | How bright the sun is |
 
-3. Click the colour. Type `ffb070` in the field **Hex** and press **Apply**.
+3. Click the colour. Click the field **Hex**, press **Ctrl A**, type `ffb070` and press **Apply**.
+4. Press **Ctrl S** to save.
 
 ![The panel Light](images/range-light.png)
 
@@ -286,7 +289,7 @@ In the editor the targets lie on the ground. They stand up only in the test and 
 
 **Goal:** a fence with a gate behind the range, a booth and two parked cars.
 
-Place these objects as in [Part 3](#part-3-build-one-lane). Where you see more than one X, place the object once and copy it with **Ctrl D**.
+After a test, the Content Browser shows other objects. Click **Installed** and **List** again. Then place these objects as in [Part 3](#part-3-build-one-lane). Where you see more than one X, place the object once and copy it with **Ctrl D**.
 
 | Search for | Click the row | X | Y | Z |
 | --- | --- | --- | --- | --- |
@@ -295,6 +298,8 @@ Place these objects as in [Part 3](#part-3-build-one-lane). Where you see more t
 | `civiliancar 03` | civiliancar_03 | 9 and 13 | 64 | 90 |
 | `lamppostbig` | lamppostbig_01_nolight | 15 and -15 | 64 | 80 |
 | `shippingcontainersmall` | shippingcontainersmall_01 | 14 | 64 | 72 |
+
+Press **Ctrl S** to save.
 
 ![The entrance](images/range-entrance.png)
 
@@ -307,13 +312,13 @@ Place these objects as in [Part 3](#part-3-build-one-lane). Where you see more t
 1. Fly to a place above the roof, so that you see the gate and the cars.
 2. Click the tab **Level** and press **T**.
 3. In the panel **Terrain**, click **Asphalt** and then **Paint selected layer**.
-4. Type `3` for **Radius** and `100` for **Strength**.
+4. Type `3` for **Radius** and `100` for **Strength**, with **Ctrl A** before each number as in [Part 6](#part-6-make-the-bank-of-earth).
 5. Hold the left mouse button and paint slowly from the gate to the roof.
 6. Paint the parking place under the cars in the same way.
 
 ![The path and the parking place in the editor](images/range-paint.png)
 
-The ground changes while you paint. If two parts of the path do not touch, paint once more between them.
+The ground changes a few seconds after the brush. If two parts of the path do not touch, paint once more between them.
 
 7. Press **Esc** and **Ctrl S**.
 
@@ -329,7 +334,7 @@ The ground changes while you paint. If two parts of the path do not touch, paint
 
 ![The finished mod](images/range-built.png)
 
-2. Copy the folder `mapeditor_shooting_range` to `Admin/Mods` of the server.
+2. Copy the folder `mapeditor_shooting_range` from `Admin/Authoring/builds` to `Admin/Mods` of the server.
 3. Add the line `mapeditor_shooting_range` to `Admin/ModList.txt`.
 4. Add the line `Shooting_Range TeamDeathMatch0 1` to `Admin/MapList.txt`.
 5. Start the server again.
@@ -344,7 +349,7 @@ Do you want to play alone? The game waits for more players before a round starts
 | --- | --- |
 | The browser offers **Save and Reload** for an object | A few objects cannot load while the level runs. Press the button, and place the object after the level has loaded |
 | An object lies far away after **Place** | This is normal. Type its position in **Details**, then press **F** |
-| A green ring follows the mouse | The brush for the ground is on. Press **Esc** |
+| A green or purple ring follows the mouse | The brush for the ground is on. Press **Esc** |
 | The game shows **Waiting for players** and no round starts | Add the line `vu.DisablePreRound true` to `Admin/Startup.txt` of the server and start it again |
 | A target does not stand up in the test | Click the target in the **Outliner** and press **Open Blueprint**. Compare the lines with the picture in Part 8 |
 | The last targets are not there | The hill covers them. Click them in the **Outliner** and type a higher number for **Z**, for example `-30` |
