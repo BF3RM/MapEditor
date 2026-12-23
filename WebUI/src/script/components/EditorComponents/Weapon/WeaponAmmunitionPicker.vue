@@ -36,7 +36,7 @@
 	</div>
 </template>
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator';
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import { matcher } from '@/script/modules/Utils';
 
@@ -84,6 +84,23 @@ export default class WeaponAmmunitionPicker extends Vue {
 		this.search = '';
 		this.$emit('open');
 		this.$nextTick(() => (this.$refs.search as HTMLInputElement).focus());
+		this.showList();
+	}
+
+	// The list opens inside a panel that scrolls, where it can end below the edge. Gameface needs two frames until the list
+	// has its size, and it has no scrollIntoView.
+	@Watch('options')
+	showList() {
+		requestAnimationFrame(() => requestAnimationFrame(this.scrollToList));
+	}
+
+	scrollToList() {
+		if (!this.open) return;
+		let panel = this.$el.parentElement;
+		while (panel && panel.scrollHeight <= panel.clientHeight) panel = panel.parentElement;
+		if (!panel) return;
+		const below = this.$el.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom;
+		if (below > 0) panel.scrollTop += below;
 	}
 
 	close() {
