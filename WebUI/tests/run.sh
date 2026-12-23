@@ -12,13 +12,12 @@ WEBUI="$(dirname "$HERE")"
 TSC="$WEBUI/node_modules/.bin/tsc"
 [[ -x "$TSC" ]] || { echo "tsc not found at $TSC; run pnpm i in $WEBUI" >&2; exit 2; }
 OUT="$(mktemp -d)"
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/TreeOrder.ts"
+node "$HERE/tree_order.test.mjs" "$OUT/TreeOrder.js"
 trap 'rm -rf "$OUT"' EXIT
 
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" \
 	"$WEBUI/src/script/modules/StructuralOverrides.ts"
-
-"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/TreeOrder.ts"
-node "$HERE/tree_order.test.mjs" "$OUT/TreeOrder.js"
 
 FAIL=0
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
