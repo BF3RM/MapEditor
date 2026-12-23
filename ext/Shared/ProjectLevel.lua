@@ -245,6 +245,34 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 	end
 end
 
+local scopeLenses = {}
+
+---Whether this vu.exe can draw the lens of a sight. A missing function raises an error. Client only.
+function ProjectLevel.CanDrawLens()
+	return (pcall(function() return ClientUtils.SetScopeLens end))
+end
+
+---Makes sights magnify only inside their lens, in place of the earlier list. Client only. An older vu.exe has no such lens,
+---so the sights keep the usual zoom.
+---@param p_Lenses table[] weapon and sight (the ids of the SoldierWeaponData and of the unlock), center and eye (in the
+---space of the bone that carries the sight), radius and exitPupil
+function ProjectLevel.SetScopeLenses(p_Lenses)
+	if not ProjectLevel.CanDrawLens() then return end
+
+	local isSet = {}
+	for _, lens in ipairs(p_Lenses) do
+		isSet[lens.weapon .. lens.sight] = true
+		ClientUtils:SetScopeLens(Guid(lens.weapon), Guid(lens.sight), Vec3(lens.center.x, lens.center.y, lens.center.z),
+			Vec3(lens.eye.x, lens.eye.y, lens.eye.z), lens.radius, lens.exitPupil)
+	end
+	for _, lens in ipairs(scopeLenses) do
+		if not isSet[lens.weapon .. lens.sight] then
+			ClientUtils:RemoveScopeLens(Guid(lens.weapon), Guid(lens.sight))
+		end
+	end
+	scopeLenses = p_Lenses
+end
+
 -- The kits that a choice goes into. The Aftermath maps have kits of their own. Gun Master (_gm) and Scavenger
 -- (_xp4_scv) give out their weapons themselves and stay as they are.
 local KITS = { 'gameplay/kits/%s%s', 'gameplay/kits/%s%s_xp4' }
@@ -608,6 +636,7 @@ local function OnLevelDestroy()
 	ProjectLevel.SetImpacts({})
 	if SharedUtils:IsClientModule() then
 		ProjectLevel.SetWeaponMenu({})
+		ProjectLevel.SetScopeLenses({})
 	end
 	levelName = nil
 	variations = {}
@@ -1150,6 +1179,7 @@ local function OnRegisterEntityResources()
 	end
 	if SharedUtils:IsClientModule() then
 		ProjectLevel.SetWeaponMenu(data.weaponMenu or {})
+		ProjectLevel.SetScopeLenses(data.scopeLenses or {})
 	end
 	ProjectLevel.SetLoadouts(data.loadouts or {})
 	if not ProjectLevel.SetImpacts(data.impacts or {}) then
@@ -1311,6 +1341,7 @@ function ProjectLevel.Stop()
 	if SharedUtils:IsClientModule() then
 		RevertShaders()
 		ProjectLevel.SetWeaponMenu({})
+		ProjectLevel.SetScopeLenses({})
 	end
 	ProjectLevel.SetImpacts({})
 

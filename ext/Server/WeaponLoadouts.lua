@@ -28,7 +28,7 @@ local SLOTS = {
 }
 
 function WeaponLoadouts:__init()
-	self.m_SentMenu = '[]'
+	self.m_SentMenu = json.encode({ menu = {}, lenses = {} })
 
 	GameplayEdits:AddOp('loadouts', function() return self:List() end, true)
 	GameplayEdits:AddOp('assignWeapon', function(...) return self:Assign(...) end)
@@ -422,7 +422,8 @@ function WeaponLoadouts:Choices(p_Records)
 	return s_Choices, s_Others
 end
 
----Sends the menu entries to every client, also to one that joins later. They change with the weapons, their values and the notes.
+---Sends the menu entries and the lenses of the sights to every client, also to one that joins later. They change with the
+---weapons, their values and the notes.
 ---@param p_Records table[] of GameplayEdits:CopiesAndNotes
 function WeaponLoadouts:SendMenu(p_Records)
 	local s_Menu = self:Menu(p_Records)
@@ -432,7 +433,7 @@ function WeaponLoadouts:SendMenu(p_Records)
 		l_Entry.texture = nil
 	end
 
-	local s_Json = json.encode(s_Menu)
+	local s_Json = json.encode({ menu = s_Menu, lenses = ScopeLens:Lenses(p_Records) })
 
 	if s_Json ~= self.m_SentMenu then
 		self.m_SentMenu = s_Json

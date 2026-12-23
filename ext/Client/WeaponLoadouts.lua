@@ -1,12 +1,13 @@
 ---@class WeaponLoadouts
----Shows the names and pictures of the project's new weapons in the deployment screen while editing. The server sends the
----list (ext/Server/WeaponLoadouts.lua). A built mod does the same in ProjectLevel.
+---Shows the names and pictures of the project's new weapons in the deployment screen while editing, and gives sights their
+---lens. The server sends both lists (ext/Server/WeaponLoadouts.lua). A built mod does the same in ProjectLevel.
 WeaponLoadouts = class 'WeaponLoadouts'
 
 local ProjectLevel = require '__shared/ProjectLevel'
 
 function WeaponLoadouts:__init()
 	self.m_Menu = {}
+	self.m_Lenses = {}
 	self.m_LevelLoaded = false
 	-- True once this level's menu has the entries.
 	self.m_IsShown = false
@@ -17,7 +18,9 @@ function WeaponLoadouts:__init()
 end
 
 function WeaponLoadouts:OnMenu(p_Json)
-	self.m_Menu = json.decode(p_Json)
+	local s_Lists = json.decode(p_Json)
+	self.m_Menu = s_Lists.menu
+	self.m_Lenses = s_Lists.lenses
 
 	if self.m_IsShown then
 		self:Show()
@@ -26,6 +29,7 @@ end
 
 function WeaponLoadouts:Show()
 	ProjectLevel.SetWeaponMenu(self.m_Menu)
+	ProjectLevel.SetScopeLenses(self.m_Lenses)
 end
 
 function WeaponLoadouts:OnLevelLoaded()

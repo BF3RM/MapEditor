@@ -6,11 +6,12 @@
 ---switched off attachment is only out of the list, so the rest of it stays.
 ---
 ---The note '@attachments' of the weapon lists the attachments this file made, switched off or placed: { unlock, part, name,
----custom, allowed, otherModel, index, moved, places, menu, isBlank, files, reticle }. index is the place in the list with the
+---custom, allowed, otherModel, index, moved, places, menu, isBlank, files, reticle, lens }. index is the place in the list with the
 ---switched off ones in it. places has { allowed, transforms } by held model, for the models the weapon does not have now. A
 ---held model's key is the guid of its first person mesh. menu is what the deployment screen shows, as WeaponLoadouts has it
 ---for weapons. isBlank marks one that was not made from another attachment. files is the blueprint name of the game's weapon
 ---whose bundle has the first person model, for a model of another weapon. reticle is the picture of setReticle: { file, color }.
+---lens makes a sight magnify only inside its lens, see ScopeLens.
 WeaponAttachments = class 'WeaponAttachments'
 
 local EbxEdits = require '__shared/EbxEdits'
@@ -81,6 +82,7 @@ function WeaponAttachments:__init()
 	GameplayEdits:AddOp('aimAttachment', function(...) return self:Aim(...) end)
 	GameplayEdits:AddOp('importReticle', function(...) return self:ImportReticle(...) end, true)
 	GameplayEdits:AddOp('setReticle', function(...) return self:SetReticle(...) end)
+	GameplayEdits:AddOp('setScopeLens', function(...) return self:SetScopeLens(...) end)
 	GameplayEdits:AddOp('firstAttachment', function(...) return self:PutFirst(...) end)
 	GameplayEdits:AddOp('extraAttachment', function(...) return self:SetExtra(...) end)
 	GameplayEdits:AddOp('attachmentMenu', function(...) return self:SetMenu(...) end)
@@ -627,11 +629,12 @@ local function m_AddObject(p_Op, p_Weapon, p_Data, p_Unlock, p_Object, p_Bone)
 	m_Check(p_Op:Insert(p_Data, 'Sockets', s_Socket))
 end
 
----Gives the note of an attachment what comes with the model of another one: the own picture of its reticle.
+---Gives the note of an attachment what comes with the model of another one: the own picture of its reticle and its lens.
 local function m_CopySight(p_Note, p_Notes, p_Unlock)
 	local s_Source = m_NoteOf(p_Notes, p_Unlock) or {}
 
 	p_Note.reticle = s_Source.reticle
+	p_Note.lens = s_Source.lens
 end
 
 ---The objects of attachments as m_AddSocket takes them, by the guid of the unlock.
@@ -1856,6 +1859,14 @@ function WeaponAttachments:Aim(p_Op, p_Args)
 			m_SetTransform(p_Op, p_Args.weapon, s_Data, s_Reticle, p_Args.reticle)
 		end
 
+		local s_Notes = m_Notes(p_Op, p_Args.weapon)
+		local s_Note = m_NoteOf(s_Notes, p_Args.unlock)
+
+		if s_Note ~= nil and s_Note.lens ~= nil then
+			s_Note.lens.eye = m_Check(ScopeLens:EyeInModel(p_Args.weapon, p_Args.unlock, p_Args.eye))
+			m_SaveNotes(p_Op, p_Args.weapon, s_Notes)
+		end
+
 		return { copied = p_Op.m_Copied }
 	end)
 end
@@ -1926,7 +1937,84 @@ function WeaponAttachments:SetReticle(p_Op, p_Args)
 		local s_Note = m_EnsureNote(p_Op, s_Weapon, m_Lists(p_Op, s_Data), s_Notes, p_Args.unlock)
 		s_Note.reticle = { file = p_Args.file, color = p_Args.color }
 
+		if s_Note.lens ~= nil then
+			s_Note.lens.reticle = p_Args.isOfLens
+		end
+
 		m_SaveNotes(p_Op, s_Weapon, s_Notes)
+
+		return { copied = p_Op.m_Copied }
+	end)
+end
+
+---Shows the model from the hip while aiming too, or the aiming model again.
+---@param p_AimingModel table|nil the aiming model to show again
+---@return table|nil aimingModel the replaced one
+local function m_KeepHipModel(p_Op, p_Weapon, p_Data, p_Unlock, p_AimingModel)
+	for _, l_Item in ipairs(m_ObjectsOf(p_Op, m_Sockets(p_Op, p_Data, p_Unlock))) do
+		local s_Hip = p_Op:Get(l_Item.object, 'Asset1p')
+		local s_Aiming = p_Op:Get(l_Item.object, 'Asset1pzoom')
+
+		if not m_IsEmpty(s_Hip) and not m_IsEmpty(s_Aiming) and m_Same(s_Hip, s_Aiming) == (p_AimingModel ~= nil) then
+			m_Check(p_Op:Set(m_Check(p_Op:Own(p_Weapon, l_Item.object)), 'Asset1pzoom', p_AimingModel or s_Hip))
+
+			return s_Aiming
+		end
+	end
+end
+
+local function m_RemoveReticle(p_Op, p_Weapon, p_Data, p_Unlock)
+	local s_Object, s_Socket = m_Reticle(p_Op, p_Data, p_Unlock)
+
+	if s_Object == nil then
+		return
+	elseif #m_Check(p_Op:Get(s_Socket, 'AvailableObjects')) > 1 then
+		s_Socket = m_Check(p_Op:Own(p_Weapon, s_Socket))
+		m_Check(p_Op:Remove(s_Socket, 'AvailableObjects', m_Check(p_Op:Find(s_Socket, 'AvailableObjects', s_Object))))
+	else
+		m_Check(p_Op:Remove(p_Data, 'Sockets', m_Check(p_Op:Find(p_Data, 'Sockets', s_Socket))))
+	end
+end
+
+---Makes a sight magnify only inside its lens, changes the lens, or gives the usual zoom back.
+---@param p_Args table { weapon, unlock, lens = { eye, center, radius, exitPupil } (see ScopeLens) or nil for the usual zoom,
+---keepsHipModel, reticle = { model, transform, file, color } for a sight that needs one }
+function WeaponAttachments:SetScopeLens(p_Op, p_Args)
+	return m_Run(function()
+		local s_Weapon = p_Args.weapon
+		local s_Data = m_Data(p_Op, s_Weapon)
+		local s_Notes = m_Notes(p_Op, s_Weapon)
+		local s_Note = m_EnsureNote(p_Op, s_Weapon, m_Lists(p_Op, s_Data), s_Notes, p_Args.unlock)
+		local s_Lens, s_Before = p_Args.lens, s_Note.lens or {}
+
+		if s_Lens ~= nil then
+			s_Lens.reticle = s_Before.reticle
+			s_Lens.aimingModel = s_Before.aimingModel
+
+			if p_Args.keepsHipModel and s_Lens.aimingModel == nil then
+				m_SeparateObjects(p_Op, s_Weapon, s_Data, s_Notes, p_Args.unlock)
+				s_Lens.aimingModel = m_KeepHipModel(p_Op, s_Weapon, s_Data, p_Args.unlock)
+			end
+		else
+			if s_Before.aimingModel ~= nil then
+				m_KeepHipModel(p_Op, s_Weapon, s_Data, p_Args.unlock, s_Before.aimingModel)
+			end
+
+			if s_Before.reticle then
+				m_RemoveReticle(p_Op, s_Weapon, s_Data, p_Args.unlock)
+				s_Note.reticle = nil
+			end
+		end
+
+		s_Note.lens = s_Lens
+		m_SaveNotes(p_Op, s_Weapon, s_Notes)
+
+		if p_Args.reticle ~= nil then
+			local s_Reticle = p_Args.reticle
+			local s_Ok, s_Error = self:SetReticle(p_Op, { weapon = s_Weapon, unlock = p_Args.unlock, model = s_Reticle.model,
+				transform = s_Reticle.transform, file = s_Reticle.file, color = s_Reticle.color, isOfLens = true })
+			m_Check(s_Ok, s_Error)
+		end
 
 		return { copied = p_Op.m_Copied }
 	end)

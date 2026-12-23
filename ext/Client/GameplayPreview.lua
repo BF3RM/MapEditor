@@ -13,8 +13,9 @@ local LAYER_WAIT_UPDATES = 300
 -- How many updates a socket object the server has just made may take to reach this client.
 local OBJECT_WAIT_UPDATES = 300
 
--- In metres. The aiming soldier never holds the weapon quite still.
-local EYE_STEP = 0.0001
+-- In metres. The aiming soldier never holds the weapon quite still, and the previews stand so far away (DocumentPreview)
+-- that positions there round to half a millimetre.
+local EYE_STEP = 0.001
 -- How long the eye must rest on the weapon before the page hears where it is.
 local EYE_REST_SECONDS = 0.3
 
@@ -731,7 +732,8 @@ local function reportEye(id, entry, delta)
 	local rested = preview.eyeRest >= EYE_REST_SECONDS
 	preview.eyeRest = preview.eyeRest + delta
 	if not rested and preview.eyeRest >= EYE_REST_SECONDS then
-		WebUpdater:AddUpdate('GameplayPreviewEye', {id = id, position = eye.trans, direction = eye.forward * -1})
+		WebUpdater:AddUpdate('GameplayPreviewEye', {id = id, position = eye.trans, direction = eye.forward * -1,
+			canDrawLens = ProjectLevel.CanDrawLens()})
 	end
 end
 

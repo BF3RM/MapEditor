@@ -970,6 +970,7 @@ function BuildLevel.Prepare(p_Save)
 		dependencies = Dependencies(p_Save.dependencies or {}, s_Header.mapName, s_Problems),
 		shaders = Shaders(p_Save.shaders or {}, s_Problems),
 		weaponMenu = s_WeaponMenu,
+		scopeLenses = ScopeLens:Lenses(p_Save.gameplayEdits or {}),
 		loadouts = s_Loadouts,
 		impacts = WeaponEffects:ImpactList(p_Save.gameplayEdits or {}),
 		edits = {}
@@ -1005,7 +1006,7 @@ function BuildLevel.Prepare(p_Save)
 	end
 
 	if #s_Problems == 0 and #s_Partitions == 0 and #s_Placements == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
-		#s_Data.edits == 0 and #s_Loadouts == 0 and s_Terrain == nil then
+		#s_Data.edits == 0 and #s_Loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil then
 		table.insert(s_Problems, 'Place an object or edit the level before building.')
 	end
 	if #s_Problems > 0 then
