@@ -18,6 +18,8 @@ trap 'rm -rf "$OUT"' EXIT
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/EulerField.ts"
 node "$HERE/euler_field.test.mjs" "$OUT/EulerField.js"
 
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/Ancestry.ts"
+node "$HERE/ancestry.test.mjs" "$OUT/Ancestry.js"
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" \
 	"$WEBUI/src/script/modules/StructuralOverrides.ts" \
 	"$WEBUI/src/script/modules/GizmoHandles.ts" \
