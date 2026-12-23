@@ -13,6 +13,8 @@ TSC="$WEBUI/node_modules/.bin/tsc"
 [[ -x "$TSC" ]] || { echo "tsc not found at $TSC; run pnpm i in $WEBUI" >&2; exit 2; }
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/EulerField.ts"
+node "$HERE/euler_field.test.mjs" "$OUT/EulerField.js"
 
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" \
 	"$WEBUI/src/script/modules/StructuralOverrides.ts"
