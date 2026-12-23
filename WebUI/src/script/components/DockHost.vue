@@ -173,6 +173,7 @@ import { SignalConnection } from 'typed-signals';
 import { signals } from '@/script/modules/Signals';
 import { keyName } from '@/script/modules/Graph';
 import { GameObject } from '@/script/types/GameObject';
+import { CommandActionResult } from '@/script/types/CommandActionResult';
 import {
 	arrange,
 	defaults,
@@ -218,11 +219,13 @@ import LightDocument from './EditorComponents/LightDocument.vue';
 import EffectDocument from './EditorComponents/Effect/EffectDocument.vue';
 import GameplayDocument from './EditorComponents/GameplayDocument.vue';
 import { targetName } from '@/script/modules/Gameplay';
+import { assetNameOf } from '@/script/modules/BlueprintAssets';
 import type { GameplayTarget } from '@/script/modules/Gameplay';
 import blueprint from './EditorComponents/BlueprintEditor.vue';
 import type InspectionDocument from '@/script/modules/InspectionDocument';
 import type { AnimationInspection } from '@/script/modules/RimeRequests';
 import { inEngine } from '@/script/modules/VEXT';
+import { VIEW } from '@/script/types/Enums';
 
 function opensBesideLevel(panel: Panel) {
 	return panels[panel].place === 'beside';
@@ -284,6 +287,10 @@ export default class DockHost extends Vue {
 	blueprints: Record<string, blueprint> = {};
 	// Open shader documents by tab id, the same way.
 	shaders: Record<string, InspectionDocument> = {};
+	// False until the page has the objects of the level.
+	entered = false;
+	// A Test Build runs. It takes the placed objects out of the level until the author returns.
+	testing = false;
 
 	focus(item: Tab) {
 		if (this.isDetails(item)) return;
@@ -503,7 +510,14 @@ export default class DockHost extends Vue {
 				const id = result.gameObjectTransferData.guid.toString();
 				if (this.documentTargets.has(id)) this.generation++;
 			}),
-			signals.deletedGameObject.connect(this.refresh),
+			signals.deletedGameObject.connect((result: CommandActionResult) => {
+				this.refresh();
+				// A respawn puts the object back in the same batch of results.
+				if (this.documentTargets.has(result.gameObjectTransferData.guid.toString()))
+					this.$nextTick(this.changed);
+			}),
+			signals.setProjectTest.connect(({ canReturn }) => (this.testing = canReturn === true)),
+			signals.setActiveView.connect(this.onView),
 			signals.terrainBrushChanged.connect((change) => {
 				if (change.active && !this.terrainVisible) this.open('terrain');
 			}),
@@ -565,7 +579,26 @@ export default class DockHost extends Vue {
 		}
 	}
 
+	onView(view: VIEW) {
+		if (view !== VIEW.EDITOR) return;
+		this.entered = true;
+		this.refresh();
+		this.closeGone(true);
+		this.changed();
+	}
+
+	// Closes the documents whose object is gone. One in view stays until the author leaves it.
+	closeGone(closesVisible = false) {
+		if (!this.entered || this.testing) return;
+		const gone = this.views.filter(
+			({ tab, target, visible }) =>
+				panels[tab.panel].place === 'document' && tab.target && !target && (closesVisible || !visible)
+		);
+		for (const { tab } of gone) this.root = removeTab(this.root, tab.id)!;
+	}
+
 	changed() {
+		this.closeGone();
 		const focusedVisible = this.views.some((v) => v.visible && v.tab.id === this.focusedTab);
 		if (!focusedVisible && !this.poppedTab(this.focusedTab)) {
 			const next = this.views.find((v) => v.visible && v.tab.gameplay && !this.isDetails(v.tab));
@@ -629,7 +662,7 @@ export default class DockHost extends Vue {
 	openSurface(panel: 'material' | 'shader', surface: string, entry?: MaterialEntry) {
 		// A material opens the shader document on its object. A shader opens on its own.
 		const item = tab('shader', panel === 'material' && entry ? entry.objectGuid : '');
-		item.id = 'shader:' + (item.target || surface);
+		item.id = 'shader:' + (this.documentKey(item) || surface);
 		item.surface = surface;
 		item.entry = entry;
 		this.show(item);
@@ -659,6 +692,13 @@ export default class DockHost extends Vue {
 		const mounted = !!this.find('browser') || !!this.poppedTab('browser');
 		this.open('browser');
 		if (!mounted) this.$nextTick(() => signals.reveal.emit(path));
+	}
+
+	// The placements of an object share the tab of its materials, and those of an asset share the tab of its blueprint.
+	documentKey(item: Tab) {
+		const object = this.resolve(item);
+		if (!object) return item.target;
+		return item.panel === 'shader' ? object.blueprintCtrRef.name : assetNameOf(object) || item.target;
 	}
 
 	find(id: string) {
@@ -698,10 +738,21 @@ export default class DockHost extends Vue {
 		const item = name === 'new-details' ? this.newDetails() : tab(name);
 		if (item.panel === 'blueprint' || (item.panel === 'shader' && object)) {
 			item.target = object ? object.guid.toString() : this.selection;
-			if (item.target) item.id += ':' + item.target;
+			if (item.target) item.id += ':' + this.documentKey(item);
 		}
-		if (object) this.blueprints[item.id]?.showTarget();
+		const editor = this.blueprints[item.id];
 		this.show(item);
+		if (object && editor) this.$nextTick(() => editor.showTarget());
+	}
+
+	// An open tab shows what was opened last.
+	update(current: Tab, item: Tab) {
+		if (item.target) this.$set(current, 'target', item.target);
+		if (item.gameplay) this.$set(current, 'gameplay', item.gameplay);
+		if (item.panel === 'shader') {
+			this.$set(current, 'surface', item.surface);
+			this.$set(current, 'entry', item.entry);
+		}
 	}
 
 	show(item: Tab) {
@@ -709,8 +760,7 @@ export default class DockHost extends Vue {
 		this.maximized = null;
 		const floating = this.poppedTab(item.id);
 		if (floating) {
-			if (item.entry) this.$set(floating.tab, 'entry', item.entry);
-			if (item.gameplay) this.$set(floating.tab, 'gameplay', item.gameplay);
+			this.update(floating.tab, item);
 			focusDesktopWindow(item.id);
 			this.changed();
 			return;
@@ -721,9 +771,7 @@ export default class DockHost extends Vue {
 		if (sideDocument && existing !== level) level.active = 'level';
 		if (existing) {
 			existing.active = item.id;
-			const current = existing.tabs.find((t) => t.id === item.id)!;
-			if (item.entry) this.$set(current, 'entry', item.entry);
-			if (item.gameplay) this.$set(current, 'gameplay', item.gameplay);
+			this.update(existing.tabs.find((t) => t.id === item.id)!, item);
 		} else if (this.putBack(item, this.closed[item.id] || {})) {
 			delete this.closed[item.id];
 		} else if (panels[item.panel].place === 'bottom') {
