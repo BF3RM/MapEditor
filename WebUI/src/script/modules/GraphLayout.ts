@@ -612,18 +612,38 @@ function resolveLinks(nodes: GraphNode[], edges: GraphEdge[], boxes: NodeBox[]):
 	return links;
 }
 
-// Sets the position of every node. A saved position replaces the computed one.
+// Sets the position of every node. A saved position replaces the computed one, and a node without one moves down past
+// the nodes that it would cover.
 export function layoutGraph(
 	nodes: GraphNode[],
 	edges: GraphEdge[],
 	positions: Record<string, { x: number; y: number } | null>
 ): void {
-	if (nodes.some((node) => !positions[node.id])) placeNodes(nodes, edges);
+	const placed = nodes.filter((node) => !positions[node.id]);
+	if (placed.length) placeNodes(nodes, edges);
 
 	for (const node of nodes) {
 		const saved = positions[node.id];
 		node.x = saved ? saved.x : Math.round(node.x);
 		node.y = saved ? saved.y : Math.round(node.y);
+	}
+
+	if (placed.length && placed.length < nodes.length) keepClear(nodes, placed);
+}
+
+function keepClear(nodes: GraphNode[], placed: GraphNode[]) {
+	const boxes = new Map(nodes.map((node) => [node, measure(node)] as [GraphNode, NodeBox]));
+	const covers = (a: GraphNode, b: GraphNode) =>
+		a.x < b.x + boxes.get(b)!.width &&
+		b.x < a.x + boxes.get(a)!.width &&
+		a.y < b.y + boxes.get(b)!.height &&
+		b.y < a.y + boxes.get(a)!.height;
+
+	const settled = nodes.filter((node) => !placed.includes(node));
+	for (const node of placed.sort((a, b) => a.y - b.y)) {
+		let other: GraphNode | undefined;
+		while ((other = settled.find((o) => covers(o, node)))) node.y = other.y + boxes.get(other)!.height + rowGap;
+		settled.push(node);
 	}
 }
 
