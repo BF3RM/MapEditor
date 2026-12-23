@@ -46,19 +46,28 @@ window.LogError = LogError;
 
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// Gameface port: Vue component errors are EXPENSIVE to surface in-engine. With no custom
-// handler, Vue logs every caught error to console.error (which is NOT neutered), and the
-// WebUI mounts + re-renders continuously from the moment the mod loads (independent of
-// editor mode). A component that throws on a per-frame re-render then floods the engine
-// logger and freezes the game for seconds at a time. Swallow them in-engine (nothing is
-// lost: the in-game Logs panel is fed by window.Log, not console.*); log them in a dev
-// browser for debugging.
-Vue.config.errorHandler = (err, _vm, info) => {
+// Vue stops all updates of the page after an error while it changes the page, and the engine writes no page error to
+// its log. So the first errors go to the client log through Lua, each once: a component that throws in every render
+// would freeze the game with its log lines.
+const reportedErrors = new Set<string>();
+
+function reportError(error: any, source: string) {
 	if (!inEngine) {
 		// eslint-disable-next-line no-console
-		console.error('[Vue] ' + info, err);
+		console.error(source, error);
+		return;
 	}
-};
+
+	const text = source + ': ' + (error?.stack || error);
+	if (reportedErrors.has(text) || reportedErrors.size === 50) return;
+
+	reportedErrors.add(text);
+	WebUI.Call('DispatchEventLocal', 'MapEditor:PageError', JSON.stringify(text));
+}
+
+Vue.config.errorHandler = (error, _vm, info) => reportError(error, 'Vue ' + info);
+window.addEventListener('error', (e) => reportError(e.error || e.message, 'Page'));
+window.addEventListener('unhandledrejection', (e) => reportError(e.reason, 'Promise'));
 
 // Gameface port: the v-tooltip LIBRARY uses document.createRange() (missing in Gameface)
 // and `instanceof` on undefined globals -> it THREW on every bind/unbind/hover, spamming

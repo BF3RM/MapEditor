@@ -215,7 +215,7 @@ export default class InfiniteTreeComponent extends Vue {
 			this.tree.on(eventName, this.eventHandlers[key]);
 		});
 		this.$nextTick(() => this.measure());
-		window.addEventListener('resize', this.measure);
+		window.addEventListener('resize', this.resized);
 
 		// Gameface port: DELEGATED row activation. Per-row @mousedown listeners silently
 		// fail on the Scene Instances tree (rows are rebuilt as objects stream in). One
@@ -286,10 +286,20 @@ export default class InfiniteTreeComponent extends Vue {
 		this.measure();
 	}
 
+	// A panel that comes to the front has its size only after a layout.
+	resized() {
+		requestAnimationFrame(() => requestAnimationFrame(this.measure));
+	}
+
 	measure() {
 		const el = this.$refs.scroller as HTMLElement;
-		if (!el) return;
-		if (el.clientHeight && el.clientHeight !== this.viewportH) this.viewportH = el.clientHeight;
+		if (!el || !el.clientHeight) return;
+		this.viewportH = el.clientHeight;
+
+		// Gameface shows a shorter list from another place without a scroll event.
+		const top = Math.min(el.scrollTop, Math.max(0, this.totalHeight - el.clientHeight));
+		if (el.scrollTop !== top) el.scrollTop = top;
+		this.scrollTop = top;
 	}
 
 	onScroll() {
@@ -352,10 +362,27 @@ export default class InfiniteTreeComponent extends Vue {
 		return this.startIndex * this.rh;
 	}
 
+	// InfiniteTree also takes a hidden node off the row counts of its ancestors, which never counted it. A wrong count
+	// leaves the row of a deleted parent in the list and shows later rows twice.
+	public removeNode(node: Node) {
+		const isHidden = !this.tree.nodes.includes(node);
+		const rowCount = node.state.total + 1;
+		this.tree.removeNode(node, {});
+		if (!isHidden) return;
+		for (let parent = node.parent; parent; parent = parent.parent) {
+			parent.state.total += rowCount;
+		}
+	}
+
 	public scrollTo(node: Node) {
 		this.openParentNodes(node);
+		// The list has the height of the opened rows only after the page has laid them out.
+		requestAnimationFrame(() => requestAnimationFrame(() => this.scrollToRow(node)));
+	}
+
+	private scrollToRow(node: Node) {
 		const el = this.$refs.scroller as HTMLElement;
-		if (!el) {
+		if (!el || !el.clientHeight) {
 			return;
 		}
 		const nodeIndex = this.filteredNodes.findIndex((i) => i.id === node.id);
@@ -396,7 +423,7 @@ export default class InfiniteTreeComponent extends Vue {
 	} as any;
 
 	beforeDestroy() {
-		window.removeEventListener('resize', this.measure);
+		window.removeEventListener('resize', this.resized);
 		const sc = this.$refs.scroller as HTMLElement;
 		if (sc) {
 			sc.removeEventListener('mousedown', this.onDelegatedActivate);

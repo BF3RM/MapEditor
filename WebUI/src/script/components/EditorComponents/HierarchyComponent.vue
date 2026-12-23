@@ -215,7 +215,7 @@ export default class HierarchyComponent extends EditorComponent {
 
 	onDeletedGameObject(commandActionResult: CommandActionResult) {
 		const node = this.tree.getNodeById(commandActionResult.gameObjectTransferData.guid.toString());
-		this.tree.removeNode(node, {});
+		if (node) this.infiniteTreeComponent.removeNode(node);
 	}
 
 	onSpawnedGameObject(commandActionResult: CommandActionResult) {
@@ -232,7 +232,7 @@ export default class HierarchyComponent extends EditorComponent {
 		// responding and eventually tore itself down mid-run.
 		const existingNode = this.tree.getNodeById(gameObjectGuid.toString());
 		if (existingNode !== null) {
-			existingNode.name = gameObject.name;
+			existingNode.name = gameObject.getCleanName();
 			return;
 		}
 
@@ -286,6 +286,9 @@ export default class HierarchyComponent extends EditorComponent {
 	onSelectedGameObject(guid: Guid, isMultipleSelection?: boolean, scrollTo?: boolean) {
 		if (guid.isEmpty()) {
 			this.list = [];
+			this.selected.forEach((node) => {
+				node.state.selected = false;
+			});
 			this.selected = [];
 			return;
 		}
@@ -301,20 +304,13 @@ export default class HierarchyComponent extends EditorComponent {
 		currentNode.state.selected = true;
 		this.$set(currentNode.state, 'enabled', true);
 		if (scrollTo) {
-			this.infiniteTreeComponent.openParentNodes(currentNode);
-			setTimeout(() => {
-				this.infiniteTreeComponent.scrollTo(currentNode);
-			}, 1);
+			this.infiniteTreeComponent.scrollTo(currentNode);
 		}
 	}
 
 	onFindSelected() {
 		if (this.selected.length === 0) return;
-		const node = this.selected[this.selected.length - 1];
-		this.infiniteTreeComponent.openParentNodes(node);
-		setTimeout(() => {
-			this.infiniteTreeComponent.scrollTo(node);
-		}, 1);
+		this.infiniteTreeComponent.scrollTo(this.selected[this.selected.length - 1]);
 	}
 
 	private onDeselectedGameObject(guid: Guid) {

@@ -32,6 +32,10 @@ Events:Subscribe('MapEditor:BuildProject', function(p_Name)
 	NetEvents:SendLocal('ProjectManager:Build', json.decode(p_Name))
 end)
 
+Events:Subscribe('MapEditor:PageError', function(p_Text)
+	m_Logger:Error('Error in the page: ' .. json.decode(p_Text))
+end)
+
 NetEvents:Subscribe('MapEditorClient:ProjectBuild', function(p_Result)
 	WebUpdater:AddUpdate('ProjectBuild', p_Result)
 end)
