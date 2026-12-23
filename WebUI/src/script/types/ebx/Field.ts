@@ -1,13 +1,22 @@
 import Reference from './Reference';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
+import { Vec2 } from '@/script/types/primitives/Vec2';
 import { Vec3 } from '@/script/types/primitives/Vec3';
+import { Vec4 } from '@/script/types/primitives/Vec4';
 
+// Types that get a purpose-built grouped control (Property.vue) instead of the
+// generic nested-field fallback. Each turns the {x:{$value},...} wire shape into a
+// typed vector so the editor can emit the whole value on change (see Vec3 pattern).
 const customDeserializers: { [type: string]: (value: any) => any } = {
 	LinearTransform: LinearTransform.fromJSON,
-	Vec3: Vec3.fromJSON
+	Vec2: Vec2.fromJSON,
+	Vec3: Vec3.fromJSON,
+	Vec4: Vec4.fromJSON
 };
 
-function normalizeFieldName(name: string): string {
+// Exported because $fieldOrder/$fieldGroups name fields as the ENGINE spells them, while the
+// fields they index are keyed by the normalised name. Two copies of these rules would drift.
+export function normalizeFieldName(name: string): string {
 	// FIXME Clean this up
 	name = name.replace('FLIR', 'flir');
 	name = name.replace('FOV', 'fov');
@@ -20,9 +29,20 @@ function normalizeFieldName(name: string): string {
 }
 
 function parseValue(json: EBX.JSON.Field<any>): any {
-	if (Array.isArray(json.$value)) {
+	// `$array` is authoritative, NOT Array.isArray($value).
+	//
+	// An EMPTY Frostbite array serializes to JSON `{}` rather than `[]`, because Lua cannot tell an
+	// empty list from an empty map and the encoder picks the object form. Deciding array-ness from
+	// the value's shape therefore misreads every empty array as a struct: an empty Vec3[] reached
+	// Vec3.fromJSON({}), which reads json.x.$value and throws. One empty array anywhere in a
+	// partition aborted the whole ingest, so a BMP2 VehicleBlueprint (375 instances, four empty
+	// StaticCameraData curve arrays) always arrived as a completely blank inspector.
+	const isArray = json.$array === true || Array.isArray(json.$value);
+
+	if (isArray) {
+		const items: any[] = Array.isArray(json.$value) ? json.$value : [];
 		if (json.$ref) {
-			return json.$value.map((value: EBX.JSON.Reference, i: number) =>
+			return items.map((value: EBX.JSON.Reference, i: number) =>
 				Field.fromJSON(`${i + 1}`, {
 					$type: json.$type,
 					$ref: true,
@@ -30,13 +50,17 @@ function parseValue(json: EBX.JSON.Field<any>): any {
 				})
 			);
 		} else {
-			return json.$value.map((value: EBX.JSON.Field<any>, i: number) =>
+			return items.map((value: EBX.JSON.Field<any>, i: number) =>
 				Field.fromJSON(`${i + 1}`, {
 					$type: json.$type,
 					$value: value
 				})
 			);
 		}
+	} else if ((json as any).$unread === true) {
+		// The server deliberately did not read this field (PartitionSerializer: a LinearTransform read
+		// off a DataContainer corrupts the server's heap). No value, not a broken partition.
+		return null;
 	} else if (customDeserializers[json.$type]) {
 		return customDeserializers[json.$type](json.$value);
 	} else if (json.$ref) {

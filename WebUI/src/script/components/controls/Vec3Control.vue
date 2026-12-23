@@ -1,7 +1,9 @@
 <template>
-	<div class="Vec3Control">
-		<div class="label">
-			<span v-if="label">{{ label }}</span>
+	<div class="Vec3Control" :class="{ 'has-label': !!label }">
+		<!-- v-if on the div, not the span: Gameface has no :empty, so an empty label div kept
+		     its 50px column and starved the value boxes of every EBX vector field. -->
+		<div class="label" v-if="label">
+			<span>{{ label }}</span>
 		</div>
 		<DraggableNumberInput
 			class="x"
@@ -9,7 +11,7 @@
 			type="Float"
 			dragDirection="X"
 			:hideLabel="hideLabel"
-			:value="value.x"
+			:value="local.x"
 			:step="step"
 			:min="min"
 			@input="onChangeValue('x', $event)"
@@ -23,7 +25,7 @@
 			type="Float"
 			dragDirection="X"
 			:hideLabel="hideLabel"
-			:value="value.y"
+			:value="local.y"
 			:step="step"
 			:min="min"
 			@input="onChangeValue('y', $event)"
@@ -37,7 +39,7 @@
 			label="Z"
 			dragDirection="X"
 			:hideLabel="hideLabel"
-			:value="value.z"
+			:value="local.z"
 			:step="step"
 			:min="min"
 			@input="onChangeValue('z', $event)"
@@ -45,20 +47,14 @@
 			@dragstart="$emit('dragstart')"
 			@dragend="$emit('dragend')"
 		/>
-		<!--div class="actions">
-			<div class="copy-btn" @click="onCopy">
-				<img :src="require('@/icons/editor/new/copy.svg')" v-tooltip="'Copy values'" />
-			</div>
-			<div class="paste-btn" @click="onPaste">
-				<img :src="require('@/icons/editor/new/paste.svg')" v-tooltip="'Paste values'" />
-			</div>
-		</div-->
+		<!-- Copy/paste of a whole Position/Rotation/Scale row now lives one level up, in
+		     LinearTransformControl.vue: pasting has to emit `input` AND `dragend` on the full
+		     LinearTransform, which only that component owns. -->
 	</div>
 </template>
 
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
-import { Vue, Component, Prop } from 'vue-property-decorator';
 import DraggableNumberInput from '@/script/components/widgets/DraggableNumberInput.vue';
 import { Vec3 } from '@/script/types/primitives/Vec3';
 
@@ -89,9 +85,24 @@ export default defineComponent({
             default: false
         }
     },
+    data() {
+        return {
+            // Persistent working copy. Editing one axis mutates THIS (not a fresh clone of the
+            // prop), so multi-axis edits accumulate even before the prop round-trips back — the
+            // reason "0,0,0 -> 1,1,1" used to collapse to 0,0,1 (each axis cloned the stale base).
+            local: (this.value as Vec3).clone()
+        };
+    },
+    watch: {
+        // Re-seed on genuine external changes (revert, reselect, apply). During the user's own
+        // edits the incoming value equals local, so this is a harmless no-op.
+        value(newVal: Vec3) {
+            this.local = newVal.clone();
+        }
+    },
     methods: {
         onChangeValue(axis: string, val: number) {
-            const newVal = this.value.clone();
+            const newVal = (this.local as Vec3).clone();
 
             switch (axis) {
                 case 'x':
@@ -104,49 +115,66 @@ export default defineComponent({
                     newVal.z = val;
             }
 
-            this.$emit('input', newVal);
+            this.local = newVal;
+            this.$emit('input', newVal.clone());
         }
-
-    /*
-	// TODO: Instead of localStorage we must use a state!
-	onCopy() {
-		localStorage.setItem('copy_' + this.label, JSON.stringify(this.value));
-	}
-
-	onPaste() {
-		let copied: any = localStorage.getItem('copy_' + this.label);
-		if (copied) {
-			try {
-				copied = JSON.parse(copied);
-				const newVal = this.value.clone();
-				newVal.x = copied.x;
-				newVal.y = copied.y;
-				newVal.z = copied.z;
-				this.$emit('input', newVal);
-			} catch (err: any) {
-				console.error(err);
-			}
-		}
-	}
-	*/
+        // The old commented-out localStorage copy/paste scaffolding (and its
+        // "TODO: Instead of localStorage we must use a state!") is resolved in
+        // LinearTransformControl.vue, which keeps the clipboard in module-scoped state.
     }
 });
 </script>
 
 <style lang="scss" scoped>
+/* Compact: the value boxes get the width. The row label was 42px of 14px/900 type and each value
+   box ~38px, so in-game positions read "76.2!" and "157.!". Margins rather than `gap`. */
 .Vec3Control {
-	display: grid;
-	// grid-template-columns: 50px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 40px;
-	grid-template-columns: 50px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+	/* Gameface (Cohtml 2.2.7) does NOT render CSS Grid -> flexbox. */
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
 	align-items: center;
-	grid-gap: 5px;
+
+	> .label {
+		flex: 0 0 auto;
+		width: 20%;
+		min-width: 0;
+		overflow: hidden;
+	}
+
+	/* Sized by percentage, not by flex-grow: inside the EBX tree Gameface left grow-from-zero
+	   axes at their content width (29px inputs, "0.0(") in a 272px row, while a percentage
+	   of the control resolves. flex-grow stays for the browser to spend any remainder. */
+	> .x,
+	> .y,
+	> .z {
+		flex-grow: 1;
+		flex-shrink: 1;
+		flex-basis: auto;
+		width: 32%;
+		min-width: 0;
+		margin-left: 3px;
+	}
+
+	&.has-label {
+		> .x,
+		> .y,
+		> .z {
+			width: 25%;
+		}
+	}
 
 	.vue-draggable-number-container {
-		font-weight: 900;
-		font-size: 14px;
+		font-weight: 700;
+		font-size: 11px;
 
 		&::v-deep input {
-			margin-left: 4px;
+			margin-left: 0;
+		}
+
+		&::v-deep label {
+			padding-left: 2px;
+			padding-right: 0;
 		}
 
 		&.x {
@@ -162,31 +190,12 @@ export default defineComponent({
 		}
 	}
 
-	.actions {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-
-		.paste-btn,
-		.copy-btn {
-			display: inline-flex;
-			width: 14px;
-			height: 14px;
-			background: #037fff;
-			border-radius: 3px;
-			padding: 3px;
-		}
-
-		.copy-btn {
-			margin-right: 4px;
-		}
-	}
-
 	span {
 		font-size: 10px;
 		text-transform: uppercase;
-		font-weight: 600;
-		color: #fff;
+		font-weight: 500;
+		letter-spacing: 0.3px;
+		color: #dfe4ea;
 	}
 }
 </style>

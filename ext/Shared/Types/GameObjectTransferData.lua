@@ -13,12 +13,17 @@ function GameObjectTransferData:__init(arg)
 	self.gameEntities = arg.gameEntities
 	self.isDeleted = arg.isDeleted
 	self.isEnabled = arg.isEnabled
+	self.isSelectable = arg.isSelectable
 	self.realm = arg.realm
 	self.creatorName = arg.creatorName
 	self.origin = arg.origin
 	self.isUserModified = arg.isUserModified
 	self.overrides = arg.overrides
+	---Applied (blueprint-layer) overrides for this object's blueprint: shared by every instance.
+	self.blueprintOverrides = arg.blueprintOverrides
 	self.originalRef = arg.originalRef
+	---Editor prefab membership { name, instanceId, member, version } (PrefabManager), or nil.
+	self.prefab = arg.prefab
 end
 
 function GameObjectTransferData:GetGameObject()
@@ -30,14 +35,17 @@ function GameObjectTransferData:GetGameObject()
 		transform = self.transform,
 		variation = self.variation,
 		isEnabled = self.isEnabled,
+		isSelectable = self.isSelectable,
 		isDeleted = self.isDeleted,
 		creatorName = self.creatorName,
 		origin = self.origin,
 		realm = self.realm,
 		isUserModified = self.isUserModified,
 		overrides = self.overrides,
+		blueprintOverrides = self.blueprintOverrides,
 		originalRef = CtrRef(self.originalRef)
 	}
+	s_GameObject.prefab = self.prefab
 
 	return s_GameObject
 end

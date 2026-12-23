@@ -7,3 +7,29 @@ node_modules/
 *.db
 .vu/
 .vscode
+__pycache__/
+.powos-source
+tools/__pycache__/
+
+# Recorded editor sessions (tools/e2e/record_session.py). These are capture data, not source: they
+# grow without bound while recording and one of them is only meaningful next to the crash it came
+# from. Keep a copy by hand when a recording matters.
+tools/e2e/session*.jsonl
+tools/e2e/spawn_sweep_progress.jsonl
+# Geometry extracted from the game by tools/meshes/export_level_meshes.py.
+# Generated, large, and game assets -- not source.
+.mesh-cache/
+
+# Stray shell-redirect logs from ad-hoc runs at the repo root.
+/.*.log
+
+# A content pack's terrain-free clones (tools/content_packs/build_refs.py): built from the local game, and part
+# of them is game content, so never committed.
+sb/Win32/mapeditor/*_refs.*
+sb/Win32/mapeditor/*_refs_*.*
+/ext/Shared/ContentPacks/*/Refs.lua
+/ext/Server/BlueprintBundles.lua
+
+/ext/Shared/ProjectContent.lua
+/sb/Win32/mapeditor/mapeditor_slice.*
+/ext/Shared/DestructionContent.lua

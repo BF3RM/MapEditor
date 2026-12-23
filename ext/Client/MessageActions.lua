@@ -25,12 +25,155 @@ function MessageActions:RegisterVars()
 	self.RequestDeleteProjectMessage = self.RequestDeleteProject
 	self.RequestProjectDataMessage = self.RequestProjectData
 	self.RequestImportProjectMessage = self.RequestImportProject
+	self.RequestImportRealityModLevelsMessage = self.RequestImportRealityModLevels
+	self.RequestBootProjectMessage = self.RequestBootProject
+	-- Editor prefabs (server-side PrefabManager). Payloads: name, guids[], transform, instanceId.
+	self.SavePrefabMessage = self.SavePrefab
+	self.ListPrefabsMessage = self.ListPrefabs
+	self.PlacePrefabMessage = self.PlacePrefab
+	self.UpdatePrefabMessage = self.UpdatePrefab
+	self.RevertPrefabMessage = self.RevertPrefab
+	self.DeletePrefabMessage = self.DeletePrefab
+	-- Editor-authored blueprint assets (server-side AssetManager). Each message is forwarded as one
+	-- JSON payload; the server replies with MapEditorClient:AssetResult and publishes MapEditor:Assets.
+	self.CreateAssetMessage = self.CreateAsset
+	self.EditAssetMessage = self.EditAsset
+	self.DeleteAssetMessage = self.DeleteAsset
+	self.CreateAssetVariantMessage = self.CreateAssetVariant
+	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
+	self.PlaceAssetMessage = self.PlaceAsset
+	self.ListAssetsMessage = self.ListAssets
+	self.ReparentToAssetMessage = self.ReparentToAsset
+	self.UnparentFromAssetMessage = self.UnparentFromAsset
+	-- Vehicle parts (server-side VehiclePartManager): { vehicle, ops } / { vehicle }, answered with
+	-- MapEditorClient:VehiclePartResult.
+	self.VehiclePartEditMessage = self.VehiclePartEdit
+	self.VehiclePartDescribeMessage = self.VehiclePartDescribe
+	-- Bundle Manager: the catalog is local (generated, ext/Shared/BundleManager/Catalog.lua); status
+	-- and Apply go to the server (BundleSync), which answers with MapEditorClient:BundleStatus.
+	self.RequestBundleCatalogMessage = self.RequestBundleCatalog
+	self.RequestBundleStatusMessage = self.RequestBundleStatus
+	self.ApplyBundlesMessage = self.ApplyBundles
+end
+
+function MessageActions:RequestBundleCatalog(p_Message)
+	WebUpdater:AddUpdate('BundleCatalog', BundleManager:Catalog())
+	return CARResponseType.Success
+end
+
+function MessageActions:RequestBundleStatus(p_Message)
+	NetEvents:SendLocal('BundleManager:RequestStatus')
+	return CARResponseType.Success
+end
+
+---{ manifest = { packs = [...], mounts = [{ superBundle, bundles = [...] }] } }
+function MessageActions:ApplyBundles(p_Message)
+	NetEvents:SendLocal('BundleManager:Apply', json.encode(p_Message.manifest or {}))
+	return CARResponseType.Success
+end
+
+---{ vehicle = blueprint name or guid, ops = [...] } (VehiclePartManager:Edit)
+function MessageActions:VehiclePartEdit(p_Message)
+	NetEvents:SendLocal('VehiclePartManager:Edit', json.encode({ vehicle = p_Message.vehicle, ops = p_Message.ops }))
+	return CARResponseType.Success
+end
+
+---{ vehicle } -> its chassis components and current parts (the picker's data)
+function MessageActions:VehiclePartDescribe(p_Message)
+	NetEvents:SendLocal('VehiclePartManager:Describe', json.encode({ vehicle = p_Message.vehicle }))
+	return CARResponseType.Success
+end
+
+---{ name, members?, connections?, transform? }
+function MessageActions:CreateAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Create', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name, ops = [...] }
+function MessageActions:EditAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Edit', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name }
+function MessageActions:DeleteAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Delete', p_Message.name)
+	return CARResponseType.Success
+end
+
+---{ name, base }
+function MessageActions:CreateAssetVariant(p_Message)
+	NetEvents:SendLocal('AssetManager:CreateVariant', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name, guids = [...], replace = true }
+function MessageActions:CreateAssetFromSelection(p_Message)
+	NetEvents:SendLocal('AssetManager:CreateFromSelection', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ name, transform }
+function MessageActions:PlaceAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Place', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ guids = [...], parent = <asset instance guid> }
+function MessageActions:ReparentToAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Reparent', json.encode(p_Message))
+	return CARResponseType.Success
+end
+
+---{ guid = <child object of an asset instance> }
+function MessageActions:UnparentFromAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Unparent', tostring(p_Message.guid))
+	return CARResponseType.Success
+end
+
+function MessageActions:ListAssets(p_Message)
+	NetEvents:SendLocal('AssetManager:List')
+	return CARResponseType.Success
+end
+
+function MessageActions:SavePrefab(p_Message)
+	NetEvents:SendLocal('PrefabManager:Save', p_Message.name, p_Message.guids or {})
+	return CARResponseType.Success
+end
+
+function MessageActions:ListPrefabs(p_Message)
+	NetEvents:SendLocal('PrefabManager:List')
+	return CARResponseType.Success
+end
+
+function MessageActions:PlacePrefab(p_Message)
+	-- transform arrives as the WebUI's {left,up,forward,trans} table; the server rebuilds it.
+	NetEvents:SendLocal('PrefabManager:Place', p_Message.name, p_Message.transform)
+	return CARResponseType.Success
+end
+
+function MessageActions:UpdatePrefab(p_Message)
+	NetEvents:SendLocal('PrefabManager:Update', p_Message.instanceId)
+	return CARResponseType.Success
+end
+
+function MessageActions:RevertPrefab(p_Message)
+	NetEvents:SendLocal('PrefabManager:Revert', p_Message.instanceId)
+	return CARResponseType.Success
+end
+
+function MessageActions:DeletePrefab(p_Message)
+	NetEvents:SendLocal('PrefabManager:Delete', p_Message.name)
+	return CARResponseType.Success
 end
 
 ---@param p_Message IMessage
 ---@return integer
 function MessageActions:GetProjects(p_Message)
-	NetEvents:SendLocal('GetProjectHeaders')
+	-- The server subscribes 'ProjectManager:RequestProjectHeaders' (ProjectManager.lua); 'GetProjectHeaders' had no
+	-- subscriber, so opening Project Settings never refreshed the project list.
+	NetEvents:SendLocal('ProjectManager:RequestProjectHeaders')
 	return CARResponseType.Success
 end
 
@@ -39,6 +182,21 @@ end
 function MessageActions:RequestLoadProject(p_Message)
 	m_Logger:Write("Load requested: " .. p_Message.projectId)
 	NetEvents:SendLocal("ProjectManager:RequestProjectLoad", p_Message.projectId)
+	return CARResponseType.Success
+end
+
+---Arm (projectId) or disarm (-1) the project the next server start loads with its first level.
+---@param p_Message IMessage
+---@return integer
+function MessageActions:RequestBootProject(p_Message)
+	NetEvents:SendLocal("ProjectManager:RequestBootProject", tonumber(p_Message.projectId) or -1)
+	return CARResponseType.Success
+end
+
+---@param p_Message IMessage
+---@return integer
+function MessageActions:RequestImportRealityModLevels(p_Message)
+	NetEvents:SendLocal("RealityModLevels:RequestImport")
 	return CARResponseType.Success
 end
 
@@ -116,7 +274,7 @@ end
 ---@param p_Message IMessage
 ---@return integer
 function MessageActions:SetScreenToWorldPosition(p_Message)
-	Editor:SetPendingRaycast(RaycastType.Mouse, p_Message.direction)
+	Editor:SetPendingRaycast(RaycastType.Mouse, p_Message.direction, p_Message.id)
 	return CARResponseType.Success
 end
 

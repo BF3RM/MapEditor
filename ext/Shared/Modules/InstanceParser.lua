@@ -38,8 +38,21 @@ function InstanceParser:Clear()
 	--self:RegisterVars()
 end
 
-function InstanceParser:GetPartition(p_InstanceGuid)
-	return self.m_BlueprintInstances[tostring(p_InstanceGuid)]
+-- A prefab and its generated counterpart can share child instance GUIDs.
+-- Keep the common single-owner lookup cheap, but never pick by load order.
+function InstanceParser:GetPartition(p_InstanceGuid, p_OwnerGuid)
+	local s_Owner = self.m_BlueprintInstances[tostring(p_InstanceGuid)]
+	if s_Owner == nil then return p_OwnerGuid end -- runtime member of a newly created prefab
+	if type(s_Owner) ~= 'table' then
+		return s_Owner
+	end
+
+	-- Reading .partition in CreateFromBlueprint can crash the client on
+	-- the following level. Resolve a shared member from its enclosing prefab.
+	if p_OwnerGuid and s_Owner[tostring(p_OwnerGuid)] then
+		return tostring(p_OwnerGuid)
+	end
+	return nil
 end
 
 function InstanceParser:GetPrimaryInstance(p_PartitionGuid)
@@ -136,21 +149,16 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 		end
 
 		if s_Blueprint == true then
-			local s_Autogen = false
-
-			if string.match(s_PrimaryInstance.name, "nongroupable_autogen") ~= nil then
-				s_Autogen = true
+			local s_Key = tostring(l_Instance.instanceGuid)
+			local s_Owner = self.m_BlueprintInstances[s_Key]
+			local s_Partition = tostring(p_Partition.guid)
+			if s_Owner == nil then
+				self.m_BlueprintInstances[s_Key] = s_Partition
+			elseif type(s_Owner) == 'table' then
+				s_Owner[s_Partition] = true
+			elseif s_Owner ~= s_Partition then
+				self.m_BlueprintInstances[s_Key] = { [s_Owner] = true, [s_Partition] = true }
 			end
-
-			-- If the map uses both the autogen and the original prefab, use the original prefab instead.
-			--if self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] ~= nil then
-			--	if s_Autogen == false then
-			--		m_Logger:Write("Replacing Autogen: " .. s_PrimaryInstance.name .. " - " .. tostring(l_Instance.instanceGuid))
-			--		self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] = tostring(p_Partition.guid)
-			--	end
-			--else
-			self.m_BlueprintInstances[tostring(l_Instance.instanceGuid)] = tostring(p_Partition.guid)
-			--end
 		end
 
 		-- Catch all blueprints

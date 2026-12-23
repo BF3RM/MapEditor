@@ -13,21 +13,27 @@ on:
         description: 'Release Version'
         required: true
 
+# gh release create needs to write the tag and the release.
+permissions:
+  contents: write
+
 jobs:
   build_ui:
     name: Build UI
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
       - name: Install pnpm
-        uses: pnpm/action-setup@v2
+        uses: pnpm/action-setup@v4
         with:
-          version: 7
+          package_json_file: "WebUI/package.json"
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v6
         with:
-          node-version: 18
+          node-version-file: "WebUI/package.json"
+          cache: "pnpm"
+          cache-dependency-path: "WebUI/pnpm-lock.yaml"
       - name: Install dependencies
         working-directory: './WebUI'
         run: pnpm install --frozen-lockfile
@@ -37,7 +43,7 @@ jobs:
           $env:VERSION='${{ github.event.inputs.version }}'
           pnpm build
       - name: Upload WebUI Artifact
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v4
         with:
           name: webui-build
           retention-days: 1
@@ -47,9 +53,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
         with:
           submodules: recursive
+      - name: Check the version input
+        # VUMM reads mod.json's Version as semver; refuse anything else before building
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "version '$VERSION' is not semver (e.g. 0.4.0-rc.1)"; exit 1; }
       - name: Rename Config .release files
         run: |
           mv ./ext/Shared/Config.release.lua ./ext/Shared/Config.lua
@@ -58,14 +70,16 @@ jobs:
 #          mv ./mod.release.json ./mod.json
       - name: Update version in mod.json
         run: |
-          sed -i '/"Version": "0.0.0"/s/"0.0.0"/"${{ github.event.inputs.version }}"/' mod.json
+          sed -i -E 's/"Version": "[^"]*"/"Version": "${{ github.event.inputs.version }}"/' mod.json
       - name: Upload Lua Artifact
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v4
         with:
           name: lua-build
           retention-days: 1
+          # sb/: mod.json declares the Win32/mapeditor/shells superbundle, so it ships with the mod
           path: |
             ext
+            sb
             mod.json
   publish:
     name: Publish Release
@@ -73,36 +87,29 @@ jobs:
     needs: [build_ui, build_lua]
     steps:
       - name: Download WebUI Artifact
-        uses: actions/download-artifact@v2
+        uses: actions/download-artifact@v4
         with:
           name: webui-build
       - name: Download Lua Artifact
-        uses: actions/download-artifact@v2
+        uses: actions/download-artifact@v4
         with:
           name: lua-build
       - name: Create Zip File
         run: |
           zip -r MapEditor.zip .
       - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
+        # actions/create-release and upload-release-asset are archived; gh is on every runner.
+        # The tag is the version input as given (e.g. 0.4.0-rc.1), on the commit this run built.
+        # Anything but env=release is a GitHub prerelease, matching the VUMM tag it goes to.
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.event.inputs.version }}
-          release_name: ${{ github.event.inputs.version }}
-          draft: false
-          prerelease: false
-      - name: Upload Release Asset
-        id: upload-release-asset
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./MapEditor.zip
-          asset_name: MapEditor.zip
-          asset_content_type: application/zip
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.inputs.version }}
+          PRERELEASE: ${{ github.event.inputs.env != 'release' }}
+        run: |
+          flags=()
+          [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
+          gh release create "$VERSION" MapEditor.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "MapEditor $VERSION" --generate-notes "${flags[@]}"
       - name: Delete zip file
         run: rm MapEditor.zip
       - name: Publish to VUMM as tag ${{ github.event.inputs.env }}

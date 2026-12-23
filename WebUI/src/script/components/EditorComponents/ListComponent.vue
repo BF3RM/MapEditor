@@ -23,7 +23,6 @@
 				:size-dependencies="[item.expanded]"
 				:min-item-size="30"
 				@click.native="onClick(item)"
-				@mousedown.native="onMouseDown($event, item)"
 				:key-field="keyField"
 			>
 				<slot :item="item" :data="data"> </slot>
@@ -38,7 +37,6 @@ import EditorComponent from './EditorComponent.vue';
 import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller';
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import Search from '@/script/components/widgets/Search.vue';
-import { Blueprint } from '@/script/types/Blueprint';
 
 @Component({ components: { DynamicScroller, DynamicScrollerItem, Search, EditorComponent } })
 export default class ListComponent extends EditorComponent {
@@ -53,11 +51,6 @@ export default class ListComponent extends EditorComponent {
 	} = {
 		search: ''
 	};
-
-	onMouseDown(e: any, item: Blueprint) {
-		console.log('dragging started');
-		window.editor.threeManager.onDragStart(e, item);
-	}
 
 	onClick(item: any) {
 		if (this.click !== undefined) {
