@@ -32,6 +32,7 @@ import { defineComponent } from '@vue/composition-api';
 import EditorToolbar from '../EditorComponents/EditorToolbar.vue';
 import DockHost from '@/script/components/DockHost.vue';
 import { asList, on } from '@/script/modules/VEXT';
+import { afterLayout } from '@/script/modules/Utils';
 import MapComponent from '@/script/components/WindowComponents/MapComponent.vue';
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
@@ -66,9 +67,8 @@ export default defineComponent({
 		};
 	},
 	methods: {
-		// Gameface runs animation callbacks before layout, so the panel has its new size after two frames.
 		resizeViewport() {
-			requestAnimationFrame(() => requestAnimationFrame(this.fitViews));
+			afterLayout(this.fitViews);
 		},
 		fitViews() {
 			if (this.views.length) {
@@ -94,7 +94,7 @@ export default defineComponent({
 			} else {
 				(this.$refs.dock as DockHost).open('level');
 				// A level tab that was behind a document has no size yet.
-				requestAnimationFrame(() => requestAnimationFrame(this.openViews));
+				afterLayout(this.openViews);
 			}
 		},
 		openImports() {

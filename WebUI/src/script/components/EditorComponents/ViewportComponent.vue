@@ -66,6 +66,7 @@ import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
 import { dialogs } from '@/script/modules/Dialogs';
 import { readLevelView } from '@/script/modules/LevelView';
+import { afterLayout } from '@/script/modules/Utils';
 
 // Session-scoped, NOT durable: Gameface starts each client run with an empty localStorage
 // (verified — the key is gone after a client relaunch, though it does survive a WebUI reload,
@@ -116,11 +117,8 @@ export default class ViewportComponent extends EditorComponent {
 		window.removeEventListener('resize', this.resized);
 	}
 
-	// Gameface runs animation callbacks before layout, so wait two frames.
 	private resized() {
-		requestAnimationFrame(() =>
-			requestAnimationFrame(() => readLevelView(this.$el.querySelector('.panel-body') as HTMLElement))
-		);
+		afterLayout(() => readLevelView(this.$el.querySelector('.panel-body') as HTMLElement));
 	}
 
 	private restore() {

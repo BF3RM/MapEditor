@@ -57,7 +57,7 @@ import Search from '@/script/components/widgets/Search.vue';
 import { clearError, createWeapon, gameplay, loadCatalog, newWeapon, showGameplay } from '@/script/modules/Gameplay';
 import type { GameplayRow } from '@/script/modules/Gameplay';
 import { signals } from '@/script/modules/Signals';
-import { errorText, matcher } from '@/script/modules/Utils';
+import { afterLayout, errorText, matcher } from '@/script/modules/Utils';
 import { enumLabel } from '@/script/modules/WeaponData';
 
 const templates = [
@@ -151,7 +151,7 @@ export default class CreateWeapon extends Vue {
 		this.error = '';
 		clearError(newWeapon);
 		// Gameface ignores focus on an input until a frame has shown its window.
-		requestAnimationFrame(() => requestAnimationFrame(() => (this.$refs.name as HTMLInputElement)?.focus()));
+		afterLayout(() => (this.$refs.name as HTMLInputElement)?.focus());
 		try {
 			const { rows } = await loadCatalog('weapon');
 			this.rows = Object.freeze(rows.filter((row) => row.unlock));

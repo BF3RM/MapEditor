@@ -199,6 +199,7 @@ import type { Asset } from '@/script/modules/AssetPreview';
 import { assetDocument, preferences, savePreferences } from '@/script/modules/AssetDocument';
 import { trackDrag } from '@/script/modules/Drag';
 import { signals } from '@/script/modules/Signals';
+import { afterLayout } from '@/script/modules/Utils';
 import { SignalConnection } from 'typed-signals';
 import AssetDocumentCommand from '@/script/commands/AssetDocumentCommand';
 import AssetPreviewPane from './AssetPreviewPane.vue';
@@ -300,14 +301,11 @@ export default class AssetWorkbench extends Vue {
 		this.narrow = narrow;
 		this.relayout();
 	}
-	// Runs after the layout change has applied. Gameface runs animation callbacks before layout, so wait two frames.
 	relayout() {
-		requestAnimationFrame(() =>
-			requestAnimationFrame(() => {
-				this.graphPane()?.resized();
-				resizePreview();
-			})
-		);
+		afterLayout(() => {
+			this.graphPane()?.resized();
+			resizePreview();
+		});
 	}
 	resizeBrowser(e: MouseEvent) {
 		if (e.button !== 0) return;

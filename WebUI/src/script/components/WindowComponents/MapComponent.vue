@@ -88,7 +88,7 @@ import { asList, inEngine, on } from '@/script/modules/VEXT';
 import { settleGameplayEdits } from '@/script/modules/Gameplay';
 import { settleLevelConnections } from '@/script/modules/LevelConnections';
 import { MapStatus, signals } from '@/script/modules/Signals';
-import { errorText } from '@/script/modules/Utils';
+import { afterLayout, errorText } from '@/script/modules/Utils';
 
 interface GameMode {
 	name: string;
@@ -201,7 +201,7 @@ export default class MapComponent extends Vue {
 		this.setSize(512);
 		this.open(['TeamDeathMatch0']);
 		// Gameface ignores focus on an input until a frame has shown its window.
-		requestAnimationFrame(() => requestAnimationFrame(() => (this.$refs.name as HTMLInputElement)?.focus()));
+		afterLayout(() => (this.$refs.name as HTMLInputElement)?.focus());
 	}
 
 	openSettings() {

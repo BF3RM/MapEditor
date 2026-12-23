@@ -26,6 +26,7 @@
 import { Component, Prop, Watch } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
+import { afterLayout } from '@/script/modules/Utils';
 import Command from '@/script/libs/three/Command';
 @Component({
 	components: {
@@ -92,18 +93,16 @@ export default class HistoryComponent extends EditorComponent {
 	}
 
 	// Gameface: scrollIntoView is unreliable, so set scrollTop on the scrolling container
-	// (EditorComponent's .panel-body) directly, once the page has laid the entries out.
+	// (EditorComponent's .panel-body) directly.
 	private scrollToCurrent() {
-		requestAnimationFrame(() =>
-			requestAnimationFrame(() => {
-				const body = this.$el.querySelector('.panel-body');
-				const current = this.$el.querySelector('.current');
-				if (!body || !current) return;
+		afterLayout(() => {
+			const body = this.$el.querySelector('.panel-body');
+			const current = this.$el.querySelector('.current');
+			if (!body || !current) return;
 
-				const offset = current.getBoundingClientRect().top - body.getBoundingClientRect().top;
-				body.scrollTop += offset - body.clientHeight / 2;
-			})
-		);
+			const offset = current.getBoundingClientRect().top - body.getBoundingClientRect().top;
+			body.scrollTop += offset - body.clientHeight / 2;
+		});
 	}
 
 	goToState(id: number) {

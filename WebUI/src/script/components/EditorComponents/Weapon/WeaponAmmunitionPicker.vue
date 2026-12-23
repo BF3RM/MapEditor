@@ -38,7 +38,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
-import { matcher } from '@/script/modules/Utils';
+import { afterLayout, matcher } from '@/script/modules/Utils';
 
 export interface PickerOption {
 	key: string;
@@ -87,11 +87,10 @@ export default class WeaponAmmunitionPicker extends Vue {
 		this.showList();
 	}
 
-	// The list opens inside a panel that scrolls, where it can end below the edge. Gameface needs two frames until the list
-	// has its size, and it has no scrollIntoView.
+	// The list opens inside a panel that scrolls, where it can end below the edge. Gameface has no scrollIntoView.
 	@Watch('options')
 	showList() {
-		requestAnimationFrame(() => requestAnimationFrame(this.scrollToList));
+		afterLayout(this.scrollToList);
 	}
 
 	scrollToList() {

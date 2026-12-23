@@ -186,6 +186,7 @@ import { IDependencyResult } from '@/script/messages/DependencyMessages';
 import { Log } from '@/script/modules/Logger';
 import { LOGLEVEL } from '@/script/types/Enums';
 import { inEngine, on } from '@/script/modules/VEXT';
+import { afterLayout } from '@/script/modules/Utils';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
 export default defineComponent({
@@ -523,9 +524,7 @@ export default defineComponent({
 			this.reloadAfterName = false;
 			this.showNewSave = true;
 			// Gameface ignores focus on an input until a frame has shown its window.
-			requestAnimationFrame(() =>
-				requestAnimationFrame(() => (this.$refs.projectName as HTMLInputElement)?.focus())
-			);
+			afterLayout(() => (this.$refs.projectName as HTMLInputElement)?.focus());
 		},
 		/** Waits for first and until the server answered this client's edits, so the save includes them. '' when they are stored. */
 		async editsProblem(first?: Promise<void>): Promise<string> {

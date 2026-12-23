@@ -28,6 +28,7 @@
 <script lang="ts">
 import InfiniteTree, { INode, Node } from 'infinite-tree';
 import { Component, Prop, Ref, Vue, Watch } from 'vue-property-decorator';
+import { afterLayout } from '@/script/modules/Utils';
 
 const lcfirst = (str: string) => {
 	str += '';
@@ -291,7 +292,7 @@ export default class InfiniteTreeComponent extends Vue {
 
 	// A panel that comes to the front has its size only after a layout.
 	resized() {
-		requestAnimationFrame(() => requestAnimationFrame(this.measure));
+		afterLayout(this.measure);
 	}
 
 	measure() {
@@ -400,8 +401,8 @@ export default class InfiniteTreeComponent extends Vue {
 
 	public scrollTo(node: Node) {
 		this.openParentNodes(node);
-		// The list has the height of the opened rows only after the page has laid them out.
-		requestAnimationFrame(() => requestAnimationFrame(() => this.scrollToRow(node)));
+		// The list does not have the height of the opened rows yet.
+		afterLayout(() => this.scrollToRow(node));
 	}
 
 	private scrollToRow(node: Node) {

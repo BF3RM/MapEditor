@@ -259,6 +259,7 @@ import type {
 	PinRef
 } from '@/script/modules/Graph';
 import { inputPins, isSchematic, keyName, pinColor } from '@/script/modules/Graph';
+import { afterLayout } from '@/script/modules/Utils';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
 interface Point {
@@ -863,11 +864,9 @@ export default class GraphEditor extends Vue {
 	// Gameface lays out changed nodes after the update, so their pins are measured again once it has.
 	@Watch('nodes')
 	nodesChanged() {
-		requestAnimationFrame(() =>
-			requestAnimationFrame(() => {
-				if (this.$refs.board) this.measure();
-			})
-		);
+		afterLayout(() => {
+			if (this.$refs.board) this.measure();
+		});
 	}
 
 	@Watch('scene')

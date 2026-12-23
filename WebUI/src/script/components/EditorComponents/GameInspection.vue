@@ -113,6 +113,7 @@ import ShaderInspectionPane from './ShaderInspectionPane.vue';
 import AnimationInspectionPane from './AnimationInspectionPane.vue';
 import InspectionDocument from '@/script/modules/InspectionDocument';
 import { animationTitle } from '@/script/modules/InspectionGraph';
+import { afterLayout } from '@/script/modules/Utils';
 import type { GraphAction, GraphView } from '@/script/modules/Graph';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
 import type { GameObject } from '@/script/types/GameObject';
@@ -273,8 +274,7 @@ export default class GameInspection extends Vue {
 	}
 	toggleMaximize() {
 		this.maximized = !this.maximized;
-		// Gameface runs animation callbacks before layout, so wait two frames.
-		requestAnimationFrame(() => requestAnimationFrame(() => this.resized()));
+		afterLayout(() => this.resized());
 	}
 	restore() {
 		if (this.maximized) this.toggleMaximize();

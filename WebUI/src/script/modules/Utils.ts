@@ -55,6 +55,11 @@ export function isPrintable(type: string) {
 	return PRINTABLE_TYPES.has(String(type).toLowerCase());
 }
 
+/** Runs callback when the page has laid out its last changes. Gameface runs animation callbacks before layout. */
+export function afterLayout(callback: () => void) {
+	requestAnimationFrame(() => requestAnimationFrame(() => callback()));
+}
+
 export function errorText(error: unknown) {
 	return String((error as Error).message || error);
 }
