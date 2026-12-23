@@ -13,6 +13,9 @@ local SLOT_HEIGHT = 3000
 local SLOT_SPACING = 2000
 local REFRESH_FRAMES = 30
 local MAX_BLUEPRINT_DEPTH = 8
+local FOV = math.rad(45)
+-- How much larger the view is than a model that is framed from the side.
+local SIDE_MARGIN = 1.15
 -- Intensities of the light. LIGHT shows a texture in its own colors.
 local LIGHT = 30
 local LEVEL_LIGHT = 56
@@ -196,8 +199,18 @@ function DocumentPreview:SetSource(source)
 	DocumentPreview.creatingPreview = false
 	if not ok then print('[MapEditor] Document preview copy failed: ' .. tostring(err)) end
 
-	local low, high
-	for _, entity in ipairs(self.copies) do
+	local low, high = self:Bounds(self.copies)
+	if not low or high:Distance(low) < 0.01 then
+		low, high = origin - Vec3(1, 1, 1), origin + Vec3(1, 1, 1)
+	end
+	self:Frame(low, high)
+	if #self.copies == 0 then return false, 'Could not create the preview models' end
+	return true, ''
+end
+
+-- The world box around some of the copies, and around the box from low to high when it is given.
+function DocumentPreview:Bounds(entities, low, high)
+	for _, entity in ipairs(entities) do
 		local bounds = EntityManager:GetModelBounds(entity)
 		if bounds then
 			low, high = corners(bounds, LinearTransform(), low, high)
@@ -206,12 +219,7 @@ function DocumentPreview:SetSource(source)
 			low, high = corners(spatial.aabb, spatial.aabbTransform, low, high)
 		end
 	end
-	if not low or high:Distance(low) < 0.01 then
-		low, high = origin - Vec3(1, 1, 1), origin + Vec3(1, 1, 1)
-	end
-	self:Frame(low, high)
-	if #self.copies == 0 then return false, 'Could not create the preview models' end
-	return true, ''
+	return low, high
 end
 
 -- Adds a model at a level transform, and keeps the framing. Returns its entity, or nil when it cannot be created.
@@ -255,10 +263,21 @@ function DocumentPreview:CameraView()
 	}
 end
 
--- Orbits the camera around the world box from low to high, at a distance that fits it in the view.
-function DocumentPreview:Frame(low, high)
+-- Orbits the camera around the world box from low to high, at a distance that fits it in the view. With fromSide a long
+-- model fills the view when the camera looks along x.
+function DocumentPreview:Frame(low, high, fromSide)
 	self.center = (low + high) * 0.5
 	self.diameter = high:Distance(low)
+	self.sideSize = fromSide and high - low or nil
+end
+
+-- How far the camera is from the center at zoom 1.
+function DocumentPreview:framedDistance(aspect)
+	if not self.sideSize then return self.diameter * 1.4 / math.min(1, aspect) end
+	local size = self.sideSize
+	local viewHeight = math.max(size.y, size.z / aspect) * SIDE_MARGIN
+	-- The camera stays outside the model when it orbits.
+	return math.max(viewHeight / 2 / math.tan(FOV / 2) + size.x / 2, self.diameter * 0.6)
 end
 
 -- Looks from camera with the vertical fov in radians, in place of the orbit, until SetCamera(nil).
@@ -328,14 +347,14 @@ function DocumentPreview:Update(view)
 	end
 	if self.target and (self.target.width ~= width or self.target.height ~= height) then self:destroyTarget() end
 
-	local framed = self.diameter * 1.4 / math.min(1, width / height)
+	local framed = self:framedDistance(width / height)
 	local camera, fov, distance
 	local orthoHeight = 0
 	if self.camera then
 		camera, fov, distance = self.camera, self.cameraFov, self.camera.trans:Distance(self.center)
 	else
 		camera = DocumentPreview.orbitCamera(math.rad(view.yaw or 0), math.rad(view.pitch or 0))
-		fov = math.rad(45)
+		fov = FOV
 		local viewHeight = 2 * framed * math.tan(fov / 2)
 		distance = framed
 		if view.ortho then

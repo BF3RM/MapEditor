@@ -8,6 +8,8 @@ local DocumentPreview = require 'DocumentPreview'
 local ProjectLevel = require '__shared/ProjectLevel'
 
 local SKIN_MARGIN = 0.2
+-- In metres. No other part of an attachment is as long as a laser beam.
+local BEAM_LENGTH = 1
 -- How many updates a clip waits for the soldier's controller to run one of the layers that play it in game.
 local LAYER_WAIT_UPDATES = 300
 -- How many updates a socket object the server has just made may take to reach this client.
@@ -607,17 +609,16 @@ local function toTransform(value)
 	return LinearTransform(vector(value.left), vector(value.up), vector(value.forward), vector(value.trans))
 end
 
--- The model of a weapon socket object in the preview's view. nil, true when the object is not here yet. The socket
--- bones are at the origin of the pose the weapon is assembled in, so an object's own transform places it.
-local function socketModel(preview, item, zoomed)
-	local object = typed(ResourceManager:FindInstanceByGuid(Guid(item.partition), Guid(item.instance)))
-	if object == nil then return nil, true end
-
+-- The mesh of a weapon socket object in the preview's view, nil without one.
+local function socketMesh(preview, object, zoomed)
 	local mesh = typed(object.asset3p)
 	if preview.meshView == 'first' then mesh = typed(zoomed and object.asset1pzoom or object.asset1p) end
 	-- Lights and laser beams are prefabs.
-	if mesh == nil or not mesh:Is('MeshAsset') then return nil end
+	return mesh ~= nil and mesh:Is('MeshAsset') and mesh or nil
+end
 
+-- The socket bones are at the origin of the pose the weapon is assembled in, so an object's own transform places it.
+local function socketModel(preview, object, mesh)
 	local model = meshModel(mesh)
 	if object:Is('WeaponSkinnedSocketObjectData') then
 		local _, state = weaponMesh(preview.object, preview.meshView)
@@ -672,26 +673,27 @@ local function attach(entry)
 		if entry.missing then return end
 	end
 	for _, item in ipairs(entry.request.attachments or {}) do
-		-- The game shows other models while the soldier aims, such as the reticle.
-		local key = item.key .. (zoomed and ' zoomed' or '')
-		wanted[key] = true
-		local attached = preview.attached[key]
-		if not attached then
-			local model, missing = socketModel(preview, item, zoomed)
-			if missing then
-				entry.missing = true
-			else
+		local object = typed(ResourceManager:FindInstanceByGuid(Guid(item.partition), Guid(item.instance)))
+		local mesh = object and socketMesh(preview, object, zoomed)
+		if object == nil then entry.missing = true end
+		if mesh then
+			-- An edit gives the object another mesh, and the game shows other ones while the soldier aims, such as the reticle.
+			local key = item.instance .. ' ' .. tostring(mesh.instanceGuid)
+			wanted[key] = true
+			local attached = preview.attached[key]
+			if not attached then
+				local model = socketModel(preview, object, mesh)
 				attached = {transform = toTransform(item.transform)}
-				if model and not model.skeleton and preview.body then attached.bone = socketBone(preview.object, item) end
-				if model then attached.entity = preview:AddModel(model, socketTransform(preview, attached)) end
+				if not model.skeleton and preview.body then attached.bone = socketBone(preview.object, item) end
+				attached.entity = preview:AddModel(model, socketTransform(preview, attached))
 				if attached.entity and model.skeleton then
 					EntityManager:AddAnimationPoseTarget(preview.body, attached.entity, model.skeleton)
 				end
 				preview.attached[key] = attached
+			elseif attached.entity then
+				attached.transform = toTransform(item.transform)
+				SpatialEntity(attached.entity).transform = socketTransform(preview, attached)
 			end
-		elseif attached.entity then
-			attached.transform = toTransform(item.transform)
-			SpatialEntity(attached.entity).transform = socketTransform(preview, attached)
 		end
 	end
 
@@ -701,6 +703,43 @@ local function attach(entry)
 			preview.attached[key] = nil
 		end
 	end
+end
+
+-- The box from low to high with the attachments on it. The beam of a laser sight would make everything else small. A
+-- skinned attachment on a soldier moves with the bones that the box is around.
+local function withAttachments(preview, low, high)
+	for _, attached in pairs(preview.attached) do
+		local isSkinned = preview.body and not attached.bone
+		local from, to = preview:Bounds({attached.entity})
+		if from and to:Distance(from) < BEAM_LENGTH and not isSkinned then
+			low, high = preview:Bounds({attached.entity}, low, high)
+		end
+	end
+	return low, high
+end
+
+-- Fits the weapon with its attachments in the view, each time the page asks for it.
+local function frame(entry)
+	local preview = entry.preview
+	if not preview.object:Is('SoldierWeaponData') or preview.frame == entry.request.frame then return end
+	preview.frame = entry.request.frame
+	if preview.body then
+		preview.framed = false
+	else
+		local low, high = withAttachments(preview, preview:Bounds(preview.modelCopies))
+		if low then preview:Frame(low, high, true) end
+	end
+end
+
+-- The mesh bounds are those of the bind pose, which a clip can move the arms and the weapon out of. The margin covers the
+-- skin around the bones. Returns false while the soldier has no pose.
+local function frameSoldier(preview)
+	local bounds = EntityManager:GetAnimationBounds(preview.body)
+	if not bounds then return false end
+
+	local margin = Vec3(SKIN_MARGIN, SKIN_MARGIN, SKIN_MARGIN)
+	preview:Frame(withAttachments(preview, bounds.min - margin, bounds.max + margin))
+	return true
 end
 
 local function updateZoom(entry, delta)
@@ -763,6 +802,7 @@ local function show(id, entry)
 	end
 
 	attach(entry)
+	frame(entry)
 	placeCamera(entry)
 	local viewId, status = entry.preview:Update(entry.request)
 	if status == '' then status = animate(entry) end
@@ -833,6 +873,10 @@ Events:Subscribe('Engine:Update', function(delta)
 		if entry.preview and entry.missing and entry.objectWait > 0 then
 			entry.objectWait = entry.objectWait - 1
 			attach(entry)
+			if not entry.missing then
+				entry.preview.frame = nil
+				show(id, entry)
+			end
 		end
 		if entry.preview and entry.preview.body and entry.preview.motions ~= animationData(entry.preview.gameplay.weapon) then
 			holdWeapon(entry.preview, entry.request)
@@ -852,16 +896,9 @@ Events:Subscribe('Engine:Update', function(delta)
 			placeCamera(entry)
 			entry.preview:Update(entry.request)
 		end
-		if entry.preview and entry.preview.framed == false then
-			-- The mesh bounds are those of the bind pose, which a clip can move the arms and the weapon out of. The
-			-- margin covers the skin around the bones.
-			local bounds = EntityManager:GetAnimationBounds(entry.preview.body)
-			if bounds then
-				local margin = Vec3(SKIN_MARGIN, SKIN_MARGIN, SKIN_MARGIN)
-				entry.preview:Frame(bounds.min - margin, bounds.max + margin)
-				entry.preview.framed = true
-				show(id, entry)
-			end
+		if entry.preview and entry.preview.framed == false and frameSoldier(entry.preview) then
+			entry.preview.framed = true
+			show(id, entry)
 		end
 	end
 
@@ -911,10 +948,10 @@ local function PlacementOf(partition, instance)
 	end
 end
 
--- An edit can change what the previewed attachments do.
+-- An edit can change what the previewed attachments do and look like.
 local function OnEditsApplied()
 	for id, entry in pairs(byId) do
-		if entry.preview and entry.preview.body then show(id, entry) end
+		if entry.preview then show(id, entry) end
 	end
 end
 

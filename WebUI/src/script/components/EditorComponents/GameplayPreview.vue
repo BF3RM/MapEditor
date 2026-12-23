@@ -23,7 +23,7 @@
 			v-model="camera"
 			:view-id="viewId"
 			:message="message"
-			:pan-zoom="frameZoom"
+			:pan-zoom="camera.zoom"
 			@resize="resize"
 		>
 			<PreviewMoveHandle
@@ -74,7 +74,7 @@ const weaponViewLabels: Record<string, string> = {
 	first: 'Model',
 	third: "Other players' model",
 	heldFirst: 'First person',
-	heldAiming: 'Aiming',
+	heldAiming: 'Through the sight',
 	heldThird: 'Third person'
 };
 
@@ -98,6 +98,8 @@ export default class GameplayPreview extends EnginePreview {
 	views: string[] = [];
 	view = '';
 	cameraView: PreviewCameraView | null = null;
+	// Lua fits the weapon and its attachments in the view each time this changes.
+	frames = 0;
 
 	get event() {
 		return 'GameplayPreview';
@@ -116,13 +118,6 @@ export default class GameplayPreview extends EnginePreview {
 		return this.visible && !!this.asset?.row && this.width > 0 && this.height > 0;
 	}
 
-	get frameZoom() {
-		const zoom = this.camera.zoom;
-		// The soldier holding the weapon is as tall as it is wide.
-		if (this.asset.row.kind !== 'weapon' || this.animation || this.held || !this.height) return zoom;
-		return zoom * Math.max(1, Math.min(2.4, this.width / this.height));
-	}
-
 	get request() {
 		const row = this.asset.row;
 		return {
@@ -137,7 +132,7 @@ export default class GameplayPreview extends EnginePreview {
 			width: this.width,
 			height: this.height,
 			...this.camera,
-			zoom: this.frameZoom,
+			frame: this.frames,
 			mode: this.mode
 		};
 	}
@@ -198,6 +193,7 @@ export default class GameplayPreview extends EnginePreview {
 	}
 
 	frame() {
+		this.frames++;
 		this.camera = { ...defaultCamera };
 		if (this.asset.row.kind === 'weapon') {
 			this.camera.yaw = 90;

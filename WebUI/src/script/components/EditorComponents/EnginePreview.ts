@@ -9,9 +9,8 @@ export interface PreviewReply {
 
 export type PreviewTransform = Record<'left' | 'up' | 'forward' | 'trans', { x: number; y: number; z: number }>;
 
-// A weapon socket object to draw on the previewed weapon. The key changes when its models do.
+// A weapon socket object to draw on the previewed weapon.
 export interface PreviewAttachment {
-	key: string;
 	partition: string;
 	instance: string;
 	transform: PreviewTransform;
