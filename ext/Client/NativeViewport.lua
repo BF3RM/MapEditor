@@ -50,6 +50,8 @@ local m_ColorZT = Vec4(0.0, 0.0, 1.0, 0.5)
 -- Rotate: XYZE full ring = matGray (0x787878), E full ring = matYellowTransparent.
 local m_ColorGray = Vec4(0.47, 0.47, 0.47, 1.0)
 local m_ColorYellow = Vec4(1.0, 1.0, 0.0, 0.4)
+-- The handle under the cursor or being dragged.
+local m_ColorActive = Vec4(1.0, 1.0, 0.0, 1.0)
 
 -- All gizmo dimensions below are in the original three.js "gizmo units"; the caller
 -- multiplies by p_G (world units per gizmo unit) = distance * factor * size/4.
@@ -163,8 +165,8 @@ local function DrawPlaceholderMarker(p_Transform, p_Color)
 	DebugRenderer:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 - s_Left * 0.2, p_Color, p_Color)
 end
 
--- Outline square in the plane spanned by p_VA, p_VB (the translate/scale plane
--- handles: Box(0.15,0.15,0.01) -> half-extent 0.075).
+-- Outline square in the plane spanned by p_VA, p_VB (the translate plane handles:
+-- Box(0.15,0.15,0.01) -> half-extent 0.075).
 local function DrawSquare(p_Center, p_VA, p_VB, p_H, p_Color)
 	local a = p_VA * p_H
 	local b = p_VB * p_H
@@ -192,6 +194,7 @@ function NativeViewport:__init()
 	self.m_SelectedGuids = {}        -- [guidString] = true
 	self.m_HighlightedGuid = nil     -- single guid string under the cursor
 	self.m_GizmoMode = 'select'      -- select | translate | rotate | scale
+	self.m_GizmoHover = ''           -- handle to highlight: X, XY, XYZ, E... ('' = none)
 	self.m_WorldSpace = 'local'      -- world | local (matches THREEManager default)
 	self.m_GizmoCenter = nil         -- Vec3 sent from JS (selectionGroup origin), or nil
 	self.m_AxisX = Vec3(1, 0, 0)     -- gizmo basis (world, or object-local in local space)
@@ -275,6 +278,20 @@ function NativeViewport:SetGizmoMode(p_Mode)
 	else
 		self.m_GizmoMode = 'select'
 	end
+end
+
+-- p_Handle: the handle under the cursor or being dragged (WebUI GizmoHandles.ts), '' for none.
+function NativeViewport:SetGizmoHover(p_Handle)
+	self.m_GizmoHover = p_Handle
+end
+
+-- Colour of a handle. Hovering a plane or the centre lights up its axes too, as TransformControls does.
+function NativeViewport:HandleColor(p_Name, p_Color)
+	if p_Name == self.m_GizmoHover or
+		(#p_Name == 1 and p_Name ~= 'E' and self.m_GizmoHover:find(p_Name, 1, true) ~= nil) then
+		return m_ColorActive
+	end
+	return p_Color
 end
 
 function NativeViewport:SetWorldSpace(p_Space)
@@ -612,6 +629,7 @@ function NativeViewport:OnDraw()
 	end
 	if s_Center ~= nil then
 		local s_G = 1.0
+		local s_Eye = nil
 		-- Camera right/up for the camera-facing rotate rings (XYZE gray, E yellow).
 		local s_CamRight = Vec3(1, 0, 0)
 		local s_CamUp = Vec3(0, 1, 0)
@@ -627,6 +645,7 @@ function NativeViewport:OnDraw()
 			local s_Dist = math.sqrt(dx * dx + dy * dy + dz * dz)
 			local s_Factor = s_Dist * math.min(1.9 * math.tan(math.pi * s_Fov / 360.0), 7.0)
 			s_G = s_Factor * 0.8 / 4.0
+			s_Eye = Vec3(-dx / s_Dist, -dy / s_Dist, -dz / s_Dist)
 			s_CamRight = s_CamT.left     -- unit, perpendicular to forward
 			s_CamUp = s_CamT.up          -- unit, perpendicular to forward + left
 		end)
@@ -636,34 +655,44 @@ function NativeViewport:OnDraw()
 		local s_AY = self.m_AxisY
 		local s_AZ = self.m_AxisZ
 		if self.m_GizmoMode == 'translate' then
-			DrawTranslateAxis(s_Center, s_AX, s_AY, s_AZ, s_G, m_ColorX)
-			DrawTranslateAxis(s_Center, s_AY, s_AX, s_AZ, s_G, m_ColorY)
-			DrawTranslateAxis(s_Center, s_AZ, s_AX, s_AY, s_G, m_ColorZ)
-			-- (Corner plane handles omitted: no plane-drag yet -> no dead handles.)
+			DrawTranslateAxis(s_Center, s_AX, s_AY, s_AZ, s_G, self:HandleColor('X', m_ColorX))
+			DrawTranslateAxis(s_Center, s_AY, s_AX, s_AZ, s_G, self:HandleColor('Y', m_ColorY))
+			DrawTranslateAxis(s_Center, s_AZ, s_AX, s_AY, s_G, self:HandleColor('Z', m_ColorZ))
+			-- Plane handles, hidden when seen edge-on. The WebUI does not grab a hidden one either
+			-- (PLANE_HIDE in GizmoHandles.ts).
+			local function DrawPlane(p_Name, p_A, p_B, p_Normal, p_Color)
+				if s_Eye == nil or math.abs(p_Normal:Dot(s_Eye)) >= 0.2 then
+					DrawSquare(s_Center + (p_A + p_B) * (0.15 * s_G), p_A, p_B, 0.075 * s_G,
+						self:HandleColor(p_Name, p_Color))
+				end
+			end
+			DrawPlane('XY', s_AX, s_AY, s_AZ, m_ColorZT)
+			DrawPlane('YZ', s_AY, s_AZ, s_AX, m_ColorXT)
+			DrawPlane('XZ', s_AX, s_AZ, s_AY, m_ColorYT)
 			-- Centre handle -> solid filled sphere.
-			DebugRenderer:DrawSphere(s_Center, 0.1 * s_G, m_ColorWhite, false, false)
+			DebugRenderer:DrawSphere(s_Center, 0.1 * s_G, self:HandleColor('XYZ', m_ColorWhite), false, false)
 		elseif self.m_GizmoMode == 'rotate' then
 			-- Full rings r0.5; each is drawn as a fake "tube" = 3 circles offset along
 			-- its own axis so it reads solid/thick like the Chromium mesh gizmo.
 			local d = 0.007 * s_G
 			for _, o in ipairs({ -d, 0.0, d }) do
-				DrawArc(s_Center + s_AX * o, s_AY, s_AZ, 0.5 * s_G, 2.0 * math.pi, m_ColorX)
-				DrawArc(s_Center + s_AY * o, s_AX, s_AZ, 0.5 * s_G, 2.0 * math.pi, m_ColorY)
-				DrawArc(s_Center + s_AZ * o, s_AX, s_AY, 0.5 * s_G, 2.0 * math.pi, m_ColorZ)
+				DrawArc(s_Center + s_AX * o, s_AY, s_AZ, 0.5 * s_G, 2.0 * math.pi, self:HandleColor('X', m_ColorX))
+				DrawArc(s_Center + s_AY * o, s_AX, s_AZ, 0.5 * s_G, 2.0 * math.pi, self:HandleColor('Y', m_ColorY))
+				DrawArc(s_Center + s_AZ * o, s_AX, s_AY, 0.5 * s_G, 2.0 * math.pi, self:HandleColor('Z', m_ColorZ))
 			end
 			-- Camera-facing gray inner (r0.5) + yellow outer (r0.75) rings, thickened
 			-- with concentric circles.
 			for _, o in ipairs({ -d, 0.0, d }) do
-				DrawArc(s_Center, s_CamRight, s_CamUp, 0.5 * s_G + o, 2.0 * math.pi, m_ColorGray)
-				DrawArc(s_Center, s_CamRight, s_CamUp, 0.75 * s_G + o, 2.0 * math.pi, m_ColorYellow)
+				DrawArc(s_Center, s_CamRight, s_CamUp, 0.5 * s_G + o, 2.0 * math.pi, self:HandleColor('XYZE', m_ColorGray))
+				DrawArc(s_Center, s_CamRight, s_CamUp, 0.75 * s_G + o, 2.0 * math.pi, self:HandleColor('E', m_ColorYellow))
 			end
 		elseif self.m_GizmoMode == 'scale' then
-			DrawScaleAxis(s_Center, s_AX, s_G, m_ColorX)
-			DrawScaleAxis(s_Center, s_AY, s_G, m_ColorY)
-			DrawScaleAxis(s_Center, s_AZ, s_G, m_ColorZ)
+			DrawScaleAxis(s_Center, s_AX, s_G, self:HandleColor('X', m_ColorX))
+			DrawScaleAxis(s_Center, s_AY, s_G, self:HandleColor('Y', m_ColorY))
+			DrawScaleAxis(s_Center, s_AZ, s_G, self:HandleColor('Z', m_ColorZ))
 			-- (Corner plane handles omitted: no plane-drag yet -> no dead handles.)
 			-- Centre handle -> cube.
-			DrawBox(s_Center, 0.06 * s_G, m_ColorWhite)
+			DrawBox(s_Center, 0.06 * s_G, self:HandleColor('XYZ', m_ColorWhite))
 		end
 	end
 end
