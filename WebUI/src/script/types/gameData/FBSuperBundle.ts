@@ -11,14 +11,6 @@ export class FBSuperBundle {
 		this.bundleCount = superBundleData.bundleCount;
 	}
 
-	get bundles() {
-		const scope = this;
-		if (this.name === 'All') {
-			return editor.fbdMan.getBundles();
-		}
-		return editor.fbdMan.getBundles(this.name);
-	}
-
 	get paths() {
 		return getPaths(this.name);
 	}

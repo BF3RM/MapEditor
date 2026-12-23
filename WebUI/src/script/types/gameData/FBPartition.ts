@@ -89,10 +89,6 @@ export class FBPartition {
 		return null;
 	}
 
-	get bundlesReferencedIn() {
-		return editor.fbdMan.getBundlesReferencedIn(this.name);
-	}
-
 	get paths() {
 		return getPaths(this.name);
 	}
