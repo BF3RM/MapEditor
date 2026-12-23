@@ -345,6 +345,26 @@ function curve(a: Point, b: Point, bend = 0) {
 	return [a, { x: a.x + c, y: a.y + bend }, { x: b.x - c, y: b.y + bend }, b];
 }
 
+const BACK_BEND = 40;
+const BACK_GAP = 12;
+
+// A wire that goes back to a node of the same row, in three pieces: around the end of its node, along y, up to its pin.
+function backCurve(a: Point, b: Point, y: number) {
+	const x = (t: number) => a.x + (b.x - a.x) * t;
+	return [
+		a,
+		{ x: a.x + BACK_BEND, y: a.y },
+		{ x: a.x + BACK_BEND, y },
+		{ x: x(0), y },
+		{ x: x(1 / 3), y },
+		{ x: x(2 / 3), y },
+		{ x: x(1), y },
+		{ x: b.x - BACK_BEND, y },
+		{ x: b.x - BACK_BEND, y: b.y },
+		b
+	];
+}
+
 // Range of the line origin + direction * t that is inside the box.
 function clip(origin: Point, direction: Point, box: Box): [number, number] | null {
 	let near = -Infinity;
@@ -430,28 +450,36 @@ function transition(from: Box, to: Box, offset: number) {
 	};
 }
 
+// Each piece begins with the last point of the piece before it.
+function bezierPieces(curve: Point[]) {
+	const pieces: Point[][] = [];
+	for (let i = 0; i + 3 < curve.length; i += 3) pieces.push(curve.slice(i, i + 4));
+	return pieces;
+}
+
 function strokeCurve(context: CanvasRenderingContext2D, curve: Point[], arrow: Point[]) {
-	const [a, b, c, d] = curve;
 	context.beginPath();
-	context.moveTo(a.x, a.y);
-	context.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
+	context.moveTo(curve[0].x, curve[0].y);
+	for (const [, b, c, d] of bezierPieces(curve)) context.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
 	arrow.forEach((p, i) => (i ? context.lineTo(p.x, p.y) : context.moveTo(p.x, p.y)));
 	context.stroke();
 }
 
-function sample(p: Point[], steps = 24) {
-	const points: Point[] = [];
-	for (let i = 0; i <= steps; i++) {
-		const t = i / steps;
-		const u = 1 - t;
-		const a = u * u * u;
-		const b = 3 * u * u * t;
-		const c = 3 * u * t * t;
-		const d = t * t * t;
-		points.push({
-			x: a * p[0].x + b * p[1].x + c * p[2].x + d * p[3].x,
-			y: a * p[0].y + b * p[1].y + c * p[2].y + d * p[3].y
-		});
+function sample(curve: Point[], steps = 24) {
+	const points = [curve[0]];
+	for (const p of bezierPieces(curve)) {
+		for (let i = 1; i <= steps; i++) {
+			const t = i / steps;
+			const u = 1 - t;
+			const a = u * u * u;
+			const b = 3 * u * u * t;
+			const c = 3 * u * t * t;
+			const d = t * t * t;
+			points.push({
+				x: a * p[0].x + b * p[1].x + c * p[2].x + d * p[3].x,
+				y: a * p[0].y + b * p[1].y + c * p[2].y + d * p[3].y
+			});
+		}
 	}
 	return points;
 }
@@ -604,6 +632,24 @@ export default class GraphEditor extends Vue {
 		return { x: p.x, y: p.y, w: layout?.w || 142, h: layout?.h || 60 };
 	}
 
+	// Where a wire that goes back runs: below its nodes and the nodes between them, which would cover it. Null when a
+	// plain curve is in view, as the nodes are not beside each other.
+	backLane(edge: GraphEdge) {
+		const from = this.box(edge.from);
+		const to = this.box(edge.to);
+		const bottom = (box: Box) => box.y + box.h;
+		if (to.x > from.x || to.y > bottom(from) || from.y > bottom(to)) return null;
+
+		const below = this.nodes
+			.map((node) => this.box(node.id))
+			.filter((box) => box.x < from.x + from.w && box.x + box.w > to.x)
+			.sort((a, b) => a.y - b.y);
+		return below.reduce(
+			(y, box) => (box.y < y && bottom(box) + BACK_GAP > y ? bottom(box) + BACK_GAP : y),
+			Math.max(bottom(from), bottom(to)) + BACK_GAP
+		);
+	}
+
 	// Rank of each wire among the ordered wires that leave the same output pin, when there is more than one.
 	get ranks() {
 		const groups: Record<string, GraphEdge[]> = {};
@@ -659,7 +705,8 @@ export default class GraphEditor extends Vue {
 
 			const a = this.pinPoint({ node: edge.from, pin: edge.output, direction: 'out' });
 			const b = this.pinPoint({ node: edge.to, pin: edge.input, direction: 'in' });
-			const p = curve(a, b, repeat * 24);
+			const lane = this.backLane(edge);
+			const p = lane === null ? curve(a, b, repeat * 24) : backCurve(a, b, lane + repeat * BACK_GAP);
 			const points = sample(p);
 			const middle = points[points.length >> 1];
 			wires.push({
