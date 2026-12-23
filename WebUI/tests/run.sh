@@ -23,7 +23,8 @@ node "$HERE/ancestry.test.mjs" "$OUT/Ancestry.js"
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" \
 	"$WEBUI/src/script/modules/StructuralOverrides.ts" \
 	"$WEBUI/src/script/modules/GizmoHandles.ts" \
-	"$WEBUI/src/script/modules/FocalPoint.ts"
+	"$WEBUI/src/script/modules/FocalPoint.ts" \
+	"$WEBUI/src/script/modules/WebUpdates.ts"
 
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/MiniBrush.ts"
 node "$HERE/mini_brush.test.mjs" "$OUT/MiniBrush.js"
@@ -31,6 +32,7 @@ FAIL=0
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
 node "$HERE/gizmo_handles.test.mjs" "$OUT/GizmoHandles.js" || FAIL=1
 node "$HERE/focal_point.test.mjs" "$OUT/FocalPoint.js" || FAIL=1
+node "$HERE/web_updates.test.mjs" "$OUT/WebUpdates.js" || FAIL=1
 node "$HERE/gameface_css.test.mjs" "$WEBUI/src" || FAIL=1
 
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/ListWindow.ts"
