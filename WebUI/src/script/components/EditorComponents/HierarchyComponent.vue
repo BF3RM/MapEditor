@@ -175,7 +175,7 @@ export default class HierarchyComponent extends EditorComponent {
 
 		for (const [rootId, children] of roots) {
 			if (children.length > 0) {
-				this.tree.addChildNodes(children, undefined, this.tree.getNodeById(rootId));
+				this.infiniteTreeComponent.addChildNodes(children, this.tree.getNodeById(rootId));
 			}
 		}
 
@@ -557,13 +557,14 @@ export default class HierarchyComponent extends EditorComponent {
 		if (field !== 'enabled' && field !== 'raycastEnabled' && field !== 'realm' && field !== 'name') {
 			return;
 		}
-		const node: INode = this.tree.getNodeById(gameObject.guid.toString());
+		const node = this.tree.getNodeById(gameObject.guid.toString());
 		if (!node || !node.content || !node.content[0]) {
 			return;
 		}
 		if (field === 'name') {
 			node.name = gameObject.getCleanName();
-			this.forceTreeRerender();
+			this.infiniteTreeComponent.addChildNodes([], node.parent);
+			if (node.state.selected) this.infiniteTreeComponent.scrollTo(node);
 			return;
 		}
 		// Gameface port: the tree nodes are marked non-reactive (_isVue) for perf, so a

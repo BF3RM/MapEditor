@@ -72,6 +72,26 @@ function markNodesRaw(tree: any) {
 		}
 	}
 }
+
+/** Folders stand first, and the rest by name with its numbers in order: zone 2 before zone 10. */
+function sortKey({ type, name }: INode) {
+	const inOrder = name.toLowerCase().replace(/\d+/g, (digits) => digits.padStart(12, '0'));
+	return (type === 'folder' ? '0' : '1') + inOrder;
+}
+
+function sortRows(rows: INode[]) {
+	const keys = new Map(rows.map((row) => [row, sortKey(row)]));
+
+	return rows.sort((a, b) => {
+		const [keyA, keyB] = [keys.get(a)!, keys.get(b)!];
+		return keyA < keyB ? -1 : Number(keyA > keyB);
+	});
+}
+
+function sortTree(rows: INode[]) {
+	sortRows(rows).forEach((row) => sortTree(row.children!));
+}
+
 @Component
 export default class InfiniteTreeComponent extends Vue {
 	@Ref('scroller')
@@ -380,8 +400,11 @@ export default class InfiniteTreeComponent extends Vue {
 		}
 	}
 
+	/** Adds the children with all rows below them, and sorts the rows of parent. */
 	public addChildNodes(children: INode[], parent: Node) {
-		this.tree.addChildNodes(children, undefined, parent);
+		sortTree(children);
+		// The tree can add rows in one place only, so the rows of parent all go in again.
+		this.tree.addChildNodes(sortRows([...parent.children.splice(0), ...children]), undefined, parent);
 		// New rows have no mark of the search yet.
 		if (this.search) this.showFound();
 	}
