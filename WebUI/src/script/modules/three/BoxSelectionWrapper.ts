@@ -110,7 +110,7 @@ export default class BoxSelectionWrapper {
 		// @ts-ignore
 		const ids = this.selectionBox.instances[instanceManager.instancedMesh.uuid];
 		ids.forEach((entityIndex: number) => {
-			const entity = editor.spatialGameEntities.get(instanceManager.getEntityId(entityIndex));
+			const entity = instanceManager.getEntity(entityIndex);
 			if (entity) {
 				const guid = (entity.parent as GameObject).guid;
 				if (guid) {
