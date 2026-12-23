@@ -53,6 +53,37 @@ export const HOTKEYS: Hotkey[] = [
 		'Focus the camera on the selected object.'
 	),
 	new Hotkey(
+		KEYCODE.NUMPAD_1,
+		false,
+		false,
+		() => {
+			editor.threeManager.focusFrom(0, 0);
+		},
+		HOTKEY_TYPE.Down,
+		'Look at the selected object from the front.'
+	),
+	new Hotkey(
+		KEYCODE.NUMPAD_3,
+		false,
+		false,
+		() => {
+			editor.threeManager.focusFrom(0, 90);
+		},
+		HOTKEY_TYPE.Down,
+		'Look at the selected object from the right.'
+	),
+	// Straight down has no heading of its own, so the view stops just before it.
+	new Hotkey(
+		KEYCODE.NUMPAD_7,
+		false,
+		false,
+		() => {
+			editor.threeManager.focusFrom(-89.9, 0);
+		},
+		HOTKEY_TYPE.Down,
+		'Look at the selected object from above.'
+	),
+	new Hotkey(
 		KEYCODE.KEY_P,
 		false,
 		false,

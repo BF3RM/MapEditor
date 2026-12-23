@@ -755,7 +755,7 @@ export class THREEManager {
 		const newPos = center.clone().addScaledVector(direction, -distance);
 
 		scope.camera.position.copy(newPos);
-		this.aimAt(center);
+		scope.camera.updateMatrixWorld();
 
 		// Glide the real freecam to the target over `duration` seconds. The interpolation
 		// runs in LUA (per game frame): doing it in JS piled up controlUpdate events that
@@ -775,6 +775,15 @@ export class THREEManager {
 		}
 
 		scope.setPendingRender();
+	}
+
+	/** Frames the selection with a fixed view. The angles are in degrees, and 0, 0 looks along -Z. */
+	public focusFrom(pitch: number, yaw: number) {
+		if (editor.selectionGroup.selectedGameObjects.length === 0) return;
+
+		const { degToRad } = THREE.MathUtils;
+		this.camera.quaternion.setFromEuler(new THREE.Euler(degToRad(pitch), degToRad(yaw), 0, 'YXZ'));
+		this.focus();
 	}
 
 	// Center of the current selection (average of the selected objects' world positions).

@@ -166,6 +166,7 @@ Use Unreal-style controls throughout MapEditor. The focused tab receives shortcu
 | Level selection | T | Enter Terrain. |
 | Terrain sculpt | 1 / 2 / 3 / 4 | Raise / lower / flatten / smooth. See [Terrain editing](../terrain-editing.md#using-it). |
 | Viewport or graph | F | Frame the selection in that view. |
+| Level selection | Numpad 1 / 3 / 7 | Frame the selection from the front / the right / above. |
 | Graph | Tab / Home / Ctrl+F | Open the action menu / frame all / search. See [graph controls](materials.md#interaction-contract). |
 | Animation timeline | Space / Left / Right | Play or pause / step back / step forward one frame. |
 | Individual Play | Shift+F1 | Release the game cursor to the editor overlay. Click the game view to resume control. |
