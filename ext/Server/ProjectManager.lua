@@ -744,6 +744,11 @@ function ProjectManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
 	self.m_MapChanges = {}
 end
 
+---Whether the level does not have all objects of the current project yet.
+function ProjectManager:IsLoading()
+	return self.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or ServerTransactionManager.m_LoadingInProgress
+end
+
 ---The server also loads the level by itself, for example for a new round. The saved project then loads again with it.
 function ProjectManager:OnLevelDestroy()
 	local s_Header = self.m_CurrentProjectHeader
@@ -900,11 +905,6 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 		return true
 	end
 
-	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
-	self:SetCurrentProjectHeader(s_Project.header)
-	-- Before the reload: clients need the list before their level's bundles are requested.
-	ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(p_ProjectId))
-
 	local s_MapName = s_Project.header.mapName
 	local s_GameModeName = s_Project.header.gameModeName
 
@@ -915,6 +915,11 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 		m_Logger:Error("Failed to load project, one or more fields of the project header are not set: " .. s_MapName .. " | " .. s_GameModeName)
 		return false
 	end
+
+	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
+	self:SetCurrentProjectHeader(s_Project.header)
+	-- Before the reload: clients need the list before their level's bundles are requested.
+	ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(p_ProjectId))
 
 	self:UpdateClientProjectHeader(nil)
 
@@ -1144,8 +1149,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 		return false, BuildTest.RUNNING_ERROR
 	end
 
-	-- The current project is the next one already, but the level still has the objects of the last one.
-	if StagedBundles:IsSending() then
+	if self:IsLoading() then
 		return false, 'Wait for the project to finish loading.'
 	end
 

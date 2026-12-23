@@ -142,7 +142,7 @@ function BuildTest:Refusal()
 	if s_Header == nil or s_Header.id ~= s_Build.projectId or s_Header.timeStamp ~= s_Build.timeStamp then
 		return 'The loaded project is not the saved revision that was built. Save and build again.', true
 	end
-	if ProjectManager.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or ServerTransactionManager.m_LoadingInProgress then
+	if ProjectManager:IsLoading() then
 		return 'Wait for the project to finish loading.'
 	end
 	if Lower(ProjectManager.m_MapName) ~= Lower(s_Build.map) or Lower(ProjectManager.m_GameMode) ~= Lower(s_Build.mode) then
