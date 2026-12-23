@@ -424,7 +424,7 @@ function DevHarness:RegisterCommands()
 	-- Editor-authored assets (AssetManager / AssetFactory):
 	--   mapeditor.asset list | get <name> | create <name> [json members] [json connections]
 	--   | edit <name> <json ops> | variant <name> <base> | delete <name> | place <name> <json transform> [guid]
-	--   | instances <name> | fromselection <name> <json guids> [keep] | built <name>
+	--   | instances <name> | fromselection <name> <json guids> | built <name>
 	self:Register("mapeditor.asset", function(p_Self, p_Args)
 		local s_Verb = p_Args[1]
 
@@ -483,8 +483,8 @@ function DevHarness:RegisterCommands()
 
 			return Reply(s_Out)
 		elseif s_Verb == "fromselection" then
-			local s_Ok, s_Result = AssetManager:CreateFromSelection(p_Args[2], Decode(p_Args[3], {}), p_Args[4] ~= "keep", "harness")
-			return s_Ok and Reply({ name = p_Args[2], instance = s_Result }) or Fail(s_Result)
+			local s_Ok, s_Result = AssetManager:CreateFromSelection(p_Args[2], Decode(p_Args[3], {}))
+			return s_Ok and Reply({ name = p_Args[2] }) or Fail(s_Result)
 		elseif s_Verb == "reparent" then
 			local s_Ok, s_Result = AssetManager:Reparent(Decode(p_Args[2], {}), p_Args[3], "harness")
 			return s_Ok and Reply({ name = s_Result.name, version = s_Result.version, guid = s_Result.guid }) or Fail(s_Result)

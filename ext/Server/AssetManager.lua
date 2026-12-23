@@ -791,10 +791,9 @@ end
 
 ---Group placed objects under a NEW root: an asset whose members are references to each object's
 ---blueprint (an asset instance becomes a nested asset), at its transform relative to the first object
----(the pivot). With p_Replace the originals are deleted and one instance of the new asset is placed at
----the pivot -- the hierarchy exists in the live level and in the saved/baked data as the asset itself.
----@return boolean ok, string instance guid | error
-function AssetManager:CreateFromSelection(p_Name, p_Guids, p_Replace, p_Sender)
+---(the pivot). The objects stay.
+---@return boolean ok, table recipe | string error
+function AssetManager:CreateFromSelection(p_Name, p_Guids)
 	local s_Objects = {}
 
 	for _, l_Guid in ipairs(p_Guids or {}) do
@@ -847,29 +846,7 @@ function AssetManager:CreateFromSelection(p_Name, p_Guids, p_Replace, p_Sender)
 		}
 	end
 
-	local s_Ok, s_Result = self:Create(p_Name, s_Members)
-
-	if not s_Ok then
-		return false, s_Result
-	end
-
-	if not p_Replace then
-		return true, nil
-	end
-
-	local s_Deletes = {}
-
-	for _, l_GO in ipairs(s_Objects) do
-		s_Deletes[#s_Deletes + 1] = {
-			type = CommandActionType.DeleteGameObjectCommand,
-			sender = p_Sender or 'asset',
-			gameObjectTransferData = { guid = tostring(l_GO.guid) },
-		}
-	end
-
-	ServerTransactionManager:QueueCommands(s_Deletes)
-
-	return self:Place(p_Name, LinearTransform(s_Pivot):Clone(), p_Sender)
+	return self:Create(p_Name, s_Members)
 end
 
 ---The asset instance (root) an object is, or nil.
@@ -1326,7 +1303,7 @@ function AssetManager:OnNetCreateFromSelection(p_Player, p_Json)
 
 	local s_Args = json.decode(p_Json or '{}') or {}
 	-- The editor of the player replaces the objects itself, so that its History has the step.
-	local s_Ok, s_Error = self:CreateFromSelection(s_Args.name, s_Args.guids, false)
+	local s_Ok, s_Error = self:CreateFromSelection(s_Args.name, s_Args.guids)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Args.name } or s_Error)
 end
 
