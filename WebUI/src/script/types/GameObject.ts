@@ -230,6 +230,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 				});
 			const deletedParts = [this, ...descendants].flatMap((part) => part.deletedParts);
 			data.parts = [...changedParts, ...deletedParts];
+			data.isEnabled = this.enabled;
 		}
 
 		return data;

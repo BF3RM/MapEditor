@@ -165,23 +165,6 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 				}
 
 				table.insert(s_Commands, s_Command)
-
-				-- The spawn takes its blueprint's name and comes up enabled, as on a project load.
-				local s_BlueprintName = l_GameObjectTransferData.blueprintCtrRef and l_GameObjectTransferData.blueprintCtrRef.name
-
-				if l_GameObjectTransferData.name ~= nil and l_GameObjectTransferData.name ~= s_BlueprintName then
-					table.insert(s_Commands, {
-						type = CommandActionType.SetObjectNameCommand,
-						gameObjectTransferData = { guid = l_Guid, name = l_GameObjectTransferData.name }
-					})
-				end
-
-				if l_GameObjectTransferData.isEnabled == false then
-					table.insert(s_Commands, {
-						type = CommandActionType.DisableGameObjectCommand,
-						gameObjectTransferData = { guid = l_Guid }
-					})
-				end
 			else
 				m_Logger:Error("Object desynced: " .. tostring(l_Guid))
 			end

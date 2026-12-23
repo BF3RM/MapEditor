@@ -1378,6 +1378,28 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 					gameObjectTransferData = { guid = s_Guid, edits = s_Edits }
 				})
 			end
+
+			if not l_GameObjectSaveData.isDeleted then
+				local s_BlueprintName = l_GameObjectSaveData.blueprintCtrRef and l_GameObjectSaveData.blueprintCtrRef.name
+
+				if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BlueprintName then
+					table.insert(s_SaveFileCommands, {
+						guid = s_Guid,
+						sender = "LoadingSaveFile",
+						type = CommandActionType.SetObjectNameCommand,
+						gameObjectTransferData = { guid = s_Guid, name = l_GameObjectSaveData.name }
+					})
+				end
+
+				if l_GameObjectSaveData.isEnabled == false then
+					table.insert(s_SaveFileCommands, {
+						guid = s_Guid,
+						sender = "LoadingSaveFile",
+						type = CommandActionType.DisableGameObjectCommand,
+						gameObjectTransferData = { guid = s_Guid }
+					})
+				end
+			end
 		elseif l_GameObjectSaveData.origin == GameObjectOriginType.CustomChild then
 			-- TODO Fool: Handle custom objects' children, they should be handled after the parent is spawned
 		else
@@ -1406,35 +1428,6 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 		end
 
 		::continue::
-	end
-
-	-- State the spawn itself does not restore, as the same commands the editor sends for it. Neither the
-	-- spawn command above (the GameObject takes its blueprint's name; it was never disabled) nor load-screen
-	-- injection carries the name or the enabled flag: a renamed object came back with its blueprint's name
-	-- and a disabled one came back enabled (vu-devenv mapeditor_check, "reload project matches (server)").
-	for _, l_GameObjectSaveData in ipairs(p_ProjectSaveData) do
-		if l_GameObjectSaveData.isDeleted ~= true and l_GameObjectSaveData.origin ~= GameObjectOriginType.CustomChild then
-			local s_Guid = l_GameObjectSaveData.guid:upper()
-			local s_BpName = l_GameObjectSaveData.blueprintCtrRef and l_GameObjectSaveData.blueprintCtrRef.name
-
-			if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName then
-				table.insert(s_SaveFileCommands, {
-					guid = s_Guid,
-					sender = "LoadingSaveFile",
-					type = CommandActionType.SetObjectNameCommand,
-					gameObjectTransferData = { guid = s_Guid, name = l_GameObjectSaveData.name }
-				})
-			end
-
-			if l_GameObjectSaveData.isEnabled == false then
-				table.insert(s_SaveFileCommands, {
-					guid = s_Guid,
-					sender = "LoadingSaveFile",
-					type = CommandActionType.DisableGameObjectCommand,
-					gameObjectTransferData = { guid = s_Guid }
-				})
-			end
-		end
 	end
 
 	ServerTransactionManager:QueueCommands(s_SaveFileCommands)

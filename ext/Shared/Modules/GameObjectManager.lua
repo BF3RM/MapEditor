@@ -629,9 +629,49 @@ function GameObjectManager:SpawnInPlace(p_SenderName, p_TransferData)
 		self:DeleteGameObject(s_Guid)
 	end
 
-	return self:InvokeBlueprintSpawn(s_Guid, p_SenderName, p_TransferData.blueprintCtrRef.partitionGuid,
+	local s_IsSpawned = self:InvokeBlueprintSpawn(s_Guid, p_SenderName, p_TransferData.blueprintCtrRef.partitionGuid,
 		p_TransferData.blueprintCtrRef.instanceGuid, p_TransferData.parentData, p_TransferData.transform,
 		p_TransferData.variation, false, p_TransferData.overrides, p_TransferData.timeStamp, p_TransferData.prefab)
+
+	if s_IsSpawned then
+		self:RestoreNameAndState(p_TransferData)
+	end
+
+	return s_IsSpawned
+end
+
+---A spawned object has the name of its blueprint and is enabled. This gives it the name and the state that it had.
+---@param p_TransferData table
+function GameObjectManager:RestoreNameAndState(p_TransferData)
+	local s_GameObject = self:GetGameObject(tostring(p_TransferData.guid):upper())
+
+	-- A spawn that failed leaves no object.
+	if s_GameObject == nil then
+		return
+	end
+
+	local s_Results = {}
+
+	local function AddResult(p_Type)
+		table.insert(s_Results, {
+			type = p_Type,
+			gameObjectTransferData = { guid = s_GameObject.guid, origin = s_GameObject.origin, name = s_GameObject.name },
+		})
+	end
+
+	if p_TransferData.name ~= nil and p_TransferData.name ~= s_GameObject.name then
+		s_GameObject:SetField('name', p_TransferData.name)
+		AddResult(CARType.SetObjectName)
+	end
+
+	if p_TransferData.isEnabled == false then
+		s_GameObject:Disable()
+		AddResult(CARType.DisabledGameObject)
+	end
+
+	if #s_Results > 0 and SharedUtils:IsClientModule() then
+		ClientTransactionManager:AddResponse(s_Results)
+	end
 end
 
 -- The prefab's own part, which the author deleted. It stays in the list of its prefab.
@@ -687,21 +727,17 @@ end
 ---@param p_Parts table[]|nil
 function GameObjectManager:SpawnChangedParts(p_SenderName, p_Parts)
 	for _, l_Part in ipairs(p_Parts or {}) do
-		local s_ResultType = nil
-
 		if l_Part.isDeleted then
 			self:DeleteGameObject(l_Part.guid)
-			s_ResultType = CARType.DeletedGameObject
-		elseif self:SpawnInPlace(p_SenderName, l_Part) and l_Part.isEnabled == false then
-			self:DisableGameObject(l_Part.guid)
-			s_ResultType = CARType.DisabledGameObject
-		end
 
-		if s_ResultType ~= nil and SharedUtils:IsClientModule() then
-			ClientTransactionManager:AddResponse({ {
-				type = s_ResultType,
-				gameObjectTransferData = { guid = l_Part.guid, origin = l_Part.origin, isDeleted = l_Part.isDeleted },
-			} })
+			if SharedUtils:IsClientModule() then
+				ClientTransactionManager:AddResponse({ {
+					type = CARType.DeletedGameObject,
+					gameObjectTransferData = { guid = l_Part.guid, origin = l_Part.origin, isDeleted = true },
+				} })
+			end
+		else
+			self:SpawnInPlace(p_SenderName, l_Part)
 		end
 	end
 end
@@ -1770,6 +1806,7 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 	self:DeleteGameObject(p_Guid, true)
 
 	self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
+	self:RestoreNameAndState(s_TransferData)
 	self:SpawnChangedParts("server", s_Parts)
 
 	return true
