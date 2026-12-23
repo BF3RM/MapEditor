@@ -51,7 +51,8 @@
 				<span>Hex</span>
 				<input
 					type="text"
-					:value="hex"
+					:class="{ wrong: wrong && wrong.name === 'Hex' }"
+					:value="wrong && wrong.name === 'Hex' ? wrong.text : hex"
 					title="sRGB hex. Alpha stays unchanged."
 					@change="setHex"
 					@keydown.enter="$event.target.blur()"
@@ -67,12 +68,14 @@
 					<span>{{ channel.name }}</span>
 					<input
 						type="text"
-						:value="channel.text"
+						:class="{ wrong: wrong && wrong.name === channel.name }"
+						:value="wrong && wrong.name === channel.name ? wrong.text : channel.text"
 						@change="setChannel(i, $event)"
 						@keydown.enter="$event.target.blur()"
 					/>
 				</div>
 			</div>
+			<div v-if="wrong" class="color-picker-problem">{{ wrong.problem }}</div>
 			<div class="color-picker-actions">
 				<div class="color-picker-cancel" @click="cancel">Cancel</div>
 				<div class="color-picker-apply" @click="apply">Apply</div>
@@ -88,8 +91,8 @@ import { desktopBounds } from '@/script/modules/DesktopWindows';
 const CHANNEL_NAMES = ['R', 'G', 'B', 'A'];
 
 const POPOVER_WIDTH = 224;
-// The most that it needs, with a title and an alpha channel.
-const POPOVER_HEIGHT = 310;
+// The most that it needs, with a title, an alpha channel and a problem.
+const POPOVER_HEIGHT = 350;
 
 // Six two-stop gradients instead of one multi-stop gradient, which Gameface may not draw.
 const HUE_STOPS = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff0000'];
@@ -187,6 +190,8 @@ export default defineComponent({
 			// picking a hue on HDR data keeps its intensity.
 			scale: 1,
 			dragging: '',
+			// The field with a text that is no color or number. It keeps the text until a color is set.
+			wrong: null as { name: string; text: string; problem: string } | null,
 			popoverStyle: {} as Record<string, string>,
 			hueSegments: HUE_SEGMENTS
 		};
@@ -236,6 +241,7 @@ export default defineComponent({
 			this.current = this.value.slice();
 			this.hue = 0;
 			this.saturation = 0;
+			this.wrong = null;
 			this.syncHsv();
 
 			this.place(this.$el.querySelector('.color-picker-swatch')!.getBoundingClientRect());
@@ -285,6 +291,10 @@ export default defineComponent({
 			this.close();
 		},
 		apply() {
+			if (this.wrong) {
+				return;
+			}
+
 			const changed = this.current.some((c, i) => c !== this.original[i]);
 			this.close();
 
@@ -362,7 +372,11 @@ export default defineComponent({
 		},
 		applyHsv() {
 			const rgb = hsvToRgb(this.hue, this.saturation, this.brightness).map((c) => toLinear(c) * this.scale);
-			this.current = rgb.concat(this.current.slice(3));
+			this.setCurrent(rgb.concat(this.current.slice(3)));
+		},
+		setCurrent(color: number[]) {
+			this.current = color;
+			this.wrong = null;
 		},
 		// Hue and saturation stay where they were when the color has none, as on gray or black.
 		syncHsv() {
@@ -380,34 +394,37 @@ export default defineComponent({
 			this.brightness = hsv.v;
 		},
 		setChannel(index: number, event: Event) {
-			const input = event.target as HTMLInputElement;
-			const text = input.value.trim();
+			const text = (event.target as HTMLInputElement).value.trim();
 			const channel = Number(text);
 
 			if (text === '' || !Number.isFinite(channel)) {
-				input.value = formatChannel(this.current[index]);
+				this.wrong = { name: CHANNEL_NAMES[index], text, problem: '"' + text + '" is not a number.' };
 				return;
 			}
 
 			const next = this.current.slice();
 			next[index] = channel;
-			this.current = next;
+			this.setCurrent(next);
 
 			if (index < 3) {
 				this.syncHsv();
 			}
 		},
 		setHex(event: Event) {
-			const input = event.target as HTMLInputElement;
-			const text = input.value.trim().replace(/^#/, '');
+			const text = (event.target as HTMLInputElement).value.trim();
+			const digits = text.replace(/^#/, '');
 
-			if (!/^[0-9a-f]{6}$/i.test(text)) {
-				input.value = this.hex;
+			if (!/^[0-9a-f]{6}$/i.test(digits)) {
+				this.wrong = {
+					name: 'Hex',
+					text,
+					problem: '"' + text + '" is not a color. Type 6 hex digits, such as 2F9E44.'
+				};
 				return;
 			}
 
-			const rgb = [0, 2, 4].map((i) => toLinear(parseInt(text.substr(i, 2), 16) / 255));
-			this.current = rgb.concat(this.current.slice(3));
+			const rgb = [0, 2, 4].map((i) => toLinear(parseInt(digits.substr(i, 2), 16) / 255));
+			this.setCurrent(rgb.concat(this.current.slice(3)));
 			this.syncHsv();
 		}
 	},
@@ -598,6 +615,17 @@ export default defineComponent({
 	input:focus {
 		border-color: #65b5ed;
 	}
+
+	input.wrong {
+		border-color: #ecd9b4;
+	}
+}
+
+.color-picker-problem {
+	margin-top: 6px;
+	color: #ecd9b4;
+	line-height: 14px;
+	word-break: break-word;
 }
 
 .color-picker-hex {
