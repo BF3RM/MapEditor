@@ -3,6 +3,19 @@ import { CtrRef } from '@/script/types/CtrRef';
 import { LogError } from '@/script/modules/Logger';
 import { IBlueprint } from '@/script/interfaces/IBlueprint';
 
+import type { GameplayKind } from '@/script/modules/Gameplay';
+
+export function gameplayKind(typeName: string): GameplayKind | undefined {
+	switch (typeName) {
+		case 'SoldierWeaponBlueprint':
+			return 'weapon';
+		case 'ProjectileBlueprint':
+			return 'ammo';
+		case 'VehicleBlueprint':
+			return 'vehicle';
+	}
+}
+
 export class Blueprint implements IBlueprint {
 	public instanceGuid: Guid;
 	public name: string;
@@ -16,7 +29,7 @@ export class Blueprint implements IBlueprint {
 		this.instanceGuid = instanceGuid;
 		this.typeName = typeName;
 		this.name = name;
-		this.variations = variations;
+		this.variations = Object.values(variations || {});
 	}
 
 	public getDefaultVariation() {
@@ -54,7 +67,7 @@ export class Blueprint implements IBlueprint {
 			this.instanceGuid = object.instanceGuid;
 			this.typeName = object.typeName;
 			this.name = object.name;
-			this.variations = object.variations;
+			this.variations = Object.values(object.variations || {});
 			return this;
 		}
 	}

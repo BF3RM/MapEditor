@@ -13,6 +13,9 @@ export class BlueprintManager {
 		const partitionGuid = Guid.parse(blueprint.partitionGuid as string);
 		const bp = new Blueprint(partitionGuid, instanceGuid, blueprint.typeName, blueprint.name, blueprint.variations);
 		this.blueprints.setValue(guid, bp);
+
+		// The shipped partition list misses some blueprints.
+		window.editor.fbdMan.registerPartition(blueprint.name, partitionGuid);
 	}
 
 	public RegisterBlueprints(blueprintsRaw: string) {
@@ -34,7 +37,7 @@ export class BlueprintManager {
 		signals.blueprintsRegistered.emit(this.GetBlueprintsSorted());
 	}
 
-	private GetBlueprintsSorted(): Blueprint[] {
+	public GetBlueprintsSorted(): Blueprint[] {
 		return this.blueprints.values().sort((a, b) => {
 			if (a.name < b.name) {
 				return -1;

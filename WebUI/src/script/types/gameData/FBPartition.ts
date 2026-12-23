@@ -8,59 +8,11 @@ import { GameObject } from '@/script/types/GameObject';
 import Vue from 'vue';
 const axios = require('axios').default;
 
-// --- Live in-game partition transport (server serializer over NetEvents) ---
-// In-game there is no webx: the EBX partition JSON is produced live by the server
-// (ext/Server/PartitionSerializer.lua). The client bridge (ext/Client/PartitionInspector.lua)
-// forwards MapEditor:RequestPartitionData to the server, which streams the serialized
-// partition back and calls these globals. window.vext.SendEvent handles the emulator/in-game
-// split, but this path only runs in-game (see getData's !editor.debug branch).
-interface IPendingPartition {
-	resolve: (json: EBX.JSON.Partition) => void;
-	reject: (e: any) => void;
-}
-const g: any = window as any;
-if (!g.__ebxPending) {
-	g.__ebxPending = {};
-	g.__ebxReqId = 0;
-	g.__onPartitionData = (id: number, jsonStr: string) => {
-		const p: IPendingPartition = g.__ebxPending[id];
-		if (!p) {
-			return;
-		}
-		delete g.__ebxPending[id];
-		try {
-			p.resolve(JSON.parse(jsonStr));
-		} catch (e) {
-			p.reject(e);
-		}
-	};
-	g.__onPartitionError = (id: number, msg: string) => {
-		const p: IPendingPartition = g.__ebxPending[id];
-		if (!p) {
-			return;
-		}
-		delete g.__ebxPending[id];
-		p.reject(new Error(msg));
-	};
-}
-
+// In game the server serializes the live partition (ext/Server/PartitionSerializer.lua). `instance` is a
+// target-instance-guid hint: for an external reference whose partition is not in the server's Partition:Loaded
+// cache, the server resolves that single instance and returns a one-instance partition.
 function requestPartitionFromGame(guid: string, name: string, instance?: string): Promise<EBX.JSON.Partition> {
-	const requestId = ++g.__ebxReqId;
-	const promise = new Promise<EBX.JSON.Partition>((resolve, reject) => {
-		g.__ebxPending[requestId] = { resolve, reject };
-		// A lost reply must not wedge the inspector on "Loading..." forever.
-		setTimeout(() => {
-			if (g.__ebxPending[requestId]) {
-				delete g.__ebxPending[requestId];
-				reject(new Error('Partition request timed out: ' + name));
-			}
-		}, 15000);
-	});
-	// `instance` is a target-instance-guid hint: for an external reference whose partition isn't
-	// in the server's Partition:Loaded cache, the server resolves that single instance via
-	// ResourceManager and returns a one-instance partition (see PartitionSerializer fallback).
-	window.vext.SendEvent('RequestPartitionData', { requestId, guid, name, instance });
-	return promise;
+	return window.vext.request<EBX.JSON.Partition>('RequestPartitionData', { guid, name, instance });
 }
 
 export class FBPartition {
@@ -74,7 +26,7 @@ export class FBPartition {
 	// partition is registered to resolve one external reference).
 	public instanceHint: string | null = null;
 
-	private promise: Promise<AxiosResponse<EBX.JSON.Partition>>;
+	private promise: Promise<AxiosResponse<EBX.JSON.Partition>> | undefined;
 	constructor(
 		public name: string,
 		public guid: Guid,
@@ -126,6 +78,8 @@ export class FBPartition {
 		const err = e instanceof Error ? e : new Error(String(e));
 		this.isLoaded = false;
 		this.loadError = err;
+		// Without an answer of the game the next request asks again.
+		if (e?.reply === null) this.promise = undefined;
 		console.error(`[FBPartition] failed to load ${this.name} (${this.guid.toString()}):`, err);
 		return err;
 	}
@@ -137,6 +91,8 @@ export class FBPartition {
 		if (!this.primaryInstanceGuid && json.$primaryInstance) {
 			this.primaryInstanceGuid = new Guid(json.$primaryInstance);
 		}
+		// They are also named by their guid.
+		if (json.$name && this.name.toLowerCase() === this.guid.toString().toLowerCase()) this.name = json.$name;
 		for (const instance of json.$instances) {
 			this.isLoaded = true;
 			Vue.set(this.instances, instance.$guid.toLowerCase(), Instance.fromJSON(this._data, instance));
@@ -156,7 +112,7 @@ export class FBPartition {
 			// ("acunit_01"), not a WebX path, and the old localhost:8899 CORS proxy is gone, so the
 			// path below left the inspector at "Error: Network Error" for every object.
 			this.promise = webx
-				.partition(this.guid.toString())
+				.partition(this.guid.toString(), this.instanceHint || undefined)
 				.then((json: EBX.JSON.Partition | null) => {
 					if (json === null) {
 						throw new Error('WebX has no partition ' + this.guid.toString());
@@ -191,7 +147,7 @@ export class FBPartition {
 					throw this.reportLoadFailure(e);
 				}) as unknown as Promise<AxiosResponse<EBX.JSON.Partition>>;
 		}
-		return this.promise;
+		return this.promise!;
 	}
 
 	public getInstance(guid: Guid): Instance {

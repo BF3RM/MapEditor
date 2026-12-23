@@ -10,22 +10,39 @@ import * as THREE from 'three';
 import { IGameEntity } from '@/script/interfaces/IGameEntity';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import { FBPartition } from '@/script/types/gameData/FBPartition';
-import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
-import { isPrintable } from '@/script/modules/Utils';
-import {
-	chainPath,
-	describeStructural,
-	isStructuralNode,
-	IStructuralNode,
-	structuralLeaf
-} from '@/script/modules/StructuralOverrides';
+import { addToTree, describe, IEbxRecord, isStock, withId } from '@/script/modules/StructuralOverrides';
 import { SpatialGameEntity } from './SpatialGameEntity';
+import { Vec2 } from '@/script/types/primitives/Vec2';
+import { Vec3 } from '@/script/types/primitives/Vec3';
+import { Vec4 } from '@/script/types/primitives/Vec4';
 
 /**
 	GameObjects dont have meshes, instead they have GameEntities that hold the AABBs. When a GameObject is hidden we set
 	their GameEntities to visible = false. GameObjects should always be visible as we want to render their children even
 	when the parent is hidden. Renderer ignores an object if its visible flag is false, so it would ignore their children.
  */
+// The ext sends vector values as plain tables. The value controls clone what they show, so a plain table renders nothing.
+const TABLE_TYPES: Partial<Record<string, (table: any) => any>> = {
+	Vec2: (table) => new Vec2().setFromTable(table),
+	Vec3: (table) => Vec3.setFromTable(table),
+	Vec4: (table) => Vec4.setFromTable(table),
+	LinearTransform: (table) => LinearTransform.setFromTable(table)
+};
+
+export function typedTable(type: string, value: any) {
+	const fromTable = TABLE_TYPES[type];
+	const plain = value && typeof value === 'object' && typeof value.clone !== 'function';
+	return fromTable && plain ? fromTable(value) : value;
+}
+
+function recordMap(records: { [id: string]: IEbxRecord } | IEbxRecord[] | undefined) {
+	const out: { [id: string]: IEbxRecord } = {};
+	for (const record of Object.values(records || {})) {
+		out[record.id] = record;
+	}
+	return out;
+}
+
 export class GameObject extends THREE.Object3D implements IGameEntity {
 	/**
 	 * True when THREE is the only renderer (the standalone browser editor), so objects carry real
@@ -56,17 +73,13 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	/** Placed but deliberately not instantiated (GH #394): no engine entities behind it. */
 	public isPlaceholder = false;
 	public originalRef: CtrRef | undefined;
-	// public overrides = new Dictionary<string, IEBXFieldData>()// guid, field
-	public overrides: { [path: string]: IEBXFieldData } = {};
+	/** This instance's own EbxEdits records, by id. */
+	public overrides: { [id: string]: IEbxRecord } = {};
 	/**
-	 * Applied (BLUEPRINT-layer) overrides for this object's blueprint: shared by every instance of
-	 * it, and distinct from `overrides`, which belong to this instance alone.
-	 *
-	 * Apply used to delete the instance override and show nothing in its place, so an applied
-	 * change looked reverted and a second apply looked like a no-op. Keeping the layer visible is
-	 * the point: vanilla <- blueprint overrides <- personal overrides.
+	 * The shared records of this object's blueprint (Apply to Blueprint): every instance of it has them, under its
+	 * own `overrides`.
 	 */
-	public blueprintOverrides: { [path: string]: IEBXFieldData } = {};
+	public blueprintOverrides: { [id: string]: IEbxRecord } = {};
 	public realm: REALM;
 	/** Editor prefab membership, or undefined for a free object. Set by the ext, never locally. */
 	public prefab?: IPrefabTag;
@@ -98,9 +111,9 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		isUserModified: boolean = false,
 		originalRef: CtrRef | undefined = undefined,
 		realm: REALM = REALM.CLIENT_AND_SERVER,
-		overrides: { [path: string]: IEBXFieldData } = {},
+		overrides: { [id: string]: IEbxRecord } = {},
 		isPlaceholder: boolean = false,
-		blueprintOverrides: { [path: string]: IEBXFieldData } = {},
+		blueprintOverrides: { [id: string]: IEbxRecord } = {},
 		prefab?: IPrefabTag
 	) {
 		super();
@@ -121,30 +134,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		this.originalRef = originalRef;
 		this.realm = realm;
 		this.prefab = prefab;
-		// Carry per-instance EBX overrides through construction. The ext sends them in the
-		// transfer data (GameObject:GetGameObjectTransferData), keyed by dot-path. Without this,
-		// a GameObject rebuilt on reselect/duplicate (CreateWithTransferData) started with an
-		// empty overrides map, so the inspector showed the prefab's ORIGINAL values instead of
-		// this instance's edits. Normalize an array payload (legacy) into the path-keyed map.
-		if (Array.isArray(overrides)) {
-			const map: { [path: string]: IEBXFieldData } = {};
-			for (const o of overrides as IEBXFieldData[]) {
-				map[this._GetPath(o, '')] = o;
-			}
-			this.overrides = map;
-		} else {
-			this.overrides = overrides || {};
-		}
-		// Same normalization as above: the ext may send this as an array or a path-keyed map.
-		if (Array.isArray(blueprintOverrides)) {
-			const bpMap: { [path: string]: IEBXFieldData } = {};
-			for (const o of blueprintOverrides as IEBXFieldData[]) {
-				bpMap[this._GetPath(o, '')] = o;
-			}
-			this.blueprintOverrides = bpMap;
-		} else {
-			this.blueprintOverrides = blueprintOverrides || {};
-		}
+		this.setOverrides(overrides);
+		this.setBlueprintOverrides(blueprintOverrides);
 
 		this.setWorldMatrix(this.transform.toMatrix(), true);
 		// Update the matrix after initialization.
@@ -179,9 +170,9 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			gameObjectTransferData.isUserModified,
 			gameObjectTransferData.originalRef,
 			gameObjectTransferData.realm,
-			gameObjectTransferData.overrides as any,
+			gameObjectTransferData.overrides,
 			gameObjectTransferData.isPlaceholder,
-			(gameObjectTransferData as any).blueprintOverrides,
+			gameObjectTransferData.blueprintOverrides,
 			gameObjectTransferData.prefab
 		);
 	}
@@ -318,12 +309,14 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 				if (instance) {
 					const transform = new LinearTransform().setFromMatrix(this.matrix);
 					if (this.originalRef) {
-						this.parent.setOverride({
-							field: 'blueprintTransform',
+						const record = withId({
+							op: 'set',
+							path: ['blueprintTransform'],
+							type: 'LinearTransform',
 							value: transform,
-							oldValue: oldTransform,
-							type: 'LinearTransform'
+							stock: oldTransform
 						});
+						this.parent.setOverride(record.id, isStock(record) ? null : record);
 					}
 					instance.fields.blueprintTransform.value.set(transform);
 				}
@@ -333,151 +326,38 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		editor.threeManager.nextFrame(() => signals.objectChanged.emit(this, 'transform', linearTransform));
 	}
 
-	private _GetPath(field: IEBXFieldData, path: string): string {
-		// Same key the ext records (minus its leading dot): a structural op ends the chain at
-		// `...components#add:<key>` / `#remove:<guid>` instead of a printable leaf.
-		const own = chainPath(field, isPrintable);
-		return path === '' ? own : path + '.' + own;
+	// An empty Lua table arrives as [].
+	public setOverrides(overrides: { [id: string]: IEbxRecord } | IEbxRecord[]) {
+		this.overrides = recordMap(overrides);
 	}
 
-	/** Replace the applied (blueprint-layer) set, keyed by path like the constructor builds it. */
-	public setBlueprintOverrides(overrides: { [path: string]: IEBXFieldData } | IEBXFieldData[]) {
-		if (Array.isArray(overrides)) {
-			const bpMap: { [path: string]: IEBXFieldData } = {};
-			for (const o of overrides) {
-				bpMap[this._GetPath(o, '')] = o;
-			}
-			this.blueprintOverrides = bpMap;
+	public setBlueprintOverrides(overrides: { [id: string]: IEbxRecord } | IEbxRecord[]) {
+		this.blueprintOverrides = recordMap(overrides);
+	}
+
+	public setOverride(id: string, record: IEbxRecord | null) {
+		const next = { ...this.overrides };
+		if (record) {
+			next[id] = record;
 		} else {
-			this.blueprintOverrides = { ...(overrides || {}) };
+			delete next[id];
 		}
-	}
-
-	public setOverride(newOverride: IEBXFieldData) {
-		const path = this._GetPath(newOverride, '');
-
-		// A structural REVERT (undo of an add/remove) drops the recorded op; nothing to merge.
-		const op = structuralLeaf(newOverride);
-		if (op !== null && op.revert === true) {
-			if (this.overrides[path] !== undefined) {
-				const next = { ...this.overrides };
-				delete next[path];
-				this.overrides = next;
-			}
-			return;
-		}
-
-		// A field set back to its base value is NOT an override — drop it from tracking. This is
-		// what makes Revert (which re-sends the field's captured base value) actually clear the
-		// entry, instead of leaving a no-op "base -> base" row lingering in the Overrides panel.
-		// It also naturally un-tracks a field the user manually types back to its base value.
-		if (this._isRevertToBase(newOverride)) {
-			if (this.overrides[path] !== undefined) {
-				const next = { ...this.overrides };
-				delete next[path];
-				this.overrides = next;
-			}
-			return;
-		}
-
-		this.overrides = {
-			...this.overrides,
-			[path]: newOverride
-		};
-	}
-
-	// Walk an override chain to its printable leaf and check whether the new value equals the
-	// base value the leaf captured at edit time (Property.vue oldValue).
-	private _isRevertToBase(node: IEBXFieldData): boolean {
-		let leaf: IEBXFieldData = node;
-		while (leaf && !isPrintable(leaf.type)) {
-			leaf = leaf.value as IEBXFieldData;
-		}
-		if (!leaf) {
-			return false;
-		}
-		const oldValue = (leaf as any).oldValue;
-		if (oldValue === undefined) {
-			return false;
-		}
-		return this._valuesEqual(leaf.value, oldValue);
-	}
-
-	private _valuesEqual(a: any, b: any): boolean {
-		if (a === b) {
-			return true;
-		}
-		if (a && b && typeof a === 'object' && typeof b === 'object') {
-			return JSON.stringify(a) === JSON.stringify(b);
-		}
-		return false;
+		this.overrides = next;
 	}
 
 	public ApplyOverrides() {}
 
-	// Flattens the per-path override map into a display list for the inspector's override panel.
-	// Each override is a nested IEBXFieldData chain (field -> value -> field -> ... -> leaf); we
-	// descend to the printable leaf to read the new value and the oldValue the leaf control
-	// captured at edit time (Property.vue onChangeValue), so the panel can show new vs original
-	// without re-walking the blueprint partition.
-	public get overrideSummary(): { path: string; label: string; newValue: any; oldValue: any }[] {
-		const out: { path: string; label: string; newValue: any; oldValue: any }[] = [];
-		for (const [path, override] of Object.entries(this.overrides)) {
-			const op = structuralLeaf(override);
-			if (op !== null) {
-				const d = describeStructural(op);
-				out.push({ path, label: d.label, newValue: d.newValue, oldValue: d.oldValue });
-				continue;
-			}
-			let node: IEBXFieldData = override;
-			while (node && !isPrintable(node.type)) {
-				node = node.value as IEBXFieldData;
-			}
-			if (node) {
-				const segments = path.split('.');
-				out.push({
-					path,
-					label: segments[segments.length - 1] || path,
-					newValue: node.value,
-					oldValue: (node as any).oldValue
-				});
-			}
-		}
-		return out;
+	public get overrideSummary(): { id: string; path: string; label: string; newValue: any; oldValue: any }[] {
+		return Object.values(this.overrides).map((record) => ({ id: record.id, ...describe(record) }));
 	}
 
-	/** Structural ops (component adds/removes) recorded on this object, keyed like `overrides`. */
-	public get structuralOverrides(): { path: string; node: IStructuralNode }[] {
-		const out: { path: string; node: IStructuralNode }[] = [];
-		for (const [path, override] of Object.entries(this.overrides)) {
-			const op = structuralLeaf(override);
-			if (op !== null) {
-				out.push({ path, node: op });
-			}
-		}
-		return out;
+	/** Adds and removes (component, connection and parameter adds) recorded on this object. */
+	public get structuralOverrides(): IEbxRecord[] {
+		return Object.values(this.overrides).filter((record) => record.op !== 'set');
 	}
 
-	/**
-	 * The BLUEPRINT layer, in the same shape as overrideSummary.
-	 *
-	 * These are applied overrides: they belong to every instance of the blueprint rather than to
-	 * this object. Apply used to clear the personal override and show nothing in its place, so the
-	 * panel emptied and the change read as reverted.
-	 */
-	public get blueprintOverrideSummary(): { path: string; label: string; newValue: any }[] {
-		const out: { path: string; label: string; newValue: any }[] = [];
-		for (const [path, override] of Object.entries(this.blueprintOverrides || {})) {
-			let node: IEBXFieldData = override as IEBXFieldData;
-			while (node && !isPrintable(node.type)) {
-				node = node.value as IEBXFieldData;
-			}
-			if (node) {
-				const segments = path.split('.');
-				out.push({ path, label: segments[segments.length - 1] || path, newValue: node.value });
-			}
-		}
-		return out;
+	public get blueprintOverrideSummary(): { id: string; path: string; label: string; newValue: any }[] {
+		return Object.values(this.blueprintOverrides).map((record) => ({ id: record.id, ...describe(record) }));
 	}
 
 	public setName(name: string) {
@@ -595,42 +475,11 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		}
 	}
 
-	private MergeOverride(out: any, override: IEBXFieldData): Object {
-		// A structural op is not a value to fan into a field control: park it on the array's node
-		// under `__ops` so ArrayProperty can list runtime adds/removes next to the base elements.
-		if (isStructuralNode(override)) {
-			if (!out[override.field] || typeof out[override.field] !== 'object') {
-				out[override.field] = {};
-			}
-			const ops: IStructuralNode[] = out[override.field].__ops || [];
-			ops.push(override);
-			out[override.field].__ops = ops;
-			return out;
-		}
-		if (out[override.field]) {
-			if (isPrintable(override.type)) {
-				out[override.field].value = override.value;
-				return out;
-			} else {
-				return this.MergeOverride(out[override.field], override.value);
-			}
-		} else {
-			if (isPrintable(override.type)) {
-				out[override.field] = override.value;
-			} else {
-				out[override.field] = {};
-				return this.MergeOverride(out[override.field], override.value);
-			}
-			return out;
-		}
-	}
-
 	public get EBXOverrides(): any {
 		const out: any = {};
-		for (const override of Object.values(this.overrides)) {
-			this.MergeOverride(out, override);
+		for (const record of Object.values(this.overrides)) {
+			addToTree(out, record.path, { ...record, value: typedTable(record.type || '', record.value) });
 		}
-		console.log(out);
 		if (this.blueprintCtrRef.typeName === 'PrefabBlueprint') {
 			return out.objects;
 		}

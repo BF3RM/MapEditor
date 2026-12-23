@@ -238,13 +238,13 @@ export default class ExpandableTreeSlot extends Vue {
 		position: relative;
 		width: 13px;
 		height: 13px;
-		border: 1px solid #5a6678;
+		border: 1px solid #6a737e;
 		border-radius: 3px;
 		vertical-align: middle;
 		cursor: pointer;
 	}
 	.fx-select-box.checked {
-		border-color: #037fff;
+		border-color: #65b5ed;
 	}
 	.fx-select-box.checked::before,
 	.fx-select-box.checked::after {
@@ -255,7 +255,7 @@ export default class ExpandableTreeSlot extends Vue {
 		width: 11px;
 		height: 2px;
 		margin: -1px 0 0 -5.5px;
-		background: #037fff;
+		background: #65b5ed;
 	}
 	.fx-select-box.checked::before {
 		transform: rotate(45deg);
@@ -267,16 +267,15 @@ export default class ExpandableTreeSlot extends Vue {
 
 .tree-node {
 	display: flex;
-	font-family: sans-serif;
 	flex-direction: row;
 	user-select: none;
 	align-content: center;
 	align-items: center;
 	height: 25px;
+	color: #dfe4ea;
 
 	.tree-node-inner {
 		display: flex;
-		font-family: sans-serif;
 		flex-direction: row;
 		user-select: none;
 		align-content: center;
@@ -287,8 +286,8 @@ export default class ExpandableTreeSlot extends Vue {
 	.text-container {
 		display: flex;
 		flex-direction: row;
+		align-items: center;
 		width: max-content;
-		//overflow: hidden;
 		font-weight: 400;
 		font-size: 13px;
 	}
@@ -310,50 +309,37 @@ export default class ExpandableTreeSlot extends Vue {
 
 	.icon-container {
 		.Icon {
-			width: 17px;
-			height: 17px;
+			width: 16px;
+			height: 16px;
 		}
 	}
 
 	&.disabled {
-		opacity: 0.25;
+		opacity: 0.35;
 		text-decoration: line-through;
 	}
 
 	&:hover {
-		background-color: #292e3c;
+		background-color: #33383f;
 	}
 
 	&.selected {
-		background-color: #313848;
-	}
-
-	&.selected {
-		&::after {
-			content: '';
-			position: absolute;
-			left: 0;
-			top: 0;
-			bottom: 0;
-			width: 3px;
-			background: #037fff;
-		}
+		background-color: #305b83;
+		color: #ffffff;
 	}
 
 	.slot-text {
-		margin-left: 5px;
+		margin-left: 6px;
 	}
 
 	.slot-client-server-only {
-		// background: #F4AB00;
-		border: 1px solid gray;
-		padding: 2px 4px 1px;
+		border: 1px solid #15181b;
+		background-color: #1e2125;
+		color: #abb3bd;
+		padding: 1px 4px;
 		border-radius: 3px;
 		margin: 0 0 0 7px;
 		font-size: 11px;
-		// color: #000;
-		// text-transform: uppercase;
-		// font-weight: 700;
 	}
 }
 </style>

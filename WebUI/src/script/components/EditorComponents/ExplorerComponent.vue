@@ -1,345 +1,1627 @@
 <template>
-	<!-- Gameface port: golden-layout gl-col/gl-row/gl-stack replaced with flexbox. -->
-	<div class="explorer-flex">
-		<div class="ex-col ex-project">
-			<EditorComponent id="explorer-component" class="tree-panel" title="Project">
-				<div class="header">
-					<Search v-model="search" />
-				</div>
-				<infinite-tree-component
-					class="scrollable datafont"
-					ref="it"
-					:search="search"
-					:autoOpen="false"
-					:data="treeData"
-					:selectable="true"
-					:should-select-node="shouldSelectNode"
-					:row-height="25"
-					:on-select-node="onSelectNode"
-					@node-activate="onExplorerActivate"
+	<div class="content-browser">
+		<div class="cb-toolbar">
+			<div class="cb-crumbs">
+				<span
+					class="cb-crumb"
+					:class="{ current: source === 'game' && path.length === 0 }"
+					@click="openPath(0)"
 				>
-					<expandable-tree-slot
-						slot-scope="{ node, tree }"
-						:node="node"
-						:tree="tree"
-						:search="search"
-						:nodeText="node.name"
-						:selected="selectedId === node.id"
-						:on-select="onNodeSelected"
-					/>
-				</infinite-tree-component>
-			</EditorComponent>
-		</div>
-		<div class="ex-col ex-tabs">
-			<div class="ex-tab-bar">
-				<div class="ex-tab" :class="{ active: tab === 'data' }" @click="tab = 'data'">Project Data</div>
-				<div class="ex-tab" :class="{ active: tab === 'logs' }" @click="tab = 'logs'">Logs</div>
-			</div>
-			<div class="ex-tab-body">
-				<div class="ex-tab-pane" v-show="tab === 'data'">
-					<GridComponent
-						class="datafont"
-						:right-align="true"
-						title=""
-						:list="list"
-						:keyField="'instanceGuid'"
-						:headers="['Name', 'Type']"
-						:click="SpawnBlueprint"
+					{{ sourceLabel }}
+				</span>
+				<template v-if="source === 'game'">
+					<span
+						class="cb-crumb"
+						v-for="(name, i) in path"
+						:key="i"
+						:class="{ current: i === path.length - 1 }"
+						@click="openPath(i + 1)"
 					>
-						<template v-slot:grid="{ item, data, iconSize }">
-							<img
-								class="Icon"
-								:src="iconSrc(item.typeName)"
-								:style="{ width: iconSize + 'px', height: iconSize + 'px' }"
-							/>
-							<!-- Gameface port: Highlighter is a full Vue component (composition-api +
-							     v-html) PER item. Mounting hundreds at once when a big folder is
-							     selected cost ~2s and blocked the thread. Only use it when actually
-							     searching; plain text otherwise (the common browse case). -->
-							<div v-if="!data.search" class="name">{{ item.fileName }}</div>
-							<div v-else><Highlighter class="name" :text="item.fileName" :search="data.search" /></div>
-						</template>
-						<template v-slot:list="{ item }">
-							<img class="Icon" :src="iconSrc(item.typeName)" />
-							<div v-if="!search" class="td name">{{ cleanPath(item.name) }}</div>
-							<div v-else>
-								<Highlighter class="td name" :text="cleanPath(item.name)" :search="search" />
-							</div>
-							<div class="td type">{{ item.typeName }}</div>
-						</template>
-					</GridComponent>
+						<span class="cb-sep">/</span>{{ name }}
+					</span>
+				</template>
+			</div>
+			<SelectMenu class="cb-create" placeholder="Create" :options="createOptions" @input="create" />
+			<div class="cb-search">
+				<Search v-model="search" />
+			</div>
+			<div class="cb-toggle" :class="{ active: view === 'grid' }" @click="view = 'grid'">Grid</div>
+			<div class="cb-toggle" :class="{ active: view === 'list' }" @click="view = 'list'">List</div>
+		</div>
+
+		<div class="cb-filters">
+			<div class="cb-chip" :class="{ active: typeFilter === '' }" @click="typeFilter = ''">
+				All {{ allCount }}
+			</div>
+			<div
+				class="cb-chip"
+				v-for="t in typeCounts"
+				:key="t.type"
+				:class="{ active: typeFilter === t.type }"
+				@click="typeFilter = t.type"
+			>
+				{{ typeLabel(t.type) }} {{ t.count }}
+			</div>
+		</div>
+
+		<div class="cb-body">
+			<div class="cb-side">
+				<div class="cb-side-item" :class="{ active: source === 'game' }" @click="openSource('game')">
+					Game Content
 				</div>
-				<div class="ex-tab-pane" v-show="tab === 'logs'">
-					<ConsoleComponent />
+				<div class="cb-side-item" :class="{ active: source === 'installed' }" @click="openSource('installed')">
+					Installed
 				</div>
+				<div class="cb-side-item" :class="{ active: source === 'favorites' }" @click="openSource('favorites')">
+					Favorites
+				</div>
+				<div class="cb-side-item" :class="{ active: source === 'recent' }" @click="openSource('recent')">
+					Recent
+				</div>
+				<div class="cb-side-title">Authoring</div>
+				<div class="cb-side-item" :class="{ active: source === 'materials' }" @click="openSource('materials')">
+					<span class="cb-side-name">Materials</span>
+					<span class="cb-side-count">{{ materialItems.length }}</span>
+				</div>
+				<div class="cb-side-item" :class="{ active: source === 'shaders' }" @click="openSource('shaders')">
+					<span class="cb-side-name">Shaders</span>
+					<span class="cb-side-count">{{ shaderItems.length }}</span>
+				</div>
+				<div class="cb-side-item" :class="{ active: source === 'prefabs' }" @click="openSource('prefabs')">
+					<span class="cb-side-name">Prefabs</span>
+					<span class="cb-side-count">{{ prefabItems.length }}</span>
+				</div>
+				<div class="cb-side-title">Gameplay</div>
+				<div class="cb-side-item" v-for="(label, kind) in kindLabels" :key="kind" @click="openGameplay(kind)">
+					{{ label }}
+				</div>
+				<template v-if="source === 'game' && folder">
+					<div class="cb-side-title">Folders</div>
+					<div class="cb-side-item" v-if="path.length > 0" @click="openPath(path.length - 1)">..</div>
+					<div
+						class="cb-side-item"
+						v-for="child in folder.children"
+						:key="child.name"
+						@click="openFolder(child)"
+					>
+						<span class="cb-side-name">{{ child.name }}</span>
+						<span class="cb-side-count">{{ child.total }}</span>
+					</div>
+				</template>
+			</div>
+
+			<div class="cb-side" v-if="hasCategories">
+				<div class="cb-side-title">Categories</div>
+				<div class="cb-side-item" :class="{ active: category === '' }" @click="category = ''">
+					<span class="cb-side-name">{{ isCatalogSource ? 'Main assets' : 'All' }}</span>
+				</div>
+				<div
+					class="cb-side-item"
+					v-for="c in categoryCounts"
+					:key="c.name"
+					:class="{ active: category === c.name }"
+					@click="category = c.name"
+				>
+					<span class="cb-side-name">{{ c.name }}</span>
+					<span class="cb-side-count">{{ c.count }}</span>
+				</div>
+			</div>
+
+			<div class="cb-main" ref="scroller" @scroll="onScroll">
+				<div :style="{ height: windowed.top + 'px' }"></div>
+				<template v-if="view === 'grid'">
+					<div class="cb-grid-row" v-for="row in windowed.rows" :key="row.index">
+						<div
+							class="cb-tile"
+							v-for="cell in row.cells"
+							:key="cell.index"
+							:data-idx="cell.index"
+							:class="{ selected: isSelected(cell.item), unloaded: isUnloaded(cell.item) }"
+							:title="itemTitle(cell.item)"
+						>
+							<asset-thumbnail :asset="cell.item">
+								<img
+									class="cb-tile-icon"
+									v-if="hasTypeIcon(cell.item)"
+									:src="iconSrc(cell.item.typeName)"
+								/>
+								<div class="cb-tile-icon" v-else></div>
+							</asset-thumbnail>
+							<div class="cb-tile-name">{{ cell.item.fileName }}</div>
+							<div class="cb-tile-type">{{ typeLabel(cell.item.typeName) }}</div>
+						</div>
+					</div>
+				</template>
+				<template v-else>
+					<div class="cb-list-row" v-for="row in windowed.rows" :key="row.index">
+						<div
+							class="cb-row"
+							v-for="cell in row.cells"
+							:key="cell.index"
+							:data-idx="cell.index"
+							:class="{ selected: isSelected(cell.item), unloaded: isUnloaded(cell.item) }"
+						>
+							<img class="cb-row-icon" v-if="hasTypeIcon(cell.item)" :src="iconSrc(cell.item.typeName)" />
+							<div class="cb-row-icon" v-else></div>
+							<span class="cb-row-name">{{ cell.item.fileName }}</span>
+							<span class="cb-row-path" :title="itemTitle(cell.item)">{{ cell.item.name }}</span>
+							<span class="cb-row-type">{{ typeLabel(cell.item.typeName) }}</span>
+						</div>
+					</div>
+				</template>
+				<div :style="{ height: windowed.bottom + 'px' }"></div>
+				<div class="cb-empty" v-if="results.length === 0">{{ emptyText }}</div>
+			</div>
+		</div>
+
+		<div class="cb-status">
+			<span class="cb-count">{{ countText }}</span>
+			<template v-if="selected">
+				<img class="cb-row-icon" v-if="hasTypeIcon(selected)" :src="iconSrc(selected.typeName)" />
+				<span class="cb-status-path">{{ selected.name }}</span>
+				<span class="cb-references">{{ references }}</span>
+				<template v-if="selectedBlueprint">
+					<div class="cb-button" @click="toggleFavorite">
+						{{ selectedIsFavorite ? 'Unfavorite' : 'Favorite' }}
+					</div>
+					<div
+						v-if="!selectedKind || selectedKind === 'vehicle'"
+						class="cb-button"
+						:class="{ primary: !selectedKind }"
+						@click="place(selectedBlueprint)"
+					>
+						Place
+					</div>
+					<div v-if="selectedKind" class="cb-button primary" @click="open(selected)">
+						Open in {{ kindLabels[selectedKind] }}
+					</div>
+					<div
+						v-if="selectedBlueprint.typeName === 'EffectBlueprint'"
+						class="cb-button"
+						@click="openEffect(selectedBlueprint)"
+					>
+						Open effect
+					</div>
+				</template>
+				<template v-else-if="needsDependency(selected)">
+					<span class="cb-unloaded">{{ dependencyText(selected) }}</span>
+					<div class="cb-button" v-if="dependencyOf(selected)" @click="removeDependency(selected)">
+						Remove dependency
+					</div>
+					<div class="cb-button primary" v-if="needsReload(selected)" @click="saveAndReload">
+						Save and Reload
+					</div>
+					<div class="cb-button primary" v-else-if="!dependencyOf(selected)" @click="addDependency(selected)">
+						Add dependency
+					</div>
+				</template>
+				<span class="cb-unloaded" v-else-if="isInstalled(selected)">Not loaded in this level</span>
+				<template v-else-if="selected.entry">
+					<div class="cb-button" @click="openShaderOf(selected.entry)">Open shader</div>
+					<div class="cb-button primary" @click="open(selected)">Open material</div>
+				</template>
+				<div class="cb-button primary" v-else-if="selected.surface" @click="open(selected)">Open shader</div>
+				<div class="cb-button primary" v-else @click="open(selected)">Open in prefab editor</div>
+			</template>
+			<span class="cb-hint" v-else-if="results.length > 0">{{ hint }}</span>
+			<template v-if="isCatalogSource">
+				<div class="cb-button" :class="{ disabled: !hasPreviousPage }" @click="previousPage">Previous</div>
+				<div class="cb-button" :class="{ disabled: !hasNextPage }" @click="nextPage">Next</div>
+			</template>
+			<div class="cb-button" v-if="isSurfaceSource" @click="scan">
+				{{ library.scanning ? 'Scanning level' : 'Scan level' }}
 			</div>
 		</div>
 	</div>
 </template>
 
-<style scoped>
-.explorer-flex {
-	display: flex;
-	flex-direction: row;
-	height: 100%;
-	width: 100%;
-}
-.ex-col {
-	display: flex;
-	min-width: 0;
-	min-height: 0;
-	height: 100%;
-}
-.ex-project {
-	flex: 0 0 22%;
-	border-right: 1px solid #05070b;
-}
-.ex-tabs {
-	flex: 1 1 auto;
-	flex-direction: column;
-}
-.ex-tab-bar {
-	display: flex;
-	flex: 0 0 auto;
-	background: rgba(22, 25, 36, 1);
-	border-bottom: 1px solid rgba(5, 7, 11, 0.6);
-}
-.ex-tab {
-	padding: 6px 14px;
-	font-size: 12px;
-	font-weight: 700;
-	color: #6b7a8d;
-	cursor: pointer;
-}
-.ex-tab.active {
-	color: #dfe4ea;
-	background: rgba(31, 38, 51, 0.92);
-}
-.ex-tab-body {
-	flex: 1 1 auto;
-	min-height: 0;
-	display: flex;
-}
-.ex-tab-pane {
-	flex: 1 1 auto;
-	min-height: 0;
-	min-width: 0;
-	display: flex;
-}
-.ex-tab-pane > * {
-	width: 100%;
-}
-.ex-col > * {
-	width: 100%;
-}
-</style>
-
 <script lang="ts">
-import { Component } from 'vue-property-decorator';
-import EditorComponent from '@/script/components/EditorComponents/EditorComponent.vue';
-import InfiniteTreeComponent from '@/script/components/InfiniteTreeComponent.vue';
-import { signals } from '@/script/modules/Signals';
-import { Blueprint } from '@/script/types/Blueprint';
-import { getPaths, hasLowerCase, hasUpperCase } from '@/script/modules/Utils';
-import { Guid } from '@/script/types/Guid';
-import Highlighter from '@/script/components/widgets/Highlighter.vue';
-import ListComponent from '@/script/components/EditorComponents/ListComponent.vue';
-import { Node, INode } from 'infinite-tree';
+import { Component, Vue, Watch } from 'vue-property-decorator';
+import { IPrefabHeader, signals } from '@/script/modules/Signals';
+import { Blueprint, gameplayKind } from '@/script/types/Blueprint';
+import { openGameplay, showGameplay, kindLabels } from '@/script/modules/Gameplay';
+import { GameObject } from '@/script/types/GameObject';
+import { getPaths, hasLowerCase, hasUpperCase, plural } from '@/script/modules/Utils';
+import { library, MaterialEntry, openMaterial, openShader, scanLevel } from '@/script/modules/SurfaceLibrary';
+import { ListPrefabsMessage } from '@/script/messages/PrefabMessages';
+import {
+	AddDependencyMessage,
+	IDependencyResult,
+	IProjectDependency,
+	ListDependenciesMessage,
+	RemoveDependencyMessage
+} from '@/script/messages/DependencyMessages';
 import Search from '@/script/components/widgets/Search.vue';
-import ExpandableTreeSlot from '@/script/components/EditorComponents/ExpandableTreeSlot.vue';
-import ConsoleComponent from '@/script/components/EditorComponents/ConsoleComponent.vue';
-import GridComponent from '@/script/components/EditorComponents/GridComponent.vue';
+import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
+import AssetThumbnail from './AssetThumbnail.vue';
+import {
+	CatalogCategory,
+	CatalogFacet,
+	CatalogItem,
+	isPlaceableType,
+	searchCatalog,
+	typeLabel
+} from '@/script/modules/AssetCatalog';
+import { close as closeAssetSession, connect as connectAssetSession } from '@/script/modules/AssetSession';
 
-@Component({
-	components: {
-		GridComponent,
-		ConsoleComponent,
-		ExpandableTreeSlot,
-		EditorComponent,
-		InfiniteTreeComponent,
-		ListComponent,
-		Highlighter,
-		Search
+interface Folder {
+	name: string;
+	children: Folder[];
+	byName: { [lowerName: string]: Folder };
+	items: Blueprint[];
+	total: number;
+}
+
+// Blueprints and the authoring entries share the fields the grid, list and search read.
+interface MaterialItem {
+	id: string;
+	name: string;
+	fileName: string;
+	typeName: 'Material';
+	entry: MaterialEntry;
+}
+
+interface ShaderItem {
+	id: string;
+	name: string;
+	fileName: string;
+	typeName: 'Shader';
+	surface: string;
+}
+
+interface PrefabItem {
+	id: string;
+	name: string;
+	fileName: string;
+	typeName: 'Prefab';
+	prefab: IPrefabHeader;
+}
+
+// An installed asset from the catalog. blueprint is the level blueprint with the same partition, if it is loaded.
+interface InstalledItem {
+	id: string;
+	name: string;
+	fileName: string;
+	typeName: string;
+	catalog: CatalogItem;
+	blueprint: Blueprint | null;
+}
+
+type Item = Blueprint | MaterialItem | ShaderItem | PrefabItem | InstalledItem;
+
+interface Cell {
+	index: number;
+	item: Item;
+}
+
+type Source = 'game' | 'installed' | 'favorites' | 'recent' | 'materials' | 'shaders' | 'prefabs';
+
+const TILE_WIDTH = 112;
+const TILE_HEIGHT = 92;
+const LIST_HEIGHT = 24;
+const OVERSCAN_ROWS = 3;
+const RECENT_LIMIT = 30;
+const DOUBLE_CLICK_MS = 400;
+const CATALOG_PAGE_SIZE = 200;
+const CATALOG_SEARCH_DELAY_MS = 250;
+const CATALOG_INDEXING_POLL_MS = 2000;
+const RELOAD_STATE_KEY = 'veContentBrowserReload';
+
+function newFolder(name: string): Folder {
+	return { name, children: [], byName: {}, items: [], total: 0 };
+}
+
+function finishFolder(folder: Folder): number {
+	folder.children.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+	let total = folder.items.length;
+	for (const child of folder.children) {
+		total += finishFolder(child);
 	}
-})
-export default class ExplorerComponent extends EditorComponent {
-	treeData: INode = {
-		type: 'folder',
-		name: 'Venice',
-		id: 'Venice',
-		children: []
-	};
+	folder.total = total;
+	return total;
+}
 
-	list: Blueprint[] = [];
-	selected: Node | null;
+function collect(folder: Folder, out: Blueprint[]) {
+	for (const item of folder.items) {
+		out.push(item);
+	}
+	for (const child of folder.children) {
+		collect(child, out);
+	}
+}
 
-	search: string = '';
-	tab: 'data' | 'logs' = 'data';
-	selectedId: string = '';
+@Component({ components: { Search, SelectMenu, AssetThumbnail } })
+export default class ExplorerComponent extends Vue {
+	// Assigned frozen: Vue does not observe the tree or the blueprints in it.
+	root: Folder | null = null;
+	path: string[] = [];
+	source: Source = 'game';
+	search = '';
+	// Game Content and Installed only. Empty lists every blueprint, or for Installed the high-level categories.
+	category = '';
+	typeFilter = '';
+	view: 'grid' | 'list' = 'grid';
+	selected: Item | null = null;
+	recent: Blueprint[] = [];
+	favorites: Blueprint[] = [];
+	prefabs: IPrefabHeader[] = [];
+	dependencies: IProjectDependency[] = [];
+	// The last refused add or remove of this player.
+	dependencyRefusal: IDependencyResult | null = null;
+	library = library;
+	createOptions = [{ value: 'weapon', label: 'Weapon' }];
+	// Bumped when objects are spawned or deleted, so the reference counts are computed again.
+	levelRevision = 0;
+	// Assigned frozen. Loaded blueprints by lowercase partition guid, to match catalog items.
+	blueprintsByPartition: { [partitionGuid: string]: Blueprint } = {};
+	catalogItems: CatalogItem[] = [];
+	catalogCategories: CatalogFacet[] = [];
+	catalogTypes: CatalogFacet[] = [];
+	// Rime's categories in browser order, from the last catalog reply.
+	categoryTypes: CatalogCategory[] = [];
+	catalogTotal = 0;
+	catalogOffset = 0;
+	catalogLoading = false;
+	catalogError = '';
+	catalogIndexing = false;
+	catalogIndexError = '';
+
+	scrollTop = 0;
+	viewWidth = 0;
+	viewHeight = 0;
+
+	private connections: { disconnect(): void }[] = [];
+	private iconCache: { [type: string]: string } = {};
+	private lastDownId = '';
+	private lastDownTime = 0;
+	private catalogTimer = 0;
+	private catalogQuery = 0;
+	private catalogConnected = false;
 
 	mounted() {
-		signals.blueprintsRegistered.connect(this.onBlueprintRegistered.bind(this));
+		this.connections = [
+			signals.blueprintsRegistered.connect(this.onBlueprintsRegistered.bind(this)),
+			signals.favoritesChanged.connect(this.onFavoritesChanged.bind(this)),
+			signals.setPrefabs.connect(this.onSetPrefabs.bind(this)),
+			signals.setDependencies.connect(this.onSetDependencies.bind(this)),
+			signals.dependencyResult.connect(this.onDependencyResult.bind(this)),
+			signals.spawnedGameObject.connect(this.onLevelChanged.bind(this)),
+			signals.deletedGameObject.connect(this.onLevelChanged.bind(this)),
+			signals.reveal.connect(this.onReveal.bind(this))
+		];
+		this.onFavoritesChanged();
+		window.vext.SendMessage(new ListDependenciesMessage());
+		this.restoreReloadState();
+
+		// The browser can open after the blueprints arrived.
+		const blueprints = window.editor.blueprintManager.GetBlueprintsSorted();
+		if (blueprints.length > 0) {
+			this.onBlueprintsRegistered(blueprints);
+		}
+
+		window.addEventListener('resize', this.measure);
+
+		// Gameface port: per-item listeners drop clicks in Cohtml, so the scroll container
+		// handles mousedown for every tile and row.
+		(this.$refs.scroller as HTMLElement).addEventListener('mousedown', this.onItemMouseDown);
+		this.$nextTick(this.measure);
 	}
 
-	private onBlueprintRegistered(blueprints: Blueprint[]) {
-		const scope = this;
-		return new Promise((resolve) => {
-			const data: INode = {
-				id: 'root',
-				type: 'folder',
-				name: 'Venice',
-				children: []
-			};
-			// TODO: Make sure this works after the new blueprint shit.
-			for (const instance of blueprints) {
-				const path = instance.name;
-				const paths = getPaths(path);
-				let parentPath: INode = data;
-				let currentPath = '';
-				paths.forEach((subPath) => {
-					currentPath += subPath + '/';
-					if (parentPath === undefined) {
-						console.error('Missing parent path?');
-					}
-					if (parentPath.children === undefined) {
-						console.error('Missing child field?');
-						return;
-					}
-					const parentIndex = parentPath.children.find((x) => x.name.toLowerCase() === subPath.toLowerCase());
-					if (parentIndex === undefined) {
-						const a = parentPath.children.push({
-							id: Guid.create().toString(),
-							name: subPath,
-							type: 'folder',
-							children: [],
-							path: currentPath
-						});
-						if (parentPath.children[a - 1] !== undefined) {
-							parentPath = parentPath.children[a - 1];
-						} else {
-							console.error('Missing parent path');
-						}
-					} else {
-						parentPath = parentIndex;
-						// Sometimes the object is referenced lowercase. If we have a string that has uppercase letters, we can assume it's correct.
-						// Replace lowercase paths with the actual case.
-						if (hasUpperCase(subPath) && hasLowerCase(parentPath.name)) {
-							parentPath.name = subPath;
-						}
-					}
-				});
-				if (parentPath.content === undefined) {
-					parentPath.content = [];
+	beforeDestroy() {
+		for (const connection of this.connections) {
+			connection.disconnect();
+		}
+		window.removeEventListener('resize', this.measure);
+		(this.$refs.scroller as HTMLElement).removeEventListener('mousedown', this.onItemMouseDown);
+		window.clearTimeout(this.catalogTimer);
+		if (this.catalogConnected) {
+			closeAssetSession();
+		}
+	}
+
+	updated() {
+		this.measure();
+	}
+
+	private onBlueprintsRegistered(blueprints: Blueprint[]) {
+		const root = newFolder('');
+		const byPartition: { [partitionGuid: string]: Blueprint } = {};
+
+		for (const blueprint of blueprints) {
+			byPartition[String(blueprint.partitionGuid).toLowerCase()] = blueprint;
+			let folder = root;
+
+			for (const part of getPaths(blueprint.name)) {
+				const key = part.toLowerCase();
+				let child = folder.byName[key];
+
+				if (child === undefined) {
+					child = newFolder(part);
+					folder.byName[key] = child;
+					folder.children.push(child);
+				} else if (hasUpperCase(part) && !hasUpperCase(child.name) && hasLowerCase(child.name)) {
+					// Some paths are referenced in lowercase. Prefer the spelling with capitals.
+					child.name = part;
 				}
-				parentPath.content.push(instance);
+
+				folder = child;
 			}
-			resolve(data);
-		}).then((data) => {
-			scope.treeData = data as INode;
+
+			folder.items.push(blueprint);
+		}
+
+		finishFolder(root);
+		this.root = Object.freeze(root);
+		this.blueprintsByPartition = Object.freeze(byPartition);
+
+		// The loaded blueprints are sorted into Rime's categories.
+		if (!this.categoryTypes.some((category) => category.types.length > 0)) {
+			this.loadCategoryTypes();
+		}
+	}
+
+	private onFavoritesChanged() {
+		this.favorites = Object.freeze(window.editor.favorites.values()) as Blueprint[];
+	}
+
+	private onSetPrefabs(prefabs: IPrefabHeader[]) {
+		this.prefabs = Object.freeze(prefabs || []) as IPrefabHeader[];
+	}
+
+	private onSetDependencies(dependencies: IProjectDependency[]) {
+		this.dependencies = Object.freeze(dependencies) as IProjectDependency[];
+	}
+
+	private onDependencyResult(result: IDependencyResult) {
+		this.dependencyRefusal = result.ok ? null : result;
+		if (result.op === 'reload' && !result.ok) {
+			window.localStorage.removeItem(RELOAD_STATE_KEY);
+		}
+	}
+
+	private onLevelChanged() {
+		this.levelRevision++;
+	}
+
+	get materialItems(): MaterialItem[] {
+		const items = this.library.materials.map(
+			(entry): MaterialItem => ({
+				id: 'material:' + entry.id,
+				name: entry.path,
+				fileName: entry.name,
+				typeName: 'Material',
+				entry
+			})
+		);
+		return Object.freeze(items) as MaterialItem[];
+	}
+
+	get shaderItems(): ShaderItem[] {
+		const items = this.library.shaders.map(
+			(surface): ShaderItem => ({
+				id: 'shader:' + surface,
+				name: surface,
+				fileName: surface.substring(surface.lastIndexOf('/') + 1),
+				typeName: 'Shader',
+				surface
+			})
+		);
+		return Object.freeze(items) as ShaderItem[];
+	}
+
+	get prefabItems(): PrefabItem[] {
+		const items = this.prefabs
+			.map(
+				(prefab): PrefabItem => ({
+					id: 'prefab:' + prefab.name,
+					name: prefab.name,
+					fileName: prefab.name,
+					typeName: 'Prefab',
+					prefab
+				})
+			)
+			.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+		return Object.freeze(items) as PrefabItem[];
+	}
+
+	get installedItems(): InstalledItem[] {
+		const items = this.catalogItems.map(
+			(catalog): InstalledItem => ({
+				id: 'installed:' + catalog.source + ':' + catalog.id,
+				name: catalog.name,
+				fileName: catalog.name.substring(catalog.name.lastIndexOf('/') + 1),
+				typeName: catalog.type,
+				catalog,
+				blueprint: this.blueprintsByPartition[catalog.id.toLowerCase()] || null
+			})
+		);
+		return Object.freeze(items) as InstalledItem[];
+	}
+
+	get isCatalogSource(): boolean {
+		return this.source === 'installed';
+	}
+
+	get hasPreviousPage(): boolean {
+		return this.catalogOffset > 0 && !this.catalogLoading;
+	}
+
+	get hasNextPage(): boolean {
+		return this.catalogOffset + this.catalogItems.length < this.catalogTotal && !this.catalogLoading;
+	}
+
+	get hasCategories(): boolean {
+		return this.source === 'game' || this.isCatalogSource;
+	}
+
+	get isSurfaceSource(): boolean {
+		return this.source === 'materials' || this.source === 'shaders';
+	}
+
+	get folder(): Folder | null {
+		let folder = this.root;
+
+		for (const name of this.path) {
+			if (!folder) {
+				return null;
+			}
+			folder = folder.byName[name.toLowerCase()];
+		}
+
+		return folder || null;
+	}
+
+	get sourceLabel(): string {
+		return {
+			game: 'Game Content',
+			installed: 'Installed',
+			favorites: 'Favorites',
+			recent: 'Recent',
+			materials: 'Materials',
+			shaders: 'Shaders',
+			prefabs: 'Prefabs'
+		}[this.source];
+	}
+
+	get scopeItems(): Item[] {
+		if (this.source === 'favorites') {
+			return this.favorites;
+		}
+
+		if (this.source === 'recent') {
+			return this.recent;
+		}
+
+		if (this.source === 'materials') {
+			return this.materialItems;
+		}
+
+		if (this.source === 'shaders') {
+			return this.shaderItems;
+		}
+
+		if (this.source === 'prefabs') {
+			return this.prefabItems;
+		}
+
+		if (this.source === 'installed') {
+			return this.installedItems;
+		}
+
+		const out: Blueprint[] = [];
+		if (this.folder) {
+			collect(this.folder, out);
+		}
+		return Object.freeze(out) as Blueprint[];
+	}
+
+	get searched(): Item[] {
+		const terms = this.search
+			.toLowerCase()
+			.split(/\s+/)
+			.filter((term) => term.length > 0);
+
+		// The catalog is searched on the server.
+		if (terms.length === 0 || this.isCatalogSource) {
+			return this.scopeItems;
+		}
+
+		const out = this.scopeItems.filter((item) => {
+			let text = item.name + ' ' + item.fileName;
+			if ('entry' in item) {
+				text += ' ' + item.entry.surface;
+			}
+			text = text.toLowerCase();
+			return terms.every((term) => text.indexOf(term) !== -1);
+		});
+		return Object.freeze(out) as Item[];
+	}
+
+	get categoryOfType(): { [type: string]: string } {
+		const out: { [type: string]: string } = {};
+		for (const category of this.categoryTypes) {
+			for (const type of category.types) {
+				out[type] = category.name;
+			}
+		}
+		return Object.freeze(out);
+	}
+
+	// The category of a loaded blueprint, the one Rime gives its partition.
+	blueprintCategory(type: string): string {
+		return this.categoryOfType[type] || 'Other';
+	}
+
+	// The categories of the search matches in browser order. The catalog counts them on the server.
+	get categoryCounts(): CatalogFacet[] {
+		const counts: { [category: string]: number } = {};
+
+		if (this.isCatalogSource) {
+			for (const facet of this.catalogCategories) {
+				counts[facet.name] = facet.count;
+			}
+		} else {
+			for (const item of this.searched) {
+				const category = this.blueprintCategory(item.typeName);
+				counts[category] = (counts[category] || 0) + 1;
+			}
+		}
+
+		if (this.category !== '' && counts[this.category] === undefined) {
+			counts[this.category] = 0;
+		}
+
+		const order = this.categoryTypes.map((category) => category.name);
+		const rank = (name: string) => (order.indexOf(name) === -1 ? order.length : order.indexOf(name));
+		return Object.keys(counts)
+			.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+			.map((name) => ({ name, count: counts[name] }));
+	}
+
+	// The search matches in the selected category. The catalog filters by category on the server.
+	get categorized(): Item[] {
+		if (this.source !== 'game' || this.category === '') {
+			return this.searched;
+		}
+
+		const out = this.searched.filter((item) => this.blueprintCategory(item.typeName) === this.category);
+		return Object.freeze(out) as Item[];
+	}
+
+	get allCount(): number {
+		if (!this.isCatalogSource) {
+			return this.categorized.length;
+		}
+		return this.catalogTypes.reduce((sum, facet) => sum + facet.count, 0);
+	}
+
+	get typeCounts(): { type: string; count: number }[] {
+		const counts: { [type: string]: number } = {};
+
+		if (this.isCatalogSource) {
+			for (const facet of this.catalogTypes) {
+				counts[facet.name] = facet.count;
+			}
+		} else {
+			for (const item of this.categorized) {
+				counts[item.typeName] = (counts[item.typeName] || 0) + 1;
+			}
+		}
+
+		// The catalog keeps the active type while a new search is on its way.
+		if (this.isCatalogSource && this.typeFilter !== '' && counts[this.typeFilter] === undefined) {
+			counts[this.typeFilter] = 0;
+		}
+
+		return Object.keys(counts)
+			.sort()
+			.map((type) => ({ type, count: counts[type] }));
+	}
+
+	get results(): Item[] {
+		if (this.typeFilter === '') {
+			return this.categorized;
+		}
+
+		const out = this.categorized.filter((item) => item.typeName === this.typeFilter);
+		return Object.freeze(out) as Item[];
+	}
+
+	get columns(): number {
+		if (this.view === 'list') {
+			return 1;
+		}
+		return Math.max(1, Math.floor((this.viewWidth - 8) / TILE_WIDTH));
+	}
+
+	get rowHeight(): number {
+		return this.view === 'list' ? LIST_HEIGHT : TILE_HEIGHT;
+	}
+
+	// Only the rows in view are rendered. Spacers keep the scroll height of the full result.
+	get windowed(): { top: number; bottom: number; rows: { index: number; cells: Cell[] }[] } {
+		const columns = this.columns;
+		const rowHeight = this.rowHeight;
+		const rowCount = Math.ceil(this.results.length / columns);
+		const first = Math.max(0, Math.floor(this.scrollTop / rowHeight) - OVERSCAN_ROWS);
+		const last = Math.min(rowCount, Math.ceil((this.scrollTop + this.viewHeight) / rowHeight) + OVERSCAN_ROWS);
+		const rows: { index: number; cells: Cell[] }[] = [];
+
+		for (let row = first; row < last; row++) {
+			const cells: Cell[] = [];
+			const end = Math.min(this.results.length, (row + 1) * columns);
+
+			for (let index = row * columns; index < end; index++) {
+				cells.push({ index, item: this.results[index] });
+			}
+
+			rows.push({ index: row, cells });
+		}
+
+		return {
+			top: first * rowHeight,
+			bottom: Math.max(0, rowCount - Math.max(first, last)) * rowHeight,
+			rows
+		};
+	}
+
+	// The loaded blueprint behind the selection, which can be placed and favorited.
+	kindLabels = kindLabels;
+	openGameplay = openGameplay;
+
+	get selectedKind() {
+		return this.selectedBlueprint && gameplayKind(this.selectedBlueprint.typeName);
+	}
+
+	get selectedBlueprint(): Blueprint | null {
+		const item = this.selected;
+		if (item instanceof Blueprint) {
+			return item;
+		}
+		return item && 'catalog' in item ? item.blueprint : null;
+	}
+
+	get selectedIsFavorite(): boolean {
+		return this.selectedBlueprint !== null && this.favorites.indexOf(this.selectedBlueprint) !== -1;
+	}
+
+	get emptyText(): string {
+		if (this.source === 'game' && !this.root) {
+			return 'Waiting for the game to send its blueprints';
+		}
+		if (this.isCatalogSource) {
+			if (this.catalogError !== '') {
+				return 'Installed content is unavailable: ' + this.catalogError;
+			}
+			if (this.catalogIndexing && this.catalogTotal === 0) {
+				return 'Indexing installed content. Results appear when the first index is complete';
+			}
+			if (this.catalogLoading) {
+				return 'Searching installed content';
+			}
+			if (this.category === '' && this.typeFilter === '' && this.categoryCounts.length > 0) {
+				const names = this.categoryCounts.map((c) => c.name).join(', ');
+				return 'No main assets match. Matches are under ' + names;
+			}
+			if (this.search.trim() === '' && this.category === '' && this.typeFilter === '') {
+				return 'The installed content catalog is empty';
+			}
+		}
+		if (this.scopeItems.length > 0) {
+			return 'No matching assets';
+		}
+		if (this.isSurfaceSource && this.library.scanning) {
+			return 'Scanning the level for materials';
+		}
+		return {
+			game: 'No matching assets',
+			installed: 'No matching assets',
+			favorites: 'No favorites',
+			recent: 'Nothing placed in this session',
+			materials: 'No materials found. Scan the level or select an object to index its materials',
+			shaders: 'No shaders found. Scan the level or select an object to index its shaders',
+			prefabs: 'No saved prefabs'
+		}[this.source];
+	}
+
+	get hint(): string {
+		if (this.source === 'materials') {
+			return 'Double-click to open a material';
+		}
+		if (this.source === 'shaders') {
+			return 'Double-click to open a shader';
+		}
+		if (this.source === 'prefabs') {
+			return 'Double-click to open a prefab in the prefab editor';
+		}
+		if (this.isCatalogSource) {
+			return 'Select an asset to place it or add it to the project';
+		}
+		return 'Double-click to open gameplay assets or place objects in the level';
+	}
+
+	get countText(): string {
+		if (this.isCatalogSource) {
+			let text = `${this.catalogTotal} items`;
+			if (this.catalogItems.length > 0) {
+				const first = this.catalogOffset + 1;
+				const last = this.catalogOffset + this.catalogItems.length;
+				text = `${first}-${last} of ${text}`;
+			}
+			if (this.catalogIndexing) {
+				text += ', indexing, results may be incomplete';
+			}
+			if (this.catalogIndexError !== '') {
+				text += ', last index refresh failed: ' + this.catalogIndexError;
+			}
+			return text;
+		}
+
+		const total = this.scopeItems.length;
+		const shown = this.results.length;
+		return shown === total ? `${total} items` : `${shown} of ${total} items`;
+	}
+
+	// Where the selected asset is used, from the level objects and the surface library.
+	get references(): string {
+		// Read for the dependency: the level objects themselves are not observed.
+		// eslint-disable-next-line @typescript-eslint/no-unused-expressions
+		this.levelRevision;
+
+		const item = this.selected;
+		if (!item) {
+			return '';
+		}
+
+		if (item instanceof Blueprint) {
+			return this.placements(item);
+		}
+
+		if ('catalog' in item) {
+			if (item.blueprint) {
+				return this.placements(item.blueprint);
+			}
+			return `${item.catalog.source} - ${plural(item.catalog.bundles.length, 'bundle')}`;
+		}
+
+		if ('entry' in item) {
+			const go = window.editor.getGameObjectByGuidStr(item.entry.objectGuid);
+			const owner = go ? go.name || go.blueprintCtrRef.name : 'an object not in the level';
+			return `${owner} - ${item.entry.surface}`;
+		}
+
+		if ('surface' in item) {
+			const count = this.library.materials.filter((entry) => entry.surface === item.surface).length;
+			return 'Used by ' + plural(count, 'material');
+		}
+
+		const instances = new Set<string>();
+		for (const go of this.levelObjects()) {
+			if (go.prefab && go.prefab.name === item.prefab.name) {
+				instances.add(String(go.prefab.instanceId));
+			}
+		}
+		return `v${item.prefab.version}, ${plural(item.prefab.members, 'member')}, ${plural(
+			instances.size,
+			'placement'
+		)}`;
+	}
+
+	placements(blueprint: Blueprint): string {
+		const count = this.levelObjects().filter((go) =>
+			go.blueprintCtrRef.instanceGuid.equals(blueprint.instanceGuid)
+		).length;
+		return count === 0 ? 'Not placed in the level' : plural(count, 'placement') + ' in the level';
+	}
+
+	@Watch('path')
+	@Watch('source')
+	@Watch('search')
+	@Watch('category')
+	@Watch('typeFilter')
+	@Watch('view')
+	onScopeChanged() {
+		this.scrollTo(0);
+	}
+
+	@Watch('source')
+	onSourceChanged() {
+		window.clearTimeout(this.catalogTimer);
+	}
+
+	// Types belong to a category.
+	@Watch('category')
+	onCategoryChanged() {
+		this.typeFilter = '';
+	}
+
+	// Typing waits for a pause before the catalog is searched.
+	@Watch('search')
+	@Watch('category')
+	@Watch('typeFilter')
+	onCatalogQueryChanged() {
+		if (!this.isCatalogSource) {
+			return;
+		}
+		window.clearTimeout(this.catalogTimer);
+		this.catalogTimer = window.setTimeout(() => this.queryCatalog(0), CATALOG_SEARCH_DELAY_MS);
+	}
+
+	private connectCatalog() {
+		if (!this.catalogConnected) {
+			connectAssetSession();
+			this.catalogConnected = true;
+		}
+	}
+
+	async loadCategoryTypes() {
+		this.connectCatalog();
+		try {
+			const page = await searchCatalog({ search: '', offset: 0, limit: 0, category: '', type: '' });
+			this.categoryTypes = Object.freeze(page.categoryTypes || []) as CatalogCategory[];
+		} catch (error) {
+			console.warn('The catalog categories are unavailable: ' + (error as Error).message);
+		}
+	}
+
+	async queryCatalog(offset: number) {
+		window.clearTimeout(this.catalogTimer);
+		this.connectCatalog();
+
+		const query = ++this.catalogQuery;
+		this.catalogLoading = true;
+		this.catalogError = '';
+
+		try {
+			const page = await searchCatalog({
+				search: this.search.trim(),
+				offset,
+				limit: CATALOG_PAGE_SIZE,
+				category: this.category,
+				type: this.typeFilter
+			});
+			if (query !== this.catalogQuery) {
+				return;
+			}
+			this.catalogItems = Object.freeze(page.items) as CatalogItem[];
+			this.catalogCategories = Object.freeze(page.categories || []) as CatalogFacet[];
+			this.catalogTypes = Object.freeze(page.types || []) as CatalogFacet[];
+			this.categoryTypes = Object.freeze(page.categoryTypes || []) as CatalogCategory[];
+			this.catalogTotal = page.total;
+			this.catalogOffset = offset;
+			this.catalogIndexing = page.indexing === true;
+			this.catalogIndexError = page.error || '';
+
+			if (this.catalogIndexing && this.isCatalogSource) {
+				this.catalogTimer = window.setTimeout(() => this.queryCatalog(offset), CATALOG_INDEXING_POLL_MS);
+			}
+		} catch (error) {
+			if (query !== this.catalogQuery) {
+				return;
+			}
+			this.catalogItems = [];
+			this.catalogCategories = [];
+			this.catalogTypes = [];
+			this.catalogTotal = 0;
+			this.catalogOffset = 0;
+			this.catalogIndexing = false;
+			this.catalogIndexError = '';
+			this.catalogError = (error as Error).message;
+		} finally {
+			if (query === this.catalogQuery) {
+				this.catalogLoading = false;
+			}
+		}
+	}
+
+	previousPage() {
+		if (this.hasPreviousPage) {
+			this.queryCatalog(Math.max(0, this.catalogOffset - CATALOG_PAGE_SIZE));
+			this.scrollTo(0);
+		}
+	}
+
+	nextPage() {
+		if (this.hasNextPage) {
+			this.queryCatalog(this.catalogOffset + CATALOG_PAGE_SIZE);
+			this.scrollTo(0);
+		}
+	}
+
+	@Watch('results')
+	onResultsChanged() {
+		const selected = this.selected;
+		if (selected) {
+			this.selected = this.results.find((item) => item.id === selected.id) || null;
+		}
+	}
+
+	@Watch('categorized')
+	onCategorizedChanged() {
+		if (this.isCatalogSource) {
+			return;
+		}
+		if (this.typeFilter !== '' && !this.categorized.some((item) => item.typeName === this.typeFilter)) {
+			this.typeFilter = '';
+		}
+	}
+
+	measure() {
+		const scroller = this.$refs.scroller as HTMLElement;
+		if (!scroller) {
+			return;
+		}
+		if (scroller.clientWidth !== this.viewWidth) {
+			this.viewWidth = scroller.clientWidth;
+		}
+		if (scroller.clientHeight !== this.viewHeight) {
+			this.viewHeight = scroller.clientHeight;
+		}
+	}
+
+	onScroll() {
+		this.scrollTop = (this.$refs.scroller as HTMLElement).scrollTop;
+		this.measure();
+	}
+
+	scrollTo(top: number) {
+		const scroller = this.$refs.scroller as HTMLElement;
+		scroller.scrollTop = top;
+		this.scrollTop = scroller.scrollTop;
+	}
+
+	create() {
+		signals.newWeapon.emit();
+	}
+
+	openSource(source: Source) {
+		if (source !== this.source) {
+			this.view = source === 'installed' || source === 'materials' || source === 'shaders' ? 'list' : 'grid';
+		}
+		this.source = source;
+
+		if (source === 'prefabs') {
+			window.vext.SendMessage(new ListPrefabsMessage());
+		} else if (source === 'installed') {
+			this.queryCatalog(0);
+		} else if (this.isSurfaceSource && this.library.materials.length === 0) {
+			this.scan();
+		}
+	}
+
+	scan() {
+		scanLevel();
+	}
+
+	openPath(length: number) {
+		this.source = 'game';
+		this.path = this.path.slice(0, length);
+	}
+
+	openFolder(child: Folder) {
+		this.path = this.path.concat(child.name);
+	}
+
+	private onItemMouseDown(e: MouseEvent) {
+		if (e.button !== 0) {
+			return;
+		}
+
+		let target = e.target as HTMLElement | null;
+		while (target && target.getAttribute('data-idx') === null) {
+			target = target.parentElement;
+		}
+		if (!target) {
+			return;
+		}
+
+		const index = parseInt(target.getAttribute('data-idx') as string, 10);
+		const item = this.results[index];
+		if (!item) {
+			return;
+		}
+
+		const now = Date.now();
+		const isDoubleClick = item.id === this.lastDownId && now - this.lastDownTime < DOUBLE_CLICK_MS;
+		this.lastDownId = isDoubleClick ? '' : item.id;
+		this.lastDownTime = now;
+
+		this.selected = item;
+		if (isDoubleClick) {
+			this.open(item);
+		}
+	}
+
+	open(item: Item) {
+		if (item instanceof Blueprint || 'catalog' in item) {
+			const blueprint = item instanceof Blueprint ? item : item.blueprint;
+			if (!blueprint) return;
+			const kind = gameplayKind(blueprint.typeName);
+			if (!kind) return this.place(blueprint);
+			showGameplay({
+				kind,
+				path: blueprint.name.toLowerCase(),
+				partition: blueprint.partitionGuid.toString(),
+				instance: blueprint.instanceGuid.toString()
+			});
+		} else if ('entry' in item) {
+			openMaterial(item.entry);
+		} else if ('surface' in item) {
+			openShader(item.surface);
+		} else {
+			signals.openPrefab.emit(item.prefab.name);
+		}
+	}
+
+	openEffect({ name, partitionGuid, instanceGuid }: Blueprint) {
+		showGameplay({
+			kind: 'effect',
+			path: name.toLowerCase(),
+			partition: partitionGuid.toString(),
+			instance: instanceGuid.toString()
 		});
 	}
 
-	// Gameface port: fired by the delegated listener on the tree scroll container (per-row
-	// listeners are unreliable). Both mousedown and click fire this; onNodeSelected is
-	// idempotent so double-firing is harmless.
-	onExplorerActivate(o: { node: Node; event: MouseEvent }) {
-		if (o && o.node) {
-			this.onNodeSelected(o.node);
-		}
+	openShaderOf(entry: MaterialEntry) {
+		openShader(entry.surface, entry);
 	}
 
-	// Called directly from the slot click (infinite-tree's on-select-node fires
-	// unreliably in Gameface) -> guarantees Project Data loads + the folder highlights.
-	onNodeSelected(node: Node) {
-		if (!node) {
+	hasTypeIcon(item: Item): boolean {
+		return item instanceof Blueprint || 'catalog' in item;
+	}
+
+	isInstalled(item: Item): boolean {
+		return 'catalog' in item;
+	}
+
+	isUnloaded(item: Item): boolean {
+		return 'catalog' in item && item.blueprint === null;
+	}
+
+	// An installed object that can be placed once the project loads the bundles it comes from.
+	needsDependency(item: Item): item is InstalledItem {
+		return this.isUnloaded(item) && isPlaceableType(item.typeName);
+	}
+
+	itemTitle(item: Item): string {
+		return this.needsDependency(item) ? item.name + '\n' + this.dependencyText(item) : item.name;
+	}
+
+	dependencyOf(item: InstalledItem): IProjectDependency | null {
+		return this.dependencies.find((dependency) => dependency.id === item.catalog.id.toLowerCase()) || null;
+	}
+
+	dependencyText(item: InstalledItem): string {
+		const refusal = this.dependencyRefusal;
+		if (refusal && refusal.id === item.catalog.id.toLowerCase()) {
+			return `Could not ${refusal.op} the dependency: ${refusal.reason || 'the server refused'}`;
+		}
+
+		const dependency = this.dependencyOf(item);
+		if (!dependency) {
+			return 'Not loaded in this level';
+		}
+		if (dependency.state === 'missing') {
+			return 'Dependency missing: ' + (dependency.reason || 'its bundles are not installed');
+		}
+		// A loaded dependency whose blueprint is not registered yet is still waiting for the level load.
+		return 'Dependency added. Save and reload to place it';
+	}
+
+	// The dependency is added but its bundles load only with the next level load.
+	needsReload(item: InstalledItem): boolean {
+		const dependency = this.dependencyOf(item);
+		return dependency !== null && dependency.state !== 'missing';
+	}
+
+	// The Content Browser opens on the same source and search after the reload. The page is rebuilt then, but
+	// Gameface keeps localStorage for the client run.
+	saveAndReload() {
+		signals.saveAndReloadRequested.emit(() => {
+			window.localStorage.setItem(RELOAD_STATE_KEY, JSON.stringify({ source: this.source, search: this.search }));
+		});
+	}
+
+	private restoreReloadState() {
+		const raw = window.localStorage.getItem(RELOAD_STATE_KEY);
+		if (!raw) {
 			return;
 		}
-		this.selectedId = node.id;
-		this.list = this.buildList(node);
-		this.selected = node;
+		window.localStorage.removeItem(RELOAD_STATE_KEY);
+		const state = JSON.parse(raw) as { source: Source; search: string };
+		this.search = state.search;
+		this.openSource(state.source);
 	}
 
-	onSelectNode(node: Node) {
-		if (node === null) {
-			this.list = [];
-			this.selected = null;
+	addDependency(item: InstalledItem) {
+		this.dependencyRefusal = null;
+		window.vext.SendMessage(new AddDependencyMessage(item.catalog));
+	}
+
+	removeDependency(item: InstalledItem) {
+		this.dependencyRefusal = null;
+		window.vext.SendMessage(new RemoveDependencyMessage(item.catalog.id.toLowerCase()));
+	}
+
+	isSelected(item: Item): boolean {
+		return this.selected !== null && this.selected.id === item.id;
+	}
+
+	levelObjects(): GameObject[] {
+		return window.editor.gameObjects.values();
+	}
+
+	place(blueprint: Blueprint) {
+		if (window.editor.SpawnBlueprint(blueprint) === false) {
 			return;
 		}
-		this.list = this.buildList(node);
-		if (this.selected) {
-			this.selected.state.selected = false;
-		}
-		this.selected = node;
-		// this.selected.state.selected = true;
-		this.$set(node.state, 'enabled', true);
-		this.$set(node.state, 'selected', true);
+		const recent = this.recent.filter((item) => item.id !== blueprint.id);
+		recent.unshift(blueprint);
+		this.recent = Object.freeze(recent.slice(0, RECENT_LIMIT)) as Blueprint[];
 	}
 
-	// Gameface port: selecting a big folder (Objects has thousands of blueprints) used
-	// to FREEZE for a second. The cost wasn't rendering (the grid is virtualized now) —
-	// it was Vue DEEP-OBSERVING every blueprint object when the array was assigned to
-	// the reactive `list`. The blueprints are read-only in the grid, so Object.freeze()
-	// the result: Vue skips observation of non-extensible objects, making assignment
-	// O(1) instead of O(n * fields). Also flatten via push (not repeated concat, which
-	// was ~O(n^2)).
-	private buildList(node: Node): Blueprint[] {
-		const out: Blueprint[] = [];
-		this.collectBlueprints(node, out);
-		return Object.freeze(out) as unknown as Blueprint[];
-	}
-
-	private collectBlueprints(node: Node, out: Blueprint[]): void {
-		if (node.content) {
-			const content = node.content as Blueprint[];
-			for (let i = 0; i < content.length; i++) {
-				out.push(content[i]);
-			}
-		}
-		if (node.children) {
-			for (let i = 0; i < node.children.length; i++) {
-				this.collectBlueprints(node.children[i] as Node, out);
-			}
-		}
-	}
-
-	cleanPath(path: string) {
-		if (!this.selected) {
-			return path;
-		}
-		return path.replace(this.selected.path, '');
-	}
-
-	// Gameface port: type icons via CSS `content:url()` don't render in Gameface;
-	// use a real <img src> per blueprint type (Default.svg fallback).
-	iconSrc(type: string): string {
-		try {
-			// eslint-disable-next-line @typescript-eslint/no-var-requires
-			return require('@/icons/types/new/' + type + '.svg');
-		} catch (e) {
-			// eslint-disable-next-line @typescript-eslint/no-var-requires
-			return require('@/icons/types/new/Default.svg');
-		}
-	}
-
-	shouldSelectNode() {
-		console.log('ShouldSelect');
-		return true;
-	}
-
-	SpawnBlueprint(blueprint: Blueprint) {
+	toggleFavorite() {
+		const blueprint = this.selectedBlueprint;
 		if (!blueprint) {
 			return;
 		}
-		window.editor.SpawnBlueprint(blueprint);
+		if (this.selectedIsFavorite) {
+			window.editor.RemoveFavorite(blueprint);
+		} else {
+			window.editor.AddFavorite(blueprint);
+		}
+	}
+
+	// Shows an asset path from Details: opens its folder, clears search and filter, selects it.
+	onReveal(assetPath: string) {
+		const blueprint = window.editor.blueprintManager.findByName(assetPath);
+		const parts = blueprint ? getPaths(blueprint.name) : assetPath.split('/').filter((part) => part.length > 0);
+
+		const path: string[] = [];
+		let folder = this.root;
+		for (const part of parts) {
+			const child = folder ? folder.byName[part.toLowerCase()] : undefined;
+			if (!child) {
+				break;
+			}
+			path.push(child.name);
+			folder = child;
+		}
+
+		this.source = 'game';
+		this.search = '';
+		this.category = '';
+		this.typeFilter = '';
+		this.path = path;
+		this.selected = blueprint;
+
+		if (!blueprint) {
+			return;
+		}
+
+		// Wait for the watchers that reset the scroll, then scroll the item into view.
+		this.$nextTick(() => {
+			const index = this.results.indexOf(blueprint);
+			if (index === -1) {
+				return;
+			}
+			const row = Math.floor(index / this.columns);
+			this.scrollTo(Math.max(0, row * this.rowHeight - this.viewHeight / 2));
+		});
+	}
+
+	typeLabel(type: string): string {
+		return typeLabel(type);
+	}
+
+	// Gameface port: type icons via CSS `content:url()` don't render in Gameface,
+	// so each item uses an <img> with the icon for its type (Default.svg fallback).
+	iconSrc(type: string): string {
+		if (this.iconCache[type] === undefined) {
+			try {
+				// eslint-disable-next-line @typescript-eslint/no-var-requires
+				this.iconCache[type] = require('@/icons/types/new/' + type + '.svg');
+			} catch (e) {
+				// eslint-disable-next-line @typescript-eslint/no-var-requires
+				this.iconCache[type] = require('@/icons/types/new/Default.svg');
+			}
+		}
+		return this.iconCache[type];
 	}
 }
 </script>
-<style lang="scss" scoped>
-.expand {
-	display: inline;
+
+<style scoped>
+.content-browser {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	min-height: 0;
+	background: #1b1e22;
+	color: #e3e6ea;
+	font-family: Roboto, sans-serif;
+	font-size: 13px;
 }
 
-.type {
-	text-align: right;
+.cb-toolbar,
+.cb-filters,
+.cb-status {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	flex: 0 0 auto;
+	background: #292d32;
+	border-bottom: 1px solid #15181b;
+	padding: 0 6px;
+}
+.cb-toolbar {
+	height: 32px;
+}
+.cb-filters {
+	height: 28px;
+	overflow-x: auto;
+	overflow-y: hidden;
+}
+.cb-status {
+	height: 28px;
+	border-bottom: none;
+	border-top: 1px solid #15181b;
+}
+
+.cb-crumbs {
+	display: flex;
+	flex-direction: row;
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+}
+.cb-crumb {
+	color: #abb3bd;
+	cursor: pointer;
+	padding: 0 2px;
+	flex: 0 0 auto;
+}
+.cb-crumb:hover,
+.cb-crumb.current {
+	color: #e3e6ea;
+}
+.cb-sep {
+	color: #abb3bd;
+	padding-right: 4px;
+}
+.cb-create {
+	flex: 0 0 80px;
+	margin: 0 6px;
+}
+
+.cb-search {
+	display: flex;
+	flex: 0 1 260px;
+	min-width: 120px;
+	margin: 0 6px;
+}
+
+.cb-toggle,
+.cb-chip,
+.cb-button {
+	flex: 0 0 auto;
+	padding: 3px 8px;
+	margin-left: 4px;
+	color: #abb3bd;
+	background: #1e2125;
+	border: 1px solid #15181b;
+	border-radius: 2px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.cb-toggle:hover,
+.cb-chip:hover,
+.cb-button:hover {
+	color: #e3e6ea;
+}
+.cb-toggle.active,
+.cb-chip.active {
+	color: #e3e6ea;
+	border-color: #65b5ed;
+}
+.cb-chip {
+	padding: 1px 8px;
+	margin-left: 0;
+	margin-right: 4px;
+}
+.cb-button.disabled {
+	color: #5c636b;
+	cursor: default;
+}
+.cb-button.primary {
+	color: #1b1e22;
+	background: #65b5ed;
+	border-color: #65b5ed;
+}
+
+.cb-body {
+	display: flex;
+	flex-direction: row;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+.cb-side {
+	flex: 0 0 190px;
+	overflow-y: auto;
+	overflow-x: hidden;
+	background: #292d32;
+	border-right: 1px solid #15181b;
+	padding: 4px 0;
+}
+.cb-side-title {
+	color: #abb3bd;
+	padding: 10px 10px 4px 10px;
+	border-top: 1px solid #15181b;
+	margin-top: 6px;
+}
+.cb-side-item {
+	display: flex;
+	flex-direction: row;
+	height: 24px;
+	align-items: center;
+	padding: 0 10px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.cb-side-item:hover {
+	background: #1e2125;
+}
+.cb-side-item.active {
+	color: #65b5ed;
+}
+.cb-side-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.cb-side-count {
+	flex: 0 0 auto;
+	color: #abb3bd;
+	padding-left: 6px;
+}
+
+.cb-main {
+	position: relative;
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding: 0 4px;
+}
+.cb-empty {
+	color: #abb3bd;
+	padding: 16px;
+}
+
+.cb-grid-row {
+	display: flex;
+	flex-direction: row;
+	height: 92px;
+}
+.cb-tile {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	flex: 0 0 auto;
+	width: 104px;
+	height: 84px;
+	margin: 4px;
+	padding: 6px 4px 0 4px;
+	box-sizing: border-box;
+	background: #292d32;
+	border: 1px solid #15181b;
+	border-radius: 2px;
+	cursor: pointer;
+}
+.cb-tile:hover {
+	background: #30353b;
+}
+.cb-tile.unloaded,
+.cb-row.unloaded {
+	opacity: 0.6;
+}
+.cb-tile.selected,
+.cb-row.selected {
+	border-color: #65b5ed;
+}
+.cb-tile-icon {
+	width: 36px;
+	height: 36px;
+	flex: 0 0 auto;
+	margin-bottom: 4px;
+}
+.cb-tile-name,
+.cb-tile-type {
+	width: 100%;
+	text-align: center;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.cb-tile-type {
+	color: #abb3bd;
+	font-size: 11px;
+}
+
+.cb-list-row {
+	display: flex;
+	height: 24px;
+}
+.cb-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 0 6px;
+	border: 1px solid transparent;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.cb-row:hover {
+	background: #292d32;
+}
+.cb-row-icon {
+	width: 16px;
+	height: 16px;
+	flex: 0 0 16px;
+	margin-right: 6px;
+}
+.cb-row-name {
+	flex: 0 0 30%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.cb-row-path {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: #abb3bd;
+	padding: 0 8px;
+}
+.cb-row-type {
+	flex: 0 0 auto;
+	color: #65b5ed;
+}
+
+.cb-count {
+	color: #abb3bd;
+	margin-right: 12px;
+	flex: 0 0 auto;
+}
+.cb-status-path {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.cb-unloaded {
+	flex: 0 0 auto;
+	color: #abb3bd;
+	padding: 0 8px;
+}
+.cb-hint {
+	flex: 1 1 auto;
+	color: #abb3bd;
+}
+.cb-references {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #abb3bd;
+	padding: 0 8px;
 }
 </style>

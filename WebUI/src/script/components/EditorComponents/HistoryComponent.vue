@@ -1,5 +1,6 @@
 <template>
-	<EditorComponent id="history-component" title="History">
+	<EditorComponent id="history-component" class="history-panel" title="History" :showHeader="false">
+		<div v-if="undos.length === 0 && redos.length === 0" class="history-empty">No edits yet.</div>
 		<ul class="undos">
 			<li
 				v-for="undoEntry in undos"
@@ -32,8 +33,17 @@ import Command from '@/script/libs/three/Command';
 	}
 })
 export default class HistoryComponent extends EditorComponent {
+	private connection: { disconnect(): void } | null = null;
+
 	mounted() {
-		signals.historyChanged.connect(this.onHistoryChanged.bind(this));
+		this.connection = signals.historyChanged.connect(this.onHistoryChanged.bind(this));
+		this.onHistoryChanged();
+	}
+
+	beforeDestroy() {
+		if (this.connection) {
+			this.connection.disconnect();
+		}
 	}
 
 	undos: Command[] = [];
@@ -134,29 +144,39 @@ export default class HistoryComponent extends EditorComponent {
 <style lang="scss" scoped>
 /* Gameface (Cohtml) restricts descendant combinators and :last-child, so the current step is
    marked with an explicitly bound class instead of inferring it from tree position. */
-/* Same type scale as the Inspector rows: 12px, muted time, readable name. */
+.history-panel {
+	background: #292d32;
+	color: #dfe4ea;
+}
+
+.history-empty {
+	padding: 8px 10px;
+	font-size: 12px;
+	color: #abb3bd;
+}
+
 .undos,
 .redos {
 	margin: 0;
-	padding: 2px 0;
+	padding: 0;
 	list-style: none;
 }
 
 .history-entry {
 	display: flex;
 	align-items: center;
+	height: 25px;
 	cursor: pointer;
-	padding: 2px 10px;
-	font-size: 12px;
-	line-height: 1.4;
+	padding: 0 10px;
+	font-size: 13px;
 	color: #dfe4ea;
 }
 
 .history-time {
 	flex: 0 0 auto;
 	margin-right: 8px;
-	color: #7a8797;
-	font-size: 11px;
+	color: #abb3bd;
+	font-size: 12px;
 }
 
 .history-name {
@@ -168,21 +188,21 @@ export default class HistoryComponent extends EditorComponent {
 }
 
 .history-entry:hover {
-	background-color: rgba(255, 255, 255, 0.06);
+	background-color: #33383f;
 }
 
 .history-entry.current {
-	background-color: #0a6aa1;
-	color: #fff;
+	background-color: #305b83;
+	color: #ffffff;
 }
 
 .history-entry.current .history-time {
-	color: #cfe6ff;
+	color: #dfe4ea;
 }
 
-/* Redone-away entries: dimmed, and separated from the applied ones. */
+/* Undone entries that can still be redone: dimmed, and separated from the applied ones. */
 .redos {
-	opacity: 0.6;
-	border-top: 1px solid rgba(255, 255, 255, 0.12);
+	opacity: 0.55;
+	border-top: 1px solid #15181b;
 }
 </style>

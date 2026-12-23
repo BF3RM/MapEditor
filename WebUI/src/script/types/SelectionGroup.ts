@@ -186,22 +186,22 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	public deselectAll() {
-		for (const go of this.selectedGameObjects) {
+		const selection = this.selectedGameObjects;
+		this.makeParentsInvisible();
+		this.selectedGameObjects = [];
+		for (const go of selection) {
 			go.onDeselect();
 			signals.deselectedGameObject.emit(go.guid);
 		}
-
-		this.makeParentsInvisible();
-		this.selectedGameObjects = [];
 	}
 
 	// Find game object, deselect it and remove it from array.
 	public deselect(gameObject: GameObject) {
 		const index = this.selectedGameObjects.findIndex((go) => go.guid === gameObject.guid);
 		if (index === -1) return;
-		signals.deselectedGameObject.emit(gameObject.guid);
 		gameObject.onDeselect();
 		this.selectedGameObjects.splice(index, 1);
+		signals.deselectedGameObject.emit(gameObject.guid);
 		if (!window.vext.executing) {
 			// this.makeParentsInvisible();
 			// this.makeParentsVisible();

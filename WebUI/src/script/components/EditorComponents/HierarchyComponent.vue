@@ -1,7 +1,15 @@
 <template>
-	<EditorComponent id="explorer-component" class="tree-panel" title="Scene Instances">
+	<EditorComponent id="explorer-component" class="tree-panel outliner" title="Scene Instances" :showHeader="false">
 		<div class="header">
 			<Search v-model="search" />
+			<!-- Plain element, not <button>: Gameface paints a native white face on a button. -->
+			<span
+				class="outliner-action"
+				:class="{ inactive: selected.length === 0 }"
+				title="Scroll to the selected object"
+				@click="onFindSelected"
+				>Find selected</span
+			>
 		</div>
 		<infinite-tree-component
 			class="scrollable datafont"
@@ -32,6 +40,7 @@
 				@node:click="onNodeClick"
 			/>
 		</infinite-tree-component>
+		<div class="outliner-footer" v-if="selected.length > 0">{{ selected.length }} selected</div>
 	</EditorComponent>
 	<!--<ListComponent class="datafont" title="Explorer data"
 					:list="list"
@@ -107,18 +116,79 @@ export default class HierarchyComponent extends EditorComponent {
 	@Ref('infiniteTreeComponent')
 	infiniteTreeComponent: any;
 
+	private connections: { disconnect(): void }[] = [];
+
 	public mounted() {
 		console.log('Mounted');
-		signals.spawnedGameObject.connect(this.onSpawnedGameObject.bind(this));
-		signals.deletedGameObject.connect(this.onDeletedGameObject.bind(this));
 		// signals.enabledGameObject.connect(this.onEnabledBlueprint.bind(this));
 		// signals.disabledGameObject.connect(this.onDisabledBlueprint.bind(this));
-		signals.selectedGameObject.connect(this.onSelectedGameObject.bind(this));
-		signals.deselectedGameObject.connect(this.onDeselectedGameObject.bind(this));
-		signals.objectChanged.connect(this.onObjectChanged.bind(this));
+		this.connections = [
+			signals.spawnedGameObject.connect(this.onSpawnedGameObject.bind(this)),
+			signals.deletedGameObject.connect(this.onDeletedGameObject.bind(this)),
+			signals.selectedGameObject.connect(this.onSelectedGameObject.bind(this)),
+			signals.deselectedGameObject.connect(this.onDeselectedGameObject.bind(this)),
+			signals.objectChanged.connect(this.onObjectChanged.bind(this))
+		];
 
 		if (this.infiniteTreeComponent !== undefined) {
 			this.tree = this.infiniteTreeComponent.tree as InfiniteTree;
+		}
+
+		this.restoreScene();
+	}
+
+	beforeDestroy() {
+		for (const connection of this.connections) {
+			connection.disconnect();
+		}
+	}
+
+	// The panel can be closed and opened again after the level has loaded, so rebuild the tree
+	// and the selection from the objects the editor already tracks.
+	private restoreScene() {
+		const nodes = new Map<string, INode>();
+
+		window.editor.gameObjects.forEach((_guid: Guid, gameObject: GameObject) => {
+			if (gameObject.parentData.typeName === 'previewSpawn') return;
+
+			const node = this.createNode(gameObject);
+			nodes.set(node.id as string, node);
+		});
+
+		const roots = new Map<string, INode[]>([
+			['vanilla_root', []],
+			['custom_root', []]
+		]);
+
+		window.editor.gameObjects.forEach((_guid: Guid, gameObject: GameObject) => {
+			const node = nodes.get(gameObject.guid.toString());
+			if (!node) return;
+
+			const parent = nodes.get(gameObject.parentData.guid.toString());
+			if (parent) {
+				parent.children!.push(node);
+				return;
+			}
+
+			const rootId =
+				gameObject.origin === GAMEOBJECT_ORIGIN.VANILLA || gameObject.origin == GAMEOBJECT_ORIGIN.NOHAVOK
+					? 'vanilla_root'
+					: 'custom_root';
+			roots.get(rootId)!.push(node);
+		});
+
+		for (const [rootId, children] of roots) {
+			if (children.length > 0) {
+				this.tree.addChildNodes(children, undefined, this.tree.getNodeById(rootId));
+			}
+		}
+
+		for (const gameObject of window.editor.selectionGroup.selectedGameObjects) {
+			const node = this.tree.getNodeById(gameObject.guid.toString());
+			if (node) {
+				node.state.selected = true;
+				this.selected.push(node);
+			}
 		}
 	}
 
@@ -214,14 +284,13 @@ export default class HierarchyComponent extends EditorComponent {
 	}
 
 	onSelectedGameObject(guid: Guid, isMultipleSelection?: boolean, scrollTo?: boolean) {
-		const currentNode = this.tree.getNodeById(guid.toString());
-		// console.log(isMultipleSelection);
-		currentNode.state.selected = true;
 		if (guid.isEmpty()) {
 			this.list = [];
 			this.selected = [];
 			return;
 		}
+		const currentNode = this.tree.getNodeById(guid.toString());
+		if (!currentNode) return;
 		if (!isMultipleSelection && this.selected.length > 0) {
 			this.selected.forEach((node) => {
 				node.state.selected = false;
@@ -237,6 +306,15 @@ export default class HierarchyComponent extends EditorComponent {
 				this.infiniteTreeComponent.scrollTo(currentNode);
 			}, 1);
 		}
+	}
+
+	onFindSelected() {
+		if (this.selected.length === 0) return;
+		const node = this.selected[this.selected.length - 1];
+		this.infiniteTreeComponent.openParentNodes(node);
+		setTimeout(() => {
+			this.infiniteTreeComponent.scrollTo(node);
+		}, 1);
 	}
 
 	private onDeselectedGameObject(guid: Guid) {
@@ -355,6 +433,8 @@ export default class HierarchyComponent extends EditorComponent {
 			window.editor.SelectMultiple(this.getConsecutiveNodesGuids(selectedNode));
 		} else {
 			window.editor.Select(guid, e.ctrlKey, false, true);
+			const object = window.editor.getGameObjectByGuid(guid);
+			if (object && !e.ctrlKey) signals.clickedInOutliner.emit(object);
 		}
 		// Push the selection to Lua so the native selection box + gizmo appear (the 3D
 		// pick path does this; a tree click must too, or nothing shows in the world).
@@ -451,5 +531,49 @@ export default class HierarchyComponent extends EditorComponent {
 <style lang="scss" scoped>
 .expand {
 	display: inline;
+}
+
+.outliner {
+	background: #292d32;
+	color: #dfe4ea;
+	font-size: 13px;
+}
+
+.header {
+	align-items: center;
+	padding: 7px 8px;
+	border-bottom: 1px solid #15181b;
+}
+
+.outliner-action {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	height: 24px;
+	margin-left: 6px;
+	padding: 0 8px;
+	background-color: #404751;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	color: #dfe4ea;
+	white-space: nowrap;
+	cursor: pointer;
+
+	&:hover {
+		background-color: #505b68;
+	}
+
+	&.inactive {
+		opacity: 0.48;
+		cursor: default;
+	}
+}
+
+.outliner-footer {
+	flex: 0 0 auto;
+	padding: 6px 10px;
+	border-top: 1px solid #15181b;
+	color: #abb3bd;
+	font-size: 12px;
 }
 </style>
