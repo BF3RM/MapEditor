@@ -465,9 +465,17 @@ function GameObjectManager:RegisterVars()
 	-- Last timestamp handed out by NextTimeStamp (keeps creation stamps strictly increasing).
 	self.m_LastTimeStamp = 0
 
+	-- guid -> creation stamp of a deleted custom object. Undoing the delete spawns it again under the
+	-- same guid; with its old stamp it also keeps its place in the scene tree after a save and reload.
+	self.m_DeletedTimeStamps = {}
+
 	-- Objects placed as markers rather than instantiated (see IsPlaceholderBlueprint / GH #394),
 	-- kept separately so the viewport can draw them every frame without scanning every object.
 	self.m_Placeholders = {}
+
+	-- Guids that cannot be picked in the viewport. Kept by guid, because an object is built anew when its
+	-- variation or an EBX field changes and when its delete is undone.
+	self.m_Unselectable = {}
 
 	-- Guids whose saved overrides still need applying after a load-time spawn (see the queue site
 	-- in ResolveRootObject). Drained a few per frame by OnPendingOverridesPump.
@@ -659,6 +667,7 @@ function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bl
 
 	m_Logger:Write('Placed (not instantiated) ' .. tostring(p_ObjectBlueprint.name))
 
+	self:RestoreSelectable(s_GameObject)
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_GameObject)
 
 	return true
@@ -691,6 +700,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 	end
 
 	p_Variation = p_Variation or 0
+	p_TimeStamp = p_TimeStamp or self.m_DeletedTimeStamps[tostring(p_GameObjectGuid):upper()]
 
 	local s_Blueprint = nil
 
@@ -1362,6 +1372,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 				self:ReplicateSpatialEntities(s_GameObject)
 			end
 
+			self:RestoreSelectable(s_GameObject)
 			Events:DispatchLocal("GameObjectManager:GameObjectReady", s_GameObject)
 		end
 	end
@@ -1956,6 +1967,9 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 	m_Logger:Warning("RestoreReplacedVanilla: '" .. tostring(s_Vanilla.name) .. "' (" .. s_Guid ..
 		") is the level's own object again")
 
+	-- It can have changed on the object that stood in for this one.
+	s_Vanilla:SetSelectable(self.m_Unselectable[s_Guid] == nil)
+
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_Vanilla)
 
 	return true
@@ -2473,6 +2487,7 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 	if s_GameObject.origin == GameObjectOriginType.Vanilla or s_GameObject.origin == GameObjectOriginType.NoHavok then
 		s_GameObject:MarkAsDeleted()
 	else
+		self.m_DeletedTimeStamps[tostring(p_Guid):upper()] = s_GameObject.timeStamp
 		s_GameObject:Destroy()
 		self:UntrackDescendants(s_GameObject)
 		self.m_GameObjects[tostring(p_Guid)] = nil
@@ -2578,6 +2593,28 @@ function GameObjectManager:DisableGameObject(p_Guid)
 	s_GameObject:Disable()
 
 	return true
+end
+
+function GameObjectManager:SetSelectable(p_Guid, p_Selectable)
+	local s_Guid = tostring(p_Guid):upper()
+	local s_GameObject = self.m_GameObjects[s_Guid]
+
+	if s_GameObject == nil then
+		m_Logger:Write("SetSelectable: no object " .. s_Guid)
+		return false
+	end
+
+	self.m_Unselectable[s_Guid] = not p_Selectable or nil
+	s_GameObject:SetSelectable(p_Selectable)
+
+	return true
+end
+
+-- An object that was built anew is selectable; make it what it was.
+function GameObjectManager:RestoreSelectable(p_GameObject)
+	if self.m_Unselectable[tostring(p_GameObject.guid):upper()] then
+		p_GameObject:SetSelectable(false)
+	end
 end
 
 function GameObjectManager:SetTransform(p_Guid, p_LinearTransform, p_UpdateCollision)

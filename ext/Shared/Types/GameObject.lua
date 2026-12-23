@@ -87,6 +87,7 @@ function GameObject:__init(arg)
 	self.variation = arg.variation
 	self.isDeleted = arg.isDeleted --> only vanilla objects, dont appear in the browser anymore. entities get disabled, because we cannot destroy them
 	self.isEnabled = arg.isEnabled
+	self.isSelectable = arg.isSelectable ~= false -- can it be picked in the viewport?
 	-- Placed but deliberately NOT instantiated: some gameplay prefabs (capture points) fault
 	-- natively inside CreateEntitiesFromBlueprint, so the editor represents them with a marker and
 	-- persists the real blueprint reference for the level loader. See GH #394.
@@ -100,6 +101,7 @@ function GameObject:__init(arg)
 	self:RegisterUserModifiableField("variation", arg.variation)
 	self:RegisterUserModifiableField("isDeleted", arg.isDeleted)
 	self:RegisterUserModifiableField("isEnabled", arg.isEnabled)
+	self:RegisterUserModifiableField("isSelectable", self.isSelectable)
 	self:RegisterUserModifiableField("overrides", self.overrides)
 end
 
@@ -175,6 +177,16 @@ function GameObject:Enable(p_AutoModified)
 	end
 
 	self:SetField("isEnabled", true, p_AutoModified)
+end
+
+-- Whether a click in the viewport can select this object and its children. Editor only: it changes
+-- nothing in the level, and the object can still be selected in the Scene Instances tree.
+function GameObject:SetSelectable(p_Selectable, p_AutoModified)
+	for _, l_ChildGameObject in pairs(self.children or {}) do
+		l_ChildGameObject:SetSelectable(p_Selectable, true)
+	end
+
+	self:SetField("isSelectable", p_Selectable, p_AutoModified)
 end
 
 function GameObject:MarkAsDeleted(p_AutoModified)
@@ -571,6 +583,7 @@ function GameObject:GetGameObjectTransferData()
 		localTransform = self.localTransform,
 		variation = self.variation,
 		isEnabled = self.isEnabled,
+		isSelectable = self.isSelectable,
 		isDeleted = self.isDeleted,
 		creatorName = self.creatorName,
 		timeStamp = self.timeStamp,

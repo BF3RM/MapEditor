@@ -59,8 +59,14 @@ import { Quat } from '@/script/types/primitives/Quat';
 import { Vec3 } from '@/script/types/primitives/Vec3';
 import { Euler, MathUtils } from 'three';
 import Vec3Control from '@/script/components/controls/Vec3Control.vue';
+import { EulerField, simplest } from '@/script/modules/EulerField';
 import RAD2DEG = MathUtils.RAD2DEG;
-import DEG2RAD = MathUtils.DEG2RAD;
+
+function eulerOf(rotation: Quat): Vec3 {
+	const euler = new Euler().setFromQuaternion(rotation);
+	const { x, y, z } = simplest({ x: euler.x * RAD2DEG, y: euler.y * RAD2DEG, z: euler.z * RAD2DEG });
+	return new Vec3(x, y, z);
+}
 
 export default defineComponent({
 	name: 'QuatControl',
@@ -90,18 +96,25 @@ export default defineComponent({
 			default: false
 		}
 	},
-	computed: {
-		euler(): Vec3 {
-			const newEuler = new Euler().setFromQuaternion(this.value);
-			return new Vec3(newEuler.x * RAD2DEG, newEuler.y * RAD2DEG, newEuler.z * RAD2DEG);
+	data() {
+		return {
+			field: new EulerField(),
+			euler: eulerOf(this.value as Quat)
+		};
+	},
+	watch: {
+		// Work the angles out again only when the rotation changed from elsewhere (GH #179).
+		value(newVal: Quat) {
+			if (!this.field.isTyped(newVal)) {
+				this.euler = eulerOf(newVal);
+			}
 		}
 	},
 	methods: {
-		onChangeEuler(newEulerVec3: Vec3) {
-			const newVal = new Quat().setFromEuler(
-				new Euler(newEulerVec3.x * DEG2RAD, newEulerVec3.y * DEG2RAD, newEulerVec3.z * DEG2RAD)
-			);
-			this.$emit('input', newVal);
+		onChangeEuler(newEuler: Vec3) {
+			this.euler = newEuler;
+			const { x, y, z, w } = this.field.type(newEuler);
+			this.$emit('input', new Quat(x, y, z, w));
 		},
 		onChangeValue(axis: string, val: number) {
 			const newVal = this.value.clone();

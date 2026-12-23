@@ -6,6 +6,7 @@ local m_Logger = Logger("MapEditorServer", false)
 
 require "ServerTransactionManager"
 require "ProjectManager"
+require "MeshBudget"
 require "BundleSync"
 require "DataBaseManager"
 require "ServerGameObjectManager"

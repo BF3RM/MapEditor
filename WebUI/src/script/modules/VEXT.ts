@@ -2,6 +2,7 @@ import Command from '../libs/three/Command';
 import { VEXTemulator } from '@/script/modules/VEXTemulator';
 import { CommandActionResult } from '@/script/types/CommandActionResult';
 import { signals } from '@/script/modules/Signals';
+import { mergeSpawns } from '@/script/modules/WebUpdates';
 import { VextCommand } from '@/script/types/VextCommand';
 import { IVec3, Vec3 } from '@/script/types/primitives/Vec3';
 import { ILinearTransform } from '@/script/types/primitives/LinearTransform';
@@ -21,7 +22,6 @@ export default class VEXTInterface {
 		messages: object[];
 	};
 
-	public receivedCommands: any = [];
 	public receivedBlueprints: any = [];
 
 	constructor(debug: boolean) {
@@ -37,6 +37,7 @@ export default class VEXTInterface {
 			SetVariation: signals.setVariation.emit,
 			EnabledGameObject: signals.enabledGameObject.emit,
 			DisabledGameObject: signals.disabledGameObject.emit,
+			SetSelectable: editor.onSetSelectable.bind(editor),
 			SetField: signals.setEBXField.emit,
 			TerrainStrokeApplied: (result: CommandActionResult) => editor.terrainBrush.onStrokeApplied(result.raw),
 			TerrainStrokeReverted: (result: CommandActionResult) => editor.terrainBrush.onStrokeReverted(result.raw)
@@ -142,7 +143,6 @@ export default class VEXTInterface {
 		const commandActionResults: CommandActionResult[] = [];
 		CARArray.forEach((obj: object) => {
 			commandActionResults.push(CommandActionResult.FromObject(obj));
-			this.receivedCommands.push(CommandActionResult.FromObject(obj));
 		});
 		let index = 0;
 
@@ -217,7 +217,7 @@ export default class VEXTInterface {
 		// A path is a method of this class or, failing that, an entry of `messages` (VehiclePartResult,
 		// SetProjectData, BundleStatus... are only there). Each update runs on its own: one that throws
 		// must not drop the rest of the batch.
-		updates.forEach((obj: any) => {
+		mergeSpawns(updates).forEach((obj: any) => {
 			const handler = (this as any)[obj.path] || this.messages[obj.path];
 			if (typeof handler !== 'function') {
 				window.LogError('No handler for the update ' + obj.path);
@@ -263,7 +263,10 @@ export default class VEXTInterface {
 	}
 
 	public SetScreenToWorldPosition(message: SetScreenToWorldTransformMessage) {
-		editor.setScreenToWorldPosition(Vec3.setFromTable(message.position));
+		const position = Vec3.setFromTable(message.position);
+		editor.setScreenToWorldPosition(position);
+		editor.threeManager.assetDrag.onRayPosition(position.clone(), message.id);
+		editor.threeManager.miniBrush.onRayPosition(position.clone(), message.id);
 	}
 
 	public UpdateCameraTransform(transform: ILinearTransform) {

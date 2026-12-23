@@ -157,6 +157,7 @@ function DevHarness:ObjectSummary(p_GameObject)
 		origin = p_GameObject.origin,
 		isDeleted = p_GameObject.isDeleted == true,
 		isEnabled = p_GameObject.isEnabled ~= false,
+		isSelectable = p_GameObject.isSelectable ~= false,
 		isPlaceholder = p_GameObject.isPlaceholder == true,
 		entities = s_Entities,
 		children = s_Children,
@@ -845,6 +846,8 @@ function DevHarness:RegisterCommands()
 	--   mapeditor.boot <projectId>     arm it;  mapeditor.boot clear   disarm
 	-- mapeditor.bundles [get]          -> BundleSync:Status() (manifest, applied, every client's match, level)
 	-- mapeditor.bundles apply <json>   -> persist in the current project and reload as the editor does
+	-- mapeditor.bundles check <json>   -> how many meshes the level would have with them, error when a client cannot
+	--                                     hold that many (ext/Server/MeshBudget.lua); nothing is applied
 	-- mapeditor.bundles set <json>     -> apply a manifest to the running level and reload it, like the Bundle Manager's
 	--                                     Apply with no project loaded (the project's own manifest is not changed)
 	-- mapeditor.bundles clear          -> the same with no packs and no mounts: e.g. a control run of a level without
@@ -864,6 +867,15 @@ function DevHarness:RegisterCommands()
 			local ok, result = BundleSync:OnRequestApply(nil, table.concat(p_Args, ' ', 2))
 			if not ok then return Fail(result or 'invalid bundle manifest') end
 			return Reply({ applied = true, id = result })
+		elseif s_Verb == 'check' then
+			local s_Ok, s_Decoded = pcall(function() return json.decode(table.concat(p_Args, ' ', 2)) end)
+
+			if not s_Ok or type(s_Decoded) ~= 'table' then
+				return Fail('usage: mapeditor.bundles check {"packs":["RealityMod"],"mounts":[]}')
+			end
+
+			s_Manifest = BundleManager:Normalize(s_Decoded)
+			return Reply({ meshes = MeshBudget:Count(s_Manifest), error = MeshBudget:Check(s_Manifest) })
 		elseif s_Verb == 'set' then
 			local s_Ok, s_Decoded = pcall(function() return json.decode(table.concat(p_Args, ' ', 2)) end)
 
@@ -879,7 +891,7 @@ function DevHarness:RegisterCommands()
 				end
 			end
 		else
-			return Fail("usage: mapeditor.bundles [get | set <json> | apply <json> | clear]")
+			return Fail("usage: mapeditor.bundles [get | check <json> | set <json> | apply <json> | clear]")
 		end
 
 		BundleManager:SetManifest(s_Manifest)

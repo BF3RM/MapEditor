@@ -65,12 +65,16 @@ jobs:
         # The release workflow ships Config.release.lua in place of Config.lua. Anything missing from
         # it reads as nil in a release build, so the two may differ only in LOGGER_ENABLED.
         run: diff <(sed 's/^\tLOGGER_ENABLED = true,/\tLOGGER_ENABLED = false,/' ext/Shared/Config.lua) ext/Shared/Config.release.lua
+      - name: Undelete test (undo of a delete keeps the object's place in the saved order)
+        run: lua5.4 tools/e2e/server/undelete_order_test.lua
       - name: Undone move test
         run: lua5.4 tools/e2e/server/undone_move_test.lua
       - name: Asset recipe test
         run: lua5.4 tools/e2e/server/asset_recipe_test.lua
       - name: Save-format upgrade test (RealityMod 0.1.1/0.1.2 saves -> 0.1.3)
         run: lua5.4 tools/e2e/server/save_upgrade_test.lua rm-saves/in/map_saves/*.json
+      - name: Selectable flag test (saved only when off, older saves are selectable)
+        run: lua5.4 tools/e2e/server/selectable_test.lua
       - name: Content mod test (tools/level.py build's content mod, its LoadBundles hook under Lua)
         run: python3 tools/e2e/server/content_mod_test.py
       - name: Content pack tests (mod.json lists only superbundles that are committed)
