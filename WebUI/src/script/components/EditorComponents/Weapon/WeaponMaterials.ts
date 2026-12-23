@@ -7,6 +7,7 @@ import { gameplay, onGameplayPush, request, showError } from '@/script/modules/G
 import type { OpReply } from '@/script/modules/Gameplay';
 import { signals } from '@/script/modules/Signals';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import { receivedNotes, unlockGuid } from './WeaponModels';
 
 // Shows the materials of a model that Blender sent for a weapon in the material editor of Blender imports. The server
 // side is ext/Server/WeaponMaterials.lua.
@@ -23,13 +24,12 @@ interface Saved extends OpReply {
 let open: { document: WeaponDocumentState; key: string; id: string } | null = null;
 let saving: { resolve: () => void; reject: (error: Error & { details?: unknown }) => void } | null = null;
 
-function currentVersion(key: string): string {
-	for (const change of gameplay.changes) {
-		if (change.field !== '@received') continue;
-		const model = (change.value as { models: Record<string, { id: string }> }).models[key];
-		if (model) return model.id;
-	}
-	return '';
+// The version of the open weapon, or that of another one when this weapon did not get the model itself.
+function currentVersion({ document, key }: NonNullable<typeof open>): string {
+	const guid = unlockGuid(document);
+	const notes = receivedNotes().filter(({ models }) => models[key]);
+	const note = notes.find(({ weapon }) => weapon === guid) || notes[0];
+	return note?.models[key].id || '';
 }
 
 export function editMaterials(document: WeaponDocumentState, id: string, key: string) {
@@ -97,7 +97,7 @@ onGameplayPush('weaponMaterialsSaved', (result: Saved) => {
 			(error) => showError(error, path)
 		)
 	);
-	if (open) open.id = currentVersion(open.key) || open.id;
+	if (open) open.id = currentVersion(open) || open.id;
 	done?.resolve();
 });
 
@@ -106,7 +106,7 @@ new Vue().$watch(
 	() => gameplay.changes,
 	() => {
 		if (!open || !session.guest || saving) return;
-		const id = currentVersion(open.key);
+		const id = currentVersion(open);
 		if (!id) {
 			open = null;
 			closeGuest();

@@ -16,6 +16,8 @@ function GameplayOp:__init(p_Author, p_Args)
 	self.m_Steps = {}
 	-- True when a record was copied, so that the references of the open document changed.
 	self.m_Copied = false
+	-- True while Set and Own leave every other weapon as it is, also one that was copied from the weapon that changes.
+	self.m_IsForOneWeapon = false
 end
 
 ---Runs steps and logs them. Two steps of one field become one, which keeps the first state before it.
@@ -76,6 +78,8 @@ end
 ---@param p_Extra table|nil fields of the change that the caller sets, such as redirect
 ---@return table|nil change, string|nil error
 function GameplayOp:Set(p_Target, p_Field, p_Value, p_Extra)
+	local s_Followers = self.m_IsForOneWeapon and GameplayEdits:FollowersOf(p_Target, p_Field) or {}
+	local s_Before = #s_Followers > 0 and self:Get(p_Target, p_Field)
 	local s_Steps, s_Error = GameplayEdits:Edit({ kind = self.m_Args.kind, path = self.m_Args.path, scope = self.m_Args.scope,
 		partition = p_Target.partition, instance = p_Target.instance, field = p_Field, value = p_Value, extra = p_Extra }, self.m_Author)
 
@@ -89,9 +93,65 @@ function GameplayOp:Set(p_Target, p_Field, p_Value, p_Extra)
 		return nil, s_RunError
 	end
 
+	for _, l_Follower in ipairs(s_Followers) do
+		local s_Kept, s_KeepError = self:InDocumentOf(l_Follower.instance, function()
+			-- A copy of this copy follows it back to the value.
+			self.m_IsForOneWeapon = false
+			local s_Change, s_SetError = self:Set(l_Follower, p_Field, s_Before, { redirect = true })
+			self.m_IsForOneWeapon = true
+
+			return s_Change, s_SetError
+		end)
+
+		if s_Kept == nil then
+			return nil, s_KeepError
+		end
+	end
+
 	local s_Last = s_Steps[#s_Steps]
 
 	return s_Last ~= nil and s_Last.after or {}
+end
+
+---Runs p_Change with its changes in the document of a copy.
+---@param p_Instance string the guid of the copy
+function GameplayOp:InDocumentOf(p_Instance, p_Change)
+	local s_Args = self.m_Args
+	self.m_Args = GameplayEdits:DocumentOf(p_Instance)
+	local s_Result, s_Error = p_Change()
+	self.m_Args = s_Args
+
+	return s_Result, s_Error
+end
+
+---Points one weapon at other records.
+---@param p_Weapon table the weapon's unlock
+---@param p_Map table<string, table> guid -> the new reference
+---@return boolean|nil ok, string|nil error
+function GameplayOp:Repoint(p_Weapon, p_Map)
+	local s_Graph, s_Error = WeaponRecords:Graph(p_Weapon)
+
+	if s_Graph == nil then
+		return nil, s_Error
+	end
+
+	for l_Old, l_New in pairs(p_Map) do
+		for _, l_Edge in ipairs(s_Graph.into[l_Old] or {}) do
+			local s_Holder, s_OwnError = self:Own(p_Weapon, { partition = s_Graph.nodes[l_Edge.from].partition, instance = l_Edge.from })
+
+			if s_Holder == nil then
+				return nil, s_OwnError
+			end
+
+			local s_Change, s_SetError = self:Set(s_Holder, l_Edge.field, l_New)
+
+			if s_Change == nil then
+				return nil, s_SetError
+			end
+		end
+	end
+
+	return true
 end
 
 ---Gives changes of the project another value.
@@ -119,22 +179,19 @@ function GameplayOp:ReplaceValues(p_New)
 	end
 
 	-- A copy that keeps an old value gets the new one as a change in the document of its weapon or round.
-	local s_Args = self.m_Args
-
 	for _, l_Kept in ipairs(GameplayEdits:AllKeptValues()) do
 		local s_Value, s_IsNew = p_New(l_Kept)
 
 		if s_IsNew and EbxEdits.Find(l_Kept) ~= nil then
-			self.m_Args = GameplayEdits:DocumentOf(l_Kept.instance)
-			local s_Change, s_SetError = self:Set(l_Kept, l_Kept.field, s_Value, { redirect = true })
+			local s_Change, s_SetError = self:InDocumentOf(l_Kept.instance, function()
+				return self:Set(l_Kept, l_Kept.field, s_Value, { redirect = true })
+			end)
 
 			if s_Change == nil then
 				return nil, s_SetError
 			end
 		end
 	end
-
-	self.m_Args = s_Args
 
 	return true
 end
@@ -285,6 +342,17 @@ function GameplayOp:Own(p_Weapon, p_Target)
 	local s_Found = { partition = s_Node.partition, instance = s_Target }
 
 	if WeaponRecords:IsOwn(s_Weapon, s_Target) then
+		-- A weapon that was copied from this one can use the record too.
+		for _, l_Use in ipairs(self.m_IsForOneWeapon and WeaponRecords:Uses(s_Target) or {}) do
+			if l_Use.blueprint ~= s_Graph.blueprint then
+				local s_Copy, s_CopyError = self:InDocumentOf(l_Use.unlock.instance, function() return self:Own(l_Use.unlock, s_Found) end)
+
+				if s_Copy == nil then
+					return nil, s_CopyError
+				end
+			end
+		end
+
 		return s_Found
 	end
 

@@ -78,7 +78,7 @@ import {
 	chooseModel,
 	importedModel,
 	isModelChanged,
-	latestModels,
+	modelsFor,
 	modelName,
 	modelState,
 	readWeaponModels,
@@ -168,11 +168,10 @@ export default class WeaponModelPart extends Vue {
 		const state = modelState(this.document, use)!;
 		const usesHeld = (use === 'aiming' || use === 'otherPlayers') && isModelChanged(this.document, 'held');
 		const first = usesHeld ? 'Same as held model' : (modelName(state.original) || 'Original') + ' (original)';
-		const received = receivedModels(this.document);
-		const own = latestModels(use === 'projectile' ? 'Projectile' : 'Held').map((model) => ({
+		const own = modelsFor(this.document, use === 'projectile' ? 'Projectile' : 'Held').map((model) => ({
 			key: model.instance.toLowerCase(),
 			label: model.name,
-			detail: received.some((item) => item.id === model.id) ? 'From Blender' : 'From Blender, other weapon'
+			detail: model.from ? 'From Blender, ' + model.from : 'From Blender'
 		}));
 		// The files of a first person model are loaded only with its own weapon.
 		const originals = (['held', 'aiming'] as ModelUse[]).map((item) => modelState(this.document, item)!.original);

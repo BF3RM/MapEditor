@@ -132,7 +132,7 @@ import {
 import Picker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import WeaponFieldRow from './WeaponFieldRow.vue';
-import { chooseModel, importedModel, latestModels, readWeaponModels, shortName, weaponModels } from './WeaponModels';
+import { chooseModel, importedModel, modelsFor, readWeaponModels, shortName, weaponModels } from './WeaponModels';
 import WeaponOwnAmmunition from './WeaponOwnAmmunition.vue';
 
 const typeNames = { bullet: 'Bullet', grenade: 'Grenade', missile: 'Thrown or rocket', other: 'Other' };
@@ -328,10 +328,10 @@ export default class WeaponAmmunition extends Vue {
 		const game = this.optionsOf(ammunition.models && ammunition.models.filter((model) => isWeaponPart(model.name)));
 		if (!game || !weaponModels.imported) return null;
 		const [none, ...rest] = game;
-		const own = latestModels('Projectile').map((model) => ({
+		const own = modelsFor(this.document, 'Projectile').map((model) => ({
 			key: recordKey(model),
 			label: model.name,
-			detail: 'From Blender'
+			detail: model.from ? 'From Blender, ' + model.from : 'From Blender'
 		}));
 		return [none, ...own, ...rest];
 	}

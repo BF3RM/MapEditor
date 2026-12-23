@@ -5,12 +5,18 @@
 				Building what Blender sent. The weapon keeps its last version until it is ready.
 			</div>
 			<div v-else-if="text" :title="names">{{ text }}</div>
-			<div v-for="error in arrival.errors" :key="error">{{ error }}</div>
-			<template v-if="showRemarks">
-				<div v-for="remark in arrival.remarks" :key="remark" class="muted">{{ remark }}</div>
-			</template>
+			<div class="messages" :class="{ all: showAll, cut: errors.length > 1 && !showAll }">
+				<div v-for="(error, i) in showAll ? errors : errors.slice(0, 3)" :key="i" :title="error">
+					{{ error }}
+				</div>
+				<template v-if="showAll">
+					<div v-for="remark in arrival.remarks" :key="remark" class="muted">{{ remark }}</div>
+				</template>
+			</div>
 		</div>
-		<div v-if="arrival.remarks.length" class="link" @click="showRemarks = !showRemarks">{{ remarksText }}</div>
+		<div v-if="errors.length > 1 || arrival.remarks.length" class="link" @click="showAll = !showAll">
+			{{ showAll ? 'Show less' : plural(errors.length + arrival.remarks.length, 'message') }}
+		</div>
 		<div v-if="unusedPart" class="button" @click="document.part = unusedPart">Choose a use</div>
 		<div
 			v-if="arrival.command"
@@ -35,6 +41,7 @@ import type { Attachment } from '@/script/modules/WeaponData';
 import { attachmentId, togglePreview } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { arrivals, readWeaponModels, unlockGuid, unusedModels, weaponModels } from './WeaponModels';
+import { unusedMotions } from './WeaponMotions';
 
 // The weapon documents that were on screen. The one that the author worked in last is at the end.
 let opened: WeaponArrival[] = [];
@@ -58,7 +65,8 @@ export default class WeaponArrival extends Vue {
 	@Prop({ default: false }) focused!: boolean;
 
 	canUndo = false;
-	showRemarks = false;
+	showAll = false;
+	plural = plural;
 	historyChanged: SignalConnection | null = null;
 
 	get arrival() {
@@ -66,33 +74,41 @@ export default class WeaponArrival extends Vue {
 		return latest && latest.weapon === unlockGuid(this.document) ? latest : null;
 	}
 
+	// The author can give these a use after they arrived.
 	get unused() {
-		return [...this.arrival!.unusedModels, ...this.arrival!.unusedMotions];
+		const { unusedModels: models, unusedMotions: motions } = this.arrival!;
+		const names = [...unusedModels(this.document), ...unusedMotions(this.document)].map(({ name }) => name);
+		return [...models, ...motions].filter((name) => names.includes(name));
+	}
+
+	get used() {
+		const { used, unusedModels: models, unusedMotions: motions } = this.arrival!;
+		return [...used, ...[...models, ...motions].filter((name) => !this.unused.includes(name))];
 	}
 
 	get text() {
-		const { again, used, command } = this.arrival!;
+		const { again, deleted, command } = this.arrival!;
 		if (!command) return '';
 		const parts = [again ? 'Updated from Blender.' : 'Arrived from Blender.'];
-		if (used.length) parts.push('In use: ' + shortList(used) + '.');
+		if (this.used.length) parts.push('In use: ' + shortList(this.used) + '.');
 		if (this.unused.length) parts.push('Not used yet: ' + shortList(this.unused) + '.');
+		if (deleted.length) parts.push('Deleted in Blender and removed here: ' + shortList(deleted) + '.');
 		return parts.join(' ');
 	}
 
 	get names() {
-		return [...this.arrival!.used, ...this.unused].join('\n');
+		return [...this.used, ...this.unused, ...this.arrival!.deleted].join('\n');
 	}
 
-	get remarksText() {
-		const { length } = this.arrival!.remarks;
-		if (this.showRemarks) return length === 1 ? 'Hide the remark' : 'Hide the remarks';
-		return plural(length, 'remark');
+	// A message of the server can have one line for each problem.
+	get errors() {
+		return this.arrival!.errors.flatMap((error) => error.split('\n'));
 	}
 
 	// The part where the author gives the new items a use.
 	get unusedPart() {
-		if (this.arrival!.unusedModels.length && unusedModels(this.document).length) return 'model';
-		return this.arrival!.unusedMotions.length ? 'motions' : '';
+		if (!this.unused.length) return '';
+		return this.arrival!.unusedModels.some((name) => this.unused.includes(name)) ? 'model' : 'motions';
 	}
 
 	get weapon() {
@@ -111,7 +127,7 @@ export default class WeaponArrival extends Vue {
 
 	@Watch('arrival')
 	arrived() {
-		this.showRemarks = false;
+		this.showAll = false;
 		this.checkHistory();
 	}
 
@@ -179,6 +195,16 @@ export default class WeaponArrival extends Vue {
 }
 .arrival.failed {
 	background-color: #332f27;
+}
+// The page stays in view below many messages.
+.messages.cut div {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.messages.all {
+	max-height: 170px;
+	overflow-y: auto;
 }
 .link {
 	flex: 0 0 auto;

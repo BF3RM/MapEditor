@@ -12,7 +12,7 @@ import type { RefValue } from '@/script/modules/WeaponData';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { weaponActions } from './WeaponActions';
 import type { WeaponAction, WeaponMotion } from './WeaponActions';
-import { latestVersions, unlockGuid } from './WeaponModels';
+import { receivedNotes, unlockGuid } from './WeaponModels';
 
 // The motions of a weapon: those the game has (Rime's report), and those from Blender that take their place
 // (ext/Server/WeaponMotions.lua).
@@ -69,8 +69,6 @@ export const stanceLabels: Record<string, string> = {
 export const motions = Vue.observable({
 	// Every motion from Blender, oldest first. null while they are read. Frozen, so Vue does not observe the rows.
 	received: null as readonly ReceivedMotion[] | null,
-	// Of a motion that was sent again only the latest version.
-	latest: [] as readonly ReceivedMotion[],
 	// The path of the game weapon a weapon is made from, by the guid of its unlock.
 	paths: {} as Record<string, string>,
 	// By the path of the game weapon.
@@ -85,9 +83,7 @@ export const motions = Vue.observable({
 });
 
 function receiveMotions(result: any) {
-	const received = asList<ReceivedMotion>(result.motions);
-	motions.received = Object.freeze(received);
-	motions.latest = Object.freeze(latestVersions(received));
+	motions.received = Object.freeze(asList<ReceivedMotion>(result.motions));
 }
 
 onGameplayPush('weaponMotions', receiveMotions);
@@ -181,6 +177,29 @@ export function replacements(document: WeaponDocumentState, controller: string) 
 		.sort((a, b) => a.rounds! - b.rounds!);
 }
 
+// The controllers that follow another one, by "Same as". A controller has false when the author chose something else for it.
+type MotionLinks = Record<string, string | false>;
+
+// An older project has no note, so there "Fire while aiming" follows "Fire" when both have the same motions
+// (WeaponMotions:Links on the server).
+export function motionLinks(document: WeaponDocumentState): MotionLinks {
+	const guid = unlockGuid(document);
+	const note = gameplay.changes.find((change) => change.field === '@motionLinks' && change.instance === guid);
+	const links = { ...(note?.value as MotionLinks | undefined) };
+	const actions = gameMotions(document)?.actions || [];
+	const fire = actions.find(({ id }) => id === ':fire')?.firstPerson[0];
+	const aimed = actions.find(({ id }) => id === ':aimedFire')?.firstPerson || [];
+	const ids = (motion: WeaponMotion) =>
+		replacements(document, motion.controller)
+			.map(({ id }) => id)
+			.join();
+	for (const motion of aimed) {
+		if (fire && links[motion.controller] === undefined && ids(fire) && ids(motion) === ids(fire))
+			links[motion.controller] = fire.controller;
+	}
+	return links;
+}
+
 // The one of them that the preview shows. As in the game it is the version for the nearest number of rounds.
 export function shownReplacement(document: WeaponDocumentState, controller: string): ReceivedMotion | undefined {
 	const versions = replacements(document, controller);
@@ -190,9 +209,22 @@ export function shownReplacement(document: WeaponDocumentState, controller: stri
 	return versions.reduce((best, motion) => (distance(motion) < distance(best) ? motion : best), versions[0]);
 }
 
+// The motions that Blender sent for any weapon, without those that the author deleted there. When several weapons got one,
+// it has the version of this weapon.
+export function sentMotions(document: WeaponDocumentState) {
+	const guid = unlockGuid(document);
+	const notes = receivedNotes();
+	const own = notes.find(({ weapon }) => weapon === guid)?.motions || {};
+	const ids = notes.flatMap((note) => Object.entries(note.motions).map(([key, { id }]) => (own[key] || { id }).id));
+	return motions.received!.filter(({ id }) => ids.includes(id));
+}
+
 // The name of the Blender Action, with its length when another motion has the same name.
 export function motionName({ id, name, view }: SentMotion) {
-	const isAlone = motions.latest.filter((motion) => motion.name === name && motion.view === view).length < 2;
+	const same = receivedNotes()
+		.flatMap((note) => Object.values(note.motions))
+		.filter((motion) => motion.name === name && motion.view === view);
+	const isAlone = same.every((motion) => motion.id === id);
 	const motion = receivedMotion(id);
 	return isAlone || !motion ? name : name + ', ' + motion.seconds.toFixed(2) + '\u00a0s';
 }
@@ -200,10 +232,9 @@ export function motionName({ id, name, view }: SentMotion) {
 // The motions that Blender sent for this weapon and that it does not play.
 export function unusedMotions(document: WeaponDocumentState) {
 	const guid = unlockGuid(document);
-	const note = gameplay.changes.find((change) => change.field === '@received' && change.instance === guid);
-	const { motions: sent } = (note?.value || {}) as { motions?: Record<string, SentMotion> };
 	const used = usedMotions(document).map(({ motion }) => motion);
-	return Object.values(sent || {}).filter(({ id }) => !used.includes(id));
+	const note = receivedNotes().find(({ weapon }) => weapon === guid);
+	return Object.values(note?.motions || {}).filter(({ id }) => !used.includes(id));
 }
 
 interface BuildResult {
@@ -221,10 +252,10 @@ function build(weapon: RecordRef, used: UsedMotion[]): Promise<BuildResult> {
 }
 
 // Gives the weapon a new build with these motions. Returns its warnings.
-async function useMotions(document: WeaponDocumentState, used: UsedMotion[], name: string) {
+async function useMotions(document: WeaponDocumentState, used: UsedMotion[], name: string, links?: MotionLinks) {
 	const { row } = document.asset;
 	const built = used.length ? await build(row.unlock!, used) : undefined;
-	await runOp(name, 'assignWeaponMotions', { ...weaponArgs(row), package: built?.package });
+	await runOp(name, 'assignWeaponMotions', { ...weaponArgs(row), package: built?.package, links });
 	return asList<string>(built?.warnings);
 }
 
@@ -256,29 +287,51 @@ export async function renewMotions(onWeapon: (name: string) => void) {
 	}
 }
 
-// Plays received motions in place of the game's motions of these controllers: one, or all versions by loaded rounds. Without
-// any the game's play again. With rounds only the version for that number changes, and one motion that is for a number keeps
-// the versions for other numbers.
-export async function chooseMotions(
+// Plays received motions in place of the game's motions of these controllers. Without one the game's play again. With rounds
+// only the version for that number changes, and a motion that is for a number keeps the versions for other numbers.
+export function chooseMotion(
 	document: WeaponDocumentState,
 	controllers: string[],
-	chosen: string[],
+	chosen: string | undefined,
 	label: string,
-	rounds = chosen.length === 1 ? receivedMotion(chosen[0])!.rounds : undefined
+	rounds = receivedMotion(chosen)?.rounds
 ) {
-	const guid = unlockGuid(document);
 	const stays = (entry: UsedMotion) => {
 		const other = receivedMotion(entry.motion)?.rounds;
 		return rounds !== undefined && other !== undefined && other !== rounds;
 	};
 	const used = usedMotions(document).filter((entry) => !controllers.includes(entry.controller) || stays(entry));
-	used.push(...controllers.flatMap((controller) => chosen.map((motion) => ({ controller, motion }))));
+	if (chosen) used.push(...controllers.map((controller) => ({ controller, motion: chosen })));
+	const links = motionLinks(document);
+	for (const controller of controllers) links[controller] = false;
+	return changeMotions(document, used, links, (chosen ? 'Change motion: ' : 'Restore motion: ') + label);
+}
+
+// These controllers play what another one plays, also after a later change of that one.
+export function followMotion(document: WeaponDocumentState, controllers: string[], followed: string, label: string) {
+	const links = motionLinks(document);
+	const source = links[followed] || followed;
+	for (const [controller, link] of Object.entries(links)) {
+		if (link && controllers.includes(link)) links[controller] = source;
+	}
+	for (const controller of controllers) links[controller] = source;
+	return changeMotions(document, usedMotions(document), links, 'Change motion: ' + label);
+}
+
+async function changeMotions(document: WeaponDocumentState, chosen: UsedMotion[], links: MotionLinks, name: string) {
+	const guid = unlockGuid(document);
+	const used = chosen.filter(({ controller }) => !links[controller]);
+	for (const [controller, followed] of Object.entries(links)) {
+		if (followed)
+			used.push(
+				...used.filter((entry) => entry.controller === followed).map((entry) => ({ ...entry, controller }))
+			);
+	}
 	Vue.set(motions.building, guid, true);
 	Vue.delete(motions.errors, guid);
 	Vue.delete(motions.warnings, guid);
 	try {
-		const name = (chosen.length ? 'Change motion: ' : 'Restore motion: ') + label;
-		Vue.set(motions.warnings, guid, await useMotions(document, used, name));
+		Vue.set(motions.warnings, guid, await useMotions(document, used, name, links));
 	} catch (error) {
 		Vue.set(motions.errors, guid, 'The motion was not changed. ' + (error as Error).message);
 	} finally {

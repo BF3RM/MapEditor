@@ -2,9 +2,9 @@
 ---The material edits of the models that Blender sent for weapons, made in the material editor of Blender imports.
 ---
 ---Every version of such a model keeps its own edits: the field editor of a WeaponModels entry, the editor state of an asset
----(AuthoringProject) as JSON text. An edit builds the model again as a new version, and every weapon with the model gets it
----in one step. Undo gives the weapons the earlier version, and with it the earlier edits. The materials for "Every use" are
----the project's (AuthoringProject:Library).
+---(AuthoringProject) as JSON text. An edit builds the model again as a new version, and every weapon with the edited version
+---gets it in one step. Undo gives the weapons the earlier version, and with it the earlier edits. The materials for "Every
+---use" are the project's (AuthoringProject:Library).
 WeaponMaterials = class 'WeaponMaterials'
 
 local AuthoringProject = require 'AuthoringProject'
@@ -14,8 +14,8 @@ function WeaponMaterials:__init()
 	-- The edit answers before the model is built. The op that puts it into use is useWeaponModels.
 	GameplayEdits:AddOp('editWeaponMaterials', function(...) return self:Edit(...) end, true)
 	GameplayEdits:AddOp('useWeaponModels', function(p_Op, p_Args)
-		for _, l_Model in ipairs(p_Args.models) do
-			local s_Ok, s_Error = WeaponReceive:ReplaceModel(p_Op, l_Model)
+		for _, l_Item in ipairs(p_Args.models) do
+			local s_Ok, s_Error = WeaponReceive:ReplaceModel(p_Op, l_Item.model, l_Item.source)
 
 			if not s_Ok then
 				return nil, s_Error
@@ -172,7 +172,7 @@ function WeaponMaterials:Edit(_, p_Args, p_Player)
 				return
 			end
 
-			table.insert(s_Built, p_Model)
+			table.insert(s_Built, { model = p_Model, source = l_Source })
 			s_Waiting = s_Waiting - 1
 
 			if s_Waiting > 0 or s_Failed then

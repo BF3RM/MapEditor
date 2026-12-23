@@ -761,6 +761,30 @@ function GameplayEdits:Inherit(p_Instance, p_Field)
 	self:Propagate(p_Instance, p_Field)
 end
 
+local function m_IsArrayField(p_Target, p_Field)
+	local s_Container = m_Find(p_Target.partition, p_Target.instance)
+	local s_Resolved = s_Container and EbxEdits.Resolve(s_Container, m_ParseField(p_Field))
+
+	return s_Resolved ~= nil and s_Resolved.axis == nil and s_Resolved.typeInfo.array
+end
+
+---The copies that take the value of a field from this record.
+---@param p_Target table { partition, instance }
+---@return table[] copies { partition, instance }
+function GameplayEdits:FollowersOf(p_Target, p_Field)
+	local s_Instance = tostring(p_Target.instance):lower()
+	local s_IsArray = m_IsArrayField(p_Target, p_Field)
+	local s_Followers = {}
+
+	for l_Instance, l_Copy in pairs(self.m_Copies) do
+		if l_Copy.source == s_Instance and not self:IsOverridden(l_Instance, p_Field, s_IsArray) then
+			table.insert(s_Followers, self:CopyReference(l_Instance))
+		end
+	end
+
+	return s_Followers
+end
+
 ---A field of a record changed: writes it into every copy that follows it.
 function GameplayEdits:Propagate(p_Instance, p_Field)
 	local s_IsArray = nil
@@ -768,9 +792,7 @@ function GameplayEdits:Propagate(p_Instance, p_Field)
 	for l_Instance, l_Copy in pairs(self.m_Copies) do
 		if l_Copy.source == p_Instance then
 			if s_IsArray == nil then
-				local s_Source = m_Find(l_Copy.sourcePartition, p_Instance)
-				local s_Resolved = s_Source and EbxEdits.Resolve(s_Source, m_ParseField(p_Field))
-				s_IsArray = s_Resolved ~= nil and s_Resolved.axis == nil and s_Resolved.typeInfo.array
+				s_IsArray = m_IsArrayField({ partition = l_Copy.sourcePartition, instance = p_Instance }, p_Field)
 			end
 
 			if not self:IsOverridden(l_Instance, p_Field, s_IsArray) then
@@ -1241,15 +1263,16 @@ end
 ---@return table args kind, path and scope for a GameplayOp
 function GameplayEdits:DocumentOf(p_Instance)
 	local s_Entry = self:EntryOf(p_Instance)
+	local s_Weapon = s_Entry.parts ~= nil and s_Entry.instance or s_Entry.owner
 
-	if s_Entry.owner == nil then
+	if s_Weapon == nil then
 		return { kind = 'ammo', path = GameplayCatalog:Path({ instanceGuid = s_Entry.instance }), scope = 'shared' }
 	end
 
-	local s_Owner = self:EntryOf(s_Entry.owner)
-	local s_Partition = s_Owner and s_Owner.partition or InstanceParser.m_WeaponUnlocks[s_Entry.owner]
+	local s_Owner = self:EntryOf(s_Weapon)
+	local s_Partition = s_Owner and s_Owner.partition or InstanceParser.m_WeaponUnlocks[s_Weapon]
 
-	return { kind = 'weapon', path = WeaponReceive:DocumentPath({ partition = s_Partition, instance = s_Entry.owner }), scope = 'weapon' }
+	return { kind = 'weapon', path = WeaponReceive:DocumentPath({ partition = s_Partition, instance = s_Weapon }), scope = 'weapon' }
 end
 
 local function m_NewGuid()
@@ -2125,8 +2148,9 @@ function GameplayEdits:RegisterOps()
 			end
 		end
 
-		-- The text and picture of the menu and the hidden parts of the model are in no record. The new weapon has a name.
-		for _, l_Key in ipairs({ 'menu', 'parts' }) do
+		-- The text and picture of the menu, the hidden parts of the model, the motions that follow another one and what came
+		-- from Blender are in no record. The new weapon has a name.
+		for _, l_Key in ipairs({ 'menu', 'parts', 'motionLinks', 'received' }) do
 			local s_Note = self.MapReferences(p_Op:Get(p_Args, '@' .. l_Key) or {}, s_Own)
 			s_Note.name = nil
 

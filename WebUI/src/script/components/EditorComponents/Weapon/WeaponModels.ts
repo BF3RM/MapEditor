@@ -15,6 +15,7 @@ import { asList } from '@/script/modules/VEXT';
 import { targetOf, valueAt } from '@/script/modules/WeaponData';
 import type { Owner, RefValue, WeaponPart } from '@/script/modules/WeaponData';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import type { SentMotion } from './WeaponMotions';
 
 // The models a weapon can show, and what arrives from Blender (ext/Server/WeaponModels.lua and WeaponReceive.lua).
 
@@ -40,6 +41,12 @@ export interface GameModel extends RecordRef {
 // key is the key of the Blender document.
 export type ReceivedModel = Omit<ImportedModel, 'joints'>;
 
+// By the keys of the Blender documents and Actions.
+interface ReceivedNote {
+	models: Record<string, Omit<ReceivedModel, 'key'>>;
+	motions: Record<string, SentMotion>;
+}
+
 interface Arrival {
 	// The guid of the weapon's unlock.
 	weapon: string;
@@ -48,6 +55,8 @@ interface Arrival {
 	used: string[];
 	unusedModels: string[];
 	unusedMotions: string[];
+	// Motions that are out of use because the author deleted them in Blender.
+	deleted: string[];
 	// Unlock guids of attachments that got a model and are not previewed yet.
 	attachments: string[];
 	// What was not used.
@@ -91,6 +100,7 @@ onGameplayPush('weaponReceiving', ({ weapon }) => {
 		used: [],
 		unusedModels: [],
 		unusedMotions: [],
+		deleted: [],
 		attachments: [],
 		errors: [],
 		remarks: [],
@@ -119,6 +129,7 @@ onGameplayPush('weaponReceived', (result) => {
 		used: asList(result.used),
 		unusedModels: asList(result.unusedModels),
 		unusedMotions: asList(result.unusedMotions),
+		deleted: asList(result.deleted),
 		attachments: asList(result.attachments),
 		errors: failed ? [result.error] : asList(result.errors),
 		remarks: asList(result.remarks),
@@ -156,13 +167,32 @@ export function importedModel(mesh: RefValue | null) {
 	return (weaponModels.imported || []).find((model) => sameRecord(model, mesh));
 }
 
-// Of an item that Blender sent again only the latest version. items has the oldest first.
-export function latestVersions<T extends { key: string }>(items: readonly T[]) {
-	return items.filter(({ key }, i) => !items.slice(i + 1).some((later) => later.key === key));
+// What each weapon got from Blender. weapon is the guid of its unlock.
+export function receivedNotes() {
+	return gameplay.changes
+		.filter(({ field }) => field === '@received')
+		.map(({ instance, path, value }) => ({ weapon: instance, path, ...(value as ReceivedNote) }));
 }
 
-export function latestModels(use: ImportedModel['use']) {
-	return latestVersions(weaponModels.imported || []).filter((model) => model.use === use);
+// A model that a weapon can have. from is the other weapon that has this version of it, or ''.
+export type OfferedModel = ImportedModel & { from: string };
+
+// The models for a use. Of a model that Blender sent again it has the version of this weapon. A weapon without one gets the
+// versions of the other weapons, or the latest when no weapon has the model any more.
+export function modelsFor(document: WeaponDocumentState, use: ImportedModel['use']): OfferedModel[] {
+	const guid = unlockGuid(document);
+	const received = receivedNotes();
+	const models = weaponModels.imported || [];
+	return models
+		.filter((model) => model.use === use)
+		.flatMap((model) => {
+			const notes = received.filter((note) => note.models[model.key]);
+			const own = notes.filter(({ weapon }) => weapon === guid);
+			const note = (own.length ? own : notes).find((item) => item.models[model.key].id === model.id);
+			const [latest] = models.filter(({ key }) => key === model.key).slice(-1);
+			if (!note && (notes.length || model !== latest)) return [];
+			return [{ ...model, from: note && note.weapon !== guid ? getFilename(note.path) : '' }];
+		});
 }
 
 export function modelName(mesh: RefValue | null) {
@@ -179,10 +209,8 @@ export function shortName(path: string) {
 // What Blender sent for this weapon.
 export function receivedModels(document: WeaponDocumentState): ReceivedModel[] {
 	const guid = unlockGuid(document);
-	const note = gameplay.changes.find((change) => change.field === '@received' && change.instance === guid);
-	if (!note) return [];
-	const { models } = note.value as { models: Record<string, Omit<ReceivedModel, 'key'>> };
-	return Object.keys(models).map((key) => ({ ...models[key], key }));
+	const note = receivedNotes().find(({ weapon }) => weapon === guid);
+	return Object.entries(note?.models || {}).map(([key, model]) => ({ ...model, key }));
 }
 
 // The received models that no record of the project uses.

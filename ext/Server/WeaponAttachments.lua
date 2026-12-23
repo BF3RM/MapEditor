@@ -2168,53 +2168,48 @@ function WeaponAttachments:KeepOn(p_Op, p_Weapon, p_Model)
 	end)
 end
 
----A new version of an attachment's model came in. Call it before the references to the earlier versions change. On the
----weapon that the file is for, an attachment that is still where Blender had it follows its place there. All others stay
----where they are. An object becomes one of the other type when the model gets its first part on a joint or loses the last.
+---A new version of an attachment's model came in for a weapon. Call it before the references to the earlier versions
+---change. An attachment that is still where Blender had it follows its place there, all others stay where they are. An
+---object becomes one of the other type when the model gets its first part on a joint or loses the last.
 ---@param p_Model table the new version, an entry of WeaponModels
----@param p_Weapon table|nil the unlock of the weapon that the file is for
 ---@return table|nil result, string|nil error
 function WeaponAttachments:NewVersion(p_Op, p_Model, p_Weapon)
 	return m_Run(function()
 		local s_Uses, s_New = {}, {}
+		local s_Data = m_Data(p_Op, p_Weapon)
 
-		for _, l_Change in pairs(GameplayEdits.m_Changes) do
-			local s_Weapon = { partition = l_Change.partition, instance = l_Change.instance }
-			-- Nil when the weapon is not loaded in this level.
-			local s_Data = l_Change.field == '@' .. NOTE and GameplayEdits:WeaponData(s_Weapon) or nil
+		for _, l_Item in ipairs(m_ObjectsOf(p_Op, m_Check(p_Op:Get(s_Data, 'Sockets')))) do
+			local s_Mesh = p_Op:Get(l_Item.object, 'Asset1p')
+			local s_Old = not m_IsEmpty(s_Mesh) and WeaponModels:Find(s_Mesh.instance) or nil
 
-			for _, l_Item in ipairs(m_ObjectsOf(p_Op, s_Data and m_Check(p_Op:Get(s_Data, 'Sockets')) or {})) do
-				local s_Mesh = p_Op:Get(l_Item.object, 'Asset1p')
-				local s_Old = not m_IsEmpty(s_Mesh) and WeaponModels:Find(s_Mesh.instance) or nil
-
-				if s_Old ~= nil and s_Old.key == p_Model.key then
-					table.insert(s_Uses, { object = l_Item.object, socket = l_Item.socket, model = s_Old, weapon = s_Weapon })
-				end
+			if s_Old ~= nil and s_Old.key == p_Model.key then
+				table.insert(s_Uses, { object = l_Item.object, socket = l_Item.socket, model = s_Old })
 			end
 		end
 
 		for _, l_Use in ipairs(s_Uses) do
 			if (l_Use.model.place == nil) ~= (p_Model.place == nil) then
-				m_RemoveTransforms(p_Op, m_Data(p_Op, l_Use.weapon), l_Use.object)
-				s_New[l_Use.object.instance] = m_NewObject(p_Op, l_Use.weapon, m_Data(p_Op, l_Use.weapon), p_Model)
-			elseif p_Model.place ~= nil and m_Same(l_Use.weapon, p_Weapon)
-				and m_Same(m_Check(p_Op:Get(l_Use.object, 'Transform')), l_Use.model.place) then
-				m_SetTransform(p_Op, l_Use.weapon, m_Data(p_Op, l_Use.weapon), l_Use.object, p_Model.place)
+				m_RemoveTransforms(p_Op, s_Data, l_Use.object)
+				s_New[l_Use.object.instance] = m_NewObject(p_Op, p_Weapon, s_Data, p_Model)
+			elseif p_Model.place ~= nil and m_Same(m_Check(p_Op:Get(l_Use.object, 'Transform')), l_Use.model.place) then
+				m_SetTransform(p_Op, p_Weapon, s_Data, l_Use.object, p_Model.place)
 			end
 		end
 
-		m_Check(p_Op:ReplaceValues(function(p_Change)
-			return GameplayEdits.MapReferences(p_Change.value, s_New)
-		end))
+		if next(s_New) == nil then
+			return
+		end
+
+		m_Check(p_Op:Repoint(p_Weapon, s_New))
+		m_SaveNotes(p_Op, p_Weapon, (GameplayEdits.MapReferences(m_Notes(p_Op, p_Weapon), s_New)))
 
 		for _, l_Use in ipairs(s_Uses) do
 			local s_Object = s_New[l_Use.object.instance]
 
 			if s_Object ~= nil and p_Model.place ~= nil then
-				local s_Data = m_Data(p_Op, l_Use.weapon)
-				local s_Transform, s_Bone = m_StartOf(p_Op, l_Use.weapon, s_Data, m_Notes(p_Op, l_Use.weapon), p_Model)
-				m_Check(p_Op:Set(l_Use.socket, 'BoneName', s_Bone))
-				m_SetTransform(p_Op, l_Use.weapon, s_Data, s_Object, s_Transform)
+				local s_Transform, s_Bone = m_StartOf(p_Op, p_Weapon, s_Data, m_Notes(p_Op, p_Weapon), p_Model)
+				m_Check(p_Op:Set(m_Check(p_Op:Own(p_Weapon, l_Use.socket)), 'BoneName', s_Bone))
+				m_SetTransform(p_Op, p_Weapon, s_Data, s_Object, s_Transform)
 			end
 		end
 	end)

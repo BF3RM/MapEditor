@@ -4,10 +4,12 @@
 ---
 ---Everything in the file is built first. One gameplay op then puts it into use, so the weapon keeps its last version until
 ---the new one is ready, and one undo takes the whole file back. An item keeps its Blender key: a resend replaces the earlier
----version wherever the project uses it. A new item gets a use only when its name, its view or its picked action says which.
+---version on this weapon, and other weapons keep theirs. A new item gets a use only when its name, its view or its picked
+---action says which.
 ---
 ---The note '@received' of the weapon lists what it got: { models = { [model key] = { id, name, use, partition, instance,
----attachment = the type or the unlock that Blender asked for } }, motions = { [Action key] = { id, name, view } } }.
+---attachment = the type or the unlock that Blender asked for } }, motions = { [Action key] = { id, name, view, scene = the
+---key of the weapon scene in Blender } } }.
 WeaponReceive = class 'WeaponReceive'
 
 ---@type Logger
@@ -16,6 +18,10 @@ local m_Logger = Logger("WeaponReceive", false)
 local EbxEdits = require '__shared/EbxEdits'
 
 local NOTE = 'received'
+
+---Raise it with VERSION of the Blender add-on and WeaponReference.CurrentVersion of Rime when what they send to each other for a
+---weapon changes.
+WeaponReceive.VERSION = 1
 
 function WeaponReceive:__init()
 	-- Player name -> the unlock of the weapon that player works on.
@@ -109,12 +115,16 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 		return
 	end
 
-	local s_Fields = AssetCompiler:JsonFields(p_Body, { 'weapon', 'view', 'models', 'actions', 'attachments', 'sceneModels', 'more' })
+	local s_Fields = AssetCompiler:JsonFields(p_Body, { 'version', 'weapon', 'view', 'models', 'actions', 'attachments', 'scene',
+		'sceneModels', 'sceneMotions', 'more' })
 	local s_Models = s_Fields and AssetCompiler:JsonItems(s_Fields.models or '[]')
 	local s_Actions = s_Fields and AssetCompiler:JsonItems(s_Fields.actions or '[]')
 
 	if s_Models == nil or s_Actions == nil or s_Fields.weapon == nil then
 		s_Refuse(400, 'This is not a weapon file from Blender.')
+		return
+	elseif tonumber(s_Fields.version) ~= self.VERSION then
+		s_Refuse(409, 'The Blender add-on and VeniceEditor on the server are not from the same version of VU. Install both from the same version.')
 		return
 	elseif #s_Models + #s_Actions == 0 then
 		-- Blender could not read the motions after it sent the models.
@@ -141,7 +151,7 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 
 	local s_Early = self.m_Early[p_Player.name]
 	local s_File = { player = p_Player.name, weapon = s_Weapon, view = s_Fields.view and json.decode(s_Fields.view), models = {},
-		motions = {}, asked = {}, builds = {}, errors = {}, remarks = {}, waiting = #s_Models + 1, attachments = {},
+		motions = {}, asked = {}, errors = {}, remarks = {}, waiting = #s_Models + 1, attachments = {},
 		text = table.concat(s_Parts, ' ') }
 
 	if s_Early ~= nil and s_Early.text == s_File.text then
@@ -199,6 +209,8 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 
 	self.m_Early[s_File.player] = nil
 	s_File.answer = p_Answer
+	s_File.scene = s_Fields.scene and json.decode(s_Fields.scene)
+	s_File.sceneMotions = s_Fields.sceneMotions and json.decode(s_Fields.sceneMotions)
 	self:Push(s_File, { event = 'weaponReceiving' })
 
 	local s_MotionCount = #WeaponMotions.m_Motions
@@ -220,11 +232,7 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 		WeaponMotions:Push()
 	end
 
-	if #s_File.motions > 0 then
-		self:Continue(s_File, self.BuildMotions)
-	else
-		self:PartDone(s_File)
-	end
+	self:Continue(s_File, self.BuildMotions)
 end
 
 ---Forgets the models that came first when no complete file takes them.
@@ -334,6 +342,7 @@ function WeaponReceive:ImportModel(p_File, p_Document, p_Hash)
 	for _, l_Model in ipairs(self:CurrentModels(p_File.weapon)) do
 		if l_Model.key == s_Key then
 			s_Present = l_Model
+			break
 		end
 	end
 
@@ -357,48 +366,55 @@ function WeaponReceive:ImportModel(p_File, p_Document, p_Hash)
 	end)
 end
 
----Builds the motions of every weapon that the file changes, while the models are built. Each weapon has one build for all of
----its motions. This is one part of the file.
-function WeaponReceive:BuildMotions(p_File)
-	for _, l_Weapon in ipairs(WeaponMotions:Weapons(p_File.weapon)) do
-		local s_Before = WeaponMotions:Of(l_Weapon)
-		local s_After, s_Changed, s_Known = self:NewVersions(p_File, s_Before)
+---The motions that this weapon got from the same Blender scene and that the author deleted there since.
+---@return table names by their Blender keys
+function WeaponReceive:DeletedMotions(p_File)
+	local s_Received = p_File.sceneMotions ~= nil and GameplayEdits:NoteValue(p_File.weapon, NOTE)
+	local s_Deleted = {}
 
-		if l_Weapon == p_File.weapon then
-			p_File.waiting = p_File.waiting + 1
-			self:FindActions(p_File, l_Weapon, s_Before, s_After, s_Changed, s_Known)
-		elseif s_Changed then
-			p_File.waiting = p_File.waiting + 1
-			self:BuildFor(p_File, l_Weapon, s_Before, s_After)
+	for l_Key, l_Entry in pairs(s_Received and s_Received.motions or {}) do
+		if l_Entry.scene == p_File.scene then
+			s_Deleted[l_Key] = l_Entry.name
 		end
 	end
 
-	self:PartDone(p_File)
+	for _, l_Key in ipairs(p_File.sceneMotions or {}) do
+		s_Deleted[l_Key] = nil
+	end
+
+	return s_Deleted
 end
 
----@param p_Before table the motions of a weapon as in WeaponMotions:Of
----@return table after the same with the motions of the file in place of their earlier versions, boolean changed
----@return table keys the Blender keys that the weapon uses
+---Builds the motions of the weapon while the models are built, in one build for all of them. This is one part of the file.
+---Another weapon that has an earlier version of a motion keeps it.
+function WeaponReceive:BuildMotions(p_File)
+	p_File.deleted = self:DeletedMotions(p_File)
+	p_File.build = nil
+
+	local s_Before = WeaponMotions:Of(p_File.weapon)
+
+	self:FindActions(p_File, s_Before, self:NewVersions(p_File, s_Before))
+end
+
+---@param p_Before table the motions of the weapon as in WeaponMotions:Of
+---@return table after the same with the motions of the file in place of their earlier versions and without the deleted ones
 function WeaponReceive:NewVersions(p_File, p_Before)
-	local s_ByKey, s_After, s_Keys, s_Changed = {}, {}, {}, false
+	local s_ByKey, s_After = {}, {}
 
 	for _, l_Motion in ipairs(p_File.motions) do
 		s_ByKey[l_Motion.key] = l_Motion
 	end
 
 	for _, l_Entry in ipairs(p_Before) do
-		local s_Old = WeaponMotions:Find(l_Entry.motion)
-		local s_New = s_Old ~= nil and s_ByKey[s_Old.key]
+		local s_Key = WeaponMotions:Find(l_Entry.motion).key
+		local s_New = s_ByKey[s_Key]
 
-		if s_Old ~= nil then
-			s_Keys[s_Old.key] = true
+		if p_File.deleted[s_Key] == nil then
+			table.insert(s_After, { controller = l_Entry.controller, motion = s_New ~= nil and s_New.id or l_Entry.motion })
 		end
-
-		table.insert(s_After, { controller = l_Entry.controller, motion = s_New and s_New.id or l_Entry.motion })
-		s_Changed = s_Changed or s_New ~= nil and s_New.id ~= l_Entry.motion
 	end
 
-	return s_After, s_Changed, s_Keys
+	return s_After
 end
 
 ---A controller plays several motions when each is for another number of loaded rounds.
@@ -417,79 +433,6 @@ local function m_IsFree(p_Entries, p_Controller, p_Motion)
 	return true
 end
 
----Gives the new motions of a file their action, then builds. An action that has a motion from Blender keeps it. A motion
----that got no action before, or that has another one in Blender now, is tried again. One that the author took out of use
----in the editor stays out.
-function WeaponReceive:FindActions(p_File, p_Weapon, p_Before, p_After, p_Changed, p_Keys)
-	local s_Received = GameplayEdits:NoteValue(p_Weapon, NOTE)
-	local s_Known = s_Received ~= nil and s_Received.motions or {}
-	local s_New = {}
-
-	for _, l_Motion in ipairs(p_File.motions) do
-		local s_Entry = s_Known[l_Motion.key]
-		local s_Old = s_Entry ~= nil and WeaponMotions:Find(s_Entry.id) or nil
-		-- Motions of an older add-on have a source only when they are copies.
-		local s_HasOtherAction = s_Old ~= nil and (s_Old.action ~= l_Motion.action
-			or s_Old.source ~= nil and l_Motion.source ~= nil and s_Old.source ~= l_Motion.source)
-
-		if p_Keys[l_Motion.key] then
-			if s_HasOtherAction then
-				table.insert(p_File.errors, 'Motions: ' .. l_Motion.name .. ' keeps the action that it has in VeniceEditor. Change it there.')
-			end
-		elseif s_Entry == nil or s_Entry.open or s_HasOtherAction then
-			table.insert(s_New, l_Motion)
-			p_File.asked[l_Motion.key] = true
-		end
-	end
-
-	local function s_Build()
-		if p_Changed then
-			self:BuildFor(p_File, p_Weapon, p_Before, p_After)
-		else
-			self:PartDone(p_File)
-		end
-	end
-
-	if #s_New == 0 then
-		s_Build()
-		return
-	end
-
-	local function s_Fit(p_Actions, p_Error, p_Words)
-		if p_Actions == nil then
-			table.insert(p_File.errors, p_Error)
-			s_Build()
-			return
-		end
-
-		for _, l_Motion in ipairs(s_New) do
-			local s_Action = l_Motion.action
-
-			for l_Action, l_Name in pairs(p_Words) do
-				if s_Action == nil and l_Motion.source == nil and m_SameName(l_Motion.name, l_Name) then
-					s_Action = l_Action
-				end
-			end
-
-			for _, l_Controller in ipairs(WeaponMotions:Fit(p_Actions, { name = l_Motion.name, view = l_Motion.view, action = s_Action,
-				source = l_Motion.source }) or {}) do
-				if m_IsFree(p_After, l_Controller, l_Motion) then
-					p_Changed = true
-					table.insert(p_After, { controller = l_Controller, motion = l_Motion.id })
-				end
-			end
-		end
-
-		s_Build()
-	end
-
-	local s_Ok, s_Error = WeaponMotions:Actions(p_Weapon, s_Fit)
-
-	if s_Ok == nil then
-		s_Fit(nil, s_Error)
-	end
-end
-
 local function m_SameMotions(p_A, p_B)
 	local s_Motions = {}
 
@@ -506,25 +449,123 @@ local function m_SameMotions(p_A, p_B)
 	return #p_A == #p_B
 end
 
+---Gives the new motions of a file their action, then builds. An action that has a motion from Blender keeps it. A motion
+---that got no action before, or that has another one in Blender now, is tried again. One that the author took out of use
+---in the editor stays out.
+function WeaponReceive:FindActions(p_File, p_Before, p_After)
+	local s_Received = GameplayEdits:NoteValue(p_File.weapon, NOTE)
+	local s_Known = s_Received ~= nil and s_Received.motions or {}
+	local s_New, s_IsUsed = {}, {}
+
+	for _, l_Entry in ipairs(p_After) do
+		s_IsUsed[WeaponMotions:Find(l_Entry.motion).key] = true
+	end
+
+	for _, l_Motion in ipairs(p_File.motions) do
+		local s_Entry = s_Known[l_Motion.key]
+		local s_Old = s_Entry ~= nil and WeaponMotions:Find(s_Entry.id) or nil
+		-- Motions of an older add-on have a source only when they are copies.
+		local s_HasOtherAction = s_Old ~= nil and (s_Old.action ~= l_Motion.action
+			or s_Old.source ~= nil and l_Motion.source ~= nil and s_Old.source ~= l_Motion.source)
+
+		if s_IsUsed[l_Motion.key] then
+			if s_HasOtherAction then
+				table.insert(p_File.errors, 'Motions: ' .. l_Motion.name .. ' keeps the action that it has in VeniceEditor. Change it there.')
+			end
+		elseif s_Entry == nil or s_Entry.open or s_HasOtherAction then
+			table.insert(s_New, l_Motion)
+			p_File.asked[l_Motion.key] = true
+		end
+	end
+
+	local function s_Build()
+		if m_SameMotions(p_Before, p_After) then
+			self:PartDone(p_File)
+		else
+			self:BuildFor(p_File, p_Before, p_After)
+		end
+	end
+
+	if #s_New == 0 then
+		s_Build()
+		return
+	end
+
+	local function s_Fit(p_Actions, p_Error, p_Words)
+		if p_Actions == nil then
+			table.insert(p_File.errors, p_Error)
+			s_Build()
+			return
+		end
+
+		p_File.links = WeaponMotions:Links(p_File.weapon, p_Actions, p_Before)
+
+		for _, l_Motion in ipairs(s_New) do
+			local s_Action = l_Motion.action
+
+			for l_Action, l_Name in pairs(p_Words) do
+				if s_Action == nil and l_Motion.source == nil and m_SameName(l_Motion.name, l_Name) then
+					s_Action = l_Action
+				end
+			end
+
+			for _, l_Controller in ipairs(WeaponMotions:Fit(p_Actions, { name = l_Motion.name, view = l_Motion.view, action = s_Action,
+				source = l_Motion.source }) or {}) do
+				-- The author made a motion for an action that followed another one.
+				if p_File.links[l_Controller] then
+					p_File.links[l_Controller] = false
+					p_After = WeaponMotions:Without(p_After, l_Controller)
+				end
+
+				if m_IsFree(p_After, l_Controller, l_Motion) then
+					table.insert(p_After, { controller = l_Controller, motion = l_Motion.id })
+				end
+			end
+		end
+
+		p_After = WeaponMotions:FollowLinks(p_After, p_File.links)
+		s_Build()
+	end
+
+	local s_Ok, s_Error = WeaponMotions:Actions(p_File.weapon, s_Fit)
+
+	if s_Ok == nil then
+		s_Fit(nil, s_Error)
+	end
+end
+
 ---A motion that cannot be used does not stop the others. The weapon keeps the earlier version of it.
-function WeaponReceive:BuildFor(p_File, p_Weapon, p_Before, p_After)
+function WeaponReceive:BuildFor(p_File, p_Before, p_After)
 	-- The same for every version of one Blender Action.
 	local function s_Key(p_Entry)
 		return p_Entry.controller .. WeaponMotions:Find(p_Entry.motion).key
 	end
 
+	if #p_After == 0 then
+		p_File.build = { before = p_Before }
+		self:PartDone(p_File)
+		return
+	end
+
 	local function s_Done(p_Build, p_Error, p_Refused)
 		if p_Build == nil then
 			table.insert(p_File.errors, 'Motions: ' .. p_Error)
+
+			-- The weapon keeps all of its motions.
+			p_File.deleted = {}
 			self:PartDone(p_File)
 			return
 		end
 
-		local s_Refused, s_Earlier, s_Kept = {}, {}, {}
+		local s_Refused, s_Earlier, s_Kept, s_IsSaid = {}, {}, {}, {}
 
 		for _, l_Refused in ipairs(p_Refused) do
 			s_Refused[l_Refused.controller .. l_Refused.id] = true
-			table.insert(p_File.errors, 'Motions: ' .. l_Refused.reason)
+
+			if not s_IsSaid[l_Refused.reason] then
+				s_IsSaid[l_Refused.reason] = true
+				table.insert(p_File.errors, 'Motions: ' .. l_Refused.reason)
+			end
 		end
 
 		for _, l_Entry in ipairs(p_Before) do
@@ -541,7 +582,7 @@ function WeaponReceive:BuildFor(p_File, p_Weapon, p_Before, p_After)
 			table.insert(s_Kept, s_Usable)
 		end
 
-		local s_Present = WeaponMotions:BuildOf(p_Weapon)
+		local s_Present = WeaponMotions:BuildOf(p_File.weapon)
 
 		if m_SameMotions(p_Before, s_Kept) and (s_Present == nil or s_Present.motionBuilder == p_Build.motionBuilder) then
 			self:PartDone(p_File)
@@ -550,7 +591,7 @@ function WeaponReceive:BuildFor(p_File, p_Weapon, p_Before, p_After)
 
 		-- An earlier motion can be refused too. Then the weapon goes on without it.
 		if not m_SameMotions(p_Build.motions, s_Kept) and not m_SameMotions(p_After, s_Kept) then
-			self:BuildFor(p_File, p_Weapon, p_Before, s_Kept)
+			self:BuildFor(p_File, p_Before, s_Kept)
 			return
 		end
 
@@ -558,11 +599,11 @@ function WeaponReceive:BuildFor(p_File, p_Weapon, p_Before, p_After)
 			table.insert(p_File.remarks, 'Motions: ' .. l_Warning)
 		end
 
-		table.insert(p_File.builds, { weapon = p_Weapon, before = p_Before, build = p_Build })
+		p_File.build = { before = p_Before, build = p_Build }
 		self:PartDone(p_File)
 	end
 
-	local s_Ok, s_Error = WeaponMotions:Build(p_Weapon, p_After, s_Done)
+	local s_Ok, s_Error = WeaponMotions:Build(p_File.weapon, p_After, s_Done)
 
 	if s_Ok == nil then
 		s_Done(nil, s_Error)
@@ -571,14 +612,11 @@ end
 
 ---Every item is built and every player has it, or it failed.
 function WeaponReceive:Finish(p_File)
-	for _, l_Built in ipairs(p_File.builds) do
-		if not m_SameMotions(l_Built.before, WeaponMotions:Of(l_Built.weapon)) then
-			-- The author chose other motions during the build.
-			p_File.builds = {}
-			p_File.waiting = 1
-			self:BuildMotions(p_File)
-			return
-		end
+	if p_File.build ~= nil and not m_SameMotions(p_File.build.before, WeaponMotions:Of(p_File.weapon)) then
+		-- The author chose other motions during the build.
+		p_File.waiting = 1
+		self:BuildMotions(p_File)
+		return
 	end
 
 	for _, l_Model in ipairs(p_File.models) do
@@ -625,6 +663,10 @@ function WeaponReceive:Finish(p_File)
 
 	if #s_Unused > 0 then
 		s_Text = s_Text .. ' Not used yet: ' .. table.concat(s_Unused, ', ') .. '.'
+	end
+
+	if #s_Reply.deleted > 0 then
+		s_Text = s_Text .. ' Deleted in Blender and removed here: ' .. table.concat(s_Reply.deleted, ', ') .. '.'
 	end
 
 	for _, l_List in ipairs({ p_File.errors, p_File.remarks }) do
@@ -737,10 +779,9 @@ local function m_Entry(p_Model, p_Attachment)
 		attachment = p_Attachment }
 end
 
----Points everything in the project that uses an earlier version of a model at this one.
----@param p_Weapon table|nil the weapon of the file from Blender
+---Points the weapon of the file at a version of a model in place of its earlier ones.
 ---@return boolean|nil ok, string|nil error
-function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Weapon)
+function WeaponReceive:UseVersion(p_Op, p_Model, p_Weapon)
 	-- The reference to this version by the guid of each earlier one.
 	local s_Old = {}
 
@@ -762,6 +803,25 @@ function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Weapon)
 		end
 	end
 
+	local s_Ok, s_Error = p_Op:Repoint(p_Weapon, s_Old)
+
+	for _, l_Key in ipairs({ 'attachments', 'parts' }) do
+		local s_Note = s_Ok and p_Op:Get(p_Weapon, '@' .. l_Key)
+
+		if s_Note and WeaponAttachments:ModelReplaced(s_Note, s_Old, p_Model.instance) then
+			s_Ok, s_Error = p_Op:Note(p_Weapon, l_Key, s_Note)
+		end
+	end
+
+	return s_Ok, s_Error
+end
+
+---Points everything in the project that uses a model at another version of it.
+---@param p_Old table the model, an entry of WeaponModels
+---@return boolean|nil ok, string|nil error
+function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Old)
+	local s_Old = { [p_Old.instance] = { partition = p_Model.partition, instance = p_Model.instance } }
+
 	return p_Op:ReplaceValues(function(p_Change)
 		local s_Value, s_Changed = nil, false
 
@@ -771,8 +831,8 @@ function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Weapon)
 		elseif p_Change.field == '@' .. NOTE then
 			s_Value = GameplayEdits:NoteValue(p_Change, NOTE)
 			local s_Entry = s_Value.models[p_Model.key]
-			s_Changed = s_Entry ~= nil
-			s_Value.models[p_Model.key] = s_Changed and m_Entry(p_Model, s_Entry.attachment) or nil
+			s_Changed = s_Entry ~= nil and s_Old[s_Entry.instance] ~= nil
+			s_Value.models[p_Model.key] = s_Changed and m_Entry(p_Model, s_Entry.attachment) or s_Entry
 		elseif p_Change.scope ~= 'note' then
 			s_Value, s_Changed = GameplayEdits.MapReferences(p_Change.value, s_Old)
 		end
@@ -781,7 +841,7 @@ function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Weapon)
 	end)
 end
 
----The present version of every model that Blender sent for the project's weapons.
+---The models that Blender sent for the project's weapons, in the version that each weapon got.
 ---@param p_Weapon table|nil lists the models of this weapon first
 function WeaponReceive:CurrentModels(p_Weapon)
 	local s_Notes, s_Models, s_Added = {}, {}, {}
@@ -794,9 +854,9 @@ function WeaponReceive:CurrentModels(p_Weapon)
 	end
 
 	for _, l_Note in ipairs(s_Notes) do
-		for l_Key, l_Entry in pairs(l_Note.models) do
-			if not s_Added[l_Key] then
-				s_Added[l_Key] = true
+		for _, l_Entry in pairs(l_Note.models) do
+			if not s_Added[l_Entry.id] then
+				s_Added[l_Entry.id] = true
 				table.insert(s_Models, WeaponModels:Find(l_Entry.id))
 			end
 		end
@@ -875,7 +935,10 @@ end
 function WeaponReceive:Use(p_Op, p_Args)
 	local s_File = p_Args.file
 	local s_Note = p_Op:Get(p_Args.weapon, '@' .. NOTE) or { models = {}, motions = {} }
-	local s_Result = { again = false, used = {}, unusedModels = {}, unusedMotions = {}, attachments = {} }
+	local s_Result = { again = false, used = {}, unusedModels = {}, unusedMotions = {}, deleted = {}, attachments = {} }
+
+	-- The other weapons keep what they have, also those that were copied from this one.
+	p_Op.m_IsForOneWeapon = true
 
 	-- True when the file has the model that the weapon holds.
 	local s_HasHeld = false
@@ -884,7 +947,7 @@ function WeaponReceive:Use(p_Op, p_Args)
 	table.sort(s_File.models, function(p_A, p_B) return p_A.use ~= 'Attachment' and p_B.use == 'Attachment' end)
 
 	for _, l_Model in ipairs(s_File.models) do
-		local s_Ok, s_Error = self:ReplaceModel(p_Op, l_Model, p_Args.weapon)
+		local s_Ok, s_Error = self:UseVersion(p_Op, l_Model, p_Args.weapon)
 		local s_Entry = s_Note.models[l_Model.key]
 		local s_Asked = s_File.attachments[l_Model.key]
 		local s_AskedFor = s_Asked ~= nil and (s_Asked.unlock or s_Asked.type) or nil
@@ -900,7 +963,7 @@ function WeaponReceive:Use(p_Op, p_Args)
 				table.insert(s_File.errors, l_Model.name .. ': this weapon does not have the attachment that was picked in Blender.')
 			end
 
-			table.insert(s_Unlock ~= nil and s_Result.used or s_Result.unusedModels, s_Asked.name)
+			table.insert(s_Unlock ~= nil and s_Result.used or s_Result.unusedModels, s_Unlock ~= nil and s_Asked.name or l_Model.name)
 		elseif s_Ok and s_Entry == nil then
 			local s_Use = self:UseFor(p_Op, p_Args.weapon, l_Model, s_File.view)
 
@@ -931,24 +994,19 @@ function WeaponReceive:Use(p_Op, p_Args)
 		s_Note.models[l_Model.key] = m_Entry(l_Model, s_AskedFor)
 	end
 
-	local s_Path = p_Op.m_Args.path
-	local s_Used = {}
+	local s_Used, s_IsSent = {}, {}
 
-	for _, l_Built in ipairs(s_File.builds) do
-		-- The changes of another weapon belong to its document.
-		p_Op.m_Args.path = self:DocumentPath(l_Built.weapon)
-		local s_Ok, s_Error = WeaponMotions:Set(p_Op, l_Built.weapon, l_Built.build)
+	if s_File.build ~= nil then
+		local s_Ok, s_Error = WeaponMotions:Set(p_Op, p_Args.weapon, s_File.build.build, s_File.links)
 
 		if s_Ok == nil then
 			return nil, 'Motions: ' .. s_Error
 		end
-
-		for _, l_Entry in ipairs(l_Built.weapon == p_Args.weapon and l_Built.build.motions or {}) do
-			s_Used[l_Entry.motion] = true
-		end
 	end
 
-	p_Op.m_Args.path = s_Path
+	for _, l_Entry in ipairs(WeaponMotions:Of(p_Args.weapon)) do
+		s_Used[l_Entry.motion] = true
+	end
 
 	for _, l_Motion in ipairs(s_File.motions) do
 		local s_IsNew, s_IsAsked = s_Note.motions[l_Motion.key] == nil, s_File.asked[l_Motion.key]
@@ -958,9 +1016,21 @@ function WeaponReceive:Use(p_Op, p_Args)
 		end
 
 		s_Result.again = s_Result.again or not s_IsNew
-		s_Note.motions[l_Motion.key] = { id = l_Motion.id, name = l_Motion.name, view = l_Motion.view,
+		s_IsSent[l_Motion.name] = true
+		s_Note.motions[l_Motion.key] = { id = l_Motion.id, name = l_Motion.name, view = l_Motion.view, scene = s_File.scene,
 			open = s_IsAsked and not s_Used[l_Motion.id] or nil }
 	end
+
+	for l_Key, l_Name in pairs(s_File.deleted) do
+		s_Note.motions[l_Key] = nil
+
+		-- One with the same name takes its place.
+		if not s_IsSent[l_Name] then
+			table.insert(s_Result.deleted, l_Name)
+		end
+	end
+
+	table.sort(s_Result.deleted)
 
 	s_Result.copied = p_Op.m_Copied
 

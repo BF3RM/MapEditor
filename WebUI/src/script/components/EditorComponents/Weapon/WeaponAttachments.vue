@@ -303,7 +303,7 @@ import WeaponAttachmentPicker from './WeaponAttachmentPicker.vue';
 import type { OtherAttachment } from './WeaponAttachmentPicker.vue';
 import WeaponAttachmentValue from './WeaponAttachmentValue.vue';
 import { editMaterials } from './WeaponMaterials';
-import { importedModel, latestModels } from './WeaponModels';
+import { importedModel, modelsFor } from './WeaponModels';
 import { aimAt, eyeOf, reticleOf, sightHeight } from './WeaponSight';
 import type { Look } from './WeaponSight';
 import WeaponSight from './WeaponSight.vue';
@@ -408,9 +408,16 @@ export default class WeaponAttachments extends Vue {
 			return true;
 		});
 		return [{ value: '', label: 'None' }].concat(
-			latestModels('Attachment').map((model) => ({ value: model.instance, label: model.name + ' (Blender)' })),
+			this.imported.map((model) => ({
+				value: model.instance,
+				label: `${model.name} (Blender${model.from && ', ' + model.from})`
+			})),
 			own.map(optionOf)
 		);
+	}
+
+	get imported() {
+		return modelsFor(this.document, 'Attachment');
 	}
 
 	// The model from Blender that the open attachment shows.
@@ -437,7 +444,10 @@ export default class WeaponAttachments extends Vue {
 
 	get openModel() {
 		const imported = this.openImported;
-		if (imported) return latestModels('Attachment').find((model) => model.key === imported.key)?.instance || '';
+		if (imported) {
+			const versions = this.imported.filter((model) => model.key === imported.key);
+			return (versions.find((model) => model.id === imported.id) || versions[0])?.instance || '';
+		}
 		const key = modelKey(this.open!);
 		const same = this.attachments.find((item) => key && modelKey(item) === key);
 		return same ? attachmentId(same) : '';
@@ -525,7 +535,7 @@ export default class WeaponAttachments extends Vue {
 
 	// What the server takes for an entry of models.
 	modelOf(id: string) {
-		const imported = latestModels('Attachment').find((model) => model.instance === id);
+		const imported = this.imported.find((model) => model.instance === id);
 		return imported ? { imported: imported.id } : this.refOf(id);
 	}
 

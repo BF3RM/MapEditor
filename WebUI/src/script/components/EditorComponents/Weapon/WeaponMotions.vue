@@ -166,8 +166,10 @@ import {
 } from './WeaponMotionTimes';
 import {
 	actionName,
-	chooseMotions,
+	chooseMotion,
+	followMotion,
 	gameMotions,
+	motionLinks,
 	motions,
 	motionName,
 	motionsOf,
@@ -178,6 +180,7 @@ import {
 	replacements,
 	selectedMotion,
 	sequenceOf,
+	sentMotions,
 	shownReplacement,
 	stanceLabels,
 	unplayedMotions,
@@ -282,8 +285,12 @@ export default class WeaponMotions extends Vue {
 		);
 	}
 
+	get links() {
+		return motionLinks(this.document);
+	}
+
 	get receivedByName() {
-		return [...motions.latest].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+		return sentMotions(this.document).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 	}
 
 	get unused() {
@@ -368,8 +375,19 @@ export default class WeaponMotions extends Vue {
 		return others.every((other) => isSame(other, first)) ? first : undefined;
 	}
 
+	// The action whose motions all of these motions follow.
+	followed(list: WeaponMotion[]) {
+		const [first, ...others] = list.map(({ controller }) => this.links[controller]);
+		if (!first || others.some((other) => other !== first)) return undefined;
+		return this.actions!.find((action) =>
+			motionsOf(action, this.viewOf(list[0])).some(({ controller }) => controller === first)
+		);
+	}
+
 	// undefined when there is not one motion for all.
 	chosen(list: WeaponMotion[]) {
+		const followed = this.followed(list);
+		if (followed) return sameAs + followed.id;
 		const shared = this.shared(list);
 		if (!shared || this.versionsText(list)) return undefined;
 		return shared.length ? shared[0].id : original;
@@ -387,10 +405,12 @@ export default class WeaponMotions extends Vue {
 	}
 
 	hasList(list: WeaponMotion[]) {
-		return list.length > 1 || !!this.versionsText(list);
+		return list.length > 1 || (!this.followed(list) && !!this.versionsText(list));
 	}
 
 	severalText(list: WeaponMotion[]) {
+		const followed = this.followed(list);
+		if (followed) return 'Same as ' + actionName(followed);
 		const value = this.chosen(list);
 		if (value === original) return list.length + ' originals';
 		const changed = list.filter(({ controller }) => this.replacements(controller).length).length;
@@ -417,6 +437,7 @@ export default class WeaponMotions extends Vue {
 	}
 
 	versionLines(action: WeaponAction, list: WeaponMotion[]): MotionLine[] {
+		if (this.followed(list)) return [];
 		return this.replacements(list[0].controller)
 			.filter(({ rounds }) => rounds !== undefined)
 			.map((version) => {
@@ -475,14 +496,15 @@ export default class WeaponMotions extends Vue {
 		return [{ value: original, label: 'Original' }, ...options];
 	}
 
-	// The other actions with motions from Blender that these game motions can have too.
+	// The other actions with motions from Blender that these game motions can follow.
 	sameActions(action: WeaponAction, list: WeaponMotion[]) {
 		const view = this.viewOf(list[0]);
-		const used = this.shared(list);
+		const followed = this.followed(list);
 		return this.actions!.filter((other) => {
+			if (other === followed) return true;
 			const motions = motionsOf(other, view);
-			const shared = motions.length && other !== action ? this.shared(motions) : undefined;
-			if (!shared?.length || (used && isSame(shared, used))) return false;
+			if (other === action || !motions.length || this.followed(motions) || !this.shared(motions)?.length)
+				return false;
 			return list.every(({ canHaveVersions }) => canHaveVersions) || !this.versionsText(motions);
 		});
 	}
@@ -504,7 +526,8 @@ export default class WeaponMotions extends Vue {
 		const texts = this.cells(action).flatMap(({ view, motions }) => {
 			const used = receivedMotion(this.chosen(motions));
 			const notes = used ? [viewLabels[view] + ': ' + motionName(used)] : [];
-			if (this.versionsText(motions)) notes.push(...this.versionNotes(action, motions[0]));
+			if (this.versionsText(motions) && !this.followed(motions))
+				notes.push(...this.versionNotes(action, motions[0]));
 			for (const motion of motions) {
 				if (view === 'thirdPerson' && motion.views.length > 1)
 					notes.push(
@@ -522,9 +545,22 @@ export default class WeaponMotions extends Vue {
 
 	versionNotes(action: WeaponAction, motion: WeaponMotion) {
 		const name = timedAction(action);
-		const versions = this.replacements(motion.controller).map(({ rounds }) => rounds!);
-		const missing = missingVersions(this.document, name, versions);
+		const versions = this.replacements(motion.controller);
+		const missing = missingVersions(
+			this.document,
+			name,
+			versions.map(({ rounds }) => rounds!)
+		);
 		const notes = missing ? [missing] : [];
+		const byLength = [...versions].sort((a, b) => a.seconds - b.seconds);
+		const shortest = byLength[0];
+		const longest = byLength[byLength.length - 1];
+		const lengthOf = (version: ReceivedMotion) => version.name + ' has ' + version.seconds.toFixed(2) + ' s';
+		if (isReload(name) && loadsByRound(this.document) && longest.seconds - shortest.seconds >= 0.01)
+			notes.push(
+				`${lengthOf(shortest)} and ${lengthOf(longest)}. ` +
+					'With different lengths the game cuts the last round that the hands put in. Give all versions the same length in Blender.'
+			);
 		if (firesAtStart(this.document, name))
 			notes.push('The round goes when the shot starts, so a shot can show the version for one round less.');
 		return notes;
@@ -580,19 +616,16 @@ export default class WeaponMotions extends Vue {
 		const used = rounds === undefined ? this.chosen(list) : version?.id;
 		if (this.building || value === used) return;
 		const controllers = list.map(({ controller }) => controller);
-		chooseMotions(this.document, controllers, this.motionsFor(value, list), actionName(action), rounds);
-	}
-
-	// The ids of the motions that an option stands for.
-	motionsFor(value: string, list: WeaponMotion[]) {
-		if (value === original) return [];
-		if (!value.startsWith(sameAs)) return [value];
-		const other = this.actions!.find(({ id }) => sameAs + id === value)!;
-		return this.shared(motionsOf(other, this.viewOf(list[0])))!.map(({ id }) => id);
+		const label = actionName(action);
+		const other = this.actions!.find(({ id }) => sameAs + id === value);
+		if (other) {
+			const [followed] = motionsOf(other, this.viewOf(list[0]));
+			followMotion(this.document, controllers, followed.controller, label);
+		} else chooseMotion(this.document, controllers, value === original ? undefined : value, label, rounds);
 	}
 
 	remove(motion: SentMotion, controllers: string[]) {
-		chooseMotions(this.document, controllers, [], motionName(motion));
+		chooseMotion(this.document, controllers, undefined, motionName(motion));
 	}
 
 	use(motion: SentMotion, id: string) {

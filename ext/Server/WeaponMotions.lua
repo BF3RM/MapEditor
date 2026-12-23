@@ -13,12 +13,16 @@
 ---Several entries with one controller are its versions by loaded rounds. sequences has the times at which the game enters and
 ---leaves the motion, as in Rime's animation report, without the 'into' that is null. sounds has the marks of the motion that
 ---play a sound: { name, event, time } each.
+---
+---The note 'motionLinks' has the controllers that follow another one ("Same as" on the page Motions): { [controller] = the
+---controller that it follows, or false when the author chose something else }.
 WeaponMotions = class 'WeaponMotions'
 
 ---@type Logger
 local m_Logger = Logger("WeaponMotions", false)
 
 local NOTE = 'motions'
+local LINKS = 'motionLinks'
 
 -- The soldier of every multiplayer level. Its view controllers lead to the motions of a weapon.
 local CHARACTER = 'characters/soldiers/mpsoldier'
@@ -60,7 +64,7 @@ function WeaponMotions:__init()
 			return nil, 'The project does not have these motions.'
 		end
 
-		return self:Set(p_Op, p_Args.weapon, s_Build)
+		return self:Set(p_Op, p_Args.weapon, s_Build, p_Args.links)
 	end)
 end
 
@@ -243,6 +247,82 @@ function WeaponMotions:Of(p_Weapon)
 	return s_Build ~= nil and s_Build.motions or {}
 end
 
+---The motions of one controller, as a text to compare.
+local function m_MotionsOf(p_Motions, p_Controller)
+	local s_Ids = {}
+
+	for _, l_Entry in ipairs(p_Motions) do
+		if l_Entry.controller == p_Controller then
+			table.insert(s_Ids, l_Entry.motion)
+		end
+	end
+
+	table.sort(s_Ids)
+
+	return table.concat(s_Ids, ' ')
+end
+
+---The links of a weapon, as in the note. An older project has none, so there "Fire while aiming" follows "Fire" when both have
+---the same motions (motionLinks in WeaponMotions.ts).
+---@param p_Actions table from Actions
+---@param p_Motions table as in Of
+function WeaponMotions:Links(p_Weapon, p_Actions, p_Motions)
+	local s_Links = GameplayEdits:NoteValue(p_Weapon, LINKS) or {}
+	local s_Fire = nil
+
+	for _, l_Clip in ipairs(p_Actions) do
+		if l_Clip.action == 'fire' and l_Clip.views[1] == 'firstPerson' and type(l_Clip.attachment) ~= 'string' then
+			s_Fire = s_Fire or l_Clip.controller
+		end
+	end
+
+	local s_Motions = m_MotionsOf(p_Motions, s_Fire)
+
+	for _, l_Clip in ipairs(p_Actions) do
+		if l_Clip.action == 'aimedFire' and type(l_Clip.attachment) ~= 'string' and s_Links[l_Clip.controller] == nil and s_Motions ~= ''
+			and m_MotionsOf(p_Motions, l_Clip.controller) == s_Motions then
+			s_Links[l_Clip.controller] = s_Fire
+		end
+	end
+
+	return s_Links
+end
+
+---@param p_Motions table { controller, motion } each
+---@return table motions the same without those of a controller
+function WeaponMotions:Without(p_Motions, p_Controller)
+	local s_Motions = {}
+
+	for _, l_Entry in ipairs(p_Motions) do
+		if l_Entry.controller ~= p_Controller then
+			table.insert(s_Motions, l_Entry)
+		end
+	end
+
+	return s_Motions
+end
+
+---@param p_Motions table { controller, motion } each
+---@param p_Links table from Links
+---@return table motions the same, where each controller with a link has the motions of the one that it follows
+function WeaponMotions:FollowLinks(p_Motions, p_Links)
+	local s_Motions = p_Motions
+
+	for l_Controller, l_Followed in pairs(p_Links) do
+		if l_Followed then
+			s_Motions = self:Without(s_Motions, l_Controller)
+
+			for _, l_Entry in ipairs(p_Motions) do
+				if l_Entry.controller == l_Followed then
+					table.insert(s_Motions, { controller = l_Controller, motion = l_Entry.motion })
+				end
+			end
+		end
+	end
+
+	return s_Motions
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Build
 
@@ -375,14 +455,9 @@ function WeaponMotions:BuildForEditor(_, p_Args, p_Player)
 	return s_Ok and {} or nil, s_Error
 end
 
----The weapons that can use motions from Blender: p_First, then the other ones of the project.
----@param p_First table|nil
-function WeaponMotions:Weapons(p_First)
-	local s_Weapons, s_Added = { p_First }, {}
-
-	if p_First ~= nil then
-		s_Added[p_First.instance:lower()] = true
-	end
+---The weapons of the project that can use motions from Blender.
+function WeaponMotions:Weapons()
+	local s_Weapons, s_Added = {}, {}
 
 	local function s_Add(p_Record)
 		if not s_Added[p_Record.instance] then
@@ -404,6 +479,23 @@ function WeaponMotions:Weapons(p_First)
 	end
 
 	return s_Weapons
+end
+
+---The weapons that play the build of another one because they were copied from it.
+---@param p_Weapon table the unlock of the weapon whose note has the build
+function WeaponMotions:CopiesWithBuild(p_Weapon)
+	local s_Build = GameplayEdits:NoteValue(p_Weapon, NOTE)
+	local s_Copies = {}
+
+	for _, l_Weapon in ipairs(s_Build ~= nil and self:Weapons() or {}) do
+		local s_Used = GameplayEdits:NoteValue(l_Weapon, NOTE) == nil and self:BuildOf(l_Weapon) or nil
+
+		if s_Used ~= nil and s_Used.package.partition == s_Build.package.partition then
+			table.insert(s_Copies, l_Weapon)
+		end
+	end
+
+	return s_Copies
 end
 
 ---The weapons whose motions another version of the motion builder built.
@@ -459,8 +551,9 @@ end
 -- Use
 
 ---Gives a weapon a build of motions, or the game's motions when p_Build is nil.
+---@param p_Links table|nil from Links, when they changed
 ---@return table|nil result, string|nil error
-function WeaponMotions:Set(p_Op, p_Weapon, p_Build)
+function WeaponMotions:Set(p_Op, p_Weapon, p_Build, p_Links)
 	if p_Build ~= nil then
 		local s_Refusal = StagedBundles:Refusal(p_Build.bundle.name)
 
@@ -470,12 +563,9 @@ function WeaponMotions:Set(p_Op, p_Weapon, p_Build)
 	end
 
 	local s_Before = self:BuildOf(p_Weapon)
+	local s_Copies = self:CopiesWithBuild(p_Weapon)
 	local s_Data, s_Error = m_ReadPackage(p_Weapon)
-
-	-- A copy of this weapon can still use the build, which is in no note any more.
-	if s_Before ~= nil then
-		self.m_Builds[s_Before.package.partition] = s_Before
-	end
+	p_Op.m_IsForOneWeapon = true
 
 	if s_Data ~= nil then
 		s_Data, s_Error = p_Op:Own(p_Weapon, s_Data)
@@ -493,8 +583,27 @@ function WeaponMotions:Set(p_Op, p_Weapon, p_Build)
 
 	local s_Ok, s_NoteError = p_Op:Note(p_Weapon, NOTE, p_Build)
 
+	if s_Ok and p_Links ~= nil then
+		s_Ok, s_NoteError = p_Op:Note(p_Weapon, LINKS, p_Links)
+	end
+
 	if s_Ok and p_Build ~= nil then
 		s_Ok, s_NoteError = WeaponSounds:KeepMarks(p_Op, p_Weapon, s_Before, p_Build)
+	end
+
+	-- A copy goes on with the build, which only the note of this weapon had.
+	for _, l_Copy in ipairs(s_Copies) do
+		if s_Ok then
+			s_Ok, s_NoteError = p_Op:InDocumentOf(l_Copy.instance, function()
+				local s_Noted, s_Error = p_Op:Note(l_Copy, NOTE, s_Before)
+
+				if not s_Noted then
+					return nil, s_Error
+				end
+
+				return WeaponSounds:KeepMarks(p_Op, l_Copy, s_Before, s_Before)
+			end)
+		end
 	end
 
 	return s_Ok and { copied = p_Op.m_Copied } or nil, s_NoteError
@@ -503,10 +612,9 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Project
 
----The motions that a weapon uses, and the latest of every Blender Action.
+---The motions that a weapon uses, and those that the notes of the weapons list as received.
 function WeaponMotions:ExportForProject()
 	local s_Kept = {}
-	local s_Latest = {}
 	local s_Records = {}
 
 	for _, l_Build in ipairs(self:BuildsIn(GameplayEdits.m_Changes)) do
@@ -515,12 +623,14 @@ function WeaponMotions:ExportForProject()
 		end
 	end
 
-	for _, l_Motion in ipairs(self.m_Motions) do
-		s_Latest[l_Motion.key] = l_Motion
+	for _, l_Change in pairs(GameplayEdits.m_Changes) do
+		for _, l_Entry in pairs(l_Change.field == '@received' and l_Change.value.motions or {}) do
+			s_Kept[l_Entry.id] = true
+		end
 	end
 
 	for _, l_Motion in ipairs(self.m_Motions) do
-		if s_Kept[l_Motion.id] or s_Latest[l_Motion.key] == l_Motion then
+		if s_Kept[l_Motion.id] then
 			table.insert(s_Records, l_Motion)
 		end
 	end

@@ -285,7 +285,8 @@ local function ownAttachments(unlock)
 end
 
 -- The weapons of the level for the Blender add-on. reference names the game's own weapon that a project weapon is made
--- from, because Rime reads the models and motions from the game files. The timings are those of the edited weapon.
+-- from, directly or as a copy of another one, because Rime reads the models and motions from the game files. The timings
+-- are those of the edited weapon.
 local function listWeapons()
 	local rows = WithLuaCollectorPaused(function() return GameplayCatalog:List('weapon').rows end)
 	local weapons = {}
@@ -294,12 +295,12 @@ local function listWeapons()
 			instance = row.instance,
 			name = row.name,
 			path = row.path,
-			reference = row.source ~= nil and row.source.path or row.path,
+			reference = GameplayCatalog:Path(EbxEdits.Find(GameplayEdits:OriginalOf({partition = row.partition, instance = row.instance:lower()}))),
 			timings = weaponTimings(row),
 			attachments = ownAttachments(row.unlock)
 		}
 	end
-	return json.encode({weapons = weapons})
+	return json.encode({version = WeaponReceive.VERSION, weapons = weapons})
 end
 
 -- A Blender request that a client forwards from its listener: { id, method, path, body }. An import, edit or build
