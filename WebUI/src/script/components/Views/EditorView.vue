@@ -16,6 +16,7 @@
 		     are closed. Mounting them also registers the File menu entries. -->
 		<div class="overlays">
 			<MapComponent />
+			<DuplicateInRowComponent />
 			<ProjectSettingsComponent />
 			<ImportProjectComponent />
 			<HotkeysComponent />
@@ -34,6 +35,7 @@ import DockHost from '@/script/components/DockHost.vue';
 import { asList, on } from '@/script/modules/VEXT';
 import { afterLayout } from '@/script/modules/Utils';
 import MapComponent from '@/script/components/WindowComponents/MapComponent.vue';
+import DuplicateInRowComponent from '@/script/components/WindowComponents/DuplicateInRowComponent.vue';
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
@@ -49,6 +51,7 @@ export default defineComponent({
 		DockHost,
 		EditorToolbar,
 		MapComponent,
+		DuplicateInRowComponent,
 		ProjectSettingsComponent,
 		ImportProjectComponent,
 		HotkeysComponent,

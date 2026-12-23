@@ -58,6 +58,7 @@ export default class ObjectMenu extends Vue {
 			{ label: 'Copy', keys: 'Ctrl+C', run: () => editor.Copy() },
 			...(editor.copy.length ? [{ label: 'Paste', keys: 'Ctrl+V', run: () => editor.Paste() }] : []),
 			{ label: 'Duplicate', keys: 'Ctrl+D', run: () => editor.Duplicate() },
+			{ label: 'Duplicate in a Row', keys: '', run: () => signals.duplicateInRowRequested.emit() },
 			{ label: 'Delete', keys: 'Delete', run: () => editor.DeleteSelected() }
 		];
 

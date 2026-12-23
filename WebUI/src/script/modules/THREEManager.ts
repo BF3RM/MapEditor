@@ -1338,7 +1338,7 @@ export class THREEManager {
 		group.updateMatrixWorld(true);
 		const p = new THREE.Vector3().setFromMatrixPosition(group.matrixWorld);
 		// Basis: world axes, or (local space, single selection) the object's local axes.
-		if (this.worldSpace === WORLD_SPACE.local && group.selectedGameObjects.length === 1) {
+		if (this.isGizmoLocal()) {
 			const q = new THREE.Quaternion();
 			group.selectedGameObjects[0].getWorldQuaternion(q);
 			this.gizmoBasisX.set(1, 0, 0).applyQuaternion(q).normalize();
@@ -1361,6 +1361,18 @@ export class THREEManager {
 			this.gizmoBasisZ.y,
 			this.gizmoBasisZ.z
 		]);
+	}
+
+	/** The gizmo has the axes of the object. It has those of the level for several objects, also in local space. */
+	public isGizmoLocal() {
+		return this.worldSpace === WORLD_SPACE.local && editor.selectionGroup.selectedGameObjects.length === 1;
+	}
+
+	/** The centre and the axes of the gizmo. */
+	public gizmoMatrix() {
+		return new THREE.Matrix4()
+			.makeBasis(this.gizmoBasisX, this.gizmoBasisY, this.gizmoBasisZ)
+			.setPosition(editor.selectionGroup.position);
 	}
 
 	// Axes for the drag/hit-test in the current space (world or the object's local).

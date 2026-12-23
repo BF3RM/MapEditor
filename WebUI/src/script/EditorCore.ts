@@ -1,3 +1,5 @@
+import { Euler, Matrix4 } from 'three';
+import { DEG2RAD } from 'three/src/math/MathUtils';
 import { LinearTransform } from './types/primitives/LinearTransform';
 import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { Blueprint } from '@/script/types/Blueprint';
@@ -241,6 +243,34 @@ export class EditorCore {
 		return commands;
 	}
 
+	/**
+	 * Copies the selected objects count times. Each copy stands one step further than the one before it, along the axes
+	 * of the gizmo. The angles are in degrees.
+	 */
+	public CopySelectedObjectsInRow(count: number, distance: Vec3, angles: Vec3): SpawnGameObjectCommand[] {
+		const commands: SpawnGameObjectCommand[] = [];
+		const gizmo = editor.threeManager.gizmoMatrix();
+		const inverse = gizmo.clone().invert();
+
+		for (let i = 1; i <= count; i++) {
+			const rotation = angles.clone().multiplyScalar(i * DEG2RAD);
+			const step = new Matrix4()
+				.makeRotationFromEuler(new Euler(rotation.x, rotation.y, rotation.z))
+				.setPosition(distance.clone().multiplyScalar(i));
+			const move = step.premultiply(gizmo).multiply(inverse);
+
+			const copy = this.CopySelectedObjects().map(({ gameObjectTransferData }) => {
+				const matrix = gameObjectTransferData.transform.toMatrix().premultiply(move);
+				return new SpawnGameObjectCommand(
+					gameObjectTransferData.copy(new LinearTransform().setFromMatrix(matrix))
+				);
+			});
+			this.renewPrefabUses(copy);
+			commands.push(...copy);
+		}
+		return commands;
+	}
+
 	/** The History's name for a paste of copy. All members of one use of a prefab have the name of the prefab. */
 	private copyName(copy: SpawnGameObjectCommand[]) {
 		const [first] = copy.map((command) => command.gameObjectTransferData);
@@ -254,20 +284,27 @@ export class EditorCore {
 		return copy.length === 1 ? 'Copy ' + getFilename(first.name) : `Copy ${copy.length} objects`;
 	}
 
+	/** Makes each use of a prefab in copy a use of its own. */
+	private renewPrefabUses(copy: SpawnGameObjectCommand[]) {
+		const newUses = new Map<string, string>();
+		copy.forEach(({ gameObjectTransferData }) => {
+			const { prefab } = gameObjectTransferData;
+			if (prefab) {
+				const instanceId = newUses.get(prefab.instanceId) || Guid.create().toString();
+				newUses.set(prefab.instanceId, instanceId);
+				gameObjectTransferData.prefab = { ...prefab, instanceId };
+			}
+		});
+	}
+
 	/** Spawns the copy and runs the other commands in the same history step. */
 	public PasteObjects(copy: SpawnGameObjectCommand[], name = this.copyName(copy), others: Command[] = []) {
 		const scope = this;
 		// Nothing copied (or the copy produced no commands) -> paste is a no-op. Bail before
 		// building an empty BulkCommand, whose constructor would dereference commands[0].
 		if (copy !== null && copy.length > 0) {
-			const newUses = new Map<string, string>();
+			this.renewPrefabUses(copy);
 			copy.forEach(({ gameObjectTransferData }) => {
-				const { prefab } = gameObjectTransferData;
-				if (prefab) {
-					const instanceId = newUses.get(prefab.instanceId) || Guid.create().toString();
-					newUses.set(prefab.instanceId, instanceId);
-					gameObjectTransferData.prefab = { ...prefab, instanceId };
-				}
 				scope.setPendingSelection(gameObjectTransferData.guid);
 			});
 			editor.execute(new BulkCommand([...copy, ...others], name));

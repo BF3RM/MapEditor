@@ -115,6 +115,11 @@ export default class Editor {
 		signals.menuRegistered.emit(['Edit', 'Paste'], this.Paste.bind(this));
 		signals.menuRegistered.emit(['Edit', '']); // Separator
 		signals.menuRegistered.emit(['Edit', 'Duplicate'], this.Duplicate.bind(this));
+		signals.menuRegistered.emit(
+			['Edit', 'Duplicate in a Row'],
+			() => signals.duplicateInRowRequested.emit(),
+			() => (this.selectionGroup.selectedGameObjects.length ? '' : 'Select an object first.')
+		);
 		signals.menuRegistered.emit(['Edit', 'Delete'], this.DeleteSelected.bind(this));
 		// signals.menuRegistered.emit(['Edit', '']); // Separator
 		if (this.debug) {
@@ -200,6 +205,12 @@ export default class Editor {
 		const commands = this.editorCore.CopySelectedObjects();
 		this.DeselectAll();
 		this.editorCore.PasteObjects(commands);
+	}
+
+	public DuplicateInRow(count: number, distance: Vec3, angles: Vec3) {
+		const commands = this.editorCore.CopySelectedObjectsInRow(count, distance, angles);
+		this.DeselectAll();
+		this.editorCore.PasteObjects(commands, 'Duplicate in a row');
 	}
 
 	public Copy() {

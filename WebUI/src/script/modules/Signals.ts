@@ -62,6 +62,7 @@ export const signals = {
 
 	setEBXField: new Signal(),
 
+	duplicateInRowRequested: new Signal(),
 	createGroupRequested: new Signal(),
 	createdGroup: new Signal(),
 	deletedGroup: new Signal(),
