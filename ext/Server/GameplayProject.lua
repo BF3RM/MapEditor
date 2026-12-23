@@ -180,4 +180,10 @@ WeaponMotionsProject = ProjectRecords('motions', 'weaponMotions', 'weapon motion
 	function() return WeaponMotions:ExportForProject() end,
 	function(p_Records) return WeaponMotions:RestoreFromProject(p_Records) end)
 
+---The level of a project that began with New map (MapProject), one row. Its files load with the level
+---(StagedBundles:Restore).
+MapProjectRecords = ProjectRecords('map', 'map', 'map',
+	function() return MapProject:ExportForProject() end,
+	function(p_Records) return MapProject:Restore(p_Records) end)
+
 return GameplayProject

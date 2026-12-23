@@ -4,6 +4,9 @@
 -- client, and the build's superbundle is staged natively (AssetCompiler:StageTestBuild on the server,
 -- ResourceManager:StageTestBuild on clients). Both directions reload the level through the map list, so the level
 -- partitions load again: the test patches LevelData, and only a new load of it reverts that.
+--
+-- The build of a new map (MapProject) has a level that this server does not know yet. For the test Rime makes it again
+-- under the name of the editor's level, and the files go to the clients as those of the project do (StagedBundles).
 BuildTest = class 'BuildTest'
 
 local ProjectLevel = require "__shared/ProjectLevel"
@@ -16,8 +19,8 @@ local m_Logger = Logger("BuildTest", false)
 function BuildTest:__init()
 	m_Logger:Write("Initializing BuildTest")
 
-	-- The latest successful build: { id, data, projectId, timeStamp, map, mode, levelLoad, transactions, changes }. id
-	-- names the saved revision as text, the same on every client.
+	-- The latest successful build: { id, data, projectId, timeStamp, map, mode, levelLoad, transactions, changes,
+	-- request }. id names the saved revision as text, the same on every client. request is Rime's for a new map.
 	self.m_Build = nil
 	-- '' | 'preparing' (the compiler reads the build) | 'starting' (clients stage the build) | 'loading' | 'testing' |
 	-- 'returning'
@@ -62,9 +65,27 @@ function BuildTest:Changed()
 	self.m_Changes = self.m_Changes + 1
 end
 
+---Gives the build of a new map (BuildLevel.Prepare) the name of the editor's level.
+---@return string request for Rime's create_level
+function BuildTest.UseEditorMap(p_Build, p_MapName)
+	p_Build.level.level = p_MapName
+	p_Build.data.map = p_MapName
+	p_Build.data.superbundle = nil
+	p_Build.data.menuBundle = p_Build.data.menuBundle and 'Chunks/' .. p_MapName .. '_menu'
+	p_Build.data.level = nil
+
+	return json.encode(p_Build)
+end
+
+---The data of a build with the identifiers that Rime's report gives the placed objects.
+function BuildTest.WithWorld(p_Data, p_Report)
+	local s_World = p_Report and AssetCompiler:JsonFields(p_Report, { 'world' }).world
+	return s_World and s_World ~= 'null' and AssetCompiler:JsonWith(p_Data, { world = s_World }) or p_Data
+end
+
 ---AssetServer: a level build of the saved project succeeded. p_Transactions and p_Changes are the transaction count and
----m_Changes right after the save the build came from.
-function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes)
+---m_Changes right after the save the build came from. p_Request is from UseEditorMap, or nil.
+function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Request)
 	self.m_Build = {
 		id = tostring(math.tointeger(p_Header.timeStamp) or p_Header.timeStamp),
 		data = p_Data,
@@ -74,7 +95,8 @@ function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes)
 		mode = p_Header.gameModeName,
 		levelLoad = self.m_LevelLoad,
 		transactions = p_Transactions,
-		changes = p_Changes
+		changes = p_Changes,
+		request = p_Request
 	}
 end
 
@@ -155,7 +177,16 @@ function BuildTest:OnStart(p_Player)
 		return
 	end
 
-	local s_Reason = AssetCompiler:PrepareTestBuild()
+	local s_Reason
+	if self.m_Build.request ~= nil then
+		local _, s_Refused = CompilerJobs:Submit('create_level', self.m_Build.request, function(p_Result)
+			self:SendMap(p_Result)
+		end)
+		s_Reason = s_Refused
+	else
+		s_Reason = AssetCompiler:PrepareTestBuild()
+	end
+
 	if s_Reason ~= nil then
 		self:SendStatus(p_Player, 'error', 'Could not stage the build: ' .. s_Reason)
 		return
@@ -164,6 +195,27 @@ function BuildTest:OnStart(p_Player)
 	self.m_State = 'preparing'
 	m_Logger:Write(p_Player.name .. ' started a Test Build of revision ' .. self.m_Build.id)
 	self:SendStatus(nil, 'starting', 'Reading the build.')
+end
+
+---Stages the map that Rime made for the test, then sends it to every player.
+function BuildTest:SendMap(p_Result)
+	if p_Result.status ~= 200 then
+		self.m_State = ''
+		self:SendStatus(nil, 'error', 'Could not make the map for the test: ' .. tostring(p_Result.message))
+		return
+	end
+
+	-- The identifiers come from the name of the map, so those of the build do not fit here.
+	self.m_Build.data = BuildTest.WithWorld(self.m_Build.data, p_Result.report)
+
+	local s_Files = p_Result.outputs
+	StagedBundles:Use(MapProject.Superbundles(s_Files, 'the build'))
+
+	for _, l_File in pairs(s_Files) do
+		AssetCompiler:Discard(l_File)
+	end
+
+	self:SendToEveryone('', '', '')
 end
 
 ---Stages the build once the compiler has read it, then sends it to every player.
@@ -178,8 +230,13 @@ function BuildTest:SendWhenPrepared()
 		return
 	end
 
+	self:SendToEveryone(s_Name, s_Toc, s_Sb)
+end
+
+function BuildTest:SendToEveryone(p_Name, p_Toc, p_Sb)
 	self.m_State = 'starting'
-	self.m_Payload = { id = self.m_Build.id, data = self.m_Build.data, name = s_Name, toc = s_Toc, sb = s_Sb }
+	MapProject:UseChanges(nil)
+	self.m_Payload = { id = self.m_Build.id, data = self.m_Build.data, name = p_Name, toc = p_Toc, sb = p_Sb }
 	self.m_Waiting = {}
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
@@ -221,6 +278,9 @@ function BuildTest:Abort(p_Reason)
 	self.m_Waiting = {}
 	AssetCompiler:ClearTestBuild()
 	NetEvents:BroadcastLocal('BuildTest:Clear')
+	local s_Project = ProjectManager:ExportProject(self.m_Build.projectId) or {}
+	StagedBundles:Restore(s_Project)
+	MapProject:UseChanges(s_Project.data)
 	self:SendStatus(nil, 'error', p_Reason .. ' The level was not changed.')
 end
 
@@ -234,7 +294,9 @@ function BuildTest:EnterWhenStaged()
 
 	-- The editor's dependency bundles and vehicle parts stay out of the test level. The build carries its own.
 	ProjectDependencies:Set({})
-	StagedBundles:Restore({})
+	if s_Build.request == nil then
+		StagedBundles:Restore({})
+	end
 	TerrainEditManager:CarryEmptyForTestBuild()
 	VehiclePartManager:UseLayer({})
 	ProjectLevel.Start(json.decode(s_Build.data))
@@ -247,7 +309,6 @@ function BuildTest:EnterWhenStaged()
 		TerrainEditManager:CarryForProject(s_Build.projectId)
 		local s_Project = ProjectManager:ExportProject(s_Build.projectId) or {}
 		VehiclePartsProject:Restore(s_Project)
-		StagedBundles:Restore(s_Project)
 		self:Abort('Could not reload the level: ' .. tostring(s_Reason) .. '.')
 		return
 	end
@@ -302,7 +363,7 @@ function BuildTest:OnRequest(p_Player, p_Staged)
 end
 
 function BuildTest:OnEngineUpdate()
-	if self.m_State == 'preparing' then
+	if self.m_State == 'preparing' and self.m_Build.request == nil then
 		self:SendWhenPrepared()
 	end
 end

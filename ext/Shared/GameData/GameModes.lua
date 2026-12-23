@@ -7,7 +7,7 @@ GameModes = {
 	RushLarge0 = { GameModeName = "RushLarge0", DisplayName = "Rush" } ,
 	SquadDeathMatch0 = { GameModeName = "SquadDeathMatch0", DisplayName = "Squad Deathmatch" } ,
 	SquadRush0 = { GameModeName = "SquadRush0", DisplayName = "Squad Rush" } ,
-	TeamDeathMatch0 = { GameModeName = "TeamDeathMatch0", DisplayName = "TDM" } ,
+	TeamDeathMatch0 = { GameModeName = "TeamDeathMatch0", DisplayName = "Team Deathmatch" } ,
 	TeamDeathMatchC0 = { GameModeName = "TeamDeathMatchC0", DisplayName = "TDM Close Quarters" } ,
 	Domination0 = { GameModeName = "Domination0", DisplayName = "Conquest Domination" } ,
 	GunMaster0 = { GameModeName = "GunMaster0", DisplayName = "Gun Master" } ,

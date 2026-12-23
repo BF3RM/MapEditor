@@ -151,6 +151,8 @@
 				>
 					Delete
 				</button>
+				<button @click="NewMap" class="btn btn-lg btn-dark">New Map</button>
+				<button v-if="hasOwnMap" @click="MapSettings" class="btn btn-lg btn-dark">Map Settings</button>
 				<button @click="NewSave()" class="btn btn-lg btn-dark">New Save</button>
 				<button
 					:disabled="buttonsDisabled"
@@ -212,6 +214,7 @@ export default defineComponent({
 				visible: false
 			},
 			currentProjectHeader: {
+				mapName: '',
 				projectName: '',
 				timeStamp: 0
 			},
@@ -245,6 +248,9 @@ export default defineComponent({
 	computed: {
 		canBuild(): boolean {
 			return inEngine;
+		},
+		hasOwnMap(): boolean {
+			return this.currentProjectHeader?.mapName === 'EditorMap';
 		},
 		projectsArray(): any[] {
 			return Object.values(this.projects);
@@ -472,6 +478,14 @@ export default defineComponent({
 			const saves = this.projects[this.selectedProjectName] || [];
 			const index = saves.findIndex((save: any) => save.timeStamp === this.currentProjectHeader.timeStamp);
 			this.selectedSaveIndex = index >= 0 ? index : 0;
+		},
+		NewMap() {
+			this.Close();
+			signals.newMapRequested.emit();
+		},
+		MapSettings() {
+			this.Close();
+			signals.mapSettingsRequested.emit();
 		},
 		NewSave() {
 			const name = this.currentProjectHeader.projectName;

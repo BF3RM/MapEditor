@@ -14,6 +14,7 @@
 		     the wrapper is pointer-events:none so it never blocks the editor when all
 		     are closed. Mounting them also registers the File menu entries. -->
 		<div class="overlays">
+			<MapComponent />
 			<ProjectSettingsComponent />
 			<ImportProjectComponent />
 			<HotkeysComponent />
@@ -30,6 +31,7 @@ import { defineComponent } from '@vue/composition-api';
 import EditorToolbar from '../EditorComponents/EditorToolbar.vue';
 import DockHost from '@/script/components/DockHost.vue';
 import { asList, on } from '@/script/modules/VEXT';
+import MapComponent from '@/script/components/WindowComponents/MapComponent.vue';
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
@@ -43,6 +45,7 @@ export default defineComponent({
 	components: {
 		DockHost,
 		EditorToolbar,
+		MapComponent,
 		ProjectSettingsComponent,
 		ImportProjectComponent,
 		HotkeysComponent,

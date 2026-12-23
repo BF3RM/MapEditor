@@ -15,6 +15,7 @@
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
 import { desktopWindows } from '@/script/modules/DesktopWindows';
+import { dialogs } from '@/script/modules/Dialogs';
 
 export default defineComponent({
 	name: 'WindowComponent',
@@ -40,6 +41,17 @@ export default defineComponent({
 		area(): Record<string, string> {
 			return { width: desktopWindows.width + 'px', height: desktopWindows.height + 'px' };
 		}
+	},
+	watch: {
+		visible(shown: boolean) {
+			dialogs.open += shown ? 1 : -1;
+		}
+	},
+	created() {
+		if (this.visible) dialogs.open++;
+	},
+	beforeDestroy() {
+		if (this.visible) dialogs.open--;
 	},
 	methods: {
 		onClose() {

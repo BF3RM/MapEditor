@@ -64,6 +64,7 @@
 import { Component, Prop, Watch } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
+import { dialogs } from '@/script/modules/Dialogs';
 
 // Session-scoped, NOT durable: Gameface starts each client run with an empty localStorage
 // (verified — the key is gone after a client relaunch, though it does survive a WebUI reload,
@@ -128,9 +129,13 @@ export default class ViewportComponent extends EditorComponent {
 		}
 	}
 
-	@Watch('visible')
+	get isUncovered() {
+		return this.visible && dialogs.open === 0;
+	}
+
+	@Watch('isUncovered')
 	private push() {
-		window.vext.SendEvent('SetOverlaySettings', { ...this.settings, visible: this.visible });
+		window.vext.SendEvent('SetOverlaySettings', { ...this.settings, visible: this.isUncovered });
 	}
 
 	private toggleMenu() {

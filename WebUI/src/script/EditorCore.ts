@@ -59,9 +59,6 @@ export class EditorCore {
 			if (go) {
 				editor.threeManager.nextFrame(() => {
 					this.select(el, true, true);
-					// Push the selection to Lua so the native selection box + gizmo appear on
-					// the freshly-spawned object (the 3D pick path does this too).
-					editor.threeManager.syncNativeSelection();
 				});
 				this.pendingSelections.splice(i, 1);
 			}

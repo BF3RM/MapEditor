@@ -337,7 +337,7 @@ end
 
 ---A project is about to load (ProjectManager:LoadProject, before the level restart): its strokes
 ---become the layer NOW, on the server and on every client in the game, and ride the level reload
----(the engine re-applies them to the new level's terrain; see TerrainEdits:CarryIntoNextLevel).
+---(see TerrainEdits:CarryIntoNextLevel).
 function TerrainEditManager:CarryForProject(p_HeaderId)
 	local s_Strokes = self:ReadProject(p_HeaderId)
 	local s_Applied, s_Reverted, s_Failed = self:TakeProjectLayer(s_Strokes, true)

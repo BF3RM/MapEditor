@@ -62,14 +62,13 @@ local function TransformList(p_Saved)
 	return s_Out
 end
 
--- An object's records in the order they apply, and whether one edits a mesh material on its own entity, or nil.
--- A set on an element the records remove stays saved for the editor and is not built.
--- A ReferenceObjectData in the level's own data (its LevelData, a SubWorldData or a WorldPartData) places one object. One
--- inside a prefab or another blueprint is shared by every placement of that blueprint.
+-- A ReferenceObjectData in the level's own data (its LevelData, a SubWorldData or a WorldPartData) places one object, and
+-- so does one in a group of a new map. One inside another blueprint is shared by every placement of that blueprint.
 local function IsPlacedOnce(p_Rod)
 	local s_Partition = ResourceManager:FindDatabasePartition(p_Rod.partitionGuid)
 	local s_Primary = s_Partition and s_Partition.primaryInstance
-	return s_Primary ~= nil and (s_Primary:Is('SubWorldData') or s_Primary:Is('WorldPartData'))
+	return s_Primary ~= nil and (s_Primary:Is('SubWorldData') or s_Primary:Is('WorldPartData') or
+		GameObjectManager:IsOfNewMap(p_Rod.partitionGuid))
 end
 
 local function FindRod(p_Reference)
@@ -77,29 +76,167 @@ local function FindRod(p_Reference)
 		instance = tostring(p_Reference.instanceGuid) })
 end
 
--- The first ReferenceObjectData up the editor's parent chain of a vanilla object that the level places once, the guid of
--- the object it places, and the steps from that object's blueprint down to p_Saved's own ReferenceObjectData ({} when
--- p_Saved's is placed once). A change written there is a copy for this placement only.
-local function PlacementOf(p_Saved)
-	local s_Rod = FindRod(p_Saved.originalRef)
-	local s_Guid = tostring(p_Saved.guid):upper()
-	local s_Parent = p_Saved.parentData and p_Saved.parentData.guid
+local function ParentOf(p_Object)
+	local s_Parent = p_Object.parentData and p_Object.parentData.guid
+	return s_Parent and GameObjectManager:GetGameObject(tostring(s_Parent))
+end
+
+local function LocalTransform(p_Object, p_Parent)
+	return p_Parent and ToLocal(p_Object.transform, p_Parent.transform) or p_Object.transform
+end
+
+-- The blueprint that links the members of p_Parent. A SubWorldData links those of its WorldPartData.
+local function LinkOwner(p_Parent)
+	while p_Parent and p_Parent.blueprintCtrRef.typeName == 'WorldPartData' do
+		p_Parent = ParentOf(p_Parent)
+	end
+	return p_Parent and p_Parent.blueprintCtrRef:Get()
+end
+
+-- A record's value of a LinearTransform or of the table that a save has in its place.
+local function TransformValue(p_Transform)
+	local s_Value = {}
+	for _, l_Column in ipairs({ 'left', 'up', 'forward', 'trans' }) do
+		local s_Vec = p_Transform[l_Column]
+		s_Value[l_Column] = { x = s_Vec.x, y = s_Vec.y, z = s_Vec.z }
+	end
+	return s_Value
+end
+
+-- Adds the records that give a copy of the group p_Blueprint members of its own, as the running level has them.
+local function AddMemberRecords(p_Records, p_Blueprint, p_Path)
+	for _, l_Member in pairs(PrefabBlueprint(p_Blueprint).objects) do
+		local s_Guid = tostring(l_Member.instanceGuid):upper()
+		local s_Path = { table.unpack(p_Path) }
+		table.insert(s_Path, 'objects')
+		table.insert(s_Path, { guid = s_Guid })
+
+		local function Set(p_Field, p_Type, p_Value)
+			local s_FieldPath = { table.unpack(s_Path) }
+			table.insert(s_FieldPath, p_Field)
+			table.insert(p_Records, { op = 'set', label = s_Guid .. ': ' .. p_Field, path = s_FieldPath, type = p_Type, value = p_Value })
+		end
+
+		if l_Member:Is('ReferenceObjectData') then
+			local s_Reference = ReferenceObjectData(l_Member)
+			local s_Object = GameObjectManager:GetGameObject(s_Guid)
+			local s_Transform = s_Object and LocalTransform(s_Object, ParentOf(s_Object)) or s_Reference.blueprintTransform
+			Set('blueprintTransform', 'LinearTransform', TransformValue(s_Transform))
+			Set('excluded', 'Boolean', s_Object == nil or s_Object.isDeleted == true)
+
+			if s_Reference.blueprint and GameObjectManager:IsOfNewMap(s_Reference.blueprint.partitionGuid) then
+				table.insert(s_Path, 'blueprint')
+				AddMemberRecords(p_Records, s_Reference.blueprint, s_Path)
+			end
+		end
+	end
+end
+
+-- A copy of a group of a new map becomes a reference next to the original's, with the same links and its own members.
+local function PlacementOfCopy(p_Object)
+	local s_Blueprint = p_Object.blueprintCtrRef
+	local s_Original = nil
+	for _, l_Object in pairs(GameObjectManager.m_GameObjects) do
+		if l_Object.origin == GameObjectOriginType.Vanilla and
+			Lower(l_Object.blueprintCtrRef.instanceGuid) == Lower(s_Blueprint.instanceGuid) then
+			s_Original = l_Object
+		end
+	end
+
+	local s_Rod = s_Original and FindRod(s_Original.originalRef)
+	if s_Rod == nil then
+		return { problem = 'the object that it was copied from is not loaded' }
+	end
+
+	local s_Parent = ParentOf(s_Original)
+	local s_Owner = LinkOwner(s_Parent)
+	local s_Self = { partition = Lower(s_Rod.partitionGuid), instance = Lower(p_Object.guid) }
+	local s_New = { {
+		op = 'add',
+		label = p_Object.name,
+		target = EbxEdits.Reference(s_Parent.blueprintCtrRef:Get()),
+		path = { 'objects' },
+		element = {
+			guid = s_Self.instance,
+			type = s_Rod.typeInfo.name,
+			fields = {
+				blueprint = { value = { partition = Lower(s_Blueprint.partitionGuid), instance = Lower(s_Blueprint.instanceGuid) } },
+				castSunShadowEnable = { value = true }
+			}
+		}
+	} }
+
+	for _, l_Link in ipairs(PrefabBlueprint(s_Owner).linkConnections) do
+		if l_Link.target and l_Link.target.instanceGuid == s_Rod.instanceGuid then
+			local s_Link = EbxEdits.ConnectionElement(l_Link, 'linkConnections')
+			s_Link.fields.target.value = s_Self
+			table.insert(s_New, { op = 'add', label = p_Object.name, target = EbxEdits.Reference(s_Owner),
+				path = { 'linkConnections' }, element = s_Link })
+		end
+	end
+
+	local s_Edits = {}
+	AddMemberRecords(s_Edits, s_Blueprint:Get(), {})
+
+	return { partition = s_Self.partition, instance = s_Self.instance, guid = tostring(p_Object.guid):upper(), steps = {},
+		excluded = false, transform = LocalTransform(p_Object, s_Parent), owner = EbxEdits.Reference(s_Owner), new = s_New, edits = s_Edits }
+end
+
+---Where the level places a game object, for the save. Nil for an object that the author placed.
+---partition, instance and excluded are of the first ReferenceObjectData up the editor's parent chain that the level places
+---once, and guid is the object that it places. steps lead from that object's blueprint down to the object's own
+---ReferenceObjectData ({} when that one is placed once). A change written there is a copy for this placement only.
+---transform is the object's place there, or nil when it has steps and did not move. owner is the blueprint with the link
+---connections to the object, or nil when it has steps. new are the records (EbxEdits) that add the copy of a group of a new
+---map, and edits those of its members.
+---@param p_Object GameObject
+---@return table|nil placement { problem } when a build cannot change the object
+function BuildLevel.PlacementOf(p_Object)
+	local s_IsCustom = p_Object.origin == GameObjectOriginType.Custom
+	local s_Reference = p_Object.originalRef or {}
+
+	if s_IsCustom and IsZero(s_Reference.instanceGuid) then
+		if IsZero(p_Object.blueprintCtrRef.partitionGuid) or not GameObjectManager:IsOfNewMap(p_Object.blueprintCtrRef.partitionGuid) then
+			return nil
+		end
+
+		return PlacementOfCopy(p_Object)
+	elseif not s_IsCustom and p_Object.origin ~= GameObjectOriginType.Vanilla then
+		return nil
+	elseif IsZero(s_Reference.instanceGuid) then
+		return { problem = 'spawned by game logic, not placed by the level, so the build cannot exclude or edit it (a capture ' ..
+			'point\'s flagpole goes away when capturePoint is cleared on its capture point)' }
+	end
+
+	local s_Rod = FindRod(s_Reference)
+	local s_Owner = p_Object
 	local s_Steps = {}
 
 	while true do
 		if s_Rod == nil then
-			return nil, 'its level object is not loaded'
+			return { problem = 'its level object is not loaded' }
 		end
 
 		if IsPlacedOnce(s_Rod) then
-			return { rod = s_Rod, guid = s_Guid, steps = s_Steps }
+			local s_IsOwn = #s_Steps == 0
+			local s_Parent = ParentOf(p_Object)
+			local s_LinkOwner = s_IsOwn and LinkOwner(s_Parent)
+			return {
+				partition = tostring(s_Rod.partitionGuid),
+				instance = tostring(s_Rod.instanceGuid),
+				guid = tostring(s_Owner.guid):upper(),
+				steps = s_Steps,
+				excluded = ReferenceObjectData(s_Rod).excluded,
+				transform = (s_IsOwn or p_Object.userModifiedFields.transform) and LocalTransform(p_Object, s_Parent) or nil,
+				owner = s_LinkOwner and EbxEdits.Reference(s_LinkOwner) or nil
+			}
 		end
 
-		local s_Owner = s_Parent and GameObjectManager:GetGameObject(tostring(s_Parent))
+		s_Owner = ParentOf(s_Owner)
 
 		if s_Owner == nil or s_Owner.origin ~= GameObjectOriginType.Vanilla or s_Owner.originalRef == nil or
 			IsZero(s_Owner.originalRef.instanceGuid) then
-			return nil, 'it is inside a blueprint placed more than once, and the editor does not know the placement'
+			return { problem = 'it is inside a blueprint placed more than once, and the editor does not know the placement' }
 		end
 
 		local s_Above = { 'objects', { guid = tostring(s_Rod.instanceGuid):upper() } }
@@ -111,9 +248,22 @@ local function PlacementOf(p_Saved)
 		end
 
 		s_Rod = FindRod(s_Owner.originalRef)
-		s_Guid = tostring(s_Owner.guid):upper()
-		s_Parent = s_Owner.parentData and s_Owner.parentData.guid
 	end
+end
+
+---The change of the level's own object (ProjectLevel) that leaves it out or puts it in its place.
+---@param p_Placement table PlacementOf without steps
+function BuildLevel.PlacementChange(p_Placement, p_IsExcluded)
+	return {
+		partition = p_Placement.partition,
+		instance = p_Placement.instance,
+		guid = p_Placement.guid,
+		excluded = p_IsExcluded,
+		transform = p_Placement.transform and TransformList(p_Placement.transform),
+		owner = p_Placement.owner,
+		new = p_Placement.new,
+		edits = p_Placement.edits
+	}
 end
 
 local function Prefixed(p_Steps, p_Record)
@@ -131,6 +281,8 @@ local function Prefixed(p_Steps, p_Record)
 	return s_Record
 end
 
+-- An object's records in the order they apply, and whether one edits a mesh material on its own entity, or nil.
+-- A set on an element the records remove stays saved for the editor and is not built.
 -- p_Layers: the blueprint layer of each blueprint, by blueprint instance guid in upper case (BlueprintLayers).
 local function InstanceRecords(p_Saved, p_Label, p_Layers)
 	local s_Blueprint = tostring((p_Saved.blueprintCtrRef or {}).instanceGuid):upper()
@@ -424,6 +576,37 @@ local function VehiclePartRecords(p_Rows, p_Out, p_Problems)
 			end
 		end
 	end
+end
+
+-- The partitions that edits refer to. For a new map Rime puts them into the map's bundles, where nothing else brings them.
+-- The map's own partitions and those of the project's assets are there already.
+local function ReferredPartitions(p_Edits, p_AssetGuids)
+	local s_Found = {}
+
+	local function Search(p_Table)
+		for l_Key, l_Value in pairs(p_Table) do
+			if type(l_Value) == 'table' and l_Key ~= 'target' then
+				if l_Value.partition ~= nil and l_Value.instance ~= nil then
+					s_Found[Lower(l_Value.partition)] = true
+				else
+					Search(l_Value)
+				end
+			end
+		end
+	end
+
+	Search(p_Edits)
+
+	local s_Guids = {}
+	for l_Guid, _ in pairs(s_Found) do
+		if not IsZero(l_Guid) and p_AssetGuids[l_Guid] == nil and not GameObjectManager:IsOfNewMap(l_Guid) and
+			ResourceManager:FindDatabasePartition(Guid(l_Guid)) ~= nil then
+			table.insert(s_Guids, l_Guid)
+		end
+	end
+	table.sort(s_Guids)
+
+	return s_Guids
 end
 
 -- The private surface of each named shader edit (PrivateSurfaces.Create) as EbxEdits records, appended to p_Out: a
@@ -740,7 +923,8 @@ local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data)
 end
 
 ---@param p_Save table the project as ProjectManager:OnRequestProjectData exports it
----@return table|nil result { name, superbundle, partitions, world, terrain, data, where, report }
+---@return table|nil result { name, superbundle, partitions, level, world, terrain, data, where, report }. level is the
+---request for the map of a project that began with New map (MapProject).
 ---@return string[]|nil problems every reason the project cannot be built
 function BuildLevel.Prepare(p_Save)
 	local s_Header = p_Save.header
@@ -748,6 +932,7 @@ function BuildLevel.Prepare(p_Save)
 	local s_Problems = {}
 	local s_Superbundle = 'mapeditor_' .. GuidFor('project:' .. tostring(s_Header.projectName)):gsub('-', ''):sub(1, 16)
 
+	local s_Map = MapProject.InSave(p_Save)
 	local s_Terrain = require('TerrainBuild').Prepare(p_Save, s_Problems)
 
 	-- Every partition gets a fresh guid. References to an editor asset from another partition are mapped to it.
@@ -805,16 +990,16 @@ function BuildLevel.Prepare(p_Save)
 			type = s_Reference.typeName }
 	end
 
-	-- The change of the level's ReferenceObjectData that places s_At (PlacementOf), made once per ReferenceObjectData.
-	local function ChangeOf(p_At)
-		local s_Key = tostring(p_At.rod.instanceGuid):upper()
+	-- The change of the level's ReferenceObjectData of p_Placement, made once per ReferenceObjectData.
+	local function ChangeOf(p_Placement)
+		local s_Key = p_Placement.instance:upper()
 		local s_Change = s_VanillaByRod[s_Key]
 		if s_Change == nil then
 			s_Change = {
-				partition = tostring(p_At.rod.partitionGuid),
-				instance = tostring(p_At.rod.instanceGuid),
-				excluded = ReferenceObjectData(p_At.rod).excluded,
-				guid = p_At.guid,
+				partition = p_Placement.partition,
+				instance = p_Placement.instance,
+				excluded = p_Placement.excluded,
+				guid = p_Placement.guid,
 				edits = {},
 				materials = false
 			}
@@ -828,6 +1013,7 @@ function BuildLevel.Prepare(p_Save)
 		local s_Guid = tostring(l_Saved.guid):upper()
 		local s_Label = tostring(l_Saved.name) .. ' (' .. s_Guid .. ')'
 		local s_Origin = l_Saved.origin
+		local s_Placement = l_Saved.placement
 		local s_Disabled = l_Saved.isEnabled == false
 		local s_Records, s_EditsMaterials = nil, false
 		if (s_Origin == GameObjectOriginType.Vanilla or s_Origin == GameObjectOriginType.Custom) and not l_Saved.isDeleted then
@@ -835,73 +1021,45 @@ function BuildLevel.Prepare(p_Save)
 			s_Edited = s_Edited + (s_Records and 1 or 0)
 		end
 
-		if s_Origin == GameObjectOriginType.Vanilla then
-			local s_Original = l_Saved.originalRef or {}
-			local s_At, s_Why = nil, nil
-			if IsZero(s_Original.instanceGuid) then
-				s_Why = 'spawned by game logic, not placed by the level, so the build cannot exclude or edit it (a capture ' ..
-					'point\'s flagpole goes away when capturePoint is cleared on its capture point)'
-			else
-				s_At, s_Why = PlacementOf(l_Saved)
-			end
+		if s_Placement and s_Placement.problem then
+			table.insert(s_Problems, s_Label .. ': ' .. s_Placement.problem)
 
-			if s_At == nil then
-				table.insert(s_Problems, s_Label .. ': ' .. s_Why)
+		elseif s_Origin == GameObjectOriginType.Vanilla or s_Map and s_Placement and #s_Placement.steps == 0 then
+			local s_Change = ChangeOf(s_Placement)
+			local s_Excluded = l_Saved.isDeleted == true or s_Disabled
+			if #s_Placement.steps == 0 then
+				for l_Key, l_Value in pairs(BuildLevel.PlacementChange(s_Placement, s_Excluded)) do
+					s_Change[l_Key] = l_Value
+				end
+				if l_Saved.variation and l_Saved.variation ~= 0 then
+					s_Change.variation = l_Saved.variation
+				end
 			else
-				local s_Change = ChangeOf(s_At)
-
-				local s_Placement = l_Saved.localTransform or l_Saved.transform
-				local s_Excluded = l_Saved.isDeleted == true or s_Disabled
-				if #s_At.steps == 0 then
-					s_Change.excluded = s_Excluded
-					if s_Placement then
-						s_Change.transform = TransformList(s_Placement)
-					end
-					if l_Saved.variation and l_Saved.variation ~= 0 then
-						s_Change.variation = l_Saved.variation
-					end
-				else
-					table.insert(s_Change.edits, { op = 'set', path = Prefixed(s_At.steps, { path = { 'excluded' } }).path,
-						type = 'Boolean', value = s_Excluded, label = s_Label .. ': excluded' })
-					-- The editor's localTransform of such an object is not in its ReferenceObjectData's frame, which is the
-					-- placement of its editor parent. Every loaded vanilla object is saved with a transform, so ask the live
-					-- object whether it was moved.
-					local s_Live = GameObjectManager:GetGameObject(s_Guid)
-					if s_Live ~= nil and s_Live.userModifiedFields.transform == true then
-						local s_Owner = GameObjectManager:GetGameObject(tostring(s_Live.parentData.guid))
-						local s_Local = ToLocal(s_Live.transform, s_Owner.transform)
-						local s_Value = {}
-						for _, l_Column in ipairs({ 'left', 'up', 'forward', 'trans' }) do
-							s_Value[l_Column] = { x = s_Local[l_Column].x, y = s_Local[l_Column].y, z = s_Local[l_Column].z }
-						end
-						table.insert(s_Change.edits, { op = 'set', path = Prefixed(s_At.steps, { path = { 'blueprintTransform' } }).path,
-							value = s_Value, label = s_Label .. ': transform' })
-					end
-					if l_Saved.variation and l_Saved.variation ~= 0 then
-						s_Change.variations = s_Change.variations or {}
-						table.insert(s_Change.variations, { path = s_At.steps, variation = l_Saved.variation })
-					end
+				table.insert(s_Change.edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'excluded' } }).path,
+					type = 'Boolean', value = s_Excluded, label = s_Label .. ': excluded' })
+				if s_Placement.transform then
+					table.insert(s_Change.edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'blueprintTransform' } }).path,
+						value = TransformValue(s_Placement.transform), label = s_Label .. ': transform' })
 				end
-				local s_Below = Prefixed(s_At.steps, { path = #s_At.steps > 0 and { 'blueprint' } or {} }).path
-				for _, l_Record in ipairs(s_Records or {}) do
-					table.insert(s_Change.edits, Prefixed(s_Below, l_Record))
+				if l_Saved.variation and l_Saved.variation ~= 0 then
+					s_Change.variations = s_Change.variations or {}
+					table.insert(s_Change.variations, { path = s_Placement.steps, variation = l_Saved.variation })
 				end
-				s_Change.materials = s_Change.materials or (s_EditsMaterials and #s_At.steps == 0)
 			end
+			local s_Below = Prefixed(s_Placement.steps, { path = #s_Placement.steps > 0 and { 'blueprint' } or {} }).path
+			for _, l_Record in ipairs(s_Records or {}) do
+				table.insert(s_Change.edits, Prefixed(s_Below, l_Record))
+			end
+			s_Change.materials = s_Change.materials or (s_EditsMaterials and #s_Placement.steps == 0)
 
 		elseif s_Origin == GameObjectOriginType.Custom then
-			-- A level object whose blueprint the editor copied for its records is a custom object that keeps the level's
-			-- ReferenceObjectData as originalRef. The level must not place that one too.
-			if not IsZero((l_Saved.originalRef or {}).instanceGuid) then
-				local s_At, s_Why = PlacementOf(l_Saved)
-				if s_At == nil then
-					table.insert(s_Problems, s_Label .. ': ' .. s_Why)
-				elseif #s_At.steps == 0 then
-					ChangeOf(s_At).excluded = true
-				else
-					table.insert(ChangeOf(s_At).edits, { op = 'set', path = Prefixed(s_At.steps, { path = { 'excluded' } }).path,
-						type = 'Boolean', value = true, label = s_Label .. ': excluded' })
-				end
+			-- A level object whose blueprint the editor copied for its records is a custom object with the placement of the
+			-- level's object. The level must not place that one too.
+			if s_Placement and #s_Placement.steps == 0 then
+				ChangeOf(s_Placement).excluded = true
+			elseif s_Placement then
+				table.insert(ChangeOf(s_Placement).edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'excluded' } }).path,
+					type = 'Boolean', value = true, label = s_Label .. ': excluded' })
 			end
 
 			local s_Reference = l_Saved.blueprintCtrRef or {}
@@ -909,7 +1067,8 @@ function BuildLevel.Prepare(p_Save)
 				table.insert(s_Problems, s_Label .. ': no blueprint reference')
 			elseif not l_Saved.isDeleted then
 				table.insert(s_Placements, { id = s_Guid, blueprint = BlueprintOf(l_Saved),
-					transform = TransformList(l_Saved.transform), excluded = s_Disabled })
+					transform = TransformList(l_Saved.transform), excluded = s_Disabled,
+					variation = s_Map and (l_Saved.variation or 0) or nil })
 				local s_SubWorld = not s_AssetGuids[Lower(s_Reference.partitionGuid)] and SubWorldOf(s_Reference.partitionGuid)
 				if s_SubWorld then
 					s_SubWorlds[s_SubWorld] = true
@@ -952,7 +1111,7 @@ function BuildLevel.Prepare(p_Save)
 		table.insert(s_SubWorldNames, l_Name)
 	end
 	table.sort(s_SubWorldNames)
-	if #s_SubWorldNames > 1 then
+	if #s_SubWorldNames > 1 and s_Map == nil then
 		table.insert(s_Problems, 'placed objects use blueprints of ' .. table.concat(s_SubWorldNames, ' and ') ..
 			', and the project can load with one of them only')
 	end
@@ -978,6 +1137,16 @@ function BuildLevel.Prepare(p_Save)
 	PrivateSurfaceRecords(p_Save.shaders or {}, s_Data.edits, s_Problems)
 	BlueprintRecords(p_Save.blueprintRecords or {}, s_Data.edits, s_Problems)
 	VehiclePartRecords(p_Save.vehicleParts or {}, s_Data.edits, s_Problems)
+
+	-- Without the gameplay edits below: they refer to weapons and gadgets, which load from bundles of their own.
+	local s_ObjectEdits = { s_Data.edits }
+	for _, l_List in ipairs({ s_Rods, s_Vanilla }) do
+		for _, l_Object in ipairs(l_List) do
+			table.insert(s_ObjectEdits, l_Object.edits)
+		end
+	end
+	local s_Assets = ReferredPartitions(s_ObjectEdits, s_AssetGuids)
+
 	Gameplay(s_GameplayEdits, s_Data.edits, s_Problems)
 	LevelConnections(p_Save.levelConnections or {}, s_Data.edits, s_Problems)
 
@@ -1005,12 +1174,30 @@ function BuildLevel.Prepare(p_Save)
 		s_Data.mode = s_Header.gameModeName
 	end
 
-	if #s_Problems == 0 and #s_Partitions == 0 and #s_Placements == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
+	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Placements == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
 		#s_Data.edits == 0 and #s_Loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil then
 		table.insert(s_Problems, 'Place an object or edit the level before building.')
 	end
 	if #s_Problems > 0 then
 		return nil, s_Problems
+	end
+
+	-- Rime puts the placed objects and all that they need into the map's bundles. The changes of the map's own objects and
+	-- the edits of placed objects stay in the mod, as on a map of the game.
+	local s_Level = nil
+	if s_Map ~= nil then
+		s_Level = MapProject:Request(s_Map, s_Map.level)
+		s_Level.assets = #s_Assets > 0 and s_Assets or nil
+
+		s_Data.map = s_Map.level
+		s_Data.superbundle = 'Chunks/' .. s_Map.level
+		s_Data.menuBundle = s_Data.menuBundle and 'Chunks/' .. s_Map.level .. '_menu'
+		s_Data.level = { name = 'Levels/' .. s_Map.level .. '/' .. s_Map.level, title = s_Map.title, modes = s_Map.modes }
+
+		-- What ProjectLevel would add to a level of the game.
+		for _, l_Field in ipairs({ 'mode', 'subWorld', 'blueprints', 'dependencies', 'bundle', 'terrainBundle' }) do
+			s_Data[l_Field] = nil
+		end
 	end
 
 	local s_PartitionNames = {}
@@ -1023,11 +1210,13 @@ function BuildLevel.Prepare(p_Save)
 		superbundle = s_Superbundle,
 		partitions = s_Partitions,
 		bundles = #s_Bundles > 0 and s_Bundles or nil,
+		level = s_Level,
 		world = #s_Placements > 0 and { placements = s_Placements } or nil,
 		terrain = s_Terrain,
 		images = #s_Images > 0 and s_Images or nil,
 		data = s_Data,
-		where = WhereItWorks(s_Header, s_LevelParts, p_Save.gameplayEdits or {}, s_Data),
+		where = s_Level ~= nil and 'Add the map to a server with: mapList.add ' .. s_Map.level .. ' ' .. s_Map.modes[1] .. ' 1'
+			or WhereItWorks(s_Header, s_LevelParts, p_Save.gameplayEdits or {}, s_Data),
 		report = {
 			project = s_Header.projectName, saveTimeStamp = s_Header.timeStamp, map = s_Header.mapName, mode = s_Header.gameModeName,
 			superbundle = s_Superbundle, partitions = s_PartitionNames, placedObjects = #s_Rods,

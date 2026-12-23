@@ -37,6 +37,12 @@ local PLACEHOLDER_NAME_PATTERNS = {
 	-- blueprint itself rather than a directory. A flag expects a gamemode's capture-point logic
 	-- around it; instantiated on its own it takes the server with it.
 	'flagconquest',
+
+	-- The bases, flags, spawns and Rush stations of a new map. A copy becomes part of its game mode when the level loads again.
+	'^levels/editormap/%w+/base_',
+	'^levels/editormap/%w+/flag_',
+	'^levels/editormap/%w+/.*_spawn_%d+$',
+	'^levels/editormap/%w+/.*_station_%a$',
 }
 
 function Placeholders:__init()

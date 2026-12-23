@@ -446,6 +446,10 @@ function GameObjectManager:GetGameObject(p_GameObjectGuid)
 	return self.m_GameObjects[tostring(p_GameObjectGuid)]
 end
 
+local function HasNoEntity(p_Blueprint)
+	return SharedUtils:IsServerModule() and p_Blueprint:Is('VisualEnvironmentBlueprint')
+end
+
 ---@param p_GameObjectGuid string|Guid
 ---@param p_SenderName string
 ---@param p_BlueprintPartitionGuid string|Guid
@@ -544,7 +548,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 	s_Params.variationNameHash = p_Variation
 	s_Params.networked = s_ObjectBlueprint.needNetworkId
 
-	if self:CreateSpawnEntities(s_Blueprint, s_Params, s_Record) == nil then
+	if self:CreateSpawnEntities(s_Blueprint, s_Params, s_Record) == nil and not HasNoEntity(s_Blueprint) then
 		m_Logger:Error("Spawning failed")
 		return false
 	end
@@ -646,7 +650,8 @@ function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p
 	end
 
 	local s_BlueprintInstanceGuid = tostring(p_Blueprint.instanceGuid)
-	local s_BlueprintPartitionGuid = InstanceParser:GetPartition(p_Blueprint.instanceGuid)
+	-- InstanceParser knows what the bundles brought. ProjectLevel adds copies of groups later.
+	local s_BlueprintPartitionGuid = InstanceParser:GetPartition(p_Blueprint.instanceGuid) or p_Blueprint.partitionGuid
 
 	local s_ParentInstanceGuid
 
@@ -670,7 +675,7 @@ function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p
 		s_OriginalRef = CtrRef {
 			typeName = p_Parent.typeInfo.name,
 			instanceGuid = s_ParentInstanceGuid,
-			partitionGuid = InstanceParser:GetPartition(s_ParentInstanceGuid)
+			partitionGuid = InstanceParser:GetPartition(s_ParentInstanceGuid) or p_Parent.partitionGuid
 		}
 
 		-- Overwrite variation if ReferenceObjectData has it
@@ -1024,7 +1029,7 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 			p_GameObject.guid = self:GetNoHavokGuid(HAVOK_GUID, s_BundleName .. '/' .. p_GameObject.name, p_GameObject.transform.trans)
 		else
 			-- This is a vanilla root object
-			p_GameObject.guid = self:GetVanillaGuid(p_GameObject.name, p_GameObject.transform.trans)
+			p_GameObject.guid = self:GetLevelObjectGuid(p_GameObject)
 			p_GameObject.origin = GameObjectOriginType.Vanilla
 
 			self.m_VanillaGameObjectGuids[tostring(p_GameObject.guid)] = p_GameObject.guid
@@ -1039,6 +1044,8 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 	if s_Existing ~= nil and s_Existing ~= p_GameObject and p_GameObject.origin == GameObjectOriginType.Custom and
 		(s_Existing.origin == GameObjectOriginType.Vanilla or s_Existing.origin == GameObjectOriginType.NoHavok) then
 		self.m_ReplacedVanilla[tostring(p_GameObject.guid)] = s_Existing
+		-- The save names the level's own reference by this, so that a build does not place the object twice.
+		p_GameObject.originalRef = s_Existing.originalRef
 	end
 
 	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
@@ -1061,7 +1068,7 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 	self.m_GameObjects[tostring(p_GameObject.guid)] = nil -- Remove temp guid from array
 
 	if p_GameObject.origin == GameObjectOriginType.Vanilla then
-		p_GameObject.guid = self:GetVanillaGuid(p_GameObject.name, p_GameObject.transform.trans)
+		p_GameObject.guid = self:GetLevelObjectGuid(p_GameObject)
 		self.m_VanillaGameObjectGuids[tostring(p_GameObject.guid)] = p_GameObject.guid
 	elseif p_GameObject.origin == GameObjectOriginType.NoHavok then
 		p_GameObject.guid = self:GetNoHavokGuid(p_GameObject.parentData.guid, p_GameObject.name, p_GameObject.transform.trans)
@@ -1107,6 +1114,50 @@ function GameObjectManager:AddGameObjectToTable(p_GameObject)
 	end
 
 	self.m_GameObjects[s_GuidAsString] = p_GameObject -- add gameObject to our array of gameObjects now that it is finalized
+end
+
+---Whether the running level is that of a new map (MapProject).
+function GameObjectManager:IsNewMap()
+	return tostring(SharedUtils:GetLevelName()):find('EditorMap', 1, true) ~= nil
+end
+
+---Whether a partition is one of the running new map: its groups, such as a flag with its spawns, and its light.
+---@param p_PartitionGuid Guid|string
+function GameObjectManager:IsOfNewMap(p_PartitionGuid)
+	local s_Partition = ResourceManager:FindDatabasePartition(Guid(tostring(p_PartitionGuid)))
+
+	return s_Partition ~= nil and s_Partition.name:lower():find('^levels/editormap/') ~= nil
+end
+
+---The guid of an object that came with the level. A project puts the changes of a new map's own objects into the data of the
+---level, so there the place does not identify an object, but the reference that places it does.
+function GameObjectManager:GetLevelObjectGuid(p_GameObject)
+	if not self:IsNewMap() then
+		return self:GetVanillaGuid(p_GameObject.name, p_GameObject.transform.trans)
+	end
+
+	local s_Reference = p_GameObject.originalRef
+
+	if s_Reference.partitionGuid and self:IsOfNewMap(s_Reference.partitionGuid) and
+		self.m_GameObjects[tostring(s_Reference.instanceGuid):upper()] == nil then
+		return Guid(tostring(s_Reference.instanceGuid))
+	end
+
+	return self:GetVanillaGuid(p_GameObject.name .. tostring(s_Reference.instanceGuid), p_GameObject.parentData.guid)
+end
+
+---Whether an object belongs to a game mode of a new map. Its entities are game logic, and all flags of a client go when one
+---of them stops. So a running level keeps them, and the next load does without the object (MapProject:UseChanges).
+function GameObjectManager:IsModeObject(p_GameObject)
+	while p_GameObject ~= nil and self:IsNewMap() do
+		if p_GameObject.blueprintCtrRef.typeName == 'SubWorldData' then
+			return p_GameObject.origin == GameObjectOriginType.Vanilla
+		end
+
+		p_GameObject = p_GameObject.parentData and self.m_GameObjects[tostring(p_GameObject.parentData.guid)]
+	end
+
+	return false
 end
 
 function GameObjectManager:GetVanillaGuid(p_Name, p_Transform)
@@ -1516,6 +1567,10 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 	VehiclePreview:Resume()
 
 	if s_EntityBus == nil then
+		if HasNoEntity(p_CloneDC) then
+			return true
+		end
+
 		m_Logger:Error("Spawning from clone failed")
 
 		return false

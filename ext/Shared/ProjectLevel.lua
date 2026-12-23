@@ -10,6 +10,7 @@
 -- realms, when their partition loads with the level or at Level:LoadResources when it is already loaded, before any
 -- entity exists. Level and subworld owners get theirs just before the level creates its buses. An object with its own
 -- records (instance edits) gets a copy of its blueprint path with them written in, at the same point.
+-- A mod with a level of its own (data.level) adds it to the game's list of levels, see AddLevel.
 -- An asset build has no level objects. data.asset is the runtime record of its Rime build with the saved placement. Its
 -- blueprint is created on both realms at the saved placement, or three metres behind the first soldier on foot, which
 -- the server sends to the clients. The client event <superbundle>:Input with an input name and a number sets the
@@ -1014,7 +1015,43 @@ local function CloneBlueprint(p_Reference, p_Object, p_Level)
 	end
 end
 
-local function ChangeLevelObject(p_Change, p_Level)
+-- The game cannot follow a link to an object that is not there.
+local function RemoveLinks(p_Owner, p_Reference)
+	local keys = {}
+	for _, link in ipairs(PrefabBlueprint(p_Owner).linkConnections) do
+		if link.target and link.target.instanceGuid == p_Reference.instanceGuid then
+			table.insert(keys, EbxEdits.ConnectionKey(link, 'linkConnections'))
+		end
+	end
+	for _, key in ipairs(keys) do
+		ApplyRecord(p_Owner, { op = 'remove', label = key, target = EbxEdits.Reference(p_Owner), path = { 'linkConnections' }, key = key })
+	end
+end
+
+-- A sub-world gives the place of a Rush station to the prefab of the mode as a value. The id of that value is the hash of
+-- the guid of the station's own reference.
+local function SetStationPlace(p_Owner, p_Reference)
+	local id = MathUtils:FNVHash(tostring(p_Reference.instanceGuid):lower())
+	for _, connection in ipairs(PrefabBlueprint(p_Owner).propertyConnections) do
+		if connection.sourceFieldId == id then
+			local prefab = ReferenceObjectData(connection.target)
+			local place = p_Reference.blueprintTransform * prefab.blueprintTransform:Inverse()
+			local columns = {}
+			for _, column in ipairs({ place.left, place.up, place.forward, place.trans }) do
+				table.insert(columns, string.format('(%f,%f,%f)', column.x, column.y, column.z))
+			end
+			local fields = Writable(PrefabBlueprint(p_Owner).descriptor).fields
+			for index, field in ipairs(fields) do
+				if field.id == id then
+					field.value = 'LinearTransform (' .. table.concat(columns, ',') .. ')'
+					fields[index] = field
+				end
+			end
+		end
+	end
+end
+
+local function FindLevelObject(p_Change)
 	local reference
 	if p_Change.partition then
 		reference = ResourceManager:FindInstanceByGuid(Guid(p_Change.partition), Guid(p_Change.instance))
@@ -1023,18 +1060,93 @@ local function ChangeLevelObject(p_Change, p_Level)
 	end
 	if not reference then
 		print('Could not find the level object ' .. p_Change.instance)
-		return
 	end
-	reference = Writable(reference)
+	return reference and Writable(reference)
+end
+
+-- Adds a copy of a group of the level, with members of its own. A build has no edits for a group without members.
+local function AddCopy(p_Change, p_Level)
+	for _, record in ipairs(p_Change.new) do
+		ApplyRecord(EbxEdits.Find(record.target), record)
+	end
+	local reference = FindLevelObject(p_Change)
+	if not reference then return end
+	RegistryOf(p_Level, ResourceManager:FindDatabasePartition(reference.partitionGuid).compartment).referenceObjectRegistry:add(reference)
+	if p_Change.edits then
+		CloneBlueprint(reference, p_Change, p_Level)
+	end
+	local group = PrefabBlueprint(reference.blueprint)
+	for _, member in pairs(group.objects) do
+		if member:Is('ReferenceObjectData') and ReferenceObjectData(member).excluded then
+			RemoveLinks(group, member)
+		end
+	end
+end
+
+local function ChangeLevelObject(p_Change)
+	local reference = FindLevelObject(p_Change)
+	if not reference then return end
 	reference.excluded = p_Change.excluded
 	if p_Change.transform then
 		reference.blueprintTransform = Transform(p_Change.transform)
 	end
+	if p_Change.owner then
+		local owner = EbxEdits.Find(p_Change.owner)
+		SetStationPlace(owner, reference)
+		if p_Change.excluded then
+			RemoveLinks(owner, reference)
+		end
+	end
 	if p_Change.variation then
 		SetVariation(reference, p_Change.variation)
 	end
-	if p_Change.edits then
-		CloneBlueprint(reference, p_Change, p_Level)
+end
+
+local function ChangeLevelObjects(p_Level)
+	local changes = {}
+	for _, change in ipairs(data.vanilla) do
+		-- Without the partition the object belongs to another game mode of the map.
+		if mode or not change.partition or ResourceManager:FindDatabasePartition(Guid(change.partition)) then
+			table.insert(changes, change)
+		end
+	end
+	-- The copies of groups come first, because they start as the groups that the level has. The edits come last, because
+	-- they make a copy of a group with the members that it has then.
+	for _, change in ipairs(changes) do
+		if change.new then
+			AddCopy(change, p_Level)
+		end
+	end
+	for _, change in ipairs(changes) do
+		ChangeLevelObject(change)
+	end
+	for _, change in ipairs(changes) do
+		local reference = change.edits and FindLevelObject(change)
+		if reference then
+			CloneBlueprint(reference, change, p_Level)
+		end
+	end
+end
+
+-- Gives the placed objects their variations and edits.
+local function ChangePlacedObjects(p_Level)
+	local world = data.world
+	for _, object in ipairs(data.objects) do
+		if object.variation ~= 0 or object.edits then
+			local instance = world.objects[object.id]
+			local reference = instance and Find({ PartitionGuid = world.partition, InstanceGuid = instance })
+			if not reference then
+				print('Could not find the project object ' .. object.id)
+			else
+				reference = Writable(reference)
+				if object.variation ~= 0 then
+					SetVariation(reference, object.variation)
+				end
+				if object.edits then
+					CloneBlueprint(reference, object, p_Level)
+				end
+			end
+		end
 	end
 end
 
@@ -1091,24 +1203,7 @@ local function Patch(p_World, p_Registry, p_Level)
 		end
 	end
 
-	for _, object in ipairs(data.objects) do
-		if object.variation ~= 0 or object.edits then
-			local instance = world.objects[object.id]
-			local reference = instance and Find({ PartitionGuid = world.partition, InstanceGuid = instance })
-			if not reference then
-				print('Could not find the project object ' .. object.id)
-			else
-				reference = Writable(reference)
-				if object.variation ~= 0 then
-					SetVariation(reference, object.variation)
-				end
-				if object.edits then
-					CloneBlueprint(reference, object, p_Level)
-				end
-			end
-		end
-	end
-
+	ChangePlacedObjects(p_Level)
 end
 
 -- Both realms announce this just before registerEntityResources and the level's root bus (ServerLevel, ClientLevel),
@@ -1126,7 +1221,10 @@ local function OnLoadingInfo(info)
 		return
 	end
 	level = LevelData(level)
-	if not patched then
+	if not data.blueprints and not patched then
+		-- The bundles of a new map have its placed objects and register its blueprints.
+		ChangePlacedObjects(level)
+	elseif not patched then
 		local world = level
 		if data.subWorld then
 			world = subWorldGuids and ResourceManager:FindInstanceByGuid(subWorldGuids.partition, subWorldGuids.instance)
@@ -1140,12 +1238,10 @@ local function OnLoadingInfo(info)
 		local registry = RegistryContainer(world.registryContainer)
 		registry:MakeWritable()
 		Patch(world, registry, level)
-		patched = true
 	end
+	patched = true
 	-- The mode's subworld loads again at that restart, with stock objects.
-	for _, change in ipairs(data.vanilla) do
-		ChangeLevelObject(change, level)
-	end
+	ChangeLevelObjects(level)
 end
 
 local function PrintNotApplied(p_Records, p_Missing)
@@ -1177,12 +1273,13 @@ local function OnRegisterEntityResources()
 	for _, guid in ipairs(EbxEdits.Register(data.edits or {}, ResourceCompartment.ResourceCompartment_Game)) do
 		print('Could not register the copy ' .. guid .. ': it does not exist')
 	end
+	if not data.weaponMenu then return end
 	if SharedUtils:IsClientModule() then
-		ProjectLevel.SetWeaponMenu(data.weaponMenu or {})
-		ProjectLevel.SetScopeLenses(data.scopeLenses or {})
+		ProjectLevel.SetWeaponMenu(data.weaponMenu)
+		ProjectLevel.SetScopeLenses(data.scopeLenses)
 	end
-	ProjectLevel.SetLoadouts(data.loadouts or {})
-	if not ProjectLevel.SetImpacts(data.impacts or {}) then
+	ProjectLevel.SetLoadouts(data.loadouts)
+	if not ProjectLevel.SetImpacts(data.impacts) then
 		print('Could not give every projectile its own impacts')
 	end
 end
@@ -1291,9 +1388,66 @@ local function RevertShaders()
 	end
 end
 
+-- The levels of AddLevel, by name.
+local ownLevels = {}
+
+-- An entry stays in the list when the scripts start again.
+local function ListLevels(p_Report)
+	local report = LevelReportingAsset(p_Report)
+	local listed = {}
+	for _, built in ipairs(report.builtLevels) do
+		if not built.isLazyLoaded then
+			listed[built.levelName] = built
+		end
+	end
+
+	for name, level in pairs(ownLevels) do
+		local entry = listed[name]
+		if entry then
+			entry:MakeWritable()
+		else
+			entry = LevelDescriptionAsset(MathUtils:RandomGuid())
+			entry.name = name .. '/Description_Win32'
+			entry.levelName = name
+			entry.description.isMultiplayer = true
+			local modes = LevelDescriptionInclusionCategory()
+			modes.category = 'GameMode'
+			for _, gameMode in ipairs(level.modes) do
+				modes.mode:add(gameMode)
+			end
+			entry.categories:add(modes)
+			-- The client makes the HUD, and with it UI:DrawHud, only for a level with this component.
+			entry.description.components:add(UILevelDescriptionComponent())
+			report:MakeWritable()
+			report.builtLevels:add(entry)
+		end
+		entry.description.name = level.title
+	end
+end
+
+---Adds a level to the game's list of levels: { name = 'Levels/NAME/NAME', title, modes }. The server reads the list once,
+---when it starts, for the maps that mapList.add takes. The client shows the title on the loading screen.
+function ProjectLevel.AddLevel(p_Level)
+	ownLevels[p_Level.name] = p_Level
+	local report = ResourceManager:LookupDataContainer(ResourceCompartment.ResourceCompartment_Static, 'LevelListReport')
+	if report then
+		ListLevels(report)
+	end
+end
+
+Events:Subscribe('Partition:Loaded', function(partition)
+	if next(ownLevels) and partition.name:lower() == 'levellistreport' then
+		ListLevels(partition.primaryInstance)
+	end
+end)
+
 ---Applies p_Data (the decoded project JSON) to every later load of its level and mode.
 function ProjectLevel.Start(p_Data)
 	ProjectLevel.Stop()
+
+	if p_Data.level then
+		ProjectLevel.AddLevel(p_Data.level)
+	end
 
 	data = p_Data
 	map = data.map and data.map:lower()

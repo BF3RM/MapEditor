@@ -5,11 +5,12 @@ local m_Logger = Logger("ProjectManager", false)
 local ShaderEditServer = require "ShaderEditServer"
 require "GameplayProject"
 local SaveConverter = require "SaveConverter"
+local BuildLevel = require "BuildLevel"
 local AuthoringProject = require "AuthoringProject"
 
 -- Record rows of editor modules in project_edits, saved, exported and imported the same way (GameplayProject.lua).
 local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRecordsProject, VehiclePartsProject, WeaponModelsProject,
-	WeaponMotionsProject }
+	WeaponMotionsProject, MapProjectRecords }
 
 -- 0.1.3: object order is now guaranteed by unique, strictly-increasing creation timestamps.
 -- Saves written before this can contain COLLIDING timestamps (bulk spawns landed in the same
@@ -30,6 +31,10 @@ function ProjectManager:__init()
 	-- the project armed for the next server start (GetBootProject), and the one this start is loading
 	self.m_BootProject = nil
 	self.m_BootLoading = nil
+
+	-- Object guid -> its record in the project, for the objects of a new map (MapProject). The level loads with these changes
+	-- in its data (MapProject:UseChanges). The running level does not have the objects of other game modes.
+	self.m_MapChanges = {}
 
 	self:RegisterVars()
 	self:RegisterEvents()
@@ -130,6 +135,7 @@ function ProjectManager:OnLoadResources()
 		local s_Project = self:ExportProject(self.m_BootLoading) or {}
 		VehiclePartsProject:Restore(s_Project)
 		StagedBundles:Restore(s_Project)
+		MapProjectRecords:Restore(s_Project)
 		self.m_BootLoading = nil
 	end
 end
@@ -731,6 +737,7 @@ function ProjectManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
 
 	self.m_MapName = p_Map:gsub(".*/", "")
 	self.m_GameMode = p_GameMode:gsub(".*/", "")
+	self.m_MapChanges = {}
 end
 
 function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
@@ -761,11 +768,27 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 			return
 		end
 
+		local s_Objects = {}
+
 		if s_ProjectSave.data ~= nil then
 			for l_Index, l_Value in ipairs(s_ProjectSave.data) do
 				-- store the timestamps to reference later
 				self.m_GUID_To_Timestamps[l_Value.guid] = l_Value.timeStamp
 				-- print(l_Value.timeStamp)
+
+				local s_Partition = l_Value.placement and l_Value.placement.partition
+
+				if MapProject.InSave(s_ProjectSave) == nil or s_Partition == nil then
+					table.insert(s_Objects, l_Value)
+				else
+					self.m_MapChanges[l_Value.guid] = l_Value
+
+					-- The level loaded without the deleted objects of a new map and those of its other modes. The server does not
+					-- have the light yet, so a missing object does not tell.
+					if not l_Value.isDeleted and ResourceManager:FindDatabasePartition(Guid(s_Partition)) ~= nil then
+						table.insert(s_Objects, l_Value)
+					end
+				end
 			end
 		end
 
@@ -794,8 +817,8 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		GameplayProject:Restore(s_ProjectSave)
 		LevelConnectionsProject:Restore(s_ProjectSave)
 
-		self:CreateAndExecuteImitationCommands(s_ProjectSave[DataBaseManager.m_ExportDataName])
-		self:RestorePrefabTags(s_ProjectSave[DataBaseManager.m_ExportDataName])
+		self:CreateAndExecuteImitationCommands(s_Objects)
+		self:RestorePrefabTags(s_Objects)
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
 	end
 end
@@ -842,6 +865,10 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 		return false
 	end
 
+	if MapProject:MakeMissing(p_Player, p_ProjectId, s_Project) then
+		return true
+	end
+
 	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
 	self:SetCurrentProjectHeader(s_Project.header)
 	-- Before the reload: clients need the list before their level's bundles are requested.
@@ -882,10 +909,30 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 	-- before anything is built from it (VehicleParts:OnPartitionLoaded).
 	VehiclePartsProject:Restore(s_Project)
 	StagedBundles:Restore(s_Project)
+	MapProjectRecords:Restore(s_Project)
+	MapProject:UseChanges(s_Project.data)
 
 	-- Terrain edits too: VU only carries terrain edits that exist when a level goes down into the
 	-- next one (TerrainEdits.lua), so the project's layer goes in before the restart.
 	TerrainEditManager:CarryForProject(p_ProjectId)
+
+	if MapProject.InSave(s_Project) ~= nil then
+		-- Every client needs the files of the map before its level loads.
+		StagedBundles:WhenSent(function(p_Error)
+			local s_Reloaded = false
+
+			if p_Error == nil then
+				s_Reloaded, p_Error = self:ReloadLevelThroughMapList(s_MapName, s_GameModeName)
+			end
+
+			if not s_Reloaded then
+				self.m_ProjectLoadingState = ProjectLoadingState.Loaded
+				MapProject:Tell(p_Player, 'error', p_Error)
+			end
+		end)
+
+		return true
+	end
 
 	-- TODO: Check if we need to delay the restart to ensure all clients have properly updated headers. Would be nice to show a 'Loading Project' screen too (?)
 	-- Invoke Restart
@@ -1010,14 +1057,63 @@ function ProjectManager:OnRequestProjectSaveAndLoad(p_Player, p_ProjectHeader)
 	end
 end
 
+---Saves the project of a new map, which has no edits yet.
+---@return integer|nil id, string|nil error
+function ProjectManager:SaveNewMap(p_ProjectName, p_MapName, p_Map)
+	self:EnsureProjectTables()
+
+	local s_Success, s_Msg, s_HeaderId = DataBaseManager:Transaction(function()
+		local s_Ok, s_Err, s_Id = DataBaseManager:SaveProject(p_ProjectName, p_MapName, p_Map.modes[1], {}, {}, SAVE_VERSION)
+
+		if not s_Ok then
+			return false, s_Err
+		end
+
+		s_Ok, s_Err = MapProjectRecords:WriteProject(s_Id, { p_Map })
+
+		return s_Ok, s_Err, s_Id
+	end)
+
+	if not s_Success then
+		return nil, s_Msg
+	end
+
+	NetEvents:BroadcastLocal("MapEditorClient:ReceiveProjectHeaders", DataBaseManager:GetProjectHeaders())
+
+	return s_HeaderId
+end
+
+---BuildLevel.PlacementOf for the save. An object that the level loaded with its changes keeps the rest of the placement that
+---these came from.
+function ProjectManager:PlacementOf(p_GameObject)
+	local s_Placement = BuildLevel.PlacementOf(p_GameObject)
+	local s_Change = self.m_MapChanges[tostring(p_GameObject.guid)]
+
+	if s_Change == nil then
+		return s_Placement
+	end
+
+	if s_Placement ~= nil and s_Placement.transform ~= nil then
+		s_Change.placement.transform = s_Placement.transform
+	end
+
+	return s_Change.placement
+end
+
 ---@param p_ProjectHeader ProjectHeader
-function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
+---@param p_GameModeName string|nil the mode that the project loads with, when it is not the running one
+function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 	m_Logger:Write("Save requested: " .. p_ProjectHeader.projectName)
 
 	-- The test level holds the build, not the editor's objects: saving it would replace the project.
 	if BuildTest:IsActive() then
 		m_Logger:Warning('Save refused: a Test Build is running')
 		return false, BuildTest.RUNNING_ERROR
+	end
+
+	-- The current project is the next one already, but the level still has the objects of the last one.
+	if StagedBundles:IsSending() then
+		return false, 'Wait for the project to finish loading.'
 	end
 
 	local s_GameObjectSaveDatas = {}
@@ -1027,16 +1123,27 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
 		-- A prefab tag counts too: the source objects of a prefab Save may be stock level objects, and
 		-- without their entry the placement lost those members on reload.
-		if l_GameObject:IsUserModified() == true or l_GameObject:HasOverrides() or type(l_GameObject.prefab) == 'table' then
+		local s_Guid = tostring(l_GameObject.guid)
+
+		if l_GameObject:IsUserModified() == true or l_GameObject:HasOverrides() or type(l_GameObject.prefab) == 'table' or
+			self.m_MapChanges[s_Guid] ~= nil then
 			-- check the old values that are stored
-			local s_Guid = tostring(l_GameObject.guid)
 			if self.m_GUID_To_Timestamps[s_Guid] ~= nil then
 				l_GameObject.timeStamp = self.m_GUID_To_Timestamps[s_Guid]
 			else
 				self.m_GUID_To_Timestamps[s_Guid] = l_GameObject.timeStamp
 			end
 			s_Count = s_Count + 1
-			table.insert(s_GameObjectSaveDatas, GameObjectSaveData(l_GameObject):GetAsTable())
+			local s_Saved = GameObjectSaveData(l_GameObject):GetAsTable()
+			s_Saved.placement = self:PlacementOf(l_GameObject)
+
+			table.insert(s_GameObjectSaveDatas, s_Saved)
+		end
+	end
+
+	for l_Guid, l_Saved in pairs(self.m_MapChanges) do
+		if GameObjectManager:GetGameObject(l_Guid) == nil then
+			table.insert(s_GameObjectSaveDatas, l_Saved)
 		end
 	end
 
@@ -1068,7 +1175,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader)
 	local s_Header = {
 		projectName = p_ProjectHeader.projectName,
 		mapName = self.m_MapName,
-		gameModeName = self.m_GameMode,
+		gameModeName = p_GameModeName or self.m_GameMode,
 		requiredBundles = self.m_LoadedBundles
 	}
 	self:EnsureProjectTables()
@@ -1181,10 +1288,12 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 
 		local s_Command
 		local s_TimeStamp = self.m_GUID_To_Timestamps[s_Guid]
+		local s_Change = self.m_MapChanges[s_Guid]
 
 		-- Vanilla and nohavok objects are handled in levelloader
 		if l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
-			l_GameObjectSaveData.origin == GameObjectOriginType.NoHavok then
+			l_GameObjectSaveData.origin == GameObjectOriginType.NoHavok or
+			s_Change ~= nil and s_Change.placement.new ~= nil then
 			if l_GameObjectSaveData.isDeleted then
 				s_Command = {
 					guid = s_Guid,
@@ -1195,7 +1304,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 						timeStamp = s_TimeStamp
 					}
 				}
-			else
+			elseif s_Change == nil or #s_Change.placement.steps > 0 then
 				s_Command = {
 					guid = s_Guid,
 					sender = "LoadingSaveFile",

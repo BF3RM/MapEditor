@@ -93,13 +93,22 @@ It paints the level's heightfield through VU's
   resource of a name.
   A paint stroke only changes existing partial mask subtiles. Where it would add or remove a layer the terrain
   has no combination for, the samples keep their value and the build report counts them.
+  The ground of a [new map](new-map.md) starts with layer 0 everywhere. There a paint stroke can add any other
+  layer, and `TerrainServer` leaves layer 0 out of the panel.
 - **Late join:** the server sends a joining client the whole layer. The client re-sends it to its
   WebUI when the WebUI boots, because the WebUI boots lazily.
 
-## The engine limit: first level per process
+## Later levels of one process
 
-**TerrainEditing changes the terrain only on the first level a game process loads.** This holds for the
-server and for every client. After any later level load (a round restart, a map change, a project load
+In a newer VU, terrain edits work on every level that a process loads. Measured on MP_007 with a server and one
+client that stayed connected: the probe of the editor finds the edits live on level 1, on level 2
+(`mapList.restartRound`) and on level 3 (`mapList.runNextRound`), on both.
+
+A newer VU empties the list of edits after `Level:Destroy`. The strokes of a project that reloads its level
+are applied again at the next `Level:LoadResources`, before the terrain exists.
+
+**VU build 21097 changes the terrain only on the first level that a game process loads.** This holds for the
+server and for every client of that build. The rest of this section is about it. After any later level load (a round restart, a map change, a project load
 that reloads the level), `ApplyHeightEdit` still returns ids and `RevertEdit` / `RevertAll` still return
 `true`, but the terrain does not change, for the rest of that process. The official docs (build 20939)
 do not mention this; they only say edits survive a level load.
@@ -123,6 +132,8 @@ process. The edits alive when the first level is destroyed are carried into ever
 then **frozen** there.
 
 ### How the editor handles it
+
+The editor does not look at the version. It measures each level, so in a newer VU nothing of this section happens.
 
 - **Each realm probes** shortly after each level load: a 1 m test dab at open terrain, measured and
   reverted in the same frame. The server sends its result to every client (`MapEditor:TerrainServerStatus`).

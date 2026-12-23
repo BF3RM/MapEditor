@@ -22,6 +22,8 @@ export const signals = {
 	},
 
 	menuRegistered: new Signal(),
+	newMapRequested: new Signal(),
+	mapSettingsRequested: new Signal(),
 	onLog: new Signal(),
 
 	levelLoaded: new Signal(),

@@ -1,4 +1,22 @@
 Maps = {
+	-- The level of a project that began with New map, while it is edited (MapProject). It has the game modes that New map
+	-- offers.
+	EditorMap = {
+		MapName = "EditorMap",
+		DisplayName = "New map",
+		-- Metres
+		MinSize = 64,
+		MaxSize = 32768,
+		GameModes = {
+			GameModes.ConquestLarge0,
+			GameModes.ConquestSmall0,
+			GameModes.RushLarge0,
+			GameModes.SquadDeathMatch0,
+			GameModes.SquadRush0,
+			GameModes.TeamDeathMatch0
+		}
+	},
+
 	MP_001 = {
 		MapName = "MP_001",
 		DisplayName = "Grand Bazaar",

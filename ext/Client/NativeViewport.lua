@@ -277,7 +277,6 @@ function NativeViewport:SetActive(p_Active)
 	self.m_Active = p_Active
 	if not p_Active then
 		self.m_HighlightedGuid = nil
-		self.m_SelectedGuids = {}
 	end
 end
 

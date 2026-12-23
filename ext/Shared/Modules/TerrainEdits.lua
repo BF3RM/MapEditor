@@ -7,12 +7,12 @@
 ---  RevertEdit(id) -> bool                       takes exactly that edit back out
 ---  RevertAll()                                  takes every edit back out
 ---  GetTerrainInfo() -> table|nil                the loaded heightfield's bounds and scale, nil without terrain
----The engine keeps one edit list per process and applies it to whatever terrain is loaded, so edits that
----exist when a level goes down are applied to the next level as well. The dedicated server changes its
+---The engine keeps one edit list per process and applies it to whatever terrain is loaded, also to terrain that
+---loads later. A newer VU empties the list after Level:Destroy, VU build 21097 does not. The dedicated server changes its
 ---heights in the same frame. A client changes them at its next terrain update, one frame later.
 ---
----VU build 21097 only applies edits on the first level a process loads. projects.md asks for a measurement and not
----an assumption, so every level is PROBED:
+---VU build 21097 only applies edits on the first level a process loads. A newer VU applies them on every level.
+---projects.md asks for a measurement and not an assumption, so every level is PROBED:
 ---one small edit is applied and the height under it is measured, in the same frame and then on later
 ---frames until PROBE_WAIT has passed. IsLive() is nil until the probe answers, then true or false. A
 ---realm measured as not live is FROZEN: it keeps its layer equal to what the engine holds by refusing
@@ -79,11 +79,12 @@ function TerrainEdits:__init()
 	self.m_Probe = nil
 	-- the current level has a loaded heightfield (TerrainEditing:GetTerrainInfo): nil = not known yet
 	self.m_HasTerrain = nil
-	-- set by CarryIntoNextLevel: the next Level:Destroy keeps the layer for the engine to carry over
+	-- set by CarryIntoNextLevel: the next Level:Destroy keeps the layer for the next level
 	self.m_Carry = false
 	-- strokes refused because this realm is frozen (a count for the status line)
 	self.m_Refused = 0
 
+	Events:Subscribe('Level:LoadResources', self, self.OnLoadResources)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
 	Events:Subscribe('UpdateManager:Update', self, self.OnUpdatePass)
@@ -115,10 +116,8 @@ function TerrainEdits:RevertEngine()
 	end
 end
 
---- The engine keeps edits across a level load and re-applies them to the next level. The editor's
---- layer belongs to the level it was made on, so it is dropped -- unless a project load asked for
---- it to be carried (CarryIntoNextLevel): then the engine's re-apply IS how the project's terrain
---- reaches the new level, and the bookkeeping stays with it.
+--- The editor's layer belongs to the level it was made on, so it is dropped -- unless a project load
+--- asked for it to be carried (CarryIntoNextLevel): then OnLoadResources gives it to the next level.
 function TerrainEdits:OnLevelDestroy()
 	local s_Count = #self.m_Order
 	local s_Frozen = self:IsFrozen()
@@ -153,14 +152,22 @@ function TerrainEdits:OnLevelDestroy()
 	end
 end
 
+---Only a carried layer has strokes here. The engine applies them when the terrain loads, so nothing pops.
+function TerrainEdits:OnLoadResources()
+	for _, l_Entry in pairs(self.m_Applied) do
+		if HEIGHT_OPS[l_Entry.stroke.op] then
+			l_Entry.engineIds = self:ApplyDabs(TerrainEdits.DecodeDabs(l_Entry.stroke.dabs)) or {}
+		end
+	end
+end
+
 function TerrainEdits:OnLevelLoaded()
 	self.m_LevelLoads = self.m_LevelLoads + 1
 	self.m_ProbeIn = PROBE_DELAY
 end
 
 ---A project load: make p_Strokes this realm's layer NOW, on the level that is about to go, and keep
----it through the coming Level:Destroy so the engine applies it to the next level as soon as its terrain
----loads (no popping after the load). Returns SetLayer's counts.
+---it through the coming Level:Destroy for the next level. Returns SetLayer's counts.
 function TerrainEdits:CarryIntoNextLevel(p_Strokes)
 	local s_Applied, s_Reverted, s_Failed = self:SetLayer(p_Strokes)
 	self.m_Carry = true

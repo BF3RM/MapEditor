@@ -1,0 +1,48 @@
+# New maps
+
+**File > New Map** starts a project with a level of its own: flat ground, daylight and start positions for each game mode. It asks for a name, a file name, a size and the game modes. The same dialog opens from the project window. **File > Map Settings** changes them later.
+
+To start the next map from this one, save the project under another name with **File > Save as**. Then give the copy its own name and file name in **Map Settings**, because one server cannot have two maps with the same file name.
+
+You fill the map with the usual tools: objects, prefabs, terrain, light and mode objects. **Build** gives a mod with a real map superbundle, and a server adds it with `mapList.add NAME MODE ROUNDS`. That server and its players need only this mod.
+
+## What the author can choose
+
+| Field | Rule |
+| --- | --- |
+| Name | Free text. It names the project and is the title of the map. |
+| File name | 3 to 32 letters, digits or `_`, first a letter. It cannot be part of the path of a map of the game, because the server finds a map by a part of its path. It cannot begin like `XP1_`, which the game takes for an expansion pack. |
+| Width, length | Whole metres, from `MinSize` to `MaxSize` of `Maps.EditorMap` (`ext/Shared/GameData/Maps.lua`). The centre of the map is at 0, 0, so objects and terrain strokes stay in place when the size changes. |
+| Game modes | At least one of `Maps.EditorMap.GameModes`. With more than one, **Edit in** chooses the mode that loads. |
+
+## Objects of the game modes
+
+The outliner shows the objects of the loaded mode under **Vanilla**, in the folder of the mode: `base_us`, `flag_A`, `flag_A_spawn_1`, `stage_1_station_A` and so on. Move, turn, copy and delete them with the normal tools. Undo works as usual. Players see the change after **Save and Reload**, because the game reads these objects only when a level loads.
+
+- A flag takes its spawns along. Each spawn is also an object of its own, below the flag.
+- A copy of a flag has its own spawns and keeps the letter of the original.
+- A copy belongs to the mode of its original. Other placed objects are in every mode.
+- `stage_1_station_A` and `stage_1_station_B` place the crates of a Rush stage and the attack zone around them. A copy of a station does nothing, and a deleted station leaves its crate.
+- A deleted object of the level is not in the outliner after the project loads again. Undo brings it back only before that.
+
+## How it works
+
+`ext/Server/MapProject.lua` owns the map of the current project.
+
+1. It sends a short request to Rime (`create_level`, the job of the same name in VU's asset compiler). Rime returns two superbundles: `Levels/NAME/NAME` with the complete level, and `Chunks/NAME` with the fine parts of the terrain, which the game streams while a player moves.
+2. The project gets one record with the request and the four files (`.toc` and `.sb` of both) of the asset compiler's store (`MapProjectRecords` in `GameplayProject.lua`). An export has the record without the files. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.
+3. `StagedBundles` stages both superbundles on the server and sends them to every player. The level changes when all of them have it. A player who joins later gets it before the level's bundles load.
+
+While you edit it, the level is always `Levels/EditorMap/EditorMap`. The server copies the game's list of levels once at its start and `mapList.add` refuses any other name, so MapEditor adds this one name at the start and every new map uses it. Build gives the level its own file name.
+
+Two maps therefore have the same bundle names. The game takes a bundle from the first mounted superbundle that has it, in no fixed order. For this reason the superbundles of a map have names that begin with `map_`, and only the last staged pair stays mounted. `ext/Shared/Modules/StagedBundles.lua` takes the older pair away in `Level:LoadResources`, when no level uses it.
+
+Making a map again keeps the ids of its objects. A change in Map Settings makes the level again, saves the project and loads it. It is not an undo step.
+
+## Build and Test Build
+
+`BuildLevel.lua` sends Rime the request together with the content: placed objects, changes of the map's own objects, terrain strokes and imported assets. Nothing of the edited level's file is read back, so a build depends on the project only.
+
+The server does not know the author's file name, so Test Build has Rime make the same content as `EditorMap` and stages it like the map of a project. **Return to Editing** loads the saved project again.
+
+`ProjectLevel.lua` in the built mod adds the level to the game's list of levels, on the server and on the client. It applies the changes of the map's own objects when the level's data loads, in the editor and in the built mod. It also mounts `Chunks/NAME`. Without that the server waits forever at "Loading terrain".

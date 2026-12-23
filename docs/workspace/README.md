@@ -12,7 +12,7 @@ For examples from shipped levels, see [nested prefabs and placement overrides](p
 
 ## The first screen
 
-F1 opens the workspace on the **existing level**, with the editor camera at its previous position and the existing object selection intact. It also opens on the deploy screen, before the author has a soldier. F1 again hides the workspace and restores the game input state. Do not start a listen-server, load a blank map, open an asset panel, compile anything, or enumerate every asset on entry. A future main menu action can start an editor listen-server and enter this same workspace.
+F1 opens the workspace on the **existing level**, with the editor camera at its previous position and the existing object selection intact. It also opens on the deploy screen, before the author has a soldier. The author's own soldier stays where it stands and is not drawn while the workspace is open. F1 again hides the workspace and restores the game input state. Do not start a listen-server, load a blank map, open an asset panel, compile anything, or enumerate every asset on entry. A future main menu action can start an editor listen-server and enter this same workspace.
 
 At 1920 × 1080 reserve a 36 px menu and 30 px status bar. Start with a 280 px Outliner, a flexible level viewport and a 340 px Details panel. The bottom drawer starts closed. At a smaller width reduce side panel widths first. Below 1000 px collapse the left dock to a named toggle before shrinking the viewport below 480 px. Keep Details reachable. At higher display scales use logical pixels. Allow scrolling within a panel. Keep its title and close controls visible.
 

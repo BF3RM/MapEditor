@@ -8,6 +8,10 @@
 ---Each client reports what it loaded. The server calls the p_Done of Add once the server and all clients have a new
 ---bundle, or once one of them could not load it. A client dispatches StagedBundles:LoadedLate once it has the bundles
 ---that it did not load with the level.
+---
+---The superbundles of a new map (MapProject), map_ID and map_ID_chunks, travel the same way. The level itself loads its
+---bundles from there, so they are only mounted. The engine takes a level from any mounted superbundle that has it.
+---Therefore only the map that was staged last is mounted while a level loads.
 StagedBundles = class 'StagedBundles'
 
 ---@type Logger
@@ -15,6 +19,45 @@ local m_Logger = Logger("StagedBundles", false)
 
 -- One retained message each, which clients subscribe to before they know the names.
 local MAX_BUNDLES = 1000
+
+---The name of the map that a superbundle belongs to, or nil.
+local function _MapOf(p_Name)
+	return p_Name:match('^map_%w+')
+end
+
+local function _IsMounted(p_Name)
+	return #ResourceManager:GetBundlesFromMountedSuperBundle(p_Name) > 0
+end
+
+---Drops the staged bundles that are not in p_Names. A map stays, because it can still be mounted (MountMap).
+local function _Keep(p_Names)
+	local s_Names = { table.unpack(p_Names) }
+
+	for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
+		if _MapOf(l_Name) ~= nil then
+			table.insert(s_Names, l_Name)
+		end
+	end
+
+	ResourceManager:KeepStagedBundles(s_Names)
+end
+
+local function _Store(p_Name, p_Toc, p_Sb)
+	if _MapOf(p_Name) ~= nil then
+		-- A map that was staged before must become the last one again.
+		local s_Others = {}
+
+		for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
+			if l_Name ~= p_Name then
+				table.insert(s_Others, l_Name)
+			end
+		end
+
+		ResourceManager:KeepStagedBundles(s_Others)
+	end
+
+	return ResourceManager:StageBundle(p_Name, p_Toc, p_Sb)
+end
 
 function StagedBundles:__init()
 	-- Lowercase name of the level that is loading or running.
@@ -37,12 +80,16 @@ function StagedBundles:__init()
 	Hooks:Install('ResourceManager:LoadBundles', 100, self, self.OnLoadBundles)
 
 	if SharedUtils:IsClientModule() then
+		-- True when the server sent files that this client could not store.
+		self.m_HasFailed = false
+
 		for i = 1, MAX_BUNDLES do
 			NetEvents:Subscribe('StagedBundles:File' .. i, self, self.OnFile)
 		end
 
 		NetEvents:Subscribe('StagedBundles:Names', self, self.OnNames)
 		NetEvents:Subscribe('StagedBundles:Load', self, self.LoadNext)
+		NetEvents:Subscribe('StagedBundles:Sent', self, self.OnSent)
 	else
 		-- What finds the bundles in a project save (AddSource).
 		self.m_Sources = {}
@@ -54,8 +101,12 @@ function StagedBundles:__init()
 		self.m_Confirmed = {}
 		-- Bundle name -> the p_Done of Add, until it is called.
 		self.m_Waiting = {}
+		-- The p_Done of WhenSent, until it is called, and the ids of the players that it waits for.
+		self.m_Sent = nil
+		self.m_Unsent = {}
 
 		NetEvents:Subscribe('StagedBundles:Confirm', self, self.OnConfirm)
+		NetEvents:Subscribe('StagedBundles:Received', self, self.OnReceived)
 		Events:Subscribe('Player:Left', self, self.OnPlayerLeft)
 	end
 end
@@ -69,6 +120,45 @@ function StagedBundles:OnLoadResources(p_LevelName)
 	self.m_Active = false
 	self.m_Loaded = {}
 	self.m_Confirmed = {}
+	self:MountMap()
+end
+
+---Before a level loads, when nothing reads from the superbundles of the last one. A client's scripts start again with each
+---level, so this only uses what the game knows.
+function StagedBundles:MountMap()
+	local s_Current = nil
+	local s_Names = ResourceManager:GetStagedBundles()
+	-- The superbundle of the chunks has no bundle, so its map tells whether it is mounted.
+	local s_Mounted = {}
+
+	for _, l_Name in ipairs(s_Names) do
+		local s_Map = _MapOf(l_Name)
+
+		if s_Map ~= nil then
+			s_Current = s_Map
+			s_Mounted[s_Map] = _IsMounted(s_Map)
+		end
+	end
+
+	local s_Kept = {}
+
+	for _, l_Name in ipairs(s_Names) do
+		local s_Map = _MapOf(l_Name)
+
+		if s_Map == nil then
+			table.insert(s_Kept, l_Name)
+		elseif s_Map == s_Current then
+			table.insert(s_Kept, l_Name)
+
+			if not s_Mounted[s_Map] then
+				ResourceManager:MountSuperBundle(l_Name)
+			end
+		elseif s_Mounted[s_Map] then
+			ResourceManager:UnmountSuperBundle(l_Name)
+		end
+	end
+
+	ResourceManager:KeepStagedBundles(s_Kept)
 end
 
 ---Lists the staged bundles after the level bundle, which holds what they refer to.
@@ -91,8 +181,11 @@ function StagedBundles:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 	end
 
 	for _, l_Name in ipairs(s_Names) do
-		ResourceManager:MountSuperBundle(l_Name)
-		table.insert(p_Bundles, l_Name)
+		if _MapOf(l_Name) == nil then
+			ResourceManager:MountSuperBundle(l_Name)
+			table.insert(p_Bundles, l_Name)
+		end
+
 		self.m_Loaded[l_Name] = true
 	end
 
@@ -120,7 +213,9 @@ function StagedBundles:LoadNext()
 	end
 
 	for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
-		if self.m_Loaded[l_Name] == nil then
+		if _MapOf(l_Name) ~= nil then
+			self.m_Loaded[l_Name] = true
+		elseif self.m_Loaded[l_Name] == nil then
 			ResourceManager:MountSuperBundle(l_Name)
 			self.m_Loading = { name = l_Name,
 				operation = ResourceManager:BeginLoadData(ResourceCompartment.ResourceCompartment_Game, { l_Name }) }
@@ -163,8 +258,8 @@ end
 -- Server
 
 ---Adds a function that lists the bundles of a project save as { name, toc, sb, partition, label }. toc and sb are files of
----the AssetCompiler store. The project's edits refer to partition when they use the bundle. label names its content for the
----author.
+---the AssetCompiler store. The project's edits refer to partition when they use the bundle. The level of a new map has none.
+---label names its content for the author.
 function StagedBundles:AddSource(p_List)
 	table.insert(self.m_Sources, p_List)
 end
@@ -175,7 +270,7 @@ function StagedBundles:Stage(p_Index, p_Name, p_Toc, p_Sb)
 	return WithLuaCollectorPaused(function()
 		local s_Toc, s_Sb = AssetCompiler:Read(p_Toc), AssetCompiler:Read(p_Sb)
 
-		if s_Toc == nil or s_Sb == nil or not ResourceManager:StageBundle(p_Name, s_Toc, s_Sb) then
+		if s_Toc == nil or s_Sb == nil or not _Store(p_Name, s_Toc, s_Sb) then
 			return false
 		end
 
@@ -211,12 +306,17 @@ end
 
 ---Before a level loads: its bundles are those of this project save, or none.
 function StagedBundles:Restore(p_Save)
+	self:Use(self:InSave(p_Save))
+end
+
+---Before a level loads: its bundles are these, in the form of AddSource.
+function StagedBundles:Use(p_Bundles)
 	local s_OldCount = #self.m_Bundles
 	self.m_Bundles = {}
 	self.m_Missing = {}
 	self.m_Waiting = {}
 
-	for _, l_Bundle in ipairs(self:InSave(p_Save)) do
+	for _, l_Bundle in ipairs(p_Bundles) do
 		if self:Stage(#self.m_Bundles + 1, l_Bundle.name, l_Bundle.toc, l_Bundle.sb) then
 			table.insert(self.m_Bundles, l_Bundle.name)
 		else
@@ -235,7 +335,41 @@ function StagedBundles:Restore(p_Save)
 	end
 
 	NetEvents:BroadcastRetainedLocal('StagedBundles:Names', self.m_Bundles)
-	ResourceManager:KeepStagedBundles(self.m_Bundles)
+	_Keep(self.m_Bundles)
+end
+
+---Runs p_Done once every player that is here now has the files of Restore or Use.
+---@param p_Done fun(p_Error: string|nil)
+function StagedBundles:WhenSent(p_Done)
+	self.m_Sent = p_Done
+	self.m_Unsent = {}
+
+	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
+		-- A bot has onlineId 0 and no client.
+		if l_Player.onlineId ~= 0 then
+			self.m_Unsent[l_Player.id] = true
+		end
+	end
+
+	NetEvents:BroadcastLocal('StagedBundles:Sent')
+	self:ReportSent()
+end
+
+function StagedBundles:IsSending()
+	return self.m_Sent ~= nil
+end
+
+function StagedBundles:ReportSent(p_Error)
+	if self.m_Sent ~= nil and (p_Error ~= nil or next(self.m_Unsent) == nil) then
+		local s_Done = self.m_Sent
+		self.m_Sent = nil
+		s_Done(p_Error)
+	end
+end
+
+function StagedBundles:OnReceived(p_Player, p_Ok)
+	self.m_Unsent[p_Player.id] = nil
+	self:ReportSent(not p_Ok and p_Player.name .. ' could not store the files.' or nil)
 end
 
 ---The bundles of a project save, each once.
@@ -287,7 +421,7 @@ function StagedBundles:ForBuild(p_Save, p_Data, p_Problems)
 	local s_Missing = {}
 
 	for _, l_Bundle in ipairs(self:InSave(p_Save)) do
-		if s_Data:find(l_Bundle.partition, 1, true) then
+		if l_Bundle.partition ~= nil and s_Data:find(l_Bundle.partition, 1, true) then
 			table.insert(s_Bundles, { toc = l_Bundle.toc, sb = l_Bundle.sb })
 			s_Missing[l_Bundle.name] = self.m_Missing[l_Bundle.name]
 		end
@@ -352,20 +486,29 @@ end
 
 function StagedBundles:OnPlayerLeft(p_Player)
 	self.m_Confirmed[p_Player.id] = nil
+	self.m_Unsent[p_Player.id] = nil
+	self:ReportSent()
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Client
 
 function StagedBundles:OnFile(p_Name, p_Toc, p_Sb)
-	if p_Name ~= '' and not ResourceManager:StageBundle(p_Name, p_Toc, p_Sb) then
+	if p_Name ~= '' and not _Store(p_Name, p_Toc, p_Sb) then
 		m_Logger:Error('Could not store the files of ' .. p_Name)
+		self.m_HasFailed = true
 		self.m_Loaded[p_Name] = false
 	end
 end
 
 function StagedBundles:OnNames(p_Names)
-	ResourceManager:KeepStagedBundles(p_Names)
+	_Keep(p_Names)
+end
+
+---The server's files arrive in order, so all that it sent before this are here.
+function StagedBundles:OnSent()
+	NetEvents:SendLocal('StagedBundles:Received', not self.m_HasFailed)
+	self.m_HasFailed = false
 end
 
 StagedBundles = StagedBundles()

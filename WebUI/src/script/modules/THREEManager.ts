@@ -250,6 +250,10 @@ export class THREEManager {
 			: makeSelectionStub();
 		this.scene.name = 'scene';
 		signals.editor.Ready.connect(this.initialize.bind(this));
+		// A page that starts again has nothing selected, but Lua can still have the last selection.
+		signals.editor.Ready.connect(this.queueNativeSelection.bind(this));
+		signals.selectedGameObject.connect(this.queueNativeSelection.bind(this));
+		signals.deselectedGameObject.connect(this.queueNativeSelection.bind(this));
 		this.registerEvents();
 		this.debugMode = debugMode;
 		// Bridge for Lua's native-raycast pick result.
@@ -1073,16 +1077,25 @@ export class THREEManager {
 			} else {
 				editor.Select(Guid.createEmpty(), multi);
 			}
-			this.syncNativeSelection();
 		} catch (e) {
 			console.error('onNativePickResult', e);
 		}
 	}
 
-	// Push the current selection to Lua so it draws the native selection boxes + the
-	// gizmo. Selecting from the 3D pick does this; the hierarchy tree needs it too,
-	// otherwise a tree click selects in JS but nothing shows in the world.
-	public syncNativeSelection() {
+	private nativeSelectionQueued = false;
+
+	// One push for all the objects that one action selects or deselects.
+	private queueNativeSelection() {
+		if (this.nativeSelectionQueued) return;
+		this.nativeSelectionQueued = true;
+		Promise.resolve().then(() => {
+			this.nativeSelectionQueued = false;
+			this.syncNativeSelection();
+		});
+	}
+
+	// Push the current selection to Lua so it draws the native selection boxes + the gizmo.
+	private syncNativeSelection() {
 		// Browser/emulator: there is no native side to draw selection boxes / the gizmo.
 		// The JS selection already colours the instanced meshes (SpatialGameEntity.onSelect),
 		// so skip the native push (which would otherwise log NotImplemented in the emulator).

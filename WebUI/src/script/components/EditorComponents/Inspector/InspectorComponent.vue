@@ -38,6 +38,7 @@
 						<span class="section-note">{{ isPinnedAway ? 'world' : worldSpace }}</span>
 					</div>
 					<div v-if="!collapsed.transform" class="section-body transform-container">
+						<div v-if="isModeGroup" class="hint">Players see a new place, a copy or a delete after Save and Reload.</div>
 						<linear-transform-control
 							v-if="isPinnedAway"
 							:hideLabel="false"
@@ -161,7 +162,10 @@
 							<span class="section-note" title="Editing blueprint EBX is experimental">experimental</span>
 						</div>
 						<div v-if="!collapsed.properties" class="section-body ebx-wrapper">
-							<Promised :promise="partition">
+							<div v-if="holdsLevelObjects" class="hint">
+								It only holds other objects of the level. Select one of them in the Outliner to change it.
+							</div>
+							<Promised v-else :promise="partition">
 								<template v-slot:pending>
 									<div class="hint">Loading...</div>
 								</template>
@@ -343,6 +347,15 @@ export default class InspectorComponent extends EditorComponent {
 
 	get blueprintPath(): string {
 		return this.target ? this.target.blueprintCtrRef.name.toString() : '';
+	}
+
+	/** A base, flag, spawn or Rush station of a new map. The server puts its changes into the level when that loads. */
+	get isModeGroup(): boolean {
+		return /^Levels\/EditorMap\/\w+\/(base_|flag_|.*_spawn_\d+$|.*_station_\w$)/.test(this.blueprintPath);
+	}
+
+	get holdsLevelObjects(): boolean {
+		return ['WorldPartData', 'SubWorldData'].includes(this.target!.blueprintCtrRef.typeName);
 	}
 
 	get variations(): { hash: number; name: string }[] {

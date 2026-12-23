@@ -80,6 +80,12 @@ local function InfoFromLayers(p_Report)
 		reasons = {}
 	}
 
+	-- Rime can paint every layer on the ground of a new map (create_level), except layer 0, which covers all of it.
+	if MapProject:IsLoaded() then
+		s_Info.paint = true
+		table.remove(s_Info.layers, 1)
+	end
+
 	for _, l_Name in ipairs({ 'paint', 'material' }) do
 		if not s_Info[l_Name] then
 			s_Info.reasons[l_Name] = type(p_Report.reasons) == 'table' and p_Report.reasons[l_Name] or

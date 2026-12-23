@@ -365,7 +365,6 @@ export default class HierarchyComponent extends EditorComponent {
 			// first-selected object.
 			window.editor.Select(guid, true, false, false);
 		}
-		window.editor.threeManager.syncNativeSelection();
 	}
 
 	private lastHoverTime = 0;
@@ -436,9 +435,6 @@ export default class HierarchyComponent extends EditorComponent {
 			const object = window.editor.getGameObjectByGuid(guid);
 			if (object && !e.ctrlKey) signals.clickedInOutliner.emit(object);
 		}
-		// Push the selection to Lua so the native selection box + gizmo appear (the 3D
-		// pick path does this; a tree click must too, or nothing shows in the world).
-		window.editor.threeManager.syncNativeSelection();
 	}
 
 	private lastSelectId: string | null = null;

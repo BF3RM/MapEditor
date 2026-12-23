@@ -144,6 +144,38 @@ function GameObject:IsUserModified()
 	return false
 end
 
+function GameObject:EnableEntities(p_IsEnabled)
+	if GameObjectManager:IsModeObject(self) then
+		self:EnableSpawns(p_IsEnabled)
+		return
+	end
+
+	for _, l_GameEntity in pairs(self.gameEntities or {}) do
+		if p_IsEnabled then
+			l_GameEntity:Enable()
+		else
+			l_GameEntity:Disable()
+		end
+	end
+end
+
+-- The game reads this field of a spawn each time a player spawns.
+function GameObject:EnableSpawns(p_IsEnabled)
+	local s_Blueprint = self.blueprintCtrRef:Get()
+
+	if s_Blueprint == nil or not s_Blueprint:Is('PrefabBlueprint') then
+		return
+	end
+
+	for _, l_Member in pairs(PrefabBlueprint(s_Blueprint).objects) do
+		if l_Member ~= nil and l_Member:Is('AlternateSpawnEntityData') then
+			local s_Spawn = AlternateSpawnEntityData(l_Member)
+			s_Spawn:MakeWritable()
+			s_Spawn.enabled = p_IsEnabled
+		end
+	end
+end
+
 function GameObject:Disable(p_AutoModified)
 	if self.children ~= nil then
 		for _, l_ChildGameObject in pairs(self.children) do
@@ -151,13 +183,7 @@ function GameObject:Disable(p_AutoModified)
 		end
 	end
 
-	if self.gameEntities ~= nil then
-		for _, l_GameEntity in pairs(self.gameEntities) do
-			if l_GameEntity ~= nil then
-				l_GameEntity:Disable()
-			end
-		end
-	end
+	self:EnableEntities(false)
 
 	self:SetField("isEnabled", false, p_AutoModified)
 end
@@ -169,13 +195,7 @@ function GameObject:Enable(p_AutoModified)
 		end
 	end
 
-	if self.gameEntities ~= nil then
-		for _, l_GameEntity in pairs(self.gameEntities) do
-			if l_GameEntity ~= nil then
-				l_GameEntity:Enable()
-			end
-		end
-	end
+	self:EnableEntities(true)
 
 	self:SetField("isEnabled", true, p_AutoModified)
 end
@@ -192,13 +212,7 @@ function GameObject:MarkAsDeleted(p_AutoModified)
 		end
 	end
 
-	if self.gameEntities ~= nil then
-		for _, l_GameEntity in pairs(self.gameEntities) do
-			if l_GameEntity ~= nil then
-				l_GameEntity:Disable()
-			end
-		end
-	end
+	self:EnableEntities(false)
 
 	self:SetField("isDeleted", true, p_AutoModified)
 end
@@ -215,13 +229,7 @@ function GameObject:MarkAsUndeleted(p_AutoModified)
 		end
 	end
 
-	if self.gameEntities ~= nil then
-		for _, l_GameEntity in pairs(self.gameEntities) do
-			if l_GameEntity ~= nil then
-				l_GameEntity:Enable()
-			end
-		end
-	end
+	self:EnableEntities(true)
 
 	self:SetField("isDeleted", false, p_AutoModified)
 end
@@ -623,6 +631,10 @@ end
 --- p_ForceReclone: build again with nothing changed (the blueprint's shared records changed under it).
 ---@return boolean ok, string|nil why
 function GameObject:SetOverrides(p_Edits, p_ForceReclone)
+	if self.blueprintCtrRef.typeName == 'WorldPartData' or self.blueprintCtrRef.typeName == 'SubWorldData' then
+		return false, 'it only holds other objects of the level. Change them one by one'
+	end
+
 	local s_Records = {}
 
 	for l_Id, l_Record in pairs(self.overrides or {}) do
@@ -656,7 +668,7 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 
 	-- A placeholder has no entities by design (its blueprint faults when instantiated), and a networked entity cannot be
 	-- built from a runtime copy (docs/bake-pipeline.md section 11): their records are kept for the save and the build.
-	if self.isPlaceholder or s_Networked then
+	if self.isPlaceholder or s_Networked or GameObjectManager:IsModeObject(self) then
 		self.overrides = s_Records
 		self:SetField('overrides', self.overrides)
 

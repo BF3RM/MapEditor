@@ -205,11 +205,21 @@ function UIManager:RemoveUINodes(p_Hook, p_Screen, p_GraphPriority, p_ParentGrap
 	end
 end
 
+-- The editor camera starts at the eyes of the author's soldier, inside its body.
+local function _ShowOwnSoldier(p_Show)
+	local s_Player = PlayerManager:GetLocalPlayer()
+
+	if s_Player ~= nil and s_Player.soldier ~= nil then
+		s_Player.soldier.forceInvisible = not p_Show
+	end
+end
+
 ---The game's screens stay as they are, also the deploy screen. While hidden they get no input.
 function UIManager:ShowGameUI(p_Show)
 	self.m_GameUIHidden = not p_Show
 	UISettings(ResourceManager:GetSettings('UISettings')).drawEnable = p_Show
 	m_SetDeployEffect(p_Show)
+	_ShowOwnSoldier(p_Show)
 end
 
 function UIManager:OnEnableCursorMode(p_Hook, p_Enable, p_Cursor)
@@ -225,9 +235,10 @@ function UIManager:OnInputConcept(p_Hook)
 end
 
 function UIManager:OnUpdateInput(p_Delta)
-	-- The deploy screen can also come up while the editor is open.
+	-- The author can also die and deploy while the editor is open.
 	if self.m_GameUIHidden then
 		m_SetDeployEffect(false)
+		_ShowOwnSoldier(false)
 	end
 
 	if self.m_LeavePending then

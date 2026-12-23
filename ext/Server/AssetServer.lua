@@ -5,7 +5,7 @@ local started = false
 
 -- The Rime inspections that wait for a result, by job. The asset compiler runs them one after the other.
 local inspections = {}
--- The level build in progress, for Test Build: { job, player, data, header, transactions, changes }
+-- The level build in progress, for Test Build: { job, player, data, request, header, transactions, changes }
 local levelBuild
 local viewers = {}
 local owner
@@ -149,10 +149,12 @@ local function buildProject(player, name)
 		return 'Project saved. ' .. refusal, true
 	end
 	local header = ProjectManager.m_CurrentProjectHeader
+	local request = build.level and BuildTest.UseEditorMap(build, header.mapName)
 	levelBuild = {
 		job = job,
 		player = player.name,
 		data = json.encode(build.data),
+		request = request,
 		where = build.where,
 		header = {id = header.id, timeStamp = header.timeStamp, mapName = header.mapName, gameModeName = header.gameModeName},
 		transactions = #ServerTransactionManager.m_Transactions,
@@ -182,12 +184,8 @@ local function finishLevelBuild(result)
 		return
 	end
 
-	local report = result.report and AssetCompiler:JsonFields(result.report, {'warnings', 'world'}) or {}
-	local data = build.data
-	if report.world and report.world ~= 'null' then
-		data = AssetCompiler:JsonWith(data, {world = report.world})
-	end
-	BuildTest:SetBuild(data, build.header, build.transactions, build.changes)
+	local report = result.report and AssetCompiler:JsonFields(result.report, {'warnings'}) or {}
+	BuildTest:SetBuild(BuildTest.WithWorld(build.data, result.report), build.header, build.transactions, build.changes, build.request)
 	for _, warning in ipairs(report.warnings and json.decode(report.warnings) or {}) do
 		print('Warning of the build: ' .. warning)
 	end
@@ -470,7 +468,10 @@ Events:Subscribe('Level:Loaded', function()
 	local running = started
 	startCompiler()
 	if not started then return end
-	AssetCompiler:CaptureTarget(ProjectDependencies:CompilerBundles())
+	local dependencies, bundles = ProjectDependencies:CompilerBundles()
+	local superbundles = {table.unpack(dependencies)}
+	for _, name in ipairs(MapProject:LoadedSuperbundles()) do table.insert(superbundles, name) end
+	AssetCompiler:CaptureTarget(superbundles, bundles)
 	settleInspections('The level changed. Inspect again.')
 	if running then AuthoringProject:Refresh() end
 end)
