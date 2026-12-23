@@ -151,6 +151,21 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 				}
 
 				table.insert(s_Commands, s_Command)
+
+				-- The spawn makes a visible, selectable object.
+				if l_GameObjectTransferData.isEnabled == false then
+					table.insert(s_Commands, {
+						type = CommandActionType.DisableGameObjectCommand,
+						gameObjectTransferData = { guid = l_Guid }
+					})
+				end
+
+				if l_GameObjectTransferData.isSelectable == false then
+					table.insert(s_Commands, {
+						type = CommandActionType.SetSelectableCommand,
+						gameObjectTransferData = { guid = l_Guid, isSelectable = false }
+					})
+				end
 			else
 				m_Logger:Error("Object desynced: " .. tostring(l_Guid))
 			end
@@ -201,6 +216,14 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 								}
 							}
 						end
+					elseif l_Change == "isSelectable" then
+						s_Command = {
+							type = CommandActionType.SetSelectableCommand,
+							gameObjectTransferData = {
+								guid = l_Guid,
+								isSelectable = l_GameObjectTransferData.isSelectable
+							}
+						}
 					elseif l_Change == "variation" then
 						s_Command = {
 							type = CommandActionType.SetVariationCommand,

@@ -23,6 +23,7 @@ function CommandActions:RegisterVars()
 	self.SelectGameObjectCommand = self.SelectGameObject
 	self.EnableGameObjectCommand = self.EnableGameObject
 	self.DisableGameObjectCommand = self.DisableGameObject
+	self.SetSelectableCommand = self.SetSelectable
 	self.SetVariationCommand = self.SetVariation
 	self.SetObjectNameCommand = self.SetObjectName
 	self.SetEBXFieldCommand = self.SetEBXField
@@ -277,6 +278,28 @@ end
 
 -- Rename (the inspector's name field, SetObjectNameCommand). There was no handler: the server logged
 -- "unknown command" and dropped the rest of the batch, so a rename never happened and never reached a save.
+function CommandActions:SetSelectable(p_Command, p_UpdatePass)
+	local s_Data = p_Command.gameObjectTransferData
+
+	if s_Data == nil or type(s_Data.isSelectable) ~= "boolean" then
+		m_Logger:Error("The SetSelectableCommand needs a gameObjectTransferData with isSelectable set.")
+		return nil, CARResponseType.Failure
+	end
+
+	if GameObjectManager:SetSelectable(s_Data.guid, s_Data.isSelectable) == false then
+		m_Logger:Write("Failed to set selectable for object " .. tostring(s_Data.guid))
+		return nil, CARResponseType.Failure
+	end
+
+	local s_CommandActionResult = {
+		sender = p_Command.sender,
+		type = CARType.SetSelectable,
+		gameObjectTransferData = { guid = s_Data.guid, isSelectable = s_Data.isSelectable }
+	}
+
+	return s_CommandActionResult, CARResponseType.Success
+end
+
 function CommandActions:SetObjectName(p_Command, p_UpdatePass)
 	local s_Data = p_Command.gameObjectTransferData
 

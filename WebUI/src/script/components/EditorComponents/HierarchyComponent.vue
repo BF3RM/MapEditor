@@ -16,6 +16,7 @@
 			:should-select-node="shouldSelectNode"
 			@node-activate="onHierarchyActivate"
 			@node-toggle-enable="onDelegatedToggleEnable"
+			@node-toggle-raycast="onDelegatedToggleRaycast"
 		>
 			<expandable-tree-slot
 				slot-scope="{ node, tree }"
@@ -27,7 +28,6 @@
 				:nodeText="nodeText(node)"
 				:selected="node.state.selected"
 				@node:toggle-enable="onNodeToggleEnable"
-				@node:toggle-raycast-enable="onNodeToggleRaycastEnable"
 				@node:toggle-select="onToggleSelect"
 				@node:hover="onNodeHover"
 				@node:hover-end="onNodeHoverEnd"
@@ -304,7 +304,7 @@ export default class HierarchyComponent extends EditorComponent {
 		const guid = Guid.parse(node.id.toString());
 		if (guid.isEmpty()) return;
 
-		window.editor.ToggleRaycastEnabled(guid, !node.content[0].raycastEnabled);
+		window.editor.SetSelectable(guid, !node.content[0].raycastEnabled);
 	}
 
 	// Multi-select checkbox next to the eye: add/remove this object from the current
@@ -357,6 +357,12 @@ export default class HierarchyComponent extends EditorComponent {
 	onDelegatedToggleEnable(o: { node: Node; event: MouseEvent }) {
 		if (o && o.node) {
 			this.onNodeToggleEnable(o.node);
+		}
+	}
+
+	onDelegatedToggleRaycast(o: { node: Node; event: MouseEvent }) {
+		if (o && o.node) {
+			this.onNodeToggleRaycastEnable(o.node);
 		}
 	}
 

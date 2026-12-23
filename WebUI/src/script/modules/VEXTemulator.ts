@@ -45,6 +45,7 @@ export class VEXTemulator {
 		this.commands.SetVariationCommand = this.SetVariation;
 		this.commands.EnableGameObjectCommand = this.EnableGameObject;
 		this.commands.DisableGameObjectCommand = this.DisableGameObject;
+		this.commands.SetSelectableCommand = this.SetSelectable;
 		this.commands.SetEBXFieldCommand = this.SetEBXField;
 		// Terrain strokes: standalone there is one realm, the browser, and the heightfield the brush
 		// paints is modules/Terrain.ts. Echo the stroke back exactly as the ext's CommandActions does;
@@ -600,6 +601,16 @@ export class VEXTemulator {
 			type: 'DisabledBlueprint',
 			gameObjectTransferData: {
 				guid: commandActionResult.gameObjectTransferData.guid.toString()
+			}
+		};
+	}
+
+	private SetSelectable(commandActionResult: CommandActionResult) {
+		return {
+			type: 'SetSelectable',
+			gameObjectTransferData: {
+				guid: commandActionResult.gameObjectTransferData.guid.toString(),
+				isSelectable: commandActionResult.gameObjectTransferData.isSelectable
 			}
 		};
 	}

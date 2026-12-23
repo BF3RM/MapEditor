@@ -25,6 +25,8 @@ export class GameObjectTransferData {
 	public gameEntities: GameEntityData[];
 	public isDeleted: boolean;
 	public isEnabled: boolean;
+	/** Can it be picked in the viewport? Absent means yes. */
+	public isSelectable?: boolean;
 	public origin: GAMEOBJECT_ORIGIN;
 	public isUserModified: boolean;
 	public originalRef: CtrRef;
@@ -53,6 +55,7 @@ export class GameObjectTransferData {
 		this.gameEntities = args.gameEntities;
 		this.isDeleted = args.isDeleted;
 		this.isEnabled = args.isEnabled;
+		this.isSelectable = args.isSelectable;
 		this.origin = args.origin;
 		this.isUserModified = args.isUserModified;
 		this.originalRef = args.originalRef;

@@ -167,7 +167,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	public static CreateWithTransferData(gameObjectTransferData: GameObjectTransferData) {
-		return new this(
+		const gameObject = new this(
 			gameObjectTransferData.guid,
 			gameObjectTransferData.name,
 			gameObjectTransferData.transform,
@@ -184,6 +184,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			(gameObjectTransferData as any).blueprintOverrides,
 			gameObjectTransferData.prefab
 		);
+		gameObject._raycastEnabled = gameObjectTransferData.isSelectable !== false;
+		return gameObject;
 	}
 
 	public descendantOf(parentGameObject: GameObject): boolean {
