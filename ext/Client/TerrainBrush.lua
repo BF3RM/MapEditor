@@ -337,48 +337,41 @@ function TerrainBrush:RecordedDelta(p_Dab, p_Delta)
 	return math.max(-1, math.min(1, p_Dab[4] + s_Step)) - p_Dab[4]
 end
 
----Height of the terrain under the point that the flatten/smooth brushes work from.
+---Height of the terrain at a point.
 function TerrainBrush:GroundAt(p_X, p_Z, p_Hint)
 	local s_Ground = GroundOnRay(Vec3(p_X, p_Hint + 200, p_Z), Vec3(0, -1, 0))
 
 	return s_Ground ~= nil and s_Ground.y or nil
 end
 
----How far this frame moves the ground at the brush centre, by operation.
+---How far this frame moves the ground at the brush centre, by operation. For flatten the most that it moves.
 function TerrainBrush:FrameDelta(p_Delta)
 	local s_Op = self:Op()
 	local s_Step = self.m_Settings.strength * p_Delta
 	local s_Hit = self.m_Hit
 
-	if s_Op == 'raise' then
+	if s_Op == 'raise' or s_Op == 'flatten' then
 		return s_Step
 	elseif s_Op == 'lower' then
 		return -s_Step
 	end
 
+	-- smooth: toward the mean of the ground at half the radius (and the centre)
 	local s_Here = self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y
-	local s_Target
+	local s_Sum, s_N = s_Here, 1
+	local s_R = self.m_Settings.radius * 0.5
 
-	if s_Op == 'flatten' then
-		s_Target = self.m_Stroke.target
-	else -- smooth: toward the mean of the ground at half the radius (and the centre)
-		local s_Sum, s_N = s_Here, 1
-		local s_R = self.m_Settings.radius * 0.5
+	for i = 0, 7 do
+		local a = i * math.pi / 4
+		local y = self:GroundAt(s_Hit.x + math.cos(a) * s_R, s_Hit.z + math.sin(a) * s_R, s_Hit.y)
 
-		for i = 0, 7 do
-			local a = i * math.pi / 4
-			local y = self:GroundAt(s_Hit.x + math.cos(a) * s_R, s_Hit.z + math.sin(a) * s_R, s_Hit.y)
-
-			if y ~= nil then
-				s_Sum, s_N = s_Sum + y, s_N + 1
-			end
+		if y ~= nil then
+			s_Sum, s_N = s_Sum + y, s_N + 1
 		end
-
-		s_Target = s_Sum / s_N
-		s_Step = s_Step * 0.5
 	end
 
-	local s_Diff = s_Target - s_Here
+	local s_Diff = s_Sum / s_N - s_Here
+	s_Step = s_Step * 0.5
 
 	return math.max(-s_Step, math.min(s_Step, s_Diff))
 end
@@ -392,7 +385,7 @@ function TerrainBrush:BeginStroke()
 		op = s_Op,
 		radius = TerrainEdits.QuantiseDab(0, 0, self.m_Settings.radius, 0)[3],
 		dabs = {},
-		target = self.m_Settings.target or self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y,
+		target = s_Op == 'flatten' and (self.m_Settings.target or self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y) or nil,
 		layer = s_Op == 'paint' and self.m_Settings.layer or nil,
 		material = s_Op == 'material' and self.m_Settings.material or nil,
 	}
@@ -431,15 +424,14 @@ function TerrainBrush:PaintStep(p_Delta)
 			s_Stroke = self.m_Stroke
 		end
 
-		local q = TerrainEdits.QuantiseDab(s_Hit.x, s_Hit.z, s_Stroke.radius, 0)
-		s_Dab = { q[1], q[2], q[3], 0 }
+		s_Dab = TerrainEdits.QuantiseDab(s_Hit.x, s_Hit.z, s_Stroke.radius, 0, s_Stroke.target)
 		table.insert(s_Stroke.dabs, s_Dab)
 	end
 
 	s_Delta = s_Delta or self:RecordedDelta(s_Dab, p_Delta)
 
 	if not TerrainEdits.IsLiveOp(s_Stroke.op) or
-		TerrainEdits:PreviewDab(s_Stroke.id, s_Dab[1], s_Dab[2], s_Dab[3], s_Delta, s_Stroke.layer) then
+		TerrainEdits:PreviewDab(s_Stroke.id, s_Dab, s_Delta, s_Stroke.layer) then
 		s_Dab[4] = s_Dab[4] + s_Delta
 	end
 end
@@ -456,7 +448,7 @@ function TerrainBrush:EndStroke()
 	local s_Dabs = {}
 
 	for _, l_Dab in ipairs(s_Stroke.dabs) do
-		local q = TerrainEdits.QuantiseDab(l_Dab[1], l_Dab[2], l_Dab[3], l_Dab[4])
+		local q = TerrainEdits.QuantiseDab(table.unpack(l_Dab))
 
 		if q[4] ~= 0 then
 			table.insert(s_Dabs, q)

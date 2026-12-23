@@ -37,6 +37,12 @@ function terrainFalloffOf(t: number): number {
 	return 1 - c * c * (3 - 2 * c);
 }
 
+/** The height of a vertex after one dab, as the engine makes it. */
+function dabbedHeight(height: number, dab: number[], x: number, z: number): number {
+	const change = dab[3] * terrainFalloffOf(Math.hypot(x - dab[0], z - dab[1]) / dab[2]);
+	return dab.length === 5 ? height + Math.max(-change, Math.min(change, dab[4] - height)) : height + change;
+}
+
 /** How many tiles to have in flight at once. The server extracts each one from the game. */
 const MAX_IN_FLIGHT = 6;
 
@@ -103,8 +109,8 @@ export class Terrain {
 
 	/**
 	 * Terrain edits on top of the decoded surface, by key (a stroke id, or 'preview:<id>' while it
-	 * is being painted): lists of dabs [x, z, radius, delta], the same data the engine is given in
-	 * game (modules/TerrainBrush.ts). A vertex's height is its base height plus every dab over it,
+	 * is being painted): lists of dabs [x, z, radius, delta, height?], the same data the engine is given in
+	 * game (modules/TerrainBrush.ts). A vertex's height is its base height after every dab over it,
 	 * so reverting a stroke recomputes from the base and comes back exactly.
 	 */
 	private edits = new Map<string, number[][]>();
@@ -145,10 +151,13 @@ export class Terrain {
 	}
 
 	/**
-	 * Add delta to the dab of a live preview at (x, z): the per-frame path while painting. Updates
+	 * Add delta to a dab of a live preview: the per-frame path while painting. Updates
 	 * only the vertices under the dab, incrementally.
 	 */
-	public previewDab(key: string, x: number, z: number, r: number, delta: number) {
+	public previewDab(key: string, dab: number[], delta: number) {
+		const [x, z, r] = dab;
+		const step = dab.slice();
+		step[3] = delta;
 		let dabs = this.edits.get(key);
 		if (dabs === undefined) {
 			dabs = [];
@@ -158,32 +167,22 @@ export class Terrain {
 		if (last !== undefined && last[0] === x && last[1] === z && last[2] === r) {
 			last[3] += delta;
 		} else {
-			dabs.push([x, z, r, delta]);
+			dabs.push(step);
 		}
-		this.forVerticesNear(x, z, r, (position, index, wx, wz) => {
-			const d = Math.sqrt((wx - x) ** 2 + (wz - z) ** 2);
-			position.setY(index, position.getY(index) + delta * terrainFalloffOf(d / r));
+		this.forVerticesInBox(x - r, x + r, z - r, z + r, (position, index, wx, wz) => {
+			position.setY(index, dabbedHeight(position.getY(index), step, wx, wz));
 		});
-	}
-
-	/** The summed edit at a point (0 where nothing was painted). */
-	public editAt(x: number, z: number): number {
-		let sum = 0;
-		for (const dabs of this.edits.values()) {
-			for (const d of dabs) {
-				const dist2 = (x - d[0]) ** 2 + (z - d[1]) ** 2;
-				if (dist2 < d[2] * d[2]) {
-					sum += d[3] * terrainFalloffOf(Math.sqrt(dist2) / d[2]);
-				}
-			}
-		}
-		return sum;
 	}
 
 	/** Ground height with the edits, or null where no tile covers the point. */
 	public editedHeightAt(x: number, z: number): number | null {
-		const base = this.heightAt(x, z);
-		return base === null ? null : base + this.editAt(x, z);
+		let height = this.heightAt(x, z);
+		if (height !== null) {
+			for (const dabs of this.edits.values()) {
+				for (const d of dabs) height = dabbedHeight(height, d, x, z);
+			}
+		}
+		return height;
 	}
 
 	/** Recompute the normals of the patches edits touched since the last call (lighting). */
@@ -215,28 +214,10 @@ export class Terrain {
 		}
 		this.forVerticesInBox(minX, maxX, minZ, maxZ, (position, index, wx, wz, base) => {
 			let y = base;
-			for (const d of all) {
-				const dist2 = (wx - d[0]) ** 2 + (wz - d[1]) ** 2;
-				if (dist2 < d[2] * d[2]) {
-					y += d[3] * terrainFalloffOf(Math.sqrt(dist2) / d[2]);
-				}
-			}
+			for (const d of all) y = dabbedHeight(y, d, wx, wz);
 			position.setY(index, y);
 		});
 		this.refreshNormals();
-	}
-
-	private forVerticesNear(
-		x: number,
-		z: number,
-		r: number,
-		visit: (p: THREE.BufferAttribute, i: number, wx: number, wz: number, base: number) => void
-	) {
-		this.forVerticesInBox(x - r, x + r, z - r, z + r, (p, i, wx, wz, base) => {
-			if ((wx - x) ** 2 + (wz - z) ** 2 < r * r) {
-				visit(p, i, wx, wz, base);
-			}
-		});
 	}
 
 	private forVerticesInBox(

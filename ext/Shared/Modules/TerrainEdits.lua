@@ -2,8 +2,9 @@
 ---Terrain edits: the shared state behind the editor's terrain mode, on both realms.
 ---
 ---What the engine gives us (VU TerrainEditing, Shared API, HeightfieldTree::applyHeightEditsToTile):
----  ApplyHeightEdit(x, z, radius, delta) -> id   one circular raise/lower, full delta at the centre,
----                                               falloff 1 - smoothstep(d / radius), additive
+---  ApplyHeightEdit(x, z, radius, delta, height|nil) -> id   one circular raise/lower, full delta at the centre,
+---                                               falloff 1 - smoothstep(d / radius), additive. With a height the ground
+---                                               moves toward that height by at most the delta
 ---  ApplyLayerEdit(x, z, radius, amount, layer) -> id   the same shape for the mask of a visual layer, amount -1 to 1
 ---                                               of a full mask, held between empty and full after each edit
 ---  RevertEdit(id) -> bool                       takes exactly that edit back out
@@ -20,24 +21,24 @@
 ---realm measured as not live is FROZEN: it keeps its layer equal to what the engine holds by refusing
 ---height strokes, so the layer a server sends a late joiner is what the server's physics has.
 ---
----Height edits are built from raise/lower "dabs" ({x, z, radius, delta}). A STROKE (mouse down to mouse
----up) is an ordered list of dabs and is the unit of undo, replication and saving. Flatten and smooth are
----brushes that CHOOSE their dabs from sampled heights; once chosen, a stroke is just data, so every realm
----applies exactly the same thing and a revert is exact. Material and heightmap strokes are kept
----in the same layer and saved with it, but only the native terrain build applies them.
+---Height edits are built from raise/lower "dabs" ({x, z, radius, delta}). A flatten dab has the height that it
+---moves the ground toward as a fifth number. A STROKE (mouse down to mouse up) is an ordered list of dabs and is
+---the unit of undo, replication and saving. Smooth is a brush that CHOOSES its dabs from sampled heights; once
+---chosen, a stroke is just data, so every realm applies exactly the same thing and a revert is exact. Material
+---and heightmap strokes are kept in the same layer and saved with it, but only the native terrain build applies
+---them.
 ---
 ---Each realm keeps the LAYER: the strokes currently applied, in order, with the engine ids each one got
----here. Because dabs are additive, the order height strokes are applied in does not change the live
----result, which is what makes late joins and out-of-order undo safe. Paint dabs go into the engine in the
----order of the layer, which is the same on every realm.
+---here. The dabs go into the engine in the order of the layer, which is the same on every realm.
 TerrainEdits = class 'TerrainEdits'
 
 local m_Logger = Logger("TerrainEdits", true)
 
--- Dab encoding: "x,z,r,d;x,z,r,d;..." -- positions and radius in cm, delta in mm. Compact (a stroke
--- crosses the network as one command, and reliable NetEvents stay under ~8 KB), exact to what the
--- engine was given, and the same text in Lua and in the WebUI.
+-- Dab encoding: "x,z,r,d;x,z,r,d;..." -- positions and radius in cm, delta in mm. A flatten dab ends with its height
+-- in cm. Compact (a stroke crosses the network as one command, and reliable NetEvents stay under ~8 KB), exact to what
+-- the engine was given, and the same text in Lua and in the WebUI.
 local DAB_FORMAT = "%.2f,%.2f,%.2f,%.3f"
+local FLATTEN_DAB_FORMAT = DAB_FORMAT .. ",%.2f"
 
 -- Most dabs in one stroke. The brushes end a stroke there and start the next one seamlessly; it
 -- keeps one stroke's command around 3.5 KB.
@@ -158,9 +159,9 @@ end
 
 ---Only a carried layer has strokes here. The engine applies them when the terrain loads, so nothing pops.
 function TerrainEdits:OnLoadResources()
-	for _, l_Entry in pairs(self.m_Applied) do
-		if TerrainEdits.IsLiveOp(l_Entry.stroke.op) then
-			l_Entry.engineIds = self:ApplyDabs(TerrainEdits.DecodeDabs(l_Entry.stroke.dabs), l_Entry.stroke.layer) or {}
+	for _, l_Stroke in ipairs(self.m_Order) do
+		if TerrainEdits.IsLiveOp(l_Stroke.op) then
+			self.m_Applied[l_Stroke.id].engineIds = self:ApplyDabs(TerrainEdits.DecodeDabs(l_Stroke.dabs), l_Stroke.layer) or {}
 		end
 	end
 end
@@ -380,13 +381,13 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Encoding
 
----@param p_Dabs table[] { {x, z, r, d}, ... }
+---@param p_Dabs table[] { {x, z, r, d, height|nil}, ... }
 ---@return string
 function TerrainEdits.EncodeDabs(p_Dabs)
 	local s_Parts = {}
 
 	for i, l_Dab in ipairs(p_Dabs) do
-		s_Parts[i] = string.format(DAB_FORMAT, l_Dab[1], l_Dab[2], l_Dab[3], l_Dab[4])
+		s_Parts[i] = string.format(l_Dab[5] ~= nil and FLATTEN_DAB_FORMAT or DAB_FORMAT, table.unpack(l_Dab))
 	end
 
 	return table.concat(s_Parts, ";")
@@ -402,7 +403,8 @@ function TerrainEdits.DecodeDabs(p_Text)
 	local s_Dabs = {}
 
 	for l_Dab in string.gmatch(p_Text, "[^;]+") do
-		local x, z, r, d = string.match(l_Dab, "^%s*([-%d%.eE]+),([-%d%.eE]+),([-%d%.eE]+),([-%d%.eE]+)%s*$")
+		local x, z, r, d, s_Height = string.match(l_Dab,
+			"^%s*([-%d%.eE]+),([-%d%.eE]+),([-%d%.eE]+),([-%d%.eE]+),?([-%d%.eE]*)%s*$")
 		x, z, r, d = tonumber(x), tonumber(z), tonumber(r), tonumber(d)
 
 		if x == nil or z == nil or r == nil or d == nil then
@@ -413,7 +415,7 @@ function TerrainEdits.DecodeDabs(p_Text)
 			return nil, 'dab radius out of range: ' .. tostring(r)
 		end
 
-		s_Dabs[#s_Dabs + 1] = { x, z, r, d }
+		s_Dabs[#s_Dabs + 1] = { x, z, r, d, tonumber(s_Height) }
 	end
 
 	if #s_Dabs == 0 then
@@ -425,20 +427,21 @@ end
 
 --- Quantise one dab exactly as EncodeDabs will write it, so what a brush previews is what every
 --- realm later applies from the text.
-function TerrainEdits.QuantiseDab(p_X, p_Z, p_R, p_D)
-	return { Round(p_X, 0.01), Round(p_Z, 0.01), Round(p_R, 0.01), Round(p_D, 0.001) }
+function TerrainEdits.QuantiseDab(p_X, p_Z, p_R, p_D, p_Height)
+	return { Round(p_X, 0.01), Round(p_Z, 0.01), Round(p_R, 0.01), Round(p_D, 0.001), p_Height and Round(p_Height, 0.01) }
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Engine application
 
+---@param p_D number the change at the centre: the dab's own, or a part of it for a preview
 ---@param p_Layer integer|nil the visual layer of paint, nil for heights
-local function ApplyEdit(p_X, p_Z, p_R, p_D, p_Layer)
+local function ApplyEdit(p_Dab, p_D, p_Layer)
 	if p_Layer ~= nil then
-		return TerrainEditing:ApplyLayerEdit(p_X, p_Z, p_R, p_D, p_Layer)
+		return TerrainEditing:ApplyLayerEdit(p_Dab[1], p_Dab[2], p_Dab[3], p_D, p_Layer)
 	end
 
-	return TerrainEditing:ApplyHeightEdit(p_X, p_Z, p_R, p_D)
+	return TerrainEditing:ApplyHeightEdit(p_Dab[1], p_Dab[2], p_Dab[3], p_D, p_Dab[5])
 end
 
 ---@param p_Dabs table[]
@@ -452,7 +455,7 @@ function TerrainEdits:ApplyDabs(p_Dabs, p_Layer)
 	local s_Ids = {}
 
 	for _, l_Dab in ipairs(p_Dabs) do
-		local s_Id = ApplyEdit(l_Dab[1], l_Dab[2], l_Dab[3], l_Dab[4], p_Layer)
+		local s_Id = ApplyEdit(l_Dab, l_Dab[4], p_Layer)
 
 		if s_Id == nil or s_Id < 0 then
 			-- "-1 if the terrain editing system is unavailable": take back what this call did.
@@ -633,11 +636,10 @@ function TerrainEdits:RevertStroke(p_Id)
 	return true
 end
 
----Make this realm's layer exactly p_Strokes (late join, project load). Strokes already applied
----stay as they are; others are reverted or applied. Order does not matter (dabs are additive).
+---Make this realm's layer exactly p_Strokes (late join, project load). The strokes that both start with stay as
+---they are. The others are reverted and applied, because the order counts.
 ---@return integer applied, integer reverted, integer failed
 function TerrainEdits:SetLayer(p_Strokes)
-	local s_Want = {}
 	local s_Applied, s_Reverted, s_Failed = 0, 0, 0
 
 	if self:IsFrozen() then
@@ -651,17 +653,19 @@ function TerrainEdits:SetLayer(p_Strokes)
 		return 0, 0, s_Failed
 	end
 
-	for _, l_Stroke in ipairs(p_Strokes or {}) do
-		if type(l_Stroke) == 'table' and l_Stroke.id ~= nil then
-			s_Want[tostring(l_Stroke.id):upper()] = l_Stroke
+	local s_Same = 0
+
+	for i, l_Stroke in ipairs(p_Strokes or {}) do
+		if self.m_Order[i] == nil or self.m_Order[i].id ~= tostring(l_Stroke.id or ''):upper() then
+			break
 		end
+
+		s_Same = i
 	end
 
-	for _, l_Stroke in ipairs(self:Strokes()) do
-		if s_Want[l_Stroke.id] == nil then
-			self:RevertStroke(l_Stroke.id)
-			s_Reverted = s_Reverted + 1
-		end
+	for i = #self.m_Order, s_Same + 1, -1 do
+		self:RevertStroke(self.m_Order[i].id)
+		s_Reverted = s_Reverted + 1
 	end
 
 	for _, l_Stroke in ipairs(p_Strokes or {}) do
@@ -720,9 +724,9 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Previews (client brushes)
 
----Apply one preview dab of a stroke that is being painted.
+---Add p_D to the preview of a dab of a stroke that is being painted.
 ---@return boolean
-function TerrainEdits:PreviewDab(p_StrokeId, p_X, p_Z, p_R, p_D, p_Layer)
+function TerrainEdits:PreviewDab(p_StrokeId, p_Dab, p_D, p_Layer)
 	if not self:IsAvailable() or p_D == 0 or self:IsFrozen() then
 		return false
 	end
@@ -735,7 +739,7 @@ function TerrainEdits:PreviewDab(p_StrokeId, p_X, p_Z, p_R, p_D, p_Layer)
 		self.m_Previews[s_Id] = s_Preview
 	end
 
-	local s_EngineId = ApplyEdit(p_X, p_Z, p_R, p_D, p_Layer)
+	local s_EngineId = ApplyEdit(p_Dab, p_D, p_Layer)
 
 	if s_EngineId == nil or s_EngineId < 0 then
 		return false

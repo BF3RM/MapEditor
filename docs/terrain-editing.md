@@ -76,10 +76,11 @@ It paints the level's heightfield through VU's
   example `10.25,-3.50,12.00,0.125;14.00,-3.50,12.00,0.050`. A new dab starts when the cursor has moved a
   quarter radius. The op decides the deltas:
   - Raise and Lower use the strength and the brush time.
-  - Flatten moves toward the height under the stroke's first dab.
+  - Flatten also stores a height in each dab: the one under the stroke's first dab, or the typed elevation.
+    The ground inside the circle moves toward it by at most the delta and never past it.
   - Smooth moves toward the average height around the dab.
 
-  Flatten and Smooth sample the terrain at the moment the stroke is painted, and the resulting deltas
+  Smooth samples the terrain at the moment the stroke is painted, and the resulting deltas
   are what gets stored. That way a replay gives the same result.
   A layer stroke also stores the native layer index, a material stroke the material grid index, and a
   heightmap stroke only the stored file name.

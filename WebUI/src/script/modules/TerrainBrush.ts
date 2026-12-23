@@ -1,9 +1,10 @@
 /**
  * Terrain mode: a circular brush that raises, lowers, flattens or smooths the level's terrain.
  *
- * The engine API (VU TerrainEditing) is one primitive: ApplyHeightEdit(x, z, radius, delta), a raise
+ * The engine API (VU TerrainEditing) is one primitive: ApplyHeightEdit(x, z, radius, delta, height?), a raise
  * or lower with a smoothstep falloff, plus RevertEdit / RevertAll. Every brush here is built from
- * those "dabs" ([x, z, radius, delta]); flatten and smooth pick their deltas from sampled heights.
+ * those "dabs" ([x, z, radius, delta]); flatten adds the height that it moves toward, and smooth picks its
+ * deltas from sampled heights.
  * A STROKE (mouse down to up) is one list of dabs and one undoable command
  * (ApplyTerrainStrokeCommand / RevertTerrainStrokeCommand), replicated like every other edit.
  * See ext/Shared/Modules/TerrainEdits.lua for the measured engine behaviour.
@@ -63,11 +64,9 @@ export function terrainFalloff(t: number): number {
 	return 1 - c * c * (3 - 2 * c);
 }
 
-/** "x,z,r,d;..." with the same rounding as the Lua side (cm, cm, cm, mm). */
+/** "x,z,r,d;..." with the same rounding as the Lua side (cm, cm, cm, mm). A flatten dab ends with its height (cm). */
 export function encodeDabs(dabs: number[][]): string {
-	return dabs
-		.map((d) => d[0].toFixed(2) + ',' + d[1].toFixed(2) + ',' + d[2].toFixed(2) + ',' + d[3].toFixed(3))
-		.join(';');
+	return dabs.map((dab) => dab.map((n, i) => n.toFixed(i === 3 ? 3 : 2)).join(',')).join(';');
 }
 
 export function decodeDabs(text: string): number[][] {
@@ -77,7 +76,7 @@ export function decodeDabs(text: string): number[][] {
 	return text
 		.split(';')
 		.map((part) => part.split(',').map(Number))
-		.filter((d) => d.length === 4 && d.every((n) => !Number.isNaN(n)));
+		.filter((d) => (d.length === 4 || d.length === 5) && d.every((n) => !Number.isNaN(n)));
 }
 
 /** Red, green and blue of the outline of each painted layer. */
@@ -586,30 +585,24 @@ export class TerrainBrush {
 		const hit = this.hit as THREE.Vector3;
 		const op = this.effectiveOp();
 		let step = this.strength * dt;
-		if (op === 'raise') return step;
+		if (op === 'raise' || op === 'flatten') return step;
 		if (op === 'lower') return -step;
 
 		const here = this.groundAt(hit.x, hit.z);
 		const h = here === null ? hit.y : here;
-		let target: number;
-		if (op === 'flatten') {
-			target = (this.live as ILiveStroke).target;
-		} else {
-			let sum = h;
-			let n = 1;
-			const r = this.radius * 0.5;
-			for (let i = 0; i < 8; i++) {
-				const a = (i * Math.PI) / 4;
-				const y = this.groundAt(hit.x + Math.cos(a) * r, hit.z + Math.sin(a) * r);
-				if (y !== null) {
-					sum += y;
-					n++;
-				}
+		let sum = h;
+		let n = 1;
+		const r = this.radius * 0.5;
+		for (let i = 0; i < 8; i++) {
+			const a = (i * Math.PI) / 4;
+			const y = this.groundAt(hit.x + Math.cos(a) * r, hit.z + Math.sin(a) * r);
+			if (y !== null) {
+				sum += y;
+				n++;
 			}
-			target = sum / n;
-			step *= 0.5;
 		}
-		return Math.max(-step, Math.min(step, target - h));
+		step *= 0.5;
+		return Math.max(-step, Math.min(step, sum / n - h));
 	}
 
 	private beginLiveStroke() {
@@ -647,11 +640,12 @@ export class TerrainBrush {
 				live = this.live as ILiveStroke;
 			}
 			dab = [round(hit.x, 0.01), round(hit.z, 0.01), live.radius, 0];
+			if (live.op === 'flatten') dab.push(round(live.target, 0.01));
 			live.dabs.push(dab);
 		}
 		dab[3] += delta;
 		if (Terrain.current) {
-			Terrain.current.previewDab('preview:' + live.id, dab[0], dab[1], dab[2], delta);
+			Terrain.current.previewDab('preview:' + live.id, dab, delta);
 			const now = performance.now();
 			if (now - this.lastNormals > 120) {
 				Terrain.current.refreshNormals();
@@ -666,7 +660,9 @@ export class TerrainBrush {
 		if (live === null) {
 			return;
 		}
-		const dabs = live.dabs.map((d) => [d[0], d[1], d[2], round(d[3], 0.001)]).filter((d) => d[3] !== 0);
+		const dabs = live.dabs
+			.map((d) => [d[0], d[1], d[2], round(d[3], 0.001), ...d.slice(4)])
+			.filter((d) => d[3] !== 0);
 		if (dabs.length === 0) {
 			if (Terrain.current) Terrain.current.removeEdit('preview:' + live.id);
 			return;

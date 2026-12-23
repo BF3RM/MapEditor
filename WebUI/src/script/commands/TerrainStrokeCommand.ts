@@ -5,7 +5,7 @@ import { VextCommand } from '@/script/types/VextCommand';
 export interface ITerrainStroke {
 	id: string;
 	op: string;
-	/** "x,z,radius,delta;..." exactly as every realm applies it. */
+	/** "x,z,radius,delta;..." (flatten: "x,z,radius,delta,height;...") exactly as every realm applies it. */
 	dabs: string;
 	/** Native visual layer index, op 'paint' only. */
 	layer?: number;
