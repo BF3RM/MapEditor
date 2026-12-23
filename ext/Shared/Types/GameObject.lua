@@ -4,6 +4,42 @@ GameObject = class 'GameObject'
 local m_Logger = Logger("GameObject", false)
 local m_TraceableField_Suffix = "_original_value"
 
+-- A transform that went through the WebUI and back is off by rounding, and SanitizeLT drops values below 0.0001.
+local m_TransformTolerances = { trans = 0.001, left = 0.0002, up = 0.0002, forward = 0.0002 }
+local m_VectorAxes = { "x", "y", "z" }
+
+-- LinearTransform is userdata, so == only compares identity. This compares the values.
+-- Returns (isComparable, isEqual), isComparable is false if one of the two is not a LinearTransform.
+local function m_TransformsEqual(p_A, p_B)
+	-- Indexing a missing field on userdata throws
+	local s_Ok, s_Comparable, s_Equal = pcall(function()
+		local s_IsEqual = true
+
+		for l_Component, l_Tolerance in pairs(m_TransformTolerances) do
+			local s_VecA = p_A[l_Component]
+			local s_VecB = p_B[l_Component]
+
+			if s_VecA == nil or s_VecB == nil then
+				return false, false
+			end
+
+			for _, l_Axis in ipairs(m_VectorAxes) do
+				if math.abs(s_VecA[l_Axis] - s_VecB[l_Axis]) > l_Tolerance then
+					s_IsEqual = false
+				end
+			end
+		end
+
+		return true, s_IsEqual
+	end)
+
+	if not s_Ok then
+		return false, false
+	end
+
+	return s_Comparable, s_Equal
+end
+
 function GameObject:__init(arg)
 	---@type Guid
 	self.guid = arg.guid
@@ -52,8 +88,15 @@ function GameObject:SetField(p_FieldName, p_NewValue, p_AutoModified)
 	local originalValue = self[p_FieldName .. m_TraceableField_Suffix]
 	local newValue = self[p_FieldName]
 
-	if not p_AutoModified then
-		self.userModifiedFields[p_FieldName] = newValue ~= originalValue
+	-- An automatic change never marks a field, but it can bring a marked one back to its original value
+	if not p_AutoModified or self.userModifiedFields[p_FieldName] then
+		local s_Comparable, s_Equal = m_TransformsEqual(newValue, originalValue)
+
+		if s_Comparable then
+			self.userModifiedFields[p_FieldName] = not s_Equal
+		else
+			self.userModifiedFields[p_FieldName] = newValue ~= originalValue
+		end
 	end
 end
 
@@ -217,6 +260,13 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 		local s_Parent = GameObjectManager:GetGameObject(self.parentData.guid)
 
 		if s_Parent ~= nil then
+			-- Objects are created without a localTransform, get the original one from the original world transforms
+			local s_OriginalField = "localTransform" .. m_TraceableField_Suffix
+
+			if self[s_OriginalField] == nil then
+				self[s_OriginalField] = ToLocal(self["transform" .. m_TraceableField_Suffix], s_Parent["transform" .. m_TraceableField_Suffix])
+			end
+
 			local s_LocalTransform = ToLocal(self.transform, s_Parent.transform)
 			self:SetField("localTransform", s_LocalTransform, p_AutoModified)
 		else
@@ -269,6 +319,36 @@ function GameObject:GetEntities()
 	return s_Entities
 end
 
+local function m_ValuesEqual(p_A, p_B)
+	if type(p_A) ~= "table" or type(p_B) ~= "table" then
+		return p_A == p_B
+	end
+
+	for l_Key, l_Value in pairs(p_A) do
+		if not m_ValuesEqual(l_Value, p_B[l_Key]) then
+			return false
+		end
+	end
+
+	return GetLength(p_A) == GetLength(p_B)
+end
+
+-- The innermost field of an override, it holds the new value and, as oldValue, the base value
+local function m_GetOverrideLeaf(p_Field)
+	while type(p_Field) == "table" and not isPrintable(p_Field.type) do
+		p_Field = p_Field.value
+	end
+
+	return type(p_Field) == "table" and p_Field or {}
+end
+
+-- p_Recorded is the override currently stored for the same path. An undo has oldValue and value swapped, so its base wins.
+local function m_IsRevertToBase(p_Field, p_Recorded)
+	local s_Base = m_GetOverrideLeaf(p_Recorded or p_Field).oldValue
+
+	return s_Base ~= nil and m_ValuesEqual(m_GetOverrideLeaf(p_Field).value, s_Base)
+end
+
 function GameObject:SetOverrides(p_Overrides)
 	if not self.internalBlueprint then
 		self.internalBlueprint = self.blueprintCtrRef:Get() --:Clone(self.guid)
@@ -291,7 +371,11 @@ function GameObject:SetOverride(p_Field)
 	local s_Path = EBXManager:SetField(self.internalBlueprint, p_Field, '')
 
 	if s_Path then
-		self.overrides[s_Path] = p_Field
+		if m_IsRevertToBase(p_Field, self.overrides[s_Path]) then
+			self.overrides[s_Path] = nil
+		else
+			self.overrides[s_Path] = p_Field
+		end
 	end
 
 	self:Disable(true)
