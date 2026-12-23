@@ -57,7 +57,7 @@ export default defineComponent({
 					if (text.charCodeAt(i) === 10) lines++;
 				}
 				this.displayValue =
-					'✓ Pasted ' +
+					'Pasted ' +
 					n.toLocaleString() +
 					' characters (' +
 					lines.toLocaleString() +

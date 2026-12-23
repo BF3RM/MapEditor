@@ -162,7 +162,7 @@
 						<div class="row header">Connections</div>
 						<div class="row member" v-for="c in connections" :key="c.id">
 							<span class="m-name"
-								>{{ c.kind }}: {{ ShortMember(c.source) }}.{{ c.sourceField }} &rarr;
+								>{{ c.kind }}: {{ ShortMember(c.source) }}.{{ c.sourceField }} to
 								{{ ShortMember(c.target) }}.{{ c.targetField }}</span
 							>
 							<button class="btn btn-sm btn-danger" @click="Op({ op: 'disconnect', id: c.id })">
