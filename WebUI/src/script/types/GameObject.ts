@@ -294,11 +294,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		}
 
 		for (const child of this.children) {
-			// children is THREE's list, so it holds this object's entity meshes as well as its
-			// child GameObjects, and only a GameObject has this method. Without the check the render loop threw
-			// "child.updateChildrenMatrices is not a function" on every frame for any object that
-			// actually has children -- which became every parent once the scene tree started
-			// nesting again instead of listing everything flat under Vanilla.
+			// THREE's list also holds the entity meshes of this object, which do not have this method.
 			if (child.constructor !== GameObject) continue;
 
 			(child as GameObject).updateChildrenMatrices(updateTransform);
