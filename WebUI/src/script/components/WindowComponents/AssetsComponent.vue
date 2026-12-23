@@ -264,7 +264,7 @@ import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetsPayload, signals }
 import DeleteGameObjectCommand from '@/script/commands/DeleteGameObjectCommand';
 import { effectiveOf, placeAssetCommand, store } from '@/script/modules/BlueprintAssets';
 import { Log } from '@/script/modules/Logger';
-import { afterLayout } from '@/script/modules/Utils';
+import { afterLayout, plural } from '@/script/modules/Utils';
 import { LOGLEVEL } from '@/script/types/Enums';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
@@ -291,6 +291,7 @@ export default defineComponent({
 			lastError: false,
 			confirmDelete: false,
 			selectionCount: 0,
+			hiddenCount: 0,
 			parentCandidate: '' as string,
 			childrenToParent: [] as string[],
 			unparentCandidate: '' as string,
@@ -351,9 +352,13 @@ export default defineComponent({
 				return 'A new empty GameObject (a prefab asset with no components), placed in the middle of the view. Add components and children to it afterwards.';
 			}
 			if (this.mode === 'selection') {
+				const hidden = this.hiddenCount
+					? ' A child cannot be hidden, so ' + plural(this.hiddenCount, 'hidden object') + ' will show again.'
+					: '';
 				return (
 					this.selectionCount +
-					' selected object(s) become children of a new root asset, relative to the first one; the selection is replaced by one instance of it.'
+					' selected object(s) become children of a new root asset, relative to the first one; the selection is replaced by one instance of it.' +
+					hidden
 				);
 			}
 			return (
@@ -465,6 +470,7 @@ export default defineComponent({
 			const group = window.editor && window.editor.selectionGroup;
 			const selected = group ? group.selectedGameObjects : [];
 			this.selectionCount = selected.length;
+			this.hiddenCount = selected.filter((gameObject) => !gameObject.enabled).length;
 			const isAsset = (go: any) =>
 				go && go.blueprintCtrRef && String(go.blueprintCtrRef.name || '').indexOf('MapEditor/Assets/') === 0;
 			// Parent: the LAST selected object that is an asset instance; the others become its children.
