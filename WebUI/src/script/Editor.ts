@@ -173,8 +173,10 @@ export default class Editor {
 		signals.objectFocused.emit(target);
 	}
 
-	public MiniBrushRandomizedDuplicate() {
-		const spawnTransform = this.editorCore.screenToWorldTransform.clone();
+	/** Copies the selected object to `position`, with a random rotation and scale. */
+	public MiniBrushRandomizedDuplicate(position: Vec3) {
+		const spawnTransform = new LinearTransform();
+		spawnTransform.trans = position;
 		const scaleRandomness = Math.random() / 2 - 0.25; // +- 0.25
 		spawnTransform.scale = new Vec3(
 			spawnTransform.scale.x + scaleRandomness,

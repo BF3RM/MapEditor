@@ -1,4 +1,4 @@
-import { SetScreenToWorldTransformMessage } from '@/script/messages/SetScreenToWorldTransformMessage';
+import { nextRayId, SetScreenToWorldTransformMessage } from '@/script/messages/SetScreenToWorldTransformMessage';
 import { InputControls } from '@/script/modules/InputControls';
 import { LogError } from '@/script/modules/Logger';
 import { Blueprint } from '@/script/types/Blueprint';
@@ -27,7 +27,6 @@ export class AssetDrag {
 	private label: HTMLElement | null = null;
 	private lastMove: MouseEvent | null = null;
 	private rayTimer = 0;
-	private rayId = 0;
 	private position: Vec3 | null = null;
 	// A released drag that waits for the ray of the release point.
 	private drop: { id: number; blueprint: Blueprint; timer: number } | null = null;
@@ -154,16 +153,17 @@ export class AssetDrag {
 	};
 
 	private sendRay(e: MouseEvent): number {
+		const id = nextRayId();
 		const direction = editor.threeManager.getMouse3D(e);
 		window.vext.SendMessage(
 			new SetScreenToWorldTransformMessage(
 				new Vec3(direction.x, direction.y, direction.z),
 				InputControls.getMousePos(e),
 				Vec3.Zero,
-				++this.rayId
+				id
 			)
 		);
-		return this.rayId;
+		return id;
 	}
 
 	private spawnDrop(position: Vec3) {
