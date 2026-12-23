@@ -111,7 +111,7 @@ generator renames `left` → `right`), and `blueprintCtrRef` already has the gui
 | Deleted / disabled vanilla objects | ✅ (recorded as excluded RODs in the generated Lua) |
 | Moved vanilla objects | ✅ original excluded, a ROD at the new transform |
 | Vanilla children of `PrefabBlueprint` / `SpatialPrefabBlueprint`, moved or deleted | ✅ excluded in the prefab's partition, so in **every** instance of that prefab, as the editor's own load does |
-| `origin == 3` (custom children) | ✅ instantiated by the parent prefab's ROD; a child moved or edited away from its prefab fails the bake |
+| `origin == 3` (custom children) | ✅ instantiated by the parent prefab's ROD; a hidden, moved or changed child is an object of its own, and its original is excluded in the copy of the prefab, as is a deleted one |
 | Objects that cannot be instantiated (capture points — see #394) | ✅ placeholders bake into real RODs |
 | **Per-instance EBX overrides** | ✅ (see §5) |
 | **Apply-to-blueprint** | ✅ for every ROD the bake emits; untouched level objects keep the stock blueprint (§5) |

@@ -117,6 +117,13 @@ function GameObject:SetField(p_FieldName, p_NewValue, p_AutoModified)
 	local newValue = self[p_FieldName]
 
 	if not p_AutoModified then
+		-- A part that the author changes becomes an object of its own under the prefab, which a save keeps. The members of
+		-- a copied group of a new map stay parts of it.
+		if self.origin == GameObjectOriginType.CustomChild and self.originalRef.partitionGuid ~= nil and
+			not GameObjectManager:IsOfNewMap(self.originalRef.partitionGuid) then
+			self.origin = GameObjectOriginType.Custom
+		end
+
 		local s_Comparable, s_Equal = m_TransformsEqual(newValue, originalValue)
 
 		if s_Comparable then

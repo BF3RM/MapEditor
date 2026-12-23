@@ -1131,7 +1131,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 	end
 
 	local s_GameObjectSaveDatas = {}
-	local s_Count = 0
+	local s_GameObjects = GameObjectManager:GetDeletedParts()
 
 	-- TODO: get the GameObjectSaveDatas not from the transferdatas array, but from the GO array of the GOManager. (remove the GOTD array)
 	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
@@ -1141,18 +1141,24 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 
 		if l_GameObject:IsUserModified() == true or l_GameObject:HasOverrides() or type(l_GameObject.prefab) == 'table' or
 			self.m_MapChanges[s_Guid] ~= nil then
-			-- check the old values that are stored
-			if self.m_GUID_To_Timestamps[s_Guid] ~= nil then
-				l_GameObject.timeStamp = self.m_GUID_To_Timestamps[s_Guid]
-			else
-				self.m_GUID_To_Timestamps[s_Guid] = l_GameObject.timeStamp
-			end
-			s_Count = s_Count + 1
-			local s_Saved = GameObjectSaveData(l_GameObject):GetAsTable()
-			s_Saved.placement = self:PlacementOf(l_GameObject)
-
-			table.insert(s_GameObjectSaveDatas, s_Saved)
+			table.insert(s_GameObjects, l_GameObject)
 		end
+	end
+
+	for _, l_GameObject in ipairs(s_GameObjects) do
+		local s_Guid = tostring(l_GameObject.guid)
+
+		-- check the old values that are stored
+		if self.m_GUID_To_Timestamps[s_Guid] ~= nil then
+			l_GameObject.timeStamp = self.m_GUID_To_Timestamps[s_Guid]
+		else
+			self.m_GUID_To_Timestamps[s_Guid] = l_GameObject.timeStamp
+		end
+
+		local s_Saved = GameObjectSaveData(l_GameObject):GetAsTable()
+		s_Saved.placement = self:PlacementOf(l_GameObject)
+
+		table.insert(s_GameObjectSaveDatas, s_Saved)
 	end
 
 	for l_Guid, l_Saved in pairs(self.m_MapChanges) do
@@ -1305,7 +1311,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 		local s_Change = self.m_MapChanges[s_Guid]
 
 		-- Vanilla and nohavok objects are handled in levelloader
-		if l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
+		if l_GameObjectSaveData.isDeleted or l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
 			l_GameObjectSaveData.origin == GameObjectOriginType.NoHavok or
 			s_Change ~= nil and s_Change.placement.new ~= nil then
 			if l_GameObjectSaveData.isDeleted then

@@ -39,6 +39,11 @@ export class GameObjectTransferData {
 	public isPlaceholder: boolean;
 	/** Editor prefab membership (ext PrefabManager): which prefab, which placed instance, which member. */
 	public prefab?: IPrefabTag;
+	/**
+	 * The changed parts of a placed prefab, outer ones first. A spawn puts them in place of the prefab's own parts and
+	 * leaves out the deleted ones.
+	 */
+	public parts?: GameObjectTransferData[];
 
 	constructor(args: any = {}) {
 		if (Object.keys(args).length !== 0 && args.guid === undefined) {
@@ -63,6 +68,27 @@ export class GameObjectTransferData {
 		this.realm = args.realm;
 		this.isPlaceholder = args.isPlaceholder === true;
 		this.prefab = args.prefab && typeof args.prefab === 'object' ? (args.prefab as IPrefabTag) : undefined;
+		this.parts = args.parts;
+	}
+
+	/** The same object with a new guid, at transform when there is one. */
+	public copy(transform: LinearTransform = this.transform): GameObjectTransferData {
+		const guid = Guid.create();
+		const move = transform.toMatrix().multiply(this.transform.toMatrix().invert());
+
+		const parts = this.parts?.map(
+			(part) =>
+				new GameObjectTransferData({
+					...part,
+					guid: part.guid.inCopy(this.guid, guid),
+					parentData: Object.assign(new GameObjectParentData(), part.parentData, {
+						guid: part.parentData.guid.inCopy(this.guid, guid)
+					}),
+					transform: new LinearTransform().setFromMatrix(part.transform.toMatrix().premultiply(move))
+				})
+		);
+
+		return new GameObjectTransferData({ ...this, guid, transform, parts });
 	}
 
 	public static FromTable(table: any) {

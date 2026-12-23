@@ -56,43 +56,13 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		s_GameObjectTransferData.parentData = GameObjectParentData:GetRootParentData()
 	end
 
-	local s_SpawnGuid = s_GameObjectTransferData.guid:upper()
-
-	-- Fix duplicate-on-load: when a vanilla object's variation is changed it is turned into a
-	-- Custom object that REUSES the original vanilla guid (SetVariation does DeleteGameObject +
-	-- InvokeBlueprintSpawn with the same guid). Live this is fine because the native vanilla was
-	-- deleted first, but on level reload the native vanilla loads again and this spawn just adds
-	-- the custom copy ON TOP of it, so both are visible (original at its old spot / variation,
-	-- custom at the new one). Mirror the live behaviour: if a native (Vanilla/NoHavok) object
-	-- with the exact same guid already exists, hide it before spawning the custom copy over it.
-	-- Normal custom spawns use fresh guids, so this is a no-op for them.
-	local s_ExistingObject = GameObjectManager:GetGameObject(s_SpawnGuid)
-
-	if s_ExistingObject ~= nil and s_ExistingObject.isDeleted ~= true and
-		(s_ExistingObject.origin == GameObjectOriginType.Vanilla or
-			s_ExistingObject.origin == GameObjectOriginType.NoHavok) then
-		m_Logger:Write("Hiding native vanilla before spawning modified copy over guid " .. s_SpawnGuid)
-		GameObjectManager:DeleteGameObject(s_SpawnGuid)
-	end
-
-	local s_SpawnResult = GameObjectManager:InvokeBlueprintSpawn(s_SpawnGuid,
-		p_Command.sender,
-		s_GameObjectTransferData.blueprintCtrRef.partitionGuid,
-		s_GameObjectTransferData.blueprintCtrRef.instanceGuid,
-		s_GameObjectTransferData.parentData,
-		s_GameObjectTransferData.transform,
-		s_GameObjectTransferData.variation,
-		false,
-		s_GameObjectTransferData.overrides,
-		s_GameObjectTransferData.timeStamp,
-		s_GameObjectTransferData.prefab
-	)
-
-	if s_SpawnResult == false then
+	if not GameObjectManager:SpawnInPlace(p_Command.sender, s_GameObjectTransferData) then
 		-- Send error to webui
 		m_Logger:Warning("Failed to spawn blueprint " .. s_GameObjectTransferData.blueprintCtrRef.name)
 		return nil, CARResponseType.Failure
 	end
+
+	GameObjectManager:SpawnChangedParts(p_Command.sender, s_GameObjectTransferData.parts)
 
 	local s_ResultGameObjectTransferData = {
 		guid = s_GameObjectTransferData.guid,
@@ -247,6 +217,7 @@ function CommandActions:EnableGameObject(p_Command, p_UpdatePass)
 
 	local s_GameObjectTransferData = {
 		guid = p_Command.gameObjectTransferData.guid,
+		origin = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid).origin,
 		isEnabled = true
 	}
 
@@ -274,6 +245,7 @@ function CommandActions:DisableGameObject(p_Command, p_UpdatePass)
 
 	local s_GameObjectTransferData = {
 		guid = p_Command.gameObjectTransferData.guid,
+		origin = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid).origin,
 		isEnabled = false
 	}
 
@@ -325,6 +297,7 @@ function CommandActions:SetTransform(p_Command, p_UpdatePass)
 
 	local s_GameObjectTransferData = {
 		guid = p_Command.gameObjectTransferData.guid,
+		origin = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid).origin,
 		transform = p_Command.gameObjectTransferData.transform,
 		timeStamp = p_Command.gameObjectTransferData.timeStamp
 	}
@@ -356,7 +329,7 @@ function CommandActions:SetObjectName(p_Command, p_UpdatePass)
 	local s_CommandActionResult = {
 		sender = p_Command.sender,
 		type = CARType.SetObjectName,
-		gameObjectTransferData = { guid = s_Data.guid, name = s_Data.name }
+		gameObjectTransferData = { guid = s_Data.guid, origin = GameObjectManager:GetGameObject(s_Data.guid).origin, name = s_Data.name }
 	}
 
 	return s_CommandActionResult, CARResponseType.Success

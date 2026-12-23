@@ -565,6 +565,96 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 	return true
 end
 
+---Spawns an object from its transfer data in place of the object that has its guid. After a load that is the level's own
+---object or the prefab's own part, which the project changed.
+---@param p_SenderName string
+---@param p_TransferData table
+---@return boolean
+function GameObjectManager:SpawnInPlace(p_SenderName, p_TransferData)
+	local s_Guid = tostring(p_TransferData.guid):upper()
+	local s_Existing = self:GetGameObject(s_Guid)
+
+	if s_Existing ~= nil and s_Existing.isDeleted ~= true then
+		self:DeleteGameObject(s_Guid)
+	end
+
+	return self:InvokeBlueprintSpawn(s_Guid, p_SenderName, p_TransferData.blueprintCtrRef.partitionGuid,
+		p_TransferData.blueprintCtrRef.instanceGuid, p_TransferData.parentData, p_TransferData.transform,
+		p_TransferData.variation, false, p_TransferData.overrides, p_TransferData.timeStamp, p_TransferData.prefab)
+end
+
+-- The prefab's own part, which the author deleted. It stays in the list of its prefab.
+local function IsDeletedPart(p_GameObject)
+	return p_GameObject.isDeleted == true and p_GameObject.originalRef.instanceGuid ~= nil and
+		(p_GameObject.origin == GameObjectOriginType.Custom or p_GameObject.origin == GameObjectOriginType.CustomChild)
+end
+
+---The parts that the author deleted from the prefabs that he placed.
+---@return GameObject[]
+function GameObjectManager:GetDeletedParts()
+	local s_Parts = {}
+
+	for _, l_GameObject in pairs(self.m_GameObjects) do
+		for _, l_Child in ipairs(l_GameObject.children) do
+			if IsDeletedPart(l_Child) then
+				table.insert(s_Parts, l_Child)
+			end
+		end
+	end
+
+	return s_Parts
+end
+
+---The changed parts of a prefab that the author placed: each is an object of its own under the prefab, or deleted
+---(isDeleted). The outer ones come first.
+---@param p_GameObject GameObject
+---@return table[] transferDatas
+function GameObjectManager:GetChangedParts(p_GameObject)
+	local s_Parts = {}
+
+	local function Collect(p_Parent)
+		for _, l_Child in ipairs(p_Parent.children) do
+			local s_IsChanged = l_Child.origin == GameObjectOriginType.Custom and not l_Child.isDeleted
+
+			if s_IsChanged or IsDeletedPart(l_Child) then
+				table.insert(s_Parts, l_Child:GetGameObjectTransferData())
+			end
+
+			Collect(l_Child)
+		end
+	end
+
+	if p_GameObject.origin == GameObjectOriginType.Custom then
+		Collect(p_GameObject)
+	end
+
+	return s_Parts
+end
+
+---Puts changed parts (GetChangedParts) in the places of the prefab's own parts, after the prefab was built.
+---@param p_SenderName string
+---@param p_Parts table[]|nil
+function GameObjectManager:SpawnChangedParts(p_SenderName, p_Parts)
+	for _, l_Part in ipairs(p_Parts or {}) do
+		local s_ResultType = nil
+
+		if l_Part.isDeleted then
+			self:DeleteGameObject(l_Part.guid)
+			s_ResultType = CARType.DeletedGameObject
+		elseif self:SpawnInPlace(p_SenderName, l_Part) and l_Part.isEnabled == false then
+			self:DisableGameObject(l_Part.guid)
+			s_ResultType = CARType.DisabledGameObject
+		end
+
+		if s_ResultType ~= nil and SharedUtils:IsClientModule() then
+			ClientTransactionManager:AddResponse({ {
+				type = s_ResultType,
+				gameObjectTransferData = { guid = l_Part.guid, origin = l_Part.origin, isDeleted = l_Part.isDeleted },
+			} })
+		end
+	end
+end
+
 ---Runs CreateEntitiesFromBlueprint for one editor spawn. While it runs, the creation hook takes p_Record for
 ---p_Blueprint from m_CurrentSpawn. A spawn started inside the call has its own record, and this one is current
 ---again after it. A record the hook did not take waits in m_PendingCustomBlueprintGuids.
@@ -1065,7 +1155,31 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 		p_GameObject.originalRef = s_Existing.originalRef
 	end
 
+	if p_PendingInfo then
+		self:EnterInPrefab(p_GameObject)
+	end
+
 	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
+end
+
+---Files an object under the placed prefab it belongs to, so that it moves and goes with the prefab. A changed part takes
+---the place of the prefab's own part and its reference, which a build leaves out.
+function GameObjectManager:EnterInPrefab(p_GameObject)
+	local s_Parent = self:GetGameObject(p_GameObject.parentData.guid)
+
+	if s_Parent == nil or (s_Parent.origin ~= GameObjectOriginType.Custom and s_Parent.origin ~= GameObjectOriginType.CustomChild) then
+		return
+	end
+
+	for l_Index, l_Child in ipairs(s_Parent.children) do
+		if l_Child.guid == p_GameObject.guid then
+			p_GameObject.originalRef = l_Child.originalRef
+			s_Parent.children[l_Index] = p_GameObject
+			return
+		end
+	end
+
+	table.insert(s_Parent.children, p_GameObject)
 end
 
 function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
@@ -1300,6 +1414,7 @@ function GameObjectManager:UntrackDescendants(p_GameObject)
 
 		self.m_GameObjects[l_Guid] = nil
 		self.m_InstanceClones[l_Guid] = nil
+		self.m_PendingReinstantiate[l_Guid] = nil
 		s_Removals[#s_Removals + 1] = {
 			type = CARType.DeletedGameObject,
 			gameObjectTransferData = { guid = l_Guid },
@@ -1336,6 +1451,7 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		s_GameObject:MarkAsDeleted()
 	else
 		s_GameObject:Destroy()
+		s_GameObject.isDeleted = true
 		self:UntrackDescendants(s_GameObject)
 		self.m_GameObjects[tostring(p_Guid)] = nil
 
@@ -1469,8 +1585,12 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	s_TransferData.variation = p_Variation
 
+	local s_Parts = self:GetChangedParts(s_GameObject)
+
 	self:DeleteGameObject(p_Guid, true)
-	self:InvokeBlueprintSpawn(p_Guid, "server", s_TransferData.blueprintCtrRef.partitionGuid, s_TransferData.blueprintCtrRef.instanceGuid, s_TransferData.parentData, s_TransferData.transform, p_Variation, false, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
+	self:SpawnInPlace("server", s_TransferData)
+	self:SpawnChangedParts("server", s_Parts)
+
 	return true
 end
 
@@ -1533,6 +1653,7 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 	end
 
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
+	local s_Parts = self:GetChangedParts(s_GameObject)
 
 	-- Respawning a prefab creates fresh child GameObjects with new guids; the delete untracks the
 	-- current incarnation's descendants (UntrackDescendants) and tells the WebUI to drop them, and
@@ -1540,6 +1661,8 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 	self:DeleteGameObject(p_Guid, true)
 
 	self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
+	self:SpawnChangedParts("server", s_Parts)
+
 	return true
 end
 
@@ -1689,14 +1812,18 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 			}
 		end
 
-		-- Set custom objects' entities enabled by default. This can't be done in CreateEntitiesFromBlueprint, for
-		-- some reason it doesn't work
+		-- Set custom objects' entities enabled by default, or disabled when the project disabled the object. This can't
+		-- be done in CreateEntitiesFromBlueprint, for some reason it doesn't work
 		if (s_PendingGameObject.origin == GameObjectOriginType.Custom or s_PendingGameObject.origin == GameObjectOriginType.CustomChild) and
 			(s_Entity:Is('GameEntity') or s_Entity:Is('EffectEntity')) and
 			s_Entity.typeInfo.name ~= "ServerVehicleEntity" then
 			-- Small delay before firing an event, otherwise it may crash
 			Timer:Simple(0.2, function()
-				s_GameEntity:Enable()
+				if s_PendingGameObject.isEnabled then
+					s_GameEntity:Enable()
+				else
+					s_GameEntity:Disable()
+				end
 			end)
 		end
 

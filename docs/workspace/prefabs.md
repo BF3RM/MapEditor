@@ -29,6 +29,12 @@ same file.
 - **Build.** `ext/Server/BuildLevel.lua` passes the records to `ext/Shared/ProjectLevel.lua`. At level load,
   ProjectLevel writes an object's records into a copy of its blueprint, and writes the blueprint layer into
   the stock containers when their partition loads.
+- **Parts of a placed prefab.** A part that the author hides, moves or changes becomes an object of its own under the
+  prefab (`GameObjectManager:GetChangedParts`). The build leaves out the prefab's own part, also for a part that the
+  author deleted (`BuildLevel.PlacementOf`). A copy of the prefab gets the same parts. There are three limits:
+  - Undo of the deletion of a hidden object brings it back visible.
+  - When a hidden prefab holds a hidden part, showing the prefab shows that part too.
+  - In a prefab that the level itself places, the changed parts do not move with the prefab.
 - **Editor prefabs.** `ext/Server/PrefabManager.lua` saves a selection as a named group of root objects with
   their records. [What changes in MapEditor](#what-changes-in-mapeditor) describes how these snapshots behave.
 

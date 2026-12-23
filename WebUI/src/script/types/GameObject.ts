@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { IGameEntity } from '@/script/interfaces/IGameEntity';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import { FBPartition } from '@/script/types/gameData/FBPartition';
-import { addToTree, describe, IEbxRecord, isStock, withId } from '@/script/modules/StructuralOverrides';
+import { addToTree, describe, IEbxRecord } from '@/script/modules/StructuralOverrides';
 import { SpatialGameEntity } from './SpatialGameEntity';
 import { Vec2 } from '@/script/types/primitives/Vec2';
 import { Vec3 } from '@/script/types/primitives/Vec3';
@@ -73,6 +73,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	/** Placed but deliberately not instantiated (GH #394): no engine entities behind it. */
 	public isPlaceholder = false;
 	public originalRef: CtrRef | undefined;
+	/** The parts of this placed prefab that the author deleted. */
+	public deletedParts: GameObjectTransferData[] = [];
 	/** This instance's own EbxEdits records, by id. */
 	public overrides: { [id: string]: IEbxRecord } = {};
 	/** The records that the ext holds. `overrides` is ahead of them until the ext has answered every step. */
@@ -221,6 +223,44 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		});
 	}
 
+	/** The transfer data that places this object again, with the parts of it that the author changed. */
+	public getSpawnData() {
+		const data = this.getGameObjectTransferData();
+
+		if (this.origin === GAMEOBJECT_ORIGIN.CUSTOM) {
+			const descendants = this.getDescendants();
+			const changedParts = descendants
+				.filter((part) => part.origin === GAMEOBJECT_ORIGIN.CUSTOM)
+				.map((part) => {
+					const partData = part.getGameObjectTransferData();
+					partData.isEnabled = part.enabled || !this.enabled;
+					return partData;
+				});
+			const deletedParts = [this, ...descendants].flatMap((part) => part.deletedParts);
+			data.parts = [...changedParts, ...deletedParts];
+		}
+
+		return data;
+	}
+
+	/** The game objects below this one, outer ones first. */
+	private getDescendants(): GameObject[] {
+		return this.children.flatMap((child) =>
+			child instanceof GameObject ? [child, ...child.getDescendants()] : []
+		);
+	}
+
+	/** Remembers that the author deleted this object from the placed prefab that it belongs to. */
+	public leavePrefab() {
+		const isPart = this.origin === GAMEOBJECT_ORIGIN.CUSTOM || this.origin === GAMEOBJECT_ORIGIN.CUSTOM_CHILD;
+
+		if (isPart && this.originalRef?.instanceGuid.isEmpty() === false && this.parent instanceof GameObject) {
+			this.parent.deletedParts.push(
+				new GameObjectTransferData({ ...this.getGameObjectTransferData(), isDeleted: true })
+			);
+		}
+	}
+
 	public getAllChildren(): GameObject[] {
 		const out = [] as GameObject[];
 		this.children.forEach((go) => {
@@ -270,11 +310,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			// nesting again instead of listing everything flat under Vanilla.
 			if (child.constructor !== GameObject) continue;
 
-			// NOTE: deliberately called with no argument, exactly as before -- so a descendant does
-			// not refresh its own transform from its matrix. That looks wrong (a child's world
-			// matrix did change) but changing it alters what gets saved, so it is left alone here
-			// and kept separate from the crash fix.
-			(child as GameObject).updateChildrenMatrices(undefined as any);
+			(child as GameObject).updateChildrenMatrices(updateTransform);
 		}
 	}
 
@@ -301,30 +337,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	public setTransform(linearTransform: LinearTransform) {
-		const oldTransform = this.transform.clone();
 		this.setWorldMatrix(linearTransform.toMatrix(), true);
-
-		if (this.originalRef !== undefined && this.parent && this.parent.partition) {
-			this.parent.partition.then((res) => {
-				// @ts-ignore
-				const instance = res.getInstance(this.originalRef.instanceGuid);
-				console.log(instance);
-				if (instance) {
-					const transform = new LinearTransform().setFromMatrix(this.matrix);
-					if (this.originalRef) {
-						const record = withId({
-							op: 'set',
-							path: ['blueprintTransform'],
-							type: 'LinearTransform',
-							value: transform,
-							stock: oldTransform
-						});
-						this.parent.setOverride(record.id, isStock(record) ? null : record);
-					}
-					instance.fields.blueprintTransform.value.set(transform);
-				}
-			});
-		}
 		editor.threeManager.setPendingRender();
 		editor.threeManager.nextFrame(() => signals.objectChanged.emit(this, 'transform', linearTransform));
 	}

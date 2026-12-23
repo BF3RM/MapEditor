@@ -222,12 +222,14 @@ end
 ---once, and guid is the object that it places. steps lead from that object's blueprint down to the object's own
 ---ReferenceObjectData ({} when that one is placed once). A change written there is a copy for this placement only.
 ---transform is the object's place there, or nil when it has steps and did not move. owner is the blueprint with the link
----connections to the object, or nil when it has steps. new are the records (EbxEdits) that add the copy of a group of a new
+---connections to the object, or nil when it has steps. A changed or deleted part of a prefab that the author placed has
+---only placedBy, the guid of that prefab, and steps. new are the records (EbxEdits) that add the copy of a group of a new
 ---map, and edits those of its members.
 ---@param p_Object GameObject
 ---@return table|nil placement { problem } when a build cannot change the object
 function BuildLevel.PlacementOf(p_Object)
 	local s_IsCustom = p_Object.origin == GameObjectOriginType.Custom
+	local s_IsDeletedPart = p_Object.origin == GameObjectOriginType.CustomChild and p_Object.isDeleted
 	local s_Reference = p_Object.originalRef or {}
 
 	if s_IsCustom and IsZero(s_Reference.instanceGuid) then
@@ -236,7 +238,7 @@ function BuildLevel.PlacementOf(p_Object)
 		end
 
 		return PlacementOfCopy(p_Object)
-	elseif not s_IsCustom and p_Object.origin ~= GameObjectOriginType.Vanilla then
+	elseif not s_IsCustom and p_Object.origin ~= GameObjectOriginType.Vanilla and not s_IsDeletedPart then
 		return nil
 	elseif IsZero(s_Reference.instanceGuid) then
 		return { problem = 'spawned by game logic, not placed by the level, so the build cannot exclude or edit it (a capture ' ..
@@ -268,9 +270,9 @@ function BuildLevel.PlacementOf(p_Object)
 		end
 
 		s_Owner = ParentOf(s_Owner)
+		local s_IsPlaced = s_Owner ~= nil and s_Owner.origin == GameObjectOriginType.Custom
 
-		if s_Owner == nil or s_Owner.origin ~= GameObjectOriginType.Vanilla or s_Owner.originalRef == nil or
-			IsZero(s_Owner.originalRef.instanceGuid) then
+		if s_Owner == nil or not s_IsPlaced and (s_Owner.originalRef == nil or IsZero(s_Owner.originalRef.instanceGuid)) then
 			return { problem = 'it is inside a blueprint placed more than once, and the editor does not know the placement' }
 		end
 
@@ -280,6 +282,10 @@ function BuildLevel.PlacementOf(p_Object)
 		end
 		for i = #s_Above, 1, -1 do
 			table.insert(s_Steps, 1, s_Above[i])
+		end
+
+		if s_IsPlaced then
+			return { placedBy = tostring(s_Owner.guid):upper(), steps = s_Steps }
 		end
 
 		s_Rod = FindRod(s_Owner.originalRef)
@@ -1031,6 +1037,8 @@ function BuildLevel.Prepare(p_Save)
 	local s_SubWorlds = {}
 	local s_Vanilla = {}
 	local s_VanillaByRod = {}
+	-- The edits that leave the original parts out of the placed prefabs, by the guid of the prefab.
+	local s_PartEdits = {}
 	local s_Edited = 0
 	local s_ByGuid = {}
 	local s_Layers = BlueprintLayers(p_Save.blueprintRecords or {})
@@ -1107,11 +1115,19 @@ function BuildLevel.Prepare(p_Save)
 			end
 			s_Change.materials = s_Change.materials or (s_EditsMaterials and #s_Placement.steps == 0)
 
-		elseif s_Origin == GameObjectOriginType.Custom then
+		elseif s_Origin == GameObjectOriginType.Custom or s_Placement and s_Placement.placedBy then
 			-- A level object whose blueprint the editor copied for its records is a custom object with the placement of the
 			-- level's object. The level must not place that one too.
 			if s_Placement then
-				table.insert(ChangeOf(s_Placement).edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'excluded' } }).path,
+				local s_Prefab = s_Placement.placedBy
+				local s_Edits
+				if s_Prefab then
+					s_Edits = s_PartEdits[s_Prefab] or {}
+					s_PartEdits[s_Prefab] = s_Edits
+				else
+					s_Edits = ChangeOf(s_Placement).edits
+				end
+				table.insert(s_Edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'excluded' } }).path,
 					type = 'Boolean', value = true, label = s_Label .. ': excluded' })
 			end
 
@@ -1132,15 +1148,15 @@ function BuildLevel.Prepare(p_Save)
 
 		elseif s_Origin == GameObjectOriginType.CustomChild then
 			-- Instantiated by its parent's ReferenceObjectData, as the editor's own load does.
+			local s_Parent = tostring(type(l_Saved.parentData) == 'table' and l_Saved.parentData.guid or ''):upper()
 			local s_Edits = {}
 			if next(type(l_Saved.overrides) == 'table' and l_Saved.overrides or {}) then table.insert(s_Edits, 'overrides') end
-			if l_Saved.isDeleted then table.insert(s_Edits, 'deleted') end
-			if s_Disabled then table.insert(s_Edits, 'disabled') end
+			-- The parts of a disabled prefab are disabled with it.
+			if s_Disabled and (s_ByGuid[s_Parent] or {}).isEnabled ~= false then table.insert(s_Edits, 'disabled') end
 			if #s_Edits > 0 then
 				table.insert(s_Problems, s_Label .. ': a child of a custom object is ' .. table.concat(s_Edits, ', ') ..
 					'; only its parent is placed')
 			end
-			local s_Parent = tostring(type(l_Saved.parentData) == 'table' and l_Saved.parentData.guid or ''):upper()
 			if s_ByGuid[s_Parent] == nil then
 				table.insert(s_Problems, s_Label .. ': a child of a custom object whose parent ' .. s_Parent ..
 					' is not in the project')
@@ -1150,6 +1166,17 @@ function BuildLevel.Prepare(p_Save)
 			table.insert(s_Problems, s_Label .. ': NoHavok objects depend on the NoHavok mod and are not supported')
 		else
 			table.insert(s_Problems, s_Label .. ': unknown origin ' .. tostring(s_Origin))
+		end
+	end
+
+	for _, l_List in ipairs({ s_Rods, s_Vanilla }) do
+		for _, l_Prefab in ipairs(l_List) do
+			local s_Guid = l_Prefab.id or l_Prefab.guid
+			for _, l_Edit in ipairs(s_PartEdits[s_Guid] or {}) do
+				l_Prefab.guid = s_Guid
+				l_Prefab.edits = l_Prefab.edits or {}
+				table.insert(l_Prefab.edits, l_Edit)
+			end
 		end
 	end
 

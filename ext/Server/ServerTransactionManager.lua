@@ -172,7 +172,9 @@ function ServerTransactionManager:SyncClient(p_Player, p_TransactionId)
 		return
 	end
 
+	-- In the order of the first change, so that a prefab comes before its changed parts.
 	local s_UpdatedGameObjectTransferDatas = {}
+	local s_UpdatedGuids = {}
 
 	local s_LastTransaction = #self.m_Transactions
 
@@ -184,10 +186,12 @@ function ServerTransactionManager:SyncClient(p_Player, p_TransactionId)
 		elseif s_Guid ~= nil then
 			local s_GameObject = GameObjectManager:GetGameObject(s_Guid)
 
-			if s_GameObject == nil then
-				s_UpdatedGameObjectTransferDatas[s_Guid] = nil
-			else
-				s_UpdatedGameObjectTransferDatas[s_Guid] = s_GameObject:GetGameObjectTransferData()
+			if s_GameObject ~= nil and not s_UpdatedGuids[s_Guid] then
+				local s_TransferData = s_GameObject:GetGameObjectTransferData()
+				s_TransferData.parts = GameObjectManager:GetChangedParts(s_GameObject)
+
+				s_UpdatedGuids[s_Guid] = true
+				table.insert(s_UpdatedGameObjectTransferDatas, s_TransferData)
 			end
 		else
 			m_Logger:Write("Transaction not found " .. tostring(l_TransactionId))

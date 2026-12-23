@@ -192,11 +192,7 @@ export class EditorCore {
 
 	public CopySingleSelectedObjectTo(copyToLinearTransform: LinearTransform): SpawnGameObjectCommand {
 		const childGameObject = editor.selectionGroup.selectedGameObjects[0];
-		const gameObjectTransferData = childGameObject.getGameObjectTransferData();
-		gameObjectTransferData.guid = Guid.create();
-		if (copyToLinearTransform) {
-			gameObjectTransferData.transform = copyToLinearTransform;
-		}
+		const gameObjectTransferData = childGameObject.getSpawnData().copy(copyToLinearTransform);
 		const bp = editor.blueprintManager.getBlueprintByGuid(gameObjectTransferData.blueprintCtrRef.instanceGuid);
 		// Make sure the variation is valid, otherwise set default one.
 		if (bp) {
@@ -208,7 +204,7 @@ export class EditorCore {
 		return spawnGameObjectCommand;
 	}
 
-	public CopySelectedObjects(copyToLinearTransform: LinearTransform | null = null): SpawnGameObjectCommand[] {
+	public CopySelectedObjects(copyToLinearTransform?: LinearTransform): SpawnGameObjectCommand[] {
 		const commands: SpawnGameObjectCommand[] = [];
 		// A copy is a use of the prefab only when all members of the use are copied.
 		const partialUses = new Set<string>();
@@ -219,13 +215,9 @@ export class EditorCore {
 		});
 
 		editor.selectionGroup.selectedGameObjects.forEach((childGameObject: GameObject) => {
-			const gameObjectTransferData = childGameObject.getGameObjectTransferData();
-			gameObjectTransferData.guid = Guid.create();
+			const gameObjectTransferData = childGameObject.getSpawnData().copy(copyToLinearTransform);
 			if (childGameObject.prefab && !partialUses.has(childGameObject.prefab.instanceId)) {
 				gameObjectTransferData.prefab = childGameObject.prefab;
-			}
-			if (copyToLinearTransform) {
-				gameObjectTransferData.transform = copyToLinearTransform;
 			}
 			const bp = editor.blueprintManager.getBlueprintByGuid(gameObjectTransferData.blueprintCtrRef.instanceGuid);
 			// Make sure the variation is valid, otherwise set default one.

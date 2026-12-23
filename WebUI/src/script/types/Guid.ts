@@ -41,6 +41,21 @@ export class Guid {
 		return new Guid(guid);
 	}
 
+	/**
+	 * The guid that this part of the object from has in the copy to. The ext makes the guid of a part from the guid of
+	 * its object with an exclusive or (OffsetGuid).
+	 */
+	public inCopy(from: Guid, to: Guid): Guid {
+		const digits = [...this.value].map((digit, index) => {
+			if (digit === '-') return digit;
+
+			const offset = parseInt(digit, 16) ^ parseInt(from.value[index], 16);
+			return (offset ^ parseInt(to.value[index], 16)).toString(16);
+		});
+
+		return new Guid(digits.join(''));
+	}
+
 	/** Compares one Guid instance with another */
 	public equals(other: Guid): boolean {
 		return Guid.isGuid(other) && this.value.toUpperCase() === other.toString().toUpperCase();

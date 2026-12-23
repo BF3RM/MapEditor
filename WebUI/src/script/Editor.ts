@@ -211,10 +211,7 @@ export default class Editor {
 		// Every paste spawns NEW objects. Re-executing the copied commands themselves sent the first paste's guids
 		// again on every later paste: the second Ctrl+V made no object (vu-devenv mapeditor_check "copy + paste twice").
 		const commands = (this.copy || []).map(
-			(command: SpawnGameObjectCommand) =>
-				new SpawnGameObjectCommand(
-					new GameObjectTransferData({ ...command.gameObjectTransferData, guid: Guid.create() })
-				)
+			(command: SpawnGameObjectCommand) => new SpawnGameObjectCommand(command.gameObjectTransferData.copy())
 		);
 		this.editorCore.PasteObjects(commands);
 	}
@@ -307,7 +304,7 @@ export default class Editor {
 		const commands: Command[] = [];
 		this.selectionGroup.selectedGameObjects.forEach((selectedGameObject) => {
 			if (selectedGameObject) {
-				commands.push(new DeleteGameObjectCommand(selectedGameObject.getGameObjectTransferData()));
+				commands.push(new DeleteGameObjectCommand(selectedGameObject.getSpawnData()));
 			}
 		});
 
@@ -382,6 +379,7 @@ export default class Editor {
 		);
 		if (gameObject !== undefined) {
 			gameObject.setName(gameObjectTransferData.name);
+			gameObject.origin = gameObjectTransferData.origin;
 		}
 	}
 
@@ -394,6 +392,7 @@ export default class Editor {
 
 		if (gameObject !== undefined) {
 			gameObject.setTransform(gameObjectTransferData.transform);
+			gameObject.origin = gameObjectTransferData.origin;
 
 			if (gameObject.parent) {
 				gameObject.parent.updateMatrixWorld();
@@ -433,6 +432,10 @@ export default class Editor {
 
 		if (gameObject.selected) {
 			this.selectionGroup.deselect(gameObject);
+		}
+
+		if (gameObjectTransferData.isDeleted) {
+			gameObject.leavePrefab();
 		}
 
 		// Delete GameObject descendants and their SpatialGameEntities
@@ -505,6 +508,11 @@ export default class Editor {
 		if (transferData.overrides) {
 			gameObject.setOverrides(transferData.overrides);
 		}
+		if (gameObject.origin !== transferData.origin) {
+			gameObject.origin = transferData.origin;
+			// A load puts a changed part of a prefab in place of the prefab's own part.
+			gameObject.setTransform(transferData.transform);
+		}
 		// A respawn carries the prefab tag the ext re-adopted (or none, after a prefab is deleted).
 		gameObject.prefab = transferData.prefab;
 
@@ -573,6 +581,7 @@ export default class Editor {
 					const parent = this.gameObjects.getValue(parentGuid);
 					if (parent !== undefined) {
 						parent.attach(gameObject);
+						parent.deletedParts = parent.deletedParts.filter((part) => !part.guid.equals(gameObjectGuid));
 					}
 				}
 
@@ -615,6 +624,7 @@ export default class Editor {
 
 		const removeFromHierarchy = commandActionResult.gameObjectTransferData.isDeleted;
 		gameObject.Enable(); // removeFromHierarchy);
+		gameObject.origin = commandActionResult.gameObjectTransferData.origin;
 	}
 
 	public onDisabledBlueprint(commandActionResult: CommandActionResult) {
@@ -627,6 +637,7 @@ export default class Editor {
 
 		const isDeletedVanillaObject = commandActionResult.gameObjectTransferData.isDeleted;
 		gameObject.Disable(); // isDeletedVanillaObject:);
+		gameObject.origin = commandActionResult.gameObjectTransferData.origin;
 	}
 
 	public onObjectChanged(object: GameObject) {

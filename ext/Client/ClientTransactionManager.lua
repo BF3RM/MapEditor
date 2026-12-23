@@ -148,11 +148,12 @@ end
 
 --- Recreates the commands that lead to the current state of the server, so the client's GameObjects and UI get updated properly
 --- Not a pretty solution, but the only way to avoid having a complicated command storing and updating logic on the server (which would probably still be better)
----@param p_UpdatedGameObjectTransferDatas table
+---@param p_UpdatedGameObjectTransferDatas table[]
 function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTransferDatas)
 	local s_Commands = {}
 
-	for l_Guid, l_GameObjectTransferData in pairs(p_UpdatedGameObjectTransferDatas) do
+	for _, l_GameObjectTransferData in ipairs(p_UpdatedGameObjectTransferDatas) do
+		local l_Guid = l_GameObjectTransferData.guid
 		local s_Command
 		local s_GameObject = GameObjectManager.m_GameObjects[l_Guid]
 
@@ -258,11 +259,11 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 
 					elseif l_Change == "parentData" then
 						-- TODO: add this when changing parent data is implemented
-					elseif l_Change == "realm" or l_Change == "origin" or l_Change == "gameEntities" or l_Change == "localTransform" or l_Change == "timeStamp" then
+					elseif l_Change == "realm" or l_Change == "origin" or l_Change == "gameEntities" or l_Change == "localTransform" or l_Change == "timeStamp" or l_Change == "parts" then
 						-- Engine-managed / internal fields, not user-editable: realm & origin are set by the
 						-- server, gameEntities/localTransform are derived from the spawn+transform we already
-						-- replay, and timeStamp is bookkeeping. None map to a client command, so intentionally
-						-- do nothing instead of logging them as unhandled (they fire on every normal update).
+						-- replay, timeStamp is bookkeeping, and a changed part has its own entry. None map to a client command, so
+						-- intentionally do nothing instead of logging them as unhandled (they fire on every normal update).
 					else
 						m_Logger:Error("Found an unhandled change: " .. l_Change)
 					end
