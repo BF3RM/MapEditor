@@ -494,7 +494,15 @@ function GameObjectManager:GetGameObject(p_GameObjectGuid)
 	return self.m_GameObjects[tostring(p_GameObjectGuid)]
 end
 
-local function HasNoEntity(p_Blueprint)
+---@param p_Blueprint DataContainer
+---@param p_IsMade boolean
+---@return boolean
+local function HasNoEntity(p_Blueprint, p_IsMade)
+	-- A new asset has no objects, and one that holds only lights has no entity on the server.
+	if p_Blueprint:Is('PrefabBlueprint') then
+		return p_IsMade
+	end
+
 	return SharedUtils:IsServerModule() and
 		(p_Blueprint:Is('VisualEnvironmentBlueprint') or p_Blueprint:Is('EffectBlueprint'))
 end
@@ -598,7 +606,9 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 	s_Params.variationNameHash = p_Variation
 	s_Params.networked = s_ObjectBlueprint.needNetworkId
 
-	if self:CreateSpawnEntities(s_Blueprint, s_Params, s_Record) == nil and not HasNoEntity(s_Blueprint) then
+	local s_EntityBus, s_IsMade = self:CreateSpawnEntities(s_Blueprint, s_Params, s_Record)
+
+	if s_EntityBus == nil and not HasNoEntity(s_Blueprint, s_IsMade) then
 		m_Logger:Error("Spawning failed")
 		return false
 	end
@@ -699,7 +709,7 @@ end
 ---Runs CreateEntitiesFromBlueprint for one editor spawn. While it runs, the creation hook takes p_Record for
 ---p_Blueprint from m_CurrentSpawn. A spawn started inside the call has its own record, and this one is current
 ---again after it. A record the hook did not take waits in m_PendingCustomBlueprintGuids.
----@return EntityBus|nil
+---@return EntityBus|nil, boolean isMade the engine made the blueprint, with or without entities
 function GameObjectManager:CreateSpawnEntities(p_Blueprint, p_Params, p_Record)
 	local s_Spawn = { blueprintGuid = tostring(p_Blueprint.instanceGuid), record = p_Record }
 	local s_PreviousSpawn = self.m_CurrentSpawn
@@ -712,14 +722,14 @@ function GameObjectManager:CreateSpawnEntities(p_Blueprint, p_Params, p_Record)
 
 	if not s_Ok then
 		m_Logger:Error("CreateEntitiesFromBlueprint threw: " .. tostring(s_EntityBus))
-		return nil
+		return nil, false
 	end
 
 	if s_EntityBus ~= nil and not s_Spawn.taken then
 		self.m_PendingCustomBlueprintGuids[s_Spawn.blueprintGuid] = p_Record
 	end
 
-	return s_EntityBus
+	return s_EntityBus, s_Spawn.taken == true
 end
 
 ---@param p_HookCtx HookContext
@@ -1804,11 +1814,11 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 	-- While suspended, a networked object that re-enters SetOverrides is refreshed by Disable/Enable (VehiclePreview:Show).
 	VehiclePreview:Suspend()
 
-	local s_EntityBus = self:CreateSpawnEntities(p_CloneDC, s_Params, s_Record)
+	local s_EntityBus, s_IsMade = self:CreateSpawnEntities(p_CloneDC, s_Params, s_Record)
 	VehiclePreview:Resume()
 
 	if s_EntityBus == nil then
-		if HasNoEntity(p_CloneDC) then
+		if HasNoEntity(p_CloneDC, s_IsMade) then
 			return true
 		end
 
