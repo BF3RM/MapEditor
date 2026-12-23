@@ -64,6 +64,7 @@ import Search from '@/script/components/widgets/Search.vue';
 import ExpandableTreeSlot from '@/script/components/EditorComponents/ExpandableTreeSlot.vue';
 import { WEBGL_AVAILABLE } from '@/script/modules/THREEManager';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
+import { TreeOrder } from '@/script/modules/TreeOrder';
 
 @Component({
 	components: { InfiniteTreeComponent, ListComponent, Highlighter, Search, ExpandableTreeSlot, EditorComponent }
@@ -108,6 +109,7 @@ export default class HierarchyComponent extends EditorComponent {
 	// Which root each queued entry goes under if it has no parent.
 	queuedRoots = new Map<string, string>();
 	existingParents = new Map<string, INode[]>();
+	private treeOrder = new TreeOrder();
 
 	@Ref('infiniteTreeComponent')
 	infiniteTreeComponent: any;
@@ -220,13 +222,27 @@ export default class HierarchyComponent extends EditorComponent {
 				if (parentNode === null) {
 					console.error('Missing parent node');
 				} else {
-					this.tree.addChildNodes(this.existingParents.get(parentNodeId) as INode[], undefined, parentNode);
+					// An object that comes back (undo, redo) goes where it was, a new one last.
+					const entries = new Map((this.existingParents.get(parentNodeId) as INode[]).map((e) => [e.id, e]));
+					entries.forEach((entry) => this.sortChildren(entry));
+					const siblings = parentNode.children.map((child: Node) => child.id);
+					for (const { index, ids } of this.treeOrder.place([...entries.keys()], siblings)) {
+						this.tree.addChildNodes(
+							ids.map((id) => entries.get(id) as INode),
+							index,
+							parentNode
+						);
+					}
 				}
 				this.existingParents.delete(parentNodeId);
 			}
 			this.queue.clear();
 			this.queuedRoots.clear();
 		}
+	}
+
+	private sortChildren(entry: INode) {
+		this.treeOrder.sort(entry.children as INode[]).forEach((child) => this.sortChildren(child));
 	}
 
 	onSelectedGameObject(guid: Guid, isMultipleSelection?: boolean, scrollTo?: boolean) {
