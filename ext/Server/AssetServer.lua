@@ -1,29 +1,67 @@
+local ShaderEditServer = require "ShaderEditServer"
+local AuthoringProject = require "AuthoringProject"
+local EbxEdits = require "__shared/EbxEdits"
 local started = false
+
+-- The Rime inspections that wait for a result, by job. The asset compiler runs them one after the other.
+local inspections = {}
+-- The level build in progress, for Test Build: { job, player, data, header, transactions, changes }
+local levelBuild
+local viewers = {}
+local owner
+local preview
+-- The base preview: { data, toc, sb }. data is its JSON text, toc and sb are the preview bundle files.
+local snapshot
+local shaders
+-- Delivery counters: each new base or shader update increases one, and a viewer receives what it has not seen. They
+-- start again with each level and are not project revisions.
+local baseDelivery = 0
+local overlayDelivery = 0
+
+local function notify(player, kind, value)
+	NetEvents:SendToLocal('MapEditor:AssetReply', player, {kind = kind, data = value})
+end
+
+local function message(text)
+	return json.encode({message = text})
+end
 
 local function startCompiler()
 	if not started and AssetCompiler ~= nil then
 		started = AssetCompiler:Start()
+		if started then AuthoringProject:CompilerStarted() end
 	end
 end
 
+-- A layout edit only refreshes what joining clients receive. Current viewers keep their copy.
+AuthoringProject:Listen(function(base, overlay, layout)
+	if base and layout then
+		if snapshot then snapshot.data = base.data end
+	elseif base then
+		snapshot = base
+		shaders = nil
+		baseDelivery = baseDelivery + 1
+	end
+	if overlay then
+		shaders = overlay
+		if not layout then overlayDelivery = overlayDelivery + 1 end
+	end
+end, function()
+	snapshot, shaders, preview = nil, nil, nil
+	for _, viewer in pairs(viewers) do
+		viewer.base, viewer.overlay = 0, nil
+		notify(viewer.player, 'reset', '')
+		notify(viewer.player, 'status', 'Send an asset from Blender')
+	end
+end)
+
 startCompiler()
 if AssetCompiler == nil then
-	print("AssetCompiler is missing from this server build. Asset compilation is disabled.")
+	print("AssetCompiler is not available. Asset compilation is disabled.")
 end
 
-local pending
-local inspection
-local viewers = {}
-local owner
-local preview
-local snapshot
-local revision = 0
-local shaders
-local shaderRevision = 0
-local chunkSize = 8000
-
-local function notify(player, kind, value)
-	NetEvents:SendToLocal('MapEditor:AssetReply', player, {kind = kind, data = value})
+local function answerBlender(player, id, status, body)
+	NetEvents:SendToLocal('MapEditor:BlenderReply', player, {id = id, status = status, data = body})
 end
 
 -- The save reply carries the HTTP status so the WebUI settles native and HTTP saves the same way.
@@ -31,40 +69,38 @@ local function reportSave(player, status, result)
 	notify(player, 'saved', status .. ':' .. result)
 end
 
--- Inspection replies go to their requester alone as "id:status:first:total:piece". first and total count bytes. A
--- piece ends on a whole UTF-8 character, so it reaches the WebUI as valid text. Returns where the next piece starts.
-local function sendInspection(player, id, status, first, data)
-	local after = first + chunkSize
-	-- Bytes 0x80-0xBF continue a UTF-8 character, which is at most 4 bytes long.
-	for _ = 1, 3 do
-		local byte = data:byte(after)
-		if not byte or byte < 0x80 or byte >= 0xC0 then break end
-		after = after - 1
-	end
-	notify(player, 'inspection', id .. ':' .. status .. ':' .. first .. ':' .. #data .. ':' .. data:sub(first, after - 1))
-	return after
+-- An inspection reply goes to its requester alone. report is Rime's JSON text.
+local function sendInspection(player, id, status, report)
+	NetEvents:SendToLocal('MapEditor:AssetInspection', player, {id = id, status = status, report = report})
 end
 
-local function answerInspection(player, id, status, message)
-	sendInspection(player, id, status, 1, json.encode({message = message}))
+local function answerInspection(player, id, status, text)
+	sendInspection(player, id, status, message(text))
 end
 
--- A request still running or still being sent is answered, so the editor does not wait for it.
-local function settleInspections(message)
-	if inspection and viewers[inspection.viewer.player.name] == inspection.viewer then
-		answerInspection(inspection.viewer.player, inspection.id, 503, message)
-	end
-	inspection = nil
-	for _, viewer in pairs(viewers) do
-		if viewer.inspection then
-			answerInspection(viewer.player, viewer.inspection.id, 503, message)
-			viewer.inspection = nil
+-- Starts a Rime inspection. Returns false and the reason when it cannot start.
+local function startInspection(data, state)
+	local _, generation = AssetCompiler:Target()
+	local job, reason = AssetCompiler:Submit('inspect', generation, data)
+	if not job then return false, reason end
+	inspections[job] = state
+	return true
+end
+
+-- Requests still running are answered, so the editor does not wait for them.
+local function settleInspections(text)
+	local settled = inspections
+	inspections = {}
+	for _, state in pairs(settled) do
+		if state.callback then
+			state.callback(503, message(text))
+		elseif viewers[state.viewer.player.name] == state.viewer then
+			answerInspection(state.viewer.player, state.id, 503, text)
 		end
 	end
 end
 
 local function leave(player)
-	if pending == viewers[player.name] then pending = nil end
 	viewers[player.name] = nil
 	if owner == player.name then
 		owner = next(viewers)
@@ -74,70 +110,263 @@ local function leave(player)
 	end
 end
 
-local function showPreview()
-	if owner then
-		notify(viewers[owner].player, 'show', '')
+-- retry: the failure is transient, so building again without changes can succeed.
+local function projectResult(player, status, text, path, retry)
+	NetEvents:SendToLocal('MapEditorClient:ProjectBuild', player, {status = status, message = text, path = path, retry = retry})
+end
+
+local function buildProject(player, name)
+	if type(name) ~= 'string' or not name:find('%S') then
+		return 'Enter a project name.'
+	end
+	if not ServerTransactionManager:IsPlayerReady(player) then
+		return 'Wait for the level to finish loading.', true
+	end
+	if BuildTest:IsActive() then
+		return BuildTest.RUNNING_ERROR, true
+	end
+	if levelBuild then
+		return 'A build is already in progress.', true
+	end
+
+	startCompiler()
+	if not started then
+		return 'The server needs Rime before it can build a mod.'
+	end
+	local saved, reason = ProjectManager:SaveProjectCoroutine({projectName = name})
+	if not saved then
+		return reason or 'Could not save the project.'
+	end
+
+	local save = ProjectManager:ExportProject(ProjectManager.m_CurrentProjectHeader.id)
+	local build, problems = require('BuildLevel').Prepare(save)
+	if not build then
+		return 'Project saved. Cannot build this version.\n' .. table.concat(problems, '\n')
+	end
+	local _, generation = AssetCompiler:Target()
+	local job, refusal = AssetCompiler:Submit('build_level', generation, json.encode(build))
+	if not job then
+		return 'Project saved. ' .. refusal, true
+	end
+	local header = ProjectManager.m_CurrentProjectHeader
+	levelBuild = {
+		job = job,
+		player = player.name,
+		data = json.encode(build.data),
+		where = build.where,
+		header = {id = header.id, timeStamp = header.timeStamp, mapName = header.mapName, gameModeName = header.gameModeName},
+		transactions = #ServerTransactionManager.m_Transactions,
+		changes = BuildTest.m_Changes
+	}
+	projectResult(player, 'building', 'Project saved. Building the playable mod on the server.')
+end
+
+NetEvents:Subscribe('ProjectManager:Build', function(player, name)
+	local ok, reason, retry = pcall(buildProject, player, name)
+	if not ok then
+		print('Project build failed: ' .. tostring(reason))
+		reason = 'Could not prepare the project. See the server log.'
+	end
+	if reason then projectResult(player, 'error', reason:sub(1, 4000), nil, retry) end
+end)
+
+-- Rime's report gives the world identifiers that Test Build needs as well as the mod.
+local function finishLevelBuild(result)
+	local build = levelBuild
+	levelBuild = nil
+	local player = PlayerManager:GetPlayerByName(build.player)
+	if result.status ~= 200 then
+		if player then
+			projectResult(player, 'error', 'Project saved. ' .. (result.message or 'The build failed.'), nil, result.status == 503)
+		end
 		return
 	end
 
-	local players = PlayerManager:GetPlayers()
-	if #players == 1 then
-		notify(players[1], 'show', '')
+	local report = result.report and AssetCompiler:JsonFields(result.report, {'warnings', 'world'}) or {}
+	local data = build.data
+	if report.world and report.world ~= 'null' then
+		data = AssetCompiler:JsonWith(data, {world = report.world})
+	end
+	BuildTest:SetBuild(data, build.header, build.transactions, build.changes)
+	for _, warning in ipairs(report.warnings and json.decode(report.warnings) or {}) do
+		print('Warning of the build: ' .. warning)
+	end
+	if player then
+		projectResult(player, 'success', build.where .. '\nTest Build plays it on this level.\nTo install it: 1. Copy the folder into ' ..
+			'Admin/Mods of your server. 2. Add its name, ' .. result.path:lastSegment() .. ', as a line to Admin/ModList.txt. 3. Restart ' ..
+			'the server.\nThe next build of this project replaces the folder.', result.path)
+	end
+end
+
+local function finishInspection(finished, result)
+	local status, report = result.status, result.report or message(result.message or 'The inspection failed.')
+	if finished.callback then
+		finished.callback(status, report)
+		return
+	end
+	-- A shader edit applies even when its sender has left, since the owner sent it.
+	if finished.kind == 'shader-edit' and status >= 200 and status < 300 then
+		if finished.session ~= AuthoringProject:Session() then
+			status, report = 409, message('The VeniceEditor project changed. Edit the shader again.')
+		elseif BuildTest:IsActive() then
+			status, report = 409, message('A Test Build started. Edit the shader again after Return to Editing.')
+		else
+			local accepted, result = ShaderEditServer:Accept(report, finished.apply, finished.original)
+			if accepted then
+				report = result
+			else
+				status, report = 502, message(result)
+			end
+		end
+	end
+	local viewer = finished.viewer
+	if viewers[viewer.player.name] == viewer then
+		sendInspection(viewer.player, finished.id, status, report)
 	end
 end
 
 local function pollCompiler()
-	local data, status, result, update, layout, show = AssetCompiler:Poll()
-	if status ~= 0 then
-		if pending then
-			reportSave(pending.player, status, result)
-			-- A conflict means the viewer holds a stale base, so it receives the base and shader update again.
-			if status == 409 then pending.revision = 0 end
-		end
-		pending = nil
+	AuthoringProject:Update()
+	local result = levelBuild and AssetCompiler:PollJob(levelBuild.job)
+	if result then finishLevelBuild(result) end
+	-- A callback can start an inspection, so the finished ones leave the list first.
+	local finished = {}
+	for job, state in pairs(inspections) do
+		result = AssetCompiler:PollJob(job)
+		if result then finished[job] = {state = state, result = result} end
 	end
-	-- A layout edit, in game or over HTTP, only refreshes what joining clients receive. Current viewers
-	-- keep their copy, and a transfer of the replaced data restarts with the refreshed data.
-	if layout then
-		for _, viewer in pairs(viewers) do
-			local sending = viewer.data
-			if sending and data ~= '' and sending == snapshot then
-				viewer.data, viewer.revision = nil, 0
-			elseif sending and update ~= '' and sending == shaders then
-				viewer.data, viewer.shaderRevision = nil, nil
-			end
-		end
+	for job in pairs(finished) do inspections[job] = nil end
+	for _, entry in pairs(finished) do finishInspection(entry.state, entry.result) end
+end
+
+local changes = {['POST /asset'] = 'asset', ['POST /edit'] = 'edit', ['POST /build'] = 'build'}
+
+-- When a weapon acts after an input, in seconds from the start of its motion (WeaponFiring in the engine).
+local function weaponTimings(row)
+	local data = row.dataType == 'SoldierWeaponData' and EbxEdits.Find({partition = row.dataPartition or row.partition, instance = row.data})
+	local firing = data and SoldierWeaponData(data).weaponFiring
+	local primary = firing and WeaponFiringData(firing).primaryFire
+	if not primary then return {} end
+	primary = FiringFunctionData(primary)
+	local logic = primary.fireLogic
+	local mode, reload = logic.fireLogicType, logic.reloadType
+
+	local timings = {{action = 'equip', name = 'Ready', seconds = WeaponFiringData(firing).deployTime}}
+	if mode == FireLogicType.fltHoldAndRelease then
+		-- The game starts the release motion at the release, and the round leaves after the spawn delay.
+		timings[2] = {action = 'throwStart', name = 'Earliest release', seconds = logic.preFireDelay + logic.holdAndRelease.delay}
+		timings[3] = {action = 'throwRelease', name = 'Shot', seconds = primary.shot.spawnDelay}
+	else
+		-- For other players the round leaves when "Fire" starts.
+		local spawn = mode ~= FireLogicType.fltAutomaticFire and primary.shot.spawnDelay or 0
+		timings[2] = {action = 'fire', view = 'firstPerson', name = 'Shot', seconds = logic.preFireDelay + spawn}
+		timings[3] = {action = 'fire', view = 'thirdPerson', name = 'Shot', seconds = 0}
 	end
-	if data ~= '' then
-		snapshot = data
-		if not layout then
-			shaders = nil
-			revision = revision + 1
-			if show then showPreview() end
-		end
+	local function addReload(action, seconds)
+		timings[#timings + 1] = {action = action, name = 'Ammunition', seconds = seconds * logic.reloadThreshold}
+		timings[#timings + 1] = {action = action, name = 'Reload ends', seconds = seconds}
 	end
-	if update ~= '' then
-		shaders = update
-		if not layout then shaderRevision = shaderRevision + 1 end
+	addReload('reload', logic.reloadTime)
+	if reload ~= ReloadType.rtMagazine and logic.reloadTimeBulletsLeft >= 0 then
+		addReload('reloadRoundsLeft', logic.reloadTimeBulletsLeft)
+	end
+	return timings
+end
+
+-- The weapons of the level for the Blender add-on. reference names the game's own weapon that a project weapon is made
+-- from, because Rime reads the models and motions from the game files. The timings are those of the edited weapon.
+local function listWeapons()
+	local rows = WithLuaCollectorPaused(function() return GameplayCatalog:List('weapon').rows end)
+	local weapons = {}
+	for index, row in ipairs(rows) do
+		weapons[index] = {
+			instance = row.instance,
+			name = row.name,
+			path = row.path,
+			reference = row.source ~= nil and row.source.path or row.path,
+			timings = weaponTimings(row)
+		}
+	end
+	return json.encode({weapons = weapons})
+end
+
+-- A Blender request that a client forwards from its listener: { id, method, path, body }. An import, edit or build
+-- needs the asset ownership that in-game edits need, and a sender without an owner takes ownership. Reads and
+-- inspections, which change nothing, need none. A successful import opens the preview for its sender alone.
+local function handleBlender(player, request)
+	local function answer(status, body) answerBlender(player, request.id, status, body) end
+	if type(request.method) ~= 'string' or type(request.path) ~= 'string' or type(request.body) ~= 'string' then
+		answer(400, message('The request from Blender is incomplete.'))
+		return
+	end
+	local route = request.method .. ' ' .. request.path
+	local change = changes[route]
+	local name = player.name
+	if not ServerTransactionManager:IsPlayerReady(player) then
+		answer(409, message('Wait for the level to finish loading, then send again.'))
+		return
+	elseif change and owner and owner ~= name then
+		answer(409, message(owner .. ' owns the asset preview in VeniceEditor. Send again after they close it.'))
+		return
+	end
+	startCompiler()
+	if not started then
+		answer(503, message('The server has no asset compiler. Check the server log.'))
+		return
 	end
 
-	local inspected, report = AssetCompiler:PollInspection()
-	if inspected ~= 0 and inspection then
-		local viewer = inspection.viewer
-		if viewers[viewer.player.name] == viewer then
-			viewer.inspection = {id = inspection.id, status = inspected, data = report, offset = 1}
-		end
-		inspection = nil
+	local metadata, missing
+	if route == 'GET /metadata' then metadata, missing = AuthoringProject:Metadata() end
+	if route == 'GET /revision' then
+		answer(200, string.format('%d', AuthoringProject:Revision()))
+	elseif route == 'GET /session' then
+		answer(200, json.encode({session = AuthoringProject:Session(), revision = AuthoringProject:Revision()}))
+	elseif metadata then
+		answer(200, metadata)
+	elseif missing then
+		answer(500, message(missing))
+	elseif route == 'GET /weapons' then
+		answer(200, listWeapons())
+	elseif route == 'POST /inspect' then
+		local ok, reason = startInspection(request.body, {callback = answer})
+		if not ok then answer(503, message(reason)) end
+	elseif route == 'POST /weapon' then
+		WeaponReceive:Receive(player, request.body, function(status, body)
+			local current = PlayerManager:GetPlayerByName(name)
+			if current then answerBlender(current, request.id, status, body) end
+		end)
+	elseif change then
+		local claimed = not owner
+		if claimed then owner = name end
+		AuthoringProject:Request(change, request.body, function(status, body)
+			local success = status >= 200 and status < 300
+			if claimed and not success and owner == name and not viewers[name] then owner = nil end
+			local current = PlayerManager:GetPlayerByName(name)
+			if not current then return end
+			answerBlender(current, request.id, status, body)
+			if change == 'asset' and success then notify(current, 'show', '') end
+		end)
+	else
+		answer(404, message('Send an asset from Blender.'))
 	end
 end
 
-NetEvents:Subscribe('MapEditor:AssetRequest', function(player, message)
-	local action, data = message:match('^(%a+):(.*)$')
+-- The client forwards the next request only after an answer to this one.
+NetEvents:Subscribe('MapEditor:BlenderRequest', function(player, request)
+	local ok, failure = pcall(handleBlender, player, request)
+	if not ok then
+		print('Blender request failed: ' .. tostring(failure))
+		answerBlender(player, request.id, 500, message('The request failed. Check the server log.'))
+	end
+end)
+
+-- id: the WebUI's request id, for an inspection.
+NetEvents:Subscribe('MapEditor:AssetRequest', function(player, action, data, id)
 	local name = player.name
 	if action == 'open' then
 		startCompiler()
 		owner = owner or name
-		viewers[name] = {player = player, revision = 0}
+		viewers[name] = {player = player, base = 0}
 		notify(player, 'owner', owner == name and 'yes' or 'no')
 		if not started then
 			notify(player, 'status', 'Asset compiler unavailable. Check the server log.')
@@ -147,22 +376,37 @@ NetEvents:Subscribe('MapEditor:AssetRequest', function(player, message)
 	elseif action == 'close' then
 		leave(player)
 	elseif action == 'inspect' then
-		-- Any viewer may inspect. It changes neither the project nor the preview.
+		-- Any viewer may inspect. It changes neither the project nor the preview. A shader edit or revert changes
+		-- the level for every player, so only the owner may send one.
 		local ok, request = pcall(json.decode, data)
 		-- json.decode gives every number as a float, which would reach the WebUI as "1.0".
-		local id = ok and type(request) == 'table' and type(request.id) == 'number' and math.tointeger(request.id)
-		if not id then return end
+		id = type(id) == 'number' and math.tointeger(id)
+		if not ok or type(request) ~= 'table' or not id then return end
 		local viewer = viewers[name]
+		local changesLevel = request.kind == 'shader-edit' or request.kind == 'shader-revert'
 		if not viewer then
 			answerInspection(player, id, 503, 'Open the asset view first.')
+		elseif changesLevel and owner ~= name then
+			answerInspection(player, id, 403, 'Only the asset view owner can edit game shaders.')
+		elseif changesLevel and BuildTest:IsActive() then
+			answerInspection(player, id, 409, BuildTest.RUNNING_ERROR)
+		elseif request.kind == 'shader-revert' then
+			if ShaderEditServer:Revert(request.target) then
+				BuildTest:Changed()
+				sendInspection(player, id, 200, json.encode({message = 'Original surface restored.', target = request.target}))
+			else
+				answerInspection(player, id, 404, 'This shader has no live edit.')
+			end
 		elseif not started then
 			answerInspection(player, id, 503, 'Asset compiler unavailable.')
-		elseif viewer.inspection then
-			answerInspection(player, id, 503, 'The previous inspection is still being sent.')
-		elseif AssetCompiler:InspectAsync(data) then
-			inspection = {viewer = viewer, id = id}
 		else
-			answerInspection(player, id, 503, 'Another inspection is in progress.')
+			-- Rime only generates. apply, which the asset compiler does not pass on, makes the game run the result.
+			-- original, which it does not pass on either, names the surface that a named surface is made from.
+			local inspecting, reason = startInspection(data, {
+				viewer = viewer, id = id, kind = request.kind, apply = request.apply == true, original = request.original,
+				session = AuthoringProject:Session()
+			})
+			if not inspecting then answerInspection(player, id, 503, reason) end
 		end
 	elseif owner == name then
 		if action == 'preview' then
@@ -172,12 +416,17 @@ NetEvents:Subscribe('MapEditor:AssetRequest', function(player, message)
 			end
 		elseif action == 'edit' or action == 'build' then
 			if not started then
-				reportSave(player, 503, '{"message":"Asset compiler unavailable."}')
-			elseif AssetCompiler:BuildAsync(action, data) then
-				pending = viewers[name]
-			else
-				reportSave(player, 503, '{"message":"A build is already in progress."}')
+				reportSave(player, 503, message('Asset compiler unavailable.'))
+				return
 			end
+			-- The save runs and commits even when its sender leaves. Only the reply needs the viewer.
+			local viewer = viewers[name]
+			AuthoringProject:Request(action, data, function(status, result)
+				if not viewer or viewers[name] ~= viewer then return end
+				reportSave(viewer.player, status, result)
+				-- A conflict means the viewer holds a stale base, so it receives the base and shader update again.
+				if status == 409 then viewer.base = 0 end
+			end)
 		end
 	end
 end)
@@ -186,39 +435,14 @@ Events:Subscribe('Engine:Update', function()
 	if not started then return end
 	pollCompiler()
 	for _, viewer in pairs(viewers) do
-		if snapshot and viewer.revision ~= revision then
-			viewer.revision = revision
-			viewer.shaderRevision = nil
-			viewer.data, viewer.offset = snapshot, 1
-		elseif not viewer.data and shaders and viewer.shaderRevision ~= shaderRevision then
-			viewer.shaderRevision = shaderRevision
-			viewer.data, viewer.offset = shaders, 1
-		end
-		-- Snapshot and shader data go first. An inspection takes the rest of the chunks of this update.
-		local budget = 8
-		while budget > 0 do
-			local data = viewer.data
-			if not data then break end
-			local first = viewer.offset
-			local last = first + chunkSize - 1
-			NetEvents:SendToLocal('MapEditor:AssetChunk', viewer.player, {
-				first = first, total = #data, data = data:sub(first, last)
-			})
-			budget = budget - 1
-			viewer.offset = last + 1
-			if last >= #data then
-				viewer.data = nil
-				if data == snapshot and preview and viewer.player.name ~= owner then
-					notify(viewer.player, 'preview', preview)
-				end
-				break
-			end
-		end
-		while budget > 0 and viewer.inspection do
-			local sending = viewer.inspection
-			sending.offset = sendInspection(viewer.player, sending.id, sending.status, sending.offset, sending.data)
-			budget = budget - 1
-			if sending.offset > #sending.data then viewer.inspection = nil end
+		if snapshot and viewer.base ~= baseDelivery then
+			viewer.base = baseDelivery
+			viewer.overlay = nil
+			NetEvents:SendToLocal('MapEditor:AssetSnapshot', viewer.player, snapshot.data, snapshot.toc, snapshot.sb)
+			if preview and viewer.player.name ~= owner then notify(viewer.player, 'preview', preview) end
+		elseif shaders and viewer.overlay ~= overlayDelivery then
+			viewer.overlay = overlayDelivery
+			NetEvents:SendToLocal('MapEditor:AssetSnapshot', viewer.player, shaders)
 		end
 	end
 end)
@@ -227,26 +451,36 @@ Events:Subscribe('Player:Left', leave)
 
 -- The compiler builds for the loaded level. Another local server may still own the Blender port while shutting down.
 Events:Subscribe('Level:Loaded', function()
+	local running = started
 	startCompiler()
 	if not started then return end
-	AssetCompiler:CaptureTarget()
-	-- The compiler drops a save sent before the level finished loading.
-	if pending then
-		reportSave(pending.player, 503, '{"message":"The level changed. Send it again."}')
-		pending = nil
-	end
+	AssetCompiler:CaptureTarget(ProjectDependencies:CompilerBundles())
 	settleInspections('The level changed. Inspect again.')
+	if running then AuthoringProject:Refresh() end
 end)
 
 Events:Subscribe('Level:Destroy', function()
 	if started then AssetCompiler:ClearTarget() end
+	AuthoringProject:LevelChanged()
 	settleInspections('The level changed. Inspect again.')
 	viewers = {}
 	owner = nil
 	preview = nil
-	pending = nil
+	levelBuild = nil
 	snapshot = nil
 	shaders = nil
-	revision = 0
-	shaderRevision = 0
+	baseDelivery = 0
+	overlayDelivery = 0
 end)
+
+-- A Rime inspection for another server module, such as TerrainServer. callback(status, report) runs on the game
+-- thread, also with 503 when the level changes first. Returns false and the reason when it cannot start.
+local function inspectForServer(data, callback)
+	startCompiler()
+	if not started then
+		return false, 'The asset compiler is unavailable. Check the server log.'
+	end
+	return startInspection(data, {callback = callback})
+end
+
+return {Inspect = inspectForServer}

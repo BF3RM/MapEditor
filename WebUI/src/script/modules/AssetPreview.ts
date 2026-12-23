@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import Vue from 'vue';
+import { desktopWindows } from '@/script/modules/DesktopWindows';
 
 import type { AnimationGraph, MaterialGraph } from './AssetGraph';
+import { inEngine } from '@/script/modules/VEXT';
 
 export interface Piece {
 	id: string;
@@ -19,6 +21,12 @@ export interface Material {
 	name: string;
 	color: number[];
 	texture?: string;
+	// The key of the Blender material in the slot. Without it the slot is named after its material.
+	material?: string;
+	// Why Blender could not export the image.
+	textureError?: string;
+	// The last image that worked, which the slot keeps while its edits need it.
+	lastTexture?: string;
 }
 
 export interface Asset {
@@ -31,7 +39,15 @@ export interface Asset {
 	bounds: [number[], number[]];
 	colliders: Collider[];
 	editor: AssetEdits;
+	// The editor with the library applied, as Rime builds it.
+	effective: AssetEdits;
+	// The "Every use" materials by material id. null records a reset.
+	library: Record<string, LibraryEntry> | null;
+	// The server's project session this metadata belongs to. Edits and builds send it back.
+	session: string;
 }
+
+export type LibraryEntry = { graphs?: MaterialGraph; colors?: number[] } | null;
 
 interface Collider {
 	part: string;
@@ -44,12 +60,13 @@ interface Collider {
 
 export interface AssetEdits {
 	placement?: number[];
-	sources?: Record<string, string>;
 	colors?: Record<string, number[]>;
 	fixed?: Record<string, boolean>;
 	connections?: string[][];
 	scopes?: Record<string, string>;
 	graphs?: Record<string, MaterialGraph>;
+	// The Blender material that the edits of a slot were made on.
+	slots?: Record<string, { material: string; name: string }>;
 	animation?: AnimationGraph;
 }
 
@@ -79,7 +96,7 @@ export interface PreviewOptions {
 
 export type PickPoint = { origin: number[]; direction: number[] } | { x: number; y: number };
 
-export const renderTarget = Vue.observable({ id: 0, panelOpen: false, style: {} });
+export const renderTarget = Vue.observable({ id: 0, panelOpen: false });
 
 export class AssetPreview {
 	private origin: THREE.Vector3;
@@ -110,40 +127,24 @@ export class AssetPreview {
 		if (this.options) this.send(this.options);
 	};
 
-	// The graph workspace gives the preview its own column. While that column is hidden the last rect
-	// stays, so the engine keeps its render target and camera.
+	// The size of the preview slot in the asset document, as fractions of the window. While the slot is hidden
+	// the last rect stays, so the engine keeps its render target and camera.
 	private measureViewport() {
 		const slot = document.querySelector('.asset-preview-slot')?.getBoundingClientRect();
-		if (slot && !(slot.width && slot.height)) return undefined;
-		const view = slot || document.querySelector('.fx-viewport')?.getBoundingClientRect();
-		const panel = slot ? undefined : document.querySelector('.asset-overlay')?.getBoundingClientRect();
-		const left = Math.max(0, view?.left || 0);
-		const top = Math.max(0, view?.top || 0);
-		const right = Math.min(window.innerWidth, view?.right || window.innerWidth, panel?.left || window.innerWidth);
-		const bottom = Math.min(window.innerHeight, view?.bottom || window.innerHeight);
-		const width = Math.max(0, right - left);
-		const height = Math.max(0, bottom - top);
-		renderTarget.style = {
-			left: left + 'px',
-			top: top + 'px',
-			width: width + 'px',
-			height: height + 'px'
-		};
+		if (!slot || !slot.width || !slot.height) return undefined;
 		return [
-			left / window.innerWidth,
-			top / window.innerHeight,
-			width / window.innerWidth,
-			height / window.innerHeight
+			slot.left / desktopWindows.width,
+			slot.top / desktopWindows.height,
+			slot.width / desktopWindows.width,
+			slot.height / desktopWindows.height
 		];
 	}
 
 	private send(options: PreviewOptions) {
-		const native = (window as any).WebUI;
-		if (!native) return;
+		if (!inEngine) return;
 		if (!this.rect) this.rect = this.measureViewport();
 		if (!this.rect) return;
-		const message = JSON.stringify({ ...options, origin: this.origin.toArray(), rect: this.rect });
-		native.Call('DispatchEventLocal', 'MapEditor:AssetControls', message);
+		window.vext.SendEvent('AssetControls', { ...options, origin: this.origin.toArray(), rect: this.rect });
 	}
 
 	public update(options: PreviewOptions) {
@@ -170,8 +171,8 @@ export class AssetPreview {
 		}
 		const raycaster = new THREE.Raycaster();
 		const mouse = new THREE.Vector2(
-			(e.clientX / window.innerWidth) * 2 - 1,
-			-(e.clientY / window.innerHeight) * 2 + 1
+			(e.clientX / desktopWindows.width) * 2 - 1,
+			-(e.clientY / desktopWindows.height) * 2 + 1
 		);
 		raycaster.setFromCamera(mouse, window.editor.threeManager.camera);
 		return { origin: raycaster.ray.origin.toArray(), direction: raycaster.ray.direction.toArray() };

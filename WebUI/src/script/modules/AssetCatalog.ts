@@ -1,0 +1,85 @@
+import { inspect } from './AssetSession';
+
+// An installed asset from Rime's catalog. id is the partition guid, source the superbundle, type the exact EBX type and
+// category the browser category Rime derives from the type.
+export interface CatalogItem {
+	name: string;
+	type: string;
+	category: string;
+	id: string;
+	source: string;
+	bundles: string[];
+	revision: string;
+}
+
+export interface CatalogFacet {
+	name: string;
+	count: number;
+}
+
+// A browser category and the EBX types Rime puts in it.
+export interface CatalogCategory {
+	name: string;
+	types: string[];
+}
+
+// While indexing, the results come from the last complete index, or are empty if there is none yet. error is the
+// message of the last failed index refresh. categories count every search match, types every match in the category.
+// categoryTypes is every category in browser order with the indexed types in it.
+export interface CatalogPage {
+	total: number;
+	items: CatalogItem[];
+	indexing: boolean;
+	error: string | null;
+	categories: CatalogFacet[];
+	types: CatalogFacet[];
+	categoryTypes: CatalogCategory[];
+}
+
+export interface CatalogQuery {
+	search: string;
+	offset: number;
+	limit: number;
+	// An empty category matches the high-level categories only.
+	category: string;
+	// An empty type matches every type in the category.
+	type: string;
+}
+
+// The blueprint types the editor spawns.
+const PLACEABLE_TYPES = [
+	'ObjectBlueprint',
+	'PrefabBlueprint',
+	'SpatialPrefabBlueprint',
+	'VehicleBlueprint',
+	'EffectBlueprint'
+];
+
+export function isPlaceableType(type: string): boolean {
+	return PLACEABLE_TYPES.indexOf(type) !== -1;
+}
+
+// A readable name for an EBX type: SoldierWeaponBlueprint is "Soldier weapon", RigidMeshAsset "Rigid mesh".
+export function typeLabel(type: string): string {
+	const words = type
+		.replace(/(Blueprint|Asset|Data)$/, '')
+		.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+		.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+		.split(' ');
+
+	const label = words
+		.map((word, i) => (i === 0 || word.toUpperCase() === word ? word : word.toLowerCase()))
+		.join(' ');
+	return label || type;
+}
+
+// Searches all installed content, loaded in the level or not. Rejects with the server's message.
+export async function searchCatalog(query: CatalogQuery): Promise<CatalogPage> {
+	const page = (await inspect({ kind: 'catalog', ...query })) as CatalogPage | null;
+
+	if (!page || typeof page.total !== 'number' || !Array.isArray(page.items)) {
+		throw new Error('The catalog reply is malformed.');
+	}
+
+	return page;
+}

@@ -1,17 +1,17 @@
 local viewport = require 'NativeViewport'
-local AssetClient = { creatingPreview = false }
-local chunks = {}
-local received = 0
+local DocumentPreview = require 'DocumentPreview'
+local AssetClient = {}
 local active = false
 local showPreview = false
 local pending, model, controls
 local pendingShaders
 local changed = false
-local target
+-- The DocumentPreview of the inspection view, which owns its render target, camera and light.
+local preview
 local fourViews
 
 local function reply(kind, text)
-	WebUI:ExecuteJS('if(window.__assetEvent)window.__assetEvent(' .. json.encode(kind) .. ',' .. json.encode(text) .. ')')
+	WebUpdater:AddUpdate('AssetEvent', {kind = kind, data = text})
 end
 
 local function vector(v)
@@ -24,26 +24,11 @@ local function indexOf(items, id)
 	end
 end
 
-local function removeLight()
-	if not model.light then return end
-	model.light:Destroy()
-	model.light, model.lightData = nil, nil
-end
-
 local function destroyTarget()
-	if not target then return end
-	ClientUtils:DestroyRenderTargetView(target.id)
-	target = nil
+	if not preview then return end
+	preview:Close()
+	preview = nil
 	reply('target', 0)
-end
-
-local function orbitCamera(yaw, pitch)
-	local camera = LinearTransform()
-	local x, z = math.sin(yaw), math.cos(yaw)
-	camera.left = Vec3(z, 0, -x)
-	camera.up = Vec3(-x * math.sin(pitch), math.cos(pitch), -z * math.sin(pitch))
-	camera.forward = Vec3(x * math.cos(pitch), math.sin(pitch), z * math.cos(pitch))
-	return camera
 end
 
 local function assetBounds()
@@ -59,78 +44,35 @@ local function updateCamera()
 	local width = size and math.floor(size.x * rect[3] + 0.5) or 0
 	local height = size and math.floor(size.y * rect[4] + 0.5) or 0
 	if controls.view == 'map' or width <= 0 or height <= 0 then
-		removeLight()
 		destroyTarget()
 		return
 	end
-	if target and (width ~= target.width or height ~= target.height) then destroyTarget() end
 
-	local center, diameter = assetBounds()
-	local distance = diameter * 1.4 / math.min(1, width / height)
-	local camera
-	if controls.view == 'inspect' then
-		camera = orbitCamera(math.rad(controls.orbit), math.rad(controls.tilt))
+	preview = preview or DocumentPreview.New()
+	local bounds = model.asset.bounds
+	preview:Frame(model.transform.trans + vector(bounds[1]), model.transform.trans + vector(bounds[2]))
+	local inspect = controls.view == 'inspect'
+	if inspect then
+		preview:SetCamera(nil)
 	else
-		camera = LinearTransform()
-		distance = 0.75
+		local camera = LinearTransform()
+		camera.trans = preview.center + camera.forward * 0.75
+		preview:SetCamera(camera, math.rad(45))
 	end
-	camera.trans = center + camera.forward * distance
-
-	if model.light and model.lightDistance ~= distance then removeLight() end
-	if model.light then
-		SpatialEntity(model.light).transform = camera
-	else
-		local data = PointLightEntityData()
-		data.color = Vec3(1, 1, 1)
-		data.visible = true
-		data.radius = distance * 2
-		data.intensity = 30
-		model.lightData = data
-		model.lightDistance = distance
-		model.light = EntityManager:CreateEntity(data, camera)
-		if model.light then model.light:Init(Realm.Realm_Client, true) end
-	end
-	local fov = math.rad(45)
-	local orthoHeight = 0
-	local shading = 'lit'
-	if controls.view == 'inspect' then
-		shading = controls.shading
-		local viewHeight = 2 * distance * math.tan(fov / 2)
-		if controls.ortho then
-			orthoHeight = viewHeight / controls.zoom
-		else
-			camera.trans = center + camera.forward * (distance / controls.zoom)
-		end
-		-- Pan in the camera plane, measured in view heights at the orbit center.
-		camera.trans = camera.trans + (camera.up * controls.panY - camera.left * controls.panX) * viewHeight
-	end
-
-	local id = target and target.id or ClientUtils:CreateRenderTargetView(width, height)
-	local settings = {
-		nearPlane = 0.01,
-		farPlane = camera.trans:Distance(center) + diameter * 2,
-		skyEnable = false,
-		fogEnable = false,
-		clearColor = Vec4(0.09, 0.1, 0.12, 1)
-	}
-	if id == 0 or not ClientUtils:UpdateRenderTargetView(id, camera, fov, orthoHeight, shading, settings) then
-		if target then
-			destroyTarget()
-		elseif id ~= 0 then
-			ClientUtils:DestroyRenderTargetView(id)
-		end
-		removeLight()
+	local shown = preview.target and preview.target.id
+	local id = preview:Update({
+		width = width, height = height, yaw = controls.orbit, pitch = controls.tilt, zoom = controls.zoom,
+		panX = controls.panX, panY = controls.panY, mode = inspect and controls.shading or 'lit',
+		ortho = inspect and controls.ortho
+	})
+	if id == 0 then
+		destroyTarget()
 		reply('status', 'Could not render the inspection view')
 		return
 	end
-	if not target then
-		target = {id = id, width = width, height = height}
-		viewport:SetHighlight(nil)
-		reply('target', id)
-	end
-	target.origin = Vec2(rect[1], rect[2])
-	target.size = Vec2(rect[3], rect[4])
-	target.camera, target.fov, target.orthoHeight = camera, fov, orthoHeight
+	if id ~= shown then reply('target', id) end
+	preview.target.origin = Vec2(rect[1], rect[2])
+	preview.target.size = Vec2(rect[3], rect[4])
 end
 
 local function previewEntity(typeName)
@@ -146,7 +88,8 @@ local function pickRay(pick)
 		if not pick.origin then return end
 		return vector(pick.origin), vector(pick.direction)
 	end
-	if not target or not target.camera or not pick.x then return end
+	local target = preview and preview.target
+	if not target or not pick.x then return end
 	local camera = target.camera
 	local x, y = (pick.x * 2 - 1) * target.width / target.height, 1 - pick.y * 2
 	if target.orthoHeight > 0 then
@@ -237,7 +180,7 @@ local function updateControls()
 	local asset = model.asset
 	local clipIndex = indexOf(asset.clips, controls.clip)
 	local clip = clipIndex and asset.clips[clipIndex + 1]
-	local selector = controls.state ~= '' and -1 or clipIndex
+	local selector = controls.state ~= '' and model.graph or clipIndex and model.clips[clipIndex + 1]
 	local event = controls.event
 	if event == 'break' then
 		model.breaking = indexOf(asset.parts, controls.part)
@@ -278,9 +221,17 @@ local function updateControls()
 	changed = model.breaking ~= nil
 end
 
+-- json.decode gives null as json.null, which is truthy.
+local function object(value)
+	return type(value) == 'table' and value or nil
+end
+
+-- native: the snapshot's runtime record and physics, with the bundle files toc and sb.
 local function load(asset)
 	local native = asset.native
 	asset.native = nil
+	local runtime = native.runtime
+	local animation = object(runtime.animation) or {clips = {}, conditions = {}}
 	local name = ResourceManager:StagePreviewBundle(native.toc, native.sb)
 	if not name then
 		destroyTarget()
@@ -289,11 +240,15 @@ local function load(asset)
 	end
 	ResourceManager:MountSuperBundle(name)
 	local compartment = ResourceManager:AllocateDynamicCompartment(name, ResourceCompartment.ResourceCompartment_Game, true)
-	local bundle = native.bundle:sub(7)
+	local bundle = runtime.bundle:sub(7)
 	model = {
 		asset = asset, name = name, compartment = compartment, visible = true,
-		partition = Guid(native.partitionGuid), instance = Guid(native.instanceGuid), conditions = native.conditions,
-		rigPhysics = native.rigPhysics or {},
+		partition = Guid(runtime.blueprint.partition), instance = Guid(runtime.blueprint.instance),
+		-- Selector slots: -1 plays the prefab default.
+		clips = animation.clips, graph = type(animation.graph) == 'number' and animation.graph or -1,
+		conditions = animation.conditions,
+		boneCollisionIds = object(runtime.boneCollision), ragdollIds = object(runtime.ragdoll),
+		physics = native.physics,
 		loading = ResourceManager:BeginLoadData(compartment, {bundle})
 	}
 	print('[MapEditor] Preview load started: ' .. asset.name .. ' handle ' .. tostring(model.loading))
@@ -308,11 +263,11 @@ local function spawn()
 	model.transform = transform
 	if blueprint then
 		-- Entity factory hooks run synchronously inside CreatePreview.
-		AssetClient.creatingPreview = true
+		DocumentPreview.creatingPreview = true
 		local ok, bus = pcall(function()
 			return EntityManager:CreatePreview(blueprint, transform, model.compartment)
 		end)
-		AssetClient.creatingPreview = false
+		DocumentPreview.creatingPreview = false
 		if ok then model.bus = bus else print(bus) end
 	end
 	if not model.bus then
@@ -323,10 +278,10 @@ local function spawn()
 	for _, entity in pairs(model.bus.entities) do
 		entity:Init(Realm.Realm_Client, true)
 	end
-	local ids = model.rigPhysics.boneCollision
+	local ids = model.boneCollisionIds
 	local wrapper = ids and ResourceManager:FindInstanceByGuid(Guid(ids.partition), Guid(ids.instance))
 	model.boneCollision = wrapper and SkeletonCollisionData(DataContainerAsset(wrapper).data)
-	ids = model.rigPhysics.ragdoll
+	ids = model.ragdollIds
 	model.ragdoll = ids and ResourceManager:FindInstanceByGuid(Guid(ids.partition), Guid(ids.instance))
 	reply('physics', {
 		boneCollision = model.boneCollision ~= nil,
@@ -338,28 +293,36 @@ local function spawn()
 	reply('status', 'Preview ready')
 end
 
+local function beginClear()
+	-- VU collects garbage only when it clears a static compartment. Lua references to the preview's containers
+	-- must be finalized while the containers still exist.
+	collectgarbage('collect')
+	model.clearing = ResourceManager:BeginClear(model.compartment)
+end
+
+local function finishClear()
+	ResourceManager:EndClear(model.clearing)
+	ResourceManager:DestroyDynamicCompartment(model.compartment)
+	ResourceManager:UnmountSuperBundle(model.name)
+	model = nil
+end
+
 local function unload()
 	if model.bus then ClientUtils:ClearPreviewShaders() end
 	if not pending then
 		destroyTarget()
-	elseif target and model.bus then
-		ClientUtils:PauseRenderTargetView(target.id)
+	elseif preview and preview.target and model.bus then
+		ClientUtils:PauseRenderTargetView(preview.target.id)
 	end
-	removeLight()
+	if preview then preview:removeLight() end
 	if model.bus then
 		destroyEntities()
 		return
 	end
 	if not model.clearing then
-		-- VU collects garbage only when it clears a static compartment. Lua references to the preview's containers
-		-- must be finalized while the containers still exist.
-		collectgarbage('collect')
-		model.clearing = ResourceManager:BeginClear(model.compartment)
+		beginClear()
 	elseif ResourceManager:PollBundleOperation(model.clearing) then
-		ResourceManager:EndClear(model.clearing)
-		ResourceManager:DestroyDynamicCompartment(model.compartment)
-		ResourceManager:UnmountSuperBundle(model.name)
-		model = nil
+		finishClear()
 	end
 end
 
@@ -367,7 +330,7 @@ local function closeFourViews()
 	if not fourViews then return end
 	for _, id in ipairs(fourViews) do ClientUtils:DestroyRenderTargetView(id) end
 	fourViews = nil
-	WebUI:ExecuteJS('if(window.__setFourViews)window.__setFourViews([])')
+	WebUpdater:AddUpdate('FourViews', {})
 	changed = true
 end
 
@@ -378,8 +341,8 @@ end
 
 Events:Subscribe('MapEditor:FourViews', function(message)
 	closeFourViews()
-	if message == 'close' then return end
 	local size = json.decode(message)
+	if size == 'close' then return end
 	local camera = ClientUtils:GetCameraTransform()
 	if not camera then return end
 
@@ -392,7 +355,7 @@ Events:Subscribe('MapEditor:FourViews', function(message)
 	end
 	local height = diameter * 1.15 / math.min(1, size[1] / size[2])
 	local function ortho(id, yaw, pitch, mode)
-		local view = orbitCamera(math.rad(yaw), math.rad(pitch))
+		local view = DocumentPreview.orbitCamera(math.rad(yaw), math.rad(pitch))
 		view.trans = center + view.forward * diameter
 		return ClientUtils:UpdateRenderTargetView(id, view, math.rad(45), height, mode)
 	end
@@ -410,13 +373,13 @@ Events:Subscribe('MapEditor:FourViews', function(message)
 		or not ortho(fourViews[4], 90, 0, 'shadedWireframe') then
 		return closeFourViews()
 	end
-	WebUI:ExecuteJS('if(window.__setFourViews)window.__setFourViews(' .. json.encode(fourViews) .. ')')
+	WebUpdater:AddUpdate('FourViews', fourViews)
 end)
 
 Events:Subscribe('Engine:Update', function()
 	if showPreview and viewport.m_Active then
 		showPreview = false
-		WebUI:ExecuteJS('window.__showAssetPreview()')
+		WebUpdater:AddUpdate('ShowAssetPreview')
 	end
 	if fourViews and (not viewport.m_Active or not updateLevelView()) then closeFourViews() end
 	if model and model.loading then
@@ -426,7 +389,7 @@ Events:Subscribe('Engine:Update', function()
 		print('[MapEditor] Preview load ' .. (model.failed and 'failed: ' or 'finished: ') .. model.asset.name)
 		if model.failed then reply('status', 'Could not load preview resources') end
 	end
-	if model and (not active or pending or model.clearing or model.failed) then
+	if model and (not active or pending or model.clearing or model.failed or model.discarded) then
 		unload()
 	elseif pending and controls then
 		load(pending)
@@ -452,23 +415,77 @@ local function close()
 	active = false
 	showPreview = false
 	pending, controls, pendingShaders = nil, nil, nil
-	chunks = {}
-	received = 0
 	destroyTarget()
 end
 
-Events:Subscribe('Level:Destroy', function()
-	ClientUtils:ClearPreviewShaders()
-	closeFourViews()
-	close()
-	if model and model.loading then ResourceManager:CancelBundleOperation(model.loading) end
-	model = nil
+-- Blender and the WebUI development server reach the server of this session through the client's loopback listener.
+-- One request at a time goes to the server and back.
+local bridge = AssetBridge ~= nil and AssetBridge:Start()
+local forward
+
+local function nextForward()
+	local id, method, path, body = AssetBridge:Poll()
+	if id == 0 then return end
+	forward = {id = id, import = method == 'POST' and path == '/asset'}
+	NetEvents:SendLocal('MapEditor:BlenderRequest', {id = id, method = method, path = path, body = body})
+	if forward.import then reply('status', 'Building preview') end
+end
+
+Events:Subscribe('Engine:Update', function()
+	if bridge and not forward then nextForward() end
 end)
 
+NetEvents:Subscribe('MapEditor:BlenderReply', function(answer)
+	if not forward or answer.id ~= forward.id then return end
+	local status = math.tointeger(answer.status) or 500
+	if forward.import and (status < 200 or status >= 300) then
+		local ok, result = pcall(json.decode, answer.data)
+		reply('status', ok and type(result) == 'table' and result.message or 'The Blender import failed')
+	end
+	AssetBridge:Reply(forward.id, status, answer.data)
+	forward = nil
+end)
+
+-- A request never moves to the next level or session. Blender sends it again.
+local function refuseForwards()
+	if not bridge then return end
+	local message = '{"message":"The VeniceEditor level changed. Send it again."}'
+	if forward then AssetBridge:Reply(forward.id, 409, message) end
+	forward = nil
+	while true do
+		local id = AssetBridge:Poll()
+		if id == 0 then break end
+		AssetBridge:Reply(id, 409, message)
+	end
+end
+
+Events:Subscribe('Level:Destroy', function()
+	refuseForwards()
+	ClientUtils:ClearPreviewShaders()
+	closeFourViews()
+	-- The level destroys the preview entities and the light with its own.
+	if preview then preview:Forget() end
+	close()
+	if not model then return end
+	if model.loading then ResourceManager:CancelBundleOperation(model.loading) end
+	model.bus = nil
+	model.boneCollision, model.ragdoll = nil, nil
+end)
+
+-- The preview compartment is a child of the level's Game compartment, and nothing else clears it. The unloaded message
+-- comes after the level destroyed its entities and before it clears the Game compartment. Engine:Update keeps running
+-- while the level unloads and finishes the clear, or begins it once a cancelled load has ended.
+function AssetClient.OnEngineMessage(message)
+	if not model or message.type ~= MessageType.ClientLevelUnloadedMessage then return end
+	if not model.loading and not model.clearing then beginClear() end
+end
+
+-- data stays JSON text, which the server passes to the asset compiler unchanged.
 Events:Subscribe('MapEditor:Asset', function(message)
-	if message:sub(1,5) == 'open:' then active = true end
-	if message:sub(1,6) == 'close:' then close() end
-	NetEvents:SendLocal('MapEditor:AssetRequest', message)
+	local request = json.decode(message)
+	if request.op == 'open' then active = true end
+	if request.op == 'close' then close() end
+	NetEvents:SendLocal('MapEditor:AssetRequest', request.op, request.data, request.id)
 end)
 
 Events:Subscribe('MapEditor:AssetControls', function(message)
@@ -479,51 +496,49 @@ end)
 NetEvents:Subscribe('MapEditor:AssetReply', function(message)
 	if message.kind == 'show' then
 		showPreview = true
+		reply('show', '')
 		UIManager:RequestEditor()
+	elseif message.kind == 'reset' then
+		-- The project changed: its preview is not this one.
+		pending, pendingShaders = nil, nil
+		if model then model.discarded = true end
+		reply('reset', '')
 	else
 		reply(message.kind, message.data)
 	end
 end)
 
-NetEvents:Subscribe('MapEditor:AssetChunk', function(chunk)
-	if not active then return end
-	if chunk.first == 1 then
-		chunks = {}
-		received = 0
-	end
-	if received + 1 ~= chunk.first then return end
-	chunks[#chunks + 1] = chunk.data
-	received = received + #chunk.data
-	if received == chunk.total then
-		local snapshot = json.decode(table.concat(chunks))
-		chunks = {}
-		received = 0
-		if snapshot.shaders then
-			local base = pending or (model and model.asset)
-			if base and base.revision == snapshot.baseRevision then pendingShaders = snapshot end
-			return
-		end
-		pendingShaders = nil
-		reply('asset', snapshot.metadata)
-		if snapshot.native then
-			local asset = json.decode(snapshot.metadata)
-			asset.native = snapshot.native
-			pending = asset
-			reply('status', 'Loading model')
-		else
-			reply('status', snapshot.error)
-		end
-	end
+-- The reply to the WebUI's vext.request. report is Rime's JSON text.
+NetEvents:Subscribe('MapEditor:AssetInspection', function(answer)
+	WebUpdater:Reply(answer.id, {status = answer.status, report = answer.report})
 end)
 
-local function worldPoint(transform, x, y, z)
-	return transform.trans + transform.left * x + transform.up * y + transform.forward * z
-end
+-- A base preview comes with its bundle files, toc and sb. A shader update comes alone.
+NetEvents:Subscribe('MapEditor:AssetSnapshot', function(text, toc, sb)
+	if not active then return end
+	local snapshot = json.decode(text)
+	if snapshot.shaders then
+		local base = pending or (model and model.asset)
+		if base and base.revision == snapshot.baseRevision then pendingShaders = snapshot end
+		return
+	end
+	pendingShaders = nil
+	reply('asset', snapshot.metadata)
+	if snapshot.runtime then
+		local asset = json.decode(snapshot.metadata)
+		asset.native = {runtime = snapshot.runtime, physics = snapshot.physics, toc = toc, sb = sb}
+		pending = asset
+		reply('status', 'Loading model')
+	else
+		reply('status', snapshot.error)
+	end
+end)
 
 local function drawLine(a, b, color)
 	if controls.view == 'map' then
 		DebugRenderer:DrawLine(a, b, color, color)
-	elseif target then
+	elseif preview and preview.target then
+		local target = preview.target
 		DebugRenderer:DrawRenderTargetLine(target.id, a, b, color, target.origin, target.size)
 	end
 end
@@ -545,33 +560,21 @@ local function drawSphere(center, radius, color)
 	end
 end
 
-local function drawRound(low, high, kind, transform, color)
-	local half = (high - low) * 0.5
-	local mid = (low + high) * 0.5
-	local center = worldPoint(transform, mid.x, mid.y, mid.z)
-	if kind == 'sphere' then
-		drawSphere(center, math.min(half.x, half.y, half.z), color)
-		return
-	end
-
-	local axes = {transform.left, transform.up, transform.forward}
-	local sizes = {half.x, half.y, half.z}
-	local axis = half.x >= math.max(half.y, half.z) and 1 or (half.y >= half.z and 2 or 3)
-	local u, v = axis % 3 + 1, (axis + 1) % 3 + 1
-	local radius = math.min(sizes[u], sizes[v])
-	local length = sizes[axis] - (kind == 'capsule' and radius or 0)
-	local offset = axes[axis] * length
-	local a, b = center - offset, center + offset
-	if kind == 'capsule' then
+-- A capsule has spheres at both ends of its axis from a to b, a cylinder rings.
+local function drawTube(a, b, radius, capped, color)
+	if capped then
 		drawSphere(a, radius, color)
-		if length == 0 then return end
 		drawSphere(b, radius, color)
 	end
-	local previous = axes[u] * radius
+	if a:Distance(b) == 0 then return end
+	local axis = (b - a):Normalize()
+	local u = axis:Cross(math.abs(axis.y) < 0.9 and Vec3(0, 1, 0) or Vec3(1, 0, 0)):Normalize() * radius
+	local v = axis:Cross(u)
+	local previous = u
 	for i = 1, 16 do
 		local angle = i * math.pi / 8
-		local edge = (axes[u] * math.cos(angle) + axes[v] * math.sin(angle)) * radius
-		if kind == 'cylinder' then
+		local edge = u * math.cos(angle) + v * math.sin(angle)
+		if not capped then
 			drawLine(a + previous, a + edge, color)
 			drawLine(b + previous, b + edge, color)
 		end
@@ -580,32 +583,42 @@ local function drawRound(low, high, kind, transform, color)
 	end
 end
 
-local function drawCollider(shape, transform, animation, color)
-	local kind = shape.kind
-	if shape.bone then
-		-- The exported skeleton has Reference and AITrajectory before the Blender bones.
-		local bone = animation and EntityManager:GetPreviewBone(animation, shape.bone + 2)
-		if bone then drawRound(vector(shape.localMin), vector(shape.localMax), 'capsule', bone, color) end
-	elseif kind == 'convex' and shape.edges then
-		local points = {}
-		local vertices = shape.vertices
-		for i = 1, #vertices, 3 do
-			points[#points + 1] = worldPoint(transform, vertices[i], vertices[i + 1], vertices[i + 2])
+local function point(transform, v)
+	return transform.trans + transform.left * v[1] + transform.up * v[2] + transform.forward * v[3]
+end
+
+-- A collision leaf as Rime read it back, in model space. Placement is three rotation columns and the translation.
+-- Convex and mesh leaves draw their lines, 0-based index pairs into points, or their part's box when they have none.
+local function drawLeaf(leaf, bounds, color)
+	local p = leaf.placement
+	local frame = LinearTransform(Vec3(p[1], p[2], p[3]), Vec3(p[4], p[5], p[6]), Vec3(p[7], p[8], p[9]),
+		Vec3(p[10], p[11], p[12])) * model.transform
+	if leaf.kind == 'box' then
+		local half = vector(leaf.halfExtents)
+		viewport.DrawBoxEdges(half * -1, half, frame, color, drawLine)
+	elseif leaf.kind == 'sphere' then
+		drawSphere(frame.trans, leaf.radius, color)
+	elseif leaf.kind == 'capsule' or leaf.kind == 'cylinder' then
+		local radius = leaf.kind == 'capsule' and leaf.radius or leaf.cylinderRadius
+		drawTube(point(frame, leaf.vertexA), point(frame, leaf.vertexB), radius, leaf.kind == 'capsule', color)
+	elseif type(leaf.lines) == 'table' and #leaf.lines > 0 then
+		local points = leaf.points
+		local function corner(index)
+			return point(frame, {points[index * 3 + 1], points[index * 3 + 2], points[index * 3 + 3]})
 		end
-		for i = 1, #shape.edges, 2 do
-			local a, b = shape.edges[i], shape.edges[i + 1]
-			drawLine(points[a + 1], points[b + 1], color)
+		for i = 1, #leaf.lines, 2 do
+			drawLine(corner(leaf.lines[i]), corner(leaf.lines[i + 1]), color)
 		end
-	elseif kind == 'sphere' or kind == 'capsule' or kind == 'cylinder' then
-		drawRound(vector(shape.min), vector(shape.max), kind, transform, color)
-	else
-		viewport.DrawBoxEdges(vector(shape.min), vector(shape.max), transform, color, drawLine)
+	elseif bounds then
+		viewport.DrawBoxEdges(Vec3(bounds[1], bounds[2], bounds[3]), Vec3(bounds[4], bounds[5], bounds[6]),
+			model.transform, color, drawLine)
 	end
 end
 
 local orange = Vec4(1, 0.55, 0.1, 1)
 local green = Vec4(0.25, 0.9, 0.5, 1)
 local white = Vec4(1, 1, 1, 1)
+local blue = Vec4(0.3, 0.6, 1, 1)
 Events:Subscribe('UI:DrawHud', function()
 	if fourViews then return end
 	if not model or not model.bus or not controls then return end
@@ -616,19 +629,35 @@ Events:Subscribe('UI:DrawHud', function()
 		end
 	end
 	if not (controls.collision or controls.supports) then return end
-	local asset = model.asset
 	local physics, animation
 	for _, entity in pairs(model.bus.entities) do
 		local name = entity.typeInfo.name
 		if name == 'ClientBreakableModelEntity' then physics = entity.physicsEntityBase end
 		if name == 'ClientModelAnimationEntity' then animation = entity end
 	end
-	for _, shape in ipairs(asset.colliders) do
-		local index = indexOf(asset.parts, shape.part)
-		local fixed = asset.editor.fixed and asset.editor.fixed[shape.part]
-		if fixed == nil and index then fixed = asset.parts[index + 1].fixed end
-		if (controls.collision or fixed) and (not physics or physics:IsPartEnabled(index)) then
-			drawCollider(shape, model.transform, animation, fixed and green or orange)
+	local built = model.physics
+	local breakable = type(built) == 'table' and type(built.breakable) == 'table' and built.breakable
+	local readback = type(built) == 'table' and type(built.readback) == 'table' and built.readback
+	if breakable then
+		for _, child in ipairs(breakable.children) do
+			local part = child.userData
+			local fixed = model.asset.editor.fixed and model.asset.editor.fixed[breakable.parts[part + 1]]
+			if fixed == nil then fixed = child.fixed end
+			if (controls.collision or fixed) and (not physics or physics:IsPartEnabled(part)) then
+				for _, leaf in ipairs(child.leaves) do drawLeaf(leaf, breakable.partBounds[part + 1], fixed and green or orange) end
+			end
+		end
+	elseif readback and controls.collision then
+		for _, leaf in ipairs(readback.leaves) do drawLeaf(leaf, readback.partBounds[1], orange) end
+	end
+	if animation and model.boneCollision and controls.collision then
+		for _, capsule in ipairs(EntityManager:GetPreviewBoneCapsules(animation, model.boneCollision)) do
+			drawTube(capsule.from, capsule.to, capsule.radius, true, orange)
+		end
+	end
+	if animation and model.ragdoll and controls.collision then
+		for _, capsule in ipairs(EntityManager:GetPreviewRagdollCapsules(animation, model.ragdoll)) do
+			drawTube(capsule.from, capsule.to, capsule.radius, true, blue)
 		end
 	end
 end)

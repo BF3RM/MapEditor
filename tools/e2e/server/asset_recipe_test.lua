@@ -46,6 +46,8 @@ function GenerateGuid()
 	return string.format('00000000-0000-0000-0000-%012X', s_Counter)
 end
 
+package.preload['__shared/EbxEdits'] = function() return dofile(ROOT .. '/ext/Shared/EbxEdits.lua') end
+
 dofile(ROOT .. '/ext/Shared/Modules/AssetFactory.lua')
 dofile(ROOT .. '/ext/Server/AssetManager.lua')
 
@@ -84,7 +86,7 @@ Check('MemberGuid avalanche (keys differing in one char share few positions)', s
 
 local s_Seen, s_Collide = {}, false
 for i = 1, 20000 do
-	local g = AssetFactory.DeriveGuid('v/' .. i)
+	local g = require('__shared/EbxEdits').DeriveGuid('v/' .. i)
 	if s_Seen[g] then s_Collide = true end
 	s_Seen[g] = true
 end

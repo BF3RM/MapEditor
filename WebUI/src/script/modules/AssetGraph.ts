@@ -1,4 +1,5 @@
-// Written by RimeREPL's list_material_nodes from MaterialExpressionSource. Regenerate it instead of editing it.
+// Written by RimeREPL's list_material_nodes from MaterialExpressionSource. Regenerate it instead of editing it, as
+// docs/workspace/materials.md describes under Palette.
 import palette from './MaterialPalette.json';
 
 export interface NodePosition {
@@ -318,16 +319,4 @@ export function fromLegacy(legacy: LegacyGraph | undefined, source: string | und
 		});
 	}
 	return graph;
-}
-
-// The saved legacy graph with positions from the layout, for a layout-only save of a slot that is still legacy.
-export function legacyWithLayout(legacy: LegacyGraph, graph: MaterialGraph): LegacyGraph {
-	const copy: LegacyGraph = JSON.parse(JSON.stringify(legacy));
-	for (const node of copy.nodes) {
-		const position = graph.layout.nodes[node.id];
-		if (!position) continue;
-		node.x = position[0];
-		node.y = position[1];
-	}
-	return copy;
 }

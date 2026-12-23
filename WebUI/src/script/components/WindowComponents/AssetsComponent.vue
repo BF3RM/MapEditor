@@ -4,15 +4,11 @@
 		<template v-if="mode !== 'list'">
 			<div class="container prompt">
 				<div class="alert">{{ promptText }}</div>
-				<input
-					placeholder="Asset name"
-					v-model="newName"
-					class="input-large"
-					ref="nameInput"
-					@keyup.enter="Confirm"
-				/>
+				<InputPlaceholder class="asset-name" :value="newName" text="Asset name">
+					<input v-model="newName" class="input-large" ref="nameInput" @keyup.enter="Confirm" />
+				</InputPlaceholder>
 				<div class="alert warn" v-if="nameTaken">
-					An asset named <b>{{ newName.trim() }}</b> exists.
+					{{ 'An asset named ' + newName.trim() + ' exists.' }}
 				</div>
 			</div>
 			<div class="footer">
@@ -54,6 +50,10 @@
 					<div class="section-title">
 						{{ selected.name }} <span class="a-meta">v{{ selected.version }}</span>
 						<span class="a-meta" v-if="selected.base">overrides over {{ selected.base }}</span>
+					</div>
+
+					<div class="row" v-if="selected.effectiveError">
+						<i>{{ selected.effectiveError }}</i>
 					</div>
 
 					<div class="section" v-if="!selected.base">
@@ -107,17 +107,17 @@
 					<div class="section">
 						<div class="row header">Add</div>
 						<div class="row">
-							<select v-model="addType">
-								<option v-for="t in componentTypes" :key="t" :value="t">{{ t }}</option>
-							</select>
+							<SelectMenu
+								v-model="addType"
+								:options="componentTypeOptions"
+								placeholder="Component type"
+							/>
 							<button class="btn btn-sm" :disabled="!addType" @click="AddComponent">Add component</button>
 						</div>
 						<div class="row">
-							<input
-								placeholder="Blueprint name (child object)"
-								v-model="addBlueprint"
-								@input="SearchBlueprint"
-							/>
+							<InputPlaceholder :value="addBlueprint" text="Blueprint name (child object)">
+								<input v-model="addBlueprint" @input="SearchBlueprint" />
+							</InputPlaceholder>
 							<button class="btn btn-sm" :disabled="!blueprintMatch" @click="AddBlueprint">
 								Add child
 							</button>
@@ -135,9 +135,7 @@
 							>
 						</div>
 						<div class="row">
-							<select v-model="addNested">
-								<option v-for="a in nestable" :key="a" :value="a">{{ a }}</option>
-							</select>
+							<SelectMenu v-model="addNested" :options="nestableOptions" placeholder="Asset" />
 							<button class="btn btn-sm" :disabled="!addNested" @click="AddNested">Nest asset</button>
 						</div>
 					</div>
@@ -145,14 +143,14 @@
 					<div class="section">
 						<div class="row header">Set a field</div>
 						<div class="row">
-							<select v-model="fieldMember">
-								<option v-for="m in members" :key="m.key" :value="m.key">{{ MemberLabel(m) }}</option>
-							</select>
-							<input placeholder="field (e.g. radius)" v-model="fieldName" class="short" />
-							<select v-model="fieldType" class="short">
-								<option v-for="t in fieldTypes" :key="t" :value="t">{{ t }}</option>
-							</select>
-							<input placeholder="value" v-model="fieldValue" class="short" />
+							<SelectMenu v-model="fieldMember" :options="memberOptions" />
+							<InputPlaceholder :value="fieldName" text="field (e.g. radius)">
+								<input v-model="fieldName" />
+							</InputPlaceholder>
+							<SelectMenu v-model="fieldType" class="short" :options="fieldTypes" />
+							<InputPlaceholder class="short" :value="fieldValue" text="value">
+								<input v-model="fieldValue" />
+							</InputPlaceholder>
 							<button class="btn btn-sm" :disabled="!fieldMember || !fieldName" @click="SetField">
 								Set
 							</button>
@@ -171,19 +169,15 @@
 							</button>
 						</div>
 						<div class="row">
-							<select v-model="conn.kind" class="short">
-								<option value="event">event</option>
-								<option value="property">property</option>
-								<option value="link">link</option>
-							</select>
-							<select v-model="conn.source">
-								<option v-for="m in members" :key="m.key" :value="m.key">{{ MemberLabel(m) }}</option>
-							</select>
-							<input placeholder="source field/event" v-model="conn.sourceField" class="short" />
-							<select v-model="conn.target">
-								<option v-for="m in members" :key="m.key" :value="m.key">{{ MemberLabel(m) }}</option>
-							</select>
-							<input placeholder="target field/event" v-model="conn.targetField" class="short" />
+							<SelectMenu v-model="conn.kind" class="short" :options="connectionKinds" />
+							<SelectMenu v-model="conn.source" :options="memberOptions" />
+							<InputPlaceholder :value="conn.sourceField" text="field or event">
+								<input v-model="conn.sourceField" />
+							</InputPlaceholder>
+							<SelectMenu v-model="conn.target" :options="memberOptions" />
+							<InputPlaceholder :value="conn.targetField" text="field or event">
+								<input v-model="conn.targetField" />
+							</InputPlaceholder>
 							<button class="btn btn-sm" :disabled="!canConnect" @click="Connect">Connect</button>
 						</div>
 					</div>
@@ -267,8 +261,12 @@ import {
 	UnparentFromAssetMessage
 } from '@/script/messages/MessagesIndex';
 import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetsPayload, signals } from '@/script/modules/Signals';
+import { effectiveOf, store } from '@/script/modules/BlueprintAssets';
 import { Log } from '@/script/modules/Logger';
 import { LOGLEVEL } from '@/script/types/Enums';
+import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
+import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
 
 /**
  * Editor-authored blueprint assets (ext/Server/AssetManager.lua): create a GameObject from nothing,
@@ -278,12 +276,11 @@ import { LOGLEVEL } from '@/script/types/Enums';
  */
 export default defineComponent({
 	name: 'AssetsComponent',
-	components: { WindowComponent },
+	components: { InputPlaceholder, SelectMenu, WindowComponent },
 	data() {
 		return {
 			title: 'Assets',
 			mode: 'list' as 'list' | 'new' | 'selection' | 'variant',
-			recipes: {} as { [name: string]: IAssetRecipe },
 			selectedName: '',
 			newName: '',
 			status: '',
@@ -302,11 +299,15 @@ export default defineComponent({
 			fieldType: 'Float32',
 			fieldValue: '',
 			fieldTypes: ['Float32', 'Int32', 'UInt32', 'Boolean', 'CString', 'Vec3', 'Vec4'],
+			connectionKinds: ['event', 'property', 'link'],
 			conn: { kind: 'event', source: '', sourceField: '', target: '', targetField: '' } as any,
 			state: { visible: false }
 		};
 	},
 	computed: {
+		recipes(): { [name: string]: IAssetRecipe } {
+			return store.recipes;
+		},
 		assets(): IAssetRecipe[] {
 			return Object.values(this.recipes).sort((a, b) => String(a.name).localeCompare(String(b.name)));
 		},
@@ -314,17 +315,20 @@ export default defineComponent({
 			return this.recipes[this.selectedName] || null;
 		},
 		members(): IAssetMember[] {
-			return this.selected ? this.Effective(this.selected).members : [];
+			return this.selected ? effectiveOf(this.selected).members : [];
 		},
 		connections(): IAssetConnection[] {
-			return this.selected ? this.Effective(this.selected).connections : [];
+			return this.selected ? effectiveOf(this.selected).connections : [];
 		},
-		componentTypes(): string[] {
+		memberOptions(): SelectOption[] {
+			return this.members.map((m) => ({ value: m.key, label: this.MemberLabel(m) }));
+		},
+		componentTypeOptions(): string[] {
 			const cfg = window.editor && window.editor.config;
 			return cfg && Array.isArray(cfg.assetMemberAllowed) ? cfg.assetMemberAllowed : [];
 		},
-		nestable(): string[] {
-			return this.assets.map((a) => a.name).filter((n) => n !== this.selectedName);
+		nestableOptions(): string[] {
+			return this.assets.filter((a) => a.name !== this.selectedName).map((a) => a.name);
 		},
 		blueprintMatch(): any {
 			return window.editor ? window.editor.blueprintManager.findByName(this.addBlueprint) : null;
@@ -426,19 +430,11 @@ export default defineComponent({
 			this.conn.target = first ? first.key : '';
 		},
 		onSetAssets(payload: IAssetsPayload) {
-			const next = { ...this.recipes };
-			for (const name of payload.removed || []) {
-				delete next[name];
-			}
-			for (const recipe of payload.recipes || []) {
-				next[recipe.name] = recipe;
-			}
-			this.recipes = next;
 			// The published recipe IS the acknowledgement of an edit.
 			if (!this.lastError && (payload.recipes || []).some((r) => r.name === this.selectedName)) {
 				this.status = '';
 			}
-			if (this.selectedName && !next[this.selectedName]) {
+			if (this.selectedName && !this.recipes[this.selectedName]) {
 				this.selectedName = '';
 			}
 		},
@@ -583,28 +579,6 @@ export default defineComponent({
 			window.vext.SendMessage(new DeleteAssetMessage(this.selected.name));
 			this.confirmDelete = false;
 		},
-		/** Mirror of AssetFactory:Effective for display: base members + the variant's recorded ops. */
-		Effective(recipe: IAssetRecipe, depth = 0): { members: IAssetMember[]; connections: IAssetConnection[] } {
-			if (!recipe.base || depth > 8) {
-				return { members: recipe.members || [], connections: recipe.connections || [] };
-			}
-			const base = this.recipes[recipe.base];
-			const eff = base ? this.Effective(base, depth + 1) : { members: [], connections: [] };
-			let members = eff.members.map((m) => ({ ...m }));
-			let connections = eff.connections.slice();
-			for (const o of recipe.ops || []) {
-				if (o.op === 'add') {
-					members.push(o.member);
-				} else if (o.op === 'remove') {
-					members = members.filter((m) => String(m.key).toUpperCase() !== String(o.key).toUpperCase());
-				} else if (o.op === 'connect') {
-					connections.push(o.connection);
-				} else if (o.op === 'disconnect') {
-					connections = connections.filter((c) => c.id !== o.id);
-				}
-			}
-			return { members, connections };
-		},
 		MemberLabel(m: IAssetMember): string {
 			if (m.blueprint && m.blueprint.asset) {
 				return 'Asset ' + m.blueprint.asset;
@@ -622,7 +596,7 @@ export default defineComponent({
 			// A member a variant removed is no longer effective: name it from the base.
 			const base = this.selected && this.selected.base ? this.recipes[this.selected.base] : null;
 			if (!m && base) {
-				m = this.Effective(base).members.find(same);
+				m = effectiveOf(base).members.find(same);
 			}
 			return m ? this.MemberLabel(m) : String(key).slice(0, 8);
 		},
@@ -654,6 +628,10 @@ export default defineComponent({
 	&.prompt {
 		flex-direction: column;
 		gap: 7px;
+
+		.asset-name {
+			flex: none;
+		}
 
 		.alert.warn {
 			color: #e0b64e;
@@ -693,6 +671,7 @@ export default defineComponent({
 
 	.a-name {
 		flex: 1 1 auto;
+		line-height: 16px;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -754,20 +733,21 @@ export default defineComponent({
 
 		.m-name {
 			flex: 1 1 auto;
+			line-height: 16px;
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
 
 		input,
-		select {
-			flex: 1 1 auto;
+		.select-menu {
+			flex: 1 1 0px;
 			min-width: 0;
 			height: 24px;
+		}
 
-			&.short {
-				flex: 0 1 110px;
-			}
+		.short {
+			flex: 0 1 110px;
 		}
 
 		.btn-sm {

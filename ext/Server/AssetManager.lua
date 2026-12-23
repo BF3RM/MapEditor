@@ -127,8 +127,9 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Publishing
 
-function AssetManager:PayloadFor(p_Recipes, p_Removed)
-	return json.encode({ recipes = p_Recipes or {}, removed = p_Removed or {} })
+---p_Full: the recipes are the whole library, so a receiver drops every recipe not in it.
+function AssetManager:PayloadFor(p_Recipes, p_Removed, p_Full)
+	return json.encode({ recipes = p_Recipes or {}, removed = p_Removed or {}, full = p_Full or nil })
 end
 
 ---Every current recipe, dependencies first (so a client building them in order never meets an
@@ -182,7 +183,7 @@ function AssetManager:SendLibraryTo(p_Player)
 	end
 
 	local s_Recipes = self:LibraryInOrder()
-	NetEvents:SendTo('MapEditor:Assets', p_Player, self:PayloadFor(s_Recipes))
+	NetEvents:SendTo('MapEditor:Assets', p_Player, self:PayloadFor(s_Recipes, nil, true))
 	m_Logger:Write('Sent ' .. #s_Recipes .. ' asset(s) to ' .. tostring(p_Player.name) .. ' on join')
 
 	return #s_Recipes
@@ -330,6 +331,27 @@ local function FindMember(p_Members, p_Key)
 	end
 end
 
+---The members and connections the recipe builds with: its own lists, or base + ops for a variant.
+local function EffectiveLists(p_Recipe)
+	if p_Recipe.base == nil then
+		return p_Recipe.members or {}, p_Recipe.connections or {}
+	end
+
+	local s_Members, s_Connections = AssetFactory:Effective(p_Recipe)
+
+	return s_Members or {}, s_Connections or {}
+end
+
+local function HasConnection(p_Connections, p_Id)
+	for _, l_Connection in ipairs(p_Connections) do
+		if tostring(l_Connection.id):upper() == tostring(p_Id):upper() then
+			return true
+		end
+	end
+
+	return false
+end
+
 ---Normalize a member definition coming from a client/harness: a key, a type, a blueprint reference
 ---for references, plain tables only.
 local function NormalizeMember(p_Member)
@@ -362,6 +384,9 @@ function AssetManager:ApplyOps(p_Recipe, p_Ops)
 
 			if s_Member == nil then
 				s_Err = s_MErr
+			elseif FindMember((EffectiveLists(p_Recipe)), s_Member.key) ~= nil then
+				-- A redo replayed after a refused undo must not add the member a second time.
+				s_Err = 'member ' .. s_Member.key .. ' already exists'
 			elseif s_Member.blueprint ~= nil and s_Member.blueprint.asset ~= nil and
 				(s_Member.blueprint.asset == p_Recipe.name or AssetFactory:DependsOn(s_Member.blueprint.asset, p_Recipe.name)) then
 				s_Err = 'nesting ' .. s_Member.blueprint.asset .. ' into ' .. p_Recipe.name .. ' would be a cycle'
@@ -459,7 +484,13 @@ function AssetManager:ApplyOps(p_Recipe, p_Ops)
 				s_C.source = tostring(s_C.source):upper()
 				s_C.target = tostring(s_C.target):upper()
 
-				if s_IsVariant then
+				local s_Members, s_Connections = EffectiveLists(p_Recipe)
+
+				if HasConnection(s_Connections, s_C.id) then
+					s_Err = 'connection ' .. s_C.id .. ' already exists'
+				elseif FindMember(s_Members, s_C.source) == nil or FindMember(s_Members, s_C.target) == nil then
+					s_Err = 'a connection needs both ends to be members of ' .. p_Recipe.name
+				elseif s_IsVariant then
 					p_Recipe.ops[#p_Recipe.ops + 1] = { op = 'connect', connection = s_C }
 				else
 					p_Recipe.connections[#p_Recipe.connections + 1] = s_C
@@ -506,12 +537,19 @@ end
 
 ---Edit an asset: one batch of ops = one new version. Dependents (variants of it, assets nesting it)
 ---get a new version too, and every live instance of a changed asset is moved onto its new version.
+---`p_BaseVersion`, when given, is the version the author built the ops against. A batch built on an
+---older version is refused, so an undo never applies to a recipe another editor changed meanwhile.
 ---@return boolean ok, table|string recipe or error, table|nil changed asset names
-function AssetManager:Edit(p_Name, p_Ops, p_Sender)
+function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion)
 	local s_Current = AssetFactory:GetRecipe(p_Name)
 
 	if s_Current == nil then
 		return false, 'no such asset: ' .. tostring(p_Name)
+	end
+
+	if p_BaseVersion ~= nil and p_BaseVersion ~= s_Current.version then
+		return false, p_Name .. ' is now at v' .. tostring(s_Current.version) .. ' (you edited v' ..
+			tostring(p_BaseVersion) .. '). Check it and edit again'
 	end
 
 	local s_Next = NextVersion(s_Current)
@@ -948,26 +986,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Project save / load / bake
 
-local PROJECT_TABLE = "project_assets"
-
-function AssetManager:EnsureProjectTable()
-	if self.m_ProjectTableReady then
-		return true
-	end
-
-	pcall(function() SQL:Open() end)
-
-	if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. PROJECT_TABLE .. ' (id INTEGER PRIMARY KEY AUTOINCREMENT, ' ..
-		'project_header_id INTEGER, name TEXT, recipe_json TEXT);') then
-		m_Logger:Error('Failed to create ' .. PROJECT_TABLE .. ': ' .. tostring(SQL:Error()))
-		return false
-	end
-
-	self.m_ProjectTableReady = true
-
-	return true
-end
-
 ---Every asset a set of live objects needs: those they are instances of, plus everything those nest or
 ---derive from, transitively. Names.
 function AssetManager:AssetsUsedBy(p_GameObjects)
@@ -1063,67 +1081,83 @@ function AssetManager:SerializeAsset(p_Recipe)
 end
 
 ---Save: the recipe of every asset the project uses (so the project loads on a box whose library does
----not have them) and each one's baked partition (project_ebx, empty object guid).
+---not have them) and each one's baked partition (project_ebx, empty object guid). A recipe or partition
+---that cannot be written fails the save. An asset that does not serialize keeps its editable recipe and
+---has no partition, which BuildLevel reports as a missing bake.
+---@return boolean ok, string|nil error, string[] assets without a bake
 function AssetManager:SaveIntoProject(p_HeaderId)
-	if not self:EnsureProjectTable() then
-		return 0
-	end
-
-	local s_Saved = 0
+	local s_Names = {}
 
 	for l_Name, _ in pairs(self:AssetsUsedBy(GameObjectManager.m_GameObjects)) do
-		local s_Recipe = AssetFactory:GetRecipe(l_Name)
+		s_Names[#s_Names + 1] = l_Name
+	end
 
-		if SQL:Query('INSERT INTO ' .. PROJECT_TABLE .. ' (project_header_id, name, recipe_json) VALUES (?, ?, ?)',
-			p_HeaderId, l_Name, json.encode(s_Recipe)) then
-			s_Saved = s_Saved + 1
-		else
-			m_Logger:Error('Could not store asset ' .. l_Name .. ' with the project: ' .. tostring(SQL:Error()))
-		end
+	table.sort(s_Names)
 
-		local s_Partition, s_Err = self:SerializeAsset(s_Recipe)
+	local s_Assets = {}
+
+	for _, l_Name in ipairs(s_Names) do
+		s_Assets[#s_Assets + 1] = { name = l_Name, recipe = AssetFactory:GetRecipe(l_Name) }
+	end
+
+	local s_Ok, s_Err = DataBaseManager:SaveProjectAssets(p_HeaderId, s_Assets)
+
+	if not s_Ok then
+		return false, s_Err, {}
+	end
+
+	local s_Unbaked = {}
+
+	for _, l_Asset in ipairs(s_Assets) do
+		local s_Partition, s_BakeErr = self:SerializeAsset(l_Asset.recipe)
+		local s_Json = nil
 
 		if s_Partition ~= nil then
-			local s_JsonOk, s_Json = pcall(function() return json.encode(s_Partition) end)
+			local s_JsonOk, s_Encoded = pcall(function() return json.encode(s_Partition) end)
+			s_Json = s_JsonOk and s_Encoded or nil
+			s_BakeErr = s_JsonOk and s_BakeErr or tostring(s_Encoded)
+		end
 
-			if s_JsonOk then
-				DataBaseManager:SaveProjectEbx(p_HeaderId, '', 'MapEditorAssets/' .. l_Name, s_Json)
-			end
-		else
-			m_Logger:Error('Could not serialize asset ' .. l_Name .. ' for the bake: ' .. tostring(s_Err))
+		if s_Json == nil then
+			m_Logger:Error('Could not bake asset ' .. l_Asset.name .. ': ' .. tostring(s_BakeErr))
+			s_Unbaked[#s_Unbaked + 1] = l_Asset.name
+		elseif not DataBaseManager:SaveProjectEbx(p_HeaderId, '', 'MapEditorAssets/' .. l_Asset.name, s_Json) then
+			return false, 'Could not store the bake of asset ' .. l_Asset.name .. ' with the project', {}
 		end
 	end
 
-	if s_Saved > 0 then
-		m_Logger:Write('Stored ' .. s_Saved .. ' asset(s) with project ' .. tostring(p_HeaderId))
+	if #s_Assets > 0 then
+		m_Logger:Write('Stored ' .. #s_Assets .. ' asset(s) with project ' .. tostring(p_HeaderId))
 	end
 
-	return s_Saved
+	return true, nil, s_Unbaked
 end
 
 ---Load: before the project's objects spawn, make sure every asset it saved is known. An asset the
 ---library lacks is imported as saved (same guids, so the saved objects resolve). One the library has
 ---is NOT overwritten: the library's current version is what instances follow; the saved version's guid
----is added to its history so the saved objects still resolve to it.
-function AssetManager:RestoreFromProject(p_HeaderId)
-	if not self:EnsureProjectTable() then
-		return 0
-	end
+---is added to its history so the saved objects still resolve to it. Clients get the whole library.
+---@param p_Assets table[]|nil the project's { name, recipe } (ProjectManager:ExportProject's "assets")
+---@return string[] problems one per saved asset that could not be restored or does not build
+function AssetManager:RestoreFromProject(p_Assets)
+	local s_Problems = {}
+	local s_Imported = {}
 
-	local s_Rows = SQL:Query('SELECT name, recipe_json FROM ' .. PROJECT_TABLE .. ' WHERE project_header_id = ?',
-		math.floor(p_HeaderId)) or {}
-	local s_Imported, s_Linked = {}, {}
+	for _, l_Asset in ipairs(p_Assets or {}) do
+		local s_Saved = l_Asset.recipe
 
-	for _, l_Row in ipairs(s_Rows) do
-		local s_Ok, s_Saved = pcall(function() return json.decode(l_Row.recipe_json) end)
-
-		if s_Ok and type(s_Saved) == 'table' and s_Saved.guid ~= nil then
+		if type(s_Saved) ~= 'table' or s_Saved.guid == nil then
+			s_Problems[#s_Problems + 1] = 'Asset ' .. tostring(l_Asset.name) .. ': the saved recipe is unreadable'
+		else
 			local s_Current = AssetFactory:GetRecipe(s_Saved.name)
 
 			if s_Current == nil then
 				AssetFactory:SetRecipe(s_Saved)
-				self:Store(s_Saved)
 				s_Imported[#s_Imported + 1] = s_Saved
+
+				if not self:Store(s_Saved) then
+					s_Problems[#s_Problems + 1] = 'Asset ' .. tostring(s_Saved.name) .. ' could not be added to the library'
+				end
 			elseif tostring(s_Current.guid):upper() ~= tostring(s_Saved.guid):upper() then
 				local s_Known = false
 
@@ -1137,8 +1171,10 @@ function AssetManager:RestoreFromProject(p_HeaderId)
 					s_Current.history = s_Current.history or {}
 					s_Current.history[#s_Current.history + 1] = tostring(s_Saved.guid):upper()
 					AssetFactory:SetRecipe(s_Current)
-					self:Store(s_Current)
-					s_Linked[#s_Linked + 1] = s_Current
+
+					if not self:Store(s_Current) then
+						s_Problems[#s_Problems + 1] = 'Asset ' .. tostring(s_Current.name) .. ': its library entry could not be updated'
+					end
 				end
 			end
 		end
@@ -1148,20 +1184,13 @@ function AssetManager:RestoreFromProject(p_HeaderId)
 		local s_BP, s_Err = AssetFactory:Materialize(l_Recipe)
 
 		if s_BP == nil then
-			m_Logger:Error('Imported asset ' .. tostring(l_Recipe.name) .. ' does not build: ' .. tostring(s_Err))
+			s_Problems[#s_Problems + 1] = 'Imported asset ' .. tostring(l_Recipe.name) .. ' does not build: ' .. tostring(s_Err)
 		end
 	end
 
-	local s_Publish = {}
+	NetEvents:Broadcast('MapEditor:Assets', self:PayloadFor(self:LibraryInOrder(), nil, true))
 
-	for _, l_R in ipairs(s_Imported) do s_Publish[#s_Publish + 1] = l_R end
-	for _, l_R in ipairs(s_Linked) do s_Publish[#s_Publish + 1] = l_R end
-
-	if #s_Publish > 0 then
-		self:Publish(s_Publish)
-	end
-
-	return #s_Imported + #s_Linked
+	return s_Problems
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1177,7 +1206,22 @@ function AssetManager:Reply(p_Player, p_Ok, p_Result)
 	end
 end
 
+---Only a player whose editor finished joining may change the library: the same gate as editor commands.
+function AssetManager:Authorize(p_Player)
+	if p_Player ~= nil and ServerTransactionManager:IsPlayerReady(p_Player) then
+		return true
+	end
+
+	self:Reply(p_Player, false, 'only a loaded editor client can change assets')
+
+	return false
+end
+
 function AssetManager:OnNetCreate(p_Player, p_Json)
+	if not self:Authorize(p_Player) then
+		return
+	end
+
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:Create(s_Args.name, s_Args.members, s_Args.connections)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
@@ -1188,23 +1232,39 @@ function AssetManager:OnNetCreate(p_Player, p_Json)
 end
 
 function AssetManager:OnNetEdit(p_Player, p_Json)
+	if not self:Authorize(p_Player) then
+		return
+	end
+
 	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result = self:Edit(s_Args.name, s_Args.ops, p_Player and p_Player.name or nil)
+	local s_Ok, s_Result = self:Edit(s_Args.name, s_Args.ops, p_Player.name, tonumber(s_Args.baseVersion))
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version } or s_Result)
 end
 
 function AssetManager:OnNetDelete(p_Player, p_Name)
+	if not self:Authorize(p_Player) then
+		return
+	end
+
 	local s_Ok, s_Result = self:Delete(p_Name)
 	self:Reply(p_Player, s_Ok, s_Ok and { deleted = p_Name } or s_Result)
 end
 
 function AssetManager:OnNetCreateVariant(p_Player, p_Json)
+	if not self:Authorize(p_Player) then
+		return
+	end
+
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:CreateVariant(s_Args.name, s_Args.base)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
 end
 
 function AssetManager:OnNetCreateFromSelection(p_Player, p_Json)
+	if not self:Authorize(p_Player) then
+		return
+	end
+
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:CreateFromSelection(s_Args.name, s_Args.guids, s_Args.replace ~= false,
 		p_Player and p_Player.name or nil)
@@ -1212,24 +1272,36 @@ function AssetManager:OnNetCreateFromSelection(p_Player, p_Json)
 end
 
 function AssetManager:OnNetPlace(p_Player, p_Json)
+	if not self:Authorize(p_Player) then
+		return
+	end
+
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:Place(s_Args.name, s_Args.transform, p_Player and p_Player.name or nil)
 	self:Reply(p_Player, s_Ok, s_Result)
 end
 
 function AssetManager:OnNetReparent(p_Player, p_Json)
+	if not self:Authorize(p_Player) then
+		return
+	end
+
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:Reparent(s_Args.guids, s_Args.parent, p_Player and p_Player.name or nil)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version } or s_Result)
 end
 
 function AssetManager:OnNetUnparent(p_Player, p_Guid)
+	if not self:Authorize(p_Player) then
+		return
+	end
+
 	local s_Ok, s_Result = self:Unparent(p_Guid, p_Player and p_Player.name or nil)
 	self:Reply(p_Player, s_Ok, s_Result)
 end
 
 function AssetManager:OnNetList(p_Player)
-	NetEvents:SendTo('MapEditor:Assets', p_Player, self:PayloadFor(self:LibraryInOrder()))
+	NetEvents:SendTo('MapEditor:Assets', p_Player, self:PayloadFor(self:LibraryInOrder(), nil, true))
 end
 
 AssetManager = AssetManager()
