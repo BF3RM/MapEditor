@@ -330,6 +330,7 @@ local function closeFourViews()
 	if not fourViews then return end
 	for _, id in ipairs(fourViews) do ClientUtils:DestroyRenderTargetView(id) end
 	fourViews = nil
+	LevelView:SetViews(nil)
 	WebUpdater:AddUpdate('FourViews', {})
 	changed = true
 end
@@ -350,7 +351,7 @@ Events:Subscribe('MapEditor:FourViews', function(message)
 	if model and model.bus then
 		center, diameter = assetBounds()
 	else
-		center = viewport:GetSelectionCenter() or camera.trans - camera.forward * 10
+		center = viewport.m_GizmoCenter or viewport:GetSelectionCenter() or camera.trans - camera.forward * 10
 		diameter = 12
 	end
 	local height = diameter * 1.15 / math.min(1, size[1] / size[2])
@@ -373,6 +374,7 @@ Events:Subscribe('MapEditor:FourViews', function(message)
 		or not ortho(fourViews[4], 90, 0, 'shadedWireframe') then
 		return closeFourViews()
 	end
+	LevelView:SetViews(fourViews)
 	WebUpdater:AddUpdate('FourViews', fourViews)
 end)
 

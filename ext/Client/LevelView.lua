@@ -8,11 +8,18 @@ function LevelView:__init()
 	self.m_Bounds = { left = -1, right = 1, bottom = -1, top = 1, aspect = 16 / 9 }
 	-- The planes through the camera and the four edges. They face the inside.
 	self.m_Planes = {}
+	-- The render targets that fill the Level panel in two rows, while the four views are open.
+	self.m_Views = nil
 end
 
 ---@param p_Bounds table { left, right, bottom, top, aspect }, aspect of the whole screen
 function LevelView:SetBounds(p_Bounds)
 	self.m_Bounds = p_Bounds
+end
+
+---@param p_Views number[]|nil ids of the four views, nil when they are closed
+function LevelView:SetViews(p_Views)
+	self.m_Views = p_Views
 end
 
 ---How far one unit of the screen coordinates goes to the side and up, one metre in front of the camera.
@@ -59,8 +66,26 @@ function LevelView:OnDraw()
 	end
 end
 
+---Draws a line in each of the four views.
+function LevelView:DrawInViews(p_From, p_To, p_Color)
+	local s_Bounds = self.m_Bounds
+	-- The engine wants window coordinates from 0 to 1, y down.
+	local s_Size = Vec2((s_Bounds.right - s_Bounds.left) / 4, (s_Bounds.top - s_Bounds.bottom) / 4)
+
+	for i, l_View in ipairs(self.m_Views) do
+		local s_Column, s_Row = (i - 1) % 2, i > 2 and 1 or 0
+		local s_Origin = Vec2((s_Bounds.left + 1) / 2 + s_Column * s_Size.x, (1 - s_Bounds.top) / 2 + s_Row * s_Size.y)
+		DebugRenderer:DrawRenderTargetLine(l_View, p_From, p_To, p_Color, s_Origin, s_Size)
+	end
+end
+
 ---Draws the part of a line that is inside the Level panel.
 function LevelView:DrawLine(p_From, p_To, p_Color)
+	if self.m_Views then
+		self:DrawInViews(p_From, p_To, p_Color)
+		return
+	end
+
 	local s_FromX, s_FromY, s_FromZ = p_From.x, p_From.y, p_From.z
 	local s_X, s_Y, s_Z = p_To.x - s_FromX, p_To.y - s_FromY, p_To.z - s_FromZ
 	local s_Start, s_End = 0, 1
@@ -89,8 +114,12 @@ function LevelView:DrawLine(p_From, p_To, p_Color)
 	DebugRenderer:DrawLine(Point(s_Start), Point(s_End), p_Color, p_Color)
 end
 
----@return boolean whether a whole ball is inside the Level panel
+---@return boolean whether a whole ball is inside the Level panel. False while the four views are open.
 function LevelView:Contains(p_Center, p_Radius)
+	if self.m_Views then
+		return false
+	end
+
 	for _, l_Plane in ipairs(self.m_Planes) do
 		if p_Center.x * l_Plane.x + p_Center.y * l_Plane.y + p_Center.z * l_Plane.z - l_Plane.offset < p_Radius then
 			return false

@@ -66,7 +66,11 @@ export default defineComponent({
 		};
 	},
 	methods: {
+		// Gameface runs animation callbacks before layout, so the panel has its new size after two frames.
 		resizeViewport() {
+			requestAnimationFrame(() => requestAnimationFrame(this.fitViews));
+		},
+		fitViews() {
 			if (this.views.length) {
 				const level = document.querySelector('.fx-viewport') as HTMLElement;
 				if (level && level.offsetWidth) this.openViews();
@@ -89,8 +93,7 @@ export default defineComponent({
 				window.vext.SendEvent('FourViews', 'close');
 			} else {
 				(this.$refs.dock as DockHost).open('level');
-				// A level tab that was behind a document has no size yet. Gameface runs animation callbacks before
-				// layout, so wait two frames.
+				// A level tab that was behind a document has no size yet.
 				requestAnimationFrame(() => requestAnimationFrame(this.openViews));
 			}
 		},

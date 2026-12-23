@@ -547,8 +547,9 @@ function NativeViewport:OnDraw()
 	-- Gizmo centre = the origin JS pushed (selectionGroup world origin, matching the
 	-- original TransformControls attach point + the JS drag hit-test), falling back
 	-- to the averaged AABB centre if none was sent yet.
+	-- The mouse works on the whole screen, so the four views have no handles.
 	local s_Center = nil
-	if self.m_GizmoMode ~= 'select' then
+	if self.m_GizmoMode ~= 'select' and not LevelView.m_Views then
 		s_Center = self.m_GizmoCenter or self:GetSelectionCenter()
 	end
 	if s_Center ~= nil then
