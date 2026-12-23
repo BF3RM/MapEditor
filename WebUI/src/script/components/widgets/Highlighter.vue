@@ -31,11 +31,15 @@ export default defineComponent({
 </script>
 
 <style lang="scss">
-.highlighter * {
-	display: inline;
+.highlighter {
+	/* Gameface wraps a text next to an inline element. As flex items they stay on one line. */
+	display: flex;
+	flex-direction: row;
+	white-space: pre;
 }
 
 .highlightText {
 	background-color: #fdff32;
+	color: #15181b;
 }
 </style>

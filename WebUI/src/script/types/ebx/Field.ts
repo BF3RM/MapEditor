@@ -68,7 +68,11 @@ function parseValue(json: EBX.JSON.Field<any>): any {
 			return null;
 		}
 
-		return new Reference(json.$value.$partitionGuid.toUpperCase(), json.$value.$instanceGuid.toUpperCase());
+		return new Reference(
+			json.$value.$partitionGuid.toUpperCase(),
+			json.$value.$instanceGuid.toUpperCase(),
+			json.$value.$name
+		);
 	}
 
 	if (typeof json.$value === 'object') {

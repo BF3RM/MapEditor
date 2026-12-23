@@ -21,7 +21,7 @@
 					<!-- Gameface draws a native <button> with its own white face, ignoring our colours:
 					     every inspector action is a plain element instead. -->
 					<span
-						v-if="isComponentArray && !networked && !isRemoved(value)"
+						v-if="isComponentArray && canChangeComponents && !networked && !isRemoved(value)"
 						class="comp-remove"
 						title="Remove this component from this instance (recorded as an override; revert from the Overrides panel)"
 						@click.stop="onRemoveComponent(value)"
@@ -40,13 +40,13 @@
 				</div>
 				<!-- Components this instance added at runtime (structural overrides). They are not in
 				     the base partition, so they cannot render as fields; list them so the add is visible. -->
-				<div v-for="op in runtimeAdds" :key="'add-' + op.key" class="array-row runtime-added">
+				<div v-for="op in runtimeAdds" :key="'add-' + op.element.guid" class="array-row runtime-added">
 					<span class="comp-badge">runtime</span>
-					<span class="comp-type">{{ op.typeName }}</span>
-					<span class="comp-key">{{ String(op.key).slice(0, 8) }}</span>
+					<span class="comp-type">{{ op.element.type }}</span>
+					<span class="comp-key">{{ op.element.guid.slice(0, 8) }}</span>
 				</div>
 			</div>
-			<div v-if="isComponentArray" class="comp-add">
+			<div v-if="isComponentArray && canChangeComponents" class="comp-add">
 				<!-- A vehicle (networked blueprint) cannot build a runtime component on either realm, and
 				     the ext refuses the op (GameObject:SetOverrides) -- so offer nothing to click. -->
 				<span
@@ -68,12 +68,9 @@
 							>{{ t }}</span
 						>
 					</div>
-					<input
-						v-else
-						v-model="addType"
-						class="comp-add-type"
-						placeholder="Type name (unrestricted dev instance)"
-					/>
+					<InputPlaceholder v-else :value="addType" text="Type name (unrestricted dev instance)">
+						<input v-model="addType" class="comp-add-type" />
+					</InputPlaceholder>
 					<span
 						class="comp-add-btn"
 						:class="{ disabled: !addType }"
@@ -100,12 +97,20 @@ import Field from '../../../../types/ebx/Field';
 import Property from './Property.vue';
 import Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
-import { addComponentNode, IStructuralNode, removeComponentNode } from '@/script/modules/StructuralOverrides';
+import { addRecord, IEbxRecord, removeRecord } from '@/script/modules/StructuralOverrides';
 import { IEditorConfig, signals } from '@/script/modules/Signals';
+import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
 export default Vue.extend({
 	name: 'ArrayProperty',
+	// See Property.vue.
+	inject: {
+		propertyAccess: {
+			default: () => ({ readOnly: false, ownOnly: false })
+		}
+	},
 	components: {
+		InputPlaceholder,
 		Property
 	},
 	props: {
@@ -138,6 +143,10 @@ export default Vue.extend({
 		}
 	},
 	computed: {
+		canChangeComponents(): boolean {
+			const access = (this as any).propertyAccess;
+			return !access.readOnly && !access.ownOnly;
+		},
 		countLabel(): string {
 			const n = this.field.value.length;
 			return n + (n === 1 ? ' element' : ' elements');
@@ -150,8 +159,8 @@ export default Vue.extend({
 			const first = (this.field.value as any[])[0];
 			return first === undefined || (first && first.value instanceof Reference);
 		},
-		/** Structural ops parked on this array by GameObject.MergeOverride (`__ops`). */
-		runtimeOps(): IStructuralNode[] {
+		/** Add and remove records of this array (GameObject.EBXOverrides lists them under `__ops`). */
+		runtimeOps(): IEbxRecord[] {
 			const ops = this.overrides && (this.overrides as any).__ops;
 			return Array.isArray(ops) ? ops : [];
 		},
@@ -168,16 +177,18 @@ export default Vue.extend({
 			}
 			const e: any = (window as any).editor;
 			const sel = e && e.selectionGroup ? e.selectionGroup.selectedGameObjects : [];
-			return sel.some((go: any) => go && go.blueprintCtrRef && go.blueprintCtrRef.typeName === 'VehicleBlueprint');
+			return sel.some(
+				(go: any) => go && go.blueprintCtrRef && go.blueprintCtrRef.typeName === 'VehicleBlueprint'
+			);
 		},
-		runtimeAdds(): IStructuralNode[] {
-			return this.runtimeOps.filter((op: IStructuralNode) => op.op === 'add');
+		runtimeAdds(): IEbxRecord[] {
+			return this.runtimeOps.filter((op: IEbxRecord) => op.op === 'add');
 		},
 		removedGuids(): Set<string> {
 			return new Set(
 				this.runtimeOps
-					.filter((op: IStructuralNode) => op.op === 'remove')
-					.map((op: IStructuralNode) => String(op.guid).toUpperCase())
+					.filter((op: IEbxRecord) => op.op === 'remove')
+					.map((op: IEbxRecord) => String(op.key).toUpperCase())
 			);
 		}
 	},
@@ -197,26 +208,20 @@ export default Vue.extend({
 			}
 			return this.removedGuids.has(ref.instanceGuid.toString().toUpperCase());
 		},
-		// Emits a BARE op node (no `field`): the parent Property names the array and attaches the
-		// owning instance, exactly as it does for a value edit (Property.onChangeValue).
+		// The records name this array with an empty path: the enclosing Property prepends its field.
 		onAddComponent() {
 			if (!this.addType) {
 				return;
 			}
-			const node = addComponentNode(this.field.name, this.addType);
-			const bare: any = { ...node };
-			delete bare.field;
-			this.$emit('input', bare);
+			const realm = { value: window.editor.config.componentRealm(this.addType) };
+			this.$emit('input', addRecord([], this.addType, { realm }));
 		},
 		onRemoveComponent(element: Field<any>) {
 			const ref = element.value as any;
 			if (!(ref instanceof Reference)) {
 				return;
 			}
-			const node = removeComponentNode(this.field.name, ref.instanceGuid.toString());
-			const bare: any = { ...node };
-			delete bare.field;
-			this.$emit('input', bare);
+			this.$emit('input', removeRecord([], ref.instanceGuid.toString()));
 		}
 	},
 	data() {

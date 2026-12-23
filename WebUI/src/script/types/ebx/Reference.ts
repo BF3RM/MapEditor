@@ -6,7 +6,7 @@ export default class Reference {
 	public partitionGuid: Guid;
 	public instanceGuid: Guid;
 
-	constructor(partitionGuid: string, instanceGuid: string) {
+	constructor(partitionGuid: string, instanceGuid: string, public readonly name?: string) {
 		this.partitionGuid = new Guid(partitionGuid);
 		this.instanceGuid = new Guid(instanceGuid);
 	}

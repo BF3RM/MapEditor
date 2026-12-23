@@ -27,49 +27,7 @@
 import Vue, { PropType } from 'vue';
 
 import Field from '../../../../types/ebx/Field';
-import YAML from 'yaml';
-import axios from 'axios';
-
-export interface IEnumOption {
-	name: string;
-	value: number;
-}
-
-// Enums the inspector needs offline. The VU-Docs fetch below needs the internet, which a game
-// client may not have; these cover the fields every GameObjectData carries.
-const BUILTIN_ENUMS: { [type: string]: IEnumOption[] } = {
-	Realm: [
-		{ name: 'Client', value: 0 },
-		{ name: 'Server', value: 1 },
-		{ name: 'ClientAndServer', value: 2 },
-		{ name: 'None', value: 3 },
-		{ name: 'Pipeline', value: 4 }
-	]
-};
-
-// One request per enum type, however many fields of it are on screen.
-const enumCache: { [type: string]: Promise<IEnumOption[]> } = {};
-
-function loadEnum(type: string): Promise<IEnumOption[]> {
-	if (BUILTIN_ENUMS[type]) {
-		return Promise.resolve(BUILTIN_ENUMS[type]);
-	}
-	if (!enumCache[type]) {
-		enumCache[type] = axios
-			.get('https://raw.githubusercontent.com/EmulatorNexus/VU-Docs/master/types/fb/' + type + '.yaml')
-			.then((res: any) => {
-				const values = (YAML.parse(res.data) || {}).values || {};
-				return Object.keys(values)
-					.map((key) => ({ name: key.replace(type + '_', ''), value: Number(values[key].value) }))
-					.sort((a, b) => a.value - b.value);
-			})
-			.catch(() => {
-				delete enumCache[type];
-				return [];
-			});
-	}
-	return enumCache[type];
-}
+import { EnumMember, enumMembers } from '@/script/modules/GameEnums';
 
 export default Vue.extend({
 	name: 'EnumProperty',
@@ -93,9 +51,18 @@ export default Vue.extend({
 	data() {
 		return {
 			open: false,
-			loading: false,
-			options: [] as IEnumOption[]
+			loading: true,
+			options: [] as EnumMember[]
 		};
+	},
+	created() {
+		enumMembers(this.enumTypeName).then((members) => {
+			this.options = members.map((member) => ({
+				name: member.name.replace(this.enumTypeName + '_', ''),
+				value: member.value
+			}));
+			this.loading = false;
+		});
 	},
 	computed: {
 		enumTypeName(): string {
@@ -106,14 +73,9 @@ export default Vue.extend({
 			return Number(v);
 		},
 		currentName(): string {
-			const known = (this.options as IEnumOption[]).find((o) => o.value === this.currentValue);
+			const known = (this.options as EnumMember[]).find((o) => o.value === this.currentValue);
 			if (known) {
 				return known.name;
-			}
-			const builtin = BUILTIN_ENUMS[this.enumTypeName];
-			const fromBuiltin = builtin && builtin.find((o) => o.value === this.currentValue);
-			if (fromBuiltin) {
-				return fromBuiltin.name;
 			}
 			// The live serializer names the value ($enumValue) when VEXT exposes the enum table;
 			// only an override (a bare number) can leave it unnamed.
@@ -126,13 +88,6 @@ export default Vue.extend({
 	methods: {
 		toggle() {
 			this.open = !this.open;
-			if (this.open && this.options.length === 0) {
-				this.loading = true;
-				loadEnum(this.enumTypeName).then((options) => {
-					this.options = options;
-					this.loading = false;
-				});
-			}
 		},
 		pick(value: number) {
 			this.open = false;

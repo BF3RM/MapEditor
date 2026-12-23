@@ -1,98 +1,82 @@
 /**
- * Structural overrides: add / remove an element of an EBX array at runtime, per instance.
+ * EbxEdits records (MapEditor ext/Shared/EbxEdits.lua) as the WebUI builds and shows them.
  *
- * A value override is a chain of `{field, value}` nodes ending in a printable leaf. A STRUCTURAL
- * override is a chain ending in an OP node instead -- the ext (EBXManager:ApplyArrayOp) consumes:
+ * A record names a path from the blueprint: a string step is a field name, a number a 1-based array index and
+ * { guid, index } the array element with that instance guid (index is for display only). Every map of records is
+ * keyed by recordId, the id the ext derives with the same rule (EbxEdits.Id).
  *
- *   { field: 'components', op: 'add', typeName: 'BoolEntityData', key: '<guid>', fields: {...} }
- *   { field: 'components', op: 'remove', guid: '<instanceGuid of the element>' }
- *
- * and records it under `<path>.components#add:<key>` / `#remove:<guid>`. The same node sent back
- * with `revert: true` drops the recorded op again (GameObject:SetOverrides, server side); that is
- * the structural equivalent of re-sending a value leaf's oldValue, and what undo uses.
- *
- * This module has NO imports on purpose: it is the one piece of the override grammar that is
- * tested offline with plain node (WebUI/tests/), so it must compile standalone.
+ * This module has NO imports on purpose: it is tested offline with plain node (WebUI/tests/), so it must compile
+ * standalone.
  */
 
-export type StructuralOp = 'add' | 'remove';
+export type PathStep = string | number | { guid: string; index?: number };
 
-export interface IStructuralNode {
-	field: string;
-	op: StructuralOp;
-	/** add: the type to construct. */
-	typeName?: string;
-	/** add: guid of the new element (chosen by the WebUI so the path is stable across realms). */
-	key?: string;
-	/** add: initial leaf values, { name: { type, value } }. */
-	fields?: { [name: string]: { type: string; value: any } };
-	/** remove: instanceGuid of the element to drop. */
-	guid?: string;
-	/** Undo marker: drop the recorded op instead of applying it. */
-	revert?: boolean;
-	/** Carried like on any node; the ext ignores it for ops. */
-	reference?: any;
+export interface IEbxElement {
+	type: string;
+	guid: string;
+	fields: { [name: string]: { value: any; ref?: boolean } };
+}
+
+export interface IEbxRecord {
+	id: string;
+	op: 'set' | 'add' | 'remove';
+	path: PathStep[];
 	type?: string;
+	value?: any;
+	ref?: boolean;
+	stock?: any;
+	element?: IEbxElement;
+	key?: string;
+	target?: { partition: string; instance: string };
+	label?: string;
 }
 
-export function isStructuralNode(node: any): node is IStructuralNode {
-	return !!node && typeof node === 'object' && (node.op === 'add' || node.op === 'remove');
+/** A record whose path is not complete yet: each inspector level prepends its step, the top sets the id. */
+export type IEbxRecordDraft = Omit<IEbxRecord, 'id'>;
+
+export function isRecord(value: any): value is IEbxRecordDraft {
+	return (
+		!!value &&
+		typeof value === 'object' &&
+		Array.isArray(value.path) &&
+		(value.op === 'set' || value.op === 'add' || value.op === 'remove')
+	);
 }
 
-/** Walk a chain to its terminal op node, or null when it ends in a value leaf. */
-export function structuralLeaf(chain: any): IStructuralNode | null {
-	let node = chain;
-	let guard = 0;
-	while (node && typeof node === 'object' && guard++ < 64) {
-		if (isStructuralNode(node)) {
-			return node;
-		}
-		node = node.value;
+function stepId(step: PathStep): string {
+	return typeof step === 'object' ? step.guid.toUpperCase() : String(step);
+}
+
+export function recordId(record: IEbxRecordDraft): string {
+	const path = record.path.map(stepId).join('.');
+	if (record.op === 'add') {
+		return path + '#add:' + record.element!.guid;
 	}
-	return null;
+	if (record.op === 'remove') {
+		return path + '#remove:' + record.key;
+	}
+	return path;
 }
 
-/** The override key the ext records for an op node at `pathSoFar` (no leading dot). */
-export function structuralSuffix(node: IStructuralNode): string {
-	return node.op === 'add' ? `#add:${node.key}` : `#remove:${node.guid}`;
+export function withId(record: IEbxRecordDraft): IEbxRecord {
+	return { ...record, id: recordId(record) };
 }
 
-/**
- * Dot-path of a chain, matching the ext's key (without its leading dot): value chains give
- * `object.components.1.radius`; structural ones `object.components#add:<key>`.
- */
-export function chainPath(chain: any, isPrintable: (type: any) => boolean): string {
-	const parts: string[] = [];
-	let node = chain;
-	let guard = 0;
-	while (node && typeof node === 'object' && 'field' in node && guard++ < 64) {
-		parts.push(String(node.field));
-		if (isStructuralNode(node)) {
-			return parts.join('.') + structuralSuffix(node);
-		}
-		if (isPrintable(node.type) || node.ref === true) {
-			break;
-		}
-		node = node.value;
+/** The step for the field `name`. Array elements have numeric names, and those that hold a reference have a guid. */
+export function fieldStep(name: string, instanceGuid?: string): PathStep {
+	if (isNaN(Number(name))) {
+		return name;
 	}
-	return parts.join('.');
+	return instanceGuid ? { guid: instanceGuid.toUpperCase(), index: Number(name) } : Number(name);
 }
 
-/** The same chain with its op node's `revert` flag toggled (undo of an add/remove, redo of an undo). */
-export function invertStructuralChain(chain: any): any {
-	if (isStructuralNode(chain)) {
-		const out: any = { ...chain };
-		if (chain.revert === true) {
-			delete out.revert;
-		} else {
-			out.revert = true;
-		}
-		return out;
-	}
-	if (chain && typeof chain === 'object' && chain.value !== undefined) {
-		return { ...chain, value: invertStructuralChain(chain.value) };
-	}
-	return chain;
+export function withSteps(steps: PathStep[], record: IEbxRecordDraft): IEbxRecordDraft {
+	return { ...record, path: [...steps, ...record.path] };
+}
+
+/** A set back to its stock value is not a record. */
+export function isStock(record: IEbxRecordDraft): boolean {
+	return record.op === 'set' && JSON.stringify(record.value) === JSON.stringify(record.stock);
 }
 
 /** A fresh element guid for an add. Random v4-shaped, upper-case like every other guid on the wire. */
@@ -109,28 +93,69 @@ export function newElementKey(random: () => number = Math.random): string {
 	return `${hex(8)}-${hex(4)}-4${hex(3)}-${variant.toString(16)}${hex(3)}-${hex(12)}`.toUpperCase();
 }
 
-export function addComponentNode(
-	arrayField: string,
-	typeName: string,
-	fields: { [name: string]: { type: string; value: any } } = {},
-	key: string = newElementKey()
-): IStructuralNode {
-	return { field: arrayField, op: 'add', typeName, key, fields };
+/** Append a new `type` element to the array `path` names. */
+export function addRecord(
+	path: PathStep[],
+	type: string,
+	fields: IEbxElement['fields'] = {},
+	guid: string = newElementKey()
+): IEbxRecordDraft {
+	return { op: 'add', path, element: { type, guid, fields } };
 }
 
-export function removeComponentNode(arrayField: string, elementGuid: string): IStructuralNode {
-	return { field: arrayField, op: 'remove', guid: String(elementGuid).toUpperCase() };
+/** Remove the element whose instance guid (or connection key) is `key` from the array `path` names. */
+export function removeRecord(path: PathStep[], key: string): IEbxRecordDraft {
+	return { op: 'remove', path, key: String(key).toUpperCase() };
 }
 
-/** Human label for the Overrides panel: `components +BoolEntityData` / `components -<guid>`. */
-export function describeStructural(node: IStructuralNode): { label: string; newValue: string; oldValue: string } {
-	if (node.op === 'add') {
-		return {
-			label: `${node.field} + ${node.typeName}`,
-			oldValue: 'absent',
-			newValue: `added ${node.typeName}`
-		};
+function treeKey(step: PathStep): string | number {
+	return typeof step === 'object' ? step.index ?? step.guid.toUpperCase() : step;
+}
+
+/** The path as the inspector tree indexes it: a { guid, index } step shows its index. */
+export function displayPath(path: PathStep[]): string {
+	return path.map(treeKey).join('.');
+}
+
+function lastField(path: PathStep[]): string {
+	const names = path.filter((step) => typeof step === 'string') as string[];
+	return names[names.length - 1] || '';
+}
+
+/** One row of the Overrides panel. */
+export function describe(record: IEbxRecord): { path: string; label: string; newValue: any; oldValue: any } {
+	const path = displayPath(record.path);
+	const field = lastField(record.path);
+	if (record.op === 'add') {
+		const type = record.element!.type;
+		return { path, label: `${field} + ${type}`, oldValue: 'absent', newValue: `added ${type}` };
 	}
-	const short = String(node.guid || '').slice(0, 8);
-	return { label: `${node.field} − ${short}`, oldValue: 'present', newValue: 'removed' };
+	if (record.op === 'remove') {
+		const short = String(record.key || '').slice(0, 8);
+		return { path, label: `${field} − ${short}`, oldValue: 'present', newValue: 'removed' };
+	}
+	return { path, label: field, newValue: record.value, oldValue: record.stock };
+}
+
+/**
+ * Put `record` into the inspector's override tree at `path` (record.path, or the part of it below the instance a
+ * tree is built for). A set puts its value at the leaf. Adds and removes are listed under `__ops` of their array.
+ */
+export function addToTree(out: any, path: PathStep[], record: IEbxRecord) {
+	const keys = path.map(treeKey);
+	const nodeKeys = record.op === 'set' ? keys.slice(0, -1) : keys;
+
+	let node = out;
+	for (const key of nodeKeys) {
+		if (!node[key] || typeof node[key] !== 'object') {
+			node[key] = {};
+		}
+		node = node[key];
+	}
+
+	if (record.op === 'set') {
+		node[keys[keys.length - 1]] = record.value;
+	} else {
+		node.__ops = [...(node.__ops || []), record];
+	}
 }

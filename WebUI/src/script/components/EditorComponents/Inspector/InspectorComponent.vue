@@ -1,480 +1,390 @@
 <template>
-	<div class="EditorComponent panel inspector-component scrollable">
-		<div class="panel-header">Inspector</div>
+	<div class="EditorComponent panel inspector-component">
 		<div class="panel-body">
-			<div class="header">
-				<!-- Icon beside the name, not a 48px square above it. The icon was an <img> with no
-				     src, drawn by a `.Icon-<type>` CSS background that Gameface never paints, so
-				     in-game it was an empty box taking a row of its own. Real src, like the
-				     Explorer's type icons. -->
-				<div class="title-row">
-					<div id="IconAndEnable" :class="enabled ? 'enabled' : ''">
-						<img class="type-icon" :src="typeIconSrc" alt="" />
-					</div>
-					<input
-						class="name-input"
-						:class="{ disabled: multiSelection }"
-						:value="displayName"
-						:disabled="multiSelection"
-						id="name"
-						@blur="onNameChange"
-					/>
-				</div>
-				<div id="NameAndVariation">
-					<div class="type-row">
-						<span class="blueprint-type" v-if="!multiSelection">
-							{{ blueprintType ? blueprintType : 'No type' }}
-						</span>
-						<span class="blueprint-type" v-else> Multiselection </span>
-						<!-- Gameface port: native checkbox doesn't toggle reliably -> plain
-						     clickable div (same enable()/disable() path). -->
-						<div class="fx-checkbox" :class="{ checked: enabled, disabled: multiSelection }">
-							<span class="fx-checkbox-box" @click="onToggleEnable">
-								<span class="fx-check"></span>
+			<div v-if="!target && !multiSelection" class="empty">Nothing selected</div>
+			<template v-else>
+				<div class="head">
+					<img class="type-icon" :class="{ disabled: target && !enabled }" :src="typeIconSrc" alt="" />
+					<div class="head-text">
+						<input
+							v-if="target"
+							class="name-input"
+							:value="displayName"
+							@blur="onNameChange"
+							@keydown.enter="$event.target.blur()"
+						/>
+						<div v-else class="name">{{ nOfObjectsInGroup }} objects</div>
+						<div v-if="target" class="subtitle">
+							<span class="type">{{ target.blueprintCtrRef.typeName || 'No type' }}</span>
+							<span
+								class="link"
+								:title="'Show ' + blueprintPath + ' in the asset browser'"
+								@click="onReveal"
+							>
+								{{ blueprintPath }}
 							</span>
-							<span class="fx-checkbox-label" @click="onToggleEnable">Enabled</span>
 						</div>
 					</div>
+				</div>
+
+				<div class="filter">
+					<Search v-model="filter.text" placeholder="Filter properties" />
+				</div>
+
+				<div v-if="shows('Transform', ['Position', 'Rotation', 'Scale'])" class="section">
+					<div class="section-head" @click="toggle('transform')">
+						<span class="fx-caret" :class="{ open: !collapsed.transform }"></span>
+						Transform
+						<span class="section-note">{{ isPinnedAway ? 'world' : worldSpace }}</span>
+					</div>
+					<div v-if="!collapsed.transform" class="section-body transform-container">
+						<linear-transform-control
+							v-if="isPinnedAway"
+							:hideLabel="false"
+							:value="target.transform"
+							@input="onPinnedInput"
+							@dragend="onPinnedEnd"
+							@blur="onPinnedEnd"
+						/>
+						<linear-transform-control
+							v-else-if="worldSpace === 'local'"
+							:hideLabel="false"
+							:value="localTransform"
+							@input="onInput"
+							@dragend="onEndDrag"
+							@blur="onEndDrag"
+						/>
+						<linear-transform-control
+							v-else
+							:hideLabel="false"
+							:value="transform"
+							@input="onInput"
+							@dragend="onEndDrag"
+							@blur="onEndDrag"
+						/>
+					</div>
+				</div>
+
+				<template v-if="target">
+					<div
+						v-if="
+							shows('Behavior', ['Open Blueprint', gameplayLabel, 'Enabled', 'Variation', variationNames])
+						"
+						class="section"
+					>
+						<div class="section-head" @click="toggle('behavior')">
+							<span class="fx-caret" :class="{ open: !collapsed.behavior }"></span>
+							Behavior
+						</div>
+						<div v-if="!collapsed.behavior" class="section-body">
+							<div v-if="gameplayLabel" class="action" @click="onOpenGameplay">{{ gameplayLabel }}</div>
+							<div class="action" @click="onOpenBlueprint">Open Blueprint</div>
+							<div class="field">
+								<span class="label">Enabled</span>
+								<!-- Native checkbox does not toggle reliably in Gameface. -->
+								<div class="fx-checkbox" :class="{ checked: enabled }">
+									<span class="fx-checkbox-box" @click="onToggleEnable">
+										<span class="fx-check"></span>
+									</span>
+								</div>
+							</div>
+							<div v-if="variations.length > 1" class="field top">
+								<span class="label">Variation</span>
+								<div class="variation-list">
+									<div
+										v-for="variation of variations"
+										:key="variation.hash"
+										class="variation-option"
+										:class="{ active: target.variation === variation.hash }"
+										@click="onVariationClick(variation.hash)"
+									>
+										{{ variation.name ? variation.name : 'Default variation' }}
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+
 					<!-- Editor prefab membership (ext PrefabManager tag). Update writes this placed
 					     instance back as a new version; Revert rebuilds it from the definition. -->
-					<div v-if="!multiSelection && prefabTag" class="prefab-badge">
-						<span class="prefab-label" :title="'instance ' + prefabTag.instanceId">
-							Prefab <b>{{ prefabTag.name }}</b> v{{ prefabTag.version }} &middot; member
-							{{ prefabTag.member }}
-						</span>
-						<span
-							class="prefab-btn"
-							title="Write the current state of this placed instance (all members) back into the prefab as a new version"
-							@click="onPrefabUpdate"
-						>
-							Update prefab
-						</span>
-						<span
-							class="prefab-btn"
-							title="Rebuild this placed instance from the prefab's definition (same instance, fresh objects)"
-							@click="onPrefabRevert"
-						>
-							Revert instance
-						</span>
-					</div>
-				</div>
-				<div
-					v-if="!multiSelection"
-					class="details"
-					:class="{ collapsed: toggleState.info }"
-					style="width: 100%; min-width: 0"
-				>
-					<div @click="toggleState.info = !toggleState.info" class="toggle">
-						<span class="fx-caret" :class="{ open: !toggleState.info }"></span>
-						Details
-					</div>
-					<div class="details-grid">
-						<div>
-							<label for="bp-instance-guid">Instance Guid</label>
-							<input
-								id="bp-instance-guid"
-								:value="blueprintGuid"
-								readonly
-								@click="$event.target.select()"
-							/>
+					<div v-if="prefabTag && shows('Prefab', [prefabTag.name])" class="section">
+						<div class="section-head" @click="toggle('prefab')">
+							<span class="fx-caret" :class="{ open: !collapsed.prefab }"></span>
+							Prefab
 						</div>
-						<div>
-							<label for="bp-partition-guid">Partition Guid</label>
-							<input
-								id="bp-partition-guid"
-								:value="blueprintPartitionGuid"
-								readonly
-								@click="$event.target.select()"
-							/>
-						</div>
-						<div>
-							<label for="bp-guid">Guid</label>
-							<input id="bp-guid" :value="gameObjectGuid" readonly @click="$event.target.select()" />
-						</div>
-						<div>
-							<label for="bp-partition-type">Type</label>
-							<input id="bp-type" :value="blueprintType" readonly @click="$event.target.select()" />
-						</div>
-						<div class="block">
-							<label for="bp-name">Full name</label>
-							<input id="bp-name" :value="blueprintName" readonly @click="$event.target.select()" />
-						</div>
-					</div>
-				</div>
-				<div
-					v-if="!multiSelection"
-					class="variations"
-					:class="{ collapsed: toggleState.variations }"
-					style="width: 100%; min-width: 0"
-				>
-					<div @click="toggleState.variations = !toggleState.variations" class="toggle">
-						<span class="fx-caret" :class="{ open: !toggleState.variations }"></span>
-						Variations
-					</div>
-					<div class="variations-grid">
-						<div id="Variation" class="variation" v-if="!multiSelection">
-							<!-- Gameface port: variation options listed directly (no dropdown). -->
-							<div class="variation-list">
-								<div
-									v-for="variation of blueprintVariations"
-									:key="variation.hash"
-									class="variation-option"
-									:class="{ active: selectedVariation === variation.hash }"
-									@click="onVariationClick(variation.hash)"
-								>
-									{{ variation.name ? variation.name : 'Default variation' }}
-								</div>
+						<div v-if="!collapsed.prefab" class="section-body">
+							<div class="field">
+								<span class="label">Definition</span>
+								<span class="value" :title="'instance ' + prefabTag.instanceId">
+									{{ prefabTag.name }} v{{ prefabTag.version }}
+								</span>
+							</div>
+							<div class="field">
+								<span class="label">Member</span>
+								<span class="value">{{ prefabTag.member }}</span>
+							</div>
+							<div class="actions">
+								<div class="action" @click="onOpenPrefab">Open Prefab</div>
 							</div>
 						</div>
 					</div>
-				</div>
-			</div>
-			<div class="inner">
-				<div class="transform-container">
-					<linear-transform-control
-						v-if="worldSpace === 'local'"
-						class="lt-control"
-						:hideLabel="false"
-						:value="localTransform"
-						@input="onLocalInput"
-						@dragend="onEndDrag"
-						@blur="onEndDrag"
-					/>
-					<linear-transform-control
-						v-else
-						class="lt-control"
-						:hideLabel="false"
-						:value="transform"
-						@input="onInput"
-						@dragend="onEndDrag"
-						@blur="onEndDrag"
-					/>
-				</div>
-				<div class="container ebx-container" v-if="selectedGameObject && !multiSelection">
-					<!-- Was a full-width red "Experimental features, use with caution!" banner: a
-					     section title with a small tag says the same without the space. -->
-					<div class="section-title">
-						<span>Blueprint data</span>
-						<span class="experimental-tag" title="Editing blueprint EBX is experimental: use with caution"
-							>experimental</span
-						>
-					</div>
-					<Promised :promise="partition">
-						<template v-slot:pending>
-							<div class="ebx-loading">Loading...</div>
-						</template>
-						<template v-slot="data">
-							<div class="ebx-wrapper">
-								<div v-if="data && data.primaryInstance && data.primaryInstance.fields.object">
+
+					<div v-if="shows('Materials', ['Open material'])" class="section">
+						<div class="section-head" @click="toggle('materials')">
+							<span class="fx-caret" :class="{ open: !collapsed.materials }"></span>
+							Materials
+						</div>
+						<div v-if="!collapsed.materials" class="section-body">
+							<div class="action" @click="onOpenMaterial">Open material</div>
+							<Promised v-if="!target.variation" :promise="partition">
+								<template v-slot:pending><div class="hint">Loading materials...</div></template>
+								<template v-slot:rejected="error"
+									><div class="error">{{ error.message }}</div></template
+								>
+								<template v-slot="data">
 									<material-inspector
-										v-if="!selectedVariation"
-										:key="gameObjectGuid"
+										v-if="data && data.primaryInstance && data.primaryInstance.fields.object"
+										:key="objectGuid"
 										:blueprint="data"
-										:overrides="selectedGameObject.EBXOverrides"
+										:overrides="target.EBXOverrides"
 										@input="onEBXInput($event)"
 									/>
-									<reference-property
-										:overrides="selectedGameObject.EBXOverrides"
-										:gameObject="selectedGameObject"
-										@input="onEBXInput($event)"
-										:autoOpen="true"
-										:currentPath="data.name"
-										:field="data.primaryInstance && data.primaryInstance.fields.object"
-										:reference="data.primaryInstance.fields.object.value"
-										:partition="data"
-									></reference-property>
-								</div>
-								<div
-									v-else-if="
-										data &&
-										data.primaryInstance &&
-										data.primaryInstance.fields &&
-										data.primaryInstance.fields.objects
-									"
-								>
-									<array-property
-										:overrides="selectedGameObject.EBXOverrides"
-										:gameObject="selectedGameObject"
-										@input="onEBXInput($event, true)"
-										:autoOpen="data.primaryInstance.fields.objects.value.length < 6"
-										:currentPath="data.name"
-										:field="data.primaryInstance.fields.objects"
-										:instance="data.primaryInstance"
-										:reference="data.primaryInstance"
-										:partition="data"
-									></array-property>
-								</div>
+								</template>
+							</Promised>
+						</div>
+					</div>
+
+					<div class="section">
+						<div class="section-head" @click="toggle('properties')">
+							<span class="fx-caret" :class="{ open: !collapsed.properties }"></span>
+							Properties
+							<span class="section-note" title="Editing blueprint EBX is experimental">experimental</span>
+						</div>
+						<div v-if="!collapsed.properties" class="section-body ebx-wrapper">
+							<Promised :promise="partition">
+								<template v-slot:pending>
+									<div class="hint">Loading...</div>
+								</template>
+								<template v-slot="data">
+									<div>
+										<reference-property
+											v-if="data && data.primaryInstance && data.primaryInstance.fields.object"
+											:overrides="target.EBXOverrides"
+											:gameObject="target"
+											@input="onEBXInput($event)"
+											:autoOpen="true"
+											:currentPath="data.name"
+											:field="data.primaryInstance.fields.object"
+											:reference="data.primaryInstance.fields.object.value"
+											:partition="data"
+										></reference-property>
+										<array-property
+											v-else-if="
+												data &&
+												data.primaryInstance &&
+												data.primaryInstance.fields &&
+												data.primaryInstance.fields.objects
+											"
+											:overrides="target.EBXOverrides"
+											:gameObject="target"
+											@input="onEBXInput($event, true)"
+											:autoOpen="data.primaryInstance.fields.objects.value.length < 6"
+											:currentPath="data.name"
+											:field="data.primaryInstance.fields.objects"
+											:instance="data.primaryInstance"
+											:reference="data.primaryInstance"
+											:partition="data"
+										></array-property>
+									</div>
+								</template>
+								<template v-slot:rejected="error">
+									<div class="error">Error: {{ error.message }}</div>
+								</template>
+							</Promised>
+						</div>
+					</div>
+
+					<div v-if="shows('Advanced', advancedLabels)" class="section">
+						<div class="section-head" @click="toggle('advanced')">
+							<span class="fx-caret" :class="{ open: !collapsed.advanced }"></span>
+							Advanced
+						</div>
+						<div v-if="!collapsed.advanced" class="section-body">
+							<div v-for="item of advancedFields" :key="item.label" class="field">
+								<span class="label">{{ item.label }}</span>
+								<input :value="item.value" readonly @click="$event.target.select()" />
 							</div>
-						</template>
-						<template v-slot:rejected="error">
-							<div class="ebx-error">Error: {{ error.message }}</div>
-						</template>
-					</Promised>
-				</div>
-			</div>
+						</div>
+					</div>
+				</template>
+			</template>
 		</div>
 	</div>
 </template>
 
 <script lang="ts">
-import { Component, Ref } from 'vue-property-decorator';
+import { Component, Prop, Watch } from 'vue-property-decorator';
 import EditorComponent from '../EditorComponent.vue';
-import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import { signals } from '@/script/modules/Signals';
 import SetObjectNameCommand from '@/script/commands/SetObjectNameCommand';
-import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
-import { GameObject } from '@/script/types/GameObject';
 import SetVariationCommand from '@/script/commands/SetVariationCommand';
-import Partition from './EBXComponents/Partition.vue';
+import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
+import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
+import { SetTransformCommand } from '@/script/commands/SetTransformCommand';
+import SetEBXFieldCommand, { recordEdit } from '@/script/commands/SetEBXFieldCommand';
+import { IEbxRecordDraft, withSteps } from '@/script/modules/StructuralOverrides';
+import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
+import { gameplayKind } from '@/script/types/Blueprint';
+import { showGameplay, kindLabels } from '@/script/modules/Gameplay';
+import { GameObject } from '@/script/types/GameObject';
+import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import MaterialInspector from './MaterialInspector.vue';
-import Reference from '@/script/types/ebx/Reference';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
-import ReferenceProperty from '@/script/components/EditorComponents/Inspector/EBXComponents/ReferenceProperty.vue';
+import ReferenceProperty from './EBXComponents/ReferenceProperty.vue';
+import Search from '@/script/components/widgets/Search.vue';
 import { Promised } from 'vue-promised';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { WORLD_SPACE } from '@/script/types/Enums';
-import SetEBXFieldCommand, { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
 import { IPrefabTag } from '@/script/types/GameObjectTransferData';
-import { RevertPrefabMessage, UpdatePrefabMessage } from '@/script/messages/MessagesIndex';
 
 @Component({
 	components: {
 		LinearTransformControl,
-		EditorComponent,
-		Partition,
 		ArrayProperty,
 		ReferenceProperty,
 		MaterialInspector,
-		Promised
+		Promised,
+		Search
+	},
+	provide() {
+		// Read by InstanceProperty at every depth of the EBX tree.
+		return { inspectorFilter: (this as InspectorComponent).filter };
 	}
 })
 export default class InspectorComponent extends EditorComponent {
-	data() {
-		return {
-			partition: undefined
-		};
-	}
+	// Shown instead of the selection while set, for a pinned Details tab.
+	@Prop({ default: null }) readonly pinnedObject!: GameObject | null;
 
 	selectedGameObject: GameObject | null = null;
-
-	enabled = true;
-	gameObjectGuid: string = '';
-	gameObjectName: string = '';
-	blueprintName: string = '';
-	blueprintType: string = '';
-	blueprintGuid: string = '';
-	blueprintPartitionGuid: string = '';
-	blueprintVariations: { hash: number; name: string }[] = [];
-	selectedVariation = 0;
-	variationMenuOpen = false;
-	private boundCloseVariationMenu = () => {
-		this.variationMenuOpen = false;
-	};
-	objectType = '';
 	nOfObjectsInGroup = 0;
-	partition: any;
+	enabled = true;
+	partition: Promise<any> | null = null;
 	worldSpace: WORLD_SPACE = WORLD_SPACE.local;
 	transform: LinearTransform = new LinearTransform();
 	localTransform: LinearTransform = new LinearTransform();
+	pendingTransform: LinearTransform | null = null;
+	filter = { text: '' };
 
-	toggleState = {
-		info: true,
-		variations: true
+	collapsed: { [section: string]: boolean } = {
+		transform: false,
+		behavior: false,
+		prefab: false,
+		materials: false,
+		properties: false,
+		advanced: true
 	};
 
-	getInstance(reference: Reference) {
-		return window.editor.fbdMan.getInstance(reference.partitionGuid, reference.instanceGuid);
-	}
-
-	@Ref('enableInput')
-	enableInput: HTMLInputElement;
+	private connections: { disconnect(): void }[] = [];
 
 	mounted() {
-		signals.selectionGroupChanged.connect(this.onSelectionGroupChanged.bind(this));
-		signals.selectedGameObject.connect(this.onSelection.bind(this));
-		signals.deselectedGameObject.connect(this.onSelection.bind(this));
-		signals.objectChanged.connect(this.onObjectChanged.bind(this));
-		signals.worldSpaceChanged.connect(this.onWorldSpaceUpdated.bind(this));
-		// Re-render after an EBX edit is echoed (FrostbiteDataManager applies the override to the
-		// GameObject just before us) so EBXOverrides re-fans the ACCUMULATED value into the field
-		// controls. Without this, a Vec3 control keeps cloning the base value, so editing one
-		// colour channel resets the others — only the last edit survives (0,0,0 -> "1,1,1" ended
-		// up 0,0,1). $nextTick guards against handler-order surprises.
-		signals.setEBXField.connect(this.onEBXFieldEchoed.bind(this));
-		document.addEventListener('click', this.boundCloseVariationMenu);
-	}
+		this.connections = [
+			signals.selectionGroupChanged.connect(this.onSelectionGroupChanged.bind(this)),
+			signals.selectedGameObject.connect(this.onSelection.bind(this)),
+			signals.deselectedGameObject.connect(this.onSelection.bind(this)),
+			signals.objectChanged.connect(this.onObjectChanged.bind(this)),
+			signals.worldSpaceChanged.connect(this.onWorldSpaceUpdated.bind(this)),
+			// Re-render after an EBX edit is echoed (FrostbiteDataManager applies the override to the
+			// GameObject just before us) so EBXOverrides re-fans the accumulated value into the field
+			// controls. Without this a Vec3 control keeps cloning the base value and only the last
+			// channel edit survives.
+			signals.setEBXField.connect(this.onEBXFieldEchoed.bind(this))
+		];
 
-	onEBXFieldEchoed() {
-		this.$nextTick(() => this.$forceUpdate());
-	}
-
-	get prefabTag(): IPrefabTag | undefined {
-		return this.selectedGameObject ? this.selectedGameObject.prefab : undefined;
-	}
-
-	onPrefabUpdate() {
-		const tag = this.prefabTag;
-		if (tag) {
-			window.vext.SendMessage(new UpdatePrefabMessage(String(tag.instanceId)));
-		}
-	}
-
-	onPrefabRevert() {
-		const tag = this.prefabTag;
-		if (tag) {
-			window.vext.SendMessage(new RevertPrefabMessage(String(tag.instanceId)));
-		}
+		// The tab can open after the selection was made, so read the current state.
+		this.worldSpace = window.editor.threeManager.worldSpace;
+		this.onSelection();
+		this.readSelectionTransform();
 	}
 
 	beforeDestroy() {
-		document.removeEventListener('click', this.boundCloseVariationMenu);
-	}
-
-	get selectedVariationLabel(): string {
-		const v = this.blueprintVariations.find((x) => x.hash === this.selectedVariation);
-		return v && v.name ? v.name : 'Default variation';
-	}
-
-	onVariationClick(hash: number) {
-		this.variationMenuOpen = false;
-		this.selectedVariation = hash;
-		this.onChangeVariation(hash);
-	}
-
-	private onWorldSpaceUpdated(ws: WORLD_SPACE) {
-		this.worldSpace = ws;
-	}
-
-	private onObjectChanged(gameObject: GameObject, field: string, value: any) {
-		if (!gameObject) {
-			return;
-		}
-		if (field === 'enabled' && gameObject.selected && this.nOfObjectsInGroup === 1) {
-			this.enabled = value;
+		for (const connection of this.connections) {
+			connection.disconnect();
 		}
 	}
 
-	onChangeVariation(newVariation: number) {
-		console.log(newVariation);
-		if (window.editor.selectionGroup.selectedGameObjects.length !== 1) {
-			return;
+	get target(): GameObject | null {
+		if (this.pinnedObject) {
+			return this.pinnedObject;
 		}
-		const command = new SetVariationCommand(
-			window.editor.selectionGroup.selectedGameObjects[0].getGameObjectTransferData(),
-			newVariation
-		);
-		window.editor.execute(command);
+
+		return this.nOfObjectsInGroup === 1 ? this.selectedGameObject : null;
 	}
 
-	onEBXInput(value: IEBXFieldData, addObjectsField = false) {
-		if (this.selectedGameObject) {
-			// Legacy stamp of the object guid on the first chain node. NOT on a structural op: a
-			// `remove` op names the ELEMENT it drops in `guid`, and stamping over it sent the
-			// object's own guid to the ext (measured in the standalone smoke test). The command
-			// payload below carries the object guid at its top level, which is what is read.
-			if (!(value as any).op) {
-				value.guid = this.selectedGameObject.guid;
-			}
-			const field = addObjectsField ? 'objects' : 'object';
-
-			// The blueprint ROOT reference (fields.object) renders a ReferenceProperty directly,
-			// bypassing Property, so its pick arrives here unwrapped. `object` IS the field being
-			// repointed in that case, so the ref marker belongs on this node rather than a nested
-			// one — otherwise the ext descends into a {partitionGuid, instanceGuid} table that has
-			// no `field` and the edit is dropped.
-			if ((value as any).__ref === true && !addObjectsField) {
-				window.editor.execute(
-					new SetEBXFieldCommand({
-						guid: this.selectedGameObject.guid,
-						reference: this.selectedGameObject.originalRef,
-						field,
-						type: 'GameObjectData',
-						ref: true,
-						value: {
-							partitionGuid: (value as any).partitionGuid,
-							instanceGuid: (value as any).instanceGuid
-						},
-						oldValue: (value as any).__refOld
-					} as any)
-				);
-				return;
-			}
-			const payload = {
-				guid: this.selectedGameObject.guid,
-				reference: this.selectedGameObject.originalRef,
-				field,
-				type: 'GameObjectData',
-				value: value
-			};
-			// Apply the override to the local GameObject IMMEDIATELY (same shape the ext echo would
-			// store), instead of waiting for the round-trip. This is what makes multi-component
-			// edits accumulate: a Vec2/3/4 control clones its current value + sets one axis, so the
-			// other axes must already reflect the prior edits. Then re-render so the controls read
-			// the fresh value. The ext echo re-applies the same path idempotently.
-			this.selectedGameObject.setOverride({ field, type: 'GameObjectData', value: value } as IEBXFieldData);
-			this.$forceUpdate();
-			window.editor.execute(new SetEBXFieldCommand(payload));
-		}
+	get isPinnedAway(): boolean {
+		return this.pinnedObject !== null && this.target !== this.selectedGameObject;
 	}
 
-	onInput(newTrans: LinearTransform) {
-		const group = window.editor.selectionGroup;
-		if (group !== null) {
-			// Move selection group to the new position.
-			group.position.set(newTrans.position.x, newTrans.position.y, newTrans.position.z);
-			group.scale.set(newTrans.scale.x, newTrans.scale.y, newTrans.scale.z);
-			group.rotation.setFromQuaternion(newTrans.rotation);
-
-			group.onClientOnlyMove();
-			window.editor.editorCore.RequestUpdate();
-		}
+	get multiSelection() {
+		return this.nOfObjectsInGroup > 1;
 	}
 
-	onLocalInput(newTrans: LinearTransform) {
-		const group = window.editor.selectionGroup;
-		if (group !== null) {
-			// Move selection group to the new position.
-			// group.setMatrix(newTrans.toMatrix());
-			group.position.set(newTrans.position.x, newTrans.position.y, newTrans.position.z);
-			group.scale.set(newTrans.scale.x, newTrans.scale.y, newTrans.scale.z);
-			group.rotation.setFromQuaternion(newTrans.rotation);
-
-			group.onClientOnlyMove();
-			window.editor.editorCore.RequestUpdate();
-		}
+	get objectGuid(): string {
+		return this.target ? this.target.guid.toString() : '';
 	}
 
-	private onSelection() {
-		const group = window.editor.selectionGroup;
-		this.nOfObjectsInGroup = group.selectedGameObjects.length;
-		if (this.multiSelection || this.isEmpty || !group) {
-			return;
+	get displayName(): string {
+		if (!this.target) {
+			return '';
 		}
-		const selectedGameObject = group.selectedGameObjects[0];
-		if (!selectedGameObject) return;
-		this.blueprintGuid = selectedGameObject.blueprintCtrRef.instanceGuid.toString();
-		this.blueprintPartitionGuid = selectedGameObject.blueprintCtrRef.partitionGuid.toString();
-		this.blueprintName = selectedGameObject.blueprintCtrRef.name.toString();
-		this.gameObjectGuid = selectedGameObject.guid.toString();
-		const splitName = selectedGameObject.name.split('/');
-		this.gameObjectName = splitName[splitName.length - 1];
-		this.blueprintType = selectedGameObject.blueprintCtrRef.typeName.toString();
-		const bp = window.editor.blueprintManager.getBlueprintByGuid(selectedGameObject.blueprintCtrRef.instanceGuid);
-		if (bp) {
-			this.blueprintVariations = bp.variations;
-		} else {
-			this.blueprintVariations = [{ hash: 0, name: 'default' }];
-		}
-		this.selectedVariation = selectedGameObject.variation;
-		this.objectType = selectedGameObject.blueprintCtrRef.typeName;
 
-		this.selectedGameObject = selectedGameObject;
-		this.$data.partition = this.selectedGameObject.partition;
+		const splitName = this.target.name.split('/');
+		return splitName[splitName.length - 1];
 	}
 
-	// Same per-type icon set as the Explorer and Hierarchy (a real <img src>; see the template).
+	get blueprintPath(): string {
+		return this.target ? this.target.blueprintCtrRef.name.toString() : '';
+	}
+
+	get variations(): { hash: number; name: string }[] {
+		if (!this.target) {
+			return [];
+		}
+
+		const bp = window.editor.blueprintManager.getBlueprintByGuid(this.target.blueprintCtrRef.instanceGuid);
+		return bp ? bp.variations : [];
+	}
+
+	get variationNames(): string {
+		return this.variations.map((v) => v.name).join(' ');
+	}
+
+	get prefabTag(): IPrefabTag | undefined {
+		return this.target ? this.target.prefab : undefined;
+	}
+
+	get advancedFields(): { label: string; value: string }[] {
+		if (!this.target) {
+			return [];
+		}
+
+		const ref = this.target.blueprintCtrRef;
+		return [
+			{ label: 'Blueprint', value: ref.name.toString() },
+			{ label: 'Type', value: ref.typeName.toString() },
+			{ label: 'Instance Guid', value: ref.instanceGuid.toString() },
+			{ label: 'Partition Guid', value: ref.partitionGuid.toString() },
+			{ label: 'Object Guid', value: this.objectGuid },
+			{ label: 'Variation', value: String(this.target.variation) }
+		];
+	}
+
+	get advancedLabels(): string[] {
+		return this.advancedFields.map((item) => item.label);
+	}
+
+	// Same per-type icon set as the Explorer and Hierarchy.
 	get typeIconSrc(): string {
-		const type = this.multiSelection ? 'MultiSelection' : this.objectType || 'Default';
+		const type = this.target ? this.target.blueprintCtrRef.typeName || 'Default' : 'MultiSelection';
 		try {
 			// eslint-disable-next-line @typescript-eslint/no-var-requires
 			return require('@/icons/types/new/' + type + '.svg');
@@ -484,19 +394,115 @@ export default class InspectorComponent extends EditorComponent {
 		}
 	}
 
-	get isEmpty() {
-		return this.nOfObjectsInGroup === 0;
+	@Watch('target', { immediate: true })
+	onTargetChanged() {
+		this.partition = this.target ? this.target.partition : null;
+		this.enabled = this.target ? this.target.enabled : true;
+		this.pendingTransform = null;
 	}
 
-	get multiSelection() {
-		return this.nOfObjectsInGroup > 1;
-	}
-
-	get displayName() {
-		if (this.isEmpty) {
-			return '';
+	shows(section: string, labels: string[]): boolean {
+		const text = this.filter.text.trim().toLowerCase();
+		if (!text) {
+			return true;
 		}
-		return this.multiSelection ? 'Multiselection' : this.gameObjectName;
+
+		return [section].concat(labels).some((label) => label.toLowerCase().indexOf(text) !== -1);
+	}
+
+	toggle(section: string) {
+		this.collapsed[section] = !this.collapsed[section];
+	}
+
+	onReveal() {
+		signals.reveal.emit(this.blueprintPath);
+	}
+
+	get gameplayLabel() {
+		const typeName = this.target && this.target.blueprintCtrRef.typeName;
+		if (typeName === 'EffectBlueprint') return 'Open effect';
+		const kind = typeName && gameplayKind(typeName);
+		return kind ? 'Open in ' + kindLabels[kind] : '';
+	}
+
+	onOpenGameplay() {
+		if (!this.target) return;
+		const ref = this.target.blueprintCtrRef;
+		const isEffect = ref.typeName === 'EffectBlueprint';
+		const kind = isEffect ? 'effect' : gameplayKind(ref.typeName);
+		if (!kind) return;
+		showGameplay({
+			kind,
+			path: ref.name.toLowerCase(),
+			partition: ref.partitionGuid.toString(),
+			instance: ref.instanceGuid.toString(),
+			// Every object with this effect opens the same document.
+			placement: isEffect ? undefined : this.target.guid.toString()
+		});
+	}
+
+	onOpenBlueprint() {
+		if (this.target) signals.openDocument.emit('blueprint', this.target);
+	}
+
+	onOpenMaterial() {
+		if (this.target) signals.openDocument.emit('shader', this.target);
+	}
+
+	onOpenPrefab() {
+		if (this.prefabTag) signals.openPrefab.emit(this.prefabTag.name);
+	}
+
+	onEBXFieldEchoed() {
+		this.$nextTick(() => this.$forceUpdate());
+	}
+
+	private onWorldSpaceUpdated(ws: WORLD_SPACE) {
+		this.worldSpace = ws;
+	}
+
+	private onObjectChanged(gameObject: GameObject, field: string, value: any) {
+		if (!gameObject || gameObject !== this.target) {
+			return;
+		}
+
+		if (field === 'enabled') {
+			this.enabled = value;
+		}
+
+		this.$forceUpdate();
+	}
+
+	private onSelection() {
+		const group = window.editor.selectionGroup;
+		this.nOfObjectsInGroup = group.selectedGameObjects.length;
+		this.selectedGameObject = this.nOfObjectsInGroup === 1 ? group.selectedGameObjects[0] : null;
+	}
+
+	private onSelectionGroupChanged() {
+		this.readSelectionTransform();
+		window.editor.editorCore.RequestUpdate();
+	}
+
+	private readSelectionTransform() {
+		const group = window.editor.selectionGroup;
+		this.transform = group.transform;
+
+		if (group.selectedGameObjects.length > 0) {
+			this.localTransform = group.selectedGameObjects[0].localTransform;
+		}
+	}
+
+	onInput(newTrans: LinearTransform) {
+		const group = window.editor.selectionGroup;
+		if (group !== null) {
+			group.position.set(newTrans.position.x, newTrans.position.y, newTrans.position.z);
+			group.scale.set(newTrans.scale.x, newTrans.scale.y, newTrans.scale.z);
+			group.rotation.setFromQuaternion(newTrans.rotation);
+
+			group.onClientOnlyMove();
+			window.editor.editorCore.RequestUpdate();
+		}
 	}
 
 	onEndDrag() {
@@ -507,61 +513,53 @@ export default class InspectorComponent extends EditorComponent {
 		}
 	}
 
-	private onSelectionGroupChanged() {
-		const group = window.editor.selectionGroup;
+	// A pinned object that is not selected cannot move with the selection group's gizmo path.
+	// The edit is sent as one transform command when the gesture ends.
+	onPinnedInput(newTrans: LinearTransform) {
+		this.pendingTransform = newTrans;
+	}
 
-		// Update inspector transform.
-		this.transform = group.transform;
-
-		if (group.selectedGameObjects.length > 0) {
-			this.enabled = group.selectedGameObjects[0].enabled;
-
-			this.localTransform = group.selectedGameObjects[0].localTransform;
-			console.log('localTransform updated');
+	onPinnedEnd() {
+		if (!this.target || !this.pendingTransform) {
+			return;
 		}
 
-		window.editor.editorCore.RequestUpdate();
+		window.editor.execute(new SetTransformCommand(this.target.getGameObjectTransferData(), this.pendingTransform));
+		this.pendingTransform = null;
 	}
 
 	onToggleEnable() {
-		if (this.multiSelection) {
+		if (!this.target) {
 			return;
 		}
+
+		const data = new GameObjectTransferData({ guid: this.target.guid });
+		window.editor.execute(this.enabled ? new DisableGameObjectCommand(data) : new EnableGameObjectCommand(data));
 		this.enabled = !this.enabled;
-		this.onEnableChange();
 	}
 
-	onEnableChange() {
-		// TODO Fool: Enabling and disabling should work for multi-selection too.
-		this.$nextTick(() => {
-			const group = window.editor.selectionGroup;
-
-			if (!group) {
-				return;
-			}
-
-			if (this.enabled) {
-				group.enable();
-			} else {
-				group.disable();
-			}
-		});
+	onVariationClick(hash: number) {
+		if (this.target) {
+			window.editor.execute(new SetVariationCommand(this.target.getGameObjectTransferData(), hash));
+		}
 	}
 
 	onNameChange(e: InputEvent) {
-		const group = window.editor.selectionGroup;
+		const value = (e.target as HTMLInputElement).value;
+		if (this.target && value && value !== this.displayName) {
+			window.editor.execute(new SetObjectNameCommand(this.target.getGameObjectTransferData(), value));
+		}
+	}
 
-		if (!group || this.isEmpty) {
+	// `draft` is a record whose path starts below the blueprint's root field.
+	onEBXInput(draft: IEbxRecordDraft, addObjectsField = false) {
+		const target = this.target;
+		if (!target) {
 			return;
 		}
-		if ((e.target as any).value) {
-			window.editor.execute(
-				new SetObjectNameCommand(
-					group.selectedGameObjects[0].getGameObjectTransferData(),
-					(e.target as any).value
-				)
-			);
-		}
+		const record = withSteps([addObjectsField ? 'objects' : 'object'], draft);
+		window.editor.execute(new SetEBXFieldCommand(target.guid, [recordEdit(target, record)]));
+		this.$forceUpdate();
 	}
 }
 </script>
@@ -759,9 +757,10 @@ export default class InspectorComponent extends EditorComponent {
 }
 
 .EditorComponent.inspector-component {
-	/* Keep every inspector control within the panel width. Higher specificity than
-	   EditorComponent's own `.EditorComponent.panel > .panel-body { overflow:auto }`
-	   and `.EditorComponent .header { display:flex }`, which otherwise win. */
+	background: #292d32;
+	color: #dfe4ea;
+	font-size: 13px;
+
 	&.panel > .panel-body {
 		overflow-x: hidden;
 	}
@@ -769,258 +768,218 @@ export default class InspectorComponent extends EditorComponent {
 	input {
 		max-width: 100%;
 		box-sizing: border-box;
+		height: 24px;
+		padding: 0 6px;
+		font-size: 13px;
+		color: #dfe4ea;
+		background-color: #1e2125;
+		border: 1px solid #15181b;
+		border-radius: 3px;
 	}
 
-	.ebx-container {
-		overflow-x: auto;
-		max-width: 100%;
+	input:focus {
+		border-color: #65b5ed;
 	}
 
-	.inner {
-		padding: 8px 10px;
-		min-width: 0;
+	.empty,
+	.hint {
+		padding: 10px;
+		font-size: 12px;
+		color: #abb3bd;
 	}
 
-	/* Flex column, no grid: Gameface has no CSS Grid. Spacing by margins, not `gap`. */
-	.header {
-		display: flex;
-		flex-direction: column;
-		padding: 10px 12px 6px;
-		background-color: rgba(50, 58, 74, 0.4);
+	.error {
+		padding: 6px 10px;
+		font-size: 12px;
+		color: #ffb3b3;
 	}
 
-	.title-row {
+	.head {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
+		padding: 10px 10px 6px;
 		min-width: 0;
 	}
 
-	#IconAndEnable {
-		flex: 0 0 30px;
-		width: 30px;
-		height: 30px;
+	.type-icon {
+		flex: 0 0 20px;
+		width: 20px;
+		height: 20px;
 		margin-right: 8px;
-		padding: 5px;
-		box-sizing: border-box;
-		background-color: #161924;
-		border-radius: 4px;
-		opacity: 0.5;
 
-		.type-icon {
-			display: block;
-			width: 100%;
-			height: 100%;
+		&.disabled {
+			opacity: 0.4;
 		}
+	}
 
-		&.enabled {
-			opacity: 1;
-		}
+	.head-text {
+		flex: 1 1 auto;
+		min-width: 0;
 	}
 
 	.name-input {
-		flex: 1 1 auto;
-		min-width: 0;
-		height: 30px;
-		font-size: 14px;
+		width: 100%;
+		height: 26px;
+		font-size: 15px;
+		font-weight: 500;
+		background-color: transparent;
+		border-color: transparent;
 	}
 
-	#NameAndVariation {
-		width: 100%;
-		min-width: 0;
+	.name-input:hover,
+	.name-input:focus {
+		background-color: #1e2125;
+		border-color: #15181b;
+	}
 
-		.type-row {
-			display: flex;
-			flex-direction: row;
-			align-items: center;
-			min-width: 0;
-			margin: 6px 0 4px;
+	.name {
+		font-size: 15px;
+		font-weight: 500;
+	}
+
+	.subtitle {
+		display: flex;
+		flex-direction: row;
+		min-width: 0;
+		padding: 0 6px;
+		font-size: 12px;
+		color: #abb3bd;
+
+		.type {
+			flex: 0 0 auto;
+			margin-right: 6px;
 		}
 
-		span.blueprint-type {
+		.link {
 			flex: 1 1 auto;
 			min-width: 0;
 			overflow: hidden;
 			white-space: nowrap;
 			text-overflow: ellipsis;
-			margin-right: 8px;
-			font-size: 12px;
-			font-weight: 500;
-			color: #8da1b6;
-		}
-
-		.fx-checkbox {
-			flex: 0 0 auto;
-			font-size: 12px;
-		}
-
-		/* Prefab membership badge + its two actions. */
-		.prefab-badge {
-			display: flex;
-			flex-direction: row;
-			flex-wrap: wrap;
-			align-items: center;
-			margin: 2px 0 4px 0;
-			padding: 5px 7px;
-			font-size: 12px;
-			color: #dfe4ea;
-			background-color: rgba(3, 127, 255, 0.08);
-			border: 1px solid rgba(3, 127, 255, 0.35);
-			border-radius: 6px;
-
-			.prefab-label {
-				flex: 1 1 100%;
-				min-width: 0;
-				margin-bottom: 4px;
-				overflow: hidden;
-				text-overflow: ellipsis;
-				white-space: nowrap;
-			}
-
-			.prefab-btn {
-				flex: 0 0 auto;
-				display: flex;
-				align-items: center;
-				height: 22px;
-				box-sizing: border-box;
-				margin-right: 6px;
-				padding: 0 8px;
-				color: #dfe4ea;
-				background-color: #313848;
-				border: 1px solid rgba(255, 255, 255, 0.15);
-				border-radius: 4px;
-				cursor: pointer;
-				white-space: nowrap;
-
-				&:hover {
-					color: #037fff;
-					border-color: #037fff;
-				}
-			}
+			color: #65b5ed;
+			cursor: pointer;
 		}
 	}
 
-	.variations,
-	.details {
+	.filter {
+		padding: 0 10px 8px;
+		border-bottom: 1px solid #15181b;
+	}
+
+	.section {
+		border-bottom: 1px solid #15181b;
+	}
+
+	.section-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		height: 28px;
+		padding: 0 10px;
+		font-weight: 500;
+		cursor: pointer;
+		user-select: none;
+	}
+
+	.section-note {
+		margin-left: auto;
+		font-size: 12px;
+		font-weight: 400;
+		color: #abb3bd;
+	}
+
+	.section-body {
+		padding: 2px 10px 8px;
+		min-width: 0;
+	}
+
+	.field {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		min-height: 25px;
+		min-width: 0;
+		margin: 2px 0;
+
+		&.top {
+			align-items: flex-start;
+		}
+
+		.label {
+			flex: 0 0 37%;
+			min-width: 0;
+			overflow: hidden;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+			color: #abb3bd;
+		}
+
+		.value,
+		input,
+		.variation-list {
+			flex: 1 1 auto;
+			min-width: 0;
+		}
+	}
+
+	.actions {
+		display: flex;
+		flex-direction: row;
+		margin-top: 4px;
+
+		.action {
+			margin-right: 6px;
+		}
+	}
+
+	.action {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 24px;
+		margin: 2px 0 6px;
+		padding: 0 10px;
+		background-color: #1e2125;
+		border: 1px solid #15181b;
+		border-radius: 3px;
+		cursor: pointer;
+		white-space: nowrap;
+	}
+
+	.action:hover {
+		border-color: #65b5ed;
+	}
+
+	.variation-option {
+		background: #1e2125;
+		border-color: #15181b;
+	}
+
+	.variation-option.active {
+		background: #65b5ed;
+		color: #15181b;
+	}
+
+	.transform-container .transformControls {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.transformControls input {
 		width: 100%;
-
-		.toggle {
-			i {
-				margin-right: 4px;
-			}
-		}
-
-		.guid-input {
-			margin-top: 7px;
-		}
-
-		/* Gameface has no CSS Grid -> flexbox. */
-		.details-grid {
-			margin: 4px 0 6px;
-			display: flex;
-			flex-direction: column;
-
-			> div {
-				width: 100%;
-				min-width: 0;
-				margin-bottom: 6px;
-			}
-
-			label {
-				margin-bottom: 3px;
-				display: block;
-				font-size: 11px;
-				color: #8da1b6;
-			}
-
-			input {
-				width: 100%;
-				box-sizing: border-box;
-				height: 24px;
-				font-size: 11px;
-			}
-		}
-
-		.variations-grid {
-			display: flex;
-			flex-direction: column;
-			margin: 4px 0 6px;
-
-			.el-select {
-				margin-top: 12px;
-				width: 100%;
-			}
-		}
 	}
 
-	.transform-container {
-		margin-bottom: 8px;
-
-		/* Gameface has no CSS Grid -> flexbox column. */
-		.transformControls {
-			display: flex;
-			flex-direction: column;
-		}
-	}
-
-	.ebx-container {
-		margin-top: 2px;
-
-		.section-title {
-			display: flex;
-			flex-direction: row;
-			align-items: center;
-			font-size: 11px;
-			font-weight: 500;
-			letter-spacing: 0.4px;
-			text-transform: uppercase;
-			color: #8fa6c0;
-		}
-
-		.experimental-tag {
-			margin-left: 8px;
-			padding: 0 5px;
-			font-size: 9px;
-			line-height: 14px;
-			letter-spacing: 0.3px;
-			color: #ff9b9b;
-			background-color: rgba(255, 138, 138, 0.14);
-			border: 1px solid rgba(255, 45, 45, 0.45);
-			border-radius: 3px;
-		}
-
-		.ebx-loading {
-			padding: 12px 0;
-			text-align: center;
-			color: #7a8797;
-		}
-
-		.ebx-error {
-			margin-top: 8px;
-			padding: 6px 9px;
-			font-size: 12px;
-			color: #ffb3b3;
-			background-color: rgba(255, 138, 138, 0.14);
-			border-left: 2px solid rgba(255, 45, 45, 0.8);
-			border-radius: 3px;
-		}
-	}
-
-	/* The recursive EBX field tree — comfortable, consistent inspector sizing. */
+	/* The recursive EBX field tree. */
 	.ebx-wrapper {
-		margin-top: 6px;
 		font-size: 12px;
 		line-height: 1.45;
+		overflow-x: auto;
 
-		/* Gameface (Cohtml) flex items don't shrink below their content width without an
-		   explicit min-width:0 at EVERY level. Without this the recursive EBX tree grew
-		   wider at each nesting level (a reference chip measured 692px in a ~320px panel)
-		   and expanded-reference field rows laid out far off-screen to the right (x≈1673)
-		   — the fields were in the DOM but painted outside the inspector, so the panel
-		   looked empty. Constraining the whole subtree keeps every level within the panel.
-		   !important is required to beat the flex-item default min-width:auto and the
-		   per-row width rules; without it the tree still blows out. (Harmless in the
-		   browser, which already shrank these correctly.) */
+		/* Gameface (Cohtml) flex items do not shrink below their content width without an explicit
+		   min-width:0 at every level. Without it the recursive tree grew wider at each nesting level
+		   and painted its rows outside the panel. !important beats the flex-item default and the
+		   per-row width rules. */
 		* {
 			min-width: 0 !important;
 		}
@@ -1038,11 +997,7 @@ export default class InspectorComponent extends EditorComponent {
 			max-width: 100% !important;
 		}
 
-		/* Vector / transform value fields: a row-wide value column was collapsing to the
-		   axis-label width, cramming the X/Y/Z inputs — and the blanket `* { min-width:0 }`
-		   above let the first axis collapse to nothing. Force the value column + vector
-		   controls to fill the row, and give each axis a real minimum (more specific than
-		   the blanket, so it wins) so none disappears. */
+		/* The blanket min-width:0 above lets the first vector axis collapse to nothing. */
 		.row-wide > .field-value,
 		.field-spacer {
 			width: 100%;
@@ -1062,40 +1017,14 @@ export default class InspectorComponent extends EditorComponent {
 			min-width: 30px !important;
 		}
 
-		/* A blueprint transform deep in the tree has a third of the panel's width; spend it on
-		   the values. Copy/paste stays on the object transform at the top. */
+		/* Copy/paste stays on the object transform at the top. */
 		.transformControls .actions {
 			display: none;
 		}
 
-		/* Keep number/text inputs on-theme and compact throughout the tree. */
 		input {
-			height: 24px;
 			font-size: 12px;
 		}
-	}
-
-	/* Divider above the EBX property tree so it reads as its own section under
-	   the transform block. */
-	.transform-container {
-		padding-bottom: 8px;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-	}
-
-	/* Collapse = hide the content grid, keep the full toggle row visible (the old
-	   height:14px clipped the "Details"/"Variations" label). */
-	.details.collapsed .details-grid,
-	.variations.collapsed .variations-grid {
-		display: none;
-	}
-
-	.details .toggle,
-	.variations .toggle {
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-		font-size: 12px;
-		padding: 2px 0;
 	}
 }
 </style>

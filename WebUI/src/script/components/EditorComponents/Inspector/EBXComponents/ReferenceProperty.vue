@@ -18,30 +18,38 @@
 				     `float: right` <button>: Gameface has no float, so it became a full-width row, and
 				     it paints a native white face on a <button>, so it read as a blank white bar. -->
 				<div class="ref-head">
-					<div class="type">{{ (instance && instance.typeName) || type || 'Reference' }}</div>
+					<div class="type" :title="fullPath">
+						<span class="ref-title">{{ title }}</span>
+					</div>
+					<span
+						v-if="isExternal"
+						class="ref-replace"
+						@click.stop="reveal"
+						:title="'Show ' + referencePath + ' in the asset browser'"
+						>Reveal</span
+					>
 					<!-- stop: clicking Replace must not also expand the chip -->
 					<span
+						v-if="!propertyAccess.readOnly"
 						class="ref-replace"
 						:class="{ active: picking }"
 						@click.stop="togglePicker"
 						title="Point this field at a different instance"
 						>{{ picking ? 'Cancel' : 'Replace' }}</span
 					>
+					<span
+						v-if="!picking && !propertyAccess.readOnly && !propertyAccess.ownOnly"
+						class="ref-replace"
+						@click.stop="clear"
+						title="Set this field to null"
+						>Clear</span
+					>
 				</div>
-				<div v-if="referenceName" class="path name" :title="referenceName">{{ referenceName }}</div>
-				<div
-					v-if="instance && instance.typeName === 'ReferenceObjectData' && referenceObjectBlueprint"
-					class="path name"
-					:title="referenceObjectBlueprint"
-				>
-					{{ referenceObjectBlueprint }}
-				</div>
-				<!-- One line: where the target lives, then its guid, shortened (the full one is in the
-				     tooltip and in Details). Two spans in a flex row, because Gameface wrapped the
-				     inline guid span onto its own line. -->
-				<div class="path ref-loc" :title="fullGuid">
-					<span v-if="cleanPath" class="ref-rel">{{ cleanPath }}</span>
-					<span class="guid">{{ shortGuid }}</span>
+				<!-- Two spans in a flex row, because Gameface wrapped an inline second span onto its own line. -->
+				<div class="path ref-loc" :title="fullPath">
+					<span v-if="title !== typeName" class="ref-kind">{{ typeName }}</span>
+					<span v-if="isExternal" class="ref-rel">{{ folder }}</span>
+					<span v-else class="guid">{{ shortGuid }}</span>
 				</div>
 				<div class="path hint" v-if="notLoaded">not loaded</div>
 			</div>
@@ -51,13 +59,13 @@
 			     the declared type name, so it can be switched off rather than hiding the one entry
 			     someone actually needs. -->
 			<div class="ref-picker" v-if="picking" @click.stop>
-				<input
-					ref="refSearch"
-					class="ref-search"
-					v-model="query"
-					type="text"
-					:placeholder="'Search ' + (expectedType || 'instances') + '...'"
-				/>
+				<InputPlaceholder
+					class="ref-query"
+					:value="query"
+					:text="'Search ' + (expectedType || 'instances') + '...'"
+				>
+					<input ref="refSearch" class="ref-search" v-model="query" type="text" />
+				</InputPlaceholder>
 				<!-- A native checkbox does not toggle in Gameface (see BoolControl): clickable row. -->
 				<div class="ref-compat" @click="compatibleOnly = !compatibleOnly">
 					<span class="ref-compat-box" :class="{ checked: compatibleOnly }"></span>
@@ -106,12 +114,35 @@
 import Vue, { PropType } from 'vue';
 import Partition from '@/script/types/ebx/Partition';
 import { Component, Prop, Watch } from 'vue-property-decorator';
+import Field from '@/script/types/ebx/Field';
 import Reference from '@/script/types/ebx/Reference';
 import { GameObject } from '@/script/types/GameObject';
+import { signals } from '@/script/modules/Signals';
+import { getFilename, getPaths } from '@/script/modules/Utils';
+import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
+import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
 @Component({
 	name: 'ReferenceProperty',
+	// See Property.vue.
+	inject: {
+		propertyAccess: {
+			default: () => ({ readOnly: false, ownOnly: false })
+		}
+	},
+	provide() {
+		const access = (this as any).propertyAccess;
+		return {
+			propertyAccess: {
+				get readOnly() {
+					return access.readOnly || access.ownOnly;
+				},
+				ownOnly: false
+			}
+		};
+	},
 	components: {
+		InputPlaceholder,
 		InstanceProperty: () => import('./InstanceProperty.vue')
 	},
 	props: {
@@ -148,6 +179,12 @@ export default class ReferenceComponent extends Vue {
 	reference: Reference;
 
 	@Prop({
+		type: Object as PropType<Field<any>>,
+		required: true
+	})
+	field: Field<any>;
+
+	@Prop({
 		type: Boolean,
 		default: () => true
 	})
@@ -177,7 +214,7 @@ export default class ReferenceComponent extends Vue {
 		expanded: false;
 		referencePath: string;
 		partition: Partition | null;
-		cleanPath: string;
+		isExternal: boolean;
 		guid: string;
 		referenceObjectBlueprint: string;
 		referenceName: string;
@@ -189,7 +226,7 @@ export default class ReferenceComponent extends Vue {
 			expanded: false,
 			referencePath: '',
 			partition: null,
-			cleanPath: '',
+			isExternal: false,
 			guid: '',
 			referenceObjectBlueprint: '',
 			referenceName: ''
@@ -215,6 +252,29 @@ export default class ReferenceComponent extends Vue {
 				if (el && el.focus) el.focus();
 			});
 		}
+	}
+
+	reveal() {
+		signals.reveal.emit(this.$data.referencePath);
+	}
+
+	// The asset's own name leads. Its folder and type are on the line below.
+	get title(): string {
+		const name = this.$data.referenceName || this.$data.referenceObjectBlueprint;
+		return getFilename(name) || this.typeName;
+	}
+
+	get typeName(): string {
+		const instance = this.$data.instance;
+		return (instance && instance.typeName) || this.type || 'Reference';
+	}
+
+	get folder(): string {
+		return getPaths(this.$data.referencePath).join('/');
+	}
+
+	get fullPath(): string {
+		return [this.$data.referenceName || this.$data.referencePath, this.fullGuid].filter((line) => line).join('\n');
 	}
 
 	/** The type this field wants, used to filter candidates. */
@@ -304,26 +364,31 @@ export default class ReferenceComponent extends Vue {
 		return this.candidates.length >= ReferenceComponent.MAX_RESULTS;
 	}
 
-	/**
-	 * Point the field at `c`.
-	 *
-	 * Emits the `__ref` shape Property.onChangeValue already understands -- it wraps this into the
-	 * ext's edit grammar (a `ref: true` terminal whose value is {partitionGuid, instanceGuid}),
-	 * because the field NAME is known there and not here.
-	 */
+	// Point the field at `c`: a set of this reference, which the enclosing Property names.
 	pick(c: { partitionGuid: string; instanceGuid: string }) {
-		const old = this.reference
-			? { partitionGuid: String(this.reference.partitionGuid), instanceGuid: String(this.reference.instanceGuid) }
-			: undefined;
-
-		this.$emit('input', {
-			__ref: true,
-			partitionGuid: c.partitionGuid,
-			instanceGuid: c.instanceGuid,
-			__refOld: old
-		});
+		// The loaded reference. The shown one can come from an earlier edit.
+		const loaded = this.field.value;
+		const stock =
+			loaded instanceof Reference
+				? { partition: String(loaded.partitionGuid), instance: String(loaded.instanceGuid) }
+				: null;
+		const draft: IEbxRecordDraft = {
+			op: 'set',
+			path: [],
+			type: this.type,
+			ref: true,
+			value: { partition: c.partitionGuid, instance: c.instanceGuid },
+			stock
+		};
+		this.$emit('input', draft);
 
 		this.picking = false;
+	}
+
+	// The zero guid is a null reference on the wire (EbxEdits.Write).
+	clear() {
+		const zero = '00000000-0000-0000-0000-000000000000';
+		this.pick({ partitionGuid: zero, instanceGuid: zero });
 	}
 
 	mounted() {
@@ -339,7 +404,16 @@ export default class ReferenceComponent extends Vue {
 	// the "it blinks and won't open" symptom; nothing was broken, the chip was never told to look
 	// again once its data arrived.
 	@Watch('reference')
-	onReferenceChanged() {
+	onReferenceChanged(reference?: Reference, old?: Reference) {
+		// Every edit of the object gives a new Reference to the same target.
+		if (
+			reference &&
+			old &&
+			reference.instanceGuid.equals(old.instanceGuid) &&
+			reference.partitionGuid.equals(old.partitionGuid)
+		) {
+			return;
+		}
 		this.$data.loading = true;
 		this.$data.notLoaded = false;
 		this.$data.instance = null;
@@ -447,16 +521,11 @@ export default class ReferenceComponent extends Vue {
 		if (this.autoOpen) {
 			this.$data.expanded = true;
 		}
-		this.$data.cleanPath = './';
-		const regEx = new RegExp(this.currentPath.substring(0, this.currentPath.lastIndexOf('/')), 'ig');
-		if (partition.name && String(partition.name).toLowerCase() === String(instance.guid).toLowerCase()) {
-			// resolveGlobally() keys its synthetic partition by the INSTANCE guid, so the
-			// "partition path" is that guid again; printing it gave the chip the same guid twice.
-			this.$data.cleanPath = '';
-		} else if (partition.name && partition.name.toLowerCase() !== this.currentPath.toLowerCase()) {
-			const path = partition.name.replace(regEx, '');
-			this.$data.cleanPath = path.startsWith('/') ? '.' + path + '/' : path + '/';
-		}
+		// The target lives in another partition, so the asset browser can show it. resolveGlobally() names its
+		// synthetic partition by the instance guid.
+		const name = String(partition.name || '').toLowerCase();
+		this.$data.isExternal =
+			name !== '' && name !== String(instance.guid).toLowerCase() && name !== this.currentPath.toLowerCase();
 		this.$data.guid = instance.guid;
 
 		// Surface the target's own name/path so the chip says WHAT it points to (e.g. which
@@ -473,10 +542,7 @@ export default class ReferenceComponent extends Vue {
 					.then(() => {
 						const bpInstance = blueprint.getInstance && blueprint.getInstance();
 						if (bpInstance && bpInstance.fields.name) {
-							this.$data.referenceObjectBlueprint = String(bpInstance.fields.name.value).replace(
-								regEx,
-								''
-							);
+							this.$data.referenceObjectBlueprint = String(bpInstance.fields.name.value);
 						}
 					})
 					.catch(() => {
@@ -500,7 +566,7 @@ export default class ReferenceComponent extends Vue {
    an expand caret, and a truncated monospace path/guid — the kind of link an
    engine inspector shows for an object reference. */
 .ReferenceBox {
-	padding: 6px 9px;
+	padding: 4px 8px;
 	margin: 0;
 	background-color: rgba(22, 25, 36, 0.8);
 	color: #8da1b6;
@@ -538,9 +604,9 @@ export default class ReferenceComponent extends Vue {
 		min-width: 0;
 		overflow: hidden;
 		white-space: nowrap;
-		color: #4ea3ff;
+		color: #dfe4ea;
 		font-size: 12px;
-		font-weight: 700;
+		font-weight: 500;
 
 		/* CSS-triangle caret — unicode arrows render as tofu in Gameface. */
 		&::before {
@@ -561,7 +627,6 @@ export default class ReferenceComponent extends Vue {
 	}
 
 	.path {
-		font-family: 'Consolas', 'Menlo', monospace;
 		font-size: 11px;
 		color: #8da1b6;
 		white-space: nowrap;
@@ -586,6 +651,18 @@ export default class ReferenceComponent extends Vue {
 		margin-right: 6px;
 	}
 
+	.ref-title {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.ref-kind {
+		flex: 0 0 auto;
+		margin-right: 6px;
+		color: #4ea3ff;
+	}
+
 	.guid {
 		flex: 0 0 auto;
 		color: #5f6f80;
@@ -597,13 +674,6 @@ export default class ReferenceComponent extends Vue {
 
 	.path.hint {
 		color: #7a8797;
-	}
-
-	/* The target's own name/path (which blueprint this points to) — the most useful line, so
-	   give it the readable body colour and let it wrap instead of truncating the tail. */
-	.path.name {
-		color: #cdd6e0;
-		font-weight: 700;
 	}
 
 	/* Loading: identical chip, just a faint pulse so it reads as "filling in" rather
@@ -667,6 +737,9 @@ export default class ReferenceComponent extends Vue {
 	border: 1px solid rgba(120, 170, 255, 0.25);
 	border-top: none;
 	background: rgba(0, 0, 0, 0.22);
+}
+.ref-picker .ref-query {
+	flex: none;
 }
 .ref-search {
 	width: 100%;

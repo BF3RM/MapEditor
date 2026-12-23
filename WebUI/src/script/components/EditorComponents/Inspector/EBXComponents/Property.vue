@@ -2,29 +2,28 @@
 	<div
 		v-if="field.name !== 'name'"
 		class="row"
-		:class="['row-' + rowKind, 'row-type-' + valueKind, { overridden: isOverridden }]"
+		:class="['row-' + rowKind, 'row-type-' + valueKind, { overridden: isOverridden, 'row-plain': plainLines }]"
 	>
 		<div
 			class="is-family-code is-narrow field-name"
 			:class="{ numbered: !isNaN(Number(field.name)) }"
 			:title="titleName"
 		>
-			{{ titleName }}
+			{{ shaderColorName || titleName }}
 		</div>
 		<div class="field-value">
 			<div class="field-spacer">
-				<label v-if="shaderColorName" class="shader-color">
-					<span :style="{ backgroundColor: shaderHex }"></span>
-					{{ shaderColorName }}
-					<input
-						aria-label="Color for selection"
-						title="Apply an sRGB hex color to this selection. Alpha stays unchanged."
-						maxlength="7"
-						:value="shaderHex"
-						@change="setShaderColor"
-					/>
-				</label>
+				<ColorPicker v-if="channels" :value="channels" :disabled="isReadOnly" @change="setColor" />
+				<div v-if="plainLines" class="plain">
+					<div v-for="line in plainLines" :key="line.label" class="plain-line">
+						<span v-if="line.label" class="plain-label">{{ line.label }}</span>
+						<span class="plain-text" :class="{ faint: line.faint }" :title="line.hint">{{
+							line.text
+						}}</span>
+					</div>
+				</div>
 				<component
+					v-else
 					:type="field.type"
 					:class="field.type"
 					:autoOpen="autoOpen"
@@ -35,7 +34,7 @@
 					:value="getValue()"
 					@input="onChangeValue(field.name, $event)"
 					:instance="instance"
-					:reference="field.value"
+					:reference="reference"
 					:overrides="getOverrides()"
 					:enumType="enumType || undefined"
 				></component>
@@ -43,7 +42,7 @@
 			<!-- An <img>, not a glyph: the revert arrow is in no font Gameface has. A plain element,
 			     not a <button>: Gameface paints a native white button face over our colours. -->
 			<span
-				v-if="isOverridden && isLeaf"
+				v-if="isOverridden && isLeaf && !isReadOnly"
 				class="field-revert"
 				@click="revert"
 				title="Revert this field to the blueprint value"
@@ -55,12 +54,15 @@
 
 <script lang="ts">
 import Vue, { PropType } from 'vue';
-import { Color } from 'three';
+import ColorPicker from '@/script/components/controls/ColorPicker.vue';
+import { colorChannels } from '../filters';
+import { Vec3 } from '@/script/types/primitives/Vec3';
 import { Vec4 } from '@/script/types/primitives/Vec4';
 
 import Partition from '../../../../types/ebx/Partition';
 import Field from '../../../../types/ebx/Field';
 
+import { Euler, MathUtils } from 'three';
 import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
 import StringControl from '@/script/components/controls/StringControl.vue';
 import NumberControl from '@/script/components/controls/NumberControl.vue';
@@ -70,8 +72,8 @@ import Vec3Control from '@/script/components/controls/Vec3Control.vue';
 import Vec4Control from '@/script/components/controls/Vec4Control.vue';
 import GuidControl from '@/script/components/controls/GuidControl.vue';
 import Instance from '@/script/types/ebx/Instance';
-import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
-import { CtrRef } from '@/script/types/CtrRef';
+import Reference from '@/script/types/ebx/Reference';
+import { fieldStep, IEbxRecordDraft, isRecord, withSteps } from '@/script/modules/StructuralOverrides';
 
 // Frostbite scalar type-names. The live VEXT serializer emits engine names
 // (Uint32, Float32, Int64, CString, ...) while the old webx JSON used pipeline
@@ -107,14 +109,56 @@ const FIELD_ENUMS: { [field: string]: string } = {
 	isEventConnectionTarget: 'Realm',
 	isPropertyConnectionTarget: 'Realm'
 };
+// Realm by value, for a field above that has no enum name of its own.
+const REALMS = ['Client', 'Server', 'Client and server', 'None'];
 const REVERT_ICON = require('@/icons/editor/new/revert.svg');
 // Single-line label|value row (primitives + guid + enum + bool).
 const INLINE_TYPES = new Set([...NUMBER_TYPES, ...STRING_TYPES, ...BOOL_TYPES, 'Guid']);
 // Full-width label-above-control row (grouped vector/transform editors).
 const WIDE_TYPES = new Set(['Vec2', 'Vec3', 'Vec4', 'LinearTransform']);
 
+// A value shown as text. The label tells the lines of a transform apart.
+interface PlainLine {
+	label?: string;
+	text: string;
+	hint?: string;
+	faint?: boolean;
+}
+
+function numberText(value: number): string {
+	return String(Math.round(value * 1000) / 1000);
+}
+
+function vectorText(value: any): string {
+	return ['x', 'y', 'z', 'w']
+		.filter((axis) => typeof value[axis] === 'number')
+		.map((axis) => numberText(value[axis]))
+		.join(', ');
+}
+
+function transformLines(transform: any): PlainLine[] {
+	const euler = new Euler().setFromQuaternion(transform.rotation);
+	const degrees = {
+		x: euler.x * MathUtils.RAD2DEG,
+		y: euler.y * MathUtils.RAD2DEG,
+		z: euler.z * MathUtils.RAD2DEG
+	};
+	return [
+		{ label: 'Position', text: vectorText(transform.position) },
+		{ label: 'Rotation', text: vectorText(degrees) },
+		{ label: 'Scale', text: vectorText(transform.scale) }
+	];
+}
+
 export default Vue.extend({
 	name: 'Property',
+	// readOnly shows values as text instead of controls. ownOnly keeps the data behind references, components and set
+	// references as they are. Absent where every field can change.
+	inject: {
+		propertyAccess: {
+			default: () => ({ readOnly: false, ownOnly: false })
+		}
+	},
 	props: {
 		shaderColorName: {
 			type: String,
@@ -140,6 +184,10 @@ export default Vue.extend({
 			type: Boolean,
 			required: false
 		},
+		readOnly: {
+			type: Boolean,
+			default: false
+		},
 		overrides: {
 			type: undefined,
 			default() {
@@ -149,64 +197,44 @@ export default Vue.extend({
 		}
 	},
 	methods: {
-		setShaderColor(event: Event) {
-			const input = event.target as HTMLInputElement;
-			const hex = input.value.trim().replace(/^#/, '');
-			if (!/^[a-f0-9]{6}$/i.test(hex)) {
-				input.value = this.shaderHex;
-				return;
+		valueLines(value: any): PlainLine[] {
+			if (this.field.isEnum()) {
+				const name = value === this.field.value ? this.field.enumValue! : String(value);
+				return [{ text: name.replace(this.field.type + '_', ''), hint: this.field.type }];
 			}
-			const color = new Color().setHex(parseInt(hex, 16), 'srgb-linear').convertSRGBToLinear();
-			const value = new Vec4(color.r, color.g, color.b, this.shaderColor.w);
+			if (this.enumType) {
+				return [{ text: REALMS[value] || String(value), hint: this.enumType }];
+			}
+			if (typeof value === 'boolean') {
+				return [{ text: value ? 'True' : 'False', faint: !value }];
+			}
+			if (typeof value === 'number') {
+				return [{ text: numberText(value), hint: this.field.type }];
+			}
+			if (this.field.type === 'LinearTransform') {
+				return transformLines(value);
+			}
+			if (WIDE_TYPES.has(this.field.type)) {
+				return [{ text: vectorText(value), hint: this.field.type }];
+			}
+			const text = String(value === undefined ? '' : value);
+			return [{ text: text || 'Empty', hint: text, faint: !text }];
+		},
+		setColor([r, g, b, a]: number[]) {
+			const value = this.field.type === 'Vec3' ? new Vec3(r, g, b) : new Vec4(r, g, b, a);
 			this.onChangeValue(this.field.name, value);
 		},
+		// A child emits a record below this field. A value control emits the new value.
 		onChangeValue(field: string, newValue: any) {
-			// A reference pick (ReferenceProperty) is not a value edit. The ext's edit grammar
-			// recurses on field names until the type is printable and then assigns a scalar, so
-			// "point this field at that instance" needs its own terminal: a `ref: true` node whose
-			// value is {partitionGuid, instanceGuid}. Mark it here, where the field NAME is known —
-			// the picker itself only knows the target.
-			// A STRUCTURAL op from ArrayProperty (add/remove a component) is already terminal: it
-			// names no value, so it must not be wrapped in one. Attach the field name and the
-			// instance it lives on, and pass it up as the chain's end (StructuralOverrides.ts).
-			if (newValue && (newValue.op === 'add' || newValue.op === 'remove') && newValue.field === undefined) {
-				const opOut: any = {
-					...newValue,
-					reference: new CtrRef(undefined, undefined, this.partition.guid, this.instance.guid),
-					field: field
-				};
-				this.$emit('input', opOut);
-				return;
-			}
-			if (newValue && newValue.__ref === true) {
-				const refOut: any = {
-					reference: new CtrRef(undefined, undefined, this.partition.guid, this.instance.guid),
-					field: field,
-					type: this.field.type,
-					ref: true,
-					value: {
-						partitionGuid: newValue.partitionGuid,
-						instanceGuid: newValue.instanceGuid
-					},
-					oldValue: newValue.__refOld
-				};
-				this.$emit('input', refOut);
-				return;
-			}
-			const out: IEBXFieldData = {
-				reference: new CtrRef(undefined, undefined, this.partition.guid, this.instance.guid),
-				field: field,
-				type: this.field.type,
-				value: newValue,
-				oldValue: this.field.value
-			};
-			this.$emit('input', out);
+			const value = this.field.value;
+			const step = fieldStep(field, value instanceof Reference ? value.instanceGuid.toString() : undefined);
+			const draft: IEbxRecordDraft = isRecord(newValue)
+				? newValue
+				: { op: 'set', path: [], type: this.field.type, value: newValue, stock: value };
+			this.$emit('input', withSteps([step], draft));
 		},
 		getValue() {
-			if (this.overrides) {
-				return this.overrides;
-			}
-			return this.field.value;
+			return this.isOverridden ? this.overrides : this.field.value;
 		},
 		getOverrides() {
 			if (this.overrides) {
@@ -221,17 +249,44 @@ export default Vue.extend({
 		}
 	},
 	computed: {
-		shaderColor(): Vec4 {
-			return this.getValue() as unknown as Vec4;
+		isReadOnly(): boolean {
+			return this.readOnly || (this as any).propertyAccess.readOnly;
 		},
-		shaderHex(): string {
-			const value = this.shaderColor;
-			const color = new Color(value.x, value.y, value.z).convertLinearToSRGB();
-			const hex = color.toArray().map((channel) => {
-				const byte = Math.round(Math.max(0, Math.min(1, channel)) * 255);
-				return byte.toString(16).padStart(2, '0');
-			});
-			return '#' + hex.join('');
+		// The reference a set record put here, or the loaded one.
+		reference(): Reference | null {
+			const value: any = this.field.value;
+			const set: any = this.overrides;
+			const isSet = set && typeof set.partition === 'string' && typeof set.instance === 'string';
+			return isSet && value instanceof Reference ? new Reference(set.partition, set.instance) : value;
+		},
+		// Nothing to show, and nothing to add here.
+		isEmpty(): boolean {
+			const value: any = this.field.value;
+			if (Array.isArray(value)) {
+				const canAdd =
+					this.field.name === 'components' && !this.isReadOnly && !(this as any).propertyAccess.ownOnly;
+				return !value.length && !canAdd;
+			}
+			return value === null && this.field.type !== 'LinearTransform';
+		},
+		// Text in place of a control: a value nobody can edit here, or nothing to show.
+		plainLines(): PlainLine[] | null {
+			const value: any = this.field.value;
+			const type = this.field.type;
+			if (this.isEmpty) {
+				return [
+					Array.isArray(value)
+						? { text: 'Empty', hint: type + '[]', faint: true }
+						: { text: 'None', hint: type, faint: true }
+				];
+			}
+			if (!this.isReadOnly || value === null || this.rowKind === 'container' || this.channels) {
+				return null;
+			}
+			return this.valueLines(this.getValue());
+		},
+		channels(): number[] | null {
+			return colorChannels(this.shaderColorName ? 'color' : this.field.name, this.field.type, this.getValue());
 		},
 		// An override exists for THIS field (getOverrides fanned a value down to us). Also true
 		// for the container rows on the path to a leaf override, which get the highlight but no
@@ -265,6 +320,9 @@ export default Vue.extend({
 			if (STRING_TYPES.has(this.field.type) || this.field.type === 'Guid') {
 				return 'text';
 			}
+			if (this.field.type === 'LinearTransform' && !Array.isArray(this.field.value)) {
+				return 'transform';
+			}
 			return 'other';
 		},
 		// Layout hint for styling only (does NOT affect which control renders):
@@ -272,10 +330,10 @@ export default Vue.extend({
 		//   wide      -> label above a full-width control (Vec3 / LinearTransform)
 		//   container -> label above an indented, nested block (arrays, refs, structs)
 		rowKind(): string {
-			if (Array.isArray(this.field.value)) {
-				return 'container';
+			if (this.isEmpty) {
+				return 'inline';
 			}
-			if (this.field.isReference()) {
+			if (Array.isArray(this.field.value) || this.field.isReference()) {
 				return 'container';
 			}
 			if (this.field.isEnum()) {
@@ -355,6 +413,7 @@ export default Vue.extend({
 		}
 	},
 	components: {
+		ColorPicker,
 		StringControl,
 		NumberControl,
 		BoolControl
@@ -366,26 +425,6 @@ export default Vue.extend({
    Palette reused from the editor theme (style.scss / EditorComponent.vue):
      muted label  #8da1b6   value text #dfe4ea   accent #037fff
      deep field bg #161924  hairline rgba(255,255,255,.15) */
-
-.shader-color {
-	display: flex;
-	align-items: center;
-	color: #dfe4ea;
-	margin-bottom: 4px;
-
-	span {
-		width: 15px;
-		height: 15px;
-		margin-right: 6px;
-		border: 1px solid #161924;
-	}
-
-	input {
-		width: 76px;
-		margin-left: auto;
-		font-family: monospace;
-	}
-}
 
 .row {
 	border-radius: 4px;
@@ -479,7 +518,7 @@ export default Vue.extend({
 	}
 
 	&.row-type-number > .field-value {
-		flex: 0 0 88px;
+		flex: 0 0 100px;
 	}
 
 	/* The spacer's width:100% inside an auto-sized column made Gameface give the checkbox the
@@ -504,6 +543,77 @@ export default Vue.extend({
 	&:hover {
 		background-color: rgba(141, 161, 182, 0.07);
 	}
+}
+
+/* --- plain: a value as text, next to its label --- */
+.row-inline.row-plain,
+.row-wide.row-plain {
+	flex-direction: row;
+	align-items: flex-start;
+	min-height: 22px;
+	padding: 3px 6px;
+	box-sizing: border-box;
+
+	> .field-name {
+		flex: 1 1 0px;
+		margin: 0 8px 0 0;
+		padding: 0;
+		font-weight: 400;
+		line-height: 16px;
+	}
+
+	> .field-value {
+		flex: 0 1 auto;
+		width: auto;
+		max-width: 65%;
+
+		> .field-spacer {
+			width: auto;
+		}
+	}
+}
+
+/* A transform has three labelled lines, so it takes the full width under its name. */
+.row-type-transform.row-plain {
+	flex-direction: column;
+
+	> .field-name {
+		flex: 0 0 auto;
+	}
+
+	> .field-value {
+		width: 100%;
+		max-width: 100%;
+
+		> .field-spacer {
+			width: 100%;
+		}
+	}
+}
+
+.plain-line {
+	display: flex;
+	flex-direction: row;
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.plain-label {
+	flex: 1 1 auto;
+	color: #8da1b6;
+}
+
+.plain-text {
+	min-width: 0;
+	color: #dfe4ea;
+	text-align: right;
+	word-wrap: break-word;
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+.plain-text.faint {
+	color: #7a8797;
 }
 
 /* --- wide: label above a full-width control (Vec3 / LinearTransform) --- */

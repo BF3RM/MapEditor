@@ -222,9 +222,16 @@ export default defineComponent({
 		height: 18px;
 		box-sizing: border-box;
 		padding: 3px;
-		background-color: #037fff;
+		background-color: transparent;
 		border-radius: 3px;
 		cursor: pointer;
+		opacity: 0.6;
+	}
+
+	.copy-btn:hover,
+	.paste-btn:hover {
+		background-color: #3a3f46;
+		opacity: 1;
 	}
 
 	.copy-btn {

@@ -45,6 +45,12 @@ export default defineComponent({
 
 	methods: {
 		onBlur() {
+			// The text can be a rounded number, which must not replace the value.
+			if (this.inputValue === this.value) {
+				this.$emit('blur');
+				return;
+			}
+
 			let emitValue: string | number = this.inputValue;
 
 			if (this.type === 'number' && this.inputValue !== '') {

@@ -40,6 +40,7 @@ declare namespace EBX {
 			$ref: true;
 		}
 		interface Reference {
+			$name?: string;
 			$partitionGuid: string;
 			$instanceGuid: string;
 		}

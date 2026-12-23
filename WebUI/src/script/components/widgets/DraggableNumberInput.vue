@@ -1,5 +1,8 @@
 <template>
 	<div class="vue-draggable-number-container" :class="inputName" @mousedown="onFieldMouseDown">
+		<label :for="inputName" :style="{ cursor: cursorDirection }" v-if="!hideLabel">
+			{{ label }}
+		</label>
 		<lazy-input
 			type="number"
 			:min="min"
@@ -9,14 +12,12 @@
 			v-model="formattedValue"
 			@blur="$emit('blur')"
 		/>
-		<label :for="inputName" :style="{ cursor: cursorDirection }" v-if="!hideLabel">
-			{{ label }}
-		</label>
 	</div>
 </template>
 
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
+import { desktopWindowAt, desktopWindows } from '@/script/modules/DesktopWindows';
 
 import LazyInput from './LazyInput.vue';
 
@@ -181,12 +182,15 @@ export default defineComponent({
 			}
 		},
 		onDrag(event: MouseEvent): void {
-			if (event.clientX > window.innerWidth - 2) {
+			// The game cursor teleport only works in the game area, not in desktop windows.
+			const inGame = !desktopWindowAt(event.clientX, event.clientY);
+
+			if (inGame && event.clientX > desktopWindows.width - 2) {
 				console.log('Right edge');
 				window.editor.threeManager.inputControls.TeleportMouse(event, 'left');
 			}
 
-			if (event.clientX < 2) {
+			if (inGame && event.clientX < 2) {
 				console.log('Left edge');
 				window.editor.threeManager.inputControls.TeleportMouse(event, 'right');
 			}
@@ -228,8 +232,7 @@ export default defineComponent({
 
 	label {
 		padding-left: 0.2em;
-		padding-right: 0.1em;
-		order: 2; /* axis label sits to the RIGHT of the value box */
+		padding-right: 0.3em;
 		flex: 0 0 auto;
 	}
 
@@ -237,7 +240,6 @@ export default defineComponent({
 	   `input {}` selector does NOT reach it -> use ::v-deep. This is also why the
 	   earlier user-select fix didn't take. */
 	::v-deep input {
-		order: 1;
 		flex-grow: 1;
 		flex-shrink: 1;
 		flex-basis: 0px;

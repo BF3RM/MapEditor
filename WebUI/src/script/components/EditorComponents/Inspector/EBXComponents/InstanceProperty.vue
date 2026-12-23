@@ -6,7 +6,7 @@
 			<div class="table is-bordered">
 				<!-- Grouped: one header per type in the inheritance chain, base-most first. -->
 				<template v-if="groups.length > 0">
-					<template v-for="group in groups">
+					<template v-for="group in visibleGroups">
 						<div
 							class="type-group"
 							:class="{ collapsed: collapsed[group.typeName] }"
@@ -34,7 +34,7 @@
 				<template v-else>
 					<Property
 						:currentPath="partition.name"
-						v-for="(field, index) in instance.fields"
+						v-for="(field, index) in filterFields(Object.values(instance.fields))"
 						:partition="partition"
 						:instance="instance"
 						:field="field"
@@ -53,12 +53,20 @@ import Vue, { PropType } from 'vue';
 
 import Partition from '../../../../types/ebx/Partition';
 import Instance, { FieldGroup } from '../../../../types/ebx/Instance';
+import Field from '../../../../types/ebx/Field';
+import Reference from '../../../../types/ebx/Reference';
 import Property from './Property.vue';
 
 export default Vue.extend({
 	name: 'InstanceProperty',
 	components: {
 		Property
+	},
+	// Text from the Inspector's filter box. Absent when the tree is used elsewhere.
+	inject: {
+		inspectorFilter: {
+			default: () => ({ text: '' })
+		}
 	},
 	props: {
 		partition: {
@@ -89,6 +97,11 @@ export default Vue.extend({
 		// The declaring-type grouping the serializer sent, or [] when it sent none.
 		groups(): FieldGroup[] {
 			return (this.instance && this.instance.groups) || [];
+		},
+		visibleGroups(): FieldGroup[] {
+			return this.groups
+				.map((group) => ({ typeName: group.typeName, fields: this.filterFields(group.fields) }))
+				.filter((group) => group.fields.length > 0);
 		}
 	},
 	methods: {
@@ -96,6 +109,23 @@ export default Vue.extend({
 			if (this.overrides) {
 				return this.overrides[field];
 			}
+		},
+		// A reference or array stays visible while filtering, because a match can be inside it.
+		filterFields(fields: Field<any>[]): Field<any>[] {
+			const text = String((this as any).inspectorFilter.text || '')
+				.trim()
+				.toLowerCase();
+
+			if (!text) {
+				return fields;
+			}
+
+			return fields.filter(
+				(field) =>
+					field.name.toLowerCase().indexOf(text) !== -1 ||
+					field.value instanceof Reference ||
+					Array.isArray(field.value)
+			);
 		},
 		toggleGroup(typeName: string) {
 			// Vue 2 cannot see a key added to a plain object after creation.

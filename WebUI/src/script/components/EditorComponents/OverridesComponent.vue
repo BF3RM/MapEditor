@@ -1,5 +1,5 @@
 <template>
-	<EditorComponent id="overrides-component" title="Overrides">
+	<EditorComponent id="overrides-component" class="overrides-panel" title="Overrides" :showHeader="false">
 		<div class="overrides-body">
 			<div v-if="!selectedGameObject" class="overrides-empty">Select an object to see its overrides.</div>
 			<div v-else-if="overrideList.length === 0 && appliedList.length === 0" class="overrides-empty">
@@ -24,7 +24,7 @@
 						Apply to Blueprint
 					</span>
 				</div>
-				<div class="ov-row" v-for="o in overrideList" :key="o.path">
+				<div class="ov-row" v-for="o in overrideList" :key="o.id">
 					<div class="ov-info">
 						<div class="ov-path" :title="o.path">{{ o.path }}</div>
 						<div class="ov-values">
@@ -56,7 +56,7 @@
 						Revert to Vanilla
 					</span>
 				</div>
-				<div class="ov-row applied-row" v-for="o in appliedList" :key="'bp-' + o.path">
+				<div class="ov-row applied-row" v-for="o in appliedList" :key="'bp-' + o.id">
 					<div class="ov-info">
 						<div class="ov-path" :title="o.path">{{ o.path }}</div>
 						<div class="ov-values">
@@ -75,11 +75,8 @@ import { Component } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
 import { GameObject } from '@/script/types/GameObject';
-import { isPrintable } from '@/script/modules/Utils';
-import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
-import SetEBXFieldCommand from '@/script/commands/SetEBXFieldCommand';
+import SetEBXFieldCommand, { dropEdit } from '@/script/commands/SetEBXFieldCommand';
 import ApplyBlueprintOverridesCommand from '@/script/commands/ApplyBlueprintOverridesCommand';
-import { invertStructuralChain, structuralLeaf } from '@/script/modules/StructuralOverrides';
 
 const REVERT_ICON = require('@/icons/editor/new/revert.svg');
 
@@ -92,12 +89,23 @@ export default class OverridesComponent extends EditorComponent {
 	selectedGameObject: GameObject | null = null;
 	revertIcon: string = REVERT_ICON;
 
+	private connections: { disconnect(): void }[] = [];
+
 	mounted() {
-		signals.selectedGameObject.connect(this.onSelectionChanged.bind(this));
-		signals.deselectedGameObject.connect(this.onSelectionChanged.bind(this));
-		// Fires after the ext echoes an EBX edit (FrostbiteDataManager applied the override just
-		// before us), so the list refreshes as you edit.
-		signals.setEBXField.connect(this.refresh.bind(this));
+		this.connections = [
+			signals.selectedGameObject.connect(this.onSelectionChanged.bind(this)),
+			signals.deselectedGameObject.connect(this.onSelectionChanged.bind(this)),
+			// Fires after the ext echoes an EBX edit (FrostbiteDataManager applied the override just
+			// before us), so the list refreshes as you edit.
+			signals.setEBXField.connect(this.refresh.bind(this))
+		];
+		this.onSelectionChanged();
+	}
+
+	beforeDestroy() {
+		for (const connection of this.connections) {
+			connection.disconnect();
+		}
 	}
 
 	onSelectionChanged() {
@@ -110,11 +118,11 @@ export default class OverridesComponent extends EditorComponent {
 		this.$forceUpdate();
 	}
 
-	get overrideList(): { path: string; label: string; newValue: any; oldValue: any }[] {
+	get overrideList(): { id: string; path: string; label: string; newValue: any; oldValue: any }[] {
 		return this.selectedGameObject ? this.selectedGameObject.overrideSummary : [];
 	}
 
-	get appliedList(): { path: string; label: string; newValue: any }[] {
+	get appliedList(): { id: string; path: string; label: string; newValue: any }[] {
 		return this.selectedGameObject ? this.selectedGameObject.blueprintOverrideSummary : [];
 	}
 
@@ -130,7 +138,7 @@ export default class OverridesComponent extends EditorComponent {
 		window.vext.SendCommand({
 			type: 'RevertBlueprintOverridesCommand',
 			sender: '',
-			gameObjectTransferData: { guid: this.selectedGameObject.guid.toString(), overrides: [] }
+			gameObjectTransferData: { guid: this.selectedGameObject.guid.toString() }
 		} as any);
 	}
 
@@ -155,86 +163,35 @@ export default class OverridesComponent extends EditorComponent {
 
 	onApply() {
 		if (!this.selectedGameObject || this.overrideList.length === 0) return;
-		window.editor.execute(
-			new ApplyBlueprintOverridesCommand({
-				guid: this.selectedGameObject.guid,
-				reference: this.selectedGameObject.originalRef,
-				overrides: this.selectedGameObject.overrides
-			})
-		);
+		window.editor.execute(new ApplyBlueprintOverridesCommand(this.selectedGameObject));
 		this.selectedGameObject.overrides = {};
 		this.$forceUpdate();
 	}
 
-	// Revert a single field to its blueprint value: re-send the SAME override chain with the
-	// printable leaf set back to its captured oldValue, then drop the local entry.
-	onRevert(o: { path: string }) {
-		if (!this.selectedGameObject) return;
-		const stored = this.selectedGameObject.overrides[o.path];
-		if (!stored) return;
-
-		// A structural op (component add/remove) has no base value to re-send: its revert is the
-		// recorded op with `revert: true`, which the ext drops and re-clones from (the command's
-		// own undo re-applies the op).
-		if (structuralLeaf(stored) !== null) {
-			window.editor.execute(
-				new SetEBXFieldCommand({
-					guid: this.selectedGameObject.guid,
-					reference: this.selectedGameObject.originalRef,
-					field: stored.field,
-					type: stored.type,
-					value: invertStructuralChain(stored.value)
-				})
-			);
-			const nextOps = { ...this.selectedGameObject.overrides };
-			delete nextOps[o.path];
-			this.selectedGameObject.overrides = nextOps;
-			this.$forceUpdate();
-			return;
-		}
-
-		const revertLeaf = (node: IEBXFieldData): IEBXFieldData => {
-			const clone: IEBXFieldData = { ...node };
-			if (isPrintable(node.type)) {
-				clone.value = (node as any).oldValue;
-			} else {
-				clone.value = revertLeaf(node.value as IEBXFieldData);
-			}
-			return clone;
-		};
-
-		window.editor.execute(
-			new SetEBXFieldCommand({
-				guid: this.selectedGameObject.guid,
-				reference: this.selectedGameObject.originalRef,
-				field: stored.field,
-				type: stored.type,
-				value: revertLeaf(stored.value as IEBXFieldData)
-			})
-		);
-
-		// Drop the entry locally so the row clears immediately (the field now equals the base).
-		const next = { ...this.selectedGameObject.overrides };
-		delete next[o.path];
-		this.selectedGameObject.overrides = next;
+	// Drops the record: the field goes back to the blueprint value, an add or remove is undone.
+	onRevert(o: { id: string }) {
+		const object = this.selectedGameObject;
+		if (!object || !object.overrides[o.id]) return;
+		window.editor.execute(new SetEBXFieldCommand(object.guid, [dropEdit(object, o.id)], 'Revert override'));
 		this.$forceUpdate();
 	}
 }
 </script>
 
 <style lang="scss" scoped>
-/* Same type, sizes and palette as the Inspector field rows (Property.vue): Roboto 12px, muted
-   #8da1b6 labels, #dfe4ea values. The monospace look this panel had in-game was not a choice --
-   its italic empty-state text matched no @font-face, so Gameface fell back to its default
-   monospace font (see style.scss). */
+/* Italic text matches no packaged @font-face, so Gameface falls back to monospace (see style.scss). */
+.overrides-panel {
+	background: #292d32;
+}
+
 .overrides-body {
 	padding: 6px 10px;
-	font-size: 12px;
-	color: #8da1b6;
+	font-size: 13px;
+	color: #abb3bd;
 }
 
 .overrides-empty {
-	color: #7a8797;
+	color: #abb3bd;
 	padding: 4px 0;
 	line-height: 1.4;
 
@@ -251,7 +208,7 @@ export default class OverridesComponent extends EditorComponent {
 	align-items: center;
 	margin-bottom: 4px;
 	padding-bottom: 4px;
-	border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+	border-bottom: 1px solid #15181b;
 }
 
 .ov-count {
@@ -261,8 +218,8 @@ export default class OverridesComponent extends EditorComponent {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
-	color: #4ea3ff;
-	font-size: 11px;
+	color: #65b5ed;
+	font-size: 12px;
 	font-weight: 500;
 }
 
@@ -270,29 +227,29 @@ export default class OverridesComponent extends EditorComponent {
 	flex: 0 0 auto;
 	display: flex;
 	align-items: center;
-	height: 22px;
+	height: 24px;
 	box-sizing: border-box;
-	padding: 0 10px;
-	background-color: #037fff;
-	color: #fff;
-	border-radius: 4px;
-	font-size: 11px;
+	padding: 0 8px;
+	background-color: #26669b;
+	border: 1px solid #1e527e;
+	color: #ffffff;
+	border-radius: 3px;
+	font-size: 12px;
 	font-weight: 500;
 	white-space: nowrap;
 	cursor: pointer;
 
 	&:hover {
-		background-color: #2a95ff;
+		background-color: #317ab6;
 	}
 
 	&.ov-secondary {
 		color: #dfe4ea;
-		background-color: #313848;
-		border: 1px solid rgba(255, 255, 255, 0.15);
+		background-color: #404751;
+		border-color: #15181b;
 
 		&:hover {
-			border-color: #037fff;
-			background-color: #313848;
+			background-color: #505b68;
 		}
 	}
 }
@@ -300,8 +257,8 @@ export default class OverridesComponent extends EditorComponent {
 .ov-row {
 	display: flex;
 	align-items: center;
-	padding: 3px 0;
-	border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+	padding: 4px 0;
+	border-bottom: 1px solid #15181b;
 }
 
 .ov-info {
@@ -311,8 +268,8 @@ export default class OverridesComponent extends EditorComponent {
 }
 
 .ov-path {
-	font-size: 12px;
-	color: #e0b64e;
+	font-size: 13px;
+	color: #dfe4ea;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -321,12 +278,12 @@ export default class OverridesComponent extends EditorComponent {
 .ov-values {
 	display: flex;
 	align-items: center;
-	font-size: 11px;
+	font-size: 12px;
 	margin-top: 1px;
 }
 
 .ov-old {
-	color: #7a8797;
+	color: #abb3bd;
 	text-decoration: line-through;
 	max-width: 90px;
 	overflow: hidden;
@@ -340,13 +297,13 @@ export default class OverridesComponent extends EditorComponent {
 	width: 0;
 	height: 0;
 	margin: 0 6px;
-	border-left: 5px solid #5f6f80;
+	border-left: 5px solid #abb3bd;
 	border-top: 4px solid transparent;
 	border-bottom: 4px solid transparent;
 }
 
 .ov-new {
-	color: #57d18a;
+	color: #65b5ed;
 	max-width: 120px;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -362,14 +319,13 @@ export default class OverridesComponent extends EditorComponent {
 	width: 22px;
 	height: 22px;
 	padding: 3px;
-	background-color: rgba(255, 255, 255, 0.06);
-	border: 1px solid rgba(255, 255, 255, 0.15);
-	border-radius: 4px;
+	background-color: #404751;
+	border: 1px solid #15181b;
+	border-radius: 3px;
 	cursor: pointer;
 
 	&:hover {
-		background-color: rgba(224, 82, 82, 0.2);
-		border-color: #e05252;
+		background-color: #505b68;
 	}
 }
 
@@ -383,20 +339,19 @@ export default class OverridesComponent extends EditorComponent {
 /* The blueprint layer reads as a distinct tier, not as more personal overrides. */
 .applied-head {
 	margin-top: 8px;
-	border-top: 1px solid rgba(255, 255, 255, 0.12);
+	border-top: 1px solid #15181b;
 	padding-top: 6px;
 }
 .applied-row .ov-path {
 	opacity: 0.85;
 }
 .ov-badge {
-	font-size: 9px;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-	padding: 1px 4px;
+	font-size: 11px;
+	padding: 0 4px;
 	margin-right: 6px;
-	border-radius: 2px;
-	background-color: rgba(120, 170, 255, 0.18);
-	color: #9ec5ff;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	background-color: #1e2125;
+	color: #abb3bd;
 }
 </style>
