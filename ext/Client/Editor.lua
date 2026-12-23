@@ -231,6 +231,8 @@ function Editor:InitializeUIData(p_CommandActionResults)
 
 	NetEvents:SendLocal("ProjectManager:RequestProjectHeaders") -- Todo: move this to other class
 	NetEvents:SendLocal("ProjectManager:RequestProjectHeaderUpdate") -- Todo: move this to other class
+	-- A new page does not have the camera that the last page got.
+	self.m_CameraTransform = nil
 	self:UpdateCameraTransform()
 end
 
