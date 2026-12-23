@@ -136,7 +136,6 @@ export default class History {
 		}
 
 		const [cmd] = stack.splice(index, 1);
-		cmd.onRefused(tag.undo);
 
 		if (tag.undo) {
 			this.undos.push(cmd);

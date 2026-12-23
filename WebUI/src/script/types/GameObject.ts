@@ -75,6 +75,9 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	public originalRef: CtrRef | undefined;
 	/** This instance's own EbxEdits records, by id. */
 	public overrides: { [id: string]: IEbxRecord } = {};
+	/** The records that the ext holds. `overrides` is ahead of them until the ext has answered every step. */
+	private heldOverrides: { [id: string]: IEbxRecord } = {};
+	public unansweredSteps = 0;
 	/**
 	 * The shared records of this object's blueprint (Apply to Blueprint): every instance of it has them, under its
 	 * own `overrides`.
@@ -328,7 +331,16 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 
 	// An empty Lua table arrives as [].
 	public setOverrides(overrides: { [id: string]: IEbxRecord } | IEbxRecord[]) {
-		this.overrides = recordMap(overrides);
+		this.heldOverrides = recordMap(overrides);
+		if (this.unansweredSteps === 0) {
+			this.overrides = this.heldOverrides;
+		}
+	}
+
+	// The ext answers Apply to Blueprint the same way, and those commands are not counted.
+	public stepAnswered() {
+		this.unansweredSteps = Math.max(0, this.unansweredSteps - 1);
+		this.setOverrides(this.heldOverrides);
 	}
 
 	public setBlueprintOverrides(overrides: { [id: string]: IEbxRecord } | IEbxRecord[]) {

@@ -36,16 +36,14 @@ export default class SetEBXFieldCommand extends Command {
 		super('SetEBXFieldCommand');
 		this.name = name;
 		// Dragging a slider or typing in a numeric field sends one command per tick. Consecutive sets of the same
-		// record on the same object merge into one History entry.
-		const edit = edits[0];
-		const op = (edit.record || edit.expect)?.op;
-		this.updatable = edits.length === 1 && op === 'set';
-		this.mergeKey = String(guid) + ':' + edit.id;
+		// records on the same object merge into one History entry.
+		this.updatable = edits.every(({ record, expect }) => (record || expect)?.op === 'set');
+		this.mergeKey = String(guid) + ':' + edits.map((edit) => edit.id);
 	}
 
 	// Keeps the first tick's expect, so that undo returns to the value from before the drag.
 	public update(cmd: SetEBXFieldCommand) {
-		this.edits[0].record = cmd.edits[0].record;
+		this.edits.forEach((edit, index) => (edit.record = cmd.edits[index].record));
 		this.merged = cmd.edits;
 		this.timeStamp = cmd.timeStamp;
 	}
@@ -53,32 +51,21 @@ export default class SetEBXFieldCommand extends Command {
 	public execute() {
 		const edits = this.merged || this.edits;
 		this.merged = null;
-		this.apply(edits.map((edit) => [edit.id, edit.record]));
 		this.send(edits, false);
 	}
 
 	public undo() {
 		const edits = this.edits.map(({ id, record, expect }) => ({ id, record: expect, expect: record })).reverse();
-		this.apply(edits.map((edit) => [edit.id, edit.record]));
 		this.send(edits, true);
 	}
 
-	public onRefused(undo: boolean) {
-		this.apply(this.edits.map((edit) => [edit.id, undo ? edit.record : edit.expect]));
-	}
-
-	// The object's map follows each step before the ext echoes it, so the next edit expects the right record.
-	private apply(records: [string, IEbxRecord | null][]) {
-		const object = window.editor.getGameObjectByGuid(this.guid);
-		if (!object) {
-			return;
-		}
-		for (const [id, record] of records) {
-			object.setOverride(id, record);
-		}
-	}
-
 	private send(edits: IEbxEdit[], undo: boolean) {
+		// The object's map follows each step before the ext echoes it, so the next edit expects the right record.
+		const object = window.editor.getGameObjectByGuid(this.guid);
+		if (object) {
+			edits.forEach((edit) => object.setOverride(edit.id, edit.record));
+			object.unansweredSteps++;
+		}
 		const command = new VextCommand(this.type, new GameObjectTransferData({ guid: this.guid, edits }));
 		// The server echoes this in CommandRefused so History can reconcile this entry.
 		command.history = { id: this.id, undo, generation: this.generation };

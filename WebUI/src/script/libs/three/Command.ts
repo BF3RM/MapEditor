@@ -41,7 +41,4 @@ export default class Command {
 	public undo() {
 		console.log('missing undo action');
 	}
-
-	/** The server refused the last execute (or the undo, when `undo`): put back local state set ahead of its answer. */
-	public onRefused(_undo: boolean) {}
 }

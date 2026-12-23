@@ -48,6 +48,9 @@ export class FrostbiteDataManager {
 		signals.editor.Initializing.connect(this._onEditorInitializing.bind(this));
 		signals.editor.Ready.connect(this._onEditorReady.bind(this));
 		signals.setEBXField.connect(this.onSetEBXField.bind(this));
+		signals.commandRefused.connect(({ type, guid }) => {
+			if (type === 'SetEBXFieldCommand') editor.getGameObjectByGuidStr(guid || '')?.stepAnswered();
+		});
 
 		this._Init();
 	}
@@ -282,6 +285,8 @@ export class FrostbiteDataManager {
 
 	private onSetEBXField(commandActionResult: CommandActionResult) {
 		const { guid, overrides } = commandActionResult.gameObjectTransferData;
-		editor.getGameObjectByGuid(guid)?.setOverrides(overrides);
+		const object = editor.getGameObjectByGuid(guid);
+		object?.setOverrides(overrides);
+		if (commandActionResult.sender === editor.playerName) object?.stepAnswered();
 	}
 }

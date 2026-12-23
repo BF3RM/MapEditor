@@ -647,7 +647,7 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 	for _, l_Edit in ipairs(p_Edits or {}) do
 		local s_Record = l_Edit.record
 
-		if not SharedUtils:IsClientModule() and not EbxEdits.Equal(s_Records[l_Edit.id], l_Edit.expect) then
+		if not SharedUtils:IsClientModule() and not EbxEdits.SameValue(s_Records[l_Edit.id], l_Edit.expect) then
 			return false, 'this change was already undone or replaced by another edit'
 		end
 
