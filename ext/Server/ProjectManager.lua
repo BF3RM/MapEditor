@@ -744,6 +744,22 @@ function ProjectManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
 	self.m_MapChanges = {}
 end
 
+---The server also loads the level by itself, for example for a new round. The saved project then loads again with it.
+function ProjectManager:OnLevelDestroy()
+	local s_Header = self.m_CurrentProjectHeader
+
+	if self.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or BuildTest:IsActive() or s_Header == nil or s_Header.id == nil then
+		return
+	end
+
+	local s_Project = self:ExportProject(s_Header.id)
+
+	if s_Project ~= nil then
+		self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
+		MapProject:UseChanges(s_Project.data)
+	end
+end
+
 function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 	if p_Pass ~= UpdatePass.UpdatePass_PreSim then
 		return
@@ -758,8 +774,11 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 
 		self.m_ProjectLoadingState = ProjectLoadingState.Loaded
 
-		if self.m_MapName:gsub(".*/", "") ~= self.m_CurrentProjectHeader.mapName:gsub(".*/", "") then
-			m_Logger:Error("Can't load project that is not built for the same map as current one. Current: " .. tostring(self.m_MapName) .. ", target: " .. tostring(self.m_CurrentProjectHeader.mapName))
+		local s_Level = self.m_MapName .. ' ' .. self.m_GameMode
+		local s_ProjectLevel = self.m_CurrentProjectHeader.mapName:gsub(".*/", "") .. ' ' .. self.m_CurrentProjectHeader.gameModeName:gsub(".*/", "")
+
+		if s_Level ~= s_ProjectLevel then
+			m_Logger:Error("Can't load project that is not built for the same map and mode as current one. Current: " .. s_Level .. ", target: " .. s_ProjectLevel)
 			return
 		end
 

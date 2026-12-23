@@ -108,6 +108,7 @@ end
 
 function MapEditorServer:OnLevelDestroy()
 	m_Logger:Write("Destroy!")
+	ProjectManager:OnLevelDestroy()
 	GameObjectManager:OnLevelDestroy()
 	ServerTransactionManager:OnLevelDestroy()
 	ServerGameObjectManager:OnLevelDestroy()
