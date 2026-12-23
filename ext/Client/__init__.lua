@@ -464,6 +464,7 @@ end
 ----------- WebUI functions----------------
 
 function MapEditorClient:OnUIReloaded()
+	WebUpdater:OnUIReloaded()
 	Editor:InitializeUIData(ClientTransactionManager:GetExecutedCommandActions())
 	UIManager:OnUIReloaded()
 	TerrainBrush:OnUIReady()

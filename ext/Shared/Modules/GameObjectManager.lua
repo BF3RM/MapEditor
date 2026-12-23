@@ -134,7 +134,7 @@ function GameObjectManager:AdoptPendingParented()
 			-- children), which is why this cannot strand descendants.
 			if SharedUtils:IsClientModule() then
 				pcall(function()
-					WebUpdater:AddUpdate('HandleResponse', { {
+					ClientTransactionManager:AddResponse({ {
 						sender = l_Object.creatorName,
 						type = CARType.DeletedGameObject,
 						gameObjectTransferData = l_Object:GetGameObjectTransferData(),
@@ -1306,8 +1306,8 @@ function GameObjectManager:UntrackDescendants(p_GameObject)
 		}
 	end
 
-	if WebUpdater ~= nil then
-		WebUpdater:AddUpdate('HandleResponse', s_Removals)
+	if ClientTransactionManager ~= nil then
+		ClientTransactionManager:AddResponse(s_Removals)
 	end
 
 	p_GameObject.children = {}

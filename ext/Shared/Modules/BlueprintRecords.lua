@@ -76,8 +76,8 @@ function BlueprintRecords:OnInstanceOverrides(p_Payload)
 		s_GameObject.overrides = GameObject.CanonicalOverrides(s_Data.overrides)
 	end
 
-	if WebUpdater ~= nil then
-		WebUpdater:AddUpdate('HandleResponse', { {
+	if ClientTransactionManager ~= nil then
+		ClientTransactionManager:AddResponse({ {
 			type = CARType.SetField,
 			gameObjectTransferData = { guid = tostring(s_Data.guid), overrides = s_Data.overrides or {} },
 		} })

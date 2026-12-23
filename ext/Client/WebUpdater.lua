@@ -20,6 +20,9 @@ function WebUpdater:RegisterVars()
 	self.m_WebUpdateStack = {}
 	self.m_FirstUpdate = 1
 	self.m_IsUIReady = false
+	-- True after the UI asked for all responses so far (Editor:InitializeUIData). Before that, a response would come
+	-- ahead of older ones, and a child ahead of its parent.
+	self.m_TakesResponses = false
 	self.m_ElapsedTime = 0
 end
 
@@ -30,6 +33,10 @@ end
 function WebUpdater:OnUIReady()
 	m_Logger:Write('UI is ready')
 	self.m_IsUIReady = true
+end
+
+function WebUpdater:OnUIReloaded()
+	self.m_TakesResponses = true
 end
 
 function WebUpdater:AddUpdate(p_Path, p_Payload, p_RemoveDuplicates)
@@ -60,7 +67,7 @@ function WebUpdater:Reply(p_Id, p_Reply)
 end
 
 function WebUpdater:AddResponse(p_Response)
-	if UIManager.m_WebUIBooted then
+	if self.m_TakesResponses then
 		table.insert(self.m_WebUpdateStack, { response = p_Response })
 	end
 end

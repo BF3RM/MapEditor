@@ -455,9 +455,7 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 	self:UpdateSyncingProgress()
 
 	if #s_CommandActionResults > 0 then
-		local s_Response = assert(json.encode(s_CommandActionResults))
-		table.insert(self.m_ExecutedCommandActions, s_Response)
-		WebUpdater:AddResponse(s_Response)
+		self:AddResponse(s_CommandActionResults)
 	end
 
 	return true
@@ -503,6 +501,14 @@ end
 ---@return table
 function ClientTransactionManager:GetExecutedCommandActions()
 	return self.m_ExecutedCommandActions
+end
+
+---Sends results to the UI, and keeps them for a UI that starts later.
+---@param p_CommandActionResults CommandActionResult[]
+function ClientTransactionManager:AddResponse(p_CommandActionResults)
+	local s_Response = assert(json.encode(p_CommandActionResults))
+	table.insert(self.m_ExecutedCommandActions, s_Response)
+	WebUpdater:AddResponse(s_Response)
 end
 
 ---@param p_Messages string
@@ -588,9 +594,7 @@ function ClientTransactionManager:OnGameObjectReady(p_GameObject)
 
 	if #self.m_CommandActionResults > 0 then
 		--m_Logger:Write("Sending stuff to JS")
-		local s_Response = assert(json.encode(self.m_CommandActionResults))
-		table.insert(self.m_ExecutedCommandActions, s_Response)
-		WebUpdater:AddResponse(s_Response)
+		self:AddResponse(self.m_CommandActionResults)
 	else
 		m_Logger:Error("OnGameObjectReady: No results were yielded for some reason")
 	end
