@@ -1,16 +1,10 @@
 import { LinearTransform } from './types/primitives/LinearTransform';
 import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
-import { Blueprint } from '@/script/types/Blueprint';
 import { Guid } from '@/script/types/Guid';
 import { GameObject } from '@/script/types/GameObject';
 import { LogError } from '@/script/modules/Logger';
 import { signals } from '@/script/modules/Signals';
-import {
-	SetScreenToWorldTransformMessage,
-	PreviewDestroyMessage,
-	MoveObjectMessage,
-	PreviewSpawnMessage
-} from '@/script/messages/MessagesIndex';
+import { SetScreenToWorldTransformMessage } from '@/script/messages/MessagesIndex';
 import { Vec3 } from '@/script/types/primitives/Vec3';
 import Stats from 'three/examples/jsm/libs/stats.module';
 import { Vec2 } from '@/script/types/primitives/Vec2';
@@ -23,8 +17,6 @@ import InstanceManager from '@/script/modules/InstanceManager';
 export class EditorCore {
 	public raycastTransform = new LinearTransform();
 	public screenToWorldTransform = new LinearTransform();
-	private previewBlueprint: Blueprint | null;
-	private isPreviewBlueprintSpawned = false;
 	private isUpdating = false;
 	private lastUpdateTime: number;
 	private deltaTime: number;
@@ -42,7 +34,6 @@ export class EditorCore {
 	constructor() {
 		this.stats.showPanel(0); // 0: fps, 1: ms, 2: mb, 3+: custom
 		signals.editor.Ready.connect(this.boundRenderLoop);
-		this.previewBlueprint = null;
 
 		this.lastUpdateTime = 0;
 		this.deltaTime = 1.0 / 30.0;
@@ -139,10 +130,6 @@ export class EditorCore {
 		return gameObject;
 	}
 
-	public onPreviewDragStart(blueprint: Blueprint) {
-		this.previewBlueprint = blueprint;
-	}
-
 	public GetMouseToScreenPosition(e: MouseEvent) {
 		const direction = editor.threeManager.getMouse3D(e);
 		const coordinates = InputControls.getMousePos(e);
@@ -151,48 +138,6 @@ export class EditorCore {
 			coordinates
 		);
 		window.vext.SendMessage(s2wMessage);
-	}
-
-	public onPreviewDrag(e: MouseEvent) {
-		// this.GetMouseToScreenPosition(e);
-		if (this.previewBlueprint == null || !this.isPreviewBlueprintSpawned) {
-			return;
-		}
-
-		const gameObjectTransferData = new GameObjectTransferData({
-			guid: editor.config.PreviewGameObjectGuid,
-			transform: this.screenToWorldTransform.clone()
-		});
-
-		window.vext.SendMessage(new MoveObjectMessage(gameObjectTransferData));
-	}
-
-	public onPreviewDragStop() {
-		this.previewBlueprint = null;
-		this.isPreviewBlueprintSpawned = false;
-	}
-
-	public onPreviewStart() {
-		if (this.previewBlueprint == null) {
-			LogError('EditorCore.js:onPreviewStart(): this.previewBlueprint was null.');
-			return;
-		}
-
-		const gameObjectTransferData = new GameObjectTransferData({
-			guid: editor.config.PreviewGameObjectGuid,
-			blueprintCtrRef: this.previewBlueprint.getCtrRef(),
-			transform: this.screenToWorldTransform.clone(),
-			variation: this.previewBlueprint.getDefaultVariation()
-		});
-
-		window.vext.SendMessage(new PreviewSpawnMessage(gameObjectTransferData));
-		this.isPreviewBlueprintSpawned = true;
-	}
-
-	public onPreviewStop() {
-		const gameObjectTransferData = new GameObjectTransferData({ guid: editor.config.PreviewGameObjectGuid });
-		window.vext.SendMessage(new PreviewDestroyMessage(gameObjectTransferData));
-		this.isPreviewBlueprintSpawned = false;
 	}
 
 	public CopySingleSelectedObjectTo(copyToLinearTransform: LinearTransform): SpawnGameObjectCommand {
@@ -245,22 +190,6 @@ export class EditorCore {
 			});
 			editor.execute(new BulkCommand(copy));
 		}
-	}
-
-	public onPreviewDrop() {
-		if (this.previewBlueprint === null || !this.isPreviewBlueprintSpawned) {
-			return;
-		}
-		editor.SpawnBlueprint(
-			this.previewBlueprint,
-			this.screenToWorldTransform,
-			this.previewBlueprint.getDefaultVariation()
-		);
-
-		const gameObjectTransferData = new GameObjectTransferData({ guid: editor.config.PreviewGameObjectGuid });
-		window.vext.SendMessage(new PreviewDestroyMessage(gameObjectTransferData));
-		this.isPreviewBlueprintSpawned = false;
-		this.previewBlueprint = null;
 	}
 
 	public select(guid: Guid, multiSelection: boolean, scrollTo: boolean = false, moveGizmo: boolean = false) {

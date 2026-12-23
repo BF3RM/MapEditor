@@ -24,7 +24,7 @@ export default class BoxSelectionWrapper {
 		if (
 			editor.threeManager.gizmoControls.selected ||
 			window.editor.threeManager.inputControls.IsKeyDown(KEYCODE.ALT) ||
-			window.editor.threeManager.isDragSpawning
+			window.editor.threeManager.assetDrag.active
 		) {
 			this.helper.isDown = false;
 			this.gizmoWasSelected = true;
@@ -45,7 +45,7 @@ export default class BoxSelectionWrapper {
 		if (
 			editor.threeManager.gizmoControls.selected ||
 			window.editor.threeManager.inputControls.IsKeyDown(KEYCODE.ALT) ||
-			window.editor.threeManager.isDragSpawning
+			window.editor.threeManager.assetDrag.active
 		) {
 			this.helper.isDown = false;
 			this.gizmoWasSelected = true;
@@ -93,7 +93,7 @@ export default class BoxSelectionWrapper {
 			editor.threeManager.gizmoControls.selected ||
 			this.gizmoWasSelected ||
 			window.editor.threeManager.inputControls.IsKeyDown(KEYCODE.ALT) ||
-			window.editor.threeManager.isDragSpawning
+			window.editor.threeManager.assetDrag.active
 		) {
 			this.helper.isDown = false;
 			this.gizmoWasSelected = false;

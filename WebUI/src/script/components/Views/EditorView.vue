@@ -1,5 +1,5 @@
 <template>
-	<div @mouseup="onMouseUp">
+	<div>
 		<EditorToolbar />
 		<TerrainToolbar />
 		<div id="ViewportContainer"></div>
@@ -46,11 +46,6 @@ export default defineComponent({
 		AssetsComponent,
 		VehiclePartsComponent,
 		BundleManagerComponent
-	},
-	methods: {
-		onMouseUp(e: any) {
-			window.editor.threeManager.onDragStop(e);
-		}
 	},
 	mounted() {
 		// NOTE (Gameface port): removed the golden-layout hack that set
