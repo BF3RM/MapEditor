@@ -12,9 +12,9 @@ It paints the level's heightfield through VU's
   - an arrow for the strength and its sign,
   - plumb lines down to the ground.
 
-  The brush dims when the cursor is over an object instead of terrain. In game, the client Lua draws
-  it with `DebugRenderer`, because Gameface has no canvas. In the standalone build it is a three.js
-  overlay on the terrain mesh.
+  The brush is on the ground under the cursor, also when an object is in front of it. In game, the
+  client Lua draws it with `DebugRenderer`, because Gameface has no canvas. In the standalone build it
+  is a three.js overlay on the terrain mesh.
 - **Terrain panel:** a dock tab that opens with Terrain mode. It has:
   - the brush on/off switch, the count of strokes, and a warning when an edit cannot take
     effect (see the engine limit below);

@@ -27,6 +27,8 @@ local m_Logger = Logger("TerrainBrush", true)
 
 local MAX_RAY = 3000
 local RAY_FLAGS = 180 -- DontCheckWater 4 + DontCheckRagdoll 16 + DontCheckCharacter 32 + DontCheckPhantoms 128
+local MAX_OBJECTS = 64 -- surfaces of objects between the camera and the ground
+local OBJECT_STEP = 0.05 -- metres behind the surface of an object where the search for the ground goes on
 local SPACING = 0.25 -- of the radius: how far the cursor moves before a new dab starts
 local PREVIEW_TIMEOUT = 15 -- seconds a sent stroke may stay unconfirmed before its preview is taken out
 local RING_SEGMENTS = 72
@@ -104,7 +106,6 @@ function TerrainBrush:ResetVars()
 	self.m_Settings = { op = 'raise', radius = 12, strength = 2, target = nil, layer = nil, material = nil }
 	self.m_RayLocal = nil -- direction in the camera frame { left, up, forward }
 	self.m_Hit = nil
-	self.m_HitKind = 'none'
 	self.m_Painting = false
 	self.m_Invert = false
 	self.m_Stroke = nil
@@ -258,6 +259,28 @@ function TerrainBrush:OnUpdatePassPreSim(p_Delta)
 	self:UpdateStrokeOutline(p_Delta)
 end
 
+---The first point of the terrain on a ray, also behind objects.
+local function GroundOnRay(p_From, p_Dir)
+	local s_From = p_From
+	local s_To = p_From + p_Dir * MAX_RAY
+
+	for _ = 1, MAX_OBJECTS do
+		local s_Hit = RaycastManager:Raycast(s_From, s_To, RAY_FLAGS)
+
+		if s_Hit == nil then
+			return nil
+		end
+
+		if s_Hit.rigidBody ~= nil and s_Hit.rigidBody.typeInfo.name == 'TerrainPhysicsEntity' then
+			return s_Hit.position
+		end
+
+		s_From = s_Hit.position + p_Dir * OBJECT_STEP
+	end
+
+	return nil
+end
+
 function TerrainBrush:UpdateHit()
 	if self.m_RayLocal == nil then
 		self.m_Hit = nil
@@ -273,20 +296,8 @@ function TerrainBrush:UpdateHit()
 
 	local l = self.m_RayLocal
 	local s_Dir = s_Camera.left * l[1] + s_Camera.up * l[2] + s_Camera.forward * l[3]
-	local s_From = s_Camera.trans
-	local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Dir * MAX_RAY, RAY_FLAGS)
 
-	if s_Hit == nil then
-		self.m_Hit = nil
-		self.m_HitKind = 'none'
-		return
-	end
-
-	local s_Type = nil
-	pcall(function() s_Type = s_Hit.rigidBody.typeInfo.name end)
-
-	self.m_Hit = s_Hit.position
-	self.m_HitKind = s_Type == 'TerrainPhysicsEntity' and 'terrain' or 'object'
+	self.m_Hit = GroundOnRay(s_Camera.trans, s_Dir)
 end
 
 function TerrainBrush:Op()
@@ -314,11 +325,11 @@ function TerrainBrush:RecordedDelta(p_Dab, p_Delta)
 	return math.max(-1, math.min(1, p_Dab[4] + s_Step)) - p_Dab[4]
 end
 
----Height the flatten/smooth brushes work from: the terrain under the point, or the cursor's own hit
----height when an object covers the ground there.
+---Height of the terrain under the point that the flatten/smooth brushes work from.
 function TerrainBrush:GroundAt(p_X, p_Z, p_Hint)
-	local s_Y = TerrainEdits.SampleHeight(p_X, p_Z, p_Hint + 200, p_Hint - 400)
-	return s_Y
+	local s_Ground = GroundOnRay(Vec3(p_X, p_Hint + 200, p_Z), Vec3(0, -1, 0))
+
+	return s_Ground ~= nil and s_Ground.y or nil
 end
 
 ---How far this frame moves the ground at the brush centre, by operation.
@@ -684,11 +695,6 @@ function TerrainBrush:OnDraw()
 	local s_Color = m_Colors[s_Op] or m_White
 	local s_Y = s_Hit.y + 0.06
 
-	if self.m_HitKind ~= 'terrain' then
-		-- Over an object: the edit still lands on the terrain below, but say so with a dimmer ring.
-		s_Color = Scaled(s_Color, 0.6, 0.8)
-	end
-
 	-- Outer ring (the edit's radius). Painting: doubled and brighter.
 	Ring(s_Hit, s_Y, s_R, s_Color, RING_SEGMENTS)
 
@@ -849,7 +855,6 @@ function TerrainBrush:OnReport()
 		radius = self.m_Settings.radius,
 		strength = self.m_Settings.strength,
 		hit = s_Hit ~= nil and { x = s_Hit.x, y = s_Hit.y, z = s_Hit.z } or nil,
-		hitKind = self.m_HitKind,
 		painting = self.m_Painting,
 		drawnFrames = self.m_DrawnFrames,
 		clientLive = TerrainEdits:IsLive(),
