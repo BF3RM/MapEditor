@@ -112,7 +112,31 @@ function GameplayOp:ReplaceValues(p_New)
 		end
 	end
 
-	return self:Run(s_Steps)
+	local s_Ok, s_Error = self:Run(s_Steps)
+
+	if not s_Ok then
+		return nil, s_Error
+	end
+
+	-- A copy that keeps an old value gets the new one as a change in the document of its weapon or round.
+	local s_Args = self.m_Args
+
+	for _, l_Kept in ipairs(GameplayEdits:AllKeptValues()) do
+		local s_Value, s_IsNew = p_New(l_Kept)
+
+		if s_IsNew and EbxEdits.Find(l_Kept) ~= nil then
+			self.m_Args = GameplayEdits:DocumentOf(l_Kept.instance)
+			local s_Change, s_SetError = self:Set(l_Kept, l_Kept.field, s_Value, { redirect = true })
+
+			if s_Change == nil then
+				return nil, s_SetError
+			end
+		end
+	end
+
+	self.m_Args = s_Args
+
+	return true
 end
 
 ---The zero-based index of the first element that p_Match describes: a reference, or some fields of a struct.
@@ -171,13 +195,34 @@ function GameplayOp:Remove(p_Target, p_Field, p_Index)
 	return self:Set(p_Target, p_Field, s_List)
 end
 
----A new record beside its source. Own never uses it in place of the source.
+---A new record beside its source. Own never uses it in place of the source. It keeps the values that the source has now.
 ---@param p_Owner string|nil the unlock guid of the weapon that the copy belongs to
 ---@return table|nil copy { partition, instance, object }, string|nil error
 function GameplayOp:Copy(p_Target, p_Label, p_Owner)
 	local s_Entry, s_Error = GameplayEdits:CopyEntry(p_Target, p_Label, p_Owner, self.m_Author)
 
-	return self:Add(s_Entry, s_Error)
+	if s_Entry == nil then
+		return nil, s_Error
+	end
+
+	GameplayEdits:KeepValues(s_Entry)
+
+	local s_Copy, s_AddError = self:Add(s_Entry)
+
+	for _, l_Copy in ipairs(s_Copy ~= nil and s_Entry.copies or {}) do
+		local s_Impacts = GameplayEdits:ImpactsOf({ partition = l_Copy.sourcePartition, instance = l_Copy.source })
+		local s_Ok, s_NoteError = true, nil
+
+		if s_Impacts ~= nil then
+			s_Ok, s_NoteError = self:Note(GameplayEdits:CopyReference(l_Copy.instance), 'impacts', s_Impacts)
+		end
+
+		if not s_Ok then
+			return nil, s_NoteError
+		end
+	end
+
+	return s_Copy, s_AddError
 end
 
 ---@param p_Owner string|nil the unlock guid of the weapon that the record belongs to

@@ -31,14 +31,15 @@ function Gameplay:__init()
 	self.m_Held = {}
 	-- What each preview shows once the level is loaded, a function by the id of the preview.
 	self.m_WaitingPreviews = {}
+	-- True when an edit could not be written since the last Sync.
+	self.m_HasFailedEdits = false
 
 	Events:Subscribe('MapEditor:Gameplay', self, self.OnRequest)
 	NetEvents:Subscribe('MapEditorClient:GameplayReply', self, self.OnReply)
 	NetEvents:Subscribe('GameplayEdits:Apply', self, self.OnApply)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
-	-- The edits that use these bundles failed before.
-	Events:Subscribe('StagedBundles:LoadedLate', self, self.Sync)
+	Events:Subscribe('StagedBundles:LoadedLate', self, self.OnBundlesLoaded)
 end
 
 ---@param p_Json string
@@ -120,13 +121,22 @@ function Gameplay:OnApply(p_Json)
 	WeaponEffects:OnEditsApplied()
 
 	if #s_Errors > 0 then
+		self.m_HasFailedEdits = true
 		NetEvents:SendLocal('GameplayEdits:ClientResult', json.encode(s_Errors))
 	end
 end
 
 ---Asks for every live edit of the project.
 function Gameplay:Sync()
+	self.m_HasFailedEdits = false
 	NetEvents:SendLocal('GameplayEdits:Sync')
+end
+
+---An edit that uses one of these bundles failed if it came before.
+function Gameplay:OnBundlesLoaded()
+	if self.m_HasFailedEdits then
+		self:Sync()
+	end
 end
 
 function Gameplay:OnLevelLoaded()

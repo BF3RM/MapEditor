@@ -11,6 +11,7 @@
 ---   (ext/Client/Gameplay.lua applies the broadcast records), so the next shot uses it.
 --- * A copied record (a new weapon, a record that one weapon got for itself) follows the record it was made from, field
 ---   by field, until it has a change of its own there. The stock value of such a change is the inherited one.
+--- * A record that the author made from another one (GameplayOp:Copy) keeps the values of that moment (KeepValues).
 --- * Anything owned by a VehicleBlueprint partition, any edit made from a vehicle document and any
 ---   spawner placement field is a draft. The project build carries it. For a vehicle definition an
 ---   explicit Apply swaps a modified copy of the owning container in on the server only
@@ -30,6 +31,10 @@ local m_Logger = Logger('GameplayEdits', false)
 
 -- The two records of a shot's round, which only change together.
 local ROUND_FIELDS = { ['Shot.Projectile'] = 'Shot.ProjectileData', ['Shot.ProjectileData'] = 'Shot.Projectile' }
+
+-- The last name in the own fields of a copy that follows nothing. The first record of its entry makes the copy, and the
+-- others are the values that it keeps.
+local ALL_FIELDS = '*'
 
 function GameplayEdits:__init()
 	self:RegisterVars()
@@ -55,7 +60,7 @@ function GameplayEdits:RegisterVars()
 	-- The copied and new records, in the order they were made: { partition, instance, source, type, label, author, seq,
 	-- records, copies }. records are the EbxEdits records that make it. copies has { instance, source, sourcePartition, own }
 	-- for every container they make, the entry's own instance first. own lists the fields that never follow the source,
-	-- because the copy has a value of its own there from the start. source is nil for a record made from nothing. owner
+	-- because the copy has a value of its own there from the start, see ALL_FIELDS. source is nil for a record made from nothing. owner
 	-- is the unlock of the weapon that the record belongs to. A new weapon also has name and parts (the guids by role).
 	self.m_Duplicates = {}
 	-- Guid of a copied container -> { entry, source, sourcePartition, own (set) }, for the entries above.
@@ -84,6 +89,16 @@ local function m_Copy(p_Table)
 	end
 
 	return s_Copy
+end
+
+local function m_Set(p_List)
+	local s_Set = {}
+
+	for _, l_Value in ipairs(p_List) do
+		s_Set[l_Value] = true
+	end
+
+	return s_Set
 end
 
 local function m_FieldKey(p_Partition, p_Instance, p_Field)
@@ -143,6 +158,21 @@ local function m_ParseField(p_Field)
 	m_Paths[p_Field] = s_Path
 
 	return s_Path
+end
+
+---The field that m_ParseField gives p_Path for.
+local function m_FieldOf(p_Path)
+	local s_Field = ''
+
+	for _, l_Step in ipairs(p_Path) do
+		if type(l_Step) == 'number' then
+			s_Field = s_Field .. '[' .. math.tointeger(l_Step) - 1 .. ']'
+		else
+			s_Field = s_Field .. (s_Field ~= '' and '.' or '') .. l_Step:sub(1, 1):upper() .. l_Step:sub(2)
+		end
+	end
+
+	return s_Field
 end
 
 ---How field p_A relates to field p_B of the same record: 'same', 'above' (p_B is a part of it), 'below' or nil.
@@ -424,6 +454,40 @@ function GameplayEdits.MapReferences(p_Value, p_Map)
 	return s_Mapped, s_Changed
 end
 
+---The records of an entry without the writes that a later write to the same field replaces. A copy of a copy takes over the
+---writes of its source, so their number would grow with every version of an effect.
+---@param p_Records table[] EbxEdits records
+---@return table[]
+function GameplayEdits.LastWrites(p_Records)
+	local s_Written = {}
+	local s_Kept = {}
+
+	for i = #p_Records, 1, -1 do
+		local s_Record = p_Records[i]
+		local s_IsReplaced = false
+
+		if s_Record.op == 'set' then
+			local s_Field = tostring(s_Record.target.instance):lower()
+
+			for _, l_Step in ipairs(s_Record.path) do
+				s_Field = s_Field .. '/' .. tostring(type(l_Step) == 'table' and l_Step.guid or l_Step)
+				s_IsReplaced = s_IsReplaced or s_Written[s_Field] == true
+			end
+
+			s_Written[s_Field] = true
+		else
+			-- It can depend on the writes before it.
+			s_Written = {}
+		end
+
+		if not s_IsReplaced then
+			table.insert(s_Kept, 1, s_Record)
+		end
+	end
+
+	return s_Kept
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Copies that follow their source
 
@@ -454,15 +518,16 @@ function GameplayEdits:StockValue(p_Target, p_Field)
 	return self:CurrentValue(p_Target, p_Field)
 end
 
----True when a copy does not take its source's value of a field. An own change inside an array keeps the whole array,
----because the source's elements can be at other places.
----@param p_Own table|nil the copy's own changes, when the caller has them
-function GameplayEdits:IsOverridden(p_Instance, p_Field, p_IsArray, p_Own)
-	if self.m_Copies[p_Instance].own[m_ParseField(p_Field)[1]] then
-		return true
-	end
+---True when a copy never follows its source in a field.
+---@param p_Copy table an entry of m_Copies
+local function m_HasOwnField(p_Copy, p_Field)
+	return p_Copy.own[ALL_FIELDS] or p_Copy.own[m_ParseField(p_Field)[1]] or false
+end
 
-	for _, l_Change in ipairs(p_Own or self:ChangesOf(p_Instance)) do
+---True when one of p_Changes decides a field. A change inside an array keeps the whole array, because the source's
+---elements can be at other places.
+local function m_IsChanged(p_Changes, p_Field, p_IsArray)
+	for _, l_Change in ipairs(p_Changes) do
 		local s_Relation = m_Relation(l_Change.field, p_Field)
 
 		if s_Relation == 'same' or s_Relation == 'above' or s_Relation == 'below' and p_IsArray then
@@ -473,7 +538,79 @@ function GameplayEdits:IsOverridden(p_Instance, p_Field, p_IsArray, p_Own)
 	return false
 end
 
----The changes that decide a record's values: those of its sources that it follows, then its own.
+---True when a copy does not take its source's value of a field.
+function GameplayEdits:IsOverridden(p_Instance, p_Field, p_IsArray)
+	return m_HasOwnField(self.m_Copies[p_Instance], p_Field) or m_IsChanged(self:ChangesOf(p_Instance), p_Field, p_IsArray)
+end
+
+---True when a copy keeps the values it was made with.
+---@param p_Copy table one of the copies of an entry
+function GameplayEdits.KeepsValues(p_Copy)
+	return p_Copy.own[#p_Copy.own] == ALL_FIELDS
+end
+
+---The records that make the copies of an entry, and the set records with the values that these keep (ALL_FIELDS).
+---@return table[] making, table[] kept
+local function m_SplitRecords(p_Entry)
+	if not GameplayEdits.KeepsValues(p_Entry.copies[1]) then
+		return p_Entry.records, {}
+	end
+
+	return { p_Entry.records[1] }, table.move(p_Entry.records, 2, #p_Entry.records, 1, {})
+end
+
+---The values that a copy keeps, in the form of changes.
+function GameplayEdits:KeptValues(p_Instance)
+	local s_Copy = self.m_Copies[p_Instance]
+	local s_Values = {}
+
+	if s_Copy == nil then
+		return s_Values
+	end
+
+	local _, s_Kept = m_SplitRecords(s_Copy.entry)
+
+	for _, l_Record in ipairs(s_Kept) do
+		if l_Record.target.instance == p_Instance then
+			local s_Value = l_Record.value
+
+			table.insert(s_Values, { label = s_Copy.entry.label, partition = l_Record.target.partition, instance = p_Instance,
+				field = m_FieldOf(l_Record.path), value = s_Value, seq = s_Copy.entry.seq,
+				array = type(s_Value) == 'table' and (next(s_Value) == nil or s_Value[1] ~= nil) or nil })
+		end
+	end
+
+	return s_Values
+end
+
+---The values that a copy keeps and that no change replaces.
+function GameplayEdits:KeptWithoutChange(p_Instance)
+	local s_Changes = self:ChangesOf(p_Instance)
+	local s_Values = {}
+
+	for _, l_Value in ipairs(self:KeptValues(p_Instance)) do
+		if not m_IsChanged(s_Changes, l_Value.field, l_Value.array) then
+			table.insert(s_Values, l_Value)
+		end
+	end
+
+	return s_Values
+end
+
+---Those of all copies.
+function GameplayEdits:AllKeptValues()
+	local s_Values = {}
+
+	for l_Instance in pairs(self.m_Copies) do
+		local s_Kept = self:KeptWithoutChange(l_Instance)
+		table.move(s_Kept, 1, #s_Kept, #s_Values + 1, s_Values)
+	end
+
+	return s_Values
+end
+
+---The changes that decide a record's values: those of its sources that it follows or the values that it keeps, then its
+---own.
 ---@param p_Memo table guid -> list, shared by the calls for several records
 function GameplayEdits:EffectiveChanges(p_Instance, p_Memo)
 	if p_Memo[p_Instance] ~= nil then
@@ -482,11 +619,17 @@ function GameplayEdits:EffectiveChanges(p_Instance, p_Memo)
 
 	local s_Copy = self.m_Copies[p_Instance]
 	local s_Own = self:ChangesOf(p_Instance)
-	local s_Changes = {}
+	local s_Changes = self:KeptValues(p_Instance)
 
 	for _, l_Change in ipairs(s_Copy ~= nil and s_Copy.source ~= nil and self:EffectiveChanges(s_Copy.source, p_Memo) or {}) do
-		if not self:IsOverridden(p_Instance, l_Change.field, l_Change.array, s_Own) then
+		if not m_HasOwnField(s_Copy, l_Change.field) then
 			table.insert(s_Changes, l_Change)
+		end
+	end
+
+	for i = #s_Changes, 1, -1 do
+		if m_IsChanged(s_Own, s_Changes[i].field, s_Changes[i].array) then
+			table.remove(s_Changes, i)
 		end
 	end
 
@@ -533,7 +676,7 @@ function GameplayEdits:InheritedChanges()
 	return s_Inherited
 end
 
----The source's array change that a field of a copy is part of, or nil.
+---The array that a field of a copy is part of, when the source changed it or the copy keeps it, or nil.
 function GameplayEdits:InheritedArray(p_Instance, p_Field)
 	local s_Copy = self.m_Copies[p_Instance]
 
@@ -541,7 +684,7 @@ function GameplayEdits:InheritedArray(p_Instance, p_Field)
 		return nil
 	end
 
-	for _, l_Change in ipairs(self:EffectiveChanges(s_Copy.source, {})) do
+	for _, l_Change in ipairs(s_Copy.own[ALL_FIELDS] and self:KeptValues(p_Instance) or self:EffectiveChanges(s_Copy.source, {})) do
 		if l_Change.array and m_Relation(l_Change.field, p_Field) == 'above' then
 			return l_Change.field
 		end
@@ -556,7 +699,7 @@ end
 function GameplayEdits:InheritedState(p_Change)
 	local s_Copy = self.m_Copies[p_Change.instance]
 
-	if s_Copy == nil or s_Copy.source == nil or s_Copy.own[m_ParseField(p_Change.field)[1]] then
+	if s_Copy == nil or s_Copy.source == nil or m_HasOwnField(s_Copy, p_Change.field) then
 		return p_Change.field, p_Change.stock
 	end
 
@@ -1094,6 +1237,21 @@ function GameplayEdits:OriginalOf(p_Record)
 	return s_Record
 end
 
+---The document that shows a copy: that of the weapon it belongs to, or of the round.
+---@return table args kind, path and scope for a GameplayOp
+function GameplayEdits:DocumentOf(p_Instance)
+	local s_Entry = self:EntryOf(p_Instance)
+
+	if s_Entry.owner == nil then
+		return { kind = 'ammo', path = GameplayCatalog:Path({ instanceGuid = s_Entry.instance }), scope = 'shared' }
+	end
+
+	local s_Owner = self:EntryOf(s_Entry.owner)
+	local s_Partition = s_Owner and s_Owner.partition or InstanceParser.m_WeaponUnlocks[s_Entry.owner]
+
+	return { kind = 'weapon', path = WeaponReceive:DocumentPath({ partition = s_Partition, instance = s_Entry.owner }), scope = 'weapon' }
+end
+
 local function m_NewGuid()
 	return tostring(GenerateGuid()):lower()
 end
@@ -1179,6 +1337,31 @@ function GameplayEdits:NewEntry(p_Type, p_Partition, p_Name, p_Owner, p_Author)
 	}
 end
 
+---Makes the copies of an entry keep the values that they have from their source now.
+function GameplayEdits:KeepValues(p_Entry)
+	local s_Memo = {}
+
+	for _, l_Copy in ipairs(p_Entry.copies) do
+		local s_Source = { partition = l_Copy.sourcePartition, instance = l_Copy.source }
+		local s_Own = m_Set(l_Copy.own)
+		local s_Changes = self:ChangesOf(l_Copy.instance)
+
+		for _, l_Change in ipairs(self:EffectiveChanges(l_Copy.source, s_Memo)) do
+			local s_Path = m_ParseField(l_Change.field)
+			local s_IsLive = l_Change.conflict == nil and not l_Change.draft
+			-- With a change inside the array the copy has the elements of its own array.
+			local s_IsOwnArray = l_Change.array and m_IsChanged(s_Changes, l_Change.field, true) and not m_IsChanged(s_Changes, l_Change.field)
+
+			if s_IsLive and not s_IsOwnArray and not s_Own[s_Path[1]] then
+				table.insert(p_Entry.records, { op = 'set', target = { partition = l_Copy.sourcePartition, instance = l_Copy.instance },
+					path = s_Path, value = l_Change.missing and l_Change.value or self:CurrentValue(s_Source, l_Change.field) })
+			end
+		end
+
+		table.insert(l_Copy.own, ALL_FIELDS)
+	end
+end
+
 -- The fields a new weapon's records follow from the unlock to the primary fire.
 local SOURCE_REFERENCES = { Weapon = true, WeaponFiring = true, PrimaryFire = true }
 
@@ -1197,8 +1380,7 @@ end
 ---(SoldierWeaponMultiUnlock). Adds copies of these unlocks that give the new weapon.
 ---@param p_Entry table the entry of the new weapon
 ---@param p_Unlock SoldierWeaponUnlockAsset the source
----@param p_Weapon SoldierWeaponData the source's
-local function m_AddLauncherUnlocks(p_Entry, p_Unlock, p_Weapon)
+local function m_AddLauncherUnlocks(p_Entry, p_Unlock)
 	if p_Unlock.unlockUserData == nil or not p_Unlock.unlockUserData:Is('SoldierWeaponMultiUnlock') then
 		return
 	end
@@ -1206,8 +1388,6 @@ local function m_AddLauncherUnlocks(p_Entry, p_Unlock, p_Weapon)
 	local s_MultiUnlock = SoldierWeaponMultiUnlock(p_Unlock.unlockUserData)
 	local s_Multi = m_CopyOf(m_NewGuid(), s_MultiUnlock, { 'unlockAssetPairs' })
 	local s_MultiTarget = { partition = s_Multi.sourcePartition, instance = s_Multi.instance }
-	local s_Weapon = { partition = p_Entry.parts.partition, instance = p_Entry.parts.weapon }
-	local s_Copies = {}
 
 	local function Record(p_Record)
 		table.insert(p_Entry.records, p_Record)
@@ -1231,23 +1411,12 @@ local function m_AddLauncherUnlocks(p_Entry, p_Unlock, p_Weapon)
 				value = { partition = p_Entry.parts.partition, instance = p_Entry.parts.blueprint } })
 			Record({ op = 'set', target = s_MultiTarget, path = { 'unlockAssetPairs', i, 'result' }, value = s_Target })
 			table.insert(p_Entry.copies, s_Copy)
-			s_Copies[s_Copy.source] = s_Target
-		end
-	end
-
-	-- The changes of a launcher belong to its unlock.
-	for i, l_Modifiers in ipairs(p_Weapon.weaponModifierData) do
-		local s_Target = l_Modifiers.unlockAsset ~= nil and s_Copies[tostring(l_Modifiers.unlockAsset.instanceGuid):lower()]
-
-		if s_Target then
-			Record({ op = 'set', target = s_Weapon, path = { 'weaponModifierData', i, 'unlockAsset' }, value = s_Target })
 		end
 	end
 
 	Record({ op = 'set', target = { partition = p_Entry.partition, instance = p_Entry.instance }, path = { 'unlockUserData' },
 		value = s_MultiTarget })
 	table.insert(p_Entry.copies[1].own, 'unlockUserData')
-	table.insert(p_Entry.copies[3].own, 'weaponModifierData')
 end
 
 ---An entry for a new weapon: a copy of a weapon unlock, its blueprint, weapon data, firing data and primary fire. The
@@ -1352,7 +1521,7 @@ function GameplayEdits:WeaponEntry(p_Args, p_Author)
 		copies = s_Copies,
 	}
 
-	m_AddLauncherUnlocks(s_Entry, s_Unlock, s_Weapon)
+	m_AddLauncherUnlocks(s_Entry, s_Unlock)
 
 	return s_Entry
 end
@@ -1362,6 +1531,23 @@ function GameplayEdits:NoteValue(p_Weapon, p_Key)
 	local s_Note = self.m_Changes[m_FieldKey(p_Weapon.partition, p_Weapon.instance, '@' .. p_Key)]
 
 	return s_Note ~= nil and AssetFactory.DeepCopyTable(s_Note.value) or nil
+end
+
+---The note '@impacts' of a projectile, or that of the record it follows.
+---@param p_Projectile table { partition, instance }
+function GameplayEdits:ImpactsOf(p_Projectile)
+	local s_Projectile = p_Projectile
+
+	while s_Projectile ~= nil do
+		local s_Impacts = self:NoteValue(s_Projectile, 'impacts')
+		local s_Copy = self.m_Copies[s_Projectile.instance]
+
+		if s_Impacts ~= nil or s_Copy == nil or s_Copy.source == nil or s_Copy.own[ALL_FIELDS] then
+			return s_Impacts
+		end
+
+		s_Projectile = { partition = s_Copy.sourcePartition, instance = s_Copy.source }
+	end
 end
 
 ---A step that saves a value with a weapon, or removes it when p_Value is nil.
@@ -1461,7 +1647,7 @@ end
 ---@return boolean ok, string|nil error
 function GameplayEdits:MakeCopies(p_Entry)
 	if m_IsRegistered(p_Entry) then
-		local s_Why = RegisteredCopies:Add({ p_Entry.records })[1]
+		local s_Why = RegisteredCopies:Add({ (m_SplitRecords(p_Entry)) })[1]
 
 		return s_Why == nil, s_Why
 	end
@@ -1481,13 +1667,8 @@ function GameplayEdits:TrackCopies(p_Entry)
 	table.insert(self.m_Duplicates, p_Entry)
 
 	for _, l_Copy in ipairs(p_Entry.copies) do
-		local s_Own = {}
-
-		for _, l_Field in ipairs(l_Copy.own) do
-			s_Own[l_Field] = true
-		end
-
-		self.m_Copies[l_Copy.instance] = { entry = p_Entry, source = l_Copy.source, sourcePartition = l_Copy.sourcePartition, own = s_Own }
+		self.m_Copies[l_Copy.instance] = { entry = p_Entry, source = l_Copy.source, sourcePartition = l_Copy.sourcePartition,
+			own = m_Set(l_Copy.own) }
 	end
 end
 
@@ -1499,7 +1680,44 @@ function GameplayEdits:AddDuplicate(p_Entry)
 	end
 
 	self:TrackCopies(p_Entry)
+	self:FollowSources(p_Entry)
+	self:WriteKept(p_Entry)
 
+	return true
+end
+
+---A redo in another level copies the source with the changes that it got after the copy. Takes these out of the copy.
+---@param p_Copy table one of the copies of an entry
+function GameplayEdits:DropLaterChanges(p_Copy)
+	local s_Kept = self:KeptValues(p_Copy.instance)
+
+	for _, l_Change in ipairs(self:EffectiveChanges(p_Copy.source, {})) do
+		local s_IsLive = l_Change.conflict == nil and not l_Change.missing and not l_Change.draft
+
+		if s_IsLive and l_Change.stock ~= nil and not m_IsChanged(s_Kept, l_Change.field, l_Change.array) then
+			self:WriteLive({ partition = p_Copy.sourcePartition, instance = p_Copy.instance }, l_Change.field, l_Change.stock)
+		end
+	end
+end
+
+---Writes the values that the copies of an entry keep. One that has a change now can be of a sound that the project does not
+---have any more.
+function GameplayEdits:WriteKept(p_Entry)
+	for _, l_Copy in ipairs(p_Entry.copies) do
+		for _, l_Kept in ipairs(self:KeptWithoutChange(l_Copy.instance)) do
+			local s_Ok, s_Error = self:WriteLive(l_Kept, l_Kept.field, l_Kept.value)
+
+			if s_Ok then
+				self:Propagate(l_Kept.instance, l_Kept.field)
+			else
+				m_Logger:Error(p_Entry.label .. ' could not keep ' .. l_Kept.field .. ': ' .. tostring(s_Error))
+			end
+		end
+	end
+end
+
+---Writes the changes that the new copies of an entry follow.
+function GameplayEdits:FollowSources(p_Entry)
 	-- A client that joins later makes the copy from the shipped source, and an undone copy missed the edits since.
 	local s_Memo = {}
 
@@ -1513,13 +1731,15 @@ function GameplayEdits:AddDuplicate(p_Entry)
 		end
 
 		for l_Field in pairs(s_Fields) do
-			if not self.m_Copies[l_Copy.instance].own[m_ParseField(l_Field)[1]] then
+			if not m_HasOwnField(self.m_Copies[l_Copy.instance], l_Field) then
 				self:Inherit(l_Copy.instance, l_Field)
 			end
 		end
-	end
 
-	return true
+		if self.KeepsValues(l_Copy) then
+			self:DropLaterChanges(l_Copy)
+		end
+	end
 end
 
 function GameplayEdits:RemoveDuplicate(p_Record)
@@ -1582,6 +1802,12 @@ function GameplayEdits:StepConflict(p_Step, p_Expected, p_OwnIds)
 				if s_Guids[l_Copy.source] and not p_OwnIds[l_Entry.instance] then
 					return l_Entry.label .. ' is a copy of it'
 				end
+			end
+
+			local _, s_Kept = m_SplitRecords(l_Entry)
+
+			if not p_OwnIds[l_Entry.instance] and m_PointsAt(s_Kept, s_Guids) then
+				return l_Entry.label .. ' uses the copy'
 			end
 		end
 
@@ -1757,7 +1983,7 @@ function GameplayEdits:Changes()
 	local s_Sources = {}
 
 	for l_Instance, l_Copy in pairs(self.m_Copies) do
-		if l_Copy.source ~= nil then
+		if l_Copy.source ~= nil and not l_Copy.own[ALL_FIELDS] then
 			s_Sources[l_Instance] = { partition = l_Copy.sourcePartition, instance = l_Copy.source }
 		end
 	end
@@ -1875,8 +2101,45 @@ function GameplayEdits:RegisterOps()
 
 		local s_Parts = self:EntryOf(s_Weapon.instance).parts
 		local s_Blueprint = m_Find(s_Parts.partition, s_Parts.blueprint)
+		local s_Row = GameplayCatalog:_Row('weapon', s_Blueprint)
 
-		return { instance = s_Weapon.instance, row = (GameplayCatalog:_Row('weapon', s_Blueprint)) }
+		-- The changes belong to the document of the new weapon. The modifiers of a launcher belong to its copied unlock.
+		local s_Linked, s_LinkError = self:UseOwnCopies(p_Op, { kind = s_Row.kind, path = s_Row.path, scope = 'weapon',
+			partition = s_Parts.partition, instance = s_Parts.weapon, field = 'WeaponModifierData' })
+
+		if not s_Linked then
+			return nil, s_LinkError
+		end
+
+		local s_Copied, s_CopyError = WeaponAttachments:CopyNotes(p_Op, s_Weapon, p_Args)
+
+		if not s_Copied then
+			return nil, s_CopyError
+		end
+
+		local s_Own = {}
+
+		for _, l_Entry in ipairs(self.m_Duplicates) do
+			if l_Entry.owner == s_Weapon.instance and l_Entry.source ~= nil then
+				s_Own[l_Entry.source] = { partition = l_Entry.partition, instance = l_Entry.instance }
+			end
+		end
+
+		-- The text and picture of the menu and the hidden parts of the model are in no record. The new weapon has a name.
+		for _, l_Key in ipairs({ 'menu', 'parts' }) do
+			local s_Note = self.MapReferences(p_Op:Get(p_Args, '@' .. l_Key) or {}, s_Own)
+			s_Note.name = nil
+
+			if next(s_Note) ~= nil then
+				local s_Noted, s_NoteError = p_Op:Note(s_Weapon, l_Key, s_Note)
+
+				if not s_Noted then
+					return nil, s_NoteError
+				end
+			end
+		end
+
+		return { instance = s_Weapon.instance, row = s_Row }
 	end)
 end
 
@@ -2027,6 +2290,10 @@ function GameplayEdits:OnSync(p_Player)
 		end
 	end
 
+	for _, l_Kept in ipairs(self:AllKeptValues()) do
+		table.insert(s_Ops, m_FieldRecord(l_Kept, l_Kept.field, l_Kept.value))
+	end
+
 	for _, l_Inherited in ipairs(self:InheritedChanges()) do
 		if l_Inherited.change.conflict == nil and not l_Inherited.change.missing and not l_Inherited.change.draft then
 			table.insert(s_Ops, m_FieldRecord(l_Inherited.target, l_Inherited.change.field, l_Inherited.value))
@@ -2145,7 +2412,7 @@ function GameplayEdits:MakeAllCopies()
 	for _, l_Entry in ipairs(self.m_Duplicates) do
 		if m_IsRegistered(l_Entry) then
 			table.insert(s_Registered, l_Entry)
-			table.insert(s_Lists, l_Entry.records)
+			table.insert(s_Lists, (m_SplitRecords(l_Entry)))
 		end
 	end
 
@@ -2175,6 +2442,10 @@ function GameplayEdits:OnLevelLoaded()
 
 	for _, l_Error in ipairs(s_Errors) do
 		m_Logger:Error(l_Error)
+	end
+
+	for _, l_Entry in ipairs(self.m_Duplicates) do
+		self:WriteKept(l_Entry)
 	end
 
 	-- The clients still load. Each gets them with its sync.
@@ -2325,18 +2596,15 @@ function GameplayEdits:RestoreFromProject(p_Records)
 	self.m_Duplicates = {}
 	self.m_Copies = {}
 
-	self.m_CopyErrors = {}
-
 	local s_Count = 0
 	local s_Errors = {}
 
 	for _, l_Record in ipairs(p_Records or {}) do
-		if l_Record.kind == 'inherited' then
-			-- Follows from the other records.
-		elseif l_Record.kind == 'duplicate' then
+		if l_Record.kind == 'duplicate' then
 			local s_Instance = tostring(l_Record.instanceGuid):lower()
 			local s_Source = l_Record.sourceInstanceGuid and tostring(l_Record.sourceInstanceGuid):lower()
-			local s_Entry = {
+
+			self:TrackCopies({
 				partition = l_Record.partitionGuid,
 				instance = s_Instance,
 				source = s_Source,
@@ -2349,19 +2617,25 @@ function GameplayEdits:RestoreFromProject(p_Records)
 				isReplacement = l_Record.isReplacement,
 				parts = l_Record.parts,
 				-- Saves from before entries had records and copies.
-				records = l_Record.records or { { op = 'duplicate', target = { partition = l_Record.partitionGuid, instance = s_Source },
+				records = l_Record.records and self.LastWrites(l_Record.records) or { { op = 'duplicate', target = { partition = l_Record.partitionGuid, instance = s_Source },
 					guid = s_Instance } },
 				copies = l_Record.copies or { { instance = s_Instance, source = s_Source, sourcePartition = l_Record.partitionGuid,
 					own = {} } },
-			}
-			local s_Ok, s_Error = self:AddDuplicate(s_Entry)
+			})
+		end
+	end
 
-			if not s_Ok then
-				-- Keep it so that the next save does not lose it.
-				self:TrackCopies(s_Entry)
-				table.insert(self.m_CopyErrors, tostring(l_Record.label) .. ': ' .. tostring(s_Error))
-				table.insert(s_Errors, self.m_CopyErrors[#self.m_CopyErrors])
-			end
+	-- An entry that fails stays in the project, so that the next save does not lose it.
+	self.m_CopyErrors = self:MakeAllCopies()
+	table.move(self.m_CopyErrors, 1, #self.m_CopyErrors, 1, s_Errors)
+
+	for _, l_Entry in ipairs(self.m_Duplicates) do
+		self:FollowSources(l_Entry)
+	end
+
+	for _, l_Record in ipairs(p_Records or {}) do
+		if l_Record.kind == 'inherited' or l_Record.kind == 'duplicate' then
+			-- The inherited ones follow from the other records.
 		elseif l_Record.field ~= nil then
 			local s_Value = l_Record.value
 
@@ -2394,16 +2668,38 @@ function GameplayEdits:RestoreFromProject(p_Records)
 
 			self.m_Changes[s_Change.id] = s_Change
 			table.insert(self.m_Order, s_Change.id)
-
-			local s_Ok, s_Problem = self:Reconcile(s_Change)
-
-			if s_Ok then
-				s_Count = s_Count + 1
-			else
-				table.insert(s_Errors, s_Problem)
-			end
 		else
 			table.insert(s_Errors, tostring(l_Record.label or l_Record.kind) .. ': record without a field')
+		end
+	end
+
+	for _, l_Entry in ipairs(self.m_Duplicates) do
+		self:WriteKept(l_Entry)
+	end
+
+	for _, l_Id in ipairs(self.m_Order) do
+		local s_Ok, s_Problem = self:Reconcile(self.m_Changes[l_Id])
+
+		if s_Ok then
+			s_Count = s_Count + 1
+		else
+			table.insert(s_Errors, s_Problem)
+		end
+	end
+
+	-- In saves from before copies kept their values, every copy follows its source.
+	for _, l_Entry in ipairs(self.m_Duplicates) do
+		if l_Entry.source ~= nil and l_Entry.parts == nil and not l_Entry.isReplacement and l_Entry.type ~= 'EffectBlueprint'
+			and not self.KeepsValues(l_Entry.copies[1]) then
+			for _, l_Copy in ipairs(l_Entry.copies) do
+				local s_Target = self:CopyReference(l_Copy.instance)
+				local s_Impacts = self:ImpactsOf(s_Target)
+				local s_Step = self:NoteStep(s_Target, 'impacts', s_Impacts, s_Impacts and self:DocumentOf(l_Copy.instance), l_Entry.author)
+				self:SetState(s_Step.id, s_Step.after)
+				self.m_Copies[l_Copy.instance].own[ALL_FIELDS] = true
+			end
+
+			self:KeepValues(l_Entry)
 		end
 	end
 

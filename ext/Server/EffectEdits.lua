@@ -134,7 +134,7 @@ function EffectEdits:Entry(p_Effect, p_Owner, p_Author)
 		owner = p_Owner,
 		author = p_Author,
 		seq = ProjectManager:NextEditSeq(),
-		records = s_Records,
+		records = GameplayEdits.LastWrites(s_Records),
 		copies = {
 			{ instance = s_Guid, source = m_Guid(s_Source), sourcePartition = s_Partition, own = { 'object' } },
 			{ instance = s_Copies[m_Guid(s_Source.object)].instance, own = {} },
@@ -214,6 +214,13 @@ function EffectEdits:IsOwn(p_Weapon, p_Effect)
 
 	if s_Entry == nil or s_Entry.owner ~= s_Weapon or WeaponRecords:Graph(p_Weapon) == nil then
 		return false
+	end
+
+	-- A round made from another one can still show the effect of that one.
+	for _, l_Value in ipairs(GameplayEdits:AllKeptValues()) do
+		if type(l_Value.value) == 'table' and l_Value.value.instance == p_Effect.instance then
+			return false
+		end
 	end
 
 	for _, l_Change in pairs(GameplayEdits.m_Changes) do

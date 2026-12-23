@@ -47,7 +47,7 @@ function string:startsWith(p_StartOfString)
 end
 
 function string:endsWith(p_EndOfString)
-	return p_EndOfString == '' or string.sub(string, -string.len(p_EndOfString)) == p_EndOfString
+	return p_EndOfString == '' or string.sub(self, -string.len(p_EndOfString)) == p_EndOfString
 end
 
 function string:firstToLower(p_String)

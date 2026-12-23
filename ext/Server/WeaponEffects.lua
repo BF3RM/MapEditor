@@ -151,8 +151,8 @@ local function m_ForLevel(p_Impacts)
 	return s_Impacts
 end
 
----The projectiles with impacts of their own, for ProjectLevel.SetImpacts. A copy of a projectile without a choice of its own
----has those of its source.
+---The projectiles with impacts of their own, for ProjectLevel.SetImpacts. A copy that follows its source has those of the
+---source while it has no choice of its own.
 ---@param p_Records table[] of GameplayEdits:ExportForProject
 ---@return table[] list of { projectile, impacts }
 function WeaponEffects:ImpactList(p_Records)
@@ -168,13 +168,13 @@ function WeaponEffects:ImpactList(p_Records)
 		elseif l_Record.kind == 'duplicate' then
 			for _, l_Copy in ipairs(l_Record.copies or {}) do
 				table.insert(s_Copies, l_Copy)
-				s_Copies[l_Copy.instance] = l_Copy.source
+				s_Copies[l_Copy.instance] = not GameplayEdits.KeepsValues(l_Copy) and l_Copy.source or nil
 			end
 		end
 	end
 
 	for _, l_Copy in ipairs(s_Copies) do
-		local s_Source = l_Copy.source
+		local s_Source = s_Copies[l_Copy.instance]
 
 		while s_Source ~= nil and s_Notes[s_Source] == nil do
 			s_Source = s_Copies[s_Source]

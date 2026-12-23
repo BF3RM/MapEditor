@@ -178,6 +178,25 @@ function WeaponAmmunition:Create(p_Op, p_Args)
 		return nil, s_CopyError
 	end
 
+	-- Two rounds must not share an explosion that the author changed.
+	local s_Data = s_Round.object or s_Round
+	local s_Explosion = p_Op:Get(s_Data, 'Explosion')
+	local s_Entry = s_Explosion ~= nil and GameplayEdits:EntryOf(s_Explosion.instance) or nil
+
+	if s_Entry ~= nil or s_Explosion ~= nil and #GameplayEdits:ChangesOf(s_Explosion.instance) > 0 then
+		local s_Own, s_OwnError = p_Op:Copy(s_Explosion, nil, s_Entry and s_Entry.owner)
+
+		if s_Own == nil then
+			return nil, s_OwnError
+		end
+
+		local s_Change, s_SetError = p_Op:Set(s_Data, 'Explosion', s_Own, { redirect = true })
+
+		if s_Change == nil then
+			return nil, s_SetError
+		end
+	end
+
 	if s_Template ~= nil then
 		local s_Done, s_Error = m_SetAll(p_Op, s_Round.object or s_Round, '', s_Template.values)
 

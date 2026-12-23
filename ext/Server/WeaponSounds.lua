@@ -312,12 +312,21 @@ function WeaponSounds:Assign(p_Op, p_Args)
 		return nil, s_SetError
 	end
 
-	local s_Notes = p_Op:Get(p_Args.weapon, '@' .. NOTE) or {}
-	s_Notes[s_Owner.instance] = self:RecipeOf(p_Args.sound.partition)
-
-	local s_Ok, s_NoteError = p_Op:Note(p_Args.weapon, NOTE, next(s_Notes) ~= nil and s_Notes or nil)
+	local s_Ok, s_NoteError = self:Keep(p_Op, p_Args.weapon, s_Owner)
 
 	return s_Ok and { owner = s_Owner, copied = p_Op.m_Copied }, s_NoteError
+end
+
+---Notes the recipe of the sound that a record of the weapon names, so the project has its bundle as long as the weapon.
+---@param p_Weapon table the weapon's unlock
+---@param p_Owner table the record with the Sound field
+---@return boolean|nil ok, string|nil error
+function WeaponSounds:Keep(p_Op, p_Weapon, p_Owner)
+	local s_Sound = p_Op:Get(p_Owner, 'Sound')
+	local s_Notes = p_Op:Get(p_Weapon, '@' .. NOTE) or {}
+	s_Notes[p_Owner.instance] = s_Sound ~= nil and self:RecipeOf(s_Sound.partition) or nil
+
+	return p_Op:Note(p_Weapon, NOTE, next(s_Notes) ~= nil and s_Notes or nil)
 end
 
 -- ---------------------------------------------------------------------------------------------
