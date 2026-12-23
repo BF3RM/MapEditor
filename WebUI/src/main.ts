@@ -3,16 +3,14 @@ import '@/script/hacks/EventTimeStamp';
 import Vue from 'vue';
 import App from './App.vue';
 import store from './store';
-import vgl from 'vue-golden-layout';
 // import VTooltip from 'v-tooltip'; // disabled in Gameface (throws) — see Vue.directive below
 import '@/script/hacks/HTMLDivElement';
 import ElementUI from 'element-ui';
 import 'element-ui/lib/theme-chalk/index.css';
 import './style/types.scss';
 import { Log, LogError } from '@/script/modules/Logger';
-import VEXTInterface from '@/script/modules/VEXT';
+import VEXTInterface, { inEngine } from '@/script/modules/VEXT';
 import Editor from '@/script/Editor';
-import { VEXTemulator } from '@/script/modules/VEXTemulator';
 import TypeDocumentationLink from '@/script/components/EditorComponents/Inspector/EBXComponents/TypeDocumentationLink.vue';
 import Property from '@/script/components/EditorComponents/Inspector/EBXComponents/Property.vue';
 import Reference from '@/script/components/EditorComponents/Inspector/EBXComponents/ReferenceProperty.vue';
@@ -22,11 +20,6 @@ import { capitalize, removeExtension } from './filters';
 
 const locale = require('element-ui/lib/locale/lang/en');
 
-// Detect whether we run inside the engine (Gameface/Chromium) vs a dev browser.
-// The old check keyed on `navigator.userAgent` containing 'VeniceUnleashed',
-// but Gameface reports a different UA, which wrongly forced debug mode. The
-// injected `WebUI` global only exists in-engine, so key on that instead.
-const inEngine = typeof (window as any).WebUI !== 'undefined';
 const debugMode: boolean = !inEngine;
 
 // Gameface port: console.* is EXPENSIVE in-engine — each call is serialized and
@@ -48,12 +41,6 @@ if (inEngine) {
 
 window.debug = debugMode;
 window.editor = new Editor(debugMode);
-// Standalone: swap levels without a rebuild, e.g. loadLevel('Levels/MP_007/MP_007').
-if (debugMode) {
-	(window as any).loadLevel = (path?: string, game?: string) => VEXTemulator.LoadWebXLevel(path, game);
-}
-window.vext = new VEXTInterface(debugMode);
-
 window.Log = Log;
 window.LogError = LogError;
 
@@ -73,37 +60,44 @@ Vue.config.errorHandler = (err, _vm, info) => {
 	}
 };
 
-Vue.use(vgl);
 // Gameface port: the v-tooltip LIBRARY uses document.createRange() (missing in Gameface)
 // and `instanceof` on undefined globals -> it THREW on every bind/unbind/hover, spamming
 // exceptions and dropping clicks. Replace it with a tiny hand-rolled `v-tooltip` that
 // shows a single floating <div> above the hovered element. position:fixed + appended to
 // <body> so it's never clipped by a panel's overflow.
 // Vue.use(VTooltip);
+const __TIP_WIDTH = 360;
 let __tipEl: HTMLElement | null = null;
 function __getTip(): HTMLElement {
 	if (!__tipEl) {
 		__tipEl = document.createElement('div');
 		__tipEl.style.cssText =
 			'position:fixed;z-index:2147483647;pointer-events:none;background:#0b0e16;' +
-			'color:#dfe4ea;font-size:12px;font-family:sans-serif;padding:4px 8px;border-radius:4px;' +
-			'border:1px solid #05070b;white-space:nowrap;display:none;transform:translateX(-50%);' +
-			'box-shadow:0 2px 8px rgba(0,0,0,0.5);';
+			'color:#dfe4ea;font-size:12px;line-height:1.4;font-family:sans-serif;padding:4px 8px;border-radius:4px;' +
+			`border:1px solid #05070b;max-width:${__TIP_WIDTH}px;` +
+			'white-space:pre-wrap;display:none;box-shadow:0 2px 8px rgba(0,0,0,0.5);';
 		document.body.appendChild(__tipEl);
 	}
 	return __tipEl;
 }
+// Gameface lays the box out later, so its size cannot be measured here.
 function __showTip(el: HTMLElement, text: string) {
 	if (!text) return;
 	const tip = __getTip();
 	tip.textContent = text;
-	tip.style.display = 'block';
 	const r = el.getBoundingClientRect();
-	tip.style.left = r.left + r.width / 2 + 'px';
-	const th = tip.offsetHeight || 24;
-	let top = r.top - th - 6;
-	if (top < 2) top = r.bottom + 6; // flip below if there's no room above
-	tip.style.top = top + 'px';
+	const center = r.left + r.width / 2;
+	const half = __TIP_WIDTH / 2;
+	const atLeft = center < half;
+	const atRight = center > window.innerWidth - half;
+	const below = r.top < 100;
+
+	tip.style.left = atRight ? 'auto' : (atLeft ? r.left : center) + 'px';
+	tip.style.right = atRight ? window.innerWidth - r.right + 'px' : 'auto';
+	tip.style.transform = atLeft || atRight ? 'none' : 'translateX(-50%)';
+	tip.style.top = below ? r.bottom + 6 + 'px' : 'auto';
+	tip.style.bottom = below ? 'auto' : window.innerHeight - r.top + 6 + 'px';
+	tip.style.display = 'block';
 }
 function __hideTip() {
 	if (__tipEl) __tipEl.style.display = 'none';
@@ -131,6 +125,32 @@ Vue.directive('tooltip', {
 		__hideTip();
 	}
 });
+
+// Gameface does not draw the title attribute.
+if (inEngine) {
+	let hovered: HTMLElement | null = null;
+	let delay = 0;
+
+	const leave = () => {
+		if (!hovered) return;
+		window.clearTimeout(delay);
+		__hideTip();
+		hovered = null;
+	};
+
+	document.addEventListener('mouseover', (e) => {
+		const el = (e.target as HTMLElement).closest('[title]') as HTMLElement | null;
+		if (el === hovered) return;
+
+		leave();
+		if (!el) return;
+
+		hovered = el;
+		delay = window.setTimeout(() => __showTip(el, el.getAttribute('title')!), 500);
+	});
+	document.addEventListener('mousedown', leave);
+}
+
 Vue.use(ElementUI, { locale });
 Vue.component('TypeDocumentationLink', TypeDocumentationLink);
 Vue.component('Property', Property);
@@ -141,7 +161,21 @@ Vue.component('Instance', Instance);
 Vue.filter('capitalize', capitalize);
 Vue.filter('removeExt', removeExtension);
 
-new Vue({
-	render: (h) => h(App),
-	store
-}).$mount('#app');
+function start(vext: VEXTInterface) {
+	window.vext = vext;
+	new Vue({
+		render: (h) => h(App),
+		store
+	}).$mount('#app');
+}
+
+// Browser mode is for development builds only: the game build carries neither the emulator nor its sample data.
+if (inEngine) {
+	start(new VEXTInterface(null));
+} else if (process.env.NODE_ENV !== 'production') {
+	import('@/script/modules/VEXTemulator').then(({ VEXTemulator }) => {
+		// Swap levels without a rebuild, e.g. loadLevel('Levels/MP_007/MP_007').
+		(window as any).loadLevel = (path?: string, game?: string) => VEXTemulator.LoadWebXLevel(path, game);
+		start(new VEXTInterface(new VEXTemulator()));
+	});
+}

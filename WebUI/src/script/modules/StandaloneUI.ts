@@ -4,8 +4,8 @@
  * In-game none of this exists -- the level is whatever the server is running and the engine drives
  * the camera. Standalone there is no server and no engine, so the browser has to offer both.
  *
- * Self-contained DOM rather than a Vue component on purpose: this is standalone-only furniture, and
- * keeping it out of the shared components means it cannot affect the in-game UI.
+ * Plain DOM added into the viewport toolbar's empty #standalone-tools slot, so the in-game UI never
+ * builds any of it. ViewportComponent holds the styles.
  */
 
 import * as THREE from 'three';
@@ -33,37 +33,26 @@ export class StandaloneUI {
 	private status: HTMLSpanElement | null = null;
 
 	public mount(source: WebXSource, current: { game: string; level: string }): void {
-		if (document.getElementById('standalone-bar') !== null) {
+		const host = document.getElementById('standalone-tools');
+
+		if (host === null || document.getElementById('standalone-bar') !== null) {
 			return;
 		}
 
 		const bar = document.createElement('div');
 		bar.id = 'standalone-bar';
-		bar.setAttribute(
-			'style',
-			'position:fixed;top:46px;left:50%;transform:translateX(-50%);z-index:9999;' +
-				'display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:6px;' +
-				'background:rgba(24,28,36,0.95);border:1px solid #3a4354;color:#c8d2e0;' +
-				'font:12px system-ui,sans-serif;box-shadow:0 2px 12px rgba(0,0,0,0.45)'
-		);
 
 		const games = this.select(GAMES.map((g) => ({ value: g, label: g })), current.game);
+		games.title = 'Game';
 
 		// Level roots only: Levels/<Map>/<Map>. Anything else in a level directory is a worldpart.
 		const levels = source.levels();
 		const options = levels.map((path) => ({ value: path, label: path.split('/')[1] }));
 		const picker = this.select(options.length > 0 ? options : [{ value: current.level, label: current.level }],
 			current.level);
+		picker.title = 'Level';
 
-		picker.style.minWidth = '170px';
-
-		const load = document.createElement('button');
-		load.textContent = 'Load';
-		load.setAttribute(
-			'style',
-			'padding:3px 12px;border-radius:4px;border:1px solid #4a90d9;background:#2d6fb5;' +
-				'color:#fff;cursor:pointer;font:12px system-ui,sans-serif'
-		);
+		const load = this.button('Load', 'viewport-button primary');
 		load.onclick = () => {
 			// A page load, not an in-place swap: the editor has no "unload level" path -- the
 			// hierarchy tree, the scene and the selection would all keep the old level's objects.
@@ -71,28 +60,21 @@ export class StandaloneUI {
 			window.location.search = '?game=' + encodeURIComponent(games.value) + '&level=' + encodeURIComponent(picker.value);
 		};
 
-		const frame = document.createElement('button');
-		frame.textContent = 'Frame level';
-		frame.setAttribute(
-			'style',
-			'padding:3px 10px;border-radius:4px;border:1px solid #46506a;background:#2a3040;' +
-				'color:#c8d2e0;cursor:pointer;font:12px system-ui,sans-serif'
-		);
+		const frame = this.button('Frame', 'viewport-button');
+		frame.title = 'Frame level';
 		frame.onclick = () => frameLevel();
 
 		this.status = document.createElement('span');
-		this.status.setAttribute('style', 'opacity:0.75;min-width:150px');
+		this.status.className = 'standalone-status';
 		this.status.textContent = 'loading…';
 
-		bar.appendChild(this.label('Game'));
 		bar.appendChild(games);
-		bar.appendChild(this.label('Level'));
 		bar.appendChild(picker);
 		bar.appendChild(load);
 		bar.appendChild(frame);
 		bar.appendChild(this.status);
 
-		document.body.appendChild(bar);
+		host.appendChild(bar);
 		this.root = bar;
 	}
 
@@ -106,21 +88,16 @@ export class StandaloneUI {
 		return this.root !== null;
 	}
 
-	private label(text: string): HTMLSpanElement {
-		const el = document.createElement('span');
+	private button(text: string, className: string): HTMLButtonElement {
+		const el = document.createElement('button');
 		el.textContent = text;
-		el.setAttribute('style', 'opacity:0.6');
+		el.className = className;
 
 		return el;
 	}
 
 	private select(options: Array<{ value: string; label: string }>, selected: string): HTMLSelectElement {
 		const el = document.createElement('select');
-		el.setAttribute(
-			'style',
-			'background:#1b1f28;color:#c8d2e0;border:1px solid #3a4354;border-radius:4px;' +
-				'padding:3px 6px;font:12px system-ui,sans-serif'
-		);
 
 		for (const option of options) {
 			const node = document.createElement('option');

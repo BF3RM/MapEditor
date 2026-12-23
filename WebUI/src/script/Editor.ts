@@ -25,7 +25,7 @@ import { FrostbiteDataManager } from './modules/FrostbiteDataManager';
 import { LinearTransform } from './types/primitives/LinearTransform';
 import { Vec3 } from './types/primitives/Vec3';
 import { signals } from '@/script/modules/Signals';
-import { EDITOR_MODE, GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
+import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
 import { Quat } from './types/primitives/Quat';
@@ -102,9 +102,6 @@ export default class Editor {
 		// Adds the chrome background and debug window
 		if (this.debug) {
 			this.setPlayerName('LocalPlayer');
-			setTimeout(() => {
-				window.vext.EditorModeChanged(EDITOR_MODE.EDITOR);
-			}, 200);
 		}
 	}
 
@@ -488,7 +485,7 @@ export default class Editor {
 		gameObject.updateMatrixWorld();
 
 		if (transferData.overrides) {
-			gameObject.overrides = transferData.overrides as any;
+			gameObject.setOverrides(transferData.overrides);
 		}
 		// A respawn carries the prefab tag the ext re-adopted (or none, after a prefab is deleted).
 		gameObject.prefab = transferData.prefab;

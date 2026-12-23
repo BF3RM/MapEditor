@@ -11,6 +11,8 @@
 
 export default class Command {
 	public id: number;
+	// History increments this on each redo, so a late server reply matches only the current execution.
+	public generation = 0;
 	public inMemory: boolean;
 	public updatable: boolean;
 	public timeStamp: number;
@@ -37,4 +39,7 @@ export default class Command {
 	public undo() {
 		console.log('missing undo action');
 	}
+
+	/** The server refused the last execute (or the undo, when `undo`): put back local state set ahead of its answer. */
+	public onRefused(_undo: boolean) {}
 }

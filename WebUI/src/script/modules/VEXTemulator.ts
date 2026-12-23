@@ -26,7 +26,10 @@ import {
 	requestedLevel
 } from '@/script/modules/StandaloneUI';
 import { Guid } from '@/script/types/Guid';
-import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
+import { IBlueprint } from '@/script/interfaces/IBlueprint';
+import { EDITOR_MODE } from '@/script/types/Enums';
+
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 
 export class VEXTemulator {
 	private commands: any;
@@ -58,28 +61,43 @@ export class VEXTemulator {
 		this.messages.RequestProjectDataMessage = this.RequestProjectDataMessage;
 		this.messages.SetScreenToWorldPositionMessage = this.SetScreenToWorldPositionMessage;
 		this.messages.MoveObjectMessage = this.MoveObjectMessage;
-		// Editor prefabs: an in-memory stand-in for the server's PrefabManager, so the Prefabs
-		// window is exercisable standalone. Every change answers with the whole list, like the ext.
-		this.messages.SavePrefabMessage = this.SavePrefabMessage.bind(this);
-		this.messages.ListPrefabsMessage = this.ListPrefabsMessage.bind(this);
-		this.messages.PlacePrefabMessage = this.ListPrefabsMessage.bind(this);
-		this.messages.UpdatePrefabMessage = this.UpdatePrefabMessage.bind(this);
-		this.messages.RevertPrefabMessage = this.ListPrefabsMessage.bind(this);
-		this.messages.DeletePrefabMessage = this.DeletePrefabMessage.bind(this);
-		// Editor-authored assets: an in-memory stand-in for the server's AssetManager (recipes only;
-		// nothing is built or placed standalone). Every change answers with the changed recipe.
-		this.messages.CreateAssetMessage = this.CreateAssetMessage.bind(this);
-		this.messages.EditAssetMessage = this.EditAssetMessage.bind(this);
-		this.messages.DeleteAssetMessage = this.DeleteAssetMessage.bind(this);
-		this.messages.CreateAssetVariantMessage = this.CreateAssetVariantMessage.bind(this);
-		this.messages.CreateAssetFromSelectionMessage = this.CreateAssetFromSelectionMessage.bind(this);
-		this.messages.PlaceAssetMessage = () => ({
-			type: 'AssetResult',
-			payload: { ok: true, result: 'placed (standalone: nothing to build)' }
-		});
-		this.messages.ListAssetsMessage = this.ListAssetsMessage.bind(this);
+		// Prefabs live in the server's PrefabManager, which a browser cannot reach.
+		this.messages.ListPrefabsMessage = () => ({ type: 'SetPrefabs', payload: [] });
+		for (const name of [
+			'SavePrefabMessage',
+			'PlacePrefabMessage',
+			'UpdatePrefabMessage',
+			'RevertPrefabMessage',
+			'DeletePrefabMessage',
+			'GetPrefabMessage',
+			'ApplyPrefabMemberMessage',
+			'ResetPrefabMemberMessage',
+			'AddPrefabMembersMessage',
+			'RemovePrefabMembersMessage'
+		]) {
+			this.messages[name] = () => ({
+				type: 'PrefabResult',
+				payload: { op: name, ok: false, result: 'Prefabs need the game' }
+			});
+		}
+		// Editor-authored assets live in the server's AssetManager, which a browser cannot reach.
+		this.messages.ListAssetsMessage = () => ({ type: 'SetAssets', payload: { recipes: [], removed: [] } });
+		for (const name of [
+			'CreateAssetMessage',
+			'EditAssetMessage',
+			'DeleteAssetMessage',
+			'CreateAssetVariantMessage',
+			'CreateAssetFromSelectionMessage',
+			'PlaceAssetMessage'
+		]) {
+			this.messages[name] = () => ({
+				type: 'AssetResult',
+				payload: { ok: false, result: 'Assets need the game' }
+			});
+		}
 
 		this.events = {};
+		this.events.UIReady = () => window.vext.Receive('EditorModeChanged', EDITOR_MODE.EDITOR);
 		this.events.UIReloaded = this.UIReloaded;
 		this.events.controlUpdate = () => {};
 		this.events.controlStart = () => {};
@@ -119,164 +137,6 @@ export class VEXTemulator {
 		});
 	}
 
-	/** Standalone asset store: name -> recipe (the shape ext/Shared/Modules/AssetFactory.lua documents). */
-	public assets: { [name: string]: any } = {};
-
-	private static Guid() {
-		const h = () =>
-			Math.floor(Math.random() * 0x10000)
-				.toString(16)
-				.toUpperCase()
-				.padStart(4, '0');
-		return h() + h() + '-' + h() + '-' + h() + '-' + h() + '-' + h() + h() + h();
-	}
-
-	private AssetsReply(names: string[], removed: string[] = []) {
-		return { type: 'SetAssets', payload: { recipes: names.map((n) => this.assets[n]).filter((r) => r), removed } };
-	}
-
-	private CreateAssetMessage(args: { name: string; members?: any[] }) {
-		if (!args.name || this.assets[args.name]) {
-			return { type: 'AssetResult', payload: { ok: false, result: 'bad or duplicate name' } };
-		}
-		this.assets[args.name] = {
-			name: args.name,
-			version: 1,
-			guid: VEXTemulator.Guid(),
-			members: [],
-			connections: [],
-			history: []
-		};
-		if (args.members && args.members.length) {
-			this.EditAssetMessage({ name: args.name, ops: args.members.map((m) => ({ op: 'addMember', member: m })) });
-		}
-		return this.AssetsReply([args.name]);
-	}
-
-	private CreateAssetFromSelectionMessage(args: { name: string; guids: string[] }) {
-		const members = (args.guids || []).map((g) => ({
-			typeName: 'ReferenceObjectData',
-			label: 'object ' + String(g).slice(0, 8),
-			blueprint: { name: 'selected ' + g }
-		}));
-		return this.CreateAssetMessage({ name: args.name, members });
-	}
-
-	private CreateAssetVariantMessage(args: { name: string; base: string }) {
-		if (!this.assets[args.base] || this.assets[args.name]) {
-			return { type: 'AssetResult', payload: { ok: false, result: 'no base / duplicate name' } };
-		}
-		this.assets[args.name] = {
-			name: args.name,
-			version: 1,
-			guid: VEXTemulator.Guid(),
-			base: args.base,
-			ops: [],
-			history: []
-		};
-		return this.AssetsReply([args.name]);
-	}
-
-	private EditAssetMessage(args: { name: string; ops: any[] }) {
-		const r = this.assets[args.name];
-		if (!r) {
-			return { type: 'AssetResult', payload: { ok: false, result: 'no such asset' } };
-		}
-		const find = (key: string) => (r.members || []).findIndex((m: any) => String(m.key) === String(key));
-		for (const op of args.ops || []) {
-			if (r.base) {
-				const map: any = {
-					addMember: 'add',
-					removeMember: 'remove',
-					setField: 'set',
-					setTransform: 'transform',
-					connect: 'connect',
-					disconnect: 'disconnect'
-				};
-				if (op.op === 'revertOverride') {
-					r.ops.splice(op.index - 1, 1);
-				} else if (map[op.op]) {
-					r.ops.push({ ...op, op: map[op.op] });
-				}
-				continue;
-			}
-			if (op.op === 'addMember') {
-				r.members.push({ key: VEXTemulator.Guid(), ...op.member });
-			} else if (op.op === 'removeMember' && find(op.key) >= 0) {
-				r.members.splice(find(op.key), 1);
-				r.connections = r.connections.filter((c: any) => c.source !== op.key && c.target !== op.key);
-			} else if (op.op === 'moveMember' && find(op.key) >= 0) {
-				const [m] = r.members.splice(find(op.key), 1);
-				r.members.splice(op.index - 1, 0, m);
-			} else if (op.op === 'setField' && find(op.key) >= 0) {
-				const m = r.members[find(op.key)];
-				m.fields = { ...(m.fields || {}), [op.field]: { type: op.type, value: op.value } };
-			} else if (op.op === 'connect') {
-				r.connections.push({ id: VEXTemulator.Guid(), ...op.connection });
-			} else if (op.op === 'disconnect') {
-				r.connections = r.connections.filter((c: any) => c.id !== op.id);
-			}
-		}
-		r.history.push(r.guid);
-		r.guid = VEXTemulator.Guid();
-		r.version += 1;
-		return this.AssetsReply([args.name]);
-	}
-
-	private DeleteAssetMessage(args: { name: string }) {
-		delete this.assets[args.name];
-		return this.AssetsReply([], [args.name]);
-	}
-
-	private ListAssetsMessage() {
-		return this.AssetsReply(Object.keys(this.assets));
-	}
-
-	/** Standalone prefab store: name -> header (what the ext's PrefabManager:List returns). */
-	public prefabs: {
-		[name: string]: { id: number; name: string; version: number; timestamp: number; members: number };
-	} = {};
-
-	private SavePrefabMessage(args: { name: string; guids: string[] }) {
-		const existing = this.prefabs[args.name];
-		const guids = Array.isArray(args.guids) ? args.guids : [];
-		if (guids.length === 0) {
-			console.error('SavePrefabMessage: nothing selected');
-			return this.ListPrefabsMessage();
-		}
-		this.prefabs[args.name] = {
-			id: existing ? existing.id : Object.keys(this.prefabs).length + 1,
-			name: args.name,
-			version: existing ? existing.version + 1 : 1,
-			timestamp: Date.now(),
-			members: guids.length
-		};
-		return this.ListPrefabsMessage();
-	}
-
-	private UpdatePrefabMessage(args: { instanceId: string }) {
-		// Standalone there is no placed instance to read back; bump the first prefab so the window
-		// shows a version change.
-		const first = Object.values(this.prefabs)[0];
-		if (first) {
-			first.version += 1;
-			first.timestamp = Date.now();
-		}
-		return this.ListPrefabsMessage();
-	}
-
-	private DeletePrefabMessage(args: { name: string }) {
-		delete this.prefabs[args.name];
-		return this.ListPrefabsMessage();
-	}
-
-	private ListPrefabsMessage() {
-		return {
-			type: 'SetPrefabs',
-			payload: Object.values(this.prefabs).sort((a, b) => a.name.localeCompare(b.name))
-		};
-	}
-
 	public Receive(commands: any[]) {
 		const scope = this;
 		const responses: any[] = [];
@@ -289,7 +149,7 @@ export class VEXTemulator {
 		});
 		// Delay to simulate tick pass
 		setTimeout(() => {
-			window.vext.HandleResponse(responses, true);
+			window.vext.Receive('HandleResponse', responses);
 		}, 1);
 	}
 
@@ -306,7 +166,7 @@ export class VEXTemulator {
 		// Delay to simulate tick pass
 		for (const response of responses) {
 			setTimeout(() => {
-				window.vext.HandleMessage(response);
+				if (response) window.vext.Receive(response.type, response.payload);
 			}, 1);
 		}
 	}
@@ -528,7 +388,10 @@ export class VEXTemulator {
 				guid: commandActionResult.gameObjectTransferData.guid.toString(),
 				parentData: commandActionResult.gameObjectTransferData.parentData.toTable(),
 				name: commandActionResult.gameObjectTransferData.name,
-				variation: commandActionResult.gameObjectTransferData.variation
+				variation: commandActionResult.gameObjectTransferData.variation,
+				isEnabled: commandActionResult.gameObjectTransferData.isEnabled,
+				overrides: commandActionResult.gameObjectTransferData.overrides,
+				prefab: commandActionResult.gameObjectTransferData.prefab
 			}
 		};
 	}
@@ -600,13 +463,20 @@ export class VEXTemulator {
 		};
 	}
 
+	// The ext answers with the object's whole record map. The emulator starts from the map the WebUI holds.
 	private SetEBXField(commandActionResult: CommandActionResult) {
+		const { guid, edits } = commandActionResult.gameObjectTransferData;
+		const overrides = { ...(editor.getGameObjectByGuid(guid)?.overrides || {}) };
+		for (const { id, record } of edits || []) {
+			if (record) {
+				overrides[id] = record;
+			} else {
+				delete overrides[id];
+			}
+		}
 		return {
 			type: 'SetField',
-			gameObjectTransferData: {
-				guid: commandActionResult.gameObjectTransferData.guid.toString(),
-				overrides: commandActionResult.gameObjectTransferData.overrides
-			}
+			gameObjectTransferData: { guid: guid.toString(), overrides }
 		};
 	}
 
@@ -636,8 +506,8 @@ export class VEXTemulator {
 		// reached -- so the UI still boots offline, which is what this debug data was for.
 		void VEXTemulator.LoadWebXLevel().catch((e: any) => {
 			console.warn('WebX unavailable (' + e.message + '); falling back to sample data');
-			(window as any).vext.HandleResponse(JSON.parse(XP2SKybar));
-			(window as any).vext.RegisterBlueprints(XP2SKybarBlueprints);
+			(window as any).vext.Receive('HandleResponse', JSON.parse(XP2SKybar));
+			(window as any).vext.Receive('RegisterBlueprints', XP2SKybarBlueprints);
 			setTimeout(() => {
 				editor.Select(new Guid('ED170122-0000-0000-0000-001325353053'), false, true, true);
 			}, 1);
@@ -842,11 +712,37 @@ export class VEXTemulator {
 
 		console.log('WebX: ' + source.size + ' partitions indexed for ' + forGame);
 
+		// The blueprints the level places, keyed by instance guid, for the asset browser. In game the
+		// client sends every loaded blueprint. Standalone, these are the ones the browser has data for.
+		const blueprints: { [instanceGuid: string]: IBlueprint } = {};
+
 		const loaded = await new LevelLoader(source).load(level, (batch) => {
+			for (const item of batch) {
+				const ctrRef = item.gameObjectTransferData.blueprintCtrRef;
+				const path = source.pathForPartition(ctrRef.partitionGuid);
+
+				if (path === undefined || ctrRef.instanceGuid === EMPTY_GUID) {
+					continue;
+				}
+
+				// In game a blueprint reference carries the blueprint's full name. Details and
+				// "Show in asset browser" read it from here.
+				ctrRef.name = path;
+				blueprints[ctrRef.instanceGuid] = {
+					partitionGuid: ctrRef.partitionGuid,
+					instanceGuid: ctrRef.instanceGuid,
+					typeName: ctrRef.typeName,
+					name: path,
+					variations: []
+				};
+			}
+
 			// One subtree per call: HandleResponse flushes the hierarchy queue on the batch's last
 			// element, and the root is last.
-			(window as any).vext.HandleResponse(batch, true);
+			(window as any).vext.Receive('HandleResponse', batch);
 		});
+
+		(window as any).vext.Receive('RegisterBlueprints', JSON.stringify(blueprints));
 
 		console.log(
 			'WebX: ' + level + ' -> ' + loaded + ' objects in ' + Math.round(performance.now() - started) + 'ms'
@@ -870,7 +766,7 @@ export class VEXTemulator {
 		// after the EBX walk so duplicates can be recognised and skipped.
 		const models = new StaticModels(source, meshes);
 		const statics = await models.load(level, (batch) => {
-			(window as any).vext.HandleResponse(batch, true);
+			(window as any).vext.Receive('HandleResponse', batch);
 		});
 
 		// One draw per mesh subset instead of one per placement.

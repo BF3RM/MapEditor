@@ -67,6 +67,12 @@ declare namespace WebUI {
 	 */
 	function Call(type: 'DispatchEventLocal', event: string, ...args: any[]): boolean;
 
+	/**
+	 * Opens, closes or focuses a desktop window that shows part of the page
+	 * @param request JSON with action, id and for open title, width and height
+	 */
+	function Call(type: 'DesktopWindow', request: string): boolean;
+
 	// /**
 	//  * Calls an WebUI function
 	//  * @param type Function to call

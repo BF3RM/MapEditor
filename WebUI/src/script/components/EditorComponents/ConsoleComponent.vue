@@ -61,6 +61,23 @@ import { ConsoleEntry, IConsoleEntry } from '@/script/types/ConsoleEntry';
 import Search from '@/script/components/widgets/Search.vue';
 import { LOGLEVEL } from '@/script/types/Enums';
 
+// Collected at module scope so the log keeps growing while the panel is closed and is still
+// there when it is opened again.
+const logs: ConsoleEntry[] = [];
+
+function addLog(logLevel: LOGLEVEL, message: any, info?: any) {
+	logs.push(
+		new ConsoleEntry({
+			level: logLevel,
+			id: logs.length,
+			message,
+			info
+		} as IConsoleEntry)
+	);
+}
+
+signals.onLog.connect(addLog);
+
 @Component({ components: { DynamicScroller, DynamicScrollerItem, Search, EditorComponent } })
 export default class ConsoleComponent extends EditorComponent {
 	// WTF? What's a better way to do this?
@@ -86,15 +103,18 @@ export default class ConsoleComponent extends EditorComponent {
 		shouldScrollToBottom: boolean;
 		search: string;
 	} = {
-		logs: [],
+		logs,
 		filterLevel: LOGLEVEL.VERBOSE,
 		shouldScrollToBottom: true,
 		search: ''
 	};
 
+	private connection: { disconnect(): void } | null = null;
+
 	mounted() {
-		signals.onLog.connect(this.onLog.bind(this));
+		this.connection = signals.onLog.connect(this.ScrollToBottom.bind(this));
 		window.onLog = this.onLog.bind(this);
+		this.$nextTick(() => this.ScrollToBottom());
 		/*
 		console.log = this.consoleLog.bind(this);
 		console.error = this.consoleError.bind(this);
@@ -103,6 +123,13 @@ export default class ConsoleComponent extends EditorComponent {
 		console.info = this.consoleInfo.bind(this);
 		console.log('Initialised console');
 		 */
+	}
+
+	beforeDestroy() {
+		if (this.connection) {
+			this.connection.disconnect();
+		}
+		window.onLog = addLog;
 	}
 
 	onClick(item: ConsoleEntry) {
@@ -202,14 +229,7 @@ export default class ConsoleComponent extends EditorComponent {
 	}
 
 	private onLog(logLevel: LOGLEVEL, message: any, info?: any) {
-		this.data.logs.push(
-			new ConsoleEntry({
-				level: logLevel,
-				id: this.data.logs.length,
-				message,
-				info
-			} as IConsoleEntry)
-		);
+		addLog(logLevel, message, info);
 		this.ScrollToBottom();
 	}
 

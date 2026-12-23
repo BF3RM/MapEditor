@@ -11,8 +11,15 @@ export class Config {
 	public assetMemberAllowed: string[] = [];
 	/** Dev knob: the ext builds any type (ME_CONFIG.COMPONENT_ADD_UNRESTRICTED); the picker allows free text. */
 	public componentAddUnrestricted = false;
+	/** The realm a new component of a type gets, by type name or '*' (SetEditorConfig componentAddDefaultRealm). */
+	public componentAddDefaultRealm: { [type: string]: number } = {};
 
 	constructor() {
 		this.PreviewGameObjectGuid = Guid.parse('ED170120-0000-0000-0000-000000000000');
+	}
+
+	// 2 is Realm_ClientAndServer.
+	public componentRealm(type: string): number {
+		return this.componentAddDefaultRealm[type] ?? this.componentAddDefaultRealm['*'] ?? 2;
 	}
 }

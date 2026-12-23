@@ -4,6 +4,7 @@ import { KEYCODE } from '@/script/types/Enums';
 import { SelectionBox } from 'three/examples/jsm/interactive/SelectionBox';
 import { SelectionHelper } from 'three/examples/jsm/interactive/SelectionHelper';
 import InstanceManager from '@/script/modules/InstanceManager';
+import { desktopWindows } from '@/script/modules/DesktopWindows';
 
 export default class BoxSelectionWrapper {
 	private readonly selectionBox: SelectionBox;
@@ -35,8 +36,8 @@ export default class BoxSelectionWrapper {
 		this.helper.element.style.display = 'inherit';
 
 		this.selectionBox.startPoint.set(
-			(event.clientX / window.innerWidth) * 2 - 1,
-			-(event.clientY / window.innerHeight) * 2 + 1,
+			(event.clientX / desktopWindows.width) * 2 - 1,
+			-(event.clientY / desktopWindows.height) * 2 + 1,
 			0.5
 		);
 	}
@@ -60,8 +61,8 @@ export default class BoxSelectionWrapper {
 		editor.editorCore.unhighlight();
 
 		this.selectionBox.endPoint.set(
-			(event.clientX / window.innerWidth) * 2 - 1,
-			-(event.clientY / window.innerHeight) * 2 + 1,
+			(event.clientX / desktopWindows.width) * 2 - 1,
+			-(event.clientY / desktopWindows.height) * 2 + 1,
 			0.5
 		);
 
@@ -102,8 +103,8 @@ export default class BoxSelectionWrapper {
 		}
 
 		this.selectionBox.endPoint.set(
-			(event.clientX / window.innerWidth) * 2 - 1,
-			-(event.clientY / window.innerHeight) * 2 + 1,
+			(event.clientX / desktopWindows.width) * 2 - 1,
+			-(event.clientY / desktopWindows.height) * 2 + 1,
 			0.5
 		);
 

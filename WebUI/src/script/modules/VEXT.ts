@@ -1,32 +1,67 @@
-import Command from '../libs/three/Command';
-import { VEXTemulator } from '@/script/modules/VEXTemulator';
+import type { VEXTemulator } from '@/script/modules/VEXTemulator';
 import { CommandActionResult } from '@/script/types/CommandActionResult';
 import { signals } from '@/script/modules/Signals';
 import { VextCommand } from '@/script/types/VextCommand';
 import { IVec3, Vec3 } from '@/script/types/primitives/Vec3';
 import { ILinearTransform } from '@/script/types/primitives/LinearTransform';
-import { EDITOR_MODE, LOGLEVEL, REALM, VIEW } from '@/script/types/Enums';
+import { EDITOR_MODE, LOGLEVEL, VIEW } from '@/script/types/Enums';
 import { SetScreenToWorldTransformMessage } from '@/script/messages/SetScreenToWorldTransformMessage';
 
+type Handler = (payload: any) => void;
+
+export type ReplyError = Error & { reply: any };
+
+export const inEngine = typeof (window as any).WebUI !== 'undefined';
+
+const handlers: Record<string, Handler> = {};
+
+// Registers the handler of one path that Lua sends with WebUpdater:AddUpdate. Modules may call it on import. The
+// returned function removes it.
+export function on(path: string, handler: Handler) {
+	handlers[path] = handler;
+	return () => {
+		if (handlers[path] === handler) delete handlers[path];
+	};
+}
+
+// Lua encodes an empty table as {}, so a list can arrive as an object.
+export function asList<T = any>(value: unknown): T[] {
+	return Array.isArray(value) ? value : Object.values(value || {});
+}
+
+// Lua encodes an empty list as an object, so every list of a recipe goes through asList.
+function assetRecipeOf(recipe: any) {
+	const effective = recipe.effective && {
+		members: asList(recipe.effective.members),
+		connections: asList(recipe.effective.connections)
+	};
+	return {
+		...recipe,
+		ops: asList(recipe.ops),
+		members: asList(recipe.members),
+		connections: asList(recipe.connections),
+		history: asList(recipe.history),
+		effective
+	};
+}
+
+// The one bridge between the WebUI and the client Lua. Lua sends through WebUpdater:AddUpdate(path, payload), which
+// calls WebUpdateBatch. The WebUI sends through SendEvent, SendMessage and SendCommand. In a browser the emulator
+// stands in for Lua on both sides.
 export default class VEXTInterface {
-	public emulator: VEXTemulator;
-	public commandQueue: Command[];
-	public commands: any;
-	public messages: any;
-	public paused: boolean;
-	public executing: boolean;
-	public doneExecuting: boolean = true;
-	public queued: {
-		commands: VextCommand[];
-		messages: object[];
+	public paused = false;
+	public executing = false;
+	public doneExecuting = true;
+	public queued = {
+		commands: [] as VextCommand[],
+		messages: [] as object[]
 	};
 
-	public receivedCommands: any = [];
-	public receivedBlueprints: any = [];
+	private commands: Record<string, any>;
+	private nextRequest = 0;
+	private requests = new Map<number, { resolve: (reply: any) => void; reject: (error: ReplyError) => void }>();
 
-	constructor(debug: boolean) {
-		this.emulator = new VEXTemulator();
-		this.commandQueue = [];
+	constructor(public emulator: VEXTemulator | null) {
 		this.commands = {
 			SpawnedGameObject: editor.onSpawnedGameObject.bind(editor),
 			BlueprintSpawnInvoked: signals.blueprintSpawnInvoked.emit,
@@ -42,43 +77,104 @@ export default class VEXTInterface {
 			TerrainStrokeReverted: (result: CommandActionResult) => editor.terrainBrush.onStrokeReverted(result.raw)
 		};
 
-		this.messages = {
-			SetCameraTransformMessage: signals.setCameraTransform.emit,
-			SetRaycastTransformMessage: signals.setRaycastPosition.emit,
-			SetPlayerNameMessage: signals.setPlayerName.emit,
-			SetScreenToWorldPositionMessage: this.SetScreenToWorldPosition,
-			SetUpdateRateMessage: signals.setUpdateRateMessage.emit,
-			GetProjectsMessage: signals.getProjects.emit,
+		Object.assign(handlers, {
+			HandleResponse: (results: object[]) => this.HandleResponse(results),
+			HandleRealmUpdate: (payload: any) => editor.UpdateGameObjectRealm(payload.guid, payload.realm),
+			Reply: (payload: { id: number; reply: any }) => this.settle(payload.id, payload.reply),
+			LoadLevel: (levelRaw: string) => editor.gameContext.loadLevel(JSON.parse(levelRaw)),
+			RegisterBlueprints: (blueprintsRaw: string) => editor.blueprintManager.RegisterBlueprints(blueprintsRaw),
+			MouseEnabled: () => editor.threeManager.mouseEnabled(),
+			SetPlayerName: (name: string) => editor.setPlayerName(name),
+			SetRaycastPosition: (position: IVec3) => editor.setRaycastPosition(Vec3.setFromTable(position)),
+			SetScreenToWorldPosition: (message: SetScreenToWorldTransformMessage) =>
+				editor.setScreenToWorldPosition(Vec3.setFromTable(message.position)),
+			UpdateCameraTransform: (transform: ILinearTransform) =>
+				editor.threeManager.updateCameraTransform(transform),
+			EditorModeChanged: (mode: EDITOR_MODE) => signals.setActiveView.emit(VEXTInterface.view(mode)),
+			SetLoadingInfo: signals.setLoadingInfo.emit,
 			SetProjectHeaders: signals.setProjectHeaders.emit,
 			SetProjectData: signals.setProjectData.emit,
 			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit,
-			SetPrefabs: signals.setPrefabs.emit,
-			SetAssets: (payload: any) => this.SetAssets(payload),
-			AssetResult: (payload: any) => this.AssetResult(payload),
+			ProjectImportFinished: signals.projectImportFinished.emit,
+			SetDependencies: (payload: any) => signals.setDependencies.emit(asList(payload)),
+			DependencyResult: signals.dependencyResult.emit,
+			SetBlueprintOverrides: (payload: any) => this.SetBlueprintOverrides(payload),
+			SetPrefabTags: (tags: any) => this.SetPrefabTags(tags),
+			SetPrefabs: (prefabs: any) => signals.setPrefabs.emit(asList(prefabs)),
+			SetPrefab: (prefab: any) => signals.setPrefab.emit(prefab || {}),
+			PrefabResult: (payload: any) => signals.prefabResult.emit(payload || {}),
+			CommandRefused: (payload: any) => {
+				editor.history.onCommandRefused(payload || {});
+				signals.commandRefused.emit(payload || {});
+			},
+			SetAssets: (payload: any) =>
+				signals.setAssets.emit({
+					full: payload?.full === true,
+					recipes: asList(payload && payload.recipes).map(assetRecipeOf),
+					removed: asList(payload && payload.removed)
+				}),
+			AssetResult: (result: any) =>
+				signals.assetResult.emit({ ok: !!(result && result.ok), result: result ? result.result : undefined }),
 			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
-			SetEditorConfig: this.SetEditorConfig
-		};
-		this.paused = false;
-		this.executing = false;
-
-		this.queued = {
-			commands: [],
-			messages: []
-		};
-		console.log('UI is ready');
-
-		// This is a dirty hack to force UI reload when the UI source is updated.
-		// eslint-disable-next-line no-prototype-builtins
-		setTimeout(() => {
-			console.log(window.vext);
-			signals.editor.Ready.emit(true);
-			if (!debug) {
-				WebUI.Call('DispatchEventLocal', 'MapEditor:UIReady');
+			SetEditorConfig: (config: any) => this.SetEditorConfig(config),
+			TerrainStrokeFinished: (stroke: any) => editor.terrainBrush.onStrokeFinished(stroke),
+			SetTerrainLayer: (strokes: any) => editor.terrainBrush.setLayer(strokes),
+			TerrainStatus: (status: any) => editor.terrainBrush.onStatus(status),
+			TerrainPaintRefused: () => editor.terrainBrush.onPaintRefused(),
+			TerrainReport: (report: any) => editor.terrainBrush.onReport(report),
+			TerrainProbeResult: (result: any) => {
+				(window as any).__terrainProbe = result;
 			}
+		});
+
+		setTimeout(() => {
+			signals.editor.Ready.emit(true);
+			this.SendEvent('UIReady');
 		}, 1);
 	}
 
-	// Internal
+	// Lua to WebUI
+
+	public WebUpdateBatch(updates: { path: string; payload: any }[]) {
+		for (const update of updates) {
+			this.Receive(update.path, update.payload);
+		}
+	}
+
+	public Receive(path: string, payload?: any) {
+		const handler = handlers[path];
+		if (handler === undefined) {
+			window.LogError('No handler for ' + path);
+			return;
+		}
+		handler(payload);
+		editor.threeManager.setPendingRender();
+	}
+
+	public HandleResponse(results: object[]) {
+		this.executing = true;
+		this.doneExecuting = false;
+		const commandActionResults = results.map((result) => CommandActionResult.FromObject(result));
+
+		commandActionResults.forEach((commandActionResult, index) => {
+			const command = this.commands[commandActionResult.type];
+			if (command === undefined) {
+				window.LogError('Failed to call a null signal: ' + commandActionResult.type);
+				this.executing = false;
+				return;
+			}
+			if (index === commandActionResults.length - 1) {
+				this.executing = false;
+			}
+			window.Log(LOGLEVEL.VERBOSE, 'In: ' + commandActionResult.type, commandActionResult.type);
+			command(commandActionResult);
+		});
+		setTimeout(() => {
+			this.doneExecuting = true;
+		}, 1);
+	}
+
+	// WebUI to Lua
 
 	public Pause() {
 		this.paused = true;
@@ -91,19 +187,10 @@ export default class VEXTInterface {
 			this.queued.commands = [];
 		}
 		if (this.queued.messages.length > 0) {
-			this.SendMessage(this.queued.messages);
+			this.SendMessages(this.queued.messages);
 			this.queued.messages = [];
 		}
 	}
-
-	// public HideGizmo() {
-	// 	editor.threeManager.hideGizmo();
-	// }
-	//
-	// public ShowGizmo() {
-	// 	editor.threeManager.showGizmo();
-	// 	window.editor.threeManager.showGizmo();
-	// }
 
 	public SendCommand(command: VextCommand) {
 		command.sender = editor.playerName;
@@ -112,7 +199,6 @@ export default class VEXTInterface {
 			window.Log(LOGLEVEL.VERBOSE, 'Out: ' + command.type);
 			this.queued.commands.push(command);
 		} else {
-			// Sending this individual command as an array of commands
 			this.SendCommands([command]);
 		}
 	}
@@ -121,74 +207,19 @@ export default class VEXTInterface {
 		if (commands.length === 0) {
 			return;
 		}
-		const scope = this;
-		for (const command of commands) {
-			console.log(command);
-		}
-		if (editor.debug) {
-			scope.emulator.Receive(commands);
+		if (this.emulator) {
+			this.emulator.Receive(commands);
 		} else {
-			// @ts-ignore
 			WebUI.Call('DispatchEventLocal', 'MapEditor:SendToServer', JSON.stringify(commands));
 		}
 	}
 
-	public HandleResponse(CARArray: object[], emulator: boolean) {
-		const scope = this;
-		scope.executing = true;
-		scope.doneExecuting = false;
-		const commandActionResults: CommandActionResult[] = [];
-		CARArray.forEach((obj: object) => {
-			commandActionResults.push(CommandActionResult.FromObject(obj));
-			this.receivedCommands.push(CommandActionResult.FromObject(obj));
-		});
-		let index = 0;
-
-		commandActionResults.forEach((commandActionResult: CommandActionResult) => {
-			if (scope.commands[commandActionResult.type] === undefined) {
-				window.LogError('Failed to call a null signal: ' + commandActionResult.type);
-				scope.executing = false;
-				return;
-			}
-			if (index === commandActionResults.length - 1) {
-				scope.executing = false;
-			}
-			window.Log(LOGLEVEL.VERBOSE, 'In: ' + commandActionResult.type, commandActionResult.type);
-
-			scope.commands[commandActionResult.type](commandActionResult);
-			index++;
-		});
-		editor.threeManager.setPendingRender();
-		setTimeout(() => {
-			scope.doneExecuting = true;
-		}, 1);
-	}
-
-	public HandleRealmUpdate(payload: any) {
-		editor.UpdateGameObjectRealm(payload.guid, payload.realm);
-	}
-
-	public SendEvent(eventName: string, param?: any) {
-		if (editor.debug) {
-			this.emulator.ReceiveEvent(eventName, param);
-		} else {
-			WebUI.Call('DispatchEventLocal', 'MapEditor:' + eventName, JSON.stringify(param));
-		}
-	}
-
 	public SendMessage(message: any) {
-		if (message == null) {
-			console.log('NIL?!');
-		}
-		const scope = this;
-		// If we're not sending an array of commands, make us send an array of commands.
-
 		message.sender = editor.playerName;
 
 		if (this.paused) {
 			this.queued.messages.push(message);
 		} else {
-			// Sending this individual command as an array of commands
 			this.SendMessages([message]);
 		}
 	}
@@ -197,104 +228,72 @@ export default class VEXTInterface {
 		if (messages.length === 0) {
 			return;
 		}
-		const scope = this;
-		if (editor.debug) {
-			// window.Log(LOGLEVEL.VERBOSE, 'OUT: ');
-			// window.Log(LOGLEVEL.VERBOSE, messages);
-			scope.emulator.ReceiveMessage(messages);
+		if (this.emulator) {
+			this.emulator.ReceiveMessage(messages);
 		} else {
 			WebUI.Call('DispatchEventLocal', 'MapEditor:ReceiveMessage', JSON.stringify(messages));
 		}
 	}
 
-	// Functions called from VEXT
-
-	public WebUpdateBatch(updates: any[]) {
-		// console.log('[VEXT] WebUpdateBatch');
-		// console.log(JSON.stringify(updates));
-		updates.forEach((obj: any) => {
-			(this as any)[obj.path](obj.payload);
-		});
-	}
-
-	public HandleMessage(messageRaw: any) {
-		let message: any;
-		let emulator = false;
-		if (messageRaw === null) {
-			return;
-		}
-		if (typeof messageRaw === 'object') {
-			message = messageRaw;
-			emulator = true;
+	public SendEvent(eventName: string, param?: any) {
+		if (this.emulator) {
+			this.emulator.ReceiveEvent(eventName, param);
 		} else {
-			window.Log(LOGLEVEL.VERBOSE, 'Parsing message');
-			window.Log(LOGLEVEL.VERBOSE, messageRaw);
-			message = JSON.parse(messageRaw);
-			console.log(message.type);
+			WebUI.Call('DispatchEventLocal', 'MapEditor:' + eventName, JSON.stringify(param));
 		}
-		if (this.messages[message.type] === undefined) {
-			window.LogError('Failed to call a null message signal: ' + message.type);
+	}
+
+	// Sends MapEditor:<eventName> with an id. Lua answers with WebUpdater:Reply(id, reply). A reply with an error field
+	// rejects, and the error keeps the whole reply. A timeout of 0 waits as long as the answer takes.
+	public request<T = any>(eventName: string, args: Record<string, unknown> = {}, timeout = 15000): Promise<T> {
+		const id = ++this.nextRequest;
+		const reply = new Promise<T>((resolve, reject) => {
+			this.requests.set(id, { resolve, reject });
+			if (!timeout) return;
+			setTimeout(() => {
+				if (this.requests.delete(id)) {
+					reject(Object.assign(new Error('The game did not answer ' + eventName), { reply: null }));
+				}
+			}, timeout);
+		});
+		this.SendEvent(eventName, { ...args, id });
+		return reply;
+	}
+
+	private settle(id: number, text: any) {
+		const request = this.requests.get(id);
+		if (!request) {
 			return;
 		}
-		this.messages[message.type](message.payload);
-		editor.threeManager.setPendingRender();
+		this.requests.delete(id);
+		const reply = typeof text === 'string' ? JSON.parse(text) : text;
+		if (reply && reply.error) {
+			request.reject(Object.assign(new Error(reply.error), { reply }));
+		} else {
+			request.resolve(reply);
+		}
 	}
 
-	public SetPlayerName(name: string) {
-		editor.setPlayerName(name);
+	private static view(mode: EDITOR_MODE) {
+		switch (mode) {
+			case EDITOR_MODE.EDITOR:
+				return VIEW.EDITOR;
+			case EDITOR_MODE.PLAYING:
+				return VIEW.PLAYING;
+			case EDITOR_MODE.FREECAM:
+				return VIEW.FREECAM;
+			default:
+				return VIEW.LOADING;
+		}
 	}
 
-	public SetRaycastPosition(pos: IVec3) {
-		editor.setRaycastPosition(Vec3.setFromTable(pos));
-	}
-
-	public SetScreenToWorldPosition(message: SetScreenToWorldTransformMessage) {
-		editor.setScreenToWorldPosition(Vec3.setFromTable(message.position));
-	}
-
-	public UpdateCameraTransform(transform: ILinearTransform) {
-		editor.threeManager.updateCameraTransform(transform);
-	}
-
-	public LoadLevel(levelRaw: string) {
-		const levelData = JSON.parse(levelRaw);
-		editor.gameContext.loadLevel(levelData);
-	}
-
-	public RegisterBlueprints(blueprintsRaw: string) {
-		// const blueprints = JSON.parse(blueprintsRaw);
-		// this.receivedBlueprints.push(blueprints);
-		editor.blueprintManager.RegisterBlueprints(blueprintsRaw);
-	}
-
-	public MouseEnabled() {
-		editor.threeManager.mouseEnabled();
-	}
-
-	public SetProjectHeaders(headers: any) {
-		signals.setProjectHeaders.emit(headers);
-	}
-
-	public SetCurrentProjectHeader(header: any) {
-		signals.setCurrentProjectHeader.emit(header);
-	}
-
-	public ProjectImportFinished(msg: string) {
-		signals.projectImportFinished.emit(msg);
-	}
-
-	/**
-	 * The blueprint layer of one blueprint changed (Apply / Revert to Vanilla on any client): the
-	 * client ext forwards the server's MapEditor:BlueprintOverrides here. Every LIVE instance of
-	 * that blueprint takes the new set; before this only a new spawn's transfer data carried it,
-	 * so the applied instance showed nothing after Apply. An empty Lua table arrives as [] or {}.
-	 */
-	public SetBlueprintOverrides(payload: any) {
+	// The blueprint layer of one blueprint changed on any client. Every live instance of it takes the new set, keyed
+	// by path as in the transfer data.
+	private SetBlueprintOverrides(payload: any) {
 		if (!payload || payload.guid === undefined) {
 			return;
 		}
 		const bpGuid = String(payload.guid).toUpperCase();
-		// [] is how an empty Lua table encodes; a map is keyed by path exactly as the transfer data is.
 		const raw = payload.overrides || {};
 		for (const gameObject of editor.gameObjects.values()) {
 			const ref = gameObject && gameObject.blueprintCtrRef;
@@ -305,117 +304,27 @@ export default class VEXTInterface {
 		}
 	}
 
-	/** Prefab tags the server gave existing objects (the source objects of a Save). */
-	public SetPrefabTags(tags: any) {
-		const list: any[] = Array.isArray(tags) ? tags : Object.values(tags || {});
-		for (const tag of list) {
+	// Prefab tags the server gave existing objects (the source objects of a Save). The Prefabs window re-reads the
+	// selection's tags when the list arrives with SetPrefabs.
+	private SetPrefabTags(tags: any) {
+		for (const tag of asList(tags)) {
 			if (!tag || tag.guid === undefined) {
 				continue;
 			}
-			const want = String(tag.guid).toUpperCase();
-			for (const gameObject of editor.gameObjects.values()) {
-				if (gameObject && String(gameObject.guid).toUpperCase() === want) {
-					gameObject.prefab = tag.prefab;
-					break;
-				}
-			}
+			const gameObject = editor.getGameObjectByGuidStr(String(tag.guid));
+			if (gameObject) gameObject.prefab = tag.prefab;
 		}
-		// The Prefabs window re-reads the selection's tags when the list arrives (SetPrefabs follows).
 	}
 
-	/** The ext's prefab list (MapEditorClient:ReceivePrefabs -> WebUpdater 'SetPrefabs'). */
-	public SetPrefabs(prefabs: any) {
-		signals.setPrefabs.emit(Array.isArray(prefabs) ? prefabs : Object.values(prefabs || {}));
-	}
-
-	/** Asset recipes from the ext (AssetFactory:OnAssets -> 'SetAssets'): { recipes, removed }. */
-	public SetAssets(payload: any) {
-		const list = (v: any) => (Array.isArray(v) ? v : Object.values(v || {}));
-		signals.setAssets.emit({
-			recipes: list(payload && payload.recipes),
-			removed: list(payload && payload.removed)
-		});
-	}
-
-	/** The server's answer to one asset operation (MapEditorClient:AssetResult). */
-	public AssetResult(result: any) {
-		signals.assetResult.emit({ ok: !!(result && result.ok), result: result ? result.result : undefined });
-	}
-
-	/** Editor knobs from the ext (Editor:InitializeUIData). An empty Lua table arrives as {} -- normalise. */
-	public SetEditorConfig(config: any) {
-		const allowed = config && config.componentAddAllowed;
-		const list: string[] = Array.isArray(allowed) ? allowed.map(String) : Object.values(allowed || {}).map(String);
-		editor.config.componentAddAllowed = list;
+	private SetEditorConfig(config: any) {
+		editor.config.componentAddAllowed = asList(config && config.componentAddAllowed).map(String);
 		editor.config.componentAddUnrestricted = !!(config && config.componentAddUnrestricted);
-		const assetAllowed = config && config.assetMemberAllowed;
-		editor.config.assetMemberAllowed = Array.isArray(assetAllowed)
-			? assetAllowed.map(String)
-			: Object.values(assetAllowed || {}).map(String);
+		editor.config.componentAddDefaultRealm = (config && config.componentAddDefaultRealm) || {};
+		editor.config.assetMemberAllowed = asList(config && config.assetMemberAllowed).map(String);
 		signals.setEditorConfig.emit({
-			componentAddAllowed: list,
+			componentAddAllowed: editor.config.componentAddAllowed,
 			componentAddUnrestricted: editor.config.componentAddUnrestricted,
 			assetMemberAllowed: editor.config.assetMemberAllowed
 		});
-	}
-
-	SetProjectData(projectDataJSON: any) {
-		signals.setProjectData.emit(projectDataJSON);
-	}
-
-	public EditorModeChanged(mode: EDITOR_MODE) {
-		let view = VIEW.LOADING;
-		switch (mode) {
-			case EDITOR_MODE.LOADING:
-				view = VIEW.LOADING;
-				break;
-			case EDITOR_MODE.EDITOR:
-				view = VIEW.EDITOR;
-				break;
-			case EDITOR_MODE.PLAYING:
-				view = VIEW.PLAYING;
-				break;
-			case EDITOR_MODE.FREECAM:
-				view = VIEW.FREECAM;
-				break;
-		}
-
-		signals.setActiveView.emit(view);
-	}
-
-	// Terrain mode, from the client Lua (ext/Client/TerrainBrush.lua through WebUpdater).
-
-	/** A stroke the in-game brush finished painting: make it one undoable command. */
-	public TerrainStrokeFinished(stroke: any) {
-		editor.terrainBrush.onStrokeFinished(stroke);
-	}
-
-	/** The server's whole terrain layer (join, project load). */
-	public SetTerrainLayer(strokes: any) {
-		editor.terrainBrush.setLayer(strokes);
-	}
-
-	/** Whether terrain edits take on this level, on the client and the server. */
-	public TerrainStatus(status: any) {
-		editor.terrainBrush.onStatus(status);
-	}
-
-	/** A click the client refused to paint: this game or the server can no longer change its terrain. */
-	public TerrainPaintRefused() {
-		editor.terrainBrush.onPaintRefused();
-	}
-
-	/** Answer to MapEditor:TerrainReport (tests / support). */
-	public TerrainReport(report: any) {
-		editor.terrainBrush.onReport(report);
-	}
-
-	/** Answer to MapEditor:TerrainProbe: the client's own physics heights (tests / support). */
-	public TerrainProbeResult(result: any) {
-		(window as any).__terrainProbe = result;
-	}
-
-	public SetLoadingInfo(info: string) {
-		signals.setLoadingInfo.emit(info);
 	}
 }

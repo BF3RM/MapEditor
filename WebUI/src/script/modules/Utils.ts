@@ -54,3 +54,22 @@ const PRINTABLE_TYPES = new Set([
 export function isPrintable(type: string) {
 	return PRINTABLE_TYPES.has(String(type).toLowerCase());
 }
+
+export function errorText(error: unknown) {
+	return String((error as Error).message || error);
+}
+
+/** Whether a text has every word of the query, in any order and case. An empty query matches every text. */
+export function matcher(query: string) {
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+	return (text: string) => words.every((word) => text.toLowerCase().includes(word));
+}
+
+export function plural(count: number, noun: string) {
+	return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** The first three names and how many more there are. */
+export function shortList(names: string[]) {
+	return names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+}

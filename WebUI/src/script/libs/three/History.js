@@ -47,11 +47,13 @@ export default class History {
 		if (isUpdatableCmd && timeDifference < 500) {
 			lastCmd.update(cmd);
 			cmd = lastCmd;
+			cmd.executeSends++;
 		} else {
 			// the command is not updatable and is added as a new part of the history
 
 			this.undos.push(cmd);
 			cmd.id = ++this.idCounter;
+			cmd.executeSends = 1;
 		}
 		cmd.name = (optionalName !== undefined) ? optionalName : cmd.name;
 		cmd.execute();
@@ -97,12 +99,50 @@ export default class History {
 		}
 
 		if (cmd !== undefined) {
+			cmd.executeSends = 1;
+			cmd.generation++;
 			cmd.execute();
 			this.undos.push(cmd);
 			this.emitChanged(cmd);
 		}
 
 		return cmd;
+	}
+
+	/**
+	 * The server refused a command sent for an entry, so that step did not happen. A refused
+	 * execute or redo leaves the entry undone: drop it once every execute sent for it was refused,
+	 * so a merged edit keeps the ticks that applied. A refused undo leaves it applied: put it back
+	 * on the undo stack. Entries the user undid before the refusal arrived are then redone on top
+	 * of it, so the stacks no longer follow id order. A refusal from an earlier generation of the
+	 * entry (sent before a redo) is ignored, so it cannot drop or move the current execution.
+	 */
+	onCommandRefused(refusal) {
+		const tag = refusal.history;
+
+		if (!tag) {
+			return;
+		}
+
+		const stack = tag.undo ? this.redos : this.undos;
+		const index = stack.findIndex((cmd) => cmd.id === tag.id && cmd.generation === tag.generation);
+
+		if (index === -1) {
+			return;
+		}
+
+		if (!tag.undo && --stack[index].executeSends > 0) {
+			return;
+		}
+
+		const [cmd] = stack.splice(index, 1);
+		cmd.onRefused(tag.undo);
+
+		if (tag.undo) {
+			this.undos.push(cmd);
+		}
+
+		this.emitChanged(this.undos[ this.undos.length - 1 ]);
 	}
 
 	/**
@@ -174,6 +214,13 @@ export default class History {
 		signals.historyChanged.emit(this.undos[ this.undos.length - 1 ]);
 	}
 
+	// Drops the entries of a document that closed.
+	remove(predicate) {
+		this.undos = this.undos.filter((cmd) => !predicate(cmd));
+		this.redos = this.redos.filter((cmd) => !predicate(cmd));
+		signals.historyChanged.emit(this.undos[ this.undos.length - 1 ]);
+	}
+
 	clear() {
 		this.undos = [];
 		this.redos = [];
@@ -197,20 +244,15 @@ export default class History {
 		this.timeTravelling = true;
 		window.vext.Pause();
 
+		// Walk by stack position: after a refused undo the stacks need not follow id order.
 		try {
-			var cmd = this.undos.length > 0 ? this.undos[ this.undos.length - 1 ] : undefined;	// next cmd to pop
-
-			if (cmd === undefined || id > cmd.id) {
-				cmd = this.redo();
-				while (cmd !== undefined && id > cmd.id) {
+			if (this.redos.some((cmd) => cmd.id === id)) {
+				let cmd = this.redo();
+				while (cmd !== undefined && cmd.id !== id) {
 					cmd = this.redo();
 				}
 			} else {
-				while (true) {
-					cmd = this.undos[ this.undos.length - 1 ];	// next cmd to pop
-
-					if (cmd === undefined || id === cmd.id) break;
-
+				while (this.undos.length > 0 && this.undos[ this.undos.length - 1 ].id !== id) {
 					this.undo();
 				}
 			}
@@ -221,7 +263,7 @@ export default class History {
 			window.vext.Resume();
 		}
 
-		signals.historyChanged.emit(cmd);
+		signals.historyChanged.emit(this.undos[ this.undos.length - 1 ]);
 		this.timeTravelling = false;
 	}
 

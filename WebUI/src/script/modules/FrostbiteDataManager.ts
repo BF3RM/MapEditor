@@ -1,3 +1,4 @@
+import Vue from 'vue';
 import { signals } from '@/script/modules/Signals';
 import JSZip from 'jszip';
 import { JSZipUtils } from '@/script/libs/jszip-utils';
@@ -18,6 +19,8 @@ export class FrostbiteDataManager {
 	public eventHashes = new Dictionary<string, string>();
 	public InterfaceIDs = new Dictionary<string, string>();
 	public partitionGuids = new Dictionary<string, FBPartition>();
+	// The dictionaries are not reactive. Views that show partition names watch this instead.
+	public revision = Vue.observable({ partitions: 0 });
 
 	private files = new Dictionary<string, any>();
 	private data: JSZip;
@@ -92,7 +95,7 @@ export class FrostbiteDataManager {
 				.async('string')
 				.then((text) => {
 					this.files.setValue(fileName.toLowerCase(), JSON.parse(text));
-					window.vext.SetLoadingInfo('Loading ' + fileName);
+					signals.setLoadingInfo.emit('Loading ' + fileName);
 					this._HandleFile(fileName.toLowerCase());
 				});
 		});
@@ -113,7 +116,11 @@ export class FrostbiteDataManager {
 					break;
 				case 'partitions':
 					// eslint-disable-next-line no-case-declarations
-					const partition = new FBPartition(entry.name, entry.guid, entry.primaryInstance, entry.instances);
+					const partition =
+						// A partition read before this list arrived keeps its instances.
+						scope.partitionGuids.getValue(entry.guid.toString().toLowerCase()) ||
+						new FBPartition(entry.name, entry.guid, entry.primaryInstance, entry.instances);
+					partition.name = entry.name;
 					scope.partitionGuids.setValue(partition.guid.toString().toLowerCase(), partition);
 					scope.partitions.setValue(entryName, partition);
 					break;
@@ -121,6 +128,9 @@ export class FrostbiteDataManager {
 				// code block
 			}
 		});
+		if (fileName === 'partitions') {
+			this.revision.partitions++;
+		}
 		console.log('Loaded ' + fileName);
 	}
 
@@ -184,6 +194,8 @@ export class FrostbiteDataManager {
 			partition = new FBPartition(name, guid);
 			this.partitions.setValue(key, partition);
 			if (guid) {
+				// Read on demand before the level sent its name, so it was named by its guid.
+				if (this.partitionGuids.containsKey(guid.toString().toLowerCase())) this.revision.partitions++;
 				this.partitionGuids.setValue(guid.toString().toLowerCase(), partition);
 			}
 		}
@@ -269,35 +281,7 @@ export class FrostbiteDataManager {
 	}
 
 	private onSetEBXField(commandActionResult: CommandActionResult) {
-		const gotd: any = commandActionResult.gameObjectTransferData;
-		// The ext sends either a list or a path-keyed map (an empty Lua table arrives as []).
-		const overrides: any[] = Array.isArray(gotd.overrides) ? gotd.overrides : Object.values(gotd.overrides || {});
-		// Apply to Blueprint echoes what the instance STILL carries, flagged replaceOverrides: the
-		// personal set becomes exactly that (the applied values now live on the blueprint layer).
-		if (gotd.replaceOverrides) {
-			const gameObject = editor.getGameObjectByGuid(gotd.guid);
-			if (gameObject) {
-				gameObject.overrides = {};
-				for (const override of overrides) {
-					gameObject.setOverride(override);
-				}
-			}
-			return;
-		}
-		// IEBXFieldData
-		for (const override of overrides) {
-			const gameObject = editor.getGameObjectByGuid(commandActionResult.gameObjectTransferData.guid);
-			if (gameObject) {
-				gameObject.setOverride(override);
-			} else if (override.reference) {
-				const partition = this.getPartition(override.reference.partitionGuid);
-				if (partition && partition.isLoaded) {
-					const reference = partition.getInstance(override.reference.instanceGuid);
-					if (reference) {
-						reference.fields[override.field].value = override.value; // TODO: Parse values
-					}
-				}
-			}
-		}
+		const { guid, overrides } = commandActionResult.gameObjectTransferData;
+		editor.getGameObjectByGuid(guid)?.setOverrides(overrides);
 	}
 }

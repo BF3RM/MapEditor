@@ -9,6 +9,9 @@
  *
  * It reads live counters instead of being told: whatever finishes, finishes, and the panel keeps
  * up without every loader having to report in.
+ *
+ * It lives in the viewport toolbar's #standalone-progress-slot as one compact entry, so it hides
+ * with the viewport and covers nothing. Clicking it opens the details.
  */
 
 const HINTS = [
@@ -26,10 +29,12 @@ const POLL_EVERY = 500;
 const SETTLED_AFTER = 6000;
 
 export class StandaloneProgress {
-	private panel: HTMLDivElement | null = null;
-	private body: HTMLDivElement | null = null;
-	private hint: HTMLDivElement | null = null;
-	private overall: HTMLSpanElement | null = null;
+	private panel: HTMLSpanElement | null = null;
+	private summary: HTMLSpanElement | null = null;
+	private fill: HTMLSpanElement | null = null;
+	private body: HTMLSpanElement | null = null;
+	private hint: HTMLSpanElement | null = null;
+	private name = '';
 	private timer = 0;
 	private hintTimer = 0;
 	private hintIndex = 0;
@@ -39,37 +44,48 @@ export class StandaloneProgress {
 	public start(level: string): void {
 		this.stop();
 
-		const panel = document.createElement('div');
-		panel.id = 'standalone-progress';
-		panel.style.cssText = [
-			'position:fixed', 'left:16px', 'bottom:16px', 'z-index:9999',
-			'background:rgba(18,20,23,0.92)', 'color:#d8dade', 'padding:12px 14px',
-			'border-radius:6px', 'font:12px/1.55 system-ui,sans-serif',
-			'min-width:260px', 'max-width:360px', 'pointer-events:none',
-			'box-shadow:0 6px 20px rgba(0,0,0,0.45)'
-		].join(';');
+		const slot = document.getElementById('standalone-progress-slot');
 
-		const title = document.createElement('div');
-		title.style.cssText = 'font-weight:600;margin-bottom:6px;color:#fff;' +
-			'display:flex;justify-content:space-between;gap:18px';
+		if (slot === null) {
+			return;
+		}
 
-		const name = document.createElement('span');
-		name.textContent = 'Loading ' + level.split('/').pop();
+		this.name = level.split('/').pop() || level;
 
-		this.overall = document.createElement('span');
-		this.overall.style.cssText = 'color:#6ea8fe';
+		const panel = document.createElement('span');
+		panel.className = 'standalone-progress';
 
-		title.appendChild(name);
-		title.appendChild(this.overall);
+		this.summary = document.createElement('span');
+		this.summary.className = 'summary';
+		this.summary.textContent = 'Loading ' + this.name;
 
-		this.body = document.createElement('div');
-		this.hint = document.createElement('div');
-		this.hint.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid #333;color:#9aa0a6';
+		const track = document.createElement('span');
+		track.className = 'track';
+		this.fill = document.createElement('span');
+		this.fill.className = 'fill';
+		this.fill.style.width = '0%';
+		track.appendChild(this.fill);
 
-		panel.appendChild(title);
-		panel.appendChild(this.body);
-		panel.appendChild(this.hint);
-		document.body.appendChild(panel);
+		const details = document.createElement('span');
+		details.className = 'details';
+		details.style.display = 'none';
+
+		this.body = document.createElement('span');
+		this.hint = document.createElement('span');
+		this.hint.className = 'hint';
+
+		details.appendChild(this.body);
+		details.appendChild(this.hint);
+		details.onclick = (event) => event.stopPropagation();
+
+		panel.appendChild(this.summary);
+		panel.appendChild(track);
+		panel.appendChild(details);
+		panel.onclick = () => {
+			details.style.display = details.style.display === 'none' ? 'block' : 'none';
+		};
+
+		slot.appendChild(panel);
 		this.panel = panel;
 
 		this.hintIndex = 0;
@@ -102,9 +118,9 @@ export class StandaloneProgress {
 			return '';
 		}
 
-		return '<div style="height:3px;background:#2c2f34;border-radius:2px;margin:1px 0 5px">' +
-			'<div style="height:3px;border-radius:2px;background:#6ea8fe;width:' +
-			Math.round(fraction * 100) + '%"></div></div>';
+		return (
+			'<span class="track"><span class="fill" style="width:' + Math.round(fraction * 100) + '%"></span></span>'
+		);
 	}
 
 	private showHint(): void {
@@ -161,15 +177,15 @@ export class StandaloneProgress {
 		];
 
 		this.body.innerHTML = rows.map(([k, v, fraction]) =>
-			'<div style="display:flex;justify-content:space-between;gap:18px">' +
-			'<span>' + k + '</span><span style="color:#fff">' + v + '</span></div>' +
+			'<span class="row"><span>' + k + '</span><span class="value">' + v + '</span></span>' +
 			StandaloneProgress.bar(fraction)
 		).join('');
 
-		if (this.overall !== null) {
-			this.overall.textContent = textures.total > 0
-				? Math.round(100 * Math.min(1, textures.loaded / textures.total)) + '%'
-				: '';
+		const percent = textures.total > 0 ? Math.round(100 * Math.min(1, textures.loaded / textures.total)) : -1;
+
+		if (this.summary !== null && this.fill !== null) {
+			this.summary.textContent = 'Loading ' + this.name + (percent >= 0 ? ' ' + percent + '%' : '');
+			this.fill.style.width = (percent >= 0 ? percent : 0) + '%';
 		}
 
 		// Nothing has moved for a while and something did arrive -> the level is in.

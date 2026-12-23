@@ -28,6 +28,8 @@ const DEFAULT_BLUEPRINT_TYPE = 'ObjectBlueprint';
 
 interface Node {
 	guid: string;
+	/** Type of the reference object, which is what `guid` names. */
+	typeName: string;
 	name: string;
 	blueprintType: string;
 	blueprintRef: EbxRef | null;
@@ -172,6 +174,7 @@ export class LevelLoader {
 		const blueprintRef = refOf(instance, 'Blueprint');
 		const node: Node = {
 			guid: instance.$guid,
+			typeName: instance.$type,
 			name: this.nameFor(blueprintRef, instance),
 			blueprintType: DEFAULT_BLUEPRINT_TYPE,
 			blueprintRef,
@@ -271,7 +274,13 @@ export class LevelLoader {
 					partitionGuid: parentPartitionGuid
 				},
 				blueprintCtrRef: ctrRef,
-				originalRef: ctrRef,
+				// The reference object in its parent's partition, as the ext sends it in-game.
+				originalRef: {
+					typeName: node.typeName,
+					name: node.name,
+					partitionGuid: parentPartitionGuid,
+					instanceGuid: node.guid
+				},
 				transform: node.transform,
 				variation: node.variation,
 				// No entities exist without a game: the editor renders these from the transform

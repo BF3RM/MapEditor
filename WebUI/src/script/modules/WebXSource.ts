@@ -123,13 +123,23 @@ export class WebXSource {
 		return guid === undefined ? null : this.partition(guid);
 	}
 
-	/** Fetch a partition, or return the one already held. Concurrent calls share one request. */
-	public async partition(partitionGuid: string): Promise<EbxPartition | null> {
+	/**
+	 * Fetch a partition, or return the one already held. Concurrent calls share one request.
+	 *
+	 * `instanceHint` names an instance the caller is after. When the guid is not a partition WebX
+	 * knows, the held partition that contains that instance is returned instead. The inspector asks
+	 * this way for imported references, which carry no partition guid, as the game server does.
+	 */
+	public async partition(partitionGuid: string, instanceHint?: string): Promise<EbxPartition | null> {
 		const key = partitionGuid.toLowerCase();
 		const held = this.partitions.get(key);
 
 		if (held !== undefined) {
 			return held;
+		}
+
+		if (!this.dictionary.has(key) && instanceHint !== undefined) {
+			return this.heldPartitionWith(instanceHint);
 		}
 
 		const pending = this.inFlight.get(key);
@@ -143,6 +153,17 @@ export class WebXSource {
 		this.inFlight.set(key, request);
 
 		return request;
+	}
+
+	/** Search only what is already held, so a lookup by instance never starts a fetch. */
+	private heldPartitionWith(instanceGuid: string): EbxPartition | null {
+		for (const partition of this.partitions.values()) {
+			if (this.instanceIn(partition, instanceGuid) !== null) {
+				return partition;
+			}
+		}
+
+		return null;
 	}
 
 	/** Resolve a `{ $instanceGuid, $partitionGuid }` reference to the instance it names. */

@@ -14,6 +14,7 @@ import { Blueprint } from '@/script/types/Blueprint';
 import InstanceManager from '@/script/modules/InstanceManager';
 import BoxSelectionWrapper from '@/script/modules/three/BoxSelectionWrapper';
 import { Intersection } from 'three';
+import { desktopWindows } from '@/script/modules/DesktopWindows';
 
 /**
  * Gameface (Coherent) has NO working WebGL context, so `new THREE.WebGLRenderer()`
@@ -142,7 +143,7 @@ export class THREEManager {
 	public scene = new THREE.Scene();
 	private renderer = createRenderer();
 
-	public camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+	public camera = new THREE.PerspectiveCamera(55, desktopWindows.width / desktopWindows.height, 0.1, 1000);
 
 	// These were field initializers; moved into the constructor so we can log
 	// between each and pinpoint which one triggers the Gameface native crash.
@@ -260,7 +261,7 @@ export class THREEManager {
 		scope.scene.matrixWorldAutoUpdate = false;
 		scope.scene.matrixAutoUpdate = false;
 		scope.renderer.setPixelRatio(window.devicePixelRatio);
-		scope.renderer.setSize(window.innerWidth, window.innerHeight);
+		scope.renderer.setSize(desktopWindows.width, desktopWindows.height);
 		const page = document.getElementById('ViewportContainer');
 		if (page !== null) {
 			scope.renderer.domElement.setAttribute('id', 'viewport');
@@ -361,14 +362,16 @@ export class THREEManager {
 				const id = t.id;
 				const cls = t.className && typeof t.className === 'string' ? t.className : '';
 				// Any real UI surface -> never raycast-select an object behind it:
-				// toolbar/menus, dock dividers, modal windows + backdrops, and the dock
+				// toolbar/menus, open dropdowns, dock dividers, modal windows + backdrops, and the dock
 				// columns / their backgrounds (fx-right/fx-bottom/fx-hierarchy) incl. gaps.
 				if (
 					id === 'toolbar' ||
 					cls.indexOf('fx-divider') !== -1 ||
+					cls.indexOf('dock-') !== -1 ||
 					cls.indexOf('window-wrapper') !== -1 ||
 					cls.indexOf('overlay') !== -1 ||
 					cls.indexOf('window') !== -1 ||
+					cls.indexOf('select-dropdown') !== -1 ||
 					cls.indexOf('fx-right') !== -1 ||
 					cls.indexOf('fx-bottom') !== -1 ||
 					cls.indexOf('fx-hierarchy') !== -1
@@ -642,6 +645,13 @@ export class THREEManager {
 		for (const go of editor.selectionGroup.selectedGameObjects) {
 			go.updateMatrixWorld(true);
 			go.traverse((child: any) => {
+				if (this.debugMode && child.isMesh && child.geometry) {
+					const geometry = child.geometry;
+					if (!geometry.boundingBox) geometry.computeBoundingBox();
+					box.union(geometry.boundingBox.clone().applyMatrix4(child.matrixWorld));
+					has = true;
+					return;
+				}
 				if (child.type !== 'SpatialGameEntity' || !child.AABBScale) {
 					return;
 				}
@@ -704,7 +714,7 @@ export class THREEManager {
 		// Distance for the whole sphere to fit inside the narrower of the vertical/horizontal
 		// FOV, plus a framing margin, clamped.
 		const vFov = THREE.MathUtils.degToRad(this.camera.fov || 55);
-		const aspect = this.camera.aspect || window.innerWidth / window.innerHeight;
+		const aspect = this.camera.aspect || desktopWindows.width / desktopWindows.height;
 		const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
 		const usedFov = Math.min(vFov, hFov);
 		let distance = (radius / Math.tan(usedFov / 2)) * 1.3;
@@ -730,7 +740,11 @@ export class THREEManager {
 		// Lua applied in one batch -> teleport. We still move the headless three.js camera
 		// to the target now so gizmo/raycast math is immediately correct.
 		const transform = new LinearTransform().setFromMatrix(scope.camera.matrixWorld);
-		window.vext.SendEvent('FocusCamera', { transform, duration: 0.26 });
+		if (this.debugMode && WEBGL_AVAILABLE) {
+			scope.cameraControls.setLookAt(newPos.x, newPos.y, newPos.z, center.x, center.y, center.z, true);
+		} else {
+			window.vext.SendEvent('FocusCamera', { transform, duration: 0.26 });
+		}
 
 		if (target instanceof GameObject) {
 			const gameObject = target as GameObject;
@@ -1015,8 +1029,8 @@ export class THREEManager {
 
 	private getMousePos(event: MouseEvent): Vec2 {
 		const mousePos = new Vec2();
-		mousePos.x = (event.clientX / window.innerWidth) * 2 - 1;
-		mousePos.y = -(event.clientY / window.innerHeight) * 2 + 1;
+		mousePos.x = (event.clientX / desktopWindows.width) * 2 - 1;
+		mousePos.y = -(event.clientY / desktopWindows.height) * 2 + 1;
 		return mousePos;
 	}
 
@@ -1193,8 +1207,8 @@ export class THREEManager {
 
 	public getMouse3D(e: MouseEvent) {
 		const mousePos = new Vec2();
-		mousePos.x = (e.clientX / window.innerWidth) * 2 - 1;
-		mousePos.y = -(e.clientY / window.innerHeight) * 2 + 1;
+		mousePos.x = (e.clientX / desktopWindows.width) * 2 - 1;
+		mousePos.y = -(e.clientY / desktopWindows.height) * 2 + 1;
 
 		const raycaster = new THREE.Raycaster();
 		raycaster.setFromCamera(mousePos, this.camera);
@@ -1202,9 +1216,9 @@ export class THREEManager {
 	}
 
 	public onWindowResize() {
-		this.camera.aspect = window.innerWidth / window.innerHeight;
+		this.camera.aspect = desktopWindows.width / desktopWindows.height;
 		this.camera.updateProjectionMatrix();
-		this.renderer.setSize(window.innerWidth, window.innerHeight);
+		this.renderer.setSize(desktopWindows.width, desktopWindows.height);
 		this.setPendingRender();
 	}
 
@@ -1229,8 +1243,8 @@ export class THREEManager {
 	private worldToScreen(v: THREE.Vector3): { x: number; y: number } {
 		const p = v.clone().project(this.camera);
 		return {
-			x: (p.x * 0.5 + 0.5) * window.innerWidth,
-			y: (-p.y * 0.5 + 0.5) * window.innerHeight
+			x: (p.x * 0.5 + 0.5) * desktopWindows.width,
+			y: (-p.y * 0.5 + 0.5) * desktopWindows.height
 		};
 	}
 

@@ -1,54 +1,67 @@
 <template>
 	<EditorComponent id="viewport-component" title="Viewport">
-		<!-- Overlay visibility menu (GH #395). Markers are drawn natively every frame by
-		     NativeViewport; without an off switch a level full of them sits permanently between
-		     you and the geometry you are placing them against. -->
+		<!-- The tab already says what this is, so the header holds the viewport's tools. The
+		     dock-controls class keeps clicks on them from picking the object behind. -->
 		<template #header-actions>
-			<span class="overlay-menu">
-				<span class="overlay-button" :class="{ open: menuOpen, off: !settings.enabled }" @click="toggleMenu">
-					Overlays<span class="caret">▾</span>
-				</span>
-				<span v-if="menuOpen" class="overlay-popover">
-					<span class="row master" @click="toggle('enabled')">
-						<span class="box" :class="{ checked: settings.enabled }"><span class="tick" /></span>
-						<span class="label">Show overlays</span>
-					</span>
-					<span class="sep" />
+			<span class="viewport-tools dock-controls">
+				<!-- Standalone only. StandaloneUI and StandaloneProgress fill these. Vue renders
+				     nothing inside them, so it leaves what they add alone. -->
+				<span id="standalone-tools" class="standalone-tools" />
+				<span id="standalone-progress-slot" class="standalone-progress-slot" />
+				<span class="viewport-button" :class="{ open: showStats }" @click="showStats = !showStats">Stats</span>
+				<!-- Overlay visibility menu (GH #395). Markers are drawn natively every frame by
+				     NativeViewport; without an off switch a level full of them sits permanently
+				     between you and the geometry you are placing them against. -->
+				<span class="overlay-menu">
 					<span
-						v-for="cat in categories"
-						:key="cat.key"
-						class="row"
-						:class="{ muted: !settings.enabled }"
-						@click="toggle(cat.key)"
+						class="viewport-button"
+						:class="{ open: menuOpen, off: !settings.enabled }"
+						@click="toggleMenu"
 					>
-						<span class="box" :class="{ checked: settings[cat.key] }"><span class="tick" /></span>
-						<span class="label">{{ cat.label }}</span>
+						Overlays<span class="caret"></span>
 					</span>
-					<span class="sep" />
-					<span class="row slider-row" :class="{ muted: !settings.enabled }">
-						<span class="label">Draw distance</span>
-						<span class="value">{{
-							settings.maxDistance === 0 ? 'unlimited' : settings.maxDistance + 'm'
-						}}</span>
+					<span v-if="menuOpen" class="overlay-popover">
+						<span class="row master" @click="toggle('enabled')">
+							<span class="box" :class="{ checked: settings.enabled }"><span class="tick" /></span>
+							<span class="label">Show overlays</span>
+						</span>
+						<span class="sep" />
+						<span
+							v-for="cat in categories"
+							:key="cat.key"
+							class="row"
+							:class="{ muted: !settings.enabled }"
+							@click="toggle(cat.key)"
+						>
+							<span class="box" :class="{ checked: settings[cat.key] }"><span class="tick" /></span>
+							<span class="label">{{ cat.label }}</span>
+						</span>
+						<span class="sep" />
+						<span class="row slider-row" :class="{ muted: !settings.enabled }">
+							<span class="label">Draw distance</span>
+							<span class="value">{{
+								settings.maxDistance === 0 ? 'unlimited' : settings.maxDistance + 'm'
+							}}</span>
+						</span>
+						<input
+							class="overlay-slider"
+							type="range"
+							min="0"
+							max="500"
+							step="10"
+							:value="settings.maxDistance"
+							@input="setDistance($event)"
+						/>
 					</span>
-					<input
-						class="overlay-slider"
-						type="range"
-						min="0"
-						max="500"
-						step="10"
-						:value="settings.maxDistance"
-						@input="setDistance($event)"
-					/>
 				</span>
 			</span>
 		</template>
-		<div id="stats" ref="stats" />
+		<div v-show="showStats" id="stats" ref="stats" />
 	</EditorComponent>
 </template>
 
 <script lang="ts">
-import { Component } from 'vue-property-decorator';
+import { Component, Prop, Watch } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
 
@@ -75,7 +88,9 @@ const DEFAULTS: OverlaySettings = {
 
 @Component({ components: { EditorComponent } })
 export default class ViewportComponent extends EditorComponent {
+	@Prop({ default: true }) readonly visible!: boolean;
 	private menuOpen = false;
+	private showStats = false;
 	private settings: OverlaySettings = { ...DEFAULTS };
 	// Categories the ext can currently draw. #392 adds lights / spawn points / vehicle spawns /
 	// triggers here; each new entry needs a matching flag in NativeViewport.m_Overlays.
@@ -113,8 +128,9 @@ export default class ViewportComponent extends EditorComponent {
 		}
 	}
 
+	@Watch('visible')
 	private push() {
-		window.vext.SendEvent('SetOverlaySettings', this.settings);
+		window.vext.SendEvent('SetOverlaySettings', { ...this.settings, visible: this.visible });
 	}
 
 	private toggleMenu() {
@@ -149,30 +165,160 @@ export default class ViewportComponent extends EditorComponent {
 <style lang="scss">
 /* Gameface: no CSS Grid, no :not()/:last-child, no dashed borders, and native checkboxes do not
    toggle — so the checkbox is a clickable span, matching BoolControl. */
+/* The tab names the view, so the header gives its whole width to the tools. */
+#viewport-component > .panel-header > .panel-title {
+	display: none;
+}
+#viewport-component > .panel-header > .panel-actions {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.viewport-tools {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	min-width: 0;
+	font-family: Roboto, sans-serif;
+	font-size: 13px;
+	color: #abb3bd;
+}
+.standalone-tools,
+.standalone-progress-slot {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+.standalone-tools {
+	flex: 1 1 auto;
+}
+.standalone-progress-slot {
+	flex: 0 1 auto;
+}
+#standalone-bar {
+	display: flex;
+	align-items: center;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+#standalone-bar select {
+	flex: 0 1 auto;
+	min-width: 40px;
+	max-width: 160px;
+	height: 22px;
+	margin-right: 4px;
+	padding: 0 4px;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	background: #1e2125;
+	color: #abb3bd;
+	font: 13px Roboto, sans-serif;
+}
+.standalone-status {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0 6px;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.viewport-button {
+	display: flex;
+	align-items: center;
+	flex: 0 0 auto;
+	margin-left: 4px;
+	padding: 2px 8px;
+	border: 0;
+	border-radius: 3px;
+	background: #1e2125;
+	color: #abb3bd;
+	font: 13px Roboto, sans-serif;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.viewport-button.open {
+	background: #65b5ed;
+	color: #1b1e22;
+}
+.viewport-button.primary {
+	color: #65b5ed;
+}
+/* Reads as "overlays are currently suppressed" without opening the menu. */
+.viewport-button.off {
+	color: #d08b45;
+}
+/* CSS triangle: glyph arrows are not in the packaged font. */
+.viewport-button .caret {
+	flex: 0 0 auto;
+	width: 0;
+	height: 0;
+	margin-left: 5px;
+	border-top: 5px solid #abb3bd;
+	border-left: 4px solid transparent;
+	border-right: 4px solid transparent;
+}
+.standalone-progress {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	max-width: 220px;
+	margin-left: 4px;
+	padding: 1px 6px;
+	border-radius: 3px;
+	background: #1e2125;
+	cursor: pointer;
+}
+.standalone-progress .summary {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.standalone-progress .track {
+	display: block;
+	height: 2px;
+	margin-top: 1px;
+	background: #15181b;
+}
+.standalone-progress .fill {
+	display: block;
+	height: 2px;
+	background: #65b5ed;
+}
+.standalone-progress .details {
+	position: absolute;
+	top: 24px;
+	right: 0;
+	width: 220px;
+	padding: 6px 10px;
+	background: #292d32;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	z-index: 50;
+	cursor: default;
+}
+.standalone-progress .details .row {
+	display: flex;
+	justify-content: space-between;
+	padding: 1px 0;
+}
+.standalone-progress .details .value {
+	color: #fff;
+	margin-left: 12px;
+}
+.standalone-progress .details .track {
+	margin: 1px 0 4px;
+}
+.standalone-progress .details .hint {
+	display: block;
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid #15181b;
+	white-space: normal;
+}
 .overlay-menu {
 	position: relative;
 	display: inline-block;
-}
-.overlay-button {
-	display: inline-block;
-	padding: 2px 8px;
-	border-radius: 3px;
-	background: rgba(255, 255, 255, 0.06);
-	color: #8fa6c0;
-	cursor: pointer;
-	font-size: 11px;
-}
-.overlay-button.open {
-	background: #037fff;
-	color: #fff;
-}
-/* Reads as "overlays are currently suppressed" without opening the menu. */
-.overlay-button.off {
-	color: #d08b45;
-}
-.overlay-button .caret {
-	margin-left: 5px;
-	font-size: 9px;
+	flex: 0 0 auto;
 }
 .overlay-popover {
 	position: absolute;
@@ -180,8 +326,8 @@ export default class ViewportComponent extends EditorComponent {
 	right: 0;
 	width: 190px;
 	padding: 6px 0;
-	background: rgba(22, 25, 36, 0.98);
-	border: 1px solid rgba(5, 7, 11, 0.8);
+	background: #292d32;
+	border: 1px solid #15181b;
 	border-radius: 3px;
 	z-index: 50;
 	display: block;
@@ -191,11 +337,10 @@ export default class ViewportComponent extends EditorComponent {
 	align-items: center;
 	padding: 4px 10px;
 	cursor: pointer;
-	font-size: 11px;
-	color: #8da1b6;
+	color: #abb3bd;
 }
 .overlay-popover .row.master {
-	color: #b9cbe0;
+	color: #fff;
 	font-weight: 700;
 }
 /* Categories stay clickable while the master switch is off, so you can set up what you want
@@ -208,7 +353,7 @@ export default class ViewportComponent extends EditorComponent {
 }
 .overlay-popover .row .value {
 	flex: 0 0 auto;
-	color: #6f8298;
+	color: #fff;
 }
 .overlay-popover .slider-row {
 	cursor: default;
@@ -224,7 +369,7 @@ export default class ViewportComponent extends EditorComponent {
 	flex: 0 0 auto;
 }
 .overlay-popover .box.checked {
-	background: #037fff;
+	background: #65b5ed;
 }
 .overlay-popover .box .tick {
 	display: none;

@@ -25,7 +25,7 @@ module.exports = {
 	devServer: {
 		proxy: {
 			'/authoring': {
-				target: 'http://127.0.0.1:8092',
+				target: 'http://127.0.0.1:8093',
 				changeOrigin: true,
 				pathRewrite: { '^/authoring': '' }
 			},

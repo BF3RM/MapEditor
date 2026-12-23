@@ -5,6 +5,7 @@ import { TeleportMouseMessage } from '@/script/messages/TeleportMouseMessage';
 import { signals } from '@/script/modules/Signals';
 import { Hotkey, HOTKEY_TYPE } from './Hotkey';
 import { HOTKEYS } from './HotkeyConfig';
+import { desktopWindows } from '@/script/modules/DesktopWindows';
 
 export class InputControls {
 	public keys: boolean[] = [];
@@ -21,8 +22,8 @@ export class InputControls {
 
 	public static getMousePos(e: MouseEvent): Vec2 {
 		const mousePos = new Vec2();
-		mousePos.x = (e.clientX / window.innerWidth) * 2 - 1;
-		mousePos.y = -(e.clientY / window.innerHeight) * 2 + 1;
+		mousePos.x = (e.clientX / desktopWindows.width) * 2 - 1;
+		mousePos.y = -(e.clientY / desktopWindows.height) * 2 + 1;
 		return mousePos;
 	}
 

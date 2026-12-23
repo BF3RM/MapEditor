@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import { GIZMO_MODE, KEYCODE } from '../types/Enums';
 import { Hotkey, HOTKEY_TYPE } from './Hotkey';
 import { signals } from './Signals';
+import { stopPlay, weaponPlay } from './WeaponPlay';
 
 // World axes for the quick-rotate hotkeys below.
 const AXIS_X = new Vector3(1, 0, 0);
@@ -19,6 +20,16 @@ export const HOTKEYS: Hotkey[] = [
 		},
 		HOTKEY_TYPE.Down,
 		'Disable free camera and take control of your character again.'
+	),
+	new Hotkey(
+		KEYCODE.F1,
+		false,
+		true,
+		() => {
+			window.vext.SendEvent('DisableEditorMode');
+		},
+		HOTKEY_TYPE.Down,
+		'During Play: switch between the game and the panels.'
 	),
 	new Hotkey(KEYCODE.F2, false, false, () => {}, HOTKEY_TYPE.Lua, 'Teleport the player to the camera position.'),
 	new Hotkey(
@@ -129,13 +140,17 @@ export const HOTKEYS: Hotkey[] = [
 			window.location = (window as any).location;
 		},
 		HOTKEY_TYPE.Down,
-		'Reload the whole map editor interface.'
+		'Reload the VeniceEditor interface.'
 	),
 	new Hotkey(
 		KEYCODE.ESCAPE,
 		false,
 		false,
 		() => {
+			if (weaponPlay.state !== 'off') {
+				stopPlay();
+				return;
+			}
 			if (editor.terrainBrush.active) {
 				editor.terrainBrush.setActive(false);
 				return;
@@ -143,10 +158,10 @@ export const HOTKEYS: Hotkey[] = [
 			editor.DeselectAll();
 		},
 		HOTKEY_TYPE.Down,
-		'Clear selection (in terrain mode: leave terrain mode).'
+		'Clear selection (in terrain mode: leave terrain mode, during Play: stop).'
 	),
 	// Terrain mode (modules/TerrainBrush.ts). Global (Down) rather than canvas-only so they still
-	// work right after a click on the terrain toolbar; inputs are excluded by InputControls.
+	// work right after a click in the Terrain tab; inputs are excluded by InputControls.
 	new Hotkey(
 		KEYCODE.KEY_T,
 		false,
