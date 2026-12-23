@@ -289,8 +289,15 @@ export default class EditorToolbar extends Vue {
 
 	get menus(): IMenuEntry[] {
 		const order = ['File', 'Edit', 'Assets', 'Gameplay', 'Prefabs'];
-		const rank = (label = '') => (order.includes(label) ? order.indexOf(label) : order.length);
-		return [...this.menuBar.children].sort((a, b) => rank(a.label) - rank(b.label)).concat(this.windowMenu);
+		const fileOrder = ['New Map', 'Open', 'Save', 'Save as'];
+		const sorted = (entries: IMenuEntry[], labels: string[]) => {
+			const rank = (label = '') => (labels.includes(label) ? labels.indexOf(label) : labels.length);
+			return [...entries].sort((a, b) => rank(a.label) - rank(b.label));
+		};
+		const menus = this.menuBar.children.map((menu) =>
+			menu.label === 'File' ? { ...menu, children: sorted(menu.children!, fileOrder) } : menu
+		);
+		return sorted(menus, order).concat(this.windowMenu);
 	}
 
 	get savedTime(): string {

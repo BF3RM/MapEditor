@@ -199,7 +199,7 @@ end
 ---@return integer
 function MessageActions:GetProjects(p_Message)
 	-- The server subscribes 'ProjectManager:RequestProjectHeaders' (ProjectManager.lua); 'GetProjectHeaders' had no
-	-- subscriber, so opening Project Settings never refreshed the project list.
+	-- subscriber, so opening the project window never refreshed the project list.
 	NetEvents:SendLocal('ProjectManager:RequestProjectHeaders')
 	return CARResponseType.Success
 end

@@ -1049,7 +1049,7 @@ function ProjectManager:OnRequestProjectSaveAndLoad(p_Player, p_ProjectHeader)
 	if not s_Saved then
 		s_Reason = 'Nothing was saved or reloaded: ' .. tostring(s_Msg or 'the save failed')
 	elseif not self:OnRequestProjectLoad(p_Player, self.m_CurrentProjectHeader.id) then
-		s_Reason = 'The project was saved, but the level did not reload. Load it from Project Settings.'
+		s_Reason = 'The project was saved, but the level did not reload. Load it from File > Open.'
 	end
 
 	if s_Reason ~= nil and p_Player ~= nil then

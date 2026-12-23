@@ -196,7 +196,7 @@ export default defineComponent({
 	},
 	data() {
 		return {
-			title: 'Project Settings',
+			title: 'Projects',
 			projects: {} as Record<string, any[]>,
 			selectedProjectName: '',
 			selectedSaveIndex: 0,
@@ -208,7 +208,7 @@ export default defineComponent({
 			// 'save' / 'load' while this window waits for the server to confirm one it sent: the confirmation (a new
 			// current project header) closes the window. Any other header update must not: the server sends the
 			// current header with EVERY project list (ProjectManager:OnRequestProjectHeaders), so once a project
-			// had been saved or loaded, opening Project Settings closed it again at once.
+			// had been saved or loaded, opening this window closed it again at once.
 			pending: '' as '' | 'save' | 'load' | 'reload',
 			state: {
 				visible: false
@@ -218,7 +218,6 @@ export default defineComponent({
 				projectName: '',
 				timeStamp: 0
 			},
-			saveMenuRegistered: false,
 			// the name typed into New Save (its own field: typing must not rename the loaded project's header)
 			newSaveName: '',
 			// File > Save and Build Playable Mod: the server saves the named project, then builds it and answers
@@ -320,6 +319,10 @@ export default defineComponent({
 		signals.saveRequested.connect(this.Save.bind(this));
 		signals.setProjectHeaders.connect(this.onGetProjects.bind(this));
 
+		signals.menuRegistered.emit(['File', 'Save'], () => {
+			this.Save();
+		});
+
 		signals.menuRegistered.emit(['File', 'Save as'], () => {
 			this.showBuild = false;
 			this.NewSave();
@@ -327,7 +330,7 @@ export default defineComponent({
 			this.state.visible = true;
 		});
 
-		signals.menuRegistered.emit(['File', 'Project Settings'], () => {
+		signals.menuRegistered.emit(['File', 'Open'], () => {
 			window.vext.SendMessage(new GetProjectsMessage());
 			// open on the loaded project, not on whatever was clicked last time (it may since have been deleted)
 			const current = this.currentProjectHeader.projectName;
@@ -338,7 +341,7 @@ export default defineComponent({
 			this.hint = '';
 			this.showNewSave = false;
 			this.showBuild = false;
-			this.title = 'Project Settings';
+			this.title = 'Projects';
 			this.state.visible = true;
 		});
 
@@ -431,12 +434,6 @@ export default defineComponent({
 				this.selectedProjectName = projectHeader.projectName;
 				this.selectCurrentSave();
 			}
-			if (projectHeader.projectName !== 'Untitled Project' && !this.saveMenuRegistered) {
-				this.saveMenuRegistered = true;
-				signals.menuRegistered.emit(['File', 'Save'], () => {
-					this.Save();
-				});
-			}
 			if (this.pending !== '') {
 				Log(
 					LOGLEVEL.INFO,
@@ -494,8 +491,10 @@ export default defineComponent({
 			this.buildAfterName = false;
 			this.reloadAfterName = false;
 			this.showNewSave = true;
-			// Gameface ignores focus on an input whose window is still hidden in this tick, so wait for the next frame.
-			this.$nextTick(() => requestAnimationFrame(() => (this.$refs.projectName as HTMLInputElement)?.focus()));
+			// Gameface ignores focus on an input until a frame has shown its window.
+			requestAnimationFrame(() =>
+				requestAnimationFrame(() => (this.$refs.projectName as HTMLInputElement)?.focus())
+			);
 		},
 		/** Waits for first and until the server answered this client's edits, so the save includes them. '' when they are stored. */
 		async editsProblem(first?: Promise<void>): Promise<string> {
@@ -586,7 +585,9 @@ export default defineComponent({
 			const projectHeader = { ...this.currentProjectHeader };
 			projectHeader.projectName = newSave ? this.newSaveName.trim() : this.currentProjectHeader.projectName;
 			if (!newSave && (!projectHeader.projectName || projectHeader.projectName === 'Untitled Project')) {
+				this.showBuild = false;
 				this.NewSave();
+				this.title = 'New Project';
 				this.state.visible = true;
 				return;
 			}
