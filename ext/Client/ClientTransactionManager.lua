@@ -396,8 +396,6 @@ end
 ---@param p_UpdatePass UpdatePass
 ---@return boolean
 function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
-	local s_CommandActionResults = {} ---@cast s_CommandActionResults CommandActionResult[]
-
 	for _, l_Command in pairs(p_Commands) do
 		local s_CommandAction = CommandActions[l_Command.type]
 		---@cast s_CommandAction function
@@ -440,7 +438,7 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 				self:OnGameObjectReady(s_GameObject)
 			elseif s_CommandActionResult.type ~= CARType.SpawnedGameObject then
 				-- Spawned objects are sent when they are ready on OnGameObjectReady
-				table.insert(s_CommandActionResults, s_CommandActionResult)
+				table.insert(self.m_CommandActionResults, s_CommandActionResult)
 			end
 		elseif s_CARResponseType == CARResponseType.Queue then
 			m_Logger:Write("Queued command: " .. l_Command.type)
@@ -455,11 +453,17 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 
 	self:UpdateSyncingProgress()
 
-	if #s_CommandActionResults > 0 then
-		self:AddResponse(s_CommandActionResults)
+	if #self.m_CommandActionResults > 0 then
+		self:SendCommandActionResults()
 	end
 
 	return true
+end
+
+---Sends the results in the order in which the commands ran. A respawn deletes and spawns the same guid.
+function ClientTransactionManager:SendCommandActionResults()
+	self:AddResponse(self.m_CommandActionResults)
+	self.m_CommandActionResults = {}
 end
 
 ---Advances the syncing UI state, completing the sync once the server's load is done and every command
@@ -595,12 +599,10 @@ function ClientTransactionManager:OnGameObjectReady(p_GameObject)
 
 	if #self.m_CommandActionResults > 0 then
 		--m_Logger:Write("Sending stuff to JS")
-		self:AddResponse(self.m_CommandActionResults)
+		self:SendCommandActionResults()
 	else
 		m_Logger:Error("OnGameObjectReady: No results were yielded for some reason")
 	end
-
-	self.m_CommandActionResults = {}
 end
 
 ---@param p_GameObject GameObject
