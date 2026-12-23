@@ -49,7 +49,7 @@ def report(addr, name):
 
 def select_pallets(addr, exact):
     """The server only measures an object's spatial entities when something asks
-    (GameObjectManager:OnRequestBoxes). NativeViewport asks for whatever is
+    (ReplicatedEntities:OnRequestBoxes). NativeViewport asks for whatever is
     selected, so selecting the vanilla pallets is what makes their AABBs real."""
     js = """(function(){try{
       var e=window.editor, vals=e.gameObjects.values(), picked=[];
