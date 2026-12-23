@@ -1,0 +1,346 @@
+---@class BuildTest
+-- Test Build: plays the latest successful level build on its level inside the editor session, then reloads the saved
+-- project. The build's own template (ext/Shared/ProjectLevel.lua) runs with the build's data on the server and every
+-- client, and the build's superbundle is staged natively (AssetCompiler:StageTestBuild on the server,
+-- ResourceManager:StageTestBuild on clients). Both directions reload the level through the map list, so the level
+-- partitions load again: the test patches LevelData, and only a new load of it reverts that.
+BuildTest = class 'BuildTest'
+
+local ProjectLevel = require "__shared/ProjectLevel"
+
+BuildTest.RUNNING_ERROR = 'A Test Build is running. Choose File, Test Build, Return to Editing first.'
+
+---@type Logger
+local m_Logger = Logger("BuildTest", false)
+
+function BuildTest:__init()
+	m_Logger:Write("Initializing BuildTest")
+
+	-- The latest successful build: { id, data, projectId, timeStamp, map, mode, levelLoad, transactions, changes }. id
+	-- names the saved revision as text, the same on every client.
+	self.m_Build = nil
+	-- '' | 'preparing' (the compiler reads the build) | 'starting' (clients stage the build) | 'loading' | 'testing' |
+	-- 'returning'
+	self.m_State = ''
+	-- Counts successful project edits outside transactions, see Changed
+	self.m_Changes = 0
+	-- What clients stage: { id, data, name, toc, sb }. toc and sb are the bundle files.
+	self.m_Payload = nil
+	-- Player name -> true until the player reports that it staged the build
+	self.m_Waiting = {}
+	-- Counts level loads, so a build knows whether its transaction count still applies
+	self.m_LevelLoad = 0
+
+	-- The native stage outlives an extension reload. A running level may use it, so it goes with that level.
+	self.m_ClearOnDestroy = false
+	if AssetCompiler ~= nil then
+		if SharedUtils:GetLevelName() == nil then
+			AssetCompiler:ClearTestBuild()
+		else
+			self.m_ClearOnDestroy = true
+		end
+	end
+
+	NetEvents:Subscribe('BuildTest:Start', self, self.OnStart)
+	NetEvents:Subscribe('BuildTest:Return', self, self.OnReturn)
+	NetEvents:Subscribe('BuildTest:Staged', self, self.OnStaged)
+	NetEvents:Subscribe('BuildTest:Request', self, self.OnRequest)
+	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
+	Events:Subscribe('Player:Left', self, self.OnPlayerLeft)
+	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
+	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+end
+
+---True from Test Build until the saved project is back: no edit, save, build or project load may run.
+function BuildTest:IsActive()
+	return self.m_State ~= ''
+end
+
+---A successful project edit that no transaction records, such as a gameplay edit, a shader edit or a dependency
+---change. Restoring a saved project does not count, see ProjectLoaded.
+function BuildTest:Changed()
+	self.m_Changes = self.m_Changes + 1
+end
+
+---AssetServer: a level build of the saved project succeeded. p_Transactions and p_Changes are the transaction count and
+---m_Changes right after the save the build came from.
+function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes)
+	self.m_Build = {
+		id = tostring(math.tointeger(p_Header.timeStamp) or p_Header.timeStamp),
+		data = p_Data,
+		projectId = p_Header.id,
+		timeStamp = p_Header.timeStamp,
+		map = p_Header.mapName,
+		mode = p_Header.gameModeName,
+		levelLoad = self.m_LevelLoad,
+		transactions = p_Transactions,
+		changes = p_Changes
+	}
+end
+
+---ProjectManager: a saved project finished loading, so every edit outside transactions was replaced by the save. When
+---it is the revision that was built, the edits counted before the load no longer stand between it and a test.
+function BuildTest:ProjectLoaded(p_Header)
+	local s_Build = self.m_Build
+
+	if s_Build ~= nil and p_Header.id == s_Build.projectId and p_Header.timeStamp == s_Build.timeStamp then
+		s_Build.changes = self.m_Changes
+	end
+end
+
+local function Lower(p_Name)
+	return tostring(p_Name):gsub('.*/', ''):lower()
+end
+
+---Why the latest build cannot be tested now, or nil.
+function BuildTest:Refusal()
+	local s_Build = self.m_Build
+	local s_Header = ProjectManager.m_CurrentProjectHeader
+
+	if self.m_State ~= '' then
+		return 'A Test Build is already running.'
+	end
+	if self.m_ClearOnDestroy then
+		return 'The extension reloaded during this level. Reload the level before testing.'
+	end
+	if s_Build == nil then
+		return 'Build the project first.'
+	end
+	if s_Header == nil or s_Header.id ~= s_Build.projectId or s_Header.timeStamp ~= s_Build.timeStamp then
+		return 'The loaded project is not the saved revision that was built. Save and build again.'
+	end
+	if ProjectManager.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or ServerTransactionManager.m_LoadingInProgress then
+		return 'Wait for the project to finish loading.'
+	end
+	if Lower(ProjectManager.m_MapName) ~= Lower(s_Build.map) or Lower(ProjectManager.m_GameMode) ~= Lower(s_Build.mode) then
+		return 'The build is for ' .. tostring(s_Build.map) .. ' ' .. tostring(s_Build.mode) .. '. Load that level first.'
+	end
+
+	-- Return to Editing reloads the saved project, so an edit after the save would be lost.
+	local s_Baseline = s_Build.transactions
+	if s_Build.levelLoad ~= self.m_LevelLoad then
+		s_Baseline = ServerTransactionManager.m_LoadingProjectLastTransactionId or 0
+	end
+	if #ServerTransactionManager.m_Transactions + #ServerTransactionManager.m_Queue > s_Baseline or self.m_Changes ~= s_Build.changes then
+		return 'The level has edits after the build. Save and build again, so Return to Editing keeps them.'
+	end
+
+	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
+		if not ServerTransactionManager:IsPlayerReady(l_Player) then
+			return 'Wait for every player to finish loading.'
+		end
+	end
+
+	return nil
+end
+
+---@param p_Player Player|nil nil sends to everyone
+function BuildTest:SendStatus(p_Player, p_Status, p_Message)
+	local s_Result = {
+		status = p_Status,
+		message = p_Message or '',
+		canReturn = self.m_State == 'loading' or self.m_State == 'testing'
+	}
+	if p_Player == nil then
+		NetEvents:BroadcastLocal('BuildTest:Status', s_Result)
+	else
+		NetEvents:SendToLocal('BuildTest:Status', p_Player, s_Result)
+	end
+end
+
+function BuildTest:OnStart(p_Player)
+	local s_Refusal = self:Refusal()
+	if s_Refusal then
+		self:SendStatus(p_Player, 'error', s_Refusal)
+		return
+	end
+
+	local s_Reason = AssetCompiler:PrepareTestBuild()
+	if s_Reason ~= nil then
+		self:SendStatus(p_Player, 'error', 'Could not stage the build: ' .. s_Reason)
+		return
+	end
+
+	self.m_State = 'preparing'
+	m_Logger:Write(p_Player.name .. ' started a Test Build of revision ' .. self.m_Build.id)
+	self:SendStatus(nil, 'starting', 'Reading the build.')
+end
+
+---Stages the build once the compiler has read it, then sends it to every player.
+function BuildTest:SendWhenPrepared()
+	local s_Name, s_Toc, s_Sb = AssetCompiler:StageTestBuild()
+	if s_Name == nil and s_Toc == nil then
+		return
+	end
+	if s_Name == nil then
+		self.m_State = ''
+		self:SendStatus(nil, 'error', 'Could not stage the build: ' .. tostring(s_Toc))
+		return
+	end
+
+	self.m_State = 'starting'
+	self.m_Payload = { id = self.m_Build.id, data = self.m_Build.data, name = s_Name, toc = s_Toc, sb = s_Sb }
+	self.m_Waiting = {}
+
+	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
+		self.m_Waiting[l_Player.name] = true
+		self:SendPayload(l_Player, false)
+	end
+
+	self:SendStatus(nil, 'starting', 'Sending the build to every player.')
+end
+
+---p_Late: the test level already runs.
+function BuildTest:SendPayload(p_Player, p_Late)
+	local s_Payload = self.m_Payload
+	NetEvents:SendToLocal('BuildTest:Payload', p_Player, {
+		id = s_Payload.id, data = s_Payload.data, name = s_Payload.name, toc = s_Payload.toc, sb = s_Payload.sb,
+		late = p_Late
+	})
+end
+
+---A client staged the payload (p_Ok) or could not.
+function BuildTest:OnStaged(p_Player, p_Ok)
+	if self.m_State == 'starting' and self.m_Waiting[p_Player.name] then
+		self.m_Waiting[p_Player.name] = nil
+		if not p_Ok then
+			self:Abort(p_Player.name .. ' could not stage the build.')
+			return
+		end
+		self:EnterWhenStaged()
+	elseif not p_Ok then
+		m_Logger:Warning(p_Player.name .. ' could not stage the running Test Build')
+	end
+end
+
+-- Leaves 'starting' before the level changed: nothing loaded the build, so clearing it is safe.
+function BuildTest:Abort(p_Reason)
+	m_Logger:Warning('Test Build cancelled: ' .. p_Reason)
+	self.m_State = ''
+	self.m_Payload = nil
+	self.m_Waiting = {}
+	AssetCompiler:ClearTestBuild()
+	NetEvents:BroadcastLocal('BuildTest:Clear')
+	self:SendStatus(nil, 'error', p_Reason .. ' The level was not changed.')
+end
+
+function BuildTest:EnterWhenStaged()
+	if next(self.m_Waiting) ~= nil then
+		return
+	end
+
+	local s_Build = self.m_Build
+	local s_Header = ProjectManager.m_CurrentProjectHeader
+
+	-- The editor's dependency bundles and vehicle parts stay out of the test level. The build carries its own.
+	ProjectDependencies:Set({})
+	StagedBundles:Restore({})
+	TerrainEditManager:CarryEmptyForTestBuild()
+	VehiclePartManager:UseLayer({})
+	ProjectLevel.Start(json.decode(s_Build.data))
+	self.m_State = 'loading'
+
+	local s_Reloaded, s_Reason = ProjectManager:ReloadLevelThroughMapList(s_Header.mapName, s_Header.gameModeName)
+	if not s_Reloaded then
+		ProjectLevel.Stop()
+		ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(s_Build.projectId))
+		TerrainEditManager:CarryForProject(s_Build.projectId)
+		local s_Project = ProjectManager:ExportProject(s_Build.projectId) or {}
+		VehiclePartsProject:Restore(s_Project)
+		StagedBundles:Restore(s_Project)
+		self:Abort('Could not reload the level: ' .. tostring(s_Reason) .. '.')
+		return
+	end
+
+	self:SendStatus(nil, 'starting', 'Loading the level with the build.')
+end
+
+function BuildTest:OnReturn(p_Player)
+	if self.m_State ~= 'loading' and self.m_State ~= 'testing' then
+		self:SendStatus(p_Player, self.m_State, self.m_State == '' and 'No Test Build is running.' or nil)
+		return
+	end
+
+	-- Clients drop the build before the map change starts, so their next VM does not start it again.
+	m_Logger:Write(p_Player.name .. ' returned to editing')
+	self.m_State = 'returning'
+	ProjectLevel.Stop()
+	NetEvents:BroadcastLocal('BuildTest:Clear')
+
+	if not ProjectManager:OnRequestProjectLoad(p_Player, self.m_Build.projectId, true) then
+		-- The test level keeps running. Give everyone the build again, so Return to Editing can be tried again.
+		self.m_State = 'testing'
+		ProjectLevel.Start(json.decode(self.m_Build.data))
+		for _, l_Player in pairs(PlayerManager:GetPlayers()) do
+			self:SendPayload(l_Player, false)
+		end
+		self:SendStatus(nil, 'error', 'Could not reload the saved project. See the server log.')
+		return
+	end
+
+	self:SendStatus(nil, 'returning', 'Reloading the saved project.')
+end
+
+---A client VM started: a joining player, or a client whose VM reloaded with the level. p_Staged is the revision it
+---holds natively, or ''.
+function BuildTest:OnRequest(p_Player, p_Staged)
+	local s_Running = self.m_State == 'loading' or self.m_State == 'testing'
+	local s_Current = s_Running and self.m_Build.id or ''
+
+	if tostring(p_Staged or '') ~= s_Current then
+		if s_Running then
+			self:SendPayload(p_Player, true)
+		else
+			NetEvents:SendToLocal('BuildTest:Clear', p_Player)
+		end
+	end
+
+	if self.m_State ~= '' then
+		local s_Starting = self.m_State == 'preparing' or self.m_State == 'loading'
+		self:SendStatus(p_Player, s_Starting and 'starting' or self.m_State)
+	end
+end
+
+function BuildTest:OnEngineUpdate()
+	if self.m_State == 'preparing' then
+		self:SendWhenPrepared()
+	end
+end
+
+function BuildTest:OnPlayerLeft(p_Player)
+	if self.m_State == 'starting' and self.m_Waiting[p_Player.name] then
+		self.m_Waiting[p_Player.name] = nil
+		self:EnterWhenStaged()
+	end
+end
+
+function BuildTest:OnLevelLoaded()
+	self.m_LevelLoad = self.m_LevelLoad + 1
+
+	if self.m_State == 'loading' then
+		self.m_State = 'testing'
+		self:SendStatus(nil, 'testing', 'Switch to playing mode to spawn. Editing, saving and building wait until Return to Editing.')
+	elseif self.m_State == 'returning' then
+		self.m_State = ''
+		self.m_Payload = nil
+		self:SendStatus(nil, '', 'The saved project is loading.')
+	end
+end
+
+function BuildTest:OnLevelDestroy()
+	-- The compiler drops a build it read for this level.
+	if self.m_State == 'preparing' then
+		self.m_State = ''
+		self:SendStatus(nil, 'error', 'The level changed before the build was read. Start the Test Build again.')
+	end
+
+	-- The test level is gone, so nothing uses the staged bundle any more.
+	if self.m_State == 'returning' or self.m_ClearOnDestroy then
+		self.m_ClearOnDestroy = false
+		AssetCompiler:ClearTestBuild()
+	end
+end
+
+BuildTest = BuildTest()
+
+return BuildTest

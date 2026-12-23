@@ -1,0 +1,1346 @@
+-- Loads a mod that Rime built, a level project (from ext/Server/BuildLevel.lua) or a Blender asset,
+-- with the level and mode it was built for. Data without a map loads with every level, as a project of weapons does.
+-- The mod's ext/Shared/__init__.lua calls Start with the build's data.
+-- MapEditor requires the same file for Test Build and calls Start and Stop itself.
+-- The placed objects are ReferenceObjectData in WorldPartData from the project's own bundle. The changes to the
+-- level's own objects are applied to their ReferenceObjectData while the level loads.
+-- Bundles of other levels that placed objects come from load before the level bundle and add their registry, as
+-- MapEditor's ProjectDependencies does. The client applies material overrides and edited pixel shaders. The edits of
+-- stock containers (EbxEdits records: field writes, array adds and removes, duplicates) are written in place, on both
+-- realms, when their partition loads with the level or at Level:LoadResources when it is already loaded, before any
+-- entity exists. Level and subworld owners get theirs just before the level creates its buses. An object with its own
+-- records (instance edits) gets a copy of its blueprint path with them written in, at the same point.
+-- An asset build has no level objects. data.asset is the runtime record of its Rime build with the saved placement. Its
+-- blueprint is created on both realms at the saved placement, or three metres behind the first soldier on foot, which
+-- the server sends to the clients. The client event <superbundle>:Input with an input name and a number sets the
+-- asset's animation conditions.
+-- Stop removes the handlers. It does not revert a level that already loaded with the project: field writes stay until
+-- their partition loads again, array edits and the flags they raised go back at the next level load.
+local ProjectLevel = {}
+
+local EbxEdits = require '__shared/EbxEdits'
+
+-- MapEditor's client replaces this global with a class of its own after it loads this file.
+local UIManager = UIManager
+
+local data
+local map
+local mode
+local dependencies
+local levelName
+local inserted = false
+
+-- Dependency bundles this mod added to the level's bundle list, by lowercase name.
+local insertedBundles = {}
+
+-- The primary LevelData stays loaded across a restart of the same level and keeps the patch, so it is patched
+-- once per load of its partition.
+local levelGuids
+local patched = false
+
+-- A project whose placed objects point into the game mode's bundle (vehicles) loads with that bundle, and its world
+-- parts join the mode's SubWorldData (data.subWorld, the bundle's name), so the project unloads with what it points
+-- at. That subworld loads again at a restart of the same level, so it is patched at each of its loads.
+local subWorldGuids
+local subWorldInserted = false
+
+local variations = {}
+local pending = {}
+
+-- Event subscriptions and the bundle hook of the running project, for Stop.
+local subscriptions = {}
+local bundleHook
+local replacedShaders = false
+
+-- Static models whose copied mesh carries edited materials, by the instance guid of their StaticModelEntityData.
+local materials = {}
+
+-- The project's records (EbxEdits) of stock containers by lowercase partition guid of their target, in record order.
+local edits = {}
+
+-- The asset build's placement, whether the level is ready to create it and the bus that holds its entities.
+local assetPosition
+local assetReady = false
+local assetBus
+
+local function Find(p_Reference)
+	return ResourceManager:FindInstanceByGuid(Guid(p_Reference.PartitionGuid), Guid(p_Reference.InstanceGuid))
+end
+
+local function Writable(p_Instance)
+	p_Instance = EbxEdits.Typed(p_Instance)
+	p_Instance:MakeWritable()
+	return p_Instance
+end
+
+local function Transform(v)
+	return LinearTransform(Vec3(v[1], v[2], v[3]), Vec3(v[4], v[5], v[6]), Vec3(v[7], v[8], v[9]), Vec3(v[10], v[11], v[12]))
+end
+
+local function SetVariation(p_Reference, p_NameHash)
+	local variation = variations[p_NameHash]
+	variation = variation and ResourceManager:FindInstanceByGuid(variation.partition, variation.instance)
+	if variation then
+		p_Reference.objectVariation = ObjectVariation(variation)
+		return
+	end
+	pending[p_NameHash] = pending[p_NameHash] or {}
+	table.insert(pending[p_NameHash], p_Reference)
+end
+
+-- The unlock identifiers with an entry of this mod in the client's menu.
+local menuIdentifiers = {}
+
+-- The game's description of an unlock in the deployment screen, below p_Asset (UI/UIMetadata).
+local function FindItemDescription(p_Asset, p_Identifier)
+	for _, item in pairs(p_Asset.items) do
+		for _, identifier in pairs(UIItemDescription(item).itemIds) do
+			if identifier == p_Identifier then
+				return EbxEdits.Typed(item)
+			end
+		end
+	end
+	for _, child in pairs(p_Asset.children) do
+		local found = FindItemDescription(UIItemDescriptionAsset(child), p_Identifier)
+		if found then
+			return found
+		end
+	end
+end
+
+-- Puts a weapon's own magazine, rate and fire modes into the texts of its source. Those are written like
+-- '30 [5.45x39mm WP]' and '650', or are keys of a localized text. Their number leaves out the round in the chamber.
+local function SetPanel(p_Entry, p_Panel)
+	local ammo = UIManager:GetLocalizedText(p_Entry.ammo) or p_Entry.ammo
+	local shown = tonumber(ammo:match('^%d+'))
+	local isShown = shown and (p_Panel.magazine == shown or p_Panel.magazine == shown + 1)
+	local magazine = p_Panel.magazine > 0 and string.format('%.0f', isShown and shown or p_Panel.magazine) or ''
+	if p_Panel.ammunition then
+		p_Entry.ammo = magazine .. ' [' .. p_Panel.ammunition .. ']'
+	elseif p_Panel.otherProjectile then
+		p_Entry.ammo = magazine
+	elseif shown and not isShown then
+		p_Entry.ammo = magazine .. ammo:gsub('^%d+', '')
+	end
+	-- The game's word is a judgement of the whole weapon, so there is none for another projectile.
+	if p_Panel.otherProjectile then
+		p_Entry.range = ''
+	end
+
+	local isBolt = p_Entry.rateOfFire == 'ID_P_FRATE_BOLT' or p_Entry.rateOfFire == 'ID_P_FRATE_PUMP'
+	if p_Panel.automatic or p_Panel.burst then
+		p_Entry.rateOfFire = string.format('%.0f', p_Panel.rate)
+	elseif p_Panel.bolt then
+		-- Some of the game's weapons with a bolt have another text here, such as the M26.
+		if tonumber(p_Entry.rateOfFire) then p_Entry.rateOfFire = 'ID_P_FRATE_BOLT' end
+	elseif isBolt or tonumber(p_Entry.rateOfFire) then
+		p_Entry.rateOfFire = 'ID_P_FRATE_SEMI'
+	end
+
+	p_Entry.fireModeSingle = p_Panel.single or p_Panel.bolt
+	p_Entry.fireModeBurst = p_Panel.burst
+	p_Entry.fireModeAuto = p_Panel.automatic
+end
+
+---Gives new weapons their name and pictures in the deployment screen and the kill feed, in place of the earlier list.
+---Client only. The rest of an entry, such as the category, comes from the game's weapon it was made from.
+---@param p_Weapons table[] unlock, source and picture (references to unlocks, picture optional), name, description,
+---texture (the image in the bundle data.menuBundle, the same name with _small and _unlock is its icon and its large image)
+---and panel (the values for the information panel: magazine, otherProjectile, ammunition (name, optional), rate, single, burst, automatic, bolt)
+function ProjectLevel.SetWeaponMenu(p_Weapons)
+	for _, identifier in ipairs(menuIdentifiers) do
+		UIManager:RemoveItemDescription(identifier)
+	end
+	menuIdentifiers = {}
+	if #p_Weapons == 0 then return end
+
+	local metadata = UIItemDescriptionAsset(ResourceManager:SearchForDataContainer('UI/UIMetadata'))
+	local function DescriptionOf(p_Unlock)
+		local unlock = EbxEdits.Find(p_Unlock)
+		return unlock and FindItemDescription(metadata, UnlockAssetBase(unlock).identifier)
+	end
+
+	for _, weapon in ipairs(p_Weapons) do
+		local unlock = EbxEdits.Find(weapon.unlock)
+		local source = DescriptionOf(weapon.source)
+		if not unlock or not source then
+			print('Could not name ' .. weapon.name .. ' in the menu: ' .. (unlock and 'the game has no entry for its source' or
+				'it is not loaded'))
+		else
+			local entry = EbxEdits.Typed(source:Clone())
+			-- The menu translates a text unless it starts with a question mark.
+			entry.name = '?' .. weapon.name
+			if weapon.description then
+				entry.description = '?' .. weapon.description
+			end
+			if weapon.panel and entry:Is('UIWeaponDescription') then
+				SetPanel(entry, weapon.panel)
+			end
+			local picture = weapon.picture and DescriptionOf(weapon.picture)
+			if weapon.texture then
+				entry.texturePath = weapon.texture
+				entry.iconTexturePath = weapon.texture .. '_small'
+				entry.unlockTexturePath = weapon.texture .. '_unlock'
+			elseif picture then
+				entry.texturePath = picture.texturePath
+				entry.iconTexturePath = picture.iconTexturePath
+				entry.unlockTexturePath = picture.unlockTexturePath
+			end
+			local identifier = UnlockAssetBase(unlock).identifier
+			if UIManager:AddItemDescription(identifier, entry) then
+				table.insert(menuIdentifiers, identifier)
+			else
+				print('Could not name ' .. weapon.name .. ' in the menu: another item has its identifier')
+			end
+		end
+	end
+end
+
+-- The kits that a choice goes into. The Aftermath maps have kits of their own. Gun Master (_gm) and Scavenger
+-- (_xp4_scv) give out their weapons themselves and stay as they are.
+local KITS = { 'gameplay/kits/%s%s', 'gameplay/kits/%s%s_xp4' }
+
+-- What SetLoadouts changed, oldest first: { part, weapon, replaces, index }, references by guid.
+local loadoutChanges = {}
+
+local function ChoiceIndex(p_Choices, p_Reference)
+	for index = 1, p_Reference and #p_Choices or 0 do
+		local choice = p_Choices[index]
+		if choice and tostring(choice.instanceGuid):lower() == p_Reference.instance:lower() then
+			return index
+		end
+	end
+end
+
+local function ChangeSlot(p_Part, p_Choice, p_Weapon)
+	local choices = p_Part.selectableUnlocks
+	local index = ChoiceIndex(choices, p_Choice.replaces)
+	if ChoiceIndex(choices, p_Choice.weapon) or not index and not p_Weapon then return end
+	p_Part:MakeWritable()
+	choices = p_Part.selectableUnlocks
+	if index then
+		choices:erase(index)
+	end
+	if p_Weapon then
+		choices:insert(index or #choices + 1, p_Weapon)
+	end
+	table.insert(loadoutChanges, {
+		part = { partition = tostring(p_Part.partitionGuid), instance = tostring(p_Part.instanceGuid) },
+		weapon = p_Choice.weapon,
+		replaces = index and p_Choice.replaces,
+		index = index
+	})
+end
+
+local function RevertLoadouts()
+	for i = #loadoutChanges, 1, -1 do
+		local change = loadoutChanges[i]
+		local part = EbxEdits.Find(change.part)
+		if part then
+			part = CustomizationUnlockParts(part)
+			part:MakeWritable()
+			local choices = part.selectableUnlocks
+			local index = ChoiceIndex(choices, change.weapon)
+			if index then
+				choices:erase(index)
+			end
+			local replaced = change.replaces and EbxEdits.Find(change.replaces)
+			if replaced then
+				choices:insert(math.min(index or change.index, #choices + 1), EbxEdits.Typed(replaced))
+			end
+		end
+	end
+	loadoutChanges = {}
+end
+
+---Changes the choices of the loaded kits, in place of the earlier list. Everything else in a slot stays, so the
+---weapons of several mods can be in one slot. Each peer needs the same choices.
+---@param p_Choices table[] team ('us' or 'ru'), class ('assault'), slot (index in the weapon table of the kit, from 0),
+---weapon (its unlock, nil to take a weapon out), name (of the weapon, for the log) and replaces (the unlock it takes the
+---place of, nil to add one). A weapon whose place is not in the slot is added.
+function ProjectLevel.SetLoadouts(p_Choices)
+	RevertLoadouts()
+	for _, choice in ipairs(p_Choices) do
+		local weapon = choice.weapon and EbxEdits.Find(choice.weapon)
+		weapon = weapon and EbxEdits.Typed(weapon)
+		for _, name in ipairs(KITS) do
+			local kit = ResourceManager:SearchForDataContainer(name:format(choice.team, choice.class))
+			local slots = kit and SoldierCustomizationAsset(kit).weaponTable
+			local part = slots and CustomizationTable(slots).unlockParts[choice.slot + 1]
+			if part and choice.weapon and not weapon then
+				print('Could not put ' .. (choice.name or choice.weapon.instance) .. ' into the ' .. choice.class ..
+					' class: this level does not have it')
+			elseif part then
+				ChangeSlot(CustomizationUnlockParts(part), choice, weapon)
+			end
+		end
+	end
+end
+
+-- Impact effects and sounds that belong to one projectile. A hit shows what the level's material grid has in the row of the
+-- projectile's physics material and the column of the surface's, and many projectiles share a material. So such a
+-- projectile gets a physics material that nothing uses, with a copy of the row and the column of its own material, and
+-- the copy names the other effects and sounds. Its physics property, which gives damage and penetration, stays the same.
+local MATERIALS = 'Materials/MaterialContainer'
+
+-- The projectiles with a material of their own: { projectile = reference, stock = index of its shipped pair }.
+local impactProjectiles = {}
+-- The index of the shipped pair by that of the pair that took its place. A copy of a projectile starts with the pair
+-- the projectile has at that time.
+local shippedPairs = {}
+-- The number of rows the grid was loaded with, while it has more.
+local gridRows = nil
+
+local function ImpactGrid()
+	local level = ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())
+	local grid = level and LevelData(level).runtimeMaterialGrid
+	return grid and MaterialGridData(grid)
+end
+
+local function MaterialNames()
+	return MaterialContainerAsset(ResourceManager:SearchForDataContainer(MATERIALS)).materialNames
+end
+
+local function PairIndex(p_Pair)
+	return p_Pair.flagsAndIndex & 0xFFFFFF
+end
+
+-- The indices are signed bytes that the engine reads as unsigned.
+local function MaterialOf(p_Pair)
+	return p_Pair.physicsMaterialIndex & 0xFF
+end
+
+-- The index of each pair that FindPair found, by material and property.
+local foundPairs = {}
+
+local function FindPair(p_Grid, p_Material, p_Property)
+	local function Matches(p_Pair)
+		return p_Pair and MaterialOf(p_Pair) == p_Material and p_Pair.physicsPropertyIndex == p_Property
+	end
+
+	local key = p_Material .. '/' .. p_Property
+	local known = foundPairs[key] and p_Grid.materialPairs[foundPairs[key]]
+	if Matches(known) then
+		return known
+	end
+	for index, pair in ipairs(p_Grid.materialPairs) do
+		if Matches(pair) then
+			foundPairs[key] = index
+			return pair
+		end
+	end
+end
+
+-- The physics materials that nothing in the level uses, in the order they are given out. Their data is that of the
+-- default material. An index above 127 does not fit in a pair.
+local function UnusedMaterials(p_Grid)
+	local names = MaterialNames()
+	local placeholders, others = {}, {}
+	for index = 1, 127 do
+		if p_Grid.materialIndexMap[index + 1] == 0 then
+			table.insert(names[index + 1] == 'Default' and placeholders or others, index)
+		end
+	end
+	return table.move(others, 1, #others, #placeholders + 1, placeholders)
+end
+
+local function CopyCell(p_Cell)
+	local copy = MaterialRelationPropertyPair()
+	for _, property in ipairs(p_Cell.physicsMaterialProperties) do
+		copy.physicsMaterialProperties:add(property)
+	end
+	for _, property in ipairs(p_Cell.physicsPropertyProperties) do
+		copy.physicsPropertyProperties:add(property)
+	end
+	return copy
+end
+
+-- The relation of a type in a cell, with its position there.
+local function Relation(p_Cell, p_Type)
+	for index, property in ipairs(p_Cell.physicsMaterialProperties) do
+		if property:Is(p_Type) then
+			return EbxEdits.Typed(property), index
+		end
+	end
+end
+
+-- False when an edit wrote another pair after SetImpacts.
+local function HasOwnPair(p_Projectile)
+	local pair = p_Projectile.materialPair
+	return pair ~= nil and shippedPairs[PairIndex(MaterialContainerPair(pair))] ~= nil
+end
+
+local function RevertImpacts()
+	local grid = gridRows and ImpactGrid()
+	if grid then
+		for _, entry in ipairs(impactProjectiles) do
+			local projectile = EbxEdits.Find(entry.projectile)
+			projectile = projectile and ProjectileEntityData(projectile)
+			if projectile and HasOwnPair(projectile) then
+				projectile.materialPair = grid.materialPairs[entry.stock + 1]
+			end
+		end
+		for index = 1, #grid.materialIndexMap do
+			if grid.materialIndexMap[index] >= gridRows then
+				grid.materialIndexMap[index] = 0
+			end
+		end
+		while #grid.interactionGrid > gridRows do
+			grid.interactionGrid:erase(#grid.interactionGrid)
+			grid.materialProperties:erase(#grid.materialProperties)
+		end
+		for row = 1, gridRows do
+			local items = grid.interactionGrid[row].items
+			while #items > gridRows do
+				items:erase(#items)
+			end
+		end
+	end
+	impactProjectiles = {}
+	gridRows = nil
+end
+
+-- Adds the row and the column of a material that starts as p_Source, a zero-based row, and returns its row.
+local function AddImpactMaterial(p_Grid, p_Source)
+	local rows = p_Grid.interactionGrid
+	local count = #rows
+	for row = 1, count do
+		local items = rows[row].items
+		items:add(CopyCell(items[p_Source + 1]))
+	end
+	local added = MaterialInteractionGridRow()
+	for column = 1, count + 1 do
+		added.items:add(CopyCell(rows[p_Source + 1].items[column]))
+	end
+	rows:add(added)
+	p_Grid.materialProperties:add(CopyCell(p_Grid.materialProperties[p_Source + 1]))
+	return count
+end
+
+local function SetRelation(p_Cell, p_Relation, p_Index)
+	if p_Index then
+		p_Cell.physicsMaterialProperties[p_Index] = p_Relation
+	else
+		p_Cell.physicsMaterialProperties:add(p_Relation)
+	end
+end
+
+local function SetCellEffect(p_Cell, p_Effect)
+	local relation, index = Relation(p_Cell, 'MaterialRelationEffectData')
+	local own = relation and MaterialRelationEffectData(relation:Clone()) or MaterialRelationEffectData()
+	own.impactEffects:clear()
+	if p_Effect then
+		own.impactEffects:add(EffectBlueprint(p_Effect))
+	end
+	SetRelation(p_Cell, own, index)
+end
+
+local function SetCellSound(p_Cell, p_Sound)
+	local relation, index = Relation(p_Cell, 'MaterialRelationSoundData')
+	local own = relation and MaterialRelationSoundData(relation:Clone()) or MaterialRelationSoundData()
+	own.impactSound = SoundAsset(p_Sound)
+	SetRelation(p_Cell, own, index)
+end
+
+---Gives projectiles their own impact effects and sounds, in place of the earlier list. Both realms need the same list,
+---because the server sends the material of some hits to the clients.
+---@param p_List table[] projectile (a reference) and impacts, a list of { surface = physics material index, effect = a
+---reference, empty for no effect, sound = a reference }. A surface keeps the game's effect or sound without one.
+---@return boolean complete false when a projectile, an effect or a sound is not here yet
+function ProjectLevel.SetImpacts(p_List)
+	RevertImpacts()
+	local grid = #p_List > 0 and ImpactGrid()
+	if not grid then return #p_List == 0 end
+
+	grid:MakeWritable()
+	gridRows = #grid.interactionGrid
+
+	local unused = UnusedMaterials(grid)
+	local complete = true
+	for position, entry in ipairs(p_List) do
+		local material = unused[position]
+		local projectile = EbxEdits.Find(entry.projectile)
+		if not material then
+			print('Too many projectiles have impacts of their own')
+			break
+		elseif not projectile then
+			complete = false
+		else
+			projectile = ProjectileEntityData(projectile)
+			projectile:MakeWritable()
+			local current = PairIndex(MaterialContainerPair(projectile.materialPair or grid.defaultMaterial))
+			local stock = shippedPairs[current] or current
+			local stockPair = grid.materialPairs[stock + 1]
+			local row = AddImpactMaterial(grid, grid.materialIndexMap[MaterialOf(stockPair) + 1])
+			for _, impact in ipairs(entry.impacts) do
+				local column = grid.materialIndexMap[math.tointeger(impact.surface) + 1]
+				local cell = grid.interactionGrid[row + 1].items[column + 1]
+				if impact.effect then
+					local effect = EbxEdits.Find(impact.effect)
+					complete = complete and (effect ~= nil or EbxEdits.IsNullReference(impact.effect))
+					SetCellEffect(cell, effect)
+				end
+				if impact.sound then
+					local sound = EbxEdits.Find(impact.sound)
+					complete = complete and sound ~= nil
+					if sound then SetCellSound(cell, sound) end
+				end
+			end
+			grid.materialIndexMap[material + 1] = row
+			local pair = FindPair(grid, material, stockPair.physicsPropertyIndex)
+			projectile.materialPair = pair
+			shippedPairs[PairIndex(pair)] = stock
+			table.insert(impactProjectiles, { projectile = entry.projectile, stock = stock })
+		end
+	end
+	return complete
+end
+
+---False when a projectile lost its own impacts to an edit of its material. SetImpacts gives them back.
+function ProjectLevel.HasImpacts()
+	for _, entry in ipairs(impactProjectiles) do
+		local projectile = EbxEdits.Find(entry.projectile)
+		if projectile and not HasOwnPair(ProjectileEntityData(projectile)) then
+			return false
+		end
+	end
+	return true
+end
+
+---The number of projectiles that can have impacts of their own in this level.
+function ProjectLevel.ImpactRoom()
+	local grid = ImpactGrid()
+	return grid and #UnusedMaterials(grid) + #impactProjectiles or 0
+end
+
+---The effects a projectile shows now, for every surface with an effect or a sound relation: { index, name, effects }.
+function ProjectLevel.ImpactEffects(p_Projectile)
+	local grid = ImpactGrid()
+	local names = MaterialNames()
+	local pair = ProjectileEntityData(p_Projectile).materialPair or grid.defaultMaterial
+	local cells = grid.interactionGrid[grid.materialIndexMap[MaterialOf(MaterialContainerPair(pair)) + 1] + 1].items
+	local surfaces = {}
+	for index = 1, #grid.materialIndexMap do
+		local column = grid.materialIndexMap[index]
+		local isUsed = (column > 0 or index == 1) and column < (gridRows or #cells)
+		local relation = isUsed and Relation(cells[column + 1], 'MaterialRelationEffectData')
+		if relation or isUsed and Relation(cells[column + 1], 'MaterialRelationSoundData') then
+			local effects = {}
+			for _, effect in ipairs(relation and relation.impactEffects or {}) do
+				table.insert(effects, effect)
+			end
+			table.insert(surfaces, { index = index - 1, name = names[index], effects = effects })
+		end
+	end
+	return surfaces
+end
+
+-- The physics property of the belly of a soldier. The head takes more, the legs a little less.
+local BODY_PROPERTY = 66
+
+---What a direct hit of a projectile on a soldier's body does: { factor, threshold }, as calculateDamage of the
+---projectile entities reads it. nil when the level has no relation, so the damage counts as it is.
+function ProjectLevel.BodyHit(p_Projectile)
+	local grid = ImpactGrid()
+	if not grid then return end
+	local pair = MaterialContainerPair(ProjectileEntityData(p_Projectile).materialPair or grid.defaultMaterial)
+	local row = grid.materialIndexMap[(pair.physicsPropertyIndex & 0xFF) + 1]
+	local column = grid.materialIndexMap[BODY_PROPERTY + 1]
+	for _, relation in ipairs(grid.interactionGrid[row + 1].items[column + 1].physicsPropertyProperties) do
+		if relation:Is('MaterialRelationDamageData') then
+			local damage = MaterialRelationDamageData(relation)
+			return { factor = damage.damageProtectionMultiplier, threshold = damage.damageProtectionThreshold }
+		end
+	end
+end
+
+-- Release the level's containers before the engine clears their compartment.
+local function OnLevelDestroy()
+	ProjectLevel.SetImpacts({})
+	if SharedUtils:IsClientModule() then
+		ProjectLevel.SetWeaponMenu({})
+	end
+	levelName = nil
+	variations = {}
+	pending = {}
+	assetPosition = nil
+	assetReady = false
+	assetBus = nil
+end
+
+-- The array edits this file wrote into containers that stay loaded, oldest first: { partition, target, path, op, key,
+-- index, removed }. Kept across Stop and level restarts, so that the next load can revert them before it applies the
+-- records again. A removed element is kept as data (a reference or a connection's fields), never as a handle: a
+-- handle on a container whose compartment was cleared asserts when it is collected.
+local arrayEdits = {}
+
+-- Writes one record into its loaded target and remembers an add or remove for RevertArrayEdits.
+local function ApplyRecord(p_Container, p_Record)
+	local done, message = EbxEdits.Write(p_Container, p_Record)
+	if not done then
+		print('Could not apply the edit ' .. tostring(p_Record.label) .. ': ' .. tostring(message))
+		return
+	end
+	if p_Record.op == 'add' then
+		-- A connection has no guid of its own, also when its record has one. Another struct has only its place.
+		local field = p_Record.path[#p_Record.path]
+		local key = EbxEdits.IsA(done.element.typeInfo, 'DataContainer') and p_Record.element.guid or
+			EbxEdits.ConnectionElement(done.element, field) and EbxEdits.ConnectionKey(done.element, field) or nil
+		table.insert(arrayEdits, { partition = tostring(p_Container.partitionGuid):upper(), target = p_Record.target,
+			path = p_Record.path, op = 'add', key = key, index = done.index })
+	elseif p_Record.op == 'remove' then
+		local removed = EbxEdits.ConnectionElement(done.element, p_Record.path[#p_Record.path]) or
+			{ partition = tostring(done.element.partitionGuid), instance = tostring(done.element.instanceGuid) }
+		table.insert(arrayEdits, { partition = tostring(p_Container.partitionGuid):upper(), target = p_Record.target,
+			path = p_Record.path, op = 'remove', index = done.index, removed = removed })
+	end
+end
+
+-- Puts the arrays and flags of containers that stayed loaded back to shipped, newest edit first.
+local function RevertArrayEdits()
+	for i = #arrayEdits, 1, -1 do
+		local edit = arrayEdits[i]
+		local container = EbxEdits.Find(edit.target)
+		local done, message = container ~= nil, 'the container is gone'
+		if container and edit.op == 'add' and not edit.key then
+			local target
+			target, message = EbxEdits.Resolve(container, edit.path)
+			done = target ~= nil and edit.index <= #target.value
+			if done then
+				target.owner:MakeWritable()
+				target.value:erase(edit.index)
+			end
+		elseif container and edit.op == 'add' then
+			done, message = EbxEdits.Write(container, { op = 'remove', path = edit.path, key = edit.key })
+		elseif container and edit.removed.fields then
+			done, message = EbxEdits.Write(container, { op = 'add', path = edit.path, index = edit.index, element = edit.removed })
+		elseif container then
+			local target
+			target, message = EbxEdits.Resolve(container, edit.path)
+			local element = target and EbxEdits.Find(edit.removed)
+			done = element ~= nil
+			if element then
+				target.owner:MakeWritable()
+				target.value:insert(math.min(edit.index, #target.value + 1), EbxEdits.Typed(element))
+			elseif target then
+				message = 'the removed element ' .. edit.removed.instance .. ' is gone'
+			end
+		end
+		if not done then
+			print('Could not revert an edit of ' .. tostring(edit.target.instance) .. ': ' .. tostring(message))
+		end
+	end
+	arrayEdits = {}
+	EbxEdits.RestoreFlags()
+end
+
+-- Records whose value or element names an instance of a partition that is not loaded yet, such as a copy that the
+-- duplicate record of its source partition makes, by the lowercase guid of that partition.
+local waiting = {}
+
+-- The records of a partition wait together while one of its copies needs a partition that is not loaded yet: the
+-- waiting partitions as a set, and as a list by the partition they need. All by lowercase guid.
+local held = {}
+local heldBy = {}
+
+local function Hold(p_PartitionGuid, p_Records)
+	held[p_PartitionGuid] = nil
+	for _, record in ipairs(p_Records) do
+		local needed = EbxEdits.NeededPartition(record)
+		if needed then
+			needed = tostring(needed):lower()
+			held[p_PartitionGuid] = true
+			heldBy[needed] = heldBy[needed] or {}
+			table.insert(heldBy[needed], p_PartitionGuid)
+			return true
+		end
+	end
+	return false
+end
+
+local function MissingPartition(p_Value)
+	if type(p_Value) ~= 'table' then
+		return nil
+	end
+	if p_Value.partition and p_Value.instance then
+		if not EbxEdits.IsNullReference(p_Value) and (held[p_Value.partition:lower()] or
+				ResourceManager:FindDatabasePartition(Guid(p_Value.partition)) == nil) then
+			return p_Value.partition:lower()
+		end
+		return nil
+	end
+	for _, value in pairs(p_Value) do
+		local missing = MissingPartition(value)
+		if missing then
+			return missing
+		end
+	end
+end
+
+local function ApplyOrWait(p_Container, p_Record)
+	local missing = MissingPartition(p_Record.value) or MissingPartition(p_Record.element and p_Record.element.fields)
+	if missing then
+		waiting[missing] = waiting[missing] or {}
+		table.insert(waiting[missing], p_Record)
+	else
+		ApplyRecord(p_Container, p_Record)
+	end
+end
+
+local function ApplyDuplicates(p_Records)
+	for _, record in ipairs(p_Records) do
+		if record.op == 'duplicate' then
+			local copy, message = EbxEdits.Duplicate(record)
+			if not copy then
+				print('Could not apply the edit ' .. tostring(record.label) .. ': ' .. tostring(message))
+			end
+		end
+	end
+end
+
+-- The arrays of level and subworld owners wait for the level's buses (ApplyLevelRecords), because the level reads
+-- them once when it creates its buses.
+local function ApplyEdits(p_Partition, p_Records)
+	for _, record in ipairs(p_Records) do
+		if record.op ~= 'duplicate' then
+			local container = p_Partition:FindInstance(Guid(record.target.instance))
+			if not container then
+				print('Could not find ' .. record.target.instance .. ' for the edit ' .. tostring(record.label))
+			elseif not container:Is('SubWorldData') then
+				ApplyOrWait(container, record)
+			end
+		end
+	end
+end
+
+local function ApplyLevelRecords()
+	for _, records in pairs(edits) do
+		for _, record in ipairs(records) do
+			local container = record.op ~= 'duplicate' and EbxEdits.Find(record.target)
+			if container and container:Is('SubWorldData') then
+				ApplyRecord(container, record)
+			end
+		end
+	end
+end
+
+local function IsProjectLevel(p_Name, p_GameMode)
+	return (not map or p_Name:gsub('.*/', ''):lower() == map) and (not mode or p_GameMode:lower() == mode)
+end
+
+local function OnLoadResources(name, gameMode)
+	RevertArrayEdits()
+	waiting = {}
+	held = {}
+	heldBy = {}
+	inserted = false
+	subWorldInserted = false
+	levelName = nil
+	insertedBundles = {}
+	if IsProjectLevel(name, gameMode) then
+		levelName = name:lower()
+		for _, superBundle in ipairs(dependencies.superBundles) do
+			ResourceManager:MountSuperBundle(superBundle)
+		end
+		-- A project that only changes level objects or shaders has no bundle of its own.
+		if data.superbundle then
+			ResourceManager:MountSuperBundle(data.superbundle)
+		end
+		-- Partitions that stay loaded from an earlier level do not load again. Their copies come first, because the
+		-- records of any of them may name one.
+		local loaded = {}
+		for partitionGuid, records in pairs(edits) do
+			local partition = ResourceManager:FindDatabasePartition(Guid(partitionGuid))
+			if partition and not Hold(partitionGuid, records) then
+				ApplyDuplicates(records)
+				loaded[partition] = records
+			end
+		end
+		for partition, records in pairs(loaded) do
+			ApplyEdits(partition, records)
+		end
+	elseif SharedUtils:IsServerModule() then
+		print('Built for ' .. data.map .. (data.mode and ' ' .. data.mode or '') .. ', so it does nothing on this level')
+	end
+end
+
+-- Load the project's bundle with the level bundle that holds its references, in the same compartment. The dependency
+-- bundles go directly before the level bundle, or after it when it is their main bundle, unless the list already has
+-- them. The project's bundle comes last, after everything it references. The project's terrain bundle goes first,
+-- before the level bundle: its streaming tree has the stock name, and the first bundle that carries a name wins.
+local function OnLoadBundles(hook, bundles, compartment)
+	if not levelName then return end
+	-- The menu finds textures only in the compartment of the interface, which loads after the level.
+	if data.menuBundle and compartment == ResourceCompartment.ResourceCompartment_Frontend then
+		for _, bundle in ipairs(bundles) do
+			if bundle:lower() == 'ui/flow/bundle/ingamebundlemp' then
+				table.insert(bundles, data.menuBundle)
+				hook:Pass(bundles, compartment)
+				return
+			end
+		end
+	end
+	if data.subWorld then
+		for _, bundle in ipairs(bundles) do
+			if bundle:lower() == data.subWorld:lower() then
+				table.insert(bundles, data.bundle)
+				subWorldInserted = true
+				hook:Pass(bundles, compartment)
+				return
+			end
+		end
+	end
+	if inserted then return end
+	for i, bundle in ipairs(bundles) do
+		if bundle:lower() == levelName then
+			local listed = {}
+			for _, other in ipairs(bundles) do
+				listed[other:lower()] = true
+			end
+			local position = i
+			local function Insert(p_Bundle)
+				if not listed[p_Bundle:lower()] then
+					table.insert(bundles, position, p_Bundle)
+					position = position + 1
+					listed[p_Bundle:lower()] = true
+					insertedBundles[p_Bundle:lower()] = true
+				end
+			end
+			if data.terrainBundle then
+				Insert(data.terrainBundle)
+			end
+			for _, dependency in ipairs(dependencies.before) do
+				Insert(dependency)
+			end
+			position = position + 1
+			for _, dependency in ipairs(dependencies.after) do
+				Insert(dependency)
+			end
+			if data.bundle and not data.subWorld then
+				table.insert(bundles, position, data.bundle)
+			end
+			inserted = true
+			hook:Pass(bundles, compartment)
+			return
+		end
+	end
+end
+
+local function ApplyPartition(p_Partition, p_PartitionGuid)
+	local records = edits[p_PartitionGuid]
+	if records then
+		if Hold(p_PartitionGuid, records) then return end
+		ApplyDuplicates(records)
+		ApplyEdits(p_Partition, records)
+	end
+	local late = waiting[p_PartitionGuid]
+	waiting[p_PartitionGuid] = nil
+	for _, record in ipairs(late or {}) do
+		ApplyOrWait(EbxEdits.Find(record.target), record)
+	end
+end
+
+local function OnPartitionLoaded(partition)
+	if not levelName or partition.primaryInstance == nil then return end
+	local partitionGuid = tostring(partition.guid):lower()
+	ApplyPartition(partition, partitionGuid)
+	local ready = heldBy[partitionGuid]
+	heldBy[partitionGuid] = nil
+	for _, guid in ipairs(ready or {}) do
+		ApplyPartition(ResourceManager:FindDatabasePartition(Guid(guid)), guid)
+	end
+	local primary = partition.primaryInstance
+	if primary.typeInfo.name == 'LevelData' and LevelData(primary).name:lower() == levelName then
+		levelGuids = { partition = primary.partitionGuid, instance = primary.instanceGuid }
+		patched = false
+	elseif data.subWorld and primary:Is('SubWorldData') and SubWorldData(primary).name:lower() == data.subWorld:lower() then
+		subWorldGuids = { partition = primary.partitionGuid, instance = primary.instanceGuid }
+		patched = false
+	elseif primary:Is('ObjectVariation') then
+		local variation = ObjectVariation(primary)
+		variations[variation.nameHash] = { partition = primary.partitionGuid, instance = primary.instanceGuid }
+		for _, reference in ipairs(pending[variation.nameHash] or {}) do
+			reference.objectVariation = variation
+		end
+		pending[variation.nameHash] = nil
+	end
+end
+
+-- The registry of the level or the subworld whose partition is in p_Compartment, so that a copy and its source
+-- unload together. A blueprint from another level's bundle has none, and its copy joins the level's registry.
+local function RegistryOf(p_Level, p_Compartment)
+	local worlds = { p_Level }
+	for _, object in pairs(p_Level.objects) do
+		if object and object:Is('SubWorldReferenceObjectData') then
+			local blueprint = SubWorldReferenceObjectData(object).blueprint
+			if blueprint and not blueprint.isLazyLoaded then
+				table.insert(worlds, SubWorldData(blueprint))
+			end
+		end
+	end
+	for _, world in ipairs(worlds) do
+		if ResourceManager:FindDatabasePartition(world.partitionGuid).compartment == p_Compartment then
+			return Writable(world.registryContainer)
+		end
+	end
+	return Writable(p_Level.registryContainer)
+end
+
+-- Points p_Reference at a copy of its blueprint with the object's own records (EbxEdits.ClonePath) written in. The
+-- copies go into the blueprint's partition and registry. A networked blueprint's copied entity data joins the entity
+-- registry, in source guid order, so both realms give them the same network ids.
+local function CloneBlueprint(p_Reference, p_Object, p_Level)
+	local blueprint = p_Reference.blueprint
+	if not blueprint then
+		print('Could not apply the edits of ' .. p_Object.guid .. ': its reference has no blueprint')
+		return
+	end
+	blueprint = Blueprint(blueprint)
+	if tostring(blueprint.instanceGuid):upper() == p_Object.guid:upper() then
+		return
+	end
+	local clone, copies, failed = EbxEdits.ClonePath(blueprint, p_Object.edits, Guid(p_Object.guid))
+	for index, message in pairs(failed) do
+		print('Could not apply the edit ' .. tostring(p_Object.edits[index].label) .. ': ' .. tostring(message))
+	end
+	-- The variation of a ReferenceObjectData inside the copy (an object nested in a blueprint placed more than once).
+	for _, nested in ipairs(p_Object.variations or {}) do
+		local target, message = EbxEdits.Resolve(clone, nested.path, copies)
+		if target then
+			SetVariation(ReferenceObjectData(target.value), nested.variation)
+		else
+			print('Could not set the variation of ' .. p_Object.guid .. ': ' .. tostring(message))
+		end
+	end
+	local partition = ResourceManager:FindDatabasePartition(blueprint.partitionGuid)
+	local registry = RegistryOf(p_Level, partition.compartment)
+	local sources = {}
+	-- A path into a nested blueprint copies it too: a networked one needs its entity data registered as well.
+	local networked = blueprint.needNetworkId
+	for source, copy in pairs(copies) do
+		table.insert(sources, source)
+		networked = networked or (copy:Is('Blueprint') and Blueprint(copy).needNetworkId)
+	end
+	table.sort(sources)
+	for _, source in ipairs(sources) do
+		local copy = copies[source]
+		partition:AddInstance(copy)
+		if networked and copy:Is('GameObjectData') then
+			registry.entityRegistry:add(copy)
+		end
+	end
+	p_Reference.blueprint = clone
+	registry.blueprintRegistry:add(clone)
+	if p_Object.materials and clone:Is('ObjectBlueprint') then
+		materials[tostring(ObjectBlueprint(clone).object.instanceGuid)] = true
+	end
+end
+
+local function ChangeLevelObject(p_Change, p_Level)
+	local reference
+	if p_Change.partition then
+		reference = ResourceManager:FindInstanceByGuid(Guid(p_Change.partition), Guid(p_Change.instance))
+	else
+		reference = ResourceManager:SearchForInstanceByGuid(Guid(p_Change.instance))
+	end
+	if not reference then
+		print('Could not find the level object ' .. p_Change.instance)
+		return
+	end
+	reference = Writable(reference)
+	reference.excluded = p_Change.excluded
+	if p_Change.transform then
+		reference.blueprintTransform = Transform(p_Change.transform)
+	end
+	if p_Change.variation then
+		SetVariation(reference, p_Change.variation)
+	end
+	if p_Change.edits then
+		CloneBlueprint(reference, p_Change, p_Level)
+	end
+end
+
+-- Adds the project's world parts and blueprints to p_World (the LevelData, or the mode's SubWorldData) and its registry.
+local function Patch(p_World, p_Registry, p_Level)
+	for _, reference in ipairs(data.blueprints) do
+		local blueprint = Find(reference)
+		if blueprint then
+			p_Registry.blueprintRegistry:add(Blueprint(blueprint))
+		else
+			print('Could not find the project blueprint ' .. reference.InstanceGuid)
+		end
+	end
+
+	-- Indices above the world's own objects.
+	local base = 0
+	for _, object in pairs(p_World.objects) do
+		if object and object:Is('WorldPartReferenceObjectData') then
+			local blueprint = WorldPartReferenceObjectData(object).blueprint
+			if blueprint and blueprint:Is('WorldPartData') then
+				local objects = WorldPartData(blueprint).objects
+				local last = #objects > 0 and objects[#objects]
+				if last and last:Is('ReferenceObjectData') then
+					base = math.max(base, ReferenceObjectData(last).indexInBlueprint)
+				end
+			end
+		end
+	end
+
+	-- A project without placed objects has no world.
+	local world = data.world or { parts = {}, objects = {} }
+	for _, guid in ipairs(world.parts) do
+		local part = ResourceManager:FindInstanceByGuid(Guid(world.partition), Guid(guid))
+		if not part then
+			print('Could not find the project world part ' .. guid)
+		else
+			part = WorldPartData(part)
+			for i = 1, #part.objects do
+				local object = Writable(part.objects[i])
+				object.indexInBlueprint = base + i
+				p_Registry.referenceObjectRegistry:add(object)
+			end
+			p_Registry.blueprintRegistry:add(part)
+
+			base = base + #part.objects
+			local reference = WorldPartReferenceObjectData()
+			reference.blueprint = part
+			reference.isEventConnectionTarget = Realm.Realm_None
+			reference.isPropertyConnectionTarget = Realm.Realm_None
+			reference.excluded = false
+			reference.indexInBlueprint = #p_World.objects
+			p_World.objects:add(reference)
+			p_Registry.referenceObjectRegistry:add(reference)
+		end
+	end
+
+	for _, object in ipairs(data.objects) do
+		if object.variation ~= 0 or object.edits then
+			local instance = world.objects[object.id]
+			local reference = instance and Find({ PartitionGuid = world.partition, InstanceGuid = instance })
+			if not reference then
+				print('Could not find the project object ' .. object.id)
+			else
+				reference = Writable(reference)
+				if object.variation ~= 0 then
+					SetVariation(reference, object.variation)
+				end
+				if object.edits then
+					CloneBlueprint(reference, object, p_Level)
+				end
+			end
+		end
+	end
+
+end
+
+-- Both realms announce this just before registerEntityResources and the level's root bus (ServerLevel, ClientLevel),
+-- when the level and its subworlds are loaded.
+local function OnLoadingInfo(info)
+	if info ~= 'Registering entity resources' or not levelName or data.asset then return end
+	-- A restart of the same level loads no bundle of the level: its LevelData keeps the patch of the last load.
+	if not (data.subWorld and subWorldInserted or inserted) and not patched then
+		print('The level loaded without ' .. levelName .. ', so the project is not applied')
+		return
+	end
+	local level = levelGuids and ResourceManager:FindInstanceByGuid(levelGuids.partition, levelGuids.instance)
+	if not level then
+		print('Could not find the LevelData of ' .. levelName)
+		return
+	end
+	level = LevelData(level)
+	if not patched then
+		local world = level
+		if data.subWorld then
+			world = subWorldGuids and ResourceManager:FindInstanceByGuid(subWorldGuids.partition, subWorldGuids.instance)
+			if not world then
+				print('Could not find the SubWorldData ' .. data.subWorld)
+				return
+			end
+			world = SubWorldData(world)
+		end
+		world:MakeWritable()
+		local registry = RegistryContainer(world.registryContainer)
+		registry:MakeWritable()
+		Patch(world, registry, level)
+		patched = true
+	end
+	-- The mode's subworld loads again at that restart, with stock objects.
+	for _, change in ipairs(data.vanilla) do
+		ChangeLevelObject(change, level)
+	end
+end
+
+local function PrintNotApplied(p_Records, p_Missing)
+	for _, record in ipairs(p_Records) do
+		print('Could not apply the edit ' .. tostring(record.label) .. ': the partition ' .. p_Missing .. ' is not loaded')
+	end
+end
+
+local function OnRegisterEntityResources()
+	if not levelName then return end
+	for missing, partitions in pairs(heldBy) do
+		for _, guid in ipairs(partitions) do
+			PrintNotApplied(edits[guid], missing)
+		end
+	end
+	for missing, records in pairs(waiting) do
+		PrintNotApplied(records, missing)
+	end
+	for _, registry in ipairs(dependencies.registries) do
+		if insertedBundles[registry:lower()] then
+			local subWorld = ResourceManager:SearchForDataContainer(registry)
+			if subWorld then
+				ResourceManager:AddRegistry(SubWorldData(subWorld).registryContainer, ResourceCompartment.ResourceCompartment_Game)
+			else
+				print('Could not find the SubWorldData of the dependency ' .. registry)
+			end
+		end
+	end
+	for _, guid in ipairs(EbxEdits.Register(data.edits or {}, ResourceCompartment.ResourceCompartment_Game)) do
+		print('Could not register the copy ' .. guid .. ': it does not exist')
+	end
+	if SharedUtils:IsClientModule() then
+		ProjectLevel.SetWeaponMenu(data.weaponMenu or {})
+	end
+	ProjectLevel.SetLoadouts(data.loadouts or {})
+	if not ProjectLevel.SetImpacts(data.impacts or {}) then
+		print('Could not give every projectile its own impacts')
+	end
+end
+
+local function OnClientLevelLoaded()
+	if not levelName then return end
+
+	for _, shader in ipairs(data.shaders or {}) do
+		if ClientUtils:SetSurfaceDatabase(shader.surfaceKey, shader.data) then
+			replacedShaders = true
+		else
+			print('Could not load the edited surface ' .. shader.surfaceKey)
+		end
+	end
+
+	if next(materials) == nil then return end
+	local iterator = EntityManager:GetIterator('ClientStaticModelEntity')
+	local entity = iterator:Next()
+	while entity do
+		if entity.data and materials[tostring(entity.data.instanceGuid)] and not ClientUtils:ApplyMaterialOverrides(entity) then
+			print('Could not apply the material overrides of ' .. tostring(entity.data.instanceGuid))
+		end
+		entity = iterator:Next()
+	end
+end
+
+local function OnAssetLevelLoaded()
+	if not levelName then return end
+	-- A restart of the same level loads no bundle, and the asset's bundle stays loaded with the level's.
+	local blueprint = data.asset.blueprint
+	assetReady = ResourceManager:FindInstanceByGuid(Guid(blueprint.partition), Guid(blueprint.instance)) ~= nil
+	local placement = data.asset.placement
+	assetPosition = placement and Vec3(placement[1], placement[2], placement[3])
+	if assetReady and SharedUtils:IsClientModule() and not assetPosition then
+		NetEvents:SendLocal(data.superbundle .. ':Position')
+	end
+end
+
+local function OnAssetUpdate()
+	if not assetReady then return end
+	local server = SharedUtils:IsServerModule()
+	if server and not assetPosition then
+		for _, player in pairs(PlayerManager:GetPlayers()) do
+			if player.soldier and not player.attachedControllable then
+				local origin = player.soldier.worldTransform
+				assetPosition = origin.trans - origin.forward * 3.0
+				NetEvents:BroadcastLocal(data.superbundle .. ':Position', assetPosition)
+				break
+			end
+		end
+	end
+	if not assetPosition then return end
+	assetReady = false
+	local reference = data.asset.blueprint
+	local blueprint = ResourceManager:FindInstanceByGuid(Guid(reference.partition), Guid(reference.instance))
+	if not blueprint then
+		print('Could not find the blueprint of ' .. data.superbundle)
+		return
+	end
+	local transform = LinearTransform()
+	transform.trans = assetPosition
+	assetBus = EntityManager:CreateEntitiesFromBlueprint(blueprint, transform)
+	if not assetBus then
+		print('Could not create ' .. data.superbundle)
+		return
+	end
+	for _, entity in pairs(assetBus.entities) do
+		entity:Init(server and Realm.Realm_Server or Realm.Realm_Client, true)
+	end
+end
+
+local function OnAssetInput(p_Name, p_Value)
+	local animation = data.asset.animation
+	if not assetBus or type(animation) ~= 'table' then return end
+	for _, rule in ipairs(animation.conditions) do
+		if rule.input == p_Name then
+			local active = rule.op == '>' and p_Value > rule.value or rule.op == '<' and p_Value < rule.value
+			for _, entity in pairs(assetBus.entities) do
+				EntityManager:SetAnimationBool(entity, rule.index, active)
+			end
+		end
+	end
+end
+
+local function SubscribeAsset()
+	local positionEvent = data.superbundle .. ':Position'
+	table.insert(subscriptions, Events:Subscribe('Level:Loaded', OnAssetLevelLoaded))
+	table.insert(subscriptions, Events:Subscribe('Engine:Update', OnAssetUpdate))
+	if SharedUtils:IsServerModule() then
+		table.insert(subscriptions, NetEvents:Subscribe(positionEvent, function(p_Player)
+			if assetPosition then NetEvents:SendToLocal(positionEvent, p_Player, assetPosition) end
+		end))
+	else
+		table.insert(subscriptions, NetEvents:Subscribe(positionEvent, function(p_Position)
+			assetPosition = p_Position
+		end))
+		table.insert(subscriptions, Events:Subscribe(data.superbundle .. ':Input', OnAssetInput))
+	end
+end
+
+-- Global shader databases outlive the level, so the edits leave with it.
+local function RevertShaders()
+	if replacedShaders then
+		ClientUtils:ClearSurfaceDatabases()
+		replacedShaders = false
+	end
+end
+
+---Applies p_Data (the decoded project JSON) to every later load of its level and mode.
+function ProjectLevel.Start(p_Data)
+	ProjectLevel.Stop()
+
+	data = p_Data
+	map = data.map and data.map:lower()
+	mode = data.mode and data.mode:lower()
+	dependencies = data.dependencies or { superBundles = {}, before = {}, after = {}, registries = {} }
+
+	materials = {}
+
+	edits = {}
+	for _, record in ipairs(data.edits or {}) do
+		local partitionGuid = record.target.partition:lower()
+		edits[partitionGuid] = edits[partitionGuid] or {}
+		table.insert(edits[partitionGuid], record)
+	end
+
+	bundleHook = Hooks:Install('ResourceManager:LoadBundles', 100, OnLoadBundles)
+	subscriptions = {
+		Events:Subscribe('Level:Destroy', OnLevelDestroy),
+		Events:Subscribe('Level:LoadResources', OnLoadResources),
+		Events:Subscribe('Partition:Loaded', OnPartitionLoaded),
+		Events:Subscribe('Level:LoadingInfo', OnLoadingInfo),
+		Events:Subscribe('Level:RegisterEntityResources', OnRegisterEntityResources)
+	}
+
+	if SharedUtils:IsClientModule() then
+		table.insert(subscriptions, Events:Subscribe('Level:Loaded', OnClientLevelLoaded))
+		table.insert(subscriptions, Events:Subscribe('Level:Destroy', RevertShaders))
+	end
+	if data.asset then
+		SubscribeAsset()
+	end
+end
+
+---Removes the handlers and reverts the pixel shaders. The running level keeps its loaded objects.
+function ProjectLevel.Stop()
+	for _, subscription in ipairs(subscriptions) do
+		subscription:Unsubscribe()
+	end
+	subscriptions = {}
+	if bundleHook then
+		bundleHook:Uninstall()
+		bundleHook = nil
+	end
+
+	if SharedUtils:IsClientModule() then
+		RevertShaders()
+		ProjectLevel.SetWeaponMenu({})
+	end
+	ProjectLevel.SetImpacts({})
+
+	data = nil
+	levelName = nil
+	inserted = false
+	insertedBundles = {}
+	levelGuids = nil
+	patched = false
+	subWorldGuids = nil
+	subWorldInserted = false
+	variations = {}
+	pending = {}
+	materials = {}
+	edits = {}
+	waiting = {}
+	held = {}
+	heldBy = {}
+	assetPosition = nil
+	assetReady = false
+	assetBus = nil
+end
+
+-- The arrays go back to shipped at the first compartment that the level clears after its entities are gone, because an
+-- element can name a record of a compartment that goes before the array does. The client clears the compartments of
+-- weapons while entities still exist.
+local levelGone = false
+
+Events:Subscribe('Level:Destroy', function()
+	levelGone = true
+end)
+
+Events:Subscribe('ResourceManager:ClearCompartment', function(p_Compartment)
+	if levelGone and p_Compartment < ResourceCompartment.ResourceCompartment_Dynamic_ClientOnly_Begin_ then
+		levelGone = false
+		RevertArrayEdits()
+	end
+end)
+
+-- The edits of an earlier load go back to shipped on every load, also after Stop, as after Test Build. A running
+-- project does this in OnLoadResources, before it applies its records again.
+Events:Subscribe('Level:LoadResources', function()
+	levelGone = false
+	if not data then
+		RevertArrayEdits()
+	end
+end)
+
+-- The scripts can reload in a running level. It keeps the material rows, but this file forgets that it added them.
+Events:Subscribe('Extension:Unloading', function()
+	ProjectLevel.SetImpacts({})
+	RevertLoadouts()
+end)
+
+Events:Subscribe('Extension:Loaded', function()
+	local level = data and SharedUtils:GetLevelName()
+	if level and IsProjectLevel(level, SharedUtils:GetCurrentGameMode()) then
+		ProjectLevel.SetImpacts(data.impacts or {})
+		ProjectLevel.SetLoadouts(data.loadouts or {})
+	end
+end)
+
+-- Also after Stop, because the level keeps the choices then. A kit can stay loaded longer than the weapons in it.
+Events:Subscribe('Level:Destroy', RevertLoadouts)
+
+Events:Subscribe('Level:LoadingInfo', function(p_Info)
+	if p_Info == 'Registering entity resources' and levelName then
+		ApplyLevelRecords()
+	end
+end)
+
+-- A new load of a partition brings its shipped arrays back, so nothing is left to revert.
+Events:Subscribe('Partition:Loaded', function(p_Partition)
+	local partitionGuid = tostring(p_Partition.guid):upper()
+	for i = #arrayEdits, 1, -1 do
+		if arrayEdits[i].partition == partitionGuid then
+			table.remove(arrayEdits, i)
+		end
+	end
+end)
+
+return ProjectLevel

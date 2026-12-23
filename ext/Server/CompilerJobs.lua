@@ -1,0 +1,48 @@
+---@class CompilerJobs
+---Asset compiler jobs of the editor's files. Their results are dropped when the level goes away.
+CompilerJobs = class 'CompilerJobs'
+
+function CompilerJobs:__init()
+	self:OnLevelDestroy()
+
+	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
+	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+end
+
+function CompilerJobs:OnLevelDestroy()
+	-- Compiler job id -> what to do with its result.
+	self.m_Jobs = {}
+end
+
+---@param p_Request string the request as JSON text
+---@param p_Done fun(p_Result: table) runs with the job's result, unless the level goes away first
+---@param p_Source string|nil the stored document that the job works on
+---@return boolean|nil ok, string|nil error
+function CompilerJobs:Submit(p_Operation, p_Request, p_Done, p_Source)
+	local _, s_Generation = AssetCompiler:Target()
+	local s_Job, s_Reason = AssetCompiler:Submit(p_Operation, s_Generation, p_Request, p_Source)
+
+	if not s_Job then
+		return nil, s_Reason
+	end
+
+	self.m_Jobs[s_Job] = p_Done
+
+	return true
+end
+
+function CompilerJobs:OnEngineUpdate()
+	for l_Job, l_Done in pairs(self.m_Jobs) do
+		local s_Result = AssetCompiler:PollJob(l_Job)
+
+		if s_Result ~= nil then
+			self.m_Jobs[l_Job] = nil
+			l_Done(s_Result)
+			return
+		end
+	end
+end
+
+CompilerJobs = CompilerJobs()
+
+return CompilerJobs
