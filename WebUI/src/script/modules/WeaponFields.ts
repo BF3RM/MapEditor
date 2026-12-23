@@ -219,7 +219,7 @@ export const weaponFields: WeaponField[] = [
 		max: 10,
 		used: inMode(fireModes.hold),
 		unused: 'Used by Hold and release.',
-		hint: 'Multiplies the launch speed.'
+		hint: 'Multiplies the launch speed when the trigger is released at once.'
 	},
 	{
 		id: 'maxPower',
@@ -233,7 +233,7 @@ export const weaponFields: WeaponField[] = [
 		max: 10,
 		used: inMode(fireModes.hold),
 		unused: 'Used by Hold and release.',
-		hint: 'Multiplies the launch speed.'
+		hint: 'Multiplies the launch speed at most by this, however long the trigger is held.'
 	},
 	{
 		id: 'powerGain',
@@ -260,7 +260,7 @@ export const weaponFields: WeaponField[] = [
 		max: 5,
 		used: (values) => values('mode') !== fireModes.automatic,
 		unused: 'Automatic fire has no release delay.',
-		hint: 'From firing to the projectile leaving the weapon. Match it to the fire motion.'
+		hint: 'Time from firing until the projectile leaves the weapon. Match it to the fire motion.'
 	},
 	{
 		id: 'preDelay',
@@ -300,7 +300,7 @@ export const weaponFields: WeaponField[] = [
 		max: 100,
 		special: unlimited,
 		common: true,
-		hint: 'With the loaded one.'
+		hint: 'How many magazines the player has, with the loaded one.'
 	},
 	{
 		id: 'reloadType',
@@ -350,7 +350,7 @@ export const weaponFields: WeaponField[] = [
 		step: 0.01,
 		min: 0,
 		max: 1,
-		hint: '0 is the start of the reload, 1 is its end. A reload that stops earlier adds nothing.'
+		hint: 'When the new rounds count: 0 is the start of the reload, 1 is its end. A reload that stops earlier adds nothing.'
 	},
 	{
 		id: 'emptyDelay',
@@ -378,7 +378,7 @@ export const weaponFields: WeaponField[] = [
 		owner: 'firing',
 		field: 'ReloadWholeMags',
 		kind: 'bool',
-		hint: 'Takes a full magazine from the reserve, also when rounds were left.'
+		hint: 'A reload takes a full magazine from the reserve, also when rounds were left.'
 	},
 	{
 		id: 'reloadLogic',
@@ -491,7 +491,7 @@ export const weaponFields: WeaponField[] = [
 		min: 0,
 		max: 45,
 		common: true,
-		hint: 'When standing still and not aiming.'
+		hint: 'How far shots miss the aim when the player stands still and does not aim.'
 	},
 	{
 		id: 'deploy',

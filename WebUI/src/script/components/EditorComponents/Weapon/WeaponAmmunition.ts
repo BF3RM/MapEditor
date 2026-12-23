@@ -294,7 +294,7 @@ export const ammunitionGroups: FieldGroup[] = [
 				step: 0.5,
 				min: -100,
 				max: 500,
-				hint: 'Added to the launch speed, so that a slow round starts in an arc.'
+				hint: 'Speed upward that is added to the launch speed, so that a slow round starts in an arc.'
 			}),
 			field('pellets', 'Projectiles per shot', 'primary', 'Shot.NumberOfBulletsPerShell', {
 				kind: 'int',
@@ -302,7 +302,7 @@ export const ammunitionGroups: FieldGroup[] = [
 				min: 1,
 				max: 50,
 				common: true,
-				hint: 'They leave together and spend one round.'
+				hint: 'Projectiles that leave together with one shot. They spend one round.'
 			})
 		]
 	},
@@ -314,7 +314,7 @@ export const ammunitionGroups: FieldGroup[] = [
 				step: 0.1,
 				min: -200,
 				max: 200,
-				hint: 'About -9.8 is a natural fall. 0 flies straight.'
+				hint: 'How fast the round falls. About -9.8 is a natural fall, with 0 it flies straight.'
 			}),
 			field('lifetime', 'Lifetime', 'projectile', 'TimeToLive', {
 				...seconds,
@@ -322,14 +322,14 @@ export const ammunitionGroups: FieldGroup[] = [
 			}),
 			field('maxSpeed', 'Highest speed', 'projectile', 'MaxSpeed', {
 				...speed,
-				hint: 'A faster launch is slowed to this speed.'
+				hint: 'The round never flies faster than this. A faster launch is slowed to it.'
 			}),
 			field('thrust', 'Engine thrust', 'projectile', 'EngineStrength', {
 				unit: 'm/s per s',
 				step: 1,
 				min: 0,
 				max: 5000,
-				hint: '0 is a thrown object without an engine.'
+				hint: 'How hard the engine of the round pushes it. 0 is a thrown object without an engine.'
 			}),
 			field('ignition', 'Engine starts after', 'projectile', 'EngineTimeToIgnition', seconds),
 			field('burnTime', 'Engine runs for', 'projectile', 'EngineTimeToLive', seconds)
@@ -342,7 +342,7 @@ export const ammunitionGroups: FieldGroup[] = [
 				step: 0.05,
 				min: 0,
 				max: 1,
-				hint: '0 stops at the first hit. 1 loses nothing.'
+				hint: 'The part of its speed that the round keeps when it bounces. 0 stops at the first hit, 1 loses nothing.'
 			}),
 			field('bounceStop', 'Stops below', 'projectile', 'MinBounceSpeed', { ...speed, step: 0.1 })
 		]
@@ -353,7 +353,7 @@ export const ammunitionGroups: FieldGroup[] = [
 			field('damage', 'Damage', 'projectile', 'StartDamage', {
 				...amount,
 				common: true,
-				hint: 'For each projectile, up close, before armour and hit location.',
+				hint: 'Damage of each projectile up close, before armour and hit location.',
 				note: hitNote
 			}),
 			field('farDamage', 'Damage far away', 'projectile', 'EndDamage', amount),
@@ -362,7 +362,7 @@ export const ammunitionGroups: FieldGroup[] = [
 			field('impactDamage', 'Damage', 'projectile', 'Damage', {
 				...amount,
 				common: true,
-				hint: 'Of a direct hit, before armour and hit location.',
+				hint: 'Damage of a direct hit, before armour and hit location.',
 				note: hitNote
 			}),
 			field('push', 'Push on hit', 'projectile', 'ImpactImpulse', amount)
@@ -378,7 +378,7 @@ export const explosionFields: WeaponField[] = [
 	field('blastPush', 'Explosion push', 'explosion', 'BlastImpulse', { ...amount, max: 100000 }),
 	field('explodesAtEnd', 'Explodes at the end', 'projectile', 'DetonateOnTimeout', {
 		kind: 'bool',
-		hint: 'It explodes when its lifetime ends without a hit.'
+		hint: 'The round explodes when its lifetime ends without a hit.'
 	}),
 	field('fuseVariation', 'Random extra time, up to', 'projectile', 'DetonationTimeVariation', seconds),
 	field('armTime', 'Arms after', 'projectile', 'TimeToArm', {
