@@ -411,6 +411,11 @@ function GameObjectManager:OnPendingOverridesPump(p_DeltaTime)
 end
 
 function GameObjectManager:RegisterVars()
+	-- Spatial entities the editor has initialised this level, and how many spawns the grid budget
+	-- (ME_CONFIG.MAX_SPATIAL_ENTITIES) has refused. See SpatialBudgetRefuses.
+	self.m_SpatialEntityCount = 0
+	self.m_SpatialRefused = 0
+
 	--- Blueprints this session has made WRITABLE, keyed by instance guid.
 	---
 	--- Calling MakeWritable on a live vehicle blueprint breaks every later spawn of it -- measured
@@ -681,6 +686,30 @@ end
 ---@param p_IsPreviewSpawn boolean
 ---@param p_Overrides table
 ---@param p_TimeStamp number
+--- True (and logs why) when spawning one more object could push the level's entity grid past the
+--- limit the engine does not check (ME_CONFIG.MAX_SPATIAL_ENTITIES). Refusing loses that object for
+--- this session; going past the limit loses the server.
+---@param p_Name string|nil
+function GameObjectManager:SpatialBudgetRefuses(p_Name)
+	local s_Max = ME_CONFIG.MAX_SPATIAL_ENTITIES
+
+	if s_Max == nil or self.m_SpatialEntityCount < s_Max then
+		return false
+	end
+
+	self.m_SpatialRefused = self.m_SpatialRefused + 1
+
+	if self.m_SpatialRefused == 1 or self.m_SpatialRefused % 1000 == 0 then
+		m_Logger:Error('Not spawning ' .. tostring(p_Name) .. ': this level already holds ' ..
+			self.m_SpatialEntityCount .. ' editor-spawned spatial entities (MAX_SPATIAL_ENTITIES = ' ..
+			s_Max .. '). More would overflow the engine\'s entity grid and crash the server. ' ..
+			self.m_SpatialRefused .. ' object(s) refused so far this level; export the layout as a ' ..
+			'level to place more.')
+	end
+
+	return true
+end
+
 function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn, p_Overrides, p_TimeStamp, p_Prefab)
 	if p_BlueprintPartitionGuid == nil or
 		p_BlueprintInstanceGuid == nil or
@@ -764,6 +793,11 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 			"': this blueprint was modified in place (Apply to Blueprint) earlier this session, and " ..
 			"spawning it again crashes the client. Reload the level to spawn it again -- the edit " ..
 			"itself is saved and bakes correctly.")
+		return false
+	end
+
+	if self:SpatialBudgetRefuses(s_ObjectBlueprint.name) then
+		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = nil
 		return false
 	end
 
@@ -1171,6 +1205,12 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		for _, l_Entity in pairs(s_EntityBus.entities) do
 			-- TODO: find out if the blueprint is client or server only and init in correct realm, maybe Realm_ClientAndServer otherwise.
 			l_Entity:Init(self.m_Realm, true)
+
+			-- Init is what enters it into the entity grid (an uninitialised entity takes no slot).
+			if l_Entity:Is('SpatialEntity') then
+				s_GameObject.spatialEntityCount = (s_GameObject.spatialEntityCount or 0) + 1
+				self.m_SpatialEntityCount = self.m_SpatialEntityCount + 1
+			end
 		end
 	end
 
@@ -2474,6 +2514,7 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		s_GameObject:MarkAsDeleted()
 	else
 		s_GameObject:Destroy()
+		self.m_SpatialEntityCount = math.max(0, self.m_SpatialEntityCount - (s_GameObject.spatialEntityCount or 0))
 		self:UntrackDescendants(s_GameObject)
 		self.m_GameObjects[tostring(p_Guid)] = nil
 
@@ -2694,6 +2735,10 @@ end
 function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_SenderName, p_CloneDC, p_ParentData, p_LinearTransform, p_Variation, p_Overrides, p_TimeStamp, p_Prefab)
 	if p_CloneDC == nil or p_LinearTransform == nil then
 		m_Logger:Error('InvokeBlueprintSpawnFromClone: clone or transform is nil.')
+		return false
+	end
+
+	if self:SpatialBudgetRefuses('clone ' .. tostring(p_CloneDC.instanceGuid)) then
 		return false
 	end
 

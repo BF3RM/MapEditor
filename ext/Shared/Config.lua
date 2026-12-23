@@ -28,6 +28,15 @@ ME_CONFIG = {
 
 	SAVE_LOAD_DELAY = 5,
 
+	-- Most spatial entities (static meshes, props, trees) the editor may spawn into one level. VU's
+	-- entity grid keeps every static spatial entity of a level in one cell of at most 512 blocks x
+	-- 64 entries, each editor-spawned static takes two entries, and the engine does not check the
+	-- limit: past it the server corrupts its own memory and dies (on that load, or at the next level
+	-- teardown). Measured: ~15,600 copies of one tree on Kiasar kill the server, and a Kiasar project
+	-- capped at 14,000 still died on its 7th load; 11,799 survived 8 loads. 10,000 leaves room
+	-- for the level's own entities. Raise only on a server build that checks the limit.
+	MAX_SPATIAL_ENTITIES = 10000,
+
 	LOADING_TIMEOUT = 1000,
 
 	-- Boot the Gameface WebUI lazily, on the FIRST F1 (editor enter), instead of at
