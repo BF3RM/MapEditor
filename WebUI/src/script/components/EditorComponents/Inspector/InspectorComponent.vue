@@ -51,7 +51,7 @@
 							v-else-if="worldSpace === 'local'"
 							:hideLabel="false"
 							:value="localTransform"
-							@input="onInput"
+							@input="onLocalInput"
 							@dragend="onEndDrag"
 							@blur="onEndDrag"
 						/>
@@ -524,6 +524,16 @@ export default class InspectorComponent extends EditorComponent {
 			group.onClientOnlyMove();
 			window.editor.editorCore.RequestUpdate();
 		}
+	}
+
+	onLocalInput(newTrans: LinearTransform) {
+		const { parent } = window.editor.selectionGroup.selectedGameObjects[0];
+		const matrix = newTrans.toMatrix();
+
+		if (parent) {
+			matrix.premultiply(parent.matrixWorld);
+		}
+		this.onInput(new LinearTransform().setFromMatrix(matrix));
 	}
 
 	onEndDrag() {
