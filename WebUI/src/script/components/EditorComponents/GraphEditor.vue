@@ -2,7 +2,7 @@
 	<div
 		ref="board"
 		class="graph"
-		:class="{ far: zoom < 0.5 }"
+		:class="{ far: zoom < 0.5, panning: gesture && gesture.kind === 'pan' && gesture.moved }"
 		tabindex="0"
 		:style="gridStyle"
 		@contextmenu.prevent
@@ -11,6 +11,47 @@
 	>
 		<canvas ref="wires" class="wires" :style="{ width: size.w + 'px', height: size.h + 'px' }"></canvas>
 		<div class="canvas" :style="canvasStyle">
+			<div
+				v-for="box in commentBoxes"
+				:key="'frame' + box.id"
+				class="comment-frame"
+				:class="{ selected: box.selected }"
+				:style="{ left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' }"
+			></div>
+			<div
+				v-for="box in commentBoxes"
+				:key="'comment' + box.id"
+				class="comment"
+				:class="{ selected: box.selected, movable, editing: editing && editing.id === box.id }"
+				:style="{ left: box.x + 'px', top: box.y + 'px', width: box.w + 'px' }"
+				:data-comment="box.id"
+			>
+				<div v-if="editing && editing.id === box.id" class="comment-edit">
+					<InputPlaceholder :value="editing.title" text="Title">
+						<input
+							v-model="editing.title"
+							aria-label="Comment title"
+							@keydown.stop="commentKey"
+							@blur="commentBlur"
+						/>
+					</InputPlaceholder>
+					<InputPlaceholder :value="editing.text" text="Text" multiline>
+						<textarea
+							v-model="editing.text"
+							rows="3"
+							aria-label="Comment text"
+							@keydown.stop="commentKey"
+							@blur="commentBlur"
+						></textarea>
+					</InputPlaceholder>
+				</div>
+				<template v-else>
+					<div class="title" :style="zoom < 0.5 ? { fontSize: 12 * readableScale + 'px' } : null">
+						{{ box.title || 'Comment' }}
+					</div>
+					<div v-for="(line, i) in box.lines" :key="i" class="text">{{ line }}</div>
+				</template>
+			</div>
 			<div
 				v-for="wire in labelled"
 				:key="'label' + wire.id"
@@ -22,74 +63,132 @@
 				{{ wire.label }}
 			</div>
 			<div
+				v-for="wire in ranked"
+				:key="'rank' + wire.id"
+				class="wire-rank"
+				:class="{ selected: edgeSelection.includes(wire.id) }"
+				:style="rankStyle(wire)"
+				:data-edge="wire.id"
+			>
+				{{ wire.rank }}
+			</div>
+			<div
 				v-for="node in nodes"
 				:key="node.id"
 				class="node"
 				:data-node="node.id"
-				:class="{ selected: selection.includes(node.id), live: node.live }"
+				:class="[node.shape, { selected: selection.includes(node.id), live: node.live }]"
 				:style="nodeStyle(node)"
 			>
-				<div class="head" :class="{ movable }">
-					<span class="grow">{{ node.title }}</span>
-					<span v-if="node.badge" class="badge">{{ node.badge }}</span>
-					<span v-if="node.live" class="badge">Live</span>
-				</div>
-				<div class="body">
-					<div class="pins">
+				<template v-if="node.shape">
+					<div
+						v-for="{ pin, direction } in [linePin(node)]"
+						:key="pin.key"
+						class="line"
+						:class="[direction, { movable }]"
+					>
+						<template v-if="node.shape === 'tag'">
+							<span class="tag-box"></span>
+							<span class="tag-end"><span :style="{ backgroundColor: pinColor(pin.type) }"></span></span>
+						</template>
+						<span v-else class="arrow" :style="{ backgroundColor: pinColor(pin.type) }"></span>
+						<span class="line-title">{{ node.title }}</span>
 						<div
-							v-for="pin in node.inputs"
-							:key="pin.key"
-							class="pin"
-							:class="pinClass(node.id, 'in', pin.key)"
-							:data-node="node.id"
-							data-direction="in"
-							:data-pin="pin.key"
-							:title="pin.type"
+							class="pin bare"
+							:class="[direction, pinClass(node.id, direction, pin.key)]"
+							v-bind="pinAttributes(node.id, direction, pin)"
 						>
-							<span class="dot" :class="pin.type"></span>
-							<span class="label">{{ pin.label }}</span>
+							<span class="dot" :style="dotStyle(node.id, direction, pin)"></span>
 						</div>
 					</div>
-					<div class="value"><slot name="body" :node="node"></slot></div>
-					<div class="pins outputs">
+				</template>
+				<template v-else>
+					<div class="head" :class="[node.category, { movable, schematic: isSchematic(node) }]">
+						<div class="head-row">
+							<span class="grow">{{ node.title }}</span>
+							<span v-if="node.badge" class="badge">{{ node.badge }}</span>
+							<span v-if="node.live" class="badge">Live</span>
+							<span v-if="node.realm" class="realm">
+								<span :class="realmClass(node, 'Client')">C</span>
+								<span :class="realmClass(node, 'Server')">S</span>
+							</span>
+						</div>
+						<div v-if="node.subtitle" class="head-line">{{ node.subtitle }}</div>
+						<div v-for="(value, i) in node.values" :key="i" class="head-line value-line">{{ value }}</div>
 						<div
-							v-for="pin in node.outputs"
-							:key="pin.key"
-							class="pin"
-							:class="pinClass(node.id, 'out', pin.key)"
-							:data-node="node.id"
-							data-direction="out"
-							:data-pin="pin.key"
-							:title="pin.type"
+							v-if="node.headPin"
+							class="pin bare"
+							:class="pinClass(node.id, 'in', node.headPin.key)"
+							v-bind="pinAttributes(node.id, 'in', node.headPin)"
 						>
-							<span class="label">{{ pin.label }}</span>
-							<span class="dot" :class="pin.type"></span>
+							<span class="dot" :style="dotStyle(node.id, 'in', node.headPin)"></span>
 						</div>
 					</div>
-				</div>
+					<div class="body">
+						<div class="pins">
+							<div
+								v-for="pin in node.inputs"
+								:key="pin.key"
+								class="pin"
+								:class="[pinClass(node.id, 'in', pin.key), { 'starts-group': pin.startsGroup }]"
+								v-bind="pinAttributes(node.id, 'in', pin)"
+							>
+								<span class="dot" :style="dotStyle(node.id, 'in', pin)"></span>
+								<span class="label">{{ pin.label }}</span>
+							</div>
+						</div>
+						<div class="value"><slot name="body" :node="node"></slot></div>
+						<div class="pins outputs">
+							<div
+								v-for="pin in node.outputs"
+								:key="pin.key"
+								class="pin"
+								:class="[pinClass(node.id, 'out', pin.key), { 'starts-group': pin.startsGroup }]"
+								v-bind="pinAttributes(node.id, 'out', pin)"
+							>
+								<span class="label">{{ pin.label }}</span>
+								<span class="dot" :style="dotStyle(node.id, 'out', pin)"></span>
+							</div>
+						</div>
+					</div>
+					<div
+						v-if="zoom < 0.5"
+						class="far-title"
+						:class="node.category"
+						:style="{ fontSize: 13 * readableScale + 'px' }"
+					>
+						{{ node.title }}
+					</div>
+				</template>
 			</div>
 		</div>
 		<div v-if="marquee" class="marquee" :style="marquee"></div>
 		<div v-if="reason" class="reason" :style="{ left: pointer.x + 14 + 'px', top: pointer.y + 10 + 'px' }">
 			{{ reason }}
 		</div>
+		<div v-else-if="tip" class="tip" :style="tipStyle(tip)">
+			<div v-for="(line, i) in tip.lines" :key="i">{{ line }}</div>
+		</div>
+		<!-- The entries stop their press. A menu that closes on the press leaves the page before the event gets to the
+			document, and the viewport would take the press as a click in the world. -->
 		<div v-if="menu" class="menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @mousedown.stop>
-			<input
-				ref="search"
-				v-model="menu.query"
-				placeholder="Search actions"
-				aria-label="Search actions"
-				@input="menu.index = 0"
-				@keydown.stop="menuKey"
-			/>
+			<InputPlaceholder class="query" :value="menu.query" text="Search actions">
+				<input
+					ref="search"
+					v-model="menu.query"
+					aria-label="Search actions"
+					@input="menu.index = 0"
+					@keydown.stop="menuKey"
+				/>
+			</InputPlaceholder>
 			<div class="items">
 				<div
-					v-for="(action, i) in menuActions"
+					v-for="(action, i) in listedActions"
 					:key="action.key"
 					class="item"
 					:class="{ active: i === menu.index, disabled: !!action.disabled }"
 					@mousemove="menu.index = i"
-					@mousedown.prevent="create(action)"
+					@mousedown.prevent.stop="create(action)"
 				>
 					<div class="row">
 						<span class="grow">{{ action.label }}</span>
@@ -98,20 +197,44 @@
 					<div v-if="action.disabled" class="why">{{ action.disabled }}</div>
 				</div>
 				<div v-if="!menuActions.length" class="empty">No matching actions</div>
+				<div v-if="menuActions.length > listedActions.length" class="empty">
+					{{ menuActions.length - listedActions.length }} more. Type to narrow the list.
+				</div>
 			</div>
 		</div>
-		<div v-if="wireMenu" class="menu" :style="{ left: wireMenu.x + 'px', top: wireMenu.y + 'px' }" @mousedown.stop>
-			<div class="item active" @mousedown.prevent="removeWire">Remove link</div>
+		<div
+			v-if="itemMenu"
+			class="menu item-menu"
+			:style="{ left: itemMenu.x + 'px', top: itemMenu.y + 'px' }"
+			@mousedown.stop
+		>
+			<div class="items">
+				<div
+					v-for="(item, i) in itemMenu.items"
+					:key="i"
+					class="item"
+					:class="{ disabled: !!item.disabled, 'starts-group': item.startsGroup }"
+					:title="item.disabled"
+					@mousedown.prevent.stop="runItem(item)"
+				>
+					<div class="row">
+						<span class="grow">{{ item.label }}</span>
+						<span v-if="item.shortcut" class="category">{{ item.shortcut }}</span>
+					</div>
+				</div>
+			</div>
 		</div>
+		<div class="zoom">{{ Math.round(zoom * 100) }}%</div>
 		<div v-if="finding" class="find" @mousedown.stop>
-			<input
-				ref="find"
-				v-model="finding.query"
-				placeholder="Find nodes"
-				aria-label="Find nodes"
-				@input="findNext(0)"
-				@keydown.stop="findKey"
-			/>
+			<InputPlaceholder class="query" :value="finding.query" text="Find nodes">
+				<input
+					ref="find"
+					v-model="finding.query"
+					aria-label="Find nodes"
+					@input="findNext(0)"
+					@keydown.stop="findKey"
+				/>
+			</InputPlaceholder>
 			<span class="count">{{ findCount }}</span>
 		</div>
 	</div>
@@ -123,10 +246,13 @@ import type {
 	GraphEdge,
 	GraphEdit,
 	GraphNode,
+	GraphPin,
 	GraphView,
 	PinDirection,
 	PinRef
 } from '@/script/modules/Graph';
+import { inputPins, isSchematic, keyName, pinColor } from '@/script/modules/Graph';
+import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
 interface Point {
 	x: number;
@@ -147,38 +273,62 @@ interface Box {
 }
 
 interface Wire extends GraphEdge {
+	color: string;
 	curve: Point[];
 	arrow: Point[];
 	points: Point[];
 	labelX: number;
 	labelY: number;
+	rank?: number;
+	rankAt?: Point;
 }
+
+// A box around a group of nodes with a title and text. Editor metadata only, kept in local storage per comment scope.
+interface GraphComment {
+	id: string;
+	title: string;
+	text: string;
+	members: string[];
+}
+
+interface CommentBox extends Box {
+	id: string;
+	title: string;
+	lines: string[];
+	selected: boolean;
+}
+
+interface Tip {
+	key: string;
+	x: number;
+	y: number;
+	lines: string[];
+}
+
+// An entry of the context menu of a node, pin, wire or comment.
+interface MenuItem {
+	label: string;
+	run: () => void;
+	shortcut?: string;
+	// Why the entry cannot be used here.
+	disabled?: string;
+	// Draws a line above the entry.
+	startsGroup?: boolean;
+}
+
+type Edge = 'left' | 'right' | 'top' | 'bottom';
 
 type Gesture =
 	| { kind: 'pan'; start: Point; panX: number; panY: number; moved: boolean; menu: boolean }
-	| { kind: 'move'; start: Point; ids: string[]; dx: number; dy: number; moved: boolean; only: string }
+	| { kind: 'move'; start: Point; ids: string[]; dx: number; dy: number; moved: boolean; only: string; open: string }
 	| { kind: 'marquee'; start: Point; end: Point; base: string[] }
 	| { kind: 'wire'; anchor: PinRef; edge: string; target: PinRef | null; compatible: string[] };
 
-const namedKeys: Record<number, string> = {
-	8: 'backspace',
-	9: 'tab',
-	13: 'enter',
-	27: 'escape',
-	36: 'home',
-	38: 'arrowup',
-	40: 'arrowdown',
-	46: 'delete',
-	113: 'f2'
-};
-
-// Gameface can leave e.key undefined, so keys are identified by their key code.
-function keyName(e: KeyboardEvent) {
-	const code = e.keyCode || e.which;
-	return namedKeys[code] || String.fromCharCode(code).toLowerCase();
-}
+const alignKeys: Record<string, Edge> = { a: 'left', d: 'right', w: 'top', s: 'bottom' };
 
 const pinKey = (node: string, direction: PinDirection, pin: string) => node + '\n' + direction + '\n' + pin;
+
+const lines = (text?: string) => (text ? text.split('\n') : []);
 
 function curve(a: Point, b: Point, bend = 0) {
 	const c = Math.max(40, Math.abs(b.x - a.x) / 2);
@@ -202,6 +352,42 @@ function clip(origin: Point, direction: Point, box: Box): [number, number] | nul
 		far = Math.min(far, Math.max(a, b));
 	}
 	return near <= far ? [near, far] : null;
+}
+
+const commentStorage = 'graphComments:';
+const COMMENT_PAD = 16;
+const DOUBLE_PRESS_MS = 400;
+// A drag this close to the edge of the board pans the view.
+const EDGE_PAN = 32;
+const MAX_LISTED_ACTIONS = 100;
+const ITEM_MENU_HEIGHT = 340;
+const ACTION_MENU_HEIGHT = 264;
+
+const RANK_SIZE = 16;
+
+function inBox(p: Point, box: Box, margin: number) {
+	return p.x > box.x - margin && p.x < box.x + box.w + margin && p.y > box.y - margin && p.y < box.y + box.h + margin;
+}
+
+function overlaps(a: Box, b: Box, margin: number) {
+	return a.x < b.x + b.w + margin && a.x + a.w > b.x - margin && a.y < b.y + b.h + margin && a.y + a.h > b.y - margin;
+}
+
+function bounds(points: Point[]): Box {
+	const xs = points.map((p) => p.x);
+	const ys = points.map((p) => p.y);
+	const x = Math.min(...xs);
+	const y = Math.min(...ys);
+	return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+function enclosing(boxes: Box[]): Box {
+	return bounds(
+		boxes.flatMap((box) => [
+			{ x: box.x, y: box.y },
+			{ x: box.x + box.w, y: box.y + box.h }
+		])
+	);
 }
 
 const LANE = 18;
@@ -265,10 +451,50 @@ function distanceToSegment(p: Point, a: Point, b: Point) {
 	const dy = b.y - a.y;
 	const length = dx * dx + dy * dy;
 	const t = length ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0;
-	return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+	const x = p.x - a.x - t * dx;
+	const y = p.y - a.y - t * dy;
+	return Math.sqrt(x * x + y * y);
 }
 
-@Component
+interface Segment {
+	wire: number;
+	a: Point;
+	b: Point;
+}
+
+const CELL = 64;
+
+const cellKey = (column: number, row: number) => column * 100000 + row;
+
+// The wire segments that can be within range of a point, by the grid cell of the point.
+function segmentCells(wires: Wire[], range: number) {
+	const cells = new Map<number, Segment[]>();
+	const cell = (n: number) => Math.floor(n / CELL);
+
+	wires.forEach(({ points }, wire) => {
+		for (let i = 1; i < points.length; i++) {
+			const a = points[i - 1];
+			const b = points[i];
+			const segment = { wire, a, b };
+			const right = cell(Math.max(a.x, b.x) + range);
+			const top = cell(Math.min(a.y, b.y) - range);
+			const bottom = cell(Math.max(a.y, b.y) + range);
+
+			for (let column = cell(Math.min(a.x, b.x) - range); column <= right; column++) {
+				for (let row = top; row <= bottom; row++) {
+					const key = cellKey(column, row);
+					const segments = cells.get(key);
+					if (segments) segments.push(segment);
+					else cells.set(key, [segment]);
+				}
+			}
+		}
+	});
+
+	return (p: Point) => cells.get(cellKey(cell(p.x), cell(p.y))) || [];
+}
+
+@Component({ components: { InputPlaceholder } })
 export default class GraphEditor extends Vue {
 	@Prop({ required: true }) nodes!: GraphNode[];
 	@Prop({ required: true }) edges!: GraphEdge[];
@@ -278,7 +504,17 @@ export default class GraphEditor extends Vue {
 	@Prop({ required: true }) actions!: (pin?: PinRef) => GraphAction[];
 	@Prop({ required: true }) canConnect!: (output: PinRef, input: PinRef) => string;
 	@Prop({ default: null }) view!: GraphView | null;
+	// Smallest zoom when the graph opens. A graph that needs less to fit opens on a part of it instead.
+	@Prop({ default: 0.2 }) openZoom!: number;
+	// Local storage key for comment boxes. Empty disables comments.
+	@Prop({ default: '' }) commentScope!: string;
+	// Entries above the usual ones in the context menu of a node. Choosing one emits node-action.
+	@Prop({ default: () => () => [] }) nodeActions!: (node: string) => GraphAction[];
+	// Why these nodes cannot be deleted or duplicated, or '' when they can.
+	@Prop({ default: () => () => '' }) editProblem!: (kind: 'delete' | 'duplicate', nodes: string[]) => string;
 
+	pinColor = pinColor;
+	isSchematic = isSchematic;
 	panX = 0;
 	panY = 0;
 	zoom = 1;
@@ -288,18 +524,28 @@ export default class GraphEditor extends Vue {
 	reason = '';
 	edgeSelection: string[] = [];
 	menu: { x: number; y: number; at: Point; pin?: PinRef; query: string; index: number } | null = null;
-	wireMenu: { x: number; y: number; edge: string } | null = null;
+	itemMenu: { x: number; y: number; items: MenuItem[] } | null = null;
 	frame = 0;
 	stopGesture: (() => void) | null = null;
 	finding: { query: string; index: number } | null = null;
 	size = { w: 0, h: 0 };
+	// The nodes last asked to frame. A board without a size, such as a dock panel not laid out yet, frames them later.
+	framing: string[] = [];
 	observer: ResizeObserver | null = null;
+	tip: Tip | null = null;
+	comments: GraphComment[] = [];
+	editing: { id: string; title: string; text: string } | null = null;
+	lastPress = { id: '', time: 0 };
+	// The wires under the pointer, or of the pin under it. The others fade.
+	hoveredWires: string[] = [];
 
 	get gridStyle() {
-		const size = 20 * this.zoom;
+		const large = 100 * this.zoom + 'px';
+		const small = 20 * this.zoom + 'px';
+		const position = this.panX + 'px ' + this.panY + 'px';
 		return {
-			backgroundSize: size + 'px ' + size + 'px',
-			backgroundPosition: this.panX + 'px ' + this.panY + 'px'
+			backgroundSize: [large, large, small, small].map((size) => size + ' ' + size).join(', '),
+			backgroundPosition: [position, position, position, position].join(', ')
 		};
 	}
 
@@ -311,6 +557,15 @@ export default class GraphEditor extends Vue {
 		const map: Record<string, GraphNode> = {};
 		for (const node of this.nodes) map[node.id] = node;
 		return map;
+	}
+
+	get connectedPins() {
+		const keys = new Set<string>();
+		for (const edge of this.edges) {
+			keys.add(pinKey(edge.from, 'out', edge.output));
+			keys.add(pinKey(edge.to, 'in', edge.input));
+		}
+		return keys;
 	}
 
 	position(node: GraphNode): Point {
@@ -339,6 +594,29 @@ export default class GraphEditor extends Vue {
 		return { x: p.x, y: p.y, w: layout?.w || 142, h: layout?.h || 60 };
 	}
 
+	// Rank of each wire among the ordered wires that leave the same output pin, when there is more than one.
+	get ranks() {
+		const groups: Record<string, GraphEdge[]> = {};
+		for (const edge of this.edges) {
+			if (edge.order === undefined) continue;
+			const key = pinKey(edge.from, 'out', edge.output);
+			if (!groups[key]) groups[key] = [];
+			groups[key].push(edge);
+		}
+
+		const ranks: Record<string, number> = {};
+		for (const group of Object.values(groups)) {
+			if (group.length < 2) continue;
+			group.sort((a, b) => a.order! - b.order!).forEach((edge, i) => (ranks[edge.id] = i + 1));
+		}
+		return ranks;
+	}
+
+	// Overlay text grows as the view zooms out, so titles and ranks stay readable in a fitted graph.
+	get readableScale() {
+		return Math.min(3.5, Math.max(1, 0.7 / this.zoom));
+	}
+
 	get wires(): Wire[] {
 		const repeats: Record<string, number> = {};
 		const wires: Wire[] = [];
@@ -347,6 +625,8 @@ export default class GraphEditor extends Vue {
 			if (!this.byId[edge.from] || !this.byId[edge.to]) continue;
 			const pair = edge.from + '\n' + edge.to;
 			const repeat = (repeats[pair] = (repeats[pair] ?? -1) + 1);
+			const output = this.byId[edge.from].outputs.find((pin) => pin.key === edge.output);
+			const color = pinColor(output?.type || '');
 
 			if (edge.label && edge.from !== edge.to) {
 				const opposite = labelled.has(edge.to + '\n' + edge.from);
@@ -357,6 +637,7 @@ export default class GraphEditor extends Vue {
 				);
 				wires.push({
 					...edge,
+					color,
 					curve: lane.curve,
 					arrow: lane.arrow,
 					points: sample(lane.curve),
@@ -373,14 +654,89 @@ export default class GraphEditor extends Vue {
 			const middle = points[points.length >> 1];
 			wires.push({
 				...edge,
+				color,
 				curve: p,
 				arrow: [],
 				points,
 				labelX: middle.x,
-				labelY: middle.y
+				labelY: middle.y,
+				rank: this.ranks[edge.id]
 			});
 		}
 		return wires;
+	}
+
+	// Each comment frames its members that are in this graph, at their current positions, so it follows a move.
+	// A comment without a visible member is kept but not drawn.
+	get commentBoxes(): CommentBox[] {
+		const boxes: CommentBox[] = [];
+		for (const comment of this.comments) {
+			const members = comment.members.filter((id) => this.byId[id]);
+			if (!members.length) continue;
+
+			const area = enclosing(members.map((id) => this.box(id)));
+			boxes.push({
+				id: comment.id,
+				title: comment.title,
+				lines: lines(comment.text),
+				selected: members.every((id) => this.selection.includes(id)),
+				x: area.x - COMMENT_PAD,
+				y: area.y - COMMENT_PAD,
+				w: area.w + 2 * COMMENT_PAD,
+				h: area.h + 2 * COMMENT_PAD
+			});
+		}
+		return boxes;
+	}
+
+	// Order badges sit near the source pin, away from other wires that meet at the target. A badge moves along its wire
+	// while it covers an earlier badge, another wire or a node, which also clears the start where siblings overlap.
+	get ranked(): Wire[] {
+		const size = RANK_SIZE * this.readableScale;
+		const boxes = this.nodes.map((node) => this.box(node.id));
+		const segmentsNear = segmentCells(this.wires, size / 2);
+		const placed: Point[] = [];
+		const ranked: Wire[] = [];
+
+		this.wires.forEach((wire, w) => {
+			if (!wire.rank) return;
+
+			let best = wire.points[1];
+			let bestCost = Infinity;
+			const candidates = wire.points.slice(1, Math.floor(wire.points.length * 0.6) + 1);
+			const reach = bounds(candidates);
+			const nearPlaced = placed.filter((q) => inBox(q, reach, size));
+			const nearBoxes = boxes.filter((box) => overlaps(box, reach, size / 2));
+			for (const p of candidates) {
+				let cost = 0;
+				for (const q of nearPlaced) {
+					if (Math.abs(p.x - q.x) < size && Math.abs(p.y - q.y) < size) cost += 4;
+				}
+				for (const box of nearBoxes) {
+					if (inBox(p, box, size / 2)) cost += 2;
+				}
+
+				// The segments of one wire follow each other, so each wire counts once.
+				let counted = -1;
+				for (const { wire: other, a, b } of segmentsNear(p)) {
+					if (cost >= bestCost) break;
+					if (other === w || other === counted) continue;
+					if (distanceToSegment(p, a, b) < size / 2) {
+						counted = other;
+						cost += 1;
+					}
+				}
+				if (cost < bestCost) {
+					best = p;
+					bestCost = cost;
+				}
+				if (!cost) break;
+			}
+
+			placed.push(best);
+			ranked.push({ ...wire, rankAt: best });
+		});
+		return ranked;
 	}
 
 	get labelled() {
@@ -400,7 +756,9 @@ export default class GraphEditor extends Vue {
 			this.wires,
 			this.provisional,
 			this.reason,
+			this.selection,
 			this.edgeSelection,
+			this.hoveredWires,
 			this.panX,
 			this.panY,
 			this.zoom,
@@ -419,13 +777,22 @@ export default class GraphEditor extends Vue {
 		};
 	}
 
+	// Apart from the search, so typing does not build the list again.
+	get openActions() {
+		return this.menu ? this.actions(this.menu.pin) : [];
+	}
+
 	get menuActions() {
 		if (!this.menu) return [];
 		const words = this.menu.query.toLowerCase().split(/\s+/).filter(Boolean);
-		return this.actions(this.menu.pin).filter((action) => {
+		return this.openActions.filter((action) => {
 			const text = (action.label + ' ' + action.category + ' ' + (action.keywords || '')).toLowerCase();
 			return words.every((word) => text.includes(word));
 		});
+	}
+
+	get listedActions() {
+		return this.menuActions.slice(0, MAX_LISTED_ACTIONS);
 	}
 
 	get matches() {
@@ -449,22 +816,51 @@ export default class GraphEditor extends Vue {
 		this.edgeSelection = this.edgeSelection.filter((id) => ids.has(id));
 	}
 
+	@Watch('edgeSelection')
+	edgeSelectionChanged(ids: string[], old: string[]) {
+		if (ids.join('\n') !== old.join('\n')) this.$emit('wire-selection', ids.slice());
+	}
+
 	@Watch('panX')
 	@Watch('panY')
 	@Watch('zoom')
 	viewChanged() {
+		this.tip = null;
 		const view: GraphView = { panX: this.panX, panY: this.panY, zoom: this.zoom };
 		this.$emit('view', view);
 	}
 
 	get popupOpen() {
-		return !!this.menu || !!this.wireMenu || !!this.finding;
+		return !!this.menu || !!this.itemMenu || !!this.finding;
+	}
+
+	@Watch('commentScope', { immediate: true })
+	loadComments() {
+		this.editing = null;
+		this.comments = [];
+		if (!this.commentScope) return;
+		try {
+			const raw = window.localStorage.getItem(commentStorage + this.commentScope);
+			if (raw) this.comments = JSON.parse(raw);
+		} catch {
+			// Gameface can disable local storage.
+		}
 	}
 
 	@Watch('popupOpen')
 	popupToggled(open: boolean) {
 		if (open) document.addEventListener('keydown', this.popupKey, true);
 		else document.removeEventListener('keydown', this.popupKey, true);
+	}
+
+	// Gameface lays out changed nodes after the update, so their pins are measured again once it has.
+	@Watch('nodes')
+	nodesChanged() {
+		requestAnimationFrame(() =>
+			requestAnimationFrame(() => {
+				if (this.$refs.board) this.measure();
+			})
+		);
 	}
 
 	@Watch('scene')
@@ -480,7 +876,7 @@ export default class GraphEditor extends Vue {
 			this.panY = this.view.panY;
 			this.zoom = this.view.zoom;
 		} else {
-			this.frameNodes([]);
+			this.frameOpening();
 		}
 		this.draw();
 
@@ -490,6 +886,7 @@ export default class GraphEditor extends Vue {
 		board.addEventListener('mousedown', this.press);
 		board.addEventListener('mousemove', this.hover);
 		board.addEventListener('wheel', this.wheel, { passive: false });
+		board.addEventListener('mouseleave', this.leave);
 
 		// Gameface can lay out a resized board after its parent's animation frame callbacks, so watch the board itself.
 		if (typeof ResizeObserver !== 'undefined') {
@@ -513,6 +910,7 @@ export default class GraphEditor extends Vue {
 		board.removeEventListener('mousedown', this.press);
 		board.removeEventListener('mousemove', this.hover);
 		board.removeEventListener('wheel', this.wheel);
+		board.removeEventListener('mouseleave', this.leave);
 	}
 
 	// Gameface 2.2.7 does not paint inline SVG outside the element box, so wires are drawn on a canvas in board space.
@@ -532,14 +930,35 @@ export default class GraphEditor extends Vue {
 		context.lineCap = 'round';
 		context.lineJoin = 'round';
 
-		for (const wire of this.wires) {
-			const selected = this.edgeSelection.includes(wire.id);
-			context.strokeStyle = wire.live ? '#53edc2' : selected ? '#ffc878' : '#75a7e4';
-			context.lineWidth = wire.live || selected ? 3 : 2;
+		// Selected wires are drawn last over a halo, so they stay visible where wires cross.
+		const selected = this.wires.filter((wire) => this.edgeSelection.includes(wire.id));
+		const hovered = new Set(this.hoveredWires);
+		const others = this.wires
+			.filter((wire) => !this.edgeSelection.includes(wire.id))
+			.sort((a, b) => Number(hovered.has(a.id)) - Number(hovered.has(b.id)));
+		for (const wire of others) {
+			const touched = this.selection.includes(wire.from) || this.selection.includes(wire.to);
+			const bright = wire.live || touched || hovered.has(wire.id);
+			context.strokeStyle = wire.live ? '#53edc2' : wire.color;
+			context.lineWidth = bright ? 3 : 2;
+			context.globalAlpha = bright ? 1 : 0.75;
+			if (hovered.size && !hovered.has(wire.id)) context.globalAlpha = 0.25;
 			strokeCurve(context, wire.curve, wire.arrow);
 		}
+		for (const wire of selected) {
+			context.strokeStyle = '#65b5ed';
+			context.lineWidth = 8;
+			context.globalAlpha = 0.35;
+			strokeCurve(context, wire.curve, wire.arrow);
+
+			context.strokeStyle = wire.live ? '#53edc2' : '#ffffff';
+			context.lineWidth = 3;
+			context.globalAlpha = 1;
+			strokeCurve(context, wire.curve, wire.arrow);
+		}
+		context.globalAlpha = 1;
 		if (this.provisional) {
-			context.strokeStyle = this.reason ? '#e07070' : '#d7e3ef';
+			context.strokeStyle = this.reason ? '#e07a7a' : '#dfe3e8';
 			context.lineWidth = 2;
 			strokeCurve(context, this.provisional, []);
 		}
@@ -550,31 +969,40 @@ export default class GraphEditor extends Vue {
 		return { w: board.clientWidth, h: board.clientHeight };
 	}
 
-	// Keeps the graph point at the centre of the board in place when the board changes size.
+	// Keeps the graph point at the centre of the board in place when the board changes size. A board that was mounted
+	// in a hidden tab has no size and no measured nodes, so it measures and frames the graph once it is first shown.
 	resized() {
 		const size = this.boardSize();
 		if (!size.w || !size.h) return;
+		this.measure();
 		if (this.size.w && this.size.h) {
 			this.panX += (size.w - this.size.w) / 2;
 			this.panY += (size.h - this.size.h) / 2;
+		} else if (!this.view) {
+			if (this.framing.length) this.frameNodes(this.framing);
+			else this.frameOpening();
 		}
 		this.size = size;
 	}
 
-	// Pin offsets do not change while nodes move, so the wires follow without measuring each frame.
+	// Pin offsets do not change during a gesture, so the wires follow without measuring each frame.
+	// A hidden board lays out nothing, so it keeps the last layout.
 	measure() {
-		if (this.gesture?.kind === 'move') return;
+		if (this.gesture) return;
 		const board = this.$refs.board as HTMLElement;
+		if (!board.clientWidth || !board.clientHeight) return;
 		const layout: Record<string, NodeLayout> = {};
 		board.querySelectorAll<HTMLElement>('.node').forEach((element) => {
 			const origin = element.getBoundingClientRect();
+			// Gameface reports the previous zoom until its next layout, so the scale comes from the same rectangle.
+			const scale = origin.width / element.offsetWidth || 1;
 			const pins: Record<string, Point> = {};
 			element.querySelectorAll<HTMLElement>('.pin').forEach((pin) => {
 				const ref = this.pinOf(pin)!;
 				const dot = (pin.querySelector('.dot') as HTMLElement).getBoundingClientRect();
 				pins[pinKey('', ref.direction, ref.pin)] = {
-					x: Math.round((dot.left + dot.width / 2 - origin.left) / this.zoom),
-					y: Math.round((dot.top + dot.height / 2 - origin.top) / this.zoom)
+					x: Math.round((dot.left + dot.width / 2 - origin.left) / scale),
+					y: Math.round((dot.top + dot.height / 2 - origin.top) / scale)
 				};
 			});
 			layout[element.getAttribute('data-node')!] = { w: element.offsetWidth, h: element.offsetHeight, pins };
@@ -582,13 +1010,18 @@ export default class GraphEditor extends Vue {
 		if (JSON.stringify(layout) !== JSON.stringify(this.layout)) this.layout = layout;
 	}
 
-	local(e: MouseEvent): Point {
+	local(e: { clientX: number; clientY: number }): Point {
 		const rect = (this.$refs.board as HTMLElement).getBoundingClientRect();
 		return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 	}
 
 	toGraph(p: Point): Point {
 		return { x: (p.x - this.panX) / this.zoom, y: (p.y - this.panY) / this.zoom };
+	}
+
+	pointAt(clientX: number, clientY: number): Point {
+		const p = this.toGraph(this.local({ clientX, clientY }));
+		return { x: Math.round(p.x), y: Math.round(p.y) };
 	}
 
 	focus() {
@@ -607,17 +1040,58 @@ export default class GraphEditor extends Vue {
 		);
 	}
 
+	realmClass(node: GraphNode, realm: 'Client' | 'Server') {
+		if (node.realm === 'Both') return '';
+		return node.realm === realm ? 'active' : 'off';
+	}
+
+	linePin(node: GraphNode): { pin: GraphPin; direction: PinDirection } {
+		if (node.inputs.length) return { pin: node.inputs[0], direction: 'in' };
+		return { pin: node.outputs[0], direction: 'out' };
+	}
+
+	pinAttributes(node: string, direction: PinDirection, pin: GraphPin) {
+		return {
+			'data-node': node,
+			'data-direction': direction,
+			'data-pin': pin.key,
+			title: pin.hint ? null : pin.type
+		};
+	}
+
 	pinClass(node: string, direction: PinDirection, pin: string) {
 		const g = this.gesture;
-		const ref = { node, direction, pin };
-		const classes: Record<string, boolean> = { connected: this.edgesAt(ref).length > 0 };
+		const key = pinKey(node, direction, pin);
+		const classes: Record<string, boolean> = { connected: this.connectedPins.has(key) };
 		if (g?.kind === 'wire' && direction !== g.anchor.direction) {
-			const key = pinKey(node, direction, pin);
 			classes.compatible = g.compatible.includes(key);
 			classes.incompatible = !classes.compatible;
 			classes.target = !!g.target && pinKey(g.target.node, g.target.direction, g.target.pin) === key;
 		}
 		return classes;
+	}
+
+	rankStyle(wire: Wire) {
+		const selected = this.edgeSelection.includes(wire.id);
+		return {
+			left: wire.rankAt!.x + 'px',
+			top: wire.rankAt!.y + 'px',
+			borderColor: selected ? '#ffffff' : wire.color,
+			transform: 'translate(-50%, -50%) scale(' + this.readableScale + ')'
+		};
+	}
+
+	tipStyle(tip: Tip) {
+		const style: Record<string, string> = { top: tip.y + 10 + 'px' };
+		if (tip.x > this.size.w - 240) style.right = this.size.w - tip.x + 14 + 'px';
+		else style.left = tip.x + 14 + 'px';
+		return style;
+	}
+
+	dotStyle(node: string, direction: PinDirection, pin: GraphPin) {
+		const color = pinColor(pin.type);
+		const connected = this.connectedPins.has(pinKey(node, direction, pin.key));
+		return { borderColor: color, backgroundColor: connected ? color : '#1b1e22' };
 	}
 
 	problem(a: PinRef, b: PinRef) {
@@ -645,23 +1119,14 @@ export default class GraphEditor extends Vue {
 
 	closeMenus() {
 		this.menu = null;
-		this.wireMenu = null;
+		this.itemMenu = null;
 	}
 
 	pressBoard(e: MouseEvent) {
-		e.preventDefault();
-		this.focus();
-		this.closeMenus();
 		const p = this.local(e);
 		this.pointer = p;
 
 		if (e.button === 1 || e.button === 2) {
-			const wire = e.button === 2 && this.editable ? this.wireAt(p) : undefined;
-			if (wire) {
-				this.edgeSelection = [wire.id];
-				this.wireMenu = { x: p.x, y: p.y, edge: wire.id };
-				return;
-			}
 			this.begin(e, {
 				kind: 'pan',
 				start: p,
@@ -685,6 +1150,11 @@ export default class GraphEditor extends Vue {
 	}
 
 	selectWire(wire: Wire, e: MouseEvent) {
+		if (e.altKey && this.editable) {
+			this.edit({ kind: 'disconnect', edges: [wire.id] });
+			return;
+		}
+
 		const additive = e.shiftKey || e.ctrlKey;
 		if (!additive) this.select([]);
 		const selected = this.edgeSelection.includes(wire.id);
@@ -695,15 +1165,25 @@ export default class GraphEditor extends Vue {
 	// The board takes every press and finds the node, pin or wire label under it. Presses in the menus and the find box
 	// are theirs: the @mousedown.stop on them does not run in Gameface for presses on their children.
 	press(e: MouseEvent) {
+		this.tip = null;
+		this.hoveredWires = [];
 		if (this.inPopup(e.target)) return;
+
+		e.preventDefault();
+		this.focus();
+		this.closeMenus();
+
 		const element = this.itemAt(e.target);
 		const pin = this.pinOf(element);
 		const node = this.byId[element?.getAttribute('data-node') ?? ''];
 		const wire = this.wires.find((wire) => wire.id === element?.getAttribute('data-edge'));
+		const comment = element?.getAttribute('data-comment');
 
-		if (pin && e.button === 0) this.pressPin(pin, e);
-		else if (node && e.button === 0) this.pressNode(node, e);
-		else if (wire && (e.button === 0 || e.button === 2)) this.pressLabel(wire, e);
+		if (e.button !== 0) this.pressBoard(e);
+		else if (pin) this.pressPin(pin, e);
+		else if (node) this.pressNode(node, e);
+		else if (wire) this.selectWire(wire, e);
+		else if (comment) this.pressComment(comment, e);
 		else this.pressBoard(e);
 	}
 
@@ -712,7 +1192,12 @@ export default class GraphEditor extends Vue {
 		const board = this.$refs.board as HTMLElement;
 		let element = target as HTMLElement | null;
 		while (element && element !== board) {
-			if (element.getAttribute && (element.getAttribute('data-node') || element.getAttribute('data-edge')))
+			if (
+				element.getAttribute &&
+				(element.getAttribute('data-node') ||
+					element.getAttribute('data-edge') ||
+					element.getAttribute('data-comment'))
+			)
 				return element;
 			element = element.parentElement;
 		}
@@ -723,7 +1208,9 @@ export default class GraphEditor extends Vue {
 		const board = this.$refs.board as HTMLElement;
 		let element = target as HTMLElement | null;
 		while (element && element !== board) {
-			if (element.classList?.contains('menu') || element.classList?.contains('find')) return true;
+			const classes = element.classList;
+			if (classes?.contains('menu') || classes?.contains('find') || classes?.contains('comment-edit'))
+				return true;
 			element = element.parentElement;
 		}
 		return false;
@@ -739,23 +1226,115 @@ export default class GraphEditor extends Vue {
 		};
 	}
 
-	pressLabel(wire: Wire, e: MouseEvent) {
-		e.preventDefault();
-		this.focus();
-		this.closeMenus();
-		if (e.button === 0) {
-			this.selectWire(wire, e);
-		} else if (this.editable) {
-			const p = this.local(e);
-			this.edgeSelection = [wire.id];
-			this.wireMenu = { x: p.x, y: p.y, edge: wire.id };
+	// Gameface may not send dblclick, so a second press on the same item soon after the first counts as one.
+	isDoublePress(id: string) {
+		const now = Date.now();
+		const repeated = this.lastPress.id === id && now - this.lastPress.time < DOUBLE_PRESS_MS;
+		this.lastPress = { id: repeated ? '' : id, time: now };
+		return repeated;
+	}
+
+	// A press on a comment selects its members and drags them with the node move. A double press edits it.
+	pressComment(id: string, e: MouseEvent) {
+		if (this.isDoublePress(id)) {
+			this.editComment(id);
+			return;
+		}
+
+		const comment = this.comments.find((comment) => comment.id === id);
+		if (!comment) return;
+		const additive = e.shiftKey || e.ctrlKey;
+		const members = comment.members.filter((member) => this.byId[member]);
+		const ids = additive ? Array.from(new Set([...this.selection, ...members])) : members;
+		if (!additive) this.edgeSelection = [];
+		this.select(ids);
+		if (this.movable)
+			this.begin(e, { kind: 'move', start: this.local(e), ids, dx: 0, dy: 0, moved: false, only: '', open: '' });
+	}
+
+	saveComments() {
+		try {
+			const key = commentStorage + this.commentScope;
+			if (this.comments.length) window.localStorage.setItem(key, JSON.stringify(this.comments));
+			else window.localStorage.removeItem(key);
+		} catch {
+			// Gameface can disable local storage.
 		}
 	}
 
-	pressNode(node: GraphNode, e: MouseEvent) {
-		e.preventDefault();
-		this.focus();
+	addComment() {
 		this.closeMenus();
+		if (!this.selection.length) return;
+		const id = 'comment' + Date.now().toString(36);
+		this.comments = [...this.comments, { id, title: 'Comment', text: '', members: this.selection.slice() }];
+		this.saveComments();
+		this.editComment(id);
+	}
+
+	editComment(id: string) {
+		this.closeMenus();
+		const comment = this.comments.find((comment) => comment.id === id);
+		if (!comment) return;
+		this.editing = { id, title: comment.title, text: comment.text };
+
+		// Once the press has finished, as in focusInput. Gameface would also type the C of the shortcut into a title that
+		// has the focus earlier.
+		setTimeout(() => {
+			const board = this.$refs.board as HTMLElement | undefined;
+			const title = board?.querySelector<HTMLInputElement>('.comment-edit input');
+			title?.focus({ preventScroll: true });
+			title?.select();
+		}, 0);
+	}
+
+	commitComment() {
+		const editing = this.editing;
+		if (!editing) return;
+		this.editing = null;
+		this.comments = this.comments.map((comment) =>
+			comment.id === editing.id ? { ...comment, title: editing.title.trim(), text: editing.text.trim() } : comment
+		);
+		this.saveComments();
+	}
+
+	// Enter in the title or Ctrl+Enter in the text keeps the edit, Escape drops it.
+	commentKey(e: KeyboardEvent) {
+		const key = keyName(e);
+		const input = (e.target as HTMLElement).tagName === 'INPUT';
+		if (key === 'escape') {
+			e.preventDefault();
+			this.editing = null;
+			this.focus();
+		} else if (key === 'enter' && (input || e.ctrlKey)) {
+			e.preventDefault();
+			this.commitComment();
+			this.focus();
+		}
+	}
+
+	// Leaving both fields keeps the edit. Moving between them does not.
+	commentBlur() {
+		setTimeout(() => {
+			const edit = (this.$refs.board as HTMLElement | undefined)?.querySelector('.comment-edit');
+			if (edit && !edit.contains(document.activeElement)) this.commitComment();
+		}, 0);
+	}
+
+	fitComment(id: string) {
+		this.comments = this.comments.map((comment) =>
+			comment.id === id ? { ...comment, members: this.selection.slice() } : comment
+		);
+		this.saveComments();
+		this.focus();
+	}
+
+	removeComment(id: string) {
+		this.comments = this.comments.filter((comment) => comment.id !== id);
+		this.saveComments();
+		this.focus();
+	}
+
+	pressNode(node: GraphNode, e: MouseEvent) {
 		if (!e.shiftKey && !e.ctrlKey) this.edgeSelection = [];
 
 		const selected = this.selection.includes(node.id);
@@ -764,16 +1343,19 @@ export default class GraphEditor extends Vue {
 		else if (e.shiftKey) ids = selected ? ids : [...ids, node.id];
 		else if (!selected) ids = [node.id];
 		if (ids !== this.selection) this.select(ids);
-		if (!this.movable || !ids.includes(node.id)) return;
 
-		const only = !e.shiftKey && !e.ctrlKey && selected && ids.length > 1 ? node.id : '';
-		this.begin(e, { kind: 'move', start: this.local(e), ids, dx: 0, dy: 0, moved: false, only });
+		const plain = !e.shiftKey && !e.ctrlKey;
+		const open = this.isDoublePress(node.id) && plain ? node.id : '';
+		if (!this.movable || !ids.includes(node.id)) {
+			if (open) this.$emit('open', open);
+			return;
+		}
+
+		const only = plain && selected && ids.length > 1 ? node.id : '';
+		this.begin(e, { kind: 'move', start: this.local(e), ids, dx: 0, dy: 0, moved: false, only, open });
 	}
 
 	pressPin(ref: PinRef, e: MouseEvent) {
-		e.preventDefault();
-		this.focus();
-		this.closeMenus();
 		const linked = this.edgesAt(ref);
 		if (!this.editable) return;
 		if (e.altKey) {
@@ -795,7 +1377,7 @@ export default class GraphEditor extends Vue {
 		const compatible: string[] = [];
 		const opposite = anchor.direction === 'out' ? 'in' : 'out';
 		for (const other of this.nodes) {
-			for (const pin of opposite === 'in' ? other.inputs : other.outputs) {
+			for (const pin of opposite === 'in' ? inputPins(other) : other.outputs) {
 				const target = { node: other.id, pin: pin.key, direction: opposite } as PinRef;
 				if (!this.problem(anchor, target)) compatible.push(pinKey(other.id, opposite, pin.key));
 			}
@@ -811,7 +1393,10 @@ export default class GraphEditor extends Vue {
 
 		const apply = () => {
 			this.frame = 0;
-			if (latest) this.drag(latest);
+			if (!latest) return;
+			const panned = this.panAtEdge(this.local(latest));
+			this.drag(latest);
+			if (panned) this.frame = requestAnimationFrame(apply);
 		};
 		const move = (ev: MouseEvent) => {
 			if (ev.buttons === 0) return up(ev);
@@ -838,6 +1423,25 @@ export default class GraphEditor extends Vue {
 		};
 	}
 
+	// Pans while a node, a wire or a selection rectangle is dragged at the edge of the board or past it.
+	panAtEdge(p: Point) {
+		const g = this.gesture;
+		if (!g || g.kind === 'pan') return false;
+
+		const push = (at: number, size: number) => {
+			const past = at < EDGE_PAN ? EDGE_PAN - at : Math.min(0, size - EDGE_PAN - at);
+			return Math.max(-EDGE_PAN, Math.min(EDGE_PAN, past)) / 3;
+		};
+		const x = push(p.x, this.size.w);
+		const y = push(p.y, this.size.h);
+		if (!x && !y) return false;
+
+		this.panX += x;
+		this.panY += y;
+		if (g.kind !== 'wire') g.start = { x: g.start.x + x, y: g.start.y + y };
+		return true;
+	}
+
 	drag(e: MouseEvent) {
 		const g = this.gesture;
 		if (!g) return;
@@ -856,18 +1460,8 @@ export default class GraphEditor extends Vue {
 			}
 		} else if (g.kind === 'marquee') {
 			g.end = p;
-			const a = this.toGraph(g.start);
-			const b = this.toGraph(p);
-			const left = Math.min(a.x, b.x);
-			const right = Math.max(a.x, b.x);
-			const top = Math.min(a.y, b.y);
-			const bottom = Math.max(a.y, b.y);
-			const inside = this.nodes
-				.filter((node) => {
-					const size = this.layout[node.id] || { w: 142, h: 60 };
-					return node.x < right && node.x + size.w > left && node.y < bottom && node.y + size.h > top;
-				})
-				.map((node) => node.id);
+			const area = bounds([this.toGraph(g.start), this.toGraph(p)]);
+			const inside = this.nodes.map((node) => node.id).filter((id) => overlaps(this.box(id), area, 0));
 			const ids = Array.from(new Set([...g.base, ...inside]));
 			if (ids.join('\n') !== this.selection.join('\n')) this.select(ids);
 		} else {
@@ -886,15 +1480,16 @@ export default class GraphEditor extends Vue {
 		if (!g) return;
 
 		if (g.kind === 'pan') {
-			if (!g.moved && g.menu && this.editable && !this.itemAt(e.target)) {
-				this.openMenu(this.local(e));
-			}
+			if (!g.moved && g.menu) this.openContextMenu(e);
 		} else if (g.kind === 'move') {
+			if (g.moved) this.lastPress.id = '';
 			if (g.moved && (g.dx || g.dy)) {
 				const positions = g.ids
 					.filter((id) => this.byId[id])
 					.map((id) => ({ id, x: this.byId[id].x + g.dx, y: this.byId[id].y + g.dy }));
 				this.edit({ kind: 'move', positions });
+			} else if (g.open) {
+				this.$emit('open', g.open);
 			} else if (g.only) {
 				this.select([g.only]);
 			}
@@ -924,7 +1519,7 @@ export default class GraphEditor extends Vue {
 	}
 
 	cancel() {
-		const cancelled = !!this.gesture || !!this.menu || !!this.wireMenu;
+		const cancelled = !!this.gesture || !!this.menu || !!this.itemMenu;
 		this.stopGesture?.();
 		this.gesture = null;
 		this.reason = '';
@@ -949,7 +1544,54 @@ export default class GraphEditor extends Vue {
 	}
 
 	hover(e: MouseEvent) {
-		if (!this.gesture) this.pointer = this.local(e);
+		if (this.gesture) return;
+		this.pointer = this.local(e);
+
+		const inPopup = this.popupOpen || this.inPopup(e.target);
+		const element = inPopup ? null : this.itemAt(e.target);
+		const wires = inPopup ? [] : this.wiresUnder(element);
+		if (wires.join('\n') !== this.hoveredWires.join('\n')) this.hoveredWires = wires;
+
+		// The hint stays where it first appeared until the pointer reaches another item, so moving within an item does
+		// not render the graph again.
+		const hint = this.hintAt(element, wires);
+		if (hint.key === (this.tip?.key ?? '')) return;
+		this.tip = hint.lines.length ? { ...hint, x: this.pointer.x, y: this.pointer.y } : null;
+	}
+
+	leave() {
+		this.tip = null;
+		this.hoveredWires = [];
+	}
+
+	wiresUnder(element: HTMLElement | null): string[] {
+		const ref = this.pinOf(element);
+		if (ref) return this.edgesAt(ref).map((edge) => edge.id);
+
+		const id = element ? element.getAttribute('data-edge') : this.wireAt(this.pointer)?.id;
+		return id ? [id] : [];
+	}
+
+	hintAt(element: HTMLElement | null, wires: string[]): { key: string; lines: string[] } {
+		const ref = this.pinOf(element);
+		if (ref) {
+			const node = this.byId[ref.node];
+			const pin = (ref.direction === 'in' ? inputPins(node) : node.outputs).find((pin) => pin.key === ref.pin);
+			return { key: pinKey(ref.node, ref.direction, ref.pin), lines: lines(pin?.hint) };
+		}
+
+		const node = this.byId[element?.getAttribute('data-node') ?? ''];
+		if (node) {
+			const values = node.values || [];
+			const text = values.length || node.realm || node.hint ? [node.title, node.realm, ...values] : [];
+			return {
+				key: 'node\n' + node.id,
+				lines: [...text.filter((line): line is string => !!line), ...lines(node.hint)]
+			};
+		}
+
+		const edge = this.edges.find((edge) => edge.id === wires[0]);
+		return edge ? { key: 'edge\n' + edge.id, lines: lines(edge.hint) } : { key: '', lines: [] };
 	}
 
 	wheel(e: WheelEvent) {
@@ -962,30 +1604,57 @@ export default class GraphEditor extends Vue {
 		this.zoom = zoom;
 	}
 
-	frameNodes(ids: string[]) {
+	// Frames the selected nodes and the ends of the selected wires, or every node when nothing is selected.
+	frameSelection() {
+		const ids = new Set(this.selection);
+		for (const edge of this.edges) {
+			if (!this.edgeSelection.includes(edge.id)) continue;
+			ids.add(edge.from);
+			ids.add(edge.to);
+		}
+		this.frameNodes(Array.from(ids));
+	}
+
+	fit() {
+		this.frameNodes([]);
+	}
+
+	selectWires(ids: string[]) {
+		this.edgeSelection = ids.slice();
+	}
+
+	frameOpening() {
+		this.frameNodes([]);
+		if (this.zoom >= this.openZoom) return;
+
+		const selected = this.selection.filter((id) => this.byId[id]);
+		const first = this.nodes.reduce((left, node) => (node.x < left.x ? node : left));
+		this.frameNodes(selected.length ? selected : [first.id], this.openZoom);
+		if (selected.length) return;
+		this.panX = 40 - first.x * this.zoom;
+		this.panY = 40 - Math.min(...this.nodes.map((node) => node.y)) * this.zoom;
+	}
+
+	frameNodes(ids: string[], zoom?: number) {
+		this.framing = ids;
+		this.measure();
 		const nodes = ids.length ? this.nodes.filter((node) => ids.includes(node.id)) : this.nodes;
 		if (!nodes.length) return;
 		const board = this.$refs.board as HTMLElement;
 		if (!board.clientWidth || !board.clientHeight) return;
-		const left = Math.min(...nodes.map((node) => node.x));
-		const top = Math.min(...nodes.map((node) => node.y));
-		const right = Math.max(...nodes.map((node) => node.x + (this.layout[node.id]?.w || 142)));
-		const bottom = Math.max(...nodes.map((node) => node.y + (this.layout[node.id]?.h || 60)));
+		const area = enclosing(nodes.map((node) => this.box(node.id)));
 		const margin = 40;
-		const fit = Math.min(
-			(board.clientWidth - margin) / (right - left),
-			(board.clientHeight - margin) / (bottom - top)
-		);
-		this.zoom = Math.min(1, Math.max(0.2, fit));
-		this.panX = board.clientWidth / 2 - ((left + right) / 2) * this.zoom;
-		this.panY = board.clientHeight / 2 - ((top + bottom) / 2) * this.zoom;
+		const fit = Math.min((board.clientWidth - margin) / area.w, (board.clientHeight - margin) / area.h);
+		this.zoom = zoom ?? Math.min(1, Math.max(0.2, fit));
+		this.panX = board.clientWidth / 2 - (area.x + area.w / 2) * this.zoom;
+		this.panY = board.clientHeight / 2 - (area.y + area.h / 2) * this.zoom;
 	}
 
 	openMenu(p: Point, pin?: PinRef) {
 		const board = this.$refs.board as HTMLElement;
 		this.menu = {
-			x: Math.max(0, Math.min(p.x, board.clientWidth - 200)),
-			y: Math.max(0, Math.min(p.y, board.clientHeight - 150)),
+			x: Math.max(0, Math.min(p.x, board.clientWidth - 230)),
+			y: Math.max(0, Math.min(p.y, board.clientHeight - ACTION_MENU_HEIGHT)),
 			at: this.toGraph(p),
 			pin,
 			query: '',
@@ -1019,7 +1688,7 @@ export default class GraphEditor extends Vue {
 	menuKey(e: KeyboardEvent) {
 		const menu = this.menu;
 		if (!menu) return;
-		const count = this.menuActions.length;
+		const count = this.listedActions.length;
 		const key = keyName(e);
 		if (key === 'arrowdown' || key === 'arrowup') {
 			e.preventDefault();
@@ -1049,11 +1718,199 @@ export default class GraphEditor extends Vue {
 		});
 	}
 
-	removeWire() {
-		const menu = this.wireMenu;
-		this.wireMenu = null;
+	// The menu of the item under the pointer, or the action menu on empty space.
+	openContextMenu(e: MouseEvent) {
+		const p = this.local(e);
+		const element = this.itemAt(e.target);
+		const pin = this.pinOf(element);
+		const node = element?.getAttribute('data-node');
+		const comment = element?.getAttribute('data-comment');
+		const wire = element?.getAttribute('data-edge') || (element ? '' : this.wireAt(p)?.id);
+
+		if (pin && this.edgesAt(pin).length) this.openItemMenu(p, this.pinItems(pin));
+		else if (node) this.openNodeMenu(p, node);
+		else if (comment) this.openItemMenu(p, this.commentItems(comment));
+		else if (wire) this.openWireMenu(p, wire);
+		else if (this.editable) this.openMenu(p);
+	}
+
+	openItemMenu(p: Point, items: MenuItem[]) {
+		if (!items.length) return;
+		const height = Math.min(ITEM_MENU_HEIGHT, items.length * 23 + 12);
+		this.itemMenu = {
+			x: Math.max(0, Math.min(p.x, this.size.w - 240)),
+			y: Math.max(0, Math.min(p.y, this.size.h - height)),
+			items
+		};
+	}
+
+	runItem(item: MenuItem) {
+		if (item.disabled) return;
+		this.closeMenus();
 		this.focus();
-		if (menu) this.edit({ kind: 'disconnect', edges: [menu.edge] });
+		item.run();
+	}
+
+	openNodeMenu(p: Point, node: string) {
+		if (!this.selection.includes(node)) {
+			this.edgeSelection = [];
+			this.select([node]);
+		}
+		// The new selection arrives with the next update.
+		this.$nextTick(() => this.openItemMenu(p, this.nodeItems(node)));
+	}
+
+	nodeItems(node: string): MenuItem[] {
+		const nodes = this.selection.slice();
+		const linked = this.edges.filter((edge) => nodes.includes(edge.from) || nodes.includes(edge.to));
+		const items: MenuItem[] = this.nodeActions(node).map((action) => ({
+			label: action.label,
+			disabled: action.disabled,
+			run: () => this.$emit('node-action', action.key, node)
+		}));
+
+		items.push({ label: 'Frame selection', shortcut: 'F', startsGroup: !!items.length, run: this.frameSelection });
+		if (this.commentScope) items.push({ label: 'Comment selection', shortcut: 'C', run: this.addComment });
+
+		if (this.movable) {
+			items.push({ label: 'Straighten wires', shortcut: 'Q', startsGroup: true, run: this.straighten });
+		}
+		if (this.movable && nodes.length > 1) {
+			items.push(
+				{ label: 'Align left', shortcut: 'Shift+A', run: () => this.align('left') },
+				{ label: 'Align right', shortcut: 'Shift+D', run: () => this.align('right') },
+				{ label: 'Align top', shortcut: 'Shift+W', run: () => this.align('top') },
+				{ label: 'Align bottom', shortcut: 'Shift+S', run: () => this.align('bottom') }
+			);
+		}
+
+		if (this.editable) {
+			items.push(
+				{
+					label: 'Break all links',
+					startsGroup: true,
+					disabled: linked.length ? '' : 'Nothing is linked to the selection',
+					run: () => this.edit({ kind: 'disconnect', edges: linked.map((edge) => edge.id) })
+				},
+				{
+					label: 'Duplicate',
+					shortcut: 'Ctrl+D',
+					disabled: this.editProblem('duplicate', nodes),
+					run: () => this.edit({ kind: 'duplicate', nodes })
+				},
+				{
+					label: 'Delete',
+					shortcut: 'Del',
+					disabled: this.editProblem('delete', nodes),
+					run: () => this.edit({ kind: 'delete', nodes, edges: [] })
+				}
+			);
+		}
+		return items;
+	}
+
+	pinItems(pin: PinRef): MenuItem[] {
+		const links = this.edgesAt(pin).map((edge) => {
+			const id = pin.direction === 'in' ? edge.from : edge.to;
+			return { edge: edge.id, node: id, title: this.byId[id].title };
+		});
+		const items: MenuItem[] = links.map(({ node, title }) => ({
+			label: 'Go to ' + title,
+			run: () => this.goTo(node)
+		}));
+		if (!this.editable) return items;
+
+		links.forEach(({ edge, title }, i) =>
+			items.push({
+				label: 'Break link to ' + title,
+				startsGroup: !i,
+				run: () => this.edit({ kind: 'disconnect', edges: [edge] })
+			})
+		);
+		if (links.length > 1) {
+			items.push({
+				label: 'Break all links',
+				shortcut: 'Alt+click',
+				run: () => this.edit({ kind: 'disconnect', edges: links.map(({ edge }) => edge) })
+			});
+		}
+		return items;
+	}
+
+	openWireMenu(p: Point, id: string) {
+		const edge = this.edges.find((edge) => edge.id === id);
+		if (!edge) return;
+		this.edgeSelection = [id];
+
+		const items: MenuItem[] = [edge.from, edge.to].map((node) => ({
+			label: 'Go to ' + this.byId[node].title,
+			run: () => this.goTo(node)
+		}));
+		if (this.editable) {
+			items.push({
+				label: 'Break link',
+				shortcut: 'Alt+click',
+				startsGroup: true,
+				run: () => this.edit({ kind: 'disconnect', edges: [id] })
+			});
+		}
+		this.openItemMenu(p, items);
+	}
+
+	commentItems(id: string): MenuItem[] {
+		const items: MenuItem[] = [{ label: 'Edit comment', run: () => this.editComment(id) }];
+		if (this.selection.length) items.push({ label: 'Fit to selection', run: () => this.fitComment(id) });
+		items.push({ label: 'Remove comment', run: () => this.removeComment(id) });
+		return items;
+	}
+
+	goTo(node: string) {
+		this.edgeSelection = [];
+		this.select([node]);
+		this.frameNodes([node], Math.max(0.6, this.zoom));
+	}
+
+	moveNodes(place: (id: string) => Partial<Point>) {
+		const positions = this.selection
+			.filter((id) => this.byId[id])
+			.map((id) => ({ id, x: this.byId[id].x, y: this.byId[id].y, ...place(id) }));
+		if (positions.length) this.edit({ kind: 'move', positions });
+	}
+
+	align(edge: Edge) {
+		const area = enclosing(this.selection.filter((id) => this.byId[id]).map((id) => this.box(id)));
+
+		this.moveNodes((id) => {
+			if (edge === 'left') return { x: area.x };
+			if (edge === 'right') return { x: area.x + area.w - this.box(id).w };
+			if (edge === 'top') return { y: area.y };
+			return { y: area.y + area.h - this.box(id).h };
+		});
+	}
+
+	// Levels the wires between the selected nodes, from the leftmost node on. A single node levels with a node it is
+	// linked to.
+	straighten() {
+		const ids = this.selection.filter((id) => this.byId[id]).sort((a, b) => this.byId[a].x - this.byId[b].x);
+		const placed = new Set(ids.length > 1 ? [ids[0]] : this.nodes.map((node) => node.id));
+		if (ids.length === 1) placed.delete(ids[0]);
+		const shift: Record<string, number> = {};
+
+		for (const id of ids) {
+			if (placed.has(id)) continue;
+			const wire = this.edges.find(
+				(edge) => (edge.to === id && placed.has(edge.from)) || (edge.from === id && placed.has(edge.to))
+			);
+			if (wire) {
+				const from = this.pinPoint({ node: wire.from, pin: wire.output, direction: 'out' });
+				const to = this.pinPoint({ node: wire.to, pin: wire.input, direction: 'in' });
+				const drop = to.y + (shift[wire.to] || 0) - from.y - (shift[wire.from] || 0);
+				shift[id] = wire.to === id ? -drop : drop;
+			}
+			placed.add(id);
+		}
+
+		this.moveNodes((id) => ({ y: this.byId[id].y + (shift[id] || 0) }));
 	}
 
 	edit(edit: GraphEdit) {
@@ -1113,9 +1970,13 @@ export default class GraphEditor extends Vue {
 			if (this.editable && nodes.length) this.$emit('rename', nodes[nodes.length - 1]);
 		} else if (key === 'tab' && !control) {
 			if (this.editable) this.openMenu(this.pointer);
-		} else if (key === 'f' && !control) this.frameNodes(nodes);
+		} else if (key === 'f' && !control) this.frameSelection();
 		else if (key === 'home') this.frameNodes([]);
 		else if (control && key === 'a') this.select(this.nodes.map((node) => node.id));
+		else if (key === 'c' && !control && this.commentScope) this.addComment();
+		else if (key === 'enter' && nodes.length === 1) this.$emit('open', nodes[0]);
+		else if (key === 'q' && !control && this.movable) this.straighten();
+		else if (e.shiftKey && !control && this.movable && alignKeys[key]) this.align(alignKeys[key]);
 		else if (!this.editable) handled = false;
 		else if (key === 'delete' || key === 'backspace') {
 			if (nodes.length || this.edgeSelection.length)
@@ -1137,17 +1998,26 @@ export default class GraphEditor extends Vue {
 <style lang="scss" scoped>
 .graph {
 	position: relative;
-	height: 260px;
+	width: 100%;
+	min-width: 0;
+	height: 100%;
+	box-sizing: border-box;
 	overflow: hidden;
 	outline: none;
-	background-color: #0d121b;
-	background-image: linear-gradient(#17202c 1px, transparent 1px),
-		linear-gradient(90deg, #17202c 1px, transparent 1px);
-	border-top: 1px solid #2e3b4e;
-	border-bottom: 1px solid #2e3b4e;
+	font-size: 13px;
+	color: #dfe3e8;
+	background-color: #1b1e22;
+	background-image: linear-gradient(90deg, #2a2e34 1px, transparent 1px),
+		linear-gradient(#2a2e34 1px, transparent 1px), linear-gradient(90deg, #21252a 1px, transparent 1px),
+		linear-gradient(#21252a 1px, transparent 1px);
+	border-top: 1px solid #15181b;
+	border-bottom: 1px solid #15181b;
+}
+.graph.panning {
+	cursor: grabbing;
 }
 .graph:focus-visible {
-	border-color: #ffc878;
+	border-color: #65b5ed;
 }
 .canvas {
 	position: absolute;
@@ -1164,49 +2034,277 @@ export default class GraphEditor extends Vue {
 .wire-label {
 	position: absolute;
 	transform: translate(-50%, -50%);
-	padding: 0 4px;
-	font-size: 11px;
-	line-height: 15px;
+	padding: 0 5px;
+	font-size: 12px;
+	line-height: 16px;
 	white-space: nowrap;
-	color: #d7e3ef;
-	background-color: #161924;
-	border: 1px solid #2e3b4e;
+	color: #dfe3e8;
+	background-color: #292d32;
+	border: 1px solid #15181b;
 	border-radius: 3px;
 	z-index: 1;
 }
+.wire-rank {
+	position: absolute;
+	min-width: 14px;
+	padding: 0 3px;
+	box-sizing: border-box;
+	font-size: 11px;
+	line-height: 13px;
+	text-align: center;
+	color: #abb3bd;
+	background-color: #1b1e22;
+	border: 1px solid #8a9096;
+	border-radius: 7px;
+	z-index: 1;
+}
+.wire-rank.selected {
+	color: #ffffff;
+}
 .wire-label.selected {
-	border-color: #ffc878;
+	border-color: #65b5ed;
 }
 .wire-label.live {
 	border-color: #53edc2;
 }
 .node {
 	position: absolute;
-	min-width: 142px;
-	background-color: #242e3e;
-	border: 1px solid #4d627e;
-	border-radius: 5px;
+	min-width: 150px;
+	background-color: #292d32;
+	border: 1px solid #15181b;
+	border-radius: 4px;
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 .node.selected {
-	border-color: #ffc878;
-	box-shadow: 0 0 0 1px #ffc878;
+	border-color: #65b5ed;
+	box-shadow: 0 0 0 1px #65b5ed, 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.node.selected .head,
+.node.selected .far-title {
+	background-color: #34506a;
+}
+.head.texture,
+.far-title.texture {
+	background-color: #2f5a3a;
+}
+.head.input,
+.far-title.input {
+	background-color: #5a3463;
+}
+.head.parameter,
+.far-title.parameter {
+	background-color: #625a2a;
+}
+.head.operation,
+.far-title.operation {
+	background-color: #2f4a66;
+}
+.head.output,
+.far-title.output {
+	background-color: #6a2e2e;
+}
+.head.prefab,
+.far-title.prefab {
+	background-color: #6b4a22;
+}
+.head.object,
+.far-title.object {
+	background-color: #5a2024;
 }
 .node.live {
 	border-color: #53edc2;
 }
 .node.live .head {
-	background-color: #16695f;
+	background-color: #2e5249;
 }
 .head {
+	position: relative;
+	padding: 0 8px;
+	font-weight: 500;
+	white-space: nowrap;
+	background-color: #3a3f46;
+	border-bottom: 1px solid #15181b;
+	border-radius: 3px 3px 0 0;
+}
+.head.schematic {
+	padding: 0 8px 3px 10px;
+	font-weight: 700;
+}
+.head-row {
 	display: flex;
 	align-items: center;
-	background-color: #3a4659;
-	color: white;
-	padding: 4px 8px;
-	white-space: nowrap;
-	border-radius: 4px 4px 0 0;
+	height: 24px;
 }
-.head.movable {
+.head-line {
+	max-width: 260px;
+	font-size: 11px;
+	font-weight: 400;
+	line-height: 15px;
+	color: #c9ced5;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.value-line {
+	position: relative;
+	padding-left: 9px;
+}
+.value-line::before {
+	content: '';
+	position: absolute;
+	left: 1px;
+	top: 6px;
+	width: 3px;
+	height: 3px;
+	background-color: #c9ced5;
+	border-radius: 50%;
+}
+.realm {
+	margin-left: 10px;
+	font-size: 12px;
+
+	.active {
+		color: #ffe14d;
+	}
+	.off {
+		opacity: 0.35;
+	}
+}
+.node.input,
+.node.output,
+.node.tag {
+	min-width: 0;
+}
+// One-line nodes have their pin on one side and the arrow or the slanted end on the other.
+.line {
+	position: relative;
+	height: 20px;
+	padding: 0 11px 0 26px;
+	font-size: 12px;
+	line-height: 20px;
+	white-space: nowrap;
+}
+.line.in {
+	padding: 0 26px 0 11px;
+}
+.line-title {
+	position: relative;
+}
+.node.selected .line {
+	background-color: #34506a;
+}
+.arrow {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 20px;
+	height: 20px;
+	border-radius: 3px 0 0 3px;
+
+	&::before {
+		content: '';
+		position: absolute;
+		left: 7px;
+		top: 5px;
+		border-left: 8px solid #1b1e22;
+		border-top: 5px solid transparent;
+		border-bottom: 5px solid transparent;
+	}
+}
+.line.in .arrow {
+	left: auto;
+	right: 0;
+	border-radius: 0 3px 3px 0;
+}
+// A tag's box and its skewed end draw the outline together, so the node itself has none.
+.node.tag,
+.node.tag .line {
+	background-color: transparent;
+	border-color: transparent;
+	box-shadow: none;
+}
+.tag-box,
+.tag-end {
+	position: absolute;
+	top: -1px;
+	height: 22px;
+	box-sizing: border-box;
+	background-color: #292d32;
+	border: 1px solid #15181b;
+}
+.tag-box {
+	left: 16px;
+	right: -1px;
+	border-left: none;
+	border-radius: 0 4px 4px 0;
+}
+.tag-end {
+	left: 7px;
+	width: 18px;
+	border-right: none;
+	transform: skewX(-35deg);
+
+	span {
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: 7px;
+		height: 20px;
+	}
+}
+.line.in .tag-box {
+	left: -1px;
+	right: 16px;
+	border-left: 1px solid #15181b;
+	border-right: none;
+	border-radius: 4px 0 0 4px;
+}
+.line.in .tag-end {
+	left: auto;
+	right: 7px;
+	border-left: none;
+	border-right: 1px solid #15181b;
+
+	span {
+		left: auto;
+		right: 0;
+	}
+}
+.node.live .tag-box,
+.node.live .tag-end {
+	border-color: #53edc2;
+}
+.node.selected .tag-box,
+.node.selected .tag-end {
+	top: -2px;
+	height: 24px;
+	background-color: #34506a;
+	border-color: #65b5ed;
+	border-width: 2px;
+}
+// Covers the node when zoomed out, where the head text is too small to read. It does not change the node size, and
+// presses go through to the pins under it.
+.far-title {
+	position: absolute;
+	left: 0;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	padding: 2px 6px;
+	box-sizing: border-box;
+	overflow: hidden;
+	line-height: 1.15;
+	text-align: center;
+	word-wrap: break-word;
+	color: #dfe3e8;
+	background-color: #3a3f46;
+	border-radius: 3px;
+	pointer-events: none;
+}
+.node.live .far-title {
+	background-color: #2e5249;
+}
+.head.movable,
+.line.movable {
 	cursor: move;
 }
 .grow {
@@ -1217,27 +2315,33 @@ export default class GraphEditor extends Vue {
 .badge {
 	margin-left: 6px;
 	padding: 0 4px;
-	font-size: 10px;
+	font-size: 11px;
+	font-weight: normal;
 	line-height: 14px;
-	border: 1px solid #a6bad2;
-	border-radius: 3px;
+	color: #abb3bd;
+	border: 1px solid #abb3bd;
+	border-radius: 2px;
 }
 .body {
 	display: flex;
 	align-items: flex-start;
-	padding: 3px 0;
+	padding: 3px 0 4px;
 }
 .pins {
 	display: flex;
 	flex-direction: column;
+	align-items: flex-start;
+}
+.pins.outputs {
+	align-items: flex-end;
 }
 .value {
 	flex: 1;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	min-height: 22px;
-	padding: 0 4px;
+	min-height: 20px;
+	padding: 0 6px;
 	overflow: hidden;
 }
 .far .value,
@@ -1247,68 +2351,155 @@ export default class GraphEditor extends Vue {
 .pin {
 	display: flex;
 	align-items: center;
-	padding: 2px 6px;
-	font-size: 11px;
-	line-height: 16px;
+	height: 20px;
+	padding-right: 8px;
+	font-size: 12px;
 	white-space: nowrap;
+	color: #c9ced5;
 	cursor: crosshair;
+}
+.outputs .pin {
+	padding-right: 0;
+	padding-left: 8px;
+}
+.pin.starts-group {
+	margin-top: 10px;
+}
+.pin.bare {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 8px;
+	padding: 0;
+}
+.head .pin.bare {
+	height: 24px;
+}
+.pin.bare.out {
+	left: auto;
+	right: 0;
+	justify-content: flex-end;
 }
 .pin:hover,
 .pin.target {
-	background-color: #303c50;
+	background-color: #3a4048;
 }
 .pin.incompatible {
-	opacity: 0.4;
+	opacity: 0.35;
 }
 .pin.compatible .label {
 	color: #fff;
 	text-decoration: underline;
 }
 .pin.connected .label {
-	color: #74e9cf;
+	color: #dfe3e8;
 }
+.pin.bare:hover,
+.pin.bare.target {
+	background-color: transparent;
+}
+.pin.bare:hover .dot,
+.pin.bare.compatible .dot {
+	box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.4);
+}
+.pin.bare.target .dot {
+	box-shadow: 0 0 0 3px #ffffff;
+}
+// Dots sit on the node border so wires meet the edge of the node.
 .dot {
-	display: inline-block;
-	width: 8px;
-	height: 8px;
-	margin: 0 5px;
-	border: 2px solid #8fb4e0;
+	flex-shrink: 0;
+	width: 10px;
+	height: 10px;
+	margin: 0 6px 0 -6px;
+	border: 2px solid #8a9096;
 	box-sizing: border-box;
 	border-radius: 50%;
 }
-.connected .dot {
-	background-color: #8fb4e0;
+.outputs .dot,
+.pin.out .dot {
+	margin: 0 -6px 0 6px;
 }
-.dot.float {
-	border-radius: 0;
-	transform: rotate(45deg);
-	border-color: #9fdc8a;
+// Presses inside the frame reach the board, so a marquee can start there. The strip above it takes presses.
+.comment-frame {
+	position: absolute;
+	box-sizing: border-box;
+	background-color: rgba(101, 181, 237, 0.05);
+	border: 1px solid #7d848c;
+	border-top: none;
+	border-radius: 0 0 4px 4px;
+	pointer-events: none;
 }
-.connected .dot.float {
-	background-color: #9fdc8a;
+.comment {
+	position: absolute;
+	box-sizing: border-box;
+	padding: 2px 8px 3px;
+	transform: translateY(-100%);
+	font-size: 12px;
+	line-height: 16px;
+	color: #abb3bd;
+	background-color: rgba(41, 45, 50, 0.85);
+	border: 1px solid #7d848c;
+	border-radius: 4px 4px 0 0;
+
+	.title {
+		overflow: hidden;
+		font-weight: 500;
+		white-space: nowrap;
+		color: #dfe3e8;
+	}
+	.text {
+		word-wrap: break-word;
+	}
+	.comment-edit > * {
+		flex: none;
+	}
+	input,
+	textarea {
+		display: block;
+		width: 100%;
+		margin: 1px 0;
+		box-sizing: border-box;
+	}
 }
-.dot.state {
-	border-radius: 1px;
-	border-color: #c3a6e8;
+.comment.editing {
+	z-index: 2;
 }
-.connected .dot.state {
-	background-color: #c3a6e8;
+.comment.movable {
+	cursor: move;
+}
+.comment.selected,
+.comment-frame.selected {
+	border-color: #65b5ed;
 }
 .marquee {
 	position: absolute;
-	border: 1px dashed #ffc878;
-	background-color: rgba(255, 200, 120, 0.08);
+	border: 1px solid #65b5ed;
+	background-color: rgba(101, 181, 237, 0.12);
 	pointer-events: none;
 }
 .reason {
 	position: absolute;
 	padding: 2px 6px;
 	color: #fff;
-	background-color: #5a2328;
-	border: 1px solid #e07070;
+	background-color: #5a2a2c;
+	border: 1px solid #e07a7a;
 	border-radius: 3px;
 	pointer-events: none;
 	white-space: nowrap;
+}
+.tip {
+	position: absolute;
+	max-width: 360px;
+	padding: 3px 6px;
+	font-size: 12px;
+	line-height: 16px;
+	color: #dfe3e8;
+	background-color: #292d32;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+	pointer-events: none;
+	z-index: 2;
 }
 .find {
 	position: absolute;
@@ -1316,12 +2507,15 @@ export default class GraphEditor extends Vue {
 	right: 6px;
 	display: flex;
 	align-items: center;
-	padding: 2px;
-	background-color: #1f2633;
-	border: 1px solid #05070b;
-	border-radius: 4px;
+	padding: 3px;
+	background-color: #292d32;
+	border: 1px solid #15181b;
+	border-radius: 3px;
 	z-index: 1;
 
+	.query {
+		flex: none;
+	}
 	input {
 		width: 160px;
 		margin: 0;
@@ -1329,31 +2523,43 @@ export default class GraphEditor extends Vue {
 	.count {
 		min-width: 52px;
 		padding: 0 6px;
-		color: #a6bad2;
-		font-size: 11px;
+		color: #abb3bd;
+		font-size: 12px;
 		text-align: right;
 	}
 }
 .menu {
 	position: absolute;
-	width: 200px;
-	background-color: #1f2633;
-	border: 1px solid #05070b;
-	border-radius: 4px;
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+	width: 220px;
+	padding: 4px;
+	background-color: #292d32;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
 	z-index: 1;
 
+	.query {
+		flex: none;
+		margin-bottom: 4px;
+	}
 	input {
 		width: 100%;
 		margin: 0;
 		box-sizing: border-box;
 	}
 	.items {
-		max-height: 120px;
+		max-height: 220px;
 		overflow: auto;
 	}
+	.items::-webkit-scrollbar {
+		width: 8px;
+	}
+	.items::-webkit-scrollbar-thumb {
+		background-color: #4a5058;
+		border-radius: 4px;
+	}
 	.item {
-		padding: 2px 8px;
+		padding: 3px 6px;
 		cursor: default;
 	}
 	.item .row {
@@ -1365,27 +2571,61 @@ export default class GraphEditor extends Vue {
 	}
 	.item.active {
 		color: #fff;
-		background-color: #2566a8;
+		background-color: #3a4048;
 	}
 	.item.disabled {
-		color: #7d8ea4;
-	}
-	.item.disabled.active {
-		background-color: #303c50;
+		color: #7d848c;
 	}
 	.why {
-		color: #a6bad2;
-		font-size: 11px;
-		line-height: 14px;
+		color: #abb3bd;
+		font-size: 12px;
+		line-height: 15px;
 		white-space: normal;
 	}
 	.category,
 	.empty {
-		color: #a6bad2;
-		font-size: 11px;
+		color: #abb3bd;
+		font-size: 12px;
 	}
 	.empty {
-		padding: 2px 8px;
+		padding: 3px 6px;
 	}
+}
+.item-menu {
+	width: 230px;
+
+	.items {
+		max-height: 330px;
+	}
+	.item .grow {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.item .category {
+		flex-shrink: 0;
+		margin-left: 10px;
+	}
+	.item:hover {
+		color: #fff;
+		background-color: #3a4048;
+	}
+	.item.disabled:hover {
+		color: #7d848c;
+		background-color: transparent;
+	}
+	.item.starts-group {
+		margin-top: 3px;
+		padding-top: 6px;
+		border-top: 1px solid #3a4048;
+	}
+}
+.zoom {
+	position: absolute;
+	right: 8px;
+	bottom: 6px;
+	color: #7d848c;
+	font-size: 12px;
+	pointer-events: none;
 }
 </style>

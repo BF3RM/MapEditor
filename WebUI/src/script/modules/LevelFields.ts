@@ -1,0 +1,89 @@
+/**
+ * Field edits of the entities that a level, a subworld or a layer holds itself.
+ *
+ * The server keeps them with the gameplay edits (ext/Server/GameplayEdits.lua, kind 'level'). They reach the game only
+ * through a project build. A placed object keeps its edits on its GameObject instead.
+ */
+import { clearError, gameplay, keysOf, loadChanges, runOp, showError } from '@/script/modules/Gameplay';
+import { BlueprintComponent, partitionPath } from '@/script/modules/BlueprintGraph';
+import { addToTree, IEbxRecord, IEbxRecordDraft, PathStep } from '@/script/modules/StructuralOverrides';
+import { errorText } from '@/script/modules/Utils';
+import { inEngine } from '@/script/modules/VEXT';
+import { typedTable } from '@/script/types/GameObject';
+
+// The level graphs show an error under this name.
+export const levelFields = 'level fields';
+
+export async function loadLevelFields() {
+	if (!inEngine) return;
+	clearError(levelFields);
+	try {
+		await loadChanges();
+	} catch (error) {
+		showError('Could not load the field edits: ' + errorText(error), levelFields);
+	}
+}
+
+/** Why the fields of an object in a level graph cannot change, or ''. */
+export function levelFieldProblem(component: BlueprintComponent, isRoot: boolean): string {
+	if (/ReferenceObjectData$/.test(component.typeName)) return 'Placed object. Select it in the level to edit it.';
+	if (isRoot || component.typeName === 'InterfaceDescriptorData') return 'Values are read-only here.';
+	return inEngine ? '' : 'Values can change only in the game.';
+}
+
+// The server counts array elements from zero, a record path from one.
+function fieldText(path: PathStep[]): string {
+	let text = '';
+	for (const step of path) {
+		const key = typeof step === 'object' ? step.index! : step;
+		if (typeof key === 'number') text += '[' + (key - 1) + ']';
+		else text += (text ? '.' : '') + key;
+	}
+	return text;
+}
+
+function fieldPath(text: string): PathStep[] {
+	return keysOf(text).map((key) => (/^\d+$/.test(key) ? Number(key) + 1 : key));
+}
+
+export function setLevelField(component: BlueprintComponent, draft: IEbxRecordDraft) {
+	if (draft.op !== 'set') {
+		return Promise.reject(new Error('Components of a level entity cannot be added or removed'));
+	}
+
+	const field = fieldText(draft.path);
+	const change = {
+		kind: 'level',
+		path: partitionPath(component.partitionGuid),
+		partition: component.partitionGuid,
+		instance: component.id,
+		field,
+		value: draft.value
+	};
+	const name = 'Edit ' + component.name + ' ' + field;
+	return runOp(name, 'edit', change, levelFields, component.id + '/' + field).catch((error) => {
+		// The graph that sent the edit shows the refusal.
+		clearError(levelFields);
+		throw error;
+	});
+}
+
+/** The saved edits that the loaded level has no place for, or whose stock value it changed. */
+export function unfitLevelFields(): string {
+	return gameplay.changes
+		.filter((change) => change.kind === 'level' && (change.missing || change.conflict))
+		.map((change) => change.label + ': ' + change.note)
+		.join('. ');
+}
+
+/** The edited values of one entity, as the property rows show them. Reactive on the edits. */
+export function levelOverrides(id: string): any {
+	const out: any = {};
+	for (const change of gameplay.changes) {
+		if (change.kind === 'level' && change.instance === id) {
+			const record = { op: 'set', value: typedTable(change.type || '', change.value) } as IEbxRecord;
+			addToTree(out, fieldPath(change.field), record);
+		}
+	}
+	return out;
+}

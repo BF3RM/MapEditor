@@ -1,10 +1,34 @@
 export type PinDirection = 'in' | 'out';
 
+const pinColors: Record<string, string> = {
+	float: '#8fd18f',
+	float2: '#a59cf5',
+	float3: '#a59cf5',
+	floatN: '#a59cf5',
+	float4: '#e2c35b',
+	bool: '#e07a7a',
+	state: '#65b5ed',
+	event: '#ffffff',
+	reference: '#80b9df',
+	property: '#57d953',
+	link: '#58b6eb'
+};
+
+export const pinColor = (type: string) => pinColors[type] || '#8a9096';
+
 export interface GraphPin {
 	key: string;
 	label: string;
 	type: string;
+	// Hover text, one line per '\n'.
+	hint?: string;
+	// Leaves a gap above the pin, between groups of pins.
+	startsGroup?: boolean;
 }
+
+// A node one line high with a single pin. An input or output is a pin of the graph's own interface. A tag stands for
+// an object outside this graph.
+export type GraphNodeShape = 'input' | 'output' | 'tag';
 
 export interface GraphNode {
 	id: string;
@@ -17,6 +41,29 @@ export interface GraphNode {
 	live?: boolean;
 	// Extra text that Find matches, such as a state's clip name.
 	keywords?: string;
+	shape?: GraphNodeShape;
+	// Smaller text under the title, such as the instance's own name.
+	subtitle?: string;
+	// Lines in the head under the title, such as a few effective field values.
+	values?: string[];
+	// Shown in the head as the letters C and S.
+	realm?: 'Client' | 'Server' | 'Both';
+	// Input pin on the head, for wires that end at the object itself.
+	headPin?: GraphPin;
+	// Hover text on the node, one line per '\n', after the title, realm and values.
+	hint?: string;
+	// Colours the head by what the node is: texture, input, parameter, operation, output, prefab or object.
+	category?: string;
+}
+
+// The pin on the head comes first.
+export function inputPins(node: GraphNode) {
+	return node.headPin ? [node.headPin, ...node.inputs] : node.inputs;
+}
+
+// Whether the head holds more than a title.
+export function isSchematic(node: GraphNode) {
+	return !!(node.subtitle || node.values || node.realm || node.headPin);
 }
 
 export interface GraphEdge {
@@ -25,8 +72,13 @@ export interface GraphEdge {
 	output: string;
 	to: string;
 	input: string;
+	// A labelled wire is drawn as a state transition between node bounds instead of between pins.
 	label?: string;
 	live?: boolean;
+	// Position in the owner's array. Wires that leave the same output pin show their rank by this order.
+	order?: number;
+	// Hover text, one line per '\n'.
+	hint?: string;
 }
 
 export interface PinRef {
@@ -60,6 +112,23 @@ export type GraphEdit =
 	| { kind: 'copy' | 'cut' | 'duplicate'; nodes: string[] }
 	| { kind: 'paste'; x: number; y: number };
 
-export function isLayoutEdit(edit: GraphEdit) {
-	return edit.kind === 'move' || edit.kind === 'copy';
+const namedKeys: Record<number, string> = {
+	8: 'backspace',
+	9: 'tab',
+	13: 'enter',
+	27: 'escape',
+	33: 'pageup',
+	36: 'home',
+	37: 'arrowleft',
+	38: 'arrowup',
+	39: 'arrowright',
+	40: 'arrowdown',
+	46: 'delete',
+	113: 'f2'
+};
+
+// Gameface can leave e.key undefined, so keys are identified by their key code.
+export function keyName(e: KeyboardEvent) {
+	const code = e.keyCode || e.which;
+	return namedKeys[code] || String.fromCharCode(code).toLowerCase();
 }
