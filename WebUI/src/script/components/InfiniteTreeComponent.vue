@@ -1,26 +1,36 @@
 <template>
-	<!-- Gameface port: vue-virtual-scroller's RecycleScroller RECYCLES DOM nodes (reuses
-	     the same <div> pool for different items and re-renders on internal rAF/resize
-	     timers). In Gameface that means the node you're clicking can be recycled between
-	     mousedown and mouseup, so the click is LOST -> selecting a folder intermittently
-	     does nothing. Replaced with a lightweight own virtualization: a windowed plain
-	     list with a STABLE :key per node.id. When idle (not scrolling) the visible set is
-	     stable -> zero DOM churn -> every click lands; still only renders the viewport
-	     window (+buffer) so the Hierarchy (thousands of nodes) stays fast. -->
-	<div :class="className" class="scrollable it-scroller" ref="scroller" @scroll="onScroll">
-		<div class="it-sizer" :style="{ height: totalHeight + 'px' }">
-			<div class="it-window" :style="{ transform: 'translateY(' + offsetY + 'px)' }">
-				<div class="it-row" v-for="vi in visibleNodes" :key="vi.node.id" :style="{ height: rowHeight + 'px' }">
+	<!-- Own virtualisation: only the rows in view (plus a buffer) exist, in a fixed pool of
+	     elements. A row keeps its element while it is in view, so nothing changes under the
+	     cursor between mousedown and mouseup unless the list scrolls; clicks and the eye button
+	     go through one delegated listener on the scroller, which reads the row's data-node-id. -->
+	<div class="it-root">
+		<div :class="className" class="it-scroller" ref="scroller" @scroll="onScroll">
+			<div class="it-sizer" :style="{ height: totalHeight + 'px' }">
+				<div
+					class="it-row"
+					v-for="row in rows"
+					:key="row.slot"
+					:style="{ height: rh + 'px', transform: 'translateY(' + row.index * rh + 'px)' }"
+				>
 					<slot
 						v-bind="{
-							node: vi.node,
+							node: row.node,
 							tree: tree,
-							index: vi.index,
+							index: row.index,
 							data: data
 						}"
 					/>
 				</div>
 			</div>
+		</div>
+		<!-- Gameface draws no scrollbar of its own. -->
+		<div class="it-track" ref="track" v-show="thumb" @mousedown.prevent.stop="onTrackDown">
+			<div
+				v-if="thumb"
+				class="it-thumb"
+				:class="{ dragging: dragOffset !== null }"
+				:style="{ height: thumb.height + 'px', transform: 'translateY(' + thumb.top + 'px)' }"
+			></div>
 		</div>
 	</div>
 </template>
@@ -28,6 +38,7 @@
 <script lang="ts">
 import InfiniteTree, { Node } from 'infinite-tree';
 import { Component, Prop, Ref, Vue, Watch } from 'vue-property-decorator';
+import { clampScroll, scrollForThumb, scrollToReveal, thumbFor, visibleRange } from '@/script/modules/ListWindow';
 
 const lcfirst = (str: string) => {
 	str += '';
@@ -104,6 +115,10 @@ export default class InfiniteTreeComponent extends Vue {
 	private scrollTop = 0;
 	private viewportH = 400;
 	private readonly BUFFER = 6; // rows rendered above/below the viewport
+	private scrollFrame = 0;
+	private lastScrollAt = 0;
+	// Scrollbar drag: where on the thumb it was grabbed, null when not dragging.
+	private dragOffset: number | null = null;
 
 	@Prop({
 		type: Function,
@@ -159,10 +174,7 @@ export default class InfiniteTreeComponent extends Vue {
 		this.treeVersion++; // force re-render (tree is non-reactive)
 
 		// When the search changes, it makes sense to view the results from the top.
-		this.scrollTop = 0;
-		if (this.scroller) {
-			this.scroller.scrollTop = 0;
-		}
+		this.setScroll(0);
 	}
 
 	@Prop({
@@ -216,6 +228,7 @@ export default class InfiniteTreeComponent extends Vue {
 		});
 		this.$nextTick(() => this.measure());
 		window.addEventListener('resize', this.measure);
+		window.addEventListener('mouseup', this.measureLater);
 
 		// Gameface port: DELEGATED row activation. Per-row @mousedown listeners silently
 		// fail on the Scene Instances tree (rows are rebuilt as objects stream in). One
@@ -280,21 +293,87 @@ export default class InfiniteTreeComponent extends Vue {
 		this.$emit('node-activate', { node, event: e });
 	};
 
-	updated() {
-		// Catch panel (dock) resizes that don't fire a window resize event. Guarded by
-		// equality so it converges instead of looping.
-		this.measure();
+	@Watch('totalHeight')
+	onTotalHeightChange() {
+		// The list got longer or shorter: keep our position on the real one. Reading the element
+		// forces a layout, which is why this does not run for updates that a scroll caused.
+		this.$nextTick(() => {
+			this.measure();
+			this.setScroll(this.scrollTop);
+		});
+	}
+
+	// Dragging a dock divider or toggling a panel resizes the list without a window resize.
+	private measureLater() {
+		setTimeout(() => this.measure(), 50);
 	}
 
 	measure() {
-		const el = this.$refs.scroller as HTMLElement;
-		if (!el) return;
-		if (el.clientHeight && el.clientHeight !== this.viewportH) this.viewportH = el.clientHeight;
+		const el = this.scroller;
+		if (el && el.clientHeight && el.clientHeight !== this.viewportH) {
+			this.viewportH = el.clientHeight;
+		}
 	}
 
+	// At most one update per frame, however many scroll events a frame brings.
 	onScroll() {
-		const el = this.$refs.scroller as HTMLElement;
-		if (el) this.scrollTop = el.scrollTop;
+		this.lastScrollAt = Date.now();
+		if (this.scrollFrame) {
+			return;
+		}
+		this.scrollFrame = requestAnimationFrame(() => {
+			this.scrollFrame = 0;
+			if (this.scroller) {
+				this.measure();
+				this.scrollTop = this.scroller.scrollTop;
+			}
+		});
+	}
+
+	/** True while the list is moving: the row under the cursor then says nothing about intent. */
+	public isScrolling(): boolean {
+		return this.dragOffset !== null || Date.now() - this.lastScrollAt < 150;
+	}
+
+	// Never beyond the last row. The element is not read back: straight after the list changed
+	// its height is not laid out yet, and Gameface returns the value unclamped.
+	private setScroll(top: number) {
+		this.scrollTop = clampScroll(top, this.totalHeight, this.viewportH);
+		if (this.scroller) {
+			this.scroller.scrollTop = this.scrollTop;
+		}
+	}
+
+	private onTrackDown(e: MouseEvent) {
+		if (e.button !== 0 || !this.thumb) {
+			return;
+		}
+		const y = e.clientY - (this.$refs.track as HTMLElement).getBoundingClientRect().top;
+		const onThumb = y >= this.thumb.top && y <= this.thumb.top + this.thumb.height;
+		// Beside the thumb: the thumb jumps there and can be dragged on.
+		this.dragOffset = onThumb ? y - this.thumb.top : this.thumb.height / 2;
+		window.addEventListener('mousemove', this.onThumbMove, true);
+		window.addEventListener('mouseup', this.stopThumbDrag, true);
+		this.onThumbMove(e);
+	}
+
+	// Methods, not arrow properties: in those, `this` has only the initial data.
+	private onThumbMove(e: MouseEvent) {
+		// Gameface can lose the mouseup, for example outside the window.
+		if (e.buttons === 0) {
+			this.stopThumbDrag();
+			return;
+		}
+		e.preventDefault();
+		e.stopPropagation();
+		const y = e.clientY - (this.$refs.track as HTMLElement).getBoundingClientRect().top;
+		this.setScroll(scrollForThumb(y - (this.dragOffset || 0), this.totalHeight, this.viewportH, this.viewportH));
+	}
+
+	private stopThumbDrag() {
+		this.dragOffset = null;
+		window.removeEventListener('mousemove', this.onThumbMove, true);
+		window.removeEventListener('mouseup', this.stopThumbDrag, true);
 	}
 
 	private get filteredNodes(): Node[] {
@@ -313,21 +392,19 @@ export default class InfiniteTreeComponent extends Vue {
 		return this.rowHeight || 25;
 	}
 
-	get startIndex(): number {
-		return Math.max(0, Math.floor(this.scrollTop / this.rh) - this.BUFFER);
+	private get thumb() {
+		// The track is as high as the viewport.
+		return thumbFor(this.scrollTop, this.totalHeight, this.viewportH, this.viewportH);
 	}
 
-	get endIndex(): number {
-		return Math.min(
-			this.filteredNodes.length,
-			Math.ceil((this.scrollTop + this.viewportH) / this.rh) + this.BUFFER
-		);
-	}
-
-	get visibleNodes(): { node: Node; index: number }[] {
+	// The rows in view. `slot` picks the element: a fixed pool is reused in turn, so scrolling by
+	// one row changes one element and creates none.
+	get rows(): { slot: number; node: Node; index: number }[] {
 		const items = this.filteredNodes;
-		const out: { node: Node; index: number }[] = [];
-		for (let i = this.startIndex; i < this.endIndex && i < items.length; i++) {
+		const { start, end } = visibleRange(this.scrollTop, this.viewportH, this.rh, items.length, this.BUFFER);
+		const pool = Math.ceil(this.viewportH / this.rh) + 1 + 2 * this.BUFFER;
+		const out: { slot: number; node: Node; index: number }[] = [];
+		for (let i = start; i < end; i++) {
 			const node = items[i] as any;
 			// PERF (Gameface): markNodesRaw only tags nodes present at loadData. Nodes that
 			// STREAM in afterwards (added via addChildNodes as the level loads its objects) stay
@@ -339,36 +416,53 @@ export default class InfiniteTreeComponent extends Vue {
 				node._isVue = true;
 				node.__raw = true;
 			}
-			out.push({ node: items[i], index: i });
+			out.push({ slot: i % pool, node, index: i });
 		}
-		return out;
+		// In pool order, so that scrolling does not move elements around either.
+		return out.sort((a, b) => a.slot - b.slot);
 	}
 
 	get totalHeight(): number {
 		return this.filteredNodes.length * this.rh;
 	}
 
-	get offsetY(): number {
-		return this.startIndex * this.rh;
-	}
-
 	public scrollTo(node: Node) {
 		this.openParentNodes(node);
-		const el = this.$refs.scroller as HTMLElement;
-		if (!el) {
+		this.measure();
+		const index = this.filteredNodes.indexOf(node);
+		if (index < 0) {
 			return;
 		}
-		const nodeIndex = this.filteredNodes.findIndex((i) => i.id === node.id);
-		if (nodeIndex < 0) {
-			return;
+		const top = scrollToReveal(index, this.scrollTop, this.viewportH, this.rh, this.filteredNodes.length);
+		if (top !== null) {
+			this.settleScroll(top);
 		}
-		const nodeTop = nodeIndex * this.rh;
-		const viewTop = el.scrollTop;
-		const viewBottom = viewTop + el.clientHeight;
-		// Only scroll if the node isn't already visible.
-		if (nodeTop < viewTop || nodeTop + this.rh > viewBottom) {
-			el.scrollTop = Math.max(nodeTop - 0.25 * el.clientHeight, 0);
-			this.scrollTop = el.scrollTop;
+	}
+
+	// Opened folders make the list longer, and the element can only scroll there once that is
+	// rendered (next tick) and laid out (in Gameface, up to a frame later).
+	private settleScroll(top: number) {
+		this.setScroll(top);
+		const target = this.scrollTop;
+		const again = () => {
+			// Unless the user has scrolled on in the meantime.
+			if (this.scroller && this.scrollTop === target) {
+				this.setScroll(target);
+			}
+		};
+		this.$nextTick(() => {
+			this.setScroll(target);
+			requestAnimationFrame(() => requestAnimationFrame(again));
+		});
+	}
+
+	/** Opens the node and puts it at the top of the list. */
+	public jumpTo(node: Node) {
+		this.openParentNodes(node);
+		this.tree.openNode(node);
+		const index = this.filteredNodes.indexOf(node);
+		if (index >= 0) {
+			this.settleScroll(index * this.rh);
 		}
 	}
 
@@ -397,6 +491,11 @@ export default class InfiniteTreeComponent extends Vue {
 
 	beforeDestroy() {
 		window.removeEventListener('resize', this.measure);
+		window.removeEventListener('mouseup', this.measureLater);
+		if (this.scrollFrame) {
+			cancelAnimationFrame(this.scrollFrame);
+		}
+		this.stopThumbDrag();
 		const sc = this.$refs.scroller as HTMLElement;
 		if (sc) {
 			sc.removeEventListener('mousedown', this.onDelegatedActivate);
@@ -417,26 +516,58 @@ export default class InfiniteTreeComponent extends Vue {
 </script>
 <style scoped>
 .scroll-box {
-	width: 100%;
-	height: 100%;
 	overflow: auto;
 }
-.it-scroller {
+.it-root {
 	position: relative;
+	overflow: hidden;
+}
+.it-scroller {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 12px;
+	bottom: 0;
+	/* Rows are reused for other nodes, so they are no anchor to hold the position by. */
+	overflow-anchor: none;
+}
+/* Browsers: only the bar below, not theirs as well. */
+.it-scroller::-webkit-scrollbar {
+	width: 0;
+	height: 8px;
+}
+.it-scroller::-webkit-scrollbar-thumb {
+	background: #4a566b;
 }
 .it-sizer {
 	position: relative;
 	width: 100%;
 }
-.it-window {
+/* Positioned, so the node's `.selected::after` blue bar anchors to its own row. */
+.it-row {
 	position: absolute;
 	top: 0;
 	left: 0;
 	right: 0;
 }
-/* position:relative so the node's `.selected::after` blue bar (position:absolute)
-   anchors to its own row, not to the whole window. */
-.it-row {
-	position: relative;
+.it-track {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: 12px;
+	background: rgba(5, 7, 11, 0.35);
+}
+.it-thumb {
+	position: absolute;
+	top: 0;
+	left: 2px;
+	right: 2px;
+	border-radius: 4px;
+	background: #4a566b;
+}
+.it-thumb:hover,
+.it-thumb.dragging {
+	background: #6b7a8d;
 }
 </style>
