@@ -789,6 +789,7 @@ export default defineComponent({
 
 	.input-large {
 		height: 32px;
+		line-height: 22px;
 		border: 1px solid #555d65;
 		border-radius: 2px;
 		background: #15181b;
