@@ -96,6 +96,8 @@ export default class VEXTInterface {
 			SetProjectData: signals.setProjectData.emit,
 			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit,
 			ProjectImportFinished: signals.projectImportFinished.emit,
+			MapStatus: signals.setMapStatus.emit,
+			ProjectTest: signals.setProjectTest.emit,
 			SetDependencies: (payload: any) => signals.setDependencies.emit(asList(payload)),
 			DependencyResult: signals.dependencyResult.emit,
 			SetBlueprintOverrides: (payload: any) => this.SetBlueprintOverrides(payload),

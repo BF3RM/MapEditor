@@ -192,7 +192,8 @@ local function finishLevelBuild(result)
 	if player then
 		projectResult(player, 'success', build.where .. '\nTest Build plays it on this level.\nTo install it: 1. Copy the folder into ' ..
 			'Admin/Mods of your server. 2. Add its name, ' .. result.path:lastSegment() .. ', as a line to Admin/ModList.txt. 3. Restart ' ..
-			'the server.\nThe next build of this project replaces the folder.', result.path)
+			'the server.\nTo play alone, add the line vu.DisablePreRound true to Admin/Startup.txt. Without it the game waits for ' ..
+			'more players.\nThe next build of this project replaces the folder.', result.path)
 	end
 end
 

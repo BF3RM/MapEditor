@@ -77,7 +77,14 @@
 			</div>
 		</div>
 		<i class="me-grow"></i>
-		<span v-if="saved" :key="saved" class="saved">Saved {{ savedTime }}</span>
+		<div v-if="testing" class="test">
+			<span title="The objects of your project are back in the Outliner after Return to Editing."
+				>Testing the build</span
+			>
+			<div class="me-button" @click="returnToEditing">Return to Editing</div>
+		</div>
+		<span v-else-if="changed" class="changed" :title="saved ? 'Saved ' + savedTime : ''">Unsaved changes</span>
+		<span v-else-if="saved" :key="saved" class="saved">Saved {{ savedTime }}</span>
 		<key-tip keys="F1" description="Game view" :needsCtrl="false" :needsShift="false" />
 		<div class="fx-select" :class="{ open: viewMenuOpen }" v-tooltip="'View mode'">
 			<div class="fx-select-value" @click.stop="toggleViewMenu">
@@ -127,6 +134,12 @@ export default class EditorToolbar extends Vue {
 
 	// When the current project was last saved, in milliseconds.
 	saved = 0;
+
+	// The History changed after the save.
+	changed = false;
+
+	// A level with a build runs in place of the project (File > Test Build).
+	testing = false;
 
 	// Index of the currently open top-level menu (File=0/Edit=1...), or null.
 	openMenu: number | null = null;
@@ -266,7 +279,15 @@ export default class EditorToolbar extends Vue {
 		signals.terrainBrushChanged.connect(() => {
 			this.terrainActive = window.editor.terrainBrush.active;
 		});
-		signals.setCurrentProjectHeader.connect((header) => (this.saved = Number(header.timeStamp) || 0));
+		signals.historyChanged.connect(() => (this.changed = true));
+		signals.setCurrentProjectHeader.connect((header) => {
+			const saved = Number(header.timeStamp) || 0;
+			if (saved !== this.saved) this.changed = false;
+			this.saved = saved;
+		});
+		signals.setProjectTest.connect(({ status, canReturn }) => {
+			this.testing = Boolean(canReturn) && status !== 'starting';
+		});
 		// Close any open menu when clicking elsewhere (the title/entry handlers use
 		// @click.stop so they don't trigger this).
 		document.addEventListener('click', this.closeMenus);
@@ -276,6 +297,10 @@ export default class EditorToolbar extends Vue {
 	beforeDestroy() {
 		document.removeEventListener('click', this.closeMenus);
 		document.removeEventListener('keydown', this.onKey);
+	}
+
+	returnToEditing() {
+		window.vext.SendEvent('TestBuild', 'return');
 	}
 
 	closeMenus() {
@@ -289,7 +314,7 @@ export default class EditorToolbar extends Vue {
 
 	get menus(): IMenuEntry[] {
 		const order = ['File', 'Edit', 'Assets', 'Gameplay', 'Prefabs'];
-		const fileOrder = ['New Map', 'Open', 'Save', 'Save as'];
+		const fileOrder = ['New Map', 'Open Project', 'Save', 'Save as'];
 		const sorted = (entries: IMenuEntry[], labels: string[]) => {
 			const rank = (label = '') => (labels.includes(label) ? labels.indexOf(label) : labels.length);
 			return [...entries].sort((a, b) => rank(a.label) - rank(b.label));
@@ -524,8 +549,30 @@ export default class EditorToolbar extends Vue {
 	min-width: 8px;
 }
 
-.saved {
+.test {
+	display: flex;
+	align-items: center;
 	margin-right: 14px;
+	color: #e0b050;
+
+	.me-button {
+		height: 22px;
+		line-height: 22px;
+		margin-left: 10px;
+		background-color: #3a4047;
+	}
+}
+
+.saved,
+.changed {
+	margin-right: 14px;
+}
+
+.changed {
+	color: #e0b050;
+}
+
+.saved {
 	color: #8d96a0;
 	animation: saved 4s;
 }

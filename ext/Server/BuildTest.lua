@@ -11,7 +11,7 @@ BuildTest = class 'BuildTest'
 
 local ProjectLevel = require "__shared/ProjectLevel"
 
-BuildTest.RUNNING_ERROR = 'A Test Build is running. Choose File, Test Build, Return to Editing first.'
+BuildTest.RUNNING_ERROR = 'A test of a build is running. Choose File > Return to Editing first.'
 
 ---@type Logger
 local m_Logger = Logger("BuildTest", false)
@@ -114,7 +114,8 @@ local function Lower(p_Name)
 	return tostring(p_Name):gsub('.*/', ''):lower()
 end
 
----Why the latest build cannot be tested now, or nil.
+---Why the latest build cannot be tested now, or nil. The second result says whether a new build changes that.
+---@return string|nil reason, boolean|nil needsBuild
 function BuildTest:Refusal()
 	local s_Build = self.m_Build
 	local s_Header = ProjectManager.m_CurrentProjectHeader
@@ -126,10 +127,10 @@ function BuildTest:Refusal()
 		return 'The extension reloaded during this level. Reload the level before testing.'
 	end
 	if s_Build == nil then
-		return 'Build the project first.'
+		return 'Build the project first.', true
 	end
 	if s_Header == nil or s_Header.id ~= s_Build.projectId or s_Header.timeStamp ~= s_Build.timeStamp then
-		return 'The loaded project is not the saved revision that was built. Save and build again.'
+		return 'The loaded project is not the saved revision that was built. Save and build again.', true
 	end
 	if ProjectManager.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or ServerTransactionManager.m_LoadingInProgress then
 		return 'Wait for the project to finish loading.'
@@ -144,7 +145,7 @@ function BuildTest:Refusal()
 		s_Baseline = ServerTransactionManager.m_LoadingProjectLastTransactionId or 0
 	end
 	if #ServerTransactionManager.m_Transactions + #ServerTransactionManager.m_Queue > s_Baseline or self.m_Changes ~= s_Build.changes then
-		return 'The level has edits after the build. Save and build again, so Return to Editing keeps them.'
+		return 'The level has edits after the build. Save and build again, so Return to Editing keeps them.', true
 	end
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
@@ -171,9 +172,9 @@ function BuildTest:SendStatus(p_Player, p_Status, p_Message)
 end
 
 function BuildTest:OnStart(p_Player)
-	local s_Refusal = self:Refusal()
+	local s_Refusal, s_NeedsBuild = self:Refusal()
 	if s_Refusal then
-		self:SendStatus(p_Player, 'error', s_Refusal)
+		self:SendStatus(p_Player, s_NeedsBuild and 'unbuilt' or 'error', s_Refusal)
 		return
 	end
 

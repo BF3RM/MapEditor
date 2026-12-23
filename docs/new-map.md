@@ -17,7 +17,7 @@ You fill the map with the usual tools: objects, prefabs, terrain, light and mode
 
 ## Objects of the game modes
 
-The outliner shows the objects of the loaded mode under **Vanilla**, in the folder of the mode: `base_us`, `flag_A`, `flag_A_spawn_1`, `stage_1_station_A` and so on. Move, turn, copy and delete them with the normal tools. Undo works as usual. Players see the change after **Save and Reload**, because the game reads these objects only when a level loads.
+The outliner shows the objects of the loaded mode under **Vanilla**, in the folder of the mode: `base_us`, `flag_A`, `flag_A_spawn_1`, `stage_1_station_A` and so on. Move, turn, copy and delete them with the normal tools. Undo works as usual. The start positions of Team Deathmatch are in one row for each zone. The tick of that row selects all of them. Players see the change after **Save and Reload**, because the game reads these objects only when a level loads.
 
 - A flag takes its spawns along. Each spawn is also an object of its own, below the flag.
 - A copy of a flag has its own spawns and gets the first letter that no other flag has. Its letter stays when another flag goes later. The outliner shows it with the name of the original.
@@ -44,6 +44,6 @@ Making a map again keeps the ids of its objects. A change in Map Settings makes 
 
 `BuildLevel.lua` sends Rime the request together with the content: placed objects, changes of the map's own objects, terrain strokes and imported assets. Nothing of the edited level's file is read back, so a build depends on the project only.
 
-The server does not know the author's file name, so Test Build has Rime make the same content as `EditorMap` and stages it like the map of a project. **Return to Editing** loads the saved project again.
+The server does not know the author's file name, so Test Build has Rime make the same content as `EditorMap` and stages it like the map of a project. **Return to Editing** loads the saved project again. Test Build starts with a new build when the project has no build of its last change.
 
 `ProjectLevel.lua` in the built mod adds the level to the game's list of levels, on the server and on the client. It applies the changes of the map's own objects when the level's data loads, in the editor and in the built mod. It also mounts `Chunks/NAME`. Without that the server waits forever at "Loading terrain".

@@ -9,13 +9,13 @@
 		<template v-if="showBuild">
 			<div class="container build-container">
 				<div class="alert" :class="buildAlertClass" v-if="build.status">
-					<div class="build-title">{{ buildTitle }}</div>
+					<div class="build-title">{{ buildTitle }}{{ build.status === 'building' ? elapsed : '' }}</div>
 					<div class="build-line">Project: {{ build.projectName }}</div>
 					<div class="build-line" v-if="build.path">Output folder: {{ build.path }}</div>
 					<div class="build-line" v-if="build.message">{{ build.message }}</div>
 				</div>
 				<div class="alert" :class="testAlertClass" v-if="test.status">
-					<div class="build-title">{{ testTitle }}</div>
+					<div class="build-title">{{ testTitle }}{{ elapsed }}</div>
 					<div class="build-line" v-if="test.message">{{ test.message }}</div>
 				</div>
 			</div>
@@ -89,8 +89,8 @@
 		</template>
 		<template v-else>
 			<div class="container">
-				<div class="alert" v-if="hint">
-					{{ hint }}
+				<div class="alert" :class="{ 'build-pending': pending }" v-if="hint">
+					{{ hint }}{{ pending === 'load' ? elapsed : '' }}
 				</div>
 				<div class="saves-wrapper">
 					<div class="list-wrapper">
@@ -128,8 +128,8 @@
 				</div>
 				<div class="alert alert-success save-info-bar" v-if="selectedSave">
 					<span class="save-info-label">Selected save info:</span>
-					<span>Map name: {{ selectedSave.mapName }}</span>
-					<span>Gamemode: {{ selectedSave.gameModeName }}</span>
+					<span>Map: {{ selectedSave.mapTitle }}</span>
+					<span>Game mode: {{ selectedSave.gameModeTitle }}</span>
 					<!--<span v-if="selectedSave">Bundles: {{selectedSave.requiredBundles}}</span>-->
 				</div>
 			</div>
@@ -177,7 +177,7 @@ import {
 	RequestLoadProjectMessage,
 	RequestProjectDataMessage
 } from '@/script/messages/MessagesIndex';
-import { signals } from '@/script/modules/Signals';
+import { ProjectTest, signals } from '@/script/modules/Signals';
 import { gameplay, settleGameplayEdits } from '@/script/modules/Gameplay';
 import { renewMotions } from '@/script/components/EditorComponents/Weapon/WeaponMotions';
 import { takeChangedFiles } from '@/script/components/EditorComponents/Weapon/WeaponSounds';
@@ -196,7 +196,7 @@ export default defineComponent({
 	},
 	data() {
 		return {
-			title: 'Projects',
+			title: 'Open Project',
 			projects: {} as Record<string, any[]>,
 			selectedProjectName: '',
 			selectedSaveIndex: 0,
@@ -235,13 +235,13 @@ export default defineComponent({
 				// the server marks a failure that can pass without changes, such as a build already running
 				retry: false
 			},
-			// Test Build plays the latest successful build on the loaded level until Return to Editing. The server
-			// answers through ProjectTest. canReturn: the level runs the build and must reload the project.
-			test: {
-				status: '' as '' | 'starting' | 'testing' | 'returning' | 'error',
-				message: '',
-				canReturn: false
-			}
+			// Test Build plays the latest successful build on the loaded level until Return to Editing.
+			test: { status: '', message: '', canReturn: false } as Required<ProjectTest>,
+			// Test Build builds first when the server has no build of the project as it is now.
+			testAfterBuild: false,
+			// Counts while this window shows work of the server
+			seconds: 0,
+			clock: 0
 		};
 	},
 	computed: {
@@ -311,8 +311,26 @@ export default defineComponent({
 					return '';
 			}
 		},
+		isWaiting(): boolean {
+			return (
+				this.build.status === 'building' ||
+				this.test.status === 'starting' ||
+				this.test.status === 'returning' ||
+				this.pending === 'load'
+			);
+		},
+		elapsed(): string {
+			return this.isWaiting ? ` ${this.seconds} s` : '';
+		},
 		testAlertClass(): string {
 			return this.test.status === 'error' ? '' : 'build-pending';
+		}
+	},
+	watch: {
+		isWaiting(isWaiting: boolean) {
+			window.clearInterval(this.clock);
+			this.seconds = 0;
+			if (isWaiting) this.clock = window.setInterval(() => this.seconds++, 1000);
 		}
 	},
 	mounted() {
@@ -330,7 +348,7 @@ export default defineComponent({
 			this.state.visible = true;
 		});
 
-		signals.menuRegistered.emit(['File', 'Open'], () => {
+		signals.menuRegistered.emit(['File', 'Open Project'], () => {
 			window.vext.SendMessage(new GetProjectsMessage());
 			// open on the loaded project, not on whatever was clicked last time (it may since have been deleted)
 			const current = this.currentProjectHeader.projectName;
@@ -341,32 +359,18 @@ export default defineComponent({
 			this.hint = '';
 			this.showNewSave = false;
 			this.showBuild = false;
-			this.title = 'Projects';
+			this.title = 'Open Project';
 			this.state.visible = true;
 		});
 
 		signals.menuRegistered.emit(['File', 'Save and Build Playable Mod'], () => {
-			if (this.build.status === 'building') {
-				this.showBuild = true;
-				this.state.visible = true;
-				return;
-			}
-			const name = this.currentProjectHeader.projectName;
-			if (name && name !== 'Untitled Project') {
-				this.Build(name);
-				return;
-			}
-			this.showBuild = false;
-			this.NewSave();
-			this.buildAfterName = true;
-			this.title = 'Save and Build Playable Mod';
-			this.state.visible = true;
+			this.testAfterBuild = false;
+			this.SaveAndBuild();
 		});
 
 		on(
 			'ProjectBuild',
 			(result: { status: 'building' | 'success' | 'error'; message: string; path?: string; retry?: boolean }) => {
-				const showResult = this.state.visible && this.showBuild;
 				this.build.status = result.status;
 				this.build.message = result.message || '';
 				this.build.path = result.path || '';
@@ -377,7 +381,8 @@ export default defineComponent({
 					const details = [text, result.message, result.path].filter(Boolean).join(': ');
 					Log(succeeded ? LOGLEVEL.INFO : LOGLEVEL.ERROR, details);
 				}
-				if (showResult) this.title = 'Save and Build Playable Mod';
+				if (result.status === 'success' && this.testAfterBuild) this.TestBuild('start');
+				if (result.status === 'error') this.testAfterBuild = false;
 			}
 		);
 
@@ -401,32 +406,54 @@ export default defineComponent({
 			}
 		});
 
-		signals.menuRegistered.emit(['File', 'Test Build'], () => {
-			this.showNewSave = false;
-			this.showBuild = true;
-			this.title = 'Save and Build Playable Mod';
-			this.state.visible = true;
+		signals.menuRegistered.emit(
+			['File', 'Test Build'],
+			() => {
+				this.testAfterBuild = this.build.status === 'building';
+				if (this.testAfterBuild) this.showBuildWindow('Test Build');
+				else this.TestBuild('start');
+			},
+			() => (this.testRunning ? 'A test of a build is running.' : '')
+		);
+
+		signals.menuRegistered.emit(
+			['File', 'Return to Editing'],
+			() => this.TestBuild('return'),
+			() => (this.test.canReturn ? '' : 'No test of a build is running.')
+		);
+
+		signals.setMapStatus.connect(({ status, message }) => {
+			if (this.pending !== 'load') return;
+			if (status === 'making') this.hint = 'Making the map for this server. Only the first load needs this.';
+			if (status === 'loading') this.hint = 'Loading the level.';
+			if (status === 'error') {
+				this.pending = '';
+				this.hint = message;
+			}
 		});
 
-		on(
-			'ProjectTest',
-			(result: {
-				status: '' | 'starting' | 'testing' | 'returning' | 'error';
-				message?: string;
-				canReturn?: boolean;
-			}) => {
-				this.test.status = result.status;
-				this.test.message = result.message || '';
-				this.test.canReturn = Boolean(result.canReturn);
-				if (result.status === 'error') {
-					Log(LOGLEVEL.ERROR, 'Test Build: ' + this.test.message);
-				} else if (result.status === 'testing') {
-					Log(LOGLEVEL.INFO, 'Testing the build. File > Test Build has Return to Editing.');
-				} else if (result.status === '') {
-					Log(LOGLEVEL.INFO, 'Test Build ended: ' + (this.test.message || 'back to editing'));
-				}
+		signals.setProjectTest.connect(({ status, message, canReturn }) => {
+			if (status === 'unbuilt' && !this.testAfterBuild) {
+				this.testAfterBuild = true;
+				this.test.status = '';
+				this.SaveAndBuild();
+				return;
 			}
-		);
+			this.testAfterBuild = false;
+			this.test.status = status === 'unbuilt' ? 'error' : status;
+			this.test.message = message || '';
+			this.test.canReturn = Boolean(canReturn);
+			if (this.test.status === 'error') {
+				Log(LOGLEVEL.ERROR, 'Test Build: ' + this.test.message);
+				this.showBuildWindow('Test Build');
+			} else if (status === 'testing') {
+				Log(LOGLEVEL.INFO, 'Testing the build. Return to Editing is at the top and in the File menu.');
+				if (this.showBuild) this.Close();
+			} else if (status === '') {
+				Log(LOGLEVEL.INFO, 'Test Build ended: ' + (this.test.message || 'back to editing'));
+				if (this.showBuild) this.Close();
+			}
+		});
 
 		signals.setCurrentProjectHeader.connect((projectHeader) => {
 			this.currentProjectHeader = projectHeader;
@@ -447,7 +474,10 @@ export default defineComponent({
 		});
 
 		signals.setProjectData.connect((projectDataJSON: any) => {
-			this.hint = 'Select all and copy (CTRL+C)';
+			this.hint =
+				'Select all and copy (Ctrl+C). To get a file, run tools/level.py export "' +
+				projectDataJSON.header.projectName +
+				'" of the MapEditor folder on the computer of the server.';
 			let beautifiedJSONString = JSON.stringify(projectDataJSON, null, '\t');
 			beautifiedJSONString = beautifiedJSONString.replace(/("[xyz]":\s*)([-]?\d+\.\d+)/g, (str, prefix, n) => {
 				return prefix + Number(n).toFixed(3).toString();
@@ -467,6 +497,7 @@ export default defineComponent({
 			if (this.selectedSave) {
 				console.log('Loading save: ' + this.selectedSave.projectName);
 				this.pending = 'load';
+				this.hint = 'Loading the project.';
 				window.vext.SendMessage(new RequestLoadProjectMessage(this.selectedSave.id));
 			}
 		},
@@ -516,6 +547,29 @@ export default defineComponent({
 				this.build.message = 'Building the motions of ' + name + ' again for this version of the editor...';
 			});
 		},
+		showBuildWindow(title: string) {
+			this.showNewSave = false;
+			this.showBuild = true;
+			this.title = title;
+			this.state.visible = true;
+		},
+		SaveAndBuild() {
+			const title = this.testAfterBuild ? 'Test Build' : 'Save and Build Playable Mod';
+			if (this.build.status === 'building') {
+				this.showBuildWindow(title);
+				return;
+			}
+			const name = this.currentProjectHeader.projectName;
+			if (name && name !== 'Untitled Project') {
+				this.Build(name);
+				return;
+			}
+			this.showBuild = false;
+			this.NewSave();
+			this.buildAfterName = true;
+			this.title = title;
+			this.state.visible = true;
+		},
 		/** The server saves the named project and builds that saved revision. */
 		async Build(projectName: string) {
 			this.build.status = 'building';
@@ -523,10 +577,7 @@ export default defineComponent({
 			this.build.path = '';
 			this.build.retry = false;
 			this.build.projectName = projectName;
-			this.showNewSave = false;
-			this.showBuild = true;
-			this.title = 'Save and Build Playable Mod';
-			this.state.visible = true;
+			this.showBuildWindow(this.testAfterBuild ? 'Test Build' : 'Save and Build Playable Mod');
 			if (!this.canBuild) {
 				this.build.status = 'error';
 				this.build.message = 'Building needs the game client. Nothing was saved or built.';
@@ -535,7 +586,7 @@ export default defineComponent({
 			if (this.testRunning) {
 				this.build.status = 'error';
 				this.build.message =
-					'A Test Build is running. Choose File, Test Build, Return to Editing first. Nothing was saved or built.';
+					'A test of a build is running. Choose File > Return to Editing first. Nothing was saved or built.';
 				return;
 			}
 			const problem = await this.editsProblem(this.renewAssets());
@@ -547,11 +598,12 @@ export default defineComponent({
 			Log(LOGLEVEL.INFO, 'Saving and building project: ' + projectName);
 			window.vext.SendEvent('BuildProject', projectName);
 		},
-		/** 'start' plays the latest successful build on the loaded level. 'return' reloads the saved project. */
+		/** 'start' plays the project on the loaded level, after a build when it needs one. 'return' reloads the project. */
 		TestBuild(action: 'start' | 'return') {
+			this.showBuildWindow('Test Build');
 			this.test.status = action === 'start' ? 'starting' : 'returning';
 			this.test.message = '';
-			Log(LOGLEVEL.INFO, action === 'start' ? 'Testing build: ' + this.build.path : 'Returning to editing');
+			Log(LOGLEVEL.INFO, action === 'start' ? 'Starting a test of the build' : 'Returning to editing');
 			window.vext.SendEvent('TestBuild', action);
 		},
 		BuildNamed() {
@@ -575,11 +627,8 @@ export default defineComponent({
 		/** File > Save saves over the LOADED project (not whichever one is selected in the list); New Save names it. */
 		async Save(newSave: boolean = false) {
 			if (this.testRunning) {
-				Log(LOGLEVEL.WARNING, 'A Test Build is running. Return to Editing before saving.');
-				this.showNewSave = false;
-				this.showBuild = true;
-				this.title = 'Save and Build Playable Mod';
-				this.state.visible = true;
+				Log(LOGLEVEL.WARNING, 'A test of a build is running. Return to Editing before saving.');
+				this.showBuildWindow('Test Build');
 				return;
 			}
 			const projectHeader = { ...this.currentProjectHeader };
@@ -783,12 +832,12 @@ export default defineComponent({
 		}
 	}
 
-	&.build-container {
-		.alert.build-pending {
-			background: rgba(101, 181, 237, 0.22);
-			border-left: 3px solid #65b5ed;
-		}
+	.alert.build-pending {
+		background: rgba(101, 181, 237, 0.22);
+		border-left: 3px solid #65b5ed;
+	}
 
+	&.build-container {
 		.build-title {
 			font-weight: 700;
 			margin-bottom: 6px;

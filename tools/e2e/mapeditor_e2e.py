@@ -574,7 +574,7 @@ def t_save_order(addr):
                 f"deterministic-ordering logic is covered by the Lua unit test instead")
 
     saved = cdp_eval(addr, """(function(){
-      // Same message the Project Settings window sends (MessageActions:RequestSaveProject ->
+      // Same message File > Save sends (MessageActions:RequestSaveProject ->
       // ProjectManager:RequestProjectSave). Header only needs a projectName.
       window.vext.SendMessage({type:'RequestSaveProjectMessage',
         projectHeaderJSON: JSON.stringify({projectName:'""" + proj + """'})});

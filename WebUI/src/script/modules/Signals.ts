@@ -13,6 +13,18 @@ import type { AnimationInspection } from '@/script/modules/RimeRequests';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 
+export interface MapStatus {
+	status: 'making' | 'loading' | 'loaded' | 'error';
+	message: string;
+}
+
+/** The state of File > Test Build. canReturn: the level runs the build and must reload the project. */
+export interface ProjectTest {
+	status: '' | 'unbuilt' | 'starting' | 'testing' | 'returning' | 'error';
+	message?: string;
+	canReturn?: boolean;
+}
+
 export const signals = {
 	setDependencies: new Signal<(dependencies: IProjectDependency[]) => void>(),
 	dependencyResult: new Signal<(result: IDependencyResult) => void>(),
@@ -34,6 +46,8 @@ export const signals = {
 	setProjectHeaders: new Signal(),
 	setProjectData: new Signal(),
 	projectImportFinished: new Signal(),
+	setMapStatus: new Signal<(status: MapStatus) => void>(),
+	setProjectTest: new Signal<(test: ProjectTest) => void>(),
 
 	gizmoModeChanged: new Signal<(mode: GIZMO_MODE) => void>(),
 	worldSpaceChanged: new Signal<(mode: WORLD_SPACE) => void>(),

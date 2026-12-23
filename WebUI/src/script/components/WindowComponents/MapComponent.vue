@@ -87,7 +87,7 @@ import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { asList, inEngine, on } from '@/script/modules/VEXT';
 import { settleGameplayEdits } from '@/script/modules/Gameplay';
 import { settleLevelConnections } from '@/script/modules/LevelConnections';
-import { signals } from '@/script/modules/Signals';
+import { MapStatus, signals } from '@/script/modules/Signals';
 import { errorText } from '@/script/modules/Utils';
 
 interface GameMode {
@@ -108,11 +108,6 @@ interface MapUpdate {
 	offered: GameMode[];
 	minSize: number;
 	maxSize: number;
-}
-
-interface MapStatus {
-	status: 'making' | 'loading' | 'loaded' | 'error';
-	message: string;
 }
 
 // Makes a new map, or changes the settings of the project's map. ext/Server/MapProject.lua does the work.
@@ -192,7 +187,7 @@ export default class MapComponent extends Vue {
 			this.maxSize = maxSize;
 		});
 
-		on('MapStatus', ({ status, message }: MapStatus) => {
+		signals.setMapStatus.connect(({ status, message }) => {
 			if (status === 'loaded' && this.busy) this.close();
 			this.status = status;
 			this.error = status === 'error' ? message : '';

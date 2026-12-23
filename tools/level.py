@@ -2,7 +2,7 @@
 """One command per step from a MapEditor project to a level on a server.
 
     tools/level.py export  <project> [-o FILE] [--db mod.db]      project -> file (no copy-paste)
-    tools/level.py import  <FILE> [--db mod.db] [--replace]       file -> project (Project Settings lists it)
+    tools/level.py import  <FILE> [--db mod.db] [--replace]       file -> project (File > Open Project lists it)
     tools/level.py diff    <A> <B> [--keys data,ebx,...]          are two project files the same project?
     tools/level.py roundtrip <FILE>                               import + export through a scratch mod.db: lossless?
     tools/level.py build   <FILE|DIR>... [--base RMLevelLoaderGen] [-o OUT]
@@ -236,7 +236,7 @@ def main():
 
     p = sub.add_parser('export', help='project in mod.db -> file')
     p.add_argument('project', nargs='?', help='project name (the newest save of it)')
-    p.add_argument('--id', type=int, help='or the project id (Project Settings)')
+    p.add_argument('--id', type=int, help='or the project id')
     p.add_argument('-o', '--out')
     p.add_argument('--db', default=default_db())
     p.set_defaults(fn=cmd_export)

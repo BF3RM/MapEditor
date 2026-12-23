@@ -452,6 +452,14 @@ function MapEditorClient:OnUIReloaded()
 end
 
 function MapEditorClient:OnReceiveProjectHeaders(p_ProjectHeaders)
+	for _, l_Header in ipairs(p_ProjectHeaders) do
+		local s_Map = Maps[l_Header.mapName]
+		local s_GameMode = GameModes[l_Header.gameModeName]
+
+		l_Header.mapTitle = s_Map ~= nil and s_Map.DisplayName or l_Header.mapName
+		l_Header.gameModeTitle = s_GameMode ~= nil and s_GameMode.DisplayName or l_Header.gameModeName
+	end
+
 	WebUpdater:AddUpdate('SetProjectHeaders', p_ProjectHeaders)
 end
 

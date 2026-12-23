@@ -6,7 +6,7 @@ of the round trip, with nothing to paste.
     import_save.py MP_001_MyProject.json --db <Server>/Admin/Mods/MapEditor/mod.db [--name NewName]
 
 What it writes is what the editor itself stores for a project, so the project is in the editor's
-Project Settings list (reopen the window) and loads like one saved in game:
+list of File > Open Project (reopen the window) and loads like one saved in game:
 
     header            project_header      name, map, gamemode, requiredBundles, timestamp, save version
     data              project_data        the object list (the editor re-creates overrides from it on load)
@@ -23,7 +23,7 @@ Project Settings list (reopen the window) and loads like one saved in game:
 
 A file older than save version 0.2.0 keeps its version, and the editor converts it when it reads the project.
 
-The in-game Import (Project Settings, paste) keeps only the shader replacements this server made itself. This
+The in-game import (File > Import Project, paste) keeps only the shader replacements this server made itself. This
 tool reads a file the server's operator chose and stores them all. A project of the same name is replaced,
 as a save over it in game would (refused without --replace). Safe with the server running: SQLite locks the file for the one transaction this is, and the editor reads projects from the
 database on demand.
