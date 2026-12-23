@@ -8,6 +8,8 @@ import { HOTKEYS } from './HotkeyConfig';
 
 export class InputControls {
 	public keys: boolean[] = [];
+	/** The keydown being handled is a repeat of a key that is still down. */
+	public isRepeat = false;
 
 	constructor(element: HTMLCanvasElement) {
 		// Keys on the window, not the canvas: in game the canvas is a stub that never has the focus.
@@ -115,6 +117,7 @@ export class InputControls {
 			return;
 		}
 
+		this.isRepeat = this.keys[e.which] === true;
 		this.keys[e.which] = true;
 		this.runHotkey(e, HOTKEY_TYPE.Down);
 		this.runHotkey(e, HOTKEY_TYPE.ViewportDown);

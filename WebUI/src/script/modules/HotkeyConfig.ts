@@ -1,4 +1,3 @@
-import CameraControls from 'camera-controls';
 import { Vector3 } from 'three';
 import { GIZMO_MODE, KEYCODE } from '../types/Enums';
 import { Hotkey, HOTKEY_TYPE } from './Hotkey';
@@ -36,10 +35,11 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		false,
 		() => {
-			editor.threeManager.focus();
+			// Not on key repeat: a second F switches the focal point.
+			if (!editor.threeManager.inputControls.isRepeat) editor.threeManager.focus();
 		},
 		HOTKEY_TYPE.Down,
-		'Focus the camera on the selected object.'
+		'Focus the camera on the centre of the selection. Again: on its origin.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_P,
@@ -50,16 +50,6 @@ export const HOTKEYS: Hotkey[] = [
 		},
 		HOTKEY_TYPE.Down,
 		'Select objects parent.'
-	),
-	new Hotkey(
-		KEYCODE.ALT,
-		false,
-		false,
-		() => {
-			editor.threeManager.cameraControls.mouseButtons.left = CameraControls.ACTION.ROTATE;
-		},
-		HOTKEY_TYPE.Down,
-		'Enable camera rotation.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_D,
@@ -244,16 +234,6 @@ export const HOTKEYS: Hotkey[] = [
 		'Undo.'
 	),
 	// KeyUp
-	new Hotkey(
-		KEYCODE.ALT,
-		false,
-		false,
-		() => {
-			editor.threeManager.cameraControls.mouseButtons.left = CameraControls.ACTION.NONE;
-		},
-		HOTKEY_TYPE.Up,
-		''
-	),
 	new Hotkey(
 		KEYCODE.CTRL,
 		false,
