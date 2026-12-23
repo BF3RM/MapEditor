@@ -744,6 +744,11 @@ end
 
 ---Client: the server's asset library (or one changed asset). Payload: json { recipes = { ... } }.
 function AssetFactory:OnAssets(p_Payload)
+	-- The level that is loading does not have the objects of the assets yet. The library comes again with ClientReady.
+	if not ClientTransactionManager.m_IsPlayerReady then
+		return
+	end
+
 	local s_Ok, s_Data = pcall(function() return json.decode(p_Payload) end)
 
 	if not s_Ok or type(s_Data) ~= 'table' then
