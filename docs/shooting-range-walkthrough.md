@@ -96,7 +96,7 @@ Every object goes into the level as the wall did: search, click the row, press *
 | `militarytable` | militarytable_01 | -4 | 64 | 60 | 90 |
 | `ammobox` | ammobox_02 | -4.5 | 65.2 | 60 | 20 |
 
-The search field keeps the old word. Click it and press **Ctrl A** before you type the next one.
+The search field keeps the old word. Click it and type the next one. The click selects the old word, so your text replaces it.
 
 The box stands on the table, so its Y is 65.2: the ground at 64, and 1.2 metres for the table. **Details** shows the size of an object below its position.
 
@@ -155,7 +155,7 @@ All four signs say 50. This is right only for the third one. The others get a co
 
 9. In the **Outliner**, search for `signtraffic`. Click the small arrow in front of the first sign, and then **SignsTraffic_01A_MP12** below it.
 10. In **Details**, press **Open material**. A window with many boxes covers the level. You need only the colours in **Details**.
-11. Click the colour below **Color2**. Click the field **Hex**, press **Ctrl A**, type `2f9e44` and press **Apply**. This is the ring.
+11. Click the colour below **Color2**. Click the field **Hex**, type `2f9e44` and press **Apply**. This is the ring.
 12. Do the same with the colour below **Color3** and `e3e3e3`. The number is as white as the sign now.
 
 ![The colour window](images/range-colour-picker.png)
@@ -174,7 +174,7 @@ All four signs say 50. This is right only for the third one. The others get a co
 1. In the **Outliner**, search for `signtraffic`, click the last sign and press **F**.
 2. Hold the right mouse button. Look down and fly back with **S**, until you see the end of both walls and the ground behind them.
 3. Click the tab **Level** and press **T**. The brush is on: a green ring follows the mouse, and the panel **Terrain** opens on the left.
-4. Leave **Raise** switched on. Click the number beside **Radius**, press **Ctrl A**, type `8` and press **Enter**. Set **Strength** to `6` in the same way. Check that the panel shows **8.0** and **6.0** before you paint.
+4. Leave **Raise** switched on. Click the number beside **Radius**, type `8` and press **Enter**. Set **Strength** to `6` in the same way. Check that the panel shows **8.0** and **6.0** before you paint.
 5. Put the mouse on the ground behind the walls. The whole ring must stay behind their ends, or the hill covers the last targets.
 6. Hold the left mouse button. Paint from one wall to the other and back again, in about 7 seconds. The hill grows as long as you hold the button. If it is too high or covers the ends of the walls, press **Ctrl Z** and paint faster.
 
@@ -278,7 +278,7 @@ In the editor the targets lie on the ground. They stand up only in the test and 
 | Height | 16 | How high the sun stands |
 | Strength | 3 | How bright the sun is |
 
-3. Click the colour. Click the field **Hex**, press **Ctrl A**, type `ffb070` and press **Apply**.
+3. Click the colour. Click the field **Hex**, type `ffb070` and press **Apply**.
 4. Press **Ctrl S** to save.
 
 ![The panel Light](images/range-light.png)
@@ -312,7 +312,7 @@ Press **Ctrl S** to save.
 1. Fly to a place above the roof, so that you see the gate and the cars.
 2. Click the tab **Level** and press **T**.
 3. In the panel **Terrain**, click **Asphalt** and then **Paint selected layer**.
-4. Type `3` for **Radius** and `100` for **Strength**, with **Ctrl A** before each number as in [Part 6](#part-6-make-the-bank-of-earth).
+4. Type `3` for **Radius** and `100` for **Strength**, as in [Part 6](#part-6-make-the-bank-of-earth).
 5. Hold the left mouse button and paint slowly from the gate to the roof.
 6. Paint the parking place under the cars in the same way.
 
