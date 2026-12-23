@@ -183,8 +183,12 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 
 		if p_Error ~= nil then
 			self.m_Objects[s_Id] = nil
-		elseif _RegistryRecord(s_Object) == nil then
-			self:Offer(s_Object)
+		else
+			self:ShareShaders()
+
+			if _RegistryRecord(s_Object) == nil then
+				self:Offer(s_Object)
+			end
 		end
 
 		for _, l_Done in ipairs(s_Waiting) do
@@ -268,10 +272,12 @@ function ProjectObjects:OnLevelLoaded()
 	if #s_Lists > 0 then
 		RegisteredCopies:Add(s_Lists)
 	end
+
+	self:ShareShaders()
 end
 
----The names of the bundles that this level has. Each is the one bundle of a superbundle with the same name.
-function ProjectObjects:LoadedBundles()
+---Lets the shader window read the surfaces of the objects that this level has.
+function ProjectObjects:ShareShaders()
 	local s_Names = {}
 
 	for _, l_Object in pairs(self.m_Objects) do
@@ -280,7 +286,7 @@ function ProjectObjects:LoadedBundles()
 		end
 	end
 
-	return s_Names
+	AssetCompiler:SetShaderBundles(s_Names)
 end
 
 function ProjectObjects:OnLevelDestroy()
