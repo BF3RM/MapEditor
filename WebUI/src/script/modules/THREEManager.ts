@@ -457,8 +457,9 @@ export class THREEManager {
 				e.preventDefault();
 				return;
 			}
-			// Terrain mode: the left button paints (Shift inverts raise/lower). Alt still orbits.
-			if (editor.terrainBrush.active) {
+			const isFlying = e.button === 2 && !e.ctrlKey && !e.altKey;
+			// Terrain mode: the left button paints (Shift inverts raise/lower). Alt still orbits, the right button flies.
+			if (editor.terrainBrush.active && !isFlying) {
 				if (editor.terrainBrush.onMouseDown(e)) {
 					this.renderer.domElement.focus();
 					e.preventDefault();
@@ -490,8 +491,11 @@ export class THREEManager {
 			// Gameface port: hold right mouse over the viewport to fly the freecam. The viewport
 			// canvas is stubbed, so the trigger lives here. Lua catches the matching mouse up,
 			// because the game owns the mouse by then.
-			if (e.button === 2 && !e.ctrlKey && !e.altKey) {
-				this.rightPress = { event: e, time: Date.now(), camera: this.camera.matrixWorld.clone() };
+			if (isFlying) {
+				// A short click opens the menu of an object, which the brush does not select.
+				if (!editor.terrainBrush.active) {
+					this.rightPress = { event: e, time: Date.now(), camera: this.camera.matrixWorld.clone() };
+				}
 				window.vext.SendEvent('EnableFreeCamMovement');
 			}
 		});
