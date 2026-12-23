@@ -390,15 +390,15 @@ export function storedState(target: FieldTarget, loaded: unknown): FieldState {
 	return { value, stock, changed: value !== stock && JSON.stringify(value) !== JSON.stringify(stock), change };
 }
 
+// A record, then the record that it is a copy of, then the one that this is a copy of, and so on.
+export function withSources(record: RecordRef): RecordRef[] {
+	const source = gameplay.sources[record.instance.toLowerCase()];
+	return source ? [record, ...withSources(source)] : [record];
+}
+
 // The records whose waiting edits a field shows. An edit for one weapon can name the record that its copy comes from.
 function editedKeys(target: FieldTarget) {
-	const keys = [fieldKey(target)];
-	let source = gameplay.sources[target.instance.toLowerCase()];
-	while (source) {
-		keys.push(fieldKey({ ...source, field: target.field }));
-		source = gameplay.sources[source.instance.toLowerCase()];
-	}
-	return keys;
+	return withSources(target).map((record) => fieldKey({ ...record, field: target.field }));
 }
 
 function withWaiting(state: FieldState, target: FieldTarget): FieldState {

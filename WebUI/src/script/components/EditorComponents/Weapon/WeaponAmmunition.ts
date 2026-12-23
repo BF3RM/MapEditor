@@ -1,8 +1,8 @@
 import Vue from 'vue';
-import { gameplay, loadCatalog, request } from '@/script/modules/Gameplay';
+import { loadCatalog, request, withSources } from '@/script/modules/Gameplay';
 import type { GameplayRow, RecordRef } from '@/script/modules/Gameplay';
 import { asList } from '@/script/modules/VEXT';
-import { currentValue, damageAt, guidOf, referenceAt } from '@/script/modules/WeaponData';
+import { currentValue, damageAt, referenceAt, referenceTo } from '@/script/modules/WeaponData';
 import type { Owner } from '@/script/modules/WeaponData';
 import type { WeaponField } from '@/script/modules/WeaponFields';
 
@@ -51,12 +51,10 @@ export function readAmmunition() {
 // The catalog row of a round, found by its projectile data. The changed copy that a weapon has of a round has no row, so
 // it gives that of the round it was made from.
 export function roundOf(projectile: Owner) {
-	const rows = ammunition.rounds;
-	let guid: string | undefined = guidOf(projectile);
-	while (rows && guid) {
-		const row = rows.find((item) => (item.data || item.instance).toLowerCase() === guid);
+	for (const { instance } of withSources(referenceTo(projectile))) {
+		const guid = instance.toLowerCase();
+		const row = ammunition.rounds?.find((item) => (item.data || item.instance).toLowerCase() === guid);
 		if (row) return row;
-		guid = gameplay.sources[guid]?.instance.toLowerCase();
 	}
 	return undefined;
 }

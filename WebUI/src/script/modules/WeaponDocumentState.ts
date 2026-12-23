@@ -1,8 +1,8 @@
 import Vue from 'vue';
-import { editField, gameplay, recordKey, resetField } from './Gameplay';
+import { editField, gameplay, recordKey, resetField, withSources } from './Gameplay';
 import type { GameplayAsset, GameplayChange } from './Gameplay';
 import { errorText } from './Utils';
-import { guidOf, resolveWeapon, targetOf } from './WeaponData';
+import { guidOf, referenceTo, resolveWeapon, targetOf } from './WeaponData';
 import type { Attachment, Owner, WeaponModel } from './WeaponData';
 import { resolveEffective } from '@/script/components/EditorComponents/Weapon/WeaponAttachments';
 import type { EffectiveWeapon } from '@/script/components/EditorComponents/Weapon/WeaponAttachments';
@@ -148,12 +148,8 @@ export function changesIn(...owners: (Owner | null)[]): GameplayChange[] {
 
 // Whether the author changed a record, or one that it is a copy of.
 export function isAuthored(owner: Owner) {
-	let guid: string | undefined = guidOf(owner);
-	while (guid) {
-		if (gameplay.changes.some(({ instance }) => instance.toLowerCase() === guid)) return true;
-		guid = gameplay.sources[guid]?.instance.toLowerCase();
-	}
-	return false;
+	const guids = withSources(referenceTo(owner)).map(({ instance }) => instance.toLowerCase());
+	return gameplay.changes.some(({ instance }) => guids.includes(instance.toLowerCase()));
 }
 
 export function attachmentId(attachment: Attachment) {
