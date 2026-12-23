@@ -4,8 +4,8 @@
 ---
 ---Owns: the layer edits (each one a new layer version), applying them on the server, publishing them
 ---to every client and waiting for their acknowledgement, respawning the editor's instances of the
----vehicle once every realm holds the new chassis, sending the layer to a joining client, and the
----project rows (table project_vehicle_parts) that make parts survive a save and a level reload.
+---vehicle once every realm holds the new chassis, and sending the layer to a joining client. The
+---project rows are VehiclePartsProject's (GameplayProject.lua).
 ---
 ---Order of an edit, and why:
 ---  1. server applies (ReplaceInstance of its chassis) -- new server spawns now carry the parts;
@@ -17,7 +17,6 @@ VehiclePartManager = class 'VehiclePartManager'
 
 local m_Logger = Logger('VehiclePartManager', true)
 
-local PROJECT_TABLE = 'project_vehicle_parts'
 local ACK_TIMEOUT = 5.0
 
 local function Upper(p_Guid)
@@ -42,7 +41,6 @@ function VehiclePartManager:__init()
 	self.m_Seq = 0
 	---[seq] = { pending = {playerName = true}, waited = seconds, bpGuid, sender }
 	self.m_Waiting = {}
-	self.m_TableReady = false
 
 	NetEvents:Subscribe('MapEditor:VehiclePartsAck', self, self.OnAck)
 	NetEvents:Subscribe('VehiclePartManager:Edit', self, self.OnNetEdit)
@@ -97,10 +95,14 @@ end
 ---  remove { key }
 ---  move   { key, index }
 ---  set    { key, transform? , edits? (replaces the part's edits), label? }
----  edit   { key, chain }          (appends one override chain to the part's edits)
+---  edit   { key, record }         (appends one EbxEdits record, its path from the part, to the part's edits)
 ---  clear  {}
 ---@return table|nil entry, string|nil err
 function VehiclePartManager:Edit(p_Vehicle, p_Ops, p_Sender)
+	if BuildTest:IsActive() then
+		return nil, BuildTest.RUNNING_ERROR
+	end
+
 	local s_Ref, s_Err = self:ResolveVehicle(p_Vehicle)
 
 	if s_Ref == nil then
@@ -163,7 +165,7 @@ function VehiclePartManager:Edit(p_Vehicle, p_Ops, p_Sender)
 
 			if s_Kind == 'edit' then
 				s_Part.edits = s_Part.edits or {}
-				s_Part.edits[#s_Part.edits + 1] = DeepCopy(l_Op.chain)
+				s_Part.edits[#s_Part.edits + 1] = DeepCopy(l_Op.record)
 			else
 				if l_Op.transform ~= nil then s_Part.transform = DeepCopy(l_Op.transform) end
 				if l_Op.edits ~= nil then s_Part.edits = DeepCopy(l_Op.edits) end
@@ -198,6 +200,7 @@ function VehiclePartManager:Commit(p_Entry, p_Old, p_Sender)
 		return nil, s_Err
 	end
 
+	BuildTest:Changed()
 	self:Publish(p_Entry, p_Sender)
 
 	return p_Entry, nil, s_Info
@@ -340,76 +343,11 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Project
 
-function VehiclePartManager:CreateTable()
-	if self.m_TableReady then
-		return true
-	end
-
-	pcall(function() SQL:Open() end)
-
-	if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. PROJECT_TABLE .. ' (id INTEGER PRIMARY KEY AUTOINCREMENT, ' ..
-		'header_id INTEGER, blueprint_guid TEXT, blueprint_name TEXT, data TEXT);') then
-		m_Logger:Error('Failed to create ' .. PROJECT_TABLE .. ': ' .. tostring(SQL:Error()))
-		return false
-	end
-
-	self.m_TableReady = true
-
-	return true
-end
-
-function VehiclePartManager:SaveIntoProject(p_HeaderId)
-	if not self:CreateTable() then
-		return 0
-	end
-
-	SQL:Query('DELETE FROM ' .. PROJECT_TABLE .. ' WHERE header_id = ?', p_HeaderId)
-
-	local s_Count = 0
-
-	for l_Key, l_Entry in pairs(VehicleParts:Entries()) do
-		if not SQL:Query('INSERT INTO ' .. PROJECT_TABLE .. ' (header_id, blueprint_guid, blueprint_name, data) VALUES (?, ?, ?, ?)',
-			p_HeaderId, l_Key, tostring(l_Entry.name), json.encode(l_Entry)) then
-			m_Logger:Error('Could not save the parts of ' .. tostring(l_Entry.name) .. ': ' .. tostring(SQL:Error()))
-		else
-			s_Count = s_Count + 1
-		end
-	end
-
-	return s_Count
-end
-
-function VehiclePartManager:ReadProject(p_HeaderId)
-	local s_Layer = {}
-
-	if not self:CreateTable() then
-		return s_Layer
-	end
-
-	for _, l_Row in pairs(SQL:Query('SELECT blueprint_guid, data FROM ' .. PROJECT_TABLE .. ' WHERE header_id = ?', p_HeaderId) or {}) do
-		local s_Ok, s_Entry = pcall(function() return json.decode(l_Row.data) end)
-
-		if s_Ok and type(s_Entry) == 'table' then
-			s_Layer[Upper(l_Row.blueprint_guid)] = s_Entry
-		else
-			m_Logger:Error('parts row for ' .. tostring(l_Row.blueprint_guid) .. ' does not decode')
-		end
-	end
-
-	return s_Layer
-end
-
----A project is about to load (before its level reload): its parts become the layer now, so each
----vehicle partition gets them AT LOAD, before anything is built from it; a partition that stays
----mounted is replaced at Level:Loaded (VehicleParts). Clients get the layer in their join handshake
----and when it changes.
-function VehiclePartManager:LoadForProject(p_HeaderId)
-	local s_Layer = self:ReadProject(p_HeaderId)
-	VehicleParts:SetLayer(s_Layer)
+---Makes p_Layer the layer on every realm. A Test Build uses an empty one: the build carries the parts itself.
+function VehiclePartManager:UseLayer(p_Layer)
+	VehicleParts:SetLayer(p_Layer)
 	self.m_Seq = self.m_Seq + 1
-	NetEvents:Broadcast('MapEditor:VehicleParts', json.encode({ seq = self.m_Seq, entries = s_Layer }))
-
-	return GetLength(s_Layer)
+	NetEvents:Broadcast('MapEditor:VehicleParts', json.encode({ seq = self.m_Seq, entries = p_Layer }))
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -419,7 +357,23 @@ local function Reply(p_Player, p_Payload)
 	NetEvents:SendToLocal('MapEditorClient:VehiclePartResult', p_Player, json.encode(p_Payload))
 end
 
+---Refuses a client that has not loaded this level.
+---@return boolean
+local function m_IsReady(p_Player)
+	if ServerTransactionManager:IsPlayerReady(p_Player) then
+		return true
+	end
+
+	Reply(p_Player, { ok = false, error = 'only a loaded editor client can edit vehicle parts' })
+
+	return false
+end
+
 function VehiclePartManager:OnNetEdit(p_Player, p_Json)
+	if not m_IsReady(p_Player) then
+		return
+	end
+
 	local s_Msg = type(p_Json) == 'string' and json.decode(p_Json) or p_Json
 	local s_Entry, s_Err = self:Edit(s_Msg and s_Msg.vehicle, s_Msg and s_Msg.ops, p_Player and p_Player.name)
 
@@ -429,6 +383,10 @@ end
 ---Every component under a loaded vehicle's chassis (for the "copy a component from another vehicle"
 ---picker), and the vehicle's current parts.
 function VehiclePartManager:OnNetDescribe(p_Player, p_Json)
+	if not m_IsReady(p_Player) then
+		return
+	end
+
 	local s_Msg = type(p_Json) == 'string' and json.decode(p_Json) or p_Json
 	Reply(p_Player, { ok = true, describe = self:Components(s_Msg and s_Msg.vehicle) })
 end

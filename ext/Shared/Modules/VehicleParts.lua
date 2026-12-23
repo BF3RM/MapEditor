@@ -11,47 +11,32 @@
 ---the same instance guids (derived from the blueprint guid, the layer version and the part key).
 ---
 ---How it reaches the engine: the chassis (VehicleEntityData.components[i], a ChassisComponentData) is
----REPLACED, never written: a clone of the STOCK chassis gets the parts appended to its `components`
----and `DatabasePartition:ReplaceInstance(current, clone, true)` repoints the blueprint at it. Writing
----a container that live entities were built from breaks every later spawn of that vehicle; replacing
----it does not (docs/vehicle-edit-crash.md, "SOLVED: modify by replacement"). Each apply rebuilds from
----the stock chassis, so the layer is the whole truth and re-applying is idempotent; an empty layer
----puts the stock chassis back. Vehicles already standing keep the chassis they were built from: the
----server respawns the editor's instances after an apply (VehiclePartManager), level vehicles pick the
----parts up when they next spawn.
+---REPLACED, never written: EbxEdits.Replace copies the current chassis, takes this layer's earlier
+---parts out of the copy, appends the parts and repoints the blueprint at it. Writing a container
+---that live entities were built from breaks every later spawn of that vehicle; replacing it does not
+---(docs/vehicle-edit-crash.md, "SOLVED: modify by replacement"). Each apply replaces the layer's
+---earlier parts, so re-applying is idempotent, and other replacements of the same chassis (Apply to
+---Blueprint, gameplay edits) stay. An empty layer takes the parts off. Vehicles already standing
+---keep the chassis they were built from: the server respawns the editor's instances after an apply
+---(VehiclePartManager), level vehicles pick the parts up when they next spawn.
 ---
----Every clone is PINNED for the lifetime of the mod: the partition references Lua-owned containers,
----and a collected one leaves the partition pointing at freed memory (VehiclePreview's
----m_ReplacementClones measured exactly that death). Every clone/copy runs under
----WithLuaCollectorPaused (a collection landing inside a reflective EBX walk kills the realm).
+---A part is the add record PartRecord makes, written into the chassis copy by EbxEdits (which pins what it makes until
+---the level goes); a build carries the same records (Records). The walk runs under WithLuaCollectorPaused (a collection
+---landing inside a reflective EBX walk kills the realm).
 ---
 ---Layer entry, plain JSON (the same on every realm):
 ---  { name, partitionGuid, instanceGuid, version,
 ---    parts = { { key, label?, typeName?, source? = {partitionGuid, instanceGuid},
----                transform? = {left,up,forward,trans}, edits? = { <override chain rooted at the part> } } } }
+---                transform? = {left,up,forward,trans}, edits? = { <EbxEdits records from the part> } } } }
 ---A part is either a COPY of a stock component (`source`: any component container of any loaded
----vehicle, its references kept) or a NEW container of `typeName`. `edits` are the inspector's override
----chains, applied to the part; a chain that descends through a reference to a container the part does
----not own clones that container first (copy on write), so editing a copied wing's lift never writes the
----stock helicopter's WingPhysicsData.
+---vehicle, its references kept) or a NEW container of `typeName`. Its `edits` are written into a copy of their
+---paths (EbxEdits.ClonePath), so editing a copied wing's lift never writes the stock helicopter's WingPhysicsData.
 VehicleParts = class 'VehicleParts'
+
+local EbxEdits = require '__shared/EbxEdits'
 
 ---@type Logger
 local m_Logger = Logger('VehicleParts', true)
-
-local ZERO_GUID = '00000000-0000-0000-0000-000000000000'
-
----Everything ever swapped into a partition, and the stock containers it replaced. Never released: see
----the header. One chassis clone + its parts per apply.
-local m_Pinned = {}
-
-local function Pin(p_DC)
-	if p_DC ~= nil then
-		m_Pinned[#m_Pinned + 1] = p_DC
-	end
-
-	return p_DC
-end
 
 local function Cast(p_DC)
 	local s_Typed = p_DC
@@ -59,16 +44,6 @@ local function Cast(p_DC)
 	pcall(function() s_Typed = _G[p_DC.typeInfo.name](p_DC) end)
 
 	return s_Typed
-end
-
-local function IsContainer(p_Value)
-	if p_Value == nil or type(p_Value) ~= 'userdata' then
-		return false
-	end
-
-	local s_Ok, s_IsDC = pcall(function() return p_Value.isReadOnly ~= nil and p_Value.instanceGuid ~= nil end)
-
-	return s_Ok and s_IsDC == true
 end
 
 local function TypeName(p_DC)
@@ -79,20 +54,6 @@ local function TypeName(p_DC)
 	return s_Name
 end
 
-local function TableToTransform(p_T)
-	if p_T == nil then
-		return nil
-	end
-
-	local function V(p_V, p_X, p_Y, p_Z)
-		p_V = p_V or {}
-		return Vec3(tonumber(p_V.x) or p_X, tonumber(p_V.y) or p_Y, tonumber(p_V.z) or p_Z)
-	end
-
-	return LinearTransform(V(p_T.left or p_T.right, 1, 0, 0), V(p_T.up, 0, 1, 0), V(p_T.forward, 0, 0, 1),
-		V(p_T.trans, 0, 0, 0))
-end
-
 local function Upper(p_Guid)
 	return tostring(p_Guid):upper()
 end
@@ -100,11 +61,9 @@ end
 function VehicleParts:__init()
 	---[BPGUID] = layer entry (see the header)
 	self.m_Layer = {}
-	---[BPGUID] = { stock = chassis container, index = i in VehicleEntityData.components,
-	---             applied = guid our clone was built with (the engine then shows it under the STOCK
-	---             guid, see CarriesOurParts), version = layer version applied }
-	self.m_State = {}
-	---guid (upper) of every container a part owns (the part itself and its copy-on-write clones)
+	---[BPGUID] = layer version applied on this realm
+	self.m_Applied = {}
+	---guid (upper) of every part built this level
 	self.m_Owned = {}
 
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
@@ -218,6 +177,23 @@ local function FindChassis(p_Object)
 	return nil, nil
 end
 
+---The vehicle blueprint of a layer entry and the EbxEdits path from it to its chassis's components, or nil and why.
+function VehicleParts:ChassisPath(p_Entry)
+	local s_Bp, s_Object, s_Why = self:FindVehicle(p_Entry)
+
+	if s_Bp == nil then
+		return nil, s_Why
+	end
+
+	local _, s_Chassis = FindChassis(s_Object)
+
+	if s_Chassis == nil then
+		return nil, 'no ChassisComponentData under ' .. tostring(p_Entry.name)
+	end
+
+	return s_Bp, { 'object', 'components', { guid = Upper(s_Chassis.instanceGuid) }, 'components' }
+end
+
 ---Is this chassis one we swapped in? Recognised by CONTENT (it carries a part this layer built), not
 ---by guid: ReplaceInstance(old, new, true) gives the new container the OLD guid (measured 2026-12-16:
 ---after a swap the slot holds our clone, parts and all, under the stock chassis guid). A guid test
@@ -239,155 +215,67 @@ function VehicleParts:CarriesOurParts(p_Chassis)
 end
 
 function VehicleParts:PartGuid(p_Entry, p_Seed)
-	return AssetFactory.DeriveGuid('vehicle-part/' .. Upper(p_Entry.instanceGuid) .. '/' ..
+	return EbxEdits.DeriveGuid('vehicle-part/' .. Upper(p_Entry.instanceGuid) .. '/' ..
 		tostring(p_Entry.version or 0) .. '/' .. tostring(p_Seed))
 end
 
----Find a container anywhere loaded: partition + instance first, then a global search.
-local function FindContainer(p_Ref)
-	if p_Ref == nil or p_Ref.instanceGuid == nil then
-		return nil
-	end
-
-	local s_DC = nil
-
-	if p_Ref.partitionGuid ~= nil and tostring(p_Ref.partitionGuid) ~= ZERO_GUID then
-		pcall(function() s_DC = ResourceManager:FindInstanceByGuid(Guid(tostring(p_Ref.partitionGuid)), Guid(tostring(p_Ref.instanceGuid))) end)
-	end
-
-	if s_DC == nil then
-		pcall(function() s_DC = ResourceManager:SearchForInstanceByGuid(Guid(tostring(p_Ref.instanceGuid))) end)
-	end
-
-	return s_DC
-end
-
----Apply one override chain to a part container, cloning (copy on write) every container the chain
----descends into that the part does not own yet. Leaves are written by EBXManager:SetField (types,
----enums, references, refusals). Returns true or false + why.
-function VehicleParts:ApplyEdit(p_Entry, p_Part, p_Container, p_Chain, p_Path)
-	local s_Node = p_Chain
-	local s_Current = p_Container
-	local s_Path = p_Path or ''
-
-	for _ = 1, 32 do
-		if s_Node == nil then
-			return false, 'malformed chain at ' .. s_Path
-		end
-
-		local s_Leaf = s_Node.value == nil or type(s_Node.value) ~= 'table' or s_Node.ref == true or
-			EBXManager:IsArrayOp(s_Node) or s_Node.type ~= nil and isPrintable ~= nil and isPrintable(s_Node.type)
-
-		if s_Leaf then
-			local s_Written = EBXManager:SetField(s_Current, s_Node, s_Path)
-
-			if s_Written == nil then
-				return false, 'refused: ' .. s_Path .. '.' .. tostring(s_Node.field)
-			end
-
-			return true
-		end
-
-		local s_Next = nil
-		pcall(function() s_Next = s_Current[s_Node.field] end)
-
-		if s_Next == nil then
-			return false, 'no field ' .. tostring(s_Node.field) .. ' at ' .. s_Path
-		end
-
-		s_Path = s_Path .. '.' .. tostring(s_Node.field)
-
-		if IsContainer(s_Next) and not self.m_Owned[Upper(s_Next.instanceGuid)] then
-			-- Copy on write: the part must never write a container someone else references.
-			local s_Guid = self:PartGuid(p_Entry, tostring(p_Part.key) .. s_Path)
-			local s_Copy = Pin(Cast(s_Next:Clone(Guid(s_Guid))))
-			s_Copy:MakeWritable()
-
-			local s_Ok, s_Err = pcall(function() s_Current[s_Node.field] = s_Copy end)
-
-			if not s_Ok then
-				return false, 'could not repoint ' .. s_Path .. ': ' .. tostring(s_Err)
-			end
-
-			self.m_Owned[Upper(s_Guid)] = true
-			s_Next = s_Copy
-		elseif IsContainer(s_Next) then
-			s_Next = Cast(s_Next)
-			s_Next:MakeWritable()
-		end
-
-		s_Current = s_Next
-		s_Node = s_Node.value
-	end
-
-	return false, 'chain deeper than 32'
-end
-
----Build one part's container.
-function VehicleParts:BuildPart(p_Entry, p_Part)
-	local s_Guid = self:PartGuid(p_Entry, p_Part.key)
-	local s_DC = nil
+---The add record of one part on its chassis's components: a copy of its source component or a new container of its
+---type, with its own edits (records whose paths start at the part).
+function VehicleParts:PartRecord(p_Entry, p_Part)
+	local s_Element = { guid = Upper(self:PartGuid(p_Entry, p_Part.key)), fields = { excluded = { value = false } },
+		edits = p_Part.edits or {} }
 
 	if p_Part.source ~= nil then
-		local s_Source = FindContainer(p_Part.source)
-
-		if s_Source == nil then
-			return nil, 'source ' .. tostring(p_Part.source.instanceGuid) .. ' is not loaded'
-		end
-
-		s_DC = Cast(s_Source:Clone(Guid(s_Guid)))
+		s_Element.source = { partition = tostring(p_Part.source.partitionGuid), instance = tostring(p_Part.source.instanceGuid) }
 	else
-		local s_Ctor = _G[tostring(p_Part.typeName)]
-
-		if s_Ctor == nil then
-			return nil, 'unknown type ' .. tostring(p_Part.typeName)
-		end
-
-		local s_Ok, s_New = pcall(function() return s_Ctor(Guid(s_Guid)) end)
-
-		if not s_Ok or s_New == nil then
-			return nil, 'could not construct a ' .. tostring(p_Part.typeName) .. ': ' .. tostring(s_New)
-		end
-
-		s_DC = s_New
+		s_Element.type = p_Part.typeName
 	end
-
-	Pin(s_DC)
-	s_DC:MakeWritable()
-	self.m_Owned[Upper(s_Guid)] = true
-
-	-- A chassis holds components; ask the type before writing a ComponentData field (a field the type
-	-- lacks raises from the native binding, which can take the server down even under pcall).
-	local s_IsComponent = s_DC:Is('ComponentData')
 
 	if p_Part.transform ~= nil then
-		if not s_IsComponent then
-			return nil, TypeName(s_DC) .. ' is not a component (no transform)'
+		s_Element.fields.transform = { value = p_Part.transform }
+	end
+
+	return { op = 'add', label = tostring(p_Entry.name) .. ': ' .. tostring(p_Part.label or p_Part.key),
+		path = { 'components' }, element = s_Element }
+end
+
+---The vehicle blueprint of a layer entry and its parts as records on the blueprint (for a build), or nil and why.
+function VehicleParts:Records(p_Entry)
+	local s_Bp, s_Path = self:ChassisPath(p_Entry)
+
+	if s_Bp == nil then
+		return nil, s_Path
+	end
+
+	local s_Target = { partition = tostring(s_Bp.partitionGuid), instance = tostring(s_Bp.instanceGuid) }
+	local s_Records = {}
+
+	for _, l_Part in ipairs(p_Entry.parts or {}) do
+		local s_Record = self:PartRecord(p_Entry, l_Part)
+		s_Record.path = s_Path
+		s_Record.target = s_Target
+		table.insert(s_Records, s_Record)
+	end
+
+	return s_Bp, s_Records
+end
+
+-- Takes the parts this layer built out of a chassis copy.
+function VehicleParts:RemoveOurParts(p_Chassis)
+	for i = #p_Chassis.components, 1, -1 do
+		local s_C = p_Chassis.components[i]
+
+		if s_C ~= nil and self.m_Owned[Upper(s_C.instanceGuid)] then
+			p_Chassis.components:erase(i)
 		end
-
-		ComponentData(s_DC).transform = TableToTransform(p_Part.transform)
 	end
-
-	-- Visible and active unless an edit says otherwise.
-	if s_IsComponent then
-		ComponentData(s_DC).excluded = false
-	end
-
-	for i, l_Chain in ipairs(p_Part.edits or {}) do
-		local s_Ok, s_Err = self:ApplyEdit(p_Entry, p_Part, s_DC, l_Chain, '')
-
-		if not s_Ok then
-			return nil, 'edit ' .. i .. ': ' .. tostring(s_Err)
-		end
-	end
-
-	return s_DC, nil
 end
 
 ---Swap a chassis carrying the entry's parts into the vehicle's partition (this realm only).
 ---@return boolean ok, string|nil err, table|nil info
 function VehicleParts:Apply(p_BpGuid)
-	local s_Entry = self.m_Layer[Upper(p_BpGuid)]
+	local s_Key = Upper(p_BpGuid)
+	local s_Entry = self.m_Layer[s_Key]
 
 	if s_Entry == nil then
 		return false, 'no parts for ' .. tostring(p_BpGuid)
@@ -406,76 +294,61 @@ function VehicleParts:Apply(p_BpGuid)
 			return false, 'vehicle has no ChassisComponentData'
 		end
 
-		local s_State = self.m_State[Upper(p_BpGuid)]
-
-		-- The current chassis is ours only when it is the one we last swapped in; anything else (first
-		-- apply, a reloaded partition) IS the stock chassis.
-		local s_Ours = s_State ~= nil and s_State.applied ~= nil and self:CarriesOurParts(s_Current)
-
-		if not s_Ours then
-			s_State = { stock = Pin(s_Current), index = s_Index }
-			self.m_State[Upper(p_BpGuid)] = s_State
+		if self.m_Applied[s_Key] == s_Entry.version and self:CarriesOurParts(s_Current) then
+			return true, nil, { already = true }
 		end
 
-		if s_Ours and s_State.version == s_Entry.version then
-			return true, nil, { already = true, chassis = s_State.applied }
-		end
-
-		local s_Partition = nil
-		pcall(function() s_Partition = ResourceManager:FindDatabasePartition(Guid(tostring(s_Entry.partitionGuid))) end)
+		local s_Partition = ResourceManager:FindDatabasePartition(Guid(tostring(s_Entry.partitionGuid)))
 
 		if s_Partition == nil then
 			return false, 'vehicle partition not found'
 		end
 
-		local s_ChassisGuid = self:PartGuid(s_Entry, 'chassis')
-		local s_Chassis = Pin(Cast(s_State.stock:Clone(Guid(s_ChassisGuid))))
-		s_Chassis:MakeWritable()
-
 		local s_Built = {}
+		local s_Chassis, s_ReplaceErr = EbxEdits.Replace(s_Current, function(p_Chassis)
+			self:RemoveOurParts(p_Chassis)
 
-		for _, l_Part in ipairs(s_Entry.parts) do
-			local s_DC, s_PartErr = self:BuildPart(s_Entry, l_Part)
+			for _, l_Part in ipairs(s_Entry.parts) do
+				local s_Record = self:PartRecord(s_Entry, l_Part)
+				local s_Done, s_PartErr = EbxEdits.Write(p_Chassis, s_Record)
 
-			if s_DC == nil then
-				return false, 'part ' .. tostring(l_Part.label or l_Part.key) .. ': ' .. tostring(s_PartErr)
+				if not s_Done then
+					return false, s_Record.label .. ': ' .. tostring(s_PartErr)
+				end
+
+				local s_DC = s_Done.element
+				self.m_Owned[Upper(s_DC.instanceGuid)] = true
+
+				if ME_CONFIG.VEHICLE_PART_ADD_INSTANCE ~= false then
+					s_Partition:AddInstance(s_DC)
+				end
+
+				s_Built[#s_Built + 1] = TypeName(s_DC) .. ':' .. tostring(s_DC.instanceGuid)
 			end
 
-			local s_AddOk, s_AddErr = pcall(function() s_Chassis.components:add(s_DC) end)
+			return true
+		end)
 
-			if not s_AddOk then
-				return false, 'chassis refused a ' .. tostring(TypeName(s_DC)) .. ': ' .. tostring(s_AddErr)
-			end
-
-			if ME_CONFIG.VEHICLE_PART_ADD_INSTANCE ~= false then
-				pcall(function() s_Partition:AddInstance(s_DC) end)
-			end
-
-			s_Built[#s_Built + 1] = TypeName(s_DC) .. ':' .. tostring(s_DC.instanceGuid)
+		if s_Chassis == nil then
+			return false, s_ReplaceErr
 		end
 
-		local s_Ok, s_SwapErr = pcall(function() s_Partition:ReplaceInstance(s_Current, s_Chassis, true) end)
-
-		if not s_Ok then
-			return false, 'ReplaceInstance failed: ' .. tostring(s_SwapErr)
-		end
-
-		s_State.applied = Upper(s_ChassisGuid)
-		s_State.version = s_Entry.version
+		EbxEdits.CountComponents(s_Object)
+		self.m_Applied[s_Key] = s_Entry.version
 
 		m_Logger:Write((SharedUtils:IsClientModule() and 'CLIENT' or 'SERVER') .. ' applied ' .. #s_Built ..
 			' part(s) to ' .. tostring(s_Entry.name) .. ' v' .. tostring(s_Entry.version))
 
-		return true, nil, { chassis = s_State.applied, parts = s_Built }
+		return true, nil, { parts = s_Built }
 	end)
 end
 
----Put the stock chassis back (this realm). Fine when nothing was applied.
+---Take this layer's parts off the chassis (this realm). Fine when nothing was applied.
 function VehicleParts:Revert(p_BpGuid)
-	local s_State = self.m_State[Upper(p_BpGuid)]
-	local s_Entry = self.m_Layer[Upper(p_BpGuid)]
+	local s_Key = Upper(p_BpGuid)
+	local s_Entry = self.m_Layer[s_Key]
 
-	if s_State == nil or s_State.applied == nil or s_Entry == nil then
+	if self.m_Applied[s_Key] == nil or s_Entry == nil then
 		return true, nil
 	end
 
@@ -492,15 +365,17 @@ function VehicleParts:Revert(p_BpGuid)
 			return true, nil
 		end
 
-		local s_Partition = ResourceManager:FindDatabasePartition(Guid(tostring(s_Entry.partitionGuid)))
-		local s_Ok, s_Err = pcall(function() s_Partition:ReplaceInstance(s_Current, s_State.stock, true) end)
+		local s_Chassis, s_Err = EbxEdits.Replace(s_Current, function(p_Chassis)
+			self:RemoveOurParts(p_Chassis)
+			return true
+		end)
 
-		if not s_Ok then
-			return false, 'ReplaceInstance (revert) failed: ' .. tostring(s_Err)
+		if s_Chassis == nil then
+			return false, s_Err
 		end
 
-		s_State.applied = nil
-		s_State.version = nil
+		EbxEdits.CountComponents(s_Object)
+		self.m_Applied[s_Key] = nil
 
 		return true, nil
 	end)
@@ -525,7 +400,7 @@ function VehicleParts:Describe(p_BpGuid)
 		end
 	end
 
-	s_Out.applied = self.m_State[Upper(p_BpGuid)] and self.m_State[Upper(p_BpGuid)].applied
+	s_Out.applied = self.m_Applied[Upper(p_BpGuid)]
 
 	return s_Out
 end
@@ -547,7 +422,7 @@ function VehicleParts:OnPartitionLoaded(p_Partition)
 
 		for l_Key, l_Entry in pairs(self.m_Layer) do
 			if Upper(l_Entry.partitionGuid) == s_Guid then
-				self.m_State[l_Key] = nil
+				self.m_Applied[l_Key] = nil
 			end
 		end
 
@@ -558,7 +433,7 @@ function VehicleParts:OnPartitionLoaded(p_Partition)
 
 	for l_Key, l_Entry in pairs(self.m_Layer) do
 		if Upper(l_Entry.partitionGuid) == s_Guid then
-			self.m_State[l_Key] = nil
+			self.m_Applied[l_Key] = nil
 			local s_Ok, s_Err = self:Apply(l_Key)
 
 			if not s_Ok then

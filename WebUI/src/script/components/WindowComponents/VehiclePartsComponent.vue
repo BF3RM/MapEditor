@@ -3,12 +3,10 @@
 		<div class="container">
 			<div class="row">
 				<label>Vehicle</label>
-				<select v-model="target" @change="DescribeTarget">
-					<option v-for="v in vehicles" :key="v" :value="v">{{ v }}</option>
-				</select>
+				<SelectMenu v-model="target" :options="vehicles" @input="DescribeTarget" />
 			</div>
 			<div class="alert">
-				Parts belong to the vehicle <b>blueprint</b>: every vehicle spawned from it carries them, and the
+				Parts belong to the vehicle blueprint: every vehicle spawned from it carries them, and the
 				editor's placed instances are respawned after each change. Offsets are in vehicle-local metres.
 				A mesh part has no collision.
 			</div>
@@ -32,15 +30,13 @@
 						</div>
 						<div class="row">
 							<label>Field</label>
-							<input placeholder="config.lift" v-model="fieldPath" />
-							<select v-model="fieldType">
-								<option>Float32</option>
-								<option>Int32</option>
-								<option>UInt32</option>
-								<option>Boolean</option>
-								<option>CString</option>
-							</select>
-							<input placeholder="value" v-model="fieldValue" />
+							<InputPlaceholder :value="fieldPath" text="config.lift">
+								<input v-model="fieldPath" />
+							</InputPlaceholder>
+							<SelectMenu v-model="fieldType" :options="fieldTypes" />
+							<InputPlaceholder :value="fieldValue" text="value">
+								<input v-model="fieldValue" />
+							</InputPlaceholder>
 							<button class="btn btn-sm btn-dark" @click="EditField(part)">Edit</button>
 						</div>
 						<div class="row">
@@ -53,10 +49,10 @@
 			<div class="section-title">Add a part</div>
 			<div class="row">
 				<label>Copy from</label>
-				<select v-model="source" @change="DescribeSource">
-					<option v-for="v in vehicles" :key="v" :value="v">{{ v }}</option>
-				</select>
-				<input placeholder="filter (Wing, Mesh, Engine...)" v-model="filter" />
+				<SelectMenu v-model="source" :options="vehicles" @input="DescribeSource" />
+				<InputPlaceholder :value="filter" text="filter (Wing, Mesh, Engine...)">
+					<input v-model="filter" />
+				</InputPlaceholder>
 			</div>
 			<ul class="component-list">
 				<li
@@ -72,8 +68,12 @@
 			</ul>
 			<div class="row">
 				<label>or new</label>
-				<input placeholder="type, e.g. WingComponentData" v-model="newType" />
-				<input placeholder="label" v-model="newLabel" />
+				<InputPlaceholder :value="newType" text="type, e.g. WingComponentData">
+					<input v-model="newType" />
+				</InputPlaceholder>
+				<InputPlaceholder :value="newLabel" text="label">
+					<input v-model="newLabel" />
+				</InputPlaceholder>
 			</div>
 			<div class="alert alert-success" v-if="hint">{{ hint }}</div>
 		</div>
@@ -98,6 +98,9 @@ import { defineComponent } from '@vue/composition-api';
 import WindowComponent from './WindowComponent.vue';
 import { IVehiclePart, IVehiclePartOp, VehiclePartDescribeMessage, VehiclePartEditMessage } from '@/script/messages/MessagesIndex';
 import { signals } from '@/script/modules/Signals';
+import { SignalConnection } from 'typed-signals';
+import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 
 interface IComponentRow {
 	type: string;
@@ -114,10 +117,11 @@ interface IComponentRow {
  */
 export default defineComponent({
 	name: 'VehiclePartsComponent',
-	components: { WindowComponent },
+	components: { InputPlaceholder, SelectMenu, WindowComponent },
 	data() {
 		return {
 			title: 'Vehicle parts',
+			connections: [] as SignalConnection[],
 			vehicles: [] as string[],
 			target: '',
 			source: '',
@@ -132,6 +136,7 @@ export default defineComponent({
 			offset: { x: 0, y: 0, z: 0 },
 			fieldPath: 'config.lift',
 			fieldType: 'Float32',
+			fieldTypes: ['Float32', 'Int32', 'UInt32', 'Boolean', 'CString'],
 			fieldValue: '',
 			hint: '',
 			confirmClear: false,
@@ -148,16 +153,24 @@ export default defineComponent({
 		}
 	},
 	mounted() {
-		signals.vehiclePartResult.connect(this.onResult.bind(this));
-		signals.menuRegistered.emit(['Vehicles', 'Vehicle parts...'], () => {
+		this.connections = [
+			signals.openVehicleParts.connect((path) => this.Open(path)),
+			signals.vehiclePartResult.connect(this.onResult.bind(this))
+		];
+		signals.menuRegistered.emit(['Gameplay', 'Vehicle parts...'], () => {
 			this.Open();
 		});
 	},
+	beforeDestroy() {
+		this.connections.forEach((connection: SignalConnection) => connection.disconnect());
+	},
 	methods: {
-		Open() {
+		Open(path = '') {
 			this.vehicles = this.loadedVehicles();
-			const selected = this.selectedVehicle();
-			this.target = selected || this.target || this.vehicles[0] || '';
+			const selected = path
+				? this.vehicles.find((name) => name.toLowerCase() === path.toLowerCase())
+				: this.selectedVehicle();
+			this.target = selected || (path ? path : this.target) || this.vehicles[0] || '';
 			this.source = this.source || this.vehicles[0] || '';
 			this.hint = '';
 			this.confirmClear = false;
@@ -299,6 +312,7 @@ export default defineComponent({
 	max-height: 70vh;
 	overflow-y: auto;
 	padding: 8px;
+	color: #dfe4ea;
 }
 .row {
 	display: flex;
@@ -308,8 +322,8 @@ export default defineComponent({
 		min-width: 70px;
 	}
 	input,
-	select {
-		flex: 1;
+	.select-menu {
+		flex: 1 1 0px;
 		min-width: 0;
 	}
 }
