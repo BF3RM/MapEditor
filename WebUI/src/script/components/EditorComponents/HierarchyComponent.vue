@@ -404,6 +404,13 @@ export default class HierarchyComponent extends EditorComponent {
 		const e = o.event;
 		if (!e) return;
 
+		if (e.button === 2) {
+			if (e.type !== 'mousedown') return;
+			if (!this.tree.getNodeById(o.nodeId).state.selected) window.editor.Select(guid, false, false, true);
+			signals.objectMenuRequested.emit(e.clientX, e.clientY);
+			return;
+		}
+
 		const id = String(o.nodeId);
 		const now = Date.now();
 

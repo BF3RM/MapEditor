@@ -147,8 +147,8 @@ function Editor:UpdateCameraTransform()
 	-- appears (suspected freeze contributor).
 	if WebUpdater ~= nil and WebUpdater.m_IsUIReady then
 		WebUI:ExecuteJS(string.format('editor.threeManager.updateCameraTransform(JSON.parse(\'%s\'), %s)', json.encode(s_Transform), tostring(s_Fov)))
+		self.m_CameraTransform = s_Transform
 	end
-	self.m_CameraTransform = s_Transform
 end
 
 function Editor:SetPendingRaycast(p_Type, p_Direction)

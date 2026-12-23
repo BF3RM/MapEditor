@@ -56,6 +56,8 @@ export const signals = {
 	deselectedGameObject: new Signal<(guid: Guid) => void>(),
 	// A plain click on an outliner row, also when the object is already selected.
 	clickedInOutliner: new Signal<(object: GameObject) => void>(),
+	// A right click on an object. Opens the menu of the selection at x, y.
+	objectMenuRequested: new Signal<(x: number, y: number) => void>(),
 
 	selectionGroupChanged: new Signal(),
 

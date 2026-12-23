@@ -490,6 +490,7 @@ export class THREEManager {
 			// canvas is stubbed, so the trigger lives here. Lua catches the matching mouse up,
 			// because the game owns the mouse by then.
 			if (e.button === 2 && !e.ctrlKey && !e.altKey) {
+				this.rightPress = { event: e, time: Date.now(), camera: this.camera.matrixWorld.clone() };
 				window.vext.SendEvent('EnableFreeCamMovement');
 			}
 		});
@@ -497,7 +498,7 @@ export class THREEManager {
 		// editor cursor mode (not while flying the freecam, where Space = up), and
 		// never while typing into an input.
 		document.addEventListener('keydown', (e: KeyboardEvent) => {
-			const isSpace = e.code === 'Space' || e.key === ' ';
+			const isSpace = e.keyCode === 32;
 			// F = focus the camera on the current selection (like Unreal Engine).
 			const isF = e.code === 'KeyF' || e.key === 'f' || e.key === 'F';
 			if (!isSpace && !isF) return;
@@ -1036,6 +1037,14 @@ export class THREEManager {
 		window.vext.SendEvent('controlStart');
 		this.cameraControls.enableVextCameraUpdates(true);
 		this.OnCameraMoveDisable();
+
+		// A short press that did not move the camera is a right click.
+		const press = this.rightPress;
+		this.rightPress = null;
+		if (press && Date.now() - press.time < 300 && press.camera.equals(this.camera.matrixWorld)) {
+			this.pendingMenu = press.event;
+			this.selectWithRaycast(this.getMousePos(press.event), false);
+		}
 	}
 
 	private getMousePos(event: MouseEvent): Vec2 {
@@ -1053,6 +1062,9 @@ export class THREEManager {
 	}
 
 	private pendingPickMulti = false;
+	private rightPress: { event: MouseEvent; time: number; camera: THREE.Matrix4 } | null = null;
+	// The right click that waits for the object under the mouse.
+	private pendingMenu: MouseEvent | null = null;
 
 	private selectWithRaycast(mousePos: Vec2, multiSelection: boolean) {
 		this.pendingPickMulti = multiSelection;
@@ -1075,10 +1087,28 @@ export class THREEManager {
 		window.vext.SendEvent('NativePick', { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z });
 	}
 
+	// The menu of the selection when the object or a parent of it is selected, or of the object alone.
+	private openMenu({ clientX, clientY }: MouseEvent, guidStr: string) {
+		const gameObject = guidStr ? editor.getGameObjectByGuid(new Guid(guidStr)) : undefined;
+		if (!gameObject) return;
+
+		let selected: THREE.Object3D | null = gameObject;
+		while (selected && !(selected as GameObject).selected) selected = selected.parent;
+		if (!selected) editor.Select(gameObject.guid, false, true);
+
+		signals.objectMenuRequested.emit(clientX, clientY);
+	}
+
 	// Called from Lua (window.__onNativePick) with the hit guid string ('' = miss).
 	public onNativePickResult(guidStr: string) {
 		const multi = this.pendingPickMulti;
+		const menu = this.pendingMenu;
+		this.pendingMenu = null;
 		try {
+			if (menu) {
+				this.openMenu(menu, guidStr);
+				return;
+			}
 			if (guidStr && guidStr.length > 4) {
 				editor.Select(new Guid(guidStr), multi, true);
 			} else {

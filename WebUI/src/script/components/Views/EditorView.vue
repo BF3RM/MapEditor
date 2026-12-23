@@ -9,6 +9,7 @@
 				<span>{{ labels[index] }}</span>
 			</div>
 		</div>
+		<ObjectMenu />
 		<!-- Overlays (File menu windows). Each WindowComponent is v-show-hidden until
 		     opened, so the fullscreen backdrop only exists while a window is visible;
 		     the wrapper is pointer-events:none so it never blocks the editor when all
@@ -38,6 +39,7 @@ import HotkeysComponent from '@/script/components/WindowComponents/HotkeysCompon
 import AssetsComponent from '@/script/components/WindowComponents/AssetsComponent.vue';
 import VehiclePartsComponent from '@/script/components/WindowComponents/VehiclePartsComponent.vue';
 import CreateWeapon from '@/script/components/EditorComponents/Weapon/CreateWeapon.vue';
+import ObjectMenu from '@/script/components/EditorComponents/ObjectMenu.vue';
 import SharedEditPrompt from '@/script/components/EditorComponents/SharedEditPrompt.vue';
 
 export default defineComponent({
@@ -52,6 +54,7 @@ export default defineComponent({
 		AssetsComponent,
 		VehiclePartsComponent,
 		CreateWeapon,
+		ObjectMenu,
 		SharedEditPrompt
 	},
 	data() {
