@@ -44,10 +44,13 @@ function BuildTest:__init()
 		end
 	end
 
+	-- After an extension reload a client still holds the build of a test that this script does not know.
+	NetEvents:BroadcastRetainedLocal('BuildTest:Payload', false)
+
 	NetEvents:Subscribe('BuildTest:Start', self, self.OnStart)
 	NetEvents:Subscribe('BuildTest:Return', self, self.OnReturn)
 	NetEvents:Subscribe('BuildTest:Staged', self, self.OnStaged)
-	NetEvents:Subscribe('BuildTest:Request', self, self.OnRequest)
+	NetEvents:Subscribe('ClientTransactionManager:ClientReady', self, self.OnClientReady)
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 	Events:Subscribe('Player:Left', self, self.OnPlayerLeft)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
@@ -339,16 +342,12 @@ function BuildTest:OnReturn(p_Player)
 	self:SendStatus(nil, 'returning', 'Reloading the saved project.')
 end
 
----A client VM started: a joining player, or a client whose VM reloaded with the level. p_Staged is the revision it
----holds natively, or ''.
-function BuildTest:OnRequest(p_Player, p_Staged)
-	if not self:IsLevelRunning() and p_Staged ~= '' then
-		NetEvents:SendToLocal('BuildTest:Payload', p_Player, false)
-	end
-
-	if self.m_State ~= '' then
-		local s_Starting = self.m_State == 'preparing' or self.m_State == 'loading'
-		self:SendStatus(p_Player, s_Starting and 'starting' or self.m_State)
+---A client is in the level: after each level load, and when a player joins during the test.
+function BuildTest:OnClientReady(p_Player)
+	if self.m_State == 'testing' then
+		self:SendStatus(p_Player, 'testing', 'Switch to playing mode to spawn. Editing, saving and building wait until Return to Editing.')
+	elseif self.m_State ~= '' then
+		self:SendStatus(p_Player, self.m_State == 'returning' and 'returning' or 'starting')
 	end
 end
 
@@ -370,7 +369,6 @@ function BuildTest:OnLevelLoaded()
 
 	if self.m_State == 'loading' then
 		self.m_State = 'testing'
-		self:SendStatus(nil, 'testing', 'Switch to playing mode to spawn. Editing, saving and building wait until Return to Editing.')
 	elseif self.m_State == 'returning' then
 		self.m_State = ''
 		self.m_Payload = nil

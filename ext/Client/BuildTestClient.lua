@@ -27,7 +27,6 @@ local stored = ResourceManager:GetTestBuild()
 if stored then
 	start(stored)
 end
-NetEvents:SendLocal('BuildTest:Request', staged)
 
 Events:Subscribe('MapEditor:TestBuild', function(p_Action)
 	NetEvents:SendLocal(json.decode(p_Action) == 'return' and 'BuildTest:Return' or 'BuildTest:Start')
