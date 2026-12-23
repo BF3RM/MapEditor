@@ -14,12 +14,18 @@ export function settleServerEdits() {
 	return queue;
 }
 
+export interface EditMerge {
+	key: string;
+	late?: boolean;
+}
+
 /**
  * A History entry for an edit that the server makes and checks: gameplay ops and level connection edits. The first
  * execute sends the edit, and its reply holds the server's states before and after it. Undo and redo send those states
  * back. The server refuses a step when its state is no longer the one the step left, because another author changed it.
  *
- * With `merge`, quick edits with the same key, such as the ticks of a drag, are one entry.
+ * With `merge`, quick edits with the same key, such as the ticks of a drag, are one entry. A `late` one finishes the last
+ * entry, however long ago that was.
  */
 export default class ServerEditCommand<T> extends Command {
 	/** The reply to the first execute. */
@@ -31,11 +37,12 @@ export default class ServerEditCommand<T> extends Command {
 		private first: () => Promise<T>,
 		private set: (reply: T, undo: boolean) => Promise<unknown>,
 		private refused: (error: unknown) => void,
-		private merge?: { key: string; join: (earlier: T, later: T) => T }
+		private merge?: EditMerge & { join: (earlier: T, later: T) => T }
 	) {
 		super('ServerEditCommand', name);
 		this.updatable = !!merge;
 		this.mergeKey = merge && merge.key;
+		this.mergesLate = !!merge?.late;
 	}
 
 	public update(command: ServerEditCommand<T>) {

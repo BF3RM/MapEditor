@@ -44,7 +44,7 @@ export default class History {
 			lastCmd.type === cmd.type &&
 			lastCmd.mergeKey !== undefined &&
 			lastCmd.mergeKey === cmd.mergeKey;
-		if (isUpdatableCmd && timeDifference < 500) {
+		if (isUpdatableCmd && (cmd.mergesLate || timeDifference < 500)) {
 			lastCmd.update(cmd);
 			cmd = lastCmd;
 			cmd.executeSends++;

@@ -6,6 +6,7 @@ import { asList, inEngine, on } from '@/script/modules/VEXT';
 import { signals } from '@/script/modules/Signals';
 import { errorText } from '@/script/modules/Utils';
 import ServerEditCommand, { settleServerEdits } from '@/script/commands/ServerEditCommand';
+import type { EditMerge } from '@/script/commands/ServerEditCommand';
 
 export type GameplayKind = 'weapon' | 'ammo' | 'vehicle';
 
@@ -502,16 +503,21 @@ export interface OpReply {
 }
 
 interface OpStep {
+	// The field that changed. None for a copy.
+	id?: string;
 	before?: GameplayChange;
 	after?: GameplayChange;
 }
 
-// One field changed twice. An edit that changes nothing has no step.
+// The server takes each field once in the steps of an entry.
 function joinSteps<T extends OpReply>(earlier: T, later: T): T {
-	const [first] = asList(earlier.steps);
-	const [last] = asList(later.steps);
-	if (!first || !last) return first ? earlier : later;
-	return { ...later, steps: [{ ...last, before: first.before }] };
+	const steps = asList(earlier.steps).slice();
+	for (const step of asList(later.steps)) {
+		const index = step.id ? steps.findIndex(({ id }) => id === step.id) : -1;
+		const [first] = index < 0 ? [step] : steps.splice(index, 1);
+		steps.push({ ...step, before: first.before });
+	}
+	return { ...later, steps };
 }
 
 const refusals: string[] = [];
@@ -549,14 +555,14 @@ function stepEdits(steps: OpStep[], undo: boolean): WaitingEdit[] {
 }
 
 // Runs an op as one History entry called name. Undo and redo send its steps back with the 'set' op. A refusal is shown
-// in the document of args.path. A function for args is called when the earlier edits are answered. Quick ops with the same
-// mergeKey, each on the same single field, are one entry.
+// in the document of args.path. A function for args is called when the earlier edits are answered. Ops with the
+// same merge key are one entry, see ServerEditCommand.
 export function runOp<T extends OpReply = OpReply>(
 	name: string,
 	op: string,
 	args: { path?: string; [key: string]: unknown } | (() => Record<string, unknown>),
 	path = typeof args === 'function' ? '' : args.path,
-	mergeKey = ''
+	merge?: EditMerge
 ) {
 	clearError(path);
 	const command = new ServerEditCommand<T>(
@@ -564,7 +570,7 @@ export function runOp<T extends OpReply = OpReply>(
 		async () => request<T>(op, typeof args === 'function' ? args() : args),
 		({ steps }, undo) => showWaiting(stepEdits(steps, undo), () => request('set', { steps, undo })),
 		(error) => showRefusal(error, path),
-		mergeKey ? { key: mergeKey, join: joinSteps } : undefined
+		merge && { ...merge, join: joinSteps }
 	);
 	window.editor.execute(command);
 	return command.reply;

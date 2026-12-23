@@ -20,6 +20,8 @@ export default class Command {
 	// commands with an equal, defined mergeKey collapse into one history entry. Undefined (the
 	// default) never merges.
 	public mergeKey?: string;
+	// This command finishes the last entry, so it merges with it also after the merge window.
+	public mergesLate = false;
 
 	constructor(public type: string = '', public name: string = '') {
 		this.id = -1;

@@ -61,7 +61,7 @@ export function setLevelField(component: BlueprintComponent, draft: IEbxRecordDr
 		value: draft.value
 	};
 	const name = 'Edit ' + component.name + ' ' + field;
-	return runOp(name, 'edit', change, levelFields, component.id + '/' + field).catch((error) => {
+	return runOp(name, 'edit', change, levelFields, { key: component.id + '/' + field }).catch((error) => {
 		// The graph that sent the edit shows the refusal.
 		clearError(levelFields);
 		throw error;

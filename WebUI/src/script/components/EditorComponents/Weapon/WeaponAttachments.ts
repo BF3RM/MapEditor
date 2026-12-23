@@ -2,6 +2,7 @@ import { Euler, Matrix4, Vector3 } from 'three';
 import Vue from 'vue';
 import type { PreviewAttachment, PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
 import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
+import type { EditMerge } from '@/script/commands/ServerEditCommand';
 import { runOp, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply } from '@/script/modules/Gameplay';
 import {
@@ -13,7 +14,7 @@ import {
 	referenceTo,
 	sameInstance
 } from '@/script/modules/WeaponData';
-import type { Attachment, Owner, RefValue, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
+import type { Attachment, Owner, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
 import { previewedAttachments } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 
@@ -261,13 +262,11 @@ export function runAttachmentOp(
 	attachment: Attachment,
 	name: string,
 	op: string,
-	args: Record<string, unknown>
+	args: Record<string, unknown>,
+	merge?: EditMerge
 ) {
-	return runOp<OpReply>(name + ' of ' + attachment.label, op, {
-		...weaponArgs(document.asset.row),
-		unlock: referenceTo(attachment.unlock),
-		...args
-	});
+	const opArgs = { ...weaponArgs(document.asset.row), unlock: referenceTo(attachment.unlock), ...args };
+	return runOp<OpReply>(name + ' of ' + attachment.label, op, opArgs, undefined, merge);
 }
 
 // Transforms of socket objects by guid while the author drags an attachment. The records change on release.
@@ -309,11 +308,7 @@ export function attachmentObjects(document: WeaponDocumentState): PreviewAttachm
 	return [...objects].map(([instance, object]) => {
 		const { left, up, forward, trans } = transformOf(object) || IDENTITY;
 		const plain = ({ x, y, z }: { x: number; y: number; z: number }) => ({ x, y, z });
-		const meshes = ['Asset1p', 'Asset1pzoom', 'Asset3p'].map(
-			(field) => (currentValue(object, field) as RefValue | null)?.instance
-		);
 		return {
-			key: [instance, ...meshes].join(),
 			partition: object.partition,
 			instance,
 			transform: { left: plain(left), up: plain(up), forward: plain(forward), trans: plain(trans) }
