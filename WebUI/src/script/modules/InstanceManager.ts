@@ -11,6 +11,7 @@ import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasic
 export default class InstanceManager {
 	private static instance: InstanceManager;
 	private readonly maxCount = 100000;
+	// Holds SpatialGameEntity.id, not instanceId: the game reuses the instanceId of an entity after destroying it.
 	private entityIds: number[] = [];
 	private boxGeom = new BoxGeometry(1, 1, 1);
 
@@ -70,11 +71,11 @@ export default class InstanceManager {
 	}
 
 	AddFromSpatialEntity(entity: SpatialGameEntity) {
-		if (this.entityIds.includes(entity.instanceId)) {
-			console.error('Entity with id ' + entity.instanceId + ' already exists');
+		if (this.entityIds.includes(entity.id)) {
+			console.error('Entity with id ' + entity.id + ' already exists');
 			return;
 		}
-		this.entityIds.push(entity.instanceId);
+		this.entityIds.push(entity.id);
 		this.instancedMesh.setColorAt(this.entityIds.length - 1, SpatialGameEntity.HIGHLIGHTED_COLOR);
 
 		this.setMatrixFromSpatialEntity(entity, this.entityIds.length - 1);
@@ -82,7 +83,7 @@ export default class InstanceManager {
 	}
 
 	DeleteSpatialEntity(entity: SpatialGameEntity) {
-		const index = this.entityIds.findIndex((el) => el === entity.instanceId);
+		const index = this.entityIds.findIndex((el) => el === entity.id);
 
 		if (index === -1) {
 			console.error("Tried to delete an entity that hasn't been registered in InstanceManager");
@@ -101,12 +102,12 @@ export default class InstanceManager {
 	}
 
 	SetMatrixFromSpatialEntity(entity: SpatialGameEntity) {
-		const n = this.entityIds.findIndex((el) => el === entity.instanceId);
+		const n = this.entityIds.findIndex((el) => el === entity.id);
 		this.setMatrixFromSpatialEntity(entity, n);
 	}
 
 	SetColor(entity: SpatialGameEntity, color: Color) {
-		const n = this.entityIds.findIndex((el) => el === entity.instanceId);
+		const n = this.entityIds.findIndex((el) => el === entity.id);
 		this.instancedMesh.setColorAt(n, color);
 		if (this.instancedMesh.instanceColor) {
 			this.instancedMesh.instanceColor.needsUpdate = true;
@@ -114,7 +115,7 @@ export default class InstanceManager {
 	}
 
 	SetVisibility(entity: SpatialGameEntity, visible: boolean) {
-		const n = this.entityIds.findIndex((el) => el === entity.instanceId);
+		const n = this.entityIds.findIndex((el) => el === entity.id);
 		if (n === -1) {
 			console.error("Tried to set visibility of an entity that hasn't been registered in InstanceManager");
 			return;

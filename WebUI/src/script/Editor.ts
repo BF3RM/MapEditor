@@ -409,7 +409,7 @@ export default class Editor {
 		gameObject.getAllChildren().forEach((go) => {
 			go.children.forEach((child) => {
 				if (child instanceof SpatialGameEntity) {
-					this.spatialGameEntities.delete(child.instanceId);
+					this.spatialGameEntities.delete(child.id);
 					child.Delete();
 				}
 			});
@@ -420,7 +420,7 @@ export default class Editor {
 		// Delete children SpatialGameEntities
 		gameObject.children.forEach((child) => {
 			if (child instanceof SpatialGameEntity) {
-				this.spatialGameEntities.delete(child.instanceId);
+				this.spatialGameEntities.delete(child.id);
 				child.Delete();
 			}
 		});
@@ -467,7 +467,7 @@ export default class Editor {
 					);
 					gameObject.add(gameEntity);
 					gameObject.updateMatrixWorld(); // update matrix and their children's
-					this.spatialGameEntities.set(entityData.instanceId, gameEntity);
+					this.spatialGameEntities.set(gameEntity.id, gameEntity);
 				}
 			}
 
