@@ -18,7 +18,7 @@ export default defineComponent({
 	position: relative;
 	color: #fff;
 	top: 0;
-	width: 100vw;
+	width: 100%;
 	display: flex;
 	align-items: center;
 

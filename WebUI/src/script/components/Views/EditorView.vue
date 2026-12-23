@@ -1,35 +1,14 @@
 <template>
 	<div @mouseup="onMouseUp">
-		<EditorToolbar :four-views="views.length > 0" @assets="toggleAssets" @four-views="toggleViews" />
-		<TerrainToolbar />
+		<EditorToolbar :four-views="views.length > 0" @assets="openImports" @four-views="toggleViews" />
 		<div id="ViewportContainer"></div>
-		<img
-			v-if="renderTarget.id && showAssets && assetLayout.preview"
-			class="asset-preview"
-			:class="{ docked: assetLayout.expanded }"
-			draggable="false"
-			@mousedown.stop="dragPreview"
-			@wheel.stop.prevent="zoomPreview"
-			@contextmenu.prevent
-			:src="'fb://render-target/' + renderTarget.id"
-			:style="renderTarget.style"
-			alt=""
-		/>
-		<GoldenLayoutHolder @resize="resizeViewport" />
+		<DockHost ref="dock" />
 		<div v-if="views.length" class="four-views" :style="viewRect">
 			<div v-for="(id, index) in views" :key="id" class="view">
 				<img :src="'fb://render-target/' + id" :alt="labels[index]" />
 				<span>{{ labels[index] }}</span>
 			</div>
 		</div>
-		<AssetWorkbench
-			ref="workbench"
-			v-if="assetsOpen"
-			v-show="showAssets"
-			@hide="showAssets = false"
-			@close="closeAssets"
-			@layout="assetLayout = $event"
-		/>
 		<!-- Overlays (File menu windows). Each WindowComponent is v-show-hidden until
 		     opened, so the fullscreen backdrop only exists while a window is visible;
 		     the wrapper is pointer-events:none so it never blocks the editor when all
@@ -38,64 +17,55 @@
 			<ProjectSettingsComponent />
 			<ImportProjectComponent />
 			<HotkeysComponent />
-			<PrefabsComponent />
 			<AssetsComponent />
 			<VehiclePartsComponent />
+			<CreateWeapon />
+			<SharedEditPrompt />
 		</div>
 	</div>
 </template>
 
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
-import { renderTarget } from '@/script/modules/AssetPreview';
-import { resizePreview } from '@/script/modules/AssetSession';
-import AssetWorkbench from '../EditorComponents/AssetWorkbench.vue';
 import EditorToolbar from '../EditorComponents/EditorToolbar.vue';
-import TerrainToolbar from '../EditorComponents/TerrainToolbar.vue';
-import GoldenLayoutHolder from '@/script/components/GoldenLayoutHolder.vue';
+import DockHost from '@/script/components/DockHost.vue';
+import { asList, on } from '@/script/modules/VEXT';
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
-import PrefabsComponent from '@/script/components/WindowComponents/PrefabsComponent.vue';
 import AssetsComponent from '@/script/components/WindowComponents/AssetsComponent.vue';
 import VehiclePartsComponent from '@/script/components/WindowComponents/VehiclePartsComponent.vue';
+import CreateWeapon from '@/script/components/EditorComponents/Weapon/CreateWeapon.vue';
+import SharedEditPrompt from '@/script/components/EditorComponents/SharedEditPrompt.vue';
 
 export default defineComponent({
 	name: 'EditorView',
 	components: {
-		AssetWorkbench,
-		GoldenLayoutHolder,
+		DockHost,
 		EditorToolbar,
-		TerrainToolbar,
 		ProjectSettingsComponent,
 		ImportProjectComponent,
 		HotkeysComponent,
-		PrefabsComponent,
 		AssetsComponent,
-		VehiclePartsComponent
+		VehiclePartsComponent,
+		CreateWeapon,
+		SharedEditPrompt
 	},
 	data() {
 		return {
-			assetsOpen: false,
-			showAssets: false,
-			renderTarget,
-			assetLayout: { expanded: false, preview: true },
 			views: [] as number[],
+			handlers: [] as (() => void)[],
 			viewRect: {},
-			labels: ['Level', 'Top · Lit', 'Left · Wireframe', 'Right · Shaded wireframe']
+			labels: ['Level', 'Top - Lit', 'Left - Wireframe', 'Right - Shaded wireframe']
 		};
-	},
-	watch: {
-		showAssets() {
-			renderTarget.panelOpen = this.showAssets;
-			// Gameface runs animation callbacks before layout. Let v-show take effect for one frame.
-			requestAnimationFrame(() => requestAnimationFrame(resizePreview));
-		}
 	},
 	methods: {
 		resizeViewport() {
-			if (this.views.length) this.openViews();
-			else resizePreview();
+			if (this.views.length) {
+				const level = document.querySelector('.fx-viewport') as HTMLElement;
+				if (level && level.offsetWidth) this.openViews();
+				else this.toggleViews();
+			}
 		},
 		openViews() {
 			const rect = document.querySelector('.fx-viewport .panel-body')!.getBoundingClientRect();
@@ -106,30 +76,21 @@ export default defineComponent({
 				height: rect.height + 'px'
 			};
 			const size = [Math.round(rect.width / 2), Math.round(rect.height / 2)];
-			(window as any).WebUI.Call('DispatchEventLocal', 'MapEditor:FourViews', JSON.stringify(size));
+			window.vext.SendEvent('FourViews', size);
 		},
 		toggleViews() {
 			if (this.views.length) {
-				(window as any).WebUI.Call('DispatchEventLocal', 'MapEditor:FourViews', 'close');
+				window.vext.SendEvent('FourViews', 'close');
 			} else {
-				this.showAssets = false;
-				this.openViews();
+				(this.$refs.dock as DockHost).open('level');
+				// A level tab that was behind a document has no size yet. Gameface runs animation callbacks before
+				// layout, so wait two frames.
+				requestAnimationFrame(() => requestAnimationFrame(this.openViews));
 			}
 		},
-		toggleAssets() {
+		openImports() {
 			if (this.views.length) this.toggleViews();
-			this.assetsOpen = true;
-			this.showAssets = !this.showAssets;
-		},
-		closeAssets() {
-			this.assetsOpen = this.showAssets = false;
-			this.assetLayout = { expanded: false, preview: true };
-		},
-		dragPreview(e: MouseEvent) {
-			(this.$refs.workbench as AssetWorkbench).dragPreview(e);
-		},
-		zoomPreview(e: WheelEvent) {
-			(this.$refs.workbench as AssetWorkbench).zoomPreview(e);
+			(this.$refs.dock as DockHost).open('imports');
 		},
 		onMouseUp(e: any) {
 			window.editor.threeManager.onDragStop(e);
@@ -138,18 +99,18 @@ export default defineComponent({
 	beforeDestroy() {
 		if (this.views.length) this.toggleViews();
 		window.removeEventListener('resize', this.resizeViewport);
-		delete (window as any).__setFourViews;
-		delete (window as any).__showAssetPreview;
+		this.handlers.forEach((off) => off());
 	},
 	mounted() {
-		(window as any).__showAssetPreview = () => {
-			if (!this.showAssets) this.toggleAssets();
-			const workbench = this.$refs.workbench as AssetWorkbench;
-			if (workbench) workbench.inspect();
-		};
-		(window as any).__setFourViews = (ids: number[]) => {
-			this.views = ids;
-		};
+		this.handlers = [
+			on('ShowAssetPreview', () => {
+				this.openImports();
+				this.$nextTick(() => (this.$refs.dock as DockHost).inspectImport());
+			}),
+			on('FourViews', (ids: number[]) => {
+				this.views = asList(ids);
+			})
+		];
 		window.addEventListener('resize', this.resizeViewport);
 		// NOTE (Gameface port): removed the golden-layout hack that set
 		// id="viewport-container" on viewport.parentElement.parentElement. In the
@@ -187,25 +148,12 @@ export default defineComponent({
 	color: #d7e3ef;
 	font-size: 12px;
 }
-.asset-preview {
-	position: absolute;
-	z-index: 20;
-	pointer-events: auto;
-	cursor: grab;
-}
-.asset-preview:active {
-	cursor: grabbing;
-}
-/* In the graph workspace the preview sits in the workspace's left column, above the panel background. */
-.asset-preview.docked {
-	z-index: 51;
-}
 .overlays {
 	position: absolute;
 	top: 0;
 	left: 0;
-	height: 100vh;
-	width: 100vw;
+	height: 100%;
+	width: 100%;
 	pointer-events: none;
 }
 </style>

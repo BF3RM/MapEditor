@@ -1,112 +1,101 @@
 <template>
-	<div id="toolbar">
-		<info-top-bar>
-			<div id="toolbarLeft">
-				<!-- Gameface port: element-ui el-menu dropdowns never open in Gameface, so
-				     the File/Edit menubar is a plain clickable div dropdown reading the
-				     same menuBar tree (populated via signals.menuRegistered). -->
-				<div class="fx-menubar">
-					<div
-						v-for="(item, index) in menuBar.children"
-						:key="index"
-						class="fx-menu"
-						:class="{ open: openMenu === index }"
-						@mouseenter="onMenuHover(index)"
-					>
-						<div class="fx-menu-title" @click.stop="toggleMenu(index)">{{ item.label }}</div>
-						<div v-if="openMenu === index && item.children" class="fx-menu-dropdown">
-							<template v-for="(subItem, subIndex) in item.children">
-								<div
-									v-if="subItem.type === 'separator'"
-									:key="index + '-' + subIndex"
-									class="fx-menu-separator"
-								></div>
-								<div
-									v-else
-									:key="index + '-' + subIndex"
-									class="fx-menu-entry"
-									@click.stop="onMenuEntryClick(subItem)"
-								>
-									{{ subItem.label }}
-								</div>
-							</template>
-						</div>
-					</div>
-					<div class="fx-menu-title" @click="$emit('assets')">Assets</div>
-					<div v-if="nativeViews" class="fx-menu-title" :class="{ active: fourViews }" @click="$emit('four-views')">
-						Four views
-					</div>
-				</div>
-				<!-- Gameface port: element-ui el-radio-group swallows all clicks in Gameface
-				     (same as the el-menu dropdowns), so the gizmo tool + world-space
-				     selectors are plain clickable divs (the tree / inspector use this
-				     working pattern). Same setGizmoMode / setWorldSpace path underneath. -->
-				<div id="tools" class="fx-tool-group">
-					<div
-						v-for="item in tools"
-						:key="item"
-						class="fx-tool-btn"
-						:class="{ active: tool === item && !terrainActive }"
-						:id="item"
-						v-tooltip="getTooltipText(item)"
-						@click="onToolClick(item)"
-					>
-						<img class="tool-icon" :src="iconFor(item)" alt="" />
-					</div>
-				</div>
-				<!-- Terrain mode (modules/TerrainBrush.ts): its options bar is TerrainToolbar.vue. -->
-				<div id="terrainTool" class="fx-tool-group">
-					<div
-						class="fx-tool-btn"
-						:class="{ active: terrainActive }"
-						id="terrain"
-						v-tooltip="getTooltipText('terrain')"
-						@click="onTerrainClick"
-					>
-						<img class="tool-icon" :src="iconFor('terrain')" alt="" />
-					</div>
-				</div>
-				<div id="worldSpace" class="fx-tool-group">
-					<div
-						v-for="item in worldSpaces"
-						:key="item"
-						class="fx-tool-btn"
-						:class="{ active: worldSpace === item }"
-						:id="item"
-						v-tooltip="getTooltipText(item)"
-						@click="onWorldSpaceClick(item)"
-					>
-						<img class="tool-icon" :src="iconFor(item)" alt="" />
-					</div>
-				</div>
-			</div>
-			<div id="toolbarCenter">
-				<key-tip keys="F1" description="Return to the game view" :needsCtrl="false" :needsShift="false" />
-			</div>
-			<div id="toolbarRight">
-				<!-- Gameface port: view-mode selector (Default / Lit / Unlit / Diffuse /
-				     Normal / Light / Overdraw ...) was an element-ui el-select, dead in
-				     Gameface. Plain-div dropdown; same onViewModeChange -> SetViewModeMessage
-				     -> Lua WorldRenderSettings.viewMode path. -->
-				<div class="fx-select" :class="{ open: viewMenuOpen }">
-					<div class="fx-select-value" @click.stop="toggleViewMenu">
-						<span>{{ currentViewLabel }}</span>
-						<span class="fx-select-caret">▾</span>
-					</div>
-					<div v-if="viewMenuOpen" class="fx-select-dropdown">
+	<!-- Gameface port: element-ui menus, radio groups and selects never react to clicks in
+	     Gameface, so the menubar, tool buttons and view-mode select are plain clickable divs. -->
+	<div id="toolbar" class="me-toolbar">
+		<span class="me-brand">VeniceEditor</span>
+		<div class="fx-menubar">
+			<div
+				v-for="(item, index) in menus"
+				:key="index"
+				class="fx-menu"
+				:class="{ open: openMenu === index }"
+				@mouseenter="onMenuHover(index)"
+			>
+				<div class="fx-menu-title" @click.stop="toggleMenu(index)">{{ item.label }}</div>
+				<div v-if="openMenu === index && item.children" class="fx-menu-dropdown">
+					<template v-for="(subItem, subIndex) in item.children">
 						<div
-							v-for="item in worldViews"
-							:key="item.value"
-							class="fx-select-option"
-							:class="{ active: worldView === item.value }"
-							@click.stop="onViewOptionClick(item.value)"
+							v-if="subItem.type === 'separator'"
+							:key="index + '-' + subIndex"
+							class="fx-menu-separator"
+						></div>
+						<div
+							v-else
+							:key="index + '-' + subIndex"
+							class="fx-menu-entry"
+							:class="{ disabled: disabledReason(subItem) }"
+							:title="disabledReason(subItem)"
+							@click.stop="onMenuEntryClick(subItem)"
 						>
-							{{ item.label }}
+							{{ subItem.label }}
 						</div>
-					</div>
+					</template>
 				</div>
 			</div>
-		</info-top-bar>
+		</div>
+		<i class="me-vrule"></i>
+		<div class="me-button" @click="$emit('assets')">Blender imports</div>
+		<div v-if="nativeViews" class="me-button" :class="{ active: fourViews }" @click="$emit('four-views')">
+			Four views
+		</div>
+		<i class="me-vrule"></i>
+		<div id="tools" class="fx-tool-group">
+			<div
+				v-for="item in tools"
+				:key="item"
+				class="fx-tool-btn"
+				:class="{ active: tool === item && !terrainActive }"
+				:id="item"
+				v-tooltip="getTooltipText(item)"
+				@click="onToolClick(item)"
+			>
+				<img class="tool-icon" :src="iconFor(item)" alt="" />
+			</div>
+		</div>
+		<div id="terrainTool" class="fx-tool-group">
+			<div
+				class="fx-tool-btn"
+				:class="{ active: terrainActive }"
+				id="terrain"
+				v-tooltip="getTooltipText('terrain')"
+				@click="onTerrainClick"
+			>
+				<img class="tool-icon" :src="iconFor('terrain')" alt="" />
+			</div>
+		</div>
+		<div id="worldSpace" class="fx-tool-group">
+			<div
+				v-for="item in worldSpaces"
+				:key="item"
+				class="fx-tool-btn"
+				:class="{ active: worldSpace === item }"
+				:id="item"
+				v-tooltip="getTooltipText(item)"
+				@click="onWorldSpaceClick(item)"
+			>
+				<img class="tool-icon" :src="iconFor(item)" alt="" />
+			</div>
+		</div>
+		<i class="me-grow"></i>
+		<span v-if="saved" :key="saved" class="saved">Saved {{ savedTime }}</span>
+		<key-tip keys="F1" description="Game view" :needsCtrl="false" :needsShift="false" />
+		<div class="fx-select" :class="{ open: viewMenuOpen }" v-tooltip="'View mode'">
+			<div class="fx-select-value" @click.stop="toggleViewMenu">
+				<span>{{ currentViewLabel }}</span>
+				<span class="fx-select-caret"></span>
+			</div>
+			<div v-if="viewMenuOpen" class="fx-select-dropdown">
+				<div
+					v-for="item in worldViews"
+					:key="item.value"
+					class="fx-select-option"
+					:class="{ active: worldView === item.value }"
+					@click.stop="onViewOptionClick(item.value)"
+				>
+					{{ item.label }}
+				</div>
+			</div>
+		</div>
 	</div>
 </template>
 
@@ -117,19 +106,27 @@ import IMenuEntry from '@/script/interfaces/IMenuEntry';
 import RecursiveMenubar from '@/script/components/widgets/RecursiveMenubar.vue';
 import { SetViewModeMessage } from '@/script/messages/SetViewModeMessage';
 import { GIZMO_MODE, WORLD_SPACE } from '@/script/types/Enums';
-import InfoTopBar from '@/script/components/InfoTopBar.vue';
 import KeyTip from '@/script/components/KeyTip.vue';
+import { inEngine } from '@/script/modules/VEXT';
+import { panels, Panel } from '@/script/modules/DockLayout';
 
-@Component({ components: { InfoTopBar, RecursiveMenubar, KeyTip } })
+function panelEntry(label: string, panel: Panel | 'reset' | 'new-details'): IMenuEntry {
+	return { type: 'entry', label, children: [], callback: () => signals.openPanel.emit(panel) };
+}
+
+@Component({ components: { RecursiveMenubar, KeyTip } })
 export default class EditorToolbar extends Vue {
 	@Prop(Boolean) readonly fourViews!: boolean;
-	nativeViews = !!(window as any).WebUI;
+	nativeViews = inEngine;
 	worldView = 0;
 	tool = window.editor.threeManager.gizmoMode;
 	worldSpace = window.editor.threeManager.worldSpace;
 	worldSpaces = ['world', 'local'];
 	tools = ['select', 'translate', 'rotate', 'scale'];
 	terrainActive = window.editor.terrainBrush.active;
+
+	// When the current project was last saved, in milliseconds.
+	saved = 0;
 
 	// Index of the currently open top-level menu (File=0/Edit=1...), or null.
 	openMenu: number | null = null;
@@ -142,6 +139,21 @@ export default class EditorToolbar extends Vue {
 		entries: new Map<string, IMenuEntry>(),
 		children: [],
 		callback: undefined
+	};
+
+	windowMenu: IMenuEntry = {
+		type: 'entry',
+		label: 'Window',
+		children: [
+			...(Object.keys(panels) as Panel[])
+				.filter((panel) => panels[panel].menu)
+				.flatMap((panel) => {
+					const entry = panelEntry(panels[panel].title, panel);
+					return panel === 'details' ? [entry, panelEntry('New details', 'new-details')] : [entry];
+				}),
+			{ type: 'separator', label: '', children: [] },
+			panelEntry('Reset layout', 'reset')
+		]
 	};
 
 	worldViews = [
@@ -254,6 +266,7 @@ export default class EditorToolbar extends Vue {
 		signals.terrainBrushChanged.connect(() => {
 			this.terrainActive = window.editor.terrainBrush.active;
 		});
+		signals.setCurrentProjectHeader.connect((header) => (this.saved = Number(header.timeStamp) || 0));
 		// Close any open menu when clicking elsewhere (the title/entry handlers use
 		// @click.stop so they don't trigger this).
 		document.addEventListener('click', this.closeMenus);
@@ -266,6 +279,19 @@ export default class EditorToolbar extends Vue {
 	closeMenus() {
 		this.openMenu = null;
 		this.viewMenuOpen = false;
+	}
+
+	get menus(): IMenuEntry[] {
+		const order = ['File', 'Edit', 'Assets', 'Gameplay', 'Prefabs'];
+		const rank = (label = '') => (order.includes(label) ? order.indexOf(label) : order.length);
+		return [...this.menuBar.children].sort((a, b) => rank(a.label) - rank(b.label)).concat(this.windowMenu);
+	}
+
+	get savedTime(): string {
+		const date = new Date(this.saved);
+		return date.toDateString() === new Date().toDateString()
+			? date.toTimeString().slice(0, 8)
+			: date.toDateString();
 	}
 
 	get currentViewLabel(): string {
@@ -296,7 +322,14 @@ export default class EditorToolbar extends Vue {
 		}
 	}
 
+	disabledReason(entry: IMenuEntry) {
+		return entry.disabled ? entry.disabled() : '';
+	}
+
 	onMenuEntryClick(subItem: IMenuEntry) {
+		if (this.disabledReason(subItem)) {
+			return;
+		}
 		this.openMenu = null;
 		if (subItem && subItem.callback) {
 			subItem.callback();
@@ -364,7 +397,7 @@ export default class EditorToolbar extends Vue {
 		return require(`@/icons/editor/${name}.png`);
 	}
 
-	private onMenuRegistered(path: string[], entryCallback?: any) {
+	private onMenuRegistered(path: string[], entryCallback?: any, disabled?: () => string) {
 		let lastEntry = this.menuBar;
 
 		for (let i = 0; i < path.length; i++) {
@@ -382,7 +415,8 @@ export default class EditorToolbar extends Vue {
 					label: currentEntry,
 					entries: new Map<string, IMenuEntry>(),
 					children: [],
-					callback: entryCallback
+					callback: entryCallback,
+					disabled
 				} as IMenuEntry);
 				if (i === 0) {
 					this.menuBar.children.push(lastEntry.entries!.get(currentEntry) as IMenuEntry);
@@ -442,222 +476,221 @@ export default class EditorToolbar extends Vue {
 	}
 }
 </script>
-<style lang="scss">
-#tools input + span,
-#worldSpace input + span {
-	font-size: 0 !important;
-	height: 28px;
-	width: 45px;
-	padding: 0;
-	/* Gameface has no -webkit-mask support; use background-image with light-filled
-	   SVGs instead (SVG via CSS background/img works in Gameface, mask does not). */
-	background-repeat: no-repeat !important;
-	background-position: center !important;
-	background-size: 19px !important;
-}
-
-/* Gameface port: gizmo tool + world-space selectors are plain clickable divs
-   (element-ui el-radio-group swallows clicks in Gameface). Blue = active tool,
-   matching the original el-radio-button checked style (#037fff). */
-.fx-tool-group {
+<style lang="scss" scoped>
+#toolbar.me-toolbar {
 	display: flex;
-	background-color: #1f2633;
-	border-radius: 6px;
-	overflow: hidden;
-}
-.fx-tool-btn {
-	height: 28px;
-	width: 45px;
-	display: flex;
+	flex-direction: row;
 	align-items: center;
-	justify-content: center;
-	background-color: #1f2633;
-	border: 1px solid #05070b;
-	cursor: pointer;
-}
-.fx-tool-btn.active {
-	background-color: #037fff !important;
-	border-color: #037fff !important;
-}
-.tool-icon {
-	width: 19px;
-	height: 19px;
-	pointer-events: none;
+	justify-content: flex-start;
+	box-sizing: border-box;
+	padding: 0 8px;
+	background-color: #292d32;
+	border-bottom: 1px solid #15181b;
+	color: #dfe4ea;
+	font-family: Roboto, sans-serif;
+	font-size: 13px;
+	white-space: nowrap;
 }
 
-/* Gameface port: plain-div File/Edit menubar (element-ui el-menu never opens in
-   Gameface). Styling mirrors the original dark toolbar buttons. */
+.me-brand {
+	margin: 0 12px 0 2px;
+	color: #fff;
+	font-weight: 700;
+	font-size: 14px;
+}
+
+.me-vrule {
+	width: 1px;
+	height: 18px;
+	margin: 0 8px;
+	background-color: #15181b;
+}
+
+.me-grow {
+	flex: 1 1 auto;
+	min-width: 8px;
+}
+
+.saved {
+	margin-right: 14px;
+	color: #8d96a0;
+	animation: saved 4s;
+}
+
+@keyframes saved {
+	0%,
+	60% {
+		color: #7fd18a;
+	}
+	100% {
+		color: #8d96a0;
+	}
+}
+
+.me-button,
+.fx-menu-title {
+	height: 26px;
+	line-height: 26px;
+	padding: 0 9px;
+	margin-right: 2px;
+	border-radius: 3px;
+	color: #dfe4ea;
+	cursor: pointer;
+	user-select: none;
+}
+
+.me-button:hover,
+.fx-menu-title:hover,
+.fx-menu.open .fx-menu-title {
+	background-color: #1e2125;
+	color: #fff;
+}
+
+.me-button.active {
+	background-color: #1e2125;
+	color: #65b5ed;
+}
+
 .fx-menubar {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
 }
+
 .fx-menu {
 	position: relative;
 }
-.fx-menu-title {
-	height: 28px;
-	line-height: 28px;
-	padding: 0 12px;
-	margin-right: 7px;
-	background-color: #1f2633;
-	color: #fff;
-	border-radius: 6px;
-	font-size: 13px;
-	cursor: pointer;
-	user-select: none;
-}
-.fx-menu.open .fx-menu-title,
-.fx-menu-title.active,
-.fx-menu-title:hover {
-	background-color: #037fff;
-}
-.fx-menu-dropdown {
-	position: absolute;
-	top: 30px;
-	left: 0;
-	min-width: 170px;
-	background-color: #1f2633;
-	border: 1px solid #05070b;
-	border-radius: 4px;
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-	padding: 4px 0;
-	z-index: 1000;
-}
-.fx-menu-entry {
-	height: 26px;
-	line-height: 26px;
-	padding: 0 14px;
-	color: #dfe4ea;
-	font-size: 13px;
-	white-space: nowrap;
-	cursor: pointer;
-	user-select: none;
-}
-.fx-menu-entry:hover {
-	background-color: #037fff;
-	color: #fff;
-}
-.fx-menu-separator {
-	height: 1px;
-	margin: 4px 6px;
-	background-color: #05070b;
-}
 
-/* Gameface port: view-mode selector (was element-ui el-select). */
-.fx-select {
-	position: relative;
-}
-.fx-select-value {
-	height: 28px;
-	line-height: 28px;
-	padding: 0 10px;
-	background-color: #1f2633;
-	border: 1px solid #05070b;
-	border-radius: 6px;
-	color: #dfe4ea;
-	font-size: 13px;
-	cursor: pointer;
-	user-select: none;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-}
-.fx-select-caret {
-	margin-left: 8px;
-	font-size: 10px;
-	opacity: 0.7;
-}
+.fx-menu-dropdown,
 .fx-select-dropdown {
 	position: absolute;
 	top: 30px;
+	padding: 4px;
+	background-color: #292d32;
+	border: 1px solid #15181b;
+	border-radius: 4px;
+	box-shadow: 0 5px 18px rgba(0, 0, 0, 0.45);
+	z-index: 1000;
+}
+
+.fx-menu-dropdown {
+	left: 0;
+	min-width: 200px;
+}
+
+.fx-menu-entry,
+.fx-select-option {
+	height: 24px;
+	line-height: 24px;
+	padding: 0 10px;
+	border-radius: 2px;
+	color: #dfe4ea;
+	cursor: pointer;
+	user-select: none;
+}
+
+.fx-menu-entry:hover,
+.fx-select-option:hover {
+	background-color: #65b5ed;
+	color: #1b1e22;
+}
+
+.fx-menu-entry.disabled,
+.fx-menu-entry.disabled:hover {
+	background-color: transparent;
+	color: #6c757f;
+	cursor: default;
+}
+
+.fx-menu-separator {
+	height: 1px;
+	margin: 3px;
+	background-color: #15181b;
+}
+
+.fx-tool-group {
+	display: flex;
+	flex-direction: row;
+	margin-right: 6px;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	overflow: hidden;
+}
+
+.fx-tool-btn {
+	width: 30px;
+	height: 26px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background-color: #1e2125;
+	cursor: pointer;
+}
+
+.fx-tool-btn:hover {
+	background-color: #33383f;
+}
+
+.fx-tool-btn.active {
+	background-color: #2c4a62;
+	border-bottom: 2px solid #65b5ed;
+}
+
+.tool-icon {
+	width: 17px;
+	height: 17px;
+	pointer-events: none;
+}
+
+.key-tip {
+	margin-right: 10px;
+	color: #abb3bd;
+	font-size: 12px;
+
+	::v-deep .key-outline {
+		font-size: 12px;
+		height: 22px;
+		margin-right: 6px !important;
+	}
+}
+
+.fx-select {
+	position: relative;
+	width: 170px;
+}
+
+.fx-select-value {
+	height: 26px;
+	padding: 0 8px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	background-color: #1e2125;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	cursor: pointer;
+	user-select: none;
+}
+
+/* CSS triangle: glyph arrows are not in the packaged font. */
+.fx-select-caret {
+	flex: 0 0 auto;
+	width: 0;
+	height: 0;
+	margin-left: 8px;
+	border-top: 5px solid #abb3bd;
+	border-left: 4px solid transparent;
+	border-right: 4px solid transparent;
+}
+
+.fx-select-dropdown {
 	left: 0;
 	right: 0;
 	max-height: 70vh;
 	overflow-y: auto;
-	background-color: #1f2633;
-	border: 1px solid #05070b;
-	border-radius: 4px;
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-	padding: 4px 0;
-	z-index: 1000;
 }
-.fx-select-option {
-	height: 26px;
-	line-height: 26px;
-	padding: 0 12px;
-	color: #dfe4ea;
-	font-size: 13px;
-	white-space: nowrap;
-	cursor: pointer;
-	user-select: none;
-}
-.fx-select-option:hover {
-	background-color: #037fff;
-	color: #fff;
-}
+
 .fx-select-option.active {
-	color: #409eff;
-}
-</style>
-<style lang="scss" scoped>
-.el-radio-group {
-	background-color: #1f2633;
-	border-radius: 6px;
-}
-
-div#worldSpace,
-div#terrainTool,
-div#tools {
-	margin-left: 10px;
-}
-
-div#tools:first-of-type {
-	margin-left: 0;
-}
-
-#toolbarLeft,
-#toolbarCenter,
-#toolbarRight,
-#toolbarLeft #tools,
-#toolbarLeft #terrainTool,
-#toolbarLeft #worldSpace {
-	display: flex;
-}
-
-#toolbarRight {
-	margin-left: auto;
-	margin-right: 0.5em;
-
-	button {
-		padding: 0 6px;
-		box-sizing: border-box;
-
-		img {
-			height: 22px;
-		}
-	}
-
-	.fx-select {
-		width: 25vh;
-	}
-}
-
-#toolbarCenter {
-	display: flex;
-	margin: 0 14px;
-	flex: 1 1 auto;
-	justify-content: flex-start;
-}
-
-.key-tip {
-	font-size: 12px;
-	font-weight: 500;
-
-	::v-deep .key-outline {
-		font-size: 13px;
-		margin-right: 10px !important;
-		height: 25px;
-	}
+	color: #65b5ed;
 }
 </style>
