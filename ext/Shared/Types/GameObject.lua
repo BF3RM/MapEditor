@@ -345,6 +345,16 @@ local function OwnedComponentGuids(p_GameEntities)
 	return s_Owned
 end
 
+--- Whether the entity of a parent made this object from its `components`, as a vehicle makes its logic. The engine keeps
+--- a list of such entities, and the parent's entity uses and frees them. Destroying them here killed the server when the
+--- level ended after the delete of a vehicle.
+local function IsMadeByParentEntity(p_GameObject)
+	local s_Parent = GameObjectManager:GetGameObject(p_GameObject.parentData.guid)
+
+	return s_Parent ~= nil and (IsMadeByParentEntity(s_Parent) or
+		OwnedComponentGuids(s_Parent.gameEntities)[tostring(p_GameObject.originalRef.instanceGuid):upper()] == true)
+end
+
 local function MustNotDestroy(p_GameEntity)
 	if IsRuntimeEntity(p_GameEntity) then
 		return true
@@ -363,6 +373,11 @@ end
 function GameObject:Destroy() -- this will effectively destroy all entities and childentities. the gameobject becomes useless and needs to be dereferenced
 	if self.origin == GameObjectOriginType.Vanilla or self.origin == GameObjectOriginType.NoHavok then
 		m_Logger:Error("Cant destroy vanilla object, use disable instead")
+		return
+	end
+
+	if IsMadeByParentEntity(self) then
+		self:Disable(true)
 		return
 	end
 
