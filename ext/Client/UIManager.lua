@@ -51,20 +51,10 @@ function UIManager:RegisterVars()
 	self.m_DevAutoEnterTimer = 0.0
 end
 
---- Enter the editor programmatically, equivalent to the first F1. Sets the same lazy-boot flags
---- the F1 handler does (boot requested by PumpPendingBoot, enter by OnUIReady -> OnUpdateInput),
---- so it's safe to call from any context. Lets an e2e harness open the editor over CDP without
---- injecting physical deploy/F1 input.
+--- Opens the editor in the next input update, or when the level is ready. Safe to call from any context.
 function UIManager:RequestEditor()
-	if self.m_ActiveMode == EditorMode.Editor then
-		return
-	end
-	self.m_ActiveMode = EditorMode.Playing
-	if self.m_WebUIBooted then
+	if self.m_ActiveMode ~= EditorMode.Editor then
 		self.m_EnterPending = true
-	else
-		self.m_BootPending = true
-		self.m_EnterAfterReady = true
 	end
 end
 
@@ -97,6 +87,7 @@ function UIManager:RegisterEvents()
 	Events:Subscribe('UIManager:LoadingComplete', self, self.OnLoadingComplete)
 	Events:Subscribe('UIManager:SyncingProgress', self, self.OnSyncingProgress)
 	Events:Subscribe('MapEditor:UIReady', self, self.OnUIReady)
+	NetEvents:Subscribe('UIManager:RequestEditor', self, self.RequestEditor)
 	Hooks:Install('UI:EnableCursorMode', 100, self, self.OnEnableCursorMode)
 	Hooks:Install('UI:InputConceptEvent', 100, self, self.OnInputConcept)
 end
@@ -114,6 +105,11 @@ function UIManager:OnUIReady()
 end
 
 function UIManager:OnSyncingProgress(p_LoadedObjects, p_TotalObjects)
+	if self.m_ActiveMode == EditorMode.Editor then
+		self:DisableFreeCam()
+		self.m_EnterPending = true
+	end
+
 	if self.m_ActiveMode ~= EditorMode.Loading then
 		self:SetEditorMode(EditorMode.Loading)
 	end
@@ -247,8 +243,8 @@ function UIManager:OnUpdateInput(p_Delta)
 	end
 
 	-- Deferred lazy-boot editor enter (requested by OnUIReady): run it HERE, in the input
-	-- context where the eager-boot F1 path always ran it.
-	if self.m_EnterPending then
+	-- context where the eager-boot F1 path always ran it. It waits for the level, which the camera needs.
+	if self.m_EnterPending and self.m_ActiveMode == EditorMode.Playing then
 		self.m_EnterPending = false
 		self:EnableFreeCam()
 	end
@@ -270,13 +266,8 @@ function UIManager:OnUpdateInput(p_Delta)
 	if InputManager:WentKeyDown(InputDeviceKeys.IDK_F1) then
 		if self.m_ActiveMode == EditorMode.Editor then
 			self:LeaveEditor()
-		elseif self.m_ActiveMode == EditorMode.Playing then
-			self:EnableFreeCam()
 		else
-			-- Gameface port fallback: if we never reached Playing (sync), still allow
-			-- F1 to enter the editor so the UI/freecam are usable.
-			self.m_ActiveMode = EditorMode.Playing
-			self:EnableFreeCam()
+			self:RequestEditor()
 		end
 	end
 

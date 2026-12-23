@@ -31,6 +31,8 @@ function ProjectManager:__init()
 	-- the project armed for the next server start (GetBootProject), and the one this start is loading
 	self.m_BootProject = nil
 	self.m_BootLoading = nil
+	-- the name of the player who loaded the project, until the level runs for that player
+	self.m_EditorPlayer = nil
 
 	-- Object guid -> its record in the project, for the objects of a new map (MapProject). The level loads with these changes
 	-- in its data (MapProject:UseChanges). The running level does not have the objects of other game modes.
@@ -164,6 +166,7 @@ function ProjectManager:RegisterEvents()
 	NetEvents:Subscribe('ProjectManager:RequestProjectSave', self, self.OnRequestProjectSave)
 	NetEvents:Subscribe('ProjectManager:RequestProjectSaveAndLoad', self, self.OnRequestProjectSaveAndLoad)
 	NetEvents:Subscribe('ProjectManager:RequestProjectLoad', self, self.OnRequestProjectLoad)
+	NetEvents:Subscribe('ClientTransactionManager:ClientReady', self, self.OnClientReady)
 	NetEvents:Subscribe('ProjectManager:RequestProjectDelete', self, self.OnRequestProjectDelete)
 	NetEvents:Subscribe('ProjectManager:RequestProjectImport', self, self.OnRequestProjectImport)
 	NetEvents:Subscribe('ProjectManager:RequestBootProject', self, self.OnRequestBootProject)
@@ -844,6 +847,14 @@ function ProjectManager:RestorePrefabTags(p_ProjectSaveData)
 	PrefabManager:BroadcastTags(s_Tagged)
 end
 
+---The scripts of a client start again with each level. The author who loaded the project comes from the editor.
+function ProjectManager:OnClientReady(p_Player)
+	if p_Player.name == self.m_EditorPlayer then
+		self.m_EditorPlayer = nil
+		NetEvents:SendToLocal('UIManager:RequestEditor', p_Player)
+	end
+end
+
 ---@param p_Player Player
 ---@param p_ProjectId integer
 ---p_FreshLevel: the level must load again from its partitions, never in place or with restartRound. Test Build
@@ -904,6 +915,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 	end
 
 	m_Logger:Write('Loading project ' .. tostring(s_Project.header.projectName) .. ' with a level reload: ' .. tostring(s_Why))
+	self.m_EditorPlayer = p_Player and p_Player.name
 
 	-- Vehicle parts become the layer BEFORE the reload, so each vehicle partition gets them at load,
 	-- before anything is built from it (VehicleParts:OnPartitionLoaded).
