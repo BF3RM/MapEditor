@@ -42,6 +42,12 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 	end
 
 	local s_GameObjectTransferData = p_Command.gameObjectTransferData
+	local s_Type = s_GameObjectTransferData.blueprintCtrRef.typeName
+
+	-- Its entities would belong to the bus of the level (EntityBus::createEntityBus), and its spawners crash the game.
+	if s_Type == 'WorldPartData' or s_Type == 'SubWorldData' then
+		return nil, CARResponseType.Failure, 'This is a part of a level, not an object. Place the objects in it one by one.'
+	end
 
 	-- Set parentData to root if parentData is vanilla
 	local s_VanillaGameObjectGuids = GameObjectManager:GetVanillaGameObjectsGuids()

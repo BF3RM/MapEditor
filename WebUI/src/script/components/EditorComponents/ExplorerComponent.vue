@@ -183,7 +183,7 @@
 						{{ selectedIsFavorite ? 'Unfavorite' : 'Favorite' }}
 					</div>
 					<div
-						v-if="!selectedKind || selectedKind === 'vehicle'"
+						v-if="(!selectedKind || selectedKind === 'vehicle') && !isLevelPart(selectedBlueprint.typeName)"
 						class="cb-button"
 						:class="{ primary: !selectedKind }"
 						@click="place(selectedBlueprint)"
@@ -261,6 +261,7 @@ import {
 } from '@/script/modules/AssetCatalog';
 import { createBlueprint } from '@/script/modules/BlueprintManager';
 import { inEngine, on } from '@/script/modules/VEXT';
+import { isLevelPart } from '@/script/modules/LevelGraph';
 import { close as closeAssetSession, connect as connectAssetSession } from '@/script/modules/AssetSession';
 
 interface Folder {
@@ -801,6 +802,7 @@ export default class ExplorerComponent extends Vue {
 	// The loaded blueprint behind the selection, which can be placed and favorited.
 	kindLabels = kindLabels;
 	openGameplay = openGameplay;
+	isLevelPart = isLevelPart;
 
 	get selectedKind() {
 		return this.selectedBlueprint && gameplayKind(this.selectedBlueprint.typeName);
@@ -1357,7 +1359,7 @@ export default class ExplorerComponent extends Vue {
 	}
 
 	place(blueprint: Blueprint) {
-		if (window.editor.SpawnBlueprint(blueprint) === false) {
+		if (isLevelPart(blueprint.typeName) || window.editor.SpawnBlueprint(blueprint) === false) {
 			return;
 		}
 		const recent = this.recent.filter((item) => item.id !== blueprint.id);
