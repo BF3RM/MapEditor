@@ -25,11 +25,11 @@
 						@click="selected = row.key"
 					>
 						<div class="label">
-							<template v-if="part || search"
-								>{{ row.label }}{{ row.unit ? ' (' + row.unit + ')' : '' }}</template
+							<span v-if="part || search" :class="{ explained: row.hint }"
+								>{{ row.label }}{{ row.unit ? ' (' + row.unit + ')' : '' }}</span
 							>
-							<template v-else
-								>{{ row.label }}<span v-if="row.unit" class="unit"> ({{ row.unit }})</span></template
+							<span v-else :class="{ explained: row.hint }"
+								>{{ row.label }}<span v-if="row.unit" class="unit"> ({{ row.unit }})</span></span
 							>
 						</div>
 						<div class="value">

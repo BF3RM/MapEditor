@@ -1,7 +1,9 @@
 <template>
 	<div v-if="reading" class="row" :class="{ own: reading.changed, supplied, focused }" :title="tooltip">
 		<div class="line">
-			<div class="label">{{ field.label }}</div>
+			<div class="label">
+				<span :class="{ explained: field.hint }">{{ field.label }}</span>
+			</div>
 			<div class="value">
 				<span v-if="supplied" class="read-only">{{ format(reading.value) }}</span>
 				<SelectMenu

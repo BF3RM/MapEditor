@@ -24,7 +24,9 @@
 					:class="{ focused: block.key === focus, changed: state(block).changed }"
 					:data-key="block.key"
 				>
-					<div class="label" :title="tooltip(block)">{{ block.value.label }}</div>
+					<div class="label" :title="tooltip(block)">
+						<span :class="{ explained: block.value.help }">{{ block.value.label }}</span>
+					</div>
 					<template v-if="block.editable">
 						<div
 							v-if="block.value.type === 'Boolean'"
@@ -369,6 +371,7 @@ export default class VehicleDetails extends Vue {
 		const owner = value.owner.instance.typeName + '.' + value.path.join('.');
 		const state = this.state(block);
 		return (
+			(value.help ? value.help + '\n' : '') +
 			owner +
 			(state.changed ? '\nStock: ' + this.format(state.stock) : '') +
 			(block.reason ? '\n' + block.reason : '')

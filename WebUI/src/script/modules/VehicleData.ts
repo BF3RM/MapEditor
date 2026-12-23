@@ -7,6 +7,7 @@ import { FBPartition } from '@/script/types/gameData/FBPartition';
 import { Vec3 } from '@/script/types/primitives/Vec3';
 import { partitionName, resolve } from '@/script/modules/MeshMaterials';
 import type { Target } from '@/script/modules/MeshMaterials';
+import { propertyHelp } from '@/script/modules/PropertyHelp';
 
 // One stored value and the record that owns it. `path` is the engine field path below the owner, for example
 // ['FrontHealthZone', 'MaxHealth'].
@@ -17,6 +18,7 @@ export interface VehicleValue {
 	type: string;
 	value: any;
 	enumValue?: string;
+	help: string;
 }
 
 export interface VehicleUnlock {
@@ -79,6 +81,7 @@ function valuesOf(owner: Target, rows: [string, string[]][]): VehicleValue[] {
 	for (const [label, path] of rows) {
 		const field = fieldOf(owner.instance, path);
 		if (!field || field.isArray() || field.isReference() || field.value === null) continue;
+		const help = propertyHelp(field.name, field.declaringType);
 		if (field.value instanceof Vec3) {
 			for (const axis of ['x', 'y', 'z'] as const) {
 				values.push({
@@ -86,13 +89,14 @@ function valuesOf(owner: Target, rows: [string, string[]][]): VehicleValue[] {
 					owner,
 					path: [...path, axis],
 					type: 'Float32',
-					value: field.value[axis]
+					value: field.value[axis],
+					help
 				});
 			}
 			continue;
 		}
 		if (typeof field.value === 'object') continue;
-		values.push({ label, owner, path, type: field.type, value: field.value, enumValue: field.enumValue });
+		values.push({ label, owner, path, type: field.type, value: field.value, enumValue: field.enumValue, help });
 	}
 	return values;
 }
