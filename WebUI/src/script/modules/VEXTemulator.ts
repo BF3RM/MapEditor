@@ -65,7 +65,6 @@ export class VEXTemulator {
 		this.messages.ListPrefabsMessage = () => ({ type: 'SetPrefabs', payload: [] });
 		for (const name of [
 			'SavePrefabMessage',
-			'PlacePrefabMessage',
 			'UpdatePrefabMessage',
 			'RevertPrefabMessage',
 			'DeletePrefabMessage',

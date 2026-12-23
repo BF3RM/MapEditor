@@ -53,16 +53,13 @@ export class EditorCore {
 	}
 
 	public selectPendingSelections() {
-		for (let i = this.pendingSelections.length - 1; i >= 0; i--) {
-			const el = this.pendingSelections[i];
-			const go = editor.getGameObjectByGuid(el);
-			if (go) {
-				editor.threeManager.nextFrame(() => {
-					this.select(el, true, true);
-				});
-				this.pendingSelections.splice(i, 1);
-			}
-		}
+		const spawned = this.pendingSelections.filter((guid) => editor.getGameObjectByGuid(guid));
+		this.pendingSelections = this.pendingSelections.filter((guid) => !spawned.includes(guid));
+
+		// The first object holds the gizmo, so the order counts.
+		editor.threeManager.nextFrame(() => {
+			spawned.forEach((guid) => this.select(guid, true, true));
+		});
 	}
 
 	public getRaycastTransform() {
@@ -212,9 +209,20 @@ export class EditorCore {
 
 	public CopySelectedObjects(copyToLinearTransform: LinearTransform | null = null): SpawnGameObjectCommand[] {
 		const commands: SpawnGameObjectCommand[] = [];
+		// A copy is a use of the prefab only when all members of the use are copied.
+		const partialUses = new Set<string>();
+		editor.gameObjects.values().forEach((gameObject: GameObject) => {
+			if (gameObject.prefab && !gameObject.selected) {
+				partialUses.add(gameObject.prefab.instanceId);
+			}
+		});
+
 		editor.selectionGroup.selectedGameObjects.forEach((childGameObject: GameObject) => {
 			const gameObjectTransferData = childGameObject.getGameObjectTransferData();
 			gameObjectTransferData.guid = Guid.create();
+			if (childGameObject.prefab && !partialUses.has(childGameObject.prefab.instanceId)) {
+				gameObjectTransferData.prefab = childGameObject.prefab;
+			}
 			if (copyToLinearTransform) {
 				gameObjectTransferData.transform = copyToLinearTransform;
 			}
@@ -232,15 +240,22 @@ export class EditorCore {
 		return commands;
 	}
 
-	public PasteObjects(copy: SpawnGameObjectCommand[]) {
+	public PasteObjects(copy: SpawnGameObjectCommand[], name?: string) {
 		const scope = this;
 		// Nothing copied (or the copy produced no commands) -> paste is a no-op. Bail before
 		// building an empty BulkCommand, whose constructor would dereference commands[0].
 		if (copy !== null && copy.length > 0) {
-			copy.forEach((command: SpawnGameObjectCommand) => {
-				scope.setPendingSelection(command.gameObjectTransferData.guid);
+			const newUses = new Map<string, string>();
+			copy.forEach(({ gameObjectTransferData }) => {
+				const { prefab } = gameObjectTransferData;
+				if (prefab) {
+					const instanceId = newUses.get(prefab.instanceId) || Guid.create().toString();
+					newUses.set(prefab.instanceId, instanceId);
+					gameObjectTransferData.prefab = { ...prefab, instanceId };
+				}
+				scope.setPendingSelection(gameObjectTransferData.guid);
 			});
-			editor.execute(new BulkCommand(copy));
+			editor.execute(new BulkCommand(copy, name));
 		}
 	}
 

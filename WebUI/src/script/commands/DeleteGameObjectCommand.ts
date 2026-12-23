@@ -1,11 +1,12 @@
 import Command from '../libs/three/Command';
 import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { VextCommand } from '@/script/types/VextCommand';
+import { getFilename } from '@/script/modules/Utils';
 
 export default class DeleteGameObjectCommand extends Command {
 	constructor(private gameObjectTransferData: GameObjectTransferData) {
 		super('DeleteGameObjectCommand');
-		this.name = 'Delete GameObject';
+		this.name = 'Delete ' + getFilename(gameObjectTransferData.name);
 		this.gameObjectTransferData = gameObjectTransferData;
 	}
 

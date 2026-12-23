@@ -1,11 +1,12 @@
 import Command from '@/script/libs/three/Command';
 import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { VextCommand } from '@/script/types/VextCommand';
+import { getFilename } from '@/script/modules/Utils';
 
 export default class SetObjectNameCommand extends Command {
 	constructor(private gameObjectTransferData: GameObjectTransferData, private newGameObjectName: string) {
 		super('SetObjectNameCommand');
-		this.name = 'Set Object Name';
+		this.name = 'Rename ' + getFilename(gameObjectTransferData.name);
 	}
 
 	public execute() {

@@ -1,11 +1,12 @@
 import Command from '../libs/three/Command';
 import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { VextCommand } from '@/script/types/VextCommand';
+import { getFilename } from '@/script/modules/Utils';
 
 export default class SpawnGameObjectCommand extends Command {
 	constructor(public gameObjectTransferData: GameObjectTransferData) {
 		super('SpawnGameObjectCommand');
-		this.name = 'Spawn GameObject: ' + gameObjectTransferData.name;
+		this.name = 'Place ' + getFilename(gameObjectTransferData.name);
 	}
 
 	public execute() {

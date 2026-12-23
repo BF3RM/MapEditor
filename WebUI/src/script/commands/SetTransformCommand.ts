@@ -2,11 +2,19 @@ import Command from '../libs/three/Command';
 import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { VextCommand } from '@/script/types/VextCommand';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
+import { getFilename } from '@/script/modules/Utils';
 
 export class SetTransformCommand extends Command {
 	constructor(private gameObjectTransferData: GameObjectTransferData, private newTransform: LinearTransform) {
 		super('SetTransformCommand');
-		this.name = 'Set transform';
+		this.name = this.verb() + ' ' + getFilename(gameObjectTransferData.name);
+	}
+
+	private verb() {
+		const { position, rotation } = this.gameObjectTransferData.transform;
+
+		if (position.distanceTo(this.newTransform.position) > 0.001) return 'Move';
+		return rotation.angleTo(this.newTransform.rotation) > 0.001 ? 'Rotate' : 'Scale';
 	}
 
 	public execute() {

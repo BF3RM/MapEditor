@@ -24,13 +24,6 @@ export class ListPrefabsMessage extends Message {
 	}
 }
 
-/** Place a new instance of prefab `name` with its pivot at `transform` ({left,up,forward,trans} table). */
-export class PlacePrefabMessage extends Message {
-	constructor(public name: string, public transform: ILinearTransform) {
-		super('PlacePrefabMessage');
-	}
-}
-
 /**
  * Write the current state of placed instance `instanceId` back into its prefab (new version).
  * `baseVersion` is the library version the author saw: the server refuses if it moved on meanwhile.

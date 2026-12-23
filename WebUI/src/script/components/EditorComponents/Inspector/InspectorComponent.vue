@@ -236,12 +236,11 @@ import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
 import { SetTransformCommand } from '@/script/commands/SetTransformCommand';
 import SetEBXFieldCommand, { recordEdit } from '@/script/commands/SetEBXFieldCommand';
-import { IEbxRecordDraft, withSteps } from '@/script/modules/StructuralOverrides';
+import { describe, IEbxRecordDraft, withId, withSteps } from '@/script/modules/StructuralOverrides';
 import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
 import { gameplayKind } from '@/script/types/Blueprint';
 import { showGameplay, kindLabels } from '@/script/modules/Gameplay';
 import { GameObject } from '@/script/types/GameObject';
-import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import MaterialInspector from './MaterialInspector.vue';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from './EBXComponents/ReferenceProperty.vue';
@@ -546,7 +545,7 @@ export default class InspectorComponent extends EditorComponent {
 			return;
 		}
 
-		const data = new GameObjectTransferData({ guid: this.target.guid });
+		const data = this.target.getGameObjectTransferData();
 		window.editor.execute(this.enabled ? new DisableGameObjectCommand(data) : new EnableGameObjectCommand(data));
 		this.enabled = !this.enabled;
 	}
@@ -571,7 +570,8 @@ export default class InspectorComponent extends EditorComponent {
 			return;
 		}
 		const record = withSteps([addObjectsField ? 'objects' : 'object'], draft);
-		window.editor.execute(new SetEBXFieldCommand(target.guid, [recordEdit(target, record)]));
+		const name = 'Change ' + describe(withId(record)).label + ' of ' + target.getCleanName();
+		window.editor.execute(new SetEBXFieldCommand(target.guid, [recordEdit(target, record)], name));
 		this.$forceUpdate();
 	}
 }

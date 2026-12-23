@@ -189,8 +189,9 @@
 				<span class="pe-grow"></span>
 				<span
 					class="pe-action primary"
+					:class="{ disabled: !definition }"
 					@click="Place"
-					title="Place the pivot at the last viewport cursor position, like a blueprint spawn"
+					title="Place the pivot in the middle of the Level panel, like an object of the Content Browser"
 				>
 					Place
 				</span>
@@ -227,7 +228,6 @@ import {
 	DeletePrefabMessage,
 	GetPrefabMessage,
 	ListPrefabsMessage,
-	PlacePrefabMessage,
 	RemovePrefabMembersMessage,
 	ResetPrefabMemberMessage,
 	RevertPrefabMessage,
@@ -945,16 +945,14 @@ export default defineComponent({
 			this.Status('Saving ' + name + '...');
 		},
 		Place() {
-			const header = this.libraryHeader;
+			const definition = this.definition;
 
-			if (!header) {
+			if (!definition || definition.missing) {
 				return;
 			}
 
-			const transform = window.editor.editorCore.screenToWorldTransform.clone();
-			window.vext.SendMessage(new PlacePrefabMessage(header.name, transform.toTable()));
-			Log(LOGLEVEL.INFO, 'Placing prefab ' + header.name);
-			this.Status('Placing ' + header.name + '...');
+			window.editor.PlacePrefab(definition, window.editor.editorCore.getRaycastTransform());
+			Log(LOGLEVEL.INFO, 'Placing prefab ' + definition.name);
 		},
 		Delete() {
 			const header = this.libraryHeader;

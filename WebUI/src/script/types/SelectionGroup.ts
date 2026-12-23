@@ -44,6 +44,7 @@ export class SelectionGroup extends THREE.Object3D {
 			const command = new SetTransformCommand(
 				new GameObjectTransferData({
 					guid: gameObject.guid,
+					name: gameObject.name,
 					transform: gameObject.transform
 				}),
 				transform
@@ -239,12 +240,7 @@ export class SelectionGroup extends THREE.Object3D {
 		const commands = [];
 
 		for (const gameObject of this.selectedGameObjects) {
-			const command = new EnableGameObjectCommand(
-				new GameObjectTransferData({
-					guid: gameObject.guid
-				})
-			);
-			commands.push(command);
+			commands.push(new EnableGameObjectCommand(gameObject.getGameObjectTransferData()));
 		}
 
 		if (commands.length === 0) {
@@ -262,12 +258,7 @@ export class SelectionGroup extends THREE.Object3D {
 		const commands = [];
 
 		for (const gameObject of this.selectedGameObjects) {
-			const command = new DisableGameObjectCommand(
-				new GameObjectTransferData({
-					guid: gameObject.guid
-				})
-			);
-			commands.push(command);
+			commands.push(new DisableGameObjectCommand(gameObject.getGameObjectTransferData()));
 		}
 
 		if (commands.length === 0) {
