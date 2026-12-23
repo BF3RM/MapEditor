@@ -58,6 +58,7 @@ import { Guid } from '@/script/types/Guid';
 import Search from '@/script/components/widgets/Search.vue';
 import ExpandableTreeSlot from '@/script/components/EditorComponents/ExpandableTreeSlot.vue';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
+import { HierarchyOrder } from '@/script/modules/HierarchyOrder';
 
 @Component({
 	components: { InfiniteTreeComponent, ListComponent, Highlighter, Search, ExpandableTreeSlot, EditorComponent }
@@ -100,6 +101,7 @@ export default class HierarchyComponent extends EditorComponent {
 
 	queue = new Map<string, INode>();
 	existingParents = new Map<string, INode[]>();
+	hierarchyOrder = new HierarchyOrder();
 
 	@Ref('infiniteTreeComponent')
 	infiniteTreeComponent: any;
@@ -142,6 +144,9 @@ export default class HierarchyComponent extends EditorComponent {
 
 	onDeletedGameObject(commandActionResult: CommandActionResult) {
 		const node = this.tree.getNodeById(commandActionResult.gameObjectTransferData.guid.toString());
+		if (node && node.parent) {
+			this.hierarchyOrder.saveOrder(node.parent);
+		}
 		this.tree.removeNode(node, {});
 	}
 
@@ -192,7 +197,17 @@ export default class HierarchyComponent extends EditorComponent {
 				if (parentNode === null) {
 					console.error('Missing parent node');
 				} else {
-					this.tree.addChildNodes(this.existingParents.get(parentNodeId) as INode[], undefined, parentNode);
+					const newEntries: INode[] = [];
+					for (const entry of this.existingParents.get(parentNodeId) as INode[]) {
+						// Respawned nodes go back to where they were, new ones to the end
+						const index = this.hierarchyOrder.getIndex(entry.id, parentNode);
+						if (index === undefined) {
+							newEntries.push(entry);
+						} else {
+							this.tree.addChildNodes([entry], index, parentNode);
+						}
+					}
+					this.tree.addChildNodes(newEntries, undefined, parentNode);
 				}
 				this.existingParents.delete(parentNodeId);
 			}
