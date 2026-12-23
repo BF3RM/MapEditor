@@ -13,7 +13,7 @@
 			</div>
 			<div class="info-bar" :class="{ error: lastError }" v-if="status">{{ status }}</div>
 			<div class="footer">
-				<button @click="mode = 'list'" class="btn btn-lg btn-dark">Cancel</button>
+				<button @click="Cancel" class="btn btn-lg btn-dark">Cancel</button>
 				<button
 					@click="Confirm"
 					:disabled="!canConfirm"
@@ -283,6 +283,8 @@ export default defineComponent({
 		return {
 			title: 'Assets',
 			mode: 'list' as 'list' | 'new' | 'selection' | 'variant',
+			// Whether this opening of the window has shown the list, which Cancel then goes back to.
+			listShown: false,
 			selectedName: '',
 			newName: '',
 			// The asset that Confirm asked for, until the server answers.
@@ -403,6 +405,7 @@ export default defineComponent({
 		Open(mode: 'list' | 'new' | 'selection' | 'variant') {
 			this.onSelectionChanged();
 			this.state.visible = true;
+			this.listShown = false;
 			this.Begin(mode);
 			window.vext.SendMessage(new ListAssetsMessage());
 		},
@@ -419,12 +422,21 @@ export default defineComponent({
 					? 'Group selection'
 					: 'New variant';
 			this.newName = mode === 'variant' && this.selectedName ? this.selectedName + ' Variant' : '';
-			if (mode !== 'list') {
+			if (mode === 'list') {
+				this.listShown = true;
+			} else {
 				afterLayout(() => (this.$refs.nameInput as HTMLInputElement)?.focus());
 			}
 		},
 		Close() {
 			this.state.visible = false;
+		},
+		Cancel() {
+			if (this.listShown) {
+				this.Begin('list');
+			} else {
+				this.Close();
+			}
 		},
 		Select(name: string) {
 			this.selectedName = name;
