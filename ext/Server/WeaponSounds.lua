@@ -58,15 +58,15 @@ end
 -- Choices
 
 ---The sounds of the loaded weapons and their attachments, and those of the loaded rounds:
----{ weapons = { { name, weapon, attachment, sound } }, rounds = { { name, sound } } }.
+---{ weapons = { { name, weapon, attachment, silenced, sound } }, rounds = { { name, sound } } }.
 function WeaponSounds:Choices()
 	local s_Weapons = {}
 	local s_Rounds = {}
 
-	local function Add(p_List, p_Sound, p_Row, p_Attachment)
+	local function Add(p_List, p_Sound, p_Row, p_Silenced, p_Attachment)
 		if p_Sound ~= nil and not p_Sound.isLazyLoaded then
 			table.insert(p_List, { name = p_Sound.name, weapon = p_Row.name, unlock = p_Row.unlock and p_Row.unlock.instance,
-				attachment = p_Attachment, sound = EbxEdits.Reference(p_Sound) })
+				attachment = p_Attachment, silenced = p_Silenced or nil, sound = EbxEdits.Reference(p_Sound) })
 		end
 	end
 
@@ -79,13 +79,19 @@ function WeaponSounds:Choices()
 			local s_Fire = s_Data.weaponFiring ~= nil and WeaponFiringData(s_Data.weaponFiring).primaryFire or nil
 
 			if s_Fire ~= nil then
-				Add(s_Weapons, FiringFunctionData(s_Fire).sound, l_Row)
+				Add(s_Weapons, FiringFunctionData(s_Fire).sound, l_Row, s_Data.isSilenced)
 			end
 
 			for _, l_Entry in ipairs(s_Data.weaponModifierData) do
+				local s_Silenced = false
+
+				for _, l_Modifier in ipairs(l_Entry.modifiers) do
+					s_Silenced = s_Silenced or l_Modifier:Is('WeaponMiscModifier') and WeaponMiscModifier(l_Modifier).isSilenced
+				end
+
 				for _, l_Modifier in ipairs(l_Entry.modifiers) do
 					if l_Modifier:Is('WeaponSoundModifier') and l_Entry.unlockAsset ~= nil then
-						Add(s_Weapons, WeaponSoundModifier(l_Modifier).sound, l_Row, Asset(l_Entry.unlockAsset).name)
+						Add(s_Weapons, WeaponSoundModifier(l_Modifier).sound, l_Row, s_Silenced, Asset(l_Entry.unlockAsset).name)
 					end
 				end
 			end

@@ -112,7 +112,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { noRecord, recordKey, recordOf, showError } from '@/script/modules/Gameplay';
 import { errorText, getFilename, shortList } from '@/script/modules/Utils';
-import { fieldAt, referenceAt } from '@/script/modules/WeaponData';
+import { attachmentLabel, fieldAt, referenceAt } from '@/script/modules/WeaponData';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { fieldNumber } from '@/script/modules/WeaponFields';
@@ -250,8 +250,10 @@ export default class WeaponSounds extends Vue {
 	choiceName(users: SoundChoice[]) {
 		const [first] = users;
 		const names = Array.from(new Set(users.map(({ weapon }) => weapon)));
-		const suffix = first.attachment ? ' with ' + getFilename(first.attachment).replace(/^U_/i, '') : '';
-		return names[0] + suffix + (names.length > 1 ? ` and ${names.length - 1} more` : '');
+		const attachment = first.attachment && attachmentLabel(first.attachment);
+		const more = names.length > 1 ? ` and ${names.length - 1} more` : '';
+		if (first.silenced) return 'Quiet ' + names[0] + (attachment ? ` (${attachment})` : '') + more;
+		return names[0] + (attachment ? ' with ' + attachment : '') + more;
 	}
 
 	get soundOptions(): PickerOption[] | null {

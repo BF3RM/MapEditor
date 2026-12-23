@@ -5,8 +5,8 @@ import { fieldState, gameplay, noRecord, recordKey, runOp, showGameplay, weaponA
 import type { EffectUse, RecordRef } from '@/script/modules/Gameplay';
 import { errorText } from '@/script/modules/Utils';
 import { asList, on } from '@/script/modules/VEXT';
-import { currentValue, targetOf, valueAt } from '@/script/modules/WeaponData';
-import type { Owner } from '@/script/modules/WeaponData';
+import { currentValue, isEmptyReference, referenceAt, targetOf, valueAt } from '@/script/modules/WeaponData';
+import type { Owner, RefValue } from '@/script/modules/WeaponData';
 import { attachmentId, editWeapon, restoreField } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { modifierOf } from './AttachmentChanges';
@@ -130,6 +130,24 @@ export function fireLabel(name: string) {
 	if (/shellejection/i.test(name)) return 'Shell';
 	if (/beltlink/i.test(name)) return 'Belt link';
 	return 'Effect';
+}
+
+// The fields that name the effects of a shot.
+export function fireFields(owner: Owner) {
+	return Object.values(fireLists).flatMap((list) =>
+		Array.from({ length: listLength(owner, list) }, (_, index) => `${list}[${index}].Effect`)
+	);
+}
+
+export function isFlash(owner: Owner, field: string, effects: readonly LoadedEffect[]) {
+	const effect = referenceAt(owner, field);
+	return !!effect && fireLabel(nameOf(effects, effect)) === 'Muzzle flash';
+}
+
+// The effect that a field had before the author changed it.
+export function stockEffect(owner: Owner, field: string): RefValue | null {
+	const { stock } = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+	return isEmptyReference(stock as RefValue | null) ? null : (stock as RefValue);
 }
 
 // A field inside a list that has a change is part of that change, so only its own value goes back.

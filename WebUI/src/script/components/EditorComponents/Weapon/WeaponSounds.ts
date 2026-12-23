@@ -63,6 +63,8 @@ export interface SoundChoice {
 	unlock?: string;
 	// The name of the attachment that brings the sound.
 	attachment?: string;
+	// The weapon is silenced, by itself or by the attachment.
+	silenced?: boolean;
 	sound: RecordRef;
 }
 

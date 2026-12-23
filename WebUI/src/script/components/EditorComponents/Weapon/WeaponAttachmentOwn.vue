@@ -6,11 +6,11 @@
 			<SelectMenu
 				class="grow"
 				:class="{ off: busy }"
-				:value="item.isOwn"
+				:value="item.value"
 				:options="item.options"
-				@input="setOwn(item, $event)"
+				@input="setFire(item, $event)"
 			/>
-			<div v-if="item.isOwn" class="button open" @click="openFire(item.page)">Edit</div>
+			<div v-if="item.value !== 'weapon'" class="button open" @click="openFire(item.page)">Edit</div>
 		</div>
 		<div class="line">
 			<div class="label">Held like</div>
@@ -27,21 +27,28 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
 import { close, connect } from '@/script/modules/AssetSession';
+import { noRecord } from '@/script/modules/Gameplay';
+import type { RecordRef } from '@/script/modules/Gameplay';
+import { referenceAt } from '@/script/modules/WeaponData';
 import type { Attachment } from '@/script/modules/WeaponData';
 import { attachmentId } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { holdOf, holds, isAmmunition, modifierOf } from './AttachmentChanges';
-import { runAttachmentOp } from './WeaponAttachments';
-import { soundsAndEffects } from './WeaponEffects';
+import { resolveEffective, runAttachmentOp } from './WeaponAttachments';
+import { fireFields, isFlash, loadedEffects, soundsAndEffects, stockEffect } from './WeaponEffects';
 import { gameMotions, playMotion, readMotions } from './WeaponMotions';
+
+type FireValue = 'weapon' | 'own' | 'none';
 
 interface FireChange {
 	label: string;
 	modifier: string;
 	page: 'sounds' | 'effects';
-	isOwn: boolean;
+	value: FireValue;
 	options: SelectOption[];
 }
+
+const EFFECTS = 'WeaponFiringEffectsModifier';
 
 // The values of holds in the order of the list. The game gives the others to launchers that are in use.
 const offeredHolds = [2, 1, 3, 5];
@@ -60,20 +67,36 @@ export default class WeaponAttachmentOwn extends Vue {
 	}
 
 	get fire(): FireChange[] {
-		const change = (label: string, own: string, modifier: string, page: FireChange['page']) => ({
-			label,
-			modifier,
-			page,
-			isOwn: !!modifierOf(this.attachment, modifier),
-			options: [
-				{ value: false, label: 'As the weapon' },
-				{ value: true, label: own }
-			]
-		});
 		return [
-			change('Firing sound', 'Own sound', 'WeaponSoundModifier', 'sounds'),
-			change('Muzzle flash', 'Own effects', 'WeaponFiringEffectsModifier', 'effects')
+			{
+				label: 'Firing sound',
+				modifier: 'WeaponSoundModifier',
+				page: 'sounds',
+				value: modifierOf(this.attachment, 'WeaponSoundModifier') ? 'own' : 'weapon',
+				options: [
+					{ value: 'weapon', label: 'As the weapon' },
+					{ value: 'own', label: 'Own sound' }
+				]
+			},
+			{
+				label: 'Muzzle flash',
+				modifier: EFFECTS,
+				page: 'effects',
+				value: this.flash,
+				options: [
+					{ value: 'weapon', label: 'As the weapon' },
+					{ value: 'none', label: 'No flash' },
+					{ value: 'own', label: 'Own effects' }
+				]
+			}
 		];
+	}
+
+	get flash(): FireValue {
+		const owner = modifierOf(this.attachment, EFFECTS);
+		if (!owner) return 'weapon';
+		const effects = loadedEffects();
+		return fireFields(owner).some((field) => isFlash(owner, field, effects)) ? 'own' : 'none';
 	}
 
 	get hold() {
@@ -128,8 +151,29 @@ export default class WeaponAttachmentOwn extends Vue {
 		}
 	}
 
-	setOwn({ label, modifier, isOwn }: FireChange, value: boolean) {
-		if (value !== isOwn) this.change(label, modifier, value ? {} : undefined);
+	async setFire(item: FireChange, value: FireValue) {
+		if (value === item.value) return;
+		if (value === 'weapon') return this.change(item.label, item.modifier);
+		const isFlashChange = value === 'none' || item.value === 'none';
+		return this.change(item.label, item.modifier, isFlashChange ? await this.flashValues(value) : {});
+	}
+
+	// Takes the muzzle flash out of the effects of a shot, or puts it back. The other effects stay.
+	async flashValues(value: FireValue): Promise<Record<string, RecordRef>> {
+		const { modifiers, records } = await resolveEffective(this.document.model!, [this.attachment]);
+		const weapon = records.primary.owner!;
+		const owner = modifiers[EFFECTS]?.owner || weapon;
+		const values: Record<string, RecordRef> = {};
+		if (value === 'none') {
+			const effects = loadedEffects();
+			for (const field of fireFields(owner)) if (isFlash(owner, field, effects)) values[field] = noRecord;
+			return values;
+		}
+		for (const field of fireFields(owner)) {
+			const effect = stockEffect(owner, field) || referenceAt(weapon, field);
+			if (effect && !referenceAt(owner, field)) values[field] = effect;
+		}
+		return values;
 	}
 
 	setHold(value: number) {
