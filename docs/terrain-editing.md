@@ -30,14 +30,16 @@ It paints the level's heightfield through VU's
     in the server's `Admin/Authoring/terrain/`, previews its size, height range, changed samples, coverage
     and out-of-range samples, then applies it.
 
-  Layer, material and heightmap strokes apply only when the project is built. When the loaded terrain does
-  not support one, the panel shows Rime's reason.
+  Layer strokes change the ground, its grass and its scattered meshes at once. Material and heightmap strokes
+  apply only when the project is built. When the loaded terrain does not support one, the panel shows Rime's
+  reason.
 
   While the brush is on, an outline shows each layer stroke in the color that its layer has in the panel.
   Strokes that erase have a darker outline. The outline follows the ground where the stroke covers a third,
   because the asphalt of a built map begins to show there. A higher layer covers a lower one, in any order
-  of the strokes. On a map of the game, a build paints a layer only where the terrain has shaders for it
-  together with the layers that are there. The build warns when it leaves out a part of a stroke.
+  of the strokes. A map of the game shows a layer only where its terrain has a shader that draws the layer
+  together with the layers that are there. Where it has none, the brush is red and the panel says so. A build
+  leaves out the same places and warns about them.
 
   The brush is off while a Test Build runs, because the server takes no edits then.
 - **Keys:**
@@ -100,8 +102,8 @@ It paints the level's heightfield through VU's
   Rime applies the strokes to the decoded terrain in `build_level_bundle`. Manual exports are independent.
   `ProjectLevel` loads `<superbundle>_terrain` before the level bundle because the engine keeps the first
   resource of a name.
-  A paint stroke only changes existing partial mask subtiles. Where it would add or remove a layer the terrain
-  has no combination for, the samples keep their value and the build report counts them.
+  `TerrainMaskPainter` of Rime writes paint strokes into the mask tree by the rule of the engine class with the
+  same name, so a build looks like the live ground.
   The ground of a [new map](new-map.md) starts with layer 0 everywhere. There a paint stroke can add any other
   layer, and `TerrainServer` leaves layer 0 out of the panel.
 - **Late join:** the server sends a joining client the whole layer. The client re-sends it to its
@@ -266,7 +268,7 @@ Other editors can sample, inspect and view overlays without taking the lock. Sho
 
 ### Live preview of the other channels
 
-The Terrain mode brush and VU's TerrainEditing expose live height changes. Additional live paint channels need a verified way to reload terrain tiles at runtime. Setting the terrain loader's reload flag alone does not do it. Decide which tools must preview continuously after testing tile invalidation, shader refresh and synchronization on a second client.
+The Terrain mode brush and VU's TerrainEditing expose live height and layer changes. Additional live paint channels need a verified way to reload terrain tiles at runtime. Setting the terrain loader's reload flag alone does not do it. Decide which tools must preview continuously after testing tile invalidation, shader refresh and synchronization on a second client.
 
 ## Testing
 

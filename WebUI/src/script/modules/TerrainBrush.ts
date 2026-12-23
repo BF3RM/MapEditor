@@ -34,7 +34,6 @@ export const TERRAIN_OPS: { op: TerrainOp; label: string; hint: string }[] = [
 	{ op: 'smooth', label: 'Smooth', hint: 'Pull the ground toward the average around it' }
 ];
 
-/** Recorded for the native build only: the game shows no live preview of these. */
 const PAINT_OPS: TerrainOp[] = ['paint', 'material'];
 
 function isHeightOp(op: any): boolean {
@@ -122,6 +121,8 @@ const RAY_INTERVAL_MS = 30;
 export interface ITerrainStatus {
 	clientLive: boolean | null;
 	clientFrozen: boolean;
+	/** the selected layer is painted at the brush, but the game cannot draw it there */
+	layerHidden: boolean;
 	serverLive: boolean | null;
 	serverFrozen: boolean;
 	levelLoads: number;
@@ -160,6 +161,7 @@ export class TerrainBrush {
 	public status: ITerrainStatus = {
 		clientLive: null,
 		clientFrozen: false,
+		layerHidden: false,
 		serverLive: null,
 		serverFrozen: false,
 		levelLoads: 0,
@@ -507,6 +509,7 @@ export class TerrainBrush {
 		this.status = {
 			clientLive: bool(status.clientLive),
 			clientFrozen: status.clientFrozen === true,
+			layerHidden: status.layerHidden === true,
 			serverLive: bool(status.serverLive),
 			serverFrozen: status.serverFrozen === true,
 			levelLoads: Number(status.levelLoads) || 0,

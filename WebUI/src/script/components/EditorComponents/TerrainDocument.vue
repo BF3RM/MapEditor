@@ -164,9 +164,15 @@
 				<div v-if="info.material !== true" class="hint">
 					{{ reason('material', 'Physical material painting is not available on this level.') }}
 				</div>
-				<div v-if="op === 'paint' || op === 'material'" class="hint">
-					Shift erases a layer. An outline in its color shows where a layer is painted. The ground itself
-					changes when you build the project.
+				<div v-if="op === 'paint' && layerHidden" class="caution">
+					The selected layer does not show here. This map has no shader that draws it together with the layers
+					that are here.
+				</div>
+				<div v-else-if="op === 'paint'" class="hint">
+					Shift erases a layer. An outline in its color shows where a layer is painted.
+				</div>
+				<div v-if="op === 'material'" class="hint">
+					The material of the ground changes when you build the project.
 				</div>
 			</template>
 
@@ -281,6 +287,7 @@ export default class TerrainDocument extends Vue {
 	serverLive: boolean | null = null;
 	clientFrozen = false;
 	serverFrozen = false;
+	layerHidden = false;
 	levelLoads = 0;
 	serverLevelLoads = 0;
 	projectCount: number | null = null;
@@ -484,6 +491,7 @@ export default class TerrainDocument extends Vue {
 		this.serverLive = status.serverLive;
 		this.clientFrozen = status.clientFrozen;
 		this.serverFrozen = status.serverFrozen;
+		this.layerHidden = status.layerHidden;
 		this.levelLoads = status.levelLoads;
 		this.serverLevelLoads = status.serverLevelLoads;
 		this.projectCount = status.projectCount;

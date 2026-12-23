@@ -17,8 +17,8 @@
 ---    at once. On release the stroke goes to the WebUI (TerrainStrokeFinished), which turns it into
 ---    one undoable ApplyTerrainStrokeCommand. When that command comes back from the server the
 ---    preview is swapped for the real stroke (TerrainEdits:ApplyStroke), in the same frame.
----    Paint and material strokes are painted the same way but have no live preview: only the native
----    terrain build applies them. Outlines show where the layers are painted, in the colours of the panel;
+---    Material strokes are painted the same way but have no live preview: only the native terrain build
+---    applies them. Outlines show where the layers are painted, in the colours of the panel;
 ---  * MapEditor:TerrainRequest from the WebUI goes to the server (TerrainEditManager:OnRequest) and its
 ---    answer comes back to the WebUI's vext.request.
 TerrainBrush = class 'TerrainBrush'
@@ -47,6 +47,7 @@ local m_Colors = {
 	material = Vec4(0.9, 0.9, 0.9, 1.0),
 }
 local m_White = Vec4(1, 1, 1, 0.9)
+local m_HiddenLayerColor = Vec4(1.0, 0.25, 0.2, 1.0)
 
 local function Scaled(p_Color, p_Factor, p_Alpha)
 	return Vec4(p_Color.x * p_Factor, p_Color.y * p_Factor, p_Color.z * p_Factor, p_Alpha or p_Color.w)
@@ -106,6 +107,7 @@ function TerrainBrush:ResetVars()
 	self.m_Settings = { op = 'raise', radius = 12, strength = 2, target = nil, layer = nil, material = nil }
 	self.m_RayLocal = nil -- direction in the camera frame { left, up, forward }
 	self.m_Hit = nil
+	self.m_LayerHidden = false
 	self.m_Painting = false
 	self.m_Invert = false
 	self.m_Stroke = nil
@@ -255,8 +257,21 @@ function TerrainBrush:OnUpdatePassPreSim(p_Delta)
 		self:PaintStep(p_Delta)
 	end
 
+	self:UpdateLayerHidden()
 	self:UpdatePlumbs(p_Delta)
 	self:UpdateStrokeOutline(p_Delta)
+end
+
+---Whether the selected layer is painted at the brush but the game has no shader that draws it there.
+function TerrainBrush:UpdateLayerHidden()
+	local s_Hit = self.m_Hit
+	local s_Layer = self:Op() == 'paint' and self.m_Settings.layer or nil
+	local s_Hidden = s_Hit ~= nil and s_Layer ~= nil and TerrainEditing:IsLayerHidden(s_Hit.x, s_Hit.z, s_Layer)
+
+	if s_Hidden ~= self.m_LayerHidden then
+		self.m_LayerHidden = s_Hidden
+		self:SendStatus()
+	end
 end
 
 ---The first point of the terrain on a ray, also behind objects.
@@ -421,9 +436,10 @@ function TerrainBrush:PaintStep(p_Delta)
 		table.insert(s_Stroke.dabs, s_Dab)
 	end
 
-	if not s_Height then
-		s_Dab[4] = s_Dab[4] + self:RecordedDelta(s_Dab, p_Delta)
-	elseif TerrainEdits:PreviewDab(s_Stroke.id, s_Dab[1], s_Dab[2], s_Dab[3], s_Delta) then
+	s_Delta = s_Delta or self:RecordedDelta(s_Dab, p_Delta)
+
+	if not TerrainEdits.IsLiveOp(s_Stroke.op) or
+		TerrainEdits:PreviewDab(s_Stroke.id, s_Dab[1], s_Dab[2], s_Dab[3], s_Delta, s_Stroke.layer) then
 		s_Dab[4] = s_Dab[4] + s_Delta
 	end
 end
@@ -689,7 +705,7 @@ function TerrainBrush:OnDraw()
 	local s_Hit = self.m_Hit
 	local s_R = self.m_Settings.radius
 	local s_Op = self:Op()
-	local s_Color = m_Colors[s_Op] or m_White
+	local s_Color = self.m_LayerHidden and m_HiddenLayerColor or m_Colors[s_Op] or m_White
 	local s_Y = s_Hit.y + 0.06
 
 	-- Outer ring (the edit's radius). Painting: doubled and brighter.
@@ -780,6 +796,7 @@ function TerrainBrush:SendStatus()
 	WebUpdater:AddUpdate('TerrainStatus', {
 		clientLive = TerrainEdits:IsLive(),
 		clientFrozen = TerrainEdits:IsFrozen(),
+		layerHidden = self.m_LayerHidden,
 		levelLoads = TerrainEdits.m_LevelLoads,
 		terrain = TerrainEdits.m_HasTerrain,
 		serverLive = s_Server.live,
