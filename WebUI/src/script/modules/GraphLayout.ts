@@ -616,7 +616,7 @@ function resolveLinks(nodes: GraphNode[], edges: GraphEdge[], boxes: NodeBox[]):
 export function layoutGraph(
 	nodes: GraphNode[],
 	edges: GraphEdge[],
-	positions: Record<string, { x: number; y: number }>
+	positions: Record<string, { x: number; y: number } | null>
 ): void {
 	if (nodes.some((node) => !positions[node.id])) placeNodes(nodes, edges);
 

@@ -41,8 +41,8 @@ export interface AddedPin {
 
 // Per blueprint partition, kept across reopen.
 export interface BlueprintLayout {
-	// By graph node id. An unwired object is drawn when it has a position.
-	positions: Record<string, { x: number; y: number }>;
+	// By graph node id. An unwired object is drawn when it has an entry, and the automatic layout places a null.
+	positions: Record<string, { x: number; y: number } | null>;
 	pins: Record<string, AddedPin[]>;
 }
 
@@ -603,7 +603,7 @@ export function drawnComponents(
 		if (wired.has(component.id)) return true;
 		if (component.isInterface) return !!layout.pins[component.id];
 		if (i === 0) return false;
-		return component.drawnUnwired || component.id === unwiredId || !!layout.positions[component.id];
+		return component.drawnUnwired || component.id === unwiredId || component.id in layout.positions;
 	});
 }
 

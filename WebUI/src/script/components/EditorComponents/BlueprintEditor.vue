@@ -1499,7 +1499,8 @@ export default class BlueprintEditor extends Vue {
 		if (!entry) {
 			return;
 		}
-		entry.layout.positions = {};
+		const waiting = Object.keys(entry.layout.positions).filter((id) => this.isWaiting(id));
+		entry.layout.positions = Object.fromEntries(waiting.map((id) => [id, null]));
 		this.saveLayout(entry);
 		this.$nextTick(() => this.fit());
 	}
