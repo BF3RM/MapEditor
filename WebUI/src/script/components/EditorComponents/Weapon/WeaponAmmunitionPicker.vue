@@ -1,0 +1,180 @@
+<template>
+	<div class="picker">
+		<div class="line">
+			<div class="label">{{ label }}</div>
+			<div class="current grow" :class="{ open }" :title="current" @click="toggle">{{ current }}</div>
+		</div>
+		<div v-if="open" class="choices">
+			<InputPlaceholder class="search" :value="search" text="Search">
+				<input
+					ref="search"
+					v-model="search"
+					class="text-input"
+					@keydown.enter="found.length && pick(found[0])"
+				/>
+			</InputPlaceholder>
+			<div v-if="note" class="muted about">{{ note }}</div>
+			<div class="list">
+				<div v-if="!options" class="muted">Reading the list...</div>
+				<div
+					v-for="option in shown"
+					:key="option.key"
+					class="choice"
+					:class="{ on: option.key === value }"
+					:title="option.title"
+					@click="pick(option)"
+				>
+					<span class="grow">{{ option.label }}</span>
+					<span class="muted">{{ option.detail }}</span>
+				</div>
+				<div v-if="options && !found.length" class="muted">Nothing matches "{{ search }}".</div>
+				<div v-if="found.length > shown.length" class="muted">
+					{{ found.length - shown.length }} more. Search to find them.
+				</div>
+			</div>
+		</div>
+	</div>
+</template>
+<script lang="ts">
+import { Component, Prop, Vue } from 'vue-property-decorator';
+import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import { matcher } from '@/script/modules/Utils';
+
+export interface PickerOption {
+	key: string;
+	label: string;
+	detail?: string;
+	title?: string;
+}
+
+const listLimit = 60;
+
+// Closes the open list. Only one is open at a time.
+let closeOpen: (() => void) | null = null;
+
+// A choice from a long list, with a search.
+@Component({ components: { InputPlaceholder } })
+export default class WeaponAmmunitionPicker extends Vue {
+	@Prop({ required: true }) label!: string;
+	@Prop({ required: true }) current!: string;
+	@Prop({ default: '' }) value!: string;
+	// null while the list is read.
+	@Prop({ default: null }) options!: PickerOption[] | null;
+	// Shown above the list.
+	@Prop({ default: '' }) note!: string;
+
+	open = false;
+	search = '';
+
+	get found() {
+		const matches = matcher(this.search);
+		return (this.options || []).filter((option) => matches(option.label + ' ' + (option.title || '')));
+	}
+
+	get shown() {
+		return this.found.slice(0, listLimit);
+	}
+
+	toggle() {
+		if (this.open) return this.close();
+		closeOpen?.();
+		closeOpen = this.close;
+		document.addEventListener('keydown', this.onKey, true);
+		this.open = true;
+		this.search = '';
+		this.$emit('open');
+		this.$nextTick(() => (this.$refs.search as HTMLInputElement).focus());
+	}
+
+	close() {
+		if (!this.open) return;
+		this.open = false;
+		closeOpen = null;
+		document.removeEventListener('keydown', this.onKey, true);
+	}
+
+	// The search can lose the focus.
+	onKey(event: KeyboardEvent) {
+		if (event.key !== 'Escape' && event.keyCode !== 27) return;
+		event.stopPropagation();
+		this.close();
+	}
+
+	beforeDestroy() {
+		this.close();
+	}
+
+	pick(option: PickerOption) {
+		this.close();
+		this.$emit('input', option.key);
+	}
+}
+</script>
+<style lang="scss" scoped>
+@use './rows' as *;
+@import './controls';
+
+@include line;
+@include label;
+.current {
+	height: 22px;
+	padding: 0 8px;
+	background-color: #1e2125;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	color: #e4e9ef;
+	line-height: 20px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.current:hover,
+.current.open {
+	border-color: #65b5ed;
+}
+.choices {
+	margin: 2px 0 8px;
+	padding: 6px;
+	background-color: #22262a;
+	border-radius: 3px;
+}
+.choices .search {
+	flex: none;
+}
+.choices .text-input {
+	width: 100%;
+	box-sizing: border-box;
+}
+.about {
+	margin-top: 6px;
+	line-height: 17px;
+}
+.list {
+	max-height: 220px;
+	margin-top: 6px;
+	overflow-y: auto;
+}
+.choice {
+	display: flex;
+	align-items: center;
+	min-height: 22px;
+	padding: 0 6px;
+	cursor: pointer;
+}
+.choice:hover {
+	background-color: #2d3339;
+}
+.choice.on {
+	color: #65b5ed;
+}
+.choice .muted {
+	flex: 0 0 auto;
+	padding-left: 10px;
+}
+.choice .grow {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+</style>
