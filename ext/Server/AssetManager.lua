@@ -775,6 +775,21 @@ end
 
 AssetManager.TransformToTable = TransformToTable
 
+---The name of the object, or of the first of its parts, that has per-instance edits. Nil without any.
+local function EditedPart(p_GO)
+	if p_GO:HasOverrides() then
+		return p_GO.name
+	end
+
+	for _, l_Child in pairs(p_GO.children) do
+		local s_Name = EditedPart(l_Child)
+
+		if s_Name ~= nil then
+			return s_Name
+		end
+	end
+end
+
 ---Group placed objects under a NEW root: an asset whose members are references to each object's
 ---blueprint (an asset instance becomes a nested asset), at its transform relative to the first object
 ---(the pivot). With p_Replace the originals are deleted and one instance of the new asset is placed at
@@ -794,10 +809,12 @@ function AssetManager:CreateFromSelection(p_Name, p_Guids, p_Replace, p_Sender)
 			return false, 'object has no blueprint/transform: ' .. tostring(l_Guid)
 		end
 
-		if s_GO.overrides ~= nil and next(s_GO.overrides) ~= nil then
+		local s_Edited = EditedPart(s_GO)
+
+		if s_Edited ~= nil then
 			-- A member is a reference to a blueprint; an instance's own edits live in its per-instance
 			-- clone, which a reference cannot carry. Refuse rather than silently drop them.
-			return false, 'object ' .. tostring(s_GO.name) .. ' has per-instance edits; Apply or revert them first'
+			return false, 'object ' .. tostring(s_Edited) .. ' has per-instance edits; Apply or revert them first'
 		end
 
 		s_Objects[#s_Objects + 1] = s_GO
@@ -891,8 +908,10 @@ function AssetManager:Reparent(p_ChildGuids, p_ParentGuid, p_Sender)
 				'other objects cannot be moved into an asset)'
 		end
 
-		if s_Child.overrides ~= nil and next(s_Child.overrides) ~= nil then
-			return false, tostring(s_Child.name) .. ' has per-instance edits; Apply or revert them first'
+		local s_Edited = EditedPart(s_Child)
+
+		if s_Edited ~= nil then
+			return false, tostring(s_Edited) .. ' has per-instance edits; Apply or revert them first'
 		end
 
 		local s_ChildAsset = self:AssetOfInstance(s_Child)
