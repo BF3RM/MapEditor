@@ -584,10 +584,12 @@ export default class DockHost extends Vue {
 	key(e: KeyboardEvent) {
 		const isEscape = e.key === 'Escape' || e.keyCode === 27;
 		if (isEscape && this.maximized && document.querySelector('.color-picker-popover')) return;
-		if (isEscape && (this.drag || this.maximized)) {
-			if (this.drag) this.cancel();
-			else this.maximized = null;
-		} else if (e.ctrlKey && (e.code === 'Space' || e.key === ' ')) {
+		if (isEscape && this.drag) {
+			this.cancel();
+		} else if (isEscape && this.maximized) {
+			this.maximized = null;
+			this.changed();
+		} else if (e.ctrlKey && e.keyCode === 32) {
 			const group = this.find('browser');
 			if (group && group.active === 'browser' && !this.maximized) this.close(tab('browser'));
 			else this.open('browser');
@@ -670,10 +672,15 @@ export default class DockHost extends Vue {
 	open(name: Panel | 'reset' | 'new-details', object?: GameObject) {
 		this.maximized = null;
 		if (name === 'reset') {
+			const documents = stacks(this.root)
+				.flatMap((group) => group.tabs)
+				.concat(this.popped.map((p) => p.tab))
+				.filter((item) => panels[item.panel].place === 'document');
 			for (const { tab } of this.popped) closeDesktopWindow(tab.id);
 			this.popped = [];
 			this.closed = {};
 			this.root = defaults();
+			this.find('level')!.tabs.push(...documents);
 			this.changed();
 			return;
 		}
@@ -843,6 +850,8 @@ export default class DockHost extends Vue {
 	start(e: MouseEvent, item: Tab, stack: Stack) {
 		if (e.button === 1 && item.id !== 'level' && !item.pinned) return this.close(item);
 		if (e.button !== 0) return;
+		// The page prevents the default of this press, so a text field would keep the cursor.
+		(document.activeElement as HTMLElement | null)?.blur();
 		if (opensBesideLevel(item.panel) && stack !== this.find('level')) {
 			this.find('level')!.active = 'level';
 		}

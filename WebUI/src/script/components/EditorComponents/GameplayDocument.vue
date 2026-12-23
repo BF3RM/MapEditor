@@ -248,6 +248,7 @@ import { assetAnimation, previewAnimation } from '@/script/modules/GameplayAnima
 import type { AssetAnimation } from '@/script/modules/GameplayAnimationState';
 import { currentValue, resolveAmmo } from '@/script/modules/WeaponData';
 import { drawChart } from '@/script/modules/Chart';
+import { keyName } from '@/script/modules/Graph';
 import type { Owner } from '@/script/modules/WeaponData';
 import {
 	applyChange,
@@ -575,9 +576,10 @@ export default class GameplayDocument extends Vue {
 		const rows = this.shown;
 		if (!rows.length) return;
 		const index = this.selectedRow ? rows.indexOf(this.selectedRow) : -1;
-		if (e.key === 'ArrowDown') this.selectedRow = rows[Math.min(index + 1, rows.length - 1)];
-		else if (e.key === 'ArrowUp') this.selectedRow = rows[Math.max(index - 1, 0)];
-		else if (e.key === 'Enter' && this.selectedRow) this.openRow(this.selectedRow);
+		const key = keyName(e);
+		if (key === 'arrowdown') this.selectedRow = rows[Math.min(index + 1, rows.length - 1)];
+		else if (key === 'arrowup') this.selectedRow = rows[Math.max(index - 1, 0)];
+		else if (key === 'enter' && this.selectedRow) this.openRow(this.selectedRow);
 		else return;
 		e.preventDefault();
 	}
