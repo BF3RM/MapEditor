@@ -81,7 +81,37 @@ function GameObjectManager:HoldForOwner(p_GameObject, p_Parent)
 	end
 
 	p_GameObject.pendingParentPrimary = tostring(s_Owner)
+	p_GameObject.pendingParentPlace = p_Parent:Is('ReferenceObjectData') and
+		ReferenceObjectData(p_Parent).blueprintTransform:Clone() or LinearTransform()
 	table.insert(self.m_PendingParented, p_GameObject)
+end
+
+local function HasPartOf(p_GameObject, p_Reference)
+	for _, l_Child in pairs(p_GameObject.children) do
+		if l_Child.originalRef ~= nil and tostring(l_Child.originalRef.instanceGuid) == tostring(p_Reference.instanceGuid) then
+			return true
+		end
+	end
+
+	return false
+end
+
+---The owner of a held object, of the objects with the owning blueprint. A reference makes one part in each of them. The
+---parts of vehicles have no place, so the place only decides between several owners without the part.
+local function OwnerOf(p_GameObject, p_Candidates)
+	local s_Owner, s_OwnerDistance = nil, math.huge
+
+	for _, l_Candidate in ipairs(p_Candidates) do
+		local s_Place = p_GameObject.pendingParentPlace * l_Candidate.transform
+		local s_Distance = s_Place.trans:Distance(p_GameObject.transform.trans)
+
+		if l_Candidate ~= p_GameObject and s_Distance < s_OwnerDistance and
+			not HasPartOf(l_Candidate, p_GameObject.originalRef) then
+			s_Owner, s_OwnerDistance = l_Candidate, s_Distance
+		end
+	end
+
+	return s_Owner
 end
 
 --- Announce held objects once the blueprint that owns them exists on this realm.
@@ -89,6 +119,7 @@ function GameObjectManager:AdoptPendingParented()
 	local s_Queue = self.m_PendingParented
 
 	if s_Queue == nil or #s_Queue == 0 then
+		self.m_AdoptTicks = 0
 		return
 	end
 
@@ -101,19 +132,24 @@ function GameObjectManager:AdoptPendingParented()
 	local s_GiveUp = self.m_AdoptTicks > ADOPT_GIVE_UP_FRAMES
 	local s_Remaining = {}
 
-	-- One pass over the objects, indexed by blueprint, instead of a scan per held object.
+	-- One pass over the objects, listed by blueprint, instead of a scan per held object.
 	local s_ByBlueprint = {}
 
     for _, l_Candidate in pairs(self.m_GameObjects) do
 		if l_Candidate.blueprintCtrRef ~= nil then
-			s_ByBlueprint[tostring(l_Candidate.blueprintCtrRef.instanceGuid)] = l_Candidate
+			local s_Blueprint = tostring(l_Candidate.blueprintCtrRef.instanceGuid)
+			s_ByBlueprint[s_Blueprint] = s_ByBlueprint[s_Blueprint] or {}
+			table.insert(s_ByBlueprint[s_Blueprint], l_Candidate)
 		end
 	end
 
 	for _, l_Object in ipairs(s_Queue) do
-		local s_Parent = s_ByBlueprint[tostring(l_Object.pendingParentPrimary)]
+		local s_Parent = OwnerOf(l_Object, s_ByBlueprint[l_Object.pendingParentPrimary] or {})
 
-		if s_Parent ~= nil and s_Parent ~= l_Object then
+		if self:GetGameObject(l_Object.guid) ~= l_Object then
+			-- The game destroyed it before its owner arrived.
+			l_Object.pendingParentPrimary = nil
+		elseif s_Parent ~= nil then
 			l_Object.pendingParentPrimary = nil
 
 			-- Re-parent WITHOUT ResolveChildObject: that assigns a fresh guid and re-keys
