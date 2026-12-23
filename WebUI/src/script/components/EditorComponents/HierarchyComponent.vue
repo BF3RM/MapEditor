@@ -553,11 +553,16 @@ export default class HierarchyComponent extends EditorComponent {
 		if (!gameObject) {
 			return;
 		}
-		if (field !== 'enabled' && field !== 'raycastEnabled' && field !== 'realm') {
+		if (field !== 'enabled' && field !== 'raycastEnabled' && field !== 'realm' && field !== 'name') {
 			return;
 		}
 		const node: INode = this.tree.getNodeById(gameObject.guid.toString());
 		if (!node || !node.content || !node.content[0]) {
+			return;
+		}
+		if (field === 'name') {
+			node.name = gameObject.getCleanName();
+			this.forceTreeRerender();
 			return;
 		}
 		// Gameface port: the tree nodes are marked non-reactive (_isVue) for perf, so a
