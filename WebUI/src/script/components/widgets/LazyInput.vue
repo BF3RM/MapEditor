@@ -46,6 +46,11 @@ export default defineComponent({
 	methods: {
 		onBlur() {
 			// The text can be a rounded number, which must not replace the value.
+			const isSameNumber =
+				this.type === 'number' && this.inputValue !== '' && Number(this.inputValue) === Number(this.value);
+
+			if (isSameNumber) this.inputValue = this.value;
+
 			if (this.inputValue === this.value) {
 				this.$emit('blur');
 				return;

@@ -62,6 +62,14 @@ import Vec3Control from '@/script/components/controls/Vec3Control.vue';
 import RAD2DEG = MathUtils.RAD2DEG;
 import DEG2RAD = MathUtils.DEG2RAD;
 
+function halfTurn(angle: number) {
+	return angle > 0 ? angle - 180 : angle + 180;
+}
+
+function toQuat(euler: Vec3) {
+	return new Quat().setFromEuler(new Euler(euler.x * DEG2RAD, euler.y * DEG2RAD, euler.z * DEG2RAD));
+}
+
 export default defineComponent({
 	name: 'QuatControl',
 	components: {
@@ -90,18 +98,29 @@ export default defineComponent({
 			default: false
 		}
 	},
+	data() {
+		return {
+			// The angles as the user gave them. Several sets of angles make the same rotation.
+			typedEuler: null as Vec3 | null
+		};
+	},
 	computed: {
 		euler(): Vec3 {
+			if (this.typedEuler && Math.abs(toQuat(this.typedEuler).dot(this.value)) > 0.999999) {
+				return this.typedEuler;
+			}
 			const newEuler = new Euler().setFromQuaternion(this.value);
-			return new Vec3(newEuler.x * RAD2DEG, newEuler.y * RAD2DEG, newEuler.z * RAD2DEG);
+			const angles = new Vec3(newEuler.x * RAD2DEG, newEuler.y * RAD2DEG, newEuler.z * RAD2DEG);
+
+			// The other set of angles of the same rotation: 0, 180, 0 instead of -180, 0, -180.
+			const other = new Vec3(halfTurn(angles.x), halfTurn(-angles.y), halfTurn(angles.z));
+			return other.manhattanLength() < angles.manhattanLength() ? other : angles;
 		}
 	},
 	methods: {
 		onChangeEuler(newEulerVec3: Vec3) {
-			const newVal = new Quat().setFromEuler(
-				new Euler(newEulerVec3.x * DEG2RAD, newEulerVec3.y * DEG2RAD, newEulerVec3.z * DEG2RAD)
-			);
-			this.$emit('input', newVal);
+			this.typedEuler = newEulerVec3;
+			this.$emit('input', toQuat(newEulerVec3));
 		},
 		onChangeValue(axis: string, val: number) {
 			const newVal = this.value.clone();

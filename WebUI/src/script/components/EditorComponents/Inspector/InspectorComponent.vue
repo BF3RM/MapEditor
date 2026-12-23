@@ -31,7 +31,7 @@
 					<Search v-model="filter.text" placeholder="Filter properties" />
 				</div>
 
-				<div v-if="shows('Transform', ['Position', 'Rotation', 'Scale'])" class="section">
+				<div v-if="shows('Transform', ['Position', 'Rotation', 'Scale', 'Size'])" class="section">
 					<div class="section-head" @click="toggle('transform')">
 						<span class="fx-caret" :class="{ open: !collapsed.transform }"></span>
 						Transform
@@ -63,6 +63,14 @@
 							@dragend="onEndDrag"
 							@blur="onEndDrag"
 						/>
+						<div
+							v-if="target"
+							class="size"
+							title="Width, height and length of the object along its own X, Y and Z"
+						>
+							<span class="size-label">Size</span>
+							{{ sizeText() }}
+						</div>
 					</div>
 				</div>
 
@@ -246,6 +254,7 @@ import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from './EBXComponents/ReferenceProperty.vue';
 import Search from '@/script/components/widgets/Search.vue';
 import { Promised } from 'vue-promised';
+import { Vector3 } from 'three';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { WORLD_SPACE } from '@/script/types/Enums';
 import { IPrefabTag } from '@/script/types/GameObjectTransferData';
@@ -540,6 +549,16 @@ export default class InspectorComponent extends EditorComponent {
 		this.pendingTransform = null;
 	}
 
+	// A method: the objects are not reactive, and onObjectChanged renders the panel again.
+	sizeText() {
+		const { matrixWorld } = this.target!;
+		const bounds = window.editor.threeManager.getBounds([this.target!], matrixWorld.clone().invert());
+		if (bounds.isEmpty()) return 'Unknown';
+
+		const size = bounds.getSize(new Vector3()).multiply(new Vector3().setFromMatrixScale(matrixWorld));
+		return size.toArray().map((length) => length.toFixed(2)).join(' x ') + ' m';
+	}
+
 	onToggleEnable() {
 		if (!this.target) {
 			return;
@@ -792,6 +811,21 @@ export default class InspectorComponent extends EditorComponent {
 
 	input:focus {
 		border-color: #65b5ed;
+	}
+
+	.size {
+		display: flex;
+		align-items: center;
+		margin-top: 4px;
+		height: 24px;
+		font-size: 12px;
+		color: #dfe4ea;
+	}
+
+	.size-label {
+		width: 20%;
+		font-size: 10px;
+		text-transform: uppercase;
 	}
 
 	.empty,

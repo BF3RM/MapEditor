@@ -5,6 +5,7 @@ import App from './App.vue';
 import store from './store';
 // import VTooltip from 'v-tooltip'; // disabled in Gameface (throws) — see Vue.directive below
 import '@/script/hacks/HTMLDivElement';
+import '@/script/hacks/TabKey';
 import ElementUI from 'element-ui';
 import 'element-ui/lib/theme-chalk/index.css';
 import './style/types.scss';
