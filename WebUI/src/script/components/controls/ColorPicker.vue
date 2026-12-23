@@ -51,8 +51,8 @@
 				<span>Hex</span>
 				<input
 					type="text"
-					:class="{ wrong: wrong && wrong.name === 'Hex' }"
-					:value="wrong && wrong.name === 'Hex' ? wrong.text : hex"
+					:class="{ wrong: isWrong('Hex') }"
+					:value="isWrong('Hex') ? wrong.text : hex"
 					title="sRGB hex. Alpha stays unchanged."
 					@change="setHex"
 					@keydown.enter="$event.target.blur()"
@@ -68,8 +68,8 @@
 					<span>{{ channel.name }}</span>
 					<input
 						type="text"
-						:class="{ wrong: wrong && wrong.name === channel.name }"
-						:value="wrong && wrong.name === channel.name ? wrong.text : channel.text"
+						:class="{ wrong: isWrong(channel.name) }"
+						:value="isWrong(channel.name) ? wrong.text : channel.text"
 						@change="setChannel(i, $event)"
 						@keydown.enter="$event.target.blur()"
 					/>
@@ -373,6 +373,9 @@ export default defineComponent({
 		applyHsv() {
 			const rgb = hsvToRgb(this.hue, this.saturation, this.brightness).map((c) => toLinear(c) * this.scale);
 			this.setCurrent(rgb.concat(this.current.slice(3)));
+		},
+		isWrong(field: string) {
+			return this.wrong !== null && this.wrong.name === field;
 		},
 		setCurrent(color: number[]) {
 			this.current = color;
