@@ -96,6 +96,11 @@ local function m_IsEmpty(p_Reference)
 	return p_Reference == nil or EbxEdits.IsNullReference(p_Reference)
 end
 
+-- Whether the author changed a record, or one that it is a copy of.
+local function m_IsAuthored(p_Record)
+	return #GameplayEdits:EffectiveChanges(p_Record.instance, {}) > 0
+end
+
 -- Stops the handler. GameplayEdits takes back what it did and shows the reason.
 local function m_Check(p_Result, p_Error)
 	if p_Result == nil then
@@ -1095,7 +1100,7 @@ local function m_CopyFrom(p_Op, p_Weapon, p_Data, p_Notes, p_Unlock, p_Type, p_F
 			s_Fire = m_Check(p_Op:Get(m_Check(p_Op:Get(l_Modifier, 'WeaponFiring')), 'PrimaryFire'))
 		end
 
-		if s_Type ~= AIM and (not WEAPON_MODIFIERS[s_Type] or #GameplayEdits:EffectiveChanges(l_Modifier.instance, {}) > 0) then
+		if s_Type ~= AIM and (not WEAPON_MODIFIERS[s_Type] or m_IsAuthored(l_Modifier)) then
 			table.insert(s_Modifiers, l_Modifier)
 		end
 	end
@@ -1741,7 +1746,7 @@ end
 -- belongs to a kind of ammunition that the player chooses, such as slugs.
 local AMMUNITION_MODIFIERS = { WeaponProjectileModifier = true, WeaponShotModifier = true }
 
----Makes the weapon fire its own ammunition with these attachments on.
+---Makes the weapon fire its own ammunition with these attachments on. What the author set in an attachment stays.
 ---@param p_Args table { weapon, unlocks }
 function WeaponAttachments:UseWeaponAmmunition(p_Op, p_Args)
 	return m_Run(function()
@@ -1752,7 +1757,7 @@ function WeaponAttachments:UseWeaponAmmunition(p_Op, p_Args)
 				local s_Kept = {}
 
 				for _, l_Modifier in ipairs(l_Entry.Modifiers) do
-					if not AMMUNITION_MODIFIERS[p_Op:Type(l_Modifier)] then
+					if not AMMUNITION_MODIFIERS[p_Op:Type(l_Modifier)] or m_IsAuthored(l_Modifier) then
 						table.insert(s_Kept, l_Modifier)
 					end
 				end

@@ -28,6 +28,8 @@ export interface WeaponDocumentState {
 	model: WeaponModel | null;
 	error: string;
 	part: WeaponPartId;
+	// Counts the clicks on a part, each of which shows the part from its start.
+	visits: number;
 	// The text typed in the search of Details.
 	search: string;
 	// Unlock guids of the attachments that are previewed. They change nothing in the project.
@@ -54,6 +56,7 @@ export function weaponDocument(asset: GameplayAsset): WeaponDocumentState {
 			model: null,
 			error: '',
 			part: 'weapon',
+			visits: 0,
 			search: '',
 			previewed: [],
 			effective: null,
@@ -141,6 +144,16 @@ export function restoreField(owner: Owner, field: string, name = field) {
 export function changesIn(...owners: (Owner | null)[]): GameplayChange[] {
 	const guids = owners.filter(Boolean).map((owner) => guidOf(owner!));
 	return gameplay.changes.filter((change) => !change.redirect && guids.includes(change.instance.toLowerCase()));
+}
+
+// Whether the author changed a record, or one that it is a copy of.
+export function isAuthored(owner: Owner) {
+	let guid: string | undefined = guidOf(owner);
+	while (guid) {
+		if (gameplay.changes.some(({ instance }) => instance.toLowerCase() === guid)) return true;
+		guid = gameplay.sources[guid]?.instance.toLowerCase();
+	}
+	return false;
 }
 
 export function attachmentId(attachment: Attachment) {

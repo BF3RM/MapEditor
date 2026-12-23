@@ -10,9 +10,10 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { runOp, weaponArgs } from '@/script/modules/Gameplay';
-import { attachmentId } from '@/script/modules/WeaponDocumentState';
+import type { Attachment } from '@/script/modules/WeaponData';
+import { attachmentId, isAuthored } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { isAmmunition, ownAmmunition } from './AttachmentChanges';
+import { isAmmunition, modifierOf, ownAmmunition } from './AttachmentChanges';
 import { readAmmunition, roundOf } from './WeaponAmmunition';
 
 // The attachments with which players do not get the damage and launch speed of the weapon.
@@ -24,8 +25,15 @@ export default class WeaponOwnAmmunition extends Vue {
 
 	get attachments() {
 		return this.document.model!.attachments.filter(
-			(item) => item.allowed && !isAmmunition(item) && ownAmmunition(item)
+			(item) => item.allowed && !isAmmunition(item) && ownAmmunition(item) && this.isFromGame(item)
 		);
+	}
+
+	// The server leaves the modifiers that the author changed.
+	isFromGame(item: Attachment) {
+		return ['WeaponProjectileModifier', 'WeaponShotModifier']
+			.map((type) => modifierOf(item, type))
+			.some((modifier) => modifier && !isAuthored(modifier));
 	}
 
 	get rows() {
