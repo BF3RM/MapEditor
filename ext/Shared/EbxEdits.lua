@@ -1180,7 +1180,7 @@ local function Remove(p_Target, p_Record, p_Copies)
 		end
 
 		if s_Matches then
-			local s_Element = s_Connection and s_Member or Typed(s_Member)
+			local s_Element = s_Connection and s_Member:Clone() or Typed(s_Member)
 			s_Array:erase(i)
 			return { index = i, element = s_Element }
 		end
