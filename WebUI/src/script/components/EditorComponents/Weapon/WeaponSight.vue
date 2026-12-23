@@ -51,6 +51,7 @@
 			<div v-else class="muted text">
 				The bright parts of the picture show, black and transparent parts do not. It is always where shots go.
 			</div>
+			<WeaponScopeLens :document="document" :attachment="attachment" />
 		</template>
 	</div>
 </template>
@@ -66,6 +67,7 @@ import { errorText } from '@/script/modules/Utils';
 import FilePicker from './AuthorFilePicker.vue';
 import { runAttachmentOp } from './WeaponAttachments';
 import WeaponAttachmentValue from './WeaponAttachmentValue.vue';
+import WeaponScopeLens from './WeaponScopeLens.vue';
 import {
 	aimAt,
 	eyeOf,
@@ -76,16 +78,15 @@ import {
 	pointAt,
 	reticleObject,
 	reticleOf,
+	RETICLE_DISTANCE,
 	sightPosition
 } from './WeaponSight';
 import type { Look, Reticle } from './WeaponSight';
 
-// The game's reticles are this far in front of the sight, in metres.
-const DISTANCE = 0.33;
 const SIZE = 0.05;
 
 // Where the player looks through the open sight, and its own reticle.
-@Component({ components: { ColorPicker, FilePicker, WeaponAttachmentValue } })
+@Component({ components: { ColorPicker, FilePicker, WeaponAttachmentValue, WeaponScopeLens } })
 export default class WeaponSight extends Vue {
 	@Prop({ required: true }) document!: WeaponDocumentState;
 	@Prop({ required: true }) attachment!: Attachment;
@@ -151,7 +152,7 @@ export default class WeaponSight extends Vue {
 				model: built.model,
 				file: built.file,
 				color: rgb,
-				transform: this.flat(isOwn ? this.size : SIZE, isOwn ? this.distance : DISTANCE)
+				transform: this.flat(isOwn ? this.size : SIZE, isOwn ? this.distance : RETICLE_DISTANCE)
 			});
 			if (reply?.copied) await refreshWeapon(this.document);
 		} catch (error) {

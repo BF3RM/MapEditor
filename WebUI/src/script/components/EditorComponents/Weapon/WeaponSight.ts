@@ -23,6 +23,8 @@ export interface Point {
 export interface Eye {
 	position: Point;
 	direction: Point;
+	// This vu.exe can draw the lens of a real scope.
+	canDrawLens: boolean;
 }
 
 // Centimetres from where the sight sits. eye is how far the eye is behind it.
@@ -33,6 +35,9 @@ export interface Look {
 }
 
 type Axis = keyof Point;
+
+// The game's reticles are this far in front of the sight, in metres.
+export const RETICLE_DISTANCE = 0.33;
 
 const axes: Axis[] = ['x', 'y', 'z'];
 
@@ -124,14 +129,27 @@ export interface Reticle {
 	color: number[];
 }
 
+// The lens of a real scope, see ext/Server/ScopeLens.lua. In metres in the space of the sight's model. The server finds
+// what the author did not set.
+export interface Lens {
+	eye: Point;
+	center?: Point;
+	radius?: number;
+	exitPupil?: number;
+}
+
 function sightNote(document: WeaponDocumentState, attachment: Attachment) {
-	const notes = readNotes<{ unlock: RecordRef; reticle?: Reticle }>(document.asset, '@attachments');
+	const notes = readNotes<{ unlock: RecordRef; reticle?: Reticle; lens?: Lens }>(document.asset, '@attachments');
 	return notes.find(({ unlock }) => sameInstance(unlock, attachment.unlock));
 }
 
 // The own picture that a sight has.
 export function reticleOf(document: WeaponDocumentState, attachment: Attachment): Reticle | null {
 	return sightNote(document, attachment)?.reticle || null;
+}
+
+export function lensOf(document: WeaponDocumentState, attachment: Attachment): Lens | null {
+	return sightNote(document, attachment)?.lens || null;
 }
 
 // The socket object that has a model for aiming only.
