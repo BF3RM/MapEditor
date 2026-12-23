@@ -17,12 +17,11 @@ trap 'rm -rf "$OUT"' EXIT
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" \
 	"$WEBUI/src/script/modules/StructuralOverrides.ts"
 
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/MiniBrush.ts"
+node "$HERE/mini_brush.test.mjs" "$OUT/MiniBrush.js"
 FAIL=0
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
 node "$HERE/gameface_css.test.mjs" "$WEBUI/src" || FAIL=1
-
-"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/MiniBrush.ts"
-node "$HERE/mini_brush.test.mjs" "$OUT/MiniBrush.js" || FAIL=1
 
 if (( FAIL )); then echo "webui tests: FAILURES"; exit 1; fi
 echo "webui tests: all passed"
