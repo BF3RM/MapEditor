@@ -13,6 +13,7 @@ import { Blueprint } from '@/script/types/Blueprint';
 import InstanceManager from '@/script/modules/InstanceManager';
 import BoxSelectionWrapper from '@/script/modules/three/BoxSelectionWrapper';
 import { AXES, GizmoHandle, IGizmoView, pickGizmoHandle, snap, snapPosition } from '@/script/modules/GizmoHandles';
+import { focalPointFor, isLookingAt, nextFocus } from '@/script/modules/FocalPoint';
 import { Intersection } from 'three';
 
 /**
@@ -141,6 +142,8 @@ function makeSelectionStub(): BoxSelectionWrapper {
 /** Ctrl snapping: metres per step when moving, radians per step when rotating. */
 const TRANSLATE_SNAP = 0.5;
 const ROTATE_SNAP = THREE.MathUtils.degToRad(5);
+/** Seconds the freecam takes to glide to what F focuses. */
+const FOCUS_GLIDE = 0.26;
 
 export class THREEManager {
 	public scene = new THREE.Scene();
@@ -207,15 +210,17 @@ export class THREEManager {
 	private ctrlPendingY = 0;
 	private ctrlPendingPos = new Vec2();
 
-	// UE-style Alt+left drag: orbit the camera around the current selection.
+	// What the camera orbits and zooms around: set by F, kept while the camera looks at it.
+	private focalPoint: THREE.Vector3 | null = null;
+	private focusGlideEnd = 0; // the freecam is still gliding to focalPoint until this time (ms)
+
+	// UE-style Alt+left drag: orbit the camera around its focal point.
 	private orbitActive = false;
-	private orbitCenter = new THREE.Vector3();
 	private orbitLastX = 0;
 	private orbitLastY = 0;
 
-	// UE-style Alt+right drag: dolly (zoom) toward/away from the current selection.
+	// UE-style Alt+right drag: dolly (zoom) toward/away from the focal point.
 	private dollyActive = false;
-	private dollyCenter = new THREE.Vector3();
 	private dollyLastX = 0;
 	private dollyLastY = 0;
 
@@ -443,14 +448,14 @@ export class THREEManager {
 		});
 		document.addEventListener('mousedown', (e: MouseEvent) => {
 			if (overUi(e)) return;
-			// UE-style Alt + left drag = orbit the camera around the current selection.
-			if (e.altKey && e.button === 0 && editor.selectionGroup.selectedGameObjects.length > 0) {
+			// UE-style Alt + left drag = orbit the camera around its focal point.
+			if (e.altKey && e.button === 0) {
 				this.beginOrbit(e);
 				e.preventDefault();
 				return;
 			}
-			// UE-style Alt + right drag = dolly (zoom) toward/away from the selection.
-			if (e.altKey && e.button === 2 && editor.selectionGroup.selectedGameObjects.length > 0) {
+			// UE-style Alt + right drag = dolly (zoom) toward/away from the focal point.
+			if (e.altKey && e.button === 2) {
 				this.beginDolly(e);
 				e.preventDefault();
 				return;
@@ -490,21 +495,12 @@ export class THREEManager {
 		// editor cursor mode (not while flying the freecam, where Space = up), and
 		// never while typing into an input.
 		document.addEventListener('keydown', (e: KeyboardEvent) => {
-			const isSpace = e.code === 'Space' || e.key === ' ';
-			// F = focus the camera on the current selection (like Unreal Engine).
-			const isF = e.code === 'KeyF' || e.key === 'f' || e.key === 'F';
-			if (!isSpace && !isF) return;
+			if (e.code !== 'Space' && e.key !== ' ') return;
 			if (!this.highlightingEnabled) return;
 			const el = document.activeElement as HTMLElement | null;
 			if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
 			e.preventDefault();
-			if (isSpace) {
-				this.cycleGizmoMode();
-			} else if (isF) {
-				if (editor.selectionGroup.selectedGameObjects.length > 0) {
-					this.focus();
-				}
-			}
+			this.cycleGizmoMode();
 		});
 	}
 
@@ -678,6 +674,7 @@ export class THREEManager {
 
 	public focus(target?: THREE.Object3D) {
 		const scope = this;
+		const fromKey = target === undefined;
 
 		if (target === undefined) {
 			if (editor.selectionGroup.selectedGameObjects.length !== 1) {
@@ -693,15 +690,17 @@ export class THREEManager {
 		// world-space bounding SPHERE of all selected objects (not the pivot) so framing is
 		// correct regardless of object size or an offset pivot.
 		const bounds = this.computeSelectionBounds();
-		const center = new THREE.Vector3();
-		let radius: number;
-		if (bounds) {
-			center.copy(bounds.center);
-			radius = bounds.radius;
-		} else {
-			center.setFromMatrixPosition(target.matrixWorld);
-			radius = 1.5; // no AABB entities -> pivot + small default
-		}
+		const origin = new THREE.Vector3().setFromMatrixPosition(target.matrixWorld);
+		const radius = bounds ? bounds.radius : 1.5; // no AABB entities -> origin + small default
+		const forward = this.camera.getWorldDirection(new THREE.Vector3());
+		// F again, still looking at the centre: switch to the origin.
+		const looking =
+			fromKey &&
+			(Date.now() < this.focusGlideEnd || isLookingAt(this.camera.position, forward, this.focalPoint));
+		const center = new THREE.Vector3().copy(
+			nextFocus(bounds ? bounds.center : origin, origin, this.focalPoint, looking) as THREE.Vector3
+		);
+		this.focalPoint = center;
 
 		// Distance for the whole sphere to fit inside the narrower of the vertical/horizontal
 		// FOV, plus a framing margin, clamped.
@@ -714,11 +713,6 @@ export class THREEManager {
 
 		// Move along the CURRENT view direction (preserves the viewing angle) and re-centre
 		// on the bounds centre.
-		const forward = new THREE.Vector3();
-		this.camera.getWorldDirection(forward);
-		if (forward.lengthSq() < 1e-6) {
-			forward.set(0, 0, -1);
-		}
 		const newPos = center.clone().addScaledVector(forward, -distance);
 
 		// Target camera orientation (look at the object, upright/no roll).
@@ -732,7 +726,9 @@ export class THREEManager {
 		// Lua applied in one batch -> teleport. We still move the headless three.js camera
 		// to the target now so gizmo/raycast math is immediately correct.
 		const transform = new LinearTransform().setFromMatrix(scope.camera.matrixWorld);
-		window.vext.SendEvent('FocusCamera', { transform, duration: 0.26 });
+		window.vext.SendEvent('FocusCamera', { transform, duration: FOCUS_GLIDE });
+		this.focusGlideEnd = Date.now() + FOCUS_GLIDE * 1000;
+		this.syncCameraControls(center);
 
 		if (target instanceof GameObject) {
 			const gameObject = target as GameObject;
@@ -742,25 +738,36 @@ export class THREEManager {
 		scope.setPendingRender();
 	}
 
-	// Center of the current selection (average of the selected objects' world positions).
-	private selectionCenter(): THREE.Vector3 {
-		const sel = editor.selectionGroup.selectedGameObjects;
-		const c = new THREE.Vector3();
-		if (sel.length === 0) {
-			return c;
-		}
-		const tmp = new THREE.Vector3();
-		for (const go of sel) {
-			tmp.setFromMatrixPosition(go.matrixWorld);
-			c.add(tmp);
-		}
-		c.divideScalar(sel.length);
-		return c;
+	// The point to orbit or zoom around, from where the camera is now.
+	private updateFocalPoint(): THREE.Vector3 {
+		const target = this.computeSelectionBounds();
+		const forward = this.camera.getWorldDirection(new THREE.Vector3());
+		const point = focalPointFor(
+			this.camera.position,
+			forward,
+			this.focalPoint,
+			target ? target.center : this.selectionOrigin()
+		);
+		this.focalPoint = new THREE.Vector3().copy(point as THREE.Vector3);
+		this.focusGlideEnd = 0;
+		return this.focalPoint;
+	}
+
+	private selectionOrigin(): THREE.Vector3 | null {
+		const first = editor.selectionGroup.selectedGameObjects[0];
+		return first ? new THREE.Vector3().setFromMatrixPosition(first.matrixWorld) : null;
+	}
+
+	// Standalone, the camera-controls library owns the camera: hand it the pose set here, or it puts the
+	// camera back on its next update. In game this is a stub.
+	private syncCameraControls(target: THREE.Vector3) {
+		const p = this.camera.position;
+		this.cameraControls.setLookAt(p.x, p.y, p.z, target.x, target.y, target.z, false);
 	}
 
 	private beginOrbit(e: MouseEvent) {
 		this.orbitActive = true;
-		this.orbitCenter = this.selectionCenter();
+		this.updateFocalPoint();
 		this.orbitLastX = e.clientX;
 		this.orbitLastY = e.clientY;
 		window.vext.SendEvent('controlStart');
@@ -768,14 +775,14 @@ export class THREEManager {
 
 	private beginDolly(e: MouseEvent) {
 		this.dollyActive = true;
-		this.dollyCenter = this.selectionCenter();
+		this.updateFocalPoint();
 		this.dollyLastX = e.clientX;
 		this.dollyLastY = e.clientY;
 		window.vext.SendEvent('controlStart');
 	}
 
-	// Dolly: move the camera toward/away from the selection along the line to it (drag
-	// right/up = zoom in), keeping it aimed at the object. Same controlUpdate bridge.
+	// Dolly: move the camera toward/away from the focal point along the line to it (drag
+	// right/up = zoom in), keeping it aimed at that point. Same controlUpdate bridge.
 	private updateDolly(e: MouseEvent) {
 		if (e.buttons === 0) {
 			this.endDolly();
@@ -786,7 +793,8 @@ export class THREEManager {
 		this.dollyLastX = e.clientX;
 		this.dollyLastY = e.clientY;
 
-		const center = this.dollyCenter;
+		const center = this.focalPoint;
+		if (!center) return;
 		const offset = this.camera.position.clone().sub(center);
 		const dist = offset.length();
 		if (dist < 0.0001) {
@@ -804,6 +812,7 @@ export class THREEManager {
 
 		const transform = new LinearTransform().setFromMatrix(this.camera.matrixWorld);
 		window.vext.SendEvent('controlUpdate', { transform });
+		this.syncCameraControls(center);
 		this.setPendingRender();
 	}
 
@@ -815,8 +824,8 @@ export class THREEManager {
 		window.vext.SendEvent('controlEnd');
 	}
 
-	// Orbit the camera around the selection on a sphere: horizontal drag = azimuth,
-	// vertical drag = elevation, radius (distance to the object) kept constant. The game
+	// Orbit the camera around the focal point on a sphere: horizontal drag = azimuth,
+	// vertical drag = elevation, radius (distance to that point) kept constant. The game
 	// freecam is driven through the same controlUpdate bridge focus() uses.
 	private updateOrbit(e: MouseEvent) {
 		if (e.buttons === 0) {
@@ -828,7 +837,8 @@ export class THREEManager {
 		this.orbitLastX = e.clientX;
 		this.orbitLastY = e.clientY;
 
-		const center = this.orbitCenter;
+		const center = this.focalPoint;
+		if (!center) return;
 		const offset = this.camera.position.clone().sub(center);
 		const radius = offset.length();
 		if (radius < 0.0001) {
@@ -858,6 +868,7 @@ export class THREEManager {
 
 		const transform = new LinearTransform().setFromMatrix(this.camera.matrixWorld);
 		window.vext.SendEvent('controlUpdate', { transform });
+		this.syncCameraControls(center);
 		this.setPendingRender();
 	}
 
@@ -1009,6 +1020,7 @@ export class THREEManager {
 	// Called from Lua when freecam is disabled.
 	public mouseEnabled() {
 		this.highlightingEnabled = true;
+		this.inputControls.keys = []; // the game had the keyboard: a key released there sent no keyup
 		// focus on canvas again
 		this.renderer.domElement.focus();
 		window.vext.SendEvent('controlStart');
