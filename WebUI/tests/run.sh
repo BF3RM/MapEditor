@@ -14,6 +14,8 @@ TSC="$WEBUI/node_modules/.bin/tsc"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/Ancestry.ts"
+node "$HERE/ancestry.test.mjs" "$OUT/Ancestry.js"
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" \
 	"$WEBUI/src/script/modules/StructuralOverrides.ts"
 
