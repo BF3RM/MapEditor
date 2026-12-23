@@ -832,7 +832,11 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 		return false
 	end
 
-	if s_EntityBus == nil then
+	-- An effect only creates entities on the client. On the server its bus is empty, and creation
+	-- returns nil for an empty bus; the hook has already registered the object by then.
+	local s_IsClientOnly = SharedUtils:IsServerModule() and s_ObjectBlueprint:Is('EffectBlueprint')
+
+	if s_EntityBus == nil and not s_IsClientOnly then
 		m_Logger:Error("Spawning failed")
 		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = nil
 		return false
