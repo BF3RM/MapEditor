@@ -1,0 +1,897 @@
+<template>
+	<!-- Gameface: plain divs and <input type="text"> only. Range inputs and element-ui widgets do not work. -->
+	<div class="terrain-document" @mouseup="refocus">
+		<div class="terrain-head">
+			<div class="field">
+				<div class="label">Brush</div>
+				<div class="value">
+					<span v-if="painting" class="painting">Painting</span>
+					<span v-else-if="checking" class="muted">Checking terrain...</span>
+					<span v-else>{{ strokeCount }} {{ strokeCount === 1 ? 'stroke' : 'strokes' }} this session</span>
+				</div>
+				<div class="action" :class="{ on: active }" @click="toggleActive">{{ active ? 'On' : 'Off' }}</div>
+			</div>
+			<div v-if="warning" class="warning" :class="{ flash: flashing }">
+				<div>{{ warning }}</div>
+				<div v-if="serverFrozen" class="warning-actions">
+					<span v-if="boot">Armed: "{{ boot.projectName }}" loads with the next server start.</span>
+					<div
+						v-if="project !== null && (!boot || boot.id !== project)"
+						class="action"
+						@click="armBoot(project)"
+					>
+						Load this project at the next server start
+					</div>
+					<span v-if="project === null">Save the project first (File &gt; Save as).</span>
+					<div v-if="boot" class="action" @click="armBoot(-1)">Disarm</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="terrain-body">
+			<div class="section-title">Sculpt</div>
+			<div class="ops">
+				<div
+					v-for="(item, index) in ops"
+					:key="item.op"
+					class="op"
+					:class="['op-' + item.op, { active: op === item.op }]"
+					v-tooltip="item.hint + ' (' + (index + 1) + ')'"
+					@click="setOp(item.op)"
+				>
+					{{ item.label }}
+				</div>
+			</div>
+			<div class="field">
+				<div class="label">Radius</div>
+				<div class="slider" @mousedown.prevent="startSlide('radius', $event)" v-tooltip="'[ and ]'">
+					<div class="fill" :style="{ width: radiusPercent + '%' }"></div>
+					<div class="thumb" :style="{ left: radiusPercent + '%' }"></div>
+				</div>
+				<input
+					class="number"
+					type="text"
+					:value="radiusText"
+					@keyup.enter="$event.target.blur()"
+					@blur="commitNumber('radius', $event)"
+				/>
+				<span class="unit">m</span>
+			</div>
+			<div class="field">
+				<div class="label">Strength</div>
+				<div
+					class="slider"
+					@mousedown.prevent="startSlide('strength', $event)"
+					v-tooltip="'Shift+[ and Shift+]'"
+				>
+					<div class="fill" :style="{ width: strengthPercent + '%' }"></div>
+					<div class="thumb" :style="{ left: strengthPercent + '%' }"></div>
+				</div>
+				<input
+					class="number"
+					type="text"
+					:value="strengthText"
+					@keyup.enter="$event.target.blur()"
+					@blur="commitNumber('strength', $event)"
+				/>
+				<span class="unit">m/s</span>
+			</div>
+			<div v-if="op === 'flatten'" class="field">
+				<div class="label">Flatten to</div>
+				<div class="choice" :class="{ active: target === null }" @click="setTarget(null)">First press</div>
+				<div class="choice" :class="{ active: target !== null }" @click="useTargetElevation">Elevation</div>
+				<template v-if="target !== null">
+					<input
+						class="number"
+						type="text"
+						:value="target.toFixed(2)"
+						@keyup.enter="$event.target.blur()"
+						@blur="commitTarget"
+					/>
+					<span class="unit">m</span>
+				</template>
+			</div>
+			<div class="hint">LMB paint, Shift inverts raise and lower, 1-4 tool, Esc exit</div>
+
+			<div class="section-title">
+				Visual Layers
+				<div class="action small" @click="readInfo">Refresh</div>
+			</div>
+			<div v-if="infoError" class="error">{{ infoError }}</div>
+			<div v-else-if="!info" class="hint">Reading the level terrain...</div>
+			<div v-else-if="!info.terrain" class="hint">This level has no terrain.</div>
+			<template v-else>
+				<div class="field">
+					<div class="label">Terrain</div>
+					<div class="value" :title="info.terrain.asset">{{ info.terrain.asset }}</div>
+				</div>
+				<div v-if="!layers.length" class="hint">No visual layers were read from this terrain.</div>
+				<div
+					v-for="layer in layers"
+					:key="layer.index"
+					class="row"
+					:class="{ active: paintLayer === layer.index }"
+					@click="selectLayer(layer.index)"
+				>
+					<span class="row-name">{{ layer.name || 'Layer ' + layer.index }}</span>
+					<span
+						v-if="layer.scatter && layer.scatter.length"
+						class="row-detail"
+						:title="layer.scatter.join('\n')"
+					>
+						{{ layer.scatter.length }} scatter {{ layer.scatter.length === 1 ? 'mesh' : 'meshes' }}
+					</span>
+				</div>
+				<div v-if="layers.length" class="field">
+					<div
+						class="action"
+						:class="{ disabled: !canPaintLayer, on: op === 'paint' }"
+						@click="setOp('paint')"
+					>
+						Paint selected layer
+					</div>
+				</div>
+				<div v-if="info.paint !== true" class="hint">
+					{{ reason('paint', 'Layer painting is not available on this level.') }}
+				</div>
+
+				<div class="section-title">Physical Materials</div>
+				<div v-if="!materials.length" class="hint">No physical materials were read from this terrain.</div>
+				<div
+					v-for="index in materials"
+					:key="index"
+					class="row"
+					:class="{ active: material === index }"
+					@click="selectMaterial(index)"
+				>
+					<span class="row-name">{{ materialName(index) }}</span>
+					<span v-if="index === info.materials.background" class="row-detail">Background</span>
+				</div>
+				<div v-if="materials.length" class="field">
+					<div
+						class="action"
+						:class="{ disabled: !canPaintMaterial, on: op === 'material' }"
+						@click="setOp('material')"
+					>
+						Paint selected material
+					</div>
+				</div>
+				<div v-if="info.material !== true" class="hint">
+					{{ reason('material', 'Physical material painting is not available on this level.') }}
+				</div>
+				<div v-if="op === 'paint' || op === 'material'" class="hint">
+					Shift erases layer coverage. Layer and material strokes apply when the project is built. The game
+					shows no live preview of them.
+				</div>
+			</template>
+
+			<div class="section-title">Heightmap</div>
+			<template v-if="info && info.terrain">
+				<div v-if="!preview" class="field">
+					<div class="label">Export</div>
+					<div class="value">
+						<span v-if="exported" :title="exported.path">
+							{{ exported.width }} x {{ exported.height }}, {{ range(exported) }} to {{ exported.path }}
+						</span>
+						<span v-else-if="!canExport" class="muted">{{
+							reason('export', 'Export is not available.')
+						}}</span>
+					</div>
+					<div class="action" :class="{ disabled: !canExport || busy }" @click="exportHeightmap">Export</div>
+				</div>
+				<div v-if="!preview" class="field">
+					<div class="label">Import file</div>
+					<InputPlaceholder :value="importPath" text="name.r16">
+						<input
+							class="path"
+							type="text"
+							:value="importPath"
+							@input="setImportPath($event.target.value)"
+						/>
+					</InputPlaceholder>
+					<div class="action" :class="{ disabled: !canImport || busy || !importPath }" @click="previewImport">
+						Preview
+					</div>
+				</div>
+				<div v-if="!canImport" class="hint">{{ reason('import', 'Import is not available.') }}</div>
+				<div v-else-if="!preview" class="hint">
+					Raw 16-bit .r16 files, with the .json sidecar from an export, in {{ HEIGHTMAP_FOLDER }} on the
+					server.
+				</div>
+				<div v-if="preview" class="import-preview">
+					<div>
+						{{ importPath }} - {{ preview.width }} x {{ preview.height }} samples, {{ range(preview) }}
+					</div>
+					<div v-if="preview.changedSamples !== undefined">{{ preview.changedSamples }} samples change</div>
+					<div v-if="preview.coverage === 'mismatch'" class="caution">
+						The file does not cover the terrain bounds exactly.
+					</div>
+					<div v-if="preview.outOfRange" class="caution">
+						{{ preview.outOfRange }} samples are out of the native height range.
+					</div>
+					<div v-for="(text, index) in preview.warnings || []" :key="index" class="caution">{{ text }}</div>
+					<div class="field">
+						<div class="action" :class="{ disabled: busy || !preview.source }" @click="applyImport">
+							Apply import
+						</div>
+						<div class="action" @click="preview = null">Cancel</div>
+					</div>
+				</div>
+			</template>
+			<div v-else class="hint">Needs a level with terrain.</div>
+			<div v-if="busy" class="hint">Working...</div>
+			<div v-if="requestError" class="error">{{ requestError }}</div>
+			<div v-if="imported" class="hint">{{ imported }}</div>
+		</div>
+	</div>
+</template>
+
+<script lang="ts">
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
+import { signals } from '@/script/modules/Signals';
+import { TERRAIN_LIMITS, TERRAIN_OPS, TerrainOp, terrainRequest, ITerrainReply } from '@/script/modules/TerrainBrush';
+import { TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
+import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
+import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+
+// Both sliders are logarithmic: a 3 m brush and a 150 m brush both need fine control.
+const RANGES = {
+	radius: { min: TERRAIN_LIMITS.minRadius, max: 100 },
+	strength: { min: 0.1, max: 20 }
+};
+
+type Field = 'radius' | 'strength';
+
+interface ILayer {
+	index: number;
+	name?: string;
+	scatter?: string[];
+}
+
+@Component({ components: { InputPlaceholder } })
+export default class TerrainDocument extends Vue {
+	@Prop({ default: false }) shown!: boolean;
+	/** The page and the level view are both shown, so the brush can paint. */
+	@Prop({ default: false }) visible!: boolean;
+
+	active = false;
+	op: TerrainOp = 'raise';
+	radius = 12;
+	strength = 2;
+	target: number | null = null;
+	paintLayer: number | null = null;
+	material: number | null = null;
+	painting = false;
+	strokeCount = 0;
+	clientLive: boolean | null = null;
+	serverLive: boolean | null = null;
+	clientFrozen = false;
+	serverFrozen = false;
+	levelLoads = 0;
+	serverLevelLoads = 0;
+	projectCount: number | null = null;
+	boot: { id: number; projectName: string } | null = null;
+	project: number | null = null;
+	flashing = false;
+	ops = TERRAIN_OPS;
+	HEIGHTMAP_FOLDER = 'Admin/Authoring/terrain/';
+
+	info: ITerrainReply | null = null;
+	infoError = '';
+	busy = false;
+	requestError = '';
+	exported: ITerrainReply | null = null;
+	importPath = '';
+	preview: ITerrainReply | null = null;
+	imported = '';
+
+	private sliding: Field | null = null;
+	private sliderEl: HTMLElement | null = null;
+	private flashTimer: any = null;
+	private boundMove = this.onSlideMove.bind(this);
+	private boundUp = this.onSlideUp.bind(this);
+	private boundChanged = this.onBrushChanged.bind(this);
+	private boundStrokes = (count: number) => (this.strokeCount = count);
+	private boundLevel = this.onLevelLoaded.bind(this);
+
+	mounted() {
+		this.sync();
+		signals.terrainBrushChanged.connect(this.boundChanged);
+		signals.terrainLayerChanged.connect(this.boundStrokes);
+		signals.levelLoaded.connect(this.boundLevel);
+	}
+
+	beforeDestroy() {
+		window.editor.terrainBrush.setActive(false);
+		signals.terrainBrushChanged.disconnect(this.boundChanged);
+		signals.terrainLayerChanged.disconnect(this.boundStrokes);
+		signals.levelLoaded.disconnect(this.boundLevel);
+		document.removeEventListener('mousemove', this.boundMove);
+		document.removeEventListener('mouseup', this.boundUp);
+	}
+
+	@Watch('visible', { immediate: true })
+	onVisible(visible: boolean) {
+		window.editor.terrainBrush.setActive(visible);
+	}
+
+	@Watch('shown', { immediate: true })
+	onShown(shown: boolean) {
+		if (shown && !this.info) {
+			this.readInfo();
+		}
+	}
+
+	/** Layer and material indices belong to the previous level's terrain. */
+	private onLevelLoaded() {
+		this.info = null;
+		this.exported = null;
+		this.preview = null;
+		this.imported = '';
+		this.selectLayer(null);
+		this.selectMaterial(null);
+		if (this.shown) {
+			this.readInfo();
+		}
+	}
+
+	get layers(): ILayer[] {
+		return this.info && Array.isArray(this.info.layers) ? this.info.layers : [];
+	}
+
+	get canExport(): boolean {
+		return !!this.info && !!this.info.heightmap && this.info.heightmap.export === true;
+	}
+
+	get canImport(): boolean {
+		return !!this.info && !!this.info.heightmap && this.info.heightmap.import === true;
+	}
+
+	get materials(): number[] {
+		const materials = this.info && this.info.materials;
+		return materials && Array.isArray(materials.palette) ? materials.palette : [];
+	}
+
+	get canPaintLayer(): boolean {
+		return !!this.info && this.info.paint === true && this.paintLayer !== null;
+	}
+
+	get canPaintMaterial(): boolean {
+		return !!this.info && this.info.material === true && this.material !== null;
+	}
+
+	materialName(index: number): string {
+		const names = this.info && this.info.materials && this.info.materials.names;
+		return (names && names[index]) || 'Material ' + index;
+	}
+
+	reason(key: string, fallback: string): string {
+		const reasons = this.info && this.info.reasons;
+		return (reasons && reasons[key]) || fallback;
+	}
+
+	range(reply: ITerrainReply): string {
+		return Number(reply.minHeight).toFixed(2) + ' m to ' + Number(reply.maxHeight).toFixed(2) + ' m';
+	}
+
+	async readInfo() {
+		this.infoError = '';
+		const reply = await terrainRequest('info');
+		if (reply.ok) {
+			this.info = Object.freeze(reply);
+			if (this.paintLayer !== null && !this.layers.some((layer) => layer.index === this.paintLayer)) {
+				this.selectLayer(null);
+			}
+			if (this.material !== null && !this.materials.includes(this.material)) {
+				this.selectMaterial(null);
+			}
+		} else {
+			this.info = null;
+			this.infoError = reply.message as string;
+		}
+	}
+
+	private async run(kind: string, args: Record<string, any> = {}): Promise<ITerrainReply | null> {
+		this.busy = true;
+		this.requestError = '';
+		try {
+			const reply = await terrainRequest(kind, args);
+			if (!reply.ok) {
+				this.requestError = reply.message as string;
+				return null;
+			}
+			return reply;
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	async exportHeightmap() {
+		if (!this.canExport || this.busy) return;
+		this.exported = await this.run('exportHeightmap');
+		if (this.exported && this.exported.path && !this.importPath) {
+			this.setImportPath(this.exported.path.split(/[\\/]/).pop());
+		}
+	}
+
+	setImportPath(path: string) {
+		this.importPath = path.trim();
+		this.preview = null;
+		this.imported = '';
+	}
+
+	async previewImport() {
+		if (!this.canImport || this.busy || !this.importPath) return;
+		this.imported = '';
+		this.preview = await this.run('previewHeightmap', { file: this.importPath });
+	}
+
+	/** The server answers with a heightmap stroke. It goes through history like a brush stroke. */
+	async applyImport() {
+		if (!this.preview || !this.preview.source || this.busy) return;
+		const reply = await this.run('importHeightmap', { source: this.preview.source });
+		if (!reply) return;
+		window.editor.execute(new TerrainStrokeCommand(reply.stroke));
+		this.preview = null;
+		this.imported = reply.message || 'Heightmap import added. It applies when the project is built.';
+	}
+
+	selectLayer(index: number | null) {
+		window.editor.terrainBrush.setPaintLayer(index);
+	}
+
+	selectMaterial(index: number | null) {
+		window.editor.terrainBrush.setMaterial(index);
+	}
+
+	toggleActive() {
+		window.editor.terrainBrush.toggle();
+	}
+
+	armBoot(projectId: number) {
+		window.vext.SendMessage(new RequestBootProjectMessage(projectId));
+	}
+
+	private sync() {
+		const brush = window.editor.terrainBrush;
+		this.active = brush.active;
+		this.op = brush.op;
+		this.radius = brush.radius;
+		this.strength = brush.strength;
+		this.target = brush.target;
+		this.paintLayer = brush.paintLayer;
+		this.material = brush.material;
+		this.painting = brush.isPainting;
+		this.strokeCount = brush.strokes.size;
+		const status = brush.status;
+		this.clientLive = status.clientLive;
+		this.serverLive = status.serverLive;
+		this.clientFrozen = status.clientFrozen;
+		this.serverFrozen = status.serverFrozen;
+		this.levelLoads = status.levelLoads;
+		this.serverLevelLoads = status.serverLevelLoads;
+		this.projectCount = status.projectCount;
+		this.boot = status.boot;
+		this.project = status.project;
+	}
+
+	private onBrushChanged(change?: any) {
+		this.sync();
+		if (change && change.refused) {
+			this.flashing = true;
+			clearTimeout(this.flashTimer);
+			this.flashTimer = setTimeout(() => (this.flashing = false), 600);
+		}
+	}
+
+	/** The game measures whether terrain edits take on this level for each realm. */
+	get checking(): boolean {
+		return !this.clientFrozen && !this.serverFrozen && (this.clientLive !== true || this.serverLive !== true);
+	}
+
+	/** Why painting is off: VU applies terrain edits only on the first level a game process loads. */
+	get warning(): string {
+		const pending =
+			this.projectCount !== null
+				? ' The loaded project has ' +
+				  this.projectCount +
+				  ' terrain stroke(s) that the server does not have. They stay saved with the project and apply when the server starts with it.'
+				: '';
+		if (this.serverFrozen) {
+			return (
+				'Terrain painting is off: the server can no longer change its terrain. VU applies terrain edits only on the first level a server process loads, and this one has loaded ' +
+				this.serverLevelLoads +
+				'.' +
+				pending +
+				' To edit terrain again, load the project at the next server start, restart the server and rejoin with a freshly started game.'
+			);
+		}
+		if (this.clientFrozen) {
+			return (
+				'Terrain painting is off for you: your game can no longer change or show terrain edits. It has loaded ' +
+				this.levelLoads +
+				' levels. The server and the other players are not affected. Restart your game and rejoin to edit terrain.'
+			);
+		}
+		return '';
+	}
+
+	get radiusText(): string {
+		return this.radius.toFixed(this.radius < 10 ? 1 : 0);
+	}
+
+	get strengthText(): string {
+		return this.strength.toFixed(this.strength < 1 ? 2 : 1);
+	}
+
+	get radiusPercent(): number {
+		return this.toPercent('radius', this.radius);
+	}
+
+	get strengthPercent(): number {
+		return this.toPercent('strength', this.strength);
+	}
+
+	private toPercent(field: Field, value: number): number {
+		const r = RANGES[field];
+		const t = Math.log(Math.min(r.max, Math.max(r.min, value)) / r.min) / Math.log(r.max / r.min);
+		return Math.round(t * 1000) / 10;
+	}
+
+	private fromFraction(field: Field, t: number): number {
+		const r = RANGES[field];
+		return r.min * Math.pow(r.max / r.min, Math.min(1, Math.max(0, t)));
+	}
+
+	setOp(op: TerrainOp) {
+		window.editor.terrainBrush.setOp(op);
+	}
+
+	setTarget(target: number | null) {
+		window.editor.terrainBrush.setTarget(target);
+	}
+
+	/** Starts from the terrain's middle height so the field shows a plausible value. */
+	useTargetElevation() {
+		if (this.target !== null) return;
+		const terrain = this.info && this.info.terrain;
+		const start = terrain ? (Number(terrain.minHeight) + Number(terrain.maxHeight)) / 2 : 0;
+		this.setTarget(Number.isFinite(start) ? start : 0);
+	}
+
+	commitTarget(e: Event) {
+		const input = e.target as HTMLInputElement;
+		const value = parseFloat(String(input.value).replace(',', '.'));
+		if (Number.isFinite(value)) {
+			this.setTarget(value);
+		}
+		input.value = this.target !== null ? this.target.toFixed(2) : '';
+	}
+
+	private apply(field: Field, value: number) {
+		if (field === 'radius') {
+			window.editor.terrainBrush.setRadius(value);
+		} else {
+			window.editor.terrainBrush.setStrength(value);
+		}
+	}
+
+	startSlide(field: Field, e: MouseEvent) {
+		this.sliding = field;
+		this.sliderEl = e.currentTarget as HTMLElement;
+		this.onSlideMove(e);
+		document.addEventListener('mousemove', this.boundMove);
+		document.addEventListener('mouseup', this.boundUp);
+	}
+
+	private onSlideMove(e: MouseEvent) {
+		if (this.sliding === null || this.sliderEl === null) {
+			return;
+		}
+		const rect = this.sliderEl.getBoundingClientRect();
+		const t = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0;
+		const value = this.fromFraction(this.sliding, t);
+		// Round to what the number field shows, so the two always agree.
+		const step = value < 1 ? 0.01 : value < 10 ? 0.1 : 1;
+		this.apply(this.sliding, Math.round(value / step) * step);
+	}
+
+	private onSlideUp() {
+		this.sliding = null;
+		this.sliderEl = null;
+		document.removeEventListener('mousemove', this.boundMove);
+		document.removeEventListener('mouseup', this.boundUp);
+		this.refocus();
+	}
+
+	commitNumber(field: Field, e: Event) {
+		const input = e.target as HTMLInputElement;
+		const value = parseFloat(String(input.value).replace(',', '.'));
+		if (Number.isFinite(value)) {
+			this.apply(field, value);
+		}
+		// Show the clamped value even when it did not change (a typed 0 comes back as the minimum).
+		input.value = field === 'radius' ? this.radiusText : this.strengthText;
+	}
+
+	/** Hands the keyboard back to the viewport so [ ] and 1-4 work right after using the panel. */
+	refocus(e?: MouseEvent) {
+		const target = e && (e.target as HTMLElement);
+		if (target && target.tagName && target.tagName.toUpperCase() === 'INPUT') {
+			return;
+		}
+		const viewport = document.getElementById('viewport');
+		if (viewport) {
+			viewport.focus();
+		}
+	}
+}
+</script>
+
+<style lang="scss" scoped>
+.terrain-document {
+	flex: 1;
+	min-height: 0;
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	user-select: none;
+}
+.terrain-head {
+	flex: 0 0 auto;
+	padding: 6px 10px;
+	border-bottom: 1px solid #15181b;
+}
+.terrain-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 2px 10px 8px;
+}
+.section-title {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin: 10px 0 4px;
+	color: #abb3bd;
+	text-transform: uppercase;
+	font-size: 11px;
+	font-weight: 700;
+}
+.field {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	min-height: 25px;
+	min-width: 0;
+	margin: 2px 0;
+}
+.label {
+	flex: 0 0 90px;
+	color: #abb3bd;
+}
+.value {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.action {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	height: 24px;
+	margin-left: 6px;
+	padding: 0 10px;
+	background-color: #1e2125;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.field > .action:first-child {
+	margin-left: 0;
+}
+.action:hover {
+	border-color: #65b5ed;
+}
+.action.on {
+	border-color: #65b5ed;
+	color: #fff;
+	font-weight: 700;
+}
+.action.small {
+	height: 18px;
+	padding: 0 6px;
+	text-transform: none;
+	font-weight: 400;
+}
+.action.disabled {
+	opacity: 0.45;
+	pointer-events: none;
+}
+.ops {
+	display: flex;
+	margin: 2px 0 6px;
+	background-color: #1e2125;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	overflow: hidden;
+}
+.op {
+	flex: 1 1 0;
+	height: 26px;
+	line-height: 26px;
+	text-align: center;
+	cursor: pointer;
+	border-right: 1px solid #15181b;
+}
+.op:last-child {
+	border-right: none;
+}
+.op:hover {
+	background-color: #33383f;
+}
+.op.active {
+	color: #0b0e14;
+	font-weight: 700;
+}
+.op-raise.active {
+	background-color: #59ff73;
+}
+.op-lower.active {
+	background-color: #ff8033;
+}
+.op-flatten.active {
+	background-color: #59bfff;
+}
+.op-smooth.active {
+	background-color: #ffe04d;
+}
+.choice {
+	margin-right: 6px;
+	padding: 0 8px;
+	height: 22px;
+	line-height: 22px;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	background-color: #1e2125;
+	cursor: pointer;
+}
+.choice.active {
+	border-color: #65b5ed;
+	color: #fff;
+}
+.slider {
+	position: relative;
+	flex: 1 1 auto;
+	min-width: 60px;
+	height: 6px;
+	border-radius: 3px;
+	background-color: #1b1e22;
+	cursor: pointer;
+	/* a taller hit area than the visible track */
+	border-top: 10px solid transparent;
+	border-bottom: 10px solid transparent;
+	background-clip: padding-box;
+}
+.fill {
+	position: absolute;
+	left: 0;
+	top: 0;
+	height: 6px;
+	border-radius: 3px;
+	background-color: #65b5ed;
+}
+.thumb {
+	position: absolute;
+	top: -4px;
+	width: 14px;
+	height: 14px;
+	margin-left: -7px;
+	border-radius: 7px;
+	background-color: #fff;
+	box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
+}
+.number,
+.path {
+	height: 22px;
+	padding: 0 6px;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	background-color: #1e2125;
+	color: #fff;
+	font-size: 12px;
+}
+.number {
+	flex: 0 0 52px;
+	width: 52px;
+	margin-left: 8px;
+	text-align: right;
+}
+.path {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.unit {
+	flex: 0 0 26px;
+	margin-left: 4px;
+	color: #abb3bd;
+}
+.row {
+	display: flex;
+	align-items: center;
+	height: 24px;
+	padding: 0 6px;
+	border: 1px solid transparent;
+	border-radius: 3px;
+	cursor: pointer;
+}
+.row:hover {
+	background-color: #33383f;
+}
+.row.active {
+	border-color: #65b5ed;
+	background-color: #1e2125;
+}
+.row-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.row-detail {
+	flex: 0 0 auto;
+	margin-left: 6px;
+	color: #abb3bd;
+	font-size: 11px;
+}
+.import-preview {
+	margin: 4px 0;
+	padding: 6px 8px;
+	border: 1px solid #15181b;
+	border-radius: 3px;
+	background-color: #1e2125;
+}
+.painting {
+	color: #fff;
+	font-weight: 700;
+}
+.muted {
+	color: #abb3bd;
+}
+.caution {
+	color: #ffd27a;
+}
+.warning {
+	margin-top: 4px;
+	padding: 4px 8px;
+	border-radius: 4px;
+	background-color: rgba(180, 110, 20, 0.35);
+	border: 1px solid rgba(255, 170, 60, 0.6);
+	color: #ffd9a0;
+	font-size: 11px;
+	line-height: 1.35;
+}
+.warning.flash {
+	background-color: rgba(220, 120, 20, 0.75);
+}
+.warning-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	margin-top: 4px;
+}
+.hint {
+	padding: 4px 0;
+	font-size: 12px;
+	color: #abb3bd;
+}
+.error {
+	padding: 4px 0;
+	font-size: 12px;
+	color: #ffb3b3;
+}
+</style>

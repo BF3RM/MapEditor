@@ -7,13 +7,22 @@ export interface ITerrainStroke {
 	op: string;
 	/** "x,z,radius,delta;..." exactly as every realm applies it. */
 	dabs: string;
+	/** Native visual layer index, op 'paint' only. */
+	layer?: number;
+	/** Material grid index, op 'material' only. */
+	material?: number;
+	/** Heightmap file name in the server's terrain folder, op 'heightmap' only. */
+	source?: string;
 }
 
 const OP_NAMES: { [op: string]: string } = {
 	raise: 'Raise',
 	lower: 'Lower',
 	flatten: 'Flatten',
-	smooth: 'Smooth'
+	smooth: 'Smooth',
+	paint: 'Layer Paint',
+	material: 'Physical Material',
+	heightmap: 'Heightmap Import'
 };
 
 /**
@@ -25,13 +34,22 @@ export class TerrainStrokeCommand extends Command {
 	constructor(public stroke: ITerrainStroke) {
 		super('TerrainStrokeCommand');
 		const dabs = stroke.dabs ? stroke.dabs.split(';').length : 0;
-		this.name = 'Terrain ' + (OP_NAMES[stroke.op] || stroke.op) + ' (' + dabs + (dabs === 1 ? ' dab)' : ' dabs)');
+		this.name = 'Terrain ' + (OP_NAMES[stroke.op] || stroke.op);
+		if (dabs > 0) {
+			this.name += ' (' + dabs + (dabs === 1 ? ' dab)' : ' dabs)');
+		}
 	}
 
 	private send(type: string) {
 		const data: any = {
 			guid: this.stroke.id,
-			terrainStroke: { op: this.stroke.op, dabs: this.stroke.dabs }
+			terrainStroke: {
+				op: this.stroke.op,
+				dabs: this.stroke.dabs,
+				layer: this.stroke.layer,
+				material: this.stroke.material,
+				source: this.stroke.source
+			}
 		};
 		window.vext.SendCommand(new VextCommand(type, data));
 	}

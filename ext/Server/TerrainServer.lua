@@ -1,0 +1,217 @@
+-- Terrain requests that need Rime: the native layers for the info reply, heightmap export, preview and import.
+-- Each one is a Rime inspection through AssetServer. Heightmaps are files in Admin/Authoring/terrain/ on the server. The
+-- editor names a file there and never gives a path.
+local AssetServer = require "AssetServer"
+local TerrainBuild = require "TerrainBuild"
+
+local m_Logger = Logger("TerrainServer", true)
+
+local TERRAIN_FOLDER = 'Admin/Authoring/terrain/'
+
+-- The layers report of the loaded level. Native layers do not change while it stays loaded.
+local m_Layers = nil
+local m_LayersWaiting = nil
+
+-- Imported heightmaps previewed on this server, by source name. Import accepts only these.
+local m_Previewed = {}
+
+-- Runs a Rime inspection. p_Callback(report) gets the decoded report, or nil and the message for the editor.
+local function Inspect(p_Request, p_Callback)
+	-- An empty Lua table encodes as an object. Rime accepts an omitted edit list for the original terrain.
+	if p_Request.edits and #p_Request.edits.strokes == 0 then
+		p_Request.edits = nil
+	end
+
+	local function s_Done(p_Status, p_Report)
+		local s_Ok, s_Report = pcall(json.decode, p_Report)
+
+		if not s_Ok or type(s_Report) ~= 'table' then
+			s_Report = {}
+		end
+
+		if p_Status >= 200 and p_Status < 300 then
+			p_Callback(s_Report)
+		else
+			p_Callback(nil, tostring(s_Report.message or ('Rime answered ' .. tostring(p_Status) .. '.')))
+		end
+	end
+
+	local s_Started, s_Reason = AssetServer.Inspect(json.encode(p_Request), s_Done)
+
+	if not s_Started then
+		p_Callback(nil, s_Reason)
+	end
+end
+
+-- The working terrain's strokes in Rime's form, or nil and why they cannot be read.
+local function WorkingStrokes()
+	local s_Problems = {}
+	local s_Strokes = TerrainBuild.Strokes(TerrainEditManager:ProjectStrokes(), s_Problems)
+
+	if #s_Problems > 0 then
+		return nil, table.concat(s_Problems, '\n')
+	end
+
+	return s_Strokes
+end
+
+local function Failed(p_Reply, p_Message)
+	p_Reply({ ok = false, message = p_Message })
+end
+
+-- A reply table from a report: ok plus every field Rime wrote.
+local function Answer(p_Report)
+	local s_Reply = { ok = true }
+
+	for l_Key, l_Value in pairs(p_Report) do
+		s_Reply[l_Key] = l_Value
+	end
+
+	return s_Reply
+end
+
+local function InfoFromLayers(p_Report)
+	local s_Info = {
+		layers = p_Report.layers or {},
+		materials = p_Report.materials or json.null,
+		paint = p_Report.paint == true,
+		material = p_Report.material == true,
+		heightmap = { export = true, import = p_Report.writable == true },
+		reasons = {}
+	}
+
+	for _, l_Name in ipairs({ 'paint', 'material' }) do
+		if not s_Info[l_Name] then
+			s_Info.reasons[l_Name] = type(p_Report.reasons) == 'table' and p_Report.reasons[l_Name] or
+				'The native writer does not support this on the loaded terrain.'
+		end
+	end
+
+	if not s_Info.heightmap.import then
+		s_Info.reasons.import = type(p_Report.reasons) == 'table' and p_Report.reasons.import or
+			'The native writer does not support this on the loaded terrain.'
+	end
+
+	if type(p_Report.streamingTree) == 'string' then
+		s_Info.terrain = { asset = p_Report.streamingTree }
+	end
+
+	return s_Info
+end
+
+local function UnavailableInfo(p_Message)
+	return {
+		heightmap = { export = false, import = false },
+		paint = false,
+		material = false,
+		reasons = { export = p_Message, import = p_Message, paint = p_Message, material = p_Message }
+	}
+end
+
+TerrainEditManager:RegisterRequest('info', function(p_Player, p_Args, p_Reply)
+	if m_Layers ~= nil then
+		p_Reply(m_Layers)
+		return
+	end
+
+	if m_LayersWaiting ~= nil then
+		table.insert(m_LayersWaiting, p_Reply)
+		return
+	end
+
+	m_LayersWaiting = { p_Reply }
+
+	Inspect({ kind = 'terrain-layers' }, function(p_Report, p_Message)
+		local s_Info
+
+		if p_Report ~= nil then
+			s_Info = InfoFromLayers(p_Report)
+			m_Layers = s_Info
+		else
+			s_Info = UnavailableInfo(p_Message)
+		end
+
+		local s_Waiting = m_LayersWaiting or {}
+		m_LayersWaiting = nil
+
+		for _, l_Reply in ipairs(s_Waiting) do
+			l_Reply(s_Info)
+		end
+	end)
+end)
+
+TerrainEditManager:RegisterRequest('exportHeightmap', function(p_Player, p_Args, p_Reply)
+	local s_Name = type(p_Args.name) == 'string' and p_Args.name ~= '' and p_Args.name or
+		(tostring(ProjectManager.m_MapName or 'terrain'):lower() .. '_heightmap')
+
+	if not s_Name:lower():match('%.r16$') then
+		s_Name = s_Name .. '.r16'
+	end
+
+	if not s_Name:match('^[%w_%-][%w_%-%.]*$') then
+		Failed(p_Reply, 'Use only letters, digits, "_", "-" and "." in the file name.')
+		return
+	end
+
+	local s_Strokes, s_Err = WorkingStrokes()
+
+	if s_Strokes == nil then
+		Failed(p_Reply, s_Err)
+		return
+	end
+
+	Inspect({ kind = 'terrain-export', file = s_Name, edits = { strokes = s_Strokes } }, function(p_Report, p_Message)
+		if p_Report == nil then
+			Failed(p_Reply, p_Message)
+			return
+		end
+
+		local s_Reply = Answer(p_Report)
+		s_Reply.path = TERRAIN_FOLDER .. s_Name
+		p_Reply(s_Reply)
+	end)
+end)
+
+TerrainEditManager:RegisterRequest('previewHeightmap', function(p_Player, p_Args, p_Reply)
+	if type(p_Args.file) ~= 'string' or p_Args.file == '' then
+		Failed(p_Reply, 'Name a heightmap file in ' .. TERRAIN_FOLDER .. ' on the server.')
+		return
+	end
+
+	local s_Strokes, s_Err = WorkingStrokes()
+
+	if s_Strokes == nil then
+		Failed(p_Reply, s_Err)
+		return
+	end
+
+	Inspect({ kind = 'terrain-preview', file = p_Args.file, edits = { strokes = s_Strokes } }, function(p_Report, p_Message)
+		if p_Report == nil then
+			Failed(p_Reply, p_Message)
+			return
+		end
+
+		if not TerrainBuild.IsHeightmapSource(p_Report.source) then
+			Failed(p_Reply, 'Rime previewed the heightmap but did not store it for import.')
+			return
+		end
+
+		m_Previewed[p_Report.source] = true
+		p_Reply(Answer(p_Report))
+	end)
+end)
+
+TerrainEditManager:RegisterRequest('importHeightmap', function(p_Player, p_Args, p_Reply)
+	if not m_Previewed[p_Args.source] then
+		Failed(p_Reply, 'Preview the heightmap before importing it.')
+		return
+	end
+
+	local s_Id = tostring(GenerateGuid()):upper()
+	m_Logger:Write(tostring(p_Player.name) .. ' imports heightmap ' .. p_Args.source .. ' as stroke ' .. s_Id)
+	p_Reply({ ok = true, stroke = { id = s_Id, op = 'heightmap', source = p_Args.source } })
+end)
+
+Events:Subscribe('Level:Destroy', function()
+	m_Layers = nil
+end)

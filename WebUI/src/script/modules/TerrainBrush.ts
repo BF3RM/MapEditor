@@ -23,8 +23,9 @@ import { Terrain } from '@/script/modules/Terrain';
 import { TerrainStrokeCommand, ITerrainStroke } from '@/script/commands/TerrainStrokeCommand';
 import { GIZMO_MODE } from '@/script/types/Enums';
 import { Guid } from '@/script/types/Guid';
+import { desktopWindows } from '@/script/modules/DesktopWindows';
 
-export type TerrainOp = 'raise' | 'lower' | 'flatten' | 'smooth';
+export type TerrainOp = 'raise' | 'lower' | 'flatten' | 'smooth' | 'paint' | 'material';
 
 export const TERRAIN_OPS: { op: TerrainOp; label: string; hint: string }[] = [
 	{ op: 'raise', label: 'Raise', hint: 'Raise the ground (Shift: lower)' },
@@ -32,6 +33,17 @@ export const TERRAIN_OPS: { op: TerrainOp; label: string; hint: string }[] = [
 	{ op: 'flatten', label: 'Flatten', hint: 'Pull the ground to the height where the stroke started' },
 	{ op: 'smooth', label: 'Smooth', hint: 'Pull the ground toward the average around it' }
 ];
+
+/** Recorded for the native build only: the game shows no live preview of these. */
+const PAINT_OPS: TerrainOp[] = ['paint', 'material'];
+
+function isHeightOp(op: any): boolean {
+	return TERRAIN_OPS.some((o) => o.op === op);
+}
+
+function isTerrainOp(op: any): boolean {
+	return isHeightOp(op) || PAINT_OPS.includes(op);
+}
 
 /** Same limits and rules as ext/Shared/Modules/TerrainEdits.lua and ext/Client/TerrainBrush.lua. */
 export const TERRAIN_LIMITS = {
@@ -105,6 +117,12 @@ export class TerrainBrush {
 	public op: TerrainOp = 'raise';
 	public radius = 12;
 	public strength = 2;
+	/** Flatten target elevation in metres. null: the height under the first press. */
+	public target: number | null = null;
+	/** Native visual layer index for op 'paint'. */
+	public paintLayer: number | null = null;
+	/** Material grid index for op 'material'. */
+	public material: number | null = null;
 	/** Strokes applied in this session as the WebUI knows them (command echoes and layer syncs). */
 	public strokes = new Map<string, ITerrainStroke>();
 	/** Last report from the client Lua (tests / support): window.__terrainReport too. */
@@ -125,7 +143,7 @@ export class TerrainBrush {
 		boot: null,
 		project: null
 	};
-	/** performance.now() of the last click the client refused to paint (a frozen realm): the toolbar flashes. */
+	/** performance.now() of the last click the client refused to paint (a frozen realm): the Terrain panel flashes. */
 	public refusedAt = 0;
 
 	private painting = false;
@@ -176,7 +194,7 @@ export class TerrainBrush {
 	}
 
 	public setOp(op: TerrainOp) {
-		if (TERRAIN_OPS.some((o) => o.op === op)) {
+		if (isTerrainOp(op)) {
 			this.op = op;
 			this.pushSettings();
 		}
@@ -188,6 +206,21 @@ export class TerrainBrush {
 		}
 		this.radius =
 			Math.round(Math.min(TERRAIN_LIMITS.maxRadius, Math.max(TERRAIN_LIMITS.minRadius, radius)) * 100) / 100;
+		this.pushSettings();
+	}
+
+	public setTarget(target: number | null) {
+		this.target = target !== null && Number.isFinite(target) ? Math.round(target * 100) / 100 : null;
+		this.pushSettings();
+	}
+
+	public setPaintLayer(layer: number | null) {
+		this.paintLayer = layer;
+		this.pushSettings();
+	}
+
+	public setMaterial(material: number | null) {
+		this.material = material;
 		this.pushSettings();
 	}
 
@@ -211,7 +244,15 @@ export class TerrainBrush {
 	}
 
 	private pushSettings() {
-		const settings = { active: this.active, op: this.op, radius: this.radius, strength: this.strength };
+		const settings = {
+			active: this.active,
+			op: this.op,
+			radius: this.radius,
+			strength: this.strength,
+			target: this.target,
+			layer: this.paintLayer,
+			material: this.material
+		};
 		try {
 			window.localStorage.setItem(
 				STORAGE_KEY,
@@ -260,7 +301,7 @@ export class TerrainBrush {
 		}
 		if (this.standalone) {
 			this.mouseInWorld = !overUi || this.painting;
-			this.mouse.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+			this.mouse.set((e.clientX / desktopWindows.width) * 2 - 1, -(e.clientY / desktopWindows.height) * 2 + 1);
 			this.updateHitStandalone();
 			return;
 		}
@@ -287,8 +328,12 @@ export class TerrainBrush {
 		if (!this.active || e.button !== 0 || e.altKey || e.ctrlKey) {
 			return false;
 		}
+		if (this.standalone && PAINT_OPS.includes(this.op)) {
+			// The browser preview has no layer masks or material grid to paint.
+			return false;
+		}
 		if (!this.standalone && !this.canPaint) {
-			// A stroke would change nothing here or on the server (VU: first level only): the toolbar says why.
+			// A stroke would change nothing here or on the server (VU: first level only): the Terrain panel says why.
 			this.onPaintRefused();
 			return true;
 		}
@@ -348,13 +393,17 @@ export class TerrainBrush {
 			return;
 		}
 		const id = String(data.guid).toUpperCase();
+		const source = data.terrainStroke || {};
 		const stroke: ITerrainStroke = {
 			id,
-			op: (data.terrainStroke && data.terrainStroke.op) || 'raise',
-			dabs: (data.terrainStroke && data.terrainStroke.dabs) || ''
+			op: source.op || 'raise',
+			dabs: source.dabs || '',
+			layer: source.layer,
+			material: source.material,
+			source: source.source
 		};
 		this.strokes.set(id, stroke);
-		if (this.standalone && Terrain.current) {
+		if (this.standalone && Terrain.current && isHeightOp(stroke.op)) {
 			Terrain.current.removeEdit('preview:' + id);
 			Terrain.current.setEdit(id, decodeDabs(stroke.dabs));
 			editor.threeManager.setPendingRender();
@@ -386,7 +435,10 @@ export class TerrainBrush {
 				this.strokes.set(String(s.id).toUpperCase(), {
 					id: String(s.id).toUpperCase(),
 					op: s.op,
-					dabs: s.dabs
+					dabs: s.dabs,
+					layer: s.layer,
+					material: s.material,
+					source: s.source
 				});
 			}
 		}
@@ -512,7 +564,7 @@ export class TerrainBrush {
 			op: this.effectiveOp(),
 			radius: round(this.radius, 0.01),
 			dabs: [],
-			target: ground === null ? hit.y : ground
+			target: this.target !== null ? this.target : ground === null ? hit.y : ground
 		};
 	}
 
@@ -677,4 +729,22 @@ export class TerrainBrush {
 			strokes: Array.from(this.strokes.keys())
 		};
 	}
+}
+
+/** A reply to MapEditor:TerrainRequest. ok false always carries a message. */
+export interface ITerrainReply {
+	ok: boolean;
+	message?: string;
+	[key: string]: any;
+}
+
+/** Asks the game about or changes the level terrain (ext/Client terrain request handler). */
+export function terrainRequest(kind: string, args: Record<string, any> = {}): Promise<ITerrainReply> {
+	if (editor.debug) {
+		return Promise.resolve({ ok: false, message: 'Terrain requests need the game.' });
+	}
+	return window.vext.request<ITerrainReply>('TerrainRequest', { ...args, kind }, 0).then((reply) => {
+		if (!reply.ok && !reply.message) reply.message = 'The terrain request failed.';
+		return reply;
+	});
 }

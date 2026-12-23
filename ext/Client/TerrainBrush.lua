@@ -17,6 +17,10 @@
 ---    at once. On release the stroke goes to the WebUI (TerrainStrokeFinished), which turns it into
 ---    one undoable ApplyTerrainStrokeCommand. When that command comes back from the server the
 ---    preview is swapped for the real stroke (TerrainEdits:ApplyStroke), in the same frame.
+---    Paint and material strokes are painted the same way but have no live preview: only the native
+---    terrain build applies them;
+---  * MapEditor:TerrainRequest from the WebUI goes to the server (TerrainEditManager:OnRequest) and its
+---    answer comes back to the WebUI's vext.request.
 TerrainBrush = class 'TerrainBrush'
 
 local m_Logger = Logger("TerrainBrush", true)
@@ -34,6 +38,8 @@ local m_Colors = {
 	lower = Vec4(1.0, 0.5, 0.2, 1.0),
 	flatten = Vec4(0.35, 0.75, 1.0, 1.0),
 	smooth = Vec4(1.0, 0.88, 0.3, 1.0),
+	paint = Vec4(0.85, 0.45, 1.0, 1.0),
+	material = Vec4(0.9, 0.9, 0.9, 1.0),
 }
 local m_White = Vec4(1, 1, 1, 0.9)
 
@@ -47,6 +53,9 @@ function TerrainBrush:__init()
 	self.m_Server = {}
 	-- this realm's per-level probe finished (TerrainEdits:ProbeLive): tell the toolbar
 	TerrainEdits.OnLiveChanged = function() self:SendStatus() end
+
+	Events:Subscribe('MapEditor:TerrainRequest', self, self.OnRequest)
+	NetEvents:Subscribe('MapEditor:TerrainReply', self, self.OnReply)
 end
 
 ---MapEditor:TerrainServerStatus: the server's own terrain state (its probe of the level it is on, and
@@ -60,10 +69,18 @@ function TerrainBrush:OnServerStatus(p_Json)
 	end
 end
 
----Whether a stroke painted now would change the terrain everywhere: false + why when this game or the
----server can no longer change its terrain (VU: first level of a process only).
----@return boolean, string|nil
+---Whether a stroke painted now would reach the terrain everywhere: false + why otherwise. Height strokes
+---need both this game and the server measured live on this level (TerrainEdits:ProbeLive).
+---@return boolean, string|nil 'server' | 'client' (frozen), 'pending' (not measured yet), 'layer' | 'material'
 function TerrainBrush:CanPaint()
+	local s_Op = self:Op()
+
+	if s_Op == 'paint' then
+		return self.m_Settings.layer ~= nil, 'layer'
+	elseif s_Op == 'material' then
+		return self.m_Settings.material ~= nil, 'material'
+	end
+
 	if self.m_Server.frozen == true then
 		return false, 'server'
 	end
@@ -72,12 +89,16 @@ function TerrainBrush:CanPaint()
 		return false, 'client'
 	end
 
+	if self.m_Server.live ~= true or TerrainEdits:IsLive() ~= true then
+		return false, 'pending'
+	end
+
 	return true
 end
 
 function TerrainBrush:ResetVars()
 	self.m_Active = false
-	self.m_Settings = { op = 'raise', radius = 12, strength = 2 }
+	self.m_Settings = { op = 'raise', radius = 12, strength = 2, target = nil, layer = nil, material = nil }
 	self.m_RayLocal = nil -- direction in the camera frame { left, up, forward }
 	self.m_Hit = nil
 	self.m_HitKind = 'none'
@@ -89,7 +110,6 @@ function TerrainBrush:ResetVars()
 	self.m_PlumbCenter = nil
 	self.m_DrawnFrames = 0
 	self.m_StrokesSent = 0
-	self.m_LayerParts = nil
 end
 
 function TerrainBrush:OnLevelDestroy()
@@ -101,7 +121,15 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- WebUI events
 
----MapEditor:TerrainBrush { active, op, radius, strength }
+-- json.decode gives whole numbers as floats; native indices are integers >= 0.
+local function ReadIndex(p_Value)
+	local s_Index = type(p_Value) == 'number' and math.tointeger(p_Value) or nil
+	return s_Index ~= nil and s_Index >= 0 and s_Index or nil
+end
+
+---MapEditor:TerrainBrush { active, op, radius, strength, target, layer, material } -- target: flatten
+---elevation in metres or null (the ground under the first press); layer / material: native indices for
+---the paint / material ops.
 function TerrainBrush:OnSettings(p_Json)
 	local s_Ok, s_Settings = pcall(function() return json.decode(p_Json) end)
 
@@ -127,6 +155,10 @@ function TerrainBrush:OnSettings(p_Json)
 	if s_Strength ~= nil then
 		self.m_Settings.strength = math.max(0.01, math.min(100, s_Strength))
 	end
+
+	self.m_Settings.target = type(s_Settings.target) == 'number' and s_Settings.target or nil
+	self.m_Settings.layer = ReadIndex(s_Settings.layer)
+	self.m_Settings.material = ReadIndex(s_Settings.material)
 
 	if s_WasActive and not self.m_Active then
 		self:EndStroke()
@@ -259,6 +291,17 @@ function TerrainBrush:Op()
 	return s_Op
 end
 
+---The stroke's per-dab change this frame for the recorded ops: paint coverage (strength per second,
+---inverted erases, a dab stays within -1..1) and material (every dab sets the material, d = 1).
+function TerrainBrush:RecordedDelta(p_Dab, p_Delta)
+	if self:Op() == 'material' then
+		return p_Dab[4] == 0 and 1 or 0
+	end
+
+	local s_Step = self.m_Settings.strength * p_Delta * (self.m_Invert and -1 or 1)
+	return math.max(-1, math.min(1, p_Dab[4] + s_Step)) - p_Dab[4]
+end
+
 ---Height the flatten/smooth brushes work from: the terrain under the point, or the cursor's own hit
 ---height when an object covers the ground there.
 function TerrainBrush:GroundAt(p_X, p_Z, p_Hint)
@@ -307,13 +350,16 @@ end
 
 function TerrainBrush:BeginStroke()
 	local s_Hit = self.m_Hit
+	local s_Op = self:Op()
 
 	self.m_Stroke = {
 		id = tostring(GenerateGuid()):upper(),
-		op = self:Op(),
+		op = s_Op,
 		radius = TerrainEdits.QuantiseDab(0, 0, self.m_Settings.radius, 0)[3],
 		dabs = {},
-		target = self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y,
+		target = self.m_Settings.target or self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y,
+		layer = s_Op == 'paint' and self.m_Settings.layer or nil,
+		material = s_Op == 'material' and self.m_Settings.material or nil,
 	}
 end
 
@@ -323,9 +369,10 @@ function TerrainBrush:PaintStep(p_Delta)
 	end
 
 	local s_Stroke = self.m_Stroke
-	local s_Delta = self:FrameDelta(p_Delta)
+	local s_Height = TerrainEdits.IsHeightOp(s_Stroke.op)
+	local s_Delta = s_Height and self:FrameDelta(p_Delta) or nil
 
-	if math.abs(s_Delta) < 0.00001 then
+	if s_Height and math.abs(s_Delta) < 0.00001 then
 		return
 	end
 
@@ -354,7 +401,9 @@ function TerrainBrush:PaintStep(p_Delta)
 		table.insert(s_Stroke.dabs, s_Dab)
 	end
 
-	if TerrainEdits:PreviewDab(s_Stroke.id, s_Dab[1], s_Dab[2], s_Dab[3], s_Delta) then
+	if not s_Height then
+		s_Dab[4] = s_Dab[4] + self:RecordedDelta(s_Dab, p_Delta)
+	elseif TerrainEdits:PreviewDab(s_Stroke.id, s_Dab[1], s_Dab[2], s_Dab[3], s_Delta) then
 		s_Dab[4] = s_Dab[4] + s_Delta
 	end
 end
@@ -390,6 +439,8 @@ function TerrainBrush:EndStroke()
 		op = s_Stroke.op,
 		dabs = TerrainEdits.EncodeDabs(s_Dabs),
 		dabCount = #s_Dabs,
+		layer = s_Stroke.layer,
+		material = s_Stroke.material,
 	})
 end
 
@@ -515,7 +566,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Layer from the server (join, project load)
 
----MapEditor:TerrainLayer { seq, part, parts, strokes } -- a replace-the-layer message, maybe in parts.
+---MapEditor:TerrainLayer { strokes, carry } -- a replace-the-layer message.
 function TerrainBrush:OnLayer(p_Json)
 	local s_Ok, s_Msg = pcall(function() return json.decode(p_Json) end)
 
@@ -524,42 +575,25 @@ function TerrainBrush:OnLayer(p_Json)
 		return
 	end
 
-	if self.m_LayerParts == nil or self.m_LayerParts.seq ~= s_Msg.seq then
-		self.m_LayerParts = { seq = s_Msg.seq, got = 0, strokes = {} }
-	end
-
-	local s_Parts = self.m_LayerParts
-
-	for _, l_Stroke in ipairs(s_Msg.strokes or {}) do
-		table.insert(s_Parts.strokes, l_Stroke)
-	end
-
-	s_Parts.got = s_Parts.got + 1
-
-	if s_Parts.got < (tonumber(s_Msg.parts) or 1) then
-		return
-	end
-
-	self.m_LayerParts = nil
-
+	local s_Strokes = s_Msg.strokes or {}
 	local s_Applied, s_Reverted, s_Failed
 
 	if s_Msg.carry == true then
 		-- a project load: the layer rides the coming level reload (TerrainEdits:CarryIntoNextLevel)
-		s_Applied, s_Reverted, s_Failed = TerrainEdits:CarryIntoNextLevel(s_Parts.strokes)
+		s_Applied, s_Reverted, s_Failed = TerrainEdits:CarryIntoNextLevel(s_Strokes)
 	else
-		s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(s_Parts.strokes)
+		s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(s_Strokes)
 	end
 
 	m_Logger:Write("Terrain layer from the server" .. (s_Msg.carry == true and " (carried into the reload)" or "") .. ": " ..
-		#s_Parts.strokes .. " stroke(s), " .. s_Applied .. " applied, " .. s_Reverted .. " reverted, " .. s_Failed .. " failed")
+		#s_Strokes .. " stroke(s), " .. s_Applied .. " applied, " .. s_Reverted .. " reverted, " .. s_Failed .. " failed")
 
 	WebUpdater:AddUpdate('SetTerrainLayer', TerrainEdits:Strokes(), true)
 	self:SendStatus()
 end
 
----Whether edits take on this level, here and on the server (VU applies them on a process's first
----level only, TerrainEdits.lua): the toolbar says so instead of letting strokes vanish silently.
+---Whether edits take on this level, here and on the server (the per-level probe, TerrainEdits.lua):
+---the toolbar says so instead of letting strokes vanish silently.
 function TerrainBrush:SendStatus()
 	local s_Server = self.m_Server or {}
 
@@ -567,10 +601,12 @@ function TerrainBrush:SendStatus()
 		clientLive = TerrainEdits:IsLive(),
 		clientFrozen = TerrainEdits:IsFrozen(),
 		levelLoads = TerrainEdits.m_LevelLoads,
+		terrain = TerrainEdits.m_HasTerrain,
 		serverLive = s_Server.live,
 		serverFrozen = s_Server.frozen,
 		serverLevelLoads = s_Server.levelLoads,
 		serverCount = s_Server.count,
+		buildOnly = s_Server.buildOnly,
 		projectCount = s_Server.projectCount,
 		boot = s_Server.boot,
 		project = s_Server.project,
@@ -581,6 +617,33 @@ end
 function TerrainBrush:OnUIReady()
 	WebUpdater:AddUpdate('SetTerrainLayer', TerrainEdits:Strokes(), true)
 	self:SendStatus()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- WebUI requests (answered by the server, TerrainEditManager:OnRequest)
+
+---MapEditor:TerrainRequest { id, kind, ... }
+function TerrainBrush:OnRequest(p_Json)
+	local s_Ok, s_Request = pcall(function() return json.decode(p_Json) end)
+
+	if not s_Ok or type(s_Request) ~= 'table' or s_Request.id == nil then
+		m_Logger:Error("TerrainRequest: undecodable request")
+		return
+	end
+
+	NetEvents:SendLocal('MapEditor:TerrainRequest', p_Json)
+end
+
+---MapEditor:TerrainReply { id, reply } from the server answers the WebUI's request
+function TerrainBrush:OnReply(p_Json)
+	local s_Ok, s_Msg = pcall(function() return json.decode(p_Json) end)
+
+	if not s_Ok or type(s_Msg) ~= 'table' or s_Msg.id == nil then
+		m_Logger:Error("TerrainReply: undecodable reply")
+		return
+	end
+
+	WebUpdater:Reply(s_Msg.id, s_Msg.reply)
 end
 
 -- ---------------------------------------------------------------------------------------------
