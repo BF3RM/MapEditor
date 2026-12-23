@@ -46,8 +46,11 @@ export interface GraphNode {
 	subtitle?: string;
 	// Lines in the head under the title, such as a few effective field values.
 	values?: string[];
+	// What each value does, shown on hover over its line instead of the node's hover text. Empty where a value has none.
+	valueHelp?: string[];
 	// Shown in the head as the letters C and S.
 	realm?: 'Client' | 'Server' | 'Both';
+	realmHelp?: string;
 	// Input pin on the head, for wires that end at the object itself.
 	headPin?: GraphPin;
 	// Hover text on the node, one line per '\n', after the title, realm and values.

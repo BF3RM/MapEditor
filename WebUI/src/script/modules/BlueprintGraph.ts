@@ -1,5 +1,6 @@
 import type { BlueprintMember } from '@/script/modules/BlueprintMembers';
 import type { GraphEdge, GraphNode, GraphPin, PinRef } from '@/script/modules/Graph';
+import { propertyHelp } from '@/script/modules/PropertyHelp';
 import type Instance from '@/script/types/ebx/Instance';
 import Field from '@/script/types/ebx/Field';
 import Reference from '@/script/types/ebx/Reference';
@@ -430,12 +431,16 @@ function valueText(field: Field<any>, value: any, partitionGuid: string): string
 
 // The first few scalar fields the component's own type declares, with the effective values.
 // `full` holds the values that a line shortens, for the node hint.
-function nodeValues(component: BlueprintComponent, overrides: any): { values: string[]; full: string[] } {
+function nodeValues(
+	component: BlueprintComponent,
+	overrides: any
+): { values: string[]; help: string[]; full: string[] } {
 	const instance = component.instance;
 	const values: string[] = [];
+	const help: string[] = [];
 	const full: string[] = [];
 	if (!instance || component.nested || component.isInterface) {
-		return { values, full };
+		return { values, help, full };
 	}
 
 	const own = instance.groups.find((group) => group.typeName === instance.typeName);
@@ -458,11 +463,12 @@ function nodeValues(component: BlueprintComponent, overrides: any): { values: st
 		const label = fieldLabel(field.name);
 		const short = shortText(text);
 		values.push(text ? label + ': ' + short : label);
+		help.push(propertyHelp(field.name, field.declaringType));
 		if (short !== text) {
 			full.push(label + ': ' + text);
 		}
 	}
-	return { values, full };
+	return { values, help, full };
 }
 
 // The instance's own Realm, where its type has one. Realm_None and unknown values show nothing.
@@ -602,7 +608,7 @@ function entityNode(
 	pins: ComponentPins,
 	overrides: any
 ): GraphNode {
-	const { values, full } = nodeValues(component, overrides);
+	const { values, help, full } = nodeValues(component, overrides);
 	const type = friendlyType(component.typeName);
 	const named = !component.nested && !component.name.startsWith(type);
 	const placed = component.instance && (component.instance.fields.transform || component.nested);
@@ -612,7 +618,9 @@ function entityNode(
 		title: named ? type : component.name,
 		subtitle: named ? component.name : undefined,
 		values,
+		valueHelp: help,
 		realm: nodeRealm(component, overrides),
+		realmHelp: propertyHelp('realm'),
 		category: component.nested ? 'prefab' : placed ? 'object' : undefined,
 		hint: nodeHint(component, owner, full),
 		keywords: [component.name, component.typeName, component.id].join(' '),

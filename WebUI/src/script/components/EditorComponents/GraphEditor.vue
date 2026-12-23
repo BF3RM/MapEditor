@@ -108,13 +108,20 @@
 							<span class="grow">{{ node.title }}</span>
 							<span v-if="node.badge" class="badge">{{ node.badge }}</span>
 							<span v-if="node.live" class="badge">Live</span>
-							<span v-if="node.realm" class="realm">
+							<span v-if="node.realm" class="realm" :data-help="node.realmHelp">
 								<span :class="realmClass(node, 'Client')">C</span>
 								<span :class="realmClass(node, 'Server')">S</span>
 							</span>
 						</div>
 						<div v-if="node.subtitle" class="head-line">{{ node.subtitle }}</div>
-						<div v-for="(value, i) in node.values" :key="i" class="head-line value-line">{{ value }}</div>
+						<div
+							v-for="(value, i) in node.values"
+							:key="i"
+							class="head-line value-line"
+							:data-help="node.valueHelp && node.valueHelp[i]"
+						>
+							<span :class="{ explained: node.valueHelp && node.valueHelp[i] }">{{ value }}</span>
+						</div>
 						<div
 							v-if="node.headPin"
 							class="pin bare"
@@ -1554,7 +1561,7 @@ export default class GraphEditor extends Vue {
 
 		// The hint stays where it first appeared until the pointer reaches another item, so moving within an item does
 		// not render the graph again.
-		const hint = this.hintAt(element, wires);
+		const hint = this.hintAt(element, wires, this.helpAt(e.target));
 		if (hint.key === (this.tip?.key ?? '')) return;
 		this.tip = hint.lines.length ? { ...hint, x: this.pointer.x, y: this.pointer.y } : null;
 	}
@@ -1572,7 +1579,12 @@ export default class GraphEditor extends Vue {
 		return id ? [id] : [];
 	}
 
-	hintAt(element: HTMLElement | null, wires: string[]): { key: string; lines: string[] } {
+	helpAt(target: EventTarget | null): string {
+		const element = (target as HTMLElement).closest('[data-help]');
+		return element ? element.getAttribute('data-help')! : '';
+	}
+
+	hintAt(element: HTMLElement | null, wires: string[], help: string): { key: string; lines: string[] } {
 		const ref = this.pinOf(element);
 		if (ref) {
 			const node = this.byId[ref.node];
@@ -1581,6 +1593,7 @@ export default class GraphEditor extends Vue {
 		}
 
 		const node = this.byId[element?.getAttribute('data-node') ?? ''];
+		if (node && help) return { key: 'help\n' + node.id + '\n' + help, lines: [help] };
 		if (node) {
 			const values = node.values || [];
 			const text = values.length || node.realm || node.hint ? [node.title, node.realm, ...values] : [];
