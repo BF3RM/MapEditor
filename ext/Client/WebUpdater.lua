@@ -29,6 +29,13 @@ function WebUpdater:RegisterEvents()
 	Events:Subscribe('MapEditor:UIReady', self, self.OnUIReady)
 end
 
+-- The editor page reloads with the level. What is still queued describes the old level: the new page would show
+-- its objects. Updates made from here on wait for the new page.
+function WebUpdater:OnLevelDestroy()
+	self.m_WebUpdateStack = {}
+	self.m_IsUIReady = false
+end
+
 function WebUpdater:OnUIReady()
 	m_Logger:Write('UI is ready')
 	self.m_IsUIReady = true

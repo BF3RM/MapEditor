@@ -154,7 +154,9 @@ end
 
 function UIManager:OnLevelDestroy()
 	if self.m_WebUIBooted then
-		WebUI:ExecuteJS("window.location = window.location")
+		-- Assigning window.location to itself does nothing in Gameface: the page kept the old level's objects
+		WebUI:ExecuteJS("window.location.reload()")
+		WebUpdater:OnLevelDestroy()
 	end
 	self:SetEditorMode(EditorMode.Loading)
 end
