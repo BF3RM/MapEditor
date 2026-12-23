@@ -18,6 +18,7 @@
 				@drag="$emit('drag', $event)"
 				@commit="$emit('commit', $event)"
 			/>
+			<span v-if="detail" class="detail">{{ detail }}</span>
 		</div>
 		<div v-if="note" class="origin">{{ note }}</div>
 		<div v-if="$listeners.restore" class="origin">
@@ -42,6 +43,8 @@ export default class WeaponAttachmentValue extends Vue {
 	@Prop({ default: false }) integer!: boolean;
 	@Prop({ default: false }) flag!: boolean;
 	@Prop({ default: null }) special!: { value: number; label: string } | null;
+	// Shown beside the value.
+	@Prop({ default: '' }) detail!: string;
 	// The weapon's own value.
 	@Prop() was!: string | undefined;
 	@Prop({ default: '' }) note!: string;
@@ -52,6 +55,9 @@ export default class WeaponAttachmentValue extends Vue {
 
 @include line;
 @include label;
+.detail {
+	margin-left: 10px;
+}
 .origin {
 	margin-left: 44%;
 	padding-bottom: 3px;

@@ -201,6 +201,7 @@ export default class WeaponDocument extends Vue {
 
 	open(part: WeaponPartId) {
 		this.document.part = part;
+		this.document.visits++;
 		this.document.search = '';
 		this.document.focus = '';
 		this.$emit('inspect');

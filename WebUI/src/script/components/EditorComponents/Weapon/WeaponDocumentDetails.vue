@@ -18,7 +18,7 @@
 			<component
 				:is="details"
 				v-for="(details, i) in part.details"
-				:key="part.id + i"
+				:key="part.id + i + '-' + document.visits"
 				:document="document"
 				:visible="visible"
 			/>

@@ -49,7 +49,10 @@
 
 		<template v-else-if="open">
 			<div class="line">
-				<div class="link" @click="close">All attachments</div>
+				<div class="link grow" @click="close">All attachments</div>
+				<div class="button" :class="{ on: isPreviewed(open) }" @click="togglePreview(document, open)">
+					Preview
+				</div>
 			</div>
 			<div class="line">
 				<div class="label">Name</div>
@@ -135,6 +138,7 @@
 				v-if="zoomLevel"
 				label="Aimed view, world"
 				unit="deg"
+				:detail="magnification"
 				:step="1"
 				:min="1"
 				:max="120"
@@ -174,7 +178,7 @@
 					<TextInput
 						class="text-input grow"
 						:value="open.menu.description || ''"
-						placeholder="Same as the original"
+						:placeholder="unset"
 						@commit="setMenu({ description: $event })"
 					/>
 				</div>
@@ -183,12 +187,15 @@
 					folder="images"
 					:current="pictureName"
 					:value="open.menu.image ? '' : open.menu.picture ? open.menu.picture.instance : 'source'"
-					:before="[{ key: 'source', label: 'Same as the original' }]"
+					:before="[{ key: 'source', label: unset }]"
 					:after="pictures"
 					@input="setMenu({ picture: refOf($event), image: undefined })"
 					@file="setMenu({ picture: undefined, image: $event })"
 				/>
 				<div v-if="open.menu.image" class="muted source">Only the built mod shows this file.</div>
+				<div v-else-if="open.isBlank" class="muted source">
+					The game shows it four times as wide as high, such as a PNG of 512 x 128.
+				</div>
 				<div class="line buttons">
 					<div class="button" @click="remove">Remove attachment</div>
 				</div>
@@ -206,7 +213,7 @@
 					</div>
 				</div>
 			</div>
-			<div v-for="item in attachments" :key="attachmentId(item)" class="attachment">
+			<div v-for="item in listed" :key="attachmentId(item)" class="attachment">
 				<div class="check" :class="{ on: item.allowed }" @click="allow(item)">
 					<div class="box"></div>
 				</div>
@@ -276,6 +283,7 @@ import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
 import TextInput from '@/script/components/widgets/TextInput.vue';
 import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
+import type { EditMerge } from '@/script/commands/ServerEditCommand';
 import { runOp, showWaiting, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply, RecordRef } from '@/script/modules/Gameplay';
 import { currentValue, firesBlueprint, referenceTo } from '@/script/modules/WeaponData';
@@ -304,7 +312,7 @@ import type { OtherAttachment } from './WeaponAttachmentPicker.vue';
 import WeaponAttachmentValue from './WeaponAttachmentValue.vue';
 import { editMaterials } from './WeaponMaterials';
 import { importedModel, modelsFor } from './WeaponModels';
-import { aimAt, eyeOf, reticleOf, sightHeight } from './WeaponSight';
+import { aimAt, eyeOf, magnificationOf, reticleOf, sightHeight } from './WeaponSight';
 import type { Look } from './WeaponSight';
 import WeaponSight from './WeaponSight.vue';
 
@@ -375,6 +383,11 @@ export default class WeaponAttachments extends Vue {
 		return this.model.attachments;
 	}
 
+	// The author's own come first.
+	get listed() {
+		return this.attachments.filter((item) => item.custom).concat(this.attachments.filter((item) => !item.custom));
+	}
+
 	// The types the weapon can have. A weapon without a list for one gets it with the first attachment.
 	get types() {
 		const labels = this.model.slots.map((slot) => slot.label);
@@ -435,7 +448,12 @@ export default class WeaponAttachments extends Vue {
 	get pictureName() {
 		const { picture, image } = this.open!.menu;
 		if (image) return typeof image === 'string' ? image : image.name;
-		return this.pictures.find((item) => item.key === picture?.instance)?.label || 'Same as the original';
+		return this.pictures.find((item) => item.key === picture?.instance)?.label || this.unset;
+	}
+
+	// What the deployment screen shows without a description or a picture.
+	get unset() {
+		return this.open!.isBlank ? 'None' : 'Same as the original';
 	}
 
 	get unplaced() {
@@ -513,6 +531,13 @@ export default class WeaponAttachments extends Vue {
 		return level && (currentValue(level, 'FieldOfView') as number);
 	}
 
+	// Nothing for a sight that does not magnify.
+	get magnification() {
+		const { fieldOfView, ownFieldOfView } = this;
+		if (ownFieldOfView === undefined || fieldOfView >= ownFieldOfView) return '';
+		return Math.round(magnificationOf(fieldOfView) * 10) / 10 + 'x';
+	}
+
 	get addable(): SelectOption[] {
 		const used = this.changes.map((item) => item.change);
 		const options = attachmentChanges
@@ -540,12 +565,13 @@ export default class WeaponAttachments extends Vue {
 	}
 
 	// Runs an op on the open attachment, or on the one in args. The document shows a refusal.
-	async run(name: string, op: string, args: Record<string, unknown> = {}) {
+	async run(name: string, op: string, args: Record<string, unknown> = {}, merge?: EditMerge) {
 		const { row } = this.document.asset;
 		const unlock = this.open && referenceTo(this.open.unlock);
 		this.busy = true;
 		try {
-			return await runOp<OpReply & { unlock?: RecordRef }>(name, op, { ...weaponArgs(row), unlock, ...args });
+			const opArgs = { ...weaponArgs(row), unlock, ...args };
+			return await runOp<OpReply & { unlock?: RecordRef }>(name, op, opArgs, undefined, merge);
 		} catch {
 			return null;
 		} finally {
@@ -603,8 +629,14 @@ export default class WeaponAttachments extends Vue {
 		return this.add(name, { type: row.type, copyOf: row.unlock, from: row.weapon });
 	}
 
+	// The aim of a new sight is in the History entry that adds it.
+	addKey(name: string) {
+		return 'add ' + this.document.asset.row.path + '/' + name;
+	}
+
 	async add(name: string, args: Record<string, unknown>) {
-		const reply = await this.run('Add ' + name, 'createAttachment', { name, ...args });
+		const merge = { key: this.addKey(name) };
+		const reply = await this.run('Add ' + name, 'createAttachment', { name, ...args }, merge);
 		if (!reply?.unlock) return;
 		this.making = null;
 		this.choosing = false;
@@ -668,7 +700,8 @@ export default class WeaponAttachments extends Vue {
 	async aim(sight: Attachment | null) {
 		if (!sight) return;
 		this.needsAim = false;
-		this.refusal = await aimAt(this.document, sight, this.newLook!);
+		const merge = { key: this.addKey(sight.label), late: true };
+		this.refusal = await aimAt(this.document, sight, this.newLook!, merge);
 	}
 
 	async rename() {

@@ -75,6 +75,8 @@ export interface Attachment {
 	allowed: boolean;
 	// Made in this project for this weapon.
 	custom: boolean;
+	// It was not made from another attachment.
+	isBlank: boolean;
 	menu: AttachmentMenu;
 	// It is switched off because it was placed for another model.
 	otherModel: boolean;
@@ -96,6 +98,7 @@ interface AttachmentNote {
 	name?: string;
 	allowed: boolean;
 	custom?: boolean;
+	isBlank?: boolean;
 	otherModel?: boolean;
 	menu?: AttachmentMenu;
 	// Its place in the slot's list with the switched off attachments in it.
@@ -520,6 +523,7 @@ async function readAttachments(
 			label: note?.name || attachmentLabel(name),
 			allowed,
 			custom: !!note?.custom,
+			isBlank: !!note?.isBlank,
 			menu: note?.menu || {},
 			otherModel: !allowed && !!note?.otherModel,
 			objects: sockets.filter((socket) => sameInstance(socket.unlock, unlock)).flatMap((s) => s.objects),

@@ -1,5 +1,6 @@
 import Vue from 'vue';
 import type { PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
+import type { EditMerge } from '@/script/commands/ServerEditCommand';
 import { onGameplayPush, recordKey, requestBuild, settle } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
 import { assetName, currentValue, follow, readNotes, referenceAt, sameInstance } from '@/script/modules/WeaponData';
@@ -39,6 +40,10 @@ type Axis = keyof Point;
 // The game's reticles are this far in front of the sight, in metres.
 export const RETICLE_DISTANCE = 0.33;
 
+// The view that the names of most of the game's sights compare with, in degrees: 17.2 is 4x and 20 is 3.4x. Those named
+// 8x and 12x magnify less.
+const UNAIMED_VIEW = 62.5;
+
 const axes: Axis[] = ['x', 'y', 'z'];
 
 // How far the eye moves over the weapon for each unit of WeaponZoomedOffsetX, Y and Z below and above zero, in metres.
@@ -73,6 +78,12 @@ const state = Vue.observable({
 	// The weapon with a sight open in Details.
 	open: null as WeaponDocumentState | null
 });
+
+// How much larger the world is with this view while aiming, in degrees.
+export function magnificationOf(view: number) {
+	const halfTangent = (degrees: number) => Math.tan((degrees * Math.PI) / 360);
+	return halfTangent(UNAIMED_VIEW) / halfTangent(view);
+}
 
 export function eyeOf(document: WeaponDocumentState): Eye | null {
 	return state.eyes[recordKey(document.asset.row)] || null;
@@ -200,9 +211,14 @@ const refusals: Record<Axis, string> = {
 	z: 'The soldier cannot hold the weapon so near or far.'
 };
 
-// Makes the soldier look through the sight there. Needs the eye, which the preview sends in its view Aiming. Returns why
-// it is not possible, or ''.
-export async function aimAt(document: WeaponDocumentState, attachment: Attachment, change: Partial<Look>) {
+// Makes the soldier look through the sight there. Needs the eye, which the preview sends in its view Through the sight.
+// Returns why it is not possible, or ''.
+export async function aimAt(
+	document: WeaponDocumentState,
+	attachment: Attachment,
+	change: Partial<Look>,
+	merge?: EditMerge
+) {
 	const from = eyeOf(document)!;
 	const sight = sightPosition(attachment);
 	const { up, right, eye } = { ...lookOf(from, sight), ...change };
@@ -214,11 +230,12 @@ export async function aimAt(document: WeaponDocumentState, attachment: Attachmen
 	if (tooFar) return refusals[tooFar];
 
 	try {
-		const reply = await runAttachmentOp(document, attachment, 'Eye line', 'aimAttachment', {
+		const args = {
 			offset,
 			eye: to.position,
 			reticle: reticleOn(document, attachment, from, to, await sightHeight(attachment))
-		});
+		};
+		const reply = await runAttachmentOp(document, attachment, 'Eye line', 'aimAttachment', args, merge);
 		// The preview reports the exact eye once the soldier holds the weapon there.
 		setEye(document, to);
 		if (reply?.copied) await refreshWeapon(document);

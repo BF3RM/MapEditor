@@ -57,7 +57,7 @@
 					@keydown.enter="$event.target.blur()"
 				/>
 			</div>
-			<div class="color-picker-channels" :class="{ rgba: channels.length > 3 }">
+			<div v-if="!hexOnly" class="color-picker-channels" :class="{ rgba: channels.length > 3 }">
 				<div
 					v-for="(channel, i) in channels"
 					:key="channel.name"
@@ -162,6 +162,11 @@ export default defineComponent({
 			required: true
 		},
 		disabled: {
+			type: Boolean,
+			default: false
+		},
+		// Leaves out the numbers, which can go above 1.
+		hexOnly: {
 			type: Boolean,
 			default: false
 		},
