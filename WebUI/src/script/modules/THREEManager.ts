@@ -16,6 +16,7 @@ import BoxSelectionWrapper from '@/script/modules/three/BoxSelectionWrapper';
 import { Intersection } from 'three';
 import { desktopWindows } from '@/script/modules/DesktopWindows';
 import { levelView } from '@/script/modules/LevelView';
+import { keyName } from '@/script/modules/Graph';
 import { SpatialGameEntity } from '@/script/types/SpatialGameEntity';
 
 /**
@@ -498,7 +499,7 @@ export class THREEManager {
 		// editor cursor mode (not while flying the freecam, where Space = up), and
 		// never while typing into an input.
 		document.addEventListener('keydown', (e: KeyboardEvent) => {
-			const isSpace = e.keyCode === 32;
+			const isSpace = keyName(e) === ' ';
 			// F = focus the camera on the current selection (like Unreal Engine).
 			const isF = e.code === 'KeyF' || e.key === 'f' || e.key === 'F';
 			if (!isSpace && !isF) return;

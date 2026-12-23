@@ -11,6 +11,7 @@
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator';
 import { signals } from '@/script/modules/Signals';
+import { keyName } from '@/script/modules/Graph';
 import { desktopBounds } from '@/script/modules/DesktopWindows';
 import { GameObject } from '@/script/types/GameObject';
 
@@ -81,7 +82,7 @@ export default class ObjectMenu extends Vue {
 
 	// Esc closes only the menu and keeps the selection.
 	private onKey(e: KeyboardEvent) {
-		if (e.keyCode !== 27 || !this.entries.length) return;
+		if (keyName(e) !== 'escape' || !this.entries.length) return;
 
 		this.entries = [];
 		e.stopPropagation();

@@ -114,6 +114,7 @@ import RecursiveMenubar from '@/script/components/widgets/RecursiveMenubar.vue';
 import { SetViewModeMessage } from '@/script/messages/SetViewModeMessage';
 import { GIZMO_MODE, WORLD_SPACE } from '@/script/types/Enums';
 import KeyTip from '@/script/components/KeyTip.vue';
+import { keyName } from '@/script/modules/Graph';
 import { inEngine } from '@/script/modules/VEXT';
 import { panels, Panel } from '@/script/modules/DockLayout';
 
@@ -309,7 +310,7 @@ export default class EditorToolbar extends Vue {
 	}
 
 	onKey(event: KeyboardEvent) {
-		if (event.key === 'Escape' || event.keyCode === 27) this.closeMenus();
+		if (keyName(event) === 'escape') this.closeMenus();
 	}
 
 	get menus(): IMenuEntry[] {

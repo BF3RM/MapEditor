@@ -170,6 +170,7 @@
 import { Component, Vue } from 'vue-property-decorator';
 import { SignalConnection } from 'typed-signals';
 import { signals } from '@/script/modules/Signals';
+import { keyName } from '@/script/modules/Graph';
 import { GameObject } from '@/script/types/GameObject';
 import {
 	arrange,
@@ -582,14 +583,14 @@ export default class DockHost extends Vue {
 	}
 
 	key(e: KeyboardEvent) {
-		const isEscape = e.key === 'Escape' || e.keyCode === 27;
+		const isEscape = keyName(e) === 'escape';
 		if (isEscape && this.maximized && document.querySelector('.color-picker-popover')) return;
 		if (isEscape && this.drag) {
 			this.cancel();
 		} else if (isEscape && this.maximized) {
 			this.maximized = null;
 			this.changed();
-		} else if (e.ctrlKey && e.keyCode === 32) {
+		} else if (e.ctrlKey && keyName(e) === ' ') {
 			const group = this.find('browser');
 			if (group && group.active === 'browser' && !this.maximized) this.close(tab('browser'));
 			else this.open('browser');
