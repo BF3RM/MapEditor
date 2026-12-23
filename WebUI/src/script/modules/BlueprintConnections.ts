@@ -237,8 +237,7 @@ function applyOverrides(gameObject: GameObject, base: BlueprintConnection[]): Bl
 }
 
 /** The blueprint as stored, no overrides. The partition must be loaded (await partition.data). */
-export function readPartition(partition: FBPartition): BlueprintEbx {
-	const blueprint = partition.primaryInstance;
+export function readPartition(partition: FBPartition, blueprint = partition.primaryInstance): BlueprintEbx {
 	if (!blueprint) {
 		throw new Error(partition.name + ' has no primary instance');
 	}
@@ -258,7 +257,8 @@ export async function readBlueprint(gameObject: GameObject): Promise<BlueprintEb
 		throw new Error('No blueprint partition for ' + gameObject.name);
 	}
 
-	const ebx = readPartition(partition);
+	// A build adds a changed copy of a blueprint to the same partition.
+	const ebx = readPartition(partition, partition.getInstance(gameObject.blueprintCtrRef.instanceGuid));
 	ebx.connections = applyOverrides(gameObject, ebx.connections);
 	return ebx;
 }

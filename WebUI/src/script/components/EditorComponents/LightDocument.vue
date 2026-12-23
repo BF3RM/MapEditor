@@ -1,5 +1,6 @@
 <template>
-	<div class="light-document">
+	<div class="light-document" :class="{ testing }">
+		<div v-if="testing" class="hint">Return to Editing to change the light.</div>
 		<div v-if="!fields" class="hint">{{ problem }}</div>
 		<template v-else>
 			<template v-if="names.length > 1">
@@ -66,10 +67,13 @@ export default class LightDocument extends Vue {
 	problem = '';
 	names: string[] = [];
 	name = '';
+	testing = false;
 	connections: { disconnect(): void }[] = [];
 
 	mounted() {
+		this.testing = window.editor.terrainBrush.testing;
 		this.connections = [
+			signals.setProjectTest.connect(({ canReturn }) => (this.testing = canReturn === true)),
 			signals.setEBXField.connect(this.refresh.bind(this)),
 			signals.historyChanged.connect(this.refresh.bind(this)),
 			signals.commandRefused.connect(this.refresh.bind(this)),
@@ -104,11 +108,12 @@ export default class LightDocument extends Vue {
 		const owned = ownedInstances(ebx);
 		const fields: Record<string, IEbxRecordDraft> = {};
 		for (const instance of ebx.instances) {
+			const owner = owned.get(instance.guid.toString().toLowerCase());
+			if (!owner) continue;
 			for (const field of components[instance.typeName] || []) {
 				const { type, value } = instance.fields[field];
 				const stock = type === 'Vec3' ? { x: value.x, y: value.y, z: value.z } : value;
-				const { path } = owned.get(instance.guid.toString().toLowerCase())!;
-				fields[field] = { op: 'set', path: [...path, field], type, value: stock, stock };
+				fields[field] = { op: 'set', path: [...owner.path, field], type, value: stock, stock };
 			}
 		}
 		this.fields = fields;
@@ -234,6 +239,13 @@ export default class LightDocument extends Vue {
 	box-sizing: border-box;
 	padding: 2px 10px 8px;
 	user-select: none;
+}
+.testing {
+	.line,
+	.button {
+		opacity: 0.5;
+		pointer-events: none;
+	}
 }
 .section-title {
 	margin: 10px 0 4px;
