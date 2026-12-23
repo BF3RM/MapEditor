@@ -8,6 +8,9 @@ local m_Logger = Logger("TerrainServer", true)
 
 local TERRAIN_FOLDER = 'Admin/Authoring/terrain/'
 
+-- The ground of every new map has the layers of MP_012.
+local NEW_MAP_LAYERS = { 'Rock on slopes', 'Light sand', 'Pebbles', 'Wet ground', 'Asphalt' }
+
 -- The layers report of the loaded level. Native layers do not change while it stays loaded.
 local m_Layers = nil
 local m_LayersWaiting = nil
@@ -84,6 +87,10 @@ local function InfoFromLayers(p_Report)
 	if MapProject:IsLoaded() then
 		s_Info.paint = true
 		table.remove(s_Info.layers, 1)
+
+		for _, l_Layer in ipairs(s_Info.layers) do
+			l_Layer.name = NEW_MAP_LAYERS[l_Layer.index]
+		end
 	end
 
 	for _, l_Name in ipairs({ 'paint', 'material' }) do
