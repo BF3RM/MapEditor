@@ -442,6 +442,7 @@ export default class AssetWorkbench extends Vue {
 		white-space: nowrap;
 	}
 	.grow {
+		display: block;
 		flex: 1 1 auto;
 		min-width: 0;
 		overflow: hidden;
@@ -467,6 +468,7 @@ export default class AssetWorkbench extends Vue {
 	.status.line {
 		white-space: nowrap;
 		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.status.problem {
 		color: #ffb3b3;

@@ -445,6 +445,7 @@ export default class AssetDetails extends Vue {
 }
 .sub-text,
 .grow {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;

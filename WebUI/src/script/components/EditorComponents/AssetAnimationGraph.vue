@@ -102,6 +102,7 @@ export default class AssetAnimationGraph extends Vue {
 </script>
 <style lang="scss" scoped>
 .clip-name {
+	display: block;
 	margin: 4px;
 	font-size: 11px;
 	white-space: nowrap;

@@ -644,6 +644,7 @@ export default class ReferenceComponent extends Vue {
 	}
 
 	.ref-rel {
+		display: block;
 		flex: 0 1 auto;
 		overflow: hidden;
 		white-space: nowrap;
@@ -652,6 +653,7 @@ export default class ReferenceComponent extends Vue {
 	}
 
 	.ref-title {
+		display: block;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -796,6 +798,7 @@ export default class ReferenceComponent extends Vue {
 	flex: 0 0 auto;
 }
 .ref-r-name {
+	display: block;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

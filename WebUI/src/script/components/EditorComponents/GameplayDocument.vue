@@ -811,6 +811,7 @@ export default class GameplayDocument extends Vue {
 	background: #65b5ed;
 }
 .name {
+	display: block;
 	flex: 0 0 34%;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -821,6 +822,7 @@ export default class GameplayDocument extends Vue {
 	color: #99c9ef;
 }
 .category {
+	display: block;
 	flex: 0 0 22%;
 	margin-right: 12px;
 	white-space: nowrap;
@@ -829,6 +831,7 @@ export default class GameplayDocument extends Vue {
 	text-overflow: ellipsis;
 }
 .path {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	color: #8d96a0;
@@ -837,6 +840,7 @@ export default class GameplayDocument extends Vue {
 	white-space: nowrap;
 }
 .change > span {
+	display: block;
 	flex: 0 0 70px;
 	overflow: hidden;
 	text-overflow: ellipsis;

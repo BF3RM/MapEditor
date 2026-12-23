@@ -871,6 +871,7 @@ export default class TerrainDocument extends Vue {
 	margin-right: 6px;
 }
 .row-name {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;

@@ -189,6 +189,7 @@ input[type='text'].input {
 }
 
 .type-name {
+	display: block;
 	font-size: 11px;
 	font-weight: 700;
 	letter-spacing: 0.4px;

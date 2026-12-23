@@ -687,6 +687,7 @@ export default class BlueprintDetails extends Vue {
 }
 @include component-marker;
 .title {
+	display: block;
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
@@ -774,6 +775,7 @@ export default class BlueprintDetails extends Vue {
 	color: #8da1b6;
 }
 .info-value {
+	display: block;
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
@@ -848,6 +850,7 @@ export default class BlueprintDetails extends Vue {
 }
 .name,
 .grow {
+	display: block;
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
@@ -912,6 +915,12 @@ export default class BlueprintDetails extends Vue {
 	flex-shrink: 0;
 	overflow: hidden;
 	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.field-name > span {
+	display: block;
+	max-width: 100%;
+	overflow: hidden;
 	text-overflow: ellipsis;
 }
 </style>

@@ -1157,6 +1157,7 @@ export default defineComponent({
 }
 
 .pe-grow {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -1239,6 +1240,7 @@ export default defineComponent({
 }
 
 .pe-name {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -1254,6 +1256,7 @@ export default defineComponent({
 }
 
 .pe-changes {
+	display: block;
 	max-width: 120px;
 	overflow: hidden;
 	text-overflow: ellipsis;

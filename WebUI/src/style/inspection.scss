@@ -5,6 +5,7 @@
 		color: #f2f6fb;
 	}
 	.grow {
+		display: block;
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
@@ -131,7 +132,7 @@
 		overflow-wrap: break-word;
 	}
 	.note {
-		display: inline-block;
+		display: block;
 		max-width: 180px;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -140,7 +141,10 @@
 	}
 	.row.note {
 		display: flex;
-		max-width: none;
+		max-width: 100%;
+	}
+	p.note {
+		max-width: 100%;
 	}
 	pre {
 		margin: 4px 8px;

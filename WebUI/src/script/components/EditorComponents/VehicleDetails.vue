@@ -503,6 +503,7 @@ export default class VehicleDetails extends Vue {
 	color: #dfe4ea;
 }
 .sub-text {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -530,6 +531,12 @@ export default class VehicleDetails extends Vue {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.label > span {
+	display: block;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .value {
 	flex: 1 1 auto;

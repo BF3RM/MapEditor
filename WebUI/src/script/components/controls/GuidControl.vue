@@ -76,6 +76,7 @@ export default defineComponent({
 	}
 
 	.guid-text {
+		display: block;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;

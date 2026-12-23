@@ -389,6 +389,7 @@ export default Vue.extend({
 }
 
 .comp-type {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;

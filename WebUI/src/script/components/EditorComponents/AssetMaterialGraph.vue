@@ -224,6 +224,7 @@ input[disabled] {
 		width: 44px;
 	}
 	.code {
+		display: block;
 		max-width: 110px;
 		margin: 0 2px;
 		font-family: monospace;

@@ -1478,6 +1478,7 @@ export default class ExplorerComponent extends Vue {
 	color: #65b5ed;
 }
 .cb-side-name {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -1577,11 +1578,13 @@ export default class ExplorerComponent extends Vue {
 	margin-right: 6px;
 }
 .cb-row-name {
+	display: block;
 	flex: 0 0 30%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 .cb-row-path {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -1600,6 +1603,7 @@ export default class ExplorerComponent extends Vue {
 	flex: 0 0 auto;
 }
 .cb-status-path {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -1616,6 +1620,7 @@ export default class ExplorerComponent extends Vue {
 	color: #abb3bd;
 }
 .cb-references {
+	display: block;
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;

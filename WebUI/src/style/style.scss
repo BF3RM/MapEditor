@@ -24,7 +24,9 @@
    included, falls back to the built-in monospace font, which has no em dash and no ellipsis.
    Chromium picks the nearest face, so a browser never shows it. The stylesheets use only
    400/500/700 and no italics for that reason; `i`/`em` are reset here because their UA style is
-   italic. */
+   italic.
+   Gameface also gives a span display: flex, and text in a flex box gets no text-overflow dots. A span
+   that needs them has display: block. */
 i,
 em {
 	font-style: normal;

@@ -809,6 +809,7 @@ export default class WeaponDetails extends Vue {
 	font-weight: bold;
 }
 .group-note {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	margin-left: 8px;
@@ -886,12 +887,14 @@ export default class WeaponDetails extends Vue {
 	border-color: #65b5ed;
 }
 .read-only {
+	display: block;
 	color: #8d96a0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 .ref-name {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;

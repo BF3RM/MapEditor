@@ -212,6 +212,7 @@ export default class OverridesComponent extends EditorComponent {
 }
 
 .ov-count {
+	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	margin-right: 8px;
@@ -283,6 +284,7 @@ export default class OverridesComponent extends EditorComponent {
 }
 
 .ov-old {
+	display: block;
 	color: #abb3bd;
 	text-decoration: line-through;
 	max-width: 90px;
@@ -303,6 +305,7 @@ export default class OverridesComponent extends EditorComponent {
 }
 
 .ov-new {
+	display: block;
 	color: #65b5ed;
 	max-width: 120px;
 	overflow: hidden;

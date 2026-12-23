@@ -12,8 +12,8 @@
 		<div v-if="message" class="row error">{{ message }}</div>
 
 		<div v-if="kind === 'weapon'" class="section">
+			<strong>Weapon clips</strong>
 			<div class="row">
-				<strong class="grow">Weapon clips</strong>
 				<button
 					v-for="(label, view) in viewLabels"
 					:key="view"
@@ -90,8 +90,8 @@
 					<span class="marker-dot" :class="{ focused: isFocused(marker) }"></span>
 					<span class="grow" :title="marker.target.field">
 						{{ marker.label }} - {{ marker.seconds.toFixed(3) }} s
-						<span v-if="markerTick(marker) === null" class="tag">{{ alignHint }}</span>
 					</span>
+					<span v-if="markerTick(marker) === null" class="tag">{{ alignHint }}</span>
 					<button :title="'Edit ' + marker.target.field + ' in Details'" @click="edit(marker)">Edit</button>
 				</div>
 				<p v-for="note in selectedTiming.notes" :key="note" class="note">{{ note }}</p>
@@ -918,6 +918,7 @@ strong {
 	flex-wrap: wrap;
 }
 .grow {
+	display: block;
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
@@ -989,6 +990,7 @@ input {
 	background-color: #262b31;
 }
 .track-label {
+	display: block;
 	flex: 0 0 220px;
 	overflow: hidden;
 	text-overflow: ellipsis;

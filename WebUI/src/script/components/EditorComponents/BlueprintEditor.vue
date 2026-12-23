@@ -1938,6 +1938,7 @@ export default class BlueprintEditor extends Vue {
 	color: #abb3bd;
 }
 .name {
+	display: block;
 	flex: 1;
 	overflow: hidden;
 	white-space: nowrap;

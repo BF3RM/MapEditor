@@ -2160,6 +2160,12 @@ export default class GraphEditor extends Vue {
 	position: relative;
 	padding-left: 9px;
 }
+.value-line > span {
+	display: block;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
 .value-line::before {
 	content: '';
 	position: absolute;
@@ -2455,6 +2461,7 @@ export default class GraphEditor extends Vue {
 
 	.title {
 		overflow: hidden;
+		text-overflow: ellipsis;
 		font-weight: 500;
 		white-space: nowrap;
 		color: #dfe3e8;
@@ -2610,6 +2617,7 @@ export default class GraphEditor extends Vue {
 		max-height: 330px;
 	}
 	.item .grow {
+		display: block;
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;

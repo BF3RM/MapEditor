@@ -670,6 +670,7 @@ export default defineComponent({
 	}
 
 	.a-name {
+		display: block;
 		flex: 1 1 auto;
 		line-height: 16px;
 		overflow: hidden;
@@ -732,6 +733,7 @@ export default defineComponent({
 		}
 
 		.m-name {
+			display: block;
 			flex: 1 1 auto;
 			line-height: 16px;
 			overflow: hidden;
