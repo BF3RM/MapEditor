@@ -9,9 +9,9 @@
 ---custom, allowed, otherModel, index, moved, places, menu, isBlank, files, reticle, lens }. index is the place in the list with the
 ---switched off ones in it. places has { allowed, transforms } by held model, for the models the weapon does not have now. A
 ---held model's key is the guid of its first person mesh. menu is what the deployment screen shows, as WeaponLoadouts has it
----for weapons. isBlank marks one that was not made from another attachment. files is the blueprint name of the game's weapon
----whose bundle has the first person model, for a model of another weapon. reticle is the picture of setReticle: { file, color }.
----lens makes a sight magnify only inside its lens, see ScopeLens.
+---for weapons. isBlank marks one that does not come from an attachment of the game. files is the blueprint name of the
+---game's weapon whose bundle has the first person model, for a model of another weapon. reticle is the picture of
+---setReticle: { file, color }. lens makes a sight magnify only inside its lens, see ScopeLens.
 WeaponAttachments = class 'WeaponAttachments'
 
 local EbxEdits = require '__shared/EbxEdits'
@@ -1333,12 +1333,13 @@ function WeaponAttachments:Create(p_Op, p_Args)
 				m_CopySway(p_Op, s_Weapon, l_Sway, s_Unlock, m_SwayModifiers(p_Op, l_Sway, p_Args.copyOf))
 			end
 		else
-			s_Note.isBlank = true
 			s_Note.menu = p_Args.model ~= nil and p_Args.model.instance ~= nil and { picture = p_Args.model } or nil
 			s_Note.files = m_GiveModel(p_Op, s_Weapon, s_Data, s_Notes, s_Unlock, p_Args.model)
 		end
 
-		m_CopySight(s_Note, p_Args.from and m_Notes(p_Op, p_Args.from) or s_Notes, p_Args.copyOf or p_Args.model)
+		local s_SourceNotes = p_Args.from and m_Notes(p_Op, p_Args.from) or s_Notes
+		s_Note.isBlank = p_Args.copyOf == nil or (m_NoteOf(s_SourceNotes, p_Args.copyOf) or {}).isBlank
+		m_CopySight(s_Note, s_SourceNotes, p_Args.copyOf or p_Args.model)
 
 		m_Check(p_Op:Insert(s_List.part, 'SelectableUnlocks', s_Unlock))
 		table.insert(s_Notes, s_Note)

@@ -75,7 +75,7 @@ export interface Attachment {
 	allowed: boolean;
 	// Made in this project for this weapon.
 	custom: boolean;
-	// It was not made from another attachment.
+	// It does not come from an attachment of the game.
 	isBlank: boolean;
 	menu: AttachmentMenu;
 	// It is switched off because it was placed for another model.

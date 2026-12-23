@@ -329,7 +329,7 @@ function WeaponLoadouts:Menu(p_Records)
 						s_Entry.files = { weapon = Blueprint(s_Weapon.weapon).name, from = l_Note.files }
 					end
 
-					-- One that was not made from another attachment has no text of the game that fits.
+					-- One that does not come from an attachment of the game has no text of the game that fits.
 					if l_Note.isBlank and s_Entry.description == nil then
 						s_Entry.description = ''
 					end
