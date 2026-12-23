@@ -489,7 +489,6 @@ local function open(request)
 			preview:Close()
 			return nil, status, available
 		end
-		preview.framed = false
 	end
 
 	return preview, '', available

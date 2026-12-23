@@ -114,34 +114,25 @@ function LevelView:DrawLine(p_From, p_To, p_Color)
 	DebugRenderer:DrawLine(Point(s_Start), Point(s_End), p_Color, p_Color)
 end
 
----@return boolean whether a whole ball is inside the Level panel. False while the four views are open.
-function LevelView:Contains(p_Center, p_Radius)
-	if self.m_Views then
-		return false
-	end
+---How far a point is from the nearest plane, below 0 for a point outside.
+function LevelView:GetDepth(p_Point)
+	local s_Depth = math.huge
 
 	for _, l_Plane in ipairs(self.m_Planes) do
-		if p_Center.x * l_Plane.x + p_Center.y * l_Plane.y + p_Center.z * l_Plane.z - l_Plane.offset < p_Radius then
-			return false
-		end
+		s_Depth = math.min(s_Depth, p_Point.x * l_Plane.x + p_Point.y * l_Plane.y + p_Point.z * l_Plane.z - l_Plane.offset)
 	end
 
-	return true
+	return s_Depth
+end
+
+---@return boolean whether a whole ball is inside the Level panel. False while the four views are open.
+function LevelView:Contains(p_Center, p_Radius)
+	return self.m_Views == nil and self:GetDepth(p_Center) >= p_Radius
 end
 
 ---@return boolean whether a part of a ball can be inside the Level panel. True while the four views are open.
 function LevelView:Touches(p_Center, p_Radius)
-	if self.m_Views then
-		return true
-	end
-
-	for _, l_Plane in ipairs(self.m_Planes) do
-		if p_Center.x * l_Plane.x + p_Center.y * l_Plane.y + p_Center.z * l_Plane.z - l_Plane.offset < -p_Radius then
-			return false
-		end
-	end
-
-	return true
+	return self.m_Views ~= nil or self:GetDepth(p_Center) >= -p_Radius
 end
 
 LevelView = LevelView()
