@@ -7,9 +7,9 @@
 		<div
 			class="is-family-code is-narrow field-name"
 			:class="{ numbered: !isNaN(Number(field.name)) }"
-			:title="titleName"
+			:title="help || titleName"
 		>
-			{{ shaderColorName || titleName }}
+			<div class="field-label" :class="{ explained: help }">{{ shaderColorName || titleName }}</div>
 		</div>
 		<div class="field-value">
 			<div class="field-spacer">
@@ -74,6 +74,7 @@ import Vec4Control from '@/script/components/controls/Vec4Control.vue';
 import GuidControl from '@/script/components/controls/GuidControl.vue';
 import Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
+import { propertyHelp } from '@/script/modules/PropertyHelp';
 import { fieldStep, IEbxRecordDraft, isRecord, withSteps } from '@/script/modules/StructuralOverrides';
 
 // Frostbite scalar type-names. The live VEXT serializer emits engine names
@@ -403,6 +404,9 @@ export default Vue.extend({
 
 			return type;
 		},
+		help(): string {
+			return propertyHelp(this.field.name, this.field.declaringType);
+		},
 		titleName() {
 			if (!isNaN(Number(this.field.name))) {
 				return '[' + this.field.name + ']';
@@ -443,6 +447,12 @@ export default Vue.extend({
 	overflow: hidden;
 	text-overflow: ellipsis;
 	min-width: 0;
+}
+
+.field-label {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .field-name.numbered {

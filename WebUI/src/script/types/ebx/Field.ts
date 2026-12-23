@@ -80,7 +80,10 @@ function parseValue(json: EBX.JSON.Field<any>): any {
 		// eslint-disable-next-line no-return-assign
 		Object.keys(json.$value)
 			.map((name) => Field.fromJSON(name, { ...json.$value[name] }))
-			.forEach((field) => (fields[field.name] = field));
+			.forEach((field) => {
+				field.declaringType = json.$type;
+				fields[field.name] = field;
+			});
 		return fields;
 	} else {
 		return json.$value;
@@ -92,6 +95,8 @@ export default class Field<Type> {
 	public type: string;
 	public value: Type;
 	public enumValue?: string;
+	// The class or struct that has this field, where the serializer names it.
+	public declaringType?: string;
 
 	isArray(): boolean {
 		return Array.isArray(this.value);

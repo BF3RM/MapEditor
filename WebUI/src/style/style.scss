@@ -488,6 +488,12 @@ li.el-menu-item.separator {
 	}
 }
 
+/* The name of a property with a hover text. */
+.explained {
+	align-self: flex-start;
+	border-bottom: 1px solid #55606c;
+}
+
 .tooltip {
 	display: block !important;
 	z-index: 10000;

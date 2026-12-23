@@ -90,6 +90,8 @@ export default class Instance {
 			const members = Instance.takeGroupMembers(json.$fieldOrder, cursor, group.$count, fields, used);
 			cursor += Math.min(group.$count, Math.max(0, json.$fieldOrder.length - cursor));
 
+			members.forEach((field) => (field.declaringType = group.$type));
+
 			if (members.length > 0) {
 				groups.push({ typeName: group.$type, fields: members });
 			}

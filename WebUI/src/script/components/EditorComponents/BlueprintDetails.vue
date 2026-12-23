@@ -100,7 +100,9 @@
 				</div>
 				<div v-if="isOpen('Fields')" class="section-body" :class="{ readonly: !editor.fieldsEditable }">
 					<div v-for="(leaf, field) in assetMember.fields || {}" :key="field" class="pin-row">
-						<span class="field-name" :title="leaf.type">{{ field }}</span>
+						<div class="field-name" :title="memberHelp(field) || leaf.type">
+							<span :class="{ explained: memberHelp(field) }">{{ field }}</span>
+						</div>
 						<ColorPicker
 							v-if="colorChannels(field, leaf.type, leaf.value)"
 							:value="colorChannels(field, leaf.type, leaf.value)"
@@ -252,7 +254,8 @@ import Property from './Inspector/EBXComponents/Property.vue';
 import { colorChannels } from './Inspector/filters';
 import { groupOf, isSelfLink, kindNames } from '@/script/modules/BlueprintGraph';
 import { keyName, pinColor } from '@/script/modules/Graph';
-import Field from '@/script/types/ebx/Field';
+import { propertyHelp } from '@/script/modules/PropertyHelp';
+import Field, { normalizeFieldName } from '@/script/types/ebx/Field';
 import { Guid } from '@/script/types/Guid';
 import type { BlueprintConnection, ConnectionKind } from '@/script/modules/BlueprintConnections';
 import type { Blueprint } from '@/script/types/Blueprint';
@@ -424,6 +427,10 @@ export default class BlueprintDetails extends Vue {
 
 	get component() {
 		return this.editor.selectedComponent;
+	}
+
+	memberHelp(field: string) {
+		return propertyHelp(normalizeFieldName(field), this.component!.typeName);
 	}
 
 	get assetMember() {
