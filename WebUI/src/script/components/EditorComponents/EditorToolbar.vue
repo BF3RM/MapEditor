@@ -270,15 +270,21 @@ export default class EditorToolbar extends Vue {
 		// Close any open menu when clicking elsewhere (the title/entry handlers use
 		// @click.stop so they don't trigger this).
 		document.addEventListener('click', this.closeMenus);
+		document.addEventListener('keydown', this.onKey);
 	}
 
 	beforeDestroy() {
 		document.removeEventListener('click', this.closeMenus);
+		document.removeEventListener('keydown', this.onKey);
 	}
 
 	closeMenus() {
 		this.openMenu = null;
 		this.viewMenuOpen = false;
+	}
+
+	onKey(event: KeyboardEvent) {
+		if (event.key === 'Escape' || event.keyCode === 27) this.closeMenus();
 	}
 
 	get menus(): IMenuEntry[] {
