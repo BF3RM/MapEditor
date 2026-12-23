@@ -317,19 +317,13 @@ export default class HierarchyComponent extends EditorComponent {
 	onSelectedGameObject(guid: Guid, isMultipleSelection?: boolean, scrollTo?: boolean) {
 		if (guid.isEmpty()) {
 			this.list = [];
-			this.selected.forEach((node) => {
-				node.state.selected = false;
-			});
-			this.selected = [];
+			this.clearSelected();
 			return;
 		}
 		const currentNode = this.tree.getNodeById(guid.toString());
 		if (!currentNode) return;
-		if (!isMultipleSelection && this.selected.length > 0) {
-			this.selected.forEach((node) => {
-				node.state.selected = false;
-			});
-			this.selected = [];
+		if (!isMultipleSelection) {
+			this.clearSelected();
 		}
 		this.selected.push(currentNode);
 		currentNode.state.selected = true;
@@ -337,6 +331,13 @@ export default class HierarchyComponent extends EditorComponent {
 		if (scrollTo) {
 			this.infiniteTreeComponent.scrollTo(currentNode);
 		}
+	}
+
+	private clearSelected() {
+		this.selected.forEach((node) => {
+			node.state.selected = false;
+		});
+		this.selected = [];
 	}
 
 	onFindSelected() {

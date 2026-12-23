@@ -268,6 +268,10 @@ export default defineComponent({
 		buttonsDisabled(): boolean {
 			return this.projectsArray.length === 0 || this.selectedProject === null || this.selectedSave == null;
 		},
+		/** The menu entry that started the build. */
+		buildWindowTitle(): string {
+			return this.testAfterBuild ? 'Test Build' : 'Save and Build Playable Mod';
+		},
 		buildTitle(): string {
 			switch (this.build.status) {
 				case 'building':
@@ -553,9 +557,8 @@ export default defineComponent({
 			this.state.visible = true;
 		},
 		SaveAndBuild() {
-			const title = this.testAfterBuild ? 'Test Build' : 'Save and Build Playable Mod';
 			if (this.build.status === 'building') {
-				this.showBuildWindow(title);
+				this.showBuildWindow(this.buildWindowTitle);
 				return;
 			}
 			const name = this.currentProjectHeader.projectName;
@@ -566,7 +569,7 @@ export default defineComponent({
 			this.showBuild = false;
 			this.NewSave();
 			this.buildAfterName = true;
-			this.title = title;
+			this.title = this.buildWindowTitle;
 			this.state.visible = true;
 		},
 		/** The server saves the named project and builds that saved revision. */
@@ -576,7 +579,7 @@ export default defineComponent({
 			this.build.path = '';
 			this.build.retry = false;
 			this.build.projectName = projectName;
-			this.showBuildWindow(this.testAfterBuild ? 'Test Build' : 'Save and Build Playable Mod');
+			this.showBuildWindow(this.buildWindowTitle);
 			if (!this.canBuild) {
 				this.build.status = 'error';
 				this.build.message = 'Building needs the game client. Nothing was saved or built.';

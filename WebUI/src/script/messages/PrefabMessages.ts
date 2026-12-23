@@ -1,5 +1,4 @@
 import { Message } from '@/script/messages/Message';
-import { ILinearTransform } from '@/script/types/primitives/LinearTransform';
 
 /**
  * Editor prefabs (ext/Server/PrefabManager.lua). The client ext (MessageActions) forwards each of
