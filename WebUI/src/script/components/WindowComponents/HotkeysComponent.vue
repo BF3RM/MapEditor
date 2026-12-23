@@ -102,7 +102,7 @@ export default defineComponent({
 		return {
 			title: 'Hotkeys',
 			hotkeysDown: HOTKEYS.filter((key) => key.type === HOTKEY_TYPE.Down || key.type === HOTKEY_TYPE.Lua),
-			hotkeysCanvas: HOTKEYS.filter((key) => key.type === HOTKEY_TYPE.CanvasOnlyDown),
+			hotkeysCanvas: HOTKEYS.filter((key) => key.type === HOTKEY_TYPE.ViewportDown),
 			hotkeysFreecam: HOTKEYS.filter((key) => key.type === HOTKEY_TYPE.Freecam),
 			// Mouse / camera interactions added in the Gameface port. These aren't keycode
 			// hotkeys (they're mouse-button combos handled in THREEManager), so they're listed
@@ -111,7 +111,7 @@ export default defineComponent({
 				{ keys: 'LMB', needsAlt: true, description: 'Orbit the camera around the selected object.' },
 				{ keys: 'RMB', needsAlt: true, description: 'Zoom the camera toward / away from the selection.' },
 				{ keys: 'LMB', needsCtrl: true, description: 'Add / remove an object from the selection.' },
-				{ keys: 'LMB', description: 'Select an object, or drag a gizmo axis to move it.' },
+				{ keys: 'LMB', description: 'Select an object, or drag a gizmo handle (axis, plane, centre or ring).' },
 				{ keys: 'RMB', description: 'Hold to fly the free camera (with WASD).' },
 				{ keys: 'LMB', description: 'Double-click an item in Scene Instances to focus on it.' }
 			],

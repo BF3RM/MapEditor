@@ -108,7 +108,9 @@ export class VEXTemulator {
 			'NativePick',
 			'SetGizmoBasis',
 			'SetGizmoCenter',
+			'SetGizmoHover',
 			'SetGizmoMode',
+			'SetHighlight',
 			'SetOverlaySettings',
 			'SetSelection',
 			'SetWorldSpace'

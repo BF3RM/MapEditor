@@ -60,6 +60,7 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:SetWorldSpace', self, self.OnSetWorldSpace)
 	Events:Subscribe('MapEditor:SetGizmoCenter', self, self.OnSetGizmoCenter)
 	Events:Subscribe('MapEditor:SetGizmoBasis', self, self.OnSetGizmoBasis)
+	Events:Subscribe('MapEditor:SetGizmoHover', self, self.OnSetGizmoHover)
 	Events:Subscribe('MapEditor:SetOverlaySettings', self, self.OnSetOverlaySettings)
 	Events:Subscribe('MapEditor:NativePick', self, self.OnNativePick)
 	Events:Subscribe('MapEditor:NativeHighlight', self, self.OnNativeHighlight)
@@ -221,6 +222,12 @@ function MapEditorClient:OnSetGizmoBasis(p_Json)
 	if s_Ok and type(s_List) == 'table' then
 		m_NativeViewport:SetGizmoBasis(s_List)
 	end
+end
+
+---@param p_Json string
+function MapEditorClient:OnSetGizmoHover(p_Json)
+	local s_Ok, s_Handle = pcall(function() return json.decode(p_Json) end)
+	m_NativeViewport:SetGizmoHover((s_Ok and type(s_Handle) == 'string') and s_Handle or '')
 end
 
 ---Overlay/gizmo visibility toggles from the viewport header (GH #395).
