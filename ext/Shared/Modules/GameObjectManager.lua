@@ -494,6 +494,21 @@ function GameObjectManager:GetGameObject(p_GameObjectGuid)
 	return self.m_GameObjects[tostring(p_GameObjectGuid)]
 end
 
+---Whether only the client makes the object: some trees, and the pieces that a broken object leaves.
+---@param p_Object DataContainer|nil
+---@return boolean
+local function IsClientSideOnly(p_Object)
+	if p_Object == nil then
+		return false
+	end
+
+	if p_Object:Is('DebrisClusterData') then
+		return DebrisClusterData(p_Object).clientSideOnly
+	end
+
+	return p_Object:Is('VegetationTreeEntityData') and VegetationTreeEntityData(p_Object).clientSideOnly
+end
+
 ---@param p_Blueprint DataContainer
 ---@param p_IsMade boolean
 ---@return boolean
@@ -503,8 +518,16 @@ local function HasNoEntity(p_Blueprint, p_IsMade)
 		return p_IsMade
 	end
 
-	return SharedUtils:IsServerModule() and
-		(p_Blueprint:Is('VisualEnvironmentBlueprint') or p_Blueprint:Is('EffectBlueprint'))
+	if SharedUtils:IsClientModule() then
+		return false
+	end
+
+	-- Both are object blueprints too.
+	if p_Blueprint:Is('VisualEnvironmentBlueprint') or p_Blueprint:Is('EffectBlueprint') then
+		return true
+	end
+
+	return p_Blueprint:Is('ObjectBlueprint') and IsClientSideOnly(ObjectBlueprint(p_Blueprint).object)
 end
 
 ---@param p_GameObjectGuid string|Guid
