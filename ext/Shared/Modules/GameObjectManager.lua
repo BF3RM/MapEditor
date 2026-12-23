@@ -4,32 +4,11 @@ GameObjectManager = class 'GameObjectManager'
 
 ---@type Logger
 local m_Logger = Logger("GameObjectManager", false)
--- TEMP diagnostics from the vehicle-AABB / entity-attribution investigation.
---
--- Silenced rather than deleted: they answered real questions (they are how the empty client entity
--- bus and the stale partition slot were found) and will be wanted again. But they fired PER ENTITY
--- at ERROR level -- 16k+ in one session -- which is log noise in a hot path, so they are off.
--- Flip DIAG_ENABLED to bring them back.
-local DIAG_ENABLED = false
-
 -- Adoption of prefabs whose owning blueprint has not arrived yet: how often to retry, how long to
 -- wait before announcing them where they are, and the most that may be held at once.
 local ADOPT_EVERY_FRAMES = 30
 local ADOPT_GIVE_UP_FRAMES = 900
 local ADOPT_MAX_HELD = 512
-
-
-local function m_Diag(p_Text)
-	if DIAG_ENABLED then
-		m_Logger:Error(p_Text)
-	end
-end
-
-local function m_DiagNet(p_Event, p_Text)
-	if DIAG_ENABLED then
-		NetEvents:SendLocal(p_Event, p_Text)
-	end
-end
 
 
 ---@param p_Realm Realm
@@ -41,19 +20,6 @@ function GameObjectManager:__init(p_Realm)
 end
 
 function GameObjectManager:RegisterEvents()
-	if not SharedUtils:IsClientModule() then
-		NetEvents:Subscribe('MapEditor:AdoptDiag', self, self.OnAdoptDiag)
-		NetEvents:Subscribe('MapEditor:AabbDiag', self, self.OnAabbDiag)
-		NetEvents:Subscribe('MapEditor:RequestBoxes', self, self.OnRequestBoxes)
-	end
-
-	if SharedUtils:IsClientModule() then
-		NetEvents:Subscribe('MapEditor:ReplicatedEntities', self, self.OnReplicatedEntities)
-		NetEvents:Subscribe('MapEditor:BlueprintOverrides', self, self.OnBlueprintOverrides)
-		NetEvents:Subscribe('MapEditor:InstanceOverrides', self, self.OnInstanceOverrides)
-	end
-
-	Events:Subscribe("Shared:StoreTimeStamps", self, self.StoreTimeStamps)
 	-- Drain the deferred "GameObjectReady" queue for load-injected objects a few per frame, so
 	-- registering thousands of injected objects into the editor/WebUI tree doesn't block the frame
 	-- (the objects already rendered NATIVELY with the level; this only makes them editable/appear
@@ -63,19 +29,6 @@ function GameObjectManager:RegisterEvents()
 	Events:Subscribe("Engine:Update", self, self.OnReinstantiatePump)
 	-- Apply saved overrides to load-injected objects a few per frame (see OnPendingOverridesPump).
 	Events:Subscribe("Engine:Update", self, self.OnPendingOverridesPump)
-end
-
----@param p_GUID_To_Timestamps table
-function GameObjectManager:StoreTimeStamps(p_GUID_To_Timestamps)
-	-- MERGE, don't replace: the table arrives in chunks now (a whole-table broadcast blew past the
-	-- reliable NetEvent size limit on large saves), so replacing would leave only the final chunk.
-	if self.m_GUID_To_Timestamps == nil then
-		self.m_GUID_To_Timestamps = {}
-	end
-
-	for l_Guid, l_TimeStamp in pairs(p_GUID_To_Timestamps or {}) do
-		self.m_GUID_To_Timestamps[l_Guid] = l_TimeStamp
-	end
 end
 
 -- How many deferred injected objects to register into the editor/tree per frame.
@@ -394,8 +347,8 @@ function GameObjectManager:OnPendingOverridesPump(p_DeltaTime)
 
 		-- Skip anything deleted or already re-instantiated between queueing and now.
 		if s_GameObject ~= nil and not s_GameObject.isCloneRespawn and (s_GameObject:HasOverrides() or
-			(s_GameObject.blueprintCtrRef ~= nil and self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid))) then
-			pcall(function() s_GameObject:SetOverrides(s_GameObject.overrides) end)
+			(s_GameObject.blueprintCtrRef ~= nil and BlueprintRecords:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid))) then
+			pcall(function() s_GameObject:SetOverrides() end)
 		end
 
 		s_Idx = s_Idx + 1
@@ -435,24 +388,6 @@ function GameObjectManager:RegisterVars()
 	-- taken back by the object whose entity bus actually contains it.
 	self.m_EntityOwners = {}
 
-	-- Three layers, Unity-style: VANILLA (what the game shipped) <- BLUEPRINT overrides (apply,
-	-- affects every instance) <- PERSONAL overrides (one instance).
-	--
-	-- Apply used to collapse all of it: it wrote the shared DC and deleted the instance's
-	-- overrides, so the applied value became invisible -- it looked like the edit had been
-	-- reverted, and a second apply looked like it did nothing. Worse, nothing remembered the
-	-- shipped value, so "revert to vanilla" had nothing to revert TO.
-	--
-	-- blueprintGuid -> path -> the override field chain that was applied.
-	self.m_BlueprintOverrides = {}
-	-- blueprintGuid -> path -> the value the blueprint held BEFORE anything ever wrote that path.
-	-- Written once and never overwritten: the second apply's "previous" value is the first
-	-- apply's value, not vanilla.
-	self.m_VanillaValues = {}
-
-	-- The object a just-spawned blueprint is still receiving entities for (client replication
-	-- arrives after the hooks return), and a token so a stale timer cannot clear a newer claim.
-
 	-- [M1] Per-instance blueprint clones, keyed by editor GameObject guid:
 	--   { dc = <cloned DataContainer>, originalRef = <blueprintCtrRef table> }
 	-- Lives on the MANAGER (not the GameObject) so it survives the delete+respawn that
@@ -465,23 +400,12 @@ function GameObjectManager:RegisterVars()
 	-- Last timestamp handed out by NextTimeStamp (keeps creation stamps strictly increasing).
 	self.m_LastTimeStamp = 0
 
-	-- Objects placed as markers rather than instantiated (see IsPlaceholderBlueprint / GH #394),
-	-- kept separately so the viewport can draw them every frame without scanning every object.
-	self.m_Placeholders = {}
-
 	-- Guids whose saved overrides still need applying after a load-time spawn (see the queue site
 	-- in ResolveRootObject). Drained a few per frame by OnPendingOverridesPump.
 	self.m_PendingOverrides = {}
 	self.m_PendingOverridesIdx = 1
 	-- guid -> pump-clock time before which its overrides are not applied (SPAWN_OVERRIDES_SETTLE).
 	self.m_PendingOverridesDue = {}
-
-	-- Blueprints whose SHARED DataContainer has been permanently modified by Apply-to-Blueprint,
-	-- keyed by blueprint instance guid -> { partitionGuid, name }. Apply writes the stock,
-	-- partition-resident blueprint and then CLEARS the instance's overrides, so after it runs
-	-- nothing on any GameObject records the change and it would silently vanish from the bake.
-	-- Saving needs this list to serialize those partitions too (GH #396).
-	self.m_AppliedBlueprints = {}
 
 	-- VANILLA GameObjects that a clone respawn replaced at their own guid (keyed by that guid). Apply
 	-- rebuilds every instance of the blueprint, the level's own included: the vanilla object is marked
@@ -491,11 +415,11 @@ function GameObjectManager:RegisterVars()
 	-- of leaving a tracked custom object that is stock in every way but its bookkeeping.
 	self.m_ReplacedVanilla = {}
 
-	-- Set to the editor guid while one of OUR CreateEntitiesFromBlueprint calls is in flight.
-	-- The generic EntityFactory:Create hook fires for every entity the engine makes and carries no
-	-- indication of who asked for it, so this window is the only way to tell entities we own from
-	-- the level's own geometry — and that distinction is what makes destroying them safe.
-	self.m_SpawningForGuid = nil
+	-- { blueprintGuid, record, taken } while one of OUR CreateEntitiesFromBlueprint calls is in flight
+	-- (CreateSpawnEntities). The generic EntityFactory:Create hook fires for every entity the engine makes
+	-- and carries no indication of who asked for it, so this window is the only way to tell entities we
+	-- own from the level's own geometry — and that distinction is what makes destroying them safe.
+	self.m_CurrentSpawn = nil
 
 
 	self.m_ProcessedEntities = {}
@@ -504,9 +428,6 @@ function GameObjectManager:RegisterVars()
 
 	--- key: child (ReferenceObjectData) guid, value: parent GameObject guid
 	self.m_ReferenceObjectDatas = {}
-
-	-- workaround for origin type 3
-	self.m_GUID_To_Timestamps = {}
 
 	-- Load-injected GameObjects awaiting their (spread-over-frames) GameObjectReady dispatch.
 	self.m_PendingInjectedReady = {}
@@ -523,152 +444,6 @@ end
 ---@param p_GameObjectGuid string|Guid
 function GameObjectManager:GetGameObject(p_GameObjectGuid)
 	return self.m_GameObjects[tostring(p_GameObjectGuid)]
-end
-
---- Blueprints this session has made WRITABLE, keyed by instance guid.
----
---- Calling MakeWritable on a live vehicle blueprint breaks every later spawn of it -- measured with
---- a probe that made the containers writable and wrote NOTHING (docs/vehicle-edit-crash.md). The
---- damage is confined to that blueprint: touching LAV25 leaves BMP2 spawning fine.
----
---- So we can know exactly which blueprints are poisoned and refuse to spawn them, which turns a
---- client crash into a message. Cleared on level load, since a reload gives clean containers back.
---- Blueprints that must NOT be handed to CreateEntitiesFromBlueprint.
----
---- Spawning these faults NATIVELY: the client dies ~3s later with no Lua error, no JS error and no
---- crash dump — the log simply stops (GH #393). Established by controlled tests: an ordinary
---- SpatialPrefabBlueprint spawns fine, a LogicPrefabBlueprint spawns fine, and CapturePointPrefab
---- dies whether networked or not, so it is neither prefab type nor replication.
----
---- These objects don't need to work in the editor. They need to be placeable and saveable so the
---- level loader emits a real one at generation time, which is what the placeholder path gives us.
----
---- Deliberately a conservative PATH match rather than an inferred rule: the principled candidate
---- ("carries an InterfaceDescriptorData with connections") over-matches today, since logic prefabs
---- have connections and spawn fine. Extend this list as more offenders are found; a false positive
---- costs a live preview, a false negative costs the client.
--- Most entity boxes replicated for one object's outline.
-local MAX_OUTLINE_ENTITIES = 32
-
-local PLACEHOLDER_NAME_PATTERNS = {
-	-- UNANCHORED on purpose. These were '^gameplay/level_setups/' and '^weapons/', which match
-	-- base-game paths only: map-pack content is prefixed ("XP5/Gameplay/Level_Setups/...",
-	-- "XP5/Weapons/..."), so every DLC copy of a blueprint known to fault sailed straight past the
-	-- guard and was instantiated anyway.
-	'gameplay/level_setups/',  -- capture points, gamemode components (verified: CapturePointPrefab_HQ)
-	'weapons/',                -- SoldierWeaponBlueprint (verified: Weapons/SV98/SV98)
-
-	-- Gamemode flags kill the SERVER when instantiated. Found by sweeping the blueprint catalog
-	-- one spawn at a time (tools/e2e/spawn_sweep_e2e.py): XP5/Gameplay/GameModes/Flags/
-	-- FlagConquestRussia took the server down, and nothing in the old list came close to matching
-	-- it. This is the same class as level_setups -- gameplay logic that expects a running gamemode
-	-- around it -- and it is why "I spawned some random stuff and it crashed" was so easy to hit.
-	'gameplay/gamemodes/',
-
-	-- Conquest flags, wherever they live. FlagConquestRussia killed the server from TWO different
-	-- paths -- XP5/Gameplay/GameModes/Flags/ and Objects/FlagpoleMobile_01/ -- so this matches the
-	-- blueprint itself rather than a directory. A flag expects a gamemode's capture-point logic
-	-- around it; instantiated on its own it takes the server with it.
-	'flagconquest',
-}
-
----A level's own top-level GROUP prefab ("Levels/MP_001/Buildings"), as opposed to a prop inside
----one ("Levels/MP_001/Props/MP001_Stair_Custom/...").
----
----Spawning a group means instantiating every building, road or tree in the map a second time.
----Levels/MP_001/Buildings took the CLIENT down, and it is the best explanation for the "your game
----has run out of memory" exit seen while spawning at random: this is one click in the blueprint
----browser, and the level groups sit right at the top of the list.
----
----Depth is the discriminator, not a name list: every level has these groups under its own name, so
----matching "levels/<level>/<group>" covers maps this build has never seen. Props live deeper and
----spawn fine.
-
----@param p_Name string blueprint name
----@return boolean
-function GameObjectManager:IsPlaceholderBlueprint(p_Name)
-	if p_Name == nil then
-		return false
-	end
-
-	local s_Lower = tostring(p_Name):lower()
-
-	for _, l_Pattern in ipairs(PLACEHOLDER_NAME_PATTERNS) do
-		if string.find(s_Lower, l_Pattern) ~= nil then
-			return true
-		end
-	end
-
-	return false
-end
-
---- Place an object WITHOUT instantiating it: build the GameObject by hand, give it one synthetic
---- spatial entity so it stays visible and clickable, and register it exactly like a real spawn.
---- Everything the level loader needs (blueprintCtrRef, transform, variation, overrides) is carried
---- and saved, so the generated level contains the genuine prefab.
-function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
-										   p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform,
-										   p_Variation, p_Overrides, p_TimeStamp, p_Blueprint, p_ObjectBlueprint)
-	local s_Guid = Guid(tostring(p_GameObjectGuid))
-
-	-- parentData arrives as a PLAIN table: it is JSON from the WebUI command, and
-	-- GameObjectParentData:GetRootParentData() returns a raw table too. GetGameObjectTransferData
-	-- calls parentData:GetTable(), so it has to be wrapped or that throws (and the throw happens
-	-- inside the GameObjectReady handler, where it is swallowed — the object then exists in Lua but
-	-- never reaches the WebUI). Wrapping an existing instance is harmless, so this is unconditional.
-	local s_ParentData = GameObjectParentData(p_ParentData or GameObjectParentData:GetRootParentData())
-
-	---@type GameObject
-	local s_GameObject = GameObject {
-		guid = s_Guid,
-		name = p_ObjectBlueprint.name,
-		parentData = s_ParentData,
-		transform = LinearTransform(p_LinearTransform),
-		variation = p_Variation or 0,
-		origin = GameObjectOriginType.Custom,
-		timeStamp = p_TimeStamp or self:NextTimeStamp(),
-		isDeleted = false,
-		isEnabled = true,
-		gameEntities = {},
-		children = {},
-		realm = Realm.Realm_ClientAndServer,
-		originalRef = CtrRef({}),
-		overrides = p_Overrides,
-		creatorName = p_SenderName,
-		isPlaceholder = true,
-	}
-
-	s_GameObject.blueprintCtrRef = CtrRef {
-		typeName = p_Blueprint.typeInfo.name,
-		name = p_ObjectBlueprint.name,
-		partitionGuid = tostring(p_BlueprintPartitionGuid),
-		instanceGuid = tostring(p_BlueprintInstanceGuid),
-	}
-
-	-- One synthetic spatial entity so the WebUI can build a selectable AABB for it. Without this
-	-- the object exists but can only be reached from the Scene Instances tree, never clicked in
-	-- the world — which defeats the point of placing it.
-	local s_Stub = PlaceholderEntity {
-		instanceId = self:NextPlaceholderInstanceId(),
-		typeName = p_Blueprint.typeInfo.name,
-	}
-	s_GameObject.gameEntities[s_Stub.instanceId] = s_Stub
-
-	self:AddGameObjectToTable(s_GameObject)
-	self.m_Placeholders[tostring(s_Guid)] = s_GameObject
-
-	m_Logger:Write('Placed (not instantiated) ' .. tostring(p_ObjectBlueprint.name))
-
-	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_GameObject)
-
-	return true
-end
-
---- Instance ids for synthetic placeholder entities. Kept far above real engine instance ids so it
---- can never collide with one (the WebUI keys its entity map by this).
-function GameObjectManager:NextPlaceholderInstanceId()
-	self.m_PlaceholderInstanceId = (self.m_PlaceholderInstanceId or 2000000000) + 1
-	return self.m_PlaceholderInstanceId
 end
 
 ---@param p_GameObjectGuid string|Guid
@@ -721,7 +496,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 
 	-- Some gameplay prefabs cannot be instantiated at all without killing the client (GH #393).
 	-- Place a marker instead and keep the real blueprint reference for the level loader (GH #394).
-	if self:IsPlaceholderBlueprint(s_ObjectBlueprint.name) then
+	if Placeholders:IsPlaceholderBlueprint(s_ObjectBlueprint.name) then
 		if p_IsPreviewSpawn then
 			-- No drag-preview ghost for these: building the entities is precisely what kills the
 			-- client, so there is nothing safe to show. MessageActions:PreviewSpawn treats false as
@@ -729,22 +504,9 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 			return false
 		end
 
-		return self:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
+		return Placeholders:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
 			p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_Overrides,
 			p_TimeStamp, s_Blueprint, s_ObjectBlueprint)
-	end
-
-	-- m_Logger:Write('Invoking spawning of blueprint: '.. s_ObjectBlueprint.name .. " | ".. s_Blueprint.typeInfo.name .. ", ID: " .. p_GameObjectGuid .. ", Instance: " .. tostring(p_BlueprintInstanceGuid) .. ", Variation: " .. p_Variation)
-	if p_IsPreviewSpawn == false then
-		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp, prefab = p_Prefab }
-	else
-		local s_PreviewSpawnParentData = GameObjectParentData {
-			guid = EMPTY_GUID, -- Root
-			typeName = "previewSpawn",
-		}
-		m_Logger:Write("Added s_PreviewSpawnParentData: " .. tostring(s_PreviewSpawnParentData.guid))
-		m_Logger:WriteTable(s_PreviewSpawnParentData)
-		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = s_PreviewSpawnParentData, overrides = p_Overrides, timeStamp = p_TimeStamp }
 	end
 
 	-- Refuse rather than crash.
@@ -763,59 +525,57 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 		return false
 	end
 
+	local s_Record
+
+	if p_IsPreviewSpawn == false then
+		s_Record = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp, prefab = p_Prefab }
+	else
+		local s_PreviewSpawnParentData = GameObjectParentData {
+			guid = EMPTY_GUID, -- Root
+			typeName = "previewSpawn",
+		}
+		m_Logger:Write("Added s_PreviewSpawnParentData: " .. tostring(s_PreviewSpawnParentData.guid))
+		m_Logger:WriteTable(s_PreviewSpawnParentData)
+		s_Record = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = s_PreviewSpawnParentData, overrides = p_Overrides, timeStamp = p_TimeStamp }
+	end
+
 	local s_Params = EntityCreationParams()
 	s_Params.transform = p_LinearTransform
 	s_Params.variationNameHash = p_Variation
 	s_Params.networked = s_ObjectBlueprint.needNetworkId
 
-	-- Do NOT restore the preview here.
-	--
-	-- This used to call Restore() + Suspend() to spawn against a "clean" blueprint, and that was
-	-- backwards: it CREATED the divergence it meant to avoid. Each realm restores when IT reaches
-	-- this line, so for a window one realm holds baseline data while the other still holds the
-	-- preview -- and a vehicle built while the two disagree kills the client.
-	--
-	-- Measured with a standalone raw-blueprint-write probe (since removed), spawning after:
-	--     modified on the SERVER only        -> client dies
-	--     modified on BOTH realms, identical -> both survive
-	--
-	-- So the safe state is both realms modified in the same way, which is exactly what a preview
-	-- already establishes. Leave it alone and spawn.
-
-	self.m_SpawningForGuid = tostring(p_GameObjectGuid)
-	local s_BusOk, s_EntityBus = pcall(function()
-		return EntityManager:CreateEntitiesFromBlueprint(s_Blueprint, s_Params)
-	end)
-	self.m_SpawningForGuid = nil
-
-	if not s_BusOk then
-		m_Logger:Error("CreateEntitiesFromBlueprint threw: " .. tostring(s_EntityBus))
-		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = nil
-		return false
-	end
-
-	if s_EntityBus == nil then
+	if self:CreateSpawnEntities(s_Blueprint, s_Params, s_Record) == nil then
 		m_Logger:Error("Spawning failed")
-		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = nil
 		return false
 	end
 
 	return true
 end
 
----@param p_HookCtx HookContext
----@param p_Blueprint DataContainer
----@param p_Transform LinearTransform
----@param p_Variation integer
----@param p_Parent DataContainer|nil
-function GameObjectManager:OnAabbDiag(p_Player, p_Text)
-	m_Diag('AABB-DIAG CLIENT ' .. tostring(p_Text))
-end
+---Runs CreateEntitiesFromBlueprint for one editor spawn. While it runs, the creation hook takes p_Record for
+---p_Blueprint from m_CurrentSpawn. A spawn started inside the call has its own record, and this one is current
+---again after it. A record the hook did not take waits in m_PendingCustomBlueprintGuids.
+---@return EntityBus|nil
+function GameObjectManager:CreateSpawnEntities(p_Blueprint, p_Params, p_Record)
+	local s_Spawn = { blueprintGuid = tostring(p_Blueprint.instanceGuid), record = p_Record }
+	local s_PreviousSpawn = self.m_CurrentSpawn
 
-function GameObjectManager:OnAdoptDiag(p_Player, p_Text)
+	self.m_CurrentSpawn = s_Spawn
+	local s_Ok, s_EntityBus = pcall(function()
+		return EntityManager:CreateEntitiesFromBlueprint(p_Blueprint, p_Params)
+	end)
+	self.m_CurrentSpawn = s_PreviousSpawn
 
+	if not s_Ok then
+		m_Logger:Error("CreateEntitiesFromBlueprint threw: " .. tostring(s_EntityBus))
+		return nil
+	end
 
-	m_Diag('ADOPT-DIAG CLIENT ' .. tostring(p_Text))
+	if s_EntityBus ~= nil and not s_Spawn.taken then
+		self.m_PendingCustomBlueprintGuids[s_Spawn.blueprintGuid] = p_Record
+	end
+
+	return s_EntityBus
 end
 
 ---@param p_HookCtx HookContext
@@ -824,28 +584,7 @@ end
 ---@param p_Variation integer
 ---@param p_Parent DataContainer|nil
 function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p_Transform, p_Variation, p_Parent)
-	local s_PendingCustomBlueprintInfo = self.m_PendingCustomBlueprintGuids[tostring(p_Blueprint.instanceGuid)]
-
-	-- The pending table is keyed by BLUEPRINT guid, so two objects spawned from the same blueprint
-	-- share one entry and the second overwrites the first. The entities then get adopted by whichever
-	-- object the entry happens to name -- so a freshly spawned vehicle has no AABB while the
-	-- PREVIOUS one shows the new object's outline. (The gizmo stays correct because it comes from the
-	-- GameObject's own transform, not from entities, which is exactly how this presents.)
-	--
-	-- When WE are doing the spawning, m_SpawningForGuid names the object unambiguously -- it is set
-	-- immediately around our own CreateEntitiesFromBlueprint call and this hook fires inside it. Use
-	-- it, and leave the table lookup as the fallback for load-time and vanilla spawns.
-	if self.m_SpawningForGuid ~= nil and s_PendingCustomBlueprintInfo ~= nil and
-		tostring(s_PendingCustomBlueprintInfo.customGuid) ~= self.m_SpawningForGuid then
-		local s_Corrected = {}
-
-		for l_Key, l_Value in pairs(s_PendingCustomBlueprintInfo) do
-			s_Corrected[l_Key] = l_Value
-		end
-
-		s_Corrected.customGuid = self.m_SpawningForGuid
-		s_PendingCustomBlueprintInfo = s_Corrected
-	end
+	local s_PendingCustomBlueprintInfo = self:TakeSpawnRecord(p_Blueprint)
 
 	if SharedUtils:IsServerModule() and s_PendingCustomBlueprintInfo and Guid(s_PendingCustomBlueprintInfo.customGuid) == PREVIEW_GUID then
 		m_Logger:Error('Tried to spawn the preview object on server, something went wrong.')
@@ -857,62 +596,62 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		return
 	end
 
+	local s_GameObject = self:CreateBlueprintGameObject(p_Blueprint, p_Transform, p_Variation, p_Parent, s_PendingCustomBlueprintInfo)
+
+	---^^^^ This is parent to children / top to bottom ^^^^
+
+	-- Entities created inside this call belong to THIS object. Attribution keyed on the blueprint
+	-- hook is trustworthy -- it was instrumented over three-spawn runs and never once named the
+	-- wrong object -- whereas the partition-keyed slot below is stale as soon as a second instance
+	-- of the same blueprint exists.
+	table.insert(self.m_BlueprintStack, s_GameObject)
+
+	---@type EntityBus|nil
+	local s_EntityBus = p_HookCtx:Call()
+
+	table.remove(self.m_BlueprintStack)
+
+	if s_EntityBus == nil then
+		return
+	end
+
+	self:AdoptBlueprintEntities(s_GameObject, s_EntityBus, p_Transform, s_PendingCustomBlueprintInfo)
+end
+
+---The editor spawn record for p_Blueprint, or nil for a vanilla object. The spawn in flight is matched by
+---blueprint guid, so a nested blueprint never takes its parent's record. Otherwise the record of a spawn whose
+---hook did not run inside its own creation call.
+---@param p_Blueprint DataContainer
+---@return table|nil
+function GameObjectManager:TakeSpawnRecord(p_Blueprint)
+	local s_BlueprintGuid = tostring(p_Blueprint.instanceGuid)
+	local s_Spawn = self.m_CurrentSpawn
+
+	if s_Spawn ~= nil and not s_Spawn.taken and s_Spawn.blueprintGuid == s_BlueprintGuid then
+		s_Spawn.taken = true
+		return s_Spawn.record
+	end
+
+	local s_Record = self.m_PendingCustomBlueprintGuids[s_BlueprintGuid]
+	self.m_PendingCustomBlueprintGuids[s_BlueprintGuid] = nil
+
+	return s_Record
+end
+
+---Creates the GameObject for a blueprint being built and resolves its owner (root or parent object).
+---@return GameObject
+function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p_Variation, p_Parent, p_PendingInfo)
 	if p_Parent ~= nil and p_Parent.instanceGuid == HAVOK_GUID then
 		m_Logger:Write("Loading havok WorldPartData")
 	end
 
-	-- TEMP: who is adopting these entities? The CLIENT draws the outline, and client Lua output
-	-- reaches no readable log, so it reports to the server.
-	if s_PendingCustomBlueprintInfo ~= nil then
-		local s_Line = 'bp=' .. tostring(p_Blueprint.instanceGuid):sub(-6) ..
-			' -> object=' .. tostring(s_PendingCustomBlueprintInfo.customGuid):sub(-6) ..
-			' spawningFor=' .. tostring(self.m_SpawningForGuid ~= nil and
-				tostring(self.m_SpawningForGuid):sub(-6) or 'nil')
-
-		if SharedUtils:IsClientModule() then
-			m_DiagNet('MapEditor:AdoptDiag', s_Line)
-		else
-			m_Diag('ADOPT-DIAG SERVER ' .. s_Line)
-		end
-	end
-
-	-- On the CLIENT a networked vehicle's entity bus comes back EMPTY (measured: server 3 entities,
-	-- client 0) -- the entities are not created locally, they arrive by replication after every
-	-- hook has returned. So the client's only chance to attribute them is the late-entity path, and
-	-- the partition-keyed slot it used is stale: a vehicle's SUB-blueprints only fire this hook the
-	-- first time they are instantiated, so their slots point at the first vehicle ever spawned and
-	-- every later vehicle's entities pile onto it.
-	--
-	-- This names the object that is actually awaiting entities right now. Time-boxed, because
-	-- anything arriving later is level traffic that must keep using the partition slot.
-
 	local s_BlueprintInstanceGuid = tostring(p_Blueprint.instanceGuid)
 	local s_BlueprintPartitionGuid = InstanceParser:GetPartition(p_Blueprint.instanceGuid)
-	--local s_BlueprintPrimaryInstance = InstanceParser:GetPrimaryInstance(s_BlueprintPartitionGuid)
 
 	local s_ParentInstanceGuid
-	-- local s_ParentPartitionGuid
-	-- local s_ParentPrimaryInstance
 
 	if p_Parent ~= nil then
 		s_ParentInstanceGuid = tostring(p_Parent.instanceGuid)
-		-- s_ParentPartitionGuid = InstanceParser:GetPartition(s_ParentInstanceGuid)
-		-- s_ParentPrimaryInstance = InstanceParser:GetPrimaryInstance(s_ParentPartitionGuid)
-	end
-
-	-- Load-screen injection: was this entity pre-injected into the LevelData by LevelInjector?
-	-- If so, we adopt its saved editor identity below and must NOT drop it via the baked-static
-	-- skip, nor manually init/enable it (the engine already did, since it spawned natively).
-	local s_InjectedInfo = nil
-	if ME_CONFIG.LOAD_INJECTION then
-		-- Vanilla injected objects keep their real original ROD guid.
-		if s_ParentInstanceGuid ~= nil then
-			s_InjectedInfo = LevelInjector:GetInjected(s_ParentInstanceGuid)
-		end
-		-- Custom injected objects (fresh RODs, no guid) match by blueprint + position instead.
-		if s_InjectedInfo == nil and LevelInjector:IsInjectedBlueprint(tostring(p_Blueprint.instanceGuid)) then
-			s_InjectedInfo = LevelInjector:GetInjectedByBpPos(p_Blueprint.instanceGuid, p_Transform)
-		end
 	end
 
 	local s_Blueprint = _G[p_Blueprint.typeInfo.name](p_Blueprint) -- do we need that? for the name?
@@ -943,8 +682,8 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	end
 
 	local s_TimeStamp
-	if s_PendingCustomBlueprintInfo then
-		s_TimeStamp = s_PendingCustomBlueprintInfo.timeStamp
+	if p_PendingInfo then
+		s_TimeStamp = p_PendingInfo.timeStamp
 	end
 	if not s_TimeStamp then
 		s_TimeStamp = self:NextTimeStamp()
@@ -967,8 +706,8 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		originalRef = s_OriginalRef,
 	}
 
-	if s_PendingCustomBlueprintInfo ~= nil then
-		s_GameObject.creatorName = s_PendingCustomBlueprintInfo.creatorName
+	if p_PendingInfo ~= nil then
+		s_GameObject.creatorName = p_PendingInfo.creatorName
 
 		-- Adopt overrides ONLY if the spawn actually carried some. A plain spawn carries none, and
 		-- assigning that nil replaced the constructor's `arg.overrides or {}` with nil -- after
@@ -979,15 +718,14 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		-- and I can't change gravity after the first time" -- level objects (which keep their {})
 		-- worked while spawned ones silently refused every edit.
 		--
-		-- The sibling adoption for injected objects a few lines below is already guarded this way.
-		if s_PendingCustomBlueprintInfo.overrides ~= nil then
+		if p_PendingInfo.overrides ~= nil then
 			-- Re-keyed: the WebUI's keys lack the leading dot (GameObject.CanonicalOverrides).
-			s_GameObject.overrides = GameObject.CanonicalOverrides(s_PendingCustomBlueprintInfo.overrides)
+			s_GameObject.overrides = GameObject.CanonicalOverrides(p_PendingInfo.overrides)
 		end
 
 		-- Editor prefab membership, carried by PrefabManager placements and by project loads.
-		if type(s_PendingCustomBlueprintInfo.prefab) == 'table' then
-			s_GameObject.prefab = s_PendingCustomBlueprintInfo.prefab
+		if type(p_PendingInfo.prefab) == 'table' then
+			s_GameObject.prefab = p_PendingInfo.prefab
 		end
 	end
 
@@ -998,51 +736,6 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		instanceGuid = s_BlueprintInstanceGuid
 	}
 
-	-- Load-screen injection: adopt the saved editor identity instead of computing a fresh guid.
-	-- The object spawned natively with the level (engine already inited/enabled it), so wasInjected
-	-- also skips the manual init/enable paths below.
-	if s_InjectedInfo ~= nil then
-		s_GameObject.wasInjected = true
-		s_GameObject.guid = Guid(s_InjectedInfo.guid)
-		s_GameObject.origin = s_InjectedInfo.origin
-
-		if s_InjectedInfo.timeStamp then
-			s_GameObject.timeStamp = s_InjectedInfo.timeStamp
-		end
-
-		if s_InjectedInfo.overrides then
-			s_GameObject.overrides = GameObject.CanonicalOverrides(s_InjectedInfo.overrides)
-		end
-
-		s_GameObject.isDeleted = s_InjectedInfo.isDeleted or false
-
-		-- Only adopt a REAL parent guid. Saved parentData often carries the string "nil" (from
-		-- tostring(nil) at save time), or the EMPTY_GUID root sentinel — both mean "no parent", i.e.
-		-- a root object. Leaving the default parentData (Lua-nil guid) lets the root-dispatch check
-		-- below recognise it and send it to the WebUI tree. (A malformed "nil"-string guid would
-		-- otherwise fail the `== nil` check and the object would never reach the tree.)
-		if s_InjectedInfo.parentData and s_InjectedInfo.parentData.guid then
-			local s_PGuid = tostring(s_InjectedInfo.parentData.guid)
-			if s_PGuid ~= "nil" and s_PGuid ~= "" and s_PGuid ~= "00000000-0000-0000-0000-000000000000" then
-				s_GameObject.parentData = GameObjectParentData(s_InjectedInfo.parentData)
-			end
-		end
-
-		if s_InjectedInfo.variation and s_InjectedInfo.variation ~= 0 then
-			s_GameObject.variation = s_InjectedInfo.variation
-		end
-
-		-- NOTE: a multi-entity vanilla object re-enters the hook once per sub-blueprint, all under
-		-- the same original ROD guid, so re-adopting the same guid here is expected (one editor
-		-- object). No warning.
-		self.m_GameObjects[tostring(s_GameObject.guid)] = s_GameObject
-
-		if s_GameObject.origin == GameObjectOriginType.Vanilla or s_GameObject.origin == GameObjectOriginType.NoHavok then
-			self.m_VanillaGameObjectGuids[tostring(s_GameObject.guid)] = s_GameObject.guid
-		end
-
-		goto injected_resolved
-	end
 
 	if self.m_GameObjects[tostring(s_GameObject.guid)] ~= nil then
 		m_Logger:Warning("GameObject with guid already existed, overwriting: " .. tostring(s_GameObject.guid))
@@ -1071,14 +764,14 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			local s_StackParent = self.m_BlueprintStack[#self.m_BlueprintStack]
 
 			if s_StackParent ~= nil and s_StackParent ~= s_GameObject and
-				s_PendingCustomBlueprintInfo == nil then
+				p_PendingInfo == nil then
 				self:ResolveChildObject(s_GameObject, s_StackParent)
 			else
-				if s_PendingCustomBlueprintInfo == nil then
+				if p_PendingInfo == nil then
 					self:HoldForOwner(s_GameObject, p_Parent)
 				end
 
-				self:ResolveRootObject(s_GameObject, s_PendingCustomBlueprintInfo)
+				self:ResolveRootObject(s_GameObject, p_PendingInfo)
 			end
 		else
 			-- Child object
@@ -1102,21 +795,19 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		-- top-level objects, which keeps them roots.
 		local s_StackParent = self.m_BlueprintStack[#self.m_BlueprintStack]
 
-		if s_PendingCustomBlueprintInfo == nil and s_StackParent ~= nil and
+		if p_PendingInfo == nil and s_StackParent ~= nil and
 			s_StackParent ~= s_GameObject then
 			self:ResolveChildObject(s_GameObject, s_StackParent)
-		elseif s_PendingCustomBlueprintInfo == nil then
+		elseif p_PendingInfo == nil then
 			m_Logger:Write('Found vanilla object without parent. Name: ' .. tostring(s_Blueprint.name) .. ', Guid: ' .. tostring(s_Blueprint.instanceGuid)) -- TODO: do we need to add these objects?
 			-- Ignore, these are usually weapons and soldier entities, which we dont support (at least for now)
-			self:ResolveRootObject(s_GameObject, s_PendingCustomBlueprintInfo)
+			self:ResolveRootObject(s_GameObject, p_PendingInfo)
 		else
 			-- Custom object, parent is root
 			m_Logger:Write('Found custom object without parent')
-			self:ResolveRootObject(s_GameObject, s_PendingCustomBlueprintInfo)
+			self:ResolveRootObject(s_GameObject, p_PendingInfo)
 		end
 	end
-
-	::injected_resolved::
 
 	--- Save ReferenceObjectDatas that the blueprint might have, to resolve parents of descendants.
 	--For prefabs:
@@ -1143,57 +834,22 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		self.m_PendingBlueprint[s_BlueprintPartitionGuid] = s_GameObject
 	end
 
-	---^^^^ This is parent to children / top to bottom ^^^^
+	return s_GameObject
+end
 
-	-- Entities created inside this call belong to THIS object. Attribution keyed on the blueprint
-	-- hook is trustworthy -- it was instrumented over three-spawn runs and never once named the
-	-- wrong object -- whereas the partition-keyed slot below is stale as soon as a second instance
-	-- of the same blueprint exists.
-	table.insert(self.m_BlueprintStack, s_GameObject)
-
-	---@type EntityBus|nil
-	local s_EntityBus = p_HookCtx:Call()
-
-	table.remove(self.m_BlueprintStack)
-
-	if s_EntityBus == nil then
-		return
-	end
+---Files the entities of a built blueprint under p_GameObject and announces the object.
+function GameObjectManager:AdoptBlueprintEntities(p_GameObject, p_EntityBus, p_Transform, p_PendingInfo)
 	---vvvv This is children to parent / bottom to top vvvv
 
-	-- Custom object have to be manually initialized. Injected objects spawned natively with the
-	-- level, so the engine already inited them — re-initing would double-init and can crash.
-	if not s_GameObject.wasInjected and (s_GameObject.origin == GameObjectOriginType.Custom or s_GameObject.origin == GameObjectOriginType.CustomChild) then
-		for _, l_Entity in pairs(s_EntityBus.entities) do
+	-- Custom object have to be manually initialized.
+	if p_GameObject.origin == GameObjectOriginType.Custom or p_GameObject.origin == GameObjectOriginType.CustomChild then
+		for _, l_Entity in pairs(p_EntityBus.entities) do
 			-- TODO: find out if the blueprint is client or server only and init in correct realm, maybe Realm_ClientAndServer otherwise.
 			l_Entity:Init(self.m_Realm, true)
 		end
 	end
 
-	-- TEMP DIAG: how big is the bus, and how much of it does this object actually keep? A spawned
-	-- vehicle reaching the WebUI with gameEntitiesData = [] has to be one of: an empty bus, or a
-	-- bus whose entities were all pre-claimed elsewhere.
-	if DIAG_ENABLED and s_PendingCustomBlueprintInfo ~= nil then
-		local s_Total, s_Claimed = 0, 0
-
-		for _, l_E in pairs(s_EntityBus.entities) do
-			s_Total = s_Total + 1
-
-			if self.m_ProcessedEntities[l_E.instanceId] then
-				s_Claimed = s_Claimed + 1
-			end
-		end
-
-		local s_Line = 'BUS obj=' .. tostring(s_GameObject.guid):sub(-6) ..
-			' entities=' .. s_Total .. ' preclaimed=' .. s_Claimed
-		if SharedUtils:IsClientModule() then
-			m_DiagNet('MapEditor:AabbDiag', s_Line)
-		else
-			m_Diag('AABB-DIAG SERVER ' .. s_Line)
-		end
-	end
-
-	for l_Index, l_Entity in pairs(s_EntityBus.entities) do
+	for l_Index, l_Entity in pairs(p_EntityBus.entities) do
 		if self.m_ProcessedEntities[l_Entity.instanceId] then
 			-- Already claimed -- but by WHOM. The per-entity hook attributes late-arriving entities
 			-- through a PARTITION-keyed slot, and every instance of one blueprint shares a
@@ -1202,12 +858,12 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			-- owner was left with no entities -- no entities means no AABB, which means clicking the
 			-- vehicle draws no selection outline while the PREVIOUS vehicle draws two.
 			--
-			-- This bus belongs to s_GameObject, so it is the authority: take the entity back. A
+			-- This bus belongs to p_GameObject, so it is the authority: take the entity back. A
 			-- nested child blueprint is the one legitimate other owner (its entities appear in the
 			-- parent's bus as well), so those are left alone.
 			local s_Owner = self.m_EntityOwners[l_Entity.instanceId]
 
-			if s_Owner == nil or s_Owner == s_GameObject or self:IsDescendantOf(s_Owner, s_GameObject) then
+			if s_Owner == nil or s_Owner == p_GameObject or self:IsDescendantOf(s_Owner, p_GameObject) then
 				goto continue
 			end
 
@@ -1215,7 +871,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			self.m_ProcessedEntities[l_Entity.instanceId] = nil
 		end
 
-		local s_GameEntity = s_GameObject.gameEntities[l_Entity.instanceId]
+		local s_GameEntity = p_GameObject.gameEntities[l_Entity.instanceId]
 
 		if s_GameEntity ~= nil then
 			goto continue
@@ -1231,7 +887,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 				-- Pending info present == this spawn was requested by the editor, so the entity is
 				-- ours to free later. Level-load entities arrive with no pending info and stay
 				-- untagged, which keeps them on the Disable-only path.
-				isEditorSpawned = s_PendingCustomBlueprintInfo ~= nil,
+				isEditorSpawned = p_PendingInfo ~= nil,
 			}
 		else
 			m_Logger:Write('Processing an entity that was pending')
@@ -1244,16 +900,12 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 
 			s_GameEntity.isSpatial = true
 
-			-- ME_CONFIG.DEV_HOOK_READS = false: do not read the new entity's transform / aabb at all
-			-- (A/B for the LinearTransform-read heap corruption; outlines lose their boxes).
-			if ME_CONFIG.DEV_HOOK_READS ~= false then
-				s_GameEntity.transform = ToLocal(s_Entity.transform, p_Transform)
-				s_GameEntity.aabb = AABB {
-					min = SanitizeVec3(s_Entity.aabb.min:Clone()),
-					max = SanitizeVec3(s_Entity.aabb.max:Clone()),
-					transform = ToLocal(s_Entity.aabbTransform, p_Transform)
-				}
-			end
+			s_GameEntity.transform = ToLocal(s_Entity.transform, p_Transform)
+			s_GameEntity.aabb = AABB {
+				min = SanitizeVec3(s_Entity.aabb.min:Clone()),
+				max = SanitizeVec3(s_Entity.aabb.max:Clone()),
+				transform = ToLocal(s_Entity.aabbTransform, p_Transform)
+			}
 		end
 
 		if s_GameEntity.initiatorRef == nil and s_GameEntity.entity.data then
@@ -1264,8 +916,8 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			}
 		end
 
-		s_GameObject.gameEntities[l_Entity.instanceId] = s_GameEntity
-		self.m_EntityOwners[l_Entity.instanceId] = s_GameObject
+		p_GameObject.gameEntities[l_Entity.instanceId] = s_GameEntity
+		self.m_EntityOwners[l_Entity.instanceId] = p_GameObject
 		self.m_PendingEntities[l_Entity.instanceId] = nil
 		self.m_ProcessedEntities[l_Entity.instanceId] = true
 
@@ -1273,13 +925,9 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	end
 
 	--- If its a root object all children are now resolved so we update WebUI.
-	if s_GameObject.parentData.guid == nil then
+	if p_GameObject.parentData.guid == nil then
 		-- Keep unclaimed parent links until their children arrive. Level destruction clears them.
-		if DIAG_ENABLED then
-			m_Diag("Unresolved references: " .. GetLength(self.m_ReferenceObjectDatas))
-		end
-
-		if s_GameObject.guid ~= PREVIEW_GUID then
+		if p_GameObject.guid ~= PREVIEW_GUID then
 			-- Defer editor/WebUI-tree registration over frames (OnInjectedReadyPump) for ALL bulk
 			-- level-load root objects — injected saves AND vanilla/NoHavok statics alike — so
 			-- registering thousands at once never blocks the frame (the freeze the baked-static
@@ -1291,53 +939,49 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			-- enters the tree already parented. The tree cannot move a node it already holds
 			-- (onSpawnedGameObject returns early on a known id), so arriving in the right place
 			-- the first time is the only thing that works.
-			if s_GameObject.pendingParentPrimary == nil then
-				table.insert(self.m_PendingInjectedReady, s_GameObject)
+			if p_GameObject.pendingParentPrimary == nil then
+				table.insert(self.m_PendingInjectedReady, p_GameObject)
 			end
 		end
 	end
 
-	--- If its a root custom object we remove it from pending and call ready event.
-	if s_PendingCustomBlueprintInfo ~= nil then
-		self.m_PendingCustomBlueprintGuids[tostring(s_GameObject.blueprintCtrRef.instanceGuid)] = nil
-
+	--- If its a root custom object we call ready event.
+	if p_PendingInfo ~= nil then
 		-- [M1] Is this the respawn of a per-instance clone (ReinstantiateFromClone)? If a clone is
 		-- registered for this editor-guid, adopt it as internalBlueprint and RESTORE the original
 		-- blueprintCtrRef — the clone spawned as p_Blueprint, so the ctrRef computed above points at
 		-- the clone's unregistered guid/partition, which would break the inspector fetch and the
-		-- object's identity. Must run AFTER the pending-cleanup above (which keys off the clone
-		-- guid) and BEFORE the dispatch below (so the WebUI receives the correct reference). The
+		-- object's identity. Must run BEFORE the dispatch below (so the WebUI receives the correct reference). The
 		-- overrides are already baked into the clone, so flag isCloneRespawn to skip the re-apply
 		-- further down (re-applying would re-clone + respawn endlessly).
-		local s_CloneEntry = self.m_InstanceClones[tostring(s_GameObject.guid)]
+		local s_CloneEntry = self.m_InstanceClones[tostring(p_GameObject.guid)]
 
 		if s_CloneEntry ~= nil then
-			s_GameObject.internalBlueprint = s_CloneEntry.dc
-			s_GameObject.blueprintCtrRef = CtrRef(s_CloneEntry.originalRef)
-			s_GameObject.isCloneRespawn = true
+			p_GameObject.internalBlueprint = s_CloneEntry.dc
+			p_GameObject.blueprintCtrRef = CtrRef(s_CloneEntry.originalRef)
+			p_GameObject.isCloneRespawn = true
 
 			-- Keep pointing at the vanilla ROD we replaced, so the save can still tell the level
 			-- generator to exclude it.
 			if s_CloneEntry.vanillaRef ~= nil then
-				s_GameObject.originalRef = CtrRef(s_CloneEntry.vanillaRef)
+				p_GameObject.originalRef = CtrRef(s_CloneEntry.vanillaRef)
 			end
 		end
 
-		if s_GameObject.guid ~= PREVIEW_GUID then
-			--m_Logger:Write("Spawning: " .. s_GameObject.guid)
+		if p_GameObject.guid ~= PREVIEW_GUID then
 			-- A networked vehicle's entities exist only on the server as far as the editor can see, so
 			-- hand the client the boxes it needs to draw a selection outline.
 			if not SharedUtils:IsClientModule() then
-				self:ReplicateSpatialEntities(s_GameObject)
+				ReplicatedEntities:ReplicateSpatialEntities(p_GameObject)
 			end
 
-			Events:DispatchLocal("GameObjectManager:GameObjectReady", s_GameObject)
+			Events:DispatchLocal("GameObjectManager:GameObjectReady", p_GameObject)
 		end
 	end
 
-	if s_GameObject.guid == PREVIEW_GUID then -- Set collision to 0,0,0 so we don't hit the same object over and over
-		s_GameObject:SetTransform(LinearTransform(), true)
-		s_GameObject:SetTransform(p_Transform, false)
+	if p_GameObject.guid == PREVIEW_GUID then -- Set collision to 0,0,0 so we don't hit the same object over and over
+		p_GameObject:SetTransform(LinearTransform(), true)
+		p_GameObject:SetTransform(p_Transform, false)
 	end
 
 	-- Re-apply saved overrides on a fresh spawn (e.g. load-injected objects). Skip clone
@@ -1351,11 +995,11 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	-- -ready queue above already gets, and for the same reason.
 	-- Also queued when the BLUEPRINT LAYER carries structural ops: such an instance needs a clone
 	-- with the layer applied even when it has no overrides of its own (SetOverrides builds it).
-	if not s_GameObject.isCloneRespawn and (s_GameObject:HasOverrides() or
-		(s_GameObject.blueprintCtrRef ~= nil and self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid))) then
-		self.m_PendingOverrides[#self.m_PendingOverrides + 1] = tostring(s_GameObject.guid)
+	if not p_GameObject.isCloneRespawn and (p_GameObject:HasOverrides() or
+		(p_GameObject.blueprintCtrRef ~= nil and BlueprintRecords:BlueprintHasLayer(p_GameObject.blueprintCtrRef.instanceGuid))) then
+		self.m_PendingOverrides[#self.m_PendingOverrides + 1] = tostring(p_GameObject.guid)
 		self.m_PendingOverridesDue = self.m_PendingOverridesDue or {}
-		self.m_PendingOverridesDue[tostring(s_GameObject.guid)] =
+		self.m_PendingOverridesDue[tostring(p_GameObject.guid)] =
 			(self.m_PumpClock or 0) + (ME_CONFIG.SPAWN_OVERRIDES_SETTLE or 0)
 	end
 end
@@ -1372,33 +1016,20 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 		}
 		p_GameObject.guid = Guid(p_PendingInfo.customGuid)
 		p_GameObject.origin = GameObjectOriginType.Custom
-		-- if not p_GameObject.timeStamp or p_GameObject.timeStamp == 0 then
-		-- 	self:InsertTimestamp(p_GameObject)
-		-- end
 	else
 		if string.find(p_GameObject.blueprintCtrRef.name:lower(), "nohavok") then
 			local s_BundleName = p_GameObject.blueprintCtrRef.name:gsub('NoHavok_', '')
 			p_GameObject.origin = GameObjectOriginType.NoHavok
 			-- No parent data, add the bundle name as an offset and use a predefined havok guid
 			p_GameObject.guid = self:GetNoHavokGuid(HAVOK_GUID, s_BundleName .. '/' .. p_GameObject.name, p_GameObject.transform.trans)
-			-- if not p_GameObject.timeStamp or p_GameObject.timeStamp == 0 then
-			-- 	self:InsertTimestamp(p_GameObject)
-			-- end
 		else
 			-- This is a vanilla root object
 			p_GameObject.guid = self:GetVanillaGuid(p_GameObject.name, p_GameObject.transform.trans)
 			p_GameObject.origin = GameObjectOriginType.Vanilla
-			-- if not p_GameObject.timeStamp or p_GameObject.timeStamp == 0 then
-			-- 	self:InsertTimestamp(p_GameObject)
-			-- end
 
-			--table.insert(self.m_VanillaGameObjectGuids, p_GameObject.guid)
 			self.m_VanillaGameObjectGuids[tostring(p_GameObject.guid)] = p_GameObject.guid
 		end
 	end
-	-- if p_GameObject.timeStamp == 0 then
-	-- 	self:InsertTimestamp(p_GameObject)
-	-- end
 
 	-- A clone respawn taking a VANILLA object's place (ReinstantiateFromClone marked the level's object
 	-- deleted and spawned the clone under its guid): keep that object so a later revert of everything
@@ -1411,15 +1042,6 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 	end
 
 	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
-end
-
----@param p_GameObject GameObject
-function GameObjectManager:InsertTimestamp(p_GameObject)
-	local s_ObjectTimeStamp = self.m_GUID_To_Timestamps[tostring(p_GameObject.guid)]
-	if not s_ObjectTimeStamp then
-		s_ObjectTimeStamp = SharedUtils:GetTimeMS()
-	end
-	p_GameObject.timeStamp = s_ObjectTimeStamp
 end
 
 function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
@@ -1440,17 +1062,10 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 
 	if p_GameObject.origin == GameObjectOriginType.Vanilla then
 		p_GameObject.guid = self:GetVanillaGuid(p_GameObject.name, p_GameObject.transform.trans)
-		--table.insert(self.m_VanillaGameObjectGuids, p_GameObject.guid)
-		-- if not p_GameObject.timeStamp or p_GameObject.timeStamp == 0 then
-		-- 	self:InsertTimestamp(p_GameObject)
-		-- end
 		self.m_VanillaGameObjectGuids[tostring(p_GameObject.guid)] = p_GameObject.guid
 	elseif p_GameObject.origin == GameObjectOriginType.NoHavok then
 		p_GameObject.guid = self:GetNoHavokGuid(p_GameObject.parentData.guid, p_GameObject.name, p_GameObject.transform.trans)
 
-		-- if not p_GameObject.timeStamp or p_GameObject.timeStamp == 0 then
-		-- 	self:InsertTimestamp(p_GameObject)
-		-- end
 	else
 		local i = 1
 		local s_CustomGuid
@@ -1463,9 +1078,6 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 		p_GameObject.guid = s_CustomGuid
 		p_GameObject.origin = GameObjectOriginType.CustomChild
 
-		-- if not p_GameObject.timeStamp or p_GameObject.timeStamp == 0 then
-		-- 	self:InsertTimestamp(p_GameObject)
-		-- end
 	end
 
 	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
@@ -1494,8 +1106,6 @@ function GameObjectManager:AddGameObjectToTable(p_GameObject)
 		m_Logger:Warning("GameObject with the same guid already exists: " .. s_GuidAsString)
 	end
 
-	--m_Logger:Write(tostring(p_GameObject.guid) .. " | " .. p_GameObject.name .. " | " .. tostring(p_GameObject.transform.trans))
-
 	self.m_GameObjects[s_GuidAsString] = p_GameObject -- add gameObject to our array of gameObjects now that it is finalized
 end
 
@@ -1523,371 +1133,6 @@ function GameObjectManager:GetNoHavokGuid(p_ParentGuid, p_Name, p_Transform)
 	return s_NewGuid
 end
 
--- How far from its object a spatial entity may sit and still be considered part of that object's
--- silhouette, in metres. Generous next to a vehicle (~10m) and nowhere near the stray
--- origin-parked entities this exists to reject (20m+ on the measured cases).
-local MAX_OUTLINE_OFFSET = 25.0
-
----Vec3/LinearTransform do not survive a NetEvent, so flatten to plain numbers.
-local function PlainVec3(p_Vec)
-	if p_Vec == nil then
-		return nil
-	end
-
-	return { x = p_Vec.x, y = p_Vec.y, z = p_Vec.z }
-end
-
-local function PlainTransform(p_Transform)
-	if p_Transform == nil then
-		return nil
-	end
-
-	return {
-		left = PlainVec3(p_Transform.left),
-		up = PlainVec3(p_Transform.up),
-		forward = PlainVec3(p_Transform.forward),
-		trans = PlainVec3(p_Transform.trans),
-	}
-end
-
----Send an object's spatial entities to the client so it can draw a selection outline.
----
----Only the server ever sees a networked vehicle's entities: the client's own entity bus for one
----comes back EMPTY (measured: server 3, client 0) and the replicated entities never reach its
----hooks either. A lone vehicle had zero entities on the client after 60s, so clicking it outlined
----nothing while mis-filed scenery outlined a neighbour.
-function GameObjectManager:ReplicateSpatialEntities(p_GameObject, p_Player)
-	if p_GameObject == nil or p_GameObject.guid == nil then
-		return
-	end
-
-	-- Origin gating belongs to the BROADCAST path only.
-	--
-	-- Unsolicited (p_Player == nil) this is called for every spawn, so it stays limited to objects
-	-- the user actually placed: level-injected objects are Custom too and there are thousands of
-	-- them, and broadcasting all of those during load is a lot of traffic for nothing.
-	--
-	-- A targeted reply (p_Player ~= nil) is different: the client asked for THIS object because it
-	-- has nothing to draw it with. Vanilla objects are exactly the ones that need it -- the client's
-	-- blueprint hook never fires, so it holds no entities of its own for them -- and refusing them
-	-- here is why selecting a vanilla LAV outlined nothing while the server sat on its 14 entities.
-	if p_Player == nil then
-		if p_GameObject.origin ~= GameObjectOriginType.Custom and
-			p_GameObject.origin ~= GameObjectOriginType.CustomChild then
-			return
-		end
-
-		if p_GameObject.wasInjected then
-			return
-		end
-	end
-
-	-- A deleted object is not worth re-measuring, and its entities are exactly the ones most
-	-- likely to be mid-teardown.
-	if p_GameObject.isDeleted then
-		return
-	end
-
-	local s_Entities = {}
-
-	for _, l_GameEntity in pairs(p_GameObject.gameEntities or {}) do
-		-- Bound the payload. An outline needs a handful of boxes, not every entity a big prefab
-		-- carries, and each one measured here allocates (SpatialEntity, Clone, ToLocal) before
-		-- being JSON-encoded.
-		if #s_Entities >= MAX_OUTLINE_ENTITIES then
-			break
-		end
-
-		if l_GameEntity ~= nil and l_GameEntity.isSpatial and l_GameEntity.aabb ~= nil then
-			-- Recompute from the LIVE entity rather than trusting the stored box. The stored one is
-			-- captured in the create hook, before the engine has moved the entity to its final
-			-- position: a vehicle spawned at x=60 sent a box that drew at x=30. By the time this
-			-- runs the entity is placed, so the fresh reading is the correct one.
-			local s_Transform = l_GameEntity.transform
-			local s_Aabb = l_GameEntity.aabb
-
-			-- Is the handle still usable? This runs a few times a second while a vehicle is
-			-- selected, and a vehicle blowing up frees its entities underneath us. Reading a cheap
-			-- property first turns a dead handle into a catchable Lua error here, instead of
-			-- whatever SpatialEntity() would do to a freed one.
-			-- Only RE-MEASURE something the editor spawned.
-			--
-			-- The fresh read exists because a spawn-time box is captured in the create hook,
-			-- before the engine has placed the entity: a vehicle spawned at x=60 sent a box that
-			-- drew at x=30. That is a property of spawning, and it does not apply to a vanilla
-			-- object, which the level placed before anyone asked about it -- its stored box is
-			-- already correct.
-			--
-			-- And the read is not free: SpatialEntity() on a live vanilla BMP2, whose entities the
-			-- server steps every physics tick, takes the server down when called from this
-			-- NetEvent handler ("crashes when I select BMP2"). The pcall below does NOT cover
-			-- that -- a native fault is not a Lua error, as deleting vehicle entities established
-			-- earlier on this branch. So for anything we did not spawn, trust what was captured
-			-- at create time and touch nothing live.
-			-- And since 2026-12-10 not even for objects we spawned, unless ME_CONFIG.LIVE_BOX_MEASURE:
-			-- this reads LinearTransform properties (transform, aabbTransform) off a live entity a
-			-- few times a second while a vehicle is selected, and reading LinearTransforms from Lua
-			-- is what corrupted the server's heap (PartitionSerializer: m_IsUnreadableType). With the
-			-- serializer fixed, a soak that only spawned, edited, SELECTED and duplicated a BMP2 still
-			-- died by cycle 6, while the same traffic without the selection lived 41 cycles.
-			local s_MayMeasure = ME_CONFIG.LIVE_BOX_MEASURE == true and
-				(p_GameObject.origin == GameObjectOriginType.Custom or
-				p_GameObject.origin == GameObjectOriginType.CustomChild)
-
-			local s_Alive = false
-
-			if s_MayMeasure and l_GameEntity.entity ~= nil then
-				s_Alive = pcall(function() return l_GameEntity.entity.typeInfo.name end)
-			end
-
-			if s_Alive then
-				local s_Ok, s_Fresh = pcall(function()
-					local s_Spatial = SpatialEntity(l_GameEntity.entity)
-
-					return {
-						transform = ToLocal(s_Spatial.transform, p_GameObject.transform),
-						aabb = AABB {
-							min = SanitizeVec3(s_Spatial.aabb.min:Clone()),
-							max = SanitizeVec3(s_Spatial.aabb.max:Clone()),
-							transform = ToLocal(s_Spatial.aabbTransform, p_GameObject.transform),
-						},
-					}
-				end)
-
-				if s_Ok and s_Fresh ~= nil then
-					s_Transform, s_Aabb = s_Fresh.transform, s_Fresh.aabb
-				end
-			end
-
-			-- Skip entities that are not anywhere near their object. A vehicle carries a
-			-- ServerTargetEntity that sits at the WORLD ORIGIN: measured on vehicles at x=20 and
-			-- x=40, its box came through at local -20 and -40, i.e. world 0 both times, while the
-			-- ServerVehicleEntity's own box was exactly right. So the outline was correct AND there
-			-- was a second stray box parked at 0,0,0 -- which is what a user sees as "the outline
-			-- is on the wrong vehicle".
-			--
-			-- A silhouette box belongs to the thing it outlines; anything tens of metres away is
-			-- not part of it, whatever it is called.
-			local s_Offset = s_Aabb.transform ~= nil and s_Aabb.transform.trans or nil
-			local s_TooFar = false
-
-			if s_Offset ~= nil then
-				local s_DistSq = s_Offset.x * s_Offset.x + s_Offset.y * s_Offset.y +
-					s_Offset.z * s_Offset.z
-
-				s_TooFar = s_DistSq > (MAX_OUTLINE_OFFSET * MAX_OUTLINE_OFFSET)
-			end
-
-			if s_TooFar then
-				goto skip
-			end
-
-			table.insert(s_Entities, {
-				instanceId = l_GameEntity.instanceId,
-				typeName = l_GameEntity.typeName,
-				indexInBlueprint = l_GameEntity.indexInBlueprint,
-				transform = PlainTransform(s_Transform),
-				aabb = {
-					min = PlainVec3(s_Aabb.min),
-					max = PlainVec3(s_Aabb.max),
-					transform = PlainTransform(s_Aabb.transform),
-				},
-			})
-
-			::skip::
-		end
-	end
-
-	if #s_Entities == 0 then
-		return
-	end
-
-	local s_Detail = ''
-
-	for _, l_E in ipairs(s_Entities) do
-		local s_Wx = 'nil'
-
-		if l_E.aabb ~= nil and l_E.aabb.transform ~= nil and l_E.aabb.transform.trans ~= nil then
-			s_Wx = string.format('%.1f', l_E.aabb.transform.trans.x)
-		end
-
-		s_Detail = s_Detail .. ' [' .. tostring(l_E.typeName) .. ' localX=' .. s_Wx .. ']'
-	end
-
-	m_Diag('REPL-SEND obj=' .. tostring(p_GameObject.guid):sub(-6) ..
-		' objX=' .. string.format('%.1f', p_GameObject.transform.trans.x) ..
-		' spatial=' .. #s_Entities .. s_Detail)
-
-	local s_Payload = json.encode({
-		guid = tostring(p_GameObject.guid),
-		entities = s_Entities,
-	})
-
-	if p_Player ~= nil then
-		NetEvents:SendTo('MapEditor:ReplicatedEntities', p_Player, s_Payload)
-	else
-		NetEvents:Broadcast('MapEditor:ReplicatedEntities', s_Payload)
-	end
-end
-
----Send a blueprint's applied-override set to every client so their inspectors can show it.
-function GameObjectManager:PublishBlueprintOverrides(p_BlueprintGuid)
-	local s_BpGuid = tostring(p_BlueprintGuid)
-
-	NetEvents:Broadcast('MapEditor:BlueprintOverrides', json.encode({
-		guid = s_BpGuid,
-		overrides = self.m_BlueprintOverrides[s_BpGuid] or {},
-	}))
-end
-
----Client: adopt the blueprint layer the server just published.
-function GameObjectManager:OnBlueprintOverrides(p_Payload)
-	local s_Ok, s_Data = pcall(function() return json.decode(p_Payload) end)
-
-	if not s_Ok or type(s_Data) ~= 'table' or s_Data.guid == nil then
-		return
-	end
-
-	-- json.decode turns an empty Lua table into {} either way; storing it as-is is correct, since
-	-- an empty set is exactly what "everything was reverted to vanilla" looks like.
-	self.m_BlueprintOverrides[tostring(s_Data.guid)] = s_Data.overrides or {}
-
-	-- Tell the WebUI. The layer only ever reached it inside a GameObject's transfer data, i.e. on a
-	-- NEW spawn: the instance that was applied (and every other live instance) kept showing no
-	-- blueprint overrides, so an Apply looked like it emptied the panel (6469deca's open "delivery
-	-- half"; measured in the client realm by tools/e2e/blueprint_layer_e2e.py). The WebUI updates
-	-- every live instance of the blueprint from this one message (VEXT.SetBlueprintOverrides).
-	if WebUpdater ~= nil then
-		WebUpdater:AddUpdate('SetBlueprintOverrides', {
-			guid = tostring(s_Data.guid),
-			overrides = s_Data.overrides or {},
-		})
-	end
-end
-
-
----Client: the server's word on what an instance carries of its own after an Apply. Adopted on this
----realm's GameObject and pushed to the WebUI, which REPLACES the instance's personal set with it.
-function GameObjectManager:OnInstanceOverrides(p_Payload)
-	local s_Ok, s_Data = pcall(function() return json.decode(p_Payload) end)
-
-	if not s_Ok or type(s_Data) ~= 'table' or s_Data.guid == nil then
-		return
-	end
-
-	local s_GameObject = self:GetGameObject(tostring(s_Data.guid))
-
-	if s_GameObject ~= nil then
-		s_GameObject.overrides = GameObject.CanonicalOverrides(s_Data.overrides or {})
-	end
-
-	if WebUpdater ~= nil then
-		WebUpdater:AddUpdate('HandleResponse', { {
-			type = CARType.SetField,
-			gameObjectTransferData = { guid = tostring(s_Data.guid), overrides = s_Data.overrides or {},
-				replaceOverrides = true },
-		} })
-	end
-end
-
----The blueprint-layer overrides for a blueprint: applied, shared by every instance, revertible.
-function GameObjectManager:GetBlueprintOverrides(p_BlueprintGuid)
-	return self.m_BlueprintOverrides[tostring(p_BlueprintGuid)] or {}
-end
-
----The STRUCTURAL part of the blueprint layer (component add/remove ops Applied to Blueprint), as
----path -> a shallow copy of the recorded chain flagged `layer = 'blueprint'`.
----
----Value overrides on the layer live in the SHARED container (written by replacement); structural
----ones cannot -- the array sits on the blueprint's root object, and both ways of writing that
----(in place, or ReplaceInstance of the root) are measured client killers. So they are materialised
----per instance instead: GameObject:SetOverrides puts these into every clone it builds for an
----instance of the blueprint, under the object's own overrides, without recording them on it.
-function GameObjectManager:GetBlueprintLayerOps(p_BlueprintGuid)
-	local s_Out = {}
-
-	for l_Path, l_Field in pairs(self.m_BlueprintOverrides[tostring(p_BlueprintGuid)] or {}) do
-		if EBXManager:StructuralLeaf(l_Field) ~= nil then
-			local s_Copy = {}
-
-			for l_Key, l_Value in pairs(l_Field) do
-				s_Copy[l_Key] = l_Value
-			end
-
-			s_Copy.layer = 'blueprint'
-			s_Out[l_Path] = s_Copy
-		end
-	end
-
-	return s_Out
-end
-
----Does this blueprint carry structural ops on its layer? (Cheap form of GetBlueprintLayerOps for the
----spawn path: an instance of such a blueprint needs a clone even when it has no overrides of its own.)
-function GameObjectManager:BlueprintHasLayer(p_BlueprintGuid)
-	for _, l_Field in pairs(self.m_BlueprintOverrides[tostring(p_BlueprintGuid)] or {}) do
-		if EBXManager:StructuralLeaf(l_Field) ~= nil then
-			return true
-		end
-	end
-
-	return false
-end
-
----Rebuild every live instance of a blueprint from a fresh clone after its LAYER changed: drop the
----clone (keeping the entry's identity, so the save still knows which vanilla ROD it replaced) and
----replay the instance's own overrides on top of the new layer. With nothing left to apply the object
----is still re-cloned (p_ForceReclone), so a revert of the last layer op brings it back to stock.
----Networked blueprints are skipped (their rebuild is the measured realm killer; structural ops are
----refused for them at Apply, so there is nothing of theirs on the layer to rebuild for).
----@return number rebuilt
-function GameObjectManager:RebuildInstancesOf(p_BlueprintGuid)
-	local s_BpGuid = tostring(p_BlueprintGuid)
-	local s_Guids = {}
-
-	for l_Guid, l_GO in pairs(self.m_GameObjects) do
-		if l_GO ~= nil and not l_GO.isPlaceholder and l_GO.blueprintCtrRef ~= nil and
-			tostring(l_GO.blueprintCtrRef.instanceGuid) == s_BpGuid then
-			table.insert(s_Guids, l_Guid)
-		end
-	end
-
-	local s_Rebuilt = 0
-	local s_HasLayer = self:BlueprintHasLayer(s_BpGuid)
-
-	for _, l_Guid in ipairs(s_Guids) do
-		local l_GO = self.m_GameObjects[l_Guid]
-
-		if l_GO ~= nil and not VehiclePreview:IsNetworkedBlueprint(l_GO) then
-			-- A VANILLA instance that Apply converted, with nothing left to materialise (layer empty,
-			-- no overrides of its own): put the level's own object back instead of re-cloning a
-			-- stock copy that stays tracked as a custom object forever.
-			if not s_HasLayer and next(l_GO.overrides or {}) == nil and self.m_ReplacedVanilla[l_Guid] ~= nil then
-				if self:RestoreReplacedVanilla(l_Guid) then
-					s_Rebuilt = s_Rebuilt + 1
-				end
-
-				goto next_instance
-			end
-
-			self:DropInstanceCloneDC(l_Guid)
-			l_GO.internalBlueprint = nil
-
-			local s_Ok, s_Err = pcall(function() l_GO:SetOverrides(l_GO.overrides or {}, true) end)
-
-			if s_Ok then
-				s_Rebuilt = s_Rebuilt + 1
-			else
-				m_Logger:Error("RebuildInstancesOf: '" .. tostring(l_GO.name) .. "' threw: " .. tostring(s_Err))
-			end
-		end
-
-		::next_instance::
-	end
-
-	return s_Rebuilt
-end
-
 ---Put a replaced VANILLA object back (see m_ReplacedVanilla). The Custom incarnation at the guid goes
 ---the way a user delete goes (entities destroyed, descendants untracked, clone dropped); the level's
 ---own object -- marked deleted by ReinstantiateFromClone, its entities disabled and still alive -- is
@@ -1909,11 +1154,6 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 	self.m_GameObjects[s_Guid] = s_Vanilla
 	self.m_VanillaGameObjectGuids[s_Guid] = s_Vanilla.guid
 
-	-- ForgetEntitiesOf dropped these when the vanilla object was marked deleted.
-	for l_InstanceId, _ in pairs(s_Vanilla.gameEntities or {}) do
-		self.m_EntityOwners[l_InstanceId] = s_Vanilla
-	end
-
 	-- Not p_AutoModified: isDeleted goes back to its original value and the field compares equal, so
 	-- the object is no longer user-modified and the save leaves it alone.
 	local s_Ok, s_Err = pcall(function() s_Vanilla:MarkAsUndeleted() end)
@@ -1928,421 +1168,6 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_Vanilla)
 
 	return true
-end
-
----Everything a client joining NOW has to be told about the blueprint layer: one entry per blueprint
----with a non-empty layer, shaped like the MapEditor:BlueprintOverrides payload Apply/Revert/restore
----broadcast. Sorted so a probe and a log line read the same every time.
----@return table[] { guid, overrides }
-function GameObjectManager:BlueprintLayerForJoin()
-	local s_Out = {}
-
-	for l_BpGuid, l_Overrides in pairs(self.m_BlueprintOverrides or {}) do
-		if type(l_Overrides) == 'table' and next(l_Overrides) ~= nil then
-			s_Out[#s_Out + 1] = { guid = tostring(l_BpGuid), overrides = l_Overrides }
-		end
-	end
-
-	table.sort(s_Out, function(a, b) return a.guid < b.guid end)
-
-	return s_Out
-end
-
----Server: send the current blueprint layer to ONE player, on join. The broadcast on Apply/Revert/
----restore reaches only the clients connected at that moment; a client joining later had an empty
----m_BlueprintOverrides and built its instances without the Applied components until the next reload.
----Called from the ClientReady handshake BEFORE the transaction sync, so the layer is in place when the
----client replays the commands that spawn the instances.
----@return number blueprints sent
-function GameObjectManager:SendBlueprintLayerTo(p_Player)
-	if p_Player == nil then
-		return 0
-	end
-
-	local s_Entries = self:BlueprintLayerForJoin()
-
-	for _, l_Entry in ipairs(s_Entries) do
-		NetEvents:SendTo('MapEditor:BlueprintOverrides', p_Player, json.encode(l_Entry))
-	end
-
-	m_Logger:Warning('BlueprintLayer: sent the layer of ' .. tostring(#s_Entries) .. ' blueprint(s) to ' ..
-		tostring(p_Player.name) .. ' on join')
-
-	return #s_Entries
-end
-
----The structural layer of every blueprint, for the project save: blueprintGuid -> { name, overrides }.
----Value-layer overrides are not included: those live in the shared container and reach the bake through
----m_AppliedBlueprints (the stock partition serialized under its own name); the editor never restored
----them on load either, and that is unchanged here.
-function GameObjectManager:ExportBlueprintLayer()
-	local s_Out = {}
-
-	for l_BpGuid, l_Overrides in pairs(self.m_BlueprintOverrides) do
-		local s_Structural = {}
-		local s_Any = false
-
-		for l_Path, l_Field in pairs(l_Overrides) do
-			if EBXManager:StructuralLeaf(l_Field) ~= nil then
-				s_Structural[l_Path] = l_Field
-				s_Any = true
-			end
-		end
-
-		if s_Any then
-			local s_Name = nil
-
-			for _, l_GO in pairs(self.m_GameObjects) do
-				if l_GO ~= nil and l_GO.blueprintCtrRef ~= nil and tostring(l_GO.blueprintCtrRef.instanceGuid) == l_BpGuid then
-					s_Name = l_GO.blueprintCtrRef.name
-					break
-				end
-			end
-
-			s_Out[l_BpGuid] = { name = s_Name, overrides = s_Structural }
-		end
-	end
-
-	return s_Out
-end
-
----Put a saved structural layer back (project load, before the project's objects are spawned, so each
----spawn's clone carries it). Replaces the layer's structural part per blueprint; value-layer entries
----are left alone. Published to clients when called on the server.
----@param p_Layer table blueprintGuid -> { name, overrides = path -> chain }
----@return number blueprints restored
-function GameObjectManager:RestoreBlueprintLayer(p_Layer)
-	local s_Count = 0
-
-	for l_BpGuid, l_Entry in pairs(p_Layer or {}) do
-		local s_BpGuid = tostring(l_BpGuid)
-		local s_Overrides = type(l_Entry) == 'table' and l_Entry.overrides or nil
-
-		if type(s_Overrides) == 'table' then
-			self.m_BlueprintOverrides[s_BpGuid] = self.m_BlueprintOverrides[s_BpGuid] or {}
-
-			for l_Path, l_Field in pairs(s_Overrides) do
-				if EBXManager:StructuralLeaf(l_Field) ~= nil then
-					self.m_BlueprintOverrides[s_BpGuid][tostring(l_Path)] = l_Field
-				end
-			end
-
-			s_Count = s_Count + 1
-
-			if not SharedUtils:IsClientModule() then
-				self:PublishBlueprintOverrides(s_BpGuid)
-			end
-		end
-	end
-
-	return s_Count
-end
-
----Revert ONE blueprint-layer override back to the value the game shipped.
----
----Vanilla is kept separately from the undo stack on purpose: undo walks back through applies in
----order, while this jumps straight to the floor no matter how many applies have stacked up.
-function GameObjectManager:RevertBlueprintOverride(p_BlueprintGuid, p_Path)
-	local s_BpGuid = tostring(p_BlueprintGuid)
-	local s_Overrides = self.m_BlueprintOverrides[s_BpGuid]
-	local s_Vanilla = self.m_VanillaValues[s_BpGuid]
-
-	if s_Overrides == nil or s_Overrides[p_Path] == nil then
-		m_Logger:Warning('RevertBlueprintOverride: no blueprint override at ' .. tostring(p_Path))
-		return false
-	end
-
-	-- A STRUCTURAL layer op has no vanilla value and never touched the shared container: reverting
-	-- it is dropping it from the layer and rebuilding every instance from a fresh clone (the same
-	-- re-clone path the instance-level structural revert uses, measured alive).
-	if EBXManager:StructuralLeaf(s_Overrides[p_Path]) ~= nil then
-		s_Overrides[p_Path] = nil
-
-		if next(s_Overrides) == nil then
-			self.m_AppliedBlueprints[s_BpGuid] = nil
-		end
-
-		local s_Rebuilt = self:RebuildInstancesOf(s_BpGuid)
-
-		if not SharedUtils:IsClientModule() then
-			self:PublishBlueprintOverrides(s_BpGuid)
-		end
-
-		m_Logger:Warning('RevertBlueprintOverride: ' .. tostring(p_Path) .. ' dropped from the layer; ' ..
-			tostring(s_Rebuilt) .. ' instance(s) rebuilt')
-
-		return true
-	end
-
-	if s_Vanilla == nil or s_Vanilla[p_Path] == nil then
-		-- Never guess. Without a recorded shipped value there is nothing honest to revert to.
-		m_Logger:Error('RevertBlueprintOverride: no vanilla value recorded for ' ..
-			tostring(p_Path) .. ' -- refusing to invent one')
-		return false
-	end
-
-	local s_Shared = nil
-
-	for _, l_GO in pairs(self.m_GameObjects) do
-		if l_GO ~= nil and l_GO.blueprintCtrRef ~= nil and
-			tostring(l_GO.blueprintCtrRef.instanceGuid) == s_BpGuid then
-			s_Shared = l_GO.blueprintCtrRef:Get()
-			break
-		end
-	end
-
-	if s_Shared == nil then
-		m_Logger:Error('RevertBlueprintOverride: blueprint not resolvable (' .. s_BpGuid .. ')')
-		return false
-	end
-
-	VehiclePreview:Restore()
-	VehiclePreview:Suspend()
-
-	local s_Ok = VehiclePreview:WriteChainValueByReplacement(s_Shared, s_Overrides[p_Path],
-		s_Vanilla[p_Path])
-
-	VehiclePreview:ForgetBlueprint(s_BpGuid)
-	VehiclePreview:Resume()
-
-	if not s_Ok then
-		m_Logger:Error('RevertBlueprintOverride: the write failed for ' .. tostring(p_Path))
-		return false
-	end
-
-	s_Overrides[p_Path] = nil
-
-	if next(s_Overrides) == nil then
-		self.m_AppliedBlueprints[s_BpGuid] = nil
-	end
-
-	if not SharedUtils:IsClientModule() then
-		self:PublishBlueprintOverrides(s_BpGuid)
-	end
-
-	m_Logger:Warning('RevertBlueprintOverride: ' .. tostring(p_Path) .. ' back to vanilla')
-
-	return true
-end
-
----Revert every blueprint-layer override on a blueprint. Reports how many actually went back.
-function GameObjectManager:RevertAllBlueprintOverrides(p_BlueprintGuid)
-	local s_BpGuid = tostring(p_BlueprintGuid)
-	local s_Paths = {}
-
-	for l_Path, _ in pairs(self.m_BlueprintOverrides[s_BpGuid] or {}) do
-		table.insert(s_Paths, l_Path)
-	end
-
-	local s_Done = 0
-
-	for _, l_Path in ipairs(s_Paths) do
-		if self:RevertBlueprintOverride(s_BpGuid, l_Path) then
-			s_Done = s_Done + 1
-		end
-	end
-
-	return s_Done, #s_Paths
-end
-
----Undo the most recent "apply to blueprint", restoring the values it overwrote.
----
----Apply mutates the SHARED blueprint, so undoing it has to write the old values back the same way
----(by replacement -- an in-place write is what makes a blueprint unspawnable). Returns how many
----paths were restored so the caller can report honestly instead of implying success.
-function GameObjectManager:UndoApplyOverridesToBlueprint(p_Guid)
-	if self.m_AppliedUndo == nil or #self.m_AppliedUndo == 0 then
-		m_Logger:Warning('UndoApply: nothing on the apply-undo stack')
-		return false, 0
-	end
-
-	local s_Entry = table.remove(self.m_AppliedUndo)
-	local s_GameObject = self.m_GameObjects[tostring(s_Entry.guid)]
-
-	if s_GameObject == nil or s_GameObject.blueprintCtrRef == nil then
-		m_Logger:Error('UndoApply: the applying object is gone (' .. tostring(s_Entry.guid) .. ')')
-		return false, 0
-	end
-
-	local s_Shared = s_GameObject.blueprintCtrRef:Get()
-
-	if s_Shared == nil then
-		m_Logger:Error('UndoApply: shared blueprint not resolvable')
-		return false, 0
-	end
-
-	VehiclePreview:Restore()
-	VehiclePreview:Suspend()
-
-	local s_Restored = 0
-
-	for l_Key, l_Field in pairs(s_Entry.fields) do
-		local s_Before = s_Entry.previous[l_Key]
-
-		if s_Before ~= nil then
-			local s_Ok = VehiclePreview:WriteChainValueByReplacement(s_Shared, l_Field, s_Before)
-
-            if s_Ok then
-				s_Restored = s_Restored + 1
-			else
-				m_Logger:Error("UndoApply: could not restore '" .. tostring(l_Key) .. "'")
-			end
-		else
-			m_Logger:Error("UndoApply: no pre-apply value recorded for '" .. tostring(l_Key) ..
-				"' -- leaving it as applied rather than guessing")
-		end
-	end
-
-	VehiclePreview:ForgetBlueprint(tostring(s_Entry.blueprintGuid))
-	VehiclePreview:Resume()
-
-	-- Put the LAYER back for the value keys as well: the entry an earlier apply left there, or none.
-	if s_Entry.layerBefore ~= nil and next(s_Entry.layerBefore) ~= nil then
-		local s_BpKey = tostring(s_Entry.blueprintGuid)
-		local s_Layer = self.m_BlueprintOverrides[s_BpKey] or {}
-
-		for l_Key, l_Before in pairs(s_Entry.layerBefore) do
-			if l_Before == false then
-				s_Layer[l_Key] = nil
-			else
-				s_Layer[l_Key] = l_Before
-			end
-		end
-
-		self.m_BlueprintOverrides[s_BpKey] = s_Layer
-
-		if next(s_Layer) == nil then
-			self.m_AppliedBlueprints[s_BpKey] = nil
-		end
-
-		if not SharedUtils:IsClientModule() then
-			self:PublishBlueprintOverrides(s_Entry.blueprintGuid)
-		end
-	end
-
-	-- Structural ops that apply moved onto the layer: take them off it again and rebuild the
-	-- instances (nothing was ever written to the shared container for these).
-	if s_Entry.structural ~= nil and next(s_Entry.structural) ~= nil then
-		local s_Layer = self.m_BlueprintOverrides[tostring(s_Entry.blueprintGuid)] or {}
-		local s_Dropped = 0
-
-		for l_Key, _ in pairs(s_Entry.structural) do
-			if s_Layer[l_Key] ~= nil then
-				s_Layer[l_Key] = nil
-				s_Dropped = s_Dropped + 1
-			end
-		end
-
-		if s_Dropped > 0 then
-			if next(s_Layer) == nil then
-				self.m_AppliedBlueprints[tostring(s_Entry.blueprintGuid)] = nil
-			end
-
-			self:RebuildInstancesOf(s_Entry.blueprintGuid)
-
-			if not SharedUtils:IsClientModule() then
-				self:PublishBlueprintOverrides(s_Entry.blueprintGuid)
-			end
-
-			s_Restored = s_Restored + s_Dropped
-		end
-	end
-
-	m_Logger:Warning('UndoApply: restored ' .. s_Restored .. ' path(s) on ' ..
-		tostring(s_GameObject.name))
-
-	return s_Restored > 0, s_Restored
-end
-
----Server: a client is asking for up-to-date boxes for the objects it has selected.
----
----Only the selected ones, and only while they are selected: a vehicle under physics needs its box
----re-sent to stay on it, but doing that for every spawned object all the time is a lot of traffic
----for boxes nobody is looking at.
-function GameObjectManager:OnRequestBoxes(p_Player, p_Payload)
-	local s_Ok, s_Guids = pcall(function() return json.decode(p_Payload) end)
-
-	if not s_Ok or type(s_Guids) ~= 'table' then
-		return
-	end
-
-	local s_Hit, s_Miss = 0, 0
-
-	for _, l_Guid in ipairs(s_Guids) do
-		local s_GameObject = self.m_GameObjects[tostring(l_Guid)]
-
-		if s_GameObject ~= nil then
-			s_Hit = s_Hit + 1
-			self:ReplicateSpatialEntities(s_GameObject, p_Player)
-		else
-			s_Miss = s_Miss + 1
-		end
-	end
-
-	m_Diag('REQ-BOXES asked=' .. #s_Guids .. ' found=' .. s_Hit .. ' missing=' .. s_Miss)
-end
-
----Client: adopt the spatial entities the server just sent, then refresh the WebUI.
-function GameObjectManager:OnReplicatedEntities(p_Payload)
-	local s_Ok, s_Data = pcall(function() return json.decode(p_Payload) end)
-
-	if not s_Ok or type(s_Data) ~= 'table' or s_Data.guid == nil then
-		return
-	end
-
-	local s_GameObject = self.m_GameObjects[tostring(s_Data.guid)]
-
-	if s_GameObject == nil then
-		-- The server finishes its spawn before the client registers its own GameObject, so this
-		-- payload routinely arrives early. Dropping it lost the vehicle's only source of AABB data
-		-- on this realm; retry briefly instead.
-		local s_Attempt = (self.m_ReplicaRetries and self.m_ReplicaRetries[tostring(s_Data.guid)] or 0) + 1
-
-		self.m_ReplicaRetries = self.m_ReplicaRetries or {}
-		self.m_ReplicaRetries[tostring(s_Data.guid)] = s_Attempt
-
-		if s_Attempt <= 20 then
-			Timer:Simple(0.5, function() self:OnReplicatedEntities(p_Payload) end)
-		else
-			m_DiagNet('MapEditor:AabbDiag',
-				'REPL-RECV obj=' .. tostring(s_Data.guid):sub(-6) .. ' GAVE UP: object never appeared')
-		end
-
-		return
-	end
-
-	self.m_ReplicaRetries = self.m_ReplicaRetries or {}
-	self.m_ReplicaRetries[tostring(s_Data.guid)] = nil
-
-	local s_Added = 0
-
-	for _, l_Entity in pairs(s_Data.entities or {}) do
-		local s_Existing = s_GameObject.gameEntities[l_Entity.instanceId]
-
-		if s_Existing == nil then
-			-- Never clobber an entity the client genuinely owns; this only fills a gap.
-			s_GameObject.gameEntities[l_Entity.instanceId] = ReplicatedSpatialEntity {
-				instanceId = l_Entity.instanceId,
-				typeName = l_Entity.typeName,
-				indexInBlueprint = l_Entity.indexInBlueprint,
-				transform = l_Entity.transform,
-				aabb = l_Entity.aabb,
-			}
-			s_Added = s_Added + 1
-		elseif s_Existing.isReplicated then
-			-- A refresh: the vehicle drives away under physics and the box has to follow it. Only
-			-- ever update our OWN stub -- a real GameEntity is the client's and is left alone.
-			s_Existing:Update(l_Entity.transform, l_Entity.aabb)
-		end
-	end
-
-	m_DiagNet('MapEditor:AabbDiag',
-		'REPL-RECV obj=' .. tostring(s_Data.guid):sub(-6) .. ' added=' .. s_Added ..
-		' sent=' .. tostring(#(s_Data.entities or {})))
-
-	if s_Added > 0 then
-		Events:DispatchLocal('GameObjectManager:GameObjectReady', s_GameObject)
-	end
 end
 
 ---Is p_Object p_Ancestor itself, or nested somewhere beneath it?
@@ -2450,24 +1275,17 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 			self.m_InstanceClones[tostring(p_Guid)] = nil
 			self.m_PendingReinstantiate[tostring(p_Guid)] = nil
 		end
+
+		-- m_EntityOwners / m_ProcessedEntities / m_PendingEntities were written per entity and NEVER
+		-- pruned, so every entity the editor ever saw kept an entry -- and m_EntityOwners holds a
+		-- strong reference to the GameObject, which kept the whole object alive after deletion too.
+		-- Spawning freely for a couple of minutes was enough to exhaust the game's memory
+		-- ("Your game has run out of memory", exit code 8). A vanilla object stays tracked with its
+		-- disabled entities for undo, so its entries stay as well.
+		self:ForgetEntitiesOf(s_GameObject)
 	end
 
-	self.m_Placeholders[tostring(p_Guid)] = nil
-
-	-- Forget this object's entities.
-	--
-	-- m_EntityOwners / m_ProcessedEntities / m_PendingEntities were written per entity and NEVER
-	-- pruned, so every entity the editor ever saw kept an entry -- and m_EntityOwners holds a
-	-- strong reference to the GameObject, which kept the whole object alive after deletion too.
-	-- Spawning freely for a couple of minutes was enough to exhaust the game's memory
-	-- ("Your game has run out of memory", exit code 8).
-	self:ForgetEntitiesOf(s_GameObject)
-
-	-- Give the object's live-preview shell back, or the pool leaks a slot per deleted vehicle.
-	ShellPool:Release(p_Guid)
-
-	-- A deleted object must not leave its preview written into the shared blueprint.
-	VehiclePreview:ClearFor(p_Guid)
+	Placeholders.m_Placeholders[tostring(p_Guid)] = nil
 
 	return true
 end
@@ -2586,15 +1404,15 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	s_TransferData.variation = p_Variation
 
 	self:DeleteGameObject(p_Guid, true)
-	--function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn)
 	self:InvokeBlueprintSpawn(p_Guid, "server", s_TransferData.blueprintCtrRef.partitionGuid, s_TransferData.blueprintCtrRef.instanceGuid, s_TransferData.parentData, s_TransferData.transform, p_Variation, false, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
 	return true
 end
 
--- [M1] Register a per-instance blueprint clone for an editor GameObject. p_OriginalRefTable is
+-- [M1] Register a per-instance blueprint clone for an editor GameObject. p_Copies is the map
+-- DataContainerExt:DeepCopy returned with it (original guid -> copy). p_OriginalRefTable is
 -- the object's ORIGINAL blueprintCtrRef (as a table) — the create hook restores it after a
 -- clone respawn, since the clone's own guid isn't registered in InstanceParser/ResourceManager.
-function GameObjectManager:RegisterInstanceClone(p_Guid, p_CloneDC, p_OriginalRefTable, p_VanillaRef)
+function GameObjectManager:RegisterInstanceClone(p_Guid, p_CloneDC, p_Copies, p_OriginalRefTable, p_VanillaRef)
 	-- vanillaRef is the LEVEL's ReferenceObjectData this instance came from, not the blueprint.
 	-- Editing a vanilla object's EBX re-registers it as Custom, and the respawn built a fresh
 	-- GameObject with an empty originalRef — so the save no longer said which vanilla ROD to
@@ -2604,9 +1422,13 @@ function GameObjectManager:RegisterInstanceClone(p_Guid, p_CloneDC, p_OriginalRe
 
 	self.m_InstanceClones[tostring(p_Guid)] = {
 		dc = p_CloneDC,
+		copies = p_Copies,
 		originalRef = p_OriginalRefTable,
 		vanillaRef = p_VanillaRef or (s_Existing ~= nil and s_Existing.vanillaRef or nil),
 	}
+
+	-- A rebuild queued from the previous clone would bring it back.
+	self.m_PendingReinstantiate[tostring(p_Guid)] = nil
 end
 
 -- Forget an object's clone CONTAINER but keep the entry's identity (originalRef, vanillaRef), so the
@@ -2617,6 +1439,7 @@ function GameObjectManager:DropInstanceCloneDC(p_Guid)
 
 	if s_Entry ~= nil then
 		s_Entry.dc = nil
+		s_Entry.copies = nil
 	end
 
 	self.m_PendingReinstantiate[tostring(p_Guid)] = nil
@@ -2670,33 +1493,7 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 
 	local s_ObjectBlueprint = _G[p_CloneDC.typeInfo.name](p_CloneDC)
 
-	-- Networked blueprints cannot be built from a runtime clone. The engine either builds nothing
-	-- (returns nil) or faults outright, and no amount of registering, partition-adding or renaming
-	-- the clone changes that -- seven configurations measured in docs/vehicle-edit-crash.md.
-	--
-	-- What does work: only the SPAWN ROOT has to be a baked resource; everything it references may
-	-- be synthesized (docs/bake-pipeline.md §10). So for these we spawn from a pooled baked SHELL
-	-- wired to this clone's data, instead of from the clone itself.
-	--
-	-- With no baked pool ShellPool:Acquire returns nil and we spawn the clone directly, exactly as
-	-- before: correct for static objects, and for networked ones simply no live preview (the edit
-	-- is still recorded and still bakes correctly).
-	local s_SpawnDC = p_CloneDC
-	local s_Shell = nil
-
-	if s_ObjectBlueprint.needNetworkId == true then
-		s_Shell = ShellPool:Acquire(p_GameObjectGuid, p_CloneDC)
-
-		if s_Shell ~= nil then
-			s_SpawnDC = s_Shell
-		end
-	end
-
-	-- Key the bookkeeping on whatever we actually spawn: OnEntityCreateFromBlueprint looks the
-	-- entity up by the guid of the blueprint it was built from.
-	local s_CloneGuid = tostring(s_SpawnDC.instanceGuid)
-
-	self.m_PendingCustomBlueprintGuids[s_CloneGuid] = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp, prefab = p_Prefab }
+	local s_Record = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp, prefab = p_Prefab }
 
 	local s_Params = EntityCreationParams()
 	s_Params.transform = p_LinearTransform
@@ -2710,31 +1507,16 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 	-- the FIRST spawn, while the identical call with networked = true succeeds. A leftover
 	-- diagnostic pinned this to false, which meant every post-edit respawn of a vehicle was doing
 	-- the fatal thing.
-	-- Read the flag off whatever we are spawning: a shell carries needNetworkId = true from the
-	-- bake, and a static object's clone carries the original's value.
-	s_Params.networked = _G[s_SpawnDC.typeInfo.name](s_SpawnDC).needNetworkId == true
+	s_Params.networked = s_ObjectBlueprint.needNetworkId == true
 
-	-- Same reasoning as InvokeBlueprintSpawn: never build entities while a preview is written into
-	-- the shared blueprint.
+	-- While suspended, a networked object that re-enters SetOverrides is refreshed by Disable/Enable (VehiclePreview:Show).
 	VehiclePreview:Suspend()
 
-	self.m_SpawningForGuid = tostring(p_GameObjectGuid)
-	local s_Ok, s_EntityBus = pcall(function()
-		return EntityManager:CreateEntitiesFromBlueprint(s_SpawnDC, s_Params)
-	end)
-	self.m_SpawningForGuid = nil
+	local s_EntityBus = self:CreateSpawnEntities(p_CloneDC, s_Params, s_Record)
 	VehiclePreview:Resume()
 
-
-	if not s_Ok or s_EntityBus == nil then
-		m_Logger:Error("Spawning from " .. (s_Shell ~= nil and "shell" or "clone") ..
-			" failed: " .. tostring(s_EntityBus))
-		self.m_PendingCustomBlueprintGuids[s_CloneGuid] = nil
-
-		-- Hand the shell back; holding it would leak a pool slot on every failed respawn.
-		if s_Shell ~= nil then
-			ShellPool:Release(p_GameObjectGuid)
-		end
+	if s_EntityBus == nil then
+		m_Logger:Error("Spawning from clone failed")
 
 		return false
 	end
@@ -2742,349 +1524,21 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 	if SharedUtils:IsClientModule() and not s_Params.networked and (p_Variation or 0) == 0 then
 		for _, l_Override in pairs(p_Overrides or {}) do
 			if GameObject.MaterialSlot(l_Override) then
-				local s_Entity = s_EntityBus:GetEntity(s_ObjectBlueprint.object)
+				-- GetEntity finds nothing for a blueprint's root object, so match the bus's entities by data.
+				local s_ObjectGuid = tostring(s_ObjectBlueprint.object.instanceGuid)
+				local s_Entity = nil
+				for _, l_Entity in pairs(s_EntityBus.entities) do
+					if l_Entity.data ~= nil and tostring(l_Entity.data.instanceGuid) == s_ObjectGuid then
+						s_Entity = l_Entity
+						break
+					end
+				end
 				if s_Entity == nil or not ClientUtils:ApplyMaterialOverrides(s_Entity) then
 					m_Logger:Warning('Could not apply material overrides to ' .. tostring(p_GameObjectGuid))
 				end
 				break
 			end
 		end
-	end
-
-	return true
-end
-
--- [M3] "Apply to Blueprint" (Unity Apply-to-Prefab). Promote one instance's per-instance EBX
--- overrides onto the SHARED base blueprint, then rebuild every instance of that blueprint so they
--- pick up the new base. Siblings that have their OWN overrides keep them layered on top (they get
--- re-cloned from the new base and re-apply their overrides); the applying instance's overrides are
--- cleared, since they're now the base.
---
--- Reuses only proven-safe paths: the shared blueprint is a REGISTERED DC (so writing to it +
--- Disable/Enable is the original, crash-free EBX path), and re-cloning goes back through the
--- client-only SetOverrides from M1.
-function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
-	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
-
-	if s_GameObject == nil then
-		m_Logger:Error("ApplyOverridesToBlueprint: object " .. tostring(p_Guid) .. " does not exist")
-		return false
-	end
-
-	if s_GameObject.overrides == nil or next(s_GameObject.overrides) == nil then
-		m_Logger:Warning("ApplyOverridesToBlueprint: nothing to apply for " .. tostring(p_Guid))
-		return false
-	end
-
-	local s_BpGuid = tostring(s_GameObject.blueprintCtrRef.instanceGuid)
-
-	-- Undo any live preview BEFORE touching the shared blueprint, then keep previews OFF for the
-	-- rest of Apply.
-	--
-	-- A preview is a temporary write to this same DC. Restoring first stops Apply recording preview
-	-- values as the user's intent and baking them. Suspending matters just as much: step 3 rebuilds
-	-- every instance of this blueprint, each rebuild re-enters SetOverrides, and a sibling carrying
-	-- its own overrides would preview them onto the shared blueprint while Apply is walking it.
-	VehiclePreview:Restore()
-	VehiclePreview:Suspend()
-
-	-- 1) Write the applying instance's overrides onto the SHARED registered blueprint DC.
-	local s_Shared = s_GameObject.blueprintCtrRef:Get()
-
-	if s_Shared == nil then
-		m_Logger:Error("ApplyOverridesToBlueprint: shared blueprint not resolvable for " .. tostring(p_Guid))
-		VehiclePreview:Resume()
-		return false
-	end
-
-	local s_Applied = s_GameObject.overrides
-
-	-- Keep any override whose write to the SHARED blueprint did not land.
-	--
-	-- SetField returns nil (or '') when it refuses or fails a write -- a reference it could not
-	-- resolve, a type mismatch it refused rather than crash the client, or a chain that does not
-	-- traverse on the shared container the way it did on the per-instance clone. This loop used to
-	-- ignore that result while step 3 below cleared the instance's overrides unconditionally, so a
-	-- failed write SILENTLY DISCARDED the user's edit: the value snapped back to base on Apply with
-	-- nothing logged. Reported from the field as "changes to reference children get reverted when I
-	-- press apply".
-	--
-	-- A failed write is now kept as an instance override (it still applies to THIS object via its
-	-- own clone, which is where it was working before Apply) and reported. Losing the edit is the
-	-- one outcome that is never acceptable.
-	local s_Failed = {}
-	local s_FailedCount = 0
-
-	-- VALUE chains are written onto the shared container by replacement (below). STRUCTURAL ops
-	-- (component add/remove) cannot be: the array sits on the blueprint's ROOT object, and the two
-	-- ways of writing that are both measured client killers (in place poisons every later spawn;
-	-- ReplaceInstance of the root is the refused top-level write). They go onto the blueprint LAYER
-	-- instead and are materialised per instance through the clone path (GetBlueprintLayerOps):
-	-- every instance is rebuilt from a fresh clone carrying them, every later spawn gets one too,
-	-- and the save persists the layer (ProjectManager). The shared container is never touched.
-	-- Refused for a NETWORKED blueprint, whose instances cannot be rebuilt from a clone at all.
-	local s_Values = {}
-	local s_Structural = {}
-	local s_Networked = false
-
-	pcall(function() s_Networked = s_Shared.needNetworkId == true end)
-
-	-- An add and a remove of the SAME runtime element (the instance added a component, then removed
-	-- it: both ops stay recorded and replay to nothing) cancel out here instead of riding onto the
-	-- layer as a pair every instance would replay for no effect.
-	local s_Cancelled = {}
-
-	for l_Key, l_Field in pairs(s_Applied) do
-		local s_Op = EBXManager:StructuralLeaf(l_Field)
-
-		if s_Op ~= nil and s_Op.op == 'remove' then
-			local s_AddKey = tostring(l_Key):gsub('#remove:', '#add:')
-
-			if s_Applied[s_AddKey] ~= nil then
-				s_Cancelled[l_Key] = true
-				s_Cancelled[s_AddKey] = true
-			end
-		end
-	end
-
-	for l_Key, l_Field in pairs(s_Applied) do
-		if s_Cancelled[l_Key] then
-			m_Logger:Write("ApplyOverridesToBlueprint: '" .. tostring(l_Key) .. "' cancels against its pair; not applied")
-		elseif EBXManager:StructuralLeaf(l_Field) ~= nil then
-			if s_Networked then
-				m_Logger:Error("ApplyOverridesToBlueprint: refusing to put '" .. tostring(l_Key) ..
-					"' on the blueprint layer of networked blueprint " .. tostring(s_GameObject.blueprintCtrRef.name) ..
-					" (its instances cannot be rebuilt from a clone); keeping it as an instance override.")
-				s_Failed[l_Key] = l_Field
-				s_FailedCount = s_FailedCount + 1
-			else
-				s_Structural[l_Key] = l_Field
-			end
-		else
-			s_Values[l_Key] = l_Field
-		end
-	end
-
-	-- Snapshot what the blueprint held BEFORE this apply, so undo has something to restore.
-	-- ApplyBlueprintOverridesCommand.undo() used to be an empty no-op: the entry still sat in the
-	-- history, so undoing it moved the pointer, reverted nothing, and every vehicle spawned
-	-- afterwards still carried the applied value. Reported as "I reverted my gravity change with
-	-- the history but newly spawned ones still get the gravity I set".
-	local s_Previous = {}
-
-	for l_Key, l_Field in pairs(s_Values) do
-		local s_Ok, s_Before = pcall(function()
-			return VehiclePreview:ReadChain(s_Shared, l_Field)
-		end)
-
-		if s_Ok and s_Before ~= nil then
-			s_Previous[l_Key] = s_Before
-
-			-- Vanilla is whatever this path held the FIRST time anything applied to it. Only
-			-- record it once: on the second apply, "the previous value" is the first apply's
-			-- value, and treating that as vanilla would make the shipped value unreachable.
-			self.m_VanillaValues[s_BpGuid] = self.m_VanillaValues[s_BpGuid] or {}
-
-			if self.m_VanillaValues[s_BpGuid][l_Key] == nil then
-				self.m_VanillaValues[s_BpGuid][l_Key] = s_Before
-			end
-		end
-	end
-
-	-- What the blueprint LAYER held for each key before this apply (false = nothing), so undo can put
-	-- the layer back too. Undo used to restore the value on the blueprint but leave the value key on
-	-- the layer: the inspector kept showing a blueprint override for a value that was stock again
-	-- (blueprint_layer_e2e's cleanup check, 2026-12-11).
-	local s_LayerBefore = {}
-	local s_ExistingLayer = self.m_BlueprintOverrides[s_BpGuid] or {}
-
-	for l_Key, _ in pairs(s_Values) do
-		s_LayerBefore[l_Key] = s_ExistingLayer[l_Key] or false
-	end
-
-	self.m_AppliedUndo = self.m_AppliedUndo or {}
-	table.insert(self.m_AppliedUndo, { blueprintGuid = s_BpGuid, previous = s_Previous,
-		fields = s_Values, structural = s_Structural, guid = tostring(p_Guid), layerBefore = s_LayerBefore })
-
-	local s_ValueApplied = 0
-
-	for l_Key, l_Field in pairs(s_Values) do
-		-- Write by REPLACEMENT, not in place.
-		--
-		-- An in-place write makes the shared blueprint's containers writable, and spawning that
-		-- vehicle afterwards kills the client -- which is why this used to poison the blueprint for
-		-- the rest of the session and spawns had to be refused. Replacement swaps in a modified copy
-		-- and leaves the original untouched, so the blueprint stays spawnable.
-		-- pcall because a single unresolvable path used to throw out of C++ and abort the WHOLE
-		-- apply: every other override in the same press was silently lost, and the instance's
-		-- overrides were cleared regardless, so the edit vanished with nothing written.
-		local s_Called, s_Ok, s_Why = pcall(function()
-			return VehiclePreview:WriteChainByReplacement(s_Shared, l_Field)
-		end)
-
-		if not s_Called then
-			s_Why = 'threw: ' .. tostring(s_Ok)
-			s_Ok = false
-		end
-		local s_Path = s_Ok and l_Key or nil
-
-		if not s_Ok then
-			m_Logger:Error("ApplyOverridesToBlueprint: replacement write failed for '" ..
-				tostring(l_Key) .. "': " .. tostring(s_Why))
-		end
-
-		if s_Ok and s_Path ~= nil and s_Path ~= '' then
-			-- The applied value now lives on the BLUEPRINT layer. It is still an override -- just
-			-- one that belongs to every instance of this blueprint rather than to this object --
-			-- so it stays visible and stays revertible.
-			self.m_BlueprintOverrides[s_BpGuid] = self.m_BlueprintOverrides[s_BpGuid] or {}
-			self.m_BlueprintOverrides[s_BpGuid][l_Key] = l_Field
-			s_ValueApplied = s_ValueApplied + 1
-		end
-
-		if s_Path == nil or s_Path == '' then
-			s_Failed[l_Key] = l_Field
-			s_FailedCount = s_FailedCount + 1
-			m_Logger:Error("ApplyOverridesToBlueprint: could not write '" .. tostring(l_Key) ..
-				"' onto the shared blueprint " .. tostring(s_GameObject.blueprintCtrRef.name) ..
-				"; keeping it as an instance override instead of discarding the edit.")
-		end
-	end
-
-	if s_FailedCount > 0 then
-		m_Logger:Error("ApplyOverridesToBlueprint: " .. tostring(s_FailedCount) .. " of " ..
-			tostring(GetLength(s_Applied)) .. " override(s) did not apply to the shared blueprint.")
-	end
-
-	-- Structural ops: onto the LAYER (see above). Instances are rebuilt in step 3 whenever the
-	-- layer changed, clone-less ones included, since the layer only exists inside a clone.
-	local s_LayerChanged = false
-
-	for l_Key, l_Field in pairs(s_Structural) do
-		self.m_BlueprintOverrides[s_BpGuid] = self.m_BlueprintOverrides[s_BpGuid] or {}
-		self.m_BlueprintOverrides[s_BpGuid][l_Key] = l_Field
-		s_LayerChanged = true
-		m_Logger:Warning("ApplyOverridesToBlueprint: '" .. tostring(l_Key) .. "' is now on the blueprint layer of " ..
-			tostring(s_GameObject.blueprintCtrRef.name) .. " (applied to every instance through its clone)")
-	end
-
-	-- Remember that this blueprint's shared DC is no longer stock. The overrides are cleared from
-	-- the instance right after this, so this table is the ONLY remaining record that the baked
-	-- level has to ship a modified copy of the blueprint (GH #396).
-	-- NOT marked unspawnable any more: Apply writes by replacement above, so the blueprint's own
-	-- containers were never made writable and it stays safe to spawn.
-
-	-- The applied value IS the baseline now, so any preview restore data for this blueprint is
-	-- stale. Left in place, the next restore would put the pre-Apply value back and undo this.
-	VehiclePreview:ForgetBlueprint(s_BpGuid)
-
-	-- Only when a VALUE actually landed on the shared container: a structural-only apply changes
-	-- nothing in the stock partition (the layer travels in each instance's clone and overlay row),
-	-- so shadowing the stock partition with an identical copy would be noise in the bake.
-	if s_ValueApplied > 0 then
-		self.m_AppliedBlueprints[s_BpGuid] = {
-			partitionGuid = tostring(s_GameObject.blueprintCtrRef.partitionGuid),
-			name = tostring(s_GameObject.blueprintCtrRef.name),
-		}
-	end
-
-	-- Mirror the blueprint layer to the client.
-	--
-	-- Apply runs on the SERVER, but the transfer data the inspector reads is built on the CLIENT,
-	-- against the client's own GameObjectManager. Without this the client's table stays empty and
-	-- every object reports zero blueprint overrides -- the applied value is invisible again, which
-	-- is the whole bug this layer exists to fix.
-	if not SharedUtils:IsClientModule() then
-		self:PublishBlueprintOverrides(s_BpGuid)
-	end
-
-	-- 2) Collect every instance of this blueprint BEFORE we start respawning (respawns mutate
-	--    m_GameObjects, so we can't iterate it live).
-	local s_InstanceGuids = {}
-
-	for l_Guid, l_GO in pairs(self.m_GameObjects) do
-		if l_GO ~= nil and l_GO.blueprintCtrRef ~= nil and
-			tostring(l_GO.blueprintCtrRef.instanceGuid) == s_BpGuid then
-			table.insert(s_InstanceGuids, l_Guid)
-		end
-	end
-
-	-- 3) Rebuild each instance against the new base.
-	--
-	-- SKIPPED for networked blueprints. Rebuilding an instance re-enters the spawn path, and doing
-	-- that for a vehicle right after its blueprint changed is what kills the realm -- measured:
-	-- edit + Apply + spawn survived one round and killed the server on the second, while a preview
-	-- alone (no Apply) survives 6 of 6. The instances do not need it: the value is already on the
-	-- shared blueprint, so anything spawned from here on carries it, and the live ones pick it up on
-	-- the next level load or bake.
-	local s_SkipRebuild = false
-
-	pcall(function()
-		s_SkipRebuild = s_Shared ~= nil and s_Shared.needNetworkId == true
-	end)
-
-	if s_SkipRebuild then
-		m_Logger:Write("ApplyOverridesToBlueprint: not rebuilding instances of '" ..
-			tostring(s_GameObject.blueprintCtrRef.name) .. "' -- rebuilding a networked blueprint's " ..
-			"instances crashes the realm. New spawns carry the value; existing ones need a reload.")
-
-		-- The applier's overrides still have to move to the blueprint layer. Skipping the loop
-		-- above skipped this too, so after Apply the server kept the instance overrides while the
-		-- CAR told the WebUI they were gone: the two disagreed, the object stayed "modified", a
-		-- save carried the value twice (instance + applied blueprint), and the harness read
-		-- instance=[gravity] blueprint=[gravity] after every apply. Keep only the writes that
-		-- failed (they never became the base); the clone stays, it holds the same values the base
-		-- now has, and no respawn happens here.
-		s_GameObject.overrides = s_Failed
-		s_GameObject:SetField('overrides', s_GameObject.overrides)
-	end
-
-	for _, l_Guid in ipairs(s_SkipRebuild and {} or s_InstanceGuids) do
-		local l_GO = self.m_GameObjects[l_Guid]
-
-		if l_GO ~= nil then
-			local l_HadClone = self.m_InstanceClones[l_Guid] ~= nil
-			local l_IsApplier = (l_Guid == tostring(p_Guid))
-			-- The applier's overrides are now the base -> drop them, EXCEPT any that failed to
-			-- write onto the shared blueprint: those never became the base, so dropping them
-			-- would throw the edit away.
-			local l_Remaining = l_IsApplier and s_Failed or l_GO.overrides
-
-			-- Reset any per-instance clone so it re-clones from the MUTATED shared base.
-			self.m_InstanceClones[l_Guid] = nil
-			l_GO.internalBlueprint = nil
-			l_GO.overrides = {}
-			l_GO:SetField('overrides', l_GO.overrides)
-
-			if l_HadClone or next(l_Remaining) ~= nil or s_LayerChanged then
-				-- Was unique (or still has its own overrides, or the layer changed): re-clone from
-				-- the new base and re-apply the remaining overrides. SetOverrides respawns
-				-- client-side only (safe). A layer change rebuilds clone-less instances too: the
-				-- layer exists only inside a clone, so Disable/Enable would show nothing.
-				l_GO:SetOverrides(l_Remaining, s_LayerChanged)
-			else
-				-- Clone-less, no overrides: its live entities read the shared DC directly, so a
-				-- Disable/Enable re-reads the new base (the original crash-free refresh).
-				l_GO:Disable(true)
-				l_GO:Enable(true)
-			end
-		end
-	end
-
-	VehiclePreview:Resume()
-
-	-- Tell every client what the APPLIER now carries of its own. The command's echo (a SetField
-	-- result flagged replaceOverrides) reaches a WebUI only through the realm that ran the command
-	-- locally -- and for a networked object (a vehicle) the client's own Apply has nothing to apply,
-	-- so no echo came and the WebUI kept showing the moved value as a personal override (measured
-	-- 2026-12-10, blueprint_layer_e2e.py: personal 1 after Apply while the server held {}).
-	if not SharedUtils:IsClientModule() then
-		local s_Applier = self:GetGameObject(p_Guid)
-
-		NetEvents:Broadcast('MapEditor:InstanceOverrides', json.encode({
-			guid = tostring(p_Guid),
-			overrides = s_Applier ~= nil and s_Applier.overrides or {},
-		}))
 	end
 
 	return true
@@ -3112,7 +1566,7 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		typeName = s_Entity.typeInfo.name,
 		-- Created while one of our own spawns was in flight, so it's ours to free later.
 		-- Everything the level creates on its own falls outside the window and stays untagged.
-		isEditorSpawned = self.m_SpawningForGuid ~= nil,
+		isEditorSpawned = self.m_CurrentSpawn ~= nil,
 	}
 	local s_PartitionGuid = InstanceParser:GetPartition(p_EntityData.instanceGuid);
 	s_GameEntity.initiatorRef = CtrRef {
@@ -3144,35 +1598,9 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 	-- bus, and vehicles get their boxes replicated from the server (the client never sees a
 	-- networked vehicle's entities at all). Level objects still rely on the slot, so they keep it.
 	if s_PendingGameObject ~= nil and self.m_BlueprintStack[#self.m_BlueprintStack] == nil and
-		not s_PendingGameObject.wasInjected and
 		(s_PendingGameObject.origin == GameObjectOriginType.Custom or
 			s_PendingGameObject.origin == GameObjectOriginType.CustomChild) then
 		return
-	end
-
-	-- TEMP DIAG (AABB mis-association, reported 2026-08-26): the outline follows the WRONG vehicle.
-	-- m_PendingBlueprint is keyed by PARTITION, and two BMP2s share one partition, so this slot is
-	-- a single cell two objects fight over. Log every time the entity we are about to attach lands
-	-- on an object other than the one being spawned. Silence here means this route is innocent.
-	if DIAG_ENABLED and s_PendingGameObject ~= nil and self.m_SpawningForGuid ~= nil and
-		tostring(s_PendingGameObject.guid) ~= self.m_SpawningForGuid then
-		local s_Line = 'MISMATCH entity->object=' .. tostring(s_PendingGameObject.guid):sub(-6) ..
-			' spawningFor=' .. tostring(self.m_SpawningForGuid):sub(-6)
-
-		if SharedUtils:IsClientModule() then
-			m_DiagNet('MapEditor:AabbDiag', s_Line)
-		else
-			m_Diag('AABB-DIAG SERVER ' .. s_Line)
-		end
-	elseif DIAG_ENABLED and s_PendingGameObject ~= nil and self.m_SpawningForGuid == nil then
-		local s_Line = 'LATE entity->object=' .. tostring(s_PendingGameObject.guid):sub(-6) ..
-			' (no spawn in flight)'
-
-		if SharedUtils:IsClientModule() then
-			m_DiagNet('MapEditor:AabbDiag', s_Line)
-		else
-			m_Diag('AABB-DIAG SERVER ' .. s_Line)
-		end
 	end
 
 	if s_PendingGameObject then
@@ -3189,7 +1617,7 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 
 		-- Set custom objects' entities enabled by default. This can't be done in CreateEntitiesFromBlueprint, for
 		-- some reason it doesn't work
-		if not s_PendingGameObject.wasInjected and (s_PendingGameObject.origin == GameObjectOriginType.Custom or s_PendingGameObject.origin == GameObjectOriginType.CustomChild) and
+		if (s_PendingGameObject.origin == GameObjectOriginType.Custom or s_PendingGameObject.origin == GameObjectOriginType.CustomChild) and
 			(s_Entity:Is('GameEntity') or s_Entity:Is('EffectEntity')) and
 			s_Entity.typeInfo.name ~= "ServerVehicleEntity" then
 			-- Small delay before firing an event, otherwise it may crash

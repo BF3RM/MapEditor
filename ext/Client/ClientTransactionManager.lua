@@ -26,17 +26,17 @@ function ClientTransactionManager:ResetVars()
 	self.m_IsPlayerReady = false
 	-- Editor commands sent before the client is ready (see OnSendCommandsToServer).
 	self.m_PendingOutgoing = {}
+	-- load: the server's LoadState. A sync ends when the server's load is done and the local queue is empty.
 	self.m_Syncing = {
 		inProgress = false,
-		targetCommandNum = 0,
-		currentCommandNum = 0
+		executed = 0,
+		load = nil
 	}
+	-- A resync was requested and its SyncClientContext has not arrived yet.
+	self.m_AwaitingSync = false
 	self.m_LastTransactionId = 0 -- Last synced transaction
 	self.m_CommandActionResults = {}
 	self.m_ExecutedCommandActions = {}
-	-- Commands the server SKIPPED during a bulk load (failed server-side, never broadcast); they
-	-- count into the syncing progress or the target is never reached (stuck syncing -> timeout kick).
-	self.m_SyncSkippedCount = 0
 end
 
 function ClientTransactionManager:OnLevelDestroy()
@@ -52,7 +52,8 @@ function ClientTransactionManager:RegisterEvents()
 	Events:Subscribe('ClientGameObjectManager:UpdateGameObjectRealm', self, self.OnUpdateGameObjectRealm)
 
 	NetEvents:Subscribe('ServerTransactionManager:CommandsInvoked', self, self.OnServerCommandsInvoked)
-	NetEvents:Subscribe('ServerTransactionManager:CommandsSkipped', self, self.OnServerCommandsSkipped)
+	NetEvents:Subscribe('ServerTransactionManager:LoadProgress', self, self.OnServerLoadProgress)
+	NetEvents:Subscribe('ServerTransactionManager:CommandRefused', self, self.OnServerCommandRefused)
 	NetEvents:Subscribe('ServerTransactionManager:SyncClientContext', self, self.OnSyncClientContext)
 	NetEvents:Subscribe('ServerTransactionManager:ResetVars', self, self.ResetVars)
 end
@@ -89,6 +90,7 @@ function ClientTransactionManager:ClientReady()
 	end
 
 	NetEvents:SendLocal("ClientTransactionManager:ClientReady")
+	Gameplay:OnClientReady()
 
 	-- Now the server accepts them: send what the editor issued before this point, in order.
 	local s_Pending = self.m_PendingOutgoing or {}
@@ -104,35 +106,51 @@ function ClientTransactionManager:ClientReady()
 end
 
 ---Syncs client content, queuing the missing commands and updating the project loading/syncing state
----@param p_TransferDatas table
----@param p_LastTransactionId any
----@param p_ProjectLastTransactionId any
-function ClientTransactionManager:OnSyncClientContext(p_TransferDatas, p_LastTransactionId, p_ProjectLastTransactionId)
+---@param p_TransferDatas table|nil
+---@param p_LastTransactionId number|nil
+---@param p_LoadState table the server's LoadState
+function ClientTransactionManager:OnSyncClientContext(p_TransferDatas, p_LastTransactionId, p_LoadState)
 	m_Logger:Write('Syncing client context')
+	self.m_AwaitingSync = false
 
 	if p_LastTransactionId ~= nil and p_TransferDatas ~= nil then -- There is desync
 		self:UpdateTransactionId(p_LastTransactionId, true)
-		self:SyncClientTransferDatas(p_TransferDatas, p_ProjectLastTransactionId)
-	else -- No desync
-		if p_ProjectLastTransactionId then
-			self.m_Syncing = {
-				inProgress = true,
-				targetCommandNum = p_ProjectLastTransactionId,
-				currentCommandNum = 0
-			}
-
-			Events:DispatchLocal('UIManager:SyncingProgress', self.m_Syncing.currentCommandNum, self.m_Syncing.targetCommandNum)
-		else
-			Events:DispatchLocal('UIManager:LoadingComplete')
-		end
+		self:SyncClientTransferDatas(p_TransferDatas)
 	end
+
+	self.m_Syncing = {
+		inProgress = true,
+		executed = 0,
+		load = p_LoadState
+	}
+
+	-- An empty replay of a finished load completes here: no command batch will run to do it.
+	self:UpdateSyncingProgress()
+end
+
+---@param p_LoadState table the server's LoadState
+function ClientTransactionManager:OnServerLoadProgress(p_LoadState)
+	-- A client that is not ready gets the load state with its SyncClientContext.
+	if not self.m_IsPlayerReady then
+		return
+	end
+
+	-- Also when done: a project load without commands still ends the client's loading state.
+	if not self.m_Syncing.inProgress then
+		self.m_Syncing = {
+			inProgress = true,
+			executed = 0
+		}
+	end
+
+	self.m_Syncing.load = p_LoadState
+	self:UpdateSyncingProgress()
 end
 
 --- Recreates the commands that lead to the current state of the server, so the client's GameObjects and UI get updated properly
 --- Not a pretty solution, but the only way to avoid having a complicated command storing and updating logic on the server (which would probably still be better)
 ---@param p_UpdatedGameObjectTransferDatas table
----@param p_ProjectLastTransactionId number|nil
-function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTransferDatas, p_ProjectLastTransactionId)
+function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTransferDatas)
 	local s_Commands = {}
 
 	for l_Guid, l_GameObjectTransferData in pairs(p_UpdatedGameObjectTransferDatas) do
@@ -147,6 +165,23 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 				}
 
 				table.insert(s_Commands, s_Command)
+
+				-- The spawn takes its blueprint's name and comes up enabled, as on a project load.
+				local s_BlueprintName = l_GameObjectTransferData.blueprintCtrRef and l_GameObjectTransferData.blueprintCtrRef.name
+
+				if l_GameObjectTransferData.name ~= nil and l_GameObjectTransferData.name ~= s_BlueprintName then
+					table.insert(s_Commands, {
+						type = CommandActionType.SetObjectNameCommand,
+						gameObjectTransferData = { guid = l_Guid, name = l_GameObjectTransferData.name }
+					})
+				end
+
+				if l_GameObjectTransferData.isEnabled == false then
+					table.insert(s_Commands, {
+						type = CommandActionType.DisableGameObjectCommand,
+						gameObjectTransferData = { guid = l_Guid }
+					})
+				end
 			else
 				m_Logger:Error("Object desynced: " .. tostring(l_Guid))
 			end
@@ -242,12 +277,6 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 		end
 	end
 
-	self.m_Syncing = {
-		inProgress = true,
-		targetCommandNum = p_ProjectLastTransactionId or #s_Commands, -- Target is either the last command that is sent or, if there is a project loading, the last command number
-		currentCommandNum = 0
-	}
-
 	self:QueueCommands(s_Commands)
 end
 
@@ -334,6 +363,7 @@ function ClientTransactionManager:OnServerCommandsInvoked(p_CommandsJson, p_Tran
 
 	if self.m_LastTransactionId + #s_Commands ~= p_TransactionId then
 		m_Logger:Warning('Client is not synced, requesting sync')
+		self.m_AwaitingSync = true
 		NetEvents:SendLocal('ClientTransactionManager:RequestSync', self.m_LastTransactionId)
 		return
 	end
@@ -344,18 +374,13 @@ function ClientTransactionManager:OnServerCommandsInvoked(p_CommandsJson, p_Tran
 	self:QueueCommands(s_Commands)
 end
 
----The server SKIPPED p_Count commands of a bulk load (they failed server-side, e.g. a save
----referencing blueprints whose bundles aren't loaded on this level). They are never broadcast,
----so count them into the syncing progress here or the target is never reached.
----@param p_Count number
-function ClientTransactionManager:OnServerCommandsSkipped(p_Count)
-	if not self.m_Syncing.inProgress or type(p_Count) ~= 'number' or p_Count <= 0 then
-		return
-	end
+---The server refused one of this client's commands: { guid, type, reason }. It was never broadcast.
+function ClientTransactionManager:OnServerCommandRefused(p_Json)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
 
-	self.m_Syncing.currentCommandNum = self.m_Syncing.currentCommandNum + p_Count
-	self.m_SyncSkippedCount = self.m_SyncSkippedCount + p_Count
-	self:UpdateSyncingProgress()
+	if s_Ok and type(s_Data) == 'table' then
+		WebUpdater:AddUpdate('CommandRefused', s_Data)
+	end
 end
 
 ---Queues commands for their execution
@@ -383,7 +408,7 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		end
 
 		if self.m_Syncing.inProgress then
-			self.m_Syncing.currentCommandNum = self.m_Syncing.currentCommandNum + 1
+			self.m_Syncing.executed = self.m_Syncing.executed + 1
 		end
 
 		m_Logger:Write('Executing command ' .. l_Command.type)
@@ -439,30 +464,40 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 	return true
 end
 
----Advances the syncing UI state, completing the load when the target is reached. Called after
----executing a command batch and when the server reports skipped commands.
+---Advances the syncing UI state, completing the sync once the server's load is done and every command
+---it sent has run here. Called after executing a command batch and on each server load state.
 function ClientTransactionManager:UpdateSyncingProgress()
-	if not self.m_Syncing.inProgress then
+	local s_Syncing = self.m_Syncing
+
+	if not s_Syncing.inProgress then
 		return
 	end
 
-	if self.m_Syncing.currentCommandNum < self.m_Syncing.targetCommandNum then
-		Events:DispatchLocal('UIManager:SyncingProgress', self.m_Syncing.currentCommandNum, self.m_Syncing.targetCommandNum)
-	else
-		-- This command batch finished the loading of the project
+	local s_Load = s_Syncing.load
+	local s_Queued = #self.m_Queue.commands
+
+	if s_Load.done and s_Queued == 0 and not self.m_AwaitingSync then
 		Events:DispatchLocal('UIManager:LoadingComplete')
 
-		if self.m_SyncSkippedCount > 0 then
-			m_Logger:Warning('Project loaded with ' .. self.m_SyncSkippedCount .. ' objects skipped: their assets are not loaded on this level (save from another map, or made with extra content/bundle mods?)')
-			self.m_SyncSkippedCount = 0
+		if s_Load.skipped > 0 then
+			m_Logger:Warning('Project loaded with ' .. s_Load.skipped .. ' objects skipped: their assets are not loaded on this level (save from another map, or made with extra content/bundle mods?)')
 		end
 
 		self.m_Syncing = {
 			inProgress = false,
-			targetCommandNum = 0,
-			currentCommandNum = 0
+			executed = 0,
+			load = nil
 		}
+		return
 	end
+
+	local s_ServerRemaining = 0
+
+	if not s_Load.done then
+		s_ServerRemaining = math.max(s_Load.total - s_Load.processed, 0)
+	end
+
+	Events:DispatchLocal('UIManager:SyncingProgress', s_Syncing.executed, s_Syncing.executed + s_Queued + s_ServerRemaining)
 end
 
 ---comment

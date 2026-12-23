@@ -1,6 +1,8 @@
 ---@class GameObject
 GameObject = class 'GameObject'
 
+local EbxEdits = require '__shared/EbxEdits'
+
 local m_Logger = Logger("GameObject", false)
 
 -- Rebuild an edited vehicle from the shared blueprint so the edit shows on it immediately, rather
@@ -15,8 +17,7 @@ local m_TraceableField_Suffix = "_original_value"
 local m_TransformComponents = { "trans", "left", "up", "forward" }
 local m_VectorAxes = { "x", "y", "z" }
 
--- VALUE-compares two LinearTransform-shaped values (same style as m_ValuesEqual further down,
--- which does the same job for override leaves).
+-- VALUE-compares two LinearTransform-shaped values.
 --
 -- Why: LinearTransform is VEXT userdata, so `==` on it is an IDENTITY compare, and SetTransform
 -- always hands SetField a FRESHLY constructed LinearTransform. That made the dirty check below
@@ -45,7 +46,9 @@ local function m_TransformsEqual(p_A, p_B)
 					return false, false -- not a LinearTransform: not comparable
 				end
 
-				if s_AxisA ~= s_AxisB then
+				-- Within 1 mm: the transform the editor composes for a nested object (parent times local) and saves
+				-- differs from the engine's by up to ~0.4 mm, which marked every reloaded nested object as moved.
+				if math.abs(s_AxisA - s_AxisB) > 0.001 then
 					return true, false
 				end
 			end
@@ -233,11 +236,6 @@ end
 -- (tools/e2e/delete_crash_e2e.py --arm clean). So the fault is not about freeing an entity the
 -- current frame still holds -- a vehicle's entities cannot be freed from Lua at all. The leak has
 -- to be bounded by REUSING them instead, which is what the recycle pool below does.
--- Log what each realm decides to do with each entity on delete. Off: it answered its question
--- (the server frees 184 component entities and leaks only the ServerVehicleEntity; the client
--- destroys nothing), and it fires per delete.
-local DESTROY_PLAN_DIAG = false
-
 local DEFER_VEHICLE_DESTROY = false
 local VEHICLE_DESTROY_DELAY = 1.0
 
@@ -369,39 +367,6 @@ function GameObject:Destroy() -- this will effectively destroy all entities and 
 	-- after its first EBX edit, so from the second edit on we're destroying an object whose
 	-- original entities came from level data. Those stay untagged and keep being disabled; only
 	-- the ones our respawn created get destroyed.
-	-- TEMP: what does each realm decide to do with each entity on delete? The CLIENT dies on
-	-- delete while the server lives, and client Lua output is unreadable from the host, so the
-	-- decision is relayed to the server log.
-	if self.gameEntities ~= nil then
-		local s_Destroy, s_Disable, s_Types = 0, 0, ''
-
-		for _, l_GE in pairs(self.gameEntities) do
-			if l_GE ~= nil then
-				if l_GE.isEditorSpawned and not MustNotDestroy(l_GE) then
-					s_Destroy = s_Destroy + 1
-
-					if s_Destroy <= 4 then
-						s_Types = s_Types .. ' D:' .. tostring(l_GE.typeName)
-					end
-				else
-					s_Disable = s_Disable + 1
-				end
-			end
-		end
-
-		local s_Line = 'DESTROY-PLAN ' .. (SharedUtils:IsClientModule() and 'CLIENT' or 'SERVER') ..
-			' obj=' .. tostring(self.guid):sub(-6) .. ' destroy=' .. s_Destroy ..
-			' disable=' .. s_Disable .. s_Types
-
-		if DESTROY_PLAN_DIAG then
-			if SharedUtils:IsClientModule() then
-				NetEvents:SendLocal('MapEditor:AabbDiag', s_Line)
-			else
-				m_Logger:Error(s_Line)
-			end
-		end
-	end
-
 	if self.gameEntities ~= nil then
 		local s_OwnedComponents = OwnedComponentGuids(self.gameEntities)
 
@@ -575,7 +540,7 @@ function GameObject:GetGameObjectData()
 		-- the UI after apply, which reads as "my change was reverted" and makes a second apply look
 		-- like it did nothing.
 		blueprintOverrides = (GameObjectManager ~= nil and self.blueprintCtrRef ~= nil)
-			and GameObjectManager:GetBlueprintOverrides(self.blueprintCtrRef.instanceGuid) or nil,
+			and BlueprintRecords:GetBlueprintOverrides(self.blueprintCtrRef.instanceGuid) or nil,
 		isPlaceholder = self.isPlaceholder,
 		originalRef = self.originalRef:GetTable(),
 		-- Editor prefab membership (PrefabManager): { name, instanceId, member, version } or nil.
@@ -606,719 +571,168 @@ function GameObject:GetEntities()
 	return s_Entities
 end
 
-local function m_ValuesEqual(a, b)
-	if a == b then
-		return true
+---The material slot step of a record that edits a mesh material on the object's own mesh, or nil.
+function GameObject.MaterialSlot(p_Record)
+	local s_Path = p_Record.path or {}
+
+	if s_Path[1] == 'object' and s_Path[2] == 'mesh' and s_Path[3] == 'materials' and s_Path[5] == 'shader' then
+		return s_Path[4]
 	end
 
-	if type(a) == "table" and type(b) == "table" then
-		for _, l_Key in ipairs({ "x", "y", "z", "w" }) do
-			if a[l_Key] ~= b[l_Key] then
-				return false
-			end
-		end
-
-		return true
-	end
-
-	return false
+	return nil
 end
 
--- True when this edit sets the field back to its base value (a Revert, or manually matching the
--- base) — such an override is a no-op and must NOT be tracked, or a "base -> base" row lingers in
--- the Overrides panel and rides back in the transfer data on reselect.
-local function m_IsRevertToBase(p_Field)
-	local s_Leaf = p_Field
-
-	while s_Leaf ~= nil and type(s_Leaf) == "table" and not isPrintable(s_Leaf.type) do
-		s_Leaf = s_Leaf.value
-	end
-
-	if type(s_Leaf) ~= "table" or s_Leaf.oldValue == nil then
-		return false
-	end
-
-	return m_ValuesEqual(s_Leaf.value, s_Leaf.oldValue)
-end
-
---- The STRUCTURAL node of an override chain (the add/remove op it ends in), or nil for a value
---- chain. A chain arrives wrapped (`{field='object', value={field='components', op='add', ...}}`),
---- so EBXManager:IsArrayOp on the top node answers for the wrapper, never for the op: the
---- structural branches below tested the wrapper and therefore never fired (measured 2026-12-09:
---- no "re-cloning" line ever logged on a second add, no revert ever dropped its override).
----@param p_Field table override chain node
----@return table|nil
-local function m_StructuralLeaf(p_Field)
-	return EBXManager:StructuralLeaf(p_Field)
-end
-
---- The dot-path EBXManager:SetField would have returned for this override chain, derived without
---- touching a blueprint. Placeholders have none, so the path has to be computed rather than
---- produced as a side effect of writing the value.
----@param p_Field table override chain node
----@return string
-local function m_OverridePath(p_Field)
-	local s_Path = ''
-	local s_Node = p_Field
-
-	while type(s_Node) == 'table' and s_Node.field ~= nil do
-		s_Path = s_Path .. '.' .. tostring(s_Node.field)
-
-		-- A structural node ends the chain and is keyed by its op (same form as EBXManager:ApplyArrayOp).
-		if s_Node.op == 'add' then
-			return s_Path .. '#add:' .. tostring(s_Node.key)
-		elseif s_Node.op == 'remove' then
-			return s_Path .. '#remove:' .. tostring(s_Node.guid)
-		end
-
-		s_Node = s_Node.value
-	end
-
-	return s_Path
-end
-
-function GameObject.MaterialSlot(p_Field)
-	local s_Index = m_OverridePath(p_Field):match('^%.object%.mesh%.materials%.(%d+)%.shader%.vectorParameters%.')
-	return tonumber(s_Index)
-end
-
-local function m_MaterialGuid(p_Blueprint, p_Index)
-	if p_Blueprint == nil then
-		return nil
-	end
-	local s_Object = ObjectBlueprint(p_Blueprint).object
-	if s_Object == nil or not s_Object:Is('StaticModelEntityData') then
-		return nil
-	end
-	local s_Mesh = StaticModelEntityData(s_Object).mesh
-	local s_Material = s_Mesh and MeshAsset(s_Mesh).materials[p_Index]
-	return s_Material and tostring(s_Material.instanceGuid)
-end
-
---- Adopt an overrides map that came from OUTSIDE the ext (a spawn's transfer data: the WebUI's
---- Duplicate/Paste, a prefab placement, a project load), re-keyed by the canonical path the ext
---- records under ('.object.a.b', '.object.x#add:<key>').
----
---- The WebUI keys its own map without the leading dot ('object.a.b'), and for an object whose
---- transfer data the ext never refreshes in the WebUI -- a networked vehicle -- that local key is
---- what a Duplicate sends. Adopted verbatim, the next SetOverrides recorded the same chain AGAIN
---- under the dotted key, so the copy carried every override twice (measured 2026-12-10 in the
---- client realm: a BMP2 with one component add duplicated into an object with both
---- 'object.components#add:K' and '.object.components#add:K'), and every later replay/save saw two.
----@param p_Overrides table|nil
----@return table|nil
+---A record map that came from outside the ext (a spawn's transfer data: Duplicate, Paste, a prefab placement, a
+---project load), keyed by EbxEdits.Id.
 function GameObject.CanonicalOverrides(p_Overrides)
-	if type(p_Overrides) ~= 'table' then
-		return p_Overrides
-	end
-
 	local s_Out = {}
 
-	for l_Key, l_Field in pairs(p_Overrides) do
-		local s_Path = type(l_Field) == 'table' and m_OverridePath(l_Field) or ''
-
-		if s_Path == '' then
-			-- Not a chain (nothing to derive a path from): keep it as it came.
-			s_Path = tostring(l_Key)
-		end
-
-		s_Out[s_Path] = l_Field
+	for _, l_Record in pairs(p_Overrides or {}) do
+		s_Out[EbxEdits.Id(l_Record)] = l_Record
 	end
 
 	return s_Out
 end
 
---- The blueprint LAYER's structural ops for this object's blueprint (an add/remove that was Applied
---- to Blueprint), path -> a shallow copy of the recorded chain flagged `layer = 'blueprint'`, so
---- SetOverride applies it like any other chain but never records it as an instance override.
---- Empty when the blueprint has none.
-local function m_LayerOps(p_GameObject)
-	if p_GameObject.blueprintCtrRef == nil or GameObjectManager == nil or
-		GameObjectManager.GetBlueprintLayerOps == nil then
-		return {}
+---The records an instance of a blueprint is built with: the blueprint's layer (its shared add and remove records, by
+---id), then the instance's own records (by id), each in EbxEdits.Ordered order. The build makes the same list for the
+---objects it places (BuildLevel). The second list holds each entry's own id, or false for a layer record.
+---@return table[] records, (string|boolean)[] ids
+function GameObject.RecordsWithLayer(p_Layer, p_Records)
+	local s_List = EbxEdits.Ordered(p_Layer)
+	local s_Ids = {}
+
+	for _ in ipairs(s_List) do
+		table.insert(s_Ids, false)
 	end
 
-	return GameObjectManager:GetBlueprintLayerOps(p_GameObject.blueprintCtrRef.instanceGuid)
+	for _, l_Record in ipairs(EbxEdits.Ordered(p_Records)) do
+		table.insert(s_List, l_Record)
+		table.insert(s_Ids, EbxEdits.Id(l_Record))
+	end
+
+	return s_List, s_Ids
 end
 
---- The layer's ops with the object's own chains on top, keyed by path. An own chain whose path the
---- layer already provides is left out: a duplicate spawned before Apply carries the same
---- `#add:<key>` the layer now applies to every instance, and replaying both would add the
---- component twice.
-local function m_WithLayer(p_LayerOps, p_Own)
-	local s_Merged = {}
+--- Makes this object's records (self.overrides, EbxEdits records by id) take p_Edits ({ id, record, expect }, a nil
+--- record drops the id) and builds the object again from a fresh copy of its blueprint path with the blueprint's
+--- shared structural records and its own records written in (EbxEdits.ClonePath, the copy ProjectLevel makes at load).
+--- A built clone is never changed: a second structural edit on a clone the engine built from killed the server.
+--- The server refuses the whole set when an expect is not what the object holds (another edit overtook the step) or a
+--- new record does not apply. Clients run what the server accepted.
+--- p_ForceReclone: build again with nothing changed (the blueprint's shared records changed under it).
+---@return boolean ok, string|nil why
+function GameObject:SetOverrides(p_Edits, p_ForceReclone)
+	local s_Records = {}
 
-	for l_Path, l_Field in pairs(p_LayerOps) do
-		s_Merged[l_Path] = l_Field
+	for l_Id, l_Record in pairs(self.overrides or {}) do
+		s_Records[l_Id] = l_Record
 	end
 
-	for _, l_Field in pairs(p_Own or {}) do
-		local s_Path = m_OverridePath(l_Field)
+	local s_New = {}
+	local s_Networked = VehiclePreview:IsNetworkedBlueprint(self)
 
-		if p_LayerOps[s_Path] == nil then
-			s_Merged[s_Path] = l_Field
-		end
-	end
+	for _, l_Edit in ipairs(p_Edits or {}) do
+		local s_Record = l_Edit.record
 
-	return s_Merged
-end
-
---- p_ForceReclone: rebuild from a fresh clone even with nothing to apply (the caller dropped this
---- object's clone because the blueprint LAYER changed under it; see GameObjectManager:RebuildInstancesOf).
-function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
-	-- Component add/remove on a NETWORKED blueprint (a vehicle) is refused, the way a type outside
-	-- COMPONENT_ADD_ALLOWED is refused: dropped with a logged error, nothing recorded. A networked
-	-- entity cannot be built from anything produced at runtime (docs/bake-pipeline.md section 11),
-	-- so the add never reached either realm (measured 2026-12-10, client realm: BoolEntityData on a
-	-- BMP2 -> server entity count 184 -> 184, nothing on the client), while the recorded op still
-	-- travelled with the object -- and duplicating that BMP2 exited the dedicated server silently
-	-- (exit 0, no error line; tools/e2e/client_component_e2e.py --vehicle). A structural REVERT is
-	-- let through so an op recorded before this rule can still be removed.
-	if p_Overrides ~= nil and VehiclePreview ~= nil and VehiclePreview:IsNetworkedBlueprint(self) then
-		local s_Kept, s_Dropped = {}, 0
-
-		for l_Key, l_Field in pairs(p_Overrides) do
-			local s_Op = EBXManager:StructuralLeaf(l_Field)
-
-			if s_Op ~= nil and s_Op.revert ~= true then
-				s_Dropped = s_Dropped + 1
-
-				if self.overrides ~= nil then
-					self.overrides[m_OverridePath(l_Field)] = nil
-					self.overrides[l_Key] = nil
-				end
-			else
-				s_Kept[l_Key] = l_Field
-			end
+		if not SharedUtils:IsClientModule() and not EbxEdits.Equal(s_Records[l_Edit.id], l_Edit.expect) then
+			return false, 'this change was already undone or replaced by another edit'
 		end
 
-		if s_Dropped > 0 then
-			m_Logger:Error("Refused " .. s_Dropped .. " component add/remove on '" .. tostring(self.name) ..
-				"': a networked blueprint (vehicle) cannot build runtime components")
-			p_Overrides = s_Kept
+		if s_Record ~= nil and s_Record.op ~= 'set' and s_Networked then
+			return false, 'a networked blueprint cannot build or drop components at runtime'
+		end
 
-			if next(s_Kept) == nil then
-				return false, 'structural edit refused on a networked blueprint'
-			end
+		if s_Record ~= nil and s_Record.op == 'add' and not EBXManager:IsAddAllowed(s_Record.element.type) then
+			return false, 'the server cannot create a ' .. tostring(s_Record.element.type)
+		end
+
+		s_Records[l_Edit.id] = s_Record
+
+		if s_Record ~= nil then
+			s_New[l_Edit.id] = true
 		end
 	end
 
-	-- A PLACEHOLDER has no engine entities and no instantiated blueprint by design (GH #394): the
-	-- blueprint faults natively if handed to CreateEntitiesFromBlueprint, which is the whole reason
-	-- it is a marker. Record the override so it still saves and bakes, but do not try to clone or
-	-- re-instantiate — that produced "No instance passed" and "Spawning from clone failed: nil"
-	-- on every edit, which read as failures when the object was behaving exactly as intended.
-	if self.isPlaceholder then
-		for _, l_Field in pairs(p_Overrides) do
-			local s_Path = m_OverridePath(l_Field)
-
-			if m_IsRevertToBase(l_Field) then
-				self.overrides[s_Path] = nil
-			else
-				self.overrides[s_Path] = l_Field
-			end
-		end
-
+	-- A placeholder has no entities by design (its blueprint faults when instantiated), and a networked entity cannot be
+	-- built from a runtime copy (docs/bake-pipeline.md section 11): their records are kept for the save and the build.
+	if self.isPlaceholder or s_Networked then
+		self.overrides = s_Records
 		self:SetField('overrides', self.overrides)
 
-		return true, ''
-	end
-
-	-- A structural REVERT: the recorded add/remove node sent back with `revert = true` (the WebUI's
-	-- undo of an add, or the Overrides panel reverting one). A value edit reverts by re-sending the
-	-- base value; an array op has no base value to send, so this is its only way back. Nothing is
-	-- applied from such a node: the recorded override is dropped and, when a clone has been built,
-	-- the object is re-cloned and every remaining override replayed (same reasoning as the
-	-- structural branch below -- the clone that was built from must not be mutated in place).
-	-- With nothing left, the object is rebuilt from a fresh, untouched clone and is vanilla again.
-	local s_ForceReclone = p_ForceReclone == true
-
-	-- The blueprint layer (structural ops Applied to Blueprint) is part of every clone built for an
-	-- instance of this blueprint: it goes in whenever a clone is (re)built below, under the object's
-	-- own overrides, and is never recorded on the instance (GameObject:SetOverride skips flagged
-	-- nodes). It is NOT applied to a clone that already has it -- a structural op on a built clone
-	-- is the measured death -- which is why it is merged only on the three (re)clone paths.
-	local s_LayerOps = m_LayerOps(self)
-	local s_HasLayer = next(s_LayerOps) ~= nil
-
-	do
-		local s_Kept = {}
-		local s_Dropped = 0
-
-		for _, l_Field in pairs(p_Overrides or {}) do
-			local s_Op = m_StructuralLeaf(l_Field)
-
-			if s_Op ~= nil and s_Op.revert == true then
-				local s_Path = m_OverridePath(l_Field)
-
-				if self.overrides ~= nil and self.overrides[s_Path] ~= nil then
-					self.overrides[s_Path] = nil
-					s_Dropped = s_Dropped + 1
-				else
-					m_Logger:Warning("Structural revert of '" .. s_Path .. "' on '" .. tostring(self.name) ..
-						"': no such override recorded; ignoring")
-				end
-			else
-				s_Kept[#s_Kept + 1] = l_Field
-			end
-		end
-
-		if s_Dropped > 0 then
-			p_Overrides = s_Kept
-
-			if self.isPlaceholder then
-				self:SetField('overrides', self.overrides)
-
-				if next(p_Overrides) == nil then
-					return true, ''
-				end
-			elseif self.internalBlueprint ~= nil or GameObjectManager:GetInstanceClone(self.guid) ~= nil then
-				local s_Merged = m_WithLayer(s_LayerOps, self.overrides)
-
-				for _, l_Field in pairs(p_Overrides) do
-					local s_Path = m_OverridePath(l_Field)
-
-					if s_LayerOps[s_Path] == nil then
-						s_Merged[s_Path] = l_Field
-					end
-				end
-
-				m_Logger:Warning("Structural revert on '" .. tostring(self.name) .. "': re-cloning and replaying " ..
-					tostring(GetLength(s_Merged)) .. " override(s)")
-
-				self.internalBlueprint = nil
-				self.overrides = {}
-				GameObjectManager:DropInstanceCloneDC(self.guid)
-				p_Overrides = s_Merged
-
-				if next(p_Overrides) == nil then
-					-- Nothing left to replay. Still go through the clone path below with an EMPTY set:
-					-- a fresh root-only clone, nothing applied, re-instantiated from that clone. The
-					-- first version of this rebuilt from the SHARED blueprint instead
-					-- (RequestReinstantiate with the registered root) and the dedicated server exited
-					-- silently on it, no minidump (2026-12-09, server_component_revert.py, first revert
-					-- of a BoolEntityData add). Everything measured alive so far respawns from a clone,
-					-- so the revert does too.
-					s_ForceReclone = true
-				end
-			elseif next(p_Overrides) == nil then
-				self:SetField('overrides', self.overrides)
-
-				return true, ''
-			end
-		end
-	end
-
-	-- A STRUCTURAL edit (add/remove an array element) never mutates a clone that entities have
-	-- already been built from. Measured: the first add of a BoolEntityData to a LoadingPallet
-	-- builds fine (entities 2 -> 3); a second add on the same object -- any type, BoolEntityData
-	-- again included -- kills the dedicated server on the rebuild (eip = 0, callers vu.com+0x156C8C
-	-- / +0x6E1BF0, the same frames as the light that died the same way one step earlier). The
-	-- first add changed a FRESH clone; the second changed a clone the engine had built from, then
-	-- rebuilt. Value edits survive that (they change no layout), structural ones do not. So: drop
-	-- the built clone, and replay every override this object carries plus the new ones onto a
-	-- fresh copy, in order (adds, removes, values). The clone path below does the rest.
-	-- A path clone contains only the materials reached by the earlier edits.
-	local s_Reclone = false
-	if not self.isPlaceholder and (self.internalBlueprint or GameObjectManager:GetInstanceClone(self.guid)) then
-		for _, l_Field in pairs(p_Overrides or {}) do
-			local s_NewMaterial = GameObject.MaterialSlot(l_Field) and
-				(self.overrides == nil or not self.overrides[m_OverridePath(l_Field)])
-			if s_NewMaterial or (self.isCloneRespawn and self.internalBlueprint and m_StructuralLeaf(l_Field)) then
-				s_Reclone = true
-				break
-			end
-		end
-
-		if s_Reclone then
-			local s_Merged = m_WithLayer(s_LayerOps, self.overrides)
-
-			for _, l_Field in pairs(p_Overrides) do
-				local s_Path = m_OverridePath(l_Field)
-
-				if s_LayerOps[s_Path] == nil then
-					s_Merged[s_Path] = l_Field
-				end
-			end
-
-			-- Warning, not Write: a re-clone is a notable event and this logger is class-gated.
-			m_Logger:Warning("Edit on a built clone of '" .. tostring(self.name) ..
-				"': re-cloning and replaying " .. tostring(GetLength(s_Merged)) .. " override(s)")
-
-			self.internalBlueprint = nil
-			self.overrides = {}
-			GameObjectManager:DropInstanceCloneDC(self.guid)
-			p_Overrides = s_Merged
-		end
-	end
-
-	-- A FRESH clone is about to be built (no clone yet, or the one it had was dropped): the blueprint
-	-- layer goes in under this object's own chains. This is how an instance spawned from the shared
-	-- blueprint -- a new spawn, a project load, every instance rebuilt after Apply -- comes to carry
-	-- a component that was Applied to Blueprint, without the SHARED container ever being written:
-	-- both ways of writing it (in place, or replacing the root object) are measured client killers.
-	-- An own override the layer now provides is dropped from the instance (it would be saved and
-	-- replayed on top of the layer on the next load -- the component twice).
-	local s_NeedsLayer = s_HasLayer and self.internalBlueprint == nil and
-		GameObjectManager:GetInstanceClone(self.guid) == nil
-
-	if s_NeedsLayer then
-		for l_Path, _ in pairs(s_LayerOps) do
-			if self.overrides ~= nil and self.overrides[l_Path] ~= nil then
-				m_Logger:Write("'" .. tostring(self.name) .. "': instance override " .. l_Path ..
-					" is now provided by the blueprint layer; dropping the instance copy")
-				self.overrides[l_Path] = nil
-			end
-		end
-
-		p_Overrides = m_WithLayer(s_LayerOps, p_Overrides)
-	end
-
-	-- Per-instance clone-on-first-edit (Unity prefab semantics). The FIRST EBX edit to an
-	-- instance deep-clones its blueprint so the change isolates to THIS instance; sibling
-	-- instances keep reading the shared prefab until they're edited too. The clone is
-	-- registered on the GameObjectManager keyed by this object's editor-guid, so it SURVIVES
-	-- the delete+respawn below (which recreates the GameObject and would otherwise reset
-	-- internalBlueprint to the shared original — that's the "only the first edit sticks, every
-	-- later one hits the original blueprint" bug). On respawn the create hook re-adopts the
-	-- registered clone as internalBlueprint, so edits accumulate on the SAME clone.
-	if not self.internalBlueprint then
-		local s_Registered = GameObjectManager:GetInstanceClone(self.guid)
-
-		if s_Registered ~= nil then
-			self.internalBlueprint = s_Registered
-		else
-			local s_Shared = self.blueprintCtrRef:Get()
-			-- DETERMINISTIC clone guid, derived from the editor guid (which is identical on both
-			-- realms) rather than GenerateGuid(), which is random and therefore minted a DIFFERENT
-			-- guid per realm — the concrete reason a networked spawn couldn't be resolved by the
-			-- peer. With both realms holding a clone under the same guid, replication has a guid
-			-- each side can resolve locally. GH #391 (G2).
-			-- Copy only the path this edit touches, not the whole blueprint. DeepClone is DEEP:
-			-- editing one light's colour copied ~236 containers including the entire render chain
-			-- (StaticModelEntityData / CompositeMeshAsset / MeshLodGroup / RigidMeshAsset), each
-			-- under a fresh guid. That is both the allocation cost behind bulk-edit failures and
-			-- why a baked object referenced meshes the level had never seen.
-			--
-			-- DataContainerExt:DeepCopy already does exactly this and had no callers: it copies a
-			-- child only if its guid is in the map, and does not descend into unlisted ones — so
-			-- every container from the root down to the edited one must be listed, which is what
-			-- CollectPathContainers gathers. Unlisted children stay SHARED with the stock
-			-- blueprint, which is correct: they are unmodified and already registered.
-			local s_PathGuids = { [tostring(s_Shared.instanceGuid)] = Guid(tostring(self.guid)) }
-
-			for _, l_Field in pairs(p_Overrides) do
-				local s_Found = {}
-				pcall(function() EBXManager:CollectPathContainers(s_Shared, l_Field, s_Found) end)
-
-				for l_Guid, _ in pairs(s_Found) do
-					-- Child guids are minted per realm and never leave this blueprint, so they do
-					-- not need to agree across realms the way the ROOT guid does (that is the G2
-					-- fix, preserved above).
-					s_PathGuids[l_Guid] = s_PathGuids[l_Guid] or GenerateGuid()
-				end
-			end
-
-			-- Always clone ONLY the edited path.
-			--
-			-- d3d3200 routed needNetworkId blueprints through a full DeepClone, believing a
-			-- vehicle's entity build needed to own its whole graph. Measured on Vehicles/BMP2/BMP2:
-			-- that full clone copies 8,304 DataContainers before the engine dies -- 4,369
-			-- SoundWaveVariation and 3,053 voice-over nodes, about 90% of it audio and dialogue
-			-- data, to change one float on vehicleConfig. It is the same cost problem 2ad600f was
-			-- written to solve (a light copying ~236 containers), two orders of magnitude worse.
-			--
-			-- The reason path-only appeared to crash the F18 -- the whole reason that heuristic was
-			-- added -- was almost certainly the nil-elementType throw fixed in c3337f9: the copy
-			-- threw, the caller read that as "clone failed", and fell back to editing the SHARED
-			-- blueprint, which is what actually crashed. With that guard in place the cheap copy
-			-- should serve both.
-			local s_Ok, s_Clone = pcall(function()
-				return g_DataContainerExt:DeepCopy(s_Shared, s_PathGuids)
-			end)
-
-			if s_Ok and s_Clone ~= nil and (s_Shared == nil or s_Clone.instanceGuid ~= s_Shared.instanceGuid) then
-				self.internalBlueprint = s_Clone
-				-- Pass the vanilla ROD along too: the respawn below rebuilds this GameObject as
-				-- Custom and would otherwise drop it, leaving the baked level unable to exclude
-				-- the original.
-				local s_VanillaRef = nil
-
-				if self.originalRef ~= nil then
-					pcall(function() s_VanillaRef = self.originalRef:GetTable() end)
-				end
-
-				GameObjectManager:RegisterInstanceClone(self.guid, s_Clone, self.blueprintCtrRef:GetTable(), s_VanillaRef)
-			else
-				-- DIAGNOSTIC (logging only, no behaviour change): the comment below says
-				-- "lazy-load / error" without distinguishing them, so report which it actually was.
-				-- DeepClone/DeepCopy RETURN THE ORIGINAL when they bail on a lazy container, so a
-				-- clone whose guid matches the source is a bail, not a throw -- and that is the
-				-- case the success test above rejects.
-				local s_Why = 'unknown'
-
-				if not s_Ok then
-					s_Why = 'threw: ' .. tostring(s_Clone)
-				elseif s_Clone == nil then
-					s_Why = 'returned nil'
-				elseif s_Shared ~= nil and tostring(s_Clone.instanceGuid) == tostring(s_Shared.instanceGuid) then
-					s_Why = 'returned the ORIGINAL (same guid) -- a bail, typically lazy-loaded'
-				end
-
-				local s_RootLazy, s_RootReadOnly = nil, nil
-				pcall(function() s_RootLazy = s_Shared.isLazyLoaded end)
-				pcall(function() s_RootReadOnly = s_Shared.isReadOnly end)
-
-				m_Logger:Error("CLONE-DIAG '" .. tostring(self.name) .. "': " .. s_Why ..
-					" | rootLazy=" .. tostring(s_RootLazy) ..
-					" rootReadOnly=" .. tostring(s_RootReadOnly))
-
-				-- Clone bailed (lazy-load / error). Fall back to editing the SHARED blueprint
-				-- (old behavior: the edit leaks to all instances, but that beats doing nothing).
-				-- No respawn needed here — Disable/Enable re-reads the shared DC we just wrote.
-				-- LOUD, deliberately. This silently turned a per-instance edit into one that
-				-- changes every instance of the blueprint, including ones spawned later, and the
-				-- only way to notice was to trip over the side effects afterwards. A fallback that
-				-- changes the MEANING of the user's action has to announce itself.
-				m_Logger:Error("SHARED-EDIT FALLBACK: per-instance clone failed for '" ..
-					tostring(self.name) .. "' (" .. tostring(s_Why) ..
-					") -- this edit now affects ALL instances of this blueprint, including ones " ..
-					"spawned later, and 'apply to blueprint' was never pressed")
-
-				-- Surface it in the editor too; a server log nobody is tailing is not a warning.
-				if SharedUtils:IsClientModule() then
-					pcall(function()
-						WebUI:ExecuteJS('if(window.editor&&window.editor.vext&&window.editor.vext.' ..
-							'ShowMessage){window.editor.vext.ShowMessage(' ..
-							'"Per-instance edit failed - this change affects ALL instances of ' ..
-							tostring(self.name):gsub('"', '') .. '");}')
-					end)
-				end
-				self.internalBlueprint = s_Shared
-			end
-		end
-	end
-
-	-- Track whether ANY field actually wrote. SetOverride returns no path when EBXManager:SetField
-	-- could not descend the chain -- a malformed path, a nil node partway down, a refused
-	-- reference. That must abort the re-instantiation below, because the CLONE is built from the
-	-- SAME chain (CollectPathContainers walks it to decide which containers to copy): a chain that
-	-- dead-ends yields a half-built clone, and handing that to CreateEntitiesFromBlueprint is a
-	-- NATIVE crash that pcall cannot catch. Measured: one bad chain
-	-- (`No instance passed: vehicleConfig`) took the whole dedicated server down a fraction of a
-	-- second later.
-	--
-	-- This is the same protection the placeholder branch above already applies for the same two
-	-- symptoms ("No instance passed" + "Spawning from clone failed: nil") -- generalised from
-	-- "this object type can't be instantiated" to "this edit never landed, so there is nothing to
-	-- rebuild from".
-	-- Nothing to do, and not an error. SetOverrides gets called with an empty set on some paths
-	-- (a re-instantiate after Apply has cleared the instance's overrides, for one), and reporting
-	-- that as "no field applied" put an alarming line in the log describing a non-event.
-	if (p_Overrides == nil or next(p_Overrides) == nil) and not s_ForceReclone then
-		return true, ''
-	end
-
-	local s_AnyApplied = false
-
-	-- Apply in a DEFINED order: structural adds first, then removes, then value edits, each group
-	-- by key. `overrides` is a map, and pairs() order is arbitrary, which is fine for independent
-	-- value edits but not for a value edit addressed by array index into an element that an add in
-	-- the same map creates (components.3.radius after components#add:...). Reloading a save with
-	-- both would then write into the wrong element, or nothing, depending on hash order.
-	local s_Ordered = {}
-
-	for l_Key, l_Field in pairs(p_Overrides) do
-		local s_Rank = 2
-		local s_Op = m_StructuralLeaf(l_Field)
-
-		if s_Op ~= nil then
-			s_Rank = s_Op.op == 'add' and 0 or 1
-		end
-
-		s_Ordered[#s_Ordered + 1] = { rank = s_Rank, key = tostring(l_Key), field = l_Field }
-	end
-
-	table.sort(s_Ordered, function(a, b)
-		if a.rank ~= b.rank then
-			return a.rank < b.rank
-		end
-
-		return a.key < b.key
-	end)
-
-	for _, l_Entry in ipairs(s_Ordered) do
-		local s_Ok, s_Path = self:SetOverride(l_Entry.field)
-
-		if s_Ok and s_Path ~= nil and s_Path ~= '' then
-			s_AnyApplied = true
-		end
-	end
-
-	if not s_AnyApplied and not s_ForceReclone then
-		-- Name the paths that failed. This used to say only that SOMETHING did not apply, which
-		-- left "my edit does nothing" with no way to find out why -- reported from the field
-		-- exactly that way. EBXManager logs the specific refusal per field; this ties them to the
-		-- object and the chain the user actually touched.
-		local s_Paths = {}
-
-		for _, l_Field in pairs(p_Overrides) do
-			s_Paths[#s_Paths + 1] = tostring(m_OverridePath(l_Field))
-		end
-
-		m_Logger:Error("SetOverrides: no field applied for '" .. tostring(self.name) ..
-			"' (" .. table.concat(s_Paths, ', ') .. ") -- refusing to re-instantiate. Rebuilding " ..
-			"from a chain that never resolved produces a half-built clone, which crashes the realm " ..
-			"natively. The edit was NOT recorded; see the EBXManager line above for the field that " ..
-			"could not be resolved.")
-
-		self:SetField('overrides', self.overrides)
-
-		return false, ''
-	end
-
-	self:SetField('overrides', self.overrides) -- Assigning to itself just to trigger the modified field.
-
-	-- Make the edit visible on THIS instance. A per-instance clone needs a real respawn (the
-	-- live entities were built from the shared DC and won't re-read the clone).
-	--
-	-- CLIENT-SIDE ONLY: the clone is a runtime DataContainer whose guid was minted locally
-	-- (GenerateGuid) and is NOT registered in ResourceManager. Each realm deep-clones
-	-- independently, so a networked / server-side spawn would replicate a blueprint guid the
-	-- peer can't resolve → native crash (the server went down on the very first edit doing
-	-- exactly this). So the client re-spawns the instance locally (non-networked) to render the
-	-- change; the server just keeps the edit in its own clone + self.overrides for save/export.
-	-- The shared-fallback path (clone bailed) keeps the cheap Disable/Enable on every realm.
-	local s_Clone = GameObjectManager:GetInstanceClone(self.guid)
-
-	-- Networked gameplay blueprints (vehicles) are REFRESHED, never rebuilt from their clone.
-	--
-	-- Measured in isolation, with no editor, WebUI or client involved -- a standalone mod that
-	-- spawns Vehicles/BMP2/BMP2 directly (Admin/Mods/MakeWritableRepro):
-	--
-	--   write the SHARED blueprint, then spawn a fresh one   -> ok, entity bus returned
-	--   spawn from a runtime CLONE (edited or not)           -> returns NIL, nothing spawned
-	--   spawn from a clone a second time                     -> returns nil again, realm fine
-	--   REGISTER the clone (ResourceManager:AddRegistry),
-	--     root only or root + copied children, then spawn    -> CRASH, no Lua error, realm gone
-	--
-	-- So the rebuild cannot work for these, in either direction: an unregistered runtime clone is
-	-- unresolvable and builds nothing, and making it resolvable is what kills the realm. That is
-	-- the answer to the open question left in the comment below about whether replication expects
-	-- the guid in ResourceManager -- it does, and putting it there faults.
-	--
-	-- Refreshing re-reads the DataContainer instead, which is safe and visibly applies the edit.
-	--
-	-- The trade, stated plainly: values the live entities read as they RUN take effect at once
-	-- (a gravityModifier change flies the vehicle), while anything consumed only when an entity is
-	-- BUILT waits for a level reload or a bake -- where injection happens at load time, which is
-	-- the window in which custom blueprints are supported at all.
-	--
-	-- Static geometry is untouched and keeps rebuilding: bulk_edit_e2e stays 40/40.
-	local s_PreferRefresh = false
-
-	pcall(function()
-		local s_SharedBp = self.blueprintCtrRef ~= nil and self.blueprintCtrRef:Get() or nil
-		s_PreferRefresh = s_SharedBp ~= nil and s_SharedBp.needNetworkId == true
-	end)
-
-	-- Rebuilding a networked blueprint is only possible when a baked SHELL is available to act as
-	-- the spawn root (docs/bake-pipeline.md §10); from a bare runtime clone the engine builds
-	-- nothing. With a pool we rebuild and the edit shows immediately; without one we fall back to
-	-- refreshing, where live-read fields still apply and build-time-only fields wait for a reload
-	-- or a bake.
-	if s_Clone ~= nil and s_PreferRefresh and not ShellPool:IsReady() then
-		m_Logger:Write("Refreshing '" .. tostring(self.name) .. "' instead of rebuilding it: a " ..
-			"networked blueprint cannot be rebuilt from anything produced at runtime.")
-
-		-- A refresh alone shows nothing for these: the live entity reads the SHARED container while
-		-- the edit lives in this instance's clone. Mirror the edit onto the shared blueprint so it
-		-- is visible, temporarily -- VehiclePreview undoes it as soon as another object is
-		-- previewed, the object is deleted, the level ends, or Apply runs. The saved data is
-		-- untouched: the override stays per-instance and still bakes per-instance.
-		if not VehiclePreview:Show(self) then
+		if s_Networked and not VehiclePreview:Show(self) then
 			self:Disable(true)
 			self:Enable(true)
 		end
 
-	elseif s_Clone ~= nil then
-		-- Re-instantiate on BOTH realms.
-		--
-		-- Each realm deep-clones independently and spawns its own copy NON-networked. The reason a
-		-- NETWORKED spawn crashed the peer is specific and fixable: DeepClone is handed
-		-- GenerateGuid(), which is RANDOM, so the two realms' clones carry DIFFERENT instance
-		-- guids and neither side can resolve the other's. The server-side spawn itself is fine
-		-- (verified).
-		--
-		-- NEXT STEP toward keeping real networking: derive the clone guid deterministically from
-		-- the editor guid (identical on both realms) instead of GenerateGuid(), so both sides hold
-		-- a clone under the SAME guid. Then a networked spawn may resolve locally on each peer.
-		-- Unverified: whether replication resolves that guid per-peer or expects it in
-		-- ResourceManager, which a runtime DC is not in. Probe before relying on it. GH #391.
-		--
-		-- Doing it on both realms is what keeps them consistent. Client-only re-instantiation
-		-- left the client previewing a change the server had never applied, which silently
-		-- desynced exactly the objects where it matters (capture points, vehicle spawners) —
-		-- GH #391 (G2).
-		--
-		-- Trade-off, stated plainly: while edited, a needNetworkId object is running as a
-		-- non-networked local copy on each realm. Both sides SHOW the same thing, but the engine
-		-- is not replicating that entity's state until the level reloads and the override is
-		-- re-applied from the save. Consistent-and-unreplicated beats desynced.
-		GameObjectManager:RequestReinstantiate(self.guid, s_Clone)
-	else
-		self:Disable(true)
-		self:Enable(true)
+		return true
 	end
+
+	local s_Layer = BlueprintRecords:GetBlueprintLayerOps(self.blueprintCtrRef.instanceGuid)
+
+	if next(s_Records) == nil and next(s_Layer) == nil and not p_ForceReclone and
+		GameObjectManager:GetInstanceClone(self.guid) == nil then
+		self.overrides = s_Records
+		self:SetField('overrides', self.overrides)
+
+		return true
+	end
+
+	local s_List, s_Ids = GameObject.RecordsWithLayer(s_Layer, s_Records)
+
+	local s_Shared = self.blueprintCtrRef:Get()
+	local s_Ok, s_Clone, s_Copies, s_Failed = pcall(EbxEdits.ClonePath, s_Shared, s_List, Guid(tostring(self.guid)))
+
+	if not s_Ok or s_Clone == nil then
+		m_Logger:Error("Could not copy the blueprint of '" .. tostring(self.name) .. "': " .. tostring(s_Clone))
+		return false, 'the blueprint of this object cannot be copied'
+	end
+
+	for i, l_Record in ipairs(s_List) do
+		local s_Why = s_Failed[i]
+
+		if s_Why == nil and s_Ids[i] and s_New[s_Ids[i]] and l_Record.op == 'add' then
+			s_Why = EBXManager:RefuseAdd(l_Record, s_Copies)
+		end
+
+		if s_Why ~= nil then
+			local s_Id = s_Ids[i] or EbxEdits.Id(l_Record)
+
+			if s_Ids[i] and s_New[s_Ids[i]] then
+				m_Logger:Error("Refusing '" .. s_Id .. "' on '" .. tostring(self.name) .. "': " .. tostring(s_Why))
+				return false, s_Why
+			end
+
+			-- A saved record that no longer applies must not stop the others from loading.
+			m_Logger:Warning("Dropping '" .. s_Id .. "' from '" .. tostring(self.name) .. "': " .. tostring(s_Why))
+
+			if s_Ids[i] then
+				s_Records[s_Ids[i]] = nil
+			end
+		end
+	end
+
+	for _, l_Record in ipairs(s_List) do
+		if l_Record.op == 'add' and l_Record.element.guid ~= nil then
+			EBXManager:MarkRuntime(l_Record.element.guid)
+		end
+	end
+
+	-- The respawn rebuilds this object as Custom: pass the level's ReferenceObjectData along, so the build still
+	-- excludes the vanilla object it replaces.
+	local s_VanillaRef = nil
+
+	if self.originalRef ~= nil then
+		pcall(function() s_VanillaRef = self.originalRef:GetTable() end)
+	end
+
+	self.internalBlueprint = s_Clone
+	self.overrides = s_Records
+	GameObjectManager:RegisterInstanceClone(self.guid, s_Clone, s_Copies, self.blueprintCtrRef:GetTable(), s_VanillaRef)
+	self:SetField('overrides', self.overrides)
+	GameObjectManager:RequestReinstantiate(self.guid, s_Clone)
 
 	return true
-end
-
--- Compares an override leaf's new value against the base value it captured (oldValue). Handles
--- scalars and vector tables (x/y/z/w).
-
--- Applies a single edited field to this instance's (already-resolved) internalBlueprint and
--- records it in self.overrides. The live re-instantiation is driven once by SetOverrides after
--- the whole field loop, NOT per field.
-function GameObject:SetOverride(p_Field)
-	-- Never let a nil overrides table lose an edit. The constructor defaults it to {}, but any
-	-- code path that assigns it from an optional source can put nil back (that was the bug at
-	-- GameObjectManager's custom-spawn adoption). Indexing nil here throws, and a throw means the
-	-- user's edit is silently dropped -- so self-heal rather than fail.
-	if self.overrides == nil then
-		self.overrides = {}
-	end
-
-	local s_Index = GameObject.MaterialSlot(p_Field)
-	if s_Index then
-		local s_Copy = m_MaterialGuid(self.internalBlueprint, s_Index)
-		local s_Original = m_MaterialGuid(self.blueprintCtrRef:Get(), s_Index)
-		if not s_Copy or not s_Original or s_Copy == s_Original then
-			m_Logger:Error('Cannot edit a shared mesh material on ' .. tostring(self.name))
-			return false, ''
-		end
-	end
-
-	local s_Path = EBXManager:SetField(self.internalBlueprint, p_Field, '')
-
-	-- A blueprint-LAYER op (see m_LayerOps) is applied to this instance's clone like any other
-	-- chain, but it belongs to every instance of the blueprint, not to this object: never recorded
-	-- here, so it is neither saved per instance nor shown as an instance override.
-	if s_Path and p_Field.layer == 'blueprint' then
-		return s_Path ~= '', s_Path
-	end
-
-	if s_Path then
-		local s_Op = m_StructuralLeaf(p_Field)
-
-		if m_IsRevertToBase(p_Field) or (s_Op ~= nil and s_Op.revert == true) then
-			self.overrides[s_Path] = nil -- reverted to base: stop tracking it
-		else
-			self.overrides[s_Path] = p_Field
-		end
-	end
-
-	return s_Path ~= '', s_Path
 end
 
 function GameObject:HasOverrides()

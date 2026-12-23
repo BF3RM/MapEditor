@@ -102,6 +102,55 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 	return s_CommandActionResult, CARResponseType.Success
 end
 
+-- The capture point that spawns p_Pole (CapturePointEntityData.capturePoint): the vanilla object at the pole's position
+-- whose blueprint holds such a capture point.
+local function CapturePointOf(p_Pole)
+	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
+		local s_Reference = l_GameObject.blueprintCtrRef
+
+		if l_GameObject ~= p_Pole and s_Reference ~= nil and s_Reference.instanceGuid ~= nil and
+			l_GameObject.transform.trans:Distance(p_Pole.transform.trans) < 0.01 then
+			local s_Blueprint = ResourceManager:SearchForInstanceByGuid(Guid(tostring(s_Reference.instanceGuid)))
+
+			if s_Blueprint ~= nil and s_Blueprint:Is('PrefabBlueprint') then
+				for _, l_Member in pairs(PrefabBlueprint(s_Blueprint).objects) do
+					if l_Member ~= nil and l_Member:Is('CapturePointEntityData') then
+						local s_Spawned = CapturePointEntityData(l_Member).capturePoint
+
+						if s_Spawned ~= nil and tostring(s_Spawned.instanceGuid):upper() ==
+							tostring(p_Pole.blueprintCtrRef.instanceGuid):upper() then
+							return l_GameObject
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+-- A vanilla object that no ReferenceObjectData places (a capture point's flagpole) has nothing a save or a build can
+-- exclude, so it is not deleted: the message says where its spawner is.
+local function GameLogicDeleteRefusal(p_GameObject)
+	if p_GameObject.origin ~= GameObjectOriginType.Vanilla or (p_GameObject.parentData and p_GameObject.parentData.guid) or
+		(p_GameObject.originalRef and p_GameObject.originalRef.instanceGuid) then
+		return nil
+	end
+
+	local s_Text = "'" .. tostring(p_GameObject.name) .. "' is spawned by game logic, not placed by the level, so it cannot be deleted."
+	local s_Owner = CapturePointOf(p_GameObject)
+
+	if s_Owner == nil then
+		return s_Text
+	end
+
+	local s_At = s_Owner.transform.trans
+
+	return s_Text .. ' To remove it, clear capturePoint on the CapturePointEntityData of ' .. tostring(s_Owner.name) ..
+		string.format(' at (%.1f, %.1f, %.1f) in Details.', s_At.x, s_At.y, s_At.z)
+end
+
 function CommandActions:DeleteGameObject(p_Command, p_UpdatePass)
 	if p_Command.gameObjectTransferData == nil then
 		m_Logger:Error("The DestroyBlueprint needs to have a valid gameObjectTransferData set.")
@@ -110,6 +159,14 @@ function CommandActions:DeleteGameObject(p_Command, p_UpdatePass)
 
 	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
 		return nil, CARResponseType.Queue
+	end
+
+	local s_GameObject = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid)
+	local s_Refusal = s_GameObject and GameLogicDeleteRefusal(s_GameObject)
+
+	if s_Refusal ~= nil then
+		m_Logger:Warning(s_Refusal)
+		return nil, CARResponseType.Failure, s_Refusal
 	end
 
 	local s_Result = GameObjectManager:DeleteGameObject(p_Command.gameObjectTransferData.guid)
@@ -327,201 +384,106 @@ function CommandActions:SetVariation(p_Command, p_UpdatePass)
 end
 
 function CommandActions:SetEBXField(p_Command, p_UpdatePass)
-	if p_Command.gameObjectTransferData == nil then
-		m_Logger:Error("The SetEBXFieldCommand needs to have a valid gameObjectTransferData set.")
-		return
+	local s_Data = p_Command.gameObjectTransferData
+
+	if s_Data == nil or s_Data.guid == nil then
+		m_Logger:Error("The SetEBXFieldCommand needs a gameObjectTransferData with a guid.")
+		return nil, CARResponseType.Failure
 	end
 
-	-- Run only in PreSim, exactly like spawn/delete/undelete above.
-	--
-	-- Editing EBX swaps a DataContainer that LIVE entities read. That is the same class of
-	-- operation as creating or destroying an entity, and those are all gated to PreSim -- but this
-	-- handler never took p_UpdatePass at all, so an edit landed at whatever point in the frame the
-	-- command happened to arrive, including mid-simulation while a vehicle was reading its config.
-	--
-	-- Measured before this: ~1 in 3 first edits killed the client or server, almost always on the
-	-- FIRST swap, and neither disabling the entity first nor changing the refresh moved the rate.
-	-- A frame-timing race fits that shape exactly.
+	-- Editing EBX rebuilds entities, which is only safe in PreSim, like spawn and delete. An edit that landed
+	-- mid-simulation while a vehicle read its config killed a realm in about 1 of 3 first edits.
 	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
 		return nil, CARResponseType.Queue
 	end
 
-	local s_Result, s_Path = nil, nil
+	local s_GameObject = GameObjectManager:GetGameObject(s_Data.guid)
 
-	if p_Command.gameObjectTransferData.guid then -- Override only this instance
-		local s_GameObject = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid)
-
-		if not s_GameObject then
-			m_Logger:Warning('Could not find GameObject: ' .. p_Command.gameObjectTransferData.guid)
-			return nil, CARResponseType.Failure
-		end
-
-		s_Result, s_Path = s_GameObject:SetOverrides(p_Command.gameObjectTransferData.overrides)
-	else
-		--s_Result = EBXManager:SetFields(nil, p_Command.gameObjectTransferData.overrides)
+	if not s_GameObject or s_GameObject.isDeleted then
+		m_Logger:Warning('Could not find GameObject: ' .. tostring(s_Data.guid))
+		return nil, CARResponseType.Failure, 'the object no longer exists'
 	end
 
-	if s_Result == false then
-		-- tostring() every part. This branch was unreachable until SetOverrides began reporting a
-		-- refused edit, and the moment it fired this line threw
-		--     CommandActions.lua:321: attempt to concatenate a nil value (field 'type')
-		-- because an override chain node carries `type` only when it has one -- so the handler for
-		-- a failed edit became a SECOND, worse failure. An error path must never be able to throw.
-		-- `overrides` is a COLLECTION of chains, so reading .type/.field off it yields "nil nil"
-		-- -- which is what this printed and told nobody anything. Name the object and the leaf of
-		-- each chain instead; SetOverrides has already logged the specific reason it refused.
-		local s_Ovr = p_Command.gameObjectTransferData.overrides
-		local s_Leaves = {}
+	-- json.decode gives json.null for a JSON null: a null record drops its id, a null expect is no record.
+	local s_Edits = {}
 
-		if type(s_Ovr) == 'table' then
-			for _, l_Chain in pairs(s_Ovr) do
-				local s_Node = l_Chain
-				local s_Path = ''
-
-				while type(s_Node) == 'table' and s_Node.field ~= nil do
-					s_Path = s_Path .. (s_Path == '' and '' or '.') .. tostring(s_Node.field)
-					s_Node = s_Node.value
-				end
-
-				if s_Path ~= '' then
-					table.insert(s_Leaves, s_Path)
-				end
-			end
-		end
-
-		m_Logger:Error("Failed to set field on '" ..
-			tostring(p_Command.gameObjectTransferData.guid) .. "': " ..
-			(#s_Leaves > 0 and table.concat(s_Leaves, ', ') or '<no readable chain>') ..
-			" (see the preceding line for why it was refused)")
-
-		return nil, CARResponseType.Failure
+	for _, l_Edit in ipairs(s_Data.edits or {}) do
+		table.insert(s_Edits, { id = l_Edit.id, record = l_Edit.record ~= json.null and l_Edit.record or nil,
+			expect = l_Edit.expect ~= json.null and l_Edit.expect or nil })
 	end
 
-	p_Command.gameObjectTransferData.overrides.path = s_Path
-	local s_GameObjectTransferData = {
-		guid = p_Command.gameObjectTransferData.guid,
-		overrides = p_Command.gameObjectTransferData.overrides
-	}
-
-	local s_CommandActionResult = {
-		sender = p_Command.sender,
-		type = CARType.SetField,
-		gameObjectTransferData = s_GameObjectTransferData
-	}
-
-	return s_CommandActionResult, CARResponseType.Success
-end
-
--- "Apply to Blueprint" (Unity Apply-to-Prefab): promote one instance's per-instance overrides
--- onto the shared base blueprint, then rebuild every instance of it so they pick up the new base
--- (siblings keep their own not-yet-applied overrides on top). See GameObjectManager for details.
-function CommandActions:RevertBlueprintOverrides(p_Command, p_UpdatePass)
-	if p_Command.gameObjectTransferData == nil then
-		m_Logger:Error("RevertBlueprintOverridesCommand needs a valid gameObjectTransferData.")
-		return nil, CARResponseType.Failure
-	end
-
-	-- Swaps DataContainers that live entities read, so PreSim, same as apply.
-	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
-		return nil, CARResponseType.Queue
-	end
-
-	local s_GameObject = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid)
-
-	if s_GameObject == nil or s_GameObject.blueprintCtrRef == nil then
-		m_Logger:Error("RevertBlueprintOverrides: object not found")
-		return nil, CARResponseType.Failure
-	end
-
-	local s_Done, s_Total = GameObjectManager:RevertAllBlueprintOverrides(
-		s_GameObject.blueprintCtrRef.instanceGuid)
-
-	m_Logger:Warning("RevertBlueprintOverrides: restored " .. tostring(s_Done) .. " of " ..
-		tostring(s_Total) .. " to vanilla")
-
-	-- Report honestly: a partial revert is not a success, and silently showing a cleared panel
-	-- while values stayed applied is the exact failure this whole layer exists to avoid.
-	if s_Done < s_Total then
-		return nil, CARResponseType.Failure
-	end
-
-	return nil, CARResponseType.Success
-end
-
-function CommandActions:UndoApplyBlueprintOverrides(p_Command, p_UpdatePass)
-	if p_Command.gameObjectTransferData == nil then
-		m_Logger:Error("UndoApplyBlueprintOverridesCommand needs a valid gameObjectTransferData.")
-		return nil, CARResponseType.Failure
-	end
-
-	-- Same frame-pass gate as the apply it reverses: this swaps DataContainers that live entities
-	-- read, which is only safe in PreSim.
-	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
-		return nil, CARResponseType.Queue
-	end
-
-	local s_Ok, s_Restored = GameObjectManager:UndoApplyOverridesToBlueprint(
-		p_Command.gameObjectTransferData.guid)
+	local s_Ok, s_Why = s_GameObject:SetOverrides(s_Edits)
 
 	if not s_Ok then
-		-- Report the failure rather than letting the UI show a successful undo of nothing.
-		m_Logger:Error("UndoApplyBlueprintOverrides: restored nothing for " ..
-			tostring(p_Command.gameObjectTransferData.guid))
+		m_Logger:Warning("Refused edit on '" .. tostring(s_GameObject.name) .. "': " .. tostring(s_Why))
+		return nil, CARResponseType.Failure, s_Why or 'the server could not apply this edit'
+	end
+
+	return {
+		sender = p_Command.sender,
+		type = CARType.SetField,
+		gameObjectTransferData = { guid = s_Data.guid, overrides = s_GameObject.overrides }
+	}, CARResponseType.Success
+end
+
+-- Apply to Blueprint (Unity's Apply to Prefab), its undo and the revert of applied records. They change the records
+-- every instance of a blueprint is built with (BlueprintRecords:SetBlueprintRecords), which rebuilds entities:
+-- PreSim only.
+local function BlueprintCommand(p_Command, p_UpdatePass, p_Run)
+	local s_Data = p_Command.gameObjectTransferData
+
+	if s_Data == nil or s_Data.guid == nil then
+		m_Logger:Error(tostring(p_Command.type) .. " needs a gameObjectTransferData with a guid.")
 		return nil, CARResponseType.Failure
 	end
 
-	m_Logger:Warning("UndoApplyBlueprintOverrides: restored " .. tostring(s_Restored) .. " path(s)")
+	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
+		return nil, CARResponseType.Queue
+	end
 
-	return nil, CARResponseType.Success
+	local s_GameObject = GameObjectManager:GetGameObject(s_Data.guid)
+
+	if s_GameObject == nil or s_GameObject.blueprintCtrRef == nil then
+		return nil, CARResponseType.Failure, 'the object no longer exists'
+	end
+
+	-- The server sends every client the records it ends with (BlueprintRecords:PublishBlueprintOverrides and the
+	-- objects' InstanceOverrides), so a client does not run the change itself.
+	local s_Ok, s_Why = true, nil
+
+	if not SharedUtils:IsClientModule() then
+		s_Ok, s_Why = p_Run(s_GameObject, s_Data)
+	end
+
+	if not s_Ok then
+		m_Logger:Warning(tostring(p_Command.type) .. " refused on '" .. tostring(s_GameObject.name) .. "': " .. tostring(s_Why))
+		return nil, CARResponseType.Failure, s_Why
+	end
+
+	return {
+		sender = p_Command.sender,
+		type = CARType.SetField,
+		gameObjectTransferData = { guid = s_Data.guid, overrides = s_GameObject.overrides }
+	}, CARResponseType.Success
 end
 
 function CommandActions:ApplyBlueprintOverrides(p_Command, p_UpdatePass)
-	if p_Command.gameObjectTransferData == nil or p_Command.gameObjectTransferData.guid == nil then
-		m_Logger:Error("ApplyBlueprintOverridesCommand needs a gameObjectTransferData with a guid.")
-		return nil, CARResponseType.Failure
-	end
+	return BlueprintCommand(p_Command, p_UpdatePass, function(p_GameObject)
+		return BlueprintRecords:ApplyOverridesToBlueprint(p_GameObject)
+	end)
+end
 
-	-- Run only in PreSim, exactly like spawn/delete/undelete above.
-	--
-	-- Editing EBX swaps a DataContainer that LIVE entities read. That is the same class of
-	-- operation as creating or destroying an entity, and those are all gated to PreSim -- but this
-	-- handler never took p_UpdatePass at all, so an edit landed at whatever point in the frame the
-	-- command happened to arrive, including mid-simulation while a vehicle was reading its config.
-	--
-	-- Measured before this: ~1 in 3 first edits killed the client or server, almost always on the
-	-- FIRST swap, and neither disabling the entity first nor changing the refresh moved the rate.
-	-- A frame-timing race fits that shape exactly.
-	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
-		return nil, CARResponseType.Queue
-	end
+function CommandActions:UndoApplyBlueprintOverrides(p_Command, p_UpdatePass)
+	return BlueprintCommand(p_Command, p_UpdatePass, function(p_GameObject, p_Data)
+		return BlueprintRecords:UndoApplyOverridesToBlueprint(p_GameObject, p_Data.overrides or {},
+			p_Data.blueprintOverrides or {})
+	end)
+end
 
-	local s_Ok = GameObjectManager:ApplyOverridesToBlueprint(p_Command.gameObjectTransferData.guid)
-
-	if not s_Ok then
-		return nil, CARResponseType.Failure
-	end
-
-	-- Echo what the instance STILL carries, not an unconditional {}: an override whose write to the
-	-- shared blueprint was refused is kept on the instance (so the edit is not lost), and the
-	-- WebUI must keep showing it rather than drop it on the strength of this echo.
-	local s_Remaining = {}
-	local s_Applier = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid)
-
-	if s_Applier ~= nil and s_Applier.overrides ~= nil then
-		s_Remaining = s_Applier.overrides
-	end
-
-	local s_CommandActionResult = {
-		sender = p_Command.sender,
-		type = CARType.SetField,
-		-- replaceOverrides: the WebUI REPLACES the instance's personal set with s_Remaining instead of
-		-- merging it (a merge of {} changed nothing, so an Apply sent as a bare command -- another
-		-- client's, the harness's -- left the moved value showing as a personal override).
-		gameObjectTransferData = { guid = p_Command.gameObjectTransferData.guid, overrides = s_Remaining,
-			replaceOverrides = true }
-	}
-
-	return s_CommandActionResult, CARResponseType.Success
+function CommandActions:RevertBlueprintOverrides(p_Command, p_UpdatePass)
+	return BlueprintCommand(p_Command, p_UpdatePass, function(p_GameObject, p_Data)
+		return BlueprintRecords:RevertBlueprintOverrides(p_GameObject, p_Data.ids)
+	end)
 end
 
 -- Terrain strokes (ext/Shared/Modules/TerrainEdits.lua). The command carries the whole stroke, so

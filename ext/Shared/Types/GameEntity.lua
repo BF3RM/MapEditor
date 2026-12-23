@@ -146,11 +146,32 @@ function GameEntity:IsEventDenied()
 	return false
 end
 
+-- Disable unspawns a ServerVehicleEntity, which unregisters it from its spawner, and the spawner then auto-spawns a
+-- replacement. So Disable cancels the spawner's auto-spawn, and Enable gives the vehicle back to the spawner, which
+-- restores it. The vehicle then respawns after it is destroyed, as a stock one does.
 function GameEntity:Disable()
+	if self.typeName == 'ServerVehicleEntity' and self.spawner == nil and self.entity ~= nil then
+		pcall(function() self.spawner = ControllableEntity(self.entity).owner end)
+
+		if self.spawner ~= nil then
+			self.spawner:FireEvent("CancelAutoSpawn")
+		end
+	end
+
 	_fire(self, { "Disable", "Stop" })
 end
 
 function GameEntity:Enable()
+	if self.spawner ~= nil then
+		local s_Ok, s_Error = pcall(function() SpawnEntity(self.spawner):AddControllable(self.entity) end)
+
+		if not s_Ok then
+			m_Logger:Error("Could not give the vehicle back to its spawner: " .. tostring(s_Error))
+		end
+
+		self.spawner = nil
+	end
+
 	_fire(self, { "Enable", "Start" })
 end
 

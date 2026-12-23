@@ -2,6 +2,8 @@
 ---@overload fun():ServerTransactionManager
 ServerTransactionManager = class 'ServerTransactionManager'
 
+local ShaderEditServer = require "ShaderEditServer"
+
 local m_Logger = Logger("ServerTransactionManager", false)
 
 function ServerTransactionManager:__init()
@@ -31,10 +33,22 @@ function ServerTransactionManager:RegisterVars()
 	self.m_LoadingInProgress = false
 	self.m_WaitingForBatchAck = false
 	self.m_BatchAckSafety = 0
-	-- Commands that FAILED server-side during a bulk load (e.g. a save referencing blueprints whose
-	-- bundles aren't loaded on this level). They are never broadcast, so the client must be told
-	-- about them separately or its sync progress target is unreachable (stuck syncing -> timeout kick).
+	-- Load commands executed or failed so far, and how many of them failed (e.g. a save referencing
+	-- blueprints whose bundles aren't loaded on this level). Progress only: a client finishes its sync
+	-- when LoadState says done and its own queue is empty.
+	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
+end
+
+---What clients need to know about a project load: whether the server has finished it, and its progress.
+---@return table { done, processed, total, skipped }
+function ServerTransactionManager:LoadState()
+	return {
+		done = not self.m_LoadingInProgress,
+		processed = self.m_LoadProcessed,
+		total = self.m_LoadingProjectLastTransactionId or 0,
+		skipped = self.m_SkippedDuringLoad
+	}
 end
 
 --- Client finished spawning the previous batch -> release the next one.
@@ -109,7 +123,7 @@ function ServerTransactionManager:OnClientReady(p_Player)
 	-- The blueprint LAYER (component add/remove Applied to Blueprint) is broadcast on Apply/Revert/
 	-- restore only; a client joining later has to be given the current one, and before the sync
 	-- below replays the commands that spawn its instances.
-	GameObjectManager:SendBlueprintLayerTo(p_Player)
+	BlueprintRecords:SendBlueprintLayerTo(p_Player)
 	-- Editor-authored assets the same way: a client builds them from their recipes before it replays
 	-- the spawns that name them.
 	AssetManager:SendLibraryTo(p_Player)
@@ -118,6 +132,21 @@ function ServerTransactionManager:OnClientReady(p_Player)
 	-- The terrain layer: the transaction resync below replays game objects only, never terrain.
 	TerrainEditManager:SendLayerTo(p_Player)
 	self:SyncClient(p_Player, 0)
+
+	-- Saving a prefab tags level objects without recording a transform transaction.
+	local s_Tags = {}
+	for _, l_Object in pairs(GameObjectManager.m_GameObjects) do
+		if l_Object.prefab and not l_Object.isDeleted then
+			s_Tags[#s_Tags + 1] = { guid = tostring(l_Object.guid), prefab = l_Object.prefab }
+			if #s_Tags == 20 then
+				NetEvents:SendToLocal('MapEditorClient:PrefabTags', p_Player, s_Tags)
+				s_Tags = {}
+			end
+		end
+	end
+	if #s_Tags > 0 then
+		NetEvents:SendToLocal('MapEditorClient:PrefabTags', p_Player, s_Tags)
+	end
 end
 
 ---@param p_Player Player
@@ -129,24 +158,10 @@ end
 ---@param p_Player Player
 ---@param p_TransactionId number
 function ServerTransactionManager:SyncClient(p_Player, p_TransactionId)
-	-- Effective project target = commands the client can still expect to receive. Commands that
-	-- failed server-side (m_SkippedDuringLoad) were never stored/broadcast, so a client syncing
-	-- mid/post-load would otherwise wait for them forever.
-	local s_ProjectTarget = self.m_LoadingProjectLastTransactionId
-
-	if s_ProjectTarget ~= nil then
-		s_ProjectTarget = s_ProjectTarget - self.m_SkippedDuringLoad
-
-		if s_ProjectTarget <= 0 then
-			s_ProjectTarget = nil
-		end
-	end
-
 	--- Client up to date
 	if p_TransactionId == #self.m_Transactions then
-		-- m_Logger:Write("Client up to date")
 		-- Empty response, so the player know it has finished syncing.
-		NetEvents:SendToLocal("ServerTransactionManager:SyncClientContext", p_Player, nil, nil, s_ProjectTarget)
+		NetEvents:SendToLocal("ServerTransactionManager:SyncClientContext", p_Player, nil, nil, self:LoadState())
 		return
 	--- Desync should only happen when a player first loads in (transactionId is 0), otherwise we fucked up.
 	elseif p_TransactionId ~= 0 then
@@ -180,12 +195,15 @@ function ServerTransactionManager:SyncClient(p_Player, p_TransactionId)
 		end
 	end
 
+	-- Material overrides can name a surface that the server created. The client creates it before it applies them.
+	ShaderEditServer:SendSurfaceAssets(p_Player)
+
 	NetEvents:SendToLocal(
 		"ServerTransactionManager:SyncClientContext",
 		p_Player,
 		s_UpdatedGameObjectTransferDatas,
 		s_LastTransaction,
-		s_ProjectTarget
+		self:LoadState()
 	)
 end
 
@@ -196,23 +214,11 @@ function ServerTransactionManager:SetLoadingProjectLastTransactionId(p_Id)
 	-- A project is loading in bulk -> use completion-gated batches (see OnUpdatePass).
 	self.m_LoadingInProgress = (p_Id ~= nil and p_Id > 0)
 	self.m_WaitingForBatchAck = false
+	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
 
-	-- Notify ready players that there is a project loading. Probably not needed, the server loads before clients so at this point there shouldn't be ready players
-	-- But just to be safe.
-	for l_PlayerName, l_IsReady in pairs(self.m_PlayersReady) do
-		local l_Player = PlayerManager:GetPlayerByName(l_PlayerName)
-
-		if l_IsReady and l_Player then
-			NetEvents:SendToLocal(
-				"ServerTransactionManager:SyncClientContext",
-				l_Player,
-				nil,
-				nil,
-				self.m_LoadingProjectLastTransactionId
-			)
-		end
-	end
+	-- Usually nobody is ready yet: the server loads before clients. A client that is not ready ignores it.
+	NetEvents:BroadcastLocal('ServerTransactionManager:LoadProgress', self:LoadState())
 end
 
 ---@param p_Player Player
@@ -223,9 +229,20 @@ function ServerTransactionManager:OnInvokeCommands(p_Player, p_CommandsJson)
 		return
 	end
 
+	-- The test level is discarded on Return to Editing, which reloads the saved project.
+	if BuildTest:IsActive() then
+		m_Logger:Warning('Commands from ' .. p_Player.name .. ' dropped: a Test Build is running')
+		return
+	end
+
 	local s_Commands = DecodeParams(json.decode(p_CommandsJson))
 
 	if s_Commands then
+		-- The sender is whoever sent the NetEvent, not what the client wrote into the command.
+		for _, l_Command in pairs(s_Commands) do
+			l_Command.sender = p_Player.name
+		end
+
 		self:QueueCommands(s_Commands)
 	end
 end
@@ -238,14 +255,6 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 	end
 
 	if #self.m_Queue == 0 then
-		-- Bulk load drained; clear the loading flag once the last batch was ACKed.
-		if self.m_LoadingInProgress and not self.m_WaitingForBatchAck then
-			self.m_LoadingInProgress = false
-
-			if self.m_SkippedDuringLoad > 0 then
-				m_Logger:Warning('Project load finished with ' .. self.m_SkippedDuringLoad .. ' skipped commands (assets not found on this level, see errors above)')
-			end
-		end
 		return
 	end
 
@@ -316,12 +325,29 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 
 	local s_ExecutedCount = self:_executeCommands(s_CommandsToExecute, p_UpdatePass)
 
+	if not self.m_LoadingInProgress then
+		return
+	end
+
 	-- If nothing was actually executed (e.g. the whole batch failed on missing blueprints) nothing
 	-- was broadcast, so the client has nothing to spawn and no BatchDone will ever come back ->
 	-- don't wait for an ACK, move straight on to the next batch.
-	if self.m_LoadingInProgress and (s_ExecutedCount == nil or s_ExecutedCount == 0) then
+	if s_ExecutedCount == nil or s_ExecutedCount == 0 then
 		self.m_WaitingForBatchAck = false
 	end
+
+	-- The load is done once its commands have left the queue. Its last ACK is not waited for: with no
+	-- client connected none comes. Sent after the batch, so a client has queued it before it sees done.
+	if #self.m_Queue == 0 then
+		self.m_LoadingInProgress = false
+		self.m_WaitingForBatchAck = false
+
+		if self.m_SkippedDuringLoad > 0 then
+			m_Logger:Warning('Project load finished with ' .. self.m_SkippedDuringLoad .. ' skipped commands (assets not found on this level, see errors above)')
+		end
+	end
+
+	NetEvents:BroadcastLocal('ServerTransactionManager:LoadProgress', self:LoadState())
 end
 
 ---@param p_Commands table
@@ -349,7 +375,7 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		-- A command that throws must not take the rest of the batch (or the frame) with it. Before
 		-- this, one bad edit -- a field name the engine type does not have -- raised out of here, the
 		-- remaining commands of the batch were never run, and the client was never told.
-		local s_Called, s_CommandActionResult, s_CARResponseType = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
 
 		if not s_Called then
 			m_Logger:Error("Command " .. tostring(l_Command.type) .. " threw: " .. tostring(s_CommandActionResult))
@@ -384,6 +410,18 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			-- TODO: Handle errors
 			m_Logger:Warning("Failed to execute command: " .. l_Command.type)
 			s_SkippedCount = s_SkippedCount + 1
+
+			-- A handler that names why it refused tells the sender, whose history already holds the edit.
+			local s_Sender = s_Reason ~= nil and PlayerManager:GetPlayerByName(tostring(l_Command.sender)) or nil
+
+			if s_Sender ~= nil then
+				NetEvents:SendToLocal('ServerTransactionManager:CommandRefused', s_Sender, json.encode({
+					guid = l_Command.gameObjectTransferData and l_Command.gameObjectTransferData.guid,
+					type = l_Command.type,
+					reason = s_Reason,
+					history = l_Command.history
+				}))
+			end
 		else
 			m_Logger:Error("Unknown CommandCARResponseType for command: " .. l_Command.type)
 		end
@@ -391,11 +429,9 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 
 	-- m_Logger:Write(json.encode(self.m_GameObjects))
 
-	if self.m_LoadingInProgress and s_SkippedCount > 0 then
+	if self.m_LoadingInProgress then
+		self.m_LoadProcessed = self.m_LoadProcessed + #s_ExecutedCommands + s_SkippedCount
 		self.m_SkippedDuringLoad = self.m_SkippedDuringLoad + s_SkippedCount
-		-- Failed commands are never broadcast, so clients must count them into their sync progress
-		-- separately or the progress target is unreachable (stuck syncing -> timeout kick).
-		NetEvents:BroadcastLocal('ServerTransactionManager:CommandsSkipped', s_SkippedCount)
 	end
 
 	if #s_ExecutedCommands > 0 then
