@@ -48,6 +48,17 @@ assert(s_Text:find('1 object of the level not as the project has it', 1, true) a
 _, s_Problems = BuildLevel.Prepare({ header = s_Header, data = {} }, {})
 assert(not table.concat(s_Problems, '\n'):find('not in the level', 1, true), 'a project with all objects has no such problem')
 
+-- The game places this one, and a build cannot change it.
+local function Flagpole(p_IsEditorOnly)
+	return { guid = 'G1', name = 'flagpole', origin = GameObjectOriginType.Vanilla, isSelectable = false, isEditorOnly = p_IsEditorOnly,
+		transform = {}, blueprintCtrRef = {}, placement = { problem = 'spawned by game logic' } }
+end
+GameObject = { RecordsWithLayer = function() return {}, {} end }
+_, s_Problems = BuildLevel.Prepare({ header = s_Header, data = { Flagpole() } }, {})
+assert(table.concat(s_Problems, '\n'):find('flagpole', 1, true), 'a change that it cannot make stops it')
+_, s_Problems = BuildLevel.Prepare({ header = s_Header, data = { Flagpole(true) } }, { { records = { Flagpole(true) }, isChange = true } })
+assert(not table.concat(s_Problems or {}, '\n'):find('flagpole', 1, true), 'whether a click can select an object does not')
+
 -- The compiler is there and has nothing to do.
 AssetCompiler = setmetatable({ Start = function() return true end }, { __index = function() return function() end end })
 CompilerJobs = s_Noop

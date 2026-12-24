@@ -152,6 +152,8 @@ end
 ---@param p_UpdatedGameObjectTransferDatas table[]
 function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTransferDatas)
 	local s_Commands = {}
+	-- The objects that this sync makes selectable or not. The objects in them follow.
+	local s_IsSelectableChanged = {}
 
 	for _, l_GameObjectTransferData in ipairs(p_UpdatedGameObjectTransferDatas) do
 		local l_Guid = l_GameObjectTransferData.guid
@@ -217,13 +219,7 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 							}
 						end
 					elseif l_Change == "isSelectable" then
-						s_Command = {
-							type = CommandActionType.SetSelectableCommand,
-							gameObjectTransferData = {
-								guid = l_Guid,
-								isSelectable = l_GameObjectTransferData.isSelectable
-							}
-						}
+						s_IsSelectableChanged[tostring(l_Guid)] = true
 					elseif l_Change == "variation" then
 						s_Command = {
 							type = CommandActionType.SetVariationCommand,
@@ -269,7 +265,46 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 		end
 	end
 
+	self:AddSelectableCommands(s_Commands, p_UpdatedGameObjectTransferDatas, s_IsSelectableChanged)
 	self:QueueCommands(s_Commands)
+end
+
+---Sets isSelectable where it changed, and again on the objects in there, which can have another one. Outer objects are older
+---and come first.
+---@param p_Commands table[]
+---@param p_TransferDatas table[]
+---@param p_IsChanged table<string, boolean> by guid
+function ClientTransactionManager:AddSelectableCommands(p_Commands, p_TransferDatas, p_IsChanged)
+	if next(p_IsChanged) == nil then
+		return
+	end
+
+	local function IsInChanged(p_Data)
+		local s_Guid = p_Data.parentData and p_Data.parentData.guid
+		local s_Parent = s_Guid and GameObjectManager:GetGameObject(s_Guid)
+
+		return s_Guid ~= nil and p_IsChanged[tostring(s_Guid)] or s_Parent ~= nil and IsInChanged(s_Parent)
+	end
+
+	local s_Datas = {}
+
+	for _, l_Data in ipairs(p_TransferDatas) do
+		if not l_Data.isDeleted and l_Data.origin ~= GameObjectOriginType.CustomChild and
+			(p_IsChanged[tostring(l_Data.guid)] or IsInChanged(l_Data)) then
+			table.insert(s_Datas, l_Data)
+		end
+	end
+
+	table.sort(s_Datas, function(a, b)
+		return (a.timeStamp or 0) < (b.timeStamp or 0)
+	end)
+
+	for _, l_Data in ipairs(s_Datas) do
+		table.insert(p_Commands, {
+			type = CommandActionType.SetSelectableCommand,
+			gameObjectTransferData = { guid = l_Data.guid, isSelectable = l_Data.isSelectable }
+		})
+	end
 end
 
 ---@param p_DeltaTime number

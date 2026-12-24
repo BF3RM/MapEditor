@@ -57,7 +57,7 @@ assert.equal(make('A', false).raycastEnabled, false);
 
 const camp = make('CAMP');
 const tent = make('TENT');
-camp.children.push(tent);
+camp.add(tent);
 const objects = { CAMP: camp, TENT: tent };
 const editor = Object.create(Editor.prototype);
 let step;
@@ -79,5 +79,27 @@ editor.onSetSelectable({ gameObjectTransferData: { guid: 'CAMP', isSelectable: f
 assert.equal(camp.getSpawnData().isSelectable, false);
 editor.onSetSelectable({ gameObjectTransferData: { guid: 'CAMP', isSelectable: true, origin: 2 } });
 assert.equal(tent.isSelectableWithRaycast(), true, 'the parts follow their prefab');
+
+// The undo of a prefab gives its parts back what they had.
+const answer = () => {
+	for (const { gameObjectTransferData } of sent.splice(0)) {
+		editor.onSetSelectable({ gameObjectTransferData: { ...gameObjectTransferData, origin: 2 } });
+	}
+	return [camp.raycastEnabled, tent.raycastEnabled];
+};
+sent.length = 0;
+editor.SetSelectable('TENT', false);
+assert.deepEqual(answer(), [true, false]);
+editor.SetSelectable('CAMP', false);
+assert.deepEqual(answer(), [false, false]);
+step.undo();
+assert.deepEqual(answer(), [true, false], 'a part that was off stays off');
+step.execute();
+editor.SetSelectable('TENT', true);
+answer();
+editor.SetSelectable('CAMP', true);
+assert.deepEqual(answer(), [true, true]);
+step.undo();
+assert.deepEqual(answer(), [false, true], 'a part that was on stays on');
 
 console.log('selectable tests: all passed');

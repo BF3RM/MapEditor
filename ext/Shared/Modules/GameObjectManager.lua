@@ -722,7 +722,14 @@ function GameObjectManager:RestoreNameAndState(p_TransferData, p_Replaced)
 		AddResult(CARType.EnabledGameObject)
 	end
 
-	if p_TransferData.isSelectable == false then
+	local s_IsSelectable = p_TransferData.isSelectable
+
+	-- A save has it only when it is not that of the parent.
+	if s_IsSelectable == nil then
+		s_IsSelectable = s_GameObject:IsParentSelectable()
+	end
+
+	if s_IsSelectable == false then
 		s_GameObject:SetSelectable(false)
 		AddResult(CARType.SetSelectable)
 	elseif p_Replaced ~= nil and p_Replaced.isSelectable == false then

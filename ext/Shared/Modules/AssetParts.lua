@@ -226,8 +226,14 @@ end
 ---Whether a live object is already as p_Part (SpawnsOf) wants it.
 ---@param p_GameObject GameObject
 function AssetParts:IsSame(p_GameObject, p_Part)
+	local s_IsSelectable = p_Part.isSelectable
+
+	if s_IsSelectable == nil then
+		s_IsSelectable = p_GameObject:IsParentSelectable()
+	end
+
 	return Upper(p_GameObject.blueprintCtrRef.instanceGuid) == Upper(p_Part.blueprintCtrRef.instanceGuid) and
-		(p_GameObject.isSelectable ~= false) == (p_Part.isSelectable ~= false) and Difference({
+		p_GameObject.isSelectable == s_IsSelectable and Difference({
 		name = p_GameObject.name,
 		variation = p_GameObject.variation,
 		isEnabled = p_GameObject.isEnabled,
@@ -517,6 +523,8 @@ function AssetParts:Update(p_Data)
 		return s_World[p_Guid]
 	end
 
+	-- Whether a click can select each part. A save has it only where it is not that of the parent, nil is unknown.
+	local s_Selectable = { [s_Root] = p_Data.isSelectable }
 	local s_Out = {}
 
 	for _, l_Part in ipairs(s_New.list) do
@@ -544,11 +552,16 @@ function AssetParts:Update(p_Data)
 				s_Now[l_Part.guid] = s_Merged
 			end
 
-			-- That it cannot be selected belongs to the placed part, not to the asset.
-			local s_IsUnselectable = s_Part ~= nil and not s_Part.isDeleted and s_Part.isSelectable == false and
-				p_Data.isSelectable ~= false
+			-- Whether it can be selected belongs to the placed part, not to the asset.
+			local s_HasOwnSelectable = s_Part ~= nil and not s_Part.isDeleted and s_Part.isSelectable ~= nil and
+				s_Part.isSelectable ~= s_Selectable[s_Anchor]
+			s_Selectable[l_Part.guid] = s_Selectable[s_Anchor]
 
-			if s_Change ~= nil or s_IsUnselectable and not s_Merged.isDeleted then
+			if s_HasOwnSelectable then
+				s_Selectable[l_Part.guid] = s_Part.isSelectable
+			end
+
+			if s_Change ~= nil or s_HasOwnSelectable and not s_Merged.isDeleted then
 				local s_Transfer = TransferOf(s_Merged, (s_Now[l_Part.parent] or {}).blueprint or {},
 					ToWorld(s_Merged.place, World(s_Anchor)))
 				s_Transfer.timeStamp = s_Part.timeStamp
@@ -638,7 +651,6 @@ function AssetParts:SpawnsOf(p_Data)
 	local s_Root = Upper(p_Data.guid)
 	local s_World = { [s_Root] = AsTransform(p_Data.transform) }
 	local s_Enabled = { [s_Root] = p_Data.isEnabled ~= false }
-	local s_Selectable = { [s_Root] = p_Data.isSelectable ~= false }
 	local s_Blueprints = { [s_Root] = p_Data.blueprintCtrRef }
 	local s_Out = {}
 	local s_Done = {}
@@ -660,17 +672,14 @@ function AssetParts:SpawnsOf(p_Data)
 				s_World[l_Part.guid] = s_Transform
 				s_Blueprints[l_Part.guid] = l_Part.blueprint
 				s_Enabled[l_Part.guid] = s_Enabled[s_Anchor] and (s_Change or l_Part).isEnabled ~= false
-				s_Selectable[l_Part.guid] = s_Selectable[s_Anchor] and (s_Change or l_Part).isSelectable ~= false
 			end
 
 			if s_Change ~= nil then
 				s_Change.isEnabled = s_Enabled[l_Part.guid]
-				s_Change.isSelectable = s_Selectable[l_Part.guid]
 				table.insert(s_Out, s_Change)
 			elseif l_Part.isOwn and (l_Part.isInBlueprint or not s_IsDeleted) then
 				local s_Transfer = TransferOf(l_Part, s_Blueprints[l_Part.parent] or {}, s_Transform)
 				s_Transfer.isEnabled = s_Enabled[l_Part.guid]
-				s_Transfer.isSelectable = s_Selectable[l_Part.guid]
 				table.insert(s_Out, s_Transfer)
 			end
 		end

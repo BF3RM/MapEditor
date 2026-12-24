@@ -922,7 +922,10 @@ local function AddUnplaced(p_Unplaced, p_Problems)
 
 	for _, l_Object in ipairs(p_Unplaced) do
 		local s_Record = l_Object.records[1]
-		table.insert(s_Names[l_Object.isChange == true], tostring(s_Record.name) .. ' (' .. s_Record.guid .. ')')
+
+		if not s_Record.isEditorOnly then
+			table.insert(s_Names[l_Object.isChange == true], tostring(s_Record.name) .. ' (' .. s_Record.guid .. ')')
+		end
 	end
 
 	for l_IsChange, l_Text in pairs({ [false] = ' not in the level, because it could not be placed: ',
@@ -1150,7 +1153,9 @@ function BuildLevel.Prepare(p_Save, p_Unplaced)
 			s_Edited = s_Edited + (s_Records and 1 or 0)
 		end
 
-		if s_Placement and s_Placement.problem then
+		if l_Saved.isEditorOnly then
+			-- Nothing of it is in the game.
+		elseif s_Placement and s_Placement.problem then
 			table.insert(s_Problems, s_Label .. ': ' .. s_Placement.problem)
 
 		elseif s_Origin == GameObjectOriginType.Vanilla or s_Placement and #s_Placement.steps == 0 then

@@ -235,6 +235,13 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		return data;
 	}
 
+	/** The objects below this one that differ from their parent in whether a click can select them, outer ones first. */
+	public getOwnSelectables(): { guid: Guid; isSelectable: boolean }[] {
+		return this.getDescendants()
+			.filter((child) => child.raycastEnabled !== (child.parent as GameObject).raycastEnabled)
+			.map((child) => ({ guid: child.guid, isSelectable: child.raycastEnabled }));
+	}
+
 	/** The game objects below this one, outer ones first. */
 	private getDescendants(): GameObject[] {
 		return this.children.flatMap((child) =>

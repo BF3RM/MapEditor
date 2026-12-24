@@ -1081,6 +1081,14 @@ function ProjectManager:RecordOf(p_GameObject)
 	local s_Saved = GameObjectSaveData(p_GameObject):GetAsTable()
 	s_Saved.placement = self:PlacementOf(p_GameObject)
 
+	local s_IsOfLevel = p_GameObject.origin == GameObjectOriginType.Vanilla or p_GameObject.origin == GameObjectOriginType.NoHavok
+	local s_Change = self.m_MapChanges[s_Guid]
+
+	if s_IsOfLevel and not p_GameObject.isDeleted and p_GameObject:HasOwnSelectable() and not p_GameObject:HasModifiedField() and
+		not p_GameObject:HasOverrides() and (s_Change == nil or s_Change.isEditorOnly) then
+		s_Saved.isEditorOnly = true
+	end
+
 	return s_Saved
 end
 
@@ -1104,10 +1112,10 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 
 	-- TODO: get the GameObjectSaveDatas not from the transferdatas array, but from the GO array of the GOManager. (remove the GOTD array)
 	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
-		local s_Guid = tostring(l_GameObject.guid)
+		local s_Change = self.m_MapChanges[tostring(l_GameObject.guid)]
 
 		if l_GameObject:IsUserModified() == true or l_GameObject:HasOverrides() or
-			self.m_MapChanges[s_Guid] ~= nil then
+			s_Change ~= nil and not s_Change.isEditorOnly then
 			table.insert(s_GameObjects, l_GameObject)
 		end
 	end
@@ -1339,8 +1347,15 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_R
 		local s_TimeStamp = self.m_GUID_To_Timestamps[s_Guid]
 		local s_Change = self.m_MapChanges[s_Guid]
 
+		if l_GameObjectSaveData.isEditorOnly then
+			table.insert(s_SaveFileCommands, {
+				guid = s_Guid,
+				sender = "LoadingSaveFile",
+				type = CommandActionType.SetSelectableCommand,
+				gameObjectTransferData = { guid = s_Guid, isSelectable = l_GameObjectSaveData.isSelectable }
+			})
 		-- Vanilla and nohavok objects are handled in levelloader
-		if l_GameObjectSaveData.isDeleted or l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
+		elseif l_GameObjectSaveData.isDeleted or l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
 			l_GameObjectSaveData.origin == GameObjectOriginType.NoHavok or
 			s_Change ~= nil and s_Change.placement.new ~= nil then
 			if l_GameObjectSaveData.isDeleted then
@@ -1406,12 +1421,12 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_R
 					})
 				end
 
-				if l_GameObjectSaveData.isSelectable == false then
+				if l_GameObjectSaveData.isSelectable ~= nil then
 					table.insert(s_SaveFileCommands, {
 						guid = s_Guid,
 						sender = "LoadingSaveFile",
 						type = CommandActionType.SetSelectableCommand,
-						gameObjectTransferData = { guid = s_Guid, isSelectable = false }
+						gameObjectTransferData = { guid = s_Guid, isSelectable = l_GameObjectSaveData.isSelectable }
 					})
 				end
 			end
@@ -1433,7 +1448,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_R
 					gameEntities = {},
 					-- not `isEnabled or true`: false or true is true, so a disabled object came back enabled
 					isEnabled = l_GameObjectSaveData.isEnabled ~= false,
-					isSelectable = l_GameObjectSaveData.isSelectable ~= false,
+					isSelectable = l_GameObjectSaveData.isSelectable,
 					isDeleted = l_GameObjectSaveData.isDeleted or false,
 					overrides = l_GameObjectSaveData.overrides,
 					parts = l_GameObjectSaveData.parts

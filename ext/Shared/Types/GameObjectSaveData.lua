@@ -30,8 +30,8 @@ function GameObjectSaveData:__init(p_GameObject)
 		self.isEnabled = false
 	end
 
-	if p_GameObject.isSelectable == false then
-		self.isSelectable = false
+	if p_GameObject:HasOwnSelectable() then
+		self.isSelectable = p_GameObject.isSelectable
 	end
 
 	if p_GameObject.originalRef and p_GameObject.originalRef.instanceGuid and p_GameObject.originalRef.partitionGuid then

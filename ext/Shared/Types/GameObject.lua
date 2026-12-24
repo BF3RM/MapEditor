@@ -112,7 +112,6 @@ function GameObject:__init(arg)
 	self:RegisterUserModifiableField("variation", arg.variation)
 	self:RegisterUserModifiableField("isDeleted", arg.isDeleted)
 	self:RegisterUserModifiableField("isEnabled", arg.isEnabled)
-	self:RegisterUserModifiableField("isSelectable", self.isSelectable)
 	self:RegisterUserModifiableField("overrides", self.overrides)
 end
 
@@ -151,6 +150,11 @@ function GameObject:IsUserModified()
 		return true
 	end
 
+	return self:HasOwnSelectable() or self:HasModifiedField()
+end
+
+---Whether the author changed a field that is not only for the editor.
+function GameObject:HasModifiedField()
 	for l_FieldName, l_IsUserModified in pairs(self.userModifiedFields) do
 		if l_IsUserModified == true then
 			m_Logger:Write("GameObject: " .. self.name .. " has modified field: " .. l_FieldName .. " - original value: " .. tostring(self[l_FieldName .. m_TraceableField_Suffix]) .. " | new value: " .. tostring(self[l_FieldName]))
@@ -219,11 +223,31 @@ end
 
 ---Whether a click in the level can select this object and its children. The Outliner always can.
 function GameObject:SetSelectable(p_IsSelectable, p_AutoModified)
+	self:SetField("isSelectable", p_IsSelectable, p_AutoModified)
+	-- HasOwnSelectable tells whether it changed.
+	self.userModifiedFields.isSelectable = nil
+
 	for _, l_ChildGameObject in pairs(self.children or {}) do
 		l_ChildGameObject:SetSelectable(p_IsSelectable, true)
 	end
+end
 
-	self:SetField("isSelectable", p_IsSelectable, p_AutoModified)
+---Whether a click can select the object that this one follows. A custom object in one of the level follows none: a load
+---places it at the root (CommandActions:SpawnGameObject).
+function GameObject:IsParentSelectable()
+	local s_Parent = self.parentData and self.parentData.guid and GameObjectManager:GetGameObject(self.parentData.guid)
+
+	if not s_Parent or self.origin == GameObjectOriginType.Custom and
+		(s_Parent.origin == GameObjectOriginType.Vanilla or s_Parent.origin == GameObjectOriginType.NoHavok) then
+		return true
+	end
+
+	return s_Parent.isSelectable ~= false
+end
+
+---Whether isSelectable is not that of the parent. Only then a save has it.
+function GameObject:HasOwnSelectable()
+	return self.isSelectable ~= self:IsParentSelectable()
 end
 
 function GameObject:MarkAsDeleted(p_AutoModified)

@@ -297,8 +297,9 @@ export default class Editor {
 
 	/** Whether a click in the level can select this object and its children. */
 	public SetSelectable(guid: Guid, isSelectable: boolean) {
-		const data = this.getGameObjectByGuid(guid)!.getGameObjectTransferData();
-		this.execute(new SetSelectableCommand(data, isSelectable));
+		const gameObject = this.getGameObjectByGuid(guid)!;
+		const data = gameObject.getGameObjectTransferData();
+		this.execute(new SetSelectableCommand(data, isSelectable, gameObject.getOwnSelectables()));
 	}
 
 	public getGameObjectByGuidStr(s: string) {

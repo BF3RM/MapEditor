@@ -481,5 +481,54 @@ Load({ TREE = true })
 STM:OnRealmsSynced()
 Check('one that the client does not have either stays kept, and the load is done', #STM:GetUnplaced() == 1 and STM:LoadState().done)
 
+-- ---- whether a click can select an object ----------------------------------------------------------------------------
+-- 30 holds 31, and 31 holds 32.
+local function LoadTree(p_Data)
+	m_Project = { header = { id = 1 }, data = p_Data }
+	local s_Register = GOM.RegisterVars
+	GOM.RegisterVars = function(p_Self)
+		s_Register(p_Self)
+		local s_Objects = { Vanilla(30), Vanilla(31), Vanilla(32) }
+		for i = 1, 2 do
+			s_Objects[i].children = { s_Objects[i + 1] }
+			s_Objects[i + 1].parentData = GameObjectParentData({ guid = Id(29 + i), typeName = 'PrefabBlueprint' })
+		end
+	end
+	Load({ TREE = true })
+	GOM.RegisterVars = s_Register
+end
+local function Selectable(p_Number, p_IsSelectable)
+	assert(Send('SetSelectableCommand', { guid = Id(p_Number), isSelectable = p_IsSelectable }) == 1)
+end
+local function Flags()
+	local s_Flags = {}
+	for i = 30, 32 do s_Flags[#s_Flags + 1] = GOM:GetGameObject(Id(i)).isSelectable and 'on' or 'off' end
+	return table.concat(s_Flags, ' ')
+end
+
+LoadTree({})
+Selectable(30, false)
+Selectable(31, true)
+Selectable(32, false)
+s_Saved, s_List = Save()
+local s_Before = Copy(m_Project.data)
+Check('a save has it where it is not that of the parent: ' .. s_List, s_Saved[30].isSelectable == false and s_Saved[31].isSelectable == true and
+	s_Saved[32].isSelectable == false)
+LoadTree(m_Project.data)
+Check('a load gives each object its own: ' .. Flags(), Flags() == 'off on off')
+Save()
+Check('and the next save is the same', require('__shared/EbxEdits').SameValue(m_Project.data, s_Before))
+Selectable(30, true)
+s_Saved, s_List = Save()
+Check('the parts follow a change of the parent, and nothing is left to save: [' .. s_List .. ']', Flags() == 'on on on' and s_List == '')
+
+Selectable(30, false)
+s_Saved, s_List = Save()
+Check('only this changed, so a build does not need it: ' .. s_List, s_List == '30' and s_Saved[30].isEditorOnly == true)
+LoadTree(m_Project.data)
+Send('SetTransformCommand', { guid = Id(30), transform = At(5) })
+s_Saved = Save()
+Check('it does after a move', s_Saved[30].isEditorOnly == nil and s_Saved[30].isSelectable == false)
+
 print(s_Failed == 0 and 'unplaced objects: all checks passed' or 'unplaced objects: ' .. s_Failed .. ' failed')
 os.exit(s_Failed == 0 and 0 or 1)
