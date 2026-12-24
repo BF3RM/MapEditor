@@ -54,7 +54,10 @@ export default class History {
 			cmd.id = ++this.idCounter;
 		}
 		cmd.name = (optionalName !== undefined) ? optionalName : cmd.name;
-		cmd.execute();
+		const mergedIds = cmd === lastCmd ? cmd.sentIds : [];
+		cmd.run('execute');
+		// A merged entry stays as long as one of its edits was accepted.
+		cmd.sentIds = mergedIds.concat(cmd.sentIds);
 		cmd.inMemory = true;
 
 		this.lastCmdTime = new Date();
@@ -77,7 +80,7 @@ export default class History {
 		}
 
 		if (cmd !== undefined) {
-			cmd.undo();
+			cmd.run('undo');
 			this.redos.push(cmd);
 			this.emitChanged(cmd);
 		}
@@ -97,12 +100,25 @@ export default class History {
 		}
 
 		if (cmd !== undefined) {
-			cmd.execute();
+			cmd.run('execute');
 			this.undos.push(cmd);
 			this.emitChanged(cmd);
 		}
 
 		return cmd;
+	}
+
+	/** Drop what failed on the server: its undo or redo would act on a change that was never made. */
+	removeFailed(ids) {
+		for (const stack of [ this.undos, this.redos ]) {
+			for (let i = stack.length - 1; i >= 0; i--) {
+				if (ids.filter((id) => stack[ i ].removeFailed(id)).length > 0) {
+					stack.splice(i, 1);
+				}
+			}
+		}
+
+		signals.historyChanged.emit();
 	}
 
 	/**

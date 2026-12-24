@@ -236,6 +236,11 @@ function ServerTransactionManager:OnInvokeCommands(p_Player, p_CommandsJson)
 	local s_Commands = DecodeParams(json.decode(p_CommandsJson))
 
 	if s_Commands then
+		-- A failed command is reported to its sender, and the page does not always know its player's name.
+		for _, l_Command in pairs(s_Commands) do
+			l_Command.sender = p_Player.name
+		end
+
 		self:QueueCommands(s_Commands)
 	end
 end
@@ -360,6 +365,7 @@ end
 ---@return number|nil executedCount
 function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 	local s_ExecutedCommands = {}
+	local s_FailedCommands = {}
 	local s_SkippedCount = 0
 
 	for _, l_Command in pairs(p_Commands) do
@@ -407,9 +413,9 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			m_Logger:Write("Queued command: " .. l_Command.type)
 			table.insert(self.m_Queue, l_Command)
 		elseif s_CARResponseType == CARResponseType.Failure then
-			-- TODO: Handle errors
 			m_Logger:Warning("Failed to execute command: " .. l_Command.type)
 			s_SkippedCount = s_SkippedCount + 1
+			table.insert(s_FailedCommands, l_Command)
 		else
 			m_Logger:Error("Unknown CommandCARResponseType for command: " .. l_Command.type)
 		end
@@ -428,7 +434,45 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		NetEvents:BroadcastLocal('ServerTransactionManager:CommandsInvoked', json.encode(s_ExecutedCommands), #self.m_Transactions)
 	end
 
+	-- After the executed ones: it carries the state the objects have now.
+	self:_reportFailedCommands(s_FailedCommands)
+
 	return #s_ExecutedCommands
+end
+
+---Tells each sender which of its commands failed, with the state the server kept for the object.
+---Only commands from an editor page have an id: a project load reports its skips as a count.
+---@param p_Commands table
+function ServerTransactionManager:_reportFailedCommands(p_Commands)
+	local s_Reports = {}
+
+	for _, l_Command in ipairs(p_Commands) do
+		if l_Command.id ~= nil then
+			local s_Report = { id = l_Command.id, type = l_Command.type }
+			local s_Guid = l_Command.gameObjectTransferData ~= nil and l_Command.gameObjectTransferData.guid or nil
+			local s_GameObject = s_Guid ~= nil and GameObjectManager:GetGameObject(s_Guid) or nil
+
+			if s_GameObject ~= nil and s_GameObject.isDeleted ~= true then
+				s_Report.name = s_GameObject.name
+				s_Report.gameObjectTransferData = {
+					guid = s_Guid,
+					transform = s_GameObject.transform,
+					overrides = s_GameObject.overrides
+				}
+			end
+
+			s_Reports[l_Command.sender] = s_Reports[l_Command.sender] or {}
+			table.insert(s_Reports[l_Command.sender], s_Report)
+		end
+	end
+
+	for l_PlayerName, l_Report in pairs(s_Reports) do
+		local s_Player = PlayerManager:GetPlayerByName(l_PlayerName)
+
+		if s_Player ~= nil then
+			NetEvents:SendToLocal('ServerTransactionManager:CommandsFailed', s_Player, l_Report)
+		end
+	end
 end
 
 ServerTransactionManager = ServerTransactionManager()

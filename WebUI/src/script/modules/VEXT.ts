@@ -17,6 +17,8 @@ export default class VEXTInterface {
 	public paused: boolean;
 	public executing: boolean;
 	public doneExecuting: boolean = true;
+	/** Id of the last command sent, see SendCommand. */
+	public lastCommandId = 0;
 	public queued: {
 		commands: VextCommand[];
 		messages: object[];
@@ -110,6 +112,7 @@ export default class VEXTInterface {
 
 	public SendCommand(command: VextCommand) {
 		command.sender = editor.playerName;
+		command.id = ++this.lastCommandId;
 
 		if (this.paused) {
 			window.Log(LOGLEVEL.VERBOSE, 'Out: ' + command.type);
@@ -164,6 +167,17 @@ export default class VEXTInterface {
 		setTimeout(() => {
 			scope.doneExecuting = true;
 		}, 1);
+	}
+
+	/** The server could not run these commands of ours (ext ClientTransactionManager). */
+	public CommandsFailed(failures: { id: number; type: string; name?: string }[]) {
+		const names = failures.slice(0, 5).map((f) => (f.name ? f.type + ' on ' + f.name : f.type));
+		if (failures.length > names.length) {
+			names.push(failures.length - names.length + ' more');
+		}
+		window.LogError('The server could not run: ' + names.join(', '));
+		editor.history.removeFailed(failures.map((f) => f.id));
+		signals.commandsFailed.emit();
 	}
 
 	public HandleRealmUpdate(payload: any) {
