@@ -1066,6 +1066,24 @@ function ProjectManager:PlacementOf(p_GameObject)
 	return s_Change.placement
 end
 
+---What a save holds for a live object.
+---@return ProjectDataEntry
+function ProjectManager:RecordOf(p_GameObject)
+	local s_Guid = tostring(p_GameObject.guid)
+
+	-- check the old values that are stored
+	if self.m_GUID_To_Timestamps[s_Guid] ~= nil then
+		p_GameObject.timeStamp = self.m_GUID_To_Timestamps[s_Guid]
+	else
+		self.m_GUID_To_Timestamps[s_Guid] = p_GameObject.timeStamp
+	end
+
+	local s_Saved = GameObjectSaveData(p_GameObject):GetAsTable()
+	s_Saved.placement = self:PlacementOf(p_GameObject)
+
+	return s_Saved
+end
+
 ---@param p_ProjectHeader ProjectHeader
 ---@param p_GameModeName string|nil the mode that the project loads with, when it is not the running one
 function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
@@ -1095,19 +1113,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 	end
 
 	for _, l_GameObject in ipairs(s_GameObjects) do
-		local s_Guid = tostring(l_GameObject.guid)
-
-		-- check the old values that are stored
-		if self.m_GUID_To_Timestamps[s_Guid] ~= nil then
-			l_GameObject.timeStamp = self.m_GUID_To_Timestamps[s_Guid]
-		else
-			self.m_GUID_To_Timestamps[s_Guid] = l_GameObject.timeStamp
-		end
-
-		local s_Saved = GameObjectSaveData(l_GameObject):GetAsTable()
-		s_Saved.placement = self:PlacementOf(l_GameObject)
-
-		table.insert(s_GameObjectSaveDatas, s_Saved)
+		table.insert(s_GameObjectSaveDatas, self:RecordOf(l_GameObject))
 	end
 
 	for l_Guid, l_Saved in pairs(self.m_MapChanges) do
