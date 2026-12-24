@@ -54,6 +54,7 @@ function ClientTransactionManager:RegisterEvents()
 	NetEvents:Subscribe('ServerTransactionManager:CommandsInvoked', self, self.OnServerCommandsInvoked)
 	NetEvents:Subscribe('ServerTransactionManager:LoadProgress', self, self.OnServerLoadProgress)
 	NetEvents:Subscribe('ServerTransactionManager:CommandRefused', self, self.OnServerCommandRefused)
+	NetEvents:Subscribe('ServerTransactionManager:Unplaced', self, self.TellUnplaced)
 	NetEvents:Subscribe('ServerTransactionManager:SyncClientContext', self, self.OnSyncClientContext)
 end
 
@@ -458,14 +459,14 @@ function ClientTransactionManager:SendCommandActionResults()
 	self.m_CommandActionResults = {}
 end
 
----Tells the author in the Console of the editor what a project load could not do. Nobody reads the game log.
+---Tells the author in the Console of the editor what a project load, or a respawn after it, could not do. Nobody reads the game log.
 ---@param p_Load table the server's LoadState
 function ClientTransactionManager:TellUnplaced(p_Load)
 	local s_Parts = {}
 
 	if p_Load.unplaced > 0 then
-		table.insert(s_Parts, p_Load.unplaced .. ' objects of the project are not in the level, because it does not have their ' ..
-			'assets (save from another map, or made with extra content/bundle mods?).')
+		table.insert(s_Parts, p_Load.unplaced .. ' objects of the project are not in the level, because they could not be made ' ..
+			'(assets that this level does not have, or a change that the game does not take?).')
 	end
 
 	if p_Load.unchanged > 0 then

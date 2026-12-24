@@ -15,7 +15,7 @@ local MAKES_ITS_GUID = {
 }
 
 local UNPLACED_REASON = 'the project has a change of this object that this level could not take, and saves keep that change. ' ..
-	'File > Save and Build Playable Mod can remove it from the project'
+	'Delete the object, or remove the change with File > Save and Build Playable Mod'
 
 function ServerTransactionManager:__init()
 	m_Logger:Write("Initializing ServerTransactionManager")
@@ -56,6 +56,12 @@ function ServerTransactionManager:RegisterVars()
 	self.m_Unplaced = {}
 	-- The same by the guid of each of their records.
 	self.m_UnplacedByGuid = {}
+	-- Those that the author deleted, by guid. An undo of the delete brings back the object of the level, which has no record.
+	self.m_DeletedUnplaced = {}
+	-- The command that runs comes from a save, which has the record that counts.
+	self.m_IsFromSave = false
+	-- An object of the running level got lost, and the authors do not know yet.
+	self.m_IsUnplacedNew = false
 end
 
 local function _IsChange(p_Object)
@@ -70,7 +76,7 @@ local function _LiveObject(p_Guid)
 	return s_GameObject and not s_GameObject.isDeleted and s_GameObject or nil
 end
 
----Keeps the records of an object that a project load could not place or change.
+---Keeps the records of an object that a project load could not place or change, or whose respawn failed.
 function ServerTransactionManager:KeepUnplaced(p_Object)
 	local s_Record = p_Object.records[1]
 
@@ -78,7 +84,20 @@ function ServerTransactionManager:KeepUnplaced(p_Object)
 		return
 	end
 
-	local s_Parent = _LiveObject(s_Record.parentData and s_Record.parentData.guid)
+	local s_ParentGuid = s_Record.parentData and s_Record.parentData.guid
+	local s_Above = s_ParentGuid and self.m_UnplacedByGuid[tostring(s_ParentGuid):upper()]
+
+	-- It is in one that is not in the level, and goes with that one.
+	if s_Above ~= nil and _LiveObject(s_ParentGuid) == nil then
+		for _, l_Record in ipairs(p_Object.records) do
+			table.insert(s_Above.records, l_Record)
+			self.m_UnplacedByGuid[l_Record.guid:upper()] = s_Above
+		end
+
+		return
+	end
+
+	local s_Parent = _LiveObject(s_ParentGuid)
 
 	if s_Parent ~= nil then
 		p_Object.parentGuid = s_Parent.guid
@@ -92,6 +111,79 @@ function ServerTransactionManager:KeepUnplaced(p_Object)
 	end
 
 	m_Logger:Warning('Not placed, and kept in the project: ' .. tostring(s_Record.name) .. ' (' .. s_Record.guid .. ')')
+end
+
+---An object of the running level is gone, because its respawn failed (GameObjectManager:SpawnWithParts).
+---@param p_Records ProjectDataEntry[] the object itself first
+function ServerTransactionManager:KeepLost(p_Records)
+	if self.m_IsFromSave then
+		return
+	end
+
+	self:KeepUnplaced({ records = p_Records })
+	self.m_IsUnplacedNew = true
+end
+
+---The object is in the level again, or the author deleted it: its kept record goes.
+---@return table|nil object with what was kept
+function ServerTransactionManager:ReleaseUnplaced(p_Guid)
+	local s_Guid = tostring(p_Guid):upper()
+	local s_Object = self.m_UnplacedByGuid[s_Guid]
+
+	if s_Object == nil then
+		return nil
+	end
+
+	-- One of the records below the object.
+	if s_Object.records[1].guid:upper() ~= s_Guid then
+		self.m_UnplacedByGuid[s_Guid] = nil
+
+		for l_Index, l_Record in ipairs(s_Object.records) do
+			if l_Record.guid:upper() == s_Guid then
+				return { records = { table.remove(s_Object.records, l_Index) } }
+			end
+		end
+	end
+
+	for _, l_Record in ipairs(s_Object.records) do
+		self.m_UnplacedByGuid[l_Record.guid:upper()] = nil
+	end
+
+	for l_Index, l_Object in ipairs(self.m_Unplaced) do
+		if l_Object == s_Object then
+			table.remove(self.m_Unplaced, l_Index)
+			break
+		end
+	end
+
+	return s_Object
+end
+
+---What the success of a command means for the kept record of its object.
+function ServerTransactionManager:UpdateUnplaced(p_Command)
+	local s_Guid = p_Command.gameObjectTransferData and p_Command.gameObjectTransferData.guid
+
+	if s_Guid == nil then
+		return
+	end
+
+	s_Guid = tostring(s_Guid):upper()
+
+	if p_Command.type == CommandActionType.DeleteGameObjectCommand then
+		self.m_DeletedUnplaced[s_Guid] = self:ReleaseUnplaced(s_Guid)
+	elseif p_Command.type == CommandActionType.SpawnGameObjectCommand then
+		self:ReleaseUnplaced(s_Guid)
+	elseif p_Command.type == CommandActionType.UndeleteGameObjectCommand then
+		local s_GameObject = _LiveObject(s_Guid)
+
+		if s_GameObject ~= nil and s_GameObject.origin == GameObjectOriginType.Custom then
+			self:ReleaseUnplaced(s_Guid)
+		elseif self.m_DeletedUnplaced[s_Guid] ~= nil then
+			self:KeepUnplaced(self.m_DeletedUnplaced[s_Guid])
+		end
+
+		self.m_DeletedUnplaced[s_Guid] = nil
+	end
 end
 
 ---An object was placed. Keeps the records of its parts that were not.
@@ -372,6 +464,11 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 		return
 	end
 
+	if self.m_IsUnplacedNew and not self.m_LoadingInProgress then
+		self.m_IsUnplacedNew = false
+		NetEvents:BroadcastLocal('ServerTransactionManager:Unplaced', self:LoadState())
+	end
+
 	if #self.m_Queue == 0 then
 		return
 	end
@@ -478,11 +575,28 @@ function ServerTransactionManager:QueueCommands(p_Commands)
 	end
 end
 
+-- The author can select, delete and place again an object with a kept record (UpdateUnplaced).
+local WORKS_UNPLACED = {
+	SelectGameObjectCommand = true,
+	DeleteGameObjectCommand = true,
+	SpawnGameObjectCommand = true,
+	UndeleteGameObjectCommand = true,
+}
+
+---Whether a command deletes an object of which the server has nothing but a kept record.
+function ServerTransactionManager:IsLost(p_Command)
+	local s_Guid = p_Command.type == CommandActionType.DeleteGameObjectCommand and p_Command.gameObjectTransferData and
+		p_Command.gameObjectTransferData.guid
+
+	return s_Guid and self.m_UnplacedByGuid[tostring(s_Guid):upper()] ~= nil and
+		GameObjectManager:GetGameObject(tostring(s_Guid):upper()) == nil
+end
+
 ---Whether a command changes an object of which the project has a record that is not in the level.
 function ServerTransactionManager:IsUnplaced(p_Command)
 	local s_Guid = p_Command.gameObjectTransferData and p_Command.gameObjectTransferData.guid
 
-	return s_Guid ~= nil and p_Command.type ~= CommandActionType.SelectGameObjectCommand and
+	return s_Guid ~= nil and not WORKS_UNPLACED[p_Command.type] and
 		self.m_UnplacedByGuid[tostring(s_Guid):upper()] ~= nil
 end
 
@@ -510,8 +624,14 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		if s_Saved == nil and self:IsUnplaced(l_Command) then
 			-- The save holds the record of the project for this object, so an edit would be lost.
 			s_Called, s_CARResponseType, s_Reason = true, CARResponseType.Failure, UNPLACED_REASON
+		elseif s_Saved == nil and self:IsLost(l_Command) then
+			-- Nothing to delete here but the record. The clients can still have the object.
+			s_Called, s_CARResponseType = true, CARResponseType.Success
+			s_CommandActionResult = { gameObjectTransferData = l_Command.gameObjectTransferData }
 		else
+			self.m_IsFromSave = s_Saved ~= nil
 			s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+			self.m_IsFromSave = false
 		end
 
 		if not s_Called then
@@ -524,6 +644,10 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 
 			if s_Saved ~= nil and l_Command.type == CommandActionType.SpawnGameObjectCommand then
 				self:KeepUnplacedParts(s_Saved, l_Command.gameObjectTransferData)
+			end
+
+			if s_Saved == nil then
+				self:UpdateUnplaced(l_Command)
 			end
 
 			-- A command may succeed without producing a result to echo (RevertBlueprintOverrides,

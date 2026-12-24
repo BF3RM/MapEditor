@@ -37,6 +37,7 @@ local function At(p_X) return LinearTransform(nil, nil, nil, Vec3(p_X)) end
 function ToWorld(p_Local, p_Parent) return At(p_Local.trans.x + p_Parent.trans.x) end
 function ToLocal(p_World, p_Parent) return At(p_World.trans.x - p_Parent.trans.x) end
 function SanitizeLT(p_Transform) return p_Transform end
+function SanitizeEnum(p_Value) return p_Value end
 function Guid(p_Text) return p_Text and tostring(p_Text):upper() end
 function GetLength(p_Table) local s_Count = 0 for _ in pairs(p_Table) do s_Count = s_Count + 1 end return s_Count end
 
@@ -137,7 +138,7 @@ AssetManager.Store = function() return true end
 AssetManager.KeepVersion = function() end
 AssetManager.LibraryInOrder = function() return {} end
 AssetManager.PayloadFor = function() end
-function AssetFactory:Resolve(p_Guid) return m_IsLoaded.WALL and Blueprint(p_Guid, 'PrefabBlueprint') or nil, 'no WALL', ASSET end
+function AssetFactory:Resolve(p_Guid) return m_IsLoaded.WALL and not m_IsRefused[ASSET] and Blueprint(p_Guid, 'PrefabBlueprint') or nil, 'no WALL', ASSET end
 function AssetFactory:Materialize() return m_IsLoaded.WALL and {} or nil, 'no WALL' end
 PrefabBlueprint = ReferenceObjectData
 AssetManager.SerializeAsset = function() return m_IsLoaded.WALL and { ['$primaryInstance'] = ASSET, made = 'WITH THE WALL' } or nil, 'no WALL' end
@@ -302,6 +303,79 @@ m_IsRefused = { TREE = true }
 Check('a variation that the engine refuses is refused', Send('SetVariationCommand', { guid = Id(10), variation = 3 }) == 0)
 s_Saved = Save()
 Check('and the object of the level stays', not GOM:GetGameObject(Id(10)).isDeleted and s_Saved[10] == nil)
+
+-- An object of the author whose respawn fails, as after an edit of its prefab.
+local m_Told = nil
+NetEvents.BroadcastLocal = function(_, p_Name, p_State)
+	if p_Name == 'ServerTransactionManager:Unplaced' then m_Told = p_State end
+end
+local function Update() STM.m_ReadyToProcess = true STM:OnUpdatePass(0, UpdatePass.UpdatePass_PreSim) end
+
+local function LoadPrefab()
+	m_IsRefused, m_Told = {}, nil
+	m_Project = Project()
+	m_Project.data = { Record(4, ASSET, { variation = 5 }), Record(s_WallNumber, 'WALL', { guid = s_WallGuid, name = 'My wall', parentData = { guid = Id(4) } }),
+		Record(6, 'TREE', { parentData = { guid = Id(4) } }) }
+	Load({ WALL = true, TREE = true })
+	assert(#STM:GetUnplaced() == 0 and GOM:GetGameObject(Id(4)) and GOM:GetGameObject(s_WallGuid) and GOM:GetGameObject(Id(6)), m_Log)
+end
+
+local function Respawn(p_PartVariation)
+	local s_Data = Copy(GOM:GetGameObject(Id(4)):GetGameObjectTransferData())
+	s_Data.transform, s_Data.parts = At(4), GOM:GetChangedParts(GOM:GetGameObject(Id(4)))
+	for _, l_Part in ipairs(s_Data.parts) do
+		if l_Part.guid == Id(6) then l_Part.variation = p_PartVariation or l_Part.variation end
+	end
+	return Send('SpawnGameObjectCommand', s_Data), s_Data
+end
+
+LoadPrefab()
+m_IsRefused = { [ASSET] = true }
+local s_Sent, s_Data = Respawn()
+s_Saved, s_List = Save()
+Check('a prefab whose respawn fails is saved with its parts: ' .. s_List, s_Sent == 0 and s_Saved[4] ~= nil and s_Saved[4].variation == 5 and
+	not s_Saved[4].isDeleted and s_Saved[s_WallNumber] ~= nil and s_Saved[s_WallNumber].name == 'My wall' and s_Saved[6] ~= nil)
+Update()
+Check('the author is told', m_Told ~= nil and m_Told.unplaced == 1)
+Check('a move of it is refused', Send('SetTransformCommand', { guid = Id(4), transform = At(1) }) == 0)
+
+m_IsRefused = {}
+s_Sent = Send('SpawnGameObjectCommand', s_Data)
+Check('it can be placed again, and the kept record goes', s_Sent == 1 and #STM:GetUnplaced() == 0 and
+	Send('SetTransformCommand', { guid = Id(4), transform = At(1) }) == 1)
+
+LoadPrefab()
+m_IsRefused = { [ASSET] = true }
+Respawn()
+s_Sent = Send('DeleteGameObjectCommand', { guid = Id(4) })
+s_Saved = Save()
+Check('the author can delete it, for every client too', s_Sent == 1 and s_Saved[4] == nil and s_Saved[s_WallNumber] == nil and s_Saved[6] == nil)
+
+LoadPrefab()
+m_IsRefused = { TREE = true }
+Respawn(8)
+s_Saved = Save()
+Check('a part whose respawn fails is saved, its prefab is in the level', GOM:GetGameObject(Id(4)) ~= nil and GOM:GetGameObject(Id(6)) == nil and
+	s_Saved[6] ~= nil and not s_Saved[6].isDeleted)
+
+m_Project = LevelProject()
+Load({ TREE = true, OTHER_MAP = true }, { 10, 11, 12 })
+m_IsRefused = { OTHER_MAP = true }
+Send('SetVariationCommand', { guid = Id(10), variation = 3 })
+s_Saved = Save()
+Check('a changed object of the level is saved when its next change fails', GOM:GetGameObject(Id(10)).origin == VANILLA and s_Saved[10] ~= nil and
+	s_Saved[10].blueprintCtrRef.instanceGuid == 'OTHER_MAP' and s_Saved[10].overrides ~= nil)
+s_Sent = Send('DeleteGameObjectCommand', { guid = Id(10) })
+s_Saved = Save()
+Check('the author can delete it as well', s_Sent == 1 and s_Saved[10].isDeleted == true and #STM:GetUnplaced() == 0)
+Send('UndeleteGameObjectCommand', { guid = Id(10), origin = VANILLA })
+s_Saved = Save()
+Check('an undo of that brings the kept record back', s_Saved[10] ~= nil and not s_Saved[10].isDeleted and s_Saved[10].overrides ~= nil)
+
+m_IsRefused = {}
+Load({ TREE = true, OTHER_MAP = true }, { 10, 11, 12 })
+Check('and the next load that can place it ends the refusal', #STM:GetUnplaced() == 0 and
+	Send('SetTransformCommand', { guid = Id(10), transform = At(1) }) == 1)
 
 print(s_Failed == 0 and 'unplaced objects: all checks passed' or 'unplaced objects: ' .. s_Failed .. ' failed')
 os.exit(s_Failed == 0 and 0 or 1)
