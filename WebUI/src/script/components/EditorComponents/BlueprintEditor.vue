@@ -532,7 +532,7 @@ export default class BlueprintEditor extends Vue {
 		}
 		if (!list) {
 			this.stack = [];
-			this.message = 'The asset ' + this.assetName + ' was deleted';
+			this.message = 'The prefab ' + this.assetName + ' was deleted';
 			return;
 		}
 
@@ -596,7 +596,7 @@ export default class BlueprintEditor extends Vue {
 	}
 
 	// A new wire or a dragged-in object can show another referenced blueprint.
-	@Watch('drawn')
+	@Watch('drawn', { immediate: true })
 	onDrawn() {
 		this.loadInterfaces(this.drawn);
 	}
@@ -880,7 +880,7 @@ export default class BlueprintEditor extends Vue {
 	get ownerLabel(): string {
 		const entry = this.current;
 		if (!entry) return '';
-		if (entry.asset) return 'Asset recipe ' + entry.asset;
+		if (entry.asset) return 'Prefab ' + entry.asset;
 		if (entry.ebx!.level) {
 			const state = this.levelState;
 			let where = 'run in Test Build and in the built mod';
@@ -1861,7 +1861,7 @@ export default class BlueprintEditor extends Vue {
 
 		this.problem = '';
 		if (this.isAsset) {
-			this.problem = 'Asset recipes do not store event routes';
+			this.problem = 'Prefabs do not store event routes';
 		} else if (this.isLevel) {
 			const wire = { ...wireOf(connection), targetType };
 			replaceLevelConnection(this.current!.ebx!.level!.owner, connection as LevelConnection, wire);

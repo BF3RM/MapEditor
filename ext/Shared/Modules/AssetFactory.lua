@@ -222,7 +222,7 @@ function AssetFactory:Effective(p_Recipe, p_Depth, p_Recipes)
 	local s_Base = (p_Recipes or self.m_Recipes)[p_Recipe.base]
 
 	if s_Base == nil then
-		return nil, nil, 'variant base ' .. tostring(p_Recipe.base) .. ' is not a known asset'
+		return nil, nil, 'variant base ' .. tostring(p_Recipe.base) .. ' is not a known prefab'
 	end
 
 	local s_Members, s_Connections, s_Err = self:Effective(s_Base, p_Depth + 1, p_Recipes)
@@ -444,7 +444,7 @@ function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth, p_IsPreview)
 		local s_Recipe = self.m_Recipes[p_Ref.asset]
 
 		if s_Recipe == nil then
-			return nil, 'nested asset ' .. tostring(p_Ref.asset) .. ' is unknown'
+			return nil, 'nested prefab ' .. tostring(p_Ref.asset) .. ' is unknown'
 		end
 
 		return self:Materialize(s_Recipe, p_Depth + 1, p_IsPreview)
@@ -652,7 +652,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 	p_Depth = p_Depth or 0
 
 	if p_Depth > MAX_NESTING then
-		return nil, 'asset nesting deeper than ' .. MAX_NESTING .. ' (a cycle?)'
+		return nil, 'prefab nesting deeper than ' .. MAX_NESTING .. ' (a cycle?)'
 	end
 
 	local s_VersionGuid = tostring(p_Recipe.guid):upper()
@@ -710,7 +710,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		local s_Target = s_ByKey[tostring(l_C.target):upper()]
 
 		if s_Source == nil or s_Target == nil then
-			return nil, 'connection ' .. i .. ' names a member the asset does not have'
+			return nil, 'connection ' .. i .. ' names a member the prefab does not have'
 		end
 
 		local s_Ok, s_ConnErr = pcall(function()
@@ -836,7 +836,7 @@ function AssetFactory:Resolve(p_Guid, p_Depth, p_IsPreview)
 	local s_Recipe = self.m_Recipes[s_Name]
 
 	if s_Recipe == nil then
-		return nil, 'asset ' .. s_Name .. ' has no recipe on this realm'
+		return nil, 'prefab ' .. s_Name .. ' has no recipe on this realm'
 	end
 
 	local s_BP, s_Err = self:Materialize(s_Recipe, p_Depth, p_IsPreview)

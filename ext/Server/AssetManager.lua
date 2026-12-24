@@ -396,11 +396,11 @@ end
 ---@return boolean ok, table|string recipe or error
 function AssetManager:Create(p_Name, p_Members, p_Connections, p_Author, p_Ops)
 	if not ValidName(p_Name) then
-		return false, 'an asset needs a name of letters, digits, space, _ - . (max 64)'
+		return false, 'a prefab needs a name of letters, digits, space, _ - . (max 64)'
 	end
 
 	if AssetFactory:GetRecipe(p_Name) ~= nil then
-		return false, 'asset ' .. p_Name .. ' already exists'
+		return false, 'prefab ' .. p_Name .. ' already exists'
 	end
 
 	local s_Recipe = NewRecipe(p_Name)
@@ -442,15 +442,15 @@ end
 ---A variant of `p_Base`: no members of its own, only overrides recorded over the base.
 function AssetManager:CreateVariant(p_Name, p_Base, p_Author)
 	if not ValidName(p_Name) then
-		return false, 'an asset needs a name of letters, digits, space, _ - . (max 64)'
+		return false, 'a prefab needs a name of letters, digits, space, _ - . (max 64)'
 	end
 
 	if AssetFactory:GetRecipe(p_Name) ~= nil then
-		return false, 'asset ' .. p_Name .. ' already exists'
+		return false, 'prefab ' .. p_Name .. ' already exists'
 	end
 
 	if AssetFactory:GetRecipe(p_Base) == nil then
-		return false, 'no such base asset: ' .. tostring(p_Base)
+		return false, 'no such base prefab: ' .. tostring(p_Base)
 	end
 
 	local s_Recipe = NewRecipe(p_Name)
@@ -754,7 +754,7 @@ function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_Change)
 	local s_Current = AssetFactory:GetRecipe(p_Name)
 
 	if s_Current == nil then
-		return false, 'no such asset: ' .. tostring(p_Name)
+		return false, 'no such prefab: ' .. tostring(p_Name)
 	end
 
 	local s_Previous = AssetFactory.ShallowCopy(AssetFactory.m_Recipes)
@@ -934,16 +934,16 @@ end
 
 function AssetManager:Delete(p_Name)
 	if AssetFactory:GetRecipe(p_Name) == nil then
-		return false, 'no such asset: ' .. tostring(p_Name)
+		return false, 'no such prefab: ' .. tostring(p_Name)
 	end
 
 	if #self:InstancesOf(p_Name) > 0 then
-		return false, 'asset ' .. p_Name .. ' still has live instances; delete them first'
+		return false, 'prefab ' .. p_Name .. ' still has uses in the level; delete them first'
 	end
 
 	for l_Name, l_Recipe in pairs(AssetFactory.m_Recipes) do
 		if l_Name ~= p_Name and AssetFactory:Dependencies(l_Recipe)[p_Name] then
-			return false, 'asset ' .. l_Name .. ' uses ' .. p_Name
+			return false, 'prefab ' .. l_Name .. ' uses ' .. p_Name
 		end
 	end
 
@@ -963,7 +963,7 @@ end
 ---@return boolean ok, table|string recipe or error
 function AssetManager:Restore(p_Name)
 	if AssetFactory:GetRecipe(p_Name) ~= nil then
-		return false, 'asset ' .. p_Name .. ' already exists'
+		return false, 'prefab ' .. p_Name .. ' already exists'
 	end
 
 	local s_Rows = SQL:Query('SELECT data FROM ' .. VERSIONS_TABLE .. ' WHERE name = ? ORDER BY version DESC LIMIT 1', p_Name)
@@ -993,7 +993,7 @@ function AssetManager:Place(p_Name, p_Transform, p_Sender, p_ParentData, p_Guid)
 	local s_Recipe = AssetFactory:GetRecipe(p_Name)
 
 	if s_Recipe == nil then
-		return false, 'no such asset: ' .. tostring(p_Name)
+		return false, 'no such prefab: ' .. tostring(p_Name)
 	end
 
 	if type(p_Transform) == 'table' then
@@ -1210,7 +1210,7 @@ function AssetManager:SaveIntoProject(p_HeaderId)
 			m_Logger:Error('Could not bake asset ' .. l_Asset.name .. ': ' .. tostring(s_BakeErr))
 			s_Unbaked[#s_Unbaked + 1] = l_Asset.name
 		elseif not DataBaseManager:SaveProjectEbx(p_HeaderId, '', 'MapEditorAssets/' .. l_Asset.name, s_Json) then
-			return false, 'Could not store the bake of asset ' .. l_Asset.name .. ' with the project', {}
+			return false, 'Could not store the bake of prefab ' .. l_Asset.name .. ' with the project', {}
 		end
 	end
 
@@ -1236,7 +1236,7 @@ function AssetManager:RestoreFromProject(p_Assets)
 		local s_Saved = l_Asset.recipe
 
 		if type(s_Saved) ~= 'table' or s_Saved.guid == nil then
-			s_Problems[#s_Problems + 1] = 'Asset ' .. tostring(l_Asset.name) .. ': the saved recipe is unreadable'
+			s_Problems[#s_Problems + 1] = 'Prefab ' .. tostring(l_Asset.name) .. ': the saved recipe is unreadable'
 		else
 			local s_Current = AssetFactory:GetRecipe(s_Saved.name)
 			s_SavedRecipes[s_Saved.name] = s_Saved
@@ -1246,7 +1246,7 @@ function AssetManager:RestoreFromProject(p_Assets)
 				s_Imported[#s_Imported + 1] = s_Saved
 
 				if not self:Store(s_Saved) then
-					s_Problems[#s_Problems + 1] = 'Asset ' .. tostring(s_Saved.name) .. ' could not be added to the library'
+					s_Problems[#s_Problems + 1] = 'Prefab ' .. tostring(s_Saved.name) .. ' could not be added to the library'
 				end
 
 				self:KeepVersion(s_Saved, nil, 'From a project')
@@ -1265,7 +1265,7 @@ function AssetManager:RestoreFromProject(p_Assets)
 					AssetFactory:SetRecipe(s_Current)
 
 					if not self:Store(s_Current) then
-						s_Problems[#s_Problems + 1] = 'Asset ' .. tostring(s_Current.name) .. ': its library entry could not be updated'
+						s_Problems[#s_Problems + 1] = 'Prefab ' .. tostring(s_Current.name) .. ': its library entry could not be updated'
 					end
 				end
 			end
@@ -1278,7 +1278,7 @@ function AssetManager:RestoreFromProject(p_Assets)
 		local s_BP, s_Err = AssetFactory:Materialize(l_Recipe)
 
 		if s_BP == nil then
-			s_Problems[#s_Problems + 1] = 'Imported asset ' .. tostring(l_Recipe.name) .. ' does not build: ' .. tostring(s_Err)
+			s_Problems[#s_Problems + 1] = 'Imported prefab ' .. tostring(l_Recipe.name) .. ' does not build: ' .. tostring(s_Err)
 		end
 	end
 

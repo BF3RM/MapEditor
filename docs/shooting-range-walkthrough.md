@@ -115,7 +115,7 @@ A prefab is a group of objects with a name. You place it as if it was one object
 1. In the **Outliner**, click **ShootHouseWall_01_5m**.
 2. Tick the small boxes in front of the other two objects. At the bottom of the Outliner you see **3 selected**.
 3. Choose **Prefabs > Prefab library**.
-4. Click the field **Prefab name**, type `Lane` and press **Save**.
+4. Below **New prefab**, click the field **Name of the new prefab**, type `Lane` and press **From selection**. The three objects are now one row, **Lane**, in the **Outliner**.
 
 ![The prefab Lane](images/range-prefab-saved.png)
 
@@ -218,18 +218,18 @@ In the level, each start position is a green symbol. The one that you picked is 
 
 ## Part 8: Targets that stand up again
 
-**Goal:** a target falls when you hit it, and stands up again after 3 seconds.
+**Goal:** a target falls when you hit it, and stands up again after about 10 seconds.
 
 The targets of the game lie on the ground until something tells them to stand up. You build this once, for one target. Then you copy it.
 
 **The first target**
 
 1. Search the Content Browser for `poppertarget`. Place **poppertarget_figure** at `-5`, `64`, `50`.
-2. Choose **Assets > Group selection under new root...**. Type `popup target` and press **Group**. The window **Assets** opens. Press **Close**.
+2. Choose **Prefabs > Prefab library**. Below **New prefab**, type `popup target` and press **From selection**. The target is now a prefab.
 3. In the **Outliner**, search for `popup` and click **popup target**.
 4. In **Details**, press **Open Blueprint**. You see the target as a box with the points **Activate** and **Finished**.
 5. Click with the right mouse button on an empty place, type `delay` and click **Delay**. In **Details**, type `3` for **Delay**.
-6. Drag a line from **Finished** of the target to **In** of the Delay. Drag another one from **Out** of the Delay to **Activate** of the target. Now the target stands up 3 seconds after a hit.
+6. Drag a line from **Finished** of the target to **In** of the Delay. Drag another one from **Out** of the Delay to **Activate** of the target. Now the target stands up about 10 seconds after a hit: the target itself waits before **Finished**, and the Delay adds 3 seconds.
 7. Add a second **Delay** in the same way. Type `1` for **Delay** and tick **Auto Start**. Drag a line from its **Out** to **Activate** of the target. Now the target stands up when the round starts.
 
 ![The target and its two delays](images/range-target-logic.png)
@@ -257,7 +257,7 @@ In the editor the targets lie on the ground. They stand up only in the test and 
 
 ![The view from the first lane](images/range-play.png)
 
-3. Walk to a table and shoot. A target falls when you hit it, and stands up again after 3 seconds.
+3. Walk to a table and shoot. A target falls when you hit it, and stands up again after about 10 seconds.
 
 ![A hit at 25 metres: the target falls and stands up again](images/range-hit.png)
 

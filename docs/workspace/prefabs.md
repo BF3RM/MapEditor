@@ -2,7 +2,7 @@
 
 Select the streetlight. Double-click a banner to work on that banner in the level. Moving it should change that placement alone. **Open Prefab** should open the shared definition with the same banner selected. Show the difference in the viewport breadcrumb and in Details before the first change.
 
-The [confirmed workflow](decisions.md#prefabs) supports local overrides, shared edits, named variants and independent copies. [What the editor has now](#what-the-editor-has-now) describes the EBX records and Apply to Blueprint as built. The sections after it are open design: linked prefabs, **Open Prefab**, variants and **Make Independent** do not exist yet. Existing game data is fixed. MapEditor stores inheritance and overrides in the project. Rime compiles the result into ordinary native prefabs in the mod. Artists should never have to choose which native records to duplicate.
+The [confirmed workflow](decisions.md#prefabs) supports local overrides, shared edits, named variants and independent copies. [What the editor has now](#what-the-editor-has-now) describes the EBX records, Apply to Blueprint and the prefabs of the author as built. The sections after it are the design. Not built yet: a definition tab (**Open Prefab**), entering a prefab with a double-click, and changes to the prefabs of the game. Existing game data is fixed. MapEditor stores inheritance and overrides in the project. Rime compiles the result into ordinary native prefabs in the mod. Artists should never have to choose which native records to duplicate.
 
 [Workspace](README.md) · [Level objects and grouped geometry](field-notes.md) · [Blueprint graph](materials.md#blueprint-tab-ebx-editor) · [Projects and builds](projects.md)
 
@@ -29,14 +29,42 @@ same file.
 - **Build.** `ext/Server/BuildLevel.lua` passes the records to `ext/Shared/ProjectLevel.lua`. At level load,
   ProjectLevel writes an object's records into a copy of its blueprint, and writes the blueprint layer into
   the stock containers when their partition loads.
-- **Parts of a placed prefab.** A part that the author hides, moves or changes becomes an object of its own under the
+- **Parts of a prefab of the game.** A part that the author hides, moves or changes becomes an object of its own under the
   prefab (`GameObjectManager:GetChangedParts`). The build leaves out the prefab's own part, also for a part that the
   author deleted (`BuildLevel.PlacementOf`). A copy of the prefab gets the same parts. There are three limits:
   - Undo of the deletion of a hidden object brings it back visible.
   - When a hidden prefab holds a hidden part, showing the prefab shows that part too.
   - In a prefab that the level itself places, the changed parts do not move with the prefab.
-- **Editor prefabs.** `ext/Server/PrefabManager.lua` saves a selection as a named group of root objects with
-  their records. [What changes in MapEditor](#what-changes-in-mapeditor) describes how these snapshots behave.
+
+### Prefabs of the author
+
+A prefab that the author makes is an asset in the code: a recipe with a name, members and wires in the table `assets`
+of `mod.db` (`ext/Server/AssetManager.lua`). A build turns it into a real blueprint.
+
+- **The panel Prefab** (**Prefabs > Prefab library**, `PrefabsComponent.vue`) lists the prefabs. **New prefab** makes
+  one from the selection, an empty one, a variant of another, or one from a changed use (**From this use**). The first
+  selected object is the pivot. The objects become the first use, and objects of the level itself are replaced by it.
+  With **Leave the objects of the level in place**, these objects stay and are no use of the prefab.
+- **Parts.** A part is an object of its own below the placed prefab, so it can be a vehicle or a capture point and can
+  be moved, hidden and edited (`ext/Shared/Modules/AssetParts.lua`). A part that a wire of the prefab ends at is built
+  into the blueprint. The guid of a part follows from the guid of the placed prefab and the key of the member.
+- **Local changes.** What the author changes on a part belongs to that use. The panel lists it. **Apply** puts it into
+  the prefab, **Reset** takes it back.
+- **A new version reaches all uses at once.** They keep their local changes. A change that the new version makes
+  impossible is dropped with a message. To keep a use as it was, make a prefab of its own from it first.
+- **Versions.** The table `asset_versions` holds the last 50 versions of each prefab with date, author and change. **Go
+  back** writes an older one as the newest. Undo of a change is refused when the prefab was changed again since. The
+  versions stay on the server and are not in an exported project.
+- **Wires.** **Open Blueprint** shows the components and wires of the prefab. It needs a use in the level.
+- **Known limit.** The server spawns a large paste in steps. A save directly after it stores only the objects that are
+  spawned already.
+- **Older projects.** Saves below 0.3.0 can hold prefabs that were flat groups of objects. `SaveConverter.Prefabs` makes
+  each of them an asset and each use a placed prefab. Every object keeps its blueprint and place. An object stays an
+  object of its own if it belongs to the level itself or if a wire of the level ends at it. All objects of a use stay
+  objects if the prefab was saved again with other objects since. A prefab of another server that has the name of a different one here gets a new name, such as
+  `House 2`. The log and the message of the import say how many uses were converted. The server converts its old
+  library once, at the first level, and keeps the old rows in the table `old_prefabs` for projects that are opened
+  later.
 
 ## What a placement means
 
@@ -120,16 +148,6 @@ The native `PrefabBlueprint` families examined have no base-prefab field or gene
 - A placement edit locks that placement. A source edit locks the definition. Check the revision read by the author before committing either. Resolve affected nested definitions and placements against the proposed revision. Preserve local changes by key. Show conflicts for removed members, deleted ports and changed types. Let the author reassign or discard each affected edit before publishing. Never attach it to the next array element.
 - Publish one resolved revision to the affected clients and include its dependencies for late joiners. Keep the saved source revisions in the project snapshot. Undoing a local change removes that change. Undoing a shared update must check subsequent edits. Respect pinned links across projects.
 - A saved edit can require a rebuild or level reload. Say so in Details. Keep the previous live preview if a replacement fails. Never write into a shared runtime object just to show one placement’s draft.
-
-### What changes in MapEditor
-
-`ext/Server/PrefabManager.lua` on both reviewed branches saves flat selection snapshots. Capture uses the first object as pivot and stores ordinal, name, blueprint reference, variation, local transform, overrides and enabled state. Place queues separate roots. The snapshots have no nested membership or wires.
-
-Save A and place B. Move a member of B and press Update. B overwrites the latest saved group by name and updates its server tags. A stays unchanged. A new C gets the change. Revert on A queues deletes before Place resolves the definition, uses the first surviving pivot, keeps the group instance identifier and assigns new object identifiers. A missing definition can leave deletes queued. Duplicate in `WebUI/src/script/EditorCore.ts` and `types/GameObject.ts` copies the objects and overrides without their prefab tags.
-
-Treat those existing records as snapshots. If an author wants a linked asset, import the recorded members, preview the pivot and ask them to resolve missing connections. There is no data in the snapshot from which to reconstruct arbitrary lost wires.
-
-`origin/release/rc-1` has a separate implementation closer to the desired behavior. `ext/Server/AssetManager.lua` updates dependent recipes and queues replacement of stale custom roots while retaining their editor identifiers. `ext/Shared/Modules/AssetFactory.lua` resolves variants and constructs spatial prefabs with keyed members and typed wires. Reuse that behavior where applicable. Its positional native indices, default `needNetworkId = false` and same-name library resolution are unsuitable for round-tripping game assets. The authoring branch loads `AssetServer` instead. Its preview revision and ownership checks are useful. A preview placement cannot represent all the level instances.
 
 ## What Rime must emit
 

@@ -42,8 +42,7 @@ This entry covers everything since then.
 - **Overrides panel:** dockable, with revert and Apply-to-Blueprint. Apply is undoable. Applied changes are kept as a separate blueprint layer: vanilla, then applied, then personal.
 - Overrides survive save and reload, and they bake. `project_ebx` and `tools/export_save.py` give LevelLoaderGen a per-instance override partition for each edited instance (copy-on-write: only changed fields are emitted).
 - **Reference picker:** search for compatible targets and repoint a reference. A mismatched reference is refused instead of crashing the client.
-- **Editor prefabs:** save a selection as a prefab, place it, update it (instances follow), and add or remove allowlisted components at runtime.
-- **Assets window:** author blueprint assets from nothing. Assets can have components, children, nesting, connections and variants. Placed objects can be reparented under an asset instance.
+- **Prefabs:** make a prefab from the selection, or start with an empty one. A prefab can hold objects, vehicles, other prefabs, logic components and wires, and can be a variant of another one. A change reaches all uses at once, and each use keeps its own local changes. The panel **Prefab** shows the uses and the older versions, and can go back to one of them. Projects with prefabs of an older build are converted when they are opened.
 - **Vehicle parts:** add, offset, edit and remove parts on a vehicle. Parts persist through save and load and through a level reload.
 - Inspector fields are grouped by the type that declares them, base-most first.
 

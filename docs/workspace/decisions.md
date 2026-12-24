@@ -183,7 +183,7 @@ Exact window hosting, default template contents and native animation controller 
 
 ## Applying a prefab
 
-Placements stay at their saved version. The author can include unchanged uses when applying an edit. The server checks the version and members again before it updates a use. A library save and an undoable level edit have separate lifetimes.
+All uses follow a change of a prefab at once and keep their local changes. An author who wants a use to stay as it is makes a prefab of its own from it first. Undo of a change is refused when the prefab was changed again since, so it never takes back the work of another author.
 
 ## Inspecting existing shaders
 

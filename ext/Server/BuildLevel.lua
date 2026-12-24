@@ -1050,7 +1050,7 @@ function BuildLevel.Prepare(p_Save)
 	for _, l_Asset in ipairs(p_Save.assets or {}) do
 		local s_Recipe = tostring(type(l_Asset.recipe) == 'table' and l_Asset.recipe.guid or ''):upper()
 		if not s_Baked['MapEditorAssets/' .. tostring(l_Asset.name) .. '/' .. s_Recipe] then
-			table.insert(s_Problems, 'asset ' .. tostring(l_Asset.name) .. ' has no current bake, save again')
+			table.insert(s_Problems, 'prefab ' .. tostring(l_Asset.name) .. ' has no current bake, save again')
 		end
 	end
 
