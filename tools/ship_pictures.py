@@ -40,8 +40,13 @@ def main():
         command = ['magick', 'mogrify', '-format', 'webp', '-quality', arguments.quality, '*.png']
         subprocess.run(command, cwd=folder, check=True)
 
+        # Decals and collision shapes show only the background. Without a picture their tile has the symbol of the type.
+        command = ['magick', '*.png', '-fuzz', '3%', '-format', '%f %@\n', 'info:']
+        boxes = subprocess.run(command, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+        empty = {Path(name).stem for name, box in map(str.split, boxes.splitlines()) if box.startswith('0x0')}
+
         for name, key in keys.items():
-            pictures[key] = (Path(folder) / f'{name}.webp').read_bytes()
+            pictures[key] = b'' if name in empty else (Path(folder) / f'{name}.webp').read_bytes()
 
     # WebP does not get smaller in a zip. One date for all files, so the same pictures give the same zip.
     with zipfile.ZipFile(arguments.output, 'w') as archive:
