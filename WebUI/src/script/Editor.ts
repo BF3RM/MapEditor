@@ -356,8 +356,16 @@ export default class Editor {
 		);
 
 		if (gameObject !== undefined) {
-			gameObject.setTransform(gameObjectTransferData.transform);
 			gameObject.origin = gameObjectTransferData.origin;
+
+			if (this.selectionGroup.isMoving && this.selectionGroup.isSelected(gameObject)) {
+				// The author is already moving it again. An earlier transform would change the offsets in the
+				// selection. The end of the move sends the final transform.
+				gameObject.transform = gameObjectTransferData.transform;
+				return;
+			}
+
+			gameObject.setTransform(gameObjectTransferData.transform);
 
 			if (gameObject.parent) {
 				gameObject.parent.updateMatrixWorld();
