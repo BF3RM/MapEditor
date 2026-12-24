@@ -31,6 +31,7 @@ console.warn = () => {}; // no WebGL here, as in the game
 
 const element = (panelClass = '') => ({
 	tagName: 'DIV',
+	isConnected: true,
 	className: panelClass,
 	parentElement: null,
 	focus() {},
@@ -249,6 +250,10 @@ test('keys in a document do not reach the level, other hotkeys do', () => {
 	window.emit('mousedown', { target: element('fx-main') });
 	press(KEYCODE.OPEN_BRACKET);
 	assert.equal(group.rotated, 1);
+	// The click closed the document.
+	window.emit('mousedown', { target: { ...target, isConnected: false } });
+	press(KEYCODE.OPEN_BRACKET);
+	assert.equal(group.rotated, 2);
 	mouse('mouseup', 0, 0);
 });
 

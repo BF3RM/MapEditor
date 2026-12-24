@@ -129,7 +129,8 @@ export class InputControls {
 	// on a part of it that takes no focus leaves the focus on the body.
 	private isInDocument(focused: HTMLElement) {
 		const element = focused === document.body ? this.lastPressed : focused;
-		return !!element?.closest?.('.dock-document');
+		// The click can have removed what it hit, for example a row of the document that is closed since.
+		return !!element && element.isConnected !== false && !!element.closest?.('.dock-document');
 	}
 
 	/** The page saw no keys during a flight of the camera. `letters` are the keys that are down after it. */
