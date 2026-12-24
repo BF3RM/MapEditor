@@ -60,6 +60,8 @@ export interface Placement {
 // dragged value changed.
 export interface MoveHandle {
 	placement: Placement;
+	// There is no rotation to change.
+	movesOnly?: boolean;
 	drag: (placement: Placement) => void;
 	drop: (placement: Placement, dragged: keyof Placement) => void;
 	// The drag ended without a drop.
