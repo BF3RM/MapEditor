@@ -599,8 +599,8 @@ export default class WeaponMotions extends Vue {
 
 	setTime(id: string, seconds: number) {
 		const field = weaponField(id);
-		const { owner } = readField(this.document, field)!;
-		editWeapon(this.document, owner, field.field, Math.round(seconds * 1000) / 1000, field.label);
+		const reading = readField(this.document, field)!;
+		editWeapon(this.document, reading.owner, reading.field, Math.round(seconds * 1000) / 1000, field.label);
 	}
 
 	actionsFor(view: AnimationView): SelectOption[] {

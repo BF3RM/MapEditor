@@ -58,20 +58,23 @@ end
 -- Choices
 
 ---The sounds of the loaded weapons and their attachments, and those of the loaded rounds:
----{ weapons = { { name, weapon, attachment, silenced, sound } }, rounds = { { name, sound } } }.
+---{ weapons = { { name, weapon, unlock, attachment, silenced, sound } }, rounds = { { name, sound } } }. weapon has the name.
 function WeaponSounds:Choices()
 	local s_Weapons = {}
 	local s_Rounds = {}
 
 	local function Add(p_List, p_Sound, p_Row, p_Silenced, p_Attachment)
 		if p_Sound ~= nil and not p_Sound.isLazyLoaded then
-			table.insert(p_List, { name = p_Sound.name, weapon = p_Row.name, unlock = p_Row.unlock and p_Row.unlock.instance,
-				attachment = p_Attachment, silenced = p_Silenced or nil, sound = EbxEdits.Reference(p_Sound) })
+			table.insert(p_List, { name = p_Sound.name, weapon = { name = p_Row.name, identifier = p_Row.identifier },
+				unlock = p_Row.sharedUnlock and p_Row.sharedUnlock.instance, attachment = p_Attachment, silenced = p_Silenced or nil,
+				sound = EbxEdits.Reference(p_Sound) })
 		end
 	end
 
 	for _, l_Row in ipairs(GameplayCatalog:List('weapon').rows) do
-		local s_Data = l_Row.data and EbxEdits.Find({ partition = l_Row.dataPartition or l_Row.partition, instance = l_Row.data })
+		-- The sounds of all variants are in the data of the weapon.
+		local s_Data = l_Row.data and l_Row.variant == nil and
+			EbxEdits.Find({ partition = l_Row.dataPartition or l_Row.partition, instance = l_Row.data }) or nil
 
 		if s_Data ~= nil and s_Data:Is('SoldierWeaponData') then
 			s_Data = SoldierWeaponData(s_Data)

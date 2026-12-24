@@ -31,9 +31,18 @@ export function recordOf(key: string): RecordRef {
 	return { partition, instance };
 }
 
+// A weapon that the deployment screen shows beside others of the same blueprint, such as M9 and M9 SUPP.
+export interface WeaponVariant {
+	name: string;
+	unlock: RecordRef;
+}
+
 export interface GameplayRow {
 	kind: GameplayKind;
+	// A weapon of the game has the name that players see, in the language of the game. It is no key.
 	name: string;
+	// The name of the asset, for a weapon of the game.
+	assetName?: string;
 	// Partition name, such as weapons/ak74m/u_ak74m.
 	path: string;
 	partition: string;
@@ -43,11 +52,17 @@ export interface GameplayRow {
 	category?: string;
 	// Weapons only: the unlock that createWeapon, equip and the weapon scope take. Without it nobody can hold the weapon.
 	unlock?: RecordRef;
+	// The unlock that notes about the weapon itself are saved with. All its variants have the same.
+	sharedUnlock?: RecordRef;
 	identifier?: number;
+	// The guid of the unlock when the row is a variant with an attachment.
+	variant?: string;
+	// All variants of the blueprint, the weapon without an attachment first. Not set when there is only one.
+	variants?: WeaponVariant[];
 	// A member of FireLogicType, such as fltSingleFire.
 	fireMode?: string;
 	// What a project record was made from.
-	source?: { name: string; path: string } & RecordRef;
+	source?: { name: string; path: string; variant?: string; unlock?: RecordRef } & RecordRef;
 	// The blueprint's Object, in dataPartition when that is set and in partition otherwise.
 	data?: string;
 	dataType?: string;
@@ -56,6 +71,8 @@ export interface GameplayRow {
 
 export interface GameplayLink {
 	role: string;
+	// The guid of the unlock of a weapon's variant with an attachment.
+	variant?: string;
 	// Set when the record opens in a gameplay document.
 	kind?: GameplayKind;
 	name: string;
@@ -120,6 +137,8 @@ export interface GameplayTarget {
 	path: string;
 	partition?: string;
 	instance?: string;
+	// The guid of the unlock of a weapon's variant with an attachment.
+	variant?: string;
 	placement?: string;
 	section?: string;
 	entry?: number;
@@ -242,8 +261,20 @@ export async function loadCatalog(kind: GameplayKind) {
 	return { rows: asList<GameplayRow>(result.rows), coverage: result.coverage || '' };
 }
 
-function targetKey({ path, instance }: GameplayTarget) {
-	return (path + '/' + (instance || '')).toLowerCase();
+// The variants of a weapon share the blueprint.
+export function rowKey(row: GameplayRow) {
+	return recordKey(row) + (row.variant ? '/' + row.variant : '');
+}
+
+export function rowTarget({ kind, path, partition, instance, variant }: GameplayRow): GameplayTarget {
+	return { kind, path, partition, instance, variant };
+}
+
+function targetKey({ path, instance, variant }: GameplayTarget) {
+	return [path, instance, variant]
+		.map((part) => part || '')
+		.join('/')
+		.toLowerCase();
 }
 
 export function targetName(target: GameplayTarget) {
@@ -253,11 +284,11 @@ export function targetName(target: GameplayTarget) {
 const openAssets = new Map<string, Promise<Omit<GameplayAsset, 'placement'>>>();
 
 // A document and its Details window open together and share one request.
-function readAsset({ kind, path, partition, instance }: GameplayTarget) {
-	const key = [kind, path, partition, instance].join();
+function readAsset({ kind, path, partition, instance, variant }: GameplayTarget) {
+	const key = [kind, path, partition, instance, variant].join();
 	let asset = openAssets.get(key);
 	if (!asset) {
-		asset = request('asset', { kind, path, partition, instance })
+		asset = request('asset', { kind, path, partition, instance, variant })
 			.then(({ row, links }) => ({ row, links: asList<GameplayLink>(links) }))
 			.finally(() => openAssets.delete(key));
 		openAssets.set(key, asset);
@@ -447,7 +478,7 @@ const confirmed = new Map<string, string>();
 
 function usesKey(uses: GameplayLink[]) {
 	return uses
-		.map((use) => use.partition + '/' + use.instance)
+		.map((use) => [use.partition, use.instance, use.variant].join('/'))
 		.sort()
 		.join(',');
 }
@@ -468,8 +499,8 @@ export async function usesOf(partition: string, instance: string) {
 async function askShared(target: FieldTarget, name: string) {
 	const { uses, complete, coverage } = await usesOf(target.partition, target.instance);
 	const key = fieldKey(target);
-	// The index never claims to be complete, so only known sharing asks.
-	if (uses.length <= 1) return true;
+	// The index never claims to be complete, so only known sharing asks. The page of a weapon names its variants.
+	if (new Set(uses.map(recordKey)).size <= 1) return true;
 	if (confirmed.get(key) === usesKey(uses)) return true;
 	const accepted = await new Promise<boolean>((resolve) => {
 		gameplay.prompt = { name, uses, complete, coverage, resolve };
@@ -576,9 +607,9 @@ export function runOp<T extends OpReply = OpReply>(
 	return command.reply;
 }
 
-// The args that name the weapon of an op.
-export function weaponArgs({ kind, path, unlock }: GameplayRow) {
-	return { kind, path, weapon: unlock };
+// The args that name the weapon of an op that changes the weapon itself.
+export function weaponArgs({ kind, path, sharedUnlock }: GameplayRow) {
+	return { kind, path, weapon: sharedUnlock };
 }
 
 const answerTimeout = 180000;
@@ -653,7 +684,7 @@ export async function editField(
 			field: target.field,
 			value,
 			scope,
-			weapon: scope === 'weapon' ? asset.row.unlock : undefined
+			weapon: scope === 'weapon' ? asset.row.sharedUnlock : undefined
 		});
 		edit.change = result.change;
 		if (result.copied && reread) await reread();
@@ -713,8 +744,7 @@ export async function createWeapon(source: GameplayRow, name: string): Promise<G
 		{ ...source.unlock, name },
 		newWeapon
 	);
-	const { kind, path, partition, instance } = reply.row;
-	return { kind, path, partition, instance };
+	return rowTarget(reply.row);
 }
 
 async function instanceIn(fbPartition: FBPartition, instance: string) {

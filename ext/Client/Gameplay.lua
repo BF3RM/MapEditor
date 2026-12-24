@@ -12,6 +12,7 @@ Gameplay = class 'Gameplay'
 
 local EbxEdits = require '__shared/EbxEdits'
 local GameplayPreview = require 'GameplayPreview'
+local ProjectLevel = require '__shared/ProjectLevel'
 
 local m_Logger = Logger("Gameplay", false)
 
@@ -21,13 +22,25 @@ local m_CatalogOps = {
 	uses = true,
 }
 
+-- The answers with weapons of the game.
+local m_NamesWeapons = {
+	catalog = true,
+	asset = true,
+	uses = true,
+	loadouts = true,
+	otherAttachments = true,
+	soundChoices = true,
+}
+
 function Gameplay:__init()
 	m_Logger:Write("Initializing Gameplay")
 	-- False from Level:Destroy to Level:Loaded. The engine frees and loads the level's data over several frames then, so
 	-- the previews open nothing.
 	self.m_IsLevelLoaded = false
-	-- Ids of the WebUI's requests without an answer yet, as a set.
+	-- The ops of the WebUI's requests without an answer yet, by the id of the request.
 	self.m_Open = {}
+	-- ProjectLevel.MenuNames, once the level needed it.
+	self.m_MenuNames = nil
 	-- Edit requests that wait until the server accepts this client, in their order.
 	self.m_Held = {}
 	-- What each preview shows once the level is loaded, a function by the id of the preview.
@@ -53,7 +66,7 @@ function Gameplay:OnRequest(p_Json)
 	end
 
 	if s_Request.id ~= nil then
-		self.m_Open[s_Request.id] = true
+		self.m_Open[s_Request.id] = s_Request.op
 	end
 
 	if m_CatalogOps[s_Request.op] then
@@ -79,6 +92,34 @@ function Gameplay:ShowWhenLoaded(p_Id, p_Show)
 	self.m_WaitingPreviews[p_Id] = p_Show
 end
 
+---Gives the weapons of the game in an answer the names that players know. Only the client has these texts, so the server
+---sends the name of the asset and the identifier of the unlock.
+function Gameplay:_NameWeapons(p_Value)
+	local s_MenuName = self.m_MenuNames[p_Value.identifier]
+
+	if s_MenuName ~= nil then
+		p_Value.assetName = p_Value.name
+		p_Value.name = s_MenuName
+	end
+
+	for _, l_Value in pairs(p_Value) do
+		if type(l_Value) == 'table' then
+			self:_NameWeapons(l_Value)
+		end
+	end
+
+	-- The game has two variants that no kit has, and their names are the same as that of the weapon.
+	for i, l_Variant in ipairs(p_Value.variants or {}) do
+		if i > 1 and l_Variant.name == p_Value.variants[1].name then
+			l_Variant.name = l_Variant.assetName
+
+			if l_Variant.unlock.instance == p_Value.variant then
+				p_Value.name = l_Variant.name
+			end
+		end
+	end
+end
+
 function Gameplay:OnReply(p_Reply)
 	local s_Id = math.tointeger(tonumber(p_Reply.id)) or 0
 	local s_Text = p_Reply.data
@@ -86,6 +127,13 @@ function Gameplay:OnReply(p_Reply)
 	if s_Id == 0 then
 		WebUpdater:AddUpdate('GameplayPush', s_Text)
 	else
+		if m_NamesWeapons[self.m_Open[s_Id]] then
+			local s_Answer = json.decode(s_Text)
+			self.m_MenuNames = self.m_MenuNames or ProjectLevel.MenuNames()
+			self:_NameWeapons(s_Answer)
+			s_Text = json.encode(s_Answer)
+		end
+
 		self.m_Open[s_Id] = nil
 		WebUpdater:Reply(s_Id, s_Text)
 	end
@@ -144,6 +192,7 @@ end
 
 function Gameplay:OnLevelLoaded()
 	self.m_IsLevelLoaded = true
+	self.m_MenuNames = nil
 	self:Sync()
 
 	for _, l_Show in pairs(self.m_WaitingPreviews) do

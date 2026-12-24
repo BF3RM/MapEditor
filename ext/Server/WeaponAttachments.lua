@@ -7,8 +7,8 @@
 ---
 ---The note '@attachments' of the weapon lists the attachments this file made, switched off or placed: { unlock, part, name,
 ---custom, allowed, otherModel, index, moved, places, menu, isBlank, files, reticle, lens }. index is the place in the list with the
----switched off ones in it. places has { allowed, transforms } by held model, for the models the weapon does not have now. A
----held model's key is the guid of its first person mesh. menu is what the deployment screen shows, as WeaponLoadouts has it
+---switched off ones in it. An attachment that is in no list has no part. places has { allowed, transforms } by held model,
+---for the models the weapon does not have now. A held model's key is the guid of its first person mesh. menu is what the deployment screen shows, as WeaponLoadouts has it
 ---for weapons. isBlank marks one that does not come from an attachment of the game. files is the blueprint name of the
 ---game's weapon whose bundle has the first person model, for a model of another weapon. reticle is the picture of
 ---setReticle: { file, color }. lens makes a sight magnify only inside its lens, see ScopeLens.
@@ -355,15 +355,18 @@ local function m_IndexOf(p_Unlocks, p_Unlock)
 	end
 end
 
----The list that has the unlock or that it was taken out of.
-local function m_ListOf(p_Lists, p_Unlock, p_Note)
+---The list that has the unlock or that it was taken out of. None has the attachment that comes with a variant of a pistol.
+---@return table|nil list
+local function m_FindList(p_Lists, p_Unlock, p_Note)
 	for _, l_List in ipairs(p_Lists) do
 		if m_IndexOf(l_List.unlocks, p_Unlock) ~= nil or (p_Note ~= nil and m_Same(l_List.part, p_Note.part)) then
 			return l_List
 		end
 	end
+end
 
-	m_Check(nil, 'This weapon does not have that attachment.')
+local function m_ListOf(p_Lists, p_Unlock, p_Note)
+	return m_Check(m_FindList(p_Lists, p_Unlock, p_Note), 'This weapon does not have that attachment.')
 end
 
 ---The note of an attachment, added when it has none. The list it is in becomes the weapon's own.
@@ -371,14 +374,14 @@ local function m_EnsureNote(p_Op, p_Weapon, p_Lists, p_Notes, p_Unlock)
 	local s_Note = m_NoteOf(p_Notes, p_Unlock)
 
 	if s_Note == nil then
-		local s_List = m_ListOf(p_Lists, p_Unlock)
+		local s_List = m_FindList(p_Lists, p_Unlock)
 
-		if not s_List.isOwn then
+		if s_List ~= nil and not s_List.isOwn then
 			s_List.part = m_Check(p_Op:Own(p_Weapon, s_List.part))
 			s_List.isOwn = true
 		end
 
-		s_Note = { unlock = p_Unlock, part = s_List.part, allowed = true, index = 0 }
+		s_Note = { unlock = p_Unlock, part = s_List and s_List.part, allowed = true, index = 0 }
 		table.insert(p_Notes, s_Note)
 	end
 
@@ -656,10 +659,30 @@ local function m_AllObjects(p_Op, p_Data, p_Unlocks)
 	return s_ByUnlock
 end
 
-local function m_ObjectsToCopy(p_Op, p_Data, p_Notes, p_Unlock)
+-- AI_Torch and AI_GuardLight show the light of the weapon's own attachment.
+local function m_IsForBots(p_Name)
+	return p_Name:match('/AI_') ~= nil
+end
+
+---The unlocks with a model on the weapon and those in its lists. The game's pistols have a suppressor, a laser and a light
+---that no list has. The players get them as weapons of their own.
+local function m_Shown(p_Op, p_Data, p_Notes)
 	local s_Unlocks = m_Unlocks(m_Lists(p_Op, p_Data), p_Notes)
 
-	return m_AllObjects(p_Op, p_Data, s_Unlocks)[tostring(p_Unlock.instance):lower()] or {}
+	for _, l_Socket in ipairs(m_Check(p_Op:Get(p_Data, 'Sockets'))) do
+		local s_Unlock = m_Check(p_Op:Get(l_Socket, 'UnlockAsset'))
+
+		if not m_IsEmpty(s_Unlock) and m_IndexOf(s_Unlocks, s_Unlock) == nil and
+			not m_IsForBots(m_Check(p_Op:Get(s_Unlock, 'Name'))) then
+			table.insert(s_Unlocks, s_Unlock)
+		end
+	end
+
+	return s_Unlocks
+end
+
+local function m_ObjectsToCopy(p_Op, p_Data, p_Notes, p_Unlock)
+	return m_AllObjects(p_Op, p_Data, m_Shown(p_Op, p_Data, p_Notes))[tostring(p_Unlock.instance):lower()] or {}
 end
 
 ---Gives an attachment copies of modifiers.
@@ -794,11 +817,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Attachments of other weapons
 
--- AI_Torch and AI_GuardLight show the light of the weapon's own attachment.
-local function m_IsForBots(p_Name)
-	return p_Name:match('/AI_') ~= nil
-end
-
 ---Splits what an attachment shows into its own model and the parts of the weapon that come with it: a mount that several
 ---attachments stand on, and the moving parts beside a rigid model, such as the magazine with the suppressor of the PP-2000.
 ---The light of the M1911 is shared as a whole, because another attachment is a light and a suppressor.
@@ -844,23 +862,6 @@ local function m_Values(p_Matrix)
 	end
 
 	return s_Values
-end
-
----The unlocks with a model on the weapon and those in its lists. The game's pistols have a suppressor, a laser and a light
----that no list has. The players get them as weapons of their own.
-local function m_Shown(p_Op, p_Data, p_Notes)
-	local s_Unlocks = m_Unlocks(m_Lists(p_Op, p_Data), p_Notes)
-
-	for _, l_Socket in ipairs(m_Check(p_Op:Get(p_Data, 'Sockets'))) do
-		local s_Unlock = m_Check(p_Op:Get(l_Socket, 'UnlockAsset'))
-
-		if not m_IsEmpty(s_Unlock) and m_IndexOf(s_Unlocks, s_Unlock) == nil and
-			not m_IsForBots(m_Check(p_Op:Get(s_Unlock, 'Name'))) then
-			table.insert(s_Unlocks, s_Unlock)
-		end
-	end
-
-	return s_Unlocks
 end
 
 ---What each attachment of m_Shown shows, in the order of the weapon's lists.
@@ -1245,7 +1246,8 @@ end
 ---The attachments of all other weapons of the level and the project. An attachment of the game is listed once for all
 ---weapons that have it with the same model.
 ---@param p_Args table { weapon }
----@return table|nil result { attachments = { { unlock, weapon, type, name (of the project's) or asset, weapons (names) } } }
+---@return table|nil result { attachments = { { unlock, weapon, type, name (of the project's) or asset,
+---weapons = { { name, identifier } } } } }
 function WeaponAttachments:Others(p_Op, p_Args)
 	return m_Run(function()
 		local s_Attachments = {}
@@ -1256,7 +1258,8 @@ function WeaponAttachments:Others(p_Op, p_Args)
 				local s_Unlock = GameplayEdits:FindUnlock(l_Unlock)
 
 				if s_Unlock ~= nil then
-					table.insert(s_Game, { reference = l_Unlock, unlock = s_Unlock, name = WeaponRecords:WeaponName(l_Unlock) })
+					table.insert(s_Game, { reference = l_Unlock, unlock = s_Unlock, name = WeaponRecords:WeaponName(l_Unlock),
+						identifier = s_Unlock.identifier })
 				end
 			elseif not m_Same(l_Unlock, p_Args.weapon) then
 				local s_Notes = m_Notes(p_Op, l_Unlock)
@@ -1265,25 +1268,36 @@ function WeaponAttachments:Others(p_Op, p_Args)
 				for _, l_Note in ipairs(s_Notes) do
 					if l_Note.custom then
 						table.insert(s_Attachments, { unlock = l_Note.unlock, weapon = l_Unlock, name = l_Note.name,
-							type = m_TypeOf(s_Lists, l_Note, s_Notes), weapons = { WeaponRecords:WeaponName(l_Unlock) } })
+							type = m_TypeOf(s_Lists, l_Note, s_Notes), weapons = { { name = WeaponRecords:WeaponName(l_Unlock) } } })
 					end
 				end
 			end
 		end
 
-		table.sort(s_Game, function(p_A, p_B) return p_A.name < p_B.name end)
+		-- Of the variants of a weapon, the one without an attachment gives the name.
+		table.sort(s_Game, function(p_A, p_B)
+			if p_A.name ~= p_B.name then
+				return p_A.name < p_B.name
+			elseif (p_A.unlock.extra == nil) ~= (p_B.unlock.extra == nil) then
+				return p_A.unlock.extra == nil
+			end
+
+			return p_A.unlock.name < p_B.unlock.name
+		end)
 
 		local s_Seen, s_ByModel = {}, {}
 
 		for _, l_Weapon in ipairs(s_Game) do
+			local s_Name = { name = l_Weapon.name, identifier = l_Weapon.identifier }
+
 			for _, l_Attachment in ipairs(not s_Seen[l_Weapon.name] and m_GameAttachments(l_Weapon.unlock) or {}) do
 				local s_Key = l_Attachment.model or l_Attachment.asset:match('[^_]*$'):lower()
 
 				if s_ByModel[s_Key] ~= nil then
-					table.insert(s_ByModel[s_Key].weapons, l_Weapon.name)
+					table.insert(s_ByModel[s_Key].weapons, s_Name)
 				else
 					s_ByModel[s_Key] = { unlock = l_Attachment.unlock, weapon = l_Weapon.reference, type = l_Attachment.type,
-						asset = l_Attachment.asset, weapons = { l_Weapon.name } }
+						asset = l_Attachment.asset, weapons = { s_Name } }
 					table.insert(s_Attachments, s_ByModel[s_Key])
 				end
 			end
@@ -1367,7 +1381,10 @@ function WeaponAttachments:CopyNotes(p_Op, p_Weapon, p_Source)
 		end
 
 		for _, l_Note in ipairs(s_Notes) do
-			Own(l_Note.part)
+			if l_Note.part ~= nil then
+				Own(l_Note.part)
+			end
+
 			-- Zoom gives the attachment its own aiming record again.
 			l_Note.aiming = nil
 

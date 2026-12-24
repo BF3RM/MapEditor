@@ -8,7 +8,11 @@
 				changes all of them.
 			</div>
 			<div class="uses">
-				<div v-for="use in prompt.uses" :key="use.partition + use.instance" :title="use.path">
+				<div
+					v-for="use in prompt.uses"
+					:key="use.partition + use.instance + (use.variant || '')"
+					:title="use.path"
+				>
 					{{ use.name }} <span class="role">{{ use.role }}</span>
 				</div>
 			</div>

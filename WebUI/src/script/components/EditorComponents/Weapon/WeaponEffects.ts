@@ -88,7 +88,7 @@ export function nameOf(effects: readonly LoadedEffect[], effect: RecordRef): str
 
 // Opens the effect at a place of a weapon. An edit there changes this weapon only.
 export function openEffect(document: WeaponDocumentState, label: string, effect: RecordRef, place: EffectUse['place']) {
-	const { name, path, unlock } = document.asset.row;
+	const { name, path, sharedUnlock } = document.asset.row;
 	const { partition, instance } = 'projectile' in place ? place.projectile : place.target;
 	const part = 'projectile' in place ? 'hit' + place.surfaces[0] : place.field;
 	showGameplay({
@@ -97,7 +97,7 @@ export function openEffect(document: WeaponDocumentState, label: string, effect:
 		partition: effect.partition,
 		instance: effect.instance,
 		placement: [partition, instance, part].join('/'),
-		use: { weapon: unlock!, weaponName: name, path, label, place }
+		use: { weapon: sharedUnlock!, weaponName: name, path, label, place }
 	});
 }
 

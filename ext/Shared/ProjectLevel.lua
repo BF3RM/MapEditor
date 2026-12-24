@@ -159,6 +159,31 @@ local function FindItemDescription(p_Asset, p_Identifier)
 	end
 end
 
+---The names of weapons in the deployment screen, in the language of the player's game, by the identifier of the unlock.
+---Client only.
+function ProjectLevel.MenuNames()
+	local names = {}
+	local function Add(p_Asset)
+		for _, item in pairs(p_Asset.items) do
+			if item:Is('UIWeaponDescription') then
+				local description = UIWeaponDescription(item)
+				local name = UIManager:GetLocalizedText(description.name)
+				for _, identifier in pairs(description.itemIds) do
+					if name and name ~= '' and not names[identifier] then
+						names[identifier] = name
+					end
+				end
+			end
+		end
+		for _, child in pairs(p_Asset.children) do
+			Add(UIItemDescriptionAsset(child))
+		end
+	end
+	local metadata = ResourceManager:SearchForDataContainer('UI/UIMetadata')
+	if metadata then Add(UIItemDescriptionAsset(metadata)) end
+	return names
+end
+
 -- Puts a weapon's own magazine, rate and fire modes into the texts of its source. Those are written like
 -- '30 [5.45x39mm WP]' and '650', or are keys of a localized text. Their number leaves out the round in the chamber.
 local function SetPanel(p_Entry, p_Panel)

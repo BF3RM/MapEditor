@@ -58,7 +58,7 @@ function save({ change, editor, library, savedLibrary }: GuestEdit): Promise<voi
 		(key) => JSON.stringify(library![key]) !== JSON.stringify(savedLibrary[key])
 	);
 	const sent = request('editWeaponMaterials', {
-		weapon: document.asset.row.unlock,
+		weapon: document.asset.row.sharedUnlock,
 		model: id,
 		editor: JSON.stringify(editor),
 		layout: change === 'layout' || undefined,

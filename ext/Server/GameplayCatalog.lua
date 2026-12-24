@@ -140,7 +140,7 @@ function GameplayCatalog:_Serve(p_Message)
 	if p_Message.op == 'catalog' then
 		return self:List(p_Message.kind)
 	elseif p_Message.op == 'asset' then
-		return self:Asset(p_Message.kind, p_Message.path, p_Message.partition, p_Message.instance)
+		return self:Asset(p_Message.kind, p_Message.path, p_Message.partition, p_Message.instance, p_Message.variant)
 	elseif p_Message.op == 'uses' then
 		return self:Uses(p_Message.partition, p_Message.instance)
 	end
@@ -302,8 +302,26 @@ local function m_ProjectPath(p_Entry)
 	return 'project/ammunition/' .. (p_Entry.name or 'copy'):lower() .. '-' .. p_Entry.instance:sub(1, 8)
 end
 
---- The unlock that gives each weapon blueprint, by the blueprint's guid. Of several, the first by name.
-local function m_UnlocksByBlueprint()
+--- The modifiers that an attachment has on a weapon.
+local function m_ModifiersOf(p_Data, p_Attachment)
+	local s_Modifiers = {}
+
+	for _, l_Entry in ipairs(SoldierWeaponData(p_Data).weaponModifierData) do
+		if l_Entry.unlockAsset ~= nil and l_Entry.unlockAsset.instanceGuid == p_Attachment.instanceGuid then
+			for _, l_Modifier in ipairs(l_Entry.modifiers) do
+				table.insert(s_Modifiers, l_Modifier)
+			end
+		end
+	end
+
+	return s_Modifiers
+end
+
+--- The unlocks of each weapon blueprint that the deployment screen shows as weapons, by the blueprint's guid:
+--- { variants, shared }. The first of variants is the weapon alone. Each other one has the attachment in its Extra, such as
+--- U_M9_Silenced. Neither the unlock for the other team, such as U_M9_RU, nor a launcher below a rifle is in the list.
+--- shared is the unlock with the notes about the weapon itself: the first by name, as in projects from before the variants.
+local function m_ReadVariants()
 	local s_ByBlueprint = {}
 
 	for _, l_Target in ipairs(WeaponRecords:Unlocks()) do
@@ -311,19 +329,58 @@ local function m_UnlocksByBlueprint()
 
 		if s_Unlock ~= nil then
 			local s_Blueprint = tostring(s_Unlock.weapon.instanceGuid):lower()
-			local s_Other = s_ByBlueprint[s_Blueprint]
-
-			if s_Other == nil or s_Unlock.name < s_Other.name then
-				s_ByBlueprint[s_Blueprint] = { name = s_Unlock.name, target = l_Target, identifier = s_Unlock.identifier }
-			end
+			s_ByBlueprint[s_Blueprint] = s_ByBlueprint[s_Blueprint] or {}
+			table.insert(s_ByBlueprint[s_Blueprint], { name = s_Unlock.name:lastSegment():gsub('^U_', ''), asset = s_Unlock.name,
+				unlock = l_Target, identifier = s_Unlock.identifier, extra = s_Unlock.extra and EbxEdits.Reference(s_Unlock.extra) })
 		end
 	end
 
-	return s_ByBlueprint
+	local s_Weapons = {}
+
+	for l_Blueprint, l_Unlocks in pairs(s_ByBlueprint) do
+		table.sort(l_Unlocks, function(a, b) return a.asset < b.asset end)
+
+		local s_Base, s_Others = nil, {}
+
+		for _, l_Unlock in ipairs(#l_Unlocks > 1 and l_Unlocks or {}) do
+			-- The author can change Extra, and the weapon stays the same one.
+			local s_Extra = GameplayEdits:StockValue(l_Unlock.unlock, 'Extra')
+
+			if s_Extra == nil or EbxEdits.IsNullReference(s_Extra) then
+				s_Base = s_Base or l_Unlock
+			else
+				local s_Unlock = GameplayEdits:FindUnlock(l_Unlock.unlock)
+
+				-- The weapon has the launcher itself among its attachments.
+				if #m_ModifiersOf(SoldierWeaponBlueprint(s_Unlock.weapon).object, s_Unlock) == 0 then
+					table.insert(s_Others, l_Unlock)
+				end
+			end
+		end
+
+		s_Base = s_Base or table.remove(s_Others, 1) or l_Unlocks[1]
+		s_Weapons[l_Blueprint] = { variants = { s_Base, table.unpack(s_Others) }, shared = l_Unlocks[1].unlock }
+	end
+
+	return s_Weapons
 end
 
-local function m_FireMode(p_Data)
-	local s_Firing = SoldierWeaponData(p_Data).weaponFiring
+--- The firing settings of a variant: those of its attachment, or the weapon's own.
+---@param p_Variant table|nil an entry of variants in m_ReadVariants
+local function m_FiringOf(p_Data, p_Variant)
+	local s_Extra = p_Variant ~= nil and p_Variant.extra ~= nil and EbxEdits.Find(p_Variant.extra) or nil
+
+	for _, l_Modifier in ipairs(s_Extra ~= nil and m_ModifiersOf(p_Data, s_Extra) or {}) do
+		if l_Modifier:Is('WeaponFiringDataModifier') and WeaponFiringDataModifier(l_Modifier).weaponFiring ~= nil then
+			return WeaponFiringDataModifier(l_Modifier).weaponFiring
+		end
+	end
+
+	return SoldierWeaponData(p_Data).weaponFiring
+end
+
+local function m_FireMode(p_Data, p_Variant)
+	local s_Firing = m_FiringOf(p_Data, p_Variant)
 	local s_Primary = s_Firing ~= nil and WeaponFiringData(s_Firing).primaryFire or nil
 
 	return s_Primary ~= nil and m_EnumName(FiringFunctionData(s_Primary).fireLogic, 'FireLogicType') or nil
@@ -337,8 +394,10 @@ function GameplayCatalog:Path(p_Root)
 end
 
 --- Catalog row for a root container (a blueprint, or projectile data without one).
----@param p_Unlocks table|nil m_UnlocksByBlueprint, for a list
-function GameplayCatalog:_Row(p_Kind, p_Root, p_Unlocks)
+---@param p_Weapons table|nil m_ReadVariants, for a list
+---@param p_Variant string|nil the guid of the unlock of a variant, the weapon alone when nil
+---@return table row, DataContainer|nil data, table|nil variant an entry of variants in m_ReadVariants
+function GameplayCatalog:_Row(p_Kind, p_Root, p_Weapons, p_Variant)
 	local s_Root = EbxEdits.Typed(p_Root)
 	local s_Partition = m_PartitionOf(s_Root)
 	local s_Data = s_Root
@@ -369,22 +428,39 @@ function GameplayCatalog:_Row(p_Kind, p_Root, p_Unlocks)
 	local s_Source = s_Entry ~= nil and GameplayEdits.m_Copies[s_Guid]
 	s_Source = s_Source and s_Source.source and EbxEdits.Find({ partition = s_Source.sourcePartition, instance = s_Source.source })
 
+	local s_Weapons = p_Kind == 'weapon' and (p_Weapons or m_ReadVariants()) or nil
+
 	if s_Source then
-		local s_SourceRow = self:_Row(p_Kind, s_Source, p_Unlocks or {})
+		local s_SourceUnlock = s_Entry.parts ~= nil and GameplayEdits.m_Copies[s_Entry.instance].source or nil
+		local s_SourceRow = self:_Row(p_Kind, s_Source, s_Weapons, s_SourceUnlock)
 		s_Row.source = { name = s_SourceRow.name, path = s_SourceRow.path, partition = s_SourceRow.partition,
-			instance = s_SourceRow.instance }
+			instance = s_SourceRow.instance, variant = s_SourceRow.variant, unlock = s_SourceRow.unlock,
+			identifier = s_SourceRow.identifier }
 	end
 
-	if p_Kind == 'weapon' then
-		local s_Unlock = (p_Unlocks or m_UnlocksByBlueprint())[s_Guid]
+	local s_Variant = nil
 
-		if s_Unlock ~= nil then
-			s_Row.unlock = s_Unlock.target
-			s_Row.identifier = s_Unlock.identifier
-			s_Row.category = self:_WeaponClass(s_Unlock.target)
+	if p_Kind == 'weapon' then
+		local s_Weapon = s_Weapons[s_Guid]
+		s_Variant = s_Weapon and s_Weapon.variants[1]
+
+		if s_Weapon ~= nil then
+			for i = 2, #s_Weapon.variants do
+				if s_Weapon.variants[i].unlock.instance == p_Variant then
+					s_Variant = s_Weapon.variants[i]
+					s_Row.name = s_Variant.name
+					s_Row.variant = p_Variant
+				end
+			end
+
+			s_Row.unlock = s_Variant.unlock
+			s_Row.sharedUnlock = s_Weapon.shared
+			s_Row.identifier = s_Variant.identifier
+			s_Row.category = self:_WeaponClass(s_Variant.unlock)
+			s_Row.variants = #s_Weapon.variants > 1 and s_Weapon.variants or nil
 		end
 
-		local s_FireModeOk, s_FireMode = pcall(m_FireMode, s_Data)
+		local s_FireModeOk, s_FireMode = pcall(m_FireMode, s_Data, s_Variant)
 		s_Row.fireMode = s_FireModeOk and s_FireMode or nil
 	else
 		-- A category that cannot be read leaves the row without one instead of failing the list.
@@ -403,7 +479,7 @@ function GameplayCatalog:_Row(p_Kind, p_Root, p_Unlocks)
 		end
 	end
 
-	return s_Row, s_Data
+	return s_Row, s_Data, s_Variant
 end
 
 --============================ catalog ============================--
@@ -416,6 +492,7 @@ local function m_IsRootOf(p_Kind, p_Root)
 	return p_Kind == 'ammo' and p_Root:Is('ProjectileEntityData')
 end
 
+--- A weapon has a row for each of its variants.
 function GameplayCatalog:List(p_Kind)
 	local s_RootType = m_RootTypes[p_Kind]
 
@@ -425,14 +502,18 @@ function GameplayCatalog:List(p_Kind)
 
 	local s_Rows = {}
 	local s_Missing = 0
-	local s_Unlocks = p_Kind == 'weapon' and m_UnlocksByBlueprint() or nil
+	local s_Weapons = p_Kind == 'weapon' and m_ReadVariants() or nil
 	-- Projectile data that a blueprint row shows.
 	local s_Shown = {}
 
 	local function Add(p_Root)
-		local s_Row = self:_Row(p_Kind, p_Root, s_Unlocks)
+		local s_Row = self:_Row(p_Kind, p_Root, s_Weapons)
 		s_Rows[#s_Rows + 1] = s_Row
 		s_Shown[s_Row.data or ''] = true
+
+		for i = 2, #(s_Row.variants or {}) do
+			s_Rows[#s_Rows + 1] = self:_Row(p_Kind, p_Root, s_Weapons, s_Row.variants[i].unlock.instance)
+		end
 	end
 
 	for _, l_Blueprint in pairs(InstanceParser.m_Blueprints) do
@@ -467,7 +548,15 @@ function GameplayCatalog:List(p_Kind)
 		end
 	end
 
-	table.sort(s_Rows, function(a, b) return a.path < b.path end)
+	table.sort(s_Rows, function(a, b)
+		if a.path ~= b.path then
+			return a.path < b.path
+		elseif (a.variant == nil) ~= (b.variant == nil) then
+			return a.variant == nil
+		end
+
+		return a.name < b.name
+	end)
 
 	local s_Coverage = 'Assets loaded in the current level: ' .. #s_Rows .. '.'
 
@@ -531,13 +620,13 @@ local function m_AddFiringLinks(p_Links, p_Firing, p_Suffix)
 	m_AddLink(p_Links, 'Projectile data' .. p_Suffix, s_Shot.projectileData)
 end
 
-local function m_AddWeaponLinks(p_Links, p_Data)
+local function m_AddWeaponLinks(p_Links, p_Data, p_Variant)
 	if not p_Data:Is('SoldierWeaponData') then
 		return
 	end
 
 	local s_Data = SoldierWeaponData(p_Data)
-	m_AddFiringLinks(p_Links, s_Data.weaponFiring, '')
+	m_AddFiringLinks(p_Links, m_FiringOf(s_Data, p_Variant), '')
 	m_AddLink(p_Links, 'Customization', s_Data.customization)
 	m_AddLink(p_Links, 'Animation', s_Data.animationData)
 
@@ -620,7 +709,8 @@ local function m_AddVehicleLinks(p_Links, p_Data)
 	end
 end
 
-function GameplayCatalog:Asset(p_Kind, p_Path, p_Partition, p_Instance)
+---@param p_Variant string|nil the guid of the unlock of a weapon's variant
+function GameplayCatalog:Asset(p_Kind, p_Path, p_Partition, p_Instance, p_Variant)
 	if m_RootTypes[p_Kind] == nil then
 		return { error = 'Unknown gameplay kind: ' .. tostring(p_Kind) }
 	end
@@ -635,7 +725,7 @@ function GameplayCatalog:Asset(p_Kind, p_Path, p_Partition, p_Instance)
 		return { error = tostring(p_Path) .. ' is a ' .. s_Root.typeInfo.name .. ', not a ' .. p_Kind .. ' asset.' }
 	end
 
-	local s_Row, s_Data = self:_Row(p_Kind, s_Root)
+	local s_Row, s_Data, s_Variant = self:_Row(p_Kind, s_Root, nil, p_Variant)
 	local s_Links = {}
 
 	if s_Data ~= nil then
@@ -644,7 +734,7 @@ function GameplayCatalog:Asset(p_Kind, p_Path, p_Partition, p_Instance)
 		end
 
 		if p_Kind == 'weapon' then
-			m_AddWeaponLinks(s_Links, s_Data)
+			m_AddWeaponLinks(s_Links, s_Data, s_Variant)
 		elseif p_Kind == 'ammo' then
 			m_AddAmmoLinks(s_Links, s_Data)
 		else
@@ -680,14 +770,54 @@ local function m_PartitionShoots(p_PartitionGuid, p_Targets)
 	return false
 end
 
---- The weapons whose records lead to p_Instance, attachments included.
+--- Whether the records of a variant lead to p_Instance. Of the modifiers it has only those of its own attachment, which can
+--- replace records of the weapon.
+local function m_VariantUses(p_Data, p_Variant, p_Instance)
+	local s_Extra = p_Variant.extra ~= nil and EbxEdits.Find(p_Variant.extra) or nil
+	local s_Own, s_Replaced = {}, {}
+
+	for _, l_Modifier in ipairs(s_Extra ~= nil and m_ModifiersOf(p_Data, s_Extra) or {}) do
+		s_Own[m_Guid(l_Modifier)] = true
+
+		if l_Modifier:Is('WeaponFiringDataModifier') and WeaponFiringDataModifier(l_Modifier).weaponFiring ~= nil then
+			s_Replaced['WeaponFiring'] = true
+		elseif l_Modifier:Is('WeaponProjectileModifier') and WeaponProjectileModifier(l_Modifier).projectileData ~= nil then
+			s_Replaced['Shot.ProjectileData'] = true
+		elseif l_Modifier:Is('WeaponAimingSimulationModifier') and WeaponAimingSimulationModifier(l_Modifier).aimingController ~= nil then
+			s_Replaced['AimingController'] = true
+		end
+	end
+
+	return WeaponRecords:Leads(m_Guid(p_Data), p_Instance, function(p_From, p_Reference)
+		return s_Own[p_From] or s_Own[p_Reference.to]
+			or s_Replaced[p_Reference.field] == nil and not p_Reference.field:find('^WeaponModifierData')
+	end)
+end
+
+--- The weapons whose records lead to p_Instance, attachments included. A weapon with variants is there once for each
+--- variant that uses the record.
 function GameplayCatalog:_WeaponUses(p_Instance, p_Uses)
+	local s_Weapons = m_ReadVariants()
+
 	for _, l_Use in ipairs(WeaponRecords:Uses(p_Instance)) do
 		if p_Uses[l_Use.blueprint] == nil then
-			local s_Row = self:_Row('weapon', SoldierWeaponUnlockAsset(EbxEdits.Find(l_Use.unlock)).weapon, {})
+			local s_Blueprint = SoldierWeaponUnlockAsset(EbxEdits.Find(l_Use.unlock)).weapon
+			local s_Variants = {}
 
-			p_Uses[l_Use.blueprint] = { role = 'Weapon', kind = 'weapon', name = s_Row.name, path = s_Row.path,
-				partition = s_Row.partition, instance = s_Row.instance, type = s_Row.type }
+			for _, l_Variant in ipairs(s_Weapons[l_Use.blueprint] ~= nil and s_Weapons[l_Use.blueprint].variants or {}) do
+				if m_VariantUses(EbxEdits.Typed(SoldierWeaponBlueprint(s_Blueprint).object), l_Variant, p_Instance) then
+					table.insert(s_Variants, l_Variant.unlock.instance)
+				end
+			end
+
+			-- An attachment that players choose can use it too.
+			for i = 1, math.max(#s_Variants, 1) do
+				local s_Row = self:_Row('weapon', s_Blueprint, s_Weapons, s_Variants[i])
+
+				p_Uses[l_Use.blueprint .. (i > 1 and s_Variants[i] or '')] = { role = 'Weapon', kind = 'weapon', name = s_Row.name,
+					path = s_Row.path, partition = s_Row.partition, instance = s_Row.instance, type = s_Row.type,
+					identifier = s_Row.identifier, variant = s_Row.variant }
+			end
 		end
 	end
 end
@@ -699,7 +829,13 @@ local function m_SortedUses(p_Uses)
 		s_Uses[#s_Uses + 1] = l_Use
 	end
 
-	table.sort(s_Uses, function(a, b) return a.path < b.path end)
+	table.sort(s_Uses, function(a, b)
+		if a.path ~= b.path then
+			return a.path < b.path
+		end
+
+		return a.name < b.name
+	end)
 
 	return s_Uses
 end

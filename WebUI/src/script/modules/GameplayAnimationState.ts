@@ -1,7 +1,7 @@
 import Vue from 'vue';
 import { trackDrag } from './Drag';
 import type { AnimationView } from './InspectionGraph';
-import { recordKey } from './Gameplay';
+import { rowKey } from './Gameplay';
 import type { GameplayAsset } from './Gameplay';
 import type { AnimationClipLayer } from './RimeRequests';
 
@@ -71,7 +71,7 @@ export interface AssetAnimation {
 const states: Record<string, AssetAnimation> = Vue.observable({});
 
 export function assetAnimation(asset: GameplayAsset): AssetAnimation {
-	const key = recordKey(asset.row);
+	const key = rowKey(asset.row);
 	if (!states[key]) {
 		Vue.set(states, key, {
 			section: '',

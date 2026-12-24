@@ -34,7 +34,7 @@
 				<template v-else>
 					<div
 						v-for="row in shown"
-						:key="row.partition + row.instance"
+						:key="rowKey(row)"
 						class="row"
 						:class="{ selected: row === selectedRow }"
 						:title="row.type + '\n' + row.path"
@@ -44,7 +44,12 @@
 							class="dot"
 							:class="{ on: modifiedPaths.has(row.kind + ':' + row.path.toLowerCase()) }"
 						></span>
-						<span class="name">{{ row.name }}</span>
+						<div class="names">
+							<span class="name">{{ row.name }}</span>
+							<span v-if="row.assetName && row.assetName !== row.name" class="asset-name">{{
+								row.assetName
+							}}</span>
+						</div>
 						<span class="category">{{ row.source ? 'From ' + row.source.name : row.category || '' }}</span>
 						<span class="path">{{ row.path }}</span>
 						<span class="open-label">Open</span>
@@ -263,6 +268,8 @@ import {
 	loadChanges,
 	openGameplay,
 	resetChange,
+	rowKey,
+	rowTarget,
 	showError,
 	showGameplay
 } from '@/script/modules/Gameplay';
@@ -302,6 +309,8 @@ export default class GameplayDocument extends Vue {
 	// Set when the root is not the partition's blueprint, such as projectile data inside a weapon partition.
 	@Prop({ default: '' }) partition!: string;
 	@Prop({ default: '' }) instance!: string;
+	// The guid of the unlock of a weapon's variant with an attachment, such as M9 SUPP.
+	@Prop({ default: '' }) variant!: string;
 	@Prop({ default: '' }) placement!: string;
 	// 'details', 'animation' or 'changes'. Empty keeps the current section.
 	@Prop({ default: '' }) initialSection!: string;
@@ -311,6 +320,7 @@ export default class GameplayDocument extends Vue {
 
 	gameplay = gameplay;
 	kindLabels = kindLabels;
+	rowKey = rowKey;
 	scopeLabels: Record<GameplayScope, string> = {
 		shared: 'Every use',
 		private: 'This asset only',
@@ -362,7 +372,7 @@ export default class GameplayDocument extends Vue {
 		const matches = matcher(this.filter);
 		return (this.rows || []).filter((row) => {
 			if (this.modifiedOnly && !this.modifiedPaths.has(row.kind + ':' + row.path.toLowerCase())) return false;
-			return matches(row.name + ' ' + row.path);
+			return matches([row.name, row.assetName, row.path].join(' '));
 		});
 	}
 
@@ -501,9 +511,10 @@ export default class GameplayDocument extends Vue {
 
 	@Watch('path', { immediate: true })
 	@Watch('instance')
+	@Watch('variant')
 	@Watch('placement')
 	async readAsset() {
-		const { kind, path, partition, instance, placement } = this;
+		const { kind, path, partition, instance, variant, placement } = this;
 		this.asset = null;
 		this.animation = null;
 		this.projectile = null;
@@ -511,9 +522,10 @@ export default class GameplayDocument extends Vue {
 		this.readPlacement();
 		if (this.isList) return;
 		try {
-			const asset = await loadAsset({ kind, path, partition, instance, placement });
+			const asset = await loadAsset({ kind, path, partition, instance, variant, placement });
 			if (path !== this.path || kind !== this.kind || instance !== this.instance || placement !== this.placement)
 				return;
+			if (variant !== this.variant) return;
 			if (!this.inspector && kind === 'ammo') {
 				const ammo = await resolveAmmo(asset);
 				this.projectile = Object.freeze(ammo.data);
@@ -560,12 +572,12 @@ export default class GameplayDocument extends Vue {
 
 	openRow(row: GameplayRow) {
 		this.selectedRow = row;
-		showGameplay({ kind: row.kind, path: row.path, partition: row.partition, instance: row.instance });
+		showGameplay(rowTarget(row));
 	}
 
 	openDocument() {
-		const { kind, path, partition, instance, placement } = this;
-		showGameplay({ kind, path, partition, instance, placement, launcher: this.launcher });
+		const { kind, path, partition, instance, variant, placement } = this;
+		showGameplay({ kind, path, partition, instance, variant, placement, launcher: this.launcher });
 	}
 
 	openList() {
@@ -810,12 +822,27 @@ export default class GameplayDocument extends Vue {
 .dot.on {
 	background: #65b5ed;
 }
-.name {
-	display: block;
+.names {
+	display: flex;
 	flex: 0 0 34%;
+	min-width: 0;
+	white-space: nowrap;
+}
+.name,
+.asset-name {
+	display: block;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	white-space: nowrap;
+}
+.name {
+	flex: 0 0 auto;
+	max-width: 100%;
+}
+.asset-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	margin: 0 12px 0 8px;
+	color: #8d96a0;
 }
 .open-label {
 	margin: 0 12px;

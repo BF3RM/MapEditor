@@ -112,7 +112,7 @@ export default class WeaponArrival extends Vue {
 	}
 
 	get weapon() {
-		return this.document.asset.row.unlock;
+		return this.document.asset.row.sharedUnlock;
 	}
 
 	@Watch('weapon', { immediate: true })
@@ -143,7 +143,8 @@ export default class WeaponArrival extends Vue {
 		const guids = attachments.map(attachmentId);
 		this.arrival!.attachments = this.arrival!.attachments.filter((guid) => !guids.includes(guid));
 		for (const item of attachments) {
-			if (!this.document.previewed.includes(attachmentId(item))) togglePreview(this.document, item);
+			if (!item.isAlwaysOn && !this.document.previewed.includes(attachmentId(item)))
+				togglePreview(this.document, item);
 		}
 	}
 

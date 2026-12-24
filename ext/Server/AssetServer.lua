@@ -335,15 +335,18 @@ end
 local function listWeapons()
 	local rows = WithLuaCollectorPaused(function() return GameplayCatalog:List('weapon').rows end)
 	local weapons = {}
-	for index, row in ipairs(rows) do
-		weapons[index] = {
-			instance = row.instance,
-			name = row.name,
-			path = row.path,
-			reference = GameplayCatalog:Path(EbxEdits.Find(GameplayEdits:OriginalOf({partition = row.partition, instance = row.instance:lower()}))),
-			timings = weaponTimings(row),
-			attachments = ownAttachments(row.unlock)
-		}
+	for _, row in ipairs(rows) do
+		-- The variants of a weapon have its model and motions.
+		if not row.variant then
+			weapons[#weapons + 1] = {
+				instance = row.instance,
+				name = row.name,
+				path = row.path,
+				reference = GameplayCatalog:Path(EbxEdits.Find(GameplayEdits:OriginalOf({partition = row.partition, instance = row.instance:lower()}))),
+				timings = weaponTimings(row),
+				attachments = ownAttachments(row.sharedUnlock)
+			}
+		end
 	end
 	return json.encode({version = WeaponReceive.VERSION, weapons = weapons})
 end

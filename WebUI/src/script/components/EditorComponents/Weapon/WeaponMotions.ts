@@ -102,7 +102,7 @@ export async function readMotions(document: WeaponDocumentState) {
 	const guid = unlockGuid(document);
 	Vue.delete(motions.errors, guid);
 	try {
-		const reply = await request('weaponMotions', { weapon: document.asset.row.unlock });
+		const reply = await request('weaponMotions', { weapon: document.asset.row.sharedUnlock });
 		receiveMotions(reply);
 		const path: string = reply.path;
 		Vue.set(motions.paths, guid, path);
@@ -254,7 +254,7 @@ function build(weapon: RecordRef, used: UsedMotion[]): Promise<BuildResult> {
 // Gives the weapon a new build with these motions. Returns its warnings.
 async function useMotions(document: WeaponDocumentState, used: UsedMotion[], name: string, links?: MotionLinks) {
 	const { row } = document.asset;
-	const built = used.length ? await build(row.unlock!, used) : undefined;
+	const built = used.length ? await build(row.sharedUnlock!, used) : undefined;
 	await runOp(name, 'assignWeaponMotions', { ...weaponArgs(row), package: built?.package, links });
 	return asList<string>(built?.warnings);
 }

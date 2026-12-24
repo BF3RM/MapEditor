@@ -9,22 +9,22 @@
 				<SelectMenu
 					v-else-if="field.options"
 					class="grow"
-					:value="Number(reading.value)"
+					:value="Number(reading.own)"
 					:options="field.options"
 					@input="commit"
 				/>
 				<div
 					v-else-if="field.kind === 'bool'"
 					class="check"
-					:class="{ on: reading.value }"
-					@click="commit(!reading.value)"
+					:class="{ on: reading.own }"
+					@click="commit(!reading.own)"
 				>
 					<div class="box"></div>
-					{{ reading.value ? 'Yes' : 'No' }}
+					{{ reading.own ? 'Yes' : 'No' }}
 				</div>
 				<WeaponNumberInput
 					v-else
-					:value="Number(reading.value)"
+					:value="Number(reading.own)"
 					:step="field.step"
 					:min="field.min"
 					:max="field.max"
@@ -39,13 +39,17 @@
 		</div>
 		<div v-if="supplied" class="origin stacked">
 			<div class="supplier">From {{ supplierName }}</div>
-			<div>This weapon: {{ format(reading.base) }}</div>
+			<div>This weapon: {{ format(reading.own) }}</div>
 		</div>
 		<div v-if="reading.changed" class="origin stacked">
 			<span>Was {{ format(reading.inherited) }}</span>
 			<span class="restore" @click="restore">Restore</span>
 		</div>
 		<div v-if="reason" class="origin">{{ reason }}</div>
+		<div v-if="reading.scaler" class="origin">
+			{{ format(reading.value) }} with the {{ reading.scaler.label.toLowerCase() }}
+		</div>
+		<div v-if="reach" class="origin">{{ reach }}</div>
 		<div v-if="note" class="origin">{{ note }}</div>
 		<div v-if="pending" class="origin">
 			<span v-if="pending === 'equip'" class="restore" @click="reequip">Re-equip to see it</span>
@@ -57,10 +61,11 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { fieldKey } from '@/script/modules/Gameplay';
+import { nameList } from '@/script/modules/Utils';
 import { targetOf } from '@/script/modules/WeaponData';
 import { editWeapon, restoreField } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { isUsed, readField } from '@/script/modules/WeaponFields';
+import { alsoChangedBy, isUsed, readField } from '@/script/modules/WeaponFields';
 import { appliesLabels, isPlaying, pendingAction, reequip } from '@/script/modules/WeaponPlay';
 import type { WeaponField } from '@/script/modules/WeaponFields';
 import WeaponNumberInput from './WeaponNumberInput.vue';
@@ -87,7 +92,7 @@ export default class WeaponFieldRow extends Vue {
 	}
 
 	get target() {
-		return targetOf(this.reading!.owner, this.field.field);
+		return targetOf(this.reading!.owner, this.reading!.field);
 	}
 
 	get focused() {
@@ -103,12 +108,24 @@ export default class WeaponFieldRow extends Vue {
 		return isUsed(this.document, this.field) ? '' : this.field.unused;
 	}
 
+	// Where this setting differs from what the top of the document says about the other variants.
+	get reach() {
+		if (this.supplied) return '';
+		const changed = alsoChangedBy(this.document, this.field);
+		const { alsoChanged } = this.document;
+		const less = alsoChanged.filter((name) => !changed.includes(name));
+		const more = changed.filter((name) => !alsoChanged.includes(name));
+		return [less.length && `Not for ${nameList(less)}`, more.length && `Also for ${nameList(more)}`]
+			.filter(Boolean)
+			.join('. ');
+	}
+
 	get note() {
 		return this.field.note ? this.field.note(this.reading!.owner, this.document) : '';
 	}
 
 	get tooltip() {
-		return [this.field.hint, this.reading!.owner.instance.typeName + '.' + this.field.field]
+		return [this.field.hint, this.reading!.owner.instance.typeName + '.' + this.reading!.field]
 			.filter(Boolean)
 			.join('\n');
 	}
@@ -126,12 +143,12 @@ export default class WeaponFieldRow extends Vue {
 	}
 
 	commit(value: unknown) {
-		if (value === this.reading!.value) return;
-		return editWeapon(this.document, this.reading!.owner, this.field.field, value, this.field.label);
+		const { owner, field, own } = this.reading!;
+		if (value !== own) return editWeapon(this.document, owner, field, value, this.field.label);
 	}
 
 	restore() {
-		restoreField(this.reading!.owner, this.field.field, this.field.label);
+		restoreField(this.reading!.owner, this.reading!.field, this.field.label);
 	}
 }
 </script>

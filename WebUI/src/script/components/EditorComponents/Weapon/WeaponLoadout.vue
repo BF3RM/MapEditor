@@ -300,8 +300,7 @@ export default class WeaponLoadout extends Vue {
 	// Starts at the class and slot of the weapon it was made from.
 	startAdding() {
 		const { source, unlock } = this.row;
-		const original = source && this.weapons.find((weapon) => sameRecord(weapon, source));
-		const searched = (original && original.unlock) || unlock!;
+		const searched = source?.unlock || unlock!;
 		const holds = (slot: Slot) => slot.choices.some((choice) => sameRecord(choice, searched));
 		const kit = this.loadouts.kits.find((item) => item.slots.some(holds)) || this.loadouts.kits[0];
 		const slot = kit && (kit.slots.find(holds) || kit.slots[0]);
@@ -326,7 +325,7 @@ export default class WeaponLoadout extends Vue {
 	}
 
 	run(name: string, op: string, args: Record<string, unknown>) {
-		return runOp(name, op, { ...weaponArgs(this.row), scope: 'shared', ...args }).then(
+		return runOp(name, op, { ...weaponArgs(this.row), weapon: this.row.unlock, scope: 'shared', ...args }).then(
 			() => true,
 			() => false
 		);

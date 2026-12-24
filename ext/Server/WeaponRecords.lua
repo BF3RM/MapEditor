@@ -335,6 +335,33 @@ function WeaponRecords:Uses(p_Instance)
 	return s_Uses
 end
 
+---True when the records from p_From outward contain p_Instance.
+---@param p_Follows function (from, reference) -> boolean, false for a reference that does not count
+function WeaponRecords:Leads(p_From, p_Instance, p_Follows)
+	local s_Seen = { [p_From] = true }
+	local s_Queue = { p_From }
+
+	while #s_Queue > 0 do
+		local s_From = table.remove(s_Queue)
+
+		for _, l_Reference in ipairs(self:ReferencesOf(s_From)) do
+			if not s_Seen[l_Reference.to] and p_Follows(s_From, l_Reference) then
+				if l_Reference.to == p_Instance then
+					return true
+				end
+
+				s_Seen[l_Reference.to] = true
+
+				if not self.m_Records[l_Reference.to].isLeaf then
+					table.insert(s_Queue, l_Reference.to)
+				end
+			end
+		end
+	end
+
+	return s_Seen[p_Instance] == true
+end
+
 ---The weapons besides p_Weapon that use a record. A project weapon made from p_Weapon follows its values and does not
 ---count.
 function WeaponRecords:OtherUses(p_Weapon, p_Instance)

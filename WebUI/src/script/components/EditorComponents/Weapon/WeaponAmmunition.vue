@@ -1,7 +1,18 @@
 <template>
 	<div v-if="!projectile" class="muted">The ammunition of this weapon is not loaded.</div>
 	<div v-else>
+		<template v-if="ownRound">
+			<div class="line">
+				<div class="label">Fires</div>
+				<div class="grow">{{ roundName }}</div>
+			</div>
+			<div class="muted text">
+				It comes from the {{ ownRound.label.toLowerCase() }}.
+				<span class="link" @click="document.part = 'attachments'">Change it in Attachments</span>
+			</div>
+		</template>
 		<Picker
+			v-else
 			label="Fires"
 			:current="roundName"
 			:value="roundKey"
@@ -14,10 +25,10 @@
 		<div v-if="previewed" class="muted text">{{ previewed }}</div>
 		<div class="muted text">{{ sharing }}</div>
 
-		<div v-if="!making" class="line">
+		<div v-if="!making && !ownRound" class="line">
 			<div class="button" :class="{ off: !unlock }" @click="startMaking">New ammunition</div>
 		</div>
-		<div v-else class="make">
+		<div v-else-if="making" class="make">
 			<div class="line">
 				<div class="label">Name</div>
 				<input
@@ -225,8 +236,17 @@ export default class WeaponAmmunition extends Vue {
 		];
 	}
 
+	// The attachment that the weapon always has and that replaces only the round.
+	get ownRound() {
+		return this.document.model!.attachments.find(
+			(item) => item.isAlwaysOn && item.projectile && !isAmmunition(item)
+		);
+	}
+
 	get choices() {
-		const choices = this.document.model!.attachments.filter((item) => item.allowed && isAmmunition(item));
+		const choices = this.document.model!.attachments.filter(
+			(item) => item.allowed && !item.isAlwaysOn && isAmmunition(item)
+		);
 		if (!choices.length) return '';
 		const list = choices.map((item) => [item.label, ownAmmunition(item)].filter(Boolean).join(', ')).join(' / ');
 		return `Players can also choose: ${list}. Change them or switch them off in Attachments.`;
@@ -234,7 +254,8 @@ export default class WeaponAmmunition extends Vue {
 
 	get previewed() {
 		const supplier = this.document.effective?.records.projectile.attachment;
-		return supplier ? `${supplier.label} is previewed, so the chart shows its ammunition.` : '';
+		if (!supplier || supplier.isAlwaysOn) return '';
+		return `${supplier.label} is previewed, so the chart shows its ammunition.`;
 	}
 
 	get sharing() {

@@ -1,5 +1,5 @@
 import Vue from 'vue';
-import { editField, gameplay, recordKey, resetField, withSources } from './Gameplay';
+import { editField, gameplay, resetField, rowKey, withSources } from './Gameplay';
 import type { GameplayAsset, GameplayChange } from './Gameplay';
 import { errorText } from './Utils';
 import { guidOf, referenceTo, resolveWeapon, targetOf } from './WeaponData';
@@ -36,6 +36,14 @@ export interface WeaponDocumentState {
 	previewed: string[];
 	// The records in use with the previewed attachments.
 	effective: EffectiveWeapon | null;
+	// The records in use with only the attachment that the weapon always has.
+	own: EffectiveWeapon | null;
+	// The records that the other variants of the weapon use.
+	others: readonly { name: string; effective: EffectiveWeapon }[];
+	// The names of the other variants that get an edit of the open part.
+	alsoChanged: string[];
+	// The guid of the attachment that is open in Details, or ''.
+	openAttachment: string;
 	// The field key Details scrolls to and marks.
 	focus: string;
 	// Shows every record, reference and change instead of the parts.
@@ -49,7 +57,7 @@ const reads = new Map<WeaponDocumentState, Promise<void>>();
 
 // Every view of a weapon shares one state.
 export function weaponDocument(asset: GameplayAsset): WeaponDocumentState {
-	const key = recordKey(asset.row);
+	const key = rowKey(asset.row);
 	if (!states[key]) {
 		Vue.set(states, key, {
 			asset,
@@ -60,6 +68,10 @@ export function weaponDocument(asset: GameplayAsset): WeaponDocumentState {
 			search: '',
 			previewed: [],
 			effective: null,
+			own: null,
+			others: [],
+			alsoChanged: [],
+			openAttachment: '',
 			focus: '',
 			records: false
 		});
@@ -89,8 +101,19 @@ async function reloadWeapon(document: WeaponDocumentState) {
 	readWith.set(document, edits);
 	try {
 		const model = await resolveWeapon(document.asset);
+		const alwaysOn = model.attachments.filter((item) => item.isAlwaysOn);
+		const own = await resolveEffective(model, alwaysOn);
+		const base = { ...model, ...model.base };
+		const others = await Promise.all(
+			model.otherVariants.map(async ({ name, attachment }) => ({
+				name,
+				effective: await resolveEffective(base, attachment ? [attachment] : [])
+			}))
+		);
 		if (readWith.get(document) !== edits) return;
 		document.model = Object.freeze(model);
+		document.own = Object.freeze(own);
+		document.others = Object.freeze(others);
 		document.error = '';
 		await resolvePreviewed(document);
 	} catch (error) {
@@ -156,9 +179,12 @@ export function attachmentId(attachment: Attachment) {
 	return guidOf(attachment.unlock);
 }
 
+// The attachments of the preview, with the one that the weapon always has.
 export function previewedAttachments(document: WeaponDocumentState): Attachment[] {
 	if (!document.model) return [];
-	return document.model.attachments.filter((item) => document.previewed.includes(attachmentId(item)));
+	return document.model.attachments.filter(
+		(item) => item.isAlwaysOn || document.previewed.includes(attachmentId(item))
+	);
 }
 
 // Previews an attachment in place of the previewed one in its slot, or stops previewing it.

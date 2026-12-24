@@ -79,6 +79,10 @@ export function plural(count: number, noun: string) {
 	return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
+export function nameList(names: string[]) {
+	return names.slice(0, -1).join(', ') + (names.length > 1 ? ' and ' : '') + names.slice(-1);
+}
+
 /** The first three names and how many more there are. */
 export function shortList(names: string[]) {
 	return names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');

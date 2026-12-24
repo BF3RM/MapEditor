@@ -645,6 +645,7 @@ export default class DockHost extends Vue {
 		if (path) {
 			item.gameplay = target;
 			item.id += ':' + (target.instance || path).toLowerCase();
+			if (target.variant) item.id += ':' + target.variant;
 			if (placement) {
 				item.id += ':' + placement;
 			}

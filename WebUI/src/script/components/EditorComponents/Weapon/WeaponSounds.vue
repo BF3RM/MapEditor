@@ -199,7 +199,7 @@ export default class WeaponSounds extends Vue {
 	}
 
 	get weapon() {
-		return this.document.asset.row.unlock;
+		return this.document.asset.row.sharedUnlock;
 	}
 
 	get isBuilding() {
@@ -249,7 +249,7 @@ export default class WeaponSounds extends Vue {
 
 	choiceName(users: SoundChoice[]) {
 		const [first] = users;
-		const names = Array.from(new Set(users.map(({ weapon }) => weapon)));
+		const names = Array.from(new Set(users.map(({ weapon }) => weapon.name)));
 		const attachment = first.attachment && attachmentLabel(first.attachment);
 		const more = names.length > 1 ? ` and ${names.length - 1} more` : '';
 		if (first.silenced) return 'Quiet ' + names[0] + (attachment ? ` (${attachment})` : '') + more;
@@ -284,7 +284,7 @@ export default class WeaponSounds extends Vue {
 	get sharing() {
 		if (!sounds.weapons || !this.current) return '';
 		const users = (this.choices.get(this.current) || []).filter((user) => !this.isOwn(user));
-		const names = Array.from(new Set(users.map(({ weapon }) => weapon)));
+		const names = Array.from(new Set(users.map(({ weapon }) => weapon.name)));
 		if (!names.length) return 'Only this weapon uses these sounds.';
 		return `Also used by ${shortList(names)}. Changes here affect only this weapon.`;
 	}

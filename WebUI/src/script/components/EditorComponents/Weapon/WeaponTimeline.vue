@@ -247,7 +247,8 @@ export default class WeaponTimeline extends Vue {
 		if (event.button !== 0 || !edit) return;
 		this.dragSpan = this.span;
 		const field = weaponField(edit.field);
-		this.document.focus = fieldKey(targetOf(readField(this.document, field)!.owner, field.field));
+		const reading = readField(this.document, field)!;
+		this.document.focus = fieldKey(targetOf(reading.owner, reading.field));
 		this.stopDrag = trackDrag(
 			event,
 			(dx) => this.move(edit, event.clientX + dx),
@@ -267,7 +268,7 @@ export default class WeaponTimeline extends Vue {
 			const field = weaponField(drag.edit.field);
 			const reading = readField(this.document, field)!;
 			if (reading.value !== drag.value)
-				await editWeapon(this.document, reading.owner, field.field, drag.value, field.label);
+				await editWeapon(this.document, reading.owner, reading.field, drag.value, field.label);
 		}
 		this.drag = null;
 		this.dragSpan = 0;

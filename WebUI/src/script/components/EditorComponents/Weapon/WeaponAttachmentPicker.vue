@@ -16,7 +16,7 @@
 			:key="row.unlock.instance"
 			class="choice"
 			:class="{ off: busy }"
-			:title="'On ' + row.weapons.join(', ')"
+			:title="'On ' + row.weapons.map(({ name }) => name).join(', ')"
 			@click="$emit('pick', row)"
 		>
 			<div class="grow">{{ row.label }}</div>
@@ -44,8 +44,8 @@ export interface OtherAttachment {
 	name?: string;
 	asset?: string;
 	label: string;
-	// The names of all weapons that have it.
-	weapons: string[];
+	// All weapons that have it.
+	weapons: { name: string; assetName?: string }[];
 }
 
 const typeOrder = ['Sight', 'Accessory', 'Barrel', 'Ammunition', 'Camouflage'];
@@ -63,12 +63,19 @@ export default class WeaponAttachmentPicker extends Vue {
 	get found() {
 		const matches = matcher(this.search);
 		return (this.rows || []).filter((row) =>
-			matches([row.label, row.type, row.asset || '', ...row.weapons].join(' '))
+			matches(
+				[
+					row.label,
+					row.type,
+					row.asset,
+					...row.weapons.flatMap(({ name, assetName }) => [name, assetName])
+				].join(' ')
+			)
 		);
 	}
 
 	weaponText({ weapons }: OtherAttachment) {
-		return weapons[0] + (weapons.length > 1 ? ` and ${weapons.length - 1} more` : '');
+		return weapons[0].name + (weapons.length > 1 ? ` and ${weapons.length - 1} more` : '');
 	}
 
 	async mounted() {

@@ -20,7 +20,7 @@
 				<div v-else-if="!rows" class="muted">Loading weapons...</div>
 				<div
 					v-for="item in shown"
-					:key="item.row.partition + item.row.instance"
+					:key="rowKey(item.row)"
 					class="source"
 					:class="{ on: isSource(item.row) }"
 					@click="source = item.row"
@@ -54,7 +54,15 @@
 import { Component, Vue, Watch } from 'vue-property-decorator';
 import WindowComponent from '@/script/components/WindowComponents/WindowComponent.vue';
 import Search from '@/script/components/widgets/Search.vue';
-import { clearError, createWeapon, gameplay, loadCatalog, newWeapon, showGameplay } from '@/script/modules/Gameplay';
+import {
+	clearError,
+	createWeapon,
+	gameplay,
+	loadCatalog,
+	newWeapon,
+	rowKey,
+	showGameplay
+} from '@/script/modules/Gameplay';
 import type { GameplayRow } from '@/script/modules/Gameplay';
 import { signals } from '@/script/modules/Signals';
 import { afterLayout, errorText, matcher } from '@/script/modules/Utils';
@@ -80,6 +88,7 @@ interface Source {
 export default class CreateWeapon extends Vue {
 	gameplay = gameplay;
 	newWeapon = newWeapon;
+	rowKey = rowKey;
 	visible = false;
 	name = '';
 	filter = '';
@@ -110,7 +119,7 @@ export default class CreateWeapon extends Vue {
 				title: row.name,
 				note: [row.category, row.fireMode && enumLabel(row.fireMode)].filter(Boolean).join(', ')
 			}))
-			.filter((item) => matches(item.title + ' ' + item.note + ' ' + item.row.path));
+			.filter((item) => matches([item.title, item.note, item.row.assetName, item.row.path].join(' ')));
 	}
 
 	get shown(): Source[] {
@@ -134,12 +143,14 @@ export default class CreateWeapon extends Vue {
 	}
 
 	templateRow(path: string) {
-		return this.rows?.find((row) => row.origin !== 'project' && row.path.toLowerCase().endsWith('/' + path));
+		return this.rows?.find(
+			(row) => row.origin !== 'project' && !row.variant && row.path.toLowerCase().endsWith('/' + path)
+		);
 	}
 
 	// The row of a duplicated weapon is not the one in the list.
 	isSource(row: GameplayRow) {
-		return row.partition === this.source?.partition && row.instance === this.source?.instance;
+		return !!this.source && rowKey(row) === rowKey(this.source);
 	}
 
 	async open(source?: GameplayRow) {

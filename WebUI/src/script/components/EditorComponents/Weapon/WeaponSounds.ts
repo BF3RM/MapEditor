@@ -58,8 +58,8 @@ export interface LayerChange {
 export interface SoundChoice {
 	// The sound's own name.
 	name: string;
-	weapon: string;
-	// The weapon's unlock guid.
+	weapon: { name: string };
+	// The guid of the weapon's sharedUnlock.
 	unlock?: string;
 	// The name of the attachment that brings the sound.
 	attachment?: string;

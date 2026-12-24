@@ -50,7 +50,12 @@
 		<template v-else-if="open">
 			<div class="line">
 				<div class="link grow" @click="close">All attachments</div>
-				<div class="button" :class="{ on: isPreviewed(open) }" @click="togglePreview(document, open)">
+				<div
+					v-if="!open.isAlwaysOn"
+					class="button"
+					:class="{ on: isPreviewed(open) }"
+					@click="togglePreview(document, open)"
+				>
 					Preview
 				</div>
 			</div>
@@ -68,7 +73,7 @@
 			</div>
 			<div class="line">
 				<div class="label">Type</div>
-				<div class="grow">{{ open.slot }}</div>
+				<div class="grow">{{ open.isAlwaysOn ? 'Always on the weapon' : open.slot }}</div>
 			</div>
 			<div class="line">
 				<div class="label">Model</div>
@@ -203,7 +208,19 @@
 		</template>
 
 		<template v-else>
-			<div v-if="!attachments.length" class="muted">This weapon has no attachments.</div>
+			<template v-if="fixed">
+				<div class="section">Always on this weapon</div>
+				<div class="attachment">
+					<div class="grow name" @click="openAttachment(fixed)">
+						<div>{{ fixed.label }}</div>
+						<div class="muted">{{ describeAttachment(fixed) }}</div>
+					</div>
+				</div>
+				<div class="section">Players can choose</div>
+			</template>
+			<div v-if="!listed.length" class="muted">
+				{{ fixed ? 'No other attachments.' : 'This weapon has no attachments.' }}
+			</div>
 			<div v-if="unplaced" class="note">
 				{{ unplaced === 1 ? '1 attachment is' : unplaced + ' attachments are' }} off because the weapon has
 				another model. Open one to place it.
@@ -226,14 +243,19 @@
 						{{ item.otherModel ? 'Off: placed for another model' : describeAttachment(item) }}
 					</div>
 				</div>
-				<div class="button" :class="{ on: isPreviewed(item) }" @click="togglePreview(document, item)">
+				<div
+					v-if="!item.isAlwaysOn"
+					class="button"
+					:class="{ on: isPreviewed(item) }"
+					@click="togglePreview(document, item)"
+				>
 					Preview
 				</div>
 			</div>
 			<div class="line buttons">
 				<div class="button" @click="choose">Add attachment</div>
 				<div
-					v-if="attachments.some((item) => item.allowed)"
+					v-if="listed.some((item) => item.allowed)"
 					class="button"
 					:class="{ off: busy }"
 					@click="run('Turn off all attachments', 'turnOffAttachments')"
@@ -241,11 +263,11 @@
 					Turn off all
 				</div>
 			</div>
-			<div v-if="attachments.length" class="muted source">
+			<div v-if="listed.length" class="muted source">
 				Players can pick the ticked attachments, one of each type. Preview only changes this view.
 			</div>
 
-			<template v-if="attachments.length">
+			<template v-if="listed.length">
 				<div class="section">What players start with</div>
 				<div v-for="slot in chosenSlots" :key="slot.label" class="line">
 					<div class="label">{{ slot.label }}</div>
@@ -264,7 +286,7 @@
 					<div class="label">Always on the weapon</div>
 					<SelectMenu
 						class="grow"
-						:value="model.extra ? model.extra.instance : ''"
+						:value="alwaysOn ? attachmentId(alwaysOn) : ''"
 						:options="extras"
 						@input="setExtra"
 					/>
@@ -354,7 +376,6 @@ export default class WeaponAttachments extends Vue {
 	togglePreview = togglePreview;
 	typeSummaries = typeSummaries;
 
-	openId = '';
 	choosing = false;
 	making: { name: string; type: string; copyOf: string; model: string } | null = null;
 	busy = false;
@@ -383,9 +404,31 @@ export default class WeaponAttachments extends Vue {
 		return this.model.attachments;
 	}
 
+	get openId() {
+		return this.document.openAttachment;
+	}
+
+	set openId(id: string) {
+		this.document.openAttachment = id;
+	}
+
+	created() {
+		this.openId = '';
+	}
+
 	// The author's own come first.
 	get listed() {
-		return this.attachments.filter((item) => item.custom).concat(this.attachments.filter((item) => !item.custom));
+		const listed = this.attachments.filter((item) => item.part);
+		return listed.filter((item) => item.custom).concat(listed.filter((item) => !item.custom));
+	}
+
+	get alwaysOn() {
+		return this.attachments.find((item) => item.isAlwaysOn);
+	}
+
+	// The one that comes with the weapon and that players cannot choose, such as the suppressor of the M9 SUPP.
+	get fixed() {
+		return this.attachments.find((item) => !item.part);
 	}
 
 	// The types the weapon can have. A weapon without a list for one gets it with the first attachment.
@@ -400,11 +443,7 @@ export default class WeaponAttachments extends Vue {
 	}
 
 	get extras(): SelectOption[] {
-		const { extra } = this.model;
-		const options = this.attachments.map(optionOf);
-		if (extra && !options.some((option) => option.value === extra.instance))
-			options.unshift({ value: extra.instance, label: extra.label });
-		return [{ value: '', label: 'Nothing' }].concat(options);
+		return [{ value: '', label: 'Nothing' }].concat(this.attachments.map(optionOf));
 	}
 
 	get open() {
@@ -550,7 +589,7 @@ export default class WeaponAttachments extends Vue {
 	}
 
 	isPreviewed(item: Attachment) {
-		return this.document.previewed.includes(attachmentId(item));
+		return item.isAlwaysOn || this.document.previewed.includes(attachmentId(item));
 	}
 
 	refOf(id: string): RecordRef | undefined {
@@ -655,7 +694,8 @@ export default class WeaponAttachments extends Vue {
 
 	setExtra(instance: string) {
 		const { label } = this.extras.find((option) => option.value === instance)!;
-		return this.run('Always have ' + label, 'extraAttachment', { unlock: this.refOf(instance) });
+		const weapon = this.document.asset.row.unlock;
+		return this.run('Always have ' + label, 'extraAttachment', { weapon, unlock: this.refOf(instance) });
 	}
 
 	setMenu(text: AttachmentMenu) {

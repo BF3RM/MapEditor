@@ -2134,7 +2134,8 @@ function GameplayEdits:RegisterOps()
 			return nil, s_LinkError
 		end
 
-		local s_Copied, s_CopyError = WeaponAttachments:CopyNotes(p_Op, s_Weapon, p_Args)
+		local s_SharedUnlock = GameplayCatalog:_Row('weapon', self:FindUnlock(p_Args).weapon).sharedUnlock
+		local s_Copied, s_CopyError = WeaponAttachments:CopyNotes(p_Op, s_Weapon, s_SharedUnlock)
 
 		if not s_Copied then
 			return nil, s_CopyError
@@ -2151,7 +2152,7 @@ function GameplayEdits:RegisterOps()
 		-- The text and picture of the menu, the hidden parts of the model, the motions that follow another one and what came
 		-- from Blender are in no record. The new weapon has a name.
 		for _, l_Key in ipairs({ 'menu', 'parts', 'motionLinks', 'received' }) do
-			local s_Note = self.MapReferences(p_Op:Get(p_Args, '@' .. l_Key) or {}, s_Own)
+			local s_Note = self.MapReferences(p_Op:Get(s_SharedUnlock, '@' .. l_Key) or {}, s_Own)
 			s_Note.name = nil
 
 			if next(s_Note) ~= nil then

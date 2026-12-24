@@ -4,6 +4,7 @@ import Reference from '@/script/types/ebx/Reference';
 import { Guid } from '@/script/types/Guid';
 import { fieldState, readInstance, storedState } from './Gameplay';
 import type { FieldTarget, GameplayAsset, GameplayLink } from './Gameplay';
+import { nameList } from './Utils';
 import { asList } from './VEXT';
 
 // An instance with the guid of the partition that owns it, which every edit target needs.
@@ -64,15 +65,19 @@ export interface AttachmentMenu {
 }
 
 export interface Attachment {
+	// '' for one that is in no list.
 	slot: string;
-	part: Owner;
+	// The list of the weapon that has it, or null.
+	part: Owner | null;
 	unlock: Owner;
 	// The unlock's asset name, or its guid when it has none.
 	name: string;
 	// The name to show.
 	label: string;
-	// Players can pick it.
+	// Players can pick it, or always have it.
 	allowed: boolean;
+	// Every player has it with this weapon.
+	isAlwaysOn: boolean;
 	// Made in this project for this weapon.
 	custom: boolean;
 	// It does not come from an attachment of the game.
@@ -94,7 +99,7 @@ export interface Attachment {
 // What ext/Server/WeaponAttachments.lua saves with a weapon about each attachment it made, switched off or placed.
 interface AttachmentNote {
 	unlock: RefValue;
-	part: RefValue;
+	part?: RefValue;
 	name?: string;
 	allowed: boolean;
 	custom?: boolean;
@@ -112,19 +117,34 @@ export interface WeaponPart {
 	shown: boolean;
 }
 
-export interface WeaponModel {
-	data: Owner;
+interface FiringRecords {
 	firing: Owner | null;
 	primary: Owner | null;
 	projectile: Owner | null;
 	explosion: Owner | null;
 	sway: Owner | null;
+}
+
+// Another weapon that the deployment screen shows for the same blueprint, with the attachment that it always has.
+export interface OtherVariant {
+	name: string;
+	attachment: Attachment | null;
+}
+
+interface AimingRecords {
 	aiming: Owner | null;
 	zoomLevels: Owner[];
+}
+
+// The records are those of the attachment that the weapon always has when it brings its own, such as the ammunition of the
+// M9 SUPP. and the firing settings of the G17C.
+export interface WeaponModel extends FiringRecords, AimingRecords {
+	data: Owner;
+	// The records of the weapon without an attachment.
+	base: FiringRecords & AimingRecords;
 	slots: AttachmentSlot[];
 	attachments: Attachment[];
-	// The attachment that every player has on the weapon.
-	extra: AttachmentChoice | null;
+	otherVariants: OtherVariant[];
 	// Socket objects the weapon always shows, such as its rail.
 	objects: Owner[];
 	// These objects and the ones the author hid.
@@ -363,13 +383,24 @@ const ATTACHMENT_LABELS: Record<string, string> = {
 	buck: 'Buckshot'
 };
 
-export function attachmentLabel(name: string) {
-	const last = name.split('/').pop()!;
-	const plain = last.toLowerCase().replace(/[^a-z0-9]/g, '');
+function knownLabel(name: string): string | undefined {
+	const plain = name.toLowerCase().replace(/[^a-z0-9]/g, '');
 	const key = Object.keys(ATTACHMENT_LABELS)
 		.filter((end) => plain.endsWith(end))
 		.sort((a, b) => b.length - a.length)[0];
-	return key ? ATTACHMENT_LABELS[key] : last.replace(/^U_/i, '').replace(/_/g, ' ');
+	return ATTACHMENT_LABELS[key];
+}
+
+export function attachmentLabel(name: string) {
+	return knownLabel(name) || name.split('/').pop()!.replace(/^U_/i, '').replace(/_/g, ' ');
+}
+
+// What an attachment shows, such as "Tactical light and suppressor" for U_M1911_Tactical_Unlock.
+async function shownLabel(objects: Owner[]) {
+	const meshes = await Promise.all(objects.map((object) => follow(object, 'Asset1p')));
+	const names = meshes.map((mesh) => mesh && knownLabel(assetName(mesh).replace(/_1p(_mesh)?$/i, '')));
+	const labels = [...new Set(names.filter(Boolean) as string[])];
+	return nameList(labels.map((label, index) => (index ? label.toLowerCase() : label)));
 }
 
 // The game's menu knows a list of attachments by its place.
@@ -394,7 +425,7 @@ function isEmptyUnlock(unlock: Owner) {
 }
 
 export function readNotes<T>(asset: GameplayAsset, field: string): T[] {
-	const unlock = asset.row.unlock;
+	const unlock = asset.row.sharedUnlock;
 	return asList<T>(unlock && fieldState({ ...unlock, field }, null).value);
 }
 
@@ -471,7 +502,7 @@ function readModifiers(data: Owner, primary: Promise<Owner | null>) {
 // The unlocks of a slot in their order, with those that are switched off.
 async function readUnlocks(part: Owner, notes: AttachmentNote[]) {
 	const off = notes
-		.filter((note) => !note.allowed && sameInstance(note.part, part))
+		.filter((note) => !note.allowed && note.part && sameInstance(note.part, part))
 		.sort((a, b) => a.index - b.index);
 	const [on, offUnlocks] = await Promise.all([
 		followAll(part, 'SelectableUnlocks'),
@@ -494,7 +525,8 @@ async function readAttachments(
 	asset: GameplayAsset,
 	data: Owner,
 	primary: Promise<Owner | null>,
-	sway: Promise<Owner | null>
+	sway: Promise<Owner | null>,
+	extra: Owner | null
 ) {
 	const notes = readNotes<AttachmentNote>(asset, '@attachments');
 	const readObjects = async () => {
@@ -511,7 +543,7 @@ async function readAttachments(
 	const slots: AttachmentSlot[] = [];
 	const attachments: Attachment[] = [];
 
-	const describe = (unlock: Owner, part: Owner, allowed: boolean): Attachment => {
+	const describe = (unlock: Owner, part: Owner | null, allowed: boolean): Attachment => {
 		const note = notes.find((item) => sameInstance(item.unlock, unlock));
 		const name = assetName(unlock) || unlock.instance.guid.toString();
 		const own = modifiers.filter((entry) => sameInstance(entry.unlock, unlock));
@@ -522,6 +554,7 @@ async function readAttachments(
 			name,
 			label: note?.name || attachmentLabel(name),
 			allowed,
+			isAlwaysOn: !!extra && guidOf(extra) === guidOf(unlock),
 			custom: !!note?.custom,
 			isBlank: !!note?.isBlank,
 			menu: note?.menu || {},
@@ -557,15 +590,69 @@ async function readAttachments(
 		attachments.push(...items.filter((item) => !isEmptyUnlock(item.unlock)));
 	});
 
-	const extra = asset.row.unlock ? await followFrom(read(asset.row.unlock, null), 'Extra') : null;
-	const own = extra && notes.find((item) => sameInstance(item.unlock, extra));
-	return {
-		slots,
-		attachments,
-		objects,
-		parts,
-		extra: extra && { ...referenceTo(extra), label: own?.name || attachmentLabel(assetName(extra)) }
+	// A sight that comes with the weapon has the settings of one.
+	const describeExtra = async (unlock: Owner) => {
+		const attachment = describe(unlock, null, true);
+		if (!attachment.custom && !knownLabel(attachment.name))
+			attachment.label = (await shownLabel(attachment.objects)) || attachment.label;
+		const aims = attachment.modifiers.some(({ owners }) =>
+			owners.some((owner) => owner.instance.typeName === 'WeaponAnimationConfigurationModifier')
+		);
+		return { ...attachment, slot: aims && attachment.objects.length ? 'Sight' : '' };
 	};
+	if (extra && !attachments.some((item) => item.isAlwaysOn)) attachments.unshift(await describeExtra(extra));
+
+	const { variants = [], unlock } = asset.row;
+	const otherVariants = await Promise.all(
+		variants
+			.filter((variant) => variant.unlock.instance !== unlock!.instance)
+			.map(async (variant) => {
+				const attachment = await followFrom(read(variant.unlock, null), 'Extra');
+				return { name: variant.name, attachment: attachment ? await describeExtra(attachment) : null };
+			})
+	);
+	return { slots, attachments, objects, parts, otherVariants };
+}
+
+// The firing settings that an attachment brings, such as those of the laser of the G17C.
+async function readFiringOf(attachment: Owner, data: Owner) {
+	const entries = Array.from(
+		{ length: listLength(data, 'WeaponModifierData') },
+		(_, i) => `WeaponModifierData[${i}]`
+	);
+	const own = entries.filter((entry) => sameInstance(currentValue(data, entry + '.UnlockAsset'), attachment));
+	const modifiers = (await Promise.all(own.map((entry) => followAll(data, entry + '.Modifiers')))).flat();
+	const modifier = modifiers.filter((owner) => owner.instance.typeName === 'WeaponFiringDataModifier').pop();
+	return modifier ? follow(modifier, 'WeaponFiring') : null;
+}
+
+async function readAimingRecords(readAiming: Promise<Owner | null>): Promise<AimingRecords> {
+	const [aiming, zoomLevels] = await Promise.all([readAiming, followAllFrom(readAiming, 'ZoomLevels')]);
+	return { aiming, zoomLevels };
+}
+
+// The ammunition and the aim that an attachment brings.
+async function readOwnRecords({ projectile, modifiers }: Attachment) {
+	const aims = modifiers
+		.flatMap(({ owners }) => owners)
+		.filter((owner) => owner.instance.typeName === 'WeaponAimingSimulationModifier')
+		.pop();
+	return {
+		...(projectile && { projectile, explosion: await follow(projectile, 'Explosion') }),
+		...(aims && (await readAimingRecords(follow(aims, 'AimingController'))))
+	};
+}
+
+async function readFiringRecords(firing: Owner | null): Promise<FiringRecords> {
+	const readPrimary = followFrom(Promise.resolve(firing), 'PrimaryFire');
+	const readProjectile = followFrom(readPrimary, 'Shot.ProjectileData');
+	const [primary, projectile, explosion, sway] = await Promise.all([
+		readPrimary,
+		readProjectile,
+		followFrom(readProjectile, 'Explosion'),
+		followFrom(Promise.resolve(firing), 'WeaponSway')
+	]);
+	return { firing, primary, projectile, explosion, sway };
 }
 
 // Resolves the records a weapon document shows, each by reference from the blueprint's Object.
@@ -573,23 +660,27 @@ export async function resolveWeapon(asset: GameplayAsset): Promise<WeaponModel> 
 	const data = await linked(asset, 'Data');
 	if (!data) throw new Error('The weapon data of this blueprint is not loaded.');
 
-	const readFiring = follow(data, 'WeaponFiring');
-	const readPrimary = followFrom(readFiring, 'PrimaryFire');
-	const readProjectile = followFrom(readPrimary, 'Shot.ProjectileData');
-	const readSway = followFrom(readFiring, 'WeaponSway');
-	const readAiming = follow(data, 'AimingController');
-	const [firing, primary, projectile, explosion, sway, aiming, zoomLevels, attachments] = await Promise.all([
-		readFiring,
-		readPrimary,
-		readProjectile,
-		followFrom(readProjectile, 'Explosion'),
-		readSway,
-		readAiming,
-		followAllFrom(readAiming, 'ZoomLevels'),
-		readAttachments(asset, data, readPrimary, readSway)
+	const { unlock } = asset.row;
+	const extra = unlock ? await followFrom(read(unlock, null), 'Extra') : null;
+	const readBase = follow(data, 'WeaponFiring').then(readFiringRecords);
+	const ownFiring = extra && (await readFiringOf(extra, data));
+	const readUsed = ownFiring ? readFiringRecords(ownFiring) : readBase;
+	const [base, used, aiming, attachments] = await Promise.all([
+		readBase,
+		readUsed,
+		readAimingRecords(follow(data, 'AimingController')),
+		readAttachments(
+			asset,
+			data,
+			readUsed.then(({ primary }) => primary),
+			readUsed.then(({ sway }) => sway),
+			extra
+		)
 	]);
 
-	return { data, firing, primary, projectile, explosion, sway, aiming, zoomLevels, ...attachments };
+	const alwaysOn = attachments.attachments.find((item) => item.isAlwaysOn);
+	const own = alwaysOn && (await readOwnRecords(alwaysOn));
+	return { data, ...used, ...aiming, ...own, base: { ...base, ...aiming }, ...attachments };
 }
 
 export async function resolveAmmo(asset: GameplayAsset): Promise<AmmoModel> {

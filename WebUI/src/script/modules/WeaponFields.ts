@@ -1,10 +1,14 @@
 import { ammunitionFields } from '@/script/components/EditorComponents/Weapon/WeaponAmmunition';
-import { effectiveValue, effectiveZoomValue } from '@/script/components/EditorComponents/Weapon/WeaponAttachments';
+import {
+	effectiveValue,
+	effectiveZoomValue,
+	sourceOf
+} from '@/script/components/EditorComponents/Weapon/WeaponAttachments';
 import type { EffectiveValue } from '@/script/components/EditorComponents/Weapon/WeaponAttachments';
 import { hasVersions } from '@/script/components/EditorComponents/Weapon/WeaponMotions';
 import { fieldKey, fieldState } from './Gameplay';
 import { matcher } from './Utils';
-import { currentValue, fieldAt, guidOf, targetOf, valueAt } from './WeaponData';
+import { currentValue, fieldAt, guidOf, sameInstance, targetOf, valueAt } from './WeaponData';
 import { changesIn } from './WeaponDocumentState';
 import type { Attachment, Owner, WeaponModel, WeaponOwner } from './WeaponData';
 import type { WeaponDocumentState, WeaponPartId } from './WeaponDocumentState';
@@ -573,30 +577,55 @@ export function ownerOf(model: WeaponModel, owner: FieldOwner): Owner | null {
 	return model[owner];
 }
 
-export interface FieldReading extends EffectiveValue {
+export interface FieldReading {
+	// The value with the previewed attachments and the one that the weapon always has.
+	value: unknown;
+	// The value of the weapon, which an edit changes. An attachment that it always has can hold it.
+	own: unknown;
 	owner: Owner;
+	field: string;
 	inherited: unknown;
 	changed: boolean;
-	// The previewed attachment that replaces the weapon's own value.
+	// The attachment that replaces the weapon's own value.
 	supplier: Attachment | null;
+	// The attachment that the weapon always has when it scales the value, such as the recoil of the M9 SUPP.
+	scaler: Attachment | null;
+}
+
+// Where a weapon has a value of its own.
+function ownSource({ model, own }: WeaponDocumentState, { owner, field }: Pick<WeaponField, 'owner' | 'field'>) {
+	const isRecord = owner === 'hip' || owner === 'aimed' || owner === 'explosion';
+	const source = own && !isRecord ? sourceOf(own, owner, field) : null;
+	const record = ownerOf(model!, owner);
+	return source || (record && { owner: record, field });
 }
 
 // null when the weapon has no such field.
 export function readField(document: WeaponDocumentState, field: WeaponField): FieldReading | null {
-	const owner = ownerOf(document.model!, field.owner);
-	const loaded = owner ? valueAt(owner.instance, field.field) : undefined;
-	if (!owner || loaded === undefined) return null;
+	const source = ownSource(document, field);
+	const loaded = source ? valueAt(source.owner.instance, source.field) : undefined;
+	if (!source || loaded === undefined) return null;
 
-	const state = fieldState(targetOf(owner, field.field), loaded);
+	const { value: own, stock: inherited, changed } = fieldState(targetOf(source.owner, source.field), loaded);
 	const { effective } = document;
-	let used: EffectiveValue = { base: state.value, value: state.value, attachments: [] };
+	let used: EffectiveValue = { base: own, value: own, attachments: [] };
 	if (effective && field.owner === 'aimed') used = effectiveZoomValue(effective, 1, field.field);
 	else if (effective && field.owner === 'hip') used = effectiveZoomValue(effective, 0, field.field);
 	else if (effective && field.owner !== 'explosion')
 		used = effectiveValue(effective, field.owner as WeaponOwner, field.field);
 
-	const supplier = used.attachments.length && used.value !== used.base ? used.attachments[0] : null;
-	return { ...used, owner, inherited: state.stock, changed: state.changed, supplier };
+	const suppliers = used.value === own ? [] : used.attachments;
+	// An attachment sets a flag, and scales a number.
+	const isScaled = typeof own === 'number' && suppliers.length > 0 && suppliers.every((item) => item.isAlwaysOn);
+	return {
+		...source,
+		value: used.value,
+		own,
+		inherited,
+		changed,
+		supplier: isScaled ? null : suppliers.find((item) => !item.isAlwaysOn) || suppliers[0] || null,
+		scaler: isScaled ? suppliers[0] : null
+	};
 }
 
 export function zoomLevelCount(document: WeaponDocumentState) {
@@ -634,6 +663,41 @@ export function isUsed(document: WeaponDocumentState, field: WeaponField) {
 export function fieldsOf(document: WeaponDocumentState, part: WeaponPartId) {
 	const fields = present(document);
 	return part === 'weapon' ? fields.filter((field) => field.common) : fields.filter((field) => field.part === part);
+}
+
+// The other variants of the weapon that get an edit of a field, such as M9 TACT. for the damage of the M9. The M9 SUPP. has
+// ammunition of its own.
+export function alsoChangedBy(document: WeaponDocumentState, setting: Pick<WeaponField, 'owner' | 'field'>) {
+	const { owner, field } = setting;
+	const source = ownSource(document, setting);
+	if (!source) return [];
+	const isSource = (record: Owner | null) => !!record && guidOf(record) === guidOf(source.owner);
+	return document.others
+		.filter(({ effective }) => {
+			if (owner === 'hip' || owner === 'aimed') return effective.zoomLevels.some(isSource);
+			if (owner !== 'explosion') {
+				const other = sourceOf(effective, owner, field);
+				return !!other && isSource(other.owner) && other.field === source.field;
+			}
+			const projectile = effective.records.projectile.owner;
+			return !!projectile && sameInstance(currentValue(projectile, 'Explosion'), source.owner);
+		})
+		.map(({ name }) => name);
+}
+
+const shotFields: Pick<WeaponField, 'owner' | 'field'>[] = ['Sound', 'FireEffects1p[0].Effect'].map((field) => ({
+	owner: 'primary',
+	field
+}));
+
+// The other variants that get most edits of a part. The rows of its settings name the exceptions. Parts without named
+// settings change what all variants share.
+export function alsoChangedIn(document: WeaponDocumentState, part: WeaponPartId) {
+	const fields = part === 'sounds' ? shotFields : fieldsOf(document, part);
+	const names = fields.flatMap((field) => alsoChangedBy(document, field));
+	return document.others
+		.map(({ name }) => name)
+		.filter((name) => names.filter((other) => other === name).length * 2 >= fields.length);
 }
 
 export function searchFields(document: WeaponDocumentState, query: string) {

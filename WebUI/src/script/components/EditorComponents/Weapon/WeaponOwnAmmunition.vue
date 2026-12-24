@@ -25,7 +25,8 @@ export default class WeaponOwnAmmunition extends Vue {
 
 	get attachments() {
 		return this.document.model!.attachments.filter(
-			(item) => item.allowed && !isAmmunition(item) && ownAmmunition(item) && this.isFromGame(item)
+			(item) =>
+				item.allowed && !item.isAlwaysOn && !isAmmunition(item) && ownAmmunition(item) && this.isFromGame(item)
 		);
 	}
 

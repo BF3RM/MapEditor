@@ -194,12 +194,34 @@ function replacementOf(effective: EffectiveWeapon, owner: WeaponOwner, field: st
 			const isPrefix = /[.[]$/.test(replacedField);
 			const matches = isPrefix ? field.startsWith(replacedField) : field === replacedField;
 			if (replacedOwner !== owner || !matches) continue;
-			const value = currentValue(modifier.owner, from + field.slice(replacedField.length));
+			const source = from + field.slice(replacedField.length);
+			const value = currentValue(modifier.owner, source);
 			if (value === undefined || (keeps && keeps(value))) continue;
-			return { value, attachment: modifier.attachment };
+			return { value, attachment: modifier.attachment, owner: modifier.owner, field: source };
 		}
 	}
 	return null;
+}
+
+// The modifier that gives a flag its value.
+function flagModifier(effective: EffectiveWeapon, owner: WeaponOwner, field: string) {
+	const flag = FLAGS[field];
+	if (!flag || flag.owner !== owner) return undefined;
+	return effective.misc.filter((modifier) => currentValue(modifier.owner, flag.from) === flag.sets).pop();
+}
+
+// The record and field that give a weapon a value. An attachment can bring a value or a record of its own. null for a flag
+// that an attachment sets.
+export function sourceOf(
+	effective: EffectiveWeapon,
+	owner: WeaponOwner,
+	field: string
+): { owner: Owner; field: string } | null {
+	if (flagModifier(effective, owner, field)) return null;
+	const replacement = replacementOf(effective, owner, field);
+	if (replacement) return replacement;
+	const record = effective.records[owner].owner;
+	return record && { owner: record, field };
 }
 
 function swayFactors(effective: EffectiveWeapon, field: string) {
@@ -223,9 +245,7 @@ export function effectiveValue(effective: EffectiveWeapon, owner: WeaponOwner, f
 	const flag = FLAGS[field];
 	if (flag && flag.owner === owner) {
 		// The engine reads the bolt flags from the weapon's own firing function, also when it is replaced.
-		const supplier = effective.misc
-			.filter((modifier) => currentValue(modifier.owner, flag.from) === flag.sets)
-			.pop();
+		const supplier = flagModifier(effective, owner, field);
 		return { base, value: supplier ? flag.sets : base, attachments: supplier ? [supplier.attachment] : [] };
 	}
 

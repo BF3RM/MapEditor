@@ -1,7 +1,7 @@
 import Vue from 'vue';
 import type { PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
-import { onGameplayPush, recordKey, requestBuild, settle } from '@/script/modules/Gameplay';
+import { onGameplayPush, requestBuild, rowKey, settle } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
 import { assetName, currentValue, follow, readNotes, referenceAt, sameInstance } from '@/script/modules/WeaponData';
 import type { Attachment, Owner } from '@/script/modules/WeaponData';
@@ -89,11 +89,11 @@ export function magnificationOf(view: number) {
 }
 
 export function eyeOf(document: WeaponDocumentState): Eye | null {
-	return state.eyes[recordKey(document.asset.row)] || null;
+	return state.eyes[rowKey(document.asset.row)] || null;
 }
 
 function setEye(document: WeaponDocumentState, eye: Eye) {
-	Vue.set(state.eyes, recordKey(document.asset.row), eye);
+	Vue.set(state.eyes, rowKey(document.asset.row), eye);
 }
 
 // Takes the eye that the preview measured. One that the author already has stays, so that his numbers do not move.

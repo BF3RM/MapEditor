@@ -42,10 +42,16 @@ local function m_Role(p_Kit)
 	return p_Kit.name:lastSegment():lower():gsub('_xp4$', ''):match('^([ur][su])(%a+)$')
 end
 
+---The client puts the name of the deployment screen in place of the asset name, by the identifier.
+---@return string name, integer|nil identifier
 local function m_Name(p_Unlock)
 	local s_Entry = GameplayEdits:EntryOf(tostring(p_Unlock.instanceGuid):lower())
 
-	return s_Entry and s_Entry.name or (Asset(p_Unlock).name:lastSegment():gsub('^U_', ''))
+	if s_Entry ~= nil and s_Entry.name ~= nil then
+		return s_Entry.name
+	end
+
+	return (Asset(p_Unlock).name:lastSegment():gsub('^U_', '')), UnlockAssetBase(p_Unlock).identifier
 end
 
 local function m_Choices(p_Part)
@@ -54,7 +60,7 @@ local function m_Choices(p_Part)
 	for _, l_Unlock in pairs(p_Part.selectableUnlocks) do
 		if l_Unlock ~= nil then
 			local s_Choice = EbxEdits.Reference(l_Unlock)
-			s_Choice.name = m_Name(l_Unlock)
+			s_Choice.name, s_Choice.identifier = m_Name(l_Unlock)
 			table.insert(s_Choices, s_Choice)
 		end
 	end

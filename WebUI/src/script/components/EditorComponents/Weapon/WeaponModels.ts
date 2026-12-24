@@ -138,7 +138,7 @@ onGameplayPush('weaponReceived', (result) => {
 });
 
 export function unlockGuid(document: WeaponDocumentState) {
-	return document.asset.row.unlock?.instance.toLowerCase() || '';
+	return document.asset.row.sharedUnlock?.instance.toLowerCase() || '';
 }
 
 export function sameRecord(a: RefValue | RecordRef | null | undefined, b: RefValue | RecordRef | null | undefined) {

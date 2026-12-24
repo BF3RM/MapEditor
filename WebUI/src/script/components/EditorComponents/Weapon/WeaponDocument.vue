@@ -4,7 +4,7 @@
 			<strong class="name">{{ asset.row.name }}</strong>
 			<span v-if="asset.row.source" class="link" @click="openSource">from {{ asset.row.source.name }}</span>
 			<template v-else-if="asset.row.origin === 'game'">
-				<span class="stock">Changes the stock weapon</span>
+				<span class="stock">{{ changes }}</span>
 				<div
 					v-if="asset.row.unlock"
 					class="button"
@@ -61,9 +61,9 @@
 						@time="motion.playedTime = $event"
 						@view="motion.view = $event === 'third' ? 'thirdPerson' : 'firstPerson'"
 					/>
-					<div v-if="previewed.length" class="chips">
+					<div v-if="chosen.length" class="chips">
 						<div
-							v-for="item in previewed"
+							v-for="item in chosen"
 							:key="item.name"
 							class="chip"
 							title="Stop previewing"
@@ -88,7 +88,9 @@ import type { GameplayAsset } from '@/script/modules/Gameplay';
 import { gameplay, showGameplay } from '@/script/modules/Gameplay';
 import { assetAnimation, previewAnimation, previewInputs } from '@/script/modules/GameplayAnimationState';
 import { signals } from '@/script/modules/Signals';
+import { nameList } from '@/script/modules/Utils';
 import {
+	attachmentId,
 	previewedAttachments,
 	referenceEdits,
 	refreshWeapon,
@@ -96,8 +98,9 @@ import {
 	togglePreview,
 	weaponDocument
 } from '@/script/modules/WeaponDocumentState';
+import type { WeaponModel } from '@/script/modules/WeaponData';
 import type { WeaponPartId } from '@/script/modules/WeaponDocumentState';
-import { fieldNumber, zoomLevelCount } from '@/script/modules/WeaponFields';
+import { alsoChangedIn, fieldNumber, zoomLevelCount } from '@/script/modules/WeaponFields';
 import { attachmentsOf } from '@/script/modules/WeaponPlay';
 import GameplayPreview from '../GameplayPreview.vue';
 import { attachmentObjects, placing } from './WeaponAttachments';
@@ -143,8 +146,29 @@ export default class WeaponDocument extends Vue {
 		return weaponParts.find((part) => part.id === this.document.part)!;
 	}
 
-	get previewed() {
-		return previewedAttachments(this.document);
+	// What the author previews. The attachment that the weapon always has is shown without a chip.
+	get chosen() {
+		return previewedAttachments(this.document).filter((item) => !item.isAlwaysOn);
+	}
+
+	// The other variants of the weapon that get an edit of the open part.
+	get alsoChanged() {
+		const { model, part, openAttachment } = this.document;
+		if (!model) return [];
+		const open = model.attachments.find((item) => attachmentId(item) === openAttachment);
+		if (part === 'attachments' && open && !open.part) return [];
+		return alsoChangedIn(this.document, part);
+	}
+
+	@Watch('alsoChanged', { immediate: true })
+	tellRows() {
+		this.document.alsoChanged = this.alsoChanged;
+	}
+
+	get changes() {
+		if (!this.document.model?.otherVariants.length) return 'Changes the stock weapon';
+		if (!this.alsoChanged.length) return 'Changes only ' + this.asset.row.name;
+		return 'Also changes ' + nameList(this.alsoChanged);
 	}
 
 	get attachmentObjects() {
@@ -164,6 +188,12 @@ export default class WeaponDocument extends Vue {
 	@Watch('references')
 	refresh() {
 		refreshWeapon(this.document);
+	}
+
+	// The attachment that the weapon always has comes with the model, after the first picture.
+	@Watch('document.model')
+	modelChanged(model: WeaponModel | null, before: WeaponModel | null) {
+		if (model && !before) (this.$refs.preview as GameplayPreview).frame();
 	}
 
 	// Most answers come at once. Only a longer wait is shown.
@@ -192,7 +222,8 @@ export default class WeaponDocument extends Vue {
 	}
 
 	openSource() {
-		showGameplay({ kind: 'weapon', ...this.asset.row.source! });
+		const { path, partition, instance, variant } = this.asset.row.source!;
+		showGameplay({ kind: 'weapon', path, partition, instance, variant });
 	}
 
 	duplicate() {
