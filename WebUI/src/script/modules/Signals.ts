@@ -24,6 +24,12 @@ export interface ProjectTest {
 	canReturn?: boolean;
 }
 
+/** What the loading view shows: what loads, and the present step. */
+export interface LoadingInfo {
+	title: string;
+	step: string;
+}
+
 export const signals = {
 	setDependencies: new Signal<(dependencies: IProjectDependency[]) => void>(),
 	dependencyResult: new Signal<(result: IDependencyResult) => void>(),
@@ -108,7 +114,7 @@ export const signals = {
 
 	historyChanged: new Signal(),
 	setActiveView: new Signal<(mode: VIEW) => void>(),
-	setLoadingInfo: new Signal<(info: string) => void>(),
+	setLoadingInfo: new Signal<(info: LoadingInfo) => void>(),
 	setCurrentProjectHeader: new Signal<(projectHeader: any) => void>(),
 	saveRequested: new Signal<() => void>(),
 	// Opens the Save and Reload dialog. beforeReload runs when the user confirms, before the request is sent.
