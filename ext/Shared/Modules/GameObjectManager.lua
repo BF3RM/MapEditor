@@ -1968,6 +1968,12 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 		return false
 	end
 
+	-- The level's own object is back already (BringBackVanilla, or a client that joined after it).
+	if s_GameObject.variation == p_Variation and
+		(s_GameObject.origin == GameObjectOriginType.Vanilla or s_GameObject.origin == GameObjectOriginType.NoHavok) then
+		return true
+	end
+
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	s_TransferData.variation = p_Variation
 

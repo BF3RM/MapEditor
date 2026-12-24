@@ -47,7 +47,7 @@ SharedUtils = { IsClientModule = function() return false end, IsServerModule = f
 UpdatePass = { UpdatePass_PreSim = 1 }
 PlayerManager = { GetPlayerByName = function(_, p_Name) return p_Name == 'ALICE' and {} or nil end }
 json = { encode = Copy, decode = Copy }
-ME_CONFIG, Realm, ProjectLoadingState = {}, {}, { Loaded = 0, PendingLevelLoad = 1, PendingProjectLoad = 2 }
+ME_CONFIG, Realm, ProjectLoadingState = { LOAD_BATCH_SIZE = 100 }, {}, { Loaded = 0, PendingLevelLoad = 1, PendingProjectLoad = 2 }
 EMPTY_GUID, PREVIEW_GUID, HAVOK_GUID = '00000000-0000-0000-0000-000000000000', 'PREVIEW', 'HAVOK'
 EntityCreationParams = function() return {} end
 ReferenceObjectData = function(p_Data) return p_Data end
@@ -372,10 +372,114 @@ Send('UndeleteGameObjectCommand', { guid = Id(10), origin = VANILLA })
 s_Saved = Save()
 Check('an undo of that brings the kept record back', s_Saved[10] ~= nil and not s_Saved[10].isDeleted and s_Saved[10].overrides ~= nil)
 
+s_Sent = Send('SetVariationCommand', { guid = Id(10), variation = 0 })
+Check('its records are more than a variation, so an undo of that is refused', s_Sent == 0 and #STM:GetUnplaced() == 1)
+
 m_IsRefused = {}
 Load({ TREE = true, OTHER_MAP = true }, { 10, 11, 12 })
 Check('and the next load that can place it ends the refusal', #STM:GetUnplaced() == 0 and
 	Send('SetTransformCommand', { guid = Id(10), transform = At(1) }) == 1)
+
+-- ---- undo ------------------------------------------------------------------------------------------------------------
+local m_Refused = nil
+NetEvents.SendToLocal = function(_, p_Name, _, p_Data)
+	if p_Name == 'ServerTransactionManager:CommandRefused' then m_Refused = p_Data end
+end
+
+local function LoseVariation()
+	m_Project = { header = { id = 1 }, data = {} }
+	m_IsRefused = {}
+	Load({ TREE = true }, { 10 })
+	assert(Send('SetVariationCommand', { guid = Id(10), variation = 3 }) == 1)
+	m_IsRefused = { TREE = true }
+	assert(Send('SetVariationCommand', { guid = Id(10), variation = 5 }) == 0 and #STM:GetUnplaced() == 1)
+end
+
+LoseVariation()
+m_Refused = nil
+Send('SetTransformCommand', { guid = Id(10), transform = At(1) })
+Check('the refusal of a kept object is final, so its step leaves the history', m_Refused ~= nil and m_Refused.final == true)
+s_Sent = Send('SetVariationCommand', { guid = Id(10), variation = 0 })
+s_Saved = Save()
+Check('an undo to the variation of the level needs no kept record', s_Sent == 1 and #STM:GetUnplaced() == 0 and s_Saved[10] == nil and
+	GOM:GetGameObject(Id(10)).origin == VANILLA)
+Check('and the object can be changed again', Send('SetTransformCommand', { guid = Id(10), transform = At(1) }) == 1)
+
+m_IsRefused = {}
+m_Project = { header = { id = 1 }, data = { Record(1, 'TREE') } }
+Load({ TREE = true })
+s_Data = Copy(GOM:GetGameObject(Id(1)):GetGameObjectTransferData())
+s_Data.transform = At(1)
+m_IsRefused = { TREE = true }
+Send('SetVariationCommand', { guid = Id(1), variation = 3 })
+Send('DeleteGameObjectCommand', { guid = Id(1) })
+s_Saved = Save()
+Check('a lost object that the author deletes is not saved', s_Saved[1] == nil)
+s_Sent = Send('SpawnGameObjectCommand', s_Data)
+s_Saved = Save()
+Check('when the undo of that fails, it is saved again', s_Sent == 0 and s_Saved[1] ~= nil and #STM:GetUnplaced() == 1)
+
+-- ---- a prefab that gets lost after its part --------------------------------------------------------------------------
+local function LosePrefab(p_Move)
+	m_IsRefused = {}
+	m_Project = Project()
+	m_Project.data = { Record(4, ASSET), Record(6, 'OTHER_MAP', { parentData = { guid = Id(4) } }) }
+	Load({ WALL = true })
+	assert(#STM:GetUnplaced() == 1)
+	if p_Move then GOM:GetGameObject(Id(4)).transform = At(104) end
+	local s_Prefab = Copy(GOM:GetGameObject(Id(4)):GetGameObjectTransferData())
+	s_Prefab.transform, s_Prefab.parts = At(p_Move and 104 or 4), {}
+	m_IsRefused = { [ASSET] = true }
+	assert(Send('SpawnGameObjectCommand', s_Prefab) == 0)
+	return Save()
+end
+s_Saved, s_List = LosePrefab()
+Check('a part and then its prefab get lost, and both are saved: ' .. s_List, s_Saved[4] ~= nil and s_Saved[6] ~= nil)
+s_Saved = LosePrefab(true)
+Check('the part where the prefab was last', s_Saved[4].transform.trans.x == 104 and s_Saved[6].transform.trans.x == 106)
+Send('DeleteGameObjectCommand', { guid = Id(4) })
+s_Saved, s_List = Save()
+Check('both go when the author deletes the prefab: ' .. s_List, s_Saved[4] == nil and s_Saved[6] == nil)
+
+-- The part is in one that the prefab makes, which has no record.
+m_IsRefused = {}
+m_Project = Project()
+m_Project.data = { Record(4, ASSET) }
+Load({ WALL = true })
+local s_Inner = Vanilla(7)
+s_Inner.origin, s_Inner.parentData = CHILD, GameObjectParentData({ guid = Id(4) })
+table.insert(GOM:GetGameObject(Id(4)).children, s_Inner)
+STM:KeepLost({ Record(8, 'TREE', { parentData = { guid = Id(7) } }) })
+STM:KeepLost({ Record(4, ASSET) })
+GOM.m_GameObjects[Id(7)], GOM.m_GameObjects[Id(4)] = nil, nil
+s_Saved = Save()
+Check('a part deeper in the prefab as well', s_Saved[8] ~= nil)
+
+-- ---- a load before the first client ---------------------------------------------------------------------------------
+m_IsRefused = {}
+m_Project = { header = { id = 1 }, data = { Record(20, 'TREE', { origin = VANILLA, transform = Copy(At(77)), name = 'My tree' }),
+	Record(21, 'TREE', { origin = VANILLA, transform = Copy(At(78)), parentData = { guid = Id(20) } }), Record(22, 'OTHER_MAP') } }
+Load({ TREE = true })
+Check('objects that only the client makes are kept, and the load is not done', #STM:GetUnplaced() == 2 and not STM:LoadState().done)
+local m_Progress = nil
+NetEvents.BroadcastLocal = function(_, p_Name, p_State)
+	if p_Name == 'ServerTransactionManager:LoadProgress' then m_Progress = p_State end
+end
+Vanilla(20)
+Vanilla(21)
+STM:OnRealmsSynced()
+Update()
+Check('they get their changes when the client has sent them', #STM:GetUnplaced() == 1 and
+	GOM:GetGameObject(Id(20)).transform.trans.x == 77 and GOM:GetGameObject(Id(20)).name == 'My tree' and
+	GOM:GetGameObject(Id(21)).transform.trans.x == 78)
+Check('the load is done then, with one object that was not placed', m_Progress ~= nil and m_Progress.done and m_Progress.unplaced == 1 and
+	m_Progress.unchanged == 0)
+Check('and the author can change them', Send('SetTransformCommand', { guid = Id(20), transform = At(5) }) == 1)
+
+m_Project = { header = { id = 1 }, data = { Record(20, 'TREE', { origin = VANILLA }) } }
+Load({ TREE = true })
+STM:OnRealmsSynced()
+Check('one that the client does not have either stays kept, and the load is done', #STM:GetUnplaced() == 1 and STM:LoadState().done)
 
 print(s_Failed == 0 and 'unplaced objects: all checks passed' or 'unplaced objects: ' .. s_Failed .. ' failed')
 os.exit(s_Failed == 0 and 0 or 1)

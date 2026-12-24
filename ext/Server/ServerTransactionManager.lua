@@ -58,6 +58,8 @@ function ServerTransactionManager:RegisterVars()
 	self.m_UnplacedByGuid = {}
 	-- Those that the author deleted, by guid. An undo of the delete brings back the object of the level, which has no record.
 	self.m_DeletedUnplaced = {}
+	-- Those of m_SavedObjects whose object the level did not have. It can come with the first client (OnRealmsSynced).
+	self.m_WaitingForObject = {}
 	-- The command that runs comes from a save, which has the record that counts.
 	self.m_IsFromSave = false
 	-- An object of the running level got lost, and the authors do not know yet.
@@ -99,9 +101,12 @@ function ServerTransactionManager:KeepUnplaced(p_Object)
 
 	local s_Parent = _LiveObject(s_ParentGuid)
 
-	if s_Parent ~= nil then
-		p_Object.parentGuid = s_Parent.guid
-		p_Object.parentTransform = s_Parent.transform
+	-- The objects that it is in, the nearest first.
+	p_Object.parents = {}
+
+	while s_Parent ~= nil do
+		table.insert(p_Object.parents, { guid = s_Parent.guid, transform = s_Parent.transform })
+		s_Parent = s_Parent.parentData and _LiveObject(s_Parent.parentData.guid)
 	end
 
 	table.insert(self.m_Unplaced, p_Object)
@@ -120,7 +125,7 @@ function ServerTransactionManager:KeepLost(p_Records)
 		return
 	end
 
-	self:KeepUnplaced({ records = p_Records })
+	self:KeepUnplaced({ records = p_Records, isLost = true })
 	self.m_IsUnplacedNew = true
 end
 
@@ -173,6 +178,7 @@ function ServerTransactionManager:UpdateUnplaced(p_Command)
 		self.m_DeletedUnplaced[s_Guid] = self:ReleaseUnplaced(s_Guid)
 	elseif p_Command.type == CommandActionType.SpawnGameObjectCommand then
 		self:ReleaseUnplaced(s_Guid)
+		self.m_DeletedUnplaced[s_Guid] = nil
 	elseif p_Command.type == CommandActionType.UndeleteGameObjectCommand then
 		local s_GameObject = _LiveObject(s_Guid)
 
@@ -184,6 +190,21 @@ function ServerTransactionManager:UpdateUnplaced(p_Command)
 
 		self.m_DeletedUnplaced[s_Guid] = nil
 	end
+end
+
+---An undo of a delete failed: the author wants the object, so what the project had of it stays in the project.
+function ServerTransactionManager:KeepDeleted(p_Command)
+	local s_Guid = p_Command.gameObjectTransferData and p_Command.gameObjectTransferData.guid
+	s_Guid = s_Guid ~= nil and tostring(s_Guid):upper()
+
+	if not s_Guid or self.m_DeletedUnplaced[s_Guid] == nil or p_Command.type ~= CommandActionType.SpawnGameObjectCommand and
+		p_Command.type ~= CommandActionType.UndeleteGameObjectCommand then
+		return
+	end
+
+	self:KeepUnplaced(self.m_DeletedUnplaced[s_Guid])
+	self.m_DeletedUnplaced[s_Guid] = nil
+	self.m_IsUnplacedNew = true
 end
 
 ---An object was placed. Keeps the records of its parts that were not.
@@ -203,6 +224,37 @@ function ServerTransactionManager:KeepUnplacedParts(p_Object, p_Data)
 	end
 end
 
+---The parent of a kept part, where it was and where it is. When it is not in the level, that is the nearest object above the
+---part with a kept record. Nil when the author deleted it.
+---@param p_Parents table[] { guid, transform } (KeepUnplaced)
+---@return LinearTransform|nil before, LinearTransform|nil now
+function ServerTransactionManager:ParentPlace(p_Parents)
+	local s_GameObject = _LiveObject(p_Parents[1].guid)
+
+	if s_GameObject ~= nil then
+		return p_Parents[1].transform, s_GameObject.transform
+	end
+
+	for _, l_Parent in ipairs(p_Parents) do
+		local s_Guid = tostring(l_Parent.guid):upper()
+		local s_Above = self.m_UnplacedByGuid[s_Guid]
+
+		if s_Above ~= nil then
+			for _, l_Record in ipairs(s_Above.records) do
+				if l_Record.guid:upper() == s_Guid and not l_Record.isDeleted then
+					return l_Parent.transform, AssetParts.AsTransform(l_Record.transform)
+				end
+			end
+
+			return nil
+		elseif GameObjectManager:GetGameObject(s_Guid) ~= nil then
+			return nil
+		end
+	end
+
+	return nil
+end
+
 ---The objects of the project that are not in the level, or not as the project has them. A part goes with the prefab that
 ---it is in: it moves with it, and is not in the list while the prefab is deleted.
 ---@return table[] { records, isChange }
@@ -210,20 +262,25 @@ function ServerTransactionManager:GetUnplaced()
 	local s_Out = {}
 
 	for _, l_Object in ipairs(self.m_Unplaced) do
-		local s_Parent = _LiveObject(l_Object.parentGuid)
+		local s_IsPart = #l_Object.parents > 0
+		local s_Before, s_Now = nil, nil
 		local s_Records = l_Object.records
 
-		if s_Parent ~= nil and not GameObject.IsSameTransform(l_Object.parentTransform, s_Parent.transform) then
+		if s_IsPart then
+			s_Before, s_Now = self:ParentPlace(l_Object.parents)
+		end
+
+		if s_Now ~= nil and not GameObject.IsSameTransform(s_Before, s_Now) then
 			s_Records = {}
 
 			for l_Index, l_Record in ipairs(l_Object.records) do
 				s_Records[l_Index] = AssetFactory.ShallowCopy(l_Record)
 				s_Records[l_Index].transform = ToWorld(ToLocal(AssetParts.AsTransform(l_Record.transform),
-					l_Object.parentTransform), s_Parent.transform)
+					s_Before), s_Now)
 			end
 		end
 
-		if l_Object.parentGuid == nil or s_Parent ~= nil then
+		if not s_IsPart or s_Now ~= nil then
 			table.insert(s_Out, { records = s_Records, isChange = _IsChange(l_Object) })
 		end
 	end
@@ -251,6 +308,7 @@ function ServerTransactionManager:DropUnplaced()
 
 	self.m_Unplaced = {}
 	self.m_UnplacedByGuid = {}
+	self.m_WaitingForObject = {}
 end
 
 ---What clients need to know about a project load: whether the server has finished it, and its progress.
@@ -264,7 +322,8 @@ function ServerTransactionManager:LoadState()
 	end
 
 	return {
-		done = not self.m_LoadingInProgress,
+		-- The load goes on with the objects that only the client makes, once it has sent them.
+		done = not self.m_LoadingInProgress and (self.m_ReadyToProcess or #self.m_WaitingForObject == 0),
 		processed = self.m_LoadProcessed,
 		total = self.m_LoadingProjectLastTransactionId or 0,
 		unplaced = #self.m_Unplaced - s_Unchanged,
@@ -285,8 +344,51 @@ function ServerTransactionManager:OnLoadResources()
 	self:RegisterVars()
 end
 
+---The server has the objects that only the client makes. A project load with nobody connected ran without them.
 function ServerTransactionManager:OnRealmsSynced()
 	self.m_ReadyToProcess = true
+
+	if #self.m_WaitingForObject == 0 then
+		return
+	end
+
+	local s_Commands = {}
+	local s_Waiting = self.m_WaitingForObject
+	self.m_WaitingForObject = {}
+
+	for _, l_Saved in ipairs(s_Waiting) do
+		local s_Guid = l_Saved.records[1].guid
+
+		if GameObjectManager:GetGameObject(s_Guid:upper()) == nil then
+			table.insert(self.m_WaitingForObject, l_Saved)
+		else
+			local s_Kept = self:ReleaseUnplaced(s_Guid)
+			local s_Record = l_Saved.records[1]
+
+			-- What was kept with it (KeepUnplaced) stays kept.
+			for _, l_Record in ipairs(s_Kept and s_Kept.records or {}) do
+				if l_Record ~= s_Record then
+					self:KeepUnplaced({ records = { l_Record } })
+				end
+			end
+
+			local s_Saved = { records = { s_Record } }
+
+			for _, l_Command in ipairs(l_Saved.commands) do
+				self.m_SavedObjects[l_Command] = s_Saved
+				table.insert(s_Commands, l_Command)
+			end
+		end
+	end
+
+	self:QueueCommands(s_Commands)
+
+	if self.m_LoadingInProgress then
+		self.m_LoadingProjectLastTransactionId = self.m_LoadingProjectLastTransactionId + #s_Commands
+	else
+		-- Without commands this only tells the clients that the load is done.
+		self:SetLoadingProjectLastTransactionId(#s_Commands)
+	end
 end
 
 --- True when at least one CLIENT is connected. Several gates below exist to keep the server in
@@ -600,6 +702,30 @@ function ServerTransactionManager:IsUnplaced(p_Command)
 		self.m_UnplacedByGuid[tostring(s_Guid):upper()] ~= nil
 end
 
+---Whether a command gives an object the variation that the level's own object has, which came back when its last change
+---failed. Without another change, nothing of the kept record is left.
+function ServerTransactionManager:IsUndoOfLost(p_Command)
+	if p_Command.type ~= CommandActionType.SetVariationCommand then
+		return false
+	end
+
+	local s_Data = p_Command.gameObjectTransferData
+	local s_Object = self.m_UnplacedByGuid[tostring(s_Data.guid):upper()]
+	local s_GameObject = _LiveObject(s_Data.guid)
+
+	if s_Object == nil or not s_Object.isLost or #s_Object.records > 1 or s_GameObject == nil or
+		s_GameObject.origin == GameObjectOriginType.Custom or s_GameObject.variation ~= s_Data.variation then
+		return false
+	end
+
+	local s_Record = s_Object.records[1]
+	local s_Live = GameObjectSaveData(s_GameObject)
+
+	return s_Record.overrides == nil and s_Live.overrides == nil and s_Record.name == s_Live.name and
+		s_Record.isEnabled == s_Live.isEnabled and s_Record.isSelectable == s_Live.isSelectable and
+		GameObject.IsSameTransform(AssetParts.AsTransform(s_Record.transform), s_Live.transform)
+end
+
 ---@param p_Commands table
 ---@param p_UpdatePass UpdatePass
 ---@return number|nil executedCount
@@ -620,8 +746,14 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		-- remaining commands of the batch were never run, and the client was never told.
 		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason
 		local s_Saved = self.m_SavedObjects[l_Command]
+		local s_IsRefused = s_Saved == nil and self:IsUnplaced(l_Command)
 
-		if s_Saved == nil and self:IsUnplaced(l_Command) then
+		if s_IsRefused and self:IsUndoOfLost(l_Command) then
+			self:ReleaseUnplaced(l_Command.gameObjectTransferData.guid)
+			s_IsRefused = false
+		end
+
+		if s_IsRefused then
 			-- The save holds the record of the project for this object, so an edit would be lost.
 			s_Called, s_CARResponseType, s_Reason = true, CARResponseType.Failure, UNPLACED_REASON
 		elseif s_Saved == nil and self:IsLost(l_Command) then
@@ -679,12 +811,23 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			s_SkippedCount = s_SkippedCount + 1
 			self.m_SavedObjects[l_Command] = nil
 
-			if s_Saved ~= nil then
-				self:KeepUnplaced(s_Saved)
-			end
-
 			local s_Guid = l_Command.gameObjectTransferData and l_Command.gameObjectTransferData.guid
 			local s_HasNoObject = s_Guid == nil or GameObjectManager:GetGameObject(s_Guid) == nil
+
+			if s_Saved ~= nil then
+				if s_HasNoObject and not MAKES_ITS_GUID[l_Command.type] then
+					if s_Saved.commands == nil then
+						s_Saved.commands = {}
+						table.insert(self.m_WaitingForObject, s_Saved)
+					end
+
+					table.insert(s_Saved.commands, l_Command)
+				end
+
+				self:KeepUnplaced(s_Saved)
+			else
+				self:KeepDeleted(l_Command)
+			end
 
 			if s_Reason == nil then
 				s_Reason = s_HasNoObject and not MAKES_ITS_GUID[l_Command.type] and 'the object no longer exists' or
@@ -700,7 +843,8 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 					type = l_Command.type,
 					reason = s_Reason,
 					history = l_Command.history,
-					final = s_HasNoObject
+					-- The next try would be refused as well.
+					final = s_HasNoObject or s_IsRefused
 				}))
 			end
 		else

@@ -1322,6 +1322,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_R
 	ServerTransactionManager.m_SavedObjects = {}
 	ServerTransactionManager.m_Unplaced = {}
 	ServerTransactionManager.m_UnplacedByGuid = {}
+	ServerTransactionManager.m_WaitingForObject = {}
 
 	-- ipairs, not pairs: the save array is written in sorted creation order and the commands are
 	-- queued/executed in the order we build them here, so iteration order IS the load order that
