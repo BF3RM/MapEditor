@@ -9,6 +9,7 @@
 				<span id="standalone-tools" class="standalone-tools" />
 				<span id="standalone-progress-slot" class="standalone-progress-slot" />
 				<span class="viewport-button" :class="{ open: showStats }" @click="showStats = !showStats">Stats</span>
+				<ToolSettingsMenu />
 				<!-- Overlay visibility menu (GH #395). Markers are drawn natively every frame by
 				     NativeViewport; without an off switch a level full of them sits permanently
 				     between you and the geometry you are placing them against. -->
@@ -63,6 +64,7 @@
 <script lang="ts">
 import { Component, Prop, Watch } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
+import ToolSettingsMenu from './ToolSettingsMenu.vue';
 import { signals } from '@/script/modules/Signals';
 import { dialogs } from '@/script/modules/Dialogs';
 import { readLevelView } from '@/script/modules/LevelView';
@@ -92,7 +94,7 @@ const DEFAULTS: OverlaySettings = {
 	maxDistance: 0
 };
 
-@Component({ components: { EditorComponent } })
+@Component({ components: { EditorComponent, ToolSettingsMenu } })
 export default class ViewportComponent extends EditorComponent {
 	@Prop({ default: true }) readonly visible!: boolean;
 	private menuOpen = false;

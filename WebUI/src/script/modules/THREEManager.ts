@@ -1,3 +1,4 @@
+import { toolSettings } from '@/script/modules/ToolSettings';
 import * as THREE from 'three';
 import { ILinearTransform, LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { GameObject } from '@/script/types/GameObject';
@@ -952,8 +953,8 @@ export class THREEManager {
 
 	public enableGridSnap() {
 		this.gridSnap = true;
-		this.gizmoControls.setTranslationSnap(0.5);
-		this.gizmoControls.setRotationSnap(THREE.MathUtils.degToRad(5));
+		this.gizmoControls.setTranslationSnap(toolSettings.moveStep);
+		this.gizmoControls.setRotationSnap(THREE.MathUtils.degToRad(toolSettings.angleStep));
 	}
 
 	public disableGridSnap() {
@@ -1054,7 +1055,15 @@ export class THREEManager {
 		this.raycaster.setFromCamera(mousePos as any, this.camera);
 		const o = this.raycaster.ray.origin;
 		const d = this.raycaster.ray.direction;
-		window.vext.SendEvent('NativePick', { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z });
+		window.vext.SendEvent('NativePick', {
+			ox: o.x,
+			oy: o.y,
+			oz: o.z,
+			dx: d.x,
+			dy: d.y,
+			dz: d.z,
+			throughInvisible: toolSettings.throughInvisible
+		});
 	}
 
 	// The menu of the selection when the object or a parent of it is selected, or of the object alone.
@@ -1135,7 +1144,15 @@ export class THREEManager {
 			this.raycaster.setFromCamera(mousePos as any, this.camera);
 			const o = this.raycaster.ray.origin;
 			const d = this.raycaster.ray.direction;
-			window.vext.SendEvent('NativeHighlight', { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z });
+			window.vext.SendEvent('NativeHighlight', {
+				ox: o.x,
+				oy: o.y,
+				oz: o.z,
+				dx: d.x,
+				dy: d.y,
+				dz: d.z,
+				throughInvisible: toolSettings.throughInvisible
+			});
 		}
 	}
 
