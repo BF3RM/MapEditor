@@ -61,7 +61,8 @@ export const TERRAIN_LIMITS = {
 	minStrength: 0.05,
 	maxStrength: 50,
 	maxDabsPerStroke: 150,
-	spacing: 0.25
+	spacing: 0.25,
+	maxNewDabs: 64
 };
 
 /** 1 - smoothstep: the engine's falloff, measured (docs/terrain-editing.md). 0.5 at half the radius. */
@@ -613,9 +614,10 @@ export class TerrainBrush {
 			return;
 		}
 		// The ground moved under a still cursor: re-hit so the brush rides the new surface.
+		const wasOnGround = this.hit !== null;
 		this.updateHitStandalone();
 		if (this.hit !== null && dt > 0) {
-			this.paintStep(dt);
+			this.paintStep(dt, wasOnGround);
 		}
 		editor.threeManager.setPendingRender();
 	}
@@ -639,21 +641,21 @@ export class TerrainBrush {
 		return Terrain.current ? Terrain.current.editedHeightAt(x, z) : null;
 	}
 
-	private frameDelta(dt: number): number {
-		const hit = this.hit as THREE.Vector3;
+	private dabDelta(dab: number[], dt: number): number {
 		const op = this.effectiveOp();
 		let step = this.strength * dt;
 		if (op === 'raise' || op === 'flatten') return step;
 		if (op === 'lower') return -step;
 
-		const here = this.groundAt(hit.x, hit.z);
-		const h = here === null ? hit.y : here;
+		const [x, z] = dab;
+		const here = this.groundAt(x, z);
+		const h = here === null ? (this.hit as THREE.Vector3).y : here;
 		let sum = h;
 		let n = 1;
 		const r = this.radius * 0.5;
 		for (let i = 0; i < 8; i++) {
 			const a = (i * Math.PI) / 4;
-			const y = this.groundAt(hit.x + Math.cos(a) * r, hit.z + Math.sin(a) * r);
+			const y = this.groundAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
 			if (y !== null) {
 				sum += y;
 				n++;
@@ -675,40 +677,60 @@ export class TerrainBrush {
 		};
 	}
 
-	private paintStep(dt: number) {
+	/** The dabs that this frame paints: the last one again, or new ones on the way to the cursor. */
+	private nextDabs(live: ILiveStroke, wasOnGround: boolean): number[][] {
+		const hit = this.hit as THREE.Vector3;
+		const last = live.dabs[live.dabs.length - 1];
+		let x = 0;
+		let z = 0;
+		let count = 1;
+		if (last !== undefined) {
+			x = last[0] - hit.x;
+			z = last[1] - hit.z;
+			count = Math.ceil(Math.hypot(x, z) / (live.radius * TERRAIN_LIMITS.spacing));
+			if (count <= 1) return [last];
+			if (count > TERRAIN_LIMITS.maxNewDabs || !wasOnGround) count = 1;
+		}
+		return Array.from({ length: count }, (_, i) => {
+			const way = (count - 1 - i) / count;
+			const dab = [round(hit.x + x * way, 0.01), round(hit.z + z * way, 0.01), live.radius, 0];
+			if (live.op === 'flatten') dab.push(round(live.target, 0.01));
+			return dab;
+		});
+	}
+
+	private paintStep(dt: number, wasOnGround: boolean) {
 		if (this.live === null) {
 			this.beginLiveStroke();
 		}
+		const dabs = this.nextDabs(this.live as ILiveStroke, wasOnGround);
+		const deltas = dabs.map((dab) => this.dabDelta(dab, dt));
+		dabs.forEach((dab, i) => {
+			if (Math.abs(deltas[i]) >= 1e-5) {
+				this.paintDab(dab, deltas[i]);
+			}
+		});
+		const now = performance.now();
+		if (Terrain.current && now - this.lastNormals > 120) {
+			Terrain.current.refreshNormals();
+			this.lastNormals = now;
+		}
+	}
+
+	private paintDab(dab: number[], delta: number) {
 		let live = this.live as ILiveStroke;
-		const delta = this.frameDelta(dt);
-		if (Math.abs(delta) < 1e-5) {
-			return;
-		}
-		const hit = this.hit as THREE.Vector3;
-		let dab = live.dabs[live.dabs.length - 1];
-		const spacing = live.radius * TERRAIN_LIMITS.spacing;
-		if (dab !== undefined && (hit.x - dab[0]) ** 2 + (hit.z - dab[1]) ** 2 > spacing * spacing) {
-			dab = undefined as any;
-		}
-		if (dab === undefined) {
+		if (dab !== live.dabs[live.dabs.length - 1]) {
 			if (live.dabs.length >= TERRAIN_LIMITS.maxDabsPerStroke) {
 				// Seamless split, as in game: this stroke is committed, painting carries on.
 				this.finishLiveStroke();
 				this.beginLiveStroke();
 				live = this.live as ILiveStroke;
 			}
-			dab = [round(hit.x, 0.01), round(hit.z, 0.01), live.radius, 0];
-			if (live.op === 'flatten') dab.push(round(live.target, 0.01));
 			live.dabs.push(dab);
 		}
 		dab[3] += delta;
 		if (Terrain.current) {
 			Terrain.current.previewDab('preview:' + live.id, dab, delta);
-			const now = performance.now();
-			if (now - this.lastNormals > 120) {
-				Terrain.current.refreshNormals();
-				this.lastNormals = now;
-			}
 		}
 	}
 

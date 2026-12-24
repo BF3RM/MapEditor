@@ -30,6 +30,7 @@ local RAY_FLAGS = 180 -- DontCheckWater 4 + DontCheckRagdoll 16 + DontCheckChara
 local MAX_OBJECTS = 64 -- surfaces of objects between the camera and the ground
 local OBJECT_STEP = 0.05 -- metres behind the surface of an object where the search for the ground goes on
 local SPACING = 0.25 -- of the radius: how far the cursor moves before a new dab starts
+local MAX_NEW_DABS = 64 -- between two frames. After a longer way, such as over a ridge, the stroke goes on at the end
 local PREVIEW_TIMEOUT = 15 -- seconds a sent stroke may stay unconfirmed before its preview is taken out
 local RING_SEGMENTS = 72
 local PLUMB_COUNT = 12
@@ -262,10 +263,11 @@ function TerrainBrush:OnUpdatePassPreSim(p_Delta)
 		return
 	end
 
+	local s_WasOnGround = self.m_Hit ~= nil
 	self:UpdateHit()
 
 	if self.m_Painting and self.m_Hit ~= nil then
-		self:PaintStep(p_Delta)
+		self:PaintStep(p_Delta, s_WasOnGround)
 	end
 
 	self:UpdateLayerHidden()
@@ -337,17 +339,6 @@ function TerrainBrush:Op()
 	return s_Op
 end
 
----The stroke's per-dab change this frame for the recorded ops: paint coverage (strength per second,
----inverted erases, a dab stays within -1..1) and material (every dab sets the material, d = 1).
-function TerrainBrush:RecordedDelta(p_Dab, p_Delta)
-	if self:Op() == 'material' then
-		return p_Dab[4] == 0 and 1 or 0
-	end
-
-	local s_Step = self.m_Settings.strength * p_Delta * (self.m_Invert and -1 or 1)
-	return math.max(-1, math.min(1, p_Dab[4] + s_Step)) - p_Dab[4]
-end
-
 ---Height of the terrain at a point.
 function TerrainBrush:GroundAt(p_X, p_Z, p_Hint)
 	local s_Ground = GroundOnRay(Vec3(p_X, p_Hint + 200, p_Z), Vec3(0, -1, 0))
@@ -355,26 +346,31 @@ function TerrainBrush:GroundAt(p_X, p_Z, p_Hint)
 	return s_Ground ~= nil and s_Ground.y or nil
 end
 
----How far this frame moves the ground at the brush centre, by operation. For flatten the most that it moves.
-function TerrainBrush:FrameDelta(p_Delta)
+---How much a dab changes in p_Delta seconds. Heights in metres, for flatten the most that the ground moves. Paint
+---in coverage, held within -1 to 1, where the inverted brush erases. A material counts once.
+function TerrainBrush:DabDelta(p_Dab, p_Delta)
 	local s_Op = self:Op()
 	local s_Step = self.m_Settings.strength * p_Delta
-	local s_Hit = self.m_Hit
 
-	if s_Op == 'raise' or s_Op == 'flatten' then
+	if s_Op == 'material' then
+		return p_Dab[4] == 0 and 1 or 0
+	elseif not TerrainEdits.IsHeightOp(s_Op) then
+		return math.max(-1, math.min(1, p_Dab[4] + (self.m_Invert and -s_Step or s_Step))) - p_Dab[4]
+	elseif s_Op == 'raise' or s_Op == 'flatten' then
 		return s_Step
 	elseif s_Op == 'lower' then
 		return -s_Step
 	end
 
 	-- smooth: toward the mean of the ground at half the radius (and the centre)
-	local s_Here = self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y
+	local s_X, s_Z, s_Y = p_Dab[1], p_Dab[2], self.m_Hit.y
+	local s_Here = self:GroundAt(s_X, s_Z, s_Y) or s_Y
 	local s_Sum, s_N = s_Here, 1
 	local s_R = self.m_Settings.radius * 0.5
 
 	for i = 0, 7 do
 		local a = i * math.pi / 4
-		local y = self:GroundAt(s_Hit.x + math.cos(a) * s_R, s_Hit.z + math.sin(a) * s_R, s_Hit.y)
+		local y = self:GroundAt(s_X + math.cos(a) * s_R, s_Z + math.sin(a) * s_R, s_Y)
 
 		if y ~= nil then
 			s_Sum, s_N = s_Sum + y, s_N + 1
@@ -403,32 +399,59 @@ function TerrainBrush:BeginStroke()
 	}
 end
 
-function TerrainBrush:PaintStep(p_Delta)
+---The dabs that this frame paints: the last one again, or new ones on the way to the cursor.
+function TerrainBrush:NextDabs(p_WasOnGround)
+	local s_Stroke = self.m_Stroke
+	local s_Hit = self.m_Hit
+	local s_Last = s_Stroke.dabs[#s_Stroke.dabs]
+	local s_X, s_Z, s_Count = 0, 0, 1
+
+	if s_Last ~= nil then
+		s_X, s_Z = s_Last[1] - s_Hit.x, s_Last[2] - s_Hit.z
+		s_Count = math.ceil(math.sqrt(s_X * s_X + s_Z * s_Z) / (s_Stroke.radius * SPACING))
+
+		if s_Count <= 1 then
+			return { s_Last }
+		elseif s_Count > MAX_NEW_DABS or not p_WasOnGround then
+			s_Count = 1
+		end
+	end
+
+	local s_Dabs = {}
+
+	for i = s_Count - 1, 0, -1 do
+		local s_Way = i / s_Count
+		table.insert(s_Dabs, TerrainEdits.QuantiseDab(s_Hit.x + s_X * s_Way, s_Hit.z + s_Z * s_Way, s_Stroke.radius, 0,
+			s_Stroke.target))
+	end
+
+	return s_Dabs
+end
+
+function TerrainBrush:PaintStep(p_Delta, p_WasOnGround)
 	if self.m_Stroke == nil then
 		self:BeginStroke()
 	end
 
-	local s_Stroke = self.m_Stroke
-	local s_Height = TerrainEdits.IsHeightOp(s_Stroke.op)
-	local s_Delta = s_Height and self:FrameDelta(p_Delta) or nil
+	local s_Dabs = self:NextDabs(p_WasOnGround)
+	local s_Deltas = {}
 
-	if s_Height and math.abs(s_Delta) < 0.00001 then
-		return
+	-- Smooth reads the ground, and the first read after an edit computes the heights again. So all reads come first.
+	for i, l_Dab in ipairs(s_Dabs) do
+		s_Deltas[i] = self:DabDelta(l_Dab, p_Delta)
 	end
 
-	local s_Hit = self.m_Hit
-	local s_Dab = s_Stroke.dabs[#s_Stroke.dabs]
-	local s_Spacing = s_Stroke.radius * SPACING
-
-	if s_Dab ~= nil then
-		local dx, dz = s_Hit.x - s_Dab[1], s_Hit.z - s_Dab[2]
-
-		if dx * dx + dz * dz > s_Spacing * s_Spacing then
-			s_Dab = nil
+	for i, l_Dab in ipairs(s_Dabs) do
+		if math.abs(s_Deltas[i]) >= 0.00001 then
+			self:PaintDab(l_Dab, s_Deltas[i])
 		end
 	end
+end
 
-	if s_Dab == nil then
+function TerrainBrush:PaintDab(p_Dab, p_DabDelta)
+	local s_Stroke = self.m_Stroke
+
+	if p_Dab ~= s_Stroke.dabs[#s_Stroke.dabs] then
 		if #s_Stroke.dabs >= TerrainEdits.MAX_DABS_PER_STROKE then
 			-- Seamless split: this stroke is sent, painting carries on in a new one.
 			self:EndStroke()
@@ -436,14 +459,11 @@ function TerrainBrush:PaintStep(p_Delta)
 			s_Stroke = self.m_Stroke
 		end
 
-		s_Dab = TerrainEdits.QuantiseDab(s_Hit.x, s_Hit.z, s_Stroke.radius, 0, s_Stroke.target)
-		table.insert(s_Stroke.dabs, s_Dab)
+		table.insert(s_Stroke.dabs, p_Dab)
 	end
 
-	s_Delta = s_Delta or self:RecordedDelta(s_Dab, p_Delta)
-
-	if TerrainEdits:PreviewDab(s_Stroke, s_Dab, s_Delta) then
-		s_Dab[4] = s_Dab[4] + s_Delta
+	if TerrainEdits:PreviewDab(s_Stroke, p_Dab, p_DabDelta) then
+		p_Dab[4] = p_Dab[4] + p_DabDelta
 	end
 end
 
