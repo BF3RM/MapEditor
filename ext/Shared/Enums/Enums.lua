@@ -52,9 +52,12 @@ CommandActionType = {
 	SelectGameObjectCommand = "SelectGameObjectCommand",
 	EnableGameObjectCommand = "EnableGameObjectCommand",
 	DisableGameObjectCommand = "DisableGameObjectCommand",
+	SetSelectableCommand = "SetSelectableCommand",
 	SetVariationCommand = "SetVariationCommand",
 	SetEBXFieldCommand = "SetEBXFieldCommand",
 	SetObjectNameCommand = "SetObjectNameCommand",
+	ApplyTerrainStrokeCommand = "ApplyTerrainStrokeCommand",
+	RevertTerrainStrokeCommand = "RevertTerrainStrokeCommand",
 }
 
 ---@class CARType
@@ -64,10 +67,14 @@ CARType = {
 	UndeletedGameObject = "UndeletedGameObject",
 	EnabledGameObject = "EnabledGameObject",
 	DisabledGameObject = "DisabledGameObject",
+	SetSelectable = "SetSelectable",
 	SelectedGameObject = "SelectedGameObject",
 	SetTransform = "SetTransform",
 	SetVariation = "SetVariation",
-	SetField = "SetField"
+	SetObjectName = "SetObjectName",
+	SetField = "SetField",
+	TerrainStrokeApplied = "TerrainStrokeApplied",
+	TerrainStrokeReverted = "TerrainStrokeReverted"
 }
 
 ---@class CoroutineState

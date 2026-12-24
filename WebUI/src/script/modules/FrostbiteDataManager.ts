@@ -1,7 +1,6 @@
 import { signals } from '@/script/modules/Signals';
 import JSZip from 'jszip';
 import { JSZipUtils } from '@/script/libs/jszip-utils';
-import { FBBundle } from '@/script/types/gameData/FBBundle';
 import { FBSuperBundle } from '@/script/types/gameData/FBSuperBundle';
 import { Dictionary } from 'typescript-collections';
 import { FBPartition } from '@/script/types/gameData/FBPartition';
@@ -11,7 +10,6 @@ import { CommandActionResult } from '@/script/types/CommandActionResult';
 
 export class FrostbiteDataManager {
 	public superBundles = new Dictionary<string, FBSuperBundle>();
-	public bundles = new Dictionary<string, FBBundle>();
 	public partitions = new Dictionary<string, FBPartition>();
 
 	public assetHashes = new Dictionary<string, string>();
@@ -29,14 +27,6 @@ export class FrostbiteDataManager {
 				name: 'all',
 				chunkCount: 0,
 				bundleCount: 0
-			})
-		);
-		this.bundles.setValue(
-			'all',
-			new FBBundle({
-				name: 'all',
-				partitionCount: 0,
-				size: 0
 			})
 		);
 
@@ -108,9 +98,6 @@ export class FrostbiteDataManager {
 				case 'superbundles':
 					scope.superBundles.setValue(entryName, new FBSuperBundle(entry));
 					break;
-				case 'bundles':
-					scope.bundles.setValue(entryName, new FBBundle(entry));
-					break;
 				case 'partitions':
 					// eslint-disable-next-line no-case-declarations
 					const partition = new FBPartition(entry.name, entry.guid, entry.primaryInstance, entry.instances);
@@ -122,12 +109,6 @@ export class FrostbiteDataManager {
 			}
 		});
 		console.log('Loaded ' + fileName);
-	}
-
-	public getBundle(path: string) {
-		/*
-		return this.bundles[path];
-		 */
 	}
 
 	public getSuperBundles() {
@@ -142,87 +123,35 @@ export class FrostbiteDataManager {
 		 */
 	}
 
-	public getBundles(superBundleName?: string) {
-		/*
-		const scope = this;
-		const bundles = [];
-
-		if (p_SuperBundleName === undefined || p_SuperBundleName.toLowerCase() === 'all') {
-			return scope.bundles;
-		} else if (scope.superBundles[p_SuperBundleName.toLowerCase()] !== undefined) {
-			const bundlesRaw = scope.getBundlesRaw(p_SuperBundleName);
-			Object.values(bundlesRaw).forEach((bundle) => {
-				bundles.push(scope.getBundle(bundle));
-			});
-		}
-		return bundles;
-
-		 */
-	}
-
-	public getBundlesRaw(superBundleName?: string) {
-		/*
-		const scope = this;
-		return scope._files.superbundles[p_SuperBundleName.toLowerCase()].bundles;
-
-		 */
-	}
-
 	public getPartitionByName(partitionName: string = ''): FBPartition | null {
 		const partition = this.partitions.getValue(partitionName.toString().toLowerCase());
 		return partition || null;
 	}
 
-	public getSuperBundle(superBundleName: string) {
-		// return this.superBundles[superBundleName.toLowerCase()];
-	}
-
-	public getPartitions(bundleName?: string) {
-		/*
-		const scope = this;
-		const partitions = {};
-
-		if (p_BundleName === undefined || p_BundleName.toLowerCase() === 'all') {
-			Object.keys(scope.files.bundles).forEach(function(bundleName) {
-				const bundle = scope.files.bundles[bundleName.toLowerCase()];
-				Object.values(bundle.partitions).forEach(function(partitionName) {
-					const partition = scope.getPartitionByName(partitionName);
-					if (partition !== undefined) {
-						partitions[partitionName] = scope.partitions[partitionName];
-					}
-				});
-			});
-		} else if (scope.files.bundles[p_BundleName.toLowerCase()] !== undefined) {
-			const bundle = scope.files.bundles[p_BundleName.toLowerCase()];
-			Object.values(bundle.partitions).forEach(function(partitionName) {
-				const partition = scope.getPartitionByName(partitionName);
-				if (partition !== undefined) {
-					partitions[partitionName] = scope.partitions[partitionName];
-				}
-			});
-		} else {
-			for (const key of Object.keys(scope.files.bundles)) {
-				if (key.startsWith(p_BundleName)) {
-					const bundle = scope.files.bundles[key];
-					Object.values(bundle.partitions).forEach( (partitionName) => {
-						const partition = scope.getPartitionByName(partitionName);
-						if (partition !== undefined) {
-							partitions[partition.name] = partition;
-						}
-					});
-				}
+	// Register a partition on demand when it isn't in the preloaded metadata. Its
+	// instances lazy-load via FBPartition.data (webx/server). Without this, selecting
+	// an object whose partition wasn't preloaded leaves the inspector stuck loading,
+	// because GameObject.partition returned null -> <Promised :promise="null">.
+	public registerPartition(name: string, guid: Guid, instanceHint?: string): FBPartition {
+		const key = name.toString().toLowerCase();
+		let partition = this.partitions.getValue(key);
+		if (!partition) {
+			partition = new FBPartition(name, guid);
+			this.partitions.setValue(key, partition);
+			if (guid) {
+				this.partitionGuids.setValue(guid.toString().toLowerCase(), partition);
 			}
 		}
-		return partitions;
-		 */
+		// Carry a target-instance hint so the server can fall back to single-instance resolution
+		// when the partition isn't cached (see FBPartition.instanceHint / PartitionSerializer).
+		if (instanceHint && !partition.instanceHint) {
+			partition.instanceHint = instanceHint;
+		}
+		return partition;
 	}
 
-	public getBundlesReferencedIn(partitionName: string) {
-		/*
-		const superBundle = this.files.partitions[p_PartitionName.toLowerCase()];
-		return superBundle.bundlesReferencedIn;
-
-		 */
+	public getSuperBundle(superBundleName: string) {
+		// return this.superBundles[superBundleName.toLowerCase()];
 	}
 
 	public getInstance(partitionGuid: Guid, instanceGuid: Guid): Instance | null {
@@ -247,8 +176,23 @@ export class FrostbiteDataManager {
 	}
 
 	private onSetEBXField(commandActionResult: CommandActionResult) {
+		const gotd: any = commandActionResult.gameObjectTransferData;
+		// The ext sends either a list or a path-keyed map (an empty Lua table arrives as []).
+		const overrides: any[] = Array.isArray(gotd.overrides) ? gotd.overrides : Object.values(gotd.overrides || {});
+		// Apply to Blueprint echoes what the instance STILL carries, flagged replaceOverrides: the
+		// personal set becomes exactly that (the applied values now live on the blueprint layer).
+		if (gotd.replaceOverrides) {
+			const gameObject = editor.getGameObjectByGuid(gotd.guid);
+			if (gameObject) {
+				gameObject.overrides = {};
+				for (const override of overrides) {
+					gameObject.setOverride(override);
+				}
+			}
+			return;
+		}
 		// IEBXFieldData
-		for (const override of commandActionResult.gameObjectTransferData.overrides) {
+		for (const override of overrides) {
 			const gameObject = editor.getGameObjectByGuid(commandActionResult.gameObjectTransferData.guid);
 			if (gameObject) {
 				gameObject.setOverride(override);

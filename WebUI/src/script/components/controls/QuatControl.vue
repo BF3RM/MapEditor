@@ -59,70 +59,82 @@ import { Quat } from '@/script/types/primitives/Quat';
 import { Vec3 } from '@/script/types/primitives/Vec3';
 import { Euler, MathUtils } from 'three';
 import Vec3Control from '@/script/components/controls/Vec3Control.vue';
+import { EulerField, simplest } from '@/script/modules/EulerField';
 import RAD2DEG = MathUtils.RAD2DEG;
-import DEG2RAD = MathUtils.DEG2RAD;
 
+function eulerOf(rotation: Quat): Vec3 {
+	const euler = new Euler().setFromQuaternion(rotation);
+	const { x, y, z } = simplest({ x: euler.x * RAD2DEG, y: euler.y * RAD2DEG, z: euler.z * RAD2DEG });
+	return new Vec3(x, y, z);
+}
 
 export default defineComponent({
-    name: 'QuatControl',
-    components: {
-        DraggableNumberInput,
-        Vec3Control
-    },
-    props: {
-        label: {
-            type: String,
-            required: false
-        },
-        step: {
-            type: Number,
-            default: 0.014
-        },
-        value: {
-            type: Quat,
-            required: true
-        },
-        mode: {
-            type: String,
-            default: 'Vec4'
-        },
-        hideLabel: {
-            type: Boolean,
-            default: false
-        }
-    },
-    computed: {
-        euler(): Vec3 {
-            const newEuler = new Euler().setFromQuaternion(this.value);
-            return new Vec3(newEuler.x * RAD2DEG, newEuler.y * RAD2DEG, newEuler.z * RAD2DEG);
-        }
-    },
-    methods: {
-        onChangeEuler(newEulerVec3: Vec3) {
-            const newVal = new Quat().setFromEuler(
-                new Euler(newEulerVec3.x * DEG2RAD, newEulerVec3.y * DEG2RAD, newEulerVec3.z * DEG2RAD)
-            );
-            this.$emit('input', newVal);
-        },
-        onChangeValue(axis: string, val: number) {
-            const newVal = this.value.clone();
+	name: 'QuatControl',
+	components: {
+		DraggableNumberInput,
+		Vec3Control
+	},
+	props: {
+		label: {
+			type: String,
+			required: false
+		},
+		step: {
+			type: Number,
+			default: 0.014
+		},
+		value: {
+			type: Quat,
+			required: true
+		},
+		mode: {
+			type: String,
+			default: 'Vec4'
+		},
+		hideLabel: {
+			type: Boolean,
+			default: false
+		}
+	},
+	data() {
+		return {
+			field: new EulerField(),
+			euler: eulerOf(this.value as Quat)
+		};
+	},
+	watch: {
+		// Work the angles out again only when the rotation changed from elsewhere (GH #179).
+		value(newVal: Quat) {
+			if (!this.field.isTyped(newVal)) {
+				this.euler = eulerOf(newVal);
+			}
+		}
+	},
+	methods: {
+		onChangeEuler(newEuler: Vec3) {
+			this.euler = newEuler;
+			const { x, y, z, w } = this.field.type(newEuler);
+			this.$emit('input', new Quat(x, y, z, w));
+		},
+		onChangeValue(axis: string, val: number) {
+			const newVal = this.value.clone();
 
-            switch (axis) {
-                case 'x':
-                    newVal.x = val;
-                    break;
-                case 'y':
-                    newVal.y = val;
-                    break;
-                case 'z':
-                    newVal.z = val;
-                    break;
-                case 'w':
-                    newVal.w = val;
-            }
+			switch (axis) {
+				case 'x':
+					newVal.x = val;
+					break;
+				case 'y':
+					newVal.y = val;
+					break;
+				case 'z':
+					newVal.z = val;
+					break;
+				case 'w':
+					newVal.w = val;
+			}
 
-            this.$emit('input', newVal);
-        }
-    }
+			this.$emit('input', newVal);
+		}
+	}
 });
 </script>

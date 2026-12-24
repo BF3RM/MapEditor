@@ -1,0 +1,1237 @@
+---@class AssetManager
+---Server side of editor-authored blueprint ASSETS (see ext/Shared/Modules/AssetFactory.lua for what an
+---asset is and why it is a recipe).
+---
+---Owns: the asset library in mod.db (table `assets`, one row per asset holding its current recipe and
+---the guids of every earlier version), every edit (each a new immutable version), publishing recipes
+---to the clients (on change and on join), and moving live instances onto a new version.
+---
+---Edits are ops, applied as one batch = one version:
+---  addMember    { member = { typeName, blueprint, transform?, fields?, label?, key?, realm? }, index? }
+---  removeMember { key }
+---  moveMember   { key, index }                        (component order; not on a variant)
+---  setField     { key, field, type, value, ref? }     (a member's initial value)
+---  clearField   { key, field }                        (not on a variant: use revertOverride)
+---  setTransform { key, transform }
+---  connect      { connection = { kind, source, sourceField, target, targetField, targetType? } }
+---  disconnect   { id }
+---  revertOverride { index }                           (variants: drop one recorded override)
+---On a VARIANT (recipe.base set) the ops are not applied to a member list; they are RECORDED as the
+---variant's overrides over its base (AssetFactory:Effective), so the base can change under them.
+AssetManager = class 'AssetManager'
+
+local m_Logger = Logger("AssetManager", true)
+
+local TABLE = "assets"
+
+function AssetManager:__init()
+	self.m_TableReady = false
+	NetEvents:Subscribe('AssetManager:Create', self, self.OnNetCreate)
+	NetEvents:Subscribe('AssetManager:Edit', self, self.OnNetEdit)
+	NetEvents:Subscribe('AssetManager:Delete', self, self.OnNetDelete)
+	NetEvents:Subscribe('AssetManager:CreateVariant', self, self.OnNetCreateVariant)
+	NetEvents:Subscribe('AssetManager:CreateFromSelection', self, self.OnNetCreateFromSelection)
+	NetEvents:Subscribe('AssetManager:Place', self, self.OnNetPlace)
+	NetEvents:Subscribe('AssetManager:List', self, self.OnNetList)
+	NetEvents:Subscribe('AssetManager:Reparent', self, self.OnNetReparent)
+	NetEvents:Subscribe('AssetManager:Unparent', self, self.OnNetUnparent)
+	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Storage
+
+function AssetManager:CreateTable()
+	if self.m_TableReady then
+		return true
+	end
+
+	pcall(function() SQL:Open() end)
+
+	if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. TABLE .. ' (id INTEGER PRIMARY KEY AUTOINCREMENT, ' ..
+		'name TEXT UNIQUE, version INTEGER, timestamp INTEGER, data TEXT);') then
+		m_Logger:Error('Failed to create the asset table: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	local s_Check = SQL:Query("SELECT name FROM sqlite_master WHERE type='table' AND name='" .. TABLE .. "'")
+
+	if not s_Check or s_Check[1] == nil then
+		m_Logger:Error('Asset table still missing after CREATE (' .. tostring(SQL:Error()) .. ')')
+		return false
+	end
+
+	self.m_TableReady = true
+
+	return true
+end
+
+function AssetManager:LoadAll()
+	if not self:CreateTable() then
+		return {}
+	end
+
+	local s_Rows = SQL:Query('SELECT name, data FROM ' .. TABLE .. ' ORDER BY id')
+	local s_Out = {}
+
+	for _, l_Row in pairs(s_Rows or {}) do
+		local s_Ok, s_Recipe = pcall(function() return json.decode(l_Row.data) end)
+
+		if s_Ok and type(s_Recipe) == 'table' and s_Recipe.guid ~= nil then
+			s_Out[#s_Out + 1] = s_Recipe
+		else
+			m_Logger:Error('Asset ' .. tostring(l_Row.name) .. ' has unreadable data')
+		end
+	end
+
+	return s_Out
+end
+
+function AssetManager:Store(p_Recipe)
+	if not self:CreateTable() then
+		return false
+	end
+
+	if not SQL:Query('INSERT OR REPLACE INTO ' .. TABLE .. ' (name, version, timestamp, data) VALUES (?, ?, ?, ?)',
+		p_Recipe.name, p_Recipe.version, SharedUtils:GetTimeMS(), json.encode(p_Recipe)) then
+		m_Logger:Error('Failed to store asset ' .. tostring(p_Recipe.name) .. ': ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	return true
+end
+
+---Load the library into the factory (both realms build from it: the server here, clients from the
+---publish on join). Called at Level:Loaded, so it is in place before a project load spawns anything.
+function AssetManager:OnLevelLoaded()
+	local s_Recipes = self:LoadAll()
+
+	for _, l_Recipe in ipairs(s_Recipes) do
+		AssetFactory:SetRecipe(l_Recipe)
+	end
+
+	local s_Failed = 0
+
+	for _, l_Recipe in ipairs(s_Recipes) do
+		local s_BP, s_Err = AssetFactory:Materialize(l_Recipe)
+
+		if s_BP == nil then
+			s_Failed = s_Failed + 1
+			m_Logger:Error('Asset ' .. tostring(l_Recipe.name) .. ' does not build on this level: ' .. tostring(s_Err))
+		end
+	end
+
+	m_Logger:Write('Asset library: ' .. #s_Recipes .. ' asset(s), ' .. s_Failed .. ' failed to build')
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Publishing
+
+function AssetManager:PayloadFor(p_Recipes, p_Removed)
+	return json.encode({ recipes = p_Recipes or {}, removed = p_Removed or {} })
+end
+
+---Every current recipe, dependencies first (so a client building them in order never meets an
+---unknown nested asset).
+function AssetManager:LibraryInOrder()
+	local s_Out, s_Done = {}, {}
+
+	local function Visit(p_Name, p_Depth)
+		if s_Done[p_Name] or p_Depth > 16 then
+			return
+		end
+
+		local s_Recipe = AssetFactory:GetRecipe(p_Name)
+
+		if s_Recipe == nil then
+			return
+		end
+
+		s_Done[p_Name] = true
+
+		for l_Dep, _ in pairs(AssetFactory:Dependencies(s_Recipe)) do
+			Visit(l_Dep, p_Depth + 1)
+		end
+
+		s_Out[#s_Out + 1] = s_Recipe
+	end
+
+	local s_Names = {}
+
+	for l_Name, _ in pairs(AssetFactory.m_Recipes) do
+		s_Names[#s_Names + 1] = l_Name
+	end
+
+	table.sort(s_Names)
+
+	for _, l_Name in ipairs(s_Names) do
+		Visit(l_Name, 0)
+	end
+
+	return s_Out
+end
+
+function AssetManager:Publish(p_Recipes, p_Removed)
+	NetEvents:Broadcast('MapEditor:Assets', self:PayloadFor(p_Recipes, p_Removed))
+end
+
+---Join: the whole library, before the transaction sync replays the spawns that need it.
+function AssetManager:SendLibraryTo(p_Player)
+	if p_Player == nil then
+		return 0
+	end
+
+	local s_Recipes = self:LibraryInOrder()
+	NetEvents:SendTo('MapEditor:Assets', p_Player, self:PayloadFor(s_Recipes))
+	m_Logger:Write('Sent ' .. #s_Recipes .. ' asset(s) to ' .. tostring(p_Player.name) .. ' on join')
+
+	return #s_Recipes
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Operations
+
+local function NewRecipe(p_Name)
+	return {
+		name = p_Name,
+		version = 1,
+		guid = tostring(GenerateGuid()):upper(),
+		members = {},
+		connections = {},
+		history = {},
+	}
+end
+
+local function ValidName(p_Name)
+	return type(p_Name) == 'string' and p_Name ~= '' and #p_Name <= 64 and p_Name:match('^[%w _%-%.]+$') ~= nil
+end
+
+---Commit `p_Recipe` (already a new version) after proving it builds on this realm. On failure the
+---previous recipe is restored and nothing is stored or published.
+---@return boolean ok, string|nil err
+function AssetManager:Commit(p_Recipe, p_Previous)
+	AssetFactory:SetRecipe(p_Recipe)
+	local s_BP, s_Err = AssetFactory:Materialize(p_Recipe)
+
+	if s_BP == nil then
+		if p_Previous ~= nil then
+			AssetFactory:SetRecipe(p_Previous)
+		else
+			AssetFactory:RemoveRecipe(p_Recipe.name)
+		end
+
+		return false, s_Err
+	end
+
+	if not self:Store(p_Recipe) then
+		if p_Previous ~= nil then
+			AssetFactory:SetRecipe(p_Previous)
+		else
+			AssetFactory:RemoveRecipe(p_Recipe.name)
+		end
+
+		return false, 'database write failed'
+	end
+
+	return true
+end
+
+---A new version of `p_Recipe` (a deep copy with a fresh guid and the old one in its history).
+local function NextVersion(p_Recipe)
+	local s_Next = AssetFactory.DeepCopyTable(p_Recipe)
+
+	s_Next.history = s_Next.history or {}
+	s_Next.history[#s_Next.history + 1] = p_Recipe.guid
+	s_Next.version = (p_Recipe.version or 0) + 1
+	s_Next.guid = tostring(GenerateGuid()):upper()
+
+	return s_Next
+end
+
+---Create an empty asset (a new GameObject from nothing), or one with the given initial members.
+---@return boolean ok, table|string recipe or error
+function AssetManager:Create(p_Name, p_Members, p_Connections)
+	if not ValidName(p_Name) then
+		return false, 'an asset needs a name of letters, digits, space, _ - . (max 64)'
+	end
+
+	if AssetFactory:GetRecipe(p_Name) ~= nil then
+		return false, 'asset ' .. p_Name .. ' already exists'
+	end
+
+	local s_Recipe = NewRecipe(p_Name)
+
+	if p_Members ~= nil or p_Connections ~= nil then
+		local s_Ops = {}
+
+		for _, l_Member in ipairs(p_Members or {}) do
+			s_Ops[#s_Ops + 1] = { op = 'addMember', member = l_Member }
+		end
+
+		for _, l_Connection in ipairs(p_Connections or {}) do
+			s_Ops[#s_Ops + 1] = { op = 'connect', connection = l_Connection }
+		end
+
+		local s_Ok, s_Err = self:ApplyOps(s_Recipe, s_Ops)
+
+		if not s_Ok then
+			return false, s_Err
+		end
+	end
+
+	local s_Ok, s_Err = self:Commit(s_Recipe, nil)
+
+	if not s_Ok then
+		return false, s_Err
+	end
+
+	self:Publish({ s_Recipe })
+	m_Logger:Write('Created asset ' .. p_Name .. ' (' .. #(s_Recipe.members or {}) .. ' members) ' .. s_Recipe.guid)
+
+	return true, s_Recipe
+end
+
+---A variant of `p_Base`: no members of its own, only overrides recorded over the base.
+function AssetManager:CreateVariant(p_Name, p_Base)
+	if not ValidName(p_Name) then
+		return false, 'an asset needs a name of letters, digits, space, _ - . (max 64)'
+	end
+
+	if AssetFactory:GetRecipe(p_Name) ~= nil then
+		return false, 'asset ' .. p_Name .. ' already exists'
+	end
+
+	if AssetFactory:GetRecipe(p_Base) == nil then
+		return false, 'no such base asset: ' .. tostring(p_Base)
+	end
+
+	local s_Recipe = NewRecipe(p_Name)
+	s_Recipe.members = nil
+	s_Recipe.connections = nil
+	s_Recipe.base = p_Base
+	s_Recipe.ops = {}
+
+	local s_Ok, s_Err = self:Commit(s_Recipe, nil)
+
+	if not s_Ok then
+		return false, s_Err
+	end
+
+	self:Publish({ s_Recipe })
+
+	return true, s_Recipe
+end
+
+local function FindMember(p_Members, p_Key)
+	for i, l_Member in ipairs(p_Members or {}) do
+		if tostring(l_Member.key):upper() == tostring(p_Key):upper() then
+			return i, l_Member
+		end
+	end
+end
+
+---Normalize a member definition coming from a client/harness: a key, a type, a blueprint reference
+---for references, plain tables only.
+local function NormalizeMember(p_Member)
+	if type(p_Member) ~= 'table' then
+		return nil, 'member must be a table'
+	end
+
+	local s_Member = AssetFactory.DeepCopyTable(p_Member)
+	s_Member.key = tostring(s_Member.key or GenerateGuid()):upper()
+	s_Member.typeName = tostring(s_Member.typeName or 'ReferenceObjectData')
+
+	if _G[s_Member.typeName] == nil then
+		return nil, 'unknown type ' .. s_Member.typeName
+	end
+
+	return s_Member
+end
+
+---Apply ops to `p_Recipe` IN PLACE (the caller hands a fresh version). Variants record them.
+---@return boolean ok, string|nil err
+function AssetManager:ApplyOps(p_Recipe, p_Ops)
+	local s_IsVariant = p_Recipe.base ~= nil
+
+	for i, l_Op in ipairs(p_Ops or {}) do
+		local s_Kind = l_Op.op
+		local s_Err = nil
+
+		if s_Kind == 'addMember' then
+			local s_Member, s_MErr = NormalizeMember(l_Op.member)
+
+			if s_Member == nil then
+				s_Err = s_MErr
+			elseif s_Member.blueprint ~= nil and s_Member.blueprint.asset ~= nil and
+				(s_Member.blueprint.asset == p_Recipe.name or AssetFactory:DependsOn(s_Member.blueprint.asset, p_Recipe.name)) then
+				s_Err = 'nesting ' .. s_Member.blueprint.asset .. ' into ' .. p_Recipe.name .. ' would be a cycle'
+			elseif s_IsVariant then
+				p_Recipe.ops[#p_Recipe.ops + 1] = { op = 'add', member = s_Member }
+			else
+				local s_Index = tonumber(l_Op.index)
+
+				if s_Index ~= nil and s_Index >= 1 and s_Index <= #p_Recipe.members + 1 then
+					table.insert(p_Recipe.members, s_Index, s_Member)
+				else
+					p_Recipe.members[#p_Recipe.members + 1] = s_Member
+				end
+			end
+		elseif s_Kind == 'removeMember' then
+			if s_IsVariant then
+				p_Recipe.ops[#p_Recipe.ops + 1] = { op = 'remove', key = tostring(l_Op.key):upper() }
+			else
+				local s_Index = FindMember(p_Recipe.members, l_Op.key)
+
+				if s_Index == nil then
+					s_Err = 'no member ' .. tostring(l_Op.key)
+				else
+					table.remove(p_Recipe.members, s_Index)
+
+					-- Connections to it go with it.
+					for c = #p_Recipe.connections, 1, -1 do
+						local s_C = p_Recipe.connections[c]
+
+						if tostring(s_C.source):upper() == tostring(l_Op.key):upper() or
+							tostring(s_C.target):upper() == tostring(l_Op.key):upper() then
+							table.remove(p_Recipe.connections, c)
+						end
+					end
+				end
+			end
+		elseif s_Kind == 'moveMember' then
+			if s_IsVariant then
+				s_Err = 'a variant cannot reorder its base members'
+			else
+				local s_From, s_Member = FindMember(p_Recipe.members, l_Op.key)
+				local s_To = tonumber(l_Op.index)
+
+				if s_From == nil or s_To == nil or s_To < 1 or s_To > #p_Recipe.members then
+					s_Err = 'bad move of ' .. tostring(l_Op.key) .. ' to ' .. tostring(l_Op.index)
+				else
+					table.remove(p_Recipe.members, s_From)
+					table.insert(p_Recipe.members, s_To, s_Member)
+				end
+			end
+		elseif s_Kind == 'setField' or s_Kind == 'clearField' then
+			if s_IsVariant then
+				if s_Kind == 'clearField' then
+					s_Err = 'use revertOverride on a variant'
+				else
+					p_Recipe.ops[#p_Recipe.ops + 1] = { op = 'set', key = tostring(l_Op.key):upper(), field = l_Op.field,
+						type = l_Op.type, value = l_Op.value, ref = l_Op.ref }
+				end
+			else
+				local _, s_Member = FindMember(p_Recipe.members, l_Op.key)
+
+				if s_Member == nil then
+					s_Err = 'no member ' .. tostring(l_Op.key)
+				else
+					s_Member.fields = s_Member.fields or {}
+
+					if s_Kind == 'clearField' then
+						s_Member.fields[l_Op.field] = nil
+					else
+						s_Member.fields[l_Op.field] = { type = l_Op.type, value = l_Op.value, ref = l_Op.ref }
+					end
+				end
+			end
+		elseif s_Kind == 'setTransform' then
+			if s_IsVariant then
+				p_Recipe.ops[#p_Recipe.ops + 1] = { op = 'transform', key = tostring(l_Op.key):upper(), transform = l_Op.transform }
+			else
+				local _, s_Member = FindMember(p_Recipe.members, l_Op.key)
+
+				if s_Member == nil then
+					s_Err = 'no member ' .. tostring(l_Op.key)
+				else
+					s_Member.transform = l_Op.transform
+				end
+			end
+		elseif s_Kind == 'connect' then
+			local s_C = AssetFactory.DeepCopyTable(l_Op.connection or {})
+
+			if s_C.kind ~= 'property' and s_C.kind ~= 'link' and s_C.kind ~= 'event' then
+				s_Err = 'a connection kind is property, link or event'
+			elseif s_C.source == nil or s_C.target == nil or s_C.sourceField == nil or s_C.targetField == nil then
+				s_Err = 'a connection needs source, sourceField, target and targetField'
+			else
+				s_C.id = tostring(s_C.id or GenerateGuid()):upper()
+				s_C.source = tostring(s_C.source):upper()
+				s_C.target = tostring(s_C.target):upper()
+
+				if s_IsVariant then
+					p_Recipe.ops[#p_Recipe.ops + 1] = { op = 'connect', connection = s_C }
+				else
+					p_Recipe.connections[#p_Recipe.connections + 1] = s_C
+				end
+			end
+		elseif s_Kind == 'disconnect' then
+			if s_IsVariant then
+				p_Recipe.ops[#p_Recipe.ops + 1] = { op = 'disconnect', id = tostring(l_Op.id):upper() }
+			else
+				local s_Found = false
+
+				for c = #p_Recipe.connections, 1, -1 do
+					if tostring(p_Recipe.connections[c].id):upper() == tostring(l_Op.id):upper() then
+						table.remove(p_Recipe.connections, c)
+						s_Found = true
+					end
+				end
+
+				if not s_Found then
+					s_Err = 'no connection ' .. tostring(l_Op.id)
+				end
+			end
+		elseif s_Kind == 'revertOverride' then
+			local s_Index = tonumber(l_Op.index)
+
+			if not s_IsVariant then
+				s_Err = 'only a variant has overrides to revert'
+			elseif s_Index == nil or p_Recipe.ops[s_Index] == nil then
+				s_Err = 'no override #' .. tostring(l_Op.index)
+			else
+				table.remove(p_Recipe.ops, s_Index)
+			end
+		else
+			s_Err = 'unknown op ' .. tostring(s_Kind)
+		end
+
+		if s_Err ~= nil then
+			return false, 'op ' .. i .. ' (' .. tostring(s_Kind) .. '): ' .. s_Err
+		end
+	end
+
+	return true
+end
+
+---Edit an asset: one batch of ops = one new version. Dependents (variants of it, assets nesting it)
+---get a new version too, and every live instance of a changed asset is moved onto its new version.
+---@return boolean ok, table|string recipe or error, table|nil changed asset names
+function AssetManager:Edit(p_Name, p_Ops, p_Sender)
+	local s_Current = AssetFactory:GetRecipe(p_Name)
+
+	if s_Current == nil then
+		return false, 'no such asset: ' .. tostring(p_Name)
+	end
+
+	local s_Next = NextVersion(s_Current)
+	local s_Ok, s_Err = self:ApplyOps(s_Next, p_Ops)
+
+	if not s_Ok then
+		return false, s_Err
+	end
+
+	s_Ok, s_Err = self:Commit(s_Next, s_Current)
+
+	if not s_Ok then
+		return false, s_Err
+	end
+
+	local s_Changed = { s_Next }
+	local s_ChangedNames = { [p_Name] = true }
+
+	-- Dependents, transitively: their containers reference the OLD version's containers, so each
+	-- needs a new version built against the new one. Their own data does not change -- this is
+	-- the "tracks its source" half of nesting and variants.
+	local s_Progress = true
+	local s_Guard = 0
+
+	while s_Progress and s_Guard < 32 do
+		s_Progress = false
+		s_Guard = s_Guard + 1
+
+		for l_Name, l_Recipe in pairs(AssetFactory.m_Recipes) do
+			if not s_ChangedNames[l_Name] then
+				for l_Dep, _ in pairs(AssetFactory:Dependencies(l_Recipe)) do
+					if s_ChangedNames[l_Dep] then
+						local s_DepNext = NextVersion(l_Recipe)
+						local s_DepOk, s_DepErr = self:Commit(s_DepNext, l_Recipe)
+
+						if s_DepOk then
+							s_Changed[#s_Changed + 1] = s_DepNext
+						else
+							m_Logger:Error('Dependent asset ' .. l_Name .. ' no longer builds after ' .. p_Name ..
+								' changed: ' .. tostring(s_DepErr) .. ' (kept at its previous version)')
+						end
+
+						s_ChangedNames[l_Name] = true
+						s_Progress = true
+						break
+					end
+				end
+			end
+		end
+	end
+
+	self:Publish(s_Changed)
+	local s_Moved = self:RespawnInstances(s_ChangedNames, p_Sender)
+
+	m_Logger:Write('Asset ' .. p_Name .. ' -> v' .. s_Next.version .. ' (' .. #s_Changed .. ' asset(s) changed, ' ..
+		s_Moved .. ' instance(s) respawned)')
+
+	return true, s_Next, s_ChangedNames
+end
+
+---Is this live object an instance (a spawned ROOT) of one of the named assets, on an old version?
+function AssetManager:IsStaleInstance(p_GO, p_Names)
+	if p_GO == nil or p_GO.isDeleted or p_GO.blueprintCtrRef == nil then
+		return false
+	end
+
+	if p_GO.origin ~= GameObjectOriginType.Custom then
+		return false
+	end
+
+	local s_Name = AssetFactory:AssetNameOf(p_GO.blueprintCtrRef.instanceGuid)
+
+	if s_Name == nil or not p_Names[s_Name] then
+		return false
+	end
+
+	local s_Recipe = AssetFactory:GetRecipe(s_Name)
+
+	return s_Recipe ~= nil and tostring(p_GO.blueprintCtrRef.instanceGuid):upper() ~= tostring(s_Recipe.guid):upper()
+end
+
+---Delete + respawn (same editor guid, transform, overrides, parent, prefab tag) every live instance of
+---the named assets that is not on the current version. Ordinary commands, so every realm and every
+---late joiner gets the same result through the usual sync.
+function AssetManager:RespawnInstances(p_Names, p_Sender)
+	local s_Deletes, s_Spawns = {}, {}
+
+	for _, l_GO in pairs(GameObjectManager.m_GameObjects) do
+		if self:IsStaleInstance(l_GO, p_Names) then
+			local s_Name = AssetFactory:AssetNameOf(l_GO.blueprintCtrRef.instanceGuid)
+			local s_Recipe = AssetFactory:GetRecipe(s_Name)
+			local s_Data = l_GO:GetGameObjectTransferData()
+
+			s_Data.gameEntities = nil
+			s_Data.blueprintCtrRef = {
+				typeName = 'SpatialPrefabBlueprint',
+				name = ASSET_NAME_PREFIX .. s_Name,
+				partitionGuid = AssetFactory.PartitionGuidOf(s_Name),
+				instanceGuid = tostring(s_Recipe.guid),
+			}
+			s_Data.isDeleted = false
+
+			s_Deletes[#s_Deletes + 1] = {
+				type = CommandActionType.DeleteGameObjectCommand,
+				sender = p_Sender or 'asset',
+				gameObjectTransferData = { guid = tostring(l_GO.guid) },
+			}
+			s_Spawns[#s_Spawns + 1] = {
+				type = CommandActionType.SpawnGameObjectCommand,
+				sender = p_Sender or 'asset',
+				gameObjectTransferData = s_Data,
+			}
+		end
+	end
+
+	if #s_Deletes > 0 then
+		ServerTransactionManager:QueueCommands(s_Deletes)
+		ServerTransactionManager:QueueCommands(s_Spawns)
+	end
+
+	return #s_Deletes
+end
+
+---Live instances (roots) of an asset, any version.
+function AssetManager:InstancesOf(p_Name)
+	local s_Out = {}
+
+	for _, l_GO in pairs(GameObjectManager.m_GameObjects) do
+		if l_GO ~= nil and not l_GO.isDeleted and l_GO.origin == GameObjectOriginType.Custom and
+			l_GO.blueprintCtrRef ~= nil and AssetFactory:AssetNameOf(l_GO.blueprintCtrRef.instanceGuid) == p_Name then
+			s_Out[#s_Out + 1] = l_GO
+		end
+	end
+
+	return s_Out
+end
+
+function AssetManager:Delete(p_Name)
+	if AssetFactory:GetRecipe(p_Name) == nil then
+		return false, 'no such asset: ' .. tostring(p_Name)
+	end
+
+	if #self:InstancesOf(p_Name) > 0 then
+		return false, 'asset ' .. p_Name .. ' still has live instances; delete them first'
+	end
+
+	for l_Name, l_Recipe in pairs(AssetFactory.m_Recipes) do
+		if l_Name ~= p_Name and AssetFactory:Dependencies(l_Recipe)[p_Name] then
+			return false, 'asset ' .. l_Name .. ' uses ' .. p_Name
+		end
+	end
+
+	if not SQL:Query('DELETE FROM ' .. TABLE .. ' WHERE name = ?', p_Name) then
+		return false, 'database delete failed'
+	end
+
+	-- Its built containers stay pinned until the level ends: entities built from them may still be
+	-- tearing down. Only the recipe goes, so it can no longer be spawned or listed.
+	AssetFactory:RemoveRecipe(p_Name)
+	self:Publish({}, { p_Name })
+
+	return true
+end
+
+---Spawn an instance of an asset (the ordinary spawn command, so every realm builds it).
+---@return boolean ok, string guid|err
+function AssetManager:Place(p_Name, p_Transform, p_Sender, p_ParentData, p_Guid)
+	local s_Recipe = AssetFactory:GetRecipe(p_Name)
+
+	if s_Recipe == nil then
+		return false, 'no such asset: ' .. tostring(p_Name)
+	end
+
+	if type(p_Transform) == 'table' then
+		p_Transform = AssetFactory.TableToTransform(p_Transform)
+	end
+
+	local s_Guid = tostring(p_Guid or GenerateCustomGuid()):upper()
+
+	ServerTransactionManager:QueueCommands({ {
+		type = CommandActionType.SpawnGameObjectCommand,
+		sender = p_Sender or 'asset',
+		gameObjectTransferData = {
+			guid = s_Guid,
+			name = ASSET_NAME_PREFIX .. p_Name,
+			blueprintCtrRef = {
+				typeName = 'SpatialPrefabBlueprint',
+				name = ASSET_NAME_PREFIX .. p_Name,
+				partitionGuid = AssetFactory.PartitionGuidOf(p_Name),
+				instanceGuid = tostring(s_Recipe.guid),
+			},
+			parentData = p_ParentData or GameObjectParentData:GetRootParentData(),
+			transform = p_Transform or LinearTransform(),
+			variation = 0,
+			isDeleted = false,
+			isEnabled = true,
+		},
+	} })
+
+	return true, s_Guid
+end
+
+local function Vec3Table(p_Vec)
+	return { x = p_Vec.x, y = p_Vec.y, z = p_Vec.z }
+end
+
+local function TransformToTable(p_LT)
+	return { left = Vec3Table(p_LT.left), up = Vec3Table(p_LT.up), forward = Vec3Table(p_LT.forward), trans = Vec3Table(p_LT.trans) }
+end
+
+AssetManager.TransformToTable = TransformToTable
+
+---Group placed objects under a NEW root: an asset whose members are references to each object's
+---blueprint (an asset instance becomes a nested asset), at its transform relative to the first object
+---(the pivot). With p_Replace the originals are deleted and one instance of the new asset is placed at
+---the pivot -- the hierarchy exists in the live level and in the saved/baked data as the asset itself.
+---@return boolean ok, string instance guid | error
+function AssetManager:CreateFromSelection(p_Name, p_Guids, p_Replace, p_Sender)
+	local s_Objects = {}
+
+	for _, l_Guid in ipairs(p_Guids or {}) do
+		local s_GO = GameObjectManager:GetGameObject(tostring(l_Guid):upper())
+
+		if s_GO == nil or s_GO.isDeleted then
+			return false, 'no such object: ' .. tostring(l_Guid)
+		end
+
+		if s_GO.blueprintCtrRef == nil or s_GO.transform == nil then
+			return false, 'object has no blueprint/transform: ' .. tostring(l_Guid)
+		end
+
+		if s_GO.overrides ~= nil and next(s_GO.overrides) ~= nil then
+			-- A member is a reference to a blueprint; an instance's own edits live in its per-instance
+			-- clone, which a reference cannot carry. Refuse rather than silently drop them.
+			return false, 'object ' .. tostring(s_GO.name) .. ' has per-instance edits; Apply or revert them first'
+		end
+
+		s_Objects[#s_Objects + 1] = s_GO
+	end
+
+	if #s_Objects == 0 then
+		return false, 'nothing selected'
+	end
+
+	local s_Pivot = s_Objects[1].transform
+	local s_Members = {}
+
+	for _, l_GO in ipairs(s_Objects) do
+		local s_Ref = l_GO.blueprintCtrRef
+		local s_AssetName = AssetFactory:AssetNameOf(s_Ref.instanceGuid)
+		local s_Blueprint
+
+		if s_AssetName ~= nil then
+			s_Blueprint = { asset = s_AssetName }
+		else
+			s_Blueprint = { instanceGuid = tostring(s_Ref.instanceGuid), partitionGuid = tostring(s_Ref.partitionGuid),
+				name = s_Ref.name, typeName = s_Ref.typeName }
+		end
+
+		s_Members[#s_Members + 1] = {
+			typeName = 'ReferenceObjectData',
+			label = l_GO.name,
+			blueprint = s_Blueprint,
+			transform = TransformToTable(ToLocal(l_GO.transform, s_Pivot)),
+			variation = l_GO.variation or 0,
+		}
+	end
+
+	local s_Ok, s_Result = self:Create(p_Name, s_Members)
+
+	if not s_Ok then
+		return false, s_Result
+	end
+
+	if not p_Replace then
+		return true, nil
+	end
+
+	local s_Deletes = {}
+
+	for _, l_GO in ipairs(s_Objects) do
+		s_Deletes[#s_Deletes + 1] = {
+			type = CommandActionType.DeleteGameObjectCommand,
+			sender = p_Sender or 'asset',
+			gameObjectTransferData = { guid = tostring(l_GO.guid) },
+		}
+	end
+
+	ServerTransactionManager:QueueCommands(s_Deletes)
+
+	return self:Place(p_Name, LinearTransform(s_Pivot), p_Sender)
+end
+
+---The asset instance (root) an object is, or nil.
+function AssetManager:AssetOfInstance(p_GO)
+	if p_GO == nil or p_GO.isDeleted or p_GO.blueprintCtrRef == nil or p_GO.origin ~= GameObjectOriginType.Custom then
+		return nil
+	end
+
+	return AssetFactory:AssetNameOf(p_GO.blueprintCtrRef.instanceGuid)
+end
+
+---REPARENT placed objects under an asset instance: each becomes a member of the instance's asset at its
+---current transform relative to the instance, and the placed original is deleted. The asset gets a new
+---version, so EVERY instance of it gains the child (prefab semantics: the hierarchy is the asset's).
+---@return boolean ok, string|table err | new version recipe
+function AssetManager:Reparent(p_ChildGuids, p_ParentGuid, p_Sender)
+	local s_Parent = GameObjectManager:GetGameObject(tostring(p_ParentGuid):upper())
+	local s_Name = self:AssetOfInstance(s_Parent)
+
+	if s_Name == nil then
+		return false, 'the new parent must be a placed instance of an asset'
+	end
+
+	local s_Ops, s_Deletes = {}, {}
+
+	for _, l_Guid in ipairs(p_ChildGuids or {}) do
+		local s_Child = GameObjectManager:GetGameObject(tostring(l_Guid):upper())
+
+		if s_Child == nil or s_Child.isDeleted or s_Child == s_Parent then
+			return false, 'cannot reparent ' .. tostring(l_Guid)
+		end
+
+		if s_Child.origin ~= GameObjectOriginType.Custom then
+			return false, tostring(s_Child.name) .. ' is not a placed root object (level objects and children of ' ..
+				'other objects cannot be moved into an asset)'
+		end
+
+		if s_Child.overrides ~= nil and next(s_Child.overrides) ~= nil then
+			return false, tostring(s_Child.name) .. ' has per-instance edits; Apply or revert them first'
+		end
+
+		local s_ChildAsset = self:AssetOfInstance(s_Child)
+		local s_Blueprint
+
+		if s_ChildAsset ~= nil then
+			s_Blueprint = { asset = s_ChildAsset }
+		else
+			s_Blueprint = { instanceGuid = tostring(s_Child.blueprintCtrRef.instanceGuid),
+				partitionGuid = tostring(s_Child.blueprintCtrRef.partitionGuid), name = s_Child.blueprintCtrRef.name,
+				typeName = s_Child.blueprintCtrRef.typeName }
+		end
+
+		s_Ops[#s_Ops + 1] = { op = 'addMember', member = {
+			typeName = 'ReferenceObjectData', label = s_Child.name, blueprint = s_Blueprint,
+			transform = TransformToTable(ToLocal(s_Child.transform, s_Parent.transform)), variation = s_Child.variation or 0,
+		} }
+		s_Deletes[#s_Deletes + 1] = { type = CommandActionType.DeleteGameObjectCommand, sender = p_Sender or 'asset',
+			gameObjectTransferData = { guid = tostring(s_Child.guid) } }
+	end
+
+	if #s_Ops == 0 then
+		return false, 'nothing to reparent'
+	end
+
+	-- Edit first (refuses a cycle: an asset instance moved into itself or into something it nests).
+	local s_Ok, s_Result = self:Edit(s_Name, s_Ops, p_Sender)
+
+	if not s_Ok then
+		return false, s_Result
+	end
+
+	ServerTransactionManager:QueueCommands(s_Deletes)
+
+	return true, s_Result
+end
+
+---UNPARENT a child object of an asset instance: the member it was built from leaves the asset (new
+---version, every instance loses it) and a standalone object of the same blueprint is placed where the
+---child was in the world.
+---@return boolean ok, string err | new object guid
+function AssetManager:Unparent(p_ChildGuid, p_Sender)
+	local s_Child = GameObjectManager:GetGameObject(tostring(p_ChildGuid):upper())
+
+	if s_Child == nil or s_Child.isDeleted then
+		return false, 'no such object'
+	end
+
+	-- The child was built from a member ROD of its parent's asset: its originalRef names that ROD.
+	local s_RodGuid = s_Child.originalRef ~= nil and s_Child.originalRef.instanceGuid or nil
+	local s_Key = AssetFactory:MemberKeyOf(s_RodGuid)
+	local s_Parent = s_Child.parentData ~= nil and GameObjectManager:GetGameObject(tostring(s_Child.parentData.guid)) or nil
+	local s_Name = self:AssetOfInstance(s_Parent)
+
+	if s_Key == nil or s_Name == nil then
+		return false, 'not a child of an asset instance'
+	end
+
+	local s_Recipe = AssetFactory:GetRecipe(s_Name)
+	local s_Members = AssetFactory:Effective(s_Recipe) or {}
+	local s_Member = nil
+
+	for _, l_M in ipairs(s_Members) do
+		if tostring(l_M.key):upper() == s_Key then
+			s_Member = l_M
+		end
+	end
+
+	if s_Member == nil or type(s_Member.blueprint) ~= 'table' then
+		return false, 'member ' .. s_Key .. ' is not a child object of ' .. s_Name
+	end
+
+	local s_World = ToWorld(AssetFactory.TableToTransform(s_Member.transform), s_Parent.transform)
+	local s_Ok, s_Err = self:Edit(s_Name, { { op = 'removeMember', key = s_Key } }, p_Sender)
+
+	if not s_Ok then
+		return false, s_Err
+	end
+
+	if s_Member.blueprint.asset ~= nil then
+		return self:Place(s_Member.blueprint.asset, s_World, p_Sender)
+	end
+
+	local s_Guid = tostring(GenerateCustomGuid()):upper()
+	ServerTransactionManager:QueueCommands({ {
+		type = CommandActionType.SpawnGameObjectCommand,
+		sender = p_Sender or 'asset',
+		gameObjectTransferData = {
+			guid = s_Guid,
+			name = s_Member.blueprint.name,
+			blueprintCtrRef = { typeName = s_Member.blueprint.typeName or 'ObjectBlueprint', name = s_Member.blueprint.name,
+				partitionGuid = s_Member.blueprint.partitionGuid, instanceGuid = s_Member.blueprint.instanceGuid },
+			parentData = GameObjectParentData:GetRootParentData(),
+			transform = s_World,
+			variation = s_Member.variation or 0,
+			isDeleted = false,
+			isEnabled = true,
+		},
+	} })
+
+	return true, s_Guid
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Project save / load / bake
+
+local PROJECT_TABLE = "project_assets"
+
+function AssetManager:EnsureProjectTable()
+	if self.m_ProjectTableReady then
+		return true
+	end
+
+	pcall(function() SQL:Open() end)
+
+	if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. PROJECT_TABLE .. ' (id INTEGER PRIMARY KEY AUTOINCREMENT, ' ..
+		'project_header_id INTEGER, name TEXT, recipe_json TEXT);') then
+		m_Logger:Error('Failed to create ' .. PROJECT_TABLE .. ': ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	self.m_ProjectTableReady = true
+
+	return true
+end
+
+---Every asset a set of live objects needs: those they are instances of, plus everything those nest or
+---derive from, transitively. Names.
+function AssetManager:AssetsUsedBy(p_GameObjects)
+	local s_Out = {}
+
+	local function Add(p_Name, p_Depth)
+		if p_Name == nil or s_Out[p_Name] or p_Depth > 16 then
+			return
+		end
+
+		local s_Recipe = AssetFactory:GetRecipe(p_Name)
+
+		if s_Recipe == nil then
+			return
+		end
+
+		s_Out[p_Name] = true
+
+		for l_Dep, _ in pairs(AssetFactory:Dependencies(s_Recipe)) do
+			Add(l_Dep, p_Depth + 1)
+		end
+	end
+
+	for _, l_GO in pairs(p_GameObjects) do
+		if l_GO ~= nil and not l_GO.isDeleted and l_GO.blueprintCtrRef ~= nil then
+			Add(AssetFactory:AssetNameOf(l_GO.blueprintCtrRef.instanceGuid), 0)
+		end
+	end
+
+	return s_Out
+end
+
+---An asset's CURRENT version as a standalone partition (PartitionSerializer's JSON shape): the
+---blueprint, its members, their connections. References to stock blueprints keep their own partition;
+---a nested asset is a reference into that asset's partition. `$guid` is the asset's partition guid
+---and `$primaryInstance` the version guid, which is what the project's objects name -- so the
+---generator's blueprint-wide path (empty object guid) repoints every placed instance at the baked
+---copy and registers it (LevelLoaderGen ebx_json.build_override_partitions).
+function AssetManager:SerializeAsset(p_Recipe)
+	local s_BP, s_Err = AssetFactory:Materialize(p_Recipe)
+
+	if s_BP == nil then
+		return nil, s_Err
+	end
+
+	local s_Version = tostring(p_Recipe.guid):upper()
+	local s_RefMap = {}
+	local s_Members = AssetFactory:Effective(p_Recipe) or {}
+
+	for _, l_Member in ipairs(s_Members) do
+		local s_Ref = l_Member.blueprint
+
+		if type(s_Ref) == 'table' and s_Ref.asset ~= nil then
+			local s_Nested = AssetFactory:GetRecipe(s_Ref.asset)
+
+			if s_Nested ~= nil then
+				s_RefMap[tostring(s_Nested.guid):upper()] = {
+					instanceGuid = tostring(s_Nested.guid):upper(),
+					partitionGuid = AssetFactory.PartitionGuidOf(s_Nested.name),
+				}
+			end
+		elseif type(s_Ref) == 'table' and s_Ref.instanceGuid ~= nil and s_Ref.partitionGuid ~= nil then
+			-- VEXT reports no partition guid for a container reached through another one; the
+			-- recipe knows it.
+			s_RefMap[tostring(s_Ref.instanceGuid):upper()] = {
+				instanceGuid = tostring(s_Ref.instanceGuid):upper(),
+				partitionGuid = tostring(s_Ref.partitionGuid):upper(),
+			}
+		end
+	end
+
+	local s_PrevMap, s_PrevFilter = PartitionSerializer.m_RefMap, PartitionSerializer.m_RuntimeFilter
+
+	PartitionSerializer.m_RefMap = s_RefMap
+	PartitionSerializer.m_RuntimeFilter = function(p_Guid)
+		return AssetFactory:OwnerVersionOf(p_Guid) == s_Version
+	end
+
+	local s_Ok, s_Partition = pcall(function()
+		return PartitionSerializer:SerializeCloneSubtree(s_BP, 'MapEditorAssets/' .. tostring(p_Recipe.name))
+	end)
+
+	PartitionSerializer.m_RefMap, PartitionSerializer.m_RuntimeFilter = s_PrevMap, s_PrevFilter
+
+	if not s_Ok or s_Partition == nil then
+		return nil, tostring(s_Partition)
+	end
+
+	s_Partition['$guid'] = AssetFactory.PartitionGuidOf(p_Recipe.name)
+	s_Partition['$primaryInstance'] = s_Version
+
+	return s_Partition
+end
+
+---Save: the recipe of every asset the project uses (so the project loads on a box whose library does
+---not have them) and each one's baked partition (project_ebx, empty object guid).
+function AssetManager:SaveIntoProject(p_HeaderId)
+	if not self:EnsureProjectTable() then
+		return 0
+	end
+
+	local s_Saved = 0
+
+	for l_Name, _ in pairs(self:AssetsUsedBy(GameObjectManager.m_GameObjects)) do
+		local s_Recipe = AssetFactory:GetRecipe(l_Name)
+
+		if SQL:Query('INSERT INTO ' .. PROJECT_TABLE .. ' (project_header_id, name, recipe_json) VALUES (?, ?, ?)',
+			p_HeaderId, l_Name, json.encode(s_Recipe)) then
+			s_Saved = s_Saved + 1
+		else
+			m_Logger:Error('Could not store asset ' .. l_Name .. ' with the project: ' .. tostring(SQL:Error()))
+		end
+
+		local s_Partition, s_Err = self:SerializeAsset(s_Recipe)
+
+		if s_Partition ~= nil then
+			local s_JsonOk, s_Json = pcall(function() return json.encode(s_Partition) end)
+
+			if s_JsonOk then
+				DataBaseManager:SaveProjectEbx(p_HeaderId, '', 'MapEditorAssets/' .. l_Name, s_Json)
+			end
+		else
+			m_Logger:Error('Could not serialize asset ' .. l_Name .. ' for the bake: ' .. tostring(s_Err))
+		end
+	end
+
+	if s_Saved > 0 then
+		m_Logger:Write('Stored ' .. s_Saved .. ' asset(s) with project ' .. tostring(p_HeaderId))
+	end
+
+	return s_Saved
+end
+
+---Load: before the project's objects spawn, make sure every asset it saved is known. An asset the
+---library lacks is imported as saved (same guids, so the saved objects resolve). One the library has
+---is NOT overwritten: the library's current version is what instances follow; the saved version's guid
+---is added to its history so the saved objects still resolve to it.
+function AssetManager:RestoreFromProject(p_HeaderId)
+	if not self:EnsureProjectTable() then
+		return 0
+	end
+
+	local s_Rows = SQL:Query('SELECT name, recipe_json FROM ' .. PROJECT_TABLE .. ' WHERE project_header_id = ?',
+		math.floor(p_HeaderId)) or {}
+	local s_Imported, s_Linked = {}, {}
+
+	for _, l_Row in ipairs(s_Rows) do
+		local s_Ok, s_Saved = pcall(function() return json.decode(l_Row.recipe_json) end)
+
+		if s_Ok and type(s_Saved) == 'table' and s_Saved.guid ~= nil then
+			local s_Current = AssetFactory:GetRecipe(s_Saved.name)
+
+			if s_Current == nil then
+				AssetFactory:SetRecipe(s_Saved)
+				self:Store(s_Saved)
+				s_Imported[#s_Imported + 1] = s_Saved
+			elseif tostring(s_Current.guid):upper() ~= tostring(s_Saved.guid):upper() then
+				local s_Known = false
+
+				for _, l_Old in ipairs(s_Current.history or {}) do
+					if tostring(l_Old):upper() == tostring(s_Saved.guid):upper() then
+						s_Known = true
+					end
+				end
+
+				if not s_Known then
+					s_Current.history = s_Current.history or {}
+					s_Current.history[#s_Current.history + 1] = tostring(s_Saved.guid):upper()
+					AssetFactory:SetRecipe(s_Current)
+					self:Store(s_Current)
+					s_Linked[#s_Linked + 1] = s_Current
+				end
+			end
+		end
+	end
+
+	for _, l_Recipe in ipairs(s_Imported) do
+		local s_BP, s_Err = AssetFactory:Materialize(l_Recipe)
+
+		if s_BP == nil then
+			m_Logger:Error('Imported asset ' .. tostring(l_Recipe.name) .. ' does not build: ' .. tostring(s_Err))
+		end
+	end
+
+	local s_Publish = {}
+
+	for _, l_R in ipairs(s_Imported) do s_Publish[#s_Publish + 1] = l_R end
+	for _, l_R in ipairs(s_Linked) do s_Publish[#s_Publish + 1] = l_R end
+
+	if #s_Publish > 0 then
+		self:Publish(s_Publish)
+	end
+
+	return #s_Imported + #s_Linked
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- NetEvents from the WebUI (MessageActions)
+
+function AssetManager:Reply(p_Player, p_Ok, p_Result)
+	if p_Player ~= nil then
+		NetEvents:SendToLocal('MapEditorClient:AssetResult', p_Player, json.encode({ ok = p_Ok, result = p_Result }))
+	end
+
+	if not p_Ok then
+		m_Logger:Error(tostring(p_Result))
+	end
+end
+
+function AssetManager:OnNetCreate(p_Player, p_Json)
+	local s_Args = json.decode(p_Json or '{}') or {}
+	local s_Ok, s_Result = self:Create(s_Args.name, s_Args.members, s_Args.connections)
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
+
+	if s_Ok and s_Args.transform ~= nil then
+		self:Place(s_Args.name, s_Args.transform, p_Player and p_Player.name or nil)
+	end
+end
+
+function AssetManager:OnNetEdit(p_Player, p_Json)
+	local s_Args = json.decode(p_Json or '{}') or {}
+	local s_Ok, s_Result = self:Edit(s_Args.name, s_Args.ops, p_Player and p_Player.name or nil)
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version } or s_Result)
+end
+
+function AssetManager:OnNetDelete(p_Player, p_Name)
+	local s_Ok, s_Result = self:Delete(p_Name)
+	self:Reply(p_Player, s_Ok, s_Ok and { deleted = p_Name } or s_Result)
+end
+
+function AssetManager:OnNetCreateVariant(p_Player, p_Json)
+	local s_Args = json.decode(p_Json or '{}') or {}
+	local s_Ok, s_Result = self:CreateVariant(s_Args.name, s_Args.base)
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
+end
+
+function AssetManager:OnNetCreateFromSelection(p_Player, p_Json)
+	local s_Args = json.decode(p_Json or '{}') or {}
+	local s_Ok, s_Result = self:CreateFromSelection(s_Args.name, s_Args.guids, s_Args.replace ~= false,
+		p_Player and p_Player.name or nil)
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Args.name, instance = s_Result } or s_Result)
+end
+
+function AssetManager:OnNetPlace(p_Player, p_Json)
+	local s_Args = json.decode(p_Json or '{}') or {}
+	local s_Ok, s_Result = self:Place(s_Args.name, s_Args.transform, p_Player and p_Player.name or nil)
+	self:Reply(p_Player, s_Ok, s_Result)
+end
+
+function AssetManager:OnNetReparent(p_Player, p_Json)
+	local s_Args = json.decode(p_Json or '{}') or {}
+	local s_Ok, s_Result = self:Reparent(s_Args.guids, s_Args.parent, p_Player and p_Player.name or nil)
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version } or s_Result)
+end
+
+function AssetManager:OnNetUnparent(p_Player, p_Guid)
+	local s_Ok, s_Result = self:Unparent(p_Guid, p_Player and p_Player.name or nil)
+	self:Reply(p_Player, s_Ok, s_Result)
+end
+
+function AssetManager:OnNetList(p_Player)
+	NetEvents:SendTo('MapEditor:Assets', p_Player, self:PayloadFor(self:LibraryInOrder()))
+end
+
+AssetManager = AssetManager()
+
+return AssetManager

@@ -8,7 +8,6 @@
 		:step="step"
 		@blur="onBlur"
 		@keyup.enter="onEnterPressed"
-		@focus="dirty = true"
 	/>
 </template>
 
@@ -45,13 +44,17 @@ export default defineComponent({
 
 	methods: {
 		onBlur() {
-			let emitValue: string | number = this.inputValue;
+			// Only an edit is a new value: the shown one is rounded, leaving the field would change the object.
+			if (this.inputValue !== this.value) {
+				let emitValue: string | number = this.inputValue;
 
-			if (this.type === 'number' && this.inputValue !== '') {
-				emitValue = Number(this.inputValue);
+				if (this.type === 'number' && this.inputValue !== '') {
+					emitValue = Number(this.inputValue);
+				}
+
+				this.$emit('input', emitValue);
 			}
 
-			this.$emit('input', emitValue);
 			this.$emit('blur');
 		},
 		onEnterPressed(event: Event) {
