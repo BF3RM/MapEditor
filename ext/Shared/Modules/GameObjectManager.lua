@@ -1164,7 +1164,9 @@ function GameObjectManager:AdoptBlueprintEntities(p_GameObject, p_EntityBus, p_T
 	end
 
 	for l_Index, l_Entity in pairs(p_EntityBus.entities) do
-		if self.m_ProcessedEntities[l_Entity.instanceId] then
+		local s_InstanceId = l_Entity.instanceId
+
+		if self.m_ProcessedEntities[s_InstanceId] then
 			-- Already claimed -- but by WHOM. The per-entity hook attributes late-arriving entities
 			-- through a PARTITION-keyed slot, and every instance of one blueprint shares a
 			-- partition, so a second BMP2's entities get filed under the first one. That claim also
@@ -1175,28 +1177,28 @@ function GameObjectManager:AdoptBlueprintEntities(p_GameObject, p_EntityBus, p_T
 			-- This bus belongs to p_GameObject, so it is the authority: take the entity back. A
 			-- nested child blueprint is the one legitimate other owner (its entities appear in the
 			-- parent's bus as well), so those are left alone.
-			local s_Owner = self.m_EntityOwners[l_Entity.instanceId]
+			local s_Owner = self.m_EntityOwners[s_InstanceId]
 
 			if s_Owner == nil or s_Owner == p_GameObject or self:IsDescendantOf(s_Owner, p_GameObject) then
 				goto continue
 			end
 
-			s_Owner.gameEntities[l_Entity.instanceId] = nil
-			self.m_ProcessedEntities[l_Entity.instanceId] = nil
+			s_Owner.gameEntities[s_InstanceId] = nil
+			self.m_ProcessedEntities[s_InstanceId] = nil
 		end
 
-		local s_GameEntity = p_GameObject.gameEntities[l_Entity.instanceId]
+		local s_GameEntity = p_GameObject.gameEntities[s_InstanceId]
 
 		if s_GameEntity ~= nil then
 			goto continue
 		end
 
-		s_GameEntity = self.m_PendingEntities[l_Entity.instanceId]
+		s_GameEntity = self.m_PendingEntities[s_InstanceId]
 		if s_GameEntity == nil then
 			---@type GameEntity
 			s_GameEntity = GameEntity {
 				entity = l_Entity,
-				instanceId = l_Entity.instanceId,
+				instanceId = s_InstanceId,
 				typeName = l_Entity.typeInfo.name,
 				-- Pending info present == this spawn was requested by the editor, so the entity is
 				-- ours to free later. Level-load entities arrive with no pending info and stay
@@ -1209,17 +1211,8 @@ function GameObjectManager:AdoptBlueprintEntities(p_GameObject, p_EntityBus, p_T
 
 		s_GameEntity.indexInBlueprint = l_Index
 
-		if (s_GameEntity.aabb == nil or s_GameEntity.transform == nil) and l_Entity:Is("SpatialEntity") and l_Entity.typeInfo.name ~= "OccluderVolumeEntity" then
-			local s_Entity = SpatialEntity(l_Entity)
-
-			s_GameEntity.isSpatial = true
-
-			s_GameEntity.transform = ToLocal(s_Entity.transform, p_Transform)
-			s_GameEntity.aabb = AABB {
-				min = SanitizeVec3(s_Entity.aabb.min:Clone()),
-				max = SanitizeVec3(s_Entity.aabb.max:Clone()),
-				transform = ToLocal(s_Entity.aabbTransform, p_Transform)
-			}
+		if s_GameEntity.aabb == nil and s_GameEntity.typeName ~= "OccluderVolumeEntity" and l_Entity:Is("SpatialEntity") then
+			s_GameEntity:SetSpatial(SpatialEntity(l_Entity), p_Transform)
 		end
 
 		if s_GameEntity.initiatorRef == nil and s_GameEntity.entity.data then
@@ -1230,10 +1223,10 @@ function GameObjectManager:AdoptBlueprintEntities(p_GameObject, p_EntityBus, p_T
 			}
 		end
 
-		p_GameObject.gameEntities[l_Entity.instanceId] = s_GameEntity
-		self.m_EntityOwners[l_Entity.instanceId] = p_GameObject
-		self.m_PendingEntities[l_Entity.instanceId] = nil
-		self.m_ProcessedEntities[l_Entity.instanceId] = true
+		p_GameObject.gameEntities[s_InstanceId] = s_GameEntity
+		self.m_EntityOwners[s_InstanceId] = p_GameObject
+		self.m_PendingEntities[s_InstanceId] = nil
+		self.m_ProcessedEntities[s_InstanceId] = true
 
 		::continue::
 	end
@@ -2034,27 +2027,30 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		return
 	end
 
+	local s_InstanceId = s_Entity.instanceId
 	---@type GameEntity|nil
-	local s_GameEntity = self.m_PendingEntities[s_Entity.instanceId]
+	local s_GameEntity = self.m_PendingEntities[s_InstanceId]
 
 	if s_GameEntity ~= nil then
 		m_Logger:Write('Entity already pending its processing')
 		return
 	end
 
+	local s_TypeName = s_Entity.typeInfo.name
 	---@type GameEntity
 	s_GameEntity = GameEntity {
 		entity = s_Entity,
-		instanceId = s_Entity.instanceId,
-		typeName = s_Entity.typeInfo.name,
+		instanceId = s_InstanceId,
+		typeName = s_TypeName,
 		-- Created while one of our own spawns was in flight, so it's ours to free later.
 		-- Everything the level creates on its own falls outside the window and stays untagged.
 		isEditorSpawned = self.m_CurrentSpawn ~= nil,
 	}
-	local s_PartitionGuid = InstanceParser:GetPartition(p_EntityData.instanceGuid);
+	local s_DataGuid = tostring(p_EntityData.instanceGuid)
+	local s_PartitionGuid = InstanceParser:GetPartition(s_DataGuid)
 	s_GameEntity.initiatorRef = CtrRef {
 		typeName = p_EntityData.typeInfo.name,
-		instanceGuid = tostring(p_EntityData.instanceGuid),
+		instanceGuid = s_DataGuid,
 		partitionGuid = s_PartitionGuid
 	}
 
@@ -2087,22 +2083,15 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 	end
 
 	if s_PendingGameObject then
-		if s_Entity:Is("SpatialEntity") and s_Entity.typeInfo.name ~= "OccluderVolumeEntity" then
-			s_Entity = SpatialEntity(s_Entity)
-			s_GameEntity.isSpatial = true
-			s_GameEntity.transform = ToLocal(s_Entity.transform, s_PendingGameObject.transform)
-			s_GameEntity.aabb = AABB {
-				min = SanitizeVec3(s_Entity.aabb.min:Clone()),
-				max = SanitizeVec3(s_Entity.aabb.max:Clone()),
-				transform = ToLocal(s_Entity.aabbTransform, s_PendingGameObject.transform)
-			}
+		if s_TypeName ~= "OccluderVolumeEntity" and s_Entity:Is("SpatialEntity") then
+			s_GameEntity:SetSpatial(SpatialEntity(s_Entity), s_PendingGameObject.transform)
 		end
 
 		-- Set custom objects' entities enabled by default, or disabled when the project disabled the object. This can't
 		-- be done in CreateEntitiesFromBlueprint, for some reason it doesn't work
 		if (s_PendingGameObject.origin == GameObjectOriginType.Custom or s_PendingGameObject.origin == GameObjectOriginType.CustomChild) and
 			(s_Entity:Is('GameEntity') or s_Entity:Is('EffectEntity')) and
-			s_Entity.typeInfo.name ~= "ServerVehicleEntity" then
+			s_TypeName ~= "ServerVehicleEntity" then
 			-- Small delay before firing an event, otherwise it may crash
 			Timer:Simple(0.2, function()
 				if s_PendingGameObject.isEnabled then
@@ -2113,10 +2102,10 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 			end)
 		end
 
-		s_PendingGameObject.gameEntities[s_Entity.instanceId] = s_GameEntity
-		self.m_EntityOwners[s_Entity.instanceId] = s_PendingGameObject
-		self.m_PendingEntities[s_Entity.instanceId] = nil
-		self.m_ProcessedEntities[s_Entity.instanceId] = true
+		s_PendingGameObject.gameEntities[s_InstanceId] = s_GameEntity
+		self.m_EntityOwners[s_InstanceId] = s_PendingGameObject
+		self.m_PendingEntities[s_InstanceId] = nil
+		self.m_ProcessedEntities[s_InstanceId] = true
 
 
 		-- No GameObjectReady re-dispatch here, deliberately.
@@ -2129,7 +2118,7 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		-- It is redundant now anyway: a vehicle's boxes arrive through OnReplicatedEntities, which
 		-- dispatches once, for the one object that actually changed.
 	else
-		self.m_PendingEntities[s_Entity.instanceId] = s_GameEntity
+		self.m_PendingEntities[s_InstanceId] = s_GameEntity
 
 		m_Logger:Write('Couldnt find entity\'s pending GO, saving')
 	end
