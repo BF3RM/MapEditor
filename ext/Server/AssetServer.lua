@@ -114,8 +114,10 @@ local function leave(player)
 end
 
 -- retry: the failure is transient, so building again without changes can succeed.
-local function projectResult(player, status, text, path, retry)
-	NetEvents:SendToLocal('MapEditorClient:ProjectBuild', player, {status = status, message = text, path = path, retry = retry})
+-- unplaced: the project has objects that the level could not take, and the author can remove them.
+local function projectResult(player, status, text, path, retry, unplaced)
+	NetEvents:SendToLocal('MapEditorClient:ProjectBuild', player,
+		{status = status, message = text, path = path, retry = retry, unplaced = unplaced})
 end
 
 local function failLevelBuild(text, retry)
@@ -185,9 +187,10 @@ local function buildProject(player, name)
 	end
 
 	local save = ProjectManager:ExportProject(ProjectManager.m_CurrentProjectHeader.id)
-	local build, problems = require('BuildLevel').Prepare(save)
+	local unplaced = ServerTransactionManager:GetUnplaced()
+	local build, problems = require('BuildLevel').Prepare(save, unplaced)
 	if not build then
-		return 'Project saved. Cannot build this version.\n' .. table.concat(problems, '\n')
+		return 'Project saved. Cannot build this version.\n' .. table.concat(problems, '\n'), nil, #unplaced > 0
 	end
 	local text = json.encode(build)
 	local header = ProjectManager.m_CurrentProjectHeader
@@ -210,13 +213,17 @@ local function buildProject(player, name)
 	end
 end
 
-NetEvents:Subscribe('ProjectManager:Build', function(player, name)
-	local ok, reason, retry = pcall(buildProject, player, name)
+NetEvents:Subscribe('ProjectManager:Build', function(player, name, dropUnplaced)
+	if dropUnplaced == true and ServerTransactionManager:IsPlayerReady(player) and not BuildTest:IsActive() and
+		not ProjectManager:IsLoading() then
+		ProjectManager:DropUnplaced()
+	end
+	local ok, reason, retry, unplaced = pcall(buildProject, player, name)
 	if not ok then
 		print('Project build failed: ' .. tostring(reason))
 		reason = 'Could not prepare the project. See the server log.'
 	end
-	if reason then projectResult(player, 'error', reason:sub(1, 4000), nil, retry) end
+	if reason then projectResult(player, 'error', reason:sub(1, 4000), nil, retry, unplaced) end
 end)
 
 -- Rime's report gives the world identifiers that Test Build needs as well as the mod.
