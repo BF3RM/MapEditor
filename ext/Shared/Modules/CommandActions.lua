@@ -49,6 +49,12 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		return nil, CARResponseType.Failure, 'This is a part of a level, not an object. Place the objects in it one by one.'
 	end
 
+	local s_Asset = AssetParts:AssetOf(s_GameObjectTransferData)
+
+	if s_Asset ~= nil and AssetFactory:GetRecipe(s_Asset) == nil then
+		return nil, CARResponseType.Failure, "The prefab '" .. s_Asset .. "' was deleted."
+	end
+
 	-- Set parentData to root if parentData is vanilla
 	local s_VanillaGameObjectGuids = GameObjectManager:GetVanillaGameObjectsGuids()
 
