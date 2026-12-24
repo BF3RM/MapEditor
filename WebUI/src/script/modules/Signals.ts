@@ -127,6 +127,8 @@ export const signals = {
 	setEditorConfig: new Signal<(config: IEditorConfig) => void>(),
 	// Editor-authored blueprint assets (ext AssetManager): recipes pushed on join and on every change.
 	setAssets: new Signal<(payload: IAssetsPayload) => void>(),
+	// The versions that the library keeps of an asset, the answer to ListAssetVersionsMessage.
+	setAssetVersions: new Signal<(payload: { name: string; versions: IAssetVersion[] }) => void>(),
 	// The server's verdict on one asset operation.
 	assetResult: new Signal<(result: { ok: boolean; result: any }) => void>(),
 	// The server's answer to a vehicle-part edit or describe (ext VehiclePartManager).
@@ -189,6 +191,15 @@ export interface IAssetRecipe {
 	// A variant's members and connections resolved by the client Lua (AssetFactory:Effective), or why it could not be.
 	effective?: { members: IAssetMember[]; connections: IAssetConnection[] };
 	effectiveError?: string;
+}
+
+export interface IAssetVersion {
+	version: number;
+	/** Milliseconds since 1970. */
+	timestamp: number;
+	author: string;
+	/** What the author did. */
+	change: string;
 }
 
 export interface IAssetsPayload {

@@ -21,10 +21,11 @@ export class CreateAssetMessage extends Message {
 /**
  * One batch of edits = one new version. Ops: addMember {member, index?}, removeMember {key},
  * moveMember {key, index}, setField {key, field, type, value}, clearField {key, field},
- * setTransform {key, transform}, connect {connection}, disconnect {id}, revertOverride {index}.
+ * setTransform {key, transform}, connect {connection}, disconnect {id}, revertOverride {index}, goBack {version}.
+ * `change` says what the author did, for the list of versions.
  */
 export class EditAssetMessage extends Message {
-	constructor(public name: string, public ops: any[]) {
+	constructor(public name: string, public ops: any[], public change?: string) {
 		super('EditAssetMessage');
 	}
 }
@@ -52,6 +53,13 @@ export class CreateAssetFromSelectionMessage extends Message {
 export class ListAssetsMessage extends Message {
 	constructor() {
 		super('ListAssetsMessage');
+	}
+}
+
+/** Asks for the versions that the library keeps of an asset. The answer is `SetAssetVersions`. */
+export class ListAssetVersionsMessage extends Message {
+	constructor(public name: string) {
+		super('ListAssetVersionsMessage');
 	}
 }
 

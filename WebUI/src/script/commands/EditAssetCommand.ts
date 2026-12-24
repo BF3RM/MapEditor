@@ -11,10 +11,10 @@ export default class EditAssetCommand extends Command {
 	}
 
 	public execute() {
-		window.vext.SendMessage(new EditAssetMessage(this.asset, this.ops));
+		window.vext.SendMessage(new EditAssetMessage(this.asset, this.ops, this.name));
 	}
 
 	public undo() {
-		window.vext.SendMessage(new EditAssetMessage(this.asset, this.undoOps));
+		window.vext.SendMessage(new EditAssetMessage(this.asset, this.undoOps, 'Undo ' + this.name));
 	}
 }

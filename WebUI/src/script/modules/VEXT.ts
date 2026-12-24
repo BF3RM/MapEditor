@@ -116,6 +116,8 @@ export default class VEXTInterface {
 					removed: asList(payload && payload.removed),
 					types: payload?.types || {}
 				}),
+			SetAssetVersions: (payload: any) =>
+				signals.setAssetVersions.emit({ name: payload.name, versions: asList(payload.versions) }),
 			AssetResult: (result: any) =>
 				signals.assetResult.emit({ ok: !!(result && result.ok), result: result ? result.result : undefined }),
 			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),

@@ -49,6 +49,7 @@ function MessageActions:RegisterVars()
 	self.CreateAssetVariantMessage = self.CreateAssetVariant
 	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
 	self.ListAssetsMessage = self.ListAssets
+	self.ListAssetVersionsMessage = self.ListAssetVersions
 	self.ReparentToAssetMessage = self.ReparentToAsset
 	self.UnparentFromAssetMessage = self.UnparentFromAsset
 	-- Vehicle parts (server-side VehiclePartManager): { vehicle, ops } / { vehicle }, answered with
@@ -75,7 +76,7 @@ function MessageActions:CreateAsset(p_Message)
 	return CARResponseType.Success
 end
 
----{ name, ops = [...] }
+---{ name, ops = [...], change = what the author did }
 function MessageActions:EditAsset(p_Message)
 	NetEvents:SendLocal('AssetManager:Edit', json.encode(p_Message))
 	return CARResponseType.Success
@@ -113,6 +114,12 @@ end
 
 function MessageActions:ListAssets(p_Message)
 	NetEvents:SendLocal('AssetManager:List')
+	return CARResponseType.Success
+end
+
+---{ name }
+function MessageActions:ListAssetVersions(p_Message)
+	NetEvents:SendLocal('AssetManager:ListVersions', p_Message.name)
 	return CARResponseType.Success
 end
 

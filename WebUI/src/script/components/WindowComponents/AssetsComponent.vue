@@ -57,6 +57,8 @@
 						<i>{{ selected.effectiveError }}</i>
 					</div>
 
+					<PrefabUses class="section" :recipe="selected" />
+
 					<div class="section" v-if="!selected.base">
 						<div class="row header">Components and children</div>
 						<div class="row" v-if="members.length === 0"><i>Empty object: no components yet.</i></div>
@@ -249,6 +251,7 @@
 </template>
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
+import PrefabUses from './PrefabUses.vue';
 import WindowComponent from './WindowComponent.vue';
 import {
 	CreateAssetFromSelectionMessage,
@@ -278,7 +281,7 @@ import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
  */
 export default defineComponent({
 	name: 'AssetsComponent',
-	components: { InputPlaceholder, SelectMenu, WindowComponent },
+	components: { InputPlaceholder, PrefabUses, SelectMenu, WindowComponent },
 	data() {
 		return {
 			title: 'Assets',

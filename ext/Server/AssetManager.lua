@@ -3,8 +3,9 @@
 ---asset is and why it is a recipe).
 ---
 ---Owns: the asset library in mod.db (table `assets`, one row per asset holding its current recipe and
----the guids of every earlier version), every edit (each a new immutable version), publishing recipes
----to the clients (on change and on join), and moving live instances onto a new version.
+---the guids of every earlier version, and table `asset_versions` with the recipes of the last versions),
+---every edit (each a new immutable version), publishing recipes to the clients (on change and on join),
+---and moving live instances onto a new version.
 ---
 ---Edits are ops, applied as one batch = one version:
 ---  addMember    { member = { typeName, blueprint, transform?, fields?, label?, key?, realm? }, index? }
@@ -16,6 +17,7 @@
 ---  connect      { connection = { kind, source, sourceField, target, targetField, targetType? } }
 ---  disconnect   { id }
 ---  revertOverride { index }                           (variants: drop one recorded override)
+---  goBack       { version }                           (everything as it was in a version of asset_versions)
 ---On a VARIANT (recipe.base set) the ops are not applied to a member list; they are RECORDED as the
 ---variant's overrides over its base (AssetFactory:Effective), so the base can change under them.
 AssetManager = class 'AssetManager'
@@ -23,6 +25,8 @@ AssetManager = class 'AssetManager'
 local m_Logger = Logger("AssetManager", true)
 
 local TABLE = "assets"
+local VERSIONS_TABLE = "asset_versions"
+local KEPT_VERSIONS = 50
 
 function AssetManager:__init()
 	self.m_TableReady = false
@@ -32,6 +36,7 @@ function AssetManager:__init()
 	NetEvents:Subscribe('AssetManager:CreateVariant', self, self.OnNetCreateVariant)
 	NetEvents:Subscribe('AssetManager:CreateFromSelection', self, self.OnNetCreateFromSelection)
 	NetEvents:Subscribe('AssetManager:List', self, self.OnNetList)
+	NetEvents:Subscribe('AssetManager:ListVersions', self, self.OnNetListVersions)
 	NetEvents:Subscribe('AssetManager:Reparent', self, self.OnNetReparent)
 	NetEvents:Subscribe('AssetManager:Unparent', self, self.OnNetUnparent)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
@@ -59,6 +64,16 @@ function AssetManager:CreateTable()
 		m_Logger:Error('Asset table still missing after CREATE (' .. tostring(SQL:Error()) .. ')')
 		return false
 	end
+
+	if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. VERSIONS_TABLE .. ' (name TEXT, version INTEGER, timestamp INTEGER, ' ..
+		'author TEXT, change TEXT, data TEXT, PRIMARY KEY (name, version));') then
+		m_Logger:Error('Failed to create the table of asset versions: ' .. tostring(SQL:Error()))
+		return false
+	end
+
+	-- A library from before the table has only the current versions.
+	SQL:Query('INSERT OR IGNORE INTO ' .. VERSIONS_TABLE ..
+		" SELECT name, version, timestamp, '', '', data FROM " .. TABLE)
 
 	self.m_TableReady = true
 
@@ -98,6 +113,29 @@ function AssetManager:Store(p_Recipe)
 	end
 
 	return true
+end
+
+---Keeps the version that Store wrote, so that an author can go back to it.
+---@param p_Author string|nil
+---@param p_Change string|nil what the author did
+function AssetManager:KeepVersion(p_Recipe, p_Author, p_Change)
+	if not SQL:Query('INSERT OR IGNORE INTO ' .. VERSIONS_TABLE .. ' SELECT name, version, timestamp, ?, ?, data FROM ' ..
+		TABLE .. ' WHERE name = ?', p_Author or '', p_Change or '', p_Recipe.name) then
+		m_Logger:Error('Failed to keep version ' .. p_Recipe.version .. ' of ' .. p_Recipe.name .. ': ' .. tostring(SQL:Error()))
+	end
+
+	SQL:Query('DELETE FROM ' .. VERSIONS_TABLE .. ' WHERE name = ? AND version <= ?', p_Recipe.name,
+		p_Recipe.version - KEPT_VERSIONS)
+end
+
+---The kept versions of an asset, newest first: { version, timestamp, author, change }.
+function AssetManager:VersionsOf(p_Name)
+	if not self:CreateTable() then
+		return {}
+	end
+
+	return SQL:Query('SELECT version, timestamp, author, change FROM ' .. VERSIONS_TABLE ..
+		' WHERE name = ? ORDER BY version DESC', p_Name) or {}
 end
 
 ---Load the library into the factory (both realms build from it: the server here, clients from the
@@ -229,7 +267,7 @@ end
 ---Commit `p_Recipe` (already a new version) after proving it builds on this realm. On failure the
 ---previous recipe is restored and nothing is stored or published.
 ---@return boolean ok, string|nil err
-function AssetManager:Commit(p_Recipe, p_Previous)
+function AssetManager:Commit(p_Recipe, p_Previous, p_Author, p_Change)
 	AssetFactory:SetRecipe(p_Recipe)
 	local s_BP, s_Err = AssetFactory:Materialize(p_Recipe)
 
@@ -253,6 +291,8 @@ function AssetManager:Commit(p_Recipe, p_Previous)
 		return false, 'database write failed'
 	end
 
+	self:KeepVersion(p_Recipe, p_Author, p_Change)
+
 	return true
 end
 
@@ -270,7 +310,7 @@ end
 
 ---Create an empty asset (a new GameObject from nothing), or one with the given initial members.
 ---@return boolean ok, table|string recipe or error
-function AssetManager:Create(p_Name, p_Members, p_Connections)
+function AssetManager:Create(p_Name, p_Members, p_Connections, p_Author)
 	if not ValidName(p_Name) then
 		return false, 'an asset needs a name of letters, digits, space, _ - . (max 64)'
 	end
@@ -299,7 +339,7 @@ function AssetManager:Create(p_Name, p_Members, p_Connections)
 		end
 	end
 
-	local s_Ok, s_Err = self:Commit(s_Recipe, nil)
+	local s_Ok, s_Err = self:Commit(s_Recipe, nil, p_Author, 'Create')
 
 	if not s_Ok then
 		return false, s_Err
@@ -312,7 +352,7 @@ function AssetManager:Create(p_Name, p_Members, p_Connections)
 end
 
 ---A variant of `p_Base`: no members of its own, only overrides recorded over the base.
-function AssetManager:CreateVariant(p_Name, p_Base)
+function AssetManager:CreateVariant(p_Name, p_Base, p_Author)
 	if not ValidName(p_Name) then
 		return false, 'an asset needs a name of letters, digits, space, _ - . (max 64)'
 	end
@@ -331,7 +371,7 @@ function AssetManager:CreateVariant(p_Name, p_Base)
 	s_Recipe.base = p_Base
 	s_Recipe.ops = {}
 
-	local s_Ok, s_Err = self:Commit(s_Recipe, nil)
+	local s_Ok, s_Err = self:Commit(s_Recipe, nil, p_Author, 'Create')
 
 	if not s_Ok then
 		return false, s_Err
@@ -387,6 +427,31 @@ local function NormalizeMember(p_Member)
 	end
 
 	return s_Member
+end
+
+---Gives `p_Recipe` the content that it had in a kept version.
+---@return string|nil err
+function AssetManager:GoBack(p_Recipe, p_Version)
+	local s_Name = 'version ' .. tostring(p_Version):gsub('%.0$', '')
+	local s_Rows = SQL:Query('SELECT data FROM ' .. VERSIONS_TABLE .. ' WHERE name = ? AND version = ?', p_Recipe.name,
+		tonumber(p_Version))
+	local s_Old = s_Rows and s_Rows[1] and json.decode(s_Rows[1].data)
+
+	if not s_Old then
+		return s_Name .. ' of ' .. p_Recipe.name .. ' is not in the library any more'
+	end
+
+	for l_Name, _ in pairs(AssetFactory:Dependencies(s_Old)) do
+		if AssetFactory:GetRecipe(l_Name) == nil then
+			return s_Name .. ' needs ' .. l_Name .. ', which was deleted'
+		end
+
+		if AssetFactory:DependsOn(l_Name, p_Recipe.name) then
+			return s_Name .. ' holds ' .. l_Name .. ', which now holds ' .. p_Recipe.name
+		end
+	end
+
+	p_Recipe.members, p_Recipe.connections, p_Recipe.ops = s_Old.members, s_Old.connections, s_Old.ops
 end
 
 ---Apply ops to `p_Recipe` IN PLACE (the caller hands a fresh version). Variants record them.
@@ -542,6 +607,8 @@ function AssetManager:ApplyOps(p_Recipe, p_Ops)
 			else
 				table.remove(p_Recipe.ops, s_Index)
 			end
+		elseif s_Kind == 'goBack' then
+			s_Err = self:GoBack(p_Recipe, l_Op.version)
 		else
 			s_Err = 'unknown op ' .. tostring(s_Kind)
 		end
@@ -558,8 +625,9 @@ end
 ---get a new version too, and every live instance of a changed asset is moved onto its new version.
 ---`p_BaseVersion`, when given, is the version the author built the ops against. A batch built on an
 ---older version is refused, so an undo never applies to a recipe another editor changed meanwhile.
+---`p_Change` says what the author did, for the list of versions.
 ---@return boolean ok, table|string recipe or error, table|nil changed asset names, string|nil note for the author
-function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion)
+function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion, p_Change)
 	local s_Current = AssetFactory:GetRecipe(p_Name)
 
 	if s_Current == nil then
@@ -579,7 +647,7 @@ function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion)
 		return false, s_Err
 	end
 
-	s_Ok, s_Err = self:Commit(s_Next, s_Current)
+	s_Ok, s_Err = self:Commit(s_Next, s_Current, p_Sender, p_Change)
 
 	if not s_Ok then
 		return false, s_Err
@@ -605,7 +673,7 @@ function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion)
 				for l_Dep, _ in pairs(AssetFactory:Dependencies(l_Recipe)) do
 					if s_ChangedNames[l_Dep] then
 						local s_DepNext = NextVersion(l_Recipe)
-						local s_DepOk, s_DepErr = self:Commit(s_DepNext, l_Recipe)
+						local s_DepOk, s_DepErr = self:Commit(s_DepNext, l_Recipe, p_Sender, 'New version of ' .. l_Dep)
 
 						if s_DepOk then
 							s_Changed[#s_Changed + 1] = s_DepNext
@@ -773,6 +841,8 @@ function AssetManager:Delete(p_Name)
 		return false, 'database delete failed'
 	end
 
+	SQL:Query('DELETE FROM ' .. VERSIONS_TABLE .. ' WHERE name = ?', p_Name)
+
 	-- Its built containers stay pinned until the level ends: entities built from them may still be
 	-- tearing down. Only the recipe goes, so it can no longer be spawned or listed.
 	AssetFactory:RemoveRecipe(p_Name)
@@ -850,7 +920,7 @@ end
 ---blueprint (an asset instance becomes a nested asset), at its transform relative to the first object
 ---(the pivot). The objects stay.
 ---@return boolean ok, table recipe | string error
-function AssetManager:CreateFromSelection(p_Name, p_Guids)
+function AssetManager:CreateFromSelection(p_Name, p_Guids, p_Author)
 	local s_Objects = {}
 
 	for _, l_Guid in ipairs(p_Guids or {}) do
@@ -893,7 +963,7 @@ function AssetManager:CreateFromSelection(p_Name, p_Guids)
 		end
 	end
 
-	return self:Create(p_Name, s_Members)
+	return self:Create(p_Name, s_Members, nil, p_Author)
 end
 
 ---The asset instance (root) an object is, or nil.
@@ -941,7 +1011,7 @@ function AssetManager:Reparent(p_ChildGuids, p_ParentGuid, p_Sender)
 	end
 
 	-- Edit first (refuses a cycle: an asset instance moved into itself or into something it nests).
-	local s_Ok, s_Result = self:Edit(s_Name, s_Ops, p_Sender)
+	local s_Ok, s_Result = self:Edit(s_Name, s_Ops, p_Sender, nil, 'Add selection')
 
 	if not s_Ok then
 		return false, s_Result
@@ -980,7 +1050,8 @@ function AssetManager:Unparent(p_ChildGuid, p_Sender)
 	s_Data.timeStamp = nil
 	s_Data.parentData = GameObjectParentData:GetRootParentData()
 
-	local s_Ok, s_Err = self:Edit(s_Name, { { op = 'removeMember', key = s_Key } }, p_Sender)
+	local s_Ok, s_Err = self:Edit(s_Name, { { op = 'removeMember', key = s_Key } }, p_Sender, nil,
+		'Take out ' .. tostring(s_Child.name):match('[^/]*$'))
 
 	if not s_Ok then
 		return false, s_Err
@@ -1204,6 +1275,8 @@ function AssetManager:RestoreFromProject(p_Assets)
 				if not self:Store(s_Saved) then
 					s_Problems[#s_Problems + 1] = 'Asset ' .. tostring(s_Saved.name) .. ' could not be added to the library'
 				end
+
+				self:KeepVersion(s_Saved, nil, 'From a project')
 			elseif tostring(s_Current.guid):upper() ~= tostring(s_Saved.guid):upper() then
 				local s_Known = false
 
@@ -1271,7 +1344,7 @@ function AssetManager:OnNetCreate(p_Player, p_Json)
 	end
 
 	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result = self:Create(s_Args.name, s_Args.members, s_Args.connections)
+	local s_Ok, s_Result = self:Create(s_Args.name, s_Args.members, s_Args.connections, p_Player.name)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
 end
 
@@ -1281,7 +1354,8 @@ function AssetManager:OnNetEdit(p_Player, p_Json)
 	end
 
 	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result, _, s_Note = self:Edit(s_Args.name, s_Args.ops, p_Player.name, tonumber(s_Args.baseVersion))
+	local s_Ok, s_Result, _, s_Note = self:Edit(s_Args.name, s_Args.ops, p_Player.name, tonumber(s_Args.baseVersion),
+		s_Args.change)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version, note = s_Note } or s_Result)
 end
 
@@ -1300,7 +1374,7 @@ function AssetManager:OnNetCreateVariant(p_Player, p_Json)
 	end
 
 	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result = self:CreateVariant(s_Args.name, s_Args.base)
+	local s_Ok, s_Result = self:CreateVariant(s_Args.name, s_Args.base, p_Player.name)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
 end
 
@@ -1311,7 +1385,7 @@ function AssetManager:OnNetCreateFromSelection(p_Player, p_Json)
 
 	local s_Args = json.decode(p_Json or '{}') or {}
 	-- The editor of the player replaces the objects itself, so that its History has the step.
-	local s_Ok, s_Error = self:CreateFromSelection(s_Args.name, s_Args.guids)
+	local s_Ok, s_Error = self:CreateFromSelection(s_Args.name, s_Args.guids, p_Player.name)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Args.name } or s_Error)
 end
 
@@ -1336,6 +1410,10 @@ end
 
 function AssetManager:OnNetList(p_Player)
 	NetEvents:SendTo('MapEditor:Assets', p_Player, self:PayloadFor(self:LibraryInOrder(), nil, true))
+end
+
+function AssetManager:OnNetListVersions(p_Player, p_Name)
+	NetEvents:SendToLocal('MapEditorClient:AssetVersions', p_Player, json.encode({ name = p_Name, versions = self:VersionsOf(p_Name) }))
 end
 
 AssetManager = AssetManager()

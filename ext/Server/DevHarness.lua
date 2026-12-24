@@ -472,6 +472,8 @@ function DevHarness:RegisterCommands()
 		elseif s_Verb == "place" then
 			local s_Ok, s_Result = AssetManager:Place(p_Args[2], Decode(p_Args[3], nil), "harness", nil, p_Args[4])
 			return s_Ok and Reply({ guid = s_Result }) or Fail(s_Result)
+		elseif s_Verb == "versions" then
+			return Reply(AssetManager:VersionsOf(p_Args[2]))
 		elseif s_Verb == "instances" then
 			local s_Out = {}
 
@@ -554,7 +556,7 @@ function DevHarness:RegisterCommands()
 				interfaceHasConnections = s_Typed.interfaceHasConnections })
 		end
 
-		return Fail("usage: mapeditor.asset list|get|create|edit|variant|delete|place|instances|fromselection|built ...")
+		return Fail("usage: mapeditor.asset list|get|create|edit|variant|delete|place|versions|instances|fromselection|built ...")
 	end)
 
 	self:Register("mapeditor.gameplay", function(p_Self, p_Args)

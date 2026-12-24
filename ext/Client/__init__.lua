@@ -94,6 +94,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ReceivePrefab', self, self.OnReceivePrefab)
 	NetEvents:Subscribe('MapEditorClient:PrefabResult', self, self.OnPrefabResult)
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
+	NetEvents:Subscribe('MapEditorClient:AssetVersions', self, self.OnAssetVersions)
 	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
 	NetEvents:Subscribe('MapEditor:TerrainLayer', TerrainBrush, TerrainBrush.OnLayer)
 	NetEvents:Subscribe('MapEditor:TerrainServerStatus', TerrainBrush, TerrainBrush.OnServerStatus)
@@ -515,6 +516,11 @@ function MapEditorClient:OnAssetResult(p_Json)
 	if s_Ok and type(s_Data) == 'table' then
 		WebUpdater:AddUpdate('AssetResult', s_Data)
 	end
+end
+
+--- The versions of an asset that the library keeps: { name, versions }.
+function MapEditorClient:OnAssetVersions(p_Json)
+	WebUpdater:AddUpdate('SetAssetVersions', json.decode(p_Json))
 end
 
 --- The server's answer to a vehicle-part edit or describe (VehiclePartManager): { ok, error?, entry? | describe? }.

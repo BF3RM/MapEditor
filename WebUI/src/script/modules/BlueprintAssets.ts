@@ -9,7 +9,7 @@ import Vue from 'vue';
 import EditAssetCommand from '@/script/commands/EditAssetCommand';
 import SpawnGameObjectCommand from '@/script/commands/SpawnGameObjectCommand';
 import { ListAssetsMessage } from '@/script/messages/MessagesIndex';
-import { IAssetConnection, IAssetMember, IAssetRecipe, signals } from '@/script/modules/Signals';
+import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetVersion, signals } from '@/script/modules/Signals';
 import { GameObject } from '@/script/types/GameObject';
 import Instance from '@/script/types/ebx/Instance';
 import Partition from '@/script/types/ebx/Partition';
@@ -31,6 +31,7 @@ const assetPrefix = 'MapEditor/Assets/';
 
 export const store = Vue.observable({
 	recipes: {} as Record<string, IAssetRecipe>,
+	versions: {} as Record<string, IAssetVersion[]>,
 	types: {} as Record<string, EBX.JSON.Instance>
 });
 let requested = false;
@@ -56,10 +57,19 @@ export function requestAssets() {
 	}
 }
 
+signals.setAssetVersions.connect(({ name, versions }) => {
+	store.versions = { ...store.versions, [name]: versions };
+});
+
 /** The asset a placed object is an instance of, or '' for a stock blueprint. */
 export function assetNameOf(gameObject: GameObject): string {
 	const name = String((gameObject.blueprintCtrRef && gameObject.blueprintCtrRef.name) || '');
 	return name.startsWith(assetPrefix) ? name.slice(assetPrefix.length) : '';
+}
+
+/** The placed instances of an asset, also those inside other assets. */
+export function instancesOf(name: string): GameObject[] {
+	return window.editor.gameObjects.values().filter((gameObject) => assetNameOf(gameObject) === name);
 }
 
 /** Places one instance of an asset. */
@@ -180,6 +190,16 @@ function newKey() {
 
 function execute(recipe: IAssetRecipe, ops: any[], undoOps: any[], name: string) {
 	window.editor.execute(new EditAssetCommand(recipe.name, ops, undoOps, name));
+}
+
+/** Gives an asset the content of a kept version, as its newest version. */
+export function goBackToVersion(recipe: IAssetRecipe, version: number) {
+	execute(
+		recipe,
+		[{ op: 'goBack', version }],
+		[{ op: 'goBack', version: recipe.version }],
+		'Go back to version ' + version
+	);
 }
 
 /** Adds a component or child blueprint and returns its node id. */
