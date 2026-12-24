@@ -102,6 +102,7 @@ export default class VEXTInterface {
 			DependencyResult: signals.dependencyResult.emit,
 			SetBlueprintOverrides: (payload: any) => this.SetBlueprintOverrides(payload),
 			CommandRefused: (payload: any) => {
+				window.LogError(payload?.type + ' failed: ' + payload?.reason);
 				editor.history.onCommandRefused(payload || {});
 				signals.commandRefused.emit(payload || {});
 			},
@@ -212,6 +213,7 @@ export default class VEXTInterface {
 
 	public SendCommand(command: VextCommand) {
 		command.sender = editor.playerName;
+		command.history = command.history || editor.history.sending;
 
 		if (this.paused) {
 			window.Log(LOGLEVEL.VERBOSE, 'Out: ' + command.type);

@@ -21,6 +21,7 @@ FAIL=0
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
 node "$HERE/gameface_css.test.mjs" "$WEBUI/src" || FAIL=1
 node "$HERE/late_transform.test.mjs" || FAIL=1
+node "$HERE/failed_command.test.mjs" "$WEBUI/src" || FAIL=1
 
 if (( FAIL )); then echo "webui tests: FAILURES"; exit 1; fi
 echo "webui tests: all passed"
