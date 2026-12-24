@@ -40,8 +40,8 @@ end
 
 local m_ConnectionTypes = { EventConnection = true, PropertyConnection = true, LinkConnection = true }
 -- Material parameter structs a mesh material override may add, such as a colour the material leaves at the shader's
--- default. Like a connection, the engine builds no entity from one.
-local m_ParameterTypes = { VectorShaderParameter = true }
+-- default, and the health states of a static model. Like a connection, the engine builds no entity from one.
+local m_ParameterTypes = { VectorShaderParameter = true, HealthStateData = true }
 
 function EBXManager:IsAddAllowed(p_TypeName)
 	return ME_CONFIG.COMPONENT_ADD_UNRESTRICTED == true or m_ConnectionTypes[p_TypeName] == true or
