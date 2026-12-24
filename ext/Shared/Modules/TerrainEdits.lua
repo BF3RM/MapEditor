@@ -128,6 +128,8 @@ end
 
 --- The editor's layer belongs to the level it was made on, so it is dropped -- unless a project load
 --- asked for it to be carried (CarryIntoNextLevel): then OnLoadResources gives it to the next level.
+--- No RevertAll here: during Level:Destroy it writes heights back into the level that goes, and the process died during
+--- the next load (docs/terrain-editing.md).
 function TerrainEdits:OnLevelDestroy()
 	local s_Count = #self.m_Order
 	local s_Frozen = self:IsFrozen()
@@ -154,11 +156,10 @@ function TerrainEdits:OnLevelDestroy()
 		return
 	end
 
-	self:RevertEngine()
 	self:ResetVars()
 
 	if s_Count > 0 then
-		m_Logger:Write("Level destroyed: reverted " .. s_Count .. " terrain stroke(s)")
+		m_Logger:Write("Level destroyed: dropped " .. s_Count .. " terrain stroke(s)")
 	end
 end
 
