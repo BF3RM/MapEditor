@@ -115,15 +115,6 @@ function Placeholders:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bluepri
 		instanceGuid = tostring(p_BlueprintInstanceGuid),
 	}
 
-	GameObjectManager:KeepReplacedVanilla(s_GameObject)
-
-	-- The level's own object of a second edit is known only from the first one.
-	local s_Clone = GameObjectManager.m_InstanceClones[tostring(s_Guid)]
-
-	if s_Clone ~= nil and s_Clone.vanillaRef ~= nil then
-		s_GameObject.originalRef = CtrRef(s_Clone.vanillaRef)
-	end
-
 	self:Mark(s_GameObject)
 	GameObjectManager:EnterInPrefab(s_GameObject)
 	GameObjectManager:AddGameObjectToTable(s_GameObject)
