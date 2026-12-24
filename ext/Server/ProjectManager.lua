@@ -567,12 +567,25 @@ end
 ---@param p_GameMode string
 ---@param p_Round integer
 function ProjectManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
-	if self.m_ProjectLoadingState == ProjectLoadingState.PendingLevelLoad then
-		self.m_ProjectLoadingState = ProjectLoadingState.PendingProjectLoad
-	end
-
 	self.m_MapName = p_Map:gsub(".*/", "")
 	self.m_GameMode = p_GameMode:gsub(".*/", "")
+
+	local s_Header = self.m_CurrentProjectHeader
+
+	-- The open project also comes back when the level restarts on its own (the round ended). It used to stay
+	-- open with none of its objects placed, and a save from there would have been a save without them.
+	if self.m_ProjectLoadingState == ProjectLoadingState.PendingLevelLoad or
+		(s_Header ~= nil and s_Header.id ~= nil and self:IsForRunningLevel(s_Header)) then
+		self.m_ProjectLoadingState = ProjectLoadingState.PendingProjectLoad
+	end
+end
+
+---Whether a project was made for the map and mode that are running.
+---@return boolean
+function ProjectManager:IsForRunningLevel(p_Header)
+	return self.m_MapName ~= nil and p_Header.mapName ~= nil and
+		self.m_MapName:gsub(".*/", "") == p_Header.mapName:gsub(".*/", "") and
+		tostring(ContentPacks:LayoutMode(self.m_MapName, self.m_GameMode)):gsub(".*/", "") == tostring(p_Header.gameModeName):gsub(".*/", "")
 end
 
 function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
@@ -805,9 +818,7 @@ function ProjectManager:CanLoadInPlace(p_Header, p_ProjectId)
 		return false, 'load-screen injection is on'
 	end
 
-	if self.m_MapName == nil or p_Header.mapName == nil or
-		self.m_MapName:gsub(".*/", "") ~= p_Header.mapName:gsub(".*/", "") or
-		tostring(ContentPacks:LayoutMode(self.m_MapName, self.m_GameMode)):gsub(".*/", "") ~= tostring(p_Header.gameModeName):gsub(".*/", "") then
+	if not self:IsForRunningLevel(p_Header) then
 		return false, 'another map or mode'
 	end
 
@@ -1234,22 +1245,34 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 			local s_Guid = l_GameObjectSaveData.guid:upper()
 			local s_BpName = l_GameObjectSaveData.blueprintCtrRef and l_GameObjectSaveData.blueprintCtrRef.name
 
-			if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName then
-				table.insert(s_SaveFileCommands, {
+			local function AddCommand(p_Type, p_TransferData)
+				local s_Command = {
 					guid = s_Guid,
 					sender = "LoadingSaveFile",
-					type = CommandActionType.SetObjectNameCommand,
-					gameObjectTransferData = { guid = s_Guid, name = l_GameObjectSaveData.name }
-				})
+					type = p_Type,
+					gameObjectTransferData = p_TransferData
+				}
+
+				-- The server may not have a vanilla object before the first client joins: a command with a
+				-- record waits for that (ServerTransactionManager:QueueCommands), without one it fails.
+				if l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
+					l_GameObjectSaveData.origin == GameObjectOriginType.NoHavok then
+					ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
+				end
+
+				table.insert(s_SaveFileCommands, s_Command)
+			end
+
+			if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName then
+				AddCommand(CommandActionType.SetObjectNameCommand, { guid = s_Guid, name = l_GameObjectSaveData.name })
 			end
 
 			if l_GameObjectSaveData.isEnabled == false then
-				table.insert(s_SaveFileCommands, {
-					guid = s_Guid,
-					sender = "LoadingSaveFile",
-					type = CommandActionType.DisableGameObjectCommand,
-					gameObjectTransferData = { guid = s_Guid }
-				})
+				AddCommand(CommandActionType.DisableGameObjectCommand, { guid = s_Guid })
+			end
+
+			if l_GameObjectSaveData.isSelectable == false then
+				AddCommand(CommandActionType.SetSelectableCommand, { guid = s_Guid, isSelectable = false })
 			end
 		end
 	end

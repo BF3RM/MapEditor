@@ -11,7 +11,9 @@ import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasic
 export default class InstanceManager {
 	private static instance: InstanceManager;
 	private readonly maxCount = 100000;
-	private entityIds: number[] = [];
+	// Keyed by the object: the game reuses instanceIds as soon as an entity is freed.
+	private entities: SpatialGameEntity[] = [];
+	private indices = new Map<SpatialGameEntity, number>();
 	private boxGeom = new BoxGeometry(1, 1, 1);
 
 	private material = new MeshBasicMaterial({
@@ -37,28 +39,30 @@ export default class InstanceManager {
 	}
 
 	public getNumberOfEntities(): number {
-		return this.entityIds.length;
+		return this.entities.length;
 	}
 
-	public getEntityId(index: number): number {
-		return this.entityIds[index];
+	public getEntity(index: number): SpatialGameEntity | undefined {
+		return this.entities[index];
 	}
 
 	private swapInstances(index1: number, index2: number) {
-		// Cache stuff in entityIds[index1]
+		// Cache stuff in entities[index1]
 		const cachedMatrix = new Matrix4();
 		this.instancedMesh.getMatrixAt(index1, cachedMatrix);
-		const cachedInstanceId = this.entityIds[index1];
+		const cachedEntity = this.entities[index1];
 
-		// Put entityIds[index2] info in entityIds[index1]
+		// Put entities[index2] info in entities[index1]
 		const matrix = new Matrix4();
 		this.instancedMesh.getMatrixAt(index2, matrix);
 		this.instancedMesh.setMatrixAt(index1, matrix);
-		this.entityIds[index1] = this.entityIds[index2];
+		this.entities[index1] = this.entities[index2];
+		this.indices.set(this.entities[index1], index1);
 
-		// Put cached info in entityIds[index2]
+		// Put cached info in entities[index2]
 		this.instancedMesh.setMatrixAt(index2, cachedMatrix);
-		this.entityIds[index2] = cachedInstanceId;
+		this.entities[index2] = cachedEntity;
+		this.indices.set(cachedEntity, index2);
 	}
 
 	private setMatrixFromSpatialEntity(entity: SpatialGameEntity, index: number) {
@@ -70,35 +74,40 @@ export default class InstanceManager {
 	}
 
 	AddFromSpatialEntity(entity: SpatialGameEntity) {
-		if (this.entityIds.includes(entity.instanceId)) {
-			console.error('Entity with id ' + entity.instanceId + ' already exists');
+		// Adding is deferred by a frame, the entity can be deleted in between.
+		if (entity.deleted || this.indices.has(entity)) {
 			return;
 		}
-		this.entityIds.push(entity.instanceId);
-		this.instancedMesh.setColorAt(this.entityIds.length - 1, SpatialGameEntity.HIGHLIGHTED_COLOR);
+		const index = this.entities.push(entity) - 1;
+		this.indices.set(entity, index);
+		this.instancedMesh.setColorAt(index, SpatialGameEntity.HIGHLIGHTED_COLOR);
 
-		this.setMatrixFromSpatialEntity(entity, this.entityIds.length - 1);
+		this.setMatrixFromSpatialEntity(entity, index);
 		// Don't increase count because we assume is not visible yet.
 	}
 
 	DeleteSpatialEntity(entity: SpatialGameEntity) {
-		const index = this.entityIds.findIndex((el) => el === entity.instanceId);
+		let index = this.indices.get(entity);
 
-		if (index === -1) {
+		if (index === undefined) {
 			// Double-delete is harmless and happens when an object is torn down from two paths
 			// (respawn refresh + deletion). Don't log per call — see SetVisibility.
 			return;
 		}
 
+		if (index < this.instancedMesh.count) {
+			// If it was visible move it behind the last visible instance
+			this.instancedMesh.count--;
+			this.swapInstances(this.instancedMesh.count, index);
+			index = this.instancedMesh.count;
+		}
+
 		// Swap [index] and [length-1] instances and pop
 		// instance
-		this.swapInstances(this.entityIds.length - 1, index);
-		this.entityIds.pop();
-
-		if (index < this.instancedMesh.count) {
-			// If it was visible decrease count by 1 as it got removed
-			this.instancedMesh.count--;
-		}
+		this.swapInstances(this.entities.length - 1, index);
+		this.entities.pop();
+		this.indices.delete(entity);
+		this.instancedMesh.instanceMatrix.needsUpdate = true;
 	}
 
 	SetMatrixFromSpatialEntity(entity: SpatialGameEntity) {
@@ -106,9 +115,8 @@ export default class InstanceManager {
 			return;
 		}
 
-		const n = this.entityIds.findIndex((el) => el === entity.instanceId);
-		// n === -1 would index the instanced mesh out of bounds rather than merely logging.
-		if (n === -1) {
+		const n = this.indices.get(entity);
+		if (n === undefined) {
 			return;
 		}
 
@@ -120,9 +128,8 @@ export default class InstanceManager {
 			return;
 		}
 
-		const n = this.entityIds.findIndex((el) => el === entity.instanceId);
-		// setColorAt(-1, ...) writes outside the instance buffer — guard before touching it.
-		if (n === -1) {
+		const n = this.indices.get(entity);
+		if (n === undefined) {
 			return;
 		}
 
@@ -143,8 +150,8 @@ export default class InstanceManager {
 			return;
 		}
 
-		const n = this.entityIds.findIndex((el) => el === entity.instanceId);
-		if (n === -1) {
+		const n = this.indices.get(entity);
+		if (n === undefined) {
 			return;
 		}
 		if (visible) {

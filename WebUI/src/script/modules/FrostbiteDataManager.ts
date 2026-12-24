@@ -1,7 +1,6 @@
 import { signals } from '@/script/modules/Signals';
 import JSZip from 'jszip';
 import { JSZipUtils } from '@/script/libs/jszip-utils';
-import { FBBundle } from '@/script/types/gameData/FBBundle';
 import { FBSuperBundle } from '@/script/types/gameData/FBSuperBundle';
 import { Dictionary } from 'typescript-collections';
 import { FBPartition } from '@/script/types/gameData/FBPartition';
@@ -11,7 +10,6 @@ import { CommandActionResult } from '@/script/types/CommandActionResult';
 
 export class FrostbiteDataManager {
 	public superBundles = new Dictionary<string, FBSuperBundle>();
-	public bundles = new Dictionary<string, FBBundle>();
 	public partitions = new Dictionary<string, FBPartition>();
 
 	public assetHashes = new Dictionary<string, string>();
@@ -29,14 +27,6 @@ export class FrostbiteDataManager {
 				name: 'all',
 				chunkCount: 0,
 				bundleCount: 0
-			})
-		);
-		this.bundles.setValue(
-			'all',
-			new FBBundle({
-				name: 'all',
-				partitionCount: 0,
-				size: 0
 			})
 		);
 
@@ -108,9 +98,6 @@ export class FrostbiteDataManager {
 				case 'superbundles':
 					scope.superBundles.setValue(entryName, new FBSuperBundle(entry));
 					break;
-				case 'bundles':
-					scope.bundles.setValue(entryName, new FBBundle(entry));
-					break;
 				case 'partitions':
 					// eslint-disable-next-line no-case-declarations
 					const partition = new FBPartition(entry.name, entry.guid, entry.primaryInstance, entry.instances);
@@ -124,12 +111,6 @@ export class FrostbiteDataManager {
 		console.log('Loaded ' + fileName);
 	}
 
-	public getBundle(path: string) {
-		/*
-		return this.bundles[path];
-		 */
-	}
-
 	public getSuperBundles() {
 		/*
 		const scope = this;
@@ -138,32 +119,6 @@ export class FrostbiteDataManager {
 			superBundles[superBundleName] = scope.superBundles[superBundleName];
 		});
 		return superBundles;
-
-		 */
-	}
-
-	public getBundles(superBundleName?: string) {
-		/*
-		const scope = this;
-		const bundles = [];
-
-		if (p_SuperBundleName === undefined || p_SuperBundleName.toLowerCase() === 'all') {
-			return scope.bundles;
-		} else if (scope.superBundles[p_SuperBundleName.toLowerCase()] !== undefined) {
-			const bundlesRaw = scope.getBundlesRaw(p_SuperBundleName);
-			Object.values(bundlesRaw).forEach((bundle) => {
-				bundles.push(scope.getBundle(bundle));
-			});
-		}
-		return bundles;
-
-		 */
-	}
-
-	public getBundlesRaw(superBundleName?: string) {
-		/*
-		const scope = this;
-		return scope._files.superbundles[p_SuperBundleName.toLowerCase()].bundles;
 
 		 */
 	}
@@ -197,54 +152,6 @@ export class FrostbiteDataManager {
 
 	public getSuperBundle(superBundleName: string) {
 		// return this.superBundles[superBundleName.toLowerCase()];
-	}
-
-	public getPartitions(bundleName?: string) {
-		/*
-		const scope = this;
-		const partitions = {};
-
-		if (p_BundleName === undefined || p_BundleName.toLowerCase() === 'all') {
-			Object.keys(scope.files.bundles).forEach(function(bundleName) {
-				const bundle = scope.files.bundles[bundleName.toLowerCase()];
-				Object.values(bundle.partitions).forEach(function(partitionName) {
-					const partition = scope.getPartitionByName(partitionName);
-					if (partition !== undefined) {
-						partitions[partitionName] = scope.partitions[partitionName];
-					}
-				});
-			});
-		} else if (scope.files.bundles[p_BundleName.toLowerCase()] !== undefined) {
-			const bundle = scope.files.bundles[p_BundleName.toLowerCase()];
-			Object.values(bundle.partitions).forEach(function(partitionName) {
-				const partition = scope.getPartitionByName(partitionName);
-				if (partition !== undefined) {
-					partitions[partitionName] = scope.partitions[partitionName];
-				}
-			});
-		} else {
-			for (const key of Object.keys(scope.files.bundles)) {
-				if (key.startsWith(p_BundleName)) {
-					const bundle = scope.files.bundles[key];
-					Object.values(bundle.partitions).forEach( (partitionName) => {
-						const partition = scope.getPartitionByName(partitionName);
-						if (partition !== undefined) {
-							partitions[partition.name] = partition;
-						}
-					});
-				}
-			}
-		}
-		return partitions;
-		 */
-	}
-
-	public getBundlesReferencedIn(partitionName: string) {
-		/*
-		const superBundle = this.files.partitions[p_PartitionName.toLowerCase()];
-		return superBundle.bundlesReferencedIn;
-
-		 */
 	}
 
 	public getInstance(partitionGuid: Guid, instanceGuid: Guid): Instance | null {

@@ -7,6 +7,7 @@ import { SetTransformCommand } from '@/script/commands/SetTransformCommand';
 import BulkCommand from '@/script/commands/BulkCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
+import { descendantsAmong } from '@/script/modules/Ancestry';
 
 export class SelectionGroup extends THREE.Object3D {
 	public selectedGameObjects: GameObject[] = [];
@@ -166,11 +167,8 @@ export class SelectionGroup extends THREE.Object3D {
 			// Edge case:
 			// Selecting a parent of a selected object(s) should deselect that/those object(s) first.
 			if (this.selectedGameObjects.length > 0 && gameObject.children.length > 0) {
-				// Find out if each selected objects are descendants of the new object.
-				for (const selectedGo of this.selectedGameObjects) {
-					if ((selectedGo as GameObject).descendantOf(gameObject)) {
-						this.deselect(selectedGo);
-					}
+				for (const selectedGo of descendantsAmong(this.selectedGameObjects, gameObject)) {
+					this.deselect(selectedGo);
 				}
 			}
 		}

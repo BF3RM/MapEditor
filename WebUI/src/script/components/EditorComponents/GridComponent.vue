@@ -74,7 +74,7 @@ export default class GridComponent extends EditorComponent {
 		this.$nextTick(() => this.measure());
 		window.addEventListener('resize', this.measure);
 		// Delegated activation on the stable scroll container (per-item listeners drop
-		// clicks in Gameface). mousedown only -> exactly one spawn per press (no double).
+		// clicks in Gameface). one press -> one spawn, in AssetDrag.
 		const sc = this.$refs.scroller as HTMLElement;
 		if (sc) {
 			sc.addEventListener('mousedown', this.onGridActivate);
@@ -111,7 +111,8 @@ export default class GridComponent extends EditorComponent {
 		if (!item) {
 			return;
 		}
-		this.onClick(item);
+		// Acts on release: a click, or the end of a drag into the world.
+		window.editor.threeManager.assetDrag.press(e, el, item, () => this.onClick(item));
 	};
 
 	updated() {
@@ -176,10 +177,6 @@ export default class GridComponent extends EditorComponent {
 			out.push(items.slice(i, i + cols));
 		}
 		return out;
-	}
-
-	onMouseDown(e: any, item: Blueprint) {
-		window.editor.threeManager.onDragStart(e, item);
 	}
 
 	onClick(item: any) {

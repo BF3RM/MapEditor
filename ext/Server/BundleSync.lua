@@ -150,6 +150,13 @@ function BundleSync:OnRequestApply(p_Player, p_Json)
 		end
 	end
 
+	local s_TooMany = MeshBudget:Check(s_Manifest)
+
+	if s_TooMany ~= nil then
+		self:SendStatus(p_Player, { error = s_TooMany })
+		return false, s_TooMany
+	end
+
 	local s_Header = ProjectManager.m_CurrentProjectHeader
 	m_Logger:Write((p_Player and p_Player.name or "RCON") .. " applies " .. BundleManager:Encode(s_Manifest))
 

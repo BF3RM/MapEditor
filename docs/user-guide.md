@@ -15,13 +15,17 @@ entry or command that does it. Deeper documents are linked where a step has more
   Rime builds and project content. It reads the exact RMLevelLoaderGen revision in the pack's Saves.lua
   from a sibling checkout or fetches it into the local cache. Keep the generated files with the server mod.
   They include local game data and must stay out of source control. Subsequent runs reuse cached builds.
+  The script also adds the generated superbundles to `mod.json`; do not commit that change. Releases do not
+  include the generated files: the editor then loads bundles from the game's own superbundles.
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
+  With the content packs from `prepare_editor.py`, the first join downloads about 2.3 GB from the server, which took
+  8 minutes on one machine. Later joins use the cached files.
 
 ## 2. Edit
 
 - **Place:** find a blueprint in the **Project** panel (the level's blueprints, searchable) and click it: it is
   placed where the camera looks. **Select:** click the object, or pick it in the Hierarchy.
-  **Move/rotate/scale:** the gizmo, W / E / R. **F** frames the selection, Alt+LMB orbits.
+  **Move/rotate/scale:** the gizmo, W / E / R. **F** frames the selection, **F** again centres its origin, Alt+LMB orbits that point.
 - **Undo/redo:** Ctrl+Z / Ctrl+Shift+Z, also in the History panel. Every player on the server sees every edit.
 - **Inspector:** any field of the selected object's blueprint. The first edit clones the blueprint for that one
   object; the Overrides panel lists and reverts them, or applies one to every instance. See `ebx-editing.md`.

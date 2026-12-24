@@ -91,40 +91,6 @@ function LevelInjector:RegisterEvents()
 		-- Pump the chunk send-queue a few messages per frame.
 		Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 	end
-
-	self:RegisterTimeoutBump()
-end
-
--- Big injected loads take a while; bump the loading/ingame timeouts so the client/server don't
--- kick during a heavy load (proven technique from LevelLoaderGen & MapLoader — we were missing it).
-function LevelInjector:RegisterTimeoutBump()
-	local s_Timeout = 1000
-
-	if SharedUtils:IsClientModule() then
-		ResourceManager:RegisterInstanceLoadHandler(
-			Guid("C4DCACFF-ED8F-BC87-F647-0BC8ACE0D9B4"),
-			Guid("B479A8FA-67FF-8825-9421-B31DE95B551A"),
-			function(p_Instance)
-				p_Instance = ClientSettings(p_Instance)
-				p_Instance:MakeWritable()
-				p_Instance.loadingTimeout = math.max(s_Timeout, p_Instance.loadingTimeout or 0)
-				p_Instance.loadedTimeout = math.max(s_Timeout, p_Instance.loadedTimeout or 0)
-				p_Instance.ingameTimeout = math.max(s_Timeout, p_Instance.ingameTimeout or 0)
-			end
-		)
-	else
-		ResourceManager:RegisterInstanceLoadHandler(
-			Guid("C4DCACFF-ED8F-BC87-F647-0BC8ACE0D9B4"),
-			Guid("818334B3-CEA6-FC3F-B524-4A0FED28CA35"),
-			function(p_Instance)
-				p_Instance = ServerSettings(p_Instance)
-				p_Instance:MakeWritable()
-				p_Instance.loadingTimeout = math.max(s_Timeout, p_Instance.loadingTimeout or 0)
-				p_Instance.ingameTimeout = math.max(s_Timeout, p_Instance.ingameTimeout or 0)
-				p_Instance.timeoutTime = math.max(s_Timeout, p_Instance.timeoutTime or 0)
-			end
-		)
-	end
 end
 
 -- Objects per chunk. Small enough that a chunk NetEvent stays well under the reliable-message

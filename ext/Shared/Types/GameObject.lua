@@ -87,6 +87,7 @@ function GameObject:__init(arg)
 	self.variation = arg.variation
 	self.isDeleted = arg.isDeleted --> only vanilla objects, dont appear in the browser anymore. entities get disabled, because we cannot destroy them
 	self.isEnabled = arg.isEnabled
+	self.isSelectable = arg.isSelectable ~= false -- can it be picked in the viewport?
 	-- Placed but deliberately NOT instantiated: some gameplay prefabs (capture points) fault
 	-- natively inside CreateEntitiesFromBlueprint, so the editor represents them with a marker and
 	-- persists the real blueprint reference for the level loader. See GH #394.
@@ -100,6 +101,7 @@ function GameObject:__init(arg)
 	self:RegisterUserModifiableField("variation", arg.variation)
 	self:RegisterUserModifiableField("isDeleted", arg.isDeleted)
 	self:RegisterUserModifiableField("isEnabled", arg.isEnabled)
+	self:RegisterUserModifiableField("isSelectable", self.isSelectable)
 	self:RegisterUserModifiableField("overrides", self.overrides)
 end
 
@@ -175,6 +177,16 @@ function GameObject:Enable(p_AutoModified)
 	end
 
 	self:SetField("isEnabled", true, p_AutoModified)
+end
+
+-- Whether a click in the viewport can select this object and its children. Editor only: it changes
+-- nothing in the level, and the object can still be selected in the Scene Instances tree.
+function GameObject:SetSelectable(p_Selectable, p_AutoModified)
+	for _, l_ChildGameObject in pairs(self.children or {}) do
+		l_ChildGameObject:SetSelectable(p_Selectable, true)
+	end
+
+	self:SetField("isSelectable", p_Selectable, p_AutoModified)
 end
 
 function GameObject:MarkAsDeleted(p_AutoModified)
@@ -543,6 +555,14 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 		local s_Parent = GameObjectManager:GetGameObject(self.parentData.guid)
 
 		if s_Parent ~= nil then
+			-- Objects are created without a localTransform. Without an original value to compare with, moving
+			-- one back (undo) still counted as a change and was saved.
+			local s_Original = "localTransform" .. m_TraceableField_Suffix
+
+			if self[s_Original] == nil then
+				self[s_Original] = ToLocal(self["transform" .. m_TraceableField_Suffix], s_Parent["transform" .. m_TraceableField_Suffix])
+			end
+
 			local s_LocalTransform = ToLocal(self.transform, s_Parent.transform)
 			self:SetField("localTransform", s_LocalTransform, p_AutoModified)
 		else
@@ -563,6 +583,7 @@ function GameObject:GetGameObjectTransferData()
 		localTransform = self.localTransform,
 		variation = self.variation,
 		isEnabled = self.isEnabled,
+		isSelectable = self.isSelectable,
 		isDeleted = self.isDeleted,
 		creatorName = self.creatorName,
 		timeStamp = self.timeStamp,
