@@ -9,6 +9,8 @@ local m_Logger = Logger("GameObjectManager", false)
 local ADOPT_EVERY_FRAMES = 30
 local ADOPT_GIVE_UP_FRAMES = 900
 local ADOPT_MAX_HELD = 512
+-- Where the numbers of an object's effects start, far above any count of its other parts.
+local FIRST_EFFECT_OFFSET = 0x4000
 
 
 ---@param p_Realm Realm
@@ -1427,7 +1429,8 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 			s_CustomGuid = Guid(AssetParts:PartGuid(p_ParentGameObject.guid, s_Asset, s_Key))
 			p_GameObject.name = AssetFactory:MemberNameOf(p_GameObject.originalRef.instanceGuid) or p_GameObject.name
 		else
-			local i = 1
+			-- The server makes no effects. Counted along, they would give the client's next parts other guids than the server's.
+			local i = p_GameObject.blueprintCtrRef.typeName == 'EffectBlueprint' and FIRST_EFFECT_OFFSET or 1
 
 			repeat
 				s_CustomGuid = GenerateChildGuid(p_GameObject.parentData.guid, i)
