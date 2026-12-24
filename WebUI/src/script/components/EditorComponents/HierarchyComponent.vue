@@ -260,16 +260,15 @@ export default class HierarchyComponent extends EditorComponent {
 		const gameObjectGuid = commandActionResult.gameObjectTransferData.guid;
 		const gameObject = (window as any).editor.getGameObjectByGuid(gameObjectGuid);
 
-		// Don't add preview object to hierarchy.
-		if (gameObject.parentData.typeName === 'previewSpawn') return;
-
 		// A re-instantiation (any EBX override) re-emits spawnedGameObject for an object that is
 		// ALREADY in the tree, and this used to graft a second node on for the same guid. One edit
 		// looks harmless; recolouring a map's lights added a few hundred duplicates to a 7000-node
 		// tree, each one making every later getNodeById scan more, until the WebUI stopped
 		// responding and eventually tore itself down mid-run.
 		const existingNode = this.tree.getNodeById(gameObjectGuid.toString());
-		if (existingNode !== null) {
+		if (gameObject.parentData.typeName === 'previewSpawn') {
+			// The preview gets no row. It can come last, after objects that still wait in the queue.
+		} else if (existingNode !== null) {
 			// Its children come before it in the same batch and wait in the queue.
 			existingNode.name = gameObject.getCleanName();
 		} else {

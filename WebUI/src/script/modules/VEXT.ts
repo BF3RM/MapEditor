@@ -1,3 +1,4 @@
+import { mergeSpawns } from '@/script/modules/WebUpdates';
 import type { VEXTemulator } from '@/script/modules/VEXTemulator';
 import { CommandActionResult } from '@/script/types/CommandActionResult';
 import { signals } from '@/script/modules/Signals';
@@ -143,7 +144,7 @@ export default class VEXTInterface {
 	// Lua to WebUI
 
 	public WebUpdateBatch(updates: { path: string; payload: any }[]) {
-		for (const update of updates) {
+		for (const update of mergeSpawns(updates)) {
 			this.Receive(update.path, update.payload);
 		}
 	}
