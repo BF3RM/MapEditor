@@ -139,6 +139,11 @@ function DataBaseManager:CreateOrUpdateDatabase()
 	end
 
 
+	-- Other releases kept each save of a project as a header with the same name. A save here replaces all headers of its
+	-- name, so the older ones get names of their own.
+	SQL:Query([[UPDATE project_header SET project_name = project_name || ' (save ' || id || ')'
+		WHERE id NOT IN (SELECT MAX(id) FROM project_header GROUP BY project_name)]])
+
 	-- Add column if it doesn't exist (Added in savefile version 0.1.0)
 	if not SQL:Query('SELECT ' .. m_SaveVersion_Text_Column_Name .. ' FROM ' .. m_DB_Header_Table_Name) then
 		if not SQL:Query('ALTER TABLE ' .. m_DB_Header_Table_Name.. ' ADD COLUMN ' .. m_SaveVersion_Text_Column_Name .. ';') then
