@@ -11,6 +11,8 @@ import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand
 export class SelectionGroup extends THREE.Object3D {
 	public selectedGameObjects: GameObject[] = [];
 	public transform: LinearTransform = new LinearTransform();
+	// True while the selection moves only in the editor, until the end of the move sends its commands.
+	public isMoving = false;
 
 	constructor() {
 		super();
@@ -30,6 +32,7 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	public onClientOnlyMoveEnd() {
+		this.isMoving = false;
 		this.updateMatrixWorld(true);
 		const commands = [];
 		for (const gameObject of this.selectedGameObjects) {
@@ -98,6 +101,7 @@ export class SelectionGroup extends THREE.Object3D {
 	 * so we can now apply the transformation matrix to get their new matrices.
 	 */
 	public updateSelectedGameObjects(oldMatrix = this.transform.toMatrix(), newMatrix = this.matrixWorld) {
+		this.isMoving = true;
 		this.updateMatrixWorld(true);
 		const selectionGroupWorld = oldMatrix;
 		const selectionGroupWorldNew = newMatrix;
@@ -122,6 +126,7 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	public setMatrix(matrix: THREE.Matrix4) {
+		this.isMoving = false;
 		this.transform = new LinearTransform().setFromMatrix(matrix);
 		matrix.decompose(this.position, this.quaternion, this.scale);
 		this.updateMatrix();
