@@ -27,6 +27,7 @@ node "$HERE/focal_point.test.mjs" "$OUT/FocalPoint.js" || FAIL=1
 node "$HERE/web_updates.test.mjs" "$OUT/WebUpdates.js" || FAIL=1
 node "$HERE/gameface_css.test.mjs" "$WEBUI/src" || FAIL=1
 node "$HERE/late_transform.test.mjs" || FAIL=1
+node "$HERE/viewport_input.test.mjs" || FAIL=1
 node "$HERE/failed_command.test.mjs" "$WEBUI/src" || FAIL=1
 node "$HERE/selectable.test.mjs" "$WEBUI/src" || FAIL=1
 

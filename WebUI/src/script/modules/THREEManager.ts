@@ -210,6 +210,8 @@ export class THREEManager {
 	private ctrlPendingX = 0;
 	private ctrlPendingY = 0;
 	private ctrlPendingPos = new Vec2();
+	// The press itself, when the left button can have hit the gizmo.
+	private ctrlPendingPress: MouseEvent | null = null;
 
 	// What the camera orbits and zooms around: set by F, kept while the camera looks at it.
 	private focalPoint: THREE.Vector3 | null = null;
@@ -414,10 +416,14 @@ export class THREEManager {
 				this.updateDolly(e);
 				return;
 			}
-			// Deferred Ctrl+LMB: if the cursor moves, it's an axis DRAG (not a click-add).
+			// Deferred Ctrl+LMB: if the cursor moves, it's a DRAG of the gizmo or of an axis (not a click-add).
 			if (this.ctrlPending) {
 				if (Math.abs(e.clientX - this.ctrlPendingX) + Math.abs(e.clientY - this.ctrlPendingY) > 4) {
 					this.ctrlPending = false;
+					if (this.ctrlPendingPress && this.tryBeginGizmoDrag(this.ctrlPendingPress)) {
+						if (this.gizmoDragMode !== null) this.updateGizmoDrag(e);
+						return;
+					}
 					this.ctrlDragActive = true;
 					this.ctrlDragLastX = this.ctrlPendingX;
 					this.ctrlDragLastY = this.ctrlPendingY;
@@ -475,12 +481,13 @@ export class THREEManager {
 				}
 				return;
 			}
-			// A gizmo handle comes before everything else, with Ctrl too (Ctrl snaps the drag).
-			if (e.button === 0 && this.highlightingEnabled && this.tryBeginGizmoDrag(e)) {
+			// A gizmo handle comes before the object behind it.
+			const canGrab = e.button === 0 && this.highlightingEnabled;
+			if (canGrab && !e.ctrlKey && this.tryBeginGizmoDrag(e)) {
 				return;
 			}
-			// UE-style Ctrl + drag (any button): move/rotate/scale the selection along
-			// an axis (LMB=X, RMB=Y, both=Z) in the current gizmo mode.
+			// UE-style Ctrl + drag (any button): the gizmo handle under the mouse in steps. Next to the gizmo it
+			// moves/rotates/scales the selection along an axis (LMB=X, RMB=Y, both=Z) in the current gizmo mode.
 			if (
 				e.ctrlKey &&
 				this.gizmoMode !== GIZMO_MODE.select &&
@@ -490,6 +497,7 @@ export class THREEManager {
 				this.ctrlPendingX = e.clientX;
 				this.ctrlPendingY = e.clientY;
 				this.ctrlPendingPos = this.getMousePos(e);
+				this.ctrlPendingPress = canGrab ? e : null;
 				e.preventDefault();
 				return;
 			}
