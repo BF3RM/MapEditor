@@ -1,7 +1,7 @@
 <template>
-	<!-- Own virtualisation: only the rows in view (plus a buffer) exist, in a fixed pool of elements. A row
-	     keeps its element while it is in view, so nothing changes under the mouse between press and release
-	     unless the list scrolls. Clicks go through one delegated listener on the scroller, which reads the
+	<!-- Own virtualisation: only the rows in view (plus a buffer) exist, in a pool of elements. A row keeps
+	     its element while it is in view, also when rows come in above it, so a click does not go to another
+	     row (RowSlots.ts). Only the elements of rows that left the view show new rows. Clicks go through one delegated listener on the scroller, which reads the
 	     data-node-id of the row. -->
 	<div :class="className" class="scrollable it-scroller" ref="scroller" @scroll="onScroll">
 		<div class="it-sizer" :style="{ height: totalHeight + 'px' }">
@@ -27,6 +27,7 @@
 <script lang="ts">
 import InfiniteTree, { INode, Node } from 'infinite-tree';
 import { Component, Prop, Ref, Vue, Watch } from 'vue-property-decorator';
+import { assignRowSlots } from '@/script/modules/RowSlots';
 import { afterLayout } from '@/script/modules/Utils';
 
 const lcfirst = (str: string) => {
@@ -126,6 +127,10 @@ export default class InfiniteTreeComponent extends Vue {
 	private scrollFrame = 0;
 	private hasOnlyScrolled = false;
 	private readonly BUFFER = 6; // rows rendered above/below the viewport
+	// The element of each visible row. Vue does not observe a Map.
+	private readonly rowSlots = new Map<string, number>();
+	// Without a value here Vue does not observe it, so a press draws nothing.
+	private pressedRow?: string;
 
 	@Prop({
 		type: Function,
@@ -292,6 +297,7 @@ export default class InfiniteTreeComponent extends Vue {
 		if (!node) {
 			return;
 		}
+		if (e.type === 'mousedown') this.pressedRow = node.id;
 		// Gameface port: the eye (visibility) button's per-row @click is unreliable in Cohtml
 		// — its <img> is the click target and the parent div's @click doesn't fire — so drive
 		// it from here. Fire ONCE, on mousedown only: a toggle fired on both mousedown AND
@@ -374,7 +380,13 @@ export default class InfiniteTreeComponent extends Vue {
 	// The slot picks the element. A step of one row changes one element and creates none.
 	get visibleNodes(): { slot: number; node: Node; index: number }[] {
 		const items = this.filteredNodes;
-		const poolSize = Math.ceil(this.viewportH / this.rh) + 1 + 2 * this.BUFFER;
+		const visible = items.slice(this.startIndex, this.endIndex);
+		const slots = this.rowSlots;
+		assignRowSlots(
+			slots,
+			visible.map((node) => node.id),
+			this.pressedRow
+		);
 		const out: { slot: number; node: Node; index: number }[] = [];
 		for (let i = this.startIndex; i < this.endIndex && i < items.length; i++) {
 			const node = items[i] as any;
@@ -388,7 +400,7 @@ export default class InfiniteTreeComponent extends Vue {
 				node._isVue = true;
 				node.__raw = true;
 			}
-			out.push({ slot: i % poolSize, node: items[i], index: i });
+			out.push({ slot: slots.get(items[i].id)!, node: items[i], index: i });
 		}
 		// In the order of the pool, so that scrolling does not move elements either.
 		return out.sort((a, b) => a.slot - b.slot);
