@@ -339,7 +339,10 @@ function ProjectManager:UpgradeSaveStructure(p_ProjectSave)
 
 		-- Update save version
 		p_ProjectSave[DataBaseManager.m_ExportHeaderName].saveVersion = SAVE_VERSION
-		return p_ProjectSave, SaveConverter.Prefabs(p_ProjectSave)
+		local s_Lost = SaveConverter.LostSettings(p_ProjectSave)
+		local s_Note = SaveConverter.Prefabs(p_ProjectSave)
+
+		return p_ProjectSave, s_Lost and s_Note and s_Lost .. ' ' .. s_Note or s_Lost or s_Note
 	elseif s_SaveVersion == SAVE_VERSION then
 		return p_ProjectSave
 	end
