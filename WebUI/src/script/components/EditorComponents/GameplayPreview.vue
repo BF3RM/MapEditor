@@ -256,20 +256,21 @@ export default class GameplayPreview extends EnginePreview {
 	flex: 0 0 auto;
 	display: flex;
 	flex-direction: row;
+	flex-wrap: wrap;
 	align-items: center;
-	padding: 4px 0;
+	padding: 2px 0;
 }
 .mode {
 	flex: 0 1 180px;
 	min-width: 0;
+	margin: 2px 0;
 }
 .gap {
 	flex: 1 1 auto;
 }
-// Two pixels higher than the other buttons on each side, without a higher bar.
 .tools {
 	flex: 0 0 auto;
-	margin: -2px 0 -2px 6px;
+	margin: 0 0 0 6px;
 }
 .shot-cross {
 	position: absolute;
@@ -296,7 +297,7 @@ export default class GameplayPreview extends EnginePreview {
 	display: flex;
 	align-items: center;
 	height: 24px;
-	margin-left: 6px;
+	margin: 2px 0 2px 6px;
 	padding: 0 10px;
 	background-color: #1e2125;
 	border: 1px solid #15181b;

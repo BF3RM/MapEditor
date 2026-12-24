@@ -372,7 +372,7 @@ export default class WeaponDocument extends Vue {
 }
 .chips {
 	position: absolute;
-	top: 40px;
+	bottom: 8px;
 	left: 16px;
 	right: 16px;
 	display: flex;
