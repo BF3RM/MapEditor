@@ -1866,6 +1866,17 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	s_TransferData.variation = p_Variation
 
 	local s_Parts = self:GetChangedParts(s_GameObject)
+	local s_Vanilla = self.m_ReplacedVanilla[tostring(p_Guid)]
+
+	-- Back to the variation of the level's own object (undo), and nothing else differs from it: put that object back. A
+	-- spawned one is a custom object, which a save keeps.
+	if s_Vanilla ~= nil and s_Vanilla.variation == p_Variation and s_Vanilla.name == s_GameObject.name and
+		s_Vanilla.isEnabled == s_GameObject.isEnabled and #s_Parts == 0 and not s_GameObject:HasOverrides() and
+		GameObject.IsSameTransform(s_Vanilla.transform, s_GameObject.transform) and
+		not BlueprintRecords:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) and
+		self:RestoreReplacedVanilla(p_Guid) then
+		return true
+	end
 
 	self:SpawnWithParts("server", p_Guid, s_Parts, function()
 		self:DeleteGameObject(p_Guid, true)
