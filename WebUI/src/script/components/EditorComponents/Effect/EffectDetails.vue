@@ -66,9 +66,9 @@
 				/>
 			</template>
 
-			<template v-else-if="row.emitter">
+			<template v-if="row.sends">
 				<div class="line">
-					<div class="label">Sends for</div>
+					<div class="label">{{ row.light ? 'Shines for' : 'Sends for' }}</div>
 					<NumberInput
 						:value="template.values.Lifetime"
 						:step="0.05"
@@ -87,7 +87,7 @@
 					/>
 				</div>
 				<div v-if="row.frames" class="muted">It stops after {{ row.frames }} frames.</div>
-				<div class="line">
+				<div v-if="!row.light" class="line">
 					<div class="label">Most at once</div>
 					<NumberInput
 						:value="template.values.MaxCount"
@@ -191,7 +191,8 @@ export default class EffectDetails extends Vue {
 	}
 
 	get groups() {
-		const emitter = this.row!.emitter!;
+		const { emitter, light } = this.row!;
+		if (!emitter || light) return [];
 		return emitterGroups
 			.map((group) => ({
 				label: group.label,

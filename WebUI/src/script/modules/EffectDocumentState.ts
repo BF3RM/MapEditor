@@ -24,6 +24,8 @@ export interface Emitter {
 	mesh?: string;
 	// The emitters that its particles start.
 	children: Emitter[];
+	// Its particles have no size in the game. They only keep its light on.
+	onlyLight: boolean;
 }
 
 export interface EffectComponent extends EffectRecord {

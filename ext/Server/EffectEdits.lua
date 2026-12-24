@@ -387,7 +387,7 @@ local function m_Record(p_Container)
 end
 
 -- An emitter: { name, template, processors = list of records with pre, mesh, children = emitters that its particles
--- start }.
+-- start, onlyLight = true when its particles are there only to keep its light on }.
 local function m_Emitter(p_Document, p_Seen)
 	local s_Document = EmitterDocument(p_Document)
 	local s_Template = EmitterTemplateData(s_Document.templateData)
@@ -398,6 +398,7 @@ local function m_Emitter(p_Document, p_Seen)
 	end
 
 	p_Seen[m_Guid(s_Document)] = true
+	local s_Unseen = false
 	local s_Next = s_Template.rootProcessor
 
 	while s_Next ~= nil do
@@ -406,6 +407,11 @@ local function m_Emitter(p_Document, p_Seen)
 
 		if s_Processor.pre ~= nil then
 			s_Record.pre = m_Record(s_Processor.pre)
+		end
+
+		-- An author who sets a size to 0 still needs the field.
+		if s_Record.type == 'SpawnSizeData' then
+			s_Unseen = s_Record.values.Size == 0 and GameplayEdits:StockValue(s_Record, 'Size') == 0
 		end
 
 		table.insert(s_Emitter.processors, s_Record)
@@ -428,6 +434,8 @@ local function m_Emitter(p_Document, p_Seen)
 
 		s_Next = s_Processor.nextProcessor
 	end
+
+	s_Emitter.onlyLight = s_Unseen and s_Template.actAsPointLight and #s_Emitter.children == 0
 
 	return s_Emitter
 end
