@@ -28,8 +28,8 @@ TerrainEditManager = class 'TerrainEditManager'
 local m_Logger = Logger("TerrainEditManager", true)
 
 local PROJECT_TABLE = 'project_terrain_edits'
--- Columns added after the first release of the table: stroke fields of paint, material and heightmap strokes.
-local EXTRA_COLUMNS = { layer = 'INTEGER', material = 'INTEGER', source = 'TEXT' }
+-- Columns added after the first release of the table: stroke fields of paint, color, material and heightmap strokes.
+local EXTRA_COLUMNS = { layer = 'INTEGER', color = 'TEXT', material = 'INTEGER', source = 'TEXT' }
 TerrainEditManager.EXPORT_KEY = 'terrainEdits'
 
 function TerrainEditManager:__init()
@@ -216,7 +216,8 @@ function TerrainEditManager:Info()
 		heightmap = { export = false, import = false },
 		paint = false,
 		material = false,
-		reasons = { export = s_Reason, import = s_Reason, paint = s_Reason, material = s_Reason },
+		color = false,
+		reasons = { export = s_Reason, import = s_Reason, paint = s_Reason, material = s_Reason, color = s_Reason },
 	}
 
 	if s_Terrain ~= nil then
@@ -244,7 +245,7 @@ function TerrainEditManager:CreateTable()
 
 	if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. PROJECT_TABLE .. ' (id INTEGER PRIMARY KEY AUTOINCREMENT, ' ..
 		'header_id INTEGER, stroke_index INTEGER, stroke_id TEXT, op TEXT, author TEXT, dabs TEXT, layer INTEGER, ' ..
-		'material INTEGER, source TEXT);') then
+		'color TEXT, material INTEGER, source TEXT);') then
 		m_Logger:Error('Failed to create ' .. PROJECT_TABLE .. ': ' .. tostring(SQL:Error()))
 		return false
 	end
@@ -291,11 +292,12 @@ function TerrainEditManager:WriteProject(p_HeaderId, p_Strokes)
 	return true
 end
 
--- SQL:Query binds nil as NULL, so strokes without layer, material or source share this insert.
+-- SQL:Query binds nil as NULL, so strokes without layer, color, material or source share this insert.
 function TerrainEditManager:InsertStroke(p_HeaderId, p_Index, p_Stroke, p_Author)
 	return SQL:Query('INSERT INTO ' .. PROJECT_TABLE .. ' (header_id, stroke_index, stroke_id, op, author, dabs, layer, ' ..
-		'material, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', p_HeaderId, p_Index, p_Stroke.id, p_Stroke.op,
-		tostring(p_Author or ''), p_Stroke.dabs, p_Stroke.layer, p_Stroke.material, p_Stroke.source) ~= nil
+		'color, material, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', p_HeaderId, p_Index, p_Stroke.id, p_Stroke.op,
+		tostring(p_Author or ''), p_Stroke.dabs, p_Stroke.layer, p_Stroke.color, p_Stroke.material,
+		p_Stroke.source) ~= nil
 end
 
 ---@return boolean ok, string|nil error
@@ -318,12 +320,12 @@ function TerrainEditManager:ReadProject(p_HeaderId)
 		return s_Strokes
 	end
 
-	local s_Rows = SQL:Query('SELECT stroke_index, stroke_id, op, author, dabs, layer, material, source FROM ' ..
+	local s_Rows = SQL:Query('SELECT stroke_index, stroke_id, op, author, dabs, layer, color, material, source FROM ' ..
 		PROJECT_TABLE .. ' WHERE header_id = ? ORDER BY stroke_index ASC', p_HeaderId) or {}
 
 	for _, l_Row in ipairs(s_Rows) do
 		table.insert(s_Strokes, { id = l_Row.stroke_id, op = l_Row.op, author = l_Row.author, dabs = l_Row.dabs,
-			layer = l_Row.layer, material = l_Row.material, source = l_Row.source })
+			layer = l_Row.layer, color = l_Row.color, material = l_Row.material, source = l_Row.source })
 	end
 
 	return s_Strokes

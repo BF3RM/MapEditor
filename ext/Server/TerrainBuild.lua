@@ -19,11 +19,12 @@ local function BuildStroke(p_Stroke)
 		return { id = s_Stroke.id, op = s_Stroke.op, source = s_Stroke.source }
 	end
 
-	return { id = s_Stroke.id, op = s_Stroke.op, dabs = s_Stroke.dabs, layer = s_Stroke.layer, material = s_Stroke.material }
+	return { id = s_Stroke.id, op = s_Stroke.op, dabs = s_Stroke.dabs, layer = s_Stroke.layer, color = s_Stroke.color,
+		material = s_Stroke.material }
 end
 
 ---The strokes as Rime reads them, in order. Every stroke that cannot be built adds a reason to p_Problems.
----@param p_Strokes table[] project strokes { id, op, dabs, layer?, material?, source? }
+---@param p_Strokes table[] project strokes { id, op, dabs, layer?, color?, material?, source? }
 ---@param p_Problems string[]
 ---@return table[]
 function TerrainBuild.Strokes(p_Strokes, p_Problems)

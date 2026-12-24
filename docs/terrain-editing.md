@@ -24,6 +24,9 @@ It paints the level's heightfield through VU's
   - **Visual Layers:** the terrain's native layers as Rime reads them, with the scatter meshes of each,
     and **Paint selected layer**. Its strength is in percent, and at 100 % the centre of the brush is covered
     in a fifth of a second. Shift erases coverage;
+  - **Color:** a color for the color map of the terrain and **Paint color**. The game multiplies the ground with
+    the color map. Gray (`#808080`) leaves it as it is. Shift erases painted color. A terrain
+    without a color map cannot be painted;
   - **Physical Materials:** the physical materials of the terrain by name, with the background marked, and
     **Paint selected material**;
   - **Heightmap:** **Export** writes a raw 16-bit `.r16` with a `.json` sidecar. **Import** takes a file name
@@ -32,9 +35,10 @@ It paints the level's heightfield through VU's
   - **Strokes:** every stroke of the project, the newest first, with its brush radius. A click selects a stroke
     and draws a white outline around it in the level. **Delete** in its row, or the Delete key, takes it out.
 
-  Layer strokes change the ground, its grass and its scattered meshes at once. Material strokes change
-  footsteps, bullet impacts and craters at once. Heightmap strokes apply only when the project is built. When the
-  loaded terrain does not support one, the panel shows Rime's reason.
+  Layer strokes change the ground, its grass and its scattered meshes at once. Color strokes change the ground at
+  once, with the detail of the terrain's color map. Material strokes change footsteps, bullet impacts and craters
+  at once. Heightmap strokes apply only when the project is built. When the loaded terrain does not support one,
+  the panel shows Rime's reason.
 
   A material does not change the look of the ground. While you paint materials, an outline shows each material
   stroke in the color that its material has in the panel. The newest stroke counts where strokes overlap.

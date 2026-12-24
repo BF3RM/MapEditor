@@ -7,6 +7,8 @@
 ---                                               moves toward that height by at most the delta
 ---  ApplyLayerEdit(x, z, radius, amount, layer) -> id   the same shape for the mask of a visual layer, amount -1 to 1
 ---                                               of a full mask, held between empty and full after each edit
+---  ApplyColorEdit(x, z, radius, amount, red, green, blue) -> id   blends the color map toward a color (0 to 255), with
+---                                               the same falloff. A negative amount takes painted color away
 ---  ApplyMaterialEdit(x, z, radius, material) -> id   the physical material of a circle of ground, an index of the
 ---                                               level's material grid. The newest edit counts where circles overlap
 ---  RevertEdit(id) -> bool                       takes exactly that edit back out
@@ -61,7 +63,7 @@ local PROBE_MIN_CHANGE = 0.3
 
 -- Ops that change heights live (ApplyHeightEdit).
 local HEIGHT_OPS = { raise = true, lower = true, flatten = true, smooth = true }
-local OTHER_OPS = { paint = true, material = true, heightmap = true }
+local OTHER_OPS = { paint = true, color = true, material = true, heightmap = true }
 
 local function Round(p_Value, p_Step)
 	return math.floor(p_Value / p_Step + 0.5) * p_Step
@@ -443,11 +445,22 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Engine application
 
+---"#rrggbb" as three numbers from 0 to 255, or nil.
+local function ReadColor(p_Color)
+	local s_Red, s_Green, s_Blue = tostring(p_Color):match('^#(%x%x)(%x%x)(%x%x)$')
+
+	if s_Red ~= nil then
+		return tonumber(s_Red, 16), tonumber(s_Green, 16), tonumber(s_Blue, 16)
+	end
+end
+
 ---@param p_D number the change at the centre: the dab's own, or a part of it for a preview
 ---@param p_Stroke table the stroke of the dab
 local function ApplyEdit(p_Dab, p_D, p_Stroke)
 	if p_Stroke.op == 'paint' then
 		return TerrainEditing:ApplyLayerEdit(p_Dab[1], p_Dab[2], p_Dab[3], p_D, p_Stroke.layer)
+	elseif p_Stroke.op == 'color' then
+		return TerrainEditing:ApplyColorEdit(p_Dab[1], p_Dab[2], p_Dab[3], p_D, ReadColor(p_Stroke.color))
 	elseif p_Stroke.op == 'material' then
 		return TerrainEditing:ApplyMaterialEdit(p_Dab[1], p_Dab[2], p_Dab[3], p_Stroke.material)
 	end
@@ -512,9 +525,9 @@ function TerrainEdits.IsLiveOp(p_Op)
 	return p_Op ~= 'heightmap'
 end
 
----Normalises a stroke from a command / save row: { id, op, dabs = "<encoded>", author, layer?, material?,
----source? }. Paint strokes carry a native layer index, material strokes a material grid index and heightmap
----strokes the stored heightmap file name (no dabs).
+---Normalises a stroke from a command / save row: { id, op, dabs = "<encoded>", author, layer?, color?,
+---material?, source? }. Paint strokes carry a native layer index, color strokes "#rrggbb", material strokes a material
+---grid index and heightmap strokes the stored heightmap file name (no dabs).
 ---@return table|nil stroke, table|nil dabs, string|nil error
 function TerrainEdits.ReadStroke(p_Stroke, p_Id)
 	if type(p_Stroke) ~= 'table' then
@@ -556,6 +569,12 @@ function TerrainEdits.ReadStroke(p_Stroke, p_Id)
 
 		if s_Stroke.layer == nil then
 			return nil, nil, 'paint stroke has no layer'
+		end
+	elseif s_Op == 'color' then
+		s_Stroke.color = p_Stroke.color
+
+		if ReadColor(s_Stroke.color) == nil then
+			return nil, nil, 'color stroke has no color'
 		end
 	elseif s_Op == 'material' then
 		s_Stroke.material = ReadIndex(p_Stroke.material)
@@ -704,13 +723,13 @@ function TerrainEdits:SetLayer(p_Strokes)
 	return s_Applied, s_Reverted, s_Failed
 end
 
----A copy of the layer, in apply order: { {id, op, dabs, author, layer?, material?, source?}, ... }
+---A copy of the layer, in apply order: { {id, op, dabs, author, layer?, color?, material?, source?}, ... }
 function TerrainEdits:Strokes()
 	local s_Out = {}
 
 	for i, l_Stroke in ipairs(self.m_Order) do
 		s_Out[i] = { id = l_Stroke.id, op = l_Stroke.op, dabs = l_Stroke.dabs, author = l_Stroke.author,
-			layer = l_Stroke.layer, material = l_Stroke.material, source = l_Stroke.source }
+			layer = l_Stroke.layer, color = l_Stroke.color, material = l_Stroke.material, source = l_Stroke.source }
 	end
 
 	return s_Out
@@ -757,7 +776,15 @@ function TerrainEdits:PreviewDab(p_Stroke, p_Dab, p_D)
 		self.m_Previews[s_Id] = s_Preview
 	end
 
-	local s_EngineId = ApplyEdit(p_Dab, p_D, p_Stroke)
+	local s_Amount = p_D
+
+	-- Colors blend, so the parts of a dab do not add up to the dab.
+	if p_Stroke.op == 'color' and p_Dab[4] ~= 0 then
+		TerrainEditing:RevertEdit(table.remove(s_Preview.engineIds))
+		s_Amount = p_Dab[4] + p_D
+	end
+
+	local s_EngineId = ApplyEdit(p_Dab, s_Amount, p_Stroke)
 
 	if s_EngineId == nil or s_EngineId < 0 then
 		return false

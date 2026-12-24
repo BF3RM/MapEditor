@@ -78,7 +78,7 @@
 					@keyup.enter="$event.target.blur()"
 					@blur="commitNumber(strengthField, $event)"
 				/>
-				<span class="unit">{{ op === 'paint' ? '%' : 'm/s' }}</span>
+				<span class="unit">{{ usesCoverage ? '%' : 'm/s' }}</span>
 			</div>
 			<div v-if="op === 'flatten'" class="field">
 				<div class="label">Flatten to</div>
@@ -138,6 +138,17 @@
 				<div v-if="info.paint !== true" class="hint">
 					{{ reason('paint', 'Layer painting is not available on this level.') }}
 				</div>
+
+				<div class="section-title">Color</div>
+				<div v-if="info.color === true" class="field">
+					<div class="label">Color</div>
+					<ColorPicker :value="colorValue" hex-only @change="setColor" />
+					<div class="action" :class="{ on: op === 'color' }" @click="setOp('color')">Paint color</div>
+				</div>
+				<div v-else class="hint">
+					{{ reason('color', 'Color painting is not available on this level.') }}
+				</div>
+				<div v-if="op === 'color'" class="hint">Shift erases painted color.</div>
 
 				<div class="section-title">Physical Materials</div>
 				<div v-if="!materials.length" class="hint">No physical materials were read from this terrain.</div>
@@ -254,6 +265,7 @@
 </template>
 
 <script lang="ts">
+import { Color } from 'three';
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { signals } from '@/script/modules/Signals';
 import {
@@ -262,10 +274,12 @@ import {
 	TerrainOp,
 	terrainRequest,
 	ITerrainReply,
-	materialColor
+	materialColor,
+	usesCoverage
 } from '@/script/modules/TerrainBrush';
 import { ITerrainStroke, OP_NAMES, TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
 import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
+import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import Slider from '@/script/components/widgets/Slider.vue';
 
@@ -285,7 +299,7 @@ interface ILayer {
 	scatter?: string[];
 }
 
-@Component({ components: { InputPlaceholder, Slider } })
+@Component({ components: { ColorPicker, InputPlaceholder, Slider } })
 export default class TerrainDocument extends Vue {
 	@Prop({ default: false }) shown!: boolean;
 	/** The page and the level view are both shown, so the brush can paint. */
@@ -298,6 +312,7 @@ export default class TerrainDocument extends Vue {
 	coverage = 40;
 	target: number | null = null;
 	paintLayer: number | null = null;
+	color = '';
 	material: number | null = null;
 	painting = false;
 	strokeCount = 0;
@@ -481,6 +496,16 @@ export default class TerrainDocument extends Vue {
 		window.editor.terrainBrush.setPaintLayer(index);
 	}
 
+	/** Red, green and blue in linear light, as the color picker has them. */
+	get colorValue(): number[] {
+		return new Color(this.color).convertSRGBToLinear().toArray();
+	}
+
+	setColor(value: number[]) {
+		const color = new Color().fromArray(value).convertLinearToSRGB();
+		window.editor.terrainBrush.setColor('#' + color.getHexString());
+	}
+
 	selectMaterial(index: number | null) {
 		window.editor.terrainBrush.setMaterial(index);
 	}
@@ -510,6 +535,7 @@ export default class TerrainDocument extends Vue {
 			const layer = this.layers.find(({ index }) => index === stroke.layer);
 			return name + ': ' + ((layer && layer.name) || 'Layer ' + stroke.layer);
 		}
+		if (stroke.op === 'color') return name + ': ' + stroke.color;
 		return stroke.op === 'material' ? name + ': ' + this.materialName(stroke.material as number) : name;
 	}
 
@@ -535,6 +561,7 @@ export default class TerrainDocument extends Vue {
 		this.coverage = brush.coverage;
 		this.target = brush.target;
 		this.paintLayer = brush.paintLayer;
+		this.color = brush.color;
 		this.material = brush.material;
 		this.painting = brush.isPainting;
 		this.testing = brush.testing;
@@ -600,13 +627,16 @@ export default class TerrainDocument extends Vue {
 		return this.radius.toFixed(this.radius < 10 ? 1 : 0);
 	}
 
-	/** The layer brush has a strength in percent. */
+	get usesCoverage(): boolean {
+		return usesCoverage(this.op);
+	}
+
 	get strengthField(): Field {
-		return this.op === 'paint' ? 'coverage' : 'strength';
+		return this.usesCoverage ? 'coverage' : 'strength';
 	}
 
 	get strengthText(): string {
-		if (this.op === 'paint') return String(this.coverage);
+		if (this.usesCoverage) return String(this.coverage);
 		return this.strength.toFixed(this.strength < 1 ? 2 : 1);
 	}
 
@@ -615,7 +645,7 @@ export default class TerrainDocument extends Vue {
 	}
 
 	get strengthPercent(): number {
-		return this.op === 'paint' ? this.coverage : this.toPercent('strength', this.strength);
+		return this.usesCoverage ? this.coverage : this.toPercent('strength', this.strength);
 	}
 
 	private toPercent(field: 'radius' | 'strength', value: number): number {

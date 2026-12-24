@@ -30,7 +30,7 @@ import { GIZMO_MODE } from '@/script/types/Enums';
 import { Guid } from '@/script/types/Guid';
 import { desktopWindows } from '@/script/modules/DesktopWindows';
 
-export type TerrainOp = 'raise' | 'lower' | 'flatten' | 'smooth' | 'paint' | 'material';
+export type TerrainOp = 'raise' | 'lower' | 'flatten' | 'smooth' | 'paint' | 'color' | 'material';
 
 export const TERRAIN_OPS: { op: TerrainOp; label: string; hint: string }[] = [
 	{ op: 'raise', label: 'Raise', hint: 'Raise the ground (Shift: lower)' },
@@ -39,7 +39,12 @@ export const TERRAIN_OPS: { op: TerrainOp; label: string; hint: string }[] = [
 	{ op: 'smooth', label: 'Smooth', hint: 'Pull the ground toward the average around it' }
 ];
 
-const PAINT_OPS: TerrainOp[] = ['paint', 'material'];
+const PAINT_OPS: TerrainOp[] = ['paint', 'color', 'material'];
+
+/** Whether the strength of the op is a coverage in percent. */
+export function usesCoverage(op: TerrainOp): boolean {
+	return op === 'paint' || op === 'color';
+}
 
 function isHeightOp(op: any): boolean {
 	return TERRAIN_OPS.some((o) => o.op === op);
@@ -146,12 +151,14 @@ export class TerrainBrush {
 	public op: TerrainOp = 'raise';
 	public radius = 12;
 	public strength = 2;
-	/** Strength of op 'paint' in percent. At 100 the centre of the brush is covered in a fifth of a second. */
+	/** Strength of the paint ops in percent. At 100 the centre of the brush is covered in a fifth of a second. */
 	public coverage = 40;
 	/** Flatten target elevation in metres. null: the height under the first press. */
 	public target: number | null = null;
 	/** Native visual layer index for op 'paint'. */
 	public paintLayer: number | null = null;
+	/** Color of the color map for op 'color'. #808080 leaves the ground as it is. */
+	public color = '#808080';
 	/** Material grid index for op 'material'. */
 	public material: number | null = null;
 	/** The material grid indices that the terrain has. */
@@ -265,6 +272,11 @@ export class TerrainBrush {
 		this.pushSettings();
 	}
 
+	public setColor(color: string) {
+		this.color = color;
+		this.pushSettings();
+	}
+
 	public setMaterial(material: number | null) {
 		this.material = material;
 		this.pushSettings();
@@ -312,7 +324,7 @@ export class TerrainBrush {
 	}
 
 	public scaleStrength(factor: number) {
-		if (this.op === 'paint') {
+		if (usesCoverage(this.op)) {
 			this.setCoverage(this.coverage * factor);
 		} else {
 			this.setStrength(this.strength * factor);
@@ -324,9 +336,10 @@ export class TerrainBrush {
 			active: this.active,
 			op: this.op,
 			radius: this.radius,
-			strength: this.op === 'paint' ? this.coverage / 20 : this.strength,
+			strength: usesCoverage(this.op) ? this.coverage / 20 : this.strength,
 			target: this.target,
 			layer: this.paintLayer,
+			color: this.color,
 			material: this.material,
 			materialColors: Object.fromEntries(
 				this.materials.map((material, place) => [material, MATERIAL_COLORS[place]])
@@ -486,6 +499,7 @@ export class TerrainBrush {
 			op: source.op || 'raise',
 			dabs: source.dabs || '',
 			layer: source.layer,
+			color: source.color,
 			material: source.material,
 			source: source.source
 		};
@@ -534,6 +548,7 @@ export class TerrainBrush {
 					op: s.op,
 					dabs: s.dabs,
 					layer: s.layer,
+					color: s.color,
 					material: s.material,
 					source: s.source
 				});

@@ -80,6 +80,7 @@ local function InfoFromLayers(p_Report)
 		materials = p_Report.materials or json.null,
 		paint = p_Report.paint == true,
 		material = p_Report.material == true,
+		color = p_Report.color == true,
 		heightmap = { export = true, import = p_Report.writable == true },
 		reasons = {}
 	}
@@ -105,7 +106,7 @@ local function InfoFromLayers(p_Report)
 		end
 	end
 
-	for _, l_Name in ipairs({ 'paint', 'material' }) do
+	for _, l_Name in ipairs({ 'paint', 'material', 'color' }) do
 		if not s_Info[l_Name] then
 			s_Info.reasons[l_Name] = type(p_Report.reasons) == 'table' and p_Report.reasons[l_Name] or
 				'The native writer does not support this on the loaded terrain.'
@@ -129,7 +130,8 @@ local function UnavailableInfo(p_Message)
 		heightmap = { export = false, import = false },
 		paint = false,
 		material = false,
-		reasons = { export = p_Message, import = p_Message, paint = p_Message, material = p_Message }
+		color = false,
+		reasons = { export = p_Message, import = p_Message, paint = p_Message, material = p_Message, color = p_Message }
 	}
 end
 

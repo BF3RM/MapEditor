@@ -43,6 +43,7 @@ local m_Colors = {
 	flatten = Vec4(0.35, 0.75, 1.0, 1.0),
 	smooth = Vec4(1.0, 0.88, 0.3, 1.0),
 	paint = Vec4(0.85, 0.45, 1.0, 1.0),
+	color = Vec4(1.0, 0.55, 0.75, 1.0),
 	material = Vec4(0.9, 0.9, 0.9, 1.0),
 }
 local m_White = Vec4(1, 1, 1, 0.9)
@@ -76,12 +77,15 @@ end
 
 ---Whether a stroke painted now would reach the terrain everywhere: false + why otherwise. Height strokes
 ---need both this game and the server measured live on this level (TerrainEdits:ProbeLive).
----@return boolean, string|nil 'server' | 'client' (frozen), 'pending' (not measured yet), 'layer' | 'material'
+---@return boolean, string|nil 'server' | 'client' (frozen), 'pending' (not measured yet), 'layer' | 'color' |
+---'material'
 function TerrainBrush:CanPaint()
 	local s_Op = self:Op()
 
 	if s_Op == 'paint' then
 		return self.m_Settings.layer ~= nil, 'layer'
+	elseif s_Op == 'color' then
+		return self.m_Settings.color ~= nil, 'color'
 	elseif s_Op == 'material' then
 		return self.m_Settings.material ~= nil, 'material'
 	end
@@ -140,10 +144,10 @@ local function ReadIndex(p_Value)
 	return s_Index ~= nil and s_Index >= 0 and s_Index or nil
 end
 
----MapEditor:TerrainBrush { active, op, radius, strength, target, layer, material, materialColors, stroke }
+---MapEditor:TerrainBrush { active, op, radius, strength, target, layer, color, material, materialColors, stroke }
 ---target: flatten elevation in metres or null (the ground under the first press); layer / material: native indices for
----the paint / material ops; materialColors: [material index as text] = { r, g, b } from 0 to 255; stroke: the id of
----the stroke that is selected in the panel, or null.
+---the paint / material ops; color: "#rrggbb"; materialColors: [material index as text] = { r, g, b } from 0 to 255;
+---stroke: the id of the stroke that is selected in the panel, or null.
 function TerrainBrush:OnSettings(p_Json)
 	local s_Ok, s_Settings = pcall(function() return json.decode(p_Json) end)
 
@@ -172,6 +176,7 @@ function TerrainBrush:OnSettings(p_Json)
 
 	self.m_Settings.target = type(s_Settings.target) == 'number' and s_Settings.target or nil
 	self.m_Settings.layer = ReadIndex(s_Settings.layer)
+	self.m_Settings.color = s_Settings.color
 	self.m_Settings.material = ReadIndex(s_Settings.material)
 	self.m_Settings.materialColors = s_Settings.materialColors
 
@@ -393,6 +398,7 @@ function TerrainBrush:BeginStroke()
 		dabs = {},
 		target = s_Op == 'flatten' and (self.m_Settings.target or self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y) or nil,
 		layer = s_Op == 'paint' and self.m_Settings.layer or nil,
+		color = s_Op == 'color' and self.m_Settings.color or nil,
 		material = s_Op == 'material' and self.m_Settings.material or nil,
 	}
 end
@@ -473,6 +479,7 @@ function TerrainBrush:EndStroke()
 		dabs = TerrainEdits.EncodeDabs(s_Dabs),
 		dabCount = #s_Dabs,
 		layer = s_Stroke.layer,
+		color = s_Stroke.color,
 		material = s_Stroke.material,
 	})
 end

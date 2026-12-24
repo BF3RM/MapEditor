@@ -9,6 +9,8 @@ export interface ITerrainStroke {
 	dabs: string;
 	/** Native visual layer index, op 'paint' only. */
 	layer?: number;
+	/** Color of the color map as "#rrggbb", op 'color' only. */
+	color?: string;
 	/** Material grid index, op 'material' only. */
 	material?: number;
 	/** Heightmap file name in the server's terrain folder, op 'heightmap' only. */
@@ -21,6 +23,7 @@ export const OP_NAMES: { [op: string]: string } = {
 	flatten: 'Flatten',
 	smooth: 'Smooth',
 	paint: 'Layer Paint',
+	color: 'Color Paint',
 	material: 'Physical Material',
 	heightmap: 'Heightmap Import'
 };
@@ -48,6 +51,7 @@ export class TerrainStrokeCommand extends Command {
 				op: this.stroke.op,
 				dabs: this.stroke.dabs,
 				layer: this.stroke.layer,
+				color: this.stroke.color,
 				material: this.stroke.material,
 				source: this.stroke.source,
 				before
