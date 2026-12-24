@@ -57,6 +57,27 @@ assert(#config.bundles[4] == 0)
 bundles.m_Manifest = bundles:Normalize({packs={'RealityMod'}})
 assert(bundles:Encode(scoped) ~= bundles:Encode(bundles.m_Manifest))
 assert(#packs:Configs()[1].bundles[3] == 5)
+-- An object the prepared bundle lacks: keep that bundle when the level or a manual mount already has the
+-- object, use whole levels only when nothing else brings it.
+do
+	local slice = 'mapeditor/mapeditor_slice/xp1_002'
+	packs.m_Projects = { levels = { ['xp1_002/'] = { bundle = slice, roots = { root = true } } } }
+	local prepared = { origin = 2, blueprintCtrRef = { name = 'Objects/Barrier', partitionGuid = 'ROOT' } }
+	local added = { origin = 2, blueprintCtrRef = { name = 'Objects/Native', partitionGuid = 'new' } }
+	local header = { mapName = h.mapName, requiredBundles = h.requiredBundles }
+	local function providers()
+		return table.concat(packs:InferManifest(header, {prepared, added}).packBundles, ',')
+	end
+	assert(providers() == slice)
+	added.blueprintCtrRef.name = 'Objects/Barrier'
+	assert(providers() == 'levels/sp_tank/desertfort,levels/sp_tank/sp_tank')
+	header.bundleManifest = { mounts = {{ superBundle = 'Levels/SP_Tank/SP_Tank', bundles = {'Levels/SP_Tank/DesertFort'} }} }
+	assert(providers() == slice)
+	header.bundleManifest.mounts = {}
+	assert(providers() == 'levels/sp_tank/desertfort,levels/sp_tank/sp_tank')
+	packs.m_Projects = {}
+end
+print('PASS: a prepared bundle is kept when an added object is already loaded')
 object.origin = 1
 assert(packs:InferManifest(h, {object}) == nil)
 print('PASS: content pack inference from bundle flags and lists, native and unknown bundles ignored')
