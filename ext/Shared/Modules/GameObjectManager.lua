@@ -701,7 +701,7 @@ function GameObjectManager:SpatialBudgetRefuses(p_Name)
 	self.m_SpatialRefused = self.m_SpatialRefused + 1
 
 	if self.m_SpatialRefused == 1 or self.m_SpatialRefused % 1000 == 0 then
-		m_Logger:Error('Not spawning ' .. tostring(p_Name) .. ': this level already holds ' ..
+		m_Logger:Warning('Not spawning ' .. tostring(p_Name) .. ': this level already holds ' ..
 			self.m_SpatialEntityCount .. ' editor-spawned spatial entities (MAX_SPATIAL_ENTITIES = ' ..
 			s_Max .. '). More would overflow the engine\'s entity grid and crash the server. ' ..
 			self.m_SpatialRefused .. ' object(s) placed as markers so far this level. They stay in the project and in the ' ..

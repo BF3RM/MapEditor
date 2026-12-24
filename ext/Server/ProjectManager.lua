@@ -194,6 +194,7 @@ function ProjectManager:RegisterVars()
 	self.m_LoadedBundles = {}
 	self.m_ProjectBundles = {}
 	self.m_GUID_To_Timestamps = {}
+	self.m_PartRecords = {}
 end
 
 function ProjectManager:RegisterEvents()
@@ -904,6 +905,8 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_Manifest)
 		end
 	end
 
+	self:KeepMarkerParts(s_GameObjectSaveDatas)
+
 	self:TranslateProjectRefs(s_GameObjectSaveDatas, true)
 
 	-- Restore creation order from the guid-keyed (i.e. unordered) walk above. Lua's table.sort is
@@ -1133,6 +1136,27 @@ function ProjectManager:RestoreBlueprintLayer(p_HeaderId)
 	return s_Count
 end
 
+--- A prefab over the entity limit is a marker without parts, so the edits of its parts are not in the
+--- scene. Save them as they were loaded, for as long as the marker is there.
+---@param p_SaveDatas table[]
+function ProjectManager:KeepMarkerParts(p_SaveDatas)
+	local s_Present = {}
+	for _, l_Record in ipairs(p_SaveDatas) do
+		s_Present[tostring(l_Record.guid):upper()] = true
+	end
+
+	for l_Guid, l_Record in pairs(self.m_PartRecords) do
+		local s_Root = l_Record
+		while self.m_PartRecords[s_Root.parentData.guid:upper()] ~= nil do
+			s_Root = self.m_PartRecords[s_Root.parentData.guid:upper()]
+		end
+
+		if not s_Present[l_Guid] and GameObjectManager.m_Placeholders[s_Root.parentData.guid:upper()] ~= nil then
+			table.insert(p_SaveDatas, l_Record)
+		end
+	end
+end
+
 ---We're creating commands from the savefile, basically imitating every step that has been undertaken
 ---@param p_ProjectSaveData ProjectDataEntry[]
 function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
@@ -1145,6 +1169,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 
 	-- Preserve detached prefab metadata on resave. Only a prefab can instantiate
 	-- its children. Never turn stale child records into independent placements.
+	self.m_PartRecords = {}
 	local saved = {}
 	for _, record in ipairs(p_ProjectSaveData) do
 		saved[record.guid:upper()] = true
@@ -1154,6 +1179,8 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 			local parent = record.parentData and record.parentData.guid
 			if not parent or not saved[parent:upper()] then
 				ServerTransactionManager.m_PendingProjectRecords[record] = record
+			else
+				self.m_PartRecords[record.guid:upper()] = record
 			end
 		end
 	end
