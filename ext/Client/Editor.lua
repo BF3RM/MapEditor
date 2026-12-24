@@ -73,21 +73,7 @@ function Editor:Raycast()
 		return
 	end
 
-	-- The freeCam transform is inverted. Invert it back
-	local s_CastPosition = Vec3(s_Transform.trans.x + (s_Direction.x * MAX_CAST_DISTANCE),
-								s_Transform.trans.y + (s_Direction.y * MAX_CAST_DISTANCE),
-								s_Transform.trans.z + (s_Direction.z * MAX_CAST_DISTANCE))
-
-	local s_Raycast = RaycastManager:Raycast(s_Transform.trans, s_CastPosition, 2)
-
-	if s_Raycast ~= nil then
-		s_Transform.trans = s_Raycast.position
-	else
-		-- Raycast didn't hit anything. Spawn it in front of the player instead.
-		s_Transform.trans = Vec3(s_Transform.trans.x + (s_Direction.x * FALLBACK_DISTANCE),
-							s_Transform.trans.y + (s_Direction.y * FALLBACK_DISTANCE),
-							s_Transform.trans.z + (s_Direction.z * FALLBACK_DISTANCE))
-	end
+	s_Transform.trans = self:PointOnRay(s_Transform.trans, s_Direction)
 
 	if self.m_PendingRaycast.type == RaycastType.Camera then
 		-- Dedup: this now fires every frame the camera moves, and only the latest position
@@ -104,6 +90,36 @@ function Editor:Raycast()
 	end
 
 	self.m_PendingRaycast = false
+end
+
+---Where an object goes that is placed along a ray: on the first surface, or in front of the camera when there is none.
+---@param p_From Vec3
+---@param p_Direction Vec3
+---@return Vec3
+function Editor:PointOnRay(p_From, p_Direction)
+	local s_Hit = RaycastManager:Raycast(p_From, p_From + p_Direction * MAX_CAST_DISTANCE, 2)
+
+	return s_Hit ~= nil and s_Hit.position or p_From + p_Direction * FALLBACK_DISTANCE
+end
+
+---The WebUI asks for the point under the pointer. It sends the ray of the player's camera, and the pointer can be over
+---another of the four views. No position when it is between them.
+---@param p_Json string { id, direction }
+function Editor:OnLevelPoint(p_Json)
+	local s_Request = json.decode(p_Json)
+	local s_Camera = ClientUtils:GetCameraTransform()
+	local s_Direction = s_Request.direction
+	s_Direction = Vec3(s_Direction.x, s_Direction.y, s_Direction.z)
+
+	local s_Eye, s_X, s_Y = LevelView:FindCursor(s_Camera.trans, s_Direction)
+
+	if s_Eye == nil then
+		WebUpdater:Reply(s_Request.id, {})
+		return
+	end
+
+	local s_Point = self:PointOnRay(LevelView:GetRay(s_Eye, s_X, s_Y))
+	WebUpdater:Reply(s_Request.id, { position = { x = s_Point.x, y = s_Point.y, z = s_Point.z } })
 end
 
 function Editor:CameraHasMoved()

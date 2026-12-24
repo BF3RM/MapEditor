@@ -1,6 +1,6 @@
 # Objects that the level does not have
 
-The Content Browser lists every object of the installed game under **All maps**. **This level** has only what the running level loaded. A search there ends with a line such as `34 in all maps`, which opens **All maps** with the same search. The author selects one, sees it in the preview, and places it with **Place** or a double click. The level does not load again for this. It works on the maps of the game and on [new maps](new-map.md).
+The Content Browser lists every object of the installed game under **All maps**. **This level** has only what the running level loaded. A search there ends with a line such as `34 in all maps`, which opens **All maps** with the same search. The author selects one, sees it in the preview, and places it with **Place**, a double click, or by dragging it into the level. A drag shows the object under the mouse. Escape ends it without placing anything. The level does not load again for this. It works on the maps of the game and on [new maps](new-map.md).
 
 ## What the author sees
 

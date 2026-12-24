@@ -178,10 +178,6 @@ export default class GridComponent extends EditorComponent {
 		return out;
 	}
 
-	onMouseDown(e: any, item: Blueprint) {
-		window.editor.threeManager.onDragStart(e, item);
-	}
-
 	onClick(item: any) {
 		if (this.click !== undefined) {
 			// @ts-ignore

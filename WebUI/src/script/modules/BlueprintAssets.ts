@@ -107,21 +107,23 @@ export function partAbove(use: GameObject, guid: Guid, parent: Guid): string {
 	return above ? partAbove(use, above.guid, above.parentData.guid) : '';
 }
 
+export function assetCtrRef(recipe: IAssetRecipe) {
+	return new CtrRef(
+		'SpatialPrefabBlueprint',
+		assetPrefix + recipe.name,
+		new Guid(recipe.partitionGuid),
+		new Guid(recipe.guid)
+	);
+}
+
 /** Places one instance of an asset. */
 export function placeAssetCommand(recipe: IAssetRecipe, transform: LinearTransform) {
-	const name = assetPrefix + recipe.name;
-
 	return new SpawnGameObjectCommand(
 		new GameObjectTransferData({
 			guid: Guid.create(),
-			name,
+			name: assetPrefix + recipe.name,
 			parentData: GameObjectParentData.GetRootParentData(),
-			blueprintCtrRef: new CtrRef(
-				'SpatialPrefabBlueprint',
-				name,
-				new Guid(recipe.partitionGuid),
-				new Guid(recipe.guid)
-			),
+			blueprintCtrRef: assetCtrRef(recipe),
 			transform,
 			variation: 0,
 			isDeleted: false,
@@ -130,11 +132,10 @@ export function placeAssetCommand(recipe: IAssetRecipe, transform: LinearTransfo
 	);
 }
 
-/** Places an asset in the middle of the view and selects it. */
-export function placeAsset(recipe: IAssetRecipe) {
-	const { editorCore } = window.editor;
+/** Places an asset, in the middle of the view without a transform, and selects it. */
+export function placeAsset(recipe: IAssetRecipe, transform = window.editor.editorCore.getRaycastTransform()) {
 	window.editor.DeselectAll();
-	editorCore.PasteObjects([placeAssetCommand(recipe, editorCore.getRaycastTransform())], 'Place ' + recipe.name);
+	window.editor.editorCore.PasteObjects([placeAssetCommand(recipe, transform)], 'Place ' + recipe.name);
 }
 
 /** The current recipe, reactive. The library is asked for once, for a panel opened after the join publish. */

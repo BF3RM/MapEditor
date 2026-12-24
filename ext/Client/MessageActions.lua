@@ -231,9 +231,14 @@ function MessageActions:SetScreenToWorldPosition(p_Message)
 end
 
 ---@param p_Message IMessage
----@param p_Arguments table
+---@param p_UpdatePass number
 ---@return integer
-function MessageActions:PreviewSpawn(p_Message, p_Arguments)
+function MessageActions:PreviewSpawn(p_Message, p_UpdatePass)
+	-- In the same pass as PreviewDestroy, so that a new preview comes after the end of the last one.
+	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
+		return CARResponseType.Queue
+	end
+
 	local s_GameObjectTransferData = p_Message.gameObjectTransferData
 
 	if s_GameObjectTransferData == nil then

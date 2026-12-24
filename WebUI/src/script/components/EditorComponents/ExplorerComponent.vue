@@ -209,7 +209,7 @@
 						</div>
 					</template>
 				</template>
-				<span class="cb-unloaded" v-else-if="isInstalled(selected)">This kind of asset cannot be placed</span>
+				<span class="cb-unloaded" v-else-if="isInstalled(selected)">{{ CANNOT_BE_PLACED }}</span>
 				<template v-else-if="selected.entry">
 					<div class="cb-button" @click="openShaderOf(selected.entry)">Open shader</div>
 					<div class="cb-button primary" @click="open(selected)">Open material</div>
@@ -239,6 +239,7 @@
 				{{ library.scanning ? 'Scanning level' : 'Scan level' }}
 			</div>
 		</div>
+		<PointerLabel v-if="dragLabel" v-bind="dragLabel" />
 	</div>
 </template>
 
@@ -250,13 +251,22 @@ import { openGameplay, showGameplay, kindLabels } from '@/script/modules/Gamepla
 import { GameObject } from '@/script/types/GameObject';
 import { afterLayout, getPaths, hasLowerCase, hasUpperCase, plural } from '@/script/modules/Utils';
 import { library, MaterialEntry, openMaterial, openShader, scanLevel } from '@/script/modules/SurfaceLibrary';
-import { effectiveOf, instancesOf, placeAsset, requestAssets, store } from '@/script/modules/BlueprintAssets';
+import {
+	assetCtrRef,
+	effectiveOf,
+	instancesOf,
+	placeAsset,
+	requestAssets,
+	store
+} from '@/script/modules/BlueprintAssets';
+import { DragLabel, dragIntoLevel, DragSource, Placeable } from '@/script/modules/LevelDrag';
 import {
 	IDependencyResult,
 	IProjectDependency,
 	ListDependenciesMessage,
 	RemoveDependencyMessage
 } from '@/script/messages/DependencyMessages';
+import PointerLabel from '@/script/components/widgets/PointerLabel.vue';
 import Search from '@/script/components/widgets/Search.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import AssetThumbnail from './AssetThumbnail.vue';
@@ -273,6 +283,7 @@ import {
 import { createBlueprint } from '@/script/modules/BlueprintManager';
 import { inEngine, on } from '@/script/modules/VEXT';
 import { isLevelPart } from '@/script/modules/LevelGraph';
+import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { close as closeAssetSession, connect as connectAssetSession } from '@/script/modules/AssetSession';
 
 interface Folder {
@@ -343,6 +354,7 @@ const CATALOG_INDEXING_POLL_MS = 2000;
 // How long an object stays selected before the game loads it for the preview. Not before a double click has ended.
 const PREVIEW_DELAY_MS = DOUBLE_CLICK_MS;
 const RELOAD_STATE_KEY = 'veContentBrowserReload';
+const CANNOT_BE_PLACED = 'This kind of asset cannot be placed';
 
 function newFolder(name: string): Folder {
 	return { name, children: [], byName: {}, items: [], total: 0 };
@@ -367,7 +379,7 @@ function collect(folder: Folder, out: Blueprint[]) {
 	}
 }
 
-@Component({ components: { Search, SelectMenu, AssetThumbnail, DocumentPreview, EffectPreview } })
+@Component({ components: { PointerLabel, Search, SelectMenu, AssetThumbnail, DocumentPreview, EffectPreview } })
 export default class ExplorerComponent extends Vue {
 	// Assigned frozen: Vue does not observe the tree or the blueprints in it.
 	root: Folder | null = null;
@@ -412,6 +424,7 @@ export default class ExplorerComponent extends Vue {
 	// one, by lowercase partition guid.
 	shown: { [partitionGuid: string]: Blueprint | null } = {};
 	progress: { [partitionGuid: string]: string } = {};
+	dragLabel: DragLabel | null = null;
 	failures: { [partitionGuid: string]: string } = {};
 
 	private previewTimer = 0;
@@ -811,6 +824,7 @@ export default class ExplorerComponent extends Vue {
 	// The loaded blueprint behind the selection, which can be placed and favorited.
 	kindLabels = kindLabels;
 	openGameplay = openGameplay;
+	CANNOT_BE_PLACED = CANNOT_BE_PLACED;
 
 	get selectedKind() {
 		return this.selectedBlueprint && gameplayKind(this.selectedBlueprint.typeName);
@@ -875,12 +889,12 @@ export default class ExplorerComponent extends Vue {
 			return 'Double-click to open a shader';
 		}
 		if (this.source === 'prefabs') {
-			return 'Double-click to place a prefab in the level';
+			return 'Double-click a prefab or drag it into the level to place it';
 		}
 		if (this.isCatalogSource) {
-			return 'Double-click to place objects in the level';
+			return 'Double-click an object or drag it into the level to place it';
 		}
-		return 'Double-click to open gameplay assets or place objects in the level';
+		return 'Double-click to open gameplay assets. Double-click objects or drag them into the level to place them';
 	}
 
 	get countText(): string {
@@ -1205,6 +1219,38 @@ export default class ExplorerComponent extends Vue {
 
 		this.lastDown = { time: Date.now(), x: e.clientX, y: e.clientY };
 		this.selected = item;
+		dragIntoLevel(e, this.dragSource(item), (label) => (this.dragLabel = label));
+	}
+
+	// The drag of the selected item.
+	private dragSource(item: Item): DragSource {
+		let refusal = '';
+		if (!('recipe' in item) && !this.canPlaceSelected) {
+			refusal = this.canGet(item) ? this.dependencyText(item) : CANNOT_BE_PLACED;
+		}
+		return { name: item.fileName, refusal, load: () => this.loadPlaceable(item) };
+	}
+
+	private async loadPlaceable(item: Item): Promise<Placeable | null> {
+		if ('recipe' in item) {
+			return {
+				blueprint: assetCtrRef(item.recipe),
+				variation: 0,
+				place: (transform) => placeAsset(item.recipe, transform)
+			};
+		}
+
+		const blueprint =
+			item instanceof Blueprint
+				? item
+				: (item as InstalledItem).blueprint || (await this.getBlueprint(item as InstalledItem));
+		return (
+			blueprint && {
+				blueprint: blueprint.getCtrRef(),
+				variation: blueprint.getDefaultVariation(),
+				place: (transform) => this.place(blueprint, transform)
+			}
+		);
 	}
 
 	// The preview opens beside the grid after the first click and moves the tiles, so the second click can be on another.
@@ -1385,16 +1431,24 @@ export default class ExplorerComponent extends Vue {
 		}
 	}
 
-	async placeInstalled(item: InstalledItem) {
+	// Gets an object of another map ready to be placed. Null when it cannot be, and the status bar then says why.
+	private async getBlueprint(item: InstalledItem): Promise<Blueprint | null> {
+		window.clearTimeout(this.previewTimer);
 		if (!(await this.getObject(item, true))) {
-			return;
+			return null;
 		}
 		const id = item.catalog.id.toLowerCase();
 		const blueprint = this.blueprintsByPartition[id];
+		if (!blueprint) {
+			this.$set(this.failures, id, 'The game loaded this object, but the level cannot place it');
+		}
+		return blueprint || null;
+	}
+
+	async placeInstalled(item: InstalledItem) {
+		const blueprint = await this.getBlueprint(item);
 		if (blueprint) {
 			this.place(blueprint);
-		} else {
-			this.$set(this.failures, id, 'The game loaded this object, but the level cannot place it');
 		}
 	}
 
@@ -1427,8 +1481,9 @@ export default class ExplorerComponent extends Vue {
 		return window.editor.gameObjects.values();
 	}
 
-	place(blueprint: Blueprint) {
-		if (isLevelPart(blueprint.typeName) || window.editor.SpawnBlueprint(blueprint) === false) {
+	// In the middle of the view without a transform.
+	place(blueprint: Blueprint, transform?: LinearTransform) {
+		if (isLevelPart(blueprint.typeName) || window.editor.SpawnBlueprint(blueprint, transform) === false) {
 			return;
 		}
 		const recent = this.recent.filter((item) => item.id !== blueprint.id);

@@ -1,5 +1,5 @@
 <template>
-	<div @mouseup="onMouseUp">
+	<div>
 		<EditorToolbar :four-views="views.length > 0" @assets="openImports" @four-views="toggleViews" />
 		<div id="ViewportContainer"></div>
 		<DockHost ref="dock" />
@@ -100,9 +100,6 @@ export default defineComponent({
 		openImports() {
 			if (this.views.length) this.toggleViews();
 			(this.$refs.dock as DockHost).open('imports');
-		},
-		onMouseUp(e: any) {
-			window.editor.threeManager.onDragStop(e);
 		}
 	},
 	beforeDestroy() {

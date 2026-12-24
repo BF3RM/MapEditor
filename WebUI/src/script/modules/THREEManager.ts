@@ -10,7 +10,6 @@ import GizmoWrapper from '@/script/modules/three/GizmoWrapper';
 import { InputControls } from '@/script/modules/InputControls';
 import { Guid } from '@/script/types/Guid';
 import { GIZMO_MODE, LOGLEVEL, WORLD_SPACE } from '@/script/types/Enums';
-import { Blueprint } from '@/script/types/Blueprint';
 import InstanceManager from '@/script/modules/InstanceManager';
 import BoxSelectionWrapper from '@/script/modules/three/BoxSelectionWrapper';
 import { Intersection } from 'three';
@@ -158,7 +157,6 @@ export class THREEManager {
 
 	private gridSnap = false;
 	private highlightingEnabled = true;
-	public isDragSpawning = false;
 	private raycastPlacing = false;
 	private lastRaycastTime = new Date();
 	private pendingRaycast = false;
@@ -343,9 +341,6 @@ export class THREEManager {
 	}
 
 	public registerEvents() {
-		// TODO: Drag events don't work in WebUI currently, use them instead when they're fixed.
-		this.renderer.domElement.addEventListener('mouseenter', this.onMouseEnter.bind(this));
-		this.renderer.domElement.addEventListener('mouseleave', this.onMouseLeave.bind(this));
 		this.renderer.domElement.addEventListener('mousemove', this.onMouseOver.bind(this));
 		this.renderer.domElement.addEventListener('mouseup', this.onMouseUp.bind(this));
 		document.addEventListener('mouseup', this.onMouseUp.bind(this));
@@ -521,32 +516,7 @@ export class THREEManager {
 		});
 	}
 
-	public onDragStart(event: any, item: Blueprint) {
-		this.isDragSpawning = true;
-		editor.editorCore.onPreviewDragStart(item);
-	}
-
-	public onDragStop(event: any) {
-		if (this.isDragSpawning) {
-			editor.editorCore.onPreviewStop();
-		}
-	}
-
-	public onMouseLeave(event: any) {
-		this.onDragStop(event);
-	}
-
-	public onMouseEnter(event: any) {
-		if (this.isDragSpawning) {
-			editor.editorCore.onPreviewStart();
-		}
-	}
-
 	public onMouseOver(event: any) {
-		if (this.isDragSpawning) {
-			editor.editorCore.GetMouseToScreenPosition(event);
-			editor.editorCore.onPreviewDrag(event);
-		}
 		if (this.gizmoControls.raycastPlacing) {
 			editor.editorCore.GetMouseToScreenPosition(event);
 			this.gizmoControls.OnMouseMove(event);
@@ -578,11 +548,6 @@ export class THREEManager {
 		}
 		if (this.gizmoDragMode !== null) {
 			this.endGizmoDrag();
-		}
-		if (this.isDragSpawning) {
-			this.isDragSpawning = false;
-			editor.editorCore.onPreviewDrop();
-			editor.editorCore.onPreviewDragStop();
 		}
 		this.gizmoControls.OnMouseUp(event);
 	}
@@ -1027,7 +992,7 @@ export class THREEManager {
 			this.selectWithRaycast(mousePos, multiSelection);
 		}
 
-		if (!this.isDragSpawning && this.miniBrushEnabled && selectionEnabled) {
+		if (this.miniBrushEnabled && selectionEnabled) {
 			editor.MiniBrushRandomizedDuplicate();
 		}
 	}
