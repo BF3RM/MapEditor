@@ -41,6 +41,15 @@ local PLACEHOLDER_NAME_PATTERNS = {
 	-- around it; instantiated on its own it takes the server with it.
 	'flagconquest',
 
+	-- The small flags differ from FlagConquestRussia in numbers and references only: the same entities, animation included.
+	'flagsmallconquest',
+
+	-- Back to Karkand keeps the capture points and bases of Capture the Flag outside of level_setups. The capture points
+	-- have the logic of CapturePointPrefab_HQ, the bases and the ProgressReturn logic place a FlagConquest.
+	'gameplay/capturepointprefab_',
+	'gameplay/ctf_[ru][us]_base',
+	'gameplay/ctf_flag_team%d_progressreturn',
+
 	-- The bases, flags, spawns and Rush stations of a new map. A copy becomes part of its game mode when the level loads again.
 	'^levels/editormap/%w+/base_',
 	'^levels/editormap/%w+/flag_',
