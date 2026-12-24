@@ -59,12 +59,24 @@
 			<div class="group">When it overheats</div>
 			<EffectRow
 				v-bind="heat.props"
+				:movable="true"
 				:editable="editable"
+				:open="placed === heat.key"
 				@choose="choose(heat, $event)"
 				@play="play(heat)"
 				@restore="restore(heat)"
 				@edit="edit(heat)"
-			/>
+				@move="placed = placed === heat.key ? '' : heat.key"
+			>
+				<EffectPosition
+					v-if="placed === heat.key"
+					:document="document"
+					:owner="heat.owner"
+					entry="OverHeat.OverHeatEffect"
+					:visible="visible"
+					:overheats="true"
+				/>
+			</EffectRow>
 		</template>
 
 		<template v-if="projectileRows.length">

@@ -122,8 +122,6 @@ function makeGizmoStub(): GizmoWrapper {
 	stub.setMode = () => {};
 	stub.setSpace = () => {};
 	stub.setSize = () => {};
-	stub.setTranslationSnap = () => {};
-	stub.setRotationSnap = () => {};
 	stub.attach = () => stub;
 	stub.detach = () => stub;
 	stub.OnMouseMove = () => {};
@@ -163,7 +161,6 @@ export class THREEManager {
 	public worldSpace = WORLD_SPACE.local;
 	public selectionWrapper!: BoxSelectionWrapper;
 
-	private gridSnap = false;
 	private highlightingEnabled = true;
 	private raycastPlacing = false;
 	private lastRaycastTime = new Date();
@@ -972,26 +969,6 @@ export class THREEManager {
 		}
 	}
 
-	public enableGridSnap() {
-		this.gridSnap = true;
-		this.gizmoControls.setTranslationSnap(TRANSLATE_SNAP);
-		this.gizmoControls.setRotationSnap(ROTATE_SNAP);
-	}
-
-	public disableGridSnap() {
-		this.gridSnap = false;
-		this.gizmoControls.setTranslationSnap(null);
-		this.gizmoControls.setRotationSnap(null);
-	}
-
-	public ToggleGridSnap() {
-		if (this.gridSnap) {
-			this.disableGridSnap();
-		} else {
-			this.enableGridSnap();
-		}
-	}
-
 	public enableCameraControls() {
 		if (this.raycastPlacing) {
 			this.showGizmo();
@@ -1443,16 +1420,15 @@ export class THREEManager {
 		const offset = hit.clone().sub(this.gizmoDragStartHit);
 
 		if (this.gizmoDragMode === 'translate') {
-			const nc = this.gizmoDragCenter0.clone();
+			const move = offset.clone(); // the drag plane already limits it to the handle's axes
 			if (handle.length === 1) {
 				const axis = this.gizmoDragBasis[AXES.indexOf(handle)];
-				nc.addScaledVector(axis, offset.dot(axis));
-			} else {
-				nc.add(offset); // the drag plane already limits it to the handle's axes
+				move.copy(axis).multiplyScalar(offset.dot(axis));
 			}
 			if (e.ctrlKey) {
-				nc.copy(snapPosition(nc, handle, this.gizmoDragBasis, TRANSLATE_SNAP) as THREE.Vector3);
+				move.copy(snapPosition(move, handle, this.gizmoDragBasis, TRANSLATE_SNAP) as THREE.Vector3);
 			}
+			const nc = this.gizmoDragCenter0.clone().add(move);
 			group.setPosition(nc.x, nc.y, nc.z);
 		} else if (this.gizmoDragMode === 'scale') {
 			if (handle === 'XYZ') {

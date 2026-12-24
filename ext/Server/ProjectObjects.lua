@@ -1,12 +1,16 @@
 ---@class ProjectObjects
 ---Objects of the game that the level does not have. Rime copies an object with all that it needs into a bundle of its own
----(build_object), and every player loads it (StagedBundles) while the level runs.
+---(build_object), and every player loads it (StagedBundles) while the level runs. A texture for the ground comes the same
+---way (TerrainServer), also one that Rime makes from a picture of the author.
 ---
----A bundle stays until a project loads. The project keeps the bundles whose objects it places.
+---A bundle stays until a project loads. The project keeps the bundles whose objects it places or whose texture the ground
+---shows.
 ProjectObjects = class 'ProjectObjects'
 
 ---@type Logger
 local m_Logger = Logger("ProjectObjects", false)
+
+local ShaderEditServer = require "ShaderEditServer"
 
 -- Bundles from this size take long enough to reach the players that the author is told.
 local LARGE_BYTES = 5 * 1024 * 1024
@@ -97,6 +101,60 @@ function ProjectObjects:OnGet(p_Player, p_Request, p_Item, p_ForPlacing)
 	end)
 end
 
+-- What the names of the textures end in, by what the ground uses them for.
+local PICTURE_ENDS = { Texture = '_d', Normals = '_n', Mask = '_m' }
+
+---The item of a texture that Rime makes from a file of the author.
+---@param p_File string the name of a file that AuthorFiles lists for the ground
+---@param p_Use string Texture, Normals or Mask
+---@return table|nil item, string|nil error
+function ProjectObjects:PictureItem(p_File, p_Use)
+	local s_Handle, s_Error = AuthorFiles:Store('ground', p_File)
+
+	if s_Handle == nil then
+		return nil, s_Error
+	end
+
+	local s_End = PICTURE_ENDS[p_Use]
+	local s_Hash = AssetCompiler:Sha256(AssetCompiler:Read(s_Handle) .. s_End)
+	local s_Id = s_Hash:gsub('^(%x%x%x%x%x%x%x%x)(%x%x%x%x)(%x%x%x%x)(%x%x%x%x)(%x%x%x%x%x%x%x%x%x%x%x%x).*', '%1-%2-%3-%4-%5')
+
+	local s_Object = self.m_Objects[s_Id]
+
+	-- The same picture again.
+	if s_Object ~= nil and (s_Object.waiting ~= nil or _IsLoaded(s_Id)) then
+		AssetCompiler:Discard(s_Handle)
+
+		return s_Object.item
+	end
+
+	-- The level loaded without the project's texture, because its files are not on this server.
+	self.m_Objects[s_Id] = nil
+
+	local s_Title = p_File:sub(1, -5):lower():gsub('[^%w%-]', '_')
+
+	return { id = s_Id, name = 'pictures/' .. s_Hash:sub(1, 8) .. '/' .. s_Title .. s_End, type = 'TextureAsset',
+		file = p_File, picture = s_Handle }
+end
+
+---Has Rime make a bundle.
+---@param p_Request table the request of build_object
+---@param p_Done fun(p_Error: string|nil, p_Bundle: table|nil, p_Report: table|nil) the bundle is { name, toc, sb }
+local function _Build(p_Request, p_Done)
+	local s_Ok, s_Error = CompilerJobs:Submit('build_object', json.encode(p_Request), function(p_Result)
+		if p_Result.status ~= 200 then
+			p_Done(p_Result.message or 'The object could not be read from the game.')
+			return
+		end
+
+		p_Done(nil, { name = p_Request.name, toc = p_Result.outputs.toc, sb = p_Result.outputs.sb }, json.decode(p_Result.report))
+	end)
+
+	if not s_Ok then
+		p_Done(s_Error)
+	end
+end
+
 ---Has Rime make one bundle with all that these objects need.
 ---@param p_Items table[] catalog items
 ---@param p_Done fun(p_Error: string|nil, p_Bundle: table|nil, p_Report: table|nil) the bundle is { name, toc, sb }
@@ -107,28 +165,16 @@ function ProjectObjects:Build(p_Name, p_Items, p_Done)
 		table.insert(s_Objects, { blueprint = l_Item.id, source = l_Item.source })
 	end
 
-	local s_Request = json.encode({ name = p_Name, objects = s_Objects })
-
-	local s_Ok, s_Error = CompilerJobs:Submit('build_object', s_Request, function(p_Result)
-		if p_Result.status ~= 200 then
-			p_Done(p_Result.message or 'The object could not be read from the game.')
-			return
-		end
-
-		p_Done(nil, { name = p_Name, toc = p_Result.outputs.toc, sb = p_Result.outputs.sb }, json.decode(p_Result.report))
-	end)
-
-	if not s_Ok then
-		p_Done(s_Error)
-	end
+	_Build({ name = p_Name, objects = s_Objects }, p_Done)
 end
 
 ---Has Rime make the bundle of one object, and puts it into the object.
 ---@param p_Done fun(p_Error: string|nil, p_Bytes: integer|nil)
 function ProjectObjects:BuildObject(p_Object, p_Done)
-	local s_Name = 'object_' .. _Lower(p_Object.item.id):gsub('-', '')
+	local s_Item = p_Object.item
+	local s_Name = 'object_' .. _Lower(s_Item.id):gsub('-', '')
 
-	self:Build(s_Name, { p_Object.item }, function(p_Error, p_Bundle, p_Report)
+	local function s_Finish(p_Error, p_Bundle, p_Report)
 		if p_Error ~= nil then
 			p_Done(p_Error)
 			return
@@ -137,7 +183,13 @@ function ProjectObjects:BuildObject(p_Object, p_Done)
 		p_Object.bundle = p_Bundle
 		p_Object.blueprints = p_Report.blueprints
 		p_Done(nil, p_Report.bytes)
-	end)
+	end
+
+	if s_Item.picture ~= nil then
+		_Build({ name = s_Name, picture = { id = s_Item.id, name = s_Item.name, file = s_Item.picture } }, s_Finish)
+	else
+		self:Build(s_Name, { s_Item }, s_Finish)
+	end
 end
 
 ---The object with this blueprint, or another one whose bundle has it.
@@ -305,7 +357,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The project
 
----The objects that the project's placed objects use, also inside the author's own assets.
+---The objects that the project's placed objects use, also inside the author's own assets, and the textures of the ground.
 function ProjectObjects:ExportForProject()
 	local s_Placed = {}
 
@@ -331,13 +383,17 @@ function ProjectObjects:ExportForProject()
 	end
 
 	local s_Records = {}
+	local s_Textures = ShaderEditServer:OtherTextures()
 
 	for _, l_Object in pairs(self.m_Objects) do
+		local s_IsUsed = l_Object.bundle ~= nil and s_Textures[_Lower(l_Object.item.name)]
+
 		for _, l_Partition in ipairs(l_Object.blueprints or {}) do
-			if s_Placed[_Lower(l_Partition)] then
-				table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints })
-				break
-			end
+			s_IsUsed = s_IsUsed or s_Placed[_Lower(l_Partition)]
+		end
+
+		if s_IsUsed then
+			table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints })
 		end
 	end
 

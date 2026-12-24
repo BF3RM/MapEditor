@@ -112,6 +112,7 @@ export default defineComponent({
 				{ keys: 'RMB', needsAlt: true, description: 'Zoom the camera toward / away from the selection.' },
 				{ keys: 'LMB', needsCtrl: true, description: 'Add / remove an object from the selection.' },
 				{ keys: 'LMB', description: 'Select an object, or drag a gizmo handle (axis, plane, centre or ring).' },
+				{ keys: 'CTRL', description: 'Hold during a gizmo drag for steps of 0.5 m or 5 degrees.' },
 				{ keys: 'RMB', description: 'Hold to fly the free camera (with WASD).' },
 				{ keys: 'LMB', description: 'Double-click an item in Scene Instances to focus on it.' }
 			],

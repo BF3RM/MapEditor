@@ -32,7 +32,11 @@ end
 local function startCompiler()
 	if not started and AssetCompiler ~= nil then
 		started = AssetCompiler:Start()
-		if started then AuthoringProject:CompilerStarted() end
+		if started then
+			-- An older VU has no such function and keeps every file.
+			if AssetCompiler.DeleteUnsavedFiles ~= nil then AssetCompiler:DeleteUnsavedFiles() end
+			AuthoringProject:CompilerStarted()
+		end
 	end
 end
 
@@ -158,7 +162,7 @@ local function buildObjects(build)
 
 	build.superbundles = {objectBundle.files}
 	levelBuild.superbundles = build.superbundles
-	levelBuild.where = levelBuild.where .. string.format('\nThe placed objects that this level does not have add %.1f MB, ' ..
+	levelBuild.where = levelBuild.where .. string.format('\nThe objects and textures that this level does not have add %.1f MB, ' ..
 		'which every player downloads.', objectBundle.bytes / 1048576)
 	submitLevelBuild(json.encode(build))
 end

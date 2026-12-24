@@ -308,6 +308,7 @@ function StagedBundles:Add(p_Name, p_Toc, p_Sb, p_Done)
 	end
 
 	table.insert(self.m_Bundles, p_Name)
+	self.m_Missing[p_Name] = nil
 	self.m_Waiting[p_Name] = p_Done
 	NetEvents:BroadcastRetainedLocal('StagedBundles:Names', self.m_Bundles)
 	NetEvents:BroadcastLocal('StagedBundles:Load')

@@ -20,6 +20,8 @@ The Content Browser lists every object of the installed game under **All maps**.
 
 The project keeps a record for each object with a placement: the catalog item, the two files and the blueprints in the bundle. A save without the last placement has no record. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.
 
+A ground texture of another map (**Layer Textures** in the Terrain panel) comes the same way, as an object without blueprints. So does a picture of the author: Rime makes the texture from the file (`picture` of `build_object`), and the record keeps the copy of the file in the store. The project keeps its record while an edited ground surface shows the texture.
+
 A loaded bundle stays until a project loads, also when the author selected its object and did not place it.
 
 ## Pictures

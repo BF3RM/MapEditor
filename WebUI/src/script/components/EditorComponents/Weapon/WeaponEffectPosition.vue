@@ -1,5 +1,9 @@
 <template>
 	<div class="position">
+		<div v-if="hasAimedPosition" class="line">
+			<div class="label">In the preview</div>
+			<SelectMenu v-model="handleField" class="grow" :options="handleFields" />
+		</div>
 		<div v-for="field in fields" :key="field.label" class="line">
 			<div class="label">{{ field.label }}</div>
 			<NumberInput :value="field.value" :step="field.step" :unit="field.unit" @commit="field.set" />
@@ -15,6 +19,7 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
+import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { MoveHandle, Placement } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
 import { currentValue } from '@/script/modules/WeaponData';
 import type { Owner } from '@/script/modules/WeaponData';
@@ -46,15 +51,22 @@ const sides: { side: keyof Position; label: string }[] = [
 
 const aimed = 'UseZoomOffset';
 
-// Where an effect of a fire effect list plays on the weapon. The author can drag it in the preview.
-@Component({ components: { NumberInput } })
+// Where an effect of a shot or of overheating plays on the weapon. The author can drag it in the preview.
+@Component({ components: { NumberInput, SelectMenu } })
 export default class WeaponEffectPosition extends Vue {
 	@Prop({ required: true }) document!: WeaponDocumentState;
 	@Prop({ required: true }) owner!: Owner;
-	// The element of the list, such as FireEffects1p[0].
+	// The field that holds it, such as FireEffects1p[0].
 	@Prop({ required: true }) entry!: string;
 	@Prop({ default: false }) visible!: boolean;
+	// ClientWeapon::updateParticleEffects reads only the position and the rotation of the overheat effect.
+	@Prop({ default: false }) overheats!: boolean;
 
+	handleFields = [
+		{ value: 'Offset', label: 'Position' },
+		{ value: 'ZoomOffset', label: 'Position while aiming' }
+	];
+	handleField = 'Offset';
 	dragged: Placement | null = null;
 
 	read(field: string) {
@@ -71,10 +83,19 @@ export default class WeaponEffectPosition extends Vue {
 		return { forward: z * 100, up: y * 100, right: -x * 100 };
 	}
 
-	get placement(): Placement {
-		if (this.dragged) return this.dragged;
+	get hasAimedPosition() {
+		return !this.overheats && !!this.read(aimed);
+	}
+
+	// The position that the handle moves.
+	get field() {
+		return this.hasAimedPosition ? this.handleField : 'Offset';
+	}
+
+	placement(field: string): Placement {
+		if (this.dragged && field === this.field) return this.dragged;
 		const { x, y, z } = this.read('Rotation') as Vector;
-		return { ...this.position('Offset'), turn: y, tilt: x, roll: z };
+		return { ...this.position(field), turn: y, tilt: x, roll: z };
 	}
 
 	move(field: string, { forward, up, right }: Position) {
@@ -96,7 +117,7 @@ export default class WeaponEffectPosition extends Vue {
 	}
 
 	get fields() {
-		const { placement } = this;
+		const placement = this.placement('Offset');
 		const turns = angles.map(({ angle, label }) => ({
 			label,
 			value: placement[angle],
@@ -104,11 +125,14 @@ export default class WeaponEffectPosition extends Vue {
 			unit: 'deg',
 			set: (value: number) => this.rotate({ ...placement, [angle]: value })
 		}));
-		const inAim = this.read(aimed) ? this.positionFields('ZoomOffset', ', aimed', this.position('ZoomOffset')) : [];
+		const inAim = this.hasAimedPosition
+			? this.positionFields('ZoomOffset', ', aimed', this.placement('ZoomOffset'))
+			: [];
 		return [...this.positionFields('Offset', '', placement), ...turns, ...inAim];
 	}
 
 	get flags() {
+		if (this.overheats) return [];
 		const flags = [
 			{ field: 'UpdateTransform', label: 'Moves with the weapon' },
 			{ field: 'DisableDuringZoom', label: 'Hidden while aiming' },
@@ -119,7 +143,13 @@ export default class WeaponEffectPosition extends Vue {
 
 	get handle(): MoveHandle | null {
 		if (!this.visible) return null;
-		return { placement: this.placement, drag: this.drag, drop: this.drop, cancel: this.cancel };
+		return {
+			placement: this.placement(this.field),
+			movesOnly: this.field === 'ZoomOffset',
+			drag: this.drag,
+			drop: this.drop,
+			cancel: this.cancel
+		};
 	}
 
 	@Watch('handle', { immediate: true })
@@ -132,7 +162,8 @@ export default class WeaponEffectPosition extends Vue {
 	}
 
 	async drop(placement: Placement, dragged: keyof Placement) {
-		await (angles.some(({ angle }) => angle === dragged) ? this.rotate(placement) : this.move('Offset', placement));
+		const isAngle = angles.some(({ angle }) => angle === dragged);
+		await (isAngle ? this.rotate(placement) : this.move(this.field, placement));
 		this.cancel();
 	}
 

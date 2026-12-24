@@ -110,6 +110,17 @@ function ShaderEditServer:Snapshot()
 	return list
 end
 
+-- The textures that the ground shows in place of its own, by lowercase name.
+function ShaderEditServer:OtherTextures()
+	local textures = {}
+	for _, entry in pairs(entries) do
+		for _, program in ipairs(entry.programs or {}) do
+			for _, texture in pairs(program.textures or {}) do textures[texture:lower()] = true end
+		end
+	end
+	return textures
+end
+
 -- Replaces the edited surfaces with saved ones from Snapshot. Clients load them once their level has loaded.
 function ShaderEditServer:Restore(saved)
 	for key in pairs(entries) do ShaderEditServer:Revert(key) end

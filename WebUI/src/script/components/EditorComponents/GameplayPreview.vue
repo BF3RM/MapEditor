@@ -14,7 +14,7 @@
 				</div>
 			</template>
 			<div class="gap"></div>
-			<ToolButtons v-if="shownHandle" class="tools" :tools="tools" :active="tool" @pick="tool = $event" />
+			<ToolButtons v-if="shownHandle" class="tools" :tools="tools" :active="shownTool" @pick="tool = $event" />
 			<div class="action" title="Zoom out" @click="zoomBy(-1)">-</div>
 			<div class="action" title="Zoom in" @click="zoomBy(1)">+</div>
 			<div class="action" @click="frame">Frame</div>
@@ -30,7 +30,7 @@
 			<PreviewMoveHandle
 				v-if="shownHandle && cameraView"
 				:handle="shownHandle"
-				:rotates="tool === 'rotate'"
+				:rotates="shownTool === 'rotate'"
 				:camera="cameraView"
 				:width="width"
 				:height="height"
@@ -101,7 +101,6 @@ export default class GameplayPreview extends EnginePreview {
 
 	views: string[] = [];
 	view = '';
-	tools = ['translate', 'rotate'];
 	tool = 'translate';
 	cameraView: PreviewCameraView | null = null;
 	// Lua fits the weapon and its attachments in the view each time this changes.
@@ -149,6 +148,15 @@ export default class GameplayPreview extends EnginePreview {
 
 	get shownHandle() {
 		return this.held ? null : this.handle;
+	}
+
+	get tools() {
+		return this.handle?.movesOnly ? ['translate'] : ['translate', 'rotate'];
+	}
+
+	// The author's choice stays for the next handle.
+	get shownTool() {
+		return this.tools.includes(this.tool) ? this.tool : 'translate';
 	}
 
 	get sentInputs() {
@@ -229,7 +237,7 @@ export default class GameplayPreview extends EnginePreview {
 		if (!tool) return;
 		e.preventDefault();
 		e.stopPropagation();
-		this.tool = tool;
+		if (!this.handle?.movesOnly) this.tool = tool;
 	}
 
 	zoomBy(steps: number) {

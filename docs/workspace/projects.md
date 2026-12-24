@@ -54,6 +54,8 @@ The server identifies the author from the connection and applies the same editin
 
 An import, model edit or material edit advances the revision. Layout saves and playable builds keep it. MapEditor checks the project session, asset, expected revision and level generation before publication. It commits the editor and workspace together after the files are complete. It then discards replaced preview files. A failed operation leaves the previous preview available.
 
+A file in the store of `AssetCompiler` stays on the server only when a saved project or the workspace names it. The server deletes the rest at the end of the session, or at its next start when it was killed. `AssetCompiler` marks every new file in `outputs/<session>` of its folder and removes the mark when the database gets a row that names the file. So every such row is written by `DataBaseManager:InsertWithFiles`. The author's own files in `sounds` and `images` have no mark.
+
 Every project change or restore starts a new session. The development browser polls `GET /session`. Both editors send the session from the asset metadata with every edit and build request. A stale request returns 409. Blender can still read the numeric revision at `GET /revision`.
 
 On first use the unsaved workspace imports the old files under `Admin/Authoring`. It reads pending replacements and removals from the manifest, keeps the original files and looks up old editors by the digest of the asset ID. It rebuilds previews with missing runtime records, summaries, bundle files or shader updates. If the source is missing, resend it from Blender.

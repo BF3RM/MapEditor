@@ -1282,9 +1282,24 @@ function BuildLevel.Prepare(p_Save, p_Unplaced)
 	-- of a new map into the bundles of the map.
 	local s_Dependencies = Dependencies(p_Save.dependencies or {}, s_Header.mapName, s_Problems)
 	local s_ObjectBundle = nil
+	local s_GameObjects = {}
+	local s_PictureBundles = {}
+
+	for _, l_Object in ipairs(p_Save[ProjectObjectsRecords.EXPORT_KEY] or {}) do
+		if l_Object.item.picture ~= nil then
+			table.insert(s_PictureBundles, { toc = l_Object.bundle.toc, sb = l_Object.bundle.sb })
+
+			if not AssetCompiler:HasFile(l_Object.bundle.toc) or not AssetCompiler:HasFile(l_Object.bundle.sb) then
+				table.insert(s_Problems, 'The texture of ' .. l_Object.item.file .. ' is not on this server. Choose the file again ' ..
+					'under Layer Textures in the Terrain panel.')
+			end
+		else
+			table.insert(s_GameObjects, l_Object)
+		end
+	end
 
 	if s_Map == nil then
-		s_ObjectBundle = ObjectBundle(p_Save[ProjectObjectsRecords.EXPORT_KEY] or {}, s_Superbundle)
+		s_ObjectBundle = ObjectBundle(s_GameObjects, s_Superbundle)
 	end
 
 	if s_ObjectBundle ~= nil then
@@ -1332,11 +1347,11 @@ function BuildLevel.Prepare(p_Save, p_Unplaced)
 	s_Data.edits = InEditOrder(s_Data.edits)
 
 	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts }, s_Problems)
+	table.move(s_PictureBundles, 1, #s_PictureBundles, #s_Bundles + 1, s_Bundles)
 
 	-- A project that only changes level objects, shaders, gameplay or connections has no bundle: no Rime job and no
 	-- superbundle in mod.json.
-	if #s_Partitions == 0 and #s_Placements == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 and
-		s_ObjectBundle == nil then
+	if #s_Partitions == 0 and #s_Placements == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 then
 		s_Superbundle = nil
 	end
 
@@ -1362,6 +1377,14 @@ function BuildLevel.Prepare(p_Save, p_Unplaced)
 	local s_Level = nil
 	if s_Map ~= nil then
 		s_Level = MapProject:Request(s_Map, s_Map.level)
+
+		-- Rime finds the placed objects itself, but not the textures that only an edited surface names.
+		for _, l_Object in ipairs(s_GameObjects) do
+			if l_Object.item.type == 'TextureAsset' then
+				table.insert(s_Assets, l_Object.item.id)
+			end
+		end
+
 		s_Level.assets = #s_Assets > 0 and s_Assets or nil
 
 		s_Data.map = s_Map.level

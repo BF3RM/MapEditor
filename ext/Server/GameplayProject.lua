@@ -50,7 +50,7 @@ function ProjectRecords:WriteProject(p_HeaderId, p_Records)
 	SQL:Query('DELETE FROM ' .. TABLE .. ' WHERE header_id = ? AND module = ?', p_HeaderId, self.m_Module)
 
 	for l_Index, l_Record in ipairs(p_Records) do
-		if not SQL:Query('INSERT INTO ' .. TABLE .. ' (header_id, module, ordinal, data) VALUES (?, ?, ?, ?)',
+		if not DataBaseManager:InsertWithFiles('INSERT INTO ' .. TABLE .. ' (header_id, module, ordinal, data) VALUES (?, ?, ?, ?)',
 			p_HeaderId, self.m_Module, l_Index, json.encode(l_Record)) then
 			return false, 'Could not save ' .. self.m_Label .. ' ' .. tostring(l_Record.label or l_Index) .. ': ' .. tostring(SQL:Error())
 		end
