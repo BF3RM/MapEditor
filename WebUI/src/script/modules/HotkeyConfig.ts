@@ -188,10 +188,14 @@ export const HOTKEYS: Hotkey[] = [
 				editor.terrainBrush.setActive(false);
 				return;
 			}
+			if (editor.objectPainter.active) {
+				editor.objectPainter.setActive(false);
+				return;
+			}
 			editor.DeselectAll();
 		},
 		HOTKEY_TYPE.Down,
-		'Clear selection (in terrain mode: leave terrain mode, during Play: stop).'
+		'Clear selection (in terrain mode or the object painter: leave it, during Play: stop).'
 	),
 	// Terrain mode (modules/TerrainBrush.ts). Global (Down) rather than canvas-only so they still
 	// work right after a click in the Terrain tab; inputs are excluded by InputControls.
