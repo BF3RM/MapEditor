@@ -138,11 +138,7 @@ function DataBaseManager:CreateOrUpdateDatabase()
 		return
 	end
 
-
-	-- Other releases kept each save of a project as a header with the same name. A save here replaces all headers of its
-	-- name, so the older ones get names of their own.
-	SQL:Query([[UPDATE project_header SET project_name = project_name || ' (save ' || id || ')'
-		WHERE id NOT IN (SELECT MAX(id) FROM project_header GROUP BY project_name)]])
+	self:RenameOlderSaves()
 
 	-- Add column if it doesn't exist (Added in savefile version 0.1.0)
 	if not SQL:Query('SELECT ' .. m_SaveVersion_Text_Column_Name .. ' FROM ' .. m_DB_Header_Table_Name) then
@@ -193,6 +189,48 @@ function DataBaseManager:CreateOrUpdateDatabase()
 	end
 
 	m_Logger:Write("Successfully created database!")
+end
+
+---Other releases kept each save of a project as a header with the same name. A save here replaces all headers of its name,
+---so the older ones get names of their own.
+function DataBaseManager:RenameOlderSaves()
+	local s_Rows = SQL:Query('SELECT id, project_name FROM project_header ORDER BY id DESC') or {}
+	local s_IsTaken = {}
+	local s_Older = {}
+
+	for _, l_Row in ipairs(s_Rows) do
+		if l_Row.project_name ~= nil then
+			if s_IsTaken[l_Row.project_name] then
+				table.insert(s_Older, l_Row)
+			end
+
+			s_IsTaken[l_Row.project_name] = true
+		end
+	end
+
+	local s_Renamed = 0
+
+	for _, l_Row in ipairs(s_Older) do
+		local s_Name = l_Row.project_name .. ' (save ' .. math.floor(l_Row.id) .. ')'
+		local s_Free = s_Name
+		local s_Number = 2
+
+		while s_IsTaken[s_Free] do
+			s_Free = s_Name .. ' ' .. s_Number
+			s_Number = s_Number + 1
+		end
+
+		if SQL:Query('UPDATE project_header SET project_name = ? WHERE id = ?', s_Free, l_Row.id) then
+			s_IsTaken[s_Free] = true
+			s_Renamed = s_Renamed + 1
+		else
+			m_Logger:Error('Could not rename save ' .. l_Row.id .. ' of ' .. l_Row.project_name .. ': ' .. tostring(SQL:Error()))
+		end
+	end
+
+	if s_Renamed > 0 then
+		m_Logger:Warning('Renamed ' .. s_Renamed .. ' older saves that had the name of a newer one to "NAME (save ID)"')
+	end
 end
 
 ---@param p_ProjectName string
