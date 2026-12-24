@@ -83,5 +83,7 @@ jobs:
         run: lua5.4 tools/e2e/server/entity_limit_test.lua
       - name: Refused command test
         run: lua5.4 tools/e2e/server/refused_command_test.lua
+      - name: Remove a dependency test
+        run: lua5.4 tools/e2e/server/remove_dependency_test.lua
       - name: Names in an older mod.db test
         run: python3 tools/e2e/server/mod_db_names_test.py
