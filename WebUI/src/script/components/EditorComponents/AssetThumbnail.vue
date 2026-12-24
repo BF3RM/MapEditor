@@ -13,6 +13,7 @@ import { signals } from '@/script/modules/Signals';
 import { on } from '@/script/modules/VEXT';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
 import { objectItem, type CatalogItem, type ObjectItem } from '@/script/modules/AssetCatalog';
+import { shippedPicture } from '@/script/modules/ShippedPictures';
 
 // Change SETTINGS whenever the capture framing or lighting
 // in ext/Client/AssetThumbnail.lua changes, so cached images from the old setup are not reused.
@@ -44,7 +45,9 @@ signals.setEBXField.connect(() => setTimeout(() => overrideState.tick++, 0));
 
 // url is missing when the level went away before the picture was made. The tile keeps its icon and asks again the next
 // time it is shown.
-on('Thumbnail', ({ key, url }: { key: string; url?: string }) => {
+on('Thumbnail', receive);
+
+function receive({ key, url }: { key: string; url?: string }) {
 	const waiting = listeners.get(key);
 	listeners.delete(key);
 
@@ -64,7 +67,7 @@ on('Thumbnail', ({ key, url }: { key: string; url?: string }) => {
 	if (waiting) {
 		waiting.forEach((listener) => listener(url));
 	}
-});
+}
 
 function request(message: ThumbnailRequest, listener: Listener) {
 	const url = urls.get(message.key);
@@ -83,7 +86,17 @@ function request(message: ThumbnailRequest, listener: Listener) {
 
 	waiting.add(listener);
 	// Also when a tile waits already, because one out of view has asked with the key only.
-	window.vext.SendEvent('Thumbnail', message);
+	send(message);
+}
+
+async function send(message: ThumbnailRequest) {
+	const url = await shippedPicture(message.key);
+
+	if (url !== null) {
+		receive({ key: message.key, url });
+	} else if (listeners.has(message.key)) {
+		window.vext.SendEvent('Thumbnail', message);
+	}
 }
 
 function cancel(key: string, listener: Listener) {

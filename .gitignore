@@ -22,3 +22,6 @@ tools/e2e/spawn_sweep_progress.jsonl
 
 # Stray shell-redirect logs from ad-hoc runs at the repo root.
 /.*.log
+
+# Made by tools/ship_pictures.py from the pictures of the game. The build puts it into the page.
+WebUI/public/pictures.zip

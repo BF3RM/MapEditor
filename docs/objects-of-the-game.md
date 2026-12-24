@@ -28,6 +28,10 @@ Pictures and the preview under the pointer must not add anything to the level, s
 
 `ext/Client/AssetThumbnail.lua` draws up to 8 objects at a time, each in a view of its own. The answer to an author's own request to Rime comes after the group that Rime works on.
 
+The editor can come with pictures. `WebUI/public/pictures.zip` has one for each object of the game and says which objects have none. An object that is not in the file gets its picture as above.
+
+The file is not in git. To make it, show all objects in the Content Browser, so that the client keeps their pictures in the folder `thumbnail_cache` of the game. Then run `tools/ship_pictures.py` with this folder. Every build of the page takes the file from `WebUI/public`. Without the file the build works, and all pictures are made in the game. The names in the file hold `SETTINGS` of `AssetThumbnail.vue`, so make the file again when it changes.
+
 ## Full detail of the expansion packs
 
 The nearest model detail and the full textures of an expansion pack are only in `Xp1Chunks` to `Xp5Chunks`. The game mounts one of them only for levels of the same pack. On other levels these objects are black or do not show. So `ProjectLevel.MountExpansionChunks` mounts all five before each level load, in the editor and in a built mod.
