@@ -1,3 +1,6 @@
+// The same as the default of Windows.
+export const DOUBLE_CLICK_MS = 500;
+
 export function hasLowerCase(str: string) {
 	return /[a-z]/.test(str);
 }

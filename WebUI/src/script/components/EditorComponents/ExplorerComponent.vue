@@ -259,7 +259,7 @@ import { IAssetRecipe, signals } from '@/script/modules/Signals';
 import { Blueprint, BlueprintSource, gameplayKind } from '@/script/types/Blueprint';
 import { openGameplay, showGameplay, kindLabels } from '@/script/modules/Gameplay';
 import { GameObject } from '@/script/types/GameObject';
-import { afterLayout, getPaths, hasLowerCase, hasUpperCase, plural } from '@/script/modules/Utils';
+import { afterLayout, DOUBLE_CLICK_MS, getPaths, hasLowerCase, hasUpperCase, plural } from '@/script/modules/Utils';
 import { library, MaterialEntry, openMaterial, openShader, scanLevel } from '@/script/modules/SurfaceLibrary';
 import {
 	assetCtrRef,
@@ -374,8 +374,6 @@ const LIST_HEIGHT = 24;
 const ALL_MAPS_HEIGHT = 32;
 const OVERSCAN_ROWS = 3;
 const RECENT_LIMIT = 30;
-const DOUBLE_CLICK_MS = 500;
-const DOUBLE_CLICK_PIXELS = 4;
 const CATALOG_PAGE_SIZE = 200;
 const CATALOG_SEARCH_DELAY_MS = 250;
 const CATALOG_INDEXING_POLL_MS = 2000;
@@ -468,7 +466,7 @@ export default class ExplorerComponent extends Vue {
 	private hoverIndex = -1;
 	private connections: { disconnect(): void }[] = [];
 	private iconCache: { [type: string]: string } = {};
-	private lastDown = { time: 0, x: 0, y: 0 };
+	private pressed: { item: Item; time: number } | null = null;
 	private catalogTimer = 0;
 	private catalogQuery = 0;
 	private allMapsQuery = 0;
@@ -1294,11 +1292,13 @@ export default class ExplorerComponent extends Vue {
 			return;
 		}
 
-		if (this.selected && this.isDoubleClick(e)) {
-			this.lastDown.time = 0;
-			this.open(this.selected);
+		// The preview opens beside the grid after the first press and moves the tiles, so the second one can be on another.
+		if (e.detail % 2 === 0) {
+			// The first press can also be on a menu that was over the grid.
+			if (this.pressed && Date.now() - this.pressed.time < DOUBLE_CLICK_MS) this.open(this.pressed.item);
 			return;
 		}
+		this.pressed = null;
 
 		window.clearTimeout(this.hoverTimer);
 		this.hovered = null;
@@ -1313,7 +1313,7 @@ export default class ExplorerComponent extends Vue {
 			return;
 		}
 
-		this.lastDown = { time: Date.now(), x: e.clientX, y: e.clientY };
+		this.pressed = { item, time: Date.now() };
 		this.selected = item;
 		dragIntoLevel(e, this.dragSource(item), (label) => (this.dragLabel = label));
 	}
@@ -1346,16 +1346,6 @@ export default class ExplorerComponent extends Vue {
 				variation: blueprint.getDefaultVariation(),
 				place: (transform) => this.place(blueprint, transform)
 			}
-		);
-	}
-
-	// The preview opens beside the grid after the first click and moves the tiles, so the second click can be on another.
-	private isDoubleClick(e: MouseEvent): boolean {
-		const { time, x, y } = this.lastDown;
-		return (
-			Date.now() - time < DOUBLE_CLICK_MS &&
-			Math.abs(e.clientX - x) <= DOUBLE_CLICK_PIXELS &&
-			Math.abs(e.clientY - y) <= DOUBLE_CLICK_PIXELS
 		);
 	}
 

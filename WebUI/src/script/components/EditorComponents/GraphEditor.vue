@@ -386,7 +386,6 @@ function clip(origin: Point, direction: Point, box: Box): [number, number] | nul
 
 const commentStorage = 'graphComments:';
 const COMMENT_PAD = 16;
-const DOUBLE_PRESS_MS = 400;
 // A drag this close to the edge of the board pans the view.
 const EDGE_PAN = 32;
 const MAX_LISTED_ACTIONS = 100;
@@ -573,7 +572,7 @@ export default class GraphEditor extends Vue {
 	tip: Tip | null = null;
 	comments: GraphComment[] = [];
 	editing: { id: string; title: string; text: string } | null = null;
-	lastPress = { id: '', time: 0 };
+	lastPress = '';
 	// The wires under the pointer, or of the pin under it. The others fade.
 	hoveredWires: string[] = [];
 
@@ -1281,17 +1280,16 @@ export default class GraphEditor extends Vue {
 		};
 	}
 
-	// Gameface may not send dblclick, so a second press on the same item soon after the first counts as one.
-	isDoublePress(id: string) {
-		const now = Date.now();
-		const repeated = this.lastPress.id === id && now - this.lastPress.time < DOUBLE_PRESS_MS;
-		this.lastPress = { id: repeated ? '' : id, time: now };
-		return repeated;
+	// The first press can close a menu that was over the item.
+	isDoublePress(id: string, e: MouseEvent) {
+		const isRepeated = e.detail % 2 === 0 && this.lastPress === id;
+		this.lastPress = id;
+		return isRepeated;
 	}
 
 	// A press on a comment selects its members and drags them with the node move. A double press edits it.
 	pressComment(id: string, e: MouseEvent) {
-		if (this.isDoublePress(id)) {
+		if (this.isDoublePress(id, e)) {
 			this.editComment(id);
 			return;
 		}
@@ -1400,7 +1398,7 @@ export default class GraphEditor extends Vue {
 		if (ids !== this.selection) this.select(ids);
 
 		const plain = !e.shiftKey && !e.ctrlKey;
-		const open = this.isDoublePress(node.id) && plain ? node.id : '';
+		const open = this.isDoublePress(node.id, e) && plain ? node.id : '';
 		if (!this.movable || !ids.includes(node.id)) {
 			if (open) this.$emit('open', open);
 			return;
@@ -1537,7 +1535,7 @@ export default class GraphEditor extends Vue {
 		if (g.kind === 'pan') {
 			if (!g.moved && g.menu) this.openContextMenu(e);
 		} else if (g.kind === 'move') {
-			if (g.moved) this.lastPress.id = '';
+			if (g.moved) this.lastPress = '';
 			if (g.moved && (g.dx || g.dy)) {
 				const positions = g.ids
 					.filter((id) => this.byId[id])

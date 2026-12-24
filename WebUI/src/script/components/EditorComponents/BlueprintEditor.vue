@@ -116,6 +116,7 @@
 									v-if="group.name"
 									class="caret"
 									@mousedown.stop
+									@dblclick.stop
 									@click.stop="parent && $set(collapsed, component.id, isRowOpen)"
 									>{{ parent ? (isRowOpen ? '-' : '+') : '' }}</span
 								>

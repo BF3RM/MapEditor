@@ -54,6 +54,7 @@
 				v-if="pane.stack.tabs.some(isDetails)"
 				class="dock-add"
 				title="New Details tab"
+				@dblclick.stop
 				@click="open('new-details')"
 				>+</span
 			>
@@ -70,6 +71,7 @@
 				class="dock-max"
 				:class="{ restore: maximized }"
 				:title="maximized ? 'Restore' : 'Maximize'"
+				@dblclick.stop
 				@click="maximize(pane.stack)"
 				><i
 			/></span>

@@ -4,6 +4,7 @@ import Vue from 'vue';
 import App from './App.vue';
 import store from './store';
 // import VTooltip from 'v-tooltip'; // disabled in Gameface (throws) — see Vue.directive below
+import '@/script/hacks/DoubleClick';
 import '@/script/hacks/HTMLDivElement';
 import '@/script/hacks/SelectOnClick';
 import '@/script/hacks/TabKey';
