@@ -1305,8 +1305,7 @@ function BuildLevel.Prepare(p_Save)
 
 	-- A project that only changes level objects, shaders, gameplay or connections has no bundle: no Rime job and no
 	-- superbundle in mod.json.
-	if #s_Partitions == 0 and #s_Placements == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 and
-		s_ObjectBundle == nil then
+	if #s_Partitions == 0 and #s_Placements == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 then
 		s_Superbundle = nil
 	end
 
