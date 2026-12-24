@@ -9,11 +9,13 @@ import { desktopWindows } from '@/script/modules/DesktopWindows';
 
 export class InputControls {
 	public keys: boolean[] = [];
+	private lastPressed: HTMLElement | null = null;
 
 	constructor(element: HTMLCanvasElement) {
 		// Keys on the window, not the canvas: in game the canvas is a stub that never has the focus.
 		window.addEventListener('keydown', this.onKeyDown.bind(this));
 		window.addEventListener('keyup', this.onKeyUp.bind(this));
+		window.addEventListener('mousedown', (e) => (this.lastPressed = e.target as HTMLElement), true);
 		window.addEventListener('mousemove', this.onMouseMove.bind(this));
 		element.addEventListener('mousemove', this.onCanvasMouseMove.bind(this));
 		element.addEventListener('mouseup', this.onMouseUp.bind(this));
@@ -116,9 +118,24 @@ export class InputControls {
 			return;
 		}
 
+		const isHeld = e.repeat || this.keys[e.which];
 		this.keys[e.which] = true;
 		this.runHotkey(e, HOTKEY_TYPE.Down);
-		this.runHotkey(e, HOTKEY_TYPE.ViewportDown);
+		// A key held since a flight of the camera repeats into the page after it.
+		if (!isHeld && !this.isInDocument(element)) this.runHotkey(e, HOTKEY_TYPE.ViewportDown);
+	}
+
+	// A weapon, a blueprint or another document has its own keys, and the level behind it must not change. A click
+	// on a part of it that takes no focus leaves the focus on the body.
+	private isInDocument(focused: HTMLElement) {
+		const element = focused === document.body ? this.lastPressed : focused;
+		return !!element?.closest?.('.dock-document');
+	}
+
+	/** The page saw no keys during a flight of the camera. `letters` are the keys that are down after it. */
+	public setHeldKeys(letters: string) {
+		this.keys = [];
+		for (const letter of letters) this.keys[letter.charCodeAt(0)] = true;
 	}
 
 	// Runs the first hotkey of this type that matches the event. The modifiers have to match EXACTLY, so a

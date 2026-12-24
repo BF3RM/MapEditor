@@ -212,4 +212,78 @@ test('without a selection the zoom does not get stuck', () => {
 	assert.ok(z - page.manager.camera.position.z > 3);
 });
 
+// ---- Keys ----
+
+test('W, E and R choose the gizmo and [ turns the selection, wherever the focus is in the level', () => {
+	const { manager, press, group } = setup();
+	press(KEYCODE.KEY_E);
+	assert.equal(manager.gizmoMode, GIZMO_MODE.rotate);
+	press(KEYCODE.KEY_W, { target: element('dock-tool') }); // the Outliner, for example
+	assert.equal(manager.gizmoMode, GIZMO_MODE.translate);
+	press(KEYCODE.OPEN_BRACKET);
+	press(KEYCODE.OPEN_BRACKET);
+	assert.equal(group.rotated, 2);
+});
+
+test('a hotkey needs its modifiers', () => {
+	const { manager, editor, press } = setup();
+	press(KEYCODE.KEY_E, { ctrlKey: true });
+	assert.equal(manager.gizmoMode, GIZMO_MODE.translate);
+	press(KEYCODE.KEY_Z, { ctrlKey: true });
+	assert.equal(editor.undone, 1);
+});
+
+test('keys in a document do not reach the level, other hotkeys do', () => {
+	const { manager, editor, group, press, mouse } = setup();
+	const target = element('dock-document');
+	press(KEYCODE.KEY_E, { target });
+	press(KEYCODE.OPEN_BRACKET, { target });
+	assert.equal(manager.gizmoMode, GIZMO_MODE.translate);
+	assert.equal(group.rotated, 0);
+	press(KEYCODE.KEY_Z, { target, ctrlKey: true });
+	assert.equal(editor.undone, 1);
+	// A click on a part that takes no focus leaves the focus on the body.
+	window.emit('mousedown', { target });
+	press(KEYCODE.OPEN_BRACKET);
+	assert.equal(group.rotated, 0);
+	window.emit('mousedown', { target: element('fx-main') });
+	press(KEYCODE.OPEN_BRACKET);
+	assert.equal(group.rotated, 1);
+	mouse('mouseup', 0, 0);
+});
+
+test('a held key runs once in the level, and Ctrl+Z repeats', () => {
+	const { editor, group, key } = setup();
+	key('keydown', KEYCODE.OPEN_BRACKET);
+	key('keydown', KEYCODE.OPEN_BRACKET);
+	key('keydown', KEYCODE.OPEN_BRACKET, { repeat: true });
+	assert.equal(group.rotated, 1);
+	key('keydown', KEYCODE.KEY_Z, { ctrlKey: true });
+	key('keydown', KEYCODE.KEY_Z, { ctrlKey: true, repeat: true });
+	assert.equal(editor.undone, 2);
+});
+
+test('a key held since the flight does not change the gizmo', () => {
+	const { manager, key, press } = setup();
+	manager.setGizmoMode(GIZMO_MODE.scale);
+	key('keydown', KEYCODE.KEY_E, { repeat: true });
+	assert.equal(manager.gizmoMode, GIZMO_MODE.scale);
+	key('keyup', KEYCODE.KEY_E);
+	manager.mouseEnabled('W');
+	key('keydown', KEYCODE.KEY_W); // an engine without `repeat`
+	assert.equal(manager.gizmoMode, GIZMO_MODE.scale);
+	key('keyup', KEYCODE.KEY_W);
+	press(KEYCODE.KEY_W);
+	assert.equal(manager.gizmoMode, GIZMO_MODE.translate);
+});
+
+test('a key released during the flight works again', () => {
+	const { manager, key, press } = setup();
+	key('keydown', KEYCODE.KEY_W);
+	manager.mouseEnabled('');
+	manager.setGizmoMode(GIZMO_MODE.scale);
+	press(KEYCODE.KEY_W);
+	assert.equal(manager.gizmoMode, GIZMO_MODE.translate);
+});
+
 done();

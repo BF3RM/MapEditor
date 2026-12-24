@@ -85,7 +85,7 @@ export default class VEXTInterface {
 			Reply: (payload: { id: number; reply: any }) => this.settle(payload.id, payload.reply),
 			LoadLevel: (levelRaw: string) => editor.gameContext.loadLevel(JSON.parse(levelRaw)),
 			RegisterBlueprints: (blueprintsRaw: string) => editor.blueprintManager.RegisterBlueprints(blueprintsRaw),
-			MouseEnabled: () => editor.threeManager.mouseEnabled(),
+			MouseEnabled: (heldKeys: string) => editor.threeManager.mouseEnabled(heldKeys),
 			SetPlayerName: (name: string) => editor.setPlayerName(name),
 			SetRaycastPosition: (position: IVec3) => editor.setRaycastPosition(Vec3.setFromTable(position)),
 			SetScreenToWorldPosition: (message: SetScreenToWorldTransformMessage) =>

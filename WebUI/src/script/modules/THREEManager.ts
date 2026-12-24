@@ -1020,8 +1020,9 @@ export class THREEManager {
 		}
 	}
 
-	// Called from Lua when freecam is disabled.
-	public mouseEnabled() {
+	// Called from Lua when freecam is disabled, with the letters of the gizmo keys that are still down.
+	public mouseEnabled(heldKeys = '') {
+		this.inputControls.setHeldKeys(heldKeys);
 		this.highlightingEnabled = true;
 		// focus on canvas again
 		this.renderer.domElement.focus();

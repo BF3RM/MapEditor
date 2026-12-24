@@ -8,6 +8,14 @@ local m_NativeViewport = require "NativeViewport"
 -- The visual environment behind the deploy screen. It makes the level dark, blurred and grey.
 local DEPLOY_EFFECT_PRIORITY = 10000001
 
+-- The hotkeys of the gizmo in the page. They also fly the camera.
+local m_GizmoKeys = {
+	Q = InputDeviceKeys.IDK_Q,
+	W = InputDeviceKeys.IDK_W,
+	E = InputDeviceKeys.IDK_E,
+	R = InputDeviceKeys.IDK_R,
+}
+
 local function m_SetDeployEffect(p_Enabled)
 	for _, l_State in pairs(VisualEnvironmentManager:GetStates()) do
 		if l_State.priority == DEPLOY_EFFECT_PRIORITY and l_State.excluded == p_Enabled then
@@ -322,7 +330,16 @@ function UIManager:DisableFreeCamMovement()
 	-- already-enabled mouse is harmless, so drop the guard for the mouse part.
 	WebUI:EnableMouse()
 	WebUI:EnableKeyboard()
-	WebUpdater:AddUpdate('MouseEnabled')
+	-- A key that the author still holds after a flight repeats into the page, which must not take it for a new press.
+	local s_HeldKeys = ''
+
+	for l_Letter, l_Key in pairs(m_GizmoKeys) do
+		if InputManager:IsKeyDown(l_Key) then
+			s_HeldKeys = s_HeldKeys .. l_Letter
+		end
+	end
+
+	WebUpdater:AddUpdate('MouseEnabled', s_HeldKeys)
 	WebUI:BringToFront()
 end
 
