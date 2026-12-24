@@ -5,8 +5,8 @@
 --
 -- This is the path every save written by the `development` branch takes on its first import or
 -- project load: missing timestamps are filled in, colliding ones are re-spaced once, edit chains
--- become EbxEdits records (SaveConverter), and the header is stamped 0.2.0. What must hold for each file:
---   * it upgrades (no error) and comes out as 0.2.0
+-- become EbxEdits records (SaveConverter), and the header is stamped 0.3.0. What must hold for each file:
+--   * it upgrades (no error) and comes out as 0.3.0
 --   * no object is lost or invented (same guid multiset)
 --   * every object has a timestamp and no two share one (the 0.1.3 ordering guarantee)
 --   * a save whose stamps were already present and unique keeps them and keeps its order
@@ -47,6 +47,8 @@ Guid = function(p_Text) return p_Text end
 isPrintable = function(p_Type) return p_Type == 'Boolean' end
 package.preload['ShaderEditServer'] = function() return {} end
 package.preload['GameplayProject'] = function() return true end
+package.preload['BuildLevel'] = function() return {} end
+package.preload['AuthoringProject'] = function() return {} end
 package.preload['__shared/EbxEdits'] = function() return dofile(ROOT .. '/ext/Shared/EbxEdits.lua') end
 package.preload['SaveConverter'] = function() return dofile(ROOT .. '/ext/Server/SaveConverter.lua') end
 
@@ -191,7 +193,7 @@ for _, l_Path in ipairs(arg) do
 	Check('upgrades', s_Out ~= nil, s_Err)
 
 	if s_Out then
-		Check('stamped 0.2.0', s_Out.header.saveVersion == '0.2.0', s_Out.header.saveVersion)
+		Check('stamped 0.3.0', s_Out.header.saveVersion == '0.3.0', s_Out.header.saveVersion)
 
 		local s_NewGuids, s_NewStamps = Snapshot(s_Out.data)
 		Check('same objects', #s_NewGuids == #s_Guids and SameMultiset(s_Guids, s_NewGuids))
@@ -236,7 +238,7 @@ local s_Record = s_Old and s_Old.data[1].overrides['object.enabled']
 Check('a chain override becomes a set record', s_Record ~= nil and s_Record.op == 'set' and s_Record.value == false and s_Record.stock == true)
 
 print('newer format')
-local s_Refused, s_Msg = PM:UpgradeSaveStructure({ header = { saveVersion = '0.2.1' }, data = {} })
+local s_Refused, s_Msg = PM:UpgradeSaveStructure({ header = { saveVersion = '0.3.1' }, data = {} })
 Check('a newer save format is refused, not mangled', s_Refused == nil and s_Msg ~= nil, s_Msg)
 
 print(s_Passed .. ' passed, ' .. s_Failed .. ' failed')
