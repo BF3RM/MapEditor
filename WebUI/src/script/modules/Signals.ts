@@ -129,6 +129,8 @@ export const signals = {
 	// Terrain mode (modules/TerrainBrush.ts): settings / painting / report changed, and the number of
 	// strokes applied.
 	terrainBrushChanged: new Signal<(change: any) => void>(),
+	// The painter is on or off, its list or a setting changed (modules/ObjectPainter.ts).
+	objectPainterChanged: new Signal<() => void>(),
 	terrainLayerChanged: new Signal<(count: number) => void>(),
 
 	// Open a dock panel or a document in it.

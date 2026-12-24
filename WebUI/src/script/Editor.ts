@@ -28,10 +28,8 @@ import { signals } from '@/script/modules/Signals';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
-import { Quat } from './types/primitives/Quat';
-import { DEG2RAD } from 'three/src/math/MathUtils';
-import { Euler } from 'three';
 import { TerrainBrush } from './modules/TerrainBrush';
+import { ObjectPainter } from './modules/ObjectPainter';
 
 export default class Editor {
 	public config = new Config();
@@ -45,6 +43,8 @@ export default class Editor {
 	public fbdMan = new FrostbiteDataManager();
 	/** Terrain mode: the brush, its settings and the strokes applied (modules/TerrainBrush.ts). */
 	public terrainBrush = new TerrainBrush();
+	/** Paints objects of a list into the level (modules/ObjectPainter.ts). */
+	public objectPainter = new ObjectPainter();
 
 	public playerName: string;
 	public gameObjects = new Collections.Dictionary<Guid, GameObject>();
@@ -119,6 +119,7 @@ export default class Editor {
 			() => signals.duplicateInRowRequested.emit(),
 			() => (this.selectionGroup.selectedGameObjects.length ? '' : 'Select an object first.')
 		);
+		signals.menuRegistered.emit(['Edit', 'Paint Objects'], () => this.objectPainter.setActive(true));
 		signals.menuRegistered.emit(['Edit', 'Delete'], this.DeleteSelected.bind(this));
 		// signals.menuRegistered.emit(['Edit', '']); // Separator
 		if (this.debug) {
@@ -156,31 +157,6 @@ export default class Editor {
 		this.favorites.remove(blueprint.instanceGuid);
 		signals.favoriteRemoved.emit(blueprint);
 		signals.favoritesChanged.emit();
-	}
-
-	public MiniBrushRandomizedDuplicate() {
-		const spawnTransform = this.editorCore.screenToWorldTransform.clone();
-		const scaleRandomness = Math.random() / 2 - 0.25; // +- 0.25
-		spawnTransform.scale = new Vec3(
-			spawnTransform.scale.x + scaleRandomness,
-			spawnTransform.scale.y + scaleRandomness,
-			spawnTransform.scale.z + scaleRandomness
-		);
-
-		const bankRandomness = Math.random() * 10 - 5; // +- 5
-		const rotationRandomness = Math.random() * 360 - 180; // +- 180
-
-		const rotationQuat = new Quat().setFromEuler(
-			new Euler(bankRandomness * DEG2RAD, rotationRandomness * DEG2RAD, bankRandomness * DEG2RAD)
-		);
-
-		spawnTransform.rotation = new Quat(rotationQuat.x, rotationQuat.y, rotationQuat.z, rotationQuat.w);
-
-		const command = this.editorCore.CopySingleSelectedObjectTo(spawnTransform);
-		this.DeselectAll();
-		const commands: SpawnGameObjectCommand[] = [];
-		commands.push(command);
-		this.editorCore.PasteObjects(commands, command.name);
 	}
 
 	public Duplicate() {

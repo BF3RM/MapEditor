@@ -5,7 +5,7 @@
 #
 # Compiles the dependency-free modules under test with the project's tsc (CommonJS, into a temp
 # dir) and runs each tests/*.test.mjs against its compiled module with node. A module is testable
-# here only if it imports nothing (StructuralOverrides.ts is written that way on purpose).
+# here only if it imports nothing (StructuralOverrides.ts and PlacementMath.ts are written that way on purpose).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WEBUI="$(dirname "$HERE")"
@@ -15,10 +15,12 @@ OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" \
-	"$WEBUI/src/script/modules/StructuralOverrides.ts"
+	"$WEBUI/src/script/modules/StructuralOverrides.ts" "$WEBUI/src/script/modules/PlacementMath.ts"
 
 FAIL=0
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
+node "$HERE/placement_math.test.mjs" "$OUT/PlacementMath.js" || FAIL=1
+node "$HERE/object_painter.test.mjs" || FAIL=1
 node "$HERE/gameface_css.test.mjs" "$WEBUI/src" || FAIL=1
 
 if (( FAIL )); then echo "webui tests: FAILURES"; exit 1; fi

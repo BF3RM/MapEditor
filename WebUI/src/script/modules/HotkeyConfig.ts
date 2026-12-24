@@ -211,9 +211,10 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		() => {
 			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1 / 1.15);
+			if (editor.objectPainter.active) editor.objectPainter.changeRadius(-1);
 		},
 		HOTKEY_TYPE.Down,
-		'Terrain mode: smaller brush.'
+		'Terrain mode and object painter: smaller brush.'
 	),
 	new Hotkey(
 		KEYCODE.CLOSE_BRACKET,
@@ -221,9 +222,10 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		() => {
 			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1.15);
+			if (editor.objectPainter.active) editor.objectPainter.changeRadius(1);
 		},
 		HOTKEY_TYPE.Down,
-		'Terrain mode: bigger brush.'
+		'Terrain mode and object painter: bigger brush.'
 	),
 	new Hotkey(
 		KEYCODE.OPEN_BRACKET,
@@ -263,14 +265,10 @@ export const HOTKEYS: Hotkey[] = [
 		true,
 		false,
 		() => {
-			if (editor.threeManager.miniBrushEnabled) {
-				editor.threeManager.DisableMiniBrushMode();
-			} else {
-				editor.threeManager.EnableMiniBrushMode();
-			}
+			editor.objectPainter.toggle();
 		},
 		HOTKEY_TYPE.Down,
-		'Enable / disable mini brush mode.'
+		'Object painter on / off (paints copies of the selected objects or of a list).'
 	),
 	new Hotkey(
 		KEYCODE.KEY_Z,

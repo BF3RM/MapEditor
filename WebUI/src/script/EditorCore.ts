@@ -138,18 +138,12 @@ export class EditorCore {
 		window.vext.SendMessage(s2wMessage);
 	}
 
-	public CopySingleSelectedObjectTo(copyToLinearTransform: LinearTransform): SpawnGameObjectCommand {
-		const childGameObject = editor.selectionGroup.selectedGameObjects[0];
-		const gameObjectTransferData = childGameObject.getSpawnData().copy(copyToLinearTransform);
-		const bp = editor.blueprintManager.getBlueprintByGuid(gameObjectTransferData.blueprintCtrRef.instanceGuid);
-		// Make sure the variation is valid, otherwise set default one.
-		if (bp) {
-			if (!bp.isVariationValid(gameObjectTransferData.variation)) {
-				gameObjectTransferData.variation = bp.getDefaultVariation();
-			}
-		}
-		const spawnGameObjectCommand = new SpawnGameObjectCommand(gameObjectTransferData);
-		return spawnGameObjectCommand;
+	/** The command that places a copy of an object, with a variation that its blueprint has. */
+	public CopyTo(spawnData: GameObjectTransferData, transform?: LinearTransform): SpawnGameObjectCommand {
+		const copy = spawnData.copy(transform);
+		const bp = editor.blueprintManager.getBlueprintByGuid(copy.blueprintCtrRef.instanceGuid);
+		if (bp && !bp.isVariationValid(copy.variation)) copy.variation = bp.getDefaultVariation();
+		return new SpawnGameObjectCommand(copy);
 	}
 
 	public CopySelectedObjects(): SpawnGameObjectCommand[] {
@@ -157,22 +151,7 @@ export class EditorCore {
 	}
 
 	public CopyObjects(gameObjects: GameObject[]): SpawnGameObjectCommand[] {
-		const commands: SpawnGameObjectCommand[] = [];
-
-		gameObjects.forEach((childGameObject: GameObject) => {
-			const gameObjectTransferData = childGameObject.getSpawnData().copy();
-			const bp = editor.blueprintManager.getBlueprintByGuid(gameObjectTransferData.blueprintCtrRef.instanceGuid);
-			// Make sure the variation is valid, otherwise set default one.
-			if (bp) {
-				if (!bp.isVariationValid(gameObjectTransferData.variation)) {
-					gameObjectTransferData.variation = bp.getDefaultVariation();
-				}
-			}
-			const spawnGameObjectCommand = new SpawnGameObjectCommand(gameObjectTransferData);
-			commands.push(spawnGameObjectCommand);
-			console.log(spawnGameObjectCommand);
-		});
-		return commands;
+		return gameObjects.map((gameObject) => this.CopyTo(gameObject.getSpawnData()));
 	}
 
 	/**
