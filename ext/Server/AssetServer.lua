@@ -32,7 +32,11 @@ end
 local function startCompiler()
 	if not started and AssetCompiler ~= nil then
 		started = AssetCompiler:Start()
-		if started then AuthoringProject:CompilerStarted() end
+		if started then
+			-- An older VU has no such function and keeps every file.
+			if AssetCompiler.DeleteUnsavedFiles ~= nil then AssetCompiler:DeleteUnsavedFiles() end
+			AuthoringProject:CompilerStarted()
+		end
 	end
 end
 
