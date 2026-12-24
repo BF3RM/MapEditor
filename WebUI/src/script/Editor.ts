@@ -500,7 +500,17 @@ export default class Editor {
 			const gameObjectTransferData = commandActionResult.gameObjectTransferData;
 			const gameObjectGuid = gameObjectTransferData.guid;
 
-			const existing = this.gameObjects.getValue(gameObjectGuid);
+			let existing = this.gameObjects.getValue(gameObjectGuid);
+			if (existing && existing.origin !== gameObjectTransferData.origin) {
+				// An edited level object is saved as a custom object with the level object's guid. The
+				// ext swaps the two without a delete response, so do the delete here: the copy has its
+				// own origin, transform, variation and parent.
+				if (existing.selected) {
+					this.editorCore.setPendingSelection(gameObjectGuid);
+				}
+				signals.deletedGameObject.emit(commandActionResult);
+				existing = undefined;
+			}
 			if (existing) {
 				// A spawn for a guid we already track is a RE-INSTANTIATION, not a duplicate: the
 				// ext deletes + respawns an object under the same editor guid when an EBX override

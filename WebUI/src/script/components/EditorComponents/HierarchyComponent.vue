@@ -159,7 +159,10 @@ export default class HierarchyComponent extends EditorComponent {
 
 	onDeletedGameObject(commandActionResult: CommandActionResult) {
 		const node = this.tree.getNodeById(commandActionResult.gameObjectTransferData.guid.toString());
-		this.tree.removeNode(node, {});
+		// An object spawned earlier in the same response is not in the tree yet.
+		if (node !== null) {
+			this.tree.removeNode(node, {});
+		}
 	}
 
 	private rootIdFor(gameObject: GameObject): string {
