@@ -2659,6 +2659,21 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	s_TransferData.variation = p_Variation
 
+	-- Back to the variation of the level's own object (undo): put that object back. A respawn would
+	-- stay a custom object and be saved. The copy can have been moved, so the position goes along.
+	-- A prefab member keeps the respawn: the level's own object would not be saved with its tag.
+	local s_Vanilla = self.m_ReplacedVanilla[tostring(p_Guid)]
+
+	if s_Vanilla ~= nil and s_Vanilla.variation == p_Variation and s_Vanilla.isEnabled ~= false and s_GameObject.prefab == nil and
+		not s_Vanilla:HasOverrides() and not s_GameObject:HasOverrides() and
+		not self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) then
+		s_Vanilla:SetTransform(s_GameObject.transform, false)
+
+		if self:RestoreReplacedVanilla(p_Guid) then
+			return true
+		end
+	end
+
 	self:DeleteGameObject(p_Guid, true)
 	--function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn)
 	self:InvokeBlueprintSpawn(p_Guid, "server", s_TransferData.blueprintCtrRef.partitionGuid, s_TransferData.blueprintCtrRef.instanceGuid, s_TransferData.parentData, s_TransferData.transform, p_Variation, false, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
