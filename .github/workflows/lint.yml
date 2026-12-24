@@ -69,6 +69,8 @@ jobs:
         run: lua5.4 tools/e2e/server/undone_move_test.lua
       - name: Undone variation test
         run: lua5.4 tools/e2e/server/undone_variation_test.lua
+      - name: Unplaced objects test
+        run: lua5.4 tools/e2e/server/unplaced_objects_test.lua
       - name: Asset recipe test
         run: lua5.4 tools/e2e/server/asset_recipe_test.lua
       - name: Save-format upgrade test (RealityMod 0.1.1/0.1.2 saves -> 0.1.3)

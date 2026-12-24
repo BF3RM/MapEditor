@@ -792,7 +792,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		GameplayProject:Restore(s_ProjectSave)
 		LevelConnectionsProject:Restore(s_ProjectSave)
 
-		self:CreateAndExecuteImitationCommands(AssetParts:GatherSaved(s_Objects))
+		self:CreateAndExecuteImitationCommands(AssetParts:GatherSaved(s_Objects), s_Objects)
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
 	end
 end
@@ -1113,6 +1113,24 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 		end
 	end
 
+	-- The objects that the project load could not place, for example because the level does not load their bundle. They
+	-- stay in the project as they were saved.
+	if next(ServerTransactionManager.m_UnplacedRecords) ~= nil then
+		local s_IsSaved = {}
+
+		for _, l_Saved in ipairs(s_GameObjectSaveDatas) do
+			s_IsSaved[l_Saved.guid:upper()] = true
+		end
+
+		for _, l_Records in pairs(ServerTransactionManager.m_UnplacedRecords) do
+			for _, l_Saved in ipairs(l_Records) do
+				if not s_IsSaved[l_Saved.guid:upper()] then
+					table.insert(s_GameObjectSaveDatas, l_Saved)
+				end
+			end
+		end
+	end
+
 	-- Restore creation order from the guid-keyed (i.e. unordered) walk above. Lua's table.sort is
 	-- NOT stable, so equal timestamps would come out in an arbitrary — and differently arbitrary
 	-- each run — order, which is what made the Scene Instances list reshuffle on every reload.
@@ -1237,10 +1255,49 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 	return s_Success, s_Msg
 end
 
+---The records of each object that a project load spawns: its own and those of the parts that it makes.
+---@param p_Spawned ProjectDataEntry[] (AssetParts:GatherSaved)
+---@param p_Records ProjectDataEntry[] all records of the save
+---@return table<string, ProjectDataEntry[]> by the guid of the object
+local function RecordsOfSpawns(p_Spawned, p_Records)
+	local s_ByGuid = {}
+	local s_Out = {}
+
+	for _, l_Record in ipairs(p_Records) do
+		s_ByGuid[l_Record.guid:upper()] = l_Record
+	end
+
+	for _, l_Record in ipairs(p_Spawned) do
+		if l_Record.origin == GameObjectOriginType.Custom then
+			-- GatherSaved adds the parts to the record of the object. In a save they are records of their own.
+			local s_Record = AssetFactory.ShallowCopy(l_Record)
+			s_Record.parts = nil
+			s_Out[l_Record.guid:upper()] = { s_Record }
+		end
+	end
+
+	for _, l_Record in ipairs(p_Records) do
+		local s_Object = l_Record
+
+		while s_Object ~= nil and s_Out[s_Object.guid:upper()] == nil do
+			s_Object = s_Object.parentData and s_Object.parentData.guid and s_ByGuid[s_Object.parentData.guid:upper()]
+		end
+
+		if s_Object ~= nil and s_Object ~= l_Record then
+			table.insert(s_Out[s_Object.guid:upper()], l_Record)
+		end
+	end
+
+	return s_Out
+end
+
 ---We're creating commands from the savefile, basically imitating every step that has been undertaken
----@param p_ProjectSaveData ProjectDataEntry[]
-function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
+---@param p_ProjectSaveData ProjectDataEntry[] (AssetParts:GatherSaved)
+---@param p_Records ProjectDataEntry[] all records of the save
+function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_Records)
 	local s_SaveFileCommands = {}
+	local s_Records = RecordsOfSpawns(p_ProjectSaveData, p_Records)
+	ServerTransactionManager.m_UnplacedRecords = {}
 
 	-- ipairs, not pairs: the save array is written in sorted creation order and the commands are
 	-- queued/executed in the order we build them here, so iteration order IS the load order that
@@ -1347,6 +1404,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				}
 			}
 
+			ServerTransactionManager.m_UnplacedRecords[s_Command] = s_Records[s_Guid]
 			table.insert(s_SaveFileCommands, s_Command)
 		end
 

@@ -38,6 +38,8 @@ function ServerTransactionManager:RegisterVars()
 	-- when LoadState says done and its own queue is empty.
 	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
+	-- What the save holds for each object that a project load has not placed, by its spawn command. A save keeps it.
+	self.m_UnplacedRecords = {}
 end
 
 ---What clients need to know about a project load: whether the server has finished it, and its progress.
@@ -375,6 +377,8 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		end
 
 		if s_CARResponseType == CARResponseType.Success then
+			self.m_UnplacedRecords[l_Command] = nil
+
 			-- A command may succeed without producing a result to echo (RevertBlueprintOverrides,
 			-- UndoApplyBlueprintOverrides return nil, Success). Indexing that nil threw
 			-- "attempt to index a nil value (local 's_CommandActionResult')" out of this loop, so a

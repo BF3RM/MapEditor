@@ -466,7 +466,12 @@ function ClientTransactionManager:UpdateSyncingProgress()
 		Events:DispatchLocal('UIManager:LoadingComplete')
 
 		if s_Load.skipped > 0 then
-			m_Logger:Warning('Project loaded with ' .. s_Load.skipped .. ' objects skipped: their assets are not loaded on this level (save from another map, or made with extra content/bundle mods?)')
+			local s_Message = 'Project loaded with ' .. s_Load.skipped .. ' objects skipped: their assets are not loaded on this ' ..
+				'level (save from another map, or made with extra content/bundle mods?). Objects that could not be placed ' ..
+				'stay in the project when you save it.'
+			m_Logger:Warning(s_Message)
+			-- The Console of the editor too. Nobody reads the game log. 3 is LOGLEVEL.WARNING.
+			WebUI:ExecuteJS('window.Log(3, ' .. json.encode(s_Message) .. ')')
 		end
 
 		self.m_Syncing = {
