@@ -1,12 +1,16 @@
 ---@class ProjectObjects
 ---Objects of the game that the level does not have. Rime copies an object with all that it needs into a bundle of its own
----(build_object), and every player loads it (StagedBundles) while the level runs.
+---(build_object), and every player loads it (StagedBundles) while the level runs. A texture for the ground comes the same
+---way (TerrainServer).
 ---
----A bundle stays until a project loads. The project keeps the bundles whose objects it places.
+---A bundle stays until a project loads. The project keeps the bundles whose objects it places or whose texture the ground
+---shows.
 ProjectObjects = class 'ProjectObjects'
 
 ---@type Logger
 local m_Logger = Logger("ProjectObjects", false)
+
+local ShaderEditServer = require "ShaderEditServer"
 
 -- Bundles from this size take long enough to reach the players that the author is told.
 local LARGE_BYTES = 5 * 1024 * 1024
@@ -305,7 +309,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The project
 
----The objects that the level's placed objects use, also inside the author's own assets.
+---The objects that the level's placed objects use, also inside the author's own assets, and the textures of the ground.
 function ProjectObjects:ExportForProject()
 	local s_Placed = {}
 
@@ -324,13 +328,17 @@ function ProjectObjects:ExportForProject()
 	end
 
 	local s_Records = {}
+	local s_Textures = ShaderEditServer:OtherTextures()
 
 	for _, l_Object in pairs(self.m_Objects) do
+		local s_IsUsed = l_Object.bundle ~= nil and s_Textures[_Lower(l_Object.item.name)]
+
 		for _, l_Partition in ipairs(l_Object.blueprints or {}) do
-			if s_Placed[_Lower(l_Partition)] then
-				table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints })
-				break
-			end
+			s_IsUsed = s_IsUsed or s_Placed[_Lower(l_Partition)]
+		end
+
+		if s_IsUsed then
+			table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints })
 		end
 	end
 

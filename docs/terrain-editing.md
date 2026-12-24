@@ -27,8 +27,8 @@ It paints the level's heightfield through VU's
   - **Layer Textures:** the textures that the selected layer repeats, and the metres that one repeat covers. Normals and
     masks are under **More textures**. A new size shows at once for everybody and is one undo step. Layers that
     show a texture with one size change together, and the panel names them. Click a texture to show another one that the
-    level loads. It changes at all sizes and in all layers that show it. **Open shader** opens a ground surface with
-    the texture in the shader editor, for all other changes;
+    level loads, or a ground texture of another map. It changes at all sizes and in all layers that show it.
+    **Open shader** opens a ground surface with the texture in the shader editor, for all other changes;
   - **Color:** a color for the color map of the terrain and **Paint color**. The game multiplies the ground with
     the color map. Gray (`#808080`) leaves it as it is. Shift erases painted color. A terrain
     without a color map cannot be painted;

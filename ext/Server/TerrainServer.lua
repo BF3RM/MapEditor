@@ -304,17 +304,38 @@ local function NextTextureRequest()
 	end)
 end
 
--- Without textures to change this only reports.
+-- Without textures to change this only reports. A texture that the level does not have comes with its catalog item.
 TerrainEditManager:RegisterRequest('layerTextures', function(p_Player, p_Args, p_Reply)
-	table.insert(m_TextureRequests, { p_Args, p_Reply })
+	local function s_Run(p_Error)
+		if p_Error ~= nil then
+			Failed(p_Reply, p_Error)
+			return
+		end
 
-	if #m_TextureRequests == 1 then
-		NextTextureRequest()
+		table.insert(m_TextureRequests, { p_Args, p_Reply })
+
+		if #m_TextureRequests == 1 then
+			NextTextureRequest()
+		end
+	end
+
+	if p_Args.item == nil then
+		s_Run()
+	elseif BuildTest:IsActive() then
+		s_Run(BuildTest.RUNNING_ERROR)
+	else
+		ProjectObjects:Load(p_Player, p_Args.item, s_Run)
 	end
 end)
 
-TerrainEditManager:RegisterRequest('loadedTextures', function(p_Player, p_Args, p_Reply)
-	p_Reply({ ok = true, loaded = m_LoadedTextures or {} })
+-- The textures that the ground can show: the ones that the level loads, and the ground textures of all maps as catalog
+-- items. catalog is nil while Rime still makes its index.
+TerrainEditManager:RegisterRequest('groundTextures', function(p_Player, p_Args, p_Reply)
+	Inspect({ kind = 'catalog', category = 'Ground textures', limit = 500 }, function(p_Report)
+		local s_HasIndex = p_Report ~= nil and not p_Report.indexing
+
+		p_Reply({ ok = true, loaded = m_LoadedTextures or {}, catalog = s_HasIndex and p_Report.items or nil })
+	end)
 end)
 
 Events:Subscribe('Level:Destroy', function()

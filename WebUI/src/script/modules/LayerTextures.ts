@@ -1,5 +1,6 @@
 import Vue from 'vue';
 import Command from '@/script/libs/three/Command';
+import type { CatalogItem } from '@/script/modules/AssetCatalog';
 import { terrainRequest } from '@/script/modules/TerrainBrush';
 import { asList } from '@/script/modules/VEXT';
 
@@ -18,23 +19,20 @@ export interface ILayerTextures {
 	surface: string;
 }
 
-/** A texture that the level loads. color is false for one that holds other data, such as normals. */
-export interface ILoadedTexture {
-	name: string;
-	color: boolean;
-}
-
 export const layerTextures = Vue.observable({
 	entries: [] as ILayerTextures[],
-	/** Read by readLoadedTextures. */
-	loaded: null as readonly ILoadedTexture[] | null,
+	/** The textures that the level loads, read by readGroundTextures. */
+	loaded: null as readonly string[] | null,
+	/** The ground textures of all maps. Null until the server has its index of the game. */
+	catalog: null as readonly CatalogItem[] | null,
 	pending: 0,
 	error: ''
 });
 
-type LayerTextureChange =
+export type LayerTextureChange =
 	| { textures: string[]; scale: number; size: number }
-	| { textures: [string]; replacement: string };
+	/** item is there for a texture that the level does not load. */
+	| { textures: [string]; replacement: string; item?: CatalogItem };
 
 /** Reads the layer textures of the loaded level. With a change, the server makes it first. */
 export async function requestLayerTextures(change?: LayerTextureChange) {
@@ -54,10 +52,12 @@ export async function requestLayerTextures(change?: LayerTextureChange) {
 }
 
 /** Reads the textures that the ground can show, once per level. */
-export async function readLoadedTextures() {
-	if (layerTextures.loaded) return;
-	const reply = await terrainRequest('loadedTextures');
-	if (reply.ok) layerTextures.loaded = Object.freeze(asList<ILoadedTexture>(reply.loaded));
+export async function readGroundTextures() {
+	if (layerTextures.catalog) return;
+	const reply = await terrainRequest('groundTextures');
+	if (!reply.ok) return;
+	layerTextures.loaded = Object.freeze(asList<string>(reply.loaded));
+	if (reply.catalog) layerTextures.catalog = Object.freeze(asList<CatalogItem>(reply.catalog));
 }
 
 /** "Levels/MP_007/Textures/MP_007_Asphalt01_D" gives "Asphalt 01". */

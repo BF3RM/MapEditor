@@ -164,7 +164,7 @@
 							:value="item.shown.toLowerCase()"
 							:options="textureOptions(item.shown)"
 							:note="textureNote(item.texture)"
-							@open="readLoadedTextures"
+							@open="readGroundTextures"
 							@input="changeTexture(item, $event)"
 						/>
 						<template v-for="entry in item.entries">
@@ -332,13 +332,15 @@ import {
 import { ITerrainStroke, OP_NAMES, TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
 import {
 	ILayerTextures,
+	LayerTextureChange,
 	LayerTextureCommand,
 	layerTextures,
-	readLoadedTextures,
+	readGroundTextures,
 	requestLayerTextures,
 	textureTitle,
 	textureUse
 } from '@/script/modules/LayerTextures';
+import type { CatalogItem } from '@/script/modules/AssetCatalog';
 import { liveShaders } from '@/script/modules/AssetSession';
 import { texturePreview } from '@/script/modules/ShaderTextures';
 import { openShader } from '@/script/modules/SurfaceLibrary';
@@ -420,7 +422,7 @@ export default class TerrainDocument extends Vue {
 	layerTextures = layerTextures;
 	textureTitle = textureTitle;
 	openShader = openShader;
-	readLoadedTextures = readLoadedTextures;
+	readGroundTextures = readGroundTextures;
 
 	info: ITerrainReply | null = null;
 	infoError = '';
@@ -486,6 +488,7 @@ export default class TerrainDocument extends Vue {
 		this.selectMaterial(null);
 		layerTextures.entries = [];
 		layerTextures.loaded = null;
+		layerTextures.catalog = null;
 		if (this.shown) {
 			this.readInfo();
 			this.readTextures();
@@ -532,24 +535,30 @@ export default class TerrainDocument extends Vue {
 		return [...textures, ...layers].join(', ');
 	}
 
-	/** The loaded textures with color and the ones with other data. */
-	get pickerOptions(): PickerOption[][] {
-		return [true, false].map((color) =>
-			(layerTextures.loaded || [])
-				.filter((item) => item.color === color)
-				.map(({ name }) => ({
-					key: name.toLowerCase(),
-					label: textureTitle(name),
-					title: name,
-					picture: texturePreview(name)
-				}))
-		);
+	/** The textures that the level loads, then the ground textures of the other maps. */
+	get pickerOptions(): PickerOption[] {
+		const loaded = (layerTextures.loaded || []).map((name) => ({
+			key: name.toLowerCase(),
+			label: textureTitle(name),
+			title: name,
+			picture: texturePreview(name)
+		}));
+		const keys = new Set(loaded.map(({ key }) => key));
+		const others = (layerTextures.catalog || [])
+			.filter(({ name }) => !keys.has(name.toLowerCase()))
+			.map(({ name, source }) => ({
+				key: name.toLowerCase(),
+				label: textureTitle(name),
+				title: name,
+				detail: source.split('/').pop()!.toUpperCase()
+			}));
+		return [...loaded, ...others];
 	}
 
-	/** The textures that hold the same kind of data as the one that the ground shows. */
+	/** The textures with the same use as the one that the ground shows. */
 	textureOptions(shown: string): PickerOption[] | null {
 		if (!layerTextures.loaded) return null;
-		return this.pickerOptions.find((options) => options.some(({ key }) => key === shown.toLowerCase())) || [];
+		return this.pickerOptions.filter(({ title }) => textureUse(title!) === textureUse(shown));
 	}
 
 	/** A texture changes at all its sizes and in all layers that show it. */
@@ -558,17 +567,30 @@ export default class TerrainDocument extends Vue {
 		for (const entry of layerTextures.entries.filter((item) => item.textures.includes(texture))) {
 			entry.layers.forEach((index) => layers.add(index));
 		}
-		return 'Changes ' + Array.from(layers, this.layerName).join(', ') + '.';
+		const note = 'Changes ' + Array.from(layers, this.layerName).join(', ') + '.';
+		return layerTextures.catalog ? note : note + ' The server still reads the textures of other maps.';
+	}
+
+	/** The catalog item of a texture that the level does not load. */
+	missingTexture(texture: string): CatalogItem | undefined {
+		const isTexture = (name: string) => name.toLowerCase() === texture.toLowerCase();
+		if (layerTextures.loaded!.some(isTexture)) return undefined;
+		return layerTextures.catalog?.find(({ name }) => isTexture(name));
 	}
 
 	changeTexture({ texture, shown }: ITextureRow, key: string) {
-		const { name } = layerTextures.loaded!.find((item) => item.name.toLowerCase() === key)!;
 		if (key === shown.toLowerCase()) return;
+		const { title } = this.pickerOptions.find((option) => option.key === key)!;
+		const change = (replacement: string): LayerTextureChange => ({
+			textures: [texture],
+			replacement,
+			item: this.missingTexture(replacement)
+		});
 		window.editor.execute(
 			new LayerTextureCommand(
-				'Change ' + textureTitle(shown) + ' to ' + textureTitle(name),
-				{ textures: [texture], replacement: name },
-				{ textures: [texture], replacement: shown }
+				'Change ' + textureTitle(shown) + ' to ' + textureTitle(title!),
+				change(title!),
+				change(shown)
 			)
 		);
 	}

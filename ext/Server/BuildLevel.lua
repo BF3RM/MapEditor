@@ -1331,6 +1331,14 @@ function BuildLevel.Prepare(p_Save)
 	local s_Level = nil
 	if s_Map ~= nil then
 		s_Level = MapProject:Request(s_Map, s_Map.level)
+
+		-- Rime finds the placed objects itself, but not the textures that only an edited surface names.
+		for _, l_Object in ipairs(p_Save[ProjectObjectsRecords.EXPORT_KEY] or {}) do
+			if l_Object.item.type == 'TextureAsset' then
+				table.insert(s_Assets, l_Object.item.id)
+			end
+		end
+
 		s_Level.assets = #s_Assets > 0 and s_Assets or nil
 
 		s_Data.map = s_Map.level

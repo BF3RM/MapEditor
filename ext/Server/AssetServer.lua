@@ -160,7 +160,7 @@ local function buildObjects(build)
 
 	build.superbundles = {objectBundle.files}
 	levelBuild.superbundles = build.superbundles
-	levelBuild.where = levelBuild.where .. string.format('\nThe placed objects that this level does not have add %.1f MB, ' ..
+	levelBuild.where = levelBuild.where .. string.format('\nThe objects and textures that this level does not have add %.1f MB, ' ..
 		'which every player downloads.', objectBundle.bytes / 1048576)
 	submitLevelBuild(json.encode(build))
 end
