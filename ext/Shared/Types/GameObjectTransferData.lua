@@ -22,12 +22,10 @@ function GameObjectTransferData:__init(arg)
 	self.blueprintOverrides = arg.blueprintOverrides
 	self.originalRef = arg.originalRef
 	self.isMadeInPlay = arg.isMadeInPlay
-	---Editor prefab membership { name, instanceId, member, version } (PrefabManager), or nil.
-	self.prefab = arg.prefab
 end
 
 function GameObjectTransferData:GetGameObject()
-	local s_GameObject = GameObject{
+	return GameObject{
 		guid = self.guid,
 		name = self.name,
 		blueprintCtrRef = CtrRef(self.blueprintCtrRef),
@@ -45,9 +43,6 @@ function GameObjectTransferData:GetGameObject()
 		originalRef = CtrRef(self.originalRef),
 		isMadeInPlay = self.isMadeInPlay
 	}
-	s_GameObject.prefab = self.prefab
-
-	return s_GameObject
 end
 
 return GameObjectTransferData

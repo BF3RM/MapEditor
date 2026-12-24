@@ -196,8 +196,6 @@ export class EditorCore {
 	public CopySingleSelectedObjectTo(copyToLinearTransform: LinearTransform): SpawnGameObjectCommand {
 		const childGameObject = editor.selectionGroup.selectedGameObjects[0];
 		const gameObjectTransferData = childGameObject.getSpawnData().copy(copyToLinearTransform);
-		// One member alone is no use of the prefab.
-		gameObjectTransferData.prefab = undefined;
 		const bp = editor.blueprintManager.getBlueprintByGuid(gameObjectTransferData.blueprintCtrRef.instanceGuid);
 		// Make sure the variation is valid, otherwise set default one.
 		if (bp) {
@@ -215,20 +213,9 @@ export class EditorCore {
 
 	public CopyObjects(gameObjects: GameObject[]): SpawnGameObjectCommand[] {
 		const commands: SpawnGameObjectCommand[] = [];
-		const copied = new Set(gameObjects);
-		// A copy is a use of the prefab only when all members of the use are copied.
-		const partialUses = new Set<string>();
-		editor.gameObjects.values().forEach((gameObject: GameObject) => {
-			if (gameObject.prefab && !copied.has(gameObject)) {
-				partialUses.add(gameObject.prefab.instanceId);
-			}
-		});
 
 		gameObjects.forEach((childGameObject: GameObject) => {
 			const gameObjectTransferData = childGameObject.getSpawnData().copy();
-			if (childGameObject.prefab && partialUses.has(childGameObject.prefab.instanceId)) {
-				gameObjectTransferData.prefab = undefined;
-			}
 			const bp = editor.blueprintManager.getBlueprintByGuid(gameObjectTransferData.blueprintCtrRef.instanceGuid);
 			// Make sure the variation is valid, otherwise set default one.
 			if (bp) {
@@ -265,36 +252,16 @@ export class EditorCore {
 					gameObjectTransferData.copy(new LinearTransform().setFromMatrix(matrix))
 				);
 			});
-			this.renewPrefabUses(copy);
 			commands.push(...copy);
 		}
 		return commands;
 	}
 
-	/** The History's name for a paste of copy. All members of one use of a prefab have the name of the prefab. */
+	/** The History's name for a paste of copy. */
 	private copyName(copy: SpawnGameObjectCommand[]) {
-		const [first] = copy.map((command) => command.gameObjectTransferData);
-		const isOneUse =
-			first?.prefab &&
-			copy.every((command) => command.gameObjectTransferData.prefab?.instanceId === first.prefab!.instanceId);
-
-		if (isOneUse) {
-			return 'Copy ' + first.prefab!.name;
-		}
-		return copy.length === 1 ? 'Copy ' + getFilename(first.name) : `Copy ${copy.length} objects`;
-	}
-
-	/** Makes each use of a prefab in copy a use of its own. */
-	private renewPrefabUses(copy: SpawnGameObjectCommand[]) {
-		const newUses = new Map<string, string>();
-		copy.forEach(({ gameObjectTransferData }) => {
-			const { prefab } = gameObjectTransferData;
-			if (prefab) {
-				const instanceId = newUses.get(prefab.instanceId) || Guid.create().toString();
-				newUses.set(prefab.instanceId, instanceId);
-				gameObjectTransferData.prefab = { ...prefab, instanceId };
-			}
-		});
+		return copy.length === 1
+			? 'Copy ' + getFilename(copy[0].gameObjectTransferData.name)
+			: `Copy ${copy.length} objects`;
 	}
 
 	/** Spawns the copy and runs the other commands in the same history step. */
@@ -303,7 +270,6 @@ export class EditorCore {
 		// Nothing copied (or the copy produced no commands) -> paste is a no-op. Bail before
 		// building an empty BulkCommand, whose constructor would dereference commands[0].
 		if (copy !== null && copy.length > 0) {
-			this.renewPrefabUses(copy);
 			copy.forEach(({ gameObjectTransferData }) => {
 				scope.setPendingSelection(gameObjectTransferData.guid);
 			});

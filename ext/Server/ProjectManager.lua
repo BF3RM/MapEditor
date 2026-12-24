@@ -16,7 +16,8 @@ local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRec
 -- Saves written before this can contain COLLIDING timestamps (bulk spawns landed in the same
 -- millisecond), so upgrading re-spaces them once — see RespaceDuplicateTimestamps.
 -- 0.2.0: edits are EbxEdits records in project_edits; older saves are converted when read (SaveConverter).
-local SAVE_VERSION = "0.2.0"
+-- 0.3.0: the uses of the first prefabs are placed assets (SaveConverter).
+local SAVE_VERSION = "0.3.0"
 
 -- One row: the project this server loads with its FIRST level the next time it starts (one-shot).
 -- VU's TerrainEditing changes the terrain on a process's first level only (TerrainEdits.lua), so a
@@ -263,7 +264,7 @@ function ProjectManager:ExportProject(p_ProjectId)
 	-- ...and so do the cloned blueprints an older MapEditor saved ("ebx"): the same file tools/export_save.py
 	-- writes, so an export is a complete LevelLoaderGen input and an import of it is the same project.
 	s_ProjectData = self:AddEbxToExport(s_ProjectData, p_ProjectId)
-	s_ProjectData = self:AddAssetsAndPrefabsToExport(s_ProjectData, p_ProjectId)
+	s_ProjectData = self:AddAssetsToExport(s_ProjectData, p_ProjectId)
 	s_ProjectData = self:AddDependenciesToExport(s_ProjectData, p_ProjectId)
 	s_ProjectData.shaders = DataBaseManager:GetProjectShaders(p_ProjectId)
 
@@ -304,7 +305,7 @@ function ProjectManager:OnRequestProjectDelete(p_Player, p_ProjectId)
 end
 
 ---@param p_ProjectSave ProjectSave
----@return ProjectSave|nil projectSave, string|nil errorMessage
+---@return ProjectSave|nil projectSave, string|nil message the error, or a note for the author
 function ProjectManager:UpgradeSaveStructure(p_ProjectSave)
 	local s_SaveVersion = p_ProjectSave[DataBaseManager.m_ExportHeaderName].saveVersion
 
@@ -323,7 +324,7 @@ function ProjectManager:UpgradeSaveStructure(p_ProjectSave)
 		SaveConverter.Upgrade(p_ProjectSave)
 		p_ProjectSave[DataBaseManager.m_ExportHeaderName].saveVersion = SAVE_VERSION
 
-		return p_ProjectSave
+		return p_ProjectSave, SaveConverter.Prefabs(p_ProjectSave)
 	elseif s_SaveVersion > SAVE_VERSION then
 		return nil, 'Importing save with a higher save format version than supported, please update MapEditor before importing'
 	elseif s_SaveVersion < SAVE_VERSION then
@@ -338,7 +339,7 @@ function ProjectManager:UpgradeSaveStructure(p_ProjectSave)
 
 		-- Update save version
 		p_ProjectSave[DataBaseManager.m_ExportHeaderName].saveVersion = SAVE_VERSION
-		return p_ProjectSave
+		return p_ProjectSave, SaveConverter.Prefabs(p_ProjectSave)
 	elseif s_SaveVersion == SAVE_VERSION then
 		return p_ProjectSave
 	end
@@ -436,13 +437,12 @@ function ProjectManager:ImportEbxInto(p_HeaderId, p_ProjectSave)
 	end
 end
 
----Adds what the project needs from the editor libraries: its asset recipes ("assets"), in tools/export_save.py's
----shape, and the definitions of the prefabs its objects are placements of ("prefabs": { name, version, data }), so
----the project keeps working on another server.
+---Adds the asset recipes that the project needs from the library ("assets"), in tools/export_save.py's shape, so the
+---project keeps working on another server.
 ---@param p_ProjectSave ProjectSave|nil
 ---@param p_HeaderId integer
 ---@return ProjectSave|nil
-function ProjectManager:AddAssetsAndPrefabsToExport(p_ProjectSave, p_HeaderId)
+function ProjectManager:AddAssetsToExport(p_ProjectSave, p_HeaderId)
 	if p_ProjectSave == nil then
 		return p_ProjectSave
 	end
@@ -451,27 +451,6 @@ function ProjectManager:AddAssetsAndPrefabsToExport(p_ProjectSave, p_HeaderId)
 
 	if #s_Assets > 0 then
 		p_ProjectSave.assets = s_Assets
-	end
-
-	local s_Prefabs = {}
-	local s_Added = {}
-
-	for _, l_Entry in ipairs(p_ProjectSave[DataBaseManager.m_ExportDataName] or {}) do
-		local s_Name = type(l_Entry.prefab) == 'table' and l_Entry.prefab.name or nil
-
-		if s_Name ~= nil and not s_Added[s_Name] then
-			s_Added[s_Name] = true
-
-			local s_Prefab = PrefabManager:Get(s_Name)
-
-			if s_Prefab ~= nil then
-				table.insert(s_Prefabs, { name = s_Prefab.name, version = s_Prefab.version, data = s_Prefab.data })
-			end
-		end
-	end
-
-	if #s_Prefabs > 0 then
-		p_ProjectSave.prefabs = s_Prefabs
 	end
 
 	return p_ProjectSave
@@ -500,38 +479,6 @@ function ProjectManager:AddDependenciesToExport(p_ProjectSave, p_HeaderId)
 	return p_ProjectSave
 end
 
----Stores an imported file's asset recipes under its new header id, and adds each
----prefab definition the library does not have yet. A prefab the library already has is kept as it is:
----the library's version is what this server's other projects use.
----@param p_HeaderId integer
----@param p_ProjectSave ProjectSave
----@return boolean ok, string|nil error, integer|nil prefabs added
-function ProjectManager:ImportAssetsAndPrefabsInto(p_HeaderId, p_ProjectSave)
-	local s_Ok, s_Err = DataBaseManager:SaveProjectAssets(p_HeaderId, p_ProjectSave.assets)
-
-	if not s_Ok then
-		return false, s_Err
-	end
-
-	local s_Added = 0
-
-	for _, l_Prefab in ipairs(p_ProjectSave.prefabs or {}) do
-		local s_Existing = PrefabManager:Get(l_Prefab.name)
-
-		if s_Existing ~= nil then
-			if s_Existing.version ~= l_Prefab.version then
-				m_Logger:Write('Prefab ' .. tostring(l_Prefab.name) .. ' kept at library v' .. tostring(s_Existing.version) ..
-					' (the file has v' .. tostring(l_Prefab.version) .. ')')
-			end
-		elseif type(l_Prefab.name) == 'string' and type(l_Prefab.data) == 'table' and
-			PrefabManager:Store(l_Prefab.name, l_Prefab.data, l_Prefab.version or 1) then
-			s_Added = s_Added + 1
-		end
-	end
-
-	return true, nil, s_Added
-end
-
 ---Create every project table now, outside a transaction: each manager remembers that its table exists,
 ---and a CREATE inside a transaction that then rolls back would leave it believing that wrongly.
 function ProjectManager:EnsureProjectTables()
@@ -542,7 +489,6 @@ function ProjectManager:EnsureProjectTables()
 	for _, l_Records in ipairs(PROJECT_RECORDS) do
 		l_Records:CreateTable()
 	end
-	PrefabManager:CreateTable()
 end
 
 ---The imported file's edited surfaces that this server made itself: each must match, key and database, one that is
@@ -589,6 +535,7 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 
 	local s_ProjectSave, s_Msg = self:ParseJSONProject(p_ProjectSaveJSON)
 	local s_Success = s_ProjectSave ~= nil
+	local s_Note = nil
 
 	-- Update save structure to newest save version
 	if s_ProjectSave then
@@ -597,11 +544,11 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 
 			s_ProjectSave, s_Msg = self:UpgradeSaveStructure(s_ProjectSave)
 			s_Success = s_ProjectSave ~= nil
+			s_Note = s_Msg
 		end
 	end
 
 	-- Attempt saving the project, all of it or nothing
-	local s_PrefabsAdded = 0
 	local s_ShadersRefused = 0
 
 	if s_ProjectSave then
@@ -613,7 +560,7 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 
 		self:EnsureProjectTables()
 
-		s_Success, s_Msg, s_PrefabsAdded = DataBaseManager:Transaction(function()
+		s_Success, s_Msg = DataBaseManager:Transaction(function()
 			local s_Ok, s_Err, s_HeaderId = DataBaseManager:SaveProject(s_Header.projectName, s_Header.mapName, s_Header.gameModeName, s_Header.requiredBundles, s_Data, s_Header.saveVersion, s_Header.timeStamp)
 
 			if not s_Ok then
@@ -644,7 +591,7 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 				return false, 'Could not store the shader edits'
 			end
 
-			return self:ImportAssetsAndPrefabsInto(s_HeaderId, s_ProjectSave)
+			return DataBaseManager:SaveProjectAssets(s_HeaderId, s_ProjectSave.assets)
 		end)
 	end
 
@@ -652,10 +599,6 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 		m_Logger:Write('Correctly imported save file')
 		-- Update clients with new save.
 		NetEvents:BroadcastLocal("MapEditorClient:ReceiveProjectHeaders", DataBaseManager:GetProjectHeaders())
-
-		if s_PrefabsAdded > 0 then
-			PrefabManager:Broadcast()
-		end
 
 		if s_ShadersRefused > 0 then
 			s_Msg = 'Imported save file without ' .. tostring(s_ShadersRefused) ..
@@ -666,6 +609,10 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 	end
 
 	s_Msg = s_Msg or 'Successfully imported save file.'
+
+	if s_Success and s_Note ~= nil then
+		s_Msg = s_Msg .. ' ' .. s_Note
+	end
 
 	NetEvents:SendToLocal("MapEditorClient:ProjectImportFinished", p_Player, s_Msg)
 end
@@ -846,30 +793,8 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		LevelConnectionsProject:Restore(s_ProjectSave)
 
 		self:CreateAndExecuteImitationCommands(AssetParts:GatherSaved(s_Objects))
-		self:RestorePrefabTags(s_Objects)
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
 	end
-end
-
----Give objects that already exist their saved prefab tag: stock level objects that were the source of a
----prefab Save (and objects load-screen injection placed). Spawned objects get theirs from the spawn
----command, after this has run.
----@param p_ProjectSaveData ProjectDataEntry[]
-function ProjectManager:RestorePrefabTags(p_ProjectSaveData)
-	local s_Tagged = {}
-
-	for _, l_Entry in ipairs(p_ProjectSaveData) do
-		if type(l_Entry.prefab) == 'table' and not l_Entry.isDeleted then
-			local s_GameObject = GameObjectManager:GetGameObject(l_Entry.guid:upper())
-
-			if s_GameObject ~= nil and s_GameObject.prefab == nil then
-				s_GameObject.prefab = l_Entry.prefab
-				table.insert(s_Tagged, s_GameObject)
-			end
-		end
-	end
-
-	PrefabManager:BroadcastTags(s_Tagged)
 end
 
 ---The scripts of a client start again with each level. The author who loaded the project comes from the editor.
@@ -1158,11 +1083,9 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 
 	-- TODO: get the GameObjectSaveDatas not from the transferdatas array, but from the GO array of the GOManager. (remove the GOTD array)
 	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
-		-- A prefab tag counts too: the source objects of a prefab Save may be stock level objects, and
-		-- without their entry the placement lost those members on reload.
 		local s_Guid = tostring(l_GameObject.guid)
 
-		if l_GameObject:IsUserModified() == true or l_GameObject:HasOverrides() or type(l_GameObject.prefab) == 'table' or
+		if l_GameObject:IsUserModified() == true or l_GameObject:HasOverrides() or
 			self.m_MapChanges[s_Guid] ~= nil then
 			table.insert(s_GameObjects, l_GameObject)
 		end
@@ -1420,7 +1343,6 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 					isEnabled = l_GameObjectSaveData.isEnabled ~= false,
 					isDeleted = l_GameObjectSaveData.isDeleted or false,
 					overrides = l_GameObjectSaveData.overrides,
-					prefab = l_GameObjectSaveData.prefab,
 					parts = l_GameObjectSaveData.parts
 				}
 			}

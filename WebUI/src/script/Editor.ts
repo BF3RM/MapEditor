@@ -7,7 +7,7 @@ import BulkCommand from './commands/BulkCommand';
 import DeleteGameObjectCommand from './commands/DeleteGameObjectCommand';
 import History from './libs/three/History';
 import GameContext from './modules/GameContext';
-import VEXTInterface, { asList } from './modules/VEXT';
+import VEXTInterface from './modules/VEXT';
 
 import { GameObjectParentData } from './types/GameObjectParentData';
 import { BlueprintManager } from './modules/BlueprintManager';
@@ -24,8 +24,7 @@ import { GameObject } from './types/GameObject';
 import { FrostbiteDataManager } from './modules/FrostbiteDataManager';
 import { LinearTransform } from './types/primitives/LinearTransform';
 import { Vec3 } from './types/primitives/Vec3';
-import { CtrRef } from './types/CtrRef';
-import { IPrefabDefinition, signals } from '@/script/modules/Signals';
+import { signals } from '@/script/modules/Signals';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
@@ -254,33 +253,6 @@ export default class Editor {
 		this.editorCore.setPendingSelection(gameObjectTransferData.guid);
 
 		this.execute(new SpawnGameObjectCommand(gameObjectTransferData));
-	}
-
-	/** Places a new use of a prefab with its first member, the pivot, at transform. */
-	public PlacePrefab({ name, version, data }: IPrefabDefinition, transform: LinearTransform) {
-		const pivot = transform.toMatrix();
-		const commands = asList(data?.members).map((member) => {
-			const localMatrix = LinearTransform.setFromTable(member.localTransform).toMatrix();
-
-			return new SpawnGameObjectCommand(
-				new GameObjectTransferData({
-					guid: Guid.create(),
-					name: member.name,
-					parentData: GameObjectParentData.GetRootParentData(),
-					blueprintCtrRef: new CtrRef().setFromTable(member.blueprintCtrRef),
-					transform: new LinearTransform().setFromMatrix(localMatrix.premultiply(pivot)),
-					variation: member.variation,
-					overrides: member.overrides,
-					isDeleted: false,
-					isEnabled: member.isEnabled,
-					// PasteObjects gives the use its id.
-					prefab: { name, instanceId: '', member: member.member, version }
-				})
-			);
-		});
-
-		this.DeselectAll();
-		this.editorCore.PasteObjects(commands, 'Place prefab ' + name);
 	}
 
 	public UpdateGameObjectRealm(guidString: string, realm: REALM) {
@@ -514,8 +486,6 @@ export default class Editor {
 			gameObject.setOverrides(transferData.overrides);
 		}
 		gameObject.origin = transferData.origin;
-		// A respawn carries the prefab tag the ext re-adopted (or none, after a prefab is deleted).
-		gameObject.prefab = transferData.prefab;
 
 		if (wasSelected) {
 			gameObject.onSelect();

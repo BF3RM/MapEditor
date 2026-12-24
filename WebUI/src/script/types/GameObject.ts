@@ -1,4 +1,4 @@
-import { GameObjectTransferData, IPrefabTag } from '@/script/types/GameObjectTransferData';
+import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { MoveObjectMessage } from '@/script/messages/MoveObjectMessage';
 import { Guid } from '@/script/types/Guid';
 import { CtrRef } from '@/script/types/CtrRef';
@@ -87,8 +87,6 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	 */
 	public blueprintOverrides: { [id: string]: IEbxRecord } = {};
 	public realm: REALM;
-	/** Editor prefab membership, or undefined for a free object. Set by the ext, never locally. */
-	public prefab?: IPrefabTag;
 
 	public get localTransform(): LinearTransform {
 		if (this.parent) {
@@ -120,7 +118,6 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		overrides: { [id: string]: IEbxRecord } = {},
 		isPlaceholder: boolean = false,
 		blueprintOverrides: { [id: string]: IEbxRecord } = {},
-		prefab?: IPrefabTag,
 		isMadeInPlay: boolean = false
 	) {
 		super();
@@ -141,7 +138,6 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		this.isMadeInPlay = isMadeInPlay;
 		this.originalRef = originalRef;
 		this.realm = realm;
-		this.prefab = prefab;
 		this.setOverrides(overrides);
 		this.setBlueprintOverrides(blueprintOverrides);
 
@@ -181,7 +177,6 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			gameObjectTransferData.overrides,
 			gameObjectTransferData.isPlaceholder,
 			gameObjectTransferData.blueprintOverrides,
-			gameObjectTransferData.prefab,
 			gameObjectTransferData.isMadeInPlay
 		);
 	}
@@ -218,7 +213,6 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	/** The transfer data that places this object again, with the parts of it that the author changed. */
 	public getSpawnData() {
 		const data = this.getGameObjectTransferData();
-		data.prefab = this.prefab;
 
 		if (this.origin === GAMEOBJECT_ORIGIN.CUSTOM) {
 			const descendants = this.getDescendants();

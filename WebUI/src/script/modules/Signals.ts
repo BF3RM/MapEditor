@@ -5,7 +5,6 @@ import { Guid } from '@/script/types/Guid';
 import { IDependencyResult, IProjectDependency } from '@/script/messages/DependencyMessages';
 
 import { GameObject } from '@/script/types/GameObject';
-import { ILinearTransform } from '@/script/types/primitives/LinearTransform';
 import { EDITOR_MODE, GIZMO_MODE, VIEW, WORLD_SPACE } from '@/script/types/Enums';
 import type { Panel } from '@/script/modules/DockLayout';
 import type { GameplayRow, GameplayTarget } from '@/script/modules/Gameplay';
@@ -115,12 +114,6 @@ export const signals = {
 	// Opens the Save and Reload dialog. beforeReload runs when the user confirms, before the request is sent.
 	saveAndReloadRequested: new Signal<(beforeReload: () => void) => void>(),
 
-	// Editor prefabs (ext PrefabManager): the server's list, pushed after every change.
-	setPrefabs: new Signal<(prefabs: IPrefabHeader[]) => void>(),
-	// One prefab definition with its members, the answer to GetPrefabMessage.
-	setPrefab: new Signal<(prefab: IPrefabDefinition) => void>(),
-	// The server's answer to one prefab operation, sent to the player who asked.
-	prefabResult: new Signal<(result: IPrefabResult) => void>(),
 	// The server refused one of this player's commands. It was not applied on any realm.
 	commandRefused: new Signal<(refusal: ICommandRefusal) => void>(),
 	// Editor knobs the ext pushes on UI init (component add allowlist, ...).
@@ -208,43 +201,6 @@ export interface IAssetsPayload {
 	removed: string[];
 	/** The default values of each type of component in the recipes. */
 	types: Record<string, EBX.JSON.Instance>;
-}
-
-export interface IPrefabHeader {
-	id: number;
-	name: string;
-	version: number;
-	timestamp: number;
-	members: number;
-}
-
-export interface IPrefabMember {
-	member: number;
-	name: string;
-	blueprintCtrRef: any;
-	variation: number;
-	localTransform: ILinearTransform;
-	overrides: { [path: string]: any };
-	isEnabled: boolean;
-}
-
-export interface IPrefabDefinition {
-	name: string;
-	version?: number;
-	timestamp?: number;
-	missing?: boolean;
-	data?: { members: IPrefabMember[] };
-}
-
-/**
- * `result` is the error text on failure, otherwise the new version or instance id when there is one.
- * `note` says which other uses an apply rebuilt and which it kept.
- */
-export interface IPrefabResult {
-	op: string;
-	ok: boolean;
-	result?: string | number;
-	note?: string;
 }
 
 export interface ICommandRefusal {

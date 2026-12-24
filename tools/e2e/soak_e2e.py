@@ -7,7 +7,7 @@ Per cycle (each arm can be switched off to bisect):
   inspect  select N random objects in the WebUI (each fires the inspector's partition requests)
   vehdup   spawn a BMP2, edit gravity, select it, editor Duplicate(), delete both
   comp     spawn a pallet, add BoolEntityData, revert the add, delete
-  prefab   place a saved 2-pallet + BMP2 prefab (one pallet edited), delete its members
+  prefab   place a saved 2-pallet + BMP2 prefab (one pallet edited), delete it
 
 Usage: VU_INSTANCE=<inst> soak_e2e.py [--minutes 25] [--arms inspect,vehdup,comp,prefab]
 Exit 0 = survived the whole time, 1 = a realm died (the last ACTION line names what ran), 2 = setup.
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "server"))
 from mapeditor_e2e import cdp_eval, enter_game, fresh_guid, wait_for_editor   # noqa: E402
 from spawn_spaced import spawn_at                                              # noqa: E402
-from me_rcon import Harness, chain, op_add, op_revert, transform_at            # noqa: E402
+from me_rcon import Harness, chain, op_add, op_revert                          # noqa: E402
 import client_component_e2e as CC                                              # noqa: E402
 
 VEH = "Vehicles/BMP2/BMP2"
@@ -77,7 +77,7 @@ def main():
         h.edit(mem[1], chain("excludeFromNearbyObjectDestruction", "Boolean", True, False))
         time.sleep(2)
         prefab = "soak_%d" % int(time.time())
-        h.prefab_save(prefab, mem)
+        h.asset("fromselection", prefab, mem)
         log("prefab %s saved from %d members" % (prefab, len(mem)))
 
     deadline = time.time() + args.minutes * 60
@@ -161,18 +161,11 @@ def main():
                 CC.delete(a)
                 time.sleep(2)
             elif arm == "prefab" and prefab:
-                before = {i["instanceId"] for i in h.prefab_instances(prefab)}
-                c = (random.uniform(-40, 40), 92.0, random.uniform(20, 100))
-                CC.cdp_eval(CC.ADDR, "(function(){window.vext.SendMessage(%s);return JSON.stringify({s:1});})()"
-                            % json.dumps({"type": "PlacePrefabMessage", "name": prefab, "transform": transform_at(*c)}))
+                use = h.asset_place(prefab, (random.uniform(-40, 40), 92.0, random.uniform(20, 100)))
                 log("ACTION prefab: place")
-                time.sleep(5)
-                insts = h.prefab_instances(prefab)
-                new = [i for i in insts if i["instanceId"] not in before]
-                for i in new:
-                    for m in i["members"]:
-                        CC.delete(m["guid"])
-                log("ACTION prefab: deleted %d instance(s)" % len(new))
+                CC.wait_client(use, lambda x: x.get("found"), 20)
+                CC.delete(use)
+                log("ACTION prefab: deleted")
                 time.sleep(3)
             s, c = alive(h)
             if not s or not c:

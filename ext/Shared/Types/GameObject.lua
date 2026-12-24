@@ -582,8 +582,6 @@ function GameObject:GetGameObjectData()
 		isPlaceholder = self.isPlaceholder,
 		isMadeInPlay = self.isMadeInPlay,
 		originalRef = self.originalRef:GetTable(),
-		-- Editor prefab membership (PrefabManager): { name, instanceId, member, version } or nil.
-		prefab = self.prefab,
 	}
 end
 

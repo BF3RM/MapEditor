@@ -27,20 +27,8 @@ function MessageActions:RegisterVars()
 	self.RequestProjectDataMessage = self.RequestProjectData
 	self.RequestImportProjectMessage = self.RequestImportProject
 	self.RequestBootProjectMessage = self.RequestBootProject
-	-- Editor prefabs (server-side PrefabManager). Payloads: name, guids[], transform, instanceId.
-	self.SavePrefabMessage = self.SavePrefab
-	self.ListPrefabsMessage = self.ListPrefabs
 	self.RemoveDependencyMessage = self.RemoveDependency
 	self.ListDependenciesMessage = self.ListDependencies
-	self.PlacePrefabMessage = self.PlacePrefab
-	self.UpdatePrefabMessage = self.UpdatePrefab
-	self.RevertPrefabMessage = self.RevertPrefab
-	self.DeletePrefabMessage = self.DeletePrefab
-	self.GetPrefabMessage = self.GetPrefab
-	self.ApplyPrefabMemberMessage = self.ApplyPrefabMember
-	self.ResetPrefabMemberMessage = self.ResetPrefabMember
-	self.AddPrefabMembersMessage = self.AddPrefabMembers
-	self.RemovePrefabMembersMessage = self.RemovePrefabMembers
 	-- Editor-authored blueprint assets (server-side AssetManager). Each message is forwarded as one
 	-- JSON payload; the server replies with MapEditorClient:AssetResult and publishes MapEditor:Assets.
 	self.CreateAssetMessage = self.CreateAsset
@@ -116,11 +104,6 @@ function MessageActions:ListAssetVersions(p_Message)
 	return CARResponseType.Success
 end
 
-function MessageActions:SavePrefab(p_Message)
-	NetEvents:SendLocal('PrefabManager:Save', p_Message.name, p_Message.guids or {}, p_Message.moveFromUses == true)
-	return CARResponseType.Success
-end
-
 function MessageActions:RemoveDependency(p_Message)
 	NetEvents:SendLocal('ProjectDependencies:Remove', p_Message.id)
 	return CARResponseType.Success
@@ -128,57 +111,6 @@ end
 
 function MessageActions:ListDependencies()
 	NetEvents:SendLocal('ProjectDependencies:Request')
-	return CARResponseType.Success
-end
-
-function MessageActions:ListPrefabs(p_Message)
-	NetEvents:SendLocal('PrefabManager:List')
-	return CARResponseType.Success
-end
-
-function MessageActions:PlacePrefab(p_Message)
-	-- transform arrives as the WebUI's {left,up,forward,trans} table; the server rebuilds it.
-	NetEvents:SendLocal('PrefabManager:Place', p_Message.name, p_Message.transform)
-	return CARResponseType.Success
-end
-
-function MessageActions:UpdatePrefab(p_Message)
-	NetEvents:SendLocal('PrefabManager:Update', p_Message.instanceId, p_Message.baseVersion, p_Message.updateUses or {})
-	return CARResponseType.Success
-end
-
-function MessageActions:RevertPrefab(p_Message)
-	NetEvents:SendLocal('PrefabManager:Revert', p_Message.instanceId)
-	return CARResponseType.Success
-end
-
-function MessageActions:DeletePrefab(p_Message)
-	NetEvents:SendLocal('PrefabManager:Delete', p_Message.name)
-	return CARResponseType.Success
-end
-
-function MessageActions:GetPrefab(p_Message)
-	NetEvents:SendLocal('PrefabManager:Get', p_Message.name)
-	return CARResponseType.Success
-end
-
-function MessageActions:ApplyPrefabMember(p_Message)
-	NetEvents:SendLocal('PrefabManager:ApplyMember', p_Message.instanceId, p_Message.member, p_Message.updateUses or {})
-	return CARResponseType.Success
-end
-
-function MessageActions:ResetPrefabMember(p_Message)
-	NetEvents:SendLocal('PrefabManager:ResetMember', p_Message.instanceId, p_Message.member)
-	return CARResponseType.Success
-end
-
-function MessageActions:AddPrefabMembers(p_Message)
-	NetEvents:SendLocal('PrefabManager:AddMembers', p_Message.instanceId, p_Message.guids or {})
-	return CARResponseType.Success
-end
-
-function MessageActions:RemovePrefabMembers(p_Message)
-	NetEvents:SendLocal('PrefabManager:RemoveMembers', p_Message.instanceId, p_Message.guids or {})
 	return CARResponseType.Success
 end
 

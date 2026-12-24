@@ -37,10 +37,6 @@ function GameObjectSaveData:__init(p_GameObject)
 	if p_GameObject.overrides and next(p_GameObject.overrides) then
 		self.overrides = p_GameObject.overrides
 	end
-
-	if type(p_GameObject.prefab) == 'table' then
-		self.prefab = p_GameObject.prefab
-	end
 end
 
 function GameObjectSaveData:GetAsTable()
@@ -67,10 +63,6 @@ function GameObjectSaveData:GetAsTable()
 
 	if self.overrides then
 		s_Out.overrides = self.overrides
-	end
-
-	if self.prefab then
-		s_Out.prefab = self.prefab
 	end
 
 	return s_Out

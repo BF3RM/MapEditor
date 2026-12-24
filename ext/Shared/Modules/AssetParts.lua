@@ -37,6 +37,8 @@ local function AsTransform(p_Transform)
 	return type(p_Transform) == 'table' and AssetFactory.TableToTransform(p_Transform) or p_Transform
 end
 
+AssetParts.AsTransform = AsTransform
+
 ---The guid of the part at an offset (OffsetIn) from an object. The first group is the same in both. It tells who made the object.
 local function PartAt(p_Guid, p_Offset)
 	local s_First, s_A2, s_A3, s_A4, s_A5 = Upper(p_Guid):match(GUID_GROUPS)
@@ -70,7 +72,8 @@ local function IsInside(p_Guid, p_OwnerGuid)
 	return s_Second == s_Third and s_Third == s_Fourth and Upper(p_Guid):sub(1, 8) == Upper(p_OwnerGuid):sub(1, 8)
 end
 
-local function ReferenceTo(p_Recipe)
+---The reference to the current version of an asset.
+function AssetParts.ReferenceTo(p_Recipe)
 	return { instanceGuid = Upper(p_Recipe.guid), partitionGuid = AssetFactory.PartitionGuidOf(p_Recipe.name),
 		name = ASSET_NAME_PREFIX .. p_Recipe.name, typeName = 'SpatialPrefabBlueprint' }
 end
@@ -82,7 +85,7 @@ local function BlueprintOf(p_Member, p_Recipes)
 		return p_Member.blueprint
 	end
 
-	return p_Recipes[s_Asset] and ReferenceTo(p_Recipes[s_Asset])
+	return p_Recipes[s_Asset] and AssetParts.ReferenceTo(p_Recipes[s_Asset])
 end
 
 ---The members of a version of an asset, with isOwn and place. All placed assets share them, so nobody may change them.
@@ -582,7 +585,7 @@ function AssetParts:Update(p_Data)
 	end
 
 	p_Data.overrides = WithoutValuesOf(s_Recipe, AssetFactory:CurrentRecords(p_Data.overrides, s_Version))
-	p_Data.blueprintCtrRef = ReferenceTo(s_Recipe)
+	p_Data.blueprintCtrRef = AssetParts.ReferenceTo(s_Recipe)
 	p_Data.parts = s_Out
 
 	return s_Report

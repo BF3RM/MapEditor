@@ -215,20 +215,6 @@ function Editor:InitializeUIData(p_CommandActionResults)
 		WebUpdater:AddResponse(l_CommandActionResult)
 	end
 
-	-- A prefab can tag an existing object after its spawn response was recorded, before F1 opens the UI.
-	if UIManager.m_WebUIBooted then
-		local s_Tags = {}
-		for _, l_Object in pairs(GameObjectManager.m_GameObjects) do
-			if l_Object.prefab and not l_Object.isDeleted then
-				s_Tags[#s_Tags + 1] = { guid = tostring(l_Object.guid), prefab = l_Object.prefab }
-			end
-		end
-
-		if #s_Tags > 0 then
-			WebUpdater:AddUpdate('SetPrefabTags', s_Tags)
-		end
-	end
-
 	NetEvents:SendLocal("ProjectManager:RequestProjectHeaders") -- Todo: move this to other class
 	NetEvents:SendLocal("ProjectManager:RequestProjectHeaderUpdate") -- Todo: move this to other class
 	-- A new page does not have the camera that the last page got.

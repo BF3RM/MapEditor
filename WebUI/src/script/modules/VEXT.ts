@@ -101,10 +101,6 @@ export default class VEXTInterface {
 			SetDependencies: (payload: any) => signals.setDependencies.emit(asList(payload)),
 			DependencyResult: signals.dependencyResult.emit,
 			SetBlueprintOverrides: (payload: any) => this.SetBlueprintOverrides(payload),
-			SetPrefabTags: (tags: any) => this.SetPrefabTags(tags),
-			SetPrefabs: (prefabs: any) => signals.setPrefabs.emit(asList(prefabs)),
-			SetPrefab: (prefab: any) => signals.setPrefab.emit(prefab || {}),
-			PrefabResult: (payload: any) => signals.prefabResult.emit(payload || {}),
 			CommandRefused: (payload: any) => {
 				editor.history.onCommandRefused(payload || {});
 				signals.commandRefused.emit(payload || {});
@@ -323,18 +319,6 @@ export default class VEXTInterface {
 				continue;
 			}
 			gameObject.setBlueprintOverrides(raw);
-		}
-	}
-
-	// Prefab tags the server gave existing objects (the source objects of a Save). The Prefabs window re-reads the
-	// selection's tags when the list arrives with SetPrefabs.
-	private SetPrefabTags(tags: any) {
-		for (const tag of asList(tags)) {
-			if (!tag || tag.guid === undefined) {
-				continue;
-			}
-			const gameObject = editor.getGameObjectByGuidStr(String(tag.guid));
-			if (gameObject) gameObject.prefab = tag.prefab;
 		}
 	}
 

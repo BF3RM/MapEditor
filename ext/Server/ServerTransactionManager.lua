@@ -131,21 +131,6 @@ function ServerTransactionManager:OnClientReady(p_Player)
 	-- The terrain layer: the transaction resync below replays game objects only, never terrain.
 	TerrainEditManager:SendLayerTo(p_Player)
 	self:SyncClient(p_Player, 0)
-
-	-- Saving a prefab tags level objects without recording a transform transaction.
-	local s_Tags = {}
-	for _, l_Object in pairs(GameObjectManager.m_GameObjects) do
-		if l_Object.prefab and not l_Object.isDeleted then
-			s_Tags[#s_Tags + 1] = { guid = tostring(l_Object.guid), prefab = l_Object.prefab }
-			if #s_Tags == 20 then
-				NetEvents:SendToLocal('MapEditorClient:PrefabTags', p_Player, s_Tags)
-				s_Tags = {}
-			end
-		end
-	end
-	if #s_Tags > 0 then
-		NetEvents:SendToLocal('MapEditorClient:PrefabTags', p_Player, s_Tags)
-	end
 end
 
 ---@param p_Player Player

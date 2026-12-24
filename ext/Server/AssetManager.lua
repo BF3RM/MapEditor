@@ -27,9 +27,11 @@ AssetManager = class 'AssetManager'
 local EbxEdits = require '__shared/EbxEdits'
 
 local m_Logger = Logger("AssetManager", true)
+local SaveConverter = require "SaveConverter"
 
 local TABLE = "assets"
 local VERSIONS_TABLE = "asset_versions"
+local OLD_PREFABS_TABLE = "old_prefabs"
 local KEPT_VERSIONS = 50
 
 function AssetManager:__init()
@@ -141,6 +143,76 @@ function AssetManager:VersionsOf(p_Name)
 		' WHERE name = ? ORDER BY version DESC', p_Name) or {}
 end
 
+---@return table|nil prefab { name, version, data }
+local function DecodePrefab(p_Row)
+	local s_Ok, s_Data = pcall(function() return json.decode(p_Row.data) end)
+	local s_Prefab = { name = p_Row.name, version = p_Row.version, data = s_Ok and s_Data or nil }
+
+	if not SaveConverter.IsPrefab(s_Prefab) then
+		m_Logger:Error('Prefab ' .. tostring(p_Row.name) .. ' of an older release has unreadable data')
+		return nil
+	end
+
+	return s_Prefab
+end
+
+---Makes an asset of each prefab in the library of the older releases. The prefabs stay in a table of their own, for the
+---projects that were saved with them (OldPrefab).
+---@return table[] recipes
+function AssetManager:ConvertPrefabs()
+	local s_Rows = SQL:Query('SELECT name, version, data FROM prefabs ORDER BY id') or {}
+	local s_Recipes = {}
+
+	if #s_Rows == 0 then
+		return s_Recipes
+	end
+
+	local s_Ok, s_Err = DataBaseManager:Transaction(function()
+		if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. OLD_PREFABS_TABLE .. ' (name TEXT PRIMARY KEY, version INTEGER, data TEXT)') or
+			not SQL:Query('INSERT OR REPLACE INTO ' .. OLD_PREFABS_TABLE .. ' SELECT name, version, data FROM prefabs') or
+			not SQL:Query('DROP TABLE prefabs') then
+			return false, tostring(SQL:Error())
+		end
+
+		for _, l_Row in ipairs(s_Rows) do
+			local s_Prefab = DecodePrefab(l_Row)
+			local s_Recipe = s_Prefab and SaveConverter.RecipeOfPrefab(s_Prefab, {})
+
+			if s_Recipe ~= nil and AssetFactory:GetRecipe(s_Recipe.name) == nil then
+				if not self:Store(s_Recipe) then
+					return false, 'database write failed'
+				end
+
+				self:KeepVersion(s_Recipe, nil, 'From the prefab library')
+				AssetFactory:SetRecipe(s_Recipe)
+				s_Recipes[#s_Recipes + 1] = s_Recipe
+			end
+		end
+
+		return true
+	end)
+
+	if not s_Ok then
+		for _, l_Recipe in ipairs(s_Recipes) do
+			AssetFactory:RemoveRecipe(l_Recipe.name)
+		end
+
+		m_Logger:Error('The prefab library could not be converted: ' .. tostring(s_Err))
+		return {}
+	end
+
+	m_Logger:Write('Converted ' .. #s_Recipes .. ' prefab(s) of an older release')
+
+	return s_Recipes
+end
+
+---A prefab of the library of the older releases: { name, version, data }, or nil.
+function AssetManager:OldPrefab(p_Name)
+	local s_Row = (SQL:Query('SELECT name, version, data FROM ' .. OLD_PREFABS_TABLE .. ' WHERE name = ?', p_Name) or {})[1]
+
+	return s_Row and DecodePrefab(s_Row)
+end
+
 ---Load the library into the factory (both realms build from it: the server here, clients from the
 ---publish on join). Called at Level:Loaded, so it is in place before a project load spawns anything.
 function AssetManager:OnLevelLoaded()
@@ -148,6 +220,10 @@ function AssetManager:OnLevelLoaded()
 
 	for _, l_Recipe in ipairs(s_Recipes) do
 		AssetFactory:SetRecipe(l_Recipe)
+	end
+
+	for _, l_Recipe in ipairs(self:ConvertPrefabs()) do
+		table.insert(s_Recipes, l_Recipe)
 	end
 
 	local s_Failed = 0
@@ -806,7 +882,7 @@ local function NoteOf(p_Reports)
 	return #s_Notes > 0 and table.concat(s_Notes, ' ') or nil
 end
 
----Respawn (same editor guid, transform, overrides, parent, prefab tag) every live instance of the named assets that is
+---Respawn (same editor guid, transform, overrides, parent) every live instance of the named assets that is
 ---not on the current version, with the local changes of its parts. An instance inside another one comes with that one.
 ---Ordinary commands, so every realm and every late joiner gets the same result through the usual sync.
 ---@return integer count, string|nil note for the author

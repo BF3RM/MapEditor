@@ -90,10 +90,6 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ReceiveProjectHeaders', self, self.OnReceiveProjectHeaders)
 	NetEvents:Subscribe('MapEditorClient:ReceiveCurrentProjectHeader', self, self.OnReceiveCurrentProjectHeader)
 	NetEvents:Subscribe('MapEditorClient:ProjectImportFinished', self, self.OnProjectImportFinished)
-	NetEvents:Subscribe('MapEditorClient:ReceivePrefabs', self, self.OnReceivePrefabs)
-	NetEvents:Subscribe('MapEditorClient:PrefabTags', self, self.OnPrefabTags)
-	NetEvents:Subscribe('MapEditorClient:ReceivePrefab', self, self.OnReceivePrefab)
-	NetEvents:Subscribe('MapEditorClient:PrefabResult', self, self.OnPrefabResult)
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
 	NetEvents:Subscribe('MapEditorClient:AssetVersions', self, self.OnAssetVersions)
 	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
@@ -488,28 +484,6 @@ function MapEditorClient:OnReceiveCurrentProjectHeader(p_CurrentProjectHeader)
 	WebUpdater:AddUpdate('SetCurrentProjectHeader', p_CurrentProjectHeader)
 end
 
-function MapEditorClient:OnReceivePrefabs(p_Prefabs)
-	WebUpdater:AddUpdate('SetPrefabs', p_Prefabs)
-end
-
---- One prefab definition with its members (PrefabManager:OnGet), as JSON.
-function MapEditorClient:OnReceivePrefab(p_Json)
-	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
-
-	if s_Ok and type(s_Data) == 'table' then
-		WebUpdater:AddUpdate('SetPrefab', s_Data)
-	end
-end
-
---- The server's answer to one prefab operation (PrefabManager:Answer): { op, ok, result }.
-function MapEditorClient:OnPrefabResult(p_Json)
-	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
-
-	if s_Ok and type(s_Data) == 'table' then
-		WebUpdater:AddUpdate('PrefabResult', s_Data)
-	end
-end
-
 --- The server's verdict on an asset operation: { ok, result } (result is the error text on failure).
 function MapEditorClient:OnAssetResult(p_Json)
 	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
@@ -531,20 +505,6 @@ function MapEditorClient:OnVehiclePartResult(p_Json)
 	if s_Ok and type(s_Data) == 'table' then
 		WebUpdater:AddUpdate('VehiclePartResult', s_Data)
 	end
-end
-
---- Objects saved as a prefab became its first instance on the server (PrefabManager:Save): adopt the
---- tag on this realm's GameObject and hand it to the WebUI.
-function MapEditorClient:OnPrefabTags(p_Tags)
-	for _, l_Tag in pairs(p_Tags or {}) do
-		local s_GO = GameObjectManager:GetGameObject(tostring(l_Tag.guid))
-
-		if s_GO ~= nil then
-			s_GO.prefab = l_Tag.prefab
-		end
-	end
-
-	WebUpdater:AddUpdate('SetPrefabTags', p_Tags)
 end
 
 function MapEditorClient:OnEnableFreeCamMovement()

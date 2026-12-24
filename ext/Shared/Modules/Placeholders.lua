@@ -78,7 +78,7 @@ end
 --- and saved, so the generated level contains the genuine prefab.
 function Placeholders:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
 									   p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform,
-									   p_Variation, p_Overrides, p_TimeStamp, p_Prefab, p_Blueprint, p_ObjectBlueprint)
+									   p_Variation, p_Overrides, p_TimeStamp, p_Blueprint, p_ObjectBlueprint)
 	local s_Guid = Guid(tostring(p_GameObjectGuid))
 
 	-- parentData arrives as a PLAIN table: it is JSON from the WebUI command, and
@@ -114,8 +114,6 @@ function Placeholders:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bluepri
 		partitionGuid = tostring(p_BlueprintPartitionGuid),
 		instanceGuid = tostring(p_BlueprintInstanceGuid),
 	}
-
-	s_GameObject.prefab = p_Prefab
 
 	self:Mark(s_GameObject)
 	GameObjectManager:EnterInPrefab(s_GameObject)

@@ -540,7 +540,7 @@ end
 ---@param p_IsPreviewSpawn boolean
 ---@param p_Overrides table
 ---@param p_TimeStamp number
-function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn, p_Overrides, p_TimeStamp, p_Prefab)
+function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn, p_Overrides, p_TimeStamp)
 	if p_BlueprintPartitionGuid == nil or
 		p_BlueprintInstanceGuid == nil or
 		p_LinearTransform == nil then
@@ -591,7 +591,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 
 		return Placeholders:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
 			p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_Overrides,
-			p_TimeStamp, p_Prefab, s_Blueprint, s_ObjectBlueprint)
+			p_TimeStamp, s_Blueprint, s_ObjectBlueprint)
 	end
 
 	-- Refuse rather than crash.
@@ -613,7 +613,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 	local s_Record
 
 	if p_IsPreviewSpawn == false then
-		s_Record = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp, prefab = p_Prefab }
+		s_Record = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp }
 	else
 		local s_PreviewSpawnParentData = GameObjectParentData {
 			guid = EMPTY_GUID, -- Root
@@ -654,7 +654,7 @@ function GameObjectManager:SpawnInPlace(p_SenderName, p_TransferData)
 
 	local s_IsSpawned = self:InvokeBlueprintSpawn(s_Guid, p_SenderName, p_TransferData.blueprintCtrRef.partitionGuid,
 		p_TransferData.blueprintCtrRef.instanceGuid, p_TransferData.parentData, p_TransferData.transform,
-		p_TransferData.variation, false, p_TransferData.overrides, p_TransferData.timeStamp, p_TransferData.prefab)
+		p_TransferData.variation, false, p_TransferData.overrides, p_TransferData.timeStamp)
 
 	if s_IsSpawned then
 		self:RestoreNameAndState(p_TransferData, s_Existing)
@@ -1039,11 +1039,6 @@ function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p
 		if p_PendingInfo.overrides ~= nil then
 			-- Re-keyed: the WebUI's keys lack the leading dot (GameObject.CanonicalOverrides).
 			s_GameObject.overrides = GameObject.CanonicalOverrides(p_PendingInfo.overrides)
-		end
-
-		-- Editor prefab membership, carried by PrefabManager placements and by project loads.
-		if type(p_PendingInfo.prefab) == 'table' then
-			s_GameObject.prefab = p_PendingInfo.prefab
 		end
 	end
 
@@ -1948,7 +1943,7 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 		-- KEEPS the per-instance clone, which is what the respawn below builds from.
 		self:DeleteGameObject(p_Guid, true)
 
-		local s_IsSpawned = self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
+		local s_IsSpawned = self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp)
 		self:RestoreNameAndState(s_TransferData)
 
 		return s_IsSpawned
@@ -1960,7 +1955,7 @@ end
 -- Like InvokeBlueprintSpawn, but spawns from a runtime clone DataContainer instead of resolving
 -- a registered blueprint by guid. Pending is keyed on the clone's (unique) instanceGuid, since
 -- the create hook fires with the clone as p_Blueprint.
-function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_SenderName, p_CloneDC, p_ParentData, p_LinearTransform, p_Variation, p_Overrides, p_TimeStamp, p_Prefab)
+function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_SenderName, p_CloneDC, p_ParentData, p_LinearTransform, p_Variation, p_Overrides, p_TimeStamp)
 	if p_CloneDC == nil or p_LinearTransform == nil then
 		m_Logger:Error('InvokeBlueprintSpawnFromClone: clone or transform is nil.')
 		return false
@@ -1970,7 +1965,7 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 
 	local s_ObjectBlueprint = _G[p_CloneDC.typeInfo.name](p_CloneDC)
 
-	local s_Record = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp, prefab = p_Prefab }
+	local s_Record = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp }
 
 	local s_Params = EntityCreationParams()
 	s_Params.transform = p_LinearTransform

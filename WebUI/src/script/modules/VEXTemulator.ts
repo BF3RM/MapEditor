@@ -61,24 +61,6 @@ export class VEXTemulator {
 		this.messages.RequestProjectDataMessage = this.RequestProjectDataMessage;
 		this.messages.SetScreenToWorldPositionMessage = this.SetScreenToWorldPositionMessage;
 		this.messages.MoveObjectMessage = this.MoveObjectMessage;
-		// Prefabs live in the server's PrefabManager, which a browser cannot reach.
-		this.messages.ListPrefabsMessage = () => ({ type: 'SetPrefabs', payload: [] });
-		for (const name of [
-			'SavePrefabMessage',
-			'UpdatePrefabMessage',
-			'RevertPrefabMessage',
-			'DeletePrefabMessage',
-			'GetPrefabMessage',
-			'ApplyPrefabMemberMessage',
-			'ResetPrefabMemberMessage',
-			'AddPrefabMembersMessage',
-			'RemovePrefabMembersMessage'
-		]) {
-			this.messages[name] = () => ({
-				type: 'PrefabResult',
-				payload: { op: name, ok: false, result: 'Prefabs need the game' }
-			});
-		}
 		// Editor-authored assets live in the server's AssetManager, which a browser cannot reach.
 		this.messages.ListAssetsMessage = () => ({
 			type: 'SetAssets',
@@ -392,8 +374,7 @@ export class VEXTemulator {
 				name: commandActionResult.gameObjectTransferData.name,
 				variation: commandActionResult.gameObjectTransferData.variation,
 				isEnabled: commandActionResult.gameObjectTransferData.isEnabled,
-				overrides: commandActionResult.gameObjectTransferData.overrides,
-				prefab: commandActionResult.gameObjectTransferData.prefab
+				overrides: commandActionResult.gameObjectTransferData.overrides
 			}
 		};
 	}

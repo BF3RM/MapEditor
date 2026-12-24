@@ -9,13 +9,6 @@ import type { IEbxEdit } from '@/script/commands/SetEBXFieldCommand';
 import type { IEbxRecord } from '@/script/modules/StructuralOverrides';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 
-export interface IPrefabTag {
-	name: string;
-	instanceId: string;
-	member: number;
-	version: number;
-}
-
 export class GameObjectTransferData {
 	public guid: any;
 	public name: any;
@@ -39,8 +32,6 @@ export class GameObjectTransferData {
 	public isPlaceholder: boolean;
 	/** The game made it: a soldier with its weapons, a vehicle. No reference of the level places it. */
 	public isMadeInPlay: boolean;
-	/** Editor prefab membership (ext PrefabManager): which prefab, which placed instance, which member. */
-	public prefab?: IPrefabTag;
 	/**
 	 * The changed parts of a placed prefab, outer ones first. A spawn puts them in place of the prefab's own parts and
 	 * leaves out the deleted ones.
@@ -70,7 +61,6 @@ export class GameObjectTransferData {
 		this.realm = args.realm;
 		this.isPlaceholder = args.isPlaceholder === true;
 		this.isMadeInPlay = args.isMadeInPlay === true;
-		this.prefab = args.prefab && typeof args.prefab === 'object' ? (args.prefab as IPrefabTag) : undefined;
 		this.parts = args.parts;
 	}
 
