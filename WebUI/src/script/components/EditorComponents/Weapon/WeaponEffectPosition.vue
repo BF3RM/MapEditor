@@ -51,14 +51,16 @@ const sides: { side: keyof Position; label: string }[] = [
 
 const aimed = 'UseZoomOffset';
 
-// Where an effect of a fire effect list plays on the weapon. The author can drag it in the preview.
+// Where an effect of a shot or of overheating plays on the weapon. The author can drag it in the preview.
 @Component({ components: { NumberInput, SelectMenu } })
 export default class WeaponEffectPosition extends Vue {
 	@Prop({ required: true }) document!: WeaponDocumentState;
 	@Prop({ required: true }) owner!: Owner;
-	// The element of the list, such as FireEffects1p[0].
+	// The field that holds it, such as FireEffects1p[0].
 	@Prop({ required: true }) entry!: string;
 	@Prop({ default: false }) visible!: boolean;
+	// ClientWeapon::updateParticleEffects reads only the position and the rotation of the overheat effect.
+	@Prop({ default: false }) overheats!: boolean;
 
 	handleFields = [
 		{ value: 'Offset', label: 'Position' },
@@ -82,7 +84,7 @@ export default class WeaponEffectPosition extends Vue {
 	}
 
 	get hasAimedPosition() {
-		return !!this.read(aimed);
+		return !this.overheats && !!this.read(aimed);
 	}
 
 	// The position that the handle moves.
@@ -130,6 +132,7 @@ export default class WeaponEffectPosition extends Vue {
 	}
 
 	get flags() {
+		if (this.overheats) return [];
 		const flags = [
 			{ field: 'UpdateTransform', label: 'Moves with the weapon' },
 			{ field: 'DisableDuringZoom', label: 'Hidden while aiming' },
