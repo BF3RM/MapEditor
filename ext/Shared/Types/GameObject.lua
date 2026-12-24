@@ -546,6 +546,14 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 		local s_Parent = GameObjectManager:GetGameObject(self.parentData.guid)
 
 		if s_Parent ~= nil then
+			-- Objects are created without a localTransform. Without an original value to compare with, moving
+			-- one back (undo) still counted as a change and was saved.
+			local s_Original = "localTransform" .. m_TraceableField_Suffix
+
+			if self[s_Original] == nil then
+				self[s_Original] = ToLocal(self["transform" .. m_TraceableField_Suffix], s_Parent["transform" .. m_TraceableField_Suffix])
+			end
+
 			local s_LocalTransform = ToLocal(self.transform, s_Parent.transform)
 			self:SetField("localTransform", s_LocalTransform, p_AutoModified)
 		else
