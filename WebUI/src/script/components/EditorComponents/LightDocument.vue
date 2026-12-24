@@ -15,7 +15,12 @@
 				<div v-for="row in section.rows" :key="row.label" class="line">
 					<div class="label">{{ row.label }}</div>
 					<Slider v-bind="row" @input="row.set" />
-					<NumberInput class="value" v-bind="row" @drag="row.set" @commit="row.set" />
+					<NumberInput
+						class="value"
+						v-bind="row"
+						@drag="row.set"
+						@commit="$event !== row.value && row.set($event)"
+					/>
 				</div>
 				<div v-if="section.colour" class="line">
 					<div class="label">Colour</div>

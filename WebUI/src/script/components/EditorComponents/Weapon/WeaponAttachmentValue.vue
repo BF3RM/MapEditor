@@ -17,6 +17,7 @@
 				:unit="unit"
 				@drag="$emit('drag', $event)"
 				@commit="$emit('commit', $event)"
+				@cancel="$emit('cancel')"
 			/>
 			<span v-if="detail" class="detail">{{ detail }}</span>
 		</div>
