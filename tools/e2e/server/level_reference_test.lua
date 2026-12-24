@@ -151,9 +151,10 @@ local function Build(p_Blueprint, p_Transform, p_Parent, p_Inside)
 	end }, p_Blueprint, p_Transform, 0, p_Parent)
 end
 
+-- Exact, because two of the objects are less than 0.1 mm apart
 local function Find(p_X)
 	for _, l_Object in pairs(GameObjectManager.m_GameObjects) do
-		if l_Object.name == m_Leaves.name and math.abs(l_Object.transform.trans.x - p_X) < 0.01 then return l_Object end
+		if l_Object.name == m_Leaves.name and l_Object.transform.trans.x == p_X then return l_Object end
 	end
 end
 
@@ -176,7 +177,7 @@ end)
 local s_Leaves = Find(-253.4468)
 Check("the object gets the reference at its place", s_Leaves.originalRef.instanceGuid == "810F41E0" and s_Leaves.originalRef.partitionGuid == "level")
 Check("it is in the world part", GameObjectManager:GetGameObject(s_Leaves.parentData.guid).name == m_WorldPart.name)
-Check("a reference that the game gives is kept", Find(5.405).originalRef.instanceGuid == "4C49C191")
+Check("a reference that the game gives is kept", Find(PLACE_1.trans.x).originalRef.instanceGuid == "4C49C191")
 Check("an object at another place gets none", Find(100).originalRef.instanceGuid == nil)
 
 local s_Count = 0
