@@ -474,6 +474,10 @@ function GameObjectManager:RegisterVars()
 
 	self.m_ProcessedEntities = {}
 	self.m_PendingEntities = {}
+	-- Instance ids of the spatial entities that the editor made in this level (IsLevelFull).
+	self.m_SpatialEntities = {}
+	self.m_SpatialEntityCount = 0
+	self.m_IsFullReported = false
 	self.m_VanillaGameObjectGuids = {}
 
 	--- key: child (ReferenceObjectData) guid, value: parent GameObject guid
@@ -532,6 +536,23 @@ local function HasNoEntity(p_Blueprint, p_IsMade)
 	return p_Blueprint:Is('ObjectBlueprint') and IsClientSideOnly(ObjectBlueprint(p_Blueprint).object)
 end
 
+---Whether the level has no room for another object. The engine does not check its limit of entities, and the server
+---crashes above it (ME_CONFIG.MAX_SPATIAL_ENTITIES).
+---@return boolean
+function GameObjectManager:IsLevelFull()
+	if self.m_SpatialEntityCount < ME_CONFIG.MAX_SPATIAL_ENTITIES then
+		return false
+	end
+
+	if not self.m_IsFullReported then
+		self.m_IsFullReported = true
+		m_Logger:Error('The editor has made ' .. self.m_SpatialEntityCount .. ' entities in this level, and more would ' ..
+			'crash the game. New objects are placed as markers. A save keeps them.')
+	end
+
+	return true
+end
+
 ---@param p_GameObjectGuid string|Guid
 ---@param p_SenderName string
 ---@param p_BlueprintPartitionGuid string|Guid
@@ -583,10 +604,11 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 
 	-- Some gameplay prefabs cannot be instantiated at all without killing the client (GH #393).
 	-- Place a marker instead and keep the real blueprint reference for the level loader (GH #394).
-	if Placeholders:IsPlaceholderBlueprint(s_ObjectBlueprint.name) then
+	-- An object for which the level has no room is placed the same way.
+	if Placeholders:IsPlaceholderBlueprint(s_ObjectBlueprint.name) or self:IsLevelFull() then
 		if p_IsPreviewSpawn then
 			-- No drag-preview ghost for these: building the entities is precisely what kills the
-			-- client, so there is nothing safe to show. MessageActions:PreviewSpawn treats false as
+			-- game, so there is nothing safe to show. MessageActions:PreviewSpawn treats false as
 			-- "no preview" and carries on, which is the correct degradation here.
 			return false
 		end
@@ -1162,6 +1184,12 @@ function GameObjectManager:AdoptBlueprintEntities(p_GameObject, p_EntityBus, p_T
 		for _, l_Entity in pairs(p_EntityBus.entities) do
 			-- TODO: find out if the blueprint is client or server only and init in correct realm, maybe Realm_ClientAndServer otherwise.
 			l_Entity:Init(self.m_Realm, true)
+
+			-- The entities of a part are in the bus of its prefab as well.
+			if l_Entity:Is('SpatialEntity') and not self.m_SpatialEntities[l_Entity.instanceId] then
+				self.m_SpatialEntities[l_Entity.instanceId] = true
+				self.m_SpatialEntityCount = self.m_SpatialEntityCount + 1
+			end
 		end
 	end
 
@@ -1351,9 +1379,20 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 		end
 	end
 
-	-- A clone respawn taking a VANILLA object's place (ReinstantiateFromClone marked the level's object
-	-- deleted and spawned the clone under its guid): keep that object so a later revert of everything
-	-- that made this instance unique can put it back (RestoreReplacedVanilla).
+	self:KeepReplacedVanilla(p_GameObject)
+
+	if p_PendingInfo then
+		self:EnterInPrefab(p_GameObject)
+	end
+
+	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
+end
+
+---A clone respawn taking a VANILLA object's place (ReinstantiateFromClone marked the level's object
+---deleted and spawned the clone under its guid): keep that object so a later revert of everything
+---that made this instance unique can put it back (RestoreReplacedVanilla).
+---@param p_GameObject GameObject
+function GameObjectManager:KeepReplacedVanilla(p_GameObject)
 	local s_Existing = self.m_GameObjects[tostring(p_GameObject.guid)]
 
 	if s_Existing ~= nil and s_Existing ~= p_GameObject and p_GameObject.origin == GameObjectOriginType.Custom and
@@ -1362,12 +1401,6 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 		-- The save names the level's own reference by this, so that a build does not place the object twice.
 		p_GameObject.originalRef = s_Existing.originalRef
 	end
-
-	if p_PendingInfo then
-		self:EnterInPrefab(p_GameObject)
-	end
-
-	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
 end
 
 ---Files an object under the placed prefab it belongs to, so that it moves and goes with the prefab. A changed part takes
@@ -1771,6 +1804,12 @@ function GameObjectManager:ForgetEntitiesOf(p_GameObject)
 			self.m_EntityOwners[l_InstanceId] = nil
 			self.m_ProcessedEntities[l_InstanceId] = nil
 			self.m_PendingEntities[l_InstanceId] = nil
+
+			if self.m_SpatialEntities[l_InstanceId] then
+				self.m_SpatialEntities[l_InstanceId] = nil
+				self.m_SpatialEntityCount = self.m_SpatialEntityCount - 1
+			end
+
 			s_Dropped = s_Dropped + 1
 		end
 	end
@@ -1978,6 +2017,14 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 	p_Variation = p_Variation or 0
 
 	local s_ObjectBlueprint = _G[p_CloneDC.typeInfo.name](p_CloneDC)
+
+	if self:IsLevelFull() then
+		local s_Original = self.m_InstanceClones[tostring(p_GameObjectGuid)].originalRef
+
+		return Placeholders:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, s_Original.partitionGuid,
+			s_Original.instanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_Overrides, p_TimeStamp, p_CloneDC,
+			s_ObjectBlueprint)
+	end
 
 	local s_Record = { customGuid = p_GameObjectGuid, creatorName = p_SenderName, parentData = p_ParentData, overrides = p_Overrides, timeStamp = p_TimeStamp }
 

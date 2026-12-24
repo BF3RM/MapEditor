@@ -18,6 +18,12 @@ ME_CONFIG = {
 
 	SAVE_LOAD_DELAY = 5,
 
+	-- Most spatial entities the editor makes in one level. The engine keeps them in a grid cell of 512 blocks with 64
+	-- entries, a static takes two entries, and nothing checks the limit. About 15,600 copies of a tree on Kiasar crash the
+	-- server, a project with 14,000 crashed it on the 7th load, and 11,799 survived 8 loads. The objects of the level need
+	-- room as well. Objects above the limit are markers (GameObjectManager:IsLevelFull).
+	MAX_SPATIAL_ENTITIES = 10000,
+
 	LOADING_TIMEOUT = 1000,
 
 	-- Boot the Gameface WebUI lazily, on the FIRST F1 (editor enter), instead of at
