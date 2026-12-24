@@ -189,14 +189,6 @@
 					<div class="cb-button" @click="toggleFavorite">
 						{{ selectedIsFavorite ? 'Unfavorite' : 'Favorite' }}
 					</div>
-					<div
-						v-if="(!selectedKind || selectedKind === 'vehicle') && !isLevelPart(selectedBlueprint.typeName)"
-						class="cb-button"
-						:class="{ primary: !selectedKind }"
-						@click="place(selectedBlueprint)"
-					>
-						Place
-					</div>
 					<div v-if="selectedKind" class="cb-button primary" @click="open(selected)">
 						Open in {{ kindLabels[selectedKind] }}
 					</div>
@@ -216,9 +208,8 @@
 							Save and Reload
 						</div>
 					</template>
-					<div class="cb-button primary" v-else @click="placeInstalled(selected)">Place</div>
 				</template>
-				<span class="cb-unloaded" v-else-if="isInstalled(selected)">Not loaded in this level</span>
+				<span class="cb-unloaded" v-else-if="isInstalled(selected)">This kind of asset cannot be placed</span>
 				<template v-else-if="selected.entry">
 					<div class="cb-button" @click="openShaderOf(selected.entry)">Open shader</div>
 					<div class="cb-button primary" @click="open(selected)">Open material</div>
@@ -228,6 +219,16 @@
 					<div class="cb-button" @click="openPrefab(selected)">Open prefab</div>
 					<div class="cb-button primary" @click="open(selected)">Place</div>
 				</template>
+				<!-- One element at one place while the object loads, so that the click of an author is not lost. -->
+				<div
+					v-if="canPlaceSelected"
+					key="place"
+					class="cb-button"
+					:class="{ primary: !selectedKind }"
+					@click="placeSelected"
+				>
+					Place
+				</div>
 			</template>
 			<span class="cb-hint" v-else-if="results.length > 0">{{ hint }}</span>
 			<template v-if="isCatalogSource">
@@ -810,7 +811,6 @@ export default class ExplorerComponent extends Vue {
 	// The loaded blueprint behind the selection, which can be placed and favorited.
 	kindLabels = kindLabels;
 	openGameplay = openGameplay;
-	isLevelPart = isLevelPart;
 
 	get selectedKind() {
 		return this.selectedBlueprint && gameplayKind(this.selectedBlueprint.typeName);
@@ -1386,8 +1386,31 @@ export default class ExplorerComponent extends Vue {
 	}
 
 	async placeInstalled(item: InstalledItem) {
-		if (await this.getObject(item, true)) {
-			this.place(this.blueprintsByPartition[item.catalog.id.toLowerCase()]);
+		if (!(await this.getObject(item, true))) {
+			return;
+		}
+		const id = item.catalog.id.toLowerCase();
+		const blueprint = this.blueprintsByPartition[id];
+		if (blueprint) {
+			this.place(blueprint);
+		} else {
+			this.$set(this.failures, id, 'The game loaded this object, but the level cannot place it');
+		}
+	}
+
+	get canPlaceSelected(): boolean {
+		const blueprint = this.selectedBlueprint;
+		if (blueprint) {
+			return (!this.selectedKind || this.selectedKind === 'vehicle') && !isLevelPart(blueprint.typeName);
+		}
+		return this.selected !== null && this.canGet(this.selected) && !this.dependencyOf(this.selected);
+	}
+
+	placeSelected() {
+		if (this.selectedBlueprint) {
+			this.place(this.selectedBlueprint);
+		} else {
+			this.placeInstalled(this.selected as InstalledItem);
 		}
 	}
 
