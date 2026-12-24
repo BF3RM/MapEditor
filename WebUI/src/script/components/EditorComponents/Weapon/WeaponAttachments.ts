@@ -360,9 +360,8 @@ export function fromMatrix(matrix: Matrix4): PreviewTransform {
 
 const DEGREES = 180 / Math.PI;
 
-// The attachment sits where its first object does.
-export function placementOf(objects: Owner[]): Placement {
-	const matrix = toMatrix(transformOf(objects[0])!);
+function toPlacement(transform: PreviewTransform): Placement {
+	const matrix = toMatrix(transform);
 	const angles = new Euler().setFromRotationMatrix(matrix, 'YXZ');
 	const position = new Vector3().setFromMatrixPosition(matrix);
 	return {
@@ -373,6 +372,16 @@ export function placementOf(objects: Owner[]): Placement {
 		tilt: angles.x * DEGREES,
 		roll: angles.z * DEGREES
 	};
+}
+
+// The attachment sits where its first object does.
+export function placementOf(objects: Owner[]) {
+	return toPlacement(transformOf(objects[0])!);
+}
+
+// The placement without the drag. Past a tilt of 90 degrees the dragged model reads as three other angles.
+export function storedPlacementOf(objects: Owner[]) {
+	return toPlacement(currentValue(objects[0], 'Transform') as PreviewTransform);
 }
 
 // The transforms that move all objects together so that the first one is at placement.

@@ -21,7 +21,8 @@ import { Component, Prop, Vue } from 'vue-property-decorator';
 import { trackDrag } from '@/script/modules/Drag';
 import { parseNumber } from '@/script/modules/WeaponFields';
 
-// A number to type or to drag sideways. drag fires while the mouse moves it, commit once at the end.
+// A number to type or to drag sideways. drag fires while the mouse moves it, commit once at the end, or cancel when it
+// ends at the number of the press.
 @Component
 export default class WeaponNumberInput extends Vue {
 	@Prop({ required: true }) value!: number;
@@ -95,7 +96,7 @@ export default class WeaponNumberInput extends Vue {
 		this.stopDrag = trackDrag(
 			event,
 			(moved) => this.drag(start, moved),
-			(released) => released && this.endDrag()
+			(released) => released && this.endDrag(start)
 		);
 	}
 
@@ -107,12 +108,14 @@ export default class WeaponNumberInput extends Vue {
 		this.$emit('drag', this.dragged);
 	}
 
-	endDrag() {
+	// The drag can have changed the value already.
+	endDrag(start: number) {
 		if (this.dragged === null) {
 			(this.$refs.input as HTMLInputElement).focus();
 			return;
 		}
-		this.commit(this.dragged);
+		if (this.dragged === start) this.$emit('cancel');
+		else this.$emit('commit', this.dragged);
 		this.dragged = null;
 	}
 

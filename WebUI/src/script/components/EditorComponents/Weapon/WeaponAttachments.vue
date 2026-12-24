@@ -114,6 +114,7 @@
 					:value="placement[field.key]"
 					@drag="drag({ [field.key]: $event })"
 					@commit="drop({ [field.key]: $event })"
+					@cancel="cancelDrag"
 				/>
 			</template>
 			<div v-else-if="open.objects.length" class="muted source">
@@ -326,7 +327,7 @@ import FilePicker from './AuthorFilePicker.vue';
 import { ammunition, readAmmunition } from './WeaponAmmunition';
 import WeaponAmmunitionPicker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
-import { dragged, movableObjects, moveObjects, placeHandle, placementOf } from './WeaponAttachments';
+import { dragged, movableObjects, moveObjects, placeHandle, placementOf, storedPlacementOf } from './WeaponAttachments';
 import WeaponAttachmentOwn from './WeaponAttachmentOwn.vue';
 import WeaponAttachmentPicker from './WeaponAttachmentPicker.vue';
 import type { OtherAttachment } from './WeaponAttachmentPicker.vue';
@@ -769,12 +770,12 @@ export default class WeaponAttachments extends Vue {
 	}
 
 	drag(change: Partial<Placement>) {
-		const moved = moveObjects(this.movable, { ...this.placement, ...change });
+		const moved = moveObjects(this.movable, { ...storedPlacementOf(this.movable), ...change });
 		dragged.transforms = Object.fromEntries(moved.map(({ object, transform }) => [object.instance, transform]));
 	}
 
 	drop(change: Partial<Placement>) {
-		const objects = moveObjects(this.movable, { ...this.placement, ...change });
+		const objects = moveObjects(this.movable, { ...storedPlacementOf(this.movable), ...change });
 		this.place(objects);
 		this.cancelDrag();
 	}
