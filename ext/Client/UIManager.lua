@@ -100,7 +100,9 @@ function UIManager:OnUIReady()
 end
 
 function UIManager:OnSyncingProgress(p_LoadedObjects, p_TotalObjects)
-	if self.m_ActiveMode ~= EditorMode.Loading then
+	-- An open editor stays open, as in OnLoadingComplete (F1 also works while the project still syncs). Loading here
+	-- and then Playing hid the page while it kept the keyboard: no F1 reached the game any more.
+	if self.m_ActiveMode ~= EditorMode.Loading and self.m_ActiveMode ~= EditorMode.Editor then
 		self:SetEditorMode(EditorMode.Loading)
 	end
 
