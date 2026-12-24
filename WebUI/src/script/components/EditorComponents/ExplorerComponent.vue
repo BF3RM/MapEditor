@@ -107,7 +107,8 @@
 				</div>
 			</div>
 
-			<div class="cb-main" ref="scroller" @scroll="onScroll">
+			<!-- Gameface drops clicks on listeners of single tiles and rows, so the list listens for all of them. -->
+			<div class="cb-main" ref="scroller" @scroll="onScroll" @mousedown="onItemMouseDown">
 				<div :style="{ height: windowed.top + 'px' }"></div>
 				<template v-if="view === 'grid'">
 					<div class="cb-grid-row" v-for="row in windowed.rows" :key="row.index">
@@ -458,10 +459,6 @@ export default class ExplorerComponent extends Vue {
 		}
 
 		window.addEventListener('resize', this.resized);
-
-		// Gameface port: per-item listeners drop clicks in Cohtml, so the scroll container
-		// handles mousedown for every tile and row.
-		(this.$refs.scroller as HTMLElement).addEventListener('mousedown', this.onItemMouseDown);
 		this.$nextTick(this.measure);
 	}
 
@@ -470,7 +467,6 @@ export default class ExplorerComponent extends Vue {
 			connection.disconnect();
 		}
 		window.removeEventListener('resize', this.resized);
-		(this.$refs.scroller as HTMLElement).removeEventListener('mousedown', this.onItemMouseDown);
 		window.clearTimeout(this.catalogTimer);
 		window.clearTimeout(this.previewTimer);
 		if (this.catalogConnected) {
@@ -1192,7 +1188,7 @@ export default class ExplorerComponent extends Vue {
 		this.path = this.path.concat(child.name);
 	}
 
-	private onItemMouseDown(e: MouseEvent) {
+	onItemMouseDown(e: MouseEvent) {
 		if (e.button !== 0) {
 			return;
 		}
