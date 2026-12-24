@@ -682,7 +682,7 @@ local function attach(entry)
 			local attached = preview.attached[key]
 			if not attached then
 				local model = socketModel(preview, object, mesh)
-				attached = {transform = toTransform(item.transform)}
+				attached = {transform = toTransform(item.transform), isBeam = mesh.name:lower():match('beam_[13]p') ~= nil}
 				if not model.skeleton and preview.body then attached.bone = socketBone(preview.object, item) end
 				attached.entity = preview:AddModel(model, socketTransform(preview, attached))
 				if attached.entity and model.skeleton then
@@ -704,13 +704,13 @@ local function attach(entry)
 	end
 end
 
--- The box from low to high with the attachments on it. The beam of a laser sight would make everything else small. A
--- skinned attachment on a soldier moves with the bones that the box is around.
+-- The box from low to high with the attachments on it. The beam of a laser sight or a light would make everything else
+-- small. A skinned attachment on a soldier moves with the bones that the box is around.
 local function withAttachments(preview, low, high)
 	for _, attached in pairs(preview.attached) do
 		local isSkinned = preview.body and not attached.bone
 		local from, to = preview:Bounds({attached.entity})
-		if from and to:Distance(from) < BEAM_LENGTH and not isSkinned then
+		if from and to:Distance(from) < BEAM_LENGTH and not attached.isBeam and not isSkinned then
 			low, high = preview:Bounds({attached.entity}, low, high)
 		end
 	end
