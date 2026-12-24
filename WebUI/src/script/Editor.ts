@@ -157,8 +157,16 @@ export default class Editor {
 		signals.favoritesChanged.emit();
 	}
 
-	public MiniBrushRandomizedDuplicate() {
-		const spawnTransform = this.editorCore.screenToWorldTransform.clone();
+	/** Copies the selected object to the point of the level in this direction, with a random rotation and scale. */
+	public async MiniBrushRandomizedDuplicate({ x, y, z }: { x: number; y: number; z: number }) {
+		if (this.selectionGroup.selectedGameObjects.length === 0) return;
+
+		const { position } = await window.vext.request('LevelPoint', { direction: { x, y, z } });
+		// The selection can have changed since the click.
+		if (!position || this.selectionGroup.selectedGameObjects.length === 0) return;
+
+		const spawnTransform = new LinearTransform();
+		spawnTransform.trans = Vec3.setFromTable(position);
 		const scaleRandomness = Math.random() / 2 - 0.25; // +- 0.25
 		spawnTransform.scale = new Vec3(
 			spawnTransform.scale.x + scaleRandomness,
