@@ -18,6 +18,9 @@ local ADOPT_EVERY_FRAMES = 30
 local ADOPT_GIVE_UP_FRAMES = 900
 local ADOPT_MAX_HELD = 512
 
+-- Where the numbering of an object's effect children starts, far above any count of other children
+local FIRST_EFFECT_OFFSET = 0x4000
+
 
 local function m_Diag(p_Text)
 	if DIAG_ENABLED then
@@ -1494,7 +1497,10 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 		-- 	self:InsertTimestamp(p_GameObject)
 		-- end
 	else
-		local i = 1
+		-- Children are numbered in the order they are created, on the server and the client alike. Effects
+		-- exist on the client only: counted along, they shift the guids of everything after them and the
+		-- server knows those objects by other guids. So they are numbered from their own start.
+		local i = p_GameObject.blueprintCtrRef.typeName == "EffectBlueprint" and FIRST_EFFECT_OFFSET or 1
 		local s_CustomGuid
 
 		repeat
