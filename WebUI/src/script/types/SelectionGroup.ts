@@ -12,6 +12,8 @@ import { descendantsAmong } from '@/script/modules/Ancestry';
 export class SelectionGroup extends THREE.Object3D {
 	public selectedGameObjects: GameObject[] = [];
 	public transform: LinearTransform = new LinearTransform();
+	// True while the selection is being moved on the web only, until the move ends and its commands are sent.
+	public isMoving: boolean = false;
 
 	constructor() {
 		super();
@@ -22,6 +24,7 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	public onClientOnlyMove() {
+		this.isMoving = true;
 		// Calculate the matrices of the selected objects.
 		this.updateSelectedGameObjects();
 
@@ -31,6 +34,7 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	public onClientOnlyMoveEnd() {
+		this.isMoving = false;
 		this.updateMatrixWorld(true);
 		const commands = [];
 		for (const gameObject of this.selectedGameObjects) {
@@ -122,6 +126,7 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	public setMatrix(matrix: THREE.Matrix4) {
+		this.isMoving = false;
 		this.transform = new LinearTransform().setFromMatrix(matrix);
 		matrix.decompose(this.position, this.quaternion, this.scale);
 		this.updateMatrix();
