@@ -38,6 +38,9 @@ ME_CONFIG = {
 	-- shared with the level. Raise only on a server build that checks both limits.
 	MAX_SPATIAL_ENTITIES = 10000,
 
+	-- How many more may be placed once the project is loaded, so that a project at the limit can still be edited.
+	SPATIAL_ENTITIES_FOR_EDITING = 1000,
+
 	LOADING_TIMEOUT = 1000,
 
 	-- Boot the Gameface WebUI lazily, on the FIRST F1 (editor enter), instead of at

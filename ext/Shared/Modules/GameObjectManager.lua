@@ -694,8 +694,13 @@ end
 --- limit the engine does not check (ME_CONFIG.MAX_SPATIAL_ENTITIES). A refused object becomes a marker;
 --- going past the limit loses the server.
 ---@param p_Name string|nil
-function GameObjectManager:SpatialBudgetRefuses(p_Name)
+---@param p_SenderName string|nil "LoadingSaveFile" for the objects of a project; others may use the room for editing
+function GameObjectManager:SpatialBudgetRefuses(p_Name, p_SenderName)
 	local s_Max = ME_CONFIG.MAX_SPATIAL_ENTITIES
+
+	if s_Max ~= nil and p_SenderName ~= 'LoadingSaveFile' then
+		s_Max = s_Max + ME_CONFIG.SPATIAL_ENTITIES_FOR_EDITING
+	end
 
 	if s_Max == nil or self.m_SpatialEntityCount < s_Max then
 		return false
@@ -705,7 +710,7 @@ function GameObjectManager:SpatialBudgetRefuses(p_Name)
 
 	if self.m_SpatialRefused == 1 or self.m_SpatialRefused % 1000 == 0 then
 		m_Logger:Warning('Not spawning ' .. tostring(p_Name) .. ': this level already holds ' ..
-			self.m_SpatialEntityCount .. ' editor-spawned spatial entities (MAX_SPATIAL_ENTITIES = ' ..
+			self.m_SpatialEntityCount .. ' editor-spawned spatial entities (limit ' ..
 			s_Max .. '). More would overflow the engine\'s entity grid and crash the server. ' ..
 			self.m_SpatialRefused .. ' object(s) placed as markers so far this level. They stay in the project and in the ' ..
 			'exported level.')
@@ -811,7 +816,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 		return false
 	end
 
-	if self:SpatialBudgetRefuses(s_ObjectBlueprint.name) then
+	if self:SpatialBudgetRefuses(s_ObjectBlueprint.name, p_SenderName) then
 		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = nil
 
 		if p_IsPreviewSpawn then
