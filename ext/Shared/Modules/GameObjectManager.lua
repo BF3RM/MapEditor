@@ -823,11 +823,16 @@ end
 ---@param p_Spawn fun(): boolean deletes the placed prefab, if there is one, and makes it
 function GameObjectManager:SpawnWithParts(p_SenderName, p_Guid, p_Parts, p_Spawn)
 	local s_Existing = self:GetGameObject(tostring(p_Guid):upper())
+	local s_IsLive = s_Existing ~= nil and not s_Existing.isDeleted
 	local s_Taken = s_Existing ~= nil and self:TakeOutParts(s_Existing, p_Parts) or {}
 
 	if not p_Spawn() then
 		for l_Guid, _ in pairs(s_Taken) do
 			self:DeleteGameObject(l_Guid)
+		end
+
+		if s_IsLive then
+			self:BringBackVanilla(p_Guid, s_Existing)
 		end
 
 		return false
@@ -836,6 +841,37 @@ function GameObjectManager:SpawnWithParts(p_SenderName, p_Guid, p_Parts, p_Spawn
 	self:SpawnChangedParts(p_SenderName, p_Parts, s_Taken)
 
 	return true
+end
+
+---The spawn in place of an object of the level failed. The object was deleted for it, and a save would keep it deleted.
+---@param p_Existing GameObject the object that had the guid before
+function GameObjectManager:BringBackVanilla(p_Guid, p_Existing)
+	local s_Guid = tostring(p_Guid):upper()
+	local s_Left = self:GetGameObject(s_Guid)
+
+	-- The engine can refuse the entities after the object was made.
+	if s_Left ~= nil and s_Left.origin == GameObjectOriginType.Custom then
+		self:DeleteGameObject(s_Guid)
+	end
+
+	local s_Vanilla = self:GetGameObject(s_Guid) or self.m_ReplacedVanilla[s_Guid]
+
+	if s_Vanilla == nil or not s_Vanilla.isDeleted or
+		s_Vanilla.origin ~= GameObjectOriginType.Vanilla and s_Vanilla.origin ~= GameObjectOriginType.NoHavok then
+		return
+	end
+
+	if s_Vanilla ~= p_Existing then
+		-- A save takes the edits from the object that is there.
+		s_Vanilla.overrides = p_Existing.overrides
+	end
+
+	m_Logger:Error("The changed '" .. tostring(p_Existing.name) .. "' could not be made. The level's own object is back")
+
+	self.m_GameObjects[s_Guid] = s_Vanilla
+	self.m_ReplacedVanilla[s_Guid] = nil
+	s_Vanilla:MarkAsUndeleted()
+	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_Vanilla)
 end
 
 ---Puts changed parts (GetChangedParts) in the places of the prefab's own parts, after the prefab was built.
@@ -1904,13 +1940,11 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 		return true
 	end
 
-	self:SpawnWithParts("server", p_Guid, s_Parts, function()
+	return self:SpawnWithParts("server", p_Guid, s_Parts, function()
 		self:DeleteGameObject(p_Guid, true)
 
 		return self:SpawnInPlace("server", s_TransferData)
 	end)
-
-	return true
 end
 
 -- [M1] Register a per-instance blueprint clone for an editor GameObject. p_Copies is the map
