@@ -89,33 +89,7 @@ function DecodeParams(p_Table)
 end
 
 function ToWorld(p_Local, p_ParentWorld)
-	p_Local = SanitizeLT(p_Local)
-	p_ParentWorld = SanitizeLT(p_ParentWorld)
-
-	local s_LinearTransform = LinearTransform()
-
-	local s_MatrixParent = matrix {
-		{ p_ParentWorld.left.x, p_ParentWorld.left.y, p_ParentWorld.left.z, 0 },
-		{ p_ParentWorld.up.x, p_ParentWorld.up.y, p_ParentWorld.up.z, 0 },
-		{ p_ParentWorld.forward.x, p_ParentWorld.forward.y, p_ParentWorld.forward.z, 0 },
-		{ p_ParentWorld.trans.x, p_ParentWorld.trans.y, p_ParentWorld.trans.z, 1 }
-	}
-
-	local s_MatrixLocal = matrix {
-		{ p_Local.left.x, p_Local.left.y, p_Local.left.z, 0 },
-		{ p_Local.up.x, p_Local.up.y, p_Local.up.z, 0 },
-		{ p_Local.forward.x, p_Local.forward.y, p_Local.forward.z, 0 },
-		{ p_Local.trans.x, p_Local.trans.y, p_Local.trans.z, 1 }
-	}
-
-	local s_MatrixWorld = s_MatrixLocal * s_MatrixParent
-
-	s_LinearTransform.left = Vec3(s_MatrixWorld[1][1], s_MatrixWorld[1][2], s_MatrixWorld[1][3])
-	s_LinearTransform.up = Vec3(s_MatrixWorld[2][1], s_MatrixWorld[2][2], s_MatrixWorld[2][3])
-	s_LinearTransform.forward = Vec3(s_MatrixWorld[3][1], s_MatrixWorld[3][2], s_MatrixWorld[3][3])
-	s_LinearTransform.trans = Vec3(s_MatrixWorld[4][1], s_MatrixWorld[4][2], s_MatrixWorld[4][3])
-
-	return SanitizeLT(s_LinearTransform)
+	return SanitizeLT(p_Local * p_ParentWorld)
 end
 
 function ToLocal(p_World, p_ParentWorld)

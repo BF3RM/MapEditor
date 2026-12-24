@@ -2,6 +2,10 @@
 ---Editor-authored blueprint ASSETS: a recipe (plain data) turned into real engine containers, the
 ---same way on every realm.
 ---
+---The blueprint holds the components and the members at which a wire ends. The other members are objects of their own
+---below the placed asset (AssetParts), so that an author can change, hide and delete them, and so that an asset can hold
+---what the engine cannot build from a runtime blueprint.
+---
 ---What an asset is: a SpatialPrefabBlueprint built at runtime from a recipe -- an ordered list of
 ---members (each either an entity data of some type with initial field values, or a
 ---ReferenceObjectData pointing at a stock blueprint or at ANOTHER asset), plus the connections
@@ -28,7 +32,8 @@
 ---  { name, version, guid, base = nil | name, ops = nil | {...} (variants only),
 ---    members = { { key, typeName, label?, blueprint? = {instanceGuid, partitionGuid, name} | {asset = name},
 ---                  transform? = {left,up,forward,trans}, variation?, fields? = {name = {type, value}},
----                  realm? }, ... },
+---                  realm?, isEnabled?, overrides? = {EbxEdits records by id},
+---                  parts? = {changes of the parts of the member, AssetParts:MemberOf} }, ... },
 ---    connections = { { kind = 'property'|'link'|'event', source = key, sourceField = name|int,
 ---                      target = key, targetField = name|int, targetType? = int (event) }, ... },
 ---    history = { <guid of every earlier version> } }
@@ -106,6 +111,24 @@ end
 
 AssetFactory.DeepCopyTable = DeepCopyTable
 
+function AssetFactory.ShallowCopy(p_Table)
+	local s_Out = {}
+
+	for l_Key, l_Value in pairs(p_Table) do
+		s_Out[l_Key] = l_Value
+	end
+
+	return s_Out
+end
+
+local function Vec3Table(p_Vec)
+	return { x = p_Vec.x, y = p_Vec.y, z = p_Vec.z }
+end
+
+function AssetFactory.TransformToTable(p_LT)
+	return { left = Vec3Table(p_LT.left), up = Vec3Table(p_LT.up), forward = Vec3Table(p_LT.forward), trans = Vec3Table(p_LT.trans) }
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- State
 
@@ -133,6 +156,8 @@ function AssetFactory:Reset()
 	self.m_MemberGuids = {}
 	-- member instance guid (upper) -> the member's recipe key
 	self.m_MemberKeys = {}
+	-- member instance guid (upper) -> the name that the author gave the member
+	self.m_MemberNames = {}
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -174,8 +199,9 @@ function AssetFactory:AssetNameOf(p_Guid)
 end
 
 ---The member list after resolving `base` + `ops` (variants), recursively. Plain data, a fresh copy.
+---@param p_Recipes table<string, table>|nil where the bases are, when these are not the current recipes
 ---@return table|nil members, table|nil connections, string|nil err
-function AssetFactory:Effective(p_Recipe, p_Depth)
+function AssetFactory:Effective(p_Recipe, p_Depth, p_Recipes)
 	p_Depth = p_Depth or 0
 
 	if p_Depth > MAX_NESTING then
@@ -186,13 +212,13 @@ function AssetFactory:Effective(p_Recipe, p_Depth)
 		return DeepCopyTable(p_Recipe.members or {}), DeepCopyTable(p_Recipe.connections or {})
 	end
 
-	local s_Base = self.m_Recipes[p_Recipe.base]
+	local s_Base = (p_Recipes or self.m_Recipes)[p_Recipe.base]
 
 	if s_Base == nil then
 		return nil, nil, 'variant base ' .. tostring(p_Recipe.base) .. ' is not a known asset'
 	end
 
-	local s_Members, s_Connections, s_Err = self:Effective(s_Base, p_Depth + 1)
+	local s_Members, s_Connections, s_Err = self:Effective(s_Base, p_Depth + 1, p_Recipes)
 
 	if s_Members == nil then
 		return nil, nil, s_Err
@@ -259,6 +285,50 @@ function AssetFactory:Effective(p_Recipe, p_Depth)
 	end
 
 	return s_Members, s_Connections
+end
+
+---The keys (upper) of the members that are objects of their own below the placed asset. The blueprint holds the others.
+function AssetFactory:OwnKeys(p_Members, p_Connections)
+	local s_Own = {}
+
+	for _, l_Member in ipairs(p_Members) do
+		if l_Member.typeName == 'ReferenceObjectData' and l_Member.blueprint ~= nil and next(l_Member.fields or {}) == nil then
+			s_Own[tostring(l_Member.key):upper()] = true
+		end
+	end
+
+	for _, l_Connection in ipairs(p_Connections) do
+		s_Own[tostring(l_Connection.source):upper()] = nil
+		s_Own[tostring(l_Connection.target):upper()] = nil
+	end
+
+	return s_Own
+end
+
+---Why a reference cannot be in the blueprint, or nil. The engine stops when it builds a vehicle or the logic of a game mode
+---from a runtime blueprint (docs/bake-pipeline.md section 11, Placeholders). A reference cannot hold edits of its blueprint.
+function AssetFactory:BuildRefusal(p_Member)
+	if p_Member.blueprint.asset ~= nil then
+		return 'A prefab has no inputs and outputs, so a wire cannot end at ' .. tostring(p_Member.label or p_Member.blueprint.asset) .. '.'
+	end
+
+	local s_Blueprint, s_Err = self:ResolveMemberBlueprint(p_Member.blueprint, 0)
+
+	if s_Blueprint == nil then
+		return s_Err
+	end
+
+	local s_Name = tostring(p_Member.label or s_Blueprint.name)
+
+	if s_Blueprint:Is('VehicleBlueprint') then
+		return 'A wire cannot end at the vehicle ' .. s_Name .. '. Add a VehicleSpawnReferenceObjectData for it and wire that.'
+	elseif Placeholders:IsPlaceholderBlueprint(s_Blueprint.name) then
+		return 'A wire cannot end at ' .. s_Name .. ', because the editor cannot run this part of a game mode.'
+	elseif p_Member.isEnabled == false or next(p_Member.overrides or {}) ~= nil or next(p_Member.parts or {}) ~= nil then
+		return 'A wire cannot end at ' .. s_Name .. ', because the prefab hides it or changes its values. Reset it first.'
+	end
+
+	return nil
 end
 
 ---Assets this recipe references (bases and nested members), by name.
@@ -352,7 +422,7 @@ function AssetFactory:Construct(p_Ctor, p_Guid)
 end
 
 ---Resolve a member's blueprint reference to a container on THIS realm.
-function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth)
+function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth, p_IsPreview)
 	if type(p_Ref) ~= 'table' then
 		return nil, 'member has no blueprint'
 	end
@@ -364,7 +434,7 @@ function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth)
 			return nil, 'nested asset ' .. tostring(p_Ref.asset) .. ' is unknown'
 		end
 
-		return self:Materialize(s_Recipe, p_Depth + 1)
+		return self:Materialize(s_Recipe, p_Depth + 1, p_IsPreview)
 	end
 
 	local s_DC = nil
@@ -417,7 +487,7 @@ function AssetFactory:NewComponent(p_TypeName)
 end
 
 ---Build one member container. Returns the typed container or nil, err.
-function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_Depth)
+function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_Depth, p_IsPreview)
 	local s_TypeName = tostring(p_Member.typeName or 'ReferenceObjectData')
 	local s_Ctor = _G[s_TypeName]
 
@@ -460,7 +530,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	local s_Enums = EnumFieldsOf(s_New)
 
 	if s_IsReference then
-		local s_Blueprint, s_BpErr = self:ResolveMemberBlueprint(p_Member.blueprint, p_Depth)
+		local s_Blueprint, s_BpErr = self:ResolveMemberBlueprint(p_Member.blueprint, p_Depth, p_IsPreview)
 
 		if s_Blueprint == nil then
 			return nil, s_BpErr
@@ -528,6 +598,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 
 	self.m_MemberGuids[s_Guid:upper()] = tostring(p_VersionGuid):upper()
 	self.m_MemberKeys[s_Guid:upper()] = tostring(p_Member.key):upper()
+	self.m_MemberNames[s_Guid:upper()] = p_Member.label
 
 	return s_New
 end
@@ -544,9 +615,27 @@ local function FieldId(p_Value)
 	return AssetFactory.NameHash(tostring(p_Value))
 end
 
+---The members that a build puts into the blueprint. A preview also has the parts that are objects of their own, except
+---those that the engine cannot build.
+function AssetFactory:BuiltMembers(p_Members, p_Connections, p_IsPreview)
+	local s_Own = self:OwnKeys(p_Members, p_Connections)
+	local s_Built = {}
+
+	for _, l_Member in ipairs(p_Members) do
+		local s_IsInPreview = p_IsPreview and l_Member.isEnabled ~= false
+
+		if not s_Own[tostring(l_Member.key):upper()] or
+			s_IsInPreview and (l_Member.blueprint.asset ~= nil or self:BuildRefusal(l_Member) == nil) then
+			table.insert(s_Built, l_Member)
+		end
+	end
+
+	return s_Built
+end
+
 ---Build the blueprint of the recipe's CURRENT version on this realm (cached per version guid).
 ---@return DataContainer|nil blueprint, string|nil err
-function AssetFactory:Materialize(p_Recipe, p_Depth)
+function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 	p_Depth = p_Depth or 0
 
 	if p_Depth > MAX_NESTING then
@@ -554,6 +643,11 @@ function AssetFactory:Materialize(p_Recipe, p_Depth)
 	end
 
 	local s_VersionGuid = tostring(p_Recipe.guid):upper()
+
+	if p_IsPreview then
+		s_VersionGuid = EbxEdits.DeriveGuid(s_VersionGuid .. '/preview')
+	end
+
 	local s_Cached = self.m_Built[s_VersionGuid]
 
 	if s_Cached ~= nil then
@@ -575,8 +669,15 @@ function AssetFactory:Materialize(p_Recipe, p_Depth)
 
 	local s_ByKey = {}
 
-	for i, l_Member in ipairs(s_Members) do
-		local s_DC, s_MemberErr = self:BuildMember(s_VersionGuid, l_Member, i, s_Pins, p_Depth)
+	for i, l_Member in ipairs(self:BuiltMembers(s_Members, s_Connections, p_IsPreview)) do
+		local s_IsReference = l_Member.typeName == 'ReferenceObjectData' and type(l_Member.blueprint) == 'table'
+		local s_Refusal = s_IsReference and not p_IsPreview and self:BuildRefusal(l_Member)
+
+		if s_Refusal then
+			return nil, s_Refusal
+		end
+
+		local s_DC, s_MemberErr = self:BuildMember(s_VersionGuid, l_Member, i, s_Pins, p_Depth, p_IsPreview)
 
 		if s_DC == nil then
 			return nil, 'member ' .. tostring(l_Member.key) .. ': ' .. tostring(s_MemberErr)
@@ -650,7 +751,10 @@ function AssetFactory:Materialize(p_Recipe, p_Depth)
 
 	self.m_Built[s_VersionGuid] = s_Blueprint
 	self.m_Pinned[s_VersionGuid] = s_Pins
-	self:RegisterWithParser(p_Recipe)
+
+	if not p_IsPreview then
+		self:RegisterWithParser(p_Recipe)
+	end
 
 	return s_Blueprint
 end
@@ -709,7 +813,7 @@ end
 ---The blueprint to spawn for a blueprint guid naming ANY version of an asset: the CURRENT version
 ---(instances follow their asset). nil for a guid that is not an asset.
 ---@return DataContainer|nil, string|nil err, string|nil currentGuid
-function AssetFactory:Resolve(p_Guid, p_Depth)
+function AssetFactory:Resolve(p_Guid, p_Depth, p_IsPreview)
 	local s_Name = self:AssetNameOf(p_Guid)
 
 	if s_Name == nil then
@@ -722,7 +826,7 @@ function AssetFactory:Resolve(p_Guid, p_Depth)
 		return nil, 'asset ' .. s_Name .. ' has no recipe on this realm'
 	end
 
-	local s_BP, s_Err = self:Materialize(s_Recipe, p_Depth)
+	local s_BP, s_Err = self:Materialize(s_Recipe, p_Depth, p_IsPreview)
 
 	return s_BP, s_Err, tostring(s_Recipe.guid):upper()
 end
@@ -730,6 +834,10 @@ end
 ---The records of an instance that was placed with the version p_Guid. Their paths name the members of that version, so
 ---this gives them the members of the current one.
 function AssetFactory:CurrentRecords(p_Records, p_Guid)
+	if next(p_Records or {}) == nil then
+		return {}
+	end
+
 	local s_Recipe = self.m_Recipes[self:AssetNameOf(p_Guid)]
 	local s_Guids = {}
 
@@ -739,7 +847,7 @@ function AssetFactory:CurrentRecords(p_Records, p_Guid)
 
 	local s_Out = {}
 
-	for _, l_Record in pairs(DeepCopyTable(p_Records or {})) do
+	for _, l_Record in pairs(DeepCopyTable(p_Records)) do
 		for _, l_Step in ipairs(l_Record.path) do
 			if type(l_Step) == 'table' then
 				l_Step.guid = s_Guids[tostring(l_Step.guid):upper()] or l_Step.guid
@@ -761,6 +869,10 @@ end
 ---The recipe key of the member whose container has this guid (the ROD a child object was built from).
 function AssetFactory:MemberKeyOf(p_Guid)
 	return p_Guid ~= nil and self.m_MemberKeys[tostring(p_Guid):upper()] or nil
+end
+
+function AssetFactory:MemberNameOf(p_Guid)
+	return p_Guid ~= nil and self.m_MemberNames[tostring(p_Guid):upper()] or nil
 end
 
 ---The version guid whose build made the container with this guid (the blueprint itself, a member, or

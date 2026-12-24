@@ -558,7 +558,7 @@ end
 ---get a new version too, and every live instance of a changed asset is moved onto its new version.
 ---`p_BaseVersion`, when given, is the version the author built the ops against. A batch built on an
 ---older version is refused, so an undo never applies to a recipe another editor changed meanwhile.
----@return boolean ok, table|string recipe or error, table|nil changed asset names
+---@return boolean ok, table|string recipe or error, table|nil changed asset names, string|nil note for the author
 function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion)
 	local s_Current = AssetFactory:GetRecipe(p_Name)
 
@@ -571,6 +571,7 @@ function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion)
 			tostring(p_BaseVersion) .. '). Check it and edit again'
 	end
 
+	local s_Previous = AssetFactory.ShallowCopy(AssetFactory.m_Recipes)
 	local s_Next = NextVersion(s_Current)
 	local s_Ok, s_Err = self:ApplyOps(s_Next, p_Ops)
 
@@ -583,6 +584,8 @@ function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion)
 	if not s_Ok then
 		return false, s_Err
 	end
+
+	AssetParts:KeepRecipes(s_Previous)
 
 	local s_Changed = { s_Next }
 	local s_ChangedNames = { [p_Name] = true }
@@ -621,12 +624,12 @@ function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion)
 	end
 
 	self:Publish(s_Changed)
-	local s_Moved = self:RespawnInstances(s_ChangedNames, p_Sender)
+	local s_Moved, s_Note = self:RespawnInstances(s_ChangedNames, p_Sender)
 
 	m_Logger:Write('Asset ' .. p_Name .. ' -> v' .. s_Next.version .. ' (' .. #s_Changed .. ' asset(s) changed, ' ..
 		s_Moved .. ' instance(s) respawned)')
 
-	return true, s_Next, s_ChangedNames
+	return true, s_Next, s_ChangedNames, s_Note
 end
 
 ---Is this live object an instance (a spawned ROOT) of one of the named assets, on an old version?
@@ -650,19 +653,71 @@ function AssetManager:IsStaleInstance(p_GO, p_Names)
 	return s_Recipe ~= nil and tostring(p_GO.blueprintCtrRef.instanceGuid):upper() ~= tostring(s_Recipe.guid):upper()
 end
 
+---The parts of a kind of report of AssetParts:Update in all placed prefabs, for example "A, B in 2 placed prefabs", or nil.
+local function PartsIn(p_Reports, p_Kind)
+	local s_Names, s_IsNamed, s_Count = {}, {}, 0
+
+	for _, l_Report in ipairs(p_Reports) do
+		for _, l_Name in ipairs(l_Report[p_Kind]) do
+			local s_Name = l_Name:gsub('.*/', '')
+
+			if not s_IsNamed[s_Name] then
+				s_IsNamed[s_Name] = true
+				table.insert(s_Names, s_Name)
+			end
+		end
+
+		if #l_Report[p_Kind] > 0 then
+			s_Count = s_Count + 1
+		end
+	end
+
+	if s_Count == 0 then
+		return nil
+	end
+
+	return table.concat(s_Names, ', ') .. ' in ' .. s_Count .. ' placed prefab' .. (s_Count == 1 and '' or 's')
+end
+
+---What an edit did to local changes that it could not keep as they were, for the author, or nil.
+local function NoteOf(p_Reports)
+	local s_Unwired, s_Removed = PartsIn(p_Reports, 'unwired'), PartsIn(p_Reports, 'removed')
+	local s_Notes = {}
+
+	if s_Unwired ~= nil then
+		s_Notes[#s_Notes + 1] = 'The wire does not reach ' .. s_Unwired ..
+			', because of local changes. The changes stay. Reset the part to connect it.'
+	end
+
+	if s_Removed ~= nil then
+		s_Notes[#s_Notes + 1] = 'The new version does not have ' .. s_Removed .. ', which had local changes.'
+	end
+
+	return #s_Notes > 0 and table.concat(s_Notes, ' ') or nil
+end
+
 ---Delete + respawn (same editor guid, transform, overrides, parent, prefab tag) every live instance of
----the named assets that is not on the current version. Ordinary commands, so every realm and every
----late joiner gets the same result through the usual sync.
+---the named assets that is not on the current version, with the local changes of its parts. An instance inside another one
+---comes with that one. Ordinary commands, so every realm and every late joiner gets the same result through the usual sync.
+---@return integer count, string|nil note for the author
 function AssetManager:RespawnInstances(p_Names, p_Sender)
-	local s_Deletes, s_Spawns = {}, {}
+	local s_Deletes, s_Spawns, s_Reports = {}, {}, {}
+
+	local function IsInStaleInstance(p_GO)
+		local s_Parent = p_GO.parentData.guid and GameObjectManager:GetGameObject(p_GO.parentData.guid)
+
+		return s_Parent ~= nil and (self:IsStaleInstance(s_Parent, p_Names) or IsInStaleInstance(s_Parent))
+	end
 
 	for _, l_GO in pairs(GameObjectManager.m_GameObjects) do
-		if self:IsStaleInstance(l_GO, p_Names) then
+		if self:IsStaleInstance(l_GO, p_Names) and not IsInStaleInstance(l_GO) then
 			local s_Data = l_GO:GetGameObjectTransferData()
 
-			-- The reference and the paths of the records name the old version. The spawn gives them the current one.
 			s_Data.gameEntities = nil
 			s_Data.isDeleted = false
+			s_Data.parts = GameObjectManager:GetChangedParts(l_GO)
+
+			s_Reports[#s_Reports + 1] = AssetParts:Update(s_Data)
 
 			s_Deletes[#s_Deletes + 1] = {
 				type = CommandActionType.DeleteGameObjectCommand,
@@ -682,7 +737,7 @@ function AssetManager:RespawnInstances(p_Names, p_Sender)
 		ServerTransactionManager:QueueCommands(s_Spawns)
 	end
 
-	return #s_Deletes
+	return #s_Deletes, NoteOf(s_Reports)
 end
 
 ---Live instances (roots) of an asset, any version.
@@ -764,29 +819,31 @@ function AssetManager:Place(p_Name, p_Transform, p_Sender, p_ParentData, p_Guid)
 	return true, s_Guid
 end
 
-local function Vec3Table(p_Vec)
-	return { x = p_Vec.x, y = p_Vec.y, z = p_Vec.z }
-end
-
-local function TransformToTable(p_LT)
-	return { left = Vec3Table(p_LT.left), up = Vec3Table(p_LT.up), forward = Vec3Table(p_LT.forward), trans = Vec3Table(p_LT.trans) }
-end
-
-AssetManager.TransformToTable = TransformToTable
-
----The name of the object, or of the first of its parts, that has per-instance edits. Nil without any.
-local function EditedPart(p_GO)
-	if p_GO:HasOverrides() then
-		return p_GO.name
+---Why an object cannot become a member of an asset, or nil. The parts of a level object are changes of the level, and a
+---member cannot hold those.
+local function MemberRefusal(p_GO)
+	if p_GO.blueprintCtrRef == nil or p_GO.transform == nil then
+		return tostring(p_GO.name) .. ' has no blueprint, so a prefab cannot hold it.'
 	end
 
-	for _, l_Child in pairs(p_GO.children) do
-		local s_Name = EditedPart(l_Child)
+	local function ChangedPart(p_Parent)
+		for _, l_Child in pairs(p_Parent.children) do
+			if l_Child:IsUserModified() or l_Child:HasOverrides() then
+				return l_Child
+			end
 
-		if s_Name ~= nil then
-			return s_Name
+			local s_Changed = ChangedPart(l_Child)
+
+			if s_Changed ~= nil then
+				return s_Changed
+			end
 		end
 	end
+
+	local s_Changed = p_GO.origin ~= GameObjectOriginType.Custom and ChangedPart(p_GO) or nil
+
+	return s_Changed and tostring(s_Changed.name) .. ' in ' .. tostring(p_GO.name) ..
+		' was changed, and a prefab cannot hold a change in an object of the level. Undo the change, or place a copy of the object.'
 end
 
 ---Group placed objects under a NEW root: an asset whose members are references to each object's
@@ -803,16 +860,10 @@ function AssetManager:CreateFromSelection(p_Name, p_Guids)
 			return false, 'no such object: ' .. tostring(l_Guid)
 		end
 
-		if s_GO.blueprintCtrRef == nil or s_GO.transform == nil then
-			return false, 'object has no blueprint/transform: ' .. tostring(l_Guid)
-		end
+		local s_Refusal = MemberRefusal(s_GO)
 
-		local s_Edited = EditedPart(s_GO)
-
-		if s_Edited ~= nil then
-			-- A member is a reference to a blueprint; an instance's own edits live in its per-instance
-			-- clone, which a reference cannot carry. Refuse rather than silently drop them.
-			return false, 'object ' .. tostring(s_Edited) .. ' has per-instance edits; Apply or revert them first'
+		if s_Refusal ~= nil then
+			return false, s_Refusal
 		end
 
 		s_Objects[#s_Objects + 1] = s_GO
@@ -822,28 +873,24 @@ function AssetManager:CreateFromSelection(p_Name, p_Guids)
 		return false, 'nothing selected'
 	end
 
-	local s_Pivot = s_Objects[1].transform
+	local s_IsSelected = {}
+
+	for _, l_GO in ipairs(s_Objects) do
+		s_IsSelected[l_GO] = true
+	end
+
+	local function IsInSelection(p_GO)
+		local s_Parent = GameObjectManager:GetGameObject(p_GO.parentData.guid)
+
+		return s_Parent ~= nil and (s_IsSelected[s_Parent] or IsInSelection(s_Parent))
+	end
+
 	local s_Members = {}
 
 	for _, l_GO in ipairs(s_Objects) do
-		local s_Ref = l_GO.blueprintCtrRef
-		local s_AssetName = AssetFactory:AssetNameOf(s_Ref.instanceGuid)
-		local s_Blueprint
-
-		if s_AssetName ~= nil then
-			s_Blueprint = { asset = s_AssetName }
-		else
-			s_Blueprint = { instanceGuid = tostring(s_Ref.instanceGuid), partitionGuid = tostring(s_Ref.partitionGuid),
-				name = s_Ref.name, typeName = s_Ref.typeName }
+		if not IsInSelection(l_GO) then
+			s_Members[#s_Members + 1] = AssetParts:MemberOf(l_GO, s_Objects[1].transform)
 		end
-
-		s_Members[#s_Members + 1] = {
-			typeName = 'ReferenceObjectData',
-			label = l_GO.name,
-			blueprint = s_Blueprint,
-			transform = TransformToTable(ToLocal(l_GO.transform, s_Pivot)),
-			variation = l_GO.variation or 0,
-		}
 	end
 
 	return self:Create(p_Name, s_Members)
@@ -879,32 +926,12 @@ function AssetManager:Reparent(p_ChildGuids, p_ParentGuid, p_Sender)
 			return false, 'cannot reparent ' .. tostring(l_Guid)
 		end
 
-		if s_Child.origin ~= GameObjectOriginType.Custom then
+		if s_Child.origin ~= GameObjectOriginType.Custom or GameObjectManager:GetGameObject(s_Child.parentData.guid) ~= nil then
 			return false, tostring(s_Child.name) .. ' is not a placed root object (level objects and children of ' ..
 				'other objects cannot be moved into an asset)'
 		end
 
-		local s_Edited = EditedPart(s_Child)
-
-		if s_Edited ~= nil then
-			return false, tostring(s_Edited) .. ' has per-instance edits; Apply or revert them first'
-		end
-
-		local s_ChildAsset = self:AssetOfInstance(s_Child)
-		local s_Blueprint
-
-		if s_ChildAsset ~= nil then
-			s_Blueprint = { asset = s_ChildAsset }
-		else
-			s_Blueprint = { instanceGuid = tostring(s_Child.blueprintCtrRef.instanceGuid),
-				partitionGuid = tostring(s_Child.blueprintCtrRef.partitionGuid), name = s_Child.blueprintCtrRef.name,
-				typeName = s_Child.blueprintCtrRef.typeName }
-		end
-
-		s_Ops[#s_Ops + 1] = { op = 'addMember', member = {
-			typeName = 'ReferenceObjectData', label = s_Child.name, blueprint = s_Blueprint,
-			transform = TransformToTable(ToLocal(s_Child.transform, s_Parent.transform)), variation = s_Child.variation or 0,
-		} }
+		s_Ops[#s_Ops + 1] = { op = 'addMember', member = AssetParts:MemberOf(s_Child, s_Parent.transform) }
 		s_Deletes[#s_Deletes + 1] = { type = CommandActionType.DeleteGameObjectCommand, sender = p_Sender or 'asset',
 			gameObjectTransferData = { guid = tostring(s_Child.guid) } }
 	end
@@ -936,59 +963,36 @@ function AssetManager:Unparent(p_ChildGuid, p_Sender)
 		return false, 'no such object'
 	end
 
-	-- The child was built from a member ROD of its parent's asset: its originalRef names that ROD.
-	local s_RodGuid = s_Child.originalRef ~= nil and s_Child.originalRef.instanceGuid or nil
-	local s_Key = AssetFactory:MemberKeyOf(s_RodGuid)
 	local s_Parent = s_Child.parentData ~= nil and GameObjectManager:GetGameObject(tostring(s_Child.parentData.guid)) or nil
 	local s_Name = self:AssetOfInstance(s_Parent)
+	local s_Key = s_Name and s_Child.originalRef and AssetParts:KeysInVersion(s_Name, s_Parent.blueprintCtrRef.instanceGuid)[
+		tostring(s_Child.originalRef.instanceGuid):upper()]
 
-	if s_Key == nil or s_Name == nil then
+	if not s_Key then
 		return false, 'not a child of an asset instance'
 	end
 
-	local s_Recipe = AssetFactory:GetRecipe(s_Name)
-	local s_Members = AssetFactory:Effective(s_Recipe) or {}
-	local s_Member = nil
+	local s_Data = s_Child:GetGameObjectTransferData()
 
-	for _, l_M in ipairs(s_Members) do
-		if tostring(l_M.key):upper() == s_Key then
-			s_Member = l_M
-		end
-	end
+	s_Data.parts = GameObjectManager:GetChangedParts(s_Child)
+	AssetParts:Renew(s_Data, GenerateCustomGuid())
+	s_Data.gameEntities = nil
+	s_Data.timeStamp = nil
+	s_Data.parentData = GameObjectParentData:GetRootParentData()
 
-	if s_Member == nil or type(s_Member.blueprint) ~= 'table' then
-		return false, 'member ' .. s_Key .. ' is not a child object of ' .. s_Name
-	end
-
-	local s_World = ToWorld(AssetFactory.TableToTransform(s_Member.transform), s_Parent.transform)
 	local s_Ok, s_Err = self:Edit(s_Name, { { op = 'removeMember', key = s_Key } }, p_Sender)
 
 	if not s_Ok then
 		return false, s_Err
 	end
 
-	if s_Member.blueprint.asset ~= nil then
-		return self:Place(s_Member.blueprint.asset, s_World, p_Sender)
-	end
-
-	local s_Guid = tostring(GenerateCustomGuid()):upper()
 	ServerTransactionManager:QueueCommands({ {
 		type = CommandActionType.SpawnGameObjectCommand,
 		sender = p_Sender or 'asset',
-		gameObjectTransferData = {
-			guid = s_Guid,
-			name = s_Member.blueprint.name,
-			blueprintCtrRef = { typeName = s_Member.blueprint.typeName or 'ObjectBlueprint', name = s_Member.blueprint.name,
-				partitionGuid = s_Member.blueprint.partitionGuid, instanceGuid = s_Member.blueprint.instanceGuid },
-			parentData = GameObjectParentData:GetRootParentData(),
-			transform = s_World,
-			variation = s_Member.variation or 0,
-			isDeleted = false,
-			isEnabled = true,
-		},
+		gameObjectTransferData = s_Data,
 	} })
 
-	return true, s_Guid
+	return true, s_Data.guid
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1182,6 +1186,7 @@ end
 function AssetManager:RestoreFromProject(p_Assets)
 	local s_Problems = {}
 	local s_Imported = {}
+	local s_SavedRecipes = AssetFactory.ShallowCopy(AssetFactory.m_Recipes)
 
 	for _, l_Asset in ipairs(p_Assets or {}) do
 		local s_Saved = l_Asset.recipe
@@ -1190,6 +1195,7 @@ function AssetManager:RestoreFromProject(p_Assets)
 			s_Problems[#s_Problems + 1] = 'Asset ' .. tostring(l_Asset.name) .. ': the saved recipe is unreadable'
 		else
 			local s_Current = AssetFactory:GetRecipe(s_Saved.name)
+			s_SavedRecipes[s_Saved.name] = s_Saved
 
 			if s_Current == nil then
 				AssetFactory:SetRecipe(s_Saved)
@@ -1219,6 +1225,8 @@ function AssetManager:RestoreFromProject(p_Assets)
 			end
 		end
 	end
+
+	AssetParts:KeepRecipes(s_SavedRecipes)
 
 	for _, l_Recipe in ipairs(s_Imported) do
 		local s_BP, s_Err = AssetFactory:Materialize(l_Recipe)
@@ -1273,8 +1281,8 @@ function AssetManager:OnNetEdit(p_Player, p_Json)
 	end
 
 	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result = self:Edit(s_Args.name, s_Args.ops, p_Player.name, tonumber(s_Args.baseVersion))
-	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version } or s_Result)
+	local s_Ok, s_Result, _, s_Note = self:Edit(s_Args.name, s_Args.ops, p_Player.name, tonumber(s_Args.baseVersion))
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version, note = s_Note } or s_Result)
 end
 
 function AssetManager:OnNetDelete(p_Player, p_Name)

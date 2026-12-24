@@ -232,7 +232,9 @@ function BuildLevel.PlacementOf(p_Object)
 	local s_IsDeletedPart = p_Object.origin == GameObjectOriginType.CustomChild and p_Object.isDeleted
 	local s_Reference = p_Object.originalRef or {}
 
-	if s_IsCustom and IsZero(s_Reference.instanceGuid) then
+	if AssetParts:IsOwnPart(p_Object) then
+		return nil
+	elseif s_IsCustom and IsZero(s_Reference.instanceGuid) then
 		if IsZero(p_Object.blueprintCtrRef.partitionGuid) or not GameObjectManager:IsOfNewMap(p_Object.blueprintCtrRef.partitionGuid) then
 			return nil
 		end

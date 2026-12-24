@@ -557,7 +557,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 	-- version's guid spawns the CURRENT version, so an instance always follows its asset.
 	if AssetFactory:IsAssetGuid(p_BlueprintInstanceGuid) then
 		local s_AssetErr, s_CurrentGuid
-		s_Blueprint, s_AssetErr, s_CurrentGuid = AssetFactory:Resolve(p_BlueprintInstanceGuid)
+		s_Blueprint, s_AssetErr, s_CurrentGuid = AssetFactory:Resolve(p_BlueprintInstanceGuid, 0, p_IsPreviewSpawn)
 
 		if s_Blueprint == nil then
 			m_Logger:Error("Couldn't build asset " .. tostring(AssetFactory:AssetNameOf(p_BlueprintInstanceGuid)) ..
@@ -591,7 +591,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 
 		return Placeholders:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
 			p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_Overrides,
-			p_TimeStamp, s_Blueprint, s_ObjectBlueprint)
+			p_TimeStamp, p_Prefab, s_Blueprint, s_ObjectBlueprint)
 	end
 
 	-- Refuse rather than crash.
@@ -751,12 +751,19 @@ end
 function GameObjectManager:SpawnChangedParts(p_SenderName, p_Parts)
 	for _, l_Part in ipairs(p_Parts or {}) do
 		if l_Part.isDeleted then
-			self:DeleteGameObject(l_Part.guid)
+			if self:GetGameObject(l_Part.guid) ~= nil then
+				self:DeleteGameObject(l_Part.guid)
+			else
+				-- A part that is an object of its own is not made. The prefab remembers that the author deleted it.
+				local s_Deleted = GameObjectTransferData(l_Part)
+				s_Deleted.originalRef = {}
+				self:EnterInPrefab(s_Deleted:GetGameObject())
+			end
 
 			if SharedUtils:IsClientModule() then
 				ClientTransactionManager:AddResponse({ {
 					type = CARType.DeletedGameObject,
-					gameObjectTransferData = { guid = l_Part.guid, origin = l_Part.origin, isDeleted = true },
+					gameObjectTransferData = l_Part,
 				} })
 			end
 		else
@@ -1291,6 +1298,12 @@ function GameObjectManager:EnterInPrefab(p_GameObject)
 		end
 	end
 
+	local s_Member = AssetParts:OwnMemberOf(p_GameObject)
+
+	if s_Member ~= nil then
+		p_GameObject.originalRef = CtrRef(s_Member)
+	end
+
 	table.insert(s_Parent.children, p_GameObject)
 end
 
@@ -1318,13 +1331,22 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 		p_GameObject.guid = self:GetNoHavokGuid(p_GameObject.parentData.guid, p_GameObject.name, p_GameObject.transform.trans)
 
 	else
-		local i = 1
+		local s_Asset = AssetParts:AssetOf(p_ParentGameObject)
+		local s_Key = s_Asset and AssetFactory:MemberKeyOf(p_GameObject.originalRef.instanceGuid)
 		local s_CustomGuid
 
-		repeat
-			s_CustomGuid = GenerateChildGuid(p_GameObject.parentData.guid, i)
-			i = i + 1
-		until self.m_GameObjects[tostring(s_CustomGuid)] == nil
+		if s_Key then
+			-- A part of an asset keeps its guid when the asset changes.
+			s_CustomGuid = Guid(AssetParts:PartGuid(p_ParentGameObject.guid, s_Asset, s_Key))
+			p_GameObject.name = AssetFactory:MemberNameOf(p_GameObject.originalRef.instanceGuid) or p_GameObject.name
+		else
+			local i = 1
+
+			repeat
+				s_CustomGuid = GenerateChildGuid(p_GameObject.parentData.guid, i)
+				i = i + 1
+			until self.m_GameObjects[tostring(s_CustomGuid)] == nil
+		end
 
 		p_GameObject.guid = s_CustomGuid
 		p_GameObject.origin = GameObjectOriginType.CustomChild

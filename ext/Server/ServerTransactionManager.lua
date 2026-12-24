@@ -189,6 +189,7 @@ function ServerTransactionManager:SyncClient(p_Player, p_TransactionId)
 			if s_GameObject ~= nil and not s_UpdatedGuids[s_Guid] then
 				local s_TransferData = s_GameObject:GetGameObjectTransferData()
 				s_TransferData.parts = GameObjectManager:GetChangedParts(s_GameObject)
+				AssetParts:Update(s_TransferData)
 
 				s_UpdatedGuids[s_Guid] = true
 				table.insert(s_UpdatedGameObjectTransferDatas, s_TransferData)
@@ -305,14 +306,16 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 	local s_NewQueue = {}
 
 	local s_nProcessedCommands = 0
+	local s_ObjectCount = 0
 
 	for i, l_Command in pairs(self.m_Queue) do
-		if i > s_BatchSize then
+		if s_ObjectCount >= s_BatchSize then
 			-- Limit reached, shift remaining commands in the queue to the beginning of the array
 			table.insert(s_NewQueue, l_Command)
 		else
 			table.insert(s_CommandsToExecute, l_Command)
 			s_nProcessedCommands = i
+			s_ObjectCount = s_ObjectCount + AssetParts:CountObjects(l_Command.gameObjectTransferData)
 		end
 	end
 

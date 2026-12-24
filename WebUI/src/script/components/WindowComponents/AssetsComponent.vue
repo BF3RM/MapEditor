@@ -264,7 +264,7 @@ import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetsPayload, signals }
 import DeleteGameObjectCommand from '@/script/commands/DeleteGameObjectCommand';
 import { assetNameOf, effectiveOf, placeAssetCommand, store } from '@/script/modules/BlueprintAssets';
 import { Log } from '@/script/modules/Logger';
-import { afterLayout, plural } from '@/script/modules/Utils';
+import { afterLayout } from '@/script/modules/Utils';
 import { LOGLEVEL } from '@/script/types/Enums';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
@@ -293,7 +293,6 @@ export default defineComponent({
 			lastError: false,
 			confirmDelete: false,
 			selectionCount: 0,
-			hiddenCount: 0,
 			parentCandidate: '' as string,
 			childrenToParent: [] as string[],
 			unparentCandidate: '' as string,
@@ -354,13 +353,9 @@ export default defineComponent({
 				return 'A new empty GameObject (a prefab asset with no components), placed in the middle of the view. Add components and children to it afterwards.';
 			}
 			if (this.mode === 'selection') {
-				const hidden = this.hiddenCount
-					? ' A child cannot be hidden, so ' + plural(this.hiddenCount, 'hidden object') + ' will show again.'
-					: '';
 				return (
 					this.selectionCount +
-					' selected object(s) become children of a new root asset, relative to the first one; the selection is replaced by one instance of it.' +
-					hidden
+					' selected object(s) become children of a new root asset, relative to the first one; the selection is replaced by one instance of it.'
 				);
 			}
 			return (
@@ -457,7 +452,7 @@ export default defineComponent({
 		},
 		onAssetResult(result: { ok: boolean; result: any }) {
 			this.lastError = !result.ok;
-			this.status = result.ok ? 'Done.' : String(result.result);
+			this.status = result.ok ? result.result?.note || 'Done.' : String(result.result);
 			const name = result.ok && result.result && result.result.name;
 			if (name) {
 				this.Select(name);
@@ -482,7 +477,6 @@ export default defineComponent({
 			const group = window.editor && window.editor.selectionGroup;
 			const selected = group ? group.selectedGameObjects : [];
 			this.selectionCount = selected.length;
-			this.hiddenCount = selected.filter((gameObject) => !gameObject.enabled).length;
 			// Parent: the LAST selected object that is an asset instance; the others become its children.
 			const parent = selected.slice().reverse().find(assetNameOf);
 			this.parentCandidate = parent && selected.length > 1 ? parent.guid.toString() : '';

@@ -421,6 +421,11 @@ export default class Editor {
 		const gameObject = this.gameObjects.getValue(gameObjectGuid);
 
 		if (gameObject === undefined) {
+			// A part that a placed prefab does not have, because the author deleted it.
+			if (gameObjectTransferData.parentData) {
+				const parent = this.gameObjects.getValue(gameObjectTransferData.parentData.guid);
+				parent?.deletedParts.push(gameObjectTransferData);
+			}
 			return;
 		}
 

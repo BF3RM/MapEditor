@@ -845,7 +845,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		GameplayProject:Restore(s_ProjectSave)
 		LevelConnectionsProject:Restore(s_ProjectSave)
 
-		self:CreateAndExecuteImitationCommands(s_Objects)
+		self:CreateAndExecuteImitationCommands(AssetParts:GatherSaved(s_Objects))
 		self:RestorePrefabTags(s_Objects)
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
 	end
@@ -1420,7 +1420,8 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 					isEnabled = l_GameObjectSaveData.isEnabled ~= false,
 					isDeleted = l_GameObjectSaveData.isDeleted or false,
 					overrides = l_GameObjectSaveData.overrides,
-					prefab = l_GameObjectSaveData.prefab
+					prefab = l_GameObjectSaveData.prefab,
+					parts = l_GameObjectSaveData.parts
 				}
 			}
 

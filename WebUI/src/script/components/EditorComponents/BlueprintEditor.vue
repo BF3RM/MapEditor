@@ -385,7 +385,9 @@ export default class BlueprintEditor extends Vue {
 				this.assetTypes = window.editor.config.assetMemberAllowed.slice();
 			}),
 			signals.assetResult.connect((result) => {
-				if (this.isAsset && !result.ok) this.problem = String(result.result);
+				if (!this.isAsset) return;
+				if (!result.ok) this.problem = String(result.result);
+				else if (result.result?.note) this.problem = result.result.note;
 			}),
 			signals.commandRefused.connect((refusal) => {
 				const object = this.current && this.current.object;

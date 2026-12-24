@@ -64,6 +64,12 @@ local function m_TransformsEqual(p_A, p_B)
 	return s_Comparable, s_Equal
 end
 
+function GameObject.IsSameTransform(p_A, p_B)
+	local _, s_IsEqual = m_TransformsEqual(p_A, p_B)
+
+	return s_IsEqual
+end
+
 function GameObject:__init(arg)
 	---@type Guid
 	self.guid = arg.guid
@@ -499,10 +505,9 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 				return false
 			end
 
-			-- We calculate the offset to get where the child gameobject should be
-			local s_Offset = ToLocal(l_ChildGameObject.transform, self.transform)
-			l_ChildGameObject.localTransform = s_Offset
-			local s_LinearTransform = ToWorld(s_Offset, p_LinearTransform)
+			l_ChildGameObject.localTransform = l_ChildGameObject.localTransform or
+				ToLocal(l_ChildGameObject.transform, self.transform)
+			local s_LinearTransform = ToWorld(l_ChildGameObject.localTransform, p_LinearTransform)
 
 			local s_Response = l_ChildGameObject:SetTransform(s_LinearTransform, p_UpdateCollision, true)
 
@@ -536,7 +541,8 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 
 	self:SetField("transform", LinearTransform(p_LinearTransform):Clone(), p_AutoModified)
 
-	if self.parentData.guid ~= EMPTY_GUID then
+	-- An object that moves with its parent stays at the same place in it.
+	if self.parentData.guid ~= EMPTY_GUID and not p_AutoModified then
 		local s_Parent = GameObjectManager:GetGameObject(self.parentData.guid)
 
 		if s_Parent ~= nil then

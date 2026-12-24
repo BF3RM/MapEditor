@@ -453,7 +453,7 @@ function DevHarness:RegisterCommands()
 			local s_Ok, s_Result = AssetManager:Create(p_Args[2], Decode(p_Args[3], nil), Decode(p_Args[4], nil))
 			return s_Ok and Reply({ name = s_Result.name, guid = s_Result.guid, version = s_Result.version }) or Fail(s_Result)
 		elseif s_Verb == "edit" then
-			local s_Ok, s_Result, s_Changed = AssetManager:Edit(p_Args[2], Decode(p_Args[3], {}), "harness")
+			local s_Ok, s_Result, s_Changed, s_Note = AssetManager:Edit(p_Args[2], Decode(p_Args[3], {}), "harness")
 			local s_Names = {}
 
 			for l_Name, _ in pairs(s_Changed or {}) do
@@ -462,7 +462,7 @@ function DevHarness:RegisterCommands()
 
 			table.sort(s_Names)
 
-			return s_Ok and Reply({ name = s_Result.name, guid = s_Result.guid, version = s_Result.version, changed = s_Names }) or Fail(s_Result)
+			return s_Ok and Reply({ name = s_Result.name, guid = s_Result.guid, version = s_Result.version, changed = s_Names, note = s_Note }) or Fail(s_Result)
 		elseif s_Verb == "variant" then
 			local s_Ok, s_Result = AssetManager:CreateVariant(p_Args[2], p_Args[3])
 			return s_Ok and Reply({ name = s_Result.name, guid = s_Result.guid }) or Fail(s_Result)
