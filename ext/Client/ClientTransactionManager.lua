@@ -458,6 +458,31 @@ function ClientTransactionManager:SendCommandActionResults()
 	self.m_CommandActionResults = {}
 end
 
+---Tells the author in the Console of the editor what a project load could not do. Nobody reads the game log.
+---@param p_Load table the server's LoadState
+function ClientTransactionManager:TellUnplaced(p_Load)
+	local s_Parts = {}
+
+	if p_Load.unplaced > 0 then
+		table.insert(s_Parts, p_Load.unplaced .. ' objects of the project are not in the level, because it does not have their ' ..
+			'assets (save from another map, or made with extra content/bundle mods?).')
+	end
+
+	if p_Load.unchanged > 0 then
+		table.insert(s_Parts, p_Load.unchanged .. " objects of the level are not as the project has them, because the change failed.")
+	end
+
+	if #s_Parts == 0 then
+		return
+	end
+
+	table.insert(s_Parts, 'A save keeps their records as they were. File > Save and Build Playable Mod names them and can remove them.')
+	local s_Message = table.concat(s_Parts, ' ')
+	m_Logger:Warning(s_Message)
+	-- 3 is LOGLEVEL.WARNING.
+	WebUI:ExecuteJS('window.Log(3, ' .. json.encode(s_Message) .. ')')
+end
+
 ---Advances the syncing UI state, completing the sync once the server's load is done and every command
 ---it sent has run here. Called after executing a command batch and on each server load state.
 function ClientTransactionManager:UpdateSyncingProgress()
@@ -473,14 +498,7 @@ function ClientTransactionManager:UpdateSyncingProgress()
 	if s_Load.done and s_Queued == 0 and not self.m_AwaitingSync then
 		Events:DispatchLocal('UIManager:LoadingComplete')
 
-		if s_Load.skipped > 0 then
-			local s_Message = 'Project loaded with ' .. s_Load.skipped .. ' objects skipped: their assets are not loaded on this ' ..
-				'level (save from another map, or made with extra content/bundle mods?). Objects that could not be placed ' ..
-				'stay in the project when you save it.'
-			m_Logger:Warning(s_Message)
-			-- The Console of the editor too. Nobody reads the game log. 3 is LOGLEVEL.WARNING.
-			WebUI:ExecuteJS('window.Log(3, ' .. json.encode(s_Message) .. ')')
-		end
+		self:TellUnplaced(s_Load)
 
 		self.m_Syncing = {
 			inProgress = false,

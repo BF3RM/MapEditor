@@ -22,6 +22,8 @@ end
 function BlueprintRecords:ResetVars()
 	-- By blueprint guid in upper case: id -> record.
 	self.m_BlueprintOverrides = {}
+	-- The shared records of the project that this level could not take. A save keeps them.
+	self.m_Unrestored = {}
 end
 
 ---Send a blueprint's applied-override set to every client so their inspectors can show it.
@@ -420,6 +422,14 @@ function BlueprintRecords:ExportBlueprintLayer()
 		end
 	end
 
+	for _, l_Record in ipairs(self.m_Unrestored) do
+		local s_Records = self.m_BlueprintOverrides[tostring(l_Record.target.instance):upper()] or {}
+
+		if s_Records[EbxEdits.Id(l_Record)] == nil then
+			table.insert(s_Out, l_Record)
+		end
+	end
+
 	return s_Out
 end
 
@@ -430,6 +440,7 @@ end
 function BlueprintRecords:RestoreBlueprintLayer(p_Records)
 	local s_ByBlueprint = {}
 	local s_Errors = {}
+	self.m_Unrestored = {}
 
 	for _, l_Record in ipairs(p_Records or {}) do
 		local s_BpGuid = tostring(l_Record.target.instance):upper()
@@ -440,6 +451,7 @@ function BlueprintRecords:RestoreBlueprintLayer(p_Records)
 	for l_BpGuid, l_Records in pairs(s_ByBlueprint) do
 		for l_Id, l_Why in pairs((self:SetBlueprintRecords(l_BpGuid, l_Records))) do
 			table.insert(s_Errors, 'Could not restore the shared record ' .. tostring(l_Id) .. ': ' .. tostring(l_Why))
+			table.insert(self.m_Unrestored, l_Records[l_Id])
 		end
 	end
 

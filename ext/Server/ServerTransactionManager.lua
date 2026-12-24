@@ -14,6 +14,9 @@ local MAKES_ITS_GUID = {
 	RevertTerrainStrokeCommand = true,
 }
 
+local UNPLACED_REASON = 'the project has a change of this object that this level could not take, and saves keep that change. ' ..
+	'File > Save and Build Playable Mod can remove it from the project'
+
 function ServerTransactionManager:__init()
 	m_Logger:Write("Initializing ServerTransactionManager")
 	self:RegisterVars()
@@ -46,18 +49,134 @@ function ServerTransactionManager:RegisterVars()
 	-- when LoadState says done and its own queue is empty.
 	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
-	-- What the save holds for each object that a project load has not placed, by its spawn command. A save keeps it.
-	self.m_UnplacedRecords = {}
+	-- What the save holds for the object of each command of a project load: { records }, the object itself first. Commands of
+	-- one object share it.
+	self.m_SavedObjects = {}
+	-- Those of m_SavedObjects that the load could not place or change. A save writes them as they were.
+	self.m_Unplaced = {}
+	-- The same by the guid of each of their records.
+	self.m_UnplacedByGuid = {}
+end
+
+local function _IsChange(p_Object)
+	local s_Record = p_Object.records[1]
+
+	return s_Record.isDeleted or s_Record.origin ~= GameObjectOriginType.Custom
+end
+
+local function _LiveObject(p_Guid)
+	local s_GameObject = p_Guid and GameObjectManager:GetGameObject(tostring(p_Guid):upper())
+
+	return s_GameObject and not s_GameObject.isDeleted and s_GameObject or nil
+end
+
+---Keeps the records of an object that a project load could not place or change.
+function ServerTransactionManager:KeepUnplaced(p_Object)
+	local s_Record = p_Object.records[1]
+
+	if self.m_UnplacedByGuid[s_Record.guid:upper()] ~= nil then
+		return
+	end
+
+	local s_Parent = _LiveObject(s_Record.parentData and s_Record.parentData.guid)
+
+	if s_Parent ~= nil then
+		p_Object.parentGuid = s_Parent.guid
+		p_Object.parentTransform = s_Parent.transform
+	end
+
+	table.insert(self.m_Unplaced, p_Object)
+
+	for _, l_Record in ipairs(p_Object.records) do
+		self.m_UnplacedByGuid[l_Record.guid:upper()] = p_Object
+	end
+
+	m_Logger:Warning('Not placed, and kept in the project: ' .. tostring(s_Record.name) .. ' (' .. s_Record.guid .. ')')
+end
+
+---An object was placed. Keeps the records of its parts that were not.
+function ServerTransactionManager:KeepUnplacedParts(p_Object, p_Data)
+	local s_Records = {}
+
+	for _, l_Record in ipairs(p_Object.records) do
+		s_Records[l_Record.guid:upper()] = l_Record
+	end
+
+	for _, l_Part in ipairs(p_Data.parts or {}) do
+		local s_Record = s_Records[tostring(l_Part.guid):upper()]
+
+		if s_Record ~= nil and not l_Part.isDeleted and _LiveObject(l_Part.guid) == nil then
+			self:KeepUnplaced({ records = { s_Record } })
+		end
+	end
+end
+
+---The objects of the project that are not in the level, or not as the project has them. A part goes with the prefab that
+---it is in: it moves with it, and is not in the list while the prefab is deleted.
+---@return table[] { records, isChange }
+function ServerTransactionManager:GetUnplaced()
+	local s_Out = {}
+
+	for _, l_Object in ipairs(self.m_Unplaced) do
+		local s_Parent = _LiveObject(l_Object.parentGuid)
+		local s_Records = l_Object.records
+
+		if s_Parent ~= nil and not GameObject.IsSameTransform(l_Object.parentTransform, s_Parent.transform) then
+			s_Records = {}
+
+			for l_Index, l_Record in ipairs(l_Object.records) do
+				s_Records[l_Index] = AssetFactory.ShallowCopy(l_Record)
+				s_Records[l_Index].transform = ToWorld(ToLocal(AssetParts.AsTransform(l_Record.transform),
+					l_Object.parentTransform), s_Parent.transform)
+			end
+		end
+
+		if l_Object.parentGuid == nil or s_Parent ~= nil then
+			table.insert(s_Out, { records = s_Records, isChange = _IsChange(l_Object) })
+		end
+	end
+
+	return s_Out
+end
+
+---All records of GetUnplaced.
+---@return ProjectDataEntry[]
+function ServerTransactionManager:GetUnplacedRecords()
+	local s_Out = {}
+
+	for _, l_Object in ipairs(self:GetUnplaced()) do
+		table.move(l_Object.records, 1, #l_Object.records, #s_Out + 1, s_Out)
+	end
+
+	return s_Out
+end
+
+---Takes the unplaced objects out of the project. The next save is without them.
+function ServerTransactionManager:DropUnplaced()
+	for _, l_Object in ipairs(self.m_Unplaced) do
+		m_Logger:Warning('Removed from the project: ' .. tostring(l_Object.records[1].name) .. ' (' .. l_Object.records[1].guid .. ')')
+	end
+
+	self.m_Unplaced = {}
+	self.m_UnplacedByGuid = {}
 end
 
 ---What clients need to know about a project load: whether the server has finished it, and its progress.
----@return table { done, processed, total, skipped }
+---@return table { done, processed, total, unplaced, unchanged } the last two count the objects that are not in the level, and
+---those of the level that are not as the project has them
 function ServerTransactionManager:LoadState()
+	local s_Unchanged = 0
+
+	for _, l_Object in ipairs(self.m_Unplaced) do
+		s_Unchanged = s_Unchanged + (_IsChange(l_Object) and 1 or 0)
+	end
+
 	return {
 		done = not self.m_LoadingInProgress,
 		processed = self.m_LoadProcessed,
 		total = self.m_LoadingProjectLastTransactionId or 0,
-		skipped = self.m_SkippedDuringLoad
+		unplaced = #self.m_Unplaced - s_Unchanged,
+		unchanged = s_Unchanged
 	}
 end
 
@@ -345,7 +464,7 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 		self.m_WaitingForBatchAck = false
 
 		if self.m_SkippedDuringLoad > 0 then
-			m_Logger:Warning('Project load finished with ' .. self.m_SkippedDuringLoad .. ' skipped commands (assets not found on this level, see errors above)')
+			m_Logger:Warning('Project load finished with ' .. self.m_SkippedDuringLoad .. ' failed commands. Their objects stay in the project (see the warnings above)')
 		end
 	end
 
@@ -357,6 +476,14 @@ function ServerTransactionManager:QueueCommands(p_Commands)
 	for _, l_Command in pairs(p_Commands) do
 		table.insert(self.m_Queue, l_Command)
 	end
+end
+
+---Whether a command changes an object of which the project has a record that is not in the level.
+function ServerTransactionManager:IsUnplaced(p_Command)
+	local s_Guid = p_Command.gameObjectTransferData and p_Command.gameObjectTransferData.guid
+
+	return s_Guid ~= nil and p_Command.type ~= CommandActionType.SelectGameObjectCommand and
+		self.m_UnplacedByGuid[tostring(s_Guid):upper()] ~= nil
 end
 
 ---@param p_Commands table
@@ -377,7 +504,15 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		-- A command that throws must not take the rest of the batch (or the frame) with it. Before
 		-- this, one bad edit -- a field name the engine type does not have -- raised out of here, the
 		-- remaining commands of the batch were never run, and the client was never told.
-		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason
+		local s_Saved = self.m_SavedObjects[l_Command]
+
+		if s_Saved == nil and self:IsUnplaced(l_Command) then
+			-- The save holds the record of the project for this object, so an edit would be lost.
+			s_Called, s_CARResponseType, s_Reason = true, CARResponseType.Failure, UNPLACED_REASON
+		else
+			s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+		end
 
 		if not s_Called then
 			m_Logger:Error("Command " .. tostring(l_Command.type) .. " threw: " .. tostring(s_CommandActionResult))
@@ -385,7 +520,11 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		end
 
 		if s_CARResponseType == CARResponseType.Success then
-			self.m_UnplacedRecords[l_Command] = nil
+			self.m_SavedObjects[l_Command] = nil
+
+			if s_Saved ~= nil and l_Command.type == CommandActionType.SpawnGameObjectCommand then
+				self:KeepUnplacedParts(s_Saved, l_Command.gameObjectTransferData)
+			end
 
 			-- A command may succeed without producing a result to echo (RevertBlueprintOverrides,
 			-- UndoApplyBlueprintOverrides return nil, Success). Indexing that nil threw
@@ -414,6 +553,11 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			-- TODO: Handle errors
 			m_Logger:Warning("Failed to execute command: " .. l_Command.type)
 			s_SkippedCount = s_SkippedCount + 1
+			self.m_SavedObjects[l_Command] = nil
+
+			if s_Saved ~= nil then
+				self:KeepUnplaced(s_Saved)
+			end
 
 			local s_Guid = l_Command.gameObjectTransferData and l_Command.gameObjectTransferData.guid
 			local s_HasNoObject = s_Guid == nil or GameObjectManager:GetGameObject(s_Guid) == nil

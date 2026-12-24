@@ -649,6 +649,13 @@ function ProjectDependencies:OnRemove(p_Player, p_Id)
 		end
 	end
 
+	for _, l_Record in ipairs(ServerTransactionManager:GetUnplacedRecords()) do
+		if l_Record.blueprintCtrRef ~= nil and tostring(l_Record.blueprintCtrRef.partitionGuid):lower() == s_Id then
+			self:Answer(p_Player, 'remove', s_Id, 'It is used by ' .. tostring(l_Record.name) .. ', which this level could not place')
+			return
+		end
+	end
+
 	for l_Index, l_Dependency in ipairs(self.m_Dependencies) do
 		if l_Dependency.id == s_Id then
 			table.remove(self.m_Dependencies, l_Index)
