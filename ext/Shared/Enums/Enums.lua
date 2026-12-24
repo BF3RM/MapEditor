@@ -58,6 +58,7 @@ CommandActionType = {
 	SetObjectNameCommand = "SetObjectNameCommand",
 	ApplyTerrainStrokeCommand = "ApplyTerrainStrokeCommand",
 	RevertTerrainStrokeCommand = "RevertTerrainStrokeCommand",
+	ApplyBlueprintOverridesCommand = "ApplyBlueprintOverridesCommand",
 }
 
 ---@class CARType

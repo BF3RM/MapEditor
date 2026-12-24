@@ -85,6 +85,7 @@ export const signals = {
 	windowRegistered: new Signal(),
 
 	historyChanged: new Signal(),
+	commandsFailed: new Signal<() => void>(),
 	setActiveView: new Signal<(mode: VIEW) => void>(),
 	setLoadingInfo: new Signal<(info: string) => void>(),
 	setCurrentProjectHeader: new Signal<(projectHeader: any) => void>(),

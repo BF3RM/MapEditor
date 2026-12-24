@@ -286,11 +286,19 @@ export default class InspectorComponent extends EditorComponent {
 		// colour channel resets the others — only the last edit survives (0,0,0 -> "1,1,1" ended
 		// up 0,0,1). $nextTick guards against handler-order surprises.
 		signals.setEBXField.connect(this.onEBXFieldEchoed.bind(this));
+		signals.commandsFailed.connect(this.onCommandsFailed.bind(this));
 		document.addEventListener('click', this.boundCloseVariationMenu);
 	}
 
 	onEBXFieldEchoed() {
 		this.$nextTick(() => this.$forceUpdate());
+	}
+
+	/** Show the object's own name, variation and enabled state again instead of the refused input. */
+	onCommandsFailed() {
+		this.onSelection();
+		this.onSelectionGroupChanged();
+		this.$forceUpdate();
 	}
 
 	get prefabTag(): IPrefabTag | undefined {
