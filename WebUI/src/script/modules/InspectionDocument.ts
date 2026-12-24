@@ -83,9 +83,12 @@ const MODE_LABELS: Record<string, string> = {
 // The engine draws with Dx11 programs only.
 export const SHADER_PATH = 'Dx11';
 
-// The edits that the shader editor made on a program. The Terrain panel makes the ones that add nodes.
+// The edits that the shader editor made on a program. The Terrain panel makes the ones that add nodes or change textures.
 const shaderEdits = (programs: ProgramEdits[] | undefined, program?: string) =>
-	programs?.find((live) => live.program === program && !live.additions?.length);
+	programs?.find(
+		(live): live is ProgramEdits & { edits: ShaderEdit[] } =>
+			live.program === program && !!live.edits && !live.additions?.length
+	);
 
 // Compares edit lists. Edits that went through the game's JSON come back with their fields in another order.
 function editsKey(edits: ShaderEdit[]) {

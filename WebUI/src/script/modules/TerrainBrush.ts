@@ -339,7 +339,8 @@ export class TerrainBrush {
 			radius: this.radius,
 			strength: usesCoverage(this.op) ? this.coverage / 20 : this.strength,
 			target: this.target,
-			layer: this.paintLayer,
+			// Layer 0 is the ground under all others, so paint of it does not show.
+			layer: this.paintLayer || null,
 			color: this.color,
 			material: this.material,
 			materialColors: Object.fromEntries(

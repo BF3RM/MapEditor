@@ -11,14 +11,16 @@ local m_Logger = Logger("TerrainServer", true)
 local TERRAIN_FOLDER = 'Admin/Authoring/terrain/'
 
 -- The ground of every new map has the layers of MP_012.
-local NEW_MAP_LAYERS = { 'Rock on slopes', 'Light sand', 'Pebbles', 'Wet ground', 'Asphalt' }
+local NEW_MAP_LAYERS = { [0] = 'Sand', 'Rock on slopes', 'Light sand', 'Pebbles', 'Wet ground', 'Asphalt' }
 
 -- The layers report of the loaded level. Native layers do not change while it stays loaded.
 local m_Layers = nil
 local m_LayersWaiting = nil
 
--- The layer textures, as Rime last reported them, and the revision of the edited surfaces they belong to.
+-- The layer textures and the textures that the level loads, as Rime last reported them, and the revision of the edited
+-- surfaces they belong to.
 local m_Textures = nil
+local m_LoadedTextures = nil
 local m_TexturesRevision = nil
 
 -- The requests for layer textures that wait, as { args, reply }. Each one starts from the surfaces that the one before
@@ -105,13 +107,13 @@ local function InfoFromLayers(p_Report)
 		p_Report.materials.names = s_Names
 	end
 
-	-- Rime can paint every layer on the ground of a new map (create_level), except layer 0, which covers all of it.
+	-- Rime can paint every layer on the ground of a new map (create_level). At the start only layer 0 covers it.
 	if MapProject:IsLoaded() then
 		s_Info.paint = true
-		table.remove(s_Info.layers, 1)
 
 		for _, l_Layer in ipairs(s_Info.layers) do
 			l_Layer.name = NEW_MAP_LAYERS[l_Layer.index]
+			l_Layer.area = nil
 		end
 	end
 
@@ -279,7 +281,8 @@ local function NextTextureRequest()
 		surfaces = #s_Surfaces > 0 and s_Surfaces or nil,
 		textures = s_Args.textures,
 		scale = s_Args.scale,
-		size = s_Args.size
+		size = s_Args.size,
+		replacement = s_Args.replacement
 	}, function(p_Report, p_Message)
 		if p_Report == nil then
 			s_Finish({ ok = false, message = p_Message })
@@ -294,6 +297,7 @@ local function NextTextureRequest()
 			end
 
 			m_Textures = p_Report.textures
+			m_LoadedTextures = p_Report.loaded
 			m_TexturesRevision = ShaderEditServer:Revision()
 			s_Finish({ ok = true, textures = m_Textures })
 		end
@@ -307,6 +311,10 @@ TerrainEditManager:RegisterRequest('layerTextures', function(p_Player, p_Args, p
 	if #m_TextureRequests == 1 then
 		NextTextureRequest()
 	end
+end)
+
+TerrainEditManager:RegisterRequest('loadedTextures', function(p_Player, p_Args, p_Reply)
+	p_Reply({ ok = true, loaded = m_LoadedTextures or {} })
 end)
 
 Events:Subscribe('Level:Destroy', function()

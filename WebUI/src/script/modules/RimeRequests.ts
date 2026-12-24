@@ -40,8 +40,9 @@ export interface CatalogRequest {
 
 export interface ProgramEdits {
 	program: string;
-	edits: ShaderEdit[];
+	edits?: ShaderEdit[];
 	additions?: ShaderNodeAddition[];
+	textures?: Record<string, string>;
 }
 
 export interface ShaderEdit {

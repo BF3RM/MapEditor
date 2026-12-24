@@ -12,17 +12,29 @@ export interface ILayerTextures {
 	scale: number;
 	/** Metres that one repeat covers. */
 	size: number;
+	/** What the ground shows now for each of the textures. */
+	shown: string[];
 	/** A ground surface that shows the textures. */
 	surface: string;
 }
 
+/** A texture that the level loads. color is false for one that holds other data, such as normals. */
+export interface ILoadedTexture {
+	name: string;
+	color: boolean;
+}
+
 export const layerTextures = Vue.observable({
 	entries: [] as ILayerTextures[],
+	/** Read by readLoadedTextures. */
+	loaded: null as readonly ILoadedTexture[] | null,
 	pending: 0,
 	error: ''
 });
 
-type LayerTextureChange = { textures: string[]; scale: number; size: number };
+type LayerTextureChange =
+	| { textures: string[]; scale: number; size: number }
+	| { textures: [string]; replacement: string };
 
 /** Reads the layer textures of the loaded level. With a change, the server makes it first. */
 export async function requestLayerTextures(change?: LayerTextureChange) {
@@ -41,12 +53,28 @@ export async function requestLayerTextures(change?: LayerTextureChange) {
 	}
 }
 
-/** "Levels/MP_007/Textures/MP_007_Asphalt01_D" gives "Asphalt01". */
+/** Reads the textures that the ground can show, once per level. */
+export async function readLoadedTextures() {
+	if (layerTextures.loaded) return;
+	const reply = await terrainRequest('loadedTextures');
+	if (reply.ok) layerTextures.loaded = Object.freeze(asList<ILoadedTexture>(reply.loaded));
+}
+
+/** "Levels/MP_007/Textures/MP_007_Asphalt01_D" gives "Asphalt 01". */
 export function textureTitle(texture: string): string {
 	const parts = texture.split('/');
-	const name = parts[parts.length - 1].replace(/^T_|_[CD]$/gi, '');
-	const level = parts[1] + '_';
-	return (name.startsWith(level) ? name.slice(level.length) : name).replace(/_/g, ' ');
+	const level = parts.length > 2 ? '|' + parts[1].replace(/_/g, '_?') : '';
+	return parts[parts.length - 1]
+		.replace(new RegExp(`^(T${level})_|_[CD]$`, 'gi'), '')
+		.replace(/_/g, ' ')
+		.replace(/([a-z])([A-Z0-9])/g, '$1 $2')
+		.replace(/([0-9])([A-Z])/g, '$1 $2');
+}
+
+/** What the name of a ground texture says that it is for. */
+export function textureUse(texture: string): string {
+	if (/_[CD]$/i.test(texture)) return 'Texture';
+	return /_Nm?$/i.test(texture) ? 'Normals' : 'Mask';
 }
 
 /** A change of layer textures, and the change that takes it back. */

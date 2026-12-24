@@ -118,6 +118,7 @@
 					@click="selectLayer(paintLayer === layer.index ? null : layer.index)"
 				>
 					<span class="row-name">{{ layerName(layer.index) }}</span>
+					<span v-if="layerArea(layer)" class="row-detail">{{ layerArea(layer) }}</span>
 					<span
 						v-if="layer.scatter && layer.scatter.length"
 						class="row-detail"
@@ -139,32 +140,56 @@
 					{{ reason('paint', 'Layer painting is not available on this level.') }}
 				</div>
 
+				<div v-if="op === 'paint' && paintLayer === 0" class="caution">
+					This layer is the ground under all others. Erase the others to show it.
+				</div>
+
 				<div class="section-title">
 					{{ paintLayer === null ? 'Layer Textures' : 'Textures of ' + layerName(paintLayer) }}
 				</div>
-				<template v-for="entry in shownTextures">
-					<div :key="entry.textures[0] + entry.scale" class="field">
-						<div class="value" :title="entry.textures.join('\n')">
-							{{ entry.textures.map(textureTitle).join(', ') }}
-						</div>
-						<input
-							v-tooltip="'Metres that one repeat covers'"
-							class="number"
-							type="text"
-							:value="textureSize(entry)"
-							@keyup.enter="$event.target.blur()"
-							@blur="commitTextureSize(entry, $event)"
-						/>
-						<span class="unit">m</span>
-						<div class="action small" @click="openShader(entry.surface)">Open shader</div>
+				<template v-for="item in shownTextures">
+					<div
+						v-if="item === firstOther"
+						:key="'more' + item.texture"
+						class="more"
+						@click="moreTextures = !moreTextures"
+					>
+						<span class="caret" :class="{ open: moreTextures }"></span>
+						More textures
 					</div>
-					<div v-if="alsoShows(entry)" :key="'also' + entry.textures[0] + entry.scale" class="hint">
-						Also changes {{ alsoShows(entry) }}.
+					<div v-if="item.use === 'Texture' || moreTextures" :key="item.texture" class="layer-textures">
+						<Picker
+							:label="item.use"
+							:current="textureTitle(item.shown)"
+							:value="item.shown.toLowerCase()"
+							:options="textureOptions(item.shown)"
+							:note="textureNote(item.texture)"
+							@open="readLoadedTextures"
+							@input="changeTexture(item, $event)"
+						/>
+						<template v-for="entry in item.entries">
+							<div :key="entry.scale" class="field">
+								<div class="label">One repeat</div>
+								<input
+									class="number"
+									type="text"
+									:value="textureSize(entry)"
+									@keyup.enter="$event.target.blur()"
+									@blur="commitTextureSize(entry, $event)"
+								/>
+								<span class="unit">m</span>
+								<div class="action small" @click="openShader(entry.surface)">Open shader</div>
+							</div>
+							<div v-if="alsoChanges(item, entry)" :key="'also' + entry.scale" class="hint">
+								Also changes {{ alsoChanges(item, entry) }}.
+							</div>
+						</template>
 					</div>
 				</template>
 				<div v-if="layerTextures.pending" class="hint">Working on the textures...</div>
 				<div v-else-if="layerTextures.error" class="error">{{ layerTextures.error }}</div>
-				<div v-else-if="!shownTextures.length" class="hint">No repeated textures were found.</div>
+				<div v-else-if="paintLayer === null" class="hint">Select a layer to see its textures.</div>
+				<div v-else-if="!shownTextures.length" class="hint">This layer repeats no textures of its own.</div>
 
 				<div class="section-title">Color</div>
 				<div v-if="info.color === true" class="field">
@@ -309,14 +334,19 @@ import {
 	ILayerTextures,
 	LayerTextureCommand,
 	layerTextures,
+	readLoadedTextures,
 	requestLayerTextures,
-	textureTitle
+	textureTitle,
+	textureUse
 } from '@/script/modules/LayerTextures';
 import { liveShaders } from '@/script/modules/AssetSession';
+import { texturePreview } from '@/script/modules/ShaderTextures';
 import { openShader } from '@/script/modules/SurfaceLibrary';
 import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import Picker from './Weapon/WeaponAmmunitionPicker.vue';
+import type { PickerOption } from './Weapon/WeaponAmmunitionPicker.vue';
 import Slider from '@/script/components/widgets/Slider.vue';
 
 // Radius and strength are logarithmic: a 3 m brush and a 150 m brush both need fine control.
@@ -331,11 +361,25 @@ type Field = 'radius' | 'strength' | 'coverage';
 
 interface ILayer {
 	index: number;
+	/** A new map names its layers. */
 	name?: string;
+	/** The texture that shows what the layer is. */
+	texture?: string;
 	scatter?: string[];
+	/** The square metres that the layer covers without the strokes of the project. */
+	area?: number;
 }
 
-@Component({ components: { ColorPicker, InputPlaceholder, Slider } })
+/** A texture of the selected layer, with its sizes. */
+interface ITextureRow {
+	texture: string;
+	/** What the ground shows now in its place. */
+	shown: string;
+	use: string;
+	entries: ILayerTextures[];
+}
+
+@Component({ components: { ColorPicker, InputPlaceholder, Picker, Slider } })
 export default class TerrainDocument extends Vue {
 	@Prop({ default: false }) shown!: boolean;
 	/** The page and the level view are both shown, so the brush can paint. */
@@ -372,9 +416,11 @@ export default class TerrainDocument extends Vue {
 	testing = false;
 	HEIGHTMAP_FOLDER = 'Admin/Authoring/terrain/';
 
+	moreTextures = false;
 	layerTextures = layerTextures;
 	textureTitle = textureTitle;
 	openShader = openShader;
+	readLoadedTextures = readLoadedTextures;
 
 	info: ITerrainReply | null = null;
 	infoError = '';
@@ -439,6 +485,7 @@ export default class TerrainDocument extends Vue {
 		this.selectLayer(null);
 		this.selectMaterial(null);
 		layerTextures.entries = [];
+		layerTextures.loaded = null;
 		if (this.shown) {
 			this.readInfo();
 			this.readTextures();
@@ -449,24 +496,81 @@ export default class TerrainDocument extends Vue {
 		return this.info && Array.isArray(this.info.layers) ? this.info.layers : [];
 	}
 
-	/** The textures of the selected layer, or of all layers. */
-	get shownTextures(): ILayerTextures[] {
-		const layer = this.paintLayer;
-		return layerTextures.entries.filter((entry) => layer === null || entry.layers.includes(layer));
+	/** The textures of the selected layer, the ones with color first. */
+	get shownTextures(): ITextureRow[] {
+		const items: ITextureRow[] = [];
+		for (const entry of layerTextures.entries.filter((item) => item.layers.includes(this.paintLayer!))) {
+			entry.textures.forEach((texture, i) => {
+				const item = items.find((other) => other.texture === texture);
+				if (item) item.entries.push(entry);
+				else items.push({ texture, shown: entry.shown[i], use: textureUse(texture), entries: [entry] });
+			});
+		}
+		return [...items.filter((item) => item.use === 'Texture'), ...items.filter((item) => item.use !== 'Texture')];
+	}
+
+	get firstOther(): ITextureRow | undefined {
+		return this.shownTextures.find((item) => item.use !== 'Texture');
 	}
 
 	layerName(index: number): string {
 		const layer = this.layers.find((item) => item.index === index);
-		return (layer && layer.name) || 'Layer ' + index;
+		return layer?.name || (layer?.texture ? textureTitle(layer.texture) : 'Layer ' + index);
 	}
 
-	/** The other layers that show the textures. */
-	alsoShows(entry: ILayerTextures): string {
-		if (this.paintLayer === null) return '';
-		return entry.layers
-			.filter((index) => index !== this.paintLayer)
-			.map(this.layerName)
-			.join(', ');
+	/** What tells layers with the same name apart. */
+	layerArea({ index, area }: ILayer): string {
+		if (index === 0) return 'under the others';
+		if (area === undefined) return '';
+		return area < 100000 ? Math.round(area) + ' m²' : (area / 1000000).toFixed(1) + ' km²';
+	}
+
+	/** The other textures and layers that change size with the texture. */
+	alsoChanges(item: ITextureRow, entry: ILayerTextures): string {
+		const textures = entry.textures.filter((texture) => texture !== item.texture).map(textureTitle);
+		const layers = entry.layers.filter((index) => index !== this.paintLayer).map(this.layerName);
+		return [...textures, ...layers].join(', ');
+	}
+
+	/** The loaded textures with color and the ones with other data. */
+	get pickerOptions(): PickerOption[][] {
+		return [true, false].map((color) =>
+			(layerTextures.loaded || [])
+				.filter((item) => item.color === color)
+				.map(({ name }) => ({
+					key: name.toLowerCase(),
+					label: textureTitle(name),
+					title: name,
+					picture: texturePreview(name)
+				}))
+		);
+	}
+
+	/** The textures that hold the same kind of data as the one that the ground shows. */
+	textureOptions(shown: string): PickerOption[] | null {
+		if (!layerTextures.loaded) return null;
+		return this.pickerOptions.find((options) => options.some(({ key }) => key === shown.toLowerCase())) || [];
+	}
+
+	/** A texture changes at all its sizes and in all layers that show it. */
+	textureNote(texture: string): string {
+		const layers = new Set<number>();
+		for (const entry of layerTextures.entries.filter((item) => item.textures.includes(texture))) {
+			entry.layers.forEach((index) => layers.add(index));
+		}
+		return 'Changes ' + Array.from(layers, this.layerName).join(', ') + '.';
+	}
+
+	changeTexture({ texture, shown }: ITextureRow, key: string) {
+		const { name } = layerTextures.loaded!.find((item) => item.name.toLowerCase() === key)!;
+		if (key === shown.toLowerCase()) return;
+		window.editor.execute(
+			new LayerTextureCommand(
+				'Change ' + textureTitle(shown) + ' to ' + textureTitle(name),
+				{ textures: [texture], replacement: name },
+				{ textures: [texture], replacement: shown }
+			)
+		);
 	}
 
 	textureSize(entry: ILayerTextures): string {
@@ -504,7 +608,7 @@ export default class TerrainDocument extends Vue {
 	}
 
 	get canPaintLayer(): boolean {
-		return !!this.info && this.info.paint === true && this.paintLayer !== null;
+		return !!this.info && this.info.paint === true && !!this.paintLayer;
 	}
 
 	get canPaintMaterial(): boolean {
@@ -840,6 +944,34 @@ export default class TerrainDocument extends Vue {
 	min-height: 0;
 	overflow-y: auto;
 	padding: 2px 10px 8px;
+}
+.layer-textures {
+	margin-bottom: 6px;
+}
+.more {
+	display: flex;
+	align-items: center;
+	margin: 4px 0;
+	color: #abb3bd;
+	cursor: pointer;
+}
+.more:hover {
+	color: #fff;
+}
+/* CSS triangle: glyph arrows are not in the packaged font. */
+.caret {
+	width: 0;
+	height: 0;
+	margin: 0 6px 0 2px;
+	border-left: 5px solid #8da1b6;
+	border-top: 4px solid transparent;
+	border-bottom: 4px solid transparent;
+}
+.caret.open {
+	transform: rotate(90deg);
+}
+.layer-textures ::v-deep .picker .label {
+	flex-basis: 90px;
 }
 .section-title {
 	display: flex;

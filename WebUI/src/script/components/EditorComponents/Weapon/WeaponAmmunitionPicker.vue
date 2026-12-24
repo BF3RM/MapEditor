@@ -24,6 +24,7 @@
 					:title="option.title"
 					@click="pick(option)"
 				>
+					<img v-if="option.picture" class="picture" :src="option.picture" />
 					<div class="grow">{{ option.label }}</div>
 					<span class="muted">{{ option.detail }}</span>
 				</div>
@@ -45,6 +46,7 @@ export interface PickerOption {
 	label: string;
 	detail?: string;
 	title?: string;
+	picture?: string | null;
 }
 
 const listLimit = 60;
@@ -187,6 +189,12 @@ export default class WeaponAmmunitionPicker extends Vue {
 .choice .muted {
 	flex: 0 0 auto;
 	padding-left: 10px;
+}
+.picture {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	margin: 2px 8px 2px 0;
 }
 .choice .grow {
 	overflow: hidden;

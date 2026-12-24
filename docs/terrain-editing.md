@@ -21,12 +21,13 @@ It paints the level's heightfield through VU's
   - **Sculpt:** Raise, Lower, Flatten and Smooth, with radius (2.5 to 200 m, default 12) and strength
     (0.05 to 50 m/s, default 2), each with a slider and a number field. Flatten goes to the height under
     the first press, or to an elevation typed in metres;
-  - **Visual Layers:** the terrain's native layers as Rime reads them, with the scatter meshes of each,
-    and **Paint selected layer**. Its strength is in percent, and at 100 % the centre of the brush is covered
-    in a fifth of a second. Shift erases coverage;
-  - **Layer Textures:** the textures that the selected layer repeats, or those of all layers when none is selected,
-    and the metres that one repeat covers. A new size shows at once for everybody and is one undo step. Layers that
-    show a texture with one size change together, and the panel names them. **Open shader** opens a ground surface with
+  - **Visual Layers:** the terrain's native layers as Rime reads them, with the area that each covers and its
+    scatter meshes, and **Paint selected layer**. Its strength is in percent, and at 100 % the centre of the
+    brush is covered in a fifth of a second. Shift erases coverage;
+  - **Layer Textures:** the textures that the selected layer repeats, and the metres that one repeat covers. Normals and
+    masks are under **More textures**. A new size shows at once for everybody and is one undo step. Layers that
+    show a texture with one size change together, and the panel names them. Click a texture to show another one that the
+    level loads. It changes at all sizes and in all layers that show it. **Open shader** opens a ground surface with
     the texture in the shader editor, for all other changes;
   - **Color:** a color for the color map of the terrain and **Paint color**. The game multiplies the ground with
     the color map. Gray (`#808080`) leaves it as it is. Shift erases painted color. A terrain
