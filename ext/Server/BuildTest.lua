@@ -25,6 +25,8 @@ function BuildTest:__init()
 	-- '' | 'preparing' (the compiler reads the build) | 'starting' (clients stage the build) | 'loading' | 'testing' |
 	-- 'returning'
 	self.m_State = ''
+	-- The name of the player who started the test
+	self.m_Author = nil
 	-- Counts successful project edits outside transactions, see Changed
 	self.m_Changes = 0
 	-- What clients stage: { id, data, name, toc, sb }. toc and sb are the bundle files.
@@ -204,6 +206,7 @@ function BuildTest:OnStart(p_Player)
 	end
 
 	self.m_State = 'preparing'
+	self.m_Author = p_Player.name
 	m_Logger:Write(p_Player.name .. ' started a Test Build of revision ' .. self.m_Build.id)
 	self:SendStatus(nil, 'starting', 'Reading the build.')
 end
@@ -342,9 +345,21 @@ function BuildTest:OnReturn(p_Player)
 	self:SendStatus(nil, 'returning', 'Reloading the saved project.')
 end
 
+---Puts the author on a side that can choose a weapon of the build.
+function BuildTest:ChooseSide(p_Player)
+	local s_Teams = WeaponLoadouts:TeamsWith(json.decode(self.m_Build.data).loadouts or {})
+
+	if next(s_Teams) ~= nil and not s_Teams[p_Player.teamId] then
+		p_Player.teamId = next(s_Teams)
+	end
+end
+
 ---A client is in the level: after each level load, and when a player joins during the test.
 function BuildTest:OnClientReady(p_Player)
 	if self.m_State == 'testing' then
+		if p_Player.name == self.m_Author then
+			self:ChooseSide(p_Player)
+		end
 		self:SendStatus(p_Player, 'testing', 'Switch to playing mode to spawn. Editing, saving and building wait until Return to Editing.')
 	elseif self.m_State ~= '' then
 		self:SendStatus(p_Player, self.m_State == 'returning' and 'returning' or 'starting')

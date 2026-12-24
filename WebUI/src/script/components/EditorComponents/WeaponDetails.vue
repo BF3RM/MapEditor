@@ -25,11 +25,8 @@
 						@click="selected = row.key"
 					>
 						<div class="label">
-							<span v-if="part || search" :class="{ explained: row.hint }"
-								>{{ row.label }}{{ row.unit ? ' (' + row.unit + ')' : '' }}</span
-							>
-							<span v-else :class="{ explained: row.hint }"
-								>{{ row.label }}<span v-if="row.unit" class="unit"> ({{ row.unit }})</span></span
+							<span :class="{ explained: row.hint }"
+								>{{ row.label }}{{ row.unit ? '\u00a0(' + row.unit + ')' : '' }}</span
 							>
 						</div>
 						<div class="value">
@@ -854,9 +851,6 @@ export default class WeaponDetails extends Vue {
 	padding-right: 6px;
 	color: #abb3bd;
 	line-height: 16px;
-}
-.unit {
-	color: #6b737c;
 }
 .value {
 	flex: 1 1 0;

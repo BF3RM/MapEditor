@@ -118,6 +118,34 @@ function WeaponLoadouts:List()
 	return { level = SharedUtils:GetLevelName():lastSegment(), mode = SharedUtils:GetCurrentGameMode(), kits = s_Kits }
 end
 
+---The ids of the teams whose kits have one of the weapons that a build adds.
+---@param p_Choices table[] of WeaponLoadouts:Choices
+---@return table<integer, boolean>
+function WeaponLoadouts:TeamsWith(p_Choices)
+	local s_Added = {}
+	local s_Teams = {}
+
+	for _, l_Choice in ipairs(p_Choices) do
+		if l_Choice.weapon ~= nil then
+			s_Added[l_Choice.weapon.instance:lower()] = true
+		end
+	end
+
+	for _, l_Kit in ipairs(self:List().kits) do
+		for _, l_Slot in ipairs(l_Kit.slots) do
+			for _, l_Weapon in ipairs(l_Slot.choices) do
+				if s_Added[l_Weapon.instance:lower()] then
+					for _, l_Team in ipairs(l_Kit.teams) do
+						s_Teams[l_Team] = true
+					end
+				end
+			end
+		end
+	end
+
+	return s_Teams
+end
+
 ---{ weapon = its unlock, part = the slot's part in List, replace = the choice it takes the place of, or nil }
 function WeaponLoadouts:Assign(p_Op, p_Args)
 	local s_Unlock, s_Error = GameplayEdits:FindUnlock(p_Args.weapon)

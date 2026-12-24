@@ -281,8 +281,12 @@ export default class EditorToolbar extends Vue {
 		this.viewMenuOpen = false;
 	}
 
+	// Esc closes only the menu and keeps the selection.
 	onKey(event: KeyboardEvent) {
-		if (keyName(event) === 'escape') this.closeMenus();
+		if (keyName(event) !== 'escape' || (this.openMenu === null && !this.viewMenuOpen)) return;
+
+		this.closeMenus();
+		event.stopPropagation();
 	}
 
 	get menus(): IMenuEntry[] {
