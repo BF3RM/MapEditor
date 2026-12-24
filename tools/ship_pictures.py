@@ -41,7 +41,7 @@ def main():
         subprocess.run(command, cwd=folder, check=True)
 
         # Decals and collision shapes show only the background. Without a picture their tile has the symbol of the type.
-        command = ['magick', '*.png', '-fuzz', '3%', '-format', '%f %@\n', 'info:']
+        command = ['magick', 'identify', '-fuzz', '3%', '-format', '%f %@\n', '*.png']
         boxes = subprocess.run(command, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
         empty = {Path(name).stem for name, box in map(str.split, boxes.splitlines()) if box.startswith('0x0')}
 
