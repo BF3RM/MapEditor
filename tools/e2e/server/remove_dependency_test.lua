@@ -28,6 +28,8 @@ ResourceManager = { MountSuperBundle = function() end, FindDatabasePartition = f
 	GetBundlesFromMountedSuperBundle = function(_, p_Name) return { p_Name } end }
 BuildTest = { IsActive = function() return false end, Changed = function() s_Changes = s_Changes + 1 end }
 GameObjectManager = { m_GameObjects = { TREE = { name = 'Props/Lamp', blueprintCtrRef = { partitionGuid = 'AAAA' } } } }
+local s_Unplaced = {}
+ServerTransactionManager = { GetUnplacedRecords = function() return s_Unplaced end }
 dofile('ext/Shared/Modules/ProjectDependencies.lua')
 
 local function Record(p_Id)
@@ -52,6 +54,11 @@ Check('one that nothing uses leaves the project, and every client hears it', s_A
 	#ProjectDependencies:Get() == 1 and s_Changes == 1)
 
 GameObjectManager.m_GameObjects = {}
+s_Unplaced = { { name = 'Props/Lamp', blueprintCtrRef = { partitionGuid = 'AAAA' } } }
+ProjectDependencies:OnRemove('ALICE', 'aaaa')
+Check('one that an unplaced object needs stays', not s_Answer.ok and #ProjectDependencies:Get() == 1)
+
+s_Unplaced = {}
 ProjectDependencies:OnRemove('ALICE', 'aaaa')
 Check('the first one goes once its object is deleted', s_Answer.ok and #ProjectDependencies:Get() == 0)
 
