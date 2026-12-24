@@ -61,6 +61,8 @@ jobs:
           sparse-checkout: in/map_saves
       - name: Install Lua 5.4
         run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Install a build of the editor on a server
+        run: python3 tools/e2e/server/level_ship_test.py
       - name: Release config matches the dev config
         # The release workflow ships Config.release.lua in place of Config.lua. Anything missing from
         # it reads as nil in a release build, so the two may differ only in LOGGER_ENABLED.
