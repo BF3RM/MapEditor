@@ -64,15 +64,19 @@ both for a backup.
 
 1. **File > Test Build** builds the project and loads the result for everybody on the server.
    **Return to Editing** at the top brings the project back.
-2. **File > Save and Build Playable Mod** writes a mod to the server's `Admin/Authoring/builds`. The window says how to
-   install it: copy the folder to `Admin/Mods` of the server that you play on, and add its name to `Admin/ModList.txt`.
-   With Python on the server, one command does both. Run it in the folder of the editor:
+2. **File > Save and Build Playable Mod** writes a mod to the server's `Admin/Authoring/builds`. To install it, copy its
+   folder to `Admin/Mods` of the server that you play on, and add the name of the folder to `Admin/ModList.txt`.
+
+   One command can do both. It needs Python and a git checkout of
+   [MapEditor](https://github.com/BF3RM/MapEditor), because the installed editor does not have the script. Run it in
+   the checkout:
 
    ```
-   python3 tools/level.py ship "<project>" <Server>
+   python3 tools/level.py ship "<project>" <Server> --builds <EditorServer>/Admin/Authoring/builds
    ```
 
-   `<Server>` is the folder with `Admin` in it.
+   `<Server>` is the folder with `Admin` in it of the server that you play on, and `<EditorServer>` that of the server
+   with the editor.
 3. A new map also needs a line in `Admin/MapList.txt`. The tutorial has [an example](shooting-range-walkthrough.md#give-the-range-to-the-players).
 4. Start the server again. The players do not need the editor.
 
