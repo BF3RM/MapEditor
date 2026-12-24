@@ -31,6 +31,11 @@ function CompilerJobs:Submit(p_Operation, p_Request, p_Done, p_Source)
 	return true
 end
 
+---Whether every job that was submitted here is done.
+function CompilerJobs:IsIdle()
+	return next(self.m_Jobs) == nil
+end
+
 function CompilerJobs:OnEngineUpdate()
 	for l_Job, l_Done in pairs(self.m_Jobs) do
 		local s_Result = AssetCompiler:PollJob(l_Job)

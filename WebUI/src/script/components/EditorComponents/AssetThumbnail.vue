@@ -1,22 +1,23 @@
 <template>
-	<img v-if="url" class="asset-thumbnail" :src="url" />
-	<div v-else class="asset-thumbnail-slot">
+	<img v-if="url" :src="url" />
+	<div v-else>
 		<slot></slot>
 	</div>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
-import { Blueprint } from '@/script/types/Blueprint';
+import { Blueprint, type BlueprintSource } from '@/script/types/Blueprint';
+import { assetSource } from '@/script/modules/BlueprintAssets';
 import { signals } from '@/script/modules/Signals';
 import { on } from '@/script/modules/VEXT';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
-import type { CatalogItem } from '@/script/modules/AssetCatalog';
+import { objectItem, type CatalogItem, type ObjectItem } from '@/script/modules/AssetCatalog';
 
-// Captured at twice the 36px tile icon. Change SETTINGS whenever the capture framing or lighting
+// Change SETTINGS whenever the capture framing or lighting
 // in ext/Client/AssetThumbnail.lua changes, so cached images from the old setup are not reused.
-const SIZE = 72;
-const SETTINGS = 'v2';
+const SIZE = 144;
+const SETTINGS = 'v3';
 const MEMORY_LIMIT = 256;
 
 interface ThumbnailRequest {
@@ -25,11 +26,13 @@ interface ThumbnailRequest {
 	instance?: string;
 	variation?: number;
 	guid?: string;
+	// An object that the level does not have.
+	item?: ObjectItem;
 }
 
 type Listener = (url: string) => void;
 
-// Data URLs by key, oldest first. '' marks a key the client could not render.
+// Data URLs by key, oldest first. The client remembers which keys it could not render, until the next level.
 const urls = new Map<string, string>();
 const listeners = new Map<string, Set<Listener>>();
 
@@ -39,8 +42,8 @@ const overrideState = Vue.observable({ tick: 0 });
 
 signals.setEBXField.connect(() => setTimeout(() => overrideState.tick++, 0));
 
-// url is missing when the client dropped the request from its full queue. The tile keeps its icon and asks again
-// the next time it is shown.
+// url is missing when the level went away before the picture was made. The tile keeps its icon and asks again the next
+// time it is shown.
 on('Thumbnail', ({ key, url }: { key: string; url?: string }) => {
 	const waiting = listeners.get(key);
 	listeners.delete(key);
@@ -49,8 +52,10 @@ on('Thumbnail', ({ key, url }: { key: string; url?: string }) => {
 		return;
 	}
 
-	urls.delete(key);
-	urls.set(key, url);
+	if (url) {
+		urls.delete(key);
+		urls.set(key, url);
+	}
 
 	if (urls.size > MEMORY_LIMIT) {
 		urls.delete(urls.keys().next().value as string);
@@ -74,10 +79,11 @@ function request(message: ThumbnailRequest, listener: Listener) {
 	if (!waiting) {
 		waiting = new Set();
 		listeners.set(message.key, waiting);
-		window.vext.SendEvent('Thumbnail', message);
 	}
 
 	waiting.add(listener);
+	// Also when a tile waits already, because one out of view has asked with the key only.
+	window.vext.SendEvent('Thumbnail', message);
 }
 
 function cancel(key: string, listener: Listener) {
@@ -102,15 +108,19 @@ function hash(text: string): string {
 	return (value >>> 0).toString(16);
 }
 
-function blueprintRequest(blueprint: Blueprint): ThumbnailRequest {
-	const source = blueprint.getSource();
+function blueprintRequest(source: BlueprintSource): ThumbnailRequest {
 	return { key: ['bp', source.partition, source.instance, source.variation, SIZE, SETTINGS].join(':'), ...source };
 }
 
 // The key does not need the blueprint, so a picture that was made once also shows on levels that do not have the asset.
 function catalogRequest(catalog: CatalogItem, blueprint: Blueprint | null): ThumbnailRequest {
 	const key = ['catalog', catalog.id.toLowerCase(), catalog.revision, SIZE, SETTINGS].join(':');
-	return { key, ...blueprint?.getSource() };
+
+	if (blueprint) {
+		return { key, ...blueprint.getSource() };
+	}
+
+	return { key, item: objectItem(catalog) || undefined };
 }
 
 function materialRequest(entry: MaterialEntry): ThumbnailRequest | null {
@@ -134,16 +144,29 @@ export default class AssetThumbnail extends Vue {
 	@Prop()
 	asset: any;
 
+	// A tile out of view only shows a picture that exists.
+	@Prop({ default: true })
+	inView!: boolean;
+
 	url = '';
 
 	private key = '';
 
-	// Loaded blueprints, installed catalog items, and materials of level objects. Anything else keeps the default slot.
+	// Loaded blueprints, prefabs of the project, installed catalog items, and materials of level objects. Anything else keeps the default slot.
 	get request(): ThumbnailRequest | null {
+		const request = this.assetRequest;
+		return request && !this.inView ? { key: request.key } : request;
+	}
+
+	private get assetRequest(): ThumbnailRequest | null {
 		const asset = this.asset;
 
 		if (asset instanceof Blueprint) {
-			return blueprintRequest(asset);
+			return blueprintRequest(asset.getSource());
+		}
+
+		if (asset && asset.recipe) {
+			return blueprintRequest(assetSource(asset.recipe));
 		}
 
 		if (asset && asset.catalog) {
@@ -160,7 +183,7 @@ export default class AssetThumbnail extends Vue {
 
 	@Watch('request', { immediate: true })
 	onRequest(next: ThumbnailRequest | null, last?: ThumbnailRequest | null) {
-		if (next && next.key === last?.key && next.partition === last.partition) {
+		if (next && next.key === last?.key && (this.url || JSON.stringify(next) === JSON.stringify(last))) {
 			return;
 		}
 
@@ -189,16 +212,3 @@ export default class AssetThumbnail extends Vue {
 	}
 }
 </script>
-
-<style scoped>
-.asset-thumbnail {
-	width: 36px;
-	height: 36px;
-	flex: 0 0 auto;
-	margin-bottom: 4px;
-}
-.asset-thumbnail-slot {
-	display: flex;
-	flex: 0 0 auto;
-}
-</style>

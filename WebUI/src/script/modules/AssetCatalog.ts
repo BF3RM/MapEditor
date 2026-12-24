@@ -12,6 +12,9 @@ export interface CatalogItem {
 	revision: string;
 }
 
+// What Rime needs to read an object from the game.
+export type ObjectItem = Pick<CatalogItem, 'id' | 'name' | 'source'>;
+
 export interface CatalogFacet {
 	name: string;
 	count: number;
@@ -57,6 +60,15 @@ const PLACEABLE_TYPES = [
 
 export function isPlaceableType(type: string): boolean {
 	return PLACEABLE_TYPES.indexOf(type) !== -1;
+}
+
+// Whether a preview can show the object. An effect draws no mesh.
+export function hasMesh(type: string): boolean {
+	return isPlaceableType(type) && type !== 'EffectBlueprint';
+}
+
+export function objectItem({ id, name, source, type }: CatalogItem): ObjectItem | null {
+	return hasMesh(type) ? { id, name, source } : null;
 }
 
 // A readable name for an EBX type: SoldierWeaponBlueprint is "Soldier weapon", RigidMeshAsset "Rigid mesh".

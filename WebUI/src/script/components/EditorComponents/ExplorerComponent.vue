@@ -108,7 +108,7 @@
 			</div>
 
 			<!-- Gameface drops clicks on listeners of single tiles and rows, so the list listens for all of them. -->
-			<div class="cb-main" ref="scroller" @scroll="onScroll" @mousedown="onItemMouseDown">
+			<div class="cb-main" ref="scroller" @scroll="onScroll" @mousedown="onItemMouseDown" @mouseleave="endHover">
 				<div :style="{ height: windowed.top + 'px' }"></div>
 				<template v-if="view === 'grid'">
 					<div class="cb-grid-row" v-for="row in windowed.rows" :key="row.index">
@@ -118,9 +118,9 @@
 							:key="cell.index"
 							:data-idx="cell.index"
 							:class="{ selected: isSelected(cell.item), unavailable: isUnavailable(cell.item) }"
-							:title="itemTitle(cell.item)"
+							:title="popupSource(cell.item) ? null : itemTitle(cell.item)"
 						>
-							<asset-thumbnail :asset="cell.item">
+							<asset-thumbnail class="cb-tile-picture" :asset="cell.item" :in-view="row.inView">
 								<img
 									class="cb-tile-icon"
 									v-if="hasTypeIcon(cell.item)"
@@ -147,10 +147,18 @@
 							:data-idx="cell.index"
 							:class="{ selected: isSelected(cell.item), unavailable: isUnavailable(cell.item) }"
 						>
-							<img class="cb-row-icon" v-if="hasTypeIcon(cell.item)" :src="iconSrc(cell.item.typeName)" />
-							<div class="cb-row-icon" v-else></div>
+							<asset-thumbnail class="cb-row-picture" :asset="cell.item" :in-view="row.inView">
+								<img
+									class="cb-row-icon"
+									v-if="hasTypeIcon(cell.item)"
+									:src="iconSrc(cell.item.typeName)"
+								/>
+								<div class="cb-row-icon" v-else></div>
+							</asset-thumbnail>
 							<span class="cb-row-name">{{ cell.item.fileName }}</span>
-							<span class="cb-row-path" :title="itemTitle(cell.item)">{{ cell.item.name }}</span>
+							<span class="cb-row-path" :title="popupSource(cell.item) ? null : itemTitle(cell.item)">{{
+								cell.item.name
+							}}</span>
 							<img class="cb-get" v-if="canGet(cell.item)" src="@/icons/editor/new/download.svg" />
 							<span class="cb-row-type">{{ typeLabel(cell.item.typeName) }}</span>
 						</div>
@@ -178,6 +186,7 @@
 				</template>
 				<DocumentPreview v-else class="cb-preview-view" :blueprint="previewSource" />
 			</div>
+			<ObjectPopup v-if="hovered" v-bind="hovered" />
 		</div>
 
 		<div class="cb-status">
@@ -254,6 +263,7 @@ import { afterLayout, getPaths, hasLowerCase, hasUpperCase, plural } from '@/scr
 import { library, MaterialEntry, openMaterial, openShader, scanLevel } from '@/script/modules/SurfaceLibrary';
 import {
 	assetCtrRef,
+	assetSource,
 	effectiveOf,
 	instancesOf,
 	placeAsset,
@@ -271,13 +281,17 @@ import PointerLabel from '@/script/components/widgets/PointerLabel.vue';
 import Search from '@/script/components/widgets/Search.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import AssetThumbnail from './AssetThumbnail.vue';
+import ObjectPopup from './ObjectPopup.vue';
 import DocumentPreview from './DocumentPreview.vue';
 import EffectPreview from './Weapon/WeaponEffectPreview.vue';
 import {
 	CatalogCategory,
 	CatalogFacet,
 	CatalogItem,
+	hasMesh,
 	isPlaceableType,
+	ObjectItem,
+	objectItem,
 	searchCatalog,
 	typeLabel
 } from '@/script/modules/AssetCatalog';
@@ -339,10 +353,23 @@ interface Cell {
 	item: Item;
 }
 
+// The object that a popup shows: one that the level has, or one that it does not have.
+interface PopupSource {
+	blueprint: BlueprintSource | null;
+	item: ObjectItem | null;
+}
+
+// What the popup takes.
+interface Hovered extends PopupSource {
+	anchor: DOMRect;
+	picture: string;
+	title: string;
+}
+
 type Source = 'game' | 'installed' | 'favorites' | 'recent' | 'materials' | 'shaders' | 'prefabs';
 
 const TILE_WIDTH = 112;
-const TILE_HEIGHT = 118;
+const TILE_HEIGHT = 170;
 const LIST_HEIGHT = 24;
 const ALL_MAPS_HEIGHT = 32;
 const OVERSCAN_ROWS = 3;
@@ -354,6 +381,9 @@ const CATALOG_SEARCH_DELAY_MS = 250;
 const CATALOG_INDEXING_POLL_MS = 2000;
 // How long an object stays selected before the game loads it for the preview. Not before a double click has ended.
 const PREVIEW_DELAY_MS = DOUBLE_CLICK_MS;
+// How long the pointer stays on an object before the popup opens. An open popup changes to the next object sooner.
+const POPUP_DELAY_MS = 350;
+const POPUP_CHANGE_MS = 80;
 const RELOAD_STATE_KEY = 'veContentBrowserReload';
 const CANNOT_BE_PLACED = 'This kind of asset cannot be placed';
 
@@ -380,7 +410,9 @@ function collect(folder: Folder, out: Blueprint[]) {
 	}
 }
 
-@Component({ components: { PointerLabel, Search, SelectMenu, AssetThumbnail, DocumentPreview, EffectPreview } })
+@Component({
+	components: { PointerLabel, Search, SelectMenu, AssetThumbnail, ObjectPopup, DocumentPreview, EffectPreview }
+})
 export default class ExplorerComponent extends Vue {
 	// Assigned frozen: Vue does not observe the tree or the blueprints in it.
 	root: Folder | null = null;
@@ -428,7 +460,12 @@ export default class ExplorerComponent extends Vue {
 	dragLabel: DragLabel | null = null;
 	failures: { [partitionGuid: string]: string } = {};
 
+	// What the popup shows, or null while it is closed.
+	hovered: Hovered | null = null;
+
 	private previewTimer = 0;
+	private hoverTimer = 0;
+	private hoverIndex = -1;
 	private connections: { disconnect(): void }[] = [];
 	private iconCache: { [type: string]: string } = {};
 	private lastDown = { time: 0, x: 0, y: 0 };
@@ -446,6 +483,8 @@ export default class ExplorerComponent extends Vue {
 			signals.spawnedGameObject.connect(this.onLevelChanged.bind(this)),
 			signals.deletedGameObject.connect(this.onLevelChanged.bind(this)),
 			signals.reveal.connect(this.onReveal.bind(this)),
+			// The popup is outside the editor view, which the game view hides.
+			signals.setActiveView.connect(this.endHover),
 			{ disconnect: on('LargeObject', this.onLargeObject.bind(this)) }
 		];
 		this.onFavoritesChanged();
@@ -459,6 +498,8 @@ export default class ExplorerComponent extends Vue {
 		}
 
 		window.addEventListener('resize', this.resized);
+		// Cohtml sends no mouseleave after the element under the pointer was replaced, as when its picture arrives.
+		document.addEventListener('mousemove', this.onMouseMove);
 		this.$nextTick(this.measure);
 	}
 
@@ -467,8 +508,10 @@ export default class ExplorerComponent extends Vue {
 			connection.disconnect();
 		}
 		window.removeEventListener('resize', this.resized);
+		document.removeEventListener('mousemove', this.onMouseMove);
 		window.clearTimeout(this.catalogTimer);
 		window.clearTimeout(this.previewTimer);
+		window.clearTimeout(this.hoverTimer);
 		if (this.catalogConnected) {
 			closeAssetSession();
 		}
@@ -791,13 +834,13 @@ export default class ExplorerComponent extends Vue {
 	}
 
 	// Only the rows in view are rendered. Spacers keep the scroll height of the full result.
-	get windowed(): { top: number; bottom: number; rows: { index: number; cells: Cell[] }[] } {
+	get windowed(): { top: number; bottom: number; rows: { index: number; inView: boolean; cells: Cell[] }[] } {
 		const columns = this.columns;
 		const rowHeight = this.rowHeight;
 		const rowCount = Math.ceil(this.results.length / columns);
 		const first = Math.max(0, Math.floor(this.scrollTop / rowHeight) - OVERSCAN_ROWS);
 		const last = Math.min(rowCount, Math.ceil((this.scrollTop + this.viewHeight) / rowHeight) + OVERSCAN_ROWS);
-		const rows: { index: number; cells: Cell[] }[] = [];
+		const rows: { index: number; inView: boolean; cells: Cell[] }[] = [];
 
 		for (let row = first; row < last; row++) {
 			const cells: Cell[] = [];
@@ -807,7 +850,8 @@ export default class ExplorerComponent extends Vue {
 				cells.push({ index, item: this.results[index] });
 			}
 
-			rows.push({ index: row, cells });
+			const inView = (row + 1) * rowHeight > this.scrollTop && row * rowHeight < this.scrollTop + this.viewHeight;
+			rows.push({ index: row, inView, cells });
 		}
 
 		return {
@@ -1107,6 +1151,7 @@ export default class ExplorerComponent extends Vue {
 		if (selected) {
 			this.selected = this.results.find((item) => item.id === selected.id) || null;
 		}
+		this.endHover();
 	}
 
 	@Watch('categorized')
@@ -1147,6 +1192,7 @@ export default class ExplorerComponent extends Vue {
 	}
 
 	onScroll() {
+		this.endHover();
 		this.measure();
 	}
 
@@ -1162,7 +1208,7 @@ export default class ExplorerComponent extends Vue {
 
 	openSource(source: Source) {
 		if (source !== this.source) {
-			this.view = source === 'installed' || source === 'materials' || source === 'shaders' ? 'list' : 'grid';
+			this.view = source === 'materials' || source === 'shaders' ? 'list' : 'grid';
 		}
 		this.source = source;
 
@@ -1188,6 +1234,61 @@ export default class ExplorerComponent extends Vue {
 		this.path = this.path.concat(child.name);
 	}
 
+	// The tile or row under the pointer, or null.
+	private itemElement(e: MouseEvent): HTMLElement | null {
+		let target = e.target as HTMLElement | null;
+		while (target && target.getAttribute('data-idx') === null) {
+			target = target.parentElement;
+		}
+		return target;
+	}
+
+	private onMouseMove(e: MouseEvent) {
+		if (e.buttons) {
+			return;
+		}
+
+		const element = (this.$refs.scroller as HTMLElement).contains(e.target as Node) ? this.itemElement(e) : null;
+		const index = element ? parseInt(element.getAttribute('data-idx') as string, 10) : -1;
+		if (index === this.hoverIndex) {
+			return;
+		}
+
+		window.clearTimeout(this.hoverTimer);
+		this.hoverIndex = index;
+		this.hoverTimer = window.setTimeout(() => this.hover(element), this.hovered ? POPUP_CHANGE_MS : POPUP_DELAY_MS);
+	}
+
+	// Null for an item without a popup.
+	popupSource(item: Item): PopupSource | null {
+		const blueprint = item instanceof Blueprint ? item : 'catalog' in item ? item.blueprint : null;
+		const prefab = 'recipe' in item ? assetSource(item.recipe) : null;
+		const source = blueprint && hasMesh(blueprint.typeName) ? blueprint.getSource() : prefab;
+		const object = !source && 'catalog' in item ? objectItem(item.catalog) : null;
+		return inEngine && (source || object) ? { blueprint: source, item: object } : null;
+	}
+
+	private hover(element: HTMLElement | null) {
+		const item = this.results[this.hoverIndex];
+		const source = element && item ? this.popupSource(item) : null;
+		if (!element || !source) {
+			this.hovered = null;
+			return;
+		}
+
+		// The slot of an asset-thumbnail without a picture is no image.
+		const thumbnail = element.firstElementChild as HTMLElement;
+		const picture = thumbnail.tagName === 'IMG' ? (thumbnail as HTMLImageElement).src : '';
+		const anchor = thumbnail.getBoundingClientRect();
+		this.hovered = { ...source, anchor, picture, title: this.itemTitle(item) };
+	}
+
+	endHover() {
+		window.clearTimeout(this.hoverTimer);
+		this.hoverIndex = -1;
+		this.hovered = null;
+	}
+
 	onItemMouseDown(e: MouseEvent) {
 		if (e.button !== 0) {
 			return;
@@ -1199,10 +1300,9 @@ export default class ExplorerComponent extends Vue {
 			return;
 		}
 
-		let target = e.target as HTMLElement | null;
-		while (target && target.getAttribute('data-idx') === null) {
-			target = target.parentElement;
-		}
+		window.clearTimeout(this.hoverTimer);
+		this.hovered = null;
+		const target = this.itemElement(e);
 		if (!target) {
 			return;
 		}
@@ -1306,7 +1406,7 @@ export default class ExplorerComponent extends Vue {
 	}
 
 	hasTypeIcon(item: Item): boolean {
-		return item instanceof Blueprint || 'catalog' in item;
+		return item instanceof Blueprint || 'catalog' in item || 'recipe' in item;
 	}
 
 	isInstalled(item: Item): boolean {
@@ -1756,7 +1856,7 @@ export default class ExplorerComponent extends Vue {
 .cb-grid-row {
 	display: flex;
 	flex-direction: row;
-	height: 118px;
+	height: 170px;
 }
 .cb-tile {
 	display: flex;
@@ -1764,7 +1864,7 @@ export default class ExplorerComponent extends Vue {
 	align-items: center;
 	flex: 0 0 auto;
 	width: 104px;
-	height: 110px;
+	height: 162px;
 	margin: 4px;
 	padding: 6px 4px 0 4px;
 	box-sizing: border-box;
@@ -1784,11 +1884,18 @@ export default class ExplorerComponent extends Vue {
 .cb-row.selected {
 	border-color: #65b5ed;
 }
+.cb-tile-picture {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 92px;
+	height: 92px;
+	flex: 0 0 auto;
+	margin-bottom: 4px;
+}
 .cb-tile-icon {
 	width: 36px;
 	height: 36px;
-	flex: 0 0 auto;
-	margin-bottom: 4px;
 }
 .cb-tile-name,
 .cb-tile-type {
@@ -1844,6 +1951,18 @@ export default class ExplorerComponent extends Vue {
 	height: 16px;
 	flex: 0 0 16px;
 	margin-right: 6px;
+}
+.cb-row-picture {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	flex: 0 0 auto;
+	margin-right: 6px;
+}
+.cb-row-picture .cb-row-icon {
+	margin-right: 0;
 }
 .cb-row-name {
 	display: block;

@@ -13,6 +13,7 @@ import SpawnGameObjectCommand from '@/script/commands/SpawnGameObjectCommand';
 import { ListAssetsMessage } from '@/script/messages/MessagesIndex';
 import { asList } from '@/script/modules/VEXT';
 import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetVersion, signals } from '@/script/modules/Signals';
+import type { BlueprintSource } from '@/script/types/Blueprint';
 import { GameObject } from '@/script/types/GameObject';
 import Instance from '@/script/types/ebx/Instance';
 import Partition from '@/script/types/ebx/Partition';
@@ -114,6 +115,11 @@ export function assetCtrRef(recipe: IAssetRecipe) {
 		new Guid(recipe.partitionGuid),
 		new Guid(recipe.guid)
 	);
+}
+
+/** What the game needs to draw an asset. Each version has a guid of its own. */
+export function assetSource({ partitionGuid, guid }: IAssetRecipe): BlueprintSource {
+	return { partition: partitionGuid.toLowerCase(), instance: guid.toLowerCase(), variation: 0 };
 }
 
 /** Places one instance of an asset. */

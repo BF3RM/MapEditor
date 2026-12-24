@@ -4,6 +4,7 @@
 -- no physics, no network id and no game object, so neither gameplay nor world picking can reach them.
 
 local viewport = require 'NativeViewport'
+local ObjectBundle = require 'ObjectBundle'
 
 -- creatingPreview is set while a preview creates entities, which the editor's entity creation hooks then skip.
 local DocumentPreview = { creatingPreview = false }
@@ -14,6 +15,8 @@ local SLOT_SPACING = 2000
 local REFRESH_FRAMES = 30
 local MAX_BLUEPRINT_DEPTH = 8
 local FOV = math.rad(45)
+-- Degrees in a second.
+local TURN_SPEED = 40
 -- How much larger the view is than a model that is framed from the side.
 local SIDE_MARGIN = 1.15
 -- Intensities of the light. LIGHT shows a texture in its own colors.
@@ -114,8 +117,16 @@ local function collect(source)
 			local gameObject = GameObjectManager:GetGameObject(tostring(guid))
 			if gameObject then collectObject(gameObject, models, seen) end
 		end
+	elseif source.loaded then
+		collectBlueprint(source.loaded, LinearTransform(), 0, models, 0)
+		for _, model in ipairs(models) do
+			if model.variation == 0 and model.data.mesh then
+				model.variation = source.variations[tostring(model.data.mesh.instanceGuid)] or 0
+			end
+		end
 	elseif source.partition and source.instance then
-		local blueprint = ResourceManager:FindInstanceByGuid(Guid(source.partition), Guid(source.instance))
+		local blueprint = AssetFactory:Resolve(source.instance, 0, true)
+			or ResourceManager:FindInstanceByGuid(Guid(source.partition), Guid(source.instance))
 		if blueprint then collectBlueprint(blueprint, LinearTransform(), source.variation or 0, models, 0) end
 	end
 	return models
@@ -128,7 +139,7 @@ local function signature(models)
 	return table.concat(ids, ',')
 end
 
-local function createCopy(model, transform)
+local function createCopy(model, transform, compartment)
 	local source = model.data
 	local data = StaticModelEntityData()
 	data.mesh = source.mesh
@@ -143,6 +154,7 @@ local function createCopy(model, transform)
 	params.transform = transform
 	params.variationNameHash = model.variation
 	params.networked = false
+	if compartment then params.compartment = compartment end
 	local entity = EntityManager:CreateEntity(data, params)
 	if not entity then return end
 	entity:Init(Realm.Realm_Client, true)
@@ -185,7 +197,8 @@ function DocumentPreview:removeLight()
 	self.light = nil
 end
 
--- Replaces the copies and keeps the render target view.
+-- Replaces the copies and keeps the render target view. source: {guids} of level objects, {partition, instance, variation}
+-- of a blueprint, {loaded, compartment, variations} from an ObjectBundle, or {models}.
 function DocumentPreview:SetSource(source)
 	self:destroyCopies()
 	self.source = source
@@ -205,7 +218,7 @@ function DocumentPreview:SetSource(source)
 		for index, model in ipairs(models) do
 			local placed = model.transform
 			local transform = LinearTransform(placed.left, placed.up, placed.forward, placed.trans - anchor + origin)
-			local entity, data = createCopy(model, transform)
+			local entity, data = createCopy(model, transform, source.compartment)
 			if entity then
 				self.copies[#self.copies + 1] = entity
 				self.modelCopies[index] = entity
@@ -409,7 +422,35 @@ function DocumentPreview:Update(view)
 	return id, ''
 end
 
+function DocumentPreview:closeBundle()
+	if not self.bundle then return end
+	self:destroyCopies()
+	self.source = nil
+	self.bundle:Close()
+	self.bundle = nil
+end
+
+-- Shows a catalog item that the level does not have, once it is loaded.
+function DocumentPreview:LoadItem(item)
+	self:closeBundle()
+	self:destroyCopies()
+	self:destroyTarget()
+	self.source = nil
+	self.loading = true
+	self.bundle = ObjectBundle.Open({item}, function(message)
+		self.loading = false
+		if message then
+			reply(self.id, 0, message)
+			return
+		end
+		self:SetSource(self.bundle:Source(item) or {})
+		reply(self.id, self:Update(self.view))
+	end, true)
+	reply(self.id, 0, 'Getting the object from the game')
+end
+
 function DocumentPreview:Close()
+	self:closeBundle()
 	self:destroyCopies()
 	self:removeLight()
 	self:destroyTarget()
@@ -436,6 +477,22 @@ Events:Subscribe('MapEditor:DocumentPreview', function(message)
 		return
 	end
 
+	if request.item then
+		if not preview then
+			preview = DocumentPreview.New()
+			preview.id = id
+			byId[id] = preview
+		end
+		preview.view = request
+		if preview.key ~= request.item.id then
+			preview.key = request.item.id
+			preview:LoadItem(request.item)
+		elseif not preview.loading then
+			reply(id, preview:Update(request))
+		end
+		return
+	end
+
 	local source = request.blueprint or {guids = request.guids or {}}
 	local key = source.guids and table.concat(source.guids, ',') or source.instance .. ',' .. source.variation
 	if not preview then
@@ -449,12 +506,20 @@ Events:Subscribe('MapEditor:DocumentPreview', function(message)
 		byId[id] = preview
 	elseif preview.key ~= key then
 		preview.key = key
+		preview:closeBundle()
 		preview:SetSource(source)
 	end
 	reply(id, preview:Update(request))
 end)
 
-Events:Subscribe('Engine:Update', function()
+Events:Subscribe('Engine:Update', function(delta)
+	for preview in pairs(previews) do
+		if preview.target and preview.view.turn then
+			preview.view.yaw = (preview.view.yaw + TURN_SPEED * delta) % 360
+			preview:Update(preview.view)
+		end
+	end
+
 	frames = frames + 1
 	if frames < REFRESH_FRAMES then return end
 	frames = 0

@@ -5,7 +5,8 @@ The Content Browser lists every object of the installed game under **All maps**.
 ## What the author sees
 
 - An object that the level does not have has a small arrow beside its type. After it is selected for 0.5 seconds, the game loads it and the preview shows it. An effect plays there.
-- The browser keeps a picture of each object that it loaded once, also for other levels.
+- The browser makes a picture of each object that comes into view and keeps it on the computer of the author, also for other levels. An object without a mesh keeps its symbol.
+- When the pointer stays on an object, a larger preview opens above it and the object turns.
 - An object above 5 MB says so while it loads, because every player receives it.
 - An object that cannot load into the running level comes with the next one. The browser then offers **Save and Reload**, and **Remove from project**.
 
@@ -19,7 +20,13 @@ The Content Browser lists every object of the installed game under **All maps**.
 
 The project keeps a record for each object with a placement: the catalog item, the two files and the blueprints in the bundle. A save without the last placement has no record. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.
 
-A loaded bundle stays until a project loads, also when the author only looked at its object.
+A loaded bundle stays until a project loads, also when the author selected its object and did not place it.
+
+## Pictures
+
+Pictures and the preview under the pointer must not add anything to the level, so they do not use the bundles above. `ext/Client/ObjectBundle.lua` asks `ext/Server/ObjectBundles.lua` for a bundle of its own. Rime makes it for up to 32 objects of one source at a time, because it reads the whole source for the first of them. Only the client of the author gets the files. It loads them into a compartment of its own, and deletes them after the last picture.
+
+`ext/Client/AssetThumbnail.lua` draws up to 8 objects at a time, each in a view of its own. The answer to an author's own request to Rime comes after the group that Rime works on.
 
 ## Full detail of the expansion packs
 

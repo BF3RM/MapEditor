@@ -304,6 +304,7 @@ local function finishClear()
 	ResourceManager:EndClear(model.clearing)
 	ResourceManager:DestroyDynamicCompartment(model.compartment)
 	ResourceManager:UnmountSuperBundle(model.name)
+	ResourceManager:RemovePreviewBundle(model.name)
 	model = nil
 end
 
