@@ -162,7 +162,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	public static CreateWithTransferData(gameObjectTransferData: GameObjectTransferData) {
-		return new this(
+		const gameObject = new this(
 			gameObjectTransferData.guid,
 			gameObjectTransferData.name,
 			gameObjectTransferData.transform,
@@ -179,6 +179,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			gameObjectTransferData.blueprintOverrides,
 			gameObjectTransferData.isMadeInPlay
 		);
+		gameObject._raycastEnabled = gameObjectTransferData.isSelectable !== false;
+		return gameObject;
 	}
 
 	public descendantOf(parentGameObject: GameObject): boolean {
@@ -221,11 +223,13 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 				.map((part) => {
 					const partData = part.getGameObjectTransferData();
 					partData.isEnabled = part.enabled || !this.enabled;
+					partData.isSelectable = part.raycastEnabled;
 					return partData;
 				});
 			const deletedParts = [this, ...descendants].flatMap((part) => part.deletedParts);
 			data.parts = [...changedParts, ...deletedParts];
 			data.isEnabled = this.enabled;
+			data.isSelectable = this.raycastEnabled;
 		}
 
 		return data;

@@ -18,6 +18,10 @@
 			<div class="enable-container icon-container">
 				<img :src="enabledIcnSrc" v-tooltip="'Visible'" />
 			</div>
+			<!-- As the eye: 'node-toggle-raycast'. -->
+			<div class="raycast-container icon-container">
+				<img :src="raycastEnabledIcnSrc" v-tooltip="'A click in the level can select it'" />
+			</div>
 			<div
 				class="selectable-container icon-container"
 				@mousedown.stop
@@ -165,12 +169,6 @@ export default class ExpandableTreeSlot extends Vue {
 		return node;
 	}
 
-	@Emit('node:toggle-raycast-enable')
-	public ToggleRaycastEnabled(e: MouseEvent, node: Node) {
-		e.stopPropagation();
-		return node;
-	}
-
 	// The square next to the eye = multi-select checkbox: toggles this object in/out of
 	// the current selection (shows an X when selected). Handled in HierarchyComponent.
 	@Emit('node:toggle-select')
@@ -217,8 +215,8 @@ export default class ExpandableTreeSlot extends Vue {
 	display: flex;
 	align-content: center;
 	height: 100%;
-	width: 45px;
-	min-width: 45px;
+	width: 66px;
+	min-width: 66px;
 	align-items: center;
 
 	.icon-container {

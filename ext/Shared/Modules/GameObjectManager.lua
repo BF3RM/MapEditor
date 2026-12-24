@@ -692,7 +692,8 @@ function GameObjectManager:SpawnInPlace(p_SenderName, p_TransferData)
 	return s_IsSpawned
 end
 
----A spawned object has the name of its blueprint and is enabled. This gives it the name and the state that it had.
+---A spawned object has the name of its blueprint, is enabled and can be selected. This gives it the name and the state that
+---it had.
 ---@param p_TransferData table
 ---@param p_Replaced GameObject|nil the object in whose place it is. The editor still shows that one.
 function GameObjectManager:RestoreNameAndState(p_TransferData, p_Replaced)
@@ -709,7 +710,8 @@ function GameObjectManager:RestoreNameAndState(p_TransferData, p_Replaced)
 		table.insert(s_Results, {
 			type = p_Type,
 			gameObjectTransferData = { guid = s_GameObject.guid, origin = s_GameObject.origin, name = s_GameObject.name,
-				transform = s_GameObject.transform, variation = s_GameObject.variation },
+				transform = s_GameObject.transform, variation = s_GameObject.variation,
+				isSelectable = s_GameObject.isSelectable },
 		})
 	end
 
@@ -733,6 +735,13 @@ function GameObjectManager:RestoreNameAndState(p_TransferData, p_Replaced)
 		AddResult(CARType.DisabledGameObject)
 	elseif p_Replaced ~= nil and p_Replaced.isEnabled == false then
 		AddResult(CARType.EnabledGameObject)
+	end
+
+	if p_TransferData.isSelectable == false then
+		s_GameObject:SetSelectable(false)
+		AddResult(CARType.SetSelectable)
+	elseif p_Replaced ~= nil and p_Replaced.isSelectable == false then
+		AddResult(CARType.SetSelectable)
 	end
 
 	if #s_Results > 0 and SharedUtils:IsClientModule() then
@@ -1871,6 +1880,19 @@ function GameObjectManager:DisableGameObject(p_Guid)
 	return true
 end
 
+function GameObjectManager:SetSelectable(p_Guid, p_IsSelectable)
+	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
+
+	if s_GameObject == nil then
+		m_Logger:Write("SetSelectable: no object " .. tostring(p_Guid))
+		return false
+	end
+
+	s_GameObject:SetSelectable(p_IsSelectable)
+
+	return true
+end
+
 function GameObjectManager:SetTransform(p_Guid, p_LinearTransform, p_UpdateCollision)
 	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
 
@@ -1913,7 +1935,8 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	-- Back to the variation of the level's own object (undo), and nothing else differs from it: put that object back. A
 	-- spawned one is a custom object, which a save keeps.
 	if s_Vanilla ~= nil and s_Vanilla.variation == p_Variation and s_Vanilla.name == s_GameObject.name and
-		s_Vanilla.isEnabled == s_GameObject.isEnabled and #s_Parts == 0 and not s_GameObject:HasOverrides() and
+		s_Vanilla.isEnabled == s_GameObject.isEnabled and s_Vanilla.isSelectable == s_GameObject.isSelectable and
+		#s_Parts == 0 and not s_GameObject:HasOverrides() and
 		GameObject.IsSameTransform(s_Vanilla.transform, s_GameObject.transform) and
 		not BlueprintRecords:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) and
 		self:RestoreReplacedVanilla(p_Guid) then

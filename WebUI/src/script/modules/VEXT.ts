@@ -73,6 +73,7 @@ export default class VEXTInterface {
 			SetVariation: signals.setVariation.emit,
 			EnabledGameObject: signals.enabledGameObject.emit,
 			DisabledGameObject: signals.disabledGameObject.emit,
+			SetSelectable: (result: CommandActionResult) => editor.onSetSelectable(result),
 			SetField: signals.setEBXField.emit,
 			TerrainStrokeApplied: (result: CommandActionResult) => editor.terrainBrush.onStrokeApplied(result.raw),
 			TerrainStrokeReverted: (result: CommandActionResult) => editor.terrainBrush.onStrokeReverted(result.raw)

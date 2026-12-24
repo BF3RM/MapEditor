@@ -28,6 +28,7 @@ import { signals } from '@/script/modules/Signals';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
+import SetSelectableCommand from '@/script/commands/SetSelectableCommand';
 import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
@@ -294,11 +295,10 @@ export default class Editor {
 		this.execute(new DisableGameObjectCommand(this.getGameObjectByGuid(guid)!.getGameObjectTransferData()));
 	}
 
-	public ToggleRaycastEnabled(guid: Guid, enabled: boolean) {
-		const go = this.getGameObjectByGuid(guid);
-		if (go) {
-			go.raycastEnabled = enabled;
-		}
+	/** Whether a click in the level can select this object and its children. */
+	public SetSelectable(guid: Guid, isSelectable: boolean) {
+		const data = this.getGameObjectByGuid(guid)!.getGameObjectTransferData();
+		this.execute(new SetSelectableCommand(data, isSelectable));
 	}
 
 	public getGameObjectByGuidStr(s: string) {
@@ -619,6 +619,19 @@ export default class Editor {
 		const isDeletedVanillaObject = commandActionResult.gameObjectTransferData.isDeleted;
 		gameObject.Disable(); // isDeletedVanillaObject:);
 		gameObject.origin = commandActionResult.gameObjectTransferData.origin;
+	}
+
+	public onSetSelectable(commandActionResult: CommandActionResult) {
+		const { guid, isSelectable, origin } = commandActionResult.gameObjectTransferData;
+		const gameObject = this.getGameObjectByGuid(guid);
+
+		if (gameObject == null) {
+			window.LogError("Attempted to set whether a GameObject that doesn't exist can be selected");
+			return;
+		}
+
+		gameObject.raycastEnabled = isSelectable !== false;
+		gameObject.origin = origin;
 	}
 
 	public onObjectChanged(object: GameObject) {

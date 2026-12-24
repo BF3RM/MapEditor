@@ -18,6 +18,7 @@
 ---@field localTransform LinearTransform
 ---@field variation number|nil
 ---@field isEnabled boolean|nil
+---@field isSelectable boolean|nil saved only when false
 ---@field isDeleted boolean|nil
 ---@field parentData table|nil
 ---@field originalRef table|nil

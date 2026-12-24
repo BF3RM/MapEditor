@@ -30,6 +30,10 @@ function GameObjectSaveData:__init(p_GameObject)
 		self.isEnabled = false
 	end
 
+	if p_GameObject.isSelectable == false then
+		self.isSelectable = false
+	end
+
 	if p_GameObject.originalRef and p_GameObject.originalRef.instanceGuid and p_GameObject.originalRef.partitionGuid then
 		self.originalRef = p_GameObject.originalRef
 	end
@@ -49,6 +53,7 @@ function GameObjectSaveData:GetAsTable()
 		localTransform = self.localTransform,
 		isDeleted = self.isDeleted,
 		isEnabled = self.isEnabled,
+		isSelectable = self.isSelectable,
 		origin = self.origin,
 		timeStamp = self.timeStamp
 	}

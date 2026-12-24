@@ -215,6 +215,14 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 								}
 							}
 						end
+					elseif l_Change == "isSelectable" then
+						s_Command = {
+							type = CommandActionType.SetSelectableCommand,
+							gameObjectTransferData = {
+								guid = l_Guid,
+								isSelectable = l_GameObjectTransferData.isSelectable
+							}
+						}
 					elseif l_Change == "variation" then
 						s_Command = {
 							type = CommandActionType.SetVariationCommand,
