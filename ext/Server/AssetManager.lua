@@ -360,7 +360,22 @@ function AssetManager:Commit(p_Recipe, p_Previous, p_Author, p_Change)
 		return false, s_Err
 	end
 
-	if not self:Store(p_Recipe) then
+	local s_IsStored = DataBaseManager:Transaction(function()
+		if not self:Store(p_Recipe) then
+			return false
+		end
+
+		if p_Previous == nil then
+			-- A deleted asset of this name keeps its versions for Restore.
+			SQL:Query('DELETE FROM ' .. VERSIONS_TABLE .. ' WHERE name = ?', p_Recipe.name)
+		end
+
+		self:KeepVersion(p_Recipe, p_Author, p_Change)
+
+		return true
+	end)
+
+	if not s_IsStored then
 		if p_Previous ~= nil then
 			AssetFactory:SetRecipe(p_Previous)
 		else
@@ -369,13 +384,6 @@ function AssetManager:Commit(p_Recipe, p_Previous, p_Author, p_Change)
 
 		return false, 'database write failed'
 	end
-
-	if p_Previous == nil then
-		-- A deleted asset of this name keeps its versions for Restore.
-		SQL:Query('DELETE FROM ' .. VERSIONS_TABLE .. ' WHERE name = ?', p_Recipe.name)
-	end
-
-	self:KeepVersion(p_Recipe, p_Author, p_Change)
 
 	return true
 end
