@@ -108,8 +108,8 @@ export default defineComponent({
 			// hotkeys (they're mouse-button combos handled in THREEManager), so they're listed
 			// here statically rather than pulled from HOTKEYS.
 			mouseHotkeys: [
-				{ keys: 'LMB', needsAlt: true, description: 'Orbit the camera around the point it looks at.' },
-				{ keys: 'RMB', needsAlt: true, description: 'Zoom the camera toward / away from that point.' },
+				{ keys: 'LMB', needsAlt: true, description: 'Orbit the camera around the selected object.' },
+				{ keys: 'RMB', needsAlt: true, description: 'Zoom the camera toward / away from the selection.' },
 				{ keys: 'LMB', needsCtrl: true, description: 'Add / remove an object from the selection.' },
 				{ keys: 'LMB', description: 'Select an object, or drag a gizmo handle (axis, plane, centre or ring).' },
 				{ keys: 'RMB', description: 'Hold to fly the free camera (with WASD).' },

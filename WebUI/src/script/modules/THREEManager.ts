@@ -13,7 +13,6 @@ import { GIZMO_MODE, LOGLEVEL, WORLD_SPACE } from '@/script/types/Enums';
 import InstanceManager from '@/script/modules/InstanceManager';
 import BoxSelectionWrapper from '@/script/modules/three/BoxSelectionWrapper';
 import { AXES, GizmoHandle, IGizmoView, pickGizmoHandle, snap, snapPosition } from '@/script/modules/GizmoHandles';
-import { focalPointFor } from '@/script/modules/FocalPoint';
 import { Intersection } from 'three';
 import { desktopWindows } from '@/script/modules/DesktopWindows';
 import { levelView } from '@/script/modules/LevelView';
@@ -147,6 +146,9 @@ function makeSelectionStub(): BoxSelectionWrapper {
 const TRANSLATE_SNAP = 0.5;
 const ROTATE_SNAP = THREE.MathUtils.degToRad(5);
 
+/** Without a selection the camera orbits a point this many metres ahead. */
+const DEFAULT_ORBIT_DISTANCE = 10;
+
 export class THREEManager {
 	public scene = new THREE.Scene();
 	private renderer = createRenderer();
@@ -213,7 +215,7 @@ export class THREEManager {
 	// The press itself, when the left button can have hit the gizmo.
 	private ctrlPendingPress: MouseEvent | null = null;
 
-	// What the camera orbits and zooms around: set by F, kept while the camera looks at it.
+	// What the camera orbits and zooms around during the drag.
 	private focalPoint: THREE.Vector3 | null = null;
 
 	// UE-style Alt+left drag: orbit the camera around its focal point.
@@ -717,7 +719,6 @@ export class THREEManager {
 			return;
 		}
 		const { center } = bounds;
-		this.focalPoint = center;
 		const radius = bounds.radius || 1.5; // one object without a box -> small default
 
 		// Distance for the whole sphere to fit inside the narrower side of the Level panel,
@@ -760,12 +761,25 @@ export class THREEManager {
 		this.focus();
 	}
 
-	// The point to orbit or zoom around, from where the camera is now.
+	// The point to orbit or zoom around: the selection, or a point ahead of the camera without one.
 	private updateFocalPoint() {
-		const direction = this.viewAxis().applyQuaternion(this.camera.quaternion);
-		const target = this.computeSelectionBounds()?.center ?? null;
-		const { x, y, z } = focalPointFor(this.camera.position, direction, this.focalPoint, target);
-		this.focalPoint = new THREE.Vector3(x, y, z);
+		const ahead = this.viewAxis().applyQuaternion(this.camera.quaternion).multiplyScalar(DEFAULT_ORBIT_DISTANCE);
+		this.focalPoint = this.computeSelectionBounds()?.center ?? ahead.add(this.camera.position);
+	}
+
+	// A point in view keeps its place on the screen during an orbit or a zoom, so the view does not jump. The
+	// camera turns to a point out of view first.
+	private bringIntoView(point: THREE.Vector3) {
+		this.camera.updateMatrixWorld();
+		const { x, y, z } = point.clone().applyMatrix4(this.camera.matrixWorldInverse);
+		const scale = this.viewScale();
+		const isInView =
+			z < 0 &&
+			x >= -z * levelView.left * scale.x &&
+			x <= -z * levelView.right * scale.x &&
+			y >= -z * levelView.bottom * scale.y &&
+			y <= -z * levelView.top * scale.y;
+		if (!isInView) this.aimAt(point);
 	}
 
 	private beginOrbit(e: MouseEvent) {
@@ -785,7 +799,7 @@ export class THREEManager {
 	}
 
 	// Dolly: move the camera toward/away from the focal point along the line to it (drag
-	// right/up = zoom in), keeping it aimed at that point. Same controlUpdate bridge.
+	// right/up = zoom in). Same controlUpdate bridge.
 	private updateDolly(e: MouseEvent) {
 		if (e.buttons === 0) {
 			this.endDolly();
@@ -803,13 +817,14 @@ export class THREEManager {
 		if (dist < 0.0001) {
 			return;
 		}
+		this.bringIntoView(center);
 		// Drag right or up = zoom in (proportional so it eases as you approach).
 		const move = dx - dy;
 		let newDist = dist * (1 - move * 0.004);
 		if (newDist < 0.5) newDist = 0.5;
 		const newPos = center.clone().add(offset.normalize().multiplyScalar(newDist));
 		this.camera.position.copy(newPos);
-		this.aimAt(center);
+		this.camera.updateMatrixWorld();
 
 		const transform = new LinearTransform().setFromMatrix(this.camera.matrixWorld);
 		window.vext.SendEvent('controlUpdate', { transform });
@@ -824,8 +839,8 @@ export class THREEManager {
 		window.vext.SendEvent('controlEnd');
 	}
 
-	// Orbit the camera around the focal point on a sphere: horizontal drag = azimuth,
-	// vertical drag = elevation, radius (distance to that point) kept constant. The game
+	// Orbit the camera around the focal point on a sphere: horizontal drag = yaw, vertical
+	// drag = pitch, radius (distance to that point) kept constant. The game
 	// freecam is driven through the same controlUpdate bridge focus() uses.
 	private updateOrbit(e: MouseEvent) {
 		if (e.buttons === 0) {
@@ -840,27 +855,19 @@ export class THREEManager {
 		const center = this.focalPoint;
 		if (!center) return;
 		const offset = this.camera.position.clone().sub(center);
-		const radius = offset.length();
-		if (radius < 0.0001) {
+		if (offset.length() < 0.0001) {
 			return;
 		}
-		let theta = Math.atan2(offset.x, offset.z); // azimuth around +Y
-		let phi = Math.acos(THREE.MathUtils.clamp(offset.y / radius, -1, 1)); // polar from +Y
+		this.bringIntoView(center);
+		offset.applyQuaternion(this.camera.quaternion.clone().invert());
 
 		const sens = 0.01;
-		theta -= dx * sens;
-		phi -= dy * sens;
-		const eps = 0.05;
-		phi = THREE.MathUtils.clamp(phi, eps, Math.PI - eps);
-
-		const sinPhi = Math.sin(phi);
-		const newOffset = new THREE.Vector3(
-			radius * sinPhi * Math.sin(theta),
-			radius * Math.cos(phi),
-			radius * sinPhi * Math.cos(theta)
-		);
-		this.camera.position.copy(center.clone().add(newOffset));
-		this.aimAt(center);
+		const steepest = Math.PI / 2 - 0.05;
+		const angles = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
+		const pitch = THREE.MathUtils.clamp(angles.x - dy * sens, -steepest, steepest);
+		this.camera.quaternion.setFromEuler(new THREE.Euler(pitch, angles.y - dx * sens, 0, 'YXZ'));
+		this.camera.position.copy(offset.applyQuaternion(this.camera.quaternion).add(center));
+		this.camera.updateMatrixWorld();
 
 		const transform = new LinearTransform().setFromMatrix(this.camera.matrixWorld);
 		window.vext.SendEvent('controlUpdate', { transform });

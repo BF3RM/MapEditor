@@ -13,7 +13,6 @@ const load = pageLoader(
 		'modules/Hotkey',
 		'modules/HotkeyConfig',
 		'modules/GizmoHandles',
-		'modules/FocalPoint',
 		'types/Enums',
 		'types/primitives/Vec2'
 	],
@@ -138,6 +137,79 @@ test('Ctrl+drag next to the gizmo still moves along X', () => {
 	assert.equal(manager.isGizmoDragging, false);
 	assert.ok(group.position.x > 0);
 	mouse('mouseup', 150, 100, { ctrlKey });
+});
+
+// ---- Alt + mouse ----
+
+const altKey = true;
+const screenOf = (manager, point) => point.clone().project(manager.camera);
+const heading = (manager) => manager.camera.getWorldDirection(new THREE.Vector3());
+
+function orbit({ mouse }, dx, dy = 0, more = {}) {
+	mouse('mousedown', 300, 300, { altKey, ...more });
+	mouse('mousemove', 300 + dx, 300 + dy, { altKey, ...more, buttons: more.button || 1 });
+	mouse('mouseup', 300 + dx, 300 + dy, { altKey, ...more });
+}
+
+test('Alt+LMB orbits a selection that is not in the middle, without a jump', () => {
+	const page = setup([4, 1, 0]);
+	const { manager, object } = page;
+	const before = heading(manager);
+	const place = screenOf(manager, object.position);
+	const distance = manager.camera.position.distanceTo(object.position);
+	orbit(page, 1);
+	assert.ok(heading(manager).angleTo(before) < 0.02, 'the view turned by ' + heading(manager).angleTo(before));
+	orbit(page, 80, 30);
+	assert.ok(heading(manager).angleTo(before) > 0.5);
+	assert.ok(Math.abs(manager.camera.position.distanceTo(object.position) - distance) < 1e-6);
+	assert.ok(screenOf(manager, object.position).distanceTo(place) < 1e-6, 'it stays at its place on the screen');
+	assert.ok(Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(manager.camera.quaternion).y) < 1e-9, 'no roll');
+});
+
+test('Alt+LMB turns to a selection out of view, and orbits it', () => {
+	const page = setup([0, 0, 30]); // behind the camera
+	const { manager, object } = page;
+	orbit(page, 1);
+	assert.ok(heading(manager).angleTo(object.position.clone().sub(manager.camera.position)) < 1e-6);
+	assert.ok(Math.abs(manager.camera.position.distanceTo(object.position) - 20) < 1e-6);
+});
+
+test('Alt+RMB zooms to a selection that is not in the middle, without a turn', () => {
+	const page = setup([4, 1, 0]);
+	const { manager, object } = page;
+	const before = heading(manager);
+	const place = screenOf(manager, object.position);
+	const distance = manager.camera.position.distanceTo(object.position);
+	orbit(page, 50, 0, { button: 2 });
+	assert.ok(heading(manager).angleTo(before) < 1e-6);
+	assert.ok(Math.abs(manager.camera.position.distanceTo(object.position) - distance * 0.8) < 1e-6);
+	assert.ok(Math.abs(screenOf(manager, object.position).x - place.x) < 1e-6);
+});
+
+test('the focal point follows another selection and a moved selection', () => {
+	const page = setup();
+	const { manager, group } = page;
+	manager.focus();
+	const other = new THREE.Object3D();
+	for (const z of [-90, -60]) {
+		other.position.set(0, 0, z); // straight ahead, so the old point is in view too
+		group.selectedGameObjects = [other];
+		const distance = manager.camera.position.distanceTo(other.position);
+		orbit(page, 40);
+		assert.ok(Math.abs(manager.camera.position.distanceTo(other.position) - distance) < 1e-6);
+		manager.camera.position.set(0, 0, 10);
+		manager.camera.quaternion.identity();
+		manager.camera.updateMatrixWorld();
+	}
+});
+
+test('without a selection the zoom does not get stuck', () => {
+	const page = setup();
+	page.group.selectedGameObjects = [];
+	orbit(page, 400, 0, { button: 2 });
+	const { z } = page.manager.camera.position;
+	orbit(page, 100, 0, { button: 2 });
+	assert.ok(z - page.manager.camera.position.z > 3);
 });
 
 done();
