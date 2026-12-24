@@ -13,6 +13,9 @@ NativeViewport = class 'NativeViewport'
 -- Frames between box-refresh requests for the selection (~4/second at 60fps). Fast enough that a
 -- moving vehicle's box tracks it, slow enough to be nothing traffic-wise.
 local BOX_REFRESH_FRAMES = 15
+-- Most markers drawn at once, and how often they are chosen (NearestMarkers).
+local MAX_MARKERS = 200
+local MARKER_REFRESH_FRAMES = 30
 -- Most guids asked for in one RequestBoxes message; the server measures each one it is sent.
 local BOX_REQUEST_LIMIT = 64
 
@@ -269,6 +272,42 @@ function NativeViewport:WithinDrawDistance(p_Transform)
 	return (not s_Ok) or s_Within
 end
 
+--- The markers to draw: the MAX_MARKERS closest to the camera. A project over the entity limit has
+--- thousands, and drawing them all took a client to 1.4 FPS. Chosen anew every MARKER_REFRESH_FRAMES.
+---@return GameObject[]
+function NativeViewport:NearestMarkers()
+	self.m_MarkerTick = (self.m_MarkerTick or 0) - 1
+
+	if self.m_MarkerTick > 0 then
+		return self.m_Markers
+	end
+
+	self.m_MarkerTick = MARKER_REFRESH_FRAMES
+	self.m_Markers = {}
+
+	local s_Camera = ClientUtils:GetCameraTransform()
+	local s_Distances = {}
+
+	for _, l_GameObject in pairs(GameObjectManager.m_Placeholders) do
+		if l_GameObject.transform ~= nil then
+			table.insert(self.m_Markers, l_GameObject)
+
+			local s_Pos, s_Cam = l_GameObject.transform.trans, s_Camera ~= nil and s_Camera.trans or Vec3(0, 0, 0)
+			s_Distances[l_GameObject] = (s_Pos.x - s_Cam.x) ^ 2 + (s_Pos.y - s_Cam.y) ^ 2 + (s_Pos.z - s_Cam.z) ^ 2
+		end
+	end
+
+	if #self.m_Markers > MAX_MARKERS then
+		table.sort(self.m_Markers, function(a, b) return s_Distances[a] < s_Distances[b] end)
+
+		for i = #self.m_Markers, MAX_MARKERS + 1, -1 do
+			self.m_Markers[i] = nil
+		end
+	end
+
+	return self.m_Markers
+end
+
 -- p_List = {xx,xy,xz, yx,yy,yz, zx,zy,zz} from JS (the 3 gizmo axes).
 function NativeViewport:SetGizmoBasis(p_List)
 	if type(p_List) == 'table' and #p_List >= 9 then
@@ -521,8 +560,8 @@ function NativeViewport:OnDraw()
 	-- them. Iterates a dedicated table, not every tracked object, and the flag is checked BEFORE
 	-- the loop so switching the category off costs nothing per frame.
 	if s_Overlays.enabled and s_Overlays.placeholders and GameObjectManager.m_Placeholders ~= nil then
-		for _, l_GameObject in pairs(GameObjectManager.m_Placeholders) do
-			if l_GameObject ~= nil and l_GameObject.transform ~= nil and l_GameObject.isDeleted ~= true
+		for _, l_GameObject in ipairs(self:NearestMarkers()) do
+			if l_GameObject.transform ~= nil and l_GameObject.isDeleted ~= true
 				and self:WithinDrawDistance(l_GameObject.transform) then
 				pcall(function() DrawPlaceholderMarker(l_GameObject.transform, m_ColorPlaceholder) end)
 			end
