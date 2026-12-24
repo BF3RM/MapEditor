@@ -78,7 +78,9 @@ end
 Check('the ring has the radius of the brush', s_Round)
 Check('adds marks', Draw({ marks = { s_Mark, s_Mark } }) == 4 and Draw({ marks = { s_Mark } }) == 6)
 Check('takes the marks away', Draw({ marks = {}, clear = true }) == 0)
-Draw({ ring = s_Ring, marks = { s_Mark } })
+Check('draws the path', Draw({ marks = {}, clear = true, path = { s_Up, s_Up, s_Up } }) == 2)
+Check('keeps the path while the brush moves', Draw({ ring = s_Ring, marks = {} }) == 34)
+Draw({ ring = s_Ring, marks = { s_Mark }, path = { s_Up, s_Up } })
 PlacementTools:OnLevelDestroy()
 Check('forgets all with the level', Draw({ marks = {} }) == 0)
 

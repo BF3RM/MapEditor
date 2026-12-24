@@ -25,7 +25,7 @@ function seeded(seed = 1) {
 const p = (x, y, z) => ({ x, y, z });
 const near = (a, b, by = 1e-6) => assert.ok(M.distance(a, b) < by, JSON.stringify([a, b]));
 const UP = p(0, 1, 0);
-const plain = { turn: 0, tilt: 0, minScale: 1, maxScale: 1, align: false, offset: 0 };
+const plain = { heading: 0, turn: 0, tilt: 0, minScale: 1, maxScale: 1, align: false, offset: 0 };
 
 test('pickWeighted follows the weights and never picks weight 0', () => {
 	const random = seeded();
@@ -83,7 +83,7 @@ test('poseOn follows the slope, also of a wall and of a ceiling', () => {
 
 test('poseOn keeps right angles, the scale and the tilt within their limits', () => {
 	const random = seeded(7);
-	const settings = { turn: 180, tilt: 20, minScale: 0.5, maxScale: 2, align: false, offset: 0 };
+	const settings = { heading: 0, turn: 180, tilt: 20, minScale: 0.5, maxScale: 2, align: false, offset: 0 };
 	for (let i = 0; i < 500; i++) {
 		const { left, up, forward } = M.poseOn(p(0, 0, 0), UP, settings, random);
 		const scale = Math.hypot(up.x, up.y, up.z);
@@ -93,4 +93,52 @@ test('poseOn keeps right angles, the scale and the tilt within their limits', ()
 		near(M.cross(M.normalized(left), M.normalized(up)), M.normalized(forward));
 		assert.ok(up.y / scale >= Math.cos((20 * Math.PI) / 180) - 1e-6);
 	}
+});
+
+test('curveThrough goes through each point, and closes a loop', () => {
+	const points = [p(0, 0, 0), p(10, 0, 0), p(10, 0, 10)];
+	const line = M.curveThrough(points, true, false);
+	points.forEach((point) => assert.ok(line.some((other) => M.distance(point, other) < 1e-6)));
+	near(line[line.length - 1], points[2]);
+	assert.deepEqual(M.curveThrough(points, false, false), points);
+
+	const loop = M.curveThrough(points, true, true);
+	near(loop[loop.length - 1], points[0]);
+	assert.ok(loop.length > line.length);
+	// No jump on the way.
+	loop.slice(1).forEach((point, i) => assert.ok(M.distance(point, loop[i]) < 3));
+	// A straight row of points stays straight.
+	M.curveThrough([p(0, 0, 0), p(5, 0, 0), p(10, 0, 0)], true, false).forEach(({ y, z }) => assert.equal(y + z, 0));
+	assert.deepEqual(M.curveThrough([], true, true), []);
+	assert.equal(M.curveThrough(points.slice(0, 2), true, true).length, 13);
+});
+
+test('pointsAlong keeps the distance along the line, over its corners too', () => {
+	const line = [p(0, 0, 0), p(5, 0, 0), p(5, 0, 5)];
+	const points = M.pointsAlong(line, 2, 200);
+	assert.equal(points.length, 6);
+	near(points[2].position, p(4, 0, 0));
+	near(points[3].position, p(5, 0, 1));
+	near(points[3].direction, p(0, 0, 1));
+	near(points[5].position, p(5, 0, 5));
+	assert.equal(M.pointsAlong(line, 2, 3).length, 3);
+	assert.equal(M.pointsAlong([], 2, 3).length, 0);
+	// Two clicks on the same point.
+	assert.equal(M.pointsAlong([p(0, 0, 0), p(0, 0, 0), p(4, 0, 0)], 2, 9).length, 3);
+});
+
+test('pointsAlong puts no object into the first one of a loop', () => {
+	const square = M.curveThrough([p(0, 0, 0), p(4, 0, 0), p(4, 0, 4), p(0, 0, 4)], false, true);
+	assert.equal(M.pointsAlong(square, 2, 200, true).length, 8);
+	assert.equal(M.pointsAlong(square, 2, 200, false).length, 9);
+});
+
+test('poseOn faces along the path, plus the turn', () => {
+	const stand = (direction, heading = 0) =>
+		M.poseOn(p(0, 0, 0), UP, { ...plain, heading }, seeded(), M.normalized(direction)).forward;
+	near(stand(p(1, 0, 0)), p(1, 0, 0));
+	near(stand(p(1, 1, 0)), p(1, 0, 0));
+	near(stand(p(0, 0, 1), 90), p(1, 0, 0));
+	const steep = stand(p(0, 1, 0));
+	assert.ok(Math.abs(Math.hypot(steep.x, steep.y, steep.z) - 1) < 1e-6);
 });

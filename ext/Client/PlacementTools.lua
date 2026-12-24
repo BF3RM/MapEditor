@@ -12,8 +12,12 @@ local RING_HEIGHT = 0.05
 local RAY_FLAGS = 180 -- DontCheckWater 4 + DontCheckRagdoll 16 + DontCheckCharacter 32 + DontCheckPhantoms 128
 
 local m_RingColor = Vec4(1, 1, 1, 1)
+local m_PathColor = Vec4(1, 0.8, 0.2, 1)
 local m_UpColor = Vec4(0.3, 1, 0.3, 1)
 local m_ForwardColor = Vec4(0.3, 0.6, 1, 1)
+
+-- Above the ground, so that small bumps do not hide the line.
+local m_PathHeight = Vec3(0, 0.2, 0)
 
 local function ToVec3(p_Table)
 	return Vec3(p_Table.x, p_Table.y, p_Table.z)
@@ -30,6 +34,7 @@ end
 function PlacementTools:OnLevelDestroy()
 	self.m_Ring = {}
 	self.m_Marks = {}
+	self.m_Path = {}
 end
 
 ---MapEditor:SurfacePoints { id, points, up, reach }. Answers with { position, normal } or false for each point: the
@@ -50,13 +55,27 @@ function PlacementTools:OnSurfacePoints(p_Json)
 	WebUpdater:Reply(s_Request.id, { surfaces = s_Surfaces })
 end
 
----MapEditor:PlacementPreview { ring, marks, clear }. The marks are added to those that are there.
+---MapEditor:PlacementPreview { ring, marks, clear, path }. The marks are added to those that are there. The path stays
+---until the next clear or path.
 ---@param p_Json string
 function PlacementTools:OnPreview(p_Json)
 	local s_Preview = json.decode(p_Json)
 
 	if s_Preview.clear then
 		self.m_Marks = {}
+		self.m_Path = {}
+	end
+
+	if type(s_Preview.path) == 'table' then
+		self.m_Path = {}
+
+		for i = 2, #s_Preview.path do
+			self.m_Path[i - 1] = {
+				from = ToVec3(s_Preview.path[i - 1]) + m_PathHeight,
+				to = ToVec3(s_Preview.path[i]) + m_PathHeight,
+				color = m_PathColor
+			}
+		end
 	end
 
 	for _, l_Mark in ipairs(s_Preview.marks) do
@@ -88,7 +107,7 @@ function PlacementTools:RingLines(p_Ring)
 end
 
 function PlacementTools:OnDraw()
-	for _, l_Lines in ipairs({ self.m_Ring, self.m_Marks }) do
+	for _, l_Lines in ipairs({ self.m_Ring, self.m_Path, self.m_Marks }) do
 		for _, l_Line in ipairs(l_Lines) do
 			LevelView:DrawLine(l_Line.from, l_Line.to, l_Line.color)
 		end

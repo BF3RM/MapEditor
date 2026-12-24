@@ -16,7 +16,9 @@ export interface Pose {
 }
 
 export interface PlacementSettings {
-	/** Turned by up to this much to both sides. */
+	/** Turned by this much. */
+	heading: number;
+	/** And by up to this much more to both sides. */
 	turn: number;
 	/** Leans over by up to this much. */
 	tilt: number;
@@ -29,6 +31,9 @@ export interface PlacementSettings {
 }
 
 export type Random = () => number;
+
+// The straight pieces of a curve between two of its points.
+const CURVE_STEPS = 12;
 
 const UP: Point = { x: 0, y: 1, z: 0 };
 
@@ -117,8 +122,67 @@ export function pointsInCircle(
 	return points;
 }
 
-/** How an object stands on a point of the ground. */
-export function poseOn(point: Point, normal: Point, settings: PlacementSettings, random: Random): Pose {
+/** A smooth line through the points, or the straight one. */
+export function curveThrough(points: Point[], smooth: boolean, closed: boolean): Point[] {
+	if (points.length < 2) return points;
+	const count = points.length;
+	const isLoop = closed && count > 2;
+	const at = (i: number) => points[isLoop ? (i + count) % count : Math.max(0, Math.min(count - 1, i))];
+	const line = [points[0]];
+
+	for (let i = 0; i < (isLoop ? count : count - 1); i++) {
+		const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+		for (let step = 1; smooth && step < CURVE_STEPS; step++) {
+			// Catmull-Rom: the line goes through b and c, and on the way it turns from a-c to b-d.
+			const t = step / CURVE_STEPS;
+			const mix = (key: 'x' | 'y' | 'z') =>
+				b[key] +
+				0.5 *
+					t *
+					(c[key] -
+						a[key] +
+						t *
+							(2 * a[key] -
+								5 * b[key] +
+								4 * c[key] -
+								d[key] +
+								t * (3 * (b[key] - c[key]) + d[key] - a[key])));
+			line.push({ x: mix('x'), y: mix('y'), z: mix('z') });
+		}
+		line.push(c);
+	}
+	return line;
+}
+
+/** Points on the line, each spacing metres of the line after the one before it, and the way the line goes there. */
+export function pointsAlong(line: Point[], spacing: number, limit: number, closed = false) {
+	const points: { position: Point; direction: Point }[] = [];
+	const length = line.slice(1).reduce((sum, point, i) => sum + distance(line[i], point), 0);
+	// On a loop the last one would stand in the first one.
+	const end = closed ? length - spacing / 2 : length;
+	let walked = 0;
+
+	for (let i = 1; i < line.length && points.length < limit; i++) {
+		const step = distance(line[i - 1], line[i]);
+		const direction = normalized(add(line[i], line[i - 1], -1));
+		while (step > 0 && points.length < limit) {
+			const next = points.length * spacing;
+			if (next > walked + step + 1e-6 || next > end + 1e-6) break;
+			points.push({ position: add(line[i - 1], direction, next - walked), direction });
+		}
+		walked += step;
+	}
+	return points;
+}
+
+/** How an object stands on a point of the ground. Its forward goes along direction as far as the ground allows it. */
+export function poseOn(
+	point: Point,
+	normal: Point,
+	settings: PlacementSettings,
+	random: Random,
+	direction: Point = { x: 0, y: 0, z: 1 }
+): Pose {
 	const between = (min: number, max: number) => min + (max - min) * random();
 	const ground = settings.align ? normal : UP;
 
@@ -126,9 +190,10 @@ export function poseOn(point: Point, normal: Point, settings: PlacementSettings,
 	const lean = rotated(side, ground, between(0, 360));
 	const up = rotated(ground, lean, between(0, settings.tilt));
 
-	// Without a turn, forward is the forward of the level as far as the slope allows it.
-	const level = Math.abs(up.z) > 0.99 ? { x: 0, y: up.z > 0 ? -1 : 1, z: 0 } : { x: 0, y: 0, z: 1 };
-	const left = rotated(normalized(cross(up, level)), up, between(-settings.turn, settings.turn));
+	const isAlongUp = Math.abs(dot(up, direction)) > 0.99;
+	const ahead = isAlongUp ? cross(up, Math.abs(up.x) > 0.9 ? UP : { x: 1, y: 0, z: 0 }) : direction;
+	const turn = settings.heading + between(-settings.turn, settings.turn);
+	const left = rotated(normalized(cross(up, ahead)), up, turn);
 	const scale = between(settings.minScale, settings.maxScale);
 
 	return {

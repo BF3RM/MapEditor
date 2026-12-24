@@ -1,6 +1,16 @@
-import { Vector3 } from 'three';
+import { Matrix4, Vector3 } from 'three';
 import BulkCommand from '@/script/commands/BulkCommand';
-import { isFree, pickWeighted, Point, pointsInCircle, Pose, poseOn, strokeSteps } from '@/script/modules/PlacementMath';
+import {
+	curveThrough,
+	isFree,
+	pickWeighted,
+	Point,
+	pointsAlong,
+	pointsInCircle,
+	Pose,
+	poseOn,
+	strokeSteps
+} from '@/script/modules/PlacementMath';
 import { signals } from '@/script/modules/Signals';
 import { getFilename } from '@/script/modules/Utils';
 import { GameObject } from '@/script/types/GameObject';
@@ -10,7 +20,11 @@ import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 
 /** The most objects of one stroke, and so of one step of the History. */
 export const MAX_OBJECTS = 200;
+/** The most points that the author gives a path. */
+const MAX_PATH_POINTS = 100;
 const MAX_RADIUS = 50;
+// The ground below a path is searched this far above and below it.
+const PATH_REACH = 5;
 const MIN_SPACING = 0.1;
 const STORAGE_KEY = 'objectPainter';
 
@@ -19,7 +33,11 @@ export interface PaintEntry {
 	name: string;
 	weight: number;
 	data: GameObjectTransferData;
+	/** The box of the object along its own axes, in metres. */
+	size: Point;
 }
+
+export type PlacementTool = 'brush' | 'path';
 
 interface Surface {
 	position: Point;
@@ -34,14 +52,22 @@ interface Placement extends Pose {
 const DEFAULTS = {
 	radius: 0,
 	spacing: 1,
+	heading: 0,
 	turn: 180,
 	tilt: 5,
 	minScale: 0.75,
 	maxScale: 1.25,
 	align: false,
-	offset: 0
+	offset: 0,
+	// Only for a path.
+	smooth: true,
+	closed: false,
+	ground: true
 };
 export type PainterSettings = typeof DEFAULTS;
+
+/** Along a path the objects stand in line, as those of a fence do. */
+const PATH_DEFAULTS: PainterSettings = { ...DEFAULTS, spacing: 5, turn: 0, tilt: 0, minScale: 1, maxScale: 1 };
 
 /** The next point for the brush: the direction from the camera, and whether the button is down. */
 interface Target {
@@ -52,11 +78,20 @@ interface Target {
 /**
  * Paints objects of a list onto whatever is under the pointer. While the button is down there are only marks, which
  * the game draws for this author (ext/Client/PlacementTools.lua). The release places all objects as one command.
+ *
+ * The other tool places them along a path. Each click adds a point to it, and Place makes the command.
  */
 export class ObjectPainter {
 	public active = false;
 	public entries: PaintEntry[] = [];
-	public settings: PainterSettings = { ...DEFAULTS };
+	public tool: PlacementTool = 'brush';
+	/** The points that the author has given the path. */
+	public path: Point[] = [];
+	/** The number of objects that Place puts along the path. */
+	public planned = 0;
+
+	private toolSettings = { brush: { ...DEFAULTS }, path: { ...PATH_DEFAULTS } };
+	private plans = 0;
 
 	private painting = false;
 	private released = false;
@@ -69,9 +104,14 @@ export class ObjectPainter {
 
 	constructor() {
 		try {
-			this.update(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'));
+			const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+			for (const tool of ['path', 'brush'] as const) {
+				this.tool = tool;
+				this.update(stored[tool] || {});
+			}
 		} catch (e) {
 			// The storage only spares the author to set it again.
+			this.tool = 'brush';
 		}
 		signals.terrainBrushChanged.connect((change) => {
 			if (change.active) this.setActive(false);
@@ -81,6 +121,17 @@ export class ObjectPainter {
 			this.entries = [];
 			this.setActive(false);
 		});
+	}
+
+	public get settings() {
+		return this.toolSettings[this.tool];
+	}
+
+	public setTool(tool: PlacementTool) {
+		if (tool === this.tool) return;
+		this.cancel();
+		this.tool = tool;
+		signals.objectPainterChanged.emit();
 	}
 
 	public setActive(active: boolean) {
@@ -117,14 +168,15 @@ export class ObjectPainter {
 		settings.tilt = clamp(settings.tilt, 0, 90);
 		settings.minScale = clamp(settings.minScale, 0.01, 100);
 		settings.maxScale = clamp(settings.maxScale, settings.minScale, 100);
-		this.settings = settings;
+		this.toolSettings = { ...this.toolSettings, [this.tool]: settings };
 
 		try {
-			localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+			localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toolSettings));
 		} catch (e) {
 			// As above.
 		}
 		if (this.active) this.showBrush();
+		this.plan();
 		signals.objectPainterChanged.emit();
 	}
 
@@ -140,26 +192,32 @@ export class ObjectPainter {
 			const data = gameObject.getSpawnData();
 			// The original and its parent can be gone when the author paints.
 			data.parentData = GameObjectParentData.GetRootParentData();
-			this.entries.push({ name: getFilename(data.name), weight: 1, data });
+			const toObject = new Matrix4().copy(gameObject.matrixWorld).invert();
+			const bounds = window.editor.threeManager.getBounds([gameObject], toObject);
+			const { x, y, z } = bounds.isEmpty() ? new Vector3() : bounds.getSize(new Vector3());
+			this.entries.push({ name: getFilename(data.name), weight: 1, data, size: { x, y, z } });
 		}
+		this.plan();
 		signals.objectPainterChanged.emit();
 	}
 
 	public remove(entry: PaintEntry) {
 		this.entries = this.entries.filter((other) => other !== entry);
+		this.plan();
 		signals.objectPainterChanged.emit();
 	}
 
 	public setWeight(entry: PaintEntry, weight: number) {
 		entry.weight = Number.isFinite(weight) ? Math.max(0, weight) : 0;
+		this.plan();
 		signals.objectPainterChanged.emit();
 	}
 
 	// THREEManager sends the mouse of the level here while the painter is on.
 
 	public onMouseMove(e: MouseEvent, overUi: boolean) {
-		// The rest of a finished stroke comes first.
-		if (this.released) return;
+		// The rest of a finished stroke comes first, and a click on a path.
+		if (this.released || (this.next?.paint && !this.painting)) return;
 
 		if (overUi && !this.painting) {
 			this.next = null;
@@ -173,6 +231,10 @@ export class ObjectPainter {
 	/** True when the painter takes the press. */
 	public onMouseDown(e: MouseEvent): boolean {
 		if (e.button !== 0 || e.altKey || e.ctrlKey) return false;
+		if (this.tool === 'path') {
+			if (this.path.length < MAX_PATH_POINTS) this.goTo(e, true);
+			return true;
+		}
 		if (this.painting || !this.entries.some(({ weight }) => weight > 0)) return true;
 
 		this.painting = true;
@@ -207,6 +269,7 @@ export class ObjectPainter {
 
 				// Without a normal there is nothing under the pointer.
 				this.hit = position && normal ? { position, normal } : null;
+				if (paint && this.tool === 'path' && this.hit) this.setPath([...this.path, this.hit.position]);
 				const added = paint && this.painting && this.hit ? await this.paintAt(this.hit) : [];
 				if (!this.active) break;
 				this.showBrush(added);
@@ -216,6 +279,68 @@ export class ObjectPainter {
 		}
 		this.busy = false;
 		if (this.released) this.finish();
+	}
+
+	public setPath(path: Point[]) {
+		this.path = path;
+		this.plan();
+		signals.objectPainterChanged.emit();
+	}
+
+	/** Sets the spacing to the length of the longest object, and turns the objects so that this length is along the path. */
+	public fitSpacing() {
+		const lengths = this.entries.map(({ size }) => Math.max(size.x, size.z));
+		const longest = Math.max(0, ...lengths);
+		if (!longest) return;
+
+		const { size } = this.entries[lengths.indexOf(longest)];
+		this.update({ spacing: Math.round(longest * 100) / 100, heading: size.x > size.z ? 90 : 0 });
+	}
+
+	/** Works out the objects along the path and shows them. What the author sees is what Place then places. */
+	private async plan() {
+		const plan = ++this.plans;
+		const { tool, path, settings } = this;
+		if (!this.active || tool !== 'path') return;
+
+		const line = curveThrough(path, settings.smooth, settings.closed);
+		const isClosed = settings.closed && path.length > 2;
+		const points = path.length > 1 ? pointsAlong(line, settings.spacing, MAX_OBJECTS, isClosed) : [];
+		const up = { x: 0, y: 1, z: 0 };
+		let surfaces: (Surface | false)[] = [];
+		try {
+			if (settings.ground) {
+				const positions = points.map(({ position }) => position);
+				surfaces = await this.surfacesAt(positions, up, PATH_REACH);
+			}
+		} catch (e) {
+			window.LogError('The path got no ground: ' + (e as Error).message);
+		}
+		// The path has changed in the meantime.
+		if (plan !== this.plans) return;
+
+		const placements: Placement[] = [];
+		points.forEach(({ position, direction }, i) => {
+			const entry = this.pickEntry();
+			const surface = surfaces[i] || { position, normal: up };
+			if (entry) {
+				const pose = poseOn(surface.position, surface.normal, settings, Math.random, direction);
+				placements.push({ ...pose, entry });
+			}
+		});
+		this.placements = placements;
+		this.planned = placements.length;
+		this.showBrush(placements, true, line);
+		signals.objectPainterChanged.emit();
+	}
+
+	public placePath() {
+		if (this.tool === 'path') this.finish();
+	}
+
+	private pickEntry(): PaintEntry | undefined {
+		const weights = this.entries.map(({ weight }) => weight);
+		return this.entries[pickWeighted(weights, Math.random)];
 	}
 
 	private async paintAt(hit: Surface): Promise<Placement[]> {
@@ -243,13 +368,7 @@ export class ObjectPainter {
 		for (const surface of surfaces) {
 			// On a slope two points can be closer to each other than they were on the circle.
 			if (!surface || !isFree(surface.position, this.taken, spacing)) continue;
-			const entry =
-				this.entries[
-					pickWeighted(
-						this.entries.map(({ weight }) => weight),
-						Math.random
-					)
-				];
+			const entry = this.pickEntry();
 			if (!entry) break;
 
 			const pose = poseOn(surface.position, surface.normal, this.settings, Math.random);
@@ -281,11 +400,14 @@ export class ObjectPainter {
 		this.cancel();
 		if (!placements.length) return;
 
+		const verb = this.tool === 'path' ? 'Place along a path:' : 'Paint';
 		const commands = placements.map(({ entry, ...pose }) =>
 			window.editor.editorCore.CopyTo(entry.data, LinearTransform.setFromTable(pose))
 		);
-		const name = commands.length === 1 ? `Paint ${placements[0].entry.name}` : `Paint ${commands.length} objects`;
+		const name =
+			commands.length === 1 ? `${verb} ${placements[0].entry.name}` : `${verb} ${commands.length} objects`;
 		window.editor.execute(new BulkCommand(commands, name));
+		signals.objectPainterChanged.emit();
 	}
 
 	private cancel() {
@@ -295,16 +417,20 @@ export class ObjectPainter {
 		this.lastCenter = null;
 		this.placements = [];
 		this.taken = [];
+		this.path = [];
+		this.planned = 0;
+		this.plans++;
 		if (!this.active) this.hit = null;
 		this.showBrush([], true);
 	}
 
-	private showBrush(added: Placement[] = [], clear = false) {
+	private showBrush(added: Placement[] = [], clear = false, path?: Point[]) {
 		const { hit } = this;
 		window.vext?.SendEvent('PlacementPreview', {
 			ring: hit ? { center: hit.position, normal: hit.normal, radius: this.settings.radius || 0.25 } : null,
 			marks: added.map(({ trans, up, forward }) => ({ trans, up, forward })),
-			clear
+			clear,
+			path
 		});
 	}
 }
