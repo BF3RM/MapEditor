@@ -20,7 +20,15 @@ function signal() {
 	return { connect: (fn) => all.push(fn), emit: (...args) => all.forEach((fn) => fn(...args)) };
 }
 
-const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
+let unanswered = 0;
+
+// Until the game has answered all, also what an answer led to.
+async function settled() {
+	do await wait(2);
+	while (unanswered);
+}
+
 const at = (x, z, more = {}) => ({ button: 0, x, z, ...more });
 
 function setUp({ ground = () => true, delay = 0, settings = {} } = {}) {
@@ -47,7 +55,9 @@ function setUp({ ground = () => true, delay = 0, settings = {} } = {}) {
 			SendEvent: (name, preview) => previews.push(preview),
 			async request(name, args) {
 				requests.push({ name, args });
-				await new Promise((resolve) => setTimeout(resolve, delay));
+				unanswered++;
+				await wait(delay);
+				unanswered--;
 				const surface = (p) => (ground(p) ? { position: { ...p, y: 0 }, normal: { x: 0, y: 1, z: 0 } } : false);
 				if (name === 'SurfacePoints') return { surfaces: args.points.map(surface) };
 				return surface(args.direction) || { position: args.direction };
@@ -117,7 +127,7 @@ await test('a release and moves before the answer of the game do not lose the cl
 });
 
 await test('a brush keeps the spacing, the limit and off what has no ground', async () => {
-	const { painter, executed, requests } = setUp({ settings: { radius: 15, spacing: 1 }, ground: ({ x }) => x < 20 });
+	const { painter, executed, requests } = setUp({ settings: { radius: 15, spacing: 0.5 }, ground: ({ x }) => x < 20 });
 	painter.onMouseDown(at(0, 0));
 	painter.onMouseMove(at(15, 0), false);
 	await settled();
@@ -128,7 +138,7 @@ await test('a brush keeps the spacing, the limit and off what has no ground', as
 	const all = places(executed[0]);
 	assert.equal(all.length, 200);
 	assert.ok(all.every(({ x }) => x < 20));
-	all.forEach((a, i) => all.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 1 - 1e-6)));
+	all.forEach((a, i) => all.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 0.5 - 1e-6)));
 	assert.ok(requests.every(({ args }) => !args.points || args.points.length <= 200));
 });
 
@@ -139,9 +149,10 @@ await test('a click into the sky, or closing the painter in a stroke, places not
 	await settled();
 	assert.equal(sky.executed.length, 0);
 
-	const { painter, executed } = setUp({ delay: 5, settings: { radius: 5 } });
+	const { painter, executed, requests } = setUp({ delay: 20, settings: { radius: 5 } });
 	painter.onMouseDown(at(1, 1));
-	setTimeout(() => painter.setActive(false), 7);
+	while (requests.length < 2) await wait(1);
+	painter.setActive(false);
 	await settled();
 	painter.onMouseUp();
 	await settled();
