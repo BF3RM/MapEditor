@@ -224,7 +224,10 @@
 					<div class="cb-button primary" @click="open(selected)">Open material</div>
 				</template>
 				<div class="cb-button primary" v-else-if="selected.surface" @click="open(selected)">Open shader</div>
-				<div class="cb-button primary" v-else @click="open(selected)">Open in prefab editor</div>
+				<template v-else>
+					<div class="cb-button" @click="openPrefab(selected)">Open prefab</div>
+					<div class="cb-button primary" @click="open(selected)">Place</div>
+				</template>
 			</template>
 			<span class="cb-hint" v-else-if="results.length > 0">{{ hint }}</span>
 			<template v-if="isCatalogSource">
@@ -240,13 +243,13 @@
 
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator';
-import { IPrefabHeader, signals } from '@/script/modules/Signals';
+import { IAssetRecipe, signals } from '@/script/modules/Signals';
 import { Blueprint, BlueprintSource, gameplayKind } from '@/script/types/Blueprint';
 import { openGameplay, showGameplay, kindLabels } from '@/script/modules/Gameplay';
 import { GameObject } from '@/script/types/GameObject';
 import { afterLayout, getPaths, hasLowerCase, hasUpperCase, plural } from '@/script/modules/Utils';
 import { library, MaterialEntry, openMaterial, openShader, scanLevel } from '@/script/modules/SurfaceLibrary';
-import { ListPrefabsMessage } from '@/script/messages/PrefabMessages';
+import { effectiveOf, instancesOf, placeAsset, requestAssets, store } from '@/script/modules/BlueprintAssets';
 import {
 	IDependencyResult,
 	IProjectDependency,
@@ -301,7 +304,7 @@ interface PrefabItem {
 	name: string;
 	fileName: string;
 	typeName: 'Prefab';
-	prefab: IPrefabHeader;
+	recipe: IAssetRecipe;
 }
 
 // An installed asset from the catalog. blueprint is the level blueprint with the same partition, if it can be placed. shown
@@ -377,7 +380,6 @@ export default class ExplorerComponent extends Vue {
 	selected: Item | null = null;
 	recent: Blueprint[] = [];
 	favorites: Blueprint[] = [];
-	prefabs: IPrefabHeader[] = [];
 	dependencies: IProjectDependency[] = [];
 	// The last refused add or remove of this player.
 	dependencyRefusal: IDependencyResult | null = null;
@@ -424,7 +426,6 @@ export default class ExplorerComponent extends Vue {
 		this.connections = [
 			signals.blueprintsRegistered.connect(this.onBlueprintsRegistered.bind(this)),
 			signals.favoritesChanged.connect(this.onFavoritesChanged.bind(this)),
-			signals.setPrefabs.connect(this.onSetPrefabs.bind(this)),
 			signals.setDependencies.connect(this.onSetDependencies.bind(this)),
 			signals.dependencyResult.connect(this.onDependencyResult.bind(this)),
 			signals.spawnedGameObject.connect(this.onLevelChanged.bind(this)),
@@ -508,10 +509,6 @@ export default class ExplorerComponent extends Vue {
 		this.favorites = Object.freeze(window.editor.favorites.values()) as Blueprint[];
 	}
 
-	private onSetPrefabs(prefabs: IPrefabHeader[]) {
-		this.prefabs = Object.freeze(prefabs || []) as IPrefabHeader[];
-	}
-
 	private onSetDependencies(dependencies: IProjectDependency[]) {
 		this.dependencies = Object.freeze(dependencies) as IProjectDependency[];
 	}
@@ -554,14 +551,14 @@ export default class ExplorerComponent extends Vue {
 	}
 
 	get prefabItems(): PrefabItem[] {
-		const items = this.prefabs
+		const items = Object.values(store.recipes)
 			.map(
-				(prefab): PrefabItem => ({
-					id: 'prefab:' + prefab.name,
-					name: prefab.name,
-					fileName: prefab.name,
+				(recipe): PrefabItem => ({
+					id: 'prefab:' + recipe.name,
+					name: recipe.name,
+					fileName: recipe.name,
 					typeName: 'Prefab',
-					prefab
+					recipe
 				})
 			)
 			.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
@@ -878,7 +875,7 @@ export default class ExplorerComponent extends Vue {
 			return 'Double-click to open a shader';
 		}
 		if (this.source === 'prefabs') {
-			return 'Double-click to open a prefab in the prefab editor';
+			return 'Double-click to place a prefab in the level';
 		}
 		if (this.isCatalogSource) {
 			return 'Double-click to place objects in the level';
@@ -941,16 +938,9 @@ export default class ExplorerComponent extends Vue {
 			return 'Used by ' + plural(count, 'material');
 		}
 
-		const instances = new Set<string>();
-		for (const go of this.levelObjects()) {
-			if (go.prefab && go.prefab.name === item.prefab.name) {
-				instances.add(String(go.prefab.instanceId));
-			}
-		}
-		return `v${item.prefab.version}, ${plural(item.prefab.members, 'member')}, ${plural(
-			instances.size,
-			'placement'
-		)}`;
+		const { name, version } = item.recipe;
+		const parts = effectiveOf(item.recipe).members.length;
+		return `v${version}, ${plural(parts, 'part')}, ${plural(instancesOf(name).length, 'use')}`;
 	}
 
 	placements(blueprint: Blueprint): string {
@@ -1167,7 +1157,7 @@ export default class ExplorerComponent extends Vue {
 		this.source = source;
 
 		if (source === 'prefabs') {
-			window.vext.SendMessage(new ListPrefabsMessage());
+			requestAssets();
 		} else if (source === 'installed') {
 			this.queryCatalog(0);
 		} else if (this.isSurfaceSource && this.library.materials.length === 0) {
@@ -1247,8 +1237,12 @@ export default class ExplorerComponent extends Vue {
 		} else if ('surface' in item) {
 			openShader(item.surface);
 		} else {
-			signals.openPrefab.emit(item.prefab.name);
+			placeAsset(item.recipe);
 		}
+	}
+
+	openPrefab(item: PrefabItem) {
+		signals.openPrefab.emit(item.name);
 	}
 
 	openEffect({ name, partitionGuid, instanceGuid }: Blueprint) {

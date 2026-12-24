@@ -46,12 +46,11 @@ function MessageActions:RegisterVars()
 	self.CreateAssetMessage = self.CreateAsset
 	self.EditAssetMessage = self.EditAsset
 	self.DeleteAssetMessage = self.DeleteAsset
+	self.RestoreAssetMessage = self.RestoreAsset
 	self.CreateAssetVariantMessage = self.CreateAssetVariant
 	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
 	self.ListAssetsMessage = self.ListAssets
 	self.ListAssetVersionsMessage = self.ListAssetVersions
-	self.ReparentToAssetMessage = self.ReparentToAsset
-	self.UnparentFromAssetMessage = self.UnparentFromAsset
 	-- Vehicle parts (server-side VehiclePartManager): { vehicle, ops } / { vehicle }, answered with
 	-- MapEditorClient:VehiclePartResult.
 	self.VehiclePartEditMessage = self.VehiclePartEdit
@@ -70,13 +69,13 @@ function MessageActions:VehiclePartDescribe(p_Message)
 	return CARResponseType.Success
 end
 
----{ name, members?, connections? }
+---{ name, members?, connections?, ops? }
 function MessageActions:CreateAsset(p_Message)
 	NetEvents:SendLocal('AssetManager:Create', json.encode(p_Message))
 	return CARResponseType.Success
 end
 
----{ name, ops = [...], change = what the author did }
+---{ name, ops = [...], change = what the author did, history, commands = [...] that run when the server takes the edit }
 function MessageActions:EditAsset(p_Message)
 	NetEvents:SendLocal('AssetManager:Edit', json.encode(p_Message))
 	return CARResponseType.Success
@@ -85,6 +84,12 @@ end
 ---{ name }
 function MessageActions:DeleteAsset(p_Message)
 	NetEvents:SendLocal('AssetManager:Delete', p_Message.name)
+	return CARResponseType.Success
+end
+
+---{ name }
+function MessageActions:RestoreAsset(p_Message)
+	NetEvents:SendLocal('AssetManager:Restore', p_Message.name)
 	return CARResponseType.Success
 end
 
@@ -97,18 +102,6 @@ end
 ---{ name, guids = [...] }
 function MessageActions:CreateAssetFromSelection(p_Message)
 	NetEvents:SendLocal('AssetManager:CreateFromSelection', json.encode(p_Message))
-	return CARResponseType.Success
-end
-
----{ guids = [...], parent = <asset instance guid> }
-function MessageActions:ReparentToAsset(p_Message)
-	NetEvents:SendLocal('AssetManager:Reparent', json.encode(p_Message))
-	return CARResponseType.Success
-end
-
----{ guid = <child object of an asset instance> }
-function MessageActions:UnparentFromAsset(p_Message)
-	NetEvents:SendLocal('AssetManager:Unparent', tostring(p_Message.guid))
 	return CARResponseType.Success
 end
 

@@ -6,9 +6,12 @@
  * EditAssetCommand whose undo ops are built here from the recipe as it was before the edit.
  */
 import Vue from 'vue';
-import EditAssetCommand from '@/script/commands/EditAssetCommand';
+import DeleteGameObjectCommand from '@/script/commands/DeleteGameObjectCommand';
+import EditAssetCommand, { EditAssetExtras } from '@/script/commands/EditAssetCommand';
+import ReplacePrefabCommand from '@/script/commands/ReplacePrefabCommand';
 import SpawnGameObjectCommand from '@/script/commands/SpawnGameObjectCommand';
 import { ListAssetsMessage } from '@/script/messages/MessagesIndex';
+import { asList } from '@/script/modules/VEXT';
 import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetVersion, signals } from '@/script/modules/Signals';
 import { GameObject } from '@/script/types/GameObject';
 import Instance from '@/script/types/ebx/Instance';
@@ -26,6 +29,24 @@ import {
 	hashName,
 	idOf
 } from '@/script/modules/BlueprintConnections';
+
+/** What a placed prefab has different from the recipe (ext/Shared/Modules/AssetParts.lua, StateOf). */
+export interface PrefabChange {
+	key: string;
+	/** The changed part, or nothing for a value of the prefab itself, which is the override `record`. */
+	guid?: string;
+	record?: string;
+	name: string;
+	words: string[];
+	/** The edit that puts the change into the prefab. Nothing when only the Blueprint editor can do that. */
+	op?: any;
+}
+
+export interface PrefabState {
+	/** The guid of the part of each member, by its key. */
+	parts: Record<string, string>;
+	changes: PrefabChange[];
+}
 
 const assetPrefix = 'MapEditor/Assets/';
 
@@ -72,6 +93,20 @@ export function instancesOf(name: string): GameObject[] {
 	return window.editor.gameObjects.values().filter((gameObject) => assetNameOf(gameObject) === name);
 }
 
+/** The outermost placed prefab that an object is or is in. */
+export function prefabAbove(gameObject: GameObject): GameObject | null {
+	const above = gameObject.parent instanceof GameObject ? prefabAbove(gameObject.parent) : null;
+	return above || (assetNameOf(gameObject) ? gameObject : null);
+}
+
+/** The part of a placed prefab that an object is or is in, or '' for the prefab itself. */
+export function partAbove(use: GameObject, guid: Guid, parent: Guid): string {
+	if (parent.equals(use.guid)) return guid.toString().toUpperCase();
+
+	const above = window.editor.getGameObjectByGuid(parent);
+	return above ? partAbove(use, above.guid, above.parentData.guid) : '';
+}
+
 /** Places one instance of an asset. */
 export function placeAssetCommand(recipe: IAssetRecipe, transform: LinearTransform) {
 	const name = assetPrefix + recipe.name;
@@ -93,6 +128,13 @@ export function placeAssetCommand(recipe: IAssetRecipe, transform: LinearTransfo
 			isEnabled: true
 		})
 	);
+}
+
+/** Places an asset in the middle of the view and selects it. */
+export function placeAsset(recipe: IAssetRecipe) {
+	const { editorCore } = window.editor;
+	window.editor.DeselectAll();
+	editorCore.PasteObjects([placeAssetCommand(recipe, editorCore.getRaycastTransform())], 'Place ' + recipe.name);
 }
 
 /** The current recipe, reactive. The library is asked for once, for a panel opened after the join publish. */
@@ -118,7 +160,7 @@ export function effectiveOf(recipe: IAssetRecipe): { members: IAssetMember[]; co
 	return { members: recipe.members || [], connections: recipe.connections || [] };
 }
 
-function memberName(member: IAssetMember) {
+export function memberName(member: IAssetMember) {
 	if (member.label) return partitionFileName(member.label);
 	if (member.blueprint && member.blueprint.asset) return member.blueprint.asset;
 	if (member.blueprint && member.blueprint.name) return partitionFileName(member.blueprint.name);
@@ -188,18 +230,18 @@ function newKey() {
 	return Guid.create().toString().toUpperCase();
 }
 
-function execute(recipe: IAssetRecipe, ops: any[], undoOps: any[], name: string) {
-	window.editor.execute(new EditAssetCommand(recipe.name, ops, undoOps, name));
+function execute(recipe: IAssetRecipe, ops: any[], undoOps: any[], name: string, extras?: EditAssetExtras) {
+	window.editor.execute(new EditAssetCommand(recipe.name, ops, undoOps, name, extras));
+}
+
+/** Undoes the edit that makes the next version, unless another author changed the prefab after it. */
+function undoByVersion(recipe: IAssetRecipe) {
+	return [{ op: 'goBack', version: recipe.version, from: recipe.version + 1 }];
 }
 
 /** Gives an asset the content of a kept version, as its newest version. */
 export function goBackToVersion(recipe: IAssetRecipe, version: number) {
-	execute(
-		recipe,
-		[{ op: 'goBack', version }],
-		[{ op: 'goBack', version: recipe.version }],
-		'Go back to version ' + version
-	);
+	execute(recipe, [{ op: 'goBack', version }], undoByVersion(recipe), 'Go back to version ' + version);
 }
 
 /** Adds a component or child blueprint and returns its node id. */
@@ -224,7 +266,7 @@ export function duplicateAssetMember(recipe: IAssetRecipe, member: IAssetMember)
  * The server drops the members' connections with them. Undo puts the members back at their indices, the lowest first,
  * then the connections.
  */
-export function removeAssetMembers(recipe: IAssetRecipe, removed: IAssetMember[]) {
+function putBackOps(recipe: IAssetRecipe, removed: IAssetMember[]) {
 	const { members, connections } = effectiveOf(recipe);
 	const wires = connections.filter((c) =>
 		removed.some((member) => sameKey(c.source, member.key) || sameKey(c.target, member.key))
@@ -233,12 +275,108 @@ export function removeAssetMembers(recipe: IAssetRecipe, removed: IAssetMember[]
 		.map((member, i) => ({ op: 'addMember', member, index: i + 1 }))
 		.filter(({ member }) => removed.includes(member));
 
+	return [...added, ...wires.map((connection) => ({ op: 'connect', connection }))];
+}
+
+export function removeAssetMembers(recipe: IAssetRecipe, removed: IAssetMember[]) {
+	const ops = removed.map((member) => ({ op: 'removeMember', key: member.key }));
 	execute(
 		recipe,
-		removed.map((member) => ({ op: 'removeMember', key: member.key })),
-		[...added, ...wires.map((connection) => ({ op: 'connect', connection }))],
+		ops,
+		undoOpsOf(recipe, ops),
 		'Remove ' + (removed.length === 1 ? memberName(removed[0]) : removed.length + ' components')
 	);
+}
+
+/** Moves a member to a place in the list, counted from 1. */
+export function moveAssetMember(recipe: IAssetRecipe, member: IAssetMember, index: number) {
+	const old = effectiveOf(recipe).members.indexOf(member) + 1;
+	execute(
+		recipe,
+		[{ op: 'moveMember', key: member.key, index }],
+		[{ op: 'moveMember', key: member.key, index: old }],
+		'Reorder ' + memberName(member)
+	);
+}
+
+/** Takes one override out of a variant, counted from 1. */
+export function revertOverride(recipe: IAssetRecipe, index: number, name: string) {
+	execute(recipe, [{ op: 'revertOverride', index }], undoByVersion(recipe), 'Revert ' + name);
+}
+
+/** A variant goes back as a whole, because its overrides are a list without keys. */
+function undoOpsOf(recipe: IAssetRecipe, ops: any[]): any[] {
+	if (recipe.base) return undoByVersion(recipe);
+
+	const undoOps = ops.flatMap((op): any[] => {
+		if (op.op === 'addMember') return [{ op: 'removeMember', key: op.member.key }];
+
+		const member = memberOf(recipe, op.key);
+
+		if (op.op === 'setMember') return [{ ...op, member }];
+		if (op.op !== 'setField') return [];
+
+		const old = member?.fields?.[op.field];
+		return [old ? { ...op, ...old } : { op: 'clearField', key: op.key, field: op.field }];
+	});
+	const removed = ops.filter(({ op }) => op === 'removeMember').map(({ key }) => memberOf(recipe, key)!);
+
+	return [...undoOps, ...putBackOps(recipe, removed)];
+}
+
+function changeName(changes: PrefabChange[]) {
+	return changes.length === 1 ? changes[0].name : changes.length + ' changes';
+}
+
+/** Puts local changes of a placed prefab into the prefab. */
+export function applyChanges(recipe: IAssetRecipe, use: GameObject, changes: PrefabChange[]) {
+	const ops = changes.map(({ op }) => op);
+	const name = 'Apply ' + changeName(changes);
+	window.editor.editorCore.setPendingSelection(use.guid);
+	execute(recipe, ops, undoOpsOf(recipe, ops), name, { use: use.getSpawnData() });
+}
+
+/** Gives the parts of a placed prefab the state that the prefab has. */
+export function resetChanges(use: GameObject, changes: PrefabChange[]) {
+	const data = use.getSpawnData();
+	const reset = changes.map(({ guid }) => guid);
+
+	data.parts = data.parts?.filter((part) => !reset.includes(partAbove(use, part.guid, part.parentData.guid)));
+	data.overrides = Object.fromEntries(
+		Object.entries(data.overrides || {}).filter(([id]) => !changes.some(({ record }) => record === id))
+	);
+
+	window.editor.execute(new ReplacePrefabCommand(use.getSpawnData(), data, 'Reset ' + changeName(changes)));
+}
+
+/** Makes placed objects members of the prefab of `use`. */
+export async function addSelection(recipe: IAssetRecipe, use: GameObject, selected: GameObject[]) {
+	const guids = selected.map((gameObject) => gameObject.guid.toString());
+	const reply = await window.vext.request('PrefabMembers', { guids, use: use.guid.toString() });
+	const members: IAssetMember[] = asList(reply.members).map((member) => ({ ...member, key: newKey() }));
+	const ops = members.map((member) => ({ op: 'addMember', member }));
+
+	execute(
+		recipe,
+		ops,
+		undoOpsOf(recipe, ops),
+		'Add ' + (members.length === 1 ? memberName(members[0]) : members.length + ' objects'),
+		{ others: selected.map((gameObject) => new DeleteGameObjectCommand(gameObject.getSpawnData())) }
+	);
+}
+
+/** Takes a member out of the prefab. The part of this placed prefab stays as an object of its own. */
+export function takeOut(recipe: IAssetRecipe, use: GameObject, member: IAssetMember, part: GameObject) {
+	const { editorCore } = window.editor;
+	const [copy] = editorCore.CopyObjects([part]);
+	const ops = [{ op: 'removeMember', key: member.key }];
+
+	copy.gameObjectTransferData.parentData = GameObjectParentData.GetRootParentData();
+	editorCore.setPendingSelection(copy.gameObjectTransferData.guid);
+	execute(recipe, ops, undoOpsOf(recipe, ops), 'Take out ' + memberName(member), {
+		others: [copy],
+		use: use.getSpawnData()
+	});
 }
 
 export interface AssetFieldValue {

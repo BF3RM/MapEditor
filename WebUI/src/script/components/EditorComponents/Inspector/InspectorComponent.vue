@@ -117,26 +117,18 @@
 						</div>
 					</div>
 
-					<!-- Editor prefab membership (ext PrefabManager tag). Update writes this placed
-					     instance back as a new version; Revert rebuilds it from the definition. -->
-					<div v-if="prefabTag && shows('Prefab', [prefabTag.name])" class="section">
+					<div v-if="prefab && shows('Prefab', [prefab.name])" class="section">
 						<div class="section-head" @click="toggle('prefab')">
 							<span class="fx-caret" :class="{ open: !collapsed.prefab }"></span>
 							Prefab
 						</div>
 						<div v-if="!collapsed.prefab" class="section-body">
 							<div class="field">
-								<span class="label">Definition</span>
-								<span class="value" :title="'instance ' + prefabTag.instanceId">
-									{{ prefabTag.name }} v{{ prefabTag.version }}
-								</span>
-							</div>
-							<div class="field">
-								<span class="label">Member</span>
-								<span class="value">{{ prefabTag.member }}</span>
+								<span class="label">Part of</span>
+								<span class="value">{{ prefab.name }} v{{ prefab.version }}</span>
 							</div>
 							<div class="actions">
-								<div class="action" @click="onOpenPrefab">Open Prefab</div>
+								<div class="action" @click="onOpenPrefab">Open prefab</div>
 							</div>
 						</div>
 					</div>
@@ -260,7 +252,7 @@ import { Promised } from 'vue-promised';
 import { Vector3 } from 'three';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { WORLD_SPACE } from '@/script/types/Enums';
-import { IPrefabTag } from '@/script/types/GameObjectTransferData';
+import { assetNameOf, prefabAbove, recipeOf } from '@/script/modules/BlueprintAssets';
 
 @Component({
 	components: {
@@ -383,8 +375,10 @@ export default class InspectorComponent extends EditorComponent {
 		return this.variations.map((v) => v.name).join(' ');
 	}
 
-	get prefabTag(): IPrefabTag | undefined {
-		return this.target ? this.target.prefab : undefined;
+	/** The placed prefab that the object is or is in. */
+	get prefab() {
+		const use = this.target ? prefabAbove(this.target) : null;
+		return use && recipeOf(assetNameOf(use));
 	}
 
 	get advancedFields(): { label: string; value: string }[] {
@@ -475,7 +469,7 @@ export default class InspectorComponent extends EditorComponent {
 	}
 
 	onOpenPrefab() {
-		if (this.prefabTag) signals.openPrefab.emit(this.prefabTag.name);
+		signals.openPanel.emit('prefab');
 	}
 
 	onEBXFieldEchoed() {

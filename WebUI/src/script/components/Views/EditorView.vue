@@ -20,7 +20,6 @@
 			<ProjectSettingsComponent />
 			<ImportProjectComponent />
 			<HotkeysComponent />
-			<AssetsComponent />
 			<VehiclePartsComponent />
 			<CreateWeapon />
 			<SharedEditPrompt />
@@ -39,7 +38,6 @@ import DuplicateInRowComponent from '@/script/components/WindowComponents/Duplic
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
-import AssetsComponent from '@/script/components/WindowComponents/AssetsComponent.vue';
 import VehiclePartsComponent from '@/script/components/WindowComponents/VehiclePartsComponent.vue';
 import CreateWeapon from '@/script/components/EditorComponents/Weapon/CreateWeapon.vue';
 import ObjectMenu from '@/script/components/EditorComponents/ObjectMenu.vue';
@@ -55,7 +53,6 @@ export default defineComponent({
 		ProjectSettingsComponent,
 		ImportProjectComponent,
 		HotkeysComponent,
-		AssetsComponent,
 		VehiclePartsComponent,
 		CreateWeapon,
 		ObjectMenu,

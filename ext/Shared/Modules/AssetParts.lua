@@ -372,14 +372,50 @@ function AssetParts:KeysInVersion(p_AssetName, p_Version)
 	return s_Keys
 end
 
+---The recipe's member and the name of its field that a record of a placed asset sets, or nil.
+local function FieldOfRecord(p_Recipe, p_Members, p_Record)
+	local s_Path = p_Record.path
+
+	if #s_Path ~= 3 or s_Path[1] ~= 'objects' or type(s_Path[2]) ~= 'table' then
+		return nil
+	end
+
+	for _, l_Member in ipairs(p_Members) do
+		if Upper(AssetFactory.MemberGuid(p_Recipe.guid, l_Member.key)) == Upper(s_Path[2].guid) then
+			return l_Member, s_Path[3]
+		end
+	end
+end
+
+---The records of a placed asset without those that set the value that the recipe has.
+local function WithoutValuesOf(p_Recipe, p_Records)
+	if next(p_Records) == nil then
+		return p_Records
+	end
+
+	local s_Members = AssetFactory:Effective(p_Recipe) or {}
+
+	for l_Id, l_Record in pairs(p_Records) do
+		local s_Member, s_Field = FieldOfRecord(p_Recipe, s_Members, l_Record)
+		local s_Value = s_Member and s_Member.fields and s_Member.fields[s_Field]
+
+		if s_Value ~= nil and l_Record.op == 'set' and EbxEdits.SameValue(l_Record.value, s_Value.value) then
+			p_Records[l_Id] = nil
+		end
+	end
+
+	return p_Records
+end
+
 ---Moves the transfer data of a placed asset to the current version. Its parts become the local changes only: the parts that
 ---differ from the version that it was placed with, and the objects that the asset does not have. Each change stays on top of
 ---the new version.
 ---@param p_Data table transfer data with parts
 ---@return table report unwired: the changed parts at which a wire ends now, which are objects of their own and do not get
----the wire. removed: the changed parts that the asset does not have any more. Names of the parts.
+---the wire. removed: the changed parts that the asset does not have any more. Names of the parts. changes: the change
+---(Difference) of each part in p_Data.parts by its guid, true for an object that the asset does not have.
 function AssetParts:Update(p_Data)
-	local s_Report = { unwired = {}, removed = {} }
+	local s_Report = { unwired = {}, removed = {}, changes = {} }
 	local s_Name = self:AssetOf(p_Data)
 	local s_Recipe = s_Name and AssetFactory:GetRecipe(s_Name)
 
@@ -462,6 +498,7 @@ function AssetParts:Update(p_Data)
 					ToWorld(s_Merged.place, World(s_Anchor)))
 				s_Transfer.timeStamp = s_Part.timeStamp
 				table.insert(s_Out, s_Transfer)
+				s_Report.changes[l_Part.guid] = s_Change
 
 				if not l_Part.isOwn and not s_Merged.isDeleted and s_OldPart ~= nil and s_OldPart.isOwn then
 					table.insert(s_Report.unwired, s_Merged.name)
@@ -491,12 +528,13 @@ function AssetParts:Update(p_Data)
 					s_World[s_Guid] = l_Part.transform
 					s_Now[s_Guid] = l_Part
 					table.insert(s_Out, l_Part)
+					s_Report.changes[s_Guid] = true
 				end
 			end
 		end
 	end
 
-	p_Data.overrides = AssetFactory:CurrentRecords(p_Data.overrides, s_Version)
+	p_Data.overrides = WithoutValuesOf(s_Recipe, AssetFactory:CurrentRecords(p_Data.overrides, s_Version))
 	p_Data.blueprintCtrRef = ReferenceTo(s_Recipe)
 	p_Data.parts = s_Out
 
@@ -693,6 +731,236 @@ function AssetParts:MemberOf(p_GameObject, p_Transform)
 	end
 
 	return s_Member
+end
+
+---Why an object cannot become a member of an asset, or nil. The parts of a level object are changes of the level, and a
+---member cannot hold those.
+local function MemberRefusal(p_GO)
+	if p_GO.blueprintCtrRef == nil or p_GO.transform == nil then
+		return tostring(p_GO.name) .. ' has no blueprint, so a prefab cannot hold it.'
+	end
+
+	local function ChangedPart(p_Parent)
+		for _, l_Child in pairs(p_Parent.children) do
+			if l_Child:IsUserModified() or l_Child:HasOverrides() then
+				return l_Child
+			end
+
+			local s_Changed = ChangedPart(l_Child)
+
+			if s_Changed ~= nil then
+				return s_Changed
+			end
+		end
+	end
+
+	local s_Changed = p_GO.origin ~= GameObjectOriginType.Custom and ChangedPart(p_GO) or nil
+
+	return s_Changed and tostring(s_Changed.name) .. ' in ' .. tostring(p_GO.name) ..
+		' was changed, and a prefab cannot hold a change in an object of the level. Undo the change, or place a copy of the object.'
+end
+
+---Placed objects as members of an asset. An object below another one of them comes with that one.
+---@param p_Guids string[]
+---@param p_Use GameObject|nil the placed asset that gets the members. Without one, the first object is the pivot.
+---@return table[]|nil members, string|nil error
+function AssetParts:MembersOf(p_Guids, p_Use)
+	local s_Objects = {}
+
+	for _, l_Guid in ipairs(p_Guids or {}) do
+		local s_GO = GameObjectManager:GetGameObject(Upper(l_Guid))
+
+		if s_GO == nil or s_GO.isDeleted then
+			return nil, 'There is no object ' .. tostring(l_Guid) .. '.'
+		end
+
+		if p_Use ~= nil and (s_GO == p_Use or GameObjectManager:IsDescendantOf(s_GO, p_Use) or
+			GameObjectManager:IsDescendantOf(p_Use, s_GO)) then
+			return nil, tostring(s_GO.name) .. ' is in this prefab already.'
+		end
+
+		local s_Refusal = MemberRefusal(s_GO)
+
+		if s_Refusal ~= nil then
+			return nil, s_Refusal
+		end
+
+		s_Objects[#s_Objects + 1] = s_GO
+	end
+
+	if #s_Objects == 0 then
+		return nil, 'Nothing is selected.'
+	end
+
+	local s_IsSelected = {}
+
+	for _, l_GO in ipairs(s_Objects) do
+		s_IsSelected[l_GO] = true
+	end
+
+	local function IsInSelection(p_GO)
+		local s_Parent = GameObjectManager:GetGameObject(p_GO.parentData.guid)
+
+		return s_Parent ~= nil and (s_IsSelected[s_Parent] or IsInSelection(s_Parent))
+	end
+
+	local s_Members = {}
+	local s_Name = p_Use and self:AssetOf(p_Use)
+
+	for _, l_GO in ipairs(s_Objects) do
+		if not IsInSelection(l_GO) then
+			local s_Member = self:MemberOf(l_GO, (p_Use or s_Objects[1]).transform)
+			local s_Asset = s_Member.blueprint.asset
+
+			if s_Name ~= nil and s_Asset ~= nil and (s_Asset == s_Name or AssetFactory:DependsOn(s_Asset, s_Name)) then
+				return nil, s_Asset .. ' holds ' .. s_Name .. ', so ' .. s_Name .. ' cannot hold it.'
+			end
+
+			s_Members[#s_Members + 1] = s_Member
+		end
+	end
+
+	return s_Members
+end
+
+---What a change (Difference) did, for the author.
+local function WordsOf(p_Change)
+	local s_Words = {}
+
+	if p_Change.isDeleted then
+		return { 'deleted' }
+	end
+
+	if p_Change.place ~= nil then
+		s_Words[#s_Words + 1] = 'moved'
+	end
+
+	if p_Change.isEnabled ~= nil then
+		s_Words[#s_Words + 1] = p_Change.isEnabled and 'shown' or 'hidden'
+	end
+
+	if p_Change.name ~= nil then
+		s_Words[#s_Words + 1] = 'renamed'
+	end
+
+	if p_Change.overrides ~= nil or p_Change.variation ~= nil then
+		s_Words[#s_Words + 1] = 'edited'
+	end
+
+	return s_Words
+end
+
+---The members of a placed asset and what this one has different from it.
+---@param p_Use GameObject
+---@return table state parts: the guid of the part of each member, by its key. changes: one row for each changed member
+---({ key, guid, name, words, op }), and one for each edit of the asset's own values ({ key, name, words, record, op }). op puts the
+---change into the asset (AssetManager:Edit). It is nil when only the Blueprint editor can do that.
+function AssetParts:StateOf(p_Use)
+	local s_Name = self:AssetOf(p_Use)
+	local s_Recipe = s_Name and AssetFactory:GetRecipe(s_Name)
+
+	if s_Recipe == nil then
+		return { parts = {}, changes = {} }
+	end
+
+	local s_Root = Upper(p_Use.guid)
+	local s_Data = p_Use:GetGameObjectTransferData()
+	s_Data.parts = GameObjectManager:GetChangedParts(p_Use)
+	local s_Report = self:Update(s_Data)
+	local s_Expanded = self:Expand(s_Root, s_Recipe, AssetFactory.m_Recipes)
+	local s_Given = {}
+
+	for _, l_Part in ipairs(s_Data.parts) do
+		s_Given[Upper(l_Part.guid)] = l_Part
+	end
+
+	---The part of the placed asset that p_Guid is, or that it is in.
+	local function MemberAbove(p_Guid)
+		while p_Guid ~= nil do
+			local s_Part = s_Expanded.byGuid[p_Guid]
+			local s_Object = s_Given[p_Guid] or GameObjectManager:GetGameObject(p_Guid)
+			local s_Parent = s_Part and s_Part.parent or s_Object and s_Object.parentData.guid and Upper(s_Object.parentData.guid)
+
+			if s_Parent == s_Root then
+				return p_Guid
+			end
+
+			p_Guid = s_Parent
+		end
+	end
+
+	local function NameOf(p_Member)
+		local s_Part = s_Expanded.byGuid[self:PartGuid(s_Root, s_Name, p_Member.key)]
+
+		return s_Part and s_Part.name or p_Member.label or p_Member.key
+	end
+
+	local s_ChangesOf = {}
+
+	for l_Guid, l_Change in pairs(s_Report.changes) do
+		local s_Member = MemberAbove(l_Guid)
+
+		if s_Member ~= nil then
+			s_ChangesOf[s_Member] = s_ChangesOf[s_Member] or { inside = 0 }
+
+			if s_Member == l_Guid then
+				s_ChangesOf[s_Member].own = l_Change
+			else
+				s_ChangesOf[s_Member].inside = s_ChangesOf[s_Member].inside + 1
+			end
+		end
+	end
+
+	local s_State = { parts = {}, changes = {} }
+	local s_Members = AssetFactory:Effective(s_Recipe) or {}
+
+	for _, l_Member in ipairs(s_Members) do
+		local s_Guid = self:PartGuid(s_Root, s_Name, l_Member.key)
+		local s_Changes = s_ChangesOf[s_Guid]
+		s_State.parts[l_Member.key] = s_Guid
+
+		if s_Changes ~= nil then
+			local s_Words = s_Changes.own and WordsOf(s_Changes.own) or {}
+			local s_Object = GameObjectManager:GetGameObject(s_Guid)
+			local s_Op = nil
+
+			if s_Changes.inside > 0 then
+				s_Words[#s_Words + 1] = s_Changes.inside == 1 and '1 part changed' or s_Changes.inside .. ' parts changed'
+			end
+
+			if s_Changes.own and s_Changes.own.isDeleted then
+				s_Op = { op = 'removeMember', key = l_Member.key }
+			elseif s_Object ~= nil then
+				s_Op = { op = 'setMember', key = l_Member.key, member = self:MemberOf(s_Object, p_Use.transform) }
+
+				-- The parts of a hidden asset are hidden with it.
+				if p_Use.isEnabled == false then
+					s_Op.member.isEnabled = l_Member.isEnabled
+				end
+			end
+
+			table.insert(s_State.changes, { key = l_Member.key, guid = s_Guid, name = NameOf(l_Member),
+				words = s_Words, op = s_Op })
+		end
+	end
+
+	for l_Id, l_Record in pairs(s_Data.overrides) do
+		local s_Member, s_Field = FieldOfRecord(s_Recipe, s_Members, l_Record)
+		local s_Row = { key = '', record = l_Id, name = s_Name, words = { tostring(l_Record.path[#l_Record.path]) } }
+
+		if s_Member ~= nil then
+			s_Row.key = s_Member.key
+			s_Row.name = NameOf(s_Member)
+
+			if l_Record.op == 'set' and l_Record.value ~= nil then
+				s_Row.op = { op = 'setField', key = s_Member.key, field = s_Field, type = l_Record.type, value = l_Record.value }
+			end
+		end
+
+		table.insert(s_State.changes, s_Row)
+	end
+
+	return s_State
 end
 
 AssetParts = AssetParts()

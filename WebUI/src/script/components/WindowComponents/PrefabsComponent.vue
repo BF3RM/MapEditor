@@ -1,328 +1,281 @@
 <template>
 	<div class="prefab-editor">
-		<div class="pe-section pe-library">
+		<div class="pe-section">
 			<div class="pe-head">
-				<span class="pe-title">Prefabs</span>
-				<span class="pe-meta pe-grow">{{ prefabs.length }}</span>
-				<span class="pe-action" @click="Refresh" title="Ask the server for the list again">Refresh</span>
+				<span class="pe-title pe-grow">Prefabs</span>
+				<span class="pe-meta">{{ recipes.length }}</span>
 			</div>
 			<div class="pe-list">
-				<div v-if="prefabs.length === 0" class="pe-empty">
-					No prefabs yet. Select objects and save them below.
+				<div v-if="recipes.length === 0" class="pe-empty">
+					No prefabs yet. Select objects and make one of them below.
 				</div>
 				<div
-					v-for="prefab in prefabs"
-					:key="prefab.name"
+					v-for="item in recipes"
+					:key="item.name"
 					class="pe-row"
-					:class="{ selected: selectedName === prefab.name }"
-					@click="SelectPrefab(prefab.name)"
+					:class="{ selected: selectedName === item.name }"
+					@click="SelectPrefab(item.name)"
 				>
-					<span class="pe-name" :title="prefab.name">{{ prefab.name }}</span>
-					<span class="pe-meta">v{{ prefab.version }}</span>
-					<span class="pe-meta" :title="plural(placementCount(prefab.name), 'use') + ' in this level'">
-						{{ plural(placementCount(prefab.name), 'use') }}
-					</span>
+					<span class="pe-name" :title="item.name">{{ item.name }}</span>
+					<span class="pe-meta" v-if="item.base">variant of {{ item.base }}</span>
+					<span class="pe-meta">v{{ item.version }}</span>
 				</div>
 			</div>
 		</div>
 
-		<div class="pe-confirm" v-if="confirmation">
-			<div class="pe-note">{{ confirmation.message }}</div>
-			<div
-				v-if="confirmation.option"
-				class="pe-option"
-				role="checkbox"
-				tabindex="0"
-				:aria-checked="confirmation.optionChecked"
-				@click="confirmation.optionChecked = !confirmation.optionChecked"
-				@keydown.space.prevent="confirmation.optionChecked = !confirmation.optionChecked"
-			>
-				<span class="pe-check" :class="{ checked: confirmation.optionChecked }">
-					{{ confirmation.optionChecked ? 'x' : '' }}
-				</span>
-				<span class="pe-grow">{{ confirmation.option }}</span>
-			</div>
-			<div class="pe-actions">
-				<span class="pe-grow"></span>
-				<span class="pe-action" @click="confirmation = null">Cancel</span>
-				<span class="pe-action danger" @click="Confirm">{{ confirmation.label }}</span>
-			</div>
-		</div>
-
-		<div class="pe-section pe-current" v-if="definitionName">
+		<div class="pe-section" v-if="recipe">
 			<div class="pe-head">
-				<span class="pe-title pe-name" :title="definitionName">{{ definitionName }}</span>
-				<span class="pe-meta" v-if="libraryHeader">v{{ libraryHeader.version }}</span>
-				<span class="pe-meta" :title="'Placed uses of this prefab in the level'">
-					{{ plural(placementCount(definitionName), 'use') }}
-				</span>
+				<span class="pe-title pe-name" :title="recipe.name">{{ recipe.name }}</span>
+				<span class="pe-meta" v-if="recipe.base">variant of {{ recipe.base }}</span>
+				<span class="pe-meta">v{{ recipe.version }}</span>
 			</div>
-			<div class="pe-subhead">
-				<template v-if="placement">
-					<span class="pe-grow"> This placement - v{{ placement.version }} </span>
-					<span class="pe-changed" v-if="changedCount > 0">{{ plural(changedCount, 'local change') }}</span>
-					<span v-else>No local changes</span>
-					<span class="pe-link" @click="OpenDefinition" title="Show the shared definition of this prefab">
-						Open prefab
-					</span>
-				</template>
-				<template v-else>
-					<span class="pe-grow">Definition</span>
-					<span v-if="libraryHeader && !use">Saved {{ FormatTime(libraryHeader.timestamp) }}</span>
-					<span class="pe-link" v-if="use" @click="EditUse" title="Edit the selected use of this prefab">
-						Edit selected use
-					</span>
-				</template>
-			</div>
-
-			<div class="pe-note warn" v-if="placement && libraryHeader && libraryHeader.version > placement.version">
-				This use is at v{{ placement.version }}, the library has v{{ libraryHeader.version }}. Changes are not
-				compared against a newer version. Reset rebuilds it from v{{ libraryHeader.version }}.
-			</div>
-			<div class="pe-note warn" v-else-if="placement && !libraryHeader">
-				{{ placement.name }} is no longer in the library. Reset is not possible.
-			</div>
-			<div
-				class="pe-note warn"
-				v-else-if="!placement && use && libraryHeader && libraryHeader.version > use.version"
-			>
-				The selected use is at v{{ use.version }}. This is v{{ libraryHeader.version }}.
-			</div>
+			<div class="pe-note warn" v-if="recipe.effectiveError">{{ recipe.effectiveError }}</div>
+			<div class="pe-note">{{ useText }}</div>
 
 			<div class="pe-list pe-members">
-				<div v-if="!definition" class="pe-empty">Loading definition...</div>
-				<div v-else-if="definition.missing && !placement" class="pe-empty">
-					{{ definition.name }} is no longer in the library.
-				</div>
+				<div v-if="rows.length === 0" class="pe-empty">No parts yet. Select objects and add them.</div>
 				<div
-					v-for="member in members"
-					:key="member.index"
+					v-for="row in rows"
+					:key="row.id"
 					class="pe-row"
-					:class="{
-						selected: member.index === selectedMember,
-						disabled: !member.enabled,
-						removed: member.removed
-					}"
-					:title="member.name + (member.offset ? '\nOffset from pivot: ' + member.offset : '')"
-					@click="SelectMember(member, $event)"
-					@dblclick="OpenDetails"
+					:class="{ selected: row.id === selectedRow, removed: row.isRemoved }"
+					:title="row.name"
+					@click="SelectRow(row, $event)"
+					@dblclick="Frame"
 				>
-					<span class="pe-marker" :class="{ changed: member.changed }"></span>
-					<span class="pe-indent" v-if="member.index !== 1 && hasPivot"></span>
-					<span class="pe-name">{{ member.shortName || 'Member ' + member.index }}</span>
-					<span class="pe-meta" v-if="member.index === 1">pivot</span>
-					<span class="pe-meta pe-changes" :class="{ changed: member.changed }">{{ member.changes }}</span>
+					<span class="pe-marker" :class="{ changed: row.change }"></span>
+					<span class="pe-name">{{ row.name }}</span>
+					<span class="pe-meta pe-changes changed" v-if="row.change" :title="row.words">{{ row.words }}</span>
 				</div>
 			</div>
 
-			<template v-if="placement">
-				<div class="pe-note" v-if="placementNote">{{ placementNote }}</div>
-				<div class="pe-actions">
-					<span
-						class="pe-action"
-						:class="{ disabled: addableObjects.length === 0 }"
-						@click="AddSelection"
-						title="Make the selected plain objects members of this use. The prefab changes when you apply"
-					>
-						Add selection{{ addableObjects.length > 0 ? ' (' + addableObjects.length + ')' : '' }}
-					</span>
-					<span
-						class="pe-action danger"
-						:class="{ disabled: !canRemoveMember }"
-						@click="RemoveMember"
-						title="Take this member out of the use. The object stays in the level"
-					>
-						Remove
-					</span>
-					<span class="pe-grow"></span>
-					<span
-						class="pe-action"
-						:class="{ disabled: !canResetMember }"
-						@click="ResetMember"
-						title="Rebuild this member from the definition"
-					>
-						Reset
-					</span>
-					<span
-						class="pe-action primary"
-						:class="{ disabled: !canApplyMember }"
-						@click="ApplyMember"
-						title="Save only this member into the next version of the prefab"
-					>
-						{{ selectedRow && selectedRow.removed ? 'Apply removal' : 'Apply member' }}
-					</span>
-				</div>
-				<div class="pe-actions">
-					<span class="pe-action" @click="SelectAllMembers">Select all</span>
-					<span class="pe-action" @click="FramePlacement">Frame</span>
-					<span class="pe-grow"></span>
-					<span
-						class="pe-action"
-						:class="{ disabled: !libraryHeader }"
-						@click="Reset"
-						title="Rebuild this use from the library definition at its current pivot"
-					>
-						Reset to v{{ libraryHeader ? libraryHeader.version : placement.version }}
-					</span>
-					<span
-						class="pe-action primary"
-						@click="Apply"
-						title="Save every member of this use as the next version of the prefab"
-					>
-						Apply to prefab
-					</span>
+			<div class="pe-actions">
+				<span
+					class="pe-action primary"
+					:class="{ disabled: !canApply }"
+					title="Put this local change into the prefab. All uses get it"
+					@click="Apply([row.change])"
+				>
+					Apply
+				</span>
+				<span
+					class="pe-action"
+					:class="{ disabled: !row || !row.change }"
+					title="Give this part the state that the prefab has"
+					@click="Reset([row.change])"
+				>
+					Reset
+				</span>
+				<span class="pe-grow"></span>
+				<template v-if="!recipe.base">
+					<span class="pe-action" :class="{ disabled: !CanMove(-1) }" @click="Move(-1)">Up</span>
+					<span class="pe-action" :class="{ disabled: !CanMove(1) }" @click="Move(1)">Down</span>
+				</template>
+				<span
+					class="pe-action"
+					:class="{ disabled: !canTakeOut }"
+					title="Take this part out of the prefab. Here it stays as an object of its own"
+					@click="TakeOut"
+				>
+					Take out
+				</span>
+				<span
+					class="pe-action danger"
+					:class="{ disabled: !row || !row.member }"
+					title="Delete this part from the prefab and all its uses"
+					@click="Remove"
+				>
+					Remove
+				</span>
+			</div>
+			<div class="pe-actions" v-if="hasUse">
+				<span
+					class="pe-action primary"
+					:class="{ disabled: applicable.length === 0 }"
+					title="Put all local changes of this use into the prefab"
+					@click="Apply(applicable)"
+				>
+					Apply all
+				</span>
+				<span
+					class="pe-action"
+					:class="{ disabled: state.changes.length === 0 }"
+					title="Take all local changes back"
+					@click="Reset(state.changes)"
+				>
+					Reset all
+				</span>
+				<span class="pe-grow"></span>
+				<span
+					class="pe-action"
+					:class="{ disabled: addable.length === 0 }"
+					title="Make the other selected objects parts of this prefab"
+					@click="AddSelection"
+				>
+					Add selection{{ addable.length > 0 ? ' (' + addable.length + ')' : '' }}
+				</span>
+			</div>
+
+			<template v-if="overrides.length > 0">
+				<div class="pe-note">Different from {{ recipe.base }}</div>
+				<div class="pe-list">
+					<div class="pe-row" v-for="(text, i) in overrides" :key="i">
+						<span class="pe-name" :title="text">{{ text }}</span>
+						<span class="pe-action" @click="RevertOverride(i + 1, text)">Revert</span>
+					</div>
 				</div>
 			</template>
 
-			<document-preview class="pe-preview" v-if="native && previewGuids.length > 0" :guids="previewGuids" />
+			<PrefabUses :recipe="recipe" @uses="uses = $event" />
 
-			<div class="pe-actions" v-if="libraryHeader">
+			<div class="pe-actions">
 				<span
-					class="pe-action"
-					@click="SelectPlacements"
-					:class="{ disabled: placementCount(libraryHeader.name) === 0 }"
-					title="Select every placed member of this prefab"
+					class="pe-action danger"
+					:class="{ disabled: uses > 0 }"
+					:title="uses > 0 ? 'Delete its uses in the level first' : 'Delete this prefab from the library'"
+					@click="Delete"
 				>
-					Select uses
+					Delete
 				</span>
-				<span class="pe-action danger" @click="Delete">Delete</span>
 				<span class="pe-grow"></span>
 				<span
-					class="pe-action primary"
-					:class="{ disabled: !definition }"
-					@click="Place"
-					title="Place the pivot in the middle of the Level panel, like an object of the Content Browser"
+					class="pe-action"
+					:class="{ disabled: uses === 0 }"
+					title="Components and wires of the prefab. It needs a use in the level"
+					@click="OpenBlueprint"
 				>
-					Place
+					Open Blueprint
+				</span>
+				<span class="pe-action primary" title="Place it in the middle of the view" @click="Place">Place</span>
+			</div>
+		</div>
+
+		<div class="pe-section">
+			<div class="pe-head">
+				<span class="pe-title pe-grow">New prefab</span>
+				<span class="pe-meta">{{ plural(selectionCount, 'object') }} selected</span>
+			</div>
+			<div class="pe-save">
+				<InputPlaceholder :value="newName" text="Name of the new prefab">
+					<input class="pe-input" v-model="newName" />
+				</InputPlaceholder>
+			</div>
+			<div class="pe-note warn" v-if="isNameTaken">{{ newName.trim() }} exists already.</div>
+			<div
+				class="pe-option"
+				role="checkbox"
+				tabindex="0"
+				:aria-checked="leaveObjects"
+				@click="leaveObjects = !leaveObjects"
+				@keydown.space.prevent="leaveObjects = !leaveObjects"
+			>
+				<span class="pe-check" :class="{ checked: leaveObjects }">{{ leaveObjects ? 'x' : '' }}</span>
+				<span class="pe-grow">Leave the objects of the level in place</span>
+			</div>
+			<div class="pe-actions">
+				<span
+					class="pe-action primary"
+					:class="{ disabled: !canCreate || selectionCount === 0 }"
+					title="The first selected object is the pivot"
+					@click="Create('selection')"
+				>
+					From selection
+				</span>
+				<span class="pe-action" :class="{ disabled: !canCreate }" @click="Create('empty')">Empty</span>
+				<span
+					class="pe-action"
+					v-if="recipe"
+					:class="{ disabled: !canCreate }"
+					:title="'Follows ' + recipe.name + ' and keeps its own changes on top'"
+					@click="Create('variant')"
+				>
+					Variant
+				</span>
+				<span
+					class="pe-action"
+					v-if="hasUse"
+					:class="{ disabled: !canCreate }"
+					title="A prefab of its own with the local changes of this use, which then belongs to it"
+					@click="Create('use')"
+				>
+					From this use
 				</span>
 			</div>
 		</div>
 
-		<div class="pe-section pe-create">
-			<div class="pe-head">
-				<span class="pe-title pe-grow">New from selection</span>
-				<span class="pe-meta">{{ plural(selectionCount, 'object') }}</span>
-			</div>
-			<div class="pe-save">
-				<InputPlaceholder :value="newName" text="Prefab name">
-					<input class="pe-input" v-model="newName" @keyup.enter="Save" />
-				</InputPlaceholder>
-				<span class="pe-action primary" :class="{ disabled: !canSave }" @click="Save">Save</span>
-			</div>
-			<div class="pe-note warn" v-if="existing">
-				{{ existing.name }} exists at v{{ existing.version }}. Saving writes v{{ existing.version + 1 }}.
-				{{ plural(placementCount(existing.name), 'use') }} keep their version until reset.
-			</div>
-			<div class="pe-note" v-else>The first selected object becomes the pivot.</div>
-		</div>
-
-		<div class="pe-status" :class="{ error: hintError }" v-if="hint">{{ hint }}</div>
+		<div class="pe-status" :class="{ error: isError }" v-if="status">{{ status }}</div>
 	</div>
 </template>
 <script lang="ts">
-import { defineComponent, PropType } from '@vue/composition-api';
-import { SignalConnection } from 'typed-signals';
-import {
-	AddPrefabMembersMessage,
-	ApplyPrefabMemberMessage,
-	DeletePrefabMessage,
-	GetPrefabMessage,
-	ListPrefabsMessage,
-	RemovePrefabMembersMessage,
-	ResetPrefabMemberMessage,
-	RevertPrefabMessage,
-	SavePrefabMessage,
-	UpdatePrefabMessage
-} from '@/script/messages/MessagesIndex';
-import { IPrefabDefinition, IPrefabHeader, IPrefabMember, IPrefabResult, signals } from '@/script/modules/Signals';
-import { Log } from '@/script/modules/Logger';
-import { LOGLEVEL } from '@/script/types/Enums';
-import { IPrefabTag } from '@/script/types/GameObjectTransferData';
-import { GameObject } from '@/script/types/GameObject';
-import { LinearTransform } from '@/script/types/primitives/LinearTransform';
-import { Matrix4, Vector3 } from 'three';
-import DocumentPreview from '@/script/components/EditorComponents/DocumentPreview.vue';
-import { fixed, plural } from '@/script/modules/Utils';
-import { inEngine } from '@/script/modules/VEXT';
+import { defineComponent } from '@vue/composition-api';
+import DeleteAssetCommand from '@/script/commands/DeleteAssetCommand';
+import DeleteGameObjectCommand from '@/script/commands/DeleteGameObjectCommand';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import PrefabUses from '@/script/components/WindowComponents/PrefabUses.vue';
+import {
+	CreateAssetFromSelectionMessage,
+	CreateAssetMessage,
+	CreateAssetVariantMessage
+} from '@/script/messages/MessagesIndex';
+import {
+	addSelection,
+	applyChanges,
+	assetNameOf,
+	effectiveOf,
+	instancesOf,
+	memberName,
+	moveAssetMember,
+	partAbove,
+	placeAsset,
+	placeAssetCommand,
+	prefabAbove,
+	PrefabChange,
+	PrefabState,
+	recipeOf,
+	removeAssetMembers,
+	requestAssets,
+	resetChanges,
+	revertOverride,
+	store,
+	takeOut
+} from '@/script/modules/BlueprintAssets';
+import { IAssetMember, IAssetRecipe, signals } from '@/script/modules/Signals';
+import { getFilename, plural } from '@/script/modules/Utils';
+import { asList } from '@/script/modules/VEXT';
+import { GameObject } from '@/script/types/GameObject';
 
-interface IMemberRow {
-	guid: string | undefined;
-	index: number;
+interface Row {
+	id: string;
 	name: string;
-	shortName: string;
-	offset: string;
-	changes: string;
-	changed: boolean;
-	removed: boolean;
-	enabled: boolean;
+	/** Nothing for a value of the prefab itself. */
+	member?: IAssetMember;
+	change?: PrefabChange;
+	words: string;
+	isRemoved: boolean;
 }
 
-interface IConfirmation {
-	message: string;
-	label: string;
-	run: (optionChecked: boolean) => void;
-	/** A checkbox shown above the buttons, off by default, or ''. */
-	option: string;
-	optionChecked: boolean;
+type Source = 'selection' | 'empty' | 'variant' | 'use';
+
+interface Creation {
+	name: string;
+	source: Source;
+	/** The guids of the objects that the new prefab replaces. The first one is where it goes. */
+	replaced: string[];
+	/** The local changes of the use that the new prefab cannot take. */
+	leftOut: PrefabChange[];
 }
 
-/** Other uses of the prefab being applied, by whether they match the current definition. */
-interface IOtherUses {
-	unchanged: string[];
-	changed: number;
-}
-
-/** JSON with sorted object keys, so values from Lua and from the WebUI compare equal. */
-function Canonical(value: any): string {
-	if (value === null || typeof value !== 'object') {
-		return JSON.stringify(value);
-	}
-
-	if (Array.isArray(value)) {
-		return '[' + value.map(Canonical).join(',') + ']';
-	}
-
-	const keys = Object.keys(value).sort();
-	return '{' + keys.map((key) => JSON.stringify(key) + ':' + Canonical(value[key])).join(',') + '}';
-}
-
-/** The ext encodes an empty override table as []. */
-function OverrideMap(overrides: any): any {
-	return Array.isArray(overrides) && overrides.length === 0 ? {} : overrides || {};
-}
-
-function SameMatrix(a: Matrix4, b: Matrix4): boolean {
-	return a.elements.every((value, i) => Math.abs(value - b.elements[i]) < 0.001);
-}
-
-function SameBlueprint(a: any, b: any): boolean {
-	return (
-		String(a.partitionGuid).toUpperCase() === String(b.partitionGuid).toUpperCase() &&
-		String(a.instanceGuid).toUpperCase() === String(b.instanceGuid).toUpperCase()
-	);
-}
+const noChanges: PrefabState = { parts: {}, changes: [] };
 
 /**
- * Prefab library, definition and placement editing over ext/Server/PrefabManager.lua. The server
- * stores flat snapshots (members with a local transform relative to member 1, the pivot), answers
- * every change with the whole header list, answers the sender with a PrefabResult and sends one
- * definition on GetPrefabMessage. Members are edited in the Level viewport and Details through the
- * regular commands; this panel shows how a placed use differs from its definition and writes it back.
- *
- * The panel shows either the definition or one placement. Selecting a use in the level opens that
- * placement. A library pick, Open Prefab or a panel opened for one prefab shows the definition and
- * keeps the selected use (and its member) as the link back.
+ * The library of prefabs (ext/Server/AssetManager.lua) and the parts of the selected one. For a placed prefab the parts
+ * show what is different in this use, which goes into the prefab with Apply and away with Reset.
  */
 export default defineComponent({
-	name: 'PrefabEditor',
-	components: { InputPlaceholder, DocumentPreview },
+	name: 'PrefabsComponent',
+	components: { InputPlaceholder, PrefabUses },
 	props: {
-		target: {
-			type: Object as PropType<GameObject>,
-			required: false
-		},
-		/** The definition to show when the panel is opened for one prefab ('me:prefab'), or ''. */
+		/** The prefab of a panel that shows only one ('me:prefab'), or ''. */
 		prefabName: {
 			type: String,
 			default: ''
@@ -330,784 +283,328 @@ export default defineComponent({
 	},
 	data() {
 		return {
-			prefabs: [] as IPrefabHeader[],
 			selectedName: '',
-			newName: '',
-			hint: '',
-			hintError: false,
-			confirmation: null as IConfirmation | null,
+			// The guid of the placed prefab that the panel shows. The game objects themselves are not observed.
+			use: '',
+			state: noChanges,
+			stateTimer: 0,
+			selectedRow: '',
 			selectionCount: 0,
-			addableObjects: [] as GameObject[],
-			// The selected (or last selected) use of the shown prefab, and whether the definition is in front.
-			use: undefined as IPrefabTag | undefined,
-			showDefinition: false,
-			placement: undefined as IPrefabTag | undefined,
-			previewGuids: [] as string[],
-			// The placement last taken from the selection, so a library pick is not overridden by it.
-			adoptedInstance: '',
-			members: [] as IMemberRow[],
-			definition: undefined as IPrefabDefinition | undefined,
-			selectedMember: 0,
-			placementCounts: {} as { [name: string]: number },
-			connections: [] as SignalConnection[]
+			/** The guids of the selected objects that are not in the use. */
+			addable: [] as string[],
+			uses: 0,
+			newName: '',
+			leaveObjects: false,
+			/** What Create asked for, until the server answers. */
+			creating: null as Creation | null,
+			status: '',
+			isError: false,
+			connections: [] as { disconnect: () => void }[]
 		};
 	},
 	computed: {
-		libraryHeader(): IPrefabHeader | undefined {
-			const name = this.definitionName;
-			return this.prefabs.find((p: IPrefabHeader) => p.name === name);
+		recipes(): IAssetRecipe[] {
+			return Object.values(store.recipes).sort((a, b) => a.name.localeCompare(b.name));
 		},
-		existing(): IPrefabHeader | undefined {
-			const name = this.newName.trim();
-			return this.prefabs.find((p: IPrefabHeader) => p.name === name);
+		recipe(): IAssetRecipe | null {
+			return recipeOf(this.selectedName);
 		},
-		canSave(): boolean {
-			return this.newName.trim().length > 0 && this.selectionCount > 0;
+		hasUse(): boolean {
+			return this.use !== '';
 		},
-		native(): boolean {
-			return inEngine;
-		},
-		definitionName(): string {
-			return this.placement ? this.placement.name : this.selectedName;
-		},
-		hasPivot(): boolean {
-			return this.members.some((m: IMemberRow) => m.index === 1);
-		},
-		changedCount(): number {
-			return this.members.filter((m: IMemberRow) => m.changed).length;
-		},
-		selectedRow(): IMemberRow | undefined {
-			return this.members.find((m: IMemberRow) => m.index === this.selectedMember);
-		},
-		/** Why per-member apply and reset are refused, or '' (same rules as PrefabManager:MemberContext). */
-		placementNote(): string {
-			const header = this.libraryHeader;
+		useText(): string {
+			if (!this.hasUse) return 'Select a use in the level to see its local changes.';
 
-			if (!this.placement || !header || !this.definition || this.definition.missing) {
-				return 'The prefab is not in the library. Apply to prefab saves it again.';
-			}
-
-			if (!this.liveMembers().every((go) => (go.prefab as IPrefabTag).version === header.version)) {
-				return 'Only a use at v' + header.version + ' can apply or reset one member. Reset it first.';
-			}
-
-			if (this.members.some((m: IMemberRow) => m.index === 1 && m.removed)) {
-				return 'The pivot member was deleted from this use. Reset rebuilds the whole use.';
-			}
-
-			return '';
+			const count = this.state.changes.length;
+			return count === 0
+				? 'The selected use has no local changes.'
+				: `The selected use has ${plural(count, 'local change')}.`;
 		},
-		canResetMember(): boolean {
-			const row = this.selectedRow;
-			return this.placementNote === '' && row !== undefined && this.IsStored(row.index);
+		rows(): Row[] {
+			const { changes } = this.state;
+			const seen: Record<string, number> = {};
+			const rows = effectiveOf(this.recipe!).members.map((member): Row => {
+				const change = changes.find(({ key, record }) => key === member.key && !record);
+				const name = change ? change.name : memberName(member);
+				seen[name] = (seen[name] || 0) + 1;
+
+				return {
+					id: member.key,
+					name: seen[name] > 1 ? name + ' ' + seen[name] : name,
+					member,
+					change,
+					words: change ? change.words.join(', ') : '',
+					isRemoved: change !== undefined && change.op?.op === 'removeMember'
+				};
+			});
+			const values = changes
+				.filter(({ record }) => record)
+				.map(
+					(change): Row => ({
+						id: change.record!,
+						name: change.name,
+						change,
+						words: change.words.join(', '),
+						isRemoved: false
+					})
+				);
+
+			return [...rows, ...values];
 		},
-		/** A removed row applies its removal. The pivot cannot be removed (placementNote covers it). */
-		canApplyMember(): boolean {
-			const row = this.selectedRow;
-			return this.placementNote === '' && row !== undefined;
+		row(): Row | undefined {
+			return this.rows.find(({ id }) => id === this.selectedRow);
 		},
-		canRemoveMember(): boolean {
-			const row = this.selectedRow;
-			return row !== undefined && row.index !== 1 && row.guid !== undefined;
+		applicable(): PrefabChange[] {
+			return this.state.changes.filter(({ op }) => op);
+		},
+		canApply(): boolean {
+			return !!this.row?.change?.op;
+		},
+		canTakeOut(): boolean {
+			return this.hasUse && !!this.row?.member && !this.row.isRemoved;
+		},
+		overrides(): string[] {
+			return (this.recipe?.base && this.recipe.ops ? this.recipe.ops : []).map((op) => this.OverrideText(op));
+		},
+		isNameTaken(): boolean {
+			return store.recipes[this.newName.trim()] !== undefined;
+		},
+		canCreate(): boolean {
+			return this.newName.trim() !== '' && !this.isNameTaken && !this.creating;
 		}
 	},
 	watch: {
-		target() {
-			this.Rebuild();
-		},
-		definitionName() {
-			this.definition = undefined;
-			this.confirmation = null;
-			this.RequestDefinition();
-			this.Rebuild();
-		},
 		prefabName: {
+			immediate: true,
 			handler(name: string) {
-				if (name) {
-					this.SelectPrefab(name);
-				}
-			},
-			immediate: true
+				if (name) this.SelectPrefab(name);
+			}
+		},
+		recipe() {
+			this.ReadStateSoon();
 		}
 	},
 	mounted() {
 		this.connections = [
-			signals.setPrefabs.connect(this.onSetPrefabs.bind(this)),
-			signals.setPrefab.connect(this.onSetPrefab.bind(this)),
-			signals.prefabResult.connect(this.onPrefabResult.bind(this)),
-			signals.selectedGameObject.connect(this.Rebuild.bind(this)),
-			signals.deselectedGameObject.connect(this.Rebuild.bind(this)),
-			signals.selectionGroupChanged.connect(this.Rebuild.bind(this)),
-			signals.spawnedGameObject.connect(this.Rebuild.bind(this)),
-			signals.deletedGameObject.connect(this.Rebuild.bind(this)),
-			signals.objectChanged.connect(this.onObjectChanged.bind(this)),
-			signals.openPrefab.connect(this.onOpenPrefab.bind(this))
+			signals.assetResult.connect(this.onAssetResult.bind(this)),
+			signals.selectedGameObject.connect(() => this.onSelectionChanged()),
+			signals.deselectedGameObject.connect(() => this.onSelectionChanged()),
+			signals.selectionGroupChanged.connect(() => this.onSelectionChanged()),
+			signals.spawnedGameObject.connect(() => this.ReadStateSoon()),
+			signals.deletedGameObject.connect(() => this.ReadStateSoon()),
+			signals.objectChanged.connect(() => this.ReadStateSoon()),
+			signals.openPrefab.connect((name) => {
+				if (name && name === this.prefabName) this.SelectPrefab(name);
+			})
 		];
-		this.Rebuild();
-		this.Refresh();
+		requestAssets();
+		this.onSelectionChanged();
 	},
 	beforeDestroy() {
-		this.connections.forEach((connection: SignalConnection) => connection.disconnect());
+		window.clearTimeout(this.stateTimer);
+		this.connections.forEach((connection) => connection.disconnect());
 	},
 	methods: {
-		Refresh() {
-			window.vext.SendMessage(new ListPrefabsMessage());
+		plural,
+		Selected(): GameObject[] {
+			return window.editor.selectionGroup ? window.editor.selectionGroup.selectedGameObjects : [];
 		},
-		onSetPrefabs(prefabs: IPrefabHeader[]) {
-			this.prefabs = (prefabs || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
-
-			if (!this.prefabs.find((p) => p.name === this.selectedName)) {
-				this.selectedName = this.prefabs.length > 0 ? this.prefabs[0].name : '';
-			}
-
-			// The list acknowledges a pending request. A failure stays visible until the next action.
-			if (!this.hintError) {
-				this.hint = '';
-			}
-
-			// A save or apply retags objects just before the list arrives, and may write a new version.
-			this.Rebuild();
-			this.RequestDefinition();
+		Use(): GameObject {
+			return window.editor.getGameObjectByGuidStr(this.use)!;
 		},
-		onPrefabResult(result: IPrefabResult) {
-			if (!result.ok) {
-				this.Status('Could not ' + result.op + ': ' + result.result, true);
-			} else if (typeof result.result === 'number') {
-				this.Status('Saved v' + result.result + (result.note ? '. ' + result.note : ''));
-			} else {
-				this.Status('');
-			}
-		},
-		Status(text: string, error = false) {
-			this.hint = text;
-			this.hintError = error;
-		},
-		/** Open Prefab on a panel already showing that prefab brings its definition to the front. */
-		onOpenPrefab(name: string) {
-			if (this.prefabName && name === this.prefabName) {
-				this.SelectPrefab(name);
-			}
-		},
-		RequestDefinition() {
-			if (this.definitionName) {
-				window.vext.SendMessage(new GetPrefabMessage(this.definitionName));
-			}
-		},
-		onSetPrefab(prefab: IPrefabDefinition) {
-			if (prefab.name !== this.definitionName) {
-				return;
-			}
-
-			this.definition = prefab;
-			this.Rebuild();
-		},
-		definitionMembers(): IPrefabMember[] {
-			const data = this.definition && !this.definition.missing ? this.definition.data : undefined;
-			const members: any = data ? data.members : [];
-			return Array.isArray(members) ? members : Object.values(members || {});
-		},
-		IsStored(index: number): boolean {
-			return this.definitionMembers().some((m) => m.member === index);
-		},
-		liveMembers(): GameObject[] {
-			const placement = this.placement;
-
-			if (!placement) {
-				return [];
-			}
-
-			return this.allGameObjects().filter(
-				(go) => go.prefab !== undefined && go.prefab.instanceId === placement.instanceId
-			);
-		},
-		onObjectChanged(gameObject: GameObject) {
-			if (this.placement && gameObject.prefab && gameObject.prefab.instanceId === this.placement.instanceId) {
-				this.Rebuild();
-			}
-		},
-		allGameObjects(): GameObject[] {
-			return window.editor.gameObjects.values();
-		},
-		selectedGameObjects(): GameObject[] {
-			const group = window.editor.selectionGroup;
-			return group ? group.selectedGameObjects : [];
-		},
-		/** The most recently selected prefab member: it decides the use and the member row. */
-		SelectionSource(): GameObject | undefined {
-			const target = this.target as GameObject | undefined;
-
-			if (target && target.prefab) {
-				return target;
-			}
-
-			return this.selectedGameObjects()
+		/** The last selected placed prefab is the one that the panel shows. It stays while only other objects are selected. */
+		onSelectionChanged() {
+			const selected = this.Selected();
+			const last = selected
 				.slice()
 				.reverse()
-				.find((go) => go.prefab !== undefined);
-		},
-		Rebuild() {
-			const selected = this.selectedGameObjects();
-			this.selectionCount = selected.length;
-			this.addableObjects = selected.filter((go) => go.prefab === undefined);
-
-			const source = this.SelectionSource();
-			let sourceTag = source ? (source.prefab as IPrefabTag) : undefined;
-
-			// A panel opened for one prefab only follows uses of that prefab.
-			if (sourceTag && this.prefabName && sourceTag.name !== this.prefabName) {
-				sourceTag = undefined;
-			}
-
-			// A newly selected use takes over the panel as a placement. A library pick shows the
-			// definition until then. A panel opened for one prefab keeps its definition in front.
-			if (sourceTag && String(sourceTag.instanceId) !== this.adoptedInstance) {
-				this.adoptedInstance = String(sourceTag.instanceId);
-				this.selectedName = sourceTag.name;
-				this.showDefinition = !!this.prefabName;
-			} else if (!sourceTag) {
-				this.adoptedInstance = '';
-			}
-
-			// The use stays open while nothing of it is selected, for example after Remove.
-			const current = this.use;
-			const kept = current
-				? this.allGameObjects().find(
-						(go) => go.prefab !== undefined && go.prefab.instanceId === current.instanceId
-				  )
-				: undefined;
-			const tag = sourceTag || (kept ? kept.prefab : undefined);
-
-			this.use = tag && tag.name === this.selectedName ? tag : undefined;
-			this.placement = this.showDefinition ? undefined : this.use;
-
-			// The member selected in the level stays selected in the definition too.
-			if (sourceTag && this.use) {
-				this.selectedMember = sourceTag.member;
-			}
-
-			const counts: { [name: string]: Set<string> } = {};
-			const memberObjects: GameObject[] = [];
-			const previewObjects: GameObject[] = [];
-			const previewInstance = this.use ? String(this.use.instanceId) : this.FirstInstance(this.definitionName);
-
-			this.allGameObjects().forEach((go) => {
-				if (!go.prefab) {
-					return;
-				}
-
-				if (!counts[go.prefab.name]) {
-					counts[go.prefab.name] = new Set<string>();
-				}
-
-				counts[go.prefab.name].add(String(go.prefab.instanceId));
-
-				if (this.placement && go.prefab.instanceId === this.placement.instanceId) {
-					memberObjects.push(go);
-				}
-
-				if (String(go.prefab.instanceId) === previewInstance) {
-					previewObjects.push(go);
-				}
-			});
-
-			// DocumentPreview re-sends on a new array: keep it while the members stay the same.
-			const previewGuids = previewObjects.map((go) => go.guid.toString()).sort();
-
-			if (previewGuids.join() !== this.previewGuids.join()) {
-				this.previewGuids = previewGuids;
-			}
-
-			const placementCounts: { [name: string]: number } = {};
-			Object.keys(counts).forEach((name) => {
-				placementCounts[name] = counts[name].size;
-			});
-			this.placementCounts = placementCounts;
-
-			this.MemberRows(memberObjects);
-		},
-		/**
-		 * One row per member index: the definition's member, the placed object, or both. Placement
-		 * changes are only compared when the placement uses the definition's version.
-		 */
-		MemberRows(memberObjects: GameObject[]) {
-			const definitionMembers = this.definitionMembers();
-			const placement = this.placement;
-			const inLibrary = this.definition !== undefined && !this.definition.missing;
-			const comparable =
-				placement !== undefined &&
-				inLibrary &&
-				(this.definition as IPrefabDefinition).version === placement.version;
-
-			// The server stores each member relative to member 1. Without it there is no pivot to compare against.
-			const pivot = memberObjects.find((go) => (go.prefab as IPrefabTag).member === 1);
-			const pivotInverse = pivot ? new Matrix4().copy(pivot.transform.toMatrix()).invert() : undefined;
-
-			const indices: number[] = [];
-			definitionMembers.forEach((m) => indices.push(m.member));
-			memberObjects.forEach((go) => indices.push((go.prefab as IPrefabTag).member));
-
-			const rows: IMemberRow[] = [];
-
-			indices
-				.filter((index, i) => indices.indexOf(index) === i)
-				.sort((a, b) => a - b)
-				.forEach((index) => {
-					const stored = definitionMembers.find((m) => m.member === index);
-					const go = memberObjects.find((o) => (o.prefab as IPrefabTag).member === index);
-					const storedLocal = stored
-						? LinearTransform.setFromTable(stored.localTransform).toMatrix()
-						: undefined;
-					const liveLocal =
-						go && pivotInverse
-							? new Matrix4().multiplyMatrices(pivotInverse, go.transform.toMatrix())
-							: undefined;
-					const local = liveLocal || storedLocal;
-					const position = local ? new Vector3().setFromMatrixPosition(local) : undefined;
-					const name = String((go && (go.name || go.blueprintCtrRef.name)) || (stored && stored.name) || '');
-
-					let changes = '';
-
-					if (placement && !go) {
-						changes = 'removed';
-					} else if (placement && !stored && inLibrary) {
-						changes = 'added';
-					} else if (comparable && go && stored) {
-						changes = this.MemberChanges(go, stored, liveLocal, storedLocal).join(', ');
-					}
-
-					rows.push({
-						guid: go ? go.guid.toString() : undefined,
-						index: index,
-						name: name,
-						shortName: name.split('/').pop() || name,
-						offset: position ? [position.x, position.y, position.z].map((v) => fixed(v, 2)).join(', ') : '',
-						changes: changes,
-						changed: changes !== '',
-						removed: placement !== undefined && !go,
-						enabled: go ? go.enabled : !stored || stored.isEnabled !== false
-					});
+				.find((gameObject) => {
+					const use = prefabAbove(gameObject);
+					return use && (!this.prefabName || assetNameOf(use) === this.prefabName);
 				});
 
-			this.members = rows;
-		},
-		MemberChanges(
-			go: GameObject,
-			stored: IPrefabMember,
-			liveLocal: Matrix4 | undefined,
-			storedLocal: Matrix4 | undefined
-		): string[] {
-			const changes: string[] = [];
-
-			if (liveLocal && storedLocal && !SameMatrix(liveLocal, storedLocal)) {
-				changes.push('moved');
+			if (last) {
+				const use = prefabAbove(last)!;
+				this.use = use.guid.toString();
+				this.selectedName = assetNameOf(use);
+				this.SelectRowOf(use, last);
+				this.ReadStateSoon();
 			}
 
-			if ((go.variation || 0) !== (stored.variation || 0)) {
-				changes.push('variation');
+			this.selectionCount = selected.length;
+			this.addable = selected
+				.filter((gameObject) => prefabAbove(gameObject)?.guid.toString() !== this.use)
+				.map((gameObject) => gameObject.guid.toString());
+		},
+		SelectRowOf(use: GameObject, gameObject: GameObject) {
+			if (gameObject === use) return;
+
+			const part = partAbove(use, gameObject.guid, gameObject.parentData.guid);
+			const key = Object.keys(this.state.parts).find((name) => this.state.parts[name] === part);
+			if (key) this.selectedRow = key;
+		},
+		/** Reads once for an edit that changes many objects. */
+		ReadStateSoon() {
+			window.clearTimeout(this.stateTimer);
+			this.stateTimer = window.setTimeout(this.ReadState, 100);
+		},
+		async ReadState() {
+			const use = this.use && this.Use();
+
+			if (!use || assetNameOf(use) !== this.selectedName) {
+				this.use = '';
+				this.state = noChanges;
+				return;
 			}
 
-			if (go.enabled !== (stored.isEnabled !== false)) {
-				changes.push(go.enabled ? 'enabled' : 'disabled');
-			}
+			const guid = this.use;
+			const reply = await window.vext.request('PrefabState', { guid });
+			if (guid !== this.use) return;
 
-			const live: any = go.overrides || {};
-			const saved = OverrideMap(stored.overrides);
+			this.state = {
+				parts: reply.parts,
+				changes: asList(reply.changes).map((change) => ({
+					...change,
+					name: getFilename(change.name),
+					words: asList(change.words)
+				}))
+			};
 
-			if (Array.isArray(saved)) {
-				// A legacy array payload has no paths to compare by.
-				if (saved.length !== Object.keys(live).length) {
-					changes.push('overrides');
-				}
-
-				return changes;
-			}
-
-			const paths = Object.keys(live).concat(Object.keys(saved).filter((path) => live[path] === undefined));
-			const changedPaths = paths.filter((path) => Canonical(live[path]) !== Canonical(saved[path]));
-
-			if (changedPaths.length > 0) {
-				changes.push(changedPaths.length + (changedPaths.length === 1 ? ' override' : ' overrides'));
-			}
-
-			return changes;
-		},
-		/** Some placed use of prefab `name`, for the preview when none is selected, or ''. */
-		FirstInstance(name: string): string {
-			const go = this.allGameObjects().find((o) => o.prefab !== undefined && o.prefab.name === name);
-			return go ? String((go.prefab as IPrefabTag).instanceId) : '';
-		},
-		/** The object of the selected use that holds member `index`. */
-		UseObject(index: number): GameObject | undefined {
-			const use = this.use;
-
-			if (!use) {
-				return undefined;
-			}
-
-			return this.allGameObjects().find(
-				(go) => go.prefab !== undefined && go.prefab.instanceId === use.instanceId && go.prefab.member === index
-			);
-		},
-		placementCount(name: string): number {
-			return this.placementCounts[name] || 0;
-		},
-		/** Other uses of the edited placement's prefab, split like PrefabManager:PlacementDifference decides. */
-		OtherUseStates(): IOtherUses {
-			const placement = this.placement as IPrefabTag;
-			const uses: { [instanceId: string]: GameObject[] } = {};
-
-			this.allGameObjects().forEach((go) => {
-				if (
-					go.prefab !== undefined &&
-					go.prefab.name === placement.name &&
-					String(go.prefab.instanceId) !== String(placement.instanceId)
-				) {
-					const id = String(go.prefab.instanceId);
-					uses[id] = (uses[id] || []).concat(go);
-				}
-			});
-
-			const ids = Object.keys(uses);
-			const unchanged = ids.filter((id) => this.IsUnchangedUse(uses[id]));
-
-			return { unchanged, changed: ids.length - unchanged.length };
-		},
-		/** Whether these objects of one use match the shown definition exactly. The server checks again. */
-		IsUnchangedUse(objects: GameObject[]): boolean {
-			const definition = this.definition;
-			const header = this.libraryHeader;
-
-			if (!definition || definition.missing || !header || definition.version !== header.version) {
-				return false;
-			}
-
-			const stored = this.definitionMembers();
-			const indices = objects.map((go) => (go.prefab as IPrefabTag).member);
-			const pivot = objects.find((go) => (go.prefab as IPrefabTag).member === 1);
-
-			if (
-				!pivot ||
-				objects.some((go) => (go.prefab as IPrefabTag).version !== header.version) ||
-				new Set(indices).size !== indices.length ||
-				stored.length !== objects.length ||
-				!stored.every((m) => indices.indexOf(m.member) !== -1)
-			) {
-				return false;
-			}
-
-			const pivotInverse = new Matrix4().copy(pivot.transform.toMatrix()).invert();
-
-			return objects.every((go) => {
-				const member = stored.find((m) => m.member === (go.prefab as IPrefabTag).member) as IPrefabMember;
-				const liveLocal = new Matrix4().multiplyMatrices(pivotInverse, go.transform.toMatrix());
-				const storedLocal = LinearTransform.setFromTable(member.localTransform).toMatrix();
-
-				return (
-					go.name === member.name &&
-					SameBlueprint(go.blueprintCtrRef, member.blueprintCtrRef) &&
-					this.MemberChanges(go, member, liveLocal, storedLocal).length === 0
-				);
-			});
-		},
-		OtherUsesText(uses: IOtherUses): string {
-			if (uses.unchanged.length + uses.changed === 0) {
-				return '';
-			}
-
-			return (
-				'Other uses: ' +
-				uses.unchanged.length +
-				' unchanged, ' +
-				uses.changed +
-				' with local changes. Uses that are not updated keep their version until reset.'
-			);
-		},
-		/** The checkbox that also updates the unchanged other uses, or '' when there are none. */
-		UpdateUsesOption(uses: IOtherUses, version: number): string {
-			return uses.unchanged.length > 0
-				? 'Also update ' + plural(uses.unchanged.length, 'unchanged use') + ' to v' + version
-				: '';
-		},
-		Ask(message: string, label: string, run: (optionChecked: boolean) => void, option = '') {
-			this.confirmation = { message, label, run, option, optionChecked: false };
-		},
-		Confirm() {
-			const confirmation = this.confirmation;
-			this.confirmation = null;
-
-			if (confirmation) {
-				confirmation.run(confirmation.optionChecked);
-			}
+			const [selected] = this.Selected();
+			if (selected && prefabAbove(selected) === this.Use()) this.SelectRowOf(this.Use(), selected);
 		},
 		SelectPrefab(name: string) {
-			// The use already selected in the level no longer takes over the panel.
-			const source = this.SelectionSource();
-			this.adoptedInstance = source ? String((source.prefab as IPrefabTag).instanceId) : '';
 			this.selectedName = name;
-			this.showDefinition = true;
-			this.confirmation = null;
-			this.Rebuild();
+			this.selectedRow = '';
+			this.ReadStateSoon();
 		},
-		OpenDefinition() {
-			this.showDefinition = true;
-			this.confirmation = null;
-			this.Rebuild();
-		},
-		EditUse() {
-			this.showDefinition = false;
-			this.confirmation = null;
-			this.Rebuild();
-		},
-		SelectMember(member: IMemberRow, event: MouseEvent) {
-			this.selectedMember = member.index;
-			const go = member.guid
-				? this.allGameObjects().find((o) => o.guid.toString() === member.guid)
-				: this.UseObject(member.index);
+		SelectRow(row: Row, event: MouseEvent) {
+			this.selectedRow = row.id;
 
-			if (go) {
-				window.editor.Select(go.guid, event.ctrlKey, true);
-			}
+			const part = window.editor.getGameObjectByGuidStr(this.state.parts[row.id] || '');
+			if (part) window.editor.Select(part.guid, event.ctrlKey, true);
 		},
-		OpenDetails() {
-			if (this.placement) window.editor.threeManager.focus();
-			signals.openPanel.emit('details');
-		},
-		SelectAllMembers() {
-			const guids = this.members.map((m) => m.guid).filter((guid) => guid !== undefined);
-			const objects = this.allGameObjects().filter((go) => guids.indexOf(go.guid.toString()) !== -1);
-
-			window.editor.DeselectAll();
-			window.editor.SelectMultiple(objects.map((go) => go.guid));
-		},
-		FramePlacement() {
-			this.SelectAllMembers();
+		Frame() {
 			window.editor.threeManager.focus();
 		},
-		SelectPlacements() {
-			const name = this.definitionName;
-			const objects = this.allGameObjects().filter((go) => go.prefab !== undefined && go.prefab.name === name);
-
-			if (objects.length === 0) {
-				return;
-			}
-
-			window.editor.DeselectAll();
-			window.editor.SelectMultiple(objects.map((go) => go.guid));
+		Apply(changes: PrefabChange[]) {
+			applyChanges(this.recipe!, this.Use(), changes);
 		},
-		Save() {
-			if (!this.canSave) {
-				return;
-			}
-
-			const name = this.newName.trim();
-			const selected = this.selectedGameObjects();
-			const guids = selected.map((go) => go.guid.toString());
-			const members = selected.filter((go) => go.prefab !== undefined);
-
-			if (members.length === 0) {
-				this.SendSave(name, guids, false);
-				return;
-			}
-
-			const uses = new Set(members.map((go) => String((go.prefab as IPrefabTag).instanceId))).size;
-			// A pivot that leaves while other members of its use stay behind.
-			const losesPivot = members.some(
-				(go) =>
-					(go.prefab as IPrefabTag).member === 1 &&
-					this.allGameObjects().some(
-						(other) =>
-							other.prefab !== undefined &&
-							String(other.prefab.instanceId) === String((go.prefab as IPrefabTag).instanceId) &&
-							selected.indexOf(other) === -1
-					)
-			);
-
-			this.Ask(
-				plural(members.length, 'selected object') +
-					' belong to ' +
-					plural(uses, 'prefab use') +
-					' and move into ' +
-					name +
-					'. ' +
-					(losesPivot ? 'A use loses its pivot member: only Reset works on it afterwards. ' : '') +
-					'Existing prefab definitions stay as they are.',
-				'Move and save',
-				() => this.SendSave(name, guids, true)
-			);
+		Reset(changes: PrefabChange[]) {
+			resetChanges(this.Use(), changes);
 		},
-		SendSave(name: string, guids: string[], moveFromUses: boolean) {
-			window.vext.SendMessage(new SavePrefabMessage(name, guids, moveFromUses));
-			Log(LOGLEVEL.INFO, 'Saving prefab ' + name + ' (' + guids.length + ' objects)');
-			this.selectedName = name;
-			this.newName = '';
-			this.Status('Saving ' + name + '...');
+		CanMove(step: number): boolean {
+			const { members } = effectiveOf(this.recipe!);
+			const index = members.findIndex(({ key }) => key === this.selectedRow);
+			return index !== -1 && members[index + step] !== undefined;
 		},
-		Place() {
-			const definition = this.definition;
+		Move(step: number) {
+			const { member } = this.row!;
+			moveAssetMember(this.recipe!, member!, effectiveOf(this.recipe!).members.indexOf(member!) + 1 + step);
+		},
+		TakeOut() {
+			const { member } = this.row!;
+			const part = window.editor.getGameObjectByGuidStr(this.state.parts[member!.key])!;
+			takeOut(this.recipe!, this.Use(), member!, part);
+		},
+		Remove() {
+			removeAssetMembers(this.recipe!, [this.row!.member!]);
+		},
+		async AddSelection() {
+			const objects = this.addable.map((guid) => window.editor.getGameObjectByGuidStr(guid)!);
 
-			if (!definition || definition.missing) {
-				return;
+			try {
+				await addSelection(this.recipe!, this.Use(), objects);
+			} catch (error) {
+				this.Show((error as Error).message, true);
 			}
-
-			window.editor.PlacePrefab(definition, window.editor.editorCore.getRaycastTransform());
-			Log(LOGLEVEL.INFO, 'Placing prefab ' + definition.name);
+		},
+		RevertOverride(index: number, text: string) {
+			revertOverride(this.recipe!, index, text);
 		},
 		Delete() {
-			const header = this.libraryHeader;
-
-			if (!header) {
-				return;
-			}
-
-			const uses = this.placementCount(header.name);
-
-			this.Ask(
-				'Delete ' +
-					header.name +
-					' from the library? ' +
-					(uses > 0 ? plural(uses, 'use') + ' stay in the level as plain objects.' : 'It has no uses.'),
-				'Delete',
-				() => {
-					window.vext.SendMessage(new DeletePrefabMessage(header.name));
-					this.Status('Deleting ' + header.name + '...');
-				}
-			);
+			window.editor.execute(new DeleteAssetCommand(this.selectedName));
 		},
-		AddSelection() {
-			const placement = this.placement;
-
-			if (!placement || this.addableObjects.length === 0) {
-				return;
-			}
-
-			const guids = this.addableObjects.map((go) => go.guid.toString());
-			window.vext.SendMessage(new AddPrefabMembersMessage(String(placement.instanceId), guids));
-			this.Status('Adding ' + plural(guids.length, 'object') + ' to this use...');
+		OpenBlueprint() {
+			signals.openDocument.emit('blueprint', this.hasUse ? this.Use() : instancesOf(this.selectedName)[0]);
 		},
-		RemoveMember() {
-			const placement = this.placement;
-			const row = this.selectedRow;
-
-			if (!placement || !row || !this.canRemoveMember) {
-				return;
-			}
-
-			this.Ask(
-				'Remove ' + (row.shortName || 'member ' + row.index) + ' from this use? The object stays in the level.',
-				'Remove',
-				() => {
-					window.vext.SendMessage(
-						new RemovePrefabMembersMessage(String(placement.instanceId), [row.guid as string])
-					);
-					this.Status('Removing member ' + row.index + '...');
-				}
-			);
+		Place() {
+			placeAsset(this.recipe!);
 		},
-		Apply() {
-			const placement = this.placement;
+		Create(source: Source) {
+			const name = this.newName.trim();
+			const guids = this.Selected().map((gameObject) => gameObject.guid.toString());
+			const replaced = source === 'use' ? [this.use] : source === 'selection' && !this.leaveObjects ? guids : [];
+			const leftOut = source === 'use' ? this.state.changes.filter(({ op }) => !op) : [];
+			this.creating = { name, source, replaced, leftOut };
+			this.Show('Creating ' + name + '...');
 
-			if (!placement) {
-				return;
+			if (source === 'selection') {
+				window.vext.SendMessage(new CreateAssetFromSelectionMessage(name, guids));
+			} else if (source === 'variant') {
+				window.vext.SendMessage(new CreateAssetVariantMessage(name, this.selectedName));
+			} else if (source === 'use') {
+				const { members, connections } = effectiveOf(this.recipe!);
+				const ops = this.applicable.map(({ op }) => op);
+				window.vext.SendMessage(new CreateAssetMessage(name, members, connections, ops));
+			} else {
+				window.vext.SendMessage(new CreateAssetMessage(name));
 			}
-
-			const uses = this.OtherUseStates();
-			const base = this.libraryHeader ? this.libraryHeader.version : 0;
-			// A use placed from an older version replaces what later versions changed.
-			const replaces =
-				placement.version < base
-					? 'This use was placed from v' + placement.version + ' and replaces the changes of v' + base + '. '
-					: '';
-
-			this.Ask(
-				'Write this use as v' +
-					(base + 1) +
-					' of ' +
-					placement.name +
-					'? ' +
-					replaces +
-					this.OtherUsesText(uses),
-				'Apply',
-				(updateUses) => {
-					// The server refuses if the library moved past `base` meanwhile.
-					window.vext.SendMessage(
-						new UpdatePrefabMessage(String(placement.instanceId), base, updateUses ? uses.unchanged : [])
-					);
-					this.Status('Applying this use to ' + placement.name + '...');
-				},
-				this.UpdateUsesOption(uses, base + 1)
-			);
 		},
-		ApplyMember() {
-			const placement = this.placement;
-			const member = this.selectedMember;
+		onAssetResult({ ok, result }: { ok: boolean; result: any }) {
+			this.Show(ok ? result?.note || '' : String(result), !ok);
 
-			if (!placement || !this.canApplyMember || !this.libraryHeader) {
-				return;
-			}
+			const { creating } = this;
+			if (!creating || (ok && result?.name !== creating.name)) return;
 
-			const uses = this.OtherUseStates();
-			const version = this.libraryHeader.version + 1;
-			const removal = this.selectedRow !== undefined && this.selectedRow.removed;
-
-			this.Ask(
-				(removal ? 'Remove member ' + member + ' from v' : 'Write member ' + member + ' into v') +
-					version +
-					' of ' +
-					placement.name +
-					'? ' +
-					this.OtherUsesText(uses),
-				'Apply',
-				(updateUses) => {
-					window.vext.SendMessage(
-						new ApplyPrefabMemberMessage(
-							String(placement.instanceId),
-							member,
-							updateUses ? uses.unchanged : []
-						)
-					);
-					this.Status('Applying member ' + member + ' to ' + placement.name + '...');
-				},
-				this.UpdateUsesOption(uses, version)
-			);
+			this.creating = null;
+			if (ok) this.onCreated(creating);
 		},
-		ResetMember() {
-			const placement = this.placement;
-			const member = this.selectedMember;
+		onCreated({ name, source, replaced, leftOut }: Creation) {
+			const recipe = recipeOf(name)!;
+			this.newName = '';
 
-			if (!placement || !this.canResetMember) {
-				return;
+			if (source === 'empty') {
+				placeAsset(recipe);
+			} else if (replaced.length > 0) {
+				const objects = replaced.map((guid) => window.editor.getGameObjectByGuidStr(guid)!);
+				const place = placeAssetCommand(recipe, objects[0].transform.clone());
+				const deletes = objects.map((gameObject) => new DeleteGameObjectCommand(gameObject.getSpawnData()));
+				const step = source === 'use' ? 'Make ' + name + ' from this use' : 'Group as ' + name;
+
+				// One step in the history.
+				window.editor.DeselectAll();
+				window.editor.editorCore.PasteObjects([place], step, deletes);
 			}
 
-			this.Ask('Rebuild member ' + member + ' from the definition and drop its local changes?', 'Reset', () => {
-				window.vext.SendMessage(new ResetPrefabMemberMessage(String(placement.instanceId), member));
-				this.Status('Resetting member ' + member + '...');
-			});
+			if (leftOut.length > 0) {
+				const texts = leftOut.map((change) => `${change.name} (${change.words.join(', ')})`).join(', ');
+				this.Show(
+					name + ' does not have these local changes: ' + texts + '. Only the Blueprint editor can make them.'
+				);
+			}
+
+			this.SelectPrefab(name);
 		},
-		Reset() {
-			const placement = this.placement;
-			const header = this.libraryHeader;
-
-			if (!placement || !header) {
-				return;
-			}
-
-			this.Ask('Rebuild this use from v' + header.version + ' and drop all its local changes?', 'Reset', () => {
-				window.vext.SendMessage(new RevertPrefabMessage(String(placement.instanceId)));
-				Log(LOGLEVEL.INFO, 'Resetting prefab placement ' + placement.instanceId);
-				this.Status('Resetting this use...');
-			});
+		Show(text: string, isError = false) {
+			this.status = text;
+			this.isError = isError;
 		},
-		plural,
-		FormatTime(unixTimestamp: number): string {
-			if (!unixTimestamp) {
-				return '';
-			}
-
-			// The ext stores seconds (os.time).
-			const ms = unixTimestamp < 1e12 ? unixTimestamp * 1000 : unixTimestamp;
-			const date = new Date(ms);
-			const minutes = '0' + date.getMinutes();
-			return date.toDateString() + ' ' + date.getHours() + ':' + minutes.substr(-2);
+		MemberText(key: string): string {
+			const isSame = (member: IAssetMember) => member.key.toUpperCase() === String(key).toUpperCase();
+			// The base still has a member that the variant removed.
+			const base = recipeOf(this.recipe!.base!);
+			const member =
+				effectiveOf(this.recipe!).members.find(isSame) || (base && effectiveOf(base).members.find(isSame));
+			return member ? memberName(member) : String(key).slice(0, 8);
+		},
+		OverrideText(op: any): string {
+			if (op.op === 'add') return 'added ' + memberName(op.member);
+			if (op.op === 'remove') return 'removed ' + this.MemberText(op.key);
+			if (op.op === 'member') return 'changed ' + this.MemberText(op.key);
+			if (op.op === 'transform') return 'moved ' + this.MemberText(op.key);
+			if (op.op === 'set') return `${this.MemberText(op.key)}.${op.field} = ${JSON.stringify(op.value)}`;
+			return op.op;
 		}
 	}
 });
@@ -1145,38 +642,12 @@ export default defineComponent({
 	}
 }
 
-.pe-subhead {
-	display: flex;
-	flex-direction: row;
-	align-items: center;
-	min-height: 18px;
-	flex-wrap: wrap;
-	color: #abb3bd;
-}
-
 .pe-grow {
 	display: block;
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-
-.pe-changed {
-	color: #e0b64e;
-}
-
-.pe-link {
-	flex: 0 0 auto;
-	margin-left: 8px;
-	color: #65b5ed;
-	cursor: pointer;
-}
-
-.pe-preview {
-	flex: 0 0 260px;
-	height: 260px;
-	margin-top: 4px;
 }
 
 .pe-list {
@@ -1188,9 +659,7 @@ export default defineComponent({
 	margin-top: 4px;
 
 	&.pe-members {
-		flex: 0 0 auto;
-		max-height: 160px;
-		min-height: 44px;
+		max-height: 264px;
 	}
 }
 
@@ -1208,10 +677,6 @@ export default defineComponent({
 		color: #65b5ed;
 	}
 
-	&.disabled {
-		color: #abb3bd;
-	}
-
 	&.removed .pe-name {
 		color: #abb3bd;
 		text-decoration: line-through;
@@ -1226,15 +691,6 @@ export default defineComponent({
 	&.changed {
 		background: #e0b64e;
 	}
-}
-
-.pe-indent {
-	flex: 0 0 12px;
-	height: 12px;
-	margin-right: 4px;
-	border-left: 1px solid #3a4047;
-	border-bottom: 1px solid #3a4047;
-	margin-top: -8px;
 }
 
 .pe-name {
@@ -1301,6 +757,7 @@ export default defineComponent({
 		color: #abb3bd;
 		cursor: default;
 		opacity: 0.5;
+		pointer-events: none;
 	}
 }
 
@@ -1323,19 +780,6 @@ export default defineComponent({
 			color: #fff;
 			background: #27628e;
 		}
-	}
-}
-
-.pe-confirm {
-	flex: 0 0 auto;
-	padding: 6px 8px;
-	background: #1b1e22;
-	border-bottom: 1px solid #15181b;
-	border-left: 2px solid #e07a6e;
-
-	.pe-note {
-		margin-top: 0;
-		color: #dfe4ea;
 	}
 }
 

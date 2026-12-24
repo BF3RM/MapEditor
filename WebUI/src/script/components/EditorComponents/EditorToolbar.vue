@@ -314,7 +314,7 @@ export default class EditorToolbar extends Vue {
 	}
 
 	get menus(): IMenuEntry[] {
-		const order = ['File', 'Edit', 'Assets', 'Gameplay', 'Prefabs'];
+		const order = ['File', 'Edit', 'Gameplay', 'Prefabs'];
 		const fileOrder = ['New Map', 'Open Project', 'Save', 'Save as'];
 		const sorted = (entries: IMenuEntry[], labels: string[]) => {
 			const rank = (label = '') => (labels.includes(label) ? labels.indexOf(label) : labels.length);

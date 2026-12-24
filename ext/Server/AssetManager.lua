@@ -14,13 +14,17 @@
 ---  setField     { key, field, type, value, ref? }     (a member's initial value)
 ---  clearField   { key, field }                        (not on a variant: use revertOverride)
 ---  setTransform { key, transform }
+---  setMember    { key, member }                       (place, name, hidden state, edits and changed parts of a member)
 ---  connect      { connection = { kind, source, sourceField, target, targetField, targetType? } }
 ---  disconnect   { id }
 ---  revertOverride { index }                           (variants: drop one recorded override)
----  goBack       { version }                           (everything as it was in a version of asset_versions)
+---  goBack       { version, from? }                    (everything as it was in a version of asset_versions. With from, only
+---                                                     when the asset still is as it was in that version)
 ---On a VARIANT (recipe.base set) the ops are not applied to a member list; they are RECORDED as the
 ---variant's overrides over its base (AssetFactory:Effective), so the base can change under them.
 AssetManager = class 'AssetManager'
+
+local EbxEdits = require '__shared/EbxEdits'
 
 local m_Logger = Logger("AssetManager", true)
 
@@ -33,12 +37,11 @@ function AssetManager:__init()
 	NetEvents:Subscribe('AssetManager:Create', self, self.OnNetCreate)
 	NetEvents:Subscribe('AssetManager:Edit', self, self.OnNetEdit)
 	NetEvents:Subscribe('AssetManager:Delete', self, self.OnNetDelete)
+	NetEvents:Subscribe('AssetManager:Restore', self, self.OnNetRestore)
 	NetEvents:Subscribe('AssetManager:CreateVariant', self, self.OnNetCreateVariant)
 	NetEvents:Subscribe('AssetManager:CreateFromSelection', self, self.OnNetCreateFromSelection)
 	NetEvents:Subscribe('AssetManager:List', self, self.OnNetList)
 	NetEvents:Subscribe('AssetManager:ListVersions', self, self.OnNetListVersions)
-	NetEvents:Subscribe('AssetManager:Reparent', self, self.OnNetReparent)
-	NetEvents:Subscribe('AssetManager:Unparent', self, self.OnNetUnparent)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 end
 
@@ -291,6 +294,11 @@ function AssetManager:Commit(p_Recipe, p_Previous, p_Author, p_Change)
 		return false, 'database write failed'
 	end
 
+	if p_Previous == nil then
+		-- A deleted asset of this name keeps its versions for Restore.
+		SQL:Query('DELETE FROM ' .. VERSIONS_TABLE .. ' WHERE name = ?', p_Recipe.name)
+	end
+
 	self:KeepVersion(p_Recipe, p_Author, p_Change)
 
 	return true
@@ -308,9 +316,9 @@ local function NextVersion(p_Recipe)
 	return s_Next
 end
 
----Create an empty asset (a new GameObject from nothing), or one with the given initial members.
+---Create an empty asset (a new GameObject from nothing), or one with the given initial members, on which p_Ops run.
 ---@return boolean ok, table|string recipe or error
-function AssetManager:Create(p_Name, p_Members, p_Connections, p_Author)
+function AssetManager:Create(p_Name, p_Members, p_Connections, p_Author, p_Ops)
 	if not ValidName(p_Name) then
 		return false, 'an asset needs a name of letters, digits, space, _ - . (max 64)'
 	end
@@ -330,6 +338,10 @@ function AssetManager:Create(p_Name, p_Members, p_Connections, p_Author)
 
 		for _, l_Connection in ipairs(p_Connections or {}) do
 			s_Ops[#s_Ops + 1] = { op = 'connect', connection = l_Connection }
+		end
+
+		for _, l_Op in ipairs(p_Ops or {}) do
+			s_Ops[#s_Ops + 1] = l_Op
 		end
 
 		local s_Ok, s_Err = self:ApplyOps(s_Recipe, s_Ops)
@@ -429,25 +441,48 @@ local function NormalizeMember(p_Member)
 	return s_Member
 end
 
----Gives `p_Recipe` the content that it had in a kept version.
----@return string|nil err
-function AssetManager:GoBack(p_Recipe, p_Version)
-	local s_Name = 'version ' .. tostring(p_Version):gsub('%.0$', '')
-	local s_Rows = SQL:Query('SELECT data FROM ' .. VERSIONS_TABLE .. ' WHERE name = ? AND version = ?', p_Recipe.name,
+---The recipe that an asset had in a kept version, or nil.
+function AssetManager:KeptVersion(p_Name, p_Version)
+	local s_Rows = SQL:Query('SELECT data FROM ' .. VERSIONS_TABLE .. ' WHERE name = ? AND version = ?', p_Name,
 		tonumber(p_Version))
-	local s_Old = s_Rows and s_Rows[1] and json.decode(s_Rows[1].data)
 
-	if not s_Old then
-		return s_Name .. ' of ' .. p_Recipe.name .. ' is not in the library any more'
+	return s_Rows and s_Rows[1] and json.decode(s_Rows[1].data) or nil
+end
+
+local function HasSameContent(p_A, p_B)
+	for _, l_List in ipairs({ 'members', 'connections', 'ops' }) do
+		if not EbxEdits.SameValue(p_A[l_List] or {}, p_B[l_List] or {}) then
+			return false
+		end
+	end
+
+	return true
+end
+
+---Gives `p_Recipe` the content that it had in a kept version.
+---@param p_From number|nil the version whose content it must have now, so that an undo leaves the work of other authors
+---@return string|nil err
+function AssetManager:GoBack(p_Recipe, p_Version, p_From)
+	local s_Name = 'Version ' .. tostring(p_Version):gsub('%.0$', '') .. ' of ' .. p_Recipe.name
+	local s_Old = self:KeptVersion(p_Recipe.name, p_Version)
+
+	if s_Old == nil then
+		return s_Name .. ' is not in the library any more. It keeps the last ' .. KEPT_VERSIONS .. ' versions.'
+	end
+
+	local s_From = p_From and self:KeptVersion(p_Recipe.name, p_From)
+
+	if p_From ~= nil and (s_From == nil or not HasSameContent(p_Recipe, s_From)) then
+		return p_Recipe.name .. ' was changed by somebody else since. Go back in the list of versions if you want the old state.'
 	end
 
 	for l_Name, _ in pairs(AssetFactory:Dependencies(s_Old)) do
 		if AssetFactory:GetRecipe(l_Name) == nil then
-			return s_Name .. ' needs ' .. l_Name .. ', which was deleted'
+			return s_Name .. ' needs ' .. l_Name .. ', which was deleted.'
 		end
 
 		if AssetFactory:DependsOn(l_Name, p_Recipe.name) then
-			return s_Name .. ' holds ' .. l_Name .. ', which now holds ' .. p_Recipe.name
+			return s_Name .. ' holds ' .. l_Name .. ', which now holds ' .. p_Recipe.name .. '.'
 		end
 	end
 
@@ -556,6 +591,16 @@ function AssetManager:ApplyOps(p_Recipe, p_Ops)
 					s_Member.transform = l_Op.transform
 				end
 			end
+		elseif s_Kind == 'setMember' then
+			local _, s_Member = FindMember((EffectiveLists(p_Recipe)), l_Op.key)
+
+			if s_Member == nil or type(l_Op.member) ~= 'table' then
+				s_Err = 'no member ' .. tostring(l_Op.key)
+			elseif s_IsVariant then
+				p_Recipe.ops[#p_Recipe.ops + 1] = { op = 'member', key = tostring(l_Op.key):upper(), member = l_Op.member }
+			else
+				AssetFactory.SetMemberState(s_Member, l_Op.member)
+			end
 		elseif s_Kind == 'connect' then
 			local s_C = AssetFactory.DeepCopyTable(l_Op.connection or {})
 
@@ -608,7 +653,11 @@ function AssetManager:ApplyOps(p_Recipe, p_Ops)
 				table.remove(p_Recipe.ops, s_Index)
 			end
 		elseif s_Kind == 'goBack' then
-			s_Err = self:GoBack(p_Recipe, l_Op.version)
+			s_Err = self:GoBack(p_Recipe, l_Op.version, l_Op.from)
+
+			if s_Err ~= nil then
+				return false, s_Err
+			end
 		else
 			s_Err = 'unknown op ' .. tostring(s_Kind)
 		end
@@ -623,20 +672,13 @@ end
 
 ---Edit an asset: one batch of ops = one new version. Dependents (variants of it, assets nesting it)
 ---get a new version too, and every live instance of a changed asset is moved onto its new version.
----`p_BaseVersion`, when given, is the version the author built the ops against. A batch built on an
----older version is refused, so an undo never applies to a recipe another editor changed meanwhile.
 ---`p_Change` says what the author did, for the list of versions.
 ---@return boolean ok, table|string recipe or error, table|nil changed asset names, string|nil note for the author
-function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_BaseVersion, p_Change)
+function AssetManager:Edit(p_Name, p_Ops, p_Sender, p_Change)
 	local s_Current = AssetFactory:GetRecipe(p_Name)
 
 	if s_Current == nil then
 		return false, 'no such asset: ' .. tostring(p_Name)
-	end
-
-	if p_BaseVersion ~= nil and p_BaseVersion ~= s_Current.version then
-		return false, p_Name .. ' is now at v' .. tostring(s_Current.version) .. ' (you edited v' ..
-			tostring(p_BaseVersion) .. '). Check it and edit again'
 	end
 
 	local s_Previous = AssetFactory.ShallowCopy(AssetFactory.m_Recipes)
@@ -754,7 +796,7 @@ local function NoteOf(p_Reports)
 
 	if s_Unwired ~= nil then
 		s_Notes[#s_Notes + 1] = 'The wire does not reach ' .. s_Unwired ..
-			', because of local changes. The changes stay. Reset the part to connect it.'
+			', because of local changes. The changes stay. Reset the part in the panel Prefab to connect it.'
 	end
 
 	if s_Removed ~= nil then
@@ -841,14 +883,40 @@ function AssetManager:Delete(p_Name)
 		return false, 'database delete failed'
 	end
 
-	SQL:Query('DELETE FROM ' .. VERSIONS_TABLE .. ' WHERE name = ?', p_Name)
-
 	-- Its built containers stay pinned until the level ends: entities built from them may still be
 	-- tearing down. Only the recipe goes, so it can no longer be spawned or listed.
 	AssetFactory:RemoveRecipe(p_Name)
 	self:Publish({}, { p_Name })
 
 	return true
+end
+
+---Brings back a deleted asset with its versions, for the undo of a delete.
+---@return boolean ok, table|string recipe or error
+function AssetManager:Restore(p_Name)
+	if AssetFactory:GetRecipe(p_Name) ~= nil then
+		return false, 'asset ' .. p_Name .. ' already exists'
+	end
+
+	local s_Rows = SQL:Query('SELECT data FROM ' .. VERSIONS_TABLE .. ' WHERE name = ? ORDER BY version DESC LIMIT 1', p_Name)
+	local s_Recipe = s_Rows and s_Rows[1] and json.decode(s_Rows[1].data)
+
+	if not s_Recipe then
+		return false, tostring(p_Name) .. ' is not in the library any more'
+	end
+
+	AssetFactory:SetRecipe(s_Recipe)
+	local s_BP, s_Err = AssetFactory:Materialize(s_Recipe)
+
+	if s_BP == nil or not self:Store(s_Recipe) then
+		AssetFactory:RemoveRecipe(p_Name)
+
+		return false, s_Err or 'database write failed'
+	end
+
+	self:Publish({ s_Recipe })
+
+	return true, s_Recipe
 end
 
 ---Spawn an instance of an asset (the ordinary spawn command, so every realm builds it).
@@ -889,181 +957,18 @@ function AssetManager:Place(p_Name, p_Transform, p_Sender, p_ParentData, p_Guid)
 	return true, s_Guid
 end
 
----Why an object cannot become a member of an asset, or nil. The parts of a level object are changes of the level, and a
----member cannot hold those.
-local function MemberRefusal(p_GO)
-	if p_GO.blueprintCtrRef == nil or p_GO.transform == nil then
-		return tostring(p_GO.name) .. ' has no blueprint, so a prefab cannot hold it.'
-	end
-
-	local function ChangedPart(p_Parent)
-		for _, l_Child in pairs(p_Parent.children) do
-			if l_Child:IsUserModified() or l_Child:HasOverrides() then
-				return l_Child
-			end
-
-			local s_Changed = ChangedPart(l_Child)
-
-			if s_Changed ~= nil then
-				return s_Changed
-			end
-		end
-	end
-
-	local s_Changed = p_GO.origin ~= GameObjectOriginType.Custom and ChangedPart(p_GO) or nil
-
-	return s_Changed and tostring(s_Changed.name) .. ' in ' .. tostring(p_GO.name) ..
-		' was changed, and a prefab cannot hold a change in an object of the level. Undo the change, or place a copy of the object.'
-end
-
 ---Group placed objects under a NEW root: an asset whose members are references to each object's
 ---blueprint (an asset instance becomes a nested asset), at its transform relative to the first object
 ---(the pivot). The objects stay.
 ---@return boolean ok, table recipe | string error
 function AssetManager:CreateFromSelection(p_Name, p_Guids, p_Author)
-	local s_Objects = {}
+	local s_Members, s_Err = AssetParts:MembersOf(p_Guids)
 
-	for _, l_Guid in ipairs(p_Guids or {}) do
-		local s_GO = GameObjectManager:GetGameObject(tostring(l_Guid):upper())
-
-		if s_GO == nil or s_GO.isDeleted then
-			return false, 'no such object: ' .. tostring(l_Guid)
-		end
-
-		local s_Refusal = MemberRefusal(s_GO)
-
-		if s_Refusal ~= nil then
-			return false, s_Refusal
-		end
-
-		s_Objects[#s_Objects + 1] = s_GO
-	end
-
-	if #s_Objects == 0 then
-		return false, 'nothing selected'
-	end
-
-	local s_IsSelected = {}
-
-	for _, l_GO in ipairs(s_Objects) do
-		s_IsSelected[l_GO] = true
-	end
-
-	local function IsInSelection(p_GO)
-		local s_Parent = GameObjectManager:GetGameObject(p_GO.parentData.guid)
-
-		return s_Parent ~= nil and (s_IsSelected[s_Parent] or IsInSelection(s_Parent))
-	end
-
-	local s_Members = {}
-
-	for _, l_GO in ipairs(s_Objects) do
-		if not IsInSelection(l_GO) then
-			s_Members[#s_Members + 1] = AssetParts:MemberOf(l_GO, s_Objects[1].transform)
-		end
-	end
-
-	return self:Create(p_Name, s_Members, nil, p_Author)
-end
-
----The asset instance (root) an object is, or nil.
-function AssetManager:AssetOfInstance(p_GO)
-	if p_GO == nil or p_GO.isDeleted or p_GO.blueprintCtrRef == nil or p_GO.origin ~= GameObjectOriginType.Custom then
-		return nil
-	end
-
-	return AssetFactory:AssetNameOf(p_GO.blueprintCtrRef.instanceGuid)
-end
-
----REPARENT placed objects under an asset instance: each becomes a member of the instance's asset at its
----current transform relative to the instance, and the placed original is deleted. The asset gets a new
----version, so EVERY instance of it gains the child (prefab semantics: the hierarchy is the asset's).
----@return boolean ok, string|table err | new version recipe
-function AssetManager:Reparent(p_ChildGuids, p_ParentGuid, p_Sender)
-	local s_Parent = GameObjectManager:GetGameObject(tostring(p_ParentGuid):upper())
-	local s_Name = self:AssetOfInstance(s_Parent)
-
-	if s_Name == nil then
-		return false, 'the new parent must be a placed instance of an asset'
-	end
-
-	local s_Ops, s_Deletes = {}, {}
-
-	for _, l_Guid in ipairs(p_ChildGuids or {}) do
-		local s_Child = GameObjectManager:GetGameObject(tostring(l_Guid):upper())
-
-		if s_Child == nil or s_Child.isDeleted or s_Child == s_Parent then
-			return false, 'cannot reparent ' .. tostring(l_Guid)
-		end
-
-		if s_Child.origin ~= GameObjectOriginType.Custom or GameObjectManager:GetGameObject(s_Child.parentData.guid) ~= nil then
-			return false, tostring(s_Child.name) .. ' is not a placed root object (level objects and children of ' ..
-				'other objects cannot be moved into an asset)'
-		end
-
-		s_Ops[#s_Ops + 1] = { op = 'addMember', member = AssetParts:MemberOf(s_Child, s_Parent.transform) }
-		s_Deletes[#s_Deletes + 1] = { type = CommandActionType.DeleteGameObjectCommand, sender = p_Sender or 'asset',
-			gameObjectTransferData = { guid = tostring(s_Child.guid) } }
-	end
-
-	if #s_Ops == 0 then
-		return false, 'nothing to reparent'
-	end
-
-	-- Edit first (refuses a cycle: an asset instance moved into itself or into something it nests).
-	local s_Ok, s_Result = self:Edit(s_Name, s_Ops, p_Sender, nil, 'Add selection')
-
-	if not s_Ok then
-		return false, s_Result
-	end
-
-	ServerTransactionManager:QueueCommands(s_Deletes)
-
-	return true, s_Result
-end
-
----UNPARENT a child object of an asset instance: the member it was built from leaves the asset (new
----version, every instance loses it) and a standalone object of the same blueprint is placed where the
----child was in the world.
----@return boolean ok, string err | new object guid
-function AssetManager:Unparent(p_ChildGuid, p_Sender)
-	local s_Child = GameObjectManager:GetGameObject(tostring(p_ChildGuid):upper())
-
-	if s_Child == nil or s_Child.isDeleted then
-		return false, 'no such object'
-	end
-
-	local s_Parent = s_Child.parentData ~= nil and GameObjectManager:GetGameObject(tostring(s_Child.parentData.guid)) or nil
-	local s_Name = self:AssetOfInstance(s_Parent)
-	local s_Key = s_Name and s_Child.originalRef and AssetParts:KeysInVersion(s_Name, s_Parent.blueprintCtrRef.instanceGuid)[
-		tostring(s_Child.originalRef.instanceGuid):upper()]
-
-	if not s_Key then
-		return false, 'not a child of an asset instance'
-	end
-
-	local s_Data = s_Child:GetGameObjectTransferData()
-
-	s_Data.parts = GameObjectManager:GetChangedParts(s_Child)
-	AssetParts:Renew(s_Data, GenerateCustomGuid())
-	s_Data.gameEntities = nil
-	s_Data.timeStamp = nil
-	s_Data.parentData = GameObjectParentData:GetRootParentData()
-
-	local s_Ok, s_Err = self:Edit(s_Name, { { op = 'removeMember', key = s_Key } }, p_Sender, nil,
-		'Take out ' .. tostring(s_Child.name):match('[^/]*$'))
-
-	if not s_Ok then
+	if s_Members == nil then
 		return false, s_Err
 	end
 
-	ServerTransactionManager:QueueCommands({ {
-		type = CommandActionType.SpawnGameObjectCommand,
-		sender = p_Sender or 'asset',
-		gameObjectTransferData = s_Data,
-	} })
-
-	return true, s_Data.guid
+	return self:Create(p_Name, s_Members, nil, p_Author)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1317,9 +1222,11 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- NetEvents from the WebUI (MessageActions)
 
-function AssetManager:Reply(p_Player, p_Ok, p_Result)
+---@param p_History table|nil the history entry of the author, which takes the step back when it was refused
+function AssetManager:Reply(p_Player, p_Ok, p_Result, p_History)
 	if p_Player ~= nil then
-		NetEvents:SendToLocal('MapEditorClient:AssetResult', p_Player, json.encode({ ok = p_Ok, result = p_Result }))
+		NetEvents:SendToLocal('MapEditorClient:AssetResult', p_Player, json.encode({ ok = p_Ok, result = p_Result,
+			history = p_History }))
 	end
 
 	if not p_Ok then
@@ -1344,7 +1251,7 @@ function AssetManager:OnNetCreate(p_Player, p_Json)
 	end
 
 	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result = self:Create(s_Args.name, s_Args.members, s_Args.connections, p_Player.name)
+	local s_Ok, s_Result = self:Create(s_Args.name, s_Args.members, s_Args.connections, p_Player.name, s_Args.ops)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
 end
 
@@ -1354,9 +1261,15 @@ function AssetManager:OnNetEdit(p_Player, p_Json)
 	end
 
 	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result, _, s_Note = self:Edit(s_Args.name, s_Args.ops, p_Player.name, tonumber(s_Args.baseVersion),
-		s_Args.change)
-	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version, note = s_Note } or s_Result)
+	local s_Ok, s_Result, _, s_Note = self:Edit(s_Args.name, s_Args.ops, p_Player.name, s_Args.change)
+
+	-- What belongs to the edit, such as the delete of an object that became a member, runs only with it.
+	if s_Ok and s_Args.commands ~= nil then
+		ServerTransactionManager:OnInvokeCommands(p_Player, json.encode(s_Args.commands))
+	end
+
+	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version, note = s_Note } or s_Result,
+		s_Args.history)
 end
 
 function AssetManager:OnNetDelete(p_Player, p_Name)
@@ -1366,6 +1279,15 @@ function AssetManager:OnNetDelete(p_Player, p_Name)
 
 	local s_Ok, s_Result = self:Delete(p_Name)
 	self:Reply(p_Player, s_Ok, s_Ok and { deleted = p_Name } or s_Result)
+end
+
+function AssetManager:OnNetRestore(p_Player, p_Name)
+	if not self:Authorize(p_Player) then
+		return
+	end
+
+	local s_Ok, s_Result = self:Restore(p_Name)
+	self:Reply(p_Player, s_Ok, s_Ok and { name = p_Name } or s_Result)
 end
 
 function AssetManager:OnNetCreateVariant(p_Player, p_Json)
@@ -1387,25 +1309,6 @@ function AssetManager:OnNetCreateFromSelection(p_Player, p_Json)
 	-- The editor of the player replaces the objects itself, so that its History has the step.
 	local s_Ok, s_Error = self:CreateFromSelection(s_Args.name, s_Args.guids, p_Player.name)
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Args.name } or s_Error)
-end
-
-function AssetManager:OnNetReparent(p_Player, p_Json)
-	if not self:Authorize(p_Player) then
-		return
-	end
-
-	local s_Args = json.decode(p_Json or '{}') or {}
-	local s_Ok, s_Result = self:Reparent(s_Args.guids, s_Args.parent, p_Player and p_Player.name or nil)
-	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name, version = s_Result.version } or s_Result)
-end
-
-function AssetManager:OnNetUnparent(p_Player, p_Guid)
-	if not self:Authorize(p_Player) then
-		return
-	end
-
-	local s_Ok, s_Result = self:Unparent(p_Guid, p_Player and p_Player.name or nil)
-	self:Reply(p_Player, s_Ok, s_Result)
 end
 
 function AssetManager:OnNetList(p_Player)

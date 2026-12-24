@@ -1,5 +1,6 @@
 import { Message } from '@/script/messages/Message';
 import { IAssetConnection, IAssetMember } from '@/script/modules/Signals';
+import { ICommandHistory, VextCommand } from '@/script/types/VextCommand';
 
 /**
  * Editor-authored blueprint assets (ext/Server/AssetManager.lua). The client ext (MessageActions)
@@ -7,12 +8,13 @@ import { IAssetConnection, IAssetMember } from '@/script/modules/Signals';
  * recipes with `SetAssets`. Field names are what the Lua decodes.
  */
 
-/** A new asset: empty (a GameObject from nothing) or with initial members. */
+/** A new asset: empty (a GameObject from nothing) or with initial members, on which `ops` run. */
 export class CreateAssetMessage extends Message {
 	constructor(
 		public name: string,
 		public members?: Partial<IAssetMember>[],
-		public connections?: Partial<IAssetConnection>[]
+		public connections?: Partial<IAssetConnection>[],
+		public ops?: any[]
 	) {
 		super('CreateAssetMessage');
 	}
@@ -21,11 +23,19 @@ export class CreateAssetMessage extends Message {
 /**
  * One batch of edits = one new version. Ops: addMember {member, index?}, removeMember {key},
  * moveMember {key, index}, setField {key, field, type, value}, clearField {key, field},
- * setTransform {key, transform}, connect {connection}, disconnect {id}, revertOverride {index}, goBack {version}.
+ * setTransform {key, transform}, setMember {key, member}, connect {connection}, disconnect {id}, revertOverride {index},
+ * goBack {version, from?}.
  * `change` says what the author did, for the list of versions.
  */
 export class EditAssetMessage extends Message {
-	constructor(public name: string, public ops: any[], public change?: string) {
+	constructor(
+		public name: string,
+		public ops: any[],
+		public change: string,
+		public history: ICommandHistory,
+		/** They run only when the server takes the edit. */
+		public commands: VextCommand[]
+	) {
 		super('EditAssetMessage');
 	}
 }
@@ -33,6 +43,13 @@ export class EditAssetMessage extends Message {
 export class DeleteAssetMessage extends Message {
 	constructor(public name: string) {
 		super('DeleteAssetMessage');
+	}
+}
+
+/** Brings back a deleted asset with its versions. */
+export class RestoreAssetMessage extends Message {
+	constructor(public name: string) {
+		super('RestoreAssetMessage');
 	}
 }
 
@@ -60,19 +77,5 @@ export class ListAssetsMessage extends Message {
 export class ListAssetVersionsMessage extends Message {
 	constructor(public name: string) {
 		super('ListAssetVersionsMessage');
-	}
-}
-
-/** Move placed objects under an asset instance: they become members of its asset (every instance gets them). */
-export class ReparentToAssetMessage extends Message {
-	constructor(public guids: string[], public parent: string) {
-		super('ReparentToAssetMessage');
-	}
-}
-
-/** Take a child object out of its asset instance: the member leaves the asset, a standalone copy stays. */
-export class UnparentFromAssetMessage extends Message {
-	constructor(public guid: string) {
-		super('UnparentFromAssetMessage');
 	}
 }

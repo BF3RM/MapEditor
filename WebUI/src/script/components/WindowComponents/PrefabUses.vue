@@ -2,20 +2,20 @@
 	<div class="prefab-uses">
 		<div class="row">
 			<span class="name">{{ usesText }}</span>
-			<button class="btn btn-sm" :disabled="uses === 0" @click="SelectUses">Select uses</button>
+			<span class="action" :class="{ disabled: uses === 0 }" @click="SelectUses">Select uses</span>
 		</div>
 		<div class="row" v-if="holders.length > 0">
-			<span class="name">Part of {{ holders.join(', ') }}</span>
+			<span class="name" :title="holders.join(', ')">Part of {{ holders.join(', ') }}</span>
 		</div>
-		<div class="row header">Versions</div>
-		<div class="row" v-for="version in versions" :key="version.version">
-			<span class="number">v{{ version.version }}</span>
-			<span class="name" :title="version.change">{{ version.change || 'Change' }}</span>
-			<span class="date">{{ version.author }} {{ DateOf(version.timestamp) }}</span>
-			<span class="date" v-if="version.version === recipe.version">Now</span>
-			<button v-else class="btn btn-sm" title="Go back to this version" @click="GoBack(version.version)">
-				Go back
-			</button>
+		<div class="versions">
+			<div class="row" v-for="version in versions" :key="version.version" :title="TitleOf(version)">
+				<span class="number">v{{ version.version }}</span>
+				<span class="name">{{ version.change || 'Change' }}</span>
+				<span class="date">{{ ShortDateOf(version.timestamp) }}</span>
+				<span class="action" v-if="version.version !== recipe.version" @click="GoBack(version.version)">
+					Go back
+				</span>
+			</div>
 		</div>
 	</div>
 </template>
@@ -84,6 +84,7 @@ export default defineComponent({
 		},
 		CountUses() {
 			this.uses = instancesOf(this.recipe.name).length;
+			this.$emit('uses', this.uses);
 		},
 		SelectUses() {
 			window.editor.DeselectAll();
@@ -96,6 +97,14 @@ export default defineComponent({
 
 			return `${day} ${two(date.getHours())}:${two(date.getMinutes())}`;
 		},
+		/** The time of a version of today, or else the day without the year. */
+		ShortDateOf(timestamp: number): string {
+			const [day, time] = this.DateOf(timestamp).split(' ');
+			return day === this.DateOf(Date.now()).split(' ')[0] ? time : day.slice(5);
+		},
+		TitleOf(version: IAssetVersion): string {
+			return `${version.change || 'Change'}\n${version.author} ${this.DateOf(version.timestamp)}`;
+		},
 		GoBack(version: number) {
 			goBackToVersion(this.recipe, version);
 		}
@@ -103,29 +112,40 @@ export default defineComponent({
 });
 </script>
 <style lang="scss" scoped>
+.prefab-uses {
+	margin-top: 6px;
+}
+
+.versions {
+	display: flex;
+	flex-direction: column;
+	max-height: 110px;
+	overflow-y: auto;
+	background: #1b1e22;
+	margin-top: 4px;
+
+	.row {
+		padding: 0 6px;
+	}
+}
+
 .row {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	gap: 6px;
-	min-height: 26px;
-	color: #dfe4ea;
-
-	&.header {
-		color: #8da1b6;
-		font-size: 12px;
-	}
+	flex: 0 0 auto;
+	height: 22px;
 }
 
 .number {
 	flex: 0 0 34px;
-	color: #8da1b6;
+	color: #abb3bd;
 }
 
 .name {
 	display: block;
 	flex: 1 1 auto;
-	line-height: 16px;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -133,14 +153,23 @@ export default defineComponent({
 
 .date {
 	flex: 0 0 auto;
-	color: #8da1b6;
-	font-size: 12px;
+	margin-left: 8px;
+	color: #abb3bd;
+	white-space: nowrap;
 }
 
-.btn-sm {
-	height: 24px;
-	padding: 0 8px;
-	border-radius: 6px;
+.action {
+	flex: 0 0 auto;
+	margin-left: 8px;
+	color: #65b5ed;
 	cursor: pointer;
+	white-space: nowrap;
+
+	&.disabled {
+		color: #abb3bd;
+		cursor: default;
+		opacity: 0.5;
+		pointer-events: none;
+	}
 }
 </style>

@@ -198,6 +198,13 @@ function AssetFactory:AssetNameOf(p_Guid)
 	return s_Owner ~= nil and s_Owner.name or nil
 end
 
+---Gives a member the place, name, variation, hidden state, edits and changed parts of another one.
+function AssetFactory.SetMemberState(p_Member, p_State)
+	for _, l_Field in ipairs({ 'transform', 'label', 'variation', 'isEnabled', 'overrides', 'parts' }) do
+		p_Member[l_Field] = DeepCopyTable(p_State[l_Field])
+	end
+end
+
 ---The member list after resolving `base` + `ops` (variants), recursively. Plain data, a fresh copy.
 ---@param p_Recipes table<string, table>|nil where the bases are, when these are not the current recipes
 ---@return table|nil members, table|nil connections, string|nil err
@@ -256,6 +263,12 @@ function AssetFactory:Effective(p_Recipe, p_Depth, p_Recipes)
 
 			if s_Member ~= nil then
 				s_Member.transform = DeepCopyTable(l_Op.transform)
+			end
+		elseif l_Op.op == 'member' then
+			local _, s_Member = Find(l_Op.key)
+
+			if s_Member ~= nil then
+				AssetFactory.SetMemberState(s_Member, l_Op.member)
 			end
 		elseif l_Op.op == 'connect' and type(l_Op.connection) == 'table' then
 			s_Connections[#s_Connections + 1] = DeepCopyTable(l_Op.connection)

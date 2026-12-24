@@ -137,7 +137,8 @@ export default class History {
 
 		const [cmd] = stack.splice(index, 1);
 
-		if (tag.undo) {
+		// A final refusal would come again at each undo and keep the author from the steps before it.
+		if (tag.undo && !refusal.final) {
 			this.undos.push(cmd);
 		}
 

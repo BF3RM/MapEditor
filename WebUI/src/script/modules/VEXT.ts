@@ -118,8 +118,13 @@ export default class VEXTInterface {
 				}),
 			SetAssetVersions: (payload: any) =>
 				signals.setAssetVersions.emit({ name: payload.name, versions: asList(payload.versions) }),
-			AssetResult: (result: any) =>
-				signals.assetResult.emit({ ok: !!(result && result.ok), result: result ? result.result : undefined }),
+			AssetResult: ({ ok, result, history }: any) => {
+				if (!ok) {
+					window.LogError(String(result));
+					editor.history.onCommandRefused({ history, final: true });
+				}
+				signals.assetResult.emit({ ok, result });
+			},
 			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
 			SetEditorConfig: (config: any) => this.SetEditorConfig(config),
 			TerrainStrokeFinished: (stroke: any) => editor.terrainBrush.onStrokeFinished(stroke),
@@ -195,6 +200,18 @@ export default class VEXTInterface {
 			this.SendMessages(this.queued.messages);
 			this.queued.messages = [];
 		}
+	}
+
+	/** The commands that `run` sends, for a message that takes them along. */
+	public Collect(run: () => void): VextCommand[] {
+		const { queued, paused } = this;
+		const commands: VextCommand[] = [];
+		this.queued = { commands, messages: [] };
+		this.paused = true;
+		run();
+		this.queued = queued;
+		this.paused = paused;
+		return commands;
 	}
 
 	public SendCommand(command: VextCommand) {

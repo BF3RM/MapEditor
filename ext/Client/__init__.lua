@@ -31,6 +31,7 @@ require "BuildTestClient"
 require "MapProjectClient"
 require "ProjectObjectsClient"
 require "Lights"
+require "Prefabs"
 
 Events:Subscribe('MapEditor:BuildProject', function(p_Name)
 	NetEvents:SendLocal('ProjectManager:Build', json.decode(p_Name))

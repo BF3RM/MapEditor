@@ -472,6 +472,8 @@ function DevHarness:RegisterCommands()
 		elseif s_Verb == "place" then
 			local s_Ok, s_Result = AssetManager:Place(p_Args[2], Decode(p_Args[3], nil), "harness", nil, p_Args[4])
 			return s_Ok and Reply({ guid = s_Result }) or Fail(s_Result)
+		elseif s_Verb == "state" then
+			return Reply(AssetParts:StateOf(GameObjectManager:GetGameObject(p_Args[2])))
 		elseif s_Verb == "versions" then
 			return Reply(AssetManager:VersionsOf(p_Args[2]))
 		elseif s_Verb == "instances" then
@@ -487,12 +489,6 @@ function DevHarness:RegisterCommands()
 		elseif s_Verb == "fromselection" then
 			local s_Ok, s_Result = AssetManager:CreateFromSelection(p_Args[2], Decode(p_Args[3], {}))
 			return s_Ok and Reply({ name = p_Args[2] }) or Fail(s_Result)
-		elseif s_Verb == "reparent" then
-			local s_Ok, s_Result = AssetManager:Reparent(Decode(p_Args[2], {}), p_Args[3], "harness")
-			return s_Ok and Reply({ name = s_Result.name, version = s_Result.version, guid = s_Result.guid }) or Fail(s_Result)
-		elseif s_Verb == "unparent" then
-			local s_Ok, s_Result = AssetManager:Unparent(p_Args[2], "harness")
-			return s_Ok and Reply({ guid = s_Result }) or Fail(s_Result)
 		elseif s_Verb == "built" then
 			-- Read the BUILT containers back through the engine: what the engine holds, not the recipe.
 			local s_Recipe = AssetFactory:GetRecipe(p_Args[2])

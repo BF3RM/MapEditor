@@ -868,7 +868,7 @@ export default class BlueprintEditor extends Vue {
 		}
 		if (!entry.object) return 'Nested blueprint';
 		// A variant records overrides by position, so its undo cannot address them by key.
-		if (this.isAsset) return this.recipe && this.recipe.base ? 'Variant: edit its overrides in Assets' : '';
+		if (this.isAsset) return this.recipe?.base ? 'Variant: edit its overrides in the panel Prefab' : '';
 		const blueprint = entry.ebx && entry.ebx.blueprint;
 		return blueprint &&
 			(blueprint.typeName === 'VehicleBlueprint' || blueprint.fields.needNetworkId?.value === true)
