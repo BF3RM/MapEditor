@@ -621,7 +621,8 @@ end
 --- and saved, so the generated level contains the genuine prefab.
 function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
 										   p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform,
-										   p_Variation, p_Overrides, p_TimeStamp, p_Blueprint, p_ObjectBlueprint)
+										   p_Variation, p_Overrides, p_TimeStamp, p_Blueprint, p_ObjectBlueprint,
+										   p_Prefab)
 	local s_Guid = Guid(tostring(p_GameObjectGuid))
 
 	-- parentData arrives as a PLAIN table: it is JSON from the WebUI command, and
@@ -650,6 +651,7 @@ function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bl
 		creatorName = p_SenderName,
 		isPlaceholder = true,
 	}
+	s_GameObject.prefab = p_Prefab
 
 	s_GameObject.blueprintCtrRef = CtrRef {
 		typeName = p_Blueprint.typeInfo.name,
@@ -686,8 +688,8 @@ function GameObjectManager:NextPlaceholderInstanceId()
 end
 
 --- True (and logs why) when spawning one more object could push the level's entity grid past the
---- limit the engine does not check (ME_CONFIG.MAX_SPATIAL_ENTITIES). Refusing loses that object for
---- this session; going past the limit loses the server.
+--- limit the engine does not check (ME_CONFIG.MAX_SPATIAL_ENTITIES). A refused object becomes a marker;
+--- going past the limit loses the server.
 ---@param p_Name string|nil
 function GameObjectManager:SpatialBudgetRefuses(p_Name)
 	local s_Max = ME_CONFIG.MAX_SPATIAL_ENTITIES
@@ -702,8 +704,8 @@ function GameObjectManager:SpatialBudgetRefuses(p_Name)
 		m_Logger:Error('Not spawning ' .. tostring(p_Name) .. ': this level already holds ' ..
 			self.m_SpatialEntityCount .. ' editor-spawned spatial entities (MAX_SPATIAL_ENTITIES = ' ..
 			s_Max .. '). More would overflow the engine\'s entity grid and crash the server. ' ..
-			self.m_SpatialRefused .. ' object(s) refused so far this level; export the layout as a ' ..
-			'level to place more.')
+			self.m_SpatialRefused .. ' object(s) placed as markers so far this level. They stay in the project and in the ' ..
+			'exported level.')
 	end
 
 	return true
@@ -774,7 +776,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 
 		return self:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
 			p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_Overrides,
-			p_TimeStamp, s_Blueprint, s_ObjectBlueprint)
+			p_TimeStamp, s_Blueprint, s_ObjectBlueprint, p_Prefab)
 	end
 
 	-- m_Logger:Write('Invoking spawning of blueprint: '.. s_ObjectBlueprint.name .. " | ".. s_Blueprint.typeInfo.name .. ", ID: " .. p_GameObjectGuid .. ", Instance: " .. tostring(p_BlueprintInstanceGuid) .. ", Variation: " .. p_Variation)
@@ -808,7 +810,15 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 
 	if self:SpatialBudgetRefuses(s_ObjectBlueprint.name) then
 		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = nil
-		return false
+
+		if p_IsPreviewSpawn then
+			return false
+		end
+
+		-- Place a marker instead, so it can still be found, moved and saved.
+		return self:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
+			p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_Overrides,
+			p_TimeStamp, s_Blueprint, s_ObjectBlueprint, p_Prefab)
 	end
 
 	local s_Params = EntityCreationParams()
