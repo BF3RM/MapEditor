@@ -203,3 +203,90 @@ export function poseOn(
 		trans: add(point, ground, settings.offset)
 	};
 }
+
+/** The box of an object along its own axes, before any scale. */
+export interface Box {
+	min: Point;
+	max: Point;
+}
+
+/** How an object lies: on which of the six sides of its box, and turned by how much. */
+export interface Rest {
+	side: number;
+	turn: number;
+	scale: number;
+}
+
+const AXES: Point[] = [{ x: 1, y: 0, z: 0 }, UP, { x: 0, y: 0, z: 1 }];
+
+/** The half length of the box along its three axes. */
+function halfSizes(box: Box) {
+	return [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z].map((size) => size / 2);
+}
+
+/** A side of the box to lie on. A thing that falls ends on a big side that keeps it low, and seldom on a small one. */
+export function pickSide(box: Box, random: Random): number {
+	const [x, y, z] = halfSizes(box).map((half) => Math.max(half, 0.001));
+	const weights = [(y * z) / x, (x * z) / y, (x * y) / z];
+	return pickWeighted([...weights, ...weights], random);
+}
+
+/** Where the axes of the object point when it lies on the plane with this normal. */
+function restAxes(normal: Point, { side, turn }: Rest) {
+	const axis = side % 3;
+	const up = scaled(AXES[axis], side < 3 ? 1 : -1);
+	const ahead = AXES[(axis + 1) % 3];
+	const aside = cross(up, ahead);
+
+	const angle = (turn * Math.PI) / 180;
+	const direction = { x: Math.cos(angle), y: 0, z: Math.sin(angle) };
+	const flat = add(direction, normal, -dot(direction, normal));
+	const tangent = dot(flat, flat) > 0.01 ? normalized(flat) : planeAxes(normal)[0];
+	const bitangent = cross(normal, tangent);
+
+	const turned = (a: Point) => add(add(scaled(normal, dot(a, up)), tangent, dot(a, ahead)), bitangent, dot(a, aside));
+	return { axis, tangent, bitangent, turned };
+}
+
+/** The corners of the side that the object lies on, one after the other around it. */
+export function footprint(point: Point, normal: Point, box: Box, rest: Rest): Point[] {
+	const { axis, tangent, bitangent } = restAxes(normal, rest);
+	const halves = halfSizes(box);
+	const a = halves[(axis + 1) % 3] * rest.scale;
+	const b = halves[(axis + 2) % 3] * rest.scale;
+	return [
+		[a, b],
+		[-a, b],
+		[-a, -b],
+		[a, -b]
+	].map(([along, across]) => add(add(point, tangent, along), bitangent, across));
+}
+
+/**
+ * How an object lies on the ground. corners is the ground below the four corners of its footprint, or null where there
+ * is none. The object lies on the plane through them, and as high as the highest of them holds it.
+ */
+export function restOn(
+	point: Point,
+	normal: Point,
+	corners: (Point | null)[],
+	box: Box,
+	rest: Rest,
+	offset: number
+): Pose {
+	const ground = corners.filter((corner): corner is Point => !!corner);
+	let plane = normal;
+	if (ground.length === 4) {
+		const fitted = normalized(cross(add(ground[2], ground[0], -1), add(ground[3], ground[1], -1)));
+		const facing = dot(fitted, normal) < 0 ? scaled(fitted, -1) : fitted;
+		// At a wall or a step the four corners make no plane to lie on.
+		if (dot(facing, normal) > 0.7) plane = facing;
+	}
+
+	const { axis, turned } = restAxes(plane, rest);
+	const height = Math.max(0, ...ground.map((corner) => dot(add(corner, point, -1), plane)));
+	const center = turned(scaled(add(box.min, box.max), rest.scale / 2));
+	const middle = add(point, plane, height + halfSizes(box)[axis] * rest.scale + offset);
+	const [left, up, forward] = AXES.map((a) => scaled(turned(a), rest.scale));
+	return { left, up, forward, trans: add(middle, center, -1) };
+}

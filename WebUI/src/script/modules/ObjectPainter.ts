@@ -1,14 +1,19 @@
 import { Matrix4, Vector3 } from 'three';
 import BulkCommand from '@/script/commands/BulkCommand';
 import {
+	Box,
 	curveThrough,
+	distance,
+	footprint,
 	isFree,
+	pickSide,
 	pickWeighted,
 	Point,
 	pointsAlong,
 	pointsInCircle,
 	Pose,
 	poseOn,
+	restOn,
 	strokeSteps
 } from '@/script/modules/PlacementMath';
 import { signals } from '@/script/modules/Signals';
@@ -25,6 +30,8 @@ const MAX_PATH_POINTS = 100;
 const MAX_RADIUS = 50;
 // The ground below a path is searched this far above and below it.
 const PATH_REACH = 5;
+// The game takes no more points in one request (ext/Client/PlacementTools.lua).
+const POINTS_PER_REQUEST = 200;
 const MIN_SPACING = 0.1;
 const STORAGE_KEY = 'objectPainter';
 
@@ -35,6 +42,8 @@ export interface PaintEntry {
 	data: GameObjectTransferData;
 	/** The box of the object along its own axes, in metres. */
 	size: Point;
+	/** The same box with its place around the origin of the object. Null when the object has none, as a light. */
+	box: Box | null;
 }
 
 export type PlacementTool = 'brush' | 'path';
@@ -59,6 +68,8 @@ const DEFAULTS = {
 	maxScale: 1.25,
 	align: false,
 	offset: 0,
+	// Only for the brush: the objects lie on any of their sides, as if they had fallen there.
+	drop: false,
 	// Only for a path.
 	smooth: true,
 	closed: false,
@@ -194,8 +205,9 @@ export class ObjectPainter {
 			data.parentData = GameObjectParentData.GetRootParentData();
 			const toObject = new Matrix4().copy(gameObject.matrixWorld).invert();
 			const bounds = window.editor.threeManager.getBounds([gameObject], toObject);
+			const box = bounds.isEmpty() ? null : { min: bounds.min.clone(), max: bounds.max.clone() };
 			const { x, y, z } = bounds.isEmpty() ? new Vector3() : bounds.getSize(new Vector3());
-			this.entries.push({ name: getFilename(data.name), weight: 1, data, size: { x, y, z } });
+			this.entries.push({ name: getFilename(data.name), weight: 1, data, size: { x, y, z }, box });
 		}
 		this.plan();
 		signals.objectPainterChanged.emit();
@@ -360,30 +372,70 @@ export class ObjectPainter {
 			points = points.concat(more);
 		}
 
-		const added: Placement[] = [];
 		const surfaces = await this.surfacesAt(points, hit.normal, Math.max(radius, 2));
 		// The author can have closed the painter by now.
 		if (!this.painting) return [];
 
+		const chosen: { surface: Surface; entry: PaintEntry }[] = [];
 		for (const surface of surfaces) {
 			// On a slope two points can be closer to each other than they were on the circle.
 			if (!surface || !isFree(surface.position, this.taken, spacing)) continue;
 			const entry = this.pickEntry();
 			if (!entry) break;
 
-			const pose = poseOn(surface.position, surface.normal, this.settings, Math.random);
-			added.push({ ...pose, entry });
+			chosen.push({ surface, entry });
 			this.taken.push(surface.position);
 		}
+
+		const poses = this.settings.drop
+			? await this.dropped(chosen, hit.normal)
+			: chosen.map(({ surface: { position, normal } }) => poseOn(position, normal, this.settings, Math.random));
+		if (!this.painting) return [];
+
+		const added = poses.map((pose, i) => ({ ...pose, entry: chosen[i].entry }));
 		this.placements.push(...added);
 		return added;
+	}
+
+	/** Lays each object on the ground below the corners of one of its sides. */
+	private async dropped(chosen: { surface: Surface; entry: PaintEntry }[], up: Point): Promise<Pose[]> {
+		const { settings } = this;
+		const falls = chosen.map(({ surface, entry: { box } }) => {
+			if (!box) return null;
+			const scale = settings.minScale + (settings.maxScale - settings.minScale) * Math.random();
+			const rest = { side: pickSide(box, Math.random), turn: 360 * Math.random(), scale };
+			return { box, rest, corners: footprint(surface.position, surface.normal, box, rest) };
+		});
+
+		const corners = falls.flatMap((fall) => fall?.corners ?? []);
+		// Half the longest diagonal: the ground can fall and rise by this much under an object.
+		const reach = Math.max(1, ...falls.map((fall) => (fall ? distance(fall.corners[0], fall.corners[2]) / 2 : 0)));
+		const ground = await this.surfacesAt(corners, up, reach);
+
+		return falls.map((fall, i) => {
+			const { position, normal } = chosen[i].surface;
+			if (!fall) return poseOn(position, normal, settings, Math.random);
+			const below = ground.splice(0, 4).map((surface) => surface && surface.position);
+			return restOn(
+				position,
+				normal,
+				below.map((corner) => corner || null),
+				fall.box,
+				fall.rest,
+				settings.offset
+			);
+		});
 	}
 
 	/** The surfaces at these points, seen from reach metres above them. */
 	private async surfacesAt(points: Point[], up: Point, reach: number): Promise<(Surface | false)[]> {
 		if (!points.length) return [];
-		const { surfaces } = await window.vext.request('SurfacePoints', { points, up, reach });
-		return surfaces;
+		const requests = [];
+		for (let i = 0; i < points.length; i += POINTS_PER_REQUEST) {
+			const some = points.slice(i, i + POINTS_PER_REQUEST);
+			requests.push(window.vext.request('SurfacePoints', { points: some, up, reach }));
+		}
+		return (await Promise.all(requests)).flatMap(({ surfaces }) => surfaces);
 	}
 
 	/** Where objects of the list stand already, so a second stroke does not put more into them. */

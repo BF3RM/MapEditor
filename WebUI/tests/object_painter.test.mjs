@@ -133,7 +133,10 @@ await test('a release and moves before the answer of the game do not lose the cl
 });
 
 await test('a brush keeps the spacing, the limit and off what has no ground', async () => {
-	const { painter, executed, requests } = setUp({ settings: { radius: 15, spacing: 0.5 }, ground: ({ x }) => x < 20 });
+	const { painter, executed, requests } = setUp({
+		settings: { radius: 15, spacing: 0.5 },
+		ground: ({ x }) => x < 20
+	});
 	painter.onMouseDown(at(0, 0));
 	painter.onMouseMove(at(15, 0), false);
 	await settled();
@@ -247,4 +250,22 @@ await test('only the last change of a path counts, and a removed point is gone',
 	painter.setActive(false);
 	await settled();
 	assert.equal(painter.planned, 0);
+});
+
+await test('dropped objects lie on the ground, and big strokes are asked for in parts', async () => {
+	const settings = { radius: 15, spacing: 1, drop: true, minScale: 1, maxScale: 1 };
+	const { painter, executed, requests } = setUp({ settings });
+	painter.onMouseDown(at(0, 0));
+	painter.onMouseUp();
+	await settled();
+	assert.equal(executed.length, 1);
+	assert.ok(executed[0].commands.length > 60);
+	assert.ok(requests.filter(({ name }) => name === 'SurfacePoints').every(({ args }) => args.points.length <= 200));
+	assert.ok(requests.length > 3);
+	for (const { transform } of executed[0].commands) {
+		// The box of the test objects is 3 x 1 x 0.5 with its origin in a corner.
+		const matrix = transform.toMatrix();
+		const box = new Box3(new Vector3(0, 0, 0), new Vector3(3, 1, 0.5)).applyMatrix4(matrix);
+		assert.ok(Math.abs(box.min.y) < 1e-6, 'lowest at ' + box.min.y);
+	}
 });

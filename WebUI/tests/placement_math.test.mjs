@@ -142,3 +142,67 @@ test('poseOn faces along the path, plus the turn', () => {
 	const steep = stand(p(0, 1, 0));
 	assert.ok(Math.abs(Math.hypot(steep.x, steep.y, steep.z) - 1) < 1e-6);
 });
+
+// The corners of a box that stands as the pose says.
+function corners({ min, max }, { left, up, forward, trans }) {
+	const all = [];
+	for (const x of [min.x, max.x])
+		for (const y of [min.y, max.y])
+			for (const z of [min.z, max.z]) all.push(M.add(M.add(M.add(trans, left, x), up, y), forward, z));
+	return all;
+}
+// A plank whose origin is at one of its ends.
+const plank = { min: p(0, -0.1, -0.5), max: p(4, 0.1, 0.5) };
+
+test('pickSide lays a plank flat most of the time and seldom on its end', () => {
+	const random = seeded();
+	const counts = [0, 0, 0, 0, 0, 0];
+	for (let i = 0; i < 5000; i++) counts[M.pickSide(plank, random)]++;
+	assert.ok(counts[1] + counts[4] > 4500, counts.join());
+	assert.ok(counts[0] + counts[3] < 50, counts.join());
+	assert.ok(Math.abs(counts[1] - counts[4]) < 300, counts.join());
+});
+
+test('restOn puts the lowest side of the box on the ground, for each side, turn and slope', () => {
+	const random = seeded(3);
+	for (const normal of [UP, M.normalized(p(1, 2, 0.5)), p(1, 0, 0), p(0, 0, -1)]) {
+		for (let side = 0; side < 6; side++) {
+			const rest = { side, turn: 360 * random(), scale: 0.5 + random() };
+			const point = p(7, -3, 2);
+			const ground = M.footprint(point, normal, plank, rest);
+			const pose = M.restOn(point, normal, ground, plank, rest, 0);
+			const all = corners(plank, pose);
+			const heights = all.map((corner) => M.dot(M.add(corner, point, -1), normal)).sort((a, b) => a - b);
+			heights.slice(0, 4).forEach((height) => assert.ok(Math.abs(height) < 1e-6, heights.join()));
+			assert.ok(heights[4] > 0.01);
+			// It stands over the footprint that the ground was asked for, and is no mirror image.
+			ground.forEach((corner) => assert.ok(all.some((other) => M.distance(corner, other) < 1e-6)));
+			near(M.cross(M.normalized(pose.left), M.normalized(pose.up)), M.normalized(pose.forward));
+			assert.ok(Math.abs(M.distance(pose.left, p(0, 0, 0)) - rest.scale) < 1e-6);
+		}
+	}
+});
+
+test('restOn follows the ground below the corners and never sinks into the highest', () => {
+	const rest = { side: 1, turn: 30, scale: 1 };
+	const flat = M.footprint(p(0, 0, 0), UP, plank, rest);
+	const slope = flat.map((corner) => ({ ...corner, y: corner.x * 0.3 }));
+	const lying = M.restOn(p(0, 0, 0), UP, slope, plank, rest, 0);
+	near(M.normalized(lying.up), M.normalized(p(-0.3, 1, 0)));
+
+	const bump = flat.map((corner, i) => ({ ...corner, y: i === 0 ? 0.4 : 0 }));
+	const above = M.restOn(p(0, 0, 0), UP, bump, plank, rest, 0);
+	const up = M.normalized(above.up);
+	const lowest = Math.min(...corners(plank, above).map((corner) => M.dot(corner, up)));
+	bump.forEach((corner) => assert.ok(M.dot(corner, up) <= lowest + 1e-6));
+});
+
+test('restOn stays on the slope of the middle at an edge, and Height pushes it in', () => {
+	const rest = { side: 1, turn: 0, scale: 1 };
+	const flat = M.footprint(p(0, 0, 0), UP, plank, rest);
+	near(M.restOn(p(0, 0, 0), UP, [flat[0], null, flat[2], flat[3]], plank, rest, 0).up, UP);
+	const wall = flat.map((corner, i) => ({ ...corner, y: i % 2 ? 9 : 0 }));
+	assert.ok(M.restOn(p(0, 0, 0), UP, wall, plank, rest, 0).up.y > 0.7);
+	const pushed = M.restOn(p(0, 0, 0), UP, flat, plank, rest, -0.05);
+	assert.ok(Math.abs(Math.min(...corners(plank, pushed).map(({ y }) => y)) + 0.05) < 1e-6);
+});

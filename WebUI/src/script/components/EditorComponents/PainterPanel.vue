@@ -89,6 +89,10 @@ export default class PainterPanel extends Vue {
 		return this.tool === 'path';
 	}
 
+	get isDrop() {
+		return !this.isPath && this.settings.drop;
+	}
+
 	get rows() {
 		const radius = {
 			label: 'Brush radius',
@@ -109,14 +113,24 @@ export default class PainterPanel extends Vue {
 			...(this.isPath ? [] : [radius]),
 			{ label: 'Spacing', unit: 'm', step: 0.5, fields: ['spacing'], help: spacing },
 			...(this.isPath ? [heading] : []),
-			{ label: 'Random turn', unit: '±°', step: 5, fields: ['turn'], help: 'Around the vertical axis' },
-			{
-				label: 'Random tilt',
-				unit: '°',
-				step: 1,
-				fields: ['tilt'],
-				help: 'Away from the vertical axis, at most'
-			},
+			...(this.isDrop
+				? []
+				: [
+						{
+							label: 'Random turn',
+							unit: '±°',
+							step: 5,
+							fields: ['turn'],
+							help: 'Around the vertical axis'
+						},
+						{
+							label: 'Random tilt',
+							unit: '°',
+							step: 1,
+							fields: ['tilt'],
+							help: 'Away from the vertical axis, at most'
+						}
+				  ]),
 			{
 				label: 'Scale',
 				unit: '',
@@ -136,7 +150,9 @@ export default class PainterPanel extends Vue {
 
 	get toggles() {
 		const align = { label: 'Stand on the slope', field: 'align' };
-		if (!this.isPath) return [align];
+		const drop = { label: 'Drop on any side', field: 'drop' };
+		if (this.isDrop) return [drop];
+		if (!this.isPath) return [align, drop];
 		return [
 			align,
 			{ label: 'Put on the ground', field: 'ground' },
