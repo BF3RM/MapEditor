@@ -22,6 +22,7 @@
 ---  mapeditor.gameplay <json>            one gameplay request (GameplayEdits:Request) as the first player with a client, or without any
 ---  mapeditor.errors [clear]             the recent Logger:Error lines (ring of 40)
 ---  mapeditor.save <projectName>         save the project (ProjectManager)
+---  mapeditor.audit                      do the placed objects of the loaded project stand in the level where it was saved
 ---  mapeditor.projects                   project headers
 ---  mapeditor.load <projectId|name>      load a saved project (round restart + respawn, the WebUI's Load path)
 ---  mapeditor.layer                      the blueprint layer per blueprint (value + structural paths)
@@ -562,6 +563,50 @@ function DevHarness:RegisterCommands()
 		end
 
 		return Reply({ saved = s_Name })
+	end)
+
+	-- Right after a load: { project, expected, missing, moved, examples }. mapeditor.status only has the count of all
+	-- objects with their parts, and mapeditor.object takes one round trip for each object. An object that somebody
+	-- changed after the save counts too.
+	self:Register("mapeditor.audit", function()
+		local s_Header = ProjectManager.m_CurrentProjectHeader
+		local s_Project = s_Header ~= nil and s_Header.id ~= nil and ProjectManager:ExportProject(s_Header.id)
+
+		if not s_Project then
+			return Fail("no saved project is loaded")
+		end
+
+		local s_Result = { project = s_Header.projectName, expected = 0, missing = 0, moved = 0, examples = {} }
+
+		for _, l_Record in ipairs(s_Project[DataBaseManager.m_ExportDataName]) do
+			if l_Record.origin == GameObjectOriginType.Custom and not l_Record.isDeleted then
+				s_Result.expected = s_Result.expected + 1
+
+				local s_Object = GameObjectManager:GetGameObject(l_Record.guid:upper())
+				local s_Problem = nil
+
+				if s_Object == nil or s_Object.isDeleted then
+					s_Problem = "missing"
+				else
+					local s_Now, s_Saved = s_Object.transform.trans, l_Record.transform.trans
+
+					if math.abs(s_Now.x - s_Saved.x) > 0.05 or math.abs(s_Now.y - s_Saved.y) > 0.05 or
+						math.abs(s_Now.z - s_Saved.z) > 0.05 then
+						s_Problem = "moved"
+					end
+				end
+
+				if s_Problem ~= nil then
+					s_Result[s_Problem] = s_Result[s_Problem] + 1
+
+					if #s_Result.examples < 5 then
+						table.insert(s_Result.examples, { guid = l_Record.guid, name = l_Record.name, problem = s_Problem })
+					end
+				end
+			end
+		end
+
+		return Reply(s_Result)
 	end)
 
 	self:Register("mapeditor.projects", function()
