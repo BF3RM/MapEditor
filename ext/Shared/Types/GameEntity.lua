@@ -178,34 +178,35 @@ function GameEntity:Enable()
 end
 
 function GameEntity:Destroy()
-	-- Read self.entity only after establishing it exists: the log line below used to dereference
-	-- it first, so a nil entity threw before the guard on the next line could do anything.
-	if self.entity ~= nil then
-		-- Reading typeInfo alone throws if the EntityBusPeer is already destroyed -- the same
-		-- dead-handle case Enable/Disable guard against. Four of these fired during a single
-		-- re-instantiate ("entity Destroy failed ... invalid or destroyed EntityBusPeer"), each
-		-- aborting one entity's teardown partway.
-		local s_TypeOk, s_TypeName = pcall(function() return self.entity.typeInfo.name end)
+	-- Its instance id can already belong to another entity.
+	if self.entity == nil then
+		return
+	end
 
-		if not s_TypeOk then
-			self.entity = nil
-			GameObjectManager.m_PendingEntities[self.instanceId] = nil
-			GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
-			return
-		end
+	-- Reading typeInfo alone throws if the EntityBusPeer is already destroyed -- the same
+	-- dead-handle case Enable/Disable guard against. Four of these fired during a single
+	-- re-instantiate ("entity Destroy failed ... invalid or destroyed EntityBusPeer"), each
+	-- aborting one entity's teardown partway.
+	local s_TypeOk, s_TypeName = pcall(function() return self.entity.typeInfo.name end)
 
-		m_Logger:Write("Destroying entity: " .. tostring(s_TypeName))
+	if not s_TypeOk then
+		self.entity = nil
+		GameObjectManager.m_PendingEntities[self.instanceId] = nil
+		GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
+		return
+	end
 
-		-- Not every entity type exposes Destroy. Calling it blind throws "attempt to call a nil
-		-- value (method 'Destroy')", which GameObject:Destroy catches and downgrades to "disabling
-		-- instead" — so the object survived, but the level-destroy path logged an error per entity
-		-- on every project load. Disabling is the correct outcome for these; reach it deliberately
-		-- instead of via an exception.
-		if self.entity.Destroy ~= nil then
-			self.entity:Destroy()
-		elseif self.entity.FireEvent ~= nil and not self:IsEventDenied() then
-			self.entity:FireEvent("Disable")
-		end
+	m_Logger:Write("Destroying entity: " .. tostring(s_TypeName))
+
+	-- Not every entity type exposes Destroy. Calling it blind throws "attempt to call a nil
+	-- value (method 'Destroy')", which GameObject:Destroy catches and downgrades to "disabling
+	-- instead" — so the object survived, but the level-destroy path logged an error per entity
+	-- on every project load. Disabling is the correct outcome for these; reach it deliberately
+	-- instead of via an exception.
+	if self.entity.Destroy ~= nil then
+		self.entity:Destroy()
+	elseif self.entity.FireEvent ~= nil and not self:IsEventDenied() then
+		self.entity:FireEvent("Disable")
 	end
 
 	GameObjectManager.m_PendingEntities[self.instanceId] = nil
