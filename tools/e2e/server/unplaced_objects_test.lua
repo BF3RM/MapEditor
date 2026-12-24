@@ -16,6 +16,7 @@ NetEvents, Events, Hooks, TerrainEditManager = s_Noop, s_Noop, s_Noop, { SaveInt
 SharedUtils = { IsClientModule = function() return false end, GetTimeMS = function() return 0 end }
 ProjectLoadingState = { Loaded = 0 }
 ME_CONFIG = {}
+PlayerManager = { GetPlayerByName = function() end }
 json = { encode = function() return '{}' end }
 dofile('ext/Shared/Enums/Enums.lua')
 
