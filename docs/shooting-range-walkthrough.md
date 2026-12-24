@@ -72,7 +72,7 @@ These are the parts of the window:
 The **Content Browser** lists every object of the game, also those of other maps.
 
 1. Choose **Window > Content Browser**. It opens at the bottom.
-2. Click **Installed** on the left, and **List** on the right.
+2. Click **All maps** on the left, and **List** on the right.
 3. In the search field, type `shoothousewall` and click the row **shoothousewall_01_5m**. After a moment you see a picture of it. The rows that start with `shoothousewalls` are other walls.
 
 ![The wall in the Content Browser](images/range-browser.png)
@@ -289,7 +289,7 @@ In the editor the targets lie on the ground. They stand up only in the test and 
 
 **Goal:** a fence with a gate behind the range, a booth and two parked cars.
 
-After a test, the Content Browser shows other objects. Click **Installed** and **List** again. Then place these objects as in [Part 3](#part-3-build-one-lane). Where you see more than one X, place the object once and copy it with **Ctrl D**.
+After a test, the Content Browser shows other objects. Click **All maps** and **List** again. Then place these objects as in [Part 3](#part-3-build-one-lane). Where you see more than one X, place the object once and copy it with **Ctrl D**.
 
 | Search for | Click the row | X | Y | Z |
 | --- | --- | --- | --- | --- |

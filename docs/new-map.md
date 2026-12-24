@@ -65,7 +65,7 @@ The outliner shows the objects of the loaded mode under **Vanilla**, in the fold
 
 Placed objects can switch each other on and off, with a delay if needed. Example: a target that falls when it is hit and stands up again after 3 seconds.
 
-1. Find `PopperTarget_Figure` under **Installed** in the Content Browser, select it and click **Place**.
+1. Find `PopperTarget_Figure` under **All maps** in the Content Browser, select it and click **Place**.
 2. Select the target in the level and use **Assets > Group selection under new root**. Type a name, for example `popup target`, click **Group** and then **Close**. The target is now an asset that can hold its own logic.
 3. Click **Open Blueprint** in Details. The graph shows the target as a node.
 4. Right-click empty space in the graph, search for `Delay` and click it. Set **Delay** to 3 in Details.

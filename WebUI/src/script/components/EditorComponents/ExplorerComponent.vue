@@ -47,10 +47,10 @@
 		<div class="cb-body">
 			<div class="cb-side">
 				<div class="cb-side-item" :class="{ active: source === 'game' }" @click="openSource('game')">
-					Game Content
+					This level
 				</div>
 				<div class="cb-side-item" :class="{ active: source === 'installed' }" @click="openSource('installed')">
-					Installed
+					All maps
 				</div>
 				<div class="cb-side-item" :class="{ active: source === 'favorites' }" @click="openSource('favorites')">
 					Favorites
@@ -116,7 +116,7 @@
 							v-for="cell in row.cells"
 							:key="cell.index"
 							:data-idx="cell.index"
-							:class="{ selected: isSelected(cell.item), unloaded: isUnloaded(cell.item) }"
+							:class="{ selected: isSelected(cell.item), unavailable: isUnavailable(cell.item) }"
 							:title="itemTitle(cell.item)"
 						>
 							<asset-thumbnail :asset="cell.item">
@@ -130,7 +130,10 @@
 							<div class="cb-tile-name">
 								<span v-for="(part, i) in nameParts(cell.item.fileName)" :key="i">{{ part }}</span>
 							</div>
-							<div class="cb-tile-type">{{ typeLabel(cell.item.typeName) }}</div>
+							<div class="cb-tile-type">
+								<img class="cb-get" v-if="canGet(cell.item)" src="@/icons/editor/new/download.svg" />
+								<span>{{ typeLabel(cell.item.typeName) }}</span>
+							</div>
 						</div>
 					</div>
 				</template>
@@ -141,18 +144,22 @@
 							v-for="cell in row.cells"
 							:key="cell.index"
 							:data-idx="cell.index"
-							:class="{ selected: isSelected(cell.item), unloaded: isUnloaded(cell.item) }"
+							:class="{ selected: isSelected(cell.item), unavailable: isUnavailable(cell.item) }"
 						>
 							<img class="cb-row-icon" v-if="hasTypeIcon(cell.item)" :src="iconSrc(cell.item.typeName)" />
 							<div class="cb-row-icon" v-else></div>
 							<span class="cb-row-name">{{ cell.item.fileName }}</span>
 							<span class="cb-row-path" :title="itemTitle(cell.item)">{{ cell.item.name }}</span>
+							<img class="cb-get" v-if="canGet(cell.item)" src="@/icons/editor/new/download.svg" />
 							<span class="cb-row-type">{{ typeLabel(cell.item.typeName) }}</span>
 						</div>
 					</div>
 				</template>
 				<div :style="{ height: windowed.bottom + 'px' }"></div>
 				<div class="cb-empty" v-if="results.length === 0">{{ emptyText }}</div>
+				<div class="cb-all-maps" v-if="allMapsTotal > 0" @click="openSource('installed')">
+					{{ allMapsTotal }} in all maps
+				</div>
 			</div>
 
 			<div class="cb-preview" v-if="hasPreview">
@@ -321,9 +328,11 @@ type Source = 'game' | 'installed' | 'favorites' | 'recent' | 'materials' | 'sha
 const TILE_WIDTH = 112;
 const TILE_HEIGHT = 118;
 const LIST_HEIGHT = 24;
+const ALL_MAPS_HEIGHT = 32;
 const OVERSCAN_ROWS = 3;
 const RECENT_LIMIT = 30;
 const DOUBLE_CLICK_MS = 400;
+const DOUBLE_CLICK_PIXELS = 4;
 const CATALOG_PAGE_SIZE = 200;
 const CATALOG_SEARCH_DELAY_MS = 250;
 const CATALOG_INDEXING_POLL_MS = 2000;
@@ -361,7 +370,7 @@ export default class ExplorerComponent extends Vue {
 	path: string[] = [];
 	source: Source = 'game';
 	search = '';
-	// Game Content and Installed only. Empty lists every blueprint, or for Installed the high-level categories.
+	// This level and All maps only. Empty lists every blueprint, or for All maps the high-level categories.
 	category = '';
 	typeFilter = '';
 	view: 'grid' | 'list' = 'grid';
@@ -389,6 +398,8 @@ export default class ExplorerComponent extends Vue {
 	catalogError = '';
 	catalogIndexing = false;
 	catalogIndexError = '';
+	// How many results the search in This level has in all maps. 0 until the catalog answers.
+	allMapsTotal = 0;
 
 	scrollTop = 0;
 	viewWidth = 0;
@@ -403,10 +414,10 @@ export default class ExplorerComponent extends Vue {
 	private previewTimer = 0;
 	private connections: { disconnect(): void }[] = [];
 	private iconCache: { [type: string]: string } = {};
-	private lastDownId = '';
-	private lastDownTime = 0;
+	private lastDown = { time: 0, x: 0, y: 0 };
 	private catalogTimer = 0;
 	private catalogQuery = 0;
+	private allMapsQuery = 0;
 	private catalogConnected = false;
 
 	mounted() {
@@ -607,8 +618,8 @@ export default class ExplorerComponent extends Vue {
 
 	get sourceLabel(): string {
 		return {
-			game: 'Game Content',
-			installed: 'Installed',
+			game: 'This level',
+			installed: 'All maps',
 			favorites: 'Favorites',
 			recent: 'Recent',
 			materials: 'Materials',
@@ -826,20 +837,20 @@ export default class ExplorerComponent extends Vue {
 		}
 		if (this.isCatalogSource) {
 			if (this.catalogError !== '') {
-				return 'Installed content is unavailable: ' + this.catalogError;
+				return 'The assets of all maps are unavailable: ' + this.catalogError;
 			}
 			if (this.catalogIndexing && this.catalogTotal === 0) {
-				return 'Indexing installed content. Results appear when the first index is complete';
+				return 'Indexing all maps. Results appear when the first index is complete';
 			}
 			if (this.catalogLoading) {
-				return 'Searching installed content';
+				return 'Searching all maps';
 			}
 			if (this.category === '' && this.typeFilter === '' && this.categoryCounts.length > 0) {
 				const names = this.categoryCounts.map((c) => c.name).join(', ');
 				return 'No main assets match. Matches are under ' + names;
 			}
 			if (this.search.trim() === '' && this.category === '' && this.typeFilter === '') {
-				return 'The installed content catalog is empty';
+				return 'No assets are installed';
 			}
 		}
 		if (this.scopeItems.length > 0) {
@@ -962,6 +973,7 @@ export default class ExplorerComponent extends Vue {
 	@Watch('source')
 	onSourceChanged() {
 		window.clearTimeout(this.catalogTimer);
+		this.countAllMaps();
 	}
 
 	// Types belong to a category.
@@ -975,11 +987,37 @@ export default class ExplorerComponent extends Vue {
 	@Watch('category')
 	@Watch('typeFilter')
 	onCatalogQueryChanged() {
-		if (!this.isCatalogSource) {
+		window.clearTimeout(this.catalogTimer);
+		this.countAllMaps();
+		if (this.isCatalogSource) {
+			this.catalogTimer = window.setTimeout(() => this.queryCatalog(0), CATALOG_SEARCH_DELAY_MS);
+		}
+	}
+
+	private countAllMaps() {
+		const count = ++this.allMapsQuery;
+		this.allMapsTotal = 0;
+		if (this.source !== 'game' || this.search.trim() === '') {
 			return;
 		}
-		window.clearTimeout(this.catalogTimer);
-		this.catalogTimer = window.setTimeout(() => this.queryCatalog(0), CATALOG_SEARCH_DELAY_MS);
+
+		this.catalogTimer = window.setTimeout(async () => {
+			this.connectCatalog();
+			try {
+				const page = await searchCatalog({
+					search: this.search.trim(),
+					offset: 0,
+					limit: 0,
+					category: this.category,
+					type: this.typeFilter
+				});
+				if (count === this.allMapsQuery) {
+					this.allMapsTotal = page.total;
+				}
+			} catch (error) {
+				console.warn('The catalog is unavailable: ' + (error as Error).message);
+			}
+		}, CATALOG_SEARCH_DELAY_MS);
 	}
 
 	private connectCatalog() {
@@ -1099,7 +1137,8 @@ export default class ExplorerComponent extends Vue {
 		}
 
 		// Gameface shows a shorter list from another place without a scroll event.
-		const height = Math.ceil(this.results.length / this.columns) * this.rowHeight;
+		const rows = Math.ceil(this.results.length / this.columns) * this.rowHeight;
+		const height = rows + (this.allMapsTotal > 0 ? ALL_MAPS_HEIGHT : 0);
 		const top = Math.min(scroller.scrollTop, Math.max(0, height - scroller.clientHeight));
 		if (scroller.scrollTop !== top) {
 			scroller.scrollTop = top;
@@ -1154,6 +1193,12 @@ export default class ExplorerComponent extends Vue {
 			return;
 		}
 
+		if (this.selected && this.isDoubleClick(e)) {
+			this.lastDown.time = 0;
+			this.open(this.selected);
+			return;
+		}
+
 		let target = e.target as HTMLElement | null;
 		while (target && target.getAttribute('data-idx') === null) {
 			target = target.parentElement;
@@ -1168,15 +1213,18 @@ export default class ExplorerComponent extends Vue {
 			return;
 		}
 
-		const now = Date.now();
-		const isDoubleClick = item.id === this.lastDownId && now - this.lastDownTime < DOUBLE_CLICK_MS;
-		this.lastDownId = isDoubleClick ? '' : item.id;
-		this.lastDownTime = now;
-
+		this.lastDown = { time: Date.now(), x: e.clientX, y: e.clientY };
 		this.selected = item;
-		if (isDoubleClick) {
-			this.open(item);
-		}
+	}
+
+	// The preview opens beside the grid after the first click and moves the tiles, so the second click can be on another.
+	private isDoubleClick(e: MouseEvent): boolean {
+		const { time, x, y } = this.lastDown;
+		return (
+			Date.now() - time < DOUBLE_CLICK_MS &&
+			Math.abs(e.clientX - x) <= DOUBLE_CLICK_PIXELS &&
+			Math.abs(e.clientY - y) <= DOUBLE_CLICK_PIXELS
+		);
 	}
 
 	open(item: Item) {
@@ -1239,6 +1287,10 @@ export default class ExplorerComponent extends Vue {
 		return this.isUnloaded(item) && isPlaceableType(item.typeName);
 	}
 
+	isUnavailable(item: Item): boolean {
+		return this.isUnloaded(item) && !this.canGet(item);
+	}
+
 	itemTitle(item: Item): string {
 		return this.canGet(item) ? item.name + '\n' + this.dependencyText(item) : item.name;
 	}
@@ -1255,7 +1307,7 @@ export default class ExplorerComponent extends Vue {
 
 		const dependency = this.dependencyOf(item);
 		if (!dependency) {
-			return this.failures[item.catalog.id.toLowerCase()] || 'Not in this level yet';
+			return this.failures[item.catalog.id.toLowerCase()] || 'From another map. Place gets it for this level';
 		}
 		if (dependency.state === 'missing') {
 			return 'The game files of this object are missing: ' + (dependency.reason || 'they are not installed');
@@ -1609,6 +1661,16 @@ export default class ExplorerComponent extends Vue {
 	color: #abb3bd;
 	padding: 16px;
 }
+.cb-all-maps {
+	height: 32px;
+	line-height: 32px;
+	padding: 0 16px;
+	color: #65b5ed;
+	cursor: pointer;
+}
+.cb-all-maps:hover {
+	background: #1e2125;
+}
 
 .cb-preview {
 	display: flex;
@@ -1646,8 +1708,8 @@ export default class ExplorerComponent extends Vue {
 .cb-tile:hover {
 	background: #30353b;
 }
-.cb-tile.unloaded,
-.cb-row.unloaded {
+.cb-tile.unavailable,
+.cb-row.unavailable {
 	opacity: 0.6;
 }
 .cb-tile.selected,
@@ -1678,8 +1740,17 @@ export default class ExplorerComponent extends Vue {
 	font-size: 12px;
 }
 .cb-tile-type {
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	color: #abb3bd;
 	font-size: 11px;
+}
+.cb-get {
+	width: 12px;
+	height: 12px;
+	flex: 0 0 auto;
+	margin-right: 4px;
 }
 
 .cb-list-row {

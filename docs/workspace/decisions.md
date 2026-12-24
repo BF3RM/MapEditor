@@ -213,6 +213,6 @@ Direct component references show separately from events, property connections an
 
 ## Installing an asset from another level
 
-- Installed starts in List view, because levels use very similar filenames and the path tells them apart. A filter that removes the selected result clears the selection.
+- All maps starts in List view, because levels use very similar filenames and the path tells them apart. A filter that removes the selected result clears the selection.
 - The catalog keeps Rime's platform prefix, and MapEditor removes it when it reads a dependency.
 - An object loads with its own small bundle while the level runs ([how](../objects-of-the-game.md)). Whole bundles of another level load only when Rime cannot make the small one.

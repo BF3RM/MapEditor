@@ -58,11 +58,11 @@ General search in both views lists only high-level assets. Searching for **AK-74
 
 Give **Materials**, **Textures**, **Sounds**, **Animations** and **Particle Effects** dedicated categories. Include reusable assets in search results only when their category or type filter is selected. For example, select **Sounds** to find AK-74M audio independently. Clearing the category and type filter restores general search.
 
-Ctrl+Space toggles the last drawer, initially the Content Browser. Dock or detach it like a panel. Include Game Content, Project Content, Favorites and Recent, a path breadcrumb, type filters, name/path search, thumbnails, list view, sort and references. Keep a single result cursor and scroll position per folder.
+Ctrl+Space toggles the last drawer, initially the Content Browser. Dock or detach it like a panel. Include This level, All maps, Project Content, Favorites and Recent, a path breadcrumb, type filters, name/path search, thumbnails, list view, sort and references. Keep a single result cursor and scroll position per folder.
 
 Search all installed and project content by default. For equally relevant matches, rank project assets first, then assets loaded in the current level, then other installed assets. Dim assets that the level does not have. **Place** loads such an [object of the game](../objects-of-the-game.md) into the running level and places it. Browsing alone never changes project bundle membership.
 
-Game Content is read-only source material. Opening it resolves the effective project version. Show Stock, Overridden, Modified, Missing or Unresolved explicitly. Compare to Original keeps the selection and temporarily displays stock values. Duplicate creates an independent project identity and asks for destination. **Find references** shows placement, model and project locations grouped by level. Distinguish an incomplete index from zero uses. **Browse to Asset** selects and reveals the item without opening another editor. Broken references offer Relink and retain the original identity for undo.
+The content of the game is read-only source material. Opening it resolves the effective project version. Show Stock, Overridden, Modified, Missing or Unresolved explicitly. Compare to Original keeps the selection and temporarily displays stock values. Duplicate creates an independent project identity and asks for destination. **Find references** shows placement, model and project locations grouped by level. Distinguish an incomplete index from zero uses. **Browse to Asset** selects and reveals the item without opening another editor. Broken references offer Relink and retain the original identity for undo.
 
 ### Asset creation
 
