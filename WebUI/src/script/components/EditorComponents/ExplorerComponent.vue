@@ -335,13 +335,13 @@ const LIST_HEIGHT = 24;
 const ALL_MAPS_HEIGHT = 32;
 const OVERSCAN_ROWS = 3;
 const RECENT_LIMIT = 30;
-const DOUBLE_CLICK_MS = 400;
+const DOUBLE_CLICK_MS = 500;
 const DOUBLE_CLICK_PIXELS = 4;
 const CATALOG_PAGE_SIZE = 200;
 const CATALOG_SEARCH_DELAY_MS = 250;
 const CATALOG_INDEXING_POLL_MS = 2000;
-// How long an object stays selected before the game loads it for the preview.
-const PREVIEW_DELAY_MS = 400;
+// How long an object stays selected before the game loads it for the preview. Not before a double click has ended.
+const PREVIEW_DELAY_MS = DOUBLE_CLICK_MS;
 const RELOAD_STATE_KEY = 'veContentBrowserReload';
 
 function newFolder(name: string): Folder {

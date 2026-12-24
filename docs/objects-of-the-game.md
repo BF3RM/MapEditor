@@ -4,7 +4,7 @@ The Content Browser lists every object of the installed game under **All maps**.
 
 ## What the author sees
 
-- An object that the level does not have has a small arrow beside its type. After it is selected for 0.4 seconds, the game loads it and the preview shows it. An effect plays there.
+- An object that the level does not have has a small arrow beside its type. After it is selected for 0.5 seconds, the game loads it and the preview shows it. An effect plays there.
 - The browser keeps a picture of each object that it loaded once, also for other levels.
 - An object above 5 MB says so while it loads, because every player receives it.
 - An object that cannot load into the running level comes with the next one. The browser then offers **Save and Reload**, and **Remove from project**.
