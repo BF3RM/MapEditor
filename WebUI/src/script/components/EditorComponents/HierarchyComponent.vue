@@ -56,6 +56,7 @@
 </template>
 
 <script lang="ts">
+import { WEBGL_AVAILABLE } from '@/script/modules/THREEManager';
 import { Component, Ref } from 'vue-property-decorator';
 import EditorComponent from '@/script/components/EditorComponents/EditorComponent.vue';
 import InfiniteTreeComponent from '@/script/components/InfiniteTreeComponent.vue';
@@ -414,6 +415,8 @@ export default class HierarchyComponent extends EditorComponent {
 	private lastHoverTime = 0;
 
 	onNodeHover(nodeId: string) {
+		// Only WebGL draws the highlight. In the game each row under the mouse still walked its object for nothing.
+		if (!WEBGL_AVAILABLE) return;
 		// Throttle: onHighlight/onUnhighlight recurse through children/parents, so doing
 		// it on every pixel of mouse movement over the huge list is wasteful.
 		const now = Date.now();
@@ -425,6 +428,7 @@ export default class HierarchyComponent extends EditorComponent {
 	}
 
 	onNodeHoverEnd() {
+		if (!WEBGL_AVAILABLE) return;
 		window.editor.editorCore.unhighlight();
 	}
 
