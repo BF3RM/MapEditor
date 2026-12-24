@@ -947,9 +947,9 @@ function ProjectManager:ReloadLevelThroughMapList(p_MapName, p_GameModeName)
 end
 
 ---Whether a project can load onto the level that is running, without the reload: the same map and
----mode, nothing edited on this level yet (no command has run, no blueprint layer, vehicle parts or
----terrain strokes in effect), every bundle it needs mounted, no vehicle parts in the project (they
----go into vehicle partitions as those load).
+---mode, nothing edited on this level yet (no command has run, no blueprint, gameplay, connection or
+---weapon records, vehicle parts, terrain strokes or surfaces in effect), every bundle it needs
+---mounted, no vehicle parts in the project (they go into vehicle partitions as those load).
 ---@return boolean, string|nil why not
 ---@param p_Project ProjectSave as ExportProject gives it
 function ProjectManager:CanLoadInPlace(p_Project)
@@ -965,8 +965,10 @@ function ProjectManager:CanLoadInPlace(p_Project)
 		return false, 'this level has been edited'
 	end
 
-	if #BlueprintRecords:BlueprintLayerForJoin() > 0 then
-		return false, 'a blueprint layer is in effect'
+	for _, l_Records in ipairs({ BlueprintRecordsProject, GameplayProject, LevelConnectionsProject, WeaponModelsProject, WeaponMotionsProject }) do
+		if #l_Records.m_Export() > 0 then
+			return false, 'a ' .. l_Records.m_Label .. ' is in effect'
+		end
 	end
 
 	if GetLength(VehicleParts:Entries() or {}) > 0 or p_Project.vehicleParts ~= nil then
@@ -979,6 +981,10 @@ function ProjectManager:CanLoadInPlace(p_Project)
 
 	if TerrainEdits:Count() > 0 then
 		return false, 'terrain strokes are in effect'
+	end
+
+	if #ShaderEditServer:Snapshot() > 0 then
+		return false, 'edited surfaces are in effect'
 	end
 
 	for l_Bundle, _ in pairs(p_Header.requiredBundles or {}) do
