@@ -101,7 +101,7 @@ Props do not break, fall or move while you edit, on every map, so a test shot ca
 
 `BuildLevel.lua` sends Rime the request together with the content: placed objects, changes of the map's own objects, terrain strokes and imported assets. Nothing of the edited level's file is read back, so a build depends on the project only.
 
-The server does not know the author's file name, so Test Build has Rime make the same content as `EditorMap` and stages it like the map of a project. **Return to Editing** loads the saved project again. Test Build starts with a new build when the project has no build of its last change.
+The server does not know the author's file name, so Test Build has Rime make the same content as `EditorMap` and stages it like the map of a project. It only saves the project first. **Save and Build Playable Mod** is what writes the mod folder. **Return to Editing** loads the saved project again.
 
 `ProjectLevel.lua` in the built mod adds the level to the game's list of levels, on the server and on the client. It applies the changes of the map's own objects when the level's data loads, in the editor and in the built mod. It also mounts `Chunks/NAME`. Without that the server waits forever at "Loading terrain".
 

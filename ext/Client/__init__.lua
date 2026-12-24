@@ -33,8 +33,9 @@ require "ProjectObjectsClient"
 require "Lights"
 require "Prefabs"
 
-Events:Subscribe('MapEditor:BuildProject', function(p_Name)
-	NetEvents:SendLocal('ProjectManager:Build', json.decode(p_Name))
+Events:Subscribe('MapEditor:BuildProject', function(p_Build)
+	local s_Build = json.decode(p_Build)
+	NetEvents:SendLocal('ProjectManager:Build', s_Build.name, s_Build.isForTest)
 end)
 
 Events:Subscribe('MapEditor:PageError', function(p_Text)

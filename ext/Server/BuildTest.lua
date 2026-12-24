@@ -5,8 +5,9 @@
 -- ResourceManager:StageTestBuild on clients). Both directions reload the level through the map list, so the level
 -- partitions load again: the test patches LevelData, and only a new load of it reverts that.
 --
--- The build of a new map (MapProject) has a level that this server does not know yet. For the test Rime makes it again
--- under the name of the editor's level, and the files go to the clients as those of the project do (StagedBundles).
+-- The build of a new map (MapProject) has a level that this server does not know yet. So the test does not use that build:
+-- Rime makes the map under the name of the editor's level, and the files go to the clients as those of the project do
+-- (StagedBundles).
 BuildTest = class 'BuildTest'
 
 local ProjectLevel = require "__shared/ProjectLevel"
@@ -93,9 +94,9 @@ function BuildTest.WithWorld(p_Data, p_Report)
 	return s_World and s_World ~= 'null' and AssetCompiler:JsonWith(p_Data, { world = s_World }) or p_Data
 end
 
----AssetServer: a level build of the saved project succeeded. p_Transactions and p_Changes are the transaction count and
----m_Changes right after the save the build came from. p_Request is from UseEditorMap, or nil. p_Superbundles are the
----files { name, toc, sb } of the finished bundles that the build carries.
+---AssetServer: the saved project is built, or it is a new map, which the test makes itself. p_Transactions and p_Changes
+---are the transaction count and m_Changes right after the save the build came from. p_Request is from UseEditorMap, or
+---nil. p_Superbundles are the files { name, toc, sb } of the finished bundles that the build carries.
 function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Request, p_Superbundles)
 	self.m_Build = {
 		id = tostring(math.tointeger(p_Header.timeStamp) or p_Header.timeStamp),

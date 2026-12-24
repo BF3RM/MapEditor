@@ -238,7 +238,8 @@ export default defineComponent({
 			},
 			// Test Build plays the latest successful build on the loaded level until Return to Editing.
 			test: { status: '', message: '', canReturn: false } as Required<ProjectTest>,
-			// Test Build builds first when the server has no build of the project as it is now.
+			// Test Build saves and builds first when the server has no build of the project as it is now. A new map is
+			// only saved.
 			testAfterBuild: false,
 			// Counts while this window shows work of the server
 			seconds: 0,
@@ -277,7 +278,7 @@ export default defineComponent({
 				case 'building':
 					return 'Saving and building the playable mod...';
 				case 'success':
-					return 'Playable mod built';
+					return this.build.path ? 'Playable mod built' : 'Project saved';
 				case 'error':
 					return 'Build failed';
 				default:
@@ -598,7 +599,7 @@ export default defineComponent({
 				return;
 			}
 			Log(LOGLEVEL.INFO, 'Saving and building project: ' + projectName);
-			window.vext.SendEvent('BuildProject', projectName);
+			window.vext.SendEvent('BuildProject', { name: projectName, isForTest: this.testAfterBuild });
 		},
 		/** 'start' plays the project on the loaded level, after a build when it needs one. 'return' reloads the project. */
 		TestBuild(action: 'start' | 'return') {

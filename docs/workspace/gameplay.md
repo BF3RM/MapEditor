@@ -323,7 +323,7 @@ MapEditor's `ext/Server/ProjectManager.lua` can use `mapList.restartRound` when 
   (for example edited animation clips or meshes), with a Build button. Progress shows per asset.
   Use the saved revision and the server-owned RimeREPL path in [the project contract](projects.md).
 
-Current implementation. **File > Save and Build Playable Mod** saves the project and builds it in one step. **File > Test Build** plays the project on the loaded level, after a build when the project has changes that no build has. **File > Export Selected Asset as Mod** packages the focused Blender import alone for the loaded level. The per-asset list and progress above are not implemented.
+Current implementation. **File > Save and Build Playable Mod** saves the project and builds it in one step. **File > Test Build** plays the project on the loaded level, after a build when the project has changes that no build has. The test of a new map only saves the project first and does not write the mod folder. **File > Export Selected Asset as Mod** packages the focused Blender import alone for the loaded level. The per-asset list and progress above are not implemented.
 
 ## 11. Known limitations and unknowns
 

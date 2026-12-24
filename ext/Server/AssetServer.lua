@@ -165,7 +165,15 @@ local function buildObjects(build)
 	submitLevelBuild(json.encode(build))
 end
 
-local function buildProject(player, name)
+-- The build is what Test Build plays from now on. report is Rime's, or nil.
+local function setTestBuild(report)
+	local build = levelBuild
+	levelBuild = nil
+	BuildTest:SetBuild(BuildTest.WithWorld(build.data, report), build.header, build.transactions, build.changes, build.request,
+		build.superbundles)
+end
+
+local function buildProject(player, name, isForTest)
 	if type(name) ~= 'string' or not name:find('%S') then
 		return 'Enter a project name.'
 	end
@@ -205,6 +213,12 @@ local function buildProject(player, name)
 		transactions = #ServerTransactionManager.m_Transactions,
 		changes = BuildTest.m_Changes
 	}
+	-- The test of a new map does not use the mod: Rime makes the map again under the name of the editor's level.
+	if isForTest and request then
+		setTestBuild()
+		projectResult(player, 'success', 'Project saved.')
+		return
+	end
 	projectResult(player, 'building', 'Project saved. Building the playable mod on the server.')
 
 	if build.objects then
@@ -214,8 +228,8 @@ local function buildProject(player, name)
 	end
 end
 
-NetEvents:Subscribe('ProjectManager:Build', function(player, name)
-	local ok, reason, retry = pcall(buildProject, player, name)
+NetEvents:Subscribe('ProjectManager:Build', function(player, name, isForTest)
+	local ok, reason, retry = pcall(buildProject, player, name, isForTest)
 	if not ok then
 		print('Project build failed: ' .. tostring(reason))
 		reason = 'Could not prepare the project. See the server log.'
@@ -230,12 +244,10 @@ local function finishLevelBuild(result)
 		return
 	end
 	local build = levelBuild
-	levelBuild = nil
+	setTestBuild(result.report)
 	local player = PlayerManager:GetPlayerByName(build.player)
 
 	local report = result.report and AssetCompiler:JsonFields(result.report, {'warnings'}) or {}
-	BuildTest:SetBuild(BuildTest.WithWorld(build.data, result.report), build.header, build.transactions, build.changes, build.request,
-		build.superbundles)
 	for _, warning in ipairs(report.warnings and json.decode(report.warnings) or {}) do
 		print('Warning of the build: ' .. warning)
 	end
