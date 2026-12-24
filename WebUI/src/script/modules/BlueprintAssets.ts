@@ -332,7 +332,6 @@ function changeName(changes: PrefabChange[]) {
 export function applyChanges(recipe: IAssetRecipe, use: GameObject, changes: PrefabChange[]) {
 	const ops = changes.map(({ op }) => op);
 	const name = 'Apply ' + changeName(changes);
-	window.editor.editorCore.setPendingSelection(use.guid);
 	execute(recipe, ops, undoOpsOf(recipe, ops), name, { use: use.getSpawnData() });
 }
 

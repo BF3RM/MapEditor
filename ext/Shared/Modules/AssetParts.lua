@@ -23,8 +23,10 @@ end
 function AssetParts:Reset()
 	-- Version guid (upper) -> the recipes, by name, that this version of an asset was used with.
 	self.m_RecipesOfVersion = {}
-	-- Version guid (upper) -> offset of each part that is an object of its own -> its key
-	self.m_OwnOffsets = {}
+	-- Version guid (upper) -> its members (MembersOf)
+	self.m_Members = {}
+	-- Version guid (upper) -> offset of each part that is an object of its own -> its reference in the asset
+	self.m_OwnReferences = {}
 end
 
 local function Upper(p_Guid)
@@ -83,19 +85,41 @@ local function BlueprintOf(p_Member, p_Recipes)
 	return p_Recipes[s_Asset] and ReferenceTo(p_Recipes[s_Asset])
 end
 
+---The members of a version of an asset, with isOwn and place. All placed assets share them, so nobody may change them.
+local function MembersOf(p_Recipe, p_Recipes)
+	local s_Version = Upper(p_Recipe.guid)
+
+	if AssetParts.m_Members[s_Version] == nil then
+		local s_Members, s_Connections = AssetFactory:Effective(p_Recipe, 0, p_Recipes)
+
+		if s_Members == nil then
+			return {}
+		end
+
+		local s_OwnKeys = AssetFactory:OwnKeys(s_Members, s_Connections)
+
+		for _, l_Member in ipairs(s_Members) do
+			l_Member.isOwn = s_OwnKeys[Upper(l_Member.key)] == true
+			l_Member.place = AsTransform(l_Member.transform) or LinearTransform()
+		end
+
+		AssetParts.m_Members[s_Version] = s_Members
+	end
+
+	return AssetParts.m_Members[s_Version]
+end
+
 ---The parts that a recipe gives a placed asset, outer ones first. place is relative to the parent.
 ---@param p_Recipes table<string, table> the recipes by name
 function AssetParts:Expand(p_Guid, p_Recipe, p_Recipes, p_Out)
 	local s_Out = p_Out or { list = {}, byGuid = {} }
-	local s_Members, s_Connections = AssetFactory:Effective(p_Recipe, 0, p_Recipes)
-	local s_OwnKeys = AssetFactory:OwnKeys(s_Members or {}, s_Connections or {})
 
 	local function Add(p_Part)
 		table.insert(s_Out.list, p_Part)
 		s_Out.byGuid[p_Part.guid] = p_Part
 	end
 
-	for _, l_Member in ipairs(s_Members or {}) do
+	for _, l_Member in ipairs(MembersOf(p_Recipe, p_Recipes)) do
 		local s_Blueprint = l_Member.typeName == 'ReferenceObjectData' and l_Member.blueprint and
 			BlueprintOf(l_Member, p_Recipes)
 
@@ -105,8 +129,8 @@ function AssetParts:Expand(p_Guid, p_Recipe, p_Recipes, p_Out)
 			Add({
 				guid = s_Guid,
 				parent = Upper(p_Guid),
-				isOwn = s_OwnKeys[Upper(l_Member.key)] == true,
-				place = AsTransform(l_Member.transform) or LinearTransform(),
+				isOwn = l_Member.isOwn,
+				place = l_Member.place,
 				blueprint = s_Blueprint,
 				name = l_Member.label or s_Blueprint.name,
 				variation = l_Member.variation or 0,
@@ -194,6 +218,24 @@ local function Difference(p_From, p_To)
 	end
 
 	return next(s_Change) ~= nil and s_Change or nil
+end
+
+---Whether a live object is already as p_Part (SpawnsOf) wants it.
+---@param p_GameObject GameObject
+function AssetParts:IsSame(p_GameObject, p_Part)
+	return Upper(p_GameObject.blueprintCtrRef.instanceGuid) == Upper(p_Part.blueprintCtrRef.instanceGuid) and Difference({
+		name = p_GameObject.name,
+		variation = p_GameObject.variation,
+		isEnabled = p_GameObject.isEnabled,
+		overrides = p_GameObject.overrides,
+		place = p_GameObject.transform
+	}, {
+		name = p_Part.name,
+		variation = p_Part.variation,
+		isEnabled = p_Part.isEnabled,
+		overrides = p_Part.overrides,
+		place = AsTransform(p_Part.transform)
+	}) == nil
 end
 
 ---Writes a change (Difference) into a part.
@@ -426,6 +468,11 @@ function AssetParts:Update(p_Data)
 	local s_Root = Upper(p_Data.guid)
 	local s_Version = Upper(p_Data.blueprintCtrRef.instanceGuid)
 	local s_IsCurrent = s_Version == Upper(s_Recipe.guid)
+
+	if s_IsCurrent and next(p_Data.parts or {}) == nil and next(p_Data.overrides or {}) == nil then
+		return s_Report
+	end
+
 	local s_OldRecipes = not s_IsCurrent and self.m_RecipesOfVersion[s_Version] or AssetFactory.m_Recipes
 	local s_New = self:Expand(s_Root, s_Recipe, AssetFactory.m_Recipes)
 	local s_Old = s_OldRecipes == AssetFactory.m_Recipes and s_New or self:Expand(s_Root, s_OldRecipes[s_Name], s_OldRecipes)
@@ -625,22 +672,25 @@ function AssetParts:SpawnsOf(p_Data)
 	return s_Out
 end
 
-local function OwnOffsets(p_Recipe)
+local function OwnReferences(p_Recipe)
 	local s_Version = Upper(p_Recipe.guid)
-	local s_Offsets = AssetParts.m_OwnOffsets[s_Version]
+	local s_References = AssetParts.m_OwnReferences[s_Version]
 
-	if s_Offsets == nil then
-		local s_Members, s_Connections = AssetFactory:Effective(p_Recipe)
-		s_Offsets = {}
+	if s_References == nil then
+		s_References = {}
 
-		for l_Key, _ in pairs(AssetFactory:OwnKeys(s_Members or {}, s_Connections or {})) do
-			s_Offsets[AssetParts:PartGuid(EMPTY_GUID, p_Recipe.name, l_Key)] = l_Key
+		for _, l_Member in ipairs(MembersOf(p_Recipe, AssetFactory.m_Recipes)) do
+			if l_Member.isOwn then
+				s_References[AssetParts:PartGuid(EMPTY_GUID, p_Recipe.name, l_Member.key)] = { typeName = 'ReferenceObjectData',
+					instanceGuid = AssetFactory.MemberGuid(p_Recipe.guid, l_Member.key),
+					partitionGuid = AssetFactory.PartitionGuidOf(p_Recipe.name) }
+			end
 		end
 
-		AssetParts.m_OwnOffsets[s_Version] = s_Offsets
+		AssetParts.m_OwnReferences[s_Version] = s_References
 	end
 
-	return s_Offsets
+	return s_References
 end
 
 ---Whether the object is a part of a placed asset that is an object of its own.
@@ -655,14 +705,7 @@ function AssetParts:OwnMemberOf(p_GameObject)
 	local s_Name = s_Parent and s_Parent.origin == GameObjectOriginType.Custom and self:AssetOf(s_Parent)
 	local s_Recipe = s_Name and AssetFactory:GetRecipe(s_Name)
 
-	if not s_Recipe then
-		return nil
-	end
-
-	local s_Key = OwnOffsets(s_Recipe)[OffsetIn(s_Parent.guid, p_GameObject.guid)]
-
-	return s_Key and { typeName = 'ReferenceObjectData', instanceGuid = AssetFactory.MemberGuid(s_Recipe.guid, s_Key),
-		partitionGuid = AssetFactory.PartitionGuidOf(s_Name) }
+	return s_Recipe and OwnReferences(s_Recipe)[OffsetIn(s_Parent.guid, p_GameObject.guid)] or nil
 end
 
 ---A placed object as a member of an asset, with its hidden state, its edits and the changes of its parts.

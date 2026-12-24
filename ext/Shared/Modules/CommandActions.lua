@@ -60,13 +60,16 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		AssetParts:Update(s_GameObjectTransferData)
 	end
 
-	if not GameObjectManager:SpawnInPlace(p_Command.sender, s_GameObjectTransferData) then
+	local s_IsSpawned = GameObjectManager:SpawnWithParts(p_Command.sender, s_GameObjectTransferData.guid,
+		AssetParts:SpawnsOf(s_GameObjectTransferData), function()
+			return GameObjectManager:SpawnInPlace(p_Command.sender, s_GameObjectTransferData)
+		end)
+
+	if not s_IsSpawned then
 		-- Send error to webui
 		m_Logger:Warning("Failed to spawn blueprint " .. s_GameObjectTransferData.blueprintCtrRef.name)
 		return nil, CARResponseType.Failure
 	end
-
-	GameObjectManager:SpawnChangedParts(p_Command.sender, AssetParts:SpawnsOf(s_GameObjectTransferData))
 
 	local s_ResultGameObjectTransferData = {
 		guid = s_GameObjectTransferData.guid,

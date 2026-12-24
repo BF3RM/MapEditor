@@ -424,7 +424,9 @@ export default class Editor {
 			// A part that a placed prefab does not have, because the author deleted it.
 			if (gameObjectTransferData.parentData) {
 				const parent = this.gameObjects.getValue(gameObjectTransferData.parentData.guid);
-				parent?.deletedParts.push(gameObjectTransferData);
+				if (parent && !parent.deletedParts.some((part) => part.guid.equals(gameObjectGuid))) {
+					parent.deletedParts.push(gameObjectTransferData);
+				}
 			}
 			return;
 		}
@@ -504,14 +506,14 @@ export default class Editor {
 		}
 		gameObject.updateMatrixWorld();
 
+		// A new version of a prefab. The parts that it still has deleted are sent after it.
+		gameObject.blueprintCtrRef = transferData.blueprintCtrRef;
+		gameObject.deletedParts = [];
+
 		if (transferData.overrides) {
 			gameObject.setOverrides(transferData.overrides);
 		}
-		if (gameObject.origin !== transferData.origin) {
-			gameObject.origin = transferData.origin;
-			// A load puts a changed part of a prefab in place of the prefab's own part.
-			gameObject.setTransform(transferData.transform);
-		}
+		gameObject.origin = transferData.origin;
 		// A respawn carries the prefab tag the ext re-adopted (or none, after a prefab is deleted).
 		gameObject.prefab = transferData.prefab;
 

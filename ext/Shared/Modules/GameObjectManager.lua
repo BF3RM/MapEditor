@@ -657,7 +657,12 @@ function GameObjectManager:SpawnInPlace(p_SenderName, p_TransferData)
 		p_TransferData.variation, false, p_TransferData.overrides, p_TransferData.timeStamp, p_TransferData.prefab)
 
 	if s_IsSpawned then
-		self:RestoreNameAndState(p_TransferData)
+		self:RestoreNameAndState(p_TransferData, s_Existing)
+	elseif s_Existing ~= nil and SharedUtils:IsClientModule() then
+		ClientTransactionManager:AddResponse({ {
+			type = CARType.DeletedGameObject,
+			gameObjectTransferData = { guid = s_Guid },
+		} })
 	end
 
 	return s_IsSpawned
@@ -665,7 +670,8 @@ end
 
 ---A spawned object has the name of its blueprint and is enabled. This gives it the name and the state that it had.
 ---@param p_TransferData table
-function GameObjectManager:RestoreNameAndState(p_TransferData)
+---@param p_Replaced GameObject|nil the object in whose place it is. The editor still shows that one.
+function GameObjectManager:RestoreNameAndState(p_TransferData, p_Replaced)
 	local s_GameObject = self:GetGameObject(tostring(p_TransferData.guid):upper())
 
 	-- A spawn that failed leaves no object.
@@ -678,18 +684,31 @@ function GameObjectManager:RestoreNameAndState(p_TransferData)
 	local function AddResult(p_Type)
 		table.insert(s_Results, {
 			type = p_Type,
-			gameObjectTransferData = { guid = s_GameObject.guid, origin = s_GameObject.origin, name = s_GameObject.name },
+			gameObjectTransferData = { guid = s_GameObject.guid, origin = s_GameObject.origin, name = s_GameObject.name,
+				transform = s_GameObject.transform, variation = s_GameObject.variation },
 		})
 	end
 
 	if p_TransferData.name ~= nil and p_TransferData.name ~= s_GameObject.name then
 		s_GameObject:SetField('name', p_TransferData.name)
 		AddResult(CARType.SetObjectName)
+	elseif p_Replaced ~= nil and p_Replaced.name ~= s_GameObject.name then
+		AddResult(CARType.SetObjectName)
+	end
+
+	if p_Replaced ~= nil and not GameObject.IsSameTransform(p_Replaced.transform, s_GameObject.transform) then
+		AddResult(CARType.SetTransform)
+	end
+
+	if p_Replaced ~= nil and p_Replaced.variation ~= s_GameObject.variation then
+		AddResult(CARType.SetVariation)
 	end
 
 	if p_TransferData.isEnabled == false then
 		s_GameObject:Disable()
 		AddResult(CARType.DisabledGameObject)
+	elseif p_Replaced ~= nil and p_Replaced.isEnabled == false then
+		AddResult(CARType.EnabledGameObject)
 	end
 
 	if #s_Results > 0 and SharedUtils:IsClientModule() then
@@ -745,12 +764,85 @@ function GameObjectManager:GetChangedParts(p_GameObject)
 	return s_Parts
 end
 
+---Takes the parts that the prefab still has out of it, so that a delete of the prefab leaves them alone. The parts that its
+---blueprint makes stay in it.
+---@param p_GameObject GameObject
+---@param p_Parts table[]
+---@return table<string, GameObject> taken by guid
+function GameObjectManager:TakeOutParts(p_GameObject, p_Parts)
+	local s_IsWanted = {}
+	local s_Taken = {}
+
+	for _, l_Part in ipairs(p_Parts) do
+		s_IsWanted[tostring(l_Part.guid):upper()] = not l_Part.isDeleted
+	end
+
+	local function TakeOut(p_Parent)
+		local s_Children = {}
+
+		for _, l_Child in ipairs(p_Parent.children) do
+			TakeOut(l_Child)
+
+			local s_Guid = tostring(l_Child.guid):upper()
+			local s_Member = s_IsWanted[s_Guid] and not l_Child.isDeleted and
+				l_Child.origin == GameObjectOriginType.Custom and AssetParts:OwnMemberOf(l_Child)
+
+			if s_Member then
+				l_Child.originalRef = CtrRef(s_Member)
+				s_Taken[s_Guid] = l_Child
+			else
+				table.insert(s_Children, l_Child)
+			end
+		end
+
+		p_Parent.children = s_Children
+	end
+
+	if next(s_IsWanted) ~= nil then
+		TakeOut(p_GameObject)
+	end
+
+	return s_Taken
+end
+
+---Makes a placed prefab again and gives it its parts. A part that is already as it has to be keeps its entities.
+---@param p_SenderName string
+---@param p_Guid string|Guid
+---@param p_Parts table[]
+---@param p_Spawn fun(): boolean deletes the placed prefab, if there is one, and makes it
+function GameObjectManager:SpawnWithParts(p_SenderName, p_Guid, p_Parts, p_Spawn)
+	local s_Existing = self:GetGameObject(tostring(p_Guid):upper())
+	local s_Taken = s_Existing ~= nil and self:TakeOutParts(s_Existing, p_Parts) or {}
+
+	if not p_Spawn() then
+		for l_Guid, _ in pairs(s_Taken) do
+			self:DeleteGameObject(l_Guid)
+		end
+
+		return false
+	end
+
+	self:SpawnChangedParts(p_SenderName, p_Parts, s_Taken)
+
+	return true
+end
+
 ---Puts changed parts (GetChangedParts) in the places of the prefab's own parts, after the prefab was built.
 ---@param p_SenderName string
----@param p_Parts table[]|nil
-function GameObjectManager:SpawnChangedParts(p_SenderName, p_Parts)
-	for _, l_Part in ipairs(p_Parts or {}) do
-		if l_Part.isDeleted then
+---@param p_Parts table[]
+---@param p_Taken table<string, GameObject> (TakeOutParts)
+function GameObjectManager:SpawnChangedParts(p_SenderName, p_Parts, p_Taken)
+	for _, l_Part in ipairs(p_Parts) do
+		local s_Taken = p_Taken[tostring(l_Part.guid):upper()]
+		local s_Parent = s_Taken and self:GetGameObject(l_Part.parentData.guid)
+
+		if s_Taken ~= nil and s_Parent == nil then
+			-- The part that it was in failed to spawn.
+			self:DeleteGameObject(s_Taken.guid)
+		elseif s_Taken ~= nil and AssetParts:IsSame(s_Taken, l_Part) then
+			s_Taken.parentData = GameObjectParentData(l_Part.parentData)
+			table.insert(s_Parent.children, s_Taken)
+		elseif l_Part.isDeleted then
 			if self:GetGameObject(l_Part.guid) ~= nil then
 				self:DeleteGameObject(l_Part.guid)
 			else
@@ -1780,9 +1872,11 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 
 	local s_Parts = self:GetChangedParts(s_GameObject)
 
-	self:DeleteGameObject(p_Guid, true)
-	self:SpawnInPlace("server", s_TransferData)
-	self:SpawnChangedParts("server", s_Parts)
+	self:SpawnWithParts("server", p_Guid, s_Parts, function()
+		self:DeleteGameObject(p_Guid, true)
+
+		return self:SpawnInPlace("server", s_TransferData)
+	end)
 
 	return true
 end
@@ -1848,14 +1942,17 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	local s_Parts = self:GetChangedParts(s_GameObject)
 
-	-- Respawning a prefab creates fresh child GameObjects with new guids; the delete untracks the
-	-- current incarnation's descendants (UntrackDescendants) and tells the WebUI to drop them, and
-	-- KEEPS the per-instance clone, which is what the respawn below builds from.
-	self:DeleteGameObject(p_Guid, true)
+	self:SpawnWithParts("server", p_Guid, s_Parts, function()
+		-- Respawning a prefab creates fresh child GameObjects with new guids; the delete untracks the
+		-- current incarnation's descendants (UntrackDescendants) and tells the WebUI to drop them, and
+		-- KEEPS the per-instance clone, which is what the respawn below builds from.
+		self:DeleteGameObject(p_Guid, true)
 
-	self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
-	self:RestoreNameAndState(s_TransferData)
-	self:SpawnChangedParts("server", s_Parts)
+		local s_IsSpawned = self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
+		self:RestoreNameAndState(s_TransferData)
+
+		return s_IsSpawned
+	end)
 
 	return true
 end

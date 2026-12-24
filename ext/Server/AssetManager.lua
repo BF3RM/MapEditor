@@ -806,12 +806,12 @@ local function NoteOf(p_Reports)
 	return #s_Notes > 0 and table.concat(s_Notes, ' ') or nil
 end
 
----Delete + respawn (same editor guid, transform, overrides, parent, prefab tag) every live instance of
----the named assets that is not on the current version, with the local changes of its parts. An instance inside another one
----comes with that one. Ordinary commands, so every realm and every late joiner gets the same result through the usual sync.
+---Respawn (same editor guid, transform, overrides, parent, prefab tag) every live instance of the named assets that is
+---not on the current version, with the local changes of its parts. An instance inside another one comes with that one.
+---Ordinary commands, so every realm and every late joiner gets the same result through the usual sync.
 ---@return integer count, string|nil note for the author
 function AssetManager:RespawnInstances(p_Names, p_Sender)
-	local s_Deletes, s_Spawns, s_Reports = {}, {}, {}
+	local s_Spawns, s_Reports = {}, {}
 
 	local function IsInStaleInstance(p_GO)
 		local s_Parent = p_GO.parentData.guid and GameObjectManager:GetGameObject(p_GO.parentData.guid)
@@ -829,11 +829,6 @@ function AssetManager:RespawnInstances(p_Names, p_Sender)
 
 			s_Reports[#s_Reports + 1] = AssetParts:Update(s_Data)
 
-			s_Deletes[#s_Deletes + 1] = {
-				type = CommandActionType.DeleteGameObjectCommand,
-				sender = p_Sender or 'asset',
-				gameObjectTransferData = { guid = tostring(l_GO.guid) },
-			}
 			s_Spawns[#s_Spawns + 1] = {
 				type = CommandActionType.SpawnGameObjectCommand,
 				sender = p_Sender or 'asset',
@@ -842,12 +837,9 @@ function AssetManager:RespawnInstances(p_Names, p_Sender)
 		end
 	end
 
-	if #s_Deletes > 0 then
-		ServerTransactionManager:QueueCommands(s_Deletes)
-		ServerTransactionManager:QueueCommands(s_Spawns)
-	end
+	ServerTransactionManager:QueueCommands(s_Spawns)
 
-	return #s_Deletes, NoteOf(s_Reports)
+	return #s_Spawns, NoteOf(s_Reports)
 end
 
 ---Live instances (roots) of an asset, any version.

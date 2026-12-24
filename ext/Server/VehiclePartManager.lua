@@ -291,7 +291,7 @@ end
 ---from the chassis every realm now holds. Vehicles that came with the level keep theirs until they
 ---next spawn.
 function VehiclePartManager:RespawnInstances(p_BpGuid, p_Sender)
-	local s_Deletes, s_Spawns = {}, {}
+	local s_Spawns = {}
 
 	for _, l_GO in pairs(GameObjectManager.m_GameObjects) do
 		if l_GO ~= nil and not l_GO.isDeleted and l_GO.origin == GameObjectOriginType.Custom and
@@ -300,11 +300,6 @@ function VehiclePartManager:RespawnInstances(p_BpGuid, p_Sender)
 			s_Data.gameEntities = nil
 			s_Data.isDeleted = false
 
-			s_Deletes[#s_Deletes + 1] = {
-				type = CommandActionType.DeleteGameObjectCommand,
-				sender = p_Sender or 'vehicleparts',
-				gameObjectTransferData = { guid = tostring(l_GO.guid) },
-			}
 			s_Spawns[#s_Spawns + 1] = {
 				type = CommandActionType.SpawnGameObjectCommand,
 				sender = p_Sender or 'vehicleparts',
@@ -313,13 +308,12 @@ function VehiclePartManager:RespawnInstances(p_BpGuid, p_Sender)
 		end
 	end
 
-	if #s_Deletes > 0 then
-		ServerTransactionManager:QueueCommands(s_Deletes)
+	if #s_Spawns > 0 then
 		ServerTransactionManager:QueueCommands(s_Spawns)
-		m_Logger:Write('respawning ' .. #s_Deletes .. ' instance(s) of ' .. tostring(p_BpGuid))
+		m_Logger:Write('respawning ' .. #s_Spawns .. ' instance(s) of ' .. tostring(p_BpGuid))
 	end
 
-	return #s_Deletes
+	return #s_Spawns
 end
 
 -- ---------------------------------------------------------------------------------------------

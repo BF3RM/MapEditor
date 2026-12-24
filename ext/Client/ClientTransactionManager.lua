@@ -289,8 +289,9 @@ function ClientTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 	local s_Syncing = self.m_Syncing.inProgress
 
 	if not s_Syncing then
+		self.m_Queue.delay = self.m_Queue.delay - p_DeltaTime
+
 		if self.m_Queue.delay > 0 then
-			self.m_Queue.delay = self.m_Queue.delay - p_DeltaTime
 			return
 		end
 	end

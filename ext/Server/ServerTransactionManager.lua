@@ -295,8 +295,9 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 		s_BatchSize = ME_CONFIG.LOAD_BATCH_SIZE
 	else
 		-- Normal (user-edit) commands: original time-paced path.
+		self.m_QueueDelay = self.m_QueueDelay - p_DeltaTime
+
 		if self.m_QueueDelay > 0 then
-			self.m_QueueDelay = self.m_QueueDelay - p_DeltaTime
 			return
 		end
 		s_BatchSize = ME_CONFIG.QUEUE_MAX_COMMANDS
