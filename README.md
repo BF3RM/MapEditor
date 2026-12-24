@@ -27,6 +27,10 @@ Alternatively, the mod can be installed manually by downloading the zip file att
 - Open cmd, cd to ``.../Server/Admin/Mods/MapEditor/WebUI`` and run `pnpm i`.
 - After all the dependencies are installed run ``pnpm build``.
 
+## User guide
+
+[From an empty server to a map that other people play](docs/user-guide.md).
+
 ## Controls:
 
 A list of controls can be found in-game. To reveal it, navigate in the toolbar to File->Hotkeys
@@ -46,6 +50,9 @@ current VU builds during conversion; prefer the offline generator
 [NoHavokGen](https://github.com/BF3RM/NoHavokGen) over runtime conversion.
 
 ## Running saves for playing
+File > Save and Build Playable Mod makes a mod from the project, see the [user guide](docs/user-guide.md#6-play-it-and-give-it-to-players).
+For the level loader of RealityMod:
+
 Export a project's save from `MapEditor` to a `.json`, then use
 [LevelLoaderGen](https://github.com/BF3RM/LevelLoaderGen) to generate the loader mod.
 If the level used NoHavok, run that as well.
