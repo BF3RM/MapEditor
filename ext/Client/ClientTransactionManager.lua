@@ -24,6 +24,8 @@ function ClientTransactionManager:ResetVars()
 	}
 
 	self.m_IsPlayerReady = false
+	-- Editor commands sent before the client is ready (see OnSendCommandsToServer).
+	self.m_PendingOutgoing = {}
 	self.m_Syncing = {
 		inProgress = false,
 		targetCommandNum = 0,
@@ -32,6 +34,9 @@ function ClientTransactionManager:ResetVars()
 	self.m_LastTransactionId = 0 -- Last synced transaction
 	self.m_CommandActionResults = {}
 	self.m_ExecutedCommandActions = {}
+	-- Commands the server SKIPPED during a bulk load (failed server-side, never broadcast); they
+	-- count into the syncing progress or the target is never reached (stuck syncing -> timeout kick).
+	self.m_SyncSkippedCount = 0
 end
 
 function ClientTransactionManager:OnLevelDestroy()
@@ -47,6 +52,7 @@ function ClientTransactionManager:RegisterEvents()
 	Events:Subscribe('ClientGameObjectManager:UpdateGameObjectRealm', self, self.OnUpdateGameObjectRealm)
 
 	NetEvents:Subscribe('ServerTransactionManager:CommandsInvoked', self, self.OnServerCommandsInvoked)
+	NetEvents:Subscribe('ServerTransactionManager:CommandsSkipped', self, self.OnServerCommandsSkipped)
 	NetEvents:Subscribe('ServerTransactionManager:SyncClientContext', self, self.OnSyncClientContext)
 	NetEvents:Subscribe('ServerTransactionManager:ResetVars', self, self.ResetVars)
 end
@@ -63,6 +69,13 @@ end
 function ClientTransactionManager:ClientUnready()
 	m_Logger:Write("Client Unready")
 	self.m_IsPlayerReady = false
+
+	-- Held commands belong to the level that is going away.
+	if self.m_PendingOutgoing ~= nil and #self.m_PendingOutgoing > 0 then
+		m_Logger:Warning('Dropping ' .. #self.m_PendingOutgoing .. ' editor command batch(es) held before ready: level unloading')
+	end
+
+	self.m_PendingOutgoing = {}
 end
 
 function ClientTransactionManager:ClientReady()
@@ -76,13 +89,29 @@ function ClientTransactionManager:ClientReady()
 	end
 
 	NetEvents:SendLocal("ClientTransactionManager:ClientReady")
+
+	-- Now the server accepts them: send what the editor issued before this point, in order.
+	local s_Pending = self.m_PendingOutgoing or {}
+	self.m_PendingOutgoing = {}
+
+	for _, l_CommandsJson in ipairs(s_Pending) do
+		NetEvents:SendLocal('ClientTransactionManager:InvokeCommands', l_CommandsJson)
+	end
+
+	if #s_Pending > 0 then
+		m_Logger:Write('Sent ' .. #s_Pending .. ' editor command batch(es) held until ready')
+	end
 end
 
 ---Syncs client content, queuing the missing commands and updating the project loading/syncing state
 ---@param p_TransferDatas table
 ---@param p_LastTransactionId any
 ---@param p_ProjectLastTransactionId any
-function ClientTransactionManager:OnSyncClientContext(p_TransferDatas, p_LastTransactionId, p_ProjectLastTransactionId)
+---@param p_PreviousSkips number|nil
+function ClientTransactionManager:OnSyncClientContext(p_TransferDatas, p_LastTransactionId, p_ProjectLastTransactionId, p_PreviousSkips)
+	-- The server has already subtracted earlier failures from the sync target.
+	-- Carry them only for the load report, including when the client joins late.
+	self.m_SyncSkippedCount = p_PreviousSkips or 0
 	m_Logger:Write('Syncing client context')
 
 	if p_LastTransactionId ~= nil and p_TransferDatas ~= nil then -- There is desync
@@ -98,7 +127,7 @@ function ClientTransactionManager:OnSyncClientContext(p_TransferDatas, p_LastTra
 
 			Events:DispatchLocal('UIManager:SyncingProgress', self.m_Syncing.currentCommandNum, self.m_Syncing.targetCommandNum)
 		else
-			Events:DispatchLocal('UIManager:LoadingComplete')
+			self:FinishProjectSync()
 		end
 	end
 end
@@ -122,6 +151,21 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 				}
 
 				table.insert(s_Commands, s_Command)
+
+				-- The spawn makes a visible, selectable object.
+				if l_GameObjectTransferData.isEnabled == false then
+					table.insert(s_Commands, {
+						type = CommandActionType.DisableGameObjectCommand,
+						gameObjectTransferData = { guid = l_Guid }
+					})
+				end
+
+				if l_GameObjectTransferData.isSelectable == false then
+					table.insert(s_Commands, {
+						type = CommandActionType.SetSelectableCommand,
+						gameObjectTransferData = { guid = l_Guid, isSelectable = false }
+					})
+				end
 			else
 				m_Logger:Error("Object desynced: " .. tostring(l_Guid))
 			end
@@ -147,6 +191,10 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 				local s_Changes = GetChanges(s_ComparisonGameObjectTransferData, l_GameObjectTransferData)
 
 				for _, l_Change in pairs(s_Changes) do
+					-- Reset per change: the no-op branches below don't set s_Command, so inserting a
+					-- stale value from a previous iteration would replay a bogus/duplicate command.
+					s_Command = nil
+
 					if l_Change == "transform" then
 						s_Command = {
 							type = CommandActionType.SetTransformCommand,
@@ -168,6 +216,14 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 								}
 							}
 						end
+					elseif l_Change == "isSelectable" then
+						s_Command = {
+							type = CommandActionType.SetSelectableCommand,
+							gameObjectTransferData = {
+								guid = l_Guid,
+								isSelectable = l_GameObjectTransferData.isSelectable
+							}
+						}
 					elseif l_Change == "variation" then
 						s_Command = {
 							type = CommandActionType.SetVariationCommand,
@@ -195,13 +251,19 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 
 					elseif l_Change == "parentData" then
 						-- TODO: add this when changing parent data is implemented
-					elseif l_Change == "name" then
-						-- TODO: add this when changing name is implemented on lua
+					elseif l_Change == "realm" or l_Change == "origin" or l_Change == "gameEntities" or l_Change == "localTransform" or l_Change == "timeStamp" then
+						-- Engine-managed / internal fields, not user-editable: realm & origin are set by the
+						-- server, gameEntities/localTransform are derived from the spawn+transform we already
+						-- replay, and timeStamp is bookkeeping. None map to a client command, so intentionally
+						-- do nothing instead of logging them as unhandled (they fire on every normal update).
 					else
 						m_Logger:Error("Found an unhandled change: " .. l_Change)
 					end
 
-					table.insert(s_Commands, s_Command)
+					-- Only queue a real command; no-op branches above leave s_Command nil.
+					if s_Command ~= nil then
+						table.insert(s_Commands, s_Command)
+					end
 				end
 			end
 		end
@@ -236,9 +298,16 @@ function ClientTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 		self.m_Queue.messages = {}
 	end
 
-	if self.m_Queue.delay > 0 then
-		self.m_Queue.delay = self.m_Queue.delay - p_DeltaTime
-		return
+	-- During a bulk load/sync we drain FAST (no time delay): the SERVER gates the batches (waits
+	-- for our BatchDone before sending the next), so we can't be flooded. Outside loading keep the
+	-- original time pacing for smooth user-edit replays.
+	local s_Syncing = self.m_Syncing.inProgress
+
+	if not s_Syncing then
+		if self.m_Queue.delay > 0 then
+			self.m_Queue.delay = self.m_Queue.delay - p_DeltaTime
+			return
+		end
 	end
 
 	local s_CommandsToExecute = {}
@@ -247,13 +316,9 @@ function ClientTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 
 	for i, l_Command in pairs(self.m_Queue.commands) do
 		if i > ME_CONFIG.QUEUE_MAX_COMMANDS then
-			if #s_NewQueue == 0 then
-				m_Logger:Write('Limit of ' .. ME_CONFIG.QUEUE_MAX_COMMANDS .. ' commands reached, queueing the rest')
-			end
 			-- Limit reached, shift remaining commands in the queue to the beginning of the array
 			table.insert(s_NewQueue, l_Command)
 		else
-			-- m_Logger:Write("Executing command in the correct UpdatePass: " .. l_Command.type)
 			table.insert(s_CommandsToExecute, l_Command)
 			s_nProcessedCommands = i
 		end
@@ -261,9 +326,19 @@ function ClientTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 
 	self.m_Queue.commands = s_NewQueue
 	m_Logger:Write('Executing ' .. s_nProcessedCommands .. ' queued commands, ' .. #self.m_Queue.commands .. ' left in queue')
-	self.m_Queue.delay = ME_CONFIG.QUEUE_DELAY_PER_COMMAND * s_nProcessedCommands
+
+	if not s_Syncing then
+		self.m_Queue.delay = ME_CONFIG.QUEUE_DELAY_PER_COMMAND * s_nProcessedCommands
+	end
 
 	self:_executeCommands(s_CommandsToExecute, p_UpdatePass)
+
+	-- Finished the current batch during a bulk load -> let the server send the next one. (This tick
+	-- only runs when there were commands, and next tick early-returns on an empty queue, so it fires
+	-- once per drained batch.)
+	if s_Syncing and #self.m_Queue.commands == 0 then
+		NetEvents:SendLocal('ClientTransactionManager:BatchDone')
+	end
 end
 
 ---@param p_CommandsJson string
@@ -296,6 +371,21 @@ function ClientTransactionManager:OnServerCommandsInvoked(p_CommandsJson, p_Tran
 	self:QueueCommands(s_Commands)
 end
 
+---The server SKIPPED p_Count commands of a bulk load (they failed server-side, e.g. a save
+---referencing blueprints whose bundles aren't loaded on this level). They are never broadcast,
+---so count them into the syncing progress here or the target is never reached.
+---@param p_Count number
+function ClientTransactionManager:OnServerCommandsSkipped(p_Count)
+	if not self.m_Syncing.inProgress or type(p_Count) ~= 'number' or p_Count <= 0 then
+		return
+	end
+
+	self.m_Syncing.currentCommandNum = self.m_Syncing.currentCommandNum + p_Count
+	-- Counts arrive over NetEvents as floats (449.0); keep an integer so the message reads "449".
+	self.m_SyncSkippedCount = self.m_SyncSkippedCount + math.floor(tonumber(p_Count) or 0)
+	self:UpdateSyncingProgress()
+end
+
 ---Queues commands for their execution
 ---@param p_Commands table
 function ClientTransactionManager:QueueCommands(p_Commands)
@@ -325,16 +415,28 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		end
 
 		m_Logger:Write('Executing command ' .. l_Command.type)
-		local s_CommandActionResult, s_CARResponseType = s_CommandAction(self, l_Command, p_UpdatePass)
+		-- Same guard as the server: a throwing command is a failed command, not an aborted batch
+		-- (and, mid-sync, not a load that never reaches its progress target).
+		local s_Called, s_CommandActionResult, s_CARResponseType = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
 		---@cast s_CommandActionResult CommandActionResult
 		---@cast s_CARResponseType CARResponseType
 
+		if not s_Called then
+			m_Logger:Error("Command " .. tostring(l_Command.type) .. " threw: " .. tostring(s_CommandActionResult))
+			s_CommandActionResult, s_CARResponseType = nil, CARResponseType.Failure
+		end
+
 		if s_CARResponseType == CARResponseType.Success then
-			if s_CommandActionResult.gameObjectTransferData == nil then
+			-- Same as the server: a revert/undo-apply succeeds with no result to echo to the WebUI.
+			if s_CommandActionResult == nil then
+				m_Logger:Write("Command " .. tostring(l_Command.type) .. " succeeded without a result")
+			elseif s_CommandActionResult.gameObjectTransferData == nil then
 				m_Logger:Error("There must be a gameObjectTransferData defined for sending back the CommandActionResult.")
 			end
 
-			if s_CommandActionResult.type == CARType.UndeletedGameObject then
+			if s_CommandActionResult == nil then
+				-- nothing to echo
+			elseif s_CommandActionResult.type == CARType.UndeletedGameObject then
 				-- Vanilla undeleted objects are already spawned and in lua, we set the parent ready so it's sent alongside
 				-- its children plus all their entities to WebUI
 				local s_GameObject = GameObjectManager.m_GameObjects[s_CommandActionResult.gameObjectTransferData.guid]
@@ -354,20 +456,7 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		end
 	end
 
-	if self.m_Syncing.inProgress then
-		if self.m_Syncing.currentCommandNum < self.m_Syncing.targetCommandNum then
-			Events:DispatchLocal('UIManager:SyncingProgress', self.m_Syncing.currentCommandNum, self.m_Syncing.targetCommandNum)
-		else
-			-- This command batch finished the loading of the project
-			Events:DispatchLocal('UIManager:LoadingComplete')
-
-			self.m_Syncing = {
-				inProgress = false,
-				targetCommandNum = 0,
-				currentCommandNum = 0
-			}
-		end
-	end
+	self:UpdateSyncingProgress()
 
 	if #s_CommandActionResults > 0 then
 		WebUpdater:AddUpdate('HandleResponse', s_CommandActionResults)
@@ -375,6 +464,38 @@ function ClientTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 	end
 
 	return true
+end
+
+function ClientTransactionManager:FinishProjectSync()
+	Events:DispatchLocal('UIManager:LoadingComplete')
+	if self.m_SyncSkippedCount > 0 then
+		local s_Message = string.format('Project loaded with %d objects skipped. Check the required bundles and content packs.', self.m_SyncSkippedCount)
+		m_Logger:Warning(s_Message)
+		-- Logger writes to the game log. Also notify the editor Console (LOGLEVEL.WARNING).
+		WebUI:ExecuteJS('window.Log(3, ' .. json.encode(s_Message) .. ')')
+		self.m_SyncSkippedCount = 0
+	end
+end
+
+---Advances the syncing UI state, completing the load when the target is reached. Called after
+---executing a command batch and when the server reports skipped commands.
+function ClientTransactionManager:UpdateSyncingProgress()
+	if not self.m_Syncing.inProgress then
+		return
+	end
+
+	if self.m_Syncing.currentCommandNum < self.m_Syncing.targetCommandNum then
+		Events:DispatchLocal('UIManager:SyncingProgress', self.m_Syncing.currentCommandNum, self.m_Syncing.targetCommandNum)
+	else
+		-- This command batch finished the loading of the project
+		self:FinishProjectSync()
+
+		self.m_Syncing = {
+			inProgress = false,
+			targetCommandNum = 0,
+			currentCommandNum = 0
+		}
+	end
 end
 
 ---comment
@@ -489,6 +610,17 @@ function ClientTransactionManager:OnUpdateGameObjectRealm(p_GameObject)
 end
 
 function ClientTransactionManager:OnSendCommandsToServer(p_Commands)
+	-- The editor can be open before the client is in game (the WebUI boots on Level:Loaded, e.g. the
+	-- DEV_AUTO_ENTER_EDITOR path, ~2 s before CoreEnteredIngameMessage on a slow client). The server
+	-- drops commands from a player that is not ready yet, with only a console warning, while the
+	-- WebUI already recorded them in its history: a spawn made in that window silently never
+	-- happened. Hold them until ClientReady instead.
+	if not self.m_IsPlayerReady then
+		table.insert(self.m_PendingOutgoing, p_Commands)
+		m_Logger:Write('Holding editor commands until the client is ready (' .. #self.m_PendingOutgoing .. ' batch(es))')
+		return
+	end
+
 	NetEvents:SendLocal('ClientTransactionManager:InvokeCommands', p_Commands)
 end
 

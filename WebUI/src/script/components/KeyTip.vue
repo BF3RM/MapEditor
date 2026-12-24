@@ -2,6 +2,7 @@
 	<div class="key-tip" v-if="description">
 		<div v-if="needsCtrl" class="key-outline">CTRL</div>
 		<div v-if="needsShift" class="key-outline">SHIFT</div>
+		<div v-if="needsAlt" class="key-outline">ALT</div>
 		<!--div v-if="multiKey" class="multi-key-container">
 			<div v-for="key in keys"
 					:key="key"
@@ -9,7 +10,8 @@
 				{{ key }}
 			</div>
 		</div-->
-		<div class="key-outline">{{ keys }}</div>
+		<!-- always the last key-outline; class replaces the Gameface-unsupported :last-of-type -->
+		<div class="key-outline key-outline-last">{{ keys }}</div>
 		<span>{{ description }}</span>
 	</div>
 </template>
@@ -29,6 +31,10 @@ export default defineComponent({
             required: false
         },
         needsShift: {
+            type: Boolean,
+            required: false
+        },
+        needsAlt: {
             type: Boolean,
             required: false
         },
@@ -74,11 +80,12 @@ export default defineComponent({
 		color: #fff;
 		text-transform: uppercase;
 		font-variant-numeric: tabular-nums;
-		font-weight: 600;
+		font-weight: 700;
 		font-size: 1.25vmin;
 		line-height: 1.45vmin;
 
-		&:last-of-type {
+		/* Gameface (Cohtml) has no :last-of-type -> target the last key via an explicit class. */
+		&.key-outline-last {
 			margin-right: 14px;
 		}
 	}

@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Import a project file (tools/export_save.py's format) into a MapEditor mod.db: the file -> editor half
+of the round trip, with nothing to paste.
+
+    import_save.py MP_001_MyProject.json                     # into ../mod.db
+    import_save.py MP_001_MyProject.json --db <Server>/Admin/Mods/MapEditor/mod.db [--name NewName]
+
+What it writes is what the editor itself stores for a project, so the project is in the editor's
+Project Settings list (reopen the window) and loads like one saved in game:
+
+    header            project_header      name, map, gamemode, requiredBundles, timestamp, save version
+    data              project_data        the object list (the editor re-creates overrides from it on load)
+    terrainEdits      project_terrain_edits
+    blueprintLayer    project_blueprint_layer
+    assets            project_assets       editor-authored asset recipes
+    vehicleParts      project_vehicle_parts
+    ebx               project_ebx          the baked clone partitions (the editor rewrites them on its next save)
+
+The in-game Import (Project Settings, paste) carries header, data and terrain only. A project of the same
+name gets a new revision with --replace. Earlier revisions remain available. Safe with the server
+running: SQLite locks the file for the one transaction this is, and the editor reads projects from the
+database on demand.
+"""
+import argparse
+import json
+import os
+import sqlite3
+import sys
+import time
+
+DEFAULT_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mod.db')
+SAVE_VERSION = '0.1.3'   # ext/Server/ProjectManager.lua SAVE_VERSION; older files are upgraded by the editor on load
+
+SCHEMA = [
+    # the editor's own CREATE statements (DataBaseManager, TerrainEditManager, AssetManager,
+    # VehiclePartManager), so a fresh database works too
+    # the Bundle Manager's per-project content (packs + mounts), DataBaseManager:EnsureBundleTable
+    'CREATE TABLE IF NOT EXISTS project_bundle_manifest (project_header_id INTEGER PRIMARY KEY, manifest_json TEXT)',
+    '''CREATE TABLE IF NOT EXISTS project_header (id INTEGER PRIMARY KEY AUTOINCREMENT, project_name TEXT,
+       map_name TEXT, gamemode_name TEXT, required_bundles TEXT, timestamp INTEGER, save_version TEXT)''',
+    'DROP INDEX IF EXISTS idx_project_name',
+    'CREATE INDEX IF NOT EXISTS idx_project_history ON project_header(project_name, id)',
+    '''CREATE TABLE IF NOT EXISTS project_data (id INTEGER PRIMARY KEY AUTOINCREMENT,
+       project_header_id INTEGER REFERENCES project_header(id) ON DELETE CASCADE, save_file_json TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS project_ebx (id INTEGER PRIMARY KEY AUTOINCREMENT,
+       project_header_id INTEGER REFERENCES project_header(id) ON DELETE CASCADE, object_guid TEXT,
+       partition_name TEXT, partition_json TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS project_blueprint_layer (id INTEGER PRIMARY KEY AUTOINCREMENT,
+       project_header_id INTEGER REFERENCES project_header(id) ON DELETE CASCADE, blueprint_guid TEXT,
+       blueprint_name TEXT, layer_json TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS project_terrain_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, header_id INTEGER,
+       stroke_index INTEGER, stroke_id TEXT, op TEXT, author TEXT, dabs TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS project_assets (id INTEGER PRIMARY KEY AUTOINCREMENT, project_header_id INTEGER,
+       name TEXT, recipe_json TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS project_vehicle_parts (id INTEGER PRIMARY KEY AUTOINCREMENT, header_id INTEGER,
+       blueprint_guid TEXT, blueprint_name TEXT, data TEXT)''',
+]
+
+def compact(value):
+    return json.dumps(value, separators=(',', ':'))
+
+
+def check(save):
+    if isinstance(save.get('data'), dict):
+        # the editor's Lua writes an empty object list as {}, and old saves keyed objects by guid
+        save['data'] = list(save['data'].values())
+    header, data = save.get('header'), save.get('data')
+    if not isinstance(header, dict) or not isinstance(data, list):
+        sys.exit('error: not a project file: it needs a "header" object and a "data" list')
+    missing = [k for k in ('projectName', 'mapName', 'gameModeName', 'requiredBundles') if header.get(k) is None]
+    if missing:
+        sys.exit('error: the header has no ' + ', '.join(missing))
+    for i, stroke in enumerate(save.get('terrainEdits') or []):
+        if not isinstance(stroke, dict) or not isinstance(stroke.get('dabs'), str):
+            sys.exit('error: terrain stroke %d has no dabs' % i)
+
+
+def import_save(con, save, name, replace):
+    header = save['header']
+    for statement in SCHEMA:
+        con.execute(statement)
+
+    old = con.execute('SELECT id FROM project_header WHERE project_name=?', (name,)).fetchone()
+    if old is not None and not replace:
+        sys.exit('error: a project named %r exists (--replace appends a revision, --name imports under another)' % name)
+
+    cur = con.execute(
+        'INSERT INTO project_header (project_name, map_name, gamemode_name, required_bundles, timestamp, save_version) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        (name, header['mapName'], header['gameModeName'], compact(header['requiredBundles']),
+         int(header.get('timeStamp') or time.time() * 1000), str(header.get('saveVersion') or SAVE_VERSION)))
+    hid = cur.lastrowid
+
+    con.execute('INSERT INTO project_data (project_header_id, save_file_json) VALUES (?, ?)', (hid, compact(save['data'])))
+    for e in save.get('ebx') or []:
+        con.execute('INSERT INTO project_ebx (project_header_id, object_guid, partition_name, partition_json) '
+                    'VALUES (?, ?, ?, ?)', (hid, e.get('objectGuid') or '', e.get('name'), compact(e.get('partition'))))
+    for layer in save.get('blueprintLayer') or []:
+        con.execute('INSERT INTO project_blueprint_layer (project_header_id, blueprint_guid, blueprint_name, layer_json) '
+                    'VALUES (?, ?, ?, ?)', (hid, layer.get('blueprintGuid'), layer.get('name'), compact(layer.get('overrides'))))
+    for i, stroke in enumerate(save.get('terrainEdits') or [], 1):
+        con.execute('INSERT INTO project_terrain_edits (header_id, stroke_index, stroke_id, op, author, dabs) '
+                    'VALUES (?, ?, ?, ?, ?, ?)', (hid, i, str(stroke.get('id', i)), str(stroke.get('op') or 'raise'),
+                                                  str(stroke.get('author') or ''), stroke['dabs']))
+    for asset in save.get('assets') or []:
+        con.execute('INSERT INTO project_assets (project_header_id, name, recipe_json) VALUES (?, ?, ?)',
+                    (hid, asset.get('name'), compact(asset.get('recipe'))))
+    if header.get('bundleManifest'):
+        con.execute('INSERT INTO project_bundle_manifest (project_header_id, manifest_json) VALUES (?, ?)',
+                    (hid, compact(header['bundleManifest'])))
+    for part in save.get('vehicleParts') or []:
+        con.execute('INSERT INTO project_vehicle_parts (header_id, blueprint_guid, blueprint_name, data) VALUES (?, ?, ?, ?)',
+                    (hid, part.get('blueprintGuid'), part.get('name'), compact(part.get('data'))))
+    return hid
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('file', help="a project file ('-' reads stdin)")
+    ap.add_argument('--db', default=DEFAULT_DB, help='path to mod.db (created if missing)')
+    ap.add_argument('--name', help="import under this project name (default: the file's)")
+    ap.add_argument('--replace', action='store_true', help='append a revision to an existing project')
+    args = ap.parse_args()
+
+    with (sys.stdin if args.file == '-' else open(args.file, encoding='utf-8')) as f:
+        save = json.load(f)
+    check(save)
+    name = args.name or save['header']['projectName']
+
+    con = sqlite3.connect(os.path.abspath(args.db), timeout=30)
+    try:
+        with con:   # one transaction: all of the project or none of it
+            hid = import_save(con, save, name, args.replace)
+    finally:
+        con.close()
+    h = save['header']
+    print('imported %r as project %d: %d object(s), %d terrain stroke(s), %d override partition(s), map=%s gamemode=%s'
+          % (name, hid, len(save['data']), len(save.get('terrainEdits') or []), len(save.get('ebx') or []),
+             h['mapName'], h['gameModeName']))
+
+
+if __name__ == '__main__':
+    main()

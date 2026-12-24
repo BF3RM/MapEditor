@@ -30,12 +30,20 @@ function GameObjectSaveData:__init(p_GameObject)
 		self.isEnabled = false
 	end
 
+	if p_GameObject.isSelectable == false then
+		self.isSelectable = false
+	end
+
 	if p_GameObject.originalRef and p_GameObject.originalRef.instanceGuid and p_GameObject.originalRef.partitionGuid then
 		self.originalRef = p_GameObject.originalRef
 	end
 
 	if p_GameObject.overrides and next(p_GameObject.overrides) then
 		self.overrides = p_GameObject.overrides
+	end
+
+	if type(p_GameObject.prefab) == 'table' then
+		self.prefab = p_GameObject.prefab
 	end
 end
 
@@ -49,6 +57,7 @@ function GameObjectSaveData:GetAsTable()
 		localTransform = self.localTransform,
 		isDeleted = self.isDeleted,
 		isEnabled = self.isEnabled,
+		isSelectable = self.isSelectable,
 		origin = self.origin,
 		timeStamp = self.timeStamp
 	}
@@ -63,6 +72,10 @@ function GameObjectSaveData:GetAsTable()
 
 	if self.overrides then
 		s_Out.overrides = self.overrides
+	end
+
+	if self.prefab then
+		s_Out.prefab = self.prefab
 	end
 
 	return s_Out

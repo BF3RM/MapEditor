@@ -89,14 +89,18 @@ function Editor:Raycast()
 	end
 
 	if self.m_PendingRaycast.type == RaycastType.Camera then
-		WebUpdater:AddUpdate('SetRaycastPosition', s_Transform.trans)
+		-- Dedup: this now fires every frame the camera moves, and only the latest position
+		-- matters. Without dedup it floods the (throttled) WebUI queue and starves the spawn
+		-- response, so blueprints appeared not to spawn at all.
+		WebUpdater:AddUpdate('SetRaycastPosition', s_Transform.trans, true)
 	end
 
 	if self.m_PendingRaycast.type == RaycastType.Mouse then
 		WebUpdater:AddUpdate('SetScreenToWorldPosition', {
 			type = "SetScreenToWorldPosition",
-			position = s_Transform.trans
-		})
+			position = s_Transform.trans,
+			id = self.m_PendingRaycast.id
+		}, true)
 	end
 
 	self.m_PendingRaycast = false
@@ -108,7 +112,24 @@ function Editor:OnControlUpdate()
 end
 
 function Editor:CameraHasMoved()
-	return self.m_CameraTransform ~= ClientUtils:GetCameraTransform()
+	-- IMPORTANT (Gameface): GetCameraTransform() returns a NEW object each frame, and
+	-- `~=` compares by REFERENCE, so the old code was always true -> it fired
+	-- WebUI:ExecuteJS every single frame (60/s), flooding Gameface and making it drop
+	-- UI clicks (tree/slider). Compare by VALUE with a small threshold instead.
+	local s_New = ClientUtils:GetCameraTransform()
+	if s_New == nil then
+		return false
+	end
+	if self.m_CameraTransform == nil then
+		return true
+	end
+	local a = self.m_CameraTransform.trans
+	local b = s_New.trans
+	local f1 = self.m_CameraTransform.forward
+	local f2 = s_New.forward
+	local dPos = math.abs(a.x - b.x) + math.abs(a.y - b.y) + math.abs(a.z - b.z)
+	local dRot = math.abs(f1.x - f2.x) + math.abs(f1.y - f2.y) + math.abs(f1.z - f2.z)
+	return dPos > 0.0005 or dRot > 0.0005
 end
 
 function Editor:UpdateCameraTransform()
@@ -118,14 +139,29 @@ function Editor:UpdateCameraTransform()
 	--[[
 		JSON encoded so it's faster to parse
 	--]]
-	WebUI:ExecuteJS(string.format('editor.threeManager.updateCameraTransform(JSON.parse(\'%s\'))', json.encode(s_Transform)))
+	-- Send the REAL render FOV along with the transform so the WebUI's picking camera matches
+	-- the actual view (it's per-user: 55 * fovMultiplier). Without this the pick ray diverged
+	-- off-centre and hover/click landed on the wrong object.
+	local s_Fov = 55.0
+	if FreeCam ~= nil and FreeCam.GetCameraFOV ~= nil then
+		s_Fov = FreeCam:GetCameraFOV() or 55.0
+	end
+	-- Only push once the web APP is ready (not merely booted): while the page is still
+	-- parsing its bundles, ExecuteJS calls pile up and all fire the moment it finishes —
+	-- a burst of scripts against a half-initialized app, right when the lazy-boot editor
+	-- appears (suspected freeze contributor).
+	if WebUpdater ~= nil and WebUpdater.m_IsUIReady then
+		WebUI:ExecuteJS(string.format('editor.threeManager.updateCameraTransform(JSON.parse(\'%s\'), %s)', json.encode(s_Transform), tostring(s_Fov)))
+	end
 	self.m_CameraTransform = s_Transform
 end
 
-function Editor:SetPendingRaycast(p_Type, p_Direction)
+-- p_Id: returned with the answer, so the WebUI knows which of its rays it belongs to.
+function Editor:SetPendingRaycast(p_Type, p_Direction, p_Id)
 	self.m_PendingRaycast = {
 		type = p_Type,
-		direction = p_Direction
+		direction = p_Direction,
+		id = p_Id
 	}
 end
 
@@ -138,7 +174,6 @@ function Editor:InitializeUIData(p_CommandActionResults)
 	local s_LocalPlayer = PlayerManager:GetLocalPlayer()
 
 	if s_LocalPlayer ~= nil then
-		m_Logger:Error("Local player is nil")
 		WebUpdater:AddUpdate('SetPlayerName', s_LocalPlayer.name)
 	end
 
@@ -147,6 +182,40 @@ function Editor:InitializeUIData(p_CommandActionResults)
 	end
 
 	WebUpdater:AddUpdate('RegisterBlueprints', json.encode(InstanceParser.m_Blueprints))
+
+	-- Editor knobs the WebUI has to agree with the ext on. The component allowlist is the one that
+	-- matters: the ext refuses an "add component" of any other type (EBXManager:ApplyArrayOp), so
+	-- the inspector offers exactly the types the realm will build rather than a refused edit.
+	local s_AllowedTypes = {}
+
+	for l_TypeName, l_Allowed in pairs(ME_CONFIG.COMPONENT_ADD_ALLOWED or {}) do
+		if l_Allowed then
+			s_AllowedTypes[#s_AllowedTypes + 1] = tostring(l_TypeName)
+		end
+	end
+
+	table.sort(s_AllowedTypes)
+
+	-- Member types an editor-authored asset may carry (AssetFactory:IsMemberAllowed): the component
+	-- allowlist plus ASSET_MEMBER_ALLOWED. References (ReferenceObjectData and subtypes) are always
+	-- allowed and are not listed.
+	local s_AssetTypes, s_Seen = {}, {}
+
+	for _, l_Table in ipairs({ ME_CONFIG.COMPONENT_ADD_ALLOWED or {}, ME_CONFIG.ASSET_MEMBER_ALLOWED or {} }) do
+		for l_TypeName, l_Allowed in pairs(l_Table) do
+			if l_Allowed and not s_Seen[l_TypeName] then
+				s_Seen[l_TypeName] = true
+				s_AssetTypes[#s_AssetTypes + 1] = tostring(l_TypeName)
+			end
+		end
+	end
+
+	table.sort(s_AssetTypes)
+	WebUpdater:AddUpdate('SetEditorConfig', {
+		componentAddAllowed = s_AllowedTypes,
+		componentAddUnrestricted = ME_CONFIG.COMPONENT_ADD_UNRESTRICTED == true,
+		assetMemberAllowed = s_AssetTypes,
+	})
 
 	for _, l_CommandActionResult in pairs(p_CommandActionResults) do
 		WebUpdater:AddUpdate('HandleResponse', json.decode(l_CommandActionResult))

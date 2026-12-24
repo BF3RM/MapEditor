@@ -3,6 +3,12 @@ LevelPatcher = class 'LevelPatcher'
 
 local m_Logger = Logger("LevelPatcher", false)
 
+-- Network ids for the entity buses of placed objects, on top of what the level needs itself. A server that
+-- runs low kicks whoever is joining, without a word in its log ("You were kicked from the server"): a RealityMod
+-- project on XP1_001 did that to every late join. The number only sets how many bits an id takes, and the client
+-- reads ids with its own copy, so both realms must use the same one.
+local EXTRA_ENTITY_BUS_IDS = 16384
+
 function LevelPatcher:__init()
 	m_Logger:Write("Initializing Patches")
 end
@@ -13,6 +19,7 @@ function LevelPatcher:PatchLevelData(p_LevelData)
 	s_Instance.levelDescription.isCoop = false
 	s_Instance.levelDescription.isMultiplayer = true
 	s_Instance.levelDescription.isMenu = false
+	s_Instance.maxEntityBusNetworkCount = s_Instance.maxEntityBusNetworkCount + EXTRA_ENTITY_BUS_IDS
 end
 
 function LevelPatcher:PatchLevelDescription(p_LevelDescription)

@@ -24,7 +24,7 @@ export default class BoxSelectionWrapper {
 		if (
 			editor.threeManager.gizmoControls.selected ||
 			window.editor.threeManager.inputControls.IsKeyDown(KEYCODE.ALT) ||
-			window.editor.threeManager.isDragSpawning
+			window.editor.threeManager.assetDrag.active
 		) {
 			this.helper.isDown = false;
 			this.gizmoWasSelected = true;
@@ -45,7 +45,7 @@ export default class BoxSelectionWrapper {
 		if (
 			editor.threeManager.gizmoControls.selected ||
 			window.editor.threeManager.inputControls.IsKeyDown(KEYCODE.ALT) ||
-			window.editor.threeManager.isDragSpawning
+			window.editor.threeManager.assetDrag.active
 		) {
 			this.helper.isDown = false;
 			this.gizmoWasSelected = true;
@@ -93,7 +93,7 @@ export default class BoxSelectionWrapper {
 			editor.threeManager.gizmoControls.selected ||
 			this.gizmoWasSelected ||
 			window.editor.threeManager.inputControls.IsKeyDown(KEYCODE.ALT) ||
-			window.editor.threeManager.isDragSpawning
+			window.editor.threeManager.assetDrag.active
 		) {
 			this.helper.isDown = false;
 			this.gizmoWasSelected = false;
@@ -112,7 +112,7 @@ export default class BoxSelectionWrapper {
 		// @ts-ignore
 		const ids = this.selectionBox.instances[instanceManager.instancedMesh.uuid];
 		ids.forEach((entityIndex: number) => {
-			const entity = editor.spatialGameEntities.get(instanceManager.getEntityId(entityIndex));
+			const entity = instanceManager.getEntity(entityIndex);
 			if (entity) {
 				const guid = (entity.parent as GameObject).guid;
 				if (guid) {

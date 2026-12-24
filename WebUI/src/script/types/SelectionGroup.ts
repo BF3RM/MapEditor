@@ -7,6 +7,7 @@ import { SetTransformCommand } from '@/script/commands/SetTransformCommand';
 import BulkCommand from '@/script/commands/BulkCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
+import { descendantsAmong } from '@/script/modules/Ancestry';
 
 export class SelectionGroup extends THREE.Object3D {
 	public selectedGameObjects: GameObject[] = [];
@@ -23,6 +24,7 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	public onClientOnlyMove() {
+		this.isMoving = true;
 		// Calculate the matrices of the selected objects.
 		this.updateSelectedGameObjects();
 
@@ -37,7 +39,11 @@ export class SelectionGroup extends THREE.Object3D {
 		const commands = [];
 		for (const gameObject of this.selectedGameObjects) {
 			if (!gameObject.hasMoved()) {
-				continue; // No position change
+				// `continue`, NOT `return`: this used to abort the WHOLE batch, so if the first
+				// object of a multi-selection happened not to move (e.g. it was already at the
+				// snapped position) no SetTransformCommand was created for ANY of the others and
+				// their moves were silently dropped.
+				continue; // No position change for this object
 			}
 			const transform = new LinearTransform().setFromMatrix(gameObject.matrixWorld);
 			const command = new SetTransformCommand(
@@ -61,13 +67,41 @@ export class SelectionGroup extends THREE.Object3D {
 	}
 
 	/**
+	 * Rotates the whole selection by `degrees` around `axis` (a world-space direction), pivoting on
+	 * the selection group's own origin — the same pivot the rotate gizmo uses.
+	 *
+	 * This deliberately mirrors the gizmo drag path (THREEManager.updateGizmoDrag ->
+	 * endGizmoDrag): premultiply the delta quaternion onto the group, push the result out to the
+	 * selected objects with onClientOnlyMove(), then commit with onClientOnlyMoveEnd() so the
+	 * result lands in the history as an undoable SetTransformCommand instead of a client-only nudge.
+	 */
+	public rotateBy(axis: THREE.Vector3, degrees: number) {
+		if (this.selectedGameObjects.length === 0) {
+			return;
+		}
+
+		const delta = new THREE.Quaternion().setFromAxisAngle(
+			axis.clone().normalize(),
+			THREE.MathUtils.degToRad(degrees)
+		);
+		this.quaternion.premultiply(delta).normalize();
+
+		this.onClientOnlyMove();
+		editor.editorCore.RequestUpdate();
+		this.onClientOnlyMoveEnd();
+
+		// Keep the natively-drawn gizmo on the (unchanged) pivot and repaint.
+		editor.threeManager.pushGizmoCenter();
+		editor.threeManager.setPendingRender();
+	}
+
+	/**
 	 * Moves all selected objects relative to the selection group. As SelectionGroup doesn't add the selected objects as
 	 * children, we have to manually calculate their new matrices. First we calc the SelectionGroup's transformation
 	 * matrix with the new and old SelectionGroup's matrices. Then we calc each GameObject transform relative to SelectionGroup
 	 * so we can now apply the transformation matrix to get their new matrices.
 	 */
 	public updateSelectedGameObjects(oldMatrix = this.transform.toMatrix(), newMatrix = this.matrixWorld) {
-		this.isMoving = true;
 		this.updateMatrixWorld(true);
 		const selectionGroupWorld = oldMatrix;
 		const selectionGroupWorldNew = newMatrix;
@@ -138,12 +172,8 @@ export class SelectionGroup extends THREE.Object3D {
 			// Edge case:
 			// Selecting a parent of a selected object(s) should deselect that/those object(s) first.
 			if (this.selectedGameObjects.length > 0 && gameObject.children.length > 0) {
-				// Find out if each selected objects are descendants of the new object.
-				// Iterate over a copy, deselect() removes the object from the array.
-				for (const selectedGo of [...this.selectedGameObjects]) {
-					if ((selectedGo as GameObject).descendantOf(gameObject)) {
-						this.deselect(selectedGo);
-					}
+				for (const selectedGo of descendantsAmong(this.selectedGameObjects, gameObject)) {
+					this.deselect(selectedGo);
 				}
 			}
 		}

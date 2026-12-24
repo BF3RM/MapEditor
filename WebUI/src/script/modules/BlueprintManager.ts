@@ -46,6 +46,36 @@ export class BlueprintManager {
 		});
 	}
 
+	/** Exact-name lookup (case-insensitive); the asset editor adds a reference by typed name. */
+	public findByName(name: string): Blueprint | null {
+		const want = String(name || '').toLowerCase();
+		const found = this.blueprints.values().find((bp) => String(bp.name).toLowerCase() === want);
+		return found || null;
+	}
+
+	/** Up to `limit` blueprints whose name contains `fragment` (for the asset editor's picker). */
+	public search(fragment: string, limit = 12): Blueprint[] {
+		const want = String(fragment || '').toLowerCase();
+		if (want.length < 2) {
+			return [];
+		}
+		const out: Blueprint[] = [];
+		for (const bp of this.blueprints.values()) {
+			if (String(bp.name).toLowerCase().indexOf(want) !== -1) {
+				out.push(bp);
+				if (out.length >= limit) {
+					break;
+				}
+			}
+		}
+		return out;
+	}
+
+	/** Every loaded blueprint of one type (the vehicle-parts window lists VehicleBlueprints). */
+	public byType(typeName: string): Blueprint[] {
+		return this.blueprints.values().filter((bp) => bp.typeName === typeName);
+	}
+
 	public getBlueprintByGuid(instanceGuid: Guid) {
 		const bp = this.blueprints.getValue(instanceGuid);
 		if (!bp) {

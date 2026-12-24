@@ -246,7 +246,7 @@ export default class ConsoleComponent extends EditorComponent {
 
 		.logLevel {
 			text-align: center;
-			font-weight: 600;
+			font-weight: 700;
 			color: #fff;
 			font-size: 12px;
 			position: absolute;

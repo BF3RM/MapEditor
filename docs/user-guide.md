@@ -1,0 +1,156 @@
+# MapEditor user guide
+
+From an empty server to a level other people play: install, edit, save, build, run. Each step names the menu
+entry or command that does it. Deeper documents are linked where a step has more to it.
+
+## 1. Install
+
+- A Venice Unleashed dedicated server, set up as in VU's hosting docs.
+- `vumm install mapeditor@preview` in the server's `Admin` folder, or unpack a release zip into
+  `Admin/Mods/MapEditor` and add `mapeditor` to `ModList.txt`.
+- In `Admin/Startup.txt`: `vu.DisablePreRound true`. With a pre-round the round restarts on join.
+- For RealityMod, run `python3 tools/content_packs/prepare_editor.py` in the source checkout before
+  installing the mod. Set `BF3_GAME` to the Battlefield 3 folder if it is outside the default Steam library.
+  vu-devenv runs this automatically before staging. On first use, allow several minutes for the pinned
+  Rime builds and project content. It reads the exact RMLevelLoaderGen revision in the pack's Saves.lua
+  from a sibling checkout or fetches it into the local cache. Keep the generated files with the server mod.
+  They include local game data and must stay out of source control. Subsequent runs reuse cached builds.
+  The script also adds the generated superbundles to `mod.json`; do not commit that change. Releases do not
+  include the generated files: the editor then loads bundles from the game's own superbundles.
+- Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
+  With the content packs from `prepare_editor.py`, the first join downloads about 2.3 GB from the server, which took
+  8 minutes on one machine. Later joins use the cached files.
+
+## 2. Edit
+
+- **Place:** find a blueprint in the **Project** panel (the level's blueprints, searchable) and click it: it is
+  placed where the camera looks. **Select:** click the object, or pick it in the Hierarchy.
+  **Move/rotate/scale:** the gizmo, W / E / R. **F** frames the selection, **F** again centres its origin, Alt+LMB orbits that point.
+- **Undo/redo:** Ctrl+Z / Ctrl+Shift+Z, also in the History panel. Every player on the server sees every edit.
+- **Inspector:** any field of the selected object's blueprint. The first edit clones the blueprint for that one
+  object; the Overrides panel lists and reverts them, or applies one to every instance. See `ebx-editing.md`.
+- **Terrain:** the mountain button or **T**: Raise, Lower, Flatten, Smooth. Each stroke is one undo step.
+  Painting is off, and the toolbar says why, on a level that loads extra content (a content pack, another
+  mod's bundles): VU's terrain editing crashes the client there (VeniceUnleashed#945). See `terrain-editing.md`.
+- File > **Hotkeys** lists every key.
+
+## 3. Extra content: the Bundle Manager
+
+For older projects without a bundle manifest, MapEditor checks recorded bundle names and looks up placed
+blueprints in the local game index. It checks the map and recorded mode bundles before selecting a pack
+that supplies missing content. For published RM projects the server builds a bundle containing only
+the extra assets the project uses, with their shaders, variations and network registry entries.
+Maps covered by the base game load without a pack. For other saves the editor checks bundle membership
+against the installed game and loads the matching providers and their parent levels.
+Use **Load full packs** in the Bundle Manager to browse the entire library, then **Apply and reload level**.
+An explicit pack selection, including an empty one, takes precedence.
+
+File > **Bundle Manager** chooses what else the level loads, saved with the project:
+
+- **Content packs**: a family of levels' extra content in one tick box. The **RealityMod** pack is what
+  RealityMod's maps need (other levels' vehicles, buildings and props, the terrain of those levels left out).
+- **Extra bundles**: any bundle of any level, from the catalog (search e.g. `xp1_002`). A level's main bundle
+  carries that whole level and is marked as such.
+
+**Apply and reload level** reloads the level with the new content on the server and every client; the Players
+list shows each client loaded the same. Save first: the reload starts from the saved project.
+
+## 4. RealityMod maps in one click
+
+File > **Import RealityMod Levels** downloads RealityMod's 21 level saves and stores each as a project named
+`RealityMod <map>` with its dependencies selected. File > **Project Settings**, pick one, **Load**: the level
+loads with the content it needs, nothing else to install. Edit, then save under your own name (File > Save as).
+
+On a RealityMod server, MapEditor keeps the current mode when the destination supports it.
+Otherwise it selects the first compatible mode in the layout’s published order using the server’s
+registered modes. This lets a project open in Training on a training-only map. The saved layout
+stays the same. Standalone servers use the project’s original Battlefield mode.
+
+When a server starts with a project selected, it mounts the bundles immediately. Object placement
+starts after the first client reports its level objects, then proceeds in batches as the client
+confirms each one. Headless development loads preserve client-only edits until a client joins.
+
+Bundle Manager preserves manually added bundles when reopening a prepared project. During editor
+preparation, MapEditor checks the local BF3 catalog for shared destruction physics. When a building
+is in multiple mounted levels, the editor loads its destruction physics once. Keep about 2.2 GiB
+free for the generated destruction cache on a full DLC install, plus temporary build space.
+These files are local to the editor. Keep them out of gameplay packages and source control.
+
+## 5. Save and export
+
+- File > **Save** (Ctrl+S) adds a revision to the project in the server's `mod.db`. **Save as** with a new name starts a separate history. Each revision has a permanent ID.
+- In **Project Settings**, select a project and a revision. The newest is first. **Load** opens that revision. To restore it as the latest version, load it and press Ctrl+S. The intervening saves remain available.
+- **Apply and reload level** in Bundle Manager saves the current project with the new bundles as a revision. If no project is open, save your work first.
+- **Delete** removes the selected revision. **Export** and the build command use its exact ID. A startup selection also stays on the revision you picked.
+- The command-line importer accepts `--replace` for an existing name and appends a revision. A name-based export uses the newest ID.
+- **Export** shows the project file (JSON: objects, overrides, terrain strokes, Bundle Manager content) to copy,
+  and the three commands that build it, filled in for that save. A game client cannot write files, so the
+  build runs where the server's `mod.db` is.
+- File > **Import Project** takes a project file's text back in, on any server.
+
+### Collision on scaled objects
+
+The exporter selects the nearest collision size supplied by the blueprint, including
+for objects at scale 1. It adds missing physics resources to the level bundle.
+If the sizes differ, the build log names the object, requested scale and available
+collision scale. The visible model and saved transform keep their original size.
+Collision can extend beyond the mesh or fall inside it. For an exact fit, set the
+object to a reported collision size and export again. At a midpoint the build
+includes both adjacent sizes so the engine can resolve the rounded transform.
+
+## 6. Build a level and run it
+
+In the MapEditor folder (Python 3, and the .NET SDK for Rime; the first build fetches LevelLoaderGen and builds Rime),
+one command, the one the Export panel shows filled in:
+
+```
+tools/level.py ship --id <id> --server <Server>
+```
+
+A map is its own mod. `ship` exports the save to `build/<map>_<project>.json`, builds it into one mod named
+`<map>-<project>` (the layout and any content it chose in the Bundle Manager, nothing else to install), installs
+it into `<Server>/Admin/Mods` and adds it to `ModList.txt`. Run it again after the next save: it replaces the mod.
+Restart the server. The same, step by step:
+
+```
+tools/level.py export --id <id> --db <Server>/Admin/Mods/MapEditor/mod.db -o MP_001_MyLevel.json
+tools/level.py build MP_001_MyLevel.json -o mods/rm-levelloader
+tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
+```
+
+- `build` (LevelLoaderGen at the commit the builds were verified with; `LEVELLOADERGEN_REF` overrides) bakes the project into the level loader mod (`rm-levelloader`) with LevelLoaderGen, and prints a
+  drop report: anything it could not bake fails the build instead of going missing.
+- What the project places from other levels (whatever the Bundle Manager loaded while you edited) goes into the
+  same mod, and only that: per save, a bundle holding the placed partitions the level does not carry where its
+  custom level loads (the main bundle and, for single-mode saves, the game-mode bundle the custom level is nested
+  under), with everything they reference, its own shader slice and mesh variation database, terrains left out (`--separate-content` writes it as a second mod
+  `<out>-content` instead). It is built from the game on this machine (`--game`, default `$BF3_GAME` or Steam's
+  Battlefield 3) with a pinned Rime (`--rime` or `$RIME_CONTENT` for another). What the game's catalog holds is a
+  reference into the player's own install; the expansions' content is copied in. `build` prints per bundle what
+  it carries and every placed blueprint it could not find. The level then loads on a server that has neither
+  MapEditor nor any other bundle loader. All modes for one edit share one content bundle. `--gamemode-map` gives the modes a save is also served in (default:
+  the base's `gamemode_map.json`); `--shared-bundles` lists bundles another mod loads globally
+  or on one level (`level=bundle`). `--content-load main` loads it with the level's main bundle
+  instead of just ahead of the level loader's sub-world (the default).
+- **RealityMod servers:** pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from
+  the team's saves. Keep content generation enabled. The vu-devenv level workflow reads the target's
+  global and level-specific Game bundles and passes them to `--shared-bundles`. Leave that option unset for standalone maps.
+  In a joint vu-devenv session, open an imported project while the corresponding gameplay mode is
+  running. MapEditor resolves the layout from the level pack's mode aliases and saves the original
+  layout mode. For example, Oman on Advance and Secure uses the Conquest Large layout. Gameplay
+  bundles stay with their provider. Running the editor alone uses the standalone map bundle.
+  Use `--no-content` only when the server already supplies every asset the layout needs.
+  For production, submit the project file to RMLevelLoaderGen's `in/map_saves` as a pull request.
+- `tools/level.py roundtrip FILE` and `tools/level.py diff A B` check a file without a game.
+
+The whole pipeline, its guarantees and the engine limits behind them: `bake-pipeline.md`.
+
+## 7. When something goes wrong
+
+| symptom | what it is |
+|---|---|
+| "Project loaded with N objects skipped" in the Console | the save's blueprints live in content this level does not load: choose the pack or bundles in the Bundle Manager (a RealityMod map: Import RealityMod Levels) |
+| terrain painting is off | the toolbar's text says why: extra content loaded (VU#945), or a level reload that kept its resources (load the project again) |
+| a client shows "loaded different content" in the Bundle Manager | it joined with an older manifest: rejoin |
+| the round restarts on join and the editor breaks | `vu.DisablePreRound true` is missing |
+| a built level loads without its extra content | the map's mod is not in `ModList.txt` (`ship` adds it) |

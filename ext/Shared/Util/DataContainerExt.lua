@@ -8,6 +8,40 @@ require "__shared/Util/StringExtensions"
 local m_PrintedObjects = nil
 local m_CopiedObjects = nil
 
+-- Run a reflective walk of EBX with the Lua collector PAUSED.
+--
+-- Walking a blueprint's fields (typeInfo -> arrays -> struct elements -> their fields) while the
+-- collector is running kills the realm: the native side ends up asking Lua for a 0x8d39bd12-byte
+-- allocation ("Your game has run out of memory", exit 8) or faults at an ASCII address (exit 0).
+-- Measured 2026-12-11, no client, no spawn, nothing but DeepCopy of Vehicles/BMP2/BMP2's edited
+-- path in a loop: dead after 12-53 copies on 4 of 4 boots; with the collector stopped for the
+-- copy, 300 of 300 on 2 of 2. The same walk in a bare mod (vu-devenv repros/clone-alias, no
+-- MapEditor) survives the default collector because its tiny heap almost never collects mid-walk,
+-- and dies on the first copy once the collector is made as busy as it is in MapEditor's heap --
+-- with no Clone() at all, only reads of the stock blueprint. So this is not MapEditor's data; it
+-- is a collection landing inside the walk. Every vehicle edit, on both realms, went through here.
+--
+-- Nested walks run inside the outer pause; an error restarts the collector and is re-raised.
+-- Global (WithLuaCollectorPaused) because the PartitionSerializer's walks need the same guard.
+local function m_WithCollectorPaused(p_Fn)
+	if not collectgarbage('isrunning') then
+		return p_Fn()
+	end
+
+	collectgarbage('stop')
+	local s_Results = table.pack(pcall(p_Fn))
+	collectgarbage('restart')
+
+	if not s_Results[1] then
+		m_CopiedObjects = nil
+		error(s_Results[2], 0)
+	end
+
+	return table.unpack(s_Results, 2, s_Results.n)
+end
+
+WithLuaCollectorPaused = m_WithCollectorPaused
+
 function DataContainerExt:MakeWritable(p_Instance)
 	if p_Instance == nil then
 		m_Logger:Error('Parameter p_Instance was nil.')
@@ -72,6 +106,13 @@ function DataContainerExt:ShallowCopy(p_Instance, p_Guid)
 	end
 
 	local s_Clone = p_Instance:Clone(p_Guid)
+
+	-- Remember that this guid is a RUNTIME clone. "No partition guid" cannot tell (VEXT reports the
+	-- zero guid for any container reached through another one, stock or not), and the overlay
+	-- serializer, trusting it, walked a BMP2 clone's whole stock graph down into SoundGraphData --
+	-- a type whose field reads kill the server (PartitionSerializer:_IsRuntimeDc).
+	g_RuntimeCloneGuids = g_RuntimeCloneGuids or {}
+	pcall(function() g_RuntimeCloneGuids[tostring(s_Clone.instanceGuid):upper()] = true end)
 
 	local s_CastedClone = _G[s_Clone.typeInfo.name](s_Clone)
 
@@ -158,6 +199,12 @@ function DataContainerExt:DeepCopy(p_Instance, p_DeepCopiedChildrenGuids, p_Curr
 	p_DeepCopiedChildrenGuids = p_DeepCopiedChildrenGuids or {}
 	p_CurrentDepth = p_CurrentDepth or 0
 
+	if p_CurrentDepth == 0 and collectgarbage('isrunning') then
+		return m_WithCollectorPaused(function()
+			return self:DeepCopy(p_Instance, p_DeepCopiedChildrenGuids, 0)
+		end)
+	end
+
 	if p_Instance == nil then
 		m_Logger:Error("Instance is nil")
 		return
@@ -173,7 +220,13 @@ function DataContainerExt:DeepCopy(p_Instance, p_DeepCopiedChildrenGuids, p_Curr
 	-- Shallow copy p_Instance if it's a DataContainer, ignore if it's a structure
 	if p_Instance.instanceGuid ~= nil then
 		if p_Instance.isLazyLoaded then
-			m_Logger:Write("DC with guid "..tostring(p_Instance.instanceGuid).." is lazy loaded, please deepclone after everything is loaded. Type "..p_Instance.typeInfo.name)
+			-- Report this at ERROR level: it is the exact point a clone silently degrades into
+			-- "returned the original", which the caller then treats as a failed clone and answers
+			-- by editing the SHARED blueprint instead. Naming the container that bailed is the
+			-- difference between "a clone failed somewhere" and knowing what to preload.
+			m_Logger:Error("LAZY-BAIL: " .. tostring(p_Instance.typeInfo.name) ..
+				" guid=" .. tostring(p_Instance.instanceGuid) ..
+				" is lazy-loaded; cloning returns the ORIGINAL from here down.")
 			return p_Instance
 		end
 
@@ -218,12 +271,16 @@ function DataContainerExt:_deepCopyFields(p_Clone, p_DeepCopiedChildrenGuids, p_
 
 			if l_Field.typeInfo.array then
 				local s_Array = p_Clone[s_Name]
+				-- Same nil-elementType hazard as the DeepClone path below: indexing .name on a nil
+				-- elementType throws and kills the whole copy, which the caller then answers by
+				-- editing the SHARED blueprint. Leave such members shared instead.
+				local s_ElementType = l_Field.typeInfo.elementType
 
-				if s_Array ~= nil then
+				if s_Array ~= nil and s_ElementType ~= nil then
 					for i = #s_Array, 1, -1 do
 						local s_Member = s_Array[i]
 
-						if s_Member ~= nil and not isPrintable(l_Field.typeInfo.elementType.name) and not l_Field.typeInfo.elementType.enum then
+						if s_Member ~= nil and not isPrintable(s_ElementType.name) and not s_ElementType.enum then
 							self:_deepCopyStructOrDC(p_Clone, s_Name, i, p_DeepCopiedChildrenGuids, p_CurrentDepth)
 						end
 					end
@@ -283,13 +340,16 @@ function DataContainerExt:DeepClone(p_Instance, p_Guid, p_CurrentDepth)
 	p_CurrentDepth = p_CurrentDepth or 0
 	p_Guid = p_Guid or GenerateGuid()
 
+	-- Same walk as DeepCopy, same hazard: see m_WithCollectorPaused.
+	if p_CurrentDepth == 0 and collectgarbage('isrunning') then
+		return m_WithCollectorPaused(function()
+			return self:DeepClone(p_Instance, p_Guid, 0)
+		end)
+	end
+
 	if p_Instance == nil then
 		m_Logger:Error("Instance is nil")
 		return
-	end
-
-	if m_CopiedObjects == nil then
-		m_CopiedObjects = {}
 	end
 
 	local s_Clone = _G[p_Instance.typeInfo.name](p_Instance)
@@ -298,7 +358,13 @@ function DataContainerExt:DeepClone(p_Instance, p_Guid, p_CurrentDepth)
 	-- Shallow copy p_Instance if it's a DataContainer, ignore if it's a structure
 	if p_Instance.instanceGuid ~= nil then
 		if p_Instance.isLazyLoaded then
-			m_Logger:Write("DC with guid "..tostring(p_Instance.instanceGuid).." is lazy loaded, please deepclone after everything is loaded. Type "..p_Instance.typeInfo.name)
+			-- Report this at ERROR level: it is the exact point a clone silently degrades into
+			-- "returned the original", which the caller then treats as a failed clone and answers
+			-- by editing the SHARED blueprint instead. Naming the container that bailed is the
+			-- difference between "a clone failed somewhere" and knowing what to preload.
+			m_Logger:Error("LAZY-BAIL: " .. tostring(p_Instance.typeInfo.name) ..
+				" guid=" .. tostring(p_Instance.instanceGuid) ..
+				" is lazy-loaded; cloning returns the ORIGINAL from here down.")
 			return p_Instance
 		end
 
@@ -337,13 +403,73 @@ function DataContainerExt:_deepCloneFields(p_Clone, p_CurrentDepth)
 
 			if l_Field.typeInfo.array then
 				local s_Array = p_Clone[s_Name]
+				-- elementType can be NIL on an array field. Indexing .name on it threw
+				--     DataContainerExt.lua:356: attempt to index a nil value (field 'elementType')
+				-- which killed the ENTIRE clone. The caller reads a failed clone as "fall back to
+				-- editing the SHARED blueprint", so one such array silently promoted a
+				-- per-instance edit into a permanent blueprint-wide one -- after which every new
+				-- spawn of that vehicle was built from the modified blueprint and crashed the game.
+				-- Measured on Vehicles/BMP2/BMP2; the F18 has no such field, which is why it cloned
+				-- fine and the BMP2 never did.
+				--
+				-- With no elementType we cannot tell whether the members are printable, so leave
+				-- them SHARED rather than throw: unlisted members stay pointing at the stock
+				-- blueprint, which is exactly what a path-only clone does everywhere else.
+				local s_ElementType = l_Field.typeInfo.elementType
 
-				if s_Array ~= nil then
+				if s_Array ~= nil and s_ElementType ~= nil then
 					for i = #s_Array, 1, -1 do
 						local s_Member = s_Array[i]
-						if s_Member ~= nil and not isPrintable(l_Field.typeInfo.elementType.name) and not l_Field.typeInfo.elementType.enum then
+						if s_Member ~= nil and not isPrintable(s_ElementType.name) and not s_ElementType.enum then
 							self:_deepCloneStructOrDC(p_Clone, s_Name, i, p_CurrentDepth)
 						end
+					end
+				elseif s_Array ~= nil and s_ElementType == nil then
+					-- No elementType, but the MEMBERS still know what they are. Ask them.
+					--
+					-- Leaving these shared is not a harmless degradation: a shared member still
+					-- points at the STOCK blueprint, so writing anything beneath it edits the
+					-- blueprint itself. Vehicles/BMP2/BMP2 has exactly this shape --
+					-- `components` has no elementType, and gravityModifier lives at
+					-- components.1.vehicleConfig.gravityModifier -- so a per-instance gravity edit
+					-- silently became a blueprint-wide one and every vehicle spawned afterwards
+					-- inherited it without anyone pressing "apply to blueprint".
+					--
+					-- Per-member inspection keeps the property that mattered when this fallback
+					-- was written (never throw, never fail the whole clone) while cloning the ones
+					-- that actually need it.
+					local s_Cloned, s_Shared = 0, 0
+
+					for i = #s_Array, 1, -1 do
+						local s_Member = s_Array[i]
+						local s_MemberType = nil
+
+						if s_Member ~= nil then
+							pcall(function() s_MemberType = s_Member.typeInfo end)
+						end
+
+						if s_MemberType ~= nil and not isPrintable(s_MemberType.name) and
+							not s_MemberType.enum then
+							local s_Ok = pcall(function()
+								self:_deepCloneStructOrDC(p_Clone, s_Name, i, p_CurrentDepth)
+							end)
+
+							if s_Ok then
+								s_Cloned = s_Cloned + 1
+							else
+								s_Shared = s_Shared + 1
+							end
+						else
+							s_Shared = s_Shared + 1
+						end
+					end
+
+					if s_Shared > 0 then
+						-- Loud: anything still shared is a path where an edit can reach the stock
+						-- blueprint, and that used to be discoverable only by its side effects.
+						m_Logger:Error("Array '" .. tostring(s_Name) .. "' has no elementType: " ..
+							tostring(s_Cloned) .. " member(s) cloned, " .. tostring(s_Shared) ..
+							" left SHARED -- an edit under a shared member reaches the BLUEPRINT")
 					end
 				end
 				-- It's an object or structure
@@ -513,7 +639,9 @@ function DataContainerExt:_printFieldsInternal(p_Instance, p_TypeInfo, p_Padding
 						goto continue1
 					end
 
-					if isPrintable(l_Field.typeInfo.elementType.name) then
+					if l_Field.typeInfo.elementType == nil then
+						m_Logger:Write(p_Padding .. "[" .. i .. "] (no elementType)")
+					elseif isPrintable(l_Field.typeInfo.elementType.name) then
 						m_Logger:Write(p_Padding .."[" .. i .. "] "..' ('..l_Field.typeInfo.elementType.name..') : '.. tostring(s_Member))
 					elseif l_Field.typeInfo.elementType.enum then
 						m_Logger:Write(p_Padding .."[" .. i .. "] "..' (Enum) : '.. tostring(s_Member))
@@ -555,22 +683,71 @@ function DataContainerExt:_printFieldsInternal(p_Instance, p_TypeInfo, p_Padding
 	end
 end
 
-function getFields(p_TypeInfo)
-	local s_Super = {}
+--- Fields grouped by the type that DECLARES them, base-most group first.
+---
+--- getFields() is built on top of this, so the two can never disagree about order or membership:
+--- the inspector wants to show a header per declaring type, and deriving that from a SECOND walk
+--- would be a second chance to drift from the walk that produced the fields.
+---
+--- A type that declares no fields of its own contributes no group -- an empty header in the
+--- inspector is noise, and the flattened field list is identical either way.
+---@param p_TypeInfo TypeInfo
+---@param p_Depth number|nil recursion guard, see below
+---@return table { { name = <declaring type name>, fields = { <FieldInformation>, ... } }, ... }
+function getFieldGroups(p_TypeInfo, p_Depth)
+	local s_Groups = {}
 
-	if p_TypeInfo.super ~= nil then
+	if p_TypeInfo == nil then
+		return s_Groups
+	end
+
+	local s_Depth = p_Depth or 0
+
+	-- BOUNDED, unlike the walk this replaces. typeInfo.super does not reliably terminate: at the
+	-- root it can keep handing back a non-nil typeInfo rather than nil (see EBXManager:SetField,
+	-- where an unbounded version of exactly this loop hung the game with no crash and no dump).
+	-- The "stop above DataContainer" test below is the only reason the old recursion terminated,
+	-- which is fine for a DataContainer chain and nothing else -- structs go through here too.
+	if s_Depth < 32 and p_TypeInfo.super ~= nil and p_TypeInfo.super ~= p_TypeInfo then
 		if p_TypeInfo.super.name ~= "DataContainer" then
-			for _, l_SuperType in pairs(getFields(p_TypeInfo.super)) do
-				table.insert(s_Super, l_SuperType)
+			for _, l_Group in ipairs(getFieldGroups(p_TypeInfo.super, s_Depth + 1)) do
+				table.insert(s_Groups, l_Group)
 			end
 		end
 	end
 
-	for _, l_Field in pairs(p_TypeInfo.fields) do
-		table.insert(s_Super, l_Field)
+	local s_Own = {}
+
+	if p_TypeInfo.fields ~= nil then
+		-- ipairs, NOT pairs: fields must come out in DECLARATION order.
+		--
+		-- The groups were already base-most first, but pairs() iterates a Lua table in whatever
+		-- order it likes, so the fields WITHIN each type came out scrambled -- correct grouping,
+		-- arbitrary contents, which still reads as "the ordering is wrong". typeInfo.fields is a
+		-- sequence, so ipairs walks it in the order the type declares.
+		for _, l_Field in ipairs(p_TypeInfo.fields) do
+			table.insert(s_Own, l_Field)
+		end
 	end
 
-	return s_Super
+	if #s_Own > 0 then
+		table.insert(s_Groups, { name = p_TypeInfo.name, fields = s_Own })
+	end
+
+	return s_Groups
+end
+
+--- Every field of a type INCLUDING inherited ones, base-most declaration first.
+function getFields(p_TypeInfo)
+	local s_Fields = {}
+
+	for _, l_Group in ipairs(getFieldGroups(p_TypeInfo)) do
+		for _, l_Field in ipairs(l_Group.fields) do
+			table.insert(s_Fields, l_Field)
+		end
+	end
+
+	return s_Fields
 end
 
 function isPrintable(p_Type)
@@ -601,8 +778,40 @@ function isPrintable(p_Type)
 	return false
 end
 
+--- Field name as VEXT exposes it in Lua.
+---
+--- VEXT lowercases the leading ACRONYM RUN, not just the first character:
+---     Name -> name,  FLIRValue -> flirValue,  MPMode -> mpMode,  ID -> id
+---
+--- This used to be `gsub("^%L", string.lower)`, which lowercases only character 1 and so produced
+--- `fLIRValue` / `mPMode` -- names that do not exist. Reading them returned nil, so the deep-copy
+--- walkers below skipped those fields entirely and left their sub-containers SHARED with the
+--- original: a per-instance edit under any acronym-named field silently leaked to every instance.
+--- Values were unaffected (the copy itself is a native :Clone()); only traversal was.
+---
+--- Note the parentheses: gsub returns (string, count), and returning both would pass a stray
+--- integer to anything calling this inline.
 function firstToLower(p_String)
-	return p_String:gsub("^%L", string.lower)
+	if p_String == nil or p_String == '' then
+		return p_String
+	end
+
+	local s_Run = p_String:match('^%u+')
+
+	if s_Run == nil then
+		return p_String
+	end
+
+	if #s_Run == 1 then
+		return (p_String:sub(1, 1):lower() .. p_String:sub(2))
+	end
+
+	if #s_Run == #p_String then
+		return p_String:lower()
+	end
+
+	-- The last capital of the run starts the next word: FLIR|Value, MP|Mode.
+	return (s_Run:sub(1, #s_Run - 1):lower() .. p_String:sub(#s_Run))
 end
 
 function GenerateGuid()

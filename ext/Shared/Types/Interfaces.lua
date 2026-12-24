@@ -19,6 +19,7 @@ IMessage = {}
 ---@field gameEntities table
 ---@field isDeleted boolean
 ---@field isEnabled boolean
+---@field isSelectable boolean
 ---@field realm Realm
 ---@field creatorName string
 ---@field origin GameObjectOriginType
