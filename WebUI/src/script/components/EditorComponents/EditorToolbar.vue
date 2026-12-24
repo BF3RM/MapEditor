@@ -81,7 +81,6 @@
 import { Vue, Component, Prop } from 'vue-property-decorator';
 import { signals } from '@/script/modules/Signals';
 import IMenuEntry from '@/script/interfaces/IMenuEntry';
-import RecursiveMenubar from '@/script/components/widgets/RecursiveMenubar.vue';
 import { SetViewModeMessage } from '@/script/messages/SetViewModeMessage';
 import { GIZMO_MODE, WORLD_SPACE } from '@/script/types/Enums';
 import KeyTip from '@/script/components/KeyTip.vue';
@@ -94,7 +93,7 @@ function panelEntry(label: string, panel: Panel | 'reset' | 'new-details'): IMen
 	return { type: 'entry', label, children: [], callback: () => signals.openPanel.emit(panel) };
 }
 
-@Component({ components: { RecursiveMenubar, KeyTip, ToolButtons } })
+@Component({ components: { KeyTip, ToolButtons } })
 export default class EditorToolbar extends Vue {
 	@Prop(Boolean) readonly fourViews!: boolean;
 	nativeViews = inEngine;

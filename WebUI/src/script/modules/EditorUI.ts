@@ -2,14 +2,12 @@ import { signals } from '@/script/modules/Signals';
 import * as Collections from 'typescript-collections';
 import { GameObject } from '@/script/types/GameObject';
 import { LogError } from '@/script/modules/Logger';
-import * as GoldenLayout from 'golden-layout';
 import { SetViewModeMessage } from '@/script/messages/SetViewModeMessage';
 
 export class EditorUI {
 	private windows = new Collections.Dictionary<string, Window>();
 	private windowZ: number;
 	private debug: boolean;
-	private layout: GoldenLayout | null;
 
 	constructor(debug: boolean = false) {
 		this.Initialize();
@@ -17,7 +15,6 @@ export class EditorUI {
 		this.windowZ = 1;
 		this.debug = debug;
 
-		this.layout = null;
 		this.InitializeViews();
 		this.InitializeWindows();
 
