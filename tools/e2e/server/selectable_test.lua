@@ -67,6 +67,9 @@ local function New(p_Guid, p_Origin, p_Children, p_Blueprint)
 	local s_Object = GameObject { guid = p_Guid, name = 'Tree', origin = p_Origin, blueprintCtrRef = s_Reference, originalRef = s_Reference,
 		parentData = ROOT, transform = PLACE, variation = 0, isDeleted = false, isEnabled = true, children = p_Children }
 	GOM.m_GameObjects[p_Guid] = s_Object
+	for _, l_Child in ipairs(p_Children or {}) do
+		l_Child.parentData = { guid = p_Guid, GetTable = Table }
+	end
 	return s_Object
 end
 
@@ -123,10 +126,17 @@ Check('a load sets it for an object of the level', #s_Commands == 2 and s_Comman
 	s_Commands[2].gameObjectTransferData.isSelectable == false)
 Check('a save without it loads as before', #Load(GameObjectOriginType.Vanilla) == 1)
 Check('a load places an object with it', Load(GameObjectOriginType.Custom, false)[1].gameObjectTransferData.isSelectable == false and #s_Commands == 1)
-Check('and one without it selectable', Load(GameObjectOriginType.Custom)[1].gameObjectTransferData.isSelectable == true)
+Check('and one without it as the object that it is in', Load(GameObjectOriginType.Custom)[1].gameObjectTransferData.isSelectable == nil)
 
 GOM:SpawnInPlace('server', { guid = 'NEW', name = 'Tree', blueprintCtrRef = {}, variation = 0, transform = PLACE, isSelectable = false })
 Check('the spawn of a load or a join applies it', GOM.m_GameObjects.NEW.isSelectable == false)
+GOM:SpawnInPlace('server', { guid = 'NEW', name = 'Tree', blueprintCtrRef = {}, variation = 0, transform = PLACE })
+Check('a spawn without it is selectable', GOM.m_GameObjects.NEW.isSelectable == true)
+local s_Part = New('PART', GameObjectOriginType.Custom)
+New('PREFAB', GameObjectOriginType.Custom, { s_Part }).isSelectable = false
+GOM:RestoreNameAndState({ guid = 'PART', name = 'Tree' })
+Check('in an object that is off it is off', s_Part.isSelectable == false and Save(s_Part).isSelectable == nil)
+GOM:RestoreNameAndState({ guid = 'PART', name = 'Tree', isSelectable = true })
 
 -- A placed asset: the save, the join and a respawn go through Update and SpawnsOf.
 local ASSET = 'ED170121-0000-0000-0000-000000000001'
@@ -144,6 +154,8 @@ Check('a part keeps it, and the asset does not count it as a change', #s_Data.pa
 	AssetParts:SpawnsOf(s_Data)[1].isSelectable == false)
 Check('a part without it is no change', #Camp(true, true).parts == 0)
 Check('the parts of an asset that is off are not listed one by one', #Camp(false, false).parts == 0)
+s_Data = Camp(false, true)
+Check('a part that is on in an asset that is off keeps it', #s_Data.parts == 1 and AssetParts:SpawnsOf(s_Data)[1].isSelectable == true)
 
 -- A player who joins.
 dofile('ext/Client/ClientTransactionManager.lua')
@@ -159,6 +171,14 @@ New('TREE', GameObjectOriginType.Vanilla)
 ClientTransactionManager:SyncClientTransferDatas({ { guid = 'TREE', isDeleted = false, isSelectable = false } })
 Check('a join sets it on an object of the level', #s_Commands == 1 and s_Commands[1].type == 'SetSelectableCommand' and
 	s_Commands[1].gameObjectTransferData.isSelectable == false)
+
+-- The asset was off, and then its part was put on again. The client has both on.
+s_Child = New('CHILD', GameObjectOriginType.Vanilla)
+New('TREE', GameObjectOriginType.Vanilla, { s_Child })
+ClientTransactionManager:SyncClientTransferDatas({ { guid = 'CHILD', parentData = { guid = 'TREE' }, isDeleted = false, isSelectable = true, timeStamp = 2 },
+	{ guid = 'TREE', isDeleted = false, isSelectable = false, timeStamp = 1 } })
+for _, l_Command in ipairs(s_Commands) do Set(l_Command.gameObjectTransferData.guid, l_Command.gameObjectTransferData.isSelectable) end
+Check('a join keeps an object that is on in one that is off', s_Child.isSelectable == true and GOM.m_GameObjects.TREE.isSelectable == false)
 
 -- A click in the level: three objects in a row at 10, 20 and 30.
 local s_Require = require
@@ -192,6 +212,37 @@ Set('F2', false)
 Check('it goes through objects that are off', Pick() == 'F3')
 Set('F3', false)
 Check('and selects nothing when all are off', Pick() == '')
+Set('F3', true)
+for i = 1, 20 do table.insert(s_Walls, i, { x = 10 + i / 10, guid = 'F1' }) end
+local s_Owners = GOM.m_EntityOwners
+GOM.m_EntityOwners = {}
+for i, l_Wall in ipairs(s_Walls) do GOM.m_EntityOwners[i] = GOM.m_GameObjects[l_Wall.guid] end
+Check('one object with many walls does not stop it', Pick() == 'F3')
+
+-- The hit does not tell the object, so the smallest box around it does.
+s_Walls, GOM.m_EntityOwners = { { x = 10 }, { x = 20, guid = 'F2' } }, { [2] = GOM.m_GameObjects.F2 }
+Set('F2', true)
+function SpatialEntity(p_Entity) return p_Entity end
+s_Vector.__sub = function(a, b) return Vec3(a.x - b.x) end
+s_Vector.Dot = function(a, b) return a.x * b.x end
+local s_Vec3 = Vec3
+function Vec3(p_X) local s_Vec = s_Vec3(p_X) s_Vec.y, s_Vec.z = 0, 0 return s_Vec end
+local function Box(p_Guid, p_Half)
+	local s_Object = New(p_Guid, GameObjectOriginType.Custom)
+	s_Object.transform = { trans = Vec3(10) }
+	local s_Min, s_Max = Vec3(-p_Half), Vec3(p_Half)
+	s_Min.y, s_Min.z, s_Max.y, s_Max.z = -p_Half, -p_Half, p_Half, p_Half
+	s_Object.gameEntities = { { isSpatial = true, entity = { aabb = { min = s_Min, max = s_Max },
+		aabbTransform = { trans = Vec3(10), left = Vec3(1), up = Vec3(0), forward = Vec3(0) } } } }
+end
+Box('A1', 5)
+Box('B1', 1)
+Check('the smallest box gets the click', Pick() == 'B1')
+Set('B1', false)
+Check('not when it is off', Pick() == 'A1')
+Set('A1', false)
+Check('and the click goes on when all boxes are off', Pick() == 'F2')
+GOM.m_EntityOwners = s_Owners
 
 print(s_Failed == 0 and 'selectable: all checks passed' or 'selectable: ' .. s_Failed .. ' failed')
 os.exit(s_Failed == 0 and 0 or 1)

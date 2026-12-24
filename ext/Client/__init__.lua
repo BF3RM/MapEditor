@@ -317,12 +317,14 @@ local function hitOwner(p_Entity)
 	end
 end
 
+---The object at a hit. One that cannot be selected only when there is no other, so that the click goes on behind it.
 function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 	local s_Guid = hitOwner(p_HitEntity)
 	if s_Guid then return s_Guid end
 
 	local s_Best = ''
 	local s_BestVol = 1e30
+	local s_IsBestSelectable = false
 	-- Grouped level geometry can share one physics body. Resolve the individual object on click.
 	local s_CullSq = 150.0 * 150.0
 	for l_GuidStr, l_GO in pairs(GameObjectManager.m_GameObjects) do
@@ -352,9 +354,12 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 							local vol = (s_AABB.max.x - s_AABB.min.x) *
 								(s_AABB.max.y - s_AABB.min.y) *
 								(s_AABB.max.z - s_AABB.min.z)
-							if vol < s_BestVol then
+							local s_IsSelectable = l_GO.isSelectable ~= false
+							if s_IsSelectable and not s_IsBestSelectable or
+								s_IsSelectable == s_IsBestSelectable and vol < s_BestVol then
 								s_BestVol = vol
 								s_Best = l_GuidStr
+								s_IsBestSelectable = s_IsSelectable
 							end
 						end
 					end)
@@ -365,8 +370,9 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 	return s_Best
 end
 
--- How many objects that cannot be selected a click goes through.
-local MAX_PICK_CASTS = 8
+-- How many hits on objects that cannot be selected a click goes through. One object can have many: a wall has two sides, and
+-- a ray that starts inside a body can hit it again.
+local MAX_PICK_CASTS = 64
 
 ---The guid of the object under the cursor, or nil. A symbol is in front of everything. The ray goes through objects that
 ---cannot be selected.
