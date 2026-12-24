@@ -104,6 +104,9 @@ end
 function MapEditorServer:OnLevelLoaded(p_Map, p_GameMode, p_Round)
 	--ServerTransactionManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
 	ProjectManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
+
+	-- Clicks and keys in the editor are no input for the game, so it would kick an author as idle.
+	RCON:SendCommand('vars.idleTimeout', { '0' })
 end
 
 function MapEditorServer:OnLevelDestroy()
