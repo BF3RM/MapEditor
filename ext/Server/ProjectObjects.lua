@@ -305,7 +305,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The project
 
----The objects that the level's placed objects use, also inside the author's own assets.
+---The objects that the project's placed objects use, also inside the author's own assets.
 function ProjectObjects:ExportForProject()
 	local s_Placed = {}
 
@@ -315,7 +315,14 @@ function ProjectObjects:ExportForProject()
 		end
 	end
 
-	for l_Name in pairs(AssetManager:AssetsUsedBy(GameObjectManager.m_GameObjects)) do
+	-- Those that this load could not place need their bundle for the next one.
+	for _, l_Record in ipairs(ServerTransactionManager:GetUnplacedRecords()) do
+		if l_Record.origin == GameObjectOriginType.Custom and not l_Record.isDeleted then
+			s_Placed[_Lower(l_Record.blueprintCtrRef.partitionGuid)] = true
+		end
+	end
+
+	for l_Name in pairs(AssetManager:AssetsOfProject()) do
 		for _, l_Member in ipairs(AssetFactory:Effective(AssetFactory:GetRecipe(l_Name)) or {}) do
 			if l_Member.blueprint ~= nil and l_Member.blueprint.partitionGuid ~= nil then
 				s_Placed[_Lower(l_Member.blueprint.partitionGuid)] = true

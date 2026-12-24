@@ -4,6 +4,8 @@
 local ShaderEditServer = {}
 
 local entries = {}
+-- The entries of the project whose surface this level could not make. A save keeps them.
+local unrestored = {}
 -- Player name -> player, for the players whose level has loaded
 local receivers = {}
 -- Counts the changes of the entries
@@ -101,6 +103,9 @@ end
 function ShaderEditServer:Snapshot()
 	local list = {}
 	for _, entry in pairs(entries) do list[#list + 1] = entry end
+	for _, entry in ipairs(unrestored) do
+		if not entries[entry.surfaceKey] then list[#list + 1] = entry end
+	end
 	table.sort(list, function(a, b) return a.surfaceKey < b.surfaceKey end)
 	return list
 end
@@ -108,6 +113,7 @@ end
 -- Replaces the edited surfaces with saved ones from Snapshot. Clients load them once their level has loaded.
 function ShaderEditServer:Restore(saved)
 	for key in pairs(entries) do ShaderEditServer:Revert(key) end
+	unrestored = {}
 	for _, entry in ipairs(saved or {}) do
 		if isEntry(entry) then
 			local asset, problem = true, nil
@@ -115,6 +121,7 @@ function ShaderEditServer:Restore(saved)
 			if asset then
 				store(entry)
 			else
+				unrestored[#unrestored + 1] = entry
 				print('[MapEditor] Could not create the surface ' .. entry.name .. ': ' .. problem)
 			end
 		end

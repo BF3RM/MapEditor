@@ -1,7 +1,8 @@
--- Objects that a project load could not place stay in the project when it is saved. Run from the repo root: lua5.4 <this file>
+-- What a project load cannot place or change stays in the project when it is saved, with all that it needs. Only the engine
+-- and the database are stubs here. Run from the repo root: lua5.4 <this file>
 function class(p_Name)
 	local s_Class = {}
-	s_Class.__index = s_Class
+	s_Class.__index, s_Class.static = s_Class, s_Class
 	_G[p_Name] = setmetatable(s_Class, { __call = function(_, ...)
 		local s_Instance = setmetatable({}, s_Class)
 		if s_Instance.__init then s_Instance:__init(...) end
@@ -11,115 +12,296 @@ function class(p_Name)
 end
 
 local s_Noop = setmetatable({}, { __index = function() return function() end end })
-Logger = function() return s_Noop end
-NetEvents, Events, Hooks, TerrainEditManager = s_Noop, s_Noop, s_Noop, { SaveIntoProject = function() return true end }
-SharedUtils = { IsClientModule = function() return false end, GetTimeMS = function() return 0 end }
-ProjectLoadingState = { Loaded = 0 }
-ME_CONFIG = {}
-PlayerManager = { GetPlayerByName = function() end }
-json = { encode = function() return '{}' end }
-dofile('ext/Shared/Enums/Enums.lua')
 
-package.preload['ShaderEditServer'] = function() return { Snapshot = function() end } end
-package.preload['GameplayProject'] = function() return true end
-package.preload['SaveConverter'] = function() return {} end
-package.preload['BuildLevel'] = function() return { PlacementOf = function() end } end
-package.preload['AuthoringProject'] = function() return { Associate = function() return true end } end
-package.preload['__shared/EbxEdits'] = function() return {} end
-BuildTest = { IsActive = function() return false end }
-AssetManager = { SaveIntoProject = function() return true, nil, {} end }
-ProjectDependencies = { Get = function() end }
-GameObjectParentData = { GetRootParentData = function() return {} end }
-AssetFactory = { m_Recipes = {}, AssetNameOf = function(_, p_Guid) return p_Guid == 'PREFAB' and 'Range' or nil end }
-function AssetFactory.ShallowCopy(p_Table)
+local function Copy(p_Value)
+	if type(p_Value) ~= 'table' then return p_Value end
 	local s_Copy = {}
-	for l_Key, l_Value in pairs(p_Table) do s_Copy[l_Key] = l_Value end
+	for l_Key, l_Value in pairs(p_Value) do
+		if type(l_Value) ~= 'function' then s_Copy[l_Key] = Copy(l_Value) end
+	end
 	return s_Copy
 end
 
-local m_Saved
-DataBaseManager = setmetatable({
-	Transaction = function(_, p_Save) return p_Save() end,
-	SaveProject = function(_, _, _, _, _, p_Records) m_Saved = p_Records return true, nil, 1 end,
-	SaveProjectShaders = function() return true end,
-	SaveProjectDependencies = function() return true end,
-}, { __index = function() return function() end end })
+-- ---- the engine ---------------------------------------------------------------------------------------------------
+local LT = {}
+LT.__index = LT
+function Vec3(p_X, p_Y, p_Z) return { x = p_X or 0, y = p_Y or 0, z = p_Z or 0 } end
+function LinearTransform(p_Left, p_Up, p_Forward, p_Trans)
+	if p_Left ~= nil and p_Left.trans then return LinearTransform(p_Left.left, p_Left.up, p_Left.forward, p_Left.trans) end
+	return setmetatable({ left = p_Left or Vec3(1), up = p_Up or Vec3(0, 1), forward = p_Forward or Vec3(0, 0, 1),
+		trans = p_Trans or Vec3() }, LT)
+end
+LT.Clone = LinearTransform
+local function At(p_X) return LinearTransform(nil, nil, nil, Vec3(p_X)) end
+-- No object of this test is turned.
+function ToWorld(p_Local, p_Parent) return At(p_Local.trans.x + p_Parent.trans.x) end
+function ToLocal(p_World, p_Parent) return At(p_World.trans.x - p_Parent.trans.x) end
+function SanitizeLT(p_Transform) return p_Transform end
+function Guid(p_Text) return p_Text and tostring(p_Text):upper() end
+function GetLength(p_Table) local s_Count = 0 for _ in pairs(p_Table) do s_Count = s_Count + 1 end return s_Count end
 
--- The live scene: a spawn puts its record there, and a save asks each object for its record.
-GameObjectManager = { m_GameObjects = {}, GetDeletedParts = function() return {} end,
-	GetGameObject = function(p_Self, p_Guid) return p_Self.m_GameObjects[p_Guid] end }
-GameObjectSaveData = function(p_Object) return { GetAsTable = function() return p_Object end } end
-local m_IsLoaded = {}
-CommandActions = { [CommandActionType.SpawnGameObjectCommand] = function(_, p_Command)
-	local s_Data = p_Command.gameObjectTransferData
-	if not m_IsLoaded[s_Data.blueprintCtrRef.instanceGuid] then return nil, CARResponseType.Failure end
-	GameObjectManager.m_GameObjects[s_Data.guid] = { guid = s_Data.guid, timeStamp = s_Data.timeStamp, IsUserModified = function() return true end }
-	return { gameObjectTransferData = { guid = s_Data.guid } }, CARResponseType.Success
+Events, Hooks = s_Noop, s_Noop
+NetEvents = { Subscribe = function() end, Broadcast = function() end, BroadcastLocal = function() end, SendToLocal = function() end }
+SharedUtils = { IsClientModule = function() return false end, IsServerModule = function() return true end, GetTimeMS = function() return 0 end }
+UpdatePass = { UpdatePass_PreSim = 1 }
+PlayerManager = { GetPlayerByName = function(_, p_Name) return p_Name == 'ALICE' and {} or nil end }
+json = { encode = Copy, decode = Copy }
+ME_CONFIG, Realm, ProjectLoadingState = {}, {}, { Loaded = 0, PendingLevelLoad = 1, PendingProjectLoad = 2 }
+EMPTY_GUID, PREVIEW_GUID, HAVOK_GUID = '00000000-0000-0000-0000-000000000000', 'PREVIEW', 'HAVOK'
+EntityCreationParams = function() return {} end
+ReferenceObjectData = function(p_Data) return p_Data end
+ObjectBlueprint, SpatialPrefabBlueprint = ReferenceObjectData, ReferenceObjectData
+InstanceParser = { GetPartition = function() return 'PARTITION' end }
+
+local m_IsLoaded, m_IsRefused = {}, {}
+local function Blueprint(p_Guid, p_Type)
+	return { instanceGuid = p_Guid, partitionGuid = p_Guid, name = p_Guid, typeInfo = { name = p_Type }, needNetworkId = false, objects = {},
+		Is = function(_, p_Name) return p_Name == p_Type end }
+end
+local m_TempGuids = 0
+function GenerateTempGuid() m_TempGuids = m_TempGuids + 1 return 'TEMP' .. m_TempGuids end
+ResourceManager = { FindInstanceByGuid = function(_, _, p_Guid) return m_IsLoaded[p_Guid] and Blueprint(p_Guid, 'ObjectBlueprint') or nil end,
+	FindDatabasePartition = function() end }
+ResourceManager.SearchForInstanceByGuid = function(p_Self, p_Guid) return p_Self:FindInstanceByGuid(nil, p_Guid) end
+EntityManager = { CreateEntitiesFromBlueprint = function(_, p_Blueprint, p_Params)
+	local s_Bus = nil
+	GameObjectManager:OnEntityCreateFromBlueprint({ Call = function()
+		s_Bus = not m_IsRefused[p_Blueprint.instanceGuid] and { entities = {} } or nil
+		return s_Bus
+	end }, p_Blueprint, p_Params.transform, p_Params.variationNameHash)
+	return s_Bus
 end }
 
-dofile('ext/Shared/Modules/AssetParts.lua')
-AssetParts = AssetParts.GatherSaved and AssetParts or AssetParts()
-AssetParts.m_RecipesOfVersion = AssetParts.m_RecipesOfVersion or {}
-local STM = dofile('ext/Server/ServerTransactionManager.lua')
-local PM = dofile('ext/Server/ProjectManager.lua')
-PM.EnsureProjectTables, PM.SetCurrentProjectHeader = function() end, function() end
+-- ---- the editor ---------------------------------------------------------------------------------------------------
+for _, l_Name in ipairs({ 'TerrainEditManager', 'BuildTest', 'ProjectDependencies', 'AuthoringProject', 'GameplayEdits', 'LevelConnections',
+	'VehiclePartManager', 'WeaponModels', 'WeaponMotions', 'MapProject', 'StagedBundles', 'AssetCompiler', 'VehiclePreview',
+	'ReplicatedEntities', 'PartitionSerializer', 'Placeholders', 'VehiclePartsProject' }) do
+	_G[l_Name] = s_Noop
+end
+TerrainEditManager = { SaveIntoProject = function() return true end, LoadForProject = function() end }
+VehicleParts = { Entries = function() return {} end }
+SQL = s_Noop
+for _, l_Name in ipairs({ 'EbxEdits', 'AssetFactory' }) do
+	package.preload['__shared/' .. l_Name] = function() return dofile('ext/Shared/' .. l_Name .. '.lua') end
+end
+package.preload['SaveConverter'] = function() return {} end
+package.preload['BuildLevel'] = function() return { PlacementOf = function() end } end
+package.preload['AuthoringProject'] = function() return { Associate = function() return true end, ProjectRestored = function() end } end
+package.preload['ShaderEditServer'] = function() return dofile('ext/Server/ShaderEditServer.lua') end
+package.preload['GameplayProject'] = function() return dofile('ext/Server/GameplayProject.lua') end
 
-local function At(p_Number) return string.format('ED170121-0000-0000-0000-%012X', p_Number) end
-local function Record(p_Number, p_Origin, p_Blueprint, p_Parent)
-	return { guid = At(p_Number), origin = p_Origin, timeStamp = p_Number, blueprintCtrRef = { instanceGuid = p_Blueprint },
-		originalRef = { instanceGuid = 'REFERENCE' }, parentData = p_Parent and { guid = At(p_Parent) } }
+Logger = class 'Logger'
+local m_Log = ''
+function Logger:Write() end
+function Logger:WriteTable() end
+function Logger:Warning(p_Text) m_Log = m_Log .. tostring(p_Text) .. '\n' end
+Logger.Error = Logger.Warning
+
+local m_Project
+local m_Database = {
+	Transaction = function(_, p_Save) return p_Save() end,
+	SaveProject = function(_, _, _, _, _, p_Records) m_Project = { header = { id = 1 }, data = Copy(p_Records), ebx = {} } return true, nil, 1 end,
+	SaveProjectShaders = function(_, _, p_Shaders) m_Project.shaders = Copy(p_Shaders) return true end,
+	SaveProjectDependencies = function() return true end,
+	SaveProjectAssets = function(_, _, p_Assets) m_Project.assets = Copy(p_Assets) return true end,
+	SaveProjectEbx = function(_, _, _, p_Name, p_Partition)
+		table.insert(m_Project.ebx, { name = p_Name, partition = p_Partition })
+		return true
+	end,
+}
+DataBaseManager = setmetatable(m_Database, { __index = function() return function() end end })
+
+dofile('ext/Shared/Enums/Enums.lua')
+for _, l_File in ipairs({ 'Shared/Types/CtrRef', 'Shared/Types/GameObjectParentData', 'Shared/Types/GameObject',
+	'Shared/Types/GameObjectTransferData', 'Shared/Types/GameObjectSaveData', 'Shared/Modules/AssetFactory', 'Shared/Modules/AssetParts',
+	'Shared/Modules/BlueprintRecords', 'Shared/Modules/GameObjectManager', 'Shared/Modules/CommandActions', 'Server/AssetManager',
+	'Server/ServerTransactionManager', 'Server/ProjectObjects', 'Server/ProjectManager' }) do
+	dofile('ext/' .. l_File .. '.lua')
+end
+if rawget(GameObjectManager, 'm_GameObjects') == nil then GameObjectManager = GameObjectManager(0) end
+if rawget(CommandActions, 'SpawnGameObjectCommand') == nil then CommandActions = CommandActions(0) end
+local GOM, STM, PM = GameObjectManager, ServerTransactionManager, ProjectManager
+GOM.IsModeObject = function() return false end
+function ProjectRecords:WriteProject(_, p_Records) m_Project[self.EXPORT_KEY] = Copy(p_Records) return true end
+PM.EnsureProjectTables = function() end
+PM.SetCurrentProjectHeader = function(p_Self) p_Self.m_CurrentProjectHeader = { id = 1, projectName = 'Test', mapName = 'MAP', gameModeName = 'MODE' } end
+PM.ExportProject = function() return Copy(m_Project) end
+PM.m_MapName, PM.m_GameMode = 'MAP', 'MODE'
+PM:SetCurrentProjectHeader()
+
+-- The author's prefab has one wall. The engine makes it from the wall's blueprint.
+local ASSET = 'AAAA0000-0000-0000-0000-000000000001'
+local WALL = { key = 'W', typeName = 'ReferenceObjectData', blueprint = { instanceGuid = 'WALL', partitionGuid = 'WALL', name = 'WALL' } }
+local RECIPE = { name = 'Range', guid = ASSET, members = { WALL }, connections = {} }
+AssetManager.Store = function() return true end
+AssetManager.KeepVersion = function() end
+AssetManager.LibraryInOrder = function() return {} end
+AssetManager.PayloadFor = function() end
+function AssetFactory:Resolve(p_Guid) return m_IsLoaded.WALL and Blueprint(p_Guid, 'PrefabBlueprint') or nil, 'no WALL', ASSET end
+function AssetFactory:Materialize() return m_IsLoaded.WALL and {} or nil, 'no WALL' end
+PrefabBlueprint = ReferenceObjectData
+AssetManager.SerializeAsset = function() return m_IsLoaded.WALL and { ['$primaryInstance'] = ASSET, made = 'WITH THE WALL' } or nil, 'no WALL' end
+
+local function Id(p_Number) return string.format('ED170121-0000-0000-0000-%012X', p_Number) end
+local ROOT = { guid = nil, typeName = 'custom_root' }
+
+local function Record(p_Number, p_Blueprint, p_Fields)
+	local s_Record = { guid = Id(p_Number), name = p_Blueprint .. p_Number, origin = GameObjectOriginType.Custom, timeStamp = p_Number,
+		transform = Copy(At(p_Number)), blueprintCtrRef = { instanceGuid = p_Blueprint, partitionGuid = p_Blueprint, name = p_Blueprint, typeName = 'ObjectBlueprint' } }
+	for l_Key, l_Value in pairs(p_Fields or {}) do s_Record[l_Key] = l_Value end
+	return s_Record
 end
 
-local function Load(p_Records)
-	GameObjectManager.m_GameObjects = {}
-	PM:CreateAndExecuteImitationCommands(AssetParts:GatherSaved(p_Records), p_Records)
+local function Vanilla(p_Number)
+	local s_Object = GameObject(Record(p_Number, 'TREE', { transform = At(p_Number),
+		origin = GameObjectOriginType.Vanilla, variation = 0, isDeleted = false, isEnabled = true }))
+	s_Object.blueprintCtrRef, s_Object.originalRef = CtrRef(s_Object.blueprintCtrRef), CtrRef { instanceGuid = 'REFERENCE', partitionGuid = 'LEVEL' }
+	s_Object.parentData, s_Object.gameEntities, s_Object.children, s_Object.overrides = GameObjectParentData(ROOT), {}, {}, {}
+	GOM.m_GameObjects[Id(p_Number)] = s_Object
+	return s_Object
+end
+
+-- p_Vanilla: the numbers of the objects of the level
+local function Load(p_Loaded, p_Vanilla)
+	m_IsLoaded, m_Log = p_Loaded, ''
+	GOM:RegisterVars()
+	STM:RegisterVars()
+	BlueprintRecords:ResetVars()
+	for _, l_Number in ipairs(p_Vanilla or {}) do Vanilla(l_Number) end
+	PM.m_ProjectLoadingState = ProjectLoadingState.PendingProjectLoad
+	PM.m_GUID_To_Timestamps, PM.m_MapChanges = {}, {}
+	PM:OnUpdatePass(0, UpdatePass.UpdatePass_PreSim)
 	local s_Commands = STM.m_Queue
 	STM.m_Queue = {}
-	STM:_executeCommands(s_Commands, 0)
+	STM:_executeCommands(s_Commands, UpdatePass.UpdatePass_PreSim)
 	STM.m_LoadingInProgress = false
 end
 
-local function SavedGuids()
+local function Save()
 	assert(PM:SaveProjectCoroutine({ projectName = 'Test' }))
-	local s_Guids = {}
-	for _, l_Record in ipairs(m_Saved) do
+	local s_ByNumber, s_Numbers = {}, {}
+	for _, l_Record in ipairs(m_Project.data) do
 		assert(l_Record.parts == nil, 'a save holds parts as records of their own')
-		table.insert(s_Guids, tonumber(l_Record.guid:sub(-4), 16))
+		local s_Number = tonumber(l_Record.guid:sub(-4), 16)
+		assert(s_ByNumber[s_Number] == nil, 'record ' .. s_Number .. ' is saved twice')
+		s_ByNumber[s_Number] = l_Record
+		table.insert(s_Numbers, s_Number)
 	end
-	return table.concat(s_Guids, ' ')
+	return s_ByNumber, table.concat(s_Numbers, ' ')
 end
 
-local function Check(p_Name, p_Actual, p_Expected)
-	assert(p_Actual == p_Expected, p_Name .. ': the save holds ' .. p_Actual .. ', expected ' .. p_Expected)
-	print('  PASS ' .. p_Name)
+local s_Failed = 0
+local function Check(p_Name, p_Ok)
+	print((p_Ok and '  PASS ' or '  FAIL ') .. p_Name)
+	s_Failed = s_Failed + (p_Ok and 0 or 1)
 end
 
-local CUSTOM, CHILD = GameObjectOriginType.Custom, GameObjectOriginType.CustomChild
+local function Send(p_Type, p_Data)
+	return STM:_executeCommands({ { type = p_Type, sender = 'ALICE', gameObjectTransferData = p_Data } }, UpdatePass.UpdatePass_PreSim)
+end
+
+local CUSTOM, CHILD, VANILLA = GameObjectOriginType.Custom, GameObjectOriginType.CustomChild, GameObjectOriginType.Vanilla
+local s_WallGuid = AssetParts:PartGuid(Id(4), 'Range', 'W')
+local s_WallNumber = tonumber(s_WallGuid:sub(-4), 16)
 local function Project()
-	return {
-		Record(1, CUSTOM, 'TREE'),
-		Record(2, CUSTOM, 'OTHER_MAP'), Record(3, CHILD, 'OTHER_MAP_PART', 2),
-		-- a placed prefab of the author, and a part in it that he changed
-		Record(4, CUSTOM, 'PREFAB'), Record(5, CHILD, 'WALL', 4), Record(6, CUSTOM, 'WALL', 5),
-	}
+	return { header = { id = 1 }, assets = { { name = 'Range', recipe = Copy(RECIPE) } },
+		ebx = { { name = 'MapEditorAssets/Range', partition = { ['$primaryInstance'] = ASSET, made = 'BEFORE' } } }, data = {
+			Record(1, 'TREE'),
+			Record(2, 'OTHER_MAP', { variation = 9 }), Record(3, 'PART', { origin = CHILD, isDeleted = true, parentData = { guid = Id(2) } }),
+			Record(4, ASSET),
+			Record(s_WallNumber, 'WALL', { guid = s_WallGuid, name = 'My wall', parentData = { guid = Id(4) } }),
+		},
+		blueprintRecords = { { op = 'set', path = { 'x' }, value = 1, target = { instance = 'OTHER_MAP', partition = 'OTHER_MAP' } } },
+		projectObjects = { { item = { id = 'other_map', name = 'Other' }, bundle = {}, blueprints = { 'OTHER_MAP' } } },
+		shaders = { { surfaceKey = 'S', data = 'D', name = 'Mine' } } }
+end
+PrivateSurfaces = { Create = function() return nil, 'no surface' end }
+
+-- ---- placed objects and what they need -----------------------------------------------------------------------------
+AssetFactory.m_Recipes = {}
+m_Project = Project()
+ProjectObjects:RestoreFromProject(m_Project.projectObjects)
+Load({ TREE = true })
+local s_Saved, s_List = Save()
+Check('objects that were not placed are saved with their parts: ' .. s_List, GetLength(s_Saved) == 5)
+Check('as they were', s_Saved[2] and s_Saved[2].variation == 9 and s_Saved[3].isDeleted == true and s_Saved[s_WallNumber].name == 'My wall')
+Check('the recipe of an unplaced prefab is saved', m_Project.assets[1] ~= nil and m_Project.assets[1].name == 'Range')
+Check('and the bake that it had', m_Project.ebx[1] ~= nil and m_Project.ebx[1].partition.made == 'BEFORE')
+Check('the bundle of an unplaced object of another level is saved', #m_Project.projectObjects == 1)
+Check('the shared records of its blueprint are saved', #m_Project.blueprintRecords == 1)
+Check('an edited surface that this level cannot make is saved', #m_Project.shaders == 1)
+Check('its prefab cannot be deleted', tostring(select(2, AssetManager:Delete('Range'))):find('could not place', 1, true) ~= nil)
+local s_State = STM:LoadState()
+Check('the author is told about two objects', s_State.unplaced == 2 and s_State.unchanged == 0)
+
+-- The engine of this test makes no parts, so there is none to delete.
+table.remove(m_Project.data, 3)
+Load({ TREE = true, OTHER_MAP = true, WALL = true })
+s_Saved, s_List = Save()
+Check('a level that has the blueprints places them again', #STM:GetUnplaced() == 0 and GOM:GetGameObject(Id(2)).variation == 9 and
+	GOM:GetGameObject(s_WallGuid) ~= nil and s_Saved[s_WallNumber].name == 'My wall')
+Check('and makes the bake anew', m_Project.ebx[1].partition.made == 'WITH THE WALL')
+
+GOM:DeleteGameObject(Id(1))
+s_Saved = Save()
+Check('an object that was placed and then deleted stays deleted', s_Saved[1] == nil and s_Saved[2] ~= nil)
+
+-- ---- one part of a placed prefab ------------------------------------------------------------------------------------
+m_Project = Project()
+m_Project.data = { Record(4, ASSET), Record(6, 'OTHER_MAP', { parentData = { guid = Id(4) } }) }
+Load({ WALL = true })
+s_Saved = Save()
+Check('a part that was not placed is saved, its prefab is in the level', GOM:GetGameObject(Id(4)) ~= nil and s_Saved[6] ~= nil)
+GOM:GetGameObject(Id(4)).transform = At(104)
+s_Saved = Save()
+Check('it moves with its prefab', s_Saved[6].transform.trans.x == 106)
+GOM:DeleteGameObject(Id(4))
+s_Saved = Save()
+Check('it goes with its prefab', s_Saved[6] == nil)
+
+-- ---- objects of the level -------------------------------------------------------------------------------------------
+local function LevelProject()
+	return { header = { id = 1 }, data = {
+		Record(10, 'OTHER_MAP', { originalRef = { instanceGuid = 'REFERENCE', partitionGuid = 'LEVEL' }, overrides = { x = { op = 'set', path = { 'x' }, value = 1 } } }),
+		Record(11, 'TREE', { origin = VANILLA, name = 'My tree' }), Record(12, 'TREE', { origin = VANILLA, isDeleted = true }),
+	} }
 end
 
-m_IsLoaded = { TREE = true }
-Load(Project())
-Check('objects that were not placed are saved with their parts', SavedGuids(), '1 2 3 4 5 6')
-assert(m_Saved[6].parentData.guid == At(5) and m_Saved[2].blueprintCtrRef.instanceGuid == 'OTHER_MAP', 'the records are as before')
+for _, l_Case in ipairs({ 'the level lacks its blueprint', 'the engine refuses its entities' }) do
+	m_Project = LevelProject()
+	m_IsRefused = { OTHER_MAP = l_Case ~= 'the level lacks its blueprint' }
+	Load({ TREE = true, OTHER_MAP = m_IsRefused.OTHER_MAP }, { 10, 11, 12 })
+	local s_Tree = GOM:GetGameObject(Id(10))
+	Check('an object of the level comes back when its changed one fails: ' .. l_Case, s_Tree.origin == VANILLA and not s_Tree.isDeleted)
+	s_Saved = Save()
+	Check('and its record is saved, not a deletion', s_Saved[10] ~= nil and not s_Saved[10].isDeleted and s_Saved[10].overrides ~= nil and
+		s_Saved[10].blueprintCtrRef.instanceGuid == 'OTHER_MAP')
+end
 
-GameObjectManager.m_GameObjects = {}
-Check('an object that was placed and then deleted stays deleted', SavedGuids(), '2 3 4 5 6')
+local s_Count = Send('SetTransformCommand', { guid = Id(10), transform = At(1) })
+Check('an edit that the save would not hold is refused', s_Count == 0 and GOM:GetGameObject(Id(10)).transform.trans.x == 10)
+Check('selecting it is not', Send('SelectGameObjectCommand', { guid = Id(10) }) == 1)
 
-Load({ m_Saved[1], m_Saved[2], m_Saved[3], m_Saved[4], m_Saved[5] })
-Check('a second load and save keeps them', SavedGuids(), '2 3 4 5 6')
+m_IsRefused = {}
+m_Project = LevelProject()
+Load({ TREE = true, OTHER_MAP = true }, { 10 })
+s_Saved, s_List = Save()
+Check('changes of objects that this level does not have are saved: ' .. s_List, s_Saved[11] ~= nil and s_Saved[11].name == 'My tree' and
+	s_Saved[12] ~= nil and s_Saved[12].isDeleted == true)
+s_State = STM:LoadState()
+Check('and counted apart', s_State.unplaced == 0 and s_State.unchanged == 2)
 
-m_IsLoaded = { TREE = true, OTHER_MAP = true, PREFAB = true }
-Load(Project())
-Check('placed objects are saved from the level only', SavedGuids(), '1 2 4')
+PM:DropUnplaced()
+s_Saved, s_List = Save()
+Check('the author can remove them: ' .. s_List, s_Saved[10] ~= nil and s_Saved[11] == nil and s_Saved[12] == nil)
 
-m_IsLoaded = {}
-Load(Project())
-Load({})
-Check('the next project does not get them', SavedGuids(), '')
+-- ---- live edits -----------------------------------------------------------------------------------------------------
+m_Project = { header = { id = 1 }, data = {} }
+Load({ TREE = true }, { 10 })
+m_IsRefused = { TREE = true }
+Check('a variation that the engine refuses is refused', Send('SetVariationCommand', { guid = Id(10), variation = 3 }) == 0)
+s_Saved = Save()
+Check('and the object of the level stays', not GOM:GetGameObject(Id(10)).isDeleted and s_Saved[10] == nil)
+
+print(s_Failed == 0 and 'unplaced objects: all checks passed' or 'unplaced objects: ' .. s_Failed .. ' failed')
+os.exit(s_Failed == 0 and 0 or 1)

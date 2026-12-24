@@ -781,7 +781,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 
 		ShaderEditServer:Restore(s_ProjectSave.shaders)
 
-		for _, l_Problem in ipairs(AssetManager:RestoreFromProject(s_ProjectSave.assets)) do
+		for _, l_Problem in ipairs(AssetManager:RestoreFromProject(s_ProjectSave.assets, s_ProjectSave.ebx)) do
 			m_Logger:Error(l_Problem)
 		end
 
@@ -1116,20 +1116,23 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 		end
 	end
 
-	-- The objects that the project load could not place, for example because the level does not load their bundle. They
-	-- stay in the project as they were saved.
-	if next(ServerTransactionManager.m_UnplacedRecords) ~= nil then
-		local s_IsSaved = {}
+	-- The objects that the project load could not place or change stay in the project as they were saved, also when the level
+	-- has something else in their place.
+	local s_Unplaced = ServerTransactionManager:GetUnplacedRecords()
 
-		for _, l_Saved in ipairs(s_GameObjectSaveDatas) do
-			s_IsSaved[l_Saved.guid:upper()] = true
+	if #s_Unplaced > 0 then
+		local s_IsUnplaced = {}
+		local s_Placed = s_GameObjectSaveDatas
+
+		for _, l_Saved in ipairs(s_Unplaced) do
+			s_IsUnplaced[l_Saved.guid:upper()] = true
 		end
 
-		for _, l_Records in pairs(ServerTransactionManager.m_UnplacedRecords) do
-			for _, l_Saved in ipairs(l_Records) do
-				if not s_IsSaved[l_Saved.guid:upper()] then
-					table.insert(s_GameObjectSaveDatas, l_Saved)
-				end
+		s_GameObjectSaveDatas = s_Unplaced
+
+		for _, l_Saved in ipairs(s_Placed) do
+			if not s_IsUnplaced[l_Saved.guid:upper()] then
+				table.insert(s_GameObjectSaveDatas, l_Saved)
 			end
 		end
 	end
@@ -1258,6 +1261,16 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 	return s_Success, s_Msg
 end
 
+---The author gives up the objects that the project load could not place or change (GetUnplaced).
+function ProjectManager:DropUnplaced()
+	for _, l_Record in ipairs(ServerTransactionManager:GetUnplacedRecords()) do
+		self.m_MapChanges[l_Record.guid:upper()] = nil
+	end
+
+	ServerTransactionManager:DropUnplaced()
+	BuildTest:Changed()
+end
+
 ---The records of each object that a project load spawns: its own and those of the parts that it makes.
 ---@param p_Spawned ProjectDataEntry[] (AssetParts:GatherSaved)
 ---@param p_Records ProjectDataEntry[] all records of the save
@@ -1271,7 +1284,7 @@ local function RecordsOfSpawns(p_Spawned, p_Records)
 	end
 
 	for _, l_Record in ipairs(p_Spawned) do
-		if l_Record.origin == GameObjectOriginType.Custom then
+		if l_Record.origin == GameObjectOriginType.Custom and not l_Record.isDeleted then
 			-- GatherSaved adds the parts to the record of the object. In a save they are records of their own.
 			local s_Record = AssetFactory.ShallowCopy(l_Record)
 			s_Record.parts = nil
@@ -1300,7 +1313,9 @@ end
 function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_Records)
 	local s_SaveFileCommands = {}
 	local s_Records = RecordsOfSpawns(p_ProjectSaveData, p_Records)
-	ServerTransactionManager.m_UnplacedRecords = {}
+	ServerTransactionManager.m_SavedObjects = {}
+	ServerTransactionManager.m_Unplaced = {}
+	ServerTransactionManager.m_UnplacedByGuid = {}
 
 	-- ipairs, not pairs: the save array is written in sorted creation order and the commands are
 	-- queued/executed in the order we build them here, so iteration order IS the load order that
@@ -1313,6 +1328,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_R
 		--end
 
 		local s_Command
+		local s_FirstCommand = #s_SaveFileCommands + 1
 		local s_TimeStamp = self.m_GUID_To_Timestamps[s_Guid]
 		local s_Change = self.m_MapChanges[s_Guid]
 
@@ -1417,8 +1433,13 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_R
 				}
 			}
 
-			ServerTransactionManager.m_UnplacedRecords[s_Command] = s_Records[s_Guid]
 			table.insert(s_SaveFileCommands, s_Command)
+		end
+
+		local s_Saved = { records = s_Records[s_Guid] or { l_GameObjectSaveData } }
+
+		for l_Index = s_FirstCommand, #s_SaveFileCommands do
+			ServerTransactionManager.m_SavedObjects[s_SaveFileCommands[l_Index]] = s_Saved
 		end
 
 		::continue::
