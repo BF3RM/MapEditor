@@ -378,6 +378,13 @@ export default class Editor {
 		);
 
 		if (gameObject !== undefined) {
+			if (this.selectionGroup.isMoving && this.selectionGroup.isSelected(gameObject)) {
+				// The user is already moving it again. Applying an earlier transform now would break the offsets in the
+				// selection. The end of the move sends the final transform.
+				gameObject.transform = gameObjectTransferData.transform;
+				return;
+			}
+
 			gameObject.setTransform(gameObjectTransferData.transform);
 
 			if (gameObject.parent) {

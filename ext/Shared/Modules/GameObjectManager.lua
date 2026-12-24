@@ -18,6 +18,9 @@ local ADOPT_EVERY_FRAMES = 30
 local ADOPT_GIVE_UP_FRAMES = 900
 local ADOPT_MAX_HELD = 512
 
+-- Where the numbering of an object's effect children starts, far above any count of other children
+local FIRST_EFFECT_OFFSET = 0x4000
+
 
 local function m_Diag(p_Text)
 	if DIAG_ENABLED then
@@ -1494,7 +1497,10 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 		-- 	self:InsertTimestamp(p_GameObject)
 		-- end
 	else
-		local i = 1
+		-- Children are numbered in the order they are created, on the server and the client alike. Effects
+		-- exist on the client only: counted along, they shift the guids of everything after them and the
+		-- server knows those objects by other guids. So they are numbered from their own start.
+		local i = p_GameObject.blueprintCtrRef.typeName == "EffectBlueprint" and FIRST_EFFECT_OFFSET or 1
 		local s_CustomGuid
 
 		repeat
@@ -2652,6 +2658,21 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	s_TransferData.variation = p_Variation
+
+	-- Back to the variation of the level's own object (undo): put that object back. A respawn would
+	-- stay a custom object and be saved. The copy can have been moved, so the position goes along.
+	-- A prefab member keeps the respawn: the level's own object would not be saved with its tag.
+	local s_Vanilla = self.m_ReplacedVanilla[tostring(p_Guid)]
+
+	if s_Vanilla ~= nil and s_Vanilla.variation == p_Variation and s_Vanilla.isEnabled ~= false and s_GameObject.prefab == nil and
+		not s_Vanilla:HasOverrides() and not s_GameObject:HasOverrides() and
+		not self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) then
+		s_Vanilla:SetTransform(s_GameObject.transform, false)
+
+		if self:RestoreReplacedVanilla(p_Guid) then
+			return true
+		end
+	end
 
 	self:DeleteGameObject(p_Guid, true)
 	--function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn)

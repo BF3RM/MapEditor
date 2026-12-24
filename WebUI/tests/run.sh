@@ -39,5 +39,7 @@ node "$HERE/failed_command.test.mjs" "$WEBUI/src" || FAIL=1
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/ListWindow.ts"
 node "$HERE/list_window.test.mjs" "$OUT/ListWindow.js" || FAIL=1
 
+node "$HERE/multi_selection_move.test.mjs" || FAIL=1
+
 if (( FAIL )); then echo "webui tests: FAILURES"; exit 1; fi
 echo "webui tests: all passed"

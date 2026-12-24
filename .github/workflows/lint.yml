@@ -69,6 +69,8 @@ jobs:
         run: lua5.4 tools/e2e/server/undelete_order_test.lua
       - name: Undone move test
         run: lua5.4 tools/e2e/server/undone_move_test.lua
+      - name: Undone variation test
+        run: lua5.4 tools/e2e/server/undone_variation_test.lua
       - name: Failed command test (the sender is told, the page drops it)
         run: lua5.4 tools/e2e/server/failed_command_test.lua
       - name: Asset recipe test
