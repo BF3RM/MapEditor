@@ -80,6 +80,7 @@ interface OverlaySettings {
 	highlight: boolean;
 	symbols: boolean;
 	scenery: boolean;
+	others: boolean;
 	maxDistance: number;
 }
 
@@ -89,6 +90,7 @@ const DEFAULTS: OverlaySettings = {
 	highlight: true,
 	symbols: true,
 	scenery: false,
+	others: true,
 	maxDistance: 0
 };
 
@@ -104,7 +106,8 @@ export default class ViewportComponent extends EditorComponent {
 		{ key: 'selection', label: 'Selection boxes' },
 		{ key: 'highlight', label: 'Hover highlight' },
 		{ key: 'symbols', label: 'Symbols' },
-		{ key: 'scenery', label: 'Lights, sounds of the level' }
+		{ key: 'scenery', label: 'Lights, sounds of the level' },
+		{ key: 'others', label: 'Other authors' }
 	];
 
 	mounted() {

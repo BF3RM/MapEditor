@@ -38,6 +38,7 @@ require "WeaponReceive"
 require "WeaponMaterials"
 require "LevelConnections"
 require "TerrainServer"
+require "OtherAuthors"
 require "DevHarness"
 
 function MapEditorServer:__init()
