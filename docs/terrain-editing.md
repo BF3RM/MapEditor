@@ -163,7 +163,8 @@ then **frozen** there.
 **`RevertAll` in `Level:Destroy` is not safe, so the editor does not call it.** With edits alive, the client
 (and sometimes the server) died 5-17 s into the load of the next level: a read fault in `lua.dll` while VU unloads
 the mods, without a log line or a minidump. Tested from XP1_002 to XP1_001 under RealityMod, one change at a time:
-without strokes and with strokes but no `RevertAll` the load works, with both it dies. The strokes did not show on
+without strokes and with strokes but no `RevertAll` the load works, with both it dies. The edits of a running
+probe and of a brush preview are forgotten without a revert for the same reason. The strokes did not show on
 XP1_001. A restart of the same map on build 21097 keeps them frozen, as in the table.
 
 ### How the editor handles it

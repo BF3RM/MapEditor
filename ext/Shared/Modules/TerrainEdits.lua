@@ -128,19 +128,16 @@ end
 
 --- The editor's layer belongs to the level it was made on, so it is dropped -- unless a project load
 --- asked for it to be carried (CarryIntoNextLevel): then OnLoadResources gives it to the next level.
---- No RevertAll here: during Level:Destroy it writes heights back into the level that goes, and the process died during
---- the next load (docs/terrain-editing.md).
+--- Nothing is reverted here, not even the probe or a preview: that writes heights back into the level that goes, and the
+--- process died during the next load (docs/terrain-editing.md).
 function TerrainEdits:OnLevelDestroy()
 	local s_Count = #self.m_Order
 	local s_Frozen = self:IsFrozen()
-	self:EndProbe(nil)
+	self.m_Probe = nil
+	self.m_Previews = {}
 	self.m_Live = nil
 	self.m_ProbeIn = nil
 	self.m_HasTerrain = nil
-
-	for l_Id in pairs(self.m_Previews) do
-		self:DropPreview(l_Id)
-	end
 
 	if s_Frozen then
 		-- The probe measured that reverts do not reach the engine here, so the layer keeps matching
