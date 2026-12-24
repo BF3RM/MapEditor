@@ -83,8 +83,8 @@ export function decodeDabs(text: string): number[][] {
 		.filter((d) => (d.length === 4 || d.length === 5) && d.every((n) => !Number.isNaN(n)));
 }
 
-/** Red, green and blue of the outline of each painted layer. */
-const LAYER_COLORS = [
+/** Red, green and blue of the outlines of the painted materials. A terrain has at most 16 materials. */
+const MATERIAL_COLORS = [
 	[255, 225, 25],
 	[60, 180, 75],
 	[230, 25, 75],
@@ -103,8 +103,9 @@ const LAYER_COLORS = [
 	[170, 255, 195]
 ];
 
-export function layerColor(layer: number): string {
-	return `rgb(${LAYER_COLORS[layer % LAYER_COLORS.length].join(', ')})`;
+/** The color of the material at a place in the list of the terrain's materials. */
+export function materialColor(place: number): string {
+	return `rgb(${MATERIAL_COLORS[place].join(', ')})`;
 }
 
 const round = (v: number, step: number) => Math.round(v / step) * step;
@@ -153,6 +154,8 @@ export class TerrainBrush {
 	public paintLayer: number | null = null;
 	/** Material grid index for op 'material'. */
 	public material: number | null = null;
+	/** The material grid indices that the terrain has. */
+	public materials: number[] = [];
 	/** The strokes of the layer in their order, as the WebUI knows them (command echoes and layer syncs). */
 	public strokes = new Map<string, ITerrainStroke>();
 	/** The stroke that is selected in the panel. */
@@ -325,7 +328,9 @@ export class TerrainBrush {
 			target: this.target,
 			layer: this.paintLayer,
 			material: this.material,
-			layerColors: LAYER_COLORS,
+			materialColors: Object.fromEntries(
+				this.materials.map((material, place) => [material, MATERIAL_COLORS[place]])
+			),
 			stroke: this.selectedStroke
 		};
 		try {

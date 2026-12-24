@@ -117,7 +117,6 @@
 					:class="{ active: paintLayer === layer.index }"
 					@click="selectLayer(layer.index)"
 				>
-					<span class="row-color" :style="{ backgroundColor: layerColor(layer.index) }"></span>
 					<span class="row-name">{{ layer.name || 'Layer ' + layer.index }}</span>
 					<span
 						v-if="layer.scatter && layer.scatter.length"
@@ -143,12 +142,13 @@
 				<div class="section-title">Physical Materials</div>
 				<div v-if="!materials.length" class="hint">No physical materials were read from this terrain.</div>
 				<div
-					v-for="index in materials"
+					v-for="(index, place) in materials"
 					:key="index"
 					class="row"
 					:class="{ active: material === index }"
 					@click="selectMaterial(index)"
 				>
+					<span class="row-color" :style="{ backgroundColor: materialColor(place) }"></span>
 					<span class="row-name">{{ materialName(index) }}</span>
 					<span v-if="index === info.materials.background" class="row-detail">Background</span>
 				</div>
@@ -168,11 +168,10 @@
 					The selected layer does not show here. This map has no shader that draws it together with the layers
 					that are here.
 				</div>
-				<div v-else-if="op === 'paint'" class="hint">
-					Shift erases a layer. An outline in its color shows where a layer is painted.
-				</div>
+				<div v-else-if="op === 'paint'" class="hint">Shift erases a layer.</div>
 				<div v-if="op === 'material'" class="hint">
-					The material of the ground changes when you build the project.
+					The look of the ground stays the same. Footsteps, bullet impacts and craters change at once. An
+					outline in the color of the material shows where it is painted.
 				</div>
 			</template>
 
@@ -263,7 +262,7 @@ import {
 	TerrainOp,
 	terrainRequest,
 	ITerrainReply,
-	layerColor
+	materialColor
 } from '@/script/modules/TerrainBrush';
 import { ITerrainStroke, OP_NAMES, TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
 import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
@@ -318,7 +317,7 @@ export default class TerrainDocument extends Vue {
 	project: number | null = null;
 	flashing = false;
 	ops = TERRAIN_OPS;
-	layerColor = layerColor;
+	materialColor = materialColor;
 	testing = false;
 	HEIGHTMAP_FOLDER = 'Admin/Authoring/terrain/';
 
@@ -390,7 +389,7 @@ export default class TerrainDocument extends Vue {
 
 	get materials(): number[] {
 		const materials = this.info && this.info.materials;
-		return materials && Array.isArray(materials.palette) ? materials.palette : [];
+		return materials && Array.isArray(materials.palette) ? [...new Set<number>(materials.palette)] : [];
 	}
 
 	get canPaintLayer(): boolean {
@@ -423,6 +422,7 @@ export default class TerrainDocument extends Vue {
 			if (this.paintLayer !== null && !this.layers.some((layer) => layer.index === this.paintLayer)) {
 				this.selectLayer(null);
 			}
+			window.editor.terrainBrush.materials = this.materials;
 			if (this.material !== null && !this.materials.includes(this.material)) {
 				this.selectMaterial(null);
 			}

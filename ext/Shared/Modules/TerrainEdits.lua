@@ -7,6 +7,8 @@
 ---                                               moves toward that height by at most the delta
 ---  ApplyLayerEdit(x, z, radius, amount, layer) -> id   the same shape for the mask of a visual layer, amount -1 to 1
 ---                                               of a full mask, held between empty and full after each edit
+---  ApplyMaterialEdit(x, z, radius, material) -> id   the physical material of a circle of ground, an index of the
+---                                               level's material grid. The newest edit counts where circles overlap
 ---  RevertEdit(id) -> bool                       takes exactly that edit back out
 ---  RevertAll()                                  takes every edit back out
 ---  GetTerrainInfo() -> table|nil                the loaded heightfield's bounds and scale, nil without terrain
@@ -24,9 +26,8 @@
 ---Height edits are built from raise/lower "dabs" ({x, z, radius, delta}). A flatten dab has the height that it
 ---moves the ground toward as a fifth number. A STROKE (mouse down to mouse up) is an ordered list of dabs and is
 ---the unit of undo, replication and saving. Smooth is a brush that CHOOSES its dabs from sampled heights; once
----chosen, a stroke is just data, so every realm applies exactly the same thing and a revert is exact. Material
----and heightmap strokes are kept in the same layer and saved with it, but only the native terrain build applies
----them.
+---chosen, a stroke is just data, so every realm applies exactly the same thing and a revert is exact. Heightmap
+---strokes are kept in the same layer and saved with it, but only the native terrain build applies them.
 ---
 ---Each realm keeps the LAYER: the strokes currently applied, in order, with the engine ids each one got
 ---here. The dabs go into the engine in the order of the layer, which is the same on every realm.
@@ -58,10 +59,9 @@ local PROBE_RADIUS = 10
 local PROBE_DELTA = 1
 local PROBE_MIN_CHANGE = 0.3
 
--- Ops that change heights live (ApplyHeightEdit). Paint changes the masks live (ApplyLayerEdit). Every other op is
--- recorded only.
+-- Ops that change heights live (ApplyHeightEdit).
 local HEIGHT_OPS = { raise = true, lower = true, flatten = true, smooth = true }
-local RECORDED_OPS = { paint = true, material = true, heightmap = true }
+local OTHER_OPS = { paint = true, material = true, heightmap = true }
 
 local function Round(p_Value, p_Step)
 	return math.floor(p_Value / p_Step + 0.5) * p_Step
@@ -170,7 +170,7 @@ function TerrainEdits:ApplyAgainFrom(p_Index)
 
 		if TerrainEdits.IsLiveOp(s_Stroke.op) then
 			self:RevertIds(s_Entry.engineIds)
-			s_Entry.engineIds = self:ApplyDabs(TerrainEdits.DecodeDabs(s_Stroke.dabs), s_Stroke.layer) or {}
+			s_Entry.engineIds = self:ApplyDabs(TerrainEdits.DecodeDabs(s_Stroke.dabs), s_Stroke) or {}
 		end
 	end
 end
@@ -209,7 +209,7 @@ function TerrainEdits:TerrainInfo()
 end
 
 ---The realm's terrain state for status lines: { live, frozen, terrain, levelLoads, count, buildOnly, refused }.
----buildOnly counts the material and heightmap strokes: the live terrain does not show them until a build.
+---buildOnly counts the heightmap strokes: the live terrain does not show them until a build.
 function TerrainEdits:Status()
 	local s_BuildOnly = 0
 
@@ -444,19 +444,21 @@ end
 -- Engine application
 
 ---@param p_D number the change at the centre: the dab's own, or a part of it for a preview
----@param p_Layer integer|nil the visual layer of paint, nil for heights
-local function ApplyEdit(p_Dab, p_D, p_Layer)
-	if p_Layer ~= nil then
-		return TerrainEditing:ApplyLayerEdit(p_Dab[1], p_Dab[2], p_Dab[3], p_D, p_Layer)
+---@param p_Stroke table the stroke of the dab
+local function ApplyEdit(p_Dab, p_D, p_Stroke)
+	if p_Stroke.op == 'paint' then
+		return TerrainEditing:ApplyLayerEdit(p_Dab[1], p_Dab[2], p_Dab[3], p_D, p_Stroke.layer)
+	elseif p_Stroke.op == 'material' then
+		return TerrainEditing:ApplyMaterialEdit(p_Dab[1], p_Dab[2], p_Dab[3], p_Stroke.material)
 	end
 
 	return TerrainEditing:ApplyHeightEdit(p_Dab[1], p_Dab[2], p_Dab[3], p_D, p_Dab[5])
 end
 
 ---@param p_Dabs table[]
----@param p_Layer integer|nil
+---@param p_Stroke table the stroke of the dabs
 ---@return table|nil engineIds, string|nil error
-function TerrainEdits:ApplyDabs(p_Dabs, p_Layer)
+function TerrainEdits:ApplyDabs(p_Dabs, p_Stroke)
 	if not self:IsAvailable() then
 		return nil, 'TerrainEditing is not available on this VU build'
 	end
@@ -464,10 +466,10 @@ function TerrainEdits:ApplyDabs(p_Dabs, p_Layer)
 	local s_Ids = {}
 
 	for _, l_Dab in ipairs(p_Dabs) do
-		local s_Id = ApplyEdit(l_Dab, l_Dab[4], p_Layer)
+		local s_Id = ApplyEdit(l_Dab, l_Dab[4], p_Stroke)
 
 		if s_Id == nil or s_Id < 0 then
-			-- "-1 if the terrain editing system is unavailable": take back what this call did.
+			-- -1 for a dab that the engine does not take: take back what this call did.
 			self:RevertIds(s_Ids)
 			return nil, 'the engine returned ' .. tostring(s_Id)
 		end
@@ -507,7 +509,7 @@ end
 
 ---Whether the loaded terrain shows the op. Other ops only reach the native terrain build.
 function TerrainEdits.IsLiveOp(p_Op)
-	return HEIGHT_OPS[p_Op] == true or p_Op == 'paint'
+	return p_Op ~= 'heightmap'
 end
 
 ---Normalises a stroke from a command / save row: { id, op, dabs = "<encoded>", author, layer?, material?,
@@ -527,7 +529,7 @@ function TerrainEdits.ReadStroke(p_Stroke, p_Id)
 
 	local s_Op = tostring(p_Stroke.op or 'raise')
 
-	if not HEIGHT_OPS[s_Op] and not RECORDED_OPS[s_Op] then
+	if not HEIGHT_OPS[s_Op] and not OTHER_OPS[s_Op] then
 		return nil, nil, 'unknown terrain operation "' .. s_Op .. '"'
 	end
 
@@ -607,7 +609,7 @@ function TerrainEdits:ApplyStroke(p_Stroke, p_Id)
 		return false, self:FrozenError(), 'frozen'
 	end
 
-	local s_Ids, s_ApplyErr = self:ApplyDabs(s_Dabs, s_Stroke.layer)
+	local s_Ids, s_ApplyErr = self:ApplyDabs(s_Dabs, s_Stroke)
 
 	if s_Ids == nil then
 		return false, s_ApplyErr
@@ -742,12 +744,12 @@ end
 
 ---Add p_D to the preview of a dab of a stroke that is being painted.
 ---@return boolean
-function TerrainEdits:PreviewDab(p_StrokeId, p_Dab, p_D, p_Layer)
+function TerrainEdits:PreviewDab(p_Stroke, p_Dab, p_D)
 	if not self:IsAvailable() or p_D == 0 or self:IsFrozen() then
 		return false
 	end
 
-	local s_Id = tostring(p_StrokeId):upper()
+	local s_Id = p_Stroke.id
 	local s_Preview = self.m_Previews[s_Id]
 
 	if s_Preview == nil then
@@ -755,7 +757,7 @@ function TerrainEdits:PreviewDab(p_StrokeId, p_Dab, p_D, p_Layer)
 		self.m_Previews[s_Id] = s_Preview
 	end
 
-	local s_EngineId = ApplyEdit(p_Dab, p_D, p_Layer)
+	local s_EngineId = ApplyEdit(p_Dab, p_D, p_Stroke)
 
 	if s_EngineId == nil or s_EngineId < 0 then
 		return false

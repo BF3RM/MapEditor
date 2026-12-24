@@ -616,6 +616,13 @@ function ProjectLevel.ImpactEffects(p_Projectile)
 	return surfaces
 end
 
+---The names of the physics material and property of a material index of the terrain, such as "Stone" and "NoCraters".
+function ProjectLevel.TerrainMaterial(p_Index)
+	local names = MaterialNames()
+	local pair = ImpactGrid().materialPairs[(p_Index & 0xFFFFFF) + 1]
+	return names[MaterialOf(pair) + 1], names[(pair.physicsPropertyIndex & 0xFF) + 1]
+end
+
 -- The physics property of the belly of a soldier. The head takes more, the legs a little less.
 local BODY_PROPERTY = 66
 

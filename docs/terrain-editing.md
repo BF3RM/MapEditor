@@ -24,7 +24,7 @@ It paints the level's heightfield through VU's
   - **Visual Layers:** the terrain's native layers as Rime reads them, with the scatter meshes of each,
     and **Paint selected layer**. Its strength is in percent, and at 100 % the centre of the brush is covered
     in a fifth of a second. Shift erases coverage;
-  - **Physical Materials:** the terrain's material grid indices, with the background marked, and
+  - **Physical Materials:** the physical materials of the terrain by name, with the background marked, and
     **Paint selected material**;
   - **Heightmap:** **Export** writes a raw 16-bit `.r16` with a `.json` sidecar. **Import** takes a file name
     in the server's `Admin/Authoring/terrain/`, previews its size, height range, changed samples, coverage
@@ -32,15 +32,16 @@ It paints the level's heightfield through VU's
   - **Strokes:** every stroke of the project, the newest first, with its brush radius. A click selects a stroke
     and draws a white outline around it in the level. **Delete** in its row, or the Delete key, takes it out.
 
-  Layer strokes change the ground, its grass and its scattered meshes at once. Material and heightmap strokes
-  apply only when the project is built. When the loaded terrain does not support one, the panel shows Rime's
-  reason.
+  Layer strokes change the ground, its grass and its scattered meshes at once. Material strokes change
+  footsteps, bullet impacts and craters at once. Heightmap strokes apply only when the project is built. When the
+  loaded terrain does not support one, the panel shows Rime's reason.
 
-  While the brush is on, an outline shows each layer stroke in the color that its layer has in the panel.
-  Strokes that erase have a darker outline. The outline follows the border of the stroke. A higher layer covers
-  a lower one, in any order of the strokes. A map of the game shows a layer only where its terrain has a shader
-  that draws the layer together with the layers that are there. Where it has none, the brush is red and the
-  panel says so. A build leaves out the same places and warns about them.
+  A material does not change the look of the ground. While you paint materials, an outline shows each material
+  stroke in the color that its material has in the panel. The newest stroke counts where strokes overlap.
+
+  A higher layer covers a lower one, in any order of the strokes. A map of the game shows a layer only where its
+  terrain has a shader that draws the layer together with the layers that are there. Where it has none, the brush
+  is red and the panel says so. A build leaves out the same places and warns about them.
 
   The brush is off while a Test Build runs, because the server takes no edits then.
 - **Keys:**

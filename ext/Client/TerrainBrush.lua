@@ -17,8 +17,8 @@
 ---    at once. On release the stroke goes to the WebUI (TerrainStrokeFinished), which turns it into
 ---    one undoable ApplyTerrainStrokeCommand. When that command comes back from the server the
 ---    preview is swapped for the real stroke (TerrainEdits:ApplyStroke), in the same frame.
----    Material strokes are painted the same way but have no live preview: only the native terrain build
----    applies them. Outlines show where the layers are painted, in the colours of the panel;
+---    A material does not change the look of the ground, so outlines show where the materials are painted,
+---    in the colours of the panel;
 ---  * MapEditor:TerrainRequest from the WebUI goes to the server (TerrainEditManager:OnRequest) and its
 ---    answer comes back to the WebUI's vext.request.
 TerrainBrush = class 'TerrainBrush'
@@ -115,7 +115,7 @@ function TerrainBrush:ResetVars()
 	self.m_PlumbCenter = nil
 	self.m_DrawnFrames = 0
 	self.m_StrokesSent = 0
-	-- The outlines of the project's paint strokes by id, and the strokes that they were made from.
+	-- The outlines of the project's material strokes by id, and the strokes that they were made from.
 	self.m_Outlines = {}
 	self.m_OutlinedCount = 0
 	self.m_OutlinedHeights = 0
@@ -140,9 +140,9 @@ local function ReadIndex(p_Value)
 	return s_Index ~= nil and s_Index >= 0 and s_Index or nil
 end
 
----MapEditor:TerrainBrush { active, op, radius, strength, target, layer, material, layerColors, stroke } -- target: flatten
----elevation in metres or null (the ground under the first press); layer / material: native indices for
----the paint / material ops; layerColors: { r, g, b } from 0 to 255 for each layer, which repeat; stroke: the id of
+---MapEditor:TerrainBrush { active, op, radius, strength, target, layer, material, materialColors, stroke }
+---target: flatten elevation in metres or null (the ground under the first press); layer / material: native indices for
+---the paint / material ops; materialColors: [material index as text] = { r, g, b } from 0 to 255; stroke: the id of
 ---the stroke that is selected in the panel, or null.
 function TerrainBrush:OnSettings(p_Json)
 	local s_Ok, s_Settings = pcall(function() return json.decode(p_Json) end)
@@ -173,7 +173,7 @@ function TerrainBrush:OnSettings(p_Json)
 	self.m_Settings.target = type(s_Settings.target) == 'number' and s_Settings.target or nil
 	self.m_Settings.layer = ReadIndex(s_Settings.layer)
 	self.m_Settings.material = ReadIndex(s_Settings.material)
-	self.m_Settings.layerColors = s_Settings.layerColors
+	self.m_Settings.materialColors = s_Settings.materialColors
 
 	if s_Settings.stroke ~= self.m_Settings.stroke then
 		self.m_Settings.stroke = s_Settings.stroke
@@ -436,8 +436,7 @@ function TerrainBrush:PaintStep(p_Delta)
 
 	s_Delta = s_Delta or self:RecordedDelta(s_Dab, p_Delta)
 
-	if not TerrainEdits.IsLiveOp(s_Stroke.op) or
-		TerrainEdits:PreviewDab(s_Stroke.id, s_Dab, s_Delta, s_Stroke.layer) then
+	if TerrainEdits:PreviewDab(s_Stroke, s_Dab, s_Delta) then
 		s_Dab[4] = s_Dab[4] + s_Delta
 	end
 end
@@ -618,12 +617,11 @@ local function Outline(p_Dabs, p_Color)
 	return s_Outline
 end
 
----The outline of a paint stroke in the color of its layer, darker when it erases.
-function TerrainBrush:PaintOutline(p_Stroke, p_Dabs)
-	local s_Rgb = self.m_Settings.layerColors[p_Stroke.layer % #self.m_Settings.layerColors + 1]
-	local s_Color = Vec4(s_Rgb[1] / 255, s_Rgb[2] / 255, s_Rgb[3] / 255, 1)
+---The outline of a material stroke in the color of its material.
+function TerrainBrush:MaterialOutline(p_Stroke, p_Dabs)
+	local s_Rgb = self.m_Settings.materialColors[tostring(p_Stroke.material)]
 
-	return Outline(p_Dabs, p_Dabs[1][4] < 0 and Scaled(s_Color, 0.4) or s_Color)
+	return Outline(p_Dabs, s_Rgb and Vec4(s_Rgb[1] / 255, s_Rgb[2] / 255, s_Rgb[3] / 255, 1) or m_White)
 end
 
 ---Makes the outlines of new strokes. A height stroke can move the ground under all of them.
@@ -635,15 +633,15 @@ function TerrainBrush:UpdateOutlines()
 		return
 	end
 
-	local s_Paint = {}
+	local s_Materials = {}
 
 	for _, l_Stroke in ipairs(s_Strokes) do
-		if l_Stroke.op == 'paint' then
-			table.insert(s_Paint, l_Stroke)
+		if l_Stroke.op == 'material' then
+			table.insert(s_Materials, l_Stroke)
 		end
 	end
 
-	local s_Heights = #s_Strokes - #s_Paint
+	local s_Heights = #s_Strokes - #s_Materials
 	local s_Known = s_Heights == self.m_OutlinedHeights and self.m_Outlines or {}
 	self.m_OutlinedCount = #s_Strokes
 	self.m_OutlinedHeights = s_Heights
@@ -651,9 +649,9 @@ function TerrainBrush:UpdateOutlines()
 	self.m_SelectedOutline = nil
 	self.m_Outlines = {}
 
-	for _, l_Stroke in ipairs(s_Paint) do
+	for _, l_Stroke in ipairs(s_Materials) do
 		self.m_Outlines[l_Stroke.id] = s_Known[l_Stroke.id]
-			or self:PaintOutline(l_Stroke, TerrainEdits.DecodeDabs(l_Stroke.dabs))
+			or self:MaterialOutline(l_Stroke, TerrainEdits.DecodeDabs(l_Stroke.dabs))
 	end
 end
 
@@ -669,7 +667,7 @@ function TerrainBrush:SelectedOutline()
 end
 
 function TerrainBrush:UpdateStrokeOutline(p_Delta)
-	if self.m_Stroke == nil or self.m_Stroke.op ~= 'paint' then
+	if self.m_Stroke == nil or self.m_Stroke.op ~= 'material' then
 		self.m_StrokeOutline = nil
 		return
 	end
@@ -677,7 +675,7 @@ function TerrainBrush:UpdateStrokeOutline(p_Delta)
 	self.m_StrokeOutlineAge = self.m_StrokeOutlineAge + p_Delta
 
 	if self.m_StrokeOutline == nil or self.m_StrokeOutlineAge >= OUTLINE_REFRESH then
-		self.m_StrokeOutline = self:PaintOutline(self.m_Stroke, self.m_Stroke.dabs)
+		self.m_StrokeOutline = self:MaterialOutline(self.m_Stroke, self.m_Stroke.dabs)
 		self.m_StrokeOutlineAge = 0
 	end
 end
@@ -700,17 +698,20 @@ function TerrainBrush:OnDraw()
 		return
 	end
 
-	self:UpdateOutlines()
+	-- The page selects a material only after it knows the colours.
+	if self:Op() == 'material' and self.m_Settings.material ~= nil then
+		self:UpdateOutlines()
 
-	for _, l_Outline in pairs(self.m_Outlines) do
-		DrawOutline(l_Outline)
+		for _, l_Outline in pairs(self.m_Outlines) do
+			DrawOutline(l_Outline)
+		end
+
+		if self.m_StrokeOutline ~= nil then
+			DrawOutline(self.m_StrokeOutline)
+		end
 	end
 
 	DrawOutline(self:SelectedOutline())
-
-	if self.m_StrokeOutline ~= nil then
-		DrawOutline(self.m_StrokeOutline)
-	end
 
 	if self.m_Hit == nil then
 		return

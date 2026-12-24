@@ -3,6 +3,7 @@
 -- editor names a file there and never gives a path.
 local AssetServer = require "AssetServer"
 local TerrainBuild = require "TerrainBuild"
+local ProjectLevel = require "__shared/ProjectLevel"
 
 local m_Logger = Logger("TerrainServer", true)
 
@@ -82,6 +83,17 @@ local function InfoFromLayers(p_Report)
 		heightmap = { export = true, import = p_Report.writable == true },
 		reasons = {}
 	}
+
+	if type(p_Report.materials) == 'table' then
+		local s_Names = {}
+
+		for _, l_Index in ipairs(p_Report.materials.palette) do
+			local s_Material, s_Property = ProjectLevel.TerrainMaterial(l_Index)
+			s_Names[('%d'):format(l_Index)] = s_Material .. ', ' .. s_Property:gsub('(%l)(%u)', '%1 %2'):lower()
+		end
+
+		p_Report.materials.names = s_Names
+	end
 
 	-- Rime can paint every layer on the ground of a new map (create_level), except layer 0, which covers all of it.
 	if MapProject:IsLoaded() then
