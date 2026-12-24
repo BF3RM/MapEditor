@@ -115,9 +115,9 @@
 					:key="layer.index"
 					class="row"
 					:class="{ active: paintLayer === layer.index }"
-					@click="selectLayer(layer.index)"
+					@click="selectLayer(paintLayer === layer.index ? null : layer.index)"
 				>
-					<span class="row-name">{{ layer.name || 'Layer ' + layer.index }}</span>
+					<span class="row-name">{{ layerName(layer.index) }}</span>
 					<span
 						v-if="layer.scatter && layer.scatter.length"
 						class="row-detail"
@@ -138,6 +138,33 @@
 				<div v-if="info.paint !== true" class="hint">
 					{{ reason('paint', 'Layer painting is not available on this level.') }}
 				</div>
+
+				<div class="section-title">
+					{{ paintLayer === null ? 'Layer Textures' : 'Textures of ' + layerName(paintLayer) }}
+				</div>
+				<template v-for="entry in shownTextures">
+					<div :key="entry.textures[0] + entry.scale" class="field">
+						<div class="value" :title="entry.textures.join('\n')">
+							{{ entry.textures.map(textureTitle).join(', ') }}
+						</div>
+						<input
+							v-tooltip="'Metres that one repeat covers'"
+							class="number"
+							type="text"
+							:value="textureSize(entry)"
+							@keyup.enter="$event.target.blur()"
+							@blur="commitTextureSize(entry, $event)"
+						/>
+						<span class="unit">m</span>
+						<div class="action small" @click="openShader(entry.surface)">Open shader</div>
+					</div>
+					<div v-if="alsoShows(entry)" :key="'also' + entry.textures[0] + entry.scale" class="hint">
+						Also changes {{ alsoShows(entry) }}.
+					</div>
+				</template>
+				<div v-if="layerTextures.pending" class="hint">Working on the textures...</div>
+				<div v-else-if="layerTextures.error" class="error">{{ layerTextures.error }}</div>
+				<div v-else-if="!shownTextures.length" class="hint">No repeated textures were found.</div>
 
 				<div class="section-title">Color</div>
 				<div v-if="info.color === true" class="field">
@@ -278,6 +305,15 @@ import {
 	usesCoverage
 } from '@/script/modules/TerrainBrush';
 import { ITerrainStroke, OP_NAMES, TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
+import {
+	ILayerTextures,
+	LayerTextureCommand,
+	layerTextures,
+	requestLayerTextures,
+	textureTitle
+} from '@/script/modules/LayerTextures';
+import { liveShaders } from '@/script/modules/AssetSession';
+import { openShader } from '@/script/modules/SurfaceLibrary';
 import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
@@ -336,6 +372,10 @@ export default class TerrainDocument extends Vue {
 	testing = false;
 	HEIGHTMAP_FOLDER = 'Admin/Authoring/terrain/';
 
+	layerTextures = layerTextures;
+	textureTitle = textureTitle;
+	openShader = openShader;
+
 	info: ITerrainReply | null = null;
 	infoError = '';
 	busy = false;
@@ -346,6 +386,7 @@ export default class TerrainDocument extends Vue {
 	imported = '';
 
 	private flashTimer: any = null;
+	private texturesTimer: any = null;
 	private boundChanged = this.onBrushChanged.bind(this);
 	private boundStrokes = this.onStrokes.bind(this);
 	private boundLevel = this.onLevelLoaded.bind(this);
@@ -375,6 +416,18 @@ export default class TerrainDocument extends Vue {
 		if (shown && !this.info) {
 			this.readInfo();
 		}
+		if (shown) this.readTextures();
+	}
+
+	/** The edited surfaces arrive one after the other. */
+	@Watch('liveSurfaces')
+	readTextures() {
+		clearTimeout(this.texturesTimer);
+		if (this.shown) this.texturesTimer = setTimeout(requestLayerTextures, 500);
+	}
+
+	get liveSurfaces() {
+		return liveShaders.surfaces;
 	}
 
 	/** Layer and material indices belong to the previous level's terrain. */
@@ -385,13 +438,56 @@ export default class TerrainDocument extends Vue {
 		this.imported = '';
 		this.selectLayer(null);
 		this.selectMaterial(null);
+		layerTextures.entries = [];
 		if (this.shown) {
 			this.readInfo();
+			this.readTextures();
 		}
 	}
 
 	get layers(): ILayer[] {
 		return this.info && Array.isArray(this.info.layers) ? this.info.layers : [];
+	}
+
+	/** The textures of the selected layer, or of all layers. */
+	get shownTextures(): ILayerTextures[] {
+		const layer = this.paintLayer;
+		return layerTextures.entries.filter((entry) => layer === null || entry.layers.includes(layer));
+	}
+
+	layerName(index: number): string {
+		const layer = this.layers.find((item) => item.index === index);
+		return (layer && layer.name) || 'Layer ' + index;
+	}
+
+	/** The other layers that show the textures. */
+	alsoShows(entry: ILayerTextures): string {
+		if (this.paintLayer === null) return '';
+		return entry.layers
+			.filter((index) => index !== this.paintLayer)
+			.map(this.layerName)
+			.join(', ');
+	}
+
+	textureSize(entry: ILayerTextures): string {
+		return String(Number(entry.size.toPrecision(4)));
+	}
+
+	commitTextureSize(entry: ILayerTextures, e: Event) {
+		const input = e.target as HTMLInputElement;
+		const size = parseFloat(input.value.replace(',', '.'));
+		if (size > 0 && input.value !== this.textureSize(entry)) {
+			const { textures, scale } = entry;
+			window.editor.execute(
+				new LayerTextureCommand(
+					'Change size of ' + textureTitle(textures[0]),
+					{ textures, scale, size },
+					{ textures, scale, size: entry.size }
+				)
+			);
+		} else {
+			input.value = this.textureSize(entry);
+		}
 	}
 
 	get canExport(): boolean {
@@ -532,8 +628,7 @@ export default class TerrainDocument extends Vue {
 	strokeName(stroke: ITerrainStroke): string {
 		const name = OP_NAMES[stroke.op] || stroke.op;
 		if (stroke.op === 'paint') {
-			const layer = this.layers.find(({ index }) => index === stroke.layer);
-			return name + ': ' + ((layer && layer.name) || 'Layer ' + stroke.layer);
+			return name + ': ' + this.layerName(stroke.layer as number);
 		}
 		if (stroke.op === 'color') return name + ': ' + stroke.color;
 		return stroke.op === 'material' ? name + ': ' + this.materialName(stroke.material as number) : name;

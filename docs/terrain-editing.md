@@ -24,6 +24,10 @@ It paints the level's heightfield through VU's
   - **Visual Layers:** the terrain's native layers as Rime reads them, with the scatter meshes of each,
     and **Paint selected layer**. Its strength is in percent, and at 100 % the centre of the brush is covered
     in a fifth of a second. Shift erases coverage;
+  - **Layer Textures:** the textures that the selected layer repeats, or those of all layers when none is selected,
+    and the metres that one repeat covers. A new size shows at once for everybody and is one undo step. Layers that
+    show a texture with one size change together, and the panel names them. **Open shader** opens a ground surface with
+    the texture in the shader editor, for all other changes;
   - **Color:** a color for the color map of the terrain and **Paint color**. The game multiplies the ground with
     the color map. Gray (`#808080`) leaves it as it is. Shift erases painted color. A terrain
     without a color map cannot be painted;
@@ -77,6 +81,7 @@ It paints the level's heightfield through VU's
 | The realm's edit layer | `ext/Shared/Modules/TerrainEdits.lua` |
 | Persistence, late join, project load | `ext/Server/TerrainEditManager.lua` |
 | Native layers, heightmap export, preview and import (Rime inspections) | `ext/Server/TerrainServer.lua` |
+| Layer textures | `WebUI/src/script/modules/LayerTextures.ts`, `ext/Server/TerrainServer.lua`, `ext/Server/ShaderEditServer.lua` |
 | Strokes in Rime's form for the build | `ext/Server/TerrainBuild.lua` |
 | Test verbs | `ext/Server/DevHarness.lua` (`mapeditor.terrain ...`) |
 

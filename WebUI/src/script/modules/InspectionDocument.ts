@@ -83,6 +83,10 @@ const MODE_LABELS: Record<string, string> = {
 // The engine draws with Dx11 programs only.
 export const SHADER_PATH = 'Dx11';
 
+// The edits that the shader editor made on a program. The Terrain panel makes the ones that add nodes.
+const shaderEdits = (programs: ProgramEdits[] | undefined, program?: string) =>
+	programs?.find((live) => live.program === program && !live.additions?.length);
+
 // Compares edit lists. Edits that went through the game's JSON come back with their fields in another order.
 function editsKey(edits: ShaderEdit[]) {
 	return JSON.stringify(
@@ -670,9 +674,9 @@ export default class InspectionDocument extends Vue {
 	}
 	// The edits the game runs that were made on the shown program, whoever applied them.
 	get liveEdit() {
-		return this.liveSurface?.programs.find((live) => live.program === this.program?.id);
+		return shaderEdits(this.liveSurface?.programs, this.program?.id);
 	}
-	// The edits the game runs that were made on the surface's other programs. Apply and Revert in game keep them.
+	// The other edits of the surface that the game runs. Apply and Revert in game keep them.
 	get otherLiveEdits() {
 		return (this.liveSurface?.programs || []).filter((live) => live !== this.liveEdit);
 	}
@@ -923,8 +927,8 @@ export default class InspectionDocument extends Vue {
 			else if (!report.surfaceKey) this.message = 'No program of the surface takes these edits. See Details.';
 			else if (!apply) this.message = 'Preview of the regenerated surface.';
 			else {
-				const programs = liveShaders.surfaces[report.surfaceKey]?.programs || [];
-				if (programs.some((live) => live.program === program && editsKey(live.edits) === key)) {
+				const live = shaderEdits(liveShaders.surfaces[report.surfaceKey]?.programs, program);
+				if (live && editsKey(live.edits) === key) {
 					const missing = report.diagnostics.find(({ code }) => code === 'missing_program');
 					this.message = 'The game runs the edited surface.' + (missing ? ' ' + missing.message : '');
 					if (report.privateSurface) this.pointMaterial(report.privateSurface);

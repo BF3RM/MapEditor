@@ -2,6 +2,7 @@
 -- Each one is a Rime inspection through AssetServer. Heightmaps are files in Admin/Authoring/terrain/ on the server. The
 -- editor names a file there and never gives a path.
 local AssetServer = require "AssetServer"
+local ShaderEditServer = require "ShaderEditServer"
 local TerrainBuild = require "TerrainBuild"
 local ProjectLevel = require "__shared/ProjectLevel"
 
@@ -15,6 +16,14 @@ local NEW_MAP_LAYERS = { 'Rock on slopes', 'Light sand', 'Pebbles', 'Wet ground'
 -- The layers report of the loaded level. Native layers do not change while it stays loaded.
 local m_Layers = nil
 local m_LayersWaiting = nil
+
+-- The layer textures, as Rime last reported them, and the revision of the edited surfaces they belong to.
+local m_Textures = nil
+local m_TexturesRevision = nil
+
+-- The requests for layer textures that wait, as { args, reply }. Each one starts from the surfaces that the one before
+-- it left.
+local m_TextureRequests = {}
 
 -- Imported heightmaps previewed on this server, by source name. Import accepts only these.
 local m_Previewed = {}
@@ -239,6 +248,72 @@ TerrainEditManager:RegisterRequest('importHeightmap', function(p_Player, p_Args,
 	p_Reply({ ok = true, stroke = { id = s_Id, op = 'heightmap', source = p_Args.source } })
 end)
 
+local function NextTextureRequest()
+	local s_Args, s_Reply = table.unpack(m_TextureRequests[1])
+	local s_Revision = ShaderEditServer:Revision()
+
+	local function s_Finish(p_Answer)
+		table.remove(m_TextureRequests, 1)
+		s_Reply(p_Answer)
+
+		if #m_TextureRequests > 0 then
+			NextTextureRequest()
+		end
+	end
+
+	if s_Args.textures == nil and m_TexturesRevision == s_Revision then
+		s_Finish({ ok = true, textures = m_Textures })
+		return
+	end
+
+	local s_Surfaces = {}
+
+	for _, l_Entry in ipairs(ShaderEditServer:Snapshot()) do
+		if l_Entry.name == nil then
+			table.insert(s_Surfaces, { surfaceKey = l_Entry.surfaceKey, programs = l_Entry.programs })
+		end
+	end
+
+	Inspect({
+		kind = 'terrain-textures',
+		surfaces = #s_Surfaces > 0 and s_Surfaces or nil,
+		textures = s_Args.textures,
+		scale = s_Args.scale,
+		size = s_Args.size
+	}, function(p_Report, p_Message)
+		if p_Report == nil then
+			s_Finish({ ok = false, message = p_Message })
+		elseif BuildTest:IsActive() then
+			s_Finish({ ok = false, message = BuildTest.RUNNING_ERROR })
+		elseif ShaderEditServer:Revision() ~= s_Revision then
+			-- A shader edit came in between.
+			NextTextureRequest()
+		else
+			if s_Args.textures ~= nil then
+				ShaderEditServer:Replace(p_Report.surfaces)
+			end
+
+			m_Textures = p_Report.textures
+			m_TexturesRevision = ShaderEditServer:Revision()
+			s_Finish({ ok = true, textures = m_Textures })
+		end
+	end)
+end
+
+-- Without textures to change this only reports.
+TerrainEditManager:RegisterRequest('layerTextures', function(p_Player, p_Args, p_Reply)
+	table.insert(m_TextureRequests, { p_Args, p_Reply })
+
+	if #m_TextureRequests == 1 then
+		NextTextureRequest()
+	end
+end)
+
 Events:Subscribe('Level:Destroy', function()
 	m_Layers = nil
+
+	-- A change is for the level that goes away.
+	for _, l_Request in ipairs(m_TextureRequests) do
+		l_Request[1] = {}
+	end
 end)

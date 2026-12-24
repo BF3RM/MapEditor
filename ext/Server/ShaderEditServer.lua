@@ -6,6 +6,8 @@ local ShaderEditServer = {}
 local entries = {}
 -- Player name -> player, for the players whose level has loaded
 local receivers = {}
+-- Counts the changes of the entries
+local revision = 0
 
 -- An entry goes out whole, with the edits by the program they were made on and the surface the programs belong to, so
 -- that any viewer can show and revert them.
@@ -15,6 +17,7 @@ end
 
 local function store(entry)
 	entries[entry.surfaceKey] = entry
+	revision = revision + 1
 	for _, player in pairs(receivers) do send(player, entry) end
 end
 
@@ -70,10 +73,27 @@ end
 function ShaderEditServer:Revert(key)
 	if not entries[key] then return false end
 	entries[key] = nil
+	revision = revision + 1
 	for _, player in pairs(receivers) do
 		NetEvents:SendToLocal('MapEditor:ShaderEditRevert', player, key)
 	end
 	return true
+end
+
+function ShaderEditServer:Revision()
+	return revision
+end
+
+-- Stores the surfaces of Rime's layer texture report. A surface without a database has no edits left.
+function ShaderEditServer:Replace(surfaces)
+	for _, surface in ipairs(surfaces) do
+		if isEntry(surface) then
+			store(surface)
+		else
+			ShaderEditServer:Revert(surface.surfaceKey)
+		end
+	end
+	BuildTest:Changed()
 end
 
 -- The edited surfaces as a plain array, for saving and export. data is the surface's shader database in base64, and
@@ -126,6 +146,7 @@ end)
 Events:Subscribe('Level:Destroy', function()
 	entries = {}
 	receivers = {}
+	revision = revision + 1
 end)
 
 return ShaderEditServer
