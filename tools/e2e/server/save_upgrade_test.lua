@@ -239,10 +239,12 @@ Check('a chain override becomes a set record', s_Record ~= nil and s_Record.op =
 
 print('settings of a 0.1.3 save that this release does not read')
 local _, s_Lost = PM:UpgradeSaveStructure({ header = { saveVersion = '0.1.3', bundleManifest = { packs = { 'coop' } } },
-	data = { { guid = 'A', timeStamp = 1, isSelectable = false } } })
-Check('the author is told', s_Lost ~= nil and s_Lost:find('packs: coop', 1, true) ~= nil and s_Lost:find('selected again: 1', 1, true) ~= nil, s_Lost)
-local _, s_Nothing = PM:UpgradeSaveStructure({ header = { saveVersion = '0.1.3' }, data = { { guid = 'A', timeStamp = 1 } } })
-Check('a save without them has no message', s_Nothing == nil, s_Nothing)
+	data = { { guid = 'A', timeStamp = 1 } } })
+Check('the author is told', s_Lost ~= nil and s_Lost:find('packs: coop', 1, true) ~= nil, s_Lost)
+local s_Kept, s_Nothing = PM:UpgradeSaveStructure({ header = { saveVersion = '0.1.3' },
+	data = { { guid = 'A', timeStamp = 1, isSelectable = false }, { guid = 'B', timeStamp = 2 } } })
+Check('an object that cannot be selected stays so, without a message', s_Nothing == nil and s_Kept.data[1].isSelectable == false and
+	s_Kept.data[2].isSelectable == nil, s_Nothing)
 
 print('newer format')
 local s_Refused, s_Msg = PM:UpgradeSaveStructure({ header = { saveVersion = '0.3.1' }, data = {} })

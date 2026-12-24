@@ -29,6 +29,8 @@ Hold the right mouse button to look around, and fly with **W**, **A**, **S** and
   **All maps** has every object of the game. The level does not load again for most of them
   ([more](objects-of-the-game.md)).
 - **Select:** click an object in the level or in the Outliner. A click with **Ctrl** adds one.
+- **Click through:** the dotted square next to the eye in the Outliner makes clicks in the level go through an object. The
+  project keeps it.
 - **Move, turn, scale:** the buttons at the top, or type the numbers in Details.
 - **Copy:** **Ctrl D** makes a copy. **Edit > Duplicate in a Row** makes many at equal distances.
 - **Undo:** **Ctrl Z**, and **Ctrl Shift Z** to do it again. The panel **History** lists the steps.

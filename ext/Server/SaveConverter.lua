@@ -523,35 +523,20 @@ end
 ---What a save has that this release does not read, for the author.
 ---@return string|nil note
 function SaveConverter.LostSettings(p_ProjectSave)
-	local s_Notes = {}
-	local s_Count = 0
-
-	for _, l_Entry in ipairs(p_ProjectSave.data or {}) do
-		s_Count = s_Count + (l_Entry.isSelectable == false and 1 or 0)
-	end
-
-	if s_Count > 0 then
-		table.insert(s_Notes, 'Objects that can be selected again: ' .. s_Count .. '.')
-	end
-
 	local s_Manifest = p_ProjectSave.header.bundleManifest
 
-	if type(s_Manifest) == 'table' and next(s_Manifest) ~= nil then
-		local s_Packs = {}
-
-		for _, l_Pack in ipairs(type(s_Manifest.packs) == 'table' and s_Manifest.packs or {}) do
-			table.insert(s_Packs, tostring(l_Pack))
-		end
-
-		table.insert(s_Notes, 'The content that this project loaded was not taken over' ..
-			(#s_Packs > 0 and ' (packs: ' .. table.concat(s_Packs, ', ') .. ')' or '') .. '. Add what it needs as dependencies.')
-	end
-
-	if #s_Notes == 0 then
+	if type(s_Manifest) ~= 'table' or next(s_Manifest) == nil then
 		return nil
 	end
 
-	local s_Note = table.concat(s_Notes, ' ')
+	local s_Packs = {}
+
+	for _, l_Pack in ipairs(type(s_Manifest.packs) == 'table' and s_Manifest.packs or {}) do
+		table.insert(s_Packs, tostring(l_Pack))
+	end
+
+	local s_Note = 'The content that this project loaded was not taken over' ..
+		(#s_Packs > 0 and ' (packs: ' .. table.concat(s_Packs, ', ') .. ')' or '') .. '. Add what it needs as dependencies.'
 	m_Logger:Warning(s_Note)
 
 	return s_Note

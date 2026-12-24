@@ -73,6 +73,8 @@ jobs:
         run: lua5.4 tools/e2e/server/undone_move_test.lua
       - name: Undone variation test
         run: lua5.4 tools/e2e/server/undone_variation_test.lua
+      - name: Selectable test
+        run: lua5.4 tools/e2e/server/selectable_test.lua
       - name: Unplaced objects test
         run: lua5.4 tools/e2e/server/unplaced_objects_test.lua
       - name: Asset recipe test

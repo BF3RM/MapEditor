@@ -267,6 +267,8 @@ export default class InfiniteTreeComponent extends Vue {
 			if (!control) {
 				if (cls.indexOf('enable-container') !== -1) {
 					control = 'enable';
+				} else if (cls.indexOf('raycast-container') !== -1) {
+					control = 'raycast';
 				} else if (cls.indexOf('selectable-container') !== -1) {
 					control = 'select';
 				} else if (cls.indexOf('expand-container') !== -1) {
@@ -295,9 +297,9 @@ export default class InfiniteTreeComponent extends Vue {
 		// it from here. Fire ONCE, on mousedown only: a toggle fired on both mousedown AND
 		// click would cancel itself out. The multi-select checkbox and the expand chevron keep
 		// their own working per-row handlers, so we just skip them (no row-select).
-		if (control === 'enable') {
+		if (control === 'enable' || control === 'raycast') {
 			if (e.type === 'mousedown') {
-				this.$emit('node-toggle-enable', { node, event: e });
+				this.$emit('node-toggle-' + control, { node, event: e });
 			}
 			return;
 		}

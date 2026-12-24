@@ -1382,6 +1382,15 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_R
 						gameObjectTransferData = { guid = s_Guid }
 					})
 				end
+
+				if l_GameObjectSaveData.isSelectable == false then
+					table.insert(s_SaveFileCommands, {
+						guid = s_Guid,
+						sender = "LoadingSaveFile",
+						type = CommandActionType.SetSelectableCommand,
+						gameObjectTransferData = { guid = s_Guid, isSelectable = false }
+					})
+				end
 			end
 		elseif l_GameObjectSaveData.origin == GameObjectOriginType.CustomChild then
 			-- TODO Fool: Handle custom objects' children, they should be handled after the parent is spawned
@@ -1401,6 +1410,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_R
 					gameEntities = {},
 					-- not `isEnabled or true`: false or true is true, so a disabled object came back enabled
 					isEnabled = l_GameObjectSaveData.isEnabled ~= false,
+					isSelectable = l_GameObjectSaveData.isSelectable ~= false,
 					isDeleted = l_GameObjectSaveData.isDeleted or false,
 					overrides = l_GameObjectSaveData.overrides,
 					parts = l_GameObjectSaveData.parts

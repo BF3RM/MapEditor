@@ -361,7 +361,11 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 	return s_Best
 end
 
----The guid of the object under the cursor, or nil. A symbol is in front of everything.
+-- How many objects that cannot be selected a click goes through.
+local MAX_PICK_CASTS = 8
+
+---The guid of the object under the cursor, or nil. A symbol is in front of everything. The ray goes through objects that
+---cannot be selected.
 ---@param p_Json string the ray
 ---@param p_FindOwner function gives the object of a hit of the engine's raycast
 local function objectUnderCursor(p_Json, p_FindOwner)
@@ -382,9 +386,18 @@ local function objectUnderCursor(p_Json, p_FindOwner)
 		end
 
 		s_From, s_Direction = LevelView:GetRay(s_Eye, s_X, s_Y)
-		local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Direction * 2000.0, RayCastFlags.DontCheckWater)
 
-		return s_Hit and p_FindOwner(s_Hit)
+		for _ = 1, MAX_PICK_CASTS do
+			local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Direction * 2000.0, RayCastFlags.DontCheckWater)
+			local s_Owner = s_Hit and p_FindOwner(s_Hit)
+			local s_GameObject = s_Owner and GameObjectManager.m_GameObjects[s_Owner]
+
+			if s_GameObject == nil or s_GameObject.isSelectable then
+				return s_Owner
+			end
+
+			s_From = s_Hit.position + s_Direction * 0.1
+		end
 	end)
 
 	return s_Ok and s_Guid or nil

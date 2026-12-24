@@ -158,6 +158,7 @@ function DevHarness:ObjectSummary(p_GameObject)
 		origin = p_GameObject.origin,
 		isDeleted = p_GameObject.isDeleted == true,
 		isEnabled = p_GameObject.isEnabled ~= false,
+		isSelectable = p_GameObject.isSelectable ~= false,
 		isPlaceholder = p_GameObject.isPlaceholder == true,
 		entities = s_Entities,
 		children = s_Children,
