@@ -6,6 +6,14 @@ local ShaderEditServer = require "ShaderEditServer"
 
 local m_Logger = Logger("ServerTransactionManager", false)
 
+-- The commands whose guid can be of an object that does not exist yet, or of a stroke.
+local MAKES_ITS_GUID = {
+	SpawnGameObjectCommand = true,
+	UndeleteGameObjectCommand = true,
+	ApplyTerrainStrokeCommand = true,
+	RevertTerrainStrokeCommand = true,
+}
+
 function ServerTransactionManager:__init()
 	m_Logger:Write("Initializing ServerTransactionManager")
 	self:RegisterVars()
@@ -407,15 +415,24 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			m_Logger:Warning("Failed to execute command: " .. l_Command.type)
 			s_SkippedCount = s_SkippedCount + 1
 
-			-- A handler that names why it refused tells the sender, whose history already holds the edit.
-			local s_Sender = s_Reason ~= nil and PlayerManager:GetPlayerByName(tostring(l_Command.sender)) or nil
+			local s_Guid = l_Command.gameObjectTransferData and l_Command.gameObjectTransferData.guid
+			local s_HasNoObject = s_Guid == nil or GameObjectManager:GetGameObject(s_Guid) == nil
+
+			if s_Reason == nil then
+				s_Reason = s_HasNoObject and not MAKES_ITS_GUID[l_Command.type] and 'the object no longer exists' or
+					'the server could not do this. Its log has the cause'
+			end
+
+			-- The history of the sender already holds the edit. A project load has no sender.
+			local s_Sender = PlayerManager:GetPlayerByName(tostring(l_Command.sender))
 
 			if s_Sender ~= nil then
 				NetEvents:SendToLocal('ServerTransactionManager:CommandRefused', s_Sender, json.encode({
-					guid = l_Command.gameObjectTransferData and l_Command.gameObjectTransferData.guid,
+					guid = s_Guid,
 					type = l_Command.type,
 					reason = s_Reason,
-					history = l_Command.history
+					history = l_Command.history,
+					final = s_HasNoObject
 				}))
 			end
 		else
