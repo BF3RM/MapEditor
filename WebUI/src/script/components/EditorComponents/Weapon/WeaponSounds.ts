@@ -10,6 +10,7 @@ import {
 	weaponArgs
 } from '@/script/modules/Gameplay';
 import type { GameplayRow, OpReply, RecordRef } from '@/script/modules/Gameplay';
+import { takeGroundPicture } from '@/script/modules/LayerTextures';
 import { asList } from '@/script/modules/VEXT';
 import { targetOf } from '@/script/modules/WeaponData';
 import type { Owner } from '@/script/modules/WeaponData';
@@ -175,7 +176,8 @@ export function buildRecordings({ base, layer }: RecordingBase, files: SoundFile
 let taking: Promise<void> | null = null;
 
 async function takeFiles() {
-	const changed = await request<{ sounds: any[]; image?: boolean }>('changedFiles');
+	const changed = await request<{ sounds: any[]; image?: boolean; ground: any[] }>('changedFiles');
+	for (const { name, file } of asList(changed.ground)) await takeGroundPicture(name, file);
 	const news: { old: string; sound: RecordRef }[] = [];
 	for (const { sound, base, layers, heardByOthers } of asList(changed.sounds)) {
 		const recipe = { base, changes: asList<LayerChange>(layers), heardByOthers: asList<string>(heardByOthers) };
@@ -185,7 +187,7 @@ async function takeFiles() {
 }
 
 // The project has copies of the author's files. This takes the files again that the author has changed since, for every
-// weapon and as one step of the history.
+// weapon as one step of the history, and for each texture of the ground as its own step.
 export function takeChangedFiles() {
 	taking = taking || takeFiles().finally(() => (taking = null));
 	return taking;

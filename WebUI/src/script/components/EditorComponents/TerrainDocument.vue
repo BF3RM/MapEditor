@@ -164,7 +164,7 @@
 							:value="item.shown.toLowerCase()"
 							:options="textureOptions(item.shown)"
 							:note="textureNote(item.texture)"
-							@open="readGroundTextures"
+							@open="readTextureChoices"
 							@input="changeTexture(item, $event)"
 						/>
 						<template v-for="entry in item.entries">
@@ -347,6 +347,7 @@ import { openShader } from '@/script/modules/SurfaceLibrary';
 import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import { FILE, authorFiles, folderNotes, readAuthorFiles } from './Weapon/AuthorFiles';
 import Picker from './Weapon/WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './Weapon/WeaponAmmunitionPicker.vue';
 import Slider from '@/script/components/widgets/Slider.vue';
@@ -422,7 +423,6 @@ export default class TerrainDocument extends Vue {
 	layerTextures = layerTextures;
 	textureTitle = textureTitle;
 	openShader = openShader;
-	readGroundTextures = readGroundTextures;
 
 	info: ITerrainReply | null = null;
 	infoError = '';
@@ -535,6 +535,11 @@ export default class TerrainDocument extends Vue {
 		return [...textures, ...layers].join(', ');
 	}
 
+	readTextureChoices() {
+		readGroundTextures();
+		readAuthorFiles('ground').catch(() => undefined);
+	}
+
 	/** The textures that the level loads, then the ground textures of the other maps. */
 	get pickerOptions(): PickerOption[] {
 		const loaded = (layerTextures.loaded || []).map((name) => ({
@@ -555,10 +560,15 @@ export default class TerrainDocument extends Vue {
 		return [...loaded, ...others];
 	}
 
-	/** The textures with the same use as the one that the ground shows. */
+	/** The author's pictures, then the textures with the same use as the one that the ground shows. */
 	textureOptions(shown: string): PickerOption[] | null {
 		if (!layerTextures.loaded) return null;
-		return this.pickerOptions.filter(({ title }) => textureUse(title!) === textureUse(shown));
+		const pictures = (authorFiles.ground || []).map((name) => ({
+			key: FILE + name,
+			label: name,
+			detail: 'your file'
+		}));
+		return [...pictures, ...this.pickerOptions.filter(({ title }) => textureUse(title!) === textureUse(shown))];
 	}
 
 	/** A texture changes at all its sizes and in all layers that show it. */
@@ -567,7 +577,7 @@ export default class TerrainDocument extends Vue {
 		for (const entry of layerTextures.entries.filter((item) => item.textures.includes(texture))) {
 			entry.layers.forEach((index) => layers.add(index));
 		}
-		const note = 'Changes ' + Array.from(layers, this.layerName).join(', ') + '.';
+		const note = 'Changes ' + Array.from(layers, this.layerName).join(', ') + '. ' + folderNotes.ground;
 		return layerTextures.catalog ? note : note + ' The server still reads the textures of other maps.';
 	}
 
@@ -580,18 +590,23 @@ export default class TerrainDocument extends Vue {
 
 	changeTexture({ texture, shown }: ITextureRow, key: string) {
 		if (key === shown.toLowerCase()) return;
-		const { title } = this.pickerOptions.find((option) => option.key === key)!;
 		const change = (replacement: string): LayerTextureChange => ({
 			textures: [texture],
 			replacement,
 			item: this.missingTexture(replacement)
 		});
+		let title: string;
+		let next: LayerTextureChange;
+		if (key.startsWith(FILE)) {
+			title = key.slice(FILE.length);
+			next = { textures: [texture], picture: title, use: textureUse(texture) };
+		} else {
+			const name = this.pickerOptions.find((option) => option.key === key)!.title!;
+			title = textureTitle(name);
+			next = change(name);
+		}
 		window.editor.execute(
-			new LayerTextureCommand(
-				'Change ' + textureTitle(shown) + ' to ' + textureTitle(title!),
-				change(title!),
-				change(shown)
-			)
+			new LayerTextureCommand('Change ' + textureTitle(shown) + ' to ' + title, next, change(shown))
 		);
 	}
 

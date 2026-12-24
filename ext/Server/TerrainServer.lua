@@ -299,13 +299,25 @@ local function NextTextureRequest()
 			m_Textures = p_Report.textures
 			m_LoadedTextures = p_Report.loaded
 			m_TexturesRevision = ShaderEditServer:Revision()
-			s_Finish({ ok = true, textures = m_Textures })
+			s_Finish({ ok = true, textures = m_Textures, replacement = s_Args.replacement })
 		end
 	end)
 end
 
--- Without textures to change this only reports. A texture that the level does not have comes with its catalog item.
+-- Without textures to change this only reports. A texture that the level does not have comes with its catalog item, or as
+-- the name of a file of the author with its use.
 TerrainEditManager:RegisterRequest('layerTextures', function(p_Player, p_Args, p_Reply)
+	if p_Args.picture ~= nil then
+		local s_Item, s_Error = ProjectObjects:PictureItem(p_Args.picture, p_Args.use)
+
+		if s_Item == nil then
+			Failed(p_Reply, s_Error)
+			return
+		end
+
+		p_Args.item, p_Args.replacement = s_Item, s_Item.name
+	end
+
 	local function s_Run(p_Error)
 		if p_Error ~= nil then
 			Failed(p_Reply, p_Error)
