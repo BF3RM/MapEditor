@@ -228,6 +228,11 @@ function ContentPacks:InferManifest(p_Header, p_Data)
 			end
 		end
 	end
+	-- What the level itself or the mapper's own mounts already bring needs no other provider.
+	local s_Mounted = {}
+	for _, l_Mount in ipairs((p_Header.bundleManifest or {}).mounts or {}) do
+		for _, l_Bundle in ipairs(l_Mount.bundles or {}) do s_Mounted[l_Bundle:lower()] = true end
+	end
 	local s_Index = _Require('BlueprintBundles')
 	if not next(s_Index) and #self.m_Packs > 0 then
 		m_Logger:Warning('Missing server blueprint index. Run tools/content_packs/prepare_editor.py before staging.')
@@ -235,16 +240,20 @@ function ContentPacks:InferManifest(p_Header, p_Data)
 	for _, l_Record in ipairs(p_Data or {}) do
 		local s_Ref = l_Record.blueprintCtrRef
 		if l_Record.origin == GameObjectOriginType.Custom and not l_Record.isDeleted and s_Ref and s_Ref.name then
-			if s_Project and not s_Project.roots[tostring(s_Ref.partitionGuid):lower()] then
-				s_Project = nil
-			end
 			local s_Owners = s_Index[s_Ref.name:lower()] or {}
-			local s_Loaded = false
+			local s_Loaded, s_InMount = false, false
 			for _, l_Name in ipairs(s_Owners) do
-				if s_Native[l_Name] then s_Loaded = true break end
+				s_Loaded = s_Loaded or s_Native[l_Name] or false
+				s_InMount = s_InMount or s_Mounted[l_Name] or false
 			end
 			if not s_Loaded then
 				for _, l_Name in ipairs(s_Owners) do s_Wanted[l_Name] = true end
+			end
+			-- An object the prepared bundle lacks replaces it with whole levels, which can fill the client's
+			-- 32-bit address space. Only do that for content which would otherwise be missing.
+			if s_Project and not s_Project.roots[tostring(s_Ref.partitionGuid):lower()]
+				and #s_Owners > 0 and not s_Loaded and not s_InMount then
+				s_Project = nil
 			end
 		end
 	end

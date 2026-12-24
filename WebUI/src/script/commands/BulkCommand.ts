@@ -12,15 +12,23 @@ export default class BulkCommand extends Command {
 	public execute() {
 		window.vext.Pause();
 		this.commands.forEach((command) => {
-			command.execute();
+			command.run('execute');
 		});
 		window.vext.Resume();
+	}
+
+	/** Only the failed part goes: the rest was done and can still be undone. */
+	public removeFailed(id: number): boolean {
+		const left = this.commands.filter((command) => !command.removeFailed(id));
+		const removed = left.length < this.commands.length;
+		this.commands = left;
+		return removed && left.length === 0;
 	}
 
 	public undo() {
 		window.vext.Pause();
 		this.commands.forEach((command) => {
-			command.undo();
+			command.run('undo');
 		});
 		window.vext.Resume();
 	}

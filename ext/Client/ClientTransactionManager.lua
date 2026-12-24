@@ -53,6 +53,7 @@ function ClientTransactionManager:RegisterEvents()
 
 	NetEvents:Subscribe('ServerTransactionManager:CommandsInvoked', self, self.OnServerCommandsInvoked)
 	NetEvents:Subscribe('ServerTransactionManager:CommandsSkipped', self, self.OnServerCommandsSkipped)
+	NetEvents:Subscribe('ServerTransactionManager:CommandsFailed', self, self.OnServerCommandsFailed)
 	NetEvents:Subscribe('ServerTransactionManager:SyncClientContext', self, self.OnSyncClientContext)
 	NetEvents:Subscribe('ServerTransactionManager:ResetVars', self, self.ResetVars)
 end
@@ -384,6 +385,44 @@ function ClientTransactionManager:OnServerCommandsSkipped(p_Count)
 	-- Counts arrive over NetEvents as floats (449.0); keep an integer so the message reads "449".
 	self.m_SyncSkippedCount = self.m_SyncSkippedCount + math.floor(tonumber(p_Count) or 0)
 	self:UpdateSyncingProgress()
+end
+
+---The server could not run these commands of ours. A drag and an inspector edit show here before the
+---server answers, so put back what the server still has, then let the WebUI drop them from its history.
+---@param p_FailedCommands table
+function ClientTransactionManager:OnServerCommandsFailed(p_FailedCommands)
+	if not self.m_IsPlayerReady then
+		return
+	end
+
+	local s_CommandActionResults = {}
+	local s_Failures = {}
+
+	for _, l_Command in ipairs(p_FailedCommands) do
+		local s_ServerState = l_Command.gameObjectTransferData
+
+		if s_ServerState == nil then
+			-- the server does not have the object: nothing to put back
+		elseif l_Command.type == CommandActionType.SetTransformCommand then
+			self:QueueCommands({ {
+				type = CommandActionType.SetTransformCommand,
+				gameObjectTransferData = { guid = s_ServerState.guid, transform = s_ServerState.transform }
+			} })
+		elseif l_Command.type == CommandActionType.SetEBXFieldCommand or l_Command.type == CommandActionType.ApplyBlueprintOverridesCommand then
+			table.insert(s_CommandActionResults, {
+				type = CARType.SetField,
+				gameObjectTransferData = { guid = s_ServerState.guid, overrides = s_ServerState.overrides or {}, replaceOverrides = true }
+			})
+		end
+
+		table.insert(s_Failures, { id = l_Command.id, type = l_Command.type, name = l_Command.name })
+	end
+
+	if #s_CommandActionResults > 0 then
+		WebUpdater:AddUpdate('HandleResponse', s_CommandActionResults)
+	end
+
+	WebUpdater:AddUpdate('CommandsFailed', s_Failures)
 end
 
 ---Queues commands for their execution
