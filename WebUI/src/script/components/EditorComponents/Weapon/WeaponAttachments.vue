@@ -304,7 +304,7 @@ import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
 import TextInput from '@/script/components/widgets/TextInput.vue';
-import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
+import type { MoveHandle, Placement } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
 import { runOp, showWaiting, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply, RecordRef } from '@/script/modules/Gameplay';
@@ -327,7 +327,6 @@ import { ammunition, readAmmunition } from './WeaponAmmunition';
 import WeaponAmmunitionPicker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import { dragged, movableObjects, moveObjects, placeHandle, placementOf } from './WeaponAttachments';
-import type { Placement } from './WeaponAttachments';
 import WeaponAttachmentOwn from './WeaponAttachmentOwn.vue';
 import WeaponAttachmentPicker from './WeaponAttachmentPicker.vue';
 import type { OtherAttachment } from './WeaponAttachmentPicker.vue';
@@ -759,11 +758,9 @@ export default class WeaponAttachments extends Vue {
 		this.close();
 	}
 
-	// The handle calls back with the position it was given, so a rotation in Details stays.
 	get handle(): MoveHandle | null {
 		if (!this.visible || !this.open || !this.movable.length) return null;
-		const { forward, up, right } = this.placement;
-		return { forward, up, right, drag: this.drag, drop: this.drop };
+		return { placement: this.placement, drag: this.drag, drop: this.drop, cancel: this.cancelDrag };
 	}
 
 	@Watch('handle', { immediate: true })
@@ -771,14 +768,18 @@ export default class WeaponAttachments extends Vue {
 		placeHandle(this.document, handle);
 	}
 
-	drag(position: Partial<Placement>) {
-		const moved = moveObjects(this.movable, { ...this.placement, ...position });
+	drag(change: Partial<Placement>) {
+		const moved = moveObjects(this.movable, { ...this.placement, ...change });
 		dragged.transforms = Object.fromEntries(moved.map(({ object, transform }) => [object.instance, transform]));
 	}
 
-	drop(position: Partial<Placement>) {
-		const objects = moveObjects(this.movable, { ...this.placement, ...position });
+	drop(change: Partial<Placement>) {
+		const objects = moveObjects(this.movable, { ...this.placement, ...change });
 		this.place(objects);
+		this.cancelDrag();
+	}
+
+	cancelDrag() {
 		dragged.transforms = {};
 	}
 
@@ -856,7 +857,7 @@ export default class WeaponAttachments extends Vue {
 	}
 
 	beforeDestroy() {
-		dragged.transforms = {};
+		this.cancelDrag();
 		this.showHandle(null);
 	}
 }

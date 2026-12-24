@@ -1,7 +1,7 @@
 import { Euler, Matrix4, Vector3 } from 'three';
 import Vue from 'vue';
 import type { PreviewAttachment, PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
-import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
+import type { MoveHandle, Placement } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
 import { runOp, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply } from '@/script/modules/Gameplay';
@@ -339,16 +339,6 @@ export function attachmentObjects(document: WeaponDocumentState): PreviewAttachm
 // The rigid objects of an attachment, which move together. The server copies those that other attachments show too.
 export function movableObjects(attachment: Attachment) {
 	return attachment.objects.filter((object) => transformOf(object));
-}
-
-// Centimetres and degrees in the weapon's space.
-export interface Placement {
-	forward: number;
-	up: number;
-	right: number;
-	turn: number;
-	tilt: number;
-	roll: number;
 }
 
 function toMatrix({ left, up, forward, trans }: PreviewTransform) {

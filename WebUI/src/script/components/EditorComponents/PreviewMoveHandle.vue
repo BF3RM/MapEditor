@@ -1,64 +1,125 @@
 <template>
-	<div>
+	<div :class="{ 'dragging-handle': dragged }">
 		<div v-if="eyeLine" class="eye-line" :style="eyeLine"></div>
-		<div
-			v-for="arm in arms"
-			:key="arm.name"
-			class="arm"
-			:class="arm.name"
-			:title="'Drag to move ' + arm.name"
-			:style="{
-				left: origin.x + 'px',
-				top: origin.y + 'px',
-				width: arm.length + 'px',
-				transform: 'rotate(' + arm.angle + 'deg)'
-			}"
-			@mousedown="press($event, arm)"
-		>
-			<div class="shaft"></div>
-			<div class="tip"></div>
-		</div>
+		<template v-if="rotates">
+			<div
+				v-for="ring in rings"
+				:key="ring.name"
+				class="ring"
+				:class="[ring.name, { dragged: dragged === ring.name }]"
+			>
+				<div
+					v-for="(piece, index) in ring.pieces"
+					:key="index"
+					class="piece"
+					:class="{ behind: piece.isBehind }"
+					:style="piece.style"
+					:title="'Drag to ' + ring.name"
+					@mousedown="turn($event, ring, piece)"
+				>
+					<div class="shaft"></div>
+				</div>
+			</div>
+		</template>
+		<template v-else>
+			<div
+				v-for="arm in arms"
+				:key="arm.name"
+				class="arm"
+				:class="[arm.name, { dragged: dragged === arm.name }]"
+				:title="'Drag to move ' + arm.name"
+				:style="arm.style"
+				@mousedown="move($event, arm)"
+			>
+				<div class="shaft"></div>
+				<div class="tip"></div>
+			</div>
+		</template>
 	</div>
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import { Vector3 } from 'three';
+import { Euler, Vector3 } from 'three';
 import { trackDrag } from '@/script/modules/Drag';
+import { keyName } from '@/script/modules/Graph';
 import type { PreviewCameraView } from './EnginePreview';
 import { pointAt } from './Weapon/WeaponSight';
 import type { Eye } from './Weapon/WeaponSight';
 
-// A position in centimetres that the author can drag in an engine preview.
-export interface MoveHandle {
+// Centimetres and degrees in the space of the previewed asset.
+export interface Placement {
 	forward: number;
 	up: number;
 	right: number;
-	drag: (position: MovePosition) => void;
-	drop: (position: MovePosition) => void;
+	turn: number;
+	tilt: number;
+	roll: number;
 }
 
-export type MovePosition = Pick<MoveHandle, 'forward' | 'up' | 'right'>;
+// Something that the author can drag in an engine preview. drag and drop get the placement of the press with the
+// dragged value changed.
+export interface MoveHandle {
+	placement: Placement;
+	drag: (placement: Placement) => void;
+	drop: (placement: Placement, dragged: keyof Placement) => void;
+	// The drag ended without a drop.
+	cancel: () => void;
+}
 
-type Axis = keyof MovePosition;
+type Side = 'forward' | 'up' | 'right';
+type Angle = 'turn' | 'tilt' | 'roll';
+
+interface ScreenVector {
+	x: number;
+	y: number;
+}
 
 interface Arm {
-	name: Axis;
+	name: Side;
 	// Pixels for each metre along the axis.
-	perMetre: { x: number; y: number };
+	perMetre: ScreenVector;
 	length: number;
-	angle: number;
+	style: Record<string, string>;
 }
 
-const armLength = 70;
+interface Ring {
+	name: Angle;
+	axis: Vector3;
+	// Where the ring is at 0 and at 90 degrees, in pixels from its centre.
+	start: ScreenVector;
+	quarter: ScreenVector;
+	pieces: { angle: number; isBehind: boolean; style: Record<string, string> }[];
+}
+
+const DEGREES = 180 / Math.PI;
+const handleSize = 70;
+const piecesOfRing = 48;
 // How far ahead of the weapon's root the eye line goes, in metres.
 const eyeLineEnd = 1.5;
 // An axis that points at the camera has no direction to drag in.
 const shortestArm = 12;
-const directions: Record<Axis, Vector3> = {
+// Below this cosine of the angle to the camera the mouse follows the front of a ring, not its circle.
+const flatRing = 0.35;
+const directions: Record<Side, Vector3> = {
 	forward: new Vector3(0, 0, 1),
 	up: new Vector3(0, 1, 0),
 	right: new Vector3(-1, 0, 0)
 };
+
+const cross = (a: ScreenVector, b: ScreenVector) => a.x * b.y - a.y * b.x;
+const wrapAngle = (degrees: number) => degrees - 360 * Math.round(degrees / 360);
+const round = (value: number, digits: number) => Number(value.toFixed(digits));
+
+function lineStyle(from: ScreenVector, to: ScreenVector) {
+	const x = to.x - from.x;
+	const y = to.y - from.y;
+	return {
+		left: from.x + 'px',
+		top: from.y + 'px',
+		width: Math.hypot(x, y) + 'px',
+		transform: 'rotate(' + Math.atan2(y, x) * DEGREES + 'deg)'
+	};
+}
 
 @Component
 export default class PreviewMoveHandle extends Vue {
@@ -67,13 +128,16 @@ export default class PreviewMoveHandle extends Vue {
 	@Prop({ required: true }) camera!: PreviewCameraView;
 	@Prop({ required: true }) width!: number;
 	@Prop({ required: true }) height!: number;
+	// Shows rings to turn it in place of the arms to move it.
+	@Prop({ default: false }) rotates!: boolean;
 	// Drawn as a line from the eye over the weapon.
 	@Prop({ default: null }) eye!: Eye | null;
 
 	stopDrag: (() => void) | null = null;
+	dragged: Side | Angle | null = null;
 
 	get position() {
-		const { forward, up, right } = this.handle;
+		const { forward, up, right } = this.handle.placement;
 		return new Vector3(-right / 100, up / 100, forward / 100);
 	}
 
@@ -85,24 +149,46 @@ export default class PreviewMoveHandle extends Vue {
 		return this.project(this.position);
 	}
 
-	get arms(): Arm[] {
-		const { origin, position } = this;
-		if (origin.depth <= 0) return [];
-		const metres = (armLength * origin.depth) / this.focalLength;
+	// The size of the handle in metres.
+	get reach() {
+		return (handleSize * this.origin.depth) / this.focalLength;
+	}
 
-		return (Object.keys(directions) as Axis[])
+	get arms(): Arm[] {
+		const { origin, position, reach } = this;
+		if (origin.depth <= 0) return [];
+
+		return (Object.keys(directions) as Side[])
 			.map((name) => {
-				const end = this.project(position.clone().addScaledVector(directions[name], metres));
+				const end = this.project(position.clone().addScaledVector(directions[name], reach));
 				const x = end.x - origin.x;
 				const y = end.y - origin.y;
 				return {
 					name,
-					perMetre: { x: x / metres, y: y / metres },
+					perMetre: { x: x / reach, y: y / reach },
 					length: Math.hypot(x, y),
-					angle: (Math.atan2(y, x) * 180) / Math.PI
+					style: lineStyle(origin, end)
 				};
 			})
 			.filter((arm) => arm.length > shortestArm);
+	}
+
+	// The angles apply in the order turn, tilt, roll, so each ring lies in the plane that only its angle turns.
+	get rings(): Ring[] {
+		if (this.origin.depth <= 0) return [];
+		const { turn, tilt } = this.handle.placement;
+		const axesAt = (x: number, y: number) =>
+			[new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map((axis) =>
+				axis.applyEuler(new Euler(x / DEGREES, y / DEGREES, 0, 'YXZ'))
+			);
+		const [x, y, z] = axesAt(0, 0);
+		const [turnedX, turnedY, turnedZ] = axesAt(0, turn);
+		const [tiltedX, tiltedY, tiltedZ] = axesAt(tilt, turn);
+		return [
+			this.ring('turn', y, z, x),
+			this.ring('tilt', turnedX, turnedY, turnedZ),
+			this.ring('roll', tiltedZ, tiltedX, tiltedY)
+		];
 	}
 
 	get eyeLine() {
@@ -112,14 +198,7 @@ export default class PreviewMoveHandle extends Vue {
 			return this.project(new Vector3(point.x, point.y, point.z));
 		});
 		if (from.depth <= 0 || to.depth <= 0) return null;
-		const x = to.x - from.x;
-		const y = to.y - from.y;
-		return {
-			left: from.x + 'px',
-			top: from.y + 'px',
-			width: Math.hypot(x, y) + 'px',
-			transform: 'rotate(' + (Math.atan2(y, x) * 180) / Math.PI + 'deg)'
-		};
+		return lineStyle(from, to);
 	}
 
 	project(point: Vector3) {
@@ -132,28 +211,103 @@ export default class PreviewMoveHandle extends Vue {
 		return { x: this.width / 2 + along(left) * scale, y: this.height / 2 - along(up) * scale, depth };
 	}
 
-	press(e: MouseEvent, arm: Arm) {
+	// start and quarter are where the ring is at 0 and at 90 degrees.
+	ring(name: Angle, axis: Vector3, start: Vector3, quarter: Vector3): Ring {
+		const { origin, position, reach } = this;
+		const points = Array.from({ length: piecesOfRing + 1 }, (_, index) => {
+			const angle = (index / piecesOfRing) * 2 * Math.PI;
+			const direction = start.clone().multiplyScalar(Math.cos(angle)).addScaledVector(quarter, Math.sin(angle));
+			return { angle, ...this.project(position.clone().addScaledVector(direction, reach)) };
+		});
+		return {
+			name,
+			axis,
+			start: this.onScreen(start),
+			quarter: this.onScreen(quarter),
+			pieces: points.slice(1).map((point, index) => ({
+				angle: points[index].angle,
+				isBehind: point.depth > origin.depth + reach / 2,
+				style: lineStyle(points[index], point)
+			}))
+		};
+	}
+
+	// Pixels from the centre of the handle to its edge in a direction.
+	onScreen(direction: Vector3): ScreenVector {
+		const end = this.project(this.position.clone().addScaledVector(direction, this.reach));
+		return { x: end.x - this.origin.x, y: end.y - this.origin.y };
+	}
+
+	move(e: MouseEvent, arm: Arm) {
+		const { x, y } = arm.perMetre;
+		const start = this.handle.placement[arm.name];
+		this.press(e, arm.name, (dx, dy) => {
+			const metres = (dx * x + dy * y) / (x * x + y * y);
+			return round(start + metres * 100, 2);
+		});
+	}
+
+	turn(e: MouseEvent, ring: Ring, piece: Ring['pieces'][number]) {
+		const start = this.handle.placement[ring.name];
+		const turnedBy = this.turning(ring, piece.angle);
+		this.press(e, ring.name, (dx, dy) => round(wrapAngle(start + turnedBy(dx, dy) * DEGREES), 1));
+	}
+
+	// How far a mouse that grabbed the ring at an angle turns it, in radians.
+	turning({ axis, start, quarter }: Ring, grabbed: number): (dx: number, dy: number) => number {
+		const { trans } = this.camera;
+		const toCamera = new Vector3(trans.x, trans.y, trans.z).sub(this.position).normalize();
+		if (Math.abs(axis.dot(toCamera)) < flatRing) {
+			const { x, y } = this.onScreen(new Vector3().crossVectors(axis, toCamera).normalize());
+			return (dx, dy) => (dx * x + dy * y) / (x * x + y * y);
+		}
+
+		const x = start.x * Math.cos(grabbed) + quarter.x * Math.sin(grabbed);
+		const y = start.y * Math.cos(grabbed) + quarter.y * Math.sin(grabbed);
+		const area = cross(start, quarter);
+		return (dx, dy) => {
+			const mouse = { x: x + dx, y: y + dy };
+			return Math.atan2(cross(start, mouse) / area, cross(mouse, quarter) / area) - grabbed;
+		};
+	}
+
+	press(e: MouseEvent, name: Side | Angle, valueAt: (dx: number, dy: number) => number) {
 		if (e.button !== 0) return;
 		e.stopPropagation();
 		this.stopDrag?.();
 
 		const { handle } = this;
-		const { x, y } = arm.perMetre;
-		const start: MovePosition = { forward: handle.forward, up: handle.up, right: handle.right };
-		let moved: MovePosition | null = null;
+		let placement: Placement | null = null;
 
+		this.dragged = name;
 		this.stopDrag = trackDrag(
 			e,
 			(dx, dy) => {
-				const metres = (dx * x + dy * y) / (x * x + y * y);
-				moved = { ...start, [arm.name]: Math.round((start[arm.name] + metres * 100) * 100) / 100 };
-				handle.drag(moved);
+				placement = { ...handle.placement, [name]: valueAt(dx, dy) };
+				handle.drag(placement);
 			},
-			(released) => released && moved && handle.drop(moved)
+			(released) => {
+				this.stopDrag = null;
+				this.dragged = null;
+				if (released && placement) handle.drop(placement, name);
+				else handle.cancel();
+			}
 		);
 	}
 
+	// Takes the drag back before the level sees the key.
+	escape(e: KeyboardEvent) {
+		if (!this.stopDrag || keyName(e) !== 'escape') return;
+		e.stopPropagation();
+		this.stopDrag();
+	}
+
+	mounted() {
+		document.addEventListener('keydown', this.escape, true);
+	}
+
 	beforeDestroy() {
+		document.removeEventListener('keydown', this.escape, true);
 		this.stopDrag?.();
 	}
 }
@@ -166,7 +320,8 @@ export default class PreviewMoveHandle extends Vue {
 	background-color: #ff5a4a;
 	pointer-events: none;
 }
-.arm {
+.arm,
+.piece {
 	position: absolute;
 	height: 14px;
 	margin-top: -7px;
@@ -180,6 +335,13 @@ export default class PreviewMoveHandle extends Vue {
 	top: 6px;
 	height: 2px;
 }
+.piece .shaft {
+	right: 0;
+}
+.behind {
+	opacity: 0.35;
+	pointer-events: none;
+}
 .tip {
 	position: absolute;
 	right: 0;
@@ -189,14 +351,21 @@ export default class PreviewMoveHandle extends Vue {
 	border-radius: 5px;
 }
 // Gameface has no currentColor.
-@each $arm, $color in (forward: #65b5ed, up: #7bc96f, right: #e8705f) {
-	.#{$arm} .shaft,
-	.#{$arm} .tip {
+@each $name, $color in (forward: #65b5ed, roll: #65b5ed, up: #7bc96f, turn: #7bc96f, right: #e8705f, tilt: #e8705f) {
+	.#{$name} .shaft,
+	.#{$name} .tip {
 		background-color: $color;
 	}
 }
+// The mouse can cross the other axes during a drag.
+.dragging-handle {
+	pointer-events: none;
+}
+.ring:hover .shaft,
 .arm:hover .shaft,
-.arm:hover .tip {
+.arm:hover .tip,
+.dragged .shaft,
+.dragged .tip {
 	background-color: #fff;
 }
 </style>

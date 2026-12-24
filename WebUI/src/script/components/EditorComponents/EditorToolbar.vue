@@ -39,43 +39,14 @@
 			Four views
 		</div>
 		<i class="me-vrule"></i>
-		<div id="tools" class="fx-tool-group">
-			<div
-				v-for="item in tools"
-				:key="item"
-				class="fx-tool-btn"
-				:class="{ active: tool === item && !terrainActive }"
-				:id="item"
-				v-tooltip="getTooltipText(item)"
-				@click="onToolClick(item)"
-			>
-				<img class="tool-icon" :src="iconFor(item)" alt="" />
-			</div>
-		</div>
-		<div id="terrainTool" class="fx-tool-group">
-			<div
-				class="fx-tool-btn"
-				:class="{ active: terrainActive }"
-				id="terrain"
-				v-tooltip="getTooltipText('terrain')"
-				@click="onTerrainClick"
-			>
-				<img class="tool-icon" :src="iconFor('terrain')" alt="" />
-			</div>
-		</div>
-		<div id="worldSpace" class="fx-tool-group">
-			<div
-				v-for="item in worldSpaces"
-				:key="item"
-				class="fx-tool-btn"
-				:class="{ active: worldSpace === item }"
-				:id="item"
-				v-tooltip="getTooltipText(item)"
-				@click="onWorldSpaceClick(item)"
-			>
-				<img class="tool-icon" :src="iconFor(item)" alt="" />
-			</div>
-		</div>
+		<ToolButtons class="tools" :tools="tools" :active="terrainActive ? '' : tool" @pick="onToolClick" />
+		<ToolButtons
+			class="tools"
+			:tools="['terrain']"
+			:active="terrainActive ? 'terrain' : ''"
+			@pick="onTerrainClick"
+		/>
+		<ToolButtons class="tools" :tools="worldSpaces" :active="worldSpace" @pick="onWorldSpaceClick" />
 		<i class="me-grow"></i>
 		<div v-if="testing" class="test">
 			<span title="The objects of your project are back in the Outliner after Return to Editing."
@@ -114,6 +85,7 @@ import RecursiveMenubar from '@/script/components/widgets/RecursiveMenubar.vue';
 import { SetViewModeMessage } from '@/script/messages/SetViewModeMessage';
 import { GIZMO_MODE, WORLD_SPACE } from '@/script/types/Enums';
 import KeyTip from '@/script/components/KeyTip.vue';
+import ToolButtons from '@/script/components/EditorComponents/ToolButtons.vue';
 import { keyName } from '@/script/modules/Graph';
 import { inEngine } from '@/script/modules/VEXT';
 import { panels, Panel } from '@/script/modules/DockLayout';
@@ -122,7 +94,7 @@ function panelEntry(label: string, panel: Panel | 'reset' | 'new-details'): IMen
 	return { type: 'entry', label, children: [], callback: () => signals.openPanel.emit(panel) };
 }
 
-@Component({ components: { RecursiveMenubar, KeyTip } })
+@Component({ components: { RecursiveMenubar, KeyTip, ToolButtons } })
 export default class EditorToolbar extends Vue {
 	@Prop(Boolean) readonly fourViews!: boolean;
 	nativeViews = inEngine;
@@ -395,47 +367,6 @@ export default class EditorToolbar extends Vue {
 		window.vext.SendMessage(new SetViewModeMessage(newView));
 	}
 
-	getTooltipText(text: string) {
-		switch (text) {
-			case 'select':
-				return 'Select';
-			case 'translate':
-				return 'Move';
-			case 'rotate':
-				return 'Rotate';
-			case 'scale':
-				return 'Scale';
-			case 'terrain':
-				return 'Terrain (T): raise, lower, flatten or smooth the ground';
-			case 'world':
-				return 'World space';
-			case 'local':
-				return 'Local space';
-			default:
-				return '';
-		}
-	}
-
-	// Gameface port: toolbar gizmo icons are <img> (SVG-in-CSS / -webkit-mask do
-	// not render in Gameface; only <img> and <img>-loaded PNGs do).
-	public iconFor(item: string): string {
-		const map: { [k: string]: string } = {
-			select: 'cursor-default-outline',
-			translate: 'cursor-move',
-			rotate: 'rotate-3d',
-			scale: 'arrow-expand',
-			local: 'cube-outline',
-			terrain: 'terrain',
-			world: 'earth'
-		};
-		const name = map[item];
-		if (!name) {
-			return '';
-		}
-		// eslint-disable-next-line @typescript-eslint/no-var-requires
-		return require(`@/icons/editor/${name}.png`);
-	}
-
 	private onMenuRegistered(path: string[], entryCallback?: any, disabled?: () => string) {
 		let lastEntry = this.menuBar;
 
@@ -669,38 +600,8 @@ export default class EditorToolbar extends Vue {
 	background-color: #15181b;
 }
 
-.fx-tool-group {
-	display: flex;
-	flex-direction: row;
+.tools {
 	margin-right: 6px;
-	border: 1px solid #15181b;
-	border-radius: 3px;
-	overflow: hidden;
-}
-
-.fx-tool-btn {
-	width: 30px;
-	height: 26px;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	background-color: #1e2125;
-	cursor: pointer;
-}
-
-.fx-tool-btn:hover {
-	background-color: #33383f;
-}
-
-.fx-tool-btn.active {
-	background-color: #2c4a62;
-	border-bottom: 2px solid #65b5ed;
-}
-
-.tool-icon {
-	width: 17px;
-	height: 17px;
-	pointer-events: none;
 }
 
 .key-tip {

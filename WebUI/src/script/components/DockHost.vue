@@ -620,7 +620,7 @@ export default class DockHost extends Vue {
 
 	key(e: KeyboardEvent) {
 		const isEscape = keyName(e) === 'escape';
-		if (isEscape && this.maximized && document.querySelector('.color-picker-popover')) return;
+		if (isEscape && this.maximized && document.querySelector('.color-picker-popover, .dragging-handle')) return;
 		if (isEscape && this.drag) {
 			this.cancel();
 		} else if (isEscape && this.maximized) {

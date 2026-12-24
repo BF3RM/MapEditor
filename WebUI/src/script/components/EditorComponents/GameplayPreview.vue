@@ -1,5 +1,5 @@
 <template>
-	<div class="gameplay-preview">
+	<div ref="root" class="gameplay-preview" tabindex="-1" @mousedown.capture="focus" @keydown="key">
 		<div class="preview-bar">
 			<SelectMenu v-model="mode" class="mode" :options="modes" />
 			<template v-if="viewOptions.length > 1 && !animation && !inputs">
@@ -14,6 +14,7 @@
 				</div>
 			</template>
 			<div class="gap"></div>
+			<ToolButtons v-if="shownHandle" class="tools" :tools="tools" :active="tool" @pick="tool = $event" />
 			<div class="action" title="Zoom out" @click="zoomBy(-1)">-</div>
 			<div class="action" title="Zoom in" @click="zoomBy(1)">+</div>
 			<div class="action" @click="frame">Frame</div>
@@ -27,8 +28,9 @@
 			@resize="resize"
 		>
 			<PreviewMoveHandle
-				v-if="handle && cameraView && !held"
-				:handle="handle"
+				v-if="shownHandle && cameraView"
+				:handle="shownHandle"
+				:rotates="tool === 'rotate'"
 				:camera="cameraView"
 				:width="width"
 				:height="height"
@@ -47,10 +49,12 @@ import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import PreviewView from '@/script/components/EditorComponents/PreviewView.vue';
 import PreviewMoveHandle from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
 import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
+import ToolButtons from '@/script/components/EditorComponents/ToolButtons.vue';
 import EnginePreview, { defaultCamera, PreviewReply } from '@/script/components/EditorComponents/EnginePreview';
 import type { PreviewAttachment, PreviewCameraView } from '@/script/components/EditorComponents/EnginePreview';
 import { GameplayAsset, RecordRef } from '@/script/modules/Gameplay';
 import type { PreviewAnimation, PreviewInputs } from '@/script/modules/GameplayAnimationState';
+import { keyName } from '@/script/modules/Graph';
 import { asList, on } from '@/script/modules/VEXT';
 import type { Eye } from './Weapon/WeaponSight';
 
@@ -79,7 +83,7 @@ const weaponViewLabels: Record<string, string> = {
 };
 
 // Shows the loaded model of a weapon, projectile or vehicle in its own engine render target.
-@Component({ components: { SelectMenu, PreviewMoveHandle, PreviewView } })
+@Component({ components: { SelectMenu, PreviewMoveHandle, PreviewView, ToolButtons } })
 export default class GameplayPreview extends EnginePreview {
 	@Prop({ required: true }) asset!: GameplayAsset;
 	@Prop({ default: true }) visible!: boolean;
@@ -97,6 +101,8 @@ export default class GameplayPreview extends EnginePreview {
 
 	views: string[] = [];
 	view = '';
+	tools = ['translate', 'rotate'];
+	tool = 'translate';
 	cameraView: PreviewCameraView | null = null;
 	// Lua fits the weapon and its attachments in the view each time this changes.
 	frames = 0;
@@ -139,6 +145,10 @@ export default class GameplayPreview extends EnginePreview {
 
 	get held() {
 		return !this.animation && (!!this.inputs || this.view.startsWith('held'));
+	}
+
+	get shownHandle() {
+		return this.held ? null : this.handle;
 	}
 
 	get sentInputs() {
@@ -207,6 +217,21 @@ export default class GameplayPreview extends EnginePreview {
 		this.view = 'heldAiming';
 	}
 
+	focus() {
+		(this.$refs.root as HTMLElement).focus();
+	}
+
+	// The keys of the level view. They leave the tool of the level alone.
+	key(e: KeyboardEvent) {
+		if (!this.shownHandle || e.ctrlKey || e.shiftKey || (e.target as HTMLElement).tagName === 'INPUT') return;
+		const other = this.tool === 'rotate' ? 'translate' : 'rotate';
+		const tool = { w: 'translate', e: 'rotate', ' ': other }[keyName(e)];
+		if (!tool) return;
+		e.preventDefault();
+		e.stopPropagation();
+		this.tool = tool;
+	}
+
 	zoomBy(steps: number) {
 		(this.$refs.view as PreviewView).zoomBy(steps);
 	}
@@ -217,6 +242,7 @@ export default class GameplayPreview extends EnginePreview {
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
+	outline: none;
 }
 .preview-bar {
 	flex: 0 0 auto;
@@ -231,6 +257,11 @@ export default class GameplayPreview extends EnginePreview {
 }
 .gap {
 	flex: 1 1 auto;
+}
+// Two pixels higher than the other buttons on each side, without a higher bar.
+.tools {
+	flex: 0 0 auto;
+	margin: -2px 0 -2px 6px;
 }
 .shot-cross {
 	position: absolute;

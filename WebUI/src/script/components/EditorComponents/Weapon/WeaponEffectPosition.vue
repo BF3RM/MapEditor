@@ -15,7 +15,7 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
-import type { MoveHandle, MovePosition } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
+import type { MoveHandle, Placement } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
 import { currentValue } from '@/script/modules/WeaponData';
 import type { Owner } from '@/script/modules/WeaponData';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
@@ -29,13 +29,16 @@ interface Vector {
 	z: number;
 }
 
-const degrees = [
-	{ axis: 'y', label: 'Turn' },
-	{ axis: 'x', label: 'Tilt' },
-	{ axis: 'z', label: 'Roll' }
+type Position = Pick<Placement, 'forward' | 'up' | 'right'>;
+type Rotation = Omit<Placement, keyof Position>;
+
+const angles: { angle: keyof Rotation; label: string }[] = [
+	{ angle: 'turn', label: 'Turn' },
+	{ angle: 'tilt', label: 'Tilt' },
+	{ angle: 'roll', label: 'Roll' }
 ];
 
-const sides: { side: keyof MovePosition; label: string }[] = [
+const sides: { side: keyof Position; label: string }[] = [
 	{ side: 'forward', label: 'Forward' },
 	{ side: 'up', label: 'Up' },
 	{ side: 'right', label: 'Right' }
@@ -52,7 +55,7 @@ export default class WeaponEffectPosition extends Vue {
 	@Prop({ required: true }) entry!: string;
 	@Prop({ default: false }) visible!: boolean;
 
-	dragged: MovePosition | null = null;
+	dragged: Placement | null = null;
 
 	read(field: string) {
 		return currentValue(this.owner, this.entry + '.' + field);
@@ -63,20 +66,29 @@ export default class WeaponEffectPosition extends Vue {
 	}
 
 	// Centimetres in the weapon's space, whose x axis points left.
-	placement(field: string): MovePosition {
+	position(field: string): Position {
 		const { x, y, z } = this.read(field) as Vector;
 		return { forward: z * 100, up: y * 100, right: -x * 100 };
 	}
 
-	move(field: string, position: MovePosition) {
-		return this.set(field, { x: -position.right / 100, y: position.up / 100, z: position.forward / 100 });
+	get placement(): Placement {
+		if (this.dragged) return this.dragged;
+		const { x, y, z } = this.read('Rotation') as Vector;
+		return { ...this.position('Offset'), turn: y, tilt: x, roll: z };
 	}
 
-	positionFields(field: string, suffix: string) {
-		const position = this.placement(field);
+	move(field: string, { forward, up, right }: Position) {
+		return this.set(field, { x: -right / 100, y: up / 100, z: forward / 100 });
+	}
+
+	rotate({ turn, tilt, roll }: Rotation) {
+		return this.set('Rotation', { x: tilt, y: turn, z: roll });
+	}
+
+	positionFields(field: string, suffix: string, position: Position) {
 		return sides.map(({ side, label }) => ({
 			label: label + suffix,
-			value: field === 'Offset' && this.dragged ? this.dragged[side] : position[side],
+			value: position[side],
 			step: 1,
 			unit: 'cm',
 			set: (value: number) => this.move(field, { ...position, [side]: value })
@@ -84,17 +96,16 @@ export default class WeaponEffectPosition extends Vue {
 	}
 
 	get fields() {
-		const rotation = this.read('Rotation') as unknown as Record<string, number>;
-		const { x, y, z } = rotation;
-		const turns = degrees.map(({ axis, label }) => ({
+		const { placement } = this;
+		const turns = angles.map(({ angle, label }) => ({
 			label,
-			value: rotation[axis],
+			value: placement[angle],
 			step: 1,
 			unit: 'deg',
-			set: (value: number) => this.set('Rotation', { x, y, z, [axis]: value })
+			set: (value: number) => this.rotate({ ...placement, [angle]: value })
 		}));
-		const inAim = this.read(aimed) ? this.positionFields('ZoomOffset', ', aimed') : [];
-		return [...this.positionFields('Offset', ''), ...turns, ...inAim];
+		const inAim = this.read(aimed) ? this.positionFields('ZoomOffset', ', aimed', this.position('ZoomOffset')) : [];
+		return [...this.positionFields('Offset', '', placement), ...turns, ...inAim];
 	}
 
 	get flags() {
@@ -108,8 +119,7 @@ export default class WeaponEffectPosition extends Vue {
 
 	get handle(): MoveHandle | null {
 		if (!this.visible) return null;
-		const { forward, up, right } = this.dragged || this.placement('Offset');
-		return { forward, up, right, drag: this.drag, drop: this.drop };
+		return { placement: this.placement, drag: this.drag, drop: this.drop, cancel: this.cancel };
 	}
 
 	@Watch('handle', { immediate: true })
@@ -117,12 +127,16 @@ export default class WeaponEffectPosition extends Vue {
 		placeHandle(this.document, handle);
 	}
 
-	drag(position: MovePosition) {
-		this.dragged = position;
+	drag(placement: Placement) {
+		this.dragged = placement;
 	}
 
-	async drop(position: MovePosition) {
-		await this.move('Offset', position);
+	async drop(placement: Placement, dragged: keyof Placement) {
+		await (angles.some(({ angle }) => angle === dragged) ? this.rotate(placement) : this.move('Offset', placement));
+		this.cancel();
+	}
+
+	cancel() {
 		this.dragged = null;
 	}
 
