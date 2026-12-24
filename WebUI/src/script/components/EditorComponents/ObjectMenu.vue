@@ -14,6 +14,7 @@ import { signals } from '@/script/modules/Signals';
 import { keyName } from '@/script/modules/Graph';
 import { desktopBounds } from '@/script/modules/DesktopWindows';
 import { GameObject } from '@/script/types/GameObject';
+import { canBecomeSpawn, turnIntoSpawn } from '@/script/modules/VehicleSpawns';
 
 interface Entry {
 	label: string;
@@ -47,7 +48,8 @@ export default class ObjectMenu extends Vue {
 	show(x: number, y: number) {
 		const { editor } = window;
 		const { selectedGameObjects } = editor.selectionGroup;
-		const hasParent = selectedGameObjects.length === 1 && selectedGameObjects[0].parent instanceof GameObject;
+		const single = selectedGameObjects.length === 1 ? selectedGameObjects[0] : null;
+		const hasParent = single?.parent instanceof GameObject;
 
 		this.entries = [
 			{ label: 'Focus', keys: 'F', run: () => editor.threeManager.focus() },
@@ -59,6 +61,9 @@ export default class ObjectMenu extends Vue {
 			...(editor.copy.length ? [{ label: 'Paste', keys: 'Ctrl+V', run: () => editor.Paste() }] : []),
 			{ label: 'Duplicate', keys: 'Ctrl+D', run: () => editor.Duplicate() },
 			{ label: 'Duplicate in a Row', keys: '', run: () => signals.duplicateInRowRequested.emit() },
+			...(single && !hasParent && canBecomeSpawn(single)
+				? [{ label: 'Turn into vehicle spawn', keys: '', run: () => turnIntoSpawn(single) }]
+				: []),
 			{ label: 'Delete', keys: 'Delete', run: () => editor.DeleteSelected() }
 		];
 
