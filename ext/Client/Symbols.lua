@@ -112,7 +112,7 @@ local KINDS = {
 			Fill(p_Shape, { { x, y - s_Thin }, { x + s_Long, y }, { x, y + s_Thin }, { x - s_Long, y } }, BRIGHT)
 		end
 	end },
-	Camera = { color = SPACE, looks = true, draw = function(p_Shape)
+	Camera = { color = SPACE, looks = true, looksBack = true, draw = function(p_Shape)
 		Fill(p_Shape, { { -0.6, -0.3 }, { 0.18, -0.3 }, { 0.18, 0.3 }, { -0.6, 0.3 } }, BRIGHT)
 		Fill(p_Shape, { { 0.26, -0.1 }, { 0.6, -0.3 }, { 0.6, 0.3 }, { 0.26, 0.1 } }, BRIGHT)
 	end },
@@ -358,10 +358,11 @@ function Symbols:FindHidden(p_Shown)
 	end
 end
 
----Draws an arrow on the ground in the direction in which an object looks.
-local function DrawDirection(p_World, p_Color)
-	local s_Tip = p_World.trans + p_World.forward * 1.4
-	local s_Back, s_Side = p_World.forward * 0.35, p_World.left * 0.25
+---Draws an arrow on the ground in the direction in which an object looks. A camera looks along its negative forward axis.
+local function DrawDirection(p_World, p_IsBack, p_Color)
+	local s_Forward = p_IsBack and p_World.forward * -1 or p_World.forward
+	local s_Tip = p_World.trans + s_Forward * 1.4
+	local s_Back, s_Side = s_Forward * 0.35, p_World.left * 0.25
 	LevelView:DrawLine(p_World.trans, s_Tip, p_Color)
 	LevelView:DrawLine(s_Tip, s_Tip - s_Back + s_Side, p_Color)
 	LevelView:DrawLine(s_Tip, s_Tip - s_Back - s_Side, p_Color)
@@ -399,7 +400,7 @@ function Symbols:OnDraw(p_Overlays, p_GetColor)
 	end
 
 	for l_Symbol, l_Color in pairs(s_Arrows) do
-		DrawDirection(l_Symbol.world, l_Color)
+		DrawDirection(l_Symbol.world, l_Symbol.kind.looksBack, l_Color)
 	end
 end
 
