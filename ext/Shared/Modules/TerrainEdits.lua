@@ -20,7 +20,7 @@
 ---
 ---VU build 21097 only applies edits on the first level a process loads. A newer VU applies them on every level.
 ---projects.md asks for a measurement and not an assumption, so every level is PROBED:
----one small edit is applied and the height under it is measured, in the same frame and then on later
+---small edits are applied and the heights under them are measured, in the same frame and then on later
 ---frames until PROBE_WAIT has passed. IsLive() is nil until the probe answers, then true or false. A
 ---realm measured as not live is FROZEN: it keeps its layer equal to what the engine holds by refusing
 ---height strokes, so the layer a server sends a late joiner is what the server's physics has.
@@ -54,12 +54,15 @@ TerrainEdits.MAX_RADIUS = 200
 
 -- Seconds after Level:Loaded before this realm probes whether live edits take (TerrainEdits:ProbeLive)
 local PROBE_DELAY = 1.0
--- Seconds the probe edit may take to show up in the measured height. A client applies edits at its next
+-- Seconds the probe edits may take to show up in a measured height. A client applies edits at its next
 -- terrain update, so the probe waits over a few frames before it calls the realm frozen.
 local PROBE_WAIT = 1.0
 local PROBE_RADIUS = 10
 local PROBE_DELTA = 1
 local PROBE_MIN_CHANGE = 0.3
+-- A map can have places where the dedicated server loads only coarse ground, which a small edit does not move. Half of
+-- MP_003 is such a place. One point that moves is enough.
+local PROBE_POINTS = 20
 
 -- Ops that change heights live (ApplyHeightEdit).
 local HEIGHT_OPS = { raise = true, lower = true, flatten = true, smooth = true }
@@ -82,7 +85,7 @@ function TerrainEdits:__init()
 	-- does an edit change this realm's terrain on the current level: nil = not measured yet
 	self.m_Live = nil
 	self.m_ProbeIn = nil
-	-- the probe edit waiting to show up: { id, x, z, before, age }
+	-- the probe edits waiting to show up: { points = a list of { id, x, z, before }, age }
 	self.m_Probe = nil
 	-- the current level has a loaded heightfield (TerrainEditing:GetTerrainInfo): nil = not known yet
 	self.m_HasTerrain = nil
@@ -232,38 +235,61 @@ function TerrainEdits:FrozenError()
 	return string.format(FROZEN_ERROR, self.m_LevelLoads)
 end
 
----Open terrain to probe: the first point on rings around the terrain's centre whose vertical ray hits
----the terrain first. Returns x, z, height or nil.
-local function FindProbePoint(p_Info)
+---Small edits at open terrain, on a spiral from the terrain's centre: the first points whose vertical ray hits the
+---terrain first. Returns a list of { id, x, z, before }.
+local function ApplyProbe(p_Info)
 	local s_CenterX, s_CenterZ = 0, 0
 
 	if p_Info ~= nil then
 		s_CenterX, s_CenterZ = (p_Info.minX + p_Info.maxX) * 0.5, (p_Info.minZ + p_Info.maxZ) * 0.5
 	end
 
-	for l_Ring = 0, 30 do
-		local s_Steps = math.max(1, l_Ring * 6)
+	local s_Points = {}
 
-		for k = 0, s_Steps - 1 do
-			local a = 2 * math.pi * k / s_Steps
-			local x, z = s_CenterX + l_Ring * 33 * math.cos(a), s_CenterZ + l_Ring * 33 * math.sin(a)
-			local s_Height, s_Kind = TerrainEdits.SampleHeight(x, z)
+	for i = 0, 600 do
+		-- With the golden angle the points spread evenly around the centre.
+		local s_Angle, s_Distance = i * 2.4, 40 * math.sqrt(i)
+		local x, z = s_CenterX + s_Distance * math.cos(s_Angle), s_CenterZ + s_Distance * math.sin(s_Angle)
+		local s_Height, s_Kind = TerrainEdits.SampleHeight(x, z)
 
-			if s_Kind == 'terrain' then
-				return x, z, s_Height
-			end
+		if s_Kind == 'terrain' then
+			table.insert(s_Points, { x = x, z = z, before = s_Height })
+		end
+
+		if #s_Points == PROBE_POINTS then
+			break
+		end
+	end
+
+	for _, l_Point in ipairs(s_Points) do
+		l_Point.id = TerrainEditing:ApplyHeightEdit(l_Point.x, l_Point.z, PROBE_RADIUS, PROBE_DELTA)
+	end
+
+	return s_Points
+end
+
+local function RevertProbe(p_Points)
+	for _, l_Point in ipairs(p_Points) do
+		if l_Point.id ~= nil and l_Point.id >= 0 then
+			TerrainEditing:RevertEdit(l_Point.id)
+		end
+	end
+end
+
+---The first point whose height changed, or nil.
+local function ChangedPoint(p_Points)
+	for _, l_Point in ipairs(p_Points) do
+		local s_After = TerrainEdits.SampleHeight(l_Point.x, l_Point.z)
+
+		if s_After ~= nil and math.abs(s_After - l_Point.before) > PROBE_MIN_CHANGE then
+			return l_Point
 		end
 	end
 
 	return nil
 end
 
-local function Changed(p_Before, p_X, p_Z)
-	local s_After = TerrainEdits.SampleHeight(p_X, p_Z)
-	return s_After ~= nil and math.abs(s_After - p_Before) > PROBE_MIN_CHANGE
-end
-
----One small edit at open terrain, measured and taken back out in the same frame (nothing is drawn in
+---Small edits at open terrain, measured and taken back out in the same frame (nothing is drawn in
 ---between). Only the dedicated server applies edits within the frame, so on a client this reads false
 ---even when edits work: the per-level probe (OnUpdatePass) also waits for later frames.
 ---@return boolean|nil changed (nil: no terrain found), number x, number z
@@ -272,20 +298,18 @@ function TerrainEdits:ProbeLive()
 		return false
 	end
 
-	local x, z, s_Before = FindProbePoint(self:TerrainInfo())
+	local s_Points = ApplyProbe(self:TerrainInfo())
 
-	if x == nil then
+	if #s_Points == 0 then
 		return nil
 	end
 
-	local s_Id = TerrainEditing:ApplyHeightEdit(x, z, PROBE_RADIUS, PROBE_DELTA)
-	local s_Changed = Changed(s_Before, x, z)
+	local s_Changed = ChangedPoint(s_Points)
+	RevertProbe(s_Points)
 
-	if s_Id ~= nil and s_Id >= 0 then
-		TerrainEditing:RevertEdit(s_Id)
-	end
+	local s_Point = s_Changed or s_Points[1]
 
-	return s_Changed, x, z
+	return s_Changed ~= nil, s_Point.x, s_Point.z
 end
 
 function TerrainEdits:StartProbe()
@@ -303,29 +327,22 @@ function TerrainEdits:StartProbe()
 		return
 	end
 
-	local x, z, s_Before = FindProbePoint(s_Info)
+	local s_Points = ApplyProbe(s_Info)
 
-	if x == nil then
+	if #s_Points == 0 then
 		m_Logger:Warning("Terrain probe found no open terrain near the level centre; edits stay unmeasured")
 		self:SetLive(nil)
 		return
 	end
 
-	local s_Id = TerrainEditing:ApplyHeightEdit(x, z, PROBE_RADIUS, PROBE_DELTA)
+	self.m_Probe = { points = s_Points, age = 0 }
 
-	if s_Id == nil or s_Id < 0 then
-		self:SetLive(false)
-		return
-	end
-
-	self.m_Probe = { id = s_Id, x = x, z = z, before = s_Before, age = 0 }
-
-	if Changed(s_Before, x, z) then
+	if ChangedPoint(s_Points) ~= nil then
 		self:EndProbe(true)
 	end
 end
 
----Takes the probe edit back out and records the result (nil: just cancel).
+---Takes the probe edits back out and records the result (nil: just cancel).
 function TerrainEdits:EndProbe(p_Live)
 	local s_Probe = self.m_Probe
 
@@ -334,7 +351,7 @@ function TerrainEdits:EndProbe(p_Live)
 	end
 
 	self.m_Probe = nil
-	TerrainEditing:RevertEdit(s_Probe.id)
+	RevertProbe(s_Probe.points)
 
 	if p_Live == nil then
 		return
@@ -345,8 +362,8 @@ function TerrainEdits:EndProbe(p_Live)
 			self.m_LevelLoads, s_Probe.age))
 	else
 		m_Logger:Warning(string.format("Terrain edits do not change the terrain on this level (level %d of this " ..
-			"process, probed at %.0f, %.0f for %.1f s). Height strokes are refused here.", self.m_LevelLoads, s_Probe.x,
-			s_Probe.z, s_Probe.age))
+			"process, probed at %d points for %.1f s). Height strokes are refused here.", self.m_LevelLoads, #s_Probe.points,
+			s_Probe.age))
 	end
 
 	self:SetLive(p_Live)
@@ -368,7 +385,7 @@ function TerrainEdits:OnUpdatePass(p_Delta, p_Pass)
 	if self.m_Probe ~= nil then
 		self.m_Probe.age = self.m_Probe.age + p_Delta
 
-		if Changed(self.m_Probe.before, self.m_Probe.x, self.m_Probe.z) then
+		if ChangedPoint(self.m_Probe.points) ~= nil then
 			self:EndProbe(true)
 		elseif self.m_Probe.age >= PROBE_WAIT then
 			self:EndProbe(false)
