@@ -13,6 +13,7 @@ import { GIZMO_MODE, LOGLEVEL, WORLD_SPACE } from '@/script/types/Enums';
 import InstanceManager from '@/script/modules/InstanceManager';
 import BoxSelectionWrapper from '@/script/modules/three/BoxSelectionWrapper';
 import { AXES, GizmoHandle, IGizmoView, pickGizmoHandle, snap, snapPosition } from '@/script/modules/GizmoHandles';
+import { focalPointFor } from '@/script/modules/FocalPoint';
 import { Intersection } from 'three';
 import { desktopWindows } from '@/script/modules/DesktopWindows';
 import { levelView } from '@/script/modules/LevelView';
@@ -210,15 +211,16 @@ export class THREEManager {
 	private ctrlPendingY = 0;
 	private ctrlPendingPos = new Vec2();
 
-	// UE-style Alt+left drag: orbit the camera around the current selection.
+	// What the camera orbits and zooms around: set by F, kept while the camera looks at it.
+	private focalPoint: THREE.Vector3 | null = null;
+
+	// UE-style Alt+left drag: orbit the camera around its focal point.
 	private orbitActive = false;
-	private orbitCenter = new THREE.Vector3();
 	private orbitLastX = 0;
 	private orbitLastY = 0;
 
-	// UE-style Alt+right drag: dolly (zoom) toward/away from the current selection.
+	// UE-style Alt+right drag: dolly (zoom) toward/away from the focal point.
 	private dollyActive = false;
-	private dollyCenter = new THREE.Vector3();
 	private dollyLastX = 0;
 	private dollyLastY = 0;
 
@@ -450,14 +452,16 @@ export class THREEManager {
 		});
 		document.addEventListener('mousedown', (e: MouseEvent) => {
 			if (overUi(e)) return;
-			// UE-style Alt + left drag = orbit the camera around the current selection.
-			if (e.altKey && e.button === 0 && editor.selectionGroup.selectedGameObjects.length > 0) {
+			// Without a selection, the camera library of the standalone page has Alt for itself.
+			const canOrbit = !WEBGL_AVAILABLE || editor.selectionGroup.selectedGameObjects.length > 0;
+			// UE-style Alt + left drag = orbit the camera around its focal point.
+			if (e.altKey && e.button === 0 && canOrbit) {
 				this.beginOrbit(e);
 				e.preventDefault();
 				return;
 			}
-			// UE-style Alt + right drag = dolly (zoom) toward/away from the selection.
-			if (e.altKey && e.button === 2 && editor.selectionGroup.selectedGameObjects.length > 0) {
+			// UE-style Alt + right drag = dolly (zoom) toward/away from the focal point.
+			if (e.altKey && e.button === 2 && canOrbit) {
 				this.beginDolly(e);
 				e.preventDefault();
 				return;
@@ -708,6 +712,7 @@ export class THREEManager {
 			return;
 		}
 		const { center } = bounds;
+		this.focalPoint = center;
 		const radius = bounds.radius || 1.5; // one object without a box -> small default
 
 		// Distance for the whole sphere to fit inside the narrower side of the Level panel,
@@ -750,25 +755,17 @@ export class THREEManager {
 		this.focus();
 	}
 
-	// Center of the current selection (average of the selected objects' world positions).
-	private selectionCenter(): THREE.Vector3 {
-		const sel = editor.selectionGroup.selectedGameObjects;
-		const c = new THREE.Vector3();
-		if (sel.length === 0) {
-			return c;
-		}
-		const tmp = new THREE.Vector3();
-		for (const go of sel) {
-			tmp.setFromMatrixPosition(go.matrixWorld);
-			c.add(tmp);
-		}
-		c.divideScalar(sel.length);
-		return c;
+	// The point to orbit or zoom around, from where the camera is now.
+	private updateFocalPoint() {
+		const direction = this.viewAxis().applyQuaternion(this.camera.quaternion);
+		const target = this.computeSelectionBounds()?.center ?? null;
+		const { x, y, z } = focalPointFor(this.camera.position, direction, this.focalPoint, target);
+		this.focalPoint = new THREE.Vector3(x, y, z);
 	}
 
 	private beginOrbit(e: MouseEvent) {
 		this.orbitActive = true;
-		this.orbitCenter = this.selectionCenter();
+		this.updateFocalPoint();
 		this.orbitLastX = e.clientX;
 		this.orbitLastY = e.clientY;
 		window.vext.SendEvent('controlStart');
@@ -776,14 +773,14 @@ export class THREEManager {
 
 	private beginDolly(e: MouseEvent) {
 		this.dollyActive = true;
-		this.dollyCenter = this.selectionCenter();
+		this.updateFocalPoint();
 		this.dollyLastX = e.clientX;
 		this.dollyLastY = e.clientY;
 		window.vext.SendEvent('controlStart');
 	}
 
-	// Dolly: move the camera toward/away from the selection along the line to it (drag
-	// right/up = zoom in), keeping it aimed at the object. Same controlUpdate bridge.
+	// Dolly: move the camera toward/away from the focal point along the line to it (drag
+	// right/up = zoom in), keeping it aimed at that point. Same controlUpdate bridge.
 	private updateDolly(e: MouseEvent) {
 		if (e.buttons === 0) {
 			this.endDolly();
@@ -794,7 +791,8 @@ export class THREEManager {
 		this.dollyLastX = e.clientX;
 		this.dollyLastY = e.clientY;
 
-		const center = this.dollyCenter;
+		const center = this.focalPoint;
+		if (!center) return;
 		const offset = this.camera.position.clone().sub(center);
 		const dist = offset.length();
 		if (dist < 0.0001) {
@@ -821,8 +819,8 @@ export class THREEManager {
 		window.vext.SendEvent('controlEnd');
 	}
 
-	// Orbit the camera around the selection on a sphere: horizontal drag = azimuth,
-	// vertical drag = elevation, radius (distance to the object) kept constant. The game
+	// Orbit the camera around the focal point on a sphere: horizontal drag = azimuth,
+	// vertical drag = elevation, radius (distance to that point) kept constant. The game
 	// freecam is driven through the same controlUpdate bridge focus() uses.
 	private updateOrbit(e: MouseEvent) {
 		if (e.buttons === 0) {
@@ -834,7 +832,8 @@ export class THREEManager {
 		this.orbitLastX = e.clientX;
 		this.orbitLastY = e.clientY;
 
-		const center = this.orbitCenter;
+		const center = this.focalPoint;
+		if (!center) return;
 		const offset = this.camera.position.clone().sub(center);
 		const radius = offset.length();
 		if (radius < 0.0001) {
