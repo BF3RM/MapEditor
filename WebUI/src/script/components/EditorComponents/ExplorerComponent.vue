@@ -71,6 +71,15 @@
 					<span class="cb-side-name">Prefabs</span>
 					<span class="cb-side-count">{{ prefabItems.length }}</span>
 				</div>
+				<div
+					v-if="scatterItems.length > 0"
+					class="cb-side-item"
+					:class="{ active: source === 'scatter' }"
+					@click="openSource('scatter')"
+				>
+					<span class="cb-side-name">Scatter meshes</span>
+					<span class="cb-side-count">{{ scatterItems.length }}</span>
+				</div>
 				<div class="cb-side-title">Gameplay</div>
 				<div class="cb-side-item" v-for="(label, kind) in kindLabels" :key="kind" @click="openGameplay(kind)">
 					{{ label }}
@@ -225,6 +234,9 @@
 					<div class="cb-button primary" @click="open(selected)">Open material</div>
 				</template>
 				<div class="cb-button primary" v-else-if="selected.surface" @click="open(selected)">Open shader</div>
+				<div class="cb-button primary" v-else-if="selected.mesh" @click="open(selected)">
+					{{ prefabOfMesh(selected) ? 'Show prefab' : 'Make prefab' }}
+				</div>
 				<template v-else>
 					<div class="cb-button" @click="openPrefab(selected)">Open prefab</div>
 					<div class="cb-button primary" @click="open(selected)">Place</div>
@@ -296,6 +308,9 @@ import {
 	typeLabel
 } from '@/script/modules/AssetCatalog';
 import { createBlueprint } from '@/script/modules/BlueprintManager';
+import type { IScatterMesh } from '@/script/modules/Config';
+import { scatterMember } from '@/script/modules/ScatterMesh';
+import { CreateAssetMessage } from '@/script/messages/AssetMessages';
 import { inEngine, on } from '@/script/modules/VEXT';
 import { isLevelPart } from '@/script/modules/LevelGraph';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
@@ -334,6 +349,15 @@ interface PrefabItem {
 	recipe: IAssetRecipe;
 }
 
+// A mesh that the terrain scatters. It has no blueprint, so an author places it as a prefab.
+interface ScatterItem {
+	id: string;
+	name: string;
+	fileName: string;
+	typeName: 'ScatterMesh';
+	mesh: IScatterMesh;
+}
+
 // An installed asset from the catalog. blueprint is the level blueprint with the same partition, if it can be placed. shown
 // is the blueprint of an object that was only loaded to be seen.
 interface InstalledItem {
@@ -346,7 +370,7 @@ interface InstalledItem {
 	shown: Blueprint | null;
 }
 
-type Item = Blueprint | MaterialItem | ShaderItem | PrefabItem | InstalledItem;
+type Item = Blueprint | MaterialItem | ShaderItem | PrefabItem | ScatterItem | InstalledItem;
 
 interface Cell {
 	index: number;
@@ -366,7 +390,7 @@ interface Hovered extends PopupSource {
 	title: string;
 }
 
-type Source = 'game' | 'installed' | 'favorites' | 'recent' | 'materials' | 'shaders' | 'prefabs';
+type Source = 'game' | 'installed' | 'favorites' | 'recent' | 'materials' | 'shaders' | 'prefabs' | 'scatter';
 
 const TILE_WIDTH = 112;
 const TILE_HEIGHT = 170;
@@ -424,6 +448,11 @@ export default class ExplorerComponent extends Vue {
 	selected: Item | null = null;
 	recent: Blueprint[] = [];
 	favorites: Blueprint[] = [];
+	// Assigned frozen.
+	scatterItems: ScatterItem[] = [];
+	// The prefab that the server makes of a scatter mesh now, and why the last one was refused.
+	newPrefab = '';
+	prefabRefusal = '';
 	dependencies: IProjectDependency[] = [];
 	// The last refused add or remove of this player.
 	dependencyRefusal: IDependencyResult | null = null;
@@ -476,6 +505,8 @@ export default class ExplorerComponent extends Vue {
 		this.connections = [
 			signals.blueprintsRegistered.connect(this.onBlueprintsRegistered.bind(this)),
 			signals.favoritesChanged.connect(this.onFavoritesChanged.bind(this)),
+			signals.setEditorConfig.connect(this.readScatterMeshes.bind(this)),
+			signals.assetResult.connect(this.onAssetResult.bind(this)),
 			signals.setDependencies.connect(this.onSetDependencies.bind(this)),
 			signals.dependencyResult.connect(this.onDependencyResult.bind(this)),
 			signals.spawnedGameObject.connect(this.onLevelChanged.bind(this)),
@@ -486,6 +517,7 @@ export default class ExplorerComponent extends Vue {
 			{ disconnect: on('LargeObject', this.onLargeObject.bind(this)) }
 		];
 		this.onFavoritesChanged();
+		this.readScatterMeshes();
 		window.vext.SendMessage(new ListDependenciesMessage());
 		this.restoreReloadState();
 
@@ -558,6 +590,33 @@ export default class ExplorerComponent extends Vue {
 
 	private onFavoritesChanged() {
 		this.favorites = Object.freeze(window.editor.favorites.values()) as Blueprint[];
+	}
+
+	private readScatterMeshes() {
+		const items = window.editor.config.scatterMeshes
+			.map(
+				(mesh): ScatterItem => ({
+					id: 'scatter:' + mesh.instance,
+					name: mesh.name,
+					fileName: mesh.name.substring(mesh.name.lastIndexOf('/') + 1).replace(/_mesh$/, ''),
+					typeName: 'ScatterMesh',
+					mesh
+				})
+			)
+			.sort((a, b) => a.name.localeCompare(b.name));
+		this.scatterItems = Object.freeze(items) as ScatterItem[];
+	}
+
+	private onAssetResult({ ok, result }: { ok: boolean; result: any }) {
+		if (this.newPrefab === '' || (ok && result?.name !== this.newPrefab)) {
+			return;
+		}
+		if (ok) {
+			this.showPrefab(this.newPrefab);
+		} else {
+			this.prefabRefusal = String(result);
+		}
+		this.newPrefab = '';
 	}
 
 	private onSetDependencies(dependencies: IProjectDependency[]) {
@@ -672,7 +731,8 @@ export default class ExplorerComponent extends Vue {
 			recent: 'Recent',
 			materials: 'Materials',
 			shaders: 'Shaders',
-			prefabs: 'Prefabs'
+			prefabs: 'Prefabs',
+			scatter: 'Scatter meshes'
 		}[this.source];
 	}
 
@@ -695,6 +755,10 @@ export default class ExplorerComponent extends Vue {
 
 		if (this.source === 'prefabs') {
 			return this.prefabItems;
+		}
+
+		if (this.source === 'scatter') {
+			return this.scatterItems;
 		}
 
 		if (this.source === 'installed') {
@@ -915,7 +979,8 @@ export default class ExplorerComponent extends Vue {
 			recent: 'Nothing placed in this session',
 			materials: 'No materials found. Scan the level or select an object to index its materials',
 			shaders: 'No shaders found. Scan the level or select an object to index its shaders',
-			prefabs: 'No saved prefabs'
+			prefabs: 'No saved prefabs',
+			scatter: 'The terrain of this level scatters no meshes'
 		}[this.source];
 	}
 
@@ -928,6 +993,9 @@ export default class ExplorerComponent extends Vue {
 		}
 		if (this.source === 'prefabs') {
 			return 'Double-click a prefab or drag it into the level to place it';
+		}
+		if (this.source === 'scatter') {
+			return 'Experimental. Double-click a mesh to make a prefab of it, which you can place';
 		}
 		if (this.isCatalogSource) {
 			return 'Double-click an object or drag it into the level to place it';
@@ -988,6 +1056,10 @@ export default class ExplorerComponent extends Vue {
 		if ('surface' in item) {
 			const count = this.library.materials.filter((entry) => entry.surface === item.surface).length;
 			return 'Used by ' + plural(count, 'material');
+		}
+
+		if ('mesh' in item) {
+			return this.prefabRefusal || (this.newPrefab && 'Making the prefab') || 'Place it as a prefab';
 		}
 
 		const { name, version } = item.recipe;
@@ -1321,7 +1393,9 @@ export default class ExplorerComponent extends Vue {
 	// The drag of the selected item.
 	private dragSource(item: Item): DragSource {
 		let refusal = '';
-		if (!('recipe' in item) && !this.canPlaceSelected) {
+		if ('mesh' in item) {
+			refusal = 'Make a prefab of it first';
+		} else if (!('recipe' in item) && !this.canPlaceSelected) {
 			refusal = this.canGet(item) ? this.dependencyText(item) : CANNOT_BE_PLACED;
 		}
 		return { name: item.fileName, refusal, load: () => this.loadPlaceable(item) };
@@ -1368,9 +1442,41 @@ export default class ExplorerComponent extends Vue {
 			openMaterial(item.entry);
 		} else if ('surface' in item) {
 			openShader(item.surface);
+		} else if ('mesh' in item) {
+			this.makePrefab(item);
 		} else {
 			placeAsset(item.recipe);
 		}
+	}
+
+	// The name of a mesh is unique only in its level.
+	prefabName({ name, fileName }: ScatterItem): string {
+		return `${name.split('/')[1]} ${fileName}`.substring(0, 64);
+	}
+
+	prefabOfMesh(item: ScatterItem): PrefabItem | undefined {
+		return this.prefabItems.find(({ name }) => name === this.prefabName(item));
+	}
+
+	private makePrefab(item: ScatterItem) {
+		const name = this.prefabName(item);
+		if (this.prefabOfMesh(item)) {
+			this.showPrefab(name);
+			return;
+		}
+		if (this.newPrefab !== '') {
+			return;
+		}
+		this.newPrefab = name;
+		this.prefabRefusal = '';
+		window.vext.SendMessage(new CreateAssetMessage(name, [scatterMember(item.mesh, item.fileName)]));
+	}
+
+	private showPrefab(name: string) {
+		this.openSource('prefabs');
+		this.search = '';
+		this.typeFilter = '';
+		this.selected = this.prefabItems.find((item) => item.name === name) || null;
 	}
 
 	openPrefab(item: PrefabItem) {
@@ -1484,6 +1590,7 @@ export default class ExplorerComponent extends Vue {
 
 	@Watch('selected')
 	onSelected(item: Item | null, last: Item | null) {
+		this.prefabRefusal = '';
 		if (item && last && item.id === last.id) {
 			return;
 		}

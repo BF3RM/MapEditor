@@ -225,6 +225,7 @@ function Editor:InitializeUIData(p_CommandActionResults)
 		componentAddUnrestricted = ME_CONFIG.COMPONENT_ADD_UNRESTRICTED == true,
 		assetMemberAllowed = s_AssetTypes,
 		componentAddDefaultRealm = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM or {},
+		scatterMeshes = ME_CONFIG.SCATTER_MESH_PREFABS == true and InstanceParser:GetScatterMeshes() or {},
 	})
 
 	for _, l_CommandActionResult in ipairs(p_CommandActionResults) do

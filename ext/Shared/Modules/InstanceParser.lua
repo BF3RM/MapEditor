@@ -51,6 +51,20 @@ function InstanceParser:GetPrimaryInstance(p_PartitionGuid)
 	return self.m_PrimaryInstances[tostring(p_PartitionGuid)]
 end
 
+---The meshes that the terrain of the level scatters: grass, bushes, small rocks. They have no blueprint.
+function InstanceParser:GetScatterMeshes()
+	local s_Meshes = {}
+
+	for _, l_Mesh in ipairs(self.m_RigidMeshes) do
+		-- XP5_001 calls the folder "scattermesh".
+		if l_Mesh.name:find('/scattermesh', 1, true) then
+			s_Meshes[#s_Meshes + 1] = l_Mesh
+		end
+	end
+
+	return s_Meshes
+end
+
 function InstanceParser:GetLevelDatas()
 	return self.m_LevelDatas
 end

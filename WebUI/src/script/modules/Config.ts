@@ -1,5 +1,11 @@
 import { Guid } from '@/script/types/Guid';
 
+export interface IScatterMesh {
+	name: string;
+	partition: string;
+	instance: string;
+}
+
 export class Config {
 	public PreviewGameObjectGuid: Guid;
 	/**
@@ -13,6 +19,9 @@ export class Config {
 	public componentAddUnrestricted = false;
 	/** The realm a new component of a type gets, by type name or '*' (SetEditorConfig componentAddDefaultRealm). */
 	public componentAddDefaultRealm: { [type: string]: number } = {};
+
+	/** The scatter meshes of the level (SetEditorConfig). Empty unless ME_CONFIG.SCATTER_MESH_PREFABS is on. */
+	public scatterMeshes: IScatterMesh[] = [];
 
 	constructor() {
 		this.PreviewGameObjectGuid = Guid.parse('ED170120-0000-0000-0000-000000000000');

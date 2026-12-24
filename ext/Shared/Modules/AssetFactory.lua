@@ -417,6 +417,10 @@ function AssetFactory:IsMemberAllowed(p_TypeName)
 		return true
 	end
 
+	if p_TypeName == 'StaticModelEntityData' and ME_CONFIG.SCATTER_MESH_PREFABS == true then
+		return true
+	end
+
 	return (ME_CONFIG.ASSET_MEMBER_ALLOWED or {})[p_TypeName] == true or
 		(ME_CONFIG.COMPONENT_ADD_ALLOWED or {})[p_TypeName] == true
 end
@@ -607,6 +611,10 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 				return nil, 'initial value for ' .. tostring(l_Name) .. ' refused: ' .. tostring(s_Why)
 			end
 		end
+	end
+
+	if s_TypeName == 'StaticModelEntityData' and s_New.mesh == nil then
+		return nil, 'a StaticModelEntityData member needs a mesh'
 	end
 
 	self.m_MemberGuids[s_Guid:upper()] = tostring(p_VersionGuid):upper()

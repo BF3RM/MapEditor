@@ -103,6 +103,9 @@ local function collectBlueprint(blueprint, transform, variation, models, depth)
 					local inner = reference.objectVariation and reference.objectVariation.nameHash or variation
 					collectBlueprint(reference.blueprint, reference.blueprintTransform * transform, inner, models, depth + 1)
 				end
+			elseif object:Is('StaticModelEntityData') then
+				local data = StaticModelEntityData(object)
+				models[#models + 1] = {data = data, transform = data.transform * transform, variation = variation}
 			end
 		end
 	end
