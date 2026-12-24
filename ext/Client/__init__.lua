@@ -37,6 +37,10 @@ Events:Subscribe('MapEditor:BuildProject', function(p_Name)
 	NetEvents:SendLocal('ProjectManager:Build', json.decode(p_Name))
 end)
 
+Events:Subscribe('MapEditor:DropUnplacedAndBuild', function(p_Name)
+	NetEvents:SendLocal('ProjectManager:Build', json.decode(p_Name), true)
+end)
+
 Events:Subscribe('MapEditor:PageError', function(p_Text)
 	m_Logger:Error('Error in the page: ' .. json.decode(p_Text))
 end)

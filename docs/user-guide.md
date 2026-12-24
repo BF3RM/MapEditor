@@ -86,7 +86,7 @@ RealityMod's level pack has its own way: [Baking a save](bake-pipeline.md#0-the-
 |---|---|
 | The brush for the ground is red or off | The Terrain panel says why |
 | **Save and Reload** in the Content Browser | A few objects cannot load while the level runs. Press it, then place the object |
-| Objects of a project are missing after it loads | The level does not have them, for example because the project is from another map. The log says how many were skipped |
+| Objects of a project are missing after it loads | The level does not have them, for example because the project is from another map. The Console says how many. A save keeps them. **File > Save and Build Playable Mod** names them and can remove them |
 | A menu entry is grey | Hold the mouse on it to read why |
 | The round starts again when somebody joins | `vu.DisablePreRound true` is missing |
 | A built mod does nothing | Its name is not in `ModList.txt`, or the server runs another map or mode than the one it was built for |
