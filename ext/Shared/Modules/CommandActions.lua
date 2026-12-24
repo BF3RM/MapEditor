@@ -295,7 +295,18 @@ function CommandActions:SetTransform(p_Command, p_UpdatePass)
 		return
 	end
 
+	local s_IsEffect = GameObjectManager:IsPlacedEffect(p_Command.gameObjectTransferData.guid)
+
+	-- Making entities is only safe in PreSim.
+	if s_IsEffect and p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
+		return nil, CARResponseType.Queue
+	end
+
 	local s_Result = GameObjectManager:SetTransform(p_Command.gameObjectTransferData.guid, p_Command.gameObjectTransferData.transform, true)
+
+	if s_Result and s_IsEffect then
+		s_Result = GameObjectManager:Respawn(p_Command.gameObjectTransferData.guid)
+	end
 
 	if s_Result == false then
 		m_Logger:Write("Failed to set transform for object " .. p_Command.gameObjectTransferData.guid)
