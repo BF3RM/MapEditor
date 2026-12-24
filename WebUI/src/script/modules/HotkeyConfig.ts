@@ -313,16 +313,6 @@ export const HOTKEYS: Hotkey[] = [
 		HOTKEY_TYPE.Up,
 		''
 	),
-	new Hotkey(
-		KEYCODE.CTRL,
-		false,
-		false,
-		() => {
-			editor.threeManager.disableGridSnap();
-		},
-		HOTKEY_TYPE.Up,
-		''
-	),
 	// CanvasKeyDown
 	new Hotkey(
 		KEYCODE.KEY_Q,
@@ -364,16 +354,6 @@ export const HOTKEYS: Hotkey[] = [
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
 		'Change gizmo mode to scale.'
-	),
-	new Hotkey(
-		KEYCODE.CTRL,
-		false,
-		false,
-		() => {
-			editor.threeManager.enableGridSnap();
-		},
-		HOTKEY_TYPE.CanvasOnlyDown,
-		'While moving gizmo to snap to grid.'
 	),
 	// Quick 90-degree rotations of the whole selection around the group pivot. The bracket keys
 	// are used because Q/W/E/R are already taken by the gizmo modes and the freecam. Repeated

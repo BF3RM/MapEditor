@@ -121,8 +121,6 @@ function makeGizmoStub(): GizmoWrapper {
 	stub.setMode = () => {};
 	stub.setSpace = () => {};
 	stub.setSize = () => {};
-	stub.setTranslationSnap = () => {};
-	stub.setRotationSnap = () => {};
 	stub.attach = () => stub;
 	stub.detach = () => stub;
 	stub.OnMouseMove = () => {};
@@ -155,7 +153,6 @@ export class THREEManager {
 	public worldSpace = WORLD_SPACE.local;
 	public selectionWrapper!: BoxSelectionWrapper;
 
-	private gridSnap = false;
 	private highlightingEnabled = true;
 	private raycastPlacing = false;
 	private lastRaycastTime = new Date();
@@ -950,26 +947,6 @@ export class THREEManager {
 		}
 	}
 
-	public enableGridSnap() {
-		this.gridSnap = true;
-		this.gizmoControls.setTranslationSnap(0.5);
-		this.gizmoControls.setRotationSnap(THREE.MathUtils.degToRad(5));
-	}
-
-	public disableGridSnap() {
-		this.gridSnap = false;
-		this.gizmoControls.setTranslationSnap(null);
-		this.gizmoControls.setRotationSnap(null);
-	}
-
-	public ToggleGridSnap() {
-		if (this.gridSnap) {
-			this.disableGridSnap();
-		} else {
-			this.enableGridSnap();
-		}
-	}
-
 	public enableCameraControls() {
 		if (this.raycastPlacing) {
 			this.showGizmo();
@@ -1474,9 +1451,10 @@ export class THREEManager {
 		if (!this.raycaster.ray.intersectPlane(this.gizmoDragPlane, hit)) return;
 		const group = editor.selectionGroup;
 		const dir = this.gizmoDragDir;
+		const snap = (value: number, step: number) => (e.ctrlKey ? Math.round(value / step) * step : value);
 
 		if (this.gizmoDragMode === 'translate') {
-			const along = hit.clone().sub(this.gizmoDragStartHit).dot(dir);
+			const along = snap(hit.clone().sub(this.gizmoDragStartHit).dot(dir), 0.5);
 			const nc = this.gizmoDragCenter0.clone().addScaledVector(dir, along);
 			group.setPosition(nc.x, nc.y, nc.z);
 		} else if (this.gizmoDragMode === 'scale') {
@@ -1507,7 +1485,7 @@ export class THREEManager {
 			const eye = new THREE.Vector3().subVectors(this.camera.position, this.gizmoDragCenter0).normalize();
 			const speed = 2 / this.camera.position.distanceTo(this.gizmoDragCenter0);
 			const tangent = new THREE.Vector3().crossVectors(dir, eye).normalize();
-			const angle = offset.dot(tangent) * speed;
+			const angle = snap(offset.dot(tangent) * speed, THREE.MathUtils.degToRad(5));
 			const q = new THREE.Quaternion().setFromAxisAngle(dir, angle);
 			group.quaternion.copy(q).multiply(this.gizmoQuatStart).normalize();
 			group.onClientOnlyMove();

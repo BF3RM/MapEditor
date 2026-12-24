@@ -100,6 +100,9 @@ const eyeLineEnd = 1.5;
 const shortestArm = 12;
 // Below this cosine of the angle to the camera the mouse follows the front of a ring, not its circle.
 const flatRing = 0.35;
+// Centimetres and degrees: the steps of a drag, and those with Ctrl held.
+const positionSteps = { free: 0.01, ctrl: 0.1 };
+const angleSteps = { free: 0.1, ctrl: 5 };
 const directions: Record<Side, Vector3> = {
 	forward: new Vector3(0, 0, 1),
 	up: new Vector3(0, 1, 0),
@@ -108,7 +111,7 @@ const directions: Record<Side, Vector3> = {
 
 const cross = (a: ScreenVector, b: ScreenVector) => a.x * b.y - a.y * b.x;
 const wrapAngle = (degrees: number) => degrees - 360 * Math.round(degrees / 360);
-const round = (value: number, digits: number) => Number(value.toFixed(digits));
+const round = (value: number, step: number) => Number((Math.round(value / step) * step).toFixed(2));
 
 function lineStyle(from: ScreenVector, to: ScreenVector) {
 	const x = to.x - from.x;
@@ -241,16 +244,16 @@ export default class PreviewMoveHandle extends Vue {
 	move(e: MouseEvent, arm: Arm) {
 		const { x, y } = arm.perMetre;
 		const start = this.handle.placement[arm.name];
-		this.press(e, arm.name, (dx, dy) => {
+		this.press(e, arm.name, positionSteps, (dx, dy) => {
 			const metres = (dx * x + dy * y) / (x * x + y * y);
-			return round(start + metres * 100, 2);
+			return start + metres * 100;
 		});
 	}
 
 	turn(e: MouseEvent, ring: Ring, piece: Ring['pieces'][number]) {
 		const start = this.handle.placement[ring.name];
 		const turnedBy = this.turning(ring, piece.angle);
-		this.press(e, ring.name, (dx, dy) => round(wrapAngle(start + turnedBy(dx, dy) * DEGREES), 1));
+		this.press(e, ring.name, angleSteps, (dx, dy) => wrapAngle(start + turnedBy(dx, dy) * DEGREES));
 	}
 
 	// How far a mouse that grabbed the ring at an angle turns it, in radians.
@@ -271,7 +274,12 @@ export default class PreviewMoveHandle extends Vue {
 		};
 	}
 
-	press(e: MouseEvent, name: Side | Angle, valueAt: (dx: number, dy: number) => number) {
+	press(
+		e: MouseEvent,
+		name: Side | Angle,
+		steps: { free: number; ctrl: number },
+		valueAt: (dx: number, dy: number) => number
+	) {
 		if (e.button !== 0) return;
 		e.stopPropagation();
 		this.stopDrag?.();
@@ -282,8 +290,9 @@ export default class PreviewMoveHandle extends Vue {
 		this.dragged = name;
 		this.stopDrag = trackDrag(
 			e,
-			(dx, dy) => {
-				placement = { ...handle.placement, [name]: valueAt(dx, dy) };
+			(dx, dy, { ctrlKey }) => {
+				const value = round(valueAt(dx, dy), ctrlKey ? steps.ctrl : steps.free);
+				placement = { ...handle.placement, [name]: value };
 				handle.drag(placement);
 			},
 			(released) => {
