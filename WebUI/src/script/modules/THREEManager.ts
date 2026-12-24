@@ -535,9 +535,6 @@ export class THREEManager {
 			editor.editorCore.GetMouseToScreenPosition(event);
 			this.gizmoControls.OnMouseMove(event);
 		}
-		if (this.miniBrushEnabled) {
-			editor.editorCore.GetMouseToScreenPosition(event);
-		}
 	}
 
 	public onMouseUp(event: MouseEvent) {
@@ -1003,7 +1000,8 @@ export class THREEManager {
 		}
 
 		if (this.miniBrushEnabled && selectionEnabled) {
-			editor.MiniBrushRandomizedDuplicate();
+			this.raycaster.setFromCamera(mousePos as any, this.camera);
+			editor.MiniBrushRandomizedDuplicate(this.raycaster.ray.direction);
 		}
 	}
 
