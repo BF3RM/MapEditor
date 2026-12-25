@@ -6,13 +6,13 @@
 FireEvent("Disable") or ("Stop") on a CompareBoolEntity (or a CompareFloatEntity) kills the dedicated
 server, stock gamemode entity or not (docs/VERIFICATION.md). The editor fires both on every disable path
 (GameObject:Disable, MarkAsDeleted, the Disable/Enable refresh), at entities it did not build, so
-GameEntity:IsEventDenied skips them: ME_CONFIG.EVENT_DENIED_ENTITY_TYPES by type, and -- the denylist
+EditorEntity:IsEventDenied skips them: ME_CONFIG.EVENT_DENIED_ENTITY_TYPES by type, and -- the denylist
 being open-ended -- every LOGIC (non-spatial) entity whose type is not on EVENT_SAFE_LOGIC_ENTITY_TYPES
 (EVENT_SKIP_UNMEASURED_LOGIC). DEV_EVENT_TRACE is switched on first, so a death names the type and event
 it followed in the server log. This measures the guard on the live server:
 
     1. mapeditor.probe owners <type>: which editor GameObjects own the live entities of that type.
-    2. For every live entity of the type: mapeditor.probe gedisable (GameEntity:Disable + :Enable through
+    2. For every live entity of the type: mapeditor.probe gedisable (EditorEntity:Disable + :Enable through
        the owner's wrapper, or a wrapper built around the entity) -> server alive, denied = true.
     3. The same on the control type (BoolEntity, which survives the events) -> alive, denied = false:
        the guard changes nothing for types not on the list.

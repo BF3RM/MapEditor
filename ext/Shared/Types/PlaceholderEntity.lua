@@ -1,5 +1,5 @@
 ---@class PlaceholderEntity
---- Stand-in for a GameEntity on an object the editor deliberately did NOT instantiate.
+--- Stand-in for an EditorEntity on an object the editor deliberately did NOT instantiate.
 ---
 --- Some gameplay prefabs (capture points and friends) fault natively inside
 --- CreateEntitiesFromBlueprint — the client dies with no Lua error, no JS error and no crash dump
@@ -30,7 +30,7 @@ function PlaceholderEntity:__init(p_Arg)
 	self.entity = nil
 end
 
---- Same shape GameEntity produces, so the WebUI treats it as an ordinary spatial entity.
+--- Same shape EditorEntity produces, so the WebUI treats it as an ordinary spatial entity.
 function PlaceholderEntity:GetGameEntityTransferData()
 	return {
 		indexInBlueprint = self.indexInBlueprint,
