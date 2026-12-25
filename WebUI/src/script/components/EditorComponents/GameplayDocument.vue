@@ -266,6 +266,7 @@ import VehicleDocument from './Vehicle/VehicleDocument.vue';
 import VehicleDocumentDetails from './Vehicle/VehicleDocumentDetails.vue';
 import VehicleStart from './Vehicle/VehicleStart.vue';
 import { vehicleDocument } from '@/script/modules/VehicleDocumentState';
+import { className } from '@/script/modules/VehicleModel';
 import { weaponDocument } from '@/script/modules/WeaponDocumentState';
 import { assetAnimation, previewAnimation } from '@/script/modules/GameplayAnimationState';
 import type { AssetAnimation } from '@/script/modules/GameplayAnimationState';
@@ -327,6 +328,7 @@ export default class GameplayDocument extends Vue {
 	@Prop() launcher?: GameplayLink;
 	@Prop({ required: true }) kind!: GameplayKind;
 	@Prop({ default: '' }) path!: string;
+	@Prop() name?: string;
 	@Prop({ default: false }) visible!: boolean;
 	@Prop({ default: false }) focused!: boolean;
 	// Set when the root is not the partition's blueprint, such as projectile data inside a weapon partition.
@@ -418,7 +420,8 @@ export default class GameplayDocument extends Vue {
 		const matches = matcher(this.filter);
 		return (this.rows || []).filter((row) => {
 			if (this.modifiedOnly && !this.modifiedPaths.has(row.kind + ':' + row.path.toLowerCase())) return false;
-			return matches([row.name, row.assetName, row.path].join(' '));
+			const sort = row.kind === 'vehicle' ? className(row) : row.category;
+			return matches([row.name, row.assetName, sort, row.path].join(' '));
 		});
 	}
 
@@ -561,7 +564,7 @@ export default class GameplayDocument extends Vue {
 	@Watch('placement')
 	@Watch('projects')
 	async readAsset() {
-		const { kind, path, partition, instance, variant, placement } = this;
+		const { kind, path, name, partition, instance, variant, placement } = this;
 		this.asset = null;
 		this.animation = null;
 		this.projectile = null;
@@ -586,7 +589,7 @@ export default class GameplayDocument extends Vue {
 		} catch (error) {
 			if (path !== this.path || instance !== this.instance) return;
 			if (/^project\//i.test(path) && /not loaded/.test(errorText(error))) {
-				this.missing = targetName({ kind, path, partition, instance, variant });
+				this.missing = targetName({ kind, path, name, partition, instance, variant });
 			} else {
 				this.assetError = `Could not open ${path || instance}: ${errorText(error)}`;
 			}

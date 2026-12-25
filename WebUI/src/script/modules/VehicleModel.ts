@@ -85,12 +85,12 @@ const classes: Record<string, { value: number; label: string }> = {
 // The icons as values of UIHudIcon.
 export const mapIcons = Object.values(classes);
 
-export function className(row: GameplayRow) {
+export function className(row: Pick<GameplayRow, 'category'>) {
 	return classes[row.category || '']?.label || '';
 }
 
 // Not something that a soldier brings.
-export function isDriven(row: GameplayRow) {
+export function isDriven(row: Pick<GameplayRow, 'category'>) {
 	return !!className(row);
 }
 

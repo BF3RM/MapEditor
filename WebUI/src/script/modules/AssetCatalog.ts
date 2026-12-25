@@ -10,6 +10,8 @@ export interface CatalogItem {
 	source: string;
 	bundles: string[];
 	revision: string;
+	// Of a VehicleBlueprint: its icon on the map, and the number of its name in the menus.
+	vehicle?: { icon: string; identifier: number } | null;
 }
 
 // What Rime needs to read an object from the game.

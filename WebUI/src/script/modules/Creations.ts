@@ -1,4 +1,5 @@
 import { searchCatalog } from './AssetCatalog';
+import type { CatalogItem } from './AssetCatalog';
 import { createVehicle, createWeapon } from './Gameplay';
 import type { GameplayRow, GameplayTarget } from './Gameplay';
 import { className, isDriven } from './VehicleModel';
@@ -13,28 +14,54 @@ export interface Creation {
 	canStartFrom: (row: GameplayRow) => boolean;
 	note: (row: GameplayRow) => string;
 	create: (source: GameplayRow, name: string) => Promise<GameplayTarget>;
-	// Finds the ones of the whole game, also when the level does not have them.
-	search?: (text: string) => Promise<GameplayRow[]>;
+	// All of the installed game, also those that the level does not have.
+	readInstalled?: () => Promise<GameplayRow[]>;
 }
 
-const searchLimit = 40;
-// What a soldier throws or builds, and the targets of single player.
-const undrivenPath = /^weapons\/|dummy/i;
+const mostVehicles = 500;
+const indexWait = 2000;
+// What enemies shoot at in single player.
+const targetPath = /dummy/i;
 
-async function searchVehicles(search: string): Promise<GameplayRow[]> {
-	const query = { search, offset: 0, limit: searchLimit, category: '', type: 'VehicleBlueprint' };
-	const { items } = await searchCatalog(query);
-	return items
-		.filter((item) => !undrivenPath.test(item.name))
-		.map((item) => ({
-			kind: 'vehicle',
-			name: item.name.split('/').pop()!.replace(/_/g, ' ').toUpperCase(),
+async function installedVehicles(): Promise<CatalogItem[]> {
+	const query = { search: '', offset: 0, limit: mostVehicles, category: '', type: 'VehicleBlueprint' };
+	const { items, indexing } = await searchCatalog(query);
+	if (items.length || !indexing) return items;
+	await new Promise((resolve) => window.setTimeout(resolve, indexWait));
+	return installedVehicles();
+}
+
+// The level that the game loads it from.
+function levelOf({ source }: CatalogItem) {
+	return source.split('/').pop()!.toUpperCase();
+}
+
+function placeOf(level: string, maps: Record<string, string>) {
+	if (maps[level]) return maps[level];
+	return level.startsWith('COOP_') ? 'co-op' : level.startsWith('SP_') ? 'single player' : level;
+}
+
+async function readVehicles(): Promise<GameplayRow[]> {
+	const items = (await installedVehicles()).filter(({ vehicle }) => vehicle);
+	const { names, maps } = await window.vext.request<{ names: string[]; maps: Record<string, string> }>('GameNames', {
+		identifiers: items.map(({ vehicle }) => vehicle!.identifier)
+	});
+	return items.flatMap((item, i) => {
+		const { icon } = item.vehicle!;
+		if (!isDriven({ category: icon }) || targetPath.test(item.name)) return [];
+		return {
+			kind: 'vehicle' as const,
+			name: names[i] || item.name.split('/').pop()!.replace(/_/g, ' ').toUpperCase(),
 			path: item.name,
 			partition: item.id,
 			instance: '',
 			type: item.type,
+			// A vehicle of single player without a kind has the icon of a tank, also a car.
+			category: icon === 'Tank' && !names[i] ? '' : icon,
+			from: placeOf(levelOf(item), maps),
 			installed: item
-		}));
+		};
+	});
 }
 
 export type CreatedKind = 'weapon' | 'vehicle';
@@ -63,8 +90,8 @@ export const creations: Record<CreatedKind, Creation> = {
 			{ label: 'Boat', name: 'RHIB', path: 'rhib/rhib' }
 		],
 		canStartFrom: isDriven,
-		note: (row) => (row.installed ? 'From another map' : className(row)),
+		note: (row) => [className(row), row.from && 'from ' + row.from].filter(Boolean).join(', '),
 		create: createVehicle,
-		search: searchVehicles
+		readInstalled: readVehicles
 	}
 };

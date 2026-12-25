@@ -35,7 +35,7 @@ local function m_Parts(p_Vehicle)
 				local s_Original = GameplayEdits:OriginalOf(s_Target)
 				local s_Stock = GameplayEdits:StockValue(s_Original, FIELD)
 
-				if s_Stock ~= nil then
+				if s_Stock ~= nil and not EbxEdits.IsNullReference(s_Stock) then
 					table.insert(s_Parts, s_IsBody and 1 or #s_Parts + 1,
 						{ target = s_Target, wreck = GameplayEdits:CurrentValue(s_Target, FIELD), stock = s_Stock,
 							copies = GameplayEdits:StockValue(s_Original, COPY_FIELD) })
@@ -53,8 +53,8 @@ local function m_Parts(p_Vehicle)
 end
 
 ---The wrecks of a vehicle, and the vehicles of this level whose wreck it can have.
----@return table|nil result { from = the vehicle of the level whose wreck it has, choices }, both { partition, instance, name }.
----from is nil when it has its own wreck. Without choices it leaves nothing.
+---@return table|nil result { from = the vehicle of the level whose wreck it has, choices, both { partition, instance, name },
+---lasts = seconds that the wreck stays }. from is nil when it has its own wreck. Without choices it leaves nothing.
 function VehicleWrecks:Read(p_Vehicle)
 	local s_Parts, s_Error = m_Parts(p_Vehicle)
 
@@ -62,7 +62,13 @@ function VehicleWrecks:Read(p_Vehicle)
 		return nil, s_Error
 	end
 
-	local s_Result = { choices = {} }
+	local s_Result = { choices = {}, lasts = 0 }
+
+	for _, l_Part in ipairs(s_Parts) do
+		local s_Wreck = EbxEdits.Typed(EbxEdits.Find(l_Part.wreck)).object
+		s_Result.lasts = math.max(s_Result.lasts, s_Wreck:Is('BangerEntityData') and BangerEntityData(s_Wreck).timeToLive or 0)
+	end
+
 	local s_Stock = GameplayEdits:OriginalOf({ partition = p_Vehicle.partition, instance = tostring(p_Vehicle.instance):lower() })
 
 	for _, l_Row in ipairs(s_Parts[1] ~= nil and GameplayCatalog:List('vehicle').rows or {}) do

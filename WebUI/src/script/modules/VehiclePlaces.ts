@@ -31,6 +31,8 @@ export interface VehiclePlace extends RecordRef {
 	// Where it is in the level. A prefab that the level has twice brings one place with two spots.
 	at: number[][];
 	team: number;
+	// The records of the points that it spawns at, which have the team too.
+	points?: RecordRef[];
 	// Seconds until a new one comes after the wreck of the last one is gone.
 	delay: number;
 	// In metres and metres per second, when the vehicle starts in the air.

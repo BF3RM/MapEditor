@@ -59,6 +59,7 @@ function Gameplay:__init()
 	self.m_WaitTime = 0
 
 	Events:Subscribe('MapEditor:Gameplay', self, self.OnRequest)
+	Events:Subscribe('MapEditor:GameNames', self, self.OnNames)
 	NetEvents:Subscribe('MapEditorClient:GameplayReply', self, self.OnReply)
 	NetEvents:Subscribe('GameplayEdits:Apply', self, self.OnApply)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
@@ -130,6 +131,24 @@ function Gameplay:_NameWeapons(p_Value)
 			end
 		end
 	end
+end
+
+---The WebUI asks for names that players know.
+---@param p_Json string { id, identifiers } identifiers of weapons and vehicles
+function Gameplay:OnNames(p_Json)
+	local s_Request = json.decode(p_Json)
+	local s_Reply = { names = {}, maps = {} }
+	self.m_MenuNames = self.m_MenuNames or ProjectLevel.MenuNames()
+
+	for i, l_Identifier in ipairs(s_Request.identifiers) do
+		s_Reply.names[i] = self.m_MenuNames[l_Identifier] or ''
+	end
+
+	for l_Level, l_Map in pairs(Maps) do
+		s_Reply.maps[l_Level:upper()] = l_Map.DisplayName
+	end
+
+	WebUpdater:Reply(s_Request.id, s_Reply)
 end
 
 function Gameplay:OnReply(p_Reply)

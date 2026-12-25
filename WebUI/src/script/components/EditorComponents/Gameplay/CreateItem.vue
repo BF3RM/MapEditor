@@ -30,11 +30,12 @@
 						<span class="muted">{{ item.note }}</span>
 					</div>
 				</div>
-				<div v-if="rows && filter && !shown.length" class="muted">No {{ noun }} matches.</div>
+				<div v-if="rows && filter && !shown.length && !reading" class="muted">No {{ noun }} matches.</div>
+				<div v-if="reading" class="muted">Reading the {{ noun }}s of the other maps ...</div>
 				<div v-if="filter && found.length > shown.length" class="muted">
 					Showing {{ shown.length }} of {{ found.length }}.
 				</div>
-				<div v-if="!filter && missing.length" class="muted missing">
+				<div v-if="!filter && !reading && missing.length" class="muted missing">
 					To start from {{ missing.join(' or ') }}, load a level that has
 					{{ missing.length > 1 ? 'them' : 'it' }}.
 				</div>
@@ -63,7 +64,6 @@ import { signals } from '@/script/modules/Signals';
 import { afterLayout, errorText, matcher } from '@/script/modules/Utils';
 
 const listLimit = 100;
-const searchDelay = 300;
 
 interface Source {
 	row: GameplayRow;
@@ -83,12 +83,12 @@ export default class CreateItem extends Vue {
 	filter = '';
 	// Frozen, so Vue does not observe the rows.
 	rows: readonly GameplayRow[] | null = null;
-	// What the level does not have, found in the whole game.
+	// What the level does not have.
 	others: readonly GameplayRow[] = [];
+	reading = false;
 	source: GameplayRow | null = null;
 	error = '';
 	creating = false;
-	private searchTimer = 0;
 	private disconnect: { disconnect(): void } | null = null;
 
 	get creation() {
@@ -183,13 +183,10 @@ export default class CreateItem extends Vue {
 			if (kind === this.kind) this.error = `Could not list the ${this.noun}s: ` + errorText(error);
 			return;
 		}
-		if (!this.source && this.templates.length) this.source = this.templates[0].row;
-		for (const { path } of this.creation.templates.filter((item) => !this.templateRow(item.path)))
-			this.search(path);
+		this.readOthers();
 	}
 
 	close() {
-		window.clearTimeout(this.searchTimer);
 		this.visible = false;
 	}
 
@@ -200,20 +197,20 @@ export default class CreateItem extends Vue {
 	}
 
 	// Adds what the whole game has. Without its files the list has only what the level has.
-	async search(text: string) {
-		const { kind, creation } = this;
-		if (!creation.search) return;
-		const rows = await creation.search(text).catch(() => []);
-		if (kind !== this.kind || !this.rows) return;
-		const known = new Set(this.all.map((row) => row.partition.toLowerCase()));
-		this.others = Object.freeze(this.others.concat(rows.filter((row) => !known.has(row.partition.toLowerCase()))));
+	async readOthers() {
+		const { rows, creation } = this;
+		this.reading = !!creation.readInstalled;
+		const installed = (await creation.readInstalled?.().catch(() => [])) || [];
+		// The window can be open again for something else.
+		if (rows !== this.rows) return;
+		this.reading = false;
+		const known = new Set(rows!.map((row) => row.partition.toLowerCase()));
+		this.others = Object.freeze(installed.filter((row) => !known.has(row.partition.toLowerCase())));
 	}
 
-	@Watch('filter')
-	filterChanged() {
-		window.clearTimeout(this.searchTimer);
-		const text = this.filter.trim();
-		if (text) this.searchTimer = window.setTimeout(() => this.search(text), searchDelay);
+	@Watch('templates')
+	templatesChanged() {
+		if (!this.source && this.templates.length) this.source = this.templates[0].row;
 	}
 
 	@Watch('found')
@@ -276,7 +273,11 @@ export default class CreateItem extends Vue {
 }
 .source-head {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: space-between;
+}
+.source-head strong {
+	margin-right: 12px;
 }
 .missing {
 	margin-top: 8px;

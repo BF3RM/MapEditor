@@ -28,7 +28,7 @@ import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
 import { asList } from '@/script/modules/VEXT';
 import { effectName, loadedEffects, nameOf } from '../Gameplay/Effects';
-import { visibleFireFields } from './VehicleDamage';
+import { attackerNames, chosenGroup, hits, sideFactor, valuesOf, visibleFireFields } from './VehicleDamage';
 import { engineEffects, explosionEffect, lightsOf } from './VehicleEffects';
 import { removeModel } from './VehicleModels';
 import { soundPlaces } from './VehicleSounds';
@@ -48,13 +48,27 @@ export interface VehicleChange {
 	restore: () => void;
 }
 
+const sideNames = { front: 'Hits from the front', side: 'Hits from the side', back: 'Hits from behind' };
+
+// The hits of the weapon that the Damage page shows. When they do not tell the change, how much more a hit does.
+function hitTexts(vehicle: Owner, side: keyof typeof sideNames) {
+	const [attacker] = chosenGroup(vehicle);
+	const states = [valuesOf(vehicle, 'value'), valuesOf(vehicle, 'stock')];
+	const [now, before] = states.map((values) => (attacker ? hits(attacker, vehicle, side, 'wreck', values) : 0));
+	const [value, was] =
+		now !== before && isFinite(now) && isFinite(before)
+			? [now, before].map((count) => `a wreck after ${count} (${attackerNames([attacker])[0]})`)
+			: states.map((values) => `damage x ${sideFactor(values, side)}`);
+	return { value, was };
+}
+
 // The names of the fields that the Damage page changes together.
 const damageNames: [RegExp, string][] = [
 	[/HealthZone\.MaxHealth$/i, 'Health'],
 	[/^(DisabledDamageThreshold|EmergencyRepairHealth)$/i, 'Burns below'],
-	[/^FrontHealthZone\.DamageAngleMultiplier$/i, 'Hits in front'],
-	[/^(Left|Right)HealthZone\.DamageAngleMultiplier$/i, 'Hits from the side'],
-	[/^RearHealthZone\.DamageAngleMultiplier$/i, 'Hits from behind'],
+	[/^FrontHealthZone\.DamageAngleMultiplier$/i, sideNames.front],
+	[/^(Left|Right)HealthZone\.DamageAngleMultiplier$/i, sideNames.side],
+	[/^RearHealthZone\.DamageAngleMultiplier$/i, sideNames.back],
 	[/HealthZone\.UseDamageAngleCalculation$/i, 'Sides count'],
 	[/^MaterialPair/i, 'Armor']
 ];
@@ -412,13 +426,18 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 			: field
 			? `${group!.title}, ${field.label}`
 			: change.field;
+		const side = (Object.keys(sideNames) as (keyof typeof sideNames)[]).find((key) => sideNames[key] === id);
+		const texts = isPlace
+			? { value: 'moved', was: 'the original' }
+			: side
+			? hitTexts(model.data, side)
+			: { value: format(change.value), was: format(change.stock) };
 		list.push({
 			id,
 			page: exit ? 'seats' : pageOf(record) || 'vehicle',
 			seat: record.seat,
 			label,
-			value: isPlace ? 'moved' : format(change.value),
-			was: isPlace ? 'the original' : format(change.stock),
+			...texts,
 			focus: fieldKey(change),
 			targets: changed,
 			restore: () => (changed.length > 1 ? restoreVehicle(document, changed, label) : resetChange(change, label))

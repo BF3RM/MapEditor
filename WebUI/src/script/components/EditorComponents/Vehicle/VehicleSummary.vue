@@ -1,6 +1,7 @@
 <template>
 	<div>
 		<div class="sentence">{{ sentence }}</div>
+		<div v-if="tie" class="muted small">A built mod of this project works only on this map, because {{ tie }}.</div>
 		<VehicleHandlingRow v-for="item in main" :key="item.id" :document="document" :item="item" />
 		<div class="section">{{ source ? 'Changed from the ' + source.name : 'Changed' }}</div>
 		<div v-if="!changes.length" class="muted small">Nothing yet.</div>
@@ -15,12 +16,15 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
+import { gameplay } from '@/script/modules/Gameplay';
 import { changesIn } from '@/script/modules/GameplayRecords';
 import { openVehiclePage, restoreVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { airSettings, placeSettings } from '@/script/modules/VehicleFields';
 import { handlingOf, handlingSetting } from '@/script/modules/VehicleHandling';
+import { vehiclePlaces } from '@/script/modules/VehiclePlaces';
 import { vehicleChanges } from './VehicleChanges';
+import { damageSource, readDamageSource } from './VehicleDamage';
 import type { VehicleChange } from './VehicleChanges';
 import VehicleHandlingRow from './VehicleHandlingRow.vue';
 import { describe, placeName } from './VehiclePages';
@@ -34,6 +38,13 @@ export default class VehicleSummary extends Vue {
 		return describe(this.document);
 	}
 
+	// What makes the project one for this map.
+	get tie() {
+		if ((vehiclePlaces.places || []).some(({ isAdded }) => isAdded)) return 'it has new places of vehicles';
+		const isPlaced = gameplay.changes.some(({ scope }) => scope === 'placement');
+		return isPlaced ? 'places of vehicles have changed' : '';
+	}
+
 	get source() {
 		return this.document.asset.row.source;
 	}
@@ -45,6 +56,11 @@ export default class VehicleSummary extends Vue {
 
 	get changes() {
 		return vehicleChanges(this.document);
+	}
+
+	// The list names the hits that it takes.
+	created() {
+		if (!damageSource.attackers) readDamageSource().catch(() => undefined);
 	}
 
 	placeOf(change: VehicleChange) {

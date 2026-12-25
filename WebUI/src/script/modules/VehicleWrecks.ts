@@ -10,8 +10,12 @@ import { asList } from './VEXT';
 interface Wrecks {
 	// The vehicle whose wreck it has. Without one it has its own.
 	from?: RecordRef;
+	// Seconds that it stays.
+	lasts: number;
 	choices: GameplayRow[];
 }
+
+type Reply = Omit<Wrecks, 'choices'> & { choices: RecordRef[] };
 
 const wrecks = Vue.observable({ of: {} as Record<string, Wrecks> });
 
@@ -20,11 +24,11 @@ export function wrecksOf(row: RecordRef): Wrecks | undefined {
 }
 
 export function refreshWrecks(row: GameplayRow) {
-	return readAgain<{ from?: RecordRef; choices: RecordRef[] }>('vehicleWrecks', row, async ({ from, choices }) => {
+	return readAgain<Reply>('vehicleWrecks', row, async ({ from, lasts, choices }) => {
 		const vehicles = (await rowsOf(asList(choices))) as GameplayRow[];
 		const driven = vehicles.filter(isDriven);
 		driven.sort((a, b) => a.name.localeCompare(b.name));
-		Vue.set(wrecks.of, recordKey(row), { from, choices: driven });
+		Vue.set(wrecks.of, recordKey(row), { from, lasts, choices: driven });
 	});
 }
 

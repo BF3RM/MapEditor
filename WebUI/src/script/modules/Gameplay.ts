@@ -70,6 +70,8 @@ export interface GameplayRow {
 	dataPartition?: string;
 	// The object in the game's files, when the level does not have it.
 	installed?: ObjectItem;
+	// Where an installed one is, such as Caspian Border.
+	from?: string;
 }
 
 export interface GameplayLink {
@@ -138,6 +140,8 @@ export interface GameplayTarget {
 	launcher?: GameplayLink;
 	kind: GameplayKind | 'effect';
 	path: string;
+	// What its tab says while the project does not have it.
+	name?: string;
 	partition?: string;
 	instance?: string;
 	// The guid of the unlock of a weapon's variant with an attachment.
@@ -278,8 +282,8 @@ export function recordOfRow({ partition, instance }: RecordRef): RecordRef {
 	return { partition, instance };
 }
 
-export function rowTarget({ kind, path, partition, instance, variant }: GameplayRow): GameplayTarget {
-	return { kind, path, partition, instance, variant };
+export function rowTarget({ kind, path, name, partition, instance, variant }: GameplayRow): GameplayTarget {
+	return { kind, path, name, partition, instance, variant };
 }
 
 function targetKey({ path, instance, variant }: GameplayTarget) {
@@ -290,7 +294,7 @@ function targetKey({ path, instance, variant }: GameplayTarget) {
 }
 
 export function targetName(target: GameplayTarget) {
-	return gameplay.names[targetKey(target)] || target.path.split('/').pop() || '';
+	return gameplay.names[targetKey(target)] || target.name || target.path.split('/').pop() || '';
 }
 
 const openAssets = new Map<string, Promise<Omit<GameplayAsset, 'placement'>>>();

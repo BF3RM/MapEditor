@@ -9,7 +9,7 @@ import type { VehicleDocumentState, VehicleEdit } from './VehicleDocumentState';
 import { hasUpgrade, mapIcons, recordsOf } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
 import { editPlaces, placesOf, setStart } from './VehiclePlaces';
-import type { AirStart } from './VehiclePlaces';
+import type { AirStart, VehiclePlace } from './VehiclePlaces';
 import { setWreck, wrecksOf } from './VehicleWrecks';
 import { asList } from './VEXT';
 
@@ -29,6 +29,8 @@ export interface VehicleSetting extends Setting {
 	edits: (value: any) => VehicleEdit[];
 	// Goes back to the original by writing these, when another setting still needs some of the targets.
 	restoreEdits?: VehicleEdit[];
+	// Shown below the value.
+	note?: string;
 	// Writes the value, for a setting that is not of the vehicle's own records.
 	commit?: (value: any) => void;
 }
@@ -414,25 +416,47 @@ const placeFields: Record<string, Setting> = {
 	InitialSpawnDelay: { ...seconds, label: 'The first one after', hint: 'After the start of the round.' },
 	MaxCountSimultaneously: { label: 'At the same time', kind: 'int', min: 1, max: 16 },
 	MaxCount: { label: 'In one round', kind: 'int', min: 0, max: 100, special: { value: 0, label: 'Unlimited' } },
-	SetTeamOnSpawn: {
-		label: 'Only for its side',
-		kind: 'bool',
-		hint: 'The other side cannot take it while nobody has used it.'
-	},
-	Team: {
-		label: 'Belongs to',
-		options: [
-			{ value: 0, label: 'Nobody' },
-			{ value: 1, label: 'US' },
-			{ value: 2, label: 'RU' }
-		]
-	},
 	TimeUntilAbandoned: {
 		...seconds,
 		label: 'Empty it breaks after',
 		hint: 'When nobody sits in it and nobody is near it.'
 	}
 };
+
+const sides = [
+	{ value: 0, label: 'Both sides' },
+	{ value: 1, label: 'US' },
+	{ value: 2, label: 'RU' }
+];
+const mixedSides = { value: -1, label: 'Not the same everywhere' };
+
+// The vehicle takes the side of the place only with SetTeamOnSpawn.
+function sideSetting(row: GameplayRow, places: VehiclePlace[]): VehicleSetting {
+	const label = 'Who can take it';
+	const sideOf = (state: 'value' | 'stock') => {
+		const all = places.map(({ owner }) =>
+			stateOf(owner!, 'SetTeamOnSpawn')[state] ? Number(stateOf(owner!, 'Team')[state]) : 0
+		);
+		return all.every((side) => side === all[0]) ? all[0] : mixedSides.value;
+	};
+	const value = sideOf('value');
+	return {
+		label,
+		hint: 'While nobody has used it.',
+		options: value === mixedSides.value ? [mixedSides, ...sides] : sides,
+		special: mixedSides,
+		value,
+		stock: sideOf('stock'),
+		targets: places.flatMap(({ owner, points }) => [
+			targetOf(owner!, 'SetTeamOnSpawn'),
+			targetOf(owner!, 'Team'),
+			...(points || []).map((point) => ({ ...point, field: 'Team' }))
+		]),
+		edits: () => [],
+		commit: (side: number) =>
+			editPlaces(row, places, side ? { SetTeamOnSpawn: true, Team: side } : { SetTeamOnSpawn: false }, label)
+	};
+}
 
 // How the places of a vehicle bring it. A change goes to all of them.
 export function placeSettings(row: GameplayRow): VehicleSetting[] {
@@ -448,9 +472,14 @@ export function placeSettings(row: GameplayRow): VehicleSetting[] {
 			commit: (value) => editPlaces(row, places, { [field]: value }, setting.label)
 		})
 	);
-	// The vehicle takes the side of the place only with SetTeamOnSpawn.
-	const hasSide = settings.some(({ label, value }) => label === placeFields.SetTeamOnSpawn.label && value);
-	return settings.filter((setting) => setting.label !== placeFields.Team.label || hasSide || isChanged(setting));
+	const lasts = wrecksOf(row)?.lasts;
+	const [back, stays] = settings;
+	if (lasts) {
+		stays.special = { value: 0, label: `As usual, ${lasts} s` };
+		const wreck = Number(stays.value) || lasts;
+		back.note = `About ${wreck + Number(back.value)} s after it was destroyed, because its wreck stays ${wreck} s.`;
+	}
+	return [sideSetting(row, places), ...settings];
 }
 
 // The start in the air, the same for all its places.

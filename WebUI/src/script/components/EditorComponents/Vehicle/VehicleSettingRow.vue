@@ -8,6 +8,7 @@
 		@commit="commit"
 		@restore="restore"
 	>
+		<div v-if="setting.note" class="muted small">{{ setting.note }}</div>
 		<slot></slot>
 	</SettingRow>
 </template>
@@ -40,9 +41,9 @@ export default class VehicleSettingRow extends Vue {
 
 	commit(value: unknown) {
 		const { setting } = this;
-		if (setting.commit) setting.commit(value);
+		if (value === setting.stock && setting.targets.some(changeFor)) this.restore();
+		else if (setting.commit) setting.commit(value);
 		else if (value !== setting.stock) editVehicle(this.document, setting.edits(value), setting.label);
-		else if (setting.targets.some(changeFor)) this.restore();
 	}
 
 	restore() {
@@ -50,3 +51,6 @@ export default class VehicleSettingRow extends Vue {
 	}
 }
 </script>
+<style lang="scss" scoped>
+@import './details';
+</style>

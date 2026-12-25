@@ -657,6 +657,7 @@ end
 function VehicleRecords:Places()
 	local s_Places = {}
 	local s_ByRecord = {}
+	local s_Points = self:_SpawnPoints()
 
 	m_Entities('ServerVehicleSpawnEntity', function(p_Entity)
 		local s_Data = VehicleSpawnReferenceObjectData(p_Entity.data)
@@ -677,6 +678,7 @@ function VehicleRecords:Places()
 
 		s_Place.at = { s_At.x, s_At.y, s_At.z }
 		s_Place.team = s_Data.team
+		s_Place.points = s_Points[s_Place.instance]
 		s_Place.delay = s_Data.spawnDelay
 		s_Place.start = GameplayEdits:NoteValue(s_Place, 'start')
 		s_Place.vehicle = EbxEdits.Reference(s_Data.blueprint)
@@ -691,14 +693,11 @@ function VehicleRecords:Places()
 	return s_Places
 end
 
----The points where the vehicles of spawners stand. Each has a team too, and a spawner of another team does not use it.
----@param p_Spawners table<string, boolean> guids
----@return table[] points { partition, instance }
-local function m_PointsOf(p_Spawners)
+---The level, then the parts of it that the running game mode loads.
+---@return DataContainer[]
+local function m_Worlds()
 	local s_Level = LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName()))
 	local s_Worlds = { s_Level }
-	local s_Field = MathUtils:FNVHash('AlternativeSpawnPoints')
-	local s_Points = {}
 
 	for _, l_Object in pairs(s_Level.objects) do
 		if l_Object ~= nil and l_Object:Is('SubWorldReferenceObjectData') then
@@ -707,10 +706,21 @@ local function m_PointsOf(p_Spawners)
 		end
 	end
 
-	for _, l_World in ipairs(s_Worlds) do
+	return s_Worlds
+end
+
+---The points where the vehicles of spawners stand. Each has a team too, and a spawner of another team does not use it.
+---@return table<string, table[]> points guid of the spawner -> { partition, instance }
+function VehicleRecords:_SpawnPoints()
+	local s_Field = MathUtils:FNVHash('AlternativeSpawnPoints')
+	local s_Points = {}
+
+	for _, l_World in ipairs(m_Worlds()) do
 		for _, l_Link in pairs(l_World.linkConnections) do
-			if l_Link.sourceFieldId == s_Field and l_Link.source ~= nil and l_Link.target ~= nil and p_Spawners[m_Guid(l_Link.source)] then
-				table.insert(s_Points, EbxEdits.Reference(l_Link.target))
+			if l_Link.sourceFieldId == s_Field and l_Link.source ~= nil and l_Link.target ~= nil then
+				local s_Spawner = m_Guid(l_Link.source)
+				s_Points[s_Spawner] = s_Points[s_Spawner] or {}
+				table.insert(s_Points[s_Spawner], EbxEdits.Reference(l_Link.target))
 			end
 		end
 	end
@@ -735,17 +745,15 @@ function VehicleRecords:SetPlaces(p_Op, p_Places, p_Values)
 	end
 
 	if p_Values.Team ~= nil then
-		local s_Spawners = {}
+		local s_Points = self:_SpawnPoints()
 
 		for _, l_Place in ipairs(p_Places) do
-			s_Spawners[l_Place.instance:lower()] = true
-		end
+			for _, l_Point in ipairs(s_Points[l_Place.instance:lower()] or {}) do
+				local s_Change, s_Error = p_Op:Set(l_Point, 'Team', p_Values.Team)
 
-		for _, l_Point in ipairs(m_PointsOf(s_Spawners)) do
-			local s_Change, s_Error = p_Op:Set(l_Point, 'Team', p_Values.Team)
-
-			if s_Change == nil then
-				return nil, s_Error
+				if s_Change == nil then
+					return nil, s_Error
+				end
 			end
 		end
 	end

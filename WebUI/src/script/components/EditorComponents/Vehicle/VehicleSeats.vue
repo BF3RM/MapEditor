@@ -12,7 +12,12 @@
 			<span class="muted cut summary">{{ seatSummary(model, item) }}</span>
 		</div>
 		<div v-if="!model.seats.length" class="muted small">Nobody can sit in it.</div>
-		<VehicleExits v-else :document="document" />
+		<template v-else>
+			<div class="line">
+				<div class="button" :title="addHint" @click="duplicateSeat(document, usualSeat)">Add a seat</div>
+			</div>
+			<VehicleExits :document="document" />
+		</template>
 	</div>
 	<div v-else>
 		<div class="line">
@@ -101,6 +106,16 @@ export default class VehicleSeats extends Vue {
 
 	get seat() {
 		return this.model.seats[this.document.seat] || null;
+	}
+
+	// The seat that a new one is a copy of.
+	get usualSeat() {
+		const { seats } = this.model;
+		return seats.find(({ isOpen }) => isOpen) || seats[seats.length - 1];
+	}
+
+	get addHint() {
+		return `It is like ${this.usualSeat.name}. Then move it to its place in the picture.`;
 	}
 
 	get record() {

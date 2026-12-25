@@ -19,6 +19,9 @@ import { Component, Prop, Vue } from 'vue-property-decorator';
 import { projectPoint } from './EnginePreview';
 import type { PreviewCameraView, PreviewMarker } from './EnginePreview';
 
+// In pixels, as in the style.
+const markerSize = 20;
+
 // Places of the previewed asset, drawn over its picture.
 @Component
 export default class PreviewMarkers extends Vue {
@@ -28,14 +31,21 @@ export default class PreviewMarkers extends Vue {
 	@Prop({ required: true }) width!: number;
 	@Prop({ required: true }) height!: number;
 
+	// A marker that would cover another one goes to the right of it. The open one stays, because its handle is there.
 	get shown() {
+		const placed: { x: number; y: number }[] = [];
 		return this.markers
-			.map((marker) => {
-				const { x, y, depth } = projectPoint(this.camera, this.width, this.height, marker.at);
-				return { ...marker, depth, style: { left: x + 'px', top: y + 'px' } };
-			})
-			.filter(({ depth }) => depth > 0)
-			.sort((a, b) => b.depth - a.depth);
+			.slice()
+			.sort((a, b) => Number(!!b.isOpen) - Number(!!a.isOpen))
+			.map((marker) => ({ marker, at: projectPoint(this.camera, this.width, this.height, marker.at) }))
+			.filter(({ at }) => at.depth > 0)
+			.map(({ marker, at: { x, y } }) => {
+				const covered = () => placed.find((other) => Math.hypot(other.x - x, other.y - y) < markerSize);
+				// One pixel more, because the sum can round to a place that is still covered.
+				for (let other = covered(); other; other = covered()) x = other.x + markerSize + 1;
+				placed.push({ x, y });
+				return { ...marker, style: { left: x + 'px', top: y + 'px' } };
+			});
 	}
 }
 </script>
