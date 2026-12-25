@@ -67,10 +67,15 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		end
 	end
 
-	-- Set parentData to root if parentData is vanilla
 	local s_VanillaGameObjectGuids = GameObjectManager:GetVanillaGameObjectsGuids()
+	local s_Replaced = s_VanillaGameObjectGuids[tostring(s_GameObjectTransferData.guid)] and
+		GameObjectManager:GetGameObject(s_GameObjectTransferData.guid)
 
-	if s_VanillaGameObjectGuids[tostring(s_GameObjectTransferData.parentData.guid)] then
+	if s_Replaced then
+		-- A project load spawns a changed object of the level in its place, so it stays in its group.
+		s_GameObjectTransferData.parentData = s_Replaced.parentData:GetTable()
+	elseif s_VanillaGameObjectGuids[tostring(s_GameObjectTransferData.parentData.guid)] then
+		-- A copy of an object of the level is not a part of the level.
 		s_GameObjectTransferData.parentData = GameObjectParentData:GetRootParentData()
 	end
 
