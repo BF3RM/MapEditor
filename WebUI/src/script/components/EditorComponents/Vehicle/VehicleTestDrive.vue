@@ -14,14 +14,10 @@
 				</div>
 				<div v-if="error" class="note">{{ error }}</div>
 				<div v-else class="muted small">{{ remark }}</div>
-				<div
-					v-if="misses"
-					class="button"
-					title="Drives again and changes the engine and the wheels until the numbers fit"
-					@click="correctHandling(row)"
-				>
-					Make it fit
-				</div>
+				<template v-if="state.fit && state.fit !== 'closest'">
+					<div class="button" @click="correctHandling(row)">Make it fit</div>
+					<div class="muted small">Tunes the vehicle until it reaches your numbers.</div>
+				</template>
 			</template>
 		</div>
 		<div v-if="state.points.length || state.stockPoints.length" class="plot">
@@ -47,7 +43,6 @@ import {
 	handlingSetting,
 	handlingText,
 	isHandlingChanged,
-	isMissed,
 	startTestDrive,
 	stopTestDrive
 } from '@/script/modules/VehicleHandling';
@@ -89,10 +84,6 @@ export default class VehicleTestDrive extends Vue {
 		return this.state!.settings.some(isHandlingChanged);
 	}
 
-	get misses() {
-		return this.main.some(isMissed);
-	}
-
 	get results() {
 		return this.main.map((item) => {
 			const { label } = handlingSetting(item)!;
@@ -107,6 +98,7 @@ export default class VehicleTestDrive extends Vue {
 
 	get remark() {
 		if (!this.state!.settings.length) return '';
+		if (this.state!.fit === 'closest') return 'This is as close as the vehicle gets.';
 		if (this.state!.isMeasured) return 'Measured with these settings.';
 		return this.isChanged || !this.state!.isExact ? 'Calculated. A test drive measures it.' : 'As in the game.';
 	}

@@ -35,7 +35,8 @@
 			/>
 			<div v-if="!shown.length" class="muted small">There are no numbers for this vehicle yet.</div>
 			<div v-else-if="!state.isExact" class="note">
-				These numbers can be wrong, because the weight or the wheels have changed. A test drive measures them.
+				These numbers can be wrong, because the weight, the wheels or the model have changed. A test drive
+				measures them.
 			</div>
 			<Picker
 				v-if="state.like.length"

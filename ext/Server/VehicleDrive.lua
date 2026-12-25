@@ -39,7 +39,7 @@ local BOT = 'Test driver'
 -- The records that decide how a vehicle drives. The table does not know a vehicle with other changes in them.
 local DRIVING_TYPES = { 'VehicleConfigData', 'GearboxConfigData', 'EngineConfigData', 'RotorParameters', 'WheelConfigData',
 	'WingPhysicsData', 'AeroDynamicPhysicsData', 'MotionDampingData', 'FloatPhysicsData', 'ChassisComponentData', 'WheelComponentData',
-	'EngineComponentData', 'WingComponentData' }
+	'EngineComponentData', 'WingComponentData', 'PhysicsEntityData' }
 
 -- The speeds that the way to a stop is measured from.
 local BRAKE_SPEEDS = { 50, 30, 20, 10, 5 }
@@ -52,6 +52,8 @@ function VehicleDrive:__init()
 	self.m_Drives = {}
 	-- Guid of a blueprint -> its last test drive: { state (Key), values, points }.
 	self.m_Measured = {}
+	-- Guid of a blueprint -> how it was before the last correction: { drive, aims, wishes, factors, note }.
+	self.m_BeforeFit = {}
 	-- The test drive of the page { vehicle, search, drive }, or nil. drive is nil while it searches a place.
 	self.m_TestDrive = nil
 
@@ -1055,6 +1057,7 @@ function VehicleDrive:Handling(p_Vehicle)
 		end
 
 		return { kind = s_State.kind, hovers = s_Hovering, settings = s_Hovers, isExact = true, isMeasured = s_Drive ~= nil, like = {},
+			fit = self:FitOf(p_Vehicle, s_State, s_SourceState, s_Drive),
 			points = s_Drive ~= nil and s_Drive.points or VehicleHover.Curve(s_State.values),
 			stockPoints = VehicleHover.Curve(s_Stock) }
 	end
@@ -1103,6 +1106,7 @@ function VehicleDrive:Handling(p_Vehicle)
 	end
 
 	return { kind = s_State.kind, settings = s_Settings, isExact = s_State.isExact, isMeasured = s_Drive ~= nil, like = s_Like,
+		fit = self:FitOf(p_Vehicle, s_State, s_SourceState, s_Drive),
 		hovers = s_State.kind ~= 'fixed' and s_Hovering or nil,
 		swims = VehicleSwim:Read(p_Vehicle, s_State.kind, s_Source),
 		protection = m_Protection(s_State.kind),
@@ -1111,9 +1115,144 @@ function VehicleDrive:Handling(p_Vehicle)
 		stockPoints = s_SourceState ~= nil and m_CurveOf(s_SourceState) or s_Row.curve }
 end
 
+---Writes factors into the records.
+---@return boolean|nil ok, string|nil error
+function VehicleDrive:SetFactors(p_Op, p_Vehicle, p_State, p_Factors)
+	for l_Factor, l_Value in pairs(p_Factors) do
+		for _, l_Target in ipairs(math.abs(l_Value / p_State.factors[l_Factor] - 1) > 0.0001 and p_State.targets[l_Factor] or {}) do
+			local s_Own, s_OwnError = p_Op:Own(p_Vehicle, l_Target)
+
+			if s_Own == nil then
+				return nil, s_OwnError
+			end
+
+			local s_Stock, s_Now = m_StockValue(l_Target), GameplayEdits:CurrentValue(l_Target, l_Target.field)
+			local s_Value = VehicleHandling.Scaled(s_Stock, l_Target, l_Value)
+
+			-- What the vehicle did not have in the game, such as steering of the rear wheels, changes with the rest.
+			if type(s_Stock) == 'table' and next(s_Stock) == nil then
+				s_Value = VehicleHandling.Scaled(s_Now, l_Target, l_Value / p_State.factors[l_Factor])
+			end
+
+			local s_Done, s_SetError = p_Op:Set(s_Own, l_Target.field, s_Value)
+
+			if s_Done == nil then
+				return nil, s_SetError
+			end
+		end
+	end
+
+	return true
+end
+
+---The numbers that the last test drive did not reach and that a correction changes: those that the author asked for, and with
+---other wheels or another weight than in the game also those that the vehicle should keep.
+---@return table<string, number> misses id -> the number that it should reach
+function VehicleDrive:MissesOf(p_Vehicle, p_State, p_Source, p_Drive)
+	if p_State.kind == 'hover' then
+		return { yawRate = m_Miss(p_Drive, 'yawRate', p_State.values.yawRate) and p_State.values.yawRate }
+	end
+
+	local s_Wishes = self:Wishes(p_Vehicle, p_State, p_Source, {})
+	local _, s_Kept = self:StockOf(p_State, p_Source)
+	local s_IsPlain = p_State.isKnown and p_State.other == ''
+	local s_Misses = {}
+
+	for l_Id in pairs(p_Drive.values) do
+		local s_Value = p_State.values[l_Id]
+
+		if s_Value ~= nil and m_Miss(p_Drive, l_Id, s_Value) ~= nil then
+			-- One that follows from the wish of another is no wish. The brakes change the grip and with it all others, so they need one.
+			local s_IsKept = not s_IsPlain and l_Id ~= 'brakes' and s_Kept[l_Id] ~= nil and
+				math.abs(s_Value / s_Kept[l_Id] - 1) < CLOSE
+			s_Misses[l_Id] = s_Wishes[l_Id] or s_IsKept and s_Value or nil
+		end
+	end
+
+	return s_Misses
+end
+
+---How far a test drive was from what it should reach.
+---@param p_Aims table<string, number>
+local function m_Distance(p_Drive, p_Aims)
+	local s_Sum = 0
+
+	for l_Id, l_Aim in pairs(p_Aims) do
+		s_Sum = s_Sum + math.abs(math.log((p_Drive.values[l_Id] or l_Aim) / l_Aim))
+	end
+
+	return s_Sum
+end
+
+---Whether the last correction did not bring the numbers of the test drive closer, those that the author did not ask for too.
+function VehicleDrive:IsNoBetter(p_Vehicle, p_State, p_Source, p_Drive)
+	local s_Before = self.m_BeforeFit[tostring(p_Vehicle.instance):lower()]
+
+	if s_Before == nil or p_Drive == nil or p_Drive.key == s_Before.drive.key then
+		return false
+	end
+
+	return EbxEdits.SameValue(self:Wishes(p_Vehicle, p_State, p_Source, {}), s_Before.wishes) and
+		m_Distance(p_Drive, s_Before.aims) > m_Distance(s_Before.drive, s_Before.aims) - 0.005
+end
+
+---What a correction can do after a test drive.
+---@return string|nil fit 'possible', 'half' or 'back' when the last correction did not help, or 'closest' after 'back'
+function VehicleDrive:FitOf(p_Vehicle, p_State, p_Source, p_Drive)
+	if p_Drive == nil then
+		return nil
+	elseif p_Drive.isClosest then
+		return 'closest'
+	elseif self:IsNoBetter(p_Vehicle, p_State, p_Source, p_Drive) then
+		return self.m_BeforeFit[tostring(p_Vehicle.instance):lower()].isHalf and 'back' or 'half'
+	end
+
+	return next(self:MissesOf(p_Vehicle, p_State, p_Source, p_Drive)) ~= nil and 'possible' or nil
+end
+
+---After a correction that did not help: takes back half of it, and all of it when that did not help either.
+function VehicleDrive:TakeFitBack(p_Op, p_Vehicle, p_State)
+	local s_Instance = tostring(p_Vehicle.instance):lower()
+	local s_Before = self.m_BeforeFit[s_Instance]
+	local s_Factors, s_Note = s_Before.factors, s_Before.note
+
+	if s_Before.isHalf then
+		s_Before.drive.isClosest = true
+		self.m_Measured[s_Instance] = s_Before.drive
+		self.m_BeforeFit[s_Instance] = nil
+	else
+		s_Before.isHalf = true
+		s_Factors = {}
+
+		for l_Factor, l_Value in pairs(s_Before.factors) do
+			s_Factors[l_Factor] = math.sqrt(l_Value * p_State.factors[l_Factor])
+		end
+
+		s_Note = { ratios = {}, other = p_State.other, brakes = s_Factors.brakes }
+		local s_Values = VehicleHandling:ValuesOf(p_State.row, s_Factors)
+
+		for l_Id, l_Ratio in pairs(p_State.ratios) do
+			local s_Aim = s_Before.aims[l_Id]
+			s_Note.ratios[l_Id] = s_Aim ~= nil and s_Values[l_Id] ~= nil and s_Aim / s_Values[l_Id] or l_Ratio
+		end
+	end
+
+	local s_Ok, s_Error = p_Op:Note(p_Vehicle, 'handling', s_Note)
+
+	if s_Ok then
+		s_Ok, s_Error = p_Op:Note(p_Vehicle, 'wishes', { values = s_Before.wishes, factors = s_Factors })
+	end
+
+	if s_Ok then
+		s_Ok, s_Error = self:SetFactors(p_Op, p_Vehicle, p_State, s_Factors)
+	end
+
+	return s_Ok and { copied = p_Op.m_Copied } or nil, s_Error
+end
+
 ---The op 'handle': wishes become values of the records.
 ---@param p_Args table vehicle and values { id = a number, or false for that of the vehicle that it was made from }, or
----correct = true to reach the values of the page in the next test drive when the last one had others
+---correct = true to reach the wishes in the next test drive when the last one missed them (FitOf)
 ---@return table|nil result, string|nil error
 function VehicleDrive:Handle(p_Op, p_Args)
 	local s_State, s_Error = self:State(p_Args.vehicle)
@@ -1132,7 +1271,9 @@ function VehicleDrive:Handle(p_Op, p_Args)
 
 	local s_Source = self:SourceState(p_Args.vehicle, s_State)
 
-	if s_State.kind == 'hover' then
+	if p_Args.correct and self:IsNoBetter(p_Args.vehicle, s_State, s_Source, s_Drive) then
+		return self:TakeFitBack(p_Op, p_Args.vehicle, s_State)
+	elseif s_State.kind == 'hover' then
 		return VehicleHover:Handle(p_Op, p_Args.vehicle, p_Args.values or {}, s_Source ~= nil and s_Source.values or VehicleHover.DEFAULTS,
 			s_Drive ~= nil and s_Drive.values.yawRate or nil)
 	end
@@ -1158,6 +1299,8 @@ function VehicleDrive:Handle(p_Op, p_Args)
 	-- a vehicle with the wheels and the weight of the game.
 	local s_IsPlain = s_State.isKnown and s_State.other == ''
 	local s_UsesTable = s_Drive == nil and s_IsPlain
+	-- A correction leaves alone what the drive reached and what the author did not ask for.
+	local s_Goals = nil
 	local s_StockRatios = s_Source ~= nil and s_Source.ratios or {}
 
 	if s_UsesTable then
@@ -1165,22 +1308,19 @@ function VehicleDrive:Handle(p_Op, p_Args)
 			s_State.ratios[l_Id] = s_StockRatios[l_Id]
 		end
 	elseif s_Drive ~= nil then
-		local _, s_Kept = self:StockOf(s_State, s_Source)
-		local s_Plain = VehicleHandling:ValuesOf(s_State.row, s_State.factors)
-		local s_Ratios = {}
+		local s_Misses = self:MissesOf(p_Args.vehicle, s_State, s_Source, s_Drive)
+		s_Goals = VehicleHandling:ValuesOf(s_State.row, s_State.factors)
 
 		for l_Id, l_Value in pairs(s_Drive.values) do
-			s_Ratios[l_Id] = s_Plain[l_Id] ~= nil and l_Value / s_Plain[l_Id] or nil
-
-			-- The page said that the vehicle keeps this number, and its other wheels or weight need another engine for that.
-			-- One that follows from the wish of another is no wish.
-			if not s_IsPlain and m_Miss(s_Drive, l_Id, s_State.values[l_Id]) ~= nil and s_Kept[l_Id] ~= nil and
-				math.abs(s_State.values[l_Id] / s_Kept[l_Id] - 1) < CLOSE then
-				s_Asked[l_Id] = s_State.values[l_Id]
+			if s_Goals[l_Id] ~= nil and (s_Misses[l_Id] ~= nil or not s_IsPlain) then
+				s_State.ratios[l_Id] = l_Value / s_Goals[l_Id]
 			end
 		end
 
-		s_State.ratios = s_Ratios
+		for l_Id, l_Wish in pairs(s_Misses) do
+			s_Goals[l_Id] = l_Wish / s_State.ratios[l_Id]
+			s_Asked[l_Id] = l_Wish
+		end
 	end
 
 	local s_Wishes = self:Wishes(p_Args.vehicle, s_State, s_Source, s_Asked)
@@ -1191,7 +1331,21 @@ function VehicleDrive:Handle(p_Op, p_Args)
 	end
 
 	local s_StockFactors, s_StockValues = self:StockOf(s_State, s_Source)
-	local s_Factors = self:FactorsFor(s_State, s_Wishes, s_StockFactors, s_StockValues)
+	local s_Factors = self:FactorsFor(s_State, s_Wishes, s_StockFactors, s_StockValues, s_Goals)
+
+	self.m_BeforeFit[tostring(p_Args.vehicle.instance):lower()] = nil
+
+	if s_Drive ~= nil and next(s_Wishes) ~= nil then
+		local s_Aims = {}
+
+		for l_Id, l_Value in pairs(s_State.values) do
+			-- The way to a stop is so short that a small change looks large.
+			s_Aims[l_Id] = s_Wishes[l_Id] or l_Id ~= 'brakes' and l_Value or nil
+		end
+
+		self.m_BeforeFit[tostring(p_Args.vehicle.instance):lower()] = { drive = s_Drive, aims = s_Aims, wishes = s_Wishes,
+			factors = s_State.factors, note = GameplayEdits:NoteValue(p_Args.vehicle, 'handling') }
+	end
 
 	if p_Args.correct or s_UsesTable and GameplayEdits:NoteValue(p_Args.vehicle, 'handling') ~= nil then
 		local s_Noted, s_NoteError = p_Op:Note(p_Args.vehicle, 'handling', not s_IsAsStock and { ratios = s_State.ratios,
@@ -1211,28 +1365,10 @@ function VehicleDrive:Handle(p_Op, p_Args)
 		end
 	end
 
-	for l_Factor, l_Value in pairs(s_Factors) do
-		for _, l_Target in ipairs(math.abs(l_Value / s_State.factors[l_Factor] - 1) > 0.0001 and s_State.targets[l_Factor] or {}) do
-			local s_Own, s_OwnError = p_Op:Own(p_Args.vehicle, l_Target)
+	local s_Ok, s_SetError = self:SetFactors(p_Op, p_Args.vehicle, s_State, s_Factors)
 
-			if s_Own == nil then
-				return nil, s_OwnError
-			end
-
-			local s_Stock, s_Now = m_StockValue(l_Target), GameplayEdits:CurrentValue(l_Target, l_Target.field)
-			local s_Value = VehicleHandling.Scaled(s_Stock, l_Target, l_Value)
-
-			-- What the vehicle did not have in the game, such as steering of the rear wheels, changes with the rest.
-			if type(s_Stock) == 'table' and next(s_Stock) == nil then
-				s_Value = VehicleHandling.Scaled(s_Now, l_Target, l_Value / s_State.factors[l_Factor])
-			end
-
-			local s_Done, s_SetError = p_Op:Set(s_Own, l_Target.field, s_Value)
-
-			if s_Done == nil then
-				return nil, s_SetError
-			end
-		end
+	if not s_Ok then
+		return nil, s_SetError
 	end
 
 	return { copied = p_Op.m_Copied, missed = self:Missed(s_State, s_Wishes, s_StockValues, s_Factors) }
@@ -1306,13 +1442,14 @@ end
 ---All factors of a vehicle with these wishes, and with the numbers of the stock vehicle where there is no wish.
 ---@param p_Stock table<string, number> factors
 ---@param p_StockValues table<string, number>
-function VehicleDrive:FactorsFor(p_State, p_Wishes, p_Stock, p_StockValues)
+---@param p_Goals table<string, number>|nil values of the table to reach instead, for a correction
+function VehicleDrive:FactorsFor(p_State, p_Wishes, p_Stock, p_StockValues, p_Goals)
 	local s_Settings = VehicleHandling:Settings(p_State.kind)
 	local s_Goals, s_Factors = {}, {}
 
 	for _, l_Setting in ipairs(s_Settings) do
 		local s_Goal = p_Wishes[l_Setting[1]] or p_StockValues[l_Setting[1]]
-		s_Goals[l_Setting[1]] = s_Goal ~= nil and s_Goal / (p_State.ratios[l_Setting[1]] or 1) or nil
+		s_Goals[l_Setting[1]] = p_Goals ~= nil and p_Goals[l_Setting[1]] or s_Goal ~= nil and s_Goal / (p_State.ratios[l_Setting[1]] or 1) or nil
 	end
 
 	for l_Factor, l_Value in pairs(p_State.factors) do

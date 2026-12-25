@@ -56,6 +56,8 @@ export interface Handling {
 	isExact: boolean;
 	// A test drive ran after the last change.
 	isMeasured: boolean;
+	// What "Make it fit" can do. half and back: the last time did not help, so it takes back half or all of it.
+	fit?: 'possible' | 'half' | 'back' | 'closest';
 	like: HandlingLike[];
 	// Not for one that cannot move.
 	hovers?: HandlingSwitch;
@@ -86,6 +88,8 @@ export const handling = Vue.observable({
 	// The test drive that runs.
 	drive: null as { vehicle: string; step: string; share: number } | null,
 	driveError: '',
+	// The vehicle that "Make it fit" drives.
+	fits: '',
 	// The vehicle that the error is about.
 	failed: ''
 });
@@ -197,6 +201,7 @@ export async function refreshHandling(row: GameplayRow) {
 		const read: Handling = {
 			isExact: reply.isExact,
 			isMeasured: reply.isMeasured,
+			fit: reply.fit,
 			like: asList(reply.like),
 			hovers: reply.hovers,
 			swims: reply.swims,
@@ -263,13 +268,18 @@ export function setWheels(
 	return changeParts(row, 'Edit a pair of wheels', 'setWheels', { wheels, ...change });
 }
 
-// Changes the engine and the wheels so that a test drive reaches the numbers of the page, and drives again.
+// Changes the engine and the wheels so that a test drive reaches the numbers of the author, and drives again.
 export async function correctHandling(row: GameplayRow) {
-	if (await handle(row, { correct: true }, 'handling to fit the test drive')) await startTestDrive(row);
+	// It has been driven like this before.
+	const isBack = handlingOf(row)?.fit === 'back';
+	if (!(await handle(row, { correct: true }, 'handling to fit the test drive')) || isBack) return;
+	await startTestDrive(row);
+	handling.fits = recordKey(row);
 }
 
 export async function startTestDrive(row: GameplayRow) {
 	handling.driveError = '';
+	handling.fits = '';
 	handling.drive = { vehicle: recordKey(row), step: '', share: 0 };
 	try {
 		await request('testDrive', vehicleArgs(row));
@@ -284,12 +294,15 @@ export function stopTestDrive() {
 	return request('stopTestDrive', { kind: 'vehicle' });
 }
 
-onGameplayPush('testDrive', ({ vehicle, step, share, done, error }) => {
+onGameplayPush('testDrive', async ({ vehicle, step, share, done, error }) => {
 	const key = recordKey(vehicle);
 	handling.drive = done ? null : { vehicle: key, step, share };
 	handling.driveError = error || '';
 	handling.failed = error ? key : '';
 	if (!done || !rows[key]) return;
 	delete readWith[key];
-	refreshHandling(rows[key]);
+	await refreshHandling(rows[key]);
+	if (handling.fits !== key) return;
+	handling.fits = '';
+	if (['half', 'back'].includes(handling.of[key]?.fit ?? '')) correctHandling(rows[key]);
 });
