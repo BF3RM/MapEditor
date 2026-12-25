@@ -1243,8 +1243,8 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 
 		s_GameEntity = self.m_PendingEntities[l_Entity.instanceId]
 		if s_GameEntity == nil then
-			---@type GameEntity
-			s_GameEntity = GameEntity {
+			---@type EditorEntity
+			s_GameEntity = EditorEntity {
 				entity = l_Entity,
 				instanceId = l_Entity.instanceId,
 				typeName = l_Entity.typeInfo.name,
@@ -1939,7 +1939,7 @@ end
 ---Put a replaced VANILLA object back (see m_ReplacedVanilla). The Custom incarnation at the guid goes
 ---the way a user delete goes (entities destroyed, descendants untracked, clone dropped); the level's
 ---own object -- marked deleted by ReinstantiateFromClone, its entities disabled and still alive -- is
----re-registered under its guid, re-owns its entities and is undeleted (Enable through GameEntity, so
+---re-registered under its guid, re-owns its entities and is undeleted (Enable through EditorEntity, so
 ---the Disable/Stop guard applies). It is then exactly what it was before Apply: Vanilla origin, no
 ---clone, not user-modified, counted by nothing.
 ---@return boolean restored
@@ -2382,7 +2382,7 @@ function GameObjectManager:OnReplicatedEntities(p_Payload)
 			s_Added = s_Added + 1
 		elseif s_Existing.isReplicated then
 			-- A refresh: the vehicle drives away under physics and the box has to follow it. Only
-			-- ever update our OWN stub -- a real GameEntity is the client's and is left alone.
+			-- ever update our OWN stub -- a real EditorEntity is the client's and is left alone.
 			s_Existing:Update(l_Entity.transform, l_Entity.aabb)
 		end
 	end
@@ -3174,7 +3174,7 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		return
 	end
 
-	---@type GameEntity|nil
+	---@type EditorEntity|nil
 	local s_GameEntity = self.m_PendingEntities[s_Entity.instanceId]
 
 	if s_GameEntity ~= nil then
@@ -3182,8 +3182,8 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		return
 	end
 
-	---@type GameEntity
-	s_GameEntity = GameEntity {
+	---@type EditorEntity
+	s_GameEntity = EditorEntity {
 		entity = s_Entity,
 		instanceId = s_Entity.instanceId,
 		typeName = s_Entity.typeInfo.name,
