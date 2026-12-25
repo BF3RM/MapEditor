@@ -247,6 +247,10 @@ function heatSetting({ primary }: GunRecords): GunSetting[] {
 	];
 }
 
+export function doesHarm({ projectile, explosion }: GunRecords) {
+	return !!explosion || (!!projectile && Number(currentValue(projectile, 'StartDamage')) > 0);
+}
+
 // The settings that an author changes first.
 export function gunSettings(records: GunRecords): GunSetting[] {
 	const isCommon = ({ common }: VehicleGunField) => !!common;

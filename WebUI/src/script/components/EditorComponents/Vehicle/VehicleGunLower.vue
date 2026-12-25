@@ -5,14 +5,14 @@
 				v-for="item in views"
 				:key="item.id"
 				class="button"
-				:class="{ on: view === item.id }"
+				:class="{ on: open === item.id }"
 				@click="view = item.id"
 			>
 				{{ item.label }}
 			</div>
 		</div>
 		<AmmunitionChart
-			v-if="view === 'flight'"
+			v-if="open === 'flight'"
 			class="view"
 			:projectile="records.projectile"
 			:gun="gun"
@@ -25,7 +25,7 @@
 			v-else
 			class="view"
 			:values="values"
-			:isReload="view === 'reload'"
+			:isReload="open === 'reload'"
 			shooter="gun"
 			:lockOf="lockOf"
 			:edit="edit"
@@ -39,9 +39,14 @@ import { roundLabel } from '@/script/modules/Ammunition';
 import { currentValue } from '@/script/modules/GameplayRecords';
 import { editVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { gunRecords, gunSetting, gunValues } from '@/script/modules/VehicleGuns';
+import { doesHarm, gunRecords, gunSetting, gunValues } from '@/script/modules/VehicleGuns';
 import AmmunitionChart from '../Gameplay/AmmunitionChart.vue';
 import GunTimeline from '../Gameplay/GunTimeline.vue';
+
+const times = [
+	{ id: 'firing', label: 'Firing' },
+	{ id: 'reload', label: 'Reload' }
+];
 
 // Below the picture: the flight and damage of the round of the open gun, and its times.
 @Component({ components: { AmmunitionChart, GunTimeline } })
@@ -49,11 +54,6 @@ export default class VehicleGunLower extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
 	roundLabel = roundLabel;
-	views = [
-		{ id: 'flight', label: 'Flight and damage' },
-		{ id: 'firing', label: 'Firing' },
-		{ id: 'reload', label: 'Reload' }
-	];
 	view = 'flight';
 
 	get gun() {
@@ -63,6 +63,15 @@ export default class VehicleGunLower extends Vue {
 
 	get records() {
 		return gunRecords(this.document.model!, this.gun);
+	}
+
+	// The round of a horn does nothing.
+	get views() {
+		return doesHarm(this.records) ? [{ id: 'flight', label: 'Flight and damage' }, ...times] : times;
+	}
+
+	get open() {
+		return this.views.some(({ id }) => id === this.view) ? this.view : this.views[0].id;
 	}
 
 	get values() {
