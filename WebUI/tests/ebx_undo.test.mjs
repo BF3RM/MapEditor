@@ -114,4 +114,9 @@ assert.equal(shown('mesh').instanceGuid, 'ONE', 'a reference goes back one edit 
 mesh('BASE').undo();
 assert.equal(shown('mesh').instanceGuid, 'ONE', 'and comes back after a revert');
 
+const realm = (value) => edit('realm', { type: 'Realm', value, oldValue: 2 });
+realm(0);
+realm(1).undo();
+assert.equal(shown('realm'), 0, 'an enum too');
+
 console.log('ebx undo: ok');

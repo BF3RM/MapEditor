@@ -649,7 +649,8 @@ end
 local function m_IsRevertToBase(p_Field)
 	local s_Leaf = p_Field
 
-	while s_Leaf ~= nil and type(s_Leaf) == "table" and not isPrintable(s_Leaf.type) and s_Leaf.ref ~= true do
+	-- An enum is a leaf too: its type is not printable, but its value is a number instead of the next node.
+	while type(s_Leaf) == "table" and type(s_Leaf.value) == "table" and not isPrintable(s_Leaf.type) and s_Leaf.ref ~= true do
 		s_Leaf = s_Leaf.value
 	end
 

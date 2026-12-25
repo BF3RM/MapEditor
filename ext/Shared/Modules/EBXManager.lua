@@ -315,7 +315,7 @@ function EBXManager:CollectPathContainers(p_Instance, p_Field, p_Out)
 	-- A reference assignment terminates here just like a printable leaf: its `value` is a
 	-- {partitionGuid, instanceGuid} descriptor, not another node to descend into. So does an
 	-- array op: the container that OWNS the array is the last one that has to be cloned.
-	if isPrintable(p_Field.type) or p_Field.ref == true or self:IsArrayOp(p_Field) then
+	if isPrintable(p_Field.type) or p_Field.ref == true or type(p_Field.value) ~= 'table' or self:IsArrayOp(p_Field) then
 		return
 	end
 
@@ -537,29 +537,30 @@ function EBXManager:SetField(p_Instance, p_Field, p_Path)
 			end
 
 			return p_Path .. '.' .. p_Field.field
+		elseif p_Field.value ~= nil and type(p_Field.value) ~= 'table' then
+			-- An enum: its type is the name of the enum, and its value a number instead of the next node.
+			local s_Enum = tonumber(p_Field.value)
+
+			if s_Enum == nil then
+				m_Logger:Error("Refusing to write enum " .. tostring(p_Field.field) ..
+					": '" .. tostring(p_Field.value) .. "' is not a number")
+				return nil
+			end
+
+			local s_AssignOk, s_AssignErr = m_Assign(p_Instance, p_Field.field, s_Enum)
+
+			if not s_AssignOk then
+				m_Logger:Error("Refusing to write enum '" .. tostring(p_Field.field) .. "': " .. tostring(s_AssignErr))
+				return nil
+			end
+
+			return p_Path .. '.' .. p_Field.field
 		else
 			local s_TypeInfo = p_Instance.typeInfo
 
 			if s_TypeInfo then
 				if s_TypeInfo.array then -- Go to the array index
 					return self:SetField(p_Instance[p_Field.field], p_Field.value, p_Path .. '.' .. p_Field.field)
-				elseif s_TypeInfo.enum then
-					local s_Enum = tonumber(p_Field.value)
-
-					if s_Enum == nil then
-						m_Logger:Error("Refusing to write enum " .. tostring(p_Field.field) ..
-							": '" .. tostring(p_Field.value) .. "' is not a number")
-						return nil
-					end
-
-					local s_AssignOk, s_AssignErr = m_Assign(p_Instance, p_Field.field, s_Enum)
-
-					if not s_AssignOk then
-						m_Logger:Error("Refusing to write enum '" .. tostring(p_Field.field) .. "': " .. tostring(s_AssignErr))
-						return nil
-					end
-
-					return p_Path .. '.' .. p_Field.field
 				else
 					return self:SetField(p_Instance[p_Field.field], p_Field.value, p_Path .. '.' .. p_Field.field)
 				end
