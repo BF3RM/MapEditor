@@ -204,7 +204,8 @@ export default class OverridesComponent extends EditorComponent {
 				type: reverted.type,
 				ref: reverted.ref,
 				value: reverted.value,
-				oldValue: reverted.ref ? stored.value : undefined
+				// for undo: the change that was there
+				oldValue: stored.value
 			})
 		);
 
