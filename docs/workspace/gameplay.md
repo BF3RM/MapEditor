@@ -126,25 +126,26 @@ Acceptance:
 
 ## 6. Vehicles editor
 
-Details groups:
+The vehicle document works like the weapon document (section 4): a list of pages on the left, the vehicle in the middle, the settings of the open page in Details. It never needs an Apply. The server knows for each value if a standing vehicle reads it while it drives. All other changes take the standing vehicles away and put new ones at the same places, with the same people in the same seats (`ext/Server/VehicleRecords.lua`, `ext/Server/VehicleReturn.lua`).
 
-- Weapons: turret limits, stabilization, hardpoints, ammunition and firing conditions.
-- Damage: directional armor, damage zones, component failure and destruction sequence.
-- Animation: linked occupant poses, seat entry, seat change and exit, driven parts and suspension.
-- Presentation: effects, audio, cosmetic variants and optional equipment.
-- Chassis: mass, center of mass offset, gravity modifier.
-- Engine and gears: power, top speed, gear ratios table.
-- Wheels or rotors: per part, suspension, grip, or lift values depending on vehicle type.
-- Seats: list of seats, each with entry point, camera, and mounted weapon picker.
-- Health: total health, per part health, critical threshold.
+| Page | Has |
+| --- | --- |
+| Vehicle | One sentence about it, its most used settings and the list of all changes, each with **Restore** |
+| Model | The model from Blender and which part of the vehicle each of its objects is |
+| Handling | What the player notices: top speed, time to 50 km/h, turning circle, how far it brakes. The server finds the values of the game for them. **Drives like the** takes the numbers of another vehicle. A **Test drive** measures what the vehicle reaches |
+| Seats | For each seat how far it looks, the width of its view, its camera and its guns |
+| Damage | Health, armor for each side, and how many hits of each weapon of the level it takes |
+| Spawning | The places of the level that bring it, how they bring it, and its name and icon in the game. **Add one at the camera** makes a new place on this map, which you can move and remove |
 
-MapEditor rc-1 skips networked vehicle preview in `ext/Shared/Modules/VehiclePreview.lua`. A successful handler result can mean that it suppressed a respawn. Show **Draft only**. Explicit Apply for supported nested fields changes the shared definition used by future spawns. Root replacement is refused.
+**More settings** on a page has the other values of its records under their names in the game. **All records** has every value. A value that the game never reads says so.
 
-Acceptance checks
+**The guns of a seat** have the same settings as a weapon that a soldier carries: how they fire, what they fire, reload, heat, spread and the shake of the view. The game reads most of them from a standing vehicle. The fire mode, the rounds loaded and the number of magazines need a new vehicle. Below the picture are the flight and the damage of the round with **Compare with**, and the times of a shot and of a reload with marks to drag. A gun can fire another round of the level or **New ammunition**. A change of a round that other vehicles use too is only for this vehicle. The page leaves out what only a soldier does, such as the pump of a shotgun.
 
-- C1. Selecting the buggy spawner exposes placement and timing. Selecting its vehicle definition disables private live replacement.
-- C2. Editing gravity leaves standing vehicles unchanged. Discarding the draft leaves future spawns unchanged. A supported explicit Apply must be tested on a new spawn.
-- C3. For an added part, verify the client coordination and respawn path and check a newly created vehicle on both clients.
+**What a change is for.** The menu beside the name of a stock vehicle says it: the stock vehicle, only this map, or only one place. A prefab that the level has twice is one place with two spots, and both change together. The last two move the changes to a new vehicle that spawns there. **Duplicate** makes a new vehicle that spawns nowhere until a place gets it.
+
+**The picture** shows the body with the guns and tracks that are models of their own. The numbers are the seats. **Seat** and **Behind** look through the cameras of the open seat with their real width of view.
+
+The files are `WebUI/src/script/modules/Vehicle*.ts`, `WebUI/src/script/components/EditorComponents/Vehicle/`, `ext/Server/Vehicle*.lua` and `ext/Client/VehiclePlay.lua`. The settings that a page shows by name are in `VehicleFields.ts`. The names of the values that nothing reads are in `VehicleRecordFields.ts`.
 
 ## 7. Inspection and Play
 

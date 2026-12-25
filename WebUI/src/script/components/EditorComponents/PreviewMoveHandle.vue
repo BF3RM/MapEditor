@@ -42,6 +42,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator';
 import { Euler, Vector3 } from 'three';
 import { trackDrag } from '@/script/modules/Drag';
 import { keyName } from '@/script/modules/Graph';
+import { focalLength, projectPoint } from './EnginePreview';
 import type { PreviewCameraView } from './EnginePreview';
 import { pointAt } from './Weapon/WeaponSight';
 import type { Eye } from './Weapon/WeaponSight';
@@ -146,17 +147,13 @@ export default class PreviewMoveHandle extends Vue {
 		return new Vector3(-right / 100, up / 100, forward / 100);
 	}
 
-	get focalLength() {
-		return this.height / 2 / Math.tan(this.camera.fov / 2);
-	}
-
 	get origin() {
 		return this.project(this.position);
 	}
 
 	// The size of the handle in metres.
 	get reach() {
-		return (handleSize * this.origin.depth) / this.focalLength;
+		return (handleSize * this.origin.depth) / focalLength(this.camera, this.height);
 	}
 
 	get arms(): Arm[] {
@@ -207,13 +204,7 @@ export default class PreviewMoveHandle extends Vue {
 	}
 
 	project(point: Vector3) {
-		const { left, up, forward, trans } = this.camera;
-		const offset = point.clone().sub(new Vector3(trans.x, trans.y, trans.z));
-		const along = (axis: { x: number; y: number; z: number }) => offset.dot(new Vector3(axis.x, axis.y, axis.z));
-		// The camera looks along -forward, with left to the right of the view.
-		const depth = -along(forward);
-		const scale = this.focalLength / depth;
-		return { x: this.width / 2 + along(left) * scale, y: this.height / 2 - along(up) * scale, depth };
+		return projectPoint(this.camera, this.width, this.height, point);
 	}
 
 	// start and quarter are where the ring is at 0 and at 90 degrees.

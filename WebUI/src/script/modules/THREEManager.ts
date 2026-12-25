@@ -685,8 +685,6 @@ export class THREEManager {
 	}
 
 	public focus() {
-		const scope = this;
-
 		// Frame the SELECTION BOUNDS (like Unreal's "Frame Selected"): use the combined
 		// world-space bounding SPHERE of all selected objects (not the pivot) so framing is
 		// correct regardless of object size or an offset pivot.
@@ -694,8 +692,12 @@ export class THREEManager {
 		if (!bounds) {
 			return;
 		}
-		const { center } = bounds;
-		const radius = bounds.radius || 1.5; // one object without a box -> small default
+		this.frame(bounds.center, bounds.radius || 1.5); // one object without a box -> small default
+	}
+
+	/** Looks at a sphere from the current angle. */
+	public frame(center: THREE.Vector3, radius: number) {
+		const scope = this;
 
 		// Distance for the whole sphere to fit inside the narrower side of the Level panel,
 		// plus a framing margin, clamped.

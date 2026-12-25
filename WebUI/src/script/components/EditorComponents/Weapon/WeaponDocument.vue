@@ -15,7 +15,7 @@
 				</div>
 			</template>
 			<div class="grow"></div>
-			<span v-if="waiting" class="waiting">Waiting for the server...</span>
+			<WaitingText />
 			<div class="button" title="Every record, reference and change of this weapon" @click="$emit('records')">
 				All records
 			</div>
@@ -68,7 +68,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import type { SignalConnection } from 'typed-signals';
 import type { GameplayAsset } from '@/script/modules/Gameplay';
 import { referenceEdits } from '@/script/modules/GameplayRecords';
-import { gameplay, showGameplay } from '@/script/modules/Gameplay';
+import { showGameplay } from '@/script/modules/Gameplay';
 import { assetAnimation, previewAnimation, previewInputs } from '@/script/modules/GameplayAnimationState';
 import { signals } from '@/script/modules/Signals';
 import { nameList } from '@/script/modules/Utils';
@@ -87,21 +87,19 @@ import { attachmentsOf } from '@/script/modules/WeaponPlay';
 import GameplayPreview from '../GameplayPreview.vue';
 import PartsList from '../Gameplay/PartsList.vue';
 import type { PartRow } from '../Gameplay/PartsList.vue';
+import WaitingText from '../Gameplay/WaitingText.vue';
 import { attachmentObjects, placing } from './WeaponAttachments';
 import WeaponArrival from './WeaponArrival.vue';
 import WeaponPlay from './WeaponPlay.vue';
 import { shownEye, takeMeasuredEye } from './WeaponSight';
 import { weaponParts } from './WeaponParts';
 
-@Component({ components: { GameplayPreview, PartsList, WeaponArrival, WeaponPlay } })
+@Component({ components: { GameplayPreview, PartsList, WaitingText, WeaponArrival, WeaponPlay } })
 export default class WeaponDocument extends Vue {
 	@Prop({ required: true }) asset!: GameplayAsset;
 	@Prop({ default: false }) visible!: boolean;
 	@Prop({ default: false }) focused!: boolean;
 
-	gameplay = gameplay;
-	waiting = false;
-	private waitTimer = 0;
 	private aiming: SignalConnection | null = null;
 	togglePreview = togglePreview;
 	previewAnimation = previewAnimation;
@@ -134,7 +132,7 @@ export default class WeaponDocument extends Vue {
 				label: isTop ? this.asset.row.name : part.label,
 				value: document.model ? part.summary(document) : '',
 				changed: !!document.model && part.changed(document),
-				attention: !!document.model && !!part.attention?.(document),
+				attention: document.model && part.attention?.(document) ? 'Something here needs a look' : '',
 				isTop
 			};
 		});
@@ -194,15 +192,6 @@ export default class WeaponDocument extends Vue {
 		if (model && !before) (this.$refs.preview as GameplayPreview).frame();
 	}
 
-	// Most answers come at once. Only a longer wait is shown.
-	@Watch('gameplay.busy')
-	busyChanged(busy: number, before: number) {
-		if (busy && before) return;
-		window.clearTimeout(this.waitTimer);
-		this.waiting = false;
-		if (busy) this.waitTimer = window.setTimeout(() => (this.waiting = true), 500);
-	}
-
 	mounted() {
 		this.aiming = signals.showAiming.connect((document) => {
 			if (document === this.document) (this.$refs.preview as GameplayPreview).aim();
@@ -211,7 +200,6 @@ export default class WeaponDocument extends Vue {
 
 	beforeDestroy() {
 		this.aiming?.disconnect();
-		window.clearTimeout(this.waitTimer);
 	}
 
 	@Watch('document.previewed')
@@ -274,10 +262,6 @@ export default class WeaponDocument extends Vue {
 }
 .stock {
 	margin-right: 8px;
-	color: #f2b354;
-}
-.waiting {
-	margin-right: 12px;
 	color: #f2b354;
 }
 .toolbar > .button {

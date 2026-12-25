@@ -25,38 +25,13 @@
 		<div v-if="previewed" class="muted text">{{ previewed }}</div>
 		<div class="muted text">{{ sharing }}</div>
 
-		<div v-if="!making && !ownRound" class="line">
-			<div class="button" :class="{ off: !unlock }" @click="startMaking">New ammunition</div>
-		</div>
-		<div v-else-if="making" class="make">
-			<div class="line">
-				<div class="label">Name</div>
-				<input
-					ref="name"
-					v-model="name"
-					class="text-input grow"
-					@keydown.enter="create"
-					@keydown.esc.stop="making = false"
-				/>
-			</div>
-			<div
-				v-for="kind in kinds"
-				:key="kind.id"
-				class="kind"
-				:class="{ on: kindId === kind.id }"
-				@click="kindId = kind.id"
-			>
-				<strong>{{ kind.label }}</strong>
-				<div class="muted">{{ kind.summary }}</div>
-			</div>
-			<div v-if="kindId !== 'copy'" class="muted text">
-				The weapon gets the damage and flight of the new ammunition. To keep the present ones, choose the copy.
-			</div>
-			<div class="line">
-				<div class="button" @click="making = false">Cancel</div>
-				<div class="button primary" :class="{ off: !name.trim() || busy }" @click="create">Create and use</div>
-			</div>
-		</div>
+		<NewAmmunition
+			v-if="!ownRound"
+			:item="weaponArgs(document.asset.row)"
+			:primary="document.model.primary"
+			:roundName="round && round.name"
+			:disabled="!unlock"
+		/>
 
 		<template v-if="hasMesh">
 			<Picker
@@ -119,7 +94,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import WeaponDetails from '@/script/components/EditorComponents/WeaponDetails.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { noRecord, recordKey, recordOf, runOp, usesOf, weaponArgs } from '@/script/modules/Gameplay';
-import type { GameplayLink, GameplayRow, RecordRef } from '@/script/modules/Gameplay';
+import type { GameplayLink, RecordRef } from '@/script/modules/Gameplay';
 import { currentValue, fieldAt, referenceAt, targetOf } from '@/script/modules/GameplayRecords';
 import type { RefValue } from '@/script/modules/GameplayRecords';
 import { shortList } from '@/script/modules/Utils';
@@ -127,10 +102,13 @@ import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { readField } from '@/script/modules/WeaponFields';
 import type { WeaponField } from '@/script/modules/WeaponFields';
+import { recordOptions, roundOptions } from '../Gameplay/AmmunitionOptions';
+import NewAmmunition from '../Gameplay/NewAmmunition.vue';
 import { isAmmunition, ownAmmunition } from './AttachmentChanges';
 import {
 	ammunition,
 	ammunitionGroups,
+	assignRound,
 	convergeField,
 	explosionFields,
 	launchDetailFields,
@@ -138,16 +116,12 @@ import {
 	launchWarnings,
 	readAmmunition,
 	roundOf,
-	roundType,
-	rowType
+	roundType
 } from '@/script/modules/Ammunition';
 import Picker from './WeaponAmmunitionPicker.vue';
-import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import WeaponFieldRow from './WeaponFieldRow.vue';
 import { chooseModel, importedModel, modelsFor, readWeaponModels, shortName, weaponModels } from './WeaponModels';
 import WeaponOwnAmmunition from './WeaponOwnAmmunition.vue';
-
-const typeNames = { bullet: 'Bullet', grenade: 'Grenade', missile: 'Thrown or rocket', other: 'Other' };
 
 // Without the parts that only the player who holds the weapon sees.
 function isWeaponPart(path: string) {
@@ -155,12 +129,13 @@ function isWeaponPart(path: string) {
 }
 
 // Which ammunition the weapon fires, new ammunition, and its settings.
-@Component({ components: { Picker, SelectMenu, WeaponDetails, WeaponFieldRow, WeaponOwnAmmunition } })
+@Component({ components: { NewAmmunition, Picker, SelectMenu, WeaponDetails, WeaponFieldRow, WeaponOwnAmmunition } })
 export default class WeaponAmmunition extends Vue {
 	@Prop({ required: true }) document!: WeaponDocumentState;
 	@Prop({ default: false }) visible!: boolean;
 
 	readAmmunition = readAmmunition;
+	weaponArgs = weaponArgs;
 	convergeField = convergeField;
 	explosionFields = explosionFields;
 	startOptions = [
@@ -168,10 +143,6 @@ export default class WeaponAmmunition extends Vue {
 		{ value: 1, label: 'At the magazine' }
 	];
 	showMore = false;
-	making = false;
-	busy = false;
-	name = '';
-	kindId = 'copy';
 	uses: readonly GameplayLink[] | null = null;
 
 	get projectile() {
@@ -204,37 +175,8 @@ export default class WeaponAmmunition extends Vue {
 		return this.round ? recordKey(this.round) : '';
 	}
 
-	get roundOptions(): PickerOption[] | null {
-		return (
-			ammunition.rounds &&
-			ammunition.rounds.map((row: GameplayRow) => ({
-				key: recordKey(row),
-				label: row.name,
-				detail: typeNames[rowType(row)],
-				title: row.path
-			}))
-		);
-	}
-
-	get kinds() {
-		return [
-			{
-				id: 'copy',
-				label: 'Copy of ' + (this.round ? this.round.name : 'this ammunition'),
-				summary: 'To change some of its settings.'
-			},
-			{
-				id: 'bullet',
-				label: 'Bullet',
-				summary: 'For what hits once, also when it is thrown.'
-			},
-			{ id: 'grenade', label: 'Grenade', summary: 'For what bounces until its fuse ends.' },
-			{
-				id: 'missile',
-				label: 'Thrown or rocket',
-				summary: 'For what explodes at its hit or has an engine.'
-			}
-		];
+	get roundOptions() {
+		return roundOptions();
 	}
 
 	// The attachment that the weapon always has and that replaces only the round.
@@ -336,18 +278,9 @@ export default class WeaponAmmunition extends Vue {
 		return this.nameOf('Explosion', ammunition.explosions);
 	}
 
-	optionsOf(records: readonly ({ name: string } & RecordRef)[] | null): PickerOption[] | null {
-		return (
-			records &&
-			[{ key: recordKey(noRecord), label: 'None' }].concat(
-				records.map((record) => ({ key: recordKey(record), label: shortName(record.name), title: record.name }))
-			)
-		);
-	}
-
 	// The levels load all weapons, but other models only where they stand. Those would be missing on the next map.
 	get modelOptions() {
-		const game = this.optionsOf(ammunition.models && ammunition.models.filter((model) => isWeaponPart(model.name)));
+		const game = recordOptions(ammunition.models && ammunition.models.filter((model) => isWeaponPart(model.name)));
 		if (!game || !weaponModels.imported) return null;
 		const [none, ...rest] = game;
 		const own = modelsFor(this.document, 'Projectile').map((model) => ({
@@ -365,7 +298,7 @@ export default class WeaponAmmunition extends Vue {
 	}
 
 	get explosionOptions() {
-		return this.optionsOf(ammunition.explosions);
+		return recordOptions(ammunition.explosions);
 	}
 
 	get startsAtJoint() {
@@ -405,37 +338,7 @@ export default class WeaponAmmunition extends Vue {
 	assign(value: string) {
 		if (value === this.roundKey && !this.isOwnCopy) return;
 		const row = ammunition.rounds!.find((item) => recordKey(item) === value)!;
-		runOp('Fire ' + row.name, 'assignAmmunition', {
-			...weaponArgs(this.document.asset.row),
-			shot: targetOf(this.document.model!.primary!, ''),
-			round: recordOf(value)
-		}).catch(() => undefined);
-	}
-
-	startMaking() {
-		if (!this.unlock) return;
-		this.making = true;
-		this.name = '';
-		this.$nextTick(() => (this.$refs.name as HTMLInputElement).focus());
-	}
-
-	async create() {
-		const name = this.name.trim();
-		if (!name || this.busy) return;
-		this.busy = true;
-		try {
-			await runOp('Create ' + name, 'createAmmunition', {
-				...weaponArgs(this.document.asset.row),
-				name,
-				type: this.kindId,
-				shot: targetOf(this.document.model!.primary!, '')
-			});
-			this.making = false;
-		} catch {
-			// The document shows it.
-		} finally {
-			this.busy = false;
-		}
+		assignRound(weaponArgs(this.document.asset.row), this.document.model!.primary!, row);
 	}
 }
 </script>
@@ -460,25 +363,4 @@ export default class WeaponAmmunition extends Vue {
 }
 @include link;
 @include link-hover;
-.make {
-	margin: 6px 0;
-	padding: 8px;
-	background-color: #22262a;
-	border-radius: 3px;
-}
-.kind {
-	margin-top: 6px;
-	padding: 6px 8px;
-	border: 1px solid #3b4148;
-	border-radius: 3px;
-	line-height: 17px;
-	cursor: pointer;
-}
-.kind:hover,
-.kind.on {
-	border-color: #65b5ed;
-}
-.kind.on {
-	background-color: #29394a;
-}
 </style>

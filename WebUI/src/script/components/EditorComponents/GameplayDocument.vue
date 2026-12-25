@@ -17,7 +17,7 @@
 				<div class="field">
 					<Search v-model="filter" class="filter" placeholder="Search by name or path" />
 					<div class="action" title="List again from the loaded level" @click="readList">Refresh</div>
-					<div v-if="kind === 'weapon'" class="action" @click="newWeapon">New weapon</div>
+					<div v-if="creation" class="action" @click="create">New {{ creation.noun }}</div>
 					<div class="check" :class="{ on: modifiedOnly }" @click="modifiedOnly = !modifiedOnly">
 						<span class="box"></span>Modified only
 					</div>
@@ -31,6 +31,13 @@
 					press Refresh.
 				</div>
 				<div v-else-if="!filtered.length" class="hint">No {{ kindLabels[kind].toLowerCase() }} match.</div>
+				<VehicleStart
+					v-else-if="kind === 'vehicle'"
+					:rows="filtered"
+					:modified="modifiedPaths"
+					:selected="selectedRow"
+					@open="openRow"
+				/>
 				<template v-else>
 					<div
 						v-for="row in shown"
@@ -67,7 +74,15 @@
 			:asset="asset"
 			:visible="visible"
 			:focused="focused"
-			@records="weapon.records = true"
+			@records="editor.records = true"
+			@inspect="$emit('inspect', $event)"
+		/>
+		<VehicleDocumentDetails v-else-if="showsVehicle && inspector" :asset="asset" :focus="focus" />
+		<VehicleDocument
+			v-else-if="showsVehicle"
+			:asset="asset"
+			:visible="visible"
+			:focused="focused"
 			@inspect="$emit('inspect', $event)"
 		/>
 		<template v-else-if="inspector">
@@ -98,14 +113,14 @@
 					:action="action"
 					@focus="fieldFocus = $event"
 				/>
-				<weapon-details
-					v-if="kind !== 'vehicle'"
+				<VehicleDocumentDetails
+					v-if="kind === 'vehicle'"
 					v-show="!showsAnimation"
+					class="embedded"
 					:asset="asset"
-					:visible="visible && !showsAnimation"
 					:focus="fieldFocus || focus"
 				/>
-				<vehicle-details
+				<weapon-details
 					v-else
 					v-show="!showsAnimation"
 					:asset="asset"
@@ -119,7 +134,9 @@
 				<div class="field">
 					<div class="action" title="Show the list" @click="openList">{{ kindLabels[kind] }}</div>
 					<div class="value title" :title="path">{{ asset ? asset.row.name : path || instance }}</div>
-					<div v-if="weapon" class="action" @click="weapon.records = false">Weapon editor</div>
+					<div v-if="editor" class="action" @click="editor.records = false">
+						{{ kind === 'weapon' ? 'Weapon editor' : 'Vehicle editor' }}
+					</div>
 					<div class="action" @click="$emit('inspect')">Details</div>
 				</div>
 				<div v-if="asset" class="field">
@@ -230,7 +247,6 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import WeaponDetails from './WeaponDetails.vue';
-import VehicleDetails from './VehicleDetails.vue';
 import Search from '@/script/components/widgets/Search.vue';
 import BulletFlight from './BulletFlight.vue';
 import GameplayPreview from './GameplayPreview.vue';
@@ -238,10 +254,16 @@ import GameplayAnimation from './GameplayAnimation.vue';
 import ClipTimeline from './ClipTimeline.vue';
 import WeaponDocument from './Weapon/WeaponDocument.vue';
 import WeaponDocumentDetails from './Weapon/WeaponDocumentDetails.vue';
+import VehicleDocument from './Vehicle/VehicleDocument.vue';
+import VehicleDocumentDetails from './Vehicle/VehicleDocumentDetails.vue';
+import VehicleStart from './Vehicle/VehicleStart.vue';
+import { vehicleDocument } from '@/script/modules/VehicleDocumentState';
 import { weaponDocument } from '@/script/modules/WeaponDocumentState';
 import { assetAnimation, previewAnimation } from '@/script/modules/GameplayAnimationState';
 import type { AssetAnimation } from '@/script/modules/GameplayAnimationState';
 import { resolveAmmo } from '@/script/modules/WeaponData';
+import { creations } from '@/script/modules/Creations';
+import type { CreatedKind } from '@/script/modules/Creations';
 import { drawChart } from '@/script/modules/Chart';
 import { keyName } from '@/script/modules/Graph';
 import {
@@ -281,13 +303,15 @@ const listLimit = 300;
 	components: {
 		Search,
 		WeaponDetails,
-		VehicleDetails,
 		GameplayPreview,
 		GameplayAnimation,
 		ClipTimeline,
 		BulletFlight,
 		WeaponDocument,
-		WeaponDocumentDetails
+		WeaponDocumentDetails,
+		VehicleDocument,
+		VehicleDocumentDetails,
+		VehicleStart
 	}
 })
 export default class GameplayDocument extends Vue {
@@ -347,12 +371,22 @@ export default class GameplayDocument extends Vue {
 		return !this.path && !this.instance;
 	}
 
-	get weapon() {
-		return this.kind === 'weapon' && this.asset ? weaponDocument(this.asset) : null;
+	// The state of the weapon or vehicle editor, which covers this view until the author asks for all records.
+	get editor() {
+		if (!this.asset || this.kind === 'ammo') return null;
+		return this.kind === 'weapon' ? weaponDocument(this.asset) : vehicleDocument(this.asset);
+	}
+
+	get creation() {
+		return creations[this.kind as CreatedKind];
 	}
 
 	get showsWeapon() {
-		return !!this.weapon && !this.weapon.records;
+		return this.kind === 'weapon' && !!this.editor && !this.editor.records;
+	}
+
+	get showsVehicle() {
+		return this.kind === 'vehicle' && !!this.editor && !this.editor.records;
 	}
 
 	get modifiedPaths() {
@@ -463,8 +497,8 @@ export default class GameplayDocument extends Vue {
 
 	// The sections a caller asks for, such as animation, belong to the records view.
 	openRecords() {
-		if (this.weapon && !this.inspector && this.initialSection)
-			this.weapon.records = this.initialSection !== 'details';
+		if (this.editor && !this.inspector && this.initialSection)
+			this.editor.records = this.initialSection !== 'details';
 	}
 
 	@Watch('filter')
@@ -556,8 +590,8 @@ export default class GameplayDocument extends Vue {
 		});
 	}
 
-	newWeapon() {
-		signals.createItem.emit('weapon');
+	create() {
+		signals.createItem.emit(this.kind as CreatedKind);
 	}
 
 	openRow(row: GameplayRow) {

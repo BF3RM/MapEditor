@@ -1,0 +1,379 @@
+import { fieldKey, fieldState } from './Gameplay';
+import type { FieldTarget, GameplayRow } from './Gameplay';
+import type { ILinearTransform } from '@/script/types/primitives/LinearTransform';
+import { currentValue, targetOf, valueAt } from './GameplayRecords';
+import type { Owner } from './GameplayRecords';
+import type { Setting } from './Settings';
+import { editVehicle, restoreVehicle } from './VehicleDocumentState';
+import type { VehicleDocumentState, VehicleEdit } from './VehicleDocumentState';
+import { hasUpgrade, mapIcons, recordsOf } from './VehicleModel';
+import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
+import { editPlaces, placesOf } from './VehiclePlaces';
+
+// The settings that the vehicle document shows by name.
+
+// A setting that is one field of one record.
+export interface VehicleField extends Setting {
+	owner: Owner;
+	field: string;
+}
+
+// A setting that can stand for several fields. value and stock are what the row shows.
+export interface VehicleSetting extends Setting {
+	value: unknown;
+	stock: unknown;
+	targets: FieldTarget[];
+	edits: (value: any) => VehicleEdit[];
+	// Goes back to the original by writing these, when another setting still needs some of the targets.
+	restoreEdits?: VehicleEdit[];
+	// Writes the value, for a setting that is not of the vehicle's own records.
+	commit?: (value: any) => void;
+}
+
+function stateOf(owner: Owner, field: string) {
+	return fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+}
+
+function hasField(owner: Owner, field: string) {
+	return valueAt(owner.instance, field) !== undefined;
+}
+
+export function fieldSetting({ owner, field, ...setting }: VehicleField): VehicleSetting {
+	return sameSetting([owner], field, setting);
+}
+
+// One value for a field of several records, such as all wheels. The row shows the value of the first one.
+function sameSetting(owners: Owner[], field: string, setting: Setting): VehicleSetting {
+	const { value, stock } = stateOf(owners[0], field);
+	return {
+		...setting,
+		value,
+		stock,
+		targets: owners.map((owner) => targetOf(owner, field)),
+		edits: (next) => owners.map((owner) => ({ owner, field, value: next }))
+	};
+}
+
+// Shows the stored number times factor.
+function scaledSetting(owner: Owner, field: string, factor: number, setting: Setting): VehicleSetting {
+	const { value, stock } = stateOf(owner, field);
+	return {
+		...setting,
+		value: Number(value) * factor + 0,
+		stock: Number(stock) * factor + 0,
+		targets: [targetOf(owner, field)],
+		edits: (next) => [{ owner, field, value: next / factor + 0 }]
+	};
+}
+
+export function transformOf(owner: Owner) {
+	return currentValue(owner, 'Transform') as ILinearTransform | undefined;
+}
+
+// One axis of the place of a record, relative to the part that holds it.
+function placeSetting(owner: Owner, axis: 'x' | 'y' | 'z', setting: Setting): VehicleSetting {
+	const { value, stock } = fieldState(targetOf(owner, 'Transform'), valueAt(owner.instance, 'Transform')) as Record<
+		'value' | 'stock',
+		ILinearTransform
+	>;
+	const columns = (['left', 'up', 'forward', 'trans'] as const).map((name) => {
+		const { x, y, z } = value[name];
+		return [name, { x, y, z }];
+	});
+	const place = value.trans;
+	const moved = (next: number) => [
+		{
+			owner,
+			field: 'Transform',
+			value: { ...Object.fromEntries(columns), trans: { x: place.x, y: place.y, z: place.z, [axis]: next } }
+		}
+	];
+	const isOnlyChange = (['x', 'y', 'z'] as const).every(
+		(other) => other === axis || place[other] === stock.trans[other]
+	);
+	return {
+		...setting,
+		value: place[axis],
+		stock: stock.trans[axis],
+		targets: [targetOf(owner, 'Transform')],
+		restoreEdits: isOnlyChange ? undefined : moved(stock.trans[axis]),
+		edits: moved
+	};
+}
+
+const degrees = { unit: '°', step: 5, min: 0, slider: true };
+const sideLimit = { ...degrees, max: 180 };
+const heightLimit = { ...degrees, max: 90 };
+
+// The limit of a part that turns. Without a limit it turns all the way round.
+function turnLimit(owner: Owner, side: 'Min' | 'Max', setting: Setting): VehicleSetting {
+	const field = 'AngularConstraint' + side;
+	const sign = side === 'Min' ? -1 : 1;
+	const isLimited = stateOf(owner, 'UseAngularConstraint');
+	const angle = stateOf(owner, field);
+	const shown = (limited: unknown, value: unknown) => (limited ? Number(value) * sign + 0 : setting.max!);
+	const other = 'AngularConstraint' + (side === 'Min' ? 'Max' : 'Min');
+	const free = { owner, field: other, value: -sign * setting.max! };
+	const isOtherFree = !isLimited.value || stateOf(owner, other).value === free.value;
+	return {
+		...setting,
+		value: shown(isLimited.value, angle.value),
+		stock: shown(isLimited.stock, angle.stock),
+		targets: [field, ...(isLimited.stock ? [] : ['UseAngularConstraint', other])].map((name) =>
+			targetOf(owner, name)
+		),
+		restoreEdits: isLimited.stock || isOtherFree ? undefined : [{ owner, field, value: setting.max! * sign }],
+		edits: (next) => {
+			const edits = [{ owner, field, value: (next as number) * sign + 0 }];
+			if (isLimited.value) return edits;
+			return [...edits, free, { owner, field: 'UseAngularConstraint', value: true }] as VehicleEdit[];
+		}
+	};
+}
+
+export function childOf(model: VehicleModel, record: VehicleRecord, field: string) {
+	return model.records.find((child) => child.parent === record && child.field === field);
+}
+
+// Upgrades bring their own cameras, and the death camera of a vehicle is one of them.
+function cameraOf(model: VehicleModel, seat: VehicleSeat, type: string) {
+	const cameras = seat.cameras.map((record) => ({ record, camera: childOf(model, record, 'Camera') }));
+	const fitting = cameras.filter(({ camera }) => camera?.type === type);
+	return fitting.find(({ record }) => !hasUpgrade(record) || seat.needsUpgrade) || null;
+}
+
+// The view from the seat, and the camera behind the vehicle. A seat of an open vehicle can have neither.
+export function eyeOf(model: VehicleModel, seat: VehicleSeat) {
+	return cameraOf(model, seat, 'StaticCameraData');
+}
+
+export function chaseOf(model: VehicleModel, seat: VehicleSeat) {
+	return cameraOf(model, seat, 'ChaseCameraData');
+}
+
+// The bodies above a view that turn it to the side and up.
+function turnsOf(model: VehicleModel, eye: VehicleRecord, seat: VehicleSeat) {
+	const bodies: Owner[] = [];
+	for (let parent = eye.parent; parent; parent = parent.parent) {
+		const body = seat.turrets.includes(parent) && childOf(model, parent, 'MovingBody');
+		if (body && body.type === 'ChildRotationBodyData') bodies.push(body.owner);
+	}
+	const around = (axis: number) => bodies.find((body) => Number(valueAt(body.instance, 'RotationAxis')) === axis);
+	return { side: around(1), height: around(0) };
+}
+
+const looks = { left: 'Looks left', right: 'Looks right', up: 'Looks up', down: 'Looks down' };
+
+function lookSettings(model: VehicleModel, seat: VehicleSeat): VehicleSetting[] {
+	const { owner } = seat.record;
+	if (seat.isOpen) {
+		return [
+			scaledSetting(owner, 'AimingConstraints.MinYaw', -1, { ...sideLimit, label: looks.left }),
+			scaledSetting(owner, 'AimingConstraints.MaxYaw', 1, { ...sideLimit, label: looks.right }),
+			scaledSetting(owner, 'AimingConstraints.MaxPitch', 1, { ...heightLimit, label: looks.up }),
+			scaledSetting(owner, 'AimingConstraints.MinPitch', -1, { ...heightLimit, label: looks.down })
+		];
+	}
+	const eye = eyeOf(model, seat);
+	if (!eye) return [];
+	const { side, height } = turnsOf(model, eye.record, seat);
+	const settings: VehicleSetting[] = [];
+	const hint = 'The gun turns with the view. 180 is all the way round.';
+	if (side) {
+		settings.push(turnLimit(side, 'Min', { ...sideLimit, label: looks.left, hint }));
+		settings.push(turnLimit(side, 'Max', { ...sideLimit, label: looks.right, hint }));
+	}
+	if (height) {
+		settings.push(turnLimit(height, 'Min', { ...heightLimit, label: looks.up }));
+		settings.push(turnLimit(height, 'Max', { ...heightLimit, label: looks.down }));
+	}
+	if (side || height) return settings;
+	const camera = eye.camera!.owner;
+	return [
+		scaledSetting(camera, 'LeftYawAngle', 1, { ...sideLimit, label: looks.left }),
+		scaledSetting(camera, 'RightYawAngle', 1, { ...sideLimit, label: looks.right }),
+		scaledSetting(camera, 'UpPitchAngle', 1, { ...heightLimit, label: looks.up }),
+		scaledSetting(camera, 'DownPitchAngle', 1, { ...heightLimit, label: looks.down })
+	];
+}
+
+// How far the player of a seat can look, in radians.
+export function lookLimits(model: VehicleModel, seat: VehicleSeat) {
+	const settings = lookSettings(model, seat);
+	const limit = (name: string) => {
+		const setting = settings.find(({ label }) => label === name);
+		return setting && { label: `${name} ${setting.value}°`, angle: (Number(setting.value) * Math.PI) / 180 };
+	};
+	return { left: limit(looks.left), right: limit(looks.right), up: limit(looks.up), down: limit(looks.down) };
+}
+
+const viewWidth = { label: 'Width of the view', unit: '°', step: 1, min: 20, max: 110, slider: true };
+
+// Some seats zoom by a second view of the same camera, which also slows the gun down.
+function zoomSettings(owner: Owner): VehicleSetting[] {
+	const slows = [0, 1].map((i) => `InputSuppression.SuppressVehicleInput[${i}].SuppressingValue`);
+	const settings = [
+		sameSetting([owner], 'FieldOfView', {
+			...viewWidth,
+			label: 'Width when zoomed',
+			min: 1,
+			hint: 'A smaller width zooms more.'
+		})
+	];
+	const { value, stock } = hasField(owner, slows[0]) ? stateOf(owner, slows[0]) : { value: 0, stock: 0 };
+	// With 0 it is a view to look around, and the mouse does not steer.
+	if (stock) {
+		settings.push({
+			label: 'Aim speed when zoomed',
+			unit: 'x normal',
+			step: 0.01,
+			min: 0,
+			max: 1,
+			slider: true,
+			value,
+			stock,
+			targets: slows.map((field) => targetOf(owner, field)),
+			edits: (next) => slows.map((field) => ({ owner, field, value: next }))
+		});
+	}
+	return settings;
+}
+
+export function seatSettings(model: VehicleModel, seat: VehicleSeat): VehicleSetting[] {
+	const settings = lookSettings(model, seat);
+	const eye = eyeOf(model, seat);
+	const chase = chaseOf(model, seat);
+	const zoom = eye && childOf(model, eye.record, 'AlternateView');
+	if (eye) settings.push(sameSetting([eye.record.owner], 'RegularView.FieldOfView', viewWidth));
+	if (zoom) settings.push(...zoomSettings(zoom.owner));
+	if (chase) {
+		settings.push(
+			sameSetting([chase.camera!.owner], 'WantedDistance', {
+				label: 'Camera behind by',
+				unit: 'm',
+				step: 0.5,
+				min: 1,
+				max: 40,
+				slider: true
+			}),
+			sameSetting([chase.record.owner], 'RegularView.FieldOfView', {
+				...viewWidth,
+				label: 'Its width of the view'
+			})
+		);
+	}
+	return settings;
+}
+
+// Where the view of a seat is.
+export function eyeSettings(model: VehicleModel, seat: VehicleSeat): VehicleSetting[] {
+	const eye = eyeOf(model, seat);
+	if (!eye) return [];
+	const metres = { unit: 'm', step: 0.05, min: -10, max: 10 };
+	return [
+		placeSetting(eye.record.owner, 'y', { ...metres, label: 'View up' }),
+		placeSetting(eye.record.owner, 'x', { ...metres, label: 'View to the left' }),
+		placeSetting(eye.record.owner, 'z', { ...metres, label: 'View forward' })
+	];
+}
+
+export function handlingSettings(model: VehicleModel): VehicleSetting[] {
+	const [config] = recordsOf(model.records, 'VehicleConfigData');
+	const wheels = recordsOf(model.records, 'WheelConfigData').map(({ owner }) => owner);
+	if (!config || model.kind === 'fixed') return [];
+	const settings = [
+		sameSetting([config.owner], 'BodyMass', {
+			label: 'Weight',
+			unit: 'kg',
+			step: 50,
+			min: 50,
+			max: 60000,
+			hint: 'The weight that the game uses. It is lower than that of the real vehicle.'
+		}),
+		sameSetting([config.owner], 'GravityModifier', {
+			label: 'Falls',
+			unit: 'x normal',
+			step: 0.05,
+			min: 0,
+			max: 5
+		}),
+		sameSetting([config.owner], 'CenterOfMass.y', {
+			label: 'Centre of weight',
+			unit: 'm up',
+			step: 0.05,
+			min: -3,
+			max: 3,
+			hint: 'Lower rolls over less.'
+		})
+	];
+	if (wheels.length && hasField(wheels[0], 'Spring.Stiffness')) {
+		settings.push(
+			sameSetting(wheels, 'Spring.Stiffness', { label: 'Stiff springs', step: 0.05, min: 0.05, max: 3 })
+		);
+	}
+	return settings;
+}
+
+const seconds = { unit: 's', step: 5, min: 0, max: 600, slider: true };
+
+const placeFields: Record<string, Setting> = {
+	SpawnDelay: { ...seconds, label: 'Comes back after', hint: 'After the wreck of the last one is gone.' },
+	InitialSpawnDelay: { ...seconds, label: 'The first one after', hint: 'After the start of the round.' },
+	MaxCountSimultaneously: { label: 'At the same time', kind: 'int', min: 1, max: 16 },
+	MaxCount: { label: 'In one round', kind: 'int', min: 0, max: 100, special: { value: 0, label: 'Unlimited' } },
+	SetTeamOnSpawn: {
+		label: 'Only for its side',
+		kind: 'bool',
+		hint: 'The other side cannot take it while nobody has used it.'
+	},
+	Team: {
+		label: 'Belongs to',
+		options: [
+			{ value: 0, label: 'Nobody' },
+			{ value: 1, label: 'US' },
+			{ value: 2, label: 'RU' }
+		]
+	},
+	TimeUntilAbandoned: {
+		...seconds,
+		label: 'Empty it breaks after',
+		hint: 'When nobody sits in it and nobody is near it.'
+	}
+};
+
+// How the places of a vehicle bring it. A change goes to all of them.
+export function placeSettings(row: GameplayRow): VehicleSetting[] {
+	const places = placesOf(row).filter(({ owner }) => owner);
+	if (!places.length) return [];
+	const settings = Object.entries(placeFields).map(
+		([field, setting]): VehicleSetting => ({
+			...sameSetting(
+				places.map(({ owner }) => owner!),
+				field,
+				setting
+			),
+			commit: (value) => editPlaces(row, places, { [field]: value }, setting.label)
+		})
+	);
+	// The vehicle takes the side of the place only with SetTeamOnSpawn.
+	const hasSide = settings.some(({ label, value }) => label === placeFields.SetTeamOnSpawn.label && value);
+	return settings.filter((setting) => setting.label !== placeFields.Team.label || hasSide || isChanged(setting));
+}
+
+export function iconSetting(model: VehicleModel) {
+	return sameSetting([model.data], 'HudData.MinimapIcon', { label: 'Icon on the map', options: mapIcons });
+}
+
+// Whether the vehicle has another value than what it was made from.
+export function isChanged({ value, stock }: VehicleSetting) {
+	return value !== stock;
+}
+
+export function restoreSetting(document: VehicleDocumentState, { restoreEdits, targets, label }: VehicleSetting) {
+	return restoreEdits ? editVehicle(document, restoreEdits, label) : restoreVehicle(document, targets, label);
+}
+
+// The keys of the fields that a setting writes.
+export function keysOfSetting({ targets }: VehicleSetting) {
+	return targets.map(fieldKey);
+}

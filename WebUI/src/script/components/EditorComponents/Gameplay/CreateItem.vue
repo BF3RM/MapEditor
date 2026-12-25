@@ -122,7 +122,7 @@ export default class CreateItem extends Vue {
 		// An item that is duplicated is not always one of the templates.
 		const { source, templates } = this;
 		if (!source || templates.some((item) => this.isSource(item.row))) return templates;
-		return [{ row: source, title: source.name, note: source.category || '' }, ...templates];
+		return [{ row: source, title: source.name, note: this.creation.note(source) }, ...templates];
 	}
 
 	get ready() {
@@ -161,9 +161,10 @@ export default class CreateItem extends Vue {
 		afterLayout(() => (this.$refs.name as HTMLInputElement)?.focus());
 		try {
 			const { rows } = await loadCatalog(kind);
+			if (kind !== this.kind) return;
 			this.rows = Object.freeze(rows.filter(this.creation.canStartFrom));
 		} catch (error) {
-			this.error = `Could not list the ${this.noun}s: ` + errorText(error);
+			if (kind === this.kind) this.error = `Could not list the ${this.noun}s: ` + errorText(error);
 			return;
 		}
 		if (!this.source && this.templates.length) this.source = this.templates[0].row;

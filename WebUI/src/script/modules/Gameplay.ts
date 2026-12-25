@@ -266,6 +266,10 @@ export function rowKey(row: GameplayRow) {
 	return recordKey(row) + (row.variant ? '/' + row.variant : '');
 }
 
+export function recordOfRow({ partition, instance }: RecordRef): RecordRef {
+	return { partition, instance };
+}
+
 export function rowTarget({ kind, path, partition, instance, variant }: GameplayRow): GameplayTarget {
 	return { kind, path, partition, instance, variant };
 }
@@ -427,7 +431,7 @@ export function withSources(record: RecordRef): RecordRef[] {
 	return source ? [record, ...withSources(source)] : [record];
 }
 
-// The records whose waiting edits a field shows. An edit for one weapon can name the record that its copy comes from.
+// The records whose waiting edits a field shows. An edit for one item can name the record that its copy comes from.
 function editedKeys(target: FieldTarget) {
 	return withSources(target).map((record) => fieldKey({ ...record, field: target.field }));
 }
@@ -438,7 +442,7 @@ function withWaiting(state: FieldState, target: FieldTarget): FieldState {
 	for (const edit of gameplay.waiting) {
 		const edited = fieldKey(edit);
 		const isStock = !('value' in edit);
-		for (const key of edit.scope === 'weapon' ? [own, ...sources] : [own]) {
+		for (const key of edit.scope === 'weapon' || edit.scope === 'vehicle' ? [own, ...sources] : [own]) {
 			if (key === edited || isPart(key, edited)) {
 				value = isStock ? state.stock : valueBelow(edit.value, target.field.slice(edit.field.length));
 			} else if (isPart(edited, key)) {
@@ -612,6 +616,24 @@ export function weaponArgs({ kind, path, sharedUnlock }: GameplayRow) {
 	return { kind, path, weapon: sharedUnlock };
 }
 
+// The args that name the vehicle of an op.
+export function vehicleArgs(row: GameplayRow) {
+	return { kind: row.kind, path: row.path, vehicle: recordOfRow(row) };
+}
+
+// Puts an op that the server has run already into the History. The first execute only keeps its reply for undo. Gives the
+// entry with a function, because Vue would observe the entry itself.
+export function addToHistory(name: string, result: OpReply) {
+	const command = new ServerEditCommand<OpReply>(
+		name,
+		() => Promise.resolve({ ...result, steps: asList(result.steps) }),
+		({ steps }, undo) => request('set', { steps, undo }),
+		showRefusal
+	);
+	window.editor.execute(command);
+	return () => command;
+}
+
 const answerTimeout = 180000;
 
 // What waits for a push of the server, by the key of the request.
@@ -737,6 +759,17 @@ export async function createWeapon(source: GameplayRow, name: string): Promise<G
 		'Create ' + name,
 		'createWeapon',
 		{ ...source.unlock, name },
+		newItem
+	);
+	return rowTarget(reply.row);
+}
+
+// Makes a new vehicle from another one, which stays as it is.
+export async function createVehicle(source: GameplayRow, name: string): Promise<GameplayTarget> {
+	const reply = await runOp<OpReply & { row: GameplayRow }>(
+		'Create ' + name,
+		'createVehicle',
+		{ kind: 'vehicle', vehicle: recordOfRow(source), name },
 		newItem
 	);
 	return rowTarget(reply.row);

@@ -4,12 +4,13 @@
 			v-for="part in parts"
 			:key="part.id"
 			class="part"
-			:class="{ on: current === part.id, top: part.isTop }"
+			:class="{ on: current === part.id, top: part.isTop, numbered: part.number }"
 			@click="$emit('open', part.id)"
 		>
-			<span class="dot" :class="{ on: part.changed }"></span>
+			<span v-if="part.number" class="number" :class="{ changed: part.changed }">{{ part.number }}</span>
+			<span v-else class="dot" :class="{ on: part.changed }"></span>
 			<div class="part-name">{{ part.label }}</div>
-			<span v-if="part.attention" class="attention" title="Something here needs a look">!</span>
+			<span v-if="part.attention" class="attention" :title="part.attention">!</span>
 			<div class="part-value">{{ part.value }}</div>
 		</div>
 	</div>
@@ -23,7 +24,10 @@ export interface PartRow {
 	// Shown beside the label.
 	value: string;
 	changed: boolean;
-	attention?: boolean;
+	// What needs a look.
+	attention?: string;
+	// A place in an ordered list below another part, from 1.
+	number?: number;
 	// The item itself, above its parts.
 	isTop?: boolean;
 }
@@ -59,6 +63,16 @@ export default class PartsList extends Vue {
 	margin-bottom: 4px;
 	font-weight: 700;
 	color: #f2f6fb;
+}
+.part.numbered {
+	padding-left: 20px;
+}
+.number {
+	flex: 0 0 18px;
+	color: #8d96a0;
+}
+.number.changed {
+	color: #65b5ed;
 }
 .part.top .part-name {
 	flex: 1 1 0;

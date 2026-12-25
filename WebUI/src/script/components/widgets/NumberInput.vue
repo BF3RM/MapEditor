@@ -17,7 +17,7 @@
 	</div>
 </template>
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator';
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { trackDrag } from '@/script/modules/Drag';
 import { parseNumber } from '@/script/modules/Utils';
 
@@ -53,13 +53,18 @@ export default class NumberInput extends Vue {
 		return this.isSpecial ? this.special!.label : String(Math.round(this.value * 10000) / 10000);
 	}
 
+	@Watch('value')
+	clearProblem() {
+		this.problem = '';
+	}
+
 	limit(value: number) {
 		const limited = Math.min(this.max, Math.max(this.min, value));
 		return this.integer ? Math.round(limited) : limited;
 	}
 
 	focus(event: FocusEvent) {
-		this.problem = '';
+		this.clearProblem();
 		this.typed = this.text;
 		(event.target as HTMLInputElement).select();
 	}

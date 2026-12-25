@@ -1,5 +1,6 @@
-import { createWeapon } from './Gameplay';
+import { createVehicle, createWeapon } from './Gameplay';
 import type { GameplayRow, GameplayTarget } from './Gameplay';
+import { className, isDriven } from './VehicleModel';
 import { enumLabel } from './WeaponData';
 
 // What the window that makes a new item offers for a kind.
@@ -13,7 +14,7 @@ export interface Creation {
 	create: (source: GameplayRow, name: string) => Promise<GameplayTarget>;
 }
 
-export type CreatedKind = 'weapon';
+export type CreatedKind = 'weapon' | 'vehicle';
 
 export const creations: Record<CreatedKind, Creation> = {
 	weapon: {
@@ -28,5 +29,18 @@ export const creations: Record<CreatedKind, Creation> = {
 		canStartFrom: (row) => !!row.unlock,
 		note: (row) => [row.category, row.fireMode && enumLabel(row.fireMode)].filter(Boolean).join(', '),
 		create: createWeapon
+	},
+	vehicle: {
+		noun: 'vehicle',
+		templates: [
+			{ label: 'Jeep', name: 'Growler ITV', path: 'growleritv/growleritv' },
+			{ label: 'Tank', name: 'M1 Abrams', path: 'm1a2/m1abrams' },
+			{ label: 'Helicopter', name: 'AH-1Z Viper', path: 'ah1z/ah1z' },
+			{ label: 'Jet', name: 'F/A-18E Super Hornet', path: 'f18-f/f18' },
+			{ label: 'Boat', name: 'RHIB', path: 'rhib/rhib' }
+		],
+		canStartFrom: isDriven,
+		note: className,
+		create: createVehicle
 	}
 };

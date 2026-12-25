@@ -1,7 +1,7 @@
 import Vue from 'vue';
-import { loadCatalog, request, withSources } from './Gameplay';
+import { loadCatalog, request, runOp, withSources } from './Gameplay';
 import type { GameplayRow, RecordRef } from './Gameplay';
-import { currentValue, referenceAt, referenceTo } from './GameplayRecords';
+import { currentValue, referenceAt, referenceTo, targetOf } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { GunField } from './GunFields';
 import { asList } from './VEXT';
@@ -48,6 +48,15 @@ export function readAmmunition() {
 	return reading.finally(() => (reading = null));
 }
 
+// Lets a firing function fire a round. item is the kind, the path and the record of the weapon or vehicle.
+export function assignRound(item: { path: string; [key: string]: unknown }, primary: Owner, round: GameplayRow) {
+	runOp('Fire ' + round.name, 'assignAmmunition', {
+		...item,
+		shot: targetOf(primary, ''),
+		round: { partition: round.partition, instance: round.instance }
+	}).catch(() => undefined);
+}
+
 // The catalog row of a round, found by its projectile data. The changed copy that a weapon has of a round has no row, so
 // it gives that of the round it was made from.
 export function roundOf(projectile: Owner) {
@@ -57,6 +66,43 @@ export function roundOf(projectile: Owner) {
 		if (row) return row;
 	}
 	return undefined;
+}
+
+const roundWords: Record<string, string> = {
+	apfsds: 'armour piercing shell',
+	atgm: 'anti-tank missile',
+	coax: 'coaxial',
+	coaxmg: 'coaxial machine gun',
+	coop: 'co-op',
+	ecm: 'jammer',
+	gmg: 'grenade launcher',
+	gunnercannon: 'gunner cannon',
+	heli: 'helicopter',
+	heatseeker: 'heat seeking missile',
+	heatseeking: 'heat seeking',
+	hmg: 'heavy machine gun',
+	ifv: 'IFV',
+	guidedmissile: 'guided missile',
+	laserdesignator: 'laser designator',
+	laserguidedmissile: 'laser guided missile',
+	lbt: 'light tank',
+	lmg: 'light machine gun',
+	mbt: 'tank',
+	rocketpods: 'rockets',
+	sp: 'campaign',
+	sp007: 'campaign',
+	technicaltruck: 'technical'
+};
+
+// The game has only file names for its rounds. mbt_cannon_firing is "Tank cannon".
+export function roundLabel({ name, origin }: GameplayRow) {
+	if (origin === 'project') return name;
+	const text = name
+		.split('_')
+		.filter((word) => !/^(firing|projectile)$/i.test(word))
+		.map((word) => roundWords[word.toLowerCase()] || (/^[a-z]+\d/i.test(word) ? word.toUpperCase() : word))
+		.join(' ');
+	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 // What a round does after it leaves the weapon, calculated as the game does it.
@@ -141,8 +187,8 @@ export function launchWarnings(projectile: Owner, velocity: Velocity) {
 }
 
 const bulletSteps = 200;
-// Seconds that a bullet without a lifetime flies.
-const endlessBullet = 1024;
+// How many seconds of its flight a bullet without a lifetime shows.
+const endlessBullet = 10;
 // The game slows faster missiles and grenades down to this, in m/s.
 const fastest = 2048;
 

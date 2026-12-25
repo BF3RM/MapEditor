@@ -429,7 +429,10 @@ export default class ExplorerComponent extends Vue {
 	// The last refused add or remove of this player.
 	dependencyRefusal: IDependencyResult | null = null;
 	library = library;
-	createOptions = [{ value: 'weapon', label: 'Weapon' }];
+	createOptions = [
+		{ value: 'weapon', label: 'Weapon' },
+		{ value: 'vehicle', label: 'Vehicle' }
+	];
 	// Bumped when objects are spawned or deleted, so the reference counts are computed again.
 	levelRevision = 0;
 	// Assigned frozen. Loaded blueprints by lowercase partition guid, to match catalog items.

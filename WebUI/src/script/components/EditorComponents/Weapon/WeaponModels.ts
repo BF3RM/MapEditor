@@ -1,12 +1,12 @@
 import Vue from 'vue';
-import ServerEditCommand from '@/script/commands/ServerEditCommand';
+import type ServerEditCommand from '@/script/commands/ServerEditCommand';
 import {
+	addToHistory,
 	fieldState,
 	gameplay,
 	onGameplayPush,
 	request,
 	runOp,
-	showRefusal,
 	weaponArgs
 } from '@/script/modules/Gameplay';
 import type { OpReply, RecordRef } from '@/script/modules/Gameplay';
@@ -109,20 +109,8 @@ onGameplayPush('weaponReceiving', ({ weapon }) => {
 	};
 });
 
-// The server has run the op already, so the first execute only keeps its reply for undo.
 onGameplayPush('weaponReceived', (result) => {
 	const failed = !!result.error;
-	let entry: Arrival['command'] = null;
-	if (!failed) {
-		const command = new ServerEditCommand<OpReply>(
-			'Receive from Blender',
-			() => Promise.resolve({ ...result, steps: asList(result.steps) }),
-			(reply, undo) => request('set', { steps: reply.steps, undo }),
-			showRefusal
-		);
-		window.editor.execute(command);
-		entry = () => command;
-	}
 	arrivals.latest = {
 		weapon: result.weapon.instance,
 		building: false,
@@ -134,7 +122,7 @@ onGameplayPush('weaponReceived', (result) => {
 		attachments: asList(result.attachments),
 		errors: failed ? [result.error] : asList(result.errors),
 		remarks: asList(result.remarks),
-		command: entry
+		command: failed ? null : addToHistory('Receive from Blender', result)
 	};
 });
 

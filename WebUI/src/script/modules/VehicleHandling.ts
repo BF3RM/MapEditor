@@ -1,0 +1,183 @@
+import Vue from 'vue';
+import { gameplay, onGameplayPush, recordKey, request, runOp, vehicleArgs } from './Gameplay';
+import type { FieldTarget, GameplayRow, OpReply } from './Gameplay';
+import { formatSetting } from './Settings';
+import type { Setting } from './Settings';
+import { errorText } from './Utils';
+import { asList } from './VEXT';
+
+// What the vehicle reaches, in the units of the player. The server finds the values of the game for it.
+
+// toSpeed of a vehicle that does not get that fast.
+const never = -1;
+
+export interface HandlingValue {
+	id: string;
+	value: number;
+	stock: number;
+	min?: number;
+	max?: number;
+	// What the last test drive reached, when it differs from value.
+	measured?: number;
+	// The speed that toSpeed and brakes are about, in km/h.
+	speed?: number;
+	// The fields that it writes.
+	targets?: FieldTarget[];
+}
+
+export interface HandlingLike {
+	name: string;
+	values: Record<string, number>;
+}
+
+export interface Handling {
+	settings: HandlingValue[];
+	// The numbers belong to this vehicle. After a change of the weight or the wheels only a test drive knows them.
+	isExact: boolean;
+	like: HandlingLike[];
+	// The speed in km/h at each second from standstill at full throttle, of this vehicle and of the original.
+	points: [number, number][];
+	stockPoints: [number, number][];
+}
+
+export const handling = Vue.observable({
+	// By the key of the vehicle. Frozen, so Vue does not observe them.
+	of: {} as Record<string, Handling>,
+	errors: {} as Record<string, string>,
+	// The test drive that runs.
+	drive: null as { vehicle: string; step: string; share: number } | null,
+	driveError: '',
+	// The vehicle that the error is about.
+	failed: ''
+});
+
+type HandlingSetting = Setting & { isMain?: boolean };
+
+const slider = { slider: true, step: 1 };
+
+const settings: Record<string, HandlingSetting> = {
+	topSpeed: { ...slider, label: 'Top speed', unit: 'km/h', isMain: true },
+	toSpeed: {
+		...slider,
+		label: 'Time to',
+		unit: 's',
+		step: 0.1,
+		isMain: true,
+		special: { value: never, label: 'Never' },
+		hint: 'Sets how strong the engine is.'
+	},
+	brakes: { ...slider, label: 'Brakes from', unit: 'm', step: 0.5, hint: 'Changes the grip of the wheels.' },
+	turning: {
+		...slider,
+		label: 'Turning circle',
+		unit: 'm',
+		step: 0.5,
+		isMain: true,
+		hint: 'With full steering, at 30 km/h on land and at full throttle on water.'
+	},
+	spin: { ...slider, label: 'Turns on the spot', unit: '°/s', isMain: true },
+	climb: { ...slider, label: 'Climbs', unit: 'm/s', isMain: true },
+	yawRate: { ...slider, label: 'Turns', unit: '°/s', isMain: true },
+	pitchRate: { ...slider, label: 'Pulls up', unit: '°/s', isMain: true, hint: 'At 300 km/h.' }
+};
+
+export function handlingSetting({ id, min, max, speed }: HandlingValue): HandlingSetting | null {
+	const setting = settings[id];
+	if (!setting) return null;
+	return { ...setting, min, max, label: speed ? `${setting.label} ${speed} km/h` : setting.label };
+}
+
+export function roundHandling(value: number) {
+	return Math.round(value * 10) / 10;
+}
+
+// Whether the last test drive reached something else.
+export function isMissed({ value, measured }: HandlingValue) {
+	return measured !== undefined && roundHandling(measured) !== roundHandling(value);
+}
+
+// A value of a setting with its unit.
+export function handlingText(item: HandlingValue, value: number) {
+	const setting = handlingSetting(item)!;
+	const text = formatSetting(setting, roundHandling(value));
+	return value === setting.special?.value ? text : text + ' ' + setting.unit;
+}
+
+export function handlingOf(row: GameplayRow): Handling | undefined {
+	return handling.of[recordKey(row)];
+}
+
+// The changes that the numbers of each vehicle were read with.
+const readWith: Record<string, typeof gameplay.changes> = {};
+const rows: Record<string, GameplayRow> = {};
+
+// Reads the numbers again after an edit. Every view of a vehicle asks for it.
+export async function refreshHandling(row: GameplayRow) {
+	const key = recordKey(row);
+	const { changes } = gameplay;
+	if (readWith[key] === changes) return;
+	readWith[key] = changes;
+	rows[key] = row;
+	try {
+		const reply = await request<Handling>('handling', vehicleArgs(row));
+		if (readWith[key] !== changes) return;
+		const read: Handling = {
+			isExact: reply.isExact,
+			like: asList(reply.like),
+			settings: asList<HandlingValue>(reply.settings).map((item) => ({ ...item, value: item.value ?? never })),
+			points: asList(reply.points),
+			stockPoints: asList(reply.stockPoints)
+		};
+		Vue.set(handling.of, key, Object.freeze(read));
+		Vue.delete(handling.errors, key);
+	} catch (error) {
+		if (readWith[key] !== changes) return;
+		Vue.set(handling.errors, key, errorText(error));
+		// The next refresh tries again.
+		delete readWith[key];
+	}
+}
+
+// One step of the History. Resolves to false when it is refused, which the document shows.
+function handle(row: GameplayRow, args: Record<string, unknown>, name: string) {
+	return runOp<OpReply>('Edit ' + name, 'handle', { ...vehicleArgs(row), ...args }).then(
+		() => true,
+		() => false
+	);
+}
+
+// Sets one or more numbers. false goes back to the original.
+export function setHandling(row: GameplayRow, values: Record<string, number | false>, name: string) {
+	return handle(row, { values }, name);
+}
+
+// Changes the engine and the wheels so that a test drive reaches the numbers of the page, and drives again.
+export async function correctHandling(row: GameplayRow) {
+	if (await handle(row, { correct: true }, 'handling to fit the test drive')) await startTestDrive(row);
+}
+
+export async function startTestDrive(row: GameplayRow) {
+	handling.driveError = '';
+	handling.drive = { vehicle: recordKey(row), step: '', share: 0 };
+	try {
+		await request('testDrive', vehicleArgs(row));
+	} catch (error) {
+		handling.drive = null;
+		handling.driveError = errorText(error);
+		handling.failed = recordKey(row);
+	}
+}
+
+export function stopTestDrive() {
+	return request('stopTestDrive', { kind: 'vehicle' });
+}
+
+onGameplayPush('testDrive', ({ vehicle, step, share, done, error }) => {
+	const key = recordKey(vehicle);
+	handling.drive = done ? null : { vehicle: key, step, share };
+	handling.driveError = error || '';
+	handling.failed = error ? key : '';
+	if (!done || !rows[key]) return;
+	delete readWith[key];
+	refreshHandling(rows[key]);
+});

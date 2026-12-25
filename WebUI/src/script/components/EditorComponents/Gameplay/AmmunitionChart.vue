@@ -5,14 +5,14 @@
 				<span class="key" :style="{ backgroundColor: curveColor }"></span>
 				<span>{{ name }}</span>
 				<span class="key" :style="{ backgroundColor: compareColor }"></span>
-				<span>{{ otherRow.name }}, fired from this weapon</span>
+				<span>{{ nameOf(otherRow) }}, fired from this weapon</span>
 			</template>
 			<span v-else>{{ name }}</span>
 		</div>
 		<Picker
 			class="compare"
 			label="Compare with"
-			:current="otherRow ? otherRow.name : 'Nothing'"
+			:current="otherRow ? nameOf(otherRow) : 'Nothing'"
 			:value="otherKey"
 			:options="otherOptions"
 			@input="compare"
@@ -49,6 +49,7 @@ import {
 import type { Flight } from '@/script/modules/Ammunition';
 import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
 import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import type { GameplayRow } from '@/script/modules/Gameplay';
 import { currentValue, follow, readLink, referenceAt } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 
@@ -78,6 +79,7 @@ export default class AmmunitionChart extends Vue {
 	// How far above the ground the round starts.
 	@Prop({ required: true }) height!: number;
 	@Prop({ required: true }) shooter!: string;
+	@Prop({ type: Function, default: (row: GameplayRow) => row.name }) nameOf!: (row: GameplayRow) => string;
 
 	ammunition = ammunition;
 	curveColor = curveColor;
@@ -112,7 +114,8 @@ export default class AmmunitionChart extends Vue {
 	}
 
 	get name() {
-		return roundOf(this.projectile!)?.name || 'This ammunition';
+		const row = roundOf(this.projectile!);
+		return row ? this.nameOf(row) : 'This ammunition';
 	}
 
 	get otherRow() {
@@ -120,7 +123,7 @@ export default class AmmunitionChart extends Vue {
 	}
 
 	get otherOptions(): PickerOption[] | null {
-		const rows = ammunition.rounds?.map((row) => ({ key: row.instance, label: row.name, title: row.path }));
+		const rows = ammunition.rounds?.map((row) => ({ key: row.instance, label: this.nameOf(row), title: row.path }));
 		return rows ? [{ key: '', label: 'Nothing' }, ...rows] : null;
 	}
 

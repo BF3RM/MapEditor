@@ -591,21 +591,23 @@ local function usesEye(request)
 	return request.held and request.view == 'first'
 end
 
--- Looks from the soldier's first person camera while the request asks for it, otherwise orbits.
+local function toTransform(value)
+	local function vector(axis) return Vec3(axis.x, axis.y, axis.z) end
+	return LinearTransform(vector(value.left), vector(value.up), vector(value.forward), vector(value.trans))
+end
+
+-- Looks from the soldier's first person camera or from the request's look, otherwise orbits.
 local function placeCamera(entry)
-	local preview = entry.preview
+	local preview, look = entry.preview, entry.request.look
 	local camera = usesEye(entry.request) and preview.body and
 		EntityManager:GetAnimationCameraTransform(preview.body)
 	if camera then
 		preview:SetCamera(camera, eyeFov(entry))
+	elseif look then
+		preview:SetCamera(preview:place(toTransform(look.transform)), look.fov)
 	else
 		preview:SetCamera(nil)
 	end
-end
-
-local function toTransform(value)
-	local function vector(axis) return Vec3(axis.x, axis.y, axis.z) end
-	return LinearTransform(vector(value.left), vector(value.up), vector(value.forward), vector(value.trans))
 end
 
 -- The mesh of a weapon socket object in the preview's view, nil without one.
@@ -652,10 +654,37 @@ local function followBones(preview)
 	end
 end
 
+-- Draws the request's meshes, which a vehicle has besides its body, such as its guns and tracks.
+local function addMeshes(entry)
+	local preview = entry.preview
+	preview.meshes = preview.meshes or {}
+	local wanted = {}
+	for index, item in ipairs(preview.meshView == 'third' and entry.request.meshes or {}) do
+		local key = index .. ' ' .. item.instance
+		wanted[key] = true
+		local transform = preview:place(toTransform(item.transform))
+		if preview.meshes[key] then
+			SpatialEntity(preview.meshes[key]).transform = transform
+		else
+			local mesh = typed(ResourceManager:FindInstanceByGuid(Guid(item.partition), Guid(item.instance)))
+			preview.meshes[key] = mesh and preview:AddModel(meshModel(mesh), transform)
+		end
+	end
+	for key, entity in pairs(preview.meshes) do
+		if not wanted[key] then
+			preview:RemoveModel(entity)
+			preview.meshes[key] = nil
+		end
+	end
+end
+
 -- Draws the request's weapon socket objects on the weapon and follows their transforms.
 local function attach(entry)
 	local preview = entry.preview
-	if not preview.object:Is('SoldierWeaponData') then return end
+	if not preview.object:Is('SoldierWeaponData') then
+		addMeshes(entry)
+		return
+	end
 
 	preview.attached = preview.attached or {}
 	local wanted = {}
@@ -828,6 +857,7 @@ local function onRequest(message)
 	-- json.decode gives null as json.null, which is truthy.
 	if request.animation == json.null then request.animation = nil end
 	if request.inputs == json.null then request.inputs = nil end
+	if request.look == json.null then request.look = nil end
 
 	local key = tostring(request.partition) .. '/' .. tostring(request.instance) .. '/' .. tostring(request.view) ..
 		'/' .. tostring(request.animation and request.animation.actor) .. '/' ..
@@ -891,7 +921,7 @@ Events:Subscribe('Engine:Update', function(delta)
 			followBones(entry.preview)
 		end
 		-- The camera bone moves with the soldier's pose.
-		if entry.preview and (entry.preview.camera or usesEye(entry.request)) then
+		if entry.preview and entry.preview.body and (entry.preview.camera or usesEye(entry.request)) then
 			placeCamera(entry)
 			entry.preview:Update(entry.request)
 		end

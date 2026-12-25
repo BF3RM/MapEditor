@@ -1,0 +1,82 @@
+<template>
+	<div>
+		<div v-if="error" class="note">Could not measure this vehicle: {{ error }}</div>
+		<div v-else-if="!state" class="muted small">Reading how it drives ...</div>
+		<template v-else>
+			<VehicleHandlingRow v-for="item in shown" :key="item.id" :document="document" :item="item" />
+			<div v-if="!shown.length" class="muted small">There are no numbers for this vehicle yet.</div>
+			<div v-else-if="!state.isExact" class="note">
+				These numbers can be wrong, because the weight or the wheels have changed. A test drive measures them.
+			</div>
+			<Picker
+				v-if="state.like.length"
+				:label="flies ? 'Flies like the' : 'Drives like the'"
+				current="Choose a vehicle"
+				:options="likes"
+				@input="driveLike"
+			/>
+		</template>
+		<VehicleMore :document="document" />
+	</div>
+</template>
+<script lang="ts">
+import { Component, Prop, Vue } from 'vue-property-decorator';
+import { loadCatalog, recordKey } from '@/script/modules/Gameplay';
+import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
+import { handling, handlingOf, handlingSetting, setHandling } from '@/script/modules/VehicleHandling';
+import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
+import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import VehicleHandlingRow from './VehicleHandlingRow.vue';
+import VehicleMore from './VehicleMore.vue';
+
+// How the vehicle moves.
+@Component({ components: { Picker, VehicleHandlingRow, VehicleMore } })
+export default class VehicleHandling extends Vue {
+	@Prop({ required: true }) document!: VehicleDocumentState;
+
+	// The names that players know, by the path of the vehicle. The game has more vehicles than the level.
+	names: Record<string, string> = {};
+
+	get state() {
+		return handlingOf(this.document.asset.row);
+	}
+
+	get error() {
+		return handling.errors[recordKey(this.document.asset.row)] || '';
+	}
+
+	get shown() {
+		return this.state!.settings.filter((item) => handlingSetting(item));
+	}
+
+	get flies() {
+		const { kind } = this.document.model!;
+		return kind === 'rotor' || kind === 'jet';
+	}
+
+	get likes(): PickerOption[] {
+		return this.state!.like.map(({ name, values }) => ({
+			key: name,
+			label: this.nameOf(name),
+			detail: values.topSpeed ? Math.round(values.topSpeed) + ' km/h' : ''
+		}));
+	}
+
+	async mounted() {
+		const { rows } = await loadCatalog('vehicle');
+		this.names = Object.fromEntries(rows.map((row) => [row.path.toLowerCase(), row.name]));
+	}
+
+	nameOf(path: string) {
+		return this.names[path.toLowerCase()] || path.split('/').pop()!.replace(/_/g, ' ');
+	}
+
+	driveLike(path: string) {
+		const { values } = this.state!.like.find(({ name }) => name === path)!;
+		setHandling(this.document.asset.row, values, 'handling like the ' + this.nameOf(path));
+	}
+}
+</script>
+<style lang="scss" scoped>
+@import './details';
+</style>
