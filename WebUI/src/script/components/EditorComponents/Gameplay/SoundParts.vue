@@ -218,7 +218,7 @@ export default class SoundParts extends Vue {
 	}
 
 	get baseName() {
-		if (!this.sound) return '...';
+		if (!this.sound) return this.current ? '...' : 'No sound';
 		const name = this.nameOf(recordKey(this.sound.base)) || 'Game sound';
 		const { changes, heardByOthers } = this.sound;
 		return changes.length || heardByOthers.length ? name + ', changed' : name;

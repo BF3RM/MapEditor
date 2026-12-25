@@ -1,4 +1,4 @@
-import { guidOf, valueAt } from '@/script/modules/GameplayRecords';
+import { guidOf, referenceAt, valueAt } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { gunName, gunRecords, gunValues } from '@/script/modules/VehicleGuns';
@@ -23,10 +23,17 @@ export interface VehicleSoundPlace {
 	listener: string;
 }
 
+// A vehicle can have more engines than sounds, such as one that only turns it.
+function soundingEngines(model: VehicleModel) {
+	const engines = recordsOf(model.records, 'EngineComponentData');
+	const sounding = engines.filter(({ owner }) => referenceAt(owner, 'SoundEffect'));
+	return sounding.length ? sounding : engines.slice(0, 1);
+}
+
 export function soundPlaces(model: VehicleModel): VehicleSoundPlace[] {
-	const places: VehicleSoundPlace[] = recordsOf(model.records, 'EngineComponentData').map(({ owner }) => ({
+	const places: VehicleSoundPlace[] = soundingEngines(model).map(({ owner }, i, engines) => ({
 		id: guidOf(owner),
-		label: 'Engine',
+		label: engines.length > 1 ? `Engine ${i + 1}` : 'Engine',
 		owner,
 		field: 'SoundEffect',
 		use: 'engine',

@@ -158,7 +158,9 @@ export default class VehicleSounds extends Vue {
 	}
 
 	summaryOf(place: VehicleSoundPlace) {
-		const choice = (place.use === 'engine' ? this.engines : this.guns).get(this.keyOf(place));
+		const key = this.keyOf(place);
+		if (!key) return 'No sound';
+		const choice = (place.use === 'engine' ? this.engines : this.guns).get(key);
 		if (!choice) return sounds.engines ? 'changed' : '';
 		return /^sound\/authored\//i.test(choice.name) ? 'changed' : this.labelOf(place.use, choice);
 	}
