@@ -143,16 +143,14 @@ export interface GameplayTarget {
 	section?: string;
 	entry?: number;
 	action?: string;
-	// Effects only: the place of a weapon that it was opened from.
+	// Effects only: the place of a weapon or a vehicle that it was opened from.
 	use?: EffectUse;
 }
 
-// A place of a weapon that names an effect: a field of a record, or the hits of a projectile on some surfaces.
+// A place that names an effect: a field of a record, or the hits of a projectile on some surfaces.
 export interface EffectUse {
-	weapon: RecordRef;
-	weaponName: string;
-	// The catalog path of the weapon.
-	path: string;
+	item: ItemArgs;
+	itemName: string;
 	label: string;
 	place: { target: RecordRef; field: string } | { projectile: RecordRef; surfaces: number[] };
 }
@@ -620,6 +618,13 @@ export function weaponArgs({ kind, path, sharedUnlock }: GameplayRow) {
 export function vehicleArgs(row: GameplayRow) {
 	return { kind: row.kind, path: row.path, vehicle: recordOfRow(row) };
 }
+
+// The args of an op that changes only this weapon or this vehicle.
+export function itemArgs(row: GameplayRow) {
+	return row.kind === 'vehicle' ? { ...vehicleArgs(row), scope: 'vehicle' } : weaponArgs(row);
+}
+
+export type ItemArgs = ReturnType<typeof itemArgs>;
 
 // Puts an op that the server has run already into the History. The first execute only keeps its reply for undo. Gives the
 // entry with a function, because Vue would observe the entry itself.

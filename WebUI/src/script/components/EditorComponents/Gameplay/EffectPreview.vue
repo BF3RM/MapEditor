@@ -12,11 +12,11 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import type { RecordRef } from '@/script/modules/Gameplay';
 import EffectView from '../Effect/EffectView.vue';
-import { playEffect } from './WeaponEffects';
+import { playEffect } from './Effects';
 
 // A small preview below an effect that does not play on the weapon itself. It plays the effect when it opens.
 @Component({ components: { EffectView } })
-export default class WeaponEffectPreview extends Vue {
+export default class EffectPreview extends Vue {
 	@Prop({ required: true }) effect!: RecordRef;
 	@Prop({ required: true }) playKey!: string;
 	@Prop({ default: false }) moving!: boolean;

@@ -163,7 +163,7 @@ export default class EffectDetails extends Vue {
 
 	get problem() {
 		const { use, path } = this.document.target;
-		return errorOf(use ? use.path : path);
+		return errorOf(use ? use.item.path : path);
 	}
 
 	@Watch('document', { immediate: true })

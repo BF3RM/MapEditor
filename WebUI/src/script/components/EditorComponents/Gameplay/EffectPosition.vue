@@ -21,12 +21,10 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { MoveHandle, Placement } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
-import { editWeapon } from '@/script/modules/WeaponDocumentState';
-import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { placeHandle } from './WeaponAttachments';
 import NumberInput from '@/script/components/widgets/NumberInput.vue';
 import { currentValue } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
+import type { EffectHolder } from './Effects';
 
 interface Vector {
 	x: number;
@@ -53,13 +51,13 @@ const aimed = 'UseZoomOffset';
 
 // Where an effect of a shot or of overheating plays on the weapon. The author can drag it in the preview.
 @Component({ components: { NumberInput, SelectMenu } })
-export default class WeaponEffectPosition extends Vue {
-	@Prop({ required: true }) document!: WeaponDocumentState;
+export default class EffectPosition extends Vue {
+	@Prop({ required: true }) holder!: EffectHolder;
 	@Prop({ required: true }) owner!: Owner;
 	// The field that holds it, such as FireEffects1p[0].
 	@Prop({ required: true }) entry!: string;
 	@Prop({ default: false }) visible!: boolean;
-	// ClientWeapon::updateParticleEffects reads only the position and the rotation of the overheat effect.
+	// The game reads only the position and the rotation of the effect of overheating.
 	@Prop({ default: false }) overheats!: boolean;
 
 	handleFields = [
@@ -74,7 +72,7 @@ export default class WeaponEffectPosition extends Vue {
 	}
 
 	set(field: string, value: unknown) {
-		return editWeapon(this.document, this.owner, this.entry + '.' + field, value);
+		return this.holder.edit(this.owner, this.entry + '.' + field, value);
 	}
 
 	// Centimetres in the weapon's space, whose x axis points left.
@@ -154,7 +152,7 @@ export default class WeaponEffectPosition extends Vue {
 
 	@Watch('handle', { immediate: true })
 	showHandle(handle: MoveHandle | null) {
-		placeHandle(this.document, handle);
+		this.holder.showHandle(handle);
 	}
 
 	drag(placement: Placement) {

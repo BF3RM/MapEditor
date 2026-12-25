@@ -283,7 +283,7 @@ import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import AssetThumbnail from './AssetThumbnail.vue';
 import ObjectPopup from './ObjectPopup.vue';
 import DocumentPreview from './DocumentPreview.vue';
-import EffectPreview from './Weapon/WeaponEffectPreview.vue';
+import EffectPreview from './Gameplay/EffectPreview.vue';
 import {
 	CatalogCategory,
 	CatalogFacet,

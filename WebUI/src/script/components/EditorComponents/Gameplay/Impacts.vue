@@ -62,22 +62,21 @@ import { targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { errorText } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
-import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import EffectPreview from './WeaponEffectPreview.vue';
-import EffectRow from './WeaponEffectRow.vue';
-import { effectName, openEffect, setImpacts } from './WeaponEffects';
-import type { ImpactSurface, LoadedEffect } from './WeaponEffects';
-import SoundFiles from './WeaponSoundFiles.vue';
-import { buildRecordings, changeText, hitBase, sounds, whileBuilding } from './WeaponSounds';
-import type { SoundFile, SoundRecipe } from './WeaponSounds';
+import SoundFiles from '../Weapon/WeaponSoundFiles.vue';
+import { buildRecordings, changeText, hitBase, sounds, whileBuilding } from '../Weapon/WeaponSounds';
+import type { SoundFile, SoundRecipe } from '../Weapon/WeaponSounds';
+import EffectPreview from './EffectPreview.vue';
+import EffectRow from './EffectRow.vue';
+import { effectName, openEffect, setImpacts } from './Effects';
+import type { EffectHolder, ImpactSurface, LoadedEffect } from './Effects';
 
 // EffectView looks for any surface with it.
 const everySurface = -1;
 
 // The effects and sounds of a projectile on the surfaces of the open level.
 @Component({ components: { EffectPreview, EffectRow, SelectMenu, SoundFiles } })
-export default class WeaponImpacts extends Vue {
-	@Prop({ required: true }) document!: WeaponDocumentState;
+export default class Impacts extends Vue {
+	@Prop({ required: true }) holder!: EffectHolder;
 	@Prop({ required: true }) projectile!: Owner;
 	@Prop({ default: false }) visible!: boolean;
 
@@ -161,7 +160,7 @@ export default class WeaponImpacts extends Vue {
 	}
 
 	get isBuilding() {
-		return sounds.building.includes(this.document.asset.row.path);
+		return sounds.building.includes(this.holder.row.path);
 	}
 
 	get near() {
@@ -204,13 +203,13 @@ export default class WeaponImpacts extends Vue {
 
 	// A stock weapon has no records of its own.
 	get editable() {
-		return this.document.asset.row.origin === 'project';
+		return this.holder.row.origin === 'project';
 	}
 
 	edit() {
 		const { partition, instance } = targetOf(this.projectile, '');
 		const label = this.edited.length === 1 ? 'Hit on ' + this.surfaceName(this.edited[0]) : 'Every hit';
-		openEffect(this.document, label, this.effect!, {
+		openEffect(this.holder, label, this.effect!, {
 			projectile: { partition, instance },
 			surfaces: this.edited.map(({ index }) => index)
 		});
@@ -218,18 +217,18 @@ export default class WeaponImpacts extends Vue {
 
 	set(effect: RecordRef | null) {
 		const surfaces = effect ? this.edited : this.edited.filter((surface) => surface.changed);
-		setImpacts(this.document, this.projectile, surfaces, 'effect', effect).catch(() => undefined);
+		setImpacts(this.holder, this.projectile, surfaces, 'effect', effect).catch(() => undefined);
 	}
 
 	// No files for silence, null for the game's sound.
 	async setSound(files: SoundFile[] | null) {
-		const { document, projectile } = this;
-		const { row } = document.asset;
+		const { holder, projectile } = this;
+		const { row } = holder;
 		const surfaces = files ? this.edited : this.edited.filter(({ sound }) => sound);
 		if (this.isBuilding || !surfaces.length) return;
 		try {
 			await whileBuilding(row, async () =>
-				setImpacts(document, projectile, surfaces, 'sound', files && (await buildRecordings(hitBase, files)))
+				setImpacts(holder, projectile, surfaces, 'sound', files && (await buildRecordings(hitBase, files)))
 			);
 		} catch (error) {
 			showError(error, row.path);

@@ -33,9 +33,10 @@ import { referenceAt } from '@/script/modules/GameplayRecords';
 import type { Attachment } from '@/script/modules/WeaponData';
 import { attachmentId } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import { fireFields, isFlash, loadedEffects, stockEffect } from '../Gameplay/Effects';
 import { holdOf, holds, isAmmunition, modifierOf } from './AttachmentChanges';
 import { resolveEffective, runAttachmentOp } from './WeaponAttachments';
-import { fireFields, isFlash, loadedEffects, soundsAndEffects, stockEffect } from './WeaponEffects';
+import { soundsAndEffects } from './WeaponEffects';
 import { gameMotions, playMotion, readMotions } from './WeaponMotions';
 
 type FireValue = 'weapon' | 'own' | 'none';

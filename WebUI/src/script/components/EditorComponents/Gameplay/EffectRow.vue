@@ -29,14 +29,14 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import { noRecord, recordKey, recordOf } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
-import Picker from './WeaponAmmunitionPicker.vue';
-import type { PickerOption } from './WeaponAmmunitionPicker.vue';
-import { effectName, effectOptions, loadedEffects, nameOf, playing, playNotes, stopEffect } from './WeaponEffects';
-import type { LoadedEffect } from './WeaponEffects';
+import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
+import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import { effectName, effectOptions, loadedEffects, nameOf, playing, playNotes, stopEffect } from './Effects';
+import type { LoadedEffect } from './Effects';
 
 // One effect: choose another, play it, restore it.
 @Component({ components: { Picker } })
-export default class WeaponEffectRow extends Vue {
+export default class EffectRow extends Vue {
 	@Prop({ required: true }) label!: string;
 	// null for no effect.
 	@Prop({ default: null }) effect!: RecordRef | null;
