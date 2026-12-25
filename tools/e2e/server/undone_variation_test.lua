@@ -42,7 +42,7 @@ dofile("ext/Shared/Modules/GameObjectManager.lua")
 local GOM = GameObjectManager
 GOM.UntrackDescendants = function() end
 GOM.ForgetEntitiesOf = function() end
-GOM.m_GameObjects, GOM.m_ReplacedVanilla, GOM.m_VanillaGameObjectGuids = {}, {}, {}
+GOM.m_GameObjects, GOM.m_ReplacedVanilla, GOM.m_ReplacedRefs, GOM.m_VanillaGameObjectGuids = {}, {}, {}, {}
 GOM.m_InstanceClones, GOM.m_PendingReinstantiate, GOM.m_Placeholders = {}, {}, {}
 GOM.m_DeletedTimeStamps, GOM.m_EntityOwners, GOM.m_Unselectable, GOM.m_BlueprintOverrides = {}, {}, {}, {}
 
@@ -61,6 +61,7 @@ GOM.InvokeBlueprintSpawn = function(p_Self, _, _, _, _, _, p_Transform, p_Variat
 	p_Self:ResolveRootObject(s_New, { customGuid = "TREE", parentData = PARENT })
 end
 function Guid(p_Value) return p_Value end
+function CtrRef(p_Value) return p_Value end
 function GameObjectParentData() return PARENT end
 
 local function Current() return GOM.m_GameObjects.TREE end
