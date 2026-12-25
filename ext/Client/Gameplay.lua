@@ -33,6 +33,7 @@ local m_NamesWeapons = {
 	loadouts = true,
 	otherAttachments = true,
 	soundChoices = true,
+	vehicleDamage = true,
 }
 
 function Gameplay:__init()

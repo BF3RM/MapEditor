@@ -648,23 +648,29 @@ function ProjectLevel.TerrainMaterial(p_Index)
 	return names[MaterialOf(pair) + 1], names[(pair.physicsPropertyIndex & 0xFF) + 1]
 end
 
+---What a hit, an explosion or a crash of one material does to a physics property. nil when the level has no relation, so
+---the damage of a hit counts as it is.
+---@param p_Pair MaterialContainerPair|nil the material of the projectile, the explosion or the ground
+---@param p_Property integer an index from 0 to 255
+---@return MaterialRelationDamageData|nil
+function ProjectLevel.DamageOf(p_Pair, p_Property)
+	local grid = ImpactGrid()
+	if not grid then return end
+	local pair = MaterialContainerPair(p_Pair or grid.defaultMaterial)
+	local row = grid.materialIndexMap[(pair.physicsPropertyIndex & 0xFF) + 1]
+	local column = grid.materialIndexMap[p_Property + 1]
+	for _, relation in ipairs(grid.interactionGrid[row + 1].items[column + 1].physicsPropertyProperties) do
+		if relation:Is('MaterialRelationDamageData') then return MaterialRelationDamageData(relation) end
+	end
+end
+
 -- The physics property of the belly of a soldier. The head takes more, the legs a little less.
 local BODY_PROPERTY = 66
 
----What a direct hit of a projectile on a soldier's body does: { factor, threshold }, as calculateDamage of the
----projectile entities reads it. nil when the level has no relation, so the damage counts as it is.
+---What a direct hit of a projectile on a soldier's body does: { factor, threshold }, see DamageOf.
 function ProjectLevel.BodyHit(p_Projectile)
-	local grid = ImpactGrid()
-	if not grid then return end
-	local pair = MaterialContainerPair(ProjectileEntityData(p_Projectile).materialPair or grid.defaultMaterial)
-	local row = grid.materialIndexMap[(pair.physicsPropertyIndex & 0xFF) + 1]
-	local column = grid.materialIndexMap[BODY_PROPERTY + 1]
-	for _, relation in ipairs(grid.interactionGrid[row + 1].items[column + 1].physicsPropertyProperties) do
-		if relation:Is('MaterialRelationDamageData') then
-			local damage = MaterialRelationDamageData(relation)
-			return { factor = damage.damageProtectionMultiplier, threshold = damage.damageProtectionThreshold }
-		end
-	end
+	local damage = ProjectLevel.DamageOf(ProjectileEntityData(p_Projectile).materialPair, BODY_PROPERTY)
+	return damage and { factor = damage.damageProtectionMultiplier, threshold = damage.damageProtectionThreshold }
 end
 
 -- Release the level's containers before the engine clears their compartment.
