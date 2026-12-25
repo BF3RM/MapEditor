@@ -1210,7 +1210,7 @@ end
 
 -- Adds the new places for vehicles to the level or its game mode.
 local function AddVehiclePlaces(p_Level)
-	for _, place in ipairs(data.vehiclePlaces) do
+	for _, place in ipairs(data.vehiclePlaces or {}) do
 		local world = EbxEdits.Find(place.target)
 		-- Without it the places belong to another game mode of the map.
 		if world then
