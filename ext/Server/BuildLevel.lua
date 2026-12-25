@@ -908,11 +908,22 @@ local function LevelConnections(p_Records, p_Placed, p_Out, p_Problems)
 	end
 end
 
--- The names of the placed objects that connections of the level end at, in order.
-local function ConnectedObjects(p_Records, p_Placed)
+-- Whether connections of an owner reach the placed objects. Those are on the entity bus of the subworld p_SubWorld (the
+-- name of its bundle), or on that of the level without one.
+local function ReachesPlaced(p_Owner, p_SubWorld)
+	if p_SubWorld == nil then
+		return p_Owner.typeInfo.name == 'LevelData'
+	end
+	return Lower(Asset(p_Owner).name) == Lower(p_SubWorld)
+end
+
+-- The names of the placed objects that connections end at which cannot reach them, in order.
+local function UnreachedObjects(p_Records, p_Placed, p_SubWorld)
 	local s_Names = {}
 	for _, l_Record in ipairs(p_Records) do
-		for _, l_Edit in ipairs(l_Record.edits) do
+		local s_Owner = EbxEdits.Find({ partition = l_Record.partitionGuid, instance = l_Record.instanceGuid })
+		-- The build does nothing with the connections of a mode that is not loaded.
+		for _, l_Edit in ipairs(s_Owner ~= nil and not ReachesPlaced(s_Owner, p_SubWorld) and l_Record.edits or {}) do
 			for _, l_End in ipairs(l_Edit.after and { l_Edit.after.source, l_Edit.after.target } or {}) do
 				local s_Name = l_End.partitionGuid == '' and p_Placed[l_End.instanceGuid:upper()]
 				if s_Name and not s_Names[s_Name] then
@@ -1276,11 +1287,13 @@ function BuildLevel.Prepare(p_Save)
 			', and the project can load with one of them only')
 	end
 
-	-- The placed objects then load with the game mode, on another entity bus than the level.
-	local s_Connected = s_Map == nil and #s_SubWorldNames > 0 and ConnectedObjects(p_Save.levelConnections or {}, s_Placed) or {}
-	if #s_Connected > 0 then
-		table.insert(s_Problems, 'connections of the level cannot reach ' .. table.concat(s_Connected, ', ') ..
-			', because placed objects use blueprints of ' .. s_SubWorldNames[1])
+	-- With a blueprint of a game mode, all placed objects load with that mode, on another entity bus than the level.
+	local s_SubWorld = s_Map == nil and s_SubWorldNames[1] or nil
+	local s_Unreached = UnreachedObjects(p_Save.levelConnections or {}, s_Placed, s_SubWorld)
+	if #s_Unreached > 0 then
+		table.insert(s_Problems, 'connections cannot reach ' .. table.concat(s_Unreached, ', ') .. (s_SubWorld and
+			', because placed objects use blueprints of ' .. s_SubWorld .. '. Connect them in the graph of ' .. s_SubWorld or
+			', because no placed object uses a blueprint of the game mode. Connect them in the graph of the level'))
 	end
 
 	local s_WeaponMenu, s_Images = WeaponLoadouts:Menu(p_Save.gameplayEdits or {})

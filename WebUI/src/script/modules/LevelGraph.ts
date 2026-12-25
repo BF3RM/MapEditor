@@ -188,7 +188,8 @@ export function focusConnections(ebx: BlueprintEbx): LevelConnection[] {
 	);
 }
 
-// The objects that the author added to the owner, and for a level also the ones placed in it.
+// The objects that the author added to the owner, and the placed ones. These load with the game mode when one of them
+// uses a blueprint of it, and with the level otherwise. The build says when a wire is in the wrong one of the two.
 function authoredObjects(owner: LevelOwnerRef, ownerPartition: FBPartition): BlueprintComponent[] {
 	const added = levelConnections.owners[ownerKey(owner)].objects.map(({ guid, type }) => ({
 		id: guid.toLowerCase(),
@@ -199,8 +200,6 @@ function authoredObjects(owner: LevelOwnerRef, ownerPartition: FBPartition): Blu
 		nested: null,
 		drawnUnwired: true
 	}));
-	if (ownerPartition.primaryInstance!.typeName !== 'LevelData') return added;
-
 	const placed = window.editor.gameObjects
 		.values()
 		.filter(isWirable)
