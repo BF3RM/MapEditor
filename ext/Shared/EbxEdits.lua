@@ -1913,6 +1913,8 @@ function EbxEdits.Register(p_Records, p_Compartment)
 
 			if p_Copy:Is('Blueprint') then
 				s_Registry.blueprintRegistry:add(Typed(p_Copy))
+			elseif p_Copy:Is('ReferenceObjectData') then
+				s_Registry.referenceObjectRegistry:add(Typed(p_Copy))
 			elseif p_Copy:Is('GameObjectData') then
 				s_Registry.entityRegistry:add(Typed(p_Copy))
 			elseif p_Copy:Is('UnlockAssetBase') then

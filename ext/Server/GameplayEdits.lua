@@ -360,6 +360,8 @@ function GameplayEdits:Flush()
 		self:Broadcast(self.m_Pending, nil, s_Exchange)
 		self.m_Pending = {}
 	end
+
+	VehicleRecords:ChangePlaces()
 end
 
 ---Write a live value on the server and, at the next Flush, on every client.
@@ -1532,6 +1534,8 @@ function GameplayEdits:VehicleEntry(p_Vehicle, p_Name, p_Author)
 		records = { { op = 'duplicate', target = s_Target, guid = s_Guid, register = true, edits = {
 			{ op = 'copy', path = {}, follow = 'partition' },
 			{ op = 'set', path = { 'name' }, value = 'Vehicles/' .. s_Guid .. '/' .. s_Name:gsub('[^%w_]', '') },
+			-- The kill feed finds its name and picture by this number (ProjectLevel.SetWeaponMenu).
+			{ op = 'set', path = { 'object', 'hudData', 'vehicleItemHash' }, value = tonumber(s_Guid:sub(1, 8), 16) },
 		} } },
 		copies = s_Copies,
 	}
@@ -1817,9 +1821,7 @@ function GameplayEdits:StepConflict(p_Step, p_Expected, p_OwnIds)
 				end
 			end
 
-			local _, s_Kept = m_SplitRecords(l_Entry)
-
-			if not p_OwnIds[l_Entry.instance] and m_PointsAt(s_Kept, s_Guids) then
+			if not p_OwnIds[l_Entry.instance] and m_PointsAt(l_Entry.records, s_Guids) then
 				return l_Entry.label .. ' uses the copy'
 			end
 		end

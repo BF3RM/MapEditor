@@ -693,13 +693,48 @@ local function PrivateSurfaceRecords(p_Edits, p_Out, p_Problems)
 	end
 end
 
+-- The value of a gameplay edit record.
+local function ValueOf(p_Record)
+	if p_Record.ref then
+		return { partition = Lower(p_Record.value.partitionGuid), instance = Lower(p_Record.value.instanceGuid) }
+	end
+	return p_Record.value
+end
+
+-- The new places for vehicles (VehicleRecords:AddPlace) as add records of the level or its game mode, with their changes.
+---@return table[] places, table<string, boolean> isPlace the guids of the places, also of the removed ones
+local function VehiclePlaces(p_Records)
+	local s_Places, s_ByGuid, s_IsPlace = {}, {}, {}
+	for _, l_Record in ipairs(p_Records) do
+		local s_Guid = Lower(l_Record.instanceGuid)
+		if l_Record.kind == 'duplicate' and l_Record.type == 'VehicleSpawnReferenceObjectData' then
+			s_IsPlace[s_Guid] = true
+			local s_World = ResourceManager:SearchForDataContainer(SubWorldOf(l_Record.partitionGuid) or SharedUtils:GetLevelName())
+			s_ByGuid[s_Guid] = { op = 'add', label = l_Record.label, target = EbxEdits.Reference(s_World), path = { 'objects' }, element = {
+				guid = s_Guid, source = l_Record.records[1].target, edits = table.move(l_Record.records[1].edits, 1,
+					#l_Record.records[1].edits, 1, {}) } }
+			table.insert(s_Places, s_ByGuid[s_Guid])
+		elseif s_IsPlace[s_Guid] then
+			table.insert(s_ByGuid[s_Guid].element.edits, { op = 'set', path = l_Record.path, value = ValueOf(l_Record) })
+			s_ByGuid[s_Guid].isRemoved = l_Record.field == 'Excluded' and l_Record.value or s_ByGuid[s_Guid].isRemoved
+		end
+	end
+	for i = #s_Places, 1, -1 do
+		if s_Places[i].isRemoved then
+			table.remove(s_Places, i)
+		end
+	end
+	return s_Places, s_IsPlace
+end
+
 -- Gameplay edit records (GameplayEdits:ExportForProject) as EbxEdits records, appended to p_Out.
-local function Gameplay(p_Records, p_Out, p_Problems)
+---@param p_IsPlace table<string, boolean> guids that VehiclePlaces has
+local function Gameplay(p_Records, p_IsPlace, p_Out, p_Problems)
 	for l_Index, l_Record in ipairs(p_Records) do
 		local s_Label = tostring(l_Record.label or l_Record.field or ('gameplay edit ' .. l_Index))
 		local s_Target = { partition = Lower(l_Record.partitionGuid), instance = Lower(l_Record.instanceGuid) }
-		if l_Record.scope == 'note' then
-			-- The editor's own data.
+		if l_Record.scope == 'note' or p_IsPlace[s_Target.instance] then
+			-- The editor's own data, or in the new places.
 		elseif IsZero(l_Record.partitionGuid) or IsZero(l_Record.instanceGuid) then
 			table.insert(p_Problems, s_Label .. ': no partition or instance')
 		elseif l_Record.records then
@@ -722,11 +757,7 @@ local function Gameplay(p_Records, p_Out, p_Problems)
 		elseif l_Record.ref and (type(l_Record.value) ~= 'table' or IsNull(l_Record.value.instanceGuid)) then
 			table.insert(p_Problems, s_Label .. ': a reference without its target')
 		else
-			local s_Value = l_Record.value
-			if l_Record.ref then
-				s_Value = { partition = Lower(s_Value.partitionGuid), instance = Lower(s_Value.instanceGuid) }
-			end
-			table.insert(p_Out, { op = 'set', label = s_Label, target = s_Target, path = l_Record.path, value = s_Value,
+			table.insert(p_Out, { op = 'set', label = s_Label, target = s_Target, path = l_Record.path, value = ValueOf(l_Record),
 				seq = l_Record.seq })
 		end
 	end
@@ -924,9 +955,13 @@ local function LevelParts(p_Save, p_Data, p_HasTerrain)
 		end
 	end
 
-	local s_Placements = {}
+	-- One place can have several changes, and VehiclePlaces has those of the new ones.
+	local s_Placements, s_Seen = {}, {}
 	for _, l_Record in ipairs(p_Save.gameplayEdits or {}) do
-		if l_Record.scope == 'placement' then
+		if l_Record.kind == 'duplicate' and l_Record.type == 'VehicleSpawnReferenceObjectData' then
+			s_Seen[l_Record.instanceGuid] = true
+		elseif l_Record.scope == 'placement' and not s_Seen[l_Record.instanceGuid] then
+			s_Seen[l_Record.instanceGuid] = true
 			table.insert(s_Placements, l_Record)
 		end
 	end
@@ -940,6 +975,7 @@ local function LevelParts(p_Save, p_Data, p_HasTerrain)
 	Add(p_Save.blueprintRecords or {}, 'change of a blueprint', 'changes of blueprints')
 	Add(p_Save.levelConnections or {}, 'object with changed connections', 'objects with changed connections')
 	Add(s_Placements, 'changed place of a vehicle', 'changed places of vehicles')
+	Add(p_Data.vehiclePlaces, 'new place of a vehicle', 'new places of vehicles')
 	Add(p_Save.shaders or {}, 'shader change', 'shader changes')
 	Add(p_Save.vehicleParts or {}, 'vehicle with new parts', 'vehicles with new parts')
 	Add(p_Save.dependencies or {}, 'object from another level', 'objects from other levels')
@@ -1247,6 +1283,7 @@ function BuildLevel.Prepare(p_Save)
 
 	local s_WeaponMenu, s_Images = WeaponLoadouts:Menu(p_Save.gameplayEdits or {})
 	local s_Loadouts, s_GameplayEdits = WeaponLoadouts:Choices(p_Save.gameplayEdits or {})
+	local s_VehiclePlaces, s_IsPlace = VehiclePlaces(s_GameplayEdits)
 
 	-- The mod of a level of the game carries a bundle with the placed objects that the level does not have. Rime puts those
 	-- of a new map into the bundles of the map.
@@ -1290,6 +1327,7 @@ function BuildLevel.Prepare(p_Save)
 		weaponMenu = s_WeaponMenu,
 		scopeLenses = ScopeLens:Lenses(p_Save.gameplayEdits or {}),
 		loadouts = s_Loadouts,
+		vehiclePlaces = s_VehiclePlaces,
 		impacts = WeaponEffects:ImpactList(p_Save.gameplayEdits or {}),
 		edits = {}
 	}
@@ -1306,7 +1344,7 @@ function BuildLevel.Prepare(p_Save)
 	end
 	local s_Assets = ReferredPartitions(s_ObjectEdits, s_AssetGuids)
 
-	Gameplay(s_GameplayEdits, s_Data.edits, s_Problems)
+	Gameplay(s_GameplayEdits, s_IsPlace, s_Data.edits, s_Problems)
 	LevelConnections(p_Save.levelConnections or {}, s_Placed, s_Data.edits, s_Problems)
 
 	for _, l_Record in ipairs(MotionSounds.Records(WeaponSounds:MarkList(p_Save.gameplayEdits or {}))) do

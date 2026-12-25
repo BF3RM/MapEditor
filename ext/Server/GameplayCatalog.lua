@@ -468,6 +468,7 @@ function GameplayCatalog:_Row(p_Kind, p_Root, p_Weapons, p_Variant)
 		-- A category that cannot be read leaves the row without one instead of failing the list.
 		local s_CategoryOk, s_Category = pcall(m_Category, p_Kind, s_Data)
 		s_Row.category = s_CategoryOk and s_Category or nil
+		s_Row.identifier = p_Kind == 'vehicle' and s_Data ~= nil and VehicleEntityData(s_Data).hudData.vehicleItemHash or nil
 	end
 
 	if s_Data ~= nil then

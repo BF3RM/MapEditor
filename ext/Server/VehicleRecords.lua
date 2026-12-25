@@ -11,6 +11,7 @@
 VehicleRecords = class 'VehicleRecords'
 
 local EbxEdits = require '__shared/EbxEdits'
+local ProjectLevel = require '__shared/ProjectLevel'
 
 local m_Logger = Logger('VehicleRecords', false)
 
@@ -27,8 +28,9 @@ local LIVE = {
 		transmissionLoss = true, longitudinalFrictionForceMaxFactor = true, lateralFrictionForceMaxFactor = true },
 	ChildRotationBodyData = true,
 	WingPhysicsData = { flapLift = true },
-	VehicleEntityData = { armorMultiplier = true, decayRate = true, regenerationDelay = true, regenerationRate = true,
-		upsideDownDamage = true, waterDamage = true },
+	VehicleEntityData = { armorMultiplier = true, decayDelay = true, decayRate = true, regenerationDelay = true,
+		regenerationRate = true, upsideDownDamage = true, velocityDamageMagnifier = true, velocityDamageThreshold = true,
+		waterDamage = true },
 	WeaponComponentData = { impulseStrength = true },
 	-- A shot reads these when it is fired or when it hits.
 	FiringFunctionData = true,
@@ -64,17 +66,25 @@ function VehicleRecords:__init()
 	self.m_Ready = {}
 	-- What the editors show about a client that takes long.
 	self.m_Waits = nil
+	-- Guid of a spawner that AddPlace made -> its entities in this level, and where they were made: { entities, at }.
+	self.m_Added = {}
+	-- True when m_Added can differ from the project.
+	self.m_IsAddedOld = false
 
 	NetEvents:Subscribe('VehicleRecords:Ready', self, self.OnReady)
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+	Events:Subscribe('Extension:Unloading', self, self.OnUnloading)
 	Events:Subscribe('Player:Left', self, function(_, p_Player) self.m_Ready[p_Player.id] = nil end)
 
 	GameplayEdits:AddOp('vehicle', function(_, p_Args) return self:Describe(p_Args.vehicle) end, true)
 	GameplayEdits:AddOp('vehiclePlaces', function() return { places = self:Places() } end, true)
 	GameplayEdits:AddOp('createVehicle', function(...) return self:Create(...) end)
 	GameplayEdits:AddOp('placeVehicle', function(...) return self:Place(...) end)
+	GameplayEdits:AddOp('addPlace', function(...) return self:AddPlace(...) end)
+	GameplayEdits:AddOp('removePlace', function(...) return self:RemovePlace(...) end)
 	GameplayEdits:AddOp('narrowVehicle', function(...) return self:Narrow(...) end)
+	GameplayEdits:AddOp('vehicleMenu', function(...) return self:SetMenu(...) end)
 end
 
 local function m_Guid(p_Container)
@@ -332,6 +342,10 @@ function VehicleRecords:BeforeWrite(p_Container, p_Path)
 	if p_Container:Is('VehicleSpawnReferenceObjectData') and AT_SPAWN[p_Path[1]] then
 		local s_Spawner = m_Guid(p_Container)
 
+		if GameplayEdits:EntryOf(s_Spawner) ~= nil and self.m_Added[s_Spawner] == nil then
+			return
+		end
+
 		self:Exchange(function(p_Entity)
 			local s_Data = p_Entity.bus.parentRepresentative
 			return s_Data ~= nil and m_Guid(s_Data) == s_Spawner
@@ -439,6 +453,10 @@ function VehicleRecords:OnEngineUpdate(p_Delta)
 	local s_Exchange = self.m_Exchange
 
 	if s_Exchange == nil then
+		if self.m_IsAddedOld and #VehicleReturn.m_Returning == 0 and self:Waits() == nil then
+			self:UpdateAdded()
+		end
+
 		return
 	elseif not s_Exchange.isSent then
 		-- An edit stopped with an error before its own Flush.
@@ -479,6 +497,15 @@ function VehicleRecords:OnLevelDestroy()
 	self.m_Waits = nil
 	self.m_Originals = {}
 	self.m_WaitingForCopies = {}
+	self.m_Added = {}
+	self.m_IsAddedOld = false
+end
+
+-- The level goes on without the project.
+function VehicleRecords:OnUnloading()
+	for l_Guid in pairs(self.m_Added) do
+		self:DestroyAdded(l_Guid)
+	end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -532,6 +559,7 @@ function VehicleRecords:Places()
 		s_Place.stock = s_Stock
 		s_Place.stockName = m_Name(EbxEdits.Find(s_Stock))
 		s_Place.isShared = s_Other ~= nil
+		s_Place.isAdded = GameplayEdits:EntryOf(s_Place.instance) ~= nil
 		table.insert(s_Places, s_Place)
 	end)
 
@@ -573,6 +601,141 @@ function VehicleRecords:Place(p_Op, p_Args)
 	end
 
 	return self:SetPlaces(p_Op, p_Args.places or {}, s_Values)
+end
+
+---{ vehicle, transform }: a new place for a vehicle. It is a copy of a spawner of the level that spawns this vehicle, or
+---else of any one, because a vehicle has its collision only where the game mode's own spawners are.
+---@return table|nil result { place }, string|nil error
+function VehicleRecords:AddPlace(p_Op, p_Args)
+	local s_Vehicle, s_Error = self:Blueprint(p_Args.vehicle)
+
+	if s_Vehicle == nil then
+		return nil, s_Error
+	end
+
+	if type(p_Args.transform) ~= 'table' then
+		return nil, 'addPlace needs a transform.'
+	end
+
+	local s_Stock = GameplayEdits:OriginalOf(EbxEdits.Reference(s_Vehicle))
+	local s_Source = nil
+
+	for _, l_Place in ipairs(self:Places()) do
+		if not l_Place.isAdded and (s_Source == nil or l_Place.stock.instance == s_Stock.instance) then
+			s_Source = l_Place
+		end
+	end
+
+	if s_Source == nil then
+		return nil, 'This level has no place for vehicles.'
+	end
+
+	local s_Guid = tostring(GenerateGuid()):lower()
+	local s_Edits = {}
+
+	-- The copy does not follow its source, so it takes the values that the project gave the source.
+	for _, l_Change in ipairs(GameplayEdits:ChangesOf(s_Source.instance)) do
+		table.insert(s_Edits, { op = 'set', path = GameplayEdits.PathOf(l_Change.field), value = l_Change.value })
+	end
+
+	for l_Field, l_Value in pairs({ blueprint = EbxEdits.Reference(s_Vehicle), blueprintTransform = p_Args.transform, enabled = true,
+		autoSpawn = true, initialAutoSpawn = true }) do
+		table.insert(s_Edits, { op = 'set', path = { l_Field }, value = l_Value })
+	end
+
+	local s_Prefab = { partition = s_Source.partition, instance = ProjectLevel.PlacePrefab(s_Guid) }
+	local s_Place, s_AddError = p_Op:Add({
+		partition = s_Source.partition,
+		instance = s_Guid,
+		type = 'VehicleSpawnReferenceObjectData',
+		label = 'New place of ' .. m_Name(s_Vehicle),
+		author = p_Op.m_Author,
+		seq = ProjectManager:NextEditSeq(),
+		records = {
+			{ op = 'duplicate', target = { partition = s_Source.partition, instance = s_Source.instance }, guid = s_Guid,
+				register = true, edits = s_Edits },
+			{ op = 'duplicate', type = 'SpatialPrefabBlueprint', target = { partition = s_Source.partition }, guid = s_Prefab.instance,
+				register = true },
+			-- Without it a client loses the game when the spawner arrives.
+			{ op = 'set', target = s_Prefab, path = { 'needNetworkId' }, value = true },
+			{ op = 'set', target = s_Prefab, path = { 'objects' }, value = { { partition = s_Source.partition, instance = s_Guid } } },
+		},
+		copies = { { instance = s_Guid, own = {} } },
+	})
+
+	return s_Place ~= nil and { place = { partition = s_Place.partition, instance = s_Place.instance } } or nil, s_AddError
+end
+
+---@return table|nil result, string|nil error
+function VehicleRecords:RemovePlace(p_Op, p_Args)
+	if GameplayEdits:EntryOf(p_Args.place.instance:lower()) == nil then
+		return nil, 'Only a place that you added can be removed.'
+	end
+
+	return self:SetPlaces(p_Op, { p_Args.place }, { Excluded = true })
+end
+
+---The project's own places can have changed. In a Test Build they are in the level already.
+function VehicleRecords:ChangePlaces()
+	self.m_IsAddedOld = not BuildTest:IsActive()
+end
+
+---Takes the spawners of an own place away, with their vehicles.
+function VehicleRecords:DestroyAdded(p_Guid)
+	for _, l_Entity in pairs(self.m_Added[p_Guid].entities) do
+		for _, l_Vehicle in pairs(l_Entity:Is('ServerVehicleSpawnEntity') and SpawnEntity(l_Entity).spawnedControllables or {}) do
+			VehicleReturn.Empty(ControllableEntity(l_Vehicle))
+			l_Vehicle:Destroy()
+		end
+
+		l_Entity:Destroy()
+	end
+
+	self.m_Added[p_Guid] = nil
+end
+
+---Makes the spawners of the project's own places in this level, and takes those away that the project does not have any
+---more or has at another place.
+function VehicleRecords:UpdateAdded()
+	self.m_IsAddedOld = false
+
+	local s_Wanted = {}
+
+	for _, l_Entry in ipairs(GameplayEdits.m_Duplicates) do
+		local s_Found = l_Entry.type == 'VehicleSpawnReferenceObjectData' and EbxEdits.Find(l_Entry)
+
+		if s_Found then
+			local s_Spawner = VehicleSpawnReferenceObjectData(s_Found)
+			s_Wanted[l_Entry.instance] = not s_Spawner.excluded and s_Spawner or nil
+		end
+	end
+
+	for l_Guid, l_Added in pairs(self.m_Added) do
+		if s_Wanted[l_Guid] == nil or tostring(s_Wanted[l_Guid].blueprintTransform) ~= l_Added.at then
+			self:DestroyAdded(l_Guid)
+		end
+	end
+
+	for l_Guid, l_Spawner in pairs(s_Wanted) do
+		if self.m_Added[l_Guid] == nil then
+			local s_Params = EntityCreationParams()
+			s_Params.transform = LinearTransform()
+			s_Params.networked = true
+
+			local s_Bus = EntityManager:CreateEntitiesFromBlueprint(EbxEdits.Typed(EbxEdits.Find({
+				partition = tostring(l_Spawner.partitionGuid), instance = ProjectLevel.PlacePrefab(l_Guid) })), s_Params)
+
+			if s_Bus ~= nil then
+				self.m_Added[l_Guid] = { entities = s_Bus.entities, at = tostring(l_Spawner.blueprintTransform) }
+
+				for _, l_Entity in pairs(s_Bus.entities) do
+					l_Entity:Init(Realm.Realm_Server, true)
+				end
+			else
+				m_Logger:Error('Could not make the place ' .. l_Guid)
+			end
+		end
+	end
 end
 
 ---A copy takes over the changes of a stock vehicle and stands at some of its places. The stock vehicle goes back.
@@ -668,6 +831,22 @@ function VehicleRecords:Narrow(p_Op, p_Args)
 	local s_Ok, s_PlaceError = self:SetPlaces(p_Op, s_Places, { Blueprint = s_Vehicle })
 
 	return s_Ok and s_Result or nil, s_PlaceError
+end
+
+---{ vehicle, name, picture, image }, as WeaponLoadouts:MenuNote takes them. Without a field the kill feed and the vehicle's
+---display show the name of the vehicle in the project and the picture of its source.
+function VehicleRecords:SetMenu(p_Op, p_Args)
+	if GameplayEdits:EntryOf(tostring(p_Args.vehicle.instance):lower()) == nil then
+		return nil, 'Only a new vehicle can have its own name and picture. Duplicate this vehicle first.'
+	end
+
+	local s_Menu, s_Error = WeaponLoadouts:MenuNote(p_Args)
+
+	if s_Menu == nil then
+		return nil, s_Error
+	end
+
+	return p_Op:Note(p_Args.vehicle, 'menu', next(s_Menu) ~= nil and s_Menu or nil)
 end
 
 ---True when a record belongs to one stock vehicle alone.

@@ -159,14 +159,15 @@ local function FindItemDescription(p_Asset, p_Identifier)
 	end
 end
 
----The names of weapons in the deployment screen, in the language of the player's game, by the identifier of the unlock.
+---The names of weapons and vehicles in the menus, in the language of the player's game, by their MenuIdentifier.
 ---Client only.
 function ProjectLevel.MenuNames()
 	local names = {}
 	local function Add(p_Asset)
 		for _, item in pairs(p_Asset.items) do
-			if item:Is('UIWeaponDescription') then
-				local description = UIWeaponDescription(item)
+			local description = item:Is('UIWeaponDescription') and UIWeaponDescription(item) or
+				item:Is('UIVehicleDescription') and UIVehicleDescription(item)
+			if description then
 				local name = UIManager:GetLocalizedText(description.name)
 				for _, identifier in pairs(description.itemIds) do
 					if name and name ~= '' and not names[identifier] then
@@ -218,9 +219,23 @@ local function SetPanel(p_Entry, p_Panel)
 	p_Entry.fireModeAuto = p_Panel.automatic
 end
 
----Gives new weapons and attachments their name and pictures in the deployment screen and the kill feed, in place of the
+-- The number by which the game finds the name and the pictures of a weapon, an attachment or a vehicle.
+local function MenuIdentifier(p_Item)
+	if p_Item:Is('VehicleBlueprint') then
+		return VehicleEntityData(VehicleBlueprint(p_Item).object).hudData.vehicleItemHash
+	end
+	return UnlockAssetBase(p_Item).identifier
+end
+
+---@param p_Spawner string the guid of the spawner of a new place for vehicles
+---@return string guid of the prefab that holds it until the level loads again
+function ProjectLevel.PlacePrefab(p_Spawner)
+	return EbxEdits.CopyGuid(p_Spawner, p_Spawner):lower()
+end
+
+---Gives new weapons, attachments and vehicles their name and pictures in the deployment screen and the kill feed, in place of the
 ---earlier list. Client only. The rest of an entry, such as the category, comes from the game's record it was made from.
----@param p_Weapons table[] unlock, source and picture (references to unlocks, picture optional), name, description,
+---@param p_Weapons table[] unlock, source and picture (references to unlocks or vehicles, picture optional), name, description,
 ---texture (the image in the bundle data.menuBundle, the same name with _small and _unlock is its icon and its large image)
 ---panel (the values for the information panel: magazine, otherProjectile, ammunition (name, optional), rate, single, burst, automatic, bolt)
 ---and files (for an attachment with a model of another weapon: the blueprint names of the weapon and of the other one, from)
@@ -235,7 +250,7 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 	local metadata = UIItemDescriptionAsset(ResourceManager:SearchForDataContainer('UI/UIMetadata'))
 	local function DescriptionOf(p_Unlock)
 		local unlock = EbxEdits.Find(p_Unlock)
-		return unlock and FindItemDescription(metadata, UnlockAssetBase(unlock).identifier)
+		return unlock and FindItemDescription(metadata, MenuIdentifier(unlock))
 	end
 
 	for _, weapon in ipairs(p_Weapons) do
@@ -255,7 +270,9 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 				SetPanel(entry, weapon.panel)
 			end
 			local picture = weapon.picture and DescriptionOf(weapon.picture)
-			if weapon.texture then
+			if entry:Is('UIVehicleDescription') then
+				entry.texturePath = weapon.texture or picture and picture.texturePath or entry.texturePath
+			elseif weapon.texture then
 				entry.texturePath = weapon.texture
 				entry.iconTexturePath = weapon.texture .. '_small'
 				entry.unlockTexturePath = weapon.texture .. '_unlock'
@@ -264,7 +281,7 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 				entry.iconTexturePath = picture.iconTexturePath
 				entry.unlockTexturePath = picture.unlockTexturePath
 			end
-			local identifier = UnlockAssetBase(unlock).identifier
+			local identifier = MenuIdentifier(unlock)
 			if UIManager:AddItemDescription(identifier, entry) then
 				table.insert(menuIdentifiers, identifier)
 			else
@@ -1191,7 +1208,26 @@ local function ChangeLevelObject(p_Change)
 	end
 end
 
+-- Adds the new places for vehicles to the level or its game mode.
+local function AddVehiclePlaces(p_Level)
+	for _, place in ipairs(data.vehiclePlaces) do
+		local world = EbxEdits.Find(place.target)
+		-- Without it the places belong to another game mode of the map.
+		if world then
+			ApplyRecord(world, place)
+			local spawner = EbxEdits.Find({ partition = place.target.partition, instance = place.element.guid })
+			if spawner then
+				spawner = Writable(spawner)
+				spawner.indexInBlueprint = #SubWorldData(world).objects - 1
+				AddToRegistry(RegistryOf(p_Level, ResourceManager:FindDatabasePartition(spawner.partitionGuid).compartment),
+					'referenceObjectRegistry', spawner)
+			end
+		end
+	end
+end
+
 local function ChangeLevelObjects(p_Level)
+	AddVehiclePlaces(p_Level)
 	local changes = {}
 	for _, change in ipairs(data.vanilla) do
 		-- Without the partition the object belongs to another game mode of the map.
