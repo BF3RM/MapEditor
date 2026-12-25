@@ -87,7 +87,7 @@ assert(child.originalRef.partitionGuid == 'ABC' and child.originalRef.instanceGu
 assert(sibling.originalRef.instanceGuid == 'XYZ')
 print('PASS: original child references follow only their owning fork and round-trip to source GUIDs')
 
-BundleManager = { Normalize = function(_, manifest)
+BundleManager = { Catalog = function() return {} end, Normalize = function(_, manifest)
 	return { packs = manifest.packs or {}, mounts = {}, packBundles = manifest.packBundles }
 end }
 local inferred = 0
