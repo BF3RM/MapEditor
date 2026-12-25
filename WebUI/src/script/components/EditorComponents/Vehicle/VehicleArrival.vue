@@ -3,6 +3,7 @@
 		v-if="arrival"
 		noun="vehicle"
 		:building="arrival.building"
+		:is-choice="arrival.isChoice"
 		:text="text"
 		:hint="arrival.unused.join('\n')"
 		:errors="arrival.errors"
@@ -40,9 +41,9 @@ export default class VehicleArrival extends Vue {
 	}
 
 	get text() {
-		const { again, unused, command } = this.arrival!;
+		const { isChoice, again, unused, command } = this.arrival!;
 		if (!command) return '';
-		const text = again ? 'Updated from Blender.' : 'Arrived from Blender.';
+		const text = isChoice ? 'Changed the model.' : again ? 'Updated from Blender.' : 'Arrived from Blender.';
 		return unused.length ? `${text} Not used yet: ${shortList(unused)}.` : text;
 	}
 

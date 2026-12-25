@@ -53,6 +53,8 @@ interface Arrival {
 	// The key of the vehicle.
 	vehicle: string;
 	building: boolean;
+	// The author chose something on the page and Blender sent nothing.
+	isChoice: boolean;
 	again: boolean;
 	unused: string[];
 	errors: string[];
@@ -96,10 +98,11 @@ export async function refreshModel(row: GameplayRow) {
 	}
 }
 
-function arrived(vehicle: RecordRef): Arrival {
+function arrived({ vehicle, isChoice }: { vehicle: RecordRef; isChoice?: boolean }): Arrival {
 	return {
 		vehicle: recordKey(vehicle),
 		building: false,
+		isChoice: !!isChoice,
 		again: false,
 		unused: [],
 		errors: [],
@@ -108,21 +111,21 @@ function arrived(vehicle: RecordRef): Arrival {
 	};
 }
 
-onGameplayPush('vehicleReceiving', ({ vehicle }) => {
-	vehicleModels.arrival = { ...arrived(vehicle), building: true };
+onGameplayPush('vehicleReceiving', (result) => {
+	vehicleModels.arrival = { ...arrived(result), building: true };
 });
 
 onGameplayPush('vehicleReceived', (result) => {
 	if (result.error) {
-		vehicleModels.arrival = { ...arrived(result.vehicle), errors: [result.error] };
+		vehicleModels.arrival = { ...arrived(result), errors: [result.error] };
 		return;
 	}
 	vehicleModels.arrival = {
-		...arrived(result.vehicle),
+		...arrived(result),
 		again: !!result.again,
 		unused: asList(result.unused),
 		remarks: asList(result.remarks),
-		command: addToHistory('Build the vehicle from Blender', result)
+		command: addToHistory(result.isChoice ? 'Choose parts of the model' : 'Build the vehicle from Blender', result)
 	};
 });
 

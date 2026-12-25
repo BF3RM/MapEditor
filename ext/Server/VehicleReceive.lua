@@ -620,7 +620,7 @@ function VehicleReceive:Receive(p_Player, p_Body, p_Answer)
 end
 
 function VehicleReceive:Push(p_File, p_Result)
-	p_Result.vehicle = p_File.vehicle
+	p_Result.vehicle, p_Result.isChoice = p_File.vehicle, p_File.isChoice
 	GameplayCatalog:PushTo(p_File.player, p_Result)
 end
 
@@ -1929,10 +1929,11 @@ function VehicleReceive:NoteToChange(p_Vehicle)
 	return s_Note
 end
 
----Builds the last file of a vehicle again, with other choices.
+---Builds the last file of a vehicle again, with other choices. The pushes have isChoice then.
 function VehicleReceive:Rebuild(p_Vehicle, p_Note, p_Player)
 	self:Build({ player = p_Player.name, vehicle = EbxEdits.Reference(VehicleRecords:Blueprint(p_Vehicle)), source = p_Note.source,
-		objects = p_Note.objects, places = p_Note.places, answer = function() end }, p_Note, AssetCompiler:Read(p_Note.document))
+		objects = p_Note.objects, places = p_Note.places, isChoice = true, answer = function() end },
+		p_Note, AssetCompiler:Read(p_Note.document))
 
 	return {}
 end

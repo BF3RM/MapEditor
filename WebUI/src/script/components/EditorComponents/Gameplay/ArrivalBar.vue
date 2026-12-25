@@ -2,7 +2,8 @@
 	<div class="arrival" :class="{ failed: errors.length }">
 		<div class="grow text">
 			<div v-if="building">
-				Building what Blender sent. The {{ noun }} keeps its last version until it is ready.
+				{{ isChoice ? 'Building the model again.' : 'Building what Blender sent.' }} The {{ noun }} keeps its
+				last version until it is ready.
 			</div>
 			<div v-else-if="text" :title="hint">{{ text }}</div>
 			<div class="messages" :class="{ all: showAll, cut: lines.length > 1 && !showAll }">
@@ -22,7 +23,13 @@
 			v-if="command"
 			class="button"
 			:class="{ off: !canUndo }"
-			:title="canUndo ? 'Take back what arrived' : 'Undo your later changes first'"
+			:title="
+				!canUndo
+					? 'Undo your later changes first'
+					: isChoice
+					? 'Take back this change'
+					: 'Take back what arrived'
+			"
 			@click="canUndo && undo()"
 		>
 			Undo
@@ -43,6 +50,8 @@ export default class ArrivalBar extends Vue {
 	// What the author works on, such as weapon.
 	@Prop({ required: true }) noun!: string;
 	@Prop({ default: false }) building!: boolean;
+	// A choice on the page was built, not something from Blender.
+	@Prop({ default: false }) isChoice!: boolean;
 	@Prop({ default: '' }) text!: string;
 	@Prop({ default: '' }) hint!: string;
 	// What was not used. A message of the server can have one line for each problem.
