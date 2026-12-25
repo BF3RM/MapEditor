@@ -789,6 +789,8 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		end
 
 		AuthoringProject:ProjectRestored(self.m_CurrentProjectHeader.id)
+		s_Objects = AssetParts:GatherSaved(s_Objects)
+		LeftOutObjects:Begin(s_Objects)
 		BlueprintRecordsProject:Restore(s_ProjectSave)
 		-- The terrain first: objects are placed by absolute transform, but anything that settles on
 		-- the ground (physics, a spawn's raycast) should meet the edited surface.
@@ -798,8 +800,6 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		GameplayProject:Restore(s_ProjectSave)
 		LevelConnectionsProject:Restore(s_ProjectSave)
 
-		s_Objects = AssetParts:GatherSaved(s_Objects)
-		LeftOutObjects:Begin(s_Objects)
 		self:CreateAndExecuteImitationCommands(s_Objects)
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
 	end

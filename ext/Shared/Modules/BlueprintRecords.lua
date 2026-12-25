@@ -22,6 +22,8 @@ end
 function BlueprintRecords:ResetVars()
 	-- By blueprint guid in upper case: id -> record.
 	self.m_BlueprintOverrides = {}
+	-- Server: the records of the loaded project whose blueprint the level does not have. The project keeps them.
+	self.m_Kept = {}
 end
 
 ---Send a blueprint's applied-override set to every client so their inspectors can show it.
@@ -420,6 +422,13 @@ function BlueprintRecords:ExportBlueprintLayer()
 		end
 	end
 
+	-- The author may have added the blueprint and changed the same value since the load.
+	for _, l_Record in ipairs(self.m_Kept) do
+		if self:GetBlueprintOverrides(l_Record.target.instance)[EbxEdits.Id(l_Record)] == nil then
+			table.insert(s_Out, l_Record)
+		end
+	end
+
 	return s_Out
 end
 
@@ -430,11 +439,22 @@ end
 function BlueprintRecords:RestoreBlueprintLayer(p_Records)
 	local s_ByBlueprint = {}
 	local s_Errors = {}
+	self.m_Kept = {}
 
 	for _, l_Record in ipairs(p_Records or {}) do
 		local s_BpGuid = tostring(l_Record.target.instance):upper()
-		s_ByBlueprint[s_BpGuid] = s_ByBlueprint[s_BpGuid] or {}
-		s_ByBlueprint[s_BpGuid][EbxEdits.Id(l_Record)] = l_Record
+
+		if ResourceManager:SearchForInstanceByGuid(Guid(s_BpGuid)) == nil then
+			table.insert(self.m_Kept, l_Record)
+		else
+			s_ByBlueprint[s_BpGuid] = s_ByBlueprint[s_BpGuid] or {}
+			s_ByBlueprint[s_BpGuid][EbxEdits.Id(l_Record)] = l_Record
+		end
+	end
+
+	if #self.m_Kept > 0 then
+		LeftOutObjects:AddLine('Changes of blueprints (Apply to Blueprint) that this level and game mode do not have. ' ..
+			'Another map, game mode or mod may have them.', true)
 	end
 
 	for l_BpGuid, l_Records in pairs(s_ByBlueprint) do
@@ -443,7 +463,7 @@ function BlueprintRecords:RestoreBlueprintLayer(p_Records)
 		end
 	end
 
-	return #(p_Records or {}) - #s_Errors, s_Errors
+	return #(p_Records or {}) - #self.m_Kept - #s_Errors, s_Errors
 end
 
 BlueprintRecords = BlueprintRecords()

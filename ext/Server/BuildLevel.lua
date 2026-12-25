@@ -617,14 +617,11 @@ end
 -- each placed object of the blueprint instead (BlueprintLayers), as the editor builds them: written into the stock
 -- data they also reach the blueprint's entity data where a static model group uses it as a member type, and the group
 -- reads every component there as a PartComponentData. A record converted from an older save may name its blueprint by
--- instance alone.
-local function BlueprintRecords(p_Records, p_Out, p_Problems)
+-- instance alone. A blueprint that this level does not have has no objects in the mod (LeftOutObjects).
+local function BlueprintRecords(p_Records, p_Out)
 	for _, l_Record in ipairs(p_Records) do
 		local s_Blueprint = EbxEdits.Find(l_Record.target)
-		if s_Blueprint == nil then
-			table.insert(p_Problems, tostring(l_Record.label or EbxEdits.Id(l_Record)) .. ': its blueprint ' ..
-				tostring(l_Record.target.instance) .. ' is not loaded, so its Apply to Blueprint edit cannot be built')
-		elseif l_Record.op == 'set' then
+		if s_Blueprint ~= nil and l_Record.op == 'set' then
 			l_Record.target = { partition = Lower(s_Blueprint.partitionGuid), instance = Lower(s_Blueprint.instanceGuid) }
 			table.insert(p_Out, l_Record)
 		end
@@ -1365,7 +1362,7 @@ function BuildLevel.Prepare(p_Save)
 		edits = {}
 	}
 	PrivateSurfaceRecords(p_Save.shaders or {}, s_Data.edits, s_Problems)
-	BlueprintRecords(p_Save.blueprintRecords or {}, s_Data.edits, s_Problems)
+	BlueprintRecords(p_Save.blueprintRecords or {}, s_Data.edits)
 
 	-- Without the gameplay edits below: they refer to weapons and gadgets, which load from bundles of their own.
 	local s_ObjectEdits = { s_Data.edits }
