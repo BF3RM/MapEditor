@@ -170,8 +170,10 @@ export default class VEXTInterface {
 	}
 
 	/** The server could not run these commands of ours (ext ClientTransactionManager). */
-	public CommandsFailed(failures: { id: number; type: string; name?: string }[]) {
-		const names = failures.slice(0, 5).map((f) => (f.name ? f.type + ' on ' + f.name : f.type));
+	public CommandsFailed(failures: { id: number; type: string; name?: string; reason?: string }[]) {
+		const names = failures
+			.slice(0, 5)
+			.map((f) => f.type + (f.name ? ' on ' + f.name : '') + (f.reason ? ' (' + f.reason + ')' : ''));
 		if (failures.length > names.length) {
 			names.push(failures.length - names.length + ' more');
 		}

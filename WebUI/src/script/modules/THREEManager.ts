@@ -1274,7 +1274,7 @@ export class THREEManager {
 	// The gizmo as it is on screen now, or null when there is none to grab.
 	private gizmoView(): IGizmoView | null {
 		const mode = this.gizmoMode;
-		if (mode === GIZMO_MODE.select || editor.selectionGroup.selectedGameObjects.length === 0) return null;
+		if (mode === GIZMO_MODE.select || editor.selectionGroup.editableGameObjects.length === 0) return null;
 
 		const center = new THREE.Vector3().setFromMatrixPosition(editor.selectionGroup.matrixWorld);
 		const eye = new THREE.Vector3().subVectors(this.camera.position, center).normalize();

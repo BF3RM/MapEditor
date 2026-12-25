@@ -13,9 +13,9 @@
 					</div>
 					<input
 						class="name-input"
-						:class="{ disabled: multiSelection }"
+						:class="{ disabled: multiSelection || isPrefabPart }"
 						:value="displayName"
-						:disabled="multiSelection"
+						:disabled="multiSelection || isPrefabPart"
 						id="name"
 						@blur="onNameChange"
 					/>
@@ -34,6 +34,13 @@
 							</span>
 							<span class="fx-checkbox-label" @click="onToggleEnable">Enabled</span>
 						</div>
+					</div>
+					<!-- Only the placed object is saved, so its parts are read only (ext CommandActions). -->
+					<div v-if="isPrefabPart" class="prefab-badge">
+						<span class="prefab-label">Part of a placed object, read only</span>
+						<span class="prefab-btn" title="Select the object this belongs to" @click="onSelectOwner">
+							Select object
+						</span>
 					</div>
 					<!-- Editor prefab membership (ext PrefabManager tag). Update writes this placed
 					     instance back as a new version; Revert rebuilds it from the definition. -->
@@ -119,7 +126,10 @@
 									v-for="variation of blueprintVariations"
 									:key="variation.hash"
 									class="variation-option"
-									:class="{ active: selectedVariation === variation.hash }"
+									:class="{
+										active: selectedVariation === variation.hash,
+										locked: isPrefabPart
+									}"
 									@click="onVariationClick(variation.hash)"
 								>
 									{{ variation.name ? variation.name : 'Default variation' }}
@@ -130,7 +140,7 @@
 				</div>
 			</div>
 			<div class="inner">
-				<div class="transform-container">
+				<div class="transform-container" :class="{ locked: isPrefabPart }">
 					<linear-transform-control
 						v-if="worldSpace === 'local'"
 						class="lt-control"
@@ -303,6 +313,22 @@ export default class InspectorComponent extends EditorComponent {
 
 	get prefabTag(): IPrefabTag | undefined {
 		return this.selectedGameObject ? this.selectedGameObject.prefab : undefined;
+	}
+
+	get isPrefabPart(): boolean {
+		return !this.multiSelection && !!this.selectedGameObject && this.selectedGameObject.isPrefabPart;
+	}
+
+	/** The placed object that the blueprint of this part belongs to. */
+	onSelectOwner() {
+		let owner = this.selectedGameObject;
+		while (owner && owner.isPrefabPart) {
+			owner = owner.parent as GameObject | null;
+		}
+		if (owner && owner.guid) {
+			window.editor.Select(owner.guid, false, true, true);
+			window.editor.threeManager.syncNativeSelection();
+		}
 	}
 
 	onPrefabUpdate() {
@@ -567,6 +593,11 @@ export default class InspectorComponent extends EditorComponent {
    .inspector-component so it still only affects the inspector. */
 .inspector-component .transformControls input {
 	width: 100%;
+}
+
+.inspector-component .locked {
+	opacity: 0.5;
+	pointer-events: none;
 }
 
 /* Prefab-override panel: a compact list of the fields that diverge from the base blueprint,

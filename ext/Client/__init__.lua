@@ -330,7 +330,8 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity, p_CullSq)
 end
 
 -- Guid of the object along a WebUI ray ({ox, oy, oz, dx, dy, dz}), '' if there is none. The ray goes
--- on through objects that are not selectable, to the one behind them.
+-- on through objects that are not selectable, to the one behind them. A hit on a part of a placed
+-- prefab gives the placed object: the parts cannot be edited (CommandActions).
 function MapEditorClient:PickAlongRay(p_Ray, p_CullSq)
 	local s_Origin = Vec3(p_Ray.ox, p_Ray.oy, p_Ray.oz)
 	local s_Direction = Vec3(p_Ray.dx, p_Ray.dy, p_Ray.dz)
@@ -344,8 +345,18 @@ function MapEditorClient:PickAlongRay(p_Ray, p_CullSq)
 
 		local s_Guid = self:FindGuidAtPoint(s_Hit.position, s_Hit.rigidBody, p_CullSq)
 		local s_GameObject = GameObjectManager.m_GameObjects[s_Guid]
-		if s_GameObject == nil or s_GameObject.isSelectable ~= false then
+		if s_GameObject == nil then
 			return s_Guid
+		end
+		if s_GameObject.isSelectable ~= false then
+			while s_GameObject.origin == GameObjectOriginType.CustomChild do
+				local s_Parent = GameObjectManager:GetGameObject(s_GameObject.parentData.guid)
+				if s_Parent == nil then
+					break
+				end
+				s_GameObject = s_Parent
+			end
+			return tostring(s_GameObject.guid)
 		end
 		s_From = s_Hit.position + s_Direction * 0.1
 	end

@@ -652,7 +652,7 @@ function NativeViewport:OnDraw()
 	-- original TransformControls attach point + the JS drag hit-test), falling back
 	-- to the averaged AABB centre if none was sent yet.
 	local s_Center = nil
-	if self.m_GizmoMode ~= 'select' then
+	if self.m_GizmoMode ~= 'select' and self:CanMoveSelection() then
 		s_Center = self.m_GizmoCenter or self:GetSelectionCenter()
 	end
 	if s_Center ~= nil then
@@ -723,6 +723,19 @@ function NativeViewport:OnDraw()
 			DrawBox(s_Center, 0.06 * s_G, self:HandleColor('XYZ', m_ColorWhite))
 		end
 	end
+end
+
+-- Parts of a placed prefab cannot be moved (CommandActions), so they get no gizmo.
+function NativeViewport:CanMoveSelection()
+	for l_GuidStr, _ in pairs(self.m_SelectedGuids) do
+		local s_GameObject = GameObjectManager.m_GameObjects[l_GuidStr]
+
+		if s_GameObject == nil or s_GameObject.origin ~= GameObjectOriginType.CustomChild then
+			return true
+		end
+	end
+
+	return false
 end
 
 -- Average world centre of the selected objects (from their spatial AABB transforms).

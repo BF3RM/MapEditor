@@ -73,6 +73,8 @@ jobs:
         run: lua5.4 tools/e2e/server/undone_variation_test.lua
       - name: Failed command test (the sender is told, the page drops it)
         run: lua5.4 tools/e2e/server/failed_command_test.lua
+      - name: Prefab parts test (parts of a placed prefab cannot be changed)
+        run: lua5.4 tools/e2e/server/prefab_parts_test.lua
       - name: Asset recipe test
         run: lua5.4 tools/e2e/server/asset_recipe_test.lua
       - name: Save-format upgrade test (RealityMod 0.1.1/0.1.2 saves -> 0.1.3)

@@ -32,6 +32,26 @@ function CommandActions:RegisterVars()
 	self.RevertTerrainStrokeCommand = self.RevertTerrainStroke
 end
 
+---Is this a part of a placed blueprint? The blueprint builds its parts, so a change to one of them is
+---in neither a project load nor a built level. The server refuses it. A client only runs what the
+---server accepted, and the way back of a refused move.
+---@return string|nil reason
+local function PrefabPartReason(p_Guid)
+	if not SharedUtils:IsServerModule() then
+		return nil
+	end
+
+	local s_GameObject = GameObjectManager:GetGameObject(p_Guid)
+
+	if s_GameObject == nil or s_GameObject.origin ~= GameObjectOriginType.CustomChild then
+		return nil
+	end
+
+	local s_Parent = s_GameObject.parentData ~= nil and GameObjectManager:GetGameObject(s_GameObject.parentData.guid) or nil
+
+	return "it is a part of " .. (s_Parent ~= nil and tostring(s_Parent.name) or "a prefab") .. ", change the whole object instead"
+end
+
 function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 	if p_Command.gameObjectTransferData == nil then
 		m_Logger:Error("The SpawnGameObjectCommand needs to have a valid gameObjectTransferData set.")
@@ -111,6 +131,12 @@ function CommandActions:DeleteGameObject(p_Command, p_UpdatePass)
 
 	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
 		return nil, CARResponseType.Queue
+	end
+
+	local s_Reason = PrefabPartReason(p_Command.gameObjectTransferData.guid)
+
+	if s_Reason ~= nil then
+		return nil, CARResponseType.Failure, s_Reason
 	end
 
 	local s_Result = GameObjectManager:DeleteGameObject(p_Command.gameObjectTransferData.guid)
@@ -254,6 +280,12 @@ function CommandActions:SetTransform(p_Command, p_UpdatePass)
 		return
 	end
 
+	local s_Reason = PrefabPartReason(p_Command.gameObjectTransferData.guid)
+
+	if s_Reason ~= nil then
+		return nil, CARResponseType.Failure, s_Reason
+	end
+
 	local s_Result = GameObjectManager:SetTransform(p_Command.gameObjectTransferData.guid, p_Command.gameObjectTransferData.transform, true)
 
 	if s_Result == false then
@@ -308,6 +340,12 @@ function CommandActions:SetObjectName(p_Command, p_UpdatePass)
 		return nil, CARResponseType.Failure
 	end
 
+	local s_Reason = PrefabPartReason(s_Data.guid)
+
+	if s_Reason ~= nil then
+		return nil, CARResponseType.Failure, s_Reason
+	end
+
 	if GameObjectManager:SetObjectName(s_Data.guid, s_Data.name) == false then
 		m_Logger:Write("Failed to rename object " .. tostring(s_Data.guid))
 		return nil, CARResponseType.Failure
@@ -326,6 +364,12 @@ function CommandActions:SetVariation(p_Command, p_UpdatePass)
 	if p_Command.gameObjectTransferData == nil then
 		m_Logger:Error("The SetTransform needs to have a valid gameObjectTransferData set.")
 		return
+	end
+
+	local s_Reason = PrefabPartReason(p_Command.gameObjectTransferData.guid)
+
+	if s_Reason ~= nil then
+		return nil, CARResponseType.Failure, s_Reason
 	end
 
 	local s_Result = GameObjectManager:SetVariation(p_Command.gameObjectTransferData.guid, p_Command.gameObjectTransferData.variation)
@@ -367,6 +411,12 @@ function CommandActions:SetEBXField(p_Command, p_UpdatePass)
 	-- A frame-timing race fits that shape exactly.
 	if p_UpdatePass ~= UpdatePass.UpdatePass_PreSim then
 		return nil, CARResponseType.Queue
+	end
+
+	local s_Reason = PrefabPartReason(p_Command.gameObjectTransferData.guid)
+
+	if s_Reason ~= nil then
+		return nil, CARResponseType.Failure, s_Reason
 	end
 
 	local s_Result, s_Path = nil, nil
