@@ -39,6 +39,9 @@ SharedUtils = { IsClientModule = function() return false end }
 
 dofile("ext/Shared/Types/GameObject.lua")
 dofile("ext/Shared/Modules/GameObjectManager.lua")
+UpdatePass, CARResponseType, CARType = { UpdatePass_PreSim = 1 }, { Success = 1, Failure = 2, Queue = 3 }, {}
+function SanitizeEnum(p_Enum) return p_Enum end
+dofile("ext/Shared/Modules/CommandActions.lua")
 local GOM = GameObjectManager
 GOM.UntrackDescendants = function() end
 GOM.ForgetEntitiesOf = function() end
@@ -82,6 +85,35 @@ assert(s_Tree.isDeleted and Current().variation == 7, "redo")
 GOM:SetTransform("TREE", At(20), true)
 GOM:SetVariation("TREE", 5)
 assert(Current().transform.trans.x == 20 and Current():IsUserModified(), "a move in between is kept and saved")
+
+-- Deleting the copy deletes the level's object, or it is back after loading the project.
+s_Tree = Reset()
+GOM:SetVariation("TREE", 7)
+s_Tree.overrides = { field = { value = 1 } }
+GOM:DeleteGameObject("TREE")
+assert(Current() == s_Tree and s_Tree.isDeleted and s_Tree:IsUserModified(), "a deleted copy is saved as a deleted level object")
+assert(not s_Tree:HasOverrides(), "a deleted object has no field edits")
+local s_Rebuilt = false
+s_Tree.SetOverrides = function() s_Rebuilt = true end
+GOM:RebuildInstancesOf("BLUEPRINT")
+assert(not s_Rebuilt, "a change of its blueprint does not bring a deleted object back")
+-- Undo: the page still knows the copy as an object of the level.
+local function Undelete(p_Variation, p_Overrides)
+	local s_Data = { guid = "TREE", name = "Tree", origin = GameObjectOriginType.Vanilla, blueprintCtrRef = REF, parentData = PARENT, transform = At(10),
+		variation = p_Variation, overrides = p_Overrides }
+	local _, s_Response = CommandActions:UndeleteGameObject({ gameObjectTransferData = s_Data }, 1)
+	assert(s_Response == CARResponseType.Success, "undo of the deletion works")
+end
+Undelete(7, {})
+assert(Current().origin == GameObjectOriginType.Custom and Current().variation == 7, "undo brings the copy back")
+GOM:SetVariation("TREE", 5)
+assert(Current() == s_Tree and not Current():IsUserModified(), "undoing the variation too leaves nothing to save")
+GOM:DeleteGameObject("TREE")
+Undelete(5, {})
+assert(Current() == s_Tree and not s_Tree.isDeleted, "an unchanged level object is only shown again")
+GOM:DeleteGameObject("TREE")
+Undelete(5, { field = { value = 1 } })
+assert(Current().origin == GameObjectOriginType.Custom and Current():HasOverrides(), "undo brings field edits back")
 
 Reset()
 GOM:SetVariation("TREE", 7)

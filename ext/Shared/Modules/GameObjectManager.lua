@@ -1893,8 +1893,9 @@ function GameObjectManager:RebuildInstancesOf(p_BlueprintGuid)
 	local s_BpGuid = tostring(p_BlueprintGuid)
 	local s_Guids = {}
 
+	-- A rebuilt object is a new one: a deleted level object would be back.
 	for l_Guid, l_GO in pairs(self.m_GameObjects) do
-		if l_GO ~= nil and not l_GO.isPlaceholder and l_GO.blueprintCtrRef ~= nil and
+		if l_GO ~= nil and not l_GO.isPlaceholder and l_GO.isDeleted ~= true and l_GO.blueprintCtrRef ~= nil and
 			tostring(l_GO.blueprintCtrRef.instanceGuid) == s_BpGuid then
 			table.insert(s_Guids, l_Guid)
 		end
@@ -2501,6 +2502,17 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		if not p_KeepClone then
 			self.m_InstanceClones[tostring(p_Guid)] = nil
 			self.m_PendingReinstantiate[tostring(p_Guid)] = nil
+
+			-- A changed level object: without its original here, already marked as deleted, nothing says that
+			-- it is deleted, and the original is back when the project is loaded again.
+			local s_Replaced = self.m_ReplacedVanilla[tostring(p_Guid)]
+
+			if s_Replaced ~= nil then
+				-- The first edit was also recorded on the original, a deleted object has none.
+				s_Replaced:RegisterUserModifiableField("overrides", {})
+				self.m_ReplacedVanilla[tostring(p_Guid)] = nil
+				self.m_GameObjects[tostring(p_Guid)] = s_Replaced
+			end
 		end
 	end
 
@@ -3076,11 +3088,11 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 	end
 
 	-- 2) Collect every instance of this blueprint BEFORE we start respawning (respawns mutate
-	--    m_GameObjects, so we can't iterate it live).
+	--    m_GameObjects, so we can't iterate it live). Not the deleted ones: they would be back.
 	local s_InstanceGuids = {}
 
 	for l_Guid, l_GO in pairs(self.m_GameObjects) do
-		if l_GO ~= nil and l_GO.blueprintCtrRef ~= nil and
+		if l_GO ~= nil and l_GO.isDeleted ~= true and l_GO.blueprintCtrRef ~= nil and
 			tostring(l_GO.blueprintCtrRef.instanceGuid) == s_BpGuid then
 			table.insert(s_InstanceGuids, l_Guid)
 		end
