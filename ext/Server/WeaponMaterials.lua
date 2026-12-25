@@ -1,10 +1,11 @@
 ---@class WeaponMaterials
----The material edits of the models that Blender sent for weapons, made in the material editor of Blender imports.
+---The material edits of the models that Blender sent for weapons and vehicles, made in the material editor of Blender
+---imports.
 ---
 ---Every version of such a model keeps its own edits: the field editor of a WeaponModels entry, the editor state of an asset
----(AuthoringProject) as JSON text. An edit builds the model again as a new version, and every weapon with the edited version
----gets it in one step. Undo gives the weapons the earlier version, and with it the earlier edits. The materials for "Every
----use" are the project's (AuthoringProject:Library).
+---(AuthoringProject) as JSON text. An edit builds the model again as a new version, and every weapon and vehicle with the
+---edited version gets it in one step. Undo gives them the earlier version, and with it the earlier edits. The materials for
+---"Every use" are the project's (AuthoringProject:Library).
 WeaponMaterials = class 'WeaponMaterials'
 
 local AuthoringProject = require 'AuthoringProject'
@@ -60,6 +61,7 @@ function WeaponMaterials:Merge(p_Document, p_Model, p_Done)
 	local s_Library = AuthoringProject:Library()
 	local s_Editor = p_Model ~= nil and p_Model.editor or '{}'
 
+	-- The heat of a vehicle's material stays with its slot, so it needs no merge.
 	local s_HasEdits = s_Library ~= 'null' or next(json.decode(s_Editor).scopes or {}) ~= nil
 
 	-- Without edits Rime only keeps the last image of a material that Blender could not read (blender-export.md).
@@ -89,8 +91,8 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The material editor
 
----{ model = the id of a model }. The push 'weaponMaterials' brings { model, asset = what the material editor shows as JSON
----text } or { model, error }.
+---{ model = the id of a model }. The push 'weaponMaterials' brings { model, isVehicle, asset = what the material editor shows as
+---JSON text } or { model, error }.
 function WeaponMaterials:Open(_, p_Args, p_Player)
 	local s_Model = WeaponModels:Find(p_Args.model)
 
@@ -102,6 +104,7 @@ function WeaponMaterials:Open(_, p_Args, p_Player)
 
 	self:Inspect(s_Model.document, { editor = s_Model.editor or '{}', library = s_Library }, function(p_Report, p_Error)
 		GameplayCatalog:PushTo(p_Player.name, { event = 'weaponMaterials', model = s_Model.id, error = p_Error,
+			isVehicle = WeaponModels.IsForVehicle(s_Model),
 			asset = p_Report ~= nil and AssetCompiler:JsonWith(p_Report.summary, { editor = p_Report.editor,
 				effective = p_Report.effective, library = s_Library }) or nil })
 	end)
@@ -109,34 +112,52 @@ function WeaponMaterials:Open(_, p_Args, p_Player)
 	return {}
 end
 
----The models that show a Blender material, without p_Model.
+---Adds the models that show one of these Blender materials to p_Models.
 ---@param p_Keys table the keys of the Blender materials
-function WeaponMaterials:ModelsWith(p_Keys, p_Model)
-	local s_IsKey, s_Models = {}, {}
+function WeaponMaterials:AddModelsWith(p_Keys, p_Models)
+	local s_IsKey, s_IsAdded = {}, {}
 
 	for _, l_Key in ipairs(p_Keys) do
 		s_IsKey[l_Key] = true
 	end
 
-	for _, l_Model in ipairs(WeaponReceive:CurrentModels()) do
-		local s_Fields = AssetCompiler:JsonFields(AssetCompiler:Read(l_Model.document) or '{}', { 'materials' })
+	for _, l_Model in ipairs(p_Models) do
+		s_IsAdded[l_Model] = true
+	end
 
-		for _, l_Material in ipairs(l_Model ~= p_Model and AssetCompiler:JsonItems(s_Fields.materials or '[]') or {}) do
-			local s_Material = AssetCompiler:JsonFields(l_Material, { 'id', 'material' })
+	for _, l_List in ipairs({ WeaponReceive:CurrentModels(), VehicleReceive:CurrentModels() }) do
+		for _, l_Model in ipairs(l_List) do
+			local s_Fields = AssetCompiler:JsonFields(AssetCompiler:Read(l_Model.document) or '{}', { 'materials' })
 
-			if s_IsKey[json.decode(s_Material.material or s_Material.id)] then
-				table.insert(s_Models, l_Model)
-				break
+			for _, l_Material in ipairs(not s_IsAdded[l_Model] and AssetCompiler:JsonItems(s_Fields.materials or '[]') or {}) do
+				local s_Material = AssetCompiler:JsonFields(l_Material, { 'id', 'material' })
+
+				if s_IsKey[json.decode(s_Material.material or s_Material.id)] then
+					table.insert(p_Models, l_Model)
+					break
+				end
 			end
 		end
 	end
-
-	return s_Models
 end
 
----{ weapon, model, editor (JSON text), layout = true when only nodes moved, library (JSON text) and shared (keys of the
----Blender materials it changes) when the edit is for every use }. The push 'weaponMaterialsSaved' brings the steps, or
----{ error, details (Rime's error) }.
+---Builds a model again with other material edits.
+---@param p_Callback fun(p_Model: table|nil, p_Error: string|nil, p_Details: string|nil) as for WeaponModels:Import
+---@param p_Materials table { editor, library }, both JSON text
+---@return table|nil result, string|nil error
+function WeaponMaterials:Build(p_Model, p_Callback, p_Materials)
+	local s_Document = AssetCompiler:Read(p_Model.document)
+
+	if WeaponModels.IsForVehicle(p_Model) then
+		return VehicleReceive:ImportAgain(p_Model, s_Document, p_Callback, p_Materials)
+	end
+
+	return WeaponModels:Import(s_Document, p_Model.use, p_Callback, p_Materials, p_Model.source)
+end
+
+---{ weapon, or vehicle and path, model, editor (JSON text), layout = true when only nodes moved, library (JSON text) and
+---shared (keys of the Blender materials it changes) when the edit is for every use }. The push 'weaponMaterialsSaved' brings
+---the steps, or { error, details (Rime's error) }.
 function WeaponMaterials:Edit(_, p_Args, p_Player)
 	local s_Model = WeaponModels:Find(p_Args.model)
 
@@ -151,31 +172,44 @@ function WeaponMaterials:Edit(_, p_Args, p_Player)
 
 	local s_LibraryBefore = AuthoringProject:Library()
 	local s_Library = p_Args.library or s_LibraryBefore
-	local s_Sources = p_Args.library ~= nil and self:ModelsWith(p_Args.shared, s_Model) or {}
+	-- The inside view and the wreck of a vehicle show the same materials.
+	local s_Sources = VehicleReceive:ModelsBeside(s_Model) or { s_Model }
+	local s_OwnCount = #s_Sources
+
+	if p_Args.library ~= nil then
+		self:AddModelsWith(p_Args.shared, s_Sources)
+	end
+
 	local s_Name = p_Player.name
-	local s_Built, s_Waiting, s_Failed = {}, #s_Sources + 1, false
-	table.insert(s_Sources, 1, s_Model)
+	local s_Built, s_Waiting, s_Failed = {}, #s_Sources, false
 
 	local function s_Fail(p_Error, p_Details)
+		for _, l_Item in ipairs(s_Built) do
+			WeaponModels:Discard(l_Item.model)
+		end
+
 		if not s_Failed then
 			s_Failed = true
 			GameplayCatalog:PushTo(s_Name, { event = 'weaponMaterialsSaved', model = s_Model.id, error = p_Error, details = p_Details })
 		end
 	end
 
-	for _, l_Source in ipairs(s_Sources) do
-		local s_Editor = l_Source == s_Model and p_Args.editor or l_Source.editor or '{}'
+	for i, l_Source in ipairs(s_Sources) do
+		local s_Editor = i <= s_OwnCount and p_Args.editor or l_Source.editor or '{}'
 
-		local s_Ok, s_Error = WeaponModels:Import(AssetCompiler:Read(l_Source.document), l_Source.use, function(p_Model, p_Error, p_Details)
+		local function s_Done(p_Model, p_Error, p_Details)
 			if p_Model == nil then
 				s_Fail(p_Error, p_Details)
+				return
+			elseif s_Failed then
+				WeaponModels:Discard(p_Model)
 				return
 			end
 
 			table.insert(s_Built, { model = p_Model, source = l_Source })
 			s_Waiting = s_Waiting - 1
 
-			if s_Waiting > 0 or s_Failed then
+			if s_Waiting > 0 then
 				return
 			end
 
@@ -185,8 +219,13 @@ function WeaponMaterials:Edit(_, p_Args, p_Player)
 				return
 			end
 
-			local s_Reply, s_UseError = GameplayEdits:Request(s_Player, { op = 'useWeaponModels', kind = 'weapon',
-				path = WeaponReceive:DocumentPath(p_Args.weapon), models = s_Built })
+			for _, l_Item in ipairs(s_Built) do
+				WeaponModels:Keep(l_Item.model)
+			end
+
+			local s_Reply, s_UseError = GameplayEdits:Request(s_Player, { op = 'useWeaponModels', models = s_Built,
+				kind = p_Args.vehicle ~= nil and 'vehicle' or 'weapon',
+				path = p_Args.vehicle ~= nil and p_Args.path or WeaponReceive:DocumentPath(p_Args.weapon) })
 
 			if s_Reply == nil then
 				s_Fail(s_UseError)
@@ -203,7 +242,9 @@ function WeaponMaterials:Edit(_, p_Args, p_Player)
 			s_Reply.event = 'weaponMaterialsSaved'
 			s_Reply.model = s_Model.id
 			GameplayCatalog:PushTo(s_Name, s_Reply)
-		end, { editor = s_Editor, library = s_Library }, l_Source.source)
+		end
+
+		local s_Ok, s_Error = self:Build(l_Source, s_Done, { editor = s_Editor, library = s_Library })
 
 		if s_Ok == nil then
 			s_Fail(s_Error)

@@ -1,5 +1,6 @@
 ---@class WeaponEffects
----The effects a weapon plays when it fires, and the effects and sounds of its projectile on the surfaces of the open level.
+---The effects that a weapon or a gun of a vehicle plays when it fires, and the effects and sounds of its projectile on the
+---surfaces of the open level. In the args of the ops, weapon is the weapon's unlock, or vehicle the vehicle's blueprint.
 ---
 ---A hit shows what the level's material grid has for the material of the projectile and the material of the surface. Many
 ---weapons share both. The author's own choices are the note 'impacts' of the projectile, a list of { surface, effect, sound }.
@@ -26,10 +27,10 @@ function WeaponEffects:__init()
 	GameplayEdits:AddOp('setImpacts', function(...) return self:SetImpacts(...) end)
 end
 
----{ weapon = its unlock, target = the record with the list, field = the list, effect }. The new effect plays where the
+---{ weapon or vehicle, target = the record with the list, field = the list, effect }. The new effect plays where the
 ---first one of the list does.
 function WeaponEffects:Add(p_Op, p_Args)
-	local s_Target, s_Error = p_Op:Own(p_Args.weapon, p_Args.target)
+	local s_Target, s_Error = p_Op:Own(p_Args.vehicle or p_Args.weapon, p_Args.target)
 
 	if s_Target == nil then
 		return nil, s_Error
@@ -49,9 +50,9 @@ function WeaponEffects:Add(p_Op, p_Args)
 	return p_Op:Insert(s_Target, p_Args.field, s_Entry)
 end
 
----{ weapon, target, field, index = zero-based }
+---{ weapon or vehicle, target, field, index = zero-based }
 function WeaponEffects:Remove(p_Op, p_Args)
-	local s_Target, s_Error = p_Op:Own(p_Args.weapon, p_Args.target)
+	local s_Target, s_Error = p_Op:Own(p_Args.vehicle or p_Args.weapon, p_Args.target)
 
 	if s_Target == nil then
 		return nil, s_Error
@@ -94,10 +95,10 @@ function WeaponEffects:Impacts(p_Args)
 	return { surfaces = s_Surfaces }
 end
 
----{ weapon, projectile, surfaces = physics material indices, part = 'effect' or 'sound', value = a reference, or nil to
----restore }
+---{ weapon or vehicle, projectile, surfaces = physics material indices, part = 'effect' or 'sound', value = a
+---reference, or nil to restore }
 function WeaponEffects:SetImpacts(p_Op, p_Args)
-	local s_Projectile, s_Error = p_Op:Own(p_Args.weapon, p_Args.projectile)
+	local s_Projectile, s_Error = p_Op:Own(p_Args.vehicle or p_Args.weapon, p_Args.projectile)
 
 	if s_Projectile == nil then
 		return nil, s_Error

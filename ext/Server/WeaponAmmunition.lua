@@ -1,5 +1,5 @@
 ---@class WeaponAmmunition
----Rounds for the weapon editor: new ones, which one a weapon fires, and the meshes a round can have.
+---Rounds for weapons and the guns of vehicles: new ones, which one a weapon fires, and the meshes a round can have.
 ---
 ---A round is a projectile data record. Grenades and missiles also have a ProjectileBlueprint whose object it is. A shot
 ---names both, and the game creates the blueprint when there is one. So the two references always change together.
@@ -104,7 +104,7 @@ local function m_SetAll(p_Op, p_Target, p_Prefix, p_Values)
 	return true
 end
 
----{ weapon = its unlock, shot = its FiringFunctionData, round = a blueprint or data record }
+---{ weapon = its unlock or vehicle = its blueprint, shot = its FiringFunctionData, round = a blueprint or data record }
 function WeaponAmmunition:Assign(p_Op, p_Args)
 	local s_Round, s_RoundError = m_Round(p_Args.round)
 
@@ -112,7 +112,7 @@ function WeaponAmmunition:Assign(p_Op, p_Args)
 		return nil, s_RoundError
 	end
 
-	local s_Shot, s_ShotError = p_Op:Own(p_Args.weapon, p_Args.shot)
+	local s_Shot, s_ShotError = p_Op:Own(p_Args.vehicle or p_Args.weapon, p_Args.shot)
 
 	if s_Shot == nil then
 		return nil, s_ShotError
@@ -151,8 +151,8 @@ local function m_RoundOfShot(p_Op, p_Shot)
 	return m_Round(p_Op:Get(p_Shot, 'Shot.ProjectileData'))
 end
 
----{ name, type = 'bullet', 'grenade', 'missile', or 'copy' of what the weapon fires, weapon = its unlock,
----shot = its FiringFunctionData }. The weapon then fires it.
+---{ name, type = 'bullet', 'grenade', 'missile', or 'copy' of what the shot fires, weapon = its unlock
+---or vehicle = its blueprint, shot = its FiringFunctionData }. The weapon or the gun then fires it.
 function WeaponAmmunition:Create(p_Op, p_Args)
 	if type(p_Args.name) ~= 'string' or p_Args.name == '' then
 		return nil, 'Give the ammunition a name.'
@@ -205,7 +205,12 @@ function WeaponAmmunition:Create(p_Op, p_Args)
 		end
 	end
 
-	local s_Assigned, s_AssignError = self:Assign(p_Op, { weapon = p_Args.weapon, shot = p_Args.shot, round = s_Round })
+	local s_Assigned, s_AssignError = self:Assign(p_Op, {
+		weapon = p_Args.weapon,
+		vehicle = p_Args.vehicle,
+		shot = p_Args.shot,
+		round = s_Round,
+	})
 
 	if s_Assigned == nil then
 		return nil, s_AssignError

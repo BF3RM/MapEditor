@@ -60,7 +60,6 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import type { PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
-import { currentValue, referenceTo } from '@/script/modules/WeaponData';
 import type { Attachment } from '@/script/modules/WeaponData';
 import { refreshWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
@@ -83,6 +82,7 @@ import {
 	sightPosition
 } from './WeaponSight';
 import type { Look, Reticle } from './WeaponSight';
+import { currentValue, referenceTo } from '@/script/modules/GameplayRecords';
 
 const SIZE = 0.05;
 
@@ -183,8 +183,8 @@ export default class WeaponSight extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 @include line;
 @include label;

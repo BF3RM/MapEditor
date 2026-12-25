@@ -1,6 +1,7 @@
 export interface ChartData {
-	// The x axis runs from 0 to xMax metres.
+	// The x axis runs from 0 to xMax, in metres without xUnit.
 	xMax: number;
+	xUnit?: string;
 	// [x, y] vertices of the curve, joined with straight lines.
 	points: [number, number][];
 	// A second curve on the same axes, in compareColor.
@@ -76,7 +77,7 @@ export function drawChart(canvas: HTMLCanvasElement, chart: ChartData) {
 		context.fillStyle = '#3b4148';
 		context.fillRect(Math.round(x(value)), chartTop, 1, bottom - chartTop);
 		context.fillStyle = '#abb3bd';
-		context.fillText(label(value) + ' m', x(value), bottom + 24);
+		context.fillText(label(value) + (chart.xUnit || ' m'), x(value), bottom + 24);
 	}
 	context.textAlign = 'start';
 

@@ -1,8 +1,9 @@
-import { currentValue, isEmptyReference } from '@/script/modules/WeaponData';
-import type { Attachment, Owner, RefValue, WeaponModel } from '@/script/modules/WeaponData';
-import { hitDamage } from './WeaponAmmunition';
+import type { Attachment, WeaponModel } from '@/script/modules/WeaponData';
+import { hitDamage } from '@/script/modules/Ammunition';
+import { currentValue, isEmptyReference } from '@/script/modules/GameplayRecords';
+import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 
-// The changes an attachment can make to its weapon, by the engine's modifier types.
+// The changes an attachment can make to its weapon, by the modifier types of the game.
 
 type Values = Record<string, unknown>;
 

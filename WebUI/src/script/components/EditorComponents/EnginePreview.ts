@@ -19,6 +19,57 @@ export interface PreviewAttachment {
 // The camera of a rendered view, in the space of the preview's models. fov is vertical, in radians.
 export type PreviewCameraView = PreviewTransform & { fov: number };
 
+// A mesh to draw beside those of the previewed asset.
+export type PreviewMesh = PreviewAttachment;
+
+// A soldier in a seat, with a clip of the game: its number, the time that a still picture shows, and if it is a motion.
+export interface PreviewPerson {
+	id: number;
+	stand: PreviewTransform;
+	clip: { asset: number; time: number; moves: boolean; build: string };
+}
+
+// A named place to look from. fov is vertical, in radians.
+export interface PreviewLook {
+	id: string;
+	label: string;
+	transform: PreviewTransform;
+	fov: number;
+	guides?: PreviewGuide[];
+}
+
+// A line over the whole view through a far point, such as the horizon.
+export interface PreviewGuide {
+	label: string;
+	axis: 'across' | 'down';
+	at: PreviewMarker['at'];
+}
+
+// A place of the previewed asset that the author can click.
+export interface PreviewMarker {
+	id: string;
+	label: string;
+	// Drawn in the marker.
+	text: string;
+	at: { x: number; y: number; z: number };
+	isOpen: boolean;
+}
+
+export function focalLength(camera: PreviewCameraView, height: number) {
+	return height / 2 / Math.tan(camera.fov / 2);
+}
+
+// Where a point of the models' space is in the view, in pixels. depth is in metres, and not above 0 behind the camera.
+export function projectPoint(camera: PreviewCameraView, width: number, height: number, point: PreviewMarker['at']) {
+	const { left, up, forward, trans } = camera;
+	const [x, y, z] = [point.x - trans.x, point.y - trans.y, point.z - trans.z];
+	const along = (axis: PreviewMarker['at']) => x * axis.x + y * axis.y + z * axis.z;
+	// The camera looks along -forward, with left to the right of the view.
+	const depth = -along(forward);
+	const scale = focalLength(camera, height) / depth;
+	return { x: width / 2 + along(left) * scale, y: height / 2 - along(up) * scale, depth };
+}
+
 export const defaultCamera = { yaw: 30, pitch: 20, zoom: 1, panX: 0, panY: 0 };
 
 const previews = new Map<string, EnginePreview>();

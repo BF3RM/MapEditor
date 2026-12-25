@@ -100,13 +100,19 @@ export default class VEXTInterface {
 			ProjectImportFinished: signals.projectImportFinished.emit,
 			MapStatus: signals.setMapStatus.emit,
 			ProjectTest: signals.setProjectTest.emit,
+			ProjectLight: signals.setProjectLight.emit,
 			SetDependencies: (payload: any) => signals.setDependencies.emit(asList(payload)),
 			DependencyResult: signals.dependencyResult.emit,
 			SetBlueprintOverrides: (payload: any) => this.SetBlueprintOverrides(payload),
 			CommandRefused: (payload: any) => {
-				window.LogError(payload?.type + ' failed: ' + payload?.reason);
 				editor.history.onCommandRefused(payload || {});
 				signals.commandRefused.emit(payload || {});
+				if (payload?.type === 'SpawnGameObjectCommand') {
+					window.LogError(payload.reason);
+					signals.openPanel.emit('output');
+				} else {
+					window.LogError(payload?.type + ' failed: ' + payload?.reason);
+				}
 			},
 			SetAssets: (payload: any) =>
 				signals.setAssets.emit({
@@ -124,7 +130,6 @@ export default class VEXTInterface {
 				}
 				signals.assetResult.emit({ ok, result });
 			},
-			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
 			SetEditorConfig: (config: any) => this.SetEditorConfig(config),
 			TerrainStrokeFinished: (stroke: any) => editor.terrainBrush.onStrokeFinished(stroke),
 			SetTerrainLayer: (strokes: any) => editor.terrainBrush.setLayer(strokes),

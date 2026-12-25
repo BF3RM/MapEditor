@@ -13,6 +13,24 @@
 					{{ option.label }}
 				</div>
 			</template>
+			<div
+				v-if="people.length"
+				class="action"
+				:class="{ on: hasPeople }"
+				title="Show people in the seats"
+				@click="wantsPeople = !hasPeople"
+			>
+				People
+			</div>
+			<div
+				v-if="hasPeople && people.some(({ clip }) => clip.moves)"
+				class="action"
+				:class="{ on: isMoving }"
+				title="Play the motions of the people, again and again"
+				@click="isMoving = !isMoving"
+			>
+				Motions
+			</div>
 			<div class="gap"></div>
 			<ToolButtons v-if="shownHandle" class="tools" :tools="tools" :active="shownTool" @pick="tool = $event" />
 			<div class="action" title="Zoom out" @click="zoomBy(-1)">-</div>
@@ -36,6 +54,15 @@
 				:height="height"
 				:eye="eye"
 			/>
+			<PreviewMarkers
+				v-if="markers.length && cameraView && !look"
+				:markers="markers"
+				:camera="cameraView"
+				:width="width"
+				:height="height"
+				@pick="$emit('mark', $event)"
+			/>
+			<PreviewGuides v-if="look && look.guides" :look="look" :width="width" :height="height" />
 			<div v-if="view === 'heldAiming' && held" class="shot-cross">
 				<div class="across"></div>
 				<div class="down"></div>
@@ -51,7 +78,16 @@ import PreviewMoveHandle from '@/script/components/EditorComponents/PreviewMoveH
 import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
 import ToolButtons from '@/script/components/EditorComponents/ToolButtons.vue';
 import EnginePreview, { defaultCamera, PreviewReply } from '@/script/components/EditorComponents/EnginePreview';
-import type { PreviewAttachment, PreviewCameraView } from '@/script/components/EditorComponents/EnginePreview';
+import type {
+	PreviewAttachment,
+	PreviewCameraView,
+	PreviewLook,
+	PreviewMarker,
+	PreviewMesh,
+	PreviewPerson
+} from '@/script/components/EditorComponents/EnginePreview';
+import PreviewGuides from '@/script/components/EditorComponents/PreviewGuides.vue';
+import PreviewMarkers from '@/script/components/EditorComponents/PreviewMarkers.vue';
 import { GameplayAsset, RecordRef } from '@/script/modules/Gameplay';
 import type { PreviewAnimation, PreviewInputs } from '@/script/modules/GameplayAnimationState';
 import { keyName } from '@/script/modules/Graph';
@@ -72,7 +108,7 @@ on('GameplayPreviewEye', ({ id, ...eye }: Eye & { id: string }) => {
 	eyes.get(id)?.(eye);
 });
 
-const viewLabels: Record<string, string> = { third: 'Third person', first: 'First person' };
+const viewLabels: Record<string, string> = { third: 'Outside', first: 'Cockpit' };
 // A weapon shows its two models, and the level's soldier holding it.
 const weaponViewLabels: Record<string, string> = {
 	first: 'Model',
@@ -83,7 +119,7 @@ const weaponViewLabels: Record<string, string> = {
 };
 
 // Shows the loaded model of a weapon, projectile or vehicle in its own engine render target.
-@Component({ components: { SelectMenu, PreviewMoveHandle, PreviewView, ToolButtons } })
+@Component({ components: { SelectMenu, PreviewGuides, PreviewMarkers, PreviewMoveHandle, PreviewView, ToolButtons } })
 export default class GameplayPreview extends EnginePreview {
 	@Prop({ required: true }) asset!: GameplayAsset;
 	@Prop({ default: true }) visible!: boolean;
@@ -99,10 +135,21 @@ export default class GameplayPreview extends EnginePreview {
 	// The line that the player looks along while aiming.
 	@Prop({ default: null }) eye!: Eye | null;
 
+	// More meshes that belong to the asset.
+	@Prop({ default: () => [] }) meshes!: PreviewMesh[];
+	// The people in the seats of a vehicle, and if they show before the author chose it.
+	@Prop({ default: () => [] }) people!: PreviewPerson[];
+	@Prop({ default: false }) showsPeople!: boolean;
+	// Views from places of the asset, beside the picture that the author turns.
+	@Prop({ default: () => [] }) looks!: PreviewLook[];
+	@Prop({ default: () => [] }) markers!: PreviewMarker[];
+
 	views: string[] = [];
 	view = '';
 	tool = 'translate';
 	cameraView: PreviewCameraView | null = null;
+	wantsPeople: boolean | null = null;
+	isMoving = false;
 	// Lua fits the weapon and its attachments in the view each time this changes.
 	frames = 0;
 
@@ -112,7 +159,10 @@ export default class GameplayPreview extends EnginePreview {
 
 	get viewOptions() {
 		if (this.asset.row.kind !== 'weapon')
-			return this.views.map((value) => ({ value, label: viewLabels[value] || value }));
+			return [
+				...this.views.map((value) => ({ value, label: viewLabels[value] || value })),
+				...this.looks.map(({ id, label }) => ({ value: id, label }))
+			];
 		return Object.keys(weaponViewLabels)
 			.filter((value) => this.views.includes(this.meshView(value)))
 			.filter((value) => value !== 'heldAiming' || this.aimedFov)
@@ -133,6 +183,11 @@ export default class GameplayPreview extends EnginePreview {
 			animation: this.animation,
 			inputs: this.sentInputs,
 			attachments: this.attachments,
+			meshes: this.meshes,
+			people: this.hasPeople
+				? this.people.map((person) => ({ ...person, playing: this.isMoving && person.clip.moves }))
+				: [],
+			look: this.look,
 			unlocks: this.unlocks,
 			width: this.width,
 			height: this.height,
@@ -140,6 +195,14 @@ export default class GameplayPreview extends EnginePreview {
 			frame: this.frames,
 			mode: this.mode
 		};
+	}
+
+	get look() {
+		return this.looks.find(({ id }) => id === this.view) || null;
+	}
+
+	get hasPeople() {
+		return this.wantsPeople ?? this.showsPeople;
 	}
 
 	get held() {
@@ -151,7 +214,7 @@ export default class GameplayPreview extends EnginePreview {
 	}
 
 	get tools() {
-		return this.handle?.movesOnly ? ['translate'] : ['translate', 'rotate'];
+		return this.handle?.turns?.length === 0 ? ['translate'] : ['translate', 'rotate'];
 	}
 
 	// The author's choice stays for the next handle.
@@ -170,7 +233,7 @@ export default class GameplayPreview extends EnginePreview {
 
 	meshView(view: string) {
 		if (view === 'heldFirst' || view === 'heldAiming') return 'first';
-		return view === 'heldThird' ? 'third' : view;
+		return view === 'heldThird' || this.looks.some(({ id }) => id === view) ? 'third' : view;
 	}
 
 	receive(reply: PreviewReply & { views: string[]; camera?: PreviewCameraView }) {
@@ -201,6 +264,7 @@ export default class GameplayPreview extends EnginePreview {
 	@Watch('view')
 	viewChanged(view: string) {
 		this.$emit('view', this.meshView(view));
+		this.$emit('look', this.look?.id || '');
 	}
 
 	@Watch('asset')
@@ -237,7 +301,18 @@ export default class GameplayPreview extends EnginePreview {
 		if (!tool) return;
 		e.preventDefault();
 		e.stopPropagation();
-		if (!this.handle?.movesOnly) this.tool = tool;
+		if (this.tools.includes(tool)) this.tool = tool;
+	}
+
+	// A look can go away with an edit or with another seat.
+	@Watch('looks')
+	looksChanged(looks: PreviewLook[], before: PreviewLook[]) {
+		if (before.some(({ id }) => id === this.view) && !this.look) this.view = this.firstView();
+	}
+
+	// Shows one of the looks, or the outside for ''.
+	showLook(id: string) {
+		if (id !== (this.look?.id || '')) this.view = id || this.firstView();
 	}
 
 	zoomBy(steps: number) {

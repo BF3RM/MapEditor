@@ -287,7 +287,7 @@ import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import AssetThumbnail from './AssetThumbnail.vue';
 import ObjectPopup from './ObjectPopup.vue';
 import DocumentPreview from './DocumentPreview.vue';
-import EffectPreview from './Weapon/WeaponEffectPreview.vue';
+import EffectPreview from './Gameplay/EffectPreview.vue';
 import {
 	CatalogCategory,
 	CatalogFacet,
@@ -304,6 +304,7 @@ import { inEngine, on } from '@/script/modules/VEXT';
 import { isLevelPart } from '@/script/modules/LevelGraph';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { close as closeAssetSession, connect as connectAssetSession } from '@/script/modules/AssetSession';
+import type { CreatedKind } from '@/script/modules/Creations';
 
 interface Folder {
 	name: string;
@@ -432,7 +433,10 @@ export default class ExplorerComponent extends Vue {
 	// The last refused add or remove of this player.
 	dependencyRefusal: IDependencyResult | null = null;
 	library = library;
-	createOptions = [{ value: 'weapon', label: 'Weapon' }];
+	createOptions = [
+		{ value: 'weapon', label: 'Weapon' },
+		{ value: 'vehicle', label: 'Vehicle' }
+	];
 	// Bumped when objects are spawned or deleted, so the reference counts are computed again.
 	levelRevision = 0;
 	// Assigned frozen. Loaded blueprints by lowercase partition guid, to match catalog items.
@@ -1204,8 +1208,8 @@ export default class ExplorerComponent extends Vue {
 		this.scrollTop = scroller.scrollTop;
 	}
 
-	create() {
-		signals.newWeapon.emit();
+	create(kind: CreatedKind) {
+		signals.createItem.emit(kind);
 	}
 
 	openSource(source: Source) {

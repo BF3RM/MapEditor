@@ -40,6 +40,8 @@ const CENTER_MIN_PX = 12;
 
 // Handle sizes in gizmo units. NativeViewport.lua draws the same ones.
 const AXIS_LENGTH = 0.5;
+/** The arrow heads of the move gizmo begin at the ends of the lines. */
+const ARROW_LENGTH = 0.1;
 const CENTER_RADIUS = 0.1;
 const PLANE_OFFSET = 0.15;
 const PLANE_HALF = 0.075;
@@ -169,7 +171,7 @@ export function pickGizmoHandle(view: IGizmoView, cursor: IPoint2): GizmoHandle 
 	}
 
 	return nearest(AXES, (i) => {
-		const half = AXIS_LENGTH * view.scale;
+		const half = (AXIS_LENGTH + (view.mode === 'translate' ? ARROW_LENGTH : 0)) * view.scale;
 		return distanceToSegment(
 			cursor,
 			view.project(offset(view.center, view.basis[i], -half)),

@@ -1,8 +1,7 @@
 ---Converts a project saved before EbxEdits records (save version below 0.2.0) when it is read. Object and prefab
----member overrides, the blueprint layer and vehicle part edits were override chains: they become records. The rows of
----the old record tables (project_gameplay_edits, project_level_connections, project_vehicle_parts,
----project_blueprint_layer) join the save under the export keys. The next save writes project_edits, and the save of a
----header deletes the old rows (DataBaseManager.m_Project_Tables).
+---member overrides and the blueprint layer were override chains: they become records. The rows of the old record tables
+---(project_gameplay_edits, project_level_connections, project_blueprint_layer) join the save under the export keys. The
+---next save writes project_edits, and the save of a header deletes the old rows (DataBaseManager.m_Project_Tables).
 ---
 ---An override chain: { field = 'object', value = { field = 'components', value = { field = '3', guid = G,
 ---value = { field = 'radius', type = 'Float32', value = 5, oldValue = 2 } } } }, or an array op leaf
@@ -150,26 +149,6 @@ local function LayerRecords(p_Layer)
 		for _, l_Record in ipairs(EbxEdits.Ordered(SaveConverter.Overrides(l_Entry.overrides, l_Entry.name))) do
 			l_Record.target = s_Target
 			table.insert(s_Out, l_Record)
-		end
-	end
-
-	return s_Out
-end
-
-local function PartEdits(p_Edits, p_Label)
-	local s_Out = {}
-
-	for l_Index, l_Edit in ipairs(p_Edits or {}) do
-		if IsChain(l_Edit) then
-			local s_Record, s_Why = ChainRecord(l_Edit)
-
-			if s_Record == nil then
-				m_Logger:Warning(p_Label .. ': edit ' .. tostring(l_Index) .. ' is dropped: ' .. tostring(s_Why))
-			else
-				table.insert(s_Out, s_Record)
-			end
-		else
-			table.insert(s_Out, l_Edit)
 		end
 	end
 
@@ -559,12 +538,6 @@ function SaveConverter.Upgrade(p_ProjectSave)
 		p_ProjectSave.blueprintLayer = nil
 	end
 
-	for _, l_Row in ipairs(p_ProjectSave.vehicleParts or {}) do
-		for _, l_Part in ipairs(type(l_Row.data) == 'table' and l_Row.data.parts or {}) do
-			l_Part.edits = PartEdits(l_Part.edits, 'vehicle part ' .. tostring(l_Part.label or l_Part.key))
-		end
-	end
-
 	return p_ProjectSave
 end
 
@@ -597,13 +570,6 @@ function SaveConverter.ReadOldTables(p_ProjectSave, p_HeaderId)
 			p_ProjectSave[l_Key] = p_ProjectSave[l_Key] or {}
 			table.insert(p_ProjectSave[l_Key], l_Row.data)
 		end
-	end
-
-	for _, l_Row in ipairs(Rows('SELECT blueprint_guid, blueprint_name, data FROM project_vehicle_parts WHERE header_id = ? ' ..
-		'ORDER BY id', p_HeaderId)) do
-		p_ProjectSave.vehicleParts = p_ProjectSave.vehicleParts or {}
-		table.insert(p_ProjectSave.vehicleParts, { blueprintGuid = l_Row.row.blueprint_guid, name = l_Row.row.blueprint_name,
-			data = l_Row.data })
 	end
 
 	for _, l_Row in ipairs(Rows('SELECT blueprint_guid, blueprint_name, layer_json AS data FROM project_blueprint_layer ' ..

@@ -32,6 +32,7 @@ function InstanceParser:RegisterVars()
 
 	self.m_BlueprintInstances = {}
 	self.m_PrimaryInstances = {}
+	self.m_Owners = {}
 	self.m_LevelDatas = {}
 end
 
@@ -49,6 +50,16 @@ end
 
 function InstanceParser:GetPrimaryInstance(p_PartitionGuid)
 	return self.m_PrimaryInstances[tostring(p_PartitionGuid)]
+end
+
+---The blueprint that p_InstanceGuid belongs to: the one it was copied for, or the primary instance of its partition.
+---@return string|nil
+function InstanceParser:GetOwner(p_InstanceGuid)
+	return self.m_Owners[tostring(p_InstanceGuid)] or self.m_PrimaryInstances[self:GetPartition(p_InstanceGuid) or '']
+end
+
+function InstanceParser:SetOwner(p_InstanceGuid, p_BlueprintGuid)
+	self.m_Owners[tostring(p_InstanceGuid)] = tostring(p_BlueprintGuid)
 end
 
 function InstanceParser:GetLevelDatas()
@@ -151,8 +162,8 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 
 		local s_Type = l_Instance.typeInfo
 		local s_TypeName = s_Type.name
-		-- The root of the bundle that Rime makes for an object (ProjectObjects) is nothing that an author can place.
-		if l_Instance:Is("Blueprint") and not p_Partition.name:match('^object_%x+$') then
+		-- The root of the bundle that Rime makes for an object or a texture (ProjectObjects) is nothing that an author can place.
+		if l_Instance:Is("Blueprint") and not p_Partition.name:match('^object_%x+$') and not p_Partition.name:match('^texture_%x+$') then
 			local s_Instance = _G[s_TypeName](l_Instance)
 			local s_Guid = tostring(l_Instance.instanceGuid)
 			self.m_Blueprints[s_Guid] = {

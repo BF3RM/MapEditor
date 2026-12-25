@@ -34,7 +34,7 @@ export default class WeaponSoundsAndEffects extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .pages {
 	display: flex;

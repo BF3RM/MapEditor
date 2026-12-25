@@ -822,6 +822,13 @@ end
 function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Old)
 	local s_Old = { [p_Old.instance] = { partition = p_Model.partition, instance = p_Model.instance } }
 
+	-- What a vehicle has beside the mesh.
+	for _, l_Name in ipairs({ 'physics', 'inside' }) do
+		if p_Old[l_Name] ~= nil then
+			s_Old[p_Old[l_Name].instance:lower()] = p_Model[l_Name]
+		end
+	end
+
 	return p_Op:ReplaceValues(function(p_Change)
 		local s_Value, s_Changed = nil, false
 
@@ -833,6 +840,9 @@ function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Old)
 			local s_Entry = s_Value.models[p_Model.key]
 			s_Changed = s_Entry ~= nil and s_Old[s_Entry.instance] ~= nil
 			s_Value.models[p_Model.key] = s_Changed and m_Entry(p_Model, s_Entry.attachment) or s_Entry
+		elseif p_Change.field == VehicleReceive.NOTE_FIELD then
+			s_Value = GameplayEdits:NoteValue(p_Change, p_Change.field:sub(2))
+			s_Changed = VehicleReceive:ModelReplaced(s_Value, s_Old, p_Model.id, p_Old.id)
 		elseif p_Change.scope ~= 'note' then
 			s_Value, s_Changed = GameplayEdits.MapReferences(p_Change.value, s_Old)
 		end

@@ -26,7 +26,7 @@ Use MapEditor `origin/release/rc-1` at `b6b458d6db58c75e1167bc3482c6e7657492b401
 | Validation, per-process edit handles and probe | `ext/Shared/Modules/TerrainEdits.lua` |
 | Late join, server status, save, load and import | `ext/Server/TerrainEditManager.lua` and `ext/Server/ProjectManager.lua` |
 | Header, placements and blueprint tables | `ext/Server/DataBaseManager.lua` |
-| Saved asset recipes and vehicle components | `ext/Server/AssetManager.lua` and `ext/Server/VehiclePartManager.lua` |
+| Saved asset recipes | `ext/Server/AssetManager.lua` |
 
 Preserve the current authoring branch's Blender preview and asset compiler integration. Review changes in the shared project and transaction managers method by method. Register the terrain commands once. Route existing renderer and freecam input through the new viewport focus rules before enabling the brush. Keep the release's validation and sequence handling. Check native behavior against VU's TerrainEditing and TerrainEditManager. A return value alone cannot verify a change in height.
 
@@ -119,7 +119,7 @@ Keep existing tables and readers. New project data is additive.
 | `project_data` | Object save records in the current serialized format |
 | `project_ebx` | Object GUID, partition name and serialized cloned partition |
 | `project_blueprint_layer` | Blueprint GUID, name and ordered structural overrides |
-| `project_assets` and `project_vehicle_parts` | Existing recipe and part records where already supported |
+| `project_assets` | Existing recipe records where already supported |
 | `project_terrain_edits` | Retain the release stroke id, order, operation, author and encoded dabs for height editing. Identify the level terrain and base revision. Keep edited tile references and layer settings in its project document. |
 | `project_revision` (proposed) | One row per retained save. Primary key `(header_id, revision)`. Store the included sequence, save time, optional checkpoint name and immutable snapshot of editable records and file references. No rows means revision zero. |
 | `project_documents` (proposed) | `header_id INTEGER, asset_key TEXT, document_json TEXT, PRIMARY KEY(header_id, asset_key)`. Editable material and animation graphs, aliases, node layout, links, material scope and asset inputs missing from the existing recipe. Keep a version inside the document. |

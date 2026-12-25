@@ -294,7 +294,7 @@ local function m_Panel(p_Weapon, p_Stock)
 	}
 end
 
----The menu entries of all new weapons and attachments, for ProjectLevel.SetWeaponMenu, and the images that the build has
+---The menu entries of all new weapons, attachments and vehicles, for ProjectLevel.SetWeaponMenu, and the images that the build has
 ---to make for them, each the texture name of an entry and a file in the store.
 ---@param p_Records table[] of GameplayEdits:ExportForProject
 ---@return table[] menu, table[] images
@@ -351,6 +351,9 @@ function WeaponLoadouts:Menu(p_Records)
 		if l_Record.kind == 'duplicate' and l_Record.parts ~= nil then
 			local s_Entry = Add(s_Unlock, l_Record.name, s_Texts[l_Record.instanceGuid:lower()] or {})
 			s_Entry.panel = m_Panel(s_Unlock, s_Entry.source)
+		elseif l_Record.kind == 'duplicate' and l_Record.name ~= nil and
+			(l_Record.type == 'VehicleBlueprint' or l_Record.type == 'ValueUnlockAsset') then
+			Add(s_Unlock, l_Record.name, s_Texts[l_Record.instanceGuid:lower()] or {})
 		elseif l_Record.scope == 'note' and l_Record.field == '@attachments' then
 			local s_Weapon = GameplayEdits:FindUnlock(s_Unlock)
 

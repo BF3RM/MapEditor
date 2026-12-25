@@ -25,6 +25,21 @@ function GameEntity:__gc()
 	self.entity = nil
 end
 
+---Keeps the place and the box of a spatial entity, both local to its object.
+---@param p_Entity SpatialEntity
+---@param p_ParentTransform LinearTransform
+function GameEntity:SetSpatial(p_Entity, p_ParentTransform)
+	local s_Box = p_Entity.aabb
+
+	self.isSpatial = true
+	self.transform = ToLocal(p_Entity.transform, p_ParentTransform)
+	self.aabb = AABB {
+		min = SanitizeVec3(s_Box.min:Clone()),
+		max = SanitizeVec3(s_Box.max:Clone()),
+		transform = ToLocal(p_Entity.aabbTransform, p_ParentTransform)
+	}
+end
+
 function GameEntity:OnDestroyed()
 	self.entity = nil
 	GameObjectManager:OnEntityDestroyed(self)

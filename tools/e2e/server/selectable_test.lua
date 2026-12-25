@@ -190,11 +190,17 @@ s_Vector.__add = function(a, b) return Vec3(a.x + b.x) end
 s_Vector.__mul = function(a, b) return Vec3(a.x * b) end
 function Vec3(p_X) return setmetatable({ x = p_X }, s_Vector) end
 RayCastFlags = {}
+local m_Answer = nil
+VehicleOwners = { Find = function(_, p_Hit, p_Found)
+	local s_Wall = p_Hit.rigidBody.wall
+	if s_Wall.isVehicle then m_Answer = function() p_Found(s_Wall.guid) end end
+	return s_Wall.isVehicle == true
+end }
 LevelView = { FindCursor = function() return {}, 0, 0 end, GetRay = function() return Vec3(0), Vec3(1) end }
 local s_Walls = { { x = 10, guid = 'F1' }, { x = 20, guid = 'F2' }, { x = 30, guid = 'F3' } }
 RaycastManager = { Raycast = function(_, p_From)
 	for i, l_Wall in ipairs(s_Walls) do
-		if l_Wall.x > p_From.x then return { position = Vec3(l_Wall.x), rigidBody = { instanceId = i } } end
+		if l_Wall.x > p_From.x then return { position = Vec3(l_Wall.x), rigidBody = { instanceId = i, wall = l_Wall } } end
 	end
 end }
 for i, l_Wall in ipairs(s_Walls) do GOM.m_EntityOwners[i] = New(l_Wall.guid, GameObjectOriginType.Custom) end
@@ -218,6 +224,17 @@ local s_Owners = GOM.m_EntityOwners
 GOM.m_EntityOwners = {}
 for i, l_Wall in ipairs(s_Walls) do GOM.m_EntityOwners[i] = GOM.m_GameObjects[l_Wall.guid] end
 Check('one object with many walls does not stop it', Pick() == 'F3')
+
+-- The server tells the object of a vehicle later.
+table.insert(s_Walls, 1, { x = 5, guid = 'C1', isVehicle = true })
+for i, l_Wall in ipairs(s_Walls) do GOM.m_EntityOwners[i] = GOM.m_GameObjects[l_Wall.guid] or New(l_Wall.guid, GameObjectOriginType.Custom) end
+Pick()
+m_Answer()
+Check('a click selects a vehicle', s_Picked:find("'C1'", 1, true) ~= nil)
+Set('C1', false)
+Pick()
+m_Answer()
+Check('it goes through a vehicle that is off', s_Picked:find("'F3'", 1, true) ~= nil)
 
 -- The hit does not tell the object, so the smallest box around it does.
 s_Walls, GOM.m_EntityOwners = { { x = 10 }, { x = 20, guid = 'F2' } }, { [2] = GOM.m_GameObjects.F2 }

@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import { GIZMO_MODE, KEYCODE } from '../types/Enums';
 import { Hotkey, HOTKEY_TYPE } from './Hotkey';
 import { signals } from './Signals';
+import { stopVehiclePlay, vehiclePlay } from './VehiclePlay';
 import { stopPlay, weaponPlay } from './WeaponPlay';
 
 // World axes for the quick-rotate hotkeys below.
@@ -182,6 +183,10 @@ export const HOTKEYS: Hotkey[] = [
 		() => {
 			if (weaponPlay.state !== 'off') {
 				stopPlay();
+				return;
+			}
+			if (vehiclePlay.state !== 'off') {
+				stopVehiclePlay();
 				return;
 			}
 			if (editor.terrainBrush.active) {

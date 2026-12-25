@@ -929,7 +929,7 @@ server at level load. Value records of the layer are still written into the stoc
 **Of two edits to one field, the later one wins.** Apply to Blueprint, a gameplay edit and a
 gameplay Apply stamp their records with `ProjectManager:NextEditSeq` (saved as `seq`), and the build
 applies `data.edits` in stamp order, whatever feature made them. Records without a stamp (private
-surfaces, vehicle parts, level connections, older saves) count as 0 and keep their order. The editor
+surfaces, level connections, older saves) count as 0 and keep their order. The editor
 writes each live edit when it is made, so it shows the same winner. A gameplay draft is not live, so
 until its Apply the editor shows the earlier value while the build applies the draft.
 

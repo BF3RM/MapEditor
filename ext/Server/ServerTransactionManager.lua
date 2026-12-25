@@ -64,12 +64,19 @@ function ServerTransactionManager:RegisterVars()
 	self.m_IsFromSave = false
 	-- An object of the running level got lost, and the authors do not know yet.
 	self.m_IsUnplacedNew = false
+	-- Why the load left out objects: text = true, because an object with many uses has one line.
+	self.m_RefusedDuringLoad = {}
 end
 
 local function _IsChange(p_Object)
 	local s_Record = p_Object.records[1]
 
 	return s_Record.isDeleted or s_Record.origin ~= GameObjectOriginType.Custom
+end
+
+-- A line of the Output Log for something that a project load leaves out.
+local function _ReasonOf(p_Text)
+	return 'Not loaded, and kept in the project: ' .. p_Text
 end
 
 local function _LiveObject(p_Guid)
@@ -309,12 +316,29 @@ function ServerTransactionManager:DropUnplaced()
 	self.m_Unplaced = {}
 	self.m_UnplacedByGuid = {}
 	self.m_WaitingForObject = {}
+	self.m_RefusedDuringLoad = {}
 end
 
 ---What clients need to know about a project load: whether the server has finished it, and its progress.
----@return table { done, processed, total, unplaced, unchanged } the last two count the objects that are not in the level, and
----those of the level that are not as the project has them
+---@return table { done, processed, total, unplaced, unchanged, refused } unplaced and unchanged count the objects that are not in the level, and
+---those of the level that are not as the project has them. refused has the reasons (LeaveOutOfLoad).
 function ServerTransactionManager:LoadState()
+	local s_Refused = {}
+
+	for l_Text, _ in pairs(self.m_RefusedDuringLoad) do
+		s_Refused[l_Text] = true
+	end
+
+	for _, l_Object in ipairs(self.m_WaitingForObject) do
+		local s_Record = l_Object.records[1]
+		local s_Unplaced = self.m_UnplacedByGuid[s_Record.guid:upper()]
+
+		-- A part of an object that is not in the level goes without saying.
+		if s_Unplaced ~= nil and s_Unplaced.records[1] == s_Record then
+			s_Refused[_ReasonOf("The changes of '" .. tostring(s_Record.name) .. "'. This level and game mode do not have this object.")] = true
+		end
+	end
+
 	local s_Unchanged = 0
 
 	for _, l_Object in ipairs(self.m_Unplaced) do
@@ -327,8 +351,25 @@ function ServerTransactionManager:LoadState()
 		processed = self.m_LoadProcessed,
 		total = self.m_LoadingProjectLastTransactionId or 0,
 		unplaced = #self.m_Unplaced - s_Unchanged,
-		unchanged = s_Unchanged
+		unchanged = s_Unchanged,
+		refused = s_Refused
 	}
+end
+
+---Tells the authors what a project load leaves out. A save keeps it (KeepUnplaced).
+function ServerTransactionManager:LeaveOutOfLoad(p_Text)
+	self.m_RefusedDuringLoad[_ReasonOf(p_Text)] = true
+end
+
+---@param p_Reason string|nil why the command of a project load failed
+function ServerTransactionManager:LeaveOutCommand(p_Command, p_Reason)
+	local s_Text = p_Reason or 'The server could not do it.'
+
+	if p_Command.type ~= CommandActionType.SpawnGameObjectCommand then
+		s_Text = "The changes of '" .. tostring(p_Command.name) .. "'. " .. s_Text
+	end
+
+	self:LeaveOutOfLoad(s_Text)
 end
 
 --- Client finished spawning the previous batch -> release the next one.
@@ -449,8 +490,6 @@ function ServerTransactionManager:OnClientReady(p_Player)
 	-- Editor-authored assets the same way: a client builds them from their recipes before it replays
 	-- the spawns that name them.
 	AssetManager:SendLibraryTo(p_Player)
-	-- Vehicle parts before the object sync: the vehicles it spawns must build from the parted chassis.
-	VehiclePartManager:SendLayerTo(p_Player)
 	-- The terrain layer: the transaction resync below replays game objects only, never terrain.
 	TerrainEditManager:SendLayerTo(p_Player)
 	self:SyncClient(p_Player, 0)
@@ -825,6 +864,11 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 				end
 
 				self:KeepUnplaced(s_Saved)
+
+				-- LoadState names an object that can still come.
+				if s_Saved.commands == nil then
+					self:LeaveOutCommand(l_Command, s_Reason)
+				end
 			else
 				self:KeepDeleted(l_Command)
 			end

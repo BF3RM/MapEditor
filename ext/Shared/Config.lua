@@ -65,7 +65,7 @@ ME_CONFIG = {
 
 	-- Editor-authored assets (AssetFactory): entity data types an asset may carry as a MEMBER (a
 	-- component of a new GameObject), by exact type name, in ADDITION to COMPONENT_ADD_ALLOWED.
-	-- ReferenceObjectData and its subtypes (a nested blueprint, a vehicle spawner) are always allowed:
+	-- ReferenceObjectData and its subtypes (a nested blueprint) are always allowed, except spawners:
 	-- they reference whole blueprints. ALLOWLIST for the same reason as above: each type listed was
 	-- measured through build / spawn / delete on the dedicated server (docs/VERIFICATION.md).
 	ASSET_MEMBER_ALLOWED = {
@@ -81,14 +81,6 @@ ME_CONFIG = {
 	ASSET_MEMBER_INDEX = 'position',
 	-- How asset containers are made: 'ctor' (guid constructor) or 'clone' (Clone() of a template).
 	ASSET_BUILD = 'ctor',
-	-- Vehicle parts (Modules/VehicleParts.lua): also file each part container in the vehicle's own
-	-- partition (DatabasePartition:AddInstance), so it is resolvable by guid like stock data.
-	VEHICLE_PART_ADD_INSTANCE = true,
-	-- Respawn the editor's instances of a vehicle once every realm holds its new chassis (false: they
-	-- keep the old one until they next spawn).
-	VEHICLE_PART_RESPAWN = true,
-	-- Apply vehicle parts inside Partition:Loaded (true) or only at Level:Loaded (false). Bisect knob.
-	VEHICLE_PART_APPLY_AT_PARTITION_LOAD = true,
 
 	-- Seconds a freshly spawned object waits before the overrides it was spawned WITH are applied
 	-- (GameObjectManager:OnPendingOverridesPump). Applying them a frame after the spawn tore down

@@ -706,8 +706,6 @@ export class THREEManager {
 	}
 
 	public focus() {
-		const scope = this;
-
 		// Frame the SELECTION BOUNDS (like Unreal's "Frame Selected"): use the combined
 		// world-space bounding SPHERE of all selected objects (not the pivot) so framing is
 		// correct regardless of object size or an offset pivot.
@@ -715,16 +713,22 @@ export class THREEManager {
 		if (!bounds) {
 			return;
 		}
-		const { center } = bounds;
-		const radius = bounds.radius || 1.5; // one object without a box -> small default
+		this.frame(bounds.center, bounds.radius || 1.5); // one object without a box -> small default
+	}
 
-		// Distance for the whole sphere to fit inside the narrower side of the Level panel,
-		// plus a framing margin, clamped.
+	// Distance for the whole sphere to fit inside the narrower side of the Level panel,
+	// plus a framing margin, clamped.
+	private frameDistance(radius: number) {
 		const scale = this.viewScale();
 		const halfWidth = ((levelView.right - levelView.left) / 2) * scale.x;
 		const halfHeight = ((levelView.top - levelView.bottom) / 2) * scale.y;
-		let distance = (radius / Math.min(halfWidth, halfHeight)) * 1.3;
-		distance = THREE.MathUtils.clamp(distance, 1.5, 600);
+		return THREE.MathUtils.clamp((radius / Math.min(halfWidth, halfHeight)) * 1.3, 1.5, 600);
+	}
+
+	/** Looks at a sphere from the current angle. */
+	public frame(center: THREE.Vector3, radius: number) {
+		const scope = this;
+		const distance = this.frameDistance(radius);
 
 		// Move along the CURRENT view direction (preserves the viewing angle) and re-centre
 		// on the bounds centre.
@@ -753,9 +757,26 @@ export class THREEManager {
 	public focusFrom(pitch: number, yaw: number) {
 		if (editor.selectionGroup.selectedGameObjects.length === 0) return;
 
+		this.turnTo(pitch, yaw);
+		this.focus();
+	}
+
+	/** Frames a sphere from a side where nothing stands before it. */
+	public async frameFree(center: THREE.Vector3, radius: number) {
+		const { x, y, z } = center;
+		const distance = this.frameDistance(radius);
+		try {
+			const { pitch, yaw } = await window.vext.request('FreeView', { point: { x, y, z }, radius, distance });
+			this.turnTo(pitch, yaw);
+		} catch {
+			// From the current angle.
+		}
+		this.frame(center, radius);
+	}
+
+	private turnTo(pitch: number, yaw: number) {
 		const { degToRad } = THREE.MathUtils;
 		this.camera.quaternion.setFromEuler(new THREE.Euler(degToRad(pitch), degToRad(yaw), 0, 'YXZ'));
-		this.focus();
 	}
 
 	// The point to orbit or zoom around: the selection, or a point ahead of the camera without one.

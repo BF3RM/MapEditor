@@ -11,7 +11,6 @@ import VEXTInterface from './modules/VEXT';
 
 import { GameObjectParentData } from './types/GameObjectParentData';
 import { BlueprintManager } from './modules/BlueprintManager';
-import { EditorUI } from './modules/EditorUI';
 import { SelectionGroup } from './types/SelectionGroup';
 import { Config } from './modules/Config';
 import { Blueprint } from './types/Blueprint';
@@ -33,13 +32,13 @@ import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
 import { TerrainBrush } from './modules/TerrainBrush';
+import { deleteVehicle } from './modules/VehicleCopies';
 
 export default class Editor {
 	public config = new Config();
 	public editorCore = new EditorCore();
 	public debug: boolean;
 	public threeManager: THREEManager;
-	public ui: EditorUI;
 	public history = new History(this);
 	public blueprintManager = new BlueprintManager();
 	public gameContext = new GameContext();
@@ -59,7 +58,6 @@ export default class Editor {
 
 	constructor(debug: boolean = false) {
 		this.debug = debug;
-		this.ui = new EditorUI(debug);
 		this.threeManager = new THREEManager(debug);
 
 		// Commands
@@ -277,7 +275,7 @@ export default class Editor {
 		const scope = this;
 		const commands: Command[] = [];
 		this.selectionGroup.selectedGameObjects.forEach((selectedGameObject) => {
-			if (selectedGameObject) {
+			if (selectedGameObject && !deleteVehicle(selectedGameObject)) {
 				commands.push(new DeleteGameObjectCommand(selectedGameObject.getSpawnData()));
 			}
 		});

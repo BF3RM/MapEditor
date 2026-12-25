@@ -185,8 +185,8 @@ The editor does not look at the version. It measures each level, so in a newer V
   - the server is frozen: every player's toolbar offers *Load this project at the next server start*;
   - only this client is frozen: restart the game and rejoin. The server and the other players are fine.
 - **A project loads without a level reload when it can,** so nobody's terrain freezes: same map and mode,
-  nothing edited on the level yet (no command run, no blueprint layer, vehicle parts or terrain strokes),
-  every bundle it needs mounted, and no vehicle parts in the project. That is the case right after a
+  nothing edited on the level yet (no command run, no blueprint layer or terrain strokes),
+  and every bundle it needs mounted. That is the case right after a
   server start. Otherwise it reloads the level, as before.
 - **A project load that reloads the level carries its terrain** while the server is still live: its
   strokes become the layer before the round restarts, on the server and every client, and the engine

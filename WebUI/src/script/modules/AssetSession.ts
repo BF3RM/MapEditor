@@ -540,7 +540,7 @@ export async function showGuest(asset: Asset, save: GuestSave) {
 	session.owner = true;
 	session.revision = asset.revision;
 	session.error = null;
-	session.status = 'The weapon shows a change when its model is built.';
+	session.status = 'You see a change when the model is built.';
 	session.asset = Object.freeze(asset);
 }
 

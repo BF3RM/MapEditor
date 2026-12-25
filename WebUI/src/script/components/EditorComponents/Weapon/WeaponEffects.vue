@@ -1,167 +1,42 @@
 <template>
-	<div v-if="document.effective && owner && (!isSearch || hasMatch)">
-		<div v-if="isSearch" class="section" @click="openPage">Effects</div>
-		<div v-if="sources.length > 1 && views.length" class="line">
-			<div class="label">Fired</div>
-			<SelectMenu
-				class="grow"
-				:value="source.value"
-				:options="sources"
-				@input="soundsAndEffects.attachment = $event"
-			/>
-		</div>
-
-		<template v-for="view in views">
-			<div :key="view.id" class="group">{{ view.label }}</div>
-			<EffectRow
-				v-for="row in view.rows"
-				:key="view.id + row.index"
-				:label="row.label"
-				:effect="row.effect"
-				:near="row.name"
-				:play-key="row.key"
-				:changed="row.changed"
-				:removable="row.added"
-				:movable="true"
-				:editable="editable"
-				:open="placed === row.key"
-				@choose="choose(row, $event)"
-				@play="play(row)"
-				@restore="restore(row)"
-				@remove="remove(view.id, row.index)"
-				@edit="edit(row)"
-				@move="placed = placed === row.key ? '' : row.key"
-			>
-				<EffectPosition
-					v-if="placed === row.key"
-					:document="document"
-					:owner="owner"
-					:entry="row.entry"
-					:visible="visible"
+	<ShotEffects
+		v-if="source"
+		:holder="holder"
+		:shot="source.owner"
+		:primary="records.primary.owner"
+		:projectile="projectile"
+		:explosion="projectile === document.model.projectile ? document.model.explosion : null"
+		:noShots="source.value && 'Without an effect here the weapon\'s own effects play.'"
+		:visible="visible"
+		:search="search"
+	>
+		<template #default="{ hasShots }">
+			<div v-if="search.trim()" class="section" @click="openPage">Effects</div>
+			<div v-if="sources.length > 1 && hasShots" class="line">
+				<div class="label">Fired</div>
+				<SelectMenu
+					class="grow"
+					:value="source.value"
+					:options="sources"
+					@input="soundsAndEffects.attachment = $event"
 				/>
-			</EffectRow>
-			<div v-if="source.value && !view.rows.length" :key="view.id + 'none'" class="muted">
-				Without an effect here the weapon's own effects play.
 			</div>
-			<Picker
-				v-if="!isSearch"
-				:key="view.id + 'add'"
-				class="add"
-				label=""
-				current="Add an effect..."
-				:options="allEffects"
-				@open="readEffects"
-				@input="add(view.id, $event)"
-			/>
 		</template>
-
-		<template v-if="heat">
-			<div class="group">When it overheats</div>
-			<EffectRow
-				v-bind="heat.props"
-				:movable="true"
-				:editable="editable"
-				:open="placed === heat.key"
-				@choose="choose(heat, $event)"
-				@play="play(heat)"
-				@restore="restore(heat)"
-				@edit="edit(heat)"
-				@move="placed = placed === heat.key ? '' : heat.key"
-			>
-				<EffectPosition
-					v-if="placed === heat.key"
-					:document="document"
-					:owner="heat.owner"
-					entry="OverHeat.OverHeatEffect"
-					:visible="visible"
-					:overheats="true"
-				/>
-			</EffectRow>
-		</template>
-
-		<template v-if="projectileRows.length">
-			<div class="group">Projectile</div>
-			<EffectRow
-				v-for="row in projectileRows"
-				:key="row.key"
-				v-bind="row.props"
-				@choose="choose(row, $event)"
-				:editable="editable"
-				@play="playProjectile(row)"
-				@restore="restore(row)"
-				@edit="edit(row)"
-			>
-				<EffectPreview
-					v-if="previewed === row.key && row.effect"
-					ref="preview"
-					:effect="row.effect"
-					:play-key="row.key"
-					:moving="row.field !== 'DetonationEffect'"
-					:visible="visible"
-				/>
-			</EffectRow>
-			<div v-if="tracer && !isSearch" class="muted text">{{ tracer }}</div>
-		</template>
-
-		<WeaponImpacts v-if="showsImpacts" :document="document" :projectile="projectile" :visible="visible" />
-	</div>
+	</ShotEffects>
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
-import { fieldState, recordOf } from '@/script/modules/Gameplay';
-import type { RecordRef } from '@/script/modules/Gameplay';
-import { matcher } from '@/script/modules/Utils';
-import { currentValue, fieldAt, referenceAt, targetOf, valueAt } from '@/script/modules/WeaponData';
-import type { Owner, RefValue } from '@/script/modules/WeaponData';
+import type { Owner } from '@/script/modules/GameplayRecords';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import Picker from './WeaponAmmunitionPicker.vue';
-import EffectPreview from './WeaponEffectPreview.vue';
-import EffectPosition from './WeaponEffectPosition.vue';
-import EffectRow from './WeaponEffectRow.vue';
-import {
-	addEffect,
-	effectOptions,
-	entryTransform,
-	fireLabel,
-	fireLists,
-	fireSources,
-	listLength,
-	loadedEffects,
-	openEffect,
-	playEffect,
-	removeEffect,
-	restoreEffect,
-	shownSource,
-	soundsAndEffects
-} from './WeaponEffects';
-import type { FireView, LoadedEffect } from './WeaponEffects';
-import WeaponImpacts from './WeaponImpacts.vue';
+import type { EffectHolder } from '../Gameplay/Effects';
+import ShotEffects from '../Gameplay/ShotEffects.vue';
+import { placeHandle } from './WeaponAttachments';
+import { fireSources, shownSource, soundsAndEffects } from './WeaponEffects';
 
-interface Row {
-	key: string;
-	owner: Owner;
-	// The field that names the effect.
-	field: string;
-	label: string;
-	effect: RefValue | null;
-	// The name of the effect that the row had before the author changed it.
-	name: string;
-	changed: boolean;
-}
-
-interface FireRow extends Row {
-	// The element of the list, such as FireEffects1p[0].
-	entry: string;
-	index: number;
-	added: boolean;
-}
-
-const viewLabels: Record<FireView, string> = { first: 'What the player sees', third: 'What other players see' };
-
-// The effects of a weapon and of what it fires. Every choice is for this weapon only.
-@Component({ components: { EffectPosition, EffectPreview, EffectRow, Picker, SelectMenu, WeaponImpacts } })
+// The effects of a weapon, or those of an attachment that replace them.
+@Component({ components: { SelectMenu, ShotEffects } })
 export default class WeaponEffects extends Vue {
 	@Prop({ required: true }) document!: WeaponDocumentState;
 	@Prop({ default: false }) visible!: boolean;
@@ -169,31 +44,14 @@ export default class WeaponEffects extends Vue {
 	@Prop({ default: '' }) search!: string;
 
 	soundsAndEffects = soundsAndEffects;
-	// The key of the row whose position is open.
-	placed = '';
-	// The key of the row whose preview is open.
-	previewed = '';
-	effects: readonly LoadedEffect[] = Object.freeze(loadedEffects());
 
-	readEffects() {
-		this.effects = Object.freeze(loadedEffects());
-	}
-
-	get isSearch() {
-		return !!this.search.trim();
-	}
-
-	get hasWords() {
-		return matcher(this.search);
-	}
-
-	matches(group: string, { label, effect }: Row) {
-		const name = (effect && this.names.get(effect.instance)) || '';
-		return this.hasWords([group, label, 'effect', name].join(' '));
-	}
-
-	get hasMatch() {
-		return !!(this.views.length || this.heat || this.projectileRows.length || this.showsImpacts);
+	get holder(): EffectHolder {
+		const { document } = this;
+		return {
+			row: document.asset.row,
+			edit: (owner, field, value) => editWeapon(document, owner, field, value),
+			showHandle: (handle) => placeHandle(document, handle)
+		};
 	}
 
 	openPage() {
@@ -202,166 +60,28 @@ export default class WeaponEffects extends Vue {
 		this.document.search = '';
 	}
 
-	// The records with the lists: the weapon's, and those of attachments that replace them.
+	get records() {
+		return this.document.effective!.records;
+	}
+
+	get projectile(): Owner | null {
+		return this.records.projectile.owner;
+	}
+
+	// The records with the lists of a shot: the weapon's, and those of attachments that replace them.
 	get sources() {
-		const { primary } = this.document.effective!.records;
-		return fireSources(this.document, 'WeaponFiringEffectsModifier', primary.owner);
+		if (!this.document.effective) return [];
+		return fireSources(this.document, 'WeaponFiringEffectsModifier', this.records.primary.owner);
 	}
 
 	get source() {
 		return shownSource(this.document, 'WeaponFiringEffectsModifier', this.sources);
 	}
-
-	get owner(): Owner | null {
-		return this.source?.owner || null;
-	}
-
-	get names() {
-		return new Map(this.effects.map((effect) => [effect.instance, effect.name]));
-	}
-
-	get allEffects() {
-		return effectOptions([...this.effects], 'fx/weapons/muzzleflashes/generic/x');
-	}
-
-	row(owner: Owner, field: string, label: string): Row {
-		const state = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
-		const stock = state.stock as RefValue | null | undefined;
-		return {
-			key: targetOf(owner, field).instance + field,
-			owner,
-			field,
-			label,
-			effect: referenceAt(owner, field),
-			name: (stock && this.names.get(stock.instance)) || '',
-			changed: state.changed
-		};
-	}
-
-	fireRows(view: FireView): FireRow[] {
-		const owner = this.owner!;
-		const list = fireLists[view];
-		const { stock } = fieldState(targetOf(owner, list), valueAt(owner.instance, list));
-		const shipped = Array.isArray(stock) ? stock.length : 0;
-		return Array.from({ length: listLength(owner, list) }, (_, index) => {
-			const entry = `${list}[${index}]`;
-			const added = index >= shipped;
-			const row = this.row(owner, entry + '.Effect', '');
-			const effect = row.effect && this.names.get(row.effect.instance);
-			return {
-				...row,
-				label: added && shipped ? 'Added effect' : fireLabel(row.name || effect || ''),
-				changed: row.changed && !added,
-				entry,
-				index,
-				added
-			};
-		});
-	}
-
-	get views() {
-		return (Object.keys(fireLists) as FireView[])
-			.map((id) => ({
-				id,
-				label: viewLabels[id],
-				rows: this.fireRows(id).filter((row) => this.matches(viewLabels[id], row))
-			}))
-			.filter(({ rows }) => !this.isSearch || rows.length);
-	}
-
-	withProps(row: Row) {
-		const { label, effect, name, changed } = row;
-		return { ...row, props: { label, effect, near: name, playKey: row.key, changed } };
-	}
-
-	get heat() {
-		const { owner } = this.document.effective!.records.primary;
-		if (!owner || !currentValue(owner, 'OverHeat.HeatPerBullet')) return null;
-		const row = this.row(owner, 'OverHeat.OverHeatEffect.Effect', 'Steam');
-		return this.matches('When it overheats', row) ? this.withProps(row) : null;
-	}
-
-	get projectile() {
-		return this.document.effective!.records.projectile.owner;
-	}
-
-	get showsImpacts() {
-		return !!this.projectile && this.hasWords('Where it hits, impact effect and sound on every surface');
-	}
-
-	get projectileRows() {
-		const { projectile } = this;
-		const { explosion } = this.document.model!;
-		const rows: Row[] = [];
-		if (projectile && fieldAt(projectile.instance, 'TrailEffect'))
-			rows.push(this.row(projectile, 'TrailEffect', 'Trail'));
-		if (projectile && fieldAt(projectile.instance, 'EngineEffect'))
-			rows.push(this.row(projectile, 'EngineEffect', 'Engine'));
-		if (projectile === this.document.model!.projectile && explosion)
-			rows.push(this.row(explosion, 'DetonationEffect', 'Explosion'));
-		return rows.filter((row) => this.matches('Projectile', row)).map(this.withProps);
-	}
-
-	// Only some bullets of a magazine have a trail.
-	get tracer() {
-		const { owner } = this.document.effective!.records.primary;
-		const { projectile } = this;
-		if (!owner || projectile?.instance.typeName !== 'BulletEntityData' || !referenceAt(projectile, 'TrailEffect'))
-			return '';
-		const every = Number(currentValue(owner, 'Ammo.TraceFrequency'));
-		if (!every) return 'No bullet of this weapon shows its trail.';
-		return every === 1 ? 'Every bullet shows its trail.' : `One in ${every} bullets shows its trail.`;
-	}
-
-	// A stock weapon has no records of its own.
-	get editable() {
-		return this.document.asset.row.origin === 'project';
-	}
-
-	edit(row: Row) {
-		const { partition, instance } = targetOf(row.owner, row.field);
-		const place = { target: { partition, instance }, field: row.field };
-		const label = row.field.startsWith(fireLists.third) ? row.label + ' for others' : row.label;
-		openEffect(this.document, label, row.effect!, place);
-	}
-
-	choose(row: Row, effect: RecordRef) {
-		return editWeapon(this.document, row.owner, row.field, effect);
-	}
-
-	restore(row: Row) {
-		return restoreEffect(this.document, row.owner, row.field);
-	}
-
-	add(view: FireView, choice: string) {
-		addEffect(this.document, this.owner!, fireLists[view], recordOf(choice)).catch(() => undefined);
-	}
-
-	remove(view: FireView, index: number) {
-		this.placed = '';
-		removeEffect(this.document, this.owner!, fireLists[view], index).catch(() => undefined);
-	}
-
-	play(row: Row) {
-		const { partition, instance } = this.document.asset.row;
-		playEffect(row.key, {
-			effect: row.effect!,
-			where: 'weapon',
-			asset: { partition, instance },
-			transform: entryTransform(row.owner, row.field.replace(/\.Effect$/, ''))
-		});
-	}
-
-	// An explosion stays where it is. The others follow the projectile.
-	playProjectile(row: Row) {
-		if (this.previewed === row.key) (this.$refs.preview as EffectPreview[])[0].play();
-		else this.previewed = row.key;
-	}
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .section {
 	margin: 10px 0 4px;
@@ -369,14 +89,6 @@ export default class WeaponEffects extends Vue {
 	font-weight: 700;
 	cursor: pointer;
 }
-.group {
-	margin: 10px 0 2px;
-	color: #8d96a0;
-}
 @include line;
 @include label;
-.add ::v-deep .label {
-	flex-basis: 0;
-}
-@include text;
 </style>

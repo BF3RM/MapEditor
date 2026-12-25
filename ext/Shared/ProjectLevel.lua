@@ -94,6 +94,8 @@ end
 
 -- The unlock identifiers with an entry of this mod in the client's menu.
 local menuIdentifiers = {}
+-- The names of those entries by identifier.
+local menuNames = {}
 
 -- The bundles of other weapons with first person models of attachments: the bundle of a weapon -> a list of names. Every
 -- held weapon loads its own bundle, and only the files that it shows.
@@ -159,14 +161,16 @@ local function FindItemDescription(p_Asset, p_Identifier)
 	end
 end
 
----The names of weapons in the deployment screen, in the language of the player's game, by the identifier of the unlock.
+---The names of weapons, vehicles and upgrades of vehicles in the menus, in the language of the player's game, by their MenuIdentifier.
 ---Client only.
 function ProjectLevel.MenuNames()
 	local names = {}
 	local function Add(p_Asset)
 		for _, item in pairs(p_Asset.items) do
-			if item:Is('UIWeaponDescription') then
-				local description = UIWeaponDescription(item)
+			local description = item:Is('UIWeaponDescription') and UIWeaponDescription(item) or
+				item:Is('UIVehicleDescription') and UIVehicleDescription(item) or
+				item:Is('UIVehicleUnlockDescription') and UIVehicleUnlockDescription(item)
+			if description then
 				local name = UIManager:GetLocalizedText(description.name)
 				for _, identifier in pairs(description.itemIds) do
 					if name and name ~= '' and not names[identifier] then
@@ -218,9 +222,23 @@ local function SetPanel(p_Entry, p_Panel)
 	p_Entry.fireModeAuto = p_Panel.automatic
 end
 
----Gives new weapons and attachments their name and pictures in the deployment screen and the kill feed, in place of the
+-- The number by which the game finds the name and the pictures of a weapon, an attachment or a vehicle.
+local function MenuIdentifier(p_Item)
+	if p_Item:Is('VehicleBlueprint') then
+		return VehicleEntityData(VehicleBlueprint(p_Item).object).hudData.vehicleItemHash
+	end
+	return UnlockAssetBase(p_Item).identifier
+end
+
+---@param p_Spawner string the guid of the spawner of a new place for vehicles
+---@return string guid of the prefab that holds it until the level loads again
+function ProjectLevel.PlacePrefab(p_Spawner)
+	return EbxEdits.CopyGuid(p_Spawner, p_Spawner):lower()
+end
+
+---Gives new weapons, attachments and vehicles their name and pictures in the deployment screen and the kill feed, in place of the
 ---earlier list. Client only. The rest of an entry, such as the category, comes from the game's record it was made from.
----@param p_Weapons table[] unlock, source and picture (references to unlocks, picture optional), name, description,
+---@param p_Weapons table[] unlock, source and picture (references to unlocks or vehicles, picture optional), name, description,
 ---texture (the image in the bundle data.menuBundle, the same name with _small and _unlock is its icon and its large image)
 ---panel (the values for the information panel: magazine, otherProjectile, ammunition (name, optional), rate, single, burst, automatic, bolt)
 ---and files (for an attachment with a model of another weapon: the blueprint names of the weapon and of the other one, from)
@@ -229,13 +247,14 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 		UIManager:RemoveItemDescription(identifier)
 	end
 	menuIdentifiers = {}
+	menuNames = {}
 	SetAttachmentBundles(p_Weapons)
 	if #p_Weapons == 0 then return end
 
 	local metadata = UIItemDescriptionAsset(ResourceManager:SearchForDataContainer('UI/UIMetadata'))
 	local function DescriptionOf(p_Unlock)
 		local unlock = EbxEdits.Find(p_Unlock)
-		return unlock and FindItemDescription(metadata, UnlockAssetBase(unlock).identifier)
+		return unlock and FindItemDescription(metadata, MenuIdentifier(unlock))
 	end
 
 	for _, weapon in ipairs(p_Weapons) do
@@ -255,7 +274,9 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 				SetPanel(entry, weapon.panel)
 			end
 			local picture = weapon.picture and DescriptionOf(weapon.picture)
-			if weapon.texture then
+			if entry:Is('UIVehicleDescription') then
+				entry.texturePath = weapon.texture or picture and picture.texturePath or entry.texturePath
+			elseif weapon.texture then
 				entry.texturePath = weapon.texture
 				entry.iconTexturePath = weapon.texture .. '_small'
 				entry.unlockTexturePath = weapon.texture .. '_unlock'
@@ -264,13 +285,103 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 				entry.iconTexturePath = picture.iconTexturePath
 				entry.unlockTexturePath = picture.unlockTexturePath
 			end
-			local identifier = UnlockAssetBase(unlock).identifier
+			local identifier = MenuIdentifier(unlock)
 			if UIManager:AddItemDescription(identifier, entry) then
 				table.insert(menuIdentifiers, identifier)
+				menuNames[identifier] = entry.name
 			else
 				print('Could not name ' .. weapon.name .. ' in the menu: another item has its identifier')
 			end
 		end
+	end
+end
+
+-- The engine disconnects a player who sends more choices, and one of the message is that of the soldier.
+local MAX_VEHICLE_CHOICES = 36
+
+-- The upgrade tables that SetUpgradeTables gave the teams, as strings of their guids.
+local addedTables = {}
+
+-- The name of a table that VehicleUpgrades.lua made for one vehicle.
+local OWN_TABLE = '^Gameplay/Vehicles/Upgrades%x+$'
+
+-- The deployment screen shows an own table under the name of its vehicle.
+local function NameTable(p_Table, p_Vehicle)
+	local identifier = MenuIdentifier(p_Vehicle)
+	local metadata = ResourceManager:SearchForDataContainer('UI/UIMetadata')
+	local description = metadata and FindItemDescription(UIItemDescriptionAsset(metadata), identifier)
+	p_Table:MakeWritable()
+	p_Table.nameSid = menuNames[identifier] or description and description.name or p_Table.nameSid
+end
+
+local function EachEntity(p_Type, p_Visit)
+	local iterator = EntityManager:GetIterator(p_Type)
+	local entity = iterator:Next()
+	while entity do
+		p_Visit(entity)
+		entity = iterator:Next()
+	end
+end
+
+---The deployment screen and the message of a deploying player go through the upgrade tables of his team. This gives every
+---team also those of the vehicles that only the project has, in place of the earlier ones. Client only.
+---@param p_IsLeaving boolean|nil only takes the earlier ones away
+function ProjectLevel.SetUpgradeTables(p_IsLeaving)
+	local tables, isUsed, choices = {}, {}, 0
+	if not p_IsLeaving then
+		EachEntity('ClientVehicleSpawnEntity', function(p_Entity)
+			local vehicle = VehicleSpawnReferenceObjectData(p_Entity.data).blueprint
+			local customization = vehicle and VehicleEntityData(VehicleBlueprint(vehicle).object).hudData.customization
+			local guid = customization and tostring(customization.instanceGuid)
+			if guid and not isUsed[guid] then
+				isUsed[guid] = true
+				customization = VeniceVehicleCustomizationAsset(customization)
+				if customization.name:match(OWN_TABLE) then
+					NameTable(customization, vehicle)
+				end
+				choices = choices + #customization.customization.unlockParts
+				if choices <= MAX_VEHICLE_CHOICES then
+					table.insert(tables, customization)
+				else
+					print('Players cannot choose the upgrades of ' .. customization.nameSid .. ': a level can have ' ..
+						MAX_VEHICLE_CHOICES .. ' choices')
+				end
+			end
+		end)
+	end
+
+	local isAdded = {}
+	EachEntity('ClientTeamEntity', function(p_Entity)
+		local team = TeamEntityData(p_Entity.data).team
+		if not team then return end
+		team = TeamData(team)
+		local has = {}
+		for index = #team.vehicleCustomization, 1, -1 do
+			local guid = tostring(team.vehicleCustomization[index].instanceGuid)
+			if addedTables[guid] then
+				team:MakeWritable()
+				team.vehicleCustomization:erase(index)
+			else
+				has[guid] = true
+			end
+		end
+		for _, customization in ipairs(tables) do
+			local guid = tostring(customization.instanceGuid)
+			if not has[guid] then
+				team:MakeWritable()
+				team.vehicleCustomization:add(customization)
+				isAdded[guid] = true
+			end
+		end
+	end)
+	addedTables = isAdded
+end
+
+---A client gets the spawn points of the vehicles after the level, but before its player gets a team. Client only.
+function ProjectLevel.OnTeamChange(p_Player)
+	local player = PlayerManager:GetLocalPlayer()
+	if player and player.id == p_Player.id then
+		ProjectLevel.SetUpgradeTables()
 	end
 end
 
@@ -648,31 +759,208 @@ function ProjectLevel.TerrainMaterial(p_Index)
 	return names[MaterialOf(pair) + 1], names[(pair.physicsPropertyIndex & 0xFF) + 1]
 end
 
+---What a hit, an explosion or a crash of one material does to a physics property. nil when the level has no relation, so
+---the damage of a hit counts as it is.
+---@param p_Pair MaterialContainerPair|nil the material of the projectile, the explosion or the ground
+---@param p_Property integer an index from 0 to 255
+---@return MaterialRelationDamageData|nil
+function ProjectLevel.DamageOf(p_Pair, p_Property)
+	local grid = ImpactGrid()
+	if not grid then return end
+	local pair = MaterialContainerPair(p_Pair or grid.defaultMaterial)
+	local row = grid.materialIndexMap[(pair.physicsPropertyIndex & 0xFF) + 1]
+	local column = grid.materialIndexMap[p_Property + 1]
+	for _, relation in ipairs(grid.interactionGrid[row + 1].items[column + 1].physicsPropertyProperties) do
+		if relation:Is('MaterialRelationDamageData') then return MaterialRelationDamageData(relation) end
+	end
+end
+
+---False for the armor of a vehicle of another map that this level has no damage for. Weapons do nothing to it.
+---@param p_Property integer an index from 0 to 255
+function ProjectLevel.KnowsArmor(p_Property)
+	local grid = ImpactGrid()
+	return not grid or grid.materialIndexMap[p_Property + 1] ~= 0
+end
+
 -- The physics property of the belly of a soldier. The head takes more, the legs a little less.
 local BODY_PROPERTY = 66
 
----What a direct hit of a projectile on a soldier's body does: { factor, threshold }, as calculateDamage of the
----projectile entities reads it. nil when the level has no relation, so the damage counts as it is.
+---What a direct hit of a projectile on a soldier's body does: { factor, threshold }, see DamageOf.
 function ProjectLevel.BodyHit(p_Projectile)
-	local grid = ImpactGrid()
-	if not grid then return end
-	local pair = MaterialContainerPair(ProjectileEntityData(p_Projectile).materialPair or grid.defaultMaterial)
-	local row = grid.materialIndexMap[(pair.physicsPropertyIndex & 0xFF) + 1]
-	local column = grid.materialIndexMap[BODY_PROPERTY + 1]
-	for _, relation in ipairs(grid.interactionGrid[row + 1].items[column + 1].physicsPropertyProperties) do
-		if relation:Is('MaterialRelationDamageData') then
-			local damage = MaterialRelationDamageData(relation)
-			return { factor = damage.damageProtectionMultiplier, threshold = damage.damageProtectionThreshold }
+	local damage = ProjectLevel.DamageOf(ProjectileEntityData(p_Projectile).materialPair, BODY_PROPERTY)
+	return damage and { factor = damage.damageProtectionMultiplier, threshold = damage.damageProtectionThreshold }
+end
+
+-- The places whose vehicles start in the air: the guid of the spawner in lower case -> { height, speed }, in m above the
+-- place and in m/s.
+local vehicleStarts = {}
+
+function ProjectLevel.SetVehicleStarts(p_Starts)
+	vehicleStarts = p_Starts
+end
+
+-- The vehicles that a driver started already, by instance id.
+local started = {}
+
+-- Without a driver it would fall, so it waits on the ground for him.
+local function StartInTheAir(p_Vehicle, p_Player)
+	if next(vehicleStarts) == nil or p_Player == nil or p_Player.controlledEntryId ~= 0 or started[p_Vehicle.instanceId] then return end
+	local iterator = EntityManager:GetIterator('ServerVehicleSpawnEntity')
+	local entity = iterator:Next()
+	while entity do
+		local start = vehicleStarts[tostring(entity.data.instanceGuid):lower()]
+		for _, vehicle in ipairs(start and SpawnEntity(entity).spawnedControllables or {}) do
+			local at = SpatialEntity(p_Vehicle).transform:Clone()
+			-- Somebody drove it away and left it.
+			if vehicle.instanceId == p_Vehicle.instanceId and at.trans:Distance(SpatialEntity(entity).transform.trans) < 10 then
+				started[p_Vehicle.instanceId] = true
+				at.forward = Vec3(at.forward.x, 0, at.forward.z):Normalize()
+				at.up = Vec3(0, 1, 0)
+				at.left = at.up:Cross(at.forward)
+				at.trans = at.trans + Vec3(0, start.height, 0)
+				SpatialEntity(p_Vehicle).transform = at
+				PhysicsEntity(p_Vehicle).physicsEntityBase.linearVelocity = at.forward * start.speed
+				-- The vehicles that the game drops from a plane open it.
+				entity:FireEvent('DeployParachute')
+				return
+			end
 		end
+		entity = iterator:Next()
 	end
 end
+
+-- The numbers that SetSeatNumbers made, by guid: { enumeration, original = what the seat had }. A copy of a seat brings the
+-- number of its source. An enumeration lives as long as this handle.
+local ownNumbers = {}
+-- The seats that have one.
+local numberedSeats = {}
+
+-- The bundles with the poses of the running mod while they load, by the operation.
+local seatPoseLoad
+
+---The numbers for the pose of a soldier in a seat that no vehicle of the level uses. The package of a number comes with every
+---vehicle that uses it.
+---@param p_Numbers table[] { number, package }, the best one first
+---@return integer[]
+function ProjectLevel.FreeSeatNumbers(p_Numbers)
+	local free = {}
+	for _, entry in ipairs(p_Numbers) do
+		if not entry.package or not ResourceManager:SearchForDataContainer(entry.package) then
+			-- A decoded JSON has only floats.
+			table.insert(free, math.tointeger(entry.number))
+		end
+	end
+	return free
+end
+
+local function StockEnumeration(p_Seat)
+	local enumeration = p_Seat.antEntryEnumeration
+	local own = enumeration and ownNumbers[tostring(enumeration.instanceGuid)]
+	if own then
+		return own.original and EbxEdits.Find(own.original)
+	end
+	return enumeration
+end
+
+---The number that a seat has in the game, also while SetSeatNumbers gives it another one.
+---@param p_Seat EntryComponentData
+function ProjectLevel.StockSeatNumber(p_Seat)
+	local enumeration = StockEnumeration(p_Seat)
+	if enumeration then
+		return AntEnumeration(enumeration).value
+	end
+	return p_Seat:Is('PlayerEntryComponentData') and PlayerEntryComponentData(p_Seat).antEntryId or 0
+end
+
+---Gives seats the numbers of their own poses, in place of the earlier list. The server and all clients need the same list.
+---The game reads the number when a soldier takes the seat.
+---@param p_List table[] seats, references to their EntryComponentData, and number
+---@return boolean complete false while a seat of the list does not exist
+function ProjectLevel.SetSeatNumbers(p_List)
+	if #numberedSeats == 0 then
+		-- Those of the last level.
+		ownNumbers = {}
+	end
+	for _, reference in ipairs(numberedSeats) do
+		local seat = EbxEdits.Find(reference)
+		if seat then
+			seat = Writable(seat)
+			seat.antEntryEnumeration = StockEnumeration(seat)
+		end
+	end
+	numberedSeats = {}
+
+	local complete = true
+	for _, pose in ipairs(p_List) do
+		for _, reference in ipairs(pose.seats) do
+			local seat = EbxEdits.Find(reference)
+			if seat then
+				seat = Writable(seat)
+				local original = StockEnumeration(seat)
+				local guid = MathUtils:RandomGuid()
+				local enumeration = AntEnumeration(guid)
+				enumeration.value = math.tointeger(pose.number)
+				ownNumbers[tostring(guid)] = { enumeration = enumeration, original = original and EbxEdits.Reference(original) }
+				seat.antEntryEnumeration = enumeration
+				table.insert(numberedSeats, reference)
+			else
+				complete = false
+			end
+		end
+	end
+	return complete
+end
+
+-- The poses of the mod for soldiers in seats: { seats, bundle, isOpen, numbers }. The server and all clients have the same
+-- vehicles, so each finds the same numbers. A pose has a bundle for each number.
+local function UseSeatPoses(p_Poses)
+	local taken, list, bundles = {}, {}, {}
+	for _, pose in ipairs(p_Poses) do
+		local number
+		for _, free in ipairs(ProjectLevel.FreeSeatNumbers(pose.numbers)) do
+			local key = tostring(pose.isOpen) .. free
+			if not number and not taken[key] then
+				number = free
+				taken[key] = true
+			end
+		end
+		if number then
+			table.insert(list, { seats = pose.seats, number = number })
+			table.insert(bundles, pose.bundle .. '_' .. number)
+		else
+			print('The vehicles of this level leave no number for the pose ' .. pose.name .. ', so the seat has the pose of the game')
+		end
+	end
+	if not ProjectLevel.SetSeatNumbers(list) then
+		print('Could not find every seat with an own pose')
+	end
+	if #bundles > 0 then
+		seatPoseLoad = ResourceManager:BeginLoadData(ResourceCompartment.ResourceCompartment_Game, bundles)
+	end
+end
+
+Events:Subscribe('Engine:Update', function()
+	if seatPoseLoad and ResourceManager:PollBundleOperation(seatPoseLoad) then
+		if not ResourceManager:EndLoadData(seatPoseLoad) then
+			print('Could not load the poses of the seats')
+		end
+		seatPoseLoad = nil
+	end
+end)
 
 -- Release the level's containers before the engine clears their compartment.
 local function OnLevelDestroy()
 	ProjectLevel.SetImpacts({})
+	ProjectLevel.SetSeatNumbers({})
+	ProjectLevel.SetVehicleStarts({})
+	if seatPoseLoad then
+		ResourceManager:CancelBundleOperation(seatPoseLoad)
+		seatPoseLoad = nil
+	end
 	if SharedUtils:IsClientModule() then
 		ProjectLevel.SetWeaponMenu({})
 		ProjectLevel.SetScopeLenses({})
+		ProjectLevel.SetUpgradeTables(true)
 	end
 	levelName = nil
 	variations = {}
@@ -772,27 +1060,9 @@ local function Hold(p_PartitionGuid, p_Records)
 	return false
 end
 
-local function MissingPartition(p_Value)
-	if type(p_Value) ~= 'table' then
-		return nil
-	end
-	if p_Value.partition and p_Value.instance then
-		if not EbxEdits.IsNullReference(p_Value) and (held[p_Value.partition:lower()] or
-				ResourceManager:FindDatabasePartition(Guid(p_Value.partition)) == nil) then
-			return p_Value.partition:lower()
-		end
-		return nil
-	end
-	for _, value in pairs(p_Value) do
-		local missing = MissingPartition(value)
-		if missing then
-			return missing
-		end
-	end
-end
-
 local function ApplyOrWait(p_Container, p_Record)
-	local missing = MissingPartition(p_Record.value) or MissingPartition(p_Record.element and p_Record.element.fields)
+	local missing = EbxEdits.MissingPartition(p_Record.value, held) or
+		EbxEdits.MissingPartition(p_Record.element and p_Record.element.fields, held)
 	if missing then
 		waiting[missing] = waiting[missing] or {}
 		table.insert(waiting[missing], p_Record)
@@ -863,6 +1133,11 @@ function ProjectLevel.MountExpansionChunks()
 	end
 end
 
+-- data.light is the record of the light that was baked for the level: { level, superbundle, bundle, strength }.
+local function HasLight()
+	return data.light ~= nil and levelName == data.light.level
+end
+
 local function OnLoadResources(name, gameMode)
 	RevertArrayEdits()
 	waiting = {}
@@ -871,7 +1146,6 @@ local function OnLoadResources(name, gameMode)
 	inserted = false
 	subWorldInserted = false
 	levelName = nil
-	insertedBundles = {}
 	if IsProjectLevel(name, gameMode) then
 		levelName = name:lower()
 		for _, superBundle in ipairs(dependencies.superBundles) do
@@ -881,6 +1155,9 @@ local function OnLoadResources(name, gameMode)
 		-- A project that only changes level objects or shaders has no bundle of its own.
 		if data.superbundle then
 			ResourceManager:MountSuperBundle(data.superbundle)
+		end
+		if HasLight() then
+			ResourceManager:MountSuperBundle(data.light.superbundle)
 		end
 		-- Partitions that stay loaded from an earlier level do not load again. Their copies come first, because the
 		-- records of any of them may name one.
@@ -902,8 +1179,8 @@ end
 
 -- Load the project's bundle with the level bundle that holds its references, in the same compartment. The dependency
 -- bundles go directly before the level bundle, or after it when it is their main bundle, unless the list already has
--- them. The project's bundle comes last, after everything it references. The project's terrain bundle goes first,
--- before the level bundle: its streaming tree has the stock name, and the first bundle that carries a name wins.
+-- them. The project's bundle comes last, after everything it references. The bundles of the project's terrain and light
+-- go first, before the level bundle: they have resources with stock names, and the first bundle that carries a name wins.
 local function OnLoadBundles(hook, bundles, compartment)
 	if not levelName then return end
 	-- The menu finds textures only in the compartment of the interface, which loads after the level.
@@ -934,6 +1211,8 @@ local function OnLoadBundles(hook, bundles, compartment)
 				listed[other:lower()] = true
 			end
 			local position = i
+			-- A restart keeps the level's bundles and does not come here, but their registries need network ids again.
+			insertedBundles = {}
 			local function Insert(p_Bundle)
 				if not listed[p_Bundle:lower()] then
 					table.insert(bundles, position, p_Bundle)
@@ -944,6 +1223,9 @@ local function OnLoadBundles(hook, bundles, compartment)
 			end
 			if data.terrainBundle then
 				Insert(data.terrainBundle)
+			end
+			if HasLight() then
+				Insert(data.light.bundle)
 			end
 			for _, dependency in ipairs(dependencies.before) do
 				Insert(dependency)
@@ -1185,7 +1467,26 @@ local function ChangeLevelObject(p_Change)
 	end
 end
 
+-- Adds the new places for vehicles to the level or its game mode.
+local function AddVehiclePlaces(p_Level)
+	for _, place in ipairs(data.vehiclePlaces or {}) do
+		local world = EbxEdits.Find(place.target)
+		-- Without it the places belong to another game mode of the map.
+		if world then
+			ApplyRecord(world, place)
+			local spawner = EbxEdits.Find({ partition = place.target.partition, instance = place.element.guid })
+			if spawner then
+				spawner = Writable(spawner)
+				spawner.indexInBlueprint = #SubWorldData(world).objects - 1
+				AddToRegistry(RegistryOf(p_Level, ResourceManager:FindDatabasePartition(spawner.partitionGuid).compartment),
+					'referenceObjectRegistry', spawner)
+			end
+		end
+	end
+end
+
 local function ChangeLevelObjects(p_Level)
+	AddVehiclePlaces(p_Level)
 	local changes = {}
 	for _, change in ipairs(data.vanilla) do
 		-- Without the partition the object belongs to another game mode of the map.
@@ -1357,6 +1658,8 @@ local function OnRegisterEntityResources()
 	for _, guid in ipairs(EbxEdits.Register(data.edits or {}, ResourceCompartment.ResourceCompartment_Game)) do
 		print('Could not register the copy ' .. guid .. ': it does not exist')
 	end
+	UseSeatPoses(data.seatPoses or {})
+	ProjectLevel.SetVehicleStarts(data.vehicleStarts or {})
 	if not data.weaponMenu then return end
 	if SharedUtils:IsClientModule() then
 		ProjectLevel.SetWeaponMenu(data.weaponMenu)
@@ -1377,6 +1680,11 @@ local function OnClientLevelLoaded()
 		else
 			print('Could not load the edited surface ' .. shader.surfaceKey)
 		end
+	end
+
+	-- The game takes the strength back at the end of the level.
+	if HasLight() then
+		LightGrid:SetStrength(data.light.strength, data.light.strength, data.light.strength)
 	end
 
 	if next(materials) == nil then return end
@@ -1558,6 +1866,7 @@ function ProjectLevel.Start(p_Data)
 
 	if SharedUtils:IsClientModule() then
 		table.insert(subscriptions, Events:Subscribe('Level:Loaded', OnClientLevelLoaded))
+		table.insert(subscriptions, Events:Subscribe('Player:TeamChange', ProjectLevel.OnTeamChange))
 		table.insert(subscriptions, Events:Subscribe('Level:Destroy', RevertShaders))
 	end
 	if data.asset then
@@ -1582,6 +1891,8 @@ function ProjectLevel.Stop()
 		ProjectLevel.SetScopeLenses({})
 	end
 	ProjectLevel.SetImpacts({})
+	ProjectLevel.SetSeatNumbers({})
+	ProjectLevel.SetVehicleStarts({})
 
 	data = nil
 	levelName = nil
@@ -1639,7 +1950,34 @@ Events:Subscribe('Extension:Loaded', function()
 	if level and IsProjectLevel(level, SharedUtils:GetCurrentGameMode()) then
 		ProjectLevel.SetImpacts(data.impacts or {})
 		ProjectLevel.SetLoadouts(data.loadouts or {})
+		ProjectLevel.SetVehicleStarts(data.vehicleStarts or {})
 	end
+end)
+
+-- The game counts points and statistics by categories of vehicles, which it reads once, when the server starts. A new
+-- vehicle counts as the one that it was made from.
+Events:Subscribe('Partition:Loaded', function(p_Partition)
+	if not (data and data.statistics) or p_Partition.name:lower() ~= 'persistence/statcategories/vehiclecategories' then return end
+	for _, instance in pairs(p_Partition.instances) do
+		if instance:Is('StatsCategoryVehicleData') then
+			local category = StatsCategoryVehicleData(instance)
+			local members = {}
+			for _, member in ipairs(category.objectInstanceGuids) do
+				members[tostring(member):lower()] = true
+			end
+			category:MakeWritable()
+			for _, vehicle in ipairs(data.statistics) do
+				if members[vehicle.source] then category.objectInstanceGuids:add(Guid(vehicle.copy)) end
+			end
+		end
+	end
+end)
+
+Events:Subscribe('Vehicle:Enter', StartInTheAir)
+
+-- A new vehicle can have the id of an old one.
+Events:Subscribe('Vehicle:SpawnDone', function(p_Vehicle)
+	started[p_Vehicle.instanceId] = nil
 end)
 
 -- Also after Stop, because the level keeps the choices then. A kit can stay loaded longer than the weapons in it.

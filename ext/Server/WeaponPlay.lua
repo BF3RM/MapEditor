@@ -3,6 +3,8 @@
 ---put back when Play ends. Client side: ext/Client/WeaponPlay.lua.
 WeaponPlay = class 'WeaponPlay'
 
+local AuthorSoldier = require 'AuthorSoldier'
+
 local RESPAWN_DELAY = 2.0
 
 local m_Logger = Logger("WeaponPlay", false)
@@ -18,90 +20,7 @@ function WeaponPlay:__init()
 	Events:Subscribe('Engine:Update', self, self.OnUpdate)
 	Events:Subscribe('Player:Left', self, self.OnPlayerLeft)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
-end
-
-local function m_RemoveSoldier(p_Player)
-	if p_Player.soldier ~= nil then
-		p_Player.soldier:Destroy()
-	end
-
-	if p_Player.corpse ~= nil then
-		p_Player.corpse:Destroy()
-	end
-end
-
----@return SoldierEntity|nil
-local function m_Spawn(p_Player, p_Transform)
-	local s_Soldier = p_Player:CreateSoldier(p_Player.selectedKit, p_Transform)
-
-	if s_Soldier ~= nil then
-		p_Player:SpawnSoldierAt(s_Soldier, p_Transform, CharacterPoseType.CharacterPoseType_Stand)
-	end
-
-	return p_Player.soldier
-end
-
-local function m_ReadSoldier(p_Player)
-	local s_Soldier = p_Player.soldier
-
-	if s_Soldier == nil or not s_Soldier.isAlive then
-		return nil
-	end
-
-	local s_State = {
-		transform = s_Soldier.worldTransform:Clone(),
-		pose = s_Soldier.pose,
-		health = s_Soldier.health,
-		slot = s_Soldier.weaponsComponent.currentWeaponSlot,
-		ammo = {},
-	}
-
-	-- pairs visits an empty slot with nil.
-	for l_Index, l_Weapon in pairs(s_Soldier.weaponsComponent.weapons) do
-		if l_Weapon ~= nil then
-			s_State.ammo[l_Index] = { l_Weapon.primaryAmmo, l_Weapon.secondaryAmmo }
-		end
-	end
-
-	if p_Player.attachedControllable ~= nil and p_Player.attachedControllable:Is('ServerVehicleEntity') then
-		s_State.vehicle = p_Player.attachedControllable
-		s_State.entry = p_Player.controlledEntryId
-	end
-
-	return s_State
-end
-
-local function m_RestoreSoldier(p_Player, p_State)
-	local s_Soldier = m_Spawn(p_Player, p_State.transform)
-
-	if s_Soldier == nil then
-		m_Logger:Error('Could not give ' .. p_Player.name .. ' the previous soldier back')
-		return
-	end
-
-	-- A new soldier holds its first weapon. Equipping the loadout's weapon of a slot also draws it.
-	local s_Unlock = p_Player.weapons[p_State.slot + 1]
-
-	if p_State.slot ~= s_Soldier.weaponsComponent.currentWeaponSlot and s_Unlock ~= nil then
-		s_Soldier.weaponsComponent:EquipWeapon(p_State.slot, s_Unlock, p_Player.weaponUnlocks[p_State.slot + 1] or {})
-	end
-
-	for l_Index, l_Weapon in pairs(s_Soldier.weaponsComponent.weapons) do
-		local s_Ammo = p_State.ammo[l_Index]
-
-		if l_Weapon ~= nil and s_Ammo ~= nil then
-			l_Weapon.primaryAmmo = s_Ammo[1]
-			l_Weapon.secondaryAmmo = s_Ammo[2]
-		end
-	end
-
-	s_Soldier.health = p_State.health
-	s_Soldier:SetPose(p_State.pose, true, true)
-
-	if p_State.vehicle ~= nil then
-		-- The vehicle can be destroyed or its seat taken meanwhile. The soldier then stands where it was.
-		pcall(function() p_Player:EnterVehicle(p_State.vehicle, p_State.entry) end)
-	end
+	Events:Subscribe('Extension:Unloading', self, self.OnLevelDestroy)
 end
 
 ---Put the session's weapon into the soldier's hands.
@@ -138,13 +57,13 @@ function WeaponPlay:Start(p_Player, p_Args, p_Transform)
 		return 'Deploy once in this level first, so your soldier has a kit.'
 	end
 
-	local s_Session = self.m_Sessions[p_Player.id] or { previous = m_ReadSoldier(p_Player) }
+	local s_Session = self.m_Sessions[p_Player.id] or { previous = AuthorSoldier.Read(p_Player) }
 
-	m_RemoveSoldier(p_Player)
+	AuthorSoldier.Remove(p_Player)
 
-	if m_Spawn(p_Player, p_Transform) == nil then
+	if AuthorSoldier.Spawn(p_Player, p_Transform) == nil then
 		if s_Session.previous ~= nil then
-			m_RestoreSoldier(p_Player, s_Session.previous)
+			AuthorSoldier.Restore(p_Player, s_Session.previous)
 		end
 
 		self.m_Sessions[p_Player.id] = nil
@@ -156,6 +75,7 @@ function WeaponPlay:Start(p_Player, p_Args, p_Transform)
 	s_Session.transform = p_Transform
 	s_Session.deadFor = 0
 	self.m_Sessions[p_Player.id] = s_Session
+	AuthorSoldier.AllowOutside(self, next(self.m_Sessions) ~= nil)
 
 	return self:Equip(p_Player, p_Args)
 end
@@ -194,10 +114,11 @@ function WeaponPlay:OnStop(p_Player)
 	end
 
 	self.m_Sessions[p_Player.id] = nil
-	m_RemoveSoldier(p_Player)
+	AuthorSoldier.AllowOutside(self, next(self.m_Sessions) ~= nil)
+	AuthorSoldier.Remove(p_Player)
 
 	if s_Session.previous ~= nil then
-		m_RestoreSoldier(p_Player, s_Session.previous)
+		AuthorSoldier.Restore(p_Player, s_Session.previous)
 	end
 end
 
@@ -214,8 +135,8 @@ function WeaponPlay:OnUpdate(p_Delta)
 
 		if l_Session.deadFor >= RESPAWN_DELAY then
 			l_Session.deadFor = 0
-			m_RemoveSoldier(s_Player)
-			m_Spawn(s_Player, l_Session.transform)
+			AuthorSoldier.Remove(s_Player)
+			AuthorSoldier.Spawn(s_Player, l_Session.transform)
 
 			local s_Error = self:Equip(s_Player, l_Session.args)
 
@@ -228,10 +149,12 @@ end
 
 function WeaponPlay:OnPlayerLeft(p_Player)
 	self.m_Sessions[p_Player.id] = nil
+	AuthorSoldier.AllowOutside(self, next(self.m_Sessions) ~= nil)
 end
 
 function WeaponPlay:OnLevelDestroy()
 	self.m_Sessions = {}
+	AuthorSoldier.AllowOutside(self, false)
 end
 
 WeaponPlay = WeaponPlay()

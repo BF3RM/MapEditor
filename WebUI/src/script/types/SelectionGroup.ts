@@ -4,6 +4,7 @@ import { signals } from '@/script/modules/Signals';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { SetTransformCommand } from '@/script/commands/SetTransformCommand';
+import { moveVehicle } from '@/script/modules/VehicleCopies';
 import BulkCommand from '@/script/commands/BulkCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
@@ -44,6 +45,7 @@ export class SelectionGroup extends THREE.Object3D {
 				continue; // No position change for this object
 			}
 			const transform = new LinearTransform().setFromMatrix(gameObject.matrixWorld);
+			if (moveVehicle(gameObject, transform)) continue;
 			const command = new SetTransformCommand(
 				new GameObjectTransferData({
 					guid: gameObject.guid,

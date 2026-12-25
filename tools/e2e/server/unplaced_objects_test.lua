@@ -57,8 +57,9 @@ InstanceParser = { GetPartition = function() return 'PARTITION' end }
 local m_IsLoaded, m_IsRefused = {}, {}
 local function Blueprint(p_Guid, p_Type)
 	return { instanceGuid = p_Guid, partitionGuid = p_Guid, name = p_Guid, typeInfo = { name = p_Type }, needNetworkId = false, objects = {},
-		Is = function(_, p_Name) return p_Name == p_Type end }
+		Is = function(_, p_Name) return p_Name == p_Type or p_Name == 'Blueprint' end }
 end
+function Cast(p_Instance) return p_Instance end
 local m_TempGuids = 0
 function GenerateTempGuid() m_TempGuids = m_TempGuids + 1 return 'TEMP' .. m_TempGuids end
 ResourceManager = { FindInstanceByGuid = function(_, _, p_Guid) return m_IsLoaded[p_Guid] and Blueprint(p_Guid, 'ObjectBlueprint') or nil end,
@@ -79,6 +80,7 @@ for _, l_Name in ipairs({ 'TerrainEditManager', 'BuildTest', 'ProjectDependencie
 	'ReplicatedEntities', 'PartitionSerializer', 'Placeholders', 'VehiclePartsProject' }) do
 	_G[l_Name] = s_Noop
 end
+GameplayEdits = setmetatable({ UsedPartitions = function() return {} end }, getmetatable(s_Noop))
 TerrainEditManager = { SaveIntoProject = function() return true end, LoadForProject = function() end }
 VehicleParts = { Entries = function() return {} end }
 SQL = s_Noop
@@ -138,7 +140,8 @@ AssetManager.Store = function() return true end
 AssetManager.KeepVersion = function() end
 AssetManager.LibraryInOrder = function() return {} end
 AssetManager.PayloadFor = function() end
-function AssetFactory:Resolve(p_Guid) return m_IsLoaded.WALL and not m_IsRefused[ASSET] and Blueprint(p_Guid, 'PrefabBlueprint') or nil, 'no WALL', ASSET end
+-- A refused prefab passes the check of the command (no depth), and fails when it is made.
+function AssetFactory:Resolve(p_Guid, p_Depth) return m_IsLoaded.WALL and not (p_Depth and m_IsRefused[ASSET]) and Blueprint(p_Guid, 'PrefabBlueprint') or nil, 'no WALL', ASSET end
 function AssetFactory:Materialize() return m_IsLoaded.WALL and {} or nil, 'no WALL' end
 PrefabBlueprint = ReferenceObjectData
 AssetManager.SerializeAsset = function() return m_IsLoaded.WALL and { ['$primaryInstance'] = ASSET, made = 'WITH THE WALL' } or nil, 'no WALL' end
@@ -235,10 +238,22 @@ Check('its prefab cannot be deleted', tostring(select(2, AssetManager:Delete('Ra
 local s_State = STM:LoadState()
 Check('the author is told about two objects', s_State.unplaced == 2 and s_State.unchanged == 0)
 
+local function Reasons()
+	local s_Reasons = {}
+	for l_Text in pairs(STM:LoadState().refused) do table.insert(s_Reasons, l_Text) end
+	table.sort(s_Reasons)
+	return table.concat(s_Reasons, '\n'), #s_Reasons
+end
+local s_Text, s_Lines = Reasons()
+Check('and why, by name: ' .. s_Text, s_Lines == 2 and s_Text:find("The prefab 'Range' cannot be placed here. no WALL", 1, true) ~= nil and
+	s_Text:find('OTHER_MAP2', 1, true) ~= nil)
+Check('and that a save keeps them', select(2, s_Text:gsub('kept in the project', '')) == 2 and not s_Text:find('removes', 1, true))
+
 -- The engine of this test makes no parts, so there is none to delete.
 table.remove(m_Project.data, 3)
 Load({ TREE = true, OTHER_MAP = true, WALL = true })
 s_Saved, s_List = Save()
+Check('nothing is left to tell', select(2, Reasons()) == 0)
 Check('a level that has the blueprints places them again', #STM:GetUnplaced() == 0 and GOM:GetGameObject(Id(2)).variation == 9 and
 	GOM:GetGameObject(s_WallGuid) ~= nil and s_Saved[s_WallNumber].name == 'My wall')
 Check('and makes the bake anew', m_Project.ebx[1].partition.made == 'WITH THE WALL')
@@ -291,9 +306,12 @@ Check('changes of objects that this level does not have are saved: ' .. s_List, 
 	s_Saved[12] ~= nil and s_Saved[12].isDeleted == true)
 s_State = STM:LoadState()
 Check('and counted apart', s_State.unplaced == 0 and s_State.unchanged == 2)
+s_Text, s_Lines = Reasons()
+Check('and named: ' .. s_Text, s_Lines == 2 and s_Text:find("The changes of 'My tree'. This level and game mode do not have", 1, true) ~= nil)
 
 PM:DropUnplaced()
 s_Saved, s_List = Save()
+Check('and are not named any more once they are removed', select(2, Reasons()) == 0)
 Check('the author can remove them: ' .. s_List, s_Saved[10] ~= nil and s_Saved[11] == nil and s_Saved[12] == nil)
 
 -- ---- live edits -----------------------------------------------------------------------------------------------------
@@ -330,8 +348,14 @@ local function Respawn(p_PartVariation)
 end
 
 LoadPrefab()
-m_IsRefused = { [ASSET] = true }
+m_IsLoaded.WALL = nil
 local s_Sent, s_Data = Respawn()
+Check('a prefab that cannot be made again stays in the level as it was', s_Sent == 0 and #STM:GetUnplaced() == 0 and
+	GOM:GetGameObject(Id(4)) ~= nil and not GOM:GetGameObject(Id(4)).isDeleted and GOM:GetGameObject(s_WallGuid) ~= nil)
+
+LoadPrefab()
+m_IsRefused = { [ASSET] = true }
+s_Sent, s_Data = Respawn()
 s_Saved, s_List = Save()
 Check('a prefab whose respawn fails is saved with its parts: ' .. s_List, s_Sent == 0 and s_Saved[4] ~= nil and s_Saved[4].variation == 5 and
 	not s_Saved[4].isDeleted and s_Saved[s_WallNumber] ~= nil and s_Saved[s_WallNumber].name == 'My wall' and s_Saved[6] ~= nil)
@@ -474,12 +498,15 @@ Check('they get their changes when the client has sent them', #STM:GetUnplaced()
 	GOM:GetGameObject(Id(21)).transform.trans.x == 78)
 Check('the load is done then, with one object that was not placed', m_Progress ~= nil and m_Progress.done and m_Progress.unplaced == 1 and
 	m_Progress.unchanged == 0)
+s_Text, s_Lines = Reasons()
+Check('only that one is named: ' .. s_Text, s_Lines == 1 and s_Text:find('OTHER_MAP22', 1, true) ~= nil and m_Progress.refused[s_Text] == true)
 Check('and the author can change them', Send('SetTransformCommand', { guid = Id(20), transform = At(5) }) == 1)
 
 m_Project = { header = { id = 1 }, data = { Record(20, 'TREE', { origin = VANILLA }) } }
 Load({ TREE = true })
 STM:OnRealmsSynced()
 Check('one that the client does not have either stays kept, and the load is done', #STM:GetUnplaced() == 1 and STM:LoadState().done)
+Check('and is named', select(2, Reasons()) == 1)
 
 -- ---- whether a click can select an object ----------------------------------------------------------------------------
 -- 30 holds 31, and 31 holds 32.

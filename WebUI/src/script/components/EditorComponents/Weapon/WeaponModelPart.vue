@@ -70,7 +70,6 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
-import type { RefValue } from '@/script/modules/WeaponData';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import Picker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
@@ -91,6 +90,7 @@ import {
 } from './WeaponModels';
 import type { GameModel, ModelUse, ReceivedModel } from './WeaponModels';
 import { editMaterials } from './WeaponMaterials';
+import type { RefValue } from '@/script/modules/GameplayRecords';
 
 const labels: Record<ModelUse, string> = {
 	held: 'Held model',
@@ -214,8 +214,8 @@ export default class WeaponModelPart extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .row,
 .line {

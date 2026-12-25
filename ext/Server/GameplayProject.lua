@@ -144,32 +144,6 @@ BlueprintRecordsProject = ProjectRecords('blueprint', 'blueprintRecords', 'share
 	function() return BlueprintRecords:ExportBlueprintLayer() end,
 	function(p_Records) return BlueprintRecords:RestoreBlueprintLayer(p_Records) end)
 
----Vehicle parts, one row per vehicle: { blueprintGuid, name, data = VehicleParts layer entry }. They are restored before
----the level reload, so each vehicle partition gets them at load (VehicleParts:OnPartitionLoaded).
-VehiclePartsProject = ProjectRecords('parts', 'vehicleParts', 'vehicle part entry',
-	function()
-		local s_Rows = {}
-
-		for l_BpGuid, l_Entry in pairs(VehicleParts:Entries()) do
-			table.insert(s_Rows, { blueprintGuid = l_BpGuid, name = l_Entry.name, data = l_Entry })
-		end
-
-		table.sort(s_Rows, function(a, b) return a.blueprintGuid < b.blueprintGuid end)
-
-		return s_Rows
-	end,
-	function(p_Rows)
-		local s_Layer = {}
-
-		for _, l_Row in ipairs(p_Rows) do
-			s_Layer[tostring(l_Row.blueprintGuid):upper()] = l_Row.data
-		end
-
-		VehiclePartManager:UseLayer(s_Layer)
-
-		return #p_Rows
-	end)
-
 ---Imported weapon models (WeaponModels). Their files load with the level (StagedBundles:Restore).
 WeaponModelsProject = ProjectRecords('models', 'weaponModels', 'weapon model',
 	function() return WeaponModels:ExportForProject() end,

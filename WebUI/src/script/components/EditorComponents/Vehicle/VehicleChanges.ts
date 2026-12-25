@@ -1,0 +1,447 @@
+import { changeFor, fieldKey, resetChange } from '@/script/modules/Gameplay';
+import type { FieldTarget, GameplayChange, GameplayRow, RecordRef } from '@/script/modules/Gameplay';
+import { changesIn, guidOf, targetOf } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
+import { explosionLabel, roundLabel, roundOf } from '@/script/modules/Ammunition';
+import { formatSetting } from '@/script/modules/Settings';
+import { restoreVehicle } from '@/script/modules/VehicleDocumentState';
+import type { VehicleDocumentState, VehiclePageId } from '@/script/modules/VehicleDocumentState';
+import { isChanged, keysOfSetting, restoreSetting } from '@/script/modules/VehicleFields';
+import { placedSettings } from '@/script/modules/VehicleSettings';
+import type { VehicleSetting } from '@/script/modules/VehicleFields';
+import { gunRecords } from '@/script/modules/VehicleGuns';
+import type { GunRecords } from '@/script/modules/VehicleGuns';
+import {
+	handlingOf,
+	handlingSetting,
+	handlingText,
+	isHandlingChanged,
+	setHandling,
+	setHovering,
+	setSwimming
+} from '@/script/modules/VehicleHandling';
+import type { HandlingSwitch } from '@/script/modules/VehicleHandling';
+import { pageOf } from '@/script/modules/VehicleModel';
+import { fixPart, openingsOf } from '@/script/modules/VehicleOpenings';
+import { exitsOf } from '@/script/modules/VehicleMoves';
+import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
+import { recordGroups } from '@/script/modules/VehicleRecordFields';
+import { asList } from '@/script/modules/VEXT';
+import { effectName, loadedEffects, nameOf } from '../Gameplay/Effects';
+import { attackerNames, chosenGroup, hits, sideFactor, valuesOf, visibleFireFields } from './VehicleDamage';
+import { engineEffects, explosionEffect, lightsOf } from './VehicleEffects';
+import { removeModel } from './VehicleModels';
+import { soundPlaces } from './VehicleSounds';
+
+// One line in the list of what the author changed.
+export interface VehicleChange {
+	id: string;
+	page: VehiclePageId;
+	seat: number;
+	gun?: number;
+	label: string;
+	value: string;
+	was: string;
+	// What Details marks: the label of a setting, or the key of a field.
+	focus: string;
+	targets: FieldTarget[];
+	restore: () => void;
+}
+
+const sideNames = { front: 'Hits from the front', side: 'Hits from the side', back: 'Hits from behind' };
+
+// The hits of the weapon that the Damage page shows. When they do not tell the change, how much more a hit does.
+function hitTexts(vehicle: Owner, side: keyof typeof sideNames) {
+	const [attacker] = chosenGroup(vehicle);
+	const states = [valuesOf(vehicle, 'value'), valuesOf(vehicle, 'stock')];
+	const [now, before] = states.map((values) => (attacker ? hits(attacker, vehicle, side, 'wreck', values) : 0));
+	const [value, was] =
+		now !== before && isFinite(now) && isFinite(before)
+			? [now, before].map((count) => `a wreck after ${count} (${attackerNames([attacker])[0]})`)
+			: states.map((values) => `damage x ${sideFactor(values, side)}`);
+	return { value, was };
+}
+
+// The names of the fields that the Damage page changes together.
+const damageNames: [RegExp, string][] = [
+	[/HealthZone\.MaxHealth$/i, 'Health'],
+	[/^(DisabledDamageThreshold|EmergencyRepairHealth)$/i, 'Burns below'],
+	[/^FrontHealthZone\.DamageAngleMultiplier$/i, sideNames.front],
+	[/^(Left|Right)HealthZone\.DamageAngleMultiplier$/i, sideNames.side],
+	[/^RearHealthZone\.DamageAngleMultiplier$/i, sideNames.back],
+	[/HealthZone\.UseDamageAngleCalculation$/i, 'Sides count'],
+	[/^MaterialPair/i, 'Armor']
+];
+
+function format(value: unknown) {
+	if (value === null || value === undefined) return 'None';
+	return typeof value === 'object' ? 'Another one' : formatSetting({}, value);
+}
+
+function shown(setting: VehicleSetting, value: unknown) {
+	return formatSetting(setting, value) + (setting.unit === '°' ? '°' : setting.unit ? ' ' + setting.unit : '');
+}
+
+function handlingChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const { row } = document.asset;
+	const wishes = { partition: row.partition, instance: row.instance, field: '@wishes' };
+	const { hovers, swims, settings = [] } = handlingOf(row) || {};
+	const switched = (label: string, state: HandlingSwitch | undefined, set: typeof setHovering) => {
+		if (!state || state.value === state.stock) return [];
+		const targets = asList<FieldTarget>(state.targets);
+		targets.forEach((target) => covered.add(fieldKey(target)));
+		return [
+			{
+				id: '@' + label,
+				page: 'handling' as VehiclePageId,
+				seat: -1,
+				label,
+				value: state.value ? 'Yes' : 'No',
+				was: state.stock ? 'Yes' : 'No',
+				focus: label,
+				targets,
+				restore: () => set(row, state.stock)
+			}
+		];
+	};
+	const numbers = settings.flatMap((item) => {
+		const setting = handlingSetting(item);
+		(item.targets || []).forEach((target) => covered.add(fieldKey(target)));
+		if (!setting || !isHandlingChanged(item)) return [];
+		return {
+			id: item.id,
+			page: 'handling' as VehiclePageId,
+			seat: -1,
+			label: setting.label,
+			value: handlingText(item, item.value),
+			was: handlingText(item, item.stock),
+			focus: item.id,
+			targets: [wishes, ...(item.targets || [])],
+			restore: () => setHandling(row, { [item.id]: false }, setting.label)
+		};
+	});
+	return [...switched('Hovers', hovers, setHovering), ...switched('Swims', swims, setSwimming), ...numbers];
+}
+
+// What the model from Blender writes is one change.
+function modelChanges(row: GameplayRow, covered: Set<string>): VehicleChange[] {
+	const note = changeFor({ partition: row.partition, instance: row.instance, field: '@model' })?.value as
+		| { name: string; fields: FieldTarget[] }
+		| undefined;
+	if (!note) return [];
+	asList<FieldTarget>(note.fields).forEach((target) => covered.add(fieldKey(target)));
+	return [
+		{
+			id: '@model',
+			page: 'model',
+			seat: -1,
+			label: 'Object from Blender',
+			value: note.name,
+			was: 'the original',
+			focus: '',
+			targets: asList<FieldTarget>(note.fields),
+			restore: () => removeModel(row)
+		}
+	];
+}
+
+// The changed fields of these records that match, as one change.
+function oneChange(
+	document: VehicleDocumentState,
+	covered: Set<string>,
+	change: Pick<VehicleChange, 'page' | 'seat' | 'gun' | 'label' | 'value'>,
+	records: Owner[],
+	fields: RegExp
+): VehicleChange[] {
+	const targets = changesIn(...records).filter(
+		(target) => fields.test(target.field) && !covered.has(fieldKey(target))
+	);
+	if (!targets.length) return [];
+	targets.forEach((target) => covered.add(fieldKey(target)));
+	return [
+		{
+			...change,
+			id: targets.map(fieldKey).join(),
+			was: 'the original',
+			focus: '',
+			targets,
+			restore: () => restoreVehicle(document, targets, change.label)
+		}
+	];
+}
+
+// Another round of a gun is two fields. Another explosion has a name.
+function roundChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const model = document.model!;
+	return model.seats.flatMap((seat) =>
+		seat.guns.flatMap(({ owner }, gun) => {
+			const { primary, projectile } = gunRecords(model, owner);
+			const place = { page: 'seats' as VehiclePageId, seat: seat.index, gun };
+			const changeOf = (label: string, value: string, record: Owner | null, field: RegExp) =>
+				oneChange(document, covered, { ...place, label, value }, record ? [record] : [], field);
+			const round = projectile && roundOf(projectile);
+			return [
+				...changeOf('Fires', round ? roundLabel(round) : '...', primary, /^Shot\.Projectile(Data)?$/i),
+				...changeOf('Explosion', projectile ? explosionLabel(projectile) : '...', projectile, /^Explosion$/i)
+			];
+		})
+	);
+}
+
+// What the lists of the effects of a gun hold together.
+const effectNames: [keyof GunRecords, RegExp, string][] = [
+	['primary', /^FireEffects1p/i, 'Effects seen from inside'],
+	['primary', /^FireEffects3p/i, 'Effects seen from outside'],
+	['primary', /^OverHeat\.OverHeatEffect/i, 'Effect when it overheats'],
+	['projectile', /^TrailEffect$/i, 'Trail'],
+	['projectile', /^EngineEffect$/i, 'Effect of the engine'],
+	['projectile', /^FlyBySound$/i, 'Passing by'],
+	['projectile', /^@impacts$/i, 'Where it hits'],
+	['explosion', /^DetonationEffect$/i, 'Effect of the explosion']
+];
+
+function effectChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const model = document.model!;
+	const nameOfEffect = (value: unknown) => {
+		const name = value ? nameOf(loadedEffects(), value as RecordRef) : '';
+		return name ? effectName(name) : 'None';
+	};
+	return soundPlaces(model).flatMap(({ gun, label: place }) => {
+		if (!gun) return [];
+		const records = gunRecords(model, gun);
+		return effectNames.flatMap(([part, field, label]) => {
+			const record = records[part];
+			const changed = (record ? changesIn(record) : []).filter(
+				(change) => field.test(change.field) && !covered.has(fieldKey(change))
+			);
+			if (!changed.length) return [];
+			changed.forEach((change) => covered.add(fieldKey(change)));
+			const isOne = changed.length === 1 && /Effect$/i.test(changed[0].field);
+			return {
+				id: changed.map(fieldKey).join(),
+				page: 'sounds' as VehiclePageId,
+				seat: -1,
+				label: `${label}, ${place.toLowerCase()}`,
+				value: isOne ? nameOfEffect(changed[0].value) : 'changed',
+				was: isOne ? nameOfEffect(changed[0].stock) : 'the original',
+				focus: '',
+				targets: changed,
+				restore: () => restoreVehicle(document, changed, label)
+			};
+		});
+	});
+}
+
+// Another sound or effect, and what the author changed of a light.
+function soundChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const model = document.model!;
+	const explosion = explosionEffect(model);
+	const parts = engineEffects(model);
+	const effects = [...parts, ...(explosion ? [explosion] : [])];
+	const sounds = soundPlaces(model).map((place) => ({ ...place, label: place.label + ', sound' }));
+	const place = { page: 'sounds' as VehiclePageId, seat: -1, value: 'changed' };
+	return [
+		...[...sounds, ...effects].flatMap(({ label, owner, field }) => {
+			const change = { ...place, label, value: 'Another one' };
+			return oneChange(document, covered, change, [owner], new RegExp(`^${field}$`, 'i'));
+		}),
+		...parts.flatMap(({ label, owner }) =>
+			oneChange(document, covered, { ...place, label: label + ', position' }, [owner], /^Transform/i)
+		),
+		...lightsOf(model).flatMap(({ label, part, light }) =>
+			oneChange(document, covered, { ...place, label }, [part, light], /^(?!@)/)
+		)
+	];
+}
+
+// What adding, copying, exchanging and removing parts writes. One without the others makes no working vehicle.
+const partFields = new RegExp(
+	'^(Components|RuntimeComponentCount|(Property|Link|Event)Connections|EntryOrderNumber|StancesEnabled|' +
+		'NumberOfStances|ValidStances|StanceData|PartIndex|HealthStates|MovingBody|Camera|AlternateView|PrimaryFire|' +
+		'WeaponFiring|WeaponItemHash|DamageGiverName|Classification|AIData|@sight)\\b',
+	'i'
+);
+
+// The lists of upgrades, the upgrades and their numbers.
+const upgradeTypes = /Customization(Asset|Table|UnlockParts)$|Unlock(Asset|ValuePair|ComponentData)$/;
+
+const upgradeFields = /^(HudData\.Customization|@upgrades)$/i;
+
+// A gun of an upgrade does not work without the upgrade, so both are one change.
+function partChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const { blueprint, records } = document.model!;
+	const upgrades = records.filter(({ type }) => upgradeTypes.test(type)).map(({ owner }) => owner);
+	const owners = [blueprint, ...records.map(({ owner }) => owner)];
+	const opened = openingsOf(document.asset.row, document.model!).map(({ record }) => record.owner);
+	const isPart = ({ field }: GameplayChange) => partFields.test(field);
+	const isUpgrade = (change: GameplayChange) =>
+		upgradeFields.test(change.field) || upgrades.some((owner) => guidOf(owner) === change.instance.toLowerCase());
+	const changes = changesIn(...owners).filter((change) => !covered.has(fieldKey(change)));
+	const targets = changes.filter((change) => isPart(change) || isUpgrade(change));
+	if (!targets.length) return [];
+	targets.forEach((target) => covered.add(fieldKey(target)));
+	const isOnlyUpgrades = targets.every(isUpgrade);
+	const label = isOnlyUpgrades
+		? 'Upgrades'
+		: targets.some(isUpgrade)
+		? 'Seats, guns, parts and upgrades'
+		: 'Seats, guns and parts';
+	return [
+		{
+			id: '@parts',
+			page: isOnlyUpgrades ? 'upgrades' : 'vehicle',
+			seat: -1,
+			label,
+			value: isOnlyUpgrades ? 'changed' : 'added, removed or exchanged',
+			was: 'the original',
+			focus: '',
+			targets,
+			// A part that opens has another place below its hinge.
+			restore: () => restoreVehicle(document, [...targets, ...changesIn(...opened)], label)
+		}
+	];
+}
+
+// A part that opens with a key. Without its hinge it is fixed at its old place.
+function openingChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const { asset, model } = document;
+	const openings = openingsOf(asset.row, model!);
+	if (!openings.length) return [];
+	const moved = openings.flatMap(({ hinge, record }) => [guidOf(hinge.owner), guidOf(record.owner)]);
+	const othersIn = (list: unknown) =>
+		asList<RecordRef>(list)
+			.map(({ instance }) => instance.toLowerCase())
+			.filter((id) => !moved.includes(id))
+			.join();
+	const owners = model!.records.map(({ owner }) => owner);
+	const lists = changesIn(...owners).filter(({ field }) => /^(Components|RuntimeComponentCount)$/.test(field));
+	const isOnlyHinges = lists.every(
+		({ field, value, stock }) => field !== 'Components' || othersIn(value) === othersIn(stock)
+	);
+	if (isOnlyHinges) lists.forEach((change) => covered.add(fieldKey(change)));
+	return openings.flatMap((opening) => {
+		const change = {
+			page: 'model' as VehiclePageId,
+			seat: -1,
+			label: opening.name,
+			value: 'opens with a key'
+		};
+		const records = [opening.record.owner, opening.hinge.owner, opening.body];
+		const [line] = oneChange(document, covered, change, records, /./);
+		return line ? [{ ...line, restore: () => fixPart(asset.row, opening) }] : [];
+	});
+}
+
+// The name and the picture in the game.
+function gameTextChanges(row: GameplayRow): VehicleChange[] {
+	const { name, picture, image } = gameTextOf(row);
+	const change = (label: string, value: string, was: string, restore: () => void) => ({
+		id: '@menu ' + label,
+		page: 'spawning' as VehiclePageId,
+		seat: -1,
+		label,
+		value,
+		was,
+		focus: '',
+		targets: [{ partition: row.partition, instance: row.instance, field: '@menu' }],
+		restore
+	});
+	const list: VehicleChange[] = [];
+	if (name) list.push(change('Name', name, row.name, () => setGameText(row, { name: '' }, 'Name')));
+	if (picture || image) {
+		const value = !image ? 'of another vehicle' : typeof image === 'string' ? image : image.name;
+		const restore = () => setGameText(row, { picture: undefined, image: undefined }, 'Picture');
+		list.push(change('Picture', value, 'the original', restore));
+	}
+	return list;
+}
+
+const placeField = /^(Transform|SoldierOffset)$/;
+
+// Everything that differs from what the vehicle was made from, a setting that writes several fields once.
+export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] {
+	const model = document.model!;
+	const { row } = document.asset;
+	const covered = new Set<string>();
+	const list = [
+		...modelChanges(row, covered),
+		...handlingChanges(document, covered),
+		...gameTextChanges(row),
+		...roundChanges(document, covered),
+		...effectChanges(document, covered),
+		...soundChanges(document, covered),
+		...openingChanges(document, covered),
+		...partChanges(document, covered)
+	];
+
+	for (const { page, seat = -1, gun, setting } of placedSettings(model, row)) {
+		const keys = keysOfSetting(setting);
+		keys.forEach((key) => covered.add(key));
+		if (!isChanged(setting)) continue;
+		list.push({
+			id: keys.join(),
+			page,
+			seat,
+			gun,
+			label: setting.label,
+			value: shown(setting, setting.value),
+			was: shown(setting, setting.stock),
+			focus: setting.label,
+			targets: setting.targets,
+			restore: () => restoreSetting(document, setting)
+		});
+	}
+
+	const changes = changesIn(...model.records.map(({ owner }) => owner));
+	const visibleFire = visibleFireFields(model).map(({ owner, field }) => fieldKey(targetOf(owner, field)));
+	const exits = exitsOf(model);
+	const groups: Record<string, GameplayChange[]> = {};
+	for (const change of changes) {
+		if (change.scope === 'note' || covered.has(fieldKey(change))) continue;
+		const isOfVehicle = change.instance.toLowerCase() === guidOf(model.data);
+		const name = visibleFire.includes(fieldKey(change))
+			? 'Burns below'
+			: isOfVehicle && damageNames.find(([pattern]) => pattern.test(change.field))?.[1];
+		// The place of a seat is two fields.
+		const id = name || (placeField.test(change.field) ? 'Place ' + change.instance : change.id);
+		(groups[id] = groups[id] || []).push(change);
+	}
+	for (const [id, changed] of Object.entries(groups)) {
+		const [change] = changed;
+		const record = model.records.find(({ owner }) => guidOf(owner) === change.instance.toLowerCase())!;
+		const group = recordGroups(model).find((item) => item.record === record);
+		const field = group?.fields.find(({ key }) => key === fieldKey(change));
+		const exit = exits.find((item) => item.record === record);
+		const isPlace = placeField.test(change.field);
+		const isSeat = model.seats[record.seat]?.record === record;
+		const placeLabel = exit
+			? 'Place to get out, ' + exit.name.toLowerCase()
+			: isSeat
+			? 'Place'
+			: 'Place of ' + group!.title.toLowerCase();
+		const label = isPlace
+			? placeLabel
+			: id !== change.id
+			? id
+			: field
+			? `${group!.title}, ${field.label}`
+			: change.field;
+		const side = (Object.keys(sideNames) as (keyof typeof sideNames)[]).find((key) => sideNames[key] === id);
+		const texts = isPlace
+			? { value: 'moved', was: 'the original' }
+			: side
+			? hitTexts(model.data, side)
+			: { value: format(change.value), was: format(change.stock) };
+		list.push({
+			id,
+			page: exit ? 'seats' : pageOf(record) || 'vehicle',
+			seat: record.seat,
+			label,
+			...texts,
+			focus: fieldKey(change),
+			targets: changed,
+			restore: () => (changed.length > 1 ? restoreVehicle(document, changed, label) : resetChange(change, label))
+		});
+	}
+	return list;
+}

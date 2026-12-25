@@ -10,10 +10,12 @@ MapProject = { InSave = function() end }
 WeaponLoadouts = { Menu = function() return nil, {} end, Choices = function() return {}, {} end }
 WeaponEffects, ScopeLens = { ImpactList = function() return {} end }, { Lenses = function() return {} end }
 WeaponSounds = { MarkList = function() return {} end }
-StagedBundles = { ForBuild = function() return {} end }
+StagedBundles = { ForBuild = function() return {} end, InSave = function() return {} end }
 GameObjectOriginType = { Vanilla = 1, Custom = 2, CustomChild = 3, NoHavok = 4 }
 json = { encode = function() return '{}' end, decode = function() return {} end }
 package.preload['TerrainBuild'] = function() return { Prepare = function() end } end
+SeatPoses = { List = function() return {} end }
+VehicleRecords = { Statistics = function() return {} end, Starts = function() return {} end }
 MotionSounds = { Records = function() return {} end }
 package.preload['__shared/EbxEdits'] = function() return dofile('ext/Shared/EbxEdits.lua') end
 package.preload['BuildLevel'] = function() return dofile('ext/Server/BuildLevel.lua') end
@@ -68,6 +70,8 @@ Build({ name = 'ALICE' }, 'Test')
 local s_Result = m_Results[#m_Results]
 assert(s_Result.status == 'error' and s_Result.unplaced == true and s_Result.message:find('Barrel 1 ', 1, true), s_Result.message)
 Build({ name = 'ALICE' }, 'Test', true)
+assert(m_Results[#m_Results].unplaced == true and #m_Unplaced > 0, 'a test build does not remove them')
+Build({ name = 'ALICE' }, 'Test', false, true)
 s_Result = m_Results[#m_Results]
 assert(s_SavedAfterDrop, 'they are removed before the save')
 assert(not s_Result.unplaced and not s_Result.message:find('Barrel', 1, true), s_Result.message)

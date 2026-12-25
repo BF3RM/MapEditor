@@ -54,6 +54,12 @@ test('axes, on both sides of the centre', () => {
 	}
 });
 
+test('the arrow heads of the move gizmo belong to their axes', () => {
+	assert.equal(pickGizmoHandle(view('translate'), at(0.6, 0, 0)), 'X');
+	assert.equal(pickGizmoHandle(view('translate'), at(0, -0.6, 0)), 'Y');
+	assert.equal(pickGizmoHandle(view('scale'), at(0.6, 0, 0)), null);
+});
+
 test('plane squares move along two axes', () => {
 	assert.equal(pickGizmoHandle(view('translate'), at(0.17, 0.17, 0)), 'XY');
 	assert.equal(pickGizmoHandle(view('translate'), at(0, 0.17, 0.17)), 'YZ');
