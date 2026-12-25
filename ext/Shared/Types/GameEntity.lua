@@ -1,3 +1,6 @@
+-- The type of VU with this name. The class below hides it.
+local EngineEntity = GameEntity
+
 ---@class GameEntity
 GameEntity = class 'GameEntity'
 
@@ -25,19 +28,61 @@ function GameEntity:__gc()
 	self.entity = nil
 end
 
+local function _HasPartBox(p_Entity)
+	if not p_Entity:Is('GameEntity') then
+		return false
+	end
+
+	for _, l_Component in pairs(EngineEntity(p_Entity).components) do
+		if l_Component.localBoundingBox ~= nil then
+			return true
+		end
+	end
+
+	return false
+end
+
+---Gives the box of an entity the size that it has with p_Place. In the box of a scaled entity, that of the collision has no
+---scale, that of the model has it only when p_BoxPlace does not, and those of the parts have the square of what is left of
+---the scale without that of the left axis.
+local function _CorrectScale(p_Entity, p_Min, p_Max, p_Place, p_BoxPlace)
+	local s_Left, s_Up, s_Forward = p_Place.left.magnitude, p_Place.up.magnitude, p_Place.forward.magnitude
+
+	if math.min(s_Left, s_Up, s_Forward) < 0.001 or
+		math.max(math.abs(s_Left - 1), math.abs(s_Up - 1), math.abs(s_Forward - 1)) < 0.001 then
+		return
+	end
+
+	local s_HasPartBox = _HasPartBox(p_Entity)
+
+	local function Correct(p_Axis, p_Scale, p_BoxScale)
+		local s_Missing = p_Scale / p_BoxScale
+		local s_OnModel = SharedUtils:IsClientModule() and s_Missing or 1
+		local s_OnParts = s_HasPartBox and (p_Scale / s_Left) ^ 2 or 1
+		local s_Least, s_Most = math.min(1, s_OnModel, s_OnParts), math.max(1, s_OnModel, s_OnParts)
+
+		p_Min[p_Axis] = p_Min[p_Axis] * s_Missing / (p_Min[p_Axis] < 0 and s_Most or s_Least)
+		p_Max[p_Axis] = p_Max[p_Axis] * s_Missing / (p_Max[p_Axis] > 0 and s_Most or s_Least)
+	end
+
+	Correct('x', s_Left, p_BoxPlace.left.magnitude)
+	Correct('y', s_Up, p_BoxPlace.up.magnitude)
+	Correct('z', s_Forward, p_BoxPlace.forward.magnitude)
+end
+
 ---Keeps the place and the box of a spatial entity, both local to its object.
 ---@param p_Entity SpatialEntity
 ---@param p_ParentTransform LinearTransform
 function GameEntity:SetSpatial(p_Entity, p_ParentTransform)
 	local s_Box = p_Entity.aabb
+	local s_Min, s_Max = SanitizeVec3(s_Box.min:Clone()), SanitizeVec3(s_Box.max:Clone())
+	local s_Place, s_BoxPlace = p_Entity.transform, p_Entity.aabbTransform
+
+	_CorrectScale(p_Entity, s_Min, s_Max, s_Place, s_BoxPlace)
 
 	self.isSpatial = true
-	self.transform = ToLocal(p_Entity.transform, p_ParentTransform)
-	self.aabb = AABB {
-		min = SanitizeVec3(s_Box.min:Clone()),
-		max = SanitizeVec3(s_Box.max:Clone()),
-		transform = ToLocal(p_Entity.aabbTransform, p_ParentTransform)
-	}
+	self.transform = ToLocal(s_Place, p_ParentTransform)
+	self.aabb = AABB { min = s_Min, max = s_Max, transform = ToLocal(s_BoxPlace, p_ParentTransform) }
 end
 
 function GameEntity:OnDestroyed()

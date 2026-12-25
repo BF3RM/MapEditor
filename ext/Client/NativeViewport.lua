@@ -317,8 +317,12 @@ local function DrawGameObject(p_GameObject, p_Color)
 		if l_GameEntity.entity ~= nil and l_GameEntity.isSpatial then
 			pcall(function()
 				local s_Spatial = SpatialEntity(l_GameEntity.entity)
-				if s_Spatial ~= nil and s_Spatial.aabb ~= nil then
-					DrawBounds(s_Spatial.aabb, s_Spatial.aabbTransform, p_Color)
+				local s_Box = l_GameEntity.aabb
+
+				if s_Spatial ~= nil and s_Box ~= nil then
+					-- The entity can have moved away from its object, for example when it fell.
+					DrawBounds(AxisAlignedBox(s_Box.min, s_Box.max),
+						ToWorld(ToLocal(s_Box.transform, l_GameEntity.transform), s_Spatial.transform), p_Color)
 				end
 			end)
 		elseif l_GameEntity.isSpatial and l_GameEntity.aabb ~= nil then
