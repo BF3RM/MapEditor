@@ -16,6 +16,9 @@ for _, l_Zone in ipairs({ 'Front', 'Rear', 'Left', 'Right' }) do
 	end
 end
 
+-- The events with which the logic that all vehicles share starts an effect -> what the effect shows.
+local EFFECTS = { [2058474928] = 'smoke', [591113486] = 'fire', [1768174069] = 'heavyFire' }
+
 function VehicleDamage:__init()
 	-- How far away the game counts an explosion on the surface of a vehicle: not zero, but the way from the origin of the
 	-- vehicle to the middle of its box. By the guid of the VehicleEntityData, for every vehicle that stood in the level.
@@ -55,6 +58,28 @@ local function m_Factors(p_Pair, p_Armors)
 	end
 
 	return s_Factors
+end
+
+---What a vehicle shows when its health is low: { smoke, fire, heavyFire }, each a list of { target = the record with the
+---Effect, effect = the one that it has without the project }.
+local function m_Effects(p_Row)
+	local s_Effects = { smoke = {}, fire = {}, heavyFire = {} }
+
+	for _, l_Connection in ipairs(VehicleBlueprint(EbxEdits.Find(p_Row)).eventConnections) do
+		local s_Kind = EFFECTS[l_Connection.sourceEvent.id]
+		local s_Component = l_Connection.target
+
+		if s_Kind ~= nil and s_Component ~= nil and s_Component:Is('EffectComponentData') then
+			local s_Target = EbxEdits.Reference(s_Component)
+			local s_Effect = GameplayEdits:StockValue(s_Target, 'Effect')
+
+			if s_Effect ~= nil and EbxEdits.Find(s_Effect) ~= nil then
+				table.insert(s_Effects[s_Kind], { target = s_Target, effect = s_Effect })
+			end
+		end
+	end
+
+	return s_Effects
 end
 
 ---The projectile that a WeaponFiringData shoots, and how many leave with one shot.
@@ -139,9 +164,55 @@ local function m_Crash(p_Armors)
 	return s_Factors
 end
 
+---The weapons of soldiers, those without an attachment of their own first.
+local function m_WeaponUnlocks()
+	local s_Unlocks = {}
+
+	for _, l_Target in ipairs(WeaponRecords:Unlocks()) do
+		local s_Unlock = GameplayEdits:FindUnlock(l_Target)
+
+		if s_Unlock ~= nil then
+			table.insert(s_Unlocks, s_Unlock)
+		end
+	end
+
+	table.sort(s_Unlocks, function(a, b)
+		if (a.extra == nil) ~= (b.extra == nil) then
+			return a.extra == nil
+		end
+
+		return a.name < b.name
+	end)
+
+	return s_Unlocks
+end
+
+---What a weapon fires with the attachment that belongs to its unlock, such as the smoke grenade of the M320. nil for a
+---launcher below a rifle, which has the grenades of the M320.
+local function m_FiringOf(p_Unlock)
+	local s_Weapon = SoldierWeaponData(SoldierWeaponBlueprint(p_Unlock.weapon).object)
+	local s_Firing = s_Weapon.weaponFiring
+
+	for _, l_Entry in ipairs(s_Weapon.weaponModifierData) do
+		local s_Attachment = l_Entry.unlockAsset ~= nil and l_Entry.unlockAsset.instanceGuid or nil
+
+		if s_Attachment == p_Unlock.instanceGuid then
+			return nil
+		elseif s_Attachment ~= nil and p_Unlock.extra ~= nil and s_Attachment == p_Unlock.extra.instanceGuid then
+			for _, l_Modifier in ipairs(l_Entry.modifiers) do
+				if l_Modifier:Is('WeaponFiringDataModifier') then
+					s_Firing = WeaponFiringDataModifier(l_Modifier).weaponFiring or s_Firing
+				end
+			end
+		end
+	end
+
+	return s_Firing
+end
+
 ---{ attackers, vehicles, crash }. An attacker is a projectile with everything that fires it in the same way: count
----projectiles with one shot, and a factor for each of its two damages. Guns without a name have a number when their
----vehicle has several.
+---projectiles with one shot, and a factor for its explosion. The factor that a gun has for the direct hit does nothing in
+---the game. Guns without a name have a number when their vehicle has several.
 function VehicleDamage:Read()
 	self:MeasureStanding()
 	local s_Vehicles = m_Vehicles()
@@ -161,7 +232,7 @@ function VehicleDamage:Read()
 
 		table.insert(s_Answer.vehicles, { name = l_Vehicle.row.name, identifier = l_Vehicle.row.identifier,
 			partition = l_Vehicle.row.partition, instance = l_Vehicle.row.instance, data = s_Target, armor = s_Armor,
-			values = s_Values, surface = self.m_SurfaceDistances[s_Target.instance] })
+			values = s_Values, effects = m_Effects(l_Vehicle.row), surface = self.m_SurfaceDistances[s_Target.instance] })
 	end
 
 	s_Answer.crash = m_Crash(s_Armors)
@@ -170,16 +241,11 @@ function VehicleDamage:Read()
 	local s_Attackers = {}
 
 	-- True when it does damage.
-	local function Add(p_Firing, p_Name, p_HitScale, p_ExplosionScale)
+	local function Add(p_Firing, p_Name, p_ExplosionScale)
 		local s_Projectile, s_Count = m_ProjectileOf(p_Firing)
 
 		if s_Projectile == nil then
 			return
-		end
-
-		-- The factor of a gun does not count for the direct hit of a bullet, only for rockets and missiles.
-		if s_Projectile:Is('BulletEntityData') then
-			p_HitScale = 1.0
 		end
 
 		local s_Reference = EbxEdits.Reference(s_Projectile)
@@ -191,11 +257,11 @@ function VehicleDamage:Read()
 			return
 		end
 
-		local s_Key = table.concat({ s_Reference.instance, s_Count, p_HitScale, p_ExplosionScale }, '/')
+		local s_Key = table.concat({ s_Reference.instance, s_Count, p_ExplosionScale }, '/')
 
 		if s_Attackers[s_Key] == nil then
 			s_Attackers[s_Key] = { id = s_Key, projectile = s_Reference, names = {}, count = s_Count, hit = s_Damage.hit,
-				explosion = s_Damage.explosion, hitScale = p_HitScale, explosionScale = p_ExplosionScale }
+				explosion = s_Damage.explosion, explosionScale = p_ExplosionScale }
 			table.insert(s_Answer.attackers, s_Attackers[s_Key])
 		end
 
@@ -205,15 +271,14 @@ function VehicleDamage:Read()
 
 	local s_Seen = {}
 
-	for _, l_Target in ipairs(WeaponRecords:Unlocks()) do
-		local s_Unlock = GameplayEdits:FindUnlock(l_Target)
-		local s_Blueprint = s_Unlock ~= nil and s_Unlock.weapon or nil
-		local s_Guid = s_Blueprint ~= nil and tostring(s_Blueprint.instanceGuid) or nil
+	for _, l_Unlock in ipairs(m_WeaponUnlocks()) do
+		local s_Firing = m_FiringOf(l_Unlock)
+		-- The M9 with a silencer is the M9 here, and each grenade of the M320 is a weapon of its own.
+		local s_Key = s_Firing ~= nil and tostring(l_Unlock.weapon.instanceGuid) .. tostring(s_Firing.instanceGuid) or nil
 
-		if s_Guid ~= nil and not s_Seen[s_Guid] then
-			s_Seen[s_Guid] = true
-			Add(SoldierWeaponData(SoldierWeaponBlueprint(s_Blueprint).object).weaponFiring,
-				{ name = s_Unlock.name:lastSegment():gsub('^U_', ''), identifier = s_Unlock.identifier }, 1.0, 1.0)
+		if s_Key ~= nil and not s_Seen[s_Key] then
+			s_Seen[s_Key] = true
+			Add(s_Firing, { name = l_Unlock.name:lastSegment():gsub('^U_', ''), identifier = l_Unlock.identifier }, 1.0)
 		end
 	end
 
@@ -226,7 +291,7 @@ function VehicleDamage:Read()
 			local s_Weapon = WeaponComponentData(EbxEdits.Find(l_Target))
 			local s_Gun = { name = s_Weapon.damageGiverName, vehicle = s_Name }
 
-			if Add(s_Weapon.weaponFiring, s_Gun, s_Weapon.damageMultiplier, s_Weapon.explosionDamageMultiplier) and
+			if Add(s_Weapon.weaponFiring, s_Gun, s_Weapon.explosionDamageMultiplier) and
 				s_Gun.name == '' then
 				table.insert(s_Nameless, s_Gun)
 			end
