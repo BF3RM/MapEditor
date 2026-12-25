@@ -2,13 +2,14 @@
 	<div>
 		<EditorToolbar :four-views="views.length > 0" @assets="openImports" @four-views="toggleViews" />
 		<div id="ViewportContainer"></div>
-		<DockHost ref="dock" />
+		<!-- Below the dock, so the menus of the Level panel open over the pictures. -->
 		<div v-if="views.length" class="four-views" :style="viewRect">
 			<div v-for="(id, index) in views" :key="id" class="view">
 				<img :src="'fb://render-target/' + id" :alt="labels[index]" />
 				<span>{{ labels[index] }}</span>
 			</div>
 		</div>
+		<DockHost ref="dock" />
 		<ObjectMenu />
 		<!-- Overlays (File menu windows). Each WindowComponent is v-show-hidden until
 		     opened, so the fullscreen backdrop only exists while a window is visible;
