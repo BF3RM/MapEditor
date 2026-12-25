@@ -21,6 +21,8 @@ export interface SeatPose {
 	clip?: { asset: number; time: number; moves: boolean; build: string };
 	// He holds his own weapon.
 	isOpen: boolean;
+	// Other players see him.
+	isSeen: boolean;
 	// Why he sits in the pose of the game all the same.
 	problem?: string;
 }

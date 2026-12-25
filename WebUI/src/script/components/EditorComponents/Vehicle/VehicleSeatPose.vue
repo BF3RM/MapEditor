@@ -3,6 +3,7 @@
 		<div class="section">How does the soldier sit?</div>
 		<SelectMenu :value="value" :options="options" @input="set" />
 		<div class="muted small">Make an own pose in Blender: Vehicle panel, Soldier in a Seat.</div>
+		<div v-if="!pose.isSeen" class="muted small">Nobody sees the soldier in this seat. With a pose he is seen.</div>
 		<div v-if="problem" class="note">{{ problem }}</div>
 	</div>
 </template>
@@ -17,8 +18,7 @@ import { readGamePoses, removeSeatPose, seatPoseOf, seatPoses, useGamePose } fro
 // No name of a pose is like this.
 const own = 'own pose';
 
-// The pose of the soldier in a seat: the one of the vehicle, of another seat of the game or from Blender. Nothing for a seat
-// in which nobody sees him.
+// The pose of the soldier in a seat: the one of the vehicle, of another seat of the game or from Blender.
 @Component({ components: { SelectMenu } })
 export default class VehicleSeatPose extends Vue {
 	@Prop({ required: true }) row!: GameplayRow;

@@ -97,6 +97,10 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Seats
 
+local function m_StockValue(p_Seat, p_Field)
+	return GameplayEdits:StockValue(GameplayEdits:OriginalOf(p_Seat), p_Field)
+end
+
 local function m_Add(p_A, p_B, p_Factor)
 	return { x = p_A.x + p_B.x * p_Factor, y = p_A.y + p_B.y * p_Factor, z = p_A.z + p_B.z * p_Factor }
 end
@@ -205,13 +209,13 @@ local function m_SeatOrder(p_Slots)
 	return s_Order
 end
 
----The seats of a vehicle in which players see the soldier: { seat = its record, number (1 is F1), index = its
----EntryOrderNumber, which two seats can share, isOpen (the soldier holds his own weapon), isCarried (he turns with a
----turret), above = where he hangs (Carrier), place = where he is in that space, stockPlace = the part of it that
----SoldierOffset does not have, or with his own weapon his place in the game, stockHips = where the pose of the game has his
----hips from there, sit = the place of his hips now, camera = the place of the seat's camera, or nil, start = { third,
----first }, the names of the poses of the game that the seat has, pose = the note, problem, and for the preview stand = the
----place of the soldier on the vehicle and clip = { asset, time, moves, build } = what plays there }.
+---The seats of a vehicle: { seat = its record, number (1 is F1), index = its EntryOrderNumber, which two seats can share,
+---isOpen (the soldier holds his own weapon), isSeen (other players see him), isCarried (he turns with a turret), above =
+---where he hangs (Carrier), place = where he is in that space, stockPlace = the part of it that SoldierOffset does not
+---have, or with his own weapon his place in the game, stockHips = where the pose of the game has his hips from there, sit =
+---the place of his hips now, camera = the place of the seat's camera, or nil, start = { third, first }, the names of the
+---poses of the game that the seat has, pose = the note, problem, and for the preview stand = the place of the soldier on
+---the vehicle and clip = { asset, time, moves, build } = what plays there }.
 ---@return table[]|nil seats, string|nil error
 function SeatPoses:Seats(p_Vehicle)
 	local s_Blueprint, s_Error = VehicleRecords:Blueprint(p_Vehicle)
@@ -234,7 +238,8 @@ function SeatPoses:Seats(p_Vehicle)
 			local s_Row = Stock[s_IsOpen and 'open' or 'closed'][ProjectLevel.StockSeatNumber(s_Entry)] or {}
 			local s_Pose = self:PoseOf(s_Slot.target)
 			local s_Third, s_First = s_Pose and s_Pose.third or {}, s_Pose and s_Pose.first or {}
-			local s_Seat = { seat = s_Slot.target, number = l_Number, index = s_Slot.seat, isOpen = s_IsOpen, isCarried = s_Carrier ~= nil,
+			local s_Seat = { seat = s_Slot.target, number = l_Number, index = s_Slot.seat, isOpen = s_IsOpen,
+				isSeen = s_Entry.showSoldierInEntry, isCarried = s_Carrier ~= nil,
 				above = m_Transform(s_Above), stockPlace = s_Row.place or ZERO, stockHips = s_Row.hips or ZERO,
 				start = { third = s_Third.isGame and s_Third.name or s_Row.name, first = s_First.isGame and s_First.name or s_Row.first },
 				pose = s_Pose,
@@ -242,14 +247,14 @@ function SeatPoses:Seats(p_Vehicle)
 			local s_Playing = Stock[s_IsOpen and 'open' or 'closed'][s_Pose ~= nil and self.m_Numbers[s_Pose.build.name]
 				or ProjectLevel.StockSeatNumber(s_Entry)]
 
-			if s_Playing ~= nil then
+			if s_Playing ~= nil and s_Seat.isSeen then
 				s_Seat.clip = { asset = s_Playing.asset, time = s_Pose == nil and s_Playing.middle or 0,
 					moves = s_Pose == nil and s_Playing.middle ~= nil or s_Third.frames ~= nil and s_Third.frames > 1,
 					build = s_Pose ~= nil and s_Pose.build.name or '' }
 			end
 
 			if s_IsOpen then
-				local s_Stock = GameplayEdits:StockValue(GameplayEdits:OriginalOf(s_Slot.target), 'Transform').trans
+				local s_Stock = m_StockValue(s_Slot.target, 'Transform').trans
 				s_Seat.place = m_Vector(s_Slot.world.trans)
 				s_Seat.stockPlace = m_Vector(s_Slots[s_Slot.parent].world * Vec3(s_Stock.x, s_Stock.y, s_Stock.z))
 				s_Seat.stand = m_Transform(s_Slot.world)
@@ -674,7 +679,8 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 
 	if s_Seat.isOpen then
 		s_By = p_Changes.place and m_Add(p_Changes.place, s_Seat.place, -1)
-	elseif not p_Changes.isSeatMoved then
+	elseif not p_Changes.isSeatMoved and (p_Changes.third == nil or m_StockValue(s_Seat.seat, 'ShowSoldierInEntry')) then
+		-- In a seat in which the game hides the soldier, his new pose says nothing about the cameras.
 		s_By = m_Add(m_Add(s_Pose.place, s_Pose.hips or s_Seat.stockHips, 1), s_Seat.sit, -1)
 	end
 
@@ -836,7 +842,8 @@ function SeatPoses:Set(p_Op, p_Args)
 			s_Place = m_Add(s_Old.sit, s_Old.stockHips, -1)
 		end
 
-		s_By = s_Old.isOpen and m_Add(s_Place, s_Old.place, -1) or m_Add(m_Add(s_Place, s_Old.stockHips, 1), s_Old.sit, -1)
+		s_By = s_Old.isOpen and m_Add(s_Place, s_Old.place, -1)
+			or m_StockValue(s_Seat, 'ShowSoldierInEntry') and m_Add(m_Add(s_Place, s_Old.stockHips, 1), s_Old.sit, -1) or ZERO
 	end
 
 	if not s_Old.isCarried and Vec3(s_By.x, s_By.y, s_By.z).magnitude > 0.0005 then
@@ -848,7 +855,7 @@ function SeatPoses:Set(p_Op, p_Args)
 
 		if s_Pose == nil then
 			s_Offset = m_Add(s_Place, s_Old.stockPlace, -1)
-			local s_Stock = GameplayEdits:StockValue(GameplayEdits:OriginalOf(s_Seat), 'SoldierOffset')
+			local s_Stock = m_StockValue(s_Seat, 'SoldierOffset')
 
 			-- The sums are not exact.
 			if (Vec3(s_Stock.x, s_Stock.y, s_Stock.z) - Vec3(s_Offset.x, s_Offset.y, s_Offset.z)).magnitude < 0.001 then
@@ -857,6 +864,13 @@ function SeatPoses:Set(p_Op, p_Args)
 		end
 
 		s_Change, s_SetError = p_Op:Set(s_Seat, 'SoldierOffset', s_Offset)
+
+		-- The game does not draw the soldiers in a tank, and in some seats not the player's own hands.
+		for l_Field, l_IsSeen in pairs({ ShowSoldierInEntry = s_Pose ~= nil, Show1pSoldierInEntry = s_Pose ~= nil and s_Pose.first ~= nil }) do
+			if s_Change ~= nil then
+				s_Change, s_SetError = p_Op:Set(s_Seat, l_Field, l_IsSeen or m_StockValue(s_Seat, l_Field))
+			end
+		end
 	end
 
 	if s_Change ~= nil then
