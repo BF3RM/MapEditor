@@ -86,6 +86,11 @@ local function Transform(v)
 end
 
 local function SetVariation(p_Reference, p_NameHash)
+	-- The plain look.
+	if p_NameHash == 0 then
+		p_Reference.objectVariation = nil
+		return
+	end
 	local variation = variations[p_NameHash]
 	variation = variation and ResourceManager:FindInstanceByGuid(variation.partition, variation.instance)
 	if variation then

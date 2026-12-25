@@ -1300,9 +1300,8 @@ function BuildLevel.Prepare(p_Save)
 				for l_Key, l_Value in pairs(BuildLevel.PlacementChange(s_Placement, s_Excluded)) do
 					s_Change[l_Key] = l_Value
 				end
-				if l_Saved.variation and l_Saved.variation ~= 0 then
-					s_Change.variation = l_Saved.variation
-				end
+				-- The save leaves out the plain look. An object that the editor did not make again has the look of the level.
+				s_Change.variation = l_Saved.variation or s_Origin == GameObjectOriginType.Custom and 0 or nil
 			else
 				table.insert(s_Change.edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'excluded' } }).path,
 					type = 'Boolean', value = s_Excluded, label = s_Label .. ': excluded' })
