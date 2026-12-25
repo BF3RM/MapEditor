@@ -38,16 +38,18 @@ function ServerTransactionManager:RegisterVars()
 	-- when LoadState says done and its own queue is empty.
 	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
+	self.m_RefusedDuringLoad = {} -- reason = true, a prefab with many uses has one line
 end
 
 ---What clients need to know about a project load: whether the server has finished it, and its progress.
----@return table { done, processed, total, skipped }
+---@return table { done, processed, total, skipped, refused }
 function ServerTransactionManager:LoadState()
 	return {
 		done = not self.m_LoadingInProgress,
 		processed = self.m_LoadProcessed,
 		total = self.m_LoadingProjectLastTransactionId or 0,
-		skipped = self.m_SkippedDuringLoad
+		skipped = self.m_SkippedDuringLoad,
+		refused = self.m_RefusedDuringLoad
 	}
 end
 
@@ -203,6 +205,7 @@ function ServerTransactionManager:SetLoadingProjectLastTransactionId(p_Id)
 	self.m_WaitingForBatchAck = false
 	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
+	self.m_RefusedDuringLoad = {}
 
 	-- Usually nobody is ready yet: the server loads before clients. A client that is not ready ignores it.
 	NetEvents:BroadcastLocal('ServerTransactionManager:LoadProgress', self:LoadState())
@@ -400,6 +403,10 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			-- TODO: Handle errors
 			m_Logger:Warning("Failed to execute command: " .. l_Command.type)
 			s_SkippedCount = s_SkippedCount + 1
+
+			if self.m_LoadingInProgress and s_Reason ~= nil and l_Command.type == CommandActionType.SpawnGameObjectCommand then
+				self.m_RefusedDuringLoad[s_Reason] = true
+			end
 
 			-- A handler that names why it refused tells the sender, whose history already holds the edit.
 			local s_Sender = s_Reason ~= nil and PlayerManager:GetPlayerByName(tostring(l_Command.sender)) or nil

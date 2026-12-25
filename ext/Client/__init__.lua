@@ -493,6 +493,7 @@ function MapEditorClient:OnUIReloaded()
 	WebUpdater:OnUIReloaded()
 	Editor:InitializeUIData(ClientTransactionManager:GetExecutedCommandActions())
 	UIManager:OnUIReloaded()
+	ClientTransactionManager:ReportRefusedInLoad()
 	TerrainBrush:OnUIReady()
 end
 

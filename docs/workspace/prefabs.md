@@ -58,10 +58,12 @@ of `mod.db` (`ext/Server/AssetManager.lua`). A build turns it into a real bluepr
 - **Wires.** **Open Blueprint** shows the components and wires of the prefab. It needs a use in the level.
 - **Vehicles.** A vehicle is a part of its own. A prefab cannot have a spawner, because the editor places a prefab
   without the network ids that the spawner and its vehicle need. The vehicle editor makes places where a vehicle comes
-  back. An older prefab with a spawner is not placed, and a build names it until **Remove** takes the spawner out.
+  back. An older prefab with a spawner is not placed, and a build names it until **Remove** takes the spawner out. A
+  project that loads leaves out its uses, and the next save removes them. The Output Log names each such prefab.
 - **Parts of a game mode.** A map has some objects and most vehicles only in some modes. A prefab with such a part can be
   placed only in these modes, and the Output Log names the missing part in the others. When a project loads, the other
-  parts stay, unless a wire connects them to the missing one.
+  parts stay, unless a wire connects them to the missing one. Then the whole use is left out as above. A build with such
+  a prefab needs another game mode, or the prefab without the part.
 - **Known limit.** The server spawns a large paste in steps. A save directly after it stores only the objects that are
   spawned already.
 - **Older projects.** Saves below 0.3.0 can hold prefabs that were flat groups of objects. `SaveConverter.Prefabs` makes
