@@ -23,6 +23,7 @@
 GameplayEdits = class 'GameplayEdits'
 
 local EbxEdits = require '__shared/EbxEdits'
+local ProjectLevel = require '__shared/ProjectLevel'
 
 local m_Logger = Logger('GameplayEdits', false)
 
@@ -2054,6 +2055,7 @@ function GameplayEdits:PushChanges()
 	WeaponLoadouts:SendMenu(s_Records)
 	WeaponEffects:SendImpacts(s_Records)
 	WeaponSounds:SendMarks(s_Records)
+	ProjectLevel.SetVehicleStarts(VehicleRecords:Starts(s_Records))
 end
 
 -- ---------------------------------------------------------------------------------------------

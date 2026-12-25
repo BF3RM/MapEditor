@@ -88,6 +88,7 @@ function VehicleRecords:__init()
 	GameplayEdits:AddOp('placeVehicle', function(...) return self:Place(...) end)
 	GameplayEdits:AddOp('addPlace', function(...) return self:AddPlace(...) end)
 	GameplayEdits:AddOp('removePlace', function(...) return self:RemovePlace(...) end)
+	GameplayEdits:AddOp('setPlaceStart', function(...) return self:SetStart(...) end)
 	GameplayEdits:AddOp('narrowVehicle', function(...) return self:Narrow(...) end)
 	GameplayEdits:AddOp('vehicleMenu', function(...) return self:SetMenu(...) end)
 end
@@ -671,6 +672,7 @@ function VehicleRecords:Places()
 		s_Place.at = { s_At.x, s_At.y, s_At.z }
 		s_Place.team = s_Data.team
 		s_Place.delay = s_Data.spawnDelay
+		s_Place.start = GameplayEdits:NoteValue(s_Place, 'start')
 		s_Place.vehicle = EbxEdits.Reference(s_Data.blueprint)
 		s_Place.name = m_Name(s_Data.blueprint)
 		s_Place.stock = s_Stock
@@ -1045,6 +1047,41 @@ function VehicleRecords:SetMenu(p_Op, p_Args)
 	end
 
 	return p_Op:Note(p_Args.vehicle, 'menu', next(s_Menu) ~= nil and s_Menu or nil)
+end
+
+---{ places, start }: start is { height, speed } in m above the place and in m/s, or nil for a start on the ground. A vehicle
+---goes there when a driver gets in at the place.
+---@return boolean|nil ok, string|nil error
+function VehicleRecords:SetStart(p_Op, p_Args)
+	local s_Start = p_Args.start
+
+	if s_Start ~= nil and (type(s_Start.height) ~= 'number' or type(s_Start.speed) ~= 'number') then
+		return nil, 'A start in the air needs a height and a speed.'
+	end
+
+	for _, l_Place in ipairs(p_Args.places) do
+		local s_Ok, s_Error = p_Op:Note(l_Place, 'start', s_Start)
+
+		if not s_Ok then
+			return nil, s_Error
+		end
+	end
+
+	return true
+end
+
+---The places of a project whose vehicles start in the air, for ProjectLevel.SetVehicleStarts.
+---@param p_Records table[] GameplayEdits:ExportForProject
+function VehicleRecords:Starts(p_Records)
+	local s_Starts = {}
+
+	for _, l_Record in ipairs(p_Records) do
+		if l_Record.scope == 'note' and l_Record.field == '@start' then
+			s_Starts[l_Record.instanceGuid:lower()] = l_Record.value
+		end
+	end
+
+	return s_Starts
 end
 
 ---True when a record belongs to one stock vehicle alone.

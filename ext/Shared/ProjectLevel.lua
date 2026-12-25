@@ -697,9 +697,48 @@ function ProjectLevel.BodyHit(p_Projectile)
 	return damage and { factor = damage.damageProtectionMultiplier, threshold = damage.damageProtectionThreshold }
 end
 
+-- The places whose vehicles start in the air: the guid of the spawner in lower case -> { height, speed }, in m above the
+-- place and in m/s.
+local vehicleStarts = {}
+
+function ProjectLevel.SetVehicleStarts(p_Starts)
+	vehicleStarts = p_Starts
+end
+
+-- The vehicles that a driver started already, by instance id.
+local started = {}
+
+-- Without a driver it would fall, so it waits on the ground for him.
+local function StartInTheAir(p_Vehicle, p_Player)
+	if next(vehicleStarts) == nil or p_Player == nil or p_Player.controlledEntryId ~= 0 or started[p_Vehicle.instanceId] then return end
+	local iterator = EntityManager:GetIterator('ServerVehicleSpawnEntity')
+	local entity = iterator:Next()
+	while entity do
+		local start = vehicleStarts[tostring(entity.data.instanceGuid):lower()]
+		for _, vehicle in ipairs(start and SpawnEntity(entity).spawnedControllables or {}) do
+			local at = SpatialEntity(p_Vehicle).transform:Clone()
+			-- Somebody drove it away and left it.
+			if vehicle.instanceId == p_Vehicle.instanceId and at.trans:Distance(SpatialEntity(entity).transform.trans) < 10 then
+				started[p_Vehicle.instanceId] = true
+				at.forward = Vec3(at.forward.x, 0, at.forward.z):Normalize()
+				at.up = Vec3(0, 1, 0)
+				at.left = at.up:Cross(at.forward)
+				at.trans = at.trans + Vec3(0, start.height, 0)
+				SpatialEntity(p_Vehicle).transform = at
+				PhysicsEntity(p_Vehicle).physicsEntityBase.linearVelocity = at.forward * start.speed
+				-- The vehicles that the game drops from a plane open it.
+				entity:FireEvent('DeployParachute')
+				return
+			end
+		end
+		entity = iterator:Next()
+	end
+end
+
 -- Release the level's containers before the engine clears their compartment.
 local function OnLevelDestroy()
 	ProjectLevel.SetImpacts({})
+	ProjectLevel.SetVehicleStarts({})
 	if SharedUtils:IsClientModule() then
 		ProjectLevel.SetWeaponMenu({})
 		ProjectLevel.SetScopeLenses({})
@@ -1417,6 +1456,7 @@ local function OnRegisterEntityResources()
 	for _, guid in ipairs(EbxEdits.Register(data.edits or {}, ResourceCompartment.ResourceCompartment_Game)) do
 		print('Could not register the copy ' .. guid .. ': it does not exist')
 	end
+	ProjectLevel.SetVehicleStarts(data.vehicleStarts or {})
 	if not data.weaponMenu then return end
 	if SharedUtils:IsClientModule() then
 		ProjectLevel.SetWeaponMenu(data.weaponMenu)
@@ -1647,6 +1687,7 @@ function ProjectLevel.Stop()
 		ProjectLevel.SetScopeLenses({})
 	end
 	ProjectLevel.SetImpacts({})
+	ProjectLevel.SetVehicleStarts({})
 
 	data = nil
 	levelName = nil
@@ -1704,7 +1745,15 @@ Events:Subscribe('Extension:Loaded', function()
 	if level and IsProjectLevel(level, SharedUtils:GetCurrentGameMode()) then
 		ProjectLevel.SetImpacts(data.impacts or {})
 		ProjectLevel.SetLoadouts(data.loadouts or {})
+		ProjectLevel.SetVehicleStarts(data.vehicleStarts or {})
 	end
+end)
+
+Events:Subscribe('Vehicle:Enter', StartInTheAir)
+
+-- A new vehicle can have the id of an old one.
+Events:Subscribe('Vehicle:SpawnDone', function(p_Vehicle)
+	started[p_Vehicle.instanceId] = nil
 end)
 
 -- Also after Stop, because the level keeps the choices then. A kit can stay loaded longer than the weapons in it.

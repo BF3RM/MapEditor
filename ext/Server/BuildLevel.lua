@@ -1317,6 +1317,7 @@ function BuildLevel.Prepare(p_Save)
 		loadouts = s_Loadouts,
 		vehiclePlaces = s_VehiclePlaces,
 		impacts = WeaponEffects:ImpactList(p_Save.gameplayEdits or {}),
+		vehicleStarts = VehicleRecords:Starts(p_Save.gameplayEdits or {}),
 		edits = {}
 	}
 	PrivateSurfaceRecords(p_Save.shaders or {}, s_Data.edits, s_Problems)
