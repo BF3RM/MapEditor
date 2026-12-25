@@ -12,12 +12,22 @@
 		<div v-if="isMissed(item)" class="origin">
 			<span>The test drive reached {{ handlingText(item, item.measured) }}</span>
 		</div>
+		<div v-if="missed" class="origin">
+			<span>This is the closest that it can get to {{ handlingText(item, missed.wish) }}</span>
+		</div>
 	</SettingRow>
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { handlingSetting, handlingText, isMissed, roundHandling, setHandling } from '@/script/modules/VehicleHandling';
+import {
+	handlingSetting,
+	handlingText,
+	isMissed,
+	missedOf,
+	roundHandling,
+	setHandling
+} from '@/script/modules/VehicleHandling';
 import type { HandlingValue } from '@/script/modules/VehicleHandling';
 import SettingRow from '../Gameplay/SettingRow.vue';
 
@@ -33,6 +43,10 @@ export default class VehicleHandlingRow extends Vue {
 
 	get setting() {
 		return handlingSetting(this.item)!;
+	}
+
+	get missed() {
+		return missedOf(this.document.asset.row, this.item);
 	}
 
 	set(value: number | false) {

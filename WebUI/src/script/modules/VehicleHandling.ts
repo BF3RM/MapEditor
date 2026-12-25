@@ -34,16 +34,27 @@ export interface Handling {
 	settings: HandlingValue[];
 	// The numbers belong to this vehicle. After a change of the weight or the wheels only a test drive knows them.
 	isExact: boolean;
+	// A test drive ran after the last change.
+	isMeasured: boolean;
 	like: HandlingLike[];
 	// The speed in km/h at each second from standstill at full throttle, of this vehicle and of the original.
 	points: [number, number][];
 	stockPoints: [number, number][];
 }
 
+// A number that the vehicle cannot have, and the closest one that it can.
+interface MissedWish {
+	id: string;
+	wish: number;
+	value: number;
+}
+
 export const handling = Vue.observable({
 	// By the key of the vehicle. Frozen, so Vue does not observe them.
 	of: {} as Record<string, Handling>,
 	errors: {} as Record<string, string>,
+	// What the last change of each vehicle could not reach.
+	missed: {} as Record<string, MissedWish[]>,
 	// The test drive that runs.
 	drive: null as { vehicle: string; step: string; share: number } | null,
 	driveError: '',
@@ -96,6 +107,13 @@ export function isMissed({ value, measured }: HandlingValue) {
 	return measured !== undefined && roundHandling(measured) !== roundHandling(value);
 }
 
+// The wish that the shown value is the closest one to.
+export function missedOf(row: GameplayRow, { id, value }: HandlingValue) {
+	return handling.missed[recordKey(row)]?.find(
+		(missed) => missed.id === id && roundHandling(missed.value) === roundHandling(value)
+	);
+}
+
 // A value of a setting with its unit.
 export function handlingText(item: HandlingValue, value: number) {
 	const setting = handlingSetting(item)!;
@@ -123,6 +141,7 @@ export async function refreshHandling(row: GameplayRow) {
 		if (readWith[key] !== changes) return;
 		const read: Handling = {
 			isExact: reply.isExact,
+			isMeasured: reply.isMeasured,
 			like: asList(reply.like),
 			settings: asList<HandlingValue>(reply.settings).map((item) => ({ ...item, value: item.value ?? never })),
 			points: asList(reply.points),
@@ -140,8 +159,11 @@ export async function refreshHandling(row: GameplayRow) {
 
 // One step of the History. Resolves to false when it is refused, which the document shows.
 function handle(row: GameplayRow, args: Record<string, unknown>, name: string) {
-	return runOp<OpReply>('Edit ' + name, 'handle', { ...vehicleArgs(row), ...args }).then(
-		() => true,
+	return runOp<OpReply & { missed?: MissedWish[] }>('Edit ' + name, 'handle', { ...vehicleArgs(row), ...args }).then(
+		({ missed }) => {
+			Vue.set(handling.missed, recordKey(row), asList(missed));
+			return true;
+		},
 		() => false
 	);
 }

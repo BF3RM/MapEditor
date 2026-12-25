@@ -15,6 +15,7 @@ local AIR_HEIGHT = 300.0
 local JET_SPEED = 300.0
 -- A helicopter flies level with its nose this far down. More makes it faster, but it sinks.
 local FAST_NOSE = -20.0
+local CLIMB_NOSE = -2.0
 
 local MAX_SLOPE = 0.03
 local MAX_ROUGH = 0.12
@@ -142,8 +143,9 @@ local STEPS = {
 			m_Set(p_Input, { EIAYaw = 1 })
 		end, seconds = 5, label = 'Turns' },
 		{ drive = function(p_Input, p_State) m_Hover(p_Input, p_State, 0) end, seconds = 6, isHome = true, label = 'Climbs' },
+		-- Exactly straight up, some wings brake as no real flight makes them brake.
 		{ name = 'climb', drive = function(p_Input, p_State)
-			m_Nose(p_Input, p_State, 0)
+			m_Nose(p_Input, p_State, CLIMB_NOSE)
 			m_FullThrottle(p_Input)
 		end, seconds = 6, label = 'Climbs' },
 	},
@@ -713,6 +715,21 @@ local function m_OtherChanges(p_Records, p_Targets)
 	return table.concat(s_Others, ' ')
 end
 
+---Whether the author left alone what decides a setting. The engine and the gears decide topSpeed and toSpeed together.
+local function m_IsStock(p_State, p_Id)
+	local s_IsPair = p_State.row.grid ~= nil and (p_Id == 'topSpeed' or p_Id == 'toSpeed')
+
+	for _, l_Setting in ipairs(VehicleHandling:Settings(p_State.kind)) do
+		local s_Decides = l_Setting[1] == p_Id or s_IsPair and (l_Setting[1] == 'topSpeed' or l_Setting[1] == 'toSpeed')
+
+		if s_Decides and math.abs(p_State.factors[l_Setting[2]] - 1) > 0.0001 then
+			return false
+		end
+	end
+
+	return true
+end
+
 ---@return table|nil state { kind, row, isKnown, targets, factors (both by factor name), other, ratios, values }, string|nil error
 function VehicleDrive:State(p_Vehicle)
 	local s_Blueprint, s_Error = VehicleRecords:Blueprint(p_Vehicle)
@@ -750,6 +767,15 @@ function VehicleDrive:State(p_Vehicle)
 
 	if s_Note ~= nil and (s_Note.other == s_State.other or s_State.other ~= '') then
 		s_State.ratios = s_Note.ratios
+	end
+
+	if s_State.isKnown and s_State.other == '' then
+		-- The table is right for everything that is still stock.
+		for _, l_Setting in ipairs(VehicleHandling:Settings(s_State.kind)) do
+			if m_IsStock(s_State, l_Setting[1]) then
+				s_State.ratios[l_Setting[1]] = nil
+			end
+		end
 	end
 
 	s_State.values = self:Corrected(s_State, VehicleHandling:ValuesOf(s_State.row, s_State.factors))
@@ -805,6 +831,20 @@ local function m_CurveOf(p_State)
 	return s_Curve
 end
 
+---The last test drive of a vehicle, or nil when the vehicle changed after it.
+function VehicleDrive:Measured(p_Vehicle, p_State)
+	local s_Drive = self.m_Measured[tostring(p_Vehicle.instance):lower()]
+
+	return s_Drive ~= nil and s_Drive.key == m_Key(p_State) and s_Drive or nil
+end
+
+---What a test drive reached, when that is not what the page says.
+local function m_Miss(p_Drive, p_Id, p_Value)
+	local s_Measured = p_Drive ~= nil and p_Drive.values[p_Id] or nil
+
+	return s_Measured ~= nil and (p_Value == nil or math.abs(s_Measured / p_Value - 1) > CLOSE) and s_Measured or nil
+end
+
 ---Answer of the op 'handling'.
 function VehicleDrive:Handling(p_Vehicle)
 	local s_State, s_Error = self:State(p_Vehicle)
@@ -822,11 +862,11 @@ function VehicleDrive:Handling(p_Vehicle)
 		s_StockFactors[l_Factor] = 1
 	end
 
-	local s_Stock = self:Corrected(s_State, VehicleHandling:ValuesOf(s_Row, s_StockFactors))
-	local s_Drive = self.m_Measured[tostring(p_Vehicle.instance):lower()]
+	local s_Drive = self:Measured(p_Vehicle, s_State)
+	local s_Stock = VehicleHandling:ValuesOf(s_Row, s_StockFactors)
 
-	if s_Drive ~= nil and s_Drive.key ~= m_Key(s_State) then
-		s_Drive = nil
+	if not s_State.isKnown then
+		s_Stock = self:Corrected(s_State, s_Stock)
 	end
 
 	local s_Settings = {}
@@ -834,7 +874,6 @@ function VehicleDrive:Handling(p_Vehicle)
 	for _, l_Setting in ipairs(VehicleHandling:Settings(s_State.kind)) do
 		local s_Id = l_Setting[1]
 		local s_Value = s_State.values[s_Id]
-		local s_Measured = s_Drive ~= nil and s_Drive.values[s_Id] or nil
 
 		if s_Stock[s_Id] ~= nil and #s_State.targets[l_Setting[2]] > 0 then
 			local s_Min, s_Max = VehicleHandling:Limits(s_Row, s_Id, s_State.factors)
@@ -842,7 +881,7 @@ function VehicleDrive:Handling(p_Vehicle)
 
 			table.insert(s_Settings, { id = s_Id, value = s_Value, stock = s_Stock[s_Id], min = s_Min * s_Ratio, max = s_Max * s_Ratio,
 				speed = (s_Id == 'toSpeed' or s_Id == 'brakes') and s_Row.speed or nil,
-				measured = s_Measured ~= nil and (s_Value == nil or math.abs(s_Measured / s_Value - 1) > CLOSE) and s_Measured or nil,
+				measured = m_Miss(s_Drive, s_Id, s_Value),
 				targets = s_State.targets[l_Setting[2]] })
 		end
 	end
@@ -860,7 +899,7 @@ function VehicleDrive:Handling(p_Vehicle)
 		table.insert(s_Like, { name = l_Row.name, values = s_Values })
 	end
 
-	return { kind = s_State.kind, settings = s_Settings, isExact = s_State.isExact, like = s_Like,
+	return { kind = s_State.kind, settings = s_Settings, isExact = s_State.isExact, isMeasured = s_Drive ~= nil, like = s_Like,
 		points = s_Drive ~= nil and s_Drive.points or m_CurveOf(s_State), stockPoints = s_Row.curve }
 end
 
@@ -880,9 +919,9 @@ function VehicleDrive:Handle(p_Op, p_Args)
 	local s_Wishes = {}
 
 	if p_Args.correct then
-		local s_Drive = self.m_Measured[tostring(p_Args.vehicle.instance):lower()]
+		local s_Drive = self:Measured(p_Args.vehicle, s_State)
 
-		if s_Drive == nil or s_Drive.key ~= m_Key(s_State) then
+		if s_Drive == nil then
 			return nil, 'The vehicle changed after its last test drive.'
 		end
 
@@ -931,7 +970,30 @@ function VehicleDrive:Handle(p_Op, p_Args)
 		end
 	end
 
-	return { copied = p_Op.m_Copied }
+	return { copied = p_Op.m_Copied, missed = self:Missed(s_State, s_Wishes, s_Factors) }
+end
+
+---The wishes that the vehicle cannot reach with any engine or wheel of the table: { id, wish, value }[] with what it gets.
+function VehicleDrive:Missed(p_State, p_Wishes, p_Factors)
+	local s_Factors = {}
+
+	for l_Factor, l_Value in pairs(p_State.factors) do
+		s_Factors[l_Factor] = p_Factors[l_Factor] or l_Value
+	end
+
+	local s_Values = self:Corrected(p_State, VehicleHandling:ValuesOf(p_State.row, s_Factors))
+	local s_Missed = {}
+
+	for _, l_Setting in ipairs(VehicleHandling:Settings(p_State.kind)) do
+		local s_Id = l_Setting[1]
+		local s_Wish, s_Value = p_Wishes[s_Id], s_Values[s_Id]
+
+		if s_Wish ~= nil and s_Value ~= nil and math.abs(s_Value / s_Wish - 1) > CLOSE then
+			table.insert(s_Missed, { id = s_Id, wish = s_Wish, value = s_Value })
+		end
+	end
+
+	return s_Missed
 end
 
 ---@param p_IsStock table<string, true> the settings that go back to the stock vehicle

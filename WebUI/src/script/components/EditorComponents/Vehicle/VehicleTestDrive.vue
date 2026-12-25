@@ -84,10 +84,6 @@ export default class VehicleTestDrive extends Vue {
 		return this.state!.settings.filter((item) => handlingSetting(item)?.isMain);
 	}
 
-	get isMeasured() {
-		return this.main.some(({ measured }) => measured !== undefined);
-	}
-
 	get isChanged() {
 		return this.state!.settings.some(({ value, stock }) => value !== stock);
 	}
@@ -106,7 +102,7 @@ export default class VehicleTestDrive extends Vue {
 
 	get remark() {
 		if (!this.state!.settings.length) return '';
-		if (this.isMeasured) return 'Measured with these settings.';
+		if (this.state!.isMeasured) return 'Measured with these settings.';
 		return this.isChanged || !this.state!.isExact ? 'Calculated. A test drive measures it.' : 'As in the game.';
 	}
 
