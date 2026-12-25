@@ -26,6 +26,10 @@ entry or command that does it. Deeper documents are linked where a step has more
 - **Place:** find a blueprint in the **Project** panel (the level's blueprints, searchable) and click it: it is
   placed where the camera looks. **Select:** click the object, or pick it in the Hierarchy.
   **Move/rotate/scale:** the gizmo, W / E / R. **F** frames the selection, **F** again centres its origin, Alt+LMB orbits that point.
+- **Things the game does not show:** vehicle spawns, spawn points, capture points, triggers and placed logic have a green
+  box with their name and an arrow for their direction. Objects that the editor does not build (weapons, flags) have a
+  blue one. Click it to select the object. The spawns of the level's own world parts cannot be clicked, because the
+  whole world part is one object. **Overlays** in the Viewport turns them off and sets the distance.
 - **Undo/redo:** Ctrl+Z / Ctrl+Shift+Z, also in the History panel. Every player on the server sees every edit.
 - **Inspector:** any field of the selected object's blueprint. The first edit clones the blueprint for that one
   object; the Overrides panel lists and reverts them, or applies one to every instance. See `ebx-editing.md`.
