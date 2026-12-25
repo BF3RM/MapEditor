@@ -165,6 +165,16 @@
 						</template>
 						<template v-slot="data">
 							<div class="ebx-wrapper">
+								<div
+									v-if="collisionField(data)"
+									class="fx-checkbox collision-box"
+									:class="{ checked: hasCollision() }"
+									title="Off: players, vehicles and bullets go through this object. It cannot be clicked in the world then, select it in Scene Instances."
+									@click="onToggleCollision(collisionField(data))"
+								>
+									<span class="fx-checkbox-box"><span class="fx-check"></span></span>
+									<span class="fx-checkbox-label">Collision</span>
+								</div>
 								<div v-if="data && data.primaryInstance && data.primaryInstance.fields.object">
 									<reference-property
 										:overrides="selectedGameObject.EBXOverrides"
@@ -214,6 +224,7 @@ import { Component, Ref } from 'vue-property-decorator';
 import EditorComponent from '../EditorComponent.vue';
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import { signals } from '@/script/modules/Signals';
+import { collisionChange, collisionField, hasCollision } from '@/script/modules/Collision';
 import SetObjectNameCommand from '@/script/commands/SetObjectNameCommand';
 import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
 import { GameObject } from '@/script/types/GameObject';
@@ -409,6 +420,18 @@ export default class InspectorComponent extends EditorComponent {
 			this.$forceUpdate();
 			window.editor.execute(command);
 		}
+	}
+
+	collisionField(partition: any): any {
+		return collisionField(partition);
+	}
+
+	hasCollision(): boolean {
+		return hasCollision(this.selectedGameObject && this.selectedGameObject.EBXOverrides);
+	}
+
+	onToggleCollision(field: any) {
+		this.onEBXInput(collisionChange(field, !this.hasCollision()));
 	}
 
 	onInput(newTrans: LinearTransform) {
@@ -675,6 +698,10 @@ export default class InspectorComponent extends EditorComponent {
 }
 .fx-caret.open {
 	transform: rotate(90deg);
+}
+
+.inspector-component .collision-box {
+	margin: 4px 0 8px;
 }
 
 /* Gameface port: plain-div Enable/Disable checkbox (native checkbox unreliable). */
