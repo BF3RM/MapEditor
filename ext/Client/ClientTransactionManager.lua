@@ -160,7 +160,11 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 		local s_Command
 		local s_GameObject = GameObjectManager.m_GameObjects[l_Guid]
 
-		if s_GameObject == nil then
+		-- The server has a copy with the author's values in place of a changed object of the level.
+		local s_IsCopy = s_GameObject ~= nil and s_GameObject.origin == GameObjectOriginType.Vanilla and
+			l_GameObjectTransferData.origin == GameObjectOriginType.Custom
+
+		if s_GameObject == nil or s_IsCopy then
 			if l_GameObjectTransferData ~= nil and l_GameObjectTransferData.isDeleted == false then
 				s_Command = {
 					type = CommandActionType.SpawnGameObjectCommand,
