@@ -11,8 +11,12 @@
 ---
 ---The note '@model' of the vehicle has what it got: { document, key, name, source, objects, places (as sent), uses = { [key
 ---of an object or a place] = { parts = guids of components, purpose, chosen = true when the author chose them } }, kept =
----guids of components that look as in the game's vehicle, models = { Vehicle, Inside, Wreck = ids of WeaponModels }, fields =
----the values that the model changed }.
+---guids of components that look as in the game's vehicle, models = { Vehicle, Inside, Wreck, ['Track 1'], ..., [key of a
+---Round] = ids of WeaponModels }, fields = the values that the model changed }.
+---
+---A Round is what a gun shoots. It is a model of its own, and its part is the gun.
+---
+---A track of the game that runs around its wheels has a model of its own too. The objects with the purpose Track go into it.
 VehicleReceive = class 'VehicleReceive'
 
 ---@type Logger
@@ -26,8 +30,12 @@ local NO_PART = 4294967295
 -- The shaders of the game move the parts 0 to 59.
 local DRAWN_PARTS = 60
 
--- The purposes with a place in the vehicle and no model.
-local PLACES = { 'Seat', 'Camera', 'Muzzle', 'Exhaust', 'Exit' }
+-- As far beside each other, in metres, are guns of one barrel that are kinds of shells of one gun.
+local SAME_BARREL = 0.15
+
+-- As far over the middle of the vehicle, in metres, an object does not count for the track of the other side.
+local SAME_SIDE = 0.1
+
 -- What the author reads when the game's vehicle has more of something than the file.
 local LEFT_OVER = { Seat = 'seats', Muzzle = 'guns', Wheel = 'wheels' }
 
@@ -120,6 +128,11 @@ local function m_At(p_Matrix, p_Origin)
 	return LinearTransform(p_Matrix.left, p_Matrix.up, p_Matrix.forward, Vec3(table.unpack(p_Origin)))
 end
 
+---p_Matrix moved to its front.
+local function m_Moved(p_Matrix, p_Distance)
+	return LinearTransform(p_Matrix.left, p_Matrix.up, p_Matrix.forward, p_Matrix.trans + p_Matrix.forward * p_Distance)
+end
+
 local function m_Distance(p_A, p_B)
 	return (p_A - p_B).magnitude
 end
@@ -155,6 +168,33 @@ local function m_PartNumbers(p_Component)
 	end
 
 	return s_Numbers
+end
+
+---The value of a field in the game's vehicle.
+local function m_GameValue(p_Target, p_Field)
+	return GameplayEdits:StockValue(GameplayEdits:OriginalOf(p_Target), p_Field)
+end
+
+---How far the end of the barrel is in front of a gun. The guns of a tank are at the turret, and their flash is at the end.
+local function m_BarrelLength(p_Gun)
+	local s_Firing = WeaponComponentData(p_Gun).weaponFiring
+	local s_Shot = s_Firing ~= nil and WeaponFiringData(s_Firing).primaryFire or nil
+	local s_Effects = s_Shot ~= nil and m_GameValue(EbxEdits.Reference(s_Shot), 'FireEffects3p') or {}
+
+	if #s_Effects == 0 then
+		return 0
+	end
+
+	-- The author can have moved or removed the flash.
+	local s_Offset = m_GameValue(EbxEdits.Reference(s_Shot), 'FireEffects3p[0].Offset') or s_Effects[1].Offset
+
+	return math.max(s_Offset.z, 0)
+end
+
+---Where a part is, for a gun the end of its barrel.
+---@return Vec3
+local function m_PointOf(p_Slot)
+	return p_Slot.world.trans + p_Slot.world.forward * (p_Slot.length or 0)
 end
 
 ---What a component is, in the words of the add-on (stock_word), or nil.
@@ -198,9 +238,34 @@ local function m_Word(p_Component, p_Slot, p_Slots)
 	return 'Moving Part'
 end
 
+---The first gun of the barrel that a gun is on, when it is another kind of shells of the same gun.
+---@return integer|nil index
+local function m_FirstGun(p_Slots, p_Slot)
+	local function s_CarrierOf(p_Gun)
+		local s_Index = p_Gun.parent
+
+		while p_Slots[s_Index] ~= nil and #p_Slots[s_Index].numbers == 0 do
+			s_Index = p_Slots[s_Index].parent
+		end
+
+		return s_Index
+	end
+
+	for i, l_Slot in ipairs(p_Slots) do
+		local s_Apart = l_Slot.world.trans - p_Slot.world.trans
+
+		if l_Slot.word == 'Muzzle' and l_Slot ~= p_Slot and l_Slot.first == nil and l_Slot.seat == p_Slot.seat and
+			s_CarrierOf(l_Slot) == s_CarrierOf(p_Slot) and math.max(math.abs(s_Apart.x), math.abs(s_Apart.y)) < SAME_BARREL then
+			return i
+		end
+	end
+
+	return nil
+end
+
 ---The components of a vehicle in the order of its tree, without the excluded ones: { target, type, parent (index), numbers,
----word, first (the index of an earlier place of this kind at the same point, which leads it), seat, transform, world }. A copy
----of a part that needs a number of its own to be seen has no numbers.
+---word, first (the index of an earlier place of this kind at the same point, which leads it), length (of the barrel of a gun),
+---seat, transform, world }. A copy of a part that needs a number of its own to be seen has no numbers.
 ---@param p_Transform fun(p_Target: table, p_Component: DataContainer): LinearTransform the transform to use
 function VehicleReceive:Slots(p_Vehicle, p_Transform)
 	local s_Slots, s_IsTaken, s_ByPlace, s_HasOriginal = {}, {}, {}, {}
@@ -241,8 +306,11 @@ function VehicleReceive:Slots(p_Vehicle, p_Transform)
 					s_Slot.word = s_Slots.body == s_Slot and 'Body' or 'Moving Part'
 				end
 
-				-- The guns of one place, such as two kinds of shells, move together.
-				if s_Slot.word == 'Camera' or s_Slot.word == 'Muzzle' or s_Slot.word == 'Exhaust' then
+				-- What is at one place moves together.
+				if s_Slot.word == 'Muzzle' then
+					s_Slot.length = m_BarrelLength(s_Component)
+					s_Slot.first = m_FirstGun(s_Slots, s_Slot)
+				elseif s_Slot.word == 'Camera' or s_Slot.word == 'Exhaust' then
 					local s_At = s_Slot.world.trans
 					local s_Key = ('%s %.2f %.2f %.2f'):format(s_Slot.word, s_At.x, s_At.y, s_At.z)
 					s_Slot.first = s_ByPlace[s_Key]
@@ -324,8 +392,8 @@ function VehicleReceive:VehicleWith(p_Model)
 	return nil
 end
 
----The models that were made from the same file for the same vehicle: the vehicle itself, its inside view and its wreck.
----@return table[]|nil models nil when no vehicle has this model
+---The models that were made from the same file for the same vehicle: the vehicle itself, its inside view, its wreck and its tracks.
+---@return table[]|nil models nil when no vehicle has this model, or for a Round
 function VehicleReceive:ModelsBeside(p_Model)
 	local _, s_Note = self:VehicleWith(p_Model)
 	local s_Models = {}
@@ -334,7 +402,11 @@ function VehicleReceive:ModelsBeside(p_Model)
 		table.insert(s_Models, s_Note ~= nil and s_Note.models[l_Use] ~= nil and WeaponModels:Find(s_Note.models[l_Use]) or nil)
 	end
 
-	return s_Note ~= nil and s_Models or nil
+	for l_Use, l_Id in pairs(s_Note ~= nil and s_Note.models or {}) do
+		table.insert(s_Models, l_Use:find('^Track %d+$') and WeaponModels:Find(l_Id) or nil)
+	end
+
+	return s_Note ~= nil and p_Model.use ~= 'Projectile' and s_Models or nil
 end
 
 ---Builds one model of a vehicle again with other material edits, as WeaponModels:Import does.
@@ -392,9 +464,31 @@ local function m_ByGuid(p_Records)
 	return s_ByGuid
 end
 
----The value of a field in the game's vehicle.
-local function m_GameValue(p_Target, p_Field)
-	return GameplayEdits:StockValue(GameplayEdits:OriginalOf(p_Target), p_Field)
+---The tracks of the game that run around their wheels, in the order of the tree.
+---@return integer[] indices
+local function m_RunningTracks(p_Slots)
+	local s_Tracks = {}
+
+	for i, l_Slot in ipairs(p_Slots) do
+		local s_Skeleton = l_Slot.word == 'Track' and m_GameValue(l_Slot.target, 'Skeleton') or nil
+
+		if s_Skeleton ~= nil and not EbxEdits.IsNullReference(s_Skeleton) then
+			table.insert(s_Tracks, i)
+		end
+	end
+
+	return s_Tracks
+end
+
+---Whether an object from Blender reaches the side of a track. One object can be the tracks of both sides.
+local function m_IsBesideTrack(p_Object, p_Track)
+	local s_Half = p_Object.size[1] / 2 - SAME_SIDE
+
+	if p_Track.world.trans.x > 0 then
+		return p_Object.origin[1] + s_Half > 0
+	end
+
+	return p_Object.origin[1] - s_Half < 0
 end
 
 ---Where the game's vehicle has the hips of a soldier, in the space of what carries his seat.
@@ -429,7 +523,7 @@ function VehicleReceive:Receive(p_Player, p_Body, p_Answer)
 	local s_Fields = AssetCompiler:JsonFields(p_Body, { 'version', 'vehicle', 'models', 'objects', 'places' })
 	local s_Documents = s_Fields and AssetCompiler:JsonItems(s_Fields.models or '[]') or {}
 
-	if #s_Documents ~= 1 or s_Fields.vehicle == nil or s_Fields.objects == nil then
+	if #s_Documents == 0 or s_Fields.vehicle == nil or s_Fields.objects == nil then
 		s_Refuse(400, 'This is not a vehicle from Blender.')
 		return
 	elseif tonumber(s_Fields.version) ~= self.VERSION then
@@ -447,32 +541,70 @@ function VehicleReceive:Receive(p_Player, p_Body, p_Answer)
 	local s_File = { player = p_Player.name, vehicle = EbxEdits.Reference(s_Blueprint), objects = json.decode(s_Fields.objects),
 		places = json.decode(s_Fields.places or '[]'), answer = p_Answer }
 	local s_Note = self:NoteOf(s_File.vehicle)
-	local s_Document = s_Documents[1]
+	local s_Missing = {}
+	-- What to merge: { document, model = the present version, key = that of a Round }.
+	local s_New = {}
+	local s_IsKnown = false
+	s_File.rounds = {}
 
-	if s_Document:sub(1, 1) == '"' then
-		s_File.source = json.decode(s_Document)
+	for i, l_Document in ipairs(s_Documents) do
+		local s_Round = nil
 
-		if s_Note == nil or s_Note.source ~= s_File.source or not AssetCompiler:HasFile(s_Note.document) then
-			p_Answer(200, json.encode({ missing = { s_File.source } }))
-			return
+		for _, l_Object in ipairs(i > 1 and s_File.objects or {}) do
+			s_Round = l_Object.model == i - 1 and l_Object.id or s_Round
 		end
 
-		self:Build(s_File, s_Note, AssetCompiler:Read(s_Note.document))
+		local s_Model = s_Note ~= nil and WeaponModels:Find(s_Note.models[s_Round or 'Vehicle']) or nil
+
+		if l_Document:sub(1, 1) ~= '"' then
+			table.insert(s_New, { document = l_Document, model = s_Model, key = s_Round })
+		else
+			local s_Source = json.decode(l_Document)
+			local s_Known = s_Round == nil and s_Note or s_Model
+
+			if s_Known == nil or s_Known.source ~= s_Source or not AssetCompiler:HasFile(s_Known.document) then
+				table.insert(s_Missing, s_Source)
+			elseif s_Round == nil then
+				s_IsKnown, s_File.source = true, s_Source
+			end
+		end
+	end
+
+	if #s_Missing > 0 then
+		p_Answer(200, json.encode({ missing = s_Missing }))
 		return
 	end
 
-	s_File.source = AssetCompiler:Sha256(s_Document)
-	local s_Present = s_Note ~= nil and WeaponModels:Find(s_Note.models.Vehicle) or nil
+	local s_Document = s_IsKnown and AssetCompiler:Read(s_Note.document) or nil
 
-	WeaponMaterials:Merge(s_Document, s_Present, function(p_Document, p_Materials)
-		if p_Document == nil then
-			s_Refuse(400, p_Materials)
+	-- The materials keep their edits, one document after the other.
+	local function s_Merge(p_Index)
+		local s_Item = s_New[p_Index]
+
+		if s_Item == nil then
+			self:Build(s_File, s_Note, s_Document)
 			return
 		end
 
-		s_File.materials = p_Materials
-		self:Build(s_File, s_Note, p_Document)
-	end)
+		WeaponMaterials:Merge(s_Item.document, s_Item.model, function(p_Document, p_Materials)
+			if p_Document == nil then
+				s_Refuse(400, p_Materials)
+				return
+			end
+
+			local s_Source = AssetCompiler:Sha256(s_Item.document)
+
+			if s_Item.key ~= nil then
+				s_File.rounds[s_Item.key] = { document = p_Document, materials = p_Materials, source = s_Source }
+			else
+				s_Document, s_File.materials, s_File.source = p_Document, p_Materials, s_Source
+			end
+
+			s_Merge(p_Index + 1)
+		end)
+	end
+
+	s_Merge(1)
 end
 
 function VehicleReceive:Push(p_File, p_Result)
@@ -582,6 +714,10 @@ end
 ---@return table uses item id -> { slots (indices), purpose, chosen }
 local function m_Assign(p_File, p_Slots, p_Note)
 	local s_Items, s_IsSent, s_Uses, s_IsTaken = {}, {}, {}, {}
+	-- The gun of a Round has its Muzzle too.
+	local s_HasRound = {}
+	-- Slot index -> where the file has the muzzle of the gun.
+	local s_Muzzles = {}
 
 	for _, l_List in ipairs({ p_File.objects, p_File.places }) do
 		for _, l_Item in ipairs(l_List) do
@@ -617,12 +753,13 @@ local function m_Assign(p_File, p_Slots, p_Note)
 
 		if s_Known ~= nil and (s_Known.chosen or not s_IsOpen) then
 			local s_Use = { slots = {}, purpose = l_Item.purpose, chosen = s_Known.chosen }
+			local s_Taken = l_Item.purpose == 'Round' and s_HasRound or s_IsTaken
 
 			for _, l_Guid in ipairs(s_Known.parts) do
 				local s_Target = s_ByGuid[l_Guid]
 
-				if s_Target ~= nil and p_Slots[s_Target.index].word ~= nil and not s_IsTaken[s_Target.index] then
-					s_IsTaken[s_Target.index] = true
+				if s_Target ~= nil and p_Slots[s_Target.index].word ~= nil and not s_Taken[s_Target.index] then
+					s_Taken[s_Target.index] = true
 					table.insert(s_Use.slots, s_Target.index)
 				end
 			end
@@ -651,16 +788,18 @@ local function m_Assign(p_File, p_Slots, p_Note)
 	end
 
 	-- A turret comes before its barrel, so that the barrel gets the one of its turret, and a seat before its camera.
-	for _, l_Word in ipairs({ 'Turret', 'Barrel', 'Wheel', 'Steering Wheel', 'Rotor', 'Moving Part', table.unpack(PLACES) }) do
+	for _, l_Word in ipairs({ 'Turret', 'Barrel', 'Wheel', 'Steering Wheel', 'Rotor', 'Moving Part', 'Seat', 'Camera', 'Muzzle', 'Exhaust', 'Exit', 'Round' }) do
 		local s_Pairs, s_Free, s_Order, s_Seats, s_NewSeats = {}, {}, {}, {}, {}
+		local s_Taken = l_Word == 'Round' and s_HasRound or s_IsTaken
 
 		for i, l_Slot in ipairs(p_Slots) do
 			local s_IsMeant = l_Slot.word == l_Word or l_Word == 'Steering Wheel' and l_Slot.word == 'Moving Part'
+				or l_Word == 'Round' and l_Slot.word == 'Muzzle'
 
 			if s_IsMeant and l_Slot.first == nil then
 				s_Order[i] = (l_Slot.seat or 99) * 1000 + i
 
-				if not s_IsTaken[i] then
+				if not s_Taken[i] then
 					table.insert(s_Free, i)
 				end
 
@@ -693,9 +832,17 @@ local function m_Assign(p_File, p_Slots, p_Note)
 				else
 					for _, l_Index in ipairs(s_Free) do
 						local s_At = l_Item.origin or { table.unpack(l_Item.place, 10, 12) }
+						local s_Point, s_Far = m_PointOf(p_Slots[l_Index]), 0
+
+						if l_Word == 'Round' and s_Muzzles[l_Index] ~= nil then
+							s_Point = s_Muzzles[l_Index]
+						elseif l_Word == 'Round' and next(s_Muzzles) ~= nil then
+							s_Far = 100
+						end
+
 						local s_IsFar = s_Above ~= nil and s_Above.slots[1] ~= nil and not s_IsBelow(l_Index, s_Above.slots[1])
 						table.insert(s_Pairs, { item = l_Item, slot = l_Index,
-							distance = m_Distance(p_Slots[l_Index].world.trans, Vec3(table.unpack(s_At))) + (s_IsFar and 1000 or 0) })
+							distance = m_Distance(s_Point, Vec3(table.unpack(s_At))) + s_Far + (s_IsFar and 1000 or 0) })
 					end
 				end
 			end
@@ -710,9 +857,17 @@ local function m_Assign(p_File, p_Slots, p_Note)
 		for _, l_Pair in ipairs(s_Pairs) do
 			local s_Use = s_Uses[l_Pair.item.id]
 
-			if #s_Use.slots == 0 and not s_IsTaken[l_Pair.slot] then
-				s_IsTaken[l_Pair.slot] = true
+			if #s_Use.slots == 0 and not s_Taken[l_Pair.slot] then
+				s_Taken[l_Pair.slot] = true
 				table.insert(s_Use.slots, l_Pair.slot)
+			end
+		end
+
+		for _, l_Place in ipairs(l_Word == 'Muzzle' and p_File.places or {}) do
+			local s_Use = s_Uses[l_Place.id]
+
+			if l_Place.purpose == 'Muzzle' and s_Use ~= nil and #s_Use.slots > 0 then
+				s_Muzzles[s_Use.slots[1]] = m_Matrix(l_Place.place).trans
 			end
 		end
 	end
@@ -802,7 +957,8 @@ function VehicleReceive:Plan(p_File, p_Note)
 	end
 
 	local s_Uses = m_Assign(p_File, s_Slots, p_Note)
-	local s_Plan = { uses = {}, transforms = {}, wheels = {}, numbers = {}, remarks = {}, unused = {}, builds = {}, kept = {} }
+	local s_Plan = { uses = {}, transforms = {}, wheels = {}, numbers = {}, remarks = {}, unused = {}, builds = {}, kept = {},
+		rounds = {}, tracks = {} }
 	local s_Body, s_ById, s_Moves, s_IsKept = nil, {}, {}, {}
 
 	for _, l_Guid in ipairs(p_Note ~= nil and p_Note.kept or {}) do
@@ -819,6 +975,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 
 	-- The objects by part, without those of the body and the inside view and the wreck, which have lists of their own.
 	local s_Parts, s_Lists = {}, { Body = {}, ['Inside View'] = {}, Wreck = {} }
+	local s_Tracks, s_IsTrack = { objects = {} }, {}
 
 	local function s_ListOf(p_Object)
 		return s_Lists[p_Object.purpose == 'Track' and 'Body' or p_Object.purpose]
@@ -827,8 +984,21 @@ function VehicleReceive:Plan(p_File, p_Note)
 	for _, l_Object in ipairs(p_File.objects) do
 		local s_Use, s_List, s_Objects = s_Uses[l_Object.id], s_ListOf(l_Object), { l_Object.id }
 
+		if l_Object.purpose == 'Track' then
+			table.insert(s_Tracks.objects, l_Object.id)
+		end
+
 		if s_List ~= nil then
 			table.insert(s_List, l_Object.id)
+		elseif s_Use ~= nil and l_Object.purpose == 'Round' then
+			for _, l_Index in ipairs(s_Use.slots) do
+				for i, l_Slot in ipairs(s_Slots) do
+					-- All kinds of shells of one gun.
+					if i == l_Index or l_Slot.first == l_Index then
+						table.insert(s_Plan.rounds, { object = l_Object, gun = l_Slot.target })
+					end
+				end
+			end
 		elseif s_Use ~= nil then
 			for i, l_Index in ipairs(s_Use.slots) do
 				s_Moves[l_Index] = i == 1 and m_At(s_Slots[l_Index].world, l_Object.origin) or s_Slots[l_Index].world
@@ -837,7 +1007,16 @@ function VehicleReceive:Plan(p_File, p_Note)
 		end
 	end
 
-	if #s_Lists.Body == 0 then
+	for _, l_Index in ipairs(m_RunningTracks(s_Slots)) do
+		for _, l_Object in ipairs(p_File.objects) do
+			if l_Object.purpose == 'Track' and not s_IsTrack[l_Index] and m_IsBesideTrack(l_Object, s_Slots[l_Index]) then
+				s_IsTrack[l_Index] = true
+				table.insert(s_Tracks, l_Index)
+			end
+		end
+	end
+
+	if #s_Lists.Body == #s_Tracks.objects then
 		return nil, 'No object is the Body. Give the main object of the vehicle the purpose Body in Blender, then send again.'
 	end
 
@@ -849,6 +1028,11 @@ function VehicleReceive:Plan(p_File, p_Note)
 		elseif l_Object.purpose == '' then
 			local s_Carrier = m_CarrierOf(l_Object, s_ById)
 			local s_List = s_Carrier == nil and s_Lists.Body or s_ListOf(s_Carrier)
+
+			if s_Carrier ~= nil and s_Carrier.purpose == 'Track' then
+				table.insert(s_Tracks.objects, l_Object.id)
+			end
+
 			local s_Part = s_List == nil and s_Parts[s_Uses[s_Carrier.id].slots[1]] or nil
 
 			-- What hangs on an object that is not used is not used either.
@@ -870,7 +1054,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 		if s_Use ~= nil and #s_Use.slots > 0 then
 			local s_Index = s_Use.slots[1]
 			local s_Slot = s_Slots[s_Index]
-			s_Moves[s_Index] = m_Matrix(l_Place.place)
+			s_Moves[s_Index] = m_Moved(m_Matrix(l_Place.place), -(s_Slot.length or 0))
 
 			-- The place is that of the soldier's hips, and the camera and what else hangs on the seat move as far as they do.
 			if s_Slot.word == 'Seat' and s_Rows[s_Slot.target.instance] ~= nil then
@@ -895,13 +1079,25 @@ function VehicleReceive:Plan(p_File, p_Note)
 		s_Plan.uses[l_Id] = { parts = s_Guids, purpose = l_Use.purpose, chosen = l_Use.chosen }
 	end
 
+	-- The hinge of a part that opens with a key goes with the part.
+	for i, l_Slot in ipairs(s_Slots) do
+		local s_Hinge = s_Slots[l_Slot.parent]
+
+		if s_Moves[i] ~= nil and s_Hinge ~= nil and s_Moves[l_Slot.parent] == nil and VehicleOpenings:IsHinge(s_Hinge) then
+			local s_World = s_Hinge.world
+			s_Moves[l_Slot.parent] = LinearTransform(s_World.left, s_World.up, s_World.forward, s_Moves[i].trans)
+		end
+	end
+
 	-- From the top of the tree down, so that everything without an object of its own keeps its place on what carries it.
 	for i, l_Slot in ipairs(s_Slots) do
 		local s_Above = s_Slots[l_Slot.parent]
 		local s_Move = s_Moves[i]
 
 		if l_Slot.first ~= nil and s_Moves[l_Slot.first] ~= nil then
-			s_Move = l_Slot.world * s_Slots[l_Slot.first].world:Inverse() * s_Moves[l_Slot.first]
+			local s_First = s_Slots[l_Slot.first]
+			s_Move = l_Slot.word == 'Muzzle' and m_Moved(s_Moves[l_Slot.first], s_First.length - l_Slot.length)
+				or l_Slot.world * s_First.world:Inverse() * s_Moves[l_Slot.first]
 		end
 
 		if s_Move ~= nil then
@@ -920,7 +1116,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 
 	-- An object from Blender takes the place of a part of the game.
 	for i, l_Slot in ipairs(s_Slots) do
-		for _, l_Guid in ipairs(s_Parts[i] == nil and i ~= s_Body and l_Slot.word ~= nil and m_Sources(l_Slot.target.instance) or {}) do
+		for _, l_Guid in ipairs(s_Parts[i] == nil and not s_IsTrack[i] and i ~= s_Body and l_Slot.word ~= nil and m_Sources(l_Slot.target.instance) or {}) do
 			l_Slot.isKept = l_Slot.isKept or s_IsKept[l_Guid]
 		end
 
@@ -930,6 +1126,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 	end
 
 	self:PlanBuilds(p_File, s_Plan, s_Slots, s_Parts, s_Lists)
+	self:PlanTracks(s_Plan, s_Slots, s_Tracks)
 
 	local s_Left, s_HasSent = {}, { Wheel = true }
 
@@ -1058,6 +1255,59 @@ function VehicleReceive:PlanBuilds(p_File, p_Plan, p_Slots, p_Parts, p_Lists)
 	end
 end
 
+---The models of the tracks that run. The rest of the vehicle does not draw them, and its wreck has them as fixed parts.
+---@param p_Tracks table the indices of the slots, and objects = the ids of the objects of all tracks
+function VehicleReceive:PlanTracks(p_Plan, p_Slots, p_Tracks)
+	for i, l_Index in ipairs(p_Tracks) do
+		local s_Slot = p_Slots[l_Index]
+		local s_At = s_Slot.newWorld
+		local s_Skeleton = m_GameValue(s_Slot.target, 'Skeleton')
+		local s_Bones = SkeletonAsset(EbxEdits.Find(s_Skeleton))
+		local s_Joints, s_Wheels, s_Radius = {}, {}, nil
+
+		for j = 1, #s_Bones.boneNames do
+			s_Joints[s_Bones.boneNames[j]] = j
+		end
+
+		for j, l_Slot in ipairs(p_Slots) do
+			local s_Wheel = l_Slot.parent == l_Index and EbxEdits.Typed(EbxEdits.Find(l_Slot.target)) or nil
+
+			if s_Wheel ~= nil and s_Wheel:Is('TrackWheelComponentData') then
+				local s_Joint = s_Wheel.physicsType ~= WheelPhysicsType.wptStatic and s_Joints[s_Wheel.boneName] or nil
+				local s_Place = (l_Slot.newWorld * s_At:Inverse()).trans
+
+				if s_Joint ~= nil then
+					table.insert(s_Wheels, { joint = s_Joint - 1, place = { s_Place.x, s_Place.y, s_Place.z },
+						rest = s_Bones.localPose[s_Joint].trans.y })
+				end
+
+				if s_Wheel.physicsType == WheelPhysicsType.wptNormal then
+					s_Radius = s_Radius or self:RadiusOf(p_Plan, l_Slot.target)
+				end
+			end
+		end
+
+		local s_Use = 'Track ' .. i
+		p_Plan.tracks[i] = { target = s_Slot.target, use = s_Use, radius = s_Radius or 0 }
+		p_Plan.builds[s_Use] = { base = p_Plan.builds.Vehicle.base, use = 'Track', track = { joints = #s_Bones.boneNames, wheels = s_Wheels },
+			parts = { { number = 0, objects = p_Tracks.objects, origin = { s_At.trans.x, s_At.trans.y, s_At.trans.z }, place = m_Numbers(s_At) } } }
+		p_Plan.builds.Vehicle.hitOnly = p_Tracks.objects
+	end
+end
+
+---How big a wheel is for the game with this plan. Wheels with one set of values have the size of the first one.
+function VehicleReceive:RadiusOf(p_Plan, p_Wheel)
+	local s_Config = EbxEdits.Typed(EbxEdits.Find(p_Wheel)).config
+
+	for _, l_Wheel in ipairs(p_Plan.wheels) do
+		if EbxEdits.Typed(EbxEdits.Find(l_Wheel.target)).config.instanceGuid == s_Config.instanceGuid then
+			return l_Wheel.radius
+		end
+	end
+
+	return EbxEdits.Typed(s_Config).radius
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Build
 
@@ -1086,6 +1336,10 @@ function VehicleReceive:Build(p_File, p_Note, p_Document)
 
 		p_File.plan, p_File.models, p_File.waiting = s_Plan, {}, 1
 
+		for _, l_Object in ipairs(p_File.objects) do
+			p_File.models[l_Object.id] = l_Object.purpose == 'Round' and p_Note ~= nil and WeaponModels:Find(p_Note.models[l_Object.id]) or nil
+		end
+
 		local function s_Done(p_Use, p_Model, p_Why)
 			if self.m_Files[p_File.vehicle.instance] ~= p_File then
 				return
@@ -1102,18 +1356,29 @@ function VehicleReceive:Build(p_File, p_Note, p_Document)
 			end
 		end
 
-		for _, l_Use in ipairs({ 'Vehicle', 'Inside', 'Wreck' }) do
-			if s_Plan.builds[l_Use] ~= nil then
-				p_File.waiting = p_File.waiting + 1
+		for l_Use, l_Build in pairs(s_Plan.builds) do
+			p_File.waiting = p_File.waiting + 1
 
-				local s_Import, s_ImportError = WeaponModels:ImportVehicle(p_Document, l_Use, s_Plan.builds[l_Use], function(p_Model, p_Why)
-					s_Done(l_Use, p_Model, p_Why)
-				end, p_File.materials, p_File.source)
+			local s_Import, s_ImportError = WeaponModels:ImportVehicle(p_Document, l_Use, l_Build, function(p_Model, p_Why)
+				s_Done(l_Use, p_Model, p_Why)
+			end, p_File.materials, p_File.source)
 
-				if s_Import == nil then
-					s_Done(l_Use, nil, s_ImportError)
-					return
-				end
+			if s_Import == nil then
+				s_Done(l_Use, nil, s_ImportError)
+				return
+			end
+		end
+
+		for l_Key, l_Round in pairs(p_File.rounds or {}) do
+			p_File.waiting = p_File.waiting + 1
+
+			local s_Import, s_ImportError = WeaponModels:Import(l_Round.document, 'Projectile', function(p_Model, p_Why)
+				s_Done(l_Key, p_Model, p_Why)
+			end, l_Round.materials, l_Round.source, true)
+
+			if s_Import == nil then
+				s_Done(l_Key, nil, s_ImportError)
+				return
 			end
 		end
 
@@ -1188,7 +1453,8 @@ end
 ---Writes the values of a vehicle's model, and gives back the ones that an earlier version wrote and this one does not. A value
 ---that the earlier version had too is not written again, because the author can have changed it on the page since.
 ---@param p_Old table[] { partition, instance, field, value } of the earlier version
----@return fun(p_Target: table, p_Field: string, p_Value: any) write, fun(): table[] finish both stop with an error
+---@return fun(p_Target: table, p_Field: string, p_Value: any): table write gives the vehicle's own record, fun(): table[] finish
+---both stop with an error
 local function m_Writer(p_Op, p_Vehicle, p_Old)
 	local s_Fields, s_IsWritten, s_OldValues = {}, {}, {}
 
@@ -1222,6 +1488,8 @@ local function m_Writer(p_Op, p_Vehicle, p_Old)
 		s_Target = s_Target or s_Set(p_Target, p_Field, p_Value)
 		s_IsWritten[s_Target.instance .. p_Field] = true
 		table.insert(s_Fields, { partition = s_Target.partition, instance = s_Target.instance, field = p_Field, value = p_Value })
+
+		return s_Target
 	end, function()
 		if #p_Old > 0 then
 			local s_ByGuid = m_ByGuid(VehicleRecords:Tree(p_Vehicle))
@@ -1238,6 +1506,17 @@ local function m_Writer(p_Op, p_Vehicle, p_Old)
 
 		return s_Fields
 	end
+end
+
+---@return table|nil projectile the data of what a gun shoots
+local function m_ShotOf(p_Op, p_Gun)
+	local s_Firing = p_Op:Get(p_Gun, 'WeaponFiring')
+	local s_Shot = s_Firing ~= nil and p_Op:Get(s_Firing, 'PrimaryFire')
+	local s_Blueprint = s_Shot and p_Op:Get(s_Shot, 'Shot.Projectile')
+	local s_HasBlueprint = s_Blueprint and not EbxEdits.IsNullReference(s_Blueprint)
+	local s_Data = s_HasBlueprint and p_Op:Get(s_Blueprint, 'Object') or s_Shot and p_Op:Get(s_Shot, 'Shot.ProjectileData')
+
+	return s_Data and not EbxEdits.IsNullReference(s_Data) and s_Data or nil
 end
 
 ---{ vehicle, file }: puts the built models of a file into use.
@@ -1261,16 +1540,27 @@ function VehicleReceive:Use(p_Op, p_Args)
 		end
 	end
 
-	local s_IsKept = {}
+	local s_IsKept, s_Tracks = {}, {}
 
 	for _, l_Guid in ipairs(s_Plan.kept) do
 		s_IsKept[l_Guid] = true
 	end
 
+	for _, l_Track in ipairs(s_Plan.tracks) do
+		s_Tracks[l_Track.target.instance] = l_Track
+	end
+
 	-- The interior, the antennas and the rockets of the game's vehicle are meshes of their own.
 	for _, l_Target in ipairs(VehicleRecords:Records(s_Vehicle, 'MeshComponentData')) do
+		local s_Track = s_Tracks[l_Target.instance]
+
 		if s_IsKept[l_Target.instance] then
 			-- A kept track runs as in the game.
+		elseif s_Track ~= nil then
+			local s_Model = s_Models[s_Track.use]
+			s_Write(l_Target, 'Mesh', { partition = s_Model.partition, instance = s_Model.instance })
+			-- The game multiplies it by how fast the wheels turn.
+			s_Write(l_Target, 'ScrollFactor', s_Model.turns * s_Track.radius)
 		elseif EbxEdits.Find(l_Target):Is('TrackComponentData') then
 			-- The wheels of a track need the component. Without a skeleton it moves no links.
 			s_Write(l_Target, 'Mesh', EbxEdits.NULL_REFERENCE)
@@ -1309,6 +1599,26 @@ function VehicleReceive:Use(p_Op, p_Args)
 		local s_Banger = BangerEntityData(EbxEdits.Find(s_Plan.wreck.banger))
 		s_Write(s_Plan.wreck.banger, 'Mesh', { partition = s_Models.Wreck.partition, instance = s_Models.Wreck.instance })
 		s_Write(EbxEdits.Reference(s_Banger.physicsData), 'ScaledAssets[0]', s_Models.Wreck.physics)
+	end
+
+	-- Guns that share what they shoot can only have one model for it.
+	local s_RoundOf = {}
+
+	for _, l_Round in ipairs(s_Plan.rounds) do
+		local s_Shot, s_Model = m_ShotOf(p_Op, l_Round.gun), s_Models[l_Round.object.id]
+		local s_Other = s_Shot ~= nil and s_RoundOf[s_Shot.instance] or nil
+
+		if s_Shot == nil then
+			table.insert(s_Plan.remarks, 'The gun of ' .. l_Round.object.name .. ' shoots nothing that can have a model.')
+		elseif s_Other ~= nil then
+			if s_Other ~= l_Round.object then
+				table.insert(s_Plan.remarks, ('The guns of %s and %s shoot the same, so both show %s.'):format(s_Other.name,
+					l_Round.object.name, s_Other.name))
+			end
+		elseif s_Model ~= nil then
+			s_Shot = s_Write(s_Shot, 'Mesh', { partition = s_Model.partition, instance = s_Model.instance })
+			s_RoundOf[s_Shot.instance] = l_Round.object
+		end
 	end
 
 	for _, l_State in ipairs(s_Plan.states) do
@@ -1460,10 +1770,10 @@ function VehicleReceive:Choose(_, p_Args, p_Player)
 		s_IsChosen[l_Guid] = true
 	end
 
-	-- The object that had the part looks for another one.
+	-- The object that had the part looks for another one. A gun has a Round and a Muzzle.
 	for _, l_Use in pairs(s_Note.uses) do
 		for i = #l_Use.parts, 1, -1 do
-			if s_IsChosen[l_Use.parts[i]] then
+			if s_IsChosen[l_Use.parts[i]] and (l_Use.purpose == 'Round') == (s_Item.purpose == 'Round') then
 				table.remove(l_Use.parts, i)
 				l_Use.chosen = nil
 			end
@@ -1527,7 +1837,7 @@ function VehicleReceive:Describe(p_Vehicle)
 
 	for _, l_Slot in ipairs(s_Slots) do
 		if l_Slot.word ~= nil and l_Slot.first == nil then
-			local s_At = l_Slot.world.trans
+			local s_At = m_PointOf(l_Slot)
 			table.insert(s_Result.parts, { partition = l_Slot.target.partition, instance = l_Slot.target.instance, word = l_Slot.word,
 				seat = l_Slot.seat, at = { s_At.x, s_At.y, s_At.z } })
 		end

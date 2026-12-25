@@ -12,6 +12,7 @@
 				@input="assign"
 			/>
 			<div v-if="sharing" class="muted small">{{ sharing }}</div>
+			<VehicleRoundLook :document="document" :projectile="records.projectile" />
 			<NewAmmunition :item="item" :primary="records.primary" :roundName="roundName" shooter="gun" />
 		</template>
 		<VehicleSettingRow v-for="row in settings" :key="row.id" :document="document" :setting="row.setting">
@@ -68,10 +69,11 @@ import { gunGroups, gunRecords, gunSettings, gunValues, gunWarnings } from '@/sc
 import { recordOptions, roundOptions } from '../Gameplay/AmmunitionOptions';
 import NewAmmunition from '../Gameplay/NewAmmunition.vue';
 import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
+import VehicleRoundLook from './VehicleRoundLook.vue';
 import VehicleSettingRow from './VehicleSettingRow.vue';
 
 // The settings of one gun of a seat.
-@Component({ components: { NewAmmunition, Picker, VehicleSettingRow } })
+@Component({ components: { NewAmmunition, Picker, VehicleRoundLook, VehicleSettingRow } })
 export default class VehicleGun extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 	// Its WeaponComponentData.

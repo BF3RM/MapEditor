@@ -119,7 +119,7 @@ function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Sourc
 end
 
 ---Starts to make a model of a vehicle, which the project gets when p_Callback gives it to Keep.
----@param p_Use string 'Vehicle', 'Inside' or 'Wreck'
+---@param p_Use string 'Vehicle', 'Inside', 'Wreck' or 'Track 1' and so on
 ---@param p_Vehicle table the vehicle of the request (build_vehicle_model), without its id
 ---@return table|nil result { id }, string|nil error
 function WeaponModels:ImportVehicle(p_Document, p_Use, p_Vehicle, p_Callback, p_Materials, p_Source)
@@ -159,6 +159,8 @@ function WeaponModels:Built(p_Import, p_Result)
 	s_Model.joints = s_Report.joints
 	s_Model.physics = type(s_Report.physics) == 'table' and s_Report.physics or nil
 	s_Model.inside = type(s_Report.inside) == 'table' and s_Report.inside or nil
+	-- Only a track has it: how many times its picture passes for each metre.
+	s_Model.turns = type(s_Report.turns) == 'number' and s_Report.turns or nil
 	s_Model.place = type(s_Report.place) == 'table' and m_Transform(s_Report.place) or nil
 	-- MountSuperBundle and BeginLoadData add the platform prefix.
 	s_Model.bundle = s_Report.bundle:gsub('^[Ww]in32/', '')
@@ -278,7 +280,7 @@ function WeaponModels:GameModels()
 end
 
 function WeaponModels.IsForVehicle(p_Model)
-	return p_Model.physics ~= nil or p_Model.inside ~= nil
+	return p_Model.physics ~= nil or p_Model.inside ~= nil or p_Model.turns ~= nil
 end
 
 function WeaponModels:Find(p_Instance)

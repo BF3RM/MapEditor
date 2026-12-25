@@ -34,17 +34,21 @@ interface Saved extends OpReply {
 let open: { owner: MaterialOwner; key: string; id: string } | null = null;
 let saving: { resolve: () => void; reject: (error: Error & { details?: unknown }) => void } | null = null;
 
+// The ids of the models of a vehicle. That of what a gun shoots is under its key.
 interface VehicleNote {
 	key: string;
-	models: { Vehicle: string };
+	models: { Vehicle: string; [use: string]: string };
 }
 
 // The version of the open weapon or vehicle, or that of another one when this one did not get the model itself.
 function currentVersion({ owner, key }: NonNullable<typeof open>): string {
 	const weapons = receivedNotes().map(({ weapon, models }) => ({ guid: weapon, id: models[key]?.id }));
 	const vehicles = gameplay.changes
-		.filter(({ field, value }) => field === '@model' && (value as VehicleNote).key === key)
-		.map(({ instance, value }) => ({ guid: instance, id: (value as VehicleNote).models.Vehicle }));
+		.filter(({ field }) => field === '@model')
+		.map(({ instance, value }) => {
+			const note = value as VehicleNote;
+			return { guid: instance, id: note.models[note.key === key ? 'Vehicle' : key] };
+		});
 	const versions = [...weapons, ...vehicles].filter(({ id }) => id);
 	return (versions.find(({ guid }) => guid === owner.guid) || versions[0])?.id || '';
 }

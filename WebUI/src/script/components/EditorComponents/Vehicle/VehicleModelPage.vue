@@ -121,14 +121,17 @@ export default class VehicleModelPage extends Vue {
 
 	// First the parts of its own kind, then all others. One wheel can be all wheels.
 	optionsFor(item: ModelItem): SelectOption[] {
-		const own = this.parts.filter(({ word }) => word === item.purpose);
-		const others = this.parts.filter(({ word }) => word !== item.purpose);
+		// What a gun shoots belongs to a gun, and nothing else does.
+		const isRound = item.purpose === 'Round';
+		const kind = isRound ? 'Muzzle' : item.purpose;
+		const own = this.parts.filter(({ word }) => word === kind);
+		const others = isRound ? [] : this.parts.filter(({ word }) => word !== kind);
 		const options = [...own, ...others].map(({ key, label }) => ({ value: key, label }));
 		const all = joined(own.map(({ key }) => key));
 		const some = joined(item.parts);
 		if (some && !options.some(({ value }) => value === some) && some !== all)
 			options.unshift({ value: some, label: `${item.parts.length} parts` });
-		if (own.length > 1) options.unshift({ value: all, label: `All of them (${item.purpose})` });
+		if (own.length > 1) options.unshift({ value: all, label: `All of them (${kind})` });
 		return item.parts.length ? [...options, { value: '', label: 'Not used' }] : options;
 	}
 
