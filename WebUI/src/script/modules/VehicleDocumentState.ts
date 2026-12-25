@@ -133,7 +133,7 @@ export async function editVehicle(document: VehicleDocumentState, edits: Vehicle
 export function restoreVehicle(document: VehicleDocumentState, targets: FieldTarget[], name: string) {
 	const { path } = document.asset.row;
 	const args = () => {
-		const changes = targets.map((target) => changeFor(target)?.id).filter(Boolean);
+		const changes = [...new Set(targets.map((target) => changeFor(target)?.id).filter(Boolean))];
 		if (!changes.length) throw new Error('This value has no change to restore.');
 		return { changes };
 	};

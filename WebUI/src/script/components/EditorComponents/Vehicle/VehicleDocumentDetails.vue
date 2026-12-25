@@ -24,6 +24,10 @@
 			<div v-if="isCut" class="muted small">There are more. Type more of the name.</div>
 		</template>
 		<template v-else>
+			<div v-if="pageChanges.length > 1" class="line muted small">
+				{{ pageChanges.length }} changes on this page.
+				<span class="link restore-page" @click="restorePage">Restore all</span>
+			</div>
 			<component :is="page" :key="document.page + '-' + document.visits" :document="document" />
 			<VehicleMore v-if="document.page === 'damage'" :document="document" />
 		</template>
@@ -35,7 +39,12 @@ import Search from '@/script/components/widgets/Search.vue';
 import { gameplay } from '@/script/modules/Gameplay';
 import type { GameplayAsset } from '@/script/modules/Gameplay';
 import { referenceEdits } from '@/script/modules/GameplayRecords';
-import { openVehiclePage, refreshVehicle, vehicleDocument } from '@/script/modules/VehicleDocumentState';
+import {
+	openVehiclePage,
+	refreshVehicle,
+	restoreVehicle,
+	vehicleDocument
+} from '@/script/modules/VehicleDocumentState';
 import type { VehiclePageId } from '@/script/modules/VehicleDocumentState';
 import { placedSettings, searchSettings } from '@/script/modules/VehicleSettings';
 import type { VehicleSetting } from '@/script/modules/VehicleFields';
@@ -43,6 +52,7 @@ import { refreshHandling } from '@/script/modules/VehicleHandling';
 import { refreshPlaces } from '@/script/modules/VehiclePlaces';
 import { recordGroups, searchGroups } from '@/script/modules/VehicleRecordFields';
 import { afterLayout } from '@/script/modules/Utils';
+import { vehicleChanges } from './VehicleChanges';
 import VehicleDamage from './VehicleDamage.vue';
 import VehicleHandling from './VehicleHandling.vue';
 import VehicleModelPage from './VehicleModelPage.vue';
@@ -127,12 +137,27 @@ export default class VehicleDocumentDetails extends Vue {
 		return this.records.length < this.allRecords.length;
 	}
 
+	// The first page and that of the model have their own button.
+	get pageChanges() {
+		const { document } = this;
+		const { page, seat } = document;
+		if (!document.model || page === 'vehicle' || page === 'model') return [];
+		return vehicleChanges(document).filter(
+			(change) => change.page === page && (page !== 'seats' || seat < 0 || change.seat === seat)
+		);
+	}
+
 	get references() {
 		return referenceEdits();
 	}
 
 	get changes() {
 		return gameplay.changes;
+	}
+
+	restorePage() {
+		const targets = this.pageChanges.flatMap((change) => change.targets);
+		restoreVehicle(this.document, targets, 'all of ' + this.title);
 	}
 
 	@Watch('focus', { immediate: true })
@@ -191,6 +216,9 @@ export default class VehicleDocumentDetails extends Vue {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.restore-page {
+	margin-left: 8px;
 }
 .search {
 	flex: 0 0 180px;

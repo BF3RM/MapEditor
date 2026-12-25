@@ -29,6 +29,7 @@ export interface VehicleChange {
 	was: string;
 	// What Details marks: the label of a setting, or the key of a field.
 	focus: string;
+	targets: FieldTarget[];
 	restore: () => void;
 }
 
@@ -66,6 +67,7 @@ function handlingChanges(document: VehicleDocumentState, covered: Set<string>): 
 			value: handlingText(item, item.value),
 			was: handlingText(item, item.stock),
 			focus: item.id,
+			targets: item.targets || [],
 			restore: () => setHandling(row, { [item.id]: false }, setting.label)
 		};
 	});
@@ -87,6 +89,7 @@ function modelChanges(row: GameplayRow, covered: Set<string>): VehicleChange[] {
 			value: note.name,
 			was: 'the original',
 			focus: '',
+			targets: asList<FieldTarget>(note.fields),
 			restore: () => removeModel(row)
 		}
 	];
@@ -114,6 +117,7 @@ function roundChanges(document: VehicleDocumentState, covered: Set<string>): Veh
 						value,
 						was: 'the original',
 						focus: '',
+						targets: changed,
 						restore: () => restoreVehicle(document, changed, label)
 					}
 				];
@@ -130,8 +134,19 @@ function roundChanges(document: VehicleDocumentState, covered: Set<string>): Veh
 function nameChanges(row: GameplayRow): VehicleChange[] {
 	const name = gameName(row);
 	if (!name) return [];
-	const restore = () => setGameName(row, '');
-	return [{ id: '@menu', page: 'spawning', seat: -1, label: 'Name', value: name, was: row.name, focus: '', restore }];
+	return [
+		{
+			id: '@menu',
+			page: 'spawning',
+			seat: -1,
+			label: 'Name',
+			value: name,
+			was: row.name,
+			focus: '',
+			targets: [{ partition: row.partition, instance: row.instance, field: '@menu' }],
+			restore: () => setGameName(row, '')
+		}
+	];
 }
 
 // Everything that differs from what the vehicle was made from, a setting that writes several fields once.
@@ -159,6 +174,7 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 			value: shown(setting, setting.value),
 			was: shown(setting, setting.stock),
 			focus: setting.label,
+			targets: setting.targets,
 			restore: () => restoreSetting(document, setting)
 		});
 	}
@@ -189,6 +205,7 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 			value: format(change.value),
 			was: format(change.stock),
 			focus: fieldKey(change),
+			targets: changed,
 			restore: () => (changed.length > 1 ? restoreVehicle(document, changed, label) : resetChange(change, label))
 		});
 	}
