@@ -1,7 +1,7 @@
 import { asList } from './VEXT';
 import { changeFor, gameplay, request, vehicleArgs } from './Gameplay';
 import type { GameplayAsset, GameplayRow, RecordRef } from './Gameplay';
-import { currentValue, readRecord, targetOf, valueAt } from './GameplayRecords';
+import { currentValue, listLength, readRecord, targetOf, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { VehiclePageId } from './VehicleDocumentState';
 
@@ -110,6 +110,9 @@ interface VehicleReply {
 	records: RecordReply[];
 }
 
+// The inputs of EntryInputActionEnum that turn a steering wheel and a gun: yaw, pitch and roll.
+const steers = [4, 5, 6];
+
 const seatTypes = ['PlayerEntryComponentData', 'SoldierEntryComponentData'];
 
 // Whether a record is only there with an upgrade that the player chose. Some are only there without one.
@@ -123,6 +126,16 @@ export function hasUpgrade(record: VehicleRecord) {
 
 function componentsOf(records: VehicleRecord[], parent: VehicleRecord) {
 	return records.filter((record) => record.parent === parent && /^Components\[/i.test(record.field));
+}
+
+// Between the vehicle and a part that a player opens with a key. Guns and steering wheels can have the
+// same parts.
+export function isHinge(records: VehicleRecord[], record: VehicleRecord) {
+	if (record.type !== 'ChildComponentData' || listLength(record.owner, 'HealthStates')) return false;
+	const parts = componentsOf(records, record);
+	const body = records.find(({ parent, type }) => parent === record && type === 'ChildRotationBodyData');
+	const opens = body && !steers.includes(Number(currentValue(body.owner, 'RotationInput')));
+	return !!opens && parts.length === 1 && parts[0].type === 'PartComponentData';
 }
 
 function orderOf(record: VehicleRecord) {
@@ -151,7 +164,7 @@ function readSeats(records: VehicleRecord[], top: VehicleRecord, kind: VehicleKi
 		for (const child of children) {
 			if (child.type === 'WeaponComponentData') seat?.guns.push(child);
 			else if (child.type === 'CameraComponentData') seat?.cameras.push(child);
-			else if (child.type === 'ChildComponentData') seat?.turrets.push(child);
+			else if (child.type === 'ChildComponentData' && !isHinge(records, child)) seat?.turrets.push(child);
 			walk(child, seat);
 		}
 	}

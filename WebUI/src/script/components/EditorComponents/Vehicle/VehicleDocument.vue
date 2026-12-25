@@ -68,6 +68,7 @@ import { refreshHandling } from '@/script/modules/VehicleHandling';
 import { narrowVehicle, placesOf, refreshPlaces, vehiclePlaces } from '@/script/modules/VehiclePlaces';
 import type { VehiclePlace } from '@/script/modules/VehiclePlaces';
 import { vehicleHandle, vehicleMarkers } from '@/script/modules/VehicleMoves';
+import { pickPart } from '@/script/modules/VehicleOpenings';
 import { looksOf, meshesOf } from '@/script/modules/VehicleShape';
 import type { PreviewPerson } from '../EnginePreview';
 import GameplayPreview from '../GameplayPreview.vue';
@@ -254,9 +255,10 @@ export default class VehicleDocument extends Vue {
 		(this.$refs.preview as GameplayPreview).showLook(look);
 	}
 
-	// A marker of a seat or of a place where people get out.
+	// A marker of a seat, of a place where people get out or of a part that opens.
 	pick(id: string) {
 		if (id.startsWith('exit ')) this.document.exit = id.slice(5);
+		else if (id.startsWith('part ')) pickPart(this.document, id.slice(5));
 		else this.open(id);
 	}
 

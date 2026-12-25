@@ -22,6 +22,7 @@ import {
 } from '@/script/modules/VehicleHandling';
 import type { HandlingSwitch } from '@/script/modules/VehicleHandling';
 import { pageOf } from '@/script/modules/VehicleModel';
+import { fixPart, openingsOf } from '@/script/modules/VehicleOpenings';
 import { exitsOf } from '@/script/modules/VehicleMoves';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
@@ -257,6 +258,7 @@ function partChanges(document: VehicleDocumentState, covered: Set<string>): Vehi
 	const { blueprint, records } = document.model!;
 	const upgrades = records.filter(({ type }) => upgradeTypes.test(type)).map(({ owner }) => owner);
 	const owners = [blueprint, ...records.map(({ owner }) => owner)];
+	const opened = openingsOf(document.asset.row, document.model!).map(({ record }) => record.owner);
 	const isPart = ({ field }: GameplayChange) => partFields.test(field);
 	const isUpgrade = (change: GameplayChange) =>
 		upgradeFields.test(change.field) || upgrades.some((owner) => guidOf(owner) === change.instance.toLowerCase());
@@ -280,9 +282,40 @@ function partChanges(document: VehicleDocumentState, covered: Set<string>): Vehi
 			was: 'the original',
 			focus: '',
 			targets,
-			restore: () => restoreVehicle(document, targets, label)
+			// A part that opens has another place below its hinge.
+			restore: () => restoreVehicle(document, [...targets, ...changesIn(...opened)], label)
 		}
 	];
+}
+
+// A part that opens with a key. Without its hinge it is fixed at its old place.
+function openingChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const { asset, model } = document;
+	const openings = openingsOf(asset.row, model!);
+	if (!openings.length) return [];
+	const moved = openings.flatMap(({ hinge, record }) => [guidOf(hinge.owner), guidOf(record.owner)]);
+	const othersIn = (list: unknown) =>
+		asList<RecordRef>(list)
+			.map(({ instance }) => instance.toLowerCase())
+			.filter((id) => !moved.includes(id))
+			.join();
+	const owners = model!.records.map(({ owner }) => owner);
+	const lists = changesIn(...owners).filter(({ field }) => /^(Components|RuntimeComponentCount)$/.test(field));
+	const isOnlyHinges = lists.every(
+		({ field, value, stock }) => field !== 'Components' || othersIn(value) === othersIn(stock)
+	);
+	if (isOnlyHinges) lists.forEach((change) => covered.add(fieldKey(change)));
+	return openings.flatMap((opening) => {
+		const change = {
+			page: 'model' as VehiclePageId,
+			seat: -1,
+			label: opening.name,
+			value: 'opens with a key'
+		};
+		const records = [opening.record.owner, opening.hinge.owner, opening.body];
+		const [line] = oneChange(document, covered, change, records, /./);
+		return line ? [{ ...line, restore: () => fixPart(asset.row, opening) }] : [];
+	});
 }
 
 // The name and the picture in the game.
@@ -323,6 +356,7 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		...roundChanges(document, covered),
 		...effectChanges(document, covered),
 		...soundChanges(document, covered),
+		...openingChanges(document, covered),
 		...partChanges(document, covered)
 	];
 

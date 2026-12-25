@@ -51,6 +51,7 @@
 			It has the model of the game. To use your own, send it from the Vehicle panel in Blender while this vehicle
 			is open.
 		</div>
+		<VehicleOpenings v-if="state" :document="document" />
 	</div>
 </template>
 <script lang="ts">
@@ -63,6 +64,7 @@ import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState
 import { editVehicleMaterials } from '../Weapon/WeaponMaterials';
 import { chooseParts, hasUse, isUnused, namedParts, ownModel, removeModel, vehicleModels } from './VehicleModels';
 import type { ModelItem } from './VehicleModels';
+import VehicleOpenings from './VehicleOpenings.vue';
 
 function joined(parts: string[]) {
 	return parts
@@ -72,7 +74,7 @@ function joined(parts: string[]) {
 }
 
 // The model from Blender, and which part of the vehicle each of its objects is.
-@Component({ components: { SelectMenu } })
+@Component({ components: { SelectMenu, VehicleOpenings } })
 export default class VehicleModelPage extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 

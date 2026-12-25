@@ -7,6 +7,7 @@ import { editVehicle } from './VehicleDocumentState';
 import type { VehicleDocumentState } from './VehicleDocumentState';
 import { recordsOf } from './VehicleModel';
 import type { VehicleModel } from './VehicleModel';
+import { markersOfOpenings } from './VehicleOpenings';
 import { moveSeat } from './VehicleSeatEdits';
 import { markersOf, movedTransform, placeOfPart, placeOfSeat } from './VehicleShape';
 
@@ -73,6 +74,7 @@ export function vehicleMarkers(document: VehicleDocumentState): PreviewMarker[] 
 	if (!model) return [];
 	const exits = page === 'seats' && seat < 0 ? exitsOf(model) : [];
 	const markers = [
+		...(page === 'model' ? markersOfOpenings(document) : []),
 		...markersOf(model, seat),
 		...exits.map(({ record }): PreviewMarker => {
 			const id = guidOf(record.owner);
