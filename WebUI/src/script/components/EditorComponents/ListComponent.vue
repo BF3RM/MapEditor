@@ -1,7 +1,7 @@
 <template>
 	<EditorComponent class="list-component" :title="title">
 		<div class="header">
-			<Search v-model="data.search" @search="onSearch" />
+			<Search v-model="data.search" />
 		</div>
 		<div class="header" v-if="headers">
 			<div class="th" :class="{ rightAlign: rightAlign }" v-for="header in headers" :key="header">
@@ -57,10 +57,6 @@ export default class ListComponent extends EditorComponent {
 			// @ts-ignore
 			this.click(item);
 		}
-	}
-
-	onSearch(a: any) {
-		this.data.search = a.target.value;
 	}
 
 	filteredItems() {

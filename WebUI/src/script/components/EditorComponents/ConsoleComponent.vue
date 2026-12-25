@@ -1,7 +1,7 @@
 <template>
 	<EditorComponent title="Logs">
 		<div class="header">
-			<Search @search="onSearch" />
+			<Search v-model="data.search" />
 			<div class="rangeHolder">
 				<input type="range" min="0" max="6" step="1" :value="data.filterLevel" @input="onUpdateFilter" />
 				<div class="logLevel">{{ logLevelDict[data.filterLevel] }}</div>
@@ -185,10 +185,6 @@ export default class ConsoleComponent extends EditorComponent {
 
 	onUpdateFilter(a: any) {
 		this.data.filterLevel = a.target.value;
-	}
-
-	onSearch(a: any) {
-		this.data.search = a.target.value;
 	}
 
 	filteredItems() {

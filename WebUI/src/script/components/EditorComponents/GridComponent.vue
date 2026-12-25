@@ -1,7 +1,7 @@
 <template>
 	<EditorComponent class="grid-component" :title="title">
 		<div class="header">
-			<Search v-model="data.search" @search="onSearch" />
+			<Search v-model="data.search" />
 			<!-- Gameface port: native range sliders don't render (webkit thumb) -> div slider. -->
 			<div class="fx-slider" @mousedown="onSliderDown">
 				<div class="fx-slider-track"></div>
@@ -183,10 +183,6 @@ export default class GridComponent extends EditorComponent {
 			// @ts-ignore
 			this.click(item);
 		}
-	}
-
-	onSearch(a: any) {
-		this.data.search = a.target.value;
 	}
 
 	get sliderPct(): number {
