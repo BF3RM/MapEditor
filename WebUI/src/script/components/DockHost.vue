@@ -221,7 +221,7 @@ import TerrainDocument from './EditorComponents/TerrainDocument.vue';
 import LightDocument from './EditorComponents/LightDocument.vue';
 import EffectDocument from './EditorComponents/Effect/EffectDocument.vue';
 import GameplayDocument from './EditorComponents/GameplayDocument.vue';
-import { targetName } from '@/script/modules/Gameplay';
+import { gameplay, targetName } from '@/script/modules/Gameplay';
 import { assetNameOf } from '@/script/modules/BlueprintAssets';
 import type { GameplayTarget } from '@/script/modules/Gameplay';
 import blueprint from './EditorComponents/BlueprintEditor.vue';
@@ -505,7 +505,9 @@ export default class DockHost extends Vue {
 	// The name comes alone, because many open documents leave little room. The tooltip has the whole label.
 	tabText(item: Tab) {
 		const isDocument = item.gameplay && panels[item.panel].place === 'document';
-		return (isDocument && targetName(item.gameplay!)) || this.label(item);
+		if (!isDocument) return this.label(item);
+		const isRemoved = gameplay.removed.includes((item.gameplay!.instance || '').toLowerCase());
+		return (targetName(item.gameplay!) || this.label(item)) + (isRemoved ? ' (removed)' : '');
 	}
 
 	isDetails(item: Tab) {

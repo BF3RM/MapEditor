@@ -153,7 +153,7 @@ The vehicle document works like the weapon document (section 4): a list of pages
 
 **What a change is for.** The menu beside the name of a stock vehicle says it: the stock vehicle, only this map, or only one place. A prefab that the level has twice is one place with two spots, and both change together. The last two move the changes to a new vehicle that spawns there. **Duplicate** makes a new vehicle that spawns nowhere until a place gets it. In a built mod the points and statistics of a player count a new vehicle as the one that it was made from.
 
-**New vehicle** starts from a vehicle of this map or, when you search by name, kind or map, from any vehicle of the game. A vehicle that was made and undone keeps its open document, which says that Redo brings it back.
+**New vehicle** starts from a vehicle of this map or, when you search by name, kind or map, from any vehicle of the game. A vehicle that was made and undone keeps its open document. Its tab says that it is removed, and the document says that Redo brings it back.
 
 **From the level.** A click on a vehicle selects it, and **Open in Vehicles** in Details or in the menu of the right mouse button opens its document. A copy of a vehicle (Ctrl+D, or copy and paste) is a new place beside it with the same team and delay. A vehicle at a place that you added can be moved and deleted in the level, and its place goes with it.
 
