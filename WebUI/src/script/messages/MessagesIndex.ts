@@ -16,5 +16,4 @@ export * from './RequestProjectDataMessage';
 export * from './RequestImportProjectMessage';
 export * from './RequestDeleteProjectMessage';
 export * from './AssetMessages';
-export * from './VehiclePartMessages';
 export * from './RequestBootProjectMessage';

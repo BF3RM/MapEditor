@@ -17,6 +17,7 @@ import SpawnGameObjectCommand from '@/script/commands/SpawnGameObjectCommand';
 import BulkCommand from '@/script/commands/BulkCommand';
 import Command from '@/script/libs/three/Command';
 import InstanceManager from '@/script/modules/InstanceManager';
+import { pasteVehicles, vehicleToCopy } from '@/script/modules/VehicleCopies';
 
 export class EditorCore {
 	public raycastTransform = new LinearTransform();
@@ -151,7 +152,11 @@ export class EditorCore {
 	}
 
 	public CopyObjects(gameObjects: GameObject[]): SpawnGameObjectCommand[] {
-		return gameObjects.map((gameObject) => this.CopyTo(gameObject.getSpawnData()));
+		return gameObjects.map((gameObject) => {
+			const spawnData = gameObject.getSpawnData();
+			spawnData.vehicle = vehicleToCopy(gameObject);
+			return this.CopyTo(spawnData);
+		});
 	}
 
 	/**
@@ -193,11 +198,16 @@ export class EditorCore {
 		const scope = this;
 		// Nothing copied (or the copy produced no commands) -> paste is a no-op. Bail before
 		// building an empty BulkCommand, whose constructor would dereference commands[0].
-		if (copy !== null && copy.length > 0) {
-			copy.forEach(({ gameObjectTransferData }) => {
+		if (copy === null) return;
+		const vehicles = copy.filter(({ gameObjectTransferData }) => gameObjectTransferData.vehicle);
+		if (vehicles.length > 0) pasteVehicles(vehicles.map(({ gameObjectTransferData }) => gameObjectTransferData));
+
+		const objects = copy.filter(({ gameObjectTransferData }) => !gameObjectTransferData.vehicle);
+		if (objects.length > 0) {
+			objects.forEach(({ gameObjectTransferData }) => {
 				scope.setPendingSelection(gameObjectTransferData.guid);
 			});
-			editor.execute(new BulkCommand([...copy, ...others], name));
+			editor.execute(new BulkCommand([...objects, ...others], name));
 		}
 	}
 

@@ -1,18 +1,7 @@
 ---@class WeaponPlay
----Play of the weapon editor on the author's client: finds a place for the soldier, hands the input between the game and
----the panels, and goes back to the editor camera. Server side: ext/Server/WeaponPlay.lua.
+---Play of the weapon editor on the author's client: finds a place for the soldier. PlayMode hands the input between the
+---game and the panels. Server side: ext/Server/WeaponPlay.lua.
 WeaponPlay = class 'WeaponPlay'
-
----@enum WeaponPlayState
-WeaponPlayState = {
-	Off = 'off',
-	-- Waiting for the server's soldier.
-	Starting = 'starting',
-	-- The game has the input.
-	Game = 'game',
-	-- The panels have the input. The soldier keeps the weapon.
-	Editing = 'editing',
-}
 
 local PLACE_FLAGS = RayCastFlags.DontCheckCharacter | RayCastFlags.DontCheckRagdoll | RayCastFlags.DontCheckPhantoms
 local GROUND_FLAGS = PLACE_FLAGS | RayCastFlags.DontCheckWater
@@ -24,39 +13,11 @@ local MAX_WATER_DEPTH = 0.8
 local MIN_GROUND_NORMAL = 0.7
 
 function WeaponPlay:__init()
-	self:RegisterVars()
+	-- The page update with the state of this Play.
+	self.m_StateUpdate = 'WeaponPlayState'
 
 	Events:Subscribe('MapEditor:WeaponPlay', self, self.OnRequest)
-	NetEvents:Subscribe('WeaponPlay:Reply', self, self.OnReply)
-	Events:Subscribe('Level:Destroy', self, self.RegisterVars)
-	Events:Subscribe('Player:Respawn', self, self.OnPlayerRespawn)
-	Hooks:Install('UI:InputConceptEvent', 100, self, self.OnInputConcept)
-end
-
-function WeaponPlay:RegisterVars()
-	self.m_State = WeaponPlayState.Off
-	-- The state the author asked for. The change runs in OnUpdateInput, where UIManager changes modes too.
-	self.m_Wanted = nil
-	-- The author got a soldier. OnUpdateInput handles it.
-	self.m_HasSpawned = false
-	self.m_StartId = nil
-end
-
-function WeaponPlay:IsActive()
-	return self.m_State == WeaponPlayState.Game or self.m_State == WeaponPlayState.Editing
-end
-
-function WeaponPlay:OnPlayerRespawn(p_Player)
-	local s_LocalPlayer = PlayerManager:GetLocalPlayer()
-
-	if s_LocalPlayer ~= nil and p_Player.id == s_LocalPlayer.id then
-		self.m_HasSpawned = true
-	end
-end
-
-function WeaponPlay:SetState(p_State)
-	self.m_State = p_State
-	WebUpdater:AddUpdate('WeaponPlayState', p_State)
+	NetEvents:Subscribe('WeaponPlay:Reply', PlayMode, PlayMode.OnReply)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -147,108 +108,22 @@ function WeaponPlay:OnRequest(p_Json)
 	elseif s_Request.op == 'equip' then
 		NetEvents:SendLocal('WeaponPlay:Equip', s_Request.id, json.encode(s_Request.weapon))
 	else
-		self.m_Wanted = s_Request.op == 'stop' and WeaponPlayState.Off or WeaponPlayState.Game
-		WebUpdater:Reply(s_Request.id, {})
+		PlayMode:OnRequest(s_Request)
 	end
 end
 
 function WeaponPlay:Start(p_Id, p_Weapon)
-	if self.m_State ~= WeaponPlayState.Off then
-		WebUpdater:Reply(p_Id, { error = 'Play is already running.' })
-		return
-	end
-
 	local s_Place = m_FindPlace(ClientUtils:GetCameraTransform())
 
 	if s_Place == nil then
 		WebUpdater:Reply(p_Id, { error = 'There is no free ground below the camera. Move the camera and try again.' })
-		return
+	elseif PlayMode:Start(self, p_Id) then
+		NetEvents:SendLocal('WeaponPlay:Start', p_Id, json.encode(p_Weapon), s_Place)
 	end
-
-	self.m_HasSpawned = false
-	-- A stop that arrived after the last Play had ended.
-	self.m_Wanted = nil
-	self.m_StartId = p_Id
-	self:SetState(WeaponPlayState.Starting)
-	NetEvents:SendLocal('WeaponPlay:Start', p_Id, json.encode(p_Weapon), s_Place)
 end
 
-function WeaponPlay:OnReply(p_Id, p_Error)
-	if p_Id == self.m_StartId then
-		self.m_StartId = nil
-
-		if p_Error ~= nil then
-			self:SetState(WeaponPlayState.Off)
-		end
-	end
-
-	WebUpdater:Reply(p_Id, { error = p_Error })
-end
-
--- ---------------------------------------------------------------------------------------------
--- Modes
-
----Called by UIManager in the input update, before its own keys.
----@return boolean handled true while Play decides what the editor keys do
-function WeaponPlay:OnUpdateInput()
-	if self.m_State == WeaponPlayState.Starting then
-		if self.m_StartId == nil and self.m_HasSpawned then
-			self.m_HasSpawned = false
-			UIManager:DisableFreeCam()
-			self:EnterGame()
-		end
-
-		return true
-	end
-
-	if not self:IsActive() then
-		return false
-	end
-
-	local s_Wanted = self.m_Wanted
-	self.m_Wanted = nil
-
-	if s_Wanted == nil and InputManager:WentKeyDown(InputDeviceKeys.IDK_F1) then
-		s_Wanted = self.m_State == WeaponPlayState.Game and WeaponPlayState.Editing or WeaponPlayState.Game
-	end
-
-	if s_Wanted == WeaponPlayState.Off then
-		self:Stop()
-	elseif s_Wanted == WeaponPlayState.Game and self.m_State == WeaponPlayState.Editing then
-		UIManager:HidePanels()
-		self:EnterGame()
-	elseif s_Wanted == WeaponPlayState.Editing and self.m_State == WeaponPlayState.Game then
-		UIManager:ShowPanels()
-		self:SetState(WeaponPlayState.Editing)
-	end
-
-	return true
-end
-
-function WeaponPlay:EnterGame()
-	-- The page shows only the Play hint over the game, without taking input.
-	WebUI:Show()
-	self:SetState(WeaponPlayState.Game)
-end
-
-function WeaponPlay:Stop()
-	-- The editor camera takes over first, so the author never sees the soldier go.
-	self.m_HasSpawned = false
-	UIManager:EnterEditor()
-	self:SetState(WeaponPlayState.Off)
+function WeaponPlay:OnPlayStopped()
 	NetEvents:SendLocal('WeaponPlay:Stop')
-end
-
----Escape in the game ends Play in place of opening the pause menu.
-function WeaponPlay:OnInputConcept(p_Hook, p_EventType, p_Action)
-	if self.m_State == WeaponPlayState.Game and p_Action == UIInputAction.UIInputAction_Menu then
-		-- The release of an earlier Escape arrives only when the game gets the input back.
-		if p_EventType == UIInputActionEventType.UIInputActionEventType_Pressed then
-			self.m_Wanted = WeaponPlayState.Off
-		end
-
-		p_Hook:Return()
-	end
 end
 
 WeaponPlay = WeaponPlay()

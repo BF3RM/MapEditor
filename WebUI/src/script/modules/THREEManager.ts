@@ -121,8 +121,6 @@ function makeGizmoStub(): GizmoWrapper {
 	stub.setMode = () => {};
 	stub.setSpace = () => {};
 	stub.setSize = () => {};
-	stub.setTranslationSnap = () => {};
-	stub.setRotationSnap = () => {};
 	stub.attach = () => stub;
 	stub.detach = () => stub;
 	stub.OnMouseMove = () => {};
@@ -155,7 +153,6 @@ export class THREEManager {
 	public worldSpace = WORLD_SPACE.local;
 	public selectionWrapper!: BoxSelectionWrapper;
 
-	private gridSnap = false;
 	private highlightingEnabled = true;
 	private raycastPlacing = false;
 	private lastRaycastTime = new Date();
@@ -684,8 +681,6 @@ export class THREEManager {
 	}
 
 	public focus() {
-		const scope = this;
-
 		// Frame the SELECTION BOUNDS (like Unreal's "Frame Selected"): use the combined
 		// world-space bounding SPHERE of all selected objects (not the pivot) so framing is
 		// correct regardless of object size or an offset pivot.
@@ -693,16 +688,22 @@ export class THREEManager {
 		if (!bounds) {
 			return;
 		}
-		const { center } = bounds;
-		const radius = bounds.radius || 1.5; // one object without a box -> small default
+		this.frame(bounds.center, bounds.radius || 1.5); // one object without a box -> small default
+	}
 
-		// Distance for the whole sphere to fit inside the narrower side of the Level panel,
-		// plus a framing margin, clamped.
+	// Distance for the whole sphere to fit inside the narrower side of the Level panel,
+	// plus a framing margin, clamped.
+	private frameDistance(radius: number) {
 		const scale = this.viewScale();
 		const halfWidth = ((levelView.right - levelView.left) / 2) * scale.x;
 		const halfHeight = ((levelView.top - levelView.bottom) / 2) * scale.y;
-		let distance = (radius / Math.min(halfWidth, halfHeight)) * 1.3;
-		distance = THREE.MathUtils.clamp(distance, 1.5, 600);
+		return THREE.MathUtils.clamp((radius / Math.min(halfWidth, halfHeight)) * 1.3, 1.5, 600);
+	}
+
+	/** Looks at a sphere from the current angle. */
+	public frame(center: THREE.Vector3, radius: number) {
+		const scope = this;
+		const distance = this.frameDistance(radius);
 
 		// Move along the CURRENT view direction (preserves the viewing angle) and re-centre
 		// on the bounds centre.
@@ -731,9 +732,26 @@ export class THREEManager {
 	public focusFrom(pitch: number, yaw: number) {
 		if (editor.selectionGroup.selectedGameObjects.length === 0) return;
 
+		this.turnTo(pitch, yaw);
+		this.focus();
+	}
+
+	/** Frames a sphere from a side where nothing stands before it. */
+	public async frameFree(center: THREE.Vector3, radius: number) {
+		const { x, y, z } = center;
+		const distance = this.frameDistance(radius);
+		try {
+			const { pitch, yaw } = await window.vext.request('FreeView', { point: { x, y, z }, radius, distance });
+			this.turnTo(pitch, yaw);
+		} catch {
+			// From the current angle.
+		}
+		this.frame(center, radius);
+	}
+
+	private turnTo(pitch: number, yaw: number) {
 		const { degToRad } = THREE.MathUtils;
 		this.camera.quaternion.setFromEuler(new THREE.Euler(degToRad(pitch), degToRad(yaw), 0, 'YXZ'));
-		this.focus();
 	}
 
 	// Center of the current selection (average of the selected objects' world positions).
@@ -943,26 +961,6 @@ export class THREEManager {
 			this.setWorldSpace(WORLD_SPACE.local);
 		} else {
 			this.setWorldSpace(WORLD_SPACE.world);
-		}
-	}
-
-	public enableGridSnap() {
-		this.gridSnap = true;
-		this.gizmoControls.setTranslationSnap(0.5);
-		this.gizmoControls.setRotationSnap(THREE.MathUtils.degToRad(5));
-	}
-
-	public disableGridSnap() {
-		this.gridSnap = false;
-		this.gizmoControls.setTranslationSnap(null);
-		this.gizmoControls.setRotationSnap(null);
-	}
-
-	public ToggleGridSnap() {
-		if (this.gridSnap) {
-			this.disableGridSnap();
-		} else {
-			this.enableGridSnap();
 		}
 	}
 
@@ -1349,9 +1347,11 @@ export class THREEManager {
 	private axisLineHitTest(center: THREE.Vector3, g: number, mx: number, my: number) {
 		let best = null;
 		let bestDist = 9;
+		// The arrow heads begin at the ends of the lines.
+		const reach = (this.gizmoMode === GIZMO_MODE.translate ? 0.6 : 0.5) * g;
 		for (const a of this.currentAxes()) {
-			const tp = this.worldToScreen(center.clone().addScaledVector(a.dir, 0.5 * g));
-			const tn = this.worldToScreen(center.clone().addScaledVector(a.dir, -0.5 * g));
+			const tp = this.worldToScreen(center.clone().addScaledVector(a.dir, reach));
+			const tn = this.worldToScreen(center.clone().addScaledVector(a.dir, -reach));
 			const d = this.distToSegment(mx, my, tn.x, tn.y, tp.x, tp.y);
 			if (d < bestDist) {
 				bestDist = d;
@@ -1466,9 +1466,10 @@ export class THREEManager {
 		if (!this.raycaster.ray.intersectPlane(this.gizmoDragPlane, hit)) return;
 		const group = editor.selectionGroup;
 		const dir = this.gizmoDragDir;
+		const snap = (value: number, step: number) => (e.ctrlKey ? Math.round(value / step) * step : value);
 
 		if (this.gizmoDragMode === 'translate') {
-			const along = hit.clone().sub(this.gizmoDragStartHit).dot(dir);
+			const along = snap(hit.clone().sub(this.gizmoDragStartHit).dot(dir), 0.5);
 			const nc = this.gizmoDragCenter0.clone().addScaledVector(dir, along);
 			group.setPosition(nc.x, nc.y, nc.z);
 		} else if (this.gizmoDragMode === 'scale') {
@@ -1499,7 +1500,7 @@ export class THREEManager {
 			const eye = new THREE.Vector3().subVectors(this.camera.position, this.gizmoDragCenter0).normalize();
 			const speed = 2 / this.camera.position.distanceTo(this.gizmoDragCenter0);
 			const tangent = new THREE.Vector3().crossVectors(dir, eye).normalize();
-			const angle = offset.dot(tangent) * speed;
+			const angle = snap(offset.dot(tangent) * speed, THREE.MathUtils.degToRad(5));
 			const q = new THREE.Quaternion().setFromAxisAngle(dir, angle);
 			group.quaternion.copy(q).multiply(this.gizmoQuatStart).normalize();
 			group.onClientOnlyMove();

@@ -364,7 +364,7 @@ export default class WeaponLoadout extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .section {
 	margin: 12px 0 4px;

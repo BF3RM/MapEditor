@@ -10,11 +10,12 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { runOp, weaponArgs } from '@/script/modules/Gameplay';
+import { isAuthored } from '@/script/modules/GameplayRecords';
 import type { Attachment } from '@/script/modules/WeaponData';
-import { attachmentId, isAuthored } from '@/script/modules/WeaponDocumentState';
+import { attachmentId } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { isAmmunition, modifierOf, ownAmmunition } from './AttachmentChanges';
-import { readAmmunition, roundOf } from './WeaponAmmunition';
+import { readAmmunition, roundOf } from '@/script/modules/Ammunition';
 
 // The attachments with which players do not get the damage and launch speed of the weapon.
 @Component
@@ -69,7 +70,7 @@ export default class WeaponOwnAmmunition extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .line {
 	display: flex;

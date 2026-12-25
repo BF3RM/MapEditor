@@ -1,6 +1,7 @@
 import Vue from 'vue';
 import {
 	gameplay,
+	itemArgs,
 	onGameplayPush,
 	request,
 	requestAnswer,
@@ -9,14 +10,13 @@ import {
 	settle,
 	weaponArgs
 } from '@/script/modules/Gameplay';
-import type { GameplayRow, OpReply, RecordRef } from '@/script/modules/Gameplay';
+import type { FieldTarget, GameplayRow, OpReply, RecordRef } from '@/script/modules/Gameplay';
+import { takeGroundPicture } from '@/script/modules/LayerTextures';
 import { asList } from '@/script/modules/VEXT';
-import { targetOf } from '@/script/modules/WeaponData';
-import type { Owner } from '@/script/modules/WeaponData';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { giveOwnMotions, receivedMotion, usedMotions } from './WeaponMotions';
 
-// What a weapon sound plays, as Rime reports it (SoundLayer in SoundBuild.cs).
+// What the sound of a weapon or a vehicle plays, as Rime reports it (SoundLayer in SoundBuild.cs).
 
 export interface SoundWave {
 	name: string;
@@ -68,7 +68,14 @@ export interface SoundChoice {
 	sound: RecordRef;
 }
 
-// A sound of the opened weapon and what it is a changed copy of.
+// The sound of the engine or of a gun of a vehicle.
+export interface VehicleSoundChoice {
+	name: string;
+	vehicle: { name: string };
+	sound: RecordRef;
+}
+
+// A sound of the opened weapon or vehicle and what it is a changed copy of.
 export interface WeaponSound {
 	base: RecordRef;
 	changes: LayerChange[];
@@ -81,7 +88,10 @@ export const sounds = Vue.observable({
 	// The sounds of the loaded weapons and rounds. null while they are read.
 	weapons: null as readonly SoundChoice[] | null,
 	rounds: null as readonly SoundChoice[] | null,
-	// The paths of the weapons that a sound is made for.
+	// Those of the loaded vehicles.
+	engines: null as readonly VehicleSoundChoice[] | null,
+	guns: null as readonly VehicleSoundChoice[] | null,
+	// The paths of the weapons and vehicles that a sound is made for.
 	building: [] as string[]
 });
 
@@ -89,6 +99,8 @@ export async function readSoundChoices() {
 	const reply = await request('soundChoices');
 	sounds.weapons = Object.freeze(asList<SoundChoice>(reply.weapons));
 	sounds.rounds = Object.freeze(asList<SoundChoice>(reply.rounds));
+	sounds.engines = Object.freeze(asList<VehicleSoundChoice>(reply.engines));
+	sounds.guns = Object.freeze(asList<VehicleSoundChoice>(reply.guns));
 }
 
 onGameplayPush('soundReport', (result) => settle(result.sound, result));
@@ -114,8 +126,10 @@ export async function inspectSound(sound: RecordRef): Promise<WeaponSound> {
 	};
 }
 
-export function assignSound(weapon: GameplayRow, owner: Owner, sound: RecordRef, name: string) {
-	return runOp<OpReply>(name, 'assignSound', { ...weaponArgs(weapon), owner: targetOf(owner, 'Sound'), sound });
+// target is the field of the weapon or vehicle that names the sound.
+export function assignSound(row: GameplayRow, target: FieldTarget, sound: RecordRef, name: string) {
+	const { field, ...owner } = target;
+	return runOp<OpReply>(name, 'assignSound', { ...itemArgs(row), owner, field, sound });
 }
 
 async function buildSound({ base, changes, heardByOthers }: Omit<WeaponSound, 'layers'>): Promise<RecordRef> {
@@ -123,19 +137,19 @@ async function buildSound({ base, changes, heardByOthers }: Omit<WeaponSound, 'l
 	return (await requestBuild('buildSound', { base, layers: changes, heardByOthers: others })).sound;
 }
 
-export async function whileBuilding(weapon: GameplayRow, work: () => Promise<unknown>) {
-	sounds.building.push(weapon.path);
+export async function whileBuilding({ path }: GameplayRow, work: () => Promise<unknown>) {
+	sounds.building.push(path);
 	try {
 		await work();
 	} finally {
-		sounds.building = sounds.building.filter((path) => path !== weapon.path);
+		sounds.building = sounds.building.filter((other) => other !== path);
 	}
 }
 
-// Gives the weapon a copy of a sound with these changes.
-export function changeSound(weapon: GameplayRow, owner: Owner, sound: Omit<WeaponSound, 'layers'>, name: string) {
-	if (!sound.changes.length && !sound.heardByOthers.length) return assignSound(weapon, owner, sound.base, name);
-	return whileBuilding(weapon, async () => assignSound(weapon, owner, await buildSound(sound), name));
+// Gives the weapon or vehicle a copy of a sound with these changes.
+export function changeSound(row: GameplayRow, target: FieldTarget, sound: Omit<WeaponSound, 'layers'>, name: string) {
+	if (!sound.changes.length && !sound.heardByOthers.length) return assignSound(row, target, sound.base, name);
+	return whileBuilding(row, async () => assignSound(row, target, await buildSound(sound), name));
 }
 
 // A sound of the game that plays one recording for one event and nothing else. The author's recordings go into a copy.
@@ -175,7 +189,8 @@ export function buildRecordings({ base, layer }: RecordingBase, files: SoundFile
 let taking: Promise<void> | null = null;
 
 async function takeFiles() {
-	const changed = await request<{ sounds: any[]; image?: boolean }>('changedFiles');
+	const changed = await request<{ sounds: any[]; image?: boolean; ground: any[] }>('changedFiles');
+	for (const { name, file } of asList(changed.ground)) await takeGroundPicture(name, file);
 	const news: { old: string; sound: RecordRef }[] = [];
 	for (const { sound, base, layers, heardByOthers } of asList(changed.sounds)) {
 		const recipe = { base, changes: asList<LayerChange>(layers), heardByOthers: asList<string>(heardByOthers) };
@@ -185,7 +200,7 @@ async function takeFiles() {
 }
 
 // The project has copies of the author's files. This takes the files again that the author has changed since, for every
-// weapon and as one step of the history.
+// weapon as one step of the history, and for each texture of the ground as its own step.
 export function takeChangedFiles() {
 	taking = taking || takeFiles().finally(() => (taking = null));
 	return taking;
@@ -252,7 +267,7 @@ const shotLabels: [RegExp, string][] = [
 const actionLabels = ['Draw', 'Aim', 'Empty click', 'Bipod out', 'Bipod in', 'Light switch', 'Fire mode'];
 const emptyClick = 2;
 
-function plainName(name: string) {
+export function plainName(name: string) {
 	return name
 		.split('/')
 		.pop()!
@@ -297,6 +312,28 @@ export function layerDetail(layer: SoundLayer) {
 	return parts.join(', ');
 }
 
+// How a page lists the layers of a sound.
+export interface LayerNames {
+	// The titles of the groups in their order.
+	groups: string[];
+	groupOf(layer: SoundLayer): string;
+	labelOf(layer: SoundLayer): string;
+	detailOf(layer: SoundLayer): string;
+	// Shown only when the author wants to see all of them.
+	isPart(layer: SoundLayer): boolean;
+	// The link that shows them.
+	partsText(count: number): string;
+}
+
+export const weaponLayers: LayerNames = {
+	groups: ['Firing', 'Reload', 'Handling'],
+	groupOf,
+	labelOf: layerLabel,
+	detailOf: layerDetail,
+	isPart: isShot,
+	partsText: (count) => `the ${count} parts of the shot`
+};
+
 // A recording of the whole shot plays in the main and the blast layer, one alone is too quiet. It covers the rest.
 export function shotLayers(layers: readonly SoundLayer[]) {
 	const all = layers.filter(isShot);
@@ -329,15 +366,21 @@ export function changeText(change: LayerChange) {
 }
 
 // The layer of another sound that does the same.
-export function sameLayer(layer: SoundLayer, others: readonly SoundLayer[]) {
-	return others.find((other) => groupOf(other) === groupOf(layer) && layerLabel(other) === layerLabel(layer));
+export function sameLayer({ groupOf, labelOf }: LayerNames, layer: SoundLayer, others: readonly SoundLayer[]) {
+	return others.find((other) => groupOf(other) === groupOf(layer) && labelOf(other) === labelOf(layer));
 }
 
 // Plays a sound for the author alone (ext/Client/WeaponListen.lua).
 
 export interface ListenAction {
-	events: { name: string; time: number }[];
+	// Parameters of an event count from its time on.
+	events: { name: string; time: number; parameters?: Record<string, number> }[];
 	parameters: Record<string, number>;
+}
+
+export interface NamedAction {
+	label: string;
+	action: ListenAction;
 }
 
 // interval is the time between automatic shots in seconds, 0 for a single shot.
@@ -359,6 +402,13 @@ export function listen(sound: RecordRef, action: ListenAction, distance: number)
 		sound,
 		distance,
 		events: action.events,
-		parameters: { ...action.parameters, IsFirstPerson: near, IsLocalShooter: near }
+		parameters: {
+			...action.parameters,
+			IsFirstPerson: near,
+			IsLocalShooter: near,
+			InDriverPos: near,
+			LocalPlayerInVehicle: near,
+			InteriorCam: near
+		}
 	});
 }

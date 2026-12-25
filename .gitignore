@@ -5,6 +5,7 @@ WebUI/debugData/*
 WebUI/data/*.json
 node_modules/
 *.db
+*.db-*
 .vu/
 .vscode
 __pycache__/

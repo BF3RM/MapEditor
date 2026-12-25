@@ -704,7 +704,7 @@ local function m_CopyModifiers(p_Op, p_Weapon, p_Data, p_Unlock, p_Modifiers)
 		m_KeepLaunchers(p_Op, p_Weapon, p_Data, s_Type)
 
 		if s_Type == 'WeaponSoundModifier' then
-			m_Check(WeaponSounds:Keep(p_Op, p_Weapon, l_Modifier))
+			m_Check(WeaponSounds:Keep(p_Op, p_Weapon, l_Modifier, 'Sound'))
 		end
 	end
 end
@@ -1625,7 +1625,7 @@ local function m_StartAsWeapon(p_Op, p_Weapon, p_Data, p_Modifier, p_Type, p_Fir
 	end
 
 	if p_Type == 'WeaponSoundModifier' then
-		m_Check(WeaponSounds:Keep(p_Op, p_Weapon, p_Modifier))
+		m_Check(WeaponSounds:Keep(p_Op, p_Weapon, p_Modifier, 'Sound'))
 	end
 end
 

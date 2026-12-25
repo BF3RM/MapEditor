@@ -66,9 +66,9 @@
 				/>
 			</template>
 
-			<template v-else-if="row.emitter">
+			<template v-if="row.sends">
 				<div class="line">
-					<div class="label">Sends for</div>
+					<div class="label">{{ row.light ? 'Shines for' : 'Sends for' }}</div>
 					<NumberInput
 						:value="template.values.Lifetime"
 						:step="0.05"
@@ -87,7 +87,7 @@
 					/>
 				</div>
 				<div v-if="row.frames" class="muted">It stops after {{ row.frames }} frames.</div>
-				<div class="line">
+				<div v-if="!row.light" class="line">
 					<div class="label">Most at once</div>
 					<NumberInput
 						:value="template.values.MaxCount"
@@ -141,7 +141,7 @@ import type { FoundField } from '@/script/modules/EffectFields';
 import { effectRows, processorOf } from '@/script/modules/EffectRows';
 import { errorOf, gameplay } from '@/script/modules/Gameplay';
 import type { GameplayTarget } from '@/script/modules/Gameplay';
-import NumberInput from '../Weapon/WeaponNumberInput.vue';
+import NumberInput from '@/script/components/widgets/NumberInput.vue';
 import EffectCurve from './EffectCurve.vue';
 import EffectTexture from './EffectTexture.vue';
 import EffectValue from './EffectValue.vue';
@@ -163,7 +163,7 @@ export default class EffectDetails extends Vue {
 
 	get problem() {
 		const { use, path } = this.document.target;
-		return errorOf(use ? use.path : path);
+		return errorOf(use ? use.item.path : path);
 	}
 
 	@Watch('document', { immediate: true })
@@ -191,7 +191,8 @@ export default class EffectDetails extends Vue {
 	}
 
 	get groups() {
-		const emitter = this.row!.emitter!;
+		const { emitter, light } = this.row!;
+		if (!emitter || light) return [];
 		return emitterGroups
 			.map((group) => ({
 				label: group.label,
@@ -222,8 +223,8 @@ export default class EffectDetails extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use '../Weapon/rows' as *;
-@import '../Weapon/controls';
+@use '../rows' as *;
+@import '../controls';
 
 .effect-details {
 	padding: 10px 12px;

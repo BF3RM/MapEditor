@@ -1,12 +1,18 @@
 ---@class AuthorFiles
----Files that the author puts in a folder of Admin/Authoring on the server: WAV files in sounds, PNG files in images.
+---Files that the author puts in a folder of Admin/Authoring on the server: WAV files in sounds, PNG files in images. The
+---ground also takes DDS files from images.
 ---
 ---Picking one copies it into the asset compiler's store. The project keeps the handle of that copy, so it still builds
 ---after the author removed the file. When the file changed, the editor takes it again before the author plays, listens or
 ---builds (changedFiles and takeChangedFiles).
 AuthorFiles = class 'AuthorFiles'
 
-local EXTENSIONS = { sounds = '.wav', images = '.png' }
+local FOLDERS = { sounds = 'sounds', images = 'images', ground = 'images' }
+local EXTENSIONS = {
+	sounds = { ['.wav'] = true },
+	images = { ['.png'] = true },
+	ground = { ['.png'] = true, ['.dds'] = true }
+}
 
 function AuthorFiles:__init()
 	GameplayEdits:AddOp('authorFiles', function(_, p_Args) return self:List(p_Args.folder) end, true)
@@ -14,16 +20,17 @@ function AuthorFiles:__init()
 	GameplayEdits:AddOp('takeChangedFiles', function(...) return self:TakeChanged(...) end)
 end
 
+---@param p_Kind string sounds, images or ground
 ---@return table|nil result { files = names in order }, string|nil error
-function AuthorFiles:List(p_Folder)
+function AuthorFiles:List(p_Kind)
 	if AssetCompiler == nil then
 		return nil, 'The server has no asset compiler. Check the server log.'
 	end
 
 	local s_Files = {}
 
-	for _, l_Entry in ipairs(EXTENSIONS[p_Folder] and AssetCompiler:ListFiles(p_Folder) or {}) do
-		if not l_Entry.folder and l_Entry.name:lower():sub(-4) == EXTENSIONS[p_Folder] then
+	for _, l_Entry in ipairs(FOLDERS[p_Kind] and AssetCompiler:ListFiles(FOLDERS[p_Kind]) or {}) do
+		if not l_Entry.folder and EXTENSIONS[p_Kind][l_Entry.name:lower():sub(-4)] then
 			table.insert(s_Files, l_Entry.name)
 		end
 	end
@@ -35,8 +42,8 @@ end
 
 ---@param p_Name string the name of a file that List gives
 ---@return string|nil handle of a new copy in the store, string|nil error
-function AuthorFiles:Store(p_Folder, p_Name)
-	local s_Files, s_Error = self:List(p_Folder)
+function AuthorFiles:Store(p_Kind, p_Name)
+	local s_Files, s_Error = self:List(p_Kind)
 
 	if s_Files == nil then
 		return nil, s_Error
@@ -44,13 +51,13 @@ function AuthorFiles:Store(p_Folder, p_Name)
 
 	for _, l_Name in ipairs(s_Files.files) do
 		if l_Name == p_Name then
-			local s_Handle = AssetCompiler:StoreFile(p_Folder .. '/' .. p_Name)
+			local s_Handle = AssetCompiler:StoreFile(FOLDERS[p_Kind] .. '/' .. p_Name)
 
 			return s_Handle, s_Handle == nil and p_Name .. ' could not be read.' or nil
 		end
 	end
 
-	return nil, tostring(p_Name) .. ' is not in Admin/Authoring/' .. p_Folder .. ' any more.'
+	return nil, tostring(p_Name) .. ' is not in Admin/Authoring/' .. FOLDERS[p_Kind] .. ' any more.'
 end
 
 local function m_IsChanged(p_Folder, p_Name, p_Handle)
@@ -65,10 +72,11 @@ local function m_HasChangedImage(p_Change)
 	return s_Image and m_IsChanged('images', s_Image.name, s_Image.handle)
 end
 
----What the project has an old copy of: { sounds, image }. sounds has the recipe of each sound (WeaponSounds), without the
----recordings of the changed files, so that WeaponSounds:Build takes the files again. image is true for any picture.
+---What the project has an old copy of: { sounds, image, ground }. sounds has the recipe of each sound (WeaponSounds), without the
+---recordings of the changed files, so that WeaponSounds:Build takes the files again. image is true for any picture of the
+---menu. ground has the textures of the ground that the page changes itself, as { name, file }.
 function AuthorFiles:Changed()
-	local s_Sounds, s_Listed, s_Image = {}, {}, false
+	local s_Sounds, s_Listed, s_Image, s_Ground = {}, {}, false, {}
 
 	for _, l_Recipe in ipairs(WeaponSounds:Recipes(GameplayEdits.m_Changes)) do
 		-- Many surfaces have one sound.
@@ -98,7 +106,15 @@ function AuthorFiles:Changed()
 		s_Image = s_Image or m_HasChangedImage(l_Change)
 	end
 
-	return { sounds = s_Sounds, image = s_Image or nil }
+	for _, l_Record in ipairs(ProjectObjects:ExportForProject()) do
+		local s_Item = l_Record.item
+
+		if s_Item.picture ~= nil and m_IsChanged('images', s_Item.file, s_Item.picture) then
+			table.insert(s_Ground, { name = s_Item.name, file = s_Item.file })
+		end
+	end
+
+	return { sounds = s_Sounds, image = s_Image or nil, ground = s_Ground }
 end
 
 ---A value with other sounds.

@@ -45,6 +45,8 @@ export interface Asset {
 	library: Record<string, LibraryEntry> | null;
 	// The server's project session this metadata belongs to. Edits and builds send it back.
 	session: string;
+	// The model of a vehicle, whose materials have a heat.
+	isVehicle?: boolean;
 }
 
 export type LibraryEntry = { graphs?: MaterialGraph; colors?: number[] } | null;
@@ -68,6 +70,8 @@ export interface AssetEdits {
 	// The Blender material that the edits of a slot were made on.
 	slots?: Record<string, { material: string; name: string }>;
 	animation?: AnimationGraph;
+	// How bright a slot of a vehicle is in a thermal view, from 0 to 1. It needs no scope.
+	heat?: Record<string, number>;
 }
 
 export interface PreviewOptions {

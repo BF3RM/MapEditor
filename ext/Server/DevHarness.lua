@@ -47,7 +47,7 @@ function DevHarness:__init()
 
 	self:HookLogger()
 	self:RegisterCommands()
-	DevVehicleHarness:Register(self)
+	DevVehicleDrives:Register(self)
 	m_Logger:Warning("DEV RCON harness enabled (ME_CONFIG.DEV_RCON_HARNESS): mapeditor.* RCON commands are live")
 end
 
