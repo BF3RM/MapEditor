@@ -53,7 +53,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import DraggableNumberInput from '@/script/components/widgets/DraggableNumberInput.vue';
 import { Quat } from '@/script/types/primitives/Quat';
 import { Vec3 } from '@/script/types/primitives/Vec3';

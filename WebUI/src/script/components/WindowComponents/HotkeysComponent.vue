@@ -85,7 +85,7 @@
 	</WindowComponent>
 </template>
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import WindowComponent from './WindowComponent.vue';
 import KeyTip from '../KeyTip.vue';
 import { HOTKEYS } from '../../modules/HotkeyConfig';
