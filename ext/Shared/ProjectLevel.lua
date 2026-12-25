@@ -1146,7 +1146,6 @@ local function OnLoadResources(name, gameMode)
 	inserted = false
 	subWorldInserted = false
 	levelName = nil
-	insertedBundles = {}
 	if IsProjectLevel(name, gameMode) then
 		levelName = name:lower()
 		for _, superBundle in ipairs(dependencies.superBundles) do
@@ -1212,6 +1211,8 @@ local function OnLoadBundles(hook, bundles, compartment)
 				listed[other:lower()] = true
 			end
 			local position = i
+			-- A restart keeps the level's bundles and does not come here, but their registries need network ids again.
+			insertedBundles = {}
 			local function Insert(p_Bundle)
 				if not listed[p_Bundle:lower()] then
 					table.insert(bundles, position, p_Bundle)
