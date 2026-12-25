@@ -18,6 +18,7 @@ local m_Commands = {}
 RCON = { RegisterCommand = function(_, p_Name, _, p_Handler) m_Commands[p_Name] = p_Handler end }
 RemoteCommandFlag = { RequiresLogin = 1 }
 ME_CONFIG = { DEV_RCON_HARNESS = true }
+DevVehicleDrives = { Register = function() end }
 DevVehicleHarness = { Register = function() end }
 json = { encode = function(p_Value) return p_Value end }
 GameObjectOriginType = { Vanilla = 1, Custom = 2, CustomChild = 3 }
