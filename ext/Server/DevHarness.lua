@@ -674,7 +674,11 @@ function DevHarness:RegisterCommands()
 		-- Inside this RCON handler, on purpose. Deferring it to the next Engine:Update (a one-shot
 		-- subscription that unsubscribes itself) KILLED the server on the load, exit 0, 2 of 2 (MP_001 and
 		-- XP5_001, no vehicle parts involved), while this nested form survives (2026-12-16).
-		ProjectManager:OnRequestProjectLoad(nil, s_Id)
+		local s_Error = ProjectManager:OnRequestProjectLoad(nil, s_Id)
+
+		if s_Error then
+			return Fail(s_Error)
+		end
 
 		return Reply({ loading = s_Id })
 	end)
@@ -847,7 +851,8 @@ function DevHarness:RegisterCommands()
 	-- mapeditor.bundles [get]          -> BundleSync:Status() (manifest, applied, every client's match, level)
 	-- mapeditor.bundles apply <json>   -> persist in the current project and reload as the editor does
 	-- mapeditor.bundles check <json>   -> how many meshes the level would have with them, error when a client cannot
-	--                                     hold that many (ext/Server/MeshBudget.lua); nothing is applied
+	--                                     hold that many (ext/Server/MeshBudget.lua) or a prepared copy of an
+	--                                     expansion level is missing (ContentPacks:CheckCopies); nothing is applied
 	-- mapeditor.bundles set <json>     -> apply a manifest to the running level and reload it, like the Bundle Manager's
 	--                                     Apply with no project loaded (the project's own manifest is not changed)
 	-- mapeditor.bundles clear          -> the same with no packs and no mounts: e.g. a control run of a level without
@@ -875,7 +880,11 @@ function DevHarness:RegisterCommands()
 			end
 
 			s_Manifest = BundleManager:Normalize(s_Decoded)
-			return Reply({ meshes = MeshBudget:Count(s_Manifest), error = MeshBudget:Check(s_Manifest) })
+			return Reply({
+				meshes = MeshBudget:Count(s_Manifest),
+				error = ContentPacks:CheckCopies(SharedUtils:GetLevelName() or '', SharedUtils:GetCurrentGameMode() or '', s_Manifest)
+					or MeshBudget:Check(s_Manifest)
+			})
 		elseif s_Verb == 'set' then
 			local s_Ok, s_Decoded = pcall(function() return json.decode(table.concat(p_Args, ' ', 2)) end)
 

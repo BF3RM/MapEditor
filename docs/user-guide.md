@@ -18,8 +18,8 @@ entry or command that does it. Deeper documents are linked where a step has more
   The script also adds the generated superbundles to `mod.json`; do not commit that change. Releases do not
   include the generated files: the editor then loads bundles from the game's own superbundles.
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
-  With the content packs from `prepare_editor.py`, the first join downloads about 2.3 GB from the server, which took
-  8 minutes on one machine. Later joins use the cached files.
+  With the content packs from `prepare_editor.py`, the first join downloads about 150 MB from the server. Later
+  joins use the cached files. Each copied expansion level (section 4) adds 77 to 148 MB.
 
 ## 2. Edit
 
@@ -72,9 +72,20 @@ confirms each one. Headless development loads preserve client-only edits until a
 
 Bundle Manager preserves manually added bundles when reopening a prepared project. During editor
 preparation, MapEditor checks the local BF3 catalog for shared destruction physics. When a building
-is in multiple mounted levels, the editor loads its destruction physics once. Keep about 2.2 GiB
-free for the generated destruction cache on a full DLC install, plus temporary build space.
-These files are local to the editor. Keep them out of gameplay packages and source control.
+is in multiple mounted levels, the editor loads its destruction physics once: the second level loads from
+a copy without it. The copies of the base game's levels are small and always built.
+
+A copy of an expansion level (`xp1_001` to `xp5_004`) takes 77 to 148 MB, which every player downloads on
+joining. It is needed only when that level is an extra source on a level with the same buildings, for example
+`xp5_001` on Kiasar Railroad. The editor then refuses the combination and names the command to run:
+
+```
+python3 tools/content_packs/prepare_editor.py --expansions xp5_001
+```
+
+Then install the mod again and restart the server. Later runs keep the copies, `--expansions none` removes them.
+`MAPEDITOR_EXPANSIONS=xp5_001` does the same where a script runs `prepare_editor.py`, as in vu-devenv.
+The generated files are local to the editor. Keep them out of gameplay packages and source control.
 
 ## 5. Save and export
 
