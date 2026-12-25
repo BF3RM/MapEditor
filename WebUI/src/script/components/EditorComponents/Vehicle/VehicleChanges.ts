@@ -27,6 +27,7 @@ import { isAdded, pageOf } from '@/script/modules/VehicleModel';
 import type { VehicleSeat } from '@/script/modules/VehicleModel';
 import { fixPart, openingsOf } from '@/script/modules/VehicleOpenings';
 import { exitsOf } from '@/script/modules/VehicleMoves';
+import { restoreSeat } from '@/script/modules/VehicleSeatEdits';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
 import { upgradesOf, valuesOf as upgradeValues } from '@/script/modules/VehicleUpgrades';
@@ -551,6 +552,15 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 			: side
 			? hitTexts(model.data, side)
 			: { value: format(change.value), was: format(change.stock) };
+		// The place of the soldier is in the pose, so the server builds it again. A change of a view alone does not move him.
+		const seat = model.seats[record.seat];
+		const pose = isSeat && isPlace ? seatPoseOf(targetOf(record.owner, '@seatPose')) : undefined;
+		const views = isSeat ? seat.cameras.map(({ owner }) => guidOf(owner)) : [];
+		const isPosed =
+			pose?.pose &&
+			!pose.isOpen &&
+			!pose.isCarried &&
+			changed.some(({ instance }) => !views.includes(instance.toLowerCase()));
 		list.push({
 			id,
 			page: exit ? 'seats' : pageOf(record) || 'vehicle',
@@ -559,7 +569,16 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 			...texts,
 			focus: fieldKey(change),
 			targets: changed,
-			restore: () => (changed.length > 1 ? restoreVehicle(document, changed, label) : resetChange(change, label))
+			restore: () =>
+				isPosed
+					? restoreSeat(
+							row,
+							seat,
+							changed.map(({ instance, partition, field }) => ({ partition, instance, field }))
+					  )
+					: changed.length > 1
+					? restoreVehicle(document, changed, label)
+					: resetChange(change, label)
 		});
 	}
 	return list;

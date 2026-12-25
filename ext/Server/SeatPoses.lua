@@ -619,7 +619,8 @@ end
 ---brings { vehicle, seat, steps | error }.
 ---@param p_Changes table { third, first, place, hips }, what is new. The rest stays as it is, and with first = false
 ---the seat has no hands of its own. With isSeatMoved the seat and its cameras stay where they are. isMove goes to the push,
----because the steps belong to the edit that moved the seat.
+---because the steps belong to the edit that moved the seat. restore has the places { partition, instance, field } of the seat
+---and its views that get their original value, and then they do not move with the soldier.
 ---@param p_Answer fun(p_Status: integer, p_Body: string)|nil for Blender
 function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 	local s_Name = p_Player.name
@@ -710,7 +711,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 
 		local s_Reply, s_OpError = GameplayEdits:Request(s_Player, { op = 'setSeatPose', kind = 'vehicle', scope = 'vehicle',
 			path = GameplayCatalog:Path(VehicleRecords:Blueprint(p_Vehicle)), vehicle = p_Vehicle, seat = p_Seat, pose = s_Pose,
-			by = s_By })
+			by = s_By, restore = p_Changes.restore })
 
 		if s_Reply == nil then
 			s_Fail(s_OpError)
@@ -821,7 +822,7 @@ function SeatPoses:SetWheel(p_Op, p_Vehicle, p_Seat, p_IsHeld)
 end
 
 ---{ vehicle, seat, pose = the new note, or nil for the pose of the game, by = how far his hips move with the new pose }. His
----cameras go with them, but not in a turret.
+---cameras go with them, but not in a turret. restore is that of Build.
 function SeatPoses:Set(p_Op, p_Args)
 	local s_Seat, s_Error = p_Op:Own(p_Args.vehicle, p_Args.seat)
 	local s_Old = nil
@@ -849,7 +850,13 @@ function SeatPoses:Set(p_Op, p_Args)
 			or m_StockValue(s_Seat, 'ShowSoldierInEntry') and m_Add(m_Add(s_Place, s_Old.stockHips, 1), s_Old.sit, -1) or ZERO
 	end
 
-	if not s_Old.isCarried and Vec3(s_By.x, s_By.y, s_By.z).magnitude > 0.0005 then
+	if p_Args.restore ~= nil then
+		for _, l_Target in ipairs(p_Args.restore) do
+			if s_Change ~= nil then
+				s_Change, s_SetError = p_Op:Set(l_Target, l_Target.field, GameplayEdits:StockValue(l_Target, l_Target.field))
+			end
+		end
+	elseif not s_Old.isCarried and Vec3(s_By.x, s_By.y, s_By.z).magnitude > 0.0005 then
 		s_Change, s_SetError = VehicleSeats:Shift(p_Op, p_Args.vehicle, p_Args.seat, s_By)
 	end
 

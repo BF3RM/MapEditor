@@ -1,5 +1,5 @@
 import { runOp, vehicleArgs } from './Gameplay';
-import type { GameplayRow, OpReply, RecordRef } from './Gameplay';
+import type { FieldTarget, GameplayRow, OpReply, RecordRef } from './Gameplay';
 import { targetOf } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import { sendMove } from './SeatPoses';
@@ -82,6 +82,11 @@ export function nameSeat(row: GameplayRow, seat: VehicleSeat, name: string) {
 // turn is in degrees to the left, for a seat with a gun.
 export function moveSeat(row: GameplayRow, seat: VehicleSeat, by: Way, turn = 0) {
 	return changeParts(row, (turn ? 'Turn ' : 'Move ') + seat.name, 'moveSeat', { ...seatArgs(seat), by, turn });
+}
+
+// Puts a seat with an own pose back to its original place. targets are the places of the seat and its views that changed.
+export function restoreSeat(row: GameplayRow, seat: VehicleSeat, targets: FieldTarget[]) {
+	return changeParts(row, 'Restore Place', 'restoreSeat', { ...seatArgs(seat), targets });
 }
 
 export function setSeatKind(row: GameplayRow, seat: VehicleSeat, ownWeapon: boolean) {

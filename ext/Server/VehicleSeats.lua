@@ -78,7 +78,8 @@ local BARREL_GAP = 0.15
 local BESIDE = { x = 0.7, y = 0, z = 0 }
 
 function VehicleSeats:__init()
-	-- Own poses whose soldier moves after this op: { player, vehicle, row (SeatPoses:Seats), by }.
+	-- Own poses whose soldier moves after this op: { player, vehicle, row (SeatPoses:Seats), by, restore = nil or the values of
+	-- RestoreSeat }.
 	self.m_Poses = {}
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 
@@ -87,6 +88,7 @@ function VehicleSeats:__init()
 	GameplayEdits:AddOp('orderSeats', function(...) return self:Order(...) end)
 	GameplayEdits:AddOp('nameSeat', function(...) return self:Name(...) end)
 	GameplayEdits:AddOp('moveSeat', function(...) return self:MoveSeat(...) end)
+	GameplayEdits:AddOp('restoreSeat', function(...) return self:RestoreSeat(...) end)
 	GameplayEdits:AddOp('setSeatKind', function(...) return self:SetKind(...) end)
 	GameplayEdits:AddOp('setZoom', function(...) return self:SetZoomForAll(...) end)
 	GameplayEdits:AddOp('setThermal', function(...) return self:SetThermal(...) end)
@@ -984,6 +986,26 @@ function VehicleSeats:Move(p_Op, p_Vehicle, p_Seat, p_By, p_Player, p_Turn)
 	return p_Op:Set(s_Target, 'SoldierOffset', { x = s_Offset.x + p_By.x, y = s_Offset.y + p_By.y, z = s_Offset.z + p_By.z })
 end
 
+---{ vehicle, seat, targets }: puts a seat with an own pose, which does not turn with a turret, back to its original place.
+---@return table|nil result { isBuilding } as Move, string|nil error
+function VehicleSeats:RestoreSeat(p_Op, p_Args, p_Player)
+	local s_Seat, s_Slots = self:Find(p_Args.vehicle, p_Args.seat)
+
+	if s_Seat == nil then
+		return nil, s_Slots
+	end
+
+	local s_Part = m_TurretOf(s_Slots, s_Seat) or s_Seat
+	local s_Above = s_Slots[s_Part.parent]
+	local s_Place = m_Vec3(GameplayEdits:StockValue(s_Part.target, 'Transform').trans)
+	local s_By = (s_Above ~= nil and s_Above.world * s_Place or s_Place) - s_Part.world.trans
+
+	table.insert(self.m_Poses, { player = p_Player.name, vehicle = p_Args.vehicle, row = m_RowOf(p_Args.vehicle, s_Seat), by = s_By,
+		restore = p_Args.targets })
+
+	return { isBuilding = true }
+end
+
 function VehicleSeats:OnEngineUpdate()
 	local s_Poses = self.m_Poses
 	self.m_Poses = {}
@@ -999,7 +1021,8 @@ function VehicleSeats:OnEngineUpdate()
 				s_Way[l_Axis] = s_Place[l_Axis] + s_By.x * l_Side.x + s_By.y * l_Side.y + s_By.z * l_Side.z
 			end
 
-			local s_Ok, s_Error = pcall(SeatPoses.Build, SeatPoses, s_Player, l_Pose.vehicle, l_Pose.row.seat, { place = s_Way, isMove = true })
+			local s_Ok, s_Error = pcall(SeatPoses.Build, SeatPoses, s_Player, l_Pose.vehicle, l_Pose.row.seat, { place = s_Way, isMove = true,
+				restore = l_Pose.restore })
 
 			-- The edits of the author wait for the push.
 			if not s_Ok then
