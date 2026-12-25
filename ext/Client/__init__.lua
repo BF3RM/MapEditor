@@ -129,7 +129,9 @@ end
 
 function MapEditorClient:OnExtensionUnloading()
 	-- The page keeps the keyboard after its mod is gone (ReloadExtensions): F1 never opened the editor again.
-	UIManager:DisableFreeCam()
+	-- Only the input: leaving the camera here (DisableFreeCam) froze the client.
+	WebUI:DisableMouse()
+	WebUI:DisableKeyboard()
 end
 
 function MapEditorClient:OnPartitionLoaded(p_Partition)
