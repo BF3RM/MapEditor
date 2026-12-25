@@ -70,24 +70,30 @@ local SETTINGS = {
 	boat = { { 'topSpeed', 'glide' }, { 'toSpeed', 'thrust' }, { 'turning', 'rudder' } },
 	rotor = { { 'topSpeed', 'push' }, { 'climb', 'lift' }, { 'yawRate', 'tail' } },
 	jet = { { 'topSpeed', 'thrust' }, { 'pitchRate', 'elevator' } },
+	-- VehicleHover calculates its own.
+	hover = {},
 	fixed = {},
 }
 
----Calls p_Call with every component of a vehicle, in the order of the tree.
+---Calls p_Call with every component of a vehicle that is not excluded, in the order of the tree.
 local function m_EachComponent(p_Components, p_Call)
 	for i = 1, #p_Components do
 		local s_Component = EbxEdits.Typed(p_Components[i])
-		p_Call(s_Component)
 
-		if s_Component:Is('ComponentData') then
-			m_EachComponent(ComponentData(s_Component).components, p_Call)
+		if s_Component:Is('ComponentData') and not s_Component.excluded then
+			p_Call(s_Component)
+			m_EachComponent(s_Component.components, p_Call)
 		end
 	end
 end
 
 ---@param p_Blueprint VehicleBlueprint
----@return string kind 'wheels', 'tracks', 'rotor', 'jet', 'boat', or 'fixed' for one that a player cannot move
+---@return string kind 'wheels', 'tracks', 'rotor', 'jet', 'boat', 'hover', or 'fixed' for one that a player cannot move
 function VehicleHandling.KindOf(p_Blueprint)
+	if VehicleHover:Records(EbxEdits.Reference(p_Blueprint)) ~= nil then
+		return 'hover'
+	end
+
 	local s_Found = {}
 
 	m_EachComponent(VehicleEntityData(p_Blueprint.object).components, function(p_Component)

@@ -1,7 +1,7 @@
 import { asList } from './VEXT';
 import { changeFor, gameplay, request, vehicleArgs } from './Gameplay';
 import type { GameplayAsset, GameplayRow, RecordRef } from './Gameplay';
-import { currentValue, readRecord, referenceAt, targetOf, valueAt } from './GameplayRecords';
+import { currentValue, readRecord, targetOf, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { VehiclePageId } from './VehicleDocumentState';
 
@@ -35,7 +35,7 @@ export interface VehicleSeat {
 	turrets: VehicleRecord[];
 }
 
-export type VehicleKind = 'wheels' | 'tracks' | 'rotor' | 'jet' | 'boat' | 'fixed';
+export type VehicleKind = 'wheels' | 'tracks' | 'rotor' | 'jet' | 'boat' | 'hover' | 'fixed';
 
 export interface VehicleModel {
 	blueprint: Owner;
@@ -54,6 +54,7 @@ export const kindNames: Record<VehicleKind, string> = {
 	rotor: 'Flies with a rotor',
 	jet: 'Flies with wings',
 	boat: 'Goes on water',
+	hover: 'Hovers',
 	fixed: 'Stands still'
 };
 
@@ -103,6 +104,7 @@ interface RecordReply extends RecordRef {
 }
 
 interface VehicleReply {
+	kind: VehicleKind;
 	count: number;
 	limit: number;
 	records: RecordReply[];
@@ -182,7 +184,7 @@ export function pageOf({ type, seat }: VehicleRecord): VehiclePageId | null {
 }
 
 export function canFly(kind: VehicleKind) {
-	return kind === 'rotor' || kind === 'jet';
+	return kind === 'rotor' || kind === 'jet' || kind === 'hover';
 }
 
 function nameSeats(seats: VehicleSeat[], kind: VehicleKind) {
@@ -199,18 +201,6 @@ function nameSeats(seats: VehicleSeat[], kind: VehicleKind) {
 
 export function recordsOf(records: VehicleRecord[], ...types: string[]) {
 	return records.filter((record) => types.includes(record.type));
-}
-
-// Armour that swims has a water jet beside its engine, and the F-35B has a rotor beside its jet.
-function kindOf(records: VehicleRecord[]): VehicleKind {
-	if (recordsOf(records, 'TrackWheelComponentData').length) return 'tracks';
-	if (recordsOf(records, 'CombustionEngineConfigData').length) return 'wheels';
-	const jets = recordsOf(records, 'JetEngineConfigData');
-	const isWaterJet = (jet: VehicleRecord) => !!valueAt(jet.owner.instance, 'IsWaterJetEngine');
-	if (jets.some((jet) => !isWaterJet(jet))) return 'jet';
-	const rotors = recordsOf(records, 'PropellerEngineConfigData');
-	if (rotors.some(({ owner }) => referenceAt(owner, 'RotorConfig'))) return 'rotor';
-	return jets.length ? 'boat' : 'fixed';
 }
 
 export async function readVehicle(asset: GameplayAsset): Promise<VehicleModel> {
@@ -231,7 +221,7 @@ export async function readVehicle(asset: GameplayAsset): Promise<VehicleModel> {
 	const blueprint = records.find(({ type }) => type === 'VehicleBlueprint');
 	const data = records.find(({ type }) => type === 'VehicleEntityData');
 	if (!blueprint || !data) throw new Error('The server did not send the vehicle.');
-	const kind = kindOf(records);
+	const { kind } = reply;
 	return {
 		blueprint: blueprint.owner,
 		data: data.owner,

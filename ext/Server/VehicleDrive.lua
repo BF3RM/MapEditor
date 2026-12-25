@@ -8,10 +8,13 @@
 VehicleDrive = class 'VehicleDrive'
 
 local EbxEdits = require '__shared/EbxEdits'
+local AuthorSoldier = require 'AuthorSoldier'
 
 local ROPE = 3.0
 local AIR_ROPE = 300.0
 local AIR_HEIGHT = 300.0
+-- Near the greatest height of the level the engines lose their lift.
+local BELOW_CEILING = 60.0
 local JET_SPEED = 300.0
 -- A helicopter flies level with its nose this far down. More makes it faster, but it sinks.
 local FAST_NOSE = -20.0
@@ -47,7 +50,6 @@ local CLOSE = 0.02
 function VehicleDrive:__init()
 	-- The drives that run. The page starts one, the measuring of the table several at once.
 	self.m_Drives = {}
-	self.m_WasDesertingAllowed = false
 	-- Guid of a blueprint -> its last test drive: { state (Key), values, points }.
 	self.m_Measured = {}
 	-- The test drive of the page { vehicle, search, drive }, or nil. drive is nil while it searches a place.
@@ -83,6 +85,9 @@ local function m_Set(p_Input, p_Levels)
 		p_Input:SetLevel(EntryInputActionEnum[l_Action], l_Level)
 	end
 end
+
+-- These drives start in the air.
+local FLIES = { rotor = true, jet = true, hover = true }
 
 ---Holds the nose at an angle and the wings level.
 local function m_Nose(p_Input, p_State, p_Degrees)
@@ -148,6 +153,15 @@ local STEPS = {
 			m_Nose(p_Input, p_State, CLIMB_NOSE)
 			m_FullThrottle(p_Input)
 		end, seconds = 6, label = 'Climbs' },
+	},
+	hover = {
+		{ drive = m_Rest, seconds = 1.5, isHome = true, label = 'Gets ready' },
+		{ name = 'speed', drive = function(p_Input) m_Set(p_Input, { EIAStrafe = 1 }) end, seconds = 20, untilSteady = true,
+			isStraight = true, label = 'Full speed' },
+		{ drive = m_Rest, seconds = 1, isHome = true, label = 'Turns' },
+		{ name = 'spin', drive = function(p_Input) m_Set(p_Input, { EIAYaw = 1 }) end, seconds = 4, label = 'Turns' },
+		{ drive = m_Rest, seconds = 1, isHome = true, label = 'Climbs' },
+		{ name = 'climb', drive = m_FullThrottle, seconds = 6, label = 'Climbs' },
 	},
 	jet = {
 		-- The engine needs some seconds to its full thrust.
@@ -241,7 +255,7 @@ local function m_Evaluate(p_Kind, p_Samples)
 	end
 
 	if p_Samples.spin ~= nil then
-		s_Result[p_Kind == 'rotor' and 'yawRate' or 'spin'] = math.abs(m_Late(p_Samples.spin, 3, 2))
+		s_Result[p_Kind == 'tracks' and 'spin' or 'yawRate'] = math.abs(m_Late(p_Samples.spin, 3, 2))
 	end
 
 	if p_Samples.climb ~= nil then
@@ -359,8 +373,17 @@ end
 ---@param p_Places Vec3[]
 ---@return LinearTransform|nil
 function VehicleDrive:FindStart(p_Kind, p_Places)
-	if p_Kind == 'rotor' or p_Kind == 'jet' then
-		return p_Places[1] and LinearTransform(Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1), p_Places[1] + Vec3(0, AIR_HEIGHT, 0))
+	if FLIES[p_Kind] then
+		local s_Place = p_Places[1]
+
+		if s_Place == nil then
+			return nil
+		end
+
+		local s_Level = LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName()))
+		local s_Height = math.min(s_Place.y + AIR_HEIGHT, s_Level.maxVehicleHeight - BELOW_CEILING)
+
+		return LinearTransform(Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1), Vec3(s_Place.x, math.max(s_Height, s_Place.y + 5), s_Place.z))
 	end
 
 	local s_Radius = p_Kind == 'boat' and 16 or 8
@@ -445,13 +468,7 @@ function VehicleDrive:Start(p_Blueprint, p_Kind, p_Start, p_Done, p_Progress)
 	end)
 
 	-- A bot outside of the area of its team would be killed.
-	local s_Settings = ServerSettings(ResourceManager:GetSettings('ServerSettings'))
-
-	if #self.m_Drives == 0 then
-		self.m_WasDesertingAllowed = s_Settings.isDesertingAllowed
-	end
-
-	s_Settings.isDesertingAllowed = true
+	AuthorSoldier.AllowOutside(self, true)
 	table.insert(self.m_Drives, s_Drive)
 
 	return s_Drive
@@ -467,7 +484,7 @@ function VehicleDrive:Stop(p_Drive)
 	end
 
 	if #self.m_Drives == 0 then
-		ServerSettings(ResourceManager:GetSettings('ServerSettings')).isDesertingAllowed = self.m_WasDesertingAllowed
+		AuthorSoldier.AllowOutside(self, false)
 	end
 
 	p_Drive.bot:ExitVehicle(true, true)
@@ -499,7 +516,7 @@ end
 
 ---Back to the start with the same speed, when it is farther away than the rope.
 local function m_PullBack(p_Drive, p_State, p_IsStraight)
-	local s_Rope = p_Drive.kind == 'boat' and 10 or (p_Drive.kind == 'rotor' or p_Drive.kind == 'jet') and AIR_ROPE or ROPE
+	local s_Rope = p_Drive.kind == 'boat' and 10 or FLIES[p_Drive.kind] and AIR_ROPE or ROPE
 	local s_At, s_Start = p_State.transform, p_Drive.start
 	local s_Way = Vec3(s_At.trans.x - s_Start.trans.x, 0, s_At.trans.z - s_Start.trans.z)
 
@@ -571,7 +588,7 @@ function VehicleDrive:Tick(p_Drive, p_Delta)
 			return
 		end
 
-		if p_Drive.kind ~= 'rotor' and p_Drive.kind ~= 'jet' then
+		if not FLIES[p_Drive.kind] then
 			p_Drive.start = SpatialEntity(p_Drive.vehicle).transform:Clone()
 		end
 
@@ -597,8 +614,7 @@ function VehicleDrive:Tick(p_Drive, p_Delta)
 		spin = s_Physics.physicsEntityBase.angularVelocity }
 	s_State.climbed = s_State.transform.trans.y - p_Drive.start.trans.y
 
-	if p_Drive.kind ~= 'rotor' and p_Drive.kind ~= 'jet' and
-		(s_State.transform.up.y < 0.5 or math.abs(s_State.climbed) > MAX_CLIMB) then
+	if not FLIES[p_Drive.kind] and (s_State.transform.up.y < 0.5 or math.abs(s_State.climbed) > MAX_CLIMB) then
 		self:Finish(p_Drive, 'The vehicle turned over or fell in the test drive.')
 		return
 	end
@@ -764,6 +780,16 @@ function VehicleDrive:State(p_Vehicle)
 	end
 
 	local s_State = { kind = VehicleHandling.KindOf(s_Blueprint), targets = {}, factors = {}, ratios = {} }
+
+	if s_State.kind == 'hover' then
+		-- Its numbers are calculated, so no table and no other change counts. row tells the callers that it moves.
+		s_State.row, s_State.other = {}, ''
+		s_State.factors = VehicleHover:Controls(p_Vehicle)
+		s_State.values = s_State.factors
+
+		return s_State
+	end
+
 	s_State.row, s_State.isKnown = VehicleHandling:Row(tostring(s_Blueprint.partitionGuid), s_State.kind)
 
 	if s_State.row == nil then
@@ -915,9 +941,25 @@ function VehicleDrive:Handling(p_Vehicle)
 		return { kind = s_State.kind, settings = {}, like = {} }
 	end
 
-	local s_Row = s_State.row
 	local s_Drive = self:Measured(p_Vehicle, s_State)
+	local s_Source = m_SourceOf(p_Vehicle)
 	local s_SourceState = self:SourceState(p_Vehicle, s_State)
+	local s_Hovering = VehicleHover:Read(p_Vehicle, s_State.kind, s_Source)
+
+	if s_State.kind == 'hover' then
+		local s_Stock = s_SourceState ~= nil and s_SourceState.values or VehicleHover.DEFAULTS
+		local s_Hovers = VehicleHover:Settings(p_Vehicle, s_Stock)
+
+		for _, l_Setting in ipairs(s_Hovers) do
+			l_Setting.measured = m_Miss(s_Drive, l_Setting.id, l_Setting.value)
+		end
+
+		return { kind = s_State.kind, hovers = s_Hovering, settings = s_Hovers, isExact = true, isMeasured = s_Drive ~= nil, like = {},
+			points = s_Drive ~= nil and s_Drive.points or VehicleHover.Curve(s_State.values),
+			stockPoints = VehicleHover.Curve(s_Stock) }
+	end
+
+	local s_Row = s_State.row
 	local _, s_Stock = self:StockOf(s_State, s_SourceState)
 	local s_Settings = {}
 
@@ -950,6 +992,7 @@ function VehicleDrive:Handling(p_Vehicle)
 	end
 
 	return { kind = s_State.kind, settings = s_Settings, isExact = s_State.isExact, isMeasured = s_Drive ~= nil, like = s_Like,
+		hovers = s_State.kind ~= 'fixed' and s_Hovering or nil,
 		points = s_Drive ~= nil and s_Drive.points or m_CurveOf(s_State),
 		stockPoints = s_SourceState ~= nil and m_CurveOf(s_SourceState) or s_Row.curve }
 end
@@ -974,6 +1017,11 @@ function VehicleDrive:Handle(p_Op, p_Args)
 	end
 
 	local s_Source = self:SourceState(p_Args.vehicle, s_State)
+
+	if s_State.kind == 'hover' then
+		return VehicleHover:Handle(p_Op, p_Args.vehicle, p_Args.values or {}, s_Source ~= nil and s_Source.values or VehicleHover.DEFAULTS,
+			s_Drive ~= nil and s_Drive.values.yawRate or nil)
+	end
 
 	local s_Asked = p_Args.values or {}
 	-- What a test drive corrected counts for the numbers of that drive. New ones begin at the table, which is right for
@@ -1244,6 +1292,10 @@ function VehicleDrive:SearchStart()
 			if s_State.row.speed ~= nil then
 				p_Result.toSpeed = VehicleHandling.TimeInCurve(p_Result.points, s_State.row.speed)
 				p_Result.brakes = p_Result.stops and p_Result.stops[tostring(s_State.row.speed)]
+			end
+
+			if s_State.kind == 'hover' then
+				p_Result.ease = VehicleHandling.TimeInCurve(p_Result.points, p_Result.topSpeed * (1 - math.exp(-1)))
 			end
 
 			self.m_Measured[tostring(s_Vehicle.instance):lower()] = { key = m_Key(s_State), values = p_Result, points = p_Result.points }

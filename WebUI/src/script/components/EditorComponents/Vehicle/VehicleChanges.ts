@@ -15,8 +15,10 @@ import {
 	handlingSetting,
 	handlingText,
 	isHandlingChanged,
-	setHandling
+	setHandling,
+	setHovering
 } from '@/script/modules/VehicleHandling';
+import type { HandlingSwitch } from '@/script/modules/VehicleHandling';
 import { pageOf } from '@/script/modules/VehicleModel';
 import { exitsOf } from '@/script/modules/VehicleMoves';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
@@ -63,7 +65,26 @@ function shown(setting: VehicleSetting, value: unknown) {
 function handlingChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
 	const { row } = document.asset;
 	const wishes = { partition: row.partition, instance: row.instance, field: '@wishes' };
-	return (handlingOf(row)?.settings || []).flatMap((item) => {
+	const { hovers, settings = [] } = handlingOf(row) || {};
+	const switched = (label: string, state: HandlingSwitch | undefined, set: typeof setHovering) => {
+		if (!state || state.value === state.stock) return [];
+		const targets = asList<FieldTarget>(state.targets);
+		targets.forEach((target) => covered.add(fieldKey(target)));
+		return [
+			{
+				id: '@' + label,
+				page: 'handling' as VehiclePageId,
+				seat: -1,
+				label,
+				value: state.value ? 'Yes' : 'No',
+				was: state.stock ? 'Yes' : 'No',
+				focus: label,
+				targets,
+				restore: () => set(row, state.stock)
+			}
+		];
+	};
+	const numbers = settings.flatMap((item) => {
 		const setting = handlingSetting(item);
 		(item.targets || []).forEach((target) => covered.add(fieldKey(target)));
 		if (!setting || !isHandlingChanged(item)) return [];
@@ -79,6 +100,7 @@ function handlingChanges(document: VehicleDocumentState, covered: Set<string>): 
 			restore: () => setHandling(row, { [item.id]: false }, setting.label)
 		};
 	});
+	return [...switched('Hovers', hovers, setHovering), ...numbers];
 }
 
 // What the model from Blender writes is one change.

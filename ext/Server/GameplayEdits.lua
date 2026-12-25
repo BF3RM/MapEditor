@@ -1313,7 +1313,7 @@ function GameplayEdits:KeepValues(p_Entry)
 		local s_Own = m_Set(l_Copy.own)
 		local s_Changes = self:ChangesOf(l_Copy.instance)
 
-		for _, l_Change in ipairs(self:EffectiveChanges(l_Copy.source, s_Memo)) do
+		for _, l_Change in ipairs(l_Copy.source ~= nil and self:EffectiveChanges(l_Copy.source, s_Memo) or {}) do
 			local s_Path = m_ParseField(l_Change.field)
 			local s_IsLive = l_Change.conflict == nil and not l_Change.draft
 			-- With a change inside the array the copy has the elements of its own array.
@@ -1769,7 +1769,7 @@ function GameplayEdits:FollowSources(p_Entry)
 			end
 		end
 
-		if self.KeepsValues(l_Copy) then
+		if l_Copy.source ~= nil and self.KeepsValues(l_Copy) then
 			self:DropLaterChanges(l_Copy)
 		end
 	end

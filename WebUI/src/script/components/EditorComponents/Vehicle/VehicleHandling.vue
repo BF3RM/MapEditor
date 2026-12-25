@@ -3,6 +3,15 @@
 		<div v-if="error" class="note">Could not measure this vehicle: {{ error }}</div>
 		<div v-else-if="!state" class="muted small">Reading how it drives ...</div>
 		<template v-else>
+			<SettingRow
+				v-if="state.hovers"
+				v-bind="hovers"
+				:value="state.hovers.value"
+				:was="state.hovers.stock"
+				:changed="state.hovers.value !== state.hovers.stock"
+				@commit="setHovering(document.asset.row, $event)"
+				@restore="setHovering(document.asset.row, state.hovers.stock)"
+			/>
 			<VehicleHandlingRow v-for="item in shown" :key="item.id" :document="document" :item="item" />
 			<div v-if="!shown.length" class="muted small">There are no numbers for this vehicle yet.</div>
 			<div v-else-if="!state.isExact" class="note">
@@ -23,19 +32,28 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import { loadCatalog, recordKey } from '@/script/modules/Gameplay';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { handling, handlingOf, handlingSetting, setHandling } from '@/script/modules/VehicleHandling';
+import { handling, handlingOf, handlingSetting, setHandling, setHovering } from '@/script/modules/VehicleHandling';
+import { canFly } from '@/script/modules/VehicleModel';
+import SettingRow from '../Gameplay/SettingRow.vue';
 import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
 import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
 import VehicleHandlingRow from './VehicleHandlingRow.vue';
 import VehicleMore from './VehicleMore.vue';
 
 // How the vehicle moves.
-@Component({ components: { Picker, VehicleHandlingRow, VehicleMore } })
+@Component({ components: { Picker, SettingRow, VehicleHandlingRow, VehicleMore } })
 export default class VehicleHandling extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
 	// The names that players know, by the path of the vehicle. The game has more vehicles than the level.
 	names: Record<string, string> = {};
+
+	setHovering = setHovering;
+	hovers = {
+		label: 'Hovers',
+		kind: 'bool',
+		hint: 'Stands still in the air and needs no wheels, rotor or wings. W and S fly, A and D turn, Space rises and Ctrl sinks.'
+	};
 
 	get state() {
 		return handlingOf(this.document.asset.row);
@@ -50,8 +68,7 @@ export default class VehicleHandling extends Vue {
 	}
 
 	get flies() {
-		const { kind } = this.document.model!;
-		return kind === 'rotor' || kind === 'jet';
+		return canFly(this.document.model!.kind);
 	}
 
 	get likes(): PickerOption[] {

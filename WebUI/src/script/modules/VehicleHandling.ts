@@ -4,6 +4,7 @@ import type { FieldTarget, GameplayRow, OpReply } from './Gameplay';
 import { formatSetting } from './Settings';
 import type { Setting } from './Settings';
 import { errorText } from './Utils';
+import { changeParts } from './VehicleSeatEdits';
 import { asList } from './VEXT';
 
 // What the vehicle reaches, in the units of the player. The server finds the values of the game for it.
@@ -30,6 +31,14 @@ export interface HandlingLike {
 	values: Record<string, number>;
 }
 
+// A way of moving that the author switches on and off.
+export interface HandlingSwitch {
+	value: boolean;
+	stock: boolean;
+	// What it changed.
+	targets?: FieldTarget[];
+}
+
 export interface Handling {
 	settings: HandlingValue[];
 	// The numbers belong to this vehicle. After a change of the weight or the wheels only a test drive knows them.
@@ -37,6 +46,8 @@ export interface Handling {
 	// A test drive ran after the last change.
 	isMeasured: boolean;
 	like: HandlingLike[];
+	// Not for one that cannot move.
+	hovers?: HandlingSwitch;
 	// The speed in km/h at each second from standstill at full throttle, of this vehicle and of the original.
 	points: [number, number][];
 	stockPoints: [number, number][];
@@ -95,7 +106,17 @@ const settings: Record<string, HandlingSetting> = {
 		isMain: true,
 		hint: 'With A or D, in place. 360 is once around in a second.'
 	},
-	pitchRate: { ...slider, label: 'Pulls up', unit: '°/s', isMain: true, hint: 'At 300 km/h.' }
+	pitchRate: { ...slider, label: 'Pulls up', unit: '°/s', isMain: true, hint: 'At 300 km/h.' },
+	ease: {
+		...slider,
+		label: 'Follows the keys in',
+		unit: 's',
+		step: 0.1,
+		isMain: true,
+		hint: 'After this time it has two thirds of its speed, and after the same time without a key it has lost two thirds.'
+	},
+	lean: { ...slider, label: 'Leans forward', unit: '°', hint: 'At top speed.' },
+	sinks: { ...slider, label: 'Sinks without a driver', unit: 'm/s', step: 0.1 }
 };
 
 export function handlingSetting({ id, min, max, speed }: HandlingValue): HandlingSetting | null {
@@ -153,6 +174,7 @@ export async function refreshHandling(row: GameplayRow) {
 			isExact: reply.isExact,
 			isMeasured: reply.isMeasured,
 			like: asList(reply.like),
+			hovers: reply.hovers,
 			settings: asList<HandlingValue>(reply.settings).map((item) => ({ ...item, value: item.value ?? never })),
 			points: asList(reply.points),
 			stockPoints: asList(reply.stockPoints)
@@ -181,6 +203,11 @@ function handle(row: GameplayRow, args: Record<string, unknown>, name: string) {
 // Sets one or more numbers. false goes back to the original.
 export function setHandling(row: GameplayRow, values: Record<string, number | false>, name: string) {
 	return handle(row, { values }, name);
+}
+
+// Takes the wheels, rotor or wings away and lets the vehicle hover, or gives them back.
+export function setHovering(row: GameplayRow, isOn: boolean) {
+	return changeParts(row, 'Edit hovering', 'hover', { isOn });
 }
 
 // Changes the engine and the wheels so that a test drive reaches the numbers of the page, and drives again.

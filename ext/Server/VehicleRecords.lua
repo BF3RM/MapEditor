@@ -246,6 +246,7 @@ function VehicleRecords:Describe(p_Vehicle)
 	local s_Row = GameplayCatalog:_Row('vehicle', s_Blueprint)
 
 	return { vehicle = EbxEdits.Reference(s_Blueprint), name = s_Row.name, isStock = s_Row.origin == 'game', records = s_Tree,
+		kind = VehicleHandling.KindOf(s_Blueprint),
 		-- The game saves the count in a signed byte.
 		count = VehicleEntityData(s_Blueprint.object).runtimeComponentCount & 255, limit = 255 }
 end
