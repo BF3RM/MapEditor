@@ -143,7 +143,10 @@ generator renames `left` → `right`), and `blueprintCtrRef` already has the gui
 | Deleted / disabled vanilla objects | ✅ (recorded as excluded RODs in the generated Lua) |
 | Moved vanilla objects | ✅ original excluded, a ROD at the new transform |
 | Vanilla children of `PrefabBlueprint` / `SpatialPrefabBlueprint`, moved or deleted | ✅ excluded in the prefab's partition, so in **every** instance of that prefab, as the editor's own load does |
-| `origin == 3` (custom children) | ✅ instantiated by the parent prefab's ROD; a child moved or edited away from its prefab fails the bake |
+| Parts of a placed prefab (`origin == 3`) | ✅ instantiated by the parent prefab's ROD |
+| Parts moved, disabled or deleted | ✅ that prefab gets a blueprint of its own (below); a save from before this fails the bake |
+| Parts with another variation or EBX edits | ✅ excluded in that blueprint, and a ROD of their own |
+| Changed parts of a prefab that also has an apply-to-blueprint edit | ❌ fails the bake: the copy would lack that edit |
 | Objects that cannot be instantiated (capture points — see #394) | ✅ placeholders bake into real RODs |
 | **Per-instance EBX overrides** | ✅ (see §5) |
 | **Apply-to-blueprint** | ✅ for every ROD the bake emits; untouched level objects keep the stock blueprint (§5) |
@@ -157,6 +160,14 @@ Edits of a placeholder bake as well: it has no clone, so the save copies its blu
 into the copy and stores that (`GameObject:CopyBlueprintWithOverrides`). The same goes for an object whose
 edits are still waiting to be applied. An object the open level could not place keeps the blueprint it was
 saved with.
+
+A placed prefab is one ROD in the built level, and its blueprint is shared with every other instance. When
+parts of it were changed, the save copies the blueprint for that one object (`project_ebx`, the same table as
+EBX edits), with a copy of the ROD of each changed part: `BlueprintTransform` is its new place inside the
+prefab, `Excluded` says that it is gone (`GameObjectManager:CopyPrefabWithParts`). A part inside a nested prefab
+needs a copy of that prefab as well, one per place it is used. Everything else still points at the game's own
+containers. `$parts` in the partition maps each part's guid to its ROD, so that LevelLoaderGen can check that
+the change is in there.
 
 ---
 
