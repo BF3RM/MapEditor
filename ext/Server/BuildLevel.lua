@@ -1075,12 +1075,8 @@ function BuildLevel.Prepare(p_Save)
 		local s_Recipe = tostring(type(l_Asset.recipe) == 'table' and l_Asset.recipe.guid or ''):upper()
 		if not s_Baked['MapEditorAssets/' .. tostring(l_Asset.name) .. '/' .. s_Recipe] then
 			local s_Blueprint, s_Error = AssetFactory:Resolve(s_Recipe)
-			local s_Reason = ' has no current bake, save again'
-			if s_Blueprint == nil then
-				local s_IsMissing = s_Error:find('This level and game mode do not have', 1, true)
-				s_Reason = ' cannot be built. ' .. s_Error .. (s_IsMissing and ' Use a game mode that has it, or remove' or ' Remove') ..
-					' this part in the Prefab panel.'
-			end
+			local s_Reason = s_Blueprint and ' has no current bake, save again' or
+				' cannot be built. ' .. s_Error .. ' The Prefab panel can remove this part.'
 			table.insert(s_Problems, 'prefab ' .. tostring(l_Asset.name) .. s_Reason)
 		end
 	end
