@@ -1,6 +1,6 @@
 import { changeFor } from './Gameplay';
 import type { GameplayRow, RecordRef } from './Gameplay';
-import { currentValue, listLength, sameInstance, targetOf, valueAt } from './GameplayRecords';
+import { currentValue, sameInstance, targetOf, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import {
 	aheadOf,
@@ -40,7 +40,8 @@ function wiresOf(blueprint: Owner): Wire[] {
 	const field = 'PropertyConnections';
 	const change = changeFor(targetOf(blueprint, field));
 	if (change) return asList<Wire>(change.value);
-	return Array.from({ length: listLength(blueprint, field) }, (_, i) => ({
+	const { length } = valueAt(blueprint.instance, field) as unknown[];
+	return Array.from({ length }, (_, i) => ({
 		Source: valueAt(blueprint.instance, `${field}[${i}].Source`) as RecordRef,
 		Target: valueAt(blueprint.instance, `${field}[${i}].Target`) as RecordRef,
 		TargetFieldId: Number(valueAt(blueprint.instance, `${field}[${i}].TargetFieldId`))
