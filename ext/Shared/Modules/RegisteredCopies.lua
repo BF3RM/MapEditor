@@ -42,6 +42,9 @@ function RegisteredCopies:__init()
 	else
 		-- Player id -> { count, error } once the client has loaded the level.
 		self.m_Confirmed = {}
+		-- The keys of the copies of this level, and the records of those that Flush has yet to send.
+		self.m_Made = {}
+		self.m_New = {}
 		NetEvents:Subscribe('RegisteredCopies:Confirm', self, self.OnConfirm)
 		Events:Subscribe('Player:Left', self, self.OnPlayerLeft)
 	end
@@ -118,6 +121,8 @@ function RegisteredCopies:OnLevelDestroy()
 		self.m_Entries = {}
 		self.m_Values = {}
 		self.m_Confirmed = {}
+		self.m_Made = {}
+		self.m_New = {}
 		NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode({}))
 	end
 end
@@ -138,42 +143,55 @@ function RegisteredCopies:SetValues(p_Records)
 	end
 end
 
----Makes copies on the server and sends them to every client as one entry. Copies this level already has stay as they are.
----@param p_Lists table[] the EbxEdits records of each copy, its duplicate record first
----@return table failed why a list could not be made, by its index
-function RegisteredCopies:Add(p_Lists)
-	local s_Made = {}
+---Makes a copy on the server. Flush sends it. A copy that this level already has stays as it is.
+---@param p_Records table[] the EbxEdits records of the copy, its duplicate record first
+---@return boolean ok, string|nil why
+function RegisteredCopies:Make(p_Records)
+	local s_Key = m_KeyOf(p_Records[1])
 
-	for _, l_Entry in ipairs(self.m_Entries) do
-		for _, l_Record in ipairs(l_Entry) do
-			s_Made[m_KeyOf(l_Record)] = true
-		end
+	if self.m_Made[s_Key] then
+		return true
 	end
 
-	local s_Records = {}
+	if #self.m_Entries >= MAX_ENTRIES then
+		return false, 'This level has no room for more new records. Save the project and load the level again.'
+	end
+
+	local s_Ok, s_Why = m_Make(p_Records)
+
+	if s_Ok then
+		self.m_Made[s_Key] = true
+		table.move(p_Records, 1, #p_Records, #self.m_New + 1, self.m_New)
+	end
+
+	return s_Ok, s_Why
+end
+
+---Sends the copies since the last call to every client as one entry.
+function RegisteredCopies:Flush()
+	if #self.m_New > 0 then
+		self:Register(self.m_New)
+		table.insert(self.m_Entries, self.m_New)
+		self.m_New = {}
+		self:Send()
+	end
+end
+
+---Makes copies and sends them as one entry.
+---@param p_Lists table[] the records of each copy, as for Make
+---@return table failed why a list could not be made, by its index
+function RegisteredCopies:Add(p_Lists)
 	local s_Failed = {}
 
 	for i, l_List in ipairs(p_Lists) do
-		if not s_Made[m_KeyOf(l_List[1])] then
-			local s_Ok, s_Why = false, 'This level has no room for more new records. Save the project and load the level again.'
+		local s_Ok, s_Why = self:Make(l_List)
 
-			if #self.m_Entries < MAX_ENTRIES then
-				s_Ok, s_Why = m_Make(l_List)
-			end
-
-			if s_Ok then
-				table.move(l_List, 1, #l_List, #s_Records + 1, s_Records)
-			else
-				s_Failed[i] = s_Why
-			end
+		if not s_Ok then
+			s_Failed[i] = s_Why
 		end
 	end
 
-	if #s_Records > 0 then
-		self:Register(s_Records)
-		table.insert(self.m_Entries, s_Records)
-		self:Send()
-	end
+	self:Flush()
 
 	return s_Failed
 end

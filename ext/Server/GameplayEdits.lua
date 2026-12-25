@@ -351,6 +351,9 @@ end
 
 ---Sends what the server wrote since the last call to every client.
 function GameplayEdits:Flush()
+	-- The copies of one step are one entry, because a level has room for few.
+	RegisteredCopies:Flush()
+
 	if self.m_HasVehicleChanges then
 		self.m_HasVehicleChanges = false
 		RegisteredCopies:SetValues(self:LiveRecords(true))
@@ -1665,9 +1668,7 @@ end
 ---@return boolean ok, string|nil error
 function GameplayEdits:MakeCopies(p_Entry)
 	if m_IsRegistered(p_Entry) then
-		local s_Why = RegisteredCopies:Add({ (m_SplitRecords(p_Entry)) })[1]
-
-		return s_Why == nil, s_Why
+		return RegisteredCopies:Make((m_SplitRecords(p_Entry)))
 	end
 
 	local s_Copy, s_Error = EbxEdits.Duplicate(p_Entry.records[1])
