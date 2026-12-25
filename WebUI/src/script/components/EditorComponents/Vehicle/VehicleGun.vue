@@ -47,7 +47,15 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
-import { ammunition, assignRound, readAmmunition, roundLabel, roundOf } from '@/script/modules/Ammunition';
+import {
+	ammunition,
+	assignRound,
+	explosionLabel,
+	fileLabel,
+	readAmmunition,
+	roundLabel,
+	roundOf
+} from '@/script/modules/Ammunition';
 import { noRecord, recordKey, recordOf, usesOf, vehicleArgs } from '@/script/modules/Gameplay';
 import type { GameplayLink } from '@/script/modules/Gameplay';
 import { referenceAt, targetOf } from '@/script/modules/GameplayRecords';
@@ -60,7 +68,6 @@ import { gunGroups, gunRecords, gunSettings, gunValues, gunWarnings } from '@/sc
 import { recordOptions, roundOptions } from '../Gameplay/AmmunitionOptions';
 import NewAmmunition from '../Gameplay/NewAmmunition.vue';
 import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
-import { shortName } from '../Weapon/WeaponModels';
 import VehicleSettingRow from './VehicleSettingRow.vue';
 
 // The settings of one gun of a seat.
@@ -128,7 +135,7 @@ export default class VehicleGun extends Vue {
 	}
 
 	get explosionOptions() {
-		return recordOptions(ammunition.explosions);
+		return recordOptions(ammunition.explosions, fileLabel);
 	}
 
 	get explosionKey() {
@@ -136,10 +143,7 @@ export default class VehicleGun extends Vue {
 	}
 
 	get explosionName() {
-		const reference = referenceAt(this.records.projectile!, 'Explosion');
-		if (!reference) return 'None';
-		const found = ammunition.explosions?.find(({ instance }) => instance === reference.instance);
-		return found ? shortName(found.name) : '...';
+		return explosionLabel(this.records.projectile!);
 	}
 
 	setExplosion(value: string) {

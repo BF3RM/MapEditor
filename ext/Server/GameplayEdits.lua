@@ -1039,7 +1039,8 @@ function GameplayEdits:Edit(p_Args, p_Author)
 	s_New.scope = s_Scope
 	s_New.author = p_Author
 	s_New.seq = ProjectManager:NextEditSeq()
-	s_New.redirect = p_Args.extra ~= nil and p_Args.extra.redirect or nil
+	-- What the author chose stays a change when it is pointed at a copy later.
+	s_New.redirect = p_Args.extra ~= nil and p_Args.extra.redirect and (s_Old == nil or s_Old.redirect) or nil
 
 	-- The saved stock value is not the one in the game now.
 	if s_New.conflict ~= nil then
@@ -2085,11 +2086,22 @@ function GameplayEdits:RegisterOps()
 	end)
 
 	self:AddOp('reset', function(p_Op, p_Args)
+		-- One change of a round takes the other one with it.
+		local s_IsDone = {}
+
 		for _, l_Change in ipairs(p_Args.changes or { p_Args.change }) do
+			if s_IsDone[l_Change] then
+				goto continue
+			end
+
 			local s_Steps, s_Error = self:Reset(l_Change)
 
 			if s_Steps == nil then
 				return nil, s_Error
+			end
+
+			for _, l_Step in ipairs(s_Steps) do
+				s_IsDone[l_Step.id] = true
 			end
 
 			local s_Ok, s_RunError = p_Op:Run(s_Steps)
@@ -2101,6 +2113,8 @@ function GameplayEdits:RegisterOps()
 			if not s_Ok then
 				return nil, s_RunError
 			end
+
+			::continue::
 		end
 
 		return true

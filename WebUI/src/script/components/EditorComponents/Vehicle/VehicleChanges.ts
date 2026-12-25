@@ -1,7 +1,8 @@
 import { changeFor, fieldKey, resetChange } from '@/script/modules/Gameplay';
 import type { FieldTarget, GameplayChange, GameplayRow } from '@/script/modules/Gameplay';
 import { changesIn, guidOf } from '@/script/modules/GameplayRecords';
-import { roundLabel, roundOf } from '@/script/modules/Ammunition';
+import type { Owner } from '@/script/modules/GameplayRecords';
+import { explosionLabel, roundLabel, roundOf } from '@/script/modules/Ammunition';
 import { formatSetting } from '@/script/modules/Settings';
 import { restoreVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState, VehiclePageId } from '@/script/modules/VehicleDocumentState';
@@ -90,31 +91,36 @@ function modelChanges(row: GameplayRow, covered: Set<string>): VehicleChange[] {
 	];
 }
 
-// Another round of a gun is two fields.
+// Another round of a gun is two fields. Another explosion has a name.
 function roundChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
 	const model = document.model!;
 	return model.seats.flatMap((seat) =>
 		seat.guns.flatMap(({ owner }, gun) => {
 			const { primary, projectile } = gunRecords(model, owner);
-			const changes = primary ? changesIn(primary) : [];
-			const changed = changes.filter(
-				(change) => /^Shot\.Projectile(Data)?$/i.test(change.field) && !covered.has(fieldKey(change))
-			);
-			if (!changed.length) return [];
-			changed.forEach((change) => covered.add(fieldKey(change)));
+			const changeOf = (label: string, value: string, record: Owner | null, field: RegExp) => {
+				const changed = (record ? changesIn(record) : []).filter(
+					(change) => field.test(change.field) && !covered.has(fieldKey(change))
+				);
+				if (!changed.length) return [];
+				changed.forEach((change) => covered.add(fieldKey(change)));
+				return [
+					{
+						id: changed.map(fieldKey).join(),
+						page: 'seats' as VehiclePageId,
+						seat: seat.index,
+						gun,
+						label,
+						value,
+						was: 'the original',
+						focus: '',
+						restore: () => restoreVehicle(document, changed, label)
+					}
+				];
+			};
 			const round = projectile && roundOf(projectile);
 			return [
-				{
-					id: changed.map(fieldKey).join(),
-					page: 'seats' as VehiclePageId,
-					seat: seat.index,
-					gun,
-					label: 'Fires',
-					value: round ? roundLabel(round) : 'another round',
-					was: 'the original',
-					focus: '',
-					restore: () => restoreVehicle(document, changed, 'Fires')
-				}
+				...changeOf('Fires', round ? roundLabel(round) : '...', primary, /^Shot\.Projectile(Data)?$/i),
+				...changeOf('Explosion', projectile ? explosionLabel(projectile) : '...', projectile, /^Explosion$/i)
 			];
 		})
 	);

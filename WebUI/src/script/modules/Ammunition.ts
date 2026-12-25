@@ -4,6 +4,7 @@ import type { GameplayRow, RecordRef } from './Gameplay';
 import { currentValue, referenceAt, referenceTo, targetOf } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { GunField } from './GunFields';
+import { getFilename } from './Utils';
 import { asList } from './VEXT';
 
 interface NamedRecord extends RecordRef {
@@ -94,15 +95,27 @@ const roundWords: Record<string, string> = {
 	technicaltruck: 'technical'
 };
 
-// The game has only file names for its rounds. mbt_cannon_firing is "Tank cannon".
-export function roundLabel({ name, origin }: GameplayRow) {
-	if (origin === 'project') return name;
-	const text = name
+// The game has only file names for its rounds and explosions. mbt_cannon_firing is "Tank cannon".
+export function fileLabel(path: string) {
+	const text = getFilename(path)
 		.split('_')
 		.filter((word) => !/^(firing|projectile)$/i.test(word))
 		.map((word) => roundWords[word.toLowerCase()] || (/^[a-z]+\d/i.test(word) ? word.toUpperCase() : word))
 		.join(' ');
 	return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function roundLabel({ name, origin }: GameplayRow) {
+	return origin === 'project' ? name : fileLabel(name);
+}
+
+// The name of what a round sets off. A changed copy has that of the explosion it was made from.
+export function explosionLabel(projectile: Owner) {
+	const reference = referenceAt(projectile, 'Explosion');
+	if (!reference) return 'None';
+	const guids = withSources(reference).map(({ instance }) => instance.toLowerCase());
+	const found = ammunition.explosions?.find(({ instance }) => guids.includes(instance.toLowerCase()));
+	return found ? fileLabel(found.name) : '...';
 }
 
 // What a round does after it leaves the weapon, calculated as the game does it.

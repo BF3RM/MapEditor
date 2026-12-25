@@ -20,11 +20,14 @@ export function roundOptions(nameOf = (row: GameplayRow) => row.name): PickerOpt
 	);
 }
 
-export function recordOptions(records: readonly ({ name: string } & RecordRef)[] | null): PickerOption[] | null {
+export function recordOptions(
+	records: readonly ({ name: string } & RecordRef)[] | null,
+	nameOf = shortName
+): PickerOption[] | null {
 	return (
 		records &&
 		[{ key: recordKey(noRecord), label: 'None' }].concat(
-			records.map((record) => ({ key: recordKey(record), label: shortName(record.name), title: record.name }))
+			records.map((record) => ({ key: recordKey(record), label: nameOf(record.name), title: record.name }))
 		)
 	);
 }
