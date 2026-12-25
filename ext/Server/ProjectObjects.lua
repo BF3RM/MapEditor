@@ -309,6 +309,17 @@ function ProjectObjects:Register(p_Id, p_Done)
 	end)
 end
 
+---If an object is still on its way to the players, or they do not have its network ids yet.
+function ProjectObjects:IsGetting()
+	for _, l_Object in pairs(self.m_Objects) do
+		if l_Object.waiting ~= nil then
+			return true
+		end
+	end
+
+	return #self.m_Registering > 0 or RegisteredCopies:Refusal() ~= nil
+end
+
 function ProjectObjects:OnEngineUpdate()
 	if #self.m_Registering == 0 or RegisteredCopies:Refusal() ~= nil then
 		return

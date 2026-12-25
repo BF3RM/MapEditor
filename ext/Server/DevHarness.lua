@@ -13,7 +13,7 @@
 ---
 ---Commands (all RequiresLogin; every reply is "OK" + one JSON word, or an error word):
 ---  mapeditor.ping                       liveness
----  mapeditor.status                     counts (objects, clones, queue, pending), recent errors
+---  mapeditor.status                     counts (objects, clones, queue, pending), recent errors, the open project and what its load left out
 ---  mapeditor.cmd <json>                 queue ONE editor command (same JSON the WebUI sends)
 ---  mapeditor.cmds <json-array>          queue several
 ---  mapeditor.objects [substring]        custom objects (or every object whose name matches)
@@ -24,6 +24,9 @@
 ---  mapeditor.pushes [event]             the recent unrequested updates for the page (ring of 40), and forgets them
 ---  mapeditor.save <projectName>         save the project (ProjectManager)
 ---  mapeditor.projects                   project headers
+---  mapeditor.export <projectId|name>    a saved project as its export has it, in words of 3000 characters
+---  mapeditor.import <json> [more]       a project file as an author imports it. A command has 16 kB, so with more the next one goes on
+---  mapeditor.prepare                    the last save of the open project as a build takes it: its text for the author, or its problems
 ---  mapeditor.load <projectId|name>      load a saved project (round restart + respawn, the WebUI's Load path)
 ---  mapeditor.layer                      the blueprint layer per blueprint (value + structural paths)
 ---  mapeditor.serialize <guid> [offset]  the object's clone/overlay partition JSON, 3000 chars a call
@@ -33,6 +36,7 @@
 DevHarness = class 'DevHarness'
 
 local m_Logger = Logger("DevHarness", false)
+local BuildLevel = require 'BuildLevel'
 
 local ERROR_RING = 40
 local PUSH_RING = 40
@@ -101,6 +105,21 @@ end
 
 local function Fail(p_Message)
 	return { "Error", tostring(p_Message) }
+end
+
+---@param p_Project string the id or the name of a saved project
+local function ProjectId(p_Project)
+	local s_Id = tonumber(p_Project)
+
+	if s_Id == nil then
+		for _, l_Header in ipairs(DataBaseManager:GetProjectHeaders() or {}) do
+			if l_Header.projectName == p_Project then
+				s_Id = l_Header.id
+			end
+		end
+	end
+
+	return s_Id
 end
 
 --- Register one command; the handler runs inside pcall so a harness bug can never take the server
@@ -212,7 +231,13 @@ function DevHarness:RegisterCommands()
 		local s_PendingReinst = GetLength(GameObjectManager.m_PendingReinstantiate or {})
 		local s_Applied = GetLength(GameObjectManager.m_AppliedBlueprints or {})
 
+		local s_Load = ServerTransactionManager:LoadState()
+
 		return Reply({
+			project = ProjectManager.m_CurrentProjectHeader ~= nil and ProjectManager.m_CurrentProjectHeader.projectName or nil,
+			isLoaded = s_Load.done and not ProjectManager:IsLoading(),
+			leftOut = s_Load.refused,
+			isGettingObjects = ProjectObjects:IsGetting(),
 			objects = s_Total,
 			custom = s_Custom,
 			deleted = s_Deleted,
@@ -599,6 +624,47 @@ function DevHarness:RegisterCommands()
 		return Reply(DataBaseManager:GetProjectHeaders() or {})
 	end)
 
+	self:Register("mapeditor.export", function(_, p_Args)
+		local s_Id = p_Args[1] ~= nil and ProjectId(p_Args[1])
+
+		if not s_Id then
+			return Fail("usage: mapeditor.export <projectId|projectName>")
+		end
+
+		local s_Json = json.encode(ProjectManager:ExportProject(s_Id))
+		local s_Out = { "OK" }
+
+		for l_At = 1, #s_Json, SERIALIZE_CHUNK do
+			table.insert(s_Out, s_Json:sub(l_At, l_At + SERIALIZE_CHUNK - 1))
+		end
+
+		return s_Out
+	end)
+
+	self:Register("mapeditor.import", function(p_Self, p_Args)
+		p_Self.m_Import = (p_Self.m_Import or '') .. (p_Args[1] or '')
+
+		if p_Args[2] == nil then
+			local s_Json = p_Self.m_Import
+			p_Self.m_Import = nil
+			ProjectManager:OnRequestProjectImport(PlayerManager:GetPlayers()[1], s_Json)
+		end
+
+		return Reply({})
+	end)
+
+	self:Register("mapeditor.prepare", function()
+		local s_Header = ProjectManager.m_CurrentProjectHeader
+
+		if s_Header == nil then
+			return Fail("no project is open")
+		end
+
+		local s_Build, s_Problems = BuildLevel.Prepare(ProjectManager:ExportProject(s_Header.id))
+
+		return Reply({ where = s_Build ~= nil and s_Build.where or nil, problems = s_Problems })
+	end)
+
 	-- Load a saved project by id or name: the same path the WebUI's Load takes
 	-- (ProjectManager:OnRequestProjectLoad -> mapList.restartRound -> objects respawned post-load),
 	-- so a driver can measure a save + reload cycle. The RCON connection may drop across the round
@@ -610,15 +676,7 @@ function DevHarness:RegisterCommands()
 			return Fail("usage: mapeditor.load <projectId|projectName>")
 		end
 
-		local s_Id = tonumber(s_Arg)
-
-		if s_Id == nil then
-			for _, l_Header in ipairs(DataBaseManager:GetProjectHeaders() or {}) do
-				if l_Header.projectName == s_Arg then
-					s_Id = l_Header.id
-				end
-			end
-		end
+		local s_Id = ProjectId(s_Arg)
 
 		if s_Id == nil then
 			return Fail("no such project: " .. tostring(s_Arg))
