@@ -113,7 +113,7 @@ A level can lack what a project places: an object of another map, a part of a ga
 
 ### A server that goes to another map
 
-A round restart loads the project again. When the server goes to another map or mode by itself, such as through its map list, the project closes and the author has an untitled project there. A save cannot replace the closed project. The Output Log says why, and loading the project again goes back to its map.
+A round restart loads the project again. When the server goes to another map or mode by itself, such as through its map list, the project closes and the author has an untitled project there. The pages no longer have its vehicles, weapons and changes, and an open tab of one says that the open project does not have it. A save cannot replace the closed project. The Output Log says why, and loading the project again goes back to its map.
 
 ### Portable projects
 

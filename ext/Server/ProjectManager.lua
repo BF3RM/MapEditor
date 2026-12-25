@@ -12,6 +12,9 @@ local AuthoringProject = require "AuthoringProject"
 local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRecordsProject, WeaponModelsProject,
 	WeaponMotionsProject, MapProjectRecords, ProjectObjectsRecords }
 
+-- Those that stay in effect when the level changes, in the order that a project restores them.
+local LIVE_RECORDS = { WeaponModelsProject, WeaponMotionsProject, GameplayProject, LevelConnectionsProject }
+
 -- 0.1.3: object order is now guaranteed by unique, strictly-increasing creation timestamps.
 -- Saves written before this can contain COLLIDING timestamps (bulk spawns landed in the same
 -- millisecond), so upgrading re-spaces them once — see RespaceDuplicateTimestamps.
@@ -742,6 +745,11 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 			m_Logger:Warning(s_Text)
 			LeftOutObjects:Tell(s_Text)
 			ProjectDependencies:Set({})
+
+			for _, l_Records in ipairs(LIVE_RECORDS) do
+				l_Records:Restore({})
+			end
+
 			self:SetCurrentProjectHeader(nil)
 			self:UpdateClientProjectHeader(nil)
 			return
@@ -801,10 +809,10 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		-- The terrain first: objects are placed by absolute transform, but anything that settles on
 		-- the ground (physics, a spawn's raycast) should meet the edited surface.
 		TerrainEditManager:LoadForProject(self.m_CurrentProjectHeader.id)
-		WeaponModelsProject:Restore(s_ProjectSave)
-		WeaponMotionsProject:Restore(s_ProjectSave)
-		GameplayProject:Restore(s_ProjectSave)
-		LevelConnectionsProject:Restore(s_ProjectSave)
+
+		for _, l_Records in ipairs(LIVE_RECORDS) do
+			l_Records:Restore(s_ProjectSave)
+		end
 
 		self:CreateAndExecuteImitationCommands(s_Objects)
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
