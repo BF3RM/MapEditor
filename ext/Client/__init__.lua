@@ -48,6 +48,14 @@ NetEvents:Subscribe('MapEditorClient:ProjectBuild', function(p_Result)
 	WebUpdater:AddUpdate('ProjectBuild', p_Result)
 end)
 
+Events:Subscribe('MapEditor:BakeLight', function(p_IsWanted)
+	NetEvents:SendLocal('LevelLight:Bake', json.decode(p_IsWanted))
+end)
+
+NetEvents:Subscribe('LevelLight:Status', function(p_Status)
+	WebUpdater:AddUpdate('ProjectLight', p_Status)
+end)
+
 -- The members of an enum as this game version defines them. VEXT makes every enum a global table.
 Events:Subscribe('MapEditor:EnumValues', function(p_Json)
 	local s_Request = json.decode(p_Json)

@@ -25,6 +25,13 @@ export interface ProjectTest {
 	canReturn?: boolean;
 }
 
+/** The bake of the light of the built mod. step counts from 1 to 3. */
+export interface ProjectLight {
+	status: '' | 'baking' | 'success' | 'error';
+	step?: number;
+	message?: string;
+}
+
 /** What the loading view shows: what loads, and the present step. */
 export interface LoadingInfo {
 	title: string;
@@ -54,6 +61,9 @@ export const signals = {
 	projectImportFinished: new Signal(),
 	setMapStatus: new Signal<(status: MapStatus) => void>(),
 	setProjectTest: new Signal<(test: ProjectTest) => void>(),
+	setProjectLight: new Signal<(light: ProjectLight) => void>(),
+	/** Shows the window of the last build. */
+	buildShowRequested: new Signal<() => void>(),
 
 	gizmoModeChanged: new Signal<(mode: GIZMO_MODE) => void>(),
 	worldSpaceChanged: new Signal<(mode: WORLD_SPACE) => void>(),

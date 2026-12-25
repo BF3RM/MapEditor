@@ -48,6 +48,11 @@
 		/>
 		<ToolButtons class="tools" :tools="worldSpaces" :active="worldSpace" @pick="onWorldSpaceClick" />
 		<i class="me-grow"></i>
+		<div v-if="light.status === 'baking'" class="test">
+			<span>Baking the light, step {{ light.step }} of 3</span>
+			<div class="me-button" @click="showBuild">Show</div>
+		</div>
+		<span v-else-if="light.status === 'success'" class="saved">The light is in the mod</span>
 		<div v-if="testing" class="test">
 			<span title="The objects of your project are back in the Outliner after Return to Editing."
 				>Testing the build</span
@@ -79,7 +84,7 @@
 
 <script lang="ts">
 import { Vue, Component, Prop } from 'vue-property-decorator';
-import { signals } from '@/script/modules/Signals';
+import { ProjectLight, signals } from '@/script/modules/Signals';
 import IMenuEntry from '@/script/interfaces/IMenuEntry';
 import RecursiveMenubar from '@/script/components/widgets/RecursiveMenubar.vue';
 import { SetViewModeMessage } from '@/script/messages/SetViewModeMessage';
@@ -113,6 +118,7 @@ export default class EditorToolbar extends Vue {
 
 	// A level with a build runs in place of the project (File > Test Build).
 	testing = false;
+	light: ProjectLight = { status: '' };
 
 	// Index of the currently open top-level menu (File=0/Edit=1...), or null.
 	openMenu: number | null = null;
@@ -261,6 +267,7 @@ export default class EditorToolbar extends Vue {
 		signals.setProjectTest.connect(({ status, canReturn }) => {
 			this.testing = Boolean(canReturn) && status !== 'starting';
 		});
+		signals.setProjectLight.connect((light) => (this.light = light));
 		// Close any open menu when clicking elsewhere (the title/entry handlers use
 		// @click.stop so they don't trigger this).
 		document.addEventListener('click', this.closeMenus);
@@ -270,6 +277,10 @@ export default class EditorToolbar extends Vue {
 	beforeDestroy() {
 		document.removeEventListener('click', this.closeMenus);
 		document.removeEventListener('keydown', this.onKey);
+	}
+
+	showBuild() {
+		signals.buildShowRequested.emit();
 	}
 
 	returnToEditing() {

@@ -886,6 +886,11 @@ function ProjectLevel.MountExpansionChunks()
 	end
 end
 
+-- data.light is the record of the light that was baked for the level: { level, superbundle, bundle, strength }.
+local function HasLight()
+	return data.light ~= nil and levelName == data.light.level
+end
+
 local function OnLoadResources(name, gameMode)
 	RevertArrayEdits()
 	waiting = {}
@@ -904,6 +909,9 @@ local function OnLoadResources(name, gameMode)
 		-- A project that only changes level objects or shaders has no bundle of its own.
 		if data.superbundle then
 			ResourceManager:MountSuperBundle(data.superbundle)
+		end
+		if HasLight() then
+			ResourceManager:MountSuperBundle(data.light.superbundle)
 		end
 		-- Partitions that stay loaded from an earlier level do not load again. Their copies come first, because the
 		-- records of any of them may name one.
@@ -925,8 +933,8 @@ end
 
 -- Load the project's bundle with the level bundle that holds its references, in the same compartment. The dependency
 -- bundles go directly before the level bundle, or after it when it is their main bundle, unless the list already has
--- them. The project's bundle comes last, after everything it references. The project's terrain bundle goes first,
--- before the level bundle: its streaming tree has the stock name, and the first bundle that carries a name wins.
+-- them. The project's bundle comes last, after everything it references. The bundles of the project's terrain and light
+-- go first, before the level bundle: they have resources with stock names, and the first bundle that carries a name wins.
 local function OnLoadBundles(hook, bundles, compartment)
 	if not levelName then return end
 	-- The menu finds textures only in the compartment of the interface, which loads after the level.
@@ -967,6 +975,9 @@ local function OnLoadBundles(hook, bundles, compartment)
 			end
 			if data.terrainBundle then
 				Insert(data.terrainBundle)
+			end
+			if HasLight() then
+				Insert(data.light.bundle)
 			end
 			for _, dependency in ipairs(dependencies.before) do
 				Insert(dependency)
@@ -1419,6 +1430,11 @@ local function OnClientLevelLoaded()
 		else
 			print('Could not load the edited surface ' .. shader.surfaceKey)
 		end
+	end
+
+	-- The game takes the strength back at the end of the level.
+	if HasLight() then
+		LightGrid:SetStrength(data.light.strength, data.light.strength, data.light.strength)
 	end
 
 	if next(materials) == nil then return end

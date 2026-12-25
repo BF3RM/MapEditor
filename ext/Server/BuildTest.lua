@@ -21,7 +21,8 @@ function BuildTest:__init()
 	m_Logger:Write("Initializing BuildTest")
 
 	-- The latest successful build: { id, data, projectId, timeStamp, map, mode, levelLoad, transactions, changes,
-	-- request }. id names the saved revision as text, the same on every client. request is Rime's for a new map.
+	-- request, light }. id names the saved revision as text, the same on every client. request is Rime's for a new map.
+	-- light is that of SetLight.
 	self.m_Build = nil
 	-- '' | 'preparing' (the compiler reads the build) | 'starting' (clients stage the build) | 'loading' | 'testing' |
 	-- 'returning'
@@ -88,6 +89,11 @@ function BuildTest.UseEditorMap(p_Build, p_MapName)
 	return json.encode(p_Build)
 end
 
+---Names the saved revision that a build came from.
+function BuildTest.BuildId(p_Header)
+	return tostring(math.tointeger(p_Header.timeStamp) or p_Header.timeStamp)
+end
+
 ---The data of a build with the identifiers that Rime's report gives the placed objects.
 function BuildTest.WithWorld(p_Data, p_Report)
 	local s_World = p_Report and AssetCompiler:JsonFields(p_Report, { 'world' }).world
@@ -99,7 +105,7 @@ end
 ---nil. p_Superbundles are the files { name, toc, sb } of the finished bundles that the build carries.
 function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Request, p_Superbundles)
 	self.m_Build = {
-		id = tostring(math.tointeger(p_Header.timeStamp) or p_Header.timeStamp),
+		id = BuildTest.BuildId(p_Header),
 		data = p_Data,
 		projectId = p_Header.id,
 		timeStamp = p_Header.timeStamp,
@@ -111,6 +117,27 @@ function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Reque
 		request = p_Request,
 		superbundles = p_Superbundles or {}
 	}
+end
+
+---LevelLight: the light of the build is baked. A test that runs goes on without it.
+---@param p_Light table { record, toc, sb } of AssetCompiler:PollLight
+function BuildTest:SetLight(p_BuildId, p_Light)
+	if self.m_Build ~= nil and self.m_Build.id == p_BuildId then
+		self.m_Build.light = p_Light
+	end
+end
+
+---Stages bundles for the test. The light goes with them, when it is baked by now.
+function BuildTest:UseBundles(p_Bundles)
+	local s_Light = self.m_Build.light
+	local s_Bundles = { table.unpack(p_Bundles) }
+
+	if s_Light ~= nil then
+		self.m_Build.data = AssetCompiler:JsonWith(self.m_Build.data, { light = s_Light.record })
+		table.insert(s_Bundles, { name = json.decode(s_Light.record).superbundle, toc = s_Light.toc, sb = s_Light.sb, label = 'the light' })
+	end
+
+	StagedBundles:Use(s_Bundles)
 end
 
 ---ProjectManager: a saved project finished loading, so every edit outside transactions was replaced by the save. When
@@ -224,7 +251,7 @@ function BuildTest:SendMap(p_Result)
 	self.m_Build.data = BuildTest.WithWorld(self.m_Build.data, p_Result.report)
 
 	local s_Files = p_Result.outputs
-	StagedBundles:Use(MapProject.Superbundles(s_Files, 'the build'))
+	self:UseBundles(MapProject.Superbundles(s_Files, 'the build'))
 
 	for _, l_File in pairs(s_Files) do
 		AssetCompiler:Discard(l_File)
@@ -245,7 +272,7 @@ function BuildTest:SendWhenPrepared()
 		return
 	end
 
-	StagedBundles:Use(self.m_Build.superbundles)
+	self:UseBundles(self.m_Build.superbundles)
 	self:SendToEveryone(s_Name, s_Toc, s_Sb)
 end
 

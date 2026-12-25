@@ -23,7 +23,7 @@ The **Light** panel sets the direction, the height, the strength and the colour 
 
 The panel also changes the sun of a stock map. A stock map can have several lights, and the game shows one of them for each area. The panel opens with the light that you see, and its menu chooses another. The sky light of a stock map comes from Enlighten, so the panel does not show it there.
 
-The sky light is all the light in the shade. A stock map calculates that light for each place with Enlighten, but a new map has one colour from above and one from below for the whole map. So the inside of a closed building is as bright as the shade outside, and a coloured wall does not colour the ground beside it.
+The sky light is all the light in the shade. A stock map calculates that light for each place with Enlighten, but a new map has one colour from above and one from below for the whole map. So the inside of a closed building is as bright as the shade outside, and a coloured wall does not colour the ground beside it. [Baked light](#baked-light) changes this in the built mod.
 
 A map that was made before the sky light existed has black shade until its **Sky light** strength changes in the panel.
 
@@ -106,3 +106,11 @@ The server does not know the author's file name, so Test Build has Rime make the
 `ProjectLevel.lua` in the built mod adds the level to the game's list of levels, on the server and on the client. It applies the changes of the map's own objects when the level's data loads, in the editor and in the built mod. It also mounts `Chunks/NAME`. Without that the server waits forever at "Loading terrain".
 
 A round restart keeps the data of a built map, as on a map of the game. The server needs a version of VU that keeps the checksum of the level's first load. An older one refuses every player who joins after a restart ("Level Checksum Failed!").
+
+### Baked light
+
+**Bake the light** in the build window calculates how the sun, the sky and the lamps light the shade and the rooms of the level, with the objects, the ground and the lamps of the project. It works for a new map and for a changed map of the game. The level in the editor does not change. The light is in the built mod and in the next **Test Build** of the same build.
+
+The bake starts when the mod is built, and the mod works without it. The author can go on with the work, close the window, or clear the box to stop. The tool bar shows the step. On a computer with an RTX 5090 that was busy with other work, a small new map took 24 seconds, Caspian Border and Operation Métro 5 to 8 minutes, and Operation Firestorm 7 minutes. A card without ray tracing leaves the work to the processor, which takes much longer. The window says at the end how much the light adds to the download, and what it does not know. A surface with a changed material still gives the light of its old colour.
+
+`LevelLight.lua` starts the bake with `AssetCompiler:BakeLight` and puts the light into Test Build. A new build stops the bake of the last one. Test Build plays a new map as `EditorMap`, and the game finds the light by the name of the level, so the same light is packed a second time under that name. `ProjectLevel.lua` loads the light before the level (`data.light`), because the first bundle with a name wins. So the light of the project also wins over a mod that brings light for the stock map.
