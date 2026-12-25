@@ -97,7 +97,7 @@ export default class VehicleSpawning extends Vue {
 	}
 
 	get gameSettings() {
-		return gameSettings(this.document.model!);
+		return gameSettings(this.document.model!, this.row);
 	}
 
 	get error() {

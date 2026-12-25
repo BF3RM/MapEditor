@@ -50,6 +50,7 @@ import { placedSettings, searchSettings } from '@/script/modules/VehicleSettings
 import type { VehicleSetting } from '@/script/modules/VehicleFields';
 import { refreshHandling } from '@/script/modules/VehicleHandling';
 import { refreshPlaces } from '@/script/modules/VehiclePlaces';
+import { refreshWrecks } from '@/script/modules/VehicleWrecks';
 import { recordGroups, searchGroups } from '@/script/modules/VehicleRecordFields';
 import { afterLayout } from '@/script/modules/Utils';
 import { vehicleChanges } from './VehicleChanges';
@@ -188,6 +189,7 @@ export default class VehicleDocumentDetails extends Vue {
 		refreshHandling(this.asset.row);
 		refreshModel(this.asset.row);
 		refreshPlaces();
+		refreshWrecks(this.asset.row);
 	}
 }
 </script>

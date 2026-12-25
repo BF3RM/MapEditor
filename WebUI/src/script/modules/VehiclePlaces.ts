@@ -72,18 +72,23 @@ function named(places: ReadPlace[]): VehiclePlace[] {
 	});
 }
 
-// The names that players know, by the key of the vehicle. The server answers with the names of the records.
-const names = new Map<string, string>();
+// By the key of the vehicle. Their names are the ones that players know, the server answers with the names of records.
+const rows = new Map<string, GameplayRow>();
+
+export async function rowsOf(vehicles: RecordRef[]) {
+	if (vehicles.some((vehicle) => !rows.has(recordKey(vehicle)))) {
+		(await loadCatalog('vehicle')).rows.forEach((row) => rows.set(recordKey(row), row));
+	}
+	return vehicles.map((vehicle) => rows.get(recordKey(vehicle)));
+}
 
 async function withNames(places: PlaceReply[]) {
-	if (places.some(({ vehicle, stock }) => !names.has(recordKey(vehicle)) || !names.has(recordKey(stock)))) {
-		const { rows } = await loadCatalog('vehicle');
-		rows.forEach((row) => names.set(recordKey(row), row.name));
-	}
-	return places.map((place) => ({
+	const vehicles = await rowsOf(places.map(({ vehicle }) => vehicle));
+	const stock = await rowsOf(places.map(({ stock }) => stock));
+	return places.map((place, i) => ({
 		...place,
-		name: names.get(recordKey(place.vehicle)) || place.name,
-		stockName: names.get(recordKey(place.stock)) || place.stockName
+		name: vehicles[i]?.name || place.name,
+		stockName: stock[i]?.name || place.stockName
 	}));
 }
 

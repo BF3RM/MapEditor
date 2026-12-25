@@ -1,4 +1,4 @@
-import { fieldKey, fieldState } from './Gameplay';
+import { fieldKey, fieldState, recordKey } from './Gameplay';
 import type { FieldTarget, GameplayRow } from './Gameplay';
 import type { ILinearTransform } from '@/script/types/primitives/LinearTransform';
 import { currentValue, referenceAt, sameInstance, targetOf, valueAt } from './GameplayRecords';
@@ -10,6 +10,7 @@ import { hasUpgrade, mapIcons, recordsOf } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
 import { editPlaces, placesOf, setStart } from './VehiclePlaces';
 import type { AirStart } from './VehiclePlaces';
+import { setWreck, wrecksOf } from './VehicleWrecks';
 import { asList } from './VEXT';
 
 // The settings that the vehicle document shows by name.
@@ -501,13 +502,35 @@ function firstStart({ kind }: VehicleModel): AirStart {
 	return { height: 150, speed: kind === 'jet' ? 80 : 0 };
 }
 
-export function gameSettings(model: VehicleModel): VehicleSetting[] {
+function wreckSettings(model: VehicleModel, row: GameplayRow): VehicleSetting[] {
+	const wrecks = wrecksOf(row);
+	if (!wrecks?.choices.length) return [];
+	const { from, choices } = wrecks;
+	const label = 'Its wreck';
+	return [
+		{
+			label,
+			options: ['Its own', ...choices.map(({ name }) => name)].map((name, value) => ({ value, label: name })),
+			value: from ? choices.findIndex((choice) => recordKey(choice) === recordKey(from)) + 1 : 0,
+			stock: 0,
+			targets: recordsOf(model.records, 'HealthStateData').flatMap(({ owner }) => [
+				targetOf(owner, 'SpawnedBangerBlueprint'),
+				targetOf(owner, 'CopyDamageToBanger')
+			]),
+			edits: () => [],
+			commit: (value) => setWreck(row, choices[value - 1], label)
+		}
+	];
+}
+
+export function gameSettings(model: VehicleModel, row: GameplayRow): VehicleSetting[] {
 	return [
 		sameSetting([model.data], 'UseAsTeamSpawner', {
 			label: 'The team can spawn on it',
 			kind: 'bool',
 			hint: 'While one of the team sits in it and a seat is free.'
 		}),
+		...wreckSettings(model, row),
 		sameSetting([model.data], 'HudData.MinimapIcon', { label: 'Icon on the map', options: mapIcons })
 	];
 }
