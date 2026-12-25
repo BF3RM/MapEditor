@@ -71,6 +71,9 @@ ME_CONFIG = {
 	ASSET_MEMBER_ALLOWED = {
 	},
 	ASSET_MEMBER_UNRESTRICTED = false,
+	-- EXPERIMENTAL, never tried in the game: the Content Browser lists the scatter meshes of the level's terrain and
+	-- makes prefabs of them, and an asset may have a StaticModelEntityData with a mesh as a member.
+	SCATTER_MESH_PREFABS = false,
 	-- Set interfaceHasConnections on an asset that has connections (stock prefabs with internal wiring
 	-- carry True).
 	ASSET_INTERFACE_HAS_CONNECTIONS = true,

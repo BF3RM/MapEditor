@@ -331,6 +331,7 @@ export default class VEXTInterface {
 		editor.config.componentAddUnrestricted = !!(config && config.componentAddUnrestricted);
 		editor.config.componentAddDefaultRealm = (config && config.componentAddDefaultRealm) || {};
 		editor.config.assetMemberAllowed = asList(config && config.assetMemberAllowed).map(String);
+		editor.config.scatterMeshes = asList(config && config.scatterMeshes);
 		signals.setEditorConfig.emit({
 			componentAddAllowed: editor.config.componentAddAllowed,
 			componentAddUnrestricted: editor.config.componentAddUnrestricted,
