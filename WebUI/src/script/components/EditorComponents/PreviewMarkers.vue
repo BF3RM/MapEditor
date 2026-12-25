@@ -7,7 +7,7 @@
 			:class="{ open: marker.isOpen }"
 			:style="marker.style"
 			:title="marker.label"
-			@mousedown.stop
+			@mousedown.stop="$emit('grab', marker.id, $event)"
 			@click="$emit('pick', marker.id)"
 		>
 			{{ marker.text }}

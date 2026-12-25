@@ -65,8 +65,11 @@ export interface MoveHandle {
 	turns?: Angle[];
 	// Its space in that of the previewed asset, when it is another one.
 	space?: Matrix4;
+	// The marker at its place, which moves it too.
+	marker?: string;
 	drag: (placement: Placement) => void;
-	drop: (placement: Placement, dragged: keyof Placement) => void;
+	// dragged is 'middle' when several distances changed.
+	drop: (placement: Placement, dragged: keyof Placement | 'middle') => void;
 	// The drag ended without a drop.
 	cancel: () => void;
 }
@@ -142,7 +145,7 @@ export default class PreviewMoveHandle extends Vue {
 	@Prop({ default: null }) eye!: Eye | null;
 
 	stopDrag: (() => void) | null = null;
-	dragged: Side | Angle | null = null;
+	dragged: Side | Angle | 'middle' | null = null;
 
 	get position() {
 		const { forward, up, right } = this.handle.placement;
@@ -243,14 +246,34 @@ export default class PreviewMoveHandle extends Vue {
 		const start = this.handle.placement[arm.name];
 		this.press(e, arm.name, positionSteps, (dx, dy) => {
 			const metres = (dx * x + dy * y) / (x * x + y * y);
-			return start + metres * 100;
+			return { [arm.name]: start + metres * 100 };
+		});
+	}
+
+	// Moves it with the mouse, as far from the camera as it is now.
+	grab(e: MouseEvent) {
+		const { camera, height, handle, position, origin } = this;
+		const axis = ({ x, y, z }: { x: number; y: number; z: number }) => {
+			const direction = new Vector3(x, y, z);
+			return handle.space ? direction.transformDirection(new Matrix4().copy(handle.space).invert()) : direction;
+		};
+		const [across, up] = [axis(camera.left), axis(camera.up)];
+		const metresPerPixel = origin.depth / focalLength(camera, height);
+		this.press(e, 'middle', positionSteps, (dx, dy) => {
+			const to = position
+				.clone()
+				.addScaledVector(across, dx * metresPerPixel)
+				.addScaledVector(up, -dy * metresPerPixel);
+			return { forward: to.z * 100, up: to.y * 100, right: -to.x * 100 };
 		});
 	}
 
 	turn(e: MouseEvent, ring: Ring, piece: Ring['pieces'][number]) {
 		const start = this.handle.placement[ring.name];
 		const turnedBy = this.turning(ring, piece.angle);
-		this.press(e, ring.name, angleSteps, (dx, dy) => wrapAngle(start + turnedBy(dx, dy) * DEGREES));
+		this.press(e, ring.name, angleSteps, (dx, dy) => ({
+			[ring.name]: wrapAngle(start + turnedBy(dx, dy) * DEGREES)
+		}));
 	}
 
 	// How far a mouse that grabbed the ring at an angle turns it, in radians.
@@ -275,9 +298,9 @@ export default class PreviewMoveHandle extends Vue {
 
 	press(
 		e: MouseEvent,
-		name: Side | Angle,
+		name: Side | Angle | 'middle',
 		steps: { free: number; ctrl: number },
-		valueAt: (dx: number, dy: number) => number
+		change: (dx: number, dy: number) => Partial<Placement>
 	) {
 		if (e.button !== 0) return;
 		e.stopPropagation();
@@ -290,8 +313,9 @@ export default class PreviewMoveHandle extends Vue {
 		this.stopDrag = trackDrag(
 			e,
 			(dx, dy, { ctrlKey }) => {
-				const value = round(valueAt(dx, dy), ctrlKey ? steps.ctrl : steps.free);
-				placement = { ...handle.placement, [name]: value };
+				placement = { ...handle.placement };
+				for (const [key, value] of Object.entries(change(dx, dy)))
+					placement[key as keyof Placement] = round(value!, ctrlKey ? steps.ctrl : steps.free);
 				handle.drag(placement);
 			},
 			(released) => {

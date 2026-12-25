@@ -47,6 +47,7 @@
 		>
 			<PreviewMoveHandle
 				v-if="shownHandle && cameraView"
+				ref="handle"
 				:handle="shownHandle"
 				:rotates="shownTool === 'rotate'"
 				:camera="cameraView"
@@ -61,6 +62,7 @@
 				:width="width"
 				:height="height"
 				@pick="$emit('mark', $event)"
+				@grab="grab"
 			/>
 			<PreviewGuides v-if="look && look.guides" :look="look" :width="width" :height="height" />
 			<div v-if="view === 'heldAiming' && held" class="shot-cross">
@@ -229,6 +231,11 @@ export default class GameplayPreview extends EnginePreview {
 
 	firstView() {
 		return this.asset.row.kind === 'weapon' ? 'first' : 'third';
+	}
+
+	// Another handle can be open, such as that of a muzzle.
+	grab(marker: string, e: MouseEvent) {
+		if (this.shownHandle?.marker === marker) (this.$refs.handle as PreviewMoveHandle).grab(e);
 	}
 
 	meshView(view: string) {

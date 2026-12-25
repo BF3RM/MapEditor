@@ -60,6 +60,7 @@ export function vehicleHandle(document: VehicleDocumentState): MoveHandle | null
 
 	return {
 		placement: drag.placement || placementAt(place),
+		marker: seat ? 'seat ' + seat.index : 'exit ' + guidOf(exit!.owner),
 		// The soldier of a seat without a gun looks ahead.
 		turns: seat && seat.guns.length ? ['turn'] : [],
 		drag: (placement) => (drag.placement = placement),

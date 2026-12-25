@@ -167,7 +167,7 @@ export default class EffectPosition extends Vue {
 		this.dragged = placement;
 	}
 
-	async drop(placement: Placement, dragged: keyof Placement) {
+	async drop(placement: Placement, dragged: keyof Placement | 'middle') {
 		const isAngle = angles.some(({ angle }) => angle === dragged);
 		await (isAngle ? this.rotate(placement) : this.move(this.field, placement));
 		this.cancel();
