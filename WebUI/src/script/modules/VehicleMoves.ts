@@ -15,12 +15,19 @@ import { markersOf, movedTransform, placeOfPart, placeOfSeat } from './VehicleSh
 const drag: { placement: Placement | null } = Vue.observable({ placement: null });
 
 export function exitsOf(model: VehicleModel) {
-	return recordsOf(model.records, 'VehicleExitPointComponentData');
+	const names: string[] = [];
+	return recordsOf(model.records, 'VehicleExitPointComponentData').map((record) => {
+		const { x, z } = placeOfPart(record);
+		const side = Math.abs(x) > Math.abs(z) ? (x > 0 ? 'Left side' : 'Right side') : z > 0 ? 'In front' : 'Behind';
+		names.push(side);
+		const count = names.filter((name) => name === side).length;
+		return { record, name: count > 1 ? `${side} ${count}` : side };
+	});
 }
 
 function openExit({ model, page, seat, exit }: VehicleDocumentState) {
 	if (!model || page !== 'seats' || seat >= 0) return undefined;
-	return exitsOf(model).find(({ owner }) => guidOf(owner) === exit);
+	return exitsOf(model).find(({ record }) => guidOf(record.owner) === exit)?.record;
 }
 
 function placementAt({ x, y, z }: Vector3): Placement {
@@ -67,7 +74,7 @@ export function vehicleMarkers(document: VehicleDocumentState): PreviewMarker[] 
 	const exits = page === 'seats' && seat < 0 ? exitsOf(model) : [];
 	const markers = [
 		...markersOf(model, seat),
-		...exits.map((record): PreviewMarker => {
+		...exits.map(({ record }): PreviewMarker => {
 			const id = guidOf(record.owner);
 			return {
 				id: 'exit ' + id,

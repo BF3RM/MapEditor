@@ -62,10 +62,14 @@ local function weaponMesh(data, view, weapon)
 	end
 end
 
--- The guid of the mesh that a view of a weapon shows, nil for other assets.
-local function weaponMeshGuid(object, view, animation)
-	if not object:Is('SoldierWeaponData') then return nil end
-	local mesh = weaponMesh(object, view, animation and math.tointeger(animation.weapon))
+-- The guid of the mesh that a view of a weapon or a vehicle shows, nil for other assets.
+local function shownMeshGuid(object, view, animation)
+	local mesh = nil
+	if object:Is('SoldierWeaponData') then
+		mesh = weaponMesh(object, view, animation and math.tointeger(animation.weapon))
+	elseif object:Is('VehicleEntityData') then
+		mesh = view == 'third' and object.mesh or nil
+	end
 	return mesh and tostring(mesh.instanceGuid)
 end
 
@@ -472,7 +476,7 @@ local function open(request)
 	if not preview then return nil, status, available end
 	preview.views, preview.meshView, preview.gameplay = available, view, gameplay
 	preview.object = object
-	preview.meshGuid = weaponMeshGuid(object, view, animation)
+	preview.meshGuid = shownMeshGuid(object, view, animation)
 
 	if gameplay then
 		preview.body = preview.modelCopies[1]
@@ -890,8 +894,8 @@ Events:Subscribe('Engine:Update', function(delta)
 
 	for id, entry in pairs(byId) do
 		local shown = entry.preview
-		if shown and shown.meshGuid ~= weaponMeshGuid(shown.object, shown.meshView, entry.request.animation) then
-			-- An edit gave the weapon another model.
+		if shown and shown.meshGuid ~= shownMeshGuid(shown.object, shown.meshView, entry.request.animation) then
+			-- An edit gave the weapon or the vehicle another model.
 			shown:Close()
 			entry.preview, entry.pending = nil, true
 		end

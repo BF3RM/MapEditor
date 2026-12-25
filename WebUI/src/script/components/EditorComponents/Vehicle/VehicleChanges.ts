@@ -18,6 +18,7 @@ import {
 	setHandling
 } from '@/script/modules/VehicleHandling';
 import { pageOf } from '@/script/modules/VehicleModel';
+import { exitsOf } from '@/script/modules/VehicleMoves';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
 import { asList } from '@/script/modules/VEXT';
@@ -188,6 +189,8 @@ function gameTextChanges(row: GameplayRow): VehicleChange[] {
 	return list;
 }
 
+const placeField = /^(Transform|SoldierOffset)$/;
+
 // Everything that differs from what the vehicle was made from, a setting that writes several fields once.
 export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] {
 	const model = document.model!;
@@ -221,6 +224,7 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 
 	const changes = changesIn(...model.records.map(({ owner }) => owner));
 	const visibleFire = visibleFireFields(model).map(({ owner, field }) => fieldKey(targetOf(owner, field)));
+	const exits = exitsOf(model);
 	const groups: Record<string, GameplayChange[]> = {};
 	for (const change of changes) {
 		if (change.scope === 'note' || covered.has(fieldKey(change))) continue;
@@ -228,7 +232,8 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		const name = visibleFire.includes(fieldKey(change))
 			? 'Burns below'
 			: isOfVehicle && damageNames.find(([pattern]) => pattern.test(change.field))?.[1];
-		const id = name || change.id;
+		// The place of a seat is two fields.
+		const id = name || (placeField.test(change.field) ? 'Place ' + change.instance : change.id);
 		(groups[id] = groups[id] || []).push(change);
 	}
 	for (const [id, changed] of Object.entries(groups)) {
@@ -236,23 +241,28 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		const record = model.records.find(({ owner }) => guidOf(owner) === change.instance.toLowerCase())!;
 		const group = recordGroups(model).find((item) => item.record === record);
 		const field = group?.fields.find(({ key }) => key === fieldKey(change));
-		const isPlace = /^(Transform|SoldierOffset)$/.test(change.field);
-		const of = record.seat >= 0 ? model.seats[record.seat].name : (group?.title || 'an exit').toLowerCase();
-		const label =
-			id !== change.id
-				? id
-				: isPlace
-				? 'Place of ' + of
-				: field
-				? `${group!.title}, ${field.label}`
-				: change.field;
+		const exit = exits.find((item) => item.record === record);
+		const isPlace = placeField.test(change.field);
+		const isSeat = model.seats[record.seat]?.record === record;
+		const placeLabel = exit
+			? 'Place to get out, ' + exit.name.toLowerCase()
+			: isSeat
+			? 'Place'
+			: 'Place of ' + group!.title.toLowerCase();
+		const label = isPlace
+			? placeLabel
+			: id !== change.id
+			? id
+			: field
+			? `${group!.title}, ${field.label}`
+			: change.field;
 		list.push({
 			id,
-			page: pageOf(record) || 'vehicle',
+			page: exit ? 'seats' : pageOf(record) || 'vehicle',
 			seat: record.seat,
 			label,
 			value: isPlace ? 'moved' : format(change.value),
-			was: format(change.stock),
+			was: isPlace ? 'the original' : format(change.stock),
 			focus: fieldKey(change),
 			targets: changed,
 			restore: () => (changed.length > 1 ? restoreVehicle(document, changed, label) : resetChange(change, label))

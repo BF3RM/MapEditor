@@ -15,7 +15,7 @@
 			@file="setText({ picture: undefined, image: $event }, 'Picture')"
 		/>
 		<div v-if="text.image" class="muted small">
-			The built mod shows this file. Here you see the picture of the original.
+			The built mod shows this file, best with 256 x 64 pixels. Here you see the picture of the original.
 		</div>
 	</div>
 </template>
