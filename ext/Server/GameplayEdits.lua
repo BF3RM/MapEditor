@@ -1769,7 +1769,8 @@ function GameplayEdits:RemoveDuplicate(p_Record)
 			self.m_HasVehicleChanges = self.m_HasVehicleChanges or l_Record.vehicle ~= nil
 
 			for _, l_Copy in ipairs(l_Record.copies) do
-				self.m_Undone[l_Copy.instance] = { source = l_Copy.source, fields = {} }
+				self.m_Undone[l_Copy.instance] = { source = l_Copy.source, fields = {},
+					isItem = l_Record.name ~= nil and l_Copy.instance == l_Record.instance }
 				self.m_Copies[l_Copy.instance] = nil
 			end
 
@@ -2022,7 +2023,16 @@ function GameplayEdits:Changes()
 		end
 	end
 
-	return { changes = s_Changes, sources = s_Sources, missingFiles = StagedBundles:MissingProblem() }
+	-- The new weapons and vehicles whose creation was undone.
+	local s_Removed = {}
+
+	for l_Instance, l_Copy in pairs(self.m_Undone) do
+		if l_Copy.isItem then
+			table.insert(s_Removed, l_Instance)
+		end
+	end
+
+	return { changes = s_Changes, sources = s_Sources, removed = s_Removed, missingFiles = StagedBundles:MissingProblem() }
 end
 
 function GameplayEdits:PushChanges()

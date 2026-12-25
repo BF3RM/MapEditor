@@ -68,6 +68,7 @@
 				<div v-if="coverage" class="hint">{{ coverage }}</div>
 			</div>
 		</template>
+		<div v-else-if="isRemoved" class="hint">This was removed. Redo brings it back.</div>
 		<WeaponDocumentDetails v-else-if="showsWeapon && inspector" :asset="asset" :visible="visible" />
 		<WeaponDocument
 			v-else-if="showsWeapon"
@@ -375,6 +376,12 @@ export default class GameplayDocument extends Vue {
 	get editor() {
 		if (!this.asset || this.kind === 'ammo') return null;
 		return this.kind === 'weapon' ? weaponDocument(this.asset) : vehicleDocument(this.asset);
+	}
+
+	get isRemoved() {
+		if (!this.asset) return false;
+		const { instance, sharedUnlock } = this.asset.row;
+		return [instance, sharedUnlock?.instance].some((guid) => guid && gameplay.removed.includes(guid.toLowerCase()));
 	}
 
 	get creation() {

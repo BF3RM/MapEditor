@@ -188,6 +188,8 @@ export const gameplay = Vue.observable({
 	changes: [] as readonly GameplayChange[],
 	// The source of each copied record, by the copy's guid.
 	sources: {} as Record<string, RecordRef>,
+	// The guids of the new items whose creation is undone.
+	removed: [] as string[],
 	waiting: [] as WaitingEdit[],
 	// The names of the opened assets, for their tabs.
 	names: {} as Record<string, string>,
@@ -218,6 +220,7 @@ function receiveChanges(result: any) {
 	rememberRemoved(changes);
 	gameplay.changes = changes;
 	gameplay.sources = Array.isArray(result.sources) ? {} : result.sources || {};
+	gameplay.removed = asList<string>(result.removed);
 	gameplay.missingFiles = result.missingFiles || '';
 }
 
