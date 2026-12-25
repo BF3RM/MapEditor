@@ -805,12 +805,14 @@ function SeatPoses:SetWheel(p_Op, p_Vehicle, p_Seat, p_IsHeld)
 	local s_Count = #s_Wires
 	local s_Stock = GameplayEdits:OriginalOf({ partition = p_Vehicle.partition, instance = tostring(p_Vehicle.instance):lower() })
 
-	for _, l_Wire in ipairs(p_IsHeld and GameplayEdits:StockValue(s_Stock, 'PropertyConnections') or {}) do
+	for i, l_Wire in ipairs(p_IsHeld and GameplayEdits:StockValue(s_Stock, 'PropertyConnections') or {}) do
 		local s_Driver = l_Wire.SourceFieldId == WHEEL and p_Op:Own(p_Vehicle, l_Wire.Source) or nil
 		local s_Part = s_Driver ~= nil and s_IsDriver[s_Driver.instance] and p_Op:Own(p_Vehicle, l_Wire.Target) or nil
 
 		if s_Part ~= nil then
-			table.insert(s_Wires, { Source = s_Driver, Target = s_Part, SourceFieldId = WHEEL, TargetFieldId = l_Wire.TargetFieldId })
+			-- At its old place, so that the list is the one of the game again.
+			table.insert(s_Wires, math.min(i, #s_Wires + 1),
+				{ Source = s_Driver, Target = s_Part, SourceFieldId = WHEEL, TargetFieldId = l_Wire.TargetFieldId })
 		end
 	end
 

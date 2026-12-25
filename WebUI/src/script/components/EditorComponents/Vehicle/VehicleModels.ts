@@ -16,6 +16,7 @@ import { errorText } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
 import { gunName } from '@/script/modules/VehicleGuns';
 import type { VehicleModel } from '@/script/modules/VehicleModel';
+import type { Vec3 } from '@/script/types/primitives/Vec3';
 
 // The model from Blender that a vehicle has, and which part of the vehicle each of its objects is
 // (ext/Server/VehicleReceive.lua).
@@ -38,6 +39,8 @@ export interface ModelItem {
 	parent?: string;
 	// The guids of its parts. Empty when it is not used.
 	parts: string[];
+	// Where a place for a seat has the soldier, as in SeatPose.
+	sit?: Vec3;
 	// The author chose the parts here.
 	chosen: boolean;
 }
@@ -115,16 +118,23 @@ onGameplayPush('vehicleReceiving', (result) => {
 	vehicleModels.arrival = { ...arrived(result), building: true };
 });
 
+// The remarks about the model of each vehicle so far. A choice on the page brings the same ones again.
+const knownRemarks: Record<string, string[]> = {};
+
 onGameplayPush('vehicleReceived', (result) => {
 	if (result.error) {
 		vehicleModels.arrival = { ...arrived(result), errors: [result.error] };
 		return;
 	}
+	const key = recordKey(result.vehicle);
+	const known = (result.isChoice && knownRemarks[key]) || [];
+	const remarks = asList<string>(result.remarks);
+	knownRemarks[key] = remarks;
 	vehicleModels.arrival = {
 		...arrived(result),
 		again: !!result.again,
 		unused: asList(result.unused),
-		remarks: asList(result.remarks),
+		remarks: remarks.filter((remark) => !known.includes(remark)),
 		command: addToHistory(result.isChoice ? 'Choose parts of the model' : 'Build the vehicle from Blender', result)
 	};
 });

@@ -1,8 +1,10 @@
+import { Vector3 } from 'three';
 import { changeFor, fieldKey, resetChange } from '@/script/modules/Gameplay';
 import type { FieldTarget, GameplayChange, GameplayRow, RecordRef } from '@/script/modules/Gameplay';
 import { changesIn, guidOf, targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { explosionLabel, roundLabel, roundOf } from '@/script/modules/Ammunition';
+import { removeSeatPose, seatPoseOf } from '@/script/modules/SeatPoses';
 import { formatSetting } from '@/script/modules/Settings';
 import { restoreVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState, VehiclePageId } from '@/script/modules/VehicleDocumentState';
@@ -22,6 +24,7 @@ import {
 } from '@/script/modules/VehicleHandling';
 import type { HandlingSwitch } from '@/script/modules/VehicleHandling';
 import { isAdded, pageOf } from '@/script/modules/VehicleModel';
+import type { VehicleSeat } from '@/script/modules/VehicleModel';
 import { fixPart, openingsOf } from '@/script/modules/VehicleOpenings';
 import { exitsOf } from '@/script/modules/VehicleMoves';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
@@ -31,7 +34,8 @@ import { asList } from '@/script/modules/VEXT';
 import { effectName, loadedEffects, nameOf } from '../Gameplay/Effects';
 import { attackerNames, chosenGroup, hits, sideFactor, valuesOf, visibleFireFields } from './VehicleDamage';
 import { engineEffects, explosionEffect, lightsOf } from './VehicleEffects';
-import { removeModel } from './VehicleModels';
+import { ownModel, removeModel } from './VehicleModels';
+import type { ModelItem } from './VehicleModels';
 import { soundPlaces } from './VehicleSounds';
 
 // One line in the list of what the author changed.
@@ -125,12 +129,23 @@ function handlingChanges(document: VehicleDocumentState, covered: Set<string>): 
 }
 
 // What the model from Blender writes is one change.
-function modelChanges(row: GameplayRow, covered: Set<string>): VehicleChange[] {
+function modelChanges({ asset: { row }, model }: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
 	const note = changeFor({ partition: row.partition, instance: row.instance, field: '@model' })?.value as
 		| { name: string; fields: FieldTarget[] }
 		| undefined;
 	if (!note) return [];
-	asList<FieldTarget>(note.fields).forEach((target) => covered.add(fieldKey(target)));
+	const targets = asList<FieldTarget>(note.fields);
+	targets.forEach((target) => covered.add(fieldKey(target)));
+	// A place for a seat moves the soldier. When the author moved the seat too, all of it is a change of the seat.
+	const places = asList<ModelItem>(ownModel(row)?.model?.items);
+	model!.seats.forEach(({ record: { owner } }) => {
+		const place = places.find(
+			({ sit, parts }) => sit && parts.some((part) => part.toLowerCase() === guidOf(owner))
+		);
+		const seat = place && seatPoseOf(targetOf(owner, '@seatPose'));
+		if (seat && new Vector3().copy(place!.sit!).distanceTo(seat.sit) < 0.001)
+			covered.add(fieldKey(targetOf(owner, 'SoldierOffset')));
+	});
 	return [
 		{
 			id: '@model',
@@ -140,10 +155,40 @@ function modelChanges(row: GameplayRow, covered: Set<string>): VehicleChange[] {
 			value: note.name,
 			was: 'the original',
 			focus: '',
-			targets: asList<FieldTarget>(note.fields),
+			targets,
 			restore: () => removeModel(row)
 		}
 	];
+}
+
+// A pose writes what others see of the soldier, with the place.
+const poseFields = ['SoldierOffset', 'ShowSoldierInEntry', 'Show1pSoldierInEntry'];
+
+function poseChanges({ asset: { row }, model }: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const { blueprint, records, seats } = model!;
+	return seats.flatMap(({ index, record: { owner } }) => {
+		const target = targetOf(owner, '@seatPose');
+		const third = seatPoseOf(target)?.pose?.third;
+		if (!third) return [];
+		const targets: FieldTarget[] = poseFields.map((field) => targetOf(owner, field));
+		// The steering wheel does not follow another pose of the driver.
+		const parts = changesIn(blueprint, ...records.map((record) => record.owner)).filter(({ field }) =>
+			partFields.test(field)
+		);
+		if (!index && parts.length === 1 && parts[0].field === 'PropertyConnections') targets.push(parts[0]);
+		targets.forEach((field) => covered.add(fieldKey(field)));
+		return {
+			id: fieldKey(target),
+			page: 'seats',
+			seat: index,
+			label: 'How the soldier sits',
+			value: third.isGame ? 'as in another seat' : third.name,
+			was: 'the original',
+			focus: '',
+			targets: [target, ...targets],
+			restore: () => removeSeatPose(row, target)
+		};
+	});
 }
 
 // The changed fields of these records that match, as one change.
@@ -415,7 +460,8 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 	const { row } = document.asset;
 	const covered = new Set<string>();
 	const list = [
-		...modelChanges(row, covered),
+		...modelChanges(document, covered),
+		...poseChanges(document, covered),
 		...handlingChanges(document, covered),
 		...gameTextChanges(row),
 		...roundChanges(document, covered),
@@ -426,8 +472,22 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		...partChanges(document, covered)
 	];
 
+	const changes = changesIn(...model.records.map(({ owner }) => owner));
+	const isMoved = ({ record }: VehicleSeat) =>
+		changes.some(
+			(change) =>
+				change.instance.toLowerCase() === guidOf(record.owner) &&
+				placeField.test(change.field) &&
+				!covered.has(fieldKey(change))
+		);
+	// The views of a moved seat go back with the soldier.
+	const movedViews = model.seats
+		.filter(isMoved)
+		.flatMap(({ cameras }) => cameras.map(({ owner }) => fieldKey(targetOf(owner, 'Transform'))));
+
 	for (const { page, seat = -1, gun, setting } of placedSettings(model, row)) {
 		const keys = keysOfSetting(setting);
+		if (keys.some((key) => movedViews.includes(key))) continue;
 		keys.forEach((key) => covered.add(key));
 		if (!isChanged(setting)) continue;
 		list.push({
@@ -444,7 +504,6 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		});
 	}
 
-	const changes = changesIn(...model.records.map(({ owner }) => owner));
 	const visibleFire = visibleFireFields(model).map(({ owner, field }) => fieldKey(targetOf(owner, field)));
 	const exits = exitsOf(model);
 	// A seat moves with its turret or its views.

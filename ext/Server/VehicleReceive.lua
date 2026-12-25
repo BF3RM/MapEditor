@@ -1938,7 +1938,7 @@ function VehicleReceive:Rebuild(p_Vehicle, p_Note, p_Player)
 	return {}
 end
 
----What the page of the model shows: { model = { name, id, key, items = { id, name, purpose, parent, parts (guids), chosen } } or nil,
+---What the page of the model shows: { model = { name, id, key, items = { id, name, purpose, parent, parts (guids), sit, chosen } } or nil,
 ---parts = { partition, instance, word, seat, at, isKept, isOwn } } with every part of the vehicle that an object or a place can
 ---have, and its tracks. isKept is true for a part that looks as in the game's vehicle, and isOwn for a track of the own model.
 function VehicleReceive:Describe(p_Vehicle)
@@ -1985,7 +1985,7 @@ function VehicleReceive:Describe(p_Vehicle)
 				end
 
 				table.insert(s_Result.model.items, { id = l_Item.id, name = l_Item.name, purpose = l_Item.purpose, parent = l_Item.parent,
-					parts = s_Parts, chosen = s_Use ~= nil and s_Use.chosen or nil })
+					parts = s_Parts, sit = s_Use ~= nil and s_Use.sit or nil, chosen = s_Use ~= nil and s_Use.chosen or nil })
 			end
 		end
 	end
