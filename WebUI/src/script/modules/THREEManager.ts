@@ -1355,9 +1355,11 @@ export class THREEManager {
 	private axisLineHitTest(center: THREE.Vector3, g: number, mx: number, my: number) {
 		let best = null;
 		let bestDist = 9;
+		// The arrow heads begin at the ends of the lines.
+		const reach = (this.gizmoMode === GIZMO_MODE.translate ? 0.6 : 0.5) * g;
 		for (const a of this.currentAxes()) {
-			const tp = this.worldToScreen(center.clone().addScaledVector(a.dir, 0.5 * g));
-			const tn = this.worldToScreen(center.clone().addScaledVector(a.dir, -0.5 * g));
+			const tp = this.worldToScreen(center.clone().addScaledVector(a.dir, reach));
+			const tn = this.worldToScreen(center.clone().addScaledVector(a.dir, -reach));
 			const d = this.distToSegment(mx, my, tn.x, tn.y, tp.x, tp.y);
 			if (d < bestDist) {
 				bestDist = d;
