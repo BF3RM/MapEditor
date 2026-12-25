@@ -380,8 +380,17 @@ function ClientTransactionManager:ReportRefusedInLoad()
 		return
 	end
 
-	for l_Text, l_State in pairs(self.m_RefusedInLoad or {}) do
-		WebUpdater:AddUpdate('CommandRefused', { type = CommandActionType.SpawnGameObjectCommand, reason = l_Text, leftOut = l_State })
+	local s_Lines = self.m_RefusedInLoad or {}
+	local s_Texts = {}
+
+	for l_Text, _ in pairs(s_Lines) do
+		table.insert(s_Texts, l_Text)
+	end
+
+	table.sort(s_Texts)
+
+	for _, l_Text in ipairs(s_Texts) do
+		WebUpdater:AddUpdate('CommandRefused', { type = CommandActionType.SpawnGameObjectCommand, reason = l_Text, leftOut = s_Lines[l_Text] })
 	end
 end
 
