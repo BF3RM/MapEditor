@@ -119,6 +119,7 @@ end
 
 -- retry: the failure is transient, so building again without changes can succeed.
 local function projectResult(player, status, text, path, retry)
+	if status == 'error' then print('Project build failed: ' .. text:gsub('\n', ' ')) end
 	NetEvents:SendToLocal('MapEditorClient:ProjectBuild', player, {status = status, message = text, path = path, retry = retry})
 end
 
@@ -234,7 +235,7 @@ end
 NetEvents:Subscribe('ProjectManager:Build', function(player, name, isForTest)
 	local ok, reason, retry = pcall(buildProject, player, name, isForTest)
 	if not ok then
-		print('Project build failed: ' .. tostring(reason))
+		print('Could not prepare the project: ' .. tostring(reason))
 		reason = 'Could not prepare the project. See the server log.'
 	end
 	if reason then projectResult(player, 'error', reason:sub(1, 4000), nil, retry) end
