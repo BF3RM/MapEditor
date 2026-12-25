@@ -1152,6 +1152,25 @@ function VehicleRecords:Starts(p_Records)
 	return s_Starts
 end
 
+---The new vehicles of a project for the statistics of the game, which know a vehicle by its VehicleEntityData.
+---@param p_Records table[] GameplayEdits:ExportForProject
+---@return table[] list { copy, source = that of the game's vehicle }
+function VehicleRecords:Statistics(p_Records)
+	local s_Sources, s_List = {}, {}
+
+	for _, l_Record in ipairs(p_Records) do
+		-- The VehicleEntityData is the second copy (GameplayEdits:VehicleEntry). An earlier entry can be its source.
+		local s_Data = l_Record.kind == 'duplicate' and l_Record.type == 'VehicleBlueprint' and l_Record.copies[2]
+
+		if s_Data then
+			s_Sources[s_Data.instance] = s_Sources[s_Data.source] or s_Data.source
+			table.insert(s_List, { copy = s_Data.instance, source = s_Sources[s_Data.instance] })
+		end
+	end
+
+	return s_List
+end
+
 ---True when a record belongs to one stock vehicle alone.
 function VehicleRecords:Owns(p_Vehicle, p_Instance)
 	local s_Graph = WeaponRecords:Graph(p_Vehicle)

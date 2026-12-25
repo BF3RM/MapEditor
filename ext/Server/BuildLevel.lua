@@ -1332,6 +1332,7 @@ function BuildLevel.Prepare(p_Save)
 		vehiclePlaces = s_VehiclePlaces,
 		impacts = WeaponEffects:ImpactList(p_Save.gameplayEdits or {}),
 		seatPoses = SeatPoses:List(p_Save.gameplayEdits or {}),
+		statistics = VehicleRecords:Statistics(p_Save.gameplayEdits or {}),
 		vehicleStarts = VehicleRecords:Starts(p_Save.gameplayEdits or {}),
 		edits = {}
 	}

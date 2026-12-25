@@ -1954,6 +1954,25 @@ Events:Subscribe('Extension:Loaded', function()
 	end
 end)
 
+-- The game counts points and statistics by categories of vehicles, which it reads once, when the server starts. A new
+-- vehicle counts as the one that it was made from.
+Events:Subscribe('Partition:Loaded', function(p_Partition)
+	if not (data and data.statistics) or p_Partition.name:lower() ~= 'persistence/statcategories/vehiclecategories' then return end
+	for _, instance in pairs(p_Partition.instances) do
+		if instance:Is('StatsCategoryVehicleData') then
+			local category = StatsCategoryVehicleData(instance)
+			local members = {}
+			for _, member in ipairs(category.objectInstanceGuids) do
+				members[tostring(member):lower()] = true
+			end
+			category:MakeWritable()
+			for _, vehicle in ipairs(data.statistics) do
+				if members[vehicle.source] then category.objectInstanceGuids:add(Guid(vehicle.copy)) end
+			end
+		end
+	end
+end)
+
 Events:Subscribe('Vehicle:Enter', StartInTheAir)
 
 -- A new vehicle can have the id of an old one.
