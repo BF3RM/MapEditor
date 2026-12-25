@@ -368,6 +368,9 @@ export default class VehicleDamage extends Vue {
 		return [
 			{
 				label: 'Fire costs',
+				hint: this.sided
+					? 'On a slope this is also multiplied with the side of the vehicle that faces the middle of the map.'
+					: undefined,
 				owner: this.owner,
 				field: 'DecayRate',
 				unit: 'health/s',

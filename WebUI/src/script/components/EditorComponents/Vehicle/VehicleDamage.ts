@@ -93,10 +93,12 @@ export function hasSides(values: Values) {
 	return allZones.some((zone) => values(zone + '.UseDamageAngleCalculation'));
 }
 
-// A straight hit has the angle of 90 degrees, so MinDamageAngle does not count. A hit from straight above has no side.
-export function sideFactor(values: Values, side: Side) {
+// A straight hit has the angle of 90 degrees, and a flatter one does less. A hit from straight above has no side.
+export function sideFactor(values: Values, side: Side, angle = 90) {
 	const zone = side !== 'top' && zones[side][0];
-	return zone && values(zone + '.UseDamageAngleCalculation') ? Number(values(zone + '.DamageAngleMultiplier')) : 1;
+	if (!zone || !values(zone + '.UseDamageAngleCalculation')) return 1;
+	const share = Math.max(angle, Number(values(zone + '.MinDamageAngle'))) / 90;
+	return share * Number(values(zone + '.DamageAngleMultiplier'));
 }
 
 function afterArmor(damage: number, factor?: Factor) {
@@ -136,9 +138,9 @@ function damageOf(attacker: Attacker, vehicle: Owner, values: Values) {
 	};
 }
 
-export function shotDamage(attacker: Attacker, vehicle: Owner, side: Side, values: Values) {
+export function shotDamage(attacker: Attacker, vehicle: Owner, side: Side, values: Values, angle?: number) {
 	const { hit, explosion } = damageOf(attacker, vehicle, values);
-	return hit * sideFactor(values, side) + explosion;
+	return hit * sideFactor(values, side, angle) + explosion;
 }
 
 // The attackers that hurt the vehicle, the strongest first. Those that do the same to it are together.
@@ -205,8 +207,8 @@ export interface HitStep {
 const longestChart = 60;
 
 // The health after each hit, until the vehicle is a wreck.
-export function hitSteps(attacker: Attacker, vehicle: Owner, side: Side, values: Values): HitStep[] {
-	const damage = shotDamage(attacker, vehicle, side, values);
+export function hitSteps(attacker: Attacker, vehicle: Owner, side: Side, values: Values, angle?: number): HitStep[] {
+	const damage = shotDamage(attacker, vehicle, side, values, angle);
 	const health = healthOf(values);
 	const steps: HitStep[] = [{ left: health, state: 'fine' }];
 	for (let i = 1; damage && i < longestChart && steps[i - 1].left > 0; i++) {
@@ -214,6 +216,18 @@ export function hitSteps(attacker: Attacker, vehicle: Owner, side: Side, values:
 		steps.push({ left, state: left <= 0 ? 'wreck' : left <= burnsAt(values) ? 'burns' : 'fine' });
 	}
 	return steps;
+}
+
+// The least and the most seconds in which the fire takes this health, or nothing when it takes none. On level ground it
+// costs its own number. On a slope the game multiplies it with the factor of the side that faces the middle of the map.
+export function burnSeconds(health: number, values: Values) {
+	const rate = Number(values('DecayRate'));
+	if (!rate) return [];
+	const sides = (Object.keys(zones) as (keyof typeof zones)[]).map((side) => sideFactor(values, side));
+	const factors = [1, ...sides.filter(Boolean)];
+	return [Math.max(...factors), Math.min(...factors)].map(
+		(factor) => Number(values('DecayDelay')) + health / (rate * factor)
+	);
 }
 
 // Changes. The values that depend on another one follow it.
