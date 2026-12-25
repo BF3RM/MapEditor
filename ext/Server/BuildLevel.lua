@@ -995,6 +995,51 @@ local function ConnectedObjects(p_Records, p_Placed)
 	return s_Names
 end
 
+-- What the connections of the level join to p_Object, one of its own objects, as texts for the author.
+-- p_Records has the changes of the connections, and p_Placed the names of the placed objects by id.
+local function ConnectionsOf(p_Object, p_Records, p_Placed)
+	local s_Owner = LinkOwner(ParentOf(p_Object)) or ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())
+	s_Owner = EbxEdits.Typed(s_Owner)
+	local s_Reference = Lower(p_Object.originalRef.instanceGuid)
+	local s_Changed = { event = {}, property = {}, link = {} }
+	local s_Texts = {}
+
+	local function Add(p_Kind, p_Source, p_Target)
+		local s_Other = Lower(p_Source.instanceGuid) == s_Reference and p_Target or p_Source
+		if s_Other == p_Source and Lower(p_Target.instanceGuid) ~= s_Reference then
+			return
+		end
+
+		local s_End = EbxEdits.Find({ partition = tostring(s_Other.partitionGuid), instance = tostring(s_Other.instanceGuid) })
+		local s_Blueprint = s_End and s_End:Is('ReferenceObjectData') and ReferenceObjectData(s_End).blueprint
+		local s_Name = p_Placed[tostring(s_Other.instanceGuid):upper()] or s_Blueprint and Blueprint(s_Blueprint).name or
+			s_End and s_End.typeInfo.name or tostring(s_Other.instanceGuid)
+		table.insert(s_Texts, 'the ' .. p_Kind .. ' connection with ' .. s_Name)
+	end
+
+	for _, l_Record in ipairs(p_Records) do
+		if Lower(l_Record.instanceGuid) == Lower(s_Owner.instanceGuid) then
+			for _, l_Edit in ipairs(l_Record.edits) do
+				s_Changed[l_Edit.kind][l_Edit.index] = true
+				if l_Edit.after then
+					Add(l_Edit.kind, l_Edit.after.source, l_Edit.after.target)
+				end
+			end
+		end
+	end
+
+	for l_Kind, l_Array in pairs(CONNECTION_ARRAYS) do
+		for l_Index, l_Connection in ipairs(s_Owner[l_Array]) do
+			if not s_Changed[l_Kind][l_Index] and l_Connection.source and l_Connection.target then
+				Add(l_Kind, l_Connection.source, l_Connection.target)
+			end
+		end
+	end
+
+	table.sort(s_Texts)
+	return s_Texts
+end
+
 local function Count(p_Count, p_One, p_Many)
 	return p_Count == 1 and '1 ' .. p_One or p_Count .. ' ' .. p_Many
 end
@@ -1342,6 +1387,65 @@ function BuildLevel.Prepare(p_Save)
 				l_Prefab.guid = s_Guid
 				l_Prefab.edits = l_Prefab.edits or {}
 				table.insert(l_Prefab.edits, l_Edit)
+			end
+		end
+	end
+
+	-- An object of the level cannot use what only a game mode has. Then the level leaves it out, and the mode gets a copy.
+	local function PutInMode(p_Change)
+		local s_Needed = {}
+		AddSubWorld(p_Change.partition, s_Needed)
+		local s_Own = next(s_Needed)
+		for _, l_Guid in ipairs(ReferredPartitions(p_Change.edits, {})) do
+			AddSubWorld(l_Guid, s_Needed)
+		end
+		AddSubWorldOfVariation(p_Change.variation, s_Needed)
+		for _, l_Nested in ipairs(p_Change.variations or {}) do
+			AddSubWorldOfVariation(l_Nested.variation, s_Needed)
+		end
+
+		DropOuterSubWorlds(LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())), s_Needed)
+		local s_Name = next(s_Needed)
+		if s_Name == s_Own and next(s_Needed, s_Name) == nil then
+			return
+		end
+
+		local s_Object = GameObjectManager:GetGameObject(p_Change.guid)
+		local s_Label = s_Object.name .. ' (' .. p_Change.guid .. ')'
+		if next(s_Needed, s_Name) ~= nil then
+			table.insert(s_Problems, s_Label .. ': its changes need two game modes that the map does not load together')
+			return
+		end
+
+		-- The game mode has another entity bus than the level.
+		local s_Connections = ConnectionsOf(s_Object, p_Save.levelConnections or {}, s_Placed)
+		if #s_Connections > 0 then
+			table.insert(s_Problems, s_Label .. ': its changes need ' .. s_Name .. ', and an object of that game mode cannot have ' ..
+				table.concat(s_Connections, ', '))
+			return
+		end
+
+		p_Change.excluded = true
+		p_Change.inMode = {
+			op = 'add',
+			label = s_Label,
+			target = EbxEdits.Reference(ResourceManager:SearchForDataContainer(s_Name)),
+			path = { 'objects' },
+			element = {
+				guid = GuidFor('object in the mode', p_Change.guid),
+				source = { partition = p_Change.partition, instance = p_Change.instance },
+				edits = {
+					{ op = 'set', path = { 'excluded' }, value = false },
+					{ op = 'set', path = { 'blueprintTransform' }, value = TransformValue(s_Object.transform) }
+				}
+			}
+		}
+	end
+
+	if s_Map == nil then
+		for _, l_Change in ipairs(s_Vanilla) do
+			if not l_Change.excluded then
+				PutInMode(l_Change)
 			end
 		end
 	end

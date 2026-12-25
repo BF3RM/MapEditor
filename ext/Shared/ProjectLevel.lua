@@ -1466,31 +1466,30 @@ local function ChangeLevelObject(p_Change)
 			RemoveLinks(owner, reference)
 		end
 	end
-	if p_Change.variation then
+	if p_Change.variation and not p_Change.inMode then
 		SetVariation(reference, p_Change.variation)
 	end
 end
 
--- Adds the new places for vehicles to the level or its game mode.
-local function AddVehiclePlaces(p_Level)
-	for _, place in ipairs(data.vehiclePlaces or {}) do
-		local world = EbxEdits.Find(place.target)
-		-- Without it the places belong to another game mode of the map.
-		if world then
-			ApplyRecord(world, place)
-			local spawner = EbxEdits.Find({ partition = place.target.partition, instance = place.element.guid })
-			if spawner then
-				spawner = Writable(spawner)
-				spawner.indexInBlueprint = #SubWorldData(world).objects - 1
-				AddToRegistry(RegistryOf(p_Level, ResourceManager:FindDatabasePartition(spawner.partitionGuid).compartment),
-					'referenceObjectRegistry', spawner)
-			end
-		end
-	end
+-- Adds a ReferenceObjectData to the level or its game mode with p_Record, an add record. Returns it, or nil.
+local function AddReference(p_Record, p_Level)
+	local world = EbxEdits.Find(p_Record.target)
+	-- Without it the object belongs to another game mode of the map.
+	if not world then return end
+	ApplyRecord(world, p_Record)
+	local reference = EbxEdits.Find({ partition = p_Record.target.partition, instance = p_Record.element.guid })
+	if not reference then return end
+	reference = Writable(reference)
+	reference.indexInBlueprint = #SubWorldData(world).objects - 1
+	AddToRegistry(RegistryOf(p_Level, ResourceManager:FindDatabasePartition(reference.partitionGuid).compartment),
+		'referenceObjectRegistry', reference)
+	return reference
 end
 
 local function ChangeLevelObjects(p_Level)
-	AddVehiclePlaces(p_Level)
+	for _, place in ipairs(data.vehiclePlaces or {}) do
+		AddReference(place, p_Level)
+	end
 	local changes = {}
 	for _, change in ipairs(data.vanilla) do
 		-- Without the partition the object belongs to another game mode of the map.
@@ -1509,8 +1508,16 @@ local function ChangeLevelObjects(p_Level)
 		ChangeLevelObject(change)
 	end
 	for _, change in ipairs(changes) do
-		local reference = change.edits and FindLevelObject(change)
-		if reference then
+		local reference
+		if change.inMode then
+			reference = AddReference(change.inMode, p_Level)
+			if reference and change.variation then
+				SetVariation(reference, change.variation)
+			end
+		elseif change.edits then
+			reference = FindLevelObject(change)
+		end
+		if reference and change.edits then
 			CloneBlueprint(reference, change, p_Level)
 		end
 	end
