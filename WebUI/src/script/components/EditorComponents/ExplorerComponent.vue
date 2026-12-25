@@ -300,6 +300,7 @@ import { inEngine, on } from '@/script/modules/VEXT';
 import { isLevelPart } from '@/script/modules/LevelGraph';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { close as closeAssetSession, connect as connectAssetSession } from '@/script/modules/AssetSession';
+import type { CreatedKind } from '@/script/modules/Creations';
 
 interface Folder {
 	name: string;
@@ -1200,8 +1201,8 @@ export default class ExplorerComponent extends Vue {
 		this.scrollTop = scroller.scrollTop;
 	}
 
-	create() {
-		signals.newWeapon.emit();
+	create(kind: CreatedKind) {
+		signals.createItem.emit(kind);
 	}
 
 	openSource(source: Source) {

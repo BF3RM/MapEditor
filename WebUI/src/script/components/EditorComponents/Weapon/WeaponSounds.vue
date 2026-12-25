@@ -111,8 +111,9 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { noRecord, recordKey, recordOf, showError } from '@/script/modules/Gameplay';
+import { fieldAt, referenceAt } from '@/script/modules/GameplayRecords';
 import { errorText, getFilename, shortList } from '@/script/modules/Utils';
-import { attachmentLabel, fieldAt, referenceAt } from '@/script/modules/WeaponData';
+import { attachmentLabel } from '@/script/modules/WeaponData';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { fieldNumber } from '@/script/modules/WeaponFields';
@@ -502,8 +503,8 @@ export default class WeaponSounds extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .line {
 	display: flex;

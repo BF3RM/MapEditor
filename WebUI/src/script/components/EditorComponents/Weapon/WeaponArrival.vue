@@ -179,8 +179,8 @@ export default class WeaponArrival extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 @include link;
 @include link-hover;

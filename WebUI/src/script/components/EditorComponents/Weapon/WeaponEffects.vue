@@ -111,9 +111,9 @@ import { Component, Prop, Vue } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { fieldState, recordOf } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
+import { currentValue, fieldAt, referenceAt, targetOf, valueAt } from '@/script/modules/GameplayRecords';
+import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { matcher } from '@/script/modules/Utils';
-import { currentValue, fieldAt, referenceAt, targetOf, valueAt } from '@/script/modules/WeaponData';
-import type { Owner, RefValue } from '@/script/modules/WeaponData';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import Picker from './WeaponAmmunitionPicker.vue';
@@ -360,8 +360,8 @@ export default class WeaponEffects extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .section {
 	margin: 10px 0 4px;

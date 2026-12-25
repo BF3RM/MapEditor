@@ -257,7 +257,7 @@ export default class WeaponMotionTimeline extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .timeline {
 	height: 100%;

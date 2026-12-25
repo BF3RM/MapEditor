@@ -21,12 +21,12 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { MoveHandle, Placement } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
-import { currentValue } from '@/script/modules/WeaponData';
-import type { Owner } from '@/script/modules/WeaponData';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { placeHandle } from './WeaponAttachments';
-import NumberInput from './WeaponNumberInput.vue';
+import NumberInput from '@/script/components/widgets/NumberInput.vue';
+import { currentValue } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
 
 interface Vector {
 	x: number;
@@ -177,8 +177,8 @@ export default class WeaponEffectPosition extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .position {
 	margin: 0 0 8px;

@@ -164,7 +164,7 @@ export default class EffectDocument extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import '../Weapon/controls';
+@import '../controls';
 
 .effect-document {
 	display: flex;

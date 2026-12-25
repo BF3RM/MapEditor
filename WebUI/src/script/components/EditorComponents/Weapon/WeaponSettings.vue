@@ -70,9 +70,9 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import WeaponDetails from '@/script/components/EditorComponents/WeaponDetails.vue';
 import { changeFor } from '@/script/modules/Gameplay';
-import { currentValue, fieldAt, targetOf } from '@/script/modules/WeaponData';
-import type { RefValue } from '@/script/modules/WeaponData';
-import { editWeapon, restoreField } from '@/script/modules/WeaponDocumentState';
+import { currentValue, fieldAt, restoreField, targetOf } from '@/script/modules/GameplayRecords';
+import type { RefValue } from '@/script/modules/GameplayRecords';
+import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import {
 	describePress,
@@ -191,8 +191,8 @@ export default class WeaponSettings extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .sentence {
 	margin-bottom: 8px;

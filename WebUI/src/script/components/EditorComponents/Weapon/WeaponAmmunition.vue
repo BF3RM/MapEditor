@@ -120,9 +120,9 @@ import WeaponDetails from '@/script/components/EditorComponents/WeaponDetails.vu
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { noRecord, recordKey, recordOf, runOp, usesOf, weaponArgs } from '@/script/modules/Gameplay';
 import type { GameplayLink, GameplayRow, RecordRef } from '@/script/modules/Gameplay';
+import { currentValue, fieldAt, referenceAt, targetOf } from '@/script/modules/GameplayRecords';
+import type { RefValue } from '@/script/modules/GameplayRecords';
 import { shortList } from '@/script/modules/Utils';
-import { currentValue, fieldAt, referenceAt, targetOf } from '@/script/modules/WeaponData';
-import type { RefValue } from '@/script/modules/WeaponData';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { readField } from '@/script/modules/WeaponFields';
@@ -452,8 +452,8 @@ export default class WeaponAmmunition extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .line {
 	display: flex;

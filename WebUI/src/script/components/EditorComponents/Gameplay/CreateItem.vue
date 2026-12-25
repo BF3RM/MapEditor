@@ -1,7 +1,7 @@
 <template>
 	<WindowComponent
 		class="compact"
-		title="New weapon"
+		:title="'New ' + noun"
 		:visible="visible"
 		:isDestructible="true"
 		@update:visible="close"
@@ -17,7 +17,7 @@
 			</div>
 			<div class="sources">
 				<div v-if="error" class="note">{{ error }}</div>
-				<div v-else-if="!rows" class="muted">Loading weapons...</div>
+				<div v-else-if="!rows" class="muted">Loading {{ noun }}s...</div>
 				<div
 					v-for="item in shown"
 					:key="rowKey(item.row)"
@@ -30,7 +30,7 @@
 						<span class="muted">{{ item.note }}</span>
 					</div>
 				</div>
-				<div v-if="rows && filter && !shown.length" class="muted">No weapon matches.</div>
+				<div v-if="rows && filter && !shown.length" class="muted">No {{ noun }} matches.</div>
 				<div v-if="filter && found.length > shown.length" class="muted">
 					Showing {{ shown.length }} of {{ found.length }}.
 				</div>
@@ -39,7 +39,7 @@
 					{{ missing.length > 1 ? 'them' : 'it' }}.
 				</div>
 			</div>
-			<div v-if="gameplay.errors[newWeapon]" class="note">{{ gameplay.errors[newWeapon] }}</div>
+			<div v-if="gameplay.errors[newItem]" class="note">{{ gameplay.errors[newItem] }}</div>
 			<div class="line footer">
 				<div class="muted grow">
 					{{ source ? 'Starts with everything of ' + source.name + ', which stays as it is.' : '' }}
@@ -54,26 +54,12 @@
 import { Component, Vue, Watch } from 'vue-property-decorator';
 import WindowComponent from '@/script/components/WindowComponents/WindowComponent.vue';
 import Search from '@/script/components/widgets/Search.vue';
-import {
-	clearError,
-	createWeapon,
-	gameplay,
-	loadCatalog,
-	newWeapon,
-	rowKey,
-	showGameplay
-} from '@/script/modules/Gameplay';
+import { clearError, gameplay, loadCatalog, newItem, rowKey, showGameplay } from '@/script/modules/Gameplay';
+import { creations } from '@/script/modules/Creations';
+import type { CreatedKind } from '@/script/modules/Creations';
 import type { GameplayRow } from '@/script/modules/Gameplay';
 import { signals } from '@/script/modules/Signals';
 import { afterLayout, errorText, matcher } from '@/script/modules/Utils';
-import { enumLabel } from '@/script/modules/WeaponData';
-
-const templates = [
-	{ label: 'Assault rifle', weapon: 'AK-74M', path: 'ak74m/ak74' },
-	{ label: 'Shotgun', weapon: '870', path: 'remington870/remington870mcs' },
-	{ label: 'Launcher', weapon: 'RPG-7', path: 'rpg7/rpg7' },
-	{ label: 'Grenade', weapon: 'M67', path: 'm67/m67' }
-];
 
 const listLimit = 100;
 
@@ -83,24 +69,33 @@ interface Source {
 	note: string;
 }
 
-// Makes a new weapon from one of the loaded level.
+// Makes a new item from one of the loaded level.
 @Component({ components: { WindowComponent, Search } })
-export default class CreateWeapon extends Vue {
+export default class CreateItem extends Vue {
 	gameplay = gameplay;
-	newWeapon = newWeapon;
+	newItem = newItem;
 	rowKey = rowKey;
 	visible = false;
+	kind: CreatedKind = 'weapon';
 	name = '';
 	filter = '';
-	// Frozen, so Vue does not observe the rows. Only the weapons a soldier can hold.
+	// Frozen, so Vue does not observe the rows.
 	rows: readonly GameplayRow[] | null = null;
 	source: GameplayRow | null = null;
 	error = '';
 	creating = false;
 	private disconnect: { disconnect(): void } | null = null;
 
+	get creation() {
+		return creations[this.kind];
+	}
+
+	get noun() {
+		return this.creation.noun;
+	}
+
 	get templates(): Source[] {
-		return templates.flatMap(({ label, path }) => {
+		return this.creation.templates.flatMap(({ label, path }) => {
 			const row = this.templateRow(path);
 			return row ? [{ row, title: label, note: row.name }] : [];
 		});
@@ -108,7 +103,7 @@ export default class CreateWeapon extends Vue {
 
 	get missing() {
 		if (!this.rows) return [];
-		return templates.filter((template) => !this.templateRow(template.path)).map((template) => template.weapon);
+		return this.creation.templates.filter(({ path }) => !this.templateRow(path)).map(({ name }) => name);
 	}
 
 	get found(): Source[] {
@@ -117,14 +112,14 @@ export default class CreateWeapon extends Vue {
 			.map((row) => ({
 				row,
 				title: row.name,
-				note: [row.category, row.fireMode && enumLabel(row.fireMode)].filter(Boolean).join(', ')
+				note: this.creation.note(row)
 			}))
 			.filter((item) => matches([item.title, item.note, item.row.assetName, item.row.path].join(' ')));
 	}
 
 	get shown(): Source[] {
 		if (this.filter.trim()) return this.found.slice(0, listLimit);
-		// A weapon that is duplicated is not always one of the templates.
+		// An item that is duplicated is not always one of the templates.
 		const { source, templates } = this;
 		if (!source || templates.some((item) => this.isSource(item.row))) return templates;
 		return [{ row: source, title: source.name, note: source.category || '' }, ...templates];
@@ -135,7 +130,7 @@ export default class CreateWeapon extends Vue {
 	}
 
 	mounted() {
-		this.disconnect = signals.newWeapon.connect(this.open);
+		this.disconnect = signals.createItem.connect(this.open);
 	}
 
 	beforeDestroy() {
@@ -148,26 +143,27 @@ export default class CreateWeapon extends Vue {
 		);
 	}
 
-	// The row of a duplicated weapon is not the one in the list.
+	// The row of a duplicated item is not the one in the list.
 	isSource(row: GameplayRow) {
 		return !!this.source && rowKey(row) === rowKey(this.source);
 	}
 
-	async open(source?: GameplayRow) {
+	async open(kind: CreatedKind, source?: GameplayRow) {
+		this.kind = kind;
 		this.visible = true;
 		this.name = '';
 		this.filter = '';
 		this.rows = null;
 		this.source = source || null;
 		this.error = '';
-		clearError(newWeapon);
+		clearError(newItem);
 		// Gameface ignores focus on an input until a frame has shown its window.
 		afterLayout(() => (this.$refs.name as HTMLInputElement)?.focus());
 		try {
-			const { rows } = await loadCatalog('weapon');
-			this.rows = Object.freeze(rows.filter((row) => row.unlock));
+			const { rows } = await loadCatalog(kind);
+			this.rows = Object.freeze(rows.filter(this.creation.canStartFrom));
 		} catch (error) {
-			this.error = 'Could not list the weapons: ' + errorText(error);
+			this.error = `Could not list the ${this.noun}s: ` + errorText(error);
 			return;
 		}
 		if (!this.source && this.templates.length) this.source = this.templates[0].row;
@@ -187,7 +183,7 @@ export default class CreateWeapon extends Vue {
 		if (!this.ready) return;
 		this.creating = true;
 		try {
-			const target = await createWeapon(this.source!, this.name.trim());
+			const target = await this.creation.create(this.source!, this.name.trim());
 			this.close();
 			showGameplay(target);
 		} catch {
@@ -199,7 +195,7 @@ export default class CreateWeapon extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .dialog {
 	color: #d4d8dd;

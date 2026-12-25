@@ -19,7 +19,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import { trackDrag } from '@/script/modules/Drag';
 import { fieldKey } from '@/script/modules/Gameplay';
-import { targetOf } from '@/script/modules/WeaponData';
+import { targetOf } from '@/script/modules/GameplayRecords';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { firingSettings, readField, reloadSettings, shortNumber, weaponField } from '@/script/modules/WeaponFields';
@@ -280,7 +280,7 @@ export default class WeaponTimeline extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .timeline {
 	height: 100%;

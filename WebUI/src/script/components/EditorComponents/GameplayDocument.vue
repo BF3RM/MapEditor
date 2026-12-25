@@ -251,10 +251,9 @@ import WeaponDocumentDetails from './Weapon/WeaponDocumentDetails.vue';
 import { weaponDocument } from '@/script/modules/WeaponDocumentState';
 import { assetAnimation, previewAnimation } from '@/script/modules/GameplayAnimationState';
 import type { AssetAnimation } from '@/script/modules/GameplayAnimationState';
-import { currentValue, resolveAmmo } from '@/script/modules/WeaponData';
+import { resolveAmmo } from '@/script/modules/WeaponData';
 import { drawChart } from '@/script/modules/Chart';
 import { keyName } from '@/script/modules/Graph';
-import type { Owner } from '@/script/modules/WeaponData';
 import {
 	applyChange,
 	changesFor,
@@ -281,6 +280,8 @@ import type {
 	GameplayRow,
 	GameplayScope
 } from '@/script/modules/Gameplay';
+import { currentValue } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
 import { signals } from '@/script/modules/Signals';
 import { matcher } from '@/script/modules/Utils';
 import { Guid } from '@/script/types/Guid';
@@ -567,7 +568,7 @@ export default class GameplayDocument extends Vue {
 	}
 
 	newWeapon() {
-		signals.newWeapon.emit();
+		signals.createItem.emit('weapon');
 	}
 
 	openRow(row: GameplayRow) {

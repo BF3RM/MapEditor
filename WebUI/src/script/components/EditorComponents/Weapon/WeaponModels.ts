@@ -10,10 +10,11 @@ import {
 	weaponArgs
 } from '@/script/modules/Gameplay';
 import type { OpReply, RecordRef } from '@/script/modules/Gameplay';
+import { targetOf, valueAt } from '@/script/modules/GameplayRecords';
+import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { getFilename } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
-import { targetOf, valueAt } from '@/script/modules/WeaponData';
-import type { Owner, RefValue, WeaponPart } from '@/script/modules/WeaponData';
+import type { WeaponPart } from '@/script/modules/WeaponData';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import type { SentMotion } from './WeaponMotions';
 

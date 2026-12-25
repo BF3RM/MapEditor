@@ -7,10 +7,11 @@ import {
 import type { EffectiveValue } from '@/script/components/EditorComponents/Weapon/WeaponAttachments';
 import { hasVersions } from '@/script/components/EditorComponents/Weapon/WeaponMotions';
 import { fieldKey, fieldState } from './Gameplay';
+import { changesIn, currentValue, fieldAt, guidOf, sameInstance, targetOf, valueAt } from './GameplayRecords';
+import type { Owner } from './GameplayRecords';
+import type { Setting, SettingOption } from './Settings';
 import { matcher } from './Utils';
-import { currentValue, fieldAt, guidOf, sameInstance, targetOf, valueAt } from './WeaponData';
-import { changesIn } from './WeaponDocumentState';
-import type { Attachment, Owner, WeaponModel, WeaponOwner } from './WeaponData';
+import type { Attachment, WeaponModel, WeaponOwner } from './WeaponData';
 import type { WeaponDocumentState, WeaponPartId } from './WeaponDocumentState';
 import { fireModes, firingSequence, reloadTypes } from './WeaponTiming';
 import type { FiringSettings, ReloadSettings } from './WeaponTiming';
@@ -20,26 +21,11 @@ import type { FiringSettings, ReloadSettings } from './WeaponTiming';
 // hip and aimed are the first two zoom levels.
 export type FieldOwner = WeaponOwner | 'hip' | 'aimed' | 'explosion';
 
-export interface FieldOption {
-	value: number;
-	label: string;
-}
-
-export interface WeaponField {
+export interface WeaponField extends Setting {
 	id: string;
 	part: WeaponPartId;
-	label: string;
 	owner: FieldOwner;
 	field: string;
-	kind?: 'int' | 'bool';
-	options?: FieldOption[];
-	unit?: string;
-	step?: number;
-	min?: number;
-	max?: number;
-	// A stored value that means something else than its number.
-	special?: FieldOption;
-	hint?: string;
 	// Below the value, about the record that has the field.
 	note?: (owner: Owner, document: WeaponDocumentState) => string;
 	// Also on the weapon's own page.
@@ -51,7 +37,7 @@ export interface WeaponField {
 
 type FieldValues = (id: string) => number;
 
-export const modeOptions: FieldOption[] = [
+export const modeOptions: SettingOption[] = [
 	{ value: fireModes.single, label: 'Single' },
 	{ value: fireModes.bolt, label: 'Pump or bolt action' },
 	{ value: fireModes.automatic, label: 'Automatic' },
@@ -60,7 +46,7 @@ export const modeOptions: FieldOption[] = [
 	{ value: fireModes.detonated, label: 'Placed and detonated' }
 ];
 
-const reloadOptions: FieldOption[] = [
+const reloadOptions: SettingOption[] = [
 	{ value: reloadTypes.rounds, label: 'One round at a time' },
 	{ value: reloadTypes.magazine, label: 'Whole magazine' },
 	{ value: reloadTypes.magazineOrShorter, label: 'Faster if not empty' }
@@ -633,12 +619,6 @@ export function zoomLevelCount(document: WeaponDocumentState) {
 	if (effective?.records.aiming.attachment) return effective.zoomLevels.length;
 	const levels = model!.aiming && currentValue(model!.aiming, 'ZoomLevels');
 	return Array.isArray(levels) ? levels.length : 0;
-}
-
-// The number that an author typed, with a point or a comma. NaN when the text is none.
-export function parseNumber(text: string, unit = '') {
-	const number = (unit && text.endsWith(unit) ? text.slice(0, -unit.length) : text).trim();
-	return number ? Number(number.replace(',', '.')) : NaN;
 }
 
 export function weaponField(id: string) {

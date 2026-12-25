@@ -1,9 +1,10 @@
 import Vue from 'vue';
 import { loadCatalog, request, withSources } from '@/script/modules/Gameplay';
 import type { GameplayRow, RecordRef } from '@/script/modules/Gameplay';
+import { currentValue, referenceAt, referenceTo } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
 import { asList } from '@/script/modules/VEXT';
-import { currentValue, damageAt, referenceAt, referenceTo } from '@/script/modules/WeaponData';
-import type { Owner } from '@/script/modules/WeaponData';
+import { damageAt } from '@/script/modules/WeaponData';
 import type { WeaponField } from '@/script/modules/WeaponFields';
 
 interface NamedRecord extends RecordRef {

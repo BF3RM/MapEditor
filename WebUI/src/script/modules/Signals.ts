@@ -6,6 +6,7 @@ import { IDependencyResult, IProjectDependency } from '@/script/messages/Depende
 
 import { GameObject } from '@/script/types/GameObject';
 import { EDITOR_MODE, GIZMO_MODE, VIEW, WORLD_SPACE } from '@/script/types/Enums';
+import type { CreatedKind } from '@/script/modules/Creations';
 import type { Panel } from '@/script/modules/DockLayout';
 import type { GameplayRow, GameplayTarget } from '@/script/modules/Gameplay';
 import type { AnimationInspection } from '@/script/modules/RimeRequests';
@@ -140,8 +141,8 @@ export const signals = {
 	// Open a dock panel or a document in it.
 	openPanel: new Signal<(panel: Panel | 'reset' | 'new-details') => void>(),
 	openGameplay: new Signal<(target: GameplayTarget) => void>(),
-	// Opens the dialog that makes a weapon, with source picked when it is given.
-	newWeapon: new Signal<(source?: GameplayRow) => void>(),
+	// Opens the window that makes a new item, with source picked when it is given.
+	createItem: new Signal<(kind: CreatedKind, source?: GameplayRow) => void>(),
 	// Shows the aiming soldier in the preview of a weapon.
 	showAiming: new Signal<(document: WeaponDocumentState) => void>(),
 	openDocument: new Signal<(panel: 'blueprint' | 'shader', object: GameObject) => void>(),

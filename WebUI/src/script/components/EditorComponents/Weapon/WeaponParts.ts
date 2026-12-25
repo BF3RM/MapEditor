@@ -1,6 +1,5 @@
 import type { VueConstructor } from 'vue';
 import { getFilename } from '@/script/modules/Utils';
-import { changesIn } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState, WeaponPartId } from '@/script/modules/WeaponDocumentState';
 import { fieldNumber, modeOptions, partChanged, shortNumber, zoomLevelCount } from '@/script/modules/WeaponFields';
 import { fireModes } from '@/script/modules/WeaponTiming';
@@ -18,6 +17,7 @@ import WeaponMotionTimeline from './WeaponMotionTimeline.vue';
 import WeaponSettings from './WeaponSettings.vue';
 import WeaponSoundsAndEffects from './WeaponSoundsAndEffects.vue';
 import WeaponTimeline from './WeaponTimeline.vue';
+import { changesIn } from '@/script/modules/GameplayRecords';
 
 // One entry of the parts list. Every component gets the props document (WeaponDocumentState) and visible. The
 // functions run only when the document's model is read.

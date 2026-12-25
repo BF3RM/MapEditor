@@ -141,7 +141,7 @@ import type { FoundField } from '@/script/modules/EffectFields';
 import { effectRows, processorOf } from '@/script/modules/EffectRows';
 import { errorOf, gameplay } from '@/script/modules/Gameplay';
 import type { GameplayTarget } from '@/script/modules/Gameplay';
-import NumberInput from '../Weapon/WeaponNumberInput.vue';
+import NumberInput from '@/script/components/widgets/NumberInput.vue';
 import EffectCurve from './EffectCurve.vue';
 import EffectTexture from './EffectTexture.vue';
 import EffectValue from './EffectValue.vue';
@@ -223,8 +223,8 @@ export default class EffectDetails extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use '../Weapon/rows' as *;
-@import '../Weapon/controls';
+@use '../rows' as *;
+@import '../controls';
 
 .effect-details {
 	padding: 10px 12px;

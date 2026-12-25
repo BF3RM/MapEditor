@@ -53,8 +53,8 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import type { GameplayLink } from '@/script/modules/Gameplay';
-import { currentValue, follow, readLink, sameInstance } from '@/script/modules/WeaponData';
-import type { Owner, RefValue } from '@/script/modules/WeaponData';
+import { currentValue, follow, readLink, sameInstance } from '@/script/modules/GameplayRecords';
+import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { launchVelocity } from './Weapon/WeaponAmmunition';
 import { chartLeft, chartRight, drawChart } from '@/script/modules/Chart';
 

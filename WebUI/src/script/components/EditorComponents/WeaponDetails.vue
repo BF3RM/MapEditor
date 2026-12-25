@@ -159,31 +159,35 @@ import {
 } from '@/script/modules/Gameplay';
 import type { FieldTarget, GameplayAsset } from '@/script/modules/Gameplay';
 import {
+	assetName,
+	fieldAt,
+	isEmptyReference,
+	partitionOf,
+	referenceEdits,
+	targetOf,
+	valueAt
+} from '@/script/modules/GameplayRecords';
+import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
+import {
 	AMMO_SECTIONS,
 	EXPLOSION,
 	MODIFIER_SPECS,
 	SWAY_MODIFIER_GRID,
 	WEAPON_SECTIONS,
 	ZOOM_LEVEL,
-	assetName,
 	enumLabel,
 	expandSpecs,
-	fieldAt,
 	gridSpecs,
-	isEmptyReference,
-	partitionOf,
 	resolveAmmo,
-	targetOf,
-	unknownLeaves,
-	valueAt
+	unknownLeaves
 } from '@/script/modules/WeaponData';
-import type { FieldSpec, Grid, Owner, RefValue, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
+import type { FieldSpec, Grid, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
 import { enumMembers } from '@/script/modules/GameEnums';
-import { referenceEdits, refreshWeapon, weaponDocument } from '@/script/modules/WeaponDocumentState';
+import { refreshWeapon, weaponDocument } from '@/script/modules/WeaponDocumentState';
 import type { WeaponPartId } from '@/script/modules/WeaponDocumentState';
-import { parseNumber, partOf, weaponFields } from '@/script/modules/WeaponFields';
+import { partOf, weaponFields } from '@/script/modules/WeaponFields';
 import { signals } from '@/script/modules/Signals';
-import { errorText, getFilename, matcher, plural } from '@/script/modules/Utils';
+import { errorText, getFilename, matcher, parseNumber, plural } from '@/script/modules/Utils';
 
 interface Row {
 	key: string;

@@ -1,22 +1,28 @@
 import Field, { normalizeFieldName } from '@/script/types/ebx/Field';
-import type Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
-import { Guid } from '@/script/types/Guid';
-import { fieldState, readInstance, storedState } from './Gameplay';
-import type { FieldTarget, GameplayAsset, GameplayLink } from './Gameplay';
+import { fieldState } from './Gameplay';
+import type { FieldTarget, GameplayAsset } from './Gameplay';
+import {
+	assetName,
+	currentValue,
+	fieldAt,
+	follow,
+	followAll,
+	followAllFrom,
+	followFrom,
+	guidOf,
+	isEmptyReference,
+	linked,
+	listLength,
+	readRecord,
+	referenceAt,
+	referenceTo,
+	sameInstance,
+	targetOf
+} from './GameplayRecords';
+import type { Owner, RefValue } from './GameplayRecords';
 import { nameList } from './Utils';
 import { asList } from './VEXT';
-
-// An instance with the guid of the partition that owns it, which every edit target needs.
-export interface Owner {
-	partition: string;
-	instance: Instance;
-}
-
-export interface RefValue {
-	partition: string;
-	instance: string;
-}
 
 export type ValueKind = 'float' | 'int' | 'bool' | 'enum' | 'ref' | 'string';
 
@@ -197,155 +203,6 @@ export function enumLabel(member: string) {
 	return ENUM_LABELS[member] || member.replace(/^(wc|wabs)/, '');
 }
 
-// Splits 'Shot.InitialSpeed.z' or 'FireLogic.FireLogicTypeArray[1]' into names and zero-based indices.
-function segments(path: string): (string | number)[] {
-	const out: (string | number)[] = [];
-	for (const part of path.split('.')) {
-		const match = /^([^[]+)((?:\[\d+\])*)$/.exec(part);
-		if (!match) return [];
-		out.push(match[1]);
-		for (const index of match[2].match(/\d+/g) || []) out.push(Number(index));
-	}
-	return out;
-}
-
-// The Field at a path, or undefined. A vector axis is not a Field, see valueAt.
-export function fieldAt(instance: Instance, path: string): Field<any> | undefined {
-	let fields: Record<string, Field<any>> | undefined = instance.fields;
-	let field: Field<any> | undefined;
-
-	for (const segment of segments(path)) {
-		if (typeof segment === 'number') {
-			const items = field && Array.isArray(field.value) ? field.value : null;
-			field = items ? items[segment] : undefined;
-		} else {
-			field = fields ? fields[normalizeFieldName(segment)] : undefined;
-		}
-
-		if (!field) return undefined;
-		fields =
-			field.value && typeof field.value === 'object' && !Array.isArray(field.value) ? field.value : undefined;
-	}
-
-	return field;
-}
-
-function refValue(reference: Reference): RefValue {
-	return {
-		partition: reference.partitionGuid.toString().toLowerCase(),
-		instance: reference.instanceGuid.toString().toLowerCase()
-	};
-}
-
-// The plain value at a path: a number, boolean, string, enum number, RefValue or a list of these. undefined when the path
-// is absent.
-export function valueAt(instance: Instance, path: string): unknown {
-	const axis = /^(.*)\.([xyzw])$/.exec(path);
-	if (axis) {
-		const vector = fieldAt(instance, axis[1]);
-		if (vector && vector.value && typeof vector.value[axis[2]] === 'number') return vector.value[axis[2]];
-	}
-
-	const field = fieldAt(instance, path);
-	return field && plainValue(field.value);
-}
-
-function plainValue(value: unknown): unknown {
-	if (value instanceof Reference) return refValue(value);
-	return Array.isArray(value) ? value.map((item: Field<any>) => plainValue(item.value)) : value;
-}
-
-export function guidOf(owner: Owner) {
-	return owner.instance.guid.toString().toLowerCase();
-}
-
-export function referenceTo(owner: Owner): RefValue {
-	return { partition: owner.partition, instance: guidOf(owner) };
-}
-
-export function sameInstance(ref: unknown, owner: Owner) {
-	return !!ref && (ref as RefValue).instance === guidOf(owner);
-}
-
-export function targetOf(owner: Owner, field: string): FieldTarget {
-	return { partition: owner.partition, instance: guidOf(owner), field };
-}
-
-// The current value: the project's change when there is one, else the value the partition was read with.
-export function currentValue(owner: Owner, field: string) {
-	return fieldState(targetOf(owner, field), valueAt(owner.instance, field)).value;
-}
-
-export function isEmptyReference(value: RefValue | null | undefined): value is null | undefined {
-	return !value || !value.instance || value.instance === Guid.EMPTY;
-}
-
-// The reference that a field has, or null when it has none.
-export function referenceAt(owner: Owner, field: string): RefValue | null {
-	const value = currentValue(owner, field) as RefValue | null | undefined;
-	return isEmptyReference(value) ? null : value;
-}
-
-// The records are read with the values that the server has. Restore can give a list the weapon's own copies, which its
-// stock value does not name.
-function storedValue(owner: Owner, field: string) {
-	return storedState(targetOf(owner, field), valueAt(owner.instance, field)).value;
-}
-
-// An internal reference has a zero partition guid and lives in the partition of the instance that holds it.
-export function partitionOf(ref: RefValue, from: Owner | null) {
-	return !ref.partition || ref.partition === Guid.EMPTY ? from?.partition || '' : ref.partition;
-}
-
-async function read(ref: RefValue | null | undefined, from: Owner | null, name = ''): Promise<Owner | null> {
-	if (isEmptyReference(ref)) return null;
-	const partition = partitionOf(ref, from);
-	if (!partition) return null;
-	const instance = await readInstance(partition, ref.instance, name);
-	return instance ? { partition, instance } : null;
-}
-
-// Follows the reference at a path, using the project's change to it when there is one.
-export function follow(owner: Owner, field: string) {
-	return read(storedValue(owner, field) as RefValue | null, owner);
-}
-
-// The same for an owner that is still being read.
-async function followFrom(owner: Promise<Owner | null>, field: string) {
-	const from = await owner;
-	return from && follow(from, field);
-}
-
-async function followAll(owner: Owner, field: string) {
-	const entries = Array.from({ length: listLength(owner, field) }, (_, i) => follow(owner, `${field}[${i}]`));
-	return (await Promise.all(entries)).filter(Boolean) as Owner[];
-}
-
-async function followAllFrom(owner: Promise<Owner | null>, field: string) {
-	const from = await owner;
-	return from ? followAll(from, field) : [];
-}
-
-export function readLink(link: GameplayLink) {
-	return read({ partition: link.partition.toLowerCase(), instance: link.instance.toLowerCase() }, null, link.path);
-}
-
-async function linked(asset: GameplayAsset, role: string): Promise<Owner | null> {
-	const link = asset.links.find((l) => l.role === role);
-	return link ? readLink(link) : null;
-}
-
-// The asset name an Asset instance carries, such as weapons/ak74m/u_ak74m.
-export function assetName(owner: Owner) {
-	const name = valueAt(owner.instance, 'Name');
-	return typeof name === 'string' && name ? name : '';
-}
-
-function listLength(owner: Owner, field: string) {
-	const items = storedValue(owner, field);
-	return Array.isArray(items) ? items.length : 0;
-}
-
 // By the end of the unlock's name, without punctuation. Unlock data has no readable name.
 const ATTACHMENT_LABELS: Record<string, string> = {
 	rx01: 'Reflex',
@@ -433,7 +290,7 @@ async function readParts(asset: GameplayAsset, data: Owner, shown: Owner[]): Pro
 	const notes = readNotes<{ object: RefValue }>(asset, '@parts').filter(
 		({ object }) => !shown.some((owner) => sameInstance(object, owner))
 	);
-	const hidden = (await Promise.all(notes.map(({ object }) => read(object, data)))).filter(Boolean) as Owner[];
+	const hidden = (await Promise.all(notes.map(({ object }) => readRecord(object, data)))).filter(Boolean) as Owner[];
 	const parts = await Promise.all(
 		shown.concat(hidden).map(async (object) => {
 			const mesh =
@@ -506,7 +363,7 @@ async function readUnlocks(part: Owner, notes: AttachmentNote[]) {
 		.sort((a, b) => a.index - b.index);
 	const [on, offUnlocks] = await Promise.all([
 		followAll(part, 'SelectableUnlocks'),
-		Promise.all(off.map((note) => read(note.unlock, part)))
+		Promise.all(off.map((note) => readRecord(note.unlock, part)))
 	]);
 	const unlocks = on.map((unlock) => ({ unlock, allowed: true }));
 	offUnlocks.forEach((unlock, i) => {
@@ -607,7 +464,7 @@ async function readAttachments(
 		variants
 			.filter((variant) => variant.unlock.instance !== unlock!.instance)
 			.map(async (variant) => {
-				const attachment = await followFrom(read(variant.unlock, null), 'Extra');
+				const attachment = await followFrom(readRecord(variant.unlock, null), 'Extra');
 				return { name: variant.name, attachment: attachment ? await describeExtra(attachment) : null };
 			})
 	);
@@ -661,7 +518,7 @@ export async function resolveWeapon(asset: GameplayAsset): Promise<WeaponModel> 
 	if (!data) throw new Error('The weapon data of this blueprint is not loaded.');
 
 	const { unlock } = asset.row;
-	const extra = unlock ? await followFrom(read(unlock, null), 'Extra') : null;
+	const extra = unlock ? await followFrom(readRecord(unlock, null), 'Extra') : null;
 	const readBase = follow(data, 'WeaponFiring').then(readFiringRecords);
 	const ownFiring = extra && (await readFiringOf(extra, data));
 	const readUsed = ownFiring ? readFiringRecords(ownFiring) : readBase;
@@ -688,7 +545,11 @@ export async function resolveAmmo(asset: GameplayAsset): Promise<AmmoModel> {
 	const row = asset.row;
 	const data = /Blueprint$/.test(row.type)
 		? await linked(asset, 'Data')
-		: await read({ partition: row.partition.toLowerCase(), instance: row.instance.toLowerCase() }, null, row.path);
+		: await readRecord(
+				{ partition: row.partition.toLowerCase(), instance: row.instance.toLowerCase() },
+				null,
+				row.path
+		  );
 	if (!data) throw new Error('The projectile data of this asset is not loaded.');
 
 	const explosion = await follow(data, 'Explosion');

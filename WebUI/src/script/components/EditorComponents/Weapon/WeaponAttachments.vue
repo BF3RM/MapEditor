@@ -309,8 +309,10 @@ import type { MoveHandle, Placement } from '@/script/components/EditorComponents
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
 import { runOp, showWaiting, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply, RecordRef } from '@/script/modules/Gameplay';
-import { currentValue, firesBlueprint, referenceTo } from '@/script/modules/WeaponData';
-import type { Attachment, AttachmentMenu, AttachmentSlot, RefValue } from '@/script/modules/WeaponData';
+import { currentValue, referenceTo } from '@/script/modules/GameplayRecords';
+import type { RefValue } from '@/script/modules/GameplayRecords';
+import { firesBlueprint } from '@/script/modules/WeaponData';
+import type { Attachment, AttachmentMenu, AttachmentSlot } from '@/script/modules/WeaponData';
 import { signals } from '@/script/modules/Signals';
 import { attachmentId, refreshWeapon, togglePreview } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
@@ -864,8 +866,8 @@ export default class WeaponAttachments extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .section {
 	margin: 10px 0 2px;

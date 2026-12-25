@@ -35,8 +35,6 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { compareColor, curveColor, drawChart } from '@/script/modules/Chart';
-import { currentValue, follow, readLink, referenceAt } from '@/script/modules/WeaponData';
-import type { Owner } from '@/script/modules/WeaponData';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { fieldNumber } from '@/script/modules/WeaponFields';
 import {
@@ -54,6 +52,8 @@ import type { Flight } from './WeaponAmmunition';
 import Picker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import { effectiveValue } from './WeaponAttachments';
+import { currentValue, follow, readLink, referenceAt } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
 
 interface Round {
 	projectile: Owner;
@@ -270,7 +270,7 @@ export default class WeaponAmmunitionChart extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .chart {
 	position: relative;

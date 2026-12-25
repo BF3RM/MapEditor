@@ -3,11 +3,18 @@ import Vue from 'vue';
 import type { PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
 import { fieldState, gameplay, noRecord, recordKey, runOp, showGameplay, weaponArgs } from '@/script/modules/Gameplay';
 import type { EffectUse, RecordRef } from '@/script/modules/Gameplay';
+import {
+	currentValue,
+	isEmptyReference,
+	referenceAt,
+	restoreField,
+	targetOf,
+	valueAt
+} from '@/script/modules/GameplayRecords';
+import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { errorText } from '@/script/modules/Utils';
 import { asList, on } from '@/script/modules/VEXT';
-import { currentValue, isEmptyReference, referenceAt, targetOf, valueAt } from '@/script/modules/WeaponData';
-import type { Owner, RefValue } from '@/script/modules/WeaponData';
-import { attachmentId, editWeapon, restoreField } from '@/script/modules/WeaponDocumentState';
+import { attachmentId, editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { modifierOf } from './AttachmentChanges';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';

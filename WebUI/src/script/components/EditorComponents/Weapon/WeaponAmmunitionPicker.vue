@@ -129,8 +129,8 @@ export default class WeaponAmmunitionPicker extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 @include line;
 @include label;

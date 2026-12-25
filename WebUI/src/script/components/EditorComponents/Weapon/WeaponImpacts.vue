@@ -58,10 +58,10 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { changeFor, request, showError } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
+import { targetOf } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
 import { errorText } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
-import { targetOf } from '@/script/modules/WeaponData';
-import type { Owner } from '@/script/modules/WeaponData';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import EffectPreview from './WeaponEffectPreview.vue';
 import EffectRow from './WeaponEffectRow.vue';
@@ -243,8 +243,8 @@ export default class WeaponImpacts extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .group {
 	margin: 10px 0 2px;

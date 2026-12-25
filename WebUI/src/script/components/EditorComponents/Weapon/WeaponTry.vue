@@ -154,7 +154,7 @@ export default class WeaponTry extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .try {
 	height: 100%;

@@ -7,14 +7,15 @@ import { runOp, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply } from '@/script/modules/Gameplay';
 import {
 	currentValue,
-	firesBlueprint,
 	follow,
 	guidOf,
 	isEmptyReference,
 	referenceTo,
 	sameInstance
-} from '@/script/modules/WeaponData';
-import type { Attachment, Owner, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
+} from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
+import { firesBlueprint } from '@/script/modules/WeaponData';
+import type { Attachment, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
 import { previewedAttachments } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 

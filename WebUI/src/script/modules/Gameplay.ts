@@ -733,8 +733,8 @@ export async function readValues(targets: FieldTarget[]) {
 	return asList<FieldValue>(result.values);
 }
 
-// The New weapon window shows the refusal of createWeapon under this name.
-export const newWeapon = 'new weapon';
+// The window that makes a new item shows a refusal of the server under this name.
+export const newItem = 'new item';
 
 // Makes a new weapon from another one, which stays as it is.
 export async function createWeapon(source: GameplayRow, name: string): Promise<GameplayTarget> {
@@ -742,7 +742,7 @@ export async function createWeapon(source: GameplayRow, name: string): Promise<G
 		'Create ' + name,
 		'createWeapon',
 		{ ...source.unlock, name },
-		newWeapon
+		newItem
 	);
 	return rowTarget(reply.row);
 }
