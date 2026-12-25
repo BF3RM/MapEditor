@@ -130,7 +130,7 @@ The gun points to `vehicles/common/weapondata/mounted_hmg_firing` instance `78ba
 
 **Upgrades.** The M1 Abrams contains 27 unlock components and eight weapon components. `c0bbb6eb` conditions `b06a095a` on `mbtsmokelaunchers 9f1c0d24`. The weapon uses `tank_smoke_firing 0ce87db2`. Offer the active equipment choice and explain inactive branches. Evaluate inversion, entry ownership and null unlocks as in ServerUnlockComponent. A list of every weapon component would misrepresent the loadout.
 
-**Preview limits.** MapEditor rc-1 `ext/Shared/Modules/VehiclePreview.lua`, lines 399–441 and 544–558, refuses blueprint root replacement and deliberately skips networked preview. A handled result can mean that no preview occurred. Save a draft and keep the live vehicle unchanged. Explicit Apply for supported nested fields affects future spawns. Indicate the need for a respawn. `VehicleParts.lua` and `ext/Server/VehiclePartManager.lua` use a separate chassis copy and client coordination path with `project_vehicle_parts` persistence. Do not promise arbitrary structural edits, private live clones or automatic rollback of other players' vehicles.
+**Preview limits.** MapEditor rc-1 `ext/Shared/Modules/VehiclePreview.lua`, lines 399–441 and 544–558, refuses blueprint root replacement and deliberately skips networked preview. A handled result can mean that no preview occurred. Save a draft and keep the live vehicle unchanged. Explicit Apply for supported nested fields affects future spawns. Indicate the need for a respawn. Do not promise arbitrary structural edits, private live clones or automatic rollback of other players' vehicles.
 
 ## Acceptance and decisions
 

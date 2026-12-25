@@ -28,7 +28,7 @@ local m_PartitionJson_Text_Column_Name = "partition_json"
 
 -- Every table holding rows of one save, with its header id column (the list tools/import_save.py
 -- keeps). VU denies PRAGMA, so foreign keys are off and ON DELETE CASCADE never runs: the rows of a
--- deleted or replaced save are removed from each of these by hand. The last four are the record tables
+-- deleted or replaced save are removed from each of these by hand. The last three are the record tables
 -- of saves older than 0.2.0 (SaveConverter reads them).
 local m_Project_Tables = {
 	{ m_DB_Data_Table_Name, m_ProjectHeader_Id_Column_Name },
@@ -39,7 +39,6 @@ local m_Project_Tables = {
 	{ "project_assets", m_ProjectHeader_Id_Column_Name },
 	{ "project_edits", "header_id" },
 	{ "project_blueprint_layer", m_ProjectHeader_Id_Column_Name },
-	{ "project_vehicle_parts", "header_id" },
 	{ "project_gameplay_edits", "header_id" },
 	{ "project_level_connections", "header_id" },
 }
@@ -673,7 +672,7 @@ function DataBaseManager:SetAuthoring(p_HeaderId, p_Record)
 		return SQL:Query('DELETE FROM authoring_workspace WHERE header_id = ?', math.floor(p_HeaderId)) and true or false
 	end
 
-	return SQL:Query('INSERT OR REPLACE INTO authoring_workspace (header_id, record) VALUES (?, ?)', math.floor(p_HeaderId), p_Record) and true or false
+	return self:InsertWithFiles('INSERT OR REPLACE INTO authoring_workspace (header_id, record) VALUES (?, ?)', math.floor(p_HeaderId), p_Record) and true or false
 end
 
 ---@param p_HeaderId integer
@@ -767,6 +766,23 @@ function DataBaseManager:DeleteProject(p_ProjectId)
 	SQL:Query('DELETE FROM ' .. m_DB_Header_Table_Name .. ' WHERE id = ?', s_ProjectHeader.id)
 
 	return true
+end
+
+---Inserts a row that can name files in the store of AssetCompiler. Every such row has to go through here: a new file is
+---deleted at the end of the session when no row names it. Call it inside a transaction: it raises when a file cannot be kept.
+---@param p_Query string
+---@param ... any the values of the row
+function DataBaseManager:InsertWithFiles(p_Query, ...)
+	-- An older VU has no KeepOutputs and keeps every file.
+	if AssetCompiler ~= nil and AssetCompiler.KeepOutputs ~= nil then
+		for _, l_Value in ipairs({ ... }) do
+			if type(l_Value) == 'string' and not AssetCompiler:KeepOutputs(l_Value) then
+				error('A new file cannot be kept, so the row that names it is not saved')
+			end
+		end
+	end
+
+	return SQL:Query(p_Query, ...)
 end
 
 ---Run p_Fn inside one SQLite transaction and return what it returns. Committed when its first result

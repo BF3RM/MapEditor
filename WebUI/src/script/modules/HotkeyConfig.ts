@@ -4,6 +4,7 @@ import { GIZMO_MODE, KEYCODE } from '../types/Enums';
 import { Hotkey, HOTKEY_TYPE } from './Hotkey';
 import { signals } from './Signals';
 import { toolSettings } from './ToolSettings';
+import { stopVehiclePlay, vehiclePlay } from './VehiclePlay';
 import { stopPlay, weaponPlay } from './WeaponPlay';
 
 // World axes for the quick-rotate hotkeys below.
@@ -185,6 +186,10 @@ export const HOTKEYS: Hotkey[] = [
 				stopPlay();
 				return;
 			}
+			if (vehiclePlay.state !== 'off') {
+				stopVehiclePlay();
+				return;
+			}
 			if (editor.terrainBrush.active) {
 				editor.terrainBrush.setActive(false);
 				return;
@@ -314,16 +319,6 @@ export const HOTKEYS: Hotkey[] = [
 		HOTKEY_TYPE.Up,
 		''
 	),
-	new Hotkey(
-		KEYCODE.CTRL,
-		false,
-		false,
-		() => {
-			editor.threeManager.disableGridSnap();
-		},
-		HOTKEY_TYPE.Up,
-		''
-	),
 	// CanvasKeyDown
 	new Hotkey(
 		KEYCODE.KEY_Q,
@@ -365,16 +360,6 @@ export const HOTKEYS: Hotkey[] = [
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
 		'Change gizmo mode to scale.'
-	),
-	new Hotkey(
-		KEYCODE.CTRL,
-		false,
-		false,
-		() => {
-			editor.threeManager.enableGridSnap();
-		},
-		HOTKEY_TYPE.CanvasOnlyDown,
-		'While moving gizmo to snap to grid.'
 	),
 	// Quick rotations of the whole selection around the group pivot. The bracket keys
 	// are used because Q/W/E/R are already taken by the gizmo modes and the freecam. Repeated

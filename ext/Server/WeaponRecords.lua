@@ -24,6 +24,7 @@ function WeaponRecords:__init()
 	self:RegisterVars()
 
 	Events:Subscribe('Level:Loaded', self, self.QueueWeapons)
+	Events:Subscribe('Level:Loaded', self, self.QueueVehicles)
 	Events:Subscribe('Level:Destroy', self, self.RegisterVars)
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 end
@@ -43,8 +44,6 @@ function WeaponRecords:RegisterVars()
 	self.m_Weapons = {}
 	-- Type name -> true for the types in LEAVES and the blueprints a weapon does not have for itself.
 	self.m_Leaves = self.m_Leaves or {}
-	-- Type name -> the fields that can hold a reference: { name (VEXT), ebx, typeInfo }.
-	self.m_Fields = self.m_Fields or {}
 end
 
 local function m_Guid(p_Container)
@@ -54,57 +53,14 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Walk
 
-function WeaponRecords:ReferenceFields(p_TypeInfo)
-	local s_Fields = self.m_Fields[p_TypeInfo.name]
-
-	if s_Fields ~= nil then
-		return s_Fields
-	end
-
-	s_Fields = {}
-	-- A struct cannot contain itself, but its array can.
-	self.m_Fields[p_TypeInfo.name] = s_Fields
-
-	for _, l_Field in ipairs(getFields(p_TypeInfo)) do
-		local s_Type = l_Field.typeInfo
-
-		while s_Type ~= nil and s_Type.array do
-			s_Type = s_Type.elementType
-		end
-
-		if s_Type ~= nil and not s_Type.enum and not isPrintable(s_Type.name) and
-			(EbxEdits.IsA(s_Type, 'DataContainer') or #self:ReferenceFields(s_Type) > 0) then
-			table.insert(s_Fields, { name = firstToLower(l_Field.name), ebx = l_Field.name, typeInfo = l_Field.typeInfo })
-		end
-	end
-
-	return s_Fields
-end
-
----Calls p_Visit(field, container) for every loaded reference below a value.
-function WeaponRecords:References(p_Value, p_TypeInfo, p_Path, p_Visit)
-	if p_Value == nil then
-		return
-	end
-
-	if p_TypeInfo.array then
-		for i = 1, #p_Value do
-			self:References(p_Value[i], p_TypeInfo.elementType, p_Path .. '[' .. (i - 1) .. ']', p_Visit)
-		end
-	elseif p_Path ~= '' and EbxEdits.IsA(p_TypeInfo, 'DataContainer') then
-		if not p_Value.isLazyLoaded then
-			p_Visit(p_Path, p_Value)
-		end
-	else
-		for _, l_Field in ipairs(self:ReferenceFields(p_TypeInfo)) do
-			self:References(p_Value[l_Field.name], l_Field.typeInfo, p_Path .. (p_Path ~= '' and '.' or '') .. l_Field.ebx, p_Visit)
-		end
-	end
-end
-
 local function m_IsLeaf(p_Container)
 	if p_Container:Is('Blueprint') then
 		return OWN_BLUEPRINTS[p_Container.typeInfo.name] == nil
+	end
+
+	-- The numbers of a vehicle's upgrade are records below its unlock.
+	if p_Container:Is('ValueUnlockAsset') then
+		return false
 	end
 
 	for _, l_Type in ipairs(LEAVES) do
@@ -130,9 +86,11 @@ function WeaponRecords:Record(p_Container)
 		end
 
 		self.m_Records[s_Guid] = { partition = tostring(p_Container.partitionGuid):lower(), type = s_Type,
-			blueprint = p_Container:Is('Blueprint'), object = s_Object and m_Guid(s_Object), isLeaf = self.m_Leaves[s_Type] }
+			blueprint = p_Container:Is('Blueprint'), object = s_Object and m_Guid(s_Object),
+			-- A vehicle can have its wreck for itself.
+			isLeaf = self.m_Leaves[s_Type] and not (s_Object ~= nil and s_Object:Is('BangerEntityData')) }
 
-		if not self.m_Leaves[s_Type] then
+		if not self.m_Records[s_Guid].isLeaf then
 			table.insert(self.m_Unread, s_Guid)
 		end
 	end
@@ -149,13 +107,14 @@ function WeaponRecords:ReferencesOf(p_Guid)
 		s_Record.references = {}
 
 		if s_Container ~= nil then
-			s_Container = EbxEdits.Typed(s_Container)
-
-			self:References(s_Container, s_Container.typeInfo, '', function(p_Field, p_Value)
-				local s_To = self:Record(p_Value)
-				table.insert(s_Record.references, { to = s_To, field = p_Field })
-				self.m_Referrers[s_To] = self.m_Referrers[s_To] or {}
-				self.m_Referrers[s_To][p_Guid] = true
+			EbxEdits.References(s_Container, function(_, p_Value, _, p_Field)
+				-- The number of an own seat pose is in no partition. No page shows it.
+				if not p_Value.isLazyLoaded and p_Value.partitionGuid ~= nil then
+					local s_To = self:Record(p_Value)
+					table.insert(s_Record.references, { to = s_To, field = p_Field })
+					self.m_Referrers[s_To] = self.m_Referrers[s_To] or {}
+					self.m_Referrers[s_To][p_Guid] = true
+				end
 			end)
 		end
 	end
@@ -163,25 +122,31 @@ function WeaponRecords:ReferencesOf(p_Guid)
 	return s_Record.references
 end
 
----What a weapon uses: { nodes (guid -> { partition, type, blueprint, object }), order (guids from the unlock outward),
----into (guid -> list of { from, field }), blueprint }.
----@param p_Unlock table { partition, instance }
+---What a weapon or a vehicle uses: { nodes (guid -> { partition, type, blueprint, object }), order (guids from the root
+---outward), into (guid -> list of { from, field }), blueprint }.
+---@param p_Item table { partition, instance } of the root: the unlock of a weapon, the blueprint of a vehicle
 ---@return table|nil graph, string|nil error
-function WeaponRecords:Graph(p_Unlock)
-	local s_Key = tostring(p_Unlock and p_Unlock.instance):lower()
+function WeaponRecords:Graph(p_Item)
+	local s_Key = tostring(p_Item and p_Item.instance):lower()
 
 	if self.m_Graphs[s_Key] ~= nil then
 		return self.m_Graphs[s_Key]
 	end
 
-	local s_Unlock, s_Error = GameplayEdits:FindUnlock(p_Unlock or {})
+	local s_Root = p_Item ~= nil and EbxEdits.Find(p_Item) or nil
+	local s_Blueprint, s_Error = s_Key, nil
 
-	if s_Unlock == nil then
-		return nil, s_Error
+	if s_Root == nil or not s_Root:Is('VehicleBlueprint') then
+		s_Root, s_Error = GameplayEdits:FindUnlock(p_Item or {})
+
+		if s_Root == nil then
+			return nil, s_Error
+		end
+
+		s_Blueprint = m_Guid(s_Root.weapon)
 	end
 
-	local s_Blueprint = m_Guid(s_Unlock.weapon)
-	local s_Graph = { nodes = { [s_Key] = self.m_Records[self:Record(s_Unlock)] }, order = { s_Key }, into = {},
+	local s_Graph = { nodes = { [s_Key] = self.m_Records[self:Record(s_Root)] }, order = { s_Key }, into = {},
 		blueprint = s_Blueprint }
 
 	WithLuaCollectorPaused(function()
@@ -254,6 +219,22 @@ function WeaponRecords:QueueWeapons()
 	end
 end
 
+---Every edit, also of a weapon, asks which vehicles of the level use the record (VehicleRecords:BeforeWrite).
+function WeaponRecords:QueueVehicles()
+	local s_Iterator = EntityManager:GetIterator('ServerVehicleSpawnEntity')
+	local s_Entity = s_Iterator:Next()
+
+	while s_Entity ~= nil do
+		local s_Vehicle = VehicleSpawnReferenceObjectData(s_Entity.data).blueprint
+
+		if s_Vehicle ~= nil then
+			table.insert(self.m_Unread, 1, self:Record(s_Vehicle))
+		end
+
+		s_Entity = s_Iterator:Next()
+	end
+end
+
 ---@param p_Until integer|nil SharedUtils:GetTimeNS at which to stop, never when nil
 function WeaponRecords:ReadQueued(p_Until)
 	while #self.m_Unread > 0 and (p_Until == nil or SharedUtils:GetTimeNS() < p_Until) do
@@ -297,14 +278,9 @@ function WeaponRecords:Unlocks()
 	return s_Unlocks
 end
 
----The unlocks of the weapons that use a record, one for each blueprint: { unlock, blueprint }.
-function WeaponRecords:Uses(p_Instance)
-	self:QueueWeapons()
-	WithLuaCollectorPaused(function()
-		self:ReadQueued()
-	end)
-
-	-- From the record back to the weapons. A leaf is where another asset starts, so the way ends there.
+---The records that lead to a record, with itself, as a set. Only what was read counts. A leaf is where another asset
+---starts, so the way back ends there.
+function WeaponRecords:UsersOf(p_Instance)
 	local s_Seen = { [p_Instance] = true }
 	local s_Queue = { p_Instance }
 
@@ -320,13 +296,29 @@ function WeaponRecords:Uses(p_Instance)
 		end
 	end
 
+	return s_Seen
+end
+
+---True when everything below a blueprint was read, so UsersOf knows whether it uses a record.
+function WeaponRecords:IsRead(p_Blueprint)
+	return #self.m_Unread == 0 and self.m_Records[p_Blueprint] ~= nil and self.m_Records[p_Blueprint].references ~= nil
+end
+
+---The unlocks of the weapons that use a record, one for each blueprint: { unlock, blueprint }.
+function WeaponRecords:Uses(p_Instance)
+	self:QueueWeapons()
+	WithLuaCollectorPaused(function()
+		self:ReadQueued()
+	end)
+
+	local s_Users = self:UsersOf(p_Instance)
 	local s_Uses = {}
 	local s_Blueprints = {}
 
 	for _, l_Unlock in ipairs(self:Unlocks()) do
 		local s_Blueprint = self.m_Weapons[l_Unlock.instance]
 
-		if s_Blueprint ~= nil and (s_Seen[l_Unlock.instance] or s_Seen[s_Blueprint]) and not s_Blueprints[s_Blueprint] then
+		if s_Blueprint ~= nil and (s_Users[l_Unlock.instance] or s_Users[s_Blueprint]) and not s_Blueprints[s_Blueprint] then
 			s_Blueprints[s_Blueprint] = true
 			table.insert(s_Uses, { unlock = l_Unlock, blueprint = s_Blueprint })
 		end
@@ -377,20 +369,28 @@ function WeaponRecords:OtherUses(p_Weapon, p_Instance)
 	return s_Others
 end
 
----True when an edit of the record changes this weapon only.
-function WeaponRecords:IsOwn(p_Weapon, p_Instance)
+---True when an edit of the record changes this weapon or vehicle only.
+---@param p_Item string the guid of its root
+function WeaponRecords:IsOwn(p_Item, p_Instance)
 	local s_Entry = GameplayEdits:EntryOf(p_Instance)
 
-	if s_Entry ~= nil and (s_Entry.instance == p_Weapon or s_Entry.owner == p_Weapon) then
+	if s_Entry ~= nil and (s_Entry.instance == p_Item or s_Entry.owner == p_Item) then
 		return true
 	end
 
-	-- A project weapon never writes a shipped record: its source uses that record too.
-	if s_Entry == nil and GameplayEdits:EntryOf(p_Weapon) ~= nil then
+	-- A project item never writes a shipped record: its source uses that record too.
+	if s_Entry == nil and GameplayEdits:EntryOf(p_Item) ~= nil then
 		return false
 	end
 
-	return #self:OtherUses(p_Weapon, p_Instance) == 0
+	local s_Root = self.m_Records[p_Item]
+
+	-- Nothing outside of a vehicle's partition uses the records in it.
+	if s_Root.type == 'VehicleBlueprint' then
+		return s_Entry == nil and self.m_Records[p_Instance].partition == s_Root.partition
+	end
+
+	return #self:OtherUses(p_Item, p_Instance) == 0
 end
 
 ---The name of a weapon by its unlock.

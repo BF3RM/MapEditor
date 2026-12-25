@@ -24,6 +24,8 @@ export interface Emitter {
 	mesh?: string;
 	// The emitters that its particles start.
 	children: Emitter[];
+	// Its particles have no size in the game. They only keep its light on.
+	onlyLight: boolean;
 }
 
 export interface EffectComponent extends EffectRecord {
@@ -93,7 +95,7 @@ export async function refreshEffect(document: EffectDocumentState) {
 	try {
 		const reply = await request<Effect>('effect', {
 			effect: { partition, instance },
-			weapon: use?.weapon,
+			...use?.item,
 			place: use?.place
 		});
 		if (document.waiting || readWith.get(document) !== changes) return;
@@ -113,8 +115,8 @@ function scopeOf(document: EffectDocumentState) {
 	const { kind, path, use } = document.target;
 	const args = { kind, path, effect: document.effect!.effect };
 	if (!use) return args;
-	const scoped = { ...args, kind: 'weapon', path: use.path };
-	return document.everywhere ? scoped : { ...scoped, weapon: use.weapon, place: use.place };
+	if (document.everywhere) return { ...args, kind: use.item.kind, path: use.item.path };
+	return { ...args, ...use.item, place: use.place };
 }
 
 // The records below node with the new values.

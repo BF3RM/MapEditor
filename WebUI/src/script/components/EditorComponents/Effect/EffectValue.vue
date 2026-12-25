@@ -102,7 +102,7 @@ import {
 	shapeLabels
 } from '@/script/modules/EffectFields';
 import type { Colour, FoundField } from '@/script/modules/EffectFields';
-import NumberInput from '../Weapon/WeaponNumberInput.vue';
+import NumberInput from '@/script/components/widgets/NumberInput.vue';
 import EffectCurve from './EffectCurve.vue';
 
 const gradientSteps = 12;
@@ -222,8 +222,8 @@ export default class EffectValue extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use '../Weapon/rows' as *;
-@import '../Weapon/controls';
+@use '../rows' as *;
+@import '../controls';
 
 @include line;
 .label {

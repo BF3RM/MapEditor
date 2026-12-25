@@ -73,6 +73,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	/** Placed but deliberately not instantiated (GH #394): no engine entities behind it. */
 	public isPlaceholder = false;
 	public isMadeInPlay = false;
+	/** The name of the place of a vehicle that the level spawned, or ''. */
+	public shownName = '';
 	public originalRef: CtrRef | undefined;
 	/** The parts of this placed prefab that the author deleted. */
 	public deletedParts: GameObjectTransferData[] = [];
@@ -189,7 +191,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	public getCleanName() {
-		return this.name.replace(/^.*[\\/]/, '');
+		return this.shownName || this.name.replace(/^.*[\\/]/, '');
 	}
 
 	public hasMoved() {

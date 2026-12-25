@@ -6,7 +6,7 @@
 				<div class="box"></div>
 				{{ value ? 'Yes' : 'No' }}
 			</div>
-			<WeaponNumberInput
+			<NumberInput
 				v-else
 				:value="value"
 				:step="step"
@@ -30,10 +30,10 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import WeaponNumberInput from './WeaponNumberInput.vue';
+import NumberInput from '@/script/components/widgets/NumberInput.vue';
 
 // One value of an attachment: a coordinate, or a change it makes to its weapon.
-@Component({ components: { WeaponNumberInput } })
+@Component({ components: { NumberInput } })
 export default class WeaponAttachmentValue extends Vue {
 	@Prop({ required: true }) label!: string;
 	@Prop({ required: true }) value!: number | boolean;
@@ -52,7 +52,7 @@ export default class WeaponAttachmentValue extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
+@use '../rows' as *;
 
 @include line;
 @include label;

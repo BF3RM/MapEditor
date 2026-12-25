@@ -11,12 +11,10 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import { authorFiles, folderNotes, readAuthorFiles } from './AuthorFiles';
+import { FILE, authorFiles, folderNotes, readAuthorFiles } from './AuthorFiles';
 import type { AuthorFolder } from './AuthorFiles';
 import Picker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
-
-const FILE = 'file:';
 
 // A choice between other options and the author's files of one folder. Emits file with a name, or input with the key of
 // another option.

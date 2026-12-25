@@ -5,6 +5,10 @@
 ---Game compartment: a new one at once, and all of them with the bundles of every later level. The files go out as
 ---retained messages, so a client that joins has them before its level loads. A bundle's name and files never change.
 ---
+---A bundle that refers to what only another bundle of the game has, such as that of a game mode with its vehicles, loads
+---into the compartment of that one. Its name begins with beside_ and has the hash of the lowercase name of each bundle that
+---will do, because a vehicle can be in several game modes of a level.
+---
 ---Each client reports what it loaded. The server calls the p_Done of Add once the server and all clients have a new
 ---bundle, or once one of them could not load it. A client dispatches StagedBundles:LoadedLate once it has the bundles
 ---that it did not load with the level.
@@ -12,6 +16,9 @@
 ---The superbundles of a new map (MapProject), map_ID and map_ID_chunks, travel the same way. The level itself loads its
 ---bundles from there, so they are only mounted. The engine takes a level from any mounted superbundle that has it.
 ---Therefore only the map that was staged last is mounted while a level loads.
+---
+---A superbundle without a bundle of its own name has parts, such as the poses of a soldier in a seat (SeatPoses). It is only
+---mounted, and LoadPart loads the one of its bundles that the level needs.
 StagedBundles = class 'StagedBundles'
 
 local ProjectLevel = require '__shared/ProjectLevel'
@@ -27,8 +34,44 @@ local function _MapOf(p_Name)
 	return p_Name:match('^map_%w+')
 end
 
+local function _Hash(p_Name)
+	return ('%08x'):format(MathUtils:FNVHash(p_Name:lower()) & 0xFFFFFFFF)
+end
+
+---The compartment of a staged bundle, or nil when the level has none of the bundles that it loads beside.
+---@param p_Places table<string, integer> the hash of a bundle's name -> its compartment
+local function _PlaceOf(p_Name, p_Places)
+	local s_Hashes = p_Name:match('^beside_([%x_]+)_%x+$')
+
+	if s_Hashes == nil then
+		return ResourceCompartment.ResourceCompartment_Game
+	end
+
+	for l_Hash in s_Hashes:gmatch('%x+') do
+		if p_Places[l_Hash] ~= nil then
+			return p_Places[l_Hash]
+		end
+	end
+
+	return nil
+end
+
 local function _IsMounted(p_Name)
 	return #ResourceManager:GetBundlesFromMountedSuperBundle(p_Name) > 0
+end
+
+---Mounts a superbundle.
+---@return boolean hasParts
+local function _Mount(p_Name)
+	ResourceManager:MountSuperBundle(p_Name)
+
+	for _, l_Bundle in ipairs(ResourceManager:GetBundlesFromMountedSuperBundle(p_Name)) do
+		if l_Bundle:lower():gsub('^win32/', '') == p_Name:lower() then
+			return false
+		end
+	end
+
+	return _IsMounted(p_Name)
 end
 
 ---Drops the staged bundles that are not in p_Names. A map stays, because it can still be mounted (MountMap).
@@ -64,12 +107,16 @@ end
 function StagedBundles:__init()
 	-- Lowercase name of the level that is loading or running.
 	self.m_LevelName = nil
-	-- True once the level's bundle list has the staged bundles.
+	-- True once the level's bundle is in a list of bundles to load.
 	self.m_Listed = false
 	-- True from Level:Loaded until Level:Destroy.
 	self.m_Active = false
 	-- Bundle name -> true when this level has it, false when it did not load.
 	self.m_Loaded = {}
+	-- The hash of the lowercase name of each bundle of this level -> its compartment.
+	self.m_Places = {}
+	-- The names of the parts that this level needs (LoadPart).
+	self.m_Parts = {}
 	-- The bundle that loads into the running level: { name, operation }.
 	self.m_Loading = nil
 	-- True while a client loads bundles into the running level.
@@ -92,6 +139,7 @@ function StagedBundles:__init()
 
 		NetEvents:Subscribe('StagedBundles:Names', self, self.OnNames)
 		NetEvents:Subscribe('StagedBundles:Load', self, self.LoadNext)
+		NetEvents:Subscribe('StagedBundles:Parts', self, self.OnParts)
 		NetEvents:Subscribe('StagedBundles:Sent', self, self.OnSent)
 	else
 		-- What finds the bundles in a project save (AddSource).
@@ -122,6 +170,7 @@ function StagedBundles:OnLoadResources(p_LevelName)
 	self.m_Listed = false
 	self.m_Active = false
 	self.m_Loaded = {}
+	self.m_Places = {}
 	self.m_Confirmed = {}
 	ProjectLevel.MountExpansionChunks()
 	self:MountMap()
@@ -165,35 +214,50 @@ function StagedBundles:MountMap()
 	ResourceManager:KeepStagedBundles(s_Kept)
 end
 
----Lists the staged bundles after the level bundle, which holds what they refer to.
+---Lists each staged bundle after the bundle of the level that has what it refers to.
 function StagedBundles:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
+	-- What only this client shows, such as a held weapon, is not a part of the level.
+	if p_Compartment >= ResourceCompartment.ResourceCompartment_Dynamic_ClientOnly_Begin_ then
+		return
+	end
+
 	local s_IsListed = {}
 
 	for _, l_Bundle in ipairs(p_Bundles) do
 		s_IsListed[l_Bundle:lower()] = true
+		self.m_Places[_Hash(l_Bundle)] = p_Compartment
 	end
 
-	if self.m_Listed or not s_IsListed[self.m_LevelName] then
+	self.m_Listed = self.m_Listed or s_IsListed[self.m_LevelName] == true
+
+	-- LoadNext loads those that come while the level runs.
+	if not self.m_Listed or self.m_Active then
 		return
 	end
 
-	self.m_Listed = true
-	local s_Names = ResourceManager:GetStagedBundles()
+	local s_Count = #p_Bundles
+	local s_IsDone = false
 
-	if #s_Names == 0 then
-		return
-	end
+	-- A model for a vehicle of another map loads beside the staged bundle of that vehicle, which can come after it here.
+	while not s_IsDone do
+		s_IsDone = true
 
-	for _, l_Name in ipairs(s_Names) do
-		if _MapOf(l_Name) == nil and not s_IsListed[l_Name] then
-			ResourceManager:MountSuperBundle(l_Name)
-			table.insert(p_Bundles, l_Name)
+		for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
+			if self.m_Loaded[l_Name] == nil and _PlaceOf(l_Name, self.m_Places) == p_Compartment then
+				if _MapOf(l_Name) == nil and not s_IsListed[l_Name] and not _Mount(l_Name) then
+					table.insert(p_Bundles, l_Name)
+				end
+
+				self.m_Loaded[l_Name] = true
+				self.m_Places[_Hash(l_Name)] = p_Compartment
+				s_IsDone = false
+			end
 		end
-
-		self.m_Loaded[l_Name] = true
 	end
 
-	p_Hook:Pass(p_Bundles, p_Compartment)
+	if #p_Bundles > s_Count then
+		p_Hook:Pass(p_Bundles, p_Compartment)
+	end
 end
 
 function StagedBundles:OnLevelLoaded()
@@ -208,6 +272,11 @@ function StagedBundles:OnLevelDestroy()
 	if self.m_Loading ~= nil then
 		ResourceManager:CancelBundleOperation(self.m_Loading.operation)
 	end
+
+	if not SharedUtils:IsClientModule() then
+		self.m_Parts = {}
+		NetEvents:BroadcastRetainedLocal('StagedBundles:Parts', self.m_Parts)
+	end
 end
 
 ---Starts to load the next staged bundle that the running level does not have.
@@ -216,15 +285,31 @@ function StagedBundles:LoadNext()
 		return
 	end
 
+	local s_Name = nil
+
 	for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
-		if _MapOf(l_Name) ~= nil then
-			self.m_Loaded[l_Name] = true
-		elseif self.m_Loaded[l_Name] == nil then
-			ResourceManager:MountSuperBundle(l_Name)
-			self.m_Loading = { name = l_Name,
-				operation = ResourceManager:BeginLoadData(ResourceCompartment.ResourceCompartment_Game, { l_Name }) }
-			return
+		if s_Name == nil and self.m_Loaded[l_Name] == nil then
+			if _MapOf(l_Name) ~= nil or _Mount(l_Name) then
+				self.m_Loaded[l_Name] = true
+			elseif _PlaceOf(l_Name, self.m_Places) == nil then
+				self.m_Loaded[l_Name] = false
+				m_Logger:Write('This game mode does not have what ' .. l_Name .. ' refers to')
+			else
+				s_Name = l_Name
+			end
 		end
+	end
+
+	for _, l_Name in ipairs(self.m_Parts) do
+		if self.m_Loaded[l_Name] == nil then
+			s_Name = s_Name or l_Name
+		end
+	end
+
+	if s_Name ~= nil then
+		self.m_Loading = { name = s_Name,
+			operation = ResourceManager:BeginLoadData(_PlaceOf(s_Name, self.m_Places), { s_Name }) }
+		return
 	end
 
 	if SharedUtils:IsClientModule() then
@@ -308,12 +393,26 @@ function StagedBundles:Add(p_Name, p_Toc, p_Sb, p_Done)
 	end
 
 	table.insert(self.m_Bundles, p_Name)
+	self.m_Missing[p_Name] = nil
 	self.m_Waiting[p_Name] = p_Done
 	NetEvents:BroadcastRetainedLocal('StagedBundles:Names', self.m_Bundles)
 	NetEvents:BroadcastLocal('StagedBundles:Load')
 	self:LoadNext()
 
 	return true
+end
+
+---Loads a part of a superbundle that Add or Restore staged into the running level, on the server and on every client.
+---@param p_Name string the name of the bundle
+---@param p_Done fun(p_Error: string|nil) as in Add
+function StagedBundles:LoadPart(p_Name, p_Done)
+	if self.m_Loaded[p_Name] == nil then
+		table.insert(self.m_Parts, p_Name)
+		NetEvents:BroadcastRetainedLocal('StagedBundles:Parts', self.m_Parts)
+	end
+
+	self.m_Waiting[p_Name] = p_Done
+	self:LoadNext()
 end
 
 ---Before a level loads: its bundles are those of this project save, or none.
@@ -444,13 +543,34 @@ function StagedBundles:ForBuild(p_Save, p_Data, p_Problems)
 	return s_Bundles
 end
 
+---Which game modes have what a bundle refers to, when this one does not. Or nil.
+---@return string|nil
+function StagedBundles:PlaceProblem(p_Name)
+	if _PlaceOf(p_Name, self.m_Places) ~= nil then
+		return nil
+	end
+
+	local s_Modes = {}
+
+	for _, l_Bundle in ipairs(ResourceManager:GetBundlesFromMountedSuperBundle(self.m_LevelName)) do
+		local s_Name = l_Bundle:lower():gsub('^win32/', '')
+
+		if _PlaceOf(p_Name, { [_Hash(s_Name)] = 0 }) ~= nil then
+			table.insert(s_Modes, (s_Name:match('[^/]+$'):gsub('_', ' ')))
+		end
+	end
+
+	return 'This game mode does not have its vehicle.' ..
+		(#s_Modes > 0 and ' On this level it is in ' .. table.concat(s_Modes, ', ') .. '.' or '')
+end
+
 ---Why a bundle cannot be used yet, or nil.
 ---@return string|nil refusal, boolean|nil failed waiting does not help
 function StagedBundles:Refusal(p_Name)
 	if self.m_Missing[p_Name] ~= nil then
 		return 'Its files were not on the server when the project was loaded.', true
 	elseif self.m_Loaded[p_Name] == false then
-		return 'The server could not load it.', true
+		return self:PlaceProblem(p_Name) or 'The server could not load it.', true
 	elseif self.m_Loaded[p_Name] == nil then
 		return 'Wait for the server to load it.'
 	end
@@ -474,24 +594,33 @@ function StagedBundles:Refusal(p_Name)
 end
 
 function StagedBundles:ReportReady()
+	local s_Ready = {}
+
 	for l_Name, l_Done in pairs(self.m_Waiting) do
 		local s_Refusal, s_Failed = self:Refusal(l_Name)
 
 		if s_Refusal == nil or s_Failed then
 			self.m_Waiting[l_Name] = nil
-			l_Done(s_Refusal)
+			table.insert(s_Ready, { done = l_Done, refusal = s_Refusal })
 		end
+	end
+
+	-- They can load the next part.
+	for _, l_Ready in ipairs(s_Ready) do
+		l_Ready.done(l_Ready.refusal)
 	end
 end
 
 function StagedBundles:OnConfirm(p_Player, p_Loaded)
 	self.m_Confirmed[p_Player.id] = p_Loaded
 
-	for _, l_Name in ipairs(self.m_Bundles) do
-		if p_Loaded[l_Name] == nil then
-			-- Its files are still on the way to the client, and this message arrives after them.
-			NetEvents:SendToLocal('StagedBundles:Load', p_Player)
-			return
+	for _, l_List in ipairs({ self.m_Bundles, self.m_Parts }) do
+		for _, l_Name in ipairs(l_List) do
+			if p_Loaded[l_Name] == nil then
+				-- Its files are still on the way to the client, and this message arrives after them.
+				NetEvents:SendToLocal('StagedBundles:Load', p_Player)
+				return
+			end
 		end
 	end
 end
@@ -515,6 +644,15 @@ end
 
 function StagedBundles:OnNames(p_Names)
 	_Keep(p_Names)
+end
+
+function StagedBundles:OnParts(p_Names)
+	self.m_Parts = p_Names
+
+	-- The list becomes empty when the server's level ends. What is staged then is for the next level.
+	if #p_Names > 0 then
+		self:LoadNext()
+	end
 end
 
 ---The server's files arrive in order, so all that it sent before this are here.
