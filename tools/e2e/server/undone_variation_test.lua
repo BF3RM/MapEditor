@@ -83,6 +83,23 @@ GOM:SetTransform("TREE", At(20), true)
 GOM:SetVariation("TREE", 5)
 assert(Current().transform.trans.x == 20 and Current():IsUserModified(), "a move in between is kept and saved")
 
+-- Deleting the copy deletes the level's object, or it is back after loading the project.
+s_Tree = Reset()
+GOM:SetVariation("TREE", 7)
+s_Tree.overrides = { field = { value = 1 } }
+GOM:DeleteGameObject("TREE")
+assert(Current() == s_Tree and s_Tree.isDeleted and s_Tree:IsUserModified(), "a deleted copy is saved as a deleted level object")
+assert(not s_Tree:HasOverrides(), "a deleted object has no field edits")
+local s_Rebuilt = false
+s_Tree.SetOverrides = function() s_Rebuilt = true end
+GOM:RebuildInstancesOf("BLUEPRINT")
+assert(not s_Rebuilt, "a change of its blueprint does not bring a deleted object back")
+-- Undo: the page spawns the copy again under the same guid.
+GOM:InvokeBlueprintSpawn("TREE", nil, nil, nil, nil, At(10), 7)
+assert(Current().origin == GameObjectOriginType.Custom and Current().variation == 7, "undo brings the copy back")
+GOM:SetVariation("TREE", 5)
+assert(Current() == s_Tree and not Current():IsUserModified(), "undoing the variation too leaves nothing to save")
+
 Reset()
 GOM:SetVariation("TREE", 7)
 Current().overrides = { field = { value = 1 } }
