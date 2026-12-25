@@ -16,6 +16,7 @@
 ---does not read SoldierOffset. So there the clips have no place.
 SeatPoses = class 'SeatPoses'
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
 local ProjectLevel = require '__shared/ProjectLevel'
 local Stock = require '__shared/GameData/SeatPoses'
@@ -23,6 +24,8 @@ local Stock = require '__shared/GameData/SeatPoses'
 local m_Logger = Logger('SeatPoses', false)
 
 local NOTE = 'seatPose'
+-- Where the hands of the driver hold the steering wheel.
+local WHEEL = AssetFactory.NameHash('AnimationWheelTransform')
 local ZERO = { x = 0, y = 0, z = 0 }
 
 function SeatPoses:__init()
@@ -505,6 +508,48 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 	return s_Ok or s_Fail(s_SubmitError or 'The server has no asset compiler.')
 end
 
+---The game puts the steering wheel where the pose of the driver has it. An own pose has it anywhere, so there it keeps the place
+---of its part.
+---@param p_Seat table the vehicle's own record
+---@param p_IsHeld boolean the driver has the pose of the game
+---@return any ok, string|nil error
+function SeatPoses:SetWheel(p_Op, p_Vehicle, p_Seat, p_IsHeld)
+	local s_IsDriver, s_Wires, s_WasHeld = {}, {}, false
+
+	for _, l_Wire in ipairs(p_Op:Get(p_Vehicle, 'EventConnections')) do
+		if l_Wire.Source.instance == p_Seat.instance then
+			s_IsDriver[l_Wire.Target.instance] = true
+		end
+	end
+
+	for _, l_Wire in ipairs(p_Op:Get(p_Vehicle, 'PropertyConnections')) do
+		if l_Wire.SourceFieldId == WHEEL and s_IsDriver[l_Wire.Source.instance] then
+			s_WasHeld = true
+		else
+			table.insert(s_Wires, l_Wire)
+		end
+	end
+
+	if s_WasHeld == p_IsHeld then
+		return true
+	end
+
+	local s_Count = #s_Wires
+	local s_Stock = GameplayEdits:OriginalOf({ partition = p_Vehicle.partition, instance = tostring(p_Vehicle.instance):lower() })
+
+	for _, l_Wire in ipairs(p_IsHeld and GameplayEdits:StockValue(s_Stock, 'PropertyConnections') or {}) do
+		local s_Driver = l_Wire.SourceFieldId == WHEEL and p_Op:Own(p_Vehicle, l_Wire.Source) or nil
+		local s_Part = s_Driver ~= nil and s_IsDriver[s_Driver.instance] and p_Op:Own(p_Vehicle, l_Wire.Target) or nil
+
+		if s_Part ~= nil then
+			table.insert(s_Wires, { Source = s_Driver, Target = s_Part, SourceFieldId = WHEEL, TargetFieldId = l_Wire.TargetFieldId })
+		end
+	end
+
+	-- Most seats have no steering wheel.
+	return p_IsHeld and #s_Wires == s_Count or p_Op:Set(p_Vehicle, 'PropertyConnections', s_Wires)
+end
+
 ---{ vehicle, seat, pose = the new note, or nil for the pose of the game, place = where the soldier moves to, with his
 ---cameras. A soldier in a turret keeps them, and one in a closed seat needs a pose for the new place }.
 function SeatPoses:Set(p_Op, p_Args)
@@ -542,6 +587,10 @@ function SeatPoses:Set(p_Op, p_Args)
 		end
 
 		s_Change, s_SetError = p_Op:Set(s_Seat, 'SoldierOffset', s_Offset)
+	end
+
+	if s_Change ~= nil then
+		s_Change, s_SetError = self:SetWheel(p_Op, p_Args.vehicle, s_Seat, s_Pose == nil)
 	end
 
 	if s_Change == nil then
