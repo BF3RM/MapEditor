@@ -31,8 +31,8 @@ function CommandActions:RegisterVars()
 	self.RevertTerrainStrokeCommand = self.RevertTerrainStroke
 end
 
-local function PlaceError(p_Asset, p_Error)
-	return "The prefab '" .. p_Asset .. "' cannot be placed here. " .. p_Error
+local function PlaceError(p_Kind, p_Name, p_Error)
+	return 'The ' .. p_Kind .. " '" .. tostring(p_Name) .. "' cannot be placed here. " .. p_Error
 end
 
 function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
@@ -63,7 +63,7 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		local s_Blueprint, s_Error = AssetFactory:Resolve(s_GameObjectTransferData.blueprintCtrRef.instanceGuid)
 
 		if s_Blueprint == nil then
-			return nil, CARResponseType.Failure, PlaceError(s_Asset, s_Error)
+			return nil, CARResponseType.Failure, PlaceError('prefab', s_Asset, s_Error)
 		end
 	end
 
@@ -80,14 +80,24 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 
 	local s_Parts = AssetParts:SpawnsOf(s_GameObjectTransferData)
 
-	-- A project that loads keeps the prefab with the other parts, because the next save would lose it.
-	if s_Asset ~= nil and SharedUtils:IsServerModule() and not ServerTransactionManager.m_LoadingInProgress then
+	if s_Asset ~= nil and SharedUtils:IsServerModule() then
+		local s_IsChange = {}
+
+		for _, l_Part in ipairs(s_GameObjectTransferData.parts or {}) do
+			s_IsChange[l_Part] = true
+		end
+
 		for _, l_Part in ipairs(s_Parts) do
 			if not l_Part.isDeleted then
 				local s_Blueprint, s_Error = AssetFactory:ResolveMemberBlueprint(l_Part.blueprintCtrRef, 0)
 
-				if s_Blueprint == nil then
-					return nil, CARResponseType.Failure, PlaceError(s_Asset, s_Error)
+				if s_Blueprint == nil and not ServerTransactionManager.m_LoadingInProgress then
+					return nil, CARResponseType.Failure, PlaceError('prefab', s_Asset, s_Error)
+				elseif s_Blueprint == nil then
+					-- A project that loads keeps the prefab with the other parts, because the next save would lose it. The
+					-- prefab gives the part again in another game mode, but without the local changes.
+					local s_What = s_IsChange[l_Part] and 'A local change' or 'A part'
+					ServerTransactionManager:LeaveOutOfLoad(s_What .. " of the prefab '" .. s_Asset .. "'. " .. s_Error, not s_IsChange[l_Part])
 				end
 			end
 		end
@@ -101,7 +111,10 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 	if not s_IsSpawned then
 		-- Send error to webui
 		m_Logger:Warning("Failed to spawn blueprint " .. s_GameObjectTransferData.blueprintCtrRef.name)
-		return nil, CARResponseType.Failure
+
+		local _, s_Error = AssetFactory:ResolveMemberBlueprint(s_GameObjectTransferData.blueprintCtrRef, 0)
+		return nil, CARResponseType.Failure, PlaceError(s_Asset and 'prefab' or 'object', s_Asset or s_GameObjectTransferData.name,
+			s_Error or 'The game could not make it.')
 	end
 
 	local s_ResultGameObjectTransferData = {

@@ -62,8 +62,8 @@ of `mod.db` (`ext/Server/AssetManager.lua`). A build turns it into a real bluepr
   project that loads leaves out its uses, and the next save removes them. The Output Log names each such prefab.
 - **Parts of a game mode.** A map has some objects and most vehicles only in some modes. A prefab with such a part can be
   placed only in these modes, and the Output Log names the missing part in the others. When a project loads, the other
-  parts stay, unless a wire connects them to the missing one. Then the whole use is left out as above. A build with such
-  a prefab needs another game mode, or the prefab without the part.
+  parts stay and the Output Log names the missing one. If a wire connects it, the whole use is left out as above. A
+  build with such a prefab needs another game mode, or the prefab without the part.
 - **Known limit.** The server spawns a large paste in steps. A save directly after it stores only the objects that are
   spawned already.
 - **Older projects.** Saves below 0.3.0 can hold prefabs that were flat groups of objects. `SaveConverter.Prefabs` makes

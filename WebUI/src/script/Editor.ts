@@ -11,7 +11,6 @@ import VEXTInterface from './modules/VEXT';
 
 import { GameObjectParentData } from './types/GameObjectParentData';
 import { BlueprintManager } from './modules/BlueprintManager';
-import { EditorUI } from './modules/EditorUI';
 import { SelectionGroup } from './types/SelectionGroup';
 import { Config } from './modules/Config';
 import { Blueprint } from './types/Blueprint';
@@ -39,7 +38,6 @@ export default class Editor {
 	public editorCore = new EditorCore();
 	public debug: boolean;
 	public threeManager: THREEManager;
-	public ui: EditorUI;
 	public history = new History(this);
 	public blueprintManager = new BlueprintManager();
 	public gameContext = new GameContext();
@@ -60,7 +58,6 @@ export default class Editor {
 
 	constructor(debug: boolean = false) {
 		this.debug = debug;
-		this.ui = new EditorUI(debug);
 		this.threeManager = new THREEManager(debug);
 
 		// Commands

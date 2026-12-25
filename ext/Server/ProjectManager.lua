@@ -896,7 +896,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 	-- Invoke Restart
 	local s_Restarted = false
 
-	if self.m_MapName == s_MapName and not p_FreshLevel then
+	if self.m_MapName == s_MapName and self.m_GameMode == s_GameModeName and not p_FreshLevel then
 		--Events:Dispatch('MapLoader:LoadLevel', { header = s_Project.header, data = s_Project.data, vanillaOnly = true })
 		-- With nobody connected the round has not started and restartRound answers "NoRuningLevel":
 		-- the load then did nothing (measured on the dedicated server, 2026-12-09) while the loading
@@ -1259,6 +1259,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 			if l_GameObjectSaveData.isDeleted then
 				s_Command = {
 					guid = s_Guid,
+					name = l_GameObjectSaveData.name,
 					sender = "LoadingSaveFile",
 					type = CommandActionType.DeleteGameObjectCommand,
 					gameObjectTransferData = {
@@ -1269,6 +1270,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 			elseif s_Change == nil or #s_Change.placement.steps > 0 then
 				s_Command = {
 					guid = s_Guid,
+					name = l_GameObjectSaveData.name,
 					sender = "LoadingSaveFile",
 					type = CommandActionType.SetTransformCommand,
 					gameObjectTransferData = {
@@ -1292,6 +1294,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 
 				table.insert(s_SaveFileCommands, {
 					guid = s_Guid,
+					name = l_GameObjectSaveData.name,
 					sender = "LoadingSaveFile",
 					type = CommandActionType.SetEBXFieldCommand,
 					gameObjectTransferData = { guid = s_Guid, edits = s_Edits }
@@ -1304,6 +1307,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BlueprintName then
 					table.insert(s_SaveFileCommands, {
 						guid = s_Guid,
+						name = l_GameObjectSaveData.name,
 						sender = "LoadingSaveFile",
 						type = CommandActionType.SetObjectNameCommand,
 						gameObjectTransferData = { guid = s_Guid, name = l_GameObjectSaveData.name }
@@ -1313,6 +1317,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				if l_GameObjectSaveData.isEnabled == false then
 					table.insert(s_SaveFileCommands, {
 						guid = s_Guid,
+						name = l_GameObjectSaveData.name,
 						sender = "LoadingSaveFile",
 						type = CommandActionType.DisableGameObjectCommand,
 						gameObjectTransferData = { guid = s_Guid }

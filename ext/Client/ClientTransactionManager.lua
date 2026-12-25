@@ -369,17 +369,14 @@ function ClientTransactionManager:OnServerCommandRefused(p_Json)
 	end
 end
 
----Names what the project load left out, as a refused command of the author. A page that boots later asks for it.
+---Shows what the project load left out, as refused commands of the author. A page that boots later asks for it.
 function ClientTransactionManager:ReportRefusedInLoad()
 	if not WebUpdater.m_TakesResponses then
 		return
 	end
 
-	for l_Reason, _ in pairs(self.m_RefusedInLoad or {}) do
-		WebUpdater:AddUpdate('CommandRefused', {
-			type = CommandActionType.SpawnGameObjectCommand,
-			reason = 'Not loaded, and the next save removes it from the project: ' .. l_Reason
-		})
+	for l_Text, _ in pairs(self.m_RefusedInLoad or {}) do
+		WebUpdater:AddUpdate('CommandRefused', { type = CommandActionType.SpawnGameObjectCommand, reason = l_Text })
 	end
 end
 
