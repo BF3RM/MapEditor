@@ -1704,11 +1704,22 @@ local function HasLiveEntity(p_GameObject)
 	return false
 end
 
----Takes out an object that the game made, when the game destroyed the last entity of it.
+---Forgets a destroyed entity, because a new one can get its instanceId. Takes out an object that the game made, when the
+---game destroyed the last entity of it.
 ---@param p_GameEntity GameEntity
 function GameObjectManager:OnEntityDestroyed(p_GameEntity)
-	local s_GameObject = self.m_EntityOwners[p_GameEntity.instanceId]
+	local s_InstanceId = p_GameEntity.instanceId
+	local s_GameObject = self.m_EntityOwners[s_InstanceId]
 	local s_Destroyed = nil
+
+	if self.m_PendingEntities[s_InstanceId] == p_GameEntity then
+		self.m_PendingEntities[s_InstanceId] = nil
+	end
+
+	if s_GameObject ~= nil and s_GameObject.gameEntities[s_InstanceId] == p_GameEntity then
+		self.m_EntityOwners[s_InstanceId] = nil
+		self.m_ProcessedEntities[s_InstanceId] = nil
+	end
 
 	while s_GameObject ~= nil and s_GameObject.isMadeInPlay and s_GameObject.origin == GameObjectOriginType.Vanilla and
 		not HasLiveEntity(s_GameObject) do
@@ -1761,10 +1772,13 @@ function GameObjectManager:ForgetEntitiesOf(p_GameObject)
 
 	if p_GameObject.gameEntities ~= nil then
 		for l_InstanceId, _ in pairs(p_GameObject.gameEntities) do
-			self.m_EntityOwners[l_InstanceId] = nil
-			self.m_ProcessedEntities[l_InstanceId] = nil
-			self.m_PendingEntities[l_InstanceId] = nil
-			s_Dropped = s_Dropped + 1
+			-- The instanceId of a destroyed entity can belong to an entity of another object now.
+			if self.m_EntityOwners[l_InstanceId] == p_GameObject then
+				self.m_EntityOwners[l_InstanceId] = nil
+				self.m_ProcessedEntities[l_InstanceId] = nil
+				self.m_PendingEntities[l_InstanceId] = nil
+				s_Dropped = s_Dropped + 1
+			end
 		end
 	end
 
