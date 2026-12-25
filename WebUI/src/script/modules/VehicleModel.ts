@@ -1,5 +1,5 @@
 import { asList } from './VEXT';
-import { request, vehicleArgs } from './Gameplay';
+import { gameplay, request, vehicleArgs } from './Gameplay';
 import type { GameplayAsset, GameplayRow, RecordRef } from './Gameplay';
 import { readRecord, referenceAt, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
@@ -217,11 +217,13 @@ export async function readVehicle(asset: GameplayAsset): Promise<VehicleModel> {
 	const read = await Promise.all(
 		asList<RecordReply>(reply.records).map(async (record) => ({ record, owner: await readRecord(record, null) }))
 	);
+	const isCopy = !!gameplay.sources[asset.row.instance.toLowerCase()];
 	const made: (VehicleRecord | null)[] = [];
 	for (const { record, owner } of read) {
 		const parent = record.parent ? made[record.parent - 1] : null;
 		const { type, field, isShared, isExcluded } = record;
 		const isLeftOut = !owner || isExcluded || (!!record.parent && !parent);
+		if (owner) owner.isInherited = isCopy && isShared;
 		made.push(isLeftOut ? null : { owner: owner!, type, parent, field, isShared, seat: -1 });
 	}
 	const records = made.filter(Boolean) as VehicleRecord[];

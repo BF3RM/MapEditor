@@ -11,6 +11,8 @@ import type { FieldTarget, GameplayAsset, GameplayChange, GameplayLink } from '.
 export interface Owner {
 	partition: string;
 	instance: Instance;
+	// A copied vehicle uses this record together with its source. A change of it is a change of the source.
+	isInherited?: boolean;
 }
 
 export interface RefValue {
@@ -198,7 +200,7 @@ export function restoreField(owner: Owner, field: string, name = field) {
 
 // The project's changes to these records.
 export function changesIn(...owners: (Owner | null)[]): GameplayChange[] {
-	const guids = owners.filter(Boolean).map((owner) => guidOf(owner!));
+	const guids = owners.filter((owner) => owner && !owner.isInherited).map((owner) => guidOf(owner!));
 	return gameplay.changes.filter((change) => !change.redirect && guids.includes(change.instance.toLowerCase()));
 }
 

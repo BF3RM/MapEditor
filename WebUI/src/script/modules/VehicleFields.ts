@@ -31,7 +31,8 @@ export interface VehicleSetting extends Setting {
 }
 
 function stateOf(owner: Owner, field: string) {
-	return fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+	const state = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+	return owner.isInherited ? { value: state.value, stock: state.value } : state;
 }
 
 function hasField(owner: Owner, field: string) {
