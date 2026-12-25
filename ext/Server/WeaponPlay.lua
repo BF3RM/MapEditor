@@ -53,8 +53,10 @@ function WeaponPlay:Start(p_Player, p_Args, p_Transform)
 		return s_Error
 	end
 
-	if p_Player.selectedKit == nil or p_Player.customization == nil then
-		return 'Deploy once in this level first, so your soldier has a kit.'
+	local s_HasKit, s_KitError = AuthorSoldier.GiveKit(p_Player)
+
+	if not s_HasKit then
+		return s_KitError
 	end
 
 	local s_Session = self.m_Sessions[p_Player.id] or { previous = AuthorSoldier.Read(p_Player) }
@@ -115,11 +117,7 @@ function WeaponPlay:OnStop(p_Player)
 
 	self.m_Sessions[p_Player.id] = nil
 	AuthorSoldier.AllowOutside(self, next(self.m_Sessions) ~= nil)
-	AuthorSoldier.Remove(p_Player)
-
-	if s_Session.previous ~= nil then
-		AuthorSoldier.Restore(p_Player, s_Session.previous)
-	end
+	AuthorSoldier.GiveBack(p_Player, s_Session.previous)
 end
 
 ---A soldier that dies during Play comes back where Play started.

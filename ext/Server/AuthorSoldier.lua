@@ -31,6 +31,34 @@ function AuthorSoldier.Remove(p_Player)
 	end
 end
 
+---Gives a player who has not deployed in this level yet the first kit of the own team.
+---@return boolean|nil ok, string|nil error
+function AuthorSoldier.GiveKit(p_Player)
+	if p_Player.selectedKit ~= nil and p_Player.customization ~= nil then
+		return true
+	end
+
+	local s_Iterator = EntityManager:GetIterator('ServerTeamEntity')
+	local s_Entity = s_Iterator:Next()
+
+	while s_Entity ~= nil do
+		local s_Data = TeamEntityData(s_Entity.data)
+		local s_Team = s_Data.id == p_Player.teamId and s_Data.team or nil
+		local s_Kit = s_Team ~= nil and s_Team.soldierCustomization[1] or nil
+
+		if s_Kit ~= nil and s_Team.soldier ~= nil then
+			p_Player.selectedKit = s_Team.soldier
+			p_Player:SelectUnlockAssets(VeniceSoldierCustomizationAsset(s_Kit), {})
+
+			return true
+		end
+
+		s_Entity = s_Iterator:Next()
+	end
+
+	return nil, 'Deploy once in this level first, so your soldier has a kit.'
+end
+
 ---@return SoldierEntity|nil
 function AuthorSoldier.Spawn(p_Player, p_Transform)
 	local s_Soldier = p_Player:CreateSoldier(p_Player.selectedKit, p_Transform)
@@ -86,6 +114,24 @@ function AuthorSoldier.Read(p_Player)
 	end
 
 	return s_State
+end
+
+---Ends the soldier of Play.
+---@param p_Previous table|nil the soldier that the player had before it, from Read
+function AuthorSoldier.GiveBack(p_Player, p_Previous)
+	local s_Soldier = p_Player.soldier
+
+	if p_Previous == nil and s_Soldier ~= nil and s_Soldier.isAlive then
+		-- Only after a death the game shows the deployment screen again.
+		s_Soldier:Kill()
+		return
+	end
+
+	AuthorSoldier.Remove(p_Player)
+
+	if p_Previous ~= nil then
+		AuthorSoldier.Restore(p_Player, p_Previous)
+	end
 end
 
 function AuthorSoldier.Restore(p_Player, p_State)

@@ -110,9 +110,63 @@ local function m_Stand(p_Point, p_Forward, p_Bounds, p_IsBoat)
 	return LinearTransform(s_Left, Vec3(0, 1, 0), p_Forward, s_Ground - Vec3(0, p_Bounds.min.y - 0.2, 0))
 end
 
----A free place before the camera, or close to it, that looks where the camera looks.
+---A free place at a point or close to it, with nothing between it and p_From.
 ---@return LinearTransform|nil
-local function m_FindPlace(p_Camera, p_Bounds, p_Kind)
+local function m_FindAround(p_From, p_Point, p_Forward, p_Bounds, p_Kind)
+	local s_Length = p_Bounds.max.z - p_Bounds.min.z
+
+	for l_Ring = 0, 6 do
+		for i = 0, l_Ring == 0 and 0 or 11 do
+			local s_Angle = i * math.pi / 6
+			local s_Point = p_Point + Vec3(math.cos(s_Angle), 0, math.sin(s_Angle)) * (l_Ring * s_Length)
+
+			if m_Hit(p_From, s_Point, SOLID) == nil then
+				local s_Place = m_Stand(s_Point, p_Forward, p_Bounds, p_Kind == 'boat')
+
+				if s_Place ~= nil then
+					return s_Place
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+---A free place where vehicles spawn in this level: those of this vehicle first, then the nearest ones.
+---@return LinearTransform|nil
+local function m_FindSpawn(p_From, p_Forward, p_Vehicle, p_Bounds, p_Kind)
+	local s_Instance = tostring(p_Vehicle.instance):lower()
+	local s_Spawns = {}
+
+	for _, l_Place in ipairs(VehicleRecords:Places()) do
+		local s_Point = Vec3(l_Place.at[1], l_Place.at[2] + 2, l_Place.at[3])
+		table.insert(s_Spawns, { point = s_Point, distance = (s_Point - p_From).magnitude,
+			isOwn = l_Place.vehicle.instance == s_Instance })
+	end
+
+	table.sort(s_Spawns, function(p_A, p_B)
+		if p_A.isOwn ~= p_B.isOwn then
+			return p_A.isOwn
+		end
+
+		return p_A.distance < p_B.distance
+	end)
+
+	for _, l_Spawn in ipairs(s_Spawns) do
+		local s_Place = m_FindAround(l_Spawn.point, l_Spawn.point, p_Forward, p_Bounds, p_Kind)
+
+		if s_Place ~= nil then
+			return s_Place
+		end
+	end
+
+	return nil
+end
+
+---A free place before the camera, or close to it, that looks where the camera looks. Without one it is where vehicles spawn.
+---@return LinearTransform|nil
+local function m_FindPlace(p_Camera, p_Vehicle, p_Bounds, p_Kind)
 	-- A camera looks along its negative forward axis, a vehicle drives along its positive one.
 	local s_Forward = Vec3(-p_Camera.forward.x, 0, -p_Camera.forward.z)
 
@@ -131,23 +185,8 @@ local function m_FindPlace(p_Camera, p_Bounds, p_Kind)
 			Vec3(p_Camera.trans.x, s_Height + AIR_HEIGHT, p_Camera.trans.z))
 	end
 
-	for l_Ring = 0, 6 do
-		for i = 0, l_Ring == 0 and 0 or 11 do
-			local s_Angle = i * math.pi / 6
-			local s_Point = p_Camera.trans + s_Forward * (s_Length / 2 + 6) +
-				Vec3(math.cos(s_Angle), 0, math.sin(s_Angle)) * (l_Ring * s_Length)
-
-			if m_Hit(p_Camera.trans, s_Point, SOLID) == nil then
-				local s_Place = m_Stand(s_Point, s_Forward, p_Bounds, p_Kind == 'boat')
-
-				if s_Place ~= nil then
-					return s_Place
-				end
-			end
-		end
-	end
-
-	return nil
+	return m_FindAround(p_Camera.trans, p_Camera.trans + s_Forward * (s_Length / 2 + 6), s_Forward, p_Bounds, p_Kind) or
+		m_FindSpawn(p_Camera.trans, s_Forward, p_Vehicle, p_Bounds, p_Kind)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -333,8 +372,10 @@ function VehiclePlay:Start(p_Player, p_Vehicle, p_Upgrades, p_Camera)
 		return 'The level is still loading.'
 	end
 
-	if p_Player.selectedKit == nil or p_Player.customization == nil then
-		return 'Deploy once in this level first, so your soldier has a kit.'
+	local s_HasKit, s_KitError = AuthorSoldier.GiveKit(p_Player)
+
+	if not s_HasKit then
+		return s_KitError
 	end
 
 	local s_Blueprint, s_Error = VehicleRecords:Find(p_Vehicle)
@@ -357,11 +398,11 @@ function VehiclePlay:Start(p_Player, p_Vehicle, p_Upgrades, p_Camera)
 	s_Entity:Destroy()
 
 	local s_Kind = VehicleHandling.KindOf(s_Blueprint)
-	local s_Start = m_FindPlace(p_Camera, s_Bounds, s_Kind)
+	local s_Start = m_FindPlace(p_Camera, p_Vehicle, s_Bounds, s_Kind)
 
 	if s_Start == nil then
-		return s_Kind == 'boat' and 'There is no free water before the camera. Move the camera and try again.' or
-			'There is no free ground before the camera. Move the camera and try again.'
+		return s_Kind == 'boat' and 'There is no free water before the camera or where vehicles spawn. Move the camera and try again.' or
+			'There is no free ground before the camera or where vehicles spawn. Move the camera and try again.'
 	end
 
 	local s_Session = {
@@ -790,15 +831,11 @@ function VehiclePlay:OnStop(p_Player)
 	end
 
 	local s_Session = self:End(p_Player.id)
-	AuthorSoldier.Remove(p_Player)
-
 	if s_Session.unlocks ~= nil then
 		VehicleUpgrades:Select(p_Player, s_Session.unlocks)
 	end
 
-	if s_Session.previous ~= nil then
-		AuthorSoldier.Restore(p_Player, s_Session.previous)
-	end
+	AuthorSoldier.GiveBack(p_Player, s_Session.previous)
 end
 
 function VehiclePlay:OnPlayerLeft(p_Player)
