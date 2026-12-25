@@ -709,6 +709,32 @@ local function m_SeatPairs(p_Items, p_Seats)
 	return s_Pairs
 end
 
+---The camera that the player of a seat looks through, or another one of the seat.
+---@param p_Seats table[] the slots of all seats
+---@param p_Free integer[] the cameras that no place has yet, as slot indices
+---@return integer|nil index in p_Free
+local function m_FreeCamera(p_Slots, p_Seats, p_Seat, p_Free)
+	local s_IsOfSeat, s_Other = {}, nil
+
+	for _, l_Camera in ipairs(p_Seat ~= nil and VehicleSeats:Cameras(p_Slots, p_Seats, p_Seat) or {}) do
+		s_IsOfSeat[p_Slots[l_Camera.first] or l_Camera] = true
+	end
+
+	for i, l_Index in ipairs(p_Free) do
+		local s_Slot = p_Slots[l_Index]
+
+		if s_IsOfSeat[s_Slot] then
+			if CameraComponentData(EbxEdits.Find(s_Slot.target)).isFirstPerson then
+				return i
+			end
+
+			s_Other = s_Other or i
+		end
+	end
+
+	return s_Other
+end
+
 ---Gives the objects and places of a file their parts.
 ---@param p_Note table|nil what the vehicle has now
 ---@return table uses item id -> { slots (indices), purpose, chosen }
@@ -787,6 +813,9 @@ local function m_Assign(p_File, p_Slots, p_Note)
 		return p_Index > 0
 	end
 
+	-- In the order of the game, so the driver is the first.
+	local s_SeatSlots = {}
+
 	-- A turret comes before its barrel, so that the barrel gets the one of its turret, and a seat before its camera.
 	for _, l_Word in ipairs({ 'Turret', 'Barrel', 'Wheel', 'Steering Wheel', 'Rotor', 'Moving Part', 'Seat', 'Camera', 'Muzzle', 'Exhaust', 'Exit', 'Round' }) do
 		local s_Pairs, s_Free, s_Order, s_Seats, s_NewSeats = {}, {}, {}, {}, {}
@@ -811,6 +840,10 @@ local function m_Assign(p_File, p_Slots, p_Note)
 
 		table.sort(s_Seats, function(p_A, p_B) return s_Order[p_A.slot] < s_Order[p_B.slot] end)
 
+		for i, l_Seat in ipairs(s_Seats) do
+			s_SeatSlots[i] = p_Slots[l_Seat.slot]
+		end
+
 		table.sort(s_Free, function(p_A, p_B) return s_Order[p_A] < s_Order[p_B] end)
 
 		for _, l_Item in ipairs(s_Items) do
@@ -823,11 +856,16 @@ local function m_Assign(p_File, p_Slots, p_Note)
 					table.insert(s_NewSeats, l_Item)
 				elseif l_Word == 'Camera' then
 					-- That of the seat that it hangs on, or the driver's.
-					for i, l_Index in ipairs(s_Free) do
-						if s_Above == nil or s_Above.purpose ~= 'Seat' or s_Above.slots[1] ~= nil and s_IsBelow(l_Index, s_Above.slots[1]) then
-							table.insert(s_Uses[l_Item.id].slots, table.remove(s_Free, i))
-							break
-						end
+					local s_Seat = s_SeatSlots[1]
+
+					if s_Above ~= nil and s_Above.purpose == 'Seat' then
+						s_Seat = p_Slots[s_Above.slots[1]]
+					end
+
+					local s_Index = m_FreeCamera(p_Slots, s_SeatSlots, s_Seat, s_Free)
+
+					if s_Index ~= nil then
+						table.insert(s_Uses[l_Item.id].slots, table.remove(s_Free, s_Index))
 					end
 				else
 					for _, l_Index in ipairs(s_Free) do

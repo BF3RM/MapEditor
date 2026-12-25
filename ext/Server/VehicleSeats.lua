@@ -171,7 +171,7 @@ local function m_Below(p_Slots, p_Above, p_Type)
 end
 
 ---The cameras of a seat that every player has with its first gun. A driver has them anywhere in the vehicle.
-local function m_Cameras(p_Slots, p_Seats, p_Seat)
+function VehicleSeats:Cameras(p_Slots, p_Seats, p_Seat)
 	local s_Holder = p_Slots[p_Seat.parent]
 	local s_Found = {}
 
@@ -704,7 +704,7 @@ end
 ---A passenger at the place of a seat, for the body, with its cameras.
 ---@return table|nil holder, string|nil error
 function VehicleSeats:CopyView(p_Op, p_Vehicle, p_Slots, p_Seats, p_Seat)
-	local s_Cameras = m_Cameras(p_Slots, p_Seats, p_Seat)
+	local s_Cameras = self:Cameras(p_Slots, p_Seats, p_Seat)
 	local s_Holder, s_Error = m_New(p_Op, p_Vehicle, 'PartComponentData')
 	local s_Parts = {}
 
@@ -919,7 +919,7 @@ function VehicleSeats:Shift(p_Op, p_Vehicle, p_Seat, p_By, p_Turn)
 	local s_Parts = { s_Turret or s_Seat }
 
 	if s_Turret == nil then
-		for _, l_Camera in ipairs(m_Cameras(s_Slots, s_Seats, s_Seat)) do
+		for _, l_Camera in ipairs(self:Cameras(s_Slots, s_Seats, s_Seat)) do
 			if not m_IsIn(s_Slots, l_Camera, s_Seat) then
 				table.insert(s_Parts, l_Camera)
 			end
@@ -1357,7 +1357,7 @@ function VehicleSeats:AddChoice(p_Op, p_Vehicle, p_Slots, p_Seats, p_Seat)
 	end
 
 	-- Every choice needs a camera.
-	for i, l_Camera in ipairs(m_Cameras(p_Slots, p_Seats, p_Seat)) do
+	for i, l_Camera in ipairs(self:Cameras(p_Slots, p_Seats, p_Seat)) do
 		for _, l_Field in ipairs(CAMERA_CHOICES) do
 			local s_Choices = p_Op:Get(l_Camera.target, l_Field)
 
