@@ -154,7 +154,17 @@ end
 --
 -- Shows position AND facing: a person-sized wire box plus a forward arrow, since a capture point
 -- or vehicle spawn placed backwards is a real mistake that a dot alone would hide.
-local function DrawPlaceholderMarker(p_Transform, p_Color)
+-- The lines are worked out once per transform: an object that moves gets a new one. Doing it in every frame for the
+-- up to 80 markers around a base took a third of the frame rate.
+local m_MarkerShapes = setmetatable({}, { __mode = 'k' })
+
+local function MarkerShape(p_Transform)
+	local s_Shape = m_MarkerShapes[p_Transform]
+
+	if s_Shape ~= nil then
+		return s_Shape
+	end
+
 	local c = p_Transform.trans
 	local s_Up = p_Transform.up
 	local s_Fwd = p_Transform.forward
@@ -171,35 +181,73 @@ local function DrawPlaceholderMarker(p_Transform, p_Color)
 		s_Top + s_Left * h + s_Fwd * h, s_Top - s_Left * h + s_Fwd * h,
 		s_Top - s_Left * h - s_Fwd * h, s_Top + s_Left * h - s_Fwd * h,
 	}
+	-- Pairs of points, one after the other.
+	local s_Lines = {}
+	local function Line(p_From, p_To)
+		s_Lines[#s_Lines + 1] = p_From
+		s_Lines[#s_Lines + 1] = p_To
+	end
 	for i = 1, 4 do
 		local j = (i % 4) + 1
-		DebugRenderer:DrawLine(s_Corners[i], s_Corners[j], p_Color, p_Color)
-		DebugRenderer:DrawLine(s_TopCorners[i], s_TopCorners[j], p_Color, p_Color)
-		DebugRenderer:DrawLine(s_Corners[i], s_TopCorners[i], p_Color, p_Color)
+		Line(s_Corners[i], s_Corners[j])
+		Line(s_TopCorners[i], s_TopCorners[j])
+		Line(s_Corners[i], s_TopCorners[i])
 	end
 
 	-- Facing arrow along +forward, at waist height.
 	local s_Mid = c + s_Up * 1.0
 	local s_Tip = s_Mid + s_Fwd * 1.2
-	DebugRenderer:DrawLine(s_Mid, s_Tip, p_Color, p_Color)
-	DebugRenderer:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 + s_Left * 0.2, p_Color, p_Color)
-	DebugRenderer:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 - s_Left * 0.2, p_Color, p_Color)
+	Line(s_Mid, s_Tip)
+	Line(s_Tip, s_Tip - s_Fwd * 0.3 + s_Left * 0.2)
+	Line(s_Tip, s_Tip - s_Fwd * 0.3 - s_Left * 0.2)
+
+	s_Shape = { lines = s_Lines, name = c + s_Up * 2.2, x = s_Mid.x, y = s_Mid.y, z = s_Mid.z }
+	m_MarkerShapes[p_Transform] = s_Shape
+
+	return s_Shape
 end
 
--- The name of a marker, above its box.
-local function DrawLabel(p_Transform, p_Text, p_Color, p_Eye)
-	local s_Point = p_Transform.trans + p_Transform.up * 2.2
-	local x, y, z = s_Point.x - p_Eye.x, s_Point.y - p_Eye.y, s_Point.z - p_Eye.z
-
-	if x * x + y * y + z * z > LABEL_DISTANCE * LABEL_DISTANCE then
-		return
+---The camera as plain numbers, read once per frame.
+---@param p_Camera LinearTransform|nil
+local function MarkerView(p_Camera)
+	if p_Camera == nil then
+		return nil
 	end
 
-	-- nil behind the camera
-	local s_Screen = ClientUtils:WorldToScreen(s_Point)
+	local s_Eye, s_Back = p_Camera.trans, p_Camera.forward -- the camera looks along -forward
 
-	if s_Screen ~= nil then
-		DebugRenderer:DrawText2D(math.floor(s_Screen.x), math.floor(s_Screen.y), p_Text, p_Color, 1.0)
+	return { x = s_Eye.x, y = s_Eye.y, z = s_Eye.z, bx = s_Back.x, by = s_Back.y, bz = s_Back.z }
+end
+
+---@param p_Text string its name, shown above the box
+local function DrawMarker(p_Transform, p_Text, p_Color, p_View)
+	local s_Shape = MarkerShape(p_Transform)
+	local s_Named = false
+
+	if p_View ~= nil then
+		local x, y, z = s_Shape.x - p_View.x, s_Shape.y - p_View.y, s_Shape.z - p_View.z
+
+		-- Behind the camera; 2 m because the box is that big.
+		if x * p_View.bx + y * p_View.by + z * p_View.bz > 2.0 then
+			return
+		end
+
+		s_Named = x * x + y * y + z * z <= LABEL_DISTANCE * LABEL_DISTANCE
+	end
+
+	local s_Lines = s_Shape.lines
+
+	for i = 1, #s_Lines, 2 do
+		DebugRenderer:DrawLine(s_Lines[i], s_Lines[i + 1], p_Color, p_Color)
+	end
+
+	if s_Named then
+		-- nil behind the camera
+		local s_Screen = ClientUtils:WorldToScreen(s_Shape.name)
+
+		if s_Screen ~= nil then
+			DebugRenderer:DrawText2D(math.floor(s_Screen.x), math.floor(s_Screen.y), p_Text, p_Color, 1.0)
+		end
 	end
 end
 
@@ -583,6 +631,7 @@ function NativeViewport:OnDraw()
 
 	local s_Overlays = self.m_Overlays
 	local s_Camera = ClientUtils:GetCameraTransform()
+	local s_View = MarkerView(s_Camera)
 
 	-- Placed-but-not-instantiated objects (cyan) — they have no entities, so nothing else draws
 	-- them. Iterates a dedicated table, not every tracked object, and the flag is checked BEFORE
@@ -592,13 +641,7 @@ function NativeViewport:OnDraw()
 			if l_GameObject ~= nil and l_GameObject.transform ~= nil and l_GameObject.isDeleted ~= true
 				and self:WithinDrawDistance(l_GameObject.transform) then
 				local s_Color = self:MarkerColor(tostring(l_GameObject.guid), m_ColorPlaceholder)
-				pcall(function()
-					DrawPlaceholderMarker(l_GameObject.transform, s_Color)
-
-					if s_Camera ~= nil then
-						DrawLabel(l_GameObject.transform, m_LevelMarkers.ShortName(l_GameObject.name), s_Color, s_Camera.trans)
-					end
-				end)
+				pcall(DrawMarker, l_GameObject.transform, m_LevelMarkers.ShortName(l_GameObject.name), s_Color, s_View)
 			end
 		end
 	end
@@ -607,8 +650,7 @@ function NativeViewport:OnDraw()
 	if s_Overlays.enabled and s_Overlays.gameplay and s_Camera ~= nil then
 		for _, l_Marker in ipairs(m_LevelMarkers:Nearest(s_Camera.trans, s_Overlays.maxDistance)) do
 			local s_Color = self:MarkerColor(l_Marker.guid, m_ColorGameplay)
-			DrawPlaceholderMarker(l_Marker.transform, s_Color)
-			DrawLabel(l_Marker.transform, l_Marker.label, s_Color, s_Camera.trans)
+			DrawMarker(l_Marker.transform, l_Marker.label, s_Color, s_View)
 		end
 	end
 
