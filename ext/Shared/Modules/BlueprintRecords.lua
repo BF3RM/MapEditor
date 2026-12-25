@@ -117,8 +117,10 @@ local function m_WriteByReplacement(p_Blueprint, p_Path, p_Value)
 		return false, 'no shipped value is recorded'
 	end
 
+	local s_Needed = EbxEdits.FindInGameMode(p_Value)
+
 	-- Only a copy of the blueprint can join the game mode (EbxEdits.JoinGameMode).
-	if EbxEdits.FindInGameMode(p_Value) ~= nil and EbxEdits.FindInGameMode(EbxEdits.Reference(p_Blueprint)) == nil then
+	if s_Needed ~= nil and s_Needed.partition.compartment > p_Blueprint.partition.compartment then
 		return false, 'the value comes from another map or from the game mode, so only single objects can have it'
 	end
 

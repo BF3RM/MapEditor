@@ -1203,7 +1203,9 @@ function EbxEdits.AddToPartition(p_New, p_Owner)
 	s_Partition:AddInstance(p_New)
 end
 
----@return DataContainer|nil container that p_Value refers to and that only the game mode has
+---A game mode can have another one inside, such as the size of a Conquest. The inner one finds what both have. It loads
+---later, so its compartment has the higher number.
+---@return DataContainer|nil container that p_Value refers to and that only the game mode has, of the innermost one
 function EbxEdits.FindInGameMode(p_Value)
 	if type(p_Value) ~= 'table' then
 		return nil
@@ -1215,13 +1217,17 @@ function EbxEdits.FindInGameMode(p_Value)
 			s_Partition.compartment < ResourceCompartment.ResourceCompartment_Dynamic_ClientOnly_Begin_ and s_Container or nil
 	end
 
+	local s_Found = nil
+
 	for _, l_Value in pairs(p_Value) do
 		local s_Container = EbxEdits.FindInGameMode(l_Value)
 
-		if s_Container ~= nil then
-			return s_Container
+		if s_Container ~= nil and (s_Found == nil or s_Container.partition.compartment > s_Found.partition.compartment) then
+			s_Found = s_Container
 		end
 	end
+
+	return s_Found
 end
 
 ---Puts a new blueprint into the partition of something that it needs and that only the game mode has, if there is one.
