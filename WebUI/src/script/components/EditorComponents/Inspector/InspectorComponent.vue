@@ -80,7 +80,13 @@
 				<template v-if="target">
 					<div
 						v-if="
-							shows('Behavior', ['Open Blueprint', gameplayLabel, 'Enabled', 'Variation', variationNames])
+							shows('Behavior', [
+								'Open Blueprint',
+								opening ? opening.label : '',
+								'Enabled',
+								'Variation',
+								variationNames
+							])
 						"
 						class="section"
 					>
@@ -89,7 +95,7 @@
 							Behavior
 						</div>
 						<div v-if="!collapsed.behavior" class="section-body">
-							<div v-if="gameplayLabel" class="action" @click="onOpenGameplay">{{ gameplayLabel }}</div>
+							<div v-if="opening" class="action" @click="opening.open()">{{ opening.label }}</div>
 							<div class="action" @click="onOpenBlueprint">Open Blueprint</div>
 							<div class="field">
 								<span class="label">Enabled</span>
@@ -242,7 +248,7 @@ import SetEBXFieldCommand, { recordEdit } from '@/script/commands/SetEBXFieldCom
 import { describe, IEbxRecordDraft, withId, withSteps } from '@/script/modules/StructuralOverrides';
 import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
 import { gameplayKind } from '@/script/types/Blueprint';
-import { showGameplay, kindLabels } from '@/script/modules/Gameplay';
+import { openingOf } from '@/script/modules/OpenObject';
 import { GameObject } from '@/script/types/GameObject';
 import MaterialInspector from './MaterialInspector.vue';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
@@ -446,27 +452,8 @@ export default class InspectorComponent extends EditorComponent {
 			: 'properties';
 	}
 
-	get gameplayLabel() {
-		const typeName = this.target && this.target.blueprintCtrRef.typeName;
-		if (typeName === 'EffectBlueprint') return 'Open effect';
-		const kind = typeName && gameplayKind(typeName);
-		return kind ? 'Open in ' + kindLabels[kind] : '';
-	}
-
-	onOpenGameplay() {
-		if (!this.target) return;
-		const ref = this.target.blueprintCtrRef;
-		const isEffect = ref.typeName === 'EffectBlueprint';
-		const kind = isEffect ? 'effect' : gameplayKind(ref.typeName);
-		if (!kind) return;
-		showGameplay({
-			kind,
-			path: ref.name.toLowerCase(),
-			partition: ref.partitionGuid.toString(),
-			instance: ref.instanceGuid.toString(),
-			// Every object with this effect opens the same document.
-			placement: isEffect ? undefined : this.target.guid.toString()
-		});
+	get opening() {
+		return this.target && openingOf(this.target);
 	}
 
 	onOpenBlueprint() {

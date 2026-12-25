@@ -662,7 +662,8 @@ export default class DockHost extends Vue {
 			item.gameplay = target;
 			item.id += ':' + (target.instance || path).toLowerCase();
 			if (target.variant) item.id += ':' + target.variant;
-			if (placement) {
+			// All places of a vehicle share its document.
+			if (placement && kind !== 'vehicle') {
 				item.id += ':' + placement;
 			}
 		}
