@@ -257,6 +257,32 @@ local function m_Keys(p_Op, p_Vehicle)
 		{ s_Seat, 'InputMapping', s_Mapping }, { s_Seat, 'InputCurves', s_Curves } }
 end
 
+---What Start writes besides the new parts.
+---@return table[] changes { target, field }
+local function m_Switched(p_Vehicle)
+	local s_Changes = m_Changes(p_Vehicle, m_Fields({ MotionDamping = true, CenterOfMassHandlingOffset = true, GravityModifier = true }))
+	local _, s_Seats = VehicleSeats:Read(p_Vehicle)
+
+	for _, l_Field in ipairs({ 'InputConceptDefinition', 'InputMapping', 'InputCurves' }) do
+		table.insert(s_Changes, { s_Seats[1].target, l_Field })
+	end
+
+	return s_Changes
+end
+
+local function m_IsPropeller(p_Part)
+	local s_Part = EbxEdits.Typed(EbxEdits.Find(p_Part))
+
+	return s_Part:Is('EngineComponentData') and EbxEdits.Typed(EngineComponentData(s_Part).config):Is('PropellerEngineConfigData')
+end
+
+---False for a copy that is older than the hovering of its source.
+local function m_WasMadeHovering(p_Vehicle)
+	local s_Damping = GameplayEdits:StockValue(VehicleRecords:Records(p_Vehicle, 'VehicleConfigData')[1], 'MotionDamping')
+
+	return s_Damping ~= nil and VehicleParts:IsNew(s_Damping)
+end
+
 ---{ vehicle, isOn }: the op 'hover'. Without isOn the vehicle moves again as the one that it was made from.
 ---@return table|nil result, string|nil error
 function VehicleHover:Switch(p_Op, p_Args)
@@ -275,9 +301,12 @@ function VehicleHover:Switch(p_Op, p_Args)
 		return nil, 'This vehicle stands on the ground and cannot move. Start from one that drives or flies.'
 	end
 
+	local s_Source = VehicleParts:SourceOf(s_Vehicle)
 	local s_Ok = nil
 
-	if p_Args.isOn then
+	if p_Args.isOn == (s_Source ~= nil and self:Records(s_Source) ~= nil) and p_Args.isOn == m_WasMadeHovering(s_Vehicle) then
+		s_Ok, s_Error = VehicleParts:TakeBack(p_Op, s_Vehicle, m_Switched(s_Vehicle), m_IsPropeller)
+	elseif p_Args.isOn then
 		s_Ok, s_Error = self:Start(p_Op, s_Vehicle)
 	else
 		s_Ok, s_Error = self:Stop(p_Op, s_Vehicle)
@@ -340,19 +369,6 @@ function VehicleHover:Start(p_Op, p_Vehicle)
 	end
 
 	return s_Ok, s_Error
-end
-
----What Start writes besides the new parts.
----@return table[] changes { target, field }
-local function m_Switched(p_Vehicle)
-	local s_Changes = m_Changes(p_Vehicle, m_Fields({ MotionDamping = true, CenterOfMassHandlingOffset = true, GravityModifier = true }))
-	local _, s_Seats = VehicleSeats:Read(p_Vehicle)
-
-	for _, l_Field in ipairs({ 'InputConceptDefinition', 'InputMapping', 'InputCurves' }) do
-		table.insert(s_Changes, { s_Seats[1].target, l_Field })
-	end
-
-	return s_Changes
 end
 
 ---Whether a vehicle hovers, and whether the one that it was made from does.

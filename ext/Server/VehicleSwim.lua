@@ -64,19 +64,16 @@ function VehicleSwim:Read(p_Vehicle, p_Kind, p_Source)
 	return s_Swims
 end
 
----The parts with a water jet, also those that are taken away.
-local function m_Jets(p_Vehicle)
-	local s_Jets = {}
+local function m_IsJet(p_Part)
+	local s_Part = EbxEdits.Typed(EbxEdits.Find(p_Part))
 
-	for _, l_Part in ipairs(VehicleRecords:Records(p_Vehicle, 'EngineComponentData')) do
-		local s_Config = EbxEdits.Typed(EngineComponentData(EbxEdits.Find(l_Part)).config)
-
-		if s_Config:Is('JetEngineConfigData') and s_Config.isWaterJetEngine then
-			table.insert(s_Jets, l_Part)
-		end
+	if not s_Part:Is('EngineComponentData') then
+		return false
 	end
 
-	return s_Jets
+	local s_Config = EbxEdits.Typed(EngineComponentData(s_Part).config)
+
+	return s_Config:Is('JetEngineConfigData') and s_Config.isWaterJetEngine
 end
 
 ---{ vehicle, isOn }: the op 'swim'.
@@ -89,7 +86,7 @@ function VehicleSwim:Switch(p_Op, p_Args)
 		return nil, s_Error
 	end
 
-	local s_Swims = self:Read(s_Vehicle, VehicleHandling.KindOf(s_Blueprint))
+	local s_Swims = self:Read(s_Vehicle, VehicleHandling.KindOf(s_Blueprint), VehicleParts:SourceOf(s_Vehicle))
 
 	if s_Swims == nil then
 		return nil, 'Only a vehicle on wheels or tracks can learn to swim.'
@@ -105,7 +102,17 @@ function VehicleSwim:Switch(p_Op, p_Args)
 		table.insert(s_Changes, { s_Body, l_Field, l_Value })
 	end
 
-	if p_Args.isOn and not s_Swims.stock then
+	-- False for a copy that is older than the swimming of its source.
+	local s_WasMadeSo = m_IsThere(GameplayEdits:StockValue(s_Config, 'FloatPhysics')) == p_Args.isOn
+
+	if s_WasMadeSo and s_Swims.stock == p_Args.isOn then
+		table.insert(s_Changes, { s_Config, 'FloatPhysics' })
+		local s_Back, s_BackError = VehicleParts:TakeBack(p_Op, s_Vehicle, s_Changes, m_IsJet)
+
+		return s_Back and { copied = p_Op.m_Copied } or nil, s_BackError
+	end
+
+	if p_Args.isOn then
 		local s_Ok, s_AddError = self:Add(p_Op, s_Vehicle, s_Config)
 
 		if not s_Ok then
@@ -114,12 +121,12 @@ function VehicleSwim:Switch(p_Op, p_Args)
 
 		s_Changes = { { s_Body, 'WaterDamage', 0 } }
 	else
-		-- The game's own swimmers get their parts back.
 		table.insert(s_Changes, { s_Config, 'FloatPhysics', EbxEdits.NULL_REFERENCE })
 
-		for _, l_Jet in ipairs(m_Jets(s_Vehicle)) do
+		-- Also a jet that is off while the vehicle hovers.
+		for _, l_Jet in ipairs(VehicleRecords:Records(s_Vehicle, 'EngineComponentData')) do
 			-- Without its hull it sinks, so a jet of the game can stay.
-			if GameplayEdits.m_Copies[GameplayEdits:OriginalOf(l_Jet).instance] ~= nil then
+			if m_IsJet(l_Jet) and VehicleParts:IsNew(l_Jet) then
 				local s_Gone, s_GoneError = VehicleSeats:SetPart(p_Op, s_Vehicle,
 					VehicleRecords:Records(s_Vehicle, 'ChassisComponentData')[1], nil, l_Jet)
 
@@ -130,7 +137,7 @@ function VehicleSwim:Switch(p_Op, p_Args)
 		end
 
 		-- Back to what the game has.
-		for _, l_Change in ipairs(p_Args.isOn == s_Swims.stock and s_Changes or {}) do
+		for _, l_Change in ipairs(s_Swims.stock and {} or s_Changes) do
 			l_Change[3] = GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Change[1]), l_Change[2])
 		end
 	end

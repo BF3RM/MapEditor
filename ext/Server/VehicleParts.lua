@@ -118,6 +118,61 @@ function VehicleParts:Rebuild(p_Op, p_Vehicle, p_Changes)
 	return s_Ok, s_Error
 end
 
+---The vehicle that a copy was made from, nil for one of the game.
+function VehicleParts:SourceOf(p_Vehicle)
+	local s_Copy = GameplayEdits.m_Copies[tostring(p_Vehicle.instance):lower()]
+
+	return s_Copy ~= nil and { partition = s_Copy.sourcePartition, instance = s_Copy.source } or nil
+end
+
+---True for a record that the editor made, not for a copy of one of the game.
+function VehicleParts:IsNew(p_Record)
+	return GameplayEdits.m_Copies[GameplayEdits:OriginalOf(p_Record).instance] ~= nil
+end
+
+---Gives a vehicle again the parts and values that it was made with, after a switch.
+---@param p_Changes table[] { target, field }: what the switch writes besides the parts
+---@param p_IsIts fun(p_Part: table): boolean true for a part of the switch
+---@return boolean|nil ok, string|nil error
+function VehicleParts:TakeBack(p_Op, p_Vehicle, p_Changes, p_IsIts)
+	local s_Chassis = VehicleRecords:Records(p_Vehicle, 'ChassisComponentData')[1]
+	local s_Now = GameplayEdits:CurrentValue(s_Chassis, 'Components')
+	local s_IsThere, s_IsStock, s_Parts = {}, {}, {}
+	local s_Changes = {}
+
+	for _, l_Part in ipairs(s_Now) do
+		s_IsThere[l_Part.instance] = true
+	end
+
+	for _, l_Part in ipairs(GameplayEdits:StockValue(s_Chassis, 'Components')) do
+		s_IsStock[l_Part.instance] = true
+
+		if s_IsThere[l_Part.instance] or p_IsIts(l_Part) then
+			table.insert(s_Parts, l_Part)
+		end
+	end
+
+	-- Other parts that the author added or took away stay so.
+	for _, l_Part in ipairs(s_Now) do
+		if not s_IsStock[l_Part.instance] and not p_IsIts(l_Part) then
+			table.insert(s_Parts, l_Part)
+		end
+	end
+
+	for _, l_Change in ipairs(p_Changes) do
+		table.insert(s_Changes, { l_Change[1], l_Change[2], GameplayEdits:StockValue(l_Change[1], l_Change[2]) })
+	end
+
+	table.insert(s_Changes, { s_Chassis, 'Components', s_Parts })
+	local s_Ok, s_Error = self:Rebuild(p_Op, p_Vehicle, s_Changes)
+
+	if not s_Ok then
+		return nil, s_Error
+	end
+
+	return VehicleSeats:Count(p_Op, p_Vehicle)
+end
+
 VehicleParts = VehicleParts()
 
 return VehicleParts

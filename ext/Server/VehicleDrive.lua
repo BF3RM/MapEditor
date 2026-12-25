@@ -836,13 +836,6 @@ local function m_IsStock(p_State, p_Id)
 	return true
 end
 
----The vehicle that this one was made from, or nil for one of the game.
-local function m_SourceOf(p_Vehicle)
-	local s_Copy = GameplayEdits.m_Copies[tostring(p_Vehicle.instance):lower()]
-
-	return s_Copy ~= nil and { partition = s_Copy.sourcePartition, instance = s_Copy.source } or nil
-end
-
 ---The correction from a test drive of the vehicle or of the one that it was made from.
 local function m_NoteOf(p_Vehicle)
 	while p_Vehicle ~= nil do
@@ -852,7 +845,7 @@ local function m_NoteOf(p_Vehicle)
 			return s_Note
 		end
 
-		p_Vehicle = m_SourceOf(p_Vehicle)
+		p_Vehicle = VehicleParts:SourceOf(p_Vehicle)
 	end
 
 	return nil
@@ -928,7 +921,7 @@ end
 ---The state of the vehicle that this one was made from, as it is now. The author compares with it. nil for a vehicle of the
 ---game, and when the two move in different ways.
 function VehicleDrive:SourceState(p_Vehicle, p_State)
-	local s_Source = m_SourceOf(p_Vehicle)
+	local s_Source = VehicleParts:SourceOf(p_Vehicle)
 	local s_State = s_Source ~= nil and self:State(s_Source) or nil
 
 	return s_State ~= nil and s_State.kind == p_State.kind and s_State or nil
@@ -1044,7 +1037,7 @@ function VehicleDrive:Handling(p_Vehicle)
 	end
 
 	local s_Drive = self:Measured(p_Vehicle, s_State)
-	local s_Source = m_SourceOf(p_Vehicle)
+	local s_Source = VehicleParts:SourceOf(p_Vehicle)
 	local s_SourceState = self:SourceState(p_Vehicle, s_State)
 	local s_Hovering = VehicleHover:Read(p_Vehicle, s_State.kind, s_Source)
 
