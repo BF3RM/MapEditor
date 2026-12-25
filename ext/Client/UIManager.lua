@@ -7,6 +7,8 @@ local m_NativeViewport = require "NativeViewport"
 
 -- The visual environment behind the deploy screen. It makes the level dark, blurred and grey.
 local DEPLOY_EFFECT_PRIORITY = 10000001
+-- The crosshair of a soldier.
+local WEAPON_GRAPH = 'UI/Flow/Graph/Ingame/Soldier/UIWeaponGraphMP'
 
 local function m_SetDeployEffect(p_Enabled)
 	for _, l_State in pairs(VisualEnvironmentManager:GetStates()) do
@@ -431,12 +433,31 @@ function UIManager:ShowPanels()
 	self.m_ForceMouseFrames = 8
 end
 
+---The game hides the crosshair of a soldier without input, and shows it when he can shoot again. In Play the player is in a
+---vehicle by then, so its sights would stay hidden. The start of a round shows the crosshair too.
+local function _ShowCrosshair()
+	local s_Iterator = EntityManager:GetIterator('ClientUIGraphEntity')
+	local s_Entity = s_Iterator:Next()
+
+	while s_Entity ~= nil do
+		local s_Graph = UIGraphEntityData(s_Entity.data).graphAsset
+
+		if s_Graph ~= nil and UIGraphAsset(s_Graph).name == WEAPON_GRAPH then
+			s_Entity:FireEvent('StartRound')
+			return
+		end
+
+		s_Entity = s_Iterator:Next()
+	end
+end
+
 ---Gives the input to the game.
 function UIManager:HidePanels()
 	NetEvents:SendLocal('DisableInputRestriction')
 	self:SetEditorMode(EditorMode.Playing)
 	WebUI:DisableMouse()
 	WebUI:DisableKeyboard()
+	_ShowCrosshair()
 	-- No flight now, or the next release of the right button in the game would give the input to the page.
 	self.m_MovementActive = false
 end
