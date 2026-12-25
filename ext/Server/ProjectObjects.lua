@@ -370,18 +370,18 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The project
 
----The objects that the level's placed objects use, also inside the author's own assets, those of the gameplay edits, such
----as the source of a new vehicle, and the textures of the ground.
-function ProjectObjects:ExportForProject()
-	local s_Placed = GameplayEdits:UsedPartitions()
+---The partitions of the game that placed objects use, also inside the author's own assets.
+---@return table<string, boolean>
+function ProjectObjects:PartitionsOf(p_Objects)
+	local s_Placed = {}
 
-	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
+	for _, l_GameObject in pairs(p_Objects) do
 		if l_GameObject.origin == GameObjectOriginType.Custom and not l_GameObject.isDeleted then
 			s_Placed[_Lower(l_GameObject.blueprintCtrRef.partitionGuid)] = true
 		end
 	end
 
-	for l_Name in pairs(AssetManager:AssetsUsedBy(GameObjectManager.m_GameObjects)) do
+	for l_Name in pairs(AssetManager:AssetsUsedBy(p_Objects)) do
 		for _, l_Member in ipairs(AssetFactory:Effective(AssetFactory:GetRecipe(l_Name)) or {}) do
 			if l_Member.blueprint ~= nil and l_Member.blueprint.partitionGuid ~= nil then
 				s_Placed[_Lower(l_Member.blueprint.partitionGuid)] = true
@@ -389,6 +389,15 @@ function ProjectObjects:ExportForProject()
 		end
 	end
 
+	return s_Placed
+end
+
+---The objects that the project uses: those of the placed objects, those of the gameplay edits, such as the source of a new
+---vehicle, and the textures of the ground.
+---@param p_Placed table|nil the placed objects, by default those of the project
+function ProjectObjects:ExportForProject(p_Placed)
+	local s_Placed = self:PartitionsOf(p_Placed or LeftOutObjects:WithLevel())
+	local s_Edited = GameplayEdits:UsedPartitions()
 	local s_Records = {}
 	local s_Textures = ShaderEditServer:OtherTextures()
 
@@ -396,7 +405,7 @@ function ProjectObjects:ExportForProject()
 		local s_IsUsed = l_Object.bundle ~= nil and s_Textures[_Lower(l_Object.item.name)]
 
 		for _, l_Partition in ipairs(l_Object.blueprints or {}) do
-			s_IsUsed = s_IsUsed or s_Placed[_Lower(l_Partition)]
+			s_IsUsed = s_IsUsed or s_Placed[_Lower(l_Partition)] or s_Edited[_Lower(l_Partition)]
 		end
 
 		if s_IsUsed then

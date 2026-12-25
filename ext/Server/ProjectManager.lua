@@ -790,7 +790,9 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		GameplayProject:Restore(s_ProjectSave)
 		LevelConnectionsProject:Restore(s_ProjectSave)
 
-		self:CreateAndExecuteImitationCommands(AssetParts:GatherSaved(s_Objects))
+		s_Objects = AssetParts:GatherSaved(s_Objects)
+		LeftOutObjects:Begin(s_Objects)
+		self:CreateAndExecuteImitationCommands(s_Objects)
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
 	end
 end
@@ -1104,10 +1106,12 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 	end
 
 	for l_Guid, l_Saved in pairs(self.m_MapChanges) do
-		if GameObjectManager:GetGameObject(l_Guid) == nil then
+		if GameObjectManager:GetGameObject(l_Guid) == nil and not LeftOutObjects:IsRemoved(l_Guid) then
 			table.insert(s_GameObjectSaveDatas, l_Saved)
 		end
 	end
+
+	LeftOutObjects:AddToSave(s_GameObjectSaveDatas)
 
 	-- Restore creation order from the guid-keyed (i.e. unordered) walk above. Lua's table.sort is
 	-- NOT stable, so equal timestamps would come out in an arbitrary — and differently arbitrary

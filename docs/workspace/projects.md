@@ -100,6 +100,16 @@ Each save captures the editable records, terrain base and edited tiles, ordered 
 
 Prune expired saves only after a successful commit. Protect snapshots and files used by active builds and exports until those jobs finish. Reclaim a file only when no retained save, working edit, recovery or undo record, or active job references it. Expiring a save must leave the latest playable build available.
 
+### Objects that do not load
+
+A level can lack what a project places: an object of another map, a part of a game mode or a mod, or an old prefab that cannot be placed any more. `ext/Server/LeftOutObjects.lua` holds the saved objects that the load could not make, with the changed parts of a prefab, and each save writes them again. The project also keeps what they need: the recipe of the prefab, the objects of other maps and the wires. When the level has everything again, the next load makes them at their places with their changes.
+
+- The Output Log has one line for each reason. It says why, and that the project keeps the objects.
+- **Remove from the project** in this line takes them out with the next save. Undo puts them back. All authors see the same state.
+- An object inside another one that did not load is left out with it.
+- A build succeeds without them and names them in its result.
+- A changed value that an object does not accept is not kept. The Output Log says that the next save removes it.
+
 ### Portable projects
 
 **File → Export Project** downloads one editable archive from the server. Take a consistent snapshot of `Project.sqlite` and include the source files and resolved project dependencies it references under `Assets/` and `Dependencies/`. Include the retained saves and named checkpoints as of export start. Preserve pending edits separately. Leave out `Cache/` and `Builds/`. Keep references to installed game content and resolve them against the recipient’s installation.

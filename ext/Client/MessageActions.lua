@@ -39,6 +39,7 @@ function MessageActions:RegisterVars()
 	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
 	self.ListAssetsMessage = self.ListAssets
 	self.ListAssetVersionsMessage = self.ListAssetVersions
+	self.SetLeftOutRemovedMessage = self.SetLeftOutRemoved
 end
 
 ---{ name, members?, connections?, ops? }
@@ -62,6 +63,12 @@ end
 ---{ name }
 function MessageActions:RestoreAsset(p_Message)
 	NetEvents:SendLocal('AssetManager:Restore', p_Message.name)
+	return CARResponseType.Success
+end
+
+---{ line, isRemoved }
+function MessageActions:SetLeftOutRemoved(p_Message)
+	NetEvents:SendLocal('LeftOutObjects:SetRemoved', p_Message.line, p_Message.isRemoved)
 	return CARResponseType.Success
 end
 

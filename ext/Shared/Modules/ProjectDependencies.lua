@@ -631,7 +631,7 @@ function ProjectDependencies:Add(p_Player, p_Item)
 	self:Answer(p_Player, 'add', s_Record.id, nil)
 end
 
----Refused while a placed object uses the partition: it would not load after the next level load.
+---Refused while an object of the project uses the partition: it would not load after the next level load.
 function ProjectDependencies:OnRemove(p_Player, p_Id)
 	local s_Id = tostring(p_Id):lower()
 
@@ -640,7 +640,7 @@ function ProjectDependencies:OnRemove(p_Player, p_Id)
 		return
 	end
 
-	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
+	for _, l_GameObject in ipairs(LeftOutObjects:WithLevel()) do
 		local s_Ref = l_GameObject.blueprintCtrRef
 
 		if s_Ref ~= nil and tostring(s_Ref.partitionGuid):lower() == s_Id then

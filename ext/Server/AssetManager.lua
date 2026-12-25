@@ -949,6 +949,10 @@ function AssetManager:Delete(p_Name)
 		return false, 'prefab ' .. p_Name .. ' still has uses in the level; delete them first'
 	end
 
+	if self:AssetsUsedBy(LeftOutObjects:Kept())[p_Name] then
+		return false, 'The project keeps a use of the prefab ' .. p_Name .. ' that did not load. The Output Log can remove it from the project.'
+	end
+
 	for l_Name, l_Recipe in pairs(AssetFactory.m_Recipes) do
 		if l_Name ~= p_Name and AssetFactory:Dependencies(l_Recipe)[p_Name] then
 			return false, 'prefab ' .. l_Name .. ' uses ' .. p_Name
@@ -1179,12 +1183,13 @@ end
 ---Save: the recipe of every asset the project uses (so the project loads on a box whose library does
 ---not have them) and each one's baked partition (project_ebx, empty object guid). A recipe or partition
 ---that cannot be written fails the save. An asset that does not serialize keeps its editable recipe and
----has no partition, which BuildLevel reports as a missing bake.
+---has no partition, which BuildLevel reports as a missing bake. An asset of LeftOutObjects has none either, because the
+---build leaves its uses out.
 ---@return boolean ok, string|nil error, string[] assets without a bake
 function AssetManager:SaveIntoProject(p_HeaderId)
 	local s_Names = {}
 
-	for l_Name, _ in pairs(self:AssetsUsedBy(GameObjectManager.m_GameObjects)) do
+	for l_Name, _ in pairs(self:AssetsUsedBy(LeftOutObjects:WithLevel())) do
 		s_Names[#s_Names + 1] = l_Name
 	end
 
@@ -1203,10 +1208,15 @@ function AssetManager:SaveIntoProject(p_HeaderId)
 	end
 
 	local s_Unbaked = {}
+	local s_IsInLevel = self:AssetsUsedBy(GameObjectManager.m_GameObjects)
 
 	for _, l_Asset in ipairs(s_Assets) do
-		local s_Partition, s_BakeErr = self:SerializeAsset(l_Asset.recipe)
+		local s_Partition, s_BakeErr = nil, nil
 		local s_Json = nil
+
+		if s_IsInLevel[l_Asset.name] then
+			s_Partition, s_BakeErr = self:SerializeAsset(l_Asset.recipe)
+		end
 
 		if s_Partition ~= nil then
 			local s_JsonOk, s_Encoded = pcall(function() return json.encode(s_Partition) end)
@@ -1214,7 +1224,9 @@ function AssetManager:SaveIntoProject(p_HeaderId)
 			s_BakeErr = s_JsonOk and s_BakeErr or tostring(s_Encoded)
 		end
 
-		if s_Json == nil then
+		if not s_IsInLevel[l_Asset.name] then
+			m_Logger:Write('Stored asset ' .. l_Asset.name .. ' without a bake: the level could not load its uses')
+		elseif s_Json == nil then
 			m_Logger:Error('Could not bake asset ' .. l_Asset.name .. ': ' .. tostring(s_BakeErr))
 			s_Unbaked[#s_Unbaked + 1] = l_Asset.name
 		elseif not DataBaseManager:SaveProjectEbx(p_HeaderId, '', 'MapEditorAssets/' .. l_Asset.name, s_Json) then

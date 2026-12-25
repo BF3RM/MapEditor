@@ -135,6 +135,8 @@ export const signals = {
 
 	// The server refused one of this player's commands. It was not applied on any realm.
 	commandRefused: new Signal<(refusal: ICommandRefusal) => void>(),
+	// An author took objects that the level could not load out of the project, or put them back.
+	setLeftOut: new Signal<(line: { reason: string; leftOut: 'kept' | 'removed' }) => void>(),
 	// Editor knobs the ext pushes on UI init (component add allowlist, ...).
 	setEditorConfig: new Signal<(config: IEditorConfig) => void>(),
 	// Editor-authored blueprint assets (ext AssetManager): recipes pushed on join and on every change.

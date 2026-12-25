@@ -38,7 +38,6 @@ function ServerTransactionManager:RegisterVars()
 	-- when LoadState says done and its own queue is empty.
 	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
-	self.m_RefusedDuringLoad = {} -- text = true, an object with many uses has one line
 end
 
 ---What clients need to know about a project load: whether the server has finished it, and its progress.
@@ -49,29 +48,26 @@ function ServerTransactionManager:LoadState()
 		processed = self.m_LoadProcessed,
 		total = self.m_LoadingProjectLastTransactionId or 0,
 		skipped = self.m_SkippedDuringLoad,
-		refused = self.m_RefusedDuringLoad
+		refused = LeftOutObjects.m_Lines
 	}
-end
-
----Tells the authors what a project load leaves out.
----@param p_IsSaved boolean whether the next save writes it all the same
-function ServerTransactionManager:LeaveOutOfLoad(p_Text, p_IsSaved)
-	local s_Start = p_IsSaved and 'Not loaded: ' or 'Not loaded, and the next save removes it from the project: '
-
-	self.m_RefusedDuringLoad[s_Start .. p_Text] = true
 end
 
 ---@param p_Reason string|nil why the command of a project load failed
 function ServerTransactionManager:LeaveOutCommand(p_Command, p_Reason)
 	local s_GameObject = GameObjectManager:GetGameObject(p_Command.guid)
 	local s_Text = p_Reason or 'The server could not do it.'
+	local s_IsSpawn = p_Command.type == CommandActionType.SpawnGameObjectCommand
 
-	if p_Command.type ~= CommandActionType.SpawnGameObjectCommand then
+	if not s_IsSpawn then
 		s_Text = "The changes of '" .. tostring(p_Command.name) .. "'. " ..
 			(s_GameObject == nil and 'This level and game mode do not have this object.' or s_Text)
 	end
 
-	self:LeaveOutOfLoad(s_Text, s_GameObject == nil and ProjectManager.m_MapChanges[p_Command.guid] ~= nil)
+	if s_GameObject == nil then
+		LeftOutObjects:AddObject(p_Command.guid, s_Text, s_IsSpawn and p_Command.gameObjectTransferData or nil)
+	else
+		LeftOutObjects:AddLine(s_Text, false)
+	end
 end
 
 --- Client finished spawning the previous batch -> release the next one.
@@ -226,7 +222,6 @@ function ServerTransactionManager:SetLoadingProjectLastTransactionId(p_Id)
 	self.m_WaitingForBatchAck = false
 	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
-	self.m_RefusedDuringLoad = {}
 
 	-- Usually nobody is ready yet: the server loads before clients. A client that is not ready ignores it.
 	NetEvents:BroadcastLocal('ServerTransactionManager:LoadProgress', self:LoadState())
@@ -389,7 +384,12 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		-- A command that throws must not take the rest of the batch (or the frame) with it. Before
 		-- this, one bad edit -- a field name the engine type does not have -- raised out of here, the
 		-- remaining commands of the batch were never run, and the client was never told.
-		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = true, nil, CARResponseType.Failure, nil
+
+		-- An object inside one that the load left out is left out with it.
+		if l_Command.sender ~= 'LoadingSaveFile' or not LeftOutObjects:AddInside(l_Command.guid) then
+			s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+		end
 
 		if not s_Called then
 			m_Logger:Error("Command " .. tostring(l_Command.type) .. " threw: " .. tostring(s_CommandActionResult))

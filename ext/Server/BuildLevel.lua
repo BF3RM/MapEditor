@@ -1066,13 +1066,13 @@ local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data)
 	return table.concat(s_Lines, '\n')
 end
 
----@param p_Save table the project as ProjectManager:OnRequestProjectData exports it
+---@param p_Save table the project that was just saved, as ProjectManager:OnRequestProjectData exports it
 ---@return table|nil result { name, superbundle, partitions, level, world, terrain, data, where, report }. level is the
 ---request for the map of a project that began with New map (MapProject).
 ---@return string[]|nil problems every reason the project cannot be built
 function BuildLevel.Prepare(p_Save)
 	local s_Header = p_Save.header
-	local s_Objects = p_Save.data or {}
+	local s_Objects, s_LeftOut = LeftOutObjects:TakeFrom(p_Save.data or {})
 	local s_Problems = {}
 	local s_Superbundle = 'mapeditor_' .. GuidFor('project:' .. tostring(s_Header.projectName)):gsub('-', ''):sub(1, 16)
 
@@ -1091,9 +1091,10 @@ function BuildLevel.Prepare(p_Save)
 	end
 
 	-- The save leaves out the row of an asset whose bake failed, and an older row can belong to an earlier recipe.
+	local s_IsInLevel = AssetManager:AssetsUsedBy(GameObjectManager.m_GameObjects)
 	for _, l_Asset in ipairs(p_Save.assets or {}) do
 		local s_Recipe = tostring(type(l_Asset.recipe) == 'table' and l_Asset.recipe.guid or ''):upper()
-		if not s_Baked['MapEditorAssets/' .. tostring(l_Asset.name) .. '/' .. s_Recipe] then
+		if s_IsInLevel[l_Asset.name] and not s_Baked['MapEditorAssets/' .. tostring(l_Asset.name) .. '/' .. s_Recipe] then
 			local s_Blueprint, s_Error = AssetFactory:Resolve(s_Recipe)
 			local s_Reason = s_Blueprint and ' has no current bake, save again' or
 				' cannot be built. ' .. s_Error .. ' The Prefab panel can remove this part.'
@@ -1309,12 +1310,19 @@ function BuildLevel.Prepare(p_Save)
 
 	-- The mod of a level of the game carries a bundle with the placed objects that the level does not have. Rime puts those
 	-- of a new map into the bundles of the map.
-	local s_Dependencies = Dependencies(p_Save.dependencies or {}, s_Header.mapName, s_Problems)
+	local s_IsKept = ProjectObjects:PartitionsOf(LeftOutObjects:Kept())
+	local s_Records = {}
+	for _, l_Record in ipairs(p_Save.dependencies or {}) do
+		if not IsNull(l_Record.load) or not s_IsKept[Lower(l_Record.id)] then
+			table.insert(s_Records, l_Record)
+		end
+	end
+	local s_Dependencies = Dependencies(s_Records, s_Header.mapName, s_Problems)
 	local s_ObjectBundle = nil
 	local s_GameObjects = {}
 	local s_PictureBundles = {}
 
-	for _, l_Object in ipairs(p_Save[ProjectObjectsRecords.EXPORT_KEY] or {}) do
+	for _, l_Object in ipairs(ProjectObjects:ExportForProject(GameObjectManager.m_GameObjects)) do
 		if l_Object.item.picture ~= nil then
 			table.insert(s_PictureBundles, { toc = l_Object.bundle.toc, sb = l_Object.bundle.sb })
 
@@ -1401,6 +1409,7 @@ function BuildLevel.Prepare(p_Save)
 		table.insert(s_Problems, 'Place an object or edit the level before building.')
 	end
 	if #s_Problems > 0 then
+		table.insert(s_Problems, s_LeftOut)
 		return nil, s_Problems
 	end
 
@@ -1429,6 +1438,9 @@ function BuildLevel.Prepare(p_Save)
 		end
 	end
 
+	local s_Where = s_Level ~= nil and 'Add the map to a server with: mapList.add ' .. s_Map.level .. ' ' .. s_Map.modes[1] .. ' 1'
+		or WhereItWorks(s_Header, s_LevelParts, p_Save.gameplayEdits or {}, s_Data)
+
 	local s_PartitionNames = {}
 	for l_Index, l_Partition in ipairs(s_Partitions) do
 		s_PartitionNames[l_Index] = l_Partition.Name
@@ -1445,8 +1457,7 @@ function BuildLevel.Prepare(p_Save)
 		terrain = s_Terrain,
 		images = #s_Images > 0 and s_Images or nil,
 		data = s_Data,
-		where = s_Level ~= nil and 'Add the map to a server with: mapList.add ' .. s_Map.level .. ' ' .. s_Map.modes[1] .. ' 1'
-			or WhereItWorks(s_Header, s_LevelParts, p_Save.gameplayEdits or {}, s_Data),
+		where = s_LeftOut and s_LeftOut .. '\n' .. s_Where or s_Where,
 		report = {
 			project = s_Header.projectName, saveTimeStamp = s_Header.timeStamp, map = s_Header.mapName, mode = s_Header.gameModeName,
 			superbundle = s_Superbundle, partitions = s_PartitionNames, placedObjects = #s_Rods,

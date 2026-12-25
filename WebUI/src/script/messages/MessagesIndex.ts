@@ -17,3 +17,4 @@ export * from './RequestImportProjectMessage';
 export * from './RequestDeleteProjectMessage';
 export * from './AssetMessages';
 export * from './RequestBootProjectMessage';
+export * from './SetLeftOutRemovedMessage';

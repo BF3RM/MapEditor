@@ -18,7 +18,7 @@ The Content Browser lists every object of the installed game under **All maps**.
 2. `StagedBundles` sends the files to every player and loads the bundle on the server and on every client. It loads after the game mode, and a player who joins later gets it in the same place. A texture loads with the level.
 3. The browser hears which blueprints it can place (`ProjectObjects:Offer`). An object with network ids gets them first, and only when it is placed (`RegisteredCopies`), because a level has ids for 80 such objects.
 
-The project keeps a record for each object with a placement: the catalog item, the two files and the blueprints in the bundle. A save without the last placement has no record. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.
+The project keeps a record for each object with a placement: the catalog item, the two files and the blueprints in the bundle. A save without the last placement has no record. An object that the project [keeps without the level](workspace/projects.md#objects-that-do-not-load) counts as a placement. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.
 
 A ground texture of another map (**Layer Textures** in the Terrain panel) comes the same way, as an object without blueprints. So does a picture of the author: Rime makes the texture from the file (`picture` of `build_object`), and the record keeps the copy of the file in the store. The project keeps its record while an edited ground surface shows the texture.
 

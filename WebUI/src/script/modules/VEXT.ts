@@ -106,10 +106,11 @@ export default class VEXTInterface {
 				editor.history.onCommandRefused(payload || {});
 				signals.commandRefused.emit(payload || {});
 				if (payload?.type === 'SpawnGameObjectCommand') {
-					window.LogError(payload.reason);
+					window.LogError(payload.reason, { leftOut: payload.leftOut });
 					signals.openPanel.emit('output');
 				}
 			},
+			SetLeftOut: signals.setLeftOut.emit,
 			SetAssets: (payload: any) =>
 				signals.setAssets.emit({
 					full: payload?.full === true,

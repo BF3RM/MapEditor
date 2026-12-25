@@ -94,10 +94,13 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 				if s_Blueprint == nil and not ServerTransactionManager.m_LoadingInProgress then
 					return nil, CARResponseType.Failure, PlaceError('prefab', s_Asset, s_Error)
 				elseif s_Blueprint == nil then
-					-- A project that loads keeps the prefab with the other parts, because the next save would lose it. The
-					-- prefab gives the part again in another game mode, but without the local changes.
-					local s_What = s_IsChange[l_Part] and 'A local change' or 'A part'
-					ServerTransactionManager:LeaveOutOfLoad(s_What .. " of the prefab '" .. s_Asset .. "'. " .. s_Error, not s_IsChange[l_Part])
+					-- A project that loads has the prefab with the other parts. The prefab gives an unchanged part again in
+					-- another game mode.
+					if s_IsChange[l_Part] then
+						LeftOutObjects:AddPart(s_GameObjectTransferData, l_Part, "A local change of the prefab '" .. s_Asset .. "'. " .. s_Error)
+					else
+						LeftOutObjects:AddUnchangedPart(s_GameObjectTransferData, l_Part, "A part of the prefab '" .. s_Asset .. "'. " .. s_Error)
+					end
 				end
 			end
 		end

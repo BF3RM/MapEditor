@@ -472,7 +472,7 @@ function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth, p_IsPreview)
 
 	if s_DC == nil then
 		return nil, 'This level and game mode do not have ' .. tostring(p_Ref.name or p_Ref.instanceGuid) ..
-			'. Another game mode may have it.'
+			'. Another map, game mode or mod may have it.'
 	end
 
 	if not s_DC:Is('Blueprint') then

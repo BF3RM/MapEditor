@@ -21,7 +21,7 @@
 				:item="item"
 				:active="active"
 				@click.native="onClick(item)"
-				:size-dependencies="[item.expanded]"
+				:size-dependencies="[item.expanded, leftOutOf(item)]"
 				:min-item-size="20"
 			>
 				<div :class="'log-wrapper LogLevel-' + logLevelDict[item.level]">
@@ -35,6 +35,10 @@
 						<span class="log-message">
 							{{ item.message }}
 						</span>
+						<span v-if="leftOutOf(item) === 'kept'" class="link" @click.stop="removeLeftOut(item)">
+							Remove from the project
+						</span>
+						<span v-if="leftOutOf(item) === 'removed'">Removed from the project</span>
 					</div>
 					<div v-if="typeof item.message === 'object'" class="message">
 						{{ FormatTime(item.time) }} [{{ logLevelDict[item.level] }}]
@@ -59,6 +63,7 @@ import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import { signals } from '@/script/modules/Signals';
 import { ConsoleEntry, IConsoleEntry } from '@/script/types/ConsoleEntry';
 import Search from '@/script/components/widgets/Search.vue';
+import RemoveLeftOutCommand from '@/script/commands/RemoveLeftOutCommand';
 import { LOGLEVEL } from '@/script/types/Enums';
 
 // Collected at module scope so the log keeps growing while the panel is closed and is still
@@ -77,6 +82,13 @@ function addLog(logLevel: LOGLEVEL, message: any, info?: any) {
 }
 
 signals.onLog.connect(addLog);
+signals.setLeftOut.connect(({ reason, leftOut }) => {
+	for (const log of logs) {
+		if (log.message === reason && log.info) {
+			log.info.leftOut = leftOut;
+		}
+	}
+});
 
 @Component({ components: { DynamicScroller, DynamicScrollerItem, Search, EditorComponent } })
 export default class ConsoleComponent extends EditorComponent {
@@ -135,6 +147,14 @@ export default class ConsoleComponent extends EditorComponent {
 	onClick(item: ConsoleEntry) {
 		this.data.logs[item.id].expanded = !item.expanded;
 		Object.assign(item, this.data.logs[item.id]);
+	}
+
+	leftOutOf(item: ConsoleEntry) {
+		return item.info?.leftOut;
+	}
+
+	removeLeftOut(item: ConsoleEntry) {
+		window.editor.execute(new RemoveLeftOutCommand(item.message));
 	}
 
 	Inspect(obj: any) {
@@ -304,6 +324,16 @@ export default class ConsoleComponent extends EditorComponent {
 
 		.log-message {
 			color: #fff;
+		}
+
+		.link {
+			margin-left: 5px;
+			color: #65b5ed;
+			cursor: pointer;
+		}
+
+		.link:hover {
+			text-decoration: underline;
 		}
 
 		&.LogLevel-ERROR {

@@ -34,7 +34,7 @@ function ClientTransactionManager:ResetVars()
 	}
 	-- A resync was requested and its SyncClientContext has not arrived yet.
 	self.m_AwaitingSync = false
-	-- Why the last project load left out prefabs, nil until it has ended.
+	-- What the last project load left out (LeftOutObjects.m_Lines), nil until it has ended.
 	self.m_RefusedInLoad = nil
 	self.m_LastTransactionId = 0 -- Last synced transaction
 	self.m_CommandActionResults = {}
@@ -57,6 +57,7 @@ function ClientTransactionManager:RegisterEvents()
 	NetEvents:Subscribe('ServerTransactionManager:LoadProgress', self, self.OnServerLoadProgress)
 	NetEvents:Subscribe('ServerTransactionManager:CommandRefused', self, self.OnServerCommandRefused)
 	NetEvents:Subscribe('ServerTransactionManager:SyncClientContext', self, self.OnSyncClientContext)
+	NetEvents:Subscribe('LeftOutObjects:Line', self, self.OnLeftOutLine)
 end
 
 ---@param p_Message Message
@@ -375,9 +376,21 @@ function ClientTransactionManager:ReportRefusedInLoad()
 		return
 	end
 
-	for l_Text, _ in pairs(self.m_RefusedInLoad or {}) do
-		WebUpdater:AddUpdate('CommandRefused', { type = CommandActionType.SpawnGameObjectCommand, reason = l_Text })
+	for l_Text, l_State in pairs(self.m_RefusedInLoad or {}) do
+		WebUpdater:AddUpdate('CommandRefused', { type = CommandActionType.SpawnGameObjectCommand, reason = l_Text, leftOut = l_State })
 	end
+end
+
+---An author took what a line names out of the project, or put it back.
+---@param p_State 'kept'|'removed'
+function ClientTransactionManager:OnLeftOutLine(p_Text, p_State)
+	local s_Lines = self.m_RefusedInLoad or (self.m_Syncing.load or {}).refused
+
+	if s_Lines ~= nil then
+		s_Lines[p_Text] = p_State
+	end
+
+	WebUpdater:AddUpdate('SetLeftOut', { reason = p_Text, leftOut = p_State })
 end
 
 ---Queues commands for their execution
