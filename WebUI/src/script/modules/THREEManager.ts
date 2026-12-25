@@ -170,7 +170,6 @@ export class THREEManager {
 	public isCameraMoving = false;
 	private clock = new THREE.Clock();
 	private cameraHasMoved: boolean;
-	public miniBrushEnabled = false;
 
 	private raycaster = new THREE.Raycaster();
 
@@ -430,8 +429,12 @@ export class THREEManager {
 				editor.terrainBrush.onMouseMove(e, overUi(e));
 				return;
 			}
+			if (editor.objectPainter.active) {
+				editor.objectPainter.onMouseMove(e, overUi(e) || !this.highlightingEnabled);
+				return;
+			}
 			if (overUi(e)) return;
-			if (this.highlightingEnabled && !this.miniBrushEnabled) {
+			if (this.highlightingEnabled) {
 				this.highlight(this.getMousePos(e));
 			}
 		});
@@ -456,6 +459,11 @@ export class THREEManager {
 					this.renderer.domElement.focus();
 					e.preventDefault();
 				}
+				return;
+			}
+			if (editor.objectPainter.active && !isFlying && editor.objectPainter.onMouseDown(e)) {
+				this.renderer.domElement.focus();
+				e.preventDefault();
 				return;
 			}
 			// UE-style Ctrl + drag (any button): move/rotate/scale the selection along
@@ -518,13 +526,11 @@ export class THREEManager {
 			editor.editorCore.GetMouseToScreenPosition(event);
 			this.gizmoControls.OnMouseMove(event);
 		}
-		if (this.miniBrushEnabled) {
-			editor.editorCore.GetMouseToScreenPosition(event);
-		}
 	}
 
 	public onMouseUp(event: MouseEvent) {
 		editor.terrainBrush.onMouseUp();
+		editor.objectPainter.onMouseUp();
 		if (this.orbitActive) {
 			this.endOrbit();
 		}
@@ -547,16 +553,6 @@ export class THREEManager {
 			this.endGizmoDrag();
 		}
 		this.gizmoControls.OnMouseUp(event);
-	}
-
-	public EnableMiniBrushMode() {
-		window.Log(LOGLEVEL.VERBOSE, 'Minibrush Mode enabled');
-		this.miniBrushEnabled = true;
-	}
-
-	public DisableMiniBrushMode() {
-		window.Log(LOGLEVEL.VERBOSE, 'Minibrush Mode disabled');
-		this.miniBrushEnabled = false;
 	}
 
 	public enableFreecamMovement() {
@@ -986,12 +982,8 @@ export class THREEManager {
 			scope.cameraControls.enabled = false;
 		} else if (this.gizmoControls.selected) {
 			// console.log('Control selected');
-		} else if (selectionEnabled && !this.miniBrushEnabled) {
+		} else if (selectionEnabled) {
 			this.selectWithRaycast(mousePos, multiSelection);
-		}
-
-		if (this.miniBrushEnabled && selectionEnabled) {
-			editor.MiniBrushRandomizedDuplicate();
 		}
 	}
 
@@ -1022,7 +1014,7 @@ export class THREEManager {
 
 	public highlight(mousePos: Vec2) {
 		if (renderTarget.panelOpen && renderTarget.id) return;
-		if (this.highlightingEnabled && !this.miniBrushEnabled) {
+		if (this.highlightingEnabled) {
 			this.highlightWithRaycast(mousePos);
 		}
 	}
