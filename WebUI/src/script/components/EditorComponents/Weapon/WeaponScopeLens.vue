@@ -42,7 +42,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { request, weaponArgs } from '@/script/modules/Gameplay';
-import { currentValue, referenceTo } from '@/script/modules/WeaponData';
+import { currentValue, referenceTo } from '@/script/modules/GameplayRecords';
 import type { Attachment } from '@/script/modules/WeaponData';
 import { refreshWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
@@ -106,7 +106,12 @@ export default class WeaponScopeLens extends Vue {
 		const place = { unit: 'cm', step: 0.05, min: -50, max: 50, key: 'center', isOwn: !!lens!.center };
 		return [
 			{ ...place, label: 'Lens, up', value: round(center.y * 100), change: (y: number) => this.move({ y }) },
-			{ ...place, label: 'Lens, right', value: round(-center.x * 100), change: (x: number) => this.move({ x: -x }) },
+			{
+				...place,
+				label: 'Lens, right',
+				value: round(-center.x * 100),
+				change: (x: number) => this.move({ x: -x })
+			},
 			{ ...place, label: 'Lens, forward', value: round(center.z * 100), change: (z: number) => this.move({ z }) },
 			{
 				key: 'radius',
@@ -207,7 +212,7 @@ export default class WeaponScopeLens extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
+@use '../rows' as *;
 
 @include text;
 @include link;

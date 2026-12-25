@@ -38,17 +38,40 @@ function ServerTransactionManager:RegisterVars()
 	-- when LoadState says done and its own queue is empty.
 	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
+	self.m_RefusedDuringLoad = {} -- text = true, an object with many uses has one line
 end
 
 ---What clients need to know about a project load: whether the server has finished it, and its progress.
----@return table { done, processed, total, skipped }
+---@return table { done, processed, total, skipped, refused }
 function ServerTransactionManager:LoadState()
 	return {
 		done = not self.m_LoadingInProgress,
 		processed = self.m_LoadProcessed,
 		total = self.m_LoadingProjectLastTransactionId or 0,
-		skipped = self.m_SkippedDuringLoad
+		skipped = self.m_SkippedDuringLoad,
+		refused = self.m_RefusedDuringLoad
 	}
+end
+
+---Tells the authors what a project load leaves out.
+---@param p_IsSaved boolean whether the next save writes it all the same
+function ServerTransactionManager:LeaveOutOfLoad(p_Text, p_IsSaved)
+	local s_Start = p_IsSaved and 'Not loaded: ' or 'Not loaded, and the next save removes it from the project: '
+
+	self.m_RefusedDuringLoad[s_Start .. p_Text] = true
+end
+
+---@param p_Reason string|nil why the command of a project load failed
+function ServerTransactionManager:LeaveOutCommand(p_Command, p_Reason)
+	local s_GameObject = GameObjectManager:GetGameObject(p_Command.guid)
+	local s_Text = p_Reason or 'The server could not do it.'
+
+	if p_Command.type ~= CommandActionType.SpawnGameObjectCommand then
+		s_Text = "The changes of '" .. tostring(p_Command.name) .. "'. " ..
+			(s_GameObject == nil and 'This level and game mode do not have this object.' or s_Text)
+	end
+
+	self:LeaveOutOfLoad(s_Text, s_GameObject == nil and ProjectManager.m_MapChanges[p_Command.guid] ~= nil)
 end
 
 --- Client finished spawning the previous batch -> release the next one.
@@ -126,8 +149,6 @@ function ServerTransactionManager:OnClientReady(p_Player)
 	-- Editor-authored assets the same way: a client builds them from their recipes before it replays
 	-- the spawns that name them.
 	AssetManager:SendLibraryTo(p_Player)
-	-- Vehicle parts before the object sync: the vehicles it spawns must build from the parted chassis.
-	VehiclePartManager:SendLayerTo(p_Player)
 	-- The terrain layer: the transaction resync below replays game objects only, never terrain.
 	TerrainEditManager:SendLayerTo(p_Player)
 	self:SyncClient(p_Player, 0)
@@ -205,6 +226,7 @@ function ServerTransactionManager:SetLoadingProjectLastTransactionId(p_Id)
 	self.m_WaitingForBatchAck = false
 	self.m_LoadProcessed = 0
 	self.m_SkippedDuringLoad = 0
+	self.m_RefusedDuringLoad = {}
 
 	-- Usually nobody is ready yet: the server loads before clients. A client that is not ready ignores it.
 	NetEvents:BroadcastLocal('ServerTransactionManager:LoadProgress', self:LoadState())
@@ -402,6 +424,10 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			-- TODO: Handle errors
 			m_Logger:Warning("Failed to execute command: " .. l_Command.type)
 			s_SkippedCount = s_SkippedCount + 1
+
+			if l_Command.sender == 'LoadingSaveFile' then
+				self:LeaveOutCommand(l_Command, s_Reason)
+			end
 
 			-- A handler that names why it refused tells the sender, whose history already holds the edit.
 			local s_Sender = s_Reason ~= nil and PlayerManager:GetPlayerByName(tostring(l_Command.sender)) or nil

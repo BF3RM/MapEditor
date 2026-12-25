@@ -1,0 +1,45 @@
+// Shared by the pages of a vehicle in Details.
+@use '../rows' as *;
+@import '../controls';
+
+@include line;
+@include link;
+@include link-hover;
+
+.section {
+	margin: 10px 0 4px;
+	font-weight: 700;
+	color: #f2f6fb;
+}
+.small {
+	margin: 4px 0;
+	line-height: 17px;
+}
+.item {
+	display: flex;
+	align-items: center;
+	min-height: 28px;
+	padding: 0 6px;
+	border-radius: 3px;
+	cursor: pointer;
+}
+.item:hover {
+	background-color: #30353b;
+}
+.cut {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.box {
+	flex: 0 0 10px;
+	height: 10px;
+	margin-right: 8px;
+	border: 1px solid #6b737c;
+	border-radius: 2px;
+}
+.box.on {
+	background-color: #65b5ed;
+	border-color: #65b5ed;
+}

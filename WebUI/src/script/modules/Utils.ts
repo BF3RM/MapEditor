@@ -90,3 +90,9 @@ export function nameList(names: string[]) {
 export function shortList(names: string[]) {
 	return names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
 }
+
+// The number that an author typed, with a point or a comma. NaN when the text is none.
+export function parseNumber(text: string, unit = '') {
+	const number = (unit && text.endsWith(unit) ? text.slice(0, -unit.length) : text).trim();
+	return number ? Number(number.replace(',', '.')) : NaN;
+}

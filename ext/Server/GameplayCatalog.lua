@@ -297,6 +297,8 @@ end
 local function m_ProjectPath(p_Entry)
 	if p_Entry.parts ~= nil then
 		return 'project/weapons/' .. p_Entry.name:lower()
+	elseif p_Entry.type == 'VehicleBlueprint' then
+		return 'project/vehicles/' .. p_Entry.name:lower()
 	end
 
 	return 'project/ammunition/' .. (p_Entry.name or 'copy'):lower() .. '-' .. p_Entry.instance:sub(1, 8)
@@ -466,6 +468,7 @@ function GameplayCatalog:_Row(p_Kind, p_Root, p_Weapons, p_Variant)
 		-- A category that cannot be read leaves the row without one instead of failing the list.
 		local s_CategoryOk, s_Category = pcall(m_Category, p_Kind, s_Data)
 		s_Row.category = s_CategoryOk and s_Category or nil
+		s_Row.identifier = p_Kind == 'vehicle' and s_Data ~= nil and VehicleEntityData(s_Data).hudData.vehicleItemHash or nil
 	end
 
 	if s_Data ~= nil then
@@ -574,6 +577,11 @@ local function m_FindRoot(p_Path, p_Partition, p_Instance)
 
 	if type(p_Partition) == 'string' and p_Partition ~= '' and type(p_Instance) == 'string' and p_Instance ~= '' then
 		s_Root = ResourceManager:FindInstanceByGuid(Guid(p_Partition), Guid(p_Instance))
+
+		-- What another project made can still be in memory.
+		if tostring(p_Path):find('^project/') and GameplayEdits:EntryOf(p_Instance:lower()) == nil then
+			s_Root = nil
+		end
 	elseif type(p_Partition) == 'string' and p_Partition ~= '' then
 		local s_Partition = ResourceManager:FindDatabasePartition(Guid(p_Partition))
 

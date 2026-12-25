@@ -1,9 +1,11 @@
 import Vue from 'vue';
-import { editField, gameplay, resetField, rowKey, withSources } from './Gameplay';
-import type { GameplayAsset, GameplayChange } from './Gameplay';
+import { editField, rowKey } from './Gameplay';
+import type { GameplayAsset } from './Gameplay';
+import { guidOf, referenceEdits, targetOf } from './GameplayRecords';
+import type { Owner } from './GameplayRecords';
 import { errorText } from './Utils';
-import { guidOf, referenceTo, resolveWeapon, targetOf } from './WeaponData';
-import type { Attachment, Owner, WeaponModel } from './WeaponData';
+import { resolveWeapon } from './WeaponData';
+import type { Attachment, WeaponModel } from './WeaponData';
 import { resolveEffective } from '@/script/components/EditorComponents/Weapon/WeaponAttachments';
 import type { EffectiveWeapon } from '@/script/components/EditorComponents/Weapon/WeaponAttachments';
 
@@ -80,22 +82,6 @@ export function weaponDocument(asset: GameplayAsset): WeaponDocumentState {
 	return states[key];
 }
 
-let editedChanges: typeof gameplay.changes | null = null;
-let editsText = '';
-
-// Changes when an edit points a reference at another record or changes a list.
-export function referenceEdits() {
-	const { changes } = gameplay;
-	if (changes !== editedChanges) {
-		editedChanges = changes;
-		editsText = changes
-			.filter((change) => change.value && typeof change.value === 'object')
-			.map((change) => change.id + '=' + JSON.stringify(change.value))
-			.join();
-	}
-	return editsText;
-}
-
 async function reloadWeapon(document: WeaponDocumentState) {
 	const edits = referenceEdits();
 	readWith.set(document, edits);
@@ -156,23 +142,6 @@ export async function editWeapon(
 	} catch {
 		return false;
 	}
-}
-
-// Goes back to the inherited value.
-export function restoreField(owner: Owner, field: string, name = field) {
-	return resetField(targetOf(owner, field), name);
-}
-
-// The project's changes to these records.
-export function changesIn(...owners: (Owner | null)[]): GameplayChange[] {
-	const guids = owners.filter(Boolean).map((owner) => guidOf(owner!));
-	return gameplay.changes.filter((change) => !change.redirect && guids.includes(change.instance.toLowerCase()));
-}
-
-// Whether the author changed a record, or one that it is a copy of.
-export function isAuthored(owner: Owner) {
-	const guids = withSources(referenceTo(owner)).map(({ instance }) => instance.toLowerCase());
-	return gameplay.changes.some(({ instance }) => guids.includes(instance.toLowerCase()));
 }
 
 export function attachmentId(attachment: Attachment) {
