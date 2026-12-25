@@ -123,6 +123,10 @@ Searched for and **not found**: any ROD/GameObjectData field expressing client-o
 `alwaysCreateEntityBusClient` / `Server` track together (`True/True` for `Conquest` and `MP_001`,
 `False/False` for `Buildings` and `CapturePointPrefab`) — neither expresses realm exclusivity.
 
+`alwaysCreateEntityBusServer` keeps a group on the server that has nothing with an entity of its own, such as a group with
+only spawn points. Without it the server stops when a spawner of another group uses such a spawn point. No level of the
+game has such a group. `EbxEdits.Write` sets the flag when a change reaches a group with an interface and a spawn point.
+
 Realm exclusivity in Frostbite comes from the runtime entity **type** and from **bundle membership**,
 not from a field on the ROD. MapEditor's guid-diff handshake between realms is therefore a
 reasonable design *given the data*; see G10 for its actual weakness.

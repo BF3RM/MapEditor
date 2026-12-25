@@ -1455,6 +1455,20 @@ local function Set(p_Target, p_Value, p_Copies)
 	return true
 end
 
+-- A spawner of another group reaches a spawn point through the interface of its group. The server stops when such a group
+-- has nothing but spawn points, unless this flag keeps the group.
+local function KeepSpawnPoints(p_Owner)
+	if not p_Owner:Is('PrefabBlueprint') or PrefabBlueprint(p_Owner).descriptor == nil then
+		return
+	end
+
+	for _, l_Member in pairs(PrefabBlueprint(p_Owner).objects) do
+		if l_Member ~= nil and l_Member:Is('AlternateSpawnEntityData') then
+			return EbxEdits.RaiseFlag(p_Owner, 'alwaysCreateEntityBusServer', true)
+		end
+	end
+end
+
 ---Writes one set, add or remove record into p_Container (the record's target or its copy) in place.
 ---@return table|nil done { index, element } for add and remove, true for set; string|nil why
 function EbxEdits.Write(p_Container, p_Record, p_Copies)
@@ -1471,6 +1485,8 @@ function EbxEdits.Write(p_Container, p_Record, p_Copies)
 			if s_Done ~= nil and s_Target.key == 'components' then
 				CountComponentsAlong(p_Container, p_Record.path, p_Copies)
 			end
+
+			KeepSpawnPoints(s_Target.owner)
 
 			return s_Done, s_OpWhy
 		elseif p_Record.op ~= 'set' then
@@ -1496,6 +1512,8 @@ function EbxEdits.Write(p_Container, p_Record, p_Copies)
 		if s_Done ~= nil and s_CanHold then
 			RememberReference(s_Target, p_Record, s_Before)
 		end
+
+		KeepSpawnPoints(s_Target.owner)
 
 		return s_Done, s_SetWhy
 	end)
