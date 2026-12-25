@@ -9,7 +9,7 @@ import type { VehicleModel } from './VehicleModel';
 
 // The state a vehicle document shares with its Details window: the records, the open page and the open seat.
 
-export type VehiclePageId = 'vehicle' | 'model' | 'handling' | 'seats' | 'damage' | 'spawning';
+export type VehiclePageId = 'vehicle' | 'model' | 'handling' | 'seats' | 'damage' | 'upgrades' | 'spawning';
 
 export interface VehicleDocumentState {
 	asset: GameplayAsset;
@@ -33,6 +33,8 @@ export interface VehicleDocumentState {
 	records: boolean;
 	// The view of the open seat that the picture shows, or '' for the outside.
 	look: string;
+	// The identifiers of the upgrades that Play gives the author.
+	upgrades: number[];
 }
 
 export interface VehicleEdit {
@@ -67,7 +69,8 @@ export function vehicleDocument(asset: GameplayAsset): VehicleDocumentState {
 			search: '',
 			focus: '',
 			records: false,
-			look: ''
+			look: '',
+			upgrades: []
 		});
 	}
 	states[key].asset = asset;

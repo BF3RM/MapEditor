@@ -20,7 +20,7 @@ function VehiclePlay:__init()
 	NetEvents:Subscribe('VehiclePlay:TimeScale', self, self.SetTimeScale)
 end
 
----{ op = 'start' | 'resume' | 'stop' | 'home' | 'compare' | 'seat' | 'slow' | 'hit', ... }
+---{ op = 'start' | 'resume' | 'stop' | 'home' | 'compare' | 'seat' | 'upgrades' | 'slow' | 'hit', ... }
 function VehiclePlay:OnRequest(p_Json)
 	local s_Request = json.decode(p_Json)
 

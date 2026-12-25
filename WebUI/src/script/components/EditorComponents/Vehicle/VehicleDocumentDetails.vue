@@ -50,6 +50,7 @@ import { placedSettings, searchSettings } from '@/script/modules/VehicleSettings
 import type { VehicleSetting } from '@/script/modules/VehicleFields';
 import { refreshHandling } from '@/script/modules/VehicleHandling';
 import { refreshPlaces } from '@/script/modules/VehiclePlaces';
+import { refreshUpgrades } from '@/script/modules/VehicleUpgrades';
 import { refreshWrecks } from '@/script/modules/VehicleWrecks';
 import { recordGroups, searchGroups } from '@/script/modules/VehicleRecordFields';
 import { afterLayout } from '@/script/modules/Utils';
@@ -65,6 +66,7 @@ import VehicleSeats from './VehicleSeats.vue';
 import VehicleSettingRow from './VehicleSettingRow.vue';
 import VehicleSpawning from './VehicleSpawning.vue';
 import VehicleSummary from './VehicleSummary.vue';
+import VehicleUpgrades from './VehicleUpgrades.vue';
 
 const foundLimit = 60;
 
@@ -74,6 +76,7 @@ const pages = {
 	handling: VehicleHandling,
 	seats: VehicleSeats,
 	damage: VehicleDamage,
+	upgrades: VehicleUpgrades,
 	spawning: VehicleSpawning
 };
 
@@ -189,6 +192,7 @@ export default class VehicleDocumentDetails extends Vue {
 		refreshHandling(this.asset.row);
 		refreshModel(this.asset.row);
 		refreshPlaces();
+		refreshUpgrades(this.asset.row);
 		refreshWrecks(this.asset.row);
 	}
 }

@@ -40,6 +40,10 @@ local LIVE = {
 	EffectBlueprint = true,
 	-- The next spawn reads the spawner.
 	SpawnReferenceObjectData = true,
+	-- The deployment screen reads the upgrades.
+	VehicleCustomizationAsset = true,
+	CustomizationTable = true,
+	CustomizationUnlockParts = true,
 }
 
 -- Fields of types in LIVE, or a field of a field, that count when the vehicle is made.
@@ -756,6 +760,12 @@ function VehicleRecords:ForPlace(p_Vehicle)
 
 	if s_Vehicle ~= nil and not m_KnowsArmor(VehicleEntityData(s_Vehicle.object)) then
 		return nil, 'Weapons do nothing to this vehicle in this level. Duplicate it, and place the copy.'
+	end
+
+	local s_Refusal = s_Vehicle ~= nil and VehicleUpgrades:RefusalFor(s_Vehicle) or nil
+
+	if s_Refusal ~= nil then
+		return nil, s_Refusal
 	end
 
 	return s_Vehicle, s_Error

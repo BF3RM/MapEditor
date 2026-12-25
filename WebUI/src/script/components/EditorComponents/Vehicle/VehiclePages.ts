@@ -5,6 +5,7 @@ import { handlingOf } from '@/script/modules/VehicleHandling';
 import { kindNames } from '@/script/modules/VehicleModel';
 import type { VehicleModel, VehicleSeat } from '@/script/modules/VehicleModel';
 import { placesOf } from '@/script/modules/VehiclePlaces';
+import { allowedUpgrades, upgradesOf } from '@/script/modules/VehicleUpgrades';
 import { ownModel } from './VehicleModels';
 import { healthOf, valuesOf } from './VehicleDamage';
 
@@ -15,6 +16,7 @@ export const pageLabels: Record<Exclude<VehiclePageId, 'vehicle'>, string> = {
 	handling: 'Handling',
 	seats: 'Seats',
 	damage: 'Damage',
+	upgrades: 'Upgrades',
 	spawning: 'Spawning'
 };
 
@@ -41,6 +43,8 @@ export function pageSummary(document: VehicleDocumentState, page: VehiclePageId)
 			return String(model.seats.length);
 		case 'damage':
 			return healthOf(valuesOf(model.data)) + ' health';
+		case 'upgrades':
+			return upgradesOf(asset.row) ? allowedUpgrades(asset.row).length + ' allowed' : '';
 		case 'spawning':
 			return plural(placesOf(asset.row).length, 'place');
 		default:

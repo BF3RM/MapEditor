@@ -58,6 +58,11 @@ local function m_IsLeaf(p_Container)
 		return OWN_BLUEPRINTS[p_Container.typeInfo.name] == nil
 	end
 
+	-- The numbers of a vehicle's upgrade are records below its unlock.
+	if p_Container:Is('ValueUnlockAsset') then
+		return false
+	end
+
 	for _, l_Type in ipairs(LEAVES) do
 		if p_Container:Is(l_Type) then
 			return true

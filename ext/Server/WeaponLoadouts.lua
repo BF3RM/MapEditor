@@ -351,7 +351,8 @@ function WeaponLoadouts:Menu(p_Records)
 		if l_Record.kind == 'duplicate' and l_Record.parts ~= nil then
 			local s_Entry = Add(s_Unlock, l_Record.name, s_Texts[l_Record.instanceGuid:lower()] or {})
 			s_Entry.panel = m_Panel(s_Unlock, s_Entry.source)
-		elseif l_Record.kind == 'duplicate' and l_Record.type == 'VehicleBlueprint' then
+		elseif l_Record.kind == 'duplicate' and l_Record.name ~= nil and
+			(l_Record.type == 'VehicleBlueprint' or l_Record.type == 'ValueUnlockAsset') then
 			Add(s_Unlock, l_Record.name, s_Texts[l_Record.instanceGuid:lower()] or {})
 		elseif l_Record.scope == 'note' and l_Record.field == '@attachments' then
 			local s_Weapon = GameplayEdits:FindUnlock(s_Unlock)

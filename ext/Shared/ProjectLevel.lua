@@ -94,6 +94,8 @@ end
 
 -- The unlock identifiers with an entry of this mod in the client's menu.
 local menuIdentifiers = {}
+-- The names of those entries by identifier.
+local menuNames = {}
 
 -- The bundles of other weapons with first person models of attachments: the bundle of a weapon -> a list of names. Every
 -- held weapon loads its own bundle, and only the files that it shows.
@@ -159,14 +161,15 @@ local function FindItemDescription(p_Asset, p_Identifier)
 	end
 end
 
----The names of weapons and vehicles in the menus, in the language of the player's game, by their MenuIdentifier.
+---The names of weapons, vehicles and upgrades of vehicles in the menus, in the language of the player's game, by their MenuIdentifier.
 ---Client only.
 function ProjectLevel.MenuNames()
 	local names = {}
 	local function Add(p_Asset)
 		for _, item in pairs(p_Asset.items) do
 			local description = item:Is('UIWeaponDescription') and UIWeaponDescription(item) or
-				item:Is('UIVehicleDescription') and UIVehicleDescription(item)
+				item:Is('UIVehicleDescription') and UIVehicleDescription(item) or
+				item:Is('UIVehicleUnlockDescription') and UIVehicleUnlockDescription(item)
 			if description then
 				local name = UIManager:GetLocalizedText(description.name)
 				for _, identifier in pairs(description.itemIds) do
@@ -244,6 +247,7 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 		UIManager:RemoveItemDescription(identifier)
 	end
 	menuIdentifiers = {}
+	menuNames = {}
 	SetAttachmentBundles(p_Weapons)
 	if #p_Weapons == 0 then return end
 
@@ -284,10 +288,100 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 			local identifier = MenuIdentifier(unlock)
 			if UIManager:AddItemDescription(identifier, entry) then
 				table.insert(menuIdentifiers, identifier)
+				menuNames[identifier] = entry.name
 			else
 				print('Could not name ' .. weapon.name .. ' in the menu: another item has its identifier')
 			end
 		end
+	end
+end
+
+-- The engine disconnects a player who sends more choices, and one of the message is that of the soldier.
+local MAX_VEHICLE_CHOICES = 36
+
+-- The upgrade tables that SetUpgradeTables gave the teams, as strings of their guids.
+local addedTables = {}
+
+-- The name of a table that VehicleUpgrades.lua made for one vehicle.
+local OWN_TABLE = '^Gameplay/Vehicles/Upgrades%x+$'
+
+-- The deployment screen shows an own table under the name of its vehicle.
+local function NameTable(p_Table, p_Vehicle)
+	local identifier = MenuIdentifier(p_Vehicle)
+	local metadata = ResourceManager:SearchForDataContainer('UI/UIMetadata')
+	local description = metadata and FindItemDescription(UIItemDescriptionAsset(metadata), identifier)
+	p_Table:MakeWritable()
+	p_Table.nameSid = menuNames[identifier] or description and description.name or p_Table.nameSid
+end
+
+local function EachEntity(p_Type, p_Visit)
+	local iterator = EntityManager:GetIterator(p_Type)
+	local entity = iterator:Next()
+	while entity do
+		p_Visit(entity)
+		entity = iterator:Next()
+	end
+end
+
+---The deployment screen and the message of a deploying player go through the upgrade tables of his team. This gives every
+---team also those of the vehicles that only the project has, in place of the earlier ones. Client only.
+---@param p_IsLeaving boolean|nil only takes the earlier ones away
+function ProjectLevel.SetUpgradeTables(p_IsLeaving)
+	local tables, isUsed, choices = {}, {}, 0
+	if not p_IsLeaving then
+		EachEntity('ClientVehicleSpawnEntity', function(p_Entity)
+			local vehicle = VehicleSpawnReferenceObjectData(p_Entity.data).blueprint
+			local customization = vehicle and VehicleEntityData(VehicleBlueprint(vehicle).object).hudData.customization
+			local guid = customization and tostring(customization.instanceGuid)
+			if guid and not isUsed[guid] then
+				isUsed[guid] = true
+				customization = VeniceVehicleCustomizationAsset(customization)
+				if customization.name:match(OWN_TABLE) then
+					NameTable(customization, vehicle)
+				end
+				choices = choices + #customization.customization.unlockParts
+				if choices <= MAX_VEHICLE_CHOICES then
+					table.insert(tables, customization)
+				else
+					print('Players cannot choose the upgrades of ' .. customization.nameSid .. ': a level can have ' ..
+						MAX_VEHICLE_CHOICES .. ' choices')
+				end
+			end
+		end)
+	end
+
+	local isAdded = {}
+	EachEntity('ClientTeamEntity', function(p_Entity)
+		local team = TeamEntityData(p_Entity.data).team
+		if not team then return end
+		team = TeamData(team)
+		local has = {}
+		for index = #team.vehicleCustomization, 1, -1 do
+			local guid = tostring(team.vehicleCustomization[index].instanceGuid)
+			if addedTables[guid] then
+				team:MakeWritable()
+				team.vehicleCustomization:erase(index)
+			else
+				has[guid] = true
+			end
+		end
+		for _, customization in ipairs(tables) do
+			local guid = tostring(customization.instanceGuid)
+			if not has[guid] then
+				team:MakeWritable()
+				team.vehicleCustomization:add(customization)
+				isAdded[guid] = true
+			end
+		end
+	end)
+	addedTables = isAdded
+end
+
+---A client gets the spawn points of the vehicles after the level, but before its player gets a team. Client only.
+function ProjectLevel.OnTeamChange(p_Player)
+	local player = PlayerManager:GetLocalPlayer()
+	if player and player.id == p_Player.id then
+		ProjectLevel.SetUpgradeTables()
 	end
 end
 
@@ -866,6 +960,7 @@ local function OnLevelDestroy()
 	if SharedUtils:IsClientModule() then
 		ProjectLevel.SetWeaponMenu({})
 		ProjectLevel.SetScopeLenses({})
+		ProjectLevel.SetUpgradeTables(true)
 	end
 	levelName = nil
 	variations = {}
@@ -1770,6 +1865,7 @@ function ProjectLevel.Start(p_Data)
 
 	if SharedUtils:IsClientModule() then
 		table.insert(subscriptions, Events:Subscribe('Level:Loaded', OnClientLevelLoaded))
+		table.insert(subscriptions, Events:Subscribe('Player:TeamChange', ProjectLevel.OnTeamChange))
 		table.insert(subscriptions, Events:Subscribe('Level:Destroy', RevertShaders))
 	end
 	if data.asset then

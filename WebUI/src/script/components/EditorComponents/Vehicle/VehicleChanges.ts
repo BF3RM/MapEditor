@@ -173,19 +173,46 @@ function roundChanges(document: VehicleDocumentState, covered: Set<string>): Veh
 const partFields = new RegExp(
 	'^(Components|RuntimeComponentCount|(Property|Link|Event)Connections|EntryOrderNumber|StancesEnabled|' +
 		'NumberOfStances|ValidStances|StanceData|PartIndex|HealthStates|MovingBody|Camera|AlternateView|PrimaryFire|' +
-		'WeaponFiring|WeaponItemHash|DamageGiverName|Classification|AIData)\\b',
+		'WeaponFiring|WeaponItemHash|DamageGiverName|Classification|AIData|@sight)\\b',
 	'i'
 );
 
+// The lists of upgrades, the upgrades and their numbers.
+const upgradeTypes = /Customization(Asset|Table|UnlockParts)$|Unlock(Asset|ValuePair|ComponentData)$/;
+
+const upgradeFields = /^(HudData\.Customization|@upgrades)$/i;
+
+// A gun of an upgrade does not work without the upgrade, so both are one change.
 function partChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
-	const records = document.model!.records.map(({ owner }) => owner);
-	const change = {
-		page: 'vehicle' as VehiclePageId,
-		seat: -1,
-		label: 'Seats, guns and parts',
-		value: 'added, removed or exchanged'
-	};
-	return oneChange(document, covered, change, records, partFields);
+	const { blueprint, records } = document.model!;
+	const upgrades = records.filter(({ type }) => upgradeTypes.test(type)).map(({ owner }) => owner);
+	const owners = [blueprint, ...records.map(({ owner }) => owner)];
+	const isPart = ({ field }: GameplayChange) => partFields.test(field);
+	const isUpgrade = (change: GameplayChange) =>
+		upgradeFields.test(change.field) || upgrades.some((owner) => guidOf(owner) === change.instance.toLowerCase());
+	const changes = changesIn(...owners).filter((change) => !covered.has(fieldKey(change)));
+	const targets = changes.filter((change) => isPart(change) || isUpgrade(change));
+	if (!targets.length) return [];
+	targets.forEach((target) => covered.add(fieldKey(target)));
+	const isOnlyUpgrades = targets.every(isUpgrade);
+	const label = isOnlyUpgrades
+		? 'Upgrades'
+		: targets.some(isUpgrade)
+		? 'Seats, guns, parts and upgrades'
+		: 'Seats, guns and parts';
+	return [
+		{
+			id: '@parts',
+			page: isOnlyUpgrades ? 'upgrades' : 'vehicle',
+			seat: -1,
+			label,
+			value: isOnlyUpgrades ? 'changed' : 'added, removed or exchanged',
+			was: 'the original',
+			focus: '',
+			targets,
+			restore: () => restoreVehicle(document, targets, label)
+		}
+	];
 }
 
 // The name and the picture in the game.

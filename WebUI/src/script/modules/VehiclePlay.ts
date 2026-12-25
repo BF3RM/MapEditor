@@ -69,7 +69,7 @@ export async function playVehicle(document: VehicleDocumentState) {
 	if (isDriving(document)) return sendVehiclePlay('resume');
 	if (vehiclePlay.state !== 'off') await stopVehiclePlay();
 	vehiclePlay.document = document;
-	await sendVehiclePlay('start', { vehicle: recordOfRow(document.asset.row) });
+	await sendVehiclePlay('start', { vehicle: recordOfRow(document.asset.row), upgrades: document.upgrades });
 }
 
 export function stopVehiclePlay() {

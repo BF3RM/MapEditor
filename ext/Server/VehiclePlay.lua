@@ -10,6 +10,8 @@ local m_Logger = Logger("VehiclePlay", false)
 
 local RESPAWN_DELAY = 2.0
 local INFO_INTERVAL = 0.2
+-- A client turns the upgrades of a player on when it sees him enter.
+local ENTER_DELAY = 0.3
 
 local SOLID = RayCastFlags.DontCheckCharacter | RayCastFlags.DontCheckRagdoll | RayCastFlags.DontCheckPhantoms
 local GROUND = SOLID | RayCastFlags.DontCheckWater
@@ -50,6 +52,7 @@ function VehiclePlay:RegisterVars()
 	--   buses: the entity buses of the vehicles so far. Their wrecks have them as parents.
 	--   seats: who sat where, while TakeAway has the vehicles removed.
 	--   previous: the soldier the author had, or nil.
+	--   upgrades: the identifiers of those that the author has in Play. unlocks: what he had before.
 	self.m_Sessions = {}
 	-- { player, reply, played, entity, before, left }
 	self.m_Shots = {}
@@ -253,6 +256,18 @@ function VehiclePlay:Create(p_Session, p_Played, p_Transform)
 	return nil
 end
 
+---The game turns upgrades on when a player enters.
+function VehiclePlay:GiveUpgrades(p_Player, p_Session)
+	local s_Vehicle = p_Session.own.vehicle
+
+	if p_Session.sitsIn == 'original' then
+		s_Vehicle = EbxEdits.Reference(p_Session.original.blueprint)
+	end
+
+	local s_Unlocks = VehicleUpgrades:Give(p_Player, s_Vehicle, p_Session.upgrades)
+	p_Session.unlocks = p_Session.unlocks or s_Unlocks
+end
+
 ---Fresh vehicles at the start place, with everybody in the same seat as before.
 ---@return string|nil why
 function VehiclePlay:Place(p_Player, p_Session)
@@ -303,6 +318,7 @@ function VehiclePlay:Place(p_Player, p_Session)
 		p_Session.seat = 0
 	end
 
+	self:GiveUpgrades(p_Player, p_Session)
 	p_Player:EnterVehicle(s_Vehicle, p_Session.seat)
 
 	return nil
@@ -312,7 +328,7 @@ end
 -- Requests of the author
 
 ---@return string|nil why
-function VehiclePlay:Start(p_Player, p_Vehicle, p_Camera)
+function VehiclePlay:Start(p_Player, p_Vehicle, p_Upgrades, p_Camera)
 	if not ServerTransactionManager:IsPlayerReady(p_Player) then
 		return 'The level is still loading.'
 	end
@@ -350,6 +366,7 @@ function VehiclePlay:Start(p_Player, p_Vehicle, p_Camera)
 
 	local s_Session = {
 		own = { vehicle = p_Vehicle },
+		upgrades = p_Upgrades,
 		sitsIn = 'own',
 		seat = 0,
 		start = s_Start,
@@ -438,6 +455,21 @@ function VehiclePlay:TakeSeat(p_Player, p_Session, p_Seat)
 	p_Player:EnterVehicle(s_Vehicle, p_Seat)
 
 	return nil
+end
+
+---Other upgrades for the author, who enters his seat again.
+function VehiclePlay:ChangeUpgrades(p_Player, p_Session, p_Upgrades)
+	local s_Vehicle = m_Current(p_Session)
+	p_Session.upgrades = p_Upgrades
+
+	-- A fresh vehicle comes with them.
+	if s_Vehicle == nil or p_Player.soldier == nil then
+		return
+	end
+
+	self:GiveUpgrades(p_Player, p_Session)
+	p_Player:ExitVehicle(true, true)
+	p_Session.enterIn = ENTER_DELAY
 end
 
 ---@return string|nil why
@@ -626,7 +658,7 @@ function VehiclePlay:Serve(p_Player, p_Request, p_Camera, p_Reply)
 	if self.m_IsAway then
 		p_Reply('The vehicle is changing. Try again in a moment.')
 	elseif s_Op == 'start' then
-		p_Reply(self:Start(p_Player, p_Request.vehicle, p_Camera))
+		p_Reply(self:Start(p_Player, p_Request.vehicle, p_Request.upgrades, p_Camera))
 	elseif s_Session == nil then
 		p_Reply('Play has ended.')
 	elseif s_Op == 'home' then
@@ -635,6 +667,8 @@ function VehiclePlay:Serve(p_Player, p_Request, p_Camera, p_Reply)
 		self:Compare(p_Player, s_Session, p_Reply)
 	elseif s_Op == 'seat' then
 		p_Reply(self:TakeSeat(p_Player, s_Session, p_Request.seat))
+	elseif s_Op == 'upgrades' then
+		p_Reply(self:ChangeUpgrades(p_Player, s_Session, p_Request.upgrades))
 	elseif s_Op == 'slow' then
 		p_Reply(self:SlowDown(s_Session, p_Request.scale))
 	elseif s_Op == 'hit' then
@@ -680,6 +714,15 @@ function VehiclePlay:UpdateSession(p_Player, p_Session, p_Delta)
 
 	if s_Vehicle ~= nil then
 		p_Session.seat = AuthorSoldier.SeatIn(s_Vehicle, p_Player) or p_Session.seat
+	end
+
+	if p_Session.enterIn ~= nil then
+		p_Session.enterIn = p_Session.enterIn - p_Delta
+
+		if p_Session.enterIn <= 0 and s_Vehicle ~= nil and p_Player.soldier ~= nil then
+			p_Player:EnterVehicle(s_Vehicle, p_Session.seat)
+			p_Session.enterIn = nil
+		end
 	end
 
 	-- When the vehicle or the author is dead, a fresh vehicle comes at the start.
@@ -746,6 +789,10 @@ function VehiclePlay:OnStop(p_Player)
 
 	local s_Session = self:End(p_Player.id)
 	AuthorSoldier.Remove(p_Player)
+
+	if s_Session.unlocks ~= nil then
+		VehicleUpgrades:Select(p_Player, s_Session.unlocks)
+	end
 
 	if s_Session.previous ~= nil then
 		AuthorSoldier.Restore(p_Player, s_Session.previous)

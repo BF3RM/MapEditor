@@ -34,6 +34,8 @@ local m_NamesWeapons = {
 	otherAttachments = true,
 	soundChoices = true,
 	vehicleDamage = true,
+	upgrades = true,
+	otherUpgrades = true,
 }
 
 function Gameplay:__init()
@@ -61,6 +63,7 @@ function Gameplay:__init()
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
 	Events:Subscribe('StagedBundles:LoadedLate', self, self.OnBundlesLoaded)
+	Events:Subscribe('Player:TeamChange', ProjectLevel.OnTeamChange)
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 end
 
@@ -218,6 +221,7 @@ function Gameplay:Write(p_Records)
 
 	WeaponEffects:OnEditsApplied()
 	WeaponLoadouts:OnEditsApplied()
+	ProjectLevel.SetUpgradeTables()
 	GameplayPreview.OnEditsApplied()
 
 	if #s_Errors > 0 then
