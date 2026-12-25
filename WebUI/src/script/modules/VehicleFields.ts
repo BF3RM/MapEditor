@@ -231,6 +231,15 @@ function zoomSettings(owner: Owner): VehicleSetting[] {
 			label: 'Width when zoomed',
 			min: 1,
 			hint: 'A smaller width zooms more.'
+		}),
+		sameSetting([owner], 'FovTransitionTime', {
+			label: 'Time to zoom',
+			unit: 's',
+			step: 0.05,
+			min: 0,
+			max: 2,
+			slider: true,
+			hint: 'In and out.'
 		})
 	];
 	const { value, stock } = hasField(owner, slows[0]) ? stateOf(owner, slows[0]) : { value: 0, stock: 0 };
