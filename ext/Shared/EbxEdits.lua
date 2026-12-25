@@ -14,7 +14,8 @@
 --   duplicate  guid: a copy of the target with that guid, added to the target's partition. With edits, the copy and the
 --              containers on the edits' paths are copies (ClonePath), all added to that partition. With register, the
 --              copies get network ids (Register), which a blueprint needs. With type and no target.instance, a new
---              container of that type.
+--              container of that type. With with, a list of duplicate and set records, the copies of these exist and
+--              the containers have these values while the copy is made, and then their own again.
 --   copy       only among a copy's own records: gives the container at the path a copy, changing nothing. With follow, a
 --              list of field names, also every container that these fields of the copied ones lead to (Follow). With
 --              follow = 'partition' and an empty path, every record of the root's partition that belongs to it (Members).
@@ -1462,6 +1463,54 @@ function EbxEdits.Write(p_Container, p_Record, p_Copies)
 	return s_Done, s_Why
 end
 
+-- Sets a value of a list for WithValues, and puts the record that sets the old one before those in p_Before.
+local function SetFor(p_Record, p_Before)
+	local s_Container = EbxEdits.Find(p_Record.target)
+	local s_Target = s_Container ~= nil and EbxEdits.Resolve(s_Container, p_Record.path) or nil
+
+	if s_Target == nil then
+		return nil, 'instance ' .. tostring(p_Record.target.instance) .. ' is not loaded'
+	end
+
+	table.insert(p_Before, 1, { op = 'set', target = p_Record.target, path = p_Record.path,
+		value = EbxEdits.Encode(s_Target, s_Target.value) })
+
+	return EbxEdits.Write(s_Container, p_Record)
+end
+
+-- Makes the copies of p_Records and calls p_Function while the targets of its set records have the values of these.
+local function WithValues(p_Records, p_Function)
+	local s_Before = {}
+	local s_Why = nil
+
+	for _, l_Record in ipairs(p_Records) do
+		local s_Done, s_RecordWhy
+
+		if l_Record.op == 'duplicate' then
+			s_Done, s_RecordWhy = EbxEdits.Duplicate(l_Record)
+		else
+			s_Done, s_RecordWhy = SetFor(l_Record, s_Before)
+		end
+
+		if s_Done == nil then
+			s_Why = s_RecordWhy
+			break
+		end
+	end
+
+	local s_Result = nil
+
+	if s_Why == nil then
+		s_Result, s_Why = p_Function()
+	end
+
+	for _, l_Record in ipairs(s_Before) do
+		EbxEdits.Write(EbxEdits.Find(l_Record.target), l_Record)
+	end
+
+	return s_Result, s_Why
+end
+
 ---The copy a duplicate record makes, added to the target's partition so that both realms find it by guid.
 ---@return DataContainer|nil copy, string|nil why
 function EbxEdits.Duplicate(p_Record)
@@ -1511,10 +1560,16 @@ function EbxEdits.Duplicate(p_Record)
 	end
 
 	if p_Record.edits ~= nil then
-		local s_Clone, s_Copies = CopyWithEdits(s_Source, s_Guid, p_Record.edits)
+		local s_Copies = nil
+		local s_Clone, s_Why = WithValues(p_Record.with or {}, function()
+			local s_Copy, s_Made = CopyWithEdits(s_Source, s_Guid, p_Record.edits)
+			s_Copies = s_Made
+
+			return s_Copy, s_Copy == nil and s_Made or nil
+		end)
 
 		if s_Clone == nil then
-			return nil, s_Copies
+			return nil, s_Why
 		end
 
 		for _, l_Copy in pairs(s_Copies) do
@@ -1685,9 +1740,39 @@ function EbxEdits.Members(p_Root)
 	return s_Found
 end
 
----The partition that has to load before a duplicate record can copy all that its edits follow.
----@return Guid|nil
+---The partition of a reference in a value that is not loaded yet.
+---@param p_Held table<string, boolean>|nil partitions that count as not loaded
+---@return string|nil
+function EbxEdits.MissingPartition(p_Value, p_Held)
+	if type(p_Value) ~= 'table' then
+		return nil
+	end
+
+	if p_Value.partition then
+		local s_Partition = p_Value.partition:lower()
+		local s_IsMissing = p_Held ~= nil and p_Held[s_Partition] or ResourceManager:FindDatabasePartition(Guid(s_Partition)) == nil
+
+		return s_IsMissing and not EbxEdits.IsNullReference(p_Value) and s_Partition or nil
+	end
+
+	for _, l_Value in pairs(p_Value) do
+		local s_Missing = EbxEdits.MissingPartition(l_Value, p_Held)
+
+		if s_Missing ~= nil then
+			return s_Missing
+		end
+	end
+end
+
+---The partition that has to load before a duplicate record can copy all that its edits follow, with the values that it needs.
+---@return Guid|string|nil
 function EbxEdits.NeededPartition(p_Record)
+	local s_Missing = EbxEdits.MissingPartition(p_Record.with)
+
+	if s_Missing ~= nil then
+		return s_Missing
+	end
+
 	local s_Source = p_Record.op == 'duplicate' and p_Record.edits ~= nil and EbxEdits.Find(p_Record.target) or nil
 
 	for _, l_Edit in ipairs(s_Source ~= nil and p_Record.edits or {}) do

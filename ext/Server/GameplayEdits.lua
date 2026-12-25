@@ -1493,6 +1493,21 @@ function GameplayEdits:WeaponEntry(p_Args, p_Author)
 	return s_Entry
 end
 
+-- Adds the instances that a value leads to.
+local function m_AddReferences(p_Value, p_Instances)
+	if type(p_Value) ~= 'table' then
+		return
+	end
+
+	if p_Value.instance ~= nil then
+		p_Instances[tostring(p_Value.instance):lower()] = true
+	end
+
+	for _, l_Value in pairs(p_Value) do
+		m_AddReferences(l_Value, p_Instances)
+	end
+end
+
 ---An entry for a new vehicle: a copy of the blueprint with every record of its partition. Records of other partitions stay
 ---shared with the source until GameplayOp:Own copies them.
 ---@return table|nil entry, string|nil error
@@ -1528,6 +1543,11 @@ function GameplayEdits:VehicleEntry(p_Vehicle, p_Name, p_Author)
 			m_CopyOf(EbxEdits.CopyGuid(s_Guid, l_Member.instanceGuid):lower(), l_Member, {}))
 	end
 
+	-- What the project gave the fields of the source that lead to its records. Some of these are parts that the author
+	-- added, and the copies of a level are made before its changes.
+	local s_With = {}
+	local s_Memo = {}
+
 	-- The fields that lead to other records of the vehicle lead to their copies.
 	for _, l_Copy in ipairs(s_Copies) do
 		local s_IsOwn = m_Set(l_Copy.own)
@@ -1538,6 +1558,30 @@ function GameplayEdits:VehicleEntry(p_Vehicle, p_Name, p_Author)
 				table.insert(l_Copy.own, p_Path[1])
 			end
 		end)
+
+		for _, l_Change in ipairs(self:EffectiveChanges(l_Copy.source, s_Memo)) do
+			local s_Path = m_ParseField(l_Change.field)
+
+			if s_IsOwn[s_Path[1]] and l_Change.conflict == nil and not l_Change.draft and not l_Change.missing then
+				table.insert(s_With, { op = 'set', target = { partition = l_Copy.sourcePartition, instance = l_Copy.source },
+					path = s_Path, value = AssetFactory.DeepCopyTable(l_Change.value) })
+			end
+		end
+	end
+
+	local s_IsNeeded = {}
+
+	for _, l_Record in ipairs(s_With) do
+		m_AddReferences(l_Record, s_IsNeeded)
+	end
+
+	-- A level can make the records that these values lead to after this copy. A newer one can be a copy of an older one.
+	for i = #self.m_Duplicates, 1, -1 do
+		if s_IsNeeded[self.m_Duplicates[i].instance] then
+			local s_Record = self.m_Duplicates[i].records[1]
+			table.insert(s_With, 1, AssetFactory.DeepCopyTable(s_Record))
+			m_AddReferences(s_Record.target, s_IsNeeded)
+		end
 	end
 
 	return {
@@ -1550,7 +1594,7 @@ function GameplayEdits:VehicleEntry(p_Vehicle, p_Name, p_Author)
 		vehicle = { partition = s_Target.partition, instance = s_Guid },
 		author = p_Author,
 		seq = ProjectManager:NextEditSeq(),
-		records = { { op = 'duplicate', target = s_Target, guid = s_Guid, register = true, edits = {
+		records = { { op = 'duplicate', target = s_Target, guid = s_Guid, register = true, with = s_With, edits = {
 			{ op = 'copy', path = {}, follow = 'partition' },
 			{ op = 'set', path = { 'name' }, value = 'Vehicles/' .. s_Guid .. '/' .. s_Name:gsub('[^%w_]', '') },
 			-- The kill feed finds its name and picture by this number (ProjectLevel.SetWeaponMenu).

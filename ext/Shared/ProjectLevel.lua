@@ -965,27 +965,9 @@ local function Hold(p_PartitionGuid, p_Records)
 	return false
 end
 
-local function MissingPartition(p_Value)
-	if type(p_Value) ~= 'table' then
-		return nil
-	end
-	if p_Value.partition and p_Value.instance then
-		if not EbxEdits.IsNullReference(p_Value) and (held[p_Value.partition:lower()] or
-				ResourceManager:FindDatabasePartition(Guid(p_Value.partition)) == nil) then
-			return p_Value.partition:lower()
-		end
-		return nil
-	end
-	for _, value in pairs(p_Value) do
-		local missing = MissingPartition(value)
-		if missing then
-			return missing
-		end
-	end
-end
-
 local function ApplyOrWait(p_Container, p_Record)
-	local missing = MissingPartition(p_Record.value) or MissingPartition(p_Record.element and p_Record.element.fields)
+	local missing = EbxEdits.MissingPartition(p_Record.value, held) or
+		EbxEdits.MissingPartition(p_Record.element and p_Record.element.fields, held)
 	if missing then
 		waiting[missing] = waiting[missing] or {}
 		table.insert(waiting[missing], p_Record)
