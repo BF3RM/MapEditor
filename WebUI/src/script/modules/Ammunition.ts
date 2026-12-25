@@ -465,8 +465,7 @@ export const explosionFields: GunField[] = [
 	})
 ];
 
-// Under More settings.
-export const launchDetailFields: GunField[] = [
+export const startFields: GunField[] = [
 	field('startSide', 'Starts, to the left', 'primary', 'Shot.InitialPosition.x', {
 		...metres,
 		step: 0.01,
@@ -479,7 +478,10 @@ export const launchDetailFields: GunField[] = [
 		step: 0.01,
 		min: -10,
 		max: 10
-	}),
+	})
+];
+
+export const missileFields: GunField[] = [
 	field('missileFalls', 'Falls before and while the engine runs', 'projectile', 'ApplyGravityWhenGuided', {
 		kind: 'bool',
 		hint: 'The game names it ApplyGravityWhenGuided but reads it in unguided flight.'
@@ -491,6 +493,9 @@ export const launchDetailFields: GunField[] = [
 		max: 100
 	})
 ];
+
+// Under More settings.
+export const launchDetailFields = [...startFields, ...missileFields];
 
 // For a bullet whose model starts at the magazine.
 export const convergeField = field('converge', 'Model joins the shot after', 'projectile', 'VisualConvergeDistance', {

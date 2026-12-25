@@ -1,10 +1,11 @@
 import {
 	ammunitionGroups,
 	explosionFields,
-	launchDetailFields,
 	launchVelocity,
 	launchWarnings,
-	roundType
+	missileFields,
+	roundType,
+	startFields
 } from './Ammunition';
 import { fieldState } from './Gameplay';
 import { currentValue, referenceAt, sameInstance, targetOf, valueAt } from './GameplayRecords';
@@ -144,16 +145,20 @@ const heatFields: VehicleGunField[] = [
 	}
 ];
 
-// A soldier does these with the hands, or they need the model that he holds. He can also stop a reload.
-const ignored = [
-	'boltLeavesZoom',
-	'boltWaitsForZoom',
-	'wholeMagazines',
-	'threshold',
-	'startSide',
-	'startUp',
-	'startForward'
+const placeFields: VehicleGunField[] = [
+	{
+		id: 'startsInView',
+		label: 'Starts in the middle of the view',
+		owner: 'primary',
+		field: 'Shot.ForceSpawnToCamera',
+		kind: 'bool',
+		hint: 'Off, the round starts at the gun and flies where the gun points.'
+	},
+	...startFields.map((field) => ({ ...field, used: (value: FieldValues) => !value('startsInView') }))
 ];
+
+// A soldier does these with the hands, or they need the model that he holds. He can also stop a reload.
+const ignored = ['boltLeavesZoom', 'boltWaitsForZoom', 'wholeMagazines', 'threshold'];
 
 function fieldsOf(records: GunRecords, fields: VehicleGunField[]) {
 	return fields.filter(({ id, owner, field }) => {
@@ -167,7 +172,8 @@ function allFields({ primary }: GunRecords): VehicleGunField[] {
 		...firingFields,
 		...ammunitionGroups.flatMap(({ fields }) => fields),
 		...explosionFields,
-		...launchDetailFields,
+		...placeFields,
+		...missileFields,
 		...reloadFields,
 		...heatFields,
 		...(primary ? spreadFields(primary) : []),
@@ -270,7 +276,10 @@ export function gunGroups(records: GunRecords): GunGroup[] {
 	});
 	return [
 		named('Firing', [...firingFields, pushField]),
-		...ammunitionGroups.map(({ title, fields }) => named(title, fields)),
+		...ammunitionGroups.map(({ title, fields }) =>
+			named(title, title === 'Flight' ? [...fields, ...missileFields] : fields)
+		),
+		named('Start of the round', placeFields),
 		named('Explosion', explosionFields),
 		named('Reload', reloadFields),
 		named('Heat', isHot ? heatFields : []),
