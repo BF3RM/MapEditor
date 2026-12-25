@@ -319,7 +319,8 @@ function Symbols:Collect(p_Eye, p_Overlays)
 				for _, l_Symbol in ipairs(l_Entry) do
 					l_Symbol.column, l_Symbol.row, l_Symbol.depth = LevelView:ToScreen(p_Eye, l_Symbol)
 
-					if l_Symbol.depth and l_Symbol.depth <= s_Farthest then
+					if l_Symbol.depth and l_Symbol.depth <= s_Farthest and
+						LevelView:GetRoom(p_Eye, l_Symbol.column, l_Symbol.row) > 0 then
 						s_Shown[#s_Shown + 1] = l_Symbol
 					end
 				end
@@ -332,12 +333,11 @@ function Symbols:Collect(p_Eye, p_Overlays)
 	return s_Shown
 end
 
----The radius of a symbol in pixels. It stays between two sizes and gets smaller at the edges of the view.
+---The radius of a symbol in pixels. It stays between two sizes and gets smaller at the edges of the view and of a menu.
 local function RadiusOf(p_Symbol, p_Eye)
 	local s_Size = LevelView.m_Views and 0.018 or math.max(0.017, math.min(0.036, 0.4 / p_Symbol.depth))
 
-	return math.min(s_Size * LevelView.m_Eye.middleY, p_Symbol.column - p_Eye.left, p_Eye.right - p_Symbol.column,
-		p_Symbol.row - p_Eye.top, p_Eye.bottom - p_Symbol.row)
+	return math.min(s_Size * LevelView.m_Eye.middleY, LevelView:GetRoom(p_Eye, p_Symbol.column, p_Symbol.row))
 end
 
 -- How many symbols a frame looks for a wall in front of.

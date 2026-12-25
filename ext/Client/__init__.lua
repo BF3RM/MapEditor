@@ -121,6 +121,7 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:SetGizmoBasis', self, self.OnSetGizmoBasis)
 	Events:Subscribe('MapEditor:SetOverlaySettings', self, self.OnSetOverlaySettings)
 	Events:Subscribe('MapEditor:SetLevelView', self, self.OnSetLevelView)
+	Events:Subscribe('MapEditor:SetLevelCovers', self, self.OnSetLevelCovers)
 	Events:Subscribe('MapEditor:NativePick', self, self.OnNativePick)
 	Events:Subscribe('MapEditor:LevelPoint', Editor, Editor.OnLevelPoint)
 	Events:Subscribe('MapEditor:FreeView', Editor, Editor.OnFreeView)
@@ -308,6 +309,12 @@ end
 function MapEditorClient:OnSetLevelView(p_Json)
 	LevelView:SetBounds(json.decode(p_Json))
 	Editor:SetPendingRaycast(RaycastType.Camera)
+end
+
+---A menu or popup of the WebUI opened, moved or closed.
+---@param p_Json string
+function MapEditorClient:OnSetLevelCovers(p_Json)
+	LevelView:SetCovers(json.decode(p_Json))
 end
 
 local function hitOwner(p_Entity)

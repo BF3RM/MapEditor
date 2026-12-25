@@ -15,6 +15,7 @@
 		<div
 			v-if="open"
 			ref="popover"
+			v-over-level
 			class="color-picker-popover"
 			:style="popoverStyle"
 			@mousedown.stop

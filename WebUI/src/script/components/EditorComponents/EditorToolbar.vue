@@ -12,7 +12,7 @@
 				@mouseenter="onMenuHover(index)"
 			>
 				<div class="fx-menu-title" @click.stop="toggleMenu(index)">{{ item.label }}</div>
-				<div v-if="openMenu === index && item.children" class="fx-menu-dropdown">
+				<div v-if="openMenu === index && item.children" v-over-level class="fx-menu-dropdown">
 					<template v-for="(subItem, subIndex) in item.children">
 						<div
 							v-if="subItem.type === 'separator'"
@@ -67,7 +67,7 @@
 				<span>{{ currentViewLabel }}</span>
 				<span class="fx-select-caret"></span>
 			</div>
-			<div v-if="viewMenuOpen" class="fx-select-dropdown">
+			<div v-if="viewMenuOpen" v-over-level class="fx-select-dropdown">
 				<div
 					v-for="item in worldViews"
 					:key="item.value"

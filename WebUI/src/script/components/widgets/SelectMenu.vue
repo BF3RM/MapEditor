@@ -5,7 +5,7 @@
 			<div class="select-label" :class="{ placeholder: !current }">{{ currentLabel }}</div>
 			<span class="select-caret"></span>
 		</div>
-		<div v-if="open" ref="dropdown" class="select-dropdown" :style="dropdownStyle">
+		<div v-if="open" ref="dropdown" v-over-level class="select-dropdown" :style="dropdownStyle">
 			<div
 				v-for="option in choices"
 				:key="String(option.value)"

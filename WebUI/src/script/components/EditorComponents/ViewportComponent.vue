@@ -20,7 +20,7 @@
 					>
 						Overlays<span class="caret"></span>
 					</span>
-					<span v-if="menuOpen" class="overlay-popover">
+					<span v-if="menuOpen" v-over-level class="overlay-popover">
 						<span class="row master" @click="toggle('enabled')">
 							<span class="box" :class="{ checked: settings.enabled }"><span class="tick" /></span>
 							<span class="label">Show overlays</span>

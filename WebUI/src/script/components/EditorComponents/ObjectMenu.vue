@@ -1,6 +1,6 @@
 <template>
 	<!-- select-dropdown: a click on the menu is no click in the level. -->
-	<div v-if="entries.length" ref="menu" class="object-menu select-dropdown" :style="place">
+	<div v-if="entries.length" ref="menu" v-over-level class="object-menu select-dropdown" :style="place">
 		<div v-for="entry in entries" :key="entry.label" class="object-menu-entry" @click="pick(entry)">
 			<span>{{ entry.label }}</span>
 			<span class="object-menu-keys">{{ entry.keys }}</span>

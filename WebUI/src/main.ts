@@ -19,6 +19,7 @@ import Property from '@/script/components/EditorComponents/Inspector/EBXComponen
 import Reference from '@/script/components/EditorComponents/Inspector/EBXComponents/ReferenceProperty.vue';
 import Partition from '@/script/components/EditorComponents/Inspector/EBXComponents/Partition.vue';
 import Instance from '@/script/components/EditorComponents/Inspector/EBXComponents/InstanceProperty.vue';
+import { overLevel } from '@/script/modules/LevelView';
 import { capitalize, removeExtension } from './filters';
 
 const locale = require('element-ui/lib/locale/lang/en');
@@ -71,6 +72,8 @@ function reportError(error: any, source: string) {
 Vue.config.errorHandler = (error, _vm, info) => reportError(error, 'Vue ' + info);
 window.addEventListener('error', (e) => reportError(e.error || e.message, 'Page'));
 window.addEventListener('unhandledrejection', (e) => reportError(e.reason, 'Promise'));
+
+Vue.directive('over-level', overLevel);
 
 // Gameface port: the v-tooltip LIBRARY uses document.createRange() (missing in Gameface)
 // and `instanceof` on undefined globals -> it THREW on every bind/unbind/hover, spamming
