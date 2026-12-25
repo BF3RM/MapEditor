@@ -22,6 +22,13 @@ export type PreviewCameraView = PreviewTransform & { fov: number };
 // A mesh to draw beside those of the previewed asset.
 export type PreviewMesh = PreviewAttachment;
 
+// A soldier in a seat, with a clip of the game: its number, the time that a still picture shows, and if it is a motion.
+export interface PreviewPerson {
+	id: number;
+	stand: PreviewTransform;
+	clip: { asset: number; time: number; moves: boolean; build: string };
+}
+
 // A named place to look from. fov is vertical, in radians.
 export interface PreviewLook {
 	id: string;

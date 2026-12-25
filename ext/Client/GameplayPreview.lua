@@ -248,10 +248,9 @@ local function viewActor(blueprint, view)
 	end
 end
 
--- The models of a soldier holding the weapon in a view, with the weapon state of the Ant weapon asset weapon. The first
--- carries a client copy of the view's animatable, which poses it and, through pose targets, the others: the soldier's
--- other meshes with the full pose and the weapon with the weapon skeleton subset, as SoldierEntityRenderer poses them.
-local function rig(object, view, actor, weapon)
+-- The models of the level's soldier in a view, with his data and its parts. The first model carries a client copy of the
+-- view's animatable, which poses it and, through pose targets, the others.
+local function levelSoldier(view, actor)
 	local team = teamData()
 	local customization = team and team.soldierCustomization[1]
 	local blueprint = team and team.soldier and SoldierBlueprint(team.soldier)
@@ -262,14 +261,10 @@ local function rig(object, view, actor, weapon)
 
 	local parts = soldierParts(soldier, actor and Guid(actor) or viewActor(blueprint, view))
 	if not parts.actor then return nil, 'The level soldier has no animatable for this view' end
-	if not parts.socketList or not parts.weapons then return nil, 'The level soldier has no sockets or weapons' end
-	if not parts.movement then return nil, 'The level soldier has no movement data' end
+	if not parts.socketList then return nil, 'The level soldier has no sockets' end
 
 	local meshes = appearanceMeshes(parts.socketList, appearanceAssets(typed(customization)), view)
 	if #meshes == 0 then return nil, 'The kit has no meshes for this view' end
-
-	local mesh, state, stateIndex = weaponMesh(object, view, weapon)
-	if not mesh then return nil, 'No weapon state with this view\'s mesh uses the Ant weapon of this clip' end
 
 	local animatable = parts.actor:Clone()
 	animatable.realm = Realm.Realm_Client
@@ -286,6 +281,21 @@ local function rig(object, view, actor, weapon)
 		if index == 1 then model.components = {animatable} end
 		models[#models + 1] = model
 	end
+	return {models = models, parts = parts, data = soldier}
+end
+
+-- The models of a soldier holding the weapon in a view, with the weapon state of the Ant weapon asset weapon. The soldier's
+-- other meshes have the full pose and the weapon the weapon skeleton subset, as in the game.
+local function rig(object, view, actor, weapon)
+	local soldier, message = levelSoldier(view, actor)
+	if not soldier then return nil, message end
+
+	local models, parts = soldier.models, soldier.parts
+	if not parts.weapons then return nil, 'The level soldier has no weapons' end
+	if not parts.movement then return nil, 'The level soldier has no movement data' end
+
+	local mesh, state, stateIndex = weaponMesh(object, view, weapon)
+	if not mesh then return nil, 'No weapon state with this view\'s mesh uses the Ant weapon of this clip' end
 
 	local weaponModel = meshModel(typed(mesh))
 	weaponModel.data.basePoseTransforms = state.mesh3pTransforms
@@ -293,7 +303,7 @@ local function rig(object, view, actor, weapon)
 	models[#models + 1] = weaponModel
 	return {
 		models = models, weapons = parts.weapons, movement = parts.movement, stateIndex = stateIndex, weapon = object,
-		physics = CharacterPhysicsData(soldier.characterPhysics)
+		physics = CharacterPhysicsData(soldier.data.characterPhysics)
 	}
 end
 
@@ -682,11 +692,59 @@ local function addMeshes(entry)
 	end
 end
 
+-- A soldier for a seat: the entities of his meshes, and the actor that his clips play on.
+local function addPerson(preview, transform)
+	local soldier = levelSoldier('third')
+	if not soldier then return nil end
+
+	local person = {copies = {}, actor = soldier.parts.actor.animationData.animatable.actor.assetId}
+	for index, model in ipairs(soldier.models) do
+		local copy = preview:AddModel(model, transform)
+		if index == 1 and not copy then return nil end
+		if index > 1 and copy then EntityManager:AddAnimationPoseTarget(person.copies[1], copy, nil) end
+		person.copies[#person.copies + 1] = copy
+	end
+	return person
+end
+
+-- Draws the request's people, each with the pose of his seat.
+local function addPeople(entry)
+	local preview = entry.preview
+	preview.people = preview.people or {}
+	local wanted = {}
+	for _, item in ipairs(preview.meshView == 'third' and entry.request.people or {}) do
+		wanted[item.id] = true
+		local transform = preview:place(toTransform(item.stand))
+		local person = preview.people[item.id] or addPerson(preview, transform)
+		preview.people[item.id] = person
+		if person then
+			for _, copy in ipairs(person.copies) do SpatialEntity(copy).transform = transform end
+
+			local clip = item.clip
+			local key = json.encode(item)
+			if person.key ~= key then
+				-- The game finds the controllers of all seats through every loaded package, such as that of the actor.
+				local status = EntityManager:SetAnimationController(person.copies[1],
+					person.actor - (person.actor & 0xfffff) + clip.asset, true, false)
+				EntityManager:SetAnimationTime(person.copies[1], item.playing and -1 or clip.time)
+				person.key = status == '' and key or nil
+			end
+		end
+	end
+	for id, person in pairs(preview.people) do
+		if not wanted[id] then
+			for _, copy in ipairs(person.copies) do preview:RemoveModel(copy) end
+			preview.people[id] = nil
+		end
+	end
+end
+
 -- Draws the request's weapon socket objects on the weapon and follows their transforms.
 local function attach(entry)
 	local preview = entry.preview
 	if not preview.object:Is('SoldierWeaponData') then
 		addMeshes(entry)
+		addPeople(entry)
 		return
 	end
 

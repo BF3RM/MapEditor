@@ -13,6 +13,24 @@
 					{{ option.label }}
 				</div>
 			</template>
+			<div
+				v-if="people.length"
+				class="action"
+				:class="{ on: hasPeople }"
+				title="Show people in the seats"
+				@click="wantsPeople = !hasPeople"
+			>
+				People
+			</div>
+			<div
+				v-if="hasPeople && people.some(({ clip }) => clip.moves)"
+				class="action"
+				:class="{ on: isMoving }"
+				title="Play the motions of the people, again and again"
+				@click="isMoving = !isMoving"
+			>
+				Motions
+			</div>
 			<div class="gap"></div>
 			<ToolButtons v-if="shownHandle" class="tools" :tools="tools" :active="shownTool" @pick="tool = $event" />
 			<div class="action" title="Zoom out" @click="zoomBy(-1)">-</div>
@@ -65,7 +83,8 @@ import type {
 	PreviewCameraView,
 	PreviewLook,
 	PreviewMarker,
-	PreviewMesh
+	PreviewMesh,
+	PreviewPerson
 } from '@/script/components/EditorComponents/EnginePreview';
 import PreviewGuides from '@/script/components/EditorComponents/PreviewGuides.vue';
 import PreviewMarkers from '@/script/components/EditorComponents/PreviewMarkers.vue';
@@ -118,6 +137,9 @@ export default class GameplayPreview extends EnginePreview {
 
 	// More meshes that belong to the asset.
 	@Prop({ default: () => [] }) meshes!: PreviewMesh[];
+	// The people in the seats of a vehicle, and if they show before the author chose it.
+	@Prop({ default: () => [] }) people!: PreviewPerson[];
+	@Prop({ default: false }) showsPeople!: boolean;
 	// Views from places of the asset, beside the picture that the author turns.
 	@Prop({ default: () => [] }) looks!: PreviewLook[];
 	@Prop({ default: () => [] }) markers!: PreviewMarker[];
@@ -126,6 +148,8 @@ export default class GameplayPreview extends EnginePreview {
 	view = '';
 	tool = 'translate';
 	cameraView: PreviewCameraView | null = null;
+	wantsPeople: boolean | null = null;
+	isMoving = false;
 	// Lua fits the weapon and its attachments in the view each time this changes.
 	frames = 0;
 
@@ -160,6 +184,9 @@ export default class GameplayPreview extends EnginePreview {
 			inputs: this.sentInputs,
 			attachments: this.attachments,
 			meshes: this.meshes,
+			people: this.hasPeople
+				? this.people.map((person) => ({ ...person, playing: this.isMoving && person.clip.moves }))
+				: [],
 			look: this.look,
 			unlocks: this.unlocks,
 			width: this.width,
@@ -172,6 +199,10 @@ export default class GameplayPreview extends EnginePreview {
 
 	get look() {
 		return this.looks.find(({ id }) => id === this.view) || null;
+	}
+
+	get hasPeople() {
+		return this.wantsPeople ?? this.showsPeople;
 	}
 
 	get held() {

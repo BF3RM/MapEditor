@@ -39,6 +39,8 @@
 					:asset="asset"
 					:visible="visible"
 					:meshes="meshes"
+					:people="people"
+					:shows-people="document.page === 'seats'"
 					:looks="looks"
 					:markers="markers"
 					:handle="handle"
@@ -57,8 +59,8 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { GameplayAsset } from '@/script/modules/Gameplay';
 import { gameplay, openGameplay, recordKey, showError, showGameplay } from '@/script/modules/Gameplay';
-import { referenceEdits } from '@/script/modules/GameplayRecords';
-import { refreshSeatPoses } from '@/script/modules/SeatPoses';
+import { guidOf, referenceEdits } from '@/script/modules/GameplayRecords';
+import { refreshSeatPoses, seatPoseOf } from '@/script/modules/SeatPoses';
 import { signals } from '@/script/modules/Signals';
 import { openVehiclePage, refreshVehicle, vehicleDocument, vehicleWaits } from '@/script/modules/VehicleDocumentState';
 import type { VehiclePageId } from '@/script/modules/VehicleDocumentState';
@@ -67,6 +69,7 @@ import { narrowVehicle, placesOf, refreshPlaces, vehiclePlaces } from '@/script/
 import type { VehiclePlace } from '@/script/modules/VehiclePlaces';
 import { vehicleHandle, vehicleMarkers } from '@/script/modules/VehicleMoves';
 import { looksOf, meshesOf } from '@/script/modules/VehicleShape';
+import type { PreviewPerson } from '../EnginePreview';
 import GameplayPreview from '../GameplayPreview.vue';
 import PartsList from '../Gameplay/PartsList.vue';
 import type { PartRow } from '../Gameplay/PartsList.vue';
@@ -190,6 +193,15 @@ export default class VehicleDocument extends Vue {
 
 	get meshes() {
 		return this.document.model ? meshesOf(this.document.model) : [];
+	}
+
+	// Nobody is in the way when the author looks from a seat.
+	get people(): PreviewPerson[] {
+		if (this.document.look === 'seat') return [];
+		return (this.document.model?.seats || []).flatMap(({ index, record: { owner } }) => {
+			const pose = seatPoseOf({ partition: owner.partition, instance: guidOf(owner) });
+			return pose?.clip ? [{ id: index, stand: pose.stand, clip: pose.clip }] : [];
+		});
 	}
 
 	// The open seat, else the first one, which drives.
