@@ -110,6 +110,10 @@ A level can lack what a project places: an object of another map, a part of a ga
 - A build succeeds without them and names them in its result.
 - A changed value that an object does not accept is not kept. The Output Log says that the next save removes it.
 
+### A server that goes to another map
+
+A round restart loads the project again. When the server goes to another map or mode by itself, such as through its map list, the project closes and the author has an untitled project there. A save cannot replace the closed project. The Output Log says why, and loading the project again goes back to its map.
+
 ### Portable projects
 
 **File → Export Project** downloads one editable archive from the server. Take a consistent snapshot of `Project.sqlite` and include the source files and resolved project dependencies it references under `Assets/` and `Dependencies/`. Include the retained saves and named checkpoints as of export start. Preserve pending edits separately. Leave out `Cache/` and `Builds/`. Keep references to installed game content and resolve them against the recipient’s installation.

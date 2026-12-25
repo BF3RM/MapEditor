@@ -44,6 +44,11 @@ function LeftOutObjects:Begin(p_Objects)
 	end
 end
 
+---The Output Log shows this text to every author.
+function LeftOutObjects:Tell(p_Text)
+	self.m_Lines[p_Text] = ''
+end
+
 ---Text for the Output Log.
 ---@param p_IsKept boolean whether the next save writes it
 ---@param p_CanRemove boolean|nil

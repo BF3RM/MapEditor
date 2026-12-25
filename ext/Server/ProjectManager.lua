@@ -725,11 +725,19 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 
 		self.m_ProjectLoadingState = ProjectLoadingState.Loaded
 
+		local s_Header = self.m_CurrentProjectHeader
 		local s_Level = self.m_MapName .. ' ' .. self.m_GameMode
-		local s_ProjectLevel = self.m_CurrentProjectHeader.mapName:gsub(".*/", "") .. ' ' .. self.m_CurrentProjectHeader.gameModeName:gsub(".*/", "")
+		local s_ProjectLevel = s_Header.mapName:gsub(".*/", "") .. ' ' .. s_Header.gameModeName:gsub(".*/", "")
 
 		if s_Level ~= s_ProjectLevel then
-			m_Logger:Error("Can't load project that is not built for the same map and mode as current one. Current: " .. s_Level .. ", target: " .. s_ProjectLevel)
+			-- A save would replace the project with this level.
+			local s_Text = "The project '" .. s_Header.projectName .. "' was closed, because the server went to " .. s_Level ..
+				'. The project is for ' .. s_ProjectLevel .. '. Load it again to go back there.'
+			m_Logger:Warning(s_Text)
+			LeftOutObjects:Tell(s_Text)
+			ProjectDependencies:Set({})
+			self:SetCurrentProjectHeader(nil)
+			self:UpdateClientProjectHeader(nil)
 			return
 		end
 
