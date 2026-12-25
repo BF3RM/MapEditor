@@ -130,7 +130,8 @@ export function motionsOf(action: WeaponAction, view: AnimationView) {
 // What the weapon plays in place of the game's motions. A copy of a weapon uses the build of the weapon it was made
 // from, so the notes of all weapons count.
 export function usedMotions(document: WeaponDocumentState): UsedMotion[] {
-	const data = currentValue(document.model!.data, 'AnimationData') as RefValue | null;
+	if (!document.model) return [];
+	const data = currentValue(document.model.data, 'AnimationData') as RefValue | null;
 	const partition = data?.partition?.toLowerCase();
 	const note = gameplay.changes.find(
 		(change) =>
