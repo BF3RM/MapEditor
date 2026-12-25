@@ -33,6 +33,7 @@
 				:options="likes"
 				@input="driveLike"
 			/>
+			<VehicleWheels v-if="state.wheels.length" :row="document.asset.row" :pairs="state.wheels" />
 		</template>
 		<VehicleMore :document="document" />
 	</div>
@@ -55,9 +56,10 @@ import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
 import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
 import VehicleHandlingRow from './VehicleHandlingRow.vue';
 import VehicleMore from './VehicleMore.vue';
+import VehicleWheels from './VehicleWheels.vue';
 
 // How the vehicle moves.
-@Component({ components: { Picker, SettingRow, VehicleHandlingRow, VehicleMore } })
+@Component({ components: { Picker, SettingRow, VehicleHandlingRow, VehicleMore, VehicleWheels } })
 export default class VehicleHandling extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 

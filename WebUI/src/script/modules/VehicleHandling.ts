@@ -31,6 +31,17 @@ export interface HandlingLike {
 	values: Record<string, number>;
 }
 
+// Two wheels beside each other, or one alone.
+export interface WheelPair {
+	wheels: Pick<FieldTarget, 'partition' | 'instance'>[];
+	// Metres in front of the middle of the vehicle.
+	forward: number;
+	steers: boolean;
+	drives: boolean;
+	// The model has a picture of them.
+	isDrawn: boolean;
+}
+
 // A way of moving that the author switches on and off.
 export interface HandlingSwitch {
 	value: boolean;
@@ -50,6 +61,8 @@ export interface Handling {
 	hovers?: HandlingSwitch;
 	// The seconds without damage after the start. Only for a jet, and the same for all jets.
 	protection?: { value: number; stock: number; target: FieldTarget };
+	// From the front to the rear. Empty without wheels.
+	wheels: WheelPair[];
 	// The speed in km/h at each second from standstill at full throttle, of this vehicle and of the original.
 	points: [number, number][];
 	stockPoints: [number, number][];
@@ -185,6 +198,7 @@ export async function refreshHandling(row: GameplayRow) {
 			like: asList(reply.like),
 			hovers: reply.hovers,
 			protection: reply.protection,
+			wheels: asList<WheelPair>(reply.wheels).map((pair) => ({ ...pair, wheels: asList(pair.wheels) })),
 			settings: asList<HandlingValue>(reply.settings).map((item) => ({ ...item, value: item.value ?? never })),
 			points: asList(reply.points),
 			stockPoints: asList(reply.stockPoints)
@@ -223,6 +237,23 @@ export function setHovering(row: GameplayRow, isOn: boolean) {
 // All jets use this record, so it changes for each of them.
 export function setProtection({ kind, path }: GameplayRow, target: FieldTarget, value: number) {
 	return runOp('Edit the protection of jets', 'edit', { kind, path, ...target, value }).catch(() => undefined);
+}
+
+// Puts two more wheels behind the last ones.
+export function addWheels(row: GameplayRow) {
+	return changeParts(row, 'Add a pair of wheels', 'addWheels', {});
+}
+
+export function removeWheels(row: GameplayRow, { wheels }: WheelPair) {
+	return changeParts(row, 'Remove a pair of wheels', 'removeWheels', { wheels });
+}
+
+export function setWheels(
+	row: GameplayRow,
+	{ wheels }: WheelPair,
+	change: Partial<Pick<WheelPair, 'forward' | 'steers' | 'drives'>>
+) {
+	return changeParts(row, 'Edit a pair of wheels', 'setWheels', { wheels, ...change });
 }
 
 // Changes the engine and the wheels so that a test drive reaches the numbers of the page, and drives again.

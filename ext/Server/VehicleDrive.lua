@@ -746,8 +746,8 @@ local function m_IsDriving(p_Type)
 	return false
 end
 
--- What a change of these begins with does not change the rest.
-local SIDELINES = { 'Boost', 'VehicleModeChange' }
+-- What a change of these begins with does not change the rest. In Components only the wheels do.
+local SIDELINES = { 'Boost', 'VehicleModeChange', 'Components' }
 
 local function m_IsSideline(p_Field)
 	for _, l_Sideline in ipairs(SIDELINES) do
@@ -757,6 +757,23 @@ local function m_IsSideline(p_Field)
 	end
 
 	return false
+end
+
+---The wheels in a list of parts, by the original of each one.
+local function m_WheelsOf(p_Parts)
+	local s_Wheels = {}
+
+	for _, l_Part in ipairs(p_Parts) do
+		local s_Original = GameplayEdits:OriginalOf(l_Part)
+
+		if EbxEdits.Find(s_Original):Is('WheelComponentData') then
+			table.insert(s_Wheels, s_Original.instance:lower())
+		end
+	end
+
+	table.sort(s_Wheels)
+
+	return table.concat(s_Wheels, ' ')
 end
 
 ---The changes of driving records that no setting makes, as one text.
@@ -779,6 +796,15 @@ local function m_OtherChanges(p_Records, p_Targets)
 
 			if not s_IsSame and not s_IsTarget[l_Record.instance .. l_Change.field] and not m_IsSideline(l_Change.field) then
 				table.insert(s_Others, l_Record.type .. l_Change.field .. json.encode({ l_Change.value }))
+			end
+		end
+
+		-- Only the vehicle's own copy of a part can have other parts below it.
+		if GameplayEdits.m_Copies[l_Record.instance] ~= nil and EbxEdits.IsA(_G[l_Record.type].typeInfo, 'ComponentData') then
+			local s_Wheels = m_WheelsOf(GameplayEdits:CurrentValue(l_Record, 'Components'))
+
+			if s_Wheels ~= m_WheelsOf(GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Record), 'Components')) then
+				table.insert(s_Others, s_Wheels)
 			end
 		end
 	end
@@ -1074,6 +1100,7 @@ function VehicleDrive:Handling(p_Vehicle)
 	return { kind = s_State.kind, settings = s_Settings, isExact = s_State.isExact, isMeasured = s_Drive ~= nil, like = s_Like,
 		hovers = s_State.kind ~= 'fixed' and s_Hovering or nil,
 		protection = m_Protection(s_State.kind),
+		wheels = s_State.kind == 'wheels' and VehicleWheels:Read(p_Vehicle) or nil,
 		points = s_Drive ~= nil and s_Drive.points or m_CurveOf(s_State),
 		stockPoints = s_SourceState ~= nil and m_CurveOf(s_SourceState) or s_Row.curve }
 end
@@ -1186,7 +1213,15 @@ function VehicleDrive:Handle(p_Op, p_Args)
 				return nil, s_OwnError
 			end
 
-			local s_Done, s_SetError = p_Op:Set(s_Own, l_Target.field, VehicleHandling.Scaled(m_StockValue(l_Target), l_Target, l_Value))
+			local s_Stock, s_Now = m_StockValue(l_Target), GameplayEdits:CurrentValue(l_Target, l_Target.field)
+			local s_Value = VehicleHandling.Scaled(s_Stock, l_Target, l_Value)
+
+			-- What the vehicle did not have in the game, such as steering of the rear wheels, changes with the rest.
+			if type(s_Stock) == 'table' and next(s_Stock) == nil then
+				s_Value = VehicleHandling.Scaled(s_Now, l_Target, l_Value / s_State.factors[l_Factor])
+			end
+
+			local s_Done, s_SetError = p_Op:Set(s_Own, l_Target.field, s_Value)
 
 			if s_Done == nil then
 				return nil, s_SetError
