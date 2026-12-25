@@ -44,7 +44,7 @@ function load(name) {
 }
 
 const { default: SetEBXFieldCommand } = load('commands/SetEBXFieldCommand');
-const { chainPath, sameReference, valueLeaf } = load('modules/StructuralOverrides');
+const { chainPath, overridesByPath, sameReference, valueLeaf } = load('modules/StructuralOverrides');
 const { isPrintable } = load('modules/Utils');
 
 // The object as the page keeps it: a change by its path, none when the field has the blueprint's value again.
@@ -126,5 +126,14 @@ assert.equal(shown('realm'), 0, 'an enum too');
 const { default: Field } = load('types/ebx/Field');
 assert(Field.fromJSON('Realm', { $type: 'Realm', $enum: true, $value: 2 }).isEnum(), 'an enum without a name');
 assert(!Field.fromJSON('Radius', { $type: 'Float32', $value: 2 }).isEnum(), 'a number is no enum');
+
+// The ext respawns the object after an edit and sends its changes back: a map whose keys start with a dot.
+radius(5);
+object.overrides = overridesByPath(
+	Object.fromEntries(Object.entries(object.overrides).map(([path, chain]) => ['.' + path, chain])),
+	isPrintable
+);
+radius(7).undo();
+assert.equal(shown('radius'), 5, 'undo finds the change that came back from the ext');
 
 console.log('ebx undo: ok');

@@ -87,6 +87,27 @@ export function chainPath(chain: any, isPrintable: (type: any) => boolean): stri
 }
 
 /**
+ * The changes of an object by path, as the page keeps them. The ext sends a list, or a map whose keys start with a dot;
+ * the dot has to go, or a change that came back from a respawn or a load is not found by its path.
+ */
+export function overridesByPath<T>(
+	overrides: { [path: string]: T } | T[] | null | undefined,
+	isPrintable: (type: any) => boolean
+): { [path: string]: T } {
+	const out: { [path: string]: T } = {};
+	if (Array.isArray(overrides)) {
+		for (const o of overrides) {
+			out[chainPath(o, isPrintable)] = o;
+		}
+	} else {
+		for (const [path, o] of Object.entries(overrides || {})) {
+			out[path.replace(/^\./, '')] = o;
+		}
+	}
+	return out;
+}
+
+/**
  * The node a value chain ends in: one with a value (an enum too), or one that points a field at another
  * instance (`ref`, value = {partitionGuid, instanceGuid}). null for a chain that has neither.
  */
