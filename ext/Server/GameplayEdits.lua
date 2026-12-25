@@ -2536,11 +2536,33 @@ function GameplayEdits:Reconcile(p_Change)
 end
 
 ---Makes the records of every entry in a new level, those with network ids together.
----@return table errors
+---@return string[] errors one for each weapon or vehicle, because its parts fail with it
 function GameplayEdits:MakeAllCopies()
 	local s_Registered = {}
 	local s_Lists = {}
 	local s_Errors = {}
+	local s_HasFailed = {}
+
+	local function Fail(p_Entry, p_Why)
+		local s_Item = self:EntryOf(p_Entry.owner) or p_Entry
+
+		if s_HasFailed[s_Item.instance] then
+			return
+		end
+
+		s_HasFailed[s_Item.instance] = true
+		local s_Source = s_Item.records[1].target
+		local s_IsAbsent = s_Source.instance ~= nil and EbxEdits.Find(s_Source) == nil
+
+		if s_IsAbsent then
+			p_Why = 'this level does not have what it was made from'
+			m_Logger:Warning(s_Item.label .. ': ' .. p_Why)
+		else
+			m_Logger:Error(p_Entry.label .. ': ' .. p_Why)
+		end
+
+		table.insert(s_Errors, s_Item.label .. ': ' .. p_Why)
+	end
 
 	for _, l_Entry in ipairs(self.m_Duplicates) do
 		if m_IsRegistered(l_Entry) then
@@ -2553,7 +2575,7 @@ function GameplayEdits:MakeAllCopies()
 
 	for i, l_Entry in ipairs(s_Registered) do
 		if s_Failed[i] ~= nil then
-			table.insert(s_Errors, l_Entry.label .. ': ' .. s_Failed[i])
+			Fail(l_Entry, s_Failed[i])
 		end
 	end
 
@@ -2562,7 +2584,7 @@ function GameplayEdits:MakeAllCopies()
 			local s_Ok, s_Error = self:MakeCopies(l_Entry)
 
 			if not s_Ok then
-				table.insert(s_Errors, l_Entry.label .. ': ' .. tostring(s_Error))
+				Fail(l_Entry, tostring(s_Error))
 			end
 		end
 	end
@@ -2570,14 +2592,23 @@ function GameplayEdits:MakeAllCopies()
 	return s_Errors
 end
 
+---The entries whose copies this level has.
+function GameplayEdits:MadeEntries()
+	local s_Entries = {}
+
+	for _, l_Entry in ipairs(self.m_Duplicates) do
+		if EbxEdits.Find(l_Entry) ~= nil then
+			table.insert(s_Entries, l_Entry)
+		end
+	end
+
+	return s_Entries
+end
+
 function GameplayEdits:OnLevelLoaded()
 	local s_Errors = self:MakeAllCopies()
 
-	for _, l_Error in ipairs(s_Errors) do
-		m_Logger:Error(l_Error)
-	end
-
-	for _, l_Entry in ipairs(self.m_Duplicates) do
+	for _, l_Entry in ipairs(self:MadeEntries()) do
 		self:WriteKept(l_Entry)
 	end
 
@@ -2793,7 +2824,9 @@ function GameplayEdits:RestoreFromProject(p_Records)
 	self.m_CopyErrors = self:MakeAllCopies()
 	table.move(self.m_CopyErrors, 1, #self.m_CopyErrors, 1, s_Errors)
 
-	for _, l_Entry in ipairs(self.m_Duplicates) do
+	local s_Made = self:MadeEntries()
+
+	for _, l_Entry in ipairs(s_Made) do
 		self:FollowSources(l_Entry)
 	end
 
@@ -2837,7 +2870,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 		end
 	end
 
-	for _, l_Entry in ipairs(self.m_Duplicates) do
+	for _, l_Entry in ipairs(s_Made) do
 		self:WriteKept(l_Entry)
 	end
 

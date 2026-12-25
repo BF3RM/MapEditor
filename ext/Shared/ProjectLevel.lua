@@ -1635,6 +1635,23 @@ local function PrintNotApplied(p_Records, p_Missing)
 	end
 end
 
+-- The copies of the project. A script that makes one of them by itself finds its physics only when the copies have a
+-- compartment of their own.
+local copies = nil
+
+local function RegisterCopies()
+	for _, record in ipairs(data.edits or {}) do
+		if record.op == 'duplicate' then
+			copies = ResourceManager:AllocateDynamicCompartment('ProjectCopies', ResourceCompartment.ResourceCompartment_Game, false)
+			break
+		end
+	end
+	if not copies then return end
+	for _, record in ipairs(EbxEdits.Register(data.edits, copies)) do
+		print((record.label or record.guid) .. ' is missing: this level does not have what it was made from')
+	end
+end
+
 local function OnRegisterEntityResources()
 	if not levelName then return end
 	for missing, partitions in pairs(heldBy) do
@@ -1655,9 +1672,7 @@ local function OnRegisterEntityResources()
 			end
 		end
 	end
-	for _, guid in ipairs(EbxEdits.Register(data.edits or {}, ResourceCompartment.ResourceCompartment_Game)) do
-		print('Could not register the copy ' .. guid .. ': it does not exist')
-	end
+	RegisterCopies()
 	UseSeatPoses(data.seatPoses or {})
 	ProjectLevel.SetVehicleStarts(data.vehicleStarts or {})
 	if not data.weaponMenu then return end
@@ -1913,6 +1928,14 @@ function ProjectLevel.Stop()
 	assetReady = false
 	assetBus = nil
 end
+
+-- Also after Stop, because the level keeps the copies then. Before levelGone, because this clears a compartment too.
+Events:Subscribe('Level:Destroy', function()
+	if copies then
+		ResourceManager:DestroyDynamicCompartment(copies)
+		copies = nil
+	end
+end)
 
 -- The arrays go back to shipped at the first compartment that the level clears after its entities are gone, because an
 -- element can name a record of a compartment that goes before the array does. The client clears the compartments of

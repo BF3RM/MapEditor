@@ -1996,7 +1996,7 @@ end
 
 ---Gives the copies of the duplicate records with register set network ids in p_Compartment, in record order. Every
 ---realm must call it with the same records at the same point, and before an id of the copies arrives.
----@return table missing guids of the records whose copy does not exist
+---@return table missing the records whose copy does not exist
 function EbxEdits.Register(p_Records, p_Compartment)
 	return WithCollectorPaused(function()
 		local s_Registry = RegistryContainer()
@@ -2026,7 +2026,7 @@ function EbxEdits.Register(p_Records, p_Compartment)
 				local s_Copy = EbxEdits.Find({ partition = l_Record.target.partition, instance = l_Record.guid })
 
 				if s_Copy == nil then
-					table.insert(s_Missing, l_Record.guid)
+					table.insert(s_Missing, l_Record)
 				else
 					Add(s_Copy)
 
