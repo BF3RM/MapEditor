@@ -17,6 +17,7 @@ import {
 	describeStructural,
 	IStructuralNode,
 	mergeOverride,
+	overridesByPath,
 	sameReference,
 	structuralLeaf,
 	valueLeaf
@@ -128,26 +129,9 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		// transfer data (GameObject:GetGameObjectTransferData), keyed by dot-path. Without this,
 		// a GameObject rebuilt on reselect/duplicate (CreateWithTransferData) started with an
 		// empty overrides map, so the inspector showed the prefab's ORIGINAL values instead of
-		// this instance's edits. Normalize an array payload (legacy) into the path-keyed map.
-		if (Array.isArray(overrides)) {
-			const map: { [path: string]: IEBXFieldData } = {};
-			for (const o of overrides as IEBXFieldData[]) {
-				map[this._GetPath(o, '')] = o;
-			}
-			this.overrides = map;
-		} else {
-			this.overrides = overrides || {};
-		}
-		// Same normalization as above: the ext may send this as an array or a path-keyed map.
-		if (Array.isArray(blueprintOverrides)) {
-			const bpMap: { [path: string]: IEBXFieldData } = {};
-			for (const o of blueprintOverrides as IEBXFieldData[]) {
-				bpMap[this._GetPath(o, '')] = o;
-			}
-			this.blueprintOverrides = bpMap;
-		} else {
-			this.blueprintOverrides = blueprintOverrides || {};
-		}
+		// this instance's edits.
+		this.overrides = overridesByPath(overrides, isPrintable);
+		this.blueprintOverrides = overridesByPath(blueprintOverrides, isPrintable);
 
 		this.setWorldMatrix(this.transform.toMatrix(), true);
 		// Update the matrix after initialization.
@@ -330,15 +314,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 
 	/** Replace the applied (blueprint-layer) set, keyed by path like the constructor builds it. */
 	public setBlueprintOverrides(overrides: { [path: string]: IEBXFieldData } | IEBXFieldData[]) {
-		if (Array.isArray(overrides)) {
-			const bpMap: { [path: string]: IEBXFieldData } = {};
-			for (const o of overrides) {
-				bpMap[this._GetPath(o, '')] = o;
-			}
-			this.blueprintOverrides = bpMap;
-		} else {
-			this.blueprintOverrides = { ...(overrides || {}) };
-		}
+		this.blueprintOverrides = overridesByPath(overrides, isPrintable);
 	}
 
 	public setOverride(newOverride: IEBXFieldData) {

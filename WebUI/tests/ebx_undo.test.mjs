@@ -41,7 +41,7 @@ function load(name) {
 }
 
 const { default: SetEBXFieldCommand } = load('commands/SetEBXFieldCommand');
-const { chainPath, sameReference, valueLeaf } = load('modules/StructuralOverrides');
+const { chainPath, overridesByPath, sameReference, valueLeaf } = load('modules/StructuralOverrides');
 const { isPrintable } = load('modules/Utils');
 
 // The object as the page keeps it: a change by its path, none when the field has the blueprint's value again.
@@ -113,5 +113,14 @@ again.undo();
 assert.equal(shown('mesh').instanceGuid, 'ONE', 'a reference goes back one edit too');
 mesh('BASE').undo();
 assert.equal(shown('mesh').instanceGuid, 'ONE', 'and comes back after a revert');
+
+// The ext respawns the object after an edit and sends its changes back: a map whose keys start with a dot.
+radius(5);
+object.overrides = overridesByPath(
+	Object.fromEntries(Object.entries(object.overrides).map(([path, chain]) => ['.' + path, chain])),
+	isPrintable
+);
+radius(7).undo();
+assert.equal(shown('radius'), 5, 'undo finds the change that came back from the ext');
 
 console.log('ebx undo: ok');

@@ -33,6 +33,8 @@ import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
 import { TerrainBrush } from './modules/TerrainBrush';
+import { overridesByPath } from './modules/StructuralOverrides';
+import { isPrintable } from './modules/Utils';
 
 export default class Editor {
 	public config = new Config();
@@ -491,7 +493,7 @@ export default class Editor {
 		gameObject.updateMatrixWorld();
 
 		if (transferData.overrides) {
-			gameObject.overrides = transferData.overrides as any;
+			gameObject.overrides = overridesByPath(transferData.overrides as any, isPrintable);
 		}
 		// A respawn carries the prefab tag the ext re-adopted (or none, after a prefab is deleted).
 		gameObject.prefab = transferData.prefab;
