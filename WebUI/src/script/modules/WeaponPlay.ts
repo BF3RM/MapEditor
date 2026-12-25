@@ -1,9 +1,10 @@
 import Vue from 'vue';
 import { gameplay } from './Gameplay';
 import type { FieldTarget, GameplayChange } from './Gameplay';
+import { guidOf } from './GameplayRecords';
+import type { Owner } from './GameplayRecords';
 import { on } from './VEXT';
-import { guidOf } from './WeaponData';
-import type { Owner, WeaponModel, WeaponOwner } from './WeaponData';
+import type { WeaponModel, WeaponOwner } from './WeaponData';
 import { previewedAttachments } from './WeaponDocumentState';
 import type { WeaponDocumentState } from './WeaponDocumentState';
 

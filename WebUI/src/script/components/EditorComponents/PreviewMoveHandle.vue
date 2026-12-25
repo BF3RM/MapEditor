@@ -39,14 +39,15 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import { Euler, Vector3 } from 'three';
+import { Euler, Matrix4, Vector3 } from 'three';
 import { trackDrag } from '@/script/modules/Drag';
 import { keyName } from '@/script/modules/Graph';
+import { focalLength, projectPoint } from './EnginePreview';
 import type { PreviewCameraView } from './EnginePreview';
 import { pointAt } from './Weapon/WeaponSight';
 import type { Eye } from './Weapon/WeaponSight';
 
-// Centimetres and degrees in the space of the previewed asset.
+// Centimetres and degrees in the space of a handle.
 export interface Placement {
 	forward: number;
 	up: number;
@@ -60,6 +61,10 @@ export interface Placement {
 // dragged value changed.
 export interface MoveHandle {
 	placement: Placement;
+	// The rotations that can change. All of them when it is not set.
+	turns?: Angle[];
+	// Its space in that of the previewed asset, when it is another one.
+	space?: Matrix4;
 	drag: (placement: Placement) => void;
 	drop: (placement: Placement, dragged: keyof Placement) => void;
 	// The drag ended without a drop.
@@ -100,6 +105,9 @@ const eyeLineEnd = 1.5;
 const shortestArm = 12;
 // Below this cosine of the angle to the camera the mouse follows the front of a ring, not its circle.
 const flatRing = 0.35;
+// Centimetres and degrees: the steps of a drag, and those with Ctrl held.
+const positionSteps = { free: 0.01, ctrl: 0.1 };
+const angleSteps = { free: 0.1, ctrl: 5 };
 const directions: Record<Side, Vector3> = {
 	forward: new Vector3(0, 0, 1),
 	up: new Vector3(0, 1, 0),
@@ -108,7 +116,7 @@ const directions: Record<Side, Vector3> = {
 
 const cross = (a: ScreenVector, b: ScreenVector) => a.x * b.y - a.y * b.x;
 const wrapAngle = (degrees: number) => degrees - 360 * Math.round(degrees / 360);
-const round = (value: number, digits: number) => Number(value.toFixed(digits));
+const round = (value: number, step: number) => Number((Math.round(value / step) * step).toFixed(2));
 
 function lineStyle(from: ScreenVector, to: ScreenVector) {
 	const x = to.x - from.x;
@@ -124,7 +132,7 @@ function lineStyle(from: ScreenVector, to: ScreenVector) {
 @Component
 export default class PreviewMoveHandle extends Vue {
 	@Prop({ required: true }) handle!: MoveHandle;
-	// The camera of the last rendered view, in the space of the handle's position.
+	// The camera of the last rendered view, in the space of the previewed asset.
 	@Prop({ required: true }) camera!: PreviewCameraView;
 	@Prop({ required: true }) width!: number;
 	@Prop({ required: true }) height!: number;
@@ -141,17 +149,13 @@ export default class PreviewMoveHandle extends Vue {
 		return new Vector3(-right / 100, up / 100, forward / 100);
 	}
 
-	get focalLength() {
-		return this.height / 2 / Math.tan(this.camera.fov / 2);
-	}
-
 	get origin() {
 		return this.project(this.position);
 	}
 
 	// The size of the handle in metres.
 	get reach() {
-		return (handleSize * this.origin.depth) / this.focalLength;
+		return (handleSize * this.origin.depth) / focalLength(this.camera, this.height);
 	}
 
 	get arms(): Arm[] {
@@ -184,11 +188,12 @@ export default class PreviewMoveHandle extends Vue {
 		const [x, y, z] = axesAt(0, 0);
 		const [turnedX, turnedY, turnedZ] = axesAt(0, turn);
 		const [tiltedX, tiltedY, tiltedZ] = axesAt(tilt, turn);
-		return [
+		const rings = [
 			this.ring('turn', y, z, x),
 			this.ring('tilt', turnedX, turnedY, turnedZ),
 			this.ring('roll', tiltedZ, tiltedX, tiltedY)
 		];
+		return rings.filter(({ name }) => this.handle.turns?.includes(name) ?? true);
 	}
 
 	get eyeLine() {
@@ -202,13 +207,8 @@ export default class PreviewMoveHandle extends Vue {
 	}
 
 	project(point: Vector3) {
-		const { left, up, forward, trans } = this.camera;
-		const offset = point.clone().sub(new Vector3(trans.x, trans.y, trans.z));
-		const along = (axis: { x: number; y: number; z: number }) => offset.dot(new Vector3(axis.x, axis.y, axis.z));
-		// The camera looks along -forward, with left to the right of the view.
-		const depth = -along(forward);
-		const scale = this.focalLength / depth;
-		return { x: this.width / 2 + along(left) * scale, y: this.height / 2 - along(up) * scale, depth };
+		const { space } = this.handle;
+		return projectPoint(this.camera, this.width, this.height, space ? point.clone().applyMatrix4(space) : point);
 	}
 
 	// start and quarter are where the ring is at 0 and at 90 degrees.
@@ -241,22 +241,24 @@ export default class PreviewMoveHandle extends Vue {
 	move(e: MouseEvent, arm: Arm) {
 		const { x, y } = arm.perMetre;
 		const start = this.handle.placement[arm.name];
-		this.press(e, arm.name, (dx, dy) => {
+		this.press(e, arm.name, positionSteps, (dx, dy) => {
 			const metres = (dx * x + dy * y) / (x * x + y * y);
-			return round(start + metres * 100, 2);
+			return start + metres * 100;
 		});
 	}
 
 	turn(e: MouseEvent, ring: Ring, piece: Ring['pieces'][number]) {
 		const start = this.handle.placement[ring.name];
 		const turnedBy = this.turning(ring, piece.angle);
-		this.press(e, ring.name, (dx, dy) => round(wrapAngle(start + turnedBy(dx, dy) * DEGREES), 1));
+		this.press(e, ring.name, angleSteps, (dx, dy) => wrapAngle(start + turnedBy(dx, dy) * DEGREES));
 	}
 
 	// How far a mouse that grabbed the ring at an angle turns it, in radians.
 	turning({ axis, start, quarter }: Ring, grabbed: number): (dx: number, dy: number) => number {
 		const { trans } = this.camera;
-		const toCamera = new Vector3(trans.x, trans.y, trans.z).sub(this.position).normalize();
+		const camera = new Vector3(trans.x, trans.y, trans.z);
+		if (this.handle.space) camera.applyMatrix4(new Matrix4().copy(this.handle.space).invert());
+		const toCamera = camera.sub(this.position).normalize();
 		if (Math.abs(axis.dot(toCamera)) < flatRing) {
 			const { x, y } = this.onScreen(new Vector3().crossVectors(axis, toCamera).normalize());
 			return (dx, dy) => (dx * x + dy * y) / (x * x + y * y);
@@ -271,7 +273,12 @@ export default class PreviewMoveHandle extends Vue {
 		};
 	}
 
-	press(e: MouseEvent, name: Side | Angle, valueAt: (dx: number, dy: number) => number) {
+	press(
+		e: MouseEvent,
+		name: Side | Angle,
+		steps: { free: number; ctrl: number },
+		valueAt: (dx: number, dy: number) => number
+	) {
 		if (e.button !== 0) return;
 		e.stopPropagation();
 		this.stopDrag?.();
@@ -282,8 +289,9 @@ export default class PreviewMoveHandle extends Vue {
 		this.dragged = name;
 		this.stopDrag = trackDrag(
 			e,
-			(dx, dy) => {
-				placement = { ...handle.placement, [name]: valueAt(dx, dy) };
+			(dx, dy, { ctrlKey }) => {
+				const value = round(valueAt(dx, dy), ctrlKey ? steps.ctrl : steps.free);
+				placement = { ...handle.placement, [name]: value };
 				handle.drag(placement);
 			},
 			(released) => {

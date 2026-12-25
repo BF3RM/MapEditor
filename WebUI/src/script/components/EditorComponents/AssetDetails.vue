@@ -76,6 +76,22 @@
 							</div>
 						</div>
 
+						<SettingRow
+							v-if="doc.asset.isVehicle"
+							class="setting"
+							label="Heat in thermal view"
+							hint="How bright the material is in a thermal sight."
+							unit="%"
+							:min="0"
+							:max="100"
+							slider
+							:value="Math.round(heat * 100)"
+							:was="usualHeat * 100"
+							:changed="heat !== usualHeat"
+							@commit="doc.setHeat($event / 100)"
+							@restore="doc.setHeat(usualHeat)"
+						/>
+
 						<div v-if="doc.graph && !node" class="hint">Select a node to show its details.</div>
 						<template v-if="node">
 							<div class="group-head">
@@ -372,23 +388,29 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator';
+import SettingRow from '@/script/components/EditorComponents/Gameplay/SettingRow.vue';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { session } from '@/script/modules/AssetSession';
-import { assetDocument, scopes, channelLabel } from '@/script/modules/AssetDocument';
+import { assetDocument, scopes, channelLabel, usualHeat } from '@/script/modules/AssetDocument';
 import { operationLabel, isSupported } from '@/script/modules/AssetGraph';
 
-@Component({ components: { ColorPicker, SelectMenu } })
+@Component({ components: { ColorPicker, SelectMenu, SettingRow } })
 export default class AssetDetails extends Vue {
 	doc = assetDocument;
 	session = session;
 	scopes = scopes;
 	channelLabel = channelLabel;
+	usualHeat = usualHeat;
 	operationLabel = operationLabel;
 	isSupported = isSupported;
 
 	get scope() {
 		return this.doc.draft.scopes[this.doc.slot] || '';
+	}
+
+	get heat() {
+		return this.doc.draft.heat[this.doc.slot] ?? usualHeat;
 	}
 
 	get slotOptions() {
@@ -494,6 +516,9 @@ export default class AssetDetails extends Vue {
 }
 .read-only {
 	color: #abb3bd;
+}
+.setting {
+	padding-left: 8px;
 }
 .problem .value {
 	color: #ffb3b3;

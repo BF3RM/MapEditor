@@ -87,7 +87,7 @@ export default class DuplicateInRowComponent extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import '../EditorComponents/Weapon/controls';
+@import '../EditorComponents/controls';
 
 .dialog {
 	color: #d4d8dd;
