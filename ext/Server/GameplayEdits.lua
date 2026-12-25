@@ -213,6 +213,8 @@ local function m_Find(p_Partition, p_Instance)
 	return EbxEdits.Find({ partition = p_Partition, instance = p_Instance })
 end
 
+local CONNECTIONS = { PropertyConnections = true, LinkConnections = true, EventConnections = true }
+
 local function m_PrimaryOf(p_Partition)
 	local s_Primary = nil
 
@@ -251,7 +253,8 @@ function GameplayEdits:ResolveTarget(p_Partition, p_Instance, p_Field)
 		return nil, 'instance ' .. tostring(p_Instance) .. ' is not loaded'
 	end
 
-	if s_Container:Is('Blueprint') then
+	-- A vehicle that is made again has new connections.
+	if s_Container:Is('Blueprint') and not (s_Container:Is('VehicleBlueprint') and CONNECTIONS[p_Field]) then
 		return nil, 'blueprint fields are not editable here: edit the data it points at'
 	end
 
