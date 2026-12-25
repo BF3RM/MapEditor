@@ -641,7 +641,11 @@ end
 
 function StagedBundles:OnParts(p_Names)
 	self.m_Parts = p_Names
-	self:LoadNext()
+
+	-- The list becomes empty when the server's level ends. What is staged then is for the next level.
+	if #p_Names > 0 then
+		self:LoadNext()
+	end
 end
 
 ---The server's files arrive in order, so all that it sent before this are here.
