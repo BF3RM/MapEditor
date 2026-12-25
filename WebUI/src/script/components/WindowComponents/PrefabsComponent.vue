@@ -393,9 +393,6 @@ export default defineComponent({
 			signals.spawnedGameObject.connect(() => this.ReadStateSoon()),
 			signals.deletedGameObject.connect(() => this.ReadStateSoon()),
 			signals.objectChanged.connect(() => this.ReadStateSoon()),
-			signals.commandRefused.connect(({ type, reason }) => {
-				if (type === 'SpawnGameObjectCommand') this.Show(reason, true);
-			}),
 			signals.openPrefab.connect((name) => {
 				if (name && name === this.prefabName) this.SelectPrefab(name);
 			})
@@ -532,7 +529,6 @@ export default defineComponent({
 			signals.openDocument.emit('blueprint', this.hasUse ? this.Use() : instancesOf(this.selectedName)[0]);
 		},
 		Place() {
-			this.Show('');
 			placeAsset(this.recipe!);
 		},
 		Create(source: Source) {
