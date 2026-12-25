@@ -235,20 +235,27 @@ function StagedBundles:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 		return
 	end
 
-	local s_IsChanged = false
+	local s_Count = #p_Bundles
+	local s_IsDone = false
 
-	for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
-		if self.m_Loaded[l_Name] == nil and _PlaceOf(l_Name, self.m_Places) == p_Compartment then
-			if _MapOf(l_Name) == nil and not s_IsListed[l_Name] and not _Mount(l_Name) then
-				table.insert(p_Bundles, l_Name)
-				s_IsChanged = true
+	-- A model for a vehicle of another map loads beside the staged bundle of that vehicle, which can come after it here.
+	while not s_IsDone do
+		s_IsDone = true
+
+		for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
+			if self.m_Loaded[l_Name] == nil and _PlaceOf(l_Name, self.m_Places) == p_Compartment then
+				if _MapOf(l_Name) == nil and not s_IsListed[l_Name] and not _Mount(l_Name) then
+					table.insert(p_Bundles, l_Name)
+				end
+
+				self.m_Loaded[l_Name] = true
+				self.m_Places[_Hash(l_Name)] = p_Compartment
+				s_IsDone = false
 			end
-
-			self.m_Loaded[l_Name] = true
 		end
 	end
 
-	if s_IsChanged then
+	if #p_Bundles > s_Count then
 		p_Hook:Pass(p_Bundles, p_Compartment)
 	end
 end
