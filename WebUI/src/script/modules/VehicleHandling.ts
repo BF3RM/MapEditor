@@ -86,9 +86,15 @@ const settings: Record<string, HandlingSetting> = {
 		isMain: true,
 		hint: 'With full steering, at 30 km/h on land and at full throttle on water.'
 	},
-	spin: { ...slider, label: 'Turns on the spot', unit: '°/s', isMain: true },
-	climb: { ...slider, label: 'Climbs', unit: 'm/s', isMain: true },
-	yawRate: { ...slider, label: 'Turns', unit: '°/s', isMain: true },
+	spin: { ...slider, label: 'Turns on the spot', unit: '°/s', isMain: true, hint: 'With A or D, standing still.' },
+	climb: { ...slider, label: 'Climbs', unit: 'm/s', isMain: true, hint: 'At full lift.' },
+	yawRate: {
+		...slider,
+		label: 'Turns',
+		unit: '°/s',
+		isMain: true,
+		hint: 'With A or D, in place. 360 is once around in a second.'
+	},
 	pitchRate: { ...slider, label: 'Pulls up', unit: '°/s', isMain: true, hint: 'At 300 km/h.' }
 };
 
@@ -100,6 +106,10 @@ export function handlingSetting({ id, min, max, speed }: HandlingValue): Handlin
 
 export function roundHandling(value: number) {
 	return Math.round(value * 10) / 10;
+}
+
+export function isHandlingChanged({ value, stock }: HandlingValue) {
+	return roundHandling(value) !== roundHandling(stock);
 }
 
 // Whether the last test drive reached something else.

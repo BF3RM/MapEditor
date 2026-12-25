@@ -46,6 +46,7 @@ import {
 	handlingOf,
 	handlingSetting,
 	handlingText,
+	isHandlingChanged,
 	isMissed,
 	startTestDrive,
 	stopTestDrive
@@ -85,7 +86,7 @@ export default class VehicleTestDrive extends Vue {
 	}
 
 	get isChanged() {
-		return this.state!.settings.some(({ value, stock }) => value !== stock);
+		return this.state!.settings.some(isHandlingChanged);
 	}
 
 	get misses() {
@@ -96,7 +97,11 @@ export default class VehicleTestDrive extends Vue {
 		return this.main.map((item) => {
 			const { label } = handlingSetting(item)!;
 			const reached = item.measured ?? item.value;
-			return { label, value: handlingText(item, reached), differs: reached !== item.stock };
+			return {
+				label,
+				value: handlingText(item, reached),
+				differs: isHandlingChanged({ ...item, value: reached })
+			};
 		});
 	}
 

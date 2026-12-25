@@ -3,7 +3,7 @@
 		v-bind="setting"
 		:value="roundHandling(item.value)"
 		:was="roundHandling(item.stock)"
-		:changed="item.value !== item.stock"
+		:changed="isHandlingChanged(item)"
 		:focused="document.focus === item.id"
 		:tooltip="setting.hint || ''"
 		@commit="set($event)"
@@ -23,6 +23,7 @@ import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState
 import {
 	handlingSetting,
 	handlingText,
+	isHandlingChanged,
 	isMissed,
 	missedOf,
 	roundHandling,
@@ -38,6 +39,7 @@ export default class VehicleHandlingRow extends Vue {
 	@Prop({ required: true }) item!: HandlingValue;
 
 	handlingText = handlingText;
+	isHandlingChanged = isHandlingChanged;
 	isMissed = isMissed;
 	roundHandling = roundHandling;
 

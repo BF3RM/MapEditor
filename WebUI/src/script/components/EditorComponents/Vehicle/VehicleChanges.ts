@@ -10,7 +10,13 @@ import { isChanged, keysOfSetting, restoreSetting } from '@/script/modules/Vehic
 import { placedSettings } from '@/script/modules/VehicleSettings';
 import type { VehicleSetting } from '@/script/modules/VehicleFields';
 import { gunRecords } from '@/script/modules/VehicleGuns';
-import { handlingOf, handlingSetting, handlingText, setHandling } from '@/script/modules/VehicleHandling';
+import {
+	handlingOf,
+	handlingSetting,
+	handlingText,
+	isHandlingChanged,
+	setHandling
+} from '@/script/modules/VehicleHandling';
 import { pageOf } from '@/script/modules/VehicleModel';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
@@ -55,10 +61,11 @@ function shown(setting: VehicleSetting, value: unknown) {
 
 function handlingChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
 	const { row } = document.asset;
+	const wishes = { partition: row.partition, instance: row.instance, field: '@wishes' };
 	return (handlingOf(row)?.settings || []).flatMap((item) => {
 		const setting = handlingSetting(item);
-		if (!setting || item.value === item.stock) return [];
 		(item.targets || []).forEach((target) => covered.add(fieldKey(target)));
+		if (!setting || !isHandlingChanged(item)) return [];
 		return {
 			id: item.id,
 			page: 'handling' as VehiclePageId,
@@ -67,7 +74,7 @@ function handlingChanges(document: VehicleDocumentState, covered: Set<string>): 
 			value: handlingText(item, item.value),
 			was: handlingText(item, item.stock),
 			focus: item.id,
-			targets: item.targets || [],
+			targets: [wishes, ...(item.targets || [])],
 			restore: () => setHandling(row, { [item.id]: false }, setting.label)
 		};
 	});
