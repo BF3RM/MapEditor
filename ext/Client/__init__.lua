@@ -411,11 +411,17 @@ end
 
 ---@param p_Json string
 function MapEditorClient:OnNativePick(p_Json)
+	local s_IsFixed = false
+
 	findUnderCursor(p_Json, function(p_Hit)
-		return self:FindGuidAtPoint(p_Hit.position, p_Hit.rigidBody)
+		local s_Guid = self:FindGuidAtPoint(p_Hit.position, p_Hit.rigidBody)
+		-- The game holds most models of a level in groups that are one body each.
+		s_IsFixed = s_Guid == '' and p_Hit.rigidBody ~= nil and p_Hit.rigidBody.typeInfo.name == 'GroupPhysicsEntity'
+
+		return s_Guid
 	end, function(p_Guid)
 		local s_Safe = (p_Guid or ''):gsub("[^%x%-]", "")
-		WebUI:ExecuteJS("if(window.__onNativePick){window.__onNativePick('" .. s_Safe .. "');}")
+		WebUI:ExecuteJS(string.format("if(window.__onNativePick){window.__onNativePick('%s', %s);}", s_Safe, s_IsFixed))
 	end)
 end
 

@@ -91,6 +91,8 @@ export const signals = {
 	objectMenuRequested: new Signal<(x: number, y: number) => void>(),
 
 	selectionGroupChanged: new Signal(),
+	// After a click in the level: whether it hit a model that is a fixed part of the level.
+	pickedFixedPart: new Signal<(isFixed: boolean) => void>(),
 
 	setTransform: new Signal(),
 	folderSelected: new Signal(),

@@ -1,7 +1,13 @@
 <template>
 	<div class="EditorComponent panel inspector-component">
 		<div class="panel-body">
-			<div v-if="!target && !multiSelection" class="empty">Nothing selected</div>
+			<div v-if="!target && !multiSelection" class="empty">
+				{{
+					isFixedPart
+						? 'This model is a fixed part of the level. It cannot be selected or moved.'
+						: 'Nothing selected'
+				}}
+			</div>
 			<template v-else>
 				<div class="head">
 					<img class="type-icon" :class="{ disabled: target && !enabled }" :src="typeIconSrc" alt="" />
@@ -280,6 +286,7 @@ export default class InspectorComponent extends EditorComponent {
 
 	selectedGameObject: GameObject | null = null;
 	nOfObjectsInGroup = 0;
+	isFixedPart = false;
 	pivotName = '';
 	enabled = true;
 	partition: Promise<any> | null = null;
@@ -304,6 +311,7 @@ export default class InspectorComponent extends EditorComponent {
 	mounted() {
 		this.connections = [
 			signals.selectionGroupChanged.connect(this.onSelectionGroupChanged.bind(this)),
+			signals.pickedFixedPart.connect((isFixed) => (this.isFixedPart = isFixed)),
 			signals.selectedGameObject.connect(this.onSelection.bind(this)),
 			signals.deselectedGameObject.connect(this.onSelection.bind(this)),
 			signals.objectChanged.connect(this.onObjectChanged.bind(this)),
@@ -489,6 +497,7 @@ export default class InspectorComponent extends EditorComponent {
 	}
 
 	private onSelection() {
+		this.isFixedPart = false;
 		const group = window.editor.selectionGroup;
 		this.nOfObjectsInGroup = group.selectedGameObjects.length;
 		this.selectedGameObject = this.nOfObjectsInGroup === 1 ? group.selectedGameObjects[0] : null;

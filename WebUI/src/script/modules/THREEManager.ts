@@ -255,7 +255,7 @@ export class THREEManager {
 		this.registerEvents();
 		this.debugMode = debugMode;
 		// Bridge for Lua's native-raycast pick result.
-		(window as any).__onNativePick = (g: string) => this.onNativePickResult(g);
+		(window as any).__onNativePick = (g: string, isFixed: boolean) => this.onNativePickResult(g, isFixed);
 	}
 
 	public initialize() {
@@ -1068,21 +1068,21 @@ export class THREEManager {
 		signals.objectMenuRequested.emit(clientX, clientY);
 	}
 
-	// Called from Lua (window.__onNativePick) with the hit guid string ('' = miss).
-	public onNativePickResult(guidStr: string) {
+	// Called from Lua (window.__onNativePick) with the hit guid string ('' = miss) and whether the hit is a model that
+	// is no object of its own.
+	public onNativePickResult(guidStr: string, isFixed = false) {
 		const multi = this.pendingPickMulti;
 		const menu = this.pendingMenu;
 		this.pendingMenu = null;
 		try {
 			if (menu) {
 				this.openMenu(menu, guidStr);
-				return;
-			}
-			if (guidStr && guidStr.length > 4) {
+			} else if (guidStr && guidStr.length > 4) {
 				editor.Select(new Guid(guidStr), multi, true);
 			} else {
 				editor.Select(Guid.createEmpty(), multi);
 			}
+			signals.pickedFixedPart.emit(isFixed);
 		} catch (e) {
 			console.error('onNativePickResult', e);
 		}
