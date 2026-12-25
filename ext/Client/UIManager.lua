@@ -46,6 +46,8 @@ function UIManager:RegisterVars()
 	self.m_BootPending = false
 	self.m_EnterAfterReady = false
 	self.m_EnterPending = false
+	-- Seconds that the editor waited for a camera in this level.
+	self.m_CameraWait = 0.0
 	-- Dev/test auto-enter (ME_CONFIG.DEV_AUTO_ENTER_EDITOR): one-shot guard + a delay timer so the
 	-- editor opens a few seconds after Level:Loaded, without deploy or F1.
 	self.m_DevAutoEntered = false
@@ -276,8 +278,13 @@ function UIManager:OnUpdateInput(p_Delta)
 	-- Deferred lazy-boot editor enter (requested by OnUIReady): run it HERE, in the input
 	-- context where the eager-boot F1 path always ran it. It waits for the level, which the camera needs.
 	if self.m_EnterPending and self.m_ActiveMode == EditorMode.Playing then
-		self.m_EnterPending = false
-		self:EnableFreeCam()
+		self.m_CameraWait = self.m_CameraWait + p_Delta
+
+		-- The author can delete the cameras of a level, so the wait has an end.
+		if FreeCam:HasGameCamera() or self.m_CameraWait > 5.0 then
+			self.m_EnterPending = false
+			self:EnableFreeCam()
+		end
 	end
 
 	-- Re-assert the WebUI mouse for a few frames after entering the editor (the first

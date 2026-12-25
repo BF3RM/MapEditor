@@ -70,6 +70,13 @@ function FreeCam:Create()
 	self.m_Camera = s_Entity
 end
 
+---Until the level has a camera, the game's view stands at (0, 1, 0), which is below the ground of most maps.
+function FreeCam:HasGameCamera()
+	local s_Place = ClientUtils:GetCameraTransform().trans
+
+	return s_Place.x ~= 0 or s_Place.y ~= 1 or s_Place.z ~= 0
+end
+
 function FreeCam:SetCameraMode(p_Mode)
 	if self.m_Mode ~= CameraMode.FreeCam and p_Mode == CameraMode.FreeCam then
 		self:UpdateFreeCamVars()
