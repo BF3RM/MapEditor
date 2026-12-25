@@ -1798,6 +1798,9 @@ end
 -- The levels of AddLevel, by name.
 local ownLevels = {}
 
+-- The level that a new map has the picture and the music of its loading screen from.
+local LOADING_LEVEL = 'Levels/MP_012/MP_012'
+
 -- An entry stays in the list when the scripts start again.
 local function ListLevels(p_Report)
 	local report = LevelReportingAsset(p_Report)
@@ -1824,7 +1827,20 @@ local function ListLevels(p_Report)
 			end
 			entry.categories:add(modes)
 			-- The client makes the HUD, and with it UI:DrawHud, only for a level with this component.
-			entry.description.components:add(UILevelDescriptionComponent())
+			local component = UILevelDescriptionComponent()
+			-- A server has not loaded the entries of the other levels here.
+			if SharedUtils:IsClientModule() then
+				for _, other in ipairs(listed[LOADING_LEVEL].description.components) do
+					if other:Is('UILevelDescriptionComponent') then
+						other = UILevelDescriptionComponent(other)
+						component.mpLoadingAssetPath = other.mpLoadingAssetPath
+						component.loadingImagePath = other.loadingImagePath
+						component.loadingMusicPath = other.loadingMusicPath
+						component.hintAsset = other.hintAsset
+					end
+				end
+			end
+			entry.description.components:add(component)
 			report:MakeWritable()
 			report.builtLevels:add(entry)
 		end

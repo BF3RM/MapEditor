@@ -235,6 +235,11 @@ function StagedBundles:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 	for _, l_Bundle in ipairs(p_Bundles) do
 		s_IsListed[l_Bundle:lower()] = true
 		self.m_Places[_Hash(l_Bundle)] = p_Compartment
+
+		-- A client loads the picture of its loading screen before Level:LoadResources, when the last level is gone.
+		if l_Bundle:match('_UiLoadingMp$') then
+			self:MountMap()
+		end
 	end
 
 	if p_Compartment > ResourceCompartment.ResourceCompartment_Game then
