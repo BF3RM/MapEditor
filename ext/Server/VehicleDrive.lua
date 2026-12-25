@@ -121,7 +121,8 @@ local function m_Brake(p_Input)
 end
 
 -- The steps of a drive by kind. isHome: starts at the start again, at rest or with speed (km/h). untilSteady: ends when the
--- speed does not grow any more. isStraight: goes back to the start in the first direction. label: for the author.
+-- speed does not grow any more. isFast: starts with the speed that the step 'speed' reached. isStraight: goes back to the start in
+-- the first direction. label: for the author.
 local STEPS = {
 	wheels = {
 		{ drive = m_Rest, seconds = 1.5, isHome = true, label = 'Gets ready' },
@@ -177,6 +178,22 @@ local STEPS = {
 STEPS.tracks = { STEPS.wheels[1], STEPS.wheels[2], STEPS.wheels[3], STEPS.wheels[4],
 	{ name = 'spin', drive = function(p_Input) m_Set(p_Input, { EIAYaw = 1 }) end, seconds = 6, label = 'Turns' } }
 
+---The steps of a kind, and full speed with the boost at the end, from the top speed on.
+local function m_StepsOf(p_Kind, p_HasBoost)
+	local s_Steps = { table.unpack(STEPS[p_Kind]) }
+
+	for _, l_Step in ipairs(p_HasBoost and STEPS[p_Kind] or {}) do
+		if l_Step.name == 'speed' then
+			table.insert(s_Steps, { name = 'boost', drive = function(p_Input, p_State)
+				l_Step.drive(p_Input, p_State)
+				m_Set(p_Input, { EIASprint = 1 })
+			end, seconds = l_Step.seconds, isHome = true, isFast = true, untilSteady = true, isStraight = true, label = 'Boost' })
+		end
+	end
+
+	return s_Steps
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- What the samples say. A sample is { seconds, km/h over the ground, degrees a second to the side, metres climbed, degrees a
 -- second up }.
@@ -196,6 +213,23 @@ local function m_Late(p_Samples, p_Column, p_Seconds)
 	end
 
 	return s_Sum / s_Count
+end
+
+---The highest speed over some seconds.
+local function m_Fastest(p_Samples, p_Seconds)
+	local s_Best, s_Sum, s_First = 0, 0, 1
+
+	for i, l_Sample in ipairs(p_Samples) do
+		s_Sum = s_Sum + l_Sample[2]
+
+		while l_Sample[1] - p_Samples[s_First][1] > p_Seconds do
+			s_Best = math.max(s_Best, s_Sum / (i - s_First + 1))
+			s_Sum = s_Sum - p_Samples[s_First][2]
+			s_First = s_First + 1
+		end
+	end
+
+	return s_Best > 0 and s_Best or s_Sum / #p_Samples
 end
 
 ---The metres from a speed to a stop, or nil when it was not that fast or did not stop.
@@ -225,7 +259,8 @@ end
 local function m_Evaluate(p_Kind, p_Samples)
 	local s_Run = p_Samples.speed
 	-- Waves let a boat jump.
-	local s_Result = { topSpeed = m_Late(s_Run, 2, p_Kind == 'boat' and 10 or 1), points = {} }
+	local s_Seconds = p_Kind == 'boat' and 10 or 1
+	local s_Result = { topSpeed = m_Late(s_Run, 2, s_Seconds), points = {} }
 
 	if s_Result.topSpeed < 3 then
 		return nil
@@ -240,6 +275,9 @@ local function m_Evaluate(p_Kind, p_Samples)
 			s_Next = l_Sample[1] < 3 and l_Sample[1] or l_Sample[1] + 0.3
 		end
 	end
+
+	-- A short boost ends before the drive.
+	s_Result.boostSpeed = p_Samples.boost ~= nil and m_Fastest(p_Samples.boost, s_Seconds) or nil
 
 	if p_Samples.stop ~= nil then
 		s_Result.stops = {}
@@ -442,8 +480,9 @@ end
 ---@param p_Start LinearTransform from FindStart
 ---@param p_Done fun(p_Result: table|nil, p_Error: string|nil) see m_Evaluate
 ---@param p_Progress fun(p_Label: string, p_Share: number)|nil called at each step
+---@param p_HasBoost boolean|nil drives with the boost too
 ---@return table|nil drive for Stop, string|nil error
-function VehicleDrive:Start(p_Blueprint, p_Kind, p_Start, p_Done, p_Progress)
+function VehicleDrive:Start(p_Blueprint, p_Kind, p_Start, p_Done, p_Progress, p_HasBoost)
 	local s_Transform = p_Start:Clone()
 	s_Transform.trans = p_Start.trans + Vec3(0, 1, 0)
 
@@ -453,8 +492,8 @@ function VehicleDrive:Start(p_Blueprint, p_Kind, p_Start, p_Done, p_Progress)
 		return nil, 'The game could not make this vehicle here.'
 	end
 
-	local s_Drive = { vehicle = s_Vehicle, kind = p_Kind, start = s_Transform, done = p_Done, progress = p_Progress,
-		step = 0, samples = {}, wait = 1 }
+	local s_Drive = { vehicle = s_Vehicle, kind = p_Kind, steps = m_StepsOf(p_Kind, p_HasBoost), start = s_Transform,
+		done = p_Done, progress = p_Progress, step = 0, samples = {}, wait = 1 }
 	s_Drive.bot = m_Bot(s_Transform)
 
 	if s_Drive.bot == nil then
@@ -548,7 +587,7 @@ end
 
 ---@return table|nil step nil when the drive has ended
 function VehicleDrive:NextStep(p_Drive)
-	local s_Steps = STEPS[p_Drive.kind]
+	local s_Steps = p_Drive.steps
 	p_Drive.step = p_Drive.step + 1
 	p_Drive.time = 0
 
@@ -564,7 +603,9 @@ function VehicleDrive:NextStep(p_Drive)
 	end
 
 	if s_Step.isHome then
-		m_Move(p_Drive, p_Drive.start, p_Drive.start.forward * ((s_Step.speed or 0) / 3.6), Vec3(0, 0, 0))
+		local s_Run = p_Drive.samples.speed
+		local s_Speed = s_Step.isFast and s_Run[#s_Run][2] or s_Step.speed or 0
+		m_Move(p_Drive, p_Drive.start, p_Drive.start.forward * (s_Speed / 3.6), Vec3(0, 0, 0))
 	end
 
 	if p_Drive.progress ~= nil then
@@ -596,7 +637,7 @@ function VehicleDrive:Tick(p_Drive, p_Delta)
 		self:NextStep(p_Drive)
 	end
 
-	local s_Step = STEPS[p_Drive.kind][p_Drive.step]
+	local s_Step = p_Drive.steps[p_Drive.step]
 	local s_Samples = s_Step.name and p_Drive.samples[s_Step.name]
 
 	if p_Drive.time >= s_Step.seconds or s_Step.untilSteady and m_IsSteady(s_Samples) then
@@ -705,6 +746,19 @@ local function m_IsDriving(p_Type)
 	return false
 end
 
+-- What a change of these begins with does not change the rest.
+local SIDELINES = { 'Boost', 'VehicleModeChange' }
+
+local function m_IsSideline(p_Field)
+	for _, l_Sideline in ipairs(SIDELINES) do
+		if p_Field:find('^' .. l_Sideline) ~= nil then
+			return true
+		end
+	end
+
+	return false
+end
+
 ---The changes of driving records that no setting makes, as one text.
 local function m_OtherChanges(p_Records, p_Targets)
 	local s_IsTarget = {}
@@ -723,7 +777,7 @@ local function m_OtherChanges(p_Records, p_Targets)
 			local s_IsSame = l_Change.redirect or
 				EbxEdits.SameValue(l_Change.value, GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Record), l_Change.field))
 
-			if not s_IsSame and not s_IsTarget[l_Record.instance .. l_Change.field] then
+			if not s_IsSame and not s_IsTarget[l_Record.instance .. l_Change.field] and not m_IsSideline(l_Change.field) then
 				table.insert(s_Others, l_Record.type .. l_Change.field .. json.encode({ l_Change.value }))
 			end
 		end
@@ -833,6 +887,8 @@ function VehicleDrive:State(p_Vehicle)
 
 	s_State.values = self:Corrected(s_State, VehicleHandling:ValuesOf(s_State.row, s_State.factors))
 
+	s_State.boost = VehicleBoost:Read(s_Records, s_State.kind)
+
 	return s_State
 end
 
@@ -866,7 +922,7 @@ local function m_Key(p_State)
 
 	table.sort(s_Factors)
 
-	return table.concat(s_Factors, ' ') .. ' ' .. p_State.other
+	return table.concat(s_Factors, ' ') .. ' ' .. p_State.other .. (p_State.boost and ' boost ' .. p_State.boost.strength or '')
 end
 
 ---The curve of the stock vehicle, stretched to another top speed and time.
@@ -931,6 +987,19 @@ local function m_Miss(p_Drive, p_Id, p_Value)
 	return s_Measured ~= nil and (p_Value == nil or math.abs(s_Measured / p_Value - 1) > CLOSE) and s_Measured or nil
 end
 
+-- The seconds that a jet of the game takes no damage after the start. All jets use this record.
+local PROTECTION = { partition = '618589c4-7714-11e1-ba83-f99abda52942', instance = 'e8e70648-afd7-4e39-ab05-b7a3aec05582',
+	field = 'Delay' }
+
+---@return table|nil protection { value, stock, target }
+local function m_Protection(p_Kind)
+	if p_Kind ~= 'jet' or EbxEdits.Find(PROTECTION) == nil then
+		return nil
+	end
+
+	return { value = GameplayEdits:CurrentValue(PROTECTION, PROTECTION.field), stock = m_StockValue(PROTECTION), target = PROTECTION }
+end
+
 ---Answer of the op 'handling'.
 function VehicleDrive:Handling(p_Vehicle)
 	local s_State, s_Error = self:State(p_Vehicle)
@@ -978,6 +1047,17 @@ function VehicleDrive:Handling(p_Vehicle)
 		end
 	end
 
+	if s_State.boost ~= nil then
+		local s_Value = VehicleBoost:SpeedOf(s_State, s_State.boost.strength)
+		-- It follows the top speed, and only its own change counts.
+		local s_StockValue = VehicleBoost:SpeedOf(s_State,
+			s_SourceState ~= nil and s_SourceState.boost ~= nil and s_SourceState.boost.strength or s_State.boost.stock)
+
+		table.insert(s_Settings, 2, { id = 'boostSpeed', value = s_Value, stock = s_StockValue,
+			min = s_State.values.topSpeed, max = VehicleBoost:SpeedOf(s_State, VehicleBoost:MaxStrength(s_State)),
+			measured = m_Miss(s_Drive, 'boostSpeed', s_Value), targets = s_State.boost.targets })
+	end
+
 	local s_Like = {}
 
 	for _, l_Row in ipairs(VehicleHandling:RowsOf(s_State.kind)) do
@@ -993,6 +1073,7 @@ function VehicleDrive:Handling(p_Vehicle)
 
 	return { kind = s_State.kind, settings = s_Settings, isExact = s_State.isExact, isMeasured = s_Drive ~= nil, like = s_Like,
 		hovers = s_State.kind ~= 'fixed' and s_Hovering or nil,
+		protection = m_Protection(s_State.kind),
 		points = s_Drive ~= nil and s_Drive.points or m_CurveOf(s_State),
 		stockPoints = s_SourceState ~= nil and m_CurveOf(s_SourceState) or s_Row.curve }
 end
@@ -1021,6 +1102,22 @@ function VehicleDrive:Handle(p_Op, p_Args)
 	if s_State.kind == 'hover' then
 		return VehicleHover:Handle(p_Op, p_Args.vehicle, p_Args.values or {}, s_Source ~= nil and s_Source.values or VehicleHover.DEFAULTS,
 			s_Drive ~= nil and s_Drive.values.yawRate or nil)
+	end
+
+	local s_BoostSpeed = p_Args.values and p_Args.values.boostSpeed
+
+	if s_BoostSpeed ~= nil and s_State.boost ~= nil then
+		local s_Strength = s_Source ~= nil and s_Source.boost ~= nil and s_Source.boost.strength or s_State.boost.stock
+
+		if s_BoostSpeed then
+			s_Strength = VehicleBoost:StrengthFor(s_State, s_BoostSpeed)
+		end
+
+		local s_Ok, s_BoostError = VehicleBoost:Set(p_Op, p_Args.vehicle, s_State, s_Strength)
+
+		if not s_Ok then
+			return nil, s_BoostError
+		end
 	end
 
 	local s_Asked = p_Args.values or {}
@@ -1310,7 +1407,7 @@ function VehicleDrive:SearchStart()
 	elseif s_State ~= nil then
 		s_TestDrive.drive, s_Error = self:Start(s_Blueprint, s_State.kind, s_Start, Done, function(p_Label, p_Share)
 			m_Push(s_Vehicle, { step = p_Label, share = p_Share })
-		end)
+		end, s_State.boost ~= nil and s_State.boost.strength > 1)
 	end
 
 	if s_Error ~= nil then

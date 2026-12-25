@@ -48,6 +48,8 @@ export interface Handling {
 	like: HandlingLike[];
 	// Not for one that cannot move.
 	hovers?: HandlingSwitch;
+	// The seconds without damage after the start. Only for a jet, and the same for all jets.
+	protection?: { value: number; stock: number; target: FieldTarget };
 	// The speed in km/h at each second from standstill at full throttle, of this vehicle and of the original.
 	points: [number, number][];
 	stockPoints: [number, number][];
@@ -79,6 +81,13 @@ const slider = { slider: true, step: 1 };
 
 const settings: Record<string, HandlingSetting> = {
 	topSpeed: { ...slider, label: 'Top speed', unit: 'km/h', isMain: true },
+	boostSpeed: {
+		...slider,
+		label: 'With boost',
+		unit: 'km/h',
+		isMain: true,
+		hint: 'Top speed while the driver holds Shift.'
+	},
 	toSpeed: {
 		...slider,
 		label: 'Time to',
@@ -175,6 +184,7 @@ export async function refreshHandling(row: GameplayRow) {
 			isMeasured: reply.isMeasured,
 			like: asList(reply.like),
 			hovers: reply.hovers,
+			protection: reply.protection,
 			settings: asList<HandlingValue>(reply.settings).map((item) => ({ ...item, value: item.value ?? never })),
 			points: asList(reply.points),
 			stockPoints: asList(reply.stockPoints)
@@ -208,6 +218,11 @@ export function setHandling(row: GameplayRow, values: Record<string, number | fa
 // Takes the wheels, rotor or wings away and lets the vehicle hover, or gives them back.
 export function setHovering(row: GameplayRow, isOn: boolean) {
 	return changeParts(row, 'Edit hovering', 'hover', { isOn });
+}
+
+// All jets use this record, so it changes for each of them.
+export function setProtection({ kind, path }: GameplayRow, target: FieldTarget, value: number) {
+	return runOp('Edit the protection of jets', 'edit', { kind, path, ...target, value }).catch(() => undefined);
 }
 
 // Changes the engine and the wheels so that a test drive reaches the numbers of the page, and drives again.

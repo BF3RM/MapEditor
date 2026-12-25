@@ -10,6 +10,7 @@ import { hasUpgrade, mapIcons, recordsOf } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
 import { editPlaces, placesOf, setStart } from './VehiclePlaces';
 import type { AirStart } from './VehiclePlaces';
+import { asList } from './VEXT';
 
 // The settings that the vehicle document shows by name.
 
@@ -340,6 +341,49 @@ export function handlingSettings(model: VehicleModel): VehicleSetting[] {
 	if (wheels.length && hasField(wheels[0], 'Spring.Stiffness')) {
 		settings.push(
 			sameSetting(wheels, 'Spring.Stiffness', { label: 'Stiff springs', step: 0.05, min: 0.05, max: 3 })
+		);
+	}
+	settings.push(...startSettings(model, config.owner));
+	return settings;
+}
+
+// The key for more power and the start.
+function startSettings(model: VehicleModel, config: Owner): VehicleSetting[] {
+	const jets = recordsOf(model.records, 'JetEngineConfigData');
+	const engines = recordsOf(model.records, 'CombustionEngineConfigData');
+	// On wheels the boost only moves the losses to higher speeds, and a jeep has none.
+	const hasLosses = recordsOf(model.records, 'WheelConfigData').some(
+		({ owner }) => asList(valueAt(owner.instance, 'TransmissionLoss')).length > 1
+	);
+	const boosted = model.kind === 'wheels' && !hasLosses ? [] : engines.length ? engines : jets;
+	const settings = [
+		sameSetting([config], 'VehicleModeChangeStartingTime', {
+			label: 'Starts in',
+			unit: 's',
+			step: 0.1,
+			min: 0,
+			max: 20,
+			hint: 'From the moment when the driver gets in.'
+		})
+	];
+	if (boosted.length) {
+		const owners = boosted.map(({ owner }) => owner);
+		settings.push(
+			sameSetting(owners, 'Boost.DissipationTime', {
+				label: 'Boost lasts',
+				unit: 's',
+				step: 0.5,
+				min: 0,
+				max: 9999,
+				special: { value: 9999, label: 'Always' }
+			}),
+			sameSetting(owners, 'Boost.RecoveryTime', {
+				label: 'Boost is back after',
+				unit: 's',
+				step: 0.5,
+				min: 0,
+				max: 600
+			})
 		);
 	}
 	return settings;

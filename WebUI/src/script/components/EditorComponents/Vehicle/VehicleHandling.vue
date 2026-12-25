@@ -13,6 +13,15 @@
 				@restore="setHovering(document.asset.row, state.hovers.stock)"
 			/>
 			<VehicleHandlingRow v-for="item in shown" :key="item.id" :document="document" :item="item" />
+			<SettingRow
+				v-if="state.protection"
+				v-bind="protection"
+				:value="state.protection.value"
+				:was="state.protection.stock"
+				:changed="state.protection.value !== state.protection.stock"
+				@commit="setProtection(document.asset.row, state.protection.target, $event)"
+				@restore="setProtection(document.asset.row, state.protection.target, state.protection.stock)"
+			/>
 			<div v-if="!shown.length" class="muted small">There are no numbers for this vehicle yet.</div>
 			<div v-else-if="!state.isExact" class="note">
 				These numbers can be wrong, because the weight or the wheels have changed. A test drive measures them.
@@ -32,7 +41,14 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import { loadCatalog, recordKey } from '@/script/modules/Gameplay';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { handling, handlingOf, handlingSetting, setHandling, setHovering } from '@/script/modules/VehicleHandling';
+import {
+	handling,
+	handlingOf,
+	handlingSetting,
+	setHandling,
+	setHovering,
+	setProtection
+} from '@/script/modules/VehicleHandling';
 import { canFly } from '@/script/modules/VehicleModel';
 import SettingRow from '../Gameplay/SettingRow.vue';
 import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
@@ -49,6 +65,15 @@ export default class VehicleHandling extends Vue {
 	names: Record<string, string> = {};
 
 	setHovering = setHovering;
+	setProtection = setProtection;
+	protection = {
+		label: 'Safe after the start',
+		unit: 's',
+		step: 0.5,
+		min: 0,
+		max: 60,
+		hint: 'It takes no damage for this time after a pilot got in. The same for all jets.'
+	};
 	hovers = {
 		label: 'Hovers',
 		kind: 'bool',
