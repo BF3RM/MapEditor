@@ -694,12 +694,13 @@ local function VehiclePlaces(p_Records)
 		local s_Guid = Lower(l_Record.instanceGuid)
 		if l_Record.kind == 'duplicate' and l_Record.type == 'VehicleSpawnReferenceObjectData' then
 			s_IsPlace[s_Guid] = true
+			local s_Spawner = l_Record.records[1]
 			local s_World = ResourceManager:SearchForDataContainer(SubWorldOf(l_Record.partitionGuid) or SharedUtils:GetLevelName())
 			s_ByGuid[s_Guid] = { op = 'add', label = l_Record.label, target = EbxEdits.Reference(s_World), path = { 'objects' }, element = {
-				guid = s_Guid, source = l_Record.records[1].target, edits = table.move(l_Record.records[1].edits, 1,
-					#l_Record.records[1].edits, 1, {}) } }
+				guid = s_Guid, type = s_Spawner.type, source = s_Spawner.type == nil and s_Spawner.target or nil,
+				edits = table.move(s_Spawner.edits, 1, #s_Spawner.edits, 1, {}) } }
 			table.insert(s_Places, s_ByGuid[s_Guid])
-		elseif s_IsPlace[s_Guid] then
+		elseif s_IsPlace[s_Guid] and l_Record.scope ~= 'note' then
 			table.insert(s_ByGuid[s_Guid].element.edits, { op = 'set', path = l_Record.path, value = ValueOf(l_Record) })
 			s_ByGuid[s_Guid].isRemoved = l_Record.field == 'Excluded' and l_Record.value or s_ByGuid[s_Guid].isRemoved
 		end
@@ -1390,11 +1391,10 @@ function BuildLevel.Prepare(p_Save)
 	if s_Map ~= nil then
 		s_Level = MapProject:Request(s_Map, s_Map.level)
 
-		-- Rime finds the placed objects itself, but not the textures that only an edited surface names.
+		-- Rime finds the placed objects itself, but not the textures that only an edited surface names, and not what a new
+		-- vehicle was made from.
 		for _, l_Object in ipairs(s_GameObjects) do
-			if l_Object.item.type == 'TextureAsset' then
-				table.insert(s_Assets, l_Object.item.id)
-			end
+			table.insert(s_Assets, l_Object.item.id)
 		end
 
 		s_Level.assets = #s_Assets > 0 and s_Assets or nil

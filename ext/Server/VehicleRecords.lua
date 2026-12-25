@@ -57,6 +57,18 @@ local CONNECTIONS = { propertyConnections = true, linkConnections = true, eventC
 local AT_SPAWN = { blueprint = true, team = true, setTeamOnSpawn = true, enterRestriction = true, timeUntilAbandoned = true,
 	timeUntilAbandonedIsDestroyed = true }
 
+-- What most spawners of the game have. A new record has other values, such as one vehicle in the whole round.
+local USUAL_PLACE = { team = 0, spawnDelay = 30, initialSpawnDelay = 0, maxCount = 0, maxCountSimultaneously = 1,
+	totalCountSimultaneouslyOfType = 0, spawnAreaRadius = 2.5, spawnProtectionRadius = 0, spawnProtectionFriendlyKilledCount = 0,
+	spawnProtectionFriendlyKilledTime = 30, spawnProtectionCheckAllTeams = true, respawnRange = 15, keepAliveRadius = 20,
+	timeUntilAbandoned = 10, timeUntilAbandonedIsDestroyed = 10, applyDamageToAbandonedVehicles = true, wreckDuration = 0,
+	vehicleIsNearDistance = 0, enableAvailableSeatOutput = false, clearBangersOnSpawn = true, tryToSpawnOutOfSight = false,
+	useAsSpawnPoint = false, lockedTeam = false, setTeamOnSpawn = false, disregardSpawnAllowedSetting = false,
+	sendWeaponEvents = false, overwriteThrottle = false, throttle = 0, initialVelocity = 0, takeControlEntryIndex = 0,
+	takeControlOnTransformChange = true, returnControlOnIdle = true, onlySendEventForHumanPlayers = true,
+	botBailWhenHealthBelow = 0, botBailOutDelay = 0.5, activeStance = 0, activeStanceEntryIndex = 0, affectedByImpulse = true,
+	isDynamicSpawn = false, castSunShadowEnable = true, excluded = false }
+
 -- After this time a client that does not answer counts as gone.
 local PATIENCE = 30
 
@@ -797,10 +809,22 @@ function VehicleRecords:Place(p_Op, p_Args)
 	return self:SetPlaces(p_Op, p_Args.places or {}, s_Values)
 end
 
----The record of a new place with the values of p_Source.
----@param p_Source table one of VehicleRecords:Places
+---The record of a new place with the values of p_Source, or with the usual ones when there is none, as on a new map.
+---@param p_Source table|nil one of VehicleRecords:Places
 local function m_PlaceRecord(p_Source)
 	local s_Record = { op = 'duplicate', register = true, edits = {} }
+
+	if p_Source == nil then
+		local s_Worlds = m_Worlds()
+		s_Record.type = 'VehicleSpawnReferenceObjectData'
+		s_Record.target = { partition = tostring(s_Worlds[#s_Worlds].partitionGuid):lower() }
+
+		for l_Field, l_Value in pairs(USUAL_PLACE) do
+			table.insert(s_Record.edits, { op = 'set', path = { l_Field }, value = l_Value })
+		end
+
+		return s_Record
+	end
 
 	local s_Entry = GameplayEdits:EntryOf(p_Source.instance)
 
@@ -825,7 +849,7 @@ end
 
 ---{ vehicle, transform, from }: a new place for a vehicle. It is a copy of a spawner, because a vehicle has its collision
 ---only where the game mode's own spawners are: of the place `from`, else of one that the game gives this vehicle, else of
----any one.
+---any one. Without `from` it is of the side that has the nearest place, and its first vehicle comes at once.
 ---@return table|nil result { place }, string|nil error
 function VehicleRecords:AddPlace(p_Op, p_Args)
 	local s_Vehicle, s_Error = self:ForPlace(p_Args.vehicle)
@@ -839,9 +863,16 @@ function VehicleRecords:AddPlace(p_Op, p_Args)
 	end
 
 	local s_Stock = GameplayEdits:OriginalOf(EbxEdits.Reference(s_Vehicle))
-	local s_Source, s_From = nil, nil
+	local s_Source, s_From, s_Nearest, s_Distance = nil, nil, nil, math.huge
+	local s_At = p_Args.transform.trans
 
 	for _, l_Place in ipairs(self:Places()) do
+		local s_ToPlace = Vec3(s_At.x, s_At.y, s_At.z):Distance(Vec3(table.unpack(l_Place.at)))
+
+		if s_ToPlace < s_Distance then
+			s_Nearest, s_Distance = l_Place, s_ToPlace
+		end
+
 		if p_Args.from ~= nil and l_Place.instance == p_Args.from.instance:lower() then
 			s_From = l_Place
 		elseif not l_Place.isAdded and (s_Source == nil or l_Place.stock.instance == s_Stock.instance) then
@@ -849,16 +880,19 @@ function VehicleRecords:AddPlace(p_Op, p_Args)
 		end
 	end
 
-	if (s_From or s_Source) == nil then
-		return nil, 'This level has no place for vehicles.'
-	end
-
 	local s_Guid = tostring(GenerateGuid()):lower()
 	local s_Record = m_PlaceRecord(s_From or s_Source)
 	s_Record.guid = s_Guid
 
-	for l_Field, l_Value in pairs({ blueprint = EbxEdits.Reference(s_Vehicle), blueprintTransform = p_Args.transform, enabled = true,
-		autoSpawn = true, initialAutoSpawn = true }) do
+	local s_Values = { blueprint = EbxEdits.Reference(s_Vehicle), blueprintTransform = p_Args.transform, enabled = true, autoSpawn = true,
+		initialAutoSpawn = true }
+
+	if s_From == nil then
+		s_Values.initialSpawnDelay = 0
+		s_Values.team = s_Nearest ~= nil and s_Nearest.team or nil
+	end
+
+	for l_Field, l_Value in pairs(s_Values) do
 		table.insert(s_Record.edits, { op = 'set', path = { l_Field }, value = l_Value })
 	end
 

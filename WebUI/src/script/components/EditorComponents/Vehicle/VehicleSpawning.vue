@@ -28,7 +28,7 @@
 					Stands at {{ place.at.length }} spots, which change together
 				</div>
 			</template>
-			<div v-if="places.length" class="line">
+			<div class="line">
 				<div
 					class="button"
 					title="Makes a new place on this map, in the middle of the level view"

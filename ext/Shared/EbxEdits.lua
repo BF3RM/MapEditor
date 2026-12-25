@@ -1542,6 +1542,15 @@ function EbxEdits.Duplicate(p_Record)
 		end
 
 		local s_New = s_Constructor(s_Guid)
+
+		for _, l_Edit in ipairs(p_Record.edits or {}) do
+			local s_Done, s_Why = EbxEdits.Write(s_New, l_Edit)
+
+			if s_Done == nil then
+				return nil, s_Why
+			end
+		end
+
 		s_Partition:AddInstance(s_New)
 		Pin(s_New, { partitionGuid = s_Partition.guid })
 
