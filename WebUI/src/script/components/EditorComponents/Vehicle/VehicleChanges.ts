@@ -26,6 +26,7 @@ import { fixPart, openingsOf } from '@/script/modules/VehicleOpenings';
 import { exitsOf } from '@/script/modules/VehicleMoves';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
+import { upgradesOf, valuesOf as upgradeValues } from '@/script/modules/VehicleUpgrades';
 import { asList } from '@/script/modules/VEXT';
 import { effectName, loadedEffects, nameOf } from '../Gameplay/Effects';
 import { attackerNames, chosenGroup, hits, sideFactor, valuesOf, visibleFireFields } from './VehicleDamage';
@@ -269,39 +270,89 @@ const upgradeTypes = /Customization(Asset|Table|UnlockParts)$|Unlock(Asset|Value
 
 const upgradeFields = /^(HudData\.Customization|@upgrades)$/i;
 
-// A gun of an upgrade does not work without the upgrade, so both are one change.
+// What players can choose. The rest of an upgrade can hold parts of the vehicle.
+const choiceFields = /^(SelectableUnlocks|AutoAvailable|@upgrades|@menu)$/i;
+
+// What only tells the vehicle's own upgrades from those of the game.
+const copyFields = /^(Name|DebugUnlockId|Identifier)$/i;
+
+// The numbers of the upgrades.
+function upgradeChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const model = document.model!;
+	const upgrades = upgradesOf(document.asset.row)?.groups.flatMap((group) => group.upgrades) || [];
+	return upgrades.flatMap((upgrade) => {
+		const values = upgradeValues(model, upgrade);
+		const isOne = values.length === 1;
+		return values.flatMap(({ index, unlock, setting, shown: percent, stock }) => {
+			const pair = model.records.find(
+				({ parent, field }) =>
+					parent && guidOf(parent.owner) === unlock.instance && field === `UnlockValues[${index}]`
+			);
+			const change = {
+				page: 'upgrades' as VehiclePageId,
+				seat: -1,
+				label: isOne ? upgrade.name : `${upgrade.name}, ${setting.label.toLowerCase()}`,
+				value: percent + '%'
+			};
+			const lines = oneChange(document, covered, change, pair ? [pair.owner] : [], /^UnlockedValue$/i);
+			return lines.map((line) => ({ ...line, was: stock === undefined ? line.was : stock + '%' }));
+		});
+	});
+}
+
 function partChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
 	const { blueprint, records } = document.model!;
-	const upgrades = records.filter(({ type }) => upgradeTypes.test(type)).map(({ owner }) => owner);
 	const owners = [blueprint, ...records.map(({ owner }) => owner)];
+	const upgradeOwners = records.filter(({ type }) => upgradeTypes.test(type)).map(({ owner }) => guidOf(owner));
 	const opened = openingsOf(document.asset.row, document.model!).map(({ record }) => record.owner);
 	const added = records.filter(isAdded).map(({ owner }) => guidOf(owner));
 	// A new part gets its place when it is added.
 	const isPart = ({ field, instance }: GameplayChange) =>
 		partFields.test(field) || (placeField.test(field) && added.includes(instance.toLowerCase()));
-	const isUpgrade = (change: GameplayChange) =>
-		upgradeFields.test(change.field) || upgrades.some((owner) => guidOf(owner) === change.instance.toLowerCase());
+	const isUpgrade = ({ field, instance }: GameplayChange) =>
+		upgradeFields.test(field) || upgradeOwners.includes(instance.toLowerCase());
 	const changes = changesIn(...owners).filter((change) => !covered.has(fieldKey(change)));
-	const targets = changes.filter((change) => isPart(change) || isUpgrade(change));
-	if (!targets.length) return [];
-	targets.forEach((target) => covered.add(fieldKey(target)));
-	const isOnlyUpgrades = targets.every(isUpgrade);
-	const label = isOnlyUpgrades ? 'Upgrades' : targets.some(isUpgrade) ? 'guns, parts and upgrades' : 'guns and parts';
-	return [
-		{
+	const parts = changes.filter((change) => isPart(change) && !isUpgrade(change));
+	const all = changes.filter(isUpgrade);
+	[...parts, ...all].forEach((change) => covered.add(fieldKey(change)));
+	const real = all.filter(({ field }) => !copyFields.test(field));
+	const fields = real.map(({ field }) => field);
+	// A changed number needs the names.
+	const upgrades = changesIn(...owners).some(({ field }) => /^UnlockedValue$/i.test(field)) ? real : all;
+	// A part of an upgrade does not work without the upgrade, so both are one change.
+	const isTied = parts.length > 0 && fields.some((field) => !choiceFields.test(field));
+	const lines: VehicleChange[] = [];
+	if (parts.length) {
+		const label = isTied ? 'guns, parts and upgrades' : 'guns and parts';
+		const targets = isTied ? [...parts, ...upgrades] : parts;
+		lines.push({
 			id: '@parts',
 			// The list puts "Seats" before the label.
-			page: isOnlyUpgrades ? 'upgrades' : 'seats',
+			page: 'seats',
 			seat: -1,
 			label,
-			value: isOnlyUpgrades ? 'changed' : 'added, removed or exchanged',
+			value: 'added, removed or exchanged',
 			was: 'the original',
 			focus: '',
 			targets,
 			// A part that opens has another place below its hinge.
 			restore: () => restoreVehicle(document, [...targets, ...changesIn(...opened)], label)
-		}
-	];
+		});
+	}
+	if (fields.length && !isTied) {
+		lines.push({
+			id: '@upgrades',
+			page: 'upgrades',
+			seat: -1,
+			label: 'what players can have',
+			value: 'changed',
+			was: 'the original',
+			focus: '',
+			targets: upgrades,
+			restore: () => restoreVehicle(document, upgrades, 'the choice of upgrades')
+		});
+	}
+	return lines;
 }
 
 // A part that opens with a key. Without its hinge it is fixed at its old place.
@@ -371,6 +422,7 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		...effectChanges(document, covered),
 		...soundChanges(document, covered),
 		...openingChanges(document, covered),
+		...upgradeChanges(document, covered),
 		...partChanges(document, covered)
 	];
 
