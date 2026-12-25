@@ -28,7 +28,8 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import type { GameplayAsset } from '@/script/modules/Gameplay';
-import { referenceEdits, refreshWeapon, weaponDocument } from '@/script/modules/WeaponDocumentState';
+import { referenceEdits } from '@/script/modules/GameplayRecords';
+import { refreshWeapon, weaponDocument } from '@/script/modules/WeaponDocumentState';
 import Search from '@/script/components/widgets/Search.vue';
 import WeaponDetails from '../WeaponDetails.vue';
 import { namedKeys, searchFields } from '@/script/modules/WeaponFields';
@@ -79,7 +80,7 @@ export default class WeaponDocumentDetails extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .weapon-part {
 	flex: 1 1 auto;

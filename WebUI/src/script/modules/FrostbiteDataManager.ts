@@ -71,7 +71,6 @@ export class FrostbiteDataManager {
 				.file(fileNameJson)
 				.async('string')
 				.then((text) => {
-					signals.setLoadingInfo.emit('Loading ' + fileName);
 					this._HandleFile(fileName, JSON.parse(text));
 				});
 		});

@@ -1,0 +1,66 @@
+// Rules that several documents share. One mixin each, because other parts use the same class names with other values.
+@mixin line {
+	.line {
+		display: flex;
+		align-items: center;
+		min-height: 28px;
+	}
+}
+@mixin label {
+	.label {
+		flex: 0 0 44%;
+		color: #abb3bd;
+	}
+}
+@mixin text {
+	.text {
+		margin: 2px 0 6px;
+		line-height: 17px;
+	}
+}
+@mixin link {
+	.link {
+		color: #65b5ed;
+		cursor: pointer;
+	}
+}
+@mixin link-hover {
+	.link:hover {
+		text-decoration: underline;
+	}
+}
+@mixin check {
+	.check {
+		display: flex;
+		align-items: center;
+		cursor: pointer;
+	}
+}
+@mixin check-on {
+	.check.on .box {
+		background-color: #65b5ed;
+		border-color: #65b5ed;
+	}
+}
+// The lines below a setting.
+@mixin origin {
+	.origin {
+		display: flex;
+		margin-left: 44%;
+		padding-bottom: 3px;
+		color: #8d96a0;
+		font-size: 12px;
+		line-height: 16px;
+	}
+	.stacked {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+	.restore {
+		color: #65b5ed;
+		cursor: pointer;
+	}
+	.restore:hover {
+		text-decoration: underline;
+	}
+}

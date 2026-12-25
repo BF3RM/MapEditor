@@ -16,7 +16,7 @@ and each step is one command.
 
 | step | command | why there |
 |---|---|---|
-| save | in game: File > Save | the editor stores the project in its `mod.db`: the objects with their EbxEdits records, and the records of Apply to Blueprint, vehicle parts, gameplay and level connection edits in `project_edits` (one row per record, a `module` column). A save older than 0.2.0 (override chains, the old record tables) is converted when it is read (`ext/Server/SaveConverter.lua`) |
+| save | in game: File > Save | the editor stores the project in its `mod.db`: the objects with their EbxEdits records, and the records of Apply to Blueprint, gameplay and level connection edits in `project_edits` (one row per record, a `module` column). A save older than 0.2.0 (override chains, the old record tables) is converted when it is read (`ext/Server/SaveConverter.lua`) |
 | export | `tools/level.py export "<project>" [-o FILE]` (run where the server's `mod.db` is; `--db PATH` otherwise) | a game client cannot write files (VEXT has no file access, Gameface no downloads), so the file comes from the database the server wrote. In game, File > Open Project > Export shows the same project, with every section |
 | import | `tools/level.py import FILE [--db PATH] [--replace]`, or in game File > Import Project with the file's text | both store every table the editor reads; the in-game Import keeps every section too |
 | check | `tools/level.py roundtrip FILE`, `tools/level.py diff A B` | import + export through a scratch database must give the same project; `diff` compares two files by object guid, partition and stroke |
@@ -541,14 +541,11 @@ The pool, its manifest, the `mapeditor/shells` superbundle and `tools/shells/gen
 removed: vehicles refresh (Disable/Enable) rather than rebuild. What is missing is a way to give a
 mod-mounted blueprint whatever network marking the level's own content gets.
 
-### The only untested route left
+### What works since then (2026-12-25)
 
-Bake the shells into the LEVEL's own content by shadowing the level partition, rather than shipping
-them in a separate superbundle. VU's custom-content guide says a later-loaded bundle takes priority
-by load order, and §5 already needs that mechanism for apply-to-blueprint. If shells arrive as part
-of the level's own resource set they may inherit whatever stock blueprints have. That is a per-level
-bake and a significantly bigger change; it is NOT verified, and nothing above should be read as
-evidence that it will work.
+A copy of a vehicle that the server and every client make alike and register with the same network ids spawns like a
+vehicle of the game. `RegisteredCopies` sends the records, gives each entry a compartment of its own, and the server
+waits until each client has confirmed them. New vehicles and new places for vehicles (`VehicleRecords`) are made this way.
 
 ## 12. Live preview for networked blueprints, via a temporary shared write
 

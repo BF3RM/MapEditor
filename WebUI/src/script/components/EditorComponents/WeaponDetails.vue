@@ -25,11 +25,8 @@
 						@click="selected = row.key"
 					>
 						<div class="label">
-							<span v-if="part || search" :class="{ explained: row.hint }"
-								>{{ row.label }}{{ row.unit ? ' (' + row.unit + ')' : '' }}</span
-							>
-							<span v-else :class="{ explained: row.hint }"
-								>{{ row.label }}<span v-if="row.unit" class="unit"> ({{ row.unit }})</span></span
+							<span :class="{ explained: row.hint }"
+								>{{ row.label }}{{ row.unit ? '\u00a0(' + row.unit + ')' : '' }}</span
 							>
 						</div>
 						<div class="value">
@@ -162,31 +159,35 @@ import {
 } from '@/script/modules/Gameplay';
 import type { FieldTarget, GameplayAsset } from '@/script/modules/Gameplay';
 import {
+	assetName,
+	fieldAt,
+	isEmptyReference,
+	partitionOf,
+	referenceEdits,
+	targetOf,
+	valueAt
+} from '@/script/modules/GameplayRecords';
+import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
+import {
 	AMMO_SECTIONS,
 	EXPLOSION,
 	MODIFIER_SPECS,
 	SWAY_MODIFIER_GRID,
 	WEAPON_SECTIONS,
 	ZOOM_LEVEL,
-	assetName,
 	enumLabel,
 	expandSpecs,
-	fieldAt,
 	gridSpecs,
-	isEmptyReference,
-	partitionOf,
 	resolveAmmo,
-	targetOf,
-	unknownLeaves,
-	valueAt
+	unknownLeaves
 } from '@/script/modules/WeaponData';
-import type { FieldSpec, Grid, Owner, RefValue, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
+import type { FieldSpec, Grid, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
 import { enumMembers } from '@/script/modules/GameEnums';
-import { referenceEdits, refreshWeapon, weaponDocument } from '@/script/modules/WeaponDocumentState';
+import { refreshWeapon, weaponDocument } from '@/script/modules/WeaponDocumentState';
 import type { WeaponPartId } from '@/script/modules/WeaponDocumentState';
-import { parseNumber, partOf, weaponFields } from '@/script/modules/WeaponFields';
+import { partOf, weaponFields } from '@/script/modules/WeaponFields';
 import { signals } from '@/script/modules/Signals';
-import { errorText, getFilename, matcher, plural } from '@/script/modules/Utils';
+import { errorText, getFilename, matcher, parseNumber, plural } from '@/script/modules/Utils';
 
 interface Row {
 	key: string;
@@ -854,9 +855,6 @@ export default class WeaponDetails extends Vue {
 	padding-right: 6px;
 	color: #abb3bd;
 	line-height: 16px;
-}
-.unit {
-	color: #6b737c;
 }
 .value {
 	flex: 1 1 0;

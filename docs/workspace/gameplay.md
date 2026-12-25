@@ -126,28 +126,36 @@ Acceptance:
 
 ## 6. Vehicles editor
 
-Details groups:
+The vehicle document works like the weapon document (section 4): a list of pages on the left, the vehicle in the middle, the settings of the open page in Details. It never needs an Apply. The server knows for each value if a standing vehicle reads it while it drives. All other changes take the standing vehicles away and put new ones at the same places, with the same people in the same seats (`ext/Server/VehicleRecords.lua`, `ext/Server/VehicleReturn.lua`).
 
-- Weapons: turret limits, stabilization, hardpoints, ammunition and firing conditions.
-- Damage: directional armor, damage zones, component failure and destruction sequence.
-- Animation: linked occupant poses, seat entry, seat change and exit, driven parts and suspension.
-- Presentation: effects, audio, cosmetic variants and optional equipment.
-- Chassis: mass, center of mass offset, gravity modifier.
-- Engine and gears: power, top speed, gear ratios table.
-- Wheels or rotors: per part, suspension, grip, or lift values depending on vehicle type.
-- Seats: list of seats, each with entry point, camera, and mounted weapon picker.
-- Health: total health, per part health, critical threshold.
-- Parts: extra components added to the chassis. Fact: this mechanism exists
-  (`MapEditor/ext/Shared/Modules/VehicleParts.lua`, `MapEditor/ext/Server/VehiclePartManager.lua`,
-  panel `MapEditor/WebUI/src/script/components/WindowComponents/VehiclePartsComponent.vue`).
+| Page | Has |
+| --- | --- |
+| Vehicle | One sentence about it, its most used settings and the list of all changes, each with **Restore** |
+| Model | The model from Blender, its materials, and which part of the vehicle each of its objects is. Each material has a **Heat in thermal view**, 50 % at the start |
+| Handling | What the player notices: top speed, time to 50 km/h, turning circle, how far it brakes. The server finds the values of the game for them. **Drives like the** takes the numbers of another vehicle. A **Test drive** measures what the vehicle reaches. **Hovers** lets any vehicle fly without wheels, rotor or wings, and **Swims** lets one on wheels or tracks drive on water. Wheels can be added, moved and removed, and each pair can steer and drive. Also the boost, how long the start takes, and the protection of jets after the start |
+| Seats | For each seat if players can sit there, how far it looks, the width of its view, its camera, its sight (four sights of the game, not an own picture) and its guns |
+| Damage | Health, armor for each side, and how many hits of each weapon of the level it takes. Its smoke and fire, how much its doors, windows and panels withstand, which missiles lock on to it, and the speed at which mines go off |
+| Upgrades | What players can choose for it when they spawn, what players get who never chose, and what each upgrade changes: numbers, guns, smoke, flares, a jammer, the fire extinguisher or a seat. **Add an upgrade** makes a new one or takes one from another vehicle of the level. **Use in Play** gives it to the author in Play |
+| Sounds and effects | The sounds of the engine, the horn and each gun: like those of another vehicle, or own WAV files for single parts of them. **Listen** plays an engine at idle and at full speed. The effects of the exhaust and the explosion, and lights that shine on the ground |
+| Spawning | The places of the level that bring it, how they bring it, its name and icon in the game, and if a team can spawn on it. **Its wreck** can be the wreck of another vehicle of the level. It can start in the air with a height and a speed. **Show** looks at a place from a free side. **Add one at the camera** makes a new place on this map, which you can move and remove |
 
-MapEditor rc-1 skips networked vehicle preview in `ext/Shared/Modules/VehiclePreview.lua`. A successful handler result can mean that it suppressed a respawn. Show **Draft only**. Explicit Apply for supported nested fields changes the shared definition used by future spawns. Root replacement is refused. The existing vehicle parts feature uses a separate coordinated path.
+**More settings** on a page has the other values of its records under their names in the game. **All records** has every value. A value that the game never reads says so.
 
-Acceptance checks
+**Seats and exits.** An author can add, remove, name and reorder the seats. The first seat always drives and stays the first. A copied seat has its own gun and turret, but nobody sees the second turret until a model from Blender has one. A seat without a gun can let the soldier use his own weapon. A gun of any vehicle of the level can replace the gun of a seat or come beside it, together with the first gun or with its own number key. In the picture a handle moves the open seat, or the open place where people get out. All seats share these places. The edits are in `ext/Server/VehicleSeats.lua`.
 
-- C1. Selecting the buggy spawner exposes placement and timing. Selecting its vehicle definition disables private live replacement.
-- C2. Editing gravity leaves standing vehicles unchanged. Discarding the draft leaves future spawns unchanged. A supported explicit Apply must be tested on a new spawn.
-- C3. For an added part, verify the client coordination and respawn path and check a newly created vehicle on both clients.
+**The guns of a seat** have the same settings as a weapon that a soldier carries: how they fire, what they fire, reload, heat, spread and the shake of the view. The game reads most of them from a standing vehicle. The fire mode, the rounds loaded and the number of magazines need a new vehicle. Below the picture are the flight and the damage of the round with **Compare with**, and the times of a shot and of a reload with marks to drag. A gun can fire another round of the level or **New ammunition**. A change of a round that other vehicles use too is only for this vehicle. A round starts in the middle of the view or, with that setting off, at the gun. From the gun the author can move the start. The page leaves out what only a soldier does, such as the pump of a shotgun, and what the game cannot do on a vehicle: a player cannot switch the fire mode there. **Sounds and effects** has its effects: at the muzzle, seen from inside and from outside, when it overheats, of the round and where it hits. The game hides quiet sounds while a loud gun fires, so an own recording for a hit can be hard to hear. **Position** shows a handle at the muzzle. Another effect or a changed effect is only for this vehicle.
+
+**Upgrades.** Vehicles of the game share a list of upgrades. A vehicle whose upgrades change gets its own list, with its own name in the deployment screen, and players choose for it alone. A player who had chosen an upgrade that is not allowed any more keeps it until his next spawn, and then gets the first one of its group. When the author changes the upgrades while he drives in Play, the display of the vehicle can still show SMOKE READY until the next Play. The game takes at most 36 choices from a player for all vehicles of a level together, and the editor refuses a change that needs more. An upgrade of another vehicle comes with its guns and numbers, but not when it is a part of the body of its vehicle, such as reactive armor. A gun, and each seat but the first, has **Who has it** on the Seats page: everybody, or the players with or without one upgrade. The lists are in `ext/Server/VehicleUpgrades.lua`, and `ProjectLevel.SetUpgradeTables` puts them into the deployment screen.
+
+**What a change is for.** The menu beside the name of a stock vehicle says it: the stock vehicle, only this map, or only one place. A prefab that the level has twice is one place with two spots, and both change together. The last two move the changes to a new vehicle that spawns there. **Duplicate** makes a new vehicle that spawns nowhere until a place gets it. In a built mod the points and statistics of a player count a new vehicle as the one that it was made from.
+
+**New vehicle** starts from a vehicle of this map or, when you search for it, from any vehicle of the game. A vehicle that was made and undone keeps its open document, which says that Redo brings it back.
+
+**From the level.** A click on a vehicle selects it, and **Open in Vehicles** in Details or in the menu of the right mouse button opens its document. A copy of a vehicle (Ctrl+D, or copy and paste) is a new place beside it with the same team and delay. A vehicle at a place that you added can be moved and deleted in the level, and its place goes with it.
+
+**The picture** shows the body with the guns and tracks that are models of their own. The numbers are the seats. **Seat** and **Behind** look through the cameras of the open seat with their real width of view.
+
+The files are `WebUI/src/script/modules/Vehicle*.ts`, `WebUI/src/script/components/EditorComponents/Vehicle/`, `ext/Server/Vehicle*.lua` and `ext/Client/VehiclePlay.lua`. The settings that a page shows by name are in `VehicleFields.ts`. The names of the values that nothing reads are in `VehicleRecordFields.ts`.
 
 ## 7. Inspection and Play
 
@@ -170,7 +178,11 @@ Track temporary entities by participant. On exit, release any occupants before r
 3. Input goes to the game. Press Shift+F1 to use the overlay. Offer **Exit** (Esc), **Reset own test**, **Camera** (first person, third person or free camera) and **Spawn target dummy**. For weapons expose aim, reload, fire mode, recoil trace, spread, impacts and distance. For vehicles expose seat switch, turret limits, wheel contact, suspension travel, damage zones, part health and reset. Keep overlays local and off unless requested.
 4. Esc ends the individual test and returns that editor to their previous camera position.
 
-The weapon editor has steps 1, 3 (input, Shift+F1 and Esc) and 4. It chooses free ground below the camera itself and starts without a footprint or a confirmation. A soldier that dies in Play comes back at the start position with the weapon. When Play ends, the author gets the earlier soldier back. The test tools of step 3 and vehicles are not built.
+The weapon editor has steps 1, 3 (input, Shift+F1 and Esc) and 4. It chooses free ground below the camera itself and starts without a footprint or a confirmation. A soldier that dies in Play comes back at the start position with the weapon. When Play ends, the author gets the earlier soldier back. The test tools of step 3 are not built.
+
+The vehicle editor plays a vehicle in the same way (`ext/Server/VehiclePlay.lua`, `ext/Client/VehiclePlay.lua`). A new vehicle stands on free ground before the camera, a boat on water, and a jet flies 250 m above the ground. The author sits in its first seat. F1 to F8 change the seat. **Home** makes a fresh vehicle at the start. **B** puts the original beside it and the author into the other one. A page can ask for slow motion, which counts for the whole server, and for a shot at one side of the vehicle with a projectile of the level. When the vehicle is destroyed, a fresh one comes at the start after 2 seconds. When Play ends, its vehicles and wrecks go, the time is normal again, and the author gets the earlier soldier back, also in a vehicle.
+
+After a change that only a new vehicle has, the vehicles of Play come back at the start, with the same people in the same seats.
 
 Rules:
 
@@ -323,7 +335,7 @@ MapEditor's `ext/Server/ProjectManager.lua` can use `mapList.restartRound` when 
   (for example edited animation clips or meshes), with a Build button. Progress shows per asset.
   Use the saved revision and the server-owned RimeREPL path in [the project contract](projects.md).
 
-Current implementation. **File > Save and Build Playable Mod** saves the project and builds it in one step. **File > Test Build** plays the project on the loaded level, after a build when the project has changes that no build has. **File > Export Selected Asset as Mod** packages the focused Blender import alone for the loaded level. The per-asset list and progress above are not implemented.
+Current implementation. **File > Save and Build Playable Mod** saves the project and builds it in one step. **File > Test Build** plays the project on the loaded level, after a build when the project has changes that no build has. The test of a new map only saves the project first and does not write the mod folder. **File > Export Selected Asset as Mod** packages the focused Blender import alone for the loaded level. The per-asset list and progress above are not implemented.
 
 ## 11. Known limitations and unknowns
 

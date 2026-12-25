@@ -24,9 +24,23 @@
 			<div class="hint muted">Letters, digits and _. Servers use the file name to play the built map.</div>
 			<div class="line">
 				<div class="label">Size</div>
-				<input v-model="width" type="number" class="text-input size" :min="minSize" :max="maxSize" :disabled="busy" />
+				<input
+					v-model="width"
+					type="number"
+					class="text-input size"
+					:min="minSize"
+					:max="maxSize"
+					:disabled="busy"
+				/>
 				<div class="unit">wide</div>
-				<input v-model="length" type="number" class="text-input size" :min="minSize" :max="maxSize" :disabled="busy" />
+				<input
+					v-model="length"
+					type="number"
+					class="text-input size"
+					:min="minSize"
+					:max="maxSize"
+					:disabled="busy"
+				/>
 				<div class="unit">long, in metres</div>
 			</div>
 			<div class="line sizes">
@@ -135,7 +149,9 @@ export default class MapComponent extends Vue {
 	}
 
 	get sizes() {
-		return [256, 512, 1024, 2048, 4096, 8192, 16384, 32768].filter((size) => size >= this.minSize && size <= this.maxSize);
+		return [256, 512, 1024, 2048, 4096, 8192, 16384, 32768].filter(
+			(size) => size >= this.minSize && size <= this.maxSize
+		);
 	}
 
 	get sizeProblem() {
@@ -265,7 +281,7 @@ export default class MapComponent extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import '../EditorComponents/Weapon/controls';
+@import '../EditorComponents/controls';
 
 .dialog {
 	color: #d4d8dd;

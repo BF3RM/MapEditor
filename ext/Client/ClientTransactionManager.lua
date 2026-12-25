@@ -34,6 +34,8 @@ function ClientTransactionManager:ResetVars()
 	}
 	-- A resync was requested and its SyncClientContext has not arrived yet.
 	self.m_AwaitingSync = false
+	-- Why the last project load left out prefabs, nil until it has ended.
+	self.m_RefusedInLoad = nil
 	self.m_LastTransactionId = 0 -- Last synced transaction
 	self.m_CommandActionResults = {}
 	self.m_ExecutedCommandActions = {}
@@ -367,6 +369,17 @@ function ClientTransactionManager:OnServerCommandRefused(p_Json)
 	end
 end
 
+---Shows what the project load left out, as refused commands of the author. A page that boots later asks for it.
+function ClientTransactionManager:ReportRefusedInLoad()
+	if not WebUpdater.m_TakesResponses then
+		return
+	end
+
+	for l_Text, _ in pairs(self.m_RefusedInLoad or {}) do
+		WebUpdater:AddUpdate('CommandRefused', { type = CommandActionType.SpawnGameObjectCommand, reason = l_Text })
+	end
+end
+
 ---Queues commands for their execution
 ---@param p_Commands table
 function ClientTransactionManager:QueueCommands(p_Commands)
@@ -469,6 +482,12 @@ function ClientTransactionManager:UpdateSyncingProgress()
 			m_Logger:Warning('Project loaded with ' .. s_Load.skipped .. ' objects skipped: their assets are not loaded on this level (save from another map, or made with extra content/bundle mods?)')
 		end
 
+		-- A resync ends here too, with the load that the author knows already.
+		if self.m_RefusedInLoad == nil then
+			self.m_RefusedInLoad = s_Load.refused
+			self:ReportRefusedInLoad()
+		end
+
 		self.m_Syncing = {
 			inProgress = false,
 			executed = 0,
@@ -480,6 +499,7 @@ function ClientTransactionManager:UpdateSyncingProgress()
 	local s_ServerRemaining = 0
 
 	if not s_Load.done then
+		self.m_RefusedInLoad = nil
 		s_ServerRemaining = math.max(s_Load.total - s_Load.processed, 0)
 	end
 

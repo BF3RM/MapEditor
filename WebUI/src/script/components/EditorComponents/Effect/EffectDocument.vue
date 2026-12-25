@@ -60,7 +60,7 @@ import { effectDocument, refreshEffect, saveEffect } from '@/script/modules/Effe
 import { effectRows } from '@/script/modules/EffectRows';
 import { errorOf, gameplay } from '@/script/modules/Gameplay';
 import type { GameplayTarget } from '@/script/modules/Gameplay';
-import { effectName, playEffect, playing, playNotes, stopEffect } from '../Weapon/WeaponEffects';
+import { effectName, playEffect, playing, playNotes, stopEffect } from '../Gameplay/Effects';
 import EffectTimeline from './EffectTimeline.vue';
 import EffectView from './EffectView.vue';
 
@@ -83,7 +83,7 @@ export default class EffectDocument extends Vue {
 
 	get problem() {
 		const { use, path } = this.document.target;
-		return errorOf(use ? use.path : path);
+		return errorOf(use ? use.item.path : path);
 	}
 
 	get effect() {
@@ -113,7 +113,7 @@ export default class EffectDocument extends Vue {
 
 	get scopeOptions() {
 		return [
-			{ value: false, label: 'Only ' + this.target.use!.weaponName },
+			{ value: false, label: 'Only ' + this.target.use!.itemName },
 			{ value: true, label: 'Every use of this effect' }
 		];
 	}
@@ -164,7 +164,7 @@ export default class EffectDocument extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import '../Weapon/controls';
+@import '../controls';
 
 .effect-document {
 	display: flex;
