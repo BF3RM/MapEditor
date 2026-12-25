@@ -749,7 +749,12 @@ end
 -- What a change of these begins with does not change the rest. In Components only the wheels do.
 local SIDELINES = { 'Boost', 'VehicleModeChange', 'Components' }
 
-local function m_IsSideline(p_Field)
+local function m_IsSideline(p_Field, p_Kind)
+	-- Only a boat drives on its hull.
+	if p_Field == 'FloatPhysics' then
+		return p_Kind ~= 'boat'
+	end
+
 	for _, l_Sideline in ipairs(SIDELINES) do
 		if p_Field:find('^' .. l_Sideline) ~= nil then
 			return true
@@ -777,7 +782,7 @@ local function m_WheelsOf(p_Parts)
 end
 
 ---The changes of driving records that no setting makes, as one text.
-local function m_OtherChanges(p_Records, p_Targets)
+local function m_OtherChanges(p_Records, p_Targets, p_Kind)
 	local s_IsTarget = {}
 
 	for _, l_Targets in pairs(p_Targets) do
@@ -794,7 +799,7 @@ local function m_OtherChanges(p_Records, p_Targets)
 			local s_IsSame = l_Change.redirect or
 				EbxEdits.SameValue(l_Change.value, GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Record), l_Change.field))
 
-			if not s_IsSame and not s_IsTarget[l_Record.instance .. l_Change.field] and not m_IsSideline(l_Change.field) then
+			if not s_IsSame and not s_IsTarget[l_Record.instance .. l_Change.field] and not m_IsSideline(l_Change.field, p_Kind) then
 				table.insert(s_Others, l_Record.type .. l_Change.field .. json.encode({ l_Change.value }))
 			end
 		end
@@ -887,7 +892,7 @@ function VehicleDrive:State(p_Vehicle)
 		s_State.factors[l_Setting[2]] = m_FactorOf(s_State.targets[l_Setting[2]])
 	end
 
-	s_State.other = m_OtherChanges(s_Records, s_State.targets)
+	s_State.other = m_OtherChanges(s_Records, s_State.targets, s_State.kind)
 
 	local s_Note = m_NoteOf(p_Vehicle)
 	-- The brakes change the grip, and that changes everything else.
@@ -1099,6 +1104,7 @@ function VehicleDrive:Handling(p_Vehicle)
 
 	return { kind = s_State.kind, settings = s_Settings, isExact = s_State.isExact, isMeasured = s_Drive ~= nil, like = s_Like,
 		hovers = s_State.kind ~= 'fixed' and s_Hovering or nil,
+		swims = VehicleSwim:Read(p_Vehicle, s_State.kind, s_Source),
 		protection = m_Protection(s_State.kind),
 		wheels = s_State.kind == 'wheels' and VehicleWheels:Read(p_Vehicle) or nil,
 		points = s_Drive ~= nil and s_Drive.points or m_CurveOf(s_State),

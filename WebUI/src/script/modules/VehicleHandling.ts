@@ -59,6 +59,8 @@ export interface Handling {
 	like: HandlingLike[];
 	// Not for one that cannot move.
 	hovers?: HandlingSwitch;
+	// Only for a vehicle on land.
+	swims?: HandlingSwitch;
 	// The seconds without damage after the start. Only for a jet, and the same for all jets.
 	protection?: { value: number; stock: number; target: FieldTarget };
 	// From the front to the rear. Empty without wheels.
@@ -197,6 +199,7 @@ export async function refreshHandling(row: GameplayRow) {
 			isMeasured: reply.isMeasured,
 			like: asList(reply.like),
 			hovers: reply.hovers,
+			swims: reply.swims,
 			protection: reply.protection,
 			wheels: asList<WheelPair>(reply.wheels).map((pair) => ({ ...pair, wheels: asList(pair.wheels) })),
 			settings: asList<HandlingValue>(reply.settings).map((item) => ({ ...item, value: item.value ?? never })),
@@ -232,6 +235,10 @@ export function setHandling(row: GameplayRow, values: Record<string, number | fa
 // Takes the wheels, rotor or wings away and lets the vehicle hover, or gives them back.
 export function setHovering(row: GameplayRow, isOn: boolean) {
 	return changeParts(row, 'Edit hovering', 'hover', { isOn });
+}
+
+export function setSwimming(row: GameplayRow, isOn: boolean) {
+	return changeParts(row, 'Edit swimming', 'swim', { isOn });
 }
 
 // All jets use this record, so it changes for each of them.

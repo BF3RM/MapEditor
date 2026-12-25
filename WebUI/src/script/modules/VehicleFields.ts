@@ -347,7 +347,9 @@ export function handlingSettings(model: VehicleModel): VehicleSetting[] {
 	return settings;
 }
 
-// The key for more power and the start.
+const isWaterJet = ({ owner }: VehicleRecord) => !!valueAt(owner.instance, 'IsWaterJetEngine');
+
+// The key for more power, the start and the speed on water.
 function startSettings(model: VehicleModel, config: Owner): VehicleSetting[] {
 	const jets = recordsOf(model.records, 'JetEngineConfigData');
 	const engines = recordsOf(model.records, 'CombustionEngineConfigData');
@@ -385,6 +387,11 @@ function startSettings(model: VehicleModel, config: Owner): VehicleSetting[] {
 				max: 600
 			})
 		);
+	}
+	const waterJets = engines.length ? jets.filter(isWaterJet) : [];
+	if (waterJets.length) {
+		const owners = waterJets.map(({ owner }) => owner);
+		settings.push(sameSetting(owners, 'MaxVelocity', { label: 'Speed on water', unit: 'km/h', min: 0, max: 200 }));
 	}
 	return settings;
 }

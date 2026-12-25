@@ -14,6 +14,17 @@
 			/>
 			<VehicleHandlingRow v-for="item in shown" :key="item.id" :document="document" :item="item" />
 			<SettingRow
+				v-if="state.swims"
+				label="Swims"
+				kind="bool"
+				hint="Floats and drives on water."
+				:value="state.swims.value"
+				:was="state.swims.stock"
+				:changed="state.swims.value !== state.swims.stock"
+				@commit="setSwimming(document.asset.row, $event)"
+				@restore="setSwimming(document.asset.row, state.swims.stock)"
+			/>
+			<SettingRow
 				v-if="state.protection"
 				v-bind="protection"
 				:value="state.protection.value"
@@ -48,7 +59,8 @@ import {
 	handlingSetting,
 	setHandling,
 	setHovering,
-	setProtection
+	setProtection,
+	setSwimming
 } from '@/script/modules/VehicleHandling';
 import { canFly } from '@/script/modules/VehicleModel';
 import SettingRow from '../Gameplay/SettingRow.vue';
@@ -68,6 +80,7 @@ export default class VehicleHandling extends Vue {
 
 	setHovering = setHovering;
 	setProtection = setProtection;
+	setSwimming = setSwimming;
 	protection = {
 		label: 'Safe after the start',
 		unit: 's',

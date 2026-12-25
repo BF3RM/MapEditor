@@ -16,7 +16,8 @@ import {
 	handlingText,
 	isHandlingChanged,
 	setHandling,
-	setHovering
+	setHovering,
+	setSwimming
 } from '@/script/modules/VehicleHandling';
 import type { HandlingSwitch } from '@/script/modules/VehicleHandling';
 import { pageOf } from '@/script/modules/VehicleModel';
@@ -65,7 +66,7 @@ function shown(setting: VehicleSetting, value: unknown) {
 function handlingChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
 	const { row } = document.asset;
 	const wishes = { partition: row.partition, instance: row.instance, field: '@wishes' };
-	const { hovers, settings = [] } = handlingOf(row) || {};
+	const { hovers, swims, settings = [] } = handlingOf(row) || {};
 	const switched = (label: string, state: HandlingSwitch | undefined, set: typeof setHovering) => {
 		if (!state || state.value === state.stock) return [];
 		const targets = asList<FieldTarget>(state.targets);
@@ -100,7 +101,7 @@ function handlingChanges(document: VehicleDocumentState, covered: Set<string>): 
 			restore: () => setHandling(row, { [item.id]: false }, setting.label)
 		};
 	});
-	return [...switched('Hovers', hovers, setHovering), ...numbers];
+	return [...switched('Hovers', hovers, setHovering), ...switched('Swims', swims, setSwimming), ...numbers];
 }
 
 // What the model from Blender writes is one change.
