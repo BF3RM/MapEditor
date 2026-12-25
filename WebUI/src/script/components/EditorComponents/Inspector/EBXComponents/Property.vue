@@ -24,7 +24,7 @@
 					:value="getValue()"
 					@input="onChangeValue(field.name, $event)"
 					:instance="instance"
-					:reference="field.value"
+					:reference="shownReference"
 					:overrides="getOverrides()"
 					:enumType="enumType || undefined"
 				></component>
@@ -57,6 +57,7 @@ import Vec3Control from '@/script/components/controls/Vec3Control.vue';
 import Vec4Control from '@/script/components/controls/Vec4Control.vue';
 import GuidControl from '@/script/components/controls/GuidControl.vue';
 import Instance from '@/script/types/ebx/Instance';
+import Reference from '@/script/types/ebx/Reference';
 import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
 import { CtrRef } from '@/script/types/CtrRef';
 
@@ -151,6 +152,7 @@ export default Vue.extend({
 				return;
 			}
 			if (newValue && newValue.__ref === true) {
+				const base: any = this.field.value;
 				const refOut: any = {
 					reference: new CtrRef(undefined, undefined, this.partition.guid, this.instance.guid),
 					field: field,
@@ -160,7 +162,11 @@ export default Vue.extend({
 						partitionGuid: newValue.partitionGuid,
 						instanceGuid: newValue.instanceGuid
 					},
-					oldValue: newValue.__refOld
+					// The target in the blueprint, like oldValue of a value edit, so Revert goes back to it.
+					oldValue: {
+						partitionGuid: base.partitionGuid.toString(),
+						instanceGuid: base.instanceGuid.toString()
+					}
 				};
 				this.$emit('input', refOut);
 				return;
@@ -175,7 +181,8 @@ export default Vue.extend({
 			this.$emit('input', out);
 		},
 		getValue() {
-			if (this.overrides) {
+			// 0, false and an empty text are values too
+			if (this.isOverridden) {
 				return this.overrides;
 			}
 			return this.field.value;
@@ -193,6 +200,11 @@ export default Vue.extend({
 		}
 	},
 	computed: {
+		/** The instance this field points at: the replaced target when there is one. */
+		shownReference(): any {
+			const target = this.overrides && (this.overrides as any).__ref;
+			return target ? new Reference(String(target.partitionGuid), String(target.instanceGuid)) : this.field.value;
+		},
 		// An override exists for THIS field (getOverrides fanned a value down to us). Also true
 		// for the container rows on the path to a leaf override, which get the highlight but no
 		// revert button (revert is per-value, shown only on leaves).

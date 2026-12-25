@@ -15,9 +15,11 @@ import { isPrintable } from '@/script/modules/Utils';
 import {
 	chainPath,
 	describeStructural,
-	isStructuralNode,
 	IStructuralNode,
-	structuralLeaf
+	mergeOverride,
+	sameReference,
+	structuralLeaf,
+	valueLeaf
 } from '@/script/modules/StructuralOverrides';
 import { isDescendantOf } from '@/script/modules/Ancestry';
 import { SpatialGameEntity } from './SpatialGameEntity';
@@ -375,16 +377,13 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	// Walk an override chain to its printable leaf and check whether the new value equals the
 	// base value the leaf captured at edit time (Property.vue oldValue).
 	private _isRevertToBase(node: IEBXFieldData): boolean {
-		let leaf: IEBXFieldData = node;
-		while (leaf && !isPrintable(leaf.type)) {
-			leaf = leaf.value as IEBXFieldData;
-		}
-		if (!leaf) {
+		const leaf = valueLeaf(node, isPrintable);
+		if (!leaf || leaf.oldValue === undefined) {
 			return false;
 		}
-		const oldValue = (leaf as any).oldValue;
-		if (oldValue === undefined) {
-			return false;
+		const oldValue = leaf.oldValue;
+		if (leaf.ref === true) {
+			return sameReference(leaf.value, oldValue);
 		}
 		return this._valuesEqual(leaf.value, oldValue);
 	}
@@ -415,17 +414,14 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 				out.push({ path, label: d.label, newValue: d.newValue, oldValue: d.oldValue });
 				continue;
 			}
-			let node: IEBXFieldData = override;
-			while (node && !isPrintable(node.type)) {
-				node = node.value as IEBXFieldData;
-			}
+			const node = valueLeaf(override, isPrintable);
 			if (node) {
 				const segments = path.split('.');
 				out.push({
 					path,
 					label: segments[segments.length - 1] || path,
 					newValue: node.value,
-					oldValue: (node as any).oldValue
+					oldValue: node.oldValue
 				});
 			}
 		}
@@ -454,10 +450,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	public get blueprintOverrideSummary(): { path: string; label: string; newValue: any }[] {
 		const out: { path: string; label: string; newValue: any }[] = [];
 		for (const [path, override] of Object.entries(this.blueprintOverrides || {})) {
-			let node: IEBXFieldData = override as IEBXFieldData;
-			while (node && !isPrintable(node.type)) {
-				node = node.value as IEBXFieldData;
-			}
+			const node = valueLeaf(override, isPrintable);
 			if (node) {
 				const segments = path.split('.');
 				out.push({ path, label: segments[segments.length - 1] || path, newValue: node.value });
@@ -581,40 +574,10 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		}
 	}
 
-	private MergeOverride(out: any, override: IEBXFieldData): Object {
-		// A structural op is not a value to fan into a field control: park it on the array's node
-		// under `__ops` so ArrayProperty can list runtime adds/removes next to the base elements.
-		if (isStructuralNode(override)) {
-			if (!out[override.field] || typeof out[override.field] !== 'object') {
-				out[override.field] = {};
-			}
-			const ops: IStructuralNode[] = out[override.field].__ops || [];
-			ops.push(override);
-			out[override.field].__ops = ops;
-			return out;
-		}
-		if (out[override.field]) {
-			if (isPrintable(override.type)) {
-				out[override.field].value = override.value;
-				return out;
-			} else {
-				return this.MergeOverride(out[override.field], override.value);
-			}
-		} else {
-			if (isPrintable(override.type)) {
-				out[override.field] = override.value;
-			} else {
-				out[override.field] = {};
-				return this.MergeOverride(out[override.field], override.value);
-			}
-			return out;
-		}
-	}
-
 	public get EBXOverrides(): any {
 		const out: any = {};
 		for (const override of Object.values(this.overrides)) {
-			this.MergeOverride(out, override);
+			mergeOverride(out, override, isPrintable);
 		}
 		console.log(out);
 		if (this.blueprintCtrRef.typeName === 'PrefabBlueprint') {
