@@ -262,7 +262,7 @@ export default class PainterPanel extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './Weapon/controls';
+@import './controls';
 
 .painter {
 	position: fixed;
