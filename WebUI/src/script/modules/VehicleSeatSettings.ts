@@ -26,6 +26,7 @@ import { asList } from './VEXT';
 
 interface Wire {
 	Source: RecordRef;
+	Target: RecordRef;
 	TargetFieldId: number;
 }
 
@@ -41,8 +42,20 @@ function wiresOf(blueprint: Owner): Wire[] {
 	if (change) return asList<Wire>(change.value);
 	return Array.from({ length: listLength(blueprint, field) }, (_, i) => ({
 		Source: valueAt(blueprint.instance, `${field}[${i}].Source`) as RecordRef,
+		Target: valueAt(blueprint.instance, `${field}[${i}].Target`) as RecordRef,
 		TargetFieldId: Number(valueAt(blueprint.instance, `${field}[${i}].TargetFieldId`))
 	}));
+}
+
+// Whether a record has a part in the value of an input, also through gates that join several records.
+function isSourceOf(owner: Owner, wires: Wire[], isInput: (wire: Wire) => boolean): boolean {
+	return wires
+		.filter(isInput)
+		.some(
+			({ Source }) =>
+				sameInstance(Source, owner) ||
+				isSourceOf(owner, wires, ({ Target }) => Target.instance === Source.instance)
+		);
 }
 
 // A setting that an op of the server changes.
@@ -131,9 +144,8 @@ export function zoomSwitches(model: VehicleModel, row: GameplayRow, seat: Vehicl
 		commit: (isOn) => changeParts(row, 'Can zoom', 'setZoom', { camera, isOn })
 	});
 	if (!zooms) return [canZoom];
-	const isThermal = wiresOf(model.blueprint).some(
-		({ Source, TargetFieldId }) => TargetFieldId === heatInput && sameInstance(Source, owner)
-	);
+	const wires = wiresOf(model.blueprint);
+	const isThermal = isSourceOf(owner, wires, ({ TargetFieldId }) => TargetFieldId === heatInput);
 	return [
 		canZoom,
 		opSetting({
