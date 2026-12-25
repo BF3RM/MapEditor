@@ -28,7 +28,12 @@
 				{{ pageChanges.length }} changes on this page.
 				<span class="link restore-page" @click="restorePage">Restore all</span>
 			</div>
-			<component :is="page" :key="document.page + '-' + document.visits" :document="document" />
+			<component
+				:is="page"
+				:key="document.page + '-' + document.visits"
+				:document="document"
+				:visible="visible"
+			/>
 			<VehicleMore v-if="document.page === 'damage'" :document="document" />
 		</template>
 	</div>
@@ -64,6 +69,7 @@ import { pageLabels, placeName } from './VehiclePages';
 import VehicleRecords from './VehicleRecords.vue';
 import VehicleSeats from './VehicleSeats.vue';
 import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSounds from './VehicleSounds.vue';
 import VehicleSpawning from './VehicleSpawning.vue';
 import VehicleSummary from './VehicleSummary.vue';
 import VehicleUpgrades from './VehicleUpgrades.vue';
@@ -76,6 +82,7 @@ const pages = {
 	handling: VehicleHandling,
 	seats: VehicleSeats,
 	damage: VehicleDamage,
+	sounds: VehicleSounds,
 	upgrades: VehicleUpgrades,
 	spawning: VehicleSpawning
 };
@@ -93,6 +100,7 @@ interface SettingGroup {
 @Component({ components: { Search, VehicleMore, VehicleRecords, VehicleSettingRow } })
 export default class VehicleDocumentDetails extends Vue {
 	@Prop({ required: true }) asset!: GameplayAsset;
+	@Prop({ default: false }) visible!: boolean;
 	// The key of a field to show, from the list of changes.
 	@Prop({ default: '' }) focus!: string;
 

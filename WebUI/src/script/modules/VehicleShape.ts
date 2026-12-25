@@ -7,7 +7,7 @@ import type {
 } from '@/script/components/EditorComponents/EnginePreview';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import type { Vec3 } from '@/script/types/primitives/Vec3';
-import { currentValue, referenceAt } from './GameplayRecords';
+import { currentValue, guidOf, referenceAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import { seatPoseOf } from './SeatPoses';
 import { chaseOf, eyeOf, lookLimits, transformOf } from './VehicleFields';
@@ -16,14 +16,27 @@ import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
 
 // Where the parts of a vehicle are, in the space of its body: metres, with the nose along z.
 
-function placeOf(record: VehicleRecord): Matrix4 {
+// In the space of the part that carries it.
+function matrixOf(record: VehicleRecord): Matrix4 {
 	const transform = transformOf(record.owner);
-	const matrix = transform ? LinearTransform.setFromTable(transform).toMatrix() : new Matrix4();
+	return transform ? LinearTransform.setFromTable(transform).toMatrix() : new Matrix4();
+}
+
+function placeOf(record: VehicleRecord): Matrix4 {
+	const matrix = matrixOf(record);
 	return record.parent ? placeOf(record.parent).multiply(matrix) : matrix;
 }
 
 function plain(matrix: Matrix4) {
 	return new LinearTransform().setFromMatrix(matrix).toTable();
+}
+
+// Where the shots of a gun start, with several barrels at the first one.
+export function muzzleOf(model: VehicleModel, gun: Owner): Matrix4 {
+	const record = model.records.find(({ owner }) => guidOf(owner) === guidOf(gun))!;
+	const barrel = model.records.find(({ type, parent }) => type === 'ChildBarrelComponentData' && parent === record);
+	const at = barrel ? new Vector3().setFromMatrixPosition(matrixOf(barrel)) : vectorAt(gun, 'ProjectileSpawnOffset');
+	return placeOf(record).multiply(new Matrix4().setPosition(at));
 }
 
 // The guns, tracks and rotors that are not part of the body.

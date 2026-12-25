@@ -7,10 +7,11 @@
 				:label="i ? '' : label"
 				:current="file ? file.name : files.length ? 'Choose a file' : none"
 				:before="optionsFor(i)"
+				:after="i ? [] : after"
 				@input="choose(i, $event)"
 				@file="setFile(i, $event)"
 			/>
-			<div class="button listen" :class="{ hidden: i || !sound }" @click="play">Listen</div>
+			<div v-if="event" class="button listen" :class="{ hidden: i || !sound }" @click="play">Listen</div>
 		</div>
 		<div v-if="about" class="muted text">{{ about }}</div>
 		<div v-if="files.length && !adding" class="link" @click="adding = true">Add another file</div>
@@ -36,9 +37,11 @@ export default class WeaponSoundFiles extends Vue {
 	@Prop({ required: true }) none!: string;
 	// The options besides files.
 	@Prop({ required: true }) options!: PickerOption[];
+	// The options below the author's files.
+	@Prop({ default: () => [] }) after!: PickerOption[];
 	@Prop({ default: null }) sound!: RecordRef | null;
-	// What starts the sound.
-	@Prop({ required: true }) event!: string;
+	// What starts the sound. Without it there is no Listen.
+	@Prop({ default: '' }) event!: string;
 	@Prop({ default: '' }) detail!: string;
 
 	adding = false;

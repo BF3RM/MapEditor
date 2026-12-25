@@ -28,8 +28,10 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
+import { showError } from '@/script/modules/Gameplay';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { isDriving, playVehicle, sendVehiclePlay, stopVehiclePlay, vehiclePlay } from '@/script/modules/VehiclePlay';
+import { takeChangedFiles } from '../Weapon/WeaponSounds';
 
 @Component({ components: { SelectMenu } })
 export default class VehiclePlay extends Vue {
@@ -61,7 +63,8 @@ export default class VehiclePlay extends Vue {
 		sendVehiclePlay('slow', { scale });
 	}
 
-	start() {
+	async start() {
+		await takeChangedFiles().catch(showError);
 		playVehicle(this.document);
 	}
 

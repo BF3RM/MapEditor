@@ -48,7 +48,7 @@ local LIVE = {
 
 -- Fields of types in LIVE, or a field of a field, that count when the vehicle is made.
 local NOT_LIVE = {
-	FiringFunctionData = { ammo = true, ['fireLogic.fireLogicType'] = true },
+	FiringFunctionData = { ammo = true, sound = true, ['fireLogic.fireLogicType'] = true },
 }
 
 local CONNECTIONS = { propertyConnections = true, linkConnections = true, eventConnections = true }

@@ -8,6 +8,7 @@ import { placesOf } from '@/script/modules/VehiclePlaces';
 import { allowedUpgrades, upgradesOf } from '@/script/modules/VehicleUpgrades';
 import { ownModel } from './VehicleModels';
 import { healthOf, valuesOf } from './VehicleDamage';
+import { soundPlaces } from './VehicleSounds';
 
 // The pages of a vehicle document and what the list on the left says about each.
 
@@ -16,6 +17,7 @@ export const pageLabels: Record<Exclude<VehiclePageId, 'vehicle'>, string> = {
 	handling: 'Handling',
 	seats: 'Seats',
 	damage: 'Damage',
+	sounds: 'Sounds and effects',
 	upgrades: 'Upgrades',
 	spawning: 'Spawning'
 };
@@ -43,6 +45,8 @@ export function pageSummary(document: VehicleDocumentState, page: VehiclePageId)
 			return String(model.seats.length);
 		case 'damage':
 			return healthOf(valuesOf(model.data)) + ' health';
+		case 'sounds':
+			return plural(soundPlaces(model).length, 'sound');
 		case 'upgrades':
 			return upgradesOf(asset.row) ? allowedUpgrades(asset.row).length + ' allowed' : '';
 		case 'spawning':

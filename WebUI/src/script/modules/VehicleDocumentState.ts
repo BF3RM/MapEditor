@@ -1,4 +1,5 @@
 import Vue from 'vue';
+import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
 import { changeFor, onGameplayPush, rowKey, runOp, showWaiting, vehicleArgs } from './Gameplay';
 import type { FieldTarget, GameplayAsset, OpReply, WaitingEdit } from './Gameplay';
 import { referenceEdits, targetOf } from './GameplayRecords';
@@ -9,7 +10,7 @@ import type { VehicleModel } from './VehicleModel';
 
 // The state a vehicle document shares with its Details window: the records, the open page and the open seat.
 
-export type VehiclePageId = 'vehicle' | 'model' | 'handling' | 'seats' | 'damage' | 'upgrades' | 'spawning';
+export type VehiclePageId = 'vehicle' | 'model' | 'handling' | 'seats' | 'damage' | 'sounds' | 'upgrades' | 'spawning';
 
 export interface VehicleDocumentState {
 	asset: GameplayAsset;
@@ -35,6 +36,8 @@ export interface VehicleDocumentState {
 	look: string;
 	// The identifiers of the upgrades that Play gives the author.
 	upgrades: number[];
+	// What the author can drag in the picture.
+	handle: MoveHandle | null;
 }
 
 export interface VehicleEdit {
@@ -70,7 +73,8 @@ export function vehicleDocument(asset: GameplayAsset): VehicleDocumentState {
 			focus: '',
 			records: false,
 			look: '',
-			upgrades: []
+			upgrades: [],
+			handle: null
 		});
 	}
 	states[key].asset = asset;

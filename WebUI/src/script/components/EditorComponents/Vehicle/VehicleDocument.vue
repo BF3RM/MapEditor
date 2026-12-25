@@ -204,7 +204,7 @@ export default class VehicleDocument extends Vue {
 	}
 
 	get handle() {
-		return vehicleHandle(this.document);
+		return this.document.handle || vehicleHandle(this.document);
 	}
 
 	get lower() {

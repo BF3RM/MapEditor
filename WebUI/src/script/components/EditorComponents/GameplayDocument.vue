@@ -79,7 +79,12 @@
 			@records="editor.records = true"
 			@inspect="$emit('inspect', $event)"
 		/>
-		<VehicleDocumentDetails v-else-if="showsVehicle && inspector" :asset="asset" :focus="focus" />
+		<VehicleDocumentDetails
+			v-else-if="showsVehicle && inspector"
+			:asset="asset"
+			:focus="focus"
+			:visible="visible"
+		/>
 		<VehicleDocument
 			v-else-if="showsVehicle"
 			:asset="asset"
@@ -121,6 +126,7 @@
 					class="embedded"
 					:asset="asset"
 					:focus="fieldFocus || focus"
+					:visible="visible"
 				/>
 				<weapon-details
 					v-else

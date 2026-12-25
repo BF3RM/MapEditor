@@ -1,5 +1,5 @@
 import { changeFor, fieldKey, resetChange } from '@/script/modules/Gameplay';
-import type { FieldTarget, GameplayChange, GameplayRow } from '@/script/modules/Gameplay';
+import type { FieldTarget, GameplayChange, GameplayRow, RecordRef } from '@/script/modules/Gameplay';
 import { changesIn, guidOf, targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { explosionLabel, roundLabel, roundOf } from '@/script/modules/Ammunition';
@@ -10,6 +10,7 @@ import { isChanged, keysOfSetting, restoreSetting } from '@/script/modules/Vehic
 import { placedSettings } from '@/script/modules/VehicleSettings';
 import type { VehicleSetting } from '@/script/modules/VehicleFields';
 import { gunRecords } from '@/script/modules/VehicleGuns';
+import type { GunRecords } from '@/script/modules/VehicleGuns';
 import {
 	handlingOf,
 	handlingSetting,
@@ -25,8 +26,11 @@ import { exitsOf } from '@/script/modules/VehicleMoves';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
 import { asList } from '@/script/modules/VEXT';
+import { effectName, loadedEffects, nameOf } from '../Gameplay/Effects';
 import { visibleFireFields } from './VehicleDamage';
+import { engineEffects, explosionEffect, lightsOf } from './VehicleEffects';
 import { removeModel } from './VehicleModels';
+import { soundPlaces } from './VehicleSounds';
 
 // One line in the list of what the author changed.
 export interface VehicleChange {
@@ -169,6 +173,72 @@ function roundChanges(document: VehicleDocumentState, covered: Set<string>): Veh
 	);
 }
 
+// What the lists of the effects of a gun hold together.
+const effectNames: [keyof GunRecords, RegExp, string][] = [
+	['primary', /^FireEffects1p/i, 'Effects seen from inside'],
+	['primary', /^FireEffects3p/i, 'Effects seen from outside'],
+	['primary', /^OverHeat\.OverHeatEffect/i, 'Effect when it overheats'],
+	['projectile', /^TrailEffect$/i, 'Trail'],
+	['projectile', /^EngineEffect$/i, 'Effect of the engine'],
+	['projectile', /^FlyBySound$/i, 'Passing by'],
+	['projectile', /^@impacts$/i, 'Where it hits'],
+	['explosion', /^DetonationEffect$/i, 'Effect of the explosion']
+];
+
+function effectChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const model = document.model!;
+	const nameOfEffect = (value: unknown) => {
+		const name = value ? nameOf(loadedEffects(), value as RecordRef) : '';
+		return name ? effectName(name) : 'None';
+	};
+	return soundPlaces(model).flatMap(({ gun, label: place }) => {
+		if (!gun) return [];
+		const records = gunRecords(model, gun);
+		return effectNames.flatMap(([part, field, label]) => {
+			const record = records[part];
+			const changed = (record ? changesIn(record) : []).filter(
+				(change) => field.test(change.field) && !covered.has(fieldKey(change))
+			);
+			if (!changed.length) return [];
+			changed.forEach((change) => covered.add(fieldKey(change)));
+			const isOne = changed.length === 1 && /Effect$/i.test(changed[0].field);
+			return {
+				id: changed.map(fieldKey).join(),
+				page: 'sounds' as VehiclePageId,
+				seat: -1,
+				label: `${label}, ${place.toLowerCase()}`,
+				value: isOne ? nameOfEffect(changed[0].value) : 'changed',
+				was: isOne ? nameOfEffect(changed[0].stock) : 'the original',
+				focus: '',
+				targets: changed,
+				restore: () => restoreVehicle(document, changed, label)
+			};
+		});
+	});
+}
+
+// Another sound or effect, and what the author changed of a light.
+function soundChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const model = document.model!;
+	const explosion = explosionEffect(model);
+	const parts = engineEffects(model);
+	const effects = [...parts, ...(explosion ? [explosion] : [])];
+	const sounds = soundPlaces(model).map((place) => ({ ...place, label: place.label + ', sound' }));
+	const place = { page: 'sounds' as VehiclePageId, seat: -1, value: 'changed' };
+	return [
+		...[...sounds, ...effects].flatMap(({ label, owner, field }) => {
+			const change = { ...place, label, value: 'Another one' };
+			return oneChange(document, covered, change, [owner], new RegExp(`^${field}$`, 'i'));
+		}),
+		...parts.flatMap(({ label, owner }) =>
+			oneChange(document, covered, { ...place, label: label + ', position' }, [owner], /^Transform/i)
+		),
+		...lightsOf(model).flatMap(({ label, part, light }) =>
+			oneChange(document, covered, { ...place, label }, [part, light], /^(?!@)/)
+		)
+	];
+}
+
 // What adding, copying, exchanging and removing parts writes. One without the others makes no working vehicle.
 const partFields = new RegExp(
 	'^(Components|RuntimeComponentCount|(Property|Link|Event)Connections|EntryOrderNumber|StancesEnabled|' +
@@ -251,6 +321,8 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		...handlingChanges(document, covered),
 		...gameTextChanges(row),
 		...roundChanges(document, covered),
+		...effectChanges(document, covered),
+		...soundChanges(document, covered),
 		...partChanges(document, covered)
 	];
 
