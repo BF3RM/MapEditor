@@ -625,14 +625,17 @@ function GameObject:GetEntities()
 	return s_Entities
 end
 
+-- Vector axes, and the vectors of a transform. Other keys are the page's own (_rotation, _scale).
+local m_ValueKeys = { "x", "y", "z", "w", "left", "up", "forward", "trans" }
+
 local function m_ValuesEqual(a, b)
 	if a == b then
 		return true
 	end
 
 	if type(a) == "table" and type(b) == "table" then
-		for _, l_Key in ipairs({ "x", "y", "z", "w" }) do
-			if a[l_Key] ~= b[l_Key] then
+		for _, l_Key in ipairs(m_ValueKeys) do
+			if not m_ValuesEqual(a[l_Key], b[l_Key]) then
 				return false
 			end
 		end

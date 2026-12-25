@@ -634,6 +634,21 @@ function ParseType(p_Type, p_Val)
 		return Vec4(s_Parts[1], s_Parts[2], s_Parts[3], s_Parts[4])
 	end
 
+	-- A transform arrives as a plain table too, and a typed field does not take one.
+	if p_Type == "LinearTransform" and type(p_Val) == "table" then
+		local s_Vectors = {}
+
+		for i, l_Key in ipairs({ "left", "up", "forward", "trans" }) do
+			s_Vectors[i] = ParseType("Vec3", p_Val[l_Key])
+
+			if s_Vectors[i] == nil then
+				return nil
+			end
+		end
+
+		return LinearTransform(s_Vectors[1], s_Vectors[2], s_Vectors[3], s_Vectors[4])
+	end
+
 	if p_Type == "Guid" then
 		-- A malformed guid string throws inside the constructor.
 		local s_Ok, s_Guid = pcall(Guid, tostring(p_Val))
