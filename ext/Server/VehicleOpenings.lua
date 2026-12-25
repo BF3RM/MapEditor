@@ -100,7 +100,8 @@ function VehicleOpenings:IsHinge(p_Slot)
 	return not STEERS[ChildRotationBodyData(s_Hinge.movingBody).rotationInput]
 end
 
----{ vehicle, part, seat? }: a player opens the part with R. seat is that of a passenger who does it.
+---{ vehicle, part, seat?, axis? }: a player opens the part with R. seat is that of a passenger who does it. axis is 1 for a part
+---that opens like a door, not like a ramp.
 ---@return table|nil result { part, hinge, body }, string|nil error
 function VehicleOpenings:Add(p_Op, p_Args)
 	local s_Vehicle = p_Args.vehicle
@@ -115,7 +116,7 @@ function VehicleOpenings:Add(p_Op, p_Args)
 	local s_Place = LinearTransform(Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1), s_Slot.world.trans)
 	local s_Hinge, s_Ok = nil, nil
 	local s_Part, s_Error = p_Op:Own(s_Vehicle, s_Slot.target)
-	local s_Body, s_BodyError = VehicleParts:New(p_Op, s_Vehicle, 'ChildRotationBodyData', OPENS)
+	local s_Body, s_BodyError = VehicleParts:New(p_Op, s_Vehicle, 'ChildRotationBodyData', OPENS, { RotationAxis = p_Args.axis })
 
 	if s_Part == nil or s_Body == nil then
 		return nil, s_Error or s_BodyError

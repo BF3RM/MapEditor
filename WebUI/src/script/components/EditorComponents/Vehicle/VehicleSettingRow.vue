@@ -4,7 +4,6 @@
 		:was="setting.stock"
 		:changed="isChanged(setting)"
 		:focused="focused"
-		:tooltip="tooltip"
 		@commit="commit"
 		@restore="restore"
 	>
@@ -31,12 +30,6 @@ export default class VehicleSettingRow extends Vue {
 
 	get focused() {
 		return this.setting.label === this.document.focus;
-	}
-
-	get tooltip() {
-		const { hint, targets } = this.setting;
-		const fields = targets.map(({ field }) => field).filter((field, i, all) => all.indexOf(field) === i);
-		return [hint, ...fields].filter(Boolean).join('\n');
 	}
 
 	commit(value: unknown) {

@@ -19,6 +19,8 @@ export interface VehiclePart {
 	id: string;
 	name: string;
 	record: VehicleRecord;
+	// Nobody sees a part of the game that the own model has no object for.
+	isSeen: boolean;
 }
 
 export interface Opening extends VehiclePart {
@@ -37,7 +39,8 @@ function movingParts(row: GameplayRow, model: VehicleModel): VehiclePart[] {
 			const record = model.records.find(({ owner }) => guidOf(owner) === key);
 			const item = own.model?.items.find(({ parts }) => parts.includes(key));
 			const name = item?.name || label.replace('Moving Part, ', 'Part, ');
-			return record ? [{ id: key, name, record }] : [];
+			const isKept = own.parts.some((part) => part.isKept && part.instance.toLowerCase() === key);
+			return record ? [{ id: key, name, record, isSeen: !own.model || !!item || isKept }] : [];
 		});
 }
 
@@ -51,7 +54,8 @@ export function openingsOf(row: GameplayRow, model: VehicleModel): Opening[] {
 
 export function fixedParts(row: GameplayRow, model: VehicleModel) {
 	return movingParts(row, model).filter(
-		({ record }) => record.type === 'PartComponentData' && !(record.parent && isHinge(model.records, record.parent))
+		({ record, isSeen }) =>
+			isSeen && record.type === 'PartComponentData' && !(record.parent && isHinge(model.records, record.parent))
 	);
 }
 
@@ -92,7 +96,10 @@ export async function pickPart(document: VehicleDocumentState, id: string) {
 	const part = document.opening === choosing && document.model!.records.find(({ owner }) => guidOf(owner) === id);
 	document.opening = part || document.opening !== id ? id : '';
 	if (!part) return;
-	const args = { ...vehicleArgs(document.asset.row), scope: 'vehicle', part: recordAt(part.owner) };
+	const { row } = document.asset;
+	const name = movingParts(row, document.model!).find((other) => other.id === id)?.name || '';
+	const axis = /door/i.test(name) ? likeADoor : likeARamp;
+	const args = { ...vehicleArgs(row), scope: 'vehicle', part: recordAt(part.owner), axis };
 	try {
 		const { part: own } = await runOp<OpReply & { part: RecordRef }>('Let a part open', 'addOpening', args);
 		await refreshVehicle(document);
@@ -120,9 +127,11 @@ function giveOpening(row: GameplayRow, model: VehicleModel, opening: Opening, se
 	return changeParts(row, 'Who opens ' + opening.name, 'moveOpening', args);
 }
 
+const likeARamp = 0;
+const likeADoor = 1;
 const axes = [
-	{ value: 0, label: 'Like a ramp' },
-	{ value: 1, label: 'Like a door' },
+	{ value: likeARamp, label: 'Like a ramp' },
+	{ value: likeADoor, label: 'Like a door' },
 	{ value: 2, label: 'Like a side flap' }
 ];
 
@@ -166,6 +175,12 @@ function secondsOf(owner: Owner, kind: 'value' | 'stock') {
 	return Math.round(((Math.abs(angleOf(owner, kind)) * Math.PI) / 180 / speed) * 10) / 10;
 }
 
+export function howItOpens({ body }: Opening) {
+	return Number(currentValue(body, 'ResetForceModifier'))
+		? 'It is open while the player holds the key, and closes after.'
+		: 'It stays where it is when the player lets go.';
+}
+
 export function openingSettings(row: GameplayRow, model: VehicleModel, opening: Opening): VehicleSetting[] {
 	const { body } = opening;
 	const seat = seatAbove(model, opening.hinge.parent);
@@ -197,7 +212,6 @@ export function openingSettings(row: GameplayRow, model: VehicleModel, opening: 
 		},
 		{
 			...sameSetting([body], 'RotationInput', { label: 'Key', options: keysOf(seat) }),
-			hint: 'It is open while the player holds the key. With two keys it stays where it is.',
 			edits: (key: number) => [
 				{ owner: body, field: 'RotationInput', value: key },
 				...limits(body, angle, seconds, key !== forwardAndBack)

@@ -12,6 +12,7 @@
 					:document="document"
 					:setting="setting"
 				/>
+				<div class="muted small">{{ howItOpens(opening) }}</div>
 				<div class="line">
 					<div class="link" @click="fixPart(row, opening)">Fix it again</div>
 				</div>
@@ -34,7 +35,15 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { choosing, fixedParts, fixPart, openingSettings, openingsOf, pickPart } from '@/script/modules/VehicleOpenings';
+import {
+	choosing,
+	fixedParts,
+	fixPart,
+	howItOpens,
+	openingSettings,
+	openingsOf,
+	pickPart
+} from '@/script/modules/VehicleOpenings';
 import VehicleSettingRow from './VehicleSettingRow.vue';
 
 // The parts that a player opens with a key, such as doors and ramps.
@@ -43,6 +52,7 @@ export default class VehicleOpenings extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
 	fixPart = fixPart;
+	howItOpens = howItOpens;
 	openingSettings = openingSettings;
 	pickPart = pickPart;
 
