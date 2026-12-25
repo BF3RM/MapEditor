@@ -6,6 +6,7 @@ import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { Guid } from '@/script/types/Guid';
 import { AxisAlignedBoundingBox } from '@/script/types/AxisAlignedBoundingBox';
 import type { IEbxEdit } from '@/script/commands/SetEBXFieldCommand';
+import type { VehicleToCopy } from '@/script/modules/VehicleCopies';
 import type { IEbxRecord } from '@/script/modules/StructuralOverrides';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 
@@ -37,6 +38,8 @@ export class GameObjectTransferData {
 	 * leaves out the deleted ones.
 	 */
 	public parts?: GameObjectTransferData[];
+	/** For a copy of a vehicle that the level spawned. A paste makes a place for it. */
+	public vehicle?: VehicleToCopy;
 
 	constructor(args: any = {}) {
 		if (Object.keys(args).length !== 0 && args.guid === undefined) {
@@ -62,6 +65,7 @@ export class GameObjectTransferData {
 		this.isPlaceholder = args.isPlaceholder === true;
 		this.isMadeInPlay = args.isMadeInPlay === true;
 		this.parts = args.parts;
+		this.vehicle = args.vehicle;
 	}
 
 	/** The same object with a new guid, at transform when there is one. */

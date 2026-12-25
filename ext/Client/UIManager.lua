@@ -38,6 +38,8 @@ function UIManager:RegisterVars()
 	-- boot is deferred to the first F1 so its ~400-500MB don't stack on top of the level-load
 	-- memory peak (32-bit process). WebUpdater drops UI updates while this is false.
 	self.m_WebUIBooted = false
+	-- The title of the loading view until the load is complete. nil shows the name of the map.
+	self.m_LoadingTitle = nil
 	-- Lazy boot handshake: F1 (input context) only REQUESTS the boot; PumpPendingBoot does it
 	-- from Engine:Update (clean context); OnUIReady requests the enter; the enter itself runs
 	-- from OnUpdateInput (input context — the proven home of the EnableFreeCam chain).
@@ -118,7 +120,10 @@ function UIManager:OnSyncingProgress(p_LoadedObjects, p_TotalObjects)
 end
 
 function UIManager:SetLoadingInfo(p_Info)
-	WebUpdater:AddUpdate('SetLoadingInfo', p_Info)
+	local s_Map = Maps[tostring(SharedUtils:GetLevelName()):match('[^/]*$')]
+	local s_Title = self.m_LoadingTitle or MapProjectClient.Title() or s_Map and s_Map.DisplayName or ''
+
+	WebUpdater:AddUpdate('SetLoadingInfo', { title = s_Title, step = p_Info })
 end
 
 function UIManager:OnLoadingComplete()
@@ -132,6 +137,7 @@ function UIManager:OnLoadingComplete()
 		return
 	end
 
+	self.m_LoadingTitle = nil
 	self:SetEditorMode(EditorMode.Playing)
 
 	-- Dev/test: auto-enter the editor once (see ME_CONFIG.DEV_AUTO_ENTER_EDITOR) so e2e tests can
@@ -171,6 +177,14 @@ function UIManager:OnLevelDestroy()
 	end
 	WebUpdater:RegisterVars()
 	self:RegisterVars()
+
+	local s_Title = BuildTestClient.LoadingTitle()
+	if s_Title ~= nil then
+		self.m_LoadingTitle = s_Title
+		self:BootWebUI()
+		self:SetEditorMode(EditorMode.Loading)
+		self:SetLoadingInfo('Leaving the level')
+	end
 end
 
 function UIManager:SetEditorMode(p_Mode)
@@ -259,7 +273,7 @@ function UIManager:OnUpdateInput(p_Delta)
 		WebUI:BringToFront()
 	end
 
-	if WeaponPlay:OnUpdateInput() then
+	if PlayMode:OnUpdateInput() then
 		return
 	end
 
@@ -299,7 +313,7 @@ end
 
 function UIManager:OnEnableFreeCamMovement()
 	-- The camera is the soldier's during Play.
-	if WeaponPlay:IsActive() then
+	if PlayMode:IsActive() then
 		return
 	end
 
@@ -327,8 +341,8 @@ function UIManager:DisableFreeCamMovement()
 end
 
 function UIManager:OnDisableEditorMode()
-	if WeaponPlay:IsActive() then
-		WeaponPlay.m_Wanted = WeaponPlayState.Game
+	if PlayMode:IsActive() then
+		PlayMode:Resume()
 		return
 	end
 

@@ -49,7 +49,8 @@ import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { assetAnimation } from '@/script/modules/GameplayAnimationState';
 import type { WeaponRun } from '@/script/modules/GameplayAnimationState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { fieldNumber, reloadSettings, zoomLevelCount } from '@/script/modules/WeaponFields';
+import { reloadSettings } from '@/script/modules/GunFields';
+import { fieldNumber, weaponValues, zoomLevelCount } from '@/script/modules/WeaponFields';
 import { fireModes, reloadCycles } from '@/script/modules/WeaponTiming';
 import { stanceLabels, viewLabels } from './WeaponMotions';
 import { fireRun, gameMarkers, reloadRun } from './WeaponMotionTimes';
@@ -105,7 +106,7 @@ export default class WeaponTry extends Vue {
 	}
 
 	get canReload() {
-		return reloadCycles(reloadSettings(this.document, this.loaded)).length > 0;
+		return reloadCycles(reloadSettings(weaponValues(this.document), this.loaded)).length > 0;
 	}
 
 	get reloadTitle() {
@@ -154,7 +155,7 @@ export default class WeaponTry extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .try {
 	height: 100%;

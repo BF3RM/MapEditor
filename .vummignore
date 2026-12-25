@@ -5,3 +5,4 @@ WebUI/
 .idea/
 mod.*.json
 *.db
+*.db-*

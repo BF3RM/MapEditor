@@ -57,7 +57,7 @@ export default class SharedEditPrompt extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './Weapon/controls';
+@import './controls';
 
 .prompt {
 	position: fixed;

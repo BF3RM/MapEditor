@@ -185,7 +185,7 @@ def load_project(con, pid):
                                                            "bundles": json.loads(b) if b else [], "revision": r})
     # The records of the editor modules (ext/Server/GameplayProject.lua, table project_edits), in apply order, under
     # their export keys. Saves older than 0.2.0 have them in the old tables (project_gameplay_edits,
-    # project_level_connections, project_vehicle_parts).
+    # project_level_connections).
     records = {}
     for module, data in optional_rows(con, "SELECT module, data FROM project_edits WHERE header_id=? "
                                       "ORDER BY module, ordinal", pid, lambda m, d: (m, json.loads(d))):
@@ -194,9 +194,6 @@ def load_project(con, pid):
         con, "SELECT data FROM project_gameplay_edits WHERE header_id=? ORDER BY ordinal", pid, json.loads))
     records.setdefault("levelConnections", optional_rows(
         con, "SELECT data FROM project_level_connections WHERE header_id=? ORDER BY ordinal", pid, json.loads))
-    records.setdefault("vehicleParts", optional_rows(
-        con, "SELECT blueprint_guid, blueprint_name, data FROM project_vehicle_parts WHERE header_id=? ORDER BY id", pid,
-        lambda g, n, d: {"blueprintGuid": g, "name": n, "data": json.loads(d) if d else None}))
     # Edited surfaces (ShaderEditServer:Snapshot()): one row holding the whole array.
     shader_rows = optional_rows(con, "SELECT shaders_json FROM project_shaders WHERE project_header_id=?", pid, json.loads)
     shaders = shader_rows[0] if shader_rows else []

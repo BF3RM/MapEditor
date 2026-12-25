@@ -98,7 +98,7 @@ export default class WeaponAttachmentPicker extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .search.input-placeholder {
 	flex: none;

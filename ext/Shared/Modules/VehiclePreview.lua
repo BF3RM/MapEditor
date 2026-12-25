@@ -1,9 +1,9 @@
 ---@class VehiclePreview
----Edits of NETWORKED blueprints (vehicles). A vehicle in the world keeps the containers it was built from, and a
----networked entity cannot be built from anything made at runtime (docs/bake-pipeline.md section 11), so an instance
----edit of a vehicle has no live view: it is recorded and built per instance. Apply to Blueprint writes the shared
----blueprint with EbxEdits.Replace on the server (BlueprintRecords:SetBlueprintRecords), so vehicles spawned after it
----carry the value.
+---Instance edits of NETWORKED blueprints (vehicles). A vehicle in the world keeps the containers it was built from, and
+---the clone of an instance edit has no network id that every player knows, so such an edit has no live view: it is
+---recorded and built per instance. The vehicle editor changes the vehicle itself or a copy with ids (RegisteredCopies).
+---Apply to Blueprint writes the shared blueprint with EbxEdits.Replace on the server
+---(BlueprintRecords:SetBlueprintRecords), so vehicles spawned after it carry the value.
 VehiclePreview = class 'VehiclePreview'
 
 ---@type Logger

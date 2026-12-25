@@ -42,7 +42,7 @@ import { ownedInstances, readBlueprint } from '@/script/modules/BlueprintConnect
 import { signals } from '@/script/modules/Signals';
 import { IEbxRecordDraft, recordId } from '@/script/modules/StructuralOverrides';
 import type { IVec3 } from '@/script/types/primitives/Vec3';
-import NumberInput from './Weapon/WeaponNumberInput.vue';
+import NumberInput from '@/script/components/widgets/NumberInput.vue';
 
 const components: Record<string, string[]> = {
 	OutdoorLightComponentData: ['sunRotationX', 'sunRotationY', 'sunColor', 'skyColor', 'groundColor'],
@@ -234,8 +234,8 @@ export default class LightDocument extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './Weapon/rows' as *;
-@import './Weapon/controls';
+@use './rows' as *;
+@import './controls';
 
 @include line;
 .light-document {

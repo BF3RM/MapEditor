@@ -62,3 +62,11 @@ NetEvents:Subscribe('MapProject:Map', function(p_Map)
 	end
 	showMap()
 end)
+
+---@class MapProjectClient
+MapProjectClient = {}
+
+---The title of the project's own map, or nil on a level of the game.
+function MapProjectClient.Title()
+	return map and map.title or nil
+end

@@ -1,10 +1,10 @@
 ---@class WeaponSounds
----The sounds of a weapon: what they play, copies with other recordings, and which one a weapon uses. Also the sounds at the
----marks of its motions.
+---The sounds of a weapon or a vehicle: what they play, copies with other recordings, and which one it uses. Also the sounds
+---at the marks of a weapon's motions.
 ---
----A weapon has one sound, a graph that starts recordings on the weapon's events. A changed sound is a copy of a loaded one
----that Rime builds into a bundle of its own (build_sound). The weapon's note 'sounds' has the recipe of each copy the
----weapon uses, by the guid of the record that names it:
+---A weapon has one sound, a graph that starts recordings on the weapon's events. The engine and each gun of a vehicle have
+---one too. A changed sound is a copy of a loaded one that Rime builds into a bundle of its own (build_sound). The note
+---'sounds' of the weapon or vehicle has the recipe of each copy it uses, by the guid of the record that names it:
 ---{ sound, base = the copied sound, layers = { layer, name, files = { name, recording = a stored file } | wave = a partition,
 ---or neither for silence }, heardByOthers = ids of the layers that the player who holds the weapon does not hear,
 ---bundle = { name, toc, sb } }. With several files the game plays another one each time.
@@ -19,6 +19,12 @@ local m_Logger = Logger('WeaponSounds', false)
 
 local NOTE = 'sounds'
 local MARKS_NOTE = 'marks'
+
+-- The records of a vehicle that name a sound: the list of Choices and the field.
+local HOLDERS = {
+	EngineComponentData = { list = 'engines', field = 'soundEffect' },
+	FiringFunctionData = { list = 'guns', field = 'sound' },
+}
 
 function WeaponSounds:__init()
 	-- Partition guid of a built sound -> its recipe.
@@ -57,11 +63,13 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Choices
 
----The sounds of the loaded weapons and their attachments, and those of the loaded rounds:
----{ weapons = { { name, weapon, unlock, attachment, silenced, sound } }, rounds = { { name, sound } } }. weapon has the name.
+---The sounds of the loaded weapons and their attachments, those of the loaded rounds, and those of the loaded vehicles:
+---{ weapons = { { name, weapon, unlock, attachment, silenced, sound } }, rounds = { { name, sound } },
+---engines, guns = { { name, vehicle, sound } } }. weapon and vehicle have the name.
 function WeaponSounds:Choices()
 	local s_Weapons = {}
 	local s_Rounds = {}
+	local s_Vehicles = { engines = {}, guns = {} }
 
 	local function Add(p_List, p_Sound, p_Row, p_Silenced, p_Attachment)
 		if p_Sound ~= nil and not p_Sound.isLazyLoaded then
@@ -109,7 +117,25 @@ function WeaponSounds:Choices()
 		end
 	end
 
-	return { weapons = s_Weapons, rounds = s_Rounds }
+	for _, l_Row in ipairs(GameplayCatalog:List('vehicle').rows) do
+		local s_Graph = WeaponRecords:Graph(l_Row)
+
+		for _, l_Guid in ipairs(s_Graph ~= nil and s_Graph.order or {}) do
+			local s_Node = s_Graph.nodes[l_Guid]
+			local s_Holder = HOLDERS[s_Node.type]
+
+			if s_Holder ~= nil then
+				local s_Sound = EbxEdits.Typed(EbxEdits.Find({ partition = s_Node.partition, instance = l_Guid }))[s_Holder.field]
+
+				if s_Sound ~= nil and not s_Sound.isLazyLoaded then
+					table.insert(s_Vehicles[s_Holder.list], { name = s_Sound.name,
+						vehicle = { name = l_Row.name, identifier = l_Row.identifier }, sound = EbxEdits.Reference(s_Sound) })
+				end
+			end
+		end
+	end
+
+	return { weapons = s_Weapons, rounds = s_Rounds, engines = s_Vehicles.engines, guns = s_Vehicles.guns }
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -125,7 +151,7 @@ function WeaponSounds:Submit(p_Operation, p_Request, p_Done)
 	return CompilerJobs:Submit(p_Operation, json.encode(p_Request), p_Done)
 end
 
----The recipe of a built sound. A weapon that was copied from another has the sound of that one, so all notes count.
+---The recipe of a built sound. A copy of a weapon or a vehicle has the sound of its source, so all notes count.
 ---@param p_Partition string
 function WeaponSounds:RecipeOf(p_Partition)
 	if self.m_Built[p_Partition] ~= nil then
@@ -139,7 +165,7 @@ function WeaponSounds:RecipeOf(p_Partition)
 	end
 end
 
----The recipes in the notes of the weapons and the projectiles.
+---The recipes in the notes of the weapons, the vehicles and the projectiles.
 ---@param p_Changes table the changes of GameplayEdits or the records of a project save
 function WeaponSounds:Recipes(p_Changes)
 	local s_Recipes = {}
@@ -239,12 +265,13 @@ function WeaponSounds:Build(_, p_Args, p_Player)
 		table.insert(s_Layers, { layer = l_Layer.layer, recordings = s_Recordings, wave = l_Layer.wave })
 	end
 
-	local s_Bundle = 'me_sound_' .. tostring(MathUtils:RandomGuid()):lower():gsub('-', '')
+	local s_Name = 'win32/me_sound_' .. tostring(MathUtils:RandomGuid()):lower():gsub('-', '')
+	local s_Target = json.decode((AssetCompiler:Target()))
 	local s_Build = { id = p_Args.build, player = p_Player.name, recipe = s_Recipe, new = s_New }
 
 	-- An empty table would be an object in the JSON.
 	local s_Changes = #s_Layers > 0 and s_Layers or nil
-	local s_Request = { superbundle = 'win32/' .. s_Bundle, sounds = { { sound = s_Recipe.base.partition,
+	local s_Request = { superbundle = s_Name, bundles = s_Target.bundles, sounds = { { sound = s_Recipe.base.partition,
 		layers = s_Changes, heardByOthers = s_Recipe.heardByOthers } } }
 
 	local s_Submitted, s_Error = self:Submit('build_sound', s_Request, function(p_Result)
@@ -255,7 +282,8 @@ function WeaponSounds:Build(_, p_Args, p_Player)
 			return
 		end
 
-		local s_Sound = json.decode(p_Result.report).sounds[1]
+		local s_Report = json.decode(p_Result.report)
+		local s_Sound = s_Report.sounds[1]
 		s_Recipe.sound = { partition = s_Sound.partition, instance = s_Sound.instance }
 
 		-- The same recordings in the same layers give the same sound, which can be loaded only once.
@@ -269,9 +297,9 @@ function WeaponSounds:Build(_, p_Args, p_Player)
 			return
 		end
 
-		s_Recipe.bundle = { name = s_Bundle, toc = p_Result.outputs.toc, sb = p_Result.outputs.sb }
+		s_Recipe.bundle = { name = s_Report.superbundle:gsub('^[Ww]in32/', ''), toc = p_Result.outputs.toc, sb = p_Result.outputs.sb }
 
-		local s_Ok, s_Error = StagedBundles:Add(s_Bundle, p_Result.outputs.toc, p_Result.outputs.sb, function(p_Error)
+		local s_Ok, s_Error = StagedBundles:Add(s_Recipe.bundle.name, p_Result.outputs.toc, p_Result.outputs.sb, function(p_Error)
 			self:Finish(s_Build, p_Error)
 		end)
 
@@ -301,41 +329,49 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Assign
 
----{ weapon = its unlock, owner = the record with the Sound field, sound }. This weapon alone then uses the sound.
+---{ weapon = its unlock, or vehicle = its blueprint, owner = the record that names the sound, field, sound }. This weapon or
+---vehicle alone then uses the sound.
 function WeaponSounds:Assign(p_Op, p_Args)
+	local s_Item = p_Args.weapon or p_Args.vehicle
+
+	if s_Item == nil then
+		return nil, 'This weapon cannot have a sound of its own.'
+	end
+
 	local s_Sound = EbxEdits.Find(p_Args.sound)
 
 	if s_Sound == nil or not s_Sound:Is('SoundAsset') then
 		return nil, 'This sound is not loaded in the level.'
 	end
 
-	local s_Owner, s_Error = p_Op:Own(p_Args.weapon, p_Args.owner)
+	local s_Owner, s_Error = p_Op:Own(s_Item, p_Args.owner)
 
 	if s_Owner == nil then
 		return nil, s_Error
 	end
 
-	local s_Change, s_SetError = p_Op:Set(s_Owner, 'Sound', { partition = p_Args.sound.partition, instance = p_Args.sound.instance })
+	local s_Change, s_SetError = p_Op:Set(s_Owner, p_Args.field, { partition = p_Args.sound.partition, instance = p_Args.sound.instance })
 
 	if s_Change == nil then
 		return nil, s_SetError
 	end
 
-	local s_Ok, s_NoteError = self:Keep(p_Op, p_Args.weapon, s_Owner)
+	local s_Ok, s_NoteError = self:Keep(p_Op, s_Item, s_Owner, p_Args.field)
 
 	return s_Ok and { owner = s_Owner, copied = p_Op.m_Copied }, s_NoteError
 end
 
----Notes the recipe of the sound that a record of the weapon names, so the project has its bundle as long as the weapon.
----@param p_Weapon table the weapon's unlock
----@param p_Owner table the record with the Sound field
+---Notes the recipe of the sound that a record names, so the project has its bundle as long as the weapon or vehicle.
+---@param p_Item table the unlock of the weapon or the blueprint of the vehicle
+---@param p_Owner table the record that names the sound
+---@param p_Field string its field
 ---@return boolean|nil ok, string|nil error
-function WeaponSounds:Keep(p_Op, p_Weapon, p_Owner)
-	local s_Sound = p_Op:Get(p_Owner, 'Sound')
-	local s_Notes = p_Op:Get(p_Weapon, '@' .. NOTE) or {}
+function WeaponSounds:Keep(p_Op, p_Item, p_Owner, p_Field)
+	local s_Sound = p_Op:Get(p_Owner, p_Field)
+	local s_Notes = p_Op:Get(p_Item, '@' .. NOTE) or {}
 	s_Notes[p_Owner.instance] = s_Sound ~= nil and self:RecipeOf(s_Sound.partition) or nil
 
-	return p_Op:Note(p_Weapon, NOTE, next(s_Notes) ~= nil and s_Notes or nil)
+	return p_Op:Note(p_Item, NOTE, next(s_Notes) ~= nil and s_Notes or nil)
 end
 
 -- ---------------------------------------------------------------------------------------------

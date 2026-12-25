@@ -98,7 +98,6 @@ export class FrostbiteDataManager {
 				.async('string')
 				.then((text) => {
 					this.files.setValue(fileName.toLowerCase(), JSON.parse(text));
-					signals.setLoadingInfo.emit('Loading ' + fileName);
 					this._HandleFile(fileName.toLowerCase());
 				});
 		});

@@ -3,8 +3,10 @@ import type { PreviewTransform } from '@/script/components/EditorComponents/Engi
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
 import { onGameplayPush, requestBuild, rowKey, settle } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
-import { assetName, currentValue, follow, readNotes, referenceAt, sameInstance } from '@/script/modules/WeaponData';
-import type { Attachment, Owner } from '@/script/modules/WeaponData';
+import { assetName, currentValue, follow, referenceAt, sameInstance } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
+import { readNotes } from '@/script/modules/WeaponData';
+import type { Attachment } from '@/script/modules/WeaponData';
 import { refreshWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { errorText } from '@/script/modules/Utils';
