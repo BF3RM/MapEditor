@@ -16,7 +16,7 @@
 					:title="label(item)"
 					@mousedown.prevent="start($event, item, pane.stack)"
 				>
-					<span class="dock-label">{{ label(item) }}</span>
+					<span class="dock-label">{{ tabText(item) }}</span>
 					<i class="dock-tab-room" />
 					<div class="dock-tab-buttons">
 						<span
@@ -500,6 +500,12 @@ export default class DockHost extends Vue {
 		if (item.panel === 'prefab') name = item.prefabName || '';
 		if (item.asset && session.asset?.id === item.asset) name = session.asset.name;
 		return panels[item.panel].title + (name ? ' - ' + name : '');
+	}
+
+	// The name comes alone, because many open documents leave little room. The tooltip has the whole label.
+	tabText(item: Tab) {
+		const isDocument = item.gameplay && panels[item.panel].place === 'document';
+		return (isDocument && targetName(item.gameplay!)) || this.label(item);
 	}
 
 	isDetails(item: Tab) {
@@ -1129,10 +1135,10 @@ export default class DockHost extends Vue {
 			background: #aeb7c0;
 		}
 	}
-	// Room for the buttons. In a narrow panel it goes first, and the buttons lie over the end of the label, so the
-	// labels never move.
+	// Room for the buttons. In a narrow panel it shrinks with the label, and the buttons lie over the end of the label, so
+	// the labels never move.
 	.dock-tab-room {
-		flex: 0 100 40px;
+		flex: 0 1 40px;
 		min-width: 0;
 	}
 	.dock-tab-buttons {
