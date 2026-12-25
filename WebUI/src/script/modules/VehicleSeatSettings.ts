@@ -66,7 +66,10 @@ function opSetting(setting: Omit<VehicleSetting, 'stock' | 'targets' | 'edits'>)
 export function whoSettings(row: GameplayRow, seat: VehicleSeat): VehicleSetting[] {
 	const { owner } = seat.record;
 	const settings = [
-		fieldSetting({ owner, field: 'IsShielded', label: 'Safe from bullets', kind: 'bool' }),
+		// The game always lets bullets hit a player with his own weapon.
+		...(seat.isOpen
+			? []
+			: [fieldSetting({ owner, field: 'IsShielded', label: 'Safe from bullets', kind: 'bool' })]),
 		fieldSetting({
 			owner,
 			field: 'EntryRadius',
