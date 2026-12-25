@@ -557,7 +557,7 @@ interface OpStep {
 }
 
 // The server takes each field once in the steps of an entry.
-function joinSteps<T extends OpReply>(earlier: T, later: T): T {
+export function joinSteps<T extends OpReply>(earlier: T, later: T): T {
 	const steps = asList(earlier.steps).slice();
 	for (const step of asList(later.steps)) {
 		const index = step.id ? steps.findIndex(({ id }) => id === step.id) : -1;
@@ -603,18 +603,20 @@ function stepEdits(steps: OpStep[], undo: boolean): WaitingEdit[] {
 
 // Runs an op as one History entry called name. Undo and redo send its steps back with the 'set' op. A refusal is shown
 // in the document of args.path. A function for args is called when the earlier edits are answered. Ops with the
-// same merge key are one entry, see ServerEditCommand.
+// same merge key are one entry, see ServerEditCommand. finish sends the op, and can add to its reply before the next edit
+// goes to the server.
 export function runOp<T extends OpReply = OpReply>(
 	name: string,
 	op: string,
 	args: { path?: string; [key: string]: unknown } | (() => Record<string, unknown>),
 	path = typeof args === 'function' ? '' : args.path,
-	merge?: EditMerge
+	merge?: EditMerge,
+	finish: (send: () => Promise<T>) => Promise<T> = (send) => send()
 ) {
 	clearError(path);
 	const command = new ServerEditCommand<T>(
 		name,
-		async () => request<T>(op, typeof args === 'function' ? args() : args),
+		() => finish(async () => request<T>(op, typeof args === 'function' ? args() : args)),
 		({ steps }, undo) => showWaiting(stepEdits(steps, undo), () => request('set', { steps, undo })),
 		(error) => showRefusal(error, path),
 		merge && { ...merge, join: joinSteps }
@@ -634,21 +636,26 @@ export function vehicleArgs(row: GameplayRow) {
 }
 
 // The changes that each answer about a vehicle was read with.
-const readWith: Record<string, typeof gameplay.changes> = {};
+const readWith: Record<string, { changes: typeof gameplay.changes; done: Promise<void> }> = {};
 
-// Asks about a vehicle, and asks again after an edit.
-export async function readAgain<T>(op: string, row: GameplayRow, receive: (reply: T) => void) {
+// Asks about a vehicle, and asks again after an edit. Resolves when the answer is there.
+export function readAgain<T>(op: string, row: GameplayRow, receive: (reply: T) => void): Promise<void> {
 	const key = op + ' ' + recordKey(row);
 	const { changes } = gameplay;
-	if (readWith[key] === changes) return;
-	readWith[key] = changes;
-	try {
-		const reply = await request<T>(op, vehicleArgs(row));
-		if (readWith[key] === changes) receive(reply);
-	} catch (error) {
-		console.error(error);
-		if (readWith[key] === changes) delete readWith[key];
-	}
+	if (readWith[key]?.changes === changes) return readWith[key].done;
+
+	const read = { changes, done: Promise.resolve() };
+	readWith[key] = read;
+	read.done = request<T>(op, vehicleArgs(row)).then(
+		(reply) => {
+			if (readWith[key] === read) receive(reply);
+		},
+		(error) => {
+			console.error(error);
+			if (readWith[key] === read) delete readWith[key];
+		}
+	);
+	return read.done;
 }
 
 // The args of an op that changes only this weapon or this vehicle.

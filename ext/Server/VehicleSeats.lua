@@ -8,6 +8,9 @@
 ---The holders in the lists are VehicleReceive:Slots, the parts of the vehicle that it has without the excluded ones.
 VehicleSeats = class 'VehicleSeats'
 
+---@type Logger
+local m_Logger = Logger('VehicleSeats', false)
+
 local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
 
@@ -785,6 +788,7 @@ function VehicleSeats:AddSeat(p_Op, p_Args, p_Player)
 		return nil, s_Error
 	end
 
+	local s_Moved = nil
 	local s_Ok, s_AddError = p_Op:Set(s_Copy, 'EntryOrderNumber', s_Seats[#s_Seats].seat + 1)
 
 	if s_Ok ~= nil then
@@ -793,13 +797,14 @@ function VehicleSeats:AddSeat(p_Op, p_Args, p_Player)
 
 	if s_Ok ~= nil then
 		s_Ok, s_AddError = self:Move(p_Op, p_Args.vehicle, s_Copy, p_Args.by or BESIDE, p_Player)
+		s_Moved = s_Ok
 	end
 
 	if s_Ok ~= nil then
 		s_Ok, s_AddError = VehicleKick:Copy(p_Op, p_Args.vehicle, s_Copies)
 	end
 
-	return s_Ok ~= nil and { seat = s_Copy } or nil, s_AddError
+	return s_Ok ~= nil and { seat = s_Copy, isBuilding = type(s_Moved) == 'table' } or nil, s_AddError
 end
 
 ---Takes a seat away with its turret, guns and views.
@@ -949,7 +954,7 @@ end
 
 ---Moves a seat with its soldier.
 ---@param p_By table { x, y, z } in metres in the space of the vehicle
----@return any ok, string|nil error
+---@return any ok { isBuilding = true } when a push 'seatPose' with isMove brings the rest, string|nil error
 function VehicleSeats:Move(p_Op, p_Vehicle, p_Seat, p_By, p_Player, p_Turn)
 	local s_Seat, s_FindError = self:Find(p_Vehicle, p_Seat)
 
@@ -964,7 +969,7 @@ function VehicleSeats:Move(p_Op, p_Vehicle, p_Seat, p_By, p_Player, p_Turn)
 	if not s_IsCarried and s_Row.pose ~= nil then
 		-- The place is in the pose. Rime builds it again, and SeatPoses:Set moves the seat.
 		table.insert(self.m_Poses, { player = p_Player.name, vehicle = p_Vehicle, row = s_Row, by = p_By })
-		return true
+		return { isBuilding = true }
 	end
 
 	local s_Ok, s_Error = self:Shift(p_Op, p_Vehicle, p_Seat, p_By, p_Turn)
@@ -994,7 +999,14 @@ function VehicleSeats:OnEngineUpdate()
 				s_Way[l_Axis] = s_Place[l_Axis] + s_By.x * l_Side.x + s_By.y * l_Side.y + s_By.z * l_Side.z
 			end
 
-			SeatPoses:Build(s_Player, l_Pose.vehicle, l_Pose.row.seat, { place = s_Way })
+			local s_Ok, s_Error = pcall(SeatPoses.Build, SeatPoses, s_Player, l_Pose.vehicle, l_Pose.row.seat, { place = s_Way, isMove = true })
+
+			-- The edits of the author wait for the push.
+			if not s_Ok then
+				m_Logger:Error('Could not move the pose of a seat: ' .. tostring(s_Error))
+				GameplayCatalog:PushTo(l_Pose.player, { event = 'seatPose', vehicle = l_Pose.vehicle, seat = l_Pose.row.seat, isMove = true,
+					error = 'The server could not use the pose. Check the server log.' })
+			end
 		end
 	end
 end
@@ -1067,7 +1079,7 @@ function VehicleSeats:SetKind(p_Op, p_Args, p_Player)
 		s_Ok, s_Error = self:Move(p_Op, p_Args.vehicle, s_Copy, s_By, p_Player)
 	end
 
-	return s_Ok and { seat = s_Copy } or nil, s_Error
+	return s_Ok and { seat = s_Copy, isBuilding = type(s_Ok) == 'table' and s_Ok.isBuilding } or nil, s_Error
 end
 
 ---{ vehicle, camera, isOn }: whether a view can zoom.

@@ -3,7 +3,8 @@ import type { MoveHandle, Placement } from '@/script/components/EditorComponents
 import type { PreviewMarker } from '@/script/components/EditorComponents/EnginePreview';
 import { Vector3 } from 'three';
 import { guidOf } from './GameplayRecords';
-import { editVehicle } from './VehicleDocumentState';
+import { refreshSeatPoses } from './SeatPoses';
+import { editVehicle, refreshVehicle } from './VehicleDocumentState';
 import type { VehicleDocumentState } from './VehicleDocumentState';
 import { recordsOf } from './VehicleModel';
 import type { VehicleModel } from './VehicleModel';
@@ -13,7 +14,19 @@ import { markersOf, movedTransform, placeOfPart, placeOfSeat } from './VehicleSh
 
 // What the author drags in the picture of a vehicle: the open seat, or the open place where people get out.
 
-const drag: { placement: Placement | null } = Vue.observable({ placement: null });
+// Where the author put a marker, until the vehicle has it there.
+interface Drag {
+	document: VehicleDocumentState | null;
+	marker: string;
+	placement: Placement | null;
+}
+
+const nothing: Drag = { document: null, marker: '', placement: null };
+
+const drag = Vue.observable({ ...nothing });
+
+// The last dropped marker, while the vehicle does not have it there yet.
+let moving = nothing;
 
 export function exitsOf(model: VehicleModel) {
 	const names: string[] = [];
@@ -44,28 +57,36 @@ export function vehicleHandle(document: VehicleDocumentState): MoveHandle | null
 	const seat = page === 'seats' && model?.seats[document.seat];
 	const exit = openExit(document);
 	if (!model || (!seat && !exit)) return null;
-	const place = seat ? placeOfSeat(model, seat) : placeOfPart(exit!);
+	const { row } = document.asset;
+	const marker = seat ? 'seat ' + seat.index : 'exit ' + guidOf(exit!.owner);
+	const before = drag.document === document && drag.marker === marker ? drag.placement : null;
+	const start = before || placementAt(seat ? placeOfSeat(model, seat) : placeOfPart(exit!));
 
 	async function drop(placement: Placement) {
+		const move = { document, marker, placement };
+		moving = move;
 		const to = placeAt(placement);
 		if (seat) {
-			const { x, y, z } = to.sub(place);
-			await moveSeat(document.asset.row, seat, { x, y, z }, placement.turn);
+			const { x, y, z } = to.sub(placeAt(start));
+			await moveSeat(row, seat, { x, y, z }, placement.turn - start.turn);
+			await Promise.all([refreshVehicle(document), refreshSeatPoses(row)]);
 		} else {
 			const value = movedTransform(exit!, to);
 			await editVehicle(document, [{ owner: exit!.owner, field: 'Transform', value }], 'Move an exit');
 		}
-		drag.placement = null;
+		// The author can have dragged it again meanwhile.
+		if (moving === move) moving = nothing;
+		if (drag.placement === placement) drag.placement = null;
 	}
 
 	return {
-		placement: drag.placement || placementAt(place),
-		marker: seat ? 'seat ' + seat.index : 'exit ' + guidOf(exit!.owner),
+		placement: start,
+		marker,
 		// The soldier of a seat without a gun looks ahead.
 		turns: seat && seat.guns.length ? ['turn'] : [],
-		drag: (placement) => (drag.placement = placement),
+		drag: (placement) => Object.assign(drag, { document, marker, placement }),
 		drop,
-		cancel: () => (drag.placement = null)
+		cancel: () => Object.assign(drag, moving)
 	};
 }
 
@@ -89,7 +110,7 @@ export function vehicleMarkers(document: VehicleDocumentState): PreviewMarker[] 
 		})
 	];
 	const { placement } = drag;
-	return placement
-		? markers.map((marker) => (marker.isOpen ? { ...marker, at: placeAt(placement) } : marker))
+	return placement && drag.document === document
+		? markers.map((marker) => (marker.id === drag.marker ? { ...marker, at: placeAt(placement) } : marker))
 		: markers;
 }

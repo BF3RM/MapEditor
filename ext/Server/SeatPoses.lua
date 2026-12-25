@@ -618,7 +618,8 @@ end
 ---Builds a pose, loads it for every player and gives it to the seat, as one undo step of the player. The push 'seatPose'
 ---brings { vehicle, seat, steps | error }.
 ---@param p_Changes table { third, first, place, hips }, what is new. The rest stays as it is, and with first = false
----the seat has no hands of its own. With isSeatMoved the seat and its cameras stay where they are.
+---the seat has no hands of its own. With isSeatMoved the seat and its cameras stay where they are. isMove goes to the push,
+---because the steps belong to the edit that moved the seat.
 ---@param p_Answer fun(p_Status: integer, p_Body: string)|nil for Blender
 function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 	local s_Name = p_Player.name
@@ -626,7 +627,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 
 	local function s_Finish(p_Status, p_Result, p_Text)
 		self.m_Running[s_Fail] = nil
-		p_Result.event, p_Result.vehicle, p_Result.seat = 'seatPose', p_Vehicle, p_Seat
+		p_Result.event, p_Result.vehicle, p_Result.seat, p_Result.isMove = 'seatPose', p_Vehicle, p_Seat, p_Changes.isMove
 		GameplayCatalog:PushTo(s_Name, p_Result)
 
 		if p_Answer ~= nil then

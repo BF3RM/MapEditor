@@ -2,6 +2,7 @@ import { runOp, vehicleArgs } from './Gameplay';
 import type { GameplayRow, OpReply, RecordRef } from './Gameplay';
 import { targetOf } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
+import { sendMove } from './SeatPoses';
 import { openVehiclePage, refreshVehicle } from './VehicleDocumentState';
 import type { VehicleDocumentState } from './VehicleDocumentState';
 import type { VehicleRecord, VehicleSeat } from './VehicleModel';
@@ -26,7 +27,8 @@ export function recordAt(owner: Owner): RecordRef {
 // Resolves to false when it was refused, which the document shows.
 export async function changeParts(row: GameplayRow, name: string, op: string, args: Record<string, unknown>) {
 	try {
-		await runOp<OpReply>(name, op, { ...vehicleArgs(row), scope: 'vehicle', ...args });
+		const all = { ...vehicleArgs(row), scope: 'vehicle', ...args };
+		await runOp<OpReply>(name, op, all, row.path, undefined, (send) => sendMove(row, send));
 		return true;
 	} catch {
 		return false;

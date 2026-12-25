@@ -1,8 +1,20 @@
 import Vue from 'vue';
 import type { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import type { Vec3 } from '@/script/types/primitives/Vec3';
-import { addToHistory, itemArgs, onGameplayPush, readAgain, recordKey, request, runOp, vehicleArgs } from './Gameplay';
-import type { GameplayRow, RecordRef } from './Gameplay';
+import {
+	addToHistory,
+	gameplay,
+	itemArgs,
+	joinSteps,
+	onGameplayPush,
+	readAgain,
+	recordKey,
+	request,
+	runOp,
+	showRefusal,
+	vehicleArgs
+} from './Gameplay';
+import type { GameplayRow, OpReply, RecordRef } from './Gameplay';
 import { errorText } from './Utils';
 import { asList } from './VEXT';
 
@@ -102,7 +114,34 @@ export function useGamePose(row: GameplayRow, seat: RecordRef, name: string) {
 	});
 }
 
+interface MoveReply extends OpReply {
+	// A push brings more steps.
+	isBuilding?: boolean;
+}
+
+// Takes the push that ends the running move of a seat.
+let endMove: ((result: OpReply & { error?: string }) => void) | null = null;
+
+// Sends an edit that can move a seat. When its soldier has an own pose, the server builds it again for the new place, and
+// the steps of that come with a push. Edits go one at a time, so the push belongs to the last one.
+export async function sendMove(row: GameplayRow, send: () => Promise<MoveReply>): Promise<MoveReply> {
+	const pushed = new Promise<OpReply & { error?: string }>((resolve) => (endMove = resolve));
+	const reply = await send();
+	if (!reply.isBuilding) return reply;
+
+	gameplay.busy++;
+	const result = await pushed.finally(() => gameplay.busy--);
+	if (!result.error) return { ...reply, steps: joinSteps(reply, result).steps };
+	if (!asList(reply.steps).length) throw new Error(result.error);
+	showRefusal(result.error, row.path);
+	return reply;
+}
+
 onGameplayPush('seatPose', (result) => {
+	if (result.isMove) {
+		endMove?.(result);
+		return;
+	}
 	const key = recordKey(result.seat);
 	Vue.delete(seatPoses.making, key);
 	if (result.error) {
