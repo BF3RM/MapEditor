@@ -533,13 +533,14 @@ function EbxEdits.Encode(p_Target, p_Value)
 end
 
 ---True when two JSON values of one field are the same. Numbers compare with a small tolerance, because the engine
----stores most of them as Float32. References compare by instance, because an imported one can have no partition guid.
+---stores most of them as Float32. Whole ones can be ids, also as the floats that JSON makes of them, and compare exactly.
+---References compare by instance, because an imported one can have no partition guid.
 function EbxEdits.SameValue(p_A, p_B)
-	if math.type(p_A) == 'integer' and math.type(p_B) == 'integer' then
-		return p_A == p_B
-	end
-
 	if type(p_A) == 'number' and type(p_B) == 'number' then
+		if math.tointeger(p_A) ~= nil and math.tointeger(p_B) ~= nil then
+			return p_A == p_B
+		end
+
 		return math.abs(p_A - p_B) <= 1e-5 * math.max(1, math.abs(p_A), math.abs(p_B))
 	end
 
