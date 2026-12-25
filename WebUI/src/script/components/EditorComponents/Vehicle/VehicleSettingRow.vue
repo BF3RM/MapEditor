@@ -13,6 +13,7 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
+import { changeFor } from '@/script/modules/Gameplay';
 import { editVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { isChanged, restoreSetting } from '@/script/modules/VehicleFields';
@@ -40,7 +41,8 @@ export default class VehicleSettingRow extends Vue {
 	commit(value: unknown) {
 		const { setting } = this;
 		if (setting.commit) setting.commit(value);
-		else editVehicle(this.document, setting.edits(value), setting.label);
+		else if (value !== setting.stock) editVehicle(this.document, setting.edits(value), setting.label);
+		else if (setting.targets.some(changeFor)) this.restore();
 	}
 
 	restore() {
