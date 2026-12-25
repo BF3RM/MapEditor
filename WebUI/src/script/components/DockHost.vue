@@ -156,6 +156,7 @@
 			/>
 			<history v-else-if="view.tab.panel === 'history'" :visible="view.visible" />
 			<WeaponPrototype v-else-if="view.tab.panel === 'weaponPrototype'" />
+			<VehiclePrototype v-else-if="view.tab.panel === 'vehiclePrototype'" />
 			<component v-else :is="view.tab.panel === 'output' ? 'OutputLog' : view.tab.panel" />
 		</div>
 		<div
@@ -265,7 +266,8 @@ interface Drop {
 		blueprint,
 		// The game build leaves the prototype out.
 		...(process.env.NODE_ENV !== 'production' && {
-			WeaponPrototype: () => import('@/prototype/weapon/WeaponPrototype.vue')
+			WeaponPrototype: () => import('@/prototype/weapon/WeaponPrototype.vue'),
+			VehiclePrototype: () => import('@/prototype/vehicle/VehiclePrototype.vue')
 		})
 	}
 })
@@ -338,7 +340,8 @@ export default class DockHost extends Vue {
 	}
 
 	get prototypeFocused() {
-		return this.activeTab?.panel === 'weaponPrototype';
+		const panel = this.activeTab?.panel;
+		return panel === 'weaponPrototype' || panel === 'vehiclePrototype' ? panel : '';
 	}
 
 	get activeAsset() {
@@ -454,7 +457,7 @@ export default class DockHost extends Vue {
 				gameplay: loose ? this.activeGameplay : item.gameplay,
 				blueprint: loose ? this.activeBlueprint : null,
 				shader: loose ? this.activeShader : null,
-				prototype: loose && this.prototypeFocused,
+				prototype: loose ? this.prototypeFocused : '',
 				imports,
 				asset: imports && !!asset && session.asset?.id === asset,
 				target: this.resolve(item)
@@ -542,8 +545,13 @@ export default class DockHost extends Vue {
 		signals.menuRegistered.emit(['Gameplay', 'Ammunition'], () => this.open('ammo'));
 		signals.menuRegistered.emit(['Gameplay', 'Vehicles'], () => this.open('vehicle'));
 		if (!inEngine) {
-			signals.menuRegistered.emit(['Gameplay', 'Weapon prototype'], this.openWeaponPrototype);
-			if (new URLSearchParams(window.location.search).get('prototype') === 'weapon') this.openWeaponPrototype();
+			const wanted = new URLSearchParams(window.location.search).get('prototype');
+			signals.menuRegistered.emit(['Gameplay', 'Weapon prototype'], () => this.openPrototype('weaponPrototype'));
+			signals.menuRegistered.emit(['Gameplay', 'Vehicle prototype'], () =>
+				this.openPrototype('vehiclePrototype')
+			);
+			if (wanted === 'weapon') this.openPrototype('weaponPrototype');
+			if (wanted === 'vehicle') this.openPrototype('vehiclePrototype');
 		}
 		window.addEventListener('keydown', this.key, true);
 		window.addEventListener('blur', this.cancel);
@@ -656,8 +664,8 @@ export default class DockHost extends Vue {
 		if (item.gameplay) this.showProperties(item);
 	}
 
-	openWeaponPrototype() {
-		const item = tab('weaponPrototype');
+	openPrototype(panel: 'weaponPrototype' | 'vehiclePrototype') {
+		const item = tab(panel);
 		this.show(item);
 		this.showProperties(item);
 	}
