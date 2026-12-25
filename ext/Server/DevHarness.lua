@@ -598,6 +598,7 @@ function DevHarness:RegisterCommands()
 			pendingRealm = #ServerTransactionManager.m_RealmEdits,
 			skipped = ServerTransactionManager.m_SkippedDuringLoad or 0,
 			runtimePaths = GetLength(ContentPacks.m_RuntimePaths),
+			markers = GetLength(GameObjectManager.m_Placeholders),
 		}
 		local records = project[DataBaseManager.m_ExportDataName]
 		if not records then return Fail("project data unavailable") end
