@@ -13,6 +13,7 @@ import {
 	vehicleArgs
 } from './Gameplay';
 import type { GameplayRow, OpReply, RecordRef } from './Gameplay';
+import { Guid } from '@/script/types/Guid';
 import { readRecord } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import { signals } from './Signals';
@@ -194,10 +195,15 @@ export async function narrowVehicle(row: GameplayRow, name: string, list?: Recor
 	showGameplay(rowTarget(reply.row));
 }
 
-const viewRadius = 6;
+const viewRadius = 8;
 
-// Looks at the place in the level.
-export function showPlace({ at: [at] }: VehiclePlace) {
+// Looks at the place in the level and selects the vehicle that stands there.
+export async function showPlace({ at: [at] }: VehiclePlace) {
+	const [x, y, z] = at;
 	signals.openPanel.emit('level');
-	window.editor.threeManager.frame(new Vector3(at[0], at[1] + 1, at[2]), viewRadius);
+	await window.editor.threeManager.frameFree(new Vector3(x, y + 1.5, z), viewRadius);
+	const { guid } = await window.vext
+		.request<{ guid: string }>('VehicleAt', { point: { x, y, z } })
+		.catch(() => ({ guid: '' }));
+	window.editor.Select(guid ? new Guid(guid) : Guid.createEmpty(), false, !!guid);
 }

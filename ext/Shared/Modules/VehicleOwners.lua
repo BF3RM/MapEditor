@@ -10,6 +10,7 @@ function VehicleOwners:__init()
 
 	if SharedUtils:IsClientModule() then
 		NetEvents:Subscribe('MapEditor:VehicleOwner', self, self.OnOwner)
+		Events:Subscribe('MapEditor:VehicleAt', self, self.OnVehicleAt)
 		Events:Subscribe('Level:Destroy', self, self.ResetVars)
 	else
 		NetEvents:Subscribe('MapEditor:FindVehicleOwner', self, self.OnFindOwner)
@@ -19,7 +20,7 @@ end
 function VehicleOwners:ResetVars()
 	-- The instanceId of a vehicle -> the guid of its object.
 	self.m_Guids = {}
-	-- The instanceId of a vehicle -> what waits for the answer.
+	-- The key of a question -> what waits for the answer. For a vehicle under the cursor it is its instanceId.
 	self.m_Waiting = {}
 end
 
@@ -55,6 +56,17 @@ end
 function VehicleOwners:Ask(p_Id, p_Position, p_Found)
 	self.m_Waiting[p_Id] = { p_Found }
 	NetEvents:SendLocal('MapEditor:FindVehicleOwner', p_Id, p_Position)
+end
+
+---The WebUI asks for the vehicle at a place.
+---@param p_Json string { id, point }
+function VehicleOwners:OnVehicleAt(p_Json)
+	local s_Request = json.decode(p_Json)
+	local s_Point = s_Request.point
+
+	self:Ask('request ' .. s_Request.id, Vec3(s_Point.x, s_Point.y, s_Point.z), function(p_Guid)
+		WebUpdater:Reply(s_Request.id, { guid = p_Guid })
+	end)
 end
 
 function VehicleOwners:OnOwner(p_Id, p_Guid)
