@@ -45,6 +45,7 @@ GOM.ForgetEntitiesOf = function() end
 GOM.m_GameObjects, GOM.m_ReplacedVanilla, GOM.m_ReplacedRefs, GOM.m_VanillaGameObjectGuids = {}, {}, {}, {}
 GOM.m_InstanceClones, GOM.m_PendingReinstantiate, GOM.m_Placeholders = {}, {}, {}
 GOM.m_DeletedTimeStamps, GOM.m_EntityOwners, GOM.m_Unselectable, GOM.m_BlueprintOverrides = {}, {}, {}, {}
+GOM.m_DeletedParts, GOM.m_RemovedParts = {}, {}
 
 local REF = { instanceGuid = "BLUEPRINT", partitionGuid = "PARTITION", GetTable = function(p_Self) return p_Self end }
 local PARENT = { guid = EMPTY_GUID, GetTable = function(p_Self) return p_Self end }

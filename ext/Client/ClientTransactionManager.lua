@@ -139,13 +139,53 @@ end
 ---@param p_ProjectLastTransactionId number|nil
 function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTransferDatas, p_ProjectLastTransactionId)
 	local s_Commands = {}
+	-- Changes on parts of placed prefabs. The prefab builds its parts, so they come after all spawns.
+	local s_PartCommands = {}
+	-- In creation order: a prefab has to be there before an object that replaces one of its parts.
+	local s_Guids = {}
 
-	for l_Guid, l_GameObjectTransferData in pairs(p_UpdatedGameObjectTransferDatas) do
+	for l_Guid, _ in pairs(p_UpdatedGameObjectTransferDatas) do
+		table.insert(s_Guids, l_Guid)
+	end
+
+	table.sort(s_Guids, function(a, b)
+		local s_A = p_UpdatedGameObjectTransferDatas[a].timeStamp or 0
+		local s_B = p_UpdatedGameObjectTransferDatas[b].timeStamp or 0
+
+		if s_A == s_B then
+			return tostring(a) < tostring(b)
+		end
+
+		return s_A < s_B
+	end)
+
+	for _, l_Guid in ipairs(s_Guids) do
+		local l_GameObjectTransferData = p_UpdatedGameObjectTransferDatas[l_Guid]
 		local s_Command
 		local s_GameObject = GameObjectManager.m_GameObjects[l_Guid]
 
 		if s_GameObject == nil then
-			if l_GameObjectTransferData ~= nil and l_GameObjectTransferData.isDeleted == false then
+			if l_GameObjectTransferData.origin == GameObjectOriginType.CustomChild then
+				local function AddPartCommand(p_Type, p_Data)
+					p_Data.guid = l_Guid
+					table.insert(s_PartCommands, { type = p_Type, gameObjectTransferData = p_Data })
+				end
+
+				if l_GameObjectTransferData.isDeleted then
+					AddPartCommand(CommandActionType.DeleteGameObjectCommand, {})
+				else
+					AddPartCommand(CommandActionType.SetTransformCommand, { transform = l_GameObjectTransferData.transform })
+					AddPartCommand(CommandActionType.SetObjectNameCommand, { name = l_GameObjectTransferData.name })
+
+					if l_GameObjectTransferData.isEnabled == false then
+						AddPartCommand(CommandActionType.DisableGameObjectCommand, {})
+					end
+
+					if l_GameObjectTransferData.isSelectable == false then
+						AddPartCommand(CommandActionType.SetSelectableCommand, { isSelectable = false })
+					end
+				end
+			elseif l_GameObjectTransferData ~= nil and l_GameObjectTransferData.isDeleted == false then
 				s_Command = {
 					type = CommandActionType.SpawnGameObjectCommand,
 					gameObjectTransferData = l_GameObjectTransferData
@@ -268,6 +308,10 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 				end
 			end
 		end
+	end
+
+	for _, l_Command in ipairs(s_PartCommands) do
+		table.insert(s_Commands, l_Command)
 	end
 
 	self.m_Syncing = {
