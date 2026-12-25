@@ -18,7 +18,7 @@
 		<div class="line">
 			<div class="link" @click="openVehiclePage(document, 'seats')">All seats</div>
 			<div class="grow"></div>
-			<div v-if="canLook" class="button" @click="document.look = document.look ? '' : 'seat'">
+			<div v-if="eye" class="button" @click="document.look = document.look ? '' : 'seat'">
 				{{ document.look ? 'Back outside' : 'Look from this seat' }}
 			</div>
 			<div class="button gap" :class="{ off: !canShift(-1) }" title="Key before" @click="shift(-1)">Up</div>
@@ -29,6 +29,7 @@
 		<div class="section">Who sits here?</div>
 		<VehicleSeatWho :key="'who ' + seat.index" :document="document" :seat="seat" />
 		<VehicleSettingRow :key="'entry ' + seat.index" :document="document" :setting="entrySetting(seat)" />
+		<VehicleNeed v-if="seat.index" :document="document" :part="seat.record" />
 		<VehicleSeatPose :row="document.asset.row" :seat="record" />
 		<template v-if="settings.length">
 			<div class="section">What does this seat see?</div>
@@ -39,6 +40,7 @@
 				:setting="setting"
 			/>
 		</template>
+		<VehicleSight v-if="eye && !seat.isOpen" :document="document" :camera="eye" />
 		<div class="section">What does it shoot?</div>
 		<div v-if="seat.isOpen" class="muted small">The weapon of the soldier.</div>
 		<VehicleGuns v-else :key="'guns ' + seat.index" :document="document" />
@@ -60,14 +62,25 @@ import { isUnseen, turretSettings, zoomSwitches } from '@/script/modules/Vehicle
 import VehicleExits from './VehicleExits.vue';
 import VehicleGuns from './VehicleGuns.vue';
 import VehicleMore from './VehicleMore.vue';
+import VehicleNeed from './VehicleNeed.vue';
 import { seatSummary } from './VehiclePages';
 import VehicleSeatPose from './VehicleSeatPose.vue';
 import VehicleSeatWho from './VehicleSeatWho.vue';
 import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSight from './VehicleSight.vue';
 
 // The seats, or one of them: what it sees and what it shoots.
 @Component({
-	components: { VehicleExits, VehicleGuns, VehicleMore, VehicleSeatPose, VehicleSeatWho, VehicleSettingRow }
+	components: {
+		VehicleExits,
+		VehicleGuns,
+		VehicleMore,
+		VehicleNeed,
+		VehicleSeatPose,
+		VehicleSeatWho,
+		VehicleSettingRow,
+		VehicleSight
+	}
 })
 export default class VehicleSeats extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
@@ -79,7 +92,8 @@ export default class VehicleSeats extends Vue {
 	removeSeat = removeSeat;
 	seatSummary = seatSummary;
 	unseenHint = 'Its turret works but nobody sees it. A model from Blender can have a second turret.';
-	upgradeHint = 'This seat exists only for players who chose the upgrade for it.';
+	upgradeHint =
+		'This seat exists only for players who chose the upgrade for it. For others the next seat has its key.';
 
 	get model() {
 		return this.document.model!;
@@ -94,8 +108,8 @@ export default class VehicleSeats extends Vue {
 		return { partition: owner.partition, instance: guidOf(owner) };
 	}
 
-	get canLook() {
-		return !!eyeOf(this.model, this.seat!);
+	get eye() {
+		return eyeOf(this.model, this.seat!)?.record || null;
 	}
 
 	get settings() {

@@ -13,6 +13,7 @@ local EbxEdits = require '__shared/EbxEdits'
 
 local LIMIT = 255
 local NOTE = 'seatName'
+local SIGHT_NOTE = 'sight'
 -- The number of a part that is not in the model.
 local NO_PART = 4294967295
 local BODY = { ChassisComponentData = true, VehicleComponentData = true }
@@ -52,6 +53,15 @@ local ZOOM = { FieldOfView = 20, ToggleViewChange = true, FadeInDuration = 0.1, 
 -- What the game shows over the view of a tank, with the thermal picture, and what a view tells it.
 local THERMAL = 'Vehicles/common/logicalprefabs/Tank1pFX'
 
+-- The sights that the game shows in any vehicle, each with its input of CROSSHAIR.
+local CROSSHAIR = 'Vehicles/common/SimpleCrosshair'
+local SIGHTS = { circle = 193445978, brackets = 11343402, cross = -1810789047, marks = 602772607 }
+-- What shows a sight in the vehicles of the game. The displays of tanks and aircraft stay empty in other vehicles.
+local SIGHT_PREFABS = { ['vehicles/common/simplecrosshair'] = true, ['vehicles/common/defaulttankhud'] = true,
+	['vehicles/common/defaultremotegunhud'] = true, ['vehicles/common/defaultmissilehud'] = true,
+	['vehicles/common/defaulthelihud'] = true, ['vehicles/common/defaultjethud'] = true,
+	['vehicles/common/defaultgunshiphud'] = true }
+
 -- Ahead and to the sides of the vehicle a gun can look lower than over its back, as the gun of a tank does.
 local CLEAR = { Heading = 0, Width = 260, Falloff = 45 }
 
@@ -73,6 +83,7 @@ function VehicleSeats:__init()
 	GameplayEdits:AddOp('setSeatKind', function(...) return self:SetKind(...) end)
 	GameplayEdits:AddOp('setZoom', function(...) return self:SetZoom(...) end)
 	GameplayEdits:AddOp('setThermal', function(...) return self:SetThermal(...) end)
+	GameplayEdits:AddOp('setSight', function(...) return self:SetSight(...) end)
 	GameplayEdits:AddOp('setGun', function(...) return self:SetGun(...) end)
 	GameplayEdits:AddOp('setClear', function(...) return self:SetClear(...) end)
 	GameplayEdits:AddOp('setBarrels', function(...) return self:SetBarrels(...) end)
@@ -838,6 +849,29 @@ local function m_Thermal(p_Entity)
 	end
 end
 
+---A part of a vehicle that shows something over the view of a player.
+---@return table|nil display, string|nil error
+local function m_NewDisplay(p_Op, p_Vehicle, p_Prefab)
+	local s_Prefab = ResourceManager:SearchForDataContainer(p_Prefab)
+
+	if s_Prefab == nil then
+		return nil, 'No vehicle of this level has this display.'
+	end
+
+	local s_Display, s_Error = VehicleParts:New(p_Op, p_Vehicle, 'LogicReferenceObjectData', { Blueprint = EbxEdits.Reference(s_Prefab),
+		IsPropertyConnectionTarget = Realm.Realm_ClientAndServer })
+
+	if s_Display == nil then
+		return nil, s_Error
+	end
+
+	local s_Entity = EbxEdits.Reference(VehicleBlueprint(EbxEdits.Find(p_Vehicle)).object)
+	local s_Ok = nil
+	s_Ok, s_Error = p_Op:Insert(p_Op:Own(p_Vehicle, s_Entity), 'Components', s_Display)
+
+	return s_Ok and s_Display or nil, s_Error
+end
+
 ---{ vehicle, camera, isOn }: whether the zoomed view shows heat.
 function VehicleSeats:SetThermal(p_Op, p_Args)
 	local s_Camera, s_Error = p_Op:Own(p_Args.vehicle, p_Args.camera)
@@ -848,29 +882,17 @@ function VehicleSeats:SetThermal(p_Op, p_Args)
 
 	local s_Entity = VehicleEntityData(VehicleBlueprint(EbxEdits.Find(p_Args.vehicle)).object)
 	local s_Thermal = m_Thermal(s_Entity)
-	local s_Ok = true
 
-	if s_Thermal == nil and p_Args.isOn then
-		local s_Prefab = ResourceManager:SearchForDataContainer(THERMAL)
-
-		if s_Prefab == nil then
-			return nil, 'The thermal view comes from the tanks, and this level has none.'
+	if s_Thermal == nil then
+		if not p_Args.isOn then
+			return true
 		end
 
-		s_Thermal, s_Error = m_New(p_Op, p_Args.vehicle, 'LogicReferenceObjectData')
-		s_Ok = s_Thermal
-
-		if s_Ok then
-			s_Ok, s_Error = p_Op:Set(s_Thermal, 'Blueprint', EbxEdits.Reference(s_Prefab))
-		end
-
-		if s_Ok then
-			s_Ok, s_Error = p_Op:Insert(p_Op:Own(p_Args.vehicle, EbxEdits.Reference(s_Entity)), 'Components', s_Thermal)
-		end
+		s_Thermal, s_Error = m_NewDisplay(p_Op, p_Args.vehicle, THERMAL)
 	end
 
-	if not s_Ok or s_Thermal == nil then
-		return s_Ok, s_Error
+	if s_Thermal == nil then
+		return nil, s_Error
 	end
 
 	-- The prefab shows its screen while CameraActive is set, and heat on it with FLIRActive. A stock tank has its screen
@@ -893,6 +915,77 @@ function VehicleSeats:SetThermal(p_Op, p_Args)
 
 	for l_Field in pairs(s_Missing) do
 		table.insert(s_Wires, { Source = s_Camera, Target = s_Thermal, SourceFieldId = s_Zoomed, TargetFieldId = l_Field })
+	end
+
+	return p_Op:Set(p_Args.vehicle, 'PropertyConnections', s_Wires)
+end
+
+---Whether a connection of a camera shows a sight, also through a gate that joins several cameras.
+local function m_IsSight(p_Wires, p_Target)
+	local s_Target = EbxEdits.Find(p_Target)
+
+	if s_Target:Is('LogicReferenceObjectData') then
+		local s_Blueprint = LogicReferenceObjectData(s_Target).blueprint
+
+		return s_Blueprint ~= nil and SIGHT_PREFABS[s_Blueprint.name:lower()] == true
+	end
+
+	if s_Target:Is('OrEntityData') or s_Target:Is('Or4EntityData') then
+		for _, l_Wire in ipairs(p_Wires) do
+			if l_Wire.Source.instance == p_Target.instance and m_IsSight(p_Wires, l_Wire.Target) then
+				return true
+			end
+		end
+	end
+
+	return false
+end
+
+---{ vehicle, camera, sight }: a name of SIGHTS, 'none', or nil for the sight that the view had first.
+---The note '@sight' of the camera has { name, wires }, with the connections to the first sight.
+function VehicleSeats:SetSight(p_Op, p_Args)
+	local s_Camera, s_Error = p_Op:Own(p_Args.vehicle, p_Args.camera)
+
+	if s_Camera == nil then
+		return nil, s_Error
+	end
+
+	local s_All = p_Op:Get(p_Args.vehicle, 'PropertyConnections')
+	local s_Wires = {}
+	local s_Taken = {}
+
+	for _, l_Wire in ipairs(s_All) do
+		local s_IsSight = l_Wire.Source.instance == s_Camera.instance and m_IsSight(s_All, l_Wire.Target)
+		table.insert(s_IsSight and s_Taken or s_Wires, l_Wire)
+	end
+
+	local s_Note = GameplayEdits:NoteValue(s_Camera, SIGHT_NOTE)
+	local s_First = s_Note ~= nil and s_Note.wires or s_Taken
+
+	if p_Args.sight == nil then
+		for _, l_Wire in ipairs(s_First) do
+			table.insert(s_Wires, l_Wire)
+		end
+	elseif SIGHTS[p_Args.sight] ~= nil then
+		local s_Display = s_Note ~= nil and s_Taken[1] ~= nil and s_Taken[1].Target or nil
+
+		if s_Display == nil then
+			s_Display, s_Error = m_NewDisplay(p_Op, p_Args.vehicle, CROSSHAIR)
+		end
+
+		if s_Display == nil then
+			return nil, s_Error
+		end
+
+		table.insert(s_Wires, { Source = s_Camera, Target = s_Display, SourceFieldId = AssetFactory.NameHash('ActiveForLocalPlayer'),
+			TargetFieldId = SIGHTS[p_Args.sight] })
+	end
+
+	local s_Ok = nil
+	s_Ok, s_Error = p_Op:Note(s_Camera, SIGHT_NOTE, p_Args.sight ~= nil and { name = p_Args.sight, wires = s_First } or nil)
+
+	if not s_Ok then
+		return nil, s_Error
 	end
 
 	return p_Op:Set(p_Args.vehicle, 'PropertyConnections', s_Wires)

@@ -10,6 +10,7 @@
 			<strong v-else class="line">{{ gunName(document.model, gun.owner) }}</strong>
 			<template v-if="i === document.gun">
 				<VehicleGun :document="document" :gun="gun.owner" />
+				<VehicleNeed v-if="!seat.needsUpgrade" :document="document" :part="gun" />
 				<VehicleSettingRow
 					v-for="setting in mountSettings(document.model, row, gun)"
 					:key="setting.label"
@@ -47,10 +48,11 @@ import type { GunUse } from '@/script/modules/VehicleSeatEdits';
 import { keyOfGun, mountSettings } from '@/script/modules/VehicleSeatSettings';
 import VehicleGun from './VehicleGun.vue';
 import VehicleGunPicker from './VehicleGunPicker.vue';
+import VehicleNeed from './VehicleNeed.vue';
 import VehicleSettingRow from './VehicleSettingRow.vue';
 
 // The guns of the open seat, one of them with its settings.
-@Component({ components: { VehicleGun, VehicleGunPicker, VehicleSettingRow } })
+@Component({ components: { VehicleGun, VehicleGunPicker, VehicleNeed, VehicleSettingRow } })
 export default class VehicleGuns extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
