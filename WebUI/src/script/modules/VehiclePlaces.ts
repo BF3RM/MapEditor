@@ -163,15 +163,22 @@ export function removePlace({ kind, path }: GameplayRow, place: VehiclePlace) {
 	);
 }
 
-// The name of a new vehicle in the game, when it is not that of the editor.
-export function gameName({ partition, instance }: GameplayRow): string {
-	return (changeFor({ partition, instance, field: '@menu' })?.value as { name?: string } | undefined)?.name || '';
+// What the game shows for a new vehicle.
+export interface GameText {
+	// When it is not the name in the editor.
+	name?: string;
+	// The vehicle whose picture it shows.
+	picture?: RecordRef;
+	// The author's file, or its name to take it in.
+	image?: { name: string; handle: string } | string;
 }
 
-export function setGameName(row: GameplayRow, name: string) {
-	const { partition, instance } = row;
-	const menu = changeFor({ partition, instance, field: '@menu' })?.value as object | undefined;
-	return runOp('Name ' + (name || row.name), 'vehicleMenu', { ...vehicleArgs(row), ...menu, name }).catch(
+export function gameTextOf({ partition, instance }: GameplayRow): GameText {
+	return (changeFor({ partition, instance, field: '@menu' })?.value as GameText | undefined) || {};
+}
+
+export function setGameText(row: GameplayRow, text: GameText, name: string) {
+	return runOp('Edit ' + name, 'vehicleMenu', { ...vehicleArgs(row), ...gameTextOf(row), ...text }).catch(
 		// The document shows the refusal.
 		() => undefined
 	);

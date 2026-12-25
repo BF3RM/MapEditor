@@ -49,36 +49,31 @@
 			</template>
 		</template>
 		<div class="section">In the game</div>
-		<div v-if="row.source" class="line">
-			<div class="label">Name</div>
-			<TextInput class="text-input grow" :value="gameName" @commit="rename" />
-		</div>
+		<VehicleGameText v-if="row.source" :row="row" />
 		<VehicleSettingRow :document="document" :setting="icon" />
 	</div>
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import TextInput from '@/script/components/widgets/TextInput.vue';
 import { recordKey } from '@/script/modules/Gameplay';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { iconSetting, placeSettings } from '@/script/modules/VehicleFields';
 import {
 	addPlace,
-	gameName,
 	isAt,
 	movePlace,
 	placesOf,
 	placeVehicle,
 	removePlace,
-	setGameName,
 	showPlace,
 	vehiclePlaces
 } from '@/script/modules/VehiclePlaces';
 import type { VehiclePlace } from '@/script/modules/VehiclePlaces';
+import VehicleGameText from './VehicleGameText.vue';
 import VehicleSettingRow from './VehicleSettingRow.vue';
 
 // Where the vehicle spawns.
-@Component({ components: { TextInput, VehicleSettingRow } })
+@Component({ components: { VehicleGameText, VehicleSettingRow } })
 export default class VehicleSpawning extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
@@ -98,10 +93,6 @@ export default class VehicleSpawning extends Vue {
 
 	get icon() {
 		return iconSetting(this.document.model!);
-	}
-
-	get gameName() {
-		return gameName(this.row) || this.row.name;
 	}
 
 	get error() {
@@ -128,10 +119,6 @@ export default class VehicleSpawning extends Vue {
 		return at.map((spot) => 'At ' + spot.map((value) => Math.round(value)).join(', ')).join('\n');
 	}
 
-	rename(name: string) {
-		setGameName(this.row, name === this.row.name ? '' : name);
-	}
-
 	// Without the tick the place gets its original vehicle back.
 	toggle(place: VehiclePlace) {
 		if (!this.isHere(place)) placeVehicle(this.row, this.row, [place], this.row.name);
@@ -148,9 +135,6 @@ export default class VehicleSpawning extends Vue {
 .now {
 	margin-left: 10px;
 	text-align: right;
-}
-.label {
-	flex: 0 0 90px;
 }
 .show {
 	flex: 0 0 auto;

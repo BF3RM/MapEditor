@@ -12,7 +12,7 @@ import type { VehicleSetting } from '@/script/modules/VehicleFields';
 import { gunRecords } from '@/script/modules/VehicleGuns';
 import { handlingOf, handlingSetting, handlingText, setHandling } from '@/script/modules/VehicleHandling';
 import { pageOf } from '@/script/modules/VehicleModel';
-import { gameName, setGameName } from '@/script/modules/VehiclePlaces';
+import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
 import { asList } from '@/script/modules/VEXT';
 import { visibleFireFields } from './VehicleDamage';
@@ -131,22 +131,28 @@ function roundChanges(document: VehicleDocumentState, covered: Set<string>): Veh
 	);
 }
 
-function nameChanges(row: GameplayRow): VehicleChange[] {
-	const name = gameName(row);
-	if (!name) return [];
-	return [
-		{
-			id: '@menu',
-			page: 'spawning',
-			seat: -1,
-			label: 'Name',
-			value: name,
-			was: row.name,
-			focus: '',
-			targets: [{ partition: row.partition, instance: row.instance, field: '@menu' }],
-			restore: () => setGameName(row, '')
-		}
-	];
+// The name and the picture in the game.
+function gameTextChanges(row: GameplayRow): VehicleChange[] {
+	const { name, picture, image } = gameTextOf(row);
+	const change = (label: string, value: string, was: string, restore: () => void) => ({
+		id: '@menu ' + label,
+		page: 'spawning' as VehiclePageId,
+		seat: -1,
+		label,
+		value,
+		was,
+		focus: '',
+		targets: [{ partition: row.partition, instance: row.instance, field: '@menu' }],
+		restore
+	});
+	const list: VehicleChange[] = [];
+	if (name) list.push(change('Name', name, row.name, () => setGameText(row, { name: '' }, 'Name')));
+	if (picture || image) {
+		const value = !image ? 'of another vehicle' : typeof image === 'string' ? image : image.name;
+		const restore = () => setGameText(row, { picture: undefined, image: undefined }, 'Picture');
+		list.push(change('Picture', value, 'the original', restore));
+	}
+	return list;
 }
 
 // Everything that differs from what the vehicle was made from, a setting that writes several fields once.
@@ -157,7 +163,7 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 	const list = [
 		...modelChanges(row, covered),
 		...handlingChanges(document, covered),
-		...nameChanges(row),
+		...gameTextChanges(row),
 		...roundChanges(document, covered)
 	];
 
