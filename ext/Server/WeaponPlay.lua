@@ -20,6 +20,7 @@ function WeaponPlay:__init()
 	Events:Subscribe('Engine:Update', self, self.OnUpdate)
 	Events:Subscribe('Player:Left', self, self.OnPlayerLeft)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+	Events:Subscribe('Extension:Unloading', self, self.OnLevelDestroy)
 end
 
 ---Put the session's weapon into the soldier's hands.

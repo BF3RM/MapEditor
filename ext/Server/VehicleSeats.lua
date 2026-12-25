@@ -247,8 +247,16 @@ local function m_Add(p_Op, p_Vehicle, p_Entry, p_Error)
 	return s_Record ~= nil and { partition = s_Record.partition, instance = s_Record.instance } or nil, s_Error
 end
 
-local function m_New(p_Op, p_Vehicle, p_Type)
-	return m_Add(p_Op, p_Vehicle, GameplayEdits:NewEntry(p_Type, p_Vehicle.partition, nil, tostring(p_Vehicle.instance):lower(), p_Op.m_Author))
+---@param p_Transform table|nil the place that it is made with, which is no change of it
+local function m_New(p_Op, p_Vehicle, p_Type, p_Transform)
+	local s_Entry, s_Error = GameplayEdits:NewEntry(p_Type, p_Vehicle.partition, nil, tostring(p_Vehicle.instance):lower(), p_Op.m_Author)
+
+	if s_Entry ~= nil and p_Transform ~= nil then
+		table.insert(s_Entry.records, { op = 'set', target = { partition = s_Entry.partition, instance = s_Entry.instance },
+			path = { 'transform' }, value = AssetFactory.DeepCopyTable(p_Transform) })
+	end
+
+	return m_Add(p_Op, p_Vehicle, s_Entry, s_Error)
 end
 
 ---@param p_Values table<string, any> field -> value
@@ -1255,12 +1263,8 @@ function VehicleSeats:SetBarrels(p_Op, p_Args)
 		-- A gun without barrels fires from its own place.
 		s_Place.trans.x = i == 1 and 0 or s_Place.trans.x + BARREL_GAP
 
-		local s_Barrel, s_Error = m_New(p_Op, p_Args.vehicle, 'ChildBarrelComponentData')
+		local s_Barrel, s_Error = m_New(p_Op, p_Args.vehicle, 'ChildBarrelComponentData', s_Place)
 		local s_Ok = s_Barrel
-
-		if s_Ok then
-			s_Ok, s_Error = p_Op:Set(s_Barrel, 'Transform', s_Place)
-		end
 
 		if s_Ok then
 			s_Ok, s_Error = self:SetPart(p_Op, p_Args.vehicle, s_Gun.target, s_Barrel)
@@ -1412,13 +1416,9 @@ function VehicleSeats:AddExit(p_Op, p_Args)
 
 	-- The body is the first part.
 	local s_Exit = nil
-	s_Exit, s_Error = m_New(p_Op, p_Args.vehicle, 'VehicleExitPointComponentData')
+	s_Exit, s_Error = m_New(p_Op, p_Args.vehicle, 'VehicleExitPointComponentData', p_Args.transform)
 
 	local s_Ok = s_Exit
-
-	if s_Ok then
-		s_Ok, s_Error = p_Op:Set(s_Exit, 'Transform', p_Args.transform)
-	end
 
 	if s_Ok then
 		s_Ok, s_Error = self:SetPart(p_Op, p_Args.vehicle, s_Slots[1].target, s_Exit)
