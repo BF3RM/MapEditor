@@ -28,6 +28,16 @@ function GameplayOp:Run(p_Steps)
 		if l_Step.after ~= nil and (l_Step.after.kind == nil or l_Step.after.path == nil) then
 			return nil, tostring(self.m_Args.op) .. ' needs the kind and the path of the open document'
 		end
+
+		-- A document can still be open when an undo took its item away.
+		local s_State = l_Step.after or l_Step.before
+		local s_Copy = l_Step.duplicate or {}
+
+		for _, l_Instance in pairs({ s_State and s_State.instance, s_Copy.source, s_Copy.owner, s_Copy.vehicle and s_Copy.vehicle.instance }) do
+			if GameplayEdits.m_Undone[l_Instance] ~= nil then
+				return nil, GameplayEdits.REMOVED_ERROR
+			end
+		end
 	end
 
 	local s_Ok, s_Error = GameplayEdits:Run(p_Steps, 'after')

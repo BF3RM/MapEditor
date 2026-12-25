@@ -26,6 +26,8 @@ local EbxEdits = require '__shared/EbxEdits'
 
 local m_Logger = Logger('GameplayEdits', false)
 
+GameplayEdits.REMOVED_ERROR = 'This was removed. Redo brings it back.'
+
 -- The two records of a shot's round, which only change together.
 local ROUND_FIELDS = { ['Shot.Projectile'] = 'Shot.ProjectileData', ['Shot.ProjectileData'] = 'Shot.Projectile' }
 

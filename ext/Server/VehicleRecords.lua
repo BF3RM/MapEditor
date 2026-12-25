@@ -114,6 +114,8 @@ function VehicleRecords:Blueprint(p_Vehicle)
 
 	if s_Blueprint == nil or not s_Blueprint:Is('VehicleBlueprint') then
 		return nil, 'This level does not have this vehicle.'
+	elseif GameplayEdits.m_Undone[m_Guid(s_Blueprint)] ~= nil then
+		return nil, GameplayEdits.REMOVED_ERROR
 	end
 
 	return VehicleBlueprint(s_Blueprint)
