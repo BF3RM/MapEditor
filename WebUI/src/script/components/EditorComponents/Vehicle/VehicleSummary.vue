@@ -18,7 +18,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator';
 import { changesIn } from '@/script/modules/GameplayRecords';
 import { openVehiclePage, restoreVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { placeSettings } from '@/script/modules/VehicleFields';
+import { airSettings, placeSettings } from '@/script/modules/VehicleFields';
 import { handlingOf, handlingSetting } from '@/script/modules/VehicleHandling';
 import { vehicleChanges } from './VehicleChanges';
 import type { VehicleChange } from './VehicleChanges';
@@ -61,7 +61,7 @@ export default class VehicleSummary extends Vue {
 			this.document,
 			[
 				...changesIn(...model!.records.map(({ owner }) => owner)),
-				...placeSettings(asset.row).flatMap(({ targets }) => targets)
+				...[...placeSettings(asset.row), ...airSettings(model!, asset.row)].flatMap(({ targets }) => targets)
 			],
 			'all of ' + asset.row.name
 		);

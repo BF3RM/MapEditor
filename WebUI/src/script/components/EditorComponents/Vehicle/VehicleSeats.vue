@@ -22,6 +22,7 @@
 			</div>
 		</div>
 		<div v-if="seat.needsUpgrade" class="muted small">{{ upgradeHint }}</div>
+		<VehicleSettingRow :key="'entry ' + seat.index" :document="document" :setting="entrySetting(seat)" />
 		<template v-if="settings.length">
 			<div class="section">What does this seat see?</div>
 			<VehicleSettingRow
@@ -43,7 +44,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import { openVehiclePage } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { eyeOf, seatSettings } from '@/script/modules/VehicleFields';
+import { entrySetting, eyeOf, seatSettings } from '@/script/modules/VehicleFields';
 import VehicleGuns from './VehicleGuns.vue';
 import VehicleMore from './VehicleMore.vue';
 import { seatSummary } from './VehiclePages';
@@ -54,6 +55,7 @@ import VehicleSettingRow from './VehicleSettingRow.vue';
 export default class VehicleSeats extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
+	entrySetting = entrySetting;
 	openVehiclePage = openVehiclePage;
 	seatSummary = seatSummary;
 	upgradeHint = 'This seat exists only for players who chose the upgrade for it.';

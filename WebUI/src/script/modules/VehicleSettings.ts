@@ -1,7 +1,15 @@
 import type { GameplayRow } from './Gameplay';
 import { matcher } from './Utils';
 import type { VehiclePageId } from './VehicleDocumentState';
-import { eyeSettings, handlingSettings, iconSetting, placeSettings, seatSettings } from './VehicleFields';
+import {
+	airSettings,
+	entrySetting,
+	eyeSettings,
+	gameSettings,
+	handlingSettings,
+	placeSettings,
+	seatSettings
+} from './VehicleFields';
 import type { VehicleSetting } from './VehicleFields';
 import { everyGunSetting } from './VehicleGuns';
 import type { VehicleModel } from './VehicleModel';
@@ -22,12 +30,14 @@ export interface PlacedSetting {
 // Every setting of the vehicle that is not drawn by a page of its own.
 export function placedSettings(model: VehicleModel, row: GameplayRow): PlacedSetting[] {
 	return [
-		{ page: 'spawning', setting: iconSetting(model) },
-		...placeSettings(row).map((setting): PlacedSetting => ({ page: 'spawning', setting })),
+		...[...placeSettings(row), ...airSettings(model, row), ...gameSettings(model)].map(
+			(setting): PlacedSetting => ({ page: 'spawning', setting })
+		),
 		...handlingSettings(model).map((setting): PlacedSetting => ({ page: 'handling', setting, more: true })),
 		...model.seats.flatMap((seat) => {
 			const place = { page: 'seats' as VehiclePageId, seat: seat.index };
 			return [
+				{ ...place, setting: entrySetting(seat) },
 				...seatSettings(model, seat).map((setting): PlacedSetting => ({ ...place, setting })),
 				...eyeSettings(model, seat).map((setting): PlacedSetting => ({ ...place, setting, more: true })),
 				...seat.guns.flatMap(({ owner }, gun) =>

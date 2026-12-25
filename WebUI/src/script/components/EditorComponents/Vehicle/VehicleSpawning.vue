@@ -50,14 +50,19 @@
 		</template>
 		<div class="section">In the game</div>
 		<VehicleGameText v-if="row.source" :row="row" />
-		<VehicleSettingRow :document="document" :setting="icon" />
+		<VehicleSettingRow
+			v-for="setting in gameSettings"
+			:key="setting.label"
+			:document="document"
+			:setting="setting"
+		/>
 	</div>
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import { recordKey } from '@/script/modules/Gameplay';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { iconSetting, placeSettings } from '@/script/modules/VehicleFields';
+import { airSettings, gameSettings, placeSettings } from '@/script/modules/VehicleFields';
 import {
 	addPlace,
 	isAt,
@@ -88,11 +93,11 @@ export default class VehicleSpawning extends Vue {
 	}
 
 	get settings() {
-		return placeSettings(this.row);
+		return [...placeSettings(this.row), ...airSettings(this.document.model!, this.row)];
 	}
 
-	get icon() {
-		return iconSetting(this.document.model!);
+	get gameSettings() {
+		return gameSettings(this.document.model!);
 	}
 
 	get error() {

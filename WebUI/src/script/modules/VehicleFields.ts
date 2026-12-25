@@ -8,7 +8,8 @@ import { editVehicle, restoreVehicle } from './VehicleDocumentState';
 import type { VehicleDocumentState, VehicleEdit } from './VehicleDocumentState';
 import { hasUpgrade, mapIcons, recordsOf } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
-import { editPlaces, placesOf } from './VehiclePlaces';
+import { editPlaces, placesOf, setStart } from './VehiclePlaces';
+import type { AirStart } from './VehiclePlaces';
 
 // The settings that the vehicle document shows by name.
 
@@ -266,6 +267,21 @@ export function seatSettings(model: VehicleModel, seat: VehicleSeat): VehicleSet
 	return settings;
 }
 
+// The game stores who may not.
+export function entrySetting({ record }: VehicleSeat): VehicleSetting {
+	const { owner } = record;
+	const field = 'ForbiddenForHuman';
+	const { value, stock } = stateOf(owner, field);
+	return {
+		label: 'Players can sit here',
+		kind: 'bool',
+		value: !value,
+		stock: !stock,
+		targets: [targetOf(owner, field)],
+		edits: (next) => [{ owner, field, value: !next }]
+	};
+}
+
 // Where the view of a seat is.
 export function eyeSettings(model: VehicleModel, seat: VehicleSeat): VehicleSetting[] {
 	const eye = eyeOf(model, seat);
@@ -319,6 +335,7 @@ const seconds = { unit: 's', step: 5, min: 0, max: 600, slider: true };
 
 const placeFields: Record<string, Setting> = {
 	SpawnDelay: { ...seconds, label: 'Comes back after', hint: 'After the wreck of the last one is gone.' },
+	WreckDuration: { ...seconds, label: 'Its wreck stays', special: { value: 0, label: 'As usual' } },
 	InitialSpawnDelay: { ...seconds, label: 'The first one after', hint: 'After the start of the round.' },
 	MaxCountSimultaneously: { label: 'At the same time', kind: 'int', min: 1, max: 16 },
 	MaxCount: { label: 'In one round', kind: 'int', min: 0, max: 100, special: { value: 0, label: 'Unlimited' } },
@@ -361,8 +378,64 @@ export function placeSettings(row: GameplayRow): VehicleSetting[] {
 	return settings.filter((setting) => setting.label !== placeFields.Team.label || hasSide || isChanged(setting));
 }
 
-export function iconSetting(model: VehicleModel) {
-	return sameSetting([model.data], 'HudData.MinimapIcon', { label: 'Icon on the map', options: mapIcons });
+// The start in the air, the same for all its places.
+export function airSettings(model: VehicleModel, row: GameplayRow): VehicleSetting[] {
+	const places = placesOf(row);
+	if (!places.length || model.kind === 'fixed' || model.kind === 'boat') return [];
+	const [{ start }] = places;
+	const label = 'Starts in the air';
+	const targets = places.map(({ partition, instance }) => ({ partition, instance, field: '@start' }));
+	const set = (next: AirStart | undefined, name: string) => setStart(row, places, next, name);
+	const settings: VehicleSetting[] = [
+		{
+			label,
+			kind: 'bool',
+			hint: 'When the driver gets in. A vehicle without wings, rotor or parachute falls.',
+			value: !!start,
+			stock: false,
+			targets,
+			edits: () => [],
+			commit: (value) => set(value ? firstStart(model) : undefined, label)
+		}
+	];
+	if (!start) return settings;
+	const height = { label: 'Height', unit: 'm', step: 10, min: 5, max: 1000, slider: true };
+	const speed = { label: 'Speed', unit: 'km/h', step: 10, min: 0, max: 600, slider: true };
+	const shownSpeed = Math.round(start.speed * 3.6);
+	return [
+		...settings,
+		{
+			...height,
+			value: start.height,
+			stock: start.height,
+			targets,
+			edits: () => [],
+			commit: (value) => set({ ...start, height: value }, height.label)
+		},
+		{
+			...speed,
+			value: shownSpeed,
+			stock: shownSpeed,
+			targets,
+			edits: () => [],
+			commit: (value) => set({ ...start, speed: value / 3.6 }, speed.label)
+		}
+	];
+}
+
+function firstStart({ kind }: VehicleModel): AirStart {
+	return { height: 150, speed: kind === 'jet' ? 80 : 0 };
+}
+
+export function gameSettings(model: VehicleModel): VehicleSetting[] {
+	return [
+		sameSetting([model.data], 'UseAsTeamSpawner', {
+			label: 'The team can spawn on it',
+			kind: 'bool',
+			hint: 'While one of the team sits in it and a seat is free.'
+		}),
+		sameSetting([model.data], 'HudData.MinimapIcon', { label: 'Icon on the map', options: mapIcons })
+	];
 }
 
 // Whether the vehicle has another value than what it was made from.
