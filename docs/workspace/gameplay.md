@@ -131,7 +131,7 @@ The vehicle document works like the weapon document (section 4): a list of pages
 | Page | Has |
 | --- | --- |
 | Vehicle | One sentence about it, its most used settings and the list of all changes, each with **Restore** |
-| Model | The model from Blender and which part of the vehicle each of its objects is |
+| Model | The model from Blender, its materials, and which part of the vehicle each of its objects is |
 | Handling | What the player notices: top speed, time to 50 km/h, turning circle, how far it brakes. The server finds the values of the game for them. **Drives like the** takes the numbers of another vehicle. A **Test drive** measures what the vehicle reaches |
 | Seats | For each seat if players can sit there, how far it looks, the width of its view, its camera and its guns |
 | Damage | Health, armor for each side, and how many hits of each weapon of the level it takes. Its smoke and fire, how much its doors, windows and panels withstand, which missiles lock on to it, and the speed at which mines go off |

@@ -7,6 +7,7 @@
 				<div class="grow cut" :title="state.model.name">{{ state.model.name }}</div>
 				<div class="button" title="Undo brings yours back" @click="removeModel(row)">Use the original</div>
 			</div>
+			<div class="link" @click="editVehicleMaterials(row, state.model)">Edit materials</div>
 			<template v-if="unused.length">
 				<div class="section">Not used yet</div>
 				<div v-for="item in unused" :key="item.id" class="line">
@@ -38,7 +39,12 @@
 				</div>
 			</div>
 			<div v-if="rest.length" class="muted small" :title="rest.join('\n')">
-				{{ plural(rest.length, 'other object') }} belong to the body or move with what they hang on in Blender.
+				{{ plural(rest.length, 'other object') }}
+				{{
+					rest.length === 1
+						? 'belongs to the body or moves with what it hangs on in Blender.'
+						: 'belong to the body or move with what they hang on in Blender.'
+				}}
 			</div>
 		</template>
 		<div v-else class="muted small">
@@ -54,6 +60,7 @@ import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
 import { recordKey } from '@/script/modules/Gameplay';
 import { plural } from '@/script/modules/Utils';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
+import { editVehicleMaterials } from '../Weapon/WeaponMaterials';
 import { chooseParts, hasUse, isUnused, namedParts, ownModel, removeModel, vehicleModels } from './VehicleModels';
 import type { ModelItem } from './VehicleModels';
 
@@ -70,6 +77,7 @@ export default class VehicleModelPage extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
 	chooseParts = chooseParts;
+	editVehicleMaterials = editVehicleMaterials;
 	plural = plural;
 	removeModel = removeModel;
 

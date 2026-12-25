@@ -232,8 +232,7 @@ function WeaponModels:List()
 	local s_Models = {}
 
 	for _, l_Model in ipairs(self.m_Models) do
-		-- Those of vehicles are not for weapons.
-		if l_Model.physics == nil and l_Model.inside == nil then
+		if not self.IsForVehicle(l_Model) then
 			table.insert(s_Models, { id = l_Model.id, key = l_Model.key, name = l_Model.name, use = l_Model.use, joints = l_Model.joints,
 				partition = l_Model.partition, instance = l_Model.instance })
 		end
@@ -276,6 +275,10 @@ function WeaponModels:GameModels()
 	table.sort(s_Models, function(a, b) return a.name < b.name end)
 
 	return s_Models
+end
+
+function WeaponModels.IsForVehicle(p_Model)
+	return p_Model.physics ~= nil or p_Model.inside ~= nil
 end
 
 function WeaponModels:Find(p_Instance)

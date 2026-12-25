@@ -40,7 +40,8 @@ export interface ModelItem {
 export interface OwnModel {
 	parts: VehiclePart[];
 	// Missing with the model of the game.
-	model?: { name: string; items: ModelItem[] };
+	// id is its version, and key is that of the Blender document.
+	model?: { name: string; id: string; key: string; items: ModelItem[] };
 }
 
 interface Arrival {
@@ -79,7 +80,7 @@ export async function refreshModel(row: GameplayRow) {
 		const { parts, model } = await request('vehicleModel', vehicleArgs(row));
 		if (readWith[key] !== changes) return;
 		const items = asList<ModelItem>(model?.items).map((item) => ({ ...item, parts: asList(item.parts) }));
-		const read: OwnModel = { parts: asList(parts), model: model && { name: model.name, items } };
+		const read: OwnModel = { parts: asList(parts), model: model && { ...model, items } };
 		Vue.set(vehicleModels.of, key, Object.freeze(read));
 		Vue.delete(vehicleModels.errors, key);
 	} catch (error) {

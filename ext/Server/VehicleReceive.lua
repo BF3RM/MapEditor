@@ -34,6 +34,8 @@ local LEFT_OVER = { Seat = 'seats', Muzzle = 'guns', Wheel = 'wheels' }
 ---Raise it with VERSION of the Blender add-on when what it sends for a vehicle changes.
 VehicleReceive.VERSION = 1
 
+VehicleReceive.NOTE_FIELD = '@' .. NOTE
+
 function VehicleReceive:__init()
 	-- Player name -> the blueprint of the vehicle that player works on.
 	self.m_Open = {}
@@ -289,6 +291,87 @@ function VehicleReceive:NoteOf(p_Vehicle)
 	end
 
 	return nil
+end
+
+---The models of the last file for each vehicle.
+---@return table[]
+function VehicleReceive:CurrentModels()
+	local s_Models, s_IsAdded = {}, {}
+
+	for _, l_Change in pairs(GameplayEdits.m_Changes) do
+		for _, l_Id in pairs(l_Change.field == self.NOTE_FIELD and l_Change.value.models or {}) do
+			if not s_IsAdded[l_Id] then
+				s_IsAdded[l_Id] = true
+				table.insert(s_Models, WeaponModels:Find(l_Id))
+			end
+		end
+	end
+
+	return s_Models
+end
+
+---A vehicle that has a model, and a copy of its note.
+---@return table|nil vehicle { partition, instance }, table|nil note
+function VehicleReceive:VehicleWith(p_Model)
+	for _, l_Change in pairs(GameplayEdits.m_Changes) do
+		for _, l_Id in pairs(l_Change.field == self.NOTE_FIELD and l_Change.value.models or {}) do
+			if l_Id == p_Model.id then
+				return { partition = l_Change.partition, instance = l_Change.instance }, GameplayEdits:NoteValue(l_Change, NOTE)
+			end
+		end
+	end
+
+	return nil
+end
+
+---The models that were made from the same file for the same vehicle: the vehicle itself, its inside view and its wreck.
+---@return table[]|nil models nil when no vehicle has this model
+function VehicleReceive:ModelsBeside(p_Model)
+	local _, s_Note = self:VehicleWith(p_Model)
+	local s_Models = {}
+
+	for _, l_Use in ipairs({ 'Vehicle', 'Inside', 'Wreck' }) do
+		table.insert(s_Models, s_Note ~= nil and s_Note.models[l_Use] ~= nil and WeaponModels:Find(s_Note.models[l_Use]) or nil)
+	end
+
+	return s_Note ~= nil and s_Models or nil
+end
+
+---Builds one model of a vehicle again with other material edits, as WeaponModels:Import does.
+---@return table|nil result, string|nil error
+function VehicleReceive:ImportAgain(p_Model, p_Document, p_Callback, p_Materials)
+	local s_Vehicle, s_Note = self:VehicleWith(p_Model)
+
+	if s_Vehicle == nil then
+		return nil, 'No vehicle has this model any more.'
+	end
+
+	local s_Plan, s_Error = self:Plan({ vehicle = s_Vehicle, objects = s_Note.objects, places = s_Note.places }, s_Note)
+
+	if s_Plan == nil then
+		return nil, s_Error
+	end
+
+	return WeaponModels:ImportVehicle(p_Document, p_Model.use, s_Plan.builds[p_Model.use], p_Callback, p_Materials, p_Model.source)
+end
+
+---Puts a model into a note in place of its earlier version.
+---@param p_Map table<string, table> guid of a record of the earlier version -> the new reference
+---@return boolean isChanged
+function VehicleReceive:ModelReplaced(p_Note, p_Map, p_New, p_Old)
+	local s_IsChanged = false
+
+	for l_Use, l_Id in pairs(p_Note.models) do
+		if l_Id == p_Old then
+			p_Note.models[l_Use], s_IsChanged = p_New, true
+		end
+	end
+
+	for _, l_Field in ipairs(p_Note.fields) do
+		l_Field.value = GameplayEdits.MapReferences(l_Field.value, p_Map)
+	end
+
+	return s_IsChanged
 end
 
 ---Finds records of a vehicle also by the guids of the records that they were copied from.
@@ -1346,7 +1429,7 @@ function VehicleReceive:Rebuild(p_Vehicle, p_Note, p_Player)
 	return {}
 end
 
----What the page of the model shows: { model = { name, items = { id, name, purpose, parent, parts (guids), chosen } } or nil,
+---What the page of the model shows: { model = { name, id, key, items = { id, name, purpose, parent, parts (guids), chosen } } or nil,
 ---parts = { partition, instance, word, seat, at, isKept } } with every part of the vehicle that an object or a place can have,
 ---and its tracks. isKept is true for a part that looks as in the game's vehicle.
 function VehicleReceive:Describe(p_Vehicle)
@@ -1371,7 +1454,7 @@ function VehicleReceive:Describe(p_Vehicle)
 
 	if s_Note ~= nil then
 		local s_ByGuid = m_ByGuid(s_Result.parts)
-		s_Result.model = { name = s_Note.name, id = s_Note.models.Vehicle, items = {} }
+		s_Result.model = { name = s_Note.name, id = s_Note.models.Vehicle, key = s_Note.key, items = {} }
 
 		for _, l_Guid in ipairs(s_Note.kept or {}) do
 			if s_ByGuid[l_Guid] ~= nil then
