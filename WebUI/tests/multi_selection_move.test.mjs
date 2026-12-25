@@ -34,9 +34,13 @@ for (const file of REAL) {
 	}
 }
 stubNames.delete('signals');
+// Node cannot run a TypeScript enum, and undefined origins would all be equal.
+stubNames.delete('GAMEOBJECT_ORIGIN');
+const GAMEOBJECT_ORIGIN = { VANILLA: 1, CUSTOM: 2, CUSTOM_CHILD: 3 };
 const STUB =
 	[...stubNames].map((name) => `export class ${name} { constructor(...args) { this.args = args; } }`).join('\n') +
-	`\nexport default class { constructor(...args) { this.args = args; } }
+	`\nexport const GAMEOBJECT_ORIGIN = ${JSON.stringify(GAMEOBJECT_ORIGIN)};
+	export default class { constructor(...args) { this.args = args; } }
 	export const signals = new Proxy({}, { get: () => ({ emit() {}, connect() {} }) });`;
 
 registerHooks({
@@ -134,6 +138,26 @@ const tests = {
 		assertAt(parent, [17, 0, 0]);
 		children.forEach((child, i) => assertAt(child, [18 + i, 0, 0]));
 		assert.equal(sentCommands(executed).size, 1);
+	},
+	'a part of a placed prefab does not move on its own'() {
+		const { group, executed, frame } = setup();
+		const house = spawn('house', 10, 0, 0);
+		const door = spawn('door', 11, 0, 0, house);
+		const tree = spawn('tree', 20, 0, 0);
+		door.origin = GAMEOBJECT_ORIGIN.CUSTOM_CHILD;
+		frame();
+		group.select(door, false, false, false);
+		group.rotateBy(new THREE.Vector3(0, 1, 0), 90);
+		dragTo(group, 15, 0, 0);
+		group.onClientOnlyMoveEnd();
+		assertAt(door, [11, 0, 0]);
+		assert.equal(executed.length, 0);
+
+		group.select(tree, true, false, true);
+		dragTo(group, 25, 0, 0);
+		group.onClientOnlyMoveEnd();
+		assertAt(door, [11, 0, 0]);
+		assert.deepEqual([...sentCommands(executed).keys()], [tree.guid]);
 	},
 	'a grandchild is a descendant and moves once with its grandparent'() {
 		const { group, frame } = setup();

@@ -379,7 +379,7 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		-- A command that throws must not take the rest of the batch (or the frame) with it. Before
 		-- this, one bad edit -- a field name the engine type does not have -- raised out of here, the
 		-- remaining commands of the batch were never run, and the client was never told.
-		local s_Called, s_CommandActionResult, s_CARResponseType = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
 
 		if not s_Called then
 			m_Logger:Error("Command " .. tostring(l_Command.type) .. " threw: " .. tostring(s_CommandActionResult))
@@ -415,7 +415,7 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		elseif s_CARResponseType == CARResponseType.Failure then
 			m_Logger:Warning("Failed to execute command: " .. l_Command.type)
 			s_SkippedCount = s_SkippedCount + 1
-			table.insert(s_FailedCommands, l_Command)
+			table.insert(s_FailedCommands, { command = l_Command, reason = s_Reason })
 		else
 			m_Logger:Error("Unknown CommandCARResponseType for command: " .. l_Command.type)
 		end
@@ -442,13 +442,15 @@ end
 
 ---Tells each sender which of its commands failed, with the state the server kept for the object.
 ---Only commands from an editor page have an id: a project load reports its skips as a count.
----@param p_Commands table
-function ServerTransactionManager:_reportFailedCommands(p_Commands)
+---@param p_Failures table[] { command, reason }
+function ServerTransactionManager:_reportFailedCommands(p_Failures)
 	local s_Reports = {}
 
-	for _, l_Command in ipairs(p_Commands) do
+	for _, l_Failure in ipairs(p_Failures) do
+		local l_Command = l_Failure.command
+
 		if l_Command.id ~= nil then
-			local s_Report = { id = l_Command.id, type = l_Command.type }
+			local s_Report = { id = l_Command.id, type = l_Command.type, reason = l_Failure.reason }
 			local s_Guid = l_Command.gameObjectTransferData ~= nil and l_Command.gameObjectTransferData.guid or nil
 			local s_GameObject = s_Guid ~= nil and GameObjectManager:GetGameObject(s_Guid) or nil
 

@@ -121,6 +121,11 @@ MapEditorClient.FindGuidAtPoint = function(_, _, p_Body) return p_Body end
 GameObjectManager.m_GameObjects = { NEAR = NewObject('NEAR', 1), FAR = NewObject('FAR', 1) }
 local function Pick() return MapEditorClient:PickAlongRay({ ox = 0, oy = 0, oz = 0, dx = 1, dy = 0, dz = 0 }) end
 assert(Pick() == 'NEAR')
+-- A part of a placed prefab: the click selects the placed object.
+GameObjectManager.m_GameObjects.NEAR.origin = GameObjectOriginType.CustomChild
+GameObjectManager.m_GameObjects.NEAR.parentData = { guid = 'HOUSE' }
+GameObjectManager.m_GameObjects.HOUSE = NewObject('HOUSE', GameObjectOriginType.Custom)
+assert(Pick() == 'HOUSE')
 Run('NEAR', false)
 assert(Pick() == 'FAR')
 Run('FAR', false)

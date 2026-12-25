@@ -189,6 +189,14 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		return gameObject;
 	}
 
+	/**
+	 * Built by the blueprint of a placed object. Only that object is saved, so a change to a part would be gone
+	 * after a load: the server refuses it (ext CommandActions).
+	 */
+	public get isPrefabPart(): boolean {
+		return this.origin === GAMEOBJECT_ORIGIN.CUSTOM_CHILD;
+	}
+
 	public descendantOf(parentGameObject: GameObject): boolean {
 		return isDescendantOf(this, parentGameObject);
 	}

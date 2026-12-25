@@ -23,6 +23,11 @@ export class SelectionGroup extends THREE.Object3D {
 		// signals.objectChanged.connect(this.onObjectChanged.bind(this));
 	}
 
+	/** The selected objects that can be moved, deleted or edited: not the parts of a placed prefab. */
+	public get editableGameObjects(): GameObject[] {
+		return this.selectedGameObjects.filter((go) => !go.isPrefabPart);
+	}
+
 	public onClientOnlyMove() {
 		this.isMoving = true;
 		// Calculate the matrices of the selected objects.
@@ -76,7 +81,7 @@ export class SelectionGroup extends THREE.Object3D {
 	 * result lands in the history as an undoable SetTransformCommand instead of a client-only nudge.
 	 */
 	public rotateBy(axis: THREE.Vector3, degrees: number) {
-		if (this.selectedGameObjects.length === 0) {
+		if (this.editableGameObjects.length === 0) {
 			return;
 		}
 
@@ -112,7 +117,7 @@ export class SelectionGroup extends THREE.Object3D {
 		const childLocalNew = new THREE.Matrix4();
 		const childWorldNew = new THREE.Matrix4();
 
-		for (const go of this.selectedGameObjects) {
+		for (const go of this.editableGameObjects) {
 			go.updateMatrixWorld(true);
 			childLocal.multiplyMatrices(go.matrixWorld, selectionOldMatrixInverse); // calculates go's matrix relative to selection group
 			childLocalNew.multiplyMatrices(transformMatrix, childLocal); // calculates go's new matrix with transformation matrix
