@@ -298,7 +298,7 @@ function BuildTest:OnStaged(p_Player, p_Ok)
 	if self.m_State == 'starting' and self.m_Waiting[p_Player.name] then
 		self.m_Waiting[p_Player.name] = nil
 		if not p_Ok then
-			self:Abort(p_Player.name .. ' could not stage the build.')
+			self:Abort(p_Player.name .. ' could not stage the build. The level was not changed.')
 			return
 		end
 		self:EnterWhenStaged()
@@ -318,7 +318,7 @@ function BuildTest:Abort(p_Reason)
 	local s_Project = ProjectManager:ExportProject(self.m_Build.projectId) or {}
 	StagedBundles:Restore(s_Project)
 	MapProject:UseChanges(s_Project.data)
-	self:SendStatus(nil, 'error', p_Reason .. ' The level was not changed.')
+	self:SendStatus(nil, 'error', p_Reason)
 end
 
 function BuildTest:EnterWhenStaged()
@@ -342,7 +342,7 @@ function BuildTest:EnterWhenStaged()
 		ProjectLevel.Stop()
 		ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(s_Build.projectId))
 		TerrainEditManager:CarryForProject(s_Build.projectId)
-		self:Abort('Could not reload the level: ' .. tostring(s_Reason) .. '.')
+		self:Abort('Could not reload the level: ' .. tostring(s_Reason) .. '. The level was not changed.')
 		return
 	end
 
@@ -424,6 +424,8 @@ function BuildTest:OnLevelDestroy()
 	if self.m_State == 'preparing' then
 		self.m_State = ''
 		self:SendStatus(nil, 'error', 'The level changed before the build was read. Start the Test Build again.')
+	elseif self.m_State == 'starting' then
+		self:Abort('The level changed before every player had the build. Start the Test Build again.')
 	end
 
 	-- The test level is gone, so nothing uses the staged bundle any more.

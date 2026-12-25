@@ -699,7 +699,7 @@ end
 function ProjectManager:OnLevelDestroy()
 	local s_Header = self.m_CurrentProjectHeader
 
-	if self.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or BuildTest:IsActive() or s_Header == nil or s_Header.id == nil then
+	if self.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or BuildTest:IsLevelRunning() or s_Header == nil or s_Header.id == nil then
 		return
 	end
 
