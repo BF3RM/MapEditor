@@ -25,9 +25,9 @@
 					Bake the light
 				</div>
 				<div class="build-line light-hint" v-if="!light.status">{{ lightHint }}</div>
-				<div class="alert" :class="lightAlertClass" v-else>
-					<div class="build-title">{{ lightTitle }}</div>
-					<div class="build-line">{{ lightText }}</div>
+				<div class="alert" :class="lightView.style" v-else>
+					<div class="build-title">{{ lightView.title }}</div>
+					<div class="build-line">{{ lightView.text }}</div>
 				</div>
 			</div>
 			<div class="footer">
@@ -378,33 +378,24 @@ export default defineComponent({
 				? 'The mod has no baked light. All shade of the map gets the same sky light.'
 				: 'The mod has no baked light. The level keeps the light that it has in the game.';
 		},
-		lightTitle(): string {
-			switch (this.light.status) {
-				case 'baking': {
-					const seconds = String(this.lightSeconds % 60).padStart(2, '0');
-					return `Baking the light... ${Math.floor(this.lightSeconds / 60)}:${seconds}`;
-				}
-				case 'success':
-					return 'The light is in the mod';
-				default:
-					return 'The bake of the light failed';
-			}
-		},
-		lightText(): string {
+		lightView(): { title: string; text: string; style: string } {
+			const message = this.light.message || '';
 			if (this.light.status === 'baking') {
+				const seconds = String(this.lightSeconds % 60).padStart(2, '0');
 				const step = this.light.step || 1;
-				return (
-					`Step ${step} of 3: ${
-						LIGHT_STEPS[step - 1]
-					}\nCopy the mod when the light is done. A Test Build before ` +
-					'that has no baked light.\nYou can go on editing. Clear the box to stop.'
-				);
+				return {
+					title: `Baking the light... ${Math.floor(this.lightSeconds / 60)}:${seconds}`,
+					text:
+						`Step ${step} of 3: ${LIGHT_STEPS[step - 1]}\n` +
+						'Copy the mod when the light is done. A Test Build before that has no baked light.\n' +
+						'You can go on editing. Clear the box to stop.',
+					style: 'build-pending'
+				};
 			}
-			const text = this.light.message || '';
-			return this.light.status === 'error' ? text + '\n' + this.lightMissing : text;
-		},
-		lightAlertClass(): string {
-			return { baking: 'build-pending', success: 'alert-success' }[this.light.status as string] || '';
+			if (this.light.status === 'success') {
+				return { title: 'The light is in the mod', text: message, style: 'alert-success' };
+			}
+			return { title: 'The bake of the light failed', text: message + '\n' + this.lightMissing, style: '' };
 		}
 	},
 	watch: {

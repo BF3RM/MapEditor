@@ -120,7 +120,7 @@ function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Reque
 end
 
 ---LevelLight: the light of the build is baked. A test that runs goes on without it.
----@param p_Light table { record, toc, sb } of AssetCompiler:PollLight
+---@param p_Light table|nil { record, toc, sb } of AssetCompiler:PollLight, nil takes it away
 function BuildTest:SetLight(p_BuildId, p_Light)
 	if self.m_Build ~= nil and self.m_Build.id == p_BuildId then
 		self.m_Build.light = p_Light
@@ -128,16 +128,20 @@ function BuildTest:SetLight(p_BuildId, p_Light)
 end
 
 ---Stages bundles for the test. The light goes with them, when it is baked by now.
+---@return string data the data of the build for the test
 function BuildTest:UseBundles(p_Bundles)
+	local s_Data = self.m_Build.data
 	local s_Light = self.m_Build.light
 	local s_Bundles = { table.unpack(p_Bundles) }
 
 	if s_Light ~= nil then
-		self.m_Build.data = AssetCompiler:JsonWith(self.m_Build.data, { light = s_Light.record })
+		s_Data = AssetCompiler:JsonWith(s_Data, { light = s_Light.record })
 		table.insert(s_Bundles, { name = json.decode(s_Light.record).superbundle, toc = s_Light.toc, sb = s_Light.sb, label = 'the light' })
 	end
 
 	StagedBundles:Use(s_Bundles)
+
+	return s_Data
 end
 
 ---ProjectManager: a saved project finished loading, so every edit outside transactions was replaced by the save. When
@@ -252,13 +256,13 @@ function BuildTest:SendMap(p_Result)
 	self.m_Build.data = BuildTest.WithWorld(self.m_Build.data, p_Result.report)
 
 	local s_Files = p_Result.outputs
-	self:UseBundles(MapProject.Superbundles(s_Files, 'the build'))
+	local s_Data = self:UseBundles(MapProject.Superbundles(s_Files, 'the build'))
 
 	for _, l_File in pairs(s_Files) do
 		AssetCompiler:Discard(l_File)
 	end
 
-	self:SendToEveryone('', '', '')
+	self:SendToEveryone(s_Data, '', '', '')
 end
 
 ---Stages the build once the compiler has read it, then sends it to every player.
@@ -273,14 +277,13 @@ function BuildTest:SendWhenPrepared()
 		return
 	end
 
-	self:UseBundles(self.m_Build.superbundles)
-	self:SendToEveryone(s_Name, s_Toc, s_Sb)
+	self:SendToEveryone(self:UseBundles(self.m_Build.superbundles), s_Name, s_Toc, s_Sb)
 end
 
-function BuildTest:SendToEveryone(p_Name, p_Toc, p_Sb)
+function BuildTest:SendToEveryone(p_Data, p_Name, p_Toc, p_Sb)
 	self.m_State = 'starting'
 	MapProject:UseChanges(nil)
-	self.m_Payload = { id = self.m_Build.id, data = self.m_Build.data, name = p_Name, toc = p_Toc, sb = p_Sb }
+	self.m_Payload = { id = self.m_Build.id, data = p_Data, name = p_Name, toc = p_Toc, sb = p_Sb }
 	self.m_Waiting = {}
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
@@ -332,7 +335,7 @@ function BuildTest:EnterWhenStaged()
 	-- The editor's dependency bundles stay out of the test level. The build carries its own.
 	ProjectDependencies:Set({})
 	TerrainEditManager:CarryEmptyForTestBuild()
-	ProjectLevel.Start(json.decode(s_Build.data))
+	ProjectLevel.Start(json.decode(self.m_Payload.data))
 	-- Retained, so a client that joins has the build before its level loads.
 	NetEvents:BroadcastRetainedLocal('BuildTest:Payload', self.m_Payload)
 	self.m_State = 'loading'
@@ -364,7 +367,7 @@ function BuildTest:OnReturn(p_Player)
 	if not ProjectManager:OnRequestProjectLoad(p_Player, self.m_Build.projectId, true) then
 		-- The test level keeps running. Give everyone the build again, so Return to Editing can be tried again.
 		self.m_State = 'testing'
-		ProjectLevel.Start(json.decode(self.m_Build.data))
+		ProjectLevel.Start(json.decode(self.m_Payload.data))
 		NetEvents:BroadcastRetainedLocal('BuildTest:Payload', self.m_Payload)
 		self:SendStatus(nil, 'error', 'Could not reload the saved project. See the server log.')
 		return

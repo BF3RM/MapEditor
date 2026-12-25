@@ -14,6 +14,8 @@ function LevelLight:__init()
 	-- What the author sees: { status, step, message }. status is '' | 'baking' | 'success' | 'error'. step is that of
 	-- AssetCompiler:PollLight.
 	self.m_Status = { status = '' }
+	-- The light that Test Build has, one of AssetCompiler:PollLight.
+	self.m_Light = nil
 
 	NetEvents:Subscribe('LevelLight:Bake', self, self.OnBake)
 	NetEvents:Subscribe('ClientTransactionManager:ClientReady', self, self.OnClientReady)
@@ -30,10 +32,21 @@ end
 function LevelLight:Forget()
 	AssetCompiler:StopLight()
 
+	if self.m_Light ~= nil then
+		BuildTest:SetLight(self.m_Mod.id, nil)
+		self:Discard(self.m_Light)
+		self.m_Light = nil
+	end
+
 	if self.m_Mod ~= nil then
 		self:Show({ status = '' })
 		self.m_Mod = nil
 	end
+end
+
+function LevelLight:Discard(p_Light)
+	AssetCompiler:Discard(p_Light.toc)
+	AssetCompiler:Discard(p_Light.sb)
 end
 
 ---AssetServer: the mod is built.
@@ -70,6 +83,9 @@ end
 
 ---The author wants the light in the mod, or not any more.
 function LevelLight:OnBake(p_Player, p_IsWanted)
+	-- The bake can have ended since the last update.
+	self:OnEngineUpdate()
+
 	if self.m_Mod == nil or self.m_Status.status == 'success' then
 		return
 	end
@@ -115,9 +131,16 @@ function LevelLight:OnEngineUpdate()
 	elseif s_Progress.error ~= nil then
 		self:Show({ status = 'error', message = s_Progress.error })
 	else
-		BuildTest:SetLight(self.m_Mod.id, s_Progress.lights[#s_Progress.lights])
+		local s_Lights = s_Progress.lights
+		self.m_Light = s_Lights[#s_Lights]
+		BuildTest:SetLight(self.m_Mod.id, self.m_Light)
 
-		local s_Size = s_Progress.lights[1].bytes / 1048576
+		-- The mod has its own copy, and the test of a new map uses the second light.
+		if #s_Lights > 1 then
+			self:Discard(s_Lights[1])
+		end
+
+		local s_Size = s_Lights[1].bytes / 1048576
 		local s_Lines = { 'It adds ' .. (s_Size < 0.1 and 'less than 0.1' or string.format('%.1f', s_Size)) .. ' MB, which every player downloads.' }
 		table.move(s_Progress.notes, 1, #s_Progress.notes, 2, s_Lines)
 		self:Show({ status = 'success', message = table.concat(s_Lines, '\n') })
