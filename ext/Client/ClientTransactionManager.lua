@@ -56,6 +56,7 @@ function ClientTransactionManager:RegisterEvents()
 	NetEvents:Subscribe('ServerTransactionManager:CommandsInvoked', self, self.OnServerCommandsInvoked)
 	NetEvents:Subscribe('ServerTransactionManager:LoadProgress', self, self.OnServerLoadProgress)
 	NetEvents:Subscribe('ServerTransactionManager:CommandRefused', self, self.OnServerCommandRefused)
+	NetEvents:Subscribe('ServerTransactionManager:Unplaced', self, self.TellUnplaced)
 	NetEvents:Subscribe('ServerTransactionManager:SyncClientContext', self, self.OnSyncClientContext)
 end
 
@@ -153,6 +154,8 @@ end
 ---@param p_UpdatedGameObjectTransferDatas table[]
 function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTransferDatas)
 	local s_Commands = {}
+	-- The objects that this sync makes selectable or not. The objects in them follow.
+	local s_IsSelectableChanged = {}
 
 	for _, l_GameObjectTransferData in ipairs(p_UpdatedGameObjectTransferDatas) do
 		local l_Guid = l_GameObjectTransferData.guid
@@ -217,6 +220,8 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 								}
 							}
 						end
+					elseif l_Change == "isSelectable" then
+						s_IsSelectableChanged[tostring(l_Guid)] = true
 					elseif l_Change == "variation" then
 						s_Command = {
 							type = CommandActionType.SetVariationCommand,
@@ -262,7 +267,46 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 		end
 	end
 
+	self:AddSelectableCommands(s_Commands, p_UpdatedGameObjectTransferDatas, s_IsSelectableChanged)
 	self:QueueCommands(s_Commands)
+end
+
+---Sets isSelectable where it changed, and again on the objects in there, which can have another one. Outer objects are older
+---and come first.
+---@param p_Commands table[]
+---@param p_TransferDatas table[]
+---@param p_IsChanged table<string, boolean> by guid
+function ClientTransactionManager:AddSelectableCommands(p_Commands, p_TransferDatas, p_IsChanged)
+	if next(p_IsChanged) == nil then
+		return
+	end
+
+	local function IsInChanged(p_Data)
+		local s_Guid = p_Data.parentData and p_Data.parentData.guid
+		local s_Parent = s_Guid and GameObjectManager:GetGameObject(s_Guid)
+
+		return s_Guid ~= nil and p_IsChanged[tostring(s_Guid)] or s_Parent ~= nil and IsInChanged(s_Parent)
+	end
+
+	local s_Datas = {}
+
+	for _, l_Data in ipairs(p_TransferDatas) do
+		if not l_Data.isDeleted and l_Data.origin ~= GameObjectOriginType.CustomChild and
+			(p_IsChanged[tostring(l_Data.guid)] or IsInChanged(l_Data)) then
+			table.insert(s_Datas, l_Data)
+		end
+	end
+
+	table.sort(s_Datas, function(a, b)
+		return (a.timeStamp or 0) < (b.timeStamp or 0)
+	end)
+
+	for _, l_Data in ipairs(s_Datas) do
+		table.insert(p_Commands, {
+			type = CommandActionType.SetSelectableCommand,
+			gameObjectTransferData = { guid = l_Data.guid, isSelectable = l_Data.isSelectable }
+		})
+	end
 end
 
 ---@param p_DeltaTime number
@@ -463,6 +507,31 @@ function ClientTransactionManager:SendCommandActionResults()
 	self.m_CommandActionResults = {}
 end
 
+---Tells the author in the Console of the editor what a project load, or a respawn after it, could not do. Nobody reads the game log.
+---@param p_Load table the server's LoadState
+function ClientTransactionManager:TellUnplaced(p_Load)
+	local s_Parts = {}
+
+	if p_Load.unplaced > 0 then
+		table.insert(s_Parts, p_Load.unplaced .. ' objects of the project are not in the level, because they could not be made ' ..
+			'(assets that this level does not have, or a change that the game does not take?).')
+	end
+
+	if p_Load.unchanged > 0 then
+		table.insert(s_Parts, p_Load.unchanged .. " objects of the level are not as the project has them, because the change failed.")
+	end
+
+	if #s_Parts == 0 then
+		return
+	end
+
+	table.insert(s_Parts, 'A save keeps their records as they were. File > Save and Build Playable Mod names them and can remove them.')
+	local s_Message = table.concat(s_Parts, ' ')
+	m_Logger:Warning(s_Message)
+	-- 3 is LOGLEVEL.WARNING.
+	WebUI:ExecuteJS('window.Log(3, ' .. json.encode(s_Message) .. ')')
+end
+
 ---Advances the syncing UI state, completing the sync once the server's load is done and every command
 ---it sent has run here. Called after executing a command batch and on each server load state.
 function ClientTransactionManager:UpdateSyncingProgress()
@@ -478,9 +547,7 @@ function ClientTransactionManager:UpdateSyncingProgress()
 	if s_Load.done and s_Queued == 0 and not self.m_AwaitingSync then
 		Events:DispatchLocal('UIManager:LoadingComplete')
 
-		if s_Load.skipped > 0 then
-			m_Logger:Warning('Project loaded with ' .. s_Load.skipped .. ' objects skipped: their assets are not loaded on this level (save from another map, or made with extra content/bundle mods?)')
-		end
+		self:TellUnplaced(s_Load)
 
 		-- A resync ends here too, with the load that the author knows already.
 		if self.m_RefusedInLoad == nil then

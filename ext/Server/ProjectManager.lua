@@ -338,7 +338,10 @@ function ProjectManager:UpgradeSaveStructure(p_ProjectSave)
 
 		-- Update save version
 		p_ProjectSave[DataBaseManager.m_ExportHeaderName].saveVersion = SAVE_VERSION
-		return p_ProjectSave, SaveConverter.Prefabs(p_ProjectSave)
+		local s_Lost = SaveConverter.LostSettings(p_ProjectSave)
+		local s_Note = SaveConverter.Prefabs(p_ProjectSave)
+
+		return p_ProjectSave, s_Lost and s_Note and s_Lost .. ' ' .. s_Note or s_Lost or s_Note
 	elseif s_SaveVersion == SAVE_VERSION then
 		return p_ProjectSave
 	end
@@ -776,7 +779,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 
 		ShaderEditServer:Restore(s_ProjectSave.shaders)
 
-		for _, l_Problem in ipairs(AssetManager:RestoreFromProject(s_ProjectSave.assets)) do
+		for _, l_Problem in ipairs(AssetManager:RestoreFromProject(s_ProjectSave.assets, s_ProjectSave.ebx)) do
 			m_Logger:Error(l_Problem)
 		end
 
@@ -790,7 +793,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		GameplayProject:Restore(s_ProjectSave)
 		LevelConnectionsProject:Restore(s_ProjectSave)
 
-		self:CreateAndExecuteImitationCommands(AssetParts:GatherSaved(s_Objects))
+		self:CreateAndExecuteImitationCommands(AssetParts:GatherSaved(s_Objects), s_Objects)
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
 	end
 end
@@ -1059,6 +1062,32 @@ function ProjectManager:PlacementOf(p_GameObject)
 	return s_Change.placement
 end
 
+---What a save holds for a live object.
+---@return ProjectDataEntry
+function ProjectManager:RecordOf(p_GameObject)
+	local s_Guid = tostring(p_GameObject.guid)
+
+	-- check the old values that are stored
+	if self.m_GUID_To_Timestamps[s_Guid] ~= nil then
+		p_GameObject.timeStamp = self.m_GUID_To_Timestamps[s_Guid]
+	else
+		self.m_GUID_To_Timestamps[s_Guid] = p_GameObject.timeStamp
+	end
+
+	local s_Saved = GameObjectSaveData(p_GameObject):GetAsTable()
+	s_Saved.placement = self:PlacementOf(p_GameObject)
+
+	local s_IsOfLevel = p_GameObject.origin == GameObjectOriginType.Vanilla or p_GameObject.origin == GameObjectOriginType.NoHavok
+	local s_Change = self.m_MapChanges[s_Guid]
+
+	if s_IsOfLevel and not p_GameObject.isDeleted and p_GameObject:HasOwnSelectable() and not p_GameObject:HasModifiedField() and
+		not p_GameObject:HasOverrides() and (s_Change == nil or s_Change.isEditorOnly) then
+		s_Saved.isEditorOnly = true
+	end
+
+	return s_Saved
+end
+
 ---@param p_ProjectHeader ProjectHeader
 ---@param p_GameModeName string|nil the mode that the project loads with, when it is not the running one
 function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
@@ -1079,33 +1108,42 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 
 	-- TODO: get the GameObjectSaveDatas not from the transferdatas array, but from the GO array of the GOManager. (remove the GOTD array)
 	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
-		local s_Guid = tostring(l_GameObject.guid)
+		local s_Change = self.m_MapChanges[tostring(l_GameObject.guid)]
 
 		if l_GameObject:IsUserModified() == true or l_GameObject:HasOverrides() or
-			self.m_MapChanges[s_Guid] ~= nil then
+			s_Change ~= nil and not s_Change.isEditorOnly then
 			table.insert(s_GameObjects, l_GameObject)
 		end
 	end
 
 	for _, l_GameObject in ipairs(s_GameObjects) do
-		local s_Guid = tostring(l_GameObject.guid)
-
-		-- check the old values that are stored
-		if self.m_GUID_To_Timestamps[s_Guid] ~= nil then
-			l_GameObject.timeStamp = self.m_GUID_To_Timestamps[s_Guid]
-		else
-			self.m_GUID_To_Timestamps[s_Guid] = l_GameObject.timeStamp
-		end
-
-		local s_Saved = GameObjectSaveData(l_GameObject):GetAsTable()
-		s_Saved.placement = self:PlacementOf(l_GameObject)
-
-		table.insert(s_GameObjectSaveDatas, s_Saved)
+		table.insert(s_GameObjectSaveDatas, self:RecordOf(l_GameObject))
 	end
 
 	for l_Guid, l_Saved in pairs(self.m_MapChanges) do
 		if GameObjectManager:GetGameObject(l_Guid) == nil then
 			table.insert(s_GameObjectSaveDatas, l_Saved)
+		end
+	end
+
+	-- The objects that the project load could not place or change stay in the project as they were saved, also when the level
+	-- has something else in their place.
+	local s_Unplaced = ServerTransactionManager:GetUnplacedRecords()
+
+	if #s_Unplaced > 0 then
+		local s_IsUnplaced = {}
+		local s_Placed = s_GameObjectSaveDatas
+
+		for _, l_Saved in ipairs(s_Unplaced) do
+			s_IsUnplaced[l_Saved.guid:upper()] = true
+		end
+
+		s_GameObjectSaveDatas = s_Unplaced
+
+		for _, l_Saved in ipairs(s_Placed) do
+			if not s_IsUnplaced[l_Saved.guid:upper()] then
+				table.insert(s_GameObjectSaveDatas, l_Saved)
+			end
 		end
 	end
 
@@ -1233,10 +1271,63 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 	return s_Success, s_Msg
 end
 
+---The author gives up the objects that the project load could not place or change (GetUnplaced).
+function ProjectManager:DropUnplaced()
+	for _, l_Record in ipairs(ServerTransactionManager:GetUnplacedRecords()) do
+		self.m_MapChanges[l_Record.guid:upper()] = nil
+	end
+
+	ServerTransactionManager:DropUnplaced()
+	BuildTest:Changed()
+end
+
+---The records of each object that a project load spawns: its own and those of the parts that it makes.
+---@param p_Spawned ProjectDataEntry[] (AssetParts:GatherSaved)
+---@param p_Records ProjectDataEntry[] all records of the save
+---@return table<string, ProjectDataEntry[]> by the guid of the object
+local function RecordsOfSpawns(p_Spawned, p_Records)
+	local s_ByGuid = {}
+	local s_Out = {}
+
+	for _, l_Record in ipairs(p_Records) do
+		s_ByGuid[l_Record.guid:upper()] = l_Record
+	end
+
+	for _, l_Record in ipairs(p_Spawned) do
+		if l_Record.origin == GameObjectOriginType.Custom and not l_Record.isDeleted then
+			-- GatherSaved adds the parts to the record of the object. In a save they are records of their own.
+			local s_Record = AssetFactory.ShallowCopy(l_Record)
+			s_Record.parts = nil
+			s_Out[l_Record.guid:upper()] = { s_Record }
+		end
+	end
+
+	for _, l_Record in ipairs(p_Records) do
+		local s_Object = l_Record
+
+		while s_Object ~= nil and s_Out[s_Object.guid:upper()] == nil do
+			s_Object = s_Object.parentData and s_Object.parentData.guid and s_ByGuid[s_Object.parentData.guid:upper()]
+		end
+
+		if s_Object ~= nil and s_Object ~= l_Record then
+			table.insert(s_Out[s_Object.guid:upper()], l_Record)
+		end
+	end
+
+	return s_Out
+end
+
 ---We're creating commands from the savefile, basically imitating every step that has been undertaken
----@param p_ProjectSaveData ProjectDataEntry[]
-function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
+---@param p_ProjectSaveData ProjectDataEntry[] (AssetParts:GatherSaved)
+---@param p_Records ProjectDataEntry[] all records of the save
+function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData, p_Records)
 	local s_SaveFileCommands = {}
+	local s_Records = RecordsOfSpawns(p_ProjectSaveData, p_Records)
+	ServerTransactionManager.m_SavedObjects = {}
+	ServerTransactionManager.m_Unplaced = {}
+	ServerTransactionManager.m_UnplacedByGuid = {}
+	ServerTransactionManager.m_WaitingForObject = {}
+	ServerTransactionManager.m_RefusedDuringLoad = {}
 
 	-- ipairs, not pairs: the save array is written in sorted creation order and the commands are
 	-- queued/executed in the order we build them here, so iteration order IS the load order that
@@ -1249,11 +1340,20 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 		--end
 
 		local s_Command
+		local s_FirstCommand = #s_SaveFileCommands + 1
 		local s_TimeStamp = self.m_GUID_To_Timestamps[s_Guid]
 		local s_Change = self.m_MapChanges[s_Guid]
 
+		if l_GameObjectSaveData.isEditorOnly then
+			table.insert(s_SaveFileCommands, {
+				guid = s_Guid,
+				name = l_GameObjectSaveData.name,
+				sender = "LoadingSaveFile",
+				type = CommandActionType.SetSelectableCommand,
+				gameObjectTransferData = { guid = s_Guid, isSelectable = l_GameObjectSaveData.isSelectable }
+			})
 		-- Vanilla and nohavok objects are handled in levelloader
-		if l_GameObjectSaveData.isDeleted or l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
+		elseif l_GameObjectSaveData.isDeleted or l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
 			l_GameObjectSaveData.origin == GameObjectOriginType.NoHavok or
 			s_Change ~= nil and s_Change.placement.new ~= nil then
 			if l_GameObjectSaveData.isDeleted then
@@ -1323,6 +1423,16 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 						gameObjectTransferData = { guid = s_Guid }
 					})
 				end
+
+				if l_GameObjectSaveData.isSelectable ~= nil then
+					table.insert(s_SaveFileCommands, {
+						guid = s_Guid,
+						name = l_GameObjectSaveData.name,
+						sender = "LoadingSaveFile",
+						type = CommandActionType.SetSelectableCommand,
+						gameObjectTransferData = { guid = s_Guid, isSelectable = l_GameObjectSaveData.isSelectable }
+					})
+				end
 			end
 		elseif l_GameObjectSaveData.origin == GameObjectOriginType.CustomChild then
 			-- TODO Fool: Handle custom objects' children, they should be handled after the parent is spawned
@@ -1342,6 +1452,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 					gameEntities = {},
 					-- not `isEnabled or true`: false or true is true, so a disabled object came back enabled
 					isEnabled = l_GameObjectSaveData.isEnabled ~= false,
+					isSelectable = l_GameObjectSaveData.isSelectable,
 					isDeleted = l_GameObjectSaveData.isDeleted or false,
 					overrides = l_GameObjectSaveData.overrides,
 					parts = l_GameObjectSaveData.parts
@@ -1349,6 +1460,12 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 			}
 
 			table.insert(s_SaveFileCommands, s_Command)
+		end
+
+		local s_Saved = { records = s_Records[s_Guid] or { l_GameObjectSaveData } }
+
+		for l_Index = s_FirstCommand, #s_SaveFileCommands do
+			ServerTransactionManager.m_SavedObjects[s_SaveFileCommands[l_Index]] = s_Saved
 		end
 
 		::continue::

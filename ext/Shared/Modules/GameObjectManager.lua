@@ -9,6 +9,8 @@ local m_Logger = Logger("GameObjectManager", false)
 local ADOPT_EVERY_FRAMES = 30
 local ADOPT_GIVE_UP_FRAMES = 900
 local ADOPT_MAX_HELD = 512
+-- Where the numbers of an object's effects start, far above any count of its other parts.
+local FIRST_EFFECT_OFFSET = 0x4000
 
 
 ---@param p_Realm Realm
@@ -647,6 +649,13 @@ function GameObjectManager:SpawnInPlace(p_SenderName, p_TransferData)
 		p_TransferData.blueprintCtrRef.instanceGuid, p_TransferData.parentData, p_TransferData.transform,
 		p_TransferData.variation, false, p_TransferData.overrides, p_TransferData.timeStamp)
 
+	local s_Left = self:GetGameObject(s_Guid)
+
+	-- The engine can refuse the entities after the object was made.
+	if not s_IsSpawned and s_Left ~= nil and s_Left ~= s_Existing and s_Left.origin == GameObjectOriginType.Custom then
+		self:DeleteGameObject(s_Guid)
+	end
+
 	if s_IsSpawned then
 		self:RestoreNameAndState(p_TransferData, s_Existing)
 	elseif s_Existing ~= nil and SharedUtils:IsClientModule() then
@@ -659,7 +668,8 @@ function GameObjectManager:SpawnInPlace(p_SenderName, p_TransferData)
 	return s_IsSpawned
 end
 
----A spawned object has the name of its blueprint and is enabled. This gives it the name and the state that it had.
+---A spawned object has the name of its blueprint, is enabled and can be selected. This gives it the name and the state that
+---it had.
 ---@param p_TransferData table
 ---@param p_Replaced GameObject|nil the object in whose place it is. The editor still shows that one.
 function GameObjectManager:RestoreNameAndState(p_TransferData, p_Replaced)
@@ -676,7 +686,8 @@ function GameObjectManager:RestoreNameAndState(p_TransferData, p_Replaced)
 		table.insert(s_Results, {
 			type = p_Type,
 			gameObjectTransferData = { guid = s_GameObject.guid, origin = s_GameObject.origin, name = s_GameObject.name,
-				transform = s_GameObject.transform, variation = s_GameObject.variation },
+				transform = s_GameObject.transform, variation = s_GameObject.variation,
+				isSelectable = s_GameObject.isSelectable },
 		})
 	end
 
@@ -700,6 +711,20 @@ function GameObjectManager:RestoreNameAndState(p_TransferData, p_Replaced)
 		AddResult(CARType.DisabledGameObject)
 	elseif p_Replaced ~= nil and p_Replaced.isEnabled == false then
 		AddResult(CARType.EnabledGameObject)
+	end
+
+	local s_IsSelectable = p_TransferData.isSelectable
+
+	-- A save has it only when it is not that of the parent.
+	if s_IsSelectable == nil then
+		s_IsSelectable = s_GameObject:IsParentSelectable()
+	end
+
+	if s_IsSelectable == false then
+		s_GameObject:SetSelectable(false)
+		AddResult(CARType.SetSelectable)
+	elseif p_Replaced ~= nil and p_Replaced.isSelectable == false then
+		AddResult(CARType.SetSelectable)
 	end
 
 	if #s_Results > 0 and SharedUtils:IsClientModule() then
@@ -796,6 +821,30 @@ function GameObjectManager:TakeOutParts(p_GameObject, p_Parts)
 	return s_Taken
 end
 
+---The records of an object that is about to be made again, and of its changed and deleted parts. An object of the level
+---comes back itself (BringBackVanilla). Only the server saves.
+---@return ProjectDataEntry[]
+function GameObjectManager:RecordsBeforeSpawn(p_GameObject)
+	local s_Records = {}
+
+	local function Collect(p_Object)
+		if p_Object == p_GameObject or p_Object.origin == GameObjectOriginType.Custom or IsDeletedPart(p_Object) then
+			table.insert(s_Records, ProjectManager:RecordOf(p_Object))
+		end
+
+		for _, l_Child in ipairs(p_Object.children) do
+			Collect(l_Child)
+		end
+	end
+
+	if ServerTransactionManager ~= nil and p_GameObject ~= nil and not p_GameObject.isDeleted and
+		(p_GameObject.origin == GameObjectOriginType.Custom or p_GameObject.origin == GameObjectOriginType.CustomChild) then
+		Collect(p_GameObject)
+	end
+
+	return s_Records
+end
+
 ---Makes a placed prefab again and gives it its parts. A part that is already as it has to be keeps its entities.
 ---@param p_SenderName string
 ---@param p_Guid string|Guid
@@ -803,6 +852,8 @@ end
 ---@param p_Spawn fun(): boolean deletes the placed prefab, if there is one, and makes it
 function GameObjectManager:SpawnWithParts(p_SenderName, p_Guid, p_Parts, p_Spawn)
 	local s_Existing = self:GetGameObject(tostring(p_Guid):upper())
+	local s_Records = self:RecordsBeforeSpawn(s_Existing)
+	local s_IsLive = s_Existing ~= nil and not s_Existing.isDeleted
 	local s_Taken = s_Existing ~= nil and self:TakeOutParts(s_Existing, p_Parts) or {}
 
 	if not p_Spawn() then
@@ -810,12 +861,60 @@ function GameObjectManager:SpawnWithParts(p_SenderName, p_Guid, p_Parts, p_Spawn
 			self:DeleteGameObject(l_Guid)
 		end
 
+		if s_IsLive then
+			self:BringBackVanilla(p_Guid, s_Existing)
+		end
+
+		if #s_Records > 0 then
+			ServerTransactionManager:KeepLost(s_Records)
+		end
+
 		return false
 	end
 
 	self:SpawnChangedParts(p_SenderName, p_Parts, s_Taken)
 
+	local s_IsWanted = {}
+
+	for _, l_Part in ipairs(p_Parts) do
+		s_IsWanted[tostring(l_Part.guid):upper()] = not l_Part.isDeleted
+	end
+
+	for l_Index = 2, #s_Records do
+		local s_Guid = s_Records[l_Index].guid:upper()
+
+		if s_IsWanted[s_Guid] and self:GetGameObject(s_Guid) == nil then
+			ServerTransactionManager:KeepLost({ s_Records[l_Index] })
+		end
+	end
+
 	return true
+end
+
+---The spawn in place of an object of the level failed. The object was deleted for it, and a save would keep it deleted.
+---@param p_Existing GameObject the object that had the guid before
+function GameObjectManager:BringBackVanilla(p_Guid, p_Existing)
+	local s_Guid = tostring(p_Guid):upper()
+	local s_Left = self:GetGameObject(s_Guid)
+
+	-- The engine can refuse the entities after the object was made.
+	if s_Left ~= nil and s_Left.origin == GameObjectOriginType.Custom then
+		self:DeleteGameObject(s_Guid)
+	end
+
+	local s_Vanilla = self:GetGameObject(s_Guid) or self.m_ReplacedVanilla[s_Guid]
+
+	if s_Vanilla == nil or not s_Vanilla.isDeleted or
+		s_Vanilla.origin ~= GameObjectOriginType.Vanilla and s_Vanilla.origin ~= GameObjectOriginType.NoHavok then
+		return
+	end
+
+	m_Logger:Error("The changed '" .. tostring(p_Existing.name) .. "' could not be made. The level's own object is back")
+
+	self.m_GameObjects[s_Guid] = s_Vanilla
+	self.m_ReplacedVanilla[s_Guid] = nil
+	s_Vanilla:MarkAsUndeleted()
+	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_Vanilla)
 end
 
 ---Puts changed parts (GetChangedParts) in the places of the prefab's own parts, after the prefab was built.
@@ -1417,7 +1516,8 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 			s_CustomGuid = Guid(AssetParts:PartGuid(p_ParentGameObject.guid, s_Asset, s_Key))
 			p_GameObject.name = AssetFactory:MemberNameOf(p_GameObject.originalRef.instanceGuid) or p_GameObject.name
 		else
-			local i = 1
+			-- The server makes no effects. Counted along, they would give the client's next parts other guids than the server's.
+			local i = p_GameObject.blueprintCtrRef.typeName == 'EffectBlueprint' and FIRST_EFFECT_OFFSET or 1
 
 			repeat
 				s_CustomGuid = GenerateChildGuid(p_GameObject.parentData.guid, i)
@@ -1819,6 +1919,19 @@ function GameObjectManager:DisableGameObject(p_Guid)
 	return true
 end
 
+function GameObjectManager:SetSelectable(p_Guid, p_IsSelectable)
+	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
+
+	if s_GameObject == nil then
+		m_Logger:Write("SetSelectable: no object " .. tostring(p_Guid))
+		return false
+	end
+
+	s_GameObject:SetSelectable(p_IsSelectable)
+
+	return true
+end
+
 function GameObjectManager:SetTransform(p_Guid, p_LinearTransform, p_UpdateCollision)
 	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
 
@@ -1852,18 +1965,34 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 		return false
 	end
 
+	-- The level's own object is back already (BringBackVanilla, or a client that joined after it).
+	if s_GameObject.variation == p_Variation and
+		(s_GameObject.origin == GameObjectOriginType.Vanilla or s_GameObject.origin == GameObjectOriginType.NoHavok) then
+		return true
+	end
+
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	s_TransferData.variation = p_Variation
 
 	local s_Parts = self:GetChangedParts(s_GameObject)
+	local s_Vanilla = self.m_ReplacedVanilla[tostring(p_Guid)]
 
-	self:SpawnWithParts("server", p_Guid, s_Parts, function()
+	-- Back to the variation of the level's own object (undo), and nothing else differs from it: put that object back. A
+	-- spawned one is a custom object, which a save keeps.
+	if s_Vanilla ~= nil and s_Vanilla.variation == p_Variation and s_Vanilla.name == s_GameObject.name and
+		s_Vanilla.isEnabled == s_GameObject.isEnabled and s_Vanilla.isSelectable == s_GameObject.isSelectable and
+		#s_Parts == 0 and not s_GameObject:HasOverrides() and
+		GameObject.IsSameTransform(s_Vanilla.transform, s_GameObject.transform) and
+		not BlueprintRecords:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) and
+		self:RestoreReplacedVanilla(p_Guid) then
+		return true
+	end
+
+	return self:SpawnWithParts("server", p_Guid, s_Parts, function()
 		self:DeleteGameObject(p_Guid, true)
 
 		return self:SpawnInPlace("server", s_TransferData)
 	end)
-
-	return true
 end
 
 -- [M1] Register a per-instance blueprint clone for an editor GameObject. p_Copies is the map

@@ -15,11 +15,21 @@ OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" \
-	"$WEBUI/src/script/modules/StructuralOverrides.ts"
+	"$WEBUI/src/script/modules/StructuralOverrides.ts" \
+	"$WEBUI/src/script/modules/GizmoHandles.ts" \
+	"$WEBUI/src/script/modules/RowSlots.ts" \
+	"$WEBUI/src/script/modules/WebUpdates.ts"
 
 FAIL=0
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
+node "$HERE/gizmo_handles.test.mjs" "$OUT/GizmoHandles.js" || FAIL=1
+node "$HERE/row_slots.test.mjs" "$OUT/RowSlots.js" || FAIL=1
+node "$HERE/web_updates.test.mjs" "$OUT/WebUpdates.js" || FAIL=1
 node "$HERE/gameface_css.test.mjs" "$WEBUI/src" || FAIL=1
+node "$HERE/late_transform.test.mjs" || FAIL=1
+node "$HERE/viewport_input.test.mjs" || FAIL=1
+node "$HERE/failed_command.test.mjs" "$WEBUI/src" || FAIL=1
+node "$HERE/selectable.test.mjs" "$WEBUI/src" || FAIL=1
 
 if (( FAIL )); then echo "webui tests: FAILURES"; exit 1; fi
 echo "webui tests: all passed"

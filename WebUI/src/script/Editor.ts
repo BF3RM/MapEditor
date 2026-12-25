@@ -27,6 +27,7 @@ import { signals } from '@/script/modules/Signals';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
+import SetSelectableCommand from '@/script/commands/SetSelectableCommand';
 import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
@@ -49,7 +50,6 @@ export default class Editor {
 	public gameObjects = new Collections.Dictionary<Guid, GameObject>();
 	public favorites = new Collections.Dictionary<Guid, Blueprint>();
 
-	public spatialGameEntities = new Map();
 	public copy: SpawnGameObjectCommand[];
 
 	public selectionGroup: SelectionGroup;
@@ -156,8 +156,16 @@ export default class Editor {
 		signals.favoritesChanged.emit();
 	}
 
-	public MiniBrushRandomizedDuplicate() {
-		const spawnTransform = this.editorCore.screenToWorldTransform.clone();
+	/** Copies the selected object to the point of the level in this direction, with a random rotation and scale. */
+	public async MiniBrushRandomizedDuplicate({ x, y, z }: { x: number; y: number; z: number }) {
+		if (this.selectionGroup.selectedGameObjects.length === 0) return;
+
+		const { position } = await window.vext.request('LevelPoint', { direction: { x, y, z } });
+		// The selection can have changed since the click.
+		if (!position || this.selectionGroup.selectedGameObjects.length === 0) return;
+
+		const spawnTransform = new LinearTransform();
+		spawnTransform.trans = Vec3.setFromTable(position);
 		const scaleRandomness = Math.random() / 2 - 0.25; // +- 0.25
 		spawnTransform.scale = new Vec3(
 			spawnTransform.scale.x + scaleRandomness,
@@ -285,11 +293,11 @@ export default class Editor {
 		this.execute(new DisableGameObjectCommand(this.getGameObjectByGuid(guid)!.getGameObjectTransferData()));
 	}
 
-	public ToggleRaycastEnabled(guid: Guid, enabled: boolean) {
-		const go = this.getGameObjectByGuid(guid);
-		if (go) {
-			go.raycastEnabled = enabled;
-		}
+	/** Whether a click in the level can select this object and its children. */
+	public SetSelectable(guid: Guid, isSelectable: boolean) {
+		const gameObject = this.getGameObjectByGuid(guid)!;
+		const data = gameObject.getGameObjectTransferData();
+		this.execute(new SetSelectableCommand(data, isSelectable, gameObject.getOwnSelectables()));
 	}
 
 	public getGameObjectByGuidStr(s: string) {
@@ -355,8 +363,16 @@ export default class Editor {
 		);
 
 		if (gameObject !== undefined) {
-			gameObject.setTransform(gameObjectTransferData.transform);
 			gameObject.origin = gameObjectTransferData.origin;
+
+			if (this.selectionGroup.isMoving && this.selectionGroup.isSelected(gameObject)) {
+				// The author is already moving it again. An earlier transform would change the offsets in the
+				// selection. The end of the move sends the final transform.
+				gameObject.transform = gameObjectTransferData.transform;
+				return;
+			}
+
+			gameObject.setTransform(gameObjectTransferData.transform);
 
 			if (gameObject.parent) {
 				gameObject.parent.updateMatrixWorld();
@@ -413,7 +429,6 @@ export default class Editor {
 		gameObject.getAllChildren().forEach((go) => {
 			go.children.forEach((child) => {
 				if (child instanceof SpatialGameEntity) {
-					this.spatialGameEntities.delete(child.instanceId);
 					child.Delete();
 				}
 			});
@@ -424,7 +439,6 @@ export default class Editor {
 		// Delete children SpatialGameEntities
 		gameObject.children.forEach((child) => {
 			if (child instanceof SpatialGameEntity) {
-				this.spatialGameEntities.delete(child.instanceId);
 				child.Delete();
 			}
 		});
@@ -456,7 +470,6 @@ export default class Editor {
 			.filter((child) => child instanceof SpatialGameEntity)
 			.forEach((child) => {
 				const spatial = child as SpatialGameEntity;
-				this.spatialGameEntities.delete(spatial.instanceId);
 				spatial.Delete();
 				gameObject.remove(spatial);
 			});
@@ -471,7 +484,6 @@ export default class Editor {
 					entityData.aabb
 				);
 				gameObject.add(gameEntity);
-				this.spatialGameEntities.set(entityData.instanceId, gameEntity);
 			}
 		}
 		gameObject.updateMatrixWorld();
@@ -524,7 +536,6 @@ export default class Editor {
 					);
 					gameObject.add(gameEntity);
 					gameObject.updateMatrixWorld(); // update matrix and their children's
-					this.spatialGameEntities.set(entityData.instanceId, gameEntity);
 				}
 			}
 
@@ -607,6 +618,19 @@ export default class Editor {
 		const isDeletedVanillaObject = commandActionResult.gameObjectTransferData.isDeleted;
 		gameObject.Disable(); // isDeletedVanillaObject:);
 		gameObject.origin = commandActionResult.gameObjectTransferData.origin;
+	}
+
+	public onSetSelectable(commandActionResult: CommandActionResult) {
+		const { guid, isSelectable, origin } = commandActionResult.gameObjectTransferData;
+		const gameObject = this.getGameObjectByGuid(guid);
+
+		if (gameObject == null) {
+			window.LogError("Attempted to set whether a GameObject that doesn't exist can be selected");
+			return;
+		}
+
+		gameObject.raycastEnabled = isSelectable !== false;
+		gameObject.origin = origin;
 	}
 
 	public onObjectChanged(object: GameObject) {

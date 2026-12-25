@@ -418,7 +418,7 @@ function Symbols:Pick(p_Eye, p_X, p_Y, p_Overlays)
 		local s_Symbol = s_Shown[i]
 		local s_X, s_Y, s_Radius = s_Symbol.column - p_X, s_Symbol.row - p_Y, RadiusOf(s_Symbol, p_Eye)
 
-		if s_X * s_X + s_Y * s_Y <= s_Radius * s_Radius then
+		if s_X * s_X + s_Y * s_Y <= s_Radius * s_Radius and GameObjectManager.m_GameObjects[s_Symbol.guid].isSelectable then
 			return s_Symbol.guid
 		end
 	end

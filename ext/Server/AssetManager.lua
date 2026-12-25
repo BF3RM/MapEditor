@@ -35,6 +35,8 @@ local OLD_PREFABS_TABLE = "old_prefabs"
 local KEPT_VERSIONS = 50
 
 function AssetManager:__init()
+	-- The bakes that the loaded project has (RestoreFromProject), by the version of the asset.
+	self.m_SavedBakes = {}
 	self.m_TableReady = false
 	NetEvents:Subscribe('AssetManager:Create', self, self.OnNetCreate)
 	NetEvents:Subscribe('AssetManager:Edit', self, self.OnNetEdit)
@@ -949,6 +951,10 @@ function AssetManager:Delete(p_Name)
 		return false, 'prefab ' .. p_Name .. ' still has uses in the level; delete them first'
 	end
 
+	if self:AssetsUsedBy(ServerTransactionManager:GetUnplacedRecords())[p_Name] then
+		return false, 'prefab ' .. p_Name .. ' has uses in the project that this level could not place'
+	end
+
 	for l_Name, l_Recipe in pairs(AssetFactory.m_Recipes) do
 		if l_Name ~= p_Name and AssetFactory:Dependencies(l_Recipe)[p_Name] then
 			return false, 'prefab ' .. l_Name .. ' uses ' .. p_Name
@@ -1082,6 +1088,17 @@ function AssetManager:AssetsUsedBy(p_GameObjects)
 	return s_Out
 end
 
+---AssetsUsedBy for all objects of the project, also those that are not in the level.
+function AssetManager:AssetsOfProject()
+	local s_Names = self:AssetsUsedBy(GameObjectManager.m_GameObjects)
+
+	for l_Name, _ in pairs(self:AssetsUsedBy(ServerTransactionManager:GetUnplacedRecords())) do
+		s_Names[l_Name] = true
+	end
+
+	return s_Names
+end
+
 ---Whether a networked object is somewhere in the blueprint.
 local function HoldsNetworkedObject(p_Blueprint)
 	for i = 1, #p_Blueprint.objects do
@@ -1184,7 +1201,7 @@ end
 function AssetManager:SaveIntoProject(p_HeaderId)
 	local s_Names = {}
 
-	for l_Name, _ in pairs(self:AssetsUsedBy(GameObjectManager.m_GameObjects)) do
+	for l_Name, _ in pairs(self:AssetsOfProject()) do
 		s_Names[#s_Names + 1] = l_Name
 	end
 
@@ -1207,6 +1224,11 @@ function AssetManager:SaveIntoProject(p_HeaderId)
 	for _, l_Asset in ipairs(s_Assets) do
 		local s_Partition, s_BakeErr = self:SerializeAsset(l_Asset.recipe)
 		local s_Json = nil
+
+		-- The level can lack what the asset is made of. The bake that came with the project then stays.
+		if s_Partition == nil then
+			s_Partition = self.m_SavedBakes[tostring(l_Asset.recipe.guid):upper()]
+		end
 
 		if s_Partition ~= nil then
 			local s_JsonOk, s_Encoded = pcall(function() return json.encode(s_Partition) end)
@@ -1234,9 +1256,18 @@ end
 ---is NOT overwritten: the library's current version is what instances follow; the saved version's guid
 ---is added to its history so the saved objects still resolve to it. Clients get the whole library.
 ---@param p_Assets table[]|nil the project's { name, recipe } (ProjectManager:ExportProject's "assets")
+---@param p_Ebx table[]|nil the project's "ebx", which has the bakes of the assets
 ---@return string[] problems one per saved asset that could not be restored or does not build
-function AssetManager:RestoreFromProject(p_Assets)
+function AssetManager:RestoreFromProject(p_Assets, p_Ebx)
 	local s_Problems = {}
+	self.m_SavedBakes = {}
+
+	for _, l_Row in ipairs(p_Ebx or {}) do
+		if tostring(l_Row.name):sub(1, #'MapEditorAssets/') == 'MapEditorAssets/' then
+			self.m_SavedBakes[tostring(l_Row.partition['$primaryInstance']):upper()] = l_Row.partition
+		end
+	end
+
 	local s_Imported = {}
 	local s_SavedRecipes = AssetFactory.ShallowCopy(AssetFactory.m_Recipes)
 

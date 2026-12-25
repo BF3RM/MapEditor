@@ -171,7 +171,7 @@ export const HOTKEYS: Hotkey[] = [
 		true,
 		false,
 		() => {
-			window.location = (window as any).location;
+			window.location.reload();
 		},
 		HOTKEY_TYPE.Down,
 		'Reload the VeniceEditor interface.'
@@ -318,7 +318,7 @@ export const HOTKEYS: Hotkey[] = [
 		HOTKEY_TYPE.Up,
 		''
 	),
-	// CanvasKeyDown
+	// Viewport
 	new Hotkey(
 		KEYCODE.KEY_Q,
 		false,
@@ -327,7 +327,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.terrainBrush.setActive(false);
 			editor.threeManager.setGizmoMode(GIZMO_MODE.select);
 		},
-		HOTKEY_TYPE.CanvasOnlyDown,
+		HOTKEY_TYPE.ViewportDown,
 		'Hide gizmos.'
 	),
 	new Hotkey(
@@ -337,7 +337,7 @@ export const HOTKEYS: Hotkey[] = [
 		() => {
 			editor.threeManager.setGizmoMode(GIZMO_MODE.translate);
 		},
-		HOTKEY_TYPE.CanvasOnlyDown,
+		HOTKEY_TYPE.ViewportDown,
 		'Change gizmo mode to translate.'
 	),
 	new Hotkey(
@@ -347,7 +347,7 @@ export const HOTKEYS: Hotkey[] = [
 		() => {
 			editor.threeManager.setGizmoMode(GIZMO_MODE.rotate);
 		},
-		HOTKEY_TYPE.CanvasOnlyDown,
+		HOTKEY_TYPE.ViewportDown,
 		'Change gizmo mode to rotate.'
 	),
 	new Hotkey(
@@ -357,7 +357,7 @@ export const HOTKEYS: Hotkey[] = [
 		() => {
 			editor.threeManager.setGizmoMode(GIZMO_MODE.scale);
 		},
-		HOTKEY_TYPE.CanvasOnlyDown,
+		HOTKEY_TYPE.ViewportDown,
 		'Change gizmo mode to scale.'
 	),
 	// Quick 90-degree rotations of the whole selection around the group pivot. The bracket keys
@@ -372,7 +372,7 @@ export const HOTKEYS: Hotkey[] = [
 			// In terrain mode the brackets size the brush instead.
 			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, -90);
 		},
-		HOTKEY_TYPE.CanvasOnlyDown,
+		HOTKEY_TYPE.ViewportDown,
 		'Rotate selection -90 degrees (yaw).'
 	),
 	new Hotkey(
@@ -383,7 +383,7 @@ export const HOTKEYS: Hotkey[] = [
 			// In terrain mode the brackets size the brush instead.
 			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, 90);
 		},
-		HOTKEY_TYPE.CanvasOnlyDown,
+		HOTKEY_TYPE.ViewportDown,
 		'Rotate selection +90 degrees (yaw).'
 	),
 	new Hotkey(
@@ -394,7 +394,7 @@ export const HOTKEYS: Hotkey[] = [
 			// In terrain mode the brackets size the brush instead.
 			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, -90);
 		},
-		HOTKEY_TYPE.CanvasOnlyDown,
+		HOTKEY_TYPE.ViewportDown,
 		'Rotate selection -90 degrees (pitch).'
 	),
 	new Hotkey(
@@ -405,7 +405,7 @@ export const HOTKEYS: Hotkey[] = [
 			// In terrain mode the brackets size the brush instead.
 			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, 90);
 		},
-		HOTKEY_TYPE.CanvasOnlyDown,
+		HOTKEY_TYPE.ViewportDown,
 		'Rotate selection +90 degrees (pitch).'
 	),
 	// Freecam

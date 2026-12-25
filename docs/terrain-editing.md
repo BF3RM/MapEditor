@@ -157,12 +157,19 @@ Measured on a dedicated server (build 21097, MP_001), each against the same prob
 | An edit made on level 2, read on level 3 | absent |
 | An edit applied during level 3's `Level:LoadResources`, before its terrain exists | absent |
 | An edit alive when level 1 was destroyed | present on level 2 and level 3; `RevertAll` cannot remove it |
-| An edit alive when level 1 was destroyed, `RevertAll` in that `Level:Destroy` (the default) | gone on level 2 |
+| An edit alive when level 1 was destroyed, `RevertAll` in that `Level:Destroy` (the default before) | gone on level 2 |
 | An edit applied during level 2's `Level:LoadResources` (the first transition) | absent on level 2 |
 
 So nothing MapEditor does causes it, and nothing a mod can call undoes it: the only way back is a new
 process. The edits alive when the first level is destroyed are carried into every later level and are
 then **frozen** there.
+
+**`RevertAll` in `Level:Destroy` is not safe, so the editor does not call it.** With edits alive, the client
+(and sometimes the server) died 5-17 s into the load of the next level: a read fault in `lua.dll` while VU unloads
+the mods, without a log line or a minidump. Tested from XP1_002 to XP1_001 under RealityMod, one change at a time:
+without strokes and with strokes but no `RevertAll` the load works, with both it dies. The edits of a running
+probe and of a brush preview are forgotten without a revert for the same reason. The strokes did not show on
+XP1_001. A restart of the same map on build 21097 keeps them frozen, as in the table.
 
 ### How the editor handles it
 

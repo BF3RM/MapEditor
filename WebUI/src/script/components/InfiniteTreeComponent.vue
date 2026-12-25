@@ -1,25 +1,24 @@
 <template>
-	<!-- Gameface port: vue-virtual-scroller's RecycleScroller RECYCLES DOM nodes (reuses
-	     the same <div> pool for different items and re-renders on internal rAF/resize
-	     timers). In Gameface that means the node you're clicking can be recycled between
-	     mousedown and mouseup, so the click is LOST -> selecting a folder intermittently
-	     does nothing. Replaced with a lightweight own virtualization: a windowed plain
-	     list with a STABLE :key per node.id. When idle (not scrolling) the visible set is
-	     stable -> zero DOM churn -> every click lands; still only renders the viewport
-	     window (+buffer) so the Hierarchy (thousands of nodes) stays fast. -->
+	<!-- Own virtualisation: only the rows in view (plus a buffer) exist, in a pool of elements. A row keeps
+	     its element while it is in view, also when rows come in above it, so a click does not go to another
+	     row (RowSlots.ts). Only the elements of rows that left the view show new rows. Clicks go through one delegated listener on the scroller, which reads the
+	     data-node-id of the row. -->
 	<div :class="className" class="scrollable it-scroller" ref="scroller" @scroll="onScroll">
 		<div class="it-sizer" :style="{ height: totalHeight + 'px' }">
-			<div class="it-window" :style="{ transform: 'translateY(' + offsetY + 'px)' }">
-				<div class="it-row" v-for="vi in visibleNodes" :key="vi.node.id" :style="{ height: rowHeight + 'px' }">
-					<slot
-						v-bind="{
-							node: vi.node,
-							tree: tree,
-							index: vi.index,
-							data: data
-						}"
-					/>
-				</div>
+			<div
+				class="it-row"
+				v-for="vi in visibleNodes"
+				:key="vi.slot"
+				:style="{ height: rowHeight + 'px', transform: 'translateY(' + vi.index * rh + 'px)' }"
+			>
+				<slot
+					v-bind="{
+						node: vi.node,
+						tree: tree,
+						index: vi.index,
+						data: data
+					}"
+				/>
 			</div>
 		</div>
 	</div>
@@ -28,6 +27,7 @@
 <script lang="ts">
 import InfiniteTree, { INode, Node } from 'infinite-tree';
 import { Component, Prop, Ref, Vue, Watch } from 'vue-property-decorator';
+import { assignRowSlots } from '@/script/modules/RowSlots';
 import { afterLayout } from '@/script/modules/Utils';
 
 const lcfirst = (str: string) => {
@@ -124,7 +124,13 @@ export default class InfiniteTreeComponent extends Vue {
 	// Virtualization state (reactive so the visible window recomputes).
 	private scrollTop = 0;
 	private viewportH = 400;
+	private scrollFrame = 0;
+	private hasOnlyScrolled = false;
 	private readonly BUFFER = 6; // rows rendered above/below the viewport
+	// The element of each visible row. Vue does not observe a Map.
+	private readonly rowSlots = new Map<string, number>();
+	// Without a value here Vue does not observe it, so a press draws nothing.
+	private pressedRow?: string;
 
 	@Prop({
 		type: Function,
@@ -266,6 +272,8 @@ export default class InfiniteTreeComponent extends Vue {
 			if (!control) {
 				if (cls.indexOf('enable-container') !== -1) {
 					control = 'enable';
+				} else if (cls.indexOf('raycast-container') !== -1) {
+					control = 'raycast';
 				} else if (cls.indexOf('selectable-container') !== -1) {
 					control = 'select';
 				} else if (cls.indexOf('expand-container') !== -1) {
@@ -289,14 +297,15 @@ export default class InfiniteTreeComponent extends Vue {
 		if (!node) {
 			return;
 		}
+		if (e.type === 'mousedown') this.pressedRow = node.id;
 		// Gameface port: the eye (visibility) button's per-row @click is unreliable in Cohtml
 		// — its <img> is the click target and the parent div's @click doesn't fire — so drive
 		// it from here. Fire ONCE, on mousedown only: a toggle fired on both mousedown AND
 		// click would cancel itself out. The multi-select checkbox and the expand chevron keep
 		// their own working per-row handlers, so we just skip them (no row-select).
-		if (control === 'enable') {
+		if (control === 'enable' || control === 'raycast') {
 			if (e.type === 'mousedown') {
-				this.$emit('node-toggle-enable', { node, event: e });
+				this.$emit('node-toggle-' + control, { node, event: e });
 			}
 			return;
 		}
@@ -308,8 +317,9 @@ export default class InfiniteTreeComponent extends Vue {
 
 	updated() {
 		// Catch panel (dock) resizes that don't fire a window resize event. Guarded by
-		// equality so it converges instead of looping.
-		this.measure();
+		// equality so it converges instead of looping. Not after a scroll: it forces a layout.
+		if (!this.hasOnlyScrolled) this.measure();
+		this.hasOnlyScrolled = false;
 	}
 
 	// A panel that comes to the front has its size only after a layout.
@@ -328,9 +338,16 @@ export default class InfiniteTreeComponent extends Vue {
 		this.scrollTop = top;
 	}
 
+	// One update per frame, however many scroll events it brings.
 	onScroll() {
-		const el = this.$refs.scroller as HTMLElement;
-		if (el) this.scrollTop = el.scrollTop;
+		if (this.scrollFrame) return;
+		this.scrollFrame = requestAnimationFrame(() => {
+			this.scrollFrame = 0;
+			const el = this.$refs.scroller as HTMLElement;
+			if (!el || el.scrollTop === this.scrollTop) return;
+			this.hasOnlyScrolled = true;
+			this.scrollTop = el.scrollTop;
+		});
 	}
 
 	private get filteredNodes(): Node[] {
@@ -360,9 +377,17 @@ export default class InfiniteTreeComponent extends Vue {
 		);
 	}
 
-	get visibleNodes(): { node: Node; index: number }[] {
+	// The slot picks the element. A step of one row changes one element and creates none.
+	get visibleNodes(): { slot: number; node: Node; index: number }[] {
 		const items = this.filteredNodes;
-		const out: { node: Node; index: number }[] = [];
+		const visible = items.slice(this.startIndex, this.endIndex);
+		const slots = this.rowSlots;
+		assignRowSlots(
+			slots,
+			visible.map((node) => node.id),
+			this.pressedRow
+		);
+		const out: { slot: number; node: Node; index: number }[] = [];
 		for (let i = this.startIndex; i < this.endIndex && i < items.length; i++) {
 			const node = items[i] as any;
 			// PERF (Gameface): markNodesRaw only tags nodes present at loadData. Nodes that
@@ -375,17 +400,14 @@ export default class InfiniteTreeComponent extends Vue {
 				node._isVue = true;
 				node.__raw = true;
 			}
-			out.push({ node: items[i], index: i });
+			out.push({ slot: slots.get(items[i].id)!, node: items[i], index: i });
 		}
-		return out;
+		// In the order of the pool, so that scrolling does not move elements either.
+		return out.sort((a, b) => a.slot - b.slot);
 	}
 
 	get totalHeight(): number {
 		return this.filteredNodes.length * this.rh;
-	}
-
-	get offsetY(): number {
-		return this.startIndex * this.rh;
 	}
 
 	// InfiniteTree also takes a hidden node off the row counts of its ancestors, which never counted it. A wrong count
@@ -482,6 +504,7 @@ export default class InfiniteTreeComponent extends Vue {
 	} as any;
 
 	beforeDestroy() {
+		cancelAnimationFrame(this.scrollFrame);
 		window.removeEventListener('resize', this.resized);
 		const sc = this.$refs.scroller as HTMLElement;
 		if (sc) {
@@ -514,15 +537,11 @@ export default class InfiniteTreeComponent extends Vue {
 	position: relative;
 	width: 100%;
 }
-.it-window {
+/* Positioned, so that the blue bar of a selected node is in its own row. */
+.it-row {
 	position: absolute;
 	top: 0;
 	left: 0;
 	right: 0;
-}
-/* position:relative so the node's `.selected::after` blue bar (position:absolute)
-   anchors to its own row, not to the whole window. */
-.it-row {
-	position: relative;
 }
 </style>

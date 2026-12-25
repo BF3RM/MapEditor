@@ -96,6 +96,7 @@ function GameObject:__init(arg)
 	self.variation = arg.variation
 	self.isDeleted = arg.isDeleted --> only vanilla objects, dont appear in the browser anymore. entities get disabled, because we cannot destroy them
 	self.isEnabled = arg.isEnabled
+	self.isSelectable = arg.isSelectable ~= false -- whether a click in the level can select it
 	-- Placed but deliberately NOT instantiated: some gameplay prefabs (capture points) fault
 	-- natively inside CreateEntitiesFromBlueprint, so the editor represents them with a marker and
 	-- persists the real blueprint reference for the level loader. See GH #394.
@@ -149,6 +150,11 @@ function GameObject:IsUserModified()
 		return true
 	end
 
+	return self:HasOwnSelectable() or self:HasModifiedField()
+end
+
+---Whether the author changed a field that is not only for the editor.
+function GameObject:HasModifiedField()
 	for l_FieldName, l_IsUserModified in pairs(self.userModifiedFields) do
 		if l_IsUserModified == true then
 			m_Logger:Write("GameObject: " .. self.name .. " has modified field: " .. l_FieldName .. " - original value: " .. tostring(self[l_FieldName .. m_TraceableField_Suffix]) .. " | new value: " .. tostring(self[l_FieldName]))
@@ -213,6 +219,35 @@ function GameObject:Enable(p_AutoModified)
 	self:EnableEntities(true)
 
 	self:SetField("isEnabled", true, p_AutoModified)
+end
+
+---Whether a click in the level can select this object and its children. The Outliner always can.
+function GameObject:SetSelectable(p_IsSelectable, p_AutoModified)
+	self:SetField("isSelectable", p_IsSelectable, p_AutoModified)
+	-- HasOwnSelectable tells whether it changed.
+	self.userModifiedFields.isSelectable = nil
+
+	for _, l_ChildGameObject in pairs(self.children or {}) do
+		l_ChildGameObject:SetSelectable(p_IsSelectable, true)
+	end
+end
+
+---Whether a click can select the object that this one follows. A custom object in one of the level follows none: a load
+---places it at the root (CommandActions:SpawnGameObject).
+function GameObject:IsParentSelectable()
+	local s_Parent = self.parentData and self.parentData.guid and GameObjectManager:GetGameObject(self.parentData.guid)
+
+	if not s_Parent or self.origin == GameObjectOriginType.Custom and
+		(s_Parent.origin == GameObjectOriginType.Vanilla or s_Parent.origin == GameObjectOriginType.NoHavok) then
+		return true
+	end
+
+	return s_Parent.isSelectable ~= false
+end
+
+---Whether isSelectable is not that of the parent. Only then a save has it.
+function GameObject:HasOwnSelectable()
+	return self.isSelectable ~= self:IsParentSelectable()
 end
 
 function GameObject:MarkAsDeleted(p_AutoModified)
@@ -546,6 +581,14 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 		local s_Parent = GameObjectManager:GetGameObject(self.parentData.guid)
 
 		if s_Parent ~= nil then
+			-- Objects are created without a localTransform. Without an original value to compare with, moving
+			-- one back (undo) still counted as a change and was saved.
+			local s_Original = "localTransform" .. m_TraceableField_Suffix
+
+			if self[s_Original] == nil then
+				self[s_Original] = ToLocal(self["transform" .. m_TraceableField_Suffix], s_Parent["transform" .. m_TraceableField_Suffix])
+			end
+
 			local s_LocalTransform = ToLocal(self.transform, s_Parent.transform)
 			self:SetField("localTransform", s_LocalTransform, p_AutoModified)
 		else
@@ -566,6 +609,7 @@ function GameObject:GetGameObjectData()
 		localTransform = self.localTransform,
 		variation = self.variation,
 		isEnabled = self.isEnabled,
+		isSelectable = self.isSelectable,
 		isDeleted = self.isDeleted,
 		creatorName = self.creatorName,
 		timeStamp = self.timeStamp,

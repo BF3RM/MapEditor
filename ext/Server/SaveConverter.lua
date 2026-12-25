@@ -499,6 +499,28 @@ function SaveConverter.Prefabs(p_ProjectSave)
 	return s_Note
 end
 
+---What a save has that this release does not read, for the author.
+---@return string|nil note
+function SaveConverter.LostSettings(p_ProjectSave)
+	local s_Manifest = p_ProjectSave.header.bundleManifest
+
+	if type(s_Manifest) ~= 'table' or next(s_Manifest) == nil then
+		return nil
+	end
+
+	local s_Packs = {}
+
+	for _, l_Pack in ipairs(type(s_Manifest.packs) == 'table' and s_Manifest.packs or {}) do
+		table.insert(s_Packs, tostring(l_Pack))
+	end
+
+	local s_Note = 'The content that this project loaded was not taken over' ..
+		(#s_Packs > 0 and ' (packs: ' .. table.concat(s_Packs, ', ') .. ')' or '') .. '. Add what it needs as dependencies.'
+	m_Logger:Warning(s_Note)
+
+	return s_Note
+end
+
 ---Converts the sections of a save below 0.2.0 in place.
 function SaveConverter.Upgrade(p_ProjectSave)
 	for _, l_Entry in ipairs(p_ProjectSave.data or {}) do
@@ -555,6 +577,11 @@ function SaveConverter.ReadOldTables(p_ProjectSave, p_HeaderId)
 		p_ProjectSave.blueprintLayer = p_ProjectSave.blueprintLayer or {}
 		table.insert(p_ProjectSave.blueprintLayer, { blueprintGuid = l_Row.row.blueprint_guid, name = l_Row.row.blueprint_name,
 			overrides = l_Row.data })
+	end
+
+	for _, l_Row in ipairs(Rows('SELECT manifest_json AS data FROM project_bundle_manifest WHERE project_header_id = ?',
+		p_HeaderId)) do
+		p_ProjectSave.header.bundleManifest = l_Row.data
 	end
 
 	return p_ProjectSave

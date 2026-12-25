@@ -61,11 +61,35 @@ jobs:
           sparse-checkout: in/map_saves
       - name: Install Lua 5.4
         run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Install a build of the editor on a server
+        run: python3 tools/e2e/server/level_ship_test.py
+      - name: Project audit test
+        run: lua5.4 tools/e2e/server/project_audit_test.lua
       - name: Release config matches the dev config
         # The release workflow ships Config.release.lua in place of Config.lua. Anything missing from
         # it reads as nil in a release build, so the two may differ only in LOGGER_ENABLED.
         run: diff <(sed 's/^\tLOGGER_ENABLED = true,/\tLOGGER_ENABLED = false,/' ext/Shared/Config.lua) ext/Shared/Config.release.lua
+      - name: Undone move test
+        run: lua5.4 tools/e2e/server/undone_move_test.lua
+      - name: Undone variation test
+        run: lua5.4 tools/e2e/server/undone_variation_test.lua
+      - name: Selectable test
+        run: lua5.4 tools/e2e/server/selectable_test.lua
+      - name: Unplaced objects test
+        run: lua5.4 tools/e2e/server/unplaced_objects_test.lua
+      - name: Unplaced objects in a build test
+        run: lua5.4 tools/e2e/server/unplaced_build_test.lua
+      - name: Message after a project load test
+        run: lua5.4 tools/e2e/server/load_message_test.lua
+      - name: Terrain edits at level destroy test
+        run: lua5.4 tools/e2e/server/terrain_destroy_test.lua
       - name: Asset recipe test
         run: lua5.4 tools/e2e/server/asset_recipe_test.lua
       - name: Save-format upgrade test (RealityMod 0.1.1/0.1.2 saves -> 0.1.3)
         run: lua5.4 tools/e2e/server/save_upgrade_test.lua rm-saves/in/map_saves/*.json
+      - name: Refused command test
+        run: lua5.4 tools/e2e/server/refused_command_test.lua
+      - name: Remove a dependency test
+        run: lua5.4 tools/e2e/server/remove_dependency_test.lua
+      - name: Names in an older mod.db test
+        run: lua5.4 tools/e2e/server/mod_db_names_test.lua

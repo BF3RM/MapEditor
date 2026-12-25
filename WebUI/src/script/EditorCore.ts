@@ -318,20 +318,16 @@ export class EditorCore {
 	}
 
 	public getGameObjectFromInstanceId(instanceId: number): GameObject {
-		const entityId = InstanceManager.getInstance().getEntityId(instanceId);
-		if (!entityId) {
-			console.error("Couldn't find entityId of instance. Index: " + instanceId);
-		}
-		const spatialGE = editor.spatialGameEntities.get(entityId);
+		const spatialGE = InstanceManager.getInstance().getEntity(instanceId);
 
 		if (!spatialGE) {
-			console.error("Couldn't find entity with entityId: " + entityId);
+			console.error("Couldn't find entity of instance. Index: " + instanceId);
 		}
 
-		if (!spatialGE.parent) {
+		if (!spatialGE!.parent) {
 			console.error('Found spatial entity without a parent, this should never happen');
 		}
 
-		return spatialGE.parent as GameObject;
+		return spatialGE!.parent as GameObject;
 	}
 }

@@ -8,6 +8,7 @@
 //     So element-ui's el-icon-* classes are off limits in templates.
 //   - The `flex-flow` shorthand is ignored: `flex-flow: column nowrap` left every vector/struct label
 //     beside its value instead of above it, squeezing the value boxes. Write flex-direction + flex-wrap.
+//   - `window.location = window.location` does nothing, so the page stays. Write window.location.reload().
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -18,13 +19,13 @@ if (!src) {
 	process.exit(2);
 }
 
-function files(dir, out = []) {
+function files(dir, types = /\.(vue|scss|css)$/, out = []) {
 	for (const name of readdirSync(dir)) {
 		const p = join(dir, name);
 		if (statSync(p).isDirectory()) {
 			// third-party themes are not ours to edit (and are not used in-game)
-			if (name !== 'themes' && name !== 'libs') files(p, out);
-		} else if (/\.(vue|scss|css)$/.test(name)) {
+			if (name !== 'themes' && name !== 'libs') files(p, types, out);
+		} else if (types.test(name)) {
 			out.push(p);
 		}
 	}
@@ -48,11 +49,12 @@ function test(name, fn) {
 	}
 }
 
-const all = files(src).map((p) => ({ p: relative(src, p), text: withoutFontFaces(readFileSync(p, 'utf8')) }));
+const read = (p) => ({ p: relative(src, p), text: withoutFontFaces(readFileSync(p, 'utf8')) });
+const all = files(src).map(read);
 
-function hits(re) {
+function hits(re, where = all) {
 	const out = [];
-	for (const f of all) {
+	for (const f of where) {
 		f.text.split('\n').forEach((line, i) => {
 			if (re.test(line)) out.push(f.p + ':' + (i + 1) + ': ' + line.trim());
 		});
@@ -74,6 +76,10 @@ test('no element-ui icon-font classes in templates (the escape prints as text)',
 
 test('no flex-flow shorthand (Gameface ignores it; use flex-direction and flex-wrap)', () => {
 	assert.deepEqual(hits(/(^|[;{\s])flex-flow\s*:/), []);
+});
+
+test('no page reload by assigning window.location to itself (Gameface ignores it)', () => {
+	assert.deepEqual(hits(/window\.location = .*\blocation;/, files(src, /\.(vue|ts)$/).map(read)), []);
 });
 
 console.log(passed + ' passed');

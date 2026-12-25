@@ -164,7 +164,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	public static CreateWithTransferData(gameObjectTransferData: GameObjectTransferData) {
-		return new this(
+		const gameObject = new this(
 			gameObjectTransferData.guid,
 			gameObjectTransferData.name,
 			gameObjectTransferData.transform,
@@ -181,6 +181,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			gameObjectTransferData.blueprintOverrides,
 			gameObjectTransferData.isMadeInPlay
 		);
+		gameObject._raycastEnabled = gameObjectTransferData.isSelectable !== false;
+		return gameObject;
 	}
 
 	public descendantOf(parentGameObject: GameObject): boolean {
@@ -223,14 +225,23 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 				.map((part) => {
 					const partData = part.getGameObjectTransferData();
 					partData.isEnabled = part.enabled || !this.enabled;
+					partData.isSelectable = part.raycastEnabled;
 					return partData;
 				});
 			const deletedParts = [this, ...descendants].flatMap((part) => part.deletedParts);
 			data.parts = [...changedParts, ...deletedParts];
 			data.isEnabled = this.enabled;
+			data.isSelectable = this.raycastEnabled;
 		}
 
 		return data;
+	}
+
+	/** The objects below this one that differ from their parent in whether a click can select them, outer ones first. */
+	public getOwnSelectables(): { guid: Guid; isSelectable: boolean }[] {
+		return this.getDescendants()
+			.filter((child) => child.raycastEnabled !== (child.parent as GameObject).raycastEnabled)
+			.map((child) => ({ guid: child.guid, isSelectable: child.raycastEnabled }));
 	}
 
 	/** The game objects below this one, outer ones first. */

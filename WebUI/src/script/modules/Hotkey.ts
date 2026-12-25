@@ -3,7 +3,7 @@ import { KEYCODE } from '@/script/types/Enums';
 export enum HOTKEY_TYPE {
 	Down,
 	Up,
-	CanvasOnlyDown,
+	ViewportDown, // Like Down, but once per press and not from a document. "Viewport" in the hotkeys window.
 	Lua, // These keys have no functions on the UI side, only on the Lua side.
 	Freecam // These keys have no functions on the UI side, only on the Lua side.
 }

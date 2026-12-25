@@ -209,11 +209,15 @@
 					>
 						Open effect
 					</div>
+					<template v-if="loadedDependency">
+						<span class="cb-unloaded">{{ refusalOf(loadedDependency.id) }}</span>
+						<div class="cb-button" @click="removeDependency(loadedDependency.id)">Remove from project</div>
+					</template>
 				</template>
 				<template v-else-if="canGet(selected)">
 					<span class="cb-unloaded">{{ selectedText }}</span>
 					<template v-if="dependencyOf(selected)">
-						<div class="cb-button" @click="removeDependency(selected)">Remove from project</div>
+						<div class="cb-button" @click="removeDependency(selected.catalog.id)">Remove from project</div>
 						<div class="cb-button primary" v-if="needsReload(selected)" @click="saveAndReload">
 							Save and Reload
 						</div>
@@ -1429,10 +1433,22 @@ export default class ExplorerComponent extends Vue {
 		return this.dependencies.find((dependency) => dependency.id === item.catalog.id.toLowerCase()) || null;
 	}
 
-	dependencyText(item: InstalledItem): string {
+	// The dependency that brought the selected object into the level.
+	get loadedDependency(): IProjectDependency | null {
+		const blueprint = this.selectedBlueprint;
+		const id = blueprint && blueprint.partitionGuid.toString().toLowerCase();
+		return this.dependencies.find((dependency) => dependency.id === id) || null;
+	}
+
+	refusalOf(id: string): string {
 		const refusal = this.dependencyRefusal;
-		if (refusal && refusal.id === item.catalog.id.toLowerCase()) {
-			return refusal.reason || 'The server refused';
+		return refusal && refusal.id === id ? refusal.reason || 'The server refused' : '';
+	}
+
+	dependencyText(item: InstalledItem): string {
+		const refusal = this.refusalOf(item.catalog.id.toLowerCase());
+		if (refusal) {
+			return refusal;
 		}
 
 		const dependency = this.dependencyOf(item);
@@ -1558,9 +1574,9 @@ export default class ExplorerComponent extends Vue {
 		}
 	}
 
-	removeDependency(item: InstalledItem) {
+	removeDependency(id: string) {
 		this.dependencyRefusal = null;
-		window.vext.SendMessage(new RemoveDependencyMessage(item.catalog.id.toLowerCase()));
+		window.vext.SendMessage(new RemoveDependencyMessage(id.toLowerCase()));
 	}
 
 	isSelected(item: Item): boolean {

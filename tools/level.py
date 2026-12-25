@@ -9,11 +9,16 @@
                                                                   files -> the rm-levelloader mod, with the generator
                                                                   CI uses (Rime from pinned source, drop report)
     tools/level.py install <MOD> <Server/Admin/Mods>              merge into a server, mod.json kept right
+    tools/level.py ship    <project> <Server> [--builds DIR]      the mod of File > Save and Build Playable Mod ->
+                                                                  installed and enabled on a server
 
 The production path is the same file going the other way round: put it in RMLevelLoaderGen's
 in/map_saves (replacing that map's save), open a pull request, and CI there builds the mod with the same
 generator and attaches it to the run as an artifact a tester installs with `install`. See
 docs/bake-pipeline.md, "The pipeline in one page".
+
+`build` uses LevelLoaderGen, which does not know every part of a save that the editor's own build knows. `ship`
+takes the editor's build, so it needs neither LevelLoaderGen nor Rime.
 
 Settings (environment): LEVELLOADERGEN (a LevelLoaderGen checkout; default: one cloned into
 ~/.cache/mapeditor at LEVELLOADERGEN_REF, default master), MAPEDITOR_DB (default for --db).
@@ -25,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ME = os.path.dirname(HERE)
@@ -40,6 +46,10 @@ def run(argv, **kw):
 
 def default_db():
     return os.environ.get('MAPEDITOR_DB') or os.path.join(ME, 'mod.db')
+
+
+def default_builds():
+    return os.path.join(os.path.dirname(os.path.dirname(ME)), 'Authoring', 'builds')
 
 
 def generator():
@@ -140,6 +150,55 @@ def cmd_build(a):
 
 def cmd_install(a):
     run([sys.executable, os.path.join(generator(), 'install.py'), a.mod, a.mods])
+
+
+def built_mod(builds, project):
+    """The folder in the server's Admin/Authoring/builds with the editor's build of a project. Two projects can want the
+    same folder name, so the name in mod.json decides."""
+    name = 'MapEditor ' + project  # ext/Server/BuildLevel.lua
+    found = {}
+    for folder in sorted(os.listdir(builds)) if os.path.isdir(builds) else []:
+        manifest = os.path.join(builds, folder, 'mod.json')
+        if os.path.isfile(manifest):
+            found[load(manifest).get('Name')] = os.path.join(builds, folder)
+    if name not in found:
+        sys.exit('error: %s has no build of %r (it has: %s). Choose File > Save and Build Playable Mod in the editor '
+                 'first' % (builds, project, ', '.join(sorted(map(str, found))) or 'none'))
+    return found[name]
+
+
+def cmd_ship(a):
+    build = built_mod(a.builds, a.project)
+    admin = os.path.join(a.server, 'Admin')
+    if not os.path.isdir(os.path.join(admin, 'Mods')):
+        sys.exit('error: %s has no Admin/Mods. Give the folder of the server' % a.server)
+    name = os.path.basename(build)
+    target = os.path.join(admin, 'Mods', name)
+    if os.path.isdir(target):
+        manifest = os.path.join(target, 'mod.json')
+        installed = load(manifest).get('Name') if os.path.isfile(manifest) else None
+        if installed != load(os.path.join(build, 'mod.json'))['Name']:
+            sys.exit('error: %s is another mod (%s), so it stays. Move it first' % (target, installed))
+    # A failed copy leaves the installed mod as it is.
+    new = target + '.new'
+    shutil.rmtree(new, ignore_errors=True)
+    shutil.copytree(build, new)
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+    os.rename(new, target)
+
+    modlist = os.path.join(admin, 'ModList.txt')
+    text = ''
+    if os.path.isfile(modlist):
+        with open(modlist, encoding='utf-8') as f:
+            text = f.read()
+    listed = name.lower() in (line.strip().lower() for line in text.splitlines())
+    if not listed:
+        with open(modlist, 'a', encoding='utf-8') as f:
+            f.write(('' if not text or text.endswith('\n') else '\n') + name + '\n')
+    built = time.strftime('%Y-%m-%d %H:%M', time.localtime(os.path.getmtime(os.path.join(build, 'mod.json'))))
+    print('installed %s (built %s), %s ModList.txt. Restart the server to run it'
+          % (target, built, 'already in' if listed else 'added to'))
 
 
 # What makes two project files the same project: the sections, each keyed so that order does not matter
@@ -259,6 +318,13 @@ def main():
     p.add_argument('mod')
     p.add_argument('mods')
     p.set_defaults(fn=cmd_install)
+
+    p = sub.add_parser('ship', help="install and enable the editor's own build of a project on a server")
+    p.add_argument('project', help='project name')
+    p.add_argument('server', help='the folder of the server, the one with Admin/')
+    p.add_argument('--builds', default=default_builds(),
+                   help="Admin/Authoring/builds of the editor's server (default: of the server this MapEditor is on)")
+    p.set_defaults(fn=cmd_ship)
 
     p = sub.add_parser('diff', help='are two project files the same project')
     p.add_argument('a')

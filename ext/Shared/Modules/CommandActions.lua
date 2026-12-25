@@ -23,6 +23,7 @@ function CommandActions:RegisterVars()
 	self.SelectGameObjectCommand = self.SelectGameObject
 	self.EnableGameObjectCommand = self.EnableGameObject
 	self.DisableGameObjectCommand = self.DisableGameObject
+	self.SetSelectableCommand = self.SetSelectable
 	self.SetVariationCommand = self.SetVariation
 	self.SetObjectNameCommand = self.SetObjectName
 	self.SetEBXFieldCommand = self.SetEBXField
@@ -94,10 +95,9 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 				if s_Blueprint == nil and not ServerTransactionManager.m_LoadingInProgress then
 					return nil, CARResponseType.Failure, PlaceError('prefab', s_Asset, s_Error)
 				elseif s_Blueprint == nil then
-					-- A project that loads keeps the prefab with the other parts, because the next save would lose it. The
-					-- prefab gives the part again in another game mode, but without the local changes.
+					-- A project that loads has the prefab with the other parts. Another game mode can have the missing part.
 					local s_What = s_IsChange[l_Part] and 'A local change' or 'A part'
-					ServerTransactionManager:LeaveOutOfLoad(s_What .. " of the prefab '" .. s_Asset .. "'. " .. s_Error, not s_IsChange[l_Part])
+					ServerTransactionManager:LeaveOutOfLoad(s_What .. " of the prefab '" .. s_Asset .. "'. " .. s_Error)
 				end
 			end
 		end
@@ -306,6 +306,31 @@ function CommandActions:DisableGameObject(p_Command, p_UpdatePass)
 		sender = p_Command.sender,
 		type = CARType.DisabledGameObject,
 		gameObjectTransferData = s_GameObjectTransferData,
+	}
+
+	return s_CommandActionResult, CARResponseType.Success
+end
+
+function CommandActions:SetSelectable(p_Command, p_UpdatePass)
+	local s_Data = p_Command.gameObjectTransferData
+
+	if s_Data == nil or type(s_Data.isSelectable) ~= "boolean" then
+		m_Logger:Error("The SetSelectableCommand needs a gameObjectTransferData with isSelectable.")
+		return nil, CARResponseType.Failure
+	end
+
+	if GameObjectManager:SetSelectable(s_Data.guid, s_Data.isSelectable) == false then
+		return nil, CARResponseType.Failure
+	end
+
+	local s_CommandActionResult = {
+		sender = p_Command.sender,
+		type = CARType.SetSelectable,
+		gameObjectTransferData = {
+			guid = s_Data.guid,
+			origin = GameObjectManager:GetGameObject(s_Data.guid).origin,
+			isSelectable = s_Data.isSelectable
+		}
 	}
 
 	return s_CommandActionResult, CARResponseType.Success

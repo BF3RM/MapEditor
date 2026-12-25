@@ -101,7 +101,11 @@
 			:key="view.tab.id"
 			v-show="view.visible"
 			@mousedown.capture="focus(view.tab)"
-			:class="['dock-view', view.tab.panel === 'level' ? 'fx-viewport' : 'dock-tool']"
+			:class="[
+				'dock-view',
+				view.tab.panel === 'level' ? 'fx-viewport' : 'dock-tool',
+				{ 'dock-document': isDocument(view.tab) }
+			]"
 			:style="style(view.rect, 'body')"
 		>
 			<div class="dock-empty" v-if="view.tab.target && !view.target">Object unavailable in this level</div>
@@ -500,6 +504,11 @@ export default class DockHost extends Vue {
 		if (item.panel === 'prefab') name = item.prefabName || '';
 		if (item.asset && session.asset?.id === item.asset) name = session.asset.name;
 		return panels[item.panel].title + (name ? ' - ' + name : '');
+	}
+
+	// InputControls keeps the keys of the level out of these.
+	isDocument(item: Tab) {
+		return panels[item.panel].place === 'document';
 	}
 
 	// The name comes alone, because many open documents leave little room. The tooltip has the whole label.

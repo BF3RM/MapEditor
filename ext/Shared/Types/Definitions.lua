@@ -18,6 +18,8 @@
 ---@field localTransform LinearTransform
 ---@field variation number|nil
 ---@field isEnabled boolean|nil
+---@field isSelectable boolean|nil saved only when it is not that of the parent
+---@field isEditorOnly boolean|nil an object of the level of which only isSelectable changed. A build does not need it.
 ---@field isDeleted boolean|nil
 ---@field parentData table|nil
 ---@field originalRef table|nil

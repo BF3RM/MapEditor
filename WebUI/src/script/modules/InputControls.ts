@@ -9,12 +9,14 @@ import { desktopWindows } from '@/script/modules/DesktopWindows';
 
 export class InputControls {
 	public keys: boolean[] = [];
+	private lastPressed: HTMLElement | null = null;
 
 	constructor(element: HTMLCanvasElement) {
-		element.addEventListener('keydown', this.onCanvasKeyDown.bind(this));
+		// Keys on the window, not the canvas: in game the canvas is a stub that never has the focus.
 		window.addEventListener('keydown', this.onKeyDown.bind(this));
+		window.addEventListener('keyup', this.onKeyUp.bind(this));
+		window.addEventListener('mousedown', (e) => (this.lastPressed = e.target as HTMLElement), true);
 		window.addEventListener('mousemove', this.onMouseMove.bind(this));
-		element.addEventListener('keyup', this.onKeyUp.bind(this));
 		element.addEventListener('mousemove', this.onCanvasMouseMove.bind(this));
 		element.addEventListener('mouseup', this.onMouseUp.bind(this));
 		element.addEventListener('mousedown', this.onMouseDown.bind(this));
@@ -102,49 +104,8 @@ export class InputControls {
 	}
 
 	onKeyUp(e: KeyboardEvent) {
-		const element = e.target as HTMLElement;
-		if (
-			element &&
-			element.tagName &&
-			(element.tagName.toUpperCase() === 'INPUT' || element.tagName.toUpperCase() === 'TEXTAREA')
-		) {
-			return;
-		}
-
 		this.keys[e.which] = false;
-
-		HOTKEYS.filter((hotkey: Hotkey) => hotkey.type === HOTKEY_TYPE.Up).forEach((hotkey: Hotkey) => {
-			if (
-				e.which === hotkey.key &&
-				// EXACT modifier match. The old `needsCtrl ? e.ctrlKey : true` let a
-				// no-modifier hotkey match even while Ctrl was held, so Ctrl+X hit the
-				// bare-X "toggle world space" binding (which comes first in the array and
-				// short-circuits `.every`) instead of Cut. Requiring the modifier state to
-				// match exactly lets Ctrl-combos (Copy/Paste/Cut/Duplicate) resolve.
-				hotkey.needsCtrl === e.ctrlKey &&
-				hotkey.needsShift === e.shiftKey
-			) {
-				hotkey.callback();
-			}
-		});
-	}
-
-	// Keys that should only work when the canvas is focused
-	onCanvasKeyDown(e: KeyboardEvent) {
-		HOTKEYS.filter((hotkey: Hotkey) => hotkey.type === HOTKEY_TYPE.CanvasOnlyDown).forEach((hotkey: Hotkey) => {
-			if (
-				e.which === hotkey.key &&
-				// EXACT modifier match. The old `needsCtrl ? e.ctrlKey : true` let a
-				// no-modifier hotkey match even while Ctrl was held, so Ctrl+X hit the
-				// bare-X "toggle world space" binding (which comes first in the array and
-				// short-circuits `.every`) instead of Cut. Requiring the modifier state to
-				// match exactly lets Ctrl-combos (Copy/Paste/Cut/Duplicate) resolve.
-				hotkey.needsCtrl === e.ctrlKey &&
-				hotkey.needsShift === e.shiftKey
-			) {
-				hotkey.callback();
-			}
-		});
+		this.runHotkey(e, HOTKEY_TYPE.Up);
 	}
 
 	onKeyDown(e: KeyboardEvent) {
@@ -157,24 +118,39 @@ export class InputControls {
 			return;
 		}
 
+		const isHeld = e.repeat || this.keys[e.which];
 		this.keys[e.which] = true;
+		this.runHotkey(e, HOTKEY_TYPE.Down);
+		// A key held since a flight of the camera repeats into the page after it.
+		if (!isHeld && !this.isInDocument(element)) this.runHotkey(e, HOTKEY_TYPE.ViewportDown);
+	}
 
-		HOTKEYS.filter((hotkey: Hotkey) => hotkey.type === HOTKEY_TYPE.Down).every((hotkey: Hotkey) => {
-			if (
-				e.which === hotkey.key &&
-				// EXACT modifier match. The old `needsCtrl ? e.ctrlKey : true` let a
-				// no-modifier hotkey match even while Ctrl was held, so Ctrl+X hit the
-				// bare-X "toggle world space" binding (which comes first in the array and
-				// short-circuits `.every`) instead of Cut. Requiring the modifier state to
-				// match exactly lets Ctrl-combos (Copy/Paste/Cut/Duplicate) resolve.
-				hotkey.needsCtrl === e.ctrlKey &&
-				hotkey.needsShift === e.shiftKey
-			) {
-				hotkey.callback();
-				return false;
-			}
-			return true;
-		});
+	// A weapon, a blueprint or another document has its own keys, and the level behind it must not change. A click
+	// on a part of it that takes no focus leaves the focus on the body.
+	private isInDocument(focused: HTMLElement) {
+		const element = focused === document.body ? this.lastPressed : focused;
+		// The click can have removed what it hit, for example a row of the document that is closed since.
+		return !!element && element.isConnected !== false && !!element.closest?.('.dock-document');
+	}
+
+	/** The page saw no keys during a flight of the camera. `letters` are the keys that are down after it. */
+	public setHeldKeys(letters: string) {
+		this.keys = [];
+		for (const letter of letters) this.keys[letter.charCodeAt(0)] = true;
+	}
+
+	// Runs the first hotkey of this type that matches the event. The modifiers have to match EXACTLY, so a
+	// bare X (toggle world space) does not run on Ctrl+X (cut). A modifier pressed as the key itself says
+	// nothing: ctrlKey is already true in the keydown of Ctrl.
+	private runHotkey(e: KeyboardEvent, type: HOTKEY_TYPE) {
+		const hotkey = HOTKEYS.find(
+			(h: Hotkey) =>
+				h.type === type &&
+				h.key === e.which &&
+				(h.key === KEYCODE.CTRL || h.needsCtrl === e.ctrlKey) &&
+				(h.key === KEYCODE.SHIFT || h.needsShift === e.shiftKey)
+		);
+		if (hotkey) hotkey.callback();
 	}
 
 	public IsKeyDown(keycode: KEYCODE): boolean {

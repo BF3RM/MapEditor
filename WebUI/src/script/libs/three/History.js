@@ -56,7 +56,7 @@ export default class History {
 			cmd.executeSends = 1;
 		}
 		cmd.name = (optionalName !== undefined) ? optionalName : cmd.name;
-		cmd.execute();
+		this.send(cmd, false);
 		cmd.inMemory = true;
 
 		this.lastCmdTime = new Date();
@@ -79,7 +79,7 @@ export default class History {
 		}
 
 		if (cmd !== undefined) {
-			cmd.undo();
+			this.send(cmd, true);
 			this.redos.push(cmd);
 			this.emitChanged(cmd);
 		}
@@ -101,12 +101,33 @@ export default class History {
 		if (cmd !== undefined) {
 			cmd.executeSends = 1;
 			cmd.generation++;
-			cmd.execute();
+			this.send(cmd, false);
 			this.undos.push(cmd);
 			this.emitChanged(cmd);
 		}
 
 		return cmd;
+	}
+
+	/**
+	 * Run a step. VEXT.SendCommand tags what it sends with `sending`, so a refusal finds the entry. A group sends one
+	 * command for each part, and only a refusal of all of them drops it. The undo of a group has no tag: a refusal of
+	 * one part would put the whole group back.
+	 */
+	send(cmd, undo) {
+		const parts = cmd.commands;
+
+		if (parts && !undo) {
+			cmd.executeSends = parts.length;
+		}
+
+		this.sending = parts && undo ? undefined : { id: cmd.id, undo, generation: cmd.generation };
+
+		try {
+			undo ? cmd.undo() : cmd.execute();
+		} finally {
+			this.sending = undefined;
+		}
 	}
 
 	/**

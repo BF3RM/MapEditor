@@ -22,6 +22,7 @@
 			:should-select-node="shouldSelectNode"
 			@node-activate="onHierarchyActivate"
 			@node-toggle-enable="onDelegatedToggleEnable"
+			@node-toggle-raycast="onNodeToggleRaycast($event.node)"
 		>
 			<expandable-tree-slot
 				slot-scope="{ node, tree }"
@@ -33,7 +34,6 @@
 				:nodeText="nodeText(node)"
 				:selected="isTicked(node)"
 				@node:toggle-enable="onNodeToggleEnable"
-				@node:toggle-raycast-enable="onNodeToggleRaycastEnable"
 				@node:toggle-select="onToggleSelect"
 				@node:hover="onNodeHover"
 				@node:hover-end="onNodeHoverEnd"
@@ -56,6 +56,7 @@
 </template>
 
 <script lang="ts">
+import { WEBGL_AVAILABLE } from '@/script/modules/THREEManager';
 import { Component, Ref } from 'vue-property-decorator';
 import EditorComponent from '@/script/components/EditorComponents/EditorComponent.vue';
 import InfiniteTreeComponent from '@/script/components/InfiniteTreeComponent.vue';
@@ -260,16 +261,15 @@ export default class HierarchyComponent extends EditorComponent {
 		const gameObjectGuid = commandActionResult.gameObjectTransferData.guid;
 		const gameObject = (window as any).editor.getGameObjectByGuid(gameObjectGuid);
 
-		// Don't add preview object to hierarchy.
-		if (gameObject.parentData.typeName === 'previewSpawn') return;
-
 		// A re-instantiation (any EBX override) re-emits spawnedGameObject for an object that is
 		// ALREADY in the tree, and this used to graft a second node on for the same guid. One edit
 		// looks harmless; recolouring a map's lights added a few hundred duplicates to a 7000-node
 		// tree, each one making every later getNodeById scan more, until the WebUI stopped
 		// responding and eventually tore itself down mid-run.
 		const existingNode = this.tree.getNodeById(gameObjectGuid.toString());
-		if (existingNode !== null) {
+		if (gameObject.parentData.typeName === 'previewSpawn') {
+			// The preview gets no row. It can come last, after objects that still wait in the queue.
+		} else if (existingNode !== null) {
 			// Its children come before it in the same batch and wait in the queue.
 			existingNode.name = gameObject.getCleanName();
 		} else {
@@ -372,14 +372,14 @@ export default class HierarchyComponent extends EditorComponent {
 		}
 	}
 
-	onNodeToggleRaycastEnable(node: Node) {
+	onNodeToggleRaycast(node: Node) {
 		if (!node.content || !node.content[0]) {
 			return;
 		}
 		const guid = Guid.parse(node.id.toString());
 		if (guid.isEmpty()) return;
 
-		window.editor.ToggleRaycastEnabled(guid, !node.content[0].raycastEnabled);
+		window.editor.SetSelectable(guid, !node.content[0].raycastEnabled);
 	}
 
 	// Multi-select checkbox next to the eye: add/remove this object from the current
@@ -415,6 +415,8 @@ export default class HierarchyComponent extends EditorComponent {
 	private lastHoverTime = 0;
 
 	onNodeHover(nodeId: string) {
+		// Only WebGL draws the highlight. In the game each row under the mouse still walked its object for nothing.
+		if (!WEBGL_AVAILABLE) return;
 		// Throttle: onHighlight/onUnhighlight recurse through children/parents, so doing
 		// it on every pixel of mouse movement over the huge list is wasteful.
 		const now = Date.now();
@@ -426,6 +428,7 @@ export default class HierarchyComponent extends EditorComponent {
 	}
 
 	onNodeHoverEnd() {
+		if (!WEBGL_AVAILABLE) return;
 		window.editor.editorCore.unhighlight();
 	}
 

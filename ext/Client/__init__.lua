@@ -41,6 +41,11 @@ Events:Subscribe('MapEditor:BuildProject', function(p_Build)
 	NetEvents:SendLocal('ProjectManager:Build', s_Build.name, s_Build.isForTest)
 end)
 
+Events:Subscribe('MapEditor:DropUnplacedAndBuild', function(p_Build)
+	local s_Build = json.decode(p_Build)
+	NetEvents:SendLocal('ProjectManager:Build', s_Build.name, s_Build.isForTest, true)
+end)
+
 Events:Subscribe('MapEditor:PageError', function(p_Text)
 	m_Logger:Error('Error in the page: ' .. json.decode(p_Text))
 end)
@@ -119,6 +124,7 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:SetWorldSpace', self, self.OnSetWorldSpace)
 	Events:Subscribe('MapEditor:SetGizmoCenter', self, self.OnSetGizmoCenter)
 	Events:Subscribe('MapEditor:SetGizmoBasis', self, self.OnSetGizmoBasis)
+	Events:Subscribe('MapEditor:SetGizmoHover', self, self.OnSetGizmoHover)
 	Events:Subscribe('MapEditor:SetOverlaySettings', self, self.OnSetOverlaySettings)
 	Events:Subscribe('MapEditor:SetLevelView', self, self.OnSetLevelView)
 	Events:Subscribe('MapEditor:NativePick', self, self.OnNativePick)
@@ -293,6 +299,12 @@ function MapEditorClient:OnSetGizmoBasis(p_Json)
 	end
 end
 
+---@param p_Json string
+function MapEditorClient:OnSetGizmoHover(p_Json)
+	local s_Ok, s_Handle = pcall(function() return json.decode(p_Json) end)
+	m_NativeViewport:SetGizmoHover((s_Ok and type(s_Handle) == 'string') and s_Handle or '')
+end
+
 ---Overlay/gizmo visibility toggles from the viewport header (GH #395).
 ---@param p_Json string
 function MapEditorClient:OnSetOverlaySettings(p_Json)
@@ -318,12 +330,14 @@ local function hitOwner(p_Entity)
 	end
 end
 
+---The object at a hit. One that cannot be selected only when there is no other, so that the click goes on behind it.
 function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 	local s_Guid = hitOwner(p_HitEntity)
 	if s_Guid then return s_Guid end
 
 	local s_Best = ''
 	local s_BestVol = 1e30
+	local s_IsBestSelectable = false
 	-- Grouped level geometry can share one physics body. Resolve the individual object on click.
 	local s_CullSq = 150.0 * 150.0
 	for l_GuidStr, l_GO in pairs(GameObjectManager.m_GameObjects) do
@@ -353,9 +367,12 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 							local vol = (s_AABB.max.x - s_AABB.min.x) *
 								(s_AABB.max.y - s_AABB.min.y) *
 								(s_AABB.max.z - s_AABB.min.z)
-							if vol < s_BestVol then
+							local s_IsSelectable = l_GO.isSelectable ~= false
+							if s_IsSelectable and not s_IsBestSelectable or
+								s_IsSelectable == s_IsBestSelectable and vol < s_BestVol then
 								s_BestVol = vol
 								s_Best = l_GuidStr
+								s_IsBestSelectable = s_IsSelectable
 							end
 						end
 					end)
@@ -366,39 +383,62 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 	return s_Best
 end
 
+-- How many hits on objects that cannot be selected a click goes through. One object can have many: a wall has two sides, and
+-- a ray that starts inside a body can hit it again.
+local MAX_PICK_CASTS = 64
+
+---Calls p_Found with the guid of the first object along a ray, or nil. The ray goes through objects that cannot be selected.
+---@param p_FindOwner function gives the object of a hit of the engine's raycast
+---@param p_Found function for a vehicle it can be called later
+---@param p_Casts integer how many casts are left
+local function findAlongRay(p_From, p_Direction, p_FindOwner, p_Found, p_Casts)
+	local s_Hit = p_Casts > 0 and RaycastManager:Raycast(p_From, p_From + p_Direction * 2000.0, RayCastFlags.DontCheckWater)
+
+	if not s_Hit then
+		p_Found(nil)
+		return
+	end
+
+	local s_Behind = s_Hit.position + p_Direction * 0.1
+
+	local function s_Take(p_Guid)
+		local s_GameObject = p_Guid and GameObjectManager.m_GameObjects[p_Guid]
+
+		if s_GameObject == nil or s_GameObject.isSelectable then
+			p_Found(p_Guid)
+		else
+			findAlongRay(s_Behind, p_Direction, p_FindOwner, p_Found, p_Casts - 1)
+		end
+	end
+
+	if not VehicleOwners:Find(s_Hit, s_Take) then
+		s_Take(p_FindOwner(s_Hit))
+	end
+end
+
 ---Calls p_Found with the guid of the object under the cursor, or nil. A symbol is in front of everything.
 ---@param p_Json string the ray
 ---@param p_FindOwner function gives the object of a hit of the engine's raycast
 ---@param p_Found function for a vehicle it can be called later
 local function findUnderCursor(p_Json, p_FindOwner, p_Found)
-	local s_Ok, s_Guid = pcall(function()
+	local s_Ok = pcall(function()
 		local s_Ray = json.decode(p_Json)
 		local s_From = Vec3(s_Ray.ox, s_Ray.oy, s_Ray.oz)
 		local s_Direction = Vec3(s_Ray.dx, s_Ray.dy, s_Ray.dz)
 		local s_Eye, s_X, s_Y = LevelView:FindCursor(s_From, s_Direction)
+		local s_Symbol = s_Eye and m_NativeViewport:PickSymbol(s_Eye, s_X, s_Y)
 
-		if s_Eye == nil then
-			return nil
-		end
-
-		local s_Symbol = m_NativeViewport:PickSymbol(s_Eye, s_X, s_Y)
-
-		if s_Symbol then
-			return s_Symbol
+		if s_Eye == nil or s_Symbol then
+			p_Found(s_Symbol)
+			return
 		end
 
 		s_From, s_Direction = LevelView:GetRay(s_Eye, s_X, s_Y)
-		local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Direction * 2000.0, RayCastFlags.DontCheckWater)
-
-		if s_Hit == nil then
-			return nil
-		end
-
-		return not VehicleOwners:Find(s_Hit, p_Found) and p_FindOwner(s_Hit)
+		findAlongRay(s_From, s_Direction, p_FindOwner, p_Found, MAX_PICK_CASTS)
 	end)
 
-	if not s_Ok or s_Guid ~= false then
-		p_Found(s_Ok and s_Guid or nil)
+	if not s_Ok then
+		p_Found(nil)
 	end
 end
 

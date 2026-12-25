@@ -13,6 +13,7 @@ function GameObjectTransferData:__init(arg)
 	self.gameEntities = arg.gameEntities
 	self.isDeleted = arg.isDeleted
 	self.isEnabled = arg.isEnabled
+	self.isSelectable = arg.isSelectable
 	self.realm = arg.realm
 	self.creatorName = arg.creatorName
 	self.origin = arg.origin
@@ -33,6 +34,7 @@ function GameObjectTransferData:GetGameObject()
 		transform = self.transform,
 		variation = self.variation,
 		isEnabled = self.isEnabled,
+		isSelectable = self.isSelectable,
 		isDeleted = self.isDeleted,
 		creatorName = self.creatorName,
 		origin = self.origin,

@@ -1,3 +1,4 @@
+import { mergeSpawns } from '@/script/modules/WebUpdates';
 import type { VEXTemulator } from '@/script/modules/VEXTemulator';
 import { CommandActionResult } from '@/script/types/CommandActionResult';
 import { signals } from '@/script/modules/Signals';
@@ -72,6 +73,7 @@ export default class VEXTInterface {
 			SetVariation: signals.setVariation.emit,
 			EnabledGameObject: signals.enabledGameObject.emit,
 			DisabledGameObject: signals.disabledGameObject.emit,
+			SetSelectable: (result: CommandActionResult) => editor.onSetSelectable(result),
 			SetField: signals.setEBXField.emit,
 			TerrainStrokeApplied: (result: CommandActionResult) => editor.terrainBrush.onStrokeApplied(result.raw),
 			TerrainStrokeReverted: (result: CommandActionResult) => editor.terrainBrush.onStrokeReverted(result.raw)
@@ -83,7 +85,7 @@ export default class VEXTInterface {
 			Reply: (payload: { id: number; reply: any }) => this.settle(payload.id, payload.reply),
 			LoadLevel: (levelRaw: string) => editor.gameContext.loadLevel(JSON.parse(levelRaw)),
 			RegisterBlueprints: (blueprintsRaw: string) => editor.blueprintManager.RegisterBlueprints(blueprintsRaw),
-			MouseEnabled: () => editor.threeManager.mouseEnabled(),
+			MouseEnabled: (heldKeys: string) => editor.threeManager.mouseEnabled(heldKeys),
 			SetPlayerName: (name: string) => editor.setPlayerName(name),
 			SetRaycastPosition: (position: IVec3) => editor.setRaycastPosition(Vec3.setFromTable(position)),
 			SetScreenToWorldPosition: (message: SetScreenToWorldTransformMessage) =>
@@ -108,6 +110,8 @@ export default class VEXTInterface {
 				if (payload?.type === 'SpawnGameObjectCommand') {
 					window.LogError(payload.reason);
 					signals.openPanel.emit('output');
+				} else {
+					window.LogError(payload?.type + ' failed: ' + payload?.reason);
 				}
 			},
 			SetAssets: (payload: any) =>
@@ -146,7 +150,7 @@ export default class VEXTInterface {
 	// Lua to WebUI
 
 	public WebUpdateBatch(updates: { path: string; payload: any }[]) {
-		for (const update of updates) {
+		for (const update of mergeSpawns(updates)) {
 			this.Receive(update.path, update.payload);
 		}
 	}
@@ -216,6 +220,7 @@ export default class VEXTInterface {
 
 	public SendCommand(command: VextCommand) {
 		command.sender = editor.playerName;
+		command.history = command.history || editor.history.sending;
 
 		if (this.paused) {
 			window.Log(LOGLEVEL.VERBOSE, 'Out: ' + command.type);

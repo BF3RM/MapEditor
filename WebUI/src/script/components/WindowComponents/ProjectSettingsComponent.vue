@@ -13,6 +13,10 @@
 					<div class="build-line">Project: {{ build.projectName }}</div>
 					<div class="build-line" v-if="build.path">Output folder: {{ build.path }}</div>
 					<div class="build-line" v-if="build.message">{{ build.message }}</div>
+					<div class="build-line" v-if="build.unplaced">
+						Load the project on a level that has these objects, or remove them from the project. Removed
+						objects do not come back.
+					</div>
 				</div>
 				<div class="alert" :class="testAlertClass" v-if="test.status">
 					<div class="build-title">{{ testTitle }}{{ elapsed }}</div>
@@ -38,6 +42,13 @@
 					class="btn btn-lg btn-success"
 				>
 					Retry
+				</button>
+				<button
+					v-if="build.status === 'error' && build.unplaced && canBuild && !testRunning"
+					@click="Build(build.projectName, true)"
+					class="btn btn-lg btn-danger"
+				>
+					Remove Them and Build
 				</button>
 				<button
 					v-if="light.status === 'error' && canTest"
@@ -256,7 +267,9 @@ export default defineComponent({
 				path: '',
 				projectName: '',
 				// the server marks a failure that can pass without changes, such as a build already running
-				retry: false
+				retry: false,
+				// the project has objects that the level could not take
+				unplaced: false
 			},
 			// Test Build plays the latest successful build on the loaded level until Return to Editing.
 			test: { status: '', message: '', canReturn: false } as Required<ProjectTest>,
@@ -449,11 +462,18 @@ export default defineComponent({
 
 		on(
 			'ProjectBuild',
-			(result: { status: 'building' | 'success' | 'error'; message: string; path?: string; retry?: boolean }) => {
+			(result: {
+				status: 'building' | 'success' | 'error';
+				message: string;
+				path?: string;
+				retry?: boolean;
+				unplaced?: boolean;
+			}) => {
 				this.build.status = result.status;
 				this.build.message = result.message || '';
 				this.build.path = result.path || '';
 				this.build.retry = Boolean(result.retry);
+				this.build.unplaced = Boolean(result.unplaced);
 				if (result.status !== 'building') {
 					const succeeded = result.status === 'success';
 					const text = 'Build of ' + this.build.projectName + (succeeded ? ' succeeded' : ' failed');
@@ -658,11 +678,12 @@ export default defineComponent({
 			this.state.visible = true;
 		},
 		/** The server saves the named project and builds that saved revision. */
-		async Build(projectName: string) {
+		async Build(projectName: string, dropUnplaced: boolean = false) {
 			this.build.status = 'building';
 			this.build.message = '';
 			this.build.path = '';
 			this.build.retry = false;
+			this.build.unplaced = false;
 			this.build.projectName = projectName;
 			this.lightStopped = false;
 			this.showBuildWindow(this.buildWindowTitle);
@@ -684,7 +705,10 @@ export default defineComponent({
 				return;
 			}
 			Log(LOGLEVEL.INFO, 'Saving and building project: ' + projectName);
-			window.vext.SendEvent('BuildProject', { name: projectName, isForTest: this.testAfterBuild });
+			window.vext.SendEvent(dropUnplaced ? 'DropUnplacedAndBuild' : 'BuildProject', {
+				name: projectName,
+				isForTest: this.testAfterBuild
+			});
 		},
 		/** 'start' plays the project on the loaded level, after a build when it needs one. 'return' reloads the project. */
 		TestBuild(action: 'start' | 'return') {

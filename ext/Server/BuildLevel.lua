@@ -6,7 +6,7 @@
 -- ProjectLevel writes into a copy of the object's blueprint at level load. The blueprint layer (Apply to Blueprint), vehicle
 -- parts, gameplay edits, connection edits and private surfaces become EbxEdits records of stock containers, which ProjectLevel
 -- writes in place when their partition loads. Anything the build cannot express refuses the whole build and is listed:
--- NoHavok objects, Apply-to-Blueprint copies of older saves,
+-- objects that the level could not take, NoHavok objects, Apply-to-Blueprint copies of older saves,
 -- edited children of custom objects, fields the editor could not serialize and dependencies that did not load.
 -- TerrainBuild prepares the terrain strokes.
 local BuildLevel = {}
@@ -14,6 +14,8 @@ local BuildLevel = {}
 local EbxEdits = require '__shared/EbxEdits'
 
 local ZERO_GUID = '00000000-0000-0000-0000-000000000000'
+-- A build problem names at most this many of the objects that the level could not take.
+local MAX_UNPLACED_NAMES = 20
 
 local PRINTABLE = {}
 for _, l_Type in ipairs({ 'CString', 'Single', 'Float8', 'Float16', 'Float32', 'Float64', 'Int8', 'Int16', 'Int32',
@@ -930,6 +932,30 @@ local function Count(p_Count, p_One, p_Many)
 	return p_Count == 1 and '1 ' .. p_One or p_Count .. ' ' .. p_Many
 end
 
+---Nobody saw these objects in the editor, so a build does not take them in silence.
+local function AddUnplaced(p_Unplaced, p_Problems)
+	local s_Names = { [false] = {}, [true] = {} }
+
+	for _, l_Object in ipairs(p_Unplaced) do
+		local s_Record = l_Object.records[1]
+
+		if not s_Record.isEditorOnly then
+			table.insert(s_Names[l_Object.isChange == true], tostring(s_Record.name) .. ' (' .. s_Record.guid .. ')')
+		end
+	end
+
+	for l_IsChange, l_Text in pairs({ [false] = ' not in the level, because it could not be placed: ',
+		[true] = ' of the level not as the project has it, because the change failed: ' }) do
+		local s_List = s_Names[l_IsChange]
+
+		if #s_List > 0 then
+			local s_More = #s_List > MAX_UNPLACED_NAMES and ' and ' .. #s_List - MAX_UNPLACED_NAMES .. ' more' or ''
+			table.insert(p_Problems, Count(#s_List, 'object', 'objects') .. l_Text ..
+				table.concat(s_List, ', ', 1, math.min(#s_List, MAX_UNPLACED_NAMES)) .. s_More)
+		end
+	end
+end
+
 -- What ties the project to the level it was made in, in the words of the author. Empty for a project of weapons.
 local function LevelParts(p_Save, p_Data, p_HasTerrain)
 	local s_Parts = {}
@@ -1050,13 +1076,15 @@ end
 ---@return table|nil result { name, superbundle, partitions, level, world, terrain, data, where, report }. level is the
 ---request for the map of a project that began with New map (MapProject).
 ---@return string[]|nil problems every reason the project cannot be built
-function BuildLevel.Prepare(p_Save)
+---@param p_Unplaced table[]|nil the objects of the project that the level could not take (ServerTransactionManager:GetUnplaced)
+function BuildLevel.Prepare(p_Save, p_Unplaced)
 	local s_Header = p_Save.header
 	local s_Objects = p_Save.data or {}
 	local s_Problems = {}
 	local s_Superbundle = 'mapeditor_' .. GuidFor('project:' .. tostring(s_Header.projectName)):gsub('-', ''):sub(1, 16)
 
 	local s_Map = MapProject.InSave(p_Save)
+	AddUnplaced(p_Unplaced or {}, s_Problems)
 	local s_Terrain = require('TerrainBuild').Prepare(p_Save, s_Problems)
 
 	-- Every partition gets a fresh guid. References to an editor asset from another partition are mapped to it.
@@ -1152,7 +1180,9 @@ function BuildLevel.Prepare(p_Save)
 			s_Edited = s_Edited + (s_Records and 1 or 0)
 		end
 
-		if s_Placement and s_Placement.problem then
+		if l_Saved.isEditorOnly then
+			-- Nothing of it is in the game.
+		elseif s_Placement and s_Placement.problem then
 			table.insert(s_Problems, s_Label .. ': ' .. s_Placement.problem)
 
 		elseif s_Origin == GameObjectOriginType.Vanilla or s_Placement and #s_Placement.steps == 0 then
