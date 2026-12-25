@@ -6,6 +6,10 @@ local m_Logger = Logger("Editor", false)
 
 local MAX_CAST_DISTANCE = 10000
 local FALLBACK_DISTANCE = 10
+local VIEW_FLAGS = RayCastFlags.DontCheckCharacter | RayCastFlags.DontCheckRagdoll | RayCastFlags.DontCheckPhantoms
+-- In degrees, the first free one is taken.
+local VIEW_PITCHES = { -25, -45, -70 }
+local VIEW_TURNS = { 0, 45, -45, 90, -90, 135, -135, 180 }
 
 function Editor:__init()
 	m_Logger:Write("Initializing EditorClient")
@@ -127,6 +131,34 @@ function Editor:OnLevelPoint(p_Json)
 		position = { x = s_Point.x, y = s_Point.y, z = s_Point.z },
 		normal = s_Normal and { x = s_Normal.x, y = s_Normal.y, z = s_Normal.z } or nil
 	})
+end
+
+---The WebUI asks for angles from which nothing stands between the camera and a sphere, near the present angle.
+---@param p_Json string { id, point, radius, distance }
+function Editor:OnFreeView(p_Json)
+	local s_Request = json.decode(p_Json)
+	local s_Point = Vec3(s_Request.point.x, s_Request.point.y, s_Request.point.z)
+	local s_Back = ClientUtils:GetCameraTransform().forward
+	local s_Yaw = math.deg(math.atan(s_Back.x, s_Back.z))
+
+	for _, l_Pitch in ipairs(VIEW_PITCHES) do
+		for _, l_Turn in ipairs(VIEW_TURNS) do
+			local s_Pitch, s_Turned = math.rad(l_Pitch), math.rad(s_Yaw + l_Turn)
+			local s_Direction = Vec3(math.sin(s_Turned) * math.cos(s_Pitch), -math.sin(s_Pitch),
+				math.cos(s_Turned) * math.cos(s_Pitch))
+			local s_Edge = s_Point + s_Direction * s_Request.radius
+			local s_Eye = s_Point + s_Direction * s_Request.distance
+
+			-- Both ways, because a ray that starts inside of an object does not hit it.
+			if RaycastManager:Raycast(s_Edge, s_Eye, VIEW_FLAGS) == nil and
+				RaycastManager:Raycast(s_Eye, s_Edge, VIEW_FLAGS) == nil then
+				WebUpdater:Reply(s_Request.id, { pitch = l_Pitch, yaw = s_Yaw + l_Turn })
+				return
+			end
+		end
+	end
+
+	WebUpdater:Reply(s_Request.id, { pitch = VIEW_PITCHES[1], yaw = s_Yaw })
 end
 
 function Editor:CameraHasMoved()

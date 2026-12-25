@@ -152,7 +152,6 @@ SECTIONS = {
     'blueprintLayer': lambda v: {str(e.get('blueprintGuid')).upper(): e.get('overrides') for e in v or []},
     'terrainEdits': lambda v: [{'op': t.get('op'), 'dabs': t.get('dabs')} for t in v or []],
     'assets': lambda v: {e.get('name'): e.get('recipe') for e in v or []},
-    'vehicleParts': lambda v: {str(e.get('blueprintGuid')).upper(): e.get('data') for e in v or []},
 }
 
 

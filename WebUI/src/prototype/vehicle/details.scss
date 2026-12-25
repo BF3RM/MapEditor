@@ -1,0 +1,65 @@
+// Shared by the pages in the Details panel.
+@import '../weapon/controls';
+
+.line {
+	display: flex;
+	align-items: center;
+	min-height: 28px;
+}
+.label {
+	flex: 0 0 40%;
+	min-width: 0;
+	padding-right: 6px;
+	box-sizing: border-box;
+	color: #abb3bd;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.section {
+	margin: 10px 0 2px;
+	font-weight: 700;
+}
+.link {
+	color: #65b5ed;
+	cursor: pointer;
+}
+.link:hover {
+	text-decoration: underline;
+}
+.small {
+	margin: 4px 0;
+	line-height: 17px;
+}
+.wrap {
+	flex-wrap: wrap;
+}
+.wrap .button {
+	margin: 0 6px 6px 0;
+}
+.item {
+	display: flex;
+	align-items: center;
+	min-height: 28px;
+	padding: 0 6px;
+	border-radius: 3px;
+	cursor: pointer;
+}
+.item:hover {
+	background-color: #30353b;
+}
+.item.on {
+	background-color: #2f4b63;
+}
+.cut {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.attention {
+	flex: 0 0 auto;
+	margin-left: 6px;
+	color: #f2b354;
+	font-weight: 700;
+}

@@ -39,22 +39,6 @@ function MessageActions:RegisterVars()
 	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
 	self.ListAssetsMessage = self.ListAssets
 	self.ListAssetVersionsMessage = self.ListAssetVersions
-	-- Vehicle parts (server-side VehiclePartManager): { vehicle, ops } / { vehicle }, answered with
-	-- MapEditorClient:VehiclePartResult.
-	self.VehiclePartEditMessage = self.VehiclePartEdit
-	self.VehiclePartDescribeMessage = self.VehiclePartDescribe
-end
-
----{ vehicle = blueprint name or guid, ops = [...] } (VehiclePartManager:Edit)
-function MessageActions:VehiclePartEdit(p_Message)
-	NetEvents:SendLocal('VehiclePartManager:Edit', json.encode({ vehicle = p_Message.vehicle, ops = p_Message.ops }))
-	return CARResponseType.Success
-end
-
----{ vehicle } -> its chassis components and current parts (the picker's data)
-function MessageActions:VehiclePartDescribe(p_Message)
-	NetEvents:SendLocal('VehiclePartManager:Describe', json.encode({ vehicle = p_Message.vehicle }))
-	return CARResponseType.Success
 end
 
 ---{ name, members?, connections?, ops? }

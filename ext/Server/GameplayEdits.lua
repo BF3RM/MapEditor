@@ -12,11 +12,8 @@
 --- * A copied record (a new weapon, a record that one weapon got for itself) follows the record it was made from, field
 ---   by field, until it has a change of its own there. The stock value of such a change is the inherited one.
 --- * A record that the author made from another one (GameplayOp:Copy) keeps the values of that moment (KeepValues).
---- * Anything owned by a VehicleBlueprint partition, any edit made from a vehicle document and any
----   spawner placement field is a draft. The project build carries it. For a vehicle definition an
----   explicit Apply swaps a modified copy of the owning container in on the server only
----   (EbxEdits.Replace), which is the method VehiclePreview measured safe for new spawns. The blueprint
----   and its root Object are never swapped (VehiclePreview.lua explains the crash).
+--- * Vehicle data is written in place too. When the vehicles that stand in the level cannot take a value, new ones take
+---   their places (VehicleRecords). A new vehicle is a copy with all records of the source's partition.
 --- * Entities of a level are drafts for the build only: most read their data once, when they are created.
 ---
 ---Requests arrive from the WebUI through ext/Client/Gameplay.lua. Replies and pushes go back through
@@ -26,8 +23,11 @@
 GameplayEdits = class 'GameplayEdits'
 
 local EbxEdits = require '__shared/EbxEdits'
+local ProjectLevel = require '__shared/ProjectLevel'
 
 local m_Logger = Logger('GameplayEdits', false)
+
+GameplayEdits.REMOVED_ERROR = 'This was removed. Redo brings it back.'
 
 -- The two records of a shot's round, which only change together.
 local ROUND_FIELDS = { ['Shot.Projectile'] = 'Shot.ProjectileData', ['Shot.ProjectileData'] = 'Shot.Projectile' }
@@ -51,9 +51,8 @@ function GameplayEdits:__init()
 end
 
 function GameplayEdits:RegisterVars()
-	-- Change id -> change. A change is gear-shell's GameplayChange plus `draft`, `applied` (the value
-	-- an explicit vehicle Apply put in the game), `partitionGuid` (the real owning partition) and
-	-- `type`, `enum`, `ref` of the leaf.
+	-- Change id -> change. A change is gear-shell's GameplayChange plus `draft` (only the build has it), `partitionGuid`
+	-- (the real owning partition) and `type`, `enum`, `ref` of the leaf.
 	self.m_Changes = {}
 	-- Change ids in the order they were first made, which is also the apply order of the records.
 	self.m_Order = {}
@@ -61,7 +60,9 @@ function GameplayEdits:RegisterVars()
 	-- records, copies }. records are the EbxEdits records that make it. copies has { instance, source, sourcePartition, own }
 	-- for every container they make, the entry's own instance first. own lists the fields that never follow the source,
 	-- because the copy has a value of its own there from the start, see ALL_FIELDS. source is nil for a record made from nothing. owner
-	-- is the unlock of the weapon that the record belongs to. A new weapon also has name and parts (the guids by role).
+	-- is the unlock of the weapon or the blueprint of the vehicle that the record belongs to. A new weapon also has name and
+	-- parts (the guids by role). A new vehicle and a record that belongs to a vehicle have vehicle, the reference to its
+	-- blueprint.
 	self.m_Duplicates = {}
 	-- Guid of a copied container -> { entry, source, sourcePartition, own (set) }, for the entries above.
 	self.m_Copies = {}
@@ -70,6 +71,8 @@ function GameplayEdits:RegisterVars()
 	self.m_Undone = {}
 	-- EbxEdits records that wait for Flush.
 	self.m_Pending = {}
+	-- True when the state of a vehicle changed since the last Flush.
+	self.m_HasVehicleChanges = false
 	-- Why records of m_Duplicates could not be made in this level.
 	self.m_CopyErrors = {}
 end
@@ -160,6 +163,8 @@ local function m_ParseField(p_Field)
 	return s_Path
 end
 
+GameplayEdits.PathOf = m_ParseField
+
 ---The field that m_ParseField gives p_Path for.
 local function m_FieldOf(p_Path)
 	local s_Field = ''
@@ -208,6 +213,8 @@ local function m_Find(p_Partition, p_Instance)
 	return EbxEdits.Find({ partition = p_Partition, instance = p_Instance })
 end
 
+local CONNECTIONS = { PropertyConnections = true, LinkConnections = true, EventConnections = true }
+
 local function m_PrimaryOf(p_Partition)
 	local s_Primary = nil
 
@@ -226,23 +233,7 @@ local function m_PrimaryOf(p_Partition)
 	return s_Primary
 end
 
-function GameplayEdits:IsVehiclePartition(p_Partition)
-	local s_Primary = p_Partition ~= nil and m_PrimaryOf(p_Partition) or nil
-
-	return s_Primary ~= nil and s_Primary.typeInfo.name == 'VehicleBlueprint'
-end
-
----True for the Object of the partition's primary blueprint, the container live entities are built from.
-function GameplayEdits:IsRootObject(p_Partition, p_Instance)
-	local s_Primary = m_PrimaryOf(p_Partition)
-	local s_Root = nil
-
-	pcall(function() s_Root = tostring(s_Primary.object.instanceGuid):lower() end)
-
-	return s_Root ~= nil and s_Root == tostring(p_Instance):lower()
-end
-
----The unmodified container for an instance, also after an Apply replaced it.
+---The unmodified container for an instance, also after EbxEdits.Replace swapped another in.
 function GameplayEdits:BaseContainer(p_Partition, p_Instance)
 	local s_Container = m_Find(p_Partition, p_Instance)
 
@@ -262,7 +253,8 @@ function GameplayEdits:ResolveTarget(p_Partition, p_Instance, p_Field)
 		return nil, 'instance ' .. tostring(p_Instance) .. ' is not loaded'
 	end
 
-	if s_Container:Is('Blueprint') then
+	-- A vehicle that is made again has new connections.
+	if s_Container:Is('Blueprint') and not (s_Container:Is('VehicleBlueprint') and CONNECTIONS[p_Field]) then
 		return nil, 'blueprint fields are not editable here: edit the data it points at'
 	end
 
@@ -330,13 +322,6 @@ local function m_RefreshState(p_Change)
 	elseif p_Change.kind == 'level' then
 		p_Change.live = false
 		p_Change.note = 'Runs in game after a build'
-	elseif p_Change.scope == 'placement' then
-		p_Change.live = false
-		p_Change.note = 'Build; current spawner keeps its data'
-	elseif p_Change.draft then
-		p_Change.live = p_Change.applied ~= nil and m_Equal(p_Change.applied, p_Change.value)
-		p_Change.note = p_Change.live and 'Applied for new spawns' or
-			(p_Change.applied ~= nil and 'Apply again for new spawns' or 'Draft: Build or Apply for new spawns')
 	else
 		p_Change.live = p_Change.clientError == nil
 		p_Change.note = p_Change.clientError
@@ -346,11 +331,14 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Engine state
 
-function GameplayEdits:Broadcast(p_Ops, p_Player)
+---@param p_Exchange table|nil from VehicleRecords:TakeExchange
+function GameplayEdits:Broadcast(p_Ops, p_Player, p_Exchange)
+	local s_Message = json.encode({ records = p_Ops, exchange = p_Exchange })
+
 	if p_Player ~= nil then
-		NetEvents:SendToLocal('GameplayEdits:Apply', p_Player, json.encode(p_Ops))
+		NetEvents:SendToLocal('GameplayEdits:Apply', p_Player, s_Message)
 	else
-		NetEvents:BroadcastLocal('GameplayEdits:Apply', json.encode(p_Ops))
+		NetEvents:BroadcastLocal('GameplayEdits:Apply', s_Message)
 	end
 end
 
@@ -367,10 +355,22 @@ end
 
 ---Sends what the server wrote since the last call to every client.
 function GameplayEdits:Flush()
-	if #self.m_Pending > 0 then
-		self:Broadcast(self.m_Pending)
+	-- The copies of one step are one entry, because a level has room for few.
+	RegisteredCopies:Flush()
+
+	if self.m_HasVehicleChanges then
+		self.m_HasVehicleChanges = false
+		RegisteredCopies:SetValues(self:LiveRecords(true))
+	end
+
+	local s_Exchange = VehicleRecords:TakeExchange()
+
+	if #self.m_Pending > 0 or s_Exchange ~= nil then
+		self:Broadcast(self.m_Pending, nil, s_Exchange)
 		self.m_Pending = {}
 	end
+
+	VehicleRecords:ChangePlaces()
 end
 
 ---Write a live value on the server and, at the next Flush, on every client.
@@ -382,12 +382,20 @@ function GameplayEdits:WriteLive(p_Target, p_Field, p_Value, p_Id)
 		return false, 'instance ' .. tostring(p_Target.instance) .. ' is not loaded'
 	end
 
-	local s_Record = m_FieldRecord(p_Target, p_Field, p_Value, p_Id)
-	local s_Done, s_Error = EbxEdits.Write(s_Container, s_Record)
+	VehicleRecords:BeforeWrite(s_Container, m_ParseField(p_Field))
 
-	if not s_Done then
-		return false, s_Error
+	local s_Record = m_FieldRecord(p_Target, p_Field, p_Value, p_Id)
+
+	if not VehicleRecords:Hold(s_Container, s_Record) then
+		local s_Done, s_Error = EbxEdits.Write(s_Container, s_Record)
+
+		if not s_Done then
+			return false, s_Error
+		end
 	end
+
+	local s_Entry = self:EntryOf(p_Target.instance)
+	self.m_HasVehicleChanges = self.m_HasVehicleChanges or s_Entry ~= nil and s_Entry.vehicle ~= nil
 
 	table.insert(self.m_Pending, s_Record)
 
@@ -408,6 +416,12 @@ function GameplayEdits:CurrentValue(p_Target, p_Field)
 		return nil, 'instance ' .. tostring(p_Target.instance) .. ' is not loaded'
 	elseif s_Path == nil then
 		return nil, s_Error
+	end
+
+	local s_Held = VehicleRecords:HeldValue(p_Target.instance, s_Path)
+
+	if s_Held ~= nil then
+		return AssetFactory.DeepCopyTable(s_Held)
 	end
 
 	local s_Resolved, s_ResolveError = EbxEdits.Resolve(s_Container, s_Path)
@@ -814,37 +828,6 @@ function GameplayEdits:Propagate(p_Instance, p_Field)
 	end
 end
 
----The record that swaps a copy of a vehicle container carrying p_Value in for new spawns.
-local function m_ReplaceRecord(p_Change, p_Value)
-	local s_Record = m_SetRecord(p_Change, p_Value)
-	s_Record.replace = true
-	return s_Record
-end
-
----Swap a copy of a vehicle container carrying p_Value (the applied value, or the stock one when the
----Apply is taken back) in for new spawns, on the server and every client.
----@return boolean ok, string|nil error
-function GameplayEdits:ReplaceLive(p_Change, p_Value)
-	local s_Container = m_Find(p_Change.partition, p_Change.instance)
-
-	if s_Container == nil then
-		return false, 'instance ' .. tostring(p_Change.instance) .. ' is not loaded'
-	end
-
-	local s_Record = m_ReplaceRecord(p_Change, p_Value)
-	local s_Copy, s_Error = EbxEdits.Replace(s_Container, function(p_Copy)
-		return EbxEdits.Write(p_Copy, s_Record)
-	end)
-
-	if s_Copy == nil then
-		return false, s_Error
-	end
-
-	self:Broadcast({ s_Record })
-
-	return true
-end
-
 ---Make `p_State` (a change, or nil for none) the state of field `p_Id` and bring the game in line.
 ---@return boolean ok, string|nil error
 function GameplayEdits:SetState(p_Id, p_State)
@@ -857,6 +840,7 @@ function GameplayEdits:SetState(p_Id, p_State)
 
 	local s_IsLive = not s_Info.draft and not s_Info.missing and s_Info.scope ~= 'note'
 	local s_Field = s_Info.field
+	self.m_HasVehicleChanges = self.m_HasVehicleChanges or s_Info.kind == 'vehicle'
 
 	-- A change in conflict wrote nothing, so without it the field keeps the loaded value.
 	local s_Conflict = p_State ~= nil and p_State.conflict ~= nil and p_State or p_State == nil and s_Old.conflict ~= nil and s_Old or nil
@@ -904,24 +888,6 @@ function GameplayEdits:SetState(p_Id, p_State)
 		end
 
 		self:Propagate(s_Info.instance, s_Field)
-	end
-
-	local s_OldApplied = s_Old ~= nil and s_Old.applied or nil
-	local s_NewApplied = p_State ~= nil and p_State.applied or nil
-
-	if s_Info.draft and not m_Equal(s_OldApplied, s_NewApplied) then
-		local s_Ok, s_Error = self:ReplaceLive(s_Info, s_NewApplied == nil and s_Info.stock or s_NewApplied)
-
-		if not s_Ok then
-			-- Leave the field as it was: the game did not change.
-			self.m_Changes[p_Id] = s_Old
-
-			if s_Old ~= nil and p_State == nil then
-				table.insert(self.m_Order, p_Id)
-			end
-
-			return false, s_Error
-		end
 	end
 
 	return true
@@ -1000,7 +966,7 @@ local function m_Normalize(p_Target, p_Value)
 	return s_List
 end
 
-local EDIT_SCOPES = { shared = true, weapon = true, private = true, placement = true }
+local EDIT_SCOPES = { shared = true, weapon = true, vehicle = true, private = true, placement = true }
 
 ---@param p_Args table partition, instance, field, value, scope, kind, path and extra (fields for the change)
 ---@return table|nil steps, string|nil error
@@ -1032,6 +998,11 @@ function GameplayEdits:Edit(p_Args, p_Author)
 
 	local s_Owner = { partition = tostring(p_Args.partition):lower(), instance = tostring(p_Args.instance):lower() }
 	local s_Holding, s_Whole = self:HoldingValue(s_Owner, p_Args.field)
+	local s_Refusal = VehicleRecords:Refusal(s_Owner, p_Args.field, s_Value)
+
+	if s_Refusal ~= nil then
+		return nil, s_Refusal
+	end
 
 	if s_Whole ~= nil then
 		m_SetPart(s_Whole, s_Holding, p_Args.field, s_Value)
@@ -1065,7 +1036,7 @@ function GameplayEdits:Edit(p_Args, p_Author)
 			array = s_IsArray or nil,
 			enum = s_Type.enum == true or nil,
 			ref = EbxEdits.IsA(s_Type, 'DataContainer') or nil,
-			draft = p_Args.kind == 'vehicle' or s_Scope == 'placement' or self:IsVehiclePartition(s_Resolved.partitionGuid),
+			draft = p_Args.kind == 'level',
 		}
 		s_New.label = m_Label(s_New)
 
@@ -1084,7 +1055,8 @@ function GameplayEdits:Edit(p_Args, p_Author)
 	s_New.scope = s_Scope
 	s_New.author = p_Author
 	s_New.seq = ProjectManager:NextEditSeq()
-	s_New.redirect = p_Args.extra ~= nil and p_Args.extra.redirect or nil
+	-- What the author chose stays a change when it is pointed at a copy later.
+	s_New.redirect = p_Args.extra ~= nil and p_Args.extra.redirect and (s_Old == nil or s_Old.redirect) or nil
 
 	-- The saved stock value is not the one in the game now.
 	if s_New.conflict ~= nil then
@@ -1098,7 +1070,7 @@ function GameplayEdits:Edit(p_Args, p_Author)
 	s_New.clientErrorPlayer = nil
 
 	-- Setting a field back to its stock value removes the change.
-	if m_Equal(s_New.value, s_New.stock) and s_New.applied == nil then
+	if m_Equal(s_New.value, s_New.stock) then
 		s_New = nil
 	end
 
@@ -1109,14 +1081,13 @@ function GameplayEdits:Edit(p_Args, p_Author)
 	return s_Steps
 end
 
-function GameplayEdits:Reset(p_Args)
-	local s_Old = self.m_Changes[p_Args.change]
+function GameplayEdits:Reset(p_Change)
+	local s_Old = self.m_Changes[p_Change]
 
 	if s_Old == nil then
-		return nil, 'no change ' .. tostring(p_Args.change)
+		return nil, 'no change ' .. tostring(p_Change)
 	end
 
-	-- A reset vehicle field also leaves the game: a nil state drops its applied value.
 	local s_Steps = { { id = s_Old.id, before = s_Old, after = nil } }
 	local s_Other = ROUND_FIELDS[s_Old.field] and
 		self.m_Changes[s_Old.id:sub(1, -#s_Old.field - 1) .. ROUND_FIELDS[s_Old.field]]
@@ -1168,38 +1139,6 @@ function GameplayEdits:UseOwnCopies(p_Op, p_Change)
 	local s_Ok, s_Error = Visit(p_Op:Get(p_Change, p_Change.field), p_Change.field)
 
 	return s_Ok and true or nil, s_Error
-end
-
-function GameplayEdits:Apply(p_Args, p_Author)
-	local s_Old = self.m_Changes[p_Args.change]
-
-	if s_Old == nil then
-		return nil, 'no change ' .. tostring(p_Args.change)
-	end
-
-	if not s_Old.draft then
-		return nil, 'this change is already live'
-	end
-
-	if s_Old.scope == 'placement' then
-		return nil, 'spawner fields apply through Build; the current spawner keeps its data'
-	end
-
-	if s_Old.missing or s_Old.conflict ~= nil then
-		return nil, s_Old.note
-	end
-
-	if self:IsRootObject(s_Old.partitionGuid, s_Old.instance) then
-		return nil, 'fields of the root Object stay a draft until Build: swapping that container under live ' ..
-			'vehicles kills the client'
-	end
-
-	local s_New = m_Copy(s_Old)
-	s_New.applied = s_New.value
-	s_New.author = p_Author
-	s_New.seq = ProjectManager:NextEditSeq()
-
-	return { { id = s_Old.id, before = s_Old, after = s_New } }
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1259,10 +1198,15 @@ function GameplayEdits:OriginalOf(p_Record)
 	return s_Record
 end
 
----The document that shows a copy: that of the weapon it belongs to, or of the round.
+---The document that shows a copy: that of the weapon or the vehicle it belongs to, or of the round.
 ---@return table args kind, path and scope for a GameplayOp
 function GameplayEdits:DocumentOf(p_Instance)
 	local s_Entry = self:EntryOf(p_Instance)
+
+	if s_Entry.vehicle ~= nil then
+		return { kind = 'vehicle', path = GameplayCatalog:Path(EbxEdits.Find(s_Entry.vehicle)), scope = 'vehicle' }
+	end
+
 	local s_Weapon = s_Entry.parts ~= nil and s_Entry.instance or s_Entry.owner
 
 	if s_Weapon == nil then
@@ -1300,10 +1244,10 @@ function GameplayEdits:CopyEntry(p_Target, p_Name, p_Owner, p_Author, p_IsReplac
 	local s_Partition = tostring(s_Source.partitionGuid):lower()
 	local s_Type = s_Source.typeInfo.name
 
-	if self:IsVehiclePartition(s_Partition) then
-		return nil, 'vehicle definitions cannot have private copies: their network identity cannot be created at runtime'
-	elseif s_Type == 'SoldierWeaponBlueprint' or s_Type == 'SoldierWeaponUnlockAsset' then
+	if s_Type == 'SoldierWeaponBlueprint' or s_Type == 'SoldierWeaponUnlockAsset' then
 		return nil, 'a weapon is copied as a whole with createWeapon'
+	elseif s_Type == 'VehicleBlueprint' then
+		return nil, 'a vehicle is copied as a whole with createVehicle'
 	end
 
 	local s_Guid = m_NewGuid()
@@ -1369,7 +1313,7 @@ function GameplayEdits:KeepValues(p_Entry)
 		local s_Own = m_Set(l_Copy.own)
 		local s_Changes = self:ChangesOf(l_Copy.instance)
 
-		for _, l_Change in ipairs(self:EffectiveChanges(l_Copy.source, s_Memo)) do
+		for _, l_Change in ipairs(l_Copy.source ~= nil and self:EffectiveChanges(l_Copy.source, s_Memo) or {}) do
 			local s_Path = m_ParseField(l_Change.field)
 			local s_IsLive = l_Change.conflict == nil and not l_Change.draft
 			-- With a change inside the array the copy has the elements of its own array.
@@ -1549,6 +1493,117 @@ function GameplayEdits:WeaponEntry(p_Args, p_Author)
 	return s_Entry
 end
 
+-- Adds the instances that a value leads to.
+local function m_AddReferences(p_Value, p_Instances)
+	if type(p_Value) ~= 'table' then
+		return
+	end
+
+	if p_Value.instance ~= nil then
+		p_Instances[tostring(p_Value.instance):lower()] = true
+	end
+
+	for _, l_Value in pairs(p_Value) do
+		m_AddReferences(l_Value, p_Instances)
+	end
+end
+
+---An entry for a new vehicle: a copy of the blueprint with every record of its partition. Records of other partitions stay
+---shared with the source until GameplayOp:Own copies them.
+---@return table|nil entry, string|nil error
+function GameplayEdits:VehicleEntry(p_Vehicle, p_Name, p_Author)
+	local s_Name = type(p_Name) == 'string' and p_Name:match('^%s*(.-)%s*$') or ''
+
+	if s_Name == '' then
+		return nil, 'Give the vehicle a name.'
+	end
+
+	for _, l_Entry in ipairs(self.m_Duplicates) do
+		if l_Entry.type == 'VehicleBlueprint' and l_Entry.name:lower() == s_Name:lower() then
+			return nil, 'There is already a vehicle called ' .. l_Entry.name .. '.'
+		end
+	end
+
+	local s_Source, s_Error = VehicleRecords:Blueprint(p_Vehicle)
+
+	if s_Source == nil then
+		return nil, s_Error
+	end
+
+	local s_Target = EbxEdits.Reference(s_Source)
+	local s_Guid = m_NewGuid()
+	local s_Members = EbxEdits.Members(s_Source)
+	local s_IsMember = {}
+	local s_Copies = { m_CopyOf(s_Guid, s_Source, { 'name' }) }
+
+	for _, l_Member in ipairs(s_Members) do
+		s_IsMember[tostring(l_Member.instanceGuid)] = true
+		-- The object is the second copy, as in CopyEntry.
+		table.insert(s_Copies, l_Member.instanceGuid == s_Source.object.instanceGuid and 2 or #s_Copies + 1,
+			m_CopyOf(EbxEdits.CopyGuid(s_Guid, l_Member.instanceGuid):lower(), l_Member, {}))
+	end
+
+	-- What the project gave the fields of the source that lead to its records. Some of these are parts that the author
+	-- added, and the copies of a level are made before its changes.
+	local s_With = {}
+	local s_Memo = {}
+
+	-- The fields that lead to other records of the vehicle lead to their copies.
+	for _, l_Copy in ipairs(s_Copies) do
+		local s_IsOwn = m_Set(l_Copy.own)
+
+		EbxEdits.References(m_Find(l_Copy.sourcePartition, l_Copy.source), function(p_Path, p_Container)
+			if s_IsMember[tostring(p_Container.instanceGuid)] and not s_IsOwn[p_Path[1]] then
+				s_IsOwn[p_Path[1]] = true
+				table.insert(l_Copy.own, p_Path[1])
+			end
+		end)
+
+		for _, l_Change in ipairs(self:EffectiveChanges(l_Copy.source, s_Memo)) do
+			local s_Path = m_ParseField(l_Change.field)
+
+			if s_IsOwn[s_Path[1]] and l_Change.conflict == nil and not l_Change.draft and not l_Change.missing then
+				table.insert(s_With, { op = 'set', target = { partition = l_Copy.sourcePartition, instance = l_Copy.source },
+					path = s_Path, value = AssetFactory.DeepCopyTable(l_Change.value) })
+			end
+		end
+	end
+
+	local s_IsNeeded = {}
+
+	for _, l_Record in ipairs(s_With) do
+		m_AddReferences(l_Record, s_IsNeeded)
+	end
+
+	-- A level can make the records that these values lead to after this copy. A newer one can be a copy of an older one.
+	for i = #self.m_Duplicates, 1, -1 do
+		if s_IsNeeded[self.m_Duplicates[i].instance] then
+			local s_Record = self.m_Duplicates[i].records[1]
+			table.insert(s_With, 1, AssetFactory.DeepCopyTable(s_Record))
+			m_AddReferences(s_Record.target, s_IsNeeded)
+		end
+	end
+
+	return {
+		partition = s_Target.partition,
+		instance = s_Guid,
+		source = s_Target.instance,
+		type = 'VehicleBlueprint',
+		name = s_Name,
+		label = 'New vehicle ' .. s_Name,
+		vehicle = { partition = s_Target.partition, instance = s_Guid },
+		author = p_Author,
+		seq = ProjectManager:NextEditSeq(),
+		records = { { op = 'duplicate', target = s_Target, guid = s_Guid, register = true, with = s_With, edits = {
+			{ op = 'copy', path = {}, follow = 'partition' },
+			{ op = 'set', path = { 'name' }, value = 'Vehicles/' .. s_Guid .. '/' .. s_Name:gsub('[^%w_]', '') },
+			-- The kill feed finds its name and picture by this number (ProjectLevel.SetWeaponMenu).
+			{ op = 'set', path = { 'object', 'hudData', 'vehicleItemHash' }, value = tonumber(s_Guid:sub(1, 8), 16) },
+		} } },
+		copies = s_Copies,
+	}
+end
+
 ---@return any value a copy of what NoteStep saved
 function GameplayEdits:NoteValue(p_Weapon, p_Key)
 	local s_Note = self.m_Changes[m_FieldKey(p_Weapon.partition, p_Weapon.instance, '@' .. p_Key)]
@@ -1670,9 +1725,7 @@ end
 ---@return boolean ok, string|nil error
 function GameplayEdits:MakeCopies(p_Entry)
 	if m_IsRegistered(p_Entry) then
-		local s_Why = RegisteredCopies:Add({ (m_SplitRecords(p_Entry)) })[1]
-
-		return s_Why == nil, s_Why
+		return RegisteredCopies:Make((m_SplitRecords(p_Entry)))
 	end
 
 	local s_Copy, s_Error = EbxEdits.Duplicate(p_Entry.records[1])
@@ -1688,6 +1741,7 @@ end
 
 function GameplayEdits:TrackCopies(p_Entry)
 	table.insert(self.m_Duplicates, p_Entry)
+	self.m_HasVehicleChanges = self.m_HasVehicleChanges or p_Entry.vehicle ~= nil
 
 	for _, l_Copy in ipairs(p_Entry.copies) do
 		self.m_Copies[l_Copy.instance] = { entry = p_Entry, source = l_Copy.source, sourcePartition = l_Copy.sourcePartition,
@@ -1759,7 +1813,7 @@ function GameplayEdits:FollowSources(p_Entry)
 			end
 		end
 
-		if self.KeepsValues(l_Copy) then
+		if l_Copy.source ~= nil and self.KeepsValues(l_Copy) then
 			self:DropLaterChanges(l_Copy)
 		end
 	end
@@ -1770,9 +1824,11 @@ function GameplayEdits:RemoveDuplicate(p_Record)
 		if l_Record.instance == p_Record.instance then
 			-- The copy stays in memory unreferenced: removing an instance from a partition is not safe.
 			table.remove(self.m_Duplicates, i)
+			self.m_HasVehicleChanges = self.m_HasVehicleChanges or l_Record.vehicle ~= nil
 
 			for _, l_Copy in ipairs(l_Record.copies) do
-				self.m_Undone[l_Copy.instance] = { source = l_Copy.source, fields = {} }
+				self.m_Undone[l_Copy.instance] = { source = l_Copy.source, fields = {},
+					isItem = l_Record.name ~= nil and l_Copy.instance == l_Record.instance }
 				self.m_Copies[l_Copy.instance] = nil
 			end
 
@@ -1827,9 +1883,7 @@ function GameplayEdits:StepConflict(p_Step, p_Expected, p_OwnIds)
 				end
 			end
 
-			local _, s_Kept = m_SplitRecords(l_Entry)
-
-			if not p_OwnIds[l_Entry.instance] and m_PointsAt(s_Kept, s_Guids) then
+			if not p_OwnIds[l_Entry.instance] and m_PointsAt(l_Entry.records, s_Guids) then
 				return l_Entry.label .. ' uses the copy'
 			end
 		end
@@ -1860,8 +1914,7 @@ function GameplayEdits:StepConflict(p_Step, p_Expected, p_OwnIds)
 		return nil
 	end
 
-	if s_Current ~= nil and s_Expected ~= nil and m_Equal(s_Current.value, s_Expected.value) and
-		m_Equal(s_Current.applied, s_Expected.applied) then
+	if s_Current ~= nil and s_Expected ~= nil and m_Equal(s_Current.value, s_Expected.value) then
 		return nil
 	end
 
@@ -1998,20 +2051,46 @@ end
 
 function GameplayEdits:Changes()
 	local s_Changes = {}
+	local s_IsChanged = {}
 
 	for _, l_Id in ipairs(self.m_Order) do
-		table.insert(s_Changes, self.m_Changes[l_Id])
+		local s_Change = self.m_Changes[l_Id]
+		table.insert(s_Changes, s_Change)
+		s_IsChanged[s_Change.instance] = true
+	end
+
+	local function HasChangedSource(p_Copy)
+		while p_Copy ~= nil and p_Copy.source ~= nil do
+			if s_IsChanged[p_Copy.source] then
+				return true
+			end
+
+			p_Copy = self.m_Copies[p_Copy.source]
+		end
+
+		return false
 	end
 
 	local s_Sources = {}
 
 	for l_Instance, l_Copy in pairs(self.m_Copies) do
-		if l_Copy.source ~= nil and not l_Copy.own[ALL_FIELDS] then
+		-- A vehicle has hundreds of records. The editor needs the source of those that can follow a change.
+		if l_Copy.source ~= nil and not l_Copy.own[ALL_FIELDS] and
+			(l_Copy.entry.type ~= 'VehicleBlueprint' or HasChangedSource(l_Copy)) then
 			s_Sources[l_Instance] = { partition = l_Copy.sourcePartition, instance = l_Copy.source }
 		end
 	end
 
-	return { changes = s_Changes, sources = s_Sources, missingFiles = StagedBundles:MissingProblem() }
+	-- The new weapons and vehicles whose creation was undone.
+	local s_Removed = {}
+
+	for l_Instance, l_Copy in pairs(self.m_Undone) do
+		if l_Copy.isItem then
+			table.insert(s_Removed, l_Instance)
+		end
+	end
+
+	return { changes = s_Changes, sources = s_Sources, removed = s_Removed, missingFiles = StagedBundles:MissingProblem() }
 end
 
 function GameplayEdits:PushChanges()
@@ -2022,7 +2101,9 @@ function GameplayEdits:PushChanges()
 	local s_Records = self:CopiesAndNotes()
 	WeaponLoadouts:SendMenu(s_Records)
 	WeaponEffects:SendImpacts(s_Records)
+	SeatPoses:Send(s_Records)
 	WeaponSounds:SendMarks(s_Records)
+	ProjectLevel.SetVehicleStarts(VehicleRecords:Starts(s_Records))
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -2042,19 +2123,22 @@ end
 function GameplayEdits:RegisterOps()
 	self.m_Ops = {}
 
-	-- One field, or several in edits. With scope 'weapon' only p_Args.weapon gets the value.
+	-- One field, or several in edits. With scope 'weapon' only p_Args.weapon gets the value, with scope 'vehicle' only
+	-- p_Args.vehicle.
 	self:AddOp('edit', function(p_Op, p_Args)
 		local s_Change = nil
 
 		for _, l_Edit in ipairs(p_Args.edits or { p_Args }) do
 			local s_Target, s_Error = l_Edit, nil
 
-			if p_Args.scope == 'weapon' then
-				if p_Args.weapon == nil then
-					return nil, 'this weapon cannot be edited by itself: no unlock uses it in this level'
+			if p_Args.scope == 'weapon' or p_Args.scope == 'vehicle' then
+				local s_Item = p_Args[p_Args.scope]
+
+				if s_Item == nil then
+					return nil, 'this ' .. p_Args.scope .. ' cannot be edited by itself: this level does not have it'
 				end
 
-				s_Target, s_Error = p_Op:Own(p_Args.weapon, l_Edit)
+				s_Target, s_Error = p_Op:Own(s_Item, l_Edit)
 
 				if s_Target == nil then
 					return nil, s_Error
@@ -2072,31 +2156,38 @@ function GameplayEdits:RegisterOps()
 	end)
 
 	self:AddOp('reset', function(p_Op, p_Args)
-		local s_Steps, s_Error = self:Reset(p_Args)
+		-- One change of a round takes the other one with it.
+		local s_IsDone = {}
 
-		if s_Steps == nil then
-			return nil, s_Error
+		for _, l_Change in ipairs(p_Args.changes or { p_Args.change }) do
+			if s_IsDone[l_Change] then
+				goto continue
+			end
+
+			local s_Steps, s_Error = self:Reset(l_Change)
+
+			if s_Steps == nil then
+				return nil, s_Error
+			end
+
+			for _, l_Step in ipairs(s_Steps) do
+				s_IsDone[l_Step.id] = true
+			end
+
+			local s_Ok, s_RunError = p_Op:Run(s_Steps)
+
+			if s_Ok and s_Steps[1].before.array then
+				s_Ok, s_RunError = self:UseOwnCopies(p_Op, s_Steps[1].before)
+			end
+
+			if not s_Ok then
+				return nil, s_RunError
+			end
+
+			::continue::
 		end
 
-		local s_Ok, s_RunError = p_Op:Run(s_Steps)
-
-		if not s_Ok or not s_Steps[1].before.array then
-			return s_Ok, s_RunError
-		end
-
-		return self:UseOwnCopies(p_Op, s_Steps[1].before)
-	end)
-
-	self:AddOp('apply', function(p_Op, p_Args)
-		local s_Steps, s_Error = self:Apply(p_Args, p_Op.m_Author)
-
-		if s_Steps == nil then
-			return nil, s_Error
-		end
-
-		local s_Ok, s_RunError = p_Op:Run(s_Steps)
-
-		return s_Ok and { change = self.m_Changes[p_Args.change] }, s_RunError
+		return true
 	end)
 
 	-- With assign, a reference field that is pointed at the copy.
@@ -2294,9 +2385,54 @@ function GameplayEdits:PushCopyErrors(p_Player)
 	end
 end
 
----A client finished loading the level: give it every live edit, copies first.
+---The records that bring a client from the shipped data to the state of the project, copies first.
+---@param p_OfVehicles boolean those of the vehicles, or all others
+function GameplayEdits:LiveRecords(p_OfVehicles)
+	local s_Records = {}
+
+	local function IsWanted(p_Instance)
+		local s_Entry = self:EntryOf(p_Instance)
+
+		return (s_Entry ~= nil and s_Entry.vehicle ~= nil) == p_OfVehicles
+	end
+
+	for _, l_Entry in ipairs(self.m_Duplicates) do
+		if not m_IsRegistered(l_Entry) and IsWanted(l_Entry.instance) then
+			table.insert(s_Records, l_Entry.records[1])
+		end
+	end
+
+	for _, l_Kept in ipairs(self:AllKeptValues()) do
+		if IsWanted(l_Kept.instance) then
+			table.insert(s_Records, m_FieldRecord(l_Kept, l_Kept.field, l_Kept.value))
+		end
+	end
+
+	for _, l_Inherited in ipairs(self:InheritedChanges()) do
+		local s_IsLive = l_Inherited.change.conflict == nil and not l_Inherited.change.missing and not l_Inherited.change.draft
+
+		if s_IsLive and IsWanted(l_Inherited.target.instance) then
+			table.insert(s_Records, m_FieldRecord(l_Inherited.target, l_Inherited.change.field, l_Inherited.value))
+		end
+	end
+
+	for _, l_Id in ipairs(self.m_Order) do
+		local s_Change = self.m_Changes[l_Id]
+		-- Only the server has a note.
+		local s_IsLive = s_Change.scope ~= 'note' and not s_Change.draft and
+			not s_Change.missing and s_Change.conflict == nil
+
+		if s_IsLive and (s_Change.kind == 'vehicle') == p_OfVehicles then
+			table.insert(s_Records, m_SetRecord(s_Change, s_Change.value))
+		end
+	end
+
+	return s_Records
+end
+
+---A client finished loading the level: give it every live edit, copies first. It has those of the vehicles already
+---(RegisteredCopies:SetValues).
 function GameplayEdits:OnSync(p_Player)
-	local s_Ops = {}
 	local s_Cleared = false
 
 	-- Edits broadcast while this client was still loading failed there. This sync covers them.
@@ -2309,35 +2445,7 @@ function GameplayEdits:OnSync(p_Player)
 		end
 	end
 
-	for _, l_Entry in ipairs(self.m_Duplicates) do
-		if not m_IsRegistered(l_Entry) then
-			table.insert(s_Ops, l_Entry.records[1])
-		end
-	end
-
-	for _, l_Kept in ipairs(self:AllKeptValues()) do
-		table.insert(s_Ops, m_FieldRecord(l_Kept, l_Kept.field, l_Kept.value))
-	end
-
-	for _, l_Inherited in ipairs(self:InheritedChanges()) do
-		if l_Inherited.change.conflict == nil and not l_Inherited.change.missing and not l_Inherited.change.draft then
-			table.insert(s_Ops, m_FieldRecord(l_Inherited.target, l_Inherited.change.field, l_Inherited.value))
-		end
-	end
-
-	for _, l_Id in ipairs(self.m_Order) do
-		local s_Change = self.m_Changes[l_Id]
-
-		if s_Change.scope == 'note' then
-			-- Saved with the project only.
-		elseif not s_Change.draft and not s_Change.missing and s_Change.conflict == nil then
-			table.insert(s_Ops, m_SetRecord(s_Change, s_Change.value))
-		elseif s_Change.draft and s_Change.applied ~= nil then
-			table.insert(s_Ops, m_ReplaceRecord(s_Change, s_Change.applied))
-		end
-	end
-
-	self:Broadcast(s_Ops, p_Player)
+	self:Broadcast(self:LiveRecords(false), p_Player)
 	self:PushCopyErrors(p_Player)
 
 	if s_Cleared then
@@ -2486,11 +2594,6 @@ end
 
 function GameplayEdits:OnLevelDestroy()
 	self.m_Waiting = {}
-
-	-- EbxEdits puts the original vehicle containers back, so the next level starts with drafts.
-	for _, l_Change in pairs(self.m_Changes) do
-		l_Change.applied = nil
-	end
 end
 
 -- The records of the copies and new records for the project save.
@@ -2511,6 +2614,7 @@ function GameplayEdits:CopyRecords()
 			owner = l_Entry.owner,
 			isReplacement = l_Entry.isReplacement,
 			parts = l_Entry.parts,
+			vehicle = l_Entry.vehicle,
 			records = l_Entry.records,
 			copies = l_Entry.copies,
 		})
@@ -2545,7 +2649,6 @@ function GameplayEdits:ChangeRecords(p_NotesOnly)
 				enum = s_Change.enum,
 				ref = s_Change.ref,
 				value = s_Value,
-				buildOnly = s_Change.draft or nil,
 				id = s_Change.id,
 				document = s_Change.path,
 				partition = s_Change.partition,
@@ -2567,6 +2670,36 @@ function GameplayEdits:CopiesAndNotes()
 	local s_Notes = self:ChangeRecords(true)
 
 	return table.move(s_Notes, 1, #s_Notes, #s_Records + 1, s_Records)
+end
+
+---The partitions of all records that the project's edits change, copy or name in a value: { [guid in lower case] = true }.
+function GameplayEdits:UsedPartitions()
+	local s_Partitions = {}
+
+	local function m_Add(p_Value)
+		if type(p_Value) ~= 'table' then
+			return
+		elseif type(p_Value.partition) == 'string' then
+			s_Partitions[p_Value.partition:lower()] = true
+		end
+
+		for _, l_Value in pairs(p_Value) do
+			m_Add(l_Value)
+		end
+	end
+
+	for _, l_Copy in pairs(self.m_Copies) do
+		-- A new place comes from no record.
+		if l_Copy.sourcePartition ~= nil then
+			s_Partitions[l_Copy.sourcePartition:lower()] = true
+		end
+	end
+
+	for _, l_Change in pairs(self.m_Changes) do
+		m_Add({ partition = l_Change.partition, value = l_Change.value })
+	end
+
+	return s_Partitions
 end
 
 ---Effective edits for the project save, copies first. The record shape is the one BuildLevel applies.
@@ -2616,6 +2749,11 @@ function GameplayEdits:RestoreFromProject(p_Records)
 		self:RemoveDuplicate(self.m_Duplicates[i])
 	end
 
+	-- A redo cannot bring back what the project before had.
+	for _, l_Copy in pairs(self.m_Undone) do
+		l_Copy.isItem = false
+	end
+
 	self.m_Changes = {}
 	self.m_Order = {}
 	self.m_Duplicates = {}
@@ -2641,6 +2779,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 				owner = l_Record.owner,
 				isReplacement = l_Record.isReplacement,
 				parts = l_Record.parts,
+				vehicle = l_Record.vehicle,
 				-- Saves from before entries had records and copies.
 				records = l_Record.records and self.LastWrites(l_Record.records) or { { op = 'duplicate', target = { partition = l_Record.partitionGuid, instance = s_Source },
 					guid = s_Instance } },
@@ -2683,7 +2822,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 				ref = l_Record.ref,
 				array = l_Record.array,
 				redirect = l_Record.redirect,
-				draft = l_Record.buildOnly == true,
+				draft = l_Record.kind == 'level',
 				scope = l_Record.scope or 'shared',
 				author = l_Record.author,
 				label = l_Record.label,
@@ -2714,7 +2853,8 @@ function GameplayEdits:RestoreFromProject(p_Records)
 
 	-- In saves from before copies kept their values, every copy follows its source.
 	for _, l_Entry in ipairs(self.m_Duplicates) do
-		if l_Entry.source ~= nil and l_Entry.parts == nil and not l_Entry.isReplacement and l_Entry.type ~= 'EffectBlueprint'
+		if l_Entry.source ~= nil and l_Entry.parts == nil and not l_Entry.isReplacement and l_Entry.type ~= 'EffectBlueprint' and
+			l_Entry.type ~= 'VehicleBlueprint'
 			and not self.KeepsValues(l_Entry.copies[1]) then
 			for _, l_Copy in ipairs(l_Entry.copies) do
 				local s_Target = self:CopyReference(l_Copy.instance)
@@ -2731,6 +2871,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 	self:Flush()
 	self:PushChanges()
 	self:PushCopyErrors()
+	GameplayCatalog:Push(nil, { event = 'projectRestored' })
 
 	return s_Count, #s_Errors > 0 and s_Errors or nil
 end

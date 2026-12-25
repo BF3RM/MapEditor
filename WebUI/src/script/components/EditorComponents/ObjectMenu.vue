@@ -11,6 +11,7 @@
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator';
 import { signals } from '@/script/modules/Signals';
+import { openingOf } from '@/script/modules/OpenObject';
 import { keyName } from '@/script/modules/Graph';
 import { desktopBounds } from '@/script/modules/DesktopWindows';
 import { GameObject } from '@/script/types/GameObject';
@@ -49,7 +50,10 @@ export default class ObjectMenu extends Vue {
 		const { selectedGameObjects } = editor.selectionGroup;
 		const hasParent = selectedGameObjects.length === 1 && selectedGameObjects[0].parent instanceof GameObject;
 
+		const opening = selectedGameObjects.length === 1 && openingOf(selectedGameObjects[0]);
+
 		this.entries = [
+			...(opening ? [{ label: opening.label, keys: '', run: opening.open }] : []),
 			{ label: 'Focus', keys: 'F', run: () => editor.threeManager.focus() },
 			...(hasParent
 				? [{ label: 'Select parent', keys: 'P', run: () => editor.selectionGroup.selectParent() }]

@@ -35,7 +35,8 @@ function emptyDraft() {
 		connections: [] as string[][],
 		graphs: {} as Record<string, MaterialGraph>,
 		slots: {} as Record<string, { material: string; name: string }>,
-		animation: { states: [], transitions: [], initial: '' } as AnimationGraph
+		animation: { states: [], transitions: [], initial: '' } as AnimationGraph,
+		heat: {} as Record<string, number>
 	};
 }
 
@@ -49,6 +50,9 @@ export interface SlotConflict {
 	// Blender has no such slot any more.
 	removed: boolean;
 }
+
+// The heat of a material before the author changes it, as in Rime.
+export const usualHeat = 0.5;
 
 export const scopes = { selection: 'Selection', model: 'Model', material: 'Every use' };
 
@@ -480,6 +484,11 @@ class AssetDocument {
 			if (shared.colors) Vue.set(this.draft.colors, this.slot, JSON.parse(JSON.stringify(shared.colors)));
 		}
 		this.chooseSlot(this.slot);
+		this.save();
+	}
+	setHeat(value: number) {
+		if (!session.owner) return;
+		Vue.set(this.draft.heat, this.slot, value);
 		this.save();
 	}
 	setColor(node: ExpressionNode, value: number[]) {
