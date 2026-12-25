@@ -699,7 +699,13 @@ end
 function ProjectManager:OnLevelDestroy()
 	local s_Header = self.m_CurrentProjectHeader
 
-	if self.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or BuildTest:IsLevelRunning() or s_Header == nil or s_Header.id == nil then
+	if self.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or BuildTest:IsLevelRunning() then
+		return
+	end
+
+	if s_Header == nil or s_Header.id == nil then
+		-- The next level may be the map of the project that was closed.
+		MapProject:UseChanges({})
 		return
 	end
 
