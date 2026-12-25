@@ -2,6 +2,8 @@
 ---@overload fun():ClientTransactionManager
 ClientTransactionManager = class 'ClientTransactionManager'
 
+local EbxEdits = require '__shared/EbxEdits'
+
 ---@type Logger
 local m_Logger = Logger("ClientTransactionManager", false)
 
@@ -193,6 +195,16 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 
 				table.insert(s_Commands, s_Command)
 			else
+				if not EbxEdits.SameValue(s_GameObject.overrides or {}, l_GameObjectTransferData.overrides or {}) then
+					table.insert(s_Commands, {
+						type = CommandActionType.SetEBXFieldCommand,
+						gameObjectTransferData = {
+							guid = l_Guid,
+							edits = GameObject.EditsBetween(s_GameObject.overrides, l_GameObjectTransferData.overrides)
+						}
+					})
+				end
+
 				local s_ComparisonGameObjectTransferData = s_GameObject:GetGameObjectTransferData()
 				local s_Changes = GetChanges(s_ComparisonGameObjectTransferData, l_GameObjectTransferData)
 
@@ -249,11 +261,12 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 
 					elseif l_Change == "parentData" then
 						-- TODO: add this when changing parent data is implemented
-					elseif l_Change == "realm" or l_Change == "origin" or l_Change == "gameEntities" or l_Change == "localTransform" or l_Change == "timeStamp" or l_Change == "parts" then
+					elseif l_Change == "realm" or l_Change == "origin" or l_Change == "gameEntities" or l_Change == "localTransform" or l_Change == "timeStamp" or l_Change == "parts" or l_Change == "overrides" then
 						-- Engine-managed / internal fields, not user-editable: realm & origin are set by the
 						-- server, gameEntities/localTransform are derived from the spawn+transform we already
-						-- replay, timeStamp is bookkeeping, and a changed part has its own entry. None map to a client command, so
-						-- intentionally do nothing instead of logging them as unhandled (they fire on every normal update).
+						-- replay, timeStamp is bookkeeping, a changed part has its own entry, and the overrides have
+						-- their command above. None map to a client command, so intentionally do nothing instead of
+						-- logging them as unhandled (they fire on every normal update).
 					else
 						m_Logger:Error("Found an unhandled change: " .. l_Change)
 					end

@@ -1312,18 +1312,12 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 			-- A vanilla object is not spawned from the save, so its records (kept as Vanilla where no runtime copy is
 			-- built: a networked or placeholder blueprint) come back as the edit that made them.
 			if not l_GameObjectSaveData.isDeleted and next(l_GameObjectSaveData.overrides or {}) ~= nil then
-				local s_Edits = {}
-
-				for l_Id, l_Record in pairs(l_GameObjectSaveData.overrides) do
-					table.insert(s_Edits, { id = l_Id, record = l_Record })
-				end
-
 				table.insert(s_SaveFileCommands, {
 					guid = s_Guid,
 					name = l_GameObjectSaveData.name,
 					sender = "LoadingSaveFile",
 					type = CommandActionType.SetEBXFieldCommand,
-					gameObjectTransferData = { guid = s_Guid, edits = s_Edits }
+					gameObjectTransferData = { guid = s_Guid, edits = GameObject.EditsBetween(nil, l_GameObjectSaveData.overrides) }
 				})
 			end
 

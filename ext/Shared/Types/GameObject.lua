@@ -631,6 +631,24 @@ function GameObject.CanonicalOverrides(p_Overrides)
 	return s_Out
 end
 
+---The edits (SetOverrides) that make an object with the records p_Old have the records p_New.
+---@return table[] edits
+function GameObject.EditsBetween(p_Old, p_New)
+	local s_Edits = {}
+
+	for l_Id in pairs(p_Old or {}) do
+		if (p_New or {})[l_Id] == nil then
+			table.insert(s_Edits, { id = l_Id })
+		end
+	end
+
+	for l_Id, l_Record in pairs(p_New or {}) do
+		table.insert(s_Edits, { id = l_Id, record = l_Record })
+	end
+
+	return s_Edits
+end
+
 ---The records an instance of a blueprint is built with: the blueprint's layer (its shared add and remove records, by
 ---id), then the instance's own records (by id), each in EbxEdits.Ordered order. The build makes the same list for the
 ---objects it places (BuildLevel). The second list holds each entry's own id, or false for a layer record.
