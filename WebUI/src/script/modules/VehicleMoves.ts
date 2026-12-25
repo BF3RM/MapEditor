@@ -72,7 +72,7 @@ export function vehicleHandle(document: VehicleDocumentState): MoveHandle | null
 			await Promise.all([refreshVehicle(document), refreshSeatPoses(row)]);
 		} else {
 			const value = movedTransform(exit!, to);
-			await editVehicle(document, [{ owner: exit!.owner, field: 'Transform', value }], 'Move an exit');
+			await editVehicle(document, [{ owner: exit!.owner, field: 'Transform', value }], 'a place to get out');
 		}
 		// The author can have dragged it again meanwhile.
 		if (moving === move) moving = nothing;
@@ -105,7 +105,8 @@ export function vehicleMarkers(document: VehicleDocumentState): PreviewMarker[] 
 				label: 'Gets out here',
 				text: 'x',
 				at: placeOfPart(record),
-				isOpen: id === exit
+				isOpen: id === exit,
+				opensOnPress: true
 			};
 		})
 	];

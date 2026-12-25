@@ -53,6 +53,8 @@ export interface PreviewMarker {
 	text: string;
 	at: { x: number; y: number; z: number };
 	isOpen: boolean;
+	// The author can drag it without opening it first.
+	opensOnPress?: boolean;
 }
 
 export function focalLength(camera: PreviewCameraView, height: number) {

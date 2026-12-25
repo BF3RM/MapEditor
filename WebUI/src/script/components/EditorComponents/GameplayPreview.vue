@@ -234,7 +234,12 @@ export default class GameplayPreview extends EnginePreview {
 	}
 
 	// Another handle can be open, such as that of a muzzle.
-	grab(marker: string, e: MouseEvent) {
+	async grab(marker: string, e: MouseEvent) {
+		if (this.shownHandle?.marker !== marker && this.markers.find(({ id }) => id === marker)?.opensOnPress) {
+			e.preventDefault();
+			this.$emit('mark', marker);
+			await this.$nextTick();
+		}
 		if (this.shownHandle?.marker === marker) (this.$refs.handle as PreviewMoveHandle).grab(e);
 	}
 
