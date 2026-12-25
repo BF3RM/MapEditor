@@ -947,7 +947,11 @@ local function LevelParts(p_Save, p_Data, p_HasTerrain)
 			s_Seen[l_Record.instanceGuid] = true
 		elseif l_Record.scope == 'placement' and not s_Seen[l_Record.instanceGuid] then
 			s_Seen[l_Record.instanceGuid] = true
-			table.insert(s_Placements, l_Record)
+			local s_Found = EbxEdits.Find({ partition = l_Record.partitionGuid, instance = l_Record.instanceGuid })
+			-- The team of a place is a change of its spawn point too.
+			if s_Found == nil or not s_Found:Is('AlternateSpawnEntityData') then
+				table.insert(s_Placements, l_Record)
+			end
 		end
 	end
 

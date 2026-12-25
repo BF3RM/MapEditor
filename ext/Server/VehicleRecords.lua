@@ -66,6 +66,8 @@ function VehicleRecords:__init()
 	self.m_Ready = {}
 	-- What the editors show about a client that takes long.
 	self.m_Waits = nil
+	-- Guid of a spawner -> its new values that its entities have from the start of the level.
+	self.m_NewValues = {}
 	-- Guid of a spawner that AddPlace made -> its entities in this level, and where they were made: { entities, at }.
 	self.m_Added = {}
 	-- True when m_Added can differ from the project.
@@ -338,10 +340,15 @@ end
 ---GameplayEdits writes a value next.
 ---@param p_Path table an EbxEdits path from p_Container
 function VehicleRecords:BeforeWrite(p_Container, p_Path)
-	-- The clients need not wait here: others of the same vehicle go on standing, and no record of a standing one changes.
-	if p_Container:Is('VehicleSpawnReferenceObjectData') and AT_SPAWN[p_Path[1]] then
-		local s_Spawner = m_Guid(p_Container)
+	local s_Spawner = p_Container:Is('VehicleSpawnReferenceObjectData') and m_Guid(p_Container) or nil
 
+	if s_Spawner ~= nil and (p_Path[1] == 'team' or p_Path[1] == 'spawnDelay') then
+		self.m_NewValues[s_Spawner] = self.m_NewValues[s_Spawner] or {}
+		self.m_NewValues[s_Spawner][p_Path[1]] = true
+	end
+
+	-- The clients need not wait here: others of the same vehicle go on standing, and no record of a standing one changes.
+	if s_Spawner ~= nil and AT_SPAWN[p_Path[1]] then
 		if GameplayEdits:EntryOf(s_Spawner) ~= nil and self.m_Added[s_Spawner] == nil then
 			return
 		end
@@ -497,6 +504,7 @@ function VehicleRecords:OnLevelDestroy()
 	self.m_Waits = nil
 	self.m_Originals = {}
 	self.m_WaitingForCopies = {}
+	self.m_NewValues = {}
 	self.m_Added = {}
 	self.m_IsAddedOld = false
 end
@@ -566,6 +574,33 @@ function VehicleRecords:Places()
 	return s_Places
 end
 
+---The points where the vehicles of spawners stand. Each has a team too, and a spawner of another team does not use it.
+---@param p_Spawners table<string, boolean> guids
+---@return table[] points { partition, instance }
+local function m_PointsOf(p_Spawners)
+	local s_Level = LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName()))
+	local s_Worlds = { s_Level }
+	local s_Field = MathUtils:FNVHash('AlternativeSpawnPoints')
+	local s_Points = {}
+
+	for _, l_Object in pairs(s_Level.objects) do
+		if l_Object ~= nil and l_Object:Is('SubWorldReferenceObjectData') then
+			local s_World = ResourceManager:SearchForDataContainer(SubWorldReferenceObjectData(l_Object).bundleName)
+			table.insert(s_Worlds, s_World ~= nil and s_World:Is('SubWorldData') and SubWorldData(s_World) or nil)
+		end
+	end
+
+	for _, l_World in ipairs(s_Worlds) do
+		for _, l_Link in pairs(l_World.linkConnections) do
+			if l_Link.sourceFieldId == s_Field and l_Link.source ~= nil and l_Link.target ~= nil and p_Spawners[m_Guid(l_Link.source)] then
+				table.insert(s_Points, EbxEdits.Reference(l_Link.target))
+			end
+		end
+	end
+
+	return s_Points
+end
+
 ---@param p_Places table[] { partition, instance } of the spawners
 ---@param p_Values table<string, any> field of the spawner -> value
 ---@return boolean|nil ok, string|nil error
@@ -575,6 +610,22 @@ function VehicleRecords:SetPlaces(p_Op, p_Places, p_Values)
 	for _, l_Place in ipairs(p_Places) do
 		for l_Field, l_Value in pairs(p_Values) do
 			local s_Change, s_Error = p_Op:Set({ partition = l_Place.partition, instance = l_Place.instance:lower() }, l_Field, l_Value)
+
+			if s_Change == nil then
+				return nil, s_Error
+			end
+		end
+	end
+
+	if p_Values.Team ~= nil then
+		local s_Spawners = {}
+
+		for _, l_Place in ipairs(p_Places) do
+			s_Spawners[l_Place.instance:lower()] = true
+		end
+
+		for _, l_Point in ipairs(m_PointsOf(s_Spawners)) do
+			local s_Change, s_Error = p_Op:Set(l_Point, 'Team', p_Values.Team)
 
 			if s_Change == nil then
 				return nil, s_Error
@@ -675,8 +726,26 @@ function VehicleRecords:RemovePlace(p_Op, p_Args)
 	return self:SetPlaces(p_Op, { p_Args.place }, { Excluded = true })
 end
 
----The project's own places can have changed. In a Test Build they are in the level already.
+---The places can have changed.
 function VehicleRecords:ChangePlaces()
+	if next(self.m_NewValues) ~= nil then
+		m_Entities('ServerVehicleSpawnEntity', function(p_Entity)
+			local s_New = self.m_NewValues[m_Guid(p_Entity.data)]
+			local s_Spawner = SpawnEntity(p_Entity)
+
+			if s_New ~= nil and s_New.team then
+				s_Spawner.teamId = VehicleSpawnReferenceObjectData(p_Entity.data).team
+			end
+
+			if s_New ~= nil and s_New.spawnDelay then
+				s_Spawner.spawnTimer = s_Spawner.spawnDelay
+			end
+		end)
+
+		self.m_NewValues = {}
+	end
+
+	-- In a Test Build the project's own places are in the level already.
 	self.m_IsAddedOld = not BuildTest:IsActive()
 end
 
@@ -700,6 +769,7 @@ function VehicleRecords:UpdateAdded()
 	self.m_IsAddedOld = false
 
 	local s_Wanted = {}
+	local s_IsNew = false
 
 	for _, l_Entry in ipairs(GameplayEdits.m_Duplicates) do
 		local s_Found = l_Entry.type == 'VehicleSpawnReferenceObjectData' and EbxEdits.Find(l_Entry)
@@ -713,6 +783,7 @@ function VehicleRecords:UpdateAdded()
 	for l_Guid, l_Added in pairs(self.m_Added) do
 		if s_Wanted[l_Guid] == nil or tostring(s_Wanted[l_Guid].blueprintTransform) ~= l_Added.at then
 			self:DestroyAdded(l_Guid)
+			s_IsNew = true
 		end
 	end
 
@@ -726,6 +797,7 @@ function VehicleRecords:UpdateAdded()
 				partition = tostring(l_Spawner.partitionGuid), instance = ProjectLevel.PlacePrefab(l_Guid) })), s_Params)
 
 			if s_Bus ~= nil then
+				s_IsNew = true
 				self.m_Added[l_Guid] = { entities = s_Bus.entities, at = tostring(l_Spawner.blueprintTransform) }
 
 				for _, l_Entity in pairs(s_Bus.entities) do
@@ -735,6 +807,11 @@ function VehicleRecords:UpdateAdded()
 				m_Logger:Error('Could not make the place ' .. l_Guid)
 			end
 		end
+	end
+
+	-- The editors read the places again.
+	if s_IsNew then
+		GameplayEdits:PushChanges()
 	end
 end
 
