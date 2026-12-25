@@ -9,6 +9,11 @@
 ---into the compartment of that one. Its name begins with beside_ and has the hash of the lowercase name of each bundle that
 ---will do, because a vehicle can be in several game modes of a level.
 ---
+---The bundle of an object (object_ID) has all that the object needs, also what the level or its game mode has already. It
+---loads into the compartment of the game mode, after it, because the game finds what is there only from that compartment.
+---With the level it would come before the mode in the next round and after it in this one, and the network ids of a player
+---who joins now would differ from those of the server.
+---
 ---Each client reports what it loaded. The server calls the p_Done of Add once the server and all clients have a new
 ---bundle, or once one of them could not load it. A client dispatches StagedBundles:LoadedLate once it has the bundles
 ---that it did not load with the level.
@@ -39,8 +44,12 @@ local function _Hash(p_Name)
 end
 
 ---The compartment of a staged bundle, or nil when the level has none of the bundles that it loads beside.
----@param p_Places table<string, integer> the hash of a bundle's name -> its compartment
+---@param p_Places table<string, integer> the hash of a bundle's name -> its compartment. mode has that of the game mode.
 local function _PlaceOf(p_Name, p_Places)
+	if p_Name:match('^object_') then
+		return p_Places.mode
+	end
+
 	local s_Hashes = p_Name:match('^beside_([%x_]+)_%x+$')
 
 	if s_Hashes == nil then
@@ -113,7 +122,7 @@ function StagedBundles:__init()
 	self.m_Active = false
 	-- Bundle name -> true when this level has it, false when it did not load.
 	self.m_Loaded = {}
-	-- The hash of the lowercase name of each bundle of this level -> its compartment.
+	-- The hash of the lowercase name of each bundle of this level -> its compartment, and mode -> that of the game mode.
 	self.m_Places = {}
 	-- The names of the parts that this level needs (LoadPart).
 	self.m_Parts = {}
@@ -228,6 +237,10 @@ function StagedBundles:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 		self.m_Places[_Hash(l_Bundle)] = p_Compartment
 	end
 
+	if p_Compartment > ResourceCompartment.ResourceCompartment_Game then
+		self.m_Places.mode = self.m_Places.mode or p_Compartment
+	end
+
 	self.m_Listed = self.m_Listed or s_IsListed[self.m_LevelName] == true
 
 	-- LoadNext loads those that come while the level runs.
@@ -262,6 +275,7 @@ end
 
 function StagedBundles:OnLevelLoaded()
 	self.m_Active = true
+	self.m_Places.mode = self.m_Places.mode or ResourceCompartment.ResourceCompartment_Game
 	self:LoadNext()
 end
 

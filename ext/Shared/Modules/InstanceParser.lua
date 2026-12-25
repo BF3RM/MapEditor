@@ -162,8 +162,8 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 
 		local s_Type = l_Instance.typeInfo
 		local s_TypeName = s_Type.name
-		-- The root of the bundle that Rime makes for an object (ProjectObjects) is nothing that an author can place.
-		if l_Instance:Is("Blueprint") and not p_Partition.name:match('^object_%x+$') then
+		-- The root of the bundle that Rime makes for an object or a texture (ProjectObjects) is nothing that an author can place.
+		if l_Instance:Is("Blueprint") and not p_Partition.name:match('^object_%x+$') and not p_Partition.name:match('^texture_%x+$') then
 			local s_Instance = _G[s_TypeName](l_Instance)
 			local s_Guid = tostring(l_Instance.instanceGuid)
 			self.m_Blueprints[s_Guid] = {
