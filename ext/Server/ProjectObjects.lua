@@ -245,7 +245,7 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 		if p_Error ~= nil then
 			self.m_Objects[s_Id] = nil
 		else
-			self:ShareShaders()
+			self:ShareBundles()
 
 			if _RegistryRecord(s_Object) == nil then
 				self:Offer(s_Object)
@@ -349,11 +349,11 @@ function ProjectObjects:OnLevelLoaded()
 		RegisteredCopies:Add(s_Lists)
 	end
 
-	self:ShareShaders()
+	self:ShareBundles()
 end
 
----Lets the shader window read the surfaces of the objects that this level has.
-function ProjectObjects:ShareShaders()
+---Lets Rime read the objects of other maps that this level has.
+function ProjectObjects:ShareBundles()
 	local s_Names = {}
 
 	for _, l_Object in pairs(self.m_Objects) do
@@ -362,7 +362,7 @@ function ProjectObjects:ShareShaders()
 		end
 	end
 
-	AssetCompiler:SetShaderBundles(s_Names)
+	AssetCompiler:SetStagedBundles(s_Names)
 end
 
 function ProjectObjects:OnLevelDestroy()
