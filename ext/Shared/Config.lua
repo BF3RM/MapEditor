@@ -65,7 +65,7 @@ ME_CONFIG = {
 
 	-- Editor-authored assets (AssetFactory): entity data types an asset may carry as a MEMBER (a
 	-- component of a new GameObject), by exact type name, in ADDITION to COMPONENT_ADD_ALLOWED.
-	-- ReferenceObjectData and its subtypes (a nested blueprint, a vehicle spawner) are always allowed:
+	-- ReferenceObjectData and its subtypes (a nested blueprint) are always allowed, except spawners:
 	-- they reference whole blueprints. ALLOWLIST for the same reason as above: each type listed was
 	-- measured through build / spawn / delete on the dedicated server (docs/VERIFICATION.md).
 	ASSET_MEMBER_ALLOWED = {

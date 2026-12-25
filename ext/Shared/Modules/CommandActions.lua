@@ -31,6 +31,10 @@ function CommandActions:RegisterVars()
 	self.RevertTerrainStrokeCommand = self.RevertTerrainStroke
 end
 
+local function PlaceError(p_Asset, p_Error)
+	return "The prefab '" .. p_Asset .. "' cannot be placed here. " .. p_Error
+end
+
 function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 	if p_Command.gameObjectTransferData == nil then
 		m_Logger:Error("The SpawnGameObjectCommand needs to have a valid gameObjectTransferData set.")
@@ -55,6 +59,14 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		return nil, CARResponseType.Failure, "The prefab '" .. s_Asset .. "' was deleted."
 	end
 
+	if s_Asset ~= nil then
+		local s_Blueprint, s_Error = AssetFactory:Resolve(s_GameObjectTransferData.blueprintCtrRef.instanceGuid)
+
+		if s_Blueprint == nil then
+			return nil, CARResponseType.Failure, PlaceError(s_Asset, s_Error)
+		end
+	end
+
 	-- Set parentData to root if parentData is vanilla
 	local s_VanillaGameObjectGuids = GameObjectManager:GetVanillaGameObjectsGuids()
 
@@ -66,8 +78,23 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		AssetParts:Update(s_GameObjectTransferData)
 	end
 
-	local s_IsSpawned = GameObjectManager:SpawnWithParts(p_Command.sender, s_GameObjectTransferData.guid,
-		AssetParts:SpawnsOf(s_GameObjectTransferData), function()
+	local s_Parts = AssetParts:SpawnsOf(s_GameObjectTransferData)
+
+	-- A project that loads keeps the prefab with the other parts, because the next save would lose it.
+	if s_Asset ~= nil and SharedUtils:IsServerModule() and not ServerTransactionManager.m_LoadingInProgress then
+		for _, l_Part in ipairs(s_Parts) do
+			if not l_Part.isDeleted then
+				local s_Blueprint, s_Error = AssetFactory:ResolveMemberBlueprint(l_Part.blueprintCtrRef, 0)
+
+				if s_Blueprint == nil then
+					return nil, CARResponseType.Failure, PlaceError(s_Asset, s_Error)
+				end
+			end
+		end
+	end
+
+	local s_IsSpawned = GameObjectManager:SpawnWithParts(p_Command.sender, s_GameObjectTransferData.guid, s_Parts,
+		function()
 			return GameObjectManager:SpawnInPlace(p_Command.sender, s_GameObjectTransferData)
 		end)
 

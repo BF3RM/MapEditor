@@ -105,6 +105,10 @@ export default class VEXTInterface {
 			CommandRefused: (payload: any) => {
 				editor.history.onCommandRefused(payload || {});
 				signals.commandRefused.emit(payload || {});
+				if (payload?.type === 'SpawnGameObjectCommand') {
+					window.LogError(payload.reason);
+					signals.openPanel.emit('output');
+				}
 			},
 			SetAssets: (payload: any) =>
 				signals.setAssets.emit({

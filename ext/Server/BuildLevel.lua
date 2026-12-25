@@ -1074,7 +1074,10 @@ function BuildLevel.Prepare(p_Save)
 	for _, l_Asset in ipairs(p_Save.assets or {}) do
 		local s_Recipe = tostring(type(l_Asset.recipe) == 'table' and l_Asset.recipe.guid or ''):upper()
 		if not s_Baked['MapEditorAssets/' .. tostring(l_Asset.name) .. '/' .. s_Recipe] then
-			table.insert(s_Problems, 'prefab ' .. tostring(l_Asset.name) .. ' has no current bake, save again')
+			local s_Blueprint, s_Error = AssetFactory:Resolve(s_Recipe)
+			local s_Reason = s_Blueprint and ' has no current bake, save again' or
+				' cannot be built. ' .. s_Error .. ' Remove this part in the Prefab panel.'
+			table.insert(s_Problems, 'prefab ' .. tostring(l_Asset.name) .. s_Reason)
 		end
 	end
 
@@ -1204,7 +1207,8 @@ function BuildLevel.Prepare(p_Save)
 					transform = TransformList(l_Saved.transform), excluded = s_Disabled,
 					variation = s_Map and (l_Saved.variation or 0) or nil })
 				s_Placed[s_Guid] = tostring(l_Saved.name)
-				local s_SubWorld = not s_AssetGuids[Lower(s_Reference.partitionGuid)] and SubWorldOf(s_Reference.partitionGuid)
+				local s_Asset = AssetFactory:Resolve(s_Reference.instanceGuid)
+				local s_SubWorld = SubWorldOf(s_Asset and s_Asset.partitionGuid or s_Reference.partitionGuid)
 				if s_SubWorld then
 					s_SubWorlds[s_SubWorld] = true
 				end
