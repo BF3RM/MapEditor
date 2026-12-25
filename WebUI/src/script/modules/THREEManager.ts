@@ -508,9 +508,9 @@ export class THREEManager {
 			// canvas is stubbed, so the trigger lives here. Lua catches the matching mouse up,
 			// because the game owns the mouse by then.
 			if (isFlying) {
-				// A short click opens the menu of an object, which the brush does not select.
+				// A click opens the menu of an object, which the brush does not select.
 				if (!editor.terrainBrush.active) {
-					this.rightPress = { event: e, time: Date.now(), camera: this.camera.matrixWorld.clone() };
+					this.rightPress = { event: e, camera: this.camera.matrixWorld.clone() };
 				}
 				window.vext.SendEvent('EnableFreeCamMovement');
 			}
@@ -1028,10 +1028,11 @@ export class THREEManager {
 		this.cameraControls.enableVextCameraUpdates(true);
 		this.OnCameraMoveDisable();
 
-		// A short press that did not move the camera is a right click.
+		// A press that did not move the camera is a right click. The hand may shake a little: 1 cm or half a degree.
 		const press = this.rightPress;
 		this.rightPress = null;
-		if (press && Date.now() - press.time < 300 && press.camera.equals(this.camera.matrixWorld)) {
+		const now = this.camera.matrixWorld.elements;
+		if (press && press.camera.elements.every((value, i) => Math.abs(value - now[i]) < 0.01)) {
 			this.pendingMenu = press.event;
 			this.selectWithRaycast(this.getMousePos(press.event), false);
 		}
@@ -1054,7 +1055,7 @@ export class THREEManager {
 	// Whether the four views fill the Level panel. The gizmo does not show in them.
 	public fourViews = false;
 	private pendingPickMulti = false;
-	private rightPress: { event: MouseEvent; time: number; camera: THREE.Matrix4 } | null = null;
+	private rightPress: { event: MouseEvent; camera: THREE.Matrix4 } | null = null;
 	// The right click that waits for the object under the mouse.
 	private pendingMenu: MouseEvent | null = null;
 
