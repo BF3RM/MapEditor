@@ -1,7 +1,7 @@
 import { asList } from './VEXT';
 import { changeFor, gameplay, request, vehicleArgs } from './Gameplay';
 import type { GameplayAsset, GameplayRow, RecordRef } from './Gameplay';
-import { currentValue, listLength, readRecord, targetOf, valueAt } from './GameplayRecords';
+import { currentValue, guidOf, listLength, readRecord, targetOf, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { VehiclePageId } from './VehicleDocumentState';
 
@@ -15,6 +15,8 @@ export interface VehicleRecord {
 	field: string;
 	// Other vehicles use the record too.
 	isShared: boolean;
+	// What it is a copy of.
+	source?: RecordRef;
 	// The index of the seat that it belongs to, or -1.
 	seat: number;
 }
@@ -101,6 +103,8 @@ interface RecordReply extends RecordRef {
 	field: string;
 	isShared: boolean;
 	isExcluded: boolean;
+	// What it is a copy of.
+	source?: RecordRef;
 }
 
 interface VehicleReply {
@@ -138,6 +142,20 @@ export function isHinge(records: VehicleRecord[], record: VehicleRecord) {
 	const body = records.find(({ parent, type }) => parent === record && type === 'ChildRotationBodyData');
 	const opens = body && !steers.includes(Number(currentValue(body.owner, 'RotationInput')));
 	return !!opens && parts.length === 1 && parts[0].type === 'PartComponentData';
+}
+
+// Whether the author added it to the vehicle, alone or in a part that holds it.
+export function isAdded({ parent, field, owner, source }: VehicleRecord): boolean {
+	if (!parent) return false;
+	const list = /^Components\[/i.test(field) && changeFor(targetOf(parent.owner, 'Components'));
+	if (list) {
+		const holds = (parts: unknown, id?: string) =>
+			asList<RecordRef>(parts).some(({ instance }) => instance.toLowerCase() === id?.toLowerCase());
+		// A copy in the place of a shared part is not new.
+		const isExchanged = holds(list.stock, source?.instance) && !holds(list.value, source?.instance);
+		if (!holds(list.stock, guidOf(owner)) && !isExchanged) return true;
+	}
+	return isAdded(parent);
 }
 
 function orderOf(record: VehicleRecord) {
@@ -227,10 +245,10 @@ export async function readVehicle(asset: GameplayAsset): Promise<VehicleModel> {
 	const made: (VehicleRecord | null)[] = [];
 	for (const { record, owner } of read) {
 		const parent = record.parent ? made[record.parent - 1] : null;
-		const { type, field, isShared, isExcluded } = record;
+		const { type, field, isShared, isExcluded, source } = record;
 		const isLeftOut = !owner || isExcluded || (!!record.parent && !parent);
 		if (owner) owner.isInherited = isCopy && isShared;
-		made.push(isLeftOut ? null : { owner: owner!, type, parent, field, isShared, seat: -1 });
+		made.push(isLeftOut ? null : { owner: owner!, type, parent, field, isShared, source, seat: -1 });
 	}
 	const records = made.filter(Boolean) as VehicleRecord[];
 	const blueprint = records.find(({ type }) => type === 'VehicleBlueprint');

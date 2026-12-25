@@ -108,10 +108,11 @@ export default class VehicleSeats extends Vue {
 		return this.model.seats[this.document.seat] || null;
 	}
 
-	// The seat that a new one is a copy of.
+	// The seat that a new one is a copy of. One that needs an upgrade would leave the copy out for most players.
 	get usualSeat() {
 		const { seats } = this.model;
-		return seats.find(({ isOpen }) => isOpen) || seats[seats.length - 1];
+		const always = seats.filter(({ needsUpgrade }) => !needsUpgrade);
+		return always.find(({ isOpen }) => isOpen) || always[always.length - 1] || seats[0];
 	}
 
 	get addHint() {

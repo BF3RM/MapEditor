@@ -21,7 +21,7 @@ import {
 	setSwimming
 } from '@/script/modules/VehicleHandling';
 import type { HandlingSwitch } from '@/script/modules/VehicleHandling';
-import { pageOf } from '@/script/modules/VehicleModel';
+import { isAdded, pageOf } from '@/script/modules/VehicleModel';
 import { fixPart, openingsOf } from '@/script/modules/VehicleOpenings';
 import { exitsOf } from '@/script/modules/VehicleMoves';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
@@ -262,6 +262,8 @@ const partFields = new RegExp(
 	'i'
 );
 
+const placeField = /^(Transform|SoldierOffset)$/;
+
 // The lists of upgrades, the upgrades and their numbers.
 const upgradeTypes = /Customization(Asset|Table|UnlockParts)$|Unlock(Asset|ValuePair|ComponentData)$/;
 
@@ -273,7 +275,10 @@ function partChanges(document: VehicleDocumentState, covered: Set<string>): Vehi
 	const upgrades = records.filter(({ type }) => upgradeTypes.test(type)).map(({ owner }) => owner);
 	const owners = [blueprint, ...records.map(({ owner }) => owner)];
 	const opened = openingsOf(document.asset.row, document.model!).map(({ record }) => record.owner);
-	const isPart = ({ field }: GameplayChange) => partFields.test(field);
+	const added = records.filter(isAdded).map(({ owner }) => guidOf(owner));
+	// A new part gets its place when it is added.
+	const isPart = ({ field, instance }: GameplayChange) =>
+		partFields.test(field) || (placeField.test(field) && added.includes(instance.toLowerCase()));
 	const isUpgrade = (change: GameplayChange) =>
 		upgradeFields.test(change.field) || upgrades.some((owner) => guidOf(owner) === change.instance.toLowerCase());
 	const changes = changesIn(...owners).filter((change) => !covered.has(fieldKey(change)));
@@ -281,15 +286,12 @@ function partChanges(document: VehicleDocumentState, covered: Set<string>): Vehi
 	if (!targets.length) return [];
 	targets.forEach((target) => covered.add(fieldKey(target)));
 	const isOnlyUpgrades = targets.every(isUpgrade);
-	const label = isOnlyUpgrades
-		? 'Upgrades'
-		: targets.some(isUpgrade)
-		? 'Seats, guns, parts and upgrades'
-		: 'Seats, guns and parts';
+	const label = isOnlyUpgrades ? 'Upgrades' : targets.some(isUpgrade) ? 'guns, parts and upgrades' : 'guns and parts';
 	return [
 		{
 			id: '@parts',
-			page: isOnlyUpgrades ? 'upgrades' : 'vehicle',
+			// The list puts "Seats" before the label.
+			page: isOnlyUpgrades ? 'upgrades' : 'seats',
 			seat: -1,
 			label,
 			value: isOnlyUpgrades ? 'changed' : 'added, removed or exchanged',
@@ -356,8 +358,6 @@ function gameTextChanges(row: GameplayRow): VehicleChange[] {
 	return list;
 }
 
-const placeField = /^(Transform|SoldierOffset)$/;
-
 // Everything that differs from what the vehicle was made from, a setting that writes several fields once.
 export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] {
 	const model = document.model!;
@@ -395,6 +395,15 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 	const changes = changesIn(...model.records.map(({ owner }) => owner));
 	const visibleFire = visibleFireFields(model).map(({ owner, field }) => fieldKey(targetOf(owner, field)));
 	const exits = exitsOf(model);
+	// A seat moves with its turret or its views.
+	const placedBy = ({ instance, field }: GameplayChange) => {
+		const record = model.records.find(({ owner }) => guidOf(owner) === instance.toLowerCase())!;
+		const seat = model.seats.find(
+			({ record: { parent }, cameras }) =>
+				(parent === record && !/^(Chassis|Vehicle)Component/.test(parent.type)) || cameras.includes(record)
+		);
+		return field === 'Transform' && seat ? seat.record : record;
+	};
 	const groups: Record<string, GameplayChange[]> = {};
 	for (const change of changes) {
 		if (change.scope === 'note' || covered.has(fieldKey(change))) continue;
@@ -402,13 +411,12 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		const name = visibleFire.includes(fieldKey(change))
 			? 'Burns below'
 			: isOfVehicle && damageNames.find(([pattern]) => pattern.test(change.field))?.[1];
-		// The place of a seat is two fields.
-		const id = name || (placeField.test(change.field) ? 'Place ' + change.instance : change.id);
+		const id = name || (placeField.test(change.field) ? 'Place ' + guidOf(placedBy(change).owner) : change.id);
 		(groups[id] = groups[id] || []).push(change);
 	}
 	for (const [id, changed] of Object.entries(groups)) {
 		const [change] = changed;
-		const record = model.records.find(({ owner }) => guidOf(owner) === change.instance.toLowerCase())!;
+		const record = placedBy(change);
 		const group = recordGroups(model).find((item) => item.record === record);
 		const field = group?.fields.find(({ key }) => key === fieldKey(change));
 		const exit = exits.find((item) => item.record === record);

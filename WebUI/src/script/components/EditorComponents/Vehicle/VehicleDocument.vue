@@ -65,6 +65,7 @@ import { signals } from '@/script/modules/Signals';
 import { openVehiclePage, refreshVehicle, vehicleDocument, vehicleWaits } from '@/script/modules/VehicleDocumentState';
 import type { VehiclePageId } from '@/script/modules/VehicleDocumentState';
 import { refreshHandling } from '@/script/modules/VehicleHandling';
+import { isAdded } from '@/script/modules/VehicleModel';
 import { narrowVehicle, placesOf, refreshPlaces, vehiclePlaces } from '@/script/modules/VehiclePlaces';
 import type { VehiclePlace } from '@/script/modules/VehiclePlaces';
 import { vehicleHandle, vehicleMarkers } from '@/script/modules/VehicleMoves';
@@ -119,7 +120,7 @@ export default class VehicleDocument extends Vue {
 			id: 'seat ' + seat.index,
 			label: seat.name,
 			value: seat.needsUpgrade ? 'with upgrade' : seatSummary(model!, seat),
-			changed: hasChange('seats', seat.index),
+			changed: hasChange('seats', seat.index) || isAdded(seat.record),
 			number: seat.index + 1
 		}));
 		const pages = pagesOf(this.document).flatMap((page): PartRow[] => {

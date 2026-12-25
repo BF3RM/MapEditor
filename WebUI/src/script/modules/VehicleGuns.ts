@@ -334,7 +334,7 @@ const names: [RegExp, string][] = [
 
 function namedBy(records: GunRecords) {
 	const { gun, primary, projectile, explosion } = records;
-	const giver = String(valueAt(gun.instance, 'DamageGiverName') || '');
+	const giver = String(currentValue(gun, 'DamageGiverName') || '');
 	const calibre = /(\d+) ?mm/i.exec(giver);
 	if (calibre) return `${calibre[1]} mm cannon`;
 	const found = names.find(([pattern]) => pattern.test(giver));
