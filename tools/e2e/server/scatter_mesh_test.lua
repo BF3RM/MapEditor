@@ -42,7 +42,7 @@ local function DefineType(p_Name, p_Super, p_Fields)
 	_G[p_Name] = function(p_From)
 		if type(p_From) == 'table' then return p_From end
 
-		return { typeInfo = s_Type, instanceGuid = p_From, objects = { add = table.insert }, MakeWritable = NoOp,
+		return { typeInfo = s_Type, instanceGuid = p_From, objects = setmetatable({}, { __index = { add = table.insert } }), MakeWritable = NoOp,
 			Is = function(p_Self, p_Other)
 				local s_Info = p_Self.typeInfo
 				while s_Info ~= nil and s_Info.name ~= p_Other do s_Info = s_Info.super end
