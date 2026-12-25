@@ -447,6 +447,7 @@ export default class EditorToolbar extends Vue {
 	// each button directly to the same setGizmoMode / setWorldSpace path.
 	onToolClick(item: string) {
 		window.editor.terrainBrush.setActive(false);
+		window.editor.objectPainter.setActive(false);
 		this.tool = item as GIZMO_MODE;
 		this.onToolChange(item);
 	}

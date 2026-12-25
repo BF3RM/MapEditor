@@ -99,15 +99,19 @@ end
 ---Where an object goes that is placed along a ray: on the first surface, or in front of the camera when there is none.
 ---@param p_From Vec3
 ---@param p_Direction Vec3
----@return Vec3
+---@return Vec3, Vec3|nil the normal of the surface
 function Editor:PointOnRay(p_From, p_Direction)
 	local s_Hit = RaycastManager:Raycast(p_From, p_From + p_Direction * MAX_CAST_DISTANCE, 2)
 
-	return s_Hit ~= nil and s_Hit.position or p_From + p_Direction * FALLBACK_DISTANCE
+	if s_Hit == nil then
+		return p_From + p_Direction * FALLBACK_DISTANCE
+	end
+
+	return s_Hit.position, s_Hit.normal
 end
 
 ---The WebUI asks for the point under the pointer. It sends the ray of the player's camera, and the pointer can be over
----another of the four views. No position when it is between them.
+---another of the four views. No position when it is between them, and no normal when the point is on no surface.
 ---@param p_Json string { id, direction }
 function Editor:OnLevelPoint(p_Json)
 	local s_Request = json.decode(p_Json)
@@ -122,8 +126,11 @@ function Editor:OnLevelPoint(p_Json)
 		return
 	end
 
-	local s_Point = self:PointOnRay(LevelView:GetRay(s_Eye, s_X, s_Y))
-	WebUpdater:Reply(s_Request.id, { position = { x = s_Point.x, y = s_Point.y, z = s_Point.z } })
+	local s_Point, s_Normal = self:PointOnRay(LevelView:GetRay(s_Eye, s_X, s_Y))
+	WebUpdater:Reply(s_Request.id, {
+		position = { x = s_Point.x, y = s_Point.y, z = s_Point.z },
+		normal = s_Normal and { x = s_Normal.x, y = s_Normal.y, z = s_Normal.z } or nil
+	})
 end
 
 ---The WebUI asks for angles from which nothing stands between the camera and a sphere, near the present angle.

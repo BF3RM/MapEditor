@@ -193,10 +193,14 @@ export const HOTKEYS: Hotkey[] = [
 				editor.terrainBrush.setActive(false);
 				return;
 			}
+			if (editor.objectPainter.active) {
+				editor.objectPainter.setActive(false);
+				return;
+			}
 			editor.DeselectAll();
 		},
 		HOTKEY_TYPE.Down,
-		'Clear selection (in terrain mode: leave terrain mode, during Play: stop).'
+		'Clear selection (in terrain mode or the object painter: leave it, during Play: stop).'
 	),
 	// Terrain mode (modules/TerrainBrush.ts). Global (Down) rather than canvas-only so they still
 	// work right after a click in the Terrain tab; inputs are excluded by InputControls.
@@ -216,9 +220,10 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		() => {
 			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1 / 1.15);
+			if (editor.objectPainter.active) editor.objectPainter.changeRadius(-1);
 		},
 		HOTKEY_TYPE.Down,
-		'Terrain mode: smaller brush.'
+		'Terrain mode and object painter: smaller brush.'
 	),
 	new Hotkey(
 		KEYCODE.CLOSE_BRACKET,
@@ -226,9 +231,10 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		() => {
 			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1.15);
+			if (editor.objectPainter.active) editor.objectPainter.changeRadius(1);
 		},
 		HOTKEY_TYPE.Down,
-		'Terrain mode: bigger brush.'
+		'Terrain mode and object painter: bigger brush.'
 	),
 	new Hotkey(
 		KEYCODE.OPEN_BRACKET,
@@ -268,14 +274,10 @@ export const HOTKEYS: Hotkey[] = [
 		true,
 		false,
 		() => {
-			if (editor.threeManager.miniBrushEnabled) {
-				editor.threeManager.DisableMiniBrushMode();
-			} else {
-				editor.threeManager.EnableMiniBrushMode();
-			}
+			editor.objectPainter.toggle();
 		},
 		HOTKEY_TYPE.Down,
-		'Enable / disable mini brush mode.'
+		'Object painter on / off (paints copies of the selected objects or of a list).'
 	),
 	new Hotkey(
 		KEYCODE.KEY_Z,
