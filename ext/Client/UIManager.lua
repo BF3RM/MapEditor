@@ -273,7 +273,7 @@ function UIManager:OnUpdateInput(p_Delta)
 		WebUI:BringToFront()
 	end
 
-	if WeaponPlay:OnUpdateInput() then
+	if PlayMode:OnUpdateInput() then
 		return
 	end
 
@@ -313,7 +313,7 @@ end
 
 function UIManager:OnEnableFreeCamMovement()
 	-- The camera is the soldier's during Play.
-	if WeaponPlay:IsActive() then
+	if PlayMode:IsActive() then
 		return
 	end
 
@@ -341,8 +341,8 @@ function UIManager:DisableFreeCamMovement()
 end
 
 function UIManager:OnDisableEditorMode()
-	if WeaponPlay:IsActive() then
-		WeaponPlay.m_Wanted = WeaponPlayState.Game
+	if PlayMode:IsActive() then
+		PlayMode:Resume()
 		return
 	end
 
