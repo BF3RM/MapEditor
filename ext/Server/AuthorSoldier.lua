@@ -4,6 +4,23 @@ local AuthorSoldier = {}
 
 local m_Logger = Logger("AuthorSoldier", false)
 
+-- Who lets players leave the combat area now, and what the server allows without them.
+local m_Outside = {}
+local m_WasAllowed = nil
+
+---Play starts where the camera is, so a player outside of the combat area stays alive meanwhile.
+---@param p_User table who asks
+function AuthorSoldier.AllowOutside(p_User, p_IsAllowed)
+	local s_Settings = ServerSettings(ResourceManager:GetSettings('ServerSettings'))
+
+	if next(m_Outside) == nil then
+		m_WasAllowed = s_Settings.isDesertingAllowed
+	end
+
+	m_Outside[p_User] = p_IsAllowed or nil
+	s_Settings.isDesertingAllowed = m_WasAllowed or next(m_Outside) ~= nil
+end
+
 function AuthorSoldier.Remove(p_Player)
 	if p_Player.soldier ~= nil then
 		p_Player.soldier:Destroy()

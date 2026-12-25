@@ -363,6 +363,7 @@ function VehiclePlay:Start(p_Player, p_Vehicle, p_Camera)
 
 	AuthorSoldier.Remove(p_Player)
 	self.m_Sessions[p_Player.id] = s_Session
+	AuthorSoldier.AllowOutside(self, next(self.m_Sessions) ~= nil)
 	s_Error = self:Place(p_Player, s_Session)
 
 	if s_Error ~= nil then
@@ -727,6 +728,7 @@ end
 function VehiclePlay:End(p_PlayerId)
 	local s_Session = self.m_Sessions[p_PlayerId]
 	self.m_Sessions[p_PlayerId] = nil
+	AuthorSoldier.AllowOutside(self, next(self.m_Sessions) ~= nil)
 
 	if s_Session.isSlow then
 		self:SetTimeScale(1)
@@ -759,6 +761,7 @@ end
 function VehiclePlay:OnLevelDestroy()
 	self:RegisterVars()
 	self:SetTimeScale(1)
+	AuthorSoldier.AllowOutside(self, false)
 end
 
 function VehiclePlay:OnUnloading()

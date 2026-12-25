@@ -74,6 +74,7 @@ function WeaponPlay:Start(p_Player, p_Args, p_Transform)
 	s_Session.transform = p_Transform
 	s_Session.deadFor = 0
 	self.m_Sessions[p_Player.id] = s_Session
+	AuthorSoldier.AllowOutside(self, next(self.m_Sessions) ~= nil)
 
 	return self:Equip(p_Player, p_Args)
 end
@@ -112,6 +113,7 @@ function WeaponPlay:OnStop(p_Player)
 	end
 
 	self.m_Sessions[p_Player.id] = nil
+	AuthorSoldier.AllowOutside(self, next(self.m_Sessions) ~= nil)
 	AuthorSoldier.Remove(p_Player)
 
 	if s_Session.previous ~= nil then
@@ -146,10 +148,12 @@ end
 
 function WeaponPlay:OnPlayerLeft(p_Player)
 	self.m_Sessions[p_Player.id] = nil
+	AuthorSoldier.AllowOutside(self, next(self.m_Sessions) ~= nil)
 end
 
 function WeaponPlay:OnLevelDestroy()
 	self.m_Sessions = {}
+	AuthorSoldier.AllowOutside(self, false)
 end
 
 WeaponPlay = WeaponPlay()
