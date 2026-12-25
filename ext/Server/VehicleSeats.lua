@@ -941,6 +941,36 @@ local function m_IsSight(p_Wires, p_Target)
 	return false
 end
 
+---The displays that the editor made for the sights of a vehicle, also those that are not in it now.
+local function m_SightDisplays(p_Vehicle)
+	local s_Vehicle = tostring(p_Vehicle.instance):lower()
+	local s_Displays = {}
+
+	for _, l_Entry in ipairs(GameplayEdits.m_Duplicates) do
+		local s_IsIts = l_Entry.instance == s_Vehicle or l_Entry.vehicle ~= nil and l_Entry.vehicle.instance == s_Vehicle
+
+		for _, l_Copy in ipairs(s_IsIts and l_Entry.copies or {}) do
+			local s_Display = GameplayEdits:CopyReference(l_Copy.instance)
+
+			if VehicleParts:IsNew(s_Display) and m_IsSight({}, s_Display) then
+				table.insert(s_Displays, s_Display)
+			end
+		end
+	end
+
+	return s_Displays
+end
+
+local function m_IsConnected(p_Wires, p_Target)
+	for _, l_Wire in ipairs(p_Wires) do
+		if l_Wire.Target.instance == p_Target.instance then
+			return true
+		end
+	end
+
+	return false
+end
+
 ---{ vehicle, camera, sight }: a name of SIGHTS, 'none', or nil for the sight that the view had first.
 ---The note '@sight' of the camera has { name, wires }, with the connections to the first sight.
 function VehicleSeats:SetSight(p_Op, p_Args)
@@ -967,7 +997,13 @@ function VehicleSeats:SetSight(p_Op, p_Args)
 			table.insert(s_Wires, l_Wire)
 		end
 	elseif SIGHTS[p_Args.sight] ~= nil then
-		local s_Display = s_Note ~= nil and s_Taken[1] ~= nil and s_Taken[1].Target or nil
+		local s_Display = nil
+
+		for _, l_Display in ipairs(m_SightDisplays(p_Args.vehicle)) do
+			if not m_IsConnected(s_Wires, l_Display) then
+				s_Display = l_Display
+			end
+		end
 
 		if s_Display == nil then
 			s_Display, s_Error = m_NewDisplay(p_Op, p_Args.vehicle, CROSSHAIR)
@@ -984,11 +1020,30 @@ function VehicleSeats:SetSight(p_Op, p_Args)
 	local s_Ok = nil
 	s_Ok, s_Error = p_Op:Note(s_Camera, SIGHT_NOTE, p_Args.sight ~= nil and { name = p_Args.sight, wires = s_First } or nil)
 
+	if s_Ok then
+		s_Ok, s_Error = p_Op:Set(p_Args.vehicle, 'PropertyConnections', s_Wires)
+	end
+
 	if not s_Ok then
 		return nil, s_Error
 	end
 
-	return p_Op:Set(p_Args.vehicle, 'PropertyConnections', s_Wires)
+	local s_Entity = EbxEdits.Reference(VehicleBlueprint(EbxEdits.Find(p_Args.vehicle)).object)
+
+	for _, l_Display in ipairs(m_SightDisplays(p_Args.vehicle)) do
+		local s_IsThere = p_Op:Find(s_Entity, 'Components', l_Display) ~= nil
+		local s_IsMeant = m_IsConnected(s_Wires, l_Display)
+
+		if s_IsThere ~= s_IsMeant then
+			s_Ok, s_Error = self:SetPart(p_Op, p_Args.vehicle, s_Entity, s_IsMeant and l_Display or nil, l_Display)
+
+			if not s_Ok then
+				return nil, s_Error
+			end
+		end
+	end
+
+	return true
 end
 
 -- ---------------------------------------------------------------------------------------------
