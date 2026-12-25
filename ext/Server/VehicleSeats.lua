@@ -758,12 +758,12 @@ function VehicleSeats:AddSeat(p_Op, p_Args, p_Player)
 
 	local s_Holder = s_Slots[s_Seat.parent]
 	local s_Above, s_New, s_Error, s_Copy = nil, nil, nil, nil
+	local s_Copies = {}
 
 	if BODY[s_Holder.type] then
 		s_Above = s_Slots[1]
 		s_New, s_Error, s_Copy = self:CopyView(p_Op, p_Args.vehicle, s_Slots, s_Seats, s_Seat)
 	else
-		local s_Copies = {}
 		s_Above = s_Slots[s_Holder.parent]
 		s_New, s_Error = self:CopyPart(p_Op, p_Args.vehicle, s_Holder.target, s_Copies)
 		s_Copy = s_Copies[s_Seat.target.instance]
@@ -795,6 +795,10 @@ function VehicleSeats:AddSeat(p_Op, p_Args, p_Player)
 		s_Ok, s_AddError = self:Move(p_Op, p_Args.vehicle, s_Copy, p_Args.by or BESIDE, p_Player)
 	end
 
+	if s_Ok ~= nil then
+		s_Ok, s_AddError = VehicleKick:Copy(p_Op, p_Args.vehicle, s_Copies)
+	end
+
 	return s_Ok ~= nil and { seat = s_Copy } or nil, s_AddError
 end
 
@@ -815,7 +819,13 @@ function VehicleSeats:TakeAway(p_Op, p_Vehicle, p_Slots, p_Seats, p_Seat)
 		return nil, s_Error
 	end
 
-	return self:SetPart(p_Op, p_Vehicle, p_Slots[s_Holder.parent].target, nil, s_Holder.target)
+	s_Ok, s_Error = self:SetPart(p_Op, p_Vehicle, p_Slots[s_Holder.parent].target, nil, s_Holder.target)
+
+	if not s_Ok then
+		return nil, s_Error
+	end
+
+	return VehicleKick:Clean(p_Op, p_Vehicle)
 end
 
 ---{ vehicle, seat }
@@ -1449,6 +1459,10 @@ function VehicleSeats:AddGun(p_Op, p_Args)
 		s_Ok, s_Error = self:SetPart(p_Op, p_Args.vehicle, s_Above.target, s_New)
 	end
 
+	if s_Ok then
+		s_Ok, s_Error = VehicleKick:Copy(p_Op, p_Args.vehicle, s_Copies)
+	end
+
 	return s_Ok and { gun = s_Gun } or nil, s_Error
 end
 
@@ -1553,6 +1567,10 @@ function VehicleSeats:RemoveGun(p_Op, p_Args)
 	local s_Gun, s_Slots, s_Seats = self:Find(p_Args.vehicle, p_Args.gun)
 	local s_Filter = s_Gun ~= nil and s_Slots[s_Gun.parent] or nil
 	local s_Ok, s_Error = self:Remove(p_Op, p_Args, 'gun')
+
+	if s_Ok then
+		s_Ok, s_Error = VehicleKick:Clean(p_Op, p_Args.vehicle)
+	end
 
 	if s_Ok == nil or s_Filter == nil or s_Filter.type ~= 'StanceFilterComponentData' or
 		#m_Below(s_Slots, s_Filter, 'WeaponComponentData') > 1 then

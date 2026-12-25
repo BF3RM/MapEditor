@@ -962,6 +962,7 @@ local function m_CopyUpgrade(p_Op, p_Vehicle, p_From, p_Unlock)
 			local s_Copy = m_CopySwitch(p_Op, p_Vehicle, s_State, l_Switch, s_IsTurnedOn, p_Unlock, s_Copies)
 			m_Check(VehicleSeats:SetPart(p_Op, p_Vehicle, s_State.slots[l_Switch.slot.parent].target, s_Copy))
 			m_Check(VehicleSeats:Connect(p_Op, p_Vehicle, s_Copies))
+			m_Check(VehicleKick:Copy(p_Op, p_Vehicle, s_Copies))
 
 			-- The choice of the player turns it on, and no event does.
 			m_SetWires(p_Op, p_Vehicle, 'EventConnections', function(p_Wires)
@@ -1055,6 +1056,8 @@ function VehicleUpgrades:RemoveSwitches(p_Op, p_Vehicle, p_Unlock)
 			return self:RemoveSwitches(p_Op, p_Vehicle, p_Unlock)
 		end
 	end
+
+	m_Check(VehicleKick:Clean(p_Op, p_Vehicle))
 end
 
 ---{ vehicle, unlock }: takes a new upgrade away with its guns. Seats and guns that the vehicle had before work for everybody.

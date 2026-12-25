@@ -21,6 +21,8 @@ export interface Kick {
 	// In metres.
 	distance?: number;
 	seconds?: number;
+	// Another gun moves the part too.
+	isShared?: boolean;
 }
 
 const usual = { distance: 0.3, seconds: 0.4 };
@@ -45,7 +47,7 @@ function partName(document: VehicleDocumentState, { barrel }: Kick, part: Record
 	return (own && namedParts(own, document.model!).find((item) => item.key === key)?.label) || 'Part';
 }
 
-async function setKick(document: VehicleDocumentState, gun: Owner, kick: Omit<Kick, 'parts' | 'barrel'>) {
+async function setKick(document: VehicleDocumentState, gun: Owner, kick: Omit<Kick, 'parts' | 'barrel' | 'isShared'>) {
 	const args = { gun: recordAt(gun), ...kick };
 	if (await changeParts(document.asset.row, 'Jumps back with each shot', 'setKick', args)) {
 		await refreshVehicle(document);
@@ -82,18 +84,19 @@ export function kickSettings(document: VehicleDocumentState, gun: Owner, kick: K
 	};
 	if (!part) return [what];
 	const centimetres = Math.round(distance * 100);
+	const hint = kick.isShared ? 'The same for all guns that move this part.' : undefined;
 	return [
 		what,
 		{
 			...none,
-			...{ label: 'Jumps back by', unit: 'cm', step: 5, min: 1, max: 200, slider: true },
+			...{ label: 'Jumps back by', unit: 'cm', step: 5, min: 1, max: 200, slider: true, hint },
 			value: centimetres,
 			stock: centimetres,
 			commit: (next: number) => setKick(document, gun, { part, distance: next / 100, seconds })
 		},
 		{
 			...none,
-			...{ label: 'Is in place again after', unit: 's', step: 0.05, min: 0.05, max: 5 },
+			...{ label: 'Is in place again after', unit: 's', step: 0.05, min: 0.05, max: 5, hint },
 			value: seconds,
 			stock: seconds,
 			commit: (next: number) => setKick(document, gun, { part, distance, seconds: next })

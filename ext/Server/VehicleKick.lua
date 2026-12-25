@@ -44,7 +44,7 @@ local function m_IsKick(p_Record)
 	return VehicleParts:IsNew(p_Record) and EbxEdits.Find(p_Record):Is('SequenceEntityData')
 end
 
----Whether a connection of the vehicle belongs to a part that jumps back. The copy of a gun does not take it over.
+---Whether a connection of the vehicle belongs to a part that jumps back. The copy of a gun gets its own with Copy.
 function VehicleKick:IsIts(p_Wire)
 	return m_IsKick(p_Wire.Source) or m_IsKick(p_Wire.Target)
 end
@@ -69,6 +69,33 @@ local function m_Guns(p_Vehicle, p_Gun)
 	return s_Guns, s_Slots
 end
 
+---The part that a sequence moves.
+---@return table|nil slot
+local function m_PartOf(p_Vehicle, p_Sequence, p_Slots)
+	for _, l_Wire in ipairs(GameplayEdits:CurrentValue(p_Vehicle, 'PropertyConnections')) do
+		for _, l_Slot in ipairs(l_Wire.Source.instance == p_Sequence.instance and p_Slots or {}) do
+			if l_Slot.drawn.instance == l_Wire.Target.instance then
+				return l_Slot
+			end
+		end
+	end
+
+	return nil
+end
+
+---The sequence that moves a part.
+---@param p_Part table a slot
+---@return table|nil sequence
+local function m_SequenceOf(p_Vehicle, p_Part)
+	for _, l_Wire in ipairs(GameplayEdits:CurrentValue(p_Vehicle, 'PropertyConnections')) do
+		if l_Wire.Target.instance == p_Part.drawn.instance and m_IsKick(l_Wire.Source) then
+			return l_Wire.Source
+		end
+	end
+
+	return nil
+end
+
 ---The sequence of a gun, and the part that it moves.
 ---@return table|nil sequence, table|nil part a slot
 local function m_Kick(p_Vehicle, p_Gun, p_Slots)
@@ -80,19 +107,14 @@ local function m_Kick(p_Vehicle, p_Gun, p_Slots)
 		end
 	end
 
-	for _, l_Wire in ipairs(s_Sequence ~= nil and GameplayEdits:CurrentValue(p_Vehicle, 'PropertyConnections') or {}) do
-		for _, l_Slot in ipairs(l_Wire.Source.instance == s_Sequence.instance and p_Slots or {}) do
-			if l_Slot.drawn.instance == l_Wire.Target.instance then
-				return s_Sequence, l_Slot
-			end
-		end
-	end
+	local s_Part = s_Sequence ~= nil and m_PartOf(p_Vehicle, s_Sequence, p_Slots) or nil
 
-	return nil
+	return s_Part ~= nil and s_Sequence or nil, s_Part
 end
 
 ---{ vehicle, gun }
----@return table|nil kick { parts = what moves with the gun, barrel = that of the gun, part = the one that jumps back, distance (m), seconds }
+---@return table|nil kick { parts = what moves with the gun, barrel = that of the gun, part = the one that jumps back, distance (m), seconds,
+---isShared = another gun moves the part too }
 ---@return string|nil error
 function VehicleKick:Read(p_Vehicle, p_Gun)
 	local s_Guns, s_Slots = m_Guns(p_Vehicle, p_Gun)
@@ -138,8 +160,15 @@ function VehicleKick:Read(p_Vehicle, p_Gun)
 	local s_Track = GameplayEdits:CurrentValue(s_Sequence, 'PropertyTracks')[1]
 	local s_Back = GameplayEdits:CurrentValue(s_Track, 'Values')[2].trans
 
+	local s_IsShared = false
+
+	for _, l_Slot in ipairs(s_Slots) do
+		s_IsShared = s_IsShared or l_Slot.word == 'Muzzle' and l_Slot ~= s_Guns[1] and s_Slots[l_Slot.first] ~= s_Guns[1] and
+			select(2, m_Kick(p_Vehicle, l_Slot, s_Slots)) == s_Part
+	end
+
 	return { parts = s_Parts, barrel = s_Barrel, part = s_Part.target, distance = Vec3(s_Back.x, s_Back.y, s_Back.z).magnitude,
-		seconds = GameplayEdits:CurrentValue(s_Sequence, 'SequenceLength') / 1000 }
+		seconds = GameplayEdits:CurrentValue(s_Sequence, 'SequenceLength') / 1000, isShared = s_IsShared }
 end
 
 local function m_Transform(p_Trans)
@@ -183,12 +212,9 @@ local function m_SetWires(p_Op, p_Vehicle, p_Field, p_New, p_IsGone)
 end
 
 ---The part has its picture itself again.
+---@param p_Part table|nil nil when the part is gone too
 local function m_Remove(p_Op, p_Vehicle, p_Sequence, p_Part)
-	local s_IsShared = false
-
 	local function s_IsIts(p_Wire)
-		s_IsShared = s_IsShared or p_Wire.Target.instance == p_Part.drawn.instance and p_Wire.Source.instance ~= p_Sequence.instance
-
 		return p_Wire.Source.instance == p_Sequence.instance or p_Wire.Target.instance == p_Sequence.instance
 	end
 
@@ -204,8 +230,7 @@ local function m_Remove(p_Op, p_Vehicle, p_Sequence, p_Part)
 		s_Ok, s_Error = p_Op:Remove(s_Entity, 'Components', p_Op:Find(s_Entity, 'Components', p_Sequence))
 	end
 
-	-- Another gun can move the same part.
-	if s_Ok and not s_IsShared then
+	if s_Ok and p_Part ~= nil then
 		s_Ok, s_Error = p_Op:Set(p_Part.target, 'HealthStates', p_Op:Get(p_Part.drawn, 'HealthStates'))
 
 		if s_Ok then
@@ -219,10 +244,6 @@ end
 ---Gives the picture of a part to a new part below it.
 ---@return table|nil picture, string|nil error
 local function m_Picture(p_Op, p_Vehicle, p_Part)
-	if p_Part.drawn.instance ~= p_Part.target.instance then
-		return p_Part.drawn
-	end
-
 	local s_Part, s_Error = p_Op:Own(p_Vehicle, p_Part.target)
 	local s_Picture = nil
 
@@ -244,9 +265,25 @@ local function m_Picture(p_Op, p_Vehicle, p_Part)
 	return s_Ok and s_Picture or nil, s_Error
 end
 
----@param p_Guns table[] slots, all kinds of shells of one gun
-local function m_Add(p_Op, p_Vehicle, p_Guns, p_Part, p_Distance, p_Seconds)
-	local s_Length, s_Keys = m_Values(p_Guns[1], p_Part, p_Distance, p_Seconds)
+---Lets guns start a sequence with each shot.
+---@param p_Guns table[] references
+local function m_Start(p_Op, p_Vehicle, p_Guns, p_Sequence)
+	local s_Wires = {}
+
+	-- A sequence that plays does not start again, and a fast gun shoots before the end.
+	for _, l_Gun in ipairs(p_Guns) do
+		for _, l_Action in ipairs({ 'Stop', 'Start' }) do
+			table.insert(s_Wires, { Source = p_Op:Own(p_Vehicle, l_Gun), Target = p_Sequence, SourceEvent = { Id = SHOT },
+				TargetEvent = { Id = HASH(l_Action) }, TargetType = EventConnectionTargetType.EventConnectionTargetType_NetworkedClient })
+		end
+	end
+
+	return m_SetWires(p_Op, p_Vehicle, 'EventConnections', s_Wires, function() return false end)
+end
+
+---@return table|nil sequence, string|nil error
+local function m_Add(p_Op, p_Vehicle, p_Gun, p_Part, p_Distance, p_Seconds)
+	local s_Length, s_Keys = m_Values(p_Gun, p_Part, p_Distance, p_Seconds)
 	local s_Picture, s_Error = m_Picture(p_Op, p_Vehicle, p_Part)
 	local s_Id = HASH('Kick')
 	local s_Track, s_Sequence, s_Ok = nil, nil, nil
@@ -270,31 +307,16 @@ local function m_Add(p_Op, p_Vehicle, p_Guns, p_Part, p_Distance, p_Seconds)
 		s_Ok, s_Error = p_Op:Insert(s_Ok, 'Components', s_Sequence)
 	end
 
-	local s_Wires = {}
-
-	-- A sequence that plays does not start again, and a fast gun shoots before the end.
-	for _, l_Gun in ipairs(p_Guns) do
-		for _, l_Action in ipairs({ 'Stop', 'Start' }) do
-			table.insert(s_Wires, { Source = p_Op:Own(p_Vehicle, l_Gun.target), Target = s_Sequence, SourceEvent = { Id = SHOT },
-				TargetEvent = { Id = HASH(l_Action) }, TargetType = EventConnectionTargetType.EventConnectionTargetType_NetworkedClient })
-		end
-	end
-
-	local function s_IsGone() return false end
-
-	if s_Ok then
-		s_Ok, s_Error = m_SetWires(p_Op, p_Vehicle, 'EventConnections', s_Wires, s_IsGone)
-	end
-
 	if s_Ok then
 		s_Ok, s_Error = m_SetWires(p_Op, p_Vehicle, 'PropertyConnections',
-			{ { Source = s_Sequence, Target = s_Picture, SourceFieldId = s_Id, TargetFieldId = HASH('Transform') } }, s_IsGone)
+			{ { Source = s_Sequence, Target = s_Picture, SourceFieldId = s_Id, TargetFieldId = HASH('Transform') } }, function() return false end)
 	end
 
-	return s_Ok, s_Error
+	return s_Ok and s_Sequence or nil, s_Error
 end
 
----{ vehicle, gun, part = what jumps back, distance (m), seconds }. Without part nothing jumps back.
+---{ vehicle, gun, part = what jumps back, distance (m), seconds }. Without part nothing jumps back. The game moves a part with one
+---sequence only, so guns with the same part have the same values, and a gun that comes to such a part takes them.
 function VehicleKick:Set(p_Op, p_Args)
 	local s_Vehicle = p_Args.vehicle
 	local s_Guns, s_Slots = m_Guns(s_Vehicle, p_Args.gun)
@@ -309,8 +331,21 @@ function VehicleKick:Set(p_Op, p_Args)
 		return m_Change(p_Op, s_Vehicle, s_Sequence, s_Guns[1], s_Before, p_Args.distance, p_Args.seconds)
 	end
 
+	local s_Targets, s_IsOfGun = {}, {}
+
+	for i, l_Gun in ipairs(s_Guns) do
+		s_Targets[i] = l_Gun.target
+		s_IsOfGun[l_Gun.target.instance] = true
+	end
+
 	if s_Sequence ~= nil then
-		local s_Ok, s_Error = m_Remove(p_Op, s_Vehicle, s_Sequence, s_Before)
+		local s_Ok, s_Error = m_SetWires(p_Op, s_Vehicle, 'EventConnections', {}, function(p_Wire)
+			return p_Wire.Target.instance == s_Sequence.instance and s_IsOfGun[p_Wire.Source.instance]
+		end)
+
+		if s_Ok then
+			s_Ok, s_Error = self:Clean(p_Op, s_Vehicle)
+		end
 
 		if not s_Ok then
 			return nil, s_Error
@@ -327,7 +362,78 @@ function VehicleKick:Set(p_Op, p_Args)
 		return nil, s_Error
 	end
 
-	return m_Add(p_Op, s_Vehicle, s_Guns, s_Part, p_Args.distance, p_Args.seconds)
+	local s_New = m_SequenceOf(s_Vehicle, s_Part)
+
+	if s_New == nil then
+		s_New, s_Error = m_Add(p_Op, s_Vehicle, s_Guns[1], s_Part, p_Args.distance, p_Args.seconds)
+	end
+
+	if s_New == nil then
+		return nil, s_Error
+	end
+
+	return m_Start(p_Op, s_Vehicle, s_Targets, s_New)
+end
+
+---Makes the copies of guns move what their sources move, or the copy of it. The copies are in the vehicle already.
+---@param p_Copies table<string, table> guid -> copy, also of parts that were copied with the guns
+---@return boolean|nil ok, string|nil error
+function VehicleKick:Copy(p_Op, p_Vehicle, p_Copies)
+	local s_Slots = VehicleSeats:Read(p_Vehicle)
+
+	for _, l_Slot in ipairs(s_Slots) do
+		local s_Gun = l_Slot.word == 'Muzzle' and p_Copies[l_Slot.target.instance]
+		local s_Sequence, s_Part = nil, nil
+
+		if s_Gun then
+			s_Sequence, s_Part = m_Kick(p_Vehicle, l_Slot, s_Slots)
+		end
+
+		if s_Sequence ~= nil then
+			local s_NewPart = p_Copies[s_Part.target.instance]
+			local s_Ok, s_Error = nil, nil
+
+			if s_NewPart ~= nil then
+				local s_Kick = self:Read(p_Vehicle, l_Slot.target)
+				s_Ok, s_Error = self:Set(p_Op, { vehicle = p_Vehicle, gun = s_Gun, part = s_NewPart, distance = s_Kick.distance,
+					seconds = s_Kick.seconds })
+			else
+				s_Ok, s_Error = m_Start(p_Op, p_Vehicle, { s_Gun }, s_Sequence)
+			end
+
+			if not s_Ok then
+				return nil, s_Error
+			end
+		end
+	end
+
+	return true
+end
+
+---Takes away what no gun of the vehicle starts any more.
+---@return boolean|nil ok, string|nil error
+function VehicleKick:Clean(p_Op, p_Vehicle)
+	local s_Slots, s_IsThere, s_IsUsed = VehicleSeats:Read(p_Vehicle), {}, {}
+
+	for _, l_Slot in ipairs(s_Slots) do
+		s_IsThere[l_Slot.target.instance] = true
+	end
+
+	for _, l_Wire in ipairs(GameplayEdits:CurrentValue(p_Vehicle, 'EventConnections')) do
+		s_IsUsed[l_Wire.Target.instance] = s_IsUsed[l_Wire.Target.instance] or s_IsThere[l_Wire.Source.instance]
+	end
+
+	for _, l_Wire in ipairs(GameplayEdits:CurrentValue(p_Vehicle, 'PropertyConnections')) do
+		if not s_IsUsed[l_Wire.Source.instance] and m_IsKick(l_Wire.Source) then
+			local s_Ok, s_Error = m_Remove(p_Op, p_Vehicle, l_Wire.Source, m_PartOf(p_Vehicle, l_Wire.Source, s_Slots))
+
+			if not s_Ok then
+				return nil, s_Error
+			end
+		end
+	end
+
+	return true
 end
 
 ---A new model can turn a gun, so its parts jump back in the new direction.
