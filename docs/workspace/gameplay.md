@@ -134,7 +134,7 @@ The vehicle document works like the weapon document (section 4): a list of pages
 | Model | The model from Blender and which part of the vehicle each of its objects is |
 | Handling | What the player notices: top speed, time to 50 km/h, turning circle, how far it brakes. The server finds the values of the game for them. **Drives like the** takes the numbers of another vehicle. A **Test drive** measures what the vehicle reaches |
 | Seats | For each seat how far it looks, the width of its view, its camera and its guns |
-| Damage | Health, armor for each side, and how many hits of each weapon of the level it takes |
+| Damage | Health, armor for each side, and how many hits of each weapon of the level it takes. Its smoke and fire, how much its doors, windows and panels withstand, which missiles lock on to it, and the speed at which mines go off |
 | Spawning | The places of the level that bring it, how they bring it, and its name and icon in the game. **Add one at the camera** makes a new place on this map, which you can move and remove |
 
 **More settings** on a page has the other values of its records under their names in the game. **All records** has every value. A value that the game never reads says so.

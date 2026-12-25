@@ -30,9 +30,14 @@ export interface Attacker {
 	explosionScale: number;
 }
 
+// The effects that start when the health is low.
+export type FireStage = 'smoke' | 'fire' | 'heavyFire';
+
 export interface ToughVehicle extends RecordRef {
 	name: string;
 	data: RecordRef;
+	// target is the record that has the effect, and effect is the one that it has without the project.
+	effects: Record<FireStage, { target: RecordRef; effect: RecordRef }[]>;
 	armor: number;
 	// By the field of VehicleEntityData.
 	values: Record<string, unknown>;
@@ -220,12 +225,17 @@ function edit(owner: Owner, field: string, value: unknown): VehicleEdit {
 // The number that every vehicle has for the part of its health below which its fire is seen.
 const visibleFire = 1977675559;
 
-function visibleFireEdits({ records }: VehicleModel, burns: number, health: number): VehicleEdit[] {
+export function visibleFireFields({ records }: VehicleModel) {
 	return recordsOf(records, 'InterfaceDescriptorData').flatMap(({ owner }) =>
 		Array.from({ length: listLength(owner, 'Fields') }, (_, i) => `Fields[${i}]`)
 			.filter((field) => valueAt(owner.instance, field + '.Id') === visibleFire)
-			.map((field) => edit(owner, field + '.Value', 'Float32 ' + Number((burns / health).toFixed(4))))
+			.map((field) => ({ owner, field: field + '.Value' }))
 	);
+}
+
+function visibleFireEdits(vehicle: VehicleModel, burns: number, health: number): VehicleEdit[] {
+	const value = 'Float32 ' + Number((burns / health).toFixed(4));
+	return visibleFireFields(vehicle).map(({ owner, field }) => edit(owner, field, value));
 }
 
 // The game puts the fire out above the limit where it burns, so what the extinguisher gives stays above it.

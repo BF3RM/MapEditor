@@ -1,6 +1,6 @@
 import { changeFor, fieldKey, resetChange } from '@/script/modules/Gameplay';
 import type { FieldTarget, GameplayChange, GameplayRow } from '@/script/modules/Gameplay';
-import { changesIn, guidOf } from '@/script/modules/GameplayRecords';
+import { changesIn, guidOf, targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { explosionLabel, roundLabel, roundOf } from '@/script/modules/Ammunition';
 import { formatSetting } from '@/script/modules/Settings';
@@ -15,6 +15,7 @@ import { pageOf } from '@/script/modules/VehicleModel';
 import { gameName, setGameName } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
 import { asList } from '@/script/modules/VEXT';
+import { visibleFireFields } from './VehicleDamage';
 import { removeModel } from './VehicleModels';
 
 // One line in the list of what the author changed.
@@ -163,11 +164,14 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 	}
 
 	const changes = changesIn(...model.records.map(({ owner }) => owner));
+	const visibleFire = visibleFireFields(model).map(({ owner, field }) => fieldKey(targetOf(owner, field)));
 	const groups: Record<string, GameplayChange[]> = {};
 	for (const change of changes) {
 		if (change.scope === 'note' || covered.has(fieldKey(change))) continue;
 		const isOfVehicle = change.instance.toLowerCase() === guidOf(model.data);
-		const name = isOfVehicle && damageNames.find(([pattern]) => pattern.test(change.field))?.[1];
+		const name = visibleFire.includes(fieldKey(change))
+			? 'Burns below'
+			: isOfVehicle && damageNames.find(([pattern]) => pattern.test(change.field))?.[1];
 		const id = name || change.id;
 		(groups[id] = groups[id] || []).push(change);
 	}

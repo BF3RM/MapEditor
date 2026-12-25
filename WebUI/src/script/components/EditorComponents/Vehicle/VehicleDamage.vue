@@ -124,6 +124,7 @@
 			note="Takes the health, the armor, the fire and the repair of another vehicle."
 			@input="takeFrom"
 		/>
+		<VehicleDangers :document="document" />
 	</div>
 </template>
 <script lang="ts">
@@ -160,13 +161,14 @@ import {
 	valuesOf
 } from './VehicleDamage';
 import type { Attacker, Side } from './VehicleDamage';
+import VehicleDangers from './VehicleDangers.vue';
 import VehicleFieldRow from './VehicleFieldRow.vue';
 
 // More than this many hits are of no use to a player, so these weapons are listed on demand.
 const usefulHits = 20;
 
 // How much the vehicle takes. The table is calculated from the settings below it, and + and - change these.
-@Component({ components: { Picker, SettingRow, VehicleFieldRow } })
+@Component({ components: { Picker, SettingRow, VehicleDangers, VehicleFieldRow } })
 export default class VehicleDamage extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 

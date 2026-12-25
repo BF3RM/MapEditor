@@ -181,10 +181,13 @@ export function pageOf({ type, seat }: VehicleRecord): VehiclePageId | null {
 		: null;
 }
 
+export function canFly(kind: VehicleKind) {
+	return kind === 'rotor' || kind === 'jet';
+}
+
 function nameSeats(seats: VehicleSeat[], kind: VehicleKind) {
-	const flies = kind === 'rotor' || kind === 'jet';
 	const names = seats.map((seat, i) => {
-		if (i === 0) return kind === 'fixed' ? 'Gunner' : flies ? 'Pilot' : 'Driver';
+		if (i === 0) return kind === 'fixed' ? 'Gunner' : canFly(kind) ? 'Pilot' : 'Driver';
 		return seat.guns.length ? 'Gunner' : 'Passenger';
 	});
 	seats.forEach((seat, i) => {
