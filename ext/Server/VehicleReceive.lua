@@ -534,6 +534,49 @@ local function m_KnownUse(p_Note, p_Item, p_IsSent)
 	return s_Use ~= nil and (s_Use.chosen or s_Use.purpose == p_Item.purpose) and s_Use or nil
 end
 
+---How well each place for a seat fits each seat, as distances. Its name can say it: the driver or pilot, a gunner, who turns
+---with a turret, or a number (Seat 1 is F1). Without such names the one in front drives, and the others get the nearest seat.
+---@param p_Items table[] the places
+---@param p_Seats table[] the seats in the order of the game: { slot (index), isFree, isGunner, trans }
+---@return table[] pairs { item, slot, distance }
+local function m_SeatPairs(p_Items, p_Seats)
+	local s_Pairs, s_Names, s_Driver = {}, {}, nil
+
+	for _, l_Item in ipairs(p_Items) do
+		local s_Name = l_Item.name:lower():gsub('co%W?driver', ''):gsub('co%W?pilot', '')
+		s_Names[l_Item] = { number = tonumber(s_Name:match('^seat (%d+)$')), isGunner = s_Name:find('gunner', 1, true) ~= nil }
+
+		if s_Name:find('driver', 1, true) or s_Name:find('pilot', 1, true) then
+			s_Names[l_Item].number = 1
+		elseif s_Names[l_Item].number == nil and not s_Names[l_Item].isGunner
+			and (s_Driver == nil or l_Item.place[12] > s_Driver.place[12] + 0.01) then
+			s_Driver = l_Item
+		end
+	end
+
+	for _, l_Item in ipairs(p_Items) do
+		local s_Name = s_Names[l_Item]
+
+		for i, l_Seat in ipairs(p_Seats) do
+			local s_Distance = m_Distance(l_Seat.trans, Vec3(table.unpack(l_Item.place, 10, 12)))
+
+			if s_Name.number == i then
+				s_Distance = s_Distance - 3000
+			elseif l_Item == s_Driver and i == 1 then
+				s_Distance = s_Distance - 2000
+			elseif s_Name.number ~= nil or i == 1 or s_Name.isGunner and not l_Seat.isGunner then
+				s_Distance = s_Distance + 1000
+			end
+
+			if l_Seat.isFree then
+				table.insert(s_Pairs, { item = l_Item, slot = l_Seat.slot, distance = s_Distance })
+			end
+		end
+	end
+
+	return s_Pairs
+end
+
 ---Gives the objects and places of a file their parts.
 ---@param p_Note table|nil what the vehicle has now
 ---@return table uses item id -> { slots (indices), purpose, chosen }
@@ -557,10 +600,22 @@ local function m_Assign(p_File, p_Slots, p_Note)
 
 	local s_ByGuid = m_ByGuid(s_Targets)
 
+	-- The names of the seats decide again when the author changed one.
+	local s_SeatNames, s_IsRenamed = {}, false
+
+	for _, l_Old in ipairs(p_Note ~= nil and p_Note.places or {}) do
+		s_SeatNames[l_Old.id] = l_Old.purpose == 'Seat' and l_Old.name or nil
+	end
+
+	for _, l_Item in ipairs(s_Items) do
+		s_IsRenamed = s_IsRenamed or s_SeatNames[l_Item.id] ~= nil and s_SeatNames[l_Item.id] ~= l_Item.name
+	end
+
 	for _, l_Item in ipairs(s_Items) do
 		local s_Known = m_KnownUse(p_Note, l_Item, s_IsSent)
+		local s_IsOpen = s_IsRenamed and (l_Item.purpose == 'Seat' or l_Item.purpose == 'Camera')
 
-		if s_Known ~= nil then
+		if s_Known ~= nil and (s_Known.chosen or not s_IsOpen) then
 			local s_Use = { slots = {}, purpose = l_Item.purpose, chosen = s_Known.chosen }
 
 			for _, l_Guid in ipairs(s_Known.parts) do
@@ -587,18 +642,35 @@ local function m_Assign(p_File, p_Slots, p_Note)
 		return p_Index == p_Slot
 	end
 
-	-- A turret comes before its barrel, so that the barrel gets the one of its turret.
+	local function s_IsWithTurret(p_Index)
+		while p_Index > 0 and p_Slots[p_Index].word ~= 'Turret' do
+			p_Index = p_Slots[p_Index].parent
+		end
+
+		return p_Index > 0
+	end
+
+	-- A turret comes before its barrel, so that the barrel gets the one of its turret, and a seat before its camera.
 	for _, l_Word in ipairs({ 'Turret', 'Barrel', 'Wheel', 'Steering Wheel', 'Rotor', 'Moving Part', table.unpack(PLACES) }) do
-		local s_Pairs, s_Free, s_Order = {}, {}, {}
+		local s_Pairs, s_Free, s_Order, s_Seats, s_NewSeats = {}, {}, {}, {}, {}
 
 		for i, l_Slot in ipairs(p_Slots) do
 			local s_IsMeant = l_Slot.word == l_Word or l_Word == 'Steering Wheel' and l_Slot.word == 'Moving Part'
 
-			if s_IsMeant and l_Slot.first == nil and not s_IsTaken[i] then
-				table.insert(s_Free, i)
+			if s_IsMeant and l_Slot.first == nil then
 				s_Order[i] = (l_Slot.seat or 99) * 1000 + i
+
+				if not s_IsTaken[i] then
+					table.insert(s_Free, i)
+				end
+
+				if l_Word == 'Seat' then
+					table.insert(s_Seats, { slot = i, isFree = not s_IsTaken[i], isGunner = s_IsWithTurret(i), trans = l_Slot.world.trans })
+				end
 			end
 		end
+
+		table.sort(s_Seats, function(p_A, p_B) return s_Order[p_A.slot] < s_Order[p_B.slot] end)
 
 		table.sort(s_Free, function(p_A, p_B) return s_Order[p_A] < s_Order[p_B] end)
 
@@ -608,9 +680,16 @@ local function m_Assign(p_File, p_Slots, p_Note)
 
 				local s_Above = l_Item.parent ~= nil and s_Uses[l_Item.parent] or nil
 
-				if l_Word == 'Seat' or l_Word == 'Camera' then
-					-- The first seat is the driver's.
-					table.insert(s_Uses[l_Item.id].slots, table.remove(s_Free, 1))
+				if l_Word == 'Seat' then
+					table.insert(s_NewSeats, l_Item)
+				elseif l_Word == 'Camera' then
+					-- That of the seat that it hangs on, or the driver's.
+					for i, l_Index in ipairs(s_Free) do
+						if s_Above == nil or s_Above.purpose ~= 'Seat' or s_Above.slots[1] ~= nil and s_IsBelow(l_Index, s_Above.slots[1]) then
+							table.insert(s_Uses[l_Item.id].slots, table.remove(s_Free, i))
+							break
+						end
+					end
 				else
 					for _, l_Index in ipairs(s_Free) do
 						local s_At = l_Item.origin or { table.unpack(l_Item.place, 10, 12) }
@@ -620,6 +699,10 @@ local function m_Assign(p_File, p_Slots, p_Note)
 					end
 				end
 			end
+		end
+
+		if #s_NewSeats > 0 then
+			s_Pairs = m_SeatPairs(s_NewSeats, s_Seats)
 		end
 
 		table.sort(s_Pairs, function(p_A, p_B) return p_A.distance < p_B.distance end)
