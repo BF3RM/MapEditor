@@ -19,6 +19,7 @@ import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
 import { changeParts, moveSeat, recordAt, setSeatKind } from './VehicleSeatEdits';
 import type { Way } from './VehicleSeatEdits';
 import { placeOfSeat } from './VehicleShape';
+import { upgradesOf } from './VehicleUpgrades';
 import { asList } from './VEXT';
 
 // The settings of a seat that say who sits there, how he sees and where, and how its guns turn.
@@ -104,6 +105,16 @@ export function seatPlaceSettings(model: VehicleModel, row: GameplayRow, seat: V
 	return [setting('z', 'Seat forward'), setting('y', 'Seat up'), setting('x', 'Seat to the left')];
 }
 
+// The upgrade that players need to zoom with this camera.
+function upgradeForZoom(row: GameplayRow, camera: RecordRef) {
+	const upgrades = upgradesOf(row)?.groups.flatMap((group) => group.upgrades) || [];
+	return upgrades.find(
+		({ choice, effects }) =>
+			choice !== 'always' &&
+			effects.some(({ field, target }) => field === 'AlternateViewEnabled' && target.instance === camera.instance)
+	);
+}
+
 // Whether the view can zoom, and what the zoomed view shows.
 export function zoomSwitches(model: VehicleModel, row: GameplayRow, seat: VehicleSeat): VehicleSetting[] {
 	const eye = eyeOf(model, seat);
@@ -111,10 +122,12 @@ export function zoomSwitches(model: VehicleModel, row: GameplayRow, seat: Vehicl
 	const { owner } = eye.record;
 	const camera = recordAt(owner);
 	const zooms = !!childOf(model, eye.record, 'AlternateView') && !!currentValue(owner, 'AlternateViewEnabled');
+	const upgrade = zooms && upgradeForZoom(row, camera);
 	const canZoom = opSetting({
-		label: 'Can zoom',
+		label: upgrade ? 'Everyone can zoom' : 'Can zoom',
+		hint: upgrade ? `Now only players who chose the upgrade ${upgrade.name} can zoom.` : undefined,
 		kind: 'bool',
-		value: zooms,
+		value: zooms && !upgrade,
 		commit: (isOn) => changeParts(row, 'Can zoom', 'setZoom', { camera, isOn })
 	});
 	if (!zooms) return [canZoom];

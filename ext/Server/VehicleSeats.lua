@@ -81,7 +81,7 @@ function VehicleSeats:__init()
 	GameplayEdits:AddOp('nameSeat', function(...) return self:Name(...) end)
 	GameplayEdits:AddOp('moveSeat', function(...) return self:MoveSeat(...) end)
 	GameplayEdits:AddOp('setSeatKind', function(...) return self:SetKind(...) end)
-	GameplayEdits:AddOp('setZoom', function(...) return self:SetZoom(...) end)
+	GameplayEdits:AddOp('setZoom', function(...) return self:SetZoomForAll(...) end)
 	GameplayEdits:AddOp('setThermal', function(...) return self:SetThermal(...) end)
 	GameplayEdits:AddOp('setSight', function(...) return self:SetSight(...) end)
 	GameplayEdits:AddOp('setGun', function(...) return self:SetGun(...) end)
@@ -842,6 +842,36 @@ function VehicleSeats:SetZoom(p_Op, p_Args)
 	end
 
 	return m_SetAll(p_Op, s_Camera, s_Values)
+end
+
+---The same for all players: no upgrade gives this view its zoom any more.
+function VehicleSeats:SetZoomForAll(p_Op, p_Args)
+	local s_Camera, s_Error = p_Op:Own(p_Args.vehicle, p_Args.camera)
+
+	if s_Camera == nil then
+		return nil, s_Error
+	end
+
+	local s_Field = AssetFactory.NameHash('AlternateViewEnabled')
+	local s_All = p_Op:Get(p_Args.vehicle, 'PropertyConnections')
+	local s_Wires = {}
+
+	for _, l_Wire in ipairs(s_All) do
+		if l_Wire.Target.instance ~= s_Camera.instance or l_Wire.TargetFieldId ~= s_Field then
+			table.insert(s_Wires, l_Wire)
+		end
+	end
+
+	if #s_Wires < #s_All then
+		local s_Ok = nil
+		s_Ok, s_Error = p_Op:Set(p_Args.vehicle, 'PropertyConnections', s_Wires)
+
+		if not s_Ok then
+			return nil, s_Error
+		end
+	end
+
+	return self:SetZoom(p_Op, p_Args)
 end
 
 ---The part of a vehicle that shows the thermal picture.
