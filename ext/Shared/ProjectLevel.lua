@@ -48,7 +48,10 @@ local patched = false
 local subWorldGuids
 local subWorldInserted = false
 
+-- Where each ObjectVariation is, by the hash of its name. Kept across level restarts, because the level's bundle stays
+-- loaded then and its partitions do not load again.
 local variations = {}
+-- The references that wait for a variation, by the same hash.
 local pending = {}
 
 -- Event subscriptions and the bundle hook of the running project, for Stop.
@@ -963,7 +966,6 @@ local function OnLevelDestroy()
 		ProjectLevel.SetUpgradeTables(true)
 	end
 	levelName = nil
-	variations = {}
 	pending = {}
 	assetPosition = nil
 	assetReady = false
