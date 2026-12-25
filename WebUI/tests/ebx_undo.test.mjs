@@ -28,6 +28,9 @@ const STUBS = {
 		}
 	}
 };
+for (const type of ['LinearTransform', 'Vec2', 'Vec3', 'Vec4']) {
+	STUBS['@/script/types/primitives/' + type] = { [type]: {} };
+}
 function load(name) {
 	const { outputText } = ts.transpileModule(readFileSync(join(src, 'script', name + '.ts'), 'utf8'), {
 		compilerOptions: { target: 'es2019', module: 'commonjs', esModuleInterop: true }
@@ -118,5 +121,10 @@ const realm = (value) => edit('realm', { type: 'Realm', value, oldValue: 2 });
 realm(0);
 realm(1).undo();
 assert.equal(shown('realm'), 0, 'an enum too');
+
+// The inspector shows the list of names for an enum. The server marks it, but cannot always name its value.
+const { default: Field } = load('types/ebx/Field');
+assert(Field.fromJSON('Realm', { $type: 'Realm', $enum: true, $value: 2 }).isEnum(), 'an enum without a name');
+assert(!Field.fromJSON('Radius', { $type: 'Float32', $value: 2 }).isEnum(), 'a number is no enum');
 
 console.log('ebx undo: ok');
