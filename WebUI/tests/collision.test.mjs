@@ -8,9 +8,10 @@ const { mergeOverride, revertValueChain, sameReference, valueLeaf } = require(pr
 const isPrintable = () => false;
 
 const blueprint = (typeName, networked, physics) => ({
-	primaryInstance: { fields: { object: { value: { instanceGuid: 'aa' } }, needNetworkId: { value: networked } } },
+	primaryInstance: { fields: { object: { value: { instanceGuid: 'AA' } }, needNetworkId: { value: networked } } },
 	instances: {
-		AA: { typeName, fields: { physicsData: { name: 'physicsData', type: 'PhysicsEntityData', value: physics } } }
+		// the page keeps ids in lower case
+		aa: { typeName, fields: { physicsData: { name: 'physicsData', type: 'PhysicsEntityData', value: physics } } }
 	}
 });
 const physics = { partitionGuid: 'P', instanceGuid: 'HAVOK' };

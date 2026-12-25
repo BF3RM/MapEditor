@@ -16,7 +16,7 @@ export function collisionField(partition: any): any {
 	if (!object || (primary.fields.needNetworkId && primary.fields.needNetworkId.value)) {
 		return null;
 	}
-	const model = partition.instances[String(object.instanceGuid).toUpperCase()];
+	const model = partition.instances[String(object.instanceGuid).toLowerCase()];
 	const field = model && model.typeName === 'StaticModelEntityData' && model.fields.physicsData;
 	return field && field.value ? field : null;
 }
