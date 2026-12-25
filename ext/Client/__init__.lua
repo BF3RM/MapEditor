@@ -364,10 +364,11 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 	return s_Best
 end
 
----The guid of the object under the cursor, or nil. A symbol is in front of everything.
+---Calls p_Found with the guid of the object under the cursor, or nil. A symbol is in front of everything.
 ---@param p_Json string the ray
 ---@param p_FindOwner function gives the object of a hit of the engine's raycast
-local function objectUnderCursor(p_Json, p_FindOwner)
+---@param p_Found function for a vehicle it can be called later
+local function findUnderCursor(p_Json, p_FindOwner, p_Found)
 	local s_Ok, s_Guid = pcall(function()
 		local s_Ray = json.decode(p_Json)
 		local s_From = Vec3(s_Ray.ox, s_Ray.oy, s_Ray.oz)
@@ -387,26 +388,40 @@ local function objectUnderCursor(p_Json, p_FindOwner)
 		s_From, s_Direction = LevelView:GetRay(s_Eye, s_X, s_Y)
 		local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Direction * 2000.0, RayCastFlags.DontCheckWater)
 
-		return s_Hit and p_FindOwner(s_Hit)
+		if s_Hit == nil then
+			return nil
+		end
+
+		return not VehicleOwners:Find(s_Hit, p_Found) and p_FindOwner(s_Hit)
 	end)
 
-	return s_Ok and s_Guid or nil
+	if not s_Ok or s_Guid ~= false then
+		p_Found(s_Ok and s_Guid or nil)
+	end
 end
 
 ---@param p_Json string
 function MapEditorClient:OnNativePick(p_Json)
-	local s_Guid = objectUnderCursor(p_Json, function(p_Hit)
+	findUnderCursor(p_Json, function(p_Hit)
 		return self:FindGuidAtPoint(p_Hit.position, p_Hit.rigidBody)
+	end, function(p_Guid)
+		local s_Safe = (p_Guid or ''):gsub("[^%x%-]", "")
+		WebUI:ExecuteJS("if(window.__onNativePick){window.__onNativePick('" .. s_Safe .. "');}")
 	end)
-	local s_Safe = (s_Guid or ''):gsub("[^%x%-]", "")
-	WebUI:ExecuteJS("if(window.__onNativePick){window.__onNativePick('" .. s_Safe .. "');}")
 end
 
 ---@param p_Json string
 function MapEditorClient:OnNativeHighlight(p_Json)
-	m_NativeViewport:SetHighlight(objectUnderCursor(p_Json, function(p_Hit)
+	local s_Hover = {}
+	self.m_Hover = s_Hover
+
+	findUnderCursor(p_Json, function(p_Hit)
 		return hitOwner(p_Hit.rigidBody)
-	end))
+	end, function(p_Guid)
+		if self.m_Hover == s_Hover then
+			m_NativeViewport:SetHighlight(p_Guid)
+		end
+	end)
 end
 
 function MapEditorClient:OnLevelDestroy()

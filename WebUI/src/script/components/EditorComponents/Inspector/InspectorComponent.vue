@@ -159,12 +159,12 @@
 					</div>
 
 					<div class="section">
-						<div class="section-head" @click="toggle('properties')">
-							<span class="fx-caret" :class="{ open: !collapsed.properties }"></span>
+						<div class="section-head" @click="toggle(propertiesSection)">
+							<span class="fx-caret" :class="{ open: !collapsed[propertiesSection] }"></span>
 							Properties
 							<span class="section-note" title="Editing blueprint EBX is experimental">experimental</span>
 						</div>
-						<div v-if="!collapsed.properties" class="section-body ebx-wrapper">
+						<div v-if="!collapsed[propertiesSection]" class="section-body ebx-wrapper">
 							<div v-if="holdsLevelObjects" class="hint">
 								It only holds other objects of the level. Select one of them in the Outliner to change it.
 							</div>
@@ -289,6 +289,7 @@ export default class InspectorComponent extends EditorComponent {
 		prefab: false,
 		materials: false,
 		properties: false,
+		vehicleProperties: true,
 		advanced: true
 	};
 
@@ -435,6 +436,14 @@ export default class InspectorComponent extends EditorComponent {
 
 	onReveal() {
 		signals.reveal.emit(this.blueprintPath);
+	}
+
+	// The inner values of a vehicle are on the pages of its document.
+	get propertiesSection() {
+		const { target } = this;
+		return target && gameplayKind(target.blueprintCtrRef.typeName) === 'vehicle'
+			? 'vehicleProperties'
+			: 'properties';
 	}
 
 	get gameplayLabel() {
