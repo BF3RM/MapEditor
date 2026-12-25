@@ -84,6 +84,18 @@ function RegisteredCopies:Register(p_Records)
 	end
 
 	EbxEdits.Register(p_Records, s_Compartment)
+
+	-- The parts of a new vehicle belong to it, and not to the vehicle whose partition the copy is in.
+	for _, l_Record in ipairs(p_Records) do
+		local s_Copy = l_Record.op == 'duplicate' and
+			EbxEdits.Find({ partition = l_Record.target.partition, instance = l_Record.guid }) or nil
+
+		if s_Copy ~= nil and s_Copy:Is('VehicleBlueprint') then
+			for _, l_Member in ipairs(EbxEdits.Members(s_Copy)) do
+				InstanceParser:SetOwner(l_Member.instanceGuid, s_Copy.instanceGuid)
+			end
+		end
+	end
 end
 
 function RegisteredCopies:OnLevelDestroy()

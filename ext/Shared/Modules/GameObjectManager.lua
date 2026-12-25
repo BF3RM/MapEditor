@@ -61,15 +61,7 @@ function GameObjectManager:HoldForOwner(p_GameObject, p_Parent)
 		return
 	end
 
-	local s_Owner = nil
-
-	pcall(function()
-		local s_Part = InstanceParser:GetPartition(tostring(p_Parent.instanceGuid))
-
-		if s_Part ~= nil then
-			s_Owner = InstanceParser:GetPrimaryInstance(s_Part)
-		end
-	end)
+	local s_Owner = InstanceParser:GetOwner(p_Parent.instanceGuid)
 
 	if s_Owner == nil then
 		return
@@ -81,7 +73,7 @@ function GameObjectManager:HoldForOwner(p_GameObject, p_Parent)
 	end
 
 	local s_Blueprint = ResourceManager:SearchForInstanceByGuid(Guid(s_Owner))
-	p_GameObject.isMadeInPlay = s_Blueprint ~= nil and
+	p_GameObject.isMadeInPlay = p_GameObject.isMadeInPlay or s_Blueprint ~= nil and
 		(s_Blueprint:Is('VehicleBlueprint') or s_Blueprint:Is('SoldierBlueprint'))
 
 	p_GameObject.pendingParentPrimary = tostring(s_Owner)
@@ -930,6 +922,8 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 
 	if SharedUtils:IsClientModule() then
 		Symbols:Add(s_GameObject, p_Blueprint)
+	elseif s_GameObject.isMadeInPlay and p_Blueprint:Is('VehicleBlueprint') then
+		ServerGameObjectManager:OnMadeInPlay(s_GameObject)
 	end
 end
 
@@ -1091,7 +1085,11 @@ function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p
 			m_Logger:Write("Child: " .. s_GameObject.name)
 			m_Logger:Write("Parent: " .. s_ParentGameObject.name)
 			self:ResolveChildObject(s_GameObject, s_ParentGameObject)
-			self.m_ReferenceObjectDatas[tostring(p_Parent.instanceGuid)] = nil
+
+			-- A spawner makes the next one too.
+			if not s_GameObject.isMadeInPlay then
+				self.m_ReferenceObjectDatas[tostring(p_Parent.instanceGuid)] = nil
+			end
 		end
 	else
 		-- No parent ReferenceObjectData -- but that does not mean no parent.

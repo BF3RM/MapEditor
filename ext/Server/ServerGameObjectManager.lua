@@ -56,6 +56,14 @@ function ServerGameObjectManager:OnServerOnlyGameObjectsGuidsReceived(p_Player, 
 	Events:DispatchLocal('ServerGameObjectManager:RealmsSynced')
 end
 
+---A vehicle that the game made after the first client was ready. The clients make only the parts of it.
+function ServerGameObjectManager:OnMadeInPlay(p_GameObject)
+	if self.m_FirstPlayerLoaded then
+		NetEvents:BroadcastLocal("ClientGameObjectManager:ServerOnlyGameObjectsTransferData",
+			self:GetServerOnlyGameObjectsTransferDatas({ tostring(p_GameObject.guid) }))
+	end
+end
+
 function ServerGameObjectManager:GetServerOnlyGameObjectsTransferDatas(p_Guids)
 	local s_ServerOnlyGameObjectTransferDatas = {}
 
