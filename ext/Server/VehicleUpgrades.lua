@@ -178,6 +178,14 @@ local function m_TypeOf(p_Reference)
 	return s_Container ~= nil and s_Container.typeInfo.name or nil
 end
 
+local function m_Wires(p_Op, p_Vehicle, p_Field)
+	if p_Field == 'PropertyConnections' then
+		return VehicleSeats:Wires(p_Op, p_Vehicle)
+	end
+
+	return m_Check(p_Op:Get(p_Vehicle, p_Field))
+end
+
 ---@return table state { vehicle, slots, seats, switches (guid -> switch), order (switches), wires (guid of the source -> connections) }
 local function m_Read(p_Op, p_Vehicle)
 	local s_Slots, s_Seats = VehicleSeats:Read(p_Vehicle)
@@ -196,7 +204,7 @@ local function m_Read(p_Op, p_Vehicle)
 	end
 
 	for _, l_Field in ipairs({ 'PropertyConnections', 'EventConnections' }) do
-		for _, l_Wire in ipairs(p_Op:Get(p_Vehicle, l_Field)) do
+		for _, l_Wire in ipairs(m_Wires(p_Op, p_Vehicle, l_Field)) do
 			local s_From = m_Guid(l_Wire.Source)
 			s_State.wires[s_From] = s_State.wires[s_From] or {}
 			table.insert(s_State.wires[s_From], l_Wire)
@@ -731,8 +739,14 @@ end
 -- What an upgrade changes
 
 local function m_SetWires(p_Op, p_Vehicle, p_Field, p_Change)
-	local s_Wires = m_Check(p_Op:Get(p_Vehicle, p_Field))
-	m_Check(p_Op:Set(p_Vehicle, p_Field, p_Change(s_Wires) or s_Wires))
+	local s_Wires = m_Wires(p_Op, p_Vehicle, p_Field)
+	s_Wires = p_Change(s_Wires) or s_Wires
+
+	if p_Field == 'PropertyConnections' then
+		m_Check(VehicleSeats:SetWires(p_Op, p_Vehicle, s_Wires))
+	else
+		m_Check(p_Op:Set(p_Vehicle, p_Field, s_Wires))
+	end
 end
 
 ---A switch that gives values to the vehicle for the player who has the upgrade, in any seat.
@@ -1179,7 +1193,7 @@ local function m_TakeWires(p_Op, p_Vehicle, p_State, p_From, p_Copies)
 	for _, l_Field in ipairs({ 'PropertyConnections', 'EventConnections' }) do
 		local s_New = {}
 
-		for _, l_Wire in ipairs(m_Check(p_Op:Get(p_From, l_Field))) do
+		for _, l_Wire in ipairs(m_Wires(p_Op, p_From, l_Field)) do
 			local s_Source, s_Target = p_Copies[l_Wire.Source.instance], p_Copies[l_Wire.Target.instance]
 
 			if s_Source ~= nil then

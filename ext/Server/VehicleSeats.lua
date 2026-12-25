@@ -18,7 +18,11 @@ local SIGHT_NOTE = 'sight'
 local NO_PART = 4294967295
 local BODY = { ChassisComponentData = true, VehicleComponentData = true }
 local SEATS = { PlayerEntryComponentData = true, SoldierEntryComponentData = true }
-local WIRES = { 'PropertyConnections', 'LinkConnections', 'EventConnections' }
+local WIRES = { 'LinkConnections', 'EventConnections' }
+
+-- An input of the game takes one source. These join two of them for it: an 'or' for what is on or off, a product for the
+-- factors of upgrades.
+local GATES = { OrEntityData = { 'In1', 'In2' }, MathOpEntityData = { 'In0', 'In1' } }
 
 -- What makes a gun this gun. Its place and barrels belong to the vehicle.
 local GUN_FIELDS = { 'WeaponFiring', 'CustomWeaponType', 'WeaponMesh', 'WeaponItemHash', 'DamageGiverName', 'Classification', 'AIData',
@@ -361,23 +365,259 @@ function VehicleSeats:Hide(p_Op, p_Vehicle, p_Part, p_Ok)
 	return s_Change ~= nil and p_Ok or nil, s_Error
 end
 
+local function m_TypeOf(p_Record)
+	return EbxEdits.Find(p_Record).typeInfo.name
+end
+
+---The connections that bring a value to the parts that use it, on the other side of the gates of the game.
+---@param p_Ends table[]|nil
+---@return table[]
+local function m_Ends(p_Wires, p_Wire, p_Ends)
+	local s_Ends = p_Ends or {}
+	local s_Type = m_TypeOf(p_Wire.Target)
+
+	if s_Type ~= 'OrEntityData' and s_Type ~= 'Or4EntityData' then
+		table.insert(s_Ends, p_Wire)
+
+		return s_Ends
+	end
+
+	for _, l_Wire in ipairs(p_Wires) do
+		if l_Wire.Source.instance == p_Wire.Target.instance then
+			m_Ends(p_Wires, l_Wire, s_Ends)
+		end
+	end
+
+	return s_Ends
+end
+
+local function m_IsSight(p_Record)
+	local s_Record = EbxEdits.Find(p_Record)
+	local s_Blueprint = s_Record:Is('LogicReferenceObjectData') and LogicReferenceObjectData(s_Record).blueprint or nil
+
+	return s_Blueprint ~= nil and SIGHT_PREFABS[s_Blueprint.name:lower()] == true
+end
+
+---What the editor made for the connections of a vehicle, also what is not in it now.
+---@param p_IsMeant fun(p_Record: table): boolean
+local function m_Made(p_Vehicle, p_IsMeant)
+	local s_Vehicle = tostring(p_Vehicle.instance):lower()
+	local s_Made = {}
+
+	for _, l_Entry in ipairs(GameplayEdits.m_Duplicates) do
+		local s_IsIts = l_Entry.instance == s_Vehicle or l_Entry.vehicle ~= nil and l_Entry.vehicle.instance == s_Vehicle
+
+		for _, l_Copy in ipairs(s_IsIts and l_Entry.copies or {}) do
+			local s_Record = GameplayEdits:CopyReference(l_Copy.instance)
+
+			if VehicleParts:IsNew(s_Record) and p_IsMeant(s_Record) then
+				table.insert(s_Made, s_Record)
+			end
+		end
+	end
+
+	return s_Made
+end
+
+local function m_IsGate(p_Record)
+	return GATES[m_TypeOf(p_Record)] ~= nil
+end
+
+local function m_IsConnected(p_Wires, p_Target)
+	for _, l_Wire in ipairs(p_Wires) do
+		if l_Wire.Target.instance == p_Target.instance then
+			return true
+		end
+	end
+
+	return false
+end
+
+---The property connections of a vehicle, with every source of an input in place of the gates that SetWires made.
+function VehicleSeats:Wires(p_Op, p_Vehicle)
+	local s_All = p_Op:Get(p_Vehicle, 'PropertyConnections')
+	local s_Wires = {}
+	local s_Into = {}
+
+	for _, l_Gate in ipairs(m_Made(p_Vehicle, m_IsGate)) do
+		s_Into[l_Gate.instance] = {}
+	end
+
+	for _, l_Wire in ipairs(s_All) do
+		if s_Into[l_Wire.Target.instance] ~= nil then
+			table.insert(s_Into[l_Wire.Target.instance], l_Wire)
+		end
+	end
+
+	local function s_Add(p_From, p_To)
+		if s_Into[p_From.Source.instance] == nil then
+			table.insert(s_Wires, { Source = p_From.Source, SourceFieldId = p_From.SourceFieldId, Target = p_To.Target,
+				TargetFieldId = p_To.TargetFieldId })
+		end
+
+		for _, l_Wire in ipairs(s_Into[p_From.Source.instance] or {}) do
+			s_Add(l_Wire, p_To)
+		end
+	end
+
+	for _, l_Wire in ipairs(s_All) do
+		if s_Into[l_Wire.Target.instance] == nil then
+			s_Add(l_Wire, l_Wire)
+		end
+	end
+
+	return s_Wires
+end
+
+---The type of the gate that joins a source with another one, or nil for a value that cannot have two.
+local function m_GateFor(p_Wire)
+	if m_TypeOf(p_Wire.Source) == 'UnlockComponentData' and p_Wire.SourceFieldId ~= AssetFactory.NameHash('IsUnlocked') then
+		return 'MathOpEntityData'
+	end
+
+	for _, l_Name in ipairs({ 'IsUnlocked', 'ActiveForLocalPlayer', 'AlternateViewEnabledOut', 'Value', 'Out' }) do
+		if p_Wire.SourceFieldId == AssetFactory.NameHash(l_Name) then
+			return 'OrEntityData'
+		end
+	end
+
+	return nil
+end
+
+local function m_NewGate(p_Op, p_Vehicle, p_Type)
+	return VehicleParts:New(p_Op, p_Vehicle, p_Type, { Realm = Realm.Realm_ClientAndServer,
+		IsPropertyConnectionTarget = Realm.Realm_ClientAndServer,
+		Operators = p_Type == 'MathOpEntityData' and { MathOp.MathOp_Multiply } or nil })
+end
+
+---Sets the property connections of a vehicle. An input can have several sources here. What the editor made for connections
+---is in the vehicle while it has some.
+---@param p_Wires table[] as Wires gives them
+function VehicleSeats:SetWires(p_Op, p_Vehicle, p_Wires)
+	local s_Gates = m_Made(p_Vehicle, m_IsGate)
+	local s_Wires = {}
+	local s_ByInput = {}
+
+	for _, l_Wire in ipairs(p_Wires) do
+		local s_Input = ('%s %d'):format(l_Wire.Target.instance, l_Wire.TargetFieldId)
+		local s_Other = s_ByInput[s_Input]
+		local s_Type = s_Other ~= nil and m_GateFor(l_Wire) or nil
+
+		if s_Other == nil then
+			s_ByInput[s_Input] = l_Wire
+			table.insert(s_Wires, l_Wire)
+		elseif s_Type ~= nil then
+			local s_Gate, s_Error = nil, nil
+
+			for i, l_Gate in ipairs(s_Gates) do
+				if m_TypeOf(l_Gate) == s_Type then
+					s_Gate = table.remove(s_Gates, i)
+					break
+				end
+			end
+
+			if s_Gate == nil then
+				s_Gate, s_Error = m_NewGate(p_Op, p_Vehicle, s_Type)
+			end
+
+			if s_Gate == nil then
+				return nil, s_Error
+			end
+
+			for i, l_From in ipairs({ s_Other, l_Wire }) do
+				table.insert(s_Wires, { Source = l_From.Source, SourceFieldId = l_From.SourceFieldId, Target = s_Gate,
+					TargetFieldId = AssetFactory.NameHash(GATES[s_Type][i]) })
+			end
+
+			s_Other.Source, s_Other.SourceFieldId = s_Gate, AssetFactory.NameHash('Out')
+		end
+	end
+
+	local s_Ok, s_Error = p_Op:Set(p_Vehicle, 'PropertyConnections', s_Wires)
+
+	if not s_Ok then
+		return nil, s_Error
+	end
+
+	local s_Entity = EbxEdits.Reference(VehicleBlueprint(EbxEdits.Find(p_Vehicle)).object)
+	local s_Parts = {}
+	local s_IsUsed = {}
+	local s_IsThere = {}
+	local s_IsChanged = false
+	local s_Made = m_Made(p_Vehicle, function(p_Record) return m_IsGate(p_Record) or m_IsSight(p_Record) end)
+
+	for _, l_Made in ipairs(s_Made) do
+		s_IsUsed[l_Made.instance] = m_IsConnected(s_Wires, l_Made)
+	end
+
+	for _, l_Part in ipairs(p_Op:Get(s_Entity, 'Components')) do
+		if s_IsUsed[l_Part.instance] == false then
+			s_IsChanged = true
+		else
+			s_IsThere[l_Part.instance] = true
+			table.insert(s_Parts, l_Part)
+		end
+	end
+
+	for _, l_Made in ipairs(s_Made) do
+		if s_IsUsed[l_Made.instance] and not s_IsThere[l_Made.instance] then
+			s_IsChanged = true
+			table.insert(s_Parts, l_Made)
+		end
+	end
+
+	if not s_IsChanged then
+		return true
+	end
+
+	return p_Op:Set(p_Op:Own(p_Vehicle, s_Entity), 'Components', s_Parts)
+end
+
 ---Gives copies the connections of their sources in the blueprint: what the display shows, effects, sounds.
 function VehicleSeats:Connect(p_Op, p_Vehicle, p_Copies)
-	for _, l_Field in ipairs(WIRES) do
-		local s_Wires = p_Op:Get(p_Vehicle, l_Field)
-		local s_Count = #s_Wires
+	local s_Entity = EbxEdits.Reference(VehicleBlueprint(EbxEdits.Find(p_Vehicle)).object)
 
-		for i = 1, s_Count do
-			local s_Source, s_Target = p_Copies[s_Wires[i].Source.instance], p_Copies[s_Wires[i].Target.instance]
+	-- Whether a player sits there. Each seat of the game has its own.
+	for _, l_Wire in ipairs(p_Op:Get(p_Vehicle, 'EventConnections')) do
+		if p_Copies[l_Wire.Source.instance] ~= nil and p_Copies[l_Wire.Target.instance] == nil and
+			m_TypeOf(l_Wire.Target) == 'BoolEntityData' then
+			local s_Copy, s_Error = self:CopyRecord(p_Op, p_Vehicle, l_Wire.Target)
+			local s_Ok = s_Copy
+
+			if s_Ok then
+				s_Ok, s_Error = p_Op:Insert(p_Op:Own(p_Vehicle, s_Entity), 'Components', s_Copy)
+			end
+
+			if not s_Ok then
+				return nil, s_Error
+			end
+
+			p_Copies[l_Wire.Target.instance] = s_Copy
+		end
+	end
+
+	local function s_Added(p_Wires)
+		local s_New = {}
+
+		for _, l_Wire in ipairs(p_Wires) do
+			local s_Source, s_Target = p_Copies[l_Wire.Source.instance], p_Copies[l_Wire.Target.instance]
 
 			if s_Source ~= nil or s_Target ~= nil then
-				local s_Wire = AssetFactory.DeepCopyTable(s_Wires[i])
+				local s_Wire = AssetFactory.DeepCopyTable(l_Wire)
 				s_Wire.Source, s_Wire.Target = s_Source or s_Wire.Source, s_Target or s_Wire.Target
-				table.insert(s_Wires, s_Wire)
+				table.insert(s_New, s_Wire)
 			end
 		end
 
-		if #s_Wires > s_Count then
+		table.move(s_New, 1, #s_New, #p_Wires + 1, p_Wires)
+
+		return #s_New > 0
+	end
+
+	for _, l_Field in ipairs(WIRES) do
+		local s_Wires = p_Op:Get(p_Vehicle, l_Field)
+
+		if s_Added(s_Wires) then
 			local s_Change, s_Error = p_Op:Set(p_Vehicle, l_Field, s_Wires)
 
 			if s_Change == nil then
@@ -386,7 +626,9 @@ function VehicleSeats:Connect(p_Op, p_Vehicle, p_Copies)
 		end
 	end
 
-	return true
+	local s_Wires = self:Wires(p_Op, p_Vehicle)
+
+	return not s_Added(s_Wires) or self:SetWires(p_Op, p_Vehicle, s_Wires)
 end
 
 ---The game needs the number of parts of a vehicle.
@@ -859,7 +1101,7 @@ function VehicleSeats:SetZoomForAll(p_Op, p_Args)
 	end
 
 	local s_Field = AssetFactory.NameHash('AlternateViewEnabled')
-	local s_All = p_Op:Get(p_Args.vehicle, 'PropertyConnections')
+	local s_All = self:Wires(p_Op, p_Args.vehicle)
 	local s_Wires = {}
 
 	for _, l_Wire in ipairs(s_All) do
@@ -870,7 +1112,7 @@ function VehicleSeats:SetZoomForAll(p_Op, p_Args)
 
 	if #s_Wires < #s_All then
 		local s_Ok = nil
-		s_Ok, s_Error = p_Op:Set(p_Args.vehicle, 'PropertyConnections', s_Wires)
+		s_Ok, s_Error = self:SetWires(p_Op, p_Args.vehicle, s_Wires)
 
 		if not s_Ok then
 			return nil, s_Error
@@ -943,17 +1185,21 @@ function VehicleSeats:SetThermal(p_Op, p_Args)
 	-- also without zoom.
 	local s_Zoomed = AssetFactory.NameHash('AlternateViewEnabledOut')
 	local s_Missing = p_Args.isOn and { [AssetFactory.NameHash('CameraActive')] = true, [AssetFactory.NameHash('FLIRActive')] = true } or {}
+	local s_All = self:Wires(p_Op, p_Args.vehicle)
 	local s_Wires = {}
 
-	for _, l_Wire in ipairs(p_Op:Get(p_Args.vehicle, 'PropertyConnections')) do
-		local s_IsThermal = l_Wire.Source.instance == s_Camera.instance and l_Wire.Target.instance == s_Thermal.instance
+	for _, l_Wire in ipairs(s_All) do
+		local s_IsThermal = false
+
+		for _, l_End in ipairs(l_Wire.Source.instance == s_Camera.instance and m_Ends(s_All, l_Wire) or {}) do
+			if l_End.Target.instance == s_Thermal.instance then
+				s_IsThermal = true
+				s_Missing[l_End.TargetFieldId] = nil
+			end
+		end
 
 		if p_Args.isOn or not s_IsThermal or l_Wire.SourceFieldId ~= s_Zoomed then
 			table.insert(s_Wires, l_Wire)
-		end
-
-		if s_IsThermal then
-			s_Missing[l_Wire.TargetFieldId] = nil
 		end
 	end
 
@@ -961,58 +1207,7 @@ function VehicleSeats:SetThermal(p_Op, p_Args)
 		table.insert(s_Wires, { Source = s_Camera, Target = s_Thermal, SourceFieldId = s_Zoomed, TargetFieldId = l_Field })
 	end
 
-	return p_Op:Set(p_Args.vehicle, 'PropertyConnections', s_Wires)
-end
-
----Whether a connection of a camera shows a sight, also through a gate that joins several cameras.
-local function m_IsSight(p_Wires, p_Target)
-	local s_Target = EbxEdits.Find(p_Target)
-
-	if s_Target:Is('LogicReferenceObjectData') then
-		local s_Blueprint = LogicReferenceObjectData(s_Target).blueprint
-
-		return s_Blueprint ~= nil and SIGHT_PREFABS[s_Blueprint.name:lower()] == true
-	end
-
-	if s_Target:Is('OrEntityData') or s_Target:Is('Or4EntityData') then
-		for _, l_Wire in ipairs(p_Wires) do
-			if l_Wire.Source.instance == p_Target.instance and m_IsSight(p_Wires, l_Wire.Target) then
-				return true
-			end
-		end
-	end
-
-	return false
-end
-
----The displays that the editor made for the sights of a vehicle, also those that are not in it now.
-local function m_SightDisplays(p_Vehicle)
-	local s_Vehicle = tostring(p_Vehicle.instance):lower()
-	local s_Displays = {}
-
-	for _, l_Entry in ipairs(GameplayEdits.m_Duplicates) do
-		local s_IsIts = l_Entry.instance == s_Vehicle or l_Entry.vehicle ~= nil and l_Entry.vehicle.instance == s_Vehicle
-
-		for _, l_Copy in ipairs(s_IsIts and l_Entry.copies or {}) do
-			local s_Display = GameplayEdits:CopyReference(l_Copy.instance)
-
-			if VehicleParts:IsNew(s_Display) and m_IsSight({}, s_Display) then
-				table.insert(s_Displays, s_Display)
-			end
-		end
-	end
-
-	return s_Displays
-end
-
-local function m_IsConnected(p_Wires, p_Target)
-	for _, l_Wire in ipairs(p_Wires) do
-		if l_Wire.Target.instance == p_Target.instance then
-			return true
-		end
-	end
-
-	return false
+	return self:SetWires(p_Op, p_Args.vehicle, s_Wires)
 end
 
 ---{ vehicle, camera, sight }: a name of SIGHTS, 'none', or nil for the sight that the view had first.
@@ -1024,12 +1219,17 @@ function VehicleSeats:SetSight(p_Op, p_Args)
 		return nil, s_Error
 	end
 
-	local s_All = p_Op:Get(p_Args.vehicle, 'PropertyConnections')
+	local s_All = self:Wires(p_Op, p_Args.vehicle)
 	local s_Wires = {}
 	local s_Taken = {}
 
 	for _, l_Wire in ipairs(s_All) do
-		local s_IsSight = l_Wire.Source.instance == s_Camera.instance and m_IsSight(s_All, l_Wire.Target)
+		local s_IsSight = false
+
+		for _, l_End in ipairs(l_Wire.Source.instance == s_Camera.instance and m_Ends(s_All, l_Wire) or {}) do
+			s_IsSight = s_IsSight or m_IsSight(l_End.Target)
+		end
+
 		table.insert(s_IsSight and s_Taken or s_Wires, l_Wire)
 	end
 
@@ -1043,7 +1243,7 @@ function VehicleSeats:SetSight(p_Op, p_Args)
 	elseif SIGHTS[p_Args.sight] ~= nil then
 		local s_Display = nil
 
-		for _, l_Display in ipairs(m_SightDisplays(p_Args.vehicle)) do
+		for _, l_Display in ipairs(m_Made(p_Args.vehicle, m_IsSight)) do
 			if not m_IsConnected(s_Wires, l_Display) then
 				s_Display = l_Display
 			end
@@ -1064,30 +1264,11 @@ function VehicleSeats:SetSight(p_Op, p_Args)
 	local s_Ok = nil
 	s_Ok, s_Error = p_Op:Note(s_Camera, SIGHT_NOTE, p_Args.sight ~= nil and { name = p_Args.sight, wires = s_First } or nil)
 
-	if s_Ok then
-		s_Ok, s_Error = p_Op:Set(p_Args.vehicle, 'PropertyConnections', s_Wires)
-	end
-
 	if not s_Ok then
 		return nil, s_Error
 	end
 
-	local s_Entity = EbxEdits.Reference(VehicleBlueprint(EbxEdits.Find(p_Args.vehicle)).object)
-
-	for _, l_Display in ipairs(m_SightDisplays(p_Args.vehicle)) do
-		local s_IsThere = p_Op:Find(s_Entity, 'Components', l_Display) ~= nil
-		local s_IsMeant = m_IsConnected(s_Wires, l_Display)
-
-		if s_IsThere ~= s_IsMeant then
-			s_Ok, s_Error = self:SetPart(p_Op, p_Args.vehicle, s_Entity, s_IsMeant and l_Display or nil, l_Display)
-
-			if not s_Ok then
-				return nil, s_Error
-			end
-		end
-	end
-
-	return true
+	return self:SetWires(p_Op, p_Args.vehicle, s_Wires)
 end
 
 -- ---------------------------------------------------------------------------------------------
