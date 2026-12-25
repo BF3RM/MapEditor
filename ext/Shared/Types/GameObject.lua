@@ -649,12 +649,17 @@ end
 local function m_IsRevertToBase(p_Field)
 	local s_Leaf = p_Field
 
-	while s_Leaf ~= nil and type(s_Leaf) == "table" and not isPrintable(s_Leaf.type) do
+	while s_Leaf ~= nil and type(s_Leaf) == "table" and not isPrintable(s_Leaf.type) and s_Leaf.ref ~= true do
 		s_Leaf = s_Leaf.value
 	end
 
 	if type(s_Leaf) ~= "table" or s_Leaf.oldValue == nil then
 		return false
+	end
+
+	if s_Leaf.ref == true then
+		return type(s_Leaf.value) == "table" and type(s_Leaf.oldValue) == "table" and
+			tostring(s_Leaf.value.instanceGuid):upper() == tostring(s_Leaf.oldValue.instanceGuid):upper()
 	end
 
 	return m_ValuesEqual(s_Leaf.value, s_Leaf.oldValue)
