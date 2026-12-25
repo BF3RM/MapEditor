@@ -583,6 +583,8 @@ local function SubWorldsIn(p_World)
 	return s_SubWorlds
 end
 
+BuildLevel.SubWorldsIn = SubWorldsIn
+
 -- The name of the loaded SubWorldData below p_World that is in p_Compartment, or nil.
 local function FindSubWorld(p_World, p_Compartment)
 	for _, l_SubWorld in ipairs(SubWorldsIn(p_World)) do
@@ -1528,6 +1530,7 @@ function BuildLevel.Prepare(p_Save)
 
 	Gameplay(s_GameplayEdits, s_IsPlace, s_Data.edits, s_Problems)
 	LevelConnections(p_Save.levelConnections or {}, s_Placed, s_Data.edits, s_Problems)
+	table.insert(s_Problems, LevelLinks:Problem())
 
 	for _, l_Record in ipairs(MotionSounds.Records(WeaponSounds:MarkList(p_Save.gameplayEdits or {}))) do
 		l_Record.label = 'sound at a mark'

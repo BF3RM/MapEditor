@@ -2,6 +2,7 @@
 GameObject = class 'GameObject'
 
 local EbxEdits = require '__shared/EbxEdits'
+local SingleLinks = require '__shared/Modules/SingleLinks'
 
 local m_Logger = Logger("GameObject", false)
 
@@ -689,6 +690,8 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 	end
 
 	local s_New = {}
+	-- The records that can give a link one target more.
+	local s_Links = {}
 	local s_Networked = VehiclePreview:IsNetworkedBlueprint(self)
 
 	for _, l_Edit in ipairs(p_Edits or {}) do
@@ -706,10 +709,20 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 			return false, 'the server cannot create a ' .. tostring(s_Record.element.type)
 		end
 
+		local s_Old = s_Records[l_Edit.id]
+		table.insert(s_Links, s_Record or s_Old ~= nil and s_Old.op ~= 'add' and s_Old or nil)
 		s_Records[l_Edit.id] = s_Record
 
 		if s_Record ~= nil then
 			s_New[l_Edit.id] = true
+		end
+	end
+
+	if not SharedUtils:IsClientModule() and SingleLinks.IsChangedBy(s_Links) then
+		local s_Problem = LevelLinks:Problem(self, s_Records)
+
+		if s_Problem ~= nil then
+			return false, s_Problem
 		end
 	end
 
@@ -769,6 +782,17 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 				s_Records[s_Ids[i]] = nil
 			end
 		end
+	end
+
+	-- Only a project that was saved with such links comes here. It keeps the records, and its build refuses them.
+	local s_Problem = SingleLinks.Problem(s_Copies)
+
+	if s_Problem ~= nil then
+		m_Logger:Error("'" .. tostring(self.name) .. "' is shown without its changes. " .. s_Problem)
+		self.overrides = s_Records
+		self:SetField('overrides', self.overrides)
+
+		return true
 	end
 
 	for _, l_Record in ipairs(s_List) do

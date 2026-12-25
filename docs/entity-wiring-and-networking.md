@@ -54,6 +54,12 @@ NetworkedClientAndServer`. `Levels/MP_001/Rush.txt` uses 12× `_Client`, 4× `_N
 e.g. `838548383 (Geometry)`, `-2001390482 (AlternativeSpawnPoints)`, `2099208964 (OnCaptured)`,
 `1043301209 (CaptureRadius)`.
 
+The game reads some links as one object, such as `Vehicle` of a `CharacterSpawnReferenceObjectData`, and all others as a list.
+A group passes a link on through its `inputLinks` and `outputLinks`. When a link to one object goes on to two of them in a
+group, the game ends as soon as it reads the link, often at level load. `SingleLinks` has the list of these links. The editor
+refuses such a link when it is made, and the build refuses a project with one. No blueprint of the game has it: none of its
+43 899 links does this.
+
 ### 1.2 Where gameplay wiring lives — prefab-internal vs level bus
 
 This distinction is why "I spawned a flag and nothing happens".

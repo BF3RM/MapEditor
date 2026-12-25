@@ -40,6 +40,7 @@
 AssetFactory = class 'AssetFactory'
 
 local EbxEdits = require "__shared/EbxEdits"
+local SingleLinks = require "__shared/Modules/SingleLinks"
 local m_Logger = Logger("AssetFactory", false)
 
 -- Assets live in no engine partition (DatabasePartition cannot be constructed from Lua). Each asset is
@@ -761,6 +762,12 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		if not s_Ok then
 			return nil, 'connection ' .. i .. ' (' .. tostring(l_C.kind) .. ') refused: ' .. tostring(s_ConnErr)
 		end
+	end
+
+	local s_Problem = SingleLinks.Problem({ s_Blueprint })
+
+	if s_Problem ~= nil then
+		return nil, s_Problem
 	end
 
 	if #s_Connections > 0 then
