@@ -33,6 +33,7 @@ function MessageActions:RegisterVars()
 	self.PlacePrefabMessage = self.PlacePrefab
 	self.UpdatePrefabMessage = self.UpdatePrefab
 	self.RevertPrefabMessage = self.RevertPrefab
+	self.UpdatePrefabCopiesMessage = self.UpdatePrefabCopies
 	self.DeletePrefabMessage = self.DeletePrefab
 	-- Editor-authored blueprint assets (server-side AssetManager). Each message is forwarded as one
 	-- JSON payload; the server replies with MapEditorClient:AssetResult and publishes MapEditor:Assets.
@@ -160,6 +161,11 @@ end
 
 function MessageActions:RevertPrefab(p_Message)
 	NetEvents:SendLocal('PrefabManager:Revert', p_Message.instanceId)
+	return CARResponseType.Success
+end
+
+function MessageActions:UpdatePrefabCopies(p_Message)
+	NetEvents:SendLocal('PrefabManager:UpdateCopies', p_Message.name)
 	return CARResponseType.Success
 end
 

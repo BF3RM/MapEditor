@@ -67,6 +67,7 @@ export class VEXTemulator {
 		this.messages.PlacePrefabMessage = this.ListPrefabsMessage.bind(this);
 		this.messages.UpdatePrefabMessage = this.UpdatePrefabMessage.bind(this);
 		this.messages.RevertPrefabMessage = this.ListPrefabsMessage.bind(this);
+		this.messages.UpdatePrefabCopiesMessage = this.ListPrefabsMessage.bind(this);
 		this.messages.DeletePrefabMessage = this.DeletePrefabMessage.bind(this);
 		// Editor-authored assets: an in-memory stand-in for the server's AssetManager (recipes only;
 		// nothing is built or placed standalone). Every change answers with the changed recipe.

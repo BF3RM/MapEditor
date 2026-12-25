@@ -351,6 +351,17 @@ export default class Editor {
 		});
 	}
 
+	/** Select every object of a placed prefab, so that it moves, copies and deletes as one. The pivot comes first. */
+	public SelectPrefabInstance(instanceId: string) {
+		const members = this.gameObjects
+			.values()
+			.filter((gameObject) => gameObject.prefab && String(gameObject.prefab.instanceId) === String(instanceId))
+			.sort((a, b) => a.prefab!.member - b.prefab!.member);
+		this.DeselectAll();
+		this.SelectMultiple(members.map((gameObject) => gameObject.guid));
+		this.threeManager.syncNativeSelection();
+	}
+
 	public Deselect(guid: Guid) {
 		this.editorCore.deselect(guid);
 	}
