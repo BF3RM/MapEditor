@@ -265,8 +265,8 @@ end
 
 ---The components of a vehicle in the order of its tree, without the excluded ones: { target, type, parent (index), numbers,
 ---word, first (the index of an earlier place of this kind at the same point, which leads it), length (of the barrel of a gun),
----seat, transform, world, drawn (the target, or the part of VehicleKick below it that has its picture) }. A copy of a part that needs
----a number of its own to be seen has no numbers.
+---seat, isUpgrade (only a player with an upgrade has it), transform, world, drawn (the target, or the part of VehicleKick below it
+---that has its picture) }. A copy of a part that needs a number of its own to be seen has no numbers.
 ---@param p_Transform fun(p_Target: table, p_Component: DataContainer): LinearTransform the transform to use
 function VehicleReceive:Slots(p_Vehicle, p_Transform)
 	local s_Slots, s_IsTaken, s_ByPlace, s_HasOriginal = {}, {}, {}, {}
@@ -283,7 +283,13 @@ function VehicleReceive:Slots(p_Vehicle, p_Transform)
 				local s_Picture = VehicleKick:PictureOf(s_Component)
 				local s_Slot = { target = s_Target, type = s_Component.typeInfo.name, parent = p_Parent,
 					drawn = s_Picture ~= nil and EbxEdits.Reference(s_Picture) or s_Target, numbers = m_PartNumbers(s_Picture or s_Component),
-					seat = s_Above and s_Above.seat }
+					seat = s_Above and s_Above.seat, isUpgrade = s_Above ~= nil and s_Above.isUpgrade }
+
+				-- An inverted one shows its parts until the player has the upgrade.
+				if s_Component:Is('UnlockComponentData') and not (s_Component.invertUnlockTest and s_Component.unlockAsset ~= nil) then
+					s_Slot.isUpgrade = true
+				end
+
 				s_Slot.transform = p_Transform(s_Slot.target, s_Component)
 				s_Slot.world = s_Above ~= nil and s_Slot.transform * s_Above.world or s_Slot.transform
 				local s_Original = GameplayEdits:OriginalOf(s_Slot.target)
@@ -885,8 +891,9 @@ local function m_Assign(p_File, p_Slots, p_Note)
 						end
 
 						local s_IsFar = s_Above ~= nil and s_Above.slots[1] ~= nil and not s_IsBelow(l_Index, s_Above.slots[1])
+						s_Far = s_Far + (s_IsFar and 1000 or 0) + (p_Slots[l_Index].isUpgrade and 500 or 0)
 						table.insert(s_Pairs, { item = l_Item, slot = l_Index,
-							distance = m_Distance(s_Point, Vec3(table.unpack(s_At))) + s_Far + (s_IsFar and 1000 or 0) })
+							distance = m_Distance(s_Point, Vec3(table.unpack(s_At))) + s_Far })
 					end
 				end
 			end
@@ -1206,6 +1213,22 @@ function VehicleReceive:Plan(p_File, p_Note)
 		if s_Left[l_Word] ~= nil then
 			table.insert(s_Plan.remarks, ('The game\'s vehicle has %d more %s. They stay where they are%s.'):format(s_Left[l_Word],
 				LEFT_OVER[l_Word], l_Word == 'Wheel' and ' and nobody sees them' or ''))
+		end
+	end
+
+	local s_IsSeen = {}
+
+	for i, l_Slot in ipairs(s_Slots) do
+		if s_Parts[i] ~= nil then
+			local s_Id = s_Parts[i].object.id
+			s_IsSeen[s_Id] = s_IsSeen[s_Id] or not l_Slot.isUpgrade
+		end
+	end
+
+	for _, l_Object in ipairs(p_File.objects) do
+		if s_IsSeen[l_Object.id] == false then
+			table.insert(s_Plan.remarks, l_Object.name .. ' is only there with an upgrade, like the part of the game that it ' ..
+				'replaces. The Model page can give it another part.')
 		end
 	end
 
