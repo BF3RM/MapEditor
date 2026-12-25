@@ -73,10 +73,10 @@ function showOpenError(error: unknown) {
 	showError(error, open?.owner.path);
 }
 
-onGameplayPush('weaponMaterials', ({ model, asset, error }) => {
+onGameplayPush('weaponMaterials', ({ model, asset, error, isVehicle }) => {
 	if (!open || model !== open.id) return;
 	if (error) showOpenError(error);
-	else showGuest({ ...JSON.parse(asset), revision: 1, session: '' } as Asset, save);
+	else showGuest({ ...JSON.parse(asset), revision: 1, session: '', isVehicle } as Asset, save);
 });
 
 function save({ change, editor, library, savedLibrary }: GuestEdit): Promise<void> {

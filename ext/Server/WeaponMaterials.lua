@@ -61,6 +61,7 @@ function WeaponMaterials:Merge(p_Document, p_Model, p_Done)
 	local s_Library = AuthoringProject:Library()
 	local s_Editor = p_Model ~= nil and p_Model.editor or '{}'
 
+	-- The heat of a vehicle's material stays with its slot, so it needs no merge.
 	local s_HasEdits = s_Library ~= 'null' or next(json.decode(s_Editor).scopes or {}) ~= nil
 
 	-- Without edits Rime only keeps the last image of a material that Blender could not read (blender-export.md).
@@ -90,8 +91,8 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The material editor
 
----{ model = the id of a model }. The push 'weaponMaterials' brings { model, asset = what the material editor shows as JSON
----text } or { model, error }.
+---{ model = the id of a model }. The push 'weaponMaterials' brings { model, isVehicle, asset = what the material editor shows as
+---JSON text } or { model, error }.
 function WeaponMaterials:Open(_, p_Args, p_Player)
 	local s_Model = WeaponModels:Find(p_Args.model)
 
@@ -103,6 +104,7 @@ function WeaponMaterials:Open(_, p_Args, p_Player)
 
 	self:Inspect(s_Model.document, { editor = s_Model.editor or '{}', library = s_Library }, function(p_Report, p_Error)
 		GameplayCatalog:PushTo(p_Player.name, { event = 'weaponMaterials', model = s_Model.id, error = p_Error,
+			isVehicle = WeaponModels.IsForVehicle(s_Model),
 			asset = p_Report ~= nil and AssetCompiler:JsonWith(p_Report.summary, { editor = p_Report.editor,
 				effective = p_Report.effective, library = s_Library }) or nil })
 	end)
