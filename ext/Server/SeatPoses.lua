@@ -75,6 +75,8 @@ function SeatPoses:RegisterVars()
 	self.m_Waiting = 0
 	-- Name of a pose of the game -> { row = in Stock, third, first = its poses from Rime }, for closed and for open seats.
 	self.m_Game = nil
+	-- Instance of a vehicle of the game -> its seats (SeatsByPose).
+	self.m_GameSeats = {}
 end
 
 function SeatPoses:OnLevelLoaded()
@@ -336,50 +338,63 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Poses of the game
 
----The seats of the game's vehicles in the level by the name of their pose, for closed and for open ones: { vehicle, seat }, with
----the names that the page of the vehicle has.
-local function m_SeatsByPose()
+---The seats of a vehicle in the order of their keys, with the names that the page of the vehicle has:
+---{ isOpen, pose = the name of its pose or nil, name }.
+local function m_NamedSeats(p_Vehicle)
+	local s_Slots = m_Slots(p_Vehicle)
+	local s_Kind = VehicleHandling.KindOf(VehicleBlueprint(EbxEdits.Find(p_Vehicle)))
+	local s_SeatIn, s_HasGun, s_Counts, s_Seats = {}, {}, {}, {}
+
+	for i, l_Slot in ipairs(s_Slots) do
+		if l_Slot.word == 'Seat' then
+			s_SeatIn[l_Slot.parent] = i
+		end
+	end
+
+	for _, l_Slot in ipairs(s_Slots) do
+		if l_Slot.type == 'WeaponComponentData' then
+			local s_Holder = l_Slot.parent
+
+			while s_Slots[s_Holder] ~= nil and s_SeatIn[s_Holder] == nil do
+				s_Holder = s_Slots[s_Holder].parent
+			end
+
+			s_HasGun[s_SeatIn[s_Holder] or 0] = true
+		end
+	end
+
+	for l_Number, l_Index in ipairs(m_SeatOrder(s_Slots)) do
+		local s_Entry = EbxEdits.Typed(EbxEdits.Find(s_Slots[l_Index].target))
+		local s_IsOpen = s_Entry:Is('SoldierEntryComponentData')
+		local s_Pose = Stock[s_IsOpen and 'open' or 'closed'][ProjectLevel.StockSeatNumber(s_Entry)]
+		local s_Name = s_HasGun[l_Index] and 'Gunner' or 'Passenger'
+
+		if l_Number == 1 then
+			s_Name = s_Kind == 'fixed' and 'Gunner' or (s_Kind == 'rotor' or s_Kind == 'jet' or s_Kind == 'hover') and 'Pilot' or 'Driver'
+		end
+
+		s_Counts[s_Name] = (s_Counts[s_Name] or 0) + 1
+		table.insert(s_Seats, { isOpen = s_IsOpen, pose = s_Pose ~= nil and s_Pose.name or nil,
+			name = s_Counts[s_Name] > 1 and s_Name .. ' ' .. s_Counts[s_Name] or s_Name })
+	end
+
+	return s_Seats
+end
+
+---The seats of the game's vehicles in the level by the name of their pose, for closed and for open ones: { vehicle, seat }.
+function SeatPoses:SeatsByPose()
 	local s_Seats = { closed = {}, open = {} }
 
 	for _, l_Row in ipairs(GameplayCatalog:List('vehicle').rows) do
 		if l_Row.origin == 'game' then
-			local s_Slots = m_Slots(l_Row)
-			local s_Kind = VehicleHandling.KindOf(VehicleBlueprint(EbxEdits.Find(l_Row)))
-			local s_SeatIn, s_HasGun, s_Counts = {}, {}, {}
+			-- Kept, because reading all vehicles takes 0.2 seconds on a big level.
+			self.m_GameSeats[l_Row.instance] = self.m_GameSeats[l_Row.instance] or m_NamedSeats(l_Row)
 
-			for i, l_Slot in ipairs(s_Slots) do
-				if l_Slot.word == 'Seat' then
-					s_SeatIn[l_Slot.parent] = i
-				end
-			end
+			for _, l_Seat in ipairs(self.m_GameSeats[l_Row.instance]) do
+				local s_List = s_Seats[l_Seat.isOpen and 'open' or 'closed']
 
-			for _, l_Slot in ipairs(s_Slots) do
-				if l_Slot.type == 'WeaponComponentData' then
-					local s_Holder = l_Slot.parent
-
-					while s_Slots[s_Holder] ~= nil and s_SeatIn[s_Holder] == nil do
-						s_Holder = s_Slots[s_Holder].parent
-					end
-
-					s_HasGun[s_SeatIn[s_Holder] or 0] = true
-				end
-			end
-
-			for l_Number, l_Index in ipairs(m_SeatOrder(s_Slots)) do
-				local s_Entry = EbxEdits.Typed(EbxEdits.Find(s_Slots[l_Index].target))
-				local s_List = s_Entry:Is('SoldierEntryComponentData') and 'open' or 'closed'
-				local s_Pose = Stock[s_List][ProjectLevel.StockSeatNumber(s_Entry)]
-				local s_Name = s_HasGun[l_Index] and 'Gunner' or 'Passenger'
-
-				if l_Number == 1 then
-					s_Name = s_Kind == 'fixed' and 'Gunner' or (s_Kind == 'rotor' or s_Kind == 'jet' or s_Kind == 'hover') and 'Pilot' or 'Driver'
-				end
-
-				s_Counts[s_Name] = (s_Counts[s_Name] or 0) + 1
-
-				if s_Pose ~= nil and s_Seats[s_List][s_Pose.name] == nil then
-					s_Seats[s_List][s_Pose.name] = { vehicle = { name = l_Row.name, identifier = l_Row.identifier },
-						seat = s_Counts[s_Name] > 1 and s_Name .. ' ' .. s_Counts[s_Name] or s_Name }
+				if l_Seat.pose ~= nil and s_List[l_Seat.pose] == nil then
+					s_List[l_Seat.pose] = { vehicle = { name = l_Row.name, identifier = l_Row.identifier }, seat = l_Seat.name }
 				end
 			end
 		end
@@ -426,7 +441,7 @@ function SeatPoses:ReadGame(p_Done)
 	end)
 end
 
----The answer has the seats of m_SeatsByPose, and the push 'gamePoses' { closed, open } the names of all poses.
+---The answer has the seats of SeatsByPose, and the push 'gamePoses' { closed, open } the names of all poses.
 function SeatPoses:ListGame(p_Player)
 	local s_Name = p_Player.name
 
@@ -451,7 +466,7 @@ function SeatPoses:ListGame(p_Player)
 		return nil, s_Error
 	end
 
-	return WithLuaCollectorPaused(m_SeatsByPose)
+	return WithLuaCollectorPaused(function() return self:SeatsByPose() end)
 end
 
 ---A pose of Rime as an Action like those from Blender.
@@ -1003,6 +1018,8 @@ end
 ---@param p_Records table[] of GameplayEdits:CopiesAndNotes
 function SeatPoses:Send(p_Records)
 	self.m_List = self:List(p_Records)
+	-- The author can change the seats of a vehicle of the game too.
+	self.m_GameSeats = {}
 	self:Update()
 end
 
