@@ -32,6 +32,7 @@ import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
 import { TerrainBrush } from './modules/TerrainBrush';
+import { deleteVehicle } from './modules/VehicleCopies';
 
 export default class Editor {
 	public config = new Config();
@@ -269,7 +270,7 @@ export default class Editor {
 		const scope = this;
 		const commands: Command[] = [];
 		this.selectionGroup.selectedGameObjects.forEach((selectedGameObject) => {
-			if (selectedGameObject) {
+			if (selectedGameObject && !deleteVehicle(selectedGameObject)) {
 				commands.push(new DeleteGameObjectCommand(selectedGameObject.getSpawnData()));
 			}
 		});

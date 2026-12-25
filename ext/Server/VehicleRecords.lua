@@ -87,6 +87,7 @@ function VehicleRecords:__init()
 	GameplayEdits:AddOp('createVehicle', function(...) return self:Create(...) end)
 	GameplayEdits:AddOp('placeVehicle', function(...) return self:Place(...) end)
 	GameplayEdits:AddOp('addPlace', function(...) return self:AddPlace(...) end)
+	GameplayEdits:AddOp('addPlaces', function(...) return self:AddPlaces(...) end)
 	GameplayEdits:AddOp('removePlace', function(...) return self:RemovePlace(...) end)
 	GameplayEdits:AddOp('setPlaceStart', function(...) return self:SetStart(...) end)
 	GameplayEdits:AddOp('narrowVehicle', function(...) return self:Narrow(...) end)
@@ -777,8 +778,35 @@ function VehicleRecords:Place(p_Op, p_Args)
 	return self:SetPlaces(p_Op, p_Args.places or {}, s_Values)
 end
 
----{ vehicle, transform }: a new place for a vehicle. It is a copy of a spawner of the level that spawns this vehicle, or
----else of any one, because a vehicle has its collision only where the game mode's own spawners are.
+---The record of a new place with the values of p_Source.
+---@param p_Source table one of VehicleRecords:Places
+local function m_PlaceRecord(p_Source)
+	local s_Record = { op = 'duplicate', register = true, edits = {} }
+
+	local s_Entry = GameplayEdits:EntryOf(p_Source.instance)
+
+	if s_Entry ~= nil then
+		local s_Own = s_Entry.records[1]
+		s_Record.type, s_Record.target = s_Own.type, s_Own.target
+
+		for _, l_Edit in ipairs(s_Own.edits) do
+			table.insert(s_Record.edits, l_Edit)
+		end
+	else
+		s_Record.target = { partition = p_Source.partition, instance = p_Source.instance }
+	end
+
+	-- The new place does not follow its source, so it takes the values that the project gave the source.
+	for _, l_Change in ipairs(GameplayEdits:ChangesOf(p_Source.instance)) do
+		table.insert(s_Record.edits, { op = 'set', path = GameplayEdits.PathOf(l_Change.field), value = l_Change.value })
+	end
+
+	return s_Record
+end
+
+---{ vehicle, transform, from }: a new place for a vehicle. It is a copy of a spawner, because a vehicle has its collision
+---only where the game mode's own spawners are: of the place `from`, else of one that the game gives this vehicle, else of
+---any one.
 ---@return table|nil result { place }, string|nil error
 function VehicleRecords:AddPlace(p_Op, p_Args)
 	local s_Vehicle, s_Error = self:ForPlace(p_Args.vehicle)
@@ -792,52 +820,81 @@ function VehicleRecords:AddPlace(p_Op, p_Args)
 	end
 
 	local s_Stock = GameplayEdits:OriginalOf(EbxEdits.Reference(s_Vehicle))
-	local s_Source = nil
+	local s_Source, s_From = nil, nil
 
 	for _, l_Place in ipairs(self:Places()) do
-		if not l_Place.isAdded and (s_Source == nil or l_Place.stock.instance == s_Stock.instance) then
+		if p_Args.from ~= nil and l_Place.instance == p_Args.from.instance:lower() then
+			s_From = l_Place
+		elseif not l_Place.isAdded and (s_Source == nil or l_Place.stock.instance == s_Stock.instance) then
 			s_Source = l_Place
 		end
 	end
 
-	if s_Source == nil then
+	if (s_From or s_Source) == nil then
 		return nil, 'This level has no place for vehicles.'
 	end
 
 	local s_Guid = tostring(GenerateGuid()):lower()
-	local s_Edits = {}
-
-	-- The copy does not follow its source, so it takes the values that the project gave the source.
-	for _, l_Change in ipairs(GameplayEdits:ChangesOf(s_Source.instance)) do
-		table.insert(s_Edits, { op = 'set', path = GameplayEdits.PathOf(l_Change.field), value = l_Change.value })
-	end
+	local s_Record = m_PlaceRecord(s_From or s_Source)
+	s_Record.guid = s_Guid
 
 	for l_Field, l_Value in pairs({ blueprint = EbxEdits.Reference(s_Vehicle), blueprintTransform = p_Args.transform, enabled = true,
 		autoSpawn = true, initialAutoSpawn = true }) do
-		table.insert(s_Edits, { op = 'set', path = { l_Field }, value = l_Value })
+		table.insert(s_Record.edits, { op = 'set', path = { l_Field }, value = l_Value })
 	end
 
-	local s_Prefab = { partition = s_Source.partition, instance = ProjectLevel.PlacePrefab(s_Guid) }
-	local s_Place, s_AddError = p_Op:Add({
-		partition = s_Source.partition,
+	local s_Prefab = { partition = s_Record.target.partition, instance = ProjectLevel.PlacePrefab(s_Guid) }
+	local s_Added, s_AddError = p_Op:Add({
+		partition = s_Prefab.partition,
 		instance = s_Guid,
 		type = 'VehicleSpawnReferenceObjectData',
 		label = 'New place of ' .. m_Name(s_Vehicle),
 		author = p_Op.m_Author,
 		seq = ProjectManager:NextEditSeq(),
 		records = {
-			{ op = 'duplicate', target = { partition = s_Source.partition, instance = s_Source.instance }, guid = s_Guid,
-				register = true, edits = s_Edits },
-			{ op = 'duplicate', type = 'SpatialPrefabBlueprint', target = { partition = s_Source.partition }, guid = s_Prefab.instance,
+			s_Record,
+			{ op = 'duplicate', type = 'SpatialPrefabBlueprint', target = { partition = s_Prefab.partition }, guid = s_Prefab.instance,
 				register = true },
 			-- Without it a client loses the game when the spawner arrives.
 			{ op = 'set', target = s_Prefab, path = { 'needNetworkId' }, value = true },
-			{ op = 'set', target = s_Prefab, path = { 'objects' }, value = { { partition = s_Source.partition, instance = s_Guid } } },
+			{ op = 'set', target = s_Prefab, path = { 'objects' }, value = { { partition = s_Prefab.partition, instance = s_Guid } } },
 		},
 		copies = { { instance = s_Guid, own = {} } },
 	})
 
-	return s_Place ~= nil and { place = { partition = s_Place.partition, instance = s_Place.instance } } or nil, s_AddError
+	if s_Added == nil then
+		return nil, s_AddError
+	end
+
+	local s_Place = { partition = s_Added.partition, instance = s_Added.instance }
+
+	if s_From ~= nil and s_From.start ~= nil then
+		local s_Ok, s_NoteError = p_Op:Note(s_Place, 'start', s_From.start)
+
+		if not s_Ok then
+			return nil, s_NoteError
+		end
+	end
+
+	return { place = s_Place }
+end
+
+---{ vehicle, list = { { transform, from } } }: several new places for a vehicle, as with addPlace.
+---@return table|nil result { places }, string|nil error
+function VehicleRecords:AddPlaces(p_Op, p_Args)
+	local s_Places = {}
+
+	for _, l_New in ipairs(p_Args.list) do
+		local s_Result, s_Error = self:AddPlace(p_Op, { vehicle = p_Args.vehicle, transform = l_New.transform, from = l_New.from })
+
+		if s_Result == nil then
+			return nil, s_Error
+		end
+
+		table.insert(s_Places, s_Result.place)
+	end
+
+	return { places = s_Places }
 end
 
 ---@return table|nil result, string|nil error
