@@ -189,7 +189,8 @@ function BuildTest:Refusal()
 	end
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
-		if not ServerTransactionManager:IsPlayerReady(l_Player) then
+		-- A bot has onlineId 0 and no client.
+		if l_Player.onlineId ~= 0 and not ServerTransactionManager:IsPlayerReady(l_Player) then
 			return 'Wait for every player to finish loading.'
 		end
 	end
@@ -283,8 +284,10 @@ function BuildTest:SendToEveryone(p_Name, p_Toc, p_Sb)
 	self.m_Waiting = {}
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
-		self.m_Waiting[l_Player.name] = true
-		NetEvents:SendToLocal('BuildTest:Payload', l_Player, self.m_Payload)
+		if l_Player.onlineId ~= 0 then
+			self.m_Waiting[l_Player.name] = true
+			NetEvents:SendToLocal('BuildTest:Payload', l_Player, self.m_Payload)
+		end
 	end
 
 	self:SendStatus(nil, 'starting', 'Sending the build to every player.')

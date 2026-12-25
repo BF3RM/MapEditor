@@ -81,9 +81,11 @@ function WeaponRecords:Record(p_Container)
 		end
 
 		self.m_Records[s_Guid] = { partition = tostring(p_Container.partitionGuid):lower(), type = s_Type,
-			blueprint = p_Container:Is('Blueprint'), object = s_Object and m_Guid(s_Object), isLeaf = self.m_Leaves[s_Type] }
+			blueprint = p_Container:Is('Blueprint'), object = s_Object and m_Guid(s_Object),
+			-- A vehicle can have its wreck for itself.
+			isLeaf = self.m_Leaves[s_Type] and not (s_Object ~= nil and s_Object:Is('BangerEntityData')) }
 
-		if not self.m_Leaves[s_Type] then
+		if not self.m_Records[s_Guid].isLeaf then
 			table.insert(self.m_Unread, s_Guid)
 		end
 	end
@@ -101,7 +103,8 @@ function WeaponRecords:ReferencesOf(p_Guid)
 
 		if s_Container ~= nil then
 			EbxEdits.References(s_Container, function(_, p_Value, _, p_Field)
-				if not p_Value.isLazyLoaded then
+				-- The number of an own seat pose is in no partition. No page shows it.
+				if not p_Value.isLazyLoaded and p_Value.partitionGuid ~= nil then
 					local s_To = self:Record(p_Value)
 					table.insert(s_Record.references, { to = s_To, field = p_Field })
 					self.m_Referrers[s_To] = self.m_Referrers[s_To] or {}

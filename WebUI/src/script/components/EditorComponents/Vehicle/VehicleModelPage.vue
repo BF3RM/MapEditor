@@ -1,9 +1,6 @@
 <template>
 	<div>
-		<div v-if="error.includes('vehicleModel')" class="muted small">
-			Models from Blender come with a later version of the editor.
-		</div>
-		<div v-else-if="error" class="note">Could not read the model: {{ error }}</div>
+		<div v-if="error" class="note">Could not read the model: {{ error }}</div>
 		<div v-else-if="!state" class="muted small">Reading the model ...</div>
 		<template v-else-if="state.model">
 			<div class="line">

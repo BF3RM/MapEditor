@@ -1252,6 +1252,16 @@ function BuildLevel.Prepare(p_Save)
 		end
 	end
 
+	-- A model of a vehicle refers to what only the vehicle's game mode has.
+	local s_Edits = json.encode(p_Save.gameplayEdits or {}):lower()
+
+	for _, l_Bundle in ipairs(StagedBundles:InSave(p_Save)) do
+		local s_SubWorld = l_Bundle.partition ~= nil and s_Edits:find(l_Bundle.partition, 1, true) and SubWorldOf(l_Bundle.partition)
+		if s_SubWorld then
+			s_SubWorlds[s_SubWorld] = true
+		end
+	end
+
 	local s_SubWorldNames = {}
 	for l_Name, _ in pairs(s_SubWorlds) do
 		table.insert(s_SubWorldNames, l_Name)
@@ -1317,6 +1327,7 @@ function BuildLevel.Prepare(p_Save)
 		loadouts = s_Loadouts,
 		vehiclePlaces = s_VehiclePlaces,
 		impacts = WeaponEffects:ImpactList(p_Save.gameplayEdits or {}),
+		seatPoses = SeatPoses:List(p_Save.gameplayEdits or {}),
 		vehicleStarts = VehicleRecords:Starts(p_Save.gameplayEdits or {}),
 		edits = {}
 	}
@@ -1342,7 +1353,7 @@ function BuildLevel.Prepare(p_Save)
 
 	s_Data.edits = InEditOrder(s_Data.edits)
 
-	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts }, s_Problems)
+	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts, s_Data.seatPoses }, s_Problems)
 	table.move(s_PictureBundles, 1, #s_PictureBundles, #s_Bundles + 1, s_Bundles)
 
 	-- A project that only changes level objects, shaders, gameplay or connections has no bundle: no Rime job and no

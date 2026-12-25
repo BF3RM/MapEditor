@@ -408,13 +408,18 @@ local function handleBlender(player, request)
 		answer(500, message(missing))
 	elseif route == 'GET /weapons' then
 		answer(200, listWeapons())
+	elseif route == 'GET /vehicles' then
+		answer(200, VehicleReceive:List(player))
+	elseif route == 'POST /seats' then
+		SeatPoses:Describe(request.body, answer)
 	elseif route == 'POST /inspect' then
 		local ok, reason = startInspection(request.body, {callback = answer})
 		if not ok then answer(503, message(reason)) end
-	elseif route == 'POST /weapon' then
+	elseif route == 'POST /weapon' or route == 'POST /vehicle' or route == 'POST /seat' then
+		local receiver = route == 'POST /weapon' and WeaponReceive or route == 'POST /seat' and SeatPoses or VehicleReceive
 		-- The collector does work for every new byte, which doubles the time for a file of many megabytes.
 		WithLuaCollectorPaused(function()
-			WeaponReceive:Receive(player, request.body, function(status, body)
+			receiver:Receive(player, request.body, function(status, body)
 				local current = PlayerManager:GetPlayerByName(name)
 				if current then answerBlender(current, request.id, status, body) end
 			end)

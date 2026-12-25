@@ -735,10 +735,134 @@ local function StartInTheAir(p_Vehicle, p_Player)
 	end
 end
 
+-- The numbers that SetSeatNumbers made, by guid: { enumeration, original = what the seat had }. A copy of a seat brings the
+-- number of its source. An enumeration lives as long as this handle.
+local ownNumbers = {}
+-- The seats that have one.
+local numberedSeats = {}
+
+-- The bundles with the poses of the running mod while they load, by the operation.
+local seatPoseLoad
+
+---The numbers for the pose of a soldier in a seat that no vehicle of the level uses. The package of a number comes with every
+---vehicle that uses it.
+---@param p_Numbers table[] { number, package }, the best one first
+---@return integer[]
+function ProjectLevel.FreeSeatNumbers(p_Numbers)
+	local free = {}
+	for _, entry in ipairs(p_Numbers) do
+		if not entry.package or not ResourceManager:SearchForDataContainer(entry.package) then
+			-- A decoded JSON has only floats.
+			table.insert(free, math.tointeger(entry.number))
+		end
+	end
+	return free
+end
+
+local function StockEnumeration(p_Seat)
+	local enumeration = p_Seat.antEntryEnumeration
+	local own = enumeration and ownNumbers[tostring(enumeration.instanceGuid)]
+	if own then
+		return own.original and EbxEdits.Find(own.original)
+	end
+	return enumeration
+end
+
+---The number that a seat has in the game, also while SetSeatNumbers gives it another one.
+---@param p_Seat EntryComponentData
+function ProjectLevel.StockSeatNumber(p_Seat)
+	local enumeration = StockEnumeration(p_Seat)
+	if enumeration then
+		return AntEnumeration(enumeration).value
+	end
+	return p_Seat:Is('PlayerEntryComponentData') and PlayerEntryComponentData(p_Seat).antEntryId or 0
+end
+
+---Gives seats the numbers of their own poses, in place of the earlier list. The server and all clients need the same list.
+---The game reads the number when a soldier takes the seat.
+---@param p_List table[] seats, references to their EntryComponentData, and number
+---@return boolean complete false while a seat of the list does not exist
+function ProjectLevel.SetSeatNumbers(p_List)
+	if #numberedSeats == 0 then
+		-- Those of the last level.
+		ownNumbers = {}
+	end
+	for _, reference in ipairs(numberedSeats) do
+		local seat = EbxEdits.Find(reference)
+		if seat then
+			seat = Writable(seat)
+			seat.antEntryEnumeration = StockEnumeration(seat)
+		end
+	end
+	numberedSeats = {}
+
+	local complete = true
+	for _, pose in ipairs(p_List) do
+		for _, reference in ipairs(pose.seats) do
+			local seat = EbxEdits.Find(reference)
+			if seat then
+				seat = Writable(seat)
+				local original = StockEnumeration(seat)
+				local guid = MathUtils:RandomGuid()
+				local enumeration = AntEnumeration(guid)
+				enumeration.value = math.tointeger(pose.number)
+				ownNumbers[tostring(guid)] = { enumeration = enumeration, original = original and EbxEdits.Reference(original) }
+				seat.antEntryEnumeration = enumeration
+				table.insert(numberedSeats, reference)
+			else
+				complete = false
+			end
+		end
+	end
+	return complete
+end
+
+-- The poses of the mod for soldiers in seats: { seats, bundle, isOpen, numbers }. The server and all clients have the same
+-- vehicles, so each finds the same numbers. A pose has a bundle for each number.
+local function UseSeatPoses(p_Poses)
+	local taken, list, bundles = {}, {}, {}
+	for _, pose in ipairs(p_Poses) do
+		local number
+		for _, free in ipairs(ProjectLevel.FreeSeatNumbers(pose.numbers)) do
+			local key = tostring(pose.isOpen) .. free
+			if not number and not taken[key] then
+				number = free
+				taken[key] = true
+			end
+		end
+		if number then
+			table.insert(list, { seats = pose.seats, number = number })
+			table.insert(bundles, pose.bundle .. '_' .. number)
+		else
+			print('The vehicles of this level leave no number for the pose ' .. pose.name .. ', so the seat has the pose of the game')
+		end
+	end
+	if not ProjectLevel.SetSeatNumbers(list) then
+		print('Could not find every seat with an own pose')
+	end
+	if #bundles > 0 then
+		seatPoseLoad = ResourceManager:BeginLoadData(ResourceCompartment.ResourceCompartment_Game, bundles)
+	end
+end
+
+Events:Subscribe('Engine:Update', function()
+	if seatPoseLoad and ResourceManager:PollBundleOperation(seatPoseLoad) then
+		if not ResourceManager:EndLoadData(seatPoseLoad) then
+			print('Could not load the poses of the seats')
+		end
+		seatPoseLoad = nil
+	end
+end)
+
 -- Release the level's containers before the engine clears their compartment.
 local function OnLevelDestroy()
 	ProjectLevel.SetImpacts({})
+	ProjectLevel.SetSeatNumbers({})
 	ProjectLevel.SetVehicleStarts({})
+	if seatPoseLoad then
+		ResourceManager:CancelBundleOperation(seatPoseLoad)
+		seatPoseLoad = nil
+	end
 	if SharedUtils:IsClientModule() then
 		ProjectLevel.SetWeaponMenu({})
 		ProjectLevel.SetScopeLenses({})
@@ -1456,6 +1580,7 @@ local function OnRegisterEntityResources()
 	for _, guid in ipairs(EbxEdits.Register(data.edits or {}, ResourceCompartment.ResourceCompartment_Game)) do
 		print('Could not register the copy ' .. guid .. ': it does not exist')
 	end
+	UseSeatPoses(data.seatPoses or {})
 	ProjectLevel.SetVehicleStarts(data.vehicleStarts or {})
 	if not data.weaponMenu then return end
 	if SharedUtils:IsClientModule() then
@@ -1687,6 +1812,7 @@ function ProjectLevel.Stop()
 		ProjectLevel.SetScopeLenses({})
 	end
 	ProjectLevel.SetImpacts({})
+	ProjectLevel.SetSeatNumbers({})
 	ProjectLevel.SetVehicleStarts({})
 
 	data = nil

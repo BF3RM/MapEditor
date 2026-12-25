@@ -2054,6 +2054,7 @@ function GameplayEdits:PushChanges()
 	local s_Records = self:CopiesAndNotes()
 	WeaponLoadouts:SendMenu(s_Records)
 	WeaponEffects:SendImpacts(s_Records)
+	SeatPoses:Send(s_Records)
 	WeaponSounds:SendMarks(s_Records)
 	ProjectLevel.SetVehicleStarts(VehicleRecords:Starts(s_Records))
 end
