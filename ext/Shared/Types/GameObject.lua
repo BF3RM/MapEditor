@@ -767,6 +767,7 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 		pcall(function() s_VanillaRef = self.originalRef:GetTable() end)
 	end
 
+	EbxEdits.JoinGameMode(s_Clone, { EbxEdits.Reference(s_Shared), s_List })
 	self.internalBlueprint = s_Clone
 	self.overrides = s_Records
 	GameObjectManager:RegisterInstanceClone(self.guid, s_Clone, s_Copies, self.blueprintCtrRef:GetTable(), s_VanillaRef)

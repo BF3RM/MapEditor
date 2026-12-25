@@ -117,6 +117,11 @@ local function m_WriteByReplacement(p_Blueprint, p_Path, p_Value)
 		return false, 'no shipped value is recorded'
 	end
 
+	-- Only a copy of the blueprint can join the game mode (EbxEdits.JoinGameMode).
+	if EbxEdits.FindInGameMode(p_Value) ~= nil and EbxEdits.FindInGameMode(EbxEdits.Reference(p_Blueprint)) == nil then
+		return false, 'the value comes from another map or from the game mode, so only single objects can have it'
+	end
+
 	local s_Target, s_Why = EbxEdits.Resolve(p_Blueprint, p_Path)
 
 	if s_Target == nil then
@@ -245,11 +250,17 @@ function BlueprintRecords:ApplyOverridesToBlueprint(p_GameObject)
 
 	local s_Failed, s_Rebuild = self:SetBlueprintRecords(s_BpGuid, s_Desired)
 	local s_Kept = {}
+	local s_Why = nil
 
 	for l_Id, l_Why in pairs(s_Failed) do
+		s_Why = l_Why
 		m_Logger:Warning("Apply to Blueprint: '" .. tostring(l_Id) .. "' stays on '" .. tostring(p_GameObject.name) ..
 			"': " .. tostring(l_Why))
 		s_Kept[l_Id] = s_Own[l_Id]
+	end
+
+	if GetLength(s_Kept) == GetLength(s_Own) then
+		return false, s_Why
 	end
 
 	p_GameObject.overrides = s_Kept

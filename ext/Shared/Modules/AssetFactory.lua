@@ -653,21 +653,6 @@ function AssetFactory:BuiltMembers(p_Members, p_Connections, p_IsPreview)
 	return s_Built
 end
 
----Puts the blueprint into the partition of a member that only the game mode has, if there is one. The objects of a
----blueprint get their collision from the part of the level that has the blueprint, and the server stops without it.
-local function JoinGameMode(p_Blueprint)
-	for _, l_Member in pairs(p_Blueprint.objects) do
-		local s_Source = l_Member:Is('ReferenceObjectData') and ReferenceObjectData(l_Member).blueprint
-		local s_Partition = s_Source and s_Source.partitionGuid and ResourceManager:FindDatabasePartition(s_Source.partitionGuid)
-
-		if s_Partition and s_Partition.compartment > ResourceCompartment.ResourceCompartment_Game and
-			s_Partition.compartment < ResourceCompartment.ResourceCompartment_Dynamic_ClientOnly_Begin_ then
-			EbxEdits.AddToPartition(p_Blueprint, s_Source)
-			return
-		end
-	end
-end
-
 ---Build the blueprint of the recipe's CURRENT version on this realm (cached per version guid).
 ---@return DataContainer|nil blueprint, string|nil err
 function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
@@ -782,7 +767,15 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		s_Blueprint.interfaceHasConnections = ME_CONFIG.ASSET_INTERFACE_HAS_CONNECTIONS ~= false
 	end
 
-	JoinGameMode(s_Blueprint)
+	local s_Needed = {}
+
+	for _, l_Member in ipairs(s_Blueprint.objects) do
+		if l_Member:Is('ReferenceObjectData') then
+			table.insert(s_Needed, EbxEdits.Reference(ReferenceObjectData(l_Member).blueprint))
+		end
+	end
+
+	EbxEdits.JoinGameMode(s_Blueprint, s_Needed)
 	self:Anchor(s_VersionGuid, s_Blueprint, s_Pins)
 
 	self.m_Built[s_VersionGuid] = s_Blueprint

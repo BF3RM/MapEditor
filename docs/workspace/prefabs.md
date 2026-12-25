@@ -17,12 +17,15 @@ same file.
   (`EbxEdits.ClonePath`), writes the blueprint's shared records and then the object's own records into the
   copy, and rebuilds only that object from it. Other instances keep the stock blueprint. A new record that
   does not apply refuses the edit. A saved record that no longer applies is dropped with a warning.
+  When the blueprint or a new value is from another map or from the game mode, the copy goes into a partition of the
+  game mode (`EbxEdits.JoinGameMode`), because the server cannot find the collision otherwise.
   A placeholder or a networked blueprint keeps its records for the save and the build only, because a
   networked entity cannot be built from a runtime copy ([bake pipeline](../bake-pipeline.md) section 11).
 - **Apply to Blueprint.** The button in the overrides list (`OverridesComponent.vue`,
   `ApplyBlueprintOverridesCommand.ts`) moves the instance's records to the shared records of its blueprint,
   the blueprint layer. Every instance of the blueprint rebuilds, and keeps its own records not yet applied.
-  Undo puts both sets of records back.
+  Undo puts both sets of records back. A value from another map or from the game mode stays on the object when the
+  blueprint is one of the level, because the objects of such a blueprint cannot find it.
 - **Save.** The project stores the objects with their records, and the blueprint layer in `project_edits`.
   The [bake pipeline](../bake-pipeline.md#0-the-pipeline-in-one-page) lists the tables. A save older than 0.2.0
   is converted when it is read (`ext/Server/SaveConverter.lua`).

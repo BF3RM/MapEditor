@@ -1203,6 +1203,39 @@ function EbxEdits.AddToPartition(p_New, p_Owner)
 	s_Partition:AddInstance(p_New)
 end
 
+---@return DataContainer|nil container that p_Value refers to and that only the game mode has
+function EbxEdits.FindInGameMode(p_Value)
+	if type(p_Value) ~= 'table' then
+		return nil
+	elseif p_Value.instance ~= nil then
+		local s_Container = not EbxEdits.IsNullReference(p_Value) and EbxEdits.Find(p_Value) or nil
+		local s_Partition = s_Container ~= nil and s_Container.partition or nil
+
+		return s_Partition ~= nil and s_Partition.compartment > ResourceCompartment.ResourceCompartment_Game and
+			s_Partition.compartment < ResourceCompartment.ResourceCompartment_Dynamic_ClientOnly_Begin_ and s_Container or nil
+	end
+
+	for _, l_Value in pairs(p_Value) do
+		local s_Container = EbxEdits.FindInGameMode(l_Value)
+
+		if s_Container ~= nil then
+			return s_Container
+		end
+	end
+end
+
+---Puts a new blueprint into the partition of something that it needs and that only the game mode has, if there is one.
+---The objects of a blueprint get their collision from the part of the level that has the blueprint, and the server stops
+---without it. The game mode finds what the level has too.
+---@param p_Needed table the references of the blueprint, as values or records
+function EbxEdits.JoinGameMode(p_New, p_Needed)
+	local s_Owner = EbxEdits.FindInGameMode(p_Needed)
+
+	if s_Owner ~= nil then
+		EbxEdits.AddToPartition(p_New, s_Owner)
+	end
+end
+
 local function Add(p_Target, p_Record, p_Copies)
 	if not p_Target.typeInfo.array then
 		return nil, StepText(p_Target.key) .. ' is not an array'
