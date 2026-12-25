@@ -654,7 +654,7 @@ Events:Subscribe('UI:DrawHud', function()
 			end
 		end
 	elseif readback and controls.collision then
-		for _, leaf in ipairs(readback.leaves) do drawLeaf(leaf, readback.partBounds[1], orange) end
+		for _, leaf in ipairs(readback.leaves) do drawLeaf(leaf, readback.partBounds[leaf.userData + 1], orange) end
 	end
 	if animation and model.boneCollision and controls.collision then
 		for _, capsule in ipairs(EntityManager:GetPreviewBoneCapsules(animation, model.boneCollision)) do
