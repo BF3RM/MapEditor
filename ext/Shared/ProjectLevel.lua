@@ -42,11 +42,12 @@ local insertedBundles = {}
 local levelGuids
 local patched = false
 
--- A project whose placed objects point into the game mode's bundle (vehicles) loads with that bundle, and its world
--- parts join the mode's SubWorldData (data.subWorld, the bundle's name), so the project unloads with what it points
--- at. That subworld loads again at a restart of the same level, so it is patched at each of its loads.
+-- What points into the game mode's bundle (vehicles) has a bundle of its own that loads with that one, and its world
+-- parts join the mode's SubWorldData, so it unloads with what it points at: data.subWorld = { name, bundle, blueprints }.
+-- That subworld loads again at a restart of the same level, so it is patched at each of its loads.
 local subWorldGuids
 local subWorldInserted = false
+local subWorldPatched = false
 
 -- Where each ObjectVariation is, by the hash of its name. Kept across level restarts, because the level's bundle stays
 -- loaded then and its partitions do not load again.
@@ -1197,8 +1198,8 @@ local function OnLoadBundles(hook, bundles, compartment)
 	end
 	if data.subWorld then
 		for _, bundle in ipairs(bundles) do
-			if bundle:lower() == data.subWorld:lower() then
-				table.insert(bundles, data.bundle)
+			if bundle:lower() == data.subWorld.name:lower() then
+				table.insert(bundles, data.subWorld.bundle)
 				subWorldInserted = true
 				hook:Pass(bundles, compartment)
 				return
@@ -1236,7 +1237,7 @@ local function OnLoadBundles(hook, bundles, compartment)
 			for _, dependency in ipairs(dependencies.after) do
 				Insert(dependency)
 			end
-			if data.bundle and not data.subWorld then
+			if data.bundle then
 				table.insert(bundles, position, data.bundle)
 			end
 			inserted = true
@@ -1273,9 +1274,9 @@ local function OnPartitionLoaded(partition)
 	if primary.typeInfo.name == 'LevelData' and LevelData(primary).name:lower() == levelName then
 		levelGuids = { partition = primary.partitionGuid, instance = primary.instanceGuid }
 		patched = false
-	elseif data.subWorld and primary:Is('SubWorldData') and SubWorldData(primary).name:lower() == data.subWorld:lower() then
+	elseif data.subWorld and primary:Is('SubWorldData') and SubWorldData(primary).name:lower() == data.subWorld.name:lower() then
 		subWorldGuids = { partition = primary.partitionGuid, instance = primary.instanceGuid }
-		patched = false
+		subWorldPatched = false
 	elseif primary:Is('ObjectVariation') then
 		local variation = ObjectVariation(primary)
 		variations[variation.nameHash] = { partition = primary.partitionGuid, instance = primary.instanceGuid }
@@ -1290,17 +1291,18 @@ end
 -- unload together. A blueprint from another level's bundle has none, and its copy joins the level's registry.
 local function RegistryOf(p_Level, p_Compartment)
 	local worlds = { p_Level }
-	for _, object in pairs(p_Level.objects) do
-		if object and object:Is('SubWorldReferenceObjectData') then
-			local blueprint = SubWorldReferenceObjectData(object).blueprint
-			if blueprint and not blueprint.isLazyLoaded then
-				table.insert(worlds, SubWorldData(blueprint))
-			end
-		end
-	end
+	-- The list grows, because a subworld can have more of them.
 	for _, world in ipairs(worlds) do
 		if ResourceManager:FindDatabasePartition(world.partitionGuid).compartment == p_Compartment then
 			return Writable(world.registryContainer)
+		end
+		for _, object in pairs(world.objects) do
+			if object and object:Is('SubWorldReferenceObjectData') then
+				local blueprint = SubWorldReferenceObjectData(object).blueprint
+				if blueprint and not blueprint.isLazyLoaded then
+					table.insert(worlds, SubWorldData(blueprint))
+				end
+			end
 		end
 	end
 	return Writable(p_Level.registryContainer)
@@ -1514,13 +1516,12 @@ local function ChangeLevelObjects(p_Level)
 	end
 end
 
--- Gives the placed objects their variations and edits.
-local function ChangePlacedObjects(p_Level)
-	local world = data.world
+-- Gives the placed objects of a world of the project their variations and edits.
+local function ChangePlacedObjects(p_World, p_Level)
 	for _, object in ipairs(data.objects) do
-		if object.variation ~= 0 or object.edits then
-			local instance = world.objects[object.id]
-			local reference = instance and Find({ PartitionGuid = world.partition, InstanceGuid = instance })
+		local instance = p_World.objects[object.id]
+		if instance and (object.variation ~= 0 or object.edits) then
+			local reference = Find({ PartitionGuid = p_World.partition, InstanceGuid = instance })
 			if not reference then
 				print('Could not find the project object ' .. object.id)
 			else
@@ -1536,12 +1537,17 @@ local function ChangePlacedObjects(p_Level)
 	end
 end
 
--- Adds the project's world parts and blueprints to p_World (the LevelData, or the mode's SubWorldData) and its registry.
-local function Patch(p_World, p_Registry, p_Level)
-	for _, reference in ipairs(data.blueprints) do
+-- Adds world parts of the project (p_Added, nil without placed objects) and blueprints to p_World (the LevelData, or the
+-- mode's SubWorldData) and its registry.
+local function Patch(p_World, p_Added, p_Blueprints, p_Level)
+	p_World:MakeWritable()
+	local registry = RegistryContainer(p_World.registryContainer)
+	registry:MakeWritable()
+
+	for _, reference in ipairs(p_Blueprints) do
 		local blueprint = Find(reference)
 		if blueprint then
-			p_Registry.blueprintRegistry:add(Blueprint(blueprint))
+			registry.blueprintRegistry:add(Blueprint(blueprint))
 		else
 			print('Could not find the project blueprint ' .. reference.InstanceGuid)
 		end
@@ -1562,10 +1568,9 @@ local function Patch(p_World, p_Registry, p_Level)
 		end
 	end
 
-	-- A project without placed objects has no world.
-	local world = data.world or { parts = {}, objects = {} }
-	for _, guid in ipairs(world.parts) do
-		local part = ResourceManager:FindInstanceByGuid(Guid(world.partition), Guid(guid))
+	if not p_Added then return end
+	for _, guid in ipairs(p_Added.parts) do
+		local part = ResourceManager:FindInstanceByGuid(Guid(p_Added.partition), Guid(guid))
 		if not part then
 			print('Could not find the project world part ' .. guid)
 		else
@@ -1573,9 +1578,9 @@ local function Patch(p_World, p_Registry, p_Level)
 			for i = 1, #part.objects do
 				local object = Writable(part.objects[i])
 				object.indexInBlueprint = base + i
-				p_Registry.referenceObjectRegistry:add(object)
+				registry.referenceObjectRegistry:add(object)
 			end
-			p_Registry.blueprintRegistry:add(part)
+			registry.blueprintRegistry:add(part)
 
 			base = base + #part.objects
 			local reference = WorldPartReferenceObjectData()
@@ -1585,11 +1590,22 @@ local function Patch(p_World, p_Registry, p_Level)
 			reference.excluded = false
 			reference.indexInBlueprint = #p_World.objects
 			p_World.objects:add(reference)
-			p_Registry.referenceObjectRegistry:add(reference)
+			registry.referenceObjectRegistry:add(reference)
 		end
 	end
 
-	ChangePlacedObjects(p_Level)
+	ChangePlacedObjects(p_Added, p_Level)
+end
+
+local function PatchSubWorld(p_Level)
+	local world = subWorldInserted and subWorldGuids and
+		ResourceManager:FindInstanceByGuid(subWorldGuids.partition, subWorldGuids.instance)
+	if not world then
+		print('Could not find the SubWorldData ' .. data.subWorld.name)
+		return
+	end
+	Patch(SubWorldData(world), data.world and data.world.mode, data.subWorld.blueprints, p_Level)
+	subWorldPatched = true
 end
 
 -- Both realms announce this just before registerEntityResources and the level's root bus (ServerLevel, ClientLevel),
@@ -1597,7 +1613,7 @@ end
 local function OnLoadingInfo(info)
 	if info ~= 'Registering entity resources' or not levelName or data.asset then return end
 	-- A restart of the same level loads no bundle of the level: its LevelData keeps the patch of the last load.
-	if not (data.subWorld and subWorldInserted or inserted) and not patched then
+	if not inserted and not patched then
 		print('The level loaded without ' .. levelName .. ', so the project is not applied')
 		return
 	end
@@ -1608,25 +1624,18 @@ local function OnLoadingInfo(info)
 	end
 	level = LevelData(level)
 	registryIndices = {}
-	if not data.blueprints and not patched then
-		-- The bundles of a new map have its placed objects and register its blueprints.
-		ChangePlacedObjects(level)
-	elseif not patched then
-		local world = level
-		if data.subWorld then
-			world = subWorldGuids and ResourceManager:FindInstanceByGuid(subWorldGuids.partition, subWorldGuids.instance)
-			if not world then
-				print('Could not find the SubWorldData ' .. data.subWorld)
-				return
-			end
-			world = SubWorldData(world)
+	if not patched then
+		if data.blueprints then
+			Patch(level, data.world, data.blueprints, level)
+		elseif data.world then
+			-- The bundles of a new map have its placed objects and register its blueprints.
+			ChangePlacedObjects(data.world, level)
 		end
-		world:MakeWritable()
-		local registry = RegistryContainer(world.registryContainer)
-		registry:MakeWritable()
-		Patch(world, registry, level)
+		patched = true
 	end
-	patched = true
+	if data.subWorld and not subWorldPatched then
+		PatchSubWorld(level)
+	end
 	-- The mode's subworld loads again at that restart, with stock objects.
 	ChangeLevelObjects(level)
 end
@@ -1935,6 +1944,7 @@ function ProjectLevel.Stop()
 	patched = false
 	subWorldGuids = nil
 	subWorldInserted = false
+	subWorldPatched = false
 	variations = {}
 	pending = {}
 	materials = {}

@@ -559,7 +559,7 @@ function StagedBundles:MissingProblem(p_Missing)
 		'Copy the folder Admin/Authoring/store from the server where the project was made. Then load the project again.'
 end
 
----The bundles that a mod needs, { toc, sb } of each one that these parts of its data use.
+---The bundles that a mod needs, those of the save that these parts of its data use.
 ---@param p_Problems table gets a text when files are missing
 function StagedBundles:ForBuild(p_Save, p_Data, p_Problems)
 	local s_Data = json.encode(p_Data):lower()
@@ -568,7 +568,7 @@ function StagedBundles:ForBuild(p_Save, p_Data, p_Problems)
 
 	for _, l_Bundle in ipairs(self:InSave(p_Save)) do
 		if l_Bundle.partition ~= nil and s_Data:find(l_Bundle.partition, 1, true) then
-			table.insert(s_Bundles, { toc = l_Bundle.toc, sb = l_Bundle.sb })
+			table.insert(s_Bundles, l_Bundle)
 			s_Missing[l_Bundle.name] = self.m_Missing[l_Bundle.name]
 		end
 	end

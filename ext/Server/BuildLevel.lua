@@ -568,9 +568,50 @@ local function Shaders(p_Edits, p_Problems)
 	return s_Out
 end
 
+-- The loaded SubWorldDatas that p_World has. The Conquest of an expansion's level has one more for its size.
+local function SubWorldsIn(p_World)
+	local s_SubWorlds = {}
+	for _, l_Object in pairs(p_World.objects) do
+		if l_Object and l_Object:Is('SubWorldReferenceObjectData') then
+			-- A SubWorldReferenceObjectData names its subworld by bundle: its blueprint reference is not set.
+			local s_SubWorld = ResourceManager:SearchForDataContainer(SubWorldReferenceObjectData(l_Object).bundleName)
+			if s_SubWorld and s_SubWorld:Is('SubWorldData') then
+				table.insert(s_SubWorlds, SubWorldData(s_SubWorld))
+			end
+		end
+	end
+	return s_SubWorlds
+end
+
+-- The name of the loaded SubWorldData below p_World that is in p_Compartment, or nil.
+local function FindSubWorld(p_World, p_Compartment)
+	for _, l_SubWorld in ipairs(SubWorldsIn(p_World)) do
+		local s_Name = ResourceManager:FindDatabasePartition(l_SubWorld.partitionGuid).compartment == p_Compartment and
+			l_SubWorld.name or FindSubWorld(l_SubWorld, p_Compartment)
+		if s_Name then
+			return s_Name
+		end
+	end
+	return nil
+end
+
+-- Takes each subworld out of the set p_Names that has another one of them inside, because that one finds what the outer
+-- one has too. Returns if one of p_Names is below p_World.
+local function DropOuterSubWorlds(p_World, p_Names)
+	local s_IsAny = false
+	for _, l_SubWorld in ipairs(SubWorldsIn(p_World)) do
+		local s_HasInner = DropOuterSubWorlds(l_SubWorld, p_Names)
+		s_IsAny = s_IsAny or s_HasInner or p_Names[l_SubWorld.name] ~= nil
+		if s_HasInner then
+			p_Names[l_SubWorld.name] = nil
+		end
+	end
+	return s_IsAny
+end
+
 -- The name of the loaded SubWorldData (a game mode's) whose compartment holds the partition p_PartitionGuid, or nil when
--- the level's own bundles load it. ProjectLevel loads the project's bundle with that subworld's bundle, so that the
--- placed objects' references into it resolve. A mod loads the objects that the level does not have with the level.
+-- the level's own bundles load it. ProjectLevel loads what refers to it with that subworld's bundle, so that the
+-- references resolve. A mod loads the objects that the level does not have with the level.
 local function SubWorldOf(p_PartitionGuid)
 	if ProjectObjects:Find(Lower(p_PartitionGuid)) ~= nil then
 		return nil
@@ -582,33 +623,35 @@ local function SubWorldOf(p_PartitionGuid)
 		ResourceManager:FindDatabasePartition(s_Level.partitionGuid).compartment == s_Partition.compartment then
 		return nil
 	end
-	-- A SubWorldReferenceObjectData names its subworld by bundle: its blueprint reference is not set.
-	for _, l_Object in pairs(LevelData(s_Level).objects) do
-		if l_Object and l_Object:Is('SubWorldReferenceObjectData') then
-			local s_SubWorld = ResourceManager:SearchForDataContainer(SubWorldReferenceObjectData(l_Object).bundleName)
-			if s_SubWorld and s_SubWorld:Is('SubWorldData') and
-				ResourceManager:FindDatabasePartition(s_SubWorld.partitionGuid).compartment == s_Partition.compartment then
-				return SubWorldData(s_SubWorld).name
-			end
-		end
+	return FindSubWorld(LevelData(s_Level), s_Partition.compartment)
+end
+
+-- Adds the SubWorldOf of a partition to the set p_Names.
+local function AddSubWorld(p_PartitionGuid, p_Names)
+	local s_Name = SubWorldOf(p_PartitionGuid)
+	if s_Name then
+		p_Names[s_Name] = true
 	end
-	return nil
 end
 
 -- The same for the blueprint of a placed object. The members of a prefab of the project can have different ones.
-local function SubWorldOfBlueprint(p_Reference)
+local function AddSubWorldsOfBlueprint(p_Reference, p_Names)
 	local s_Prefab = AssetFactory:Resolve(p_Reference.instanceGuid)
 	if s_Prefab == nil then
-		return SubWorldOf(p_Reference.partitionGuid)
+		AddSubWorld(p_Reference.partitionGuid, p_Names)
+		return
 	end
 	for _, l_Member in pairs(s_Prefab.objects) do
-		local s_Blueprint = l_Member:Is('ReferenceObjectData') and ReferenceObjectData(l_Member).blueprint
-		local s_SubWorld = s_Blueprint and SubWorldOfBlueprint(s_Blueprint)
-		if s_SubWorld then
-			return s_SubWorld
+		if l_Member:Is('ReferenceObjectData') then
+			local s_Object = ReferenceObjectData(l_Member)
+			if s_Object.blueprint then
+				AddSubWorldsOfBlueprint(s_Object.blueprint, p_Names)
+			end
+			if s_Object.objectVariation then
+				AddSubWorld(s_Object.objectVariation.partitionGuid, p_Names)
+			end
 		end
 	end
-	return nil
 end
 
 -- The shared set records of blueprints (Apply to Blueprint, BlueprintRecords:ExportBlueprintLayer), appended to p_Out.
@@ -671,6 +714,15 @@ local function ReferredPartitions(p_Edits, p_AssetGuids)
 	table.sort(s_Guids)
 
 	return s_Guids
+end
+
+-- The same for the variation of a placed object, by the hash of its name.
+local function AddSubWorldOfVariation(p_Hash, p_Names)
+	local s_Name = InstanceParser.m_ObjectVariations[p_Hash]
+	local s_Variation = s_Name and ResourceManager:SearchForDataContainer(s_Name)
+	if s_Variation then
+		AddSubWorld(s_Variation.partitionGuid, p_Names)
+	end
 end
 
 -- The private surface of each named shader edit (PrivateSurfaces.Create) as EbxEdits records, appended to p_Out: a
@@ -925,7 +977,7 @@ local function LevelConnections(p_Records, p_Placed, p_Out, p_Problems)
 	end
 end
 
--- The names of the placed objects that connections of the level end at, in order.
+-- The names of the objects of p_Placed that connections of the level end at, in order.
 local function ConnectedObjects(p_Records, p_Placed)
 	local s_Names = {}
 	for _, l_Record in ipairs(p_Records) do
@@ -948,7 +1000,7 @@ local function Count(p_Count, p_One, p_Many)
 end
 
 -- What ties the project to the level it was made in, in the words of the author. Empty for a project of weapons.
-local function LevelParts(p_Save, p_Data, p_HasTerrain)
+local function LevelParts(p_Save, p_Data, p_Blueprints, p_HasTerrain)
 	local s_Parts = {}
 
 	local function Add(p_List, p_One, p_Many)
@@ -977,7 +1029,7 @@ local function LevelParts(p_Save, p_Data, p_HasTerrain)
 	if p_HasTerrain then
 		table.insert(s_Parts, 'terrain changes')
 	end
-	Add(p_Data.blueprints, 'blueprint of your own', 'blueprints of your own')
+	Add(p_Blueprints, 'blueprint of your own', 'blueprints of your own')
 	Add(p_Save.blueprintRecords or {}, 'change of a blueprint', 'changes of blueprints')
 	Add(p_Save.levelConnections or {}, 'object with changed connections', 'objects with changed connections')
 	Add(s_Placements, 'changed place of a vehicle', 'changed places of vehicles')
@@ -1101,6 +1153,22 @@ function BuildLevel.Prepare(p_Save)
 
 	local s_Partitions = {}
 	local s_Blueprints = {}
+	-- The names of the game modes whose content the project uses. What refers to it loads with the game mode.
+	local s_SubWorlds = {}
+	local s_ModePlacements, s_ModePartitions, s_ModeBundles = {}, {}, {}
+	local s_ModeBlueprints = {}
+
+	-- p_Names is the set of game modes that one thing needs. A new map has one world for all.
+	local function IsInMode(p_Names)
+		if s_Map ~= nil then
+			return false
+		end
+		for l_Name, _ in pairs(p_Names) do
+			s_SubWorlds[l_Name] = true
+		end
+		return next(p_Names) ~= nil
+	end
+
 	for _, l_Row in ipairs(s_Rows) do
 		local s_PartitionGuid = s_AssetGuids[Lower(l_Row.partition['$guid'])]
 		-- A row with an object guid is that object's clone, which its overrides rebuild at load.
@@ -1112,15 +1180,22 @@ function BuildLevel.Prepare(p_Save)
 			local s_Name = s_Superbundle .. '/' .. tostring(l_Row.name)
 			local s_Partition = NewConverter(l_Row, s_Name, s_PartitionGuid, s_AssetGuids, s_Problems):Convert()
 			table.insert(s_Partitions, s_Partition)
-			table.insert(s_Blueprints, Ref(s_PartitionGuid, s_Partition.PrimaryInstanceGuid))
+			local s_Needed = {}
+			AddSubWorldsOfBlueprint({
+				partitionGuid = l_Row.partition['$guid'], instanceGuid = l_Row.partition['$primaryInstance'] }, s_Needed)
+			local s_IsInMode = IsInMode(s_Needed)
+			if s_IsInMode then
+				table.insert(s_ModePartitions, s_Name)
+			end
+			table.insert(s_IsInMode and s_ModeBlueprints or s_Blueprints, Ref(s_PartitionGuid, s_Partition.PrimaryInstanceGuid))
 		end
 	end
 
 	local s_Placements = {}
 	local s_Rods = {}
-	-- The names of the placed objects by id.
+	-- The names of the placed objects by id, and of those that load with the game mode.
 	local s_Placed = {}
-	local s_SubWorlds = {}
+	local s_PlacedInMode = {}
 	local s_Vanilla = {}
 	local s_VanillaByRod = {}
 	-- The edits that leave the original parts out of the placed prefabs, by the guid of the prefab.
@@ -1221,14 +1296,18 @@ function BuildLevel.Prepare(p_Save)
 			if IsZero(s_Reference.instanceGuid) or IsZero(s_Reference.partitionGuid) then
 				table.insert(s_Problems, s_Label .. ': no blueprint reference')
 			elseif not l_Saved.isDeleted then
-				table.insert(s_Placements, { id = s_Guid, blueprint = BlueprintOf(l_Saved),
+				local s_Needed = {}
+				AddSubWorldsOfBlueprint(s_Reference, s_Needed)
+				AddSubWorldOfVariation(l_Saved.variation, s_Needed)
+				for _, l_Guid in ipairs(ReferredPartitions(s_Records or {}, {})) do
+					AddSubWorld(l_Guid, s_Needed)
+				end
+				local s_IsInMode = IsInMode(s_Needed)
+				table.insert(s_IsInMode and s_ModePlacements or s_Placements, { id = s_Guid, blueprint = BlueprintOf(l_Saved),
 					transform = TransformList(l_Saved.transform), excluded = s_Disabled,
 					variation = s_Map and (l_Saved.variation or 0) or nil })
 				s_Placed[s_Guid] = tostring(l_Saved.name)
-				local s_SubWorld = SubWorldOfBlueprint(s_Reference)
-				if s_SubWorld then
-					s_SubWorlds[s_SubWorld] = true
-				end
+				s_PlacedInMode[s_Guid] = s_IsInMode and s_Placed[s_Guid] or nil
 				table.insert(s_Rods, { id = s_Guid, variation = l_Saved.variation or 0, guid = s_Records and s_Guid,
 					edits = s_Records, materials = s_Records and s_EditsMaterials })
 			end
@@ -1271,34 +1350,6 @@ function BuildLevel.Prepare(p_Save)
 		if #l_Change.edits == 0 then
 			l_Change.edits, l_Change.guid, l_Change.materials = nil, nil, nil
 		end
-	end
-
-	-- A model of a vehicle refers to what only the vehicle's game mode has.
-	local s_Edits = json.encode(p_Save.gameplayEdits or {}):lower()
-
-	for _, l_Bundle in ipairs(StagedBundles:InSave(p_Save)) do
-		local s_SubWorld = l_Bundle.partition ~= nil and s_Edits:find(l_Bundle.partition, 1, true) and
-			not StagedBundles.IsBesideObject(l_Bundle.name) and SubWorldOf(l_Bundle.partition)
-		if s_SubWorld then
-			s_SubWorlds[s_SubWorld] = true
-		end
-	end
-
-	local s_SubWorldNames = {}
-	for l_Name, _ in pairs(s_SubWorlds) do
-		table.insert(s_SubWorldNames, l_Name)
-	end
-	table.sort(s_SubWorldNames)
-	if #s_SubWorldNames > 1 and s_Map == nil then
-		table.insert(s_Problems, 'placed objects use blueprints of ' .. table.concat(s_SubWorldNames, ' and ') ..
-			', and the project can load with one of them only')
-	end
-
-	-- The placed objects then load with the game mode, on another entity bus than the level.
-	local s_Connected = s_Map == nil and #s_SubWorldNames > 0 and ConnectedObjects(p_Save.levelConnections or {}, s_Placed) or {}
-	if #s_Connected > 0 then
-		table.insert(s_Problems, 'connections of the level cannot reach ' .. table.concat(s_Connected, ', ') ..
-			', because placed objects use blueprints of ' .. s_SubWorldNames[1])
 	end
 
 	local s_WeaponMenu, s_Images = WeaponLoadouts:Menu(p_Save.gameplayEdits or {})
@@ -1345,7 +1396,6 @@ function BuildLevel.Prepare(p_Save)
 	local s_Data = {
 		terrainBundle = s_Terrain and s_Superbundle .. '_terrain',
 		menuBundle = #s_Images > 0 and s_Superbundle .. '_menu' or nil,
-		subWorld = s_SubWorldNames[1],
 		objects = s_Rods,
 		blueprints = s_Blueprints,
 		vanilla = s_Vanilla,
@@ -1384,24 +1434,57 @@ function BuildLevel.Prepare(p_Save)
 	s_Data.edits = InEditOrder(s_Data.edits)
 
 	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts, s_Data.seatPoses }, s_Problems)
+	for l_Index, l_Bundle in ipairs(s_Bundles) do
+		-- A model of a vehicle refers to what only the vehicle's game mode has.
+		if not StagedBundles.IsBesideObject(l_Bundle.name) then
+			local s_Needed = {}
+			AddSubWorld(l_Bundle.partition, s_Needed)
+			if IsInMode(s_Needed) then
+				table.insert(s_ModeBundles, l_Index - 1)
+			end
+		end
+	end
 	table.move(s_PictureBundles, 1, #s_PictureBundles, #s_Bundles + 1, s_Bundles)
+
+	if next(s_SubWorlds) ~= nil then
+		DropOuterSubWorlds(LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())), s_SubWorlds)
+	end
+	local s_SubWorldNames = {}
+	for l_Name, _ in pairs(s_SubWorlds) do
+		table.insert(s_SubWorldNames, l_Name)
+	end
+	table.sort(s_SubWorldNames)
+	if #s_SubWorldNames > 1 then
+		table.insert(s_Problems, 'placed objects use blueprints of ' .. table.concat(s_SubWorldNames, ' and ') ..
+			', and the project can load with one of them only')
+	end
+
+	-- The game mode has another entity bus than the level.
+	local s_Connected = ConnectedObjects(p_Save.levelConnections or {}, s_PlacedInMode)
+	if #s_Connected > 0 then
+		table.insert(s_Problems, 'connections of the level cannot reach ' .. table.concat(s_Connected, ', ') ..
+			', which can only load with ' .. s_SubWorldNames[1])
+	end
 
 	-- A project that only changes level objects, shaders, gameplay or connections has no bundle: no Rime job and no
 	-- superbundle in mod.json.
-	if #s_Partitions == 0 and #s_Placements == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 then
+	if #s_Partitions == 0 and #s_Rods == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 then
 		s_Superbundle = nil
 	end
 
 	s_Data.superbundle = s_Superbundle
 	s_Data.bundle = s_Superbundle
+	if #s_SubWorldNames > 0 then
+		s_Data.subWorld = { name = s_SubWorldNames[1], bundle = s_Superbundle .. '_mode', blueprints = s_ModeBlueprints }
+	end
 
-	local s_LevelParts = LevelParts(p_Save, s_Data, s_Terrain ~= nil)
+	local s_LevelParts = LevelParts(p_Save, s_Data, s_Partitions, s_Terrain ~= nil)
 	if #s_LevelParts > 0 then
 		s_Data.map = s_Header.mapName
 		s_Data.mode = s_Header.gameModeName
 	end
 
-	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Placements == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
+	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Rods == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
 		#s_Data.edits == 0 and #s_Loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil then
 		table.insert(s_Problems, 'Place an object or edit the level before building.')
 	end
@@ -1430,13 +1513,24 @@ function BuildLevel.Prepare(p_Save)
 		s_Data.level = { name = 'Levels/' .. s_Map.level .. '/' .. s_Map.level, title = s_Map.title, modes = s_Map.modes }
 
 		-- What ProjectLevel would add to a level of the game.
-		for _, l_Field in ipairs({ 'mode', 'subWorld', 'blueprints', 'dependencies', 'bundle', 'terrainBundle' }) do
+		for _, l_Field in ipairs({ 'mode', 'blueprints', 'dependencies', 'bundle', 'terrainBundle' }) do
 			s_Data[l_Field] = nil
 		end
 	end
 
 	local s_Where = s_Level ~= nil and 'Add the map to a server with: mapList.add ' .. s_Map.level .. ' ' .. s_Map.modes[1] .. ' 1'
 		or WhereItWorks(s_Header, s_LevelParts, p_Save.gameplayEdits or {}, s_Data)
+
+	-- An empty list would be an empty object in the request.
+	local function Filled(p_List)
+		return #p_List > 0 and p_List or nil
+	end
+
+	local s_World = {
+		placements = Filled(s_Placements),
+		mode = s_Data.subWorld and {
+			placements = Filled(s_ModePlacements), partitions = Filled(s_ModePartitions), bundles = Filled(s_ModeBundles) }
+	}
 
 	local s_PartitionNames = {}
 	for l_Index, l_Partition in ipairs(s_Partitions) do
@@ -1450,7 +1544,7 @@ function BuildLevel.Prepare(p_Save)
 		bundles = #s_Bundles > 0 and s_Bundles or nil,
 		objects = s_ObjectBundle,
 		level = s_Level,
-		world = #s_Placements > 0 and { placements = s_Placements } or nil,
+		world = next(s_World) and s_World,
 		terrain = s_Terrain,
 		images = #s_Images > 0 and s_Images or nil,
 		data = s_Data,
@@ -1458,7 +1552,7 @@ function BuildLevel.Prepare(p_Save)
 		report = {
 			project = s_Header.projectName, saveTimeStamp = s_Header.timeStamp, map = s_Header.mapName, mode = s_Header.gameModeName,
 			superbundle = s_Superbundle, partitions = s_PartitionNames, placedObjects = #s_Rods,
-			levelObjectChanges = #s_Vanilla, blueprints = #s_Blueprints, editedObjects = s_Edited,
+			levelObjectChanges = #s_Vanilla, blueprints = #s_Partitions, editedObjects = s_Edited,
 			dependencies = #(p_Save.dependencies or {}), shaders = #s_Data.shaders, edits = #s_Data.edits,
 			terrainStrokes = s_Terrain and #p_Save.terrainEdits or 0
 		}
