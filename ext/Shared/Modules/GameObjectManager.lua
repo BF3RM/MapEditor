@@ -502,6 +502,12 @@ function GameObjectManager:RegisterVars()
 	-- of leaving a tracked custom object that is stock in every way but its bookkeeping.
 	self.m_ReplacedVanilla = {}
 
+	-- Editor guid -> the level's ReferenceObjectData this object took the place of (CtrRef). An object that
+	-- is built anew under its guid (a changed variation, a loaded project) comes without one, and a save
+	-- without it makes the built level show the original next to the changed object.
+	---@type table<string, CtrRef>
+	self.m_ReplacedRefs = {}
+
 	-- Set to the editor guid while one of OUR CreateEntitiesFromBlueprint calls is in flight.
 	-- The generic EntityFactory:Create hook fires for every entity the engine makes and carries no
 	-- indication of who asked for it, so this window is the only way to tell entities we own from
@@ -644,7 +650,7 @@ function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bl
 		children = {},
 		realm = Realm.Realm_ClientAndServer,
 		originalRef = CtrRef({}),
-		overrides = p_Overrides,
+		overrides = GameObject.CanonicalOverrides(p_Overrides),
 		creatorName = p_SenderName,
 		isPlaceholder = true,
 	}
@@ -1453,9 +1459,24 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 	if s_Existing ~= nil and s_Existing ~= p_GameObject and p_GameObject.origin == GameObjectOriginType.Custom and
 		(s_Existing.origin == GameObjectOriginType.Vanilla or s_Existing.origin == GameObjectOriginType.NoHavok) then
 		self.m_ReplacedVanilla[tostring(p_GameObject.guid)] = s_Existing
+		self:KeepOriginalRef(p_GameObject.guid, s_Existing.originalRef)
+	end
+
+	if p_GameObject.origin == GameObjectOriginType.Custom and self.m_ReplacedRefs[tostring(p_GameObject.guid):upper()] ~= nil then
+		p_GameObject.originalRef = self.m_ReplacedRefs[tostring(p_GameObject.guid):upper()]
 	end
 
 	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
+end
+
+---Remembers which ReferenceObjectData of the level the object under this guid takes the place of
+---(m_ReplacedRefs). A reference that names nothing is ignored; saves hold those as the text 'nil'.
+---@param p_Guid Guid|string
+---@param p_Ref CtrRef|table|nil
+function GameObjectManager:KeepOriginalRef(p_Guid, p_Ref)
+	if p_Ref ~= nil and p_Ref.instanceGuid ~= nil and tostring(p_Ref.instanceGuid) ~= 'nil' then
+		self.m_ReplacedRefs[tostring(p_Guid):upper()] = CtrRef(p_Ref)
+	end
 end
 
 ---@param p_GameObject GameObject
@@ -2674,6 +2695,7 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 		end
 	end
 
+	self:KeepOriginalRef(p_Guid, s_GameObject.originalRef)
 	self:DeleteGameObject(p_Guid, true)
 	--function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn)
 	self:InvokeBlueprintSpawn(p_Guid, "server", s_TransferData.blueprintCtrRef.partitionGuid, s_TransferData.blueprintCtrRef.instanceGuid, s_TransferData.parentData, s_TransferData.transform, p_Variation, false, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
