@@ -4,13 +4,13 @@ import { LogError } from '@/script/modules/Logger';
 import type { GameObject } from '@/script/types/GameObject';
 import type { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { Guid } from '@/script/types/Guid';
-import type { LinearTransform } from '@/script/types/primitives/LinearTransform';
-import { gameplay, loadCatalog, runOp, vehicleArgs } from './Gameplay';
-import type { OpReply, RecordRef } from './Gameplay';
+import { gameplay, loadCatalog, request, runOp, vehicleArgs } from './Gameplay';
+import type { GameplayRow, OpReply, RecordRef } from './Gameplay';
 import { signals } from './Signals';
 import { editPlaces, refreshPlaces, removePlace, vehiclePlaces } from './VehiclePlaces';
 import type { VehiclePlace } from './VehiclePlaces';
 import { errorText } from './Utils';
+import { asList } from './VEXT';
 
 // The vehicles in the level that a place spawned. To copy, move or delete one of them is to copy, move or delete its
 // place, because the vehicle itself comes back where its place is.
@@ -44,20 +44,31 @@ async function rowOf(vehicle: Guid) {
 	return row;
 }
 
-// The places whose next vehicle gets selected.
-const awaited = new Set<string>();
+// The places whose next vehicle gets selected in place of the copied one, and where it comes.
+const awaited = new Map<string, { at: Vector3; copied?: Guid }>();
 const longestWait = 10000;
-
-function selectNext({ instance }: RecordRef) {
-	awaited.add(instance);
-	window.setTimeout(() => awaited.delete(instance), longestWait);
-}
+// In metres, of a vehicle whose size the editor does not know yet.
+const usualWidth = 5;
 
 function selectAwaited(gameObject: GameObject) {
-	const instance = Array.from(awaited).find((place) => isSame(gameObject.originalRef?.instanceGuid, place));
+	const instance = Array.from(awaited.keys()).find((place) => isSame(gameObject.originalRef?.instanceGuid, place));
 	if (!instance || gameObject.selected) return;
+	const { copied } = awaited.get(instance)!;
 	awaited.delete(instance);
-	window.editor.editorCore.setPendingSelection(gameObject.guid);
+	const { editorCore, threeManager } = window.editor;
+	// In the same frame as the selection, so that a Ctrl+D always finds one of the two.
+	if (copied) threeManager.nextFrame(() => editorCore.deselect(copied));
+	editorCore.setPendingSelection(gameObject.guid);
+}
+
+function selectNext(places: RecordRef[], spots: Spot[], copied: Guid[] = []) {
+	places.forEach(({ instance }, index) => {
+		awaited.set(instance, { at: pointOf(spots[index]), copied: copied[index] });
+		window.setTimeout(() => awaited.delete(instance), longestWait);
+	});
+	// One can stand there already.
+	spawnedVehicles().forEach(selectAwaited);
+	window.editor.editorCore.selectPendingSelections();
 }
 
 /** What a copy of this vehicle needs. Undefined for all other objects. */
@@ -65,32 +76,86 @@ export function vehicleToCopy(gameObject: GameObject) {
 	if (!isSpawned(gameObject)) return undefined;
 	const toLocal = gameObject.matrixWorld.clone().invert();
 	const size = window.editor.threeManager.getBounds([gameObject], toLocal).getSize(new Vector3());
-	return { place: String(gameObject.originalRef?.instanceGuid || ''), width: size.x };
+	return {
+		guid: gameObject.guid,
+		place: String(gameObject.originalRef?.instanceGuid || ''),
+		width: size.x || usualWidth
+	};
 }
 
 export type VehicleToCopy = NonNullable<ReturnType<typeof vehicleToCopy>>;
 
-function plain({ x, y, z }: Vector3) {
+interface Point {
+	x: number;
+	y: number;
+	z: number;
+}
+
+type Spot = Record<'left' | 'up' | 'forward' | 'trans', Point>;
+
+function plain({ x, y, z }: Point) {
 	return { x, y, z };
 }
 
-function axesOf({ left, up, forward }: LinearTransform) {
+function axesOf({ left, up, forward }: Spot) {
 	return { left: plain(left), up: plain(up), forward: plain(forward) };
 }
 
-// On the right of the vehicles that stand there already. The new one falls the last bit.
-function freeSpot(transform: LinearTransform, width: number, taken: Vector3[]) {
-	const { left, trans } = transform;
-	const at = new Vector3(trans.x, trans.y, trans.z);
+function pointOf({ trans: { x, y, z } }: Spot) {
+	return new Vector3(x, y, z);
+}
+
+// The vehicles in the level and the places where one comes later. The server does not list a new place at once.
+async function takenSpots() {
+	const { places } = await request<{ places: { at: [number, number, number] }[] }>('vehiclePlaces', {
+		kind: 'vehicle'
+	});
+	const vehicles = spawnedVehicles().map(({ transform }) => pointOf(transform));
+	return [
+		...vehicles,
+		...asList(places).map(({ at }) => new Vector3(...at)),
+		...Array.from(awaited.values(), ({ at }) => at)
+	];
+}
+
+// On the right of the taken spots. The new vehicle falls the last bit.
+function freeSpot(transform: Spot, width: number, taken: Vector3[]) {
+	const { left } = transform;
+	const at = pointOf(transform);
 	const step = new Vector3(left.x, left.y, left.z).normalize().multiplyScalar(-width - 1);
-	while (width > 0 && taken.some((other) => other.distanceTo(at) < width)) at.add(step);
+	while (taken.some((other) => other.distanceTo(at) < width)) at.add(step);
 	taken.push(at.clone());
 	return { ...axesOf(transform), trans: { x: at.x, y: at.y + 0.5, z: at.z } };
 }
 
+let lastCopy: Promise<unknown> = Promise.resolve();
+
+// One copy after the other, because the next one stands beside the last one.
+function inTurn(copy: () => Promise<void>) {
+	const turn = lastCopy.then(copy);
+	lastCopy = turn.catch(() => undefined);
+	return turn;
+}
+
+/** Makes a new place there, beside the vehicles that stand there already, and selects the one that comes. */
+export function addPlaceAt(row: GameplayRow, transform: Spot) {
+	return inTurn(async () => {
+		const spot = freeSpot(transform, usualWidth, await takenSpots());
+		const { place } = await runOp<OpReply & { place: RecordRef }>(`Add a place of ${row.name}`, 'addPlace', {
+			...vehicleArgs(row),
+			transform: spot
+		});
+		selectNext([place], [spot]);
+	});
+}
+
 /** Makes a new place for each copied vehicle, and selects the vehicles that come there. */
-export async function pasteVehicles(copies: GameObjectTransferData[]) {
-	const taken = spawnedVehicles().map(({ transform: { trans } }) => new Vector3(trans.x, trans.y, trans.z));
+export function pasteVehicles(copies: GameObjectTransferData[]) {
+	return inTurn(() => paste(copies));
+}
+
+async function paste(copies: GameObjectTransferData[]) {
+	const taken = await takenSpots();
 	const byVehicle = new Map<string, GameObjectTransferData[]>();
 	for (const copy of copies) {
 		const vehicle = String(copy.blueprintCtrRef.instanceGuid);
@@ -110,10 +175,11 @@ export async function pasteVehicles(copies: GameObjectTransferData[]) {
 				...vehicleArgs(row),
 				list
 			});
-			places.forEach(selectNext);
-			// One can stand there already.
-			spawnedVehicles().forEach(selectAwaited);
-			window.editor.editorCore.selectPendingSelections();
+			selectNext(
+				places,
+				list.map(({ transform }) => transform),
+				group.map(({ vehicle }) => vehicle!.guid)
+			);
 		} catch (error) {
 			LogError(errorText(error));
 		}
@@ -121,13 +187,13 @@ export async function pasteVehicles(copies: GameObjectTransferData[]) {
 }
 
 /** Moves the place of a vehicle that stands at an own place. False when it has none, then only the object moves. */
-export function moveVehicle(gameObject: GameObject, transform: LinearTransform) {
+export function moveVehicle(gameObject: GameObject, transform: Spot) {
 	const place = addedPlaceOf(gameObject);
 	if (!place) return false;
 	rowOf(gameObject.blueprintCtrRef.instanceGuid)
 		.then((row) => {
-			selectNext(place);
 			const to = { ...axesOf(transform), trans: plain(transform.trans) };
+			selectNext([place], [to]);
 			return editPlaces(row, [place], { BlueprintTransform: to }, place.label);
 		})
 		.catch((error) => LogError(errorText(error)));

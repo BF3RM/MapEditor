@@ -17,6 +17,7 @@ import { Guid } from '@/script/types/Guid';
 import { readRecord } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import { signals } from './Signals';
+import { addPlaceAt } from './VehicleCopies';
 import { asList } from './VEXT';
 import { errorText } from './Utils';
 
@@ -162,9 +163,7 @@ function atCamera() {
 }
 
 export function addPlace(row: GameplayRow) {
-	return runOp(`Add a place of ${row.name}`, 'addPlace', { ...vehicleArgs(row), transform: atCamera() }).catch(
-		() => undefined
-	);
+	return addPlaceAt(row, atCamera()).catch(() => undefined);
 }
 
 export function movePlace(row: GameplayRow, place: VehiclePlace) {

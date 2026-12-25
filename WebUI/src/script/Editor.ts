@@ -183,7 +183,8 @@ export default class Editor {
 
 	public Duplicate() {
 		const commands = this.editorCore.CopySelectedObjects();
-		this.DeselectAll();
+		// The copy of a vehicle comes a moment later. Until then the next Ctrl+D copies the same vehicle again.
+		if (commands.some(({ gameObjectTransferData }) => !gameObjectTransferData.vehicle)) this.DeselectAll();
 		this.editorCore.PasteObjects(commands);
 	}
 
