@@ -357,9 +357,10 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The project
 
----The objects that the level's placed objects use, also inside the author's own assets, and the textures of the ground.
+---The objects that the level's placed objects use, also inside the author's own assets, those of the gameplay edits, such
+---as the source of a new vehicle, and the textures of the ground.
 function ProjectObjects:ExportForProject()
-	local s_Placed = {}
+	local s_Placed = GameplayEdits:UsedPartitions()
 
 	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
 		if l_GameObject.origin == GameObjectOriginType.Custom and not l_GameObject.isDeleted then

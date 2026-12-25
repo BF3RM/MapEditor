@@ -578,6 +578,41 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- New vehicles and places
 
+local function m_KnowsArmor(p_Data)
+	return p_Data.materialPair ~= nil and
+		ProjectLevel.KnowsArmor(MaterialContainerPair(p_Data.materialPair).physicsPropertyIndex & 0xFF)
+end
+
+---The body mass of a vehicle in kg, or nil.
+local function m_Mass(p_Data)
+	for _, l_Component in pairs(p_Data.components) do
+		if l_Component ~= nil and l_Component:Is('ChassisComponentData') then
+			local s_Config = ChassisComponentData(l_Component).vehicleConfig
+			return s_Config ~= nil and VehicleConfigData(s_Config).bodyMass or nil
+		end
+	end
+
+	return nil
+end
+
+---The armor of the vehicle whose weight is nearest, of those that stand in this level.
+---@return table|nil reference
+function VehicleRecords:ArmorLike(p_Data)
+	local s_Mass = m_Mass(p_Data) or 0
+	local s_Armor, s_Distance = nil, math.huge
+
+	for _, l_Place in ipairs(self:Places()) do
+		local s_Data = VehicleEntityData(VehicleBlueprint(EbxEdits.Find(l_Place.vehicle)).object)
+		local s_New = m_KnowsArmor(s_Data) and math.abs((m_Mass(s_Data) or math.huge) - s_Mass) or math.huge
+
+		if s_New < s_Distance then
+			s_Armor, s_Distance = EbxEdits.Reference(s_Data.materialPair), s_New
+		end
+	end
+
+	return s_Armor
+end
+
 ---@return table|nil result { row }, string|nil error
 function VehicleRecords:Create(p_Op, p_Args)
 	local s_Copy, s_Error = p_Op:Add(GameplayEdits:VehicleEntry(p_Args.vehicle, p_Args.name, p_Op.m_Author))
@@ -586,7 +621,22 @@ function VehicleRecords:Create(p_Op, p_Args)
 		return nil, s_Error
 	end
 
-	return { row = GameplayCatalog:_Row('vehicle', EbxEdits.Find(s_Copy)) }
+	local s_Row = GameplayCatalog:_Row('vehicle', EbxEdits.Find(s_Copy))
+	local s_Data = VehicleEntityData(VehicleBlueprint(EbxEdits.Find(s_Copy)).object)
+
+	local s_Armor = not m_KnowsArmor(s_Data) and self:ArmorLike(s_Data) or nil
+
+	if s_Armor ~= nil then
+		p_Op.m_Args.path = s_Row.path
+		p_Op.m_Args.scope = 'vehicle'
+		local s_Set, s_ArmorError = p_Op:Set(EbxEdits.Reference(s_Data), 'MaterialPair', s_Armor)
+
+		if s_Set == nil then
+			return nil, s_ArmorError
+		end
+	end
+
+	return { row = s_Row }
 end
 
 local function m_Name(p_Blueprint)
@@ -695,13 +745,25 @@ function VehicleRecords:SetPlaces(p_Op, p_Places, p_Values)
 	return true
 end
 
+---The blueprint of a vehicle that can stand in this level for the players.
+---@return DataContainer|nil blueprint, string|nil error
+function VehicleRecords:ForPlace(p_Vehicle)
+	local s_Vehicle, s_Error = self:Blueprint(p_Vehicle)
+
+	if s_Vehicle ~= nil and not m_KnowsArmor(VehicleEntityData(s_Vehicle.object)) then
+		return nil, 'Weapons do nothing to this vehicle in this level. Duplicate it, and place the copy.'
+	end
+
+	return s_Vehicle, s_Error
+end
+
 ---{ vehicle, places, values }: another vehicle for these places, other values of their spawners by field, or both.
 ---@return table|nil result, string|nil error
 function VehicleRecords:Place(p_Op, p_Args)
 	local s_Values = p_Args.values or {}
 
 	if p_Args.vehicle ~= nil then
-		local s_Vehicle, s_Error = self:Blueprint(p_Args.vehicle)
+		local s_Vehicle, s_Error = self:ForPlace(p_Args.vehicle)
 
 		if s_Vehicle == nil then
 			return nil, s_Error
@@ -717,7 +779,7 @@ end
 ---else of any one, because a vehicle has its collision only where the game mode's own spawners are.
 ---@return table|nil result { place }, string|nil error
 function VehicleRecords:AddPlace(p_Op, p_Args)
-	local s_Vehicle, s_Error = self:Blueprint(p_Args.vehicle)
+	local s_Vehicle, s_Error = self:ForPlace(p_Args.vehicle)
 
 	if s_Vehicle == nil then
 		return nil, s_Error

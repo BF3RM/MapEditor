@@ -42,7 +42,7 @@
 			<div v-if="gameplay.errors[newItem]" class="note">{{ gameplay.errors[newItem] }}</div>
 			<div class="line footer">
 				<div class="muted grow">
-					{{ source ? 'Starts with everything of ' + source.name + ', which stays as it is.' : '' }}
+					{{ hint }}
 				</div>
 				<div class="button" @click="close">Cancel</div>
 				<div class="button primary" :class="{ off: !ready }" @click="create">Create</div>
@@ -55,6 +55,7 @@ import { Component, Vue, Watch } from 'vue-property-decorator';
 import WindowComponent from '@/script/components/WindowComponents/WindowComponent.vue';
 import Search from '@/script/components/widgets/Search.vue';
 import { clearError, gameplay, loadCatalog, newItem, rowKey, showGameplay } from '@/script/modules/Gameplay';
+import { close as closeAssetSession, connect as connectAssetSession } from '@/script/modules/AssetSession';
 import { creations } from '@/script/modules/Creations';
 import type { CreatedKind } from '@/script/modules/Creations';
 import type { GameplayRow } from '@/script/modules/Gameplay';
@@ -62,6 +63,7 @@ import { signals } from '@/script/modules/Signals';
 import { afterLayout, errorText, matcher } from '@/script/modules/Utils';
 
 const listLimit = 100;
+const searchDelay = 300;
 
 interface Source {
 	row: GameplayRow;
@@ -69,7 +71,7 @@ interface Source {
 	note: string;
 }
 
-// Makes a new item from one of the loaded level.
+// Makes a new item from one of the loaded level or of the whole game.
 @Component({ components: { WindowComponent, Search } })
 export default class CreateItem extends Vue {
 	gameplay = gameplay;
@@ -81,9 +83,12 @@ export default class CreateItem extends Vue {
 	filter = '';
 	// Frozen, so Vue does not observe the rows.
 	rows: readonly GameplayRow[] | null = null;
+	// What the level does not have, found in the whole game.
+	others: readonly GameplayRow[] = [];
 	source: GameplayRow | null = null;
 	error = '';
 	creating = false;
+	private searchTimer = 0;
 	private disconnect: { disconnect(): void } | null = null;
 
 	get creation() {
@@ -92,6 +97,16 @@ export default class CreateItem extends Vue {
 
 	get noun() {
 		return this.creation.noun;
+	}
+
+	get hint() {
+		if (!this.source) return '';
+		if (this.creating && this.source.installed) return 'Getting it from the game...';
+		return 'Starts with everything of ' + this.source.name + ', which stays as it is.';
+	}
+
+	get all() {
+		return (this.rows || []).concat(this.others);
 	}
 
 	get templates(): Source[] {
@@ -108,7 +123,7 @@ export default class CreateItem extends Vue {
 
 	get found(): Source[] {
 		const matches = matcher(this.filter);
-		return (this.rows || [])
+		return this.all
 			.map((row) => ({
 				row,
 				title: row.name,
@@ -138,7 +153,7 @@ export default class CreateItem extends Vue {
 	}
 
 	templateRow(path: string) {
-		return this.rows?.find(
+		return this.all.find(
 			(row) => row.origin !== 'project' && !row.variant && row.path.toLowerCase().endsWith('/' + path)
 		);
 	}
@@ -154,6 +169,7 @@ export default class CreateItem extends Vue {
 		this.name = '';
 		this.filter = '';
 		this.rows = null;
+		this.others = [];
 		this.source = source || null;
 		this.error = '';
 		clearError(newItem);
@@ -168,14 +184,40 @@ export default class CreateItem extends Vue {
 			return;
 		}
 		if (!this.source && this.templates.length) this.source = this.templates[0].row;
+		for (const { path } of this.creation.templates.filter((item) => !this.templateRow(item.path)))
+			this.search(path);
 	}
 
 	close() {
+		window.clearTimeout(this.searchTimer);
 		this.visible = false;
+	}
+
+	@Watch('visible')
+	visibleChanged() {
+		if (this.visible) connectAssetSession();
+		else closeAssetSession();
+	}
+
+	// Adds what the whole game has. Without its files the list has only what the level has.
+	async search(text: string) {
+		const { kind, creation } = this;
+		if (!creation.search) return;
+		const rows = await creation.search(text).catch(() => []);
+		if (kind !== this.kind || !this.rows) return;
+		const known = new Set(this.all.map((row) => row.partition.toLowerCase()));
+		this.others = Object.freeze(this.others.concat(rows.filter((row) => !known.has(row.partition.toLowerCase()))));
 	}
 
 	@Watch('filter')
 	filterChanged() {
+		window.clearTimeout(this.searchTimer);
+		const text = this.filter.trim();
+		if (text) this.searchTimer = window.setTimeout(() => this.search(text), searchDelay);
+	}
+
+	@Watch('found')
+	foundChanged() {
 		if (this.filter.trim() && this.found.length && !this.found.some((item) => this.isSource(item.row)))
 			this.source = this.found[0].row;
 	}

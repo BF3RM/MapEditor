@@ -1,3 +1,4 @@
+import { searchCatalog } from './AssetCatalog';
 import { createVehicle, createWeapon } from './Gameplay';
 import type { GameplayRow, GameplayTarget } from './Gameplay';
 import { className, isDriven } from './VehicleModel';
@@ -12,6 +13,28 @@ export interface Creation {
 	canStartFrom: (row: GameplayRow) => boolean;
 	note: (row: GameplayRow) => string;
 	create: (source: GameplayRow, name: string) => Promise<GameplayTarget>;
+	// Finds the ones of the whole game, also when the level does not have them.
+	search?: (text: string) => Promise<GameplayRow[]>;
+}
+
+const searchLimit = 40;
+// What a soldier throws or builds, and the targets of single player.
+const undrivenPath = /^weapons\/|dummy/i;
+
+async function searchVehicles(search: string): Promise<GameplayRow[]> {
+	const query = { search, offset: 0, limit: searchLimit, category: '', type: 'VehicleBlueprint' };
+	const { items } = await searchCatalog(query);
+	return items
+		.filter((item) => !undrivenPath.test(item.name))
+		.map((item) => ({
+			kind: 'vehicle',
+			name: item.name.split('/').pop()!.replace(/_/g, ' ').toUpperCase(),
+			path: item.name,
+			partition: item.id,
+			instance: '',
+			type: item.type,
+			installed: item
+		}));
 }
 
 export type CreatedKind = 'weapon' | 'vehicle';
@@ -40,7 +63,8 @@ export const creations: Record<CreatedKind, Creation> = {
 			{ label: 'Boat', name: 'RHIB', path: 'rhib/rhib' }
 		],
 		canStartFrom: isDriven,
-		note: className,
-		create: createVehicle
+		note: (row) => (row.installed ? 'From another map' : className(row)),
+		create: createVehicle,
+		search: searchVehicles
 	}
 };

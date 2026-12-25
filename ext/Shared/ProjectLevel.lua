@@ -681,6 +681,13 @@ function ProjectLevel.DamageOf(p_Pair, p_Property)
 	end
 end
 
+---False for the armor of a vehicle of another map that this level has no damage for. Weapons do nothing to it.
+---@param p_Property integer an index from 0 to 255
+function ProjectLevel.KnowsArmor(p_Property)
+	local grid = ImpactGrid()
+	return not grid or grid.materialIndexMap[p_Property + 1] ~= 0
+end
+
 -- The physics property of the belly of a soldier. The head takes more, the legs a little less.
 local BODY_PROPERTY = 66
 

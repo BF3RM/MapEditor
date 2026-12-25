@@ -2622,6 +2622,36 @@ function GameplayEdits:CopiesAndNotes()
 	return table.move(s_Notes, 1, #s_Notes, #s_Records + 1, s_Records)
 end
 
+---The partitions of all records that the project's edits change, copy or name in a value: { [guid in lower case] = true }.
+function GameplayEdits:UsedPartitions()
+	local s_Partitions = {}
+
+	local function m_Add(p_Value)
+		if type(p_Value) ~= 'table' then
+			return
+		elseif type(p_Value.partition) == 'string' then
+			s_Partitions[p_Value.partition:lower()] = true
+		end
+
+		for _, l_Value in pairs(p_Value) do
+			m_Add(l_Value)
+		end
+	end
+
+	for _, l_Copy in pairs(self.m_Copies) do
+		-- A new place comes from no record.
+		if l_Copy.sourcePartition ~= nil then
+			s_Partitions[l_Copy.sourcePartition:lower()] = true
+		end
+	end
+
+	for _, l_Change in pairs(self.m_Changes) do
+		m_Add({ partition = l_Change.partition, value = l_Change.value })
+	end
+
+	return s_Partitions
+end
+
 ---Effective edits for the project save, copies first. The record shape is the one BuildLevel applies.
 function GameplayEdits:ExportForProject()
 	-- For the build only: a copied effect keeps its own values. They come before the records of the copies.

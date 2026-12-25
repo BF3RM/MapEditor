@@ -143,6 +143,8 @@ The vehicle document works like the weapon document (section 4): a list of pages
 
 **What a change is for.** The menu beside the name of a stock vehicle says it: the stock vehicle, only this map, or only one place. A prefab that the level has twice is one place with two spots, and both change together. The last two move the changes to a new vehicle that spawns there. **Duplicate** makes a new vehicle that spawns nowhere until a place gets it.
 
+**New vehicle** starts from a vehicle of this map or, when you search for it, from any vehicle of the game. A vehicle that was made and undone keeps its open document, which says that Redo brings it back.
+
 **The picture** shows the body with the guns and tracks that are models of their own. The numbers are the seats. **Seat** and **Behind** look through the cameras of the open seat with their real width of view.
 
 The files are `WebUI/src/script/modules/Vehicle*.ts`, `WebUI/src/script/components/EditorComponents/Vehicle/`, `ext/Server/Vehicle*.lua` and `ext/Client/VehiclePlay.lua`. The settings that a page shows by name are in `VehicleFields.ts`. The names of the values that nothing reads are in `VehicleRecordFields.ts`.

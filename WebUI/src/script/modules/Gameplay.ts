@@ -7,6 +7,7 @@ import { signals } from '@/script/modules/Signals';
 import { errorText } from '@/script/modules/Utils';
 import ServerEditCommand, { settleServerEdits } from '@/script/commands/ServerEditCommand';
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
+import type { ObjectItem } from './AssetCatalog';
 
 export type GameplayKind = 'weapon' | 'ammo' | 'vehicle';
 
@@ -67,6 +68,8 @@ export interface GameplayRow {
 	data?: string;
 	dataType?: string;
 	dataPartition?: string;
+	// The object in the game's files, when the level does not have it.
+	installed?: ObjectItem;
 }
 
 export interface GameplayLink {
@@ -772,12 +775,26 @@ export async function createWeapon(source: GameplayRow, name: string): Promise<G
 	return rowTarget(reply.row);
 }
 
+// Loads the blueprint of an object that the level does not have.
+async function getInstalled(item: ObjectItem): Promise<RecordRef> {
+	clearError(newItem);
+	try {
+		const { blueprint } = await window.vext.request('GetObject', { item, place: true }, 0);
+		if (!blueprint) throw new Error('This level cannot have this vehicle.');
+		return { partition: blueprint.partitionGuid, instance: blueprint.instanceGuid };
+	} catch (error) {
+		showError(error, newItem);
+		throw error;
+	}
+}
+
 // Makes a new vehicle from another one, which stays as it is.
 export async function createVehicle(source: GameplayRow, name: string): Promise<GameplayTarget> {
+	const vehicle = source.installed ? await getInstalled(source.installed) : recordOfRow(source);
 	const reply = await runOp<OpReply & { row: GameplayRow }>(
 		'Create ' + name,
 		'createVehicle',
-		{ kind: 'vehicle', vehicle: recordOfRow(source), name },
+		{ kind: 'vehicle', vehicle, name },
 		newItem
 	);
 	return rowTarget(reply.row);
