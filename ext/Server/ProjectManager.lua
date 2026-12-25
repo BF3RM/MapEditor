@@ -9,7 +9,7 @@ local BuildLevel = require "BuildLevel"
 local AuthoringProject = require "AuthoringProject"
 
 -- Record rows of editor modules in project_edits, saved, exported and imported the same way (GameplayProject.lua).
-local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRecordsProject, VehiclePartsProject, WeaponModelsProject,
+local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRecordsProject, WeaponModelsProject,
 	WeaponMotionsProject, MapProjectRecords, ProjectObjectsRecords }
 
 -- 0.1.3: object order is now guaranteed by unique, strictly-increasing creation timestamps.
@@ -131,12 +131,11 @@ function ProjectManager:TakeBootProject()
 	m_Logger:Write('Server start: loading project ' .. tostring(s_Project.header.projectName) .. ' (' .. s_Id .. ') with the first level')
 end
 
----Level:LoadResources: the first level of a start that loads a project gets that project's vehicle parts
----before its partitions load (what OnRequestProjectLoad does before a reload).
+---Level:LoadResources: the first level of a start that loads a project gets the files of that project before its
+---partitions load (what OnRequestProjectLoad does before a reload).
 function ProjectManager:OnLoadResources()
 	if self.m_BootLoading ~= nil then
 		local s_Project = self:ExportProject(self.m_BootLoading) or {}
-		VehiclePartsProject:Restore(s_Project)
 		StagedBundles:Restore(s_Project)
 		MapProjectRecords:Restore(s_Project)
 		ProjectObjectsRecords:Restore(s_Project)
@@ -768,7 +767,6 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		end
 
 		-- The assets the project uses, then the shared blueprint records: the spawns queued below build from both.
-		-- Vehicle parts were restored before the level loaded (OnRequestProjectLoad).
 		self.m_EditSeq = 0
 		for _, l_Key in ipairs({ BlueprintRecordsProject.EXPORT_KEY, GameplayProject.EXPORT_KEY }) do
 			for _, l_Record in ipairs(s_ProjectSave[l_Key] or {}) do
@@ -867,9 +865,6 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 	m_Logger:Write('Loading project ' .. tostring(s_Project.header.projectName) .. ' with a level reload: ' .. tostring(s_Why))
 	self.m_EditorPlayer = p_Player and p_Player.name
 
-	-- Vehicle parts become the layer BEFORE the reload, so each vehicle partition gets them at load,
-	-- before anything is built from it (VehicleParts:OnPartitionLoaded).
-	VehiclePartsProject:Restore(s_Project)
 	StagedBundles:Restore(s_Project)
 	MapProjectRecords:Restore(s_Project)
 	ProjectObjectsRecords:Restore(s_Project)
@@ -948,8 +943,7 @@ end
 
 ---Whether a project can load onto the level that is running, without the reload: the same map and
 ---mode, nothing edited on this level yet (no command has run, no blueprint, gameplay, connection or
----weapon records, vehicle parts, terrain strokes or surfaces in effect), every bundle it needs
----mounted, no vehicle parts in the project (they go into vehicle partitions as those load).
+---weapon records, terrain strokes or surfaces in effect), every bundle it needs mounted.
 ---@return boolean, string|nil why not
 ---@param p_Project ProjectSave as ExportProject gives it
 function ProjectManager:CanLoadInPlace(p_Project)
@@ -969,10 +963,6 @@ function ProjectManager:CanLoadInPlace(p_Project)
 		if #l_Records.m_Export() > 0 then
 			return false, 'a ' .. l_Records.m_Label .. ' is in effect'
 		end
-	end
-
-	if GetLength(VehicleParts:Entries() or {}) > 0 or p_Project.vehicleParts ~= nil then
-		return false, 'vehicle parts'
 	end
 
 	if #StagedBundles:InSave(p_Project) > 0 then

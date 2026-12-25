@@ -281,18 +281,6 @@ export default class VehicleDetails extends Vue {
 			this.addValues(add, 'chassis', vehicle.gearbox);
 		}
 
-		add({ type: 'group', group: 'parts', text: 'Parts' });
-		add({
-			type: 'sub',
-			group: 'parts',
-			text: 'Extra components added to the chassis',
-			actions: [{ label: 'Vehicle parts...', run: this.openParts }]
-		});
-		add({
-			type: 'note',
-			group: 'parts',
-			text: 'Parts use their own copy of the chassis and respawn the placed vehicles after each change.'
-		});
 		return blocks;
 	}
 
@@ -475,10 +463,6 @@ export default class VehicleDetails extends Vue {
 			section: 'animation',
 			entry: index
 		});
-	}
-
-	openParts() {
-		signals.openVehicleParts.emit(this.asset.row.path);
 	}
 }
 </script>

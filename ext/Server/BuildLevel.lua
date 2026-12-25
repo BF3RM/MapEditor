@@ -626,21 +626,6 @@ local function BlueprintLayers(p_Records)
 	return s_Layers
 end
 
--- The vehicle parts (project rows, each with its VehicleParts layer entry as data) as their add records on each vehicle's
--- chassis components (VehicleParts:Records), appended to p_Out.
-local function VehiclePartRecords(p_Rows, p_Out, p_Problems)
-	for _, l_Row in ipairs(p_Rows) do
-		local s_Blueprint, s_Records = VehicleParts:Records(l_Row.data or {})
-		if s_Blueprint == nil then
-			table.insert(p_Problems, 'vehicle parts of ' .. tostring(l_Row.name) .. ': ' .. tostring(s_Records))
-		else
-			for _, l_Record in ipairs(s_Records) do
-				table.insert(p_Out, l_Record)
-			end
-		end
-	end
-end
-
 -- The partitions that edits refer to. For a new map Rime puts them into the map's bundles, where nothing else brings them.
 -- The map's own partitions and those of the project's assets are there already.
 local function ReferredPartitions(p_Edits, p_AssetGuids)
@@ -977,7 +962,6 @@ local function LevelParts(p_Save, p_Data, p_HasTerrain)
 	Add(s_Placements, 'changed place of a vehicle', 'changed places of vehicles')
 	Add(p_Data.vehiclePlaces, 'new place of a vehicle', 'new places of vehicles')
 	Add(p_Save.shaders or {}, 'shader change', 'shader changes')
-	Add(p_Save.vehicleParts or {}, 'vehicle with new parts', 'vehicles with new parts')
 	Add(p_Save.dependencies or {}, 'object from another level', 'objects from other levels')
 
 	return s_Parts
@@ -1333,7 +1317,6 @@ function BuildLevel.Prepare(p_Save)
 	}
 	PrivateSurfaceRecords(p_Save.shaders or {}, s_Data.edits, s_Problems)
 	BlueprintRecords(p_Save.blueprintRecords or {}, s_Data.edits, s_Problems)
-	VehiclePartRecords(p_Save.vehicleParts or {}, s_Data.edits, s_Problems)
 
 	-- Without the gameplay edits below: they refer to weapons and gadgets, which load from bundles of their own.
 	local s_ObjectEdits = { s_Data.edits }

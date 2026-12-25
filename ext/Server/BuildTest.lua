@@ -299,10 +299,9 @@ function BuildTest:EnterWhenStaged()
 	local s_Build = self.m_Build
 	local s_Header = ProjectManager.m_CurrentProjectHeader
 
-	-- The editor's dependency bundles and vehicle parts stay out of the test level. The build carries its own.
+	-- The editor's dependency bundles stay out of the test level. The build carries its own.
 	ProjectDependencies:Set({})
 	TerrainEditManager:CarryEmptyForTestBuild()
-	VehiclePartManager:UseLayer({})
 	ProjectLevel.Start(json.decode(s_Build.data))
 	-- Retained, so a client that joins has the build before its level loads.
 	NetEvents:BroadcastRetainedLocal('BuildTest:Payload', self.m_Payload)
@@ -313,8 +312,6 @@ function BuildTest:EnterWhenStaged()
 		ProjectLevel.Stop()
 		ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(s_Build.projectId))
 		TerrainEditManager:CarryForProject(s_Build.projectId)
-		local s_Project = ProjectManager:ExportProject(s_Build.projectId) or {}
-		VehiclePartsProject:Restore(s_Project)
 		self:Abort('Could not reload the level: ' .. tostring(s_Reason) .. '.')
 		return
 	end

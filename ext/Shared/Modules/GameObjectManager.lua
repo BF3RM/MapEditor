@@ -267,10 +267,9 @@ local REINSTANTIATE_PER_TICK = 2
 -- server error, no "left the server", no crash dump. Vehicle spawning worked before it and works
 -- again without it.
 --
--- It is not one bad field. A representative populated exactly as #202 describes crashes, and so
--- does a BARE ReferenceObjectData with nothing assigned at all, so it is the mere presence of a
--- runtime-built representative that a vehicle spawn cannot survive. The pcall around the old
--- builder never helped either: the failure is native, so Lua never sees it.
+-- It is not one bad field. A bare ReferenceObjectData with nothing assigned does it too. The representative of a vehicle
+-- needs the same network id on every client, and one that is made here has none. With RegisteredCopies it has one, as the
+-- new places of VehicleRecords do.
 --
 -- Nothing was proven lost by removing it. The commit that added it said plainly that it was NOT
 -- verified to fix anything — #296/#364 could not be reproduced with it in place — so it was a

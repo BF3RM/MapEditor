@@ -20,7 +20,6 @@
 			<ProjectSettingsComponent />
 			<ImportProjectComponent />
 			<HotkeysComponent />
-			<VehiclePartsComponent />
 			<CreateItem />
 			<SharedEditPrompt />
 		</div>
@@ -38,7 +37,6 @@ import DuplicateInRowComponent from '@/script/components/WindowComponents/Duplic
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
-import VehiclePartsComponent from '@/script/components/WindowComponents/VehiclePartsComponent.vue';
 import CreateItem from '@/script/components/EditorComponents/Gameplay/CreateItem.vue';
 import ObjectMenu from '@/script/components/EditorComponents/ObjectMenu.vue';
 import SharedEditPrompt from '@/script/components/EditorComponents/SharedEditPrompt.vue';
@@ -53,7 +51,6 @@ export default defineComponent({
 		ProjectSettingsComponent,
 		ImportProjectComponent,
 		HotkeysComponent,
-		VehiclePartsComponent,
 		CreateItem,
 		ObjectMenu,
 		SharedEditPrompt

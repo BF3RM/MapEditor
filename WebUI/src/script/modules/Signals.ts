@@ -131,8 +131,6 @@ export const signals = {
 	setAssetVersions: new Signal<(payload: { name: string; versions: IAssetVersion[] }) => void>(),
 	// The server's verdict on one asset operation.
 	assetResult: new Signal<(result: { ok: boolean; result: any }) => void>(),
-	// The server's answer to a vehicle-part edit or describe (ext VehiclePartManager).
-	vehiclePartResult: new Signal<(result: any) => void>(),
 	// Terrain mode (modules/TerrainBrush.ts): settings / painting / report changed, and the number of
 	// strokes applied.
 	terrainBrushChanged: new Signal<(change: any) => void>(),
@@ -150,7 +148,6 @@ export const signals = {
 	openPrefab: new Signal<(name: string) => void>(),
 	// Show a record of an animation report in the Game inspection.
 	openAnimationRecord: new Signal<(report: AnimationInspection, id: string) => void>(),
-	openVehicleParts: new Signal<(path: string) => void>(),
 	// Show an asset path in the Content Browser.
 	reveal: new Signal<(path: string) => void>()
 };

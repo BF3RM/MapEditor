@@ -137,11 +137,8 @@ Details groups:
 - Wheels or rotors: per part, suspension, grip, or lift values depending on vehicle type.
 - Seats: list of seats, each with entry point, camera, and mounted weapon picker.
 - Health: total health, per part health, critical threshold.
-- Parts: extra components added to the chassis. Fact: this mechanism exists
-  (`MapEditor/ext/Shared/Modules/VehicleParts.lua`, `MapEditor/ext/Server/VehiclePartManager.lua`,
-  panel `MapEditor/WebUI/src/script/components/WindowComponents/VehiclePartsComponent.vue`).
 
-MapEditor rc-1 skips networked vehicle preview in `ext/Shared/Modules/VehiclePreview.lua`. A successful handler result can mean that it suppressed a respawn. Show **Draft only**. Explicit Apply for supported nested fields changes the shared definition used by future spawns. Root replacement is refused. The existing vehicle parts feature uses a separate coordinated path.
+MapEditor rc-1 skips networked vehicle preview in `ext/Shared/Modules/VehiclePreview.lua`. A successful handler result can mean that it suppressed a respawn. Show **Draft only**. Explicit Apply for supported nested fields changes the shared definition used by future spawns. Root replacement is refused.
 
 Acceptance checks
 

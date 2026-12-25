@@ -28,7 +28,7 @@ local m_PartitionJson_Text_Column_Name = "partition_json"
 
 -- Every table holding rows of one save, with its header id column (the list tools/import_save.py
 -- keeps). VU denies PRAGMA, so foreign keys are off and ON DELETE CASCADE never runs: the rows of a
--- deleted or replaced save are removed from each of these by hand. The last four are the record tables
+-- deleted or replaced save are removed from each of these by hand. The last three are the record tables
 -- of saves older than 0.2.0 (SaveConverter reads them).
 local m_Project_Tables = {
 	{ m_DB_Data_Table_Name, m_ProjectHeader_Id_Column_Name },
@@ -39,7 +39,6 @@ local m_Project_Tables = {
 	{ "project_assets", m_ProjectHeader_Id_Column_Name },
 	{ "project_edits", "header_id" },
 	{ "project_blueprint_layer", m_ProjectHeader_Id_Column_Name },
-	{ "project_vehicle_parts", "header_id" },
 	{ "project_gameplay_edits", "header_id" },
 	{ "project_level_connections", "header_id" },
 }

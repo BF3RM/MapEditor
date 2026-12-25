@@ -68,8 +68,8 @@ jobs:
       - name: Remove dev harnesses
         # Server/__init__.lua requires them unconditionally, so drop the requires with the files.
         run: |
-          rm ./ext/Server/DevHarness.lua ./ext/Server/DevVehicleHarness.lua ./ext/Server/DevVehicleDrives.lua
-          sed -i -E '/^require "Dev(Harness|VehicleHarness|VehicleDrives)"$/d' ./ext/Server/__init__.lua
+          rm ./ext/Server/DevHarness.lua ./ext/Server/DevVehicleDrives.lua
+          sed -i -E '/^require "Dev(Harness|VehicleDrives)"$/d' ./ext/Server/__init__.lua
 #      - name: Rename mod.json
 #        run: |
 #          mv ./mod.release.json ./mod.json

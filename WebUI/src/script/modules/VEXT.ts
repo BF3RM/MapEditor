@@ -121,7 +121,6 @@ export default class VEXTInterface {
 				}
 				signals.assetResult.emit({ ok, result });
 			},
-			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
 			SetEditorConfig: (config: any) => this.SetEditorConfig(config),
 			TerrainStrokeFinished: (stroke: any) => editor.terrainBrush.onStrokeFinished(stroke),
 			SetTerrainLayer: (strokes: any) => editor.terrainBrush.setLayer(strokes),
