@@ -69,6 +69,7 @@
 			</div>
 		</template>
 		<div v-else-if="isRemoved" class="hint">This was removed. Redo brings it back.</div>
+		<div v-else-if="missing" class="hint">The open project has no {{ missing }} in this level.</div>
 		<WeaponDocumentDetails v-else-if="showsWeapon && inspector" :asset="asset" :visible="visible" />
 		<WeaponDocument
 			v-else-if="showsWeapon"
@@ -282,7 +283,8 @@ import {
 	rowKey,
 	rowTarget,
 	showError,
-	showGameplay
+	showGameplay,
+	targetName
 } from '@/script/modules/Gameplay';
 import type {
 	GameplayAsset,
@@ -295,7 +297,7 @@ import type {
 import { currentValue } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { signals } from '@/script/modules/Signals';
-import { matcher } from '@/script/modules/Utils';
+import { errorText, matcher } from '@/script/modules/Utils';
 import { Guid } from '@/script/types/Guid';
 
 const listLimit = 300;
@@ -355,6 +357,8 @@ export default class GameplayDocument extends Vue {
 
 	asset: GameplayAsset | null = null;
 	assetError = '';
+	// The name of an item that is not in the open project.
+	missing = '';
 	@Prop({ default: false }) inspector!: boolean;
 	@Prop({ default: '' }) focus!: string;
 	section = 'preview';
@@ -376,6 +380,10 @@ export default class GameplayDocument extends Vue {
 	get editor() {
 		if (!this.asset || this.kind === 'ammo') return null;
 		return this.kind === 'weapon' ? weaponDocument(this.asset) : vehicleDocument(this.asset);
+	}
+
+	get projects() {
+		return gameplay.projects;
 	}
 
 	get isRemoved() {
@@ -516,6 +524,7 @@ export default class GameplayDocument extends Vue {
 
 	@Watch('kind', { immediate: true })
 	@Watch('isList')
+	@Watch('projects')
 	readList() {
 		this.rows = null;
 		this.coverage = '';
@@ -544,12 +553,14 @@ export default class GameplayDocument extends Vue {
 	@Watch('instance')
 	@Watch('variant')
 	@Watch('placement')
+	@Watch('projects')
 	async readAsset() {
 		const { kind, path, partition, instance, variant, placement } = this;
 		this.asset = null;
 		this.animation = null;
 		this.projectile = null;
 		this.assetError = '';
+		this.missing = '';
 		this.readPlacement();
 		if (this.isList) return;
 		try {
@@ -567,8 +578,12 @@ export default class GameplayDocument extends Vue {
 			this.openRecords();
 			this.sectionChanged();
 		} catch (error) {
-			if (path === this.path && instance === this.instance)
-				this.assetError = 'Could not open ' + (path || instance) + ': ' + error;
+			if (path !== this.path || instance !== this.instance) return;
+			if (/^project\//i.test(path) && /not loaded/.test(errorText(error))) {
+				this.missing = targetName({ kind, path, partition, instance, variant });
+			} else {
+				this.assetError = `Could not open ${path || instance}: ${errorText(error)}`;
+			}
 		}
 	}
 

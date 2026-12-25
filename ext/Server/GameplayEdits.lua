@@ -2705,6 +2705,11 @@ function GameplayEdits:RestoreFromProject(p_Records)
 		self:RemoveDuplicate(self.m_Duplicates[i])
 	end
 
+	-- A redo cannot bring back what the project before had.
+	for _, l_Copy in pairs(self.m_Undone) do
+		l_Copy.isItem = false
+	end
+
 	self.m_Changes = {}
 	self.m_Order = {}
 	self.m_Duplicates = {}
@@ -2822,6 +2827,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 	self:Flush()
 	self:PushChanges()
 	self:PushCopyErrors()
+	GameplayCatalog:Push(nil, { event = 'projectRestored' })
 
 	return s_Count, #s_Errors > 0 and s_Errors or nil
 end

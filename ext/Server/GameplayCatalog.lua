@@ -577,6 +577,11 @@ local function m_FindRoot(p_Path, p_Partition, p_Instance)
 
 	if type(p_Partition) == 'string' and p_Partition ~= '' and type(p_Instance) == 'string' and p_Instance ~= '' then
 		s_Root = ResourceManager:FindInstanceByGuid(Guid(p_Partition), Guid(p_Instance))
+
+		-- What another project made can still be in memory.
+		if tostring(p_Path):find('^project/') and GameplayEdits:EntryOf(p_Instance:lower()) == nil then
+			s_Root = nil
+		end
 	elseif type(p_Partition) == 'string' and p_Partition ~= '' then
 		local s_Partition = ResourceManager:FindDatabasePartition(Guid(p_Partition))
 

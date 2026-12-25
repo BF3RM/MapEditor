@@ -201,7 +201,9 @@ export const gameplay = Vue.observable({
 	errors: {} as Record<string, string>,
 	prompt: null as ScopePrompt | null,
 	// What the level does not have because the server had no files for it.
-	missingFiles: ''
+	missingFiles: '',
+	// How many projects were opened since the start.
+	projects: 0
 });
 
 // Shows a problem in the document of this path, or in every document without one.
@@ -239,6 +241,8 @@ on('GameplayPush', (text: string) => {
 	if (result.event === 'changes') receiveChanges(result);
 	else if (pushListeners[result.event]) pushListeners[result.event](result);
 });
+
+onGameplayPush('projectRestored', () => gameplay.projects++);
 
 onGameplayPush('copyErrors', ({ errors }: { errors: string[] }) =>
 	showError(`Not made in this level: ${errors.join('. ')}`)
