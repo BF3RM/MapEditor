@@ -320,6 +320,8 @@ function VehicleRecords:Exchange(p_IsMeant)
 	self.m_Exchange = self.m_Exchange or { gone = {} }
 	self.m_Exchange.isSent = false
 
+	-- VehicleReturn removes every vehicle that is meant, also the ones of Play.
+	VehiclePlay:TakeAway(p_IsMeant)
 	VehicleReturn:TakeAway(p_IsMeant)
 end
 
@@ -461,6 +463,7 @@ function VehicleRecords:OnEngineUpdate(p_Delta)
 	self.m_Exchange = nil
 	self:PushWaits(nil)
 	VehicleReturn:PutBack()
+	VehiclePlay:PutBack()
 end
 
 function VehicleRecords:PushWaits(p_Waits)
