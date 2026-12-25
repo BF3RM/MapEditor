@@ -413,8 +413,10 @@ function VehiclePlay:Compare(p_Player, p_Session, p_Reply)
 		return
 	end
 
+	local s_Id = p_Player.id
+
 	VehicleRecords:Original(p_Session.own.vehicle, function(p_Blueprint, p_Error)
-		if self.m_Sessions[p_Player.id] ~= p_Session then
+		if self.m_Sessions[s_Id] ~= p_Session then
 			p_Reply('Play has ended.')
 			return
 		elseif p_Blueprint == nil then

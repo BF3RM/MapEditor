@@ -885,7 +885,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 
 			if not s_Reloaded then
 				self.m_ProjectLoadingState = ProjectLoadingState.Loaded
-				MapProject:Tell(p_Player, 'error', p_Error)
+				MapProject:Tell(self.m_EditorPlayer and PlayerManager:GetPlayerByName(self.m_EditorPlayer), 'error', p_Error)
 			end
 		end)
 

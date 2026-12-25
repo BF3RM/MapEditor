@@ -127,7 +127,7 @@ end
 
 ---@param p_Status 'making'|'loading'|'error'
 function MapProject:Tell(p_Player, p_Status, p_Message)
-	-- A server command has no player.
+	-- A server command has no player, and a player can leave before his map is ready.
 	if p_Player == nil then
 		return
 	end
@@ -329,13 +329,15 @@ function MapProject:Make(p_Player, p_Map, p_Save)
 		level = self:Request(p_Map, EDITOR_MAP)
 	}
 	local s_Start = SharedUtils:GetTimeMS()
+	local s_Name = p_Player and p_Player.name
 
 	local s_Ok, s_Reason = CompilerJobs:Submit('create_level', json.encode(s_Request), function(p_Result)
 		self.m_IsMaking = false
+		local s_Player = s_Name and PlayerManager:GetPlayerByName(s_Name)
 
 		if p_Result.status ~= 200 then
 			m_Logger:Error('Could not make the map: ' .. tostring(p_Result.message))
-			self:Tell(p_Player, 'error', p_Result.message)
+			self:Tell(s_Player, 'error', p_Result.message)
 			return
 		end
 
@@ -345,11 +347,11 @@ function MapProject:Make(p_Player, p_Map, p_Save)
 		local s_ProjectId, s_Error = p_Save()
 
 		if s_ProjectId == nil then
-			self:Tell(p_Player, 'error', s_Error)
-		elseif ProjectManager:OnRequestProjectLoad(p_Player, s_ProjectId) then
-			self:Tell(p_Player, 'loading')
+			self:Tell(s_Player, 'error', s_Error)
+		elseif ProjectManager:OnRequestProjectLoad(s_Player, s_ProjectId) then
+			self:Tell(s_Player, 'loading')
 		else
-			self:Tell(p_Player, 'error', 'The map is saved as a project, but it did not load. See the server log.')
+			self:Tell(s_Player, 'error', 'The map is saved as a project, but it did not load. See the server log.')
 		end
 	end)
 

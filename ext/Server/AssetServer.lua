@@ -101,7 +101,7 @@ local function settleInspections(text)
 	for _, state in pairs(settled) do
 		if state.callback then
 			state.callback(503, message(text))
-		elseif viewers[state.viewer.player.name] == state.viewer then
+		elseif viewers[state.viewer.name] == state.viewer then
 			answerInspection(state.viewer.player, state.id, 503, text)
 		end
 	end
@@ -285,7 +285,7 @@ local function finishInspection(finished, result)
 		end
 	end
 	local viewer = finished.viewer
-	if viewers[viewer.player.name] == viewer then
+	if viewers[viewer.name] == viewer then
 		sendInspection(viewer.player, finished.id, status, report)
 	end
 end
@@ -375,14 +375,17 @@ end
 -- needs the asset ownership that in-game edits need, and a sender without an owner takes ownership. Reads and
 -- inspections, which change nothing, need none. A successful import opens the preview for its sender alone.
 local function handleBlender(player, request)
-	local function answer(status, body) answerBlender(player, request.id, status, body) end
+	local name = player.name
+	local function answer(status, body)
+		local current = PlayerManager:GetPlayerByName(name)
+		if current then answerBlender(current, request.id, status, body) end
+	end
 	if type(request.method) ~= 'string' or type(request.path) ~= 'string' or type(request.body) ~= 'string' then
 		answer(400, message('The request from Blender is incomplete.'))
 		return
 	end
 	local route = request.method .. ' ' .. request.path
 	local change = changes[route]
-	local name = player.name
 	if not ServerTransactionManager:IsPlayerReady(player) then
 		answer(409, message('Wait for the level to finish loading, then send again.'))
 		return
@@ -419,10 +422,7 @@ local function handleBlender(player, request)
 		local receiver = route == 'POST /weapon' and WeaponReceive or route == 'POST /seat' and SeatPoses or VehicleReceive
 		-- The collector does work for every new byte, which doubles the time for a file of many megabytes.
 		WithLuaCollectorPaused(function()
-			receiver:Receive(player, request.body, function(status, body)
-				local current = PlayerManager:GetPlayerByName(name)
-				if current then answerBlender(current, request.id, status, body) end
-			end)
+			receiver:Receive(player, request.body, answer)
 		end)
 	elseif change then
 		local claimed = not owner
@@ -455,7 +455,7 @@ NetEvents:Subscribe('MapEditor:AssetRequest', function(player, action, data, id)
 	if action == 'open' then
 		startCompiler()
 		owner = owner or name
-		viewers[name] = {player = player, base = 0}
+		viewers[name] = {name = name, player = player, base = 0}
 		notify(player, 'owner', owner == name and 'yes' or 'no')
 		if not started then
 			notify(player, 'status', 'Asset compiler unavailable. Check the server log.')

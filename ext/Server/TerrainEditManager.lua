@@ -154,6 +154,7 @@ function TerrainEditManager:OnRequest(p_Player, p_Json)
 		return
 	end
 
+	local s_Name = p_Player.name
 	local s_Replied = false
 	local function Reply(p_Reply)
 		if s_Replied then
@@ -161,7 +162,11 @@ function TerrainEditManager:OnRequest(p_Player, p_Json)
 		end
 
 		s_Replied = true
-		NetEvents:SendToLocal('MapEditor:TerrainReply', p_Player, json.encode({ id = s_Request.id, reply = p_Reply }))
+		local s_Player = PlayerManager:GetPlayerByName(s_Name)
+
+		if s_Player ~= nil then
+			NetEvents:SendToLocal('MapEditor:TerrainReply', s_Player, json.encode({ id = s_Request.id, reply = p_Reply }))
+		end
 	end
 
 	local s_Kind = tostring(s_Request.kind)

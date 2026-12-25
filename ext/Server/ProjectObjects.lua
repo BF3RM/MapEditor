@@ -71,8 +71,14 @@ end
 ---@param p_Item table a catalog item
 ---@param p_ForPlacing boolean
 function ProjectObjects:OnGet(p_Player, p_Request, p_Item, p_ForPlacing)
+	local s_Name = p_Player.name
+
 	local function s_Reply(p_Error)
-		NetEvents:SendToLocal('ProjectObjects:Reply', p_Player, p_Request, p_Item.id, p_Error)
+		local s_Player = PlayerManager:GetPlayerByName(s_Name)
+
+		if s_Player ~= nil then
+			NetEvents:SendToLocal('ProjectObjects:Reply', s_Player, p_Request, p_Item.id, p_Error)
+		end
 	end
 
 	if BuildTest:IsActive() then
@@ -84,8 +90,10 @@ function ProjectObjects:OnGet(p_Player, p_Request, p_Item, p_ForPlacing)
 		if p_Error ~= nil then
 			m_Logger:Warning(p_Item.name .. ': ' .. p_Error)
 
-			if p_ForPlacing then
-				ProjectDependencies:Add(p_Player, p_Item)
+			local s_Player = PlayerManager:GetPlayerByName(s_Name)
+
+			if p_ForPlacing and s_Player ~= nil then
+				ProjectDependencies:Add(s_Player, p_Item)
 			end
 		end
 
@@ -249,14 +257,18 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 		end
 	end
 
+	local s_Name = p_Player.name
+
 	self:BuildObject(s_Object, function(p_Error, p_Bytes)
 		if p_Error ~= nil then
 			s_Finish(p_Error)
 			return
 		end
 
-		if p_Bytes > LARGE_BYTES then
-			NetEvents:SendToLocal('ProjectObjects:Large', p_Player, s_Id, p_Bytes)
+		local s_Player = PlayerManager:GetPlayerByName(s_Name)
+
+		if p_Bytes > LARGE_BYTES and s_Player ~= nil then
+			NetEvents:SendToLocal('ProjectObjects:Large', s_Player, s_Id, p_Bytes)
 		end
 
 		local s_Bundle = s_Object.bundle
@@ -418,6 +430,9 @@ function ProjectObjects:MakeMissing(p_Player, p_ProjectId, p_Save)
 		local s_HasFiles = AssetCompiler:HasFile(l_Record.bundle.toc) and AssetCompiler:HasFile(l_Record.bundle.sb)
 
 		if not s_HasFiles and not self.m_Unavailable[l_Record.item.id] then
+			-- A server command has no player.
+			local s_Name = p_Player and p_Player.name
+
 			self:BuildObject(l_Record, function(p_Error)
 				if p_Error ~= nil then
 					m_Logger:Error(l_Record.item.name .. ': ' .. p_Error)
@@ -426,7 +441,7 @@ function ProjectObjects:MakeMissing(p_Player, p_ProjectId, p_Save)
 					ProjectObjectsRecords:WriteProject(p_ProjectId, s_Records)
 				end
 
-				ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
+				ProjectManager:OnRequestProjectLoad(s_Name and PlayerManager:GetPlayerByName(s_Name), p_ProjectId)
 			end)
 
 			return true

@@ -101,9 +101,10 @@ function WeaponMaterials:Open(_, p_Args, p_Player)
 	end
 
 	local s_Library = AuthoringProject:Library()
+	local s_Name = p_Player.name
 
 	self:Inspect(s_Model.document, { editor = s_Model.editor or '{}', library = s_Library }, function(p_Report, p_Error)
-		GameplayCatalog:PushTo(p_Player.name, { event = 'weaponMaterials', model = s_Model.id, error = p_Error,
+		GameplayCatalog:PushTo(s_Name, { event = 'weaponMaterials', model = s_Model.id, error = p_Error,
 			isVehicle = WeaponModels.IsForVehicle(s_Model),
 			asset = p_Report ~= nil and AssetCompiler:JsonWith(p_Report.summary, { editor = p_Report.editor,
 				effective = p_Report.effective, library = s_Library }) or nil })
