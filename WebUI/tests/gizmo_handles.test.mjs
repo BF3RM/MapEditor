@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-const { pickGizmoHandle, snap, snapPosition } = createRequire(import.meta.url)(process.argv[2]);
+const { pickGizmoHandle, pickRotateAxis, snap, snapPosition } = createRequire(import.meta.url)(process.argv[2]);
 
 let passed = 0;
 function test(name, fn) {
@@ -72,6 +72,15 @@ test('rotate: coloured rings, the grey ring and the outer yellow ring', () => {
 	assert.equal(pickGizmoHandle(view('rotate'), { x: 500 + 150, y: 500 }), 'E');
 	assert.equal(pickGizmoHandle(view('rotate'), { x: 500, y: 500 - 150 }), 'E');
 	assert.equal(pickGizmoHandle(view('rotate'), { x: 500, y: 500 - 100 }), 'XYZE');
+});
+
+test('right click: only the coloured rings of the rotate gizmo name an axis', () => {
+	assert.equal(pickRotateAxis(view('rotate'), at(0, 0.5, 0.05)), 0);
+	assert.equal(pickRotateAxis(view('rotate'), at(0.5, 0, 0.05)), 1);
+	assert.equal(pickRotateAxis(view('rotate'), at(0.5, 0.05, 0)), 2);
+	assert.equal(pickRotateAxis(view('rotate'), { x: 500 + 150, y: 500 }), -1); // the yellow ring
+	assert.equal(pickRotateAxis(view('rotate'), { x: 900, y: 100 }), -1);
+	assert.equal(pickRotateAxis(view('translate'), at(0.45, 0, 0)), -1);
 });
 
 test('a miss is no handle', () => {
