@@ -29,8 +29,8 @@ local POSES = {
 
 local byId = {}
 
--- Soldier weapon bundles by name. Each loads into its own client-only compartment under the Game compartment and
--- stays loaded until the level unloads.
+-- Soldier weapon bundles by name. Each loads into its own client-only compartment under the Game compartment, of which the
+-- engine has 100, and is cleared when no preview uses it any more.
 local weaponBundles = {}
 
 local function reply(id, viewId, message, views, camera)
@@ -73,8 +73,9 @@ local function shownMeshGuid(object, view, animation)
 	return mesh and tostring(mesh.instanceGuid)
 end
 
--- A soldier weapon bundle, its load started on first use.
-local function weaponBundle(name)
+-- A soldier weapon bundle, its load started on first use. The entry keeps it until its preview closes.
+local function weaponBundle(entry, name)
+	entry.bundles[name] = true
 	local bundle = weaponBundles[name]
 	if not bundle then
 		local compartment = ResourceManager:AllocateDynamicCompartment(name, ResourceCompartment.ResourceCompartment_Game, true)
@@ -82,6 +83,11 @@ local function weaponBundle(name)
 		weaponBundles[name] = bundle
 	end
 	return bundle
+end
+
+-- A bundle that is being cleared can load again only after that.
+local function isBusy(bundle)
+	return bundle.loading ~= nil or bundle.clearing ~= nil
 end
 
 local function weaponBundleName(data)
@@ -456,7 +462,8 @@ local function updateRun(id, entry, delta)
 	run.time = run.time + delta
 end
 
-local function open(request)
+local function open(entry)
+	local request = entry.request
 	local object = resolve(request)
 	if object == nil then return nil, 'This asset is not loaded in the current level', {} end
 
@@ -465,8 +472,8 @@ local function open(request)
 
 	local view = contains(available, request.view) and request.view or available[1]
 	if view == 'first' and object:Is('SoldierWeaponData') then
-		local bundle = weaponBundle(weaponBundleName(object))
-		if bundle.loading or StagedBundles:IsLoading() then
+		local bundle = weaponBundle(entry, weaponBundleName(object))
+		if isBusy(bundle) or StagedBundles:IsLoading() then
 			return nil, 'Loading the first person model', available, true
 		end
 		if not bundle.loaded then return nil, 'The first person model could not be loaded', available end
@@ -758,7 +765,7 @@ local function attach(entry)
 	if preview.meshView == 'first' and #(entry.request.attachments or {}) > 0 then
 		local loading = StagedBundles:IsLoading()
 		for _, name in ipairs(ProjectLevel.AttachmentBundles(weaponBundleName(preview.object))) do
-			loading = weaponBundle(name).loading or loading
+			loading = isBusy(weaponBundle(entry, name)) or loading
 		end
 		if loading then
 			entry.missing = true
@@ -935,8 +942,8 @@ local function onRequest(message)
 	end
 
 	if not entry then
-		entry = {key = key}
-		entry.preview, entry.status, entry.views, entry.pending = open(request)
+		entry = {key = key, bundles = {}, request = request}
+		entry.preview, entry.status, entry.views, entry.pending = open(entry)
 		byId[id] = entry
 	end
 	entry.request = request
@@ -962,7 +969,7 @@ Events:Subscribe('Engine:Update', function(delta)
 			entry.preview, entry.pending = nil, true
 		end
 		if entry.pending then
-			entry.preview, entry.status, entry.views, entry.pending = open(entry.request)
+			entry.preview, entry.status, entry.views, entry.pending = open(entry)
 			if not entry.pending then show(id, entry) end
 		end
 		if entry.preview and entry.missing and entry.objectWait > 0 then
@@ -997,12 +1004,21 @@ Events:Subscribe('Engine:Update', function(delta)
 		end
 	end
 
-	-- Engine:Update keeps running while the level unloads, and finishes the clears.
+	local used = {}
+	for _, entry in pairs(byId) do
+		for name in pairs(entry.bundles) do used[name] = true end
+	end
+
+	-- A closed preview has destroyed its entities. Engine:Update keeps running while the level unloads, and finishes the
+	-- clears.
+	local collected = false
 	for name, bundle in pairs(weaponBundles) do
-		if bundle.unloading and not bundle.loading then
+		local isUnused = Gameplay.m_IsLevelLoaded and not used[name]
+		if (bundle.unloading or bundle.clearing or isUnused) and not bundle.loading then
 			if not bundle.clearing then
 				-- Lua references to the bundle's containers must be finalized while the containers still exist.
-				collectgarbage('collect')
+				if not collected then collectgarbage('collect') end
+				collected = true
 				bundle.clearing = ResourceManager:BeginClear(bundle.compartment)
 			elseif ResourceManager:PollBundleOperation(bundle.clearing) then
 				ResourceManager:EndClear(bundle.clearing)
