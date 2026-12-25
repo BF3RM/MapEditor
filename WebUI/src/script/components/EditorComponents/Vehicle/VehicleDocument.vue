@@ -58,6 +58,7 @@ import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { GameplayAsset } from '@/script/modules/Gameplay';
 import { gameplay, openGameplay, recordKey, showError, showGameplay } from '@/script/modules/Gameplay';
 import { referenceEdits } from '@/script/modules/GameplayRecords';
+import { refreshSeatPoses } from '@/script/modules/SeatPoses';
 import { signals } from '@/script/modules/Signals';
 import { openVehiclePage, refreshVehicle, vehicleDocument, vehicleWaits } from '@/script/modules/VehicleDocumentState';
 import type { VehiclePageId } from '@/script/modules/VehicleDocumentState';
@@ -233,6 +234,7 @@ export default class VehicleDocument extends Vue {
 		refreshHandling(this.row);
 		refreshModel(this.row);
 		refreshPlaces();
+		refreshSeatPoses(this.row);
 	}
 
 	@Watch('document.look')

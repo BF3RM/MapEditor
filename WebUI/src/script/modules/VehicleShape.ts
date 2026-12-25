@@ -9,7 +9,8 @@ import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import type { Vec3 } from '@/script/types/primitives/Vec3';
 import { currentValue, referenceAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
-import { chaseOf, childOf, eyeOf, lookLimits, transformOf } from './VehicleFields';
+import { seatPoseOf } from './SeatPoses';
+import { chaseOf, eyeOf, lookLimits, transformOf } from './VehicleFields';
 import { hasUpgrade } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
 
@@ -94,46 +95,18 @@ export function looksOf(model: VehicleModel, seat: VehicleSeat): PreviewLook[] {
 	return looks;
 }
 
-// Where the hips of a soldier with an own weapon are, by the number of the pose. The game has no pose for number 10.
-// From the vehicle or the turret that carries the seat, to the left, up and ahead.
-const openSeatHips = [
-	[-0.4, 0.98, 0.48],
-	[-0.46, 0.66, 0.0],
-	[0.73, -1.39, 1.34],
-	[-0.72, -1.39, 1.42],
-	[0.6, -1.66, 0.41],
-	[-0.54, -1.66, 0.54],
-	[0.07, 1.63, -0.58],
-	[-0.03, 1.63, -2.95],
-	[-0.03, 0.76, 1.43],
-	[0.07, 1.42, -1.21],
-	null,
-	[0.91, -1.17, -0.57],
-	[-0.91, -1.18, -0.49],
-	[0.92, -0.91, 1.24],
-	[-0.91, -0.92, 1.19],
-	[-0.22, 0.7, -0.02],
-	[0.02, 1.07, -0.9],
-	[-0.54, -1.66, 0.54],
-	[0.6, -1.66, 0.41],
-	[-0.03, 1.63, -2.95],
-	[0.11, 0.35, 0.04]
-];
 const chestHeight = 0.4;
 
-function chestOf(model: VehicleModel, { record }: VehicleSeat) {
-	const pose = childOf(model, record, 'AntEntryEnumeration');
-	const hips = openSeatHips[pose ? Number(currentValue(pose.owner, 'Value')) : 0] || [0, 0, 0];
-	const at = new Vector3(...(hips as [number, number, number])).add(vectorAt(record.owner, 'SoldierOffset'));
-	at.y += chestHeight;
-	let turret = record.parent;
-	while (turret && turret.type !== 'ChildComponentData') turret = turret.parent;
-	return turret ? at.applyMatrix4(placeOf(turret)) : at;
+function chestOf({ owner }: VehicleRecord) {
+	const pose = seatPoseOf({ partition: owner.partition, instance: owner.instance.guid.toString() });
+	if (!pose) return undefined;
+	const { x, y, z } = pose.sit;
+	return new Vector3(x, y + chestHeight, z).applyMatrix4(LinearTransform.setFromTable(pose.above).toMatrix());
 }
 
 // Where the player of a seat looks from.
 export function placeOfSeat(model: VehicleModel, seat: VehicleSeat) {
-	return seat.isOpen ? chestOf(model, seat) : placeOfPart(eyeOf(model, seat)?.record || seat.record);
+	return (seat.isOpen && chestOf(seat.record)) || placeOfPart(eyeOf(model, seat)?.record || seat.record);
 }
 
 export function placeOfPart(record: VehicleRecord) {

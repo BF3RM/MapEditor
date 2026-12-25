@@ -629,6 +629,24 @@ export function vehicleArgs(row: GameplayRow) {
 	return { kind: row.kind, path: row.path, vehicle: recordOfRow(row) };
 }
 
+// The changes that each answer about a vehicle was read with.
+const readWith: Record<string, typeof gameplay.changes> = {};
+
+// Asks about a vehicle, and asks again after an edit.
+export async function readAgain<T>(op: string, row: GameplayRow, receive: (reply: T) => void) {
+	const key = op + ' ' + recordKey(row);
+	const { changes } = gameplay;
+	if (readWith[key] === changes) return;
+	readWith[key] = changes;
+	try {
+		const reply = await request<T>(op, vehicleArgs(row));
+		if (readWith[key] === changes) receive(reply);
+	} catch (error) {
+		console.error(error);
+		if (readWith[key] === changes) delete readWith[key];
+	}
+}
+
 // The args of an op that changes only this weapon or this vehicle.
 export function itemArgs(row: GameplayRow) {
 	return row.kind === 'vehicle' ? { ...vehicleArgs(row), scope: 'vehicle' } : weaponArgs(row);

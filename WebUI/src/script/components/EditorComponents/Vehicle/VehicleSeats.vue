@@ -29,6 +29,7 @@
 		<div class="section">Who sits here?</div>
 		<VehicleSeatWho :key="'who ' + seat.index" :document="document" :seat="seat" />
 		<VehicleSettingRow :key="'entry ' + seat.index" :document="document" :setting="entrySetting(seat)" />
+		<VehicleSeatPose :row="document.asset.row" :seat="record" />
 		<template v-if="settings.length">
 			<div class="section">What does this seat see?</div>
 			<VehicleSettingRow
@@ -50,6 +51,7 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
+import { guidOf } from '@/script/modules/GameplayRecords';
 import { openVehiclePage } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { entrySetting, eyeOf, seatSettings } from '@/script/modules/VehicleFields';
@@ -59,11 +61,14 @@ import VehicleExits from './VehicleExits.vue';
 import VehicleGuns from './VehicleGuns.vue';
 import VehicleMore from './VehicleMore.vue';
 import { seatSummary } from './VehiclePages';
+import VehicleSeatPose from './VehicleSeatPose.vue';
 import VehicleSeatWho from './VehicleSeatWho.vue';
 import VehicleSettingRow from './VehicleSettingRow.vue';
 
 // The seats, or one of them: what it sees and what it shoots.
-@Component({ components: { VehicleExits, VehicleGuns, VehicleMore, VehicleSeatWho, VehicleSettingRow } })
+@Component({
+	components: { VehicleExits, VehicleGuns, VehicleMore, VehicleSeatPose, VehicleSeatWho, VehicleSettingRow }
+})
 export default class VehicleSeats extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
@@ -82,6 +87,11 @@ export default class VehicleSeats extends Vue {
 
 	get seat() {
 		return this.model.seats[this.document.seat] || null;
+	}
+
+	get record() {
+		const { owner } = this.seat!.record;
+		return { partition: owner.partition, instance: guidOf(owner) };
 	}
 
 	get canLook() {
