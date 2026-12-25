@@ -1271,6 +1271,47 @@ function PartitionSerializer:_SerializeInstanceFallback(p_PartitionGuid, p_Insta
 	}
 end
 
+--- An asset made in the editor is in no partition of the engine: its partition is what AssetFactory built.
+---@param p_PartitionGuid string
+---@param p_Name string|nil
+---@return table|nil nil when the guid is not the partition of an asset
+function PartitionSerializer:_SerializeAsset(p_PartitionGuid, p_Name)
+	local s_Recipe = AssetFactory:RecipeOfPartition(p_PartitionGuid)
+	local s_Blueprint = s_Recipe ~= nil and AssetFactory:Materialize(s_Recipe) or nil
+
+	if s_Blueprint == nil then
+		return nil
+	end
+
+	-- The blueprint and its members.
+	local s_Containers = AssetFactory.m_Pinned[tostring(s_Recipe.guid):upper()]
+	self.m_RefMap = {}
+
+	for _, l_Container in ipairs(s_Containers) do
+		local s_InstanceGuid = tostring(l_Container.instanceGuid)
+		self.m_RefMap[s_InstanceGuid] = { instanceGuid = s_InstanceGuid, partitionGuid = tostring(p_PartitionGuid) }
+	end
+
+	local s_Result = {
+		["$guid"] = tostring(p_PartitionGuid),
+		["$name"] = p_Name or s_Recipe.name,
+		["$primaryInstance"] = tostring(s_Blueprint.instanceGuid),
+		["$instances"] = {},
+	}
+
+	for _, l_Container in ipairs(s_Containers) do
+		local s_Ok, s_Table = pcall(function() return self:_SerializeInstance(l_Container) end)
+
+		if s_Ok and s_Table ~= nil then
+			table.insert(s_Result["$instances"], s_Table)
+		end
+	end
+
+	self.m_RefMap = nil
+
+	return s_Result
+end
+
 --============================ Transport (NetEvent, chunked) ============================--
 
 --- Client requested a partition. Payload is a JSON string { requestId, guid, name }.
@@ -1309,7 +1350,8 @@ function PartitionSerializer:_ServeRequest(p_Player, p_RequestJson)
 	-- not be cached (or is keyed by the instance guid itself, ReferenceProperty.resolveGlobally): a
 	-- miss is expected there and handled by the fallback below, which logs its own error if it
 	-- fails too. Logging the miss as an error made every such lookup look like a failure.
-	local s_Partition = self:SerializePartition(s_Key, s_Request.name, s_Request.instance ~= nil)
+	local s_Partition = self:_SerializeAsset(s_Key, s_Request.name) or
+		self:SerializePartition(s_Key, s_Request.name, s_Request.instance ~= nil)
 
 	-- Fallback for references whose PARTITION isn't in the Partition:Loaded cache (blueprint
 	-- partitions that loaded lazily or before we subscribed — e.g. VehicleSpawnReferenceObjectData
