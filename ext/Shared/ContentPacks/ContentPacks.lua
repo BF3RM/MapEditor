@@ -353,6 +353,91 @@ local function _UiBundleType(p_Bundles)
 	return UiBundleTypes.Unknown
 end
 
+---The destruction physics a level load gets from its own bundles and from sources that have no prepared copy
+---(DestructionContent.lua: expansion levels, whose copies are big and built on request).
+---A second copy of a Havok destruction resource crashes the server while it creates the building, so such a
+---source loads only when nothing before it brought the same resource. Base game sources come second: they
+---always have a copy without the shared resources.
+---@param p_Own string[]
+---@param p_Sources string[] in load order
+---@return table<string, boolean> physics, table<string, string> refused source -> the expansion level to prepare
+function ContentPacks:ClaimPhysics(p_Own, p_Sources)
+	local s_Index = self.m_Destruction.bundles or {}
+	local s_Physics, s_Refused, s_Seen = {}, {}, {}
+
+	for _, l_Name in ipairs(p_Own) do
+		local s_Entry = s_Index[l_Name:lower()]
+		s_Seen[l_Name:lower()] = true
+		for _, l_Key in ipairs(s_Entry and s_Entry.physics or {}) do s_Physics[l_Key] = true end
+	end
+
+	for _, l_Name in ipairs(p_Sources) do
+		l_Name = l_Name:lower()
+		local s_Entry = s_Index[l_Name]
+
+		if s_Entry and s_Entry.missing and not s_Seen[l_Name] then
+			for _, l_Key in ipairs(s_Entry.physics) do
+				if s_Physics[l_Key] then s_Refused[l_Name] = s_Entry.missing end
+			end
+			if not s_Refused[l_Name] then
+				for _, l_Key in ipairs(s_Entry.physics) do s_Physics[l_Key] = true end
+			end
+		end
+
+		s_Seen[l_Name] = true
+	end
+
+	return s_Physics, s_Refused
+end
+
+---@param p_Map string
+---@param p_Mode string
+---@param p_Manifest table normalized
+---@return string|nil error why this level cannot load with this manifest
+function ContentPacks:CheckCopies(p_Map, p_Mode, p_Manifest)
+	local s_Level = p_Map:gsub('.*/', '')
+	local s_Folder = 'levels/' .. s_Level:lower() .. '/'
+	local s_Own, s_Sources = {}, {}
+
+	for l_Name in pairs(self.m_Destruction.bundles or {}) do
+		if _LevelFolder(l_Name) == s_Folder or _Contains(p_Manifest.packBundles or {}, l_Name) and not _LevelFolder(l_Name) then
+			table.insert(s_Own, l_Name)
+		end
+	end
+
+	local function _Add(p_Config, p_Providers)
+		for _, l_Name in ipairs((p_Config.bundles or {})[ResourceCompartment.ResourceCompartment_Game] or {}) do
+			if _LevelFolder(l_Name) ~= s_Folder and (not p_Providers or _Contains(p_Providers, l_Name)) then
+				table.insert(s_Sources, l_Name)
+			end
+		end
+	end
+
+	for _, l_Pack in ipairs(p_Manifest.packs) do
+		_Add(self.m_Common[l_Pack] or {}, p_Manifest.packBundles)
+		for _, l_Config in ipairs(_PackConfigs(l_Pack, p_Map, s_Level, p_Mode)) do
+			_Add(l_Config, p_Manifest.packBundles)
+		end
+	end
+	for _, l_Mount in ipairs(p_Manifest.mounts) do
+		_Add({ bundles = { [ResourceCompartment.ResourceCompartment_Game] = l_Mount.bundles } })
+	end
+
+	local _, s_Refused = self:ClaimPhysics(s_Own, s_Sources)
+	local s_Levels, s_Seen = {}, {}
+	for _, l_Level in pairs(s_Refused) do
+		if not s_Seen[l_Level] then table.insert(s_Levels, l_Level) end
+		s_Seen[l_Level] = true
+	end
+	if #s_Levels == 0 then return nil end
+	table.sort(s_Levels)
+
+	return string.format("%s has the same destructible buildings as this level or another source. Loading both needs a prepared copy, " ..
+		"which this server does not have. In the MapEditor checkout run: python3 tools/content_packs/prepare_editor.py --expansions %s " ..
+		"Then install the mod again and restart the server. Each copy is a one-time download of up to 150 MB for every player.",
+		table.concat(s_Levels, ', '), table.concat(s_Levels, ','))
+end
+
 ---The bundle list for this compartment: the packs' bundles ahead of the engine's own, as
 ---RMBundleLoader orders them. Returns nil when no pack adds anything.
 ---@param p_Bundles string[]
@@ -378,20 +463,18 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 	local s_Own = _LevelFolder(SharedUtils:GetLevelName())
 	local s_Substituted = {}   -- requested bundle -> its clone, for BundleManager's applied record
 
-	-- A second copy of a Havok destruction resource crashes the server
-	-- while creating the native building. Track ownership for this load only.
-	local s_Physics = {}
+	-- Track who owns which destruction physics, for this load only.
 	self.m_ProjectBundleNames = {}
 	local s_Index = self.m_Destruction.bundles or {}
-	local function _Claim(l_Name)
-		local s_Entry = s_Index[l_Name:lower()]
-		if s_Entry then
-			for _, l_Key in ipairs(s_Entry.physics) do s_Physics[l_Key] = true end
+	local s_Native, s_Sources = {}, {}
+	for _, l_Name in ipairs(p_Bundles) do table.insert(s_Native, l_Name) end
+	if self.m_Project then table.insert(s_Native, self.m_Project.bundle) end
+	for _, l_Config in ipairs(p_Compartment == ResourceCompartment.ResourceCompartment_Game and self:Configs() or {}) do
+		for _, l_Name in ipairs((l_Config.bundles or {})[p_Compartment] or {}) do
+			if _LevelFolder(l_Name) ~= s_Own then table.insert(s_Sources, l_Name) end
 		end
 	end
-
-	for _, l_Name in ipairs(p_Bundles) do _Claim(l_Name) end
-	if self.m_Project then _Claim(self.m_Project.bundle) end
+	local s_Physics, s_Refused = self:ClaimPhysics(s_Native, s_Sources)
 
 	local function _Resolve(p_Name)
 		local s_Entry = s_Index[p_Name:lower()]
@@ -434,6 +517,13 @@ function ContentPacks:GetBundles(p_Bundles, p_Compartment)
 			-- Already in the list (the engine's own, or another loader such as RMBundles at a higher priority
 			-- added the original): its clone would load the same objects a second time.
 			if _Contains(p_Bundles, l_Bundle) or _Contains(s_Bundles, l_Bundle) or s_Substituted[l_Bundle:lower()] then
+				goto continue
+			end
+
+			if s_Refused[l_Bundle:lower()] then
+				-- The editor refuses this up front (CheckCopies); a map change by an admin gets here.
+				m_Logger:Error(string.format("Left out %s: this level has the same destructible buildings. Run " ..
+					"python3 tools/content_packs/prepare_editor.py --expansions %s", l_Bundle, s_Refused[l_Bundle:lower()]))
 				goto continue
 			end
 
