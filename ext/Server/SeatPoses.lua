@@ -7,9 +7,10 @@
 ---never names a number, and a pose works on every level that has a free one. Seats with the same pose share a number.
 ---
 ---The note '@seatPose' of a seat: { third, first = the Actions of the two views, { handle = a file of the AssetCompiler
----store, name, frames }, hips = where the hips of the soldier are from his place, place = where he is in a closed seat,
----build = { name, toc, sb, key, isOpen, numbers } }. key says what the build was made from. A note { isStock = true }
----gives a copied seat the pose of the game again. A copied seat without a note has the pose of its source.
+---store, name, frames, isGame = it is a pose of the game }, hips = where the hips of the soldier are from his place, place =
+---where he is in a closed seat, build = { name, toc, sb, key, isOpen, numbers } }. key says what the build was made from. A
+---note { isStock = true } gives a copied seat the pose of the game again. A copied seat without a note has the pose of its
+---source.
 ---
 ---The game forgets SoldierOffset when a soldier dies, and he jumps by it. So the own pose of a closed seat has the place in
 ---its clips, and SoldierOffset is zero. With his own weapon a soldier is where the Transform of the seat is, and the game
@@ -56,6 +57,8 @@ function SeatPoses:__init()
 		return s_Seats and { seats = s_Seats } or nil, s_Error
 	end, true)
 	GameplayEdits:AddOp('setSeatPose', function(...) return self:Set(...) end)
+	GameplayEdits:AddOp('gamePoses', function(_, _, p_Player) return self:ListGame(p_Player) end, true)
+	GameplayEdits:AddOp('useGamePose', function(_, p_Args, p_Player) return self:UseGame(p_Player, p_Args) end, true)
 end
 
 function SeatPoses:RegisterVars()
@@ -70,6 +73,8 @@ function SeatPoses:RegisterVars()
 	self.m_IsAsked = {}
 	-- How many bundles are on their way to the players.
 	self.m_Waiting = 0
+	-- Name of a pose of the game -> { row = in Stock, third, first = its poses from Rime }, for closed and for open seats.
+	self.m_Game = nil
 end
 
 function SeatPoses:OnLevelLoaded()
@@ -175,12 +180,36 @@ function SeatPoses:Carrier(p_Slots, p_Seat)
 	return nil
 end
 
+local function m_Slots(p_Vehicle)
+	return VehicleReceive:Slots(p_Vehicle, function(_, p_Component) return p_Component.transform end)
+end
+
+---The seats in the order of their keys, as indices in p_Slots.
+local function m_SeatOrder(p_Slots)
+	local s_Order = {}
+
+	for i, l_Slot in ipairs(p_Slots) do
+		if l_Slot.word == 'Seat' then
+			table.insert(s_Order, i)
+		end
+	end
+
+	table.sort(s_Order, function(p_A, p_B)
+		local s_A, s_B = p_Slots[p_A].seat, p_Slots[p_B].seat
+
+		return s_A < s_B or s_A == s_B and p_A < p_B
+	end)
+
+	return s_Order
+end
+
 ---The seats of a vehicle in which players see the soldier: { seat = its record, number (1 is F1), index = its
 ---EntryOrderNumber, which two seats can share, isOpen (the soldier holds his own weapon), isCarried (he turns with a
 ---turret), above = where he hangs (Carrier), place = where he is in that space, stockPlace = the part of it that
 ---SoldierOffset does not have, or with his own weapon his place in the game, stockHips = where the pose of the game has his
 ---hips from there, sit = the place of his hips now, camera = the place of the seat's camera, or nil, start = { third,
----first }, the names of the poses of the game that the seat has, pose = the note, problem }.
+---first }, the names of the poses of the game that the seat has, pose = the note, problem, and for the preview stand = the
+---place of the soldier on the vehicle and clip = { asset, time, moves, build } = what plays there }.
 ---@return table[]|nil seats, string|nil error
 function SeatPoses:Seats(p_Vehicle)
 	local s_Blueprint, s_Error = VehicleRecords:Blueprint(p_Vehicle)
@@ -189,19 +218,11 @@ function SeatPoses:Seats(p_Vehicle)
 		return nil, s_Error
 	end
 
-	local s_Slots = VehicleReceive:Slots(p_Vehicle, function(_, p_Component) return p_Component.transform end)
-	local s_Order, s_Seats = {}, {}
+	local s_Slots = m_Slots(p_Vehicle)
+	local s_Seats = {}
 
-	for i, l_Slot in ipairs(s_Slots) do
-		if l_Slot.word == 'Seat' then
-			table.insert(s_Order, { slot = i, index = l_Slot.seat })
-		end
-	end
-
-	table.sort(s_Order, function(p_A, p_B) return p_A.index < p_B.index or p_A.index == p_B.index and p_A.slot < p_B.slot end)
-
-	for l_Number, l_Place in ipairs(s_Order) do
-		local s_Slot = s_Slots[l_Place.slot]
+	for l_Number, l_Index in ipairs(m_SeatOrder(s_Slots)) do
+		local s_Slot = s_Slots[l_Index]
 		local s_Entry = EbxEdits.Typed(EbxEdits.Find(s_Slot.target))
 		local s_IsOpen = s_Entry:Is('SoldierEntryComponentData')
 
@@ -210,17 +231,30 @@ function SeatPoses:Seats(p_Vehicle)
 			local s_Above = s_Carrier ~= nil and s_Carrier.world or LinearTransform()
 			local s_Row = Stock[s_IsOpen and 'open' or 'closed'][ProjectLevel.StockSeatNumber(s_Entry)] or {}
 			local s_Pose = self:PoseOf(s_Slot.target)
+			local s_Third, s_First = s_Pose and s_Pose.third or {}, s_Pose and s_Pose.first or {}
 			local s_Seat = { seat = s_Slot.target, number = l_Number, index = s_Slot.seat, isOpen = s_IsOpen, isCarried = s_Carrier ~= nil,
 				above = m_Transform(s_Above), stockPlace = s_Row.place or ZERO, stockHips = s_Row.hips or ZERO,
-				start = { third = s_Row.name, first = s_Row.first }, pose = s_Pose,
+				start = { third = s_Third.isGame and s_Third.name or s_Row.name, first = s_First.isGame and s_First.name or s_Row.first },
+				pose = s_Pose,
 				problem = s_Pose ~= nil and self:Problem(s_Pose.build) or nil }
+			local s_Playing = Stock[s_IsOpen and 'open' or 'closed'][s_Pose ~= nil and self.m_Numbers[s_Pose.build.name]
+				or ProjectLevel.StockSeatNumber(s_Entry)]
+
+			if s_Playing ~= nil then
+				s_Seat.clip = { asset = s_Playing.asset, time = s_Pose == nil and s_Playing.middle or 0,
+					moves = s_Pose == nil and s_Playing.middle ~= nil or s_Third.frames ~= nil and s_Third.frames > 1,
+					build = s_Pose ~= nil and s_Pose.build.name or '' }
+			end
 
 			if s_IsOpen then
 				local s_Stock = GameplayEdits:StockValue(GameplayEdits:OriginalOf(s_Slot.target), 'Transform').trans
 				s_Seat.place = m_Vector(s_Slot.world.trans)
 				s_Seat.stockPlace = m_Vector(s_Slots[s_Slot.parent].world * Vec3(s_Stock.x, s_Stock.y, s_Stock.z))
+				s_Seat.stand = m_Transform(s_Slot.world)
 			else
 				s_Seat.place = s_Pose ~= nil and s_Pose.place or m_Add(m_Vector(s_Entry.soldierOffset), s_Seat.stockPlace, 1)
+				s_Seat.stand = m_Transform(LinearTransform(s_Above.left, s_Above.up, s_Above.forward,
+					s_Above * Vec3(s_Seat.place.x, s_Seat.place.y, s_Seat.place.z)))
 			end
 
 			s_Seat.sit = m_Add(s_Seat.place, s_Pose ~= nil and s_Pose.hips or s_Seat.stockHips, 1)
@@ -232,7 +266,7 @@ function SeatPoses:Seats(p_Vehicle)
 					s_Holder = s_Slots[s_Holder].parent
 				end
 
-				if l_Camera.word == 'Camera' and s_Holder == l_Place.slot and s_Seat.camera == nil then
+				if l_Camera.word == 'Camera' and s_Holder == l_Index and s_Seat.camera == nil then
 					s_Seat.camera = m_Vector((l_Camera.world * s_Above:Inverse()).trans)
 				end
 			end
@@ -300,6 +334,205 @@ function SeatPoses:Receive(p_Player, p_Body, p_Answer)
 end
 
 -- ---------------------------------------------------------------------------------------------
+-- Poses of the game
+
+---The seats of the game's vehicles in the level by the name of their pose, for closed and for open ones: { vehicle, seat }, with
+---the names that the page of the vehicle has.
+local function m_SeatsByPose()
+	local s_Seats = { closed = {}, open = {} }
+
+	for _, l_Row in ipairs(GameplayCatalog:List('vehicle').rows) do
+		if l_Row.origin == 'game' then
+			local s_Slots = m_Slots(l_Row)
+			local s_Kind = VehicleHandling.KindOf(VehicleBlueprint(EbxEdits.Find(l_Row)))
+			local s_SeatIn, s_HasGun, s_Counts = {}, {}, {}
+
+			for i, l_Slot in ipairs(s_Slots) do
+				if l_Slot.word == 'Seat' then
+					s_SeatIn[l_Slot.parent] = i
+				end
+			end
+
+			for _, l_Slot in ipairs(s_Slots) do
+				if l_Slot.type == 'WeaponComponentData' then
+					local s_Holder = l_Slot.parent
+
+					while s_Slots[s_Holder] ~= nil and s_SeatIn[s_Holder] == nil do
+						s_Holder = s_Slots[s_Holder].parent
+					end
+
+					s_HasGun[s_SeatIn[s_Holder] or 0] = true
+				end
+			end
+
+			for l_Number, l_Index in ipairs(m_SeatOrder(s_Slots)) do
+				local s_Entry = EbxEdits.Typed(EbxEdits.Find(s_Slots[l_Index].target))
+				local s_List = s_Entry:Is('SoldierEntryComponentData') and 'open' or 'closed'
+				local s_Pose = Stock[s_List][ProjectLevel.StockSeatNumber(s_Entry)]
+				local s_Name = s_HasGun[l_Index] and 'Gunner' or 'Passenger'
+
+				if l_Number == 1 then
+					s_Name = s_Kind == 'fixed' and 'Gunner' or (s_Kind == 'rotor' or s_Kind == 'jet' or s_Kind == 'hover') and 'Pilot' or 'Driver'
+				end
+
+				s_Counts[s_Name] = (s_Counts[s_Name] or 0) + 1
+
+				if s_Pose ~= nil and s_Seats[s_List][s_Pose.name] == nil then
+					s_Seats[s_List][s_Pose.name] = { vehicle = { name = l_Row.name, identifier = l_Row.identifier },
+						seat = s_Counts[s_Name] > 1 and s_Name .. ' ' .. s_Counts[s_Name] or s_Name }
+				end
+			end
+		end
+	end
+
+	return s_Seats
+end
+
+---Reads the poses that the vehicles of the level have into m_Game.
+---@param p_Done fun(p_Error: string|nil)
+---@return boolean ok, string|nil error
+function SeatPoses:ReadGame(p_Done)
+	if self.m_Game ~= nil then
+		p_Done()
+		return true
+	end
+
+	return CompilerJobs:Submit('inspect', json.encode({ kind = 'seat-poses' }), function(p_Result)
+		if p_Result.status ~= 200 then
+			p_Done(p_Result.message or 'Rime could not read the poses of the game.')
+			return
+		end
+
+		local s_ByView = { thirdPerson = {}, firstPerson = {}, ownWeapon = {} }
+
+		for _, l_Pose in ipairs(json.decode(p_Result.report).poses) do
+			s_ByView[l_Pose.view][l_Pose.name] = l_Pose
+		end
+
+		self.m_Game = { closed = {}, open = {} }
+
+		for l_Kind, l_View in pairs({ closed = 'thirdPerson', open = 'ownWeapon' }) do
+			for _, l_Row in pairs(Stock[l_Kind]) do
+				local s_Third = s_ByView[l_View][l_Row.name]
+				local s_Known = self.m_Game[l_Kind][l_Row.name]
+
+				if s_Third ~= nil and (s_Known == nil or s_Known.first == nil) then
+					self.m_Game[l_Kind][l_Row.name] = { row = l_Row, third = s_Third, first = s_ByView.firstPerson[l_Row.first] }
+				end
+			end
+		end
+
+		p_Done()
+	end)
+end
+
+---The answer has the seats of m_SeatsByPose, and the push 'gamePoses' { closed, open } the names of all poses.
+function SeatPoses:ListGame(p_Player)
+	local s_Name = p_Player.name
+
+	local s_Ok, s_Error = self:ReadGame(function(p_Error)
+		if p_Error ~= nil then
+			m_Logger:Warning('Could not read the poses of the game: ' .. p_Error)
+			return
+		end
+
+		local s_Push = { event = 'gamePoses', closed = {}, open = {} }
+
+		for l_Kind, l_Poses in pairs(self.m_Game) do
+			for l_Pose in pairs(l_Poses) do
+				table.insert(s_Push[l_Kind], l_Pose)
+			end
+		end
+
+		GameplayCatalog:PushTo(s_Name, s_Push)
+	end)
+
+	if not s_Ok then
+		return nil, s_Error
+	end
+
+	return WithLuaCollectorPaused(m_SeatsByPose)
+end
+
+---A pose of Rime as an Action like those from Blender.
+local function m_GameAction(p_Pose)
+	local s_Joints, s_Samples = {}, {}
+
+	for l_Joint in pairs(p_Pose.joints) do
+		table.insert(s_Joints, l_Joint)
+	end
+
+	table.sort(s_Joints)
+
+	for _, l_Joint in ipairs(s_Joints) do
+		-- A joint without a turn or a place has none in the game either.
+		local s_Turn, s_Place = p_Pose.joints[l_Joint].turn, p_Pose.joints[l_Joint].place
+
+		table.move(type(s_Turn) == 'table' and s_Turn or { 0, 0, 0, 1 }, 1, 4, #s_Samples + 1, s_Samples)
+		table.move(type(s_Place) == 'table' and s_Place or { 0, 0, 0 }, 1, 3, #s_Samples + 1, s_Samples)
+		table.insert(s_Samples, 1)
+	end
+
+	return { handle = AssetCompiler:Put(json.encode({ id = p_Pose.name, name = p_Pose.name, frames = 1, rate = 30, joints = s_Joints,
+		samples = s_Samples })), name = p_Pose.name, frames = 1, isGame = true }
+end
+
+---Gives a seat a pose of another seat of the game: { vehicle, seat, name }. His hips stay where they are. The push 'seatPose'
+---brings the result.
+function SeatPoses:UseGame(p_Player, p_Args)
+	local s_Name = p_Player.name
+
+	local s_Ok, s_Error = self:ReadGame(function(p_Error)
+		local s_Player = PlayerManager:GetPlayerByName(s_Name)
+
+		if s_Player == nil then
+			return
+		end
+
+		local s_Changes, s_ChangeError = nil, p_Error
+
+		if p_Error == nil then
+			s_Changes, s_ChangeError = self:GameChanges(p_Args)
+		end
+
+		if s_Changes ~= nil then
+			self:Build(s_Player, p_Args.vehicle, p_Args.seat, s_Changes)
+		else
+			GameplayCatalog:Push(s_Player, { event = 'seatPose', vehicle = p_Args.vehicle, seat = p_Args.seat, error = s_ChangeError })
+		end
+	end)
+
+	return s_Ok and {} or nil, s_Error
+end
+
+---@return table|nil changes for Build, string|nil error
+function SeatPoses:GameChanges(p_Args)
+	local s_Seats, s_Error = self:Seats(p_Args.vehicle)
+
+	for _, l_Seat in ipairs(s_Seats or {}) do
+		if l_Seat.seat.instance:lower() == tostring(p_Args.seat.instance):lower() then
+			local s_Pose = self.m_Game[l_Seat.isOpen and 'open' or 'closed'][p_Args.name]
+
+			if s_Pose == nil then
+				return nil, 'No vehicle of this level has this pose.'
+			end
+
+			-- The author's own hands stay.
+			local s_First = l_Seat.pose ~= nil and l_Seat.pose.first or nil
+
+			if s_First == nil or s_First.isGame then
+				s_First = s_Pose.first ~= nil and l_Seat.camera ~= nil and m_GameAction(s_Pose.first)
+			end
+
+			return { third = m_GameAction(s_Pose.third), first = s_First, hips = s_Pose.row.hips,
+				place = m_Add(l_Seat.sit, s_Pose.row.hips, -1) }
+		end
+	end
+
+	return nil, s_Error or 'This vehicle does not have this seat.'
+end
+
+-- ---------------------------------------------------------------------------------------------
 -- Build
 
 ---The builds in the notes of the seats.
@@ -354,8 +587,9 @@ local function m_Request(p_Seat, p_Pose)
 
 	local s_Key = { tostring(p_Seat.isOpen) }
 
-	for _, l_Motion in ipairs(s_Request[1].motions) do
-		table.insert(s_Key, ('%s %.4f %.4f %.4f'):format(l_Motion.action, table.unpack(l_Motion.place)))
+	for i, l_Motion in ipairs(s_Request[1].motions) do
+		local s_Action = i == 1 and p_Pose.third or p_Pose.first
+		table.insert(s_Key, ('%s %.4f %.4f %.4f'):format(s_Action.isGame and s_Action.name or s_Action.handle, table.unpack(l_Motion.place)))
 	end
 
 	return s_Request, { key = table.concat(s_Key, ' '), isOpen = p_Seat.isOpen, numbers = s_Kept }
@@ -363,8 +597,8 @@ end
 
 ---Builds a pose, loads it for every player and gives it to the seat, as one undo step of the player. The push 'seatPose'
 ---brings { vehicle, seat, steps | error }.
----@param p_Changes table { third, first, place, hips }, what is new. The rest stays as it is. With isSeatMoved the cameras
----are at the new place already.
+---@param p_Changes table { third, first, place, hips }, what is new. The rest stays as it is, and with first = false
+---the seat has no hands of its own. With isSeatMoved the seat and its cameras stay where they are.
 ---@param p_Answer fun(p_Status: integer, p_Body: string)|nil for Blender
 function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 	local s_Name = p_Player.name
@@ -404,14 +638,13 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 	end
 
 	local s_Old = s_Seat.pose or {}
-	local s_Place = not p_Changes.isSeatMoved and p_Changes.place or nil
+	local s_First = p_Changes.first
 
-	-- Set moves the cameras with the soldier.
-	if s_Place ~= nil and s_Seat.camera ~= nil and not s_Seat.isCarried then
-		s_Seat.camera = m_Add(s_Seat.camera, m_Add(s_Place, s_Seat.place, -1), 1)
+	if s_First == nil then
+		s_First = s_Old.first
 	end
 
-	local s_Pose = { third = p_Changes.third or s_Old.third, first = p_Changes.first or s_Old.first, hips = p_Changes.hips or s_Old.hips,
+	local s_Pose = { third = p_Changes.third or s_Old.third, first = s_First or nil, hips = p_Changes.hips or s_Old.hips,
 		place = not s_Seat.isOpen and (p_Changes.place or s_Seat.place) or nil }
 
 	if s_Pose.third == nil then
@@ -420,6 +653,19 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 		return s_Fail('In a seat with the own weapon the soldier sees the hands of his weapon. Only other players see a pose there.')
 	elseif s_Pose.first ~= nil and s_Seat.camera == nil then
 		return s_Fail('This seat has no camera, so it has no first person view.')
+	end
+
+	local s_By = nil
+
+	if s_Seat.isOpen then
+		s_By = p_Changes.place and m_Add(p_Changes.place, s_Seat.place, -1)
+	elseif not p_Changes.isSeatMoved then
+		s_By = m_Add(m_Add(s_Pose.place, s_Pose.hips or s_Seat.stockHips, 1), s_Seat.sit, -1)
+	end
+
+	-- Set moves the cameras with the soldier.
+	if s_By ~= nil and s_Seat.camera ~= nil and not s_Seat.isCarried then
+		s_Seat.camera = m_Add(s_Seat.camera, s_By, 1)
 	end
 
 	local s_Request, s_Build = m_Request(s_Seat, s_Pose)
@@ -442,7 +688,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 
 		local s_Reply, s_OpError = GameplayEdits:Request(s_Player, { op = 'setSeatPose', kind = 'vehicle', scope = 'vehicle',
 			path = GameplayCatalog:Path(VehicleRecords:Blueprint(p_Vehicle)), vehicle = p_Vehicle, seat = p_Seat, pose = s_Pose,
-			place = s_Place })
+			by = s_By })
 
 		if s_Reply == nil then
 			s_Fail(s_OpError)
@@ -550,8 +796,8 @@ function SeatPoses:SetWheel(p_Op, p_Vehicle, p_Seat, p_IsHeld)
 	return p_IsHeld and #s_Wires == s_Count or p_Op:Set(p_Vehicle, 'PropertyConnections', s_Wires)
 end
 
----{ vehicle, seat, pose = the new note, or nil for the pose of the game, place = where the soldier moves to, with his
----cameras. A soldier in a turret keeps them, and one in a closed seat needs a pose for the new place }.
+---{ vehicle, seat, pose = the new note, or nil for the pose of the game, by = how far his hips move with the new pose }. His
+---cameras go with them, but not in a turret.
 function SeatPoses:Set(p_Op, p_Args)
 	local s_Seat, s_Error = p_Op:Own(p_Args.vehicle, p_Args.seat)
 	local s_Old = nil
@@ -567,9 +813,18 @@ function SeatPoses:Set(p_Op, p_Args)
 	local s_Pose = p_Args.pose
 	local s_Change, s_SetError = true, nil
 
-	local s_By = p_Args.place ~= nil and not s_Old.isCarried and m_Add(p_Args.place, s_Old.place, -1) or ZERO
+	local s_By, s_Place = p_Args.by or ZERO, s_Old.place
 
-	if Vec3(s_By.x, s_By.y, s_By.z).magnitude > 0.0005 then
+	if s_Pose == nil then
+		-- Back from a pose of another seat he sits as before it. Back from an own pose he keeps the place that the author gave him.
+		if s_Old.pose ~= nil and s_Old.pose.third.isGame then
+			s_Place = m_Add(s_Old.sit, s_Old.stockHips, -1)
+		end
+
+		s_By = s_Old.isOpen and m_Add(s_Place, s_Old.place, -1) or m_Add(m_Add(s_Place, s_Old.stockHips, 1), s_Old.sit, -1)
+	end
+
+	if not s_Old.isCarried and Vec3(s_By.x, s_By.y, s_By.z).magnitude > 0.0005 then
 		s_Change, s_SetError = VehicleSeats:Shift(p_Op, p_Args.vehicle, p_Args.seat, s_By)
 	end
 
@@ -577,7 +832,7 @@ function SeatPoses:Set(p_Op, p_Args)
 		local s_Offset = ZERO
 
 		if s_Pose == nil then
-			s_Offset = m_Add(s_Old.place, s_Old.stockPlace, -1)
+			s_Offset = m_Add(s_Place, s_Old.stockPlace, -1)
 			local s_Stock = GameplayEdits:StockValue(GameplayEdits:OriginalOf(s_Seat), 'SoldierOffset')
 
 			-- The sums are not exact.

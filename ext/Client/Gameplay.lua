@@ -36,6 +36,7 @@ local m_NamesWeapons = {
 	vehicleDamage = true,
 	upgrades = true,
 	otherUpgrades = true,
+	gamePoses = true,
 }
 
 function Gameplay:__init()
