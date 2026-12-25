@@ -1,11 +1,10 @@
 import Vue from 'vue';
-import { loadCatalog, request, withSources } from '@/script/modules/Gameplay';
-import type { GameplayRow, RecordRef } from '@/script/modules/Gameplay';
-import { currentValue, referenceAt, referenceTo } from '@/script/modules/GameplayRecords';
-import type { Owner } from '@/script/modules/GameplayRecords';
-import { asList } from '@/script/modules/VEXT';
-import { damageAt } from '@/script/modules/WeaponData';
-import type { WeaponField } from '@/script/modules/WeaponFields';
+import { loadCatalog, request, withSources } from './Gameplay';
+import type { GameplayRow, RecordRef } from './Gameplay';
+import { currentValue, referenceAt, referenceTo } from './GameplayRecords';
+import type { Owner } from './GameplayRecords';
+import type { GunField } from './GunFields';
+import { asList } from './VEXT';
 
 interface NamedRecord extends RecordRef {
 	name: string;
@@ -17,7 +16,7 @@ interface BodyHit {
 	threshold: number;
 }
 
-// The loaded level's rounds and what a round can show and set off. Every weapon document shares it.
+// The loaded level's rounds and what a round can show and set off. Every document shares it.
 export const ammunition = Vue.observable({
 	// null while they are read. Frozen, so Vue does not observe the rows.
 	rounds: null as readonly GameplayRow[] | null,
@@ -60,7 +59,7 @@ export function roundOf(projectile: Owner) {
 	return undefined;
 }
 
-// What a round does after it leaves the weapon, calculated as the engine does it.
+// What a round does after it leaves the weapon, calculated as the game does it.
 
 export type RoundType = 'bullet' | 'grenade' | 'missile' | 'other';
 
@@ -84,9 +83,6 @@ export interface Flight {
 	end: 'lifetime' | 'ground' | 'rest';
 }
 
-// The height a standing soldier fires from.
-export const launchHeight = 1.6;
-
 const ROUND_TYPES: Record<string, RoundType> = {
 	BulletEntityData: 'bullet',
 	GrenadeEntityData: 'grenade',
@@ -105,8 +101,7 @@ function length(vector: number[]) {
 	return Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
 }
 
-// ServerWeapon::getProjectileInfo rotates Shot.InitialSpeed by lookAtTransform(Shot.InitialDirection). value reads a
-// field of the firing function.
+// Shot.InitialSpeed is relative to Shot.InitialDirection. value reads a field of the firing function.
 export function launchVelocity(value: (field: string) => unknown): Velocity {
 	const vector = (field: string) => ['x', 'y', 'z'].map((axis) => Number(value(field + '.' + axis)));
 	const [x, y, z] = vector('Shot.InitialSpeed');
@@ -131,13 +126,27 @@ export function unpredictable(projectile: Owner) {
 	return '';
 }
 
+// Why players can find that a round does not work.
+export function launchWarnings(projectile: Owner, velocity: Velocity) {
+	if (roundType(projectile) !== 'missile') return [];
+	const warnings: string[] = [];
+	const speed = length([velocity.forward, velocity.up, velocity.side]);
+	const maxSpeed = Number(currentValue(projectile, 'MaxSpeed'));
+	if (speed > maxSpeed)
+		warnings.push(`The weapon launches it at ${Math.round(speed)} m/s, but its highest speed is ${maxSpeed} m/s.`);
+	if (!currentValue(projectile, 'ApplyGravityWhenGuided'))
+		warnings.push('It does not fall until its engine stops. Change that under More settings.');
+	if (!referenceAt(projectile, 'Mesh')) warnings.push('It has no model, so players cannot see it.');
+	return warnings;
+}
+
 const bulletSteps = 200;
-// ServerBulletEntity::getTimeToLive.
+// Seconds that a bullet without a lifetime flies.
 const endlessBullet = 1024;
-// The game never flies a missile or a grenade faster than this.
+// The game slows faster missiles and grenades down to this, in m/s.
 const fastest = 2048;
 
-// BulletEntity::advanceFlight. The first step also covers FirstFrameTravelDistance.
+// The first step also covers FirstFrameTravelDistance.
 function bulletFlight(value: (field: string) => number, velocity: Velocity): Flight {
 	const speed = length([velocity.forward, velocity.up, velocity.side]);
 	const instant = !!value('InstantHit');
@@ -157,6 +166,9 @@ function bulletFlight(value: (field: string) => number, velocity: Velocity): Fli
 	return { points, end: 'lifetime' };
 }
 
+// How many seconds of a flight are calculated.
+const longestFlight = 60;
+
 // The server moves grenades and missiles once per tick, and gravity acts before the move. A sum over ticks therefore
 // falls a little faster than a parabola.
 function steppedFlight(
@@ -164,7 +176,7 @@ function steppedFlight(
 	velocity: Velocity,
 	tick: number,
 	isMissile: boolean,
-	limit: number
+	launchHeight: number
 ): Flight {
 	const gravity = value('Gravity') * tick;
 	const maxSpeed = isMissile ? Math.min(value('MaxSpeed'), fastest) : fastest;
@@ -173,7 +185,7 @@ function steppedFlight(
 		length(v) > 0.000001 ? v.map((c) => (c * speed) / length(v)) : v;
 	const ignition = value('EngineTimeToIgnition');
 	const burnout = ignition + value('EngineTimeToLive');
-	const lifetime = value('TimeToLive') > 0 ? Math.min(value('TimeToLive'), limit) : limit;
+	const lifetime = value('TimeToLive') > 0 ? Math.min(value('TimeToLive'), longestFlight) : longestFlight;
 
 	// Up, forward, side.
 	let speed = cap([velocity.up, velocity.forward, velocity.side]);
@@ -212,13 +224,13 @@ function steppedFlight(
 	return { points, end: 'lifetime' };
 }
 
-// The path of a round fired level by a standing shooter who does not move. A grenade and a missile fly over flat
+// The path of a round fired level at a height by a shooter who does not move. A grenade and a missile fly over flat
 // ground. tick is the length of a server tick.
-export function flightOf(projectile: Owner, velocity: Velocity, tick: number): Flight {
+export function flightOf(projectile: Owner, velocity: Velocity, tick: number, height: number): Flight {
 	const value = (field: string) => Number(currentValue(projectile, field));
 	const type = roundType(projectile);
 	if (type === 'bullet') return bulletFlight(value, velocity);
-	return steppedFlight(value, velocity, tick, type === 'missile', 60);
+	return steppedFlight(value, velocity, tick, type === 'missile', height);
 }
 
 // The point of a flight at a time.
@@ -235,6 +247,14 @@ export function pointAt(flight: Flight, time: number): FlightPoint {
 		distance: from.distance + (to.distance - from.distance) * share,
 		height: from.height + (to.height - from.height) * share
 	};
+}
+
+// The damage of a bullet at a distance: the same before the falloff, in a straight line inside it, and the same after it.
+// A falloff without a length jumps to the end damage.
+function damageAt(distance: number, start: number, end: number, from: number, to: number) {
+	if (distance < from) return start;
+	if (to - from < 1e-6 || distance >= to) return end;
+	return start + ((end - start) * (distance - from)) / (to - from);
 }
 
 function hitValue(projectile: Owner, distance: number) {
@@ -268,12 +288,12 @@ function hitNote(projectile: Owner) {
 
 export interface FieldGroup {
 	title: string;
-	fields: WeaponField[];
+	fields: GunField[];
 }
 
-type FieldRest = Partial<WeaponField>;
+type FieldRest = Partial<GunField>;
 
-function field(id: string, label: string, owner: WeaponField['owner'], path: string, rest: FieldRest): WeaponField {
+function field(id: string, label: string, owner: GunField['owner'], path: string, rest: FieldRest): GunField {
 	return { id, part: 'ammunition', label, owner, field: path, ...rest };
 }
 
@@ -370,7 +390,7 @@ export const ammunitionGroups: FieldGroup[] = [
 ];
 
 // Shown with the choice of an explosion.
-export const explosionFields: WeaponField[] = [
+export const explosionFields: GunField[] = [
 	field('blastDamage', 'Explosion damage', 'explosion', 'BlastDamage', amount),
 	field('blastInner', 'Full damage within', 'explosion', 'InnerBlastRadius', metres),
 	field('blastRadius', 'No damage beyond', 'explosion', 'BlastRadius', metres),
@@ -387,7 +407,7 @@ export const explosionFields: WeaponField[] = [
 ];
 
 // Under More settings.
-export const launchDetailFields: WeaponField[] = [
+export const launchDetailFields: GunField[] = [
 	field('startSide', 'Starts, to the left', 'primary', 'Shot.InitialPosition.x', {
 		...metres,
 		step: 0.01,
@@ -413,7 +433,7 @@ export const launchDetailFields: WeaponField[] = [
 	})
 ];
 
-// For a bullet whose model starts at the magazine (ClientBulletEntity::calculateVisualTransform).
+// For a bullet whose model starts at the magazine.
 export const convergeField = field('converge', 'Model joins the shot after', 'projectile', 'VisualConvergeDistance', {
 	...metres,
 	hint:
@@ -421,6 +441,6 @@ export const convergeField = field('converge', 'Model joins the shot after', 'pr
 		'At this distance from the player the model is on the path of the shot.'
 });
 
-export const ammunitionFields: WeaponField[] = ammunitionGroups
+export const ammunitionFields: GunField[] = ammunitionGroups
 	.flatMap((group) => group.fields)
 	.concat(explosionFields, launchDetailFields, convergeField);

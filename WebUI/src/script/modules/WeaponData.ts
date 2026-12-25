@@ -1810,11 +1810,3 @@ export function unknownLeaves(owner: Owner, specs: FieldSpec[]) {
 	walk(owner.instance.fields, '', 0);
 	return leaves;
 }
-
-// Base damage per projectile at a distance, as the engine's BulletEntity computes it: held before the falloff start,
-// linear inside the interval, held after the end. A span below 1e-6 jumps to the end damage at the start.
-export function damageAt(distance: number, start: number, end: number, from: number, to: number) {
-	if (distance < from) return start;
-	if (to - from < 1e-6 || distance >= to) return end;
-	return start + ((end - start) * (distance - from)) / (to - from);
-}

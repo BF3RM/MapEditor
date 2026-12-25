@@ -15,7 +15,7 @@ import type { Attachment } from '@/script/modules/WeaponData';
 import { attachmentId } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { isAmmunition, modifierOf, ownAmmunition } from './AttachmentChanges';
-import { readAmmunition, roundOf } from './WeaponAmmunition';
+import { readAmmunition, roundOf } from '@/script/modules/Ammunition';
 
 // The attachments with which players do not get the damage and launch speed of the weapon.
 @Component

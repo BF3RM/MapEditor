@@ -74,15 +74,15 @@ import { currentValue, fieldAt, restoreField, targetOf } from '@/script/modules/
 import type { RefValue } from '@/script/modules/GameplayRecords';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import { describePress, modeOptions } from '@/script/modules/GunFields';
 import {
-	describePress,
 	fieldNumber,
 	fieldsOf,
 	isUsed,
-	modeOptions,
 	namedKeys,
 	stanceFields,
 	weaponField,
+	weaponValues,
 	zoomLevelCount
 } from '@/script/modules/WeaponFields';
 import type { Stance } from '@/script/modules/WeaponFields';
@@ -114,7 +114,7 @@ export default class WeaponSettings extends Vue {
 
 	get press() {
 		const shown = this.document.model!.primary && (this.part === 'weapon' || this.part === 'firing');
-		return shown ? describePress(this.document) : '';
+		return shown ? describePress(weaponValues(this.document)) : '';
 	}
 
 	get allFields() {
@@ -139,7 +139,7 @@ export default class WeaponSettings extends Vue {
 		return stanceFields(this.stance, this.stanceAimed);
 	}
 
-	// The modes after the default one, as the engine's Function::setFireMode reads them.
+	// The modes after the default one, as the game reads them.
 	get selectable(): number[] {
 		const modes = currentValue(this.document.model!.primary!, modeList);
 		return Array.isArray(modes) ? modes.map(Number) : [];

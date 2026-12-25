@@ -55,7 +55,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import type { GameplayLink } from '@/script/modules/Gameplay';
 import { currentValue, follow, readLink, sameInstance } from '@/script/modules/GameplayRecords';
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
-import { launchVelocity } from './Weapon/WeaponAmmunition';
+import { launchVelocity } from '@/script/modules/Ammunition';
 import { chartLeft, chartRight, drawChart } from '@/script/modules/Chart';
 
 interface Shot {
@@ -82,14 +82,14 @@ function launch(data: Owner, gun: Owner | null): Shot {
 	const instant = !!currentValue(data, 'InstantHit');
 	const gravity = Number(currentValue(data, 'Gravity')) || 0;
 	const timeToLive = Number(currentValue(data, 'TimeToLive'));
-	// ServerBulletEntity::getTimeToLive.
+	// A bullet without a lifetime flies this many seconds.
 	const lifetime = timeToLive > 0.000001 ? timeToLive : 1024;
 	const extra = instant ? 0 : Number(currentValue(data, 'FirstFrameTravelDistance')) || 0;
 	const first = speed > 0 ? extra / speed : 0;
 	return { forward, up, side, speed, instant, gravity, lifetime, first, range: forward * (lifetime + first) };
 }
 
-// ServerBulletEntity moves under constant gravity over the elapsed time, after FirstFrameTravelDistance along the
+// A bullet moves under constant gravity over the elapsed time, after FirstFrameTravelDistance along the
 // launch velocity at time 0. An instant hit is one ray without gravity.
 function sample(shot: Shot, distance: number) {
 	const travel = distance / shot.forward;

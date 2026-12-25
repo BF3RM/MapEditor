@@ -135,11 +135,12 @@ import {
 	explosionFields,
 	launchDetailFields,
 	launchVelocity,
+	launchWarnings,
 	readAmmunition,
 	roundOf,
 	roundType,
 	rowType
-} from './WeaponAmmunition';
+} from '@/script/modules/Ammunition';
 import Picker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import WeaponFieldRow from './WeaponFieldRow.vue';
@@ -397,21 +398,8 @@ export default class WeaponAmmunition extends Vue {
 	}
 
 	get warnings() {
-		const projectile = this.projectile!;
-		if (this.type !== 'missile') return [];
-		const warnings: string[] = [];
 		const velocity = launchVelocity((field) => currentValue(this.document.model!.primary!, field));
-		const speed = Math.sqrt(velocity.forward ** 2 + velocity.up ** 2 + velocity.side ** 2);
-		const maxSpeed = Number(currentValue(projectile, 'MaxSpeed'));
-		if (speed > maxSpeed) {
-			warnings.push(
-				`The weapon launches it at ${Math.round(speed)} m/s, but its highest speed is ${maxSpeed} m/s.`
-			);
-		}
-		if (!currentValue(projectile, 'ApplyGravityWhenGuided'))
-			warnings.push('It does not fall until its engine stops. Change that under More settings.');
-		if (!referenceAt(projectile, 'Mesh')) warnings.push('It has no model, so players cannot see it.');
-		return warnings;
+		return launchWarnings(this.projectile!, velocity);
 	}
 
 	assign(value: string) {

@@ -22,7 +22,8 @@ import { fieldKey } from '@/script/modules/Gameplay';
 import { targetOf } from '@/script/modules/GameplayRecords';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { firingSettings, readField, reloadSettings, shortNumber, weaponField } from '@/script/modules/WeaponFields';
+import { firingSettings, reloadSettings, shortNumber } from '@/script/modules/GunFields';
+import { readField, weaponField, weaponValues } from '@/script/modules/WeaponFields';
 import { fireModes, firingSequence, reloadCycles, reloadTypes } from '@/script/modules/WeaponTiming';
 import type { FiringSettings, ReloadSettings } from '@/script/modules/WeaponTiming';
 import Track from './WeaponTimelineTrack.vue';
@@ -196,26 +197,26 @@ export default class WeaponTimeline extends Vue {
 	get message() {
 		if (!this.document.model!.primary) return 'This weapon has no firing data.';
 		if (this.isReload) return this.capacity > 0 ? '' : 'This weapon never reloads.';
-		return firingSettings(this.document).mode === fireModes.detonated
+		return firingSettings(weaponValues(this.document)).mode === fireModes.detonated
 			? 'The detonator fires this weapon, so there is no timeline.'
 			: '';
 	}
 
 	get capacity() {
-		return firingSettings(this.document).loaded;
+		return firingSettings(weaponValues(this.document)).loaded;
 	}
 
 	get caption() {
 		if (this.isReload) return 'Reload';
-		const { mode } = firingSettings(this.document);
+		const { mode } = firingSettings(weaponValues(this.document));
 		if (mode === fireModes.automatic) return 'Holding the trigger';
 		return mode === fireModes.hold ? 'Hold, then let go' : 'One press';
 	}
 
 	timeline(changed: Record<string, number>): Timeline {
-		if (!this.isReload) return firing({ ...firingSettings(this.document), ...changed });
+		if (!this.isReload) return firing({ ...firingSettings(weaponValues(this.document)), ...changed });
 		const loaded = Math.min(this.start, this.capacity - 1);
-		return reload({ ...reloadSettings(this.document, loaded), ...changed });
+		return reload({ ...reloadSettings(weaponValues(this.document), loaded), ...changed });
 	}
 
 	get shown() {

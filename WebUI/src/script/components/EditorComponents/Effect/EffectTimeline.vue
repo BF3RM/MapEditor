@@ -60,7 +60,7 @@ import { editEffect } from '@/script/modules/EffectDocumentState';
 import type { EffectDocumentState, EffectEdit } from '@/script/modules/EffectDocumentState';
 import { effectRows, processorOf } from '@/script/modules/EffectRows';
 import type { EffectRow } from '@/script/modules/EffectRows';
-import { shortNumber } from '@/script/modules/WeaponFields';
+import { shortNumber } from '@/script/modules/GunFields';
 
 type Part = 'start' | 'length' | 'tail';
 

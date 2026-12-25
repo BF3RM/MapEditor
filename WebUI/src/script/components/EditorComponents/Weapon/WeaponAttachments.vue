@@ -326,7 +326,7 @@ import {
 } from './AttachmentChanges';
 import type { AttachmentChange } from './AttachmentChanges';
 import FilePicker from './AuthorFilePicker.vue';
-import { ammunition, readAmmunition } from './WeaponAmmunition';
+import { ammunition, readAmmunition } from '@/script/modules/Ammunition';
 import WeaponAmmunitionPicker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import { dragged, movableObjects, moveObjects, placeHandle, placementOf, storedPlacementOf } from './WeaponAttachments';
