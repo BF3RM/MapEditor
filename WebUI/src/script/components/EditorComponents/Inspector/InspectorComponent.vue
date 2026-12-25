@@ -164,6 +164,35 @@
 						</div>
 					</div>
 
+					<div
+						v-if="hasDestruction && shows('Destruction', ['Health', 'Destroyed', 'Can be destroyed'])"
+						class="section"
+					>
+						<div class="section-head" @click="toggle('destruction')">
+							<span class="fx-caret" :class="{ open: !collapsed.destruction }"></span>
+							Destruction
+						</div>
+						<div v-if="!collapsed.destruction" class="section-body">
+							<Promised :promise="partition">
+								<template v-slot:pending><div class="hint">Loading...</div></template>
+								<template v-slot:rejected="error"
+									><div class="error">{{ error.message }}</div></template
+								>
+								<template v-slot="data">
+									<destruction-inspector
+										v-if="data && data.primaryInstance"
+										:key="objectGuid"
+										:blueprint="data"
+										:gameObject="target"
+										:overrides="target.EBXOverrides"
+										@input="onRecords"
+										@remove="onRecordsRemoved"
+									/>
+								</template>
+							</Promised>
+						</div>
+					</div>
+
 					<div class="section">
 						<div class="section-head" @click="toggle(propertiesSection)">
 							<span class="fx-caret" :class="{ open: !collapsed[propertiesSection] }"></span>
@@ -244,12 +273,13 @@ import SetVariationCommand from '@/script/commands/SetVariationCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
 import { SetTransformCommand } from '@/script/commands/SetTransformCommand';
-import SetEBXFieldCommand, { recordEdit } from '@/script/commands/SetEBXFieldCommand';
+import SetEBXFieldCommand, { dropEdit, IEbxEdit, recordEdit } from '@/script/commands/SetEBXFieldCommand';
 import { describe, IEbxRecordDraft, withId, withSteps } from '@/script/modules/StructuralOverrides';
 import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
 import { gameplayKind } from '@/script/types/Blueprint';
 import { openingOf } from '@/script/modules/OpenObject';
 import { GameObject } from '@/script/types/GameObject';
+import DestructionInspector from './DestructionInspector.vue';
 import MaterialInspector from './MaterialInspector.vue';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from './EBXComponents/ReferenceProperty.vue';
@@ -265,6 +295,7 @@ import { assetNameOf, prefabAbove, recipeOf } from '@/script/modules/BlueprintAs
 		LinearTransformControl,
 		ArrayProperty,
 		ReferenceProperty,
+		DestructionInspector,
 		MaterialInspector,
 		Promised,
 		Search
@@ -294,6 +325,7 @@ export default class InspectorComponent extends EditorComponent {
 		behavior: false,
 		prefab: false,
 		materials: false,
+		destruction: true,
 		properties: false,
 		vehicleProperties: true,
 		advanced: true
@@ -367,6 +399,10 @@ export default class InspectorComponent extends EditorComponent {
 
 	get holdsLevelObjects(): boolean {
 		return ['WorldPartData', 'SubWorldData'].includes(this.target!.blueprintCtrRef.typeName);
+	}
+
+	get hasDestruction(): boolean {
+		return this.target!.blueprintCtrRef.typeName === 'ObjectBlueprint';
 	}
 
 	get variations(): { hash: number; name: string }[] {
@@ -597,6 +633,27 @@ export default class InspectorComponent extends EditorComponent {
 		const name = 'Change ' + describe(withId(record)).label + ' of ' + target.getCleanName();
 		window.editor.execute(new SetEBXFieldCommand(target.guid, [recordEdit(target, record)], name));
 		this.$forceUpdate();
+	}
+
+	// Several records of the object as one step. Their paths start at the object of the blueprint.
+	onRecords(drafts: IEbxRecordDraft[], name: string) {
+		const target = this.target!;
+		const edits = drafts.map((draft) => recordEdit(target, withSteps(['object'], draft)));
+		this.sendEdits(target, edits, name);
+	}
+
+	onRecordsRemoved(drafts: IEbxRecordDraft[], name: string) {
+		const target = this.target!;
+		const edits = drafts.map((draft) => dropEdit(target, withId(withSteps(['object'], draft)).id));
+		this.sendEdits(target, edits, name);
+	}
+
+	private sendEdits(target: GameObject, edits: IEbxEdit[], name: string) {
+		const changes = edits.filter(({ record, expect }) => JSON.stringify(record) !== JSON.stringify(expect));
+		if (changes.length) {
+			window.editor.execute(new SetEBXFieldCommand(target.guid, changes, name + ': ' + target.getCleanName()));
+			this.$forceUpdate();
+		}
 	}
 }
 </script>
