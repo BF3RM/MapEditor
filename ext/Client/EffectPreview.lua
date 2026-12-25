@@ -341,7 +341,7 @@ function EffectPreview:_Place(p_Request)
 		local s_Placement = GameplayPreview.PlacementOf(p_Request.asset.partition, p_Request.asset.instance)
 
 		if s_Placement == nil then
-			return nil, 'The weapon is not shown in the preview.'
+			return nil, 'The model is not shown in the preview.'
 		end
 
 		return function(p_Distance)

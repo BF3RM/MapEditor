@@ -334,7 +334,7 @@ function AssetFactory:BuildRefusal(p_Member)
 	local s_Name = tostring(p_Member.label or s_Blueprint.name)
 
 	if s_Blueprint:Is('VehicleBlueprint') then
-		return 'A wire cannot end at the vehicle ' .. s_Name .. '. Add a VehicleSpawnReferenceObjectData for it and wire that.'
+		return 'A wire cannot end at the vehicle ' .. s_Name .. '.'
 	elseif Placeholders:IsPlaceholderBlueprint(s_Blueprint.name) then
 		return 'A wire cannot end at ' .. s_Name .. ', because the editor cannot run this part of a game mode.'
 	elseif p_Member.isEnabled == false or next(p_Member.overrides or {}) ~= nil or next(p_Member.parts or {}) ~= nil then
@@ -475,7 +475,8 @@ function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth, p_IsPreview)
 	end
 
 	if s_DC == nil then
-		return nil, 'blueprint ' .. tostring(p_Ref.name or p_Ref.instanceGuid) .. ' is not loaded on this realm'
+		return nil, 'This level and game mode do not have ' .. tostring(p_Ref.name or p_Ref.instanceGuid) ..
+			'. Another game mode may have it.'
 	end
 
 	if not s_DC:Is('Blueprint') then
@@ -531,6 +532,12 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 
 	if not s_IsReference and not s_New:Is('GameObjectData') then
 		return nil, s_TypeName .. ' is not a GameObjectData; a prefab member must be one'
+	end
+
+	-- A spawner takes its place from the reference that places its blueprint, and the clients need network ids for both.
+	-- A prefab that the editor places has neither, so the clients stop when the first vehicle comes.
+	if s_New:Is('SpawnReferenceObjectData') then
+		return nil, 'A prefab cannot have a spawner. Give a vehicle its place in the vehicle editor.'
 	end
 
 	-- Stock members of a prefab carry their position in the blueprint (0 is the blueprint, members
@@ -654,6 +661,21 @@ function AssetFactory:BuiltMembers(p_Members, p_Connections, p_IsPreview)
 	return s_Built
 end
 
+---Puts the blueprint into the partition of a member that only the game mode has, if there is one. The objects of a
+---blueprint get their collision from the part of the level that has the blueprint, and the server stops without it.
+local function JoinGameMode(p_Blueprint)
+	for _, l_Member in pairs(p_Blueprint.objects) do
+		local s_Source = l_Member:Is('ReferenceObjectData') and ReferenceObjectData(l_Member).blueprint
+		local s_Partition = s_Source and s_Source.partitionGuid and ResourceManager:FindDatabasePartition(s_Source.partitionGuid)
+
+		if s_Partition and s_Partition.compartment > ResourceCompartment.ResourceCompartment_Game and
+			s_Partition.compartment < ResourceCompartment.ResourceCompartment_Dynamic_ClientOnly_Begin_ then
+			EbxEdits.AddToPartition(p_Blueprint, s_Source)
+			return
+		end
+	end
+end
+
 ---Build the blueprint of the recipe's CURRENT version on this realm (cached per version guid).
 ---@return DataContainer|nil blueprint, string|nil err
 function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
@@ -701,7 +723,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		local s_DC, s_MemberErr = self:BuildMember(s_VersionGuid, l_Member, i, s_Pins, p_Depth, p_IsPreview)
 
 		if s_DC == nil then
-			return nil, 'member ' .. tostring(l_Member.key) .. ': ' .. tostring(s_MemberErr)
+			return nil, 'Part ' .. tostring(l_Member.label or l_Member.key) .. ': ' .. tostring(s_MemberErr)
 		end
 
 		s_ByKey[tostring(l_Member.key):upper()] = s_DC
@@ -768,6 +790,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		s_Blueprint.interfaceHasConnections = ME_CONFIG.ASSET_INTERFACE_HAS_CONNECTIONS ~= false
 	end
 
+	JoinGameMode(s_Blueprint)
 	self:Anchor(s_VersionGuid, s_Blueprint, s_Pins)
 
 	self.m_Built[s_VersionGuid] = s_Blueprint

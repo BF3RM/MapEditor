@@ -19,7 +19,6 @@ list of File > Open Project (reopen the window) and loads like one saved in game
     gameplayEdits     project_edits        gameplay field edits and duplicates (module gameplay)
     levelConnections  project_edits        level connection edits per owner (module connections)
     blueprintRecords  project_edits        shared records of blueprints, Apply to Blueprint (module blueprint)
-    vehicleParts      project_edits        vehicle part entries (module parts)
 
 A file older than save version 0.2.0 keeps its version, and the editor converts it when it reads the project.
 
@@ -41,8 +40,8 @@ SAVE_VERSION = '0.2.0'   # ext/Server/ProjectManager.lua SAVE_VERSION; older fil
 TERRAIN_EXTRA_COLUMNS = {'layer': 'INTEGER', 'material': 'INTEGER', 'source': 'TEXT'}
 
 SCHEMA = [
-    # the editor's own CREATE statements (DataBaseManager, TerrainEditManager, AssetManager,
-    # VehiclePartManager), so a fresh database works too
+    # the editor's own CREATE statements (DataBaseManager, TerrainEditManager, AssetManager),
+    # so a fresh database works too
     '''CREATE TABLE IF NOT EXISTS project_header (id INTEGER PRIMARY KEY AUTOINCREMENT, project_name TEXT,
        map_name TEXT, gamemode_name TEXT, required_bundles TEXT, timestamp INTEGER, save_version TEXT)''',
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_project_name ON project_header(project_name)',
@@ -59,8 +58,6 @@ SCHEMA = [
        source TEXT)''',
     '''CREATE TABLE IF NOT EXISTS project_assets (id INTEGER PRIMARY KEY AUTOINCREMENT, project_header_id INTEGER,
        name TEXT, recipe_json TEXT)''',
-    '''CREATE TABLE IF NOT EXISTS project_vehicle_parts (id INTEGER PRIMARY KEY AUTOINCREMENT, header_id INTEGER,
-       blueprint_guid TEXT, blueprint_name TEXT, data TEXT)''',
     '''CREATE TABLE IF NOT EXISTS project_dependencies (id INTEGER PRIMARY KEY AUTOINCREMENT,
        project_header_id INTEGER REFERENCES project_header(id) ON DELETE CASCADE, partition_guid TEXT, name TEXT,
        type TEXT, source TEXT, bundles_json TEXT, revision TEXT)''',
@@ -76,14 +73,14 @@ SCHEMA = [
 # (table, header-id column) of every per-project table, cleared before a replace
 PROJECT_TABLES = [('project_data', 'project_header_id'), ('project_ebx', 'project_header_id'),
                   ('project_blueprint_layer', 'project_header_id'), ('project_terrain_edits', 'header_id'),
-                  ('project_assets', 'project_header_id'), ('project_vehicle_parts', 'header_id'),
+                  ('project_assets', 'project_header_id'),
                   ('project_dependencies', 'project_header_id'), ('project_shaders', 'project_header_id'),
                   ('project_gameplay_edits', 'header_id'), ('project_level_connections', 'header_id'),
                   ('project_edits', 'header_id')]
 
 # project_edits.module -> export key (ext/Server/GameplayProject.lua).
 RECORD_EXPORT_KEYS = {'gameplay': 'gameplayEdits', 'connections': 'levelConnections',
-                      'blueprint': 'blueprintRecords', 'parts': 'vehicleParts'}
+                      'blueprint': 'blueprintRecords'}
 
 
 def compact(value):

@@ -32,6 +32,7 @@ function InstanceParser:RegisterVars()
 
 	self.m_BlueprintInstances = {}
 	self.m_PrimaryInstances = {}
+	self.m_Owners = {}
 	self.m_LevelDatas = {}
 end
 
@@ -63,6 +64,16 @@ function InstanceParser:GetScatterMeshes()
 	end
 
 	return s_Meshes
+end
+
+---The blueprint that p_InstanceGuid belongs to: the one it was copied for, or the primary instance of its partition.
+---@return string|nil
+function InstanceParser:GetOwner(p_InstanceGuid)
+	return self.m_Owners[tostring(p_InstanceGuid)] or self.m_PrimaryInstances[self:GetPartition(p_InstanceGuid) or '']
+end
+
+function InstanceParser:SetOwner(p_InstanceGuid, p_BlueprintGuid)
+	self.m_Owners[tostring(p_InstanceGuid)] = tostring(p_BlueprintGuid)
 end
 
 function InstanceParser:GetLevelDatas()

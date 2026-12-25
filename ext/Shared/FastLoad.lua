@@ -4,7 +4,6 @@ FastLoad = class 'FastLoad'
 
 ---@type number
 local m_InitialSimFPS = nil
-local m_InitialGCPause = nil
 
 local function _SetSimFPS()
 	---@type DataContainer|GameTimeSettings|nil
@@ -23,11 +22,6 @@ local function _SetSimFPS()
 end
 
 local function _ResetLoadSettings()
-	if m_InitialGCPause ~= nil then
-		collectgarbage("setpause", m_InitialGCPause)
-		m_InitialGCPause = nil
-	end
-
 	if m_InitialSimFPS == nil then
 		return
 	end
@@ -46,11 +40,9 @@ end
 ---@param p_GameMode string
 ---@param p_IsDedicatedServer boolean
 function FastLoad:OnLoadResources(p_LevelName, p_GameMode, p_IsDedicatedServer)
-	-- Use Lua's default pause while building the level index. The engine's short pause
-	-- makes the collector repeatedly scan the growing set of live objects.
-	if m_InitialGCPause == nil then
-		m_InitialGCPause = collectgarbage("setpause", 200)
-	end
+	-- Use Lua's default pause. With the short pause of the engine the collector scans all data of the editor again each
+	-- time it grew by 5%, which stops the game for a moment, also after the load when the client makes many pictures.
+	collectgarbage("setpause", 200)
 
 	_SetSimFPS()
 end

@@ -75,7 +75,8 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { assetAnimation, holdAtEnd, playClip, scrub, togglePlay } from '@/script/modules/GameplayAnimationState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { fieldNumber, shortNumber } from '@/script/modules/WeaponFields';
+import { shortNumber } from '@/script/modules/GunFields';
+import { fieldNumber } from '@/script/modules/WeaponFields';
 import {
 	gameMarkers,
 	isContact,
@@ -257,7 +258,7 @@ export default class WeaponMotionTimeline extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .timeline {
 	height: 100%;

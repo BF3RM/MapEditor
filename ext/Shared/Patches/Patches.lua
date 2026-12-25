@@ -55,9 +55,17 @@ function Patches:OnPartitionLoaded(p_Partition)
 		elseif l_Instance:Is('SequenceEntityData') then
 			SequencePatcher:PatchSequence(l_Instance)
 		elseif l_Instance:Is('HealthStateData') then
-			HealthStatePatcher:PatchHealthStateData(l_Instance)
+			-- The doors and windows of vehicles break as in the game, because their author tests them here.
+			local s_Primary = p_Partition.primaryInstance
+
+			if s_Primary == nil or not s_Primary:Is('VehicleBlueprint') then
+				HealthStatePatcher:PatchHealthStateData(l_Instance)
+			end
 		elseif l_Instance:Is('MeshProxyEntityData') then
-			MeshProxyPatcher:Patch(l_Instance)
+			-- A vehicle shows its cockpit only when it is still a mesh proxy.
+			if not p_Partition.name:lower():find('^vehicle') then
+				MeshProxyPatcher:Patch(l_Instance)
+			end
 		elseif l_Instance:Is('DynamicModelEntityData') then
 			DynamicModelPatcher:Patch(l_Instance)
 		elseif l_Instance:Is('VegetationTreeEntityData') then

@@ -29,13 +29,14 @@ import type { SelectOption } from '@/script/components/widgets/SelectMenu.vue';
 import { close, connect } from '@/script/modules/AssetSession';
 import { noRecord } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
-import { referenceAt } from '@/script/modules/WeaponData';
+import { referenceAt } from '@/script/modules/GameplayRecords';
 import type { Attachment } from '@/script/modules/WeaponData';
 import { attachmentId } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import { fireFields, isFlash, loadedEffects, stockEffect } from '../Gameplay/Effects';
 import { holdOf, holds, isAmmunition, modifierOf } from './AttachmentChanges';
 import { resolveEffective, runAttachmentOp } from './WeaponAttachments';
-import { fireFields, isFlash, loadedEffects, soundsAndEffects, stockEffect } from './WeaponEffects';
+import { soundsAndEffects } from './WeaponEffects';
 import { gameMotions, playMotion, readMotions } from './WeaponMotions';
 
 type FireValue = 'weapon' | 'own' | 'none';
@@ -194,8 +195,8 @@ export default class WeaponAttachmentOwn extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 @include line;
 @include label;

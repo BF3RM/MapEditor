@@ -94,7 +94,7 @@ export default class WeaponPlay extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .weapon-play {
 	display: flex;

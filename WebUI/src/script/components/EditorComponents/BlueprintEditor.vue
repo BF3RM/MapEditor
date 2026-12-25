@@ -1103,7 +1103,8 @@ export default class BlueprintEditor extends Vue {
 				instanceGuid: blueprint.instanceGuid.toString(),
 				partitionGuid: blueprint.partitionGuid.toString(),
 				name: blueprint.name
-			}
+			},
+			variation: blueprint.getDefaultVariation()
 		});
 		this.selectComponent(id);
 	}

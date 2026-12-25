@@ -7,14 +7,15 @@ import { runOp, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply } from '@/script/modules/Gameplay';
 import {
 	currentValue,
-	firesBlueprint,
 	follow,
 	guidOf,
 	isEmptyReference,
 	referenceTo,
 	sameInstance
-} from '@/script/modules/WeaponData';
-import type { Attachment, Owner, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
+} from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
+import { firesBlueprint } from '@/script/modules/WeaponData';
+import type { Attachment, WeaponModel, WeaponOwner } from '@/script/modules/WeaponData';
 import { previewedAttachments } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 
@@ -360,7 +361,7 @@ export function fromMatrix(matrix: Matrix4): PreviewTransform {
 
 const DEGREES = 180 / Math.PI;
 
-function toPlacement(transform: PreviewTransform): Placement {
+export function toPlacement(transform: PreviewTransform): Placement {
 	const matrix = toMatrix(transform);
 	const angles = new Euler().setFromRotationMatrix(matrix, 'YXZ');
 	const position = new Vector3().setFromMatrixPosition(matrix);
@@ -372,6 +373,12 @@ function toPlacement(transform: PreviewTransform): Placement {
 		tilt: angles.x * DEGREES,
 		roll: angles.z * DEGREES
 	};
+}
+
+export function matrixOf({ forward, up, right, turn, tilt, roll }: Placement) {
+	return new Matrix4()
+		.makeRotationFromEuler(new Euler(tilt / DEGREES, turn / DEGREES, roll / DEGREES, 'YXZ'))
+		.setPosition(-right / 100, up / 100, forward / 100);
 }
 
 // The attachment sits where its first object does.
@@ -386,11 +393,7 @@ export function storedPlacementOf(objects: Owner[]) {
 
 // The transforms that move all objects together so that the first one is at placement.
 export function moveObjects(objects: Owner[], placement: Placement) {
-	const angles = new Euler(placement.tilt / DEGREES, placement.turn / DEGREES, placement.roll / DEGREES, 'YXZ');
-	const moved = new Matrix4()
-		.makeRotationFromEuler(angles)
-		.setPosition(-placement.right / 100, placement.up / 100, placement.forward / 100)
-		.multiply(toMatrix(transformOf(objects[0])!).invert());
+	const moved = matrixOf(placement).multiply(toMatrix(transformOf(objects[0])!).invert());
 
 	return objects.map((object) => ({
 		object: referenceTo(object),

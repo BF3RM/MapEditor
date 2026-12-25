@@ -6,7 +6,7 @@ local started = false
 -- The Rime inspections that wait for a result, by job. The asset compiler runs them one after the other.
 local inspections = {}
 -- The level build in progress, for Test Build: { job, player, data, request, where, superbundles, header, transactions,
--- changes }. job is nil while Rime makes the bundle with the placed objects.
+-- changes, map }. job is nil while Rime makes the bundle with the placed objects. map is the name of a new map.
 local levelBuild
 -- The bundle with the placed objects of the last build: {files, bytes}. A build of the same objects uses it again.
 local objectBundle
@@ -32,7 +32,11 @@ end
 local function startCompiler()
 	if not started and AssetCompiler ~= nil then
 		started = AssetCompiler:Start()
-		if started then AuthoringProject:CompilerStarted() end
+		if started then
+			-- An older VU has no such function and keeps every file.
+			if AssetCompiler.DeleteUnsavedFiles ~= nil then AssetCompiler:DeleteUnsavedFiles() end
+			AuthoringProject:CompilerStarted()
+		end
 	end
 end
 
@@ -156,12 +160,20 @@ local function buildObjects(build)
 
 	build.superbundles = {objectBundle.files}
 	levelBuild.superbundles = build.superbundles
-	levelBuild.where = levelBuild.where .. string.format('\nThe placed objects that this level does not have add %.1f MB, ' ..
+	levelBuild.where = levelBuild.where .. string.format('\nThe objects and textures that this level does not have add %.1f MB, ' ..
 		'which every player downloads.', objectBundle.bytes / 1048576)
 	submitLevelBuild(json.encode(build))
 end
 
-local function buildProject(player, name)
+-- The build is what Test Build plays from now on. report is Rime's, or nil.
+local function setTestBuild(report)
+	local build = levelBuild
+	levelBuild = nil
+	BuildTest:SetBuild(BuildTest.WithWorld(build.data, report), build.header, build.transactions, build.changes, build.request,
+		build.superbundles)
+end
+
+local function buildProject(player, name, isForTest)
 	if type(name) ~= 'string' or not name:find('%S') then
 		return 'Enter a project name.'
 	end
@@ -191,6 +203,7 @@ local function buildProject(player, name)
 	end
 	local text = json.encode(build)
 	local header = ProjectManager.m_CurrentProjectHeader
+	local map = build.level and build.level.level
 	local request = build.level and BuildTest.UseEditorMap(build, header.mapName)
 	levelBuild = {
 		player = player.name,
@@ -199,9 +212,17 @@ local function buildProject(player, name)
 		where = build.where,
 		header = {id = header.id, timeStamp = header.timeStamp, mapName = header.mapName, gameModeName = header.gameModeName},
 		transactions = #ServerTransactionManager.m_Transactions,
-		changes = BuildTest.m_Changes
+		changes = BuildTest.m_Changes,
+		map = map
 	}
+	-- The test of a new map does not use the mod: Rime makes the map again under the name of the editor's level.
+	if isForTest and request then
+		setTestBuild()
+		projectResult(player, 'success', 'Project saved.')
+		return
+	end
 	projectResult(player, 'building', 'Project saved. Building the playable mod on the server.')
+	LevelLight:Forget()
 
 	if build.objects then
 		buildObjects(build)
@@ -210,8 +231,8 @@ local function buildProject(player, name)
 	end
 end
 
-NetEvents:Subscribe('ProjectManager:Build', function(player, name)
-	local ok, reason, retry = pcall(buildProject, player, name)
+NetEvents:Subscribe('ProjectManager:Build', function(player, name, isForTest)
+	local ok, reason, retry = pcall(buildProject, player, name, isForTest)
 	if not ok then
 		print('Project build failed: ' .. tostring(reason))
 		reason = 'Could not prepare the project. See the server log.'
@@ -226,12 +247,11 @@ local function finishLevelBuild(result)
 		return
 	end
 	local build = levelBuild
-	levelBuild = nil
+	setTestBuild(result.report)
+	LevelLight:Built(build, result.path)
 	local player = PlayerManager:GetPlayerByName(build.player)
 
 	local report = result.report and AssetCompiler:JsonFields(result.report, {'warnings'}) or {}
-	BuildTest:SetBuild(BuildTest.WithWorld(build.data, result.report), build.header, build.transactions, build.changes, build.request,
-		build.superbundles)
 	for _, warning in ipairs(report.warnings and json.decode(report.warnings) or {}) do
 		print('Warning of the build: ' .. warning)
 	end
@@ -388,13 +408,18 @@ local function handleBlender(player, request)
 		answer(500, message(missing))
 	elseif route == 'GET /weapons' then
 		answer(200, listWeapons())
+	elseif route == 'GET /vehicles' then
+		answer(200, VehicleReceive:List(player))
+	elseif route == 'POST /seats' then
+		SeatPoses:Describe(request.body, answer)
 	elseif route == 'POST /inspect' then
 		local ok, reason = startInspection(request.body, {callback = answer})
 		if not ok then answer(503, message(reason)) end
-	elseif route == 'POST /weapon' then
+	elseif route == 'POST /weapon' or route == 'POST /vehicle' or route == 'POST /seat' then
+		local receiver = route == 'POST /weapon' and WeaponReceive or route == 'POST /seat' and SeatPoses or VehicleReceive
 		-- The collector does work for every new byte, which doubles the time for a file of many megabytes.
 		WithLuaCollectorPaused(function()
-			WeaponReceive:Receive(player, request.body, function(status, body)
+			receiver:Receive(player, request.body, function(status, body)
 				local current = PlayerManager:GetPlayerByName(name)
 				if current then answerBlender(current, request.id, status, body) end
 			end)

@@ -509,7 +509,7 @@ function addId(list: number[], id: number) {
 
 const typePins: Record<string, ComponentPins> = {};
 
-// The pins an entity type is known to have. The engine keeps no such list, so tools/entity_pins.py collects it.
+// The pins an entity type is known to have. The game has no such list, so entityPins.json is generated.
 function pinsOfType(typeName: string): ComponentPins {
 	if (!typePins[typeName]) {
 		const pins = noPins();
