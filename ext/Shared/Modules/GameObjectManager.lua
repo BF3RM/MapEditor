@@ -2024,6 +2024,10 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		return
 	end
 
+	if p_EntityData:Is('VehicleEntityData') then
+		VehicleBuses:Add(p_EntityData, s_Entity.bus)
+	end
+
 	local s_InstanceId = s_Entity.instanceId
 	---@type GameEntity|nil
 	local s_GameEntity = self.m_PendingEntities[s_InstanceId]

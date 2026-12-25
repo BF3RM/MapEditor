@@ -47,6 +47,8 @@ local NOT_LIVE = {
 	FiringFunctionData = { ammo = true, ['fireLogic.fireLogicType'] = true },
 }
 
+local CONNECTIONS = { propertyConnections = true, linkConnections = true, eventConnections = true }
+
 -- What a vehicle gets from its spawner when it is made.
 local AT_SPAWN = { blueprint = true, team = true, setTeamOnSpawn = true, enterRestriction = true, timeUntilAbandoned = true,
 	timeUntilAbandonedIsDestroyed = true }
@@ -55,7 +57,8 @@ local AT_SPAWN = { blueprint = true, team = true, setTeamOnSpawn = true, enterRe
 local PATIENCE = 30
 
 function VehicleRecords:__init()
-	-- The exchange that runs: { id, gone (guids of VehicleEntityData), isSent, time }, or nil.
+	-- The exchange that runs, or nil: { id, gone (guid of a VehicleEntityData -> true), rewired (the same for those with
+	-- other connections), held (key -> EbxEdits record that waits for the last shots), isSent, time }.
 	self.m_Exchange = nil
 	self.m_LastId = 0
 	-- Guid of a stock blueprint -> the copy with stock values (Original).
@@ -331,7 +334,7 @@ end
 
 ---Starts an exchange or joins the one that is not sent yet, and takes the vehicles away for which p_IsMeant is true.
 function VehicleRecords:Exchange(p_IsMeant)
-	self.m_Exchange = self.m_Exchange or { gone = {} }
+	self.m_Exchange = self.m_Exchange or { gone = {}, rewired = {}, held = {} }
 	self.m_Exchange.isSent = false
 
 	-- VehicleReturn removes every vehicle that is meant, also the ones of Play.
@@ -403,11 +406,62 @@ function VehicleRecords:BeforeWrite(p_Container, p_Path)
 
 			return s_IsMeant
 		end)
+
+		if p_Container:Is('VehicleBlueprint') and CONNECTIONS[p_Path[1]] then
+			self.m_Exchange.rewired[m_Guid(VehicleBlueprint(p_Container).object)] = true
+		end
 	end
 end
 
+local function m_HeldKey(p_Guid, p_Path)
+	return tostring(p_Guid):lower() .. '/' .. table.concat(p_Path, '/')
+end
+
+---Keeps new connections of a vehicle until its last shots have ended (VehicleBuses). BeforeWrite comes first.
+---@param p_Record table EbxEdits record
+---@return boolean isHeld false when the caller has to write it
+function VehicleRecords:Hold(p_Container, p_Record)
+	local s_Exchange = self.m_Exchange
+
+	if s_Exchange == nil or not p_Container:Is('VehicleBlueprint') or not CONNECTIONS[p_Record.path[1]] then
+		return false
+	end
+
+	local s_Key = m_HeldKey(p_Container.instanceGuid, p_Record.path)
+
+	if s_Exchange.held[s_Key] == nil and not VehicleBuses:HasAny({ [m_Guid(VehicleBlueprint(p_Container).object)] = true }) then
+		return false
+	end
+
+	s_Exchange.held[s_Key] = p_Record
+
+	return true
+end
+
+---The value that Hold keeps for a field, or nil.
+---@param p_Path table an EbxEdits path
+function VehicleRecords:HeldValue(p_Guid, p_Path)
+	local s_Record = self.m_Exchange ~= nil and self.m_Exchange.held[m_HeldKey(p_Guid, p_Path)] or nil
+
+	return s_Record ~= nil and s_Record.value or nil
+end
+
+function VehicleRecords:WriteHeld()
+	for _, l_Record in pairs(self.m_Exchange.held) do
+		local s_Done, s_Error = EbxEdits.Apply(l_Record)
+
+		if not s_Done then
+			m_Logger:Error('Could not write the connections of a vehicle: ' .. tostring(s_Error))
+		end
+
+		WeaponRecords:Forget(l_Record.target.instance)
+	end
+
+	self.m_Exchange.held = {}
+end
+
 ---What the clients must know about an exchange that began since the last call, or nil.
----@return table|nil { id, gone }
+---@return table|nil { id, gone, rewired }
 function VehicleRecords:TakeExchange()
 	local s_Exchange = self.m_Exchange
 
@@ -419,14 +473,9 @@ function VehicleRecords:TakeExchange()
 	s_Exchange.id = self.m_LastId
 	s_Exchange.isSent = true
 	s_Exchange.time = 0
+	VehicleBuses:EndShots(s_Exchange.rewired)
 
-	local s_Gone = {}
-
-	for l_Guid in pairs(s_Exchange.gone) do
-		table.insert(s_Gone, l_Guid)
-	end
-
-	return { id = s_Exchange.id, gone = s_Gone }
+	return { id = s_Exchange.id, gone = s_Exchange.gone, rewired = s_Exchange.rewired }
 end
 
 function VehicleRecords:OnReady(p_Player, p_Id)
@@ -441,12 +490,15 @@ function VehicleRecords:Waits()
 		return s_Refusal
 	elseif not self.m_Exchange.isSent then
 		return 'The vehicles are being exchanged. Try again.'
+	elseif next(self.m_Exchange.held) ~= nil then
+		return 'The last shots and wrecks of the old vehicle must end first.'
 	end
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
 		-- A bot has onlineId 0 and no client.
 		if l_Player.onlineId ~= 0 and RegisteredCopies:HasLoaded(l_Player) and (self.m_Ready[l_Player.id] or 0) < self.m_Exchange.id then
-			return 'Wait for ' .. l_Player.name .. ' to receive it.'
+			return next(self.m_Exchange.rewired) == nil and 'Wait for ' .. l_Player.name .. ' to receive it.' or
+				'The last shots and wrecks of the old vehicle must end first, also at ' .. l_Player.name .. '.'
 		end
 	end
 
@@ -454,6 +506,10 @@ function VehicleRecords:Waits()
 end
 
 function VehicleRecords:OnEngineUpdate(p_Delta)
+	if self.m_Exchange ~= nil and self.m_Exchange.isSent and not VehicleBuses:HasAny(self.m_Exchange.rewired) then
+		self:WriteHeld()
+	end
+
 	while #self.m_WaitingForCopies > 0 and self:Waits() == nil do
 		local s_Call = table.remove(self.m_WaitingForCopies, 1)
 		s_Call.done(EbxEdits.Typed(EbxEdits.Find(s_Call.blueprint)))
@@ -475,7 +531,8 @@ function VehicleRecords:OnEngineUpdate(p_Delta)
 	s_Exchange.time = s_Exchange.time + p_Delta
 	local s_Waits = self:Waits()
 
-	if s_Waits ~= nil and s_Exchange.time < PATIENCE then
+	-- A client that still has the last shots would stop at a new vehicle with other connections.
+	if s_Waits ~= nil and (s_Exchange.time < PATIENCE or next(s_Exchange.rewired) ~= nil) then
 		if s_Exchange.time > 1 then
 			self:PushWaits(s_Waits)
 		end

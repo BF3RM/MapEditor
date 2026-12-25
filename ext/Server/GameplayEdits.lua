@@ -381,10 +381,13 @@ function GameplayEdits:WriteLive(p_Target, p_Field, p_Value, p_Id)
 	VehicleRecords:BeforeWrite(s_Container, m_ParseField(p_Field))
 
 	local s_Record = m_FieldRecord(p_Target, p_Field, p_Value, p_Id)
-	local s_Done, s_Error = EbxEdits.Write(s_Container, s_Record)
 
-	if not s_Done then
-		return false, s_Error
+	if not VehicleRecords:Hold(s_Container, s_Record) then
+		local s_Done, s_Error = EbxEdits.Write(s_Container, s_Record)
+
+		if not s_Done then
+			return false, s_Error
+		end
 	end
 
 	local s_Entry = self:EntryOf(p_Target.instance)
@@ -409,6 +412,12 @@ function GameplayEdits:CurrentValue(p_Target, p_Field)
 		return nil, 'instance ' .. tostring(p_Target.instance) .. ' is not loaded'
 	elseif s_Path == nil then
 		return nil, s_Error
+	end
+
+	local s_Held = VehicleRecords:HeldValue(p_Target.instance, s_Path)
+
+	if s_Held ~= nil then
+		return AssetFactory.DeepCopyTable(s_Held)
 	end
 
 	local s_Resolved, s_ResolveError = EbxEdits.Resolve(s_Container, s_Path)

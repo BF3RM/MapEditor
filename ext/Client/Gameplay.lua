@@ -162,19 +162,15 @@ function Gameplay:OnEngineUpdate(p_Delta)
 	end
 end
 
----@param p_Data string[] the guids of VehicleEntityData
+---@param p_Data table<string, boolean> the guids of VehicleEntityData
 ---@return boolean
 local function m_HasVehicle(p_Data)
 	local s_Iterator = EntityManager:GetIterator('ClientVehicleEntity')
 	local s_Entity = s_Iterator:Next()
 
 	while s_Entity ~= nil do
-		local s_Data = s_Entity.data ~= nil and tostring(s_Entity.data.instanceGuid):lower()
-
-		for _, l_Data in ipairs(p_Data) do
-			if s_Data == l_Data then
-				return true
-			end
+		if s_Entity.data ~= nil and p_Data[tostring(s_Entity.data.instanceGuid):lower()] then
+			return true
 		end
 
 		s_Entity = s_Iterator:Next()
@@ -185,13 +181,13 @@ end
 
 ---Writes what the server sent. New values for the build of a vehicle wait until the last old one is gone here
 ---(VehicleRecords), and everything after them waits too. After PATIENCE the server has put new ones there with the same
----data, so the wait would never end.
+---data, so the wait would never end. For other connections the server waits too, until the last shot has ended.
 function Gameplay:WriteEdits()
 	while self.m_Edits[1] ~= nil do
 		local s_Exchange = self.m_Edits[1].exchange
 
-		if s_Exchange ~= nil and m_HasVehicle(s_Exchange.gone) then
-			if self.m_WaitTime < PATIENCE then
+		if s_Exchange ~= nil and (m_HasVehicle(s_Exchange.gone) or VehicleBuses:HasAny(s_Exchange.rewired)) then
+			if self.m_WaitTime < PATIENCE or next(s_Exchange.rewired) ~= nil then
 				return
 			end
 
