@@ -172,7 +172,14 @@ end
 ---Forgets a finished model that the project did not get. The running level keeps its bundle, as that of an earlier version.
 function WeaponModels:Discard(p_Model)
 	if self:Find(p_Model.id) == nil then
-		for _, l_Name in ipairs({ 'document', 'toc', 'sb' }) do
+		self:DiscardBuild(p_Model)
+	end
+end
+
+---Deletes what a build made. Another version can use the same document, so that stays until DeleteUnsavedFiles.
+function WeaponModels:DiscardBuild(p_Model)
+	for _, l_Name in ipairs({ 'toc', 'sb' }) do
+		if p_Model[l_Name] ~= nil then
 			AssetCompiler:Discard(p_Model[l_Name])
 		end
 	end
@@ -181,11 +188,7 @@ end
 ---The next level can have another project.
 function WeaponModels:OnLevelDestroy()
 	for _, l_Import in ipairs(self.m_Imports) do
-		for _, l_Name in ipairs({ 'document', 'toc', 'sb' }) do
-			if l_Import.model[l_Name] ~= nil then
-				AssetCompiler:Discard(l_Import.model[l_Name])
-			end
-		end
+		self:DiscardBuild(l_Import.model)
 	end
 
 	self.m_Imports = {}
