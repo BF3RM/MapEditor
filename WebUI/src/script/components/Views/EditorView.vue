@@ -9,6 +9,7 @@
 				<span>{{ labels[index] }}</span>
 			</div>
 		</div>
+		<PainterPanel />
 		<ObjectMenu />
 		<!-- Overlays (File menu windows). Each WindowComponent is v-show-hidden until
 		     opened, so the fullscreen backdrop only exists while a window is visible;
@@ -37,6 +38,7 @@ import DuplicateInRowComponent from '@/script/components/WindowComponents/Duplic
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
+import PainterPanel from '@/script/components/EditorComponents/PainterPanel.vue';
 import CreateItem from '@/script/components/EditorComponents/Gameplay/CreateItem.vue';
 import ObjectMenu from '@/script/components/EditorComponents/ObjectMenu.vue';
 import SharedEditPrompt from '@/script/components/EditorComponents/SharedEditPrompt.vue';
@@ -51,6 +53,7 @@ export default defineComponent({
 		ProjectSettingsComponent,
 		ImportProjectComponent,
 		HotkeysComponent,
+		PainterPanel,
 		CreateItem,
 		ObjectMenu,
 		SharedEditPrompt
