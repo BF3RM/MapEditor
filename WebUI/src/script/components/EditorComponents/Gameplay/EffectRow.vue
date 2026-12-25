@@ -86,6 +86,10 @@ export default class EffectRow extends Vue {
 			...effectOptions([...this.effects], this.near || this.name)
 		];
 	}
+
+	beforeDestroy() {
+		if (this.isPlaying) stopEffect();
+	}
 }
 </script>
 <style lang="scss" scoped>

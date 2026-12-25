@@ -44,7 +44,7 @@ function recordAt(model: VehicleModel, owner: Owner | null, field: string): Owne
 	return model.records.find((record) => sameInstance(reference, record.owner))?.owner || null;
 }
 
-export function gunRecords(model: VehicleModel, gun: Owner): GunRecords {
+function readGun(model: VehicleModel, gun: Owner): GunRecords {
 	const firing = recordAt(model, gun, 'WeaponFiring');
 	const primary = recordAt(model, firing, 'PrimaryFire');
 	const blueprint = recordAt(model, primary, 'Shot.Projectile');
@@ -52,6 +52,17 @@ export function gunRecords(model: VehicleModel, gun: Owner): GunRecords {
 		? recordAt(model, blueprint, 'Object')
 		: recordAt(model, primary, 'Shot.ProjectileData');
 	return { gun, firing, primary, projectile, explosion: recordAt(model, projectile, 'Explosion') };
+}
+
+const readGuns = new WeakMap<VehicleModel, Map<Owner, GunRecords>>();
+
+// They stay the same until the document reads the vehicle again. An edit can name a new copy that model does not have yet.
+export function gunRecords(model: VehicleModel, gun: Owner): GunRecords {
+	const guns = readGuns.get(model) || new Map<Owner, GunRecords>();
+	readGuns.set(model, guns);
+	const records = guns.get(gun) || readGun(model, gun);
+	guns.set(gun, records);
+	return records;
 }
 
 // The list of the gun counts, and the one for a soldier without it.

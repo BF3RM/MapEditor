@@ -39,7 +39,7 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import { Euler, Vector3 } from 'three';
+import { Euler, Matrix4, Vector3 } from 'three';
 import { trackDrag } from '@/script/modules/Drag';
 import { keyName } from '@/script/modules/Graph';
 import { focalLength, projectPoint } from './EnginePreview';
@@ -47,7 +47,7 @@ import type { PreviewCameraView } from './EnginePreview';
 import { pointAt } from './Weapon/WeaponSight';
 import type { Eye } from './Weapon/WeaponSight';
 
-// Centimetres and degrees in the space of the previewed asset.
+// Centimetres and degrees in the space of a handle.
 export interface Placement {
 	forward: number;
 	up: number;
@@ -61,6 +61,8 @@ export interface Placement {
 // dragged value changed.
 export interface MoveHandle {
 	placement: Placement;
+	// Its space in that of the previewed asset, when it is another one.
+	space?: Matrix4;
 	// There is no rotation to change.
 	movesOnly?: boolean;
 	drag: (placement: Placement) => void;
@@ -130,7 +132,7 @@ function lineStyle(from: ScreenVector, to: ScreenVector) {
 @Component
 export default class PreviewMoveHandle extends Vue {
 	@Prop({ required: true }) handle!: MoveHandle;
-	// The camera of the last rendered view, in the space of the handle's position.
+	// The camera of the last rendered view, in the space of the previewed asset.
 	@Prop({ required: true }) camera!: PreviewCameraView;
 	@Prop({ required: true }) width!: number;
 	@Prop({ required: true }) height!: number;
@@ -204,7 +206,8 @@ export default class PreviewMoveHandle extends Vue {
 	}
 
 	project(point: Vector3) {
-		return projectPoint(this.camera, this.width, this.height, point);
+		const { space } = this.handle;
+		return projectPoint(this.camera, this.width, this.height, space ? point.clone().applyMatrix4(space) : point);
 	}
 
 	// start and quarter are where the ring is at 0 and at 90 degrees.
@@ -252,7 +255,9 @@ export default class PreviewMoveHandle extends Vue {
 	// How far a mouse that grabbed the ring at an angle turns it, in radians.
 	turning({ axis, start, quarter }: Ring, grabbed: number): (dx: number, dy: number) => number {
 		const { trans } = this.camera;
-		const toCamera = new Vector3(trans.x, trans.y, trans.z).sub(this.position).normalize();
+		const camera = new Vector3(trans.x, trans.y, trans.z);
+		if (this.handle.space) camera.applyMatrix4(new Matrix4().copy(this.handle.space).invert());
+		const toCamera = camera.sub(this.position).normalize();
 		if (Math.abs(axis.dot(toCamera)) < flatRing) {
 			const { x, y } = this.onScreen(new Vector3().crossVectors(axis, toCamera).normalize());
 			return (dx, dy) => (dx * x + dy * y) / (x * x + y * y);

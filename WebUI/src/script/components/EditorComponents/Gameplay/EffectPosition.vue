@@ -82,7 +82,7 @@ export default class EffectPosition extends Vue {
 	}
 
 	get hasAimedPosition() {
-		return !this.overheats && !!this.read(aimed);
+		return !this.overheats && !this.isOnVehicle && !!this.read(aimed);
 	}
 
 	// The position that the handle moves.
@@ -129,13 +129,20 @@ export default class EffectPosition extends Vue {
 		return [...this.positionFields('Offset', '', placement), ...turns, ...inAim];
 	}
 
+	// Zooming changes nothing about the effects of a vehicle.
+	get isOnVehicle() {
+		return this.holder.row.kind === 'vehicle';
+	}
+
 	get flags() {
 		if (this.overheats) return [];
-		const flags = [
-			{ field: 'UpdateTransform', label: 'Moves with the weapon' },
-			{ field: 'DisableDuringZoom', label: 'Hidden while aiming' },
-			{ field: aimed, label: 'Other position while aiming' }
-		];
+		const flags = this.isOnVehicle
+			? [{ field: 'UpdateTransform', label: 'Moves with the gun' }]
+			: [
+					{ field: 'UpdateTransform', label: 'Moves with the weapon' },
+					{ field: 'DisableDuringZoom', label: 'Hidden while aiming' },
+					{ field: aimed, label: 'Other position while aiming' }
+			  ];
 		return flags.map((flag) => ({ ...flag, value: !!this.read(flag.field) }));
 	}
 
@@ -143,6 +150,7 @@ export default class EffectPosition extends Vue {
 		if (!this.visible) return null;
 		return {
 			placement: this.placement(this.field),
+			space: this.holder.muzzle,
 			movesOnly: this.field === 'ZoomOffset',
 			drag: this.drag,
 			drop: this.drop,

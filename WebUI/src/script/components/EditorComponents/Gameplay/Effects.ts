@@ -27,6 +27,8 @@ export interface EffectHolder {
 	edit: (owner: Owner, field: string, value: unknown) => Promise<boolean>;
 	// Shows a handle in the preview, or takes it away.
 	showHandle: (handle: MoveHandle | null) => void;
+	// Where a shot leaves the previewed model, when that is not its root. The positions of its effects start there.
+	muzzle?: Matrix4;
 }
 
 // fx/weapons/shells/fx_shellejection_m shows as Shellejection m.
@@ -64,6 +66,11 @@ export function nameOf(effects: readonly LoadedEffect[], effect: RecordRef): str
 	if (found) return found.name;
 	const source = gameplay.sources[effect.instance.toLowerCase()];
 	return source ? nameOf(effects, source) : '';
+}
+
+// A stock weapon has no records of its own. A stock vehicle gets them with the first change.
+export function canEditEffects({ kind, origin }: GameplayRow) {
+	return kind === 'vehicle' || origin === 'project';
 }
 
 // Opens the effect at a place of what has it. An edit there changes only that.
@@ -157,16 +164,17 @@ interface Vector {
 	z: number;
 }
 
-// Where the game plays an entry, in the space of the weapon.
-export function entryTransform(owner: Owner, entry: string): PreviewTransform {
+// Where the game plays an entry, in the space of the previewed model.
+export function entryTransform({ muzzle }: EffectHolder, owner: Owner, entry: string): PreviewTransform {
 	const offset = currentValue(owner, entry + '.Offset') as Vector;
 	const rotation = currentValue(owner, entry + '.Rotation') as Vector;
 	const angles = new Euler(rotation.x * RADIANS, rotation.y * RADIANS, rotation.z * RADIANS, 'YXZ');
 	const matrix = new Matrix4().makeRotationFromEuler(angles);
-	return fromMatrix(matrix.setPosition(offset.x, offset.y, offset.z));
+	matrix.setPosition(offset.x, offset.y, offset.z);
+	return fromMatrix(muzzle ? matrix.premultiply(muzzle) : matrix);
 }
 
-// Where an effect plays: on the weapon in its document's preview, or in an EffectView.
+// Where an effect plays: on the model in its document's preview, or in an EffectView.
 export interface Playback {
 	effect: RecordRef;
 	where: 'weapon' | 'room';

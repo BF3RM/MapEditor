@@ -56,7 +56,7 @@ import {
 	roundLabel,
 	roundOf
 } from '@/script/modules/Ammunition';
-import { noRecord, recordKey, recordOf, usesOf, vehicleArgs } from '@/script/modules/Gameplay';
+import { itemArgs, noRecord, recordKey, recordOf, usesOf } from '@/script/modules/Gameplay';
 import type { GameplayLink } from '@/script/modules/Gameplay';
 import { referenceAt, targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
@@ -103,7 +103,7 @@ export default class VehicleGun extends Vue {
 
 	// For the server.
 	get item() {
-		return { ...vehicleArgs(this.document.asset.row), scope: 'vehicle' };
+		return itemArgs(this.document.asset.row);
 	}
 
 	get round() {

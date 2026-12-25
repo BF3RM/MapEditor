@@ -15,16 +15,16 @@
 				:removable="row.added"
 				:movable="true"
 				:editable="editable"
-				:open="placed === row.key"
+				:open="placed === row.field"
 				@choose="choose(row, $event)"
 				@play="play(row)"
 				@restore="restore(row)"
 				@remove="remove(view.id, row.index)"
 				@edit="edit(row)"
-				@move="placed = placed === row.key ? '' : row.key"
+				@move="place(row.field)"
 			>
 				<EffectPosition
-					v-if="placed === row.key"
+					v-if="placed === row.field"
 					:holder="holder"
 					:owner="shot"
 					:entry="row.entry"
@@ -50,15 +50,15 @@
 				v-bind="heat.props"
 				:movable="true"
 				:editable="editable"
-				:open="placed === heat.key"
+				:open="placed === heat.field"
 				@choose="choose(heat, $event)"
 				@play="play(heat)"
 				@restore="restore(heat)"
 				@edit="edit(heat)"
-				@move="placed = placed === heat.key ? '' : heat.key"
+				@move="place(heat.field)"
 			>
 				<EffectPosition
-					v-if="placed === heat.key"
+					v-if="placed === heat.field"
 					:holder="holder"
 					:owner="heat.owner"
 					entry="OverHeat.OverHeatEffect"
@@ -72,7 +72,7 @@
 			<div class="group">Projectile</div>
 			<EffectRow
 				v-for="row in projectileRows"
-				:key="row.key"
+				:key="row.field"
 				v-bind="row.props"
 				@choose="choose(row, $event)"
 				:editable="editable"
@@ -81,7 +81,7 @@
 				@edit="edit(row)"
 			>
 				<EffectPreview
-					v-if="previewed === row.key && row.effect"
+					v-if="previewed === row.field && row.effect"
 					ref="preview"
 					:effect="row.effect"
 					:play-key="row.key"
@@ -108,6 +108,7 @@ import EffectPreview from './EffectPreview.vue';
 import EffectRow from './EffectRow.vue';
 import {
 	addEffect,
+	canEditEffects,
 	effectOptions,
 	entryTransform,
 	fireLabel,
@@ -141,7 +142,7 @@ interface FireRow extends Row {
 	added: boolean;
 }
 
-const viewLabels: Record<FireView, string> = { first: 'What the player sees', third: 'What other players see' };
+const weaponViews: Record<FireView, string> = { first: 'What the player sees', third: 'What other players see' };
 
 // The effects of a shot and of what it fires. Every choice is only for what has them.
 @Component({ components: { EffectPosition, EffectPreview, EffectRow, Impacts, Picker } })
@@ -153,15 +154,16 @@ export default class ShotEffects extends Vue {
 	@Prop({ default: null }) primary!: Owner | null;
 	@Prop({ default: null }) projectile!: Owner | null;
 	@Prop({ default: null }) explosion!: Owner | null;
+	@Prop({ default: () => weaponViews }) viewLabels!: Record<FireView, string>;
 	// What happens without an effect in a list.
 	@Prop({ default: '' }) noShots!: string;
 	@Prop({ default: false }) visible!: boolean;
 	// Shows only the effects with these words.
 	@Prop({ default: '' }) search!: string;
 
-	// The key of the row whose position is open.
+	// The field of the row whose position is open. The first change of a stock vehicle gives it new records.
 	placed = '';
-	// The key of the row whose preview is open.
+	// The field of the row whose preview is open.
 	previewed = '';
 	effects: readonly LoadedEffect[] = Object.freeze(loadedEffects());
 
@@ -233,8 +235,8 @@ export default class ShotEffects extends Vue {
 		return (Object.keys(fireLists) as FireView[])
 			.map((id) => ({
 				id,
-				label: viewLabels[id],
-				rows: this.fireRows(id).filter((row) => this.matches(viewLabels[id], row))
+				label: this.viewLabels[id],
+				rows: this.fireRows(id).filter((row) => this.matches(this.viewLabels[id], row))
 			}))
 			.filter(({ rows }) => !this.isSearch || rows.length);
 	}
@@ -272,13 +274,21 @@ export default class ShotEffects extends Vue {
 		if (!primary || projectile?.instance.typeName !== 'BulletEntityData' || !referenceAt(projectile, 'TrailEffect'))
 			return '';
 		const every = Number(currentValue(primary, 'Ammo.TraceFrequency'));
-		if (!every) return 'No bullet of this weapon shows its trail.';
+		if (!every)
+			return `No bullet of this ${this.holder.row.kind === 'vehicle' ? 'gun' : 'weapon'} shows its trail.`;
 		return every === 1 ? 'Every bullet shows its trail.' : `One in ${every} bullets shows its trail.`;
 	}
 
-	// A stock weapon has no records of its own.
 	get editable() {
-		return this.holder.row.origin === 'project';
+		return canEditEffects(this.holder.row);
+	}
+
+	// The open position takes its handle away before the next one shows its own.
+	async place(field: string) {
+		const next = this.placed === field ? '' : field;
+		this.placed = '';
+		await this.$nextTick();
+		this.placed = next;
 	}
 
 	edit(row: Row) {
@@ -311,14 +321,14 @@ export default class ShotEffects extends Vue {
 			effect: row.effect!,
 			where: 'weapon',
 			asset: { partition, instance },
-			transform: entryTransform(row.owner, row.field.replace(/\.Effect$/, ''))
+			transform: entryTransform(this.holder, row.owner, row.field.replace(/\.Effect$/, ''))
 		});
 	}
 
 	// An explosion stays where it is. The others follow the projectile.
 	playProjectile(row: Row) {
-		if (this.previewed === row.key) (this.$refs.preview as EffectPreview[])[0].play();
-		else this.previewed = row.key;
+		if (this.previewed === row.field) (this.$refs.preview as EffectPreview[])[0].play();
+		else this.previewed = row.field;
 	}
 }
 </script>

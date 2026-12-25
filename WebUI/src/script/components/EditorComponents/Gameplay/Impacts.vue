@@ -67,7 +67,7 @@ import { buildRecordings, changeText, hitBase, sounds, whileBuilding } from '../
 import type { SoundFile, SoundRecipe } from '../Weapon/WeaponSounds';
 import EffectPreview from './EffectPreview.vue';
 import EffectRow from './EffectRow.vue';
-import { effectName, openEffect, setImpacts } from './Effects';
+import { canEditEffects, effectName, openEffect, setImpacts } from './Effects';
 import type { EffectHolder, ImpactSurface, LoadedEffect } from './Effects';
 
 // EffectView looks for any surface with it.
@@ -201,9 +201,8 @@ export default class Impacts extends Vue {
 		return 'impact' + this.chosen;
 	}
 
-	// A stock weapon has no records of its own.
 	get editable() {
-		return this.holder.row.origin === 'project';
+		return canEditEffects(this.holder.row);
 	}
 
 	edit() {
