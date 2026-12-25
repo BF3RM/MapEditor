@@ -1,7 +1,7 @@
 import { fieldKey, fieldState } from './Gameplay';
 import type { FieldTarget, GameplayRow } from './Gameplay';
 import type { ILinearTransform } from '@/script/types/primitives/LinearTransform';
-import { currentValue, targetOf, valueAt } from './GameplayRecords';
+import { currentValue, referenceAt, sameInstance, targetOf, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { Setting } from './Settings';
 import { editVehicle, restoreVehicle } from './VehicleDocumentState';
@@ -31,7 +31,7 @@ export interface VehicleSetting extends Setting {
 	commit?: (value: any) => void;
 }
 
-function stateOf(owner: Owner, field: string) {
+export function stateOf(owner: Owner, field: string) {
 	const state = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
 	return owner.isInherited ? { value: state.value, stock: state.value } : state;
 }
@@ -45,7 +45,7 @@ export function fieldSetting({ owner, field, ...setting }: VehicleField): Vehicl
 }
 
 // One value for a field of several records, such as all wheels. The row shows the value of the first one.
-function sameSetting(owners: Owner[], field: string, setting: Setting): VehicleSetting {
+export function sameSetting(owners: Owner[], field: string, setting: Setting): VehicleSetting {
 	const { value, stock } = stateOf(owners[0], field);
 	return {
 		...setting,
@@ -57,7 +57,7 @@ function sameSetting(owners: Owner[], field: string, setting: Setting): VehicleS
 }
 
 // Shows the stored number times factor.
-function scaledSetting(owner: Owner, field: string, factor: number, setting: Setting): VehicleSetting {
+export function scaledSetting(owner: Owner, field: string, factor: number, setting: Setting): VehicleSetting {
 	const { value, stock } = stateOf(owner, field);
 	return {
 		...setting,
@@ -73,7 +73,7 @@ export function transformOf(owner: Owner) {
 }
 
 // One axis of the place of a record, relative to the part that holds it.
-function placeSetting(owner: Owner, axis: 'x' | 'y' | 'z', setting: Setting): VehicleSetting {
+export function placeSetting(owner: Owner, axis: 'x' | 'y' | 'z', setting: Setting): VehicleSetting {
 	const { value, stock } = fieldState(targetOf(owner, 'Transform'), valueAt(owner.instance, 'Transform')) as Record<
 		'value' | 'stock',
 		ILinearTransform
@@ -154,7 +154,7 @@ export function chaseOf(model: VehicleModel, seat: VehicleSeat) {
 }
 
 // The bodies above a view that turn it to the side and up.
-function turnsOf(model: VehicleModel, eye: VehicleRecord, seat: VehicleSeat) {
+export function turnsOf(model: VehicleModel, eye: VehicleRecord, seat: VehicleSeat) {
 	const bodies: Owner[] = [];
 	for (let parent = eye.parent; parent; parent = parent.parent) {
 		const body = seat.turrets.includes(parent) && childOf(model, parent, 'MovingBody');
@@ -162,6 +162,12 @@ function turnsOf(model: VehicleModel, eye: VehicleRecord, seat: VehicleSeat) {
 	}
 	const around = (axis: number) => bodies.find((body) => Number(valueAt(body.instance, 'RotationAxis')) === axis);
 	return { side: around(1), height: around(0) };
+}
+
+// The limits of a gun that can look lower ahead than over the back of the vehicle.
+export function aheadOf(model: VehicleModel, height: Owner) {
+	const reference = referenceAt(height, 'ExtendedConstraints');
+	return model.records.find(({ owner }) => sameInstance(reference, owner))?.owner || null;
 }
 
 const looks = { left: 'Looks left', right: 'Looks right', up: 'Looks up', down: 'Looks down' };
@@ -185,7 +191,11 @@ function lookSettings(model: VehicleModel, seat: VehicleSeat): VehicleSetting[] 
 		settings.push(turnLimit(side, 'Min', { ...sideLimit, label: looks.left, hint }));
 		settings.push(turnLimit(side, 'Max', { ...sideLimit, label: looks.right, hint }));
 	}
-	if (height) {
+	const ahead = height && aheadOf(model, height);
+	if (ahead) {
+		settings.push(scaledSetting(ahead, 'AngularConstraintMin', -1, { ...heightLimit, label: looks.up }));
+		settings.push(scaledSetting(ahead, 'AngularConstraintMax', 1, { ...heightLimit, label: looks.down }));
+	} else if (height) {
 		settings.push(turnLimit(height, 'Min', { ...heightLimit, label: looks.up }));
 		settings.push(turnLimit(height, 'Max', { ...heightLimit, label: looks.down }));
 	}

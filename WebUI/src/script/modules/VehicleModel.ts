@@ -1,7 +1,7 @@
 import { asList } from './VEXT';
-import { gameplay, request, vehicleArgs } from './Gameplay';
+import { changeFor, gameplay, request, vehicleArgs } from './Gameplay';
 import type { GameplayAsset, GameplayRow, RecordRef } from './Gameplay';
-import { readRecord, referenceAt, valueAt } from './GameplayRecords';
+import { currentValue, readRecord, referenceAt, targetOf, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { VehiclePageId } from './VehicleDocumentState';
 
@@ -124,7 +124,7 @@ function componentsOf(records: VehicleRecord[], parent: VehicleRecord) {
 }
 
 function orderOf(record: VehicleRecord) {
-	return Number(valueAt(record.owner.instance, 'EntryOrderNumber')) || 0;
+	return Number(currentValue(record.owner, 'EntryOrderNumber')) || 0;
 }
 
 // A seat has the parts beside it and all below them, until another seat below takes over.
@@ -192,7 +192,8 @@ function nameSeats(seats: VehicleSeat[], kind: VehicleKind) {
 	});
 	seats.forEach((seat, i) => {
 		const before = names.slice(0, i).filter((name) => name === names[i]).length;
-		seat.name = before ? names[i] + ' ' + (before + 1) : names[i];
+		const note = changeFor(targetOf(seat.record.owner, '@seatName'))?.value as { name: string } | undefined;
+		seat.name = note?.name || (before ? names[i] + ' ' + (before + 1) : names[i]);
 	});
 }
 

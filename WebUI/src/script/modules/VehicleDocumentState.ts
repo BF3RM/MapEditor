@@ -21,6 +21,8 @@ export interface VehicleDocumentState {
 	seat: number;
 	// The open gun of the open seat.
 	gun: number;
+	// The guid of the open place where people get out, or ''.
+	exit: string;
 	// Counts the clicks on a page, each of which shows it from its start.
 	visits: number;
 	// The text typed in the search of Details.
@@ -60,6 +62,7 @@ export function vehicleDocument(asset: GameplayAsset): VehicleDocumentState {
 			page: 'vehicle',
 			seat: -1,
 			gun: 0,
+			exit: '',
 			visits: 0,
 			search: '',
 			focus: '',
@@ -76,6 +79,7 @@ export function openVehiclePage(document: VehicleDocumentState, page: VehiclePag
 	document.page = page;
 	document.seat = seat;
 	document.gun = gun;
+	document.exit = '';
 	document.visits++;
 	document.search = '';
 	document.focus = focus;

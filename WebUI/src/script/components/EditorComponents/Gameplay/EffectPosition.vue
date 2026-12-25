@@ -150,8 +150,8 @@ export default class EffectPosition extends Vue {
 		if (!this.visible) return null;
 		return {
 			placement: this.placement(this.field),
+			turns: this.field === 'ZoomOffset' ? [] : undefined,
 			space: this.holder.muzzle,
-			movesOnly: this.field === 'ZoomOffset',
 			drag: this.drag,
 			drop: this.drop,
 			cancel: this.cancel

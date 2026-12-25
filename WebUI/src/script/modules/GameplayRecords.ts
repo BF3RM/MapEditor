@@ -180,13 +180,13 @@ export function listLength(owner: Owner, field: string) {
 let editedChanges: typeof gameplay.changes | null = null;
 let editsText = '';
 
-// Changes when an edit points a reference at another record or changes a list.
+// Changes when an edit points a reference at another record, changes a list or the order of the seats of a vehicle.
 export function referenceEdits() {
 	const { changes } = gameplay;
 	if (changes !== editedChanges) {
 		editedChanges = changes;
 		editsText = changes
-			.filter((change) => change.value && typeof change.value === 'object')
+			.filter(({ field, value }) => field === 'EntryOrderNumber' || (value && typeof value === 'object'))
 			.map((change) => change.id + '=' + JSON.stringify(change.value))
 			.join();
 	}

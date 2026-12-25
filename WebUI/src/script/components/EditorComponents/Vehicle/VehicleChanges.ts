@@ -95,33 +95,40 @@ function modelChanges(row: GameplayRow, covered: Set<string>): VehicleChange[] {
 	];
 }
 
+// The changed fields of these records that match, as one change.
+function oneChange(
+	document: VehicleDocumentState,
+	covered: Set<string>,
+	change: Pick<VehicleChange, 'page' | 'seat' | 'gun' | 'label' | 'value'>,
+	records: Owner[],
+	fields: RegExp
+): VehicleChange[] {
+	const targets = changesIn(...records).filter(
+		(target) => fields.test(target.field) && !covered.has(fieldKey(target))
+	);
+	if (!targets.length) return [];
+	targets.forEach((target) => covered.add(fieldKey(target)));
+	return [
+		{
+			...change,
+			id: targets.map(fieldKey).join(),
+			was: 'the original',
+			focus: '',
+			targets,
+			restore: () => restoreVehicle(document, targets, change.label)
+		}
+	];
+}
+
 // Another round of a gun is two fields. Another explosion has a name.
 function roundChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
 	const model = document.model!;
 	return model.seats.flatMap((seat) =>
 		seat.guns.flatMap(({ owner }, gun) => {
 			const { primary, projectile } = gunRecords(model, owner);
-			const changeOf = (label: string, value: string, record: Owner | null, field: RegExp) => {
-				const changed = (record ? changesIn(record) : []).filter(
-					(change) => field.test(change.field) && !covered.has(fieldKey(change))
-				);
-				if (!changed.length) return [];
-				changed.forEach((change) => covered.add(fieldKey(change)));
-				return [
-					{
-						id: changed.map(fieldKey).join(),
-						page: 'seats' as VehiclePageId,
-						seat: seat.index,
-						gun,
-						label,
-						value,
-						was: 'the original',
-						focus: '',
-						targets: changed,
-						restore: () => restoreVehicle(document, changed, label)
-					}
-				];
-			};
+			const place = { page: 'seats' as VehiclePageId, seat: seat.index, gun };
+			const changeOf = (label: string, value: string, record: Owner | null, field: RegExp) =>
+				oneChange(document, covered, { ...place, label, value }, record ? [record] : [], field);
 			const round = projectile && roundOf(projectile);
 			return [
 				...changeOf('Fires', round ? roundLabel(round) : '...', primary, /^Shot\.Projectile(Data)?$/i),
@@ -129,6 +136,25 @@ function roundChanges(document: VehicleDocumentState, covered: Set<string>): Veh
 			];
 		})
 	);
+}
+
+// What adding, copying, exchanging and removing parts writes. One without the others makes no working vehicle.
+const partFields = new RegExp(
+	'^(Components|RuntimeComponentCount|(Property|Link|Event)Connections|EntryOrderNumber|StancesEnabled|' +
+		'NumberOfStances|ValidStances|StanceData|PartIndex|HealthStates|MovingBody|Camera|AlternateView|PrimaryFire|' +
+		'WeaponFiring|WeaponItemHash|DamageGiverName|Classification|AIData)\\b',
+	'i'
+);
+
+function partChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
+	const records = document.model!.records.map(({ owner }) => owner);
+	const change = {
+		page: 'vehicle' as VehiclePageId,
+		seat: -1,
+		label: 'Seats, guns and parts',
+		value: 'added, removed or exchanged'
+	};
+	return oneChange(document, covered, change, records, partFields);
 }
 
 // The name and the picture in the game.
@@ -164,7 +190,8 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		...modelChanges(row, covered),
 		...handlingChanges(document, covered),
 		...gameTextChanges(row),
-		...roundChanges(document, covered)
+		...roundChanges(document, covered),
+		...partChanges(document, covered)
 	];
 
 	for (const { page, seat = -1, gun, setting } of placedSettings(model, row)) {
@@ -202,13 +229,22 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 		const record = model.records.find(({ owner }) => guidOf(owner) === change.instance.toLowerCase())!;
 		const group = recordGroups(model).find((item) => item.record === record);
 		const field = group?.fields.find(({ key }) => key === fieldKey(change));
-		const label = id !== change.id ? id : field ? `${group!.title}, ${field.label}` : change.field;
+		const isPlace = /^(Transform|SoldierOffset)$/.test(change.field);
+		const of = record.seat >= 0 ? model.seats[record.seat].name : (group?.title || 'an exit').toLowerCase();
+		const label =
+			id !== change.id
+				? id
+				: isPlace
+				? 'Place of ' + of
+				: field
+				? `${group!.title}, ${field.label}`
+				: change.field;
 		list.push({
 			id,
 			page: pageOf(record) || 'vehicle',
 			seat: record.seat,
 			label,
-			value: format(change.value),
+			value: isPlace ? 'moved' : format(change.value),
 			was: format(change.stock),
 			focus: fieldKey(change),
 			targets: changed,

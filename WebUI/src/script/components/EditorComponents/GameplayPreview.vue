@@ -183,7 +183,7 @@ export default class GameplayPreview extends EnginePreview {
 	}
 
 	get tools() {
-		return this.handle?.movesOnly ? ['translate'] : ['translate', 'rotate'];
+		return this.handle?.turns?.length === 0 ? ['translate'] : ['translate', 'rotate'];
 	}
 
 	// The author's choice stays for the next handle.
@@ -270,7 +270,7 @@ export default class GameplayPreview extends EnginePreview {
 		if (!tool) return;
 		e.preventDefault();
 		e.stopPropagation();
-		if (!this.handle?.movesOnly) this.tool = tool;
+		if (this.tools.includes(tool)) this.tool = tool;
 	}
 
 	// A look can go away with an edit or with another seat.

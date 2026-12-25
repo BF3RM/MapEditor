@@ -61,10 +61,10 @@ export interface Placement {
 // dragged value changed.
 export interface MoveHandle {
 	placement: Placement;
+	// The rotations that can change. All of them when it is not set.
+	turns?: Angle[];
 	// Its space in that of the previewed asset, when it is another one.
 	space?: Matrix4;
-	// There is no rotation to change.
-	movesOnly?: boolean;
 	drag: (placement: Placement) => void;
 	drop: (placement: Placement, dragged: keyof Placement) => void;
 	// The drag ended without a drop.
@@ -188,11 +188,12 @@ export default class PreviewMoveHandle extends Vue {
 		const [x, y, z] = axesAt(0, 0);
 		const [turnedX, turnedY, turnedZ] = axesAt(0, turn);
 		const [tiltedX, tiltedY, tiltedZ] = axesAt(tilt, turn);
-		return [
+		const rings = [
 			this.ring('turn', y, z, x),
 			this.ring('tilt', turnedX, turnedY, turnedZ),
 			this.ring('roll', tiltedZ, tiltedX, tiltedY)
 		];
+		return rings.filter(({ name }) => this.handle.turns?.includes(name) ?? true);
 	}
 
 	get eyeLine() {

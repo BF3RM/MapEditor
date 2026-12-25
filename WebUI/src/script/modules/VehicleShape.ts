@@ -131,12 +131,27 @@ function chestOf(model: VehicleModel, { record }: VehicleSeat) {
 	return turret ? at.applyMatrix4(placeOf(turret)) : at;
 }
 
-// One marker for each seat, where its player looks from.
+// Where the player of a seat looks from.
+export function placeOfSeat(model: VehicleModel, seat: VehicleSeat) {
+	return seat.isOpen ? chestOf(model, seat) : placeOfPart(eyeOf(model, seat)?.record || seat.record);
+}
+
+export function placeOfPart(record: VehicleRecord) {
+	return new Vector3().setFromMatrixPosition(placeOf(record));
+}
+
+// The value of Transform for a part that goes to a place of the vehicle.
+export function movedTransform(record: VehicleRecord, to: Vector3) {
+	const own = LinearTransform.setFromTable(transformOf(record.owner)!).toMatrix();
+	const above = record.parent ? placeOf(record.parent) : new Matrix4();
+	return plain(own.setPosition(to.clone().applyMatrix4(above.invert())));
+}
+
+// One marker for each seat.
 export function markersOf(model: VehicleModel, open: number): PreviewMarker[] {
 	return model.seats.map((seat) => {
-		const eye = eyeOf(model, seat)?.record || seat.record;
-		const at = seat.isOpen ? chestOf(model, seat) : new Vector3().setFromMatrixPosition(placeOf(eye));
 		const { index, name } = seat;
+		const at = placeOfSeat(model, seat);
 		return { id: 'seat ' + index, label: name, text: String(index + 1), at, isOpen: index === open };
 	});
 }

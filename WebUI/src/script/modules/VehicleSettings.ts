@@ -13,6 +13,7 @@ import {
 import type { VehicleSetting } from './VehicleFields';
 import { everyGunSetting } from './VehicleGuns';
 import type { VehicleModel } from './VehicleModel';
+import { mountSettings, seatPlaceSettings, turretSettings, whoSettings, zoomSwitches } from './VehicleSeatSettings';
 
 // Where each named setting of the vehicle document is.
 
@@ -38,10 +39,19 @@ export function placedSettings(model: VehicleModel, row: GameplayRow): PlacedSet
 			const place = { page: 'seats' as VehiclePageId, seat: seat.index };
 			return [
 				{ ...place, setting: entrySetting(seat) },
-				...seatSettings(model, seat).map((setting): PlacedSetting => ({ ...place, setting })),
-				...eyeSettings(model, seat).map((setting): PlacedSetting => ({ ...place, setting, more: true })),
-				...seat.guns.flatMap(({ owner }, gun) =>
-					everyGunSetting(model, owner).map((setting): PlacedSetting => ({ ...place, gun, setting }))
+				...[
+					...whoSettings(row, seat),
+					...seatSettings(model, seat),
+					...zoomSwitches(model, row, seat),
+					...turretSettings(model, row, seat)
+				].map((setting): PlacedSetting => ({ ...place, setting })),
+				...[...seatPlaceSettings(model, row, seat), ...eyeSettings(model, seat)].map(
+					(setting): PlacedSetting => ({ ...place, setting, more: true })
+				),
+				...seat.guns.flatMap((record, gun) =>
+					[...everyGunSetting(model, record.owner), ...mountSettings(model, row, record)].map(
+						(setting): PlacedSetting => ({ ...place, gun, setting })
+					)
 				)
 			];
 		})

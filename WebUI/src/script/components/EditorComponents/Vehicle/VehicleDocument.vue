@@ -41,7 +41,8 @@
 					:meshes="meshes"
 					:looks="looks"
 					:markers="markers"
-					@mark="open"
+					:handle="handle"
+					@mark="pick"
 					@look="document.look = $event"
 				/>
 				<div v-if="lower && document.model" class="lower">
@@ -63,7 +64,8 @@ import type { VehiclePageId } from '@/script/modules/VehicleDocumentState';
 import { refreshHandling } from '@/script/modules/VehicleHandling';
 import { narrowVehicle, placesOf, refreshPlaces, vehiclePlaces } from '@/script/modules/VehiclePlaces';
 import type { VehiclePlace } from '@/script/modules/VehiclePlaces';
-import { looksOf, markersOf, meshesOf } from '@/script/modules/VehicleShape';
+import { vehicleHandle, vehicleMarkers } from '@/script/modules/VehicleMoves';
+import { looksOf, meshesOf } from '@/script/modules/VehicleShape';
 import GameplayPreview from '../GameplayPreview.vue';
 import PartsList from '../Gameplay/PartsList.vue';
 import type { PartRow } from '../Gameplay/PartsList.vue';
@@ -197,7 +199,11 @@ export default class VehicleDocument extends Vue {
 	}
 
 	get markers() {
-		return this.document.model ? markersOf(this.document.model, this.document.seat) : [];
+		return vehicleMarkers(this.document);
+	}
+
+	get handle() {
+		return vehicleHandle(this.document);
 	}
 
 	get lower() {
@@ -232,6 +238,12 @@ export default class VehicleDocument extends Vue {
 	@Watch('document.look')
 	lookChanged(look: string) {
 		(this.$refs.preview as GameplayPreview).showLook(look);
+	}
+
+	// A marker of a seat or of a place where people get out.
+	pick(id: string) {
+		if (id.startsWith('exit ')) this.document.exit = id.slice(5);
+		else this.open(id);
 	}
 
 	open(id: string) {
