@@ -1,0 +1,680 @@
+---@class VehicleRecords
+---Vehicles as items of GameplayEdits: how a changed value reaches the vehicles that stand in the level, what a vehicle
+---is made of, new vehicles, and where each one spawns.
+---
+---A vehicle reads some values all the time (LIVE). The others count when it is made. A client that makes a vehicle from
+---other values than the server loses the game. So a change of such a value is an exchange: VehicleReturn takes the
+---vehicles away on the server, the server writes, each client writes when it has no old vehicle any more
+---(Gameplay:WriteEdits) and answers, and then VehicleReturn puts new ones in their places. No vehicle spawns meanwhile.
+---A client that still loads the level does not hold it up: it gets the values with RegisteredCopies before its first
+---vehicle.
+VehicleRecords = class 'VehicleRecords'
+
+local EbxEdits = require '__shared/EbxEdits'
+
+local m_Logger = Logger('VehicleRecords', false)
+
+-- What a standing vehicle reads all the time, by type with its subtypes: all fields, or the listed ones by VEXT name.
+local LIVE = {
+	VehicleConfigData = { gravityModifier = true, bodyDrag = true, steeringSensitivity = true },
+	GearboxConfigData = true,
+	CombustionEngineConfigData = true,
+	JetEngineConfigData = true,
+	PropellerEngineConfigData = true,
+	RotorParameters = true,
+	HullFloatPhysicsData = { waterResistanceAxisMod = true, waterFrictionAxisMod = true, nonEngineSteer = true },
+	WheelConfigData = { steeringSensitivity = true, trackedTurnSpeedLimit = true, brakeFactor = true, handBrakeFactor = true,
+		transmissionLoss = true, longitudinalFrictionForceMaxFactor = true, lateralFrictionForceMaxFactor = true },
+	ChildRotationBodyData = true,
+	WingPhysicsData = { flapLift = true },
+	VehicleEntityData = { armorMultiplier = true, decayRate = true, regenerationDelay = true, regenerationRate = true,
+		upsideDownDamage = true, waterDamage = true },
+	WeaponComponentData = { impulseStrength = true },
+	-- A shot reads these when it is fired or when it hits.
+	FiringFunctionData = true,
+	ProjectileEntityData = true,
+	ProjectileBlueprint = true,
+	ExplosionEntityData = true,
+	EffectBlueprint = true,
+	-- The next spawn reads the spawner.
+	SpawnReferenceObjectData = true,
+}
+
+-- Fields of types in LIVE, or a field of a field, that count when the vehicle is made.
+local NOT_LIVE = {
+	FiringFunctionData = { ammo = true, ['fireLogic.fireLogicType'] = true },
+}
+
+-- What a vehicle gets from its spawner when it is made.
+local AT_SPAWN = { blueprint = true, team = true, setTeamOnSpawn = true, enterRestriction = true, timeUntilAbandoned = true,
+	timeUntilAbandonedIsDestroyed = true }
+
+-- After this time a client that does not answer counts as gone.
+local PATIENCE = 30
+
+function VehicleRecords:__init()
+	-- The exchange that runs: { id, gone (guids of VehicleEntityData), isSent, time }, or nil.
+	self.m_Exchange = nil
+	self.m_LastId = 0
+	-- Guid of a stock blueprint -> the copy with stock values (Original).
+	self.m_Originals = {}
+	-- Calls that wait until every client has the copies: { done, blueprint }.
+	self.m_WaitingForCopies = {}
+	-- Player id -> the id of the last exchange that the client wrote.
+	self.m_Ready = {}
+	-- What the editors show about a client that takes long.
+	self.m_Waits = nil
+
+	NetEvents:Subscribe('VehicleRecords:Ready', self, self.OnReady)
+	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
+	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+	Events:Subscribe('Player:Left', self, function(_, p_Player) self.m_Ready[p_Player.id] = nil end)
+
+	GameplayEdits:AddOp('vehicle', function(_, p_Args) return self:Describe(p_Args.vehicle) end, true)
+	GameplayEdits:AddOp('vehiclePlaces', function() return { places = self:Places() } end, true)
+	GameplayEdits:AddOp('createVehicle', function(...) return self:Create(...) end)
+	GameplayEdits:AddOp('placeVehicle', function(...) return self:Place(...) end)
+	GameplayEdits:AddOp('narrowVehicle', function(...) return self:Narrow(...) end)
+end
+
+local function m_Guid(p_Container)
+	return tostring(p_Container.instanceGuid):lower()
+end
+
+---Calls p_Visit for every entity of a type.
+local function m_Entities(p_Type, p_Visit)
+	local s_Iterator = EntityManager:GetIterator(p_Type)
+	local s_Entity = s_Iterator:Next()
+
+	while s_Entity ~= nil do
+		p_Visit(s_Entity)
+		s_Entity = s_Iterator:Next()
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Questions
+
+---@param p_Vehicle table { partition, instance } of the blueprint
+---@return DataContainer|nil blueprint, string|nil error
+function VehicleRecords:Blueprint(p_Vehicle)
+	local s_Blueprint = p_Vehicle ~= nil and EbxEdits.Find(p_Vehicle) or nil
+
+	if s_Blueprint == nil or not s_Blueprint:Is('VehicleBlueprint') then
+		return nil, 'This level does not have this vehicle.'
+	end
+
+	return VehicleBlueprint(s_Blueprint)
+end
+
+---The blueprint of a vehicle that may be spawned now.
+---@return DataContainer|nil blueprint, string|nil error
+function VehicleRecords:Find(p_Vehicle)
+	local s_Blueprint, s_Error = self:Blueprint(p_Vehicle)
+
+	if s_Blueprint ~= nil then
+		s_Error = self:Waits()
+	end
+
+	return s_Error == nil and s_Blueprint or nil, s_Error
+end
+
+---The guid of the blueprint that a vehicle in the level was made from, or nil.
+function VehicleRecords:BlueprintOf(p_Entity)
+	local s_Copy = GameplayEdits:EntryOf(m_Guid(p_Entity.data))
+
+	if s_Copy ~= nil then
+		return s_Copy.instance
+	end
+
+	local s_Partition = ResourceManager:FindDatabasePartition(p_Entity.data.partitionGuid)
+
+	return s_Partition ~= nil and s_Partition.primaryInstance ~= nil and m_Guid(s_Partition.primaryInstance) or nil
+end
+
+---@return Entity[] the vehicles in the level that were made from this blueprint
+function VehicleRecords:Standing(p_Vehicle)
+	local s_Guid = tostring(p_Vehicle.instance):lower()
+	local s_Standing = {}
+
+	m_Entities('ServerVehicleEntity', function(p_Entity)
+		if self:BlueprintOf(p_Entity) == s_Guid then
+			table.insert(s_Standing, p_Entity)
+		end
+	end)
+
+	return s_Standing
+end
+
+-- Fields that connect records of the vehicle and hold none.
+local function m_IsConnection(p_Field)
+	return p_Field:find('Connections[', 1, true) ~= nil
+end
+
+-- What a vehicle shares with everything else and has hundreds of records below it.
+local WITHOUT_CONTENT = { EffectBlueprint = true, EntryInputActionMapsData = true, InputActionMappingsData = true }
+
+---Every record that a vehicle uses, in the order of its tree, without the content of effects and key assignments.
+---@return table[]|nil records { partition, instance, type, parent, field, isShared, isExcluded, source }, string|nil error
+function VehicleRecords:Tree(p_Vehicle)
+	local s_Graph, s_Error = WeaponRecords:Graph(p_Vehicle)
+
+	if s_Graph == nil then
+		return nil, s_Error
+	end
+
+	local s_Root = s_Graph.order[1]
+	local s_Seen = {}
+	local s_Records = {}
+
+	local function Visit(p_Guid, p_Parent, p_Field)
+		local s_Node = s_Graph.nodes[p_Guid]
+		local s_Copy = GameplayEdits.m_Copies[p_Guid]
+		local s_Container = EbxEdits.Find({ partition = s_Node.partition, instance = p_Guid })
+		s_Seen[p_Guid] = true
+
+		table.insert(s_Records, { partition = s_Node.partition, instance = p_Guid, type = s_Node.type, parent = p_Parent,
+			field = p_Field, isShared = not WeaponRecords:IsOwn(s_Root, p_Guid),
+			isExcluded = s_Container:Is('ComponentData') and ComponentData(s_Container).excluded,
+			source = s_Copy ~= nil and s_Copy.source and { partition = s_Copy.sourcePartition, instance = s_Copy.source } or nil })
+
+		if s_Node.isLeaf and p_Guid ~= s_Root or WITHOUT_CONTENT[s_Node.type] then
+			return
+		end
+
+		local s_Index = #s_Records
+
+		for _, l_Reference in ipairs(WeaponRecords:ReferencesOf(p_Guid)) do
+			if not s_Seen[l_Reference.to] and not m_IsConnection(l_Reference.field) then
+				Visit(l_Reference.to, s_Index, l_Reference.field)
+			end
+		end
+	end
+
+	WithLuaCollectorPaused(function() Visit(s_Root) end)
+
+	return s_Records
+end
+
+---The targets of all records of a type in a vehicle, in the order of its tree.
+---@return table[]|nil targets { partition, instance }, string|nil error
+function VehicleRecords:Records(p_Vehicle, p_Type)
+	local s_Tree, s_Error = self:Tree(p_Vehicle)
+
+	if s_Tree == nil then
+		return nil, s_Error
+	end
+
+	local s_Targets = {}
+
+	for _, l_Record in ipairs(s_Tree) do
+		if EbxEdits.IsA(_G[l_Record.type].typeInfo, p_Type) then
+			table.insert(s_Targets, { partition = l_Record.partition, instance = l_Record.instance })
+		end
+	end
+
+	return s_Targets
+end
+
+function VehicleRecords:Describe(p_Vehicle)
+	local s_Tree, s_Error = self:Tree(p_Vehicle)
+
+	if s_Tree == nil then
+		return nil, s_Error
+	end
+
+	local s_Blueprint = VehicleBlueprint(EbxEdits.Find(p_Vehicle))
+	local s_Row = GameplayCatalog:_Row('vehicle', s_Blueprint)
+
+	return { vehicle = EbxEdits.Reference(s_Blueprint), name = s_Row.name, isStock = s_Row.origin == 'game', records = s_Tree,
+		-- The game saves the count in a signed byte.
+		count = VehicleEntityData(s_Blueprint.object).runtimeComponentCount & 255, limit = 255 }
+end
+
+---The stock vehicle that a vehicle comes from, with the values that it has in the game. When the project changes the stock
+---vehicle, that is a copy without these changes, which is never saved. A record that other vehicles use too has the
+---project's values.
+---@param p_Done fun(p_Blueprint: DataContainer|nil, p_Error: string|nil) called when every client has it
+function VehicleRecords:Original(p_Vehicle, p_Done)
+	local s_Stock = GameplayEdits:OriginalOf({ partition = p_Vehicle.partition, instance = tostring(p_Vehicle.instance):lower() })
+	local s_Tree, s_Error = self:Tree(s_Stock)
+
+	if s_Tree == nil then
+		p_Done(nil, s_Error)
+		return
+	end
+
+	local s_Edits = { { op = 'copy', path = {}, follow = 'partition' } }
+
+	for _, l_Record in ipairs(s_Tree) do
+		for _, l_Change in ipairs(l_Record.partition == s_Tree[1].partition and GameplayEdits:ChangesOf(l_Record.instance) or {}) do
+			local s_Path = GameplayEdits.PathOf(l_Change.field)
+			local s_Holder = l_Record
+
+			while s_Holder.parent ~= nil do
+				local s_Above = GameplayEdits.PathOf(s_Holder.field)
+				s_Path = table.move(s_Path, 1, #s_Path, #s_Above + 1, { table.unpack(s_Above) })
+				s_Holder = s_Tree[s_Holder.parent]
+			end
+
+			table.insert(s_Edits, { op = 'set', path = s_Path, value = l_Change.stock })
+		end
+	end
+
+	local s_Original = self.m_Originals[s_Stock.instance] or #s_Edits == 1 and s_Stock or nil
+
+	if s_Original == nil then
+		s_Original = { partition = s_Stock.partition, instance = tostring(GenerateGuid()):lower() }
+		local s_Why = RegisteredCopies:Add({ { { op = 'duplicate', target = s_Stock, guid = s_Original.instance, register = true,
+			edits = s_Edits } } })[1]
+
+		if s_Why ~= nil then
+			p_Done(nil, s_Why)
+			return
+		end
+
+		self.m_Originals[s_Stock.instance] = s_Original
+	end
+
+	table.insert(self.m_WaitingForCopies, { done = p_Done, blueprint = s_Original })
+end
+
+---Why a vehicle cannot have a value, or nil. The game stops when a vehicle without its first seat spawns.
+function VehicleRecords:Refusal(p_Target, p_Field, p_Value)
+	if p_Field ~= 'Excluded' or p_Value ~= true or not EbxEdits.Find(p_Target):Is('EntryComponentData') then
+		return nil
+	end
+
+	local s_Seat = p_Target.instance
+	local s_Entry = GameplayEdits:EntryOf(s_Seat)
+	local s_Partition = ResourceManager:FindDatabasePartition(Guid(p_Target.partition))
+	local s_Vehicle = s_Entry ~= nil and s_Entry.vehicle or
+		s_Partition ~= nil and s_Partition.primaryInstance ~= nil and EbxEdits.Reference(s_Partition.primaryInstance)
+	local s_Seats = s_Vehicle and self:Blueprint(s_Vehicle) ~= nil and self:Records(s_Vehicle, 'EntryComponentData') or {}
+
+	return s_Seats[1] ~= nil and s_Seats[1].instance == s_Seat and 'A vehicle cannot be without its first seat.' or nil
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Exchange
+
+---@param p_Path table an EbxEdits path from p_Container
+local function m_IsLive(p_Container, p_Path)
+	for l_Type, l_Fields in pairs(NOT_LIVE) do
+		if (l_Fields[p_Path[1]] or l_Fields[p_Path[1] .. '.' .. tostring(p_Path[2])]) and p_Container:Is(l_Type) then
+			return false
+		end
+	end
+
+	for l_Type, l_Fields in pairs(LIVE) do
+		if p_Container:Is(l_Type) then
+			return l_Fields == true or l_Fields[p_Path[1]] == true
+		end
+	end
+
+	return false
+end
+
+---Starts an exchange or joins the one that is not sent yet, and takes the vehicles away for which p_IsMeant is true.
+function VehicleRecords:Exchange(p_IsMeant)
+	self.m_Exchange = self.m_Exchange or { gone = {} }
+	self.m_Exchange.isSent = false
+
+	VehicleReturn:TakeAway(p_IsMeant)
+end
+
+---GameplayEdits writes a value next.
+---@param p_Path table an EbxEdits path from p_Container
+function VehicleRecords:BeforeWrite(p_Container, p_Path)
+	-- The clients need not wait here: others of the same vehicle go on standing, and no record of a standing one changes.
+	if p_Container:Is('VehicleSpawnReferenceObjectData') and AT_SPAWN[p_Path[1]] then
+		local s_Spawner = m_Guid(p_Container)
+
+		self:Exchange(function(p_Entity)
+			local s_Data = p_Entity.bus.parentRepresentative
+			return s_Data ~= nil and m_Guid(s_Data) == s_Spawner
+		end)
+
+		return
+	end
+
+	if m_IsLive(p_Container, p_Path) then
+		return
+	end
+
+	local s_Guid = m_Guid(p_Container)
+	local s_Above = WeaponRecords:UsersOf(s_Guid)
+	local s_Users = {}
+	local s_HasUsers = false
+
+	m_Entities('ServerVehicleEntity', function(p_Entity)
+		local s_Blueprint = self:BlueprintOf(p_Entity)
+
+		if s_Blueprint ~= nil and s_Users[s_Blueprint] == nil then
+			if WeaponRecords:IsRead(s_Blueprint) then
+				s_Users[s_Blueprint] = s_Above[s_Blueprint] == true
+			else
+				local s_Graph = WeaponRecords:Graph({ partition = tostring(p_Entity.data.partitionGuid), instance = s_Blueprint })
+				s_Users[s_Blueprint] = s_Graph ~= nil and s_Graph.nodes[s_Guid] ~= nil
+			end
+
+			s_HasUsers = s_HasUsers or s_Users[s_Blueprint]
+		end
+	end)
+
+	-- A spawner could make one before every client has the value.
+	local s_Entry = GameplayEdits:EntryOf(s_Guid)
+	local s_Partition = ResourceManager:FindDatabasePartition(p_Container.partitionGuid)
+	local s_IsOfVehicle = s_Entry ~= nil and s_Entry.vehicle ~= nil or s_Partition ~= nil and
+		s_Partition.primaryInstance ~= nil and s_Partition.primaryInstance:Is('VehicleBlueprint')
+
+	if s_HasUsers or s_IsOfVehicle then
+		self:Exchange(function(p_Entity)
+			local s_IsMeant = s_Users[self:BlueprintOf(p_Entity) or ''] == true
+
+			if s_IsMeant then
+				self.m_Exchange.gone[m_Guid(p_Entity.data)] = true
+			end
+
+			return s_IsMeant
+		end)
+	end
+end
+
+---What the clients must know about an exchange that began since the last call, or nil.
+---@return table|nil { id, gone }
+function VehicleRecords:TakeExchange()
+	local s_Exchange = self.m_Exchange
+
+	if s_Exchange == nil or s_Exchange.isSent then
+		return nil
+	end
+
+	self.m_LastId = self.m_LastId + 1
+	s_Exchange.id = self.m_LastId
+	s_Exchange.isSent = true
+	s_Exchange.time = 0
+
+	local s_Gone = {}
+
+	for l_Guid in pairs(s_Exchange.gone) do
+		table.insert(s_Gone, l_Guid)
+	end
+
+	return { id = s_Exchange.id, gone = s_Gone }
+end
+
+function VehicleRecords:OnReady(p_Player, p_Id)
+	self.m_Ready[p_Player.id] = p_Id
+end
+
+---Why no vehicle may spawn now, as text for the author, or nil.
+function VehicleRecords:Waits()
+	local s_Refusal = RegisteredCopies:Refusal(true)
+
+	if s_Refusal ~= nil or self.m_Exchange == nil then
+		return s_Refusal
+	elseif not self.m_Exchange.isSent then
+		return 'The vehicles are being exchanged. Try again.'
+	end
+
+	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
+		-- A bot has onlineId 0 and no client.
+		if l_Player.onlineId ~= 0 and RegisteredCopies:HasLoaded(l_Player) and (self.m_Ready[l_Player.id] or 0) < self.m_Exchange.id then
+			return 'Wait for ' .. l_Player.name .. ' to receive it.'
+		end
+	end
+
+	return nil
+end
+
+function VehicleRecords:OnEngineUpdate(p_Delta)
+	while #self.m_WaitingForCopies > 0 and self:Waits() == nil do
+		local s_Call = table.remove(self.m_WaitingForCopies, 1)
+		s_Call.done(EbxEdits.Typed(EbxEdits.Find(s_Call.blueprint)))
+	end
+
+	local s_Exchange = self.m_Exchange
+
+	if s_Exchange == nil then
+		return
+	elseif not s_Exchange.isSent then
+		-- An edit stopped with an error before its own Flush.
+		GameplayEdits:Flush()
+	end
+
+	s_Exchange.time = s_Exchange.time + p_Delta
+	local s_Waits = self:Waits()
+
+	if s_Waits ~= nil and s_Exchange.time < PATIENCE then
+		if s_Exchange.time > 1 then
+			self:PushWaits(s_Waits)
+		end
+
+		return
+	end
+
+	if s_Waits ~= nil then
+		m_Logger:Error('A client did not write the new values of a vehicle: ' .. s_Waits)
+	end
+
+	self.m_Exchange = nil
+	self:PushWaits(nil)
+	VehicleReturn:PutBack()
+end
+
+function VehicleRecords:PushWaits(p_Waits)
+	if p_Waits ~= self.m_Waits then
+		self.m_Waits = p_Waits
+		GameplayCatalog:Push(nil, { event = 'vehicles', waits = p_Waits })
+	end
+end
+
+function VehicleRecords:OnLevelDestroy()
+	self.m_Exchange = nil
+	self.m_Ready = {}
+	self.m_Waits = nil
+	self.m_Originals = {}
+	self.m_WaitingForCopies = {}
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- New vehicles and places
+
+---@return table|nil result { row }, string|nil error
+function VehicleRecords:Create(p_Op, p_Args)
+	local s_Copy, s_Error = p_Op:Add(GameplayEdits:VehicleEntry(p_Args.vehicle, p_Args.name, p_Op.m_Author))
+
+	if s_Copy == nil then
+		return nil, s_Error
+	end
+
+	return { row = GameplayCatalog:_Row('vehicle', EbxEdits.Find(s_Copy)) }
+end
+
+local function m_Name(p_Blueprint)
+	local s_Row = GameplayCatalog:_Row('vehicle', p_Blueprint)
+	return s_Row.name
+end
+
+---Where vehicles spawn in this level. Two places can have one record, because the level uses a prefab twice. They change
+---together and have isShared.
+---@return table[]
+function VehicleRecords:Places()
+	local s_Places = {}
+	local s_ByRecord = {}
+
+	m_Entities('ServerVehicleSpawnEntity', function(p_Entity)
+		local s_Data = VehicleSpawnReferenceObjectData(p_Entity.data)
+
+		if s_Data.blueprint == nil then
+			return
+		end
+
+		local s_Place = EbxEdits.Reference(s_Data)
+		local s_At = SpatialEntity(p_Entity).transform.trans
+		local s_Stock = GameplayEdits:StockValue(s_Place, 'Blueprint')
+		local s_Other = s_ByRecord[s_Place.instance]
+		s_ByRecord[s_Place.instance] = s_Place
+
+		if s_Other ~= nil then
+			s_Other.isShared = true
+		end
+
+		s_Place.at = { s_At.x, s_At.y, s_At.z }
+		s_Place.team = s_Data.team
+		s_Place.delay = s_Data.spawnDelay
+		s_Place.vehicle = EbxEdits.Reference(s_Data.blueprint)
+		s_Place.name = m_Name(s_Data.blueprint)
+		s_Place.stock = s_Stock
+		s_Place.stockName = m_Name(EbxEdits.Find(s_Stock))
+		s_Place.isShared = s_Other ~= nil
+		table.insert(s_Places, s_Place)
+	end)
+
+	return s_Places
+end
+
+---@param p_Places table[] { partition, instance } of the spawners
+---@param p_Values table<string, any> field of the spawner -> value
+---@return boolean|nil ok, string|nil error
+function VehicleRecords:SetPlaces(p_Op, p_Places, p_Values)
+	p_Op.m_Args.scope = 'placement'
+
+	for _, l_Place in ipairs(p_Places) do
+		for l_Field, l_Value in pairs(p_Values) do
+			local s_Change, s_Error = p_Op:Set({ partition = l_Place.partition, instance = l_Place.instance:lower() }, l_Field, l_Value)
+
+			if s_Change == nil then
+				return nil, s_Error
+			end
+		end
+	end
+
+	return true
+end
+
+---{ vehicle, places, values }: another vehicle for these places, other values of their spawners by field, or both.
+---@return table|nil result, string|nil error
+function VehicleRecords:Place(p_Op, p_Args)
+	local s_Values = p_Args.values or {}
+
+	if p_Args.vehicle ~= nil then
+		local s_Vehicle, s_Error = self:Blueprint(p_Args.vehicle)
+
+		if s_Vehicle == nil then
+			return nil, s_Error
+		end
+
+		s_Values.Blueprint = EbxEdits.Reference(s_Vehicle)
+	end
+
+	return self:SetPlaces(p_Op, p_Args.places or {}, s_Values)
+end
+
+---A copy takes over the changes of a stock vehicle and stands at some of its places. The stock vehicle goes back.
+---@return table|nil result { row }, string|nil error
+function VehicleRecords:Narrow(p_Op, p_Args)
+	local s_Stock = tostring(p_Args.vehicle.instance):lower()
+	local s_Places = p_Args.places
+
+	if GameplayEdits:EntryOf(s_Stock) ~= nil then
+		return nil, 'This is a vehicle of your own already. Duplicate it.'
+	end
+
+	if s_Places == nil then
+		s_Places = {}
+
+		for _, l_Place in ipairs(self:Places()) do
+			if l_Place.vehicle.instance == s_Stock then
+				table.insert(s_Places, l_Place)
+			end
+		end
+	end
+
+	-- A change that points the stock vehicle at its own copy of a shared record has no meaning for the new vehicle, which
+	-- gets own copies itself.
+	local function IsOwnCopy(p_Record)
+		local s_Entry = p_Record ~= nil and GameplayEdits:EntryOf(p_Record.instance)
+		return s_Entry and s_Entry.owner == s_Stock and s_Entry.isReplacement
+	end
+
+	local s_Resets, s_Changes = {}, {}
+
+	for _, l_Id in ipairs(GameplayEdits.m_Order) do
+		local s_Change = GameplayEdits.m_Changes[l_Id]
+
+		if s_Change.kind == 'vehicle' and s_Change.scope == 'vehicle' and self:Owns(p_Args.vehicle, s_Change.instance) then
+			table.insert(s_Resets, { id = s_Change.id, before = s_Change, after = nil })
+
+			if type(s_Change.value) ~= 'table' or not IsOwnCopy(s_Change.value.instance and s_Change.value) then
+				table.insert(s_Changes, s_Change)
+			end
+		end
+	end
+
+	local s_Reset, s_ResetError = p_Op:Run(s_Resets)
+
+	if not s_Reset then
+		return nil, s_ResetError
+	end
+
+	local s_Result, s_Error = self:Create(p_Op, p_Args)
+
+	if s_Result == nil then
+		return nil, s_Error
+	end
+
+	local s_Guid = s_Result.row.instance:lower()
+	local s_Vehicle = { partition = s_Result.row.partition:lower(), instance = s_Guid }
+	p_Op.m_Args.path = s_Result.row.path
+	p_Op.m_Args.scope = 'vehicle'
+
+	-- A value that names a record of the stock vehicle names that of the new one.
+	local function ValueOf(p_Value)
+		if type(p_Value) ~= 'table' then
+			return p_Value
+		elseif p_Value.instance ~= nil then
+			local s_Copy = GameplayEdits:OwnedCopyOf(s_Guid, p_Value.instance:lower())
+			return s_Copy ~= nil and { partition = p_Value.partition, instance = s_Copy } or p_Value
+		end
+
+		local s_Value = {}
+
+		for l_Key, l_Value in pairs(p_Value) do
+			s_Value[l_Key] = ValueOf(l_Value)
+		end
+
+		return s_Value
+	end
+
+	for _, l_Change in ipairs(s_Changes) do
+		local s_Target, s_OwnError = p_Op:Own(s_Vehicle, GameplayEdits:OriginalOf(l_Change))
+
+		if s_Target == nil then
+			return nil, s_OwnError
+		end
+
+		local s_Done, s_SetError = p_Op:Set(s_Target, l_Change.field, ValueOf(l_Change.value))
+
+		if s_Done == nil then
+			return nil, s_SetError
+		end
+	end
+
+	local s_Ok, s_PlaceError = self:SetPlaces(p_Op, s_Places, { Blueprint = s_Vehicle })
+
+	return s_Ok and s_Result or nil, s_PlaceError
+end
+
+---True when a record belongs to one stock vehicle alone.
+function VehicleRecords:Owns(p_Vehicle, p_Instance)
+	local s_Graph = WeaponRecords:Graph(p_Vehicle)
+
+	return s_Graph ~= nil and s_Graph.nodes[p_Instance] ~= nil and
+		WeaponRecords:IsOwn(tostring(p_Vehicle.instance):lower(), p_Instance)
+end
+
+VehicleRecords = VehicleRecords()
+
+return VehicleRecords

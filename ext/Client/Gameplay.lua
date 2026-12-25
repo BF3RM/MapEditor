@@ -16,6 +16,9 @@ local ProjectLevel = require '__shared/ProjectLevel'
 
 local m_Logger = Logger("Gameplay", false)
 
+-- How long an edit waits for the old vehicles, in seconds. The server waits as long for a client (VehicleRecords).
+local PATIENCE = 30
+
 local m_CatalogOps = {
 	catalog = true,
 	asset = true,
@@ -47,6 +50,9 @@ function Gameplay:__init()
 	self.m_WaitingPreviews = {}
 	-- True when an edit could not be written since the last Sync.
 	self.m_HasFailedEdits = false
+	-- Messages of GameplayEdits:Broadcast that are not written yet, in their order, and how long the first one waits.
+	self.m_Edits = {}
+	self.m_WaitTime = 0
 
 	Events:Subscribe('MapEditor:Gameplay', self, self.OnRequest)
 	NetEvents:Subscribe('MapEditorClient:GameplayReply', self, self.OnReply)
@@ -54,6 +60,7 @@ function Gameplay:__init()
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
 	Events:Subscribe('StagedBundles:LoadedLate', self, self.OnBundlesLoaded)
+	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 end
 
 ---@param p_Json string
@@ -139,27 +146,72 @@ function Gameplay:OnReply(p_Reply)
 	end
 end
 
----Write the duplicate and set records the server broadcasts, and report the ones that failed. A replace record is
----written on a copy that is swapped in for new spawns, as the server does.
 function Gameplay:OnApply(p_Json)
-	-- The answer to GameplayEdits:Sync brings everything that the server wrote before.
-	if not self.m_IsLevelLoaded then
-		return
+	-- The answer to GameplayEdits:Sync and the values of RegisteredCopies bring everything that the server wrote before.
+	if self.m_IsLevelLoaded then
+		table.insert(self.m_Edits, json.decode(p_Json))
+		self:WriteEdits()
+	end
+end
+
+function Gameplay:OnEngineUpdate(p_Delta)
+	if self.m_Edits[1] ~= nil then
+		self.m_WaitTime = self.m_WaitTime + p_Delta
+		self:WriteEdits()
+	end
+end
+
+---@param p_Data string[] the guids of VehicleEntityData
+---@return boolean
+local function m_HasVehicle(p_Data)
+	local s_Iterator = EntityManager:GetIterator('ClientVehicleEntity')
+	local s_Entity = s_Iterator:Next()
+
+	while s_Entity ~= nil do
+		local s_Data = s_Entity.data ~= nil and tostring(s_Entity.data.instanceGuid):lower()
+
+		for _, l_Data in ipairs(p_Data) do
+			if s_Data == l_Data then
+				return true
+			end
+		end
+
+		s_Entity = s_Iterator:Next()
 	end
 
+	return false
+end
+
+---Writes what the server sent. New values for the build of a vehicle wait until the last old one is gone here
+---(VehicleRecords), and everything after them waits too. After PATIENCE the server has put new ones there with the same
+---data, so the wait would never end.
+function Gameplay:WriteEdits()
+	while self.m_Edits[1] ~= nil do
+		local s_Exchange = self.m_Edits[1].exchange
+
+		if s_Exchange ~= nil and m_HasVehicle(s_Exchange.gone) then
+			if self.m_WaitTime < PATIENCE then
+				return
+			end
+
+			m_Logger:Error('An old vehicle did not go away before its new values came')
+		end
+
+		self.m_WaitTime = 0
+		self:Write(table.remove(self.m_Edits, 1).records)
+
+		if s_Exchange ~= nil then
+			NetEvents:SendLocal('VehicleRecords:Ready', s_Exchange.id)
+		end
+	end
+end
+
+---Write duplicate and set records of the server, and report the ones that failed.
+function Gameplay:Write(p_Records)
 	local s_Errors = {}
 
-	for _, l_Record in ipairs(json.decode(p_Json or '[]') or {}) do
-		local s_Container = l_Record.replace and EbxEdits.Find(l_Record.target) or nil
-		local s_Done, s_Error = nil, nil
-
-		if s_Container ~= nil then
-			s_Done, s_Error = EbxEdits.Replace(s_Container, function(p_Copy)
-				return EbxEdits.Write(p_Copy, l_Record)
-			end)
-		else
-			s_Done, s_Error = EbxEdits.Apply(l_Record)
-		end
+	for _, l_Record in ipairs(p_Records) do
+		local s_Done, s_Error = EbxEdits.Apply(l_Record)
 
 		if not s_Done then
 			table.insert(s_Errors, { id = l_Record.id, error = tostring(s_Error) })
@@ -204,6 +256,8 @@ end
 
 function Gameplay:OnLevelDestroy()
 	self.m_IsLevelLoaded = false
+	self.m_Edits = {}
+	self.m_WaitTime = 0
 
 	-- The server drops the requests that wait when its level ends.
 	for l_Id, _ in pairs(self.m_Open) do

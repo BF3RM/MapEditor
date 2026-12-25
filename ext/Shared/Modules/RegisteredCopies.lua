@@ -1,11 +1,12 @@
 ---@class RegisteredCopies
 ---New records that need network ids while a level runs, such as a new weapon or projectile (GameplayEdits:MakeCopies), and
----the registry of a staged bundle (ProjectObjects), as a record { op = 'registry', bundle }.
+---the registry of a staged bundle (ProjectObjects), as a record { op = 'registry', bundle }. Also the values of changed
+---vehicles (VehicleRecords): a client that does not have them before its first vehicle arrives loses the game.
 ---
 ---A client that receives the id of a copy it has not registered loses its connection. So the server sends every copy
 ---of the level in one retained message, which also reaches a joining client before its level loads. Each client makes
 ---the copies at its Level:Loaded, or at once in a running level, and confirms how many it has. Refusal says why a copy
----cannot be used yet.
+---cannot be used yet. A client writes the values once, at its Level:Loaded. Later ones come with GameplayEdits:Apply.
 ---
 ---A network id's size on the wire depends on how many ids its compartment holds. So each entry has a compartment of its
 ---own, and both realms register the entries in the same order. The copies that a project has when the level loads are one
@@ -23,6 +24,8 @@ local MAX_ENTRIES = 80
 function RegisteredCopies:__init()
 	-- The EbxEdits records of each entry, in the order they were made in this level.
 	self.m_Entries = {}
+	-- EbxEdits records that a client writes after it made the entries.
+	self.m_Values = {}
 	self.m_Compartments = {}
 
 	if SharedUtils:IsClientModule() then
@@ -31,6 +34,8 @@ function RegisteredCopies:__init()
 		-- True after the client left a level, until the server's message that it left that level too. The files of a
 		-- project (StagedBundles) can hold the message back until the client has loaded the next level.
 		self.m_IsAhead = false
+		-- True when this level has m_Values.
+		self.m_HasValues = false
 		NetEvents:Subscribe('RegisteredCopies:Set', self, self.OnSet)
 		Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 		Events:Subscribe('StagedBundles:LoadedLate', self, self.OnBundlesLoaded)
@@ -92,18 +97,34 @@ function RegisteredCopies:OnLevelDestroy()
 		if self.m_Active then
 			self.m_IsAhead = true
 			self.m_Entries = {}
+			self.m_Values = {}
 		end
 
 		self.m_Active = false
+		self.m_HasValues = false
 	else
 		self.m_Entries = {}
+		self.m_Values = {}
 		self.m_Confirmed = {}
-		NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode(self.m_Entries))
+		NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode({}))
 	end
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Server
+
+function RegisteredCopies:Send()
+	NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode({ entries = self.m_Entries, values = self.m_Values }))
+end
+
+---Sets what a client that joins later writes before its first vehicle arrives.
+---@param p_Records table[] EbxEdits records
+function RegisteredCopies:SetValues(p_Records)
+	if #p_Records > 0 or #self.m_Values > 0 then
+		self.m_Values = p_Records
+		self:Send()
+	end
+end
 
 ---Makes copies on the server and sends them to every client as one entry. Copies this level already has stay as they are.
 ---@param p_Lists table[] the EbxEdits records of each copy, its duplicate record first
@@ -139,20 +160,24 @@ function RegisteredCopies:Add(p_Lists)
 	if #s_Records > 0 then
 		self:Register(s_Records)
 		table.insert(self.m_Entries, s_Records)
-		NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode(self.m_Entries))
+		self:Send()
 	end
 
 	return s_Failed
 end
 
----Why no soldier may receive a registered copy yet, or nil.
-function RegisteredCopies:Refusal()
+---Why a registered copy cannot be used yet, or nil.
+---@param p_IsForLoaded boolean|nil a client that still loads the level does not count, because it gets the copies before
+---anything else of the level
+function RegisteredCopies:Refusal(p_IsForLoaded)
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
 		-- A bot has onlineId 0 and no client.
 		if #self.m_Entries > 0 and l_Player.onlineId ~= 0 then
 			local s_Confirmed = self.m_Confirmed[l_Player.id]
 
-			if s_Confirmed == nil then
+			if s_Confirmed == nil and p_IsForLoaded then
+				-- It still loads.
+			elseif s_Confirmed == nil then
 				return 'Wait for ' .. l_Player.name .. ' to finish loading.'
 			elseif s_Confirmed.error ~= nil then
 				return l_Player.name .. ' could not load it: ' .. s_Confirmed.error
@@ -163,6 +188,11 @@ function RegisteredCopies:Refusal()
 	end
 
 	return nil
+end
+
+---True when the client of a player has loaded the level.
+function RegisteredCopies:HasLoaded(p_Player)
+	return self.m_Confirmed[p_Player.id] ~= nil
 end
 
 function RegisteredCopies:OnConfirm(p_Player, p_Count, p_Error)
@@ -177,17 +207,19 @@ end
 -- Client
 
 function RegisteredCopies:OnSet(p_Json)
-	local s_Entries = json.decode(p_Json)
+	local s_Set = json.decode(p_Json)
+	-- The server sends no lists when it leaves the level. What follows belongs to the next level.
+	local s_HasLeft = s_Set.entries == nil
 
 	if self.m_IsAhead then
-		self.m_IsAhead = #s_Entries > 0
+		self.m_IsAhead = not s_HasLeft
 		return
 	end
 
-	self.m_Entries = s_Entries
+	self.m_Entries = s_Set.entries or {}
+	self.m_Values = s_Set.values or {}
 
-	-- The server sends an empty list when it leaves the level. What follows belongs to the next level.
-	if #self.m_Entries == 0 then
+	if s_HasLeft then
 		self.m_Active = false
 	elseif self.m_Active then
 		self:Update()
@@ -221,8 +253,28 @@ function RegisteredCopies:Update()
 		m_Logger:Error('Could not make copy ' .. (#self.m_Compartments + 1) .. ': ' .. tostring(s_Error))
 	end
 
+	if s_Ok and not self.m_HasValues then
+		self.m_HasValues = self:WriteValues()
+	end
+
 	NetEvents:SendLocal('RegisteredCopies:Confirm', #self.m_Compartments, s_Error)
 	Events:DispatchLocal('RegisteredCopies:Updated')
+end
+
+---@return boolean done false when a record needs a bundle that is not loaded yet
+function RegisteredCopies:WriteValues()
+	local s_IsDone = true
+
+	for _, l_Record in ipairs(self.m_Values) do
+		local s_Done, s_Error = EbxEdits.Apply(l_Record)
+
+		if not s_Done then
+			m_Logger:Error('Could not write ' .. tostring(l_Record.id or l_Record.guid) .. ': ' .. tostring(s_Error))
+			s_IsDone = false
+		end
+	end
+
+	return s_IsDone
 end
 
 RegisteredCopies = RegisteredCopies()

@@ -11,9 +11,9 @@ import type { EditMerge } from '@/script/commands/ServerEditCommand';
 export type GameplayKind = 'weapon' | 'ammo' | 'vehicle';
 
 // shared edits the record itself. weapon edits what the opened weapon alone uses, and the server copies shared records
-// for it. private points a reference at a copy. placement edits a level object. note is a value saved with a weapon that
-// no game record holds.
-export type GameplayScope = 'shared' | 'weapon' | 'private' | 'placement' | 'note';
+// for it. vehicle does the same for a vehicle. private points a reference at a copy. placement edits a level object. note
+// is a value saved with a weapon that no game record holds.
+export type GameplayScope = 'shared' | 'weapon' | 'vehicle' | 'private' | 'placement' | 'note';
 
 export interface RecordRef {
 	partition: string;
@@ -105,7 +105,7 @@ export interface GameplayChange extends FieldTarget {
 	scope: GameplayScope;
 	// It only points the weapon at its own copy of a shared record.
 	redirect?: boolean;
-	// False for a draft that needs a build or a new spawn.
+	// False when the running game does not have the value. note says why.
 	live: boolean;
 	note?: string;
 	label: string;
@@ -720,11 +720,6 @@ export async function resetField(target: FieldTarget, name: string = target.fiel
 
 export function resetChange(change: GameplayChange, name: string = change.field) {
 	return runChangeOp('Restore ' + name, 'reset', change.path, () => change);
-}
-
-// Writes a vehicle draft to the shared definition on the server. Only new spawns use it.
-export function applyChange(change: GameplayChange) {
-	return runChangeOp('Apply ' + change.field, 'apply', change.path, () => change);
 }
 
 // The current engine values of the targets.

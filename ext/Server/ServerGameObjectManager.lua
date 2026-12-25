@@ -60,12 +60,11 @@ function ServerGameObjectManager:GetServerOnlyGameObjectsTransferDatas(p_Guids)
 	local s_ServerOnlyGameObjectTransferDatas = {}
 
 	for _, l_GuidString in pairs(p_Guids) do
-		self.m_ServerOnlyGameObjectGuids[tostring(l_GuidString)] = l_GuidString
 		local s_GameObject = GameObjectManager:GetGameObject(l_GuidString)
+		-- The game can have destroyed it since, such as a vehicle.
+		self.m_ServerOnlyGameObjectGuids[tostring(l_GuidString)] = s_GameObject ~= nil and l_GuidString or nil
 
-		if s_GameObject == nil then
-			m_Logger:Error('Received guid of a server-only object that doesn\' exist')
-		else
+		if s_GameObject ~= nil then
 			GameObjectManager:UpdateGameObjectRealm(l_GuidString, Realm.Realm_Server)
 			table.insert(s_ServerOnlyGameObjectTransferDatas, s_GameObject:GetGameObjectData())
 		end

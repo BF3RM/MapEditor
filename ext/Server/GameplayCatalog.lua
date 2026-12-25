@@ -297,6 +297,8 @@ end
 local function m_ProjectPath(p_Entry)
 	if p_Entry.parts ~= nil then
 		return 'project/weapons/' .. p_Entry.name:lower()
+	elseif p_Entry.type == 'VehicleBlueprint' then
+		return 'project/vehicles/' .. p_Entry.name:lower()
 	end
 
 	return 'project/ammunition/' .. (p_Entry.name or 'copy'):lower() .. '-' .. p_Entry.instance:sub(1, 8)

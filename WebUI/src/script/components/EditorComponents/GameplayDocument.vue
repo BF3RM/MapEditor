@@ -208,16 +208,6 @@
 								<span>{{ format(change.value) }}</span>
 								<span>{{ scopeLabels[change.scope] || change.scope }}</span>
 								<span v-if="change.live" :title="change.note || ''">Live</span>
-								<span
-									v-else-if="change.kind === 'vehicle'"
-									class="apply"
-									:title="
-										(change.note || 'Draft') +
-										'. Apply writes the shared definition for new spawns.'
-									"
-									@click.stop="applyChange(change)"
-									>Apply</span
-								>
 								<span v-else :title="change.note || ''">Draft</span>
 								<span
 									class="reset"
@@ -255,7 +245,6 @@ import { resolveAmmo } from '@/script/modules/WeaponData';
 import { drawChart } from '@/script/modules/Chart';
 import { keyName } from '@/script/modules/Graph';
 import {
-	applyChange,
 	changesFor,
 	clearError,
 	errorOf,
@@ -327,6 +316,7 @@ export default class GameplayDocument extends Vue {
 		private: 'This asset only',
 		placement: 'This placement',
 		weapon: 'This weapon only',
+		vehicle: 'This vehicle only',
 		note: 'Saved with this weapon'
 	};
 
@@ -438,7 +428,6 @@ export default class GameplayDocument extends Vue {
 	clearError = clearError;
 	errorOf = errorOf;
 	resetChange = resetChange;
-	applyChange = applyChange;
 	openGameplay = openGameplay;
 
 	beforeDestroy() {
@@ -889,12 +878,6 @@ export default class GameplayDocument extends Vue {
 .change > .reset {
 	flex: 0 0 auto;
 	color: #abb3bd;
-}
-.change > .apply {
-	color: #65b5ed;
-}
-.change > .apply:hover {
-	text-decoration: underline;
 }
 .change > .reset:hover {
 	color: #fff;

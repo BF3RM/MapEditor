@@ -16,7 +16,8 @@
 --              copies get network ids (Register), which a blueprint needs. With type and no target.instance, a new
 --              container of that type.
 --   copy       only among a copy's own records: gives the container at the path a copy, changing nothing. With follow, a
---              list of field names, also every container that these fields of the copied ones lead to (Follow).
+--              list of field names, also every container that these fields of the copied ones lead to (Follow). With
+--              follow = 'partition' and an empty path, every record of the root's partition that belongs to it (Members).
 -- Copies (instance guid in upper case -> container) stand in for the containers a clone copied: a reference, a
 -- connection end or a { guid } step that names an original resolves to its copy.
 local EbxEdits = {}
@@ -77,6 +78,9 @@ local raisedFlags = {}
 local referenceEdits = {}
 
 local fieldCache = {}
+
+-- What ReferenceFields returned, by type name.
+local referenceFields = {}
 
 ---Holds p_Container until the compartment of p_Owner's partition clears.
 local function Pin(p_Container, p_Owner)
@@ -226,6 +230,82 @@ local function FieldInfo(p_TypeInfo, p_Name)
 	return FieldInfos(p_TypeInfo)[p_Name]
 end
 
+local function IsScalar(p_Type)
+	local s_Name = p_Type.name
+	return p_Type.enum or FLOAT_TYPES[s_Name] or INT_RANGES[s_Name] or s_Name == 'Boolean' or s_Name == 'CString' or
+		s_Name == 'Guid'
+end
+
+---The fields of a type that can hold a reference, those of its bases first, so that the order is the same in every realm.
+---@return table[] fields { name (VEXT), ebx, typeInfo }
+function EbxEdits.ReferenceFields(p_TypeInfo)
+	local s_Fields = referenceFields[p_TypeInfo.name]
+
+	if s_Fields ~= nil then
+		return s_Fields
+	end
+
+	s_Fields = {}
+	-- A struct cannot contain itself, but its array can.
+	referenceFields[p_TypeInfo.name] = s_Fields
+
+	local s_Types = { p_TypeInfo }
+
+	while s_Types[1].super ~= nil and s_Types[1].super ~= s_Types[1] do
+		table.insert(s_Types, 1, s_Types[1].super)
+	end
+
+	for _, l_Info in ipairs(s_Types) do
+		for _, l_Field in ipairs(l_Info.fields or {}) do
+			local s_Type = l_Field.typeInfo
+
+			while s_Type ~= nil and s_Type.array do
+				s_Type = s_Type.elementType
+			end
+
+			if s_Type ~= nil and not IsScalar(s_Type) and VECTOR_AXES[s_Type.name] == nil and
+				(EbxEdits.IsA(s_Type, 'DataContainer') or #EbxEdits.ReferenceFields(s_Type) > 0) then
+				table.insert(s_Fields, { name = VextName(l_Field.name), ebx = l_Field.name, typeInfo = l_Field.typeInfo })
+			end
+		end
+	end
+
+	return s_Fields
+end
+
+local function VisitReferences(p_Holder, p_Key, p_Type, p_Path, p_Field, p_Visit)
+	local s_Value = p_Holder[p_Key]
+
+	if s_Value == nil then
+		return
+	end
+
+	local s_Path = { table.unpack(p_Path) }
+	table.insert(s_Path, p_Key)
+
+	if p_Type.array then
+		for i = 1, #s_Value do
+			VisitReferences(s_Value, i, p_Type.elementType, s_Path, p_Field .. '[' .. (i - 1) .. ']', p_Visit)
+		end
+	elseif EbxEdits.IsA(p_Type, 'DataContainer') then
+		p_Visit(s_Path, s_Value, p_Holder, p_Field)
+	else
+		for _, l_Field in ipairs(EbxEdits.ReferenceFields(p_Type)) do
+			VisitReferences(s_Value, l_Field.name, l_Field.typeInfo, s_Path, p_Field .. '.' .. l_Field.ebx, p_Visit)
+		end
+	end
+end
+
+---Calls p_Visit(path, container, holder, field) for every reference in a container. holder is the container, array or
+---struct that has it under the last step of the path, field the path in EBX names with zero-based indices.
+function EbxEdits.References(p_Container, p_Visit)
+	local s_Typed = Typed(p_Container)
+
+	for _, l_Field in ipairs(EbxEdits.ReferenceFields(s_Typed.typeInfo)) do
+		VisitReferences(s_Typed, l_Field.name, l_Field.typeInfo, {}, l_Field.ebx, p_Visit)
+	end
+end
+
 ---A loaded container by { partition, instance }, its copy first. A zero or unknown partition falls back to the global
 ---search, because Frostbite leaves the partition guid zero for imported references.
 function EbxEdits.Find(p_Reference, p_Copies)
@@ -276,12 +356,6 @@ end
 
 local function StepText(p_Step)
 	return type(p_Step) == 'table' and ('{' .. tostring(p_Step.guid) .. '}') or tostring(p_Step)
-end
-
-local function IsScalar(p_Type)
-	local s_Name = p_Type.name
-	return p_Type.enum or FLOAT_TYPES[s_Name] or INT_RANGES[s_Name] or s_Name == 'Boolean' or s_Name == 'CString' or
-		s_Name == 'Guid'
 end
 
 local function IsAxis(p_Type, p_Step)
@@ -1581,13 +1655,43 @@ function EbxEdits.Follow(p_Container, p_Fields)
 	return s_Found
 end
 
+---The records of p_Root's partition that its references lead to, without p_Root. An asset has a resource of its own and
+---stays shared.
+---@return DataContainer[]
+function EbxEdits.Members(p_Root)
+	local s_Partition = Key(p_Root.partitionGuid)
+	local s_Seen = { [Key(p_Root.instanceGuid)] = true }
+	local s_Found = {}
+	local s_Next = p_Root
+	local s_Index = 0
+
+	while s_Next ~= nil do
+		EbxEdits.References(s_Next, function(_, p_Container)
+			local s_Guid = Key(p_Container.instanceGuid)
+
+			if not s_Seen[s_Guid] then
+				s_Seen[s_Guid] = true
+
+				if not p_Container.isLazyLoaded and PartitionKey(p_Container) == s_Partition and not p_Container:Is('Asset') then
+					table.insert(s_Found, p_Container)
+				end
+			end
+		end)
+
+		s_Index = s_Index + 1
+		s_Next = s_Found[s_Index]
+	end
+
+	return s_Found
+end
+
 ---The partition that has to load before a duplicate record can copy all that its edits follow.
 ---@return Guid|nil
 function EbxEdits.NeededPartition(p_Record)
 	local s_Source = p_Record.op == 'duplicate' and p_Record.edits ~= nil and EbxEdits.Find(p_Record.target) or nil
 
 	for _, l_Edit in ipairs(s_Source ~= nil and p_Record.edits or {}) do
-		local s_Target = l_Edit.follow ~= nil and EbxEdits.Resolve(s_Source, l_Edit.path) or nil
+		local s_Target = type(l_Edit.follow) == 'table' and EbxEdits.Resolve(s_Source, l_Edit.path) or nil
 
 		if s_Target ~= nil and s_Target.value ~= nil then
 			local _, _, s_Partition = EbxEdits.Follow(s_Target.value, l_Edit.follow)
@@ -1662,6 +1766,34 @@ function EbxEdits.ClonePath(p_Root, p_Records, p_RootGuid)
 			return true
 		end
 
+		-- Copies the members of the root and points every reference between them at the copies.
+		local function CopyMembers()
+			local s_Originals = EbxEdits.Members(p_Root)
+
+			for _, l_Member in ipairs(s_Originals) do
+				if s_Copies[Key(l_Member.instanceGuid)] == nil then
+					Copy(l_Member)
+				end
+			end
+
+			for _, l_Copy in pairs(s_Copies) do
+				EbxEdits.References(l_Copy, function(p_Path, p_Container, p_Holder)
+					local s_Copy = s_Copies[Key(p_Container.instanceGuid)]
+
+					if s_Copy == nil or CONNECTION_FIELDS[p_Path[1]] ~= nil then
+						return
+					elseif #p_Path == 1 or #p_Path == 2 and type(p_Path[2]) == 'number' then
+						p_Holder[p_Path[#p_Path]] = s_Copy
+					else
+						-- An inline struct is a copy when it is read.
+						EbxEdits.Write(l_Copy, { op = 'set', path = p_Path, value = EbxEdits.Reference(p_Container) }, s_Copies)
+					end
+				end)
+			end
+
+			return true
+		end
+
 		-- Copies what the followed fields below the end of a record's path lead to.
 		local function CopyFollowed(p_Record)
 			local s_Members, s_Why = EbxEdits.Follow(EbxEdits.Resolve(p_Root, p_Record.path).value, p_Record.follow)
@@ -1703,7 +1835,9 @@ function EbxEdits.ClonePath(p_Root, p_Records, p_RootGuid)
 		for i, l_Record in ipairs(p_Records) do
 			local s_Ok, s_Why = CopyAlong(l_Record.path, CopiedSteps(l_Record))
 
-			if s_Ok and l_Record.follow ~= nil then
+			if s_Ok and l_Record.follow == 'partition' then
+				s_Ok, s_Why = CopyMembers()
+			elseif s_Ok and l_Record.follow ~= nil then
 				s_Ok, s_Why = CopyFollowed(l_Record)
 			end
 
@@ -1804,7 +1938,15 @@ function EbxEdits.Register(p_Records, p_Compartment)
 							end
 						end
 
-						if l_Edit.follow ~= nil then
+						if l_Edit.follow == 'partition' then
+							local s_Members = EbxEdits.Members(s_Copy)
+							-- A realm that makes the copy later can walk other references first.
+							table.sort(s_Members, function(a, b) return Key(a.instanceGuid) < Key(b.instanceGuid) end)
+
+							for _, l_Member in ipairs(s_Members) do
+								Add(l_Member)
+							end
+						elseif l_Edit.follow ~= nil then
 							for _, l_Member in ipairs(EbxEdits.Follow(EbxEdits.Resolve(s_Copy, l_Edit.path).value, l_Edit.follow)) do
 								Add(l_Member)
 							end
