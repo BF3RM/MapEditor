@@ -14,6 +14,7 @@ import type { GameplayRow, OpReply, RecordRef } from '@/script/modules/Gameplay'
 import { guidOf } from '@/script/modules/GameplayRecords';
 import { errorText } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
+import { gunName } from '@/script/modules/VehicleGuns';
 import type { VehicleModel } from '@/script/modules/VehicleModel';
 
 // The model from Blender that a vehicle has, and which part of the vehicle each of its objects is
@@ -24,6 +25,10 @@ interface VehiclePart extends RecordRef {
 	// What it is, in the words of Blender, such as Wheel.
 	word: string;
 	at: number[];
+	// It looks as in the game's vehicle under the own model.
+	isKept?: boolean;
+	// The objects with the purpose Track take the place of this track.
+	isOwn?: boolean;
 }
 
 export interface ModelItem {
@@ -129,6 +134,11 @@ export function chooseParts(row: GameplayRow, item: ModelItem, parts?: string[])
 	);
 }
 
+// Shows these parts as in the game's vehicle, and no others. The push vehicleReceived ends it too.
+export function keepParts(row: GameplayRow, parts: string[]) {
+	return request('keepVehicleParts', { ...vehicleArgs(row), parts }).catch((error) => showError(error, row.path));
+}
+
 export function removeModel(row: GameplayRow) {
 	return runOp('Use the original model', 'removeVehicleModel', vehicleArgs(row)).catch(() => undefined);
 }
@@ -146,16 +156,19 @@ export function namedParts({ parts }: OwnModel, model: VehicleModel): NamedPart[
 	const named = parts.map((part) => {
 		const same = parts.filter(({ word }) => word === part.word);
 		const key = part.instance.toLowerCase();
-		const seat = model.seats[model.records.find(({ owner }) => guidOf(owner) === key)?.seat ?? -1];
+		const record = model.records.find(({ owner }) => guidOf(owner) === key);
+		const seat = model.seats[record?.seat ?? -1];
 		let where = '';
 		if (part.word === 'Seat') where = seat?.name || '';
-		else if (['Camera', 'Muzzle', 'Turret', 'Barrel', 'Exit'].includes(part.word) && seat) where = seat.name;
+		else if (part.word === 'Muzzle' && seat) where = `${seat.name}, ${gunName(model, record!.owner)}`;
+		else if (['Camera', 'Turret', 'Barrel', 'Exit'].includes(part.word) && seat) where = seat.name;
 		else if (same.length > 1) {
 			const [x, , z] = part.at;
 			const lengths = same.map(({ at }) => at[2]);
 			const [back, front] = [Math.min(...lengths), Math.max(...lengths)];
-			const share = front > back ? (z - back) / (front - back) : 0.5;
-			const along = share > 0.7 ? 'front' : share < 0.3 ? 'back' : 'middle';
+			const share = (z - back) / (front - back);
+			const place = share > 0.7 ? 'front' : share < 0.3 ? 'back' : 'middle';
+			const along = front - back > isBeside ? place : '';
 			const side = Math.abs(x) < isBeside ? '' : x > 0 ? 'left' : 'right';
 			where = [along, side].filter(Boolean).join(' ');
 		}
@@ -170,6 +183,18 @@ export function namedParts({ parts }: OwnModel, model: VehicleModel): NamedPart[
 // Whether the author can choose what an object is. The rest is the body, or moves with the object that it hangs on.
 export function hasUse({ purpose, parts }: ModelItem) {
 	return parts.length > 0 || !['Body', 'Track', 'Inside View', 'Wreck', ''].includes(purpose);
+}
+
+// The words of the parts that have a picture.
+export const drawnWords = ['Track', 'Wheel', 'Rotor', 'Turret', 'Barrel', 'Moving Part'];
+
+// The parts of the game that no object takes the place of: those that are seen, or those that nobody sees.
+export function partsOfGame({ parts, model }: OwnModel, isKept: boolean) {
+	const used = asList(model?.items).flatMap((item) => item.parts);
+	return parts
+		.filter(({ word, isOwn }) => drawnWords.includes(word) && !isOwn)
+		.filter((part) => !!part.isKept === isKept && !used.includes(part.instance))
+		.map(({ instance }) => instance.toLowerCase());
 }
 
 export function isUnused(item: ModelItem) {

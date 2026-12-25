@@ -1209,6 +1209,13 @@ function VehicleReceive:Plan(p_File, p_Note)
 		end
 	end
 
+	for _, l_Index in ipairs(#s_Tracks > 0 and m_RunningTracks(s_Slots) or {}) do
+		if not s_IsTrack[l_Index] and not s_Slots[l_Index].isKept then
+			table.insert(s_Plan.remarks, ('The %s side has no track. The Model page can show the one of the game there.'):format(
+				s_Slots[l_Index].world.trans.x > 0 and 'left' or 'right'))
+		end
+	end
+
 	return s_Plan
 end
 
@@ -1908,8 +1915,8 @@ function VehicleReceive:Rebuild(p_Vehicle, p_Note, p_Player)
 end
 
 ---What the page of the model shows: { model = { name, id, key, items = { id, name, purpose, parent, parts (guids), chosen } } or nil,
----parts = { partition, instance, word, seat, at, isKept } } with every part of the vehicle that an object or a place can have,
----and its tracks. isKept is true for a part that looks as in the game's vehicle.
+---parts = { partition, instance, word, seat, at, isKept, isOwn } } with every part of the vehicle that an object or a place can
+---have, and its tracks. isKept is true for a part that looks as in the game's vehicle, and isOwn for a track of the own model.
 function VehicleReceive:Describe(p_Vehicle)
 	local s_Blueprint, s_Error = VehicleRecords:Blueprint(p_Vehicle)
 
@@ -1938,6 +1945,10 @@ function VehicleReceive:Describe(p_Vehicle)
 			if s_ByGuid[l_Guid] ~= nil then
 				s_ByGuid[l_Guid].isKept = true
 			end
+		end
+
+		for _, l_Part in ipairs(s_Result.parts) do
+			l_Part.isOwn = l_Part.word == 'Track' and not l_Part.isKept and TrackComponentData(EbxEdits.Find(l_Part)).mesh ~= nil or nil
 		end
 
 		for _, l_List in ipairs({ s_Note.objects, s_Note.places }) do

@@ -46,6 +46,21 @@
 						: 'belong to the body or move with what they hang on in Blender.'
 				}}
 			</div>
+			<div class="section">Parts of the game</div>
+			<div v-for="part in shownParts" :key="part.key" class="line">
+				<div class="grow cut">{{ part.label }}</div>
+				<div class="link auto" @click="hide(part.key)">Hide</div>
+			</div>
+			<div v-if="missingTrack" class="line">
+				<div class="grow muted small">The {{ missingTrack.side }} side has no track.</div>
+				<div class="link auto" @click="show(missingTrack.key)">Use the one of the game</div>
+			</div>
+			<SelectMenu
+				v-if="hiddenOptions.length"
+				placeholder="Show a part of the game ..."
+				:options="hiddenOptions"
+				@input="show"
+			/>
 		</template>
 		<div v-else class="muted small">
 			It has the model of the game. To use your own, send it from the Vehicle panel in Blender while this vehicle
@@ -62,7 +77,18 @@ import { recordKey } from '@/script/modules/Gameplay';
 import { plural } from '@/script/modules/Utils';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { editVehicleMaterials } from '../Weapon/WeaponMaterials';
-import { chooseParts, hasUse, isUnused, namedParts, ownModel, removeModel, vehicleModels } from './VehicleModels';
+import {
+	chooseParts,
+	drawnWords,
+	hasUse,
+	isUnused,
+	keepParts,
+	namedParts,
+	ownModel,
+	partsOfGame,
+	removeModel,
+	vehicleModels
+} from './VehicleModels';
 import type { ModelItem } from './VehicleModels';
 import VehicleOpenings from './VehicleOpenings.vue';
 
@@ -115,6 +141,45 @@ export default class VehicleModelPage extends Vue {
 		return namedParts(this.state!, this.document.model!);
 	}
 
+	get shownParts() {
+		const kept = partsOfGame(this.state!, true);
+		return this.parts.filter(({ key }) => kept.includes(key));
+	}
+
+	get hiddenParts() {
+		const hidden = partsOfGame(this.state!, false);
+		return this.parts.filter(({ key }) => hidden.includes(key));
+	}
+
+	get hiddenOptions(): SelectOption[] {
+		return drawnWords.flatMap((word) => {
+			const same = this.hiddenParts.filter((part) => part.word === word);
+			const options = same.map(({ key, label }) => ({ value: key, label }));
+			const all = { value: joined(same.map(({ key }) => key)), label: `All of them (${word})` };
+			return same.length > 1 ? [all, ...options] : options;
+		});
+	}
+
+	// The track of the game on the side that has none, when the own model has one only on the other.
+	get missingTrack() {
+		const { parts } = this.state!;
+		const track = this.hiddenParts.find(({ word }) => word === 'Track');
+		const part = parts.find(({ instance }) => instance.toLowerCase() === track?.key);
+		if (!part || !parts.some(({ isOwn }) => isOwn)) return null;
+		return { key: track!.key, side: part.at[0] > 0 ? 'left' : 'right' };
+	}
+
+	show(key: string) {
+		keepParts(this.row, [...this.shownParts.map((part) => part.key), ...key.split(',')]);
+	}
+
+	hide(key: string) {
+		keepParts(
+			this.row,
+			this.shownParts.map((part) => part.key).filter((other) => other !== key)
+		);
+	}
+
 	keyOf({ parts }: ModelItem) {
 		return joined(parts);
 	}
@@ -125,7 +190,7 @@ export default class VehicleModelPage extends Vue {
 		const isRound = item.purpose === 'Round';
 		const kind = isRound ? 'Muzzle' : item.purpose;
 		const own = this.parts.filter(({ word }) => word === kind);
-		const others = isRound ? [] : this.parts.filter(({ word }) => word !== kind);
+		const others = isRound ? [] : this.parts.filter(({ word }) => word !== kind && word !== 'Track');
 		const options = [...own, ...others].map(({ key, label }) => ({ value: key, label }));
 		const all = joined(own.map(({ key }) => key));
 		const some = joined(item.parts);
