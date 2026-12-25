@@ -9,6 +9,7 @@ require "__shared/Patches/HealthStatePatcher"
 VegetationPatcher = require "__shared/Patches/VegetationPatcher"
 DynamicModelPatcher = require "__shared/Patches/DynamicModelPatcher"
 MeshProxyPatcher = require "__shared/Patches/MeshProxyPatcher"
+BreakablePartPatcher = require "__shared/Patches/BreakablePartPatcher"
 
 local m_Logger = Logger("Patches", false)
 
@@ -23,7 +24,7 @@ local m_LevelTypes = { "LevelData", "LevelDescriptionAsset" }
 
 local m_PatchTypes = {
 	"LevelData", "LevelDescriptionAsset", "SequenceEntityData", "HealthStateData",
-	"MeshProxyEntityData", "DynamicModelEntityData", "VegetationTreeEntityData"
+	"MeshProxyEntityData", "DynamicModelEntityData", "VegetationTreeEntityData", "BreakablePartComponentData"
 }
 
 -- The level of a Test Build plays like the mod, so its props break and move.
@@ -60,6 +61,8 @@ function Patches:OnPartitionLoaded(p_Partition)
 			SequencePatcher:PatchSequence(l_Instance)
 		elseif l_Instance:Is('HealthStateData') and not s_IsVehicle then
 			HealthStatePatcher:PatchHealthStateData(l_Instance)
+		elseif l_Instance:Is('BreakablePartComponentData') and not s_IsVehicle then
+			BreakablePartPatcher:Patch(l_Instance)
 		elseif l_Instance:Is('MeshProxyEntityData') then
 			-- A vehicle shows its cockpit only when it is still a mesh proxy.
 			if not p_Partition.name:lower():find('^vehicle') then
