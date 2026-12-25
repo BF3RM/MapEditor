@@ -617,28 +617,28 @@ end
 
 ---@return table|nil result { row }, string|nil error
 function VehicleRecords:Create(p_Op, p_Args)
-	local s_Copy, s_Error = p_Op:Add(GameplayEdits:VehicleEntry(p_Args.vehicle, p_Args.name, p_Op.m_Author))
+	local s_Entry, s_Error = GameplayEdits:VehicleEntry(p_Args.vehicle, p_Args.name, p_Op.m_Author)
 
-	if s_Copy == nil then
+	if s_Entry == nil then
 		return nil, s_Error
 	end
 
-	local s_Row = GameplayCatalog:_Row('vehicle', EbxEdits.Find(s_Copy))
-	local s_Data = VehicleEntityData(VehicleBlueprint(EbxEdits.Find(s_Copy)).object)
-
+	local s_Data = VehicleEntityData(self:Blueprint(p_Args.vehicle).object)
 	local s_Armor = not m_KnowsArmor(s_Data) and self:ArmorLike(s_Data) or nil
 
 	if s_Armor ~= nil then
-		p_Op.m_Args.path = s_Row.path
-		p_Op.m_Args.scope = 'vehicle'
-		local s_Set, s_ArmorError = p_Op:Set(EbxEdits.Reference(s_Data), 'MaterialPair', s_Armor)
-
-		if s_Set == nil then
-			return nil, s_ArmorError
-		end
+		-- It is no change of the author, because without it weapons do nothing to the vehicle.
+		table.insert(s_Entry.records[1].edits, { op = 'set', path = { 'object', 'materialPair' }, value = s_Armor })
+		table.insert(s_Entry.copies[2].own, 'materialPair')
 	end
 
-	return { row = s_Row }
+	local s_Copy, s_AddError = p_Op:Add(s_Entry)
+
+	if s_Copy == nil then
+		return nil, s_AddError
+	end
+
+	return { row = GameplayCatalog:_Row('vehicle', EbxEdits.Find(s_Copy)) }
 end
 
 local function m_Name(p_Blueprint)
