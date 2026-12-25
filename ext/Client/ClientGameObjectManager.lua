@@ -14,6 +14,7 @@ function ClientGameObjectManager:RegisterEvents()
 	NetEvents:Subscribe("ClientGameObjectManager:ServerGameObjectsGuids", self, self.OnServerGameObjectsGuidsReceived)
 	NetEvents:Subscribe("ClientGameObjectManager:ClientOnlyGuids", self, self.OnClientOnlyGuidsReceived)
 	NetEvents:Subscribe("ClientGameObjectManager:ServerOnlyGameObjectsTransferData", self, self.OnServerOnlyGameObjectsTransferData)
+	NetEvents:Subscribe("ClientGameObjectManager:ServerOnlyGameObjectDestroyed", self, self.OnServerOnlyGameObjectDestroyed)
 end
 
 function ClientGameObjectManager:RegisterVars()
@@ -95,6 +96,14 @@ function ClientGameObjectManager:OnServerOnlyGameObjectsTransferData(p_TransferD
 		if not s_Guids[tostring(l_GameObject.parentData.guid)] then
 			Events:DispatchLocal("GameObjectManager:GameObjectReady", l_GameObject)
 		end
+	end
+end
+
+function ClientGameObjectManager:OnServerOnlyGameObjectDestroyed(p_Guid)
+	local s_GameObject = GameObjectManager:GetGameObject(p_Guid)
+
+	if s_GameObject ~= nil then
+		GameObjectManager:TakeOut(s_GameObject)
 	end
 end
 

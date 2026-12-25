@@ -61,7 +61,8 @@ function GameObjectManager:HoldForOwner(p_GameObject, p_Parent)
 		return
 	end
 
-	local s_Owner = InstanceParser:GetOwner(p_Parent.instanceGuid)
+	-- A reference that the editor added is not in the parsed files, only in the partition.
+	local s_Owner = InstanceParser:GetOwner(p_Parent.instanceGuid) or InstanceParser:GetPrimaryInstance(p_Parent.partitionGuid)
 
 	if s_Owner == nil then
 		return
@@ -1715,21 +1716,24 @@ function GameObjectManager:OnEntityDestroyed(p_GameEntity)
 		s_GameObject = self:GetGameObject(s_GameObject.parentData.guid)
 	end
 
-	if s_Destroyed == nil then
-		return
+	if s_Destroyed ~= nil then
+		self:TakeOut(s_Destroyed)
 	end
+end
 
-	local s_Guid = tostring(s_Destroyed.guid)
+---Takes out an object that the game destroyed. The object above it stays.
+function GameObjectManager:TakeOut(p_GameObject)
+	local s_Guid = tostring(p_GameObject.guid)
+	local s_Parent = self:GetGameObject(p_GameObject.parentData.guid)
 
-	self:UntrackDescendants(s_Destroyed)
-	self:ForgetEntitiesOf(s_Destroyed)
+	self:UntrackDescendants(p_GameObject)
+	self:ForgetEntitiesOf(p_GameObject)
 	self.m_GameObjects[s_Guid] = nil
 	self.m_VanillaGameObjectGuids[s_Guid] = nil
 
-	-- The object above it, which stays.
-	for l_Index, l_Child in ipairs(s_GameObject ~= nil and s_GameObject.children or {}) do
-		if l_Child == s_Destroyed then
-			table.remove(s_GameObject.children, l_Index)
+	for l_Index, l_Child in ipairs(s_Parent ~= nil and s_Parent.children or {}) do
+		if l_Child == p_GameObject then
+			table.remove(s_Parent.children, l_Index)
 			break
 		end
 	end
@@ -1739,6 +1743,8 @@ function GameObjectManager:OnEntityDestroyed(p_GameEntity)
 			type = CARType.DeletedGameObject,
 			gameObjectTransferData = { guid = s_Guid },
 		} })
+	else
+		ServerGameObjectManager:OnDestroyed(s_Guid)
 	end
 end
 

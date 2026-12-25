@@ -64,6 +64,14 @@ function ServerGameObjectManager:OnMadeInPlay(p_GameObject)
 	end
 end
 
+---The clients do not see that an object is gone when they only know it from the server.
+function ServerGameObjectManager:OnDestroyed(p_Guid)
+	if self.m_ServerOnlyGameObjectGuids[p_Guid] ~= nil then
+		self.m_ServerOnlyGameObjectGuids[p_Guid] = nil
+		NetEvents:BroadcastLocal("ClientGameObjectManager:ServerOnlyGameObjectDestroyed", p_Guid)
+	end
+end
+
 function ServerGameObjectManager:GetServerOnlyGameObjectsTransferDatas(p_Guids)
 	local s_ServerOnlyGameObjectTransferDatas = {}
 
