@@ -265,19 +265,25 @@ end
 
 ---The components of a vehicle in the order of its tree, without the excluded ones: { target, type, parent (index), numbers,
 ---word, first (the index of an earlier place of this kind at the same point, which leads it), length (of the barrel of a gun),
----seat, transform, world }. A copy of a part that needs a number of its own to be seen has no numbers.
+---seat, transform, world, drawn (the target, or the part of VehicleKick below it that has its picture) }. A copy of a part that needs
+---a number of its own to be seen has no numbers.
 ---@param p_Transform fun(p_Target: table, p_Component: DataContainer): LinearTransform the transform to use
 function VehicleReceive:Slots(p_Vehicle, p_Transform)
 	local s_Slots, s_IsTaken, s_ByPlace, s_HasOriginal = {}, {}, {}, {}
 
 	local function s_Add(p_Components, p_Parent)
+		local s_Above = s_Slots[p_Parent]
+
 		for i = 1, #p_Components do
 			local s_Component = EbxEdits.Typed(p_Components[i])
+			local s_Target = EbxEdits.Reference(s_Component)
+			local s_IsPicture = s_Above ~= nil and s_Above.drawn.instance == s_Target.instance
 
-			if s_Component:Is('ComponentData') and not s_Component.excluded then
-				local s_Above = s_Slots[p_Parent]
-				local s_Slot = { target = EbxEdits.Reference(s_Component), type = s_Component.typeInfo.name, parent = p_Parent,
-					numbers = m_PartNumbers(s_Component), seat = s_Above and s_Above.seat }
+			if s_Component:Is('ComponentData') and not s_Component.excluded and not s_IsPicture then
+				local s_Picture = VehicleKick:PictureOf(s_Component)
+				local s_Slot = { target = s_Target, type = s_Component.typeInfo.name, parent = p_Parent,
+					drawn = s_Picture ~= nil and EbxEdits.Reference(s_Picture) or s_Target, numbers = m_PartNumbers(s_Picture or s_Component),
+					seat = s_Above and s_Above.seat }
 				s_Slot.transform = p_Transform(s_Slot.target, s_Component)
 				s_Slot.world = s_Above ~= nil and s_Slot.transform * s_Above.world or s_Slot.transform
 				local s_Original = GameplayEdits:OriginalOf(s_Slot.target)
@@ -931,7 +937,7 @@ function VehicleReceive:WreckOf(p_Vehicle, p_Slots)
 	local s_Wreck, s_Others = nil, {}
 
 	for _, l_Slot in ipairs(p_Slots) do
-		local s_Component = EbxEdits.Typed(EbxEdits.Find(l_Slot.target))
+		local s_Component = EbxEdits.Typed(EbxEdits.Find(l_Slot.drawn))
 		local s_States = s_Component:Is('PartComponentData') and s_Component.healthStates or {}
 
 		for i = 1, #s_States do
@@ -1211,7 +1217,7 @@ local function m_UsedNumbers(p_Slots)
 	local s_IsUsed = {}
 
 	for _, l_Slot in ipairs(p_Slots) do
-		local s_Component = EbxEdits.Typed(EbxEdits.Find(l_Slot.target))
+		local s_Component = EbxEdits.Typed(EbxEdits.Find(l_Slot.drawn))
 
 		for _, l_Number in ipairs(l_Slot.numbers) do
 			s_IsUsed[l_Number] = true
@@ -1241,6 +1247,11 @@ function VehicleReceive:PlanBuilds(p_File, p_Plan, p_Slots, p_Parts, p_Lists)
 			local s_At = l_Slot.newWorld
 			-- A copied component has a number that the game's vehicle does not know.
 			local s_Original = m_PartNumbers(EbxEdits.Typed(EbxEdits.Find(GameplayEdits:OriginalOf(l_Slot.target))))
+
+			if l_Slot.drawn.instance ~= l_Slot.target.instance then
+				s_Original = { m_GameValue(GameplayEdits:CurrentValue(l_Slot.drawn, 'HealthStates[0]'), 'PartIndex') }
+			end
+
 			local s_IsNew = #l_Slot.numbers == 0 and #s_Original > 0
 
 			for l_Number = 0, s_IsNew and DRAWN_PARTS - 1 or -1 do
@@ -1254,7 +1265,7 @@ function VehicleReceive:PlanBuilds(p_File, p_Plan, p_Slots, p_Parts, p_Lists)
 				table.insert(p_Plan.remarks, ('The game draws %d parts of a vehicle, and all are used. Nobody sees %s.'):format(DRAWN_PARTS,
 					s_Part ~= nil and s_Part.object.name or 'a copy of a part'))
 			elseif l_Slot.numbers[1] ~= s_Original[1] then
-				table.insert(p_Plan.numbers, { target = l_Slot.target, number = l_Slot.numbers[1], isNew = s_IsNew })
+				table.insert(p_Plan.numbers, { target = l_Slot.drawn, number = l_Slot.numbers[1], isNew = s_IsNew })
 			end
 
 			for j, l_Number in ipairs(l_Slot.numbers) do
@@ -1693,6 +1704,10 @@ function VehicleReceive:Use(p_Op, p_Args)
 	local s_Ok, s_Error = VehicleMotions:Fit(p_Op, s_Vehicle)
 
 	if s_Ok then
+		s_Ok, s_Error = VehicleKick:Fit(p_Op, s_Vehicle)
+	end
+
+	if s_Ok then
 		s_Ok, s_Error = p_Op:Note(s_Vehicle, NOTE, s_New)
 	end
 
@@ -1797,6 +1812,10 @@ function VehicleReceive:Remove(p_Op, p_Args, p_Player)
 	end)
 
 	local s_Ok, s_Error = VehicleMotions:Fit(p_Op, p_Args.vehicle)
+
+	if s_Ok then
+		s_Ok, s_Error = VehicleKick:Fit(p_Op, p_Args.vehicle)
+	end
 
 	if not s_Ok then
 		return nil, s_Error

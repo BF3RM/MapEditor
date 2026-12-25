@@ -940,7 +940,7 @@ local function m_CopySwitch(p_Op, p_Vehicle, p_State, p_Switch, p_IsTurnedOn, p_
 
 	for _, l_Slot in ipairs(p_State.slots) do
 		if p_Copies[l_Slot.target.instance] ~= nil and #l_Slot.numbers > 0 then
-			m_Check(VehicleSeats:Hide(p_Op, p_Vehicle, p_Copies[l_Slot.target.instance], true))
+			m_Check(VehicleSeats:Hide(p_Op, p_Vehicle, p_Copies[l_Slot.drawn.instance], true))
 		end
 	end
 

@@ -90,7 +90,8 @@ end
 function VehicleOpenings:IsHinge(p_Slot)
 	local s_Hinge = p_Slot.type == HINGE and ChildComponentData(EbxEdits.Find(p_Slot.target)) or nil
 
-	if s_Hinge == nil or #s_Hinge.healthStates > 0 or #s_Hinge.components ~= 1 or
+	-- A part that jumps back has its picture in a part of its own, such as a barrel that turns while the gun shoots.
+	if s_Hinge == nil or #p_Slot.numbers > 0 or #s_Hinge.healthStates > 0 or #s_Hinge.components ~= 1 or
 		s_Hinge.components[1].typeInfo.name ~= 'PartComponentData' or s_Hinge.movingBody == nil or
 		not s_Hinge.movingBody:Is('ChildRotationBodyData') then
 		return false

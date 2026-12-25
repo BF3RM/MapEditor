@@ -602,7 +602,7 @@ function VehicleSeats:Connect(p_Op, p_Vehicle, p_Copies)
 		for _, l_Wire in ipairs(p_Wires) do
 			local s_Source, s_Target = p_Copies[l_Wire.Source.instance], p_Copies[l_Wire.Target.instance]
 
-			if s_Source ~= nil or s_Target ~= nil then
+			if (s_Source ~= nil or s_Target ~= nil) and not VehicleKick:IsIts(l_Wire) then
 				local s_Wire = AssetFactory.DeepCopyTable(l_Wire)
 				s_Wire.Source, s_Wire.Target = s_Source or s_Wire.Source, s_Target or s_Wire.Target
 				table.insert(s_New, s_Wire)
@@ -771,7 +771,7 @@ function VehicleSeats:AddSeat(p_Op, p_Args, p_Player)
 		-- The game draws a part of a model once. The old seat keeps its turret.
 		for _, l_Slot in ipairs(s_Slots) do
 			if s_New ~= nil and s_Copies[l_Slot.target.instance] ~= nil and #l_Slot.numbers > 0 then
-				s_New, s_Error = self:Hide(p_Op, p_Args.vehicle, s_Copies[l_Slot.target.instance], s_New)
+				s_New, s_Error = self:Hide(p_Op, p_Args.vehicle, s_Copies[l_Slot.drawn.instance], s_New)
 			end
 		end
 

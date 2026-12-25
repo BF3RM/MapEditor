@@ -132,6 +132,8 @@ function componentsOf(records: VehicleRecord[], parent: VehicleRecord) {
 // same parts.
 export function isHinge(records: VehicleRecord[], record: VehicleRecord) {
 	if (record.type !== 'ChildComponentData' || listLength(record.owner, 'HealthStates')) return false;
+	// A part that jumps back has its picture in a part below it.
+	if (changeFor(targetOf(record.owner, 'HealthStates'))) return false;
 	const parts = componentsOf(records, record);
 	const body = records.find(({ parent, type }) => parent === record && type === 'ChildRotationBodyData');
 	const opens = body && !steers.includes(Number(currentValue(body.owner, 'RotationInput')));

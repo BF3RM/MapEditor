@@ -258,7 +258,7 @@ function soundChanges(document: VehicleDocumentState, covered: Set<string>): Veh
 const partFields = new RegExp(
 	'^(Components|RuntimeComponentCount|(Property|Link|Event)Connections|EntryOrderNumber|StancesEnabled|' +
 		'NumberOfStances|ValidStances|StanceData|PartIndex|HealthStates|MovingBody|Camera|AlternateView|PrimaryFire|' +
-		'WeaponFiring|WeaponItemHash|DamageGiverName|Classification|AIData|@sight)\\b',
+		'WeaponFiring|WeaponItemHash|DamageGiverName|Classification|AIData|SequenceLength|Times|Values|@sight)\\b',
 	'i'
 );
 
