@@ -402,7 +402,7 @@ Events:Subscribe('Engine:Update', function()
 		pending = nil
 	elseif model and controls then
 		if not model.bus then
-			spawn()
+			if not StagedBundles:IsLoading() then spawn() end
 		elseif pendingShaders then
 			if ClientUtils:SetPreviewShaders(pendingShaders.shaders) then
 				reply('shaders', pendingShaders.metadata)

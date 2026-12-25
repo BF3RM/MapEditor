@@ -82,7 +82,8 @@ end
 
 local function update(bundle)
 	if bundle.loading then
-		if not ResourceManager:PollBundleOperation(bundle.loading) then return end
+		-- done can create entities at once.
+		if bundle.done and StagedBundles:IsLoading() or not ResourceManager:PollBundleOperation(bundle.loading) then return end
 		local loaded = ResourceManager:EndLoadData(bundle.loading)
 		bundle.loading = nil
 		if loaded then bundle.variations = readVariations(bundle) end

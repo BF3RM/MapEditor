@@ -341,7 +341,8 @@ function StagedBundles:LoadNext()
 	end
 end
 
----Whether a bundle loads into the running level.
+---Whether a bundle loads into the running level. A preview that is made meanwhile can get models that are not complete,
+---and the game can crash.
 function StagedBundles:IsLoading()
 	return self.m_Loading ~= nil
 end

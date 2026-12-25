@@ -154,7 +154,7 @@ Events:Subscribe('Engine:Update', function(delta)
 			table.remove(jobs, i)
 		end
 	end
-	if #jobs < VIEWS then openNext() end
+	if #jobs < VIEWS and not StagedBundles:IsLoading() then openNext() end
 	closeGroups()
 	if #groups < GROUPS then openGroup() end
 end)

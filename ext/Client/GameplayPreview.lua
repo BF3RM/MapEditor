@@ -466,7 +466,9 @@ local function open(request)
 	local view = contains(available, request.view) and request.view or available[1]
 	if view == 'first' and object:Is('SoldierWeaponData') then
 		local bundle = weaponBundle(weaponBundleName(object))
-		if bundle.loading then return nil, 'Loading the first person model', available, true end
+		if bundle.loading or StagedBundles:IsLoading() then
+			return nil, 'Loading the first person model', available, true
+		end
 		if not bundle.loaded then return nil, 'The first person model could not be loaded', available end
 	end
 
@@ -754,13 +756,15 @@ local function attach(entry)
 	entry.missing = false
 	-- An attachment of another weapon has its first person model in that weapon's bundle.
 	if preview.meshView == 'first' and #(entry.request.attachments or {}) > 0 then
+		local loading = StagedBundles:IsLoading()
 		for _, name in ipairs(ProjectLevel.AttachmentBundles(weaponBundleName(preview.object))) do
-			if weaponBundle(name).loading then
-				entry.missing = true
-				entry.objectWait = OBJECT_WAIT_UPDATES
-			end
+			loading = weaponBundle(name).loading or loading
 		end
-		if entry.missing then return end
+		if loading then
+			entry.missing = true
+			entry.objectWait = OBJECT_WAIT_UPDATES
+			return
+		end
 	end
 	for _, item in ipairs(entry.request.attachments or {}) do
 		local object = typed(ResourceManager:FindInstanceByGuid(Guid(item.partition), Guid(item.instance)))
