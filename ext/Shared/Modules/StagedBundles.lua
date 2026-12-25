@@ -341,6 +341,11 @@ function StagedBundles:LoadNext()
 	end
 end
 
+---Whether a bundle loads into the running level.
+function StagedBundles:IsLoading()
+	return self.m_Loading ~= nil
+end
+
 ---Whether a bundle refers to an object that the level does not have.
 function StagedBundles.IsBesideObject(p_Name)
 	for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do

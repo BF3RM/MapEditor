@@ -287,7 +287,12 @@ function RegisteredCopies:Update()
 		self.m_HasValues = self:WriteValues()
 	end
 
-	NetEvents:SendLocal('RegisteredCopies:Confirm', #self.m_Compartments, s_Error)
+	-- The data of a bundle can be found before its meshes are there, and drawing an object without them stops the game.
+	-- OnBundlesLoaded comes here again.
+	if not StagedBundles:IsLoading() then
+		NetEvents:SendLocal('RegisteredCopies:Confirm', #self.m_Compartments, s_Error)
+	end
+
 	Events:DispatchLocal('RegisteredCopies:Updated')
 end
 
