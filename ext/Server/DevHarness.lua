@@ -21,6 +21,7 @@
 ---  mapeditor.blueprint <name>           resolve a blueprint by name: guids, type, needNetworkId
 ---  mapeditor.gameplay <json>            one gameplay request (GameplayEdits:Request) as the first player with a client, or without any
 ---  mapeditor.errors [clear]             the recent Logger:Error lines (ring of 40)
+---  mapeditor.pushes [event]             the recent unrequested updates for the page (ring of 40), and forgets them
 ---  mapeditor.save <projectName>         save the project (ProjectManager)
 ---  mapeditor.projects                   project headers
 ---  mapeditor.load <projectId|name>      load a saved project (round restart + respawn, the WebUI's Load path)
@@ -34,11 +35,13 @@ DevHarness = class 'DevHarness'
 local m_Logger = Logger("DevHarness", false)
 
 local ERROR_RING = 40
+local PUSH_RING = 40
 local SERIALIZE_CHUNK = 3000
 
 function DevHarness:__init()
 	self.m_Errors = {}
 	self.m_ErrorTotal = 0
+	self.m_Pushes = {}
 	self.m_SerializeCache = {}
 
 	if ME_CONFIG.DEV_RCON_HARNESS ~= true then
@@ -46,6 +49,7 @@ function DevHarness:__init()
 	end
 
 	self:HookLogger()
+	self:HookPushes()
 	self:RegisterCommands()
 	DevVehicleDrives:Register(self)
 	m_Logger:Warning("DEV RCON harness enabled (ME_CONFIG.DEV_RCON_HARNESS): mapeditor.* RCON commands are live")
@@ -66,6 +70,22 @@ function DevHarness:HookLogger()
 		end
 
 		return s_Original(p_Logger, p_Message)
+	end
+end
+
+--- Keep the last N updates that GameplayCatalog:Push sends to the page without a request.
+function DevHarness:HookPushes()
+	local s_Harness = self
+	local s_Original = GameplayCatalog.Push
+
+	GameplayCatalog.Push = function(p_Catalog, p_Player, p_Result)
+		table.insert(s_Harness.m_Pushes, p_Result)
+
+		if #s_Harness.m_Pushes > PUSH_RING then
+			table.remove(s_Harness.m_Pushes, 1)
+		end
+
+		return s_Original(p_Catalog, p_Player, p_Result)
 	end
 end
 
@@ -547,6 +567,17 @@ function DevHarness:RegisterCommands()
 		end
 
 		return Reply(s_Out)
+	end)
+
+	self:Register("mapeditor.pushes", function(p_Self, p_Args)
+		local s_Out, s_Rest = {}, {}
+
+		for _, l_Push in ipairs(p_Self.m_Pushes) do
+			table.insert((p_Args[1] == nil or l_Push.event == p_Args[1]) and s_Out or s_Rest, l_Push)
+		end
+
+		p_Self.m_Pushes = s_Rest
+		return Reply({ pushes = s_Out })
 	end)
 
 	self:Register("mapeditor.save", function(p_Self, p_Args)
