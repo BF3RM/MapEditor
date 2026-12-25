@@ -336,6 +336,17 @@ function StagedBundles:LoadNext()
 	end
 end
 
+---Whether a bundle refers to an object that the level does not have.
+function StagedBundles.IsBesideObject(p_Name)
+	for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
+		if l_Name:match('^object_') and p_Name:match('^beside_') and p_Name:find(_Hash(l_Name), 1, true) then
+			return true
+		end
+	end
+
+	return false
+end
+
 ---The registry of a bundle that the level has, or nil. The bundle's root partition has its name.
 ---@return RegistryContainer|nil
 function StagedBundles.RegistryOf(p_Name)

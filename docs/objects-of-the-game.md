@@ -14,8 +14,8 @@ The Content Browser lists every object of the installed game under **All maps**.
 
 `ext/Server/ProjectObjects.lua` owns the objects of the current project.
 
-1. It asks Rime for the object (`build_object`, the job of the same name in VU's asset compiler). Rime copies the blueprint and all that it needs into a superbundle with one bundle, `object_ID`. The identifiers stay those of the game.
-2. `StagedBundles` sends the files to every player and loads the bundle on the server and on every client. A player who joins later gets it with the level.
+1. It asks Rime for the object (`build_object`, the job of the same name in VU's asset compiler). Rime copies the blueprint and all that it needs into a superbundle with one bundle, `object_ID`, or `texture_ID` for a texture of the ground. The identifiers stay those of the game.
+2. `StagedBundles` sends the files to every player and loads the bundle on the server and on every client. It loads after the game mode, and a player who joins later gets it in the same place. A texture loads with the level.
 3. The browser hears which blueprints it can place (`ProjectObjects:Offer`). An object with network ids gets them first, and only when it is placed (`RegisteredCopies`), because a level has ids for 80 such objects.
 
 The project keeps a record for each object with a placement: the catalog item, the two files and the blueprints in the bundle. A save without the last placement has no record. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.

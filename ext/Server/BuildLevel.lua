@@ -570,8 +570,11 @@ end
 
 -- The name of the loaded SubWorldData (a game mode's) whose compartment holds the partition p_PartitionGuid, or nil when
 -- the level's own bundles load it. ProjectLevel loads the project's bundle with that subworld's bundle, so that the
--- placed objects' references into it resolve.
+-- placed objects' references into it resolve. A mod loads the objects that the level does not have with the level.
 local function SubWorldOf(p_PartitionGuid)
+	if ProjectObjects:Find(Lower(p_PartitionGuid)) ~= nil then
+		return nil
+	end
 	local s_Guid = EbxEdits.ToGuid(p_PartitionGuid)
 	local s_Partition = s_Guid and ResourceManager:FindDatabasePartition(s_Guid)
 	local s_Level = ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())
@@ -587,6 +590,22 @@ local function SubWorldOf(p_PartitionGuid)
 				ResourceManager:FindDatabasePartition(s_SubWorld.partitionGuid).compartment == s_Partition.compartment then
 				return SubWorldData(s_SubWorld).name
 			end
+		end
+	end
+	return nil
+end
+
+-- The same for the blueprint of a placed object. The members of a prefab of the project can have different ones.
+local function SubWorldOfBlueprint(p_Reference)
+	local s_Prefab = AssetFactory:Resolve(p_Reference.instanceGuid)
+	if s_Prefab == nil then
+		return SubWorldOf(p_Reference.partitionGuid)
+	end
+	for _, l_Member in pairs(s_Prefab.objects) do
+		local s_Blueprint = l_Member:Is('ReferenceObjectData') and ReferenceObjectData(l_Member).blueprint
+		local s_SubWorld = s_Blueprint and SubWorldOfBlueprint(s_Blueprint)
+		if s_SubWorld then
+			return s_SubWorld
 		end
 	end
 	return nil
@@ -1208,8 +1227,7 @@ function BuildLevel.Prepare(p_Save)
 					transform = TransformList(l_Saved.transform), excluded = s_Disabled,
 					variation = s_Map and (l_Saved.variation or 0) or nil })
 				s_Placed[s_Guid] = tostring(l_Saved.name)
-				local s_Asset = AssetFactory:Resolve(s_Reference.instanceGuid)
-				local s_SubWorld = SubWorldOf(s_Asset and s_Asset.partitionGuid or s_Reference.partitionGuid)
+				local s_SubWorld = SubWorldOfBlueprint(s_Reference)
 				if s_SubWorld then
 					s_SubWorlds[s_SubWorld] = true
 				end
@@ -1261,7 +1279,8 @@ function BuildLevel.Prepare(p_Save)
 	local s_Edits = json.encode(p_Save.gameplayEdits or {}):lower()
 
 	for _, l_Bundle in ipairs(StagedBundles:InSave(p_Save)) do
-		local s_SubWorld = l_Bundle.partition ~= nil and s_Edits:find(l_Bundle.partition, 1, true) and SubWorldOf(l_Bundle.partition)
+		local s_SubWorld = l_Bundle.partition ~= nil and s_Edits:find(l_Bundle.partition, 1, true) and
+			not StagedBundles.IsBesideObject(l_Bundle.name) and SubWorldOf(l_Bundle.partition)
 		if s_SubWorld then
 			s_SubWorlds[s_SubWorld] = true
 		end
