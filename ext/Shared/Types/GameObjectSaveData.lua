@@ -42,6 +42,22 @@ function GameObjectSaveData:__init(p_GameObject)
 		self.overrides = p_GameObject.overrides
 	end
 
+	-- Every part of a placed prefab is saved, changed or not. Say which ones the author changed, so that a load
+	-- does it again after the prefab has built them.
+	if p_GameObject.origin == GameObjectOriginType.CustomChild then
+		local s_Changed = {}
+
+		for _, l_Field in ipairs({ 'transform', 'name', 'isEnabled', 'isSelectable' }) do
+			if p_GameObject.userModifiedFields[l_Field] then
+				table.insert(s_Changed, l_Field)
+			end
+		end
+
+		if #s_Changed > 0 then
+			self.changedFields = s_Changed
+		end
+	end
+
 	if type(p_GameObject.prefab) == 'table' then
 		self.prefab = p_GameObject.prefab
 	end
@@ -72,6 +88,10 @@ function GameObjectSaveData:GetAsTable()
 
 	if self.overrides then
 		s_Out.overrides = self.overrides
+	end
+
+	if self.changedFields then
+		s_Out.changedFields = self.changedFields
 	end
 
 	if self.prefab then
