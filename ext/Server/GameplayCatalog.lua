@@ -104,7 +104,7 @@ function GameplayCatalog:_NextRequest()
 	end
 
 	for i, l_Request in ipairs(self.m_Requests) do
-		if l_Request.message.op ~= 'uses' or WeaponRecords:IsReady() then
+		if l_Request.message.op ~= 'uses' or GameplayRecords:IsReady() then
 			return table.remove(self.m_Requests, i)
 		end
 	end
@@ -326,7 +326,7 @@ end
 local function m_ReadVariants()
 	local s_ByBlueprint = {}
 
-	for _, l_Target in ipairs(WeaponRecords:Unlocks()) do
+	for _, l_Target in ipairs(GameplayRecords:Unlocks()) do
 		local s_Unlock = GameplayEdits:FindUnlock(l_Target)
 
 		if s_Unlock ~= nil then
@@ -796,7 +796,7 @@ local function m_VariantUses(p_Data, p_Variant, p_Instance)
 		end
 	end
 
-	return WeaponRecords:Leads(m_Guid(p_Data), p_Instance, function(p_From, p_Reference)
+	return GameplayRecords:Leads(m_Guid(p_Data), p_Instance, function(p_From, p_Reference)
 		return s_Own[p_From] or s_Own[p_Reference.to]
 			or s_Replaced[p_Reference.field] == nil and not p_Reference.field:find('^WeaponModifierData')
 	end)
@@ -807,7 +807,7 @@ end
 function GameplayCatalog:_WeaponUses(p_Instance, p_Uses)
 	local s_Weapons = m_ReadVariants()
 
-	for _, l_Use in ipairs(WeaponRecords:Uses(p_Instance)) do
+	for _, l_Use in ipairs(GameplayRecords:Uses(p_Instance)) do
 		if p_Uses[l_Use.blueprint] == nil then
 			local s_Blueprint = SoldierWeaponUnlockAsset(EbxEdits.Find(l_Use.unlock)).weapon
 			local s_Variants = {}

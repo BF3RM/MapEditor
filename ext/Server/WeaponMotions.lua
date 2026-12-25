@@ -507,7 +507,7 @@ function WeaponMotions:Old(p_MotionBuilder)
 		local s_Build = self:BuildOf(l_Weapon)
 
 		if s_Build ~= nil and s_Build.motionBuilder ~= p_MotionBuilder then
-			table.insert(s_Old, { weapon = l_Weapon, path = WeaponReceive:DocumentPath(l_Weapon), name = WeaponRecords:WeaponName(l_Weapon),
+			table.insert(s_Old, { weapon = l_Weapon, path = WeaponReceive:DocumentPath(l_Weapon), name = GameplayRecords:WeaponName(l_Weapon),
 				motions = s_Build.motions })
 		end
 	end

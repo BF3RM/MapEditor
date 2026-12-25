@@ -118,7 +118,7 @@ function WeaponSounds:Choices()
 	end
 
 	for _, l_Row in ipairs(GameplayCatalog:List('vehicle').rows) do
-		local s_Graph = WeaponRecords:Graph(l_Row)
+		local s_Graph = GameplayRecords:Graph(l_Row)
 
 		for _, l_Guid in ipairs(s_Graph ~= nil and s_Graph.order or {}) do
 			local s_Node = s_Graph.nodes[l_Guid]

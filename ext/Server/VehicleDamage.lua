@@ -168,7 +168,7 @@ end
 local function m_WeaponUnlocks()
 	local s_Unlocks = {}
 
-	for _, l_Target in ipairs(WeaponRecords:Unlocks()) do
+	for _, l_Target in ipairs(GameplayRecords:Unlocks()) do
 		local s_Unlock = GameplayEdits:FindUnlock(l_Target)
 
 		if s_Unlock ~= nil then

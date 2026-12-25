@@ -212,7 +212,7 @@ function EffectEdits:IsOwn(p_Item, p_Effect)
 	local s_Owner = tostring(p_Item.instance):lower()
 	local s_Entry = GameplayEdits:EntryOf(p_Effect.instance)
 
-	if s_Entry == nil or s_Entry.owner ~= s_Owner or WeaponRecords:Graph(p_Item) == nil then
+	if s_Entry == nil or s_Entry.owner ~= s_Owner or GameplayRecords:Graph(p_Item) == nil then
 		return false
 	end
 
@@ -235,7 +235,7 @@ function EffectEdits:IsOwn(p_Item, p_Effect)
 		end
 	end
 
-	return #WeaponRecords:OtherUses(s_Owner, p_Effect.instance) == 0
+	return #GameplayRecords:OtherUses(s_Owner, p_Effect.instance) == 0
 end
 
 ---The effect to change for a request: the named one, or with a weapon or vehicle the one that this one alone uses. Its place

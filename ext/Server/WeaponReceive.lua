@@ -331,7 +331,7 @@ function WeaponReceive:ImportModel(p_File, p_Document, p_Hash)
 	local s_Key = s_Fields ~= nil and s_Fields.id ~= nil and json.decode(s_Fields.id) or nil
 	local s_Name = s_Fields ~= nil and s_Fields.name ~= nil and json.decode(s_Fields.name):lastSegment() or 'A model'
 	local s_HasBones = s_Fields ~= nil and #(AssetCompiler:JsonItems(s_Fields.bones or '[]') or {}) > 0
-	local s_IsHeld = s_HasBones or m_SameName(s_Name, WeaponRecords:WeaponName(p_File.weapon))
+	local s_IsHeld = s_HasBones or m_SameName(s_Name, GameplayRecords:WeaponName(p_File.weapon))
 
 	local function s_Done(p_Model, p_Error)
 		self:ModelDone(p_File, s_Name, p_Model, p_Error)
@@ -651,7 +651,7 @@ function WeaponReceive:Finish(p_File)
 	s_Reply.remarks = p_File.remarks
 	self:Push(p_File, s_Reply)
 
-	local s_Text = (s_Reply.again and 'Updated ' or 'Sent to ') .. WeaponRecords:WeaponName(p_File.weapon) .. '.'
+	local s_Text = (s_Reply.again and 'Updated ' or 'Sent to ') .. GameplayRecords:WeaponName(p_File.weapon) .. '.'
 
 	local s_Unused = {}
 
@@ -893,7 +893,7 @@ function WeaponReceive:UseFor(p_Op, p_Weapon, p_Model, p_View)
 
 		local s_IsFree = EbxEdits.SameValue(p_Op:Get(s_Data, s_Held), GameplayEdits:StockValue(s_Data, s_Held))
 
-		return s_IsFree and (p_View == 'firstPerson' or m_SameName(p_Model.name, WeaponRecords:WeaponName(p_Weapon))) and 'held' or nil
+		return s_IsFree and (p_View == 'firstPerson' or m_SameName(p_Model.name, GameplayRecords:WeaponName(p_Weapon))) and 'held' or nil
 	end
 
 	local s_Round, s_Name = m_Round(p_Op, p_Weapon)

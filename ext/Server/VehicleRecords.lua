@@ -192,7 +192,7 @@ local WITHOUT_CONTENT = { EffectBlueprint = true, EntryInputActionMapsData = tru
 ---Every record that a vehicle uses, in the order of its tree, without the content of effects and key assignments.
 ---@return table[]|nil records { partition, instance, type, parent, field, isShared, isExcluded, source }, string|nil error
 function VehicleRecords:Tree(p_Vehicle)
-	local s_Graph, s_Error = WeaponRecords:Graph(p_Vehicle)
+	local s_Graph, s_Error = GameplayRecords:Graph(p_Vehicle)
 
 	if s_Graph == nil then
 		return nil, s_Error
@@ -209,7 +209,7 @@ function VehicleRecords:Tree(p_Vehicle)
 		s_Seen[p_Guid] = true
 
 		table.insert(s_Records, { partition = s_Node.partition, instance = p_Guid, type = s_Node.type, parent = p_Parent,
-			field = p_Field, isShared = not WeaponRecords:IsOwn(s_Root, p_Guid),
+			field = p_Field, isShared = not GameplayRecords:IsOwn(s_Root, p_Guid),
 			isExcluded = s_Container:Is('ComponentData') and ComponentData(s_Container).excluded,
 			source = s_Copy ~= nil and s_Copy.source and { partition = s_Copy.sourcePartition, instance = s_Copy.source } or nil })
 
@@ -219,7 +219,7 @@ function VehicleRecords:Tree(p_Vehicle)
 
 		local s_Index = #s_Records
 
-		for _, l_Reference in ipairs(WeaponRecords:ReferencesOf(p_Guid)) do
+		for _, l_Reference in ipairs(GameplayRecords:ReferencesOf(p_Guid)) do
 			if not s_Seen[l_Reference.to] and not m_IsConnection(l_Reference.field) then
 				Visit(l_Reference.to, s_Index, l_Reference.field)
 			end
@@ -390,7 +390,7 @@ function VehicleRecords:BeforeWrite(p_Container, p_Path)
 	end
 
 	local s_Guid = m_Guid(p_Container)
-	local s_Above = WeaponRecords:UsersOf(s_Guid)
+	local s_Above = GameplayRecords:UsersOf(s_Guid)
 	local s_Users = {}
 	local s_HasUsers = false
 
@@ -398,10 +398,10 @@ function VehicleRecords:BeforeWrite(p_Container, p_Path)
 		local s_Blueprint = self:BlueprintOf(p_Entity)
 
 		if s_Blueprint ~= nil and s_Users[s_Blueprint] == nil then
-			if WeaponRecords:IsRead(s_Blueprint) then
+			if GameplayRecords:IsRead(s_Blueprint) then
 				s_Users[s_Blueprint] = s_Above[s_Blueprint] == true
 			else
-				local s_Graph = WeaponRecords:Graph({ partition = tostring(p_Entity.data.partitionGuid), instance = s_Blueprint })
+				local s_Graph = GameplayRecords:Graph({ partition = tostring(p_Entity.data.partitionGuid), instance = s_Blueprint })
 				s_Users[s_Blueprint] = s_Graph ~= nil and s_Graph.nodes[s_Guid] ~= nil
 			end
 
@@ -473,7 +473,7 @@ function VehicleRecords:WriteHeld()
 			m_Logger:Error('Could not write the connections of a vehicle: ' .. tostring(s_Error))
 		end
 
-		WeaponRecords:Forget(l_Record.target.instance)
+		GameplayRecords:Forget(l_Record.target.instance)
 	end
 
 	self.m_Exchange.held = {}
@@ -1215,10 +1215,10 @@ end
 
 ---True when a record belongs to one stock vehicle alone.
 function VehicleRecords:Owns(p_Vehicle, p_Instance)
-	local s_Graph = WeaponRecords:Graph(p_Vehicle)
+	local s_Graph = GameplayRecords:Graph(p_Vehicle)
 
 	return s_Graph ~= nil and s_Graph.nodes[p_Instance] ~= nil and
-		WeaponRecords:IsOwn(tostring(p_Vehicle.instance):lower(), p_Instance)
+		GameplayRecords:IsOwn(tostring(p_Vehicle.instance):lower(), p_Instance)
 end
 
 VehicleRecords = VehicleRecords()

@@ -250,7 +250,7 @@ function WeaponModels:GameModels()
 	local s_Models = {}
 	local s_ByGuid = {}
 
-	for _, l_Target in ipairs(WeaponRecords:Unlocks()) do
+	for _, l_Target in ipairs(GameplayRecords:Unlocks()) do
 		local s_Unlock = GameplayEdits:FindUnlock(l_Target)
 		local s_Data = s_Unlock ~= nil and SoldierWeaponBlueprint(s_Unlock.weapon).object or nil
 		local s_States = s_Data ~= nil and SoldierWeaponData(s_Data).weaponStates or {}

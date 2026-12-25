@@ -320,7 +320,7 @@ local function m_Off(p_Notes, p_Part)
 end
 
 ---The weapon's lists of attachments. An op changes them here and m_SaveLists writes them, since every write of a
----reference makes WeaponRecords walk the weapon's records again.
+---reference makes GameplayRecords walk the weapon's records again.
 local function m_Lists(p_Op, p_Data)
 	local s_Customization = m_Check(p_Op:Get(p_Data, 'Customization'))
 	local s_Lists = {}
@@ -1253,12 +1253,12 @@ function WeaponAttachments:Others(p_Op, p_Args)
 		local s_Attachments = {}
 		local s_Game = {}
 
-		for _, l_Unlock in ipairs(WeaponRecords:Unlocks()) do
+		for _, l_Unlock in ipairs(GameplayRecords:Unlocks()) do
 			if GameplayEdits:EntryOf(l_Unlock.instance) == nil then
 				local s_Unlock = GameplayEdits:FindUnlock(l_Unlock)
 
 				if s_Unlock ~= nil then
-					table.insert(s_Game, { reference = l_Unlock, unlock = s_Unlock, name = WeaponRecords:WeaponName(l_Unlock),
+					table.insert(s_Game, { reference = l_Unlock, unlock = s_Unlock, name = GameplayRecords:WeaponName(l_Unlock),
 						identifier = s_Unlock.identifier })
 				end
 			elseif not m_Same(l_Unlock, p_Args.weapon) then
@@ -1268,7 +1268,7 @@ function WeaponAttachments:Others(p_Op, p_Args)
 				for _, l_Note in ipairs(s_Notes) do
 					if l_Note.custom then
 						table.insert(s_Attachments, { unlock = l_Note.unlock, weapon = l_Unlock, name = l_Note.name,
-							type = m_TypeOf(s_Lists, l_Note, s_Notes), weapons = { { name = WeaponRecords:WeaponName(l_Unlock) } } })
+							type = m_TypeOf(s_Lists, l_Note, s_Notes), weapons = { { name = GameplayRecords:WeaponName(l_Unlock) } } })
 					end
 				end
 			end
@@ -1390,7 +1390,7 @@ function WeaponAttachments:CopyNotes(p_Op, p_Weapon, p_Source)
 
 			if l_Note.custom then
 				-- No record refers to a switched off attachment that has no model and changes nothing.
-				if m_Check(WeaponRecords:Graph(p_Weapon)).nodes[l_Note.unlock.instance] ~= nil then
+				if m_Check(GameplayRecords:Graph(p_Weapon)).nodes[l_Note.unlock.instance] ~= nil then
 					Own(l_Note.unlock)
 				else
 					s_Own[l_Note.unlock.instance] = m_Check(p_Op:Copy(l_Note.unlock, nil, p_Weapon.instance))

@@ -400,7 +400,7 @@ function GameplayEdits:WriteLive(p_Target, p_Field, p_Value, p_Id)
 	table.insert(self.m_Pending, s_Record)
 
 	if type(p_Value) == 'table' then
-		WeaponRecords:Forget(p_Target.instance)
+		GameplayRecords:Forget(p_Target.instance)
 	end
 
 	return true
@@ -1267,7 +1267,7 @@ function GameplayEdits:CopyEntry(p_Target, p_Name, p_Owner, p_Author, p_IsReplac
 		source = s_Record.target.instance,
 		type = s_Type,
 		name = p_Name,
-		label = p_Name or 'Copy of ' .. WeaponRecords:Name(p_Target) .. ' (' .. s_Type .. ')',
+		label = p_Name or 'Copy of ' .. GameplayRecords:Name(p_Target) .. ' (' .. s_Type .. ')',
 		owner = p_Owner,
 		isReplacement = p_IsReplacement,
 		author = p_Author,
@@ -2346,7 +2346,7 @@ end
 ---call that still waits when the level goes away is dropped.
 ---@param p_Call fun()
 function GameplayEdits:WhenReady(p_Call)
-	if #self.m_Waiting == 0 and WeaponRecords:IsReady() then
+	if #self.m_Waiting == 0 and GameplayRecords:IsReady() then
 		p_Call()
 	else
 		table.insert(self.m_Waiting, p_Call)
@@ -2354,7 +2354,7 @@ function GameplayEdits:WhenReady(p_Call)
 end
 
 function GameplayEdits:OnEngineUpdate()
-	while #self.m_Waiting > 0 and WeaponRecords:IsReady() do
+	while #self.m_Waiting > 0 and GameplayRecords:IsReady() do
 		table.remove(self.m_Waiting, 1)()
 	end
 end

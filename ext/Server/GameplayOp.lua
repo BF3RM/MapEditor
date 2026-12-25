@@ -139,7 +139,7 @@ end
 ---@param p_Map table<string, table> guid -> the new reference
 ---@return boolean|nil ok, string|nil error
 function GameplayOp:Repoint(p_Weapon, p_Map)
-	local s_Graph, s_Error = WeaponRecords:Graph(p_Weapon)
+	local s_Graph, s_Error = GameplayRecords:Graph(p_Weapon)
 
 	if s_Graph == nil then
 		return nil, s_Error
@@ -334,7 +334,7 @@ end
 function GameplayOp:Own(p_Item, p_Target)
 	local s_Target = tostring(p_Target.instance):lower()
 	local s_Item = tostring(p_Item.instance):lower()
-	local s_Graph, s_Error = WeaponRecords:Graph(p_Item)
+	local s_Graph, s_Error = GameplayRecords:Graph(p_Item)
 
 	if s_Graph == nil then
 		return nil, s_Error
@@ -349,15 +349,15 @@ function GameplayOp:Own(p_Item, p_Target)
 	end
 
 	if s_Graph.nodes[s_Target] == nil then
-		return nil, (s_IsVehicle and 'This vehicle' or 'This weapon') .. ' does not use ' .. WeaponRecords:Name(p_Target) .. '.'
+		return nil, (s_IsVehicle and 'This vehicle' or 'This weapon') .. ' does not use ' .. GameplayRecords:Name(p_Target) .. '.'
 	end
 
 	local s_Node = s_Graph.nodes[s_Target]
 	local s_Found = { partition = s_Node.partition, instance = s_Target }
 
-	if WeaponRecords:IsOwn(s_Item, s_Target) then
+	if GameplayRecords:IsOwn(s_Item, s_Target) then
 		-- A weapon that was copied from this one can use the record too.
-		for _, l_Use in ipairs(self.m_IsForOneWeapon and WeaponRecords:Uses(s_Target) or {}) do
+		for _, l_Use in ipairs(self.m_IsForOneWeapon and GameplayRecords:Uses(s_Target) or {}) do
 			if l_Use.blueprint ~= s_Graph.blueprint then
 				local s_Copy, s_CopyError = self:InDocumentOf(l_Use.unlock.instance, function() return self:Own(l_Use.unlock, s_Found) end)
 
@@ -371,7 +371,7 @@ function GameplayOp:Own(p_Item, p_Target)
 	end
 
 	if not s_IsVehicle and GameplayEdits:EntryOf(s_Item) == nil then
-		return nil, WeaponRecords:Name(s_Found) .. ' is shared with ' .. WeaponRecords:SharedWith(s_Item, s_Target) ..
+		return nil, GameplayRecords:Name(s_Found) .. ' is shared with ' .. GameplayRecords:SharedWith(s_Item, s_Target) ..
 			'. Duplicate the weapon to change it for one weapon only.'
 	end
 
@@ -396,7 +396,7 @@ function GameplayOp:Own(p_Item, p_Target)
 			local l_Node = s_Graph.nodes[l_Guid]
 
 			if s_OnPath[l_Guid] and l_Node.blueprint == l_Blueprints and s_Copies[l_Guid] == nil and
-				not WeaponRecords:IsOwn(s_Item, l_Guid) then
+				not GameplayRecords:IsOwn(s_Item, l_Guid) then
 				local s_Owned = GameplayEdits:OwnedCopyOf(s_Item, l_Guid)
 
 				if s_Owned ~= nil then
@@ -413,7 +413,7 @@ function GameplayOp:Own(p_Item, p_Target)
 					s_Copy, s_CopyError = self:Add(s_Entry, s_CopyError)
 
 					if s_Copy == nil then
-						return nil, WeaponRecords:Name({ partition = l_Node.partition, instance = l_Guid }) ..
+						return nil, GameplayRecords:Name({ partition = l_Node.partition, instance = l_Guid }) ..
 							' cannot be separated: ' .. s_CopyError
 					end
 

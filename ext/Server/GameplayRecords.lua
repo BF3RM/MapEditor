@@ -1,11 +1,11 @@
----@class WeaponRecords
----The records that each loaded weapon uses, found by following the references from its unlock. GameplayOp:Own copies
----records along them, and the catalog lists the weapons that use a record.
+---@class GameplayRecords
+---The records that each loaded weapon and each vehicle of the level uses, found by following the references from its
+---unlock or its blueprint. GameplayOp:Own copies records along them, and the catalog lists what uses a record.
 ---
 ---Records and graphs hold guids only, because a container handle must not outlive its compartment. Reading the records of
 ---all weapons takes seconds, so it runs in slices after the level loads, and a request that needs them waits for IsReady.
 ---A record is read again after a reference in it changed.
-WeaponRecords = class 'WeaponRecords'
+GameplayRecords = class 'GameplayRecords'
 
 local EbxEdits = require '__shared/EbxEdits'
 
@@ -20,7 +20,7 @@ local OWN_BLUEPRINTS = { ProjectileBlueprint = true, EffectBlueprint = true }
 local SLICE_NS = 8000000
 local WANTED_SLICE_NS = 20000000
 
-function WeaponRecords:__init()
+function GameplayRecords:__init()
 	self:RegisterVars()
 
 	Events:Subscribe('Level:Loaded', self, self.QueueWeapons)
@@ -29,7 +29,7 @@ function WeaponRecords:__init()
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 end
 
-function WeaponRecords:RegisterVars()
+function GameplayRecords:RegisterVars()
 	-- Unlock guid -> graph.
 	self.m_Graphs = {}
 	-- Guid -> { partition, type, blueprint, object, isLeaf, references }.
@@ -74,7 +74,7 @@ end
 
 ---Remembers a loaded record.
 ---@return string guid
-function WeaponRecords:Record(p_Container)
+function GameplayRecords:Record(p_Container)
 	local s_Guid = m_Guid(p_Container)
 
 	if self.m_Records[s_Guid] == nil then
@@ -99,7 +99,7 @@ function WeaponRecords:Record(p_Container)
 end
 
 ---The loaded records that a record refers to: { to, field }.
-function WeaponRecords:ReferencesOf(p_Guid)
+function GameplayRecords:ReferencesOf(p_Guid)
 	local s_Record = self.m_Records[p_Guid]
 
 	if s_Record.references == nil then
@@ -126,7 +126,7 @@ end
 ---outward), into (guid -> list of { from, field }), blueprint }.
 ---@param p_Item table { partition, instance } of the root: the unlock of a weapon, the blueprint of a vehicle
 ---@return table|nil graph, string|nil error
-function WeaponRecords:Graph(p_Item)
+function GameplayRecords:Graph(p_Item)
 	local s_Key = tostring(p_Item and p_Item.instance):lower()
 
 	if self.m_Graphs[s_Key] ~= nil then
@@ -179,7 +179,7 @@ function WeaponRecords:Graph(p_Item)
 end
 
 ---A reference in this record changed.
-function WeaponRecords:Forget(p_Instance)
+function GameplayRecords:Forget(p_Instance)
 	local s_Record = self.m_Records[p_Instance]
 
 	if s_Record ~= nil and s_Record.references ~= nil then
@@ -202,7 +202,7 @@ end
 -- All weapons
 
 ---Puts the weapons that are not known yet in line to be read.
-function WeaponRecords:QueueWeapons()
+function GameplayRecords:QueueWeapons()
 	for _, l_Target in ipairs(self:Unlocks()) do
 		if self.m_Weapons[l_Target.instance] == nil then
 			local s_Unlock = GameplayEdits:FindUnlock(l_Target)
@@ -220,7 +220,7 @@ function WeaponRecords:QueueWeapons()
 end
 
 ---Every edit, also of a weapon, asks which vehicles of the level use the record (VehicleRecords:BeforeWrite).
-function WeaponRecords:QueueVehicles()
+function GameplayRecords:QueueVehicles()
 	local s_Iterator = EntityManager:GetIterator('ServerVehicleSpawnEntity')
 	local s_Entity = s_Iterator:Next()
 
@@ -236,13 +236,13 @@ function WeaponRecords:QueueVehicles()
 end
 
 ---@param p_Until integer|nil SharedUtils:GetTimeNS at which to stop, never when nil
-function WeaponRecords:ReadQueued(p_Until)
+function GameplayRecords:ReadQueued(p_Until)
 	while #self.m_Unread > 0 and (p_Until == nil or SharedUtils:GetTimeNS() < p_Until) do
 		self:ReferencesOf(table.remove(self.m_Unread))
 	end
 end
 
-function WeaponRecords:OnEngineUpdate()
+function GameplayRecords:OnEngineUpdate()
 	if #self.m_Unread > 0 then
 		self:ReadQueued(SharedUtils:GetTimeNS() + (self.m_IsWanted and WANTED_SLICE_NS or SLICE_NS))
 	end
@@ -250,7 +250,7 @@ end
 
 ---True when the records of all weapons are read. Uses reads the missing ones at once, and a client can time out
 ---meanwhile.
-function WeaponRecords:IsReady()
+function GameplayRecords:IsReady()
 	self:QueueWeapons()
 	self.m_IsWanted = #self.m_Unread > 0
 
@@ -262,7 +262,7 @@ end
 
 ---Every weapon unlock of the level whose weapon is loaded, the project's own included.
 ---@return table[] unlocks { partition, instance }
-function WeaponRecords:Unlocks()
+function GameplayRecords:Unlocks()
 	local s_Unlocks = {}
 
 	for l_Instance, l_Partition in pairs(InstanceParser.m_WeaponUnlocks) do
@@ -280,7 +280,7 @@ end
 
 ---The records that lead to a record, with itself, as a set. Only what was read counts. A leaf is where another asset
 ---starts, so the way back ends there.
-function WeaponRecords:UsersOf(p_Instance)
+function GameplayRecords:UsersOf(p_Instance)
 	local s_Seen = { [p_Instance] = true }
 	local s_Queue = { p_Instance }
 
@@ -300,12 +300,12 @@ function WeaponRecords:UsersOf(p_Instance)
 end
 
 ---True when everything below a blueprint was read, so UsersOf knows whether it uses a record.
-function WeaponRecords:IsRead(p_Blueprint)
+function GameplayRecords:IsRead(p_Blueprint)
 	return #self.m_Unread == 0 and self.m_Records[p_Blueprint] ~= nil and self.m_Records[p_Blueprint].references ~= nil
 end
 
 ---The unlocks of the weapons that use a record, one for each blueprint: { unlock, blueprint }.
-function WeaponRecords:Uses(p_Instance)
+function GameplayRecords:Uses(p_Instance)
 	self:QueueWeapons()
 	WithLuaCollectorPaused(function()
 		self:ReadQueued()
@@ -329,7 +329,7 @@ end
 
 ---True when the records from p_From outward contain p_Instance.
 ---@param p_Follows function (from, reference) -> boolean, false for a reference that does not count
-function WeaponRecords:Leads(p_From, p_Instance, p_Follows)
+function GameplayRecords:Leads(p_From, p_Instance, p_Follows)
 	local s_Seen = { [p_From] = true }
 	local s_Queue = { p_From }
 
@@ -356,7 +356,7 @@ end
 
 ---The weapons besides p_Weapon that use a record. A project weapon made from p_Weapon follows its values and does not
 ---count.
-function WeaponRecords:OtherUses(p_Weapon, p_Instance)
+function GameplayRecords:OtherUses(p_Weapon, p_Instance)
 	local s_Graph = self.m_Graphs[p_Weapon]
 	local s_Others = {}
 
@@ -371,7 +371,7 @@ end
 
 ---True when an edit of the record changes this weapon or vehicle only.
 ---@param p_Item string the guid of its root
-function WeaponRecords:IsOwn(p_Item, p_Instance)
+function GameplayRecords:IsOwn(p_Item, p_Instance)
 	local s_Entry = GameplayEdits:EntryOf(p_Instance)
 
 	if s_Entry ~= nil and (s_Entry.instance == p_Item or s_Entry.owner == p_Item) then
@@ -394,7 +394,7 @@ function WeaponRecords:IsOwn(p_Item, p_Instance)
 end
 
 ---The name of a weapon by its unlock.
-function WeaponRecords:WeaponName(p_Unlock)
+function GameplayRecords:WeaponName(p_Unlock)
 	local s_Entry = GameplayEdits:EntryOf(tostring(p_Unlock.instance):lower())
 
 	if s_Entry ~= nil then
@@ -407,7 +407,7 @@ function WeaponRecords:WeaponName(p_Unlock)
 end
 
 ---How to call a record in a message: its name, or its partition's name and its type.
-function WeaponRecords:Name(p_Target)
+function GameplayRecords:Name(p_Target)
 	local s_Container = EbxEdits.Find(p_Target)
 
 	if s_Container == nil then
@@ -424,7 +424,7 @@ function WeaponRecords:Name(p_Target)
 end
 
 ---The other weapons that use a record, as text.
-function WeaponRecords:SharedWith(p_Weapon, p_Instance)
+function GameplayRecords:SharedWith(p_Weapon, p_Instance)
 	local s_Names = {}
 
 	for _, l_Use in ipairs(self:OtherUses(p_Weapon, p_Instance)) do
@@ -440,6 +440,6 @@ function WeaponRecords:SharedWith(p_Weapon, p_Instance)
 	return table.concat(s_Names, ', ')
 end
 
-WeaponRecords = WeaponRecords()
+GameplayRecords = GameplayRecords()
 
-return WeaponRecords
+return GameplayRecords
