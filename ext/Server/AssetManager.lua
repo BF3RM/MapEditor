@@ -117,7 +117,8 @@ function AssetManager:OnLevelLoaded()
 
 		if s_BP == nil then
 			s_Failed = s_Failed + 1
-			m_Logger:Error('Asset ' .. tostring(l_Recipe.name) .. ' does not build on this level: ' .. tostring(s_Err))
+			-- The library is for all levels, but a sound or a mesh is loaded on some of them only.
+			m_Logger:Warning('Asset ' .. tostring(l_Recipe.name) .. ' does not build on this level: ' .. tostring(s_Err))
 		end
 	end
 

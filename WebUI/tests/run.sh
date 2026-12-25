@@ -29,6 +29,8 @@ node "$HERE/ancestry.test.mjs" "$OUT/Ancestry.js"
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/MiniBrush.ts"
 node "$HERE/mini_brush.test.mjs" "$OUT/MiniBrush.js"
 FAIL=0
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/SoundAssets.ts"
+node "$HERE/sound_assets.test.mjs" "$OUT/SoundAssets.js" || FAIL=1
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
 node "$HERE/gizmo_handles.test.mjs" "$OUT/GizmoHandles.js" || FAIL=1
 node "$HERE/focal_point.test.mjs" "$OUT/FocalPoint.js" || FAIL=1
