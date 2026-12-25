@@ -1089,6 +1089,24 @@ function VehicleReceive:Plan(p_File, p_Note)
 		end
 	end
 
+	-- The leg of a wheel that goes in and out goes with the wheel, when Blender has no object for it.
+	local s_IsMotion = VehicleMotions:Parts(p_File.vehicle)
+
+	for i, l_Slot in ipairs(s_Slots) do
+		local s_Leg, s_Index = nil, s_Parts[i] ~= nil and l_Slot.parent or 0
+
+		while s_Slots[s_Index] ~= nil and s_Moves[s_Index] == nil do
+			s_Leg = s_IsMotion[s_Slots[s_Index].target.instance] and s_Index or s_Leg
+			s_Index = s_Slots[s_Index].parent
+		end
+
+		if s_Leg ~= nil then
+			local s_World = s_Slots[s_Leg].world
+			s_Moves[s_Leg] = LinearTransform(s_World.left, s_World.up, s_World.forward,
+				s_World.trans + s_Moves[i].trans - l_Slot.world.trans)
+		end
+	end
+
 	-- From the top of the tree down, so that everything without an object of its own keeps its place on what carries it.
 	for i, l_Slot in ipairs(s_Slots) do
 		local s_Above = s_Slots[l_Slot.parent]
@@ -1634,7 +1652,11 @@ function VehicleReceive:Use(p_Op, p_Args)
 
 	s_New.fields = s_Finish()
 
-	local s_Ok, s_Error = p_Op:Note(s_Vehicle, NOTE, s_New)
+	local s_Ok, s_Error = VehicleMotions:Fit(p_Op, s_Vehicle)
+
+	if s_Ok then
+		s_Ok, s_Error = p_Op:Note(s_Vehicle, NOTE, s_New)
+	end
 
 	return s_Ok and { again = s_Note ~= nil, copied = p_Op.m_Copied }, s_Error
 end
@@ -1735,6 +1757,12 @@ function VehicleReceive:Remove(p_Op, p_Args, p_Player)
 			self:BuildPoses(s_Player, p_Args.vehicle, s_Poses)
 		end
 	end)
+
+	local s_Ok, s_Error = VehicleMotions:Fit(p_Op, p_Args.vehicle)
+
+	if not s_Ok then
+		return nil, s_Error
+	end
 
 	return p_Op:Note(p_Args.vehicle, NOTE, nil)
 end

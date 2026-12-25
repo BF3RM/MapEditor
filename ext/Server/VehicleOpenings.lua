@@ -77,6 +77,10 @@ local function m_Carry(p_Op, p_Vehicle, p_Slot, p_From, p_To)
 		s_Ok, s_Error = VehicleSeats:SetPart(p_Op, p_Vehicle, p_To.target, p_Slot.target)
 	end
 
+	if s_Ok then
+		s_Ok, s_Error = VehicleMotions:Fit(p_Op, p_Vehicle)
+	end
+
 	return s_Ok, s_Error
 end
 
@@ -130,6 +134,10 @@ function VehicleOpenings:Add(p_Op, p_Args)
 
 	if s_Ok then
 		s_Ok, s_Error = VehicleSeats:SetPart(p_Op, s_Vehicle, s_Holder.target, s_Hinge)
+	end
+
+	if s_Ok then
+		s_Ok, s_Error = VehicleMotions:Fit(p_Op, s_Vehicle)
 	end
 
 	if s_Ok then

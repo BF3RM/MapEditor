@@ -42,6 +42,10 @@ function Patches:OnPartitionLoaded(p_Partition)
 
 	local s_Instances = p_Partition:GetInstancesByType(self.m_IsTestLevel and m_LevelTypes or m_PatchTypes)
 
+	-- The parts of vehicles break and move as in the game, because their author tests them here.
+	local s_Primary = p_Partition.primaryInstance
+	local s_IsVehicle = s_Primary ~= nil and s_Primary:Is('VehicleBlueprint')
+
 	for _, l_Instance in ipairs(s_Instances) do
 		if l_Instance == nil then
 			m_Logger:Write('Instance is null?')
@@ -52,15 +56,10 @@ function Patches:OnPartitionLoaded(p_Partition)
 			LevelPatcher:PatchLevelData(l_Instance)
 		elseif l_Instance:Is('LevelDescriptionAsset') then
 			LevelPatcher:PatchLevelDescription(l_Instance)
-		elseif l_Instance:Is('SequenceEntityData') then
+		elseif l_Instance:Is('SequenceEntityData') and not s_IsVehicle then
 			SequencePatcher:PatchSequence(l_Instance)
-		elseif l_Instance:Is('HealthStateData') then
-			-- The doors and windows of vehicles break as in the game, because their author tests them here.
-			local s_Primary = p_Partition.primaryInstance
-
-			if s_Primary == nil or not s_Primary:Is('VehicleBlueprint') then
-				HealthStatePatcher:PatchHealthStateData(l_Instance)
-			end
+		elseif l_Instance:Is('HealthStateData') and not s_IsVehicle then
+			HealthStatePatcher:PatchHealthStateData(l_Instance)
 		elseif l_Instance:Is('MeshProxyEntityData') then
 			-- A vehicle shows its cockpit only when it is still a mesh proxy.
 			if not p_Partition.name:lower():find('^vehicle') then
