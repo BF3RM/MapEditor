@@ -57,7 +57,10 @@ function Patches:OnPartitionLoaded(p_Partition)
 		elseif l_Instance:Is('HealthStateData') then
 			HealthStatePatcher:PatchHealthStateData(l_Instance)
 		elseif l_Instance:Is('MeshProxyEntityData') then
-			MeshProxyPatcher:Patch(l_Instance)
+			-- A vehicle shows its cockpit only when it is still a mesh proxy.
+			if not p_Partition.name:lower():find('^vehicle') then
+				MeshProxyPatcher:Patch(l_Instance)
+			end
 		elseif l_Instance:Is('DynamicModelEntityData') then
 			DynamicModelPatcher:Patch(l_Instance)
 		elseif l_Instance:Is('VegetationTreeEntityData') then
