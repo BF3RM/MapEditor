@@ -112,14 +112,14 @@ const chestHeight = 0.4;
 
 function chestOf({ owner }: VehicleRecord) {
 	const pose = seatPoseOf({ partition: owner.partition, instance: owner.instance.guid.toString() });
-	if (!pose) return undefined;
+	if (!pose?.isOpen && !pose?.pose) return undefined;
 	const { x, y, z } = pose.sit;
 	return new Vector3(x, y + chestHeight, z).applyMatrix4(LinearTransform.setFromTable(pose.above).toMatrix());
 }
 
-// Where the player of a seat looks from.
+// Where the player of a seat looks from, or the soldier when he has another pose or his own weapon.
 export function placeOfSeat(model: VehicleModel, seat: VehicleSeat) {
-	return (seat.isOpen && chestOf(seat.record)) || placeOfPart(eyeOf(model, seat)?.record || seat.record);
+	return chestOf(seat.record) || placeOfPart(eyeOf(model, seat)?.record || seat.record);
 }
 
 export function placeOfPart(record: VehicleRecord) {
