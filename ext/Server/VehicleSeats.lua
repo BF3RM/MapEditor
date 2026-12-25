@@ -59,7 +59,7 @@ local THERMAL = 'Vehicles/common/logicalprefabs/Tank1pFX'
 
 -- The sights that the game shows in any vehicle, each with its input of CROSSHAIR.
 local CROSSHAIR = 'Vehicles/common/SimpleCrosshair'
-local SIGHTS = { circle = 193445978, brackets = 11343402, cross = -1810789047, marks = 602772607 }
+local SIGHTS = { dot = 193445978, brackets = 11343402, cross = -1810789047, marks = 602772607 }
 -- What shows a sight in the vehicles of the game. The displays of tanks and aircraft stay empty in other vehicles.
 local SIGHT_PREFABS = { ['vehicles/common/simplecrosshair'] = true, ['vehicles/common/defaulttankhud'] = true,
 	['vehicles/common/defaultremotegunhud'] = true, ['vehicles/common/defaultmissilehud'] = true,

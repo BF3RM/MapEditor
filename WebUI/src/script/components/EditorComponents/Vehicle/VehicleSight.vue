@@ -1,5 +1,8 @@
 <template>
-	<div class="line" title="The tank display with the rounds goes away with the vehicle's own sight.">
+	<div
+		class="line"
+		title="Another sight takes the place of all that the game shows here, such as the name of the gun, the scales and the rounds."
+	>
 		<div class="label muted">Sight</div>
 		<SelectMenu class="grow" :value="value" :options="options" @input="set" />
 	</div>
@@ -23,7 +26,7 @@ export default class VehicleSight extends Vue {
 	// As in VehicleSeats.lua.
 	options: SelectOption[] = [
 		{ value: '', label: 'The one of this vehicle' },
-		{ value: 'circle', label: 'Circle' },
+		{ value: 'dot', label: 'Dot' },
 		{ value: 'brackets', label: 'Brackets' },
 		{ value: 'cross', label: 'Cross' },
 		{ value: 'marks', label: 'Distance marks' },
