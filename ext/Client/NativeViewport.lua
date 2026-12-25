@@ -10,6 +10,11 @@
 
 NativeViewport = class 'NativeViewport'
 
+local m_LevelMarkers = require "LevelMarkers"
+
+-- Markers further away than this have no name, or the names would cover each other.
+local LABEL_DISTANCE = 100.0
+
 -- Frames between box-refresh requests for the selection (~4/second at 60fps). Fast enough that a
 -- moving vehicle's box tracks it, slow enough to be nothing traffic-wise.
 local BOX_REFRESH_FRAMES = 15
@@ -39,6 +44,7 @@ local m_ColorWhite = Vec4(1.0, 1.0, 1.0, 0.6)
 -- cyan: objects placed but deliberately not instantiated (GH #394). Distinct from selected
 -- (orange) and hover (white) so a marker is never mistaken for a selection.
 local m_ColorPlaceholder = Vec4(0.2, 0.9, 1.0, 0.9)
+local m_ColorGameplay = Vec4(0.45, 1.0, 0.5, 0.9) -- green: spawns, capture points, triggers and logic (GH #392)
 local m_ColorDrop = Vec4(1.0, 0.9, 0.1, 1.0) -- yellow: where a dragged blueprint will land
 
 -- Transparent plane-quad colours: in the original each plane square is coloured by
@@ -148,7 +154,17 @@ end
 --
 -- Shows position AND facing: a person-sized wire box plus a forward arrow, since a capture point
 -- or vehicle spawn placed backwards is a real mistake that a dot alone would hide.
-local function DrawPlaceholderMarker(p_Transform, p_Color)
+-- The lines are worked out once per transform: an object that moves gets a new one. Doing it in every frame for the
+-- up to 80 markers around a base took a third of the frame rate.
+local m_MarkerShapes = setmetatable({}, { __mode = 'k' })
+
+local function MarkerShape(p_Transform)
+	local s_Shape = m_MarkerShapes[p_Transform]
+
+	if s_Shape ~= nil then
+		return s_Shape
+	end
+
 	local c = p_Transform.trans
 	local s_Up = p_Transform.up
 	local s_Fwd = p_Transform.forward
@@ -165,19 +181,74 @@ local function DrawPlaceholderMarker(p_Transform, p_Color)
 		s_Top + s_Left * h + s_Fwd * h, s_Top - s_Left * h + s_Fwd * h,
 		s_Top - s_Left * h - s_Fwd * h, s_Top + s_Left * h - s_Fwd * h,
 	}
+	-- Pairs of points, one after the other.
+	local s_Lines = {}
+	local function Line(p_From, p_To)
+		s_Lines[#s_Lines + 1] = p_From
+		s_Lines[#s_Lines + 1] = p_To
+	end
 	for i = 1, 4 do
 		local j = (i % 4) + 1
-		DebugRenderer:DrawLine(s_Corners[i], s_Corners[j], p_Color, p_Color)
-		DebugRenderer:DrawLine(s_TopCorners[i], s_TopCorners[j], p_Color, p_Color)
-		DebugRenderer:DrawLine(s_Corners[i], s_TopCorners[i], p_Color, p_Color)
+		Line(s_Corners[i], s_Corners[j])
+		Line(s_TopCorners[i], s_TopCorners[j])
+		Line(s_Corners[i], s_TopCorners[i])
 	end
 
 	-- Facing arrow along +forward, at waist height.
 	local s_Mid = c + s_Up * 1.0
 	local s_Tip = s_Mid + s_Fwd * 1.2
-	DebugRenderer:DrawLine(s_Mid, s_Tip, p_Color, p_Color)
-	DebugRenderer:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 + s_Left * 0.2, p_Color, p_Color)
-	DebugRenderer:DrawLine(s_Tip, s_Tip - s_Fwd * 0.3 - s_Left * 0.2, p_Color, p_Color)
+	Line(s_Mid, s_Tip)
+	Line(s_Tip, s_Tip - s_Fwd * 0.3 + s_Left * 0.2)
+	Line(s_Tip, s_Tip - s_Fwd * 0.3 - s_Left * 0.2)
+
+	s_Shape = { lines = s_Lines, name = c + s_Up * 2.2, x = s_Mid.x, y = s_Mid.y, z = s_Mid.z }
+	m_MarkerShapes[p_Transform] = s_Shape
+
+	return s_Shape
+end
+
+---The camera as plain numbers, read once per frame.
+---@param p_Camera LinearTransform|nil
+local function MarkerView(p_Camera)
+	if p_Camera == nil then
+		return nil
+	end
+
+	local s_Eye, s_Back = p_Camera.trans, p_Camera.forward -- the camera looks along -forward
+
+	return { x = s_Eye.x, y = s_Eye.y, z = s_Eye.z, bx = s_Back.x, by = s_Back.y, bz = s_Back.z }
+end
+
+---@param p_Text string its name, shown above the box
+local function DrawMarker(p_Transform, p_Text, p_Color, p_View)
+	local s_Shape = MarkerShape(p_Transform)
+	local s_Named = false
+
+	if p_View ~= nil then
+		local x, y, z = s_Shape.x - p_View.x, s_Shape.y - p_View.y, s_Shape.z - p_View.z
+
+		-- Behind the camera; 2 m because the box is that big.
+		if x * p_View.bx + y * p_View.by + z * p_View.bz > 2.0 then
+			return
+		end
+
+		s_Named = x * x + y * y + z * z <= LABEL_DISTANCE * LABEL_DISTANCE
+	end
+
+	local s_Lines = s_Shape.lines
+
+	for i = 1, #s_Lines, 2 do
+		DebugRenderer:DrawLine(s_Lines[i], s_Lines[i + 1], p_Color, p_Color)
+	end
+
+	if s_Named then
+		-- nil behind the camera
+		local s_Screen = ClientUtils:WorldToScreen(s_Shape.name)
+
+		if s_Screen ~= nil then
+			DebugRenderer:DrawText2D(math.floor(s_Screen.x), math.floor(s_Screen.y), p_Text, p_Color, 1.0)
+		end
+	end
 end
 
 -- Outline square in the plane spanned by p_VA, p_VB (the translate plane handles:
@@ -225,6 +296,7 @@ function NativeViewport:__init()
 		selection = true,
 		highlight = true,
 		placeholders = true,
+		gameplay = true,
 		maxDistance = 0,
 	}
 end
@@ -244,6 +316,8 @@ function NativeViewport:SetOverlaySettings(p_Settings)
 			self.m_Overlays[l_Key] = l_Value
 		end
 	end
+
+	m_LevelMarkers:Refresh()
 end
 
 --- True when a marker at p_Transform is within the configured draw distance of the camera.
@@ -495,6 +569,46 @@ local function DrawGameObject(p_GameObject, p_Color)
 	end
 end
 
+---The colour of a marker: that of the selection or hover box if its object is selected or under the cursor.
+function NativeViewport:MarkerColor(p_Guid, p_Color)
+	if self.m_Overlays.selection and self.m_SelectedGuids[p_Guid] then
+		return m_ColorSelected
+	elseif self.m_Overlays.highlight and self.m_HighlightedGuid == p_Guid then
+		return m_ColorHighlight
+	end
+
+	return p_Color
+end
+
+---The object of the first marker along a ray. Markers have no collision, so the physics ray goes through them.
+---@param p_Origin Vec3
+---@param p_Direction Vec3 unit vector
+---@return string|nil guid, number|nil distance
+function NativeViewport:PickMarker(p_Origin, p_Direction)
+	local s_Markers = {}
+
+	if self.m_Overlays.enabled and self.m_Overlays.placeholders then
+		for l_Guid, l_GameObject in pairs(GameObjectManager.m_Placeholders) do
+			if l_GameObject.transform ~= nil and l_GameObject.isDeleted ~= true and l_GameObject.isSelectable ~= false
+				and self:WithinDrawDistance(l_GameObject.transform) then
+				table.insert(s_Markers, { guid = l_Guid, transform = l_GameObject.transform, clickable = true })
+			end
+		end
+	end
+
+	if self.m_Overlays.enabled and self.m_Overlays.gameplay then
+		for _, l_Marker in ipairs(m_LevelMarkers.m_Shown) do
+			local s_Object = GameObjectManager.m_GameObjects[l_Marker.guid]
+
+			if s_Object ~= nil and s_Object.isSelectable ~= false then
+				table.insert(s_Markers, l_Marker)
+			end
+		end
+	end
+
+	return m_LevelMarkers.Pick(s_Markers, p_Origin, p_Direction)
+end
+
 -- Called from UI:DrawHud each frame.
 function NativeViewport:OnDraw()
 	-- TEMP DIAG: above the guard on purpose. Nothing reported from below it, which cannot
@@ -516,6 +630,8 @@ function NativeViewport:OnDraw()
 	end
 
 	local s_Overlays = self.m_Overlays
+	local s_Camera = ClientUtils:GetCameraTransform()
+	local s_View = MarkerView(s_Camera)
 
 	-- Placed-but-not-instantiated objects (cyan) — they have no entities, so nothing else draws
 	-- them. Iterates a dedicated table, not every tracked object, and the flag is checked BEFORE
@@ -524,8 +640,17 @@ function NativeViewport:OnDraw()
 		for _, l_GameObject in pairs(GameObjectManager.m_Placeholders) do
 			if l_GameObject ~= nil and l_GameObject.transform ~= nil and l_GameObject.isDeleted ~= true
 				and self:WithinDrawDistance(l_GameObject.transform) then
-				pcall(function() DrawPlaceholderMarker(l_GameObject.transform, m_ColorPlaceholder) end)
+				local s_Color = self:MarkerColor(tostring(l_GameObject.guid), m_ColorPlaceholder)
+				pcall(DrawMarker, l_GameObject.transform, m_LevelMarkers.ShortName(l_GameObject.name), s_Color, s_View)
 			end
+		end
+	end
+
+	-- Spawns, capture points, triggers and logic (green): the game shows nothing for them either.
+	if s_Overlays.enabled and s_Overlays.gameplay and s_Camera ~= nil then
+		for _, l_Marker in ipairs(m_LevelMarkers:Nearest(s_Camera.trans, s_Overlays.maxDistance)) do
+			local s_Color = self:MarkerColor(l_Marker.guid, m_ColorGameplay)
+			DrawMarker(l_Marker.transform, l_Marker.label, s_Color, s_View)
 		end
 	end
 
