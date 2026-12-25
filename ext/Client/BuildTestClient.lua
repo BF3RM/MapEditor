@@ -46,6 +46,8 @@ NetEvents:Subscribe('BuildTest:Status', function(p_Status)
 		loadingTitle = 'Returning to the editor'
 	elseif p_Status.status == 'error' then
 		loadingTitle = nil
+	elseif p_Status.status == 'testing' then
+		UIManager:ShowTestHint()
 	end
 
 	showStatus()
@@ -76,6 +78,11 @@ end)
 
 ---@class BuildTestClient
 BuildTestClient = {}
+
+---Whether the level runs a Test Build.
+function BuildTestClient.IsRunning()
+	return lastStatus ~= nil and lastStatus.canReturn
+end
 
 ---The title of the loading view when the next level load starts a Test Build or returns from one, or nil.
 function BuildTestClient.LoadingTitle()

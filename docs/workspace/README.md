@@ -170,6 +170,7 @@ Use Unreal-style controls throughout MapEditor. The focused tab receives shortcu
 | Graph | Tab / Home / Ctrl+F | Open the action menu / frame all / search. See [graph controls](materials.md#interaction-contract). |
 | Animation timeline | Space / Left / Right | Play or pause / step back / step forward one frame. |
 | Individual Play | Shift+F1 | Release the game cursor to the editor overlay. Click the game view to resume control. |
+| Test Build, or in a vehicle | Shift+F1 | Open the editor and go back to the game. In a vehicle F1 alone is the first seat. |
 | Individual Play | Escape | Exit after any foreground gesture or popup closes. |
 
 During gameplay, leave movement, reload, fire mode and other configured game actions with the game. Use the overlay for **Reset own test** and **Camera**. In Shared Play, use **Return to Editing** to initiate the group countdown. Escape never ends the session for everyone.

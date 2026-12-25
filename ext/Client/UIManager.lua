@@ -103,6 +103,15 @@ function UIManager:OnUIReady()
 	if self.m_EnterAfterReady then
 		self.m_EnterAfterReady = false
 		self.m_EnterPending = true
+	else
+		self:SetEditorMode(self.m_ActiveMode)
+	end
+end
+
+---During a Test Build the page shows the keys over the game, so it starts without F1.
+function UIManager:ShowTestHint()
+	if not self.m_WebUIBooted then
+		self.m_BootPending = true
 	end
 end
 
@@ -191,7 +200,7 @@ function UIManager:SetEditorMode(p_Mode)
 	m_Logger:Write('Setting editor mode to ' .. p_Mode)
 	self.m_ActiveMode = p_Mode
 	if self.m_WebUIBooted then
-		if p_Mode == EditorMode.Playing then
+		if p_Mode == EditorMode.Playing and not BuildTestClient.IsRunning() then
 			WebUI:Hide()
 		else
 			WebUI:Show()
@@ -244,6 +253,14 @@ function UIManager:OnInputConcept(p_Hook)
 	end
 end
 
+---In a vehicle F1 alone is the first seat, and Shift+F1 opens the editor.
+function UIManager:IsSeatKey()
+	local s_Player = PlayerManager:GetLocalPlayer()
+
+	return self.m_ActiveMode == EditorMode.Playing and s_Player ~= nil and s_Player.attachedControllable ~= nil and
+		not InputManager:IsKeyDown(InputDeviceKeys.IDK_LeftShift) and not InputManager:IsKeyDown(InputDeviceKeys.IDK_RightShift)
+end
+
 function UIManager:OnUpdateInput(p_Delta)
 	-- The author can also die and deploy while the editor is open.
 	if self.m_GameUIHidden then
@@ -277,7 +294,7 @@ function UIManager:OnUpdateInput(p_Delta)
 		return
 	end
 
-	if InputManager:WentKeyDown(InputDeviceKeys.IDK_F1) then
+	if InputManager:WentKeyDown(InputDeviceKeys.IDK_F1) and not self:IsSeatKey() then
 		if self.m_ActiveMode == EditorMode.Editor then
 			self:LeaveEditor()
 		else

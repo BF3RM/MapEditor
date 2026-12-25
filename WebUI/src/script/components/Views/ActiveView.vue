@@ -3,6 +3,7 @@
 		<EditorView class="screen" v-show="activeViewName === viewEnum.EDITOR" />
 		<!-- PlayingView kept out during bisection (passive view). -->
 		<LoadingView class="screen" v-show="activeViewName === viewEnum.LOADING" />
+		<TestBuildHint v-show="activeViewName === viewEnum.PLAYING" />
 		<WeaponPlayHint />
 		<VehiclePlayHint />
 	</div>
@@ -15,6 +16,7 @@ import { signals } from '@/script/modules/Signals';
 import EditorView from '@/script/components/Views/EditorView.vue';
 // DIAG: PlayingView kept out during bisection.
 import LoadingView from '@/script/components/Views/LoadingView.vue';
+import TestBuildHint from '@/script/components/Views/TestBuildHint.vue';
 import VehiclePlayHint from '@/script/components/EditorComponents/Vehicle/VehiclePlayHint.vue';
 import WeaponPlayHint from '@/script/components/EditorComponents/Weapon/WeaponPlayHint.vue';
 
@@ -23,6 +25,7 @@ export default defineComponent({
 	components: {
 		EditorView,
 		LoadingView,
+		TestBuildHint,
 		VehiclePlayHint,
 		WeaponPlayHint
 	},
