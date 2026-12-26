@@ -79,6 +79,10 @@ local raisedFlags = {}
 -- clears those of the mode, so the record that a field names can go before the owner. The old value goes back before that.
 local referenceEdits = {}
 
+-- The client clears the compartments of all weapons of a player in one frame, and a look at all edits takes long in a large
+-- project. So these clears share the result of EditCompartments, until an edit changes.
+local editCompartments = nil
+
 local fieldCache = {}
 
 -- What ReferenceFields returned, by type name.
@@ -1509,6 +1513,8 @@ end
 
 -- Remembers p_Before, the value of a target before p_Record changed it, when the record put a reference there.
 local function RememberReference(p_Target, p_Record, p_Before)
+	editCompartments = nil
+
 	local s_Owner = Key(p_Target.owner.instanceGuid)
 	local s_Edits = referenceEdits[s_Owner] or {}
 	local s_Before = p_Before
@@ -1536,6 +1542,8 @@ end
 
 -- A copy of a record holds the same references as its source, so they go back to the same values.
 local function CopyReferenceEdits(p_Source, p_Copy)
+	editCompartments = nil
+
 	for _, l_Edit in ipairs(referenceEdits[Key(p_Source.instanceGuid)] or {}) do
 		local s_Copy = Key(p_Copy.instanceGuid)
 		referenceEdits[s_Copy] = referenceEdits[s_Copy] or {}
@@ -2387,19 +2395,63 @@ local function WithoutCompartment(p_Value, p_Compartment)
 	return s_Result
 end
 
--- Puts the old values back into the fields that Write pointed at records of p_Compartment. True when Lua touched one of
--- those records, so that their handles must be collected before they go.
-local function RevertReferences(p_Compartment)
-	local s_Touched = false
+Events:Subscribe('Engine:Update', function()
+	editCompartments = nil
+end)
+
+-- By the instance guid of each owner that is loaded: its compartment (owner), and a set of those that its remembered
+-- references are in.
+local function EditCompartments()
+	local s_Result = {}
 
 	for l_Instance, l_Edits in pairs(referenceEdits) do
 		local s_Owner = EbxEdits.Find({ partition = l_Edits[1].partition, instance = l_Instance })
 		local s_Partition = s_Owner ~= nil and s_Owner.partition or nil
 
-		if s_Partition == nil or s_Partition.compartment == p_Compartment then
+		if s_Partition ~= nil then
+			local s_Compartments = { owner = s_Partition.compartment }
+			s_Result[l_Instance] = s_Compartments
+
+			for _, l_Edit in ipairs(l_Edits) do
+				local s_Ok, s_Why = pcall(function()
+					local s_Target = EbxEdits.Resolve(s_Owner, l_Edit.path)
+
+					if s_Target ~= nil then
+						VisitReferences(s_Target.holder, s_Target.key, s_Target.typeInfo, {}, '', function(_, p_Container)
+							local s_Referenced = not p_Container.isLazyLoaded and p_Container.partition or nil
+
+							if s_Referenced ~= nil then
+								s_Compartments[s_Referenced.compartment] = true
+							end
+						end)
+					end
+				end)
+
+				if not s_Ok then
+					print('Could not read ' .. json.encode(l_Edit.path) .. ' of ' .. l_Instance .. ': ' .. tostring(s_Why))
+				end
+			end
+		end
+	end
+
+	return s_Result
+end
+
+-- Puts the old values back into the fields that Write pointed at records of p_Compartment. True when Lua touched one of
+-- those records, so that their handles must be collected before they go.
+local function RevertReferences(p_Compartment)
+	local s_Touched = false
+	local s_Compartments = editCompartments or EditCompartments()
+
+	for l_Instance, l_Edits in pairs(referenceEdits) do
+		if s_Compartments[l_Instance] == nil then
 			referenceEdits[l_Instance] = nil
-			s_Touched = s_Touched or s_Partition ~= nil
-		else
+		elseif s_Compartments[l_Instance].owner == p_Compartment then
+			referenceEdits[l_Instance] = nil
+			s_Touched = true
+		elseif s_Compartments[l_Instance][p_Compartment] then
+			local s_Owner = EbxEdits.Find({ partition = l_Edits[1].partition, instance = l_Instance })
+
 			for i = #l_Edits, 1, -1 do
 				local s_Edit = l_Edits[i]
 				local s_Ok, s_Done, s_Why = pcall(function()
@@ -2430,12 +2482,18 @@ local function RevertReferences(p_Compartment)
 		end
 	end
 
+	-- The clears of the level come in different frames. A value that went back can name a record of another weapon.
+	local s_Keep = not s_Touched and p_Compartment >= ResourceCompartment.ResourceCompartment_Dynamic_ClientOnly_Begin_
+	editCompartments = s_Keep and s_Compartments or nil
+
 	return s_Touched
 end
 
 ---Remembers the references of a copy of ClonePath that was made before the scripts were reloaded, so that
 ---RevertReferences takes them out. Their old values are not known any more, so they become null.
 function EbxEdits.RememberCopy(p_Copy)
+	editCompartments = nil
+
 	WithCollectorPaused(function()
 		local s_Compartment = p_Copy.partition.compartment
 		local s_Owners = EbxEdits.Members(p_Copy)
@@ -2494,6 +2552,7 @@ end)
 
 -- A new load of a partition brings its shipped containers and flags back.
 Events:Subscribe('Partition:Loaded', function(p_Partition)
+	editCompartments = nil
 	local s_Guid = Key(p_Partition.guid)
 
 	for l_Key, l_Entry in pairs(replaced) do
