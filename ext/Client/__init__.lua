@@ -395,7 +395,14 @@ local function findUnderCursor(p_Json, p_FindOwner, p_Found)
 		end
 
 		s_From, s_Direction = LevelView:GetRay(s_Eye, s_X, s_Y)
-		local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Direction * 2000.0, RayCastFlags.DontCheckWater)
+		local s_Flags = RayCastFlags.DontCheckWater
+
+		if s_Ray.throughInvisible then
+			-- The shape for bullets. An invisible wall only has the one for soldiers.
+			s_Flags = s_Flags | RayCastFlags.CheckDetailMesh
+		end
+
+		local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Direction * 2000.0, s_Flags)
 
 		if s_Hit == nil then
 			return nil

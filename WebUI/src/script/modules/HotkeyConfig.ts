@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import { GIZMO_MODE, KEYCODE } from '../types/Enums';
 import { Hotkey, HOTKEY_TYPE } from './Hotkey';
 import { signals } from './Signals';
+import { toolSettings } from './ToolSettings';
 import { stopVehiclePlay, vehiclePlay } from './VehiclePlay';
 import { stopPlay, weaponPlay } from './WeaponPlay';
 
@@ -360,7 +361,7 @@ export const HOTKEYS: Hotkey[] = [
 		HOTKEY_TYPE.CanvasOnlyDown,
 		'Scale tool.'
 	),
-	// Quick 90-degree rotations of the whole selection around the group pivot. The bracket keys
+	// Quick rotations of the whole selection around the group pivot. The bracket keys
 	// are used because Q/W/E/R are already taken by the gizmo modes and the freecam. Repeated
 	// presses compose, so 180 / 270 need no bindings of their own. InputControls matches modifiers
 	// EXACTLY, so the plain and the Shift variants can't collide.
@@ -370,10 +371,10 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		() => {
 			// In terrain mode the brackets size the brush instead.
-			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, -90);
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, -toolSettings.turnStep);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
-		'Rotate selection -90 degrees (yaw).'
+		'Rotate selection -90 degrees (yaw). The menu Tools of the level changes the angle.'
 	),
 	new Hotkey(
 		KEYCODE.CLOSE_BRACKET,
@@ -381,10 +382,10 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		() => {
 			// In terrain mode the brackets size the brush instead.
-			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, 90);
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_Y, toolSettings.turnStep);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
-		'Rotate selection +90 degrees (yaw).'
+		'Rotate selection +90 degrees (yaw). The menu Tools of the level changes the angle.'
 	),
 	new Hotkey(
 		KEYCODE.OPEN_BRACKET,
@@ -392,10 +393,10 @@ export const HOTKEYS: Hotkey[] = [
 		true,
 		() => {
 			// In terrain mode the brackets size the brush instead.
-			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, -90);
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, -toolSettings.turnStep);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
-		'Rotate selection -90 degrees (pitch).'
+		'Rotate selection -90 degrees (pitch). The menu Tools of the level changes the angle.'
 	),
 	new Hotkey(
 		KEYCODE.CLOSE_BRACKET,
@@ -403,10 +404,10 @@ export const HOTKEYS: Hotkey[] = [
 		true,
 		() => {
 			// In terrain mode the brackets size the brush instead.
-			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, 90);
+			if (!editor.terrainBrush.active) editor.selectionGroup.rotateBy(AXIS_X, toolSettings.turnStep);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
-		'Rotate selection +90 degrees (pitch).'
+		'Rotate selection +90 degrees (pitch). The menu Tools of the level changes the angle.'
 	),
 	// Freecam
 	new Hotkey(KEYCODE.KEY_W, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Move forward.'),

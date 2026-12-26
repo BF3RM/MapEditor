@@ -1,3 +1,4 @@
+import { toolSettings } from '@/script/modules/ToolSettings';
 import * as THREE from 'three';
 import { ILinearTransform, LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { GameObject } from '@/script/types/GameObject';
@@ -1053,7 +1054,15 @@ export class THREEManager {
 		this.raycaster.setFromCamera(mousePos as any, this.camera);
 		const o = this.raycaster.ray.origin;
 		const d = this.raycaster.ray.direction;
-		window.vext.SendEvent('NativePick', { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z });
+		window.vext.SendEvent('NativePick', {
+			ox: o.x,
+			oy: o.y,
+			oz: o.z,
+			dx: d.x,
+			dy: d.y,
+			dz: d.z,
+			throughInvisible: toolSettings.throughInvisible
+		});
 	}
 
 	// The menu of the selection when the object or a parent of it is selected, or of the object alone.
@@ -1134,7 +1143,15 @@ export class THREEManager {
 			this.raycaster.setFromCamera(mousePos as any, this.camera);
 			const o = this.raycaster.ray.origin;
 			const d = this.raycaster.ray.direction;
-			window.vext.SendEvent('NativeHighlight', { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z });
+			window.vext.SendEvent('NativeHighlight', {
+				ox: o.x,
+				oy: o.y,
+				oz: o.z,
+				dx: d.x,
+				dy: d.y,
+				dz: d.z,
+				throughInvisible: toolSettings.throughInvisible
+			});
 		}
 	}
 
@@ -1478,7 +1495,7 @@ export class THREEManager {
 		const snap = (value: number, step: number) => (e.ctrlKey ? Math.round(value / step) * step : value);
 
 		if (this.gizmoDragMode === 'translate') {
-			const along = snap(hit.clone().sub(this.gizmoDragStartHit).dot(dir), 0.5);
+			const along = snap(hit.clone().sub(this.gizmoDragStartHit).dot(dir), toolSettings.moveStep);
 			const nc = this.gizmoDragCenter0.clone().addScaledVector(dir, along);
 			group.setPosition(nc.x, nc.y, nc.z);
 		} else if (this.gizmoDragMode === 'scale') {
@@ -1509,7 +1526,7 @@ export class THREEManager {
 			const eye = new THREE.Vector3().subVectors(this.camera.position, this.gizmoDragCenter0).normalize();
 			const speed = 2 / this.camera.position.distanceTo(this.gizmoDragCenter0);
 			const tangent = new THREE.Vector3().crossVectors(dir, eye).normalize();
-			const angle = snap(offset.dot(tangent) * speed, THREE.MathUtils.degToRad(5));
+			const angle = snap(offset.dot(tangent) * speed, THREE.MathUtils.degToRad(toolSettings.angleStep));
 			const q = new THREE.Quaternion().setFromAxisAngle(dir, angle);
 			group.quaternion.copy(q).multiply(this.gizmoQuatStart).normalize();
 			group.onClientOnlyMove();
