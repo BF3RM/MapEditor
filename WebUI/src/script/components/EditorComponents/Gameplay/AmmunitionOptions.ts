@@ -6,7 +6,7 @@ import { shortName } from '../Weapon/WeaponModels';
 
 // The lists of ammunition, models and explosions to pick from. null while they are read.
 
-const typeNames = { bullet: 'Bullet', grenade: 'Grenade', missile: 'Thrown or rocket', other: 'Other' };
+const typeNames = { bullet: 'Bullet', grenade: 'Grenade', missile: 'Rocket', other: 'Other' };
 
 export function roundOptions(nameOf = (row: GameplayRow) => row.name): PickerOption[] | null {
 	return (

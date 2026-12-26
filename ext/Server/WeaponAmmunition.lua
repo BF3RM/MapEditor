@@ -32,37 +32,11 @@ local TEMPLATES = {
 		values = {},
 		shot = { InitialSpeed = { x = 0, y = 3, z = 18 }, NumberOfBulletsPerShell = 1 },
 	},
-	-- Without engine, guidance, warnings, effects and explosions. It has the material of a shotgun pellet. That of a rocket
-	-- breaks walls with any damage and multiplies the damage to soldiers. That of a bullet goes through soldiers, and a
-	-- missile can then hit the same soldier twice.
 	missile = {
 		name = 'RPG-7 rocket',
 		source = { partition = '6c857fd9-6fb3-11de-b35e-864cf572e1c4', instance = '3dcc3fa8-3148-3773-e2a6-4f2e2afe5319' },
-		values = {
-			Damage = 50,
-			ImpactImpulse = 100,
-			MaterialPair = { partition = 'b50615c2-4743-4919-9a40-a738150debe9', instance = '522396a0-1b85-4336-8c5d-f04fc139c547' },
-			Gravity = -9.81,
-			ApplyGravityWhenGuided = true,
-			TimeToLive = 10,
-			DetonateOnTimeout = false,
-			MaxSpeed = 500,
-			Drag = 0,
-			EngineStrength = 0,
-			EngineTimeToIgnition = 0,
-			['UnguidedData.UseStaticPosition'] = false,
-			['UnguidedData.UseTargetPosition'] = false,
-			['NearTargetDetonation.DetonateNearTarget'] = false,
-			WarnTarget = WarnTarget.wtWarnNone,
-			WarnOnPointingMissile = false,
-			LockingController = EbxEdits.NULL_REFERENCE,
-			EngineEffect = EbxEdits.NULL_REFERENCE,
-			TrailEffect = EbxEdits.NULL_REFERENCE,
-			FlyBySound = EbxEdits.NULL_REFERENCE,
-			Explosion = EbxEdits.NULL_REFERENCE,
-			DudExplosion = EbxEdits.NULL_REFERENCE,
-		},
-		shot = { InitialSpeed = { x = 0, y = 2, z = 22 }, NumberOfBulletsPerShell = 1 },
+		values = {},
+		shot = { InitialSpeed = { x = 0, y = 0, z = 40 }, NumberOfBulletsPerShell = 1 },
 	},
 }
 

@@ -71,8 +71,8 @@ export default class NewAmmunition extends Vue {
 			{ id: 'grenade', label: 'Grenade', summary: 'For what bounces until its fuse ends.' },
 			{
 				id: 'missile',
-				label: 'Thrown or rocket',
-				summary: 'For what explodes at its hit or has an engine.'
+				label: 'Rocket',
+				summary: 'For what has an engine and explodes when it hits.'
 			}
 		];
 	}
