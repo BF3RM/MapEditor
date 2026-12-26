@@ -213,6 +213,12 @@ export class RecordSource extends GraphSource {
 		return /ComponentData$/.test(this.records.get(id)?.type || '');
 	}
 
+	// A vehicle that was made before an edit still has the record that this one is a copy of.
+	partRecords(id: string) {
+		if (!this.isPart(id)) return [];
+		return withSources(this.target(id)).map(({ instance }) => instance.toLowerCase());
+	}
+
 	fieldProblem(component: BlueprintComponent) {
 		return component === this.components[0] ? 'Edit the objects of the vehicle' : '';
 	}

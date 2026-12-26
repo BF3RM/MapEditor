@@ -9,6 +9,7 @@ require "Freecam"
 require "LevelView"
 require "Symbols"
 require "SelectionCollision"
+require "SelectedParts"
 require "Editor"
 require "UIManager"
 require "MessageActions"
@@ -116,6 +117,7 @@ function MapEditorClient:RegisterEvents()
 
 	Events:Subscribe('MapEditor:SetHighlight', self, self.OnSetHighlight)
 	Events:Subscribe('MapEditor:SetSelection', self, self.OnSetSelection)
+	Events:Subscribe('MapEditor:SetSelectedParts', self, self.OnSetSelectedParts)
 	Events:Subscribe('MapEditor:BoxReport', self, self.OnBoxReport)
 	Events:Subscribe('MapEditor:SetGizmoMode', self, self.OnSetGizmoMode)
 	Events:Subscribe('MapEditor:SetWorldSpace', self, self.OnSetWorldSpace)
@@ -283,6 +285,11 @@ end
 function MapEditorClient:OnSetSelection(p_Json)
 	local s_Ok, s_List = pcall(function() return json.decode(p_Json) end)
 	m_NativeViewport:SetSelection((s_Ok and type(s_List) == 'table') and s_List or {})
+end
+
+---@param p_Json string
+function MapEditorClient:OnSetSelectedParts(p_Json)
+	SelectedParts:Set(json.decode(p_Json))
 end
 
 ---@param p_Json string
@@ -463,6 +470,7 @@ function MapEditorClient:OnLevelDestroy()
 	ClientGameObjectManager:OnLevelDestroy()
 	UIManager:OnLevelDestroy()
 	TerrainBrush:OnLevelDestroy()
+	SelectedParts:Set({})
 end
 
 function MapEditorClient:OnLoadResources()

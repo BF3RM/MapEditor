@@ -393,6 +393,10 @@ function NativeViewport:OnDraw()
 	if self.m_BoxRefreshTick >= BOX_REFRESH_FRAMES then
 		self.m_BoxRefreshTick = 0
 
+		if s_Overlays.enabled and s_Overlays.selection then
+			SelectedParts:Find()
+		end
+
 		local s_Wanted = {}
 
 		self.m_BoxAsked = self.m_BoxAsked or {}
@@ -476,6 +480,8 @@ function NativeViewport:OnDraw()
 		for l_GuidStr, _ in pairs(self.m_SelectedGuids) do
 			DrawGameObject(GameObjectManager.m_GameObjects[l_GuidStr], m_ColorSelected)
 		end
+
+		SelectedParts:OnDraw(DrawBounds, m_ColorSelected)
 	end
 
 	SelectionCollision:OnDraw(s_Overlays.enabled and s_Overlays.collision and self.m_SelectedGuids or {})

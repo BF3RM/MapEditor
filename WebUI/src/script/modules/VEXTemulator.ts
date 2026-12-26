@@ -113,6 +113,7 @@ export class VEXTemulator {
 			'SetLevelCovers',
 			'SetLevelView',
 			'SetOverlaySettings',
+			'SetSelectedParts',
 			'SetSelection',
 			'SetWorldSpace'
 		];

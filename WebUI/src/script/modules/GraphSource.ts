@@ -223,6 +223,11 @@ export class GraphSource {
 		return false;
 	}
 
+	/** The records of an object that the game has as a part of a vehicle in the level. */
+	partRecords(_id: string): string[] {
+		return [];
+	}
+
 	/** What Details says about an object. */
 	hintOf(_component: BlueprintComponent): string {
 		return '';

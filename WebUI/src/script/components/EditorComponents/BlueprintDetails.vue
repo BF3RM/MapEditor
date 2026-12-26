@@ -349,6 +349,21 @@ export default class BlueprintDetails extends Vue {
 		this.addingPin = false;
 	}
 
+	// The level shows the selected parts of a vehicle while Details does.
+	get partRecords(): string[] {
+		const { source, selectedIds } = this.editor;
+		return source ? selectedIds.flatMap((id) => source.partRecords(id)) : [];
+	}
+
+	@Watch('partRecords', { immediate: true })
+	onPartRecords(now: string[], before: string[] = []) {
+		if (now.join() !== before.join()) window.vext.SendEvent('SetSelectedParts', now);
+	}
+
+	beforeDestroy() {
+		window.vext.SendEvent('SetSelectedParts', []);
+	}
+
 	// Entities of a level or an asset keep their transforms and what the game's own tools wrote.
 	isFixed(field: Field<any>) {
 		const { editsBelow, movesObjects } = this.editor.source!;
