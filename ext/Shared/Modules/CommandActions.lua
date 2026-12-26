@@ -152,6 +152,15 @@ function CommandActions:UndeleteGameObject(p_Command, p_UpdatePass)
 		return CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 	end
 
+	-- A level object that was changed before it was deleted: the change comes back too, not only the original.
+	local s_Original = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid)
+
+	if s_Original ~= nil and s_Original.isDeleted and
+		((p_Command.gameObjectTransferData.variation or 0) ~= (s_Original.variation or 0) or
+			next(p_Command.gameObjectTransferData.overrides or {}) ~= nil) then
+		return CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
+	end
+
 	local s_Result = GameObjectManager:UndeleteGameObject(p_Command.gameObjectTransferData.guid)
 
 	local s_GameObjectTransferData = GameObjectManager.m_GameObjects[p_Command.gameObjectTransferData.guid]:GetGameObjectTransferData()
