@@ -8,8 +8,8 @@ import { editVehicle, restoreVehicle } from './VehicleDocumentState';
 import type { VehicleDocumentState, VehicleEdit } from './VehicleDocumentState';
 import { hasUpgrade, mapIcons, recordsOf } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
-import { editPlaces, placesOf, setStart } from './VehiclePlaces';
-import type { AirStart, VehiclePlace } from './VehiclePlaces';
+import { editPlaces, placesOf } from './VehiclePlaces';
+import type { VehiclePlace } from './VehiclePlaces';
 import { setWreck, wrecksOf } from './VehicleWrecks';
 import { asList } from './VEXT';
 
@@ -480,55 +480,6 @@ export function placeSettings(row: GameplayRow): VehicleSetting[] {
 		back.note = `About ${wreck + Number(back.value)} s after it was destroyed, because its wreck stays ${wreck} s.`;
 	}
 	return [sideSetting(row, places), ...settings];
-}
-
-// The start in the air, the same for all its places.
-export function airSettings(model: VehicleModel, row: GameplayRow): VehicleSetting[] {
-	const places = placesOf(row);
-	if (!places.length || model.kind === 'fixed' || model.kind === 'boat') return [];
-	const [{ start }] = places;
-	const label = 'Starts in the air';
-	const targets = places.map(({ partition, instance }) => ({ partition, instance, field: '@start' }));
-	const set = (next: AirStart | undefined, name: string) => setStart(row, places, next, name);
-	const settings: VehicleSetting[] = [
-		{
-			label,
-			kind: 'bool',
-			hint: 'When the driver gets in. A vehicle without wings, rotor or parachute falls.',
-			value: !!start,
-			stock: false,
-			targets,
-			edits: () => [],
-			commit: (value) => set(value ? firstStart(model) : undefined, label)
-		}
-	];
-	if (!start) return settings;
-	const height = { label: 'Height', unit: 'm', step: 10, min: 5, max: 1000, slider: true };
-	const speed = { label: 'Speed', unit: 'km/h', step: 10, min: 0, max: 600, slider: true };
-	const shownSpeed = Math.round(start.speed * 3.6);
-	return [
-		...settings,
-		{
-			...height,
-			value: start.height,
-			stock: start.height,
-			targets,
-			edits: () => [],
-			commit: (value) => set({ ...start, height: value }, height.label)
-		},
-		{
-			...speed,
-			value: shownSpeed,
-			stock: shownSpeed,
-			targets,
-			edits: () => [],
-			commit: (value) => set({ ...start, speed: value / 3.6 }, speed.label)
-		}
-	];
-}
-
-function firstStart({ kind }: VehicleModel): AirStart {
-	return { height: 150, speed: kind === 'jet' ? 80 : 0 };
 }
 
 function wreckSettings(model: VehicleModel, row: GameplayRow): VehicleSetting[] {

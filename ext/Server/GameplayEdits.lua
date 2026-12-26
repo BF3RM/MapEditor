@@ -2103,7 +2103,6 @@ function GameplayEdits:PushChanges()
 	WeaponEffects:SendImpacts(s_Records)
 	SeatPoses:Send(s_Records)
 	WeaponSounds:SendMarks(s_Records)
-	ProjectLevel.SetVehicleStarts(VehicleRecords:Starts(s_Records))
 end
 
 -- ---------------------------------------------------------------------------------------------

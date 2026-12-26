@@ -2,7 +2,6 @@ import type { GameplayRow } from './Gameplay';
 import { matcher } from './Utils';
 import type { VehiclePageId } from './VehicleDocumentState';
 import {
-	airSettings,
 	entrySetting,
 	eyeSettings,
 	gameSettings,
@@ -31,7 +30,7 @@ export interface PlacedSetting {
 // Every setting of the vehicle that is not drawn by a page of its own.
 export function placedSettings(model: VehicleModel, row: GameplayRow): PlacedSetting[] {
 	return [
-		...[...placeSettings(row), ...airSettings(model, row), ...gameSettings(model, row)].map(
+		...[...placeSettings(row), ...gameSettings(model, row)].map(
 			(setting): PlacedSetting => ({ page: 'spawning', setting })
 		),
 		...handlingSettings(model).map((setting): PlacedSetting => ({ page: 'handling', setting, more: true })),

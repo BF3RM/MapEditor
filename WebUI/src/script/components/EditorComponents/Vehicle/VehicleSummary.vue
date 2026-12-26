@@ -20,7 +20,7 @@ import { gameplay } from '@/script/modules/Gameplay';
 import { changesIn } from '@/script/modules/GameplayRecords';
 import { openVehiclePage, restoreVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { airSettings, placeSettings } from '@/script/modules/VehicleFields';
+import { placeSettings } from '@/script/modules/VehicleFields';
 import { handlingOf, handlingSetting } from '@/script/modules/VehicleHandling';
 import { vehiclePlaces } from '@/script/modules/VehiclePlaces';
 import { vehicleChanges } from './VehicleChanges';
@@ -77,7 +77,7 @@ export default class VehicleSummary extends Vue {
 			this.document,
 			[
 				...changesIn(...model!.records.map(({ owner }) => owner)),
-				...[...placeSettings(asset.row), ...airSettings(model!, asset.row)].flatMap(({ targets }) => targets)
+				...placeSettings(asset.row).flatMap(({ targets }) => targets)
 			],
 			'all of ' + asset.row.name
 		);

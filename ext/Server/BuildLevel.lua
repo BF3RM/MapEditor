@@ -1513,7 +1513,6 @@ function BuildLevel.Prepare(p_Save)
 		impacts = WeaponEffects:ImpactList(p_Save.gameplayEdits or {}),
 		seatPoses = SeatPoses:List(p_Save.gameplayEdits or {}),
 		statistics = VehicleRecords:Statistics(p_Save.gameplayEdits or {}),
-		vehicleStarts = VehicleRecords:Starts(p_Save.gameplayEdits or {}),
 		edits = {}
 	}
 	PrivateSurfaceRecords(p_Save.shaders or {}, s_Data.edits, s_Problems)

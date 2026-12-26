@@ -62,7 +62,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import { recordKey } from '@/script/modules/Gameplay';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { airSettings, gameSettings, placeSettings } from '@/script/modules/VehicleFields';
+import { gameSettings, placeSettings } from '@/script/modules/VehicleFields';
 import { addPlace } from '@/script/modules/VehicleCopies';
 import {
 	isAt,
@@ -93,7 +93,7 @@ export default class VehicleSpawning extends Vue {
 	}
 
 	get settings() {
-		return [...placeSettings(this.row), ...airSettings(this.document.model!, this.row)];
+		return placeSettings(this.row);
 	}
 
 	get gameSettings() {

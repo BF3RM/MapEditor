@@ -22,11 +22,6 @@ import { errorText } from './Utils';
 
 // Where the loaded level spawns vehicles.
 
-export interface AirStart {
-	height: number;
-	speed: number;
-}
-
 export interface VehiclePlace extends RecordRef {
 	// Where it is in the level. A prefab that the level has twice brings one place with two spots.
 	at: number[][];
@@ -35,8 +30,6 @@ export interface VehiclePlace extends RecordRef {
 	points?: RecordRef[];
 	// Seconds until a new one comes after the wreck of the last one is gone.
 	delay: number;
-	// In metres and metres per second, when the vehicle starts in the air.
-	start?: AirStart;
 	vehicle: RecordRef;
 	// The name of the vehicle that comes here now.
 	name: string;
@@ -196,14 +189,6 @@ export function setGameText(row: GameplayRow, text: GameText, name: string) {
 export function editPlaces(row: GameplayRow, list: RecordRef[], values: Record<string, unknown>, name: string) {
 	const { kind, path } = row;
 	return runOp('Edit ' + name, 'placeVehicle', { kind, path, places: list.map(recordOfRow), values }).catch(
-		() => undefined
-	);
-}
-
-// Without start they start on the ground.
-export function setStart(row: GameplayRow, list: RecordRef[], start: AirStart | undefined, name: string) {
-	const { kind, path } = row;
-	return runOp('Edit ' + name, 'setPlaceStart', { kind, path, places: list.map(recordOfRow), start }).catch(
 		() => undefined
 	);
 }
