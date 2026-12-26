@@ -8,13 +8,13 @@ import {
 	startFields,
 	startsInViewField
 } from './Ammunition';
-import { fieldState } from './Gameplay';
-import { currentValue, referenceAt, sameInstance, targetOf, valueAt } from './GameplayRecords';
+import { currentValue, stateAt, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import { firingFields, reloadFields, shortNumber } from './GunFields';
 import type { FieldValues, GunField } from './GunFields';
 import { fieldSetting } from './VehicleFields';
 import type { VehicleSetting } from './VehicleFields';
+import { recordAt } from './VehicleModel';
 import type { VehicleModel } from './VehicleModel';
 import { fireModes } from './WeaponTiming';
 
@@ -39,11 +39,6 @@ export interface GunSetting {
 export interface GunGroup {
 	title: string;
 	settings: GunSetting[];
-}
-
-function recordAt(model: VehicleModel, owner: Owner | null, field: string): Owner | null {
-	const reference = owner && referenceAt(owner, field);
-	return model.records.find((record) => sameInstance(reference, record.owner))?.owner || null;
 }
 
 function readGun(model: VehicleModel, gun: Owner): GunRecords {
@@ -337,8 +332,7 @@ function namedBy(records: GunRecords) {
 	if (roundType(projectile) === 'missile') return 'Missiles';
 	if (!explosion && !Number(valueAt(projectile.instance, 'StartDamage'))) return giver || 'Horn';
 	// Another fire mode does not give the gun another name.
-	const mode = 'FireLogic.FireLogicType';
-	const { stock } = fieldState(targetOf(primary, mode), valueAt(primary.instance, mode));
+	const { stock } = stateAt(primary, 'FireLogic.FireLogicType');
 	return stock === fireModes.automatic ? 'Machine gun' : giver || 'Cannon';
 }
 

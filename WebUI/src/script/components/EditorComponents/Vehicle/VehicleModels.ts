@@ -11,9 +11,9 @@ import {
 	vehicleArgs
 } from '@/script/modules/Gameplay';
 import type { GameplayRow, OpReply, RecordRef } from '@/script/modules/Gameplay';
-import { guidOf } from '@/script/modules/GameplayRecords';
 import { asList } from '@/script/modules/VEXT';
 import { gunName } from '@/script/modules/VehicleGuns';
+import { recordOfModel } from '@/script/modules/VehicleModel';
 import type { VehicleModel } from '@/script/modules/VehicleModel';
 import type { Vec3 } from '@/script/types/primitives/Vec3';
 
@@ -151,7 +151,7 @@ export function namedParts({ parts }: OwnModel, model: VehicleModel): NamedPart[
 	const named = parts.map((part) => {
 		const same = parts.filter(({ word }) => word === part.word);
 		const key = part.instance.toLowerCase();
-		const record = model.records.find(({ owner }) => guidOf(owner) === key);
+		const record = recordOfModel(model, key);
 		const seat = model.seats[record?.seat ?? -1];
 		let where = '';
 		if (part.word === 'Seat') where = seat?.name || '';

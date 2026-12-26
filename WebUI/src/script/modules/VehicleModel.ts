@@ -1,7 +1,16 @@
 import { asList } from './VEXT';
 import { changeFor, gameplay, request, vehicleArgs } from './Gameplay';
 import type { GameplayAsset, GameplayRow, RecordRef } from './Gameplay';
-import { currentValue, guidOf, listLength, readRecord, targetOf, valueAt } from './GameplayRecords';
+import {
+	currentValue,
+	guidOf,
+	listLength,
+	readRecord,
+	referenceAt,
+	sameInstance,
+	targetOf,
+	valueAt
+} from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { VehiclePageId } from './VehicleDocumentState';
 
@@ -239,6 +248,12 @@ export function recordsOf(records: VehicleRecord[], ...types: string[]) {
 export function recordOfModel({ records }: VehicleModel, instance: string) {
 	const guid = instance.toLowerCase();
 	return records.find(({ owner }) => guidOf(owner) === guid);
+}
+
+// The record that a field of another one names.
+export function recordAt(model: VehicleModel, owner: Owner | null, field: string): Owner | null {
+	const reference = owner && referenceAt(owner, field);
+	return model.records.find((record) => sameInstance(reference, record.owner))?.owner || null;
 }
 
 export async function readVehicle(asset: GameplayAsset): Promise<VehicleModel> {

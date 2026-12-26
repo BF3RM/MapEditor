@@ -1,12 +1,12 @@
-import { fieldKey, fieldState, recordKey } from './Gameplay';
+import { fieldKey, recordKey } from './Gameplay';
 import type { FieldTarget, GameplayRow } from './Gameplay';
 import type { ILinearTransform } from '@/script/types/primitives/LinearTransform';
-import { currentValue, referenceAt, sameInstance, targetOf, valueAt } from './GameplayRecords';
+import { currentValue, stateAt, targetOf, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { Setting } from './Settings';
 import { editVehicle, restoreVehicle } from './VehicleDocumentState';
 import type { VehicleDocumentState, VehicleEdit } from './VehicleDocumentState';
-import { hasUpgrade, mapIcons, recordsOf } from './VehicleModel';
+import { hasUpgrade, mapIcons, recordAt, recordsOf } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
 import { editPlaces, placesOf } from './VehiclePlaces';
 import type { VehiclePlace } from './VehiclePlaces';
@@ -36,7 +36,7 @@ export interface VehicleSetting extends Setting {
 }
 
 export function stateOf(owner: Owner, field: string) {
-	const state = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+	const state = stateAt(owner, field);
 	return owner.isInherited ? { value: state.value, stock: state.value } : state;
 }
 
@@ -78,10 +78,7 @@ export function transformOf(owner: Owner) {
 
 // One axis of the place of a record, relative to the part that holds it.
 export function placeSetting(owner: Owner, axis: 'x' | 'y' | 'z', setting: Setting): VehicleSetting {
-	const { value, stock } = fieldState(targetOf(owner, 'Transform'), valueAt(owner.instance, 'Transform')) as Record<
-		'value' | 'stock',
-		ILinearTransform
-	>;
+	const { value, stock } = stateAt(owner, 'Transform') as Record<'value' | 'stock', ILinearTransform>;
 	const columns = (['left', 'up', 'forward', 'trans'] as const).map((name) => {
 		const { x, y, z } = value[name];
 		return [name, { x, y, z }];
@@ -170,8 +167,7 @@ export function turnsOf(model: VehicleModel, eye: VehicleRecord, seat: VehicleSe
 
 // The limits of a gun that can look lower ahead than over the back of the vehicle.
 export function aheadOf(model: VehicleModel, height: Owner) {
-	const reference = referenceAt(height, 'ExtendedConstraints');
-	return model.records.find(({ owner }) => sameInstance(reference, owner))?.owner || null;
+	return recordAt(model, height, 'ExtendedConstraints');
 }
 
 const looks = { left: 'Looks left', right: 'Looks right', up: 'Looks up', down: 'Looks down' };

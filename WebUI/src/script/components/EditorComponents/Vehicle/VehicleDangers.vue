@@ -25,13 +25,13 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import { fieldState, noRecord } from '@/script/modules/Gameplay';
-import { targetOf, valueAt } from '@/script/modules/GameplayRecords';
+import { noRecord } from '@/script/modules/Gameplay';
+import { guidOf, stateAt, targetOf, valueAt } from '@/script/modules/GameplayRecords';
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import type { Setting } from '@/script/modules/Settings';
 import { asList } from '@/script/modules/VEXT';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import { fieldSetting } from '@/script/modules/VehicleFields';
+import { fieldSetting, scaledSetting } from '@/script/modules/VehicleFields';
 import type { VehicleSetting } from '@/script/modules/VehicleFields';
 import { recordsOf } from '@/script/modules/VehicleModel';
 import { damageSource } from './VehicleDamage';
@@ -60,10 +60,6 @@ export default class VehicleDangers extends Vue {
 		return this.document.model!.data;
 	}
 
-	state(field: string, owner: Owner = this.owner) {
-		return fieldState(targetOf(owner, field), valueAt(owner.instance, field));
-	}
-
 	effectsOf(vehicle: ToughVehicle, stage: FireStage) {
 		return asList<ToughVehicle['effects'][FireStage][number]>(vehicle.effects[stage]);
 	}
@@ -83,21 +79,20 @@ export default class VehicleDangers extends Vue {
 	}
 
 	get effects(): VehicleSetting[] {
-		const { instance } = targetOf(this.owner, '');
-		const vehicle = damageSource.vehicles.find(({ data }) => data.instance === instance);
+		const vehicle = damageSource.vehicles.find(({ data }) => data.instance === guidOf(this.owner));
 		if (!vehicle) return [];
 		return (Object.keys(stages) as FireStage[]).flatMap((stage) => {
 			const targets = this.effectsOf(vehicle, stage).map(({ target }) => target.instance);
 			const owners = this.document
 				.model!.records.map(({ owner }) => owner)
-				.filter((owner) => targets.includes(targetOf(owner, '').instance));
+				.filter((owner) => targets.includes(guidOf(owner)));
 			return owners.length ? [this.effectSetting(stages[stage], owners)] : [];
 		});
 	}
 
 	// Some vehicles start two effects at once. Another choice stands for both.
 	effectSetting(label: string, owners: Owner[]): VehicleSetting {
-		const { value, stock } = this.state('Effect', owners[0]);
+		const { value, stock } = stateAt(owners[0], 'Effect');
 		const indexOf = (effect: unknown) =>
 			this.choices.findIndex((choice) => choice.effect.instance === instanceOf(effect));
 		const original = indexOf(stock);
@@ -131,7 +126,7 @@ export default class VehicleDangers extends Vue {
 			.filter(([whole, broken]) => broken && valueAt(whole.owner.instance, 'PartIndex') !== noPart)
 			.flatMap((all) => all.map(({ owner }) => owner));
 		if (!states.length) return null;
-		const { value, stock } = this.state('Health', states[0]);
+		const { value, stock } = stateAt(states[0], 'Health');
 		return {
 			label: 'They withstand',
 			unit: 'x normal',
@@ -147,7 +142,7 @@ export default class VehicleDangers extends Vue {
 				states.map((state) => ({
 					owner: state,
 					field: 'Health',
-					value: Number(this.state('Health', state).stock) * next
+					value: Number(stateAt(state, 'Health').stock) * next
 				}))
 		};
 	}
@@ -183,13 +178,25 @@ export default class VehicleDangers extends Vue {
 				})
 			);
 		}
-		if (kind === 'wheels' || kind === 'tracks') settings.push(this.mineSetting());
+		if (kind === 'wheels' || kind === 'tracks') {
+			settings.push(
+				scaledSetting(this.owner, 'MinSpeedForMineActivation', 3.6, {
+					label: 'Mines go off above',
+					unit: 'km/h',
+					step: 5,
+					min: 0,
+					max: 360,
+					special: { value: 360, label: 'Never' },
+					hint: "A slower vehicle doesn't set off enemy mines."
+				})
+			);
+		}
 		return settings;
 	}
 
 	// A signature as yes or no. Missiles lock on when it is above the limit.
 	lockSetting(field: string, limit: number, setting: Setting): VehicleSetting {
-		const { value, stock } = this.state(field);
+		const { value, stock } = stateAt(this.owner, field);
 		const isSeen = (signature: unknown) => Number(signature) > limit;
 		return {
 			...setting,
@@ -200,33 +207,11 @@ export default class VehicleDangers extends Vue {
 			edits: (next) => [{ owner: this.owner, field, value: next ? seen : hidden }]
 		};
 	}
-
-	mineSetting(): VehicleSetting {
-		const field = 'MinSpeedForMineActivation';
-		const { value, stock } = this.state(field);
-		return {
-			label: 'Mines go off above',
-			unit: 'km/h',
-			step: 5,
-			min: 0,
-			max: 360,
-			special: { value: 360, label: 'Never' },
-			hint: "A slower vehicle doesn't set off enemy mines.",
-			value: Number(value) * 3.6,
-			stock: Number(stock) * 3.6,
-			targets: [targetOf(this.owner, field)],
-			edits: (next) => [{ owner: this.owner, field, value: next / 3.6 }]
-		};
-	}
 }
 </script>
 <style lang="scss" scoped>
 @use '../controls';
 
-.small {
-	margin: 4px 0;
-	line-height: 17px;
-}
 .section {
 	margin: 10px 0 2px;
 	font-weight: 700;

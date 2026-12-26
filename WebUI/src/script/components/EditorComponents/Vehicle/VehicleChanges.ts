@@ -21,13 +21,13 @@ import {
 	setHandling,
 	setSwimming
 } from '@/script/modules/VehicleHandling';
-import { isAdded, pageOf } from '@/script/modules/VehicleModel';
+import { isAdded, pageOf, recordOfModel } from '@/script/modules/VehicleModel';
 import type { VehicleSeat } from '@/script/modules/VehicleModel';
 import { exitsOf } from '@/script/modules/VehicleMoves';
 import { restoreSeat } from '@/script/modules/VehicleSeatEdits';
 import { gameTextOf, setGameText } from '@/script/modules/VehiclePlaces';
 import { recordGroups } from '@/script/modules/VehicleRecordFields';
-import { upgradesOf, valuesOf as upgradeValues } from '@/script/modules/VehicleUpgrades';
+import { allUpgrades, valuesOf as upgradeValues } from '@/script/modules/VehicleUpgrades';
 import { asList } from '@/script/modules/VEXT';
 import { effectName, loadedEffects, nameOf } from '../Gameplay/Effects';
 import { attackerNames, chosenGroup, hits, sideFactor, valuesOf, visibleFireFields } from './VehicleDamage';
@@ -320,7 +320,7 @@ const copyFields = /^(Name|DebugUnlockId|Identifier)$/i;
 // The numbers of the upgrades.
 function upgradeChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
 	const model = document.model!;
-	const upgrades = upgradesOf(document.asset.row)?.groups.flatMap((group) => group.upgrades) || [];
+	const upgrades = allUpgrades(document.asset.row);
 	return upgrades.flatMap((upgrade) => {
 		const values = upgradeValues(model, upgrade);
 		const isOne = values.length === 1;
@@ -471,7 +471,7 @@ export function vehicleChanges(document: VehicleDocumentState): VehicleChange[] 
 	const exits = exitsOf(model);
 	// A seat moves with its turret or its views.
 	const placedBy = ({ instance, field }: GameplayChange) => {
-		const record = model.records.find(({ owner }) => guidOf(owner) === instance.toLowerCase())!;
+		const record = recordOfModel(model, instance)!;
 		const seat = model.seats.find(
 			({ record: { parent }, cameras }) =>
 				(parent === record && !/^(Chassis|Vehicle)Component/.test(parent.type)) || cameras.includes(record)
