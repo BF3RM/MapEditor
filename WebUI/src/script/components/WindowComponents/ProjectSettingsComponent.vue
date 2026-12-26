@@ -35,6 +35,7 @@
 		</template>
 		<template v-else>
 			<div class="container">
+				<div class="alert alert-danger" v-if="loadError">{{ loadError }}</div>
 				<div class="saves-wrapper">
 					<div class="list-wrapper">
 						<ul class="project-list">
@@ -136,6 +137,7 @@ export default defineComponent({
 			showExportWindow: false,
 			projectData: '',
 			hint: '',
+			loadError: '',
 			// 'save' / 'load' while this window waits for the server to confirm one it sent: the confirmation (a new
 			// current project header) closes the window. Any other header update must not: the server sends the
 			// current header with EVERY project list (ProjectManager:OnRequestProjectHeaders), so once a project
@@ -216,7 +218,16 @@ export default defineComponent({
 			}
 			this.showNewSave = false;
 			this.title = 'Project Settings';
+			this.loadError = '';
 			this.state.visible = true;
+		});
+
+		// The server refused the load: its level cannot load with the project's content.
+		signals.bundleStatus.connect((status: any) => {
+			if (this.pending === 'load' && status && status.error) {
+				this.loadError = status.error;
+				this.pending = '';
+			}
 		});
 
 		signals.setCurrentProjectHeader.connect((projectHeader) => {
@@ -258,6 +269,7 @@ export default defineComponent({
 			if (this.selectedSave) {
 				console.log('Loading save: ' + this.selectedSave.projectName);
 				this.pending = 'load';
+				this.loadError = '';
 				window.vext.SendMessage(new RequestLoadProjectMessage(this.selectedSave.id));
 			}
 		},
