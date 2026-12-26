@@ -85,3 +85,4 @@ jobs:
         run: |
           python3 tools/content_packs/test_prepare_editor.py
           python3 tools/content_packs/test_destruction.py
+          python3 tools/content_packs/test_project_content.py
