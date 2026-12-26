@@ -891,8 +891,13 @@ function EbxEdits.ConnectionKey(p_Connection, p_Field)
 		s_TargetId = p_Connection.targetFieldId
 	end
 
-	return Key(p_Connection.source.instanceGuid) .. '_' .. tostring(s_SourceId) .. '_' ..
-		Key(p_Connection.target.instanceGuid) .. '_' .. tostring(s_TargetId)
+	-- A link can be without a source, and the other end of a wire of the level can be gone.
+	local function EndKey(p_End)
+		return p_End ~= nil and Key(p_End.instanceGuid) or ZERO_GUID
+	end
+
+	return EndKey(p_Connection.source) .. '_' .. tostring(s_SourceId) .. '_' ..
+		EndKey(p_Connection.target) .. '_' .. tostring(s_TargetId)
 end
 
 ---True when two JSON values (records) are equal.
@@ -2142,6 +2147,17 @@ function EbxEdits.ClonePath(p_Root, p_Records, p_RootGuid)
 				if not s_Done then
 					s_Failed[i] = s_Why
 				end
+			end
+		end
+
+		-- RestoreFlags must not take the flags of a copy, because a restart of a round can keep the copy with its wires.
+		for _, l_Copy in pairs(s_Copies) do
+			s_IsCopy[Key(l_Copy.instanceGuid)] = true
+		end
+
+		for l_Key, l_Flag in pairs(raisedFlags) do
+			if s_IsCopy[l_Flag.instance] then
+				raisedFlags[l_Key] = nil
 			end
 		end
 
