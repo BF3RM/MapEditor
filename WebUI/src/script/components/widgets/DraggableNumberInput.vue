@@ -4,12 +4,14 @@
 			{{ label }}
 		</label>
 		<lazy-input
+			ref="input"
 			type="number"
 			:min="min"
 			:max="max"
 			:name="inputName"
 			:step="step"
-			v-model="formattedValue"
+			:value="formattedValue"
+			@input="onTyped"
 			@blur="$emit('blur')"
 		/>
 	</div>
@@ -18,6 +20,7 @@
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
 import { desktopWindowAt, desktopWindows } from '@/script/modules/DesktopWindows';
+import { LogError } from '@/script/modules/Logger';
 import { fixed } from '@/script/modules/Utils';
 
 import LazyInput from './LazyInput.vue';
@@ -136,6 +139,16 @@ export default defineComponent({
 		}
 	},
 	methods: {
+		// A negative scale turns a model of the game inside out. The least scale in its place would make the object
+		// almost vanish, so the field keeps its value.
+		onTyped(val: string | number): void {
+			if (this.min !== undefined && this.min > 0 && Number(val) < 0) {
+				(this.$refs.input as any).inputValue = this.formattedValue;
+				LogError(`${val} is not possible here. The least value is ${this.min}.`);
+				return;
+			}
+			this.formattedValue = String(val);
+		},
 		// UE5-style scrub: hold left-click on the field and drag left/right to
 		// decrease/increase. A plain click (no drag) still focuses the input to type.
 		onFieldMouseDown(e: MouseEvent): void {
