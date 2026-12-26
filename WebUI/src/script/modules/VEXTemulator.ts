@@ -81,6 +81,14 @@ export class VEXTemulator {
 			payload: { ok: true, result: 'placed (standalone: nothing to build)' }
 		});
 		this.messages.ListAssetsMessage = this.ListAssetsMessage.bind(this);
+		this.messages.ListSoundsMessage = () => ({
+			type: 'SetSounds',
+			payload: ['Rain/WaterDrip_01', 'Rain/WaterDrip_02', 'Fire/Fire_Medium'].map((name) => ({
+				name: 'Sound/Levels/Shared/' + name,
+				partitionGuid: VEXTemulator.Guid(),
+				instanceGuid: VEXTemulator.Guid()
+			}))
+		});
 
 		this.events = {};
 		this.events.UIReloaded = this.UIReloaded;

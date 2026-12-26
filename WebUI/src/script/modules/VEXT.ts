@@ -57,6 +57,8 @@ export default class VEXTInterface {
 			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit,
 			SetPrefabs: signals.setPrefabs.emit,
 			SetAssets: (payload: any) => this.SetAssets(payload),
+			SetSounds: (payload: any) =>
+				signals.setSounds.emit(Array.isArray(payload) ? payload : Object.values(payload || {})),
 			AssetResult: (payload: any) => this.AssetResult(payload),
 			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
 			BundleCatalog: (payload: any) => signals.bundleCatalog.emit(payload || {}),

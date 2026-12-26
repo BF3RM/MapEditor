@@ -538,6 +538,12 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	end
 
 	for l_Name, l_Leaf in pairs(p_Member.fields or {}) do
+		local s_Target = l_Leaf.ref == true and l_Leaf.value or nil
+
+		if s_Target ~= nil and ResourceManager:SearchForInstanceByGuid(Guid(tostring(s_Target.instanceGuid))) == nil then
+			return nil, tostring(l_Name) .. ' ' .. tostring(s_Target.instanceGuid) .. ' is not loaded'
+		end
+
 		if s_Enums[tostring(l_Name)] then
 			local s_Number = tonumber(l_Leaf.value)
 
