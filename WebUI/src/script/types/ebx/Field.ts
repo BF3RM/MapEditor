@@ -60,6 +60,7 @@ function parseValue(json: EBX.JSON.Field<any>): any {
 				Field.fromJSON(`${i + 1}`, {
 					$type: json.$type,
 					$fieldOrder: json.$fieldOrder,
+					$enumValue: json.$enumValues?.[i],
 					$value: value
 				})
 			);

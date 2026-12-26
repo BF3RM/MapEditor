@@ -994,7 +994,10 @@ function PartitionSerializer:_EncodeArray(p_TypeInfo, p_Value, p_Depth)
 			if isPrintable(s_ElementType.name) then
 				s_Values[#s_Values + 1] = self:_EncodePrimitive(s_ElementType.name, s_Member)
 			elseif s_ElementType.enum then
-				s_Values[#s_Values + 1] = self:_ToNumber(s_Member)
+				local s_Num = self:_ToNumber(s_Member)
+				s_Values[#s_Values + 1] = s_Num
+				s_Field["$enumValues"] = s_Field["$enumValues"] or {}
+				s_Field["$enumValues"][#s_Values] = self:_ReverseEnum(s_ElementType.name, s_Num) or tostring(s_Num)
 			else
 				local s_MemberIsRef = false
 				pcall(function() s_MemberIsRef = (s_Member.instanceGuid ~= nil) end)

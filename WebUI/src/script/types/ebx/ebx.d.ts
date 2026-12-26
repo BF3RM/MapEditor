@@ -6,6 +6,8 @@ declare namespace EBX {
 			$array?: boolean;
 			$enum?: boolean;
 			$enumValue?: string;
+			// The name of each value of an enum array.
+			$enumValues?: string[];
 			$ref?: boolean;
 			// The fields of a struct, or of each struct of an array, in the order of the type.
 			$fieldOrder?: string[];
