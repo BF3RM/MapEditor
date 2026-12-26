@@ -573,7 +573,9 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	end
 
 	for l_Name, l_Leaf in pairs(p_Member.fields or {}) do
-		if s_Enums[tostring(l_Name)] then
+		if EbxEdits.StreamProblem(l_Name, l_Leaf.value) ~= nil then
+			-- Only a prefab that was saved with it comes here (AssetManager:LeftOutValues).
+		elseif s_Enums[tostring(l_Name)] then
 			local s_Number = tonumber(l_Leaf.value)
 
 			if s_Number == nil or not pcall(function() s_New[l_Name] = s_Number end) then

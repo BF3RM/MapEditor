@@ -1920,6 +1920,17 @@ local function CopiedSteps(p_Record)
 	return p_Record.op == 'copy' and #p_Record.path or #p_Record.path - 1
 end
 
+---Why a reference in a blueprint of the project cannot have this value, or nil. With Both the server names the reference by
+---a network id, which it only has in the data of a level. The game of each player ends without it.
+---@return string|nil why
+function EbxEdits.StreamProblem(p_Field, p_Value)
+	if p_Field == 'streamRealm' and p_Value == StreamRealm.StreamRealm_Both then
+		return 'Stream Realm can\'t be Both in a prefab or on a placed object.'
+	end
+
+	return nil
+end
+
 ---A copy of p_Root (instance guid p_RootGuid) and of every container a record's path passes through, with the
 ---records written into the copies. A connection add also copies the members its ends name, because their receiver
 ---flags belong to this copy. References and connection ends in the copies that name a copied original point at its
@@ -2075,6 +2086,11 @@ function EbxEdits.ClonePath(p_Root, p_Records, p_RootGuid)
 				s_Ok, s_Why = CopyMembers()
 			elseif s_Ok and l_Record.follow ~= nil then
 				s_Ok, s_Why = CopyFollowed(l_Record)
+			end
+
+			if s_Ok and l_Record.op == 'set' then
+				s_Why = EbxEdits.StreamProblem(l_Record.path[#l_Record.path], l_Record.value)
+				s_Ok = s_Why == nil
 			end
 
 			if s_Ok and l_Record.op == 'add' and CONNECTION_FIELDS[l_Record.path[#l_Record.path]] ~= nil then

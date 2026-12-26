@@ -510,6 +510,13 @@ local function HasConnection(p_Connections, p_Id)
 	return false
 end
 
+---Why a member cannot have its Stream Realm, or nil.
+local function StreamProblem(p_Member)
+	local s_Leaf = (p_Member.fields or {}).streamRealm
+
+	return s_Leaf and EbxEdits.StreamProblem('streamRealm', s_Leaf.value)
+end
+
 ---Normalize a member definition coming from a client/harness: a key, a type, a blueprint reference
 ---for references, plain tables only.
 local function NormalizeMember(p_Member)
@@ -523,6 +530,12 @@ local function NormalizeMember(p_Member)
 
 	if _G[s_Member.typeName] == nil then
 		return nil, 'unknown type ' .. s_Member.typeName
+	end
+
+	local s_Problem = StreamProblem(s_Member)
+
+	if s_Problem ~= nil then
+		return nil, s_Problem
 	end
 
 	return s_Member
@@ -644,7 +657,11 @@ function AssetManager:ApplyOps(p_Recipe, p_Ops)
 				end
 			end
 		elseif s_Kind == 'setField' or s_Kind == 'clearField' then
-			if s_IsVariant then
+			s_Err = s_Kind == 'setField' and EbxEdits.StreamProblem(l_Op.field, l_Op.value) or nil
+
+			if s_Err ~= nil then
+				-- Refused below.
+			elseif s_IsVariant then
 				if s_Kind == 'clearField' then
 					s_Err = 'use revertOverride on a variant'
 				else
@@ -1302,6 +1319,28 @@ function AssetManager:RestoreFromProject(p_Assets)
 	NetEvents:Broadcast('MapEditor:Assets', self:PayloadFor(self:LibraryInOrder(), nil, true))
 
 	return s_Problems
+end
+
+---What AssetFactory:BuildMember leaves out of the prefabs of a project, as lines for the Output Log.
+---@param p_Assets table[]|nil as saved
+---@return string[]
+function AssetManager:LeftOutValues(p_Assets)
+	local s_Lines = {}
+
+	for _, l_Asset in ipairs(p_Assets or {}) do
+		local s_Recipe = AssetFactory:GetRecipe(l_Asset.name)
+
+		for _, l_Member in ipairs(s_Recipe and AssetFactory:Effective(s_Recipe) or {}) do
+			local s_Problem = StreamProblem(l_Member)
+
+			if s_Problem ~= nil then
+				table.insert(s_Lines, ('%s in the prefab %s is shown without its Stream Realm. %s'):format(
+					l_Member.label or l_Member.key, s_Recipe.name, s_Problem))
+			end
+		end
+	end
+
+	return s_Lines
 end
 
 -- ---------------------------------------------------------------------------------------------

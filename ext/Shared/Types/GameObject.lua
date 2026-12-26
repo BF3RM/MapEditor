@@ -741,6 +741,20 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 		end
 	end
 
+	for l_Id, l_Record in pairs(s_Records) do
+		local s_Problem = l_Record.op == 'set' and EbxEdits.StreamProblem(l_Record.path[#l_Record.path], l_Record.value)
+
+		if s_Problem and s_New[l_Id] then
+			return false, s_Problem
+		elseif s_Problem then
+			s_Records[l_Id] = nil
+
+			if SharedUtils:IsServerModule() then
+				LeftOutObjects:Tell(('%s is shown without the Stream Realm of a part. %s'):format(self.name:lastSegment(), s_Problem))
+			end
+		end
+	end
+
 	if not SharedUtils:IsClientModule() and SingleLinks.IsChangedBy(s_Links) then
 		local s_Problem = LevelLinks:Problem(self, s_Records)
 

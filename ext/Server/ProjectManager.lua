@@ -801,6 +801,11 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 
 		AuthoringProject:ProjectRestored(self.m_CurrentProjectHeader.id)
 		self:RestoreOntoLevel(s_ProjectSave, s_Objects)
+
+		for _, l_Line in ipairs(AssetManager:LeftOutValues(s_ProjectSave.assets)) do
+			LeftOutObjects:Tell(l_Line)
+		end
+
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
 	end
 end
