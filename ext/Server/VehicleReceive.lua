@@ -359,20 +359,6 @@ local function m_Sources(p_Instance)
 	return s_Guids
 end
 
----The note of a vehicle, or of the vehicle that it was duplicated from.
----@return table|nil note
-function VehicleReceive:NoteOf(p_Vehicle)
-	for _, l_Guid in ipairs(m_Sources(tostring(p_Vehicle.instance):lower())) do
-		local s_Note = GameplayEdits:NoteValue({ partition = p_Vehicle.partition, instance = l_Guid }, NOTE)
-
-		if s_Note ~= nil then
-			return s_Note
-		end
-	end
-
-	return nil
-end
-
 ---The models of the last file for each vehicle.
 ---@return table[]
 function VehicleReceive:CurrentModels()
@@ -552,7 +538,7 @@ function VehicleReceive:Receive(p_Player, p_Body, p_Answer)
 
 	local s_File = { player = p_Player.name, vehicle = EbxEdits.Reference(s_Blueprint), objects = json.decode(s_Fields.objects),
 		places = json.decode(s_Fields.places or '[]'), answer = p_Answer }
-	local s_Note = self:NoteOf(s_File.vehicle)
+	local s_Note = GameplayEdits:InheritedNote(s_File.vehicle, NOTE)
 	local s_Missing = {}
 	-- What to merge: { document, model = the present version, key = that of a Round }.
 	local s_New = {}
@@ -1639,7 +1625,7 @@ end
 function VehicleReceive:Use(p_Op, p_Args)
 	local s_File, s_Vehicle = p_Args.file, p_Args.file.vehicle
 	local s_Plan, s_Models = s_File.plan, s_File.models
-	local s_Note = self:NoteOf(s_Vehicle)
+	local s_Note = GameplayEdits:InheritedNote(s_Vehicle, NOTE)
 	local s_Data = VehicleEntityData(m_Blueprint(s_Vehicle).object)
 	local s_Write, s_Finish = m_Writer(p_Op, s_Vehicle, s_Note ~= nil and s_Note.fields or {})
 
@@ -1840,7 +1826,7 @@ end
 
 ---{ vehicle }: the vehicle gets the model of the game back.
 function VehicleReceive:Remove(p_Op, p_Args, p_Player)
-	local s_Note = self:NoteOf(p_Args.vehicle)
+	local s_Note = GameplayEdits:InheritedNote(p_Args.vehicle, NOTE)
 
 	if s_Note == nil then
 		return nil, 'This vehicle has the original model.'
@@ -1937,7 +1923,7 @@ end
 ---@return table|nil note a copy, string|nil error
 function VehicleReceive:NoteToChange(p_Vehicle)
 	local s_Blueprint, s_Error = VehicleRecords:Blueprint(p_Vehicle)
-	local s_Note = s_Blueprint ~= nil and self:NoteOf(EbxEdits.Reference(s_Blueprint)) or nil
+	local s_Note = s_Blueprint ~= nil and GameplayEdits:InheritedNote(EbxEdits.Reference(s_Blueprint), NOTE) or nil
 
 	if s_Note == nil then
 		return nil, s_Error or 'This vehicle has no model from Blender.'
@@ -1978,7 +1964,7 @@ function VehicleReceive:Describe(p_Vehicle)
 		end
 	end
 
-	local s_Note = self:NoteOf(s_Result.vehicle)
+	local s_Note = GameplayEdits:InheritedNote(s_Result.vehicle, NOTE)
 
 	if s_Note ~= nil then
 		local s_ByGuid = m_ByGuid(s_Result.parts)

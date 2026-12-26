@@ -112,20 +112,9 @@ end
 ---The note of a seat, or of the seat that it is a copy of. nil for the pose of the game.
 ---@param p_Seat table { partition, instance }
 function SeatPoses:PoseOf(p_Seat)
-	local s_Seat = { partition = p_Seat.partition, instance = tostring(p_Seat.instance):lower() }
+	local s_Pose = GameplayEdits:InheritedNote(p_Seat, NOTE)
 
-	while true do
-		local s_Pose = GameplayEdits:NoteValue(s_Seat, NOTE)
-		local s_Copy = GameplayEdits.m_Copies[s_Seat.instance]
-
-		if s_Pose ~= nil then
-			return not s_Pose.isStock and s_Pose or nil
-		elseif s_Copy == nil or s_Copy.source == nil then
-			return nil
-		end
-
-		s_Seat = { partition = s_Copy.sourcePartition, instance = s_Copy.source }
-	end
+	return s_Pose ~= nil and not s_Pose.isStock and s_Pose or nil
 end
 
 ---The turret that a soldier turns with, or nil when he hangs on the vehicle. With his own weapon he never turns with one.

@@ -1629,6 +1629,22 @@ function GameplayEdits:NoteValue(p_Weapon, p_Key)
 	return s_Note ~= nil and AssetFactory.DeepCopyTable(s_Note.value) or nil
 end
 
+---The note of a record, or of the closest record that it was copied from.
+---@return any|nil value as NoteValue, table|nil holder the record that has it
+function GameplayEdits:InheritedNote(p_Record, p_Key)
+	local s_Record = p_Record
+
+	while s_Record ~= nil do
+		local s_Value = self:NoteValue(s_Record, p_Key)
+
+		if s_Value ~= nil then
+			return s_Value, s_Record
+		end
+
+		s_Record = VehicleParts:SourceOf(s_Record)
+	end
+end
+
 ---The note '@impacts' of a projectile, or that of the record it follows.
 ---@param p_Projectile table { partition, instance }
 function GameplayEdits:ImpactsOf(p_Projectile)

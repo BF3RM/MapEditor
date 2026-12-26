@@ -124,23 +124,13 @@ end
 
 ---The upgrades that are not in the table. A copied vehicle has those of its source until its own change.
 local function m_Notes(p_Vehicle)
-	local s_Vehicle = p_Vehicle
+	local s_Notes, s_Holder = GameplayEdits:InheritedNote(p_Vehicle, NOTE)
 
-	while s_Vehicle ~= nil do
-		local s_Notes = GameplayEdits:NoteValue(s_Vehicle, NOTE)
-
-		if s_Notes ~= nil then
-			for _, l_Note in ipairs(s_Notes) do
-				l_Note.unlock = m_Current(p_Vehicle, m_Current(s_Vehicle, l_Note.unlock))
-			end
-
-			return s_Notes
-		end
-
-		s_Vehicle = VehicleParts:SourceOf(s_Vehicle)
+	for _, l_Note in ipairs(s_Notes or {}) do
+		l_Note.unlock = m_Current(p_Vehicle, m_Current(s_Holder, l_Note.unlock))
 	end
 
-	return {}
+	return s_Notes or {}
 end
 
 ---The groups of the vehicle's table: { target, name, unlocks }.

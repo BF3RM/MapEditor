@@ -828,21 +828,6 @@ local function m_IsStock(p_State, p_Id)
 	return true
 end
 
----The correction from a test drive of the vehicle or of the one that it was made from.
-local function m_NoteOf(p_Vehicle)
-	while p_Vehicle ~= nil do
-		local s_Note = GameplayEdits:NoteValue(p_Vehicle, 'handling')
-
-		if s_Note ~= nil then
-			return s_Note
-		end
-
-		p_Vehicle = VehicleParts:SourceOf(p_Vehicle)
-	end
-
-	return nil
-end
-
 ---@return table|nil state { kind, row, isKnown, targets, factors (both by factor name), other, ratios, values }, string|nil error
 function VehicleDrive:State(p_Vehicle)
 	local s_Blueprint, s_Error = VehicleRecords:Blueprint(p_Vehicle)
@@ -872,7 +857,8 @@ function VehicleDrive:State(p_Vehicle)
 
 	s_State.other = m_OtherChanges(s_Records, s_State.targets, s_State.kind)
 
-	local s_Note = m_NoteOf(p_Vehicle)
+	-- The correction from a test drive.
+	local s_Note = GameplayEdits:InheritedNote(p_Vehicle, 'handling')
 	-- The brakes change the grip, and that changes everything else.
 	local s_IsAsNoted = s_Note ~= nil and s_Note.other == s_State.other
 	local s_Brakes = s_IsAsNoted and s_Note.brakes or 1

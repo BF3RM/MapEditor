@@ -123,9 +123,9 @@ function VehicleParts:Rebuild(p_Op, p_Vehicle, p_Changes)
 	return s_Ok, s_Error
 end
 
----The vehicle that a copy was made from, nil for one of the game.
-function VehicleParts:SourceOf(p_Vehicle)
-	local s_Copy = GameplayEdits.m_Copies[tostring(p_Vehicle.instance):lower()]
+---The record that a copy was made from, nil for one of the game.
+function VehicleParts:SourceOf(p_Record)
+	local s_Copy = GameplayEdits.m_Copies[tostring(p_Record.instance):lower()]
 
 	return s_Copy ~= nil and { partition = s_Copy.sourcePartition, instance = s_Copy.source } or nil
 end
