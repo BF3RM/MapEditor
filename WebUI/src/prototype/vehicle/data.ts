@@ -2,9 +2,9 @@
 // from the place of their seat. Views, guns, turret limits, weights, health, the damage of a hit, the turning
 // circle of the jeep and the weapon values are the installed game's. Speeds, times and other distances are samples: the
 // editor will get them from test drives.
-import type { Field as WeaponField, Value, Values } from '../weapon/data';
 
-export type { Value, Values };
+export type Value = number | string | boolean;
+export type Values = Record<string, Value>;
 
 export type Part = 'vehicle' | 'model' | 'handling' | 'seats' | 'damage' | 'upgrades' | 'sounds' | 'spawning';
 export type Move = 'wheels' | 'tracks' | 'helicopter' | 'jet' | 'boat' | 'fixed';
@@ -43,8 +43,22 @@ export type Job =
 export type Figure = 'drives' | 'sits' | 'stands' | 'rides' | 'hidden';
 export type GunShape = 'machineGun' | 'minigun' | 'launcher' | 'cannon' | 'pods' | 'small';
 
-export interface Field extends Omit<WeaponField, 'part'> {
+export interface Field {
+	key: string;
 	part: Part;
+	label: string;
+	unit?: string;
+	step?: number;
+	min?: number;
+	max?: number;
+	options?: { value: string; label: string }[];
+	toggle?: boolean;
+	// Listed on the page of the vehicle.
+	tune?: boolean;
+	advanced?: boolean;
+	native: string;
+	hint?: string;
+	shown?: (get: (key: string) => Value) => boolean;
 	// Shown as a slider over the number.
 	slider?: boolean;
 	moves?: Move[];

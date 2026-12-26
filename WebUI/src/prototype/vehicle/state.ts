@@ -1,5 +1,4 @@
 import Vue from 'vue';
-import type { FieldTarget, Note } from '../weapon/state';
 import {
 	fields,
 	gunFields,
@@ -55,8 +54,18 @@ export interface Vehicle {
 	displayName: string;
 }
 
-// A note says in one line what to do. The key is the setting that it is about.
-export interface VehicleNote extends Note {
+export interface FieldTarget {
+	value: Value;
+	original?: Value;
+	set: (value: Value) => void;
+	reset?: () => void;
+}
+
+export interface Note {
+	text: string;
+	// The change that resolves it, when one setting does.
+	fix?: { label: string; apply: () => void };
+	// The setting that it is about.
 	key?: string;
 }
 
@@ -820,8 +829,8 @@ function round1(value: number) {
 	return Math.round(value * 10) / 10;
 }
 
-function handlingNotes(): VehicleNote[] {
-	const notes: VehicleNote[] = [];
+function handlingNotes(): Note[] {
+	const notes: Note[] = [];
 	const { axles } = vehicle();
 	if (sourceOf().move === 'wheels') {
 		if (!axles.some((axle) => axle.drives))
@@ -883,7 +892,7 @@ function modelNotes(): Note[] {
 	return notes;
 }
 
-export function notesFor(part: Part): VehicleNote[] {
+export function notesFor(part: Part): Note[] {
 	const own = vehicle();
 	if (part === 'handling') return handlingNotes();
 	if (part === 'model') return modelNotes();

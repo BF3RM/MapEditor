@@ -1,8 +1,5 @@
 import * as THREE from 'three';
-import { addLights } from '../weapon/models';
 import type { Figure, GunShape, Place, Shape } from './data';
-
-export { addLights };
 
 // Stand-in shapes in the game's own space: metres, up is Y, forward is Z and the left side is X.
 
@@ -346,4 +343,13 @@ export function posePictures() {
 	renderer.dispose();
 	pictures = drawn;
 	return drawn;
+}
+
+export function addLights(scene: THREE.Scene) {
+	scene.add(new THREE.HemisphereLight(0xdfe9f5, 0x3b3a36, 0.9));
+	const key = new THREE.DirectionalLight(0xffffff, 1.1);
+	key.position.set(2, 4, 3);
+	const rim = new THREE.DirectionalLight(0x9ec4ea, 0.5);
+	rim.position.set(-3, 2, -3);
+	scene.add(key, rim);
 }

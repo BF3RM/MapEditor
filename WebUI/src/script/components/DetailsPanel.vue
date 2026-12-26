@@ -11,8 +11,7 @@
 		:focus="view.tab.pinned ? '' : propertyFocus"
 		:visible="view.visible"
 	/>
-	<WeaponPrototypeDetails v-else-if="view.prototype === 'weaponPrototype'" />
-	<VehiclePrototypeDetails v-else-if="view.prototype === 'vehiclePrototype'" />
+	<VehiclePrototypeDetails v-else-if="view.prototype" />
 	<BlueprintDetails v-else-if="view.blueprint" :editor="view.blueprint" />
 	<InspectionDetails v-else-if="view.shader" :inspection="view.shader" />
 	<InspectorComponent v-else :pinned-object="view.target" />
@@ -38,7 +37,7 @@ export interface DetailsView {
 	gameplay?: GameplayTarget;
 	blueprint: BlueprintEditor | null;
 	shader: InspectionDocument | null;
-	prototype: '' | 'weaponPrototype' | 'vehiclePrototype';
+	prototype: boolean;
 	imports: boolean;
 	asset: boolean;
 	target: GameObject | null;
@@ -53,7 +52,6 @@ export interface DetailsView {
 		InspectionDetails,
 		InspectorComponent,
 		...(process.env.NODE_ENV !== 'production' && {
-			WeaponPrototypeDetails: () => import('@/prototype/weapon/WeaponPrototypeDetails.vue'),
 			VehiclePrototypeDetails: () => import('@/prototype/vehicle/VehiclePrototypeDetails.vue')
 		})
 	}

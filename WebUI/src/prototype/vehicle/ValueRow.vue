@@ -16,7 +16,7 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import Slider from '@/script/components/widgets/Slider.vue';
-import FieldRow from '../weapon/FieldRow.vue';
+import FieldRow from './FieldRow.vue';
 import { measuredText, notesFor } from './state';
 import type { Row } from './state';
 
