@@ -226,22 +226,24 @@ function PartitionSerializer:_IsRuntimeDc(p_Dc)
 	local s_Guid = nil
 	pcall(function() s_Guid = tostring(p_Dc.instanceGuid):upper() end)
 
-	if s_Guid == nil then
-		return false
-	end
+	return s_Guid ~= nil and self:_IsRuntimeGuid(s_Guid)
+end
 
+---@param p_Guid string upper case instance guid
+---@return boolean
+function PartitionSerializer:_IsRuntimeGuid(p_Guid)
 	-- An editor-authored asset is serialized with a filter that names exactly ITS containers
 	-- (AssetManager:SerializeAsset): another asset it nests is a reference to that asset's own
 	-- partition, not part of this one.
 	if self.m_RuntimeFilter ~= nil then
-		return self.m_RuntimeFilter(s_Guid) == true
+		return self.m_RuntimeFilter(p_Guid) == true
 	end
 
-	if g_RuntimeCloneGuids ~= nil and g_RuntimeCloneGuids[s_Guid] then
+	if g_RuntimeCloneGuids ~= nil and g_RuntimeCloneGuids[p_Guid] then
 		return true
 	end
 
-	return EBXManager ~= nil and EBXManager:IsRuntimeGuid(s_Guid)
+	return EBXManager ~= nil and EBXManager:IsRuntimeGuid(p_Guid)
 end
 
 --- Container types whose field reads are known to kill the realm. Never read into them; the
@@ -752,9 +754,36 @@ function PartitionSerializer:_ComputeDirty(p_Pairs, p_Order, p_Parents)
 	return s_Dirty
 end
 
---- True when two paired containers differ in any NON-reference field. References are structural
---- edges handled by the pairing, and their guids always differ on a clone, so comparing them would
---- mark everything dirty.
+--- Compares two encoded fields (_EncodeField). A reference to a container the editor made is a structural
+--- edge handled by the pairing, and its guid always differs on a clone, so it counts as the same.
+function PartitionSerializer:_SameField(p_Clone, p_Original)
+	if type(p_Clone) ~= 'table' or type(p_Original) ~= 'table' then
+		return p_Clone == p_Original or (p_Clone ~= p_Clone and p_Original ~= p_Original) -- NaN
+	end
+
+	local s_Guid = p_Clone["$instanceGuid"]
+
+	if s_Guid ~= nil then
+		return s_Guid == p_Original["$instanceGuid"] or self:_IsRuntimeGuid(tostring(s_Guid):upper())
+	end
+
+	for l_Key, l_Value in pairs(p_Clone) do
+		if not self:_SameField(l_Value, p_Original[l_Key]) then
+			return false
+		end
+	end
+
+	for l_Key, _ in pairs(p_Original) do
+		if p_Clone[l_Key] == nil then
+			return false
+		end
+	end
+
+	return true
+end
+
+--- True when two paired containers differ in any field: a value, a struct or an array, or a reference
+--- that names something else than the original does.
 function PartitionSerializer:_ValuesDiffer(p_Clone, p_Original)
 	local s_TypeInfo = nil
 	pcall(function() s_TypeInfo = p_Clone.typeInfo end)
@@ -783,10 +812,10 @@ function PartitionSerializer:_ValuesDiffer(p_Clone, p_Original)
 			goto continue
 		end
 
-		-- Skip anything that is (or contains) a container reference, and the fields reading would
-		-- corrupt the heap (m_IsUnreadableType: a transform edit on a component is therefore not seen
-		-- as a difference here).
-		if not (l_Field.typeInfo.enum or isPrintable(l_Field.typeInfo.name)) or m_IsUnreadableType(l_Field.typeInfo.name) then
+		-- The fields the serializer leaves unread cannot be compared (a transform edit on a component is
+		-- not seen as a difference then).
+		if m_IsUnreadableType(l_Field.typeInfo.name) or (l_Field.typeInfo.array and
+			l_Field.typeInfo.elementType ~= nil and m_IsUnreadableType(l_Field.typeInfo.elementType.name)) then
 			goto continue
 		end
 
@@ -797,11 +826,7 @@ function PartitionSerializer:_ValuesDiffer(p_Clone, p_Original)
 		pcall(function() s_A = self:_EncodeField(l_Field.typeInfo, s_CloneCast[s_Name], 0) end)
 		pcall(function() s_B = self:_EncodeField(l_Field.typeInfo, s_OrigCast[s_Name], 0) end)
 
-		local s_JA, s_JB
-		pcall(function() s_JA = json.encode(s_A) end)
-		pcall(function() s_JB = json.encode(s_B) end)
-
-		if s_JA ~= s_JB then
+		if not self:_SameField(s_A, s_B) then
 			return true
 		end
 

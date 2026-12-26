@@ -899,6 +899,8 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_Manifest)
 
 	-- Missing bundles can leave valid RealityMod objects out of the live scene.
 	-- Preserve their full records on save, with any live replacement taking precedence.
+	-- Their edited blueprints cannot be made here either: carry over the ones the open project holds.
+	local s_KeptGuids, s_KeptEbx = {}, {}
 	local s_RequiredBundles = {}
 	for l_Name, l_Value in pairs(self.m_ProjectBundles) do
 		s_RequiredBundles[l_Name] = l_Value
@@ -913,6 +915,14 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_Manifest)
 			if not s_Present[s_Guid] then
 				table.insert(s_GameObjectSaveDatas, l_Record)
 				s_Present[s_Guid] = true
+				s_KeptGuids[s_Guid] = true
+			end
+		end
+		if self.m_CurrentProjectHeader.id ~= nil and next(s_KeptGuids) ~= nil then
+			for _, l_Entry in ipairs(DataBaseManager:GetProjectEbx(self.m_CurrentProjectHeader.id)) do
+				if s_KeptGuids[tostring(l_Entry.objectGuid):upper()] then
+					table.insert(s_KeptEbx, l_Entry)
+				end
 			end
 		end
 		for l_Name, l_Value in pairs(self.m_CurrentProjectHeader.requiredBundles or {}) do
@@ -965,7 +975,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_Manifest)
 		-- The saved header as the database has it (id, timeStamp): the project list marks it current,
 		-- and the terrain status can offer it for the next server start.
 		self.m_CurrentProjectHeader = DataBaseManager:GetProjectHeader(s_HeaderId) or self.m_CurrentProjectHeader
-		self:SaveClonedBlueprints(s_HeaderId)
+		self:SaveClonedBlueprints(s_HeaderId, s_KeptEbx)
 		self:SaveBlueprintLayer(s_HeaderId)
 		-- Editor-authored assets the project's objects are instances of: recipes + baked partitions.
 		AssetManager:SaveIntoProject(s_HeaderId)
@@ -993,14 +1003,44 @@ end
 --- Failures are logged and skipped rather than aborting the save: losing an override in the bake is
 --- bad, losing the whole project save is worse.
 ---@param p_HeaderId number
-function ProjectManager:SaveClonedBlueprints(p_HeaderId)
+---@param p_Kept table[]|nil rows of the project that was open, for objects this level could not place
+function ProjectManager:SaveClonedBlueprints(p_HeaderId, p_Kept)
 	if PartitionSerializer == nil or GameObjectManager.m_InstanceClones == nil then
 		return
 	end
 
 	local s_Saved = 0
 
+	for _, l_Entry in ipairs(p_Kept or {}) do
+		local s_JsonOk, s_Json = pcall(function() return json.encode(l_Entry.partition) end)
+
+		if s_JsonOk and s_Json ~= nil and DataBaseManager:SaveProjectEbx(p_HeaderId, l_Entry.objectGuid, l_Entry.name, s_Json) then
+			s_Saved = s_Saved + 1
+		end
+	end
+
+	local s_Clones = {}
+
 	for l_Guid, l_Entry in pairs(GameObjectManager.m_InstanceClones) do
+		s_Clones[tostring(l_Guid)] = l_Entry
+	end
+
+	-- An edited object that was not built from a clone: a placeholder (a capture point) is never built, and
+	-- the edits of a loaded project are applied a few objects per frame. Copy its blueprint for the save.
+	for l_Guid, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
+		if l_GameObject:HasOverrides() and (s_Clones[l_Guid] == nil or s_Clones[l_Guid].dc == nil) then
+			local s_Dc, s_Error = l_GameObject:CopyBlueprintWithOverrides()
+
+			if s_Dc ~= nil then
+				s_Clones[l_Guid] = { dc = s_Dc, originalRef = l_GameObject.blueprintCtrRef:GetTable() }
+			else
+				m_Logger:Error("The edits of '" .. tostring(l_GameObject.name) .. "' (" .. l_Guid ..
+					") will be missing in a built level: " .. tostring(s_Error))
+			end
+		end
+	end
+
+	for l_Guid, l_Entry in pairs(s_Clones) do
 		local s_Dc = l_Entry ~= nil and l_Entry.dc or nil
 
 		-- A clone with no overrides behind it is byte-identical to the blueprint it came from, so
@@ -1271,6 +1311,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				}
 			}
 
+			GameObjectManager:KeepOriginalRef(s_Guid, l_GameObjectSaveData.originalRef)
 			ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
 			table.insert(s_SaveFileCommands, s_Command)
 		end

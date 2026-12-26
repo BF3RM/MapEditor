@@ -153,6 +153,11 @@ Placeholders are worth calling out: an object the editor deliberately never inst
 bakes into a genuine `ReferenceObjectData` with the correct blueprint pair, because the bake only
 needs the *reference*, not a live entity. That is the whole point of #394.
 
+Edits of a placeholder bake as well: it has no clone, so the save copies its blueprint, writes the edits
+into the copy and stores that (`GameObject:CopyBlueprintWithOverrides`). The same goes for an object whose
+edits are still waiting to be applied. An object the open level could not place keeps the blueprint it was
+saved with.
+
 ---
 
 ## 5. The two override semantics — they bake differently

@@ -30,7 +30,7 @@ DataBaseManager = { SaveProject = function(_, _, _, mode, required, records)
 	saved, bundles = records, required
 	return true
 end, GetProjectHeaders = noop }
-GameObjectManager = { m_GameObjects = {}, m_Placeholders = {} }
+GameObjectManager = { m_GameObjects = {}, m_Placeholders = {}, KeepOriginalRef = noop }
 GameObjectSaveData = function(o) return { GetAsTable = function() return o end } end
 
 local tx = dofile('ext/Server/ServerTransactionManager.lua')
@@ -60,6 +60,24 @@ tx.m_LoadingInProgress = false
 project:SaveProjectCoroutine({ projectName = 'copy' })
 assert(#saved == 1 and saved[1] == unavailable and saved[1].overrides.example == 3)
 assert(not bundles.gameplay and bundles.editor and bundles.foreign and bundles.localBundle and not project.m_LoadedBundles.foreign)
+-- Its edited blueprint comes along too, or a level built from the new save has it unedited.
+local before = { SaveProject = DataBaseManager.SaveProject, header = project.m_CurrentProjectHeader, clones = project.SaveClonedBlueprints }
+DataBaseManager.SaveProject = function() return true, nil, 8 end
+DataBaseManager.GetProjectHeader = function(_, id) return { id = id } end
+DataBaseManager.SetProjectBundleManifest = noop
+DataBaseManager.GetProjectEbx = function(_, id)
+	assert(id == 7, 'read from the project that was open')
+	return { { objectGuid = 'Unavailable', partition = 'edited' }, { objectGuid = 'deleted', partition = 'stale' } }
+end
+BundleManager = { GetApplied = function() return {} end }
+AssetManager, VehiclePartManager, TerrainEditManager = { SaveIntoProject = noop }, { SaveIntoProject = noop }, { SaveIntoProject = noop }
+project.SaveBlueprintLayer = noop
+local kept
+project.SaveClonedBlueprints = function(_, id, rows) assert(id == 8) kept = rows end
+project.m_CurrentProjectHeader = { id = 7, requiredBundles = { foreign = true } }
+project:SaveProjectCoroutine({ projectName = 'copy' })
+assert(#kept == 1 and kept[1].partition == 'edited')
+DataBaseManager.SaveProject, project.m_CurrentProjectHeader, project.SaveClonedBlueprints = before.SaveProject, before.header, before.clones
 local replacement = { guid = 'UNAVAILABLE', IsUserModified = function() return true end }
 GameObjectManager.m_GameObjects = { replacement }
 project:SaveProjectCoroutine({ projectName = 'replacement' })
