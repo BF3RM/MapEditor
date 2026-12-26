@@ -193,6 +193,19 @@ function AssetFactory:GetRecipe(p_Name)
 	return self.m_Recipes[p_Name]
 end
 
+---The recipe of the asset with this partition guid (PartitionGuidOf), or nil.
+function AssetFactory:RecipeOfPartition(p_PartitionGuid)
+	local s_Guid = tostring(p_PartitionGuid):upper()
+
+	for l_Name, l_Recipe in pairs(self.m_Recipes) do
+		if AssetFactory.PartitionGuidOf(l_Name) == s_Guid then
+			return l_Recipe
+		end
+	end
+
+	return nil
+end
+
 ---Is this blueprint guid an asset (any version)?
 function AssetFactory:IsAssetGuid(p_Guid)
 	return p_Guid ~= nil and self.m_VersionOwner[tostring(p_Guid):upper()] ~= nil
