@@ -1954,6 +1954,12 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 		return false
 	end
 
+	local s_Clone = self:GetInstanceClone(p_Guid)
+
+	if s_Clone ~= nil then
+		return self:ReinstantiateFromClone(p_Guid, s_Clone, p_Variation)
+	end
+
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	s_TransferData.variation = p_Variation
 
@@ -2017,8 +2023,8 @@ end
 -- Re-instantiate an object's live entities from a per-instance clone DC, preserving its editor
 -- identity (guid/transform/parent/variation/overrides). Mirrors SetVariation's proven
 -- delete+respawn model but spawns from the clone directly (an unregistered runtime DC that
--- FindInstanceByGuid can't resolve).
-function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
+-- FindInstanceByGuid can't resolve). p_Variation is the new variation, or nil to keep the one it has.
+function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC, p_Variation)
 	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
 
 	if s_GameObject == nil then
@@ -2027,6 +2033,7 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 	end
 
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
+	s_TransferData.variation = p_Variation or s_TransferData.variation
 	local s_Parts = self:GetChangedParts(s_GameObject)
 
 	self:SpawnWithParts("server", p_Guid, s_Parts, function()

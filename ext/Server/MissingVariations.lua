@@ -168,7 +168,7 @@ local function _UseVariationsThatCame(p_Objects)
 	for _, l_Object in ipairs(p_Objects) do
 		if l_Object.isVariationMissing then
 			local s_Guid = tostring(l_Object.guid)
-			local s_Blueprint = _BlueprintOf(l_Object.blueprintCtrRef)
+			local s_Blueprint = GameObjectManager:GetInstanceClone(s_Guid) or _BlueprintOf(l_Object.blueprintCtrRef)
 
 			if s_Blueprint ~= nil and not _IsMissing(s_Blueprint, l_Object.variation) then
 				l_Object.isVariationMissing = false
