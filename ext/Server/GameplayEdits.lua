@@ -246,7 +246,7 @@ function GameplayEdits:ResolveTarget(p_Partition, p_Instance, p_Field)
 	end
 
 	-- A vehicle that is made again has new connections.
-	if s_Container:Is('Blueprint') and not (s_Container:Is('VehicleBlueprint') and CONNECTIONS[p_Field]) then
+	if s_Container:Is('Blueprint') and not (s_Container:Is('VehicleBlueprint') and CONNECTIONS[p_Field:match('^%a+')]) then
 		return nil, 'blueprint fields aren\'t editable here: edit the data it points at'
 	end
 
@@ -911,7 +911,8 @@ function GameplayEdits:HoldingValue(p_Target, p_Field)
 		end
 	end
 
-	local s_Array = self:InheritedArray(p_Target.instance, p_Field)
+	-- The wires of a vehicle always change as a whole.
+	local s_Array = self:InheritedArray(p_Target.instance, p_Field) or p_Field:match('^(%a+Connections)%[')
 
 	if s_Array ~= nil then
 		return s_Array, self:CurrentValue(p_Target, s_Array)

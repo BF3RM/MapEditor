@@ -296,8 +296,10 @@ function GraphEdits:Copy(p_Op, p_Args)
 	-- What is below a record comes first, because its copy names the copies of them.
 	for i = #s_Tree, 1, -1 do
 		local s_Record = s_Tree[i]
+		local s_Maker = GameplayEdits:EntryOf(s_Record.instance)
 
-		if s_IsMeant[s_Record.instance] and not s_Record.isShared then
+		-- What the author pasted from another vehicle can be shared with the vehicle that this one was made from.
+		if s_IsMeant[s_Record.instance] and (not s_Record.isShared or s_Maker ~= nil and s_Maker.vehicle ~= nil) then
 			local s_Entry, s_Error = GameplayEdits:CopyEntry(s_Record, nil, s_Item, p_Op.m_Author)
 
 			if s_Entry ~= nil then
