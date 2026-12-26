@@ -897,6 +897,30 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_Manifest)
 		end
 	end
 
+	-- Deleted parts of placed prefabs are no objects any more, but the prefab builds them again on every load.
+	for _, l_Record in ipairs(GameObjectManager:GetDeletedParts()) do
+		-- A copy: TranslateProjectRefs below changes the references in it.
+		local s_Record = {}
+
+		for l_Key, l_Value in pairs(l_Record) do
+			s_Record[l_Key] = l_Value
+		end
+
+		for _, l_Key in ipairs({ 'blueprintCtrRef', 'parentData', 'originalRef' }) do
+			if s_Record[l_Key] ~= nil then
+				s_Record[l_Key] = {}
+
+				for l_Field, l_Value in pairs(l_Record[l_Key]) do
+					s_Record[l_Key][l_Field] = l_Value
+				end
+			end
+		end
+
+		s_Record.timeStamp = self.m_GUID_To_Timestamps[s_Record.guid] or s_Record.timeStamp
+		self.m_GUID_To_Timestamps[s_Record.guid] = s_Record.timeStamp
+		table.insert(s_GameObjectSaveDatas, s_Record)
+	end
+
 	-- Missing bundles can leave valid RealityMod objects out of the live scene.
 	-- Preserve their full records on save, with any live replacement taking precedence.
 	-- Their edited blueprints cannot be made here either: carry over the ones the open project holds.
@@ -1288,7 +1312,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 			ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
 			table.insert(s_SaveFileCommands, s_Command)
 		elseif l_GameObjectSaveData.origin == GameObjectOriginType.CustomChild then
-			-- TODO Fool: Handle custom objects' children, they should be handled after the parent is spawned
+			-- Its prefab builds it. What the author changed on it follows below, after all spawns.
 		else
 			s_Command = {
 				guid = s_Guid,
@@ -1324,7 +1348,31 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 	-- injection carries the name or the enabled flag: a renamed object came back with its blueprint's name
 	-- and a disabled one came back enabled (vu-devenv mapeditor_check, "reload project matches (server)").
 	for _, l_GameObjectSaveData in ipairs(p_ProjectSaveData) do
-		if l_GameObjectSaveData.isDeleted ~= true and l_GameObjectSaveData.origin ~= GameObjectOriginType.CustomChild then
+		-- A part of a placed prefab: only what the author changed on the part itself. A disabled prefab, for
+		-- example, disables its parts with it. Saves from before `changedFields` do not say, their parts stay as
+		-- the prefab builds them.
+		local s_IsPart = l_GameObjectSaveData.origin == GameObjectOriginType.CustomChild
+		local s_Changed = {}
+
+		for _, l_Field in ipairs(s_IsPart and l_GameObjectSaveData.changedFields or {}) do
+			s_Changed[l_Field] = true
+		end
+
+		-- Detached parts (see above) have no prefab that builds them.
+		if s_IsPart and ServerTransactionManager.m_PendingProjectRecords[l_GameObjectSaveData] ~= nil then
+			-- only kept for the next save
+		elseif s_IsPart and l_GameObjectSaveData.isDeleted == true then
+			local s_Command = {
+				guid = l_GameObjectSaveData.guid:upper(),
+				sender = "LoadingSaveFile",
+				type = CommandActionType.DeleteGameObjectCommand,
+				gameObjectTransferData = { guid = l_GameObjectSaveData.guid:upper() }
+			}
+
+			-- Saved again when it fails, for example because the bundle of the prefab is missing.
+			ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
+			table.insert(s_SaveFileCommands, s_Command)
+		elseif l_GameObjectSaveData.isDeleted ~= true and (not s_IsPart or next(s_Changed) ~= nil) then
 			local s_Guid = l_GameObjectSaveData.guid:upper()
 			local s_BpName = l_GameObjectSaveData.blueprintCtrRef and l_GameObjectSaveData.blueprintCtrRef.name
 
@@ -1338,7 +1386,8 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 
 				-- The server may not have a vanilla object before the first client joins: a command with a
 				-- record waits for that (ServerTransactionManager:QueueCommands), without one it fails.
-				if l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
+				-- A part's record is kept for the next save when its prefab could not be built.
+				if s_IsPart or l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
 					l_GameObjectSaveData.origin == GameObjectOriginType.NoHavok then
 					ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
 				end
@@ -1346,15 +1395,19 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				table.insert(s_SaveFileCommands, s_Command)
 			end
 
-			if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName then
+			if s_Changed.transform then
+				AddCommand(CommandActionType.SetTransformCommand, { guid = s_Guid, transform = l_GameObjectSaveData.transform })
+			end
+
+			if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName and (not s_IsPart or s_Changed.name) then
 				AddCommand(CommandActionType.SetObjectNameCommand, { guid = s_Guid, name = l_GameObjectSaveData.name })
 			end
 
-			if l_GameObjectSaveData.isEnabled == false then
+			if l_GameObjectSaveData.isEnabled == false and (not s_IsPart or s_Changed.isEnabled) then
 				AddCommand(CommandActionType.DisableGameObjectCommand, { guid = s_Guid })
 			end
 
-			if l_GameObjectSaveData.isSelectable == false then
+			if l_GameObjectSaveData.isSelectable == false and (not s_IsPart or s_Changed.isSelectable) then
 				AddCommand(CommandActionType.SetSelectableCommand, { guid = s_Guid, isSelectable = false })
 			end
 		end
