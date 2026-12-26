@@ -65,19 +65,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Spawners
 
-local function m_Entities(p_Type)
-	local s_Entities = {}
-	local s_Iterator = EntityManager:GetIterator(p_Type)
-	local s_Entity = s_Iterator:Next()
-
-	while s_Entity ~= nil do
-		table.insert(s_Entities, s_Entity)
-		s_Entity = s_Iterator:Next()
-	end
-
-	return s_Entities
-end
-
 ---Changes a field of a spawner until ReleaseSpawners. Two spawners can have the same data.
 function VehicleReturn:Hold(p_Data, p_Field, p_Value)
 	if p_Data[p_Field] == p_Value then
@@ -95,7 +82,7 @@ function VehicleReturn:StopSpawners()
 	self.m_IsSpawnAllowed = s_Settings.vehicleSpawnAllowed
 	s_Settings.vehicleSpawnAllowed = false
 
-	for _, l_Entity in ipairs(m_Entities('ServerVehicleSpawnEntity')) do
+	for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleSpawnEntity')) do
 		local s_Data = VehicleSpawnReferenceObjectData(l_Entity.data)
 		self:Hold(s_Data, 'disregardSpawnAllowedSetting', false)
 		-- One that may not spawn and has no distance to watch would never make a vehicle again.
@@ -137,7 +124,7 @@ function VehicleReturn:TakeAway(p_IsMeant)
 		self:StopSpawners()
 	end
 
-	for _, l_Entity in ipairs(m_Entities('ServerVehicleEntity')) do
+	for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleEntity')) do
 		if p_IsMeant(l_Entity) then
 			local s_Vehicle = ControllableEntity(l_Entity)
 			local s_Object = GameObjectManager.m_EntityOwners[l_Entity.instanceId]

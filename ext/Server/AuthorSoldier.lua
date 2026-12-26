@@ -38,11 +38,8 @@ function AuthorSoldier.GiveKit(p_Player)
 		return true
 	end
 
-	local s_Iterator = EntityManager:GetIterator('ServerTeamEntity')
-	local s_Entity = s_Iterator:Next()
-
-	while s_Entity ~= nil do
-		local s_Data = TeamEntityData(s_Entity.data)
+	for _, l_Entity in ipairs(EntitiesOfType('ServerTeamEntity')) do
+		local s_Data = TeamEntityData(l_Entity.data)
 		local s_Team = s_Data.id == p_Player.teamId and s_Data.team or nil
 		local s_Kit = s_Team ~= nil and s_Team.soldierCustomization[1] or nil
 
@@ -52,8 +49,6 @@ function AuthorSoldier.GiveKit(p_Player)
 
 			return true
 		end
-
-		s_Entity = s_Iterator:Next()
 	end
 
 	return nil, 'Deploy once in this level first, so your soldier has a kit.'

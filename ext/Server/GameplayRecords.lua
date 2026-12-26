@@ -221,17 +221,12 @@ end
 
 ---Every edit, also of a weapon, asks which vehicles of the level use the record (VehicleRecords:BeforeWrite).
 function GameplayRecords:QueueVehicles()
-	local s_Iterator = EntityManager:GetIterator('ServerVehicleSpawnEntity')
-	local s_Entity = s_Iterator:Next()
-
-	while s_Entity ~= nil do
-		local s_Vehicle = VehicleSpawnReferenceObjectData(s_Entity.data).blueprint
+	for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleSpawnEntity')) do
+		local s_Vehicle = VehicleSpawnReferenceObjectData(l_Entity.data).blueprint
 
 		if s_Vehicle ~= nil then
 			table.insert(self.m_Unread, 1, self:Record(s_Vehicle))
 		end
-
-		s_Entity = s_Iterator:Next()
 	end
 end
 

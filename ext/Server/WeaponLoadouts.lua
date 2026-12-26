@@ -88,11 +88,9 @@ end
 function WeaponLoadouts:List()
 	local s_Kits = {}
 	local s_ByGuid = {}
-	local s_Iterator = EntityManager:GetIterator('ServerTeamEntity')
-	local s_Entity = s_Iterator:Next()
 
-	while s_Entity ~= nil do
-		local s_TeamData = TeamEntityData(s_Entity.data)
+	for _, l_Entity in ipairs(EntitiesOfType('ServerTeamEntity')) do
+		local s_TeamData = TeamEntityData(l_Entity.data)
 		local s_Team = s_TeamData.team and TeamData(s_TeamData.team)
 
 		for i = 1, s_Team and #s_Team.soldierCustomization or 0 do
@@ -107,8 +105,6 @@ function WeaponLoadouts:List()
 
 			table.insert(s_ByGuid[s_Guid].teams, tonumber(s_TeamData.id))
 		end
-
-		s_Entity = s_Iterator:Next()
 	end
 
 	for _, l_Kit in ipairs(s_Kits) do

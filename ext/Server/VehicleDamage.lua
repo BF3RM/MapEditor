@@ -135,18 +135,13 @@ local function m_Damage(p_Projectile, p_Armors)
 end
 
 function VehicleDamage:MeasureStanding()
-	local s_Iterator = EntityManager:GetIterator('ServerVehicleEntity')
-	local s_Entity = s_Iterator:Next()
-
-	while s_Entity ~= nil do
-		local s_Box = SpatialEntity(s_Entity).aabb
-		local s_Data = s_Entity.data
+	for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleEntity')) do
+		local s_Box = SpatialEntity(l_Entity).aabb
+		local s_Data = l_Entity.data
 
 		if s_Data ~= nil then
 			self.m_SurfaceDistances[tostring(s_Data.instanceGuid):lower()] = ((s_Box.min + s_Box.max) * 0.5).magnitude
 		end
-
-		s_Entity = s_Iterator:Next()
 	end
 end
 

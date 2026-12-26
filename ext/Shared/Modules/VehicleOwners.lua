@@ -81,18 +81,14 @@ end
 function VehicleOwners:OnFindOwner(p_Player, p_Id, p_Position)
 	local s_Guid = ''
 	local s_Nearest = MAX_DISTANCE
-	local s_Iterator = EntityManager:GetIterator('ServerVehicleEntity')
-	local s_Entity = s_Iterator:Next()
 
-	while s_Entity ~= nil do
-		local s_Owner = GameObjectManager.m_EntityOwners[s_Entity.instanceId]
-		local s_Distance = SpatialEntity(s_Entity).transform.trans:Distance(p_Position)
+	for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleEntity')) do
+		local s_Owner = GameObjectManager.m_EntityOwners[l_Entity.instanceId]
+		local s_Distance = SpatialEntity(l_Entity).transform.trans:Distance(p_Position)
 
 		if s_Owner ~= nil and not s_Owner.isDeleted and s_Distance < s_Nearest then
 			s_Guid, s_Nearest = tostring(s_Owner.guid), s_Distance
 		end
-
-		s_Entity = s_Iterator:Next()
 	end
 
 	NetEvents:SendToLocal('MapEditor:VehicleOwner', p_Player, p_Id, s_Guid)

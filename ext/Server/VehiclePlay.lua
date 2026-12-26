@@ -212,22 +212,6 @@ function VehiclePlay.NewVehicle(p_Blueprint, p_Transform)
 	return s_Vehicle
 end
 
-local function m_EntitiesOf(p_Type, p_Test)
-	local s_Found = {}
-	local s_Iterator = EntityManager:GetIterator(p_Type)
-	local s_Entity = s_Iterator:Next()
-
-	while s_Entity ~= nil do
-		if p_Test(s_Entity) then
-			table.insert(s_Found, s_Entity)
-		end
-
-		s_Entity = s_Iterator:Next()
-	end
-
-	return s_Found
-end
-
 ---The vehicle that the author sits in or sat in last, or nil when it is destroyed.
 local function m_Current(p_Session)
 	return p_Session[p_Session.sitsIn].entity
@@ -248,12 +232,12 @@ function VehiclePlay:RemoveVehicles(p_Session)
 		end
 	end
 
-	for _, l_Wreck in ipairs(m_EntitiesOf('ServerBangerEntity', function(p_Entity)
-		local s_Parent = p_Entity.bus ~= nil and p_Entity.bus.parent or nil
+	for _, l_Wreck in ipairs(EntitiesOfType('ServerBangerEntity')) do
+		local s_Parent = l_Wreck.bus ~= nil and l_Wreck.bus.parent or nil
 
-		return s_Parent ~= nil and p_Session.buses[s_Parent.instanceId] ~= nil
-	end)) do
-		l_Wreck:Destroy()
+		if s_Parent ~= nil and p_Session.buses[s_Parent.instanceId] ~= nil then
+			l_Wreck:Destroy()
+		end
 	end
 
 	p_Session.buses = {}
