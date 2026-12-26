@@ -25,10 +25,13 @@ GOM.IsPlaceholderBlueprint = function() return false end
 local function NewManager()
 	local s_Manager = setmetatable({}, { __index = GOM })
 	s_Manager.m_GameObjects = {}
+	s_Manager.m_SpatialEntityCount = 0
 	s_Manager.m_InstanceClones, s_Manager.m_PendingReinstantiate, s_Manager.m_Placeholders = {}, {}, {}
+	s_Manager.m_ReplacedVanilla = {}
 	s_Manager.m_PendingCustomBlueprintGuids, s_Manager.m_DeletedTimeStamps = {}, {}
 	-- Stops InvokeBlueprintSpawn after it queued the spawn, before it needs the engine.
 	s_Manager.m_WritableBlueprints = { BLUEPRINT = 'Objects/Test' }
+	s_Manager.m_DeletedParts, s_Manager.m_RemovedParts = {}, {}
 	return s_Manager
 end
 

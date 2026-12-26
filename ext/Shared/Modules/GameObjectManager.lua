@@ -364,6 +364,7 @@ end
 --- Apply saved overrides to load-injected objects, a few per frame.
 function GameObjectManager:OnPendingOverridesPump(p_DeltaTime)
 	self.m_PumpClock = (self.m_PumpClock or 0) + (p_DeltaTime or 0.016)
+	self:DestroyRemovedParts(function(p_Entry) return p_Entry.due <= self.m_PumpClock end)
 
 	local s_Queue = self.m_PendingOverrides
 
@@ -414,6 +415,11 @@ function GameObjectManager:OnPendingOverridesPump(p_DeltaTime)
 end
 
 function GameObjectManager:RegisterVars()
+	-- Spatial entities the editor has initialised this level, and how many spawns the grid budget
+	-- (ME_CONFIG.MAX_SPATIAL_ENTITIES) has refused. See SpatialBudgetRefuses.
+	self.m_SpatialEntityCount = 0
+	self.m_SpatialRefused = 0
+
 	--- Blueprints this session has made WRITABLE, keyed by instance guid.
 	---
 	--- Calling MakeWritable on a live vehicle blueprint breaks every later spawn of it -- measured
@@ -501,6 +507,18 @@ function GameObjectManager:RegisterVars()
 	-- overrides of its own, RestoreReplacedVanilla can put the level's object back untracked instead
 	-- of leaving a tracked custom object that is stock in every way but its bookkeeping.
 	self.m_ReplacedVanilla = {}
+
+	-- Editor guid -> the level's ReferenceObjectData this object took the place of (CtrRef). An object that
+	-- is built anew under its guid (a changed variation, a loaded project) comes without one, and a save
+	-- without it makes the built level show the original next to the changed object.
+	---@type table<string, CtrRef>
+	self.m_ReplacedRefs = {}
+
+	-- Parts of placed prefabs that the author deleted or replaced (new variation, own EBX edits), by guid:
+	-- their save record. The prefab builds them again on every load, so the save has to name them.
+	self.m_DeletedParts = {}
+	-- Deleted right after they were built: hidden now, destroyed later (see RemovePart).
+	self.m_RemovedParts = {}
 
 	-- Set to the editor guid while one of OUR CreateEntitiesFromBlueprint calls is in flight.
 	-- The generic EntityFactory:Create hook fires for every entity the engine makes and carries no
@@ -619,7 +637,8 @@ end
 --- and saved, so the generated level contains the genuine prefab.
 function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
 										   p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform,
-										   p_Variation, p_Overrides, p_TimeStamp, p_Blueprint, p_ObjectBlueprint)
+										   p_Variation, p_Overrides, p_TimeStamp, p_Blueprint, p_ObjectBlueprint,
+										   p_Prefab)
 	local s_Guid = Guid(tostring(p_GameObjectGuid))
 
 	-- parentData arrives as a PLAIN table: it is JSON from the WebUI command, and
@@ -644,10 +663,11 @@ function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bl
 		children = {},
 		realm = Realm.Realm_ClientAndServer,
 		originalRef = CtrRef({}),
-		overrides = p_Overrides,
+		overrides = GameObject.CanonicalOverrides(p_Overrides),
 		creatorName = p_SenderName,
 		isPlaceholder = true,
 	}
+	s_GameObject.prefab = p_Prefab
 
 	s_GameObject.blueprintCtrRef = CtrRef {
 		typeName = p_Blueprint.typeInfo.name,
@@ -681,6 +701,35 @@ end
 function GameObjectManager:NextPlaceholderInstanceId()
 	self.m_PlaceholderInstanceId = (self.m_PlaceholderInstanceId or 2000000000) + 1
 	return self.m_PlaceholderInstanceId
+end
+
+--- True (and logs why) when spawning one more object could push the level's entity grid past the
+--- limit the engine does not check (ME_CONFIG.MAX_SPATIAL_ENTITIES). A refused object becomes a marker;
+--- going past the limit loses the server.
+---@param p_Name string|nil
+---@param p_SenderName string|nil "LoadingSaveFile" for the objects of a project; others may use the room for editing
+function GameObjectManager:SpatialBudgetRefuses(p_Name, p_SenderName)
+	local s_Max = ME_CONFIG.MAX_SPATIAL_ENTITIES
+
+	if s_Max ~= nil and p_SenderName ~= 'LoadingSaveFile' then
+		s_Max = s_Max + ME_CONFIG.SPATIAL_ENTITIES_FOR_EDITING
+	end
+
+	if s_Max == nil or self.m_SpatialEntityCount < s_Max then
+		return false
+	end
+
+	self.m_SpatialRefused = self.m_SpatialRefused + 1
+
+	if self.m_SpatialRefused == 1 or self.m_SpatialRefused % 1000 == 0 then
+		m_Logger:Warning('Not spawning ' .. tostring(p_Name) .. ': this level already holds ' ..
+			self.m_SpatialEntityCount .. ' editor-spawned spatial entities (limit ' ..
+			s_Max .. '). More would overflow the engine\'s entity grid and crash the server. ' ..
+			self.m_SpatialRefused .. ' object(s) placed as markers so far this level. They stay in the project and in the ' ..
+			'exported level.')
+	end
+
+	return true
 end
 
 ---@param p_GameObjectGuid string|Guid
@@ -748,7 +797,7 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 
 		return self:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
 			p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_Overrides,
-			p_TimeStamp, s_Blueprint, s_ObjectBlueprint)
+			p_TimeStamp, s_Blueprint, s_ObjectBlueprint, p_Prefab)
 	end
 
 	-- m_Logger:Write('Invoking spawning of blueprint: '.. s_ObjectBlueprint.name .. " | ".. s_Blueprint.typeInfo.name .. ", ID: " .. p_GameObjectGuid .. ", Instance: " .. tostring(p_BlueprintInstanceGuid) .. ", Variation: " .. p_Variation)
@@ -778,6 +827,19 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 			"spawning it again crashes the client. Reload the level to spawn it again -- the edit " ..
 			"itself is saved and bakes correctly.")
 		return false
+	end
+
+	if self:SpatialBudgetRefuses(s_ObjectBlueprint.name, p_SenderName) then
+		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = nil
+
+		if p_IsPreviewSpawn then
+			return false
+		end
+
+		-- Place a marker instead, so it can still be found, moved and saved.
+		return self:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid,
+			p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_Overrides,
+			p_TimeStamp, s_Blueprint, s_ObjectBlueprint, p_Prefab)
 	end
 
 	local s_Params = EntityCreationParams()
@@ -811,7 +873,11 @@ function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, 
 		return false
 	end
 
-	if s_EntityBus == nil then
+	-- An effect only creates entities on the client. On the server its bus is empty, and creation
+	-- returns nil for an empty bus; the hook has already registered the object by then.
+	local s_IsClientOnly = SharedUtils:IsServerModule() and s_ObjectBlueprint:Is('EffectBlueprint')
+
+	if s_EntityBus == nil and not s_IsClientOnly then
 		m_Logger:Error("Spawning failed")
 		self.m_PendingCustomBlueprintGuids[p_BlueprintInstanceGuid] = nil
 		return false
@@ -1184,6 +1250,12 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		for _, l_Entity in pairs(s_EntityBus.entities) do
 			-- TODO: find out if the blueprint is client or server only and init in correct realm, maybe Realm_ClientAndServer otherwise.
 			l_Entity:Init(self.m_Realm, true)
+
+			-- Init is what enters it into the entity grid (an uninitialised entity takes no slot).
+			if l_Entity:Is('SpatialEntity') then
+				s_GameObject.spatialEntityCount = (s_GameObject.spatialEntityCount or 0) + 1
+				self.m_SpatialEntityCount = self.m_SpatialEntityCount + 1
+			end
 		end
 	end
 
@@ -1243,8 +1315,8 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 
 		s_GameEntity = self.m_PendingEntities[l_Entity.instanceId]
 		if s_GameEntity == nil then
-			---@type GameEntity
-			s_GameEntity = GameEntity {
+			---@type EditorEntity
+			s_GameEntity = EditorEntity {
 				entity = l_Entity,
 				instanceId = l_Entity.instanceId,
 				typeName = l_Entity.typeInfo.name,
@@ -1453,9 +1525,32 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 	if s_Existing ~= nil and s_Existing ~= p_GameObject and p_GameObject.origin == GameObjectOriginType.Custom and
 		(s_Existing.origin == GameObjectOriginType.Vanilla or s_Existing.origin == GameObjectOriginType.NoHavok) then
 		self.m_ReplacedVanilla[tostring(p_GameObject.guid)] = s_Existing
+		self:KeepOriginalRef(p_GameObject.guid, s_Existing.originalRef)
+	end
+
+	if p_GameObject.origin == GameObjectOriginType.Custom and self.m_ReplacedRefs[tostring(p_GameObject.guid):upper()] ~= nil then
+		p_GameObject.originalRef = self.m_ReplacedRefs[tostring(p_GameObject.guid):upper()]
 	end
 
 	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
+
+	-- It took the place of a part of a prefab: it moves and goes with that prefab, as the part did.
+	local s_Part = self.m_DeletedParts[tostring(p_GameObject.guid)]
+	local s_Prefab = s_Part ~= nil and self:GetPrefabOfPart(s_Part) or nil
+
+	if s_Prefab ~= nil then
+		table.insert(s_Prefab.children, p_GameObject)
+	end
+end
+
+---Remembers which ReferenceObjectData of the level the object under this guid takes the place of
+---(m_ReplacedRefs). A reference that names nothing is ignored; saves hold those as the text 'nil'.
+---@param p_Guid Guid|string
+---@param p_Ref CtrRef|table|nil
+function GameObjectManager:KeepOriginalRef(p_Guid, p_Ref)
+	if p_Ref ~= nil and p_Ref.instanceGuid ~= nil and tostring(p_Ref.instanceGuid) ~= 'nil' then
+		self.m_ReplacedRefs[tostring(p_Guid):upper()] = CtrRef(p_Ref)
+	end
 end
 
 ---@param p_GameObject GameObject
@@ -1510,6 +1605,8 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 
 		p_GameObject.guid = s_CustomGuid
 		p_GameObject.origin = GameObjectOriginType.CustomChild
+		p_GameObject.builtAt = self.m_PumpClock or 0
+		self.m_DeletedParts[tostring(s_CustomGuid)] = nil
 
 		-- if not p_GameObject.timeStamp or p_GameObject.timeStamp == 0 then
 		-- 	self:InsertTimestamp(p_GameObject)
@@ -1893,8 +1990,9 @@ function GameObjectManager:RebuildInstancesOf(p_BlueprintGuid)
 	local s_BpGuid = tostring(p_BlueprintGuid)
 	local s_Guids = {}
 
+	-- A rebuilt object is a new one: a deleted level object would be back.
 	for l_Guid, l_GO in pairs(self.m_GameObjects) do
-		if l_GO ~= nil and not l_GO.isPlaceholder and l_GO.blueprintCtrRef ~= nil and
+		if l_GO ~= nil and not l_GO.isPlaceholder and l_GO.isDeleted ~= true and l_GO.blueprintCtrRef ~= nil and
 			tostring(l_GO.blueprintCtrRef.instanceGuid) == s_BpGuid then
 			table.insert(s_Guids, l_Guid)
 		end
@@ -1939,7 +2037,7 @@ end
 ---Put a replaced VANILLA object back (see m_ReplacedVanilla). The Custom incarnation at the guid goes
 ---the way a user delete goes (entities destroyed, descendants untracked, clone dropped); the level's
 ---own object -- marked deleted by ReinstantiateFromClone, its entities disabled and still alive -- is
----re-registered under its guid, re-owns its entities and is undeleted (Enable through GameEntity, so
+---re-registered under its guid, re-owns its entities and is undeleted (Enable through EditorEntity, so
 ---the Disable/Stop guard applies). It is then exactly what it was before Apply: Vanilla origin, no
 ---clone, not user-modified, counted by nothing.
 ---@return boolean restored
@@ -1956,6 +2054,10 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 	self.m_ReplacedVanilla[s_Guid] = nil
 	self.m_GameObjects[s_Guid] = s_Vanilla
 	self.m_VanillaGameObjectGuids[s_Guid] = s_Vanilla.guid
+
+	-- The edit that led to the copy was recorded here first. The copy had it, this object never did.
+	s_Vanilla:RegisterUserModifiableField("overrides", {})
+	s_Vanilla.internalBlueprint = nil
 
 	-- ForgetEntitiesOf dropped these when the vanilla object was marked deleted.
 	for l_InstanceId, _ in pairs(s_Vanilla.gameEntities or {}) do
@@ -1979,6 +2081,26 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_Vanilla)
 
 	return true
+end
+
+---Puts the level's own object back when nothing is left of the changes that replaced it with a copy: not
+---its fields, not its variation. The copy would stay a custom object and be saved. The copy can have been
+---moved, so the position goes along. A prefab member stays a copy: the level's own object would not be
+---saved with its tag.
+---@param p_Variation number the variation the object gets
+---@return boolean restored
+function GameObjectManager:PutLevelObjectBack(p_Guid, p_Variation)
+	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
+	local s_Vanilla = self.m_ReplacedVanilla[tostring(p_Guid)]
+
+	if s_Vanilla == nil or s_Vanilla.variation ~= p_Variation or s_Vanilla.isEnabled == false or s_GameObject.prefab ~= nil or
+		s_GameObject:HasOverrides() or self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) then
+		return false
+	end
+
+	s_Vanilla:SetTransform(s_GameObject.transform, false)
+
+	return self:RestoreReplacedVanilla(p_Guid)
 end
 
 ---Everything a client joining NOW has to be told about the blueprint layer: one entry per blueprint
@@ -2382,7 +2504,7 @@ function GameObjectManager:OnReplicatedEntities(p_Payload)
 			s_Added = s_Added + 1
 		elseif s_Existing.isReplicated then
 			-- A refresh: the vehicle drives away under physics and the box has to follow it. Only
-			-- ever update our OWN stub -- a real GameEntity is the client's and is left alone.
+			-- ever update our OWN stub -- a real EditorEntity is the client's and is left alone.
 			s_Existing:Update(l_Entity.transform, l_Entity.aabb)
 		end
 	end
@@ -2473,6 +2595,273 @@ function GameObjectManager:UntrackDescendants(p_GameObject)
 	return s_Stale
 end
 
+---The live prefab that a record of m_DeletedParts belongs to. Nil when the prefab is gone, or when it is
+---the level's own object again: its parts are saved as level objects.
+---@param p_Record ProjectDataEntry
+---@return GameObject|nil
+function GameObjectManager:GetPrefabOfPart(p_Record)
+	local s_Prefab = p_Record.parentData ~= nil and self.m_GameObjects[tostring(p_Record.parentData.guid)] or nil
+
+	if s_Prefab ~= nil and s_Prefab.isDeleted ~= true and
+		(s_Prefab.origin == GameObjectOriginType.Custom or s_Prefab.origin == GameObjectOriginType.CustomChild) then
+		return s_Prefab
+	end
+end
+
+---Save records of the parts that the author deleted from prefabs that are still there. A replaced part has
+---a live object at its guid, which is saved itself.
+---@return ProjectDataEntry[]
+function GameObjectManager:GetDeletedParts()
+	local s_Records = {}
+
+	for l_Guid, l_Record in pairs(self.m_DeletedParts) do
+		if self.m_GameObjects[l_Guid] == nil and self:GetPrefabOfPart(l_Record) ~= nil then
+			table.insert(s_Records, l_Record)
+		end
+	end
+
+	return s_Records
+end
+
+---Destroys an object and takes its entities off the count that the entity limit is checked against.
+function GameObjectManager:DestroyObject(p_GameObject)
+	p_GameObject:Destroy()
+	self.m_SpatialEntityCount = math.max(0, (self.m_SpatialEntityCount or 0) - (p_GameObject.spatialEntityCount or 0))
+end
+
+---Take a part out of its placed prefab: remember it for the save, then destroy it. Entities must not be
+---torn down right after they were built (SPAWN_OVERRIDES_SETTLE), and a load deletes parts as soon as their
+---prefab is there: those are hidden first and destroyed once they have settled.
+function GameObjectManager:RemovePart(p_GameObject)
+	local s_Guid = tostring(p_GameObject.guid)
+
+	if p_GameObject.origin == GameObjectOriginType.CustomChild then
+		local s_Record = GameObjectSaveData(p_GameObject):GetAsTable()
+		s_Record.isDeleted = true
+		s_Record.changedFields = nil
+		s_Record.overrides = nil
+		self.m_DeletedParts[s_Guid] = s_Record
+	end
+
+	local s_Prefab = self:GetPrefabOfPart(self.m_DeletedParts[s_Guid])
+
+	for i = #(s_Prefab and s_Prefab.children or {}), 1, -1 do
+		if s_Prefab.children[i] == p_GameObject then
+			table.remove(s_Prefab.children, i)
+		end
+	end
+
+	local s_Due = (p_GameObject.builtAt or 0) + (ME_CONFIG.SPAWN_OVERRIDES_SETTLE or 0)
+
+	if p_GameObject.builtAt == nil or s_Due <= (self.m_PumpClock or 0) then
+		self:DestroyObject(p_GameObject)
+		return
+	end
+
+	local s_Owners = {}
+
+	while s_Prefab ~= nil and s_Owners[tostring(s_Prefab.guid)] == nil do
+		s_Owners[tostring(s_Prefab.guid)] = true
+		s_Prefab = s_Prefab.parentData ~= nil and self.m_GameObjects[tostring(s_Prefab.parentData.guid)] or nil
+	end
+
+	p_GameObject:Disable(true)
+	-- The children too: UntrackDescendants empties the list of the object itself.
+	table.insert(self.m_RemovedParts, { object = p_GameObject, children = p_GameObject.children, owners = s_Owners, due = s_Due })
+end
+
+---@param p_IsDue fun(p_Entry: table): boolean
+function GameObjectManager:DestroyRemovedParts(p_IsDue)
+	for i = #self.m_RemovedParts, 1, -1 do
+		local s_Entry = self.m_RemovedParts[i]
+
+		if p_IsDue(s_Entry) then
+			table.remove(self.m_RemovedParts, i)
+			s_Entry.object.children = s_Entry.children
+			self:DestroyObject(s_Entry.object)
+			s_Entry.object.children = {}
+		end
+	end
+end
+
+---The parts of a placed prefab that differ from its blueprint, for the level build. Not the parts below a
+---replaced one: that is an object of its own, with its own parts.
+---@param p_Prefab GameObject
+---@return { ref: CtrRef|table, guid: string, removed: boolean|nil, part: GameObject|nil, parts: table }[]
+function GameObjectManager:GetChangedParts(p_Prefab)
+	local s_Changed = {}
+
+	for _, l_Part in pairs(p_Prefab.children or {}) do
+		if l_Part.origin == GameObjectOriginType.CustomChild then
+			local s_Fields = l_Part.userModifiedFields
+			local s_Removed = s_Fields.isEnabled == true and l_Part.isEnabled == false
+			local s_Parts = s_Removed and {} or self:GetChangedParts(l_Part)
+
+			if s_Removed or s_Fields.transform == true or #s_Parts > 0 then
+				table.insert(s_Changed, { ref = l_Part.originalRef, guid = tostring(l_Part.guid), removed = s_Removed,
+					part = l_Part, parts = s_Parts })
+			end
+		end
+	end
+
+	-- Deleted, or replaced by an object of its own (new variation, own EBX edits), which is built next to it.
+	for l_Guid, l_Record in pairs(self.m_DeletedParts) do
+		if tostring(l_Record.parentData.guid) == tostring(p_Prefab.guid) then
+			table.insert(s_Changed, { ref = l_Record.originalRef, guid = l_Guid, removed = true, parts = {} })
+		end
+	end
+
+	-- The same order on every save.
+	table.sort(s_Changed, function(a, b) return a.guid < b.guid end)
+
+	return s_Changed
+end
+
+---A copy of a placed prefab's blueprint with the changes on its parts in it, for the level build only. The
+---reference to a changed part is copied and gets the part's place, or is excluded when the part is gone. A part
+---inside a nested prefab needs a copy of that prefab too. One copy per place it is used: a prefab can hold the
+---same nested prefab twice.
+---@param p_GameObject GameObject
+---@param p_Changed table[] from GetChangedParts
+---@return DataContainer|nil copy
+---@return table<string, string>|string parts part guid -> guid of its reference in the copy, or the error
+function GameObjectManager:CopyPrefabWithParts(p_GameObject, p_Changed)
+	local s_Copy, s_Error = p_GameObject:CopyBlueprintWithOverrides()
+
+	if s_Copy == nil then
+		return nil, s_Error
+	end
+
+	local s_Parts = {}
+
+	-- p_Others: the blueprints this copy, or the live prefab, was made from. A part names its reference in
+	-- the blueprint it was built from, and edits of a prefab's own fields can have copied that reference.
+	local function Apply(p_Blueprint, p_Others, p_Prefab, p_PartChanges)
+		for _, l_Change in ipairs(p_PartChanges) do
+			local s_Guid = l_Change.ref ~= nil and tostring(l_Change.ref.instanceGuid) or 'nil'
+			local s_Index
+
+			for i = 1, #p_Blueprint.objects do
+				local s_Found = tostring(p_Blueprint.objects[i].instanceGuid) == s_Guid
+
+				for _, l_Other in ipairs(p_Others) do
+					s_Found = s_Found or (#l_Other.objects == #p_Blueprint.objects and tostring(l_Other.objects[i].instanceGuid) == s_Guid)
+				end
+
+				if s_Found then
+					s_Index = i
+					break
+				end
+			end
+
+			if s_Index == nil then
+				error("its part " .. l_Change.guid .. " is not in its blueprint", 0)
+			end
+
+			local s_Reference = g_DataContainerExt:ShallowCopy(p_Blueprint.objects[s_Index], GenerateGuid())
+
+			if l_Change.removed then
+				s_Reference.excluded = true
+			else
+				if l_Change.part.userModifiedFields.transform == true then
+					s_Reference.blueprintTransform = ToLocal(l_Change.part.transform, p_Prefab.transform)
+				end
+
+				if #l_Change.parts > 0 then
+					local s_Nested = g_DataContainerExt:Cast(s_Reference.blueprint)
+					local s_NestedCopy = g_DataContainerExt:ShallowCopy(s_Nested, GenerateGuid())
+					Apply(s_NestedCopy, {}, l_Change.part, l_Change.parts)
+					s_Reference.blueprint = s_NestedCopy
+				end
+			end
+
+			p_Blueprint.objects[s_Index] = s_Reference
+			s_Parts[l_Change.guid] = tostring(s_Reference.instanceGuid)
+		end
+	end
+
+	local s_Ok, s_ApplyError = pcall(function()
+		local s_Others = {}
+
+		for _, l_Dc in pairs({ p_GameObject.blueprintCtrRef:Get(), self:GetInstanceClone(p_GameObject.guid) }) do
+			table.insert(s_Others, g_DataContainerExt:Cast(l_Dc))
+		end
+
+		WithLuaCollectorPaused(function() Apply(s_Copy, s_Others, p_GameObject, p_Changed) end)
+	end)
+
+	if not s_Ok then
+		return nil, tostring(s_ApplyError)
+	end
+
+	return s_Copy, s_Parts
+end
+
+---What the author changed on the parts of a placed prefab, for RedoPartChanges after it is built anew.
+function GameObjectManager:GetPartChanges(p_GameObject)
+	local s_Changes = {}
+	local s_Prefabs = { [tostring(p_GameObject.guid)] = true }
+
+	local function Collect(p_Object)
+		for _, l_Child in pairs(p_Object.children or {}) do
+			if l_Child.origin == GameObjectOriginType.CustomChild then
+				local s_Record = GameObjectSaveData(l_Child):GetAsTable()
+				s_Prefabs[tostring(l_Child.guid)] = true
+
+				if s_Record.changedFields ~= nil then
+					table.insert(s_Changes, s_Record)
+				end
+
+				Collect(l_Child)
+			elseif self.m_DeletedParts[tostring(l_Child.guid)] ~= nil then
+				table.insert(s_Changes, { guid = tostring(l_Child.guid), blueprintCtrRef = l_Child.blueprintCtrRef:GetTable(),
+					replacement = l_Child:GetGameObjectTransferData() })
+			end
+		end
+	end
+
+	Collect(p_GameObject)
+
+	for _, l_Record in ipairs(self:GetDeletedParts()) do
+		if s_Prefabs[tostring(l_Record.parentData.guid)] then
+			table.insert(s_Changes, l_Record)
+		end
+	end
+
+	return s_Changes
+end
+
+function GameObjectManager:RedoPartChanges(p_Changes)
+	for _, l_Record in ipairs(p_Changes) do
+		local s_Part = self.m_GameObjects[l_Record.guid]
+
+		-- An edit of the prefab can have changed which parts it has.
+		if s_Part == nil or s_Part.origin ~= GameObjectOriginType.CustomChild or
+			s_Part.blueprintCtrRef.name ~= l_Record.blueprintCtrRef.name then
+			m_Logger:Warning("RedoPartChanges: '" .. tostring(l_Record.blueprintCtrRef.name) .. "' is not a part any more")
+		elseif l_Record.replacement ~= nil then
+			local s_Data = l_Record.replacement
+			self:DeleteGameObject(l_Record.guid, true)
+			self:InvokeBlueprintSpawn(l_Record.guid, "server", s_Data.blueprintCtrRef.partitionGuid, s_Data.blueprintCtrRef.instanceGuid,
+				s_Data.parentData, s_Data.transform, s_Data.variation, false, s_Data.overrides, s_Data.timeStamp, s_Data.prefab)
+		elseif l_Record.isDeleted then
+			self:DeleteGameObject(l_Record.guid)
+		else
+			for _, l_Field in ipairs(l_Record.changedFields) do
+				if l_Field == 'transform' then
+					s_Part:SetTransform(l_Record.transform, true)
+				elseif l_Field == 'name' then
+					s_Part:SetField('name', l_Record.name)
+				elseif l_Field == 'isEnabled' and l_Record.isEnabled == false then
+					s_Part:Disable()
+				elseif l_Field == 'isSelectable' and l_Record.isSelectable == false then
+					s_Part:SetSelectable(false)
+				end
+			end
+		end
+	end
+end
+
 ---@param p_Guid string|Guid
 ---@param p_KeepClone boolean|nil true when the caller respawns the same editor object right after
 ---(ReinstantiateFromClone, SetVariation): the per-instance clone must survive the delete. A USER
@@ -2494,13 +2883,32 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		s_GameObject:MarkAsDeleted()
 	else
 		self.m_DeletedTimeStamps[tostring(p_Guid):upper()] = s_GameObject.timeStamp
-		s_GameObject:Destroy()
+		-- Parts of it that wait to be destroyed go first, as they do in Destroy.
+		self:DestroyRemovedParts(function(p_Entry) return p_Entry.owners[tostring(s_GameObject.guid)] == true end)
+
+		if s_GameObject.origin == GameObjectOriginType.CustomChild or self.m_DeletedParts[tostring(s_GameObject.guid)] ~= nil then
+			self:RemovePart(s_GameObject)
+		else
+			self:DestroyObject(s_GameObject)
+		end
+
 		self:UntrackDescendants(s_GameObject)
 		self.m_GameObjects[tostring(p_Guid)] = nil
 
 		if not p_KeepClone then
 			self.m_InstanceClones[tostring(p_Guid)] = nil
 			self.m_PendingReinstantiate[tostring(p_Guid)] = nil
+
+			-- A changed level object: without its original here, already marked as deleted, nothing says that
+			-- it is deleted, and the original is back when the project is loaded again.
+			local s_Replaced = self.m_ReplacedVanilla[tostring(p_Guid)]
+
+			if s_Replaced ~= nil then
+				-- The first edit was also recorded on the original, a deleted object has none.
+				s_Replaced:RegisterUserModifiableField("overrides", {})
+				self.m_ReplacedVanilla[tostring(p_Guid)] = nil
+				self.m_GameObjects[tostring(p_Guid)] = s_Replaced
+			end
 		end
 	end
 
@@ -2659,24 +3067,17 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	s_TransferData.variation = p_Variation
 
-	-- Back to the variation of the level's own object (undo): put that object back. A respawn would
-	-- stay a custom object and be saved. The copy can have been moved, so the position goes along.
-	-- A prefab member keeps the respawn: the level's own object would not be saved with its tag.
-	local s_Vanilla = self.m_ReplacedVanilla[tostring(p_Guid)]
-
-	if s_Vanilla ~= nil and s_Vanilla.variation == p_Variation and s_Vanilla.isEnabled ~= false and s_GameObject.prefab == nil and
-		not s_Vanilla:HasOverrides() and not s_GameObject:HasOverrides() and
-		not self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) then
-		s_Vanilla:SetTransform(s_GameObject.transform, false)
-
-		if self:RestoreReplacedVanilla(p_Guid) then
-			return true
-		end
+	-- Back to the variation of the level's own object (undo).
+	if self:PutLevelObjectBack(p_Guid, p_Variation) then
+		return true
 	end
 
+	self:KeepOriginalRef(p_Guid, s_GameObject.originalRef)
+	local s_PartChanges = self:GetPartChanges(s_GameObject)
 	self:DeleteGameObject(p_Guid, true)
 	--function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn)
 	self:InvokeBlueprintSpawn(p_Guid, "server", s_TransferData.blueprintCtrRef.partitionGuid, s_TransferData.blueprintCtrRef.instanceGuid, s_TransferData.parentData, s_TransferData.transform, p_Variation, false, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
+	self:RedoPartChanges(s_PartChanges)
 	return true
 end
 
@@ -2735,14 +3136,30 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 		return false
 	end
 
+	-- Every field is back to what the level has (undo, or the old value typed in again).
+	if self:PutLevelObjectBack(p_Guid, s_GameObject.variation) then
+		return true
+	end
+
+	-- ...before a copy was built: the level's own object is still there and never had the edit.
+	if s_GameObject.origin ~= GameObjectOriginType.Custom and s_GameObject.origin ~= GameObjectOriginType.CustomChild and
+		not s_GameObject:HasOverrides() and not self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) then
+		self.m_InstanceClones[tostring(p_Guid)] = nil
+		s_GameObject.internalBlueprint = nil
+
+		return true
+	end
+
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 
 	-- Respawning a prefab creates fresh child GameObjects with new guids; the delete untracks the
 	-- current incarnation's descendants (UntrackDescendants) and tells the WebUI to drop them, and
 	-- KEEPS the per-instance clone, which is what the respawn below builds from.
+	local s_PartChanges = self:GetPartChanges(s_GameObject)
 	self:DeleteGameObject(p_Guid, true)
 
 	self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
+	self:RedoPartChanges(s_PartChanges)
 	return true
 end
 
@@ -2752,6 +3169,10 @@ end
 function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_SenderName, p_CloneDC, p_ParentData, p_LinearTransform, p_Variation, p_Overrides, p_TimeStamp, p_Prefab)
 	if p_CloneDC == nil or p_LinearTransform == nil then
 		m_Logger:Error('InvokeBlueprintSpawnFromClone: clone or transform is nil.')
+		return false
+	end
+
+	if self:SpatialBudgetRefuses('clone ' .. tostring(p_CloneDC.instanceGuid)) then
 		return false
 	end
 
@@ -3076,11 +3497,11 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 	end
 
 	-- 2) Collect every instance of this blueprint BEFORE we start respawning (respawns mutate
-	--    m_GameObjects, so we can't iterate it live).
+	--    m_GameObjects, so we can't iterate it live). Not the deleted ones: they would be back.
 	local s_InstanceGuids = {}
 
 	for l_Guid, l_GO in pairs(self.m_GameObjects) do
-		if l_GO ~= nil and l_GO.blueprintCtrRef ~= nil and
+		if l_GO ~= nil and l_GO.isDeleted ~= true and l_GO.blueprintCtrRef ~= nil and
 			tostring(l_GO.blueprintCtrRef.instanceGuid) == s_BpGuid then
 			table.insert(s_InstanceGuids, l_Guid)
 		end
@@ -3174,7 +3595,7 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		return
 	end
 
-	---@type GameEntity|nil
+	---@type EditorEntity|nil
 	local s_GameEntity = self.m_PendingEntities[s_Entity.instanceId]
 
 	if s_GameEntity ~= nil then
@@ -3182,8 +3603,8 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		return
 	end
 
-	---@type GameEntity
-	s_GameEntity = GameEntity {
+	---@type EditorEntity
+	s_GameEntity = EditorEntity {
 		entity = s_Entity,
 		instanceId = s_Entity.instanceId,
 		typeName = s_Entity.typeInfo.name,

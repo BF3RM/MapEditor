@@ -44,6 +44,11 @@ const BUILTIN_ENUMS: { [type: string]: IEnumOption[] } = {
 		{ name: 'ClientAndServer', value: 2 },
 		{ name: 'None', value: 3 },
 		{ name: 'Pipeline', value: 4 }
+	],
+	StreamRealm: [
+		{ name: 'None', value: 0 },
+		{ name: 'Client', value: 1 },
+		{ name: 'Both', value: 2 }
 	]
 };
 
@@ -116,22 +121,39 @@ export default Vue.extend({
 				return fromBuiltin.name;
 			}
 			// The live serializer names the value ($enumValue) when VEXT exposes the enum table;
-			// only an override (a bare number) can leave it unnamed.
+			// for the others and for an override (a bare number), created() looks the names up.
 			if (this.field.enumValue && Number(this.field.value) === this.currentValue) {
 				return this.field.enumValue.replace(this.enumTypeName + '_', '');
 			}
 			return String(this.currentValue);
 		}
 	},
+	watch: {
+		currentName: 'loadMissingName'
+	},
+	created() {
+		this.loadMissingName();
+	},
 	methods: {
+		loadMissingName() {
+			if (this.currentName === String(this.currentValue)) {
+				this.loadOptions();
+			}
+		},
+		loadOptions() {
+			if (this.loading || this.options.length !== 0) {
+				return;
+			}
+			this.loading = true;
+			loadEnum(this.enumTypeName).then((options) => {
+				this.options = options;
+				this.loading = false;
+			});
+		},
 		toggle() {
 			this.open = !this.open;
-			if (this.open && this.options.length === 0) {
-				this.loading = true;
-				loadEnum(this.enumTypeName).then((options) => {
-					this.options = options;
-					this.loading = false;
-				});
+			if (this.open) {
+				this.loadOptions();
 			}
 		},
 		pick(value: number) {

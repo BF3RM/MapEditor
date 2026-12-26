@@ -29,12 +29,17 @@ node "$HERE/ancestry.test.mjs" "$OUT/Ancestry.js"
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/MiniBrush.ts"
 node "$HERE/mini_brush.test.mjs" "$OUT/MiniBrush.js"
 FAIL=0
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/SoundAssets.ts"
+node "$HERE/sound_assets.test.mjs" "$OUT/SoundAssets.js" || FAIL=1
 node "$HERE/structural_overrides.test.mjs" "$OUT/StructuralOverrides.js" || FAIL=1
+"$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/Collision.ts"
+node "$HERE/collision.test.mjs" "$OUT/Collision.js" "$OUT/StructuralOverrides.js" || FAIL=1
 node "$HERE/gizmo_handles.test.mjs" "$OUT/GizmoHandles.js" || FAIL=1
 node "$HERE/focal_point.test.mjs" "$OUT/FocalPoint.js" || FAIL=1
 node "$HERE/web_updates.test.mjs" "$OUT/WebUpdates.js" || FAIL=1
 node "$HERE/gameface_css.test.mjs" "$WEBUI/src" || FAIL=1
 node "$HERE/failed_command.test.mjs" "$WEBUI/src" || FAIL=1
+node "$HERE/ebx_undo.test.mjs" "$WEBUI/src" || FAIL=1
 
 "$TSC" --target es2019 --module commonjs --strict --outDir "$OUT" "$WEBUI/src/script/modules/ListWindow.ts"
 node "$HERE/list_window.test.mjs" "$OUT/ListWindow.js" || FAIL=1

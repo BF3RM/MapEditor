@@ -94,7 +94,7 @@
 	</WindowComponent>
 </template>
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import WindowComponent from './WindowComponent.vue';
 import { IVehiclePart, IVehiclePartOp, VehiclePartDescribeMessage, VehiclePartEditMessage } from '@/script/messages/MessagesIndex';
 import { signals } from '@/script/modules/Signals';
