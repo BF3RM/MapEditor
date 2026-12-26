@@ -6,25 +6,12 @@
 				<div class="label">Brush</div>
 				<div class="value">
 					<span v-if="painting" class="painting">Painting</span>
-					<span v-else-if="checking" class="muted">Checking terrain...</span>
 					<span v-else>{{ strokeCount }} {{ strokeCount === 1 ? 'stroke' : 'strokes' }}</span>
 				</div>
 				<div class="action" :class="{ on: active }" @click="toggleActive">{{ active ? 'On' : 'Off' }}</div>
 			</div>
-			<div v-if="warning" class="warning" :class="{ flash: flashing }">
-				<div>{{ warning }}</div>
-				<div v-if="serverFrozen" class="warning-actions">
-					<span v-if="boot">Armed: "{{ boot.projectName }}" loads with the next server start.</span>
-					<div
-						v-if="project !== null && (!boot || boot.id !== project)"
-						class="action"
-						@click="armBoot(project)"
-					>
-						Load this project at the next server start
-					</div>
-					<span v-if="project === null">Save the project first (File &gt; Save as).</span>
-					<div v-if="boot" class="action" @click="armBoot(-1)">Disarm</div>
-				</div>
+			<div v-if="testing" class="warning">
+				The brush is off while a Test Build runs. Return to Editing to change the terrain.
 			</div>
 		</div>
 
@@ -344,7 +331,6 @@ import type { CatalogItem } from '@/script/modules/AssetCatalog';
 import { liveShaders } from '@/script/modules/AssetSession';
 import { texturePreview } from '@/script/modules/ShaderTextures';
 import { openShader } from '@/script/modules/SurfaceLibrary';
-import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import { FILE, authorFiles, folderNotes, readAuthorFiles } from './Weapon/AuthorFiles';
@@ -403,17 +389,7 @@ export default class TerrainDocument extends Vue {
 	strokes: ITerrainStroke[] = [];
 	strokesShown = STROKES_SHOWN;
 	selectedStroke: string | null = null;
-	clientLive: boolean | null = null;
-	serverLive: boolean | null = null;
-	clientFrozen = false;
-	serverFrozen = false;
 	layerHidden = false;
-	levelLoads = 0;
-	serverLevelLoads = 0;
-	projectCount: number | null = null;
-	boot: { id: number; projectName: string } | null = null;
-	project: number | null = null;
-	flashing = false;
 	ops = TERRAIN_OPS;
 	materialColor = materialColor;
 	testing = false;
@@ -433,9 +409,8 @@ export default class TerrainDocument extends Vue {
 	preview: ITerrainReply | null = null;
 	imported = '';
 
-	private flashTimer: any = null;
 	private texturesTimer: any = null;
-	private boundChanged = this.onBrushChanged.bind(this);
+	private boundChanged = this.sync.bind(this);
 	private boundStrokes = this.onStrokes.bind(this);
 	private boundLevel = this.onLevelLoaded.bind(this);
 
@@ -751,10 +726,6 @@ export default class TerrainDocument extends Vue {
 		window.editor.terrainBrush.toggle();
 	}
 
-	armBoot(projectId: number) {
-		window.vext.SendMessage(new RequestBootProjectMessage(projectId));
-	}
-
 	private onStrokes() {
 		const strokes = Array.from(window.editor.terrainBrush.strokes.values());
 		this.strokeCount = strokes.length;
@@ -802,61 +773,7 @@ export default class TerrainDocument extends Vue {
 		this.painting = brush.isPainting;
 		this.testing = brush.testing;
 		this.selectedStroke = brush.selectedStroke;
-		const status = brush.status;
-		this.clientLive = status.clientLive;
-		this.serverLive = status.serverLive;
-		this.clientFrozen = status.clientFrozen;
-		this.serverFrozen = status.serverFrozen;
-		this.layerHidden = status.layerHidden;
-		this.levelLoads = status.levelLoads;
-		this.serverLevelLoads = status.serverLevelLoads;
-		this.projectCount = status.projectCount;
-		this.boot = status.boot;
-		this.project = status.project;
-	}
-
-	private onBrushChanged(change?: any) {
-		this.sync();
-		if (change && change.refused) {
-			this.flashing = true;
-			clearTimeout(this.flashTimer);
-			this.flashTimer = setTimeout(() => (this.flashing = false), 600);
-		}
-	}
-
-	/** The game measures whether terrain edits take on this level for each realm. */
-	get checking(): boolean {
-		return !this.clientFrozen && !this.serverFrozen && (this.clientLive !== true || this.serverLive !== true);
-	}
-
-	/** Why painting is off: VU applies terrain edits only on the first level a game process loads. */
-	get warning(): string {
-		if (this.testing) {
-			return 'The brush is off while a Test Build runs. Return to Editing to change the terrain.';
-		}
-		const pending =
-			this.projectCount !== null
-				? ' The loaded project has ' +
-				  this.projectCount +
-				  ' terrain stroke(s) that the server does not have. They stay saved with the project and apply when the server starts with it.'
-				: '';
-		if (this.serverFrozen) {
-			return (
-				'Terrain painting is off: the server can no longer change its terrain. VU applies terrain edits only on the first level a server process loads, and this one has loaded ' +
-				this.serverLevelLoads +
-				'.' +
-				pending +
-				' To edit terrain again, load the project at the next server start, restart the server and rejoin with a freshly started game.'
-			);
-		}
-		if (this.clientFrozen) {
-			return (
-				'Terrain painting is off for you: your game can no longer change or show terrain edits. It has loaded ' +
-				this.levelLoads +
-				' levels. The server and the other players are not affected. Restart your game and rejoin to edit terrain.'
-			);
-		}
-		return '';
+		this.layerHidden = brush.layerHidden;
 	}
 
 	get radiusText(): string {
@@ -1212,15 +1129,6 @@ export default class TerrainDocument extends Vue {
 	color: #ffd9a0;
 	font-size: 11px;
 	line-height: 1.35;
-}
-.warning.flash {
-	background-color: rgba(220, 120, 20, 0.75);
-}
-.warning-actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	margin-top: 4px;
 }
 .hint {
 	padding: 4px 0;

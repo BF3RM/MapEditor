@@ -221,7 +221,7 @@ function DataBaseManager:SaveProjectHeader(p_ProjectName, p_MapName, p_GameModeN
 		return false, "Failed to save Project - header.timeStamp is invalid: " .. tostring(p_TimeStamp)
 	end
 
-	-- A save of an existing project keeps its header id (the armed boot project refers to it) and replaces its rows.
+	-- A save of an existing project keeps its header id and replaces its rows.
 	-- The unique index on the name is never created (SQL:Query runs only the first statement of the create query),
 	-- so older databases can hold several headers of one name: the newest is kept, the others go.
 	local s_Rows = SQL:Query('SELECT id FROM ' .. m_DB_Header_Table_Name .. ' WHERE ' .. m_ProjectName_Text_Column_Name ..

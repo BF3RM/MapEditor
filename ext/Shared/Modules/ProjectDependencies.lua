@@ -548,11 +548,7 @@ function ProjectDependencies:Set(p_Records)
 		end
 	end
 
-	-- At server start no level is loading yet: the first level's Level:LoadResources resolves them.
-	if SharedUtils:GetLevelName() ~= nil then
-		self:ResolveNew()
-	end
-
+	self:ResolveNew()
 	self:Send(nil)
 end
 

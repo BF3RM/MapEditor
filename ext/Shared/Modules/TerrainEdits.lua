@@ -15,15 +15,8 @@
 ---  RevertAll()                                  takes every edit back out
 ---  GetTerrainInfo() -> table|nil                the loaded heightfield's bounds and scale, nil without terrain
 ---The engine keeps one edit list per process and applies it to whatever terrain is loaded, also to terrain that
----loads later. A newer VU empties the list after Level:Destroy, VU build 21097 does not. On the dedicated server a ray of
----a script sees an edit at once. A client changes its heights at its next terrain update, one frame later.
----
----VU build 21097 only applies edits on the first level a process loads. A newer VU applies them on every level.
----projects.md asks for a measurement and not an assumption, so every level is PROBED:
----small edits are applied and the heights under them are measured, in the same frame and then on later
----frames until PROBE_WAIT has passed. IsLive() is nil until the probe answers, then true or false. A
----realm measured as not live is FROZEN: it keeps its layer equal to what the engine holds by refusing
----height strokes, so the layer a server sends a late joiner is what the server's physics has.
+---loads later. VU empties the list after Level:Destroy. On the dedicated server a ray of a script sees an edit at once.
+---A client changes its heights at its next terrain update, one frame later.
 ---
 ---Height edits are built from raise/lower "dabs" ({x, z, radius, delta}). A flatten dab has the height that it
 ---moves the ground toward as a fifth number. A STROKE (mouse down to mouse up) is an ordered list of dabs and is
@@ -52,18 +45,6 @@ TerrainEdits.MAX_DABS_PER_STROKE = 150
 TerrainEdits.MIN_RADIUS = 2.5
 TerrainEdits.MAX_RADIUS = 200
 
--- Seconds after Level:Loaded before this realm probes whether live edits take (TerrainEdits:ProbeLive)
-local PROBE_DELAY = 1.0
--- Seconds the probe edits may take to show up in a measured height. A client applies edits at its next
--- terrain update, so the probe waits over a few frames before it calls the realm frozen.
-local PROBE_WAIT = 1.0
-local PROBE_RADIUS = 10
-local PROBE_DELTA = 1
-local PROBE_MIN_CHANGE = 0.3
--- A map can have places where the dedicated server loads only coarse ground, which a small edit does not move. Half of
--- MP_003 is such a place. One point that moves is enough.
-local PROBE_POINTS = 20
-
 -- Ops that change heights live (ApplyHeightEdit).
 local HEIGHT_OPS = { raise = true, lower = true, flatten = true, smooth = true }
 local OTHER_OPS = { paint = true, color = true, material = true, heightmap = true }
@@ -78,26 +59,13 @@ function TerrainEdits:__init()
 
 	-- An extension reload drops this Lua state but not the engine's edits, which would then be
 	-- applied twice (orphans plus the re-sent layer). Start from a clean terrain.
-	self:RevertEngine()
+	TerrainEditing:RevertAll()
 
-	-- per process, never reset: how many levels this process has loaded (status lines only)
-	self.m_LevelLoads = 0
-	-- does an edit change this realm's terrain on the current level: nil = not measured yet
-	self.m_Live = nil
-	self.m_ProbeIn = nil
-	-- the probe edits waiting to show up: { points = a list of { id, x, z, before }, age }
-	self.m_Probe = nil
-	-- the current level has a loaded heightfield (TerrainEditing:GetTerrainInfo): nil = not known yet
-	self.m_HasTerrain = nil
 	-- set by CarryIntoNextLevel: the next Level:Destroy keeps the layer for the next level
 	self.m_Carry = false
-	-- strokes refused because this realm is frozen (a count for the status line)
-	self.m_Refused = 0
 
 	Events:Subscribe('Level:LoadResources', self, self.OnLoadResources)
-	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
-	Events:Subscribe('UpdateManager:Update', self, self.OnUpdatePass)
 end
 
 function TerrainEdits:ResetVars()
@@ -108,44 +76,15 @@ function TerrainEdits:ResetVars()
 	---Client only: [strokeId] = { engineIds = {...}, started = seconds } -- a brush's live preview of a
 	---stroke it is still painting or has sent and not yet seen come back.
 	self.m_Previews = {}
-	self.m_Available = nil
-end
-
----@return boolean
-function TerrainEdits:IsAvailable()
-	if self.m_Available == nil then
-		self.m_Available = TerrainEditing ~= nil and TerrainEditing.ApplyHeightEdit ~= nil
-	end
-
-	return self.m_Available
-end
-
-function TerrainEdits:RevertEngine()
-	if self:IsAvailable() then
-		pcall(function() TerrainEditing:RevertAll() end)
-	end
 end
 
 --- The editor's layer belongs to the level it was made on, so it is dropped -- unless a project load
 --- asked for it to be carried (CarryIntoNextLevel): then OnLoadResources gives it to the next level.
 function TerrainEdits:OnLevelDestroy()
 	local s_Count = #self.m_Order
-	local s_Frozen = self:IsFrozen()
-	self:EndProbe(nil)
-	self.m_Live = nil
-	self.m_ProbeIn = nil
-	self.m_HasTerrain = nil
 
 	for l_Id in pairs(self.m_Previews) do
 		self:DropPreview(l_Id)
-	end
-
-	if s_Frozen then
-		-- The probe measured that reverts do not reach the engine here, so the layer keeps matching
-		-- what the engine holds.
-		self.m_Carry = false
-		m_Logger:Write("Level destroyed: the " .. s_Count .. " terrain stroke(s) measured as frozen on this level stay")
-		return
 	end
 
 	if self.m_Carry then
@@ -154,7 +93,7 @@ function TerrainEdits:OnLevelDestroy()
 		return
 	end
 
-	self:RevertEngine()
+	TerrainEditing:RevertAll()
 	self:ResetVars()
 
 	if s_Count > 0 then
@@ -180,11 +119,6 @@ function TerrainEdits:ApplyAgainFrom(p_Index)
 	end
 end
 
-function TerrainEdits:OnLevelLoaded()
-	self.m_LevelLoads = self.m_LevelLoads + 1
-	self.m_ProbeIn = PROBE_DELAY
-end
-
 ---A project load: make p_Strokes this realm's layer NOW, on the level that is about to go, and keep
 ---it through the coming Level:Destroy for the next level. Returns SetLayer's counts.
 function TerrainEdits:CarryIntoNextLevel(p_Strokes)
@@ -192,218 +126,6 @@ function TerrainEdits:CarryIntoNextLevel(p_Strokes)
 	self.m_Carry = true
 
 	return s_Applied, s_Reverted, s_Failed
-end
-
----true / false: whether an edit changes this realm's terrain on the current level; nil: not known yet.
-function TerrainEdits:IsLive()
-	return self.m_Live
-end
-
----true when the probe measured that edits do not change this realm's terrain on this level.
-function TerrainEdits:IsFrozen()
-	return self.m_Live == false
-end
-
----The loaded heightfield's bounds and scale (TerrainEditing:GetTerrainInfo), or nil without terrain.
-function TerrainEdits:TerrainInfo()
-	if not self:IsAvailable() or TerrainEditing.GetTerrainInfo == nil then
-		return nil
-	end
-
-	return TerrainEditing:GetTerrainInfo()
-end
-
----The realm's terrain state for status lines: { live, frozen, terrain, levelLoads, count, buildOnly, refused }.
----buildOnly counts the heightmap strokes: the live terrain does not show them until a build.
-function TerrainEdits:Status()
-	local s_BuildOnly = 0
-
-	for _, l_Stroke in ipairs(self.m_Order) do
-		if not TerrainEdits.IsLiveOp(l_Stroke.op) then
-			s_BuildOnly = s_BuildOnly + 1
-		end
-	end
-
-	return { live = self.m_Live, frozen = self:IsFrozen(), terrain = self.m_HasTerrain, levelLoads = self.m_LevelLoads,
-		count = #self.m_Order, buildOnly = s_BuildOnly, refused = self.m_Refused }
-end
-
-local FROZEN_ERROR = 'terrain edits do not change the terrain on this level: the probe measured no height change ' ..
-	'(level %d of this game process)'
-
-function TerrainEdits:FrozenError()
-	return string.format(FROZEN_ERROR, self.m_LevelLoads)
-end
-
----Small edits at open terrain, on a spiral from the terrain's centre: the first points whose vertical ray hits the
----terrain first. Returns a list of { id, x, z, before }.
-local function ApplyProbe(p_Info)
-	local s_CenterX, s_CenterZ = 0, 0
-
-	if p_Info ~= nil then
-		s_CenterX, s_CenterZ = (p_Info.minX + p_Info.maxX) * 0.5, (p_Info.minZ + p_Info.maxZ) * 0.5
-	end
-
-	local s_Points = {}
-
-	for i = 0, 600 do
-		-- With the golden angle the points spread evenly around the centre.
-		local s_Angle, s_Distance = i * 2.4, 40 * math.sqrt(i)
-		local x, z = s_CenterX + s_Distance * math.cos(s_Angle), s_CenterZ + s_Distance * math.sin(s_Angle)
-		local s_Height, s_Kind = TerrainEdits.SampleHeight(x, z)
-
-		if s_Kind == 'terrain' then
-			table.insert(s_Points, { x = x, z = z, before = s_Height })
-		end
-
-		if #s_Points == PROBE_POINTS then
-			break
-		end
-	end
-
-	for _, l_Point in ipairs(s_Points) do
-		l_Point.id = TerrainEditing:ApplyHeightEdit(l_Point.x, l_Point.z, PROBE_RADIUS, PROBE_DELTA)
-	end
-
-	return s_Points
-end
-
-local function RevertProbe(p_Points)
-	for _, l_Point in ipairs(p_Points) do
-		if l_Point.id ~= nil and l_Point.id >= 0 then
-			TerrainEditing:RevertEdit(l_Point.id)
-		end
-	end
-end
-
----The first point whose height changed, or nil.
-local function ChangedPoint(p_Points)
-	for _, l_Point in ipairs(p_Points) do
-		local s_After = TerrainEdits.SampleHeight(l_Point.x, l_Point.z)
-
-		if s_After ~= nil and math.abs(s_After - l_Point.before) > PROBE_MIN_CHANGE then
-			return l_Point
-		end
-	end
-
-	return nil
-end
-
----Small edits at open terrain, measured and taken back out in the same frame (nothing is drawn in
----between). Only the dedicated server applies edits within the frame, so on a client this reads false
----even when edits work: the per-level probe (OnUpdatePass) also waits for later frames.
----@return boolean|nil changed (nil: no terrain found), number x, number z
-function TerrainEdits:ProbeLive()
-	if not self:IsAvailable() then
-		return false
-	end
-
-	local s_Points = ApplyProbe(self:TerrainInfo())
-
-	if #s_Points == 0 then
-		return nil
-	end
-
-	local s_Changed = ChangedPoint(s_Points)
-	RevertProbe(s_Points)
-
-	local s_Point = s_Changed or s_Points[1]
-
-	return s_Changed ~= nil, s_Point.x, s_Point.z
-end
-
-function TerrainEdits:StartProbe()
-	if not self:IsAvailable() then
-		self:SetLive(false)
-		return
-	end
-
-	local s_Info = self:TerrainInfo()
-	self.m_HasTerrain = s_Info ~= nil
-
-	if s_Info == nil then
-		m_Logger:Write("This level has no loaded terrain: terrain editing is unavailable")
-		self:SetLive(nil)
-		return
-	end
-
-	local s_Points = ApplyProbe(s_Info)
-
-	if #s_Points == 0 then
-		m_Logger:Warning("Terrain probe found no open terrain near the level centre; edits stay unmeasured")
-		self:SetLive(nil)
-		return
-	end
-
-	self.m_Probe = { points = s_Points, age = 0 }
-
-	if ChangedPoint(s_Points) ~= nil then
-		self:EndProbe(true)
-	end
-end
-
----Takes the probe edits back out and records the result (nil: just cancel).
-function TerrainEdits:EndProbe(p_Live)
-	local s_Probe = self.m_Probe
-
-	if s_Probe == nil then
-		return
-	end
-
-	self.m_Probe = nil
-	RevertProbe(s_Probe.points)
-
-	if p_Live == nil then
-		return
-	end
-
-	if p_Live then
-		m_Logger:Write(string.format("Terrain edits live on this level (level %d of this process, probe took %.2f s)",
-			self.m_LevelLoads, s_Probe.age))
-	else
-		m_Logger:Warning(string.format("Terrain edits do not change the terrain on this level (level %d of this " ..
-			"process, probed at %d points for %.1f s). Height strokes are refused here.", self.m_LevelLoads, #s_Probe.points,
-			s_Probe.age))
-	end
-
-	self:SetLive(p_Live)
-end
-
-function TerrainEdits:SetLive(p_Live)
-	self.m_Live = p_Live
-
-	if self.OnLiveChanged ~= nil then
-		self.OnLiveChanged(p_Live)
-	end
-end
-
-function TerrainEdits:OnUpdatePass(p_Delta, p_Pass)
-	if p_Pass ~= UpdatePass.UpdatePass_PreSim then
-		return
-	end
-
-	if self.m_Probe ~= nil then
-		self.m_Probe.age = self.m_Probe.age + p_Delta
-
-		if ChangedPoint(self.m_Probe.points) ~= nil then
-			self:EndProbe(true)
-		elseif self.m_Probe.age >= PROBE_WAIT then
-			self:EndProbe(false)
-		end
-
-		return
-	end
-
-	if self.m_ProbeIn == nil then
-		return
-	end
-
-	self.m_ProbeIn = self.m_ProbeIn - p_Delta
-
-	if self.m_ProbeIn <= 0 then
-		self.m_ProbeIn = nil
-		self:StartProbe()
-	end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -489,10 +211,6 @@ end
 ---@param p_Stroke table the stroke of the dabs
 ---@return table|nil engineIds, string|nil error
 function TerrainEdits:ApplyDabs(p_Dabs, p_Stroke)
-	if not self:IsAvailable() then
-		return nil, 'TerrainEditing is not available on this VU build'
-	end
-
 	local s_Ids = {}
 
 	for _, l_Dab in ipairs(p_Dabs) do
@@ -638,13 +356,6 @@ function TerrainEdits:ApplyStroke(p_Stroke, p_Id)
 		return true
 	end
 
-	if self:IsFrozen() then
-		-- ApplyHeightEdit would return ids and change nothing: do not record an edit that does not exist.
-		self:DropPreview(s_Stroke.id)
-		self.m_Refused = self.m_Refused + 1
-		return false, self:FrozenError(), 'frozen'
-	end
-
 	local s_Ids, s_ApplyErr = self:ApplyDabs(s_Dabs, s_Stroke)
 
 	if s_Ids == nil then
@@ -661,7 +372,6 @@ function TerrainEdits:ApplyStroke(p_Stroke, p_Id)
 	return true
 end
 
----@return boolean ok, string|nil error
 function TerrainEdits:RevertStroke(p_Id)
 	local s_Id = tostring(p_Id or ''):upper()
 	self:DropPreview(s_Id)
@@ -670,13 +380,7 @@ function TerrainEdits:RevertStroke(p_Id)
 
 	if s_Entry == nil then
 		-- Not applied here (already reverted, or never reached this realm): nothing to take out.
-		return true
-	end
-
-	if self:IsFrozen() and #s_Entry.engineIds > 0 then
-		-- RevertEdit would say true and leave the stroke in the terrain.
-		self.m_Refused = self.m_Refused + 1
-		return false, self:FrozenError(), 'frozen'
+		return
 	end
 
 	local s_Missing = self:RevertIds(s_Entry.engineIds)
@@ -686,8 +390,6 @@ function TerrainEdits:RevertStroke(p_Id)
 	if s_Missing > 0 then
 		m_Logger:Warning("RevertStroke " .. s_Id .. ": " .. s_Missing .. " engine edit(s) were already gone")
 	end
-
-	return true
 end
 
 ---Make this realm's layer exactly p_Strokes (late join, project load). The strokes that both start with stay as
@@ -695,18 +397,6 @@ end
 ---@return integer applied, integer reverted, integer failed
 function TerrainEdits:SetLayer(p_Strokes)
 	local s_Applied, s_Reverted, s_Failed = 0, 0, 0
-
-	if self:IsFrozen() then
-		-- Count what would have to change; change nothing (the engine would not).
-		if not self:SameLayer(p_Strokes) then
-			s_Failed = 1
-			m_Logger:Warning("SetLayer: this realm's terrain is frozen (" .. self:FrozenError() .. "); it keeps its " ..
-				#self.m_Order .. " stroke(s) instead of the " .. #(p_Strokes or {}) .. " asked for")
-		end
-
-		return 0, 0, s_Failed
-	end
-
 	local s_Same = 0
 
 	for i, l_Stroke in ipairs(p_Strokes or {}) do
@@ -756,21 +446,6 @@ function TerrainEdits:Count()
 	return #self.m_Order
 end
 
----Whether p_Strokes is exactly the layer this realm has (same stroke ids; order does not matter).
-function TerrainEdits:SameLayer(p_Strokes)
-	local s_Count = 0
-
-	for _, l_Stroke in ipairs(p_Strokes or {}) do
-		if type(l_Stroke) ~= 'table' or self.m_Applied[tostring(l_Stroke.id or ''):upper()] == nil then
-			return false
-		end
-
-		s_Count = s_Count + 1
-	end
-
-	return s_Count == #self.m_Order
-end
-
 function TerrainEdits:IsApplied(p_Id)
 	return self.m_Applied[tostring(p_Id or ''):upper()] ~= nil
 end
@@ -781,7 +456,7 @@ end
 ---Add p_D to the preview of a dab of a stroke that is being painted.
 ---@return boolean
 function TerrainEdits:PreviewDab(p_Stroke, p_Dab, p_D)
-	if not self:IsAvailable() or p_D == 0 or self:IsFrozen() then
+	if p_D == 0 then
 		return false
 	end
 

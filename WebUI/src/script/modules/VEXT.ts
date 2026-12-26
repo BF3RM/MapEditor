@@ -131,7 +131,6 @@ export default class VEXTInterface {
 			TerrainStrokeFinished: (stroke: any) => editor.terrainBrush.onStrokeFinished(stroke),
 			SetTerrainLayer: (strokes: any) => editor.terrainBrush.setLayer(strokes),
 			TerrainStatus: (status: any) => editor.terrainBrush.onStatus(status),
-			TerrainPaintRefused: () => editor.terrainBrush.onPaintRefused(),
 			TerrainReport: (report: any) => editor.terrainBrush.onReport(report),
 			TerrainProbeResult: (result: any) => {
 				(window as any).__terrainProbe = result;

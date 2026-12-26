@@ -23,8 +23,8 @@ Use MapEditor `origin/release/rc-1` at `b6b458d6db58c75e1167bc3482c6e7657492b401
 | Brush settings, shortcuts and stroke encoding | `WebUI/src/script/modules/TerrainBrush.ts` and `WebUI/src/script/components/EditorComponents/TerrainDocument.vue` |
 | Game ray, height sampling, ring and live dab preview | `ext/Client/TerrainBrush.lua` |
 | Apply and undo commands | `WebUI/src/script/commands/TerrainStrokeCommand.ts` and `ext/Shared/Modules/CommandActions.lua` |
-| Validation, per-process edit handles and probe | `ext/Shared/Modules/TerrainEdits.lua` |
-| Late join, server status, save, load and import | `ext/Server/TerrainEditManager.lua` and `ext/Server/ProjectManager.lua` |
+| Validation and edit handles | `ext/Shared/Modules/TerrainEdits.lua` |
+| Late join, save, load and import | `ext/Server/TerrainEditManager.lua` and `ext/Server/ProjectManager.lua` |
 | Header, placements and blueprint tables | `ext/Server/DataBaseManager.lua` |
 | Saved asset recipes | `ext/Server/AssetManager.lua` |
 
@@ -190,7 +190,7 @@ Keep the previous build available while a new build runs or after it fails. A do
 
 - Place a shared building on Caspian Border. Move it in Rush alone. Save and reload Conquest, then Rush. Verify each position in the preview and the built mod. Reset the Rush override and confirm both modes use the shared position. An asset-only build has no preview level assignment.
 - Paint Raise, Lower, Flatten and Smooth. Compare heights at the same points in game, on the server and on a late client. Undo, redo, save, load and reconnect. Verify matching values and no double application. Repeat with a long drag across the 150-dab boundary.
-- Load an older project, then a different project after a level reload. Compare **Visible** and **Saved**. Save while frozen and verify the pending layer, including an empty one, survives the next start. No application of one map's positions on another.
+- Load an older project, then a different project after a level reload. Compare **Visible** and **Saved**. No application of one map's positions on another.
 - Fail a terrain insert during a save. The previous revision, header id, object changes and terrain rows remain intact. Reopen after a successful save. Save As must not move rows out of the source project.
 - Promote an old save to a checkpoint. Exceed the history limit during export. Reopen the archive and verify that the checkpoint, the saves retained at export start and pending work remain distinct. Confirm that shared source files survive expiry of one reference.
 - Start a build of revision A, save B while it runs, and inspect the manifest. The build contains only A. Reject a missing blob, unresolved blueprint and unsupported terrain target independently. Check the original game data and last successful output are unchanged.

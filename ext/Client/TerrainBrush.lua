@@ -56,54 +56,18 @@ end
 
 function TerrainBrush:__init()
 	self:ResetVars()
-	-- the server's terrain state (TerrainEditManager:Status): { live, frozen, levelLoads, count, projectCount, boot }
-	self.m_Server = {}
-	-- this realm's per-level probe finished (TerrainEdits:ProbeLive): tell the toolbar
-	TerrainEdits.OnLiveChanged = function() self:SendStatus() end
 
 	Events:Subscribe('MapEditor:TerrainRequest', self, self.OnRequest)
 	NetEvents:Subscribe('MapEditor:TerrainReply', self, self.OnReply)
 end
 
----MapEditor:TerrainServerStatus: the server's own terrain state (its probe of the level it is on, and
----whether a loaded project's terrain is waiting for a server start).
-function TerrainBrush:OnServerStatus(p_Json)
-	local s_Ok, s_Msg = pcall(function() return json.decode(p_Json) end)
-
-	if s_Ok and type(s_Msg) == 'table' then
-		self.m_Server = s_Msg
-		self:SendStatus()
-	end
-end
-
----Whether a stroke painted now would reach the terrain everywhere: false + why otherwise. Height strokes
----need both this game and the server measured live on this level (TerrainEdits:ProbeLive).
----@return boolean, string|nil 'server' | 'client' (frozen), 'pending' (not measured yet), 'layer' | 'color' |
----'material'
+---Whether a layer, a color or a material is chosen when the brush needs one.
 function TerrainBrush:CanPaint()
 	local s_Op = self:Op()
 
-	if s_Op == 'paint' then
-		return self.m_Settings.layer ~= nil, 'layer'
-	elseif s_Op == 'color' then
-		return self.m_Settings.color ~= nil, 'color'
-	elseif s_Op == 'material' then
-		return self.m_Settings.material ~= nil, 'material'
-	end
-
-	if self.m_Server.frozen == true then
-		return false, 'server'
-	end
-
-	if TerrainEdits:IsFrozen() then
-		return false, 'client'
-	end
-
-	if self.m_Server.live ~= true or TerrainEdits:IsLive() ~= true then
-		return false, 'pending'
-	end
-
-	return true
+	return (s_Op ~= 'paint' or self.m_Settings.layer ~= nil) and
+		(s_Op ~= 'color' or self.m_Settings.color ~= nil) and
+		(s_Op ~= 'material' or self.m_Settings.material ~= nil)
 end
 
 function TerrainBrush:ResetVars()
@@ -132,8 +96,6 @@ end
 
 function TerrainBrush:OnLevelDestroy()
 	self:ResetVars()
-	-- the server says again once this client is in (ClientReady -> TerrainEditManager:SendLayerTo)
-	self.m_Server = {}
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -227,15 +189,7 @@ function TerrainBrush:OnPaint(p_Json)
 	self.m_Invert = s_Paint.invert == true
 
 	if s_Paint.down == true then
-		local s_Can, s_Why = self:CanPaint()
-
-		if self.m_Active and not s_Can then
-			-- the toolbar already says so; say it again where the click went
-			WebUpdater:AddUpdate('TerrainPaintRefused', { why = s_Why }, true)
-			self:SendStatus()
-		elseif self.m_Active then
-			self.m_Painting = true
-		end
+		self.m_Painting = self.m_Active and self:CanPaint()
 	else
 		self.m_Painting = false
 		self:EndStroke()
@@ -285,6 +239,10 @@ function TerrainBrush:UpdateLayerHidden()
 		self.m_LayerHidden = s_Hidden
 		self:SendStatus()
 	end
+end
+
+function TerrainBrush:SendStatus()
+	WebUpdater:AddUpdate('TerrainStatus', { layerHidden = self.m_LayerHidden }, true)
 end
 
 ---The first point of the terrain on a ray, also behind objects.
@@ -830,28 +788,6 @@ function TerrainBrush:OnLayer(p_Json)
 	self:SendStatus()
 end
 
----Whether edits take on this level, here and on the server (the per-level probe, TerrainEdits.lua):
----the toolbar says so instead of letting strokes vanish silently.
-function TerrainBrush:SendStatus()
-	local s_Server = self.m_Server or {}
-
-	WebUpdater:AddUpdate('TerrainStatus', {
-		clientLive = TerrainEdits:IsLive(),
-		clientFrozen = TerrainEdits:IsFrozen(),
-		layerHidden = self.m_LayerHidden,
-		levelLoads = TerrainEdits.m_LevelLoads,
-		terrain = TerrainEdits.m_HasTerrain,
-		serverLive = s_Server.live,
-		serverFrozen = s_Server.frozen,
-		serverLevelLoads = s_Server.levelLoads,
-		serverCount = s_Server.count,
-		buildOnly = s_Server.buildOnly,
-		projectCount = s_Server.projectCount,
-		boot = s_Server.boot,
-		project = s_Server.project,
-	}, true)
-end
-
 --- The WebUI finished booting (it boots on the first F1, usually after the layer arrived).
 function TerrainBrush:OnUIReady()
 	WebUpdater:AddUpdate('SetTerrainLayer', TerrainEdits:Strokes(), true)
@@ -904,7 +840,6 @@ function TerrainBrush:OnReport()
 	end
 
 	WebUpdater:AddUpdate('TerrainReport', {
-		available = TerrainEdits:IsAvailable(),
 		active = self.m_Active,
 		editorOpen = self:IsEditorOpen(),
 		op = self:Op(),
@@ -913,11 +848,6 @@ function TerrainBrush:OnReport()
 		hit = s_Hit ~= nil and { x = s_Hit.x, y = s_Hit.y, z = s_Hit.z } or nil,
 		painting = self.m_Painting,
 		drawnFrames = self.m_DrawnFrames,
-		clientLive = TerrainEdits:IsLive(),
-		clientFrozen = TerrainEdits:IsFrozen(),
-		serverLive = self.m_Server.live,
-		serverFrozen = self.m_Server.frozen,
-		levelLoads = TerrainEdits.m_LevelLoads,
 		strokesSent = self.m_StrokesSent,
 		previews = s_Previews,
 		layer = s_Ids,
@@ -941,24 +871,7 @@ function TerrainBrush:OnProbe(p_Json)
 		end
 	end
 
-	-- { test = {x, z, r, d} }: one raw engine edit on this client, measured and taken back out
-	local s_Test = nil
-
-	if s_Ok and type(s_Req) == 'table' and type(s_Req.test) == 'table' and TerrainEdits:IsAvailable() then
-		local x, z = tonumber(s_Req.test[1]), tonumber(s_Req.test[2])
-		local r, d = tonumber(s_Req.test[3]) or 12, tonumber(s_Req.test[4]) or 3
-
-		if x ~= nil and z ~= nil then
-			local s_Before = TerrainEdits.SampleHeight(x, z)
-			local s_Id = TerrainEditing:ApplyHeightEdit(x, z, r, d)
-			local s_After = TerrainEdits.SampleHeight(x, z)
-			local s_Reverted = TerrainEditing:RevertEdit(s_Id)
-			s_Test = { before = s_Before, after = s_After, back = TerrainEdits.SampleHeight(x, z), id = s_Id,
-				reverted = s_Reverted }
-		end
-	end
-
-	WebUpdater:AddUpdate('TerrainProbeResult', { heights = s_Out, test = s_Test, tag = s_Ok and s_Req and s_Req.tag or nil })
+	WebUpdater:AddUpdate('TerrainProbeResult', { heights = s_Out, tag = s_Ok and s_Req and s_Req.tag or nil })
 end
 
 TerrainBrush = TerrainBrush()

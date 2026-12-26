@@ -26,7 +26,6 @@ function MessageActions:RegisterVars()
 	self.RequestDeleteProjectMessage = self.RequestDeleteProject
 	self.RequestProjectDataMessage = self.RequestProjectData
 	self.RequestImportProjectMessage = self.RequestImportProject
-	self.RequestBootProjectMessage = self.RequestBootProject
 	self.RemoveDependencyMessage = self.RemoveDependency
 	self.ListDependenciesMessage = self.ListDependencies
 	-- Editor-authored blueprint assets (server-side AssetManager). Each message is forwarded as one
@@ -119,14 +118,6 @@ end
 function MessageActions:RequestLoadProject(p_Message)
 	m_Logger:Write("Load requested: " .. p_Message.projectId)
 	NetEvents:SendLocal("ProjectManager:RequestProjectLoad", p_Message.projectId)
-	return CARResponseType.Success
-end
-
----Arm (projectId) or disarm (-1) the project the next server start loads with its first level.
----@param p_Message IMessage
----@return integer
-function MessageActions:RequestBootProject(p_Message)
-	NetEvents:SendLocal("ProjectManager:RequestBootProject", tonumber(p_Message.projectId) or -1)
 	return CARResponseType.Success
 end
 

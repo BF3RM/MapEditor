@@ -22,19 +22,11 @@ local LIVE_RECORDS = { WeaponModelsProject, WeaponMotionsProject, GameplayProjec
 -- 0.3.0: the uses of the first prefabs are placed assets (SaveConverter).
 local SAVE_VERSION = "0.3.0"
 
--- One row: the project this server loads with its FIRST level the next time it starts (one-shot).
--- VU's TerrainEditing changes the terrain on a process's first level only (TerrainEdits.lua), so a
--- project's terrain becomes editable again only through a server start with that project loaded then.
-local BOOT_TABLE = 'mapeditor_boot_project'
-
 function ProjectManager:__init()
 	m_Logger:Write("Initializing ProjectManager")
 
 	self.m_CurrentProjectHeader = nil -- dont reset this, is required info for map restart
 	self.m_ProjectLoadingState = ProjectLoadingState.Loaded
-	-- the project armed for the next server start (GetBootProject), and the one this start is loading
-	self.m_BootProject = nil
-	self.m_BootLoading = nil
 	-- the name of the player who loaded the project, until the level runs for that player
 	self.m_EditorPlayer = nil
 
@@ -44,106 +36,6 @@ function ProjectManager:__init()
 
 	self:RegisterVars()
 	self:RegisterEvents()
-	-- TakeBootProject runs from MapEditorServer:__init, once DataBaseManager exists
-end
-
--- ---------------------------------------------------------------------------------------------
--- The project a server start loads with its first level
-
-function ProjectManager:BootTable()
-	pcall(function() SQL:Open() end)
-
-	if not SQL:Query('CREATE TABLE IF NOT EXISTS ' .. BOOT_TABLE .. ' (id INTEGER PRIMARY KEY, project_id INTEGER)') then
-		m_Logger:Error('Failed to create ' .. BOOT_TABLE .. ': ' .. tostring(SQL:Error()))
-		return false
-	end
-
-	return true
-end
-
----Arm (p_ProjectId) or disarm (nil) the project the next server start loads with its first level.
----@return table|nil header of the armed project, string|nil error
-function ProjectManager:ArmBootProject(p_ProjectId)
-	if not self:BootTable() then
-		return nil, 'database'
-	end
-
-	SQL:Query('DELETE FROM ' .. BOOT_TABLE)
-	self.m_BootProject = nil
-
-	if p_ProjectId == nil then
-		m_Logger:Write('No project armed for the next server start')
-		return nil
-	end
-
-	local s_Id = math.tointeger(tonumber(p_ProjectId)) or math.floor(tonumber(p_ProjectId) or -1)
-	local s_Header = DataBaseManager:GetProjectHeader(s_Id)
-
-	if s_Header == nil then
-		return nil, 'no project ' .. tostring(p_ProjectId)
-	end
-
-	SQL:Query('INSERT INTO ' .. BOOT_TABLE .. ' (id, project_id) VALUES (1, ?)', s_Id)
-	self.m_BootProject = { id = s_Id, projectName = s_Header.projectName, mapName = s_Header.mapName }
-	m_Logger:Write('Project ' .. tostring(s_Header.projectName) .. ' (' .. s_Id .. ') armed for the next server start')
-
-	return s_Header
-end
-
----{ id, projectName, mapName } of the armed project, or nil.
-function ProjectManager:GetBootProject()
-	return self.m_BootProject
-end
-
----Server start: take the armed project (and disarm it: one start only, so a project that fails to
----load cannot take every later start down with it) and load it with this first level -- the only
----level on which its terrain can be applied and edited. The header is set before the level's
----bundles load, so EditorCommon mounts the bundles it needs, exactly as a reload would.
-function ProjectManager:TakeBootProject()
-	if not self:BootTable() then
-		return
-	end
-
-	local s_Rows = SQL:Query('SELECT project_id FROM ' .. BOOT_TABLE .. ' WHERE id = 1') or {}
-	local s_Id = s_Rows[1] and tonumber(s_Rows[1].project_id)
-
-	if s_Id == nil then
-		return
-	end
-
-	if SharedUtils:GetLevelName() ~= nil then
-		-- an extension reload in a running level, not a server start: the project stays armed for the start
-		local s_Header = DataBaseManager:GetProjectHeader(s_Id)
-		self.m_BootProject = s_Header and { id = s_Id, projectName = s_Header.projectName, mapName = s_Header.mapName } or nil
-		return
-	end
-
-	SQL:Query('DELETE FROM ' .. BOOT_TABLE)
-
-	local s_Project = DataBaseManager:GetProjectByProjectId(s_Id)
-
-	if s_Project == nil or s_Project.header == nil then
-		m_Logger:Error('The project armed for this server start (' .. tostring(s_Id) .. ') is not in the database')
-		return
-	end
-
-	self:SetCurrentProjectHeader(s_Project.header)
-	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
-	self.m_BootLoading = s_Id
-	ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(s_Id))
-	m_Logger:Write('Server start: loading project ' .. tostring(s_Project.header.projectName) .. ' (' .. s_Id .. ') with the first level')
-end
-
----Level:LoadResources: the first level of a start that loads a project gets the files of that project before its
----partitions load (what OnRequestProjectLoad does before a reload).
-function ProjectManager:OnLoadResources()
-	if self.m_BootLoading ~= nil then
-		local s_Project = self:ExportProject(self.m_BootLoading) or {}
-		StagedBundles:Restore(s_Project)
-		MapProjectRecords:Restore(s_Project)
-		ProjectObjectsRecords:Restore(s_Project)
-		self.m_BootLoading = nil
-	end
 end
 
 function ProjectManager:RegisterVars()
@@ -173,24 +65,6 @@ function ProjectManager:RegisterEvents()
 	NetEvents:Subscribe('ClientTransactionManager:ClientReady', self, self.OnClientReady)
 	NetEvents:Subscribe('ProjectManager:RequestProjectDelete', self, self.OnRequestProjectDelete)
 	NetEvents:Subscribe('ProjectManager:RequestProjectImport', self, self.OnRequestProjectImport)
-	NetEvents:Subscribe('ProjectManager:RequestBootProject', self, self.OnRequestBootProject)
-end
-
----A player arms (projectId) or disarms (nil / -1) the project the next server start loads.
-function ProjectManager:OnRequestBootProject(p_Player, p_ProjectId)
-	local s_Id = tonumber(p_ProjectId)
-
-	if s_Id ~= nil and s_Id < 0 then
-		s_Id = nil
-	end
-
-	local _, s_Err = self:ArmBootProject(s_Id)
-
-	if s_Err ~= nil then
-		m_Logger:Error('Arming project ' .. tostring(p_ProjectId) .. ' for the next server start: ' .. s_Err)
-	end
-
-	TerrainEditManager:SendStatus(nil)
 end
 
 function ProjectManager:OnLoadBundles(p_Bundles, p_Compartment)
@@ -878,8 +752,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 
 	if s_InPlace then
 		-- Nothing has been edited on this level and the project is for it: load onto it as it is, the
-		-- way a reload ends (PendingProjectLoad, next PreSim). No level load means this server and every
-		-- client keep editable terrain (VU: TerrainEditing works on a process's first level only).
+		-- way a reload ends (PendingProjectLoad, next PreSim).
 		m_Logger:Write('Loading project ' .. tostring(s_Project.header.projectName) .. ' onto the current level ' ..
 			'(nothing edited on it yet): no reload')
 		self.m_ProjectLoadingState = ProjectLoadingState.PendingProjectLoad
@@ -894,8 +767,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 	ProjectObjectsRecords:Restore(s_Project)
 	MapProject:UseChanges(s_Project.data)
 
-	-- Terrain edits too: VU only carries terrain edits that exist when a level goes down into the
-	-- next one (TerrainEdits.lua), so the project's layer goes in before the restart.
+	-- The terrain of the new level then has the strokes of the project from the start.
 	TerrainEditManager:CarryForProject(p_ProjectId)
 
 	if MapProject.InSave(s_Project) ~= nil then
@@ -1235,8 +1107,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 	end)
 
 	if s_Success then
-		-- The saved header as the database has it (id, timeStamp): the project list marks it current,
-		-- and the terrain status can offer it for the next server start.
+		-- The saved header as the database has it (id, timeStamp): the project list marks it current.
 		s_Header.id = s_HeaderId
 		self:SetCurrentProjectHeader(DataBaseManager:GetProjectHeader(s_HeaderId) or s_Header)
 
