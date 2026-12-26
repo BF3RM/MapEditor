@@ -141,25 +141,6 @@ export function usedMotions(document: WeaponDocumentState): UsedMotion[] {
 	return note ? (note.value as { motions: UsedMotion[] }).motions : [];
 }
 
-// The received motions in the place of game motions that the weapon never plays, with the controllers of those. An older
-// project can have them.
-export function unplayedMotions(document: WeaponDocumentState) {
-	const actions = gameMotions(document)?.actions;
-	if (!actions) return [];
-	const played = new Set(
-		actions
-			.flatMap(({ firstPerson, thirdPerson }) => [...firstPerson, ...thirdPerson])
-			.map((item) => item.controller)
-	);
-	const unplayed = usedMotions(document).filter(({ controller }) => !played.has(controller));
-	return (motions.received || [])
-		.map((motion) => ({
-			motion,
-			controllers: unplayed.filter((entry) => entry.motion === motion.id).map(({ controller }) => controller)
-		}))
-		.filter(({ controllers }) => controllers.length);
-}
-
 export function receivedMotion(id: string | undefined) {
 	return (motions.received || []).find((motion) => motion.id === id);
 }
@@ -178,27 +159,13 @@ export function replacements(document: WeaponDocumentState, controller: string) 
 		.sort((a, b) => a.rounds! - b.rounds!);
 }
 
-// The controllers that follow another one, by "Same as". A controller has false when the author chose something else for it.
-type MotionLinks = Record<string, string | false>;
+// The controllers that follow another one, by "Same as".
+type MotionLinks = Record<string, string>;
 
-// An older project has no note, so there "Fire while aiming" follows "Fire" when both have the same motions
-// (WeaponMotions:Links on the server).
 export function motionLinks(document: WeaponDocumentState): MotionLinks {
 	const guid = unlockGuid(document);
 	const note = gameplay.changes.find((change) => change.field === '@motionLinks' && change.instance === guid);
-	const links = { ...(note?.value as MotionLinks | undefined) };
-	const actions = gameMotions(document)?.actions || [];
-	const fire = actions.find(({ id }) => id === ':fire')?.firstPerson[0];
-	const aimed = actions.find(({ id }) => id === ':aimedFire')?.firstPerson || [];
-	const ids = (motion: WeaponMotion) =>
-		replacements(document, motion.controller)
-			.map(({ id }) => id)
-			.join();
-	for (const motion of aimed) {
-		if (fire && links[motion.controller] === undefined && ids(fire) && ids(motion) === ids(fire))
-			links[motion.controller] = fire.controller;
-	}
-	return links;
+	return { ...(note?.value as MotionLinks | undefined) };
 }
 
 // The one of them that the preview shows. As in the game it is the version for the nearest number of rounds.
@@ -304,7 +271,7 @@ export function chooseMotion(
 	const used = usedMotions(document).filter((entry) => !controllers.includes(entry.controller) || stays(entry));
 	if (chosen) used.push(...controllers.map((controller) => ({ controller, motion: chosen })));
 	const links = motionLinks(document);
-	for (const controller of controllers) links[controller] = false;
+	for (const controller of controllers) delete links[controller];
 	return changeMotions(document, used, links, (chosen ? 'Change motion: ' : 'Restore motion: ') + label);
 }
 

@@ -498,7 +498,7 @@ function WeaponReceive:FindActions(p_File, p_Before, p_After)
 			return
 		end
 
-		p_File.links = WeaponMotions:Links(p_File.weapon, p_Actions, p_Before)
+		p_File.links = WeaponMotions:Links(p_File.weapon)
 
 		for _, l_Motion in ipairs(s_New) do
 			local s_Action = l_Motion.action
@@ -513,7 +513,7 @@ function WeaponReceive:FindActions(p_File, p_Before, p_After)
 				source = l_Motion.source }) or {}) do
 				-- The author made a motion for an action that followed another one.
 				if p_File.links[l_Controller] then
-					p_File.links[l_Controller] = false
+					p_File.links[l_Controller] = nil
 					p_After = WeaponMotions:Without(p_After, l_Controller)
 				end
 

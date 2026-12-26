@@ -12,7 +12,7 @@ import WeaponLoadout from './WeaponLoadout.vue';
 import WeaponModelPart from './WeaponModelPart.vue';
 import { isModelChanged, modelName, modelState } from './WeaponModels';
 import type { ModelUse } from './WeaponModels';
-import { unplayedMotions, usedMotions } from './WeaponMotions';
+import { usedMotions } from './WeaponMotions';
 import WeaponMotions from './WeaponMotions.vue';
 import WeaponMotionTimeline from './WeaponMotionTimeline.vue';
 import WeaponSettings from './WeaponSettings.vue';
@@ -161,7 +161,6 @@ export const weaponParts: WeaponPart[] = [
 			return length ? length + ' replaced' : '';
 		},
 		changed: (document) => usedMotions(document).length > 0,
-		attention: (document) => unplayedMotions(document).length > 0,
 		details: [WeaponMotions],
 		lower: WeaponMotionTimeline
 	},

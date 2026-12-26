@@ -105,19 +105,6 @@
 				</template>
 			</template>
 
-			<template v-if="unplayed.length">
-				<div class="section">Never played</div>
-				<div class="muted shared">
-					These replace motions of the game that this weapon never plays, so they have no effect there.
-				</div>
-				<div v-for="{ motion, controllers } in unplayed" :key="'unplayed' + motion.id" class="row">
-					<div class="unused">
-						{{ motionName(motion) }}
-						<div class="muted">{{ viewLabels[motion.view] }}</div>
-					</div>
-					<div class="button" :class="{ off: building }" @click="remove(motion, controllers)">Remove</div>
-				</div>
-			</template>
 			<template v-if="unused.length">
 				<div class="section">Not used yet</div>
 				<div v-for="text in missing" :key="text" class="muted shared">{{ text }}</div>
@@ -183,7 +170,6 @@ import {
 	sentMotions,
 	shownReplacement,
 	stanceLabels,
-	unplayedMotions,
 	unusedMotions,
 	usedMotions,
 	viewLabels
@@ -295,10 +281,6 @@ export default class WeaponMotions extends Vue {
 
 	get unused() {
 		return unusedMotions(this.document);
-	}
-
-	get unplayed() {
-		return unplayedMotions(this.document);
 	}
 
 	// Why "Use for..." does not list every action.
@@ -622,10 +604,6 @@ export default class WeaponMotions extends Vue {
 			const [followed] = motionsOf(other, this.viewOf(list[0]));
 			followMotion(this.document, controllers, followed.controller, label);
 		} else chooseMotion(this.document, controllers, value === original ? undefined : value, label, rounds);
-	}
-
-	remove(motion: SentMotion, controllers: string[]) {
-		chooseMotion(this.document, controllers, undefined, motionName(motion));
 	}
 
 	use(motion: SentMotion, id: string) {

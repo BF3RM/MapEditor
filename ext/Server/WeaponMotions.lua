@@ -15,7 +15,7 @@
 ---play a sound: { name, event, time } each.
 ---
 ---The note 'motionLinks' has the controllers that follow another one ("Same as" on the page Motions): { [controller] = the
----controller that it follows, or false when the author chose something else }.
+---controller that it follows }.
 WeaponMotions = class 'WeaponMotions'
 
 ---@type Logger
@@ -247,45 +247,9 @@ function WeaponMotions:Of(p_Weapon)
 	return s_Build ~= nil and s_Build.motions or {}
 end
 
----The motions of one controller, as a text to compare.
-local function m_MotionsOf(p_Motions, p_Controller)
-	local s_Ids = {}
-
-	for _, l_Entry in ipairs(p_Motions) do
-		if l_Entry.controller == p_Controller then
-			table.insert(s_Ids, l_Entry.motion)
-		end
-	end
-
-	table.sort(s_Ids)
-
-	return table.concat(s_Ids, ' ')
-end
-
----The links of a weapon, as in the note. An older project has none, so there "Fire while aiming" follows "Fire" when both have
----the same motions (motionLinks in WeaponMotions.ts).
----@param p_Actions table from Actions
----@param p_Motions table as in Of
-function WeaponMotions:Links(p_Weapon, p_Actions, p_Motions)
-	local s_Links = GameplayEdits:NoteValue(p_Weapon, LINKS) or {}
-	local s_Fire = nil
-
-	for _, l_Clip in ipairs(p_Actions) do
-		if l_Clip.action == 'fire' and l_Clip.views[1] == 'firstPerson' and type(l_Clip.attachment) ~= 'string' then
-			s_Fire = s_Fire or l_Clip.controller
-		end
-	end
-
-	local s_Motions = m_MotionsOf(p_Motions, s_Fire)
-
-	for _, l_Clip in ipairs(p_Actions) do
-		if l_Clip.action == 'aimedFire' and type(l_Clip.attachment) ~= 'string' and s_Links[l_Clip.controller] == nil and s_Motions ~= ''
-			and m_MotionsOf(p_Motions, l_Clip.controller) == s_Motions then
-			s_Links[l_Clip.controller] = s_Fire
-		end
-	end
-
-	return s_Links
+---The links of a weapon, as in the note.
+function WeaponMotions:Links(p_Weapon)
+	return GameplayEdits:NoteValue(p_Weapon, LINKS) or {}
 end
 
 ---@param p_Motions table { controller, motion } each
