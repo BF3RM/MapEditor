@@ -101,9 +101,13 @@ function isWirable(object: GameObject) {
 	return object.origin === GAMEOBJECT_ORIGIN.CUSTOM && !assetNameOf(object);
 }
 
-// The level holds the reference objects of the stock objects without a parent, except those of a spawned soldier.
 async function levelGuid() {
 	const editor = window.editor;
+	const [running] = editor.gameContext.levelData.values();
+	if (running) return idOf(running.partitionGuid);
+
+	// The page without a game is not told its level. The level holds the reference objects of the stock objects
+	// without a parent, except those of a spawned soldier.
 	const holders = editor.gameObjects
 		.values()
 		.filter(
