@@ -366,15 +366,15 @@ export default defineComponent({
 		},
 		lightHint(): string {
 			return (
-				'Bakes the light that bounces into shade and rooms. Takes half a minute to 8 minutes, about 3 times ' +
-				'as long without a ray tracing card, and much longer without a graphics card. You can keep editing. ' +
+				'Bakes the light that bounces into shade and rooms. Takes 30 seconds to 8 minutes ' +
+				'on a fast ray tracing card, and much longer on an older card or without one. You can keep editing. ' +
 				"The mod gets the light when it's done."
 			);
 		},
 		lightNote(): string {
 			return this.lightStopped
 				? this.lightMissing
-				: 'Takes half a minute to 8 minutes, longer without a ray tracing card. You can keep editing.';
+				: 'Takes 30 seconds to 8 minutes on a fast ray tracing card, much longer on others. You can keep editing.';
 		},
 		/** What the level looks like without a bake. */
 		lightMissing(): string {
