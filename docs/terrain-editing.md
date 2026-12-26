@@ -138,6 +138,10 @@ are applied again at the next `Level:LoadResources`, before the terrain exists.
 On the dedicated server a ray of `RaycastManager` sees every edit that a script made before it. Without a ray the
 heights change at the end of the update. A client changes its heights in the next frame.
 
+On the east half of Tehran Highway (`MP_003`) the server has coarser ground than the clients. The two differ by up to
+about 20 m, also where nobody edited, so a soldier there can stand above or below the ground that players see. In a
+Test Build they are the same near the height edits of the project.
+
 A project loads without a level reload when it can: same map and mode, nothing edited on the level yet (no
 command run, no blueprint layer or terrain strokes), and every bundle it needs mounted. That is the case right after
 a server start.
