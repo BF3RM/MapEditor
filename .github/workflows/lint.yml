@@ -95,6 +95,8 @@ jobs:
         run: lua5.4 tools/e2e/server/enum_edit_test.lua
       - name: Reference overlay test (a changed or cleared reference reaches the built level)
         run: lua5.4 tools/e2e/server/reference_overlay_test.lua
+      - name: Component removal test (edits stay on their component, physics parts stay)
+        run: lua5.4 tools/e2e/server/component_removal_test.lua
       - name: Content mod test (tools/level.py build's content mod, its LoadBundles hook under Lua)
         run: python3 tools/e2e/server/content_mod_test.py
       - name: Content pack tests (mod.json lists only superbundles that are committed)

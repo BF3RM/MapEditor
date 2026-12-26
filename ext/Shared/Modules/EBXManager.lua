@@ -13,6 +13,7 @@ function EBXManager:OnLevelDestroy()
 	-- holds no reference the collector respects, so they are pinned here for the level's lifetime.
 	self.m_Pinned = {}
 	self.m_RuntimeGuids = {}
+	self.m_StockGuids = {}
 end
 
 --- Was the container with this instance guid constructed at runtime by an add op?
@@ -71,6 +72,52 @@ function EBXManager:MaxIndexInBlueprint(p_Instance, p_Array)
 	end
 
 	return s_Max
+end
+
+--- The highest position (from 0) in `components` that the physics of this entity data names:
+--- physicsPartInfos and partLinks count the components instead of pointing at them. nil without one.
+function EBXManager:LastPhysicsComponent(p_Instance)
+	local s_Last = nil
+	local s_Count = 0
+
+	pcall(function() s_Count = #p_Instance.components end)
+
+	local function Visit(p_ArrayName, p_Names)
+		local s_Array = nil
+		local s_Length = 0
+
+		-- most types with components have neither array
+		pcall(function()
+			s_Array = p_Instance[p_ArrayName]
+			s_Length = #s_Array
+		end)
+
+		for i = 1, s_Length do
+			local s_Element = s_Array[i]
+			pcall(function() s_Element = _G[s_Element.typeInfo.name](s_Element) end)
+
+			for _, l_Name in ipairs(p_Names) do
+				local s_Position = nil
+				pcall(function() s_Position = s_Element[l_Name] end)
+
+				-- a number past the end names no component
+				if type(s_Position) == 'number' and s_Position < s_Count and (s_Last == nil or s_Position > s_Last) then
+					s_Last = s_Position
+				end
+			end
+		end
+	end
+
+	Visit('physicsPartInfos', { 'partComponentIndex' })
+	Visit('partLinks', { 'partComponentIndex1', 'partComponentIndex2' })
+
+	return s_Last
+end
+
+--- An edited container is copied under a new guid, but a remove names the stock one.
+function EBXManager:RememberStockGuid(p_CloneGuid, p_StockGuid)
+	self.m_StockGuids = self.m_StockGuids or {}
+	self.m_StockGuids[tostring(p_CloneGuid)] = tostring(p_StockGuid)
 end
 
 --- Is this override node a STRUCTURAL edit (add/remove an array element) rather than a value?
@@ -241,6 +288,7 @@ function EBXManager:ApplyArrayOp(p_Instance, p_Field, p_Path)
 	local s_Kept = {}
 	local s_Removed = false
 	local s_Count = 0
+	local s_LastPhysics = s_FieldName == 'components' and self:LastPhysicsComponent(p_Instance) or nil
 
 	pcall(function() s_Count = #s_Array end)
 
@@ -251,7 +299,15 @@ function EBXManager:ApplyArrayOp(p_Instance, p_Field, p_Path)
 			local s_Guid = nil
 			pcall(function() s_Guid = tostring(s_Member.instanceGuid) end)
 
-			if s_Guid == s_Target and not s_Removed then
+			local s_IsTarget = s_Guid ~= nil and (s_Guid == s_Target or (self.m_StockGuids or {})[s_Guid] == s_Target)
+
+			if s_IsTarget and not s_Removed then
+				if s_LastPhysics ~= nil and i - 1 <= s_LastPhysics then
+					m_Logger:Error("ApplyArrayOp: not removing component " .. i .. ": the physics of this model counts " ..
+						"its parts by position up to component " .. (s_LastPhysics + 1))
+					return nil
+				end
+
 				s_Removed = true
 			else
 				local s_Typed = s_Member

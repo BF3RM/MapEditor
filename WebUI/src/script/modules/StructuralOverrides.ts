@@ -222,3 +222,20 @@ export function describeStructural(node: IStructuralNode): { label: string; newV
 	const short = String(node.guid || '').slice(0, 8);
 	return { label: `${node.field} − ${short}`, oldValue: 'present', newValue: 'removed' };
 }
+
+/**
+ * How many components, counted from the first, the physics of this instance names by POSITION
+ * (physicsPartInfos[].partComponentIndex, from 0). Removing one of those would turn the parts after it into
+ * other parts, and the ext refuses it. `fields` are the parsed fields of the instance that owns the array.
+ */
+export function physicsBoundComponents(fields: any, componentCount: number): number {
+	const parts = fields && fields.physicsPartInfos && fields.physicsPartInfos.value;
+	let bound = 0;
+	for (const part of Array.isArray(parts) ? parts : []) {
+		const index = part && part.value && part.value.partComponentIndex && part.value.partComponentIndex.value;
+		if (typeof index === 'number' && index < componentCount) {
+			bound = Math.max(bound, index + 1);
+		}
+	}
+	return bound;
+}
