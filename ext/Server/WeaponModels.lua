@@ -71,14 +71,14 @@ end
 ---@return table|nil result { id }, string|nil error
 function WeaponModels:Submit(p_Operation, p_Request, p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate)
 	if AssetCompiler == nil then
-		return nil, 'The server has no asset compiler.'
+		return nil, 'Rime isn\'t available on the server. Check the server log.'
 	end
 
 	local s_Fields = AssetCompiler:JsonFields(p_Document, { 'id', 'name' })
 	local s_Document = s_Fields ~= nil and s_Fields.id ~= nil and s_Fields.name ~= nil and AssetCompiler:Put(p_Document)
 
 	if not s_Document then
-		return nil, 'This is not a model from Blender.'
+		return nil, 'This isn\'t a model from Blender.'
 	end
 
 	local s_Name = json.decode(s_Fields.name)
@@ -147,7 +147,7 @@ function WeaponModels:Built(p_Import, p_Result)
 	local s_Outputs = p_Result.outputs or {}
 
 	if p_Result.status ~= 200 or s_Outputs.toc == nil or s_Outputs.sb == nil then
-		return false, p_Result.message or 'Rime could not make the model.', p_Result.error
+		return false, p_Result.message or 'Rime couldn\'t make the model.', p_Result.error
 	end
 
 	local s_Fields = AssetCompiler:JsonFields(p_Result.report, { 'weaponModel', 'vehicleModel', 'warnings' })
@@ -314,7 +314,7 @@ function WeaponModels:Set(p_Op, p_Args)
 	local s_Mesh = s_Model or s_IsReference and p_Args.model
 
 	if not s_Mesh then
-		return nil, 'The project does not have this model.'
+		return nil, 'The project doesn\'t have this model.'
 	end
 
 	local s_Refusal = s_Model ~= nil and StagedBundles:Refusal(s_Model.bundle) or nil
@@ -378,7 +378,7 @@ end
 
 function WeaponModels:SetHeld(p_Op, p_Weapon, p_Use, p_Mesh, p_Model)
 	if p_Model ~= nil and p_Model.use ~= 'Held' then
-		return nil, 'This model is not made for the hands of a soldier.'
+		return nil, 'This model can\'t be held by a soldier.'
 	end
 
 	local s_Data, s_Error = GameplayEdits:WeaponData(p_Weapon)
@@ -388,9 +388,9 @@ function WeaponModels:SetHeld(p_Op, p_Weapon, p_Use, p_Mesh, p_Model)
 		local s_Model = self:GameModel(p_Mesh.instance)
 
 		if s_Model == nil then
-			return nil, 'This model is not made for the hands of a soldier.'
+			return nil, 'This model can\'t be held by a soldier.'
 		elseif not s_Model.fields.Mesh3p then
-			return nil, 'This model works only on its own weapon. Start a new weapon from that weapon to use it.'
+			return nil, 'This model only works on its own weapon. Make a new weapon from that one to use it.'
 		end
 	end
 
@@ -539,7 +539,7 @@ function WeaponModels:SetPart(p_Op, p_Args)
 		end
 	end
 
-	return nil, 'This weapon does not have that part.'
+	return nil, 'This weapon doesn\'t have that part.'
 end
 
 function WeaponModels:GameModel(p_Instance)

@@ -26,7 +26,9 @@
 			</div>
 
 			<template v-if="shot">
-				<div class="section">{{ shotTitle }}</div>
+				<div class="section">
+					<span :class="{ explained: shotHint }" :title="shotHint">{{ shotTitle }}</span>
+				</div>
 				<div class="line">
 					<SoundFiles
 						v-if="shotParts.main"
@@ -43,9 +45,6 @@
 				</div>
 				<div class="text">
 					<slot name="hearers" :layers="shotParts.all" label="the shot" :sound="sound" :apply="apply"></slot>
-				</div>
-				<div v-if="shotFiles.length && shotParts.all.length > 1" class="muted text">
-					Your recording is the close shot. The echo and the distant shot stay as they were.
 				</div>
 				<div class="link" @click="showParts = !showParts">{{ partsText }}</div>
 			</template>
@@ -251,7 +250,7 @@ export default class SoundParts extends Vue {
 		if (this.shotSilent) return 'No sound';
 		const change = this.changeOf(this.shotParts.main);
 		if (change) return changeText(change);
-		return this.shotParts.all.some((layer) => this.changeOf(layer)) ? 'Changed' : 'Game recordings';
+		return this.shotParts.all.some((layer) => this.changeOf(layer)) ? 'Changed' : 'Original recordings';
 	}
 
 	// Labels of the layers that play a recording, by its partition.
@@ -267,6 +266,12 @@ export default class SoundParts extends Vue {
 
 	get parts() {
 		return this.sound!.layers.filter((layer) => this.names.isPart(layer));
+	}
+
+	get shotHint() {
+		return this.shotFiles.length && this.shotParts.all.length > 1
+			? 'Your recording replaces the close shot. The echo and the distant shot stay the same.'
+			: '';
 	}
 
 	get partsText() {
@@ -295,19 +300,19 @@ export default class SoundParts extends Vue {
 			layer,
 			label,
 			files: this.filesOf(layer),
-			text: change ? changeText(change) : 'Game recording',
+			text: change ? changeText(change) : 'Original recording',
 			detail: change ? 'In place of ' + detail : detail === label && !shared ? '' : detail + shared,
 			canListen: !this.actions.length && !isShot(layer)
 		};
 	}
 
 	shotOptions: PickerOption[] = [
-		{ key: 'game', label: 'Game recordings' },
+		{ key: 'game', label: 'Original recordings' },
 		{ key: 'silent', label: 'No sound' }
 	];
 
 	layerOptions: PickerOption[] = [
-		{ key: 'game', label: 'Game recording' },
+		{ key: 'game', label: 'Original recording' },
 		{ key: 'silent', label: 'Silent' }
 	];
 

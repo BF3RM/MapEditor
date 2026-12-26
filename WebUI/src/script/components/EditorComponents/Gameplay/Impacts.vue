@@ -3,7 +3,7 @@
 		<div class="group">Where it hits</div>
 		<div v-if="message" class="note">{{ message }}</div>
 		<div v-else-if="!surfaces" class="muted text">Reading the surfaces of this level...</div>
-		<div v-else-if="!surfaces.length" class="muted text">This projectile shows nothing where it hits.</div>
+		<div v-else-if="!surfaces.length" class="muted text">This projectile has no hit effects.</div>
 		<template v-else>
 			<div class="line">
 				<div class="label">Surface</div>

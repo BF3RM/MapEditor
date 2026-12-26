@@ -40,7 +40,7 @@ function WeaponMaterials:Inspect(p_Document, p_Request, p_Done)
 		if p_Result.status == 200 then
 			p_Done(AssetCompiler:JsonFields(p_Result.report, { 'summary', 'editor', 'effective', 'materials' }))
 		else
-			p_Done(nil, p_Result.message or 'Rime could not read the model.')
+			p_Done(nil, p_Result.message or 'Rime couldn\'t read the model.')
 		end
 	end, p_Document)
 
@@ -97,7 +97,7 @@ function WeaponMaterials:Open(_, p_Args, p_Player)
 	local s_Model = WeaponModels:Find(p_Args.model)
 
 	if s_Model == nil then
-		return nil, 'The project does not have this model.'
+		return nil, 'The project doesn\'t have this model.'
 	end
 
 	local s_Library = AuthoringProject:Library()
@@ -163,7 +163,7 @@ function WeaponMaterials:Edit(_, p_Args, p_Player)
 	local s_Model = WeaponModels:Find(p_Args.model)
 
 	if s_Model == nil then
-		return nil, 'The project does not have this model.'
+		return nil, 'The project doesn\'t have this model.'
 	elseif BuildTest:IsActive() then
 		return nil, BuildTest.RUNNING_ERROR
 	elseif p_Args.layout then

@@ -5,24 +5,15 @@
 			<span v-if="asset.row.source" class="link" @click="openSource">from {{ asset.row.source.name }}</span>
 			<template v-else-if="asset.row.origin === 'game'">
 				<span class="stock">{{ changes }}</span>
-				<div
-					v-if="asset.row.unlock"
-					class="button"
-					title="Make a new weapon from this one and leave this one as it is"
-					@click="duplicate"
-				>
-					Duplicate
-				</div>
+				<div v-if="asset.row.unlock" class="button" @click="duplicate">Duplicate</div>
 			</template>
 			<div class="grow"></div>
 			<WaitingText />
-			<div class="button" title="Every record, reference and change of this weapon" @click="$emit('records')">
-				All records
-			</div>
+			<div class="button" title="Every value of this weapon" @click="$emit('records')">All records</div>
 			<WeaponPlay :document="document" :visible="visible" />
 		</div>
 		<WeaponArrival :document="document" :visible="visible" :focused="focused" />
-		<div v-if="document.error" class="note">Could not read this weapon: {{ document.error }}</div>
+		<div v-if="document.error" class="note">Couldn't read this weapon: {{ document.error }}</div>
 		<div class="body">
 			<PartsList :parts="rows" :current="document.part" @open="open" />
 			<div class="middle">
@@ -132,7 +123,7 @@ export default class WeaponDocument extends Vue {
 				label: isTop ? this.asset.row.name : part.label,
 				value: document.model ? part.summary(document) : '',
 				changed: !!document.model && part.changed(document),
-				attention: document.model && part.attention?.(document) ? 'Something here needs a look' : '',
+				attention: document.model && part.attention?.(document) ? 'Something here needs your attention' : '',
 				isTop
 			};
 		});
@@ -162,7 +153,7 @@ export default class WeaponDocument extends Vue {
 	}
 
 	get changes() {
-		if (!this.document.model?.otherVariants.length) return 'Changes the stock weapon';
+		if (!this.document.model?.otherVariants.length) return 'Changes the original weapon';
 		if (!this.alsoChanged.length) return 'Changes only ' + this.asset.row.name;
 		return 'Also changes ' + nameList(this.alsoChanged);
 	}

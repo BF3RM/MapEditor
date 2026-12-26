@@ -27,7 +27,7 @@
 				<div class="box"></div>
 				{{ aims ? 'Yes' : 'No' }}
 			</div>
-			<div v-else class="muted">No. The weapon it was made from cannot aim either.</div>
+			<div v-else class="muted">No. The weapon it was made from can't aim either.</div>
 		</div>
 
 		<WeaponFieldRow v-for="field in fields" :key="field.id" :document="document" :field="field" />

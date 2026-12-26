@@ -104,7 +104,7 @@ end
 -- Stops the handler. GameplayEdits takes back what it did and shows the reason.
 local function m_Check(p_Result, p_Error)
 	if p_Result == nil then
-		error({ reason = p_Error or 'The weapon data could not be changed.' }, 0)
+		error({ reason = p_Error or 'The weapon data couldn\'t be changed.' }, 0)
 	end
 
 	return p_Result
@@ -366,7 +366,7 @@ local function m_FindList(p_Lists, p_Unlock, p_Note)
 end
 
 local function m_ListOf(p_Lists, p_Unlock, p_Note)
-	return m_Check(m_FindList(p_Lists, p_Unlock, p_Note), 'This weapon does not have that attachment.')
+	return m_Check(m_FindList(p_Lists, p_Unlock, p_Note), 'This weapon doesn\'t have that attachment.')
 end
 
 ---The note of an attachment, added when it has none. The list it is in becomes the weapon's own.
@@ -981,7 +981,7 @@ local function m_GiveModel(p_Op, p_Weapon, p_Data, p_Notes, p_Unlock, p_Model)
 		return nil
 	elseif p_Model.imported ~= nil then
 		m_AddModel(p_Op, p_Weapon, p_Data, p_Notes, p_Unlock, m_Check(WeaponModels:Find(p_Model.imported),
-			'The project does not have this model.'), p_Model.transform)
+			'The project doesn\'t have this model.'), p_Model.transform)
 		return nil
 	end
 
@@ -1553,7 +1553,7 @@ local function m_OwnObject(p_Op, p_Data, p_Unlock, p_Object)
 		end
 	end
 
-	return m_Check(s_Copy, 'The attachment does not show this object.')
+	return m_Check(s_Copy, 'The attachment doesn\'t show this object.')
 end
 
 ---Moves the attachment. An attachment that was off because of another model is switched on, also without objects, which
@@ -1738,7 +1738,7 @@ function WeaponAttachments:Change(p_Op, p_Args)
 		end
 
 		if not MODIFIERS[p_Args.modifier] then
-			m_Check(nil, 'An attachment cannot change that.')
+			m_Check(nil, 'Attachments can\'t change this value.')
 		end
 
 		local s_Modifier, s_Entry, s_Index = m_Modifier(p_Op, p_Args.weapon, s_Data, p_Args.unlock, p_Args.modifier, s_HasValues)
@@ -1908,7 +1908,7 @@ function WeaponAttachments:ImportReticle(_, p_Args, p_Player)
 
 		-- The header of a PNG file has its size.
 		local s_Data = AssetCompiler:Read(s_File.handle)
-		m_Check(s_Data:sub(2, 4) == 'PNG' or nil, s_File.name .. ' is not a PNG picture.')
+		m_Check(s_Data:sub(2, 4) == 'PNG' or nil, s_File.name .. ' isn\'t a PNG picture.')
 		local s_Width, s_Height = string.unpack('>I4I4', s_Data, 17)
 		local s_X = s_Width / s_Height / 2
 
@@ -1943,7 +1943,7 @@ function WeaponAttachments:SetReticle(p_Op, p_Args)
 		local s_Weapon = p_Args.weapon
 		local s_Data = m_Data(p_Op, s_Weapon)
 		local s_Notes = m_Notes(p_Op, s_Weapon)
-		local s_Model = m_Check(WeaponModels:Find(p_Args.model), 'The project does not have this reticle.')
+		local s_Model = m_Check(WeaponModels:Find(p_Args.model), 'The project doesn\'t have this reticle.')
 		m_SeparateObjects(p_Op, s_Weapon, s_Data, s_Notes, p_Args.unlock)
 
 		local s_Object = m_Reticle(p_Op, s_Data, p_Args.unlock)

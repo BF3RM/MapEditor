@@ -15,10 +15,14 @@
 		<div class="line">
 			<div class="label">Held like</div>
 			<SelectMenu class="grow" :class="{ off: busy }" :value="hold" :options="holdOptions" @input="setHold" />
-			<div v-if="holdAction" class="button open" @click="openMotions">Motions</div>
-		</div>
-		<div v-if="holdAction" class="muted">
-			Every attachment of this weapon that is held like this has the same motions.
+			<div
+				v-if="holdAction"
+				class="button open"
+				title="All attachments that are held like this share these motions"
+				@click="openMotions"
+			>
+				Motions
+			</div>
 		</div>
 	</div>
 </template>

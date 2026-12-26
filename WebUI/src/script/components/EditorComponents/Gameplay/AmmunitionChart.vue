@@ -19,7 +19,7 @@
 		/>
 		<div v-if="ammunition.tick && round" class="plots">
 			<div class="plot">
-				<div v-show="flights.length" class="muted">Fired level by {{ shooter }}, without obstacles</div>
+				<div v-show="flights.length" class="muted">Fired level by {{ shooter }}</div>
 				<canvas v-show="flights.length" ref="flight" width="900" height="250"></canvas>
 				<div v-for="text in outcomes" :key="text">{{ text }}</div>
 			</div>
@@ -152,7 +152,7 @@ export default class AmmunitionChart extends Vue {
 	}
 
 	reason(round: Round) {
-		if (this.steers && roundType(round.projectile) === 'missile') return 'This weapon steers it to a target.';
+		if (this.steers && roundType(round.projectile) === 'missile') return 'This weapon guides it to a target.';
 		return unpredictable(round.projectile);
 	}
 
@@ -193,7 +193,7 @@ export default class AmmunitionChart extends Vue {
 
 	get damageCaption() {
 		const count = Number(this.value('Shot.NumberOfBulletsPerShell'));
-		return count > 1 ? `Damage of a hit by one of the ${count} projectiles` : 'Damage of a hit';
+		return count > 1 ? `Damage of one of the ${count} projectiles` : 'Damage of a hit';
 	}
 
 	get damaging() {
@@ -225,7 +225,7 @@ export default class AmmunitionChart extends Vue {
 	get explosions() {
 		return this.rounds.flatMap(({ projectile, explosion }, i) => {
 			const texts: string[] = [];
-			if (!this.damaging[i]) texts.push(this.label(i, 'No damage from the hit itself'));
+			if (!this.damaging[i]) texts.push(this.label(i, 'The hit itself does no damage'));
 			if (explosion) {
 				const value = (field: string) => short(Number(currentValue(explosion, field)));
 				texts.push(

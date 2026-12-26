@@ -376,7 +376,7 @@ function ScopeLens:EyeInModel(p_Weapon, p_Unlock, p_Eye)
 	local s_Sight = s_Data and s_Unlock and m_Sight(s_Data, s_Unlock)
 
 	if not s_Sight then
-		return nil, 'This sight has no model that a lens fits into.'
+		return nil, 'This sight has no model for a lens.'
 	end
 
 	return m_Point(s_Sight.object.transform:Inverse() * Vec3(p_Eye.x, p_Eye.y, p_Eye.z))
@@ -388,7 +388,7 @@ end
 ---reticle = { name, handle } for a sight that needs one }, string|nil error
 function ScopeLens:Read(p_Args)
 	if not CAN_UNPACK then
-		return nil, 'Real scopes need a newer VU on the server.'
+		return nil, 'Real scopes need a newer version of VU on the server.'
 	end
 
 	local s_Eye, s_Error = self:EyeInModel(p_Args.weapon, p_Args.unlock, p_Args.eye)

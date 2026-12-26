@@ -139,7 +139,7 @@ export const weaponFields: WeaponField[] = [
 		min: 0,
 		max: 45,
 		common: true,
-		hint: 'How far shots miss the aim when the player stands still and does not aim.'
+		hint: "How far shots miss the aim when the player stands still and doesn't aim."
 	},
 	{
 		id: 'deploy',

@@ -87,7 +87,7 @@ The **Attachments** part of the weapon document edits these records. A tick deci
 
 A weapon made from a rifle with launchers gets its own multi unlock and launcher unlocks, so the player keeps the new rifle in hand when the launcher is out. A changed magazine or shot of an attachment does not change the launcher.
 
-When the weapon gets another held model, the attachments that show a model turn off until the author places them. The earlier model brings its positions back. **Leave them off** at the top of the list accepts that they stay off and clears the warning.
+When the weapon gets another held model, the attachments that show a model turn off until the author places them. The earlier model brings its positions back. **Keep them off** at the top of the list accepts that they stay off and clears the warning.
 
 Show **Base**, **With selected equipment**, and the owner of the change. For the suppressor, modifier 12 replaces the projectile through `d14f7c2d` with the cold round and velocity through `80c7d46d` with (0, 0, 330). The signed projectile count -1 inherits the shot count. Modifier 16 for the heavy barrel replaces the projectile alone. All three rounds store damage 25 to 18.4. Their falloff intervals in metres are 8 to 50, 4 to 35 and 8 to 65 for standard, cold and heavy respectively.
 

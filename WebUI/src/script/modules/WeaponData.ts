@@ -515,7 +515,7 @@ async function readFiringRecords(firing: Owner | null): Promise<FiringRecords> {
 // Resolves the records a weapon document shows, each by reference from the blueprint's Object.
 export async function resolveWeapon(asset: GameplayAsset): Promise<WeaponModel> {
 	const data = await linked(asset, 'Data');
-	if (!data) throw new Error('The weapon data of this blueprint is not loaded.');
+	if (!data) throw new Error("The weapon data of this blueprint isn't loaded.");
 
 	const { unlock } = asset.row;
 	const extra = unlock ? await followFrom(readRecord(unlock, null), 'Extra') : null;
@@ -550,7 +550,7 @@ export async function resolveAmmo(asset: GameplayAsset): Promise<AmmoModel> {
 				null,
 				row.path
 		  );
-	if (!data) throw new Error('The projectile data of this asset is not loaded.');
+	if (!data) throw new Error("The projectile data of this asset isn't loaded.");
 
 	const explosion = await follow(data, 'Explosion');
 	const dud = fieldAt(data.instance, 'DudExplosion') ? await follow(data, 'DudExplosion') : null;
@@ -638,13 +638,13 @@ const SPREAD_COLUMNS = [
 		label: 'Min',
 		field: 'MinAngle',
 		unit: 'deg',
-		hint: 'Spread recovers down to this angle while not firing.'
+		hint: 'Spread goes back to this when you stop firing.'
 	},
 	{
 		label: 'Max',
 		field: 'MaxAngle',
 		unit: 'deg',
-		hint: 'A shot adds spread only while spread is below this angle.'
+		hint: "Shots only add spread while it's below this."
 	},
 	{ label: 'Per shot', field: 'IncreasePerShot', unit: 'deg' },
 	{ label: 'Recovery', field: 'DecreasePerSecond', unit: 'deg/s' }
@@ -683,7 +683,7 @@ export const SWAY_GRIDS: Grid[] = [
 				label: 'Side per shot, min',
 				field: 'Recoil.HorizontalRecoilAmplitudeIncPerShotMin',
 				unit: 'deg',
-				hint: 'Each shot picks a random side kick between min and max.'
+				hint: 'Each shot kicks sideways by a random angle between min and max.'
 			},
 			{ label: 'Side per shot, max', field: 'Recoil.HorizontalRecoilAmplitudeIncPerShotMax', unit: 'deg' },
 			{ label: 'Side max', field: 'Recoil.HorizontalRecoilAmplitudeMax', unit: 'deg' },
@@ -714,7 +714,7 @@ const SPREAD_DETAIL_GRIDS: Grid[] = [
 		],
 		columns: SPREAD_COLUMNS.map((column) => ({
 			...column,
-			hint: 'Jump spread lasts 0.5 s after a jump. Sprint spread wins over jump spread.'
+			hint: 'Jump spread lasts for 0.5 s after a jump. Sprint spread replaces it.'
 		}))
 	},
 	{
@@ -731,7 +731,7 @@ const SPREAD_DETAIL_GRIDS: Grid[] = [
 			...SPREAD_COLUMNS.map((column) => ({
 				...column,
 				field: 'MaxPenaltyValue.' + column.field,
-				hint: 'Spread right after the change. It blends to the new stance over the cooldown.'
+				hint: 'Spread right after the change. It moves to the spread of the new stance during the cooldown.'
 			})),
 			{ label: 'Cooldown', field: 'CoolDown', unit: 's' }
 		]
@@ -743,12 +743,12 @@ const SPREAD_DETAIL_GRIDS: Grid[] = [
 			{
 				label: 'Yaw',
 				field: 'GunSwayLag.RotateYawModifier',
-				hint: 'How far the weapon lags behind turning left and right. Also drives roll.'
+				hint: 'How far the weapon lags behind when you turn left or right. Also tilts it.'
 			},
 			{
 				label: 'Pitch',
 				field: 'GunSwayLag.RotatePitchModifier',
-				hint: 'How far the weapon lags behind looking up and down.'
+				hint: 'How far the weapon lags behind when you look up or down.'
 			}
 		]
 	},
@@ -1145,7 +1145,7 @@ export const WEAPON_SECTIONS: Section[] = [
 				label: 'Cooldown after switching away',
 				field: 'ReactivateCooldownTime',
 				unit: 's',
-				hint: 'The weapon cannot come back until this runs out.'
+				hint: "The weapon can't come back until this runs out."
 			},
 			{
 				label: 'Alternate deploy group',
@@ -1159,7 +1159,7 @@ export const WEAPON_SECTIONS: Section[] = [
 				label: 'Supported shooting delay, prone',
 				field: 'SupportDelayProne',
 				unit: 's',
-				hint: 'Time to enter or leave supported shooting.'
+				hint: 'Time to start or stop supported shooting.'
 			},
 			{
 				label: 'Supported shooting delay, other',
@@ -1355,7 +1355,7 @@ export const WEAPON_SECTIONS: Section[] = [
 				label: 'Silenced',
 				field: 'IsSilenced',
 				kind: 'bool',
-				hint: 'Shots do not spot the shooter. An attachment can override it.'
+				hint: "Shots don't spot the shooter. An attachment can override it."
 			},
 			{
 				label: 'Breath control',
@@ -1450,7 +1450,7 @@ export const WEAPON_SECTIONS: Section[] = [
 				label: 'Low ammo warning at',
 				field: 'Hud.LowAmmoWarning',
 				unit: 'fraction',
-				hint: 'The HUD computes this but does not use the result.'
+				hint: "The HUD computes this but doesn't use the result."
 			},
 			{ label: 'HUD shake from spread', field: 'Hud.CameraShakeModifier', unit: 'x' }
 		]
@@ -1599,7 +1599,7 @@ export const AMMO_SECTIONS: {
 			{
 				label: 'Hit impulse',
 				field: 'ImpactImpulse',
-				hint: 'Push along the flight direction on hit. The unit is not confirmed.'
+				hint: "Push along the flight direction on hit. The unit isn't confirmed."
 			},
 			{
 				label: 'Hit reaction',
@@ -1612,7 +1612,7 @@ export const AMMO_SECTIONS: {
 				label: 'Damage timer',
 				field: 'DistributeDamageOverTime',
 				unit: 's',
-				hint: 'Above 0, the health module starts a timer with damage divided by this. Repeated damage is not confirmed.'
+				hint: "Above 0, the health module starts a timer with damage divided by this. Repeated damage isn't confirmed."
 			}
 		]
 	},
@@ -1696,7 +1696,7 @@ export const AMMO_SECTIONS: {
 				label: 'Mesh hidden for',
 				field: 'InitMeshHideTime',
 				unit: 's',
-				hint: 'With any value above 0, the shooter does not see his own bullet at all.'
+				hint: "With any value above 0, the shooter doesn't see his own bullet at all."
 			},
 			{ label: 'Stop trail on removal', field: 'StopTrailEffectOnUnspawn', kind: 'bool' },
 			{ label: 'Flyby sound radius', field: 'FlyBySoundRadius', unit: 'm', hint: '0 turns it off.' },
@@ -1717,7 +1717,7 @@ export const AMMO_SECTIONS: {
 			...['x', 'y', 'z'].map((axis) => ({
 				label: `Spin ${axis}`,
 				field: `InitialAngularVelocity.${axis}`,
-				hint: 'Starting angular velocity of physics projectiles. Bullets do not use it.'
+				hint: "Starting angular velocity of physics projectiles. Bullets don't use it."
 			})),
 			{ label: 'Extra damping', field: 'ExtraDamping', kind: 'bool', hint: 'Physics projectiles only.' },
 			{
@@ -1773,7 +1773,7 @@ export const EXPLOSION: FieldSpec[] = [
 // The reload and deploy timing of a weapon, for the Animation editor's gameplay markers.
 export async function reloadFields(asset: GameplayAsset): Promise<WeaponValue[]> {
 	const { firing, primary } = await resolveWeapon(asset);
-	if (!firing || !primary) throw new Error('The firing function of this weapon is not loaded.');
+	if (!firing || !primary) throw new Error("The firing function of this weapon isn't loaded.");
 	return [
 		...readValues(primary, RELOAD),
 		...readValues(firing, [{ label: 'Equip time', field: 'DeployTime', unit: 's' }])

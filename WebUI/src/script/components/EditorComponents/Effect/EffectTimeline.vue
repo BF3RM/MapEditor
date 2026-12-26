@@ -127,8 +127,9 @@ export default class EffectTimeline extends Vue {
 
 	describe(row: EffectRow) {
 		if (!this.movable(row)) return row.sends ? 'Its particles start it' : 'Shines with its emitter';
-		if (!row.length && row.emitter && !row.frames) return 'Plays until the effect stops. Drag to change the start';
-		return 'Drag to change the start';
+		if (!row.length && row.emitter && !row.frames)
+			return 'Plays until the effect stops. Drag to change when it starts';
+		return 'Drag to change when it starts';
 	}
 
 	startDrag(event: MouseEvent, row: EffectRow, part: Part) {

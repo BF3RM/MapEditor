@@ -94,7 +94,7 @@ function shortenLabels(rows: EffectRow[]) {
 
 const componentLabels: Record<string, string> = {
 	SoundEffectEntityData: 'Sound',
-	VisualEnvironmentEffectEntityData: 'Screen colours'
+	VisualEnvironmentEffectEntityData: 'Screen colors'
 };
 
 export function effectRows({ object, components }: Effect): EffectRow[] {

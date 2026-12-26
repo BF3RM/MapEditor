@@ -1,6 +1,7 @@
 <template>
 	<Picker
 		:label="label"
+		:hint="hint"
 		:current="current"
 		:value="value"
 		:options="options"
@@ -24,6 +25,7 @@ export default class AuthorFilePicker extends Vue {
 	@Prop({ required: true }) folder!: AuthorFolder;
 	@Prop({ required: true }) current!: string;
 	@Prop({ default: '' }) value!: string;
+	@Prop({ default: '' }) hint!: string;
 	// Listed before and after the files.
 	@Prop({ default: () => [] }) before!: PickerOption[];
 	@Prop({ default: () => [] }) after!: PickerOption[];

@@ -16,7 +16,7 @@
 				</div>
 				<div class="field">
 					<Search v-model="filter" class="filter" placeholder="Search by name or path" />
-					<div class="action" title="List again from the loaded level" @click="readList">Refresh</div>
+					<div class="action" @click="readList">Refresh</div>
 					<div v-if="creation" class="action" @click="create">New {{ creation.noun }}</div>
 					<div class="check" :class="{ on: modifiedOnly }" @click="modifiedOnly = !modifiedOnly">
 						<span class="box"></span>Modified only
@@ -27,8 +27,7 @@
 				<div v-if="listError" class="error">{{ listError }}</div>
 				<div v-else-if="!rows" class="hint">Loading {{ kindLabels[kind].toLowerCase() }}...</div>
 				<div v-else-if="!rows.length" class="hint">
-					The loaded level has no {{ kindLabels[kind].toLowerCase() }}. Load a level that uses them, then
-					press Refresh.
+					This level has no {{ kindLabels[kind].toLowerCase() }}. Load a level that has some.
 				</div>
 				<div v-else-if="!filtered.length" class="hint">No {{ kindLabels[kind].toLowerCase() }} match.</div>
 				<VehicleStart
@@ -62,14 +61,14 @@
 						<span class="open-label">Open</span>
 					</div>
 					<div v-if="shown.length < filtered.length" class="hint">
-						Showing {{ shown.length }} of {{ filtered.length }}. Refine the filter to see the rest.
+						Showing {{ shown.length }} of {{ filtered.length }}. Type more to narrow the list.
 					</div>
 				</template>
 				<div v-if="coverage" class="hint">{{ coverage }}</div>
 			</div>
 		</template>
 		<div v-else-if="isRemoved" class="hint">This was removed. Redo brings it back.</div>
-		<div v-else-if="missing" class="hint">The open project has no {{ missing }} in this level.</div>
+		<div v-else-if="missing" class="hint">This project has no {{ missing }} in this level.</div>
 		<WeaponDocumentDetails v-else-if="showsWeapon && inspector" :asset="asset" :visible="visible" />
 		<WeaponDocument
 			v-else-if="showsWeapon"
@@ -153,7 +152,7 @@
 					</div>
 					<div class="label">Path</div>
 					<div class="value" :title="asset.row.type">{{ asset.row.path }}</div>
-					<div class="action" @click="reveal(asset.row.path)">Reveal</div>
+					<div class="action" @click="reveal(asset.row.path)">Show in Content Browser</div>
 				</div>
 				<div v-if="placementName" class="field">
 					<div class="label">Placement</div>
@@ -176,11 +175,14 @@
 				</div>
 				<BulletFlight v-if="section === 'flight'" :projectile="projectile" :launcher="primaryFire" />
 				<div v-else-if="curve && section === 'damage'" class="damage">
-					<div class="title">Damage per projectile</div>
-					<canvas ref="chart" width="960" height="360"></canvas>
-					<div class="hint">
-						Distance from the spawn point in metres. Excludes protection, penetration and hit location.
+					<div class="title">
+						<span
+							class="explained"
+							title="By distance in meters from where the shot starts. Without armor, penetration and hit location."
+							>Damage per projectile</span
+						>
 					</div>
+					<canvas ref="chart" width="960" height="360"></canvas>
 				</div>
 				<gameplay-preview
 					v-else-if="hasModel"
@@ -211,11 +213,11 @@
 						</div>
 					</div>
 					<template v-else>
-						<div v-if="!changes.length" class="hint">No project changes from this asset.</div>
+						<div v-if="!changes.length" class="hint">No changes yet.</div>
 						<div v-else class="changes">
 							<div class="change head">
 								<span class="change-field">Field</span>
-								<span>Stock</span>
+								<span>Original</span>
 								<span>New</span>
 								<span>Scope</span>
 								<span>State</span>
@@ -234,12 +236,7 @@
 								<span>{{ scopeLabels[change.scope] || change.scope }}</span>
 								<span v-if="change.live" :title="change.note || ''">Live</span>
 								<span v-else :title="change.note || ''">Draft</span>
-								<span
-									class="reset"
-									title="Go back to the original value"
-									@click.stop="resetChange(change)"
-									>Restore</span
-								>
+								<span class="reset" @click.stop="resetChange(change)">Restore</span>
 							</div>
 						</div>
 					</template>
@@ -554,7 +551,7 @@ export default class GameplayDocument extends Vue {
 			this.coverage = coverage;
 			this.listError = '';
 		} catch (error) {
-			if (kind === this.kind) this.listError = 'Could not list ' + kindLabels[kind].toLowerCase() + ': ' + error;
+			if (kind === this.kind) this.listError = "Couldn't list " + kindLabels[kind].toLowerCase() + ': ' + error;
 		}
 	}
 
@@ -588,10 +585,10 @@ export default class GameplayDocument extends Vue {
 			this.sectionChanged();
 		} catch (error) {
 			if (path !== this.path || instance !== this.instance) return;
-			if (/^project\//i.test(path) && /not loaded/.test(errorText(error))) {
+			if (/^project\//i.test(path) && /(not|n't) loaded/.test(errorText(error))) {
 				this.missing = targetName({ kind, path, name, partition, instance, variant });
 			} else {
-				this.assetError = `Could not open ${path || instance}: ${errorText(error)}`;
+				this.assetError = `Couldn't open ${path || instance}: ${errorText(error)}`;
 			}
 		}
 	}

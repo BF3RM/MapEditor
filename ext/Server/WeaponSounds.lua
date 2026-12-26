@@ -145,7 +145,7 @@ end
 ---@return boolean|nil ok, string|nil error
 function WeaponSounds:Submit(p_Operation, p_Request, p_Done)
 	if AssetCompiler == nil then
-		return nil, 'The server has no asset compiler. Check the server log.'
+		return nil, 'Rime isn\'t available on the server. Check the server log.'
 	end
 
 	return CompilerJobs:Submit(p_Operation, json.encode(p_Request), p_Done)
@@ -218,7 +218,7 @@ function WeaponSounds:Inspect(_, p_Args, p_Player)
 		end
 
 		GameplayCatalog:PushTo(s_Name, { event = 'soundReport', sound = p_Args.sound.partition, report = self.m_Reports[s_Key],
-			error = p_Result.status ~= 200 and (p_Result.message or 'The sound could not be read.') or nil })
+			error = p_Result.status ~= 200 and (p_Result.message or 'The sound couldn\'t be read.') or nil })
 	end)
 
 	return s_Ok and s_Reply, s_Error
@@ -278,7 +278,7 @@ function WeaponSounds:Build(_, p_Args, p_Player)
 		if p_Result.status ~= 200 then
 			-- The compiler does not know the names.
 			local s_Names = #s_NewNames > 0 and table.concat(s_NewNames, ', ') .. ': ' or ''
-			self:Finish(s_Build, s_Names .. (p_Result.message or 'The sound could not be built.'))
+			self:Finish(s_Build, s_Names .. (p_Result.message or 'The sound couldn\'t be built.'))
 			return
 		end
 
@@ -335,13 +335,13 @@ function WeaponSounds:Assign(p_Op, p_Args)
 	local s_Item = p_Args.weapon or p_Args.vehicle
 
 	if s_Item == nil then
-		return nil, 'This weapon cannot have a sound of its own.'
+		return nil, 'This weapon can\'t have a sound of its own.'
 	end
 
 	local s_Sound = EbxEdits.Find(p_Args.sound)
 
 	if s_Sound == nil or not s_Sound:Is('SoundAsset') then
-		return nil, 'This sound is not loaded in the level.'
+		return nil, 'This sound isn\'t loaded in the level.'
 	end
 
 	local s_Owner, s_Error = p_Op:Own(s_Item, p_Args.owner)
@@ -390,7 +390,7 @@ function WeaponSounds:AssignMark(p_Op, p_Args)
 	local s_Ok, s_Error = p_Op:Note(p_Args.weapon, MARKS_NOTE, next(s_Marks) ~= nil and s_Marks or nil)
 
 	if s_Ok and #self:MarkList(GameplayEdits:CopiesAndNotes()) > MotionSounds.PLACES then
-		return nil, 'This level has no room for more sounds at marks.'
+		return nil, 'This level has no room for more sounds in motions.'
 	end
 
 	return s_Ok and {}, s_Error

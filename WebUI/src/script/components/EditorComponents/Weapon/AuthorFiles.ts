@@ -22,7 +22,7 @@ export async function readAuthorFiles(folder: AuthorFolder) {
 }
 
 export const folderNotes: Record<AuthorFolder, string> = {
-	sounds: 'Put your own WAV files in Admin/Authoring/sounds on the server. Open this list again to see them.',
-	images: 'Put your own PNG files in Admin/Authoring/images on the server. Open this list again to see them.',
-	ground: 'Put your own PNG or DDS files in Admin/Authoring/images on the server. Open this list again to see them.'
+	sounds: 'Put your WAV files in Admin/Authoring/sounds on the server, then open this list again.',
+	images: 'Put your PNG files in Admin/Authoring/images on the server, then open this list again.',
+	ground: 'Put your PNG or DDS files in Admin/Authoring/images on the server, then open this list again.'
 };

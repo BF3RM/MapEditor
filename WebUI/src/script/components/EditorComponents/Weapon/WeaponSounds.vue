@@ -1,6 +1,6 @@
 <template>
 	<div v-if="!owner">
-		<div class="muted">This weapon has no sound of its own.</div>
+		<div class="muted">This weapon has no sounds.</div>
 		<Marks :document="document" />
 	</div>
 	<div v-else>
@@ -24,7 +24,7 @@
 		>
 			<template #hearers="{ layers, label, sound, apply }">
 				<span v-if="canSplit(sound, layers)" class="link" @click="changeHearers(sound, apply, label, layers)">
-					{{ isForOthers(sound, layers) ? 'Heard by other players' : 'Heard by everybody' }}
+					{{ isForOthers(sound, layers) ? 'Heard by other players' : 'Heard by everyone' }}
 				</span>
 				<!-- The game knows only from then on that he holds the weapon himself. -->
 				<span v-if="groupOf(layers[0]) === 'Handling' && isForOthers(sound, layers)">

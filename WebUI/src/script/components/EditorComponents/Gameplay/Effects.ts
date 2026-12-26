@@ -222,7 +222,7 @@ export function playNotes(key: string): string[] {
 	const notes = message ? [message] : [];
 	if (missing.length) {
 		const pictures = (missing.length === 1 ? 'the picture ' : 'the pictures ') + missing.join(', ');
-		notes.push(`This level does not have ${pictures}. These particles look wrong here.`);
+		notes.push(`This level doesn't have ${pictures}. These particles don't look right here.`);
 	}
 	return notes;
 }

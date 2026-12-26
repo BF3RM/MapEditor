@@ -7,13 +7,12 @@
 				v-if="pending.includes('equip')"
 				class="button on"
 				:class="{ off: play.busy }"
-				title="Gives you a fresh copy of the weapon with full ammunition"
+				title="Get the weapon again with full ammunition"
 				@click="reequip"
 			>
 				Re-equip
 			</div>
 			<span v-else-if="pending.length" class="muted">{{ pendingText }} to see the changes</span>
-			<span v-else class="muted">Changes apply right away</span>
 			<div class="button" title="Esc" @click="stop">Stop</div>
 		</template>
 		<div
@@ -64,7 +63,7 @@ export default class WeaponPlay extends Vue {
 
 	get refusal() {
 		if (this.document.asset.row.unlock) return '';
-		return 'No soldier can carry this weapon here. Load another level or open another weapon.';
+		return "Your soldier can't carry this weapon in this level. Load another level or open another weapon.";
 	}
 
 	get error() {

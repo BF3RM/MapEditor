@@ -92,7 +92,7 @@ export default class WeaponAttachmentPicker extends Vue {
 			const rank = (row: OtherAttachment) => (row.name ? 0 : 10) + typeOrder.indexOf(row.type);
 			this.rows = Object.freeze(rows.sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label)));
 		} catch (error) {
-			this.error = 'Could not read the attachments: ' + errorText(error);
+			this.error = "Couldn't read the attachments: " + errorText(error);
 		}
 	}
 }

@@ -10,7 +10,7 @@
 				@open="readEffects"
 				@input="$emit('choose', refOf($event))"
 			/>
-			<div v-if="isPlaying" class="button small" title="Stop this effect" @click="stop">Stop</div>
+			<div v-if="isPlaying" class="button small" @click="stop">Stop</div>
 			<div v-else class="button small" :class="{ off: !effect }" @click="effect && $emit('play')">
 				{{ playing.last === playKey ? 'Replay' : 'Play' }}
 			</div>

@@ -26,7 +26,7 @@
 				v-if="hasPeople && people.some(({ clip }) => clip.moves)"
 				class="action"
 				:class="{ on: isMoving }"
-				title="Play the motions of the people, again and again"
+				title="Repeat the motions of the people"
 				@click="isMoving = !isMoving"
 			>
 				Motions

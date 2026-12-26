@@ -33,12 +33,7 @@
 					/>
 				</InputPlaceholder>
 				<div v-if="naming" class="button primary" @click="save">Save</div>
-				<div
-					v-else
-					class="button"
-					title="Keep it as an effect to choose for other weapons"
-					@click="startNaming"
-				>
+				<div v-else class="button" title="Save it to use it on other weapons too" @click="startNaming">
 					Save as new effect
 				</div>
 			</template>

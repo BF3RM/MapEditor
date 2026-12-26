@@ -58,7 +58,7 @@
 				/>
 			</div>
 			<div class="line">
-				<div class="label">Colour</div>
+				<div class="label">Color</div>
 				<ColorPicker :value="light.colour" @change="setColour(light, $event)" />
 				<span
 					v-if="light.isRecoloured"
@@ -92,7 +92,7 @@
 			<div class="button" title="A cone that lights the ground ahead" @click="addLight('headlight')">
 				Add a headlight
 			</div>
-			<div class="button" title="A light that shines to all sides" @click="addLight('lamp')">Add a lamp</div>
+			<div class="button" title="A light that shines in all directions" @click="addLight('lamp')">Add a lamp</div>
 		</div>
 	</div>
 </template>
@@ -267,7 +267,7 @@ export default class VehicleEffects extends Vue {
 	}
 
 	setColour({ light }: VehicleLight, [x, y, z]: number[]) {
-		return editVehicle(this.document, [{ owner: light, field: 'Color', value: { x, y, z } }], 'the colour');
+		return editVehicle(this.document, [{ owner: light, field: 'Color', value: { x, y, z } }], 'the color');
 	}
 }
 </script>

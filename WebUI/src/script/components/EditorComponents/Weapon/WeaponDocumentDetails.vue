@@ -4,7 +4,7 @@
 			<strong class="title">{{ part.id === 'weapon' ? asset.row.name : part.label }}</strong>
 			<Search v-model="document.search" class="search" title="Search all settings of this weapon" />
 		</div>
-		<div v-if="document.error" class="note">Could not read this weapon: {{ document.error }}</div>
+		<div v-if="document.error" class="note">Couldn't read this weapon: {{ document.error }}</div>
 		<div v-else-if="!document.model" class="muted">Reading weapon data...</div>
 		<template v-else-if="document.search.trim()">
 			<div v-for="group in found" :key="group.part.id">

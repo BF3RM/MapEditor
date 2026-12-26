@@ -35,8 +35,12 @@
 								<span v-if="refOf(row) && row.ammo" class="action small" @click.stop="openAmmo(row)"
 									>Open</span
 								>
-								<span v-if="refOf(row) && !row.ammo" class="action small" @click.stop="revealRef(row)"
-									>Reveal</span
+								<span
+									v-if="refOf(row) && !row.ammo"
+									class="action small"
+									@click.stop="revealRef(row)"
+									title="Show in Content Browser"
+									>Show</span
 								>
 							</template>
 							<SelectMenu
@@ -63,17 +67,10 @@
 							/>
 							<span v-else class="read-only">{{ text(row) }}</span>
 						</div>
-						<div
-							v-if="state(row).changed"
-							class="reset"
-							title="Go back to the original value"
-							@click.stop="reset(row)"
-						>
-							Restore
-						</div>
+						<div v-if="state(row).changed" class="reset" @click.stop="reset(row)">Restore</div>
 					</div>
 					<div v-if="group.picker" class="field">
-						<div class="label">Assign ammunition</div>
+						<div class="label">Change ammunition</div>
 						<SelectMenu
 							class="value"
 							:value="null"
@@ -133,7 +130,7 @@
 				<div>{{ selectedRow.label }}: {{ selectedRow.field }}</div>
 				<div>
 					Owner {{ selectedRow.owner.instance.typeName }} {{ selectedRow.target.instance.slice(0, 8) }} -
-					stock {{ format(state(selectedRow).stock) }} - {{ scopeText(selectedRow) }}
+					original {{ format(state(selectedRow).stock) }} - {{ scopeText(selectedRow) }}
 				</div>
 			</div>
 		</template>
@@ -391,7 +388,7 @@ export default class WeaponDetails extends Vue {
 		} catch (error) {
 			if (asset !== this.asset) return;
 			this.loading = false;
-			this.error = 'Could not read this asset: ' + errorText(error);
+			this.error = "Couldn't read this asset: " + errorText(error);
 		}
 	}
 
@@ -484,7 +481,7 @@ export default class WeaponDetails extends Vue {
 		groups.push(this.presentationGroup(asset));
 
 		const advanced = this.group('advanced', 'Advanced', null, []);
-		advanced.note = 'Fields without a confirmed meaning. Read-only.';
+		advanced.note = "It isn't known what these do. Read-only.";
 		for (const key of Object.keys(owners) as WeaponOwner[]) {
 			const owner = owners[key];
 			if (!owner) continue;
@@ -510,12 +507,11 @@ export default class WeaponDetails extends Vue {
 		const shot = group.rows.find((row) => row.field === 'Shot.ProjectileData');
 		if (!shot) return;
 		if (asset.row.unlock) group.picker = shot;
-		group.note =
-			'Launch velocity belongs to this firing function. Projectile speed and damage belong to the ammunition.';
+		group.note = 'Launch speed is set here, the rest in the ammunition.';
 		if (!model.projectile || !asset.row.unlock) return;
 		group.actions.push({
-			label: 'Make private ammunition for this weapon',
-			hint: 'Copies the ammunition that this weapon fires. Only this weapon fires the copy.',
+			label: 'Make separate ammunition for this weapon',
+			hint: 'Copies the ammunition, so changes only affect this weapon.',
 			run: () => this.duplicateAmmo(shot)
 		});
 	}
@@ -584,7 +580,7 @@ export default class WeaponDetails extends Vue {
 		if (model.dud) groups.push(this.group('dud', 'Dud explosion', model.dud, EXPLOSION));
 
 		const advanced = this.group('advanced', 'Advanced', null, []);
-		advanced.note = 'Fields without a confirmed meaning. Read-only.';
+		advanced.note = "It isn't known what these do. Read-only.";
 		advanced.unknown = unknownLeaves(
 			model.data,
 			AMMO_SECTIONS.flatMap((s) => s.specs)
@@ -603,13 +599,9 @@ export default class WeaponDetails extends Vue {
 			const vehicles = uses.filter((use) => use.kind === 'vehicle').length;
 			const parts = [plural(weapons, 'weapon')];
 			if (vehicles) parts.push(plural(vehicles, 'vehicle'));
-			this.usesText =
-				'Changes ' +
-				parts.join(' and ') +
-				' among the indexed sources. ' +
-				(coverage || 'The index covers only loaded assets.');
+			this.usesText = 'Used by ' + parts.join(' and ') + '. ' + (coverage || 'Only loaded assets are listed.');
 		} catch (error) {
-			if (asset === this.asset) this.usesText = 'Used by is unavailable: ' + errorText(error);
+			if (asset === this.asset) this.usesText = "Can't read what uses it: " + errorText(error);
 		}
 	}
 
@@ -686,20 +678,20 @@ export default class WeaponDetails extends Vue {
 	tooltip(row: Row) {
 		const stock = this.state(row).stock;
 		const stockText = row.kind === 'ref' ? this.refName(row, stock as RefValue | null) : this.format(stock);
-		const lines = ['Stock: ' + stockText, row.owner.instance.typeName + '.' + row.field];
+		const lines = ['Original: ' + stockText, row.owner.instance.typeName + '.' + row.field];
 		if (row.hint) lines.unshift(row.hint);
 		if (!row.editable && row.kind !== 'ref') lines.push('Read-only in this editor.');
 		return lines.join('\n');
 	}
 
 	scopeText(row: Row) {
-		if (this.asset.row.kind === 'weapon') return 'Edits change this weapon only';
+		if (this.asset.row.kind === 'weapon') return 'Changes only this weapon';
 		const change = this.state(row).change;
 		if (change)
 			return (
 				(change.scope === 'private' ? 'Private copy' : 'Shared record') + (change.live ? ', live' : ', draft')
 			);
-		return 'Edits change the shared record';
+		return 'Changes everything that uses it';
 	}
 
 	typeName(type: string) {
@@ -738,7 +730,7 @@ export default class WeaponDetails extends Vue {
 		const ref = this.refOf(row);
 		const name = ref && this.names[ref.instance];
 		if (name && name.includes('/')) this.reveal(name);
-		else showError('This record has no asset path to reveal.', this.asset.row.path);
+		else showError("This can't be shown in the Content Browser.", this.asset.row.path);
 	}
 
 	async openAmmo(row: Row) {
@@ -782,7 +774,7 @@ export default class WeaponDetails extends Vue {
 	}
 
 	assignAmmo(shot: Row, round: RefValue) {
-		runOp('Assign ammunition', 'assignAmmunition', { ...this.ammunitionArgs(shot), round }).catch(() => undefined);
+		runOp('Change ammunition', 'assignAmmunition', { ...this.ammunitionArgs(shot), round }).catch(() => undefined);
 	}
 
 	duplicateAmmo(shot: Row) {

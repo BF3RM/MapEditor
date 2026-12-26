@@ -1,7 +1,9 @@
 <template>
 	<div class="picker">
 		<div class="line">
-			<div class="label">{{ label }}</div>
+			<div class="label">
+				<span :class="{ explained: hint }" :title="hint">{{ label }}</span>
+			</div>
 			<div class="current grow" :class="{ open }" :title="title || current" @click="toggle">{{ current }}</div>
 		</div>
 		<div v-if="open" class="choices">
@@ -62,6 +64,8 @@ export default class WeaponAmmunitionPicker extends Vue {
 	// Shown over the current choice instead of its name.
 	@Prop({ default: '' }) title!: string;
 	@Prop({ default: '' }) value!: string;
+	// Shown over the label.
+	@Prop({ default: '' }) hint!: string;
 	// null while the list is read.
 	@Prop({ default: null }) options!: PickerOption[] | null;
 	// Shown above the list.

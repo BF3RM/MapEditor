@@ -66,7 +66,7 @@ function WeaponEffects:Impacts(p_Args)
 	local s_Projectile = EbxEdits.Find(p_Args.projectile)
 
 	if s_Projectile == nil or not s_Projectile:Is('ProjectileEntityData') then
-		return nil, 'This projectile is not loaded in the level.'
+		return nil, 'This projectile isn\'t loaded in the level.'
 	end
 
 	local s_Impacts = {}
@@ -135,7 +135,7 @@ function WeaponEffects:SetImpacts(p_Op, p_Args)
 	local s_Ok, s_NoteError = p_Op:Note(s_Projectile, 'impacts', #s_Impacts > 0 and s_Impacts or nil)
 
 	if s_Ok and #self:ImpactList(GameplayEdits:CopiesAndNotes()) > ProjectLevel.ImpactRoom() then
-		return nil, 'This level has no room for more projectiles with hits of their own.'
+		return nil, 'This level has no room for more projectiles with their own hit effects.'
 	end
 
 	return s_Ok, s_NoteError

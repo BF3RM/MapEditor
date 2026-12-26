@@ -193,7 +193,7 @@ export default class GunTimeline extends Vue {
 	stopDrag: (() => void) | null = null;
 
 	get message() {
-		if (!this.values) return `This ${this.shooter} has no firing data.`;
+		if (!this.values) return `This ${this.shooter} has no firing times.`;
 		if (this.isReload) return this.capacity > 0 ? '' : `This ${this.shooter} never reloads.`;
 		return firingSettings(this.values).mode === fireModes.detonated
 			? `The detonator fires this ${this.shooter}, so there is no timeline.`

@@ -70,7 +70,7 @@ function WeaponPlay:Start(p_Player, p_Args, p_Transform)
 
 		self.m_Sessions[p_Player.id] = nil
 
-		return 'The game could not spawn a soldier here.'
+		return 'The game couldn\'t spawn a soldier here.'
 	end
 
 	s_Session.args = p_Args

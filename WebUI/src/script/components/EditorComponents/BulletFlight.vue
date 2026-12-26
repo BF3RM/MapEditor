@@ -4,18 +4,31 @@
 		<div v-else-if="!shot" class="hint">Reading launch data...</div>
 		<template v-else>
 			<div class="controls">
-				<div class="title">Bullet flight</div>
+				<div class="title">
+					<span
+						class="explained"
+						title="For a level shot at full power by a shooter who stands still. Without attachments, spread, obstacles and random fuse time. Heights are measured from the launch point and have their own scale. The chart ends at the normal lifetime of the projectile."
+						>Bullet flight</span
+					>
+				</div>
 				<span>{{ source }}, {{ format(shot.speed) }} m/s</span>
 				<div v-if="canUseWeapon" class="action" @click="standalone = !standalone">
-					{{ standalone ? 'Use weapon velocity' : 'Use ammunition speed' }}
+					{{ standalone ? 'Use weapon speed' : 'Use ammunition speed' }}
 				</div>
 			</div>
 			<div v-if="otherAmmunition" class="hint">
-				{{ launcher.name }} now fires other ammunition. The chart uses the ammunition speed.
+				{{ launcher.name }} now fires other ammunition, so the chart uses the speed of the ammunition.
 			</div>
-			<div v-if="!(shot.forward > 0)" class="hint">This shot has no forward velocity.</div>
+			<div v-if="!(shot.forward > 0)" class="hint">This shot has no forward speed.</div>
 			<template v-else>
-				<canvas ref="plot" width="960" height="360" @mousedown="pick" @mousemove="drag"></canvas>
+				<canvas
+					ref="plot"
+					title="Click or drag to pick a distance"
+					width="960"
+					height="360"
+					@mousedown="pick"
+					@mousemove="drag"
+				></canvas>
 				<div class="controls">
 					<div v-if="!shot.instant" class="action" @click="togglePlay">{{ playing ? 'Pause' : 'Play' }}</div>
 					<label class="distance">
@@ -36,14 +49,6 @@
 					<span v-if="shot.side"
 						>{{ point.side > 0 ? 'Left' : 'Right' }} {{ format(Math.abs(point.side)) }} m</span
 					>
-				</div>
-				<div class="hint">
-					Side view. Height is relative to the launch point, on its own scale. Click or drag to pick a
-					distance. The range ends at the nominal lifetime.
-				</div>
-				<div class="hint">
-					Level shot at full power, stationary shooter. Excludes obstacles, attachments, spread and random
-					fuse delays.
 				</div>
 			</template>
 		</template>
@@ -127,7 +132,7 @@ export default class BulletFlight extends Vue {
 			const primary = await readLink(launcher);
 			if (launcher !== this.launcher) return;
 			this.primary = primary;
-			if (!primary) this.error = 'The primary fire of ' + launcher.name + ' is not loaded.';
+			if (!primary) this.error = 'The primary fire of ' + launcher.name + " isn't loaded.";
 		} catch (error) {
 			if (launcher === this.launcher) this.error = String(error);
 		}

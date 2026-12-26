@@ -1,21 +1,24 @@
 <template>
 	<div v-if="lens || magnifies">
-		<div v-if="!eye.canDrawLens" class="muted text">Real scopes need a newer VU.</div>
+		<div v-if="!eye.canDrawLens" class="muted text">Real scopes need a newer version of VU.</div>
 		<template v-else>
-			<div class="check" :class="{ on: lens }" @click="toggle">
+			<div
+				class="check"
+				:class="{ on: lens }"
+				title="Aiming then uses more of the graphics card."
+				@click="toggle"
+			>
 				<div class="box"></div>
 				Real scope: magnify only inside the lens
 			</div>
-			<div class="muted text">
-				{{ busy ? 'Setting the lens...' : 'Aiming then costs more graphics card time than from the hip.' }}
-			</div>
+			<div v-if="busy" class="muted text">Setting the lens...</div>
 			<div v-if="refusal" class="note">{{ refusal }}</div>
 			<template v-if="lens && values">
 				<div v-if="!values.isFound && !lens.radius" class="note">
-					No opening was found in this model. Set the lens under Advanced.
+					This model has no opening for a lens. Place the lens in Advanced.
 				</div>
 				<div class="muted text">
-					You see the lens when you play. The preview above shows only the weapon.
+					You only see the lens in Play.
 					<span class="link" @click="isAdvanced = !isAdvanced">
 						{{ isAdvanced ? 'Hide advanced' : 'Advanced' }}
 					</span>
@@ -131,7 +134,7 @@ export default class WeaponScopeLens extends Vue {
 				step: 1,
 				min: 5,
 				max: 100,
-				note: 'With less, the edge gets dark sooner when the scope moves.',
+				note: 'A smaller value darkens the edge sooner when the scope moves.',
 				isOwn: !!lens!.exitPupil,
 				value: Math.round(exitPupil * 100),
 				change: (value: number) => ({ exitPupil: value / 100 })

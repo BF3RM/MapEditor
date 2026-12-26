@@ -35,7 +35,7 @@ function WeaponListen:OnRequest(p_Json)
 	local s_Sound = ResourceManager:FindInstanceByGuid(Guid(s_Request.sound.partition), Guid(s_Request.sound.instance))
 
 	if s_Sound == nil then
-		WebUpdater:Reply(s_Request.id, { error = 'This sound is not loaded in the level.' })
+		WebUpdater:Reply(s_Request.id, { error = 'This sound isn\'t loaded in the level.' })
 		return
 	end
 
@@ -51,7 +51,7 @@ function WeaponListen:OnRequest(p_Json)
 	local s_Entity = EntityManager:CreateEntity(s_Data, s_Transform)
 
 	if s_Entity == nil then
-		WebUpdater:Reply(s_Request.id, { error = 'The game could not play this sound.' })
+		WebUpdater:Reply(s_Request.id, { error = 'The game couldn\'t play this sound.' })
 		return
 	end
 

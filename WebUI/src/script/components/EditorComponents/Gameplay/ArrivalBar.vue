@@ -2,8 +2,8 @@
 	<div class="arrival" :class="{ failed: errors.length }">
 		<div class="grow text">
 			<div v-if="building">
-				{{ isChoice ? 'Building the model again.' : 'Building what Blender sent.' }} The {{ noun }} keeps its
-				last version until it is ready.
+				{{ isChoice ? 'Building the model...' : 'Building the files from Blender...' }} The {{ noun }} doesn't
+				change until this is done.
 			</div>
 			<div v-else-if="text" :title="hint">{{ text }}</div>
 			<div class="messages" :class="{ all: showAll, cut: lines.length > 1 && !showAll }">
@@ -24,11 +24,7 @@
 			class="button"
 			:class="{ off: !canUndo }"
 			:title="
-				!canUndo
-					? 'Undo your later changes first'
-					: isChoice
-					? 'Take back this change'
-					: 'Take back what arrived'
+				!canUndo ? 'Undo your later changes first' : isChoice ? 'Undo this change' : 'Undo what Blender sent'
 			"
 			@click="canUndo && undo()"
 		>

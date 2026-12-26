@@ -42,7 +42,7 @@ local function m_Effect(p_Reference)
 	local s_Effect = EbxEdits.Find(p_Reference)
 
 	if s_Effect == nil or not s_Effect:Is('EffectBlueprint') then
-		return nil, 'This effect is not loaded in the level.'
+		return nil, 'This effect isn\'t loaded in the level.'
 	end
 
 	return EffectBlueprint(s_Effect)
@@ -87,7 +87,7 @@ function EffectEdits:Entry(p_Effect, p_Owner, p_Author)
 	local s_Members, s_Copies = m_Members(s_Source, s_Guid)
 
 	if s_Members == nil then
-		return nil, 'This effect cannot be copied: ' .. s_Copies
+		return nil, 'This effect can\'t be copied: ' .. s_Copies
 	end
 
 	local s_Records = { { op = 'duplicate', target = EbxEdits.Reference(s_Source), guid = s_Guid, register = true,

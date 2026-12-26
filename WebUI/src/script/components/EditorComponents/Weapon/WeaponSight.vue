@@ -2,7 +2,7 @@
 	<div>
 		<div class="section">Looking through it</div>
 		<div v-if="!eye" class="muted text">
-			Press Through the sight above the preview to see where the player looks. The cross is where shots go.
+			Choose Through the sight above the preview to see what the player sees. The cross is where shots go.
 		</div>
 		<template v-else>
 			<WeaponAttachmentValue
@@ -19,13 +19,14 @@
 			<div v-if="refusal" class="note">{{ refusal }}</div>
 			<FilePicker
 				label="Reticle"
+				hint="Bright parts of the picture show in the color below. Black and transparent parts don't. Shots always go to the reticle."
 				folder="images"
-				:current="reticle ? reticle.file.name : object ? 'The one of the game' : 'None'"
+				:current="reticle ? reticle.file.name : object ? 'Original' : 'None'"
 				@file="draw($event, color)"
 			/>
 			<template v-if="reticle">
 				<div class="line">
-					<div class="label">Colour</div>
+					<div class="label">Color</div>
 					<ColorPicker :value="color" hex-only @change="draw(reticle.file, $event)" />
 				</div>
 				<WeaponAttachmentValue
@@ -48,10 +49,6 @@
 				/>
 			</template>
 			<div v-if="busy" class="muted text">Making the reticle...</div>
-			<div v-else class="muted text">
-				The picture gives the form: its bright parts show, black and transparent parts do not. Colour gives the
-				colour. The reticle is always where shots go.
-			</div>
 			<WeaponScopeLens :document="document" :attachment="attachment" />
 		</template>
 	</div>

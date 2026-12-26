@@ -31,7 +31,7 @@
 					</div>
 				</div>
 				<div v-if="rows && filter && !shown.length && !reading" class="muted">No {{ noun }} matches.</div>
-				<div v-if="reading" class="muted">Reading the {{ noun }}s of the other maps ...</div>
+				<div v-if="reading" class="muted">Reading the {{ noun }}s of the other maps...</div>
 				<div v-if="filter && found.length > shown.length" class="muted">
 					Showing {{ shown.length }} of {{ found.length }}.
 				</div>
@@ -102,7 +102,7 @@ export default class CreateItem extends Vue {
 	get hint() {
 		if (!this.source) return '';
 		if (this.creating && this.source.installed) return 'Getting it from the game...';
-		return 'Starts with everything of ' + this.source.name + ', which stays as it is.';
+		return 'Starts with everything of ' + this.source.name + ", which doesn't change.";
 	}
 
 	get all() {
@@ -180,7 +180,7 @@ export default class CreateItem extends Vue {
 			if (kind !== this.kind) return;
 			this.rows = Object.freeze(rows.filter(this.creation.canStartFrom));
 		} catch (error) {
-			if (kind === this.kind) this.error = `Could not list the ${this.noun}s: ` + errorText(error);
+			if (kind === this.kind) this.error = `Couldn't list the ${this.noun}s: ` + errorText(error);
 			return;
 		}
 		this.readOthers();

@@ -465,7 +465,7 @@ end
 local function open(entry)
 	local request = entry.request
 	local object = resolve(request)
-	if object == nil then return nil, 'This asset is not loaded in the current level', {} end
+	if object == nil then return nil, 'This asset isn\'t loaded in this level', {} end
 
 	local available = views(object)
 	if #available == 0 then return nil, 'This asset has no loaded model', {} end
@@ -476,7 +476,7 @@ local function open(entry)
 		if isBusy(bundle) or StagedBundles:IsLoading() then
 			return nil, 'Loading the first person model', available, true
 		end
-		if not bundle.loaded then return nil, 'The first person model could not be loaded', available end
+		if not bundle.loaded then return nil, 'The first person model couldn\'t be loaded', available end
 	end
 
 	local shown, gameplay = nil, nil
@@ -501,7 +501,7 @@ local function open(entry)
 		preview.body = preview.modelCopies[1]
 		if not preview.body then
 			preview:Close()
-			return nil, 'Could not create the soldier', available
+			return nil, 'Couldn\'t create the soldier', available
 		end
 		for index = 2, #shown do
 			local copy = preview.modelCopies[index]
