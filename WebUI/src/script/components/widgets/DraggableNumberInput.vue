@@ -112,7 +112,10 @@ export default defineComponent({
 				if (this.isInteger) {
 					return String(Math.round(Number(this.value)));
 				}
-				return fixed(Number(this.value), 2);
+				const text = fixed(Number(this.value), 2);
+				// Below this is only what a calculation leaves over.
+				const small = Number(Number(this.value).toFixed(5));
+				return small && !Number(text) ? String(small) : text;
 			},
 			set(val: string) {
 				let newVal = val === '' ? 0 : Number(val);
