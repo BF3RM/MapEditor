@@ -31,6 +31,10 @@ entry or command that does it. Deeper documents are linked where a step has more
 - **Undo/redo:** Ctrl+Z / Ctrl+Shift+Z, also in the History panel. Every player on the server sees every edit.
 - **Inspector:** any field of the selected object's blueprint. The first edit clones the blueprint for that one
   object; the Overrides panel lists and reverts them, or applies one to every instance. See `ebx-editing.md`.
+- **Prefabs:** select objects and choose Prefabs > **Save selection as prefab**; **Prefab library** places it. A placed
+  prefab shows its name in the Inspector: **Select all** selects its objects, so that it moves as one, **Update prefab**
+  saves its state as a new version, **Revert instance** builds it again. To add an object, select all and the new
+  object and save under the same name. The library shows how many copies are older and updates them.
 - **Terrain:** the mountain button or **T**: Raise, Lower, Flatten, Smooth. Each stroke is one undo step.
   Painting is off, and the toolbar says why, on a level that loads extra content (a content pack, another
   mod's bundles): VU's terrain editing crashes the client there (VeniceUnleashed#945). See `terrain-editing.md`.

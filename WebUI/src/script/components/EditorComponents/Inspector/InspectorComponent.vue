@@ -44,6 +44,13 @@
 						</span>
 						<span
 							class="prefab-btn"
+							title="Select all members, to move, copy or delete the placed prefab as one"
+							@click="onPrefabSelect"
+						>
+							Select all
+						</span>
+						<span
+							class="prefab-btn"
 							title="Write the current state of this placed instance (all members) back into the prefab as a new version"
 							@click="onPrefabUpdate"
 						>
@@ -303,6 +310,13 @@ export default class InspectorComponent extends EditorComponent {
 
 	get prefabTag(): IPrefabTag | undefined {
 		return this.selectedGameObject ? this.selectedGameObject.prefab : undefined;
+	}
+
+	onPrefabSelect() {
+		const tag = this.prefabTag;
+		if (tag) {
+			window.editor.SelectPrefabInstance(tag.instanceId);
+		}
 	}
 
 	onPrefabUpdate() {
