@@ -28,10 +28,10 @@ import { targetOf, valueAt } from '@/script/modules/GameplayRecords';
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import type { Setting } from '@/script/modules/Settings';
 import { asList } from '@/script/modules/VEXT';
-import type { VehicleDocumentState, VehicleEdit } from '@/script/modules/VehicleDocumentState';
+import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { fieldSetting } from '@/script/modules/VehicleFields';
 import type { VehicleSetting } from '@/script/modules/VehicleFields';
-import { canFly, recordsOf } from '@/script/modules/VehicleModel';
+import { recordsOf } from '@/script/modules/VehicleModel';
 import { damageSource } from './VehicleDamage';
 import type { FireStage, ToughVehicle } from './VehicleDamage';
 import VehicleSettingRow from './VehicleSettingRow.vue';
@@ -180,7 +180,6 @@ export default class VehicleDangers extends Vue {
 					field: 'LockingTimeMultiplier'
 				})
 			);
-			if (canFly(kind)) settings.push(this.hideSetting());
 		}
 		if (kind === 'wheels' || kind === 'tracks') settings.push(this.mineSetting());
 		return settings;
@@ -197,35 +196,6 @@ export default class VehicleDangers extends Vue {
 			stock: isSeen(stock),
 			targets: [targetOf(this.owner, field)],
 			edits: (next) => [{ owner: this.owner, field, value: next ? seen : hidden }]
-		};
-	}
-
-	hideSetting(): VehicleSetting {
-		const height = this.state('VehicleLockableInfo.LowAltitudeHeight');
-		const isUsed = this.state('UseLowAltitudeHeatSignature');
-		const fields = {
-			UseLowAltitudeHeatSignature: (next: number) => next > 0,
-			'VehicleLockableInfo.LowAltitudeHeight': (next: number) => next,
-			// The missiles of soldiers still see this much.
-			'VehicleLockableInfo.LowAltitudeHeatSignature': () => 1,
-			// Counted from the zero of the map. Above it the vehicle never hides.
-			HighAltitudeLockHeight: () => 9999
-		};
-		return {
-			label: 'Hides below',
-			unit: 'm',
-			step: 5,
-			min: 0,
-			max: 1000,
-			special: { value: 0, label: 'Never' },
-			hint: 'Lower than this only the heat-seeking missiles of soldiers lock on, and not those of vehicles.',
-			value: isUsed.value ? height.value : 0,
-			stock: isUsed.stock ? height.stock : 0,
-			targets: Object.keys(fields).map((field) => targetOf(this.owner, field)),
-			edits: (next) =>
-				Object.entries(fields).map(
-					([field, valueFor]): VehicleEdit => ({ owner: this.owner, field, value: valueFor(next) })
-				)
 		};
 	}
 
