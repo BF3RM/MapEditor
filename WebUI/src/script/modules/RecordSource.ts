@@ -200,14 +200,19 @@ export class RecordSource extends GraphSource {
 		});
 	}
 
-	readonly overridesBehind = (reference: RecordRef) => {
+	private editsBehind(reference: RecordRef) {
 		const record = this.recordOf(reference.instance);
-		if (record) return this.overridesOf(guidOf(record.owner));
+		if (record) return this.editsOf(record.owner);
 		const edits = editedFields(reference).map(({ field, type }) => {
 			return { field, type, ...fieldState({ ...reference, field }, undefined) };
 		});
-		return editedValues(edits.filter(({ changed }) => changed));
-	};
+		return edits.filter(({ changed }) => changed);
+	}
+
+	readonly overridesBehind = (reference: RecordRef) => editedValues(this.editsBehind(reference));
+
+	/** The same for Details of a placed vehicle, which has changes of its own over them. */
+	readonly sharedBehind = (reference: RecordRef) => editedValues(this.editsBehind(reference), true);
 
 	isPart(id: string) {
 		return /ComponentData$/.test(this.records.get(id)?.type || '');

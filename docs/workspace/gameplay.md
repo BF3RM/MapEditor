@@ -176,7 +176,7 @@ A hinge below Body listens to the driver. For the key of a passenger, put it bel
 
 **New vehicle** starts from a vehicle of this map or, when you search by name, kind or map, from any vehicle of the game. A vehicle that was made and undone keeps its open document. Its tab says that it is removed, and the document says that Redo brings it back.
 
-**From the level.** A click on a vehicle selects it, and **Open in Vehicles** in Details or in the menu of the right mouse button opens its document. A copy of a vehicle (Ctrl+D, or copy and paste) is a new place beside it with the same team and delay. A vehicle at a place that you added can be moved and deleted in the level, and its place goes with it.
+**From the level.** A click on a vehicle selects it, and **Open in Vehicles** in Details or in the menu of the right mouse button opens its document. A copy of a vehicle (Ctrl+D, or copy and paste) is a new place beside it with the same team and delay. A vehicle at a place that you added can be moved and deleted in the level, and its place goes with it. Under **Properties** in Details, a value of a vehicle that you placed is only for this one, and shows in Test Build and in the built mod. Its arrow goes back to the value of the vehicle. For a vehicle that comes at one of its places, a value there changes all vehicles of this kind.
 
 **The picture** shows the body with the guns and tracks that are models of their own. The numbers are the seats. **Seat** and **Behind** look through the cameras of the open seat with their real width of view. **People** puts a soldier into each seat in which players see him, with its pose and without a weapon, and **Motions** plays the poses that move.
 

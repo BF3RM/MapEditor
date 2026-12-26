@@ -159,6 +159,26 @@ export function describe(record: IEbxRecord): { path: string; label: string; new
 	return { path, label: field, newValue: record.value, oldValue: record.stock };
 }
 
+function isNode(value: any): boolean {
+	return !!value && Object.getPrototypeOf(value) === Object.prototype && !isNewRecord(value);
+}
+
+/** The override tree `shared` with the values of `own` over it. */
+export function mergeTrees(shared: any, own: any): any {
+	if (own === undefined) return shared;
+	if (!isNode(shared) || !isNode(own)) return own;
+	const out = { ...shared };
+	for (const key of Object.keys(own)) out[key] = mergeTrees(shared[key], own[key]);
+	return out;
+}
+
+/** The value that an override tree has at `path`, or undefined. */
+export function valueInTree(tree: any, path: PathStep[]): any {
+	const value = path.reduce((node, step) => (isNode(node) ? node[treeKey(step)] : undefined), tree);
+	if (!isNode(value)) return treeValue(value);
+	return value.__list || (value.instance && { partition: value.partition, instance: value.instance });
+}
+
 // The element of a list has its index and its guid, because the list can be in another order now.
 function putChild(node: any, step: PathStep, child: any) {
 	node[treeKey(step)] = child;

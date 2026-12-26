@@ -221,33 +221,31 @@
 								<template v-slot="data">
 									<div>
 										<div v-if="vehicleProblem" class="error">{{ vehicleProblem }}</div>
+										<div v-if="vehicleTarget" class="hint">{{ vehicleHint }}</div>
 										<reference-property
-											v-if="data && data.primaryInstance && data.primaryInstance.fields.object"
+											v-if="data && !readsVehicle && blueprint && blueprint.fields.object"
 											:overrides="target.EBXOverrides"
 											:gameObject="target"
 											@input="onEBXInput($event)"
 											:autoOpen="true"
 											:currentPath="data.name"
-											:field="data.primaryInstance.fields.object"
-											:reference="data.primaryInstance.fields.object.value"
+											:field="blueprint.fields.object"
+											:reference="blueprint.fields.object.value"
 											:partition="data"
-											:instance="data.primaryInstance"
+											:instance="blueprint"
 										></reference-property>
 										<array-property
 											v-else-if="
-												data &&
-												data.primaryInstance &&
-												data.primaryInstance.fields &&
-												data.primaryInstance.fields.objects
+												data && blueprint && blueprint.fields && blueprint.fields.objects
 											"
 											:overrides="target.EBXOverrides"
 											:gameObject="target"
 											@input="onEBXInput($event, true)"
-											:autoOpen="data.primaryInstance.fields.objects.value.length < 6"
+											:autoOpen="blueprint.fields.objects.value.length < 6"
 											:currentPath="data.name"
-											:field="data.primaryInstance.fields.objects"
-											:instance="data.primaryInstance"
-											:reference="data.primaryInstance"
+											:field="blueprint.fields.objects"
+											:instance="blueprint"
+											:reference="blueprint"
 											:partition="data"
 										></array-property>
 									</div>
@@ -290,9 +288,11 @@ import SetEBXFieldCommand, { recordEdit } from '@/script/commands/SetEBXFieldCom
 import { describe, IEbxRecordDraft, withId, withSteps } from '@/script/modules/StructuralOverrides';
 import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
 import { gameplayKind } from '@/script/types/Blueprint';
+import { readInstance } from '@/script/modules/Gameplay';
 import { openingOf, vehicleOf } from '@/script/modules/OpenObject';
 import { RecordSource } from '@/script/modules/RecordSource';
 import { GameObject } from '@/script/types/GameObject';
+import Instance from '@/script/types/ebx/Instance';
 import type { CommandActionResult } from '@/script/types/CommandActionResult';
 import { missingNameOf, missingVariationOf, missingVariations } from '@/script/modules/MissingVariations';
 import { importVariation, OtherVariation, variationsInGame } from '@/script/modules/OtherVariations';
@@ -340,6 +340,14 @@ const NOT_ASKED: OtherLevels = { variations: null, isSearching: false, importing
 				get source() {
 					return inspector.vehicle;
 				}
+			},
+			recordAccess: {
+				get overridesOf() {
+					return inspector.vehicle && inspector.sharesValues ? inspector.vehicle.overridesBehind : null;
+				},
+				get sharedOf() {
+					return inspector.vehicle && inspector.vehicle.sharedBehind;
+				}
 			}
 		};
 	}
@@ -354,6 +362,8 @@ export default class InspectorComponent extends EditorComponent {
 	pivotName = '';
 	enabled = true;
 	partition: Promise<any> | null = null;
+	/** A new vehicle is in the partition of the vehicle that it was made from. */
+	blueprint: Instance | null = null;
 	/** The blueprint that partition is of. */
 	partitionBlueprint = '';
 	worldSpace: WORLD_SPACE = WORLD_SPACE.local;
@@ -602,12 +612,29 @@ export default class InspectorComponent extends EditorComponent {
 		return this.target ? vehicleOf(this.target) : undefined;
 	}
 
+	// The game makes the vehicle of a place again and again, and values of its own would be lost.
+	get sharesValues() {
+		return !!this.vehicleTarget && this.target!.isMadeInPlay;
+	}
+
+	get readsVehicle() {
+		return !!this.vehicleTarget && !this.vehicle && !this.vehicleProblem;
+	}
+
+	get vehicleHint() {
+		if (this.readsVehicle) return 'Loading...';
+		return this.sharesValues
+			? 'All vehicles of this kind get these changes.'
+			: 'Only this vehicle gets these changes. They show in Test Build.';
+	}
+
 	// Its components belong to the document of the vehicle.
 	@Watch('vehicleTarget')
 	@Watch('collapsed.vehicleProperties')
 	async readVehicle() {
 		const { target, vehicleTarget } = this;
-		this.vehicle = null;
+		// The rows stay while the same vehicle is read again.
+		if (this.vehicle?.id !== vehicleTarget?.instance?.toLowerCase()) this.vehicle = null;
 		this.vehicleProblem = '';
 		if (!vehicleTarget || this.collapsed.vehicleProperties) return;
 		try {
@@ -657,8 +684,16 @@ export default class InspectorComponent extends EditorComponent {
 	}
 
 	private readPartition() {
-		this.partition = this.target ? this.target.partition : null;
+		this.partition = this.target ? this.readBlueprint(this.target) : null;
 		this.partitionBlueprint = this.target ? this.target.blueprintCtrRef.instanceGuid.toString() : '';
+	}
+
+	private async readBlueprint(target: GameObject) {
+		const partition = await target.partition;
+		const { partitionGuid, instanceGuid } = target.blueprintCtrRef;
+		const found = vehicleOf(target) && (await readInstance(String(partitionGuid), String(instanceGuid)));
+		if (target === this.target) this.blueprint = found || (partition && partition.primaryInstance);
+		return partition;
 	}
 
 	private onWorldSpaceUpdated(ws: WORLD_SPACE) {
@@ -783,10 +818,25 @@ export default class InspectorComponent extends EditorComponent {
 		if (!target) {
 			return;
 		}
+		if (this.sharesValues) {
+			this.setVehicleField(draft);
+			return;
+		}
 		const record = withSteps([addObjectsField ? 'objects' : 'object'], draft);
 		const name = 'Change ' + describe(withId(record)).label + ' of ' + target.getCleanName();
 		window.editor.execute(new SetEBXFieldCommand(target.guid, [recordEdit(target, record)], name));
 		this.$forceUpdate();
+	}
+
+	private setVehicleField(draft: IEbxRecordDraft) {
+		const { vehicle } = this;
+		if (!vehicle) return;
+		const [root] = vehicle.components;
+		this.vehicleProblem = draft.behind ? '' : vehicle.fieldProblem(root);
+		if (this.vehicleProblem) return;
+		vehicle.setField(root, draft).catch((error) => {
+			this.vehicleProblem = errorText(error);
+		});
 	}
 }
 </script>

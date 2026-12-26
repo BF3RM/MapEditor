@@ -100,6 +100,7 @@ import Reference from '@/script/types/ebx/Reference';
 import { GameObject } from '@/script/types/GameObject';
 import { signals } from '@/script/modules/Signals';
 import { getFilename, getPaths } from '@/script/modules/Utils';
+import { mergeTrees, valueInTree } from '@/script/modules/StructuralOverrides';
 import type { IEbxElement, IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
 import { GraphType, RecordValues, isNeeded, newElement, newObject, recordTypes } from '@/script/modules/GraphTypes';
 import { noRecord } from '@/script/modules/Gameplay';
@@ -117,9 +118,10 @@ import AddType from '@/script/components/widgets/AddType.vue';
 		propertyAccess: {
 			default: () => ({ readOnly: false, ownOnly: false })
 		},
-		// Set where the data behind a reference has edits of its own.
+		// overridesOf is set where the data behind a reference has edits of its own, sharedOf where the edits of a
+		// placed object are over them.
 		recordAccess: {
-			default: () => ({ overridesOf: null })
+			default: () => ({ overridesOf: null, sharedOf: null })
 		}
 	},
 	provide() {
@@ -305,7 +307,13 @@ export default class ReferenceComponent extends Vue {
 
 	get innerOverrides(): any {
 		if (this.newRecord) return objectOverrides(this.newRecord.fields);
-		return this.ownRecords ? this.ownRecords(this.target) : (this as any).overrides;
+		if (this.ownRecords) return this.ownRecords(this.target);
+		return mergeTrees(this.shared, (this as any).overrides);
+	}
+
+	get shared(): any {
+		const { sharedOf } = (this as any).recordAccess;
+		return sharedOf && this.reference ? sharedOf(this.target) : undefined;
 	}
 
 	get target(): RecordRef {
@@ -319,7 +327,8 @@ export default class ReferenceComponent extends Vue {
 		} else if (this.ownRecords && !draft.behind) {
 			this.$emit('input', { ...draft, behind: { reference: this.target, path: draft.path } });
 		} else {
-			this.$emit('input', draft);
+			const shared = valueInTree(this.shared, draft.path);
+			this.$emit('input', shared === undefined ? draft : { ...draft, stock: shared });
 		}
 	}
 

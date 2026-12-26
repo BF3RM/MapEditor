@@ -84,11 +84,11 @@ export function unfitLevelFields(): string {
 		.join('. ');
 }
 
-/** Values by field, as the property rows show them. */
-export function editedValues(edits: { field: string; type?: string; value?: unknown }[]): any {
+/** Values by field, as the property rows show them. isShared as in a record. */
+export function editedValues(edits: { field: string; type?: string; value?: unknown }[], isShared = false): any {
 	const out: any = {};
 	for (const { field, type, value } of edits) {
-		const record = { op: 'set', value: typedTable(type || '', value) } as IEbxRecord;
+		const record = { op: 'set', value: typedTable(type || '', value), isShared } as IEbxRecord;
 		addToTree(out, fieldPath(field), record);
 	}
 	return out;
