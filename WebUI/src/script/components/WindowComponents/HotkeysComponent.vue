@@ -85,7 +85,7 @@
 	</WindowComponent>
 </template>
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import WindowComponent from './WindowComponent.vue';
 import KeyTip from '../KeyTip.vue';
 import { HOTKEYS } from '../../modules/HotkeyConfig';
@@ -113,6 +113,10 @@ export default defineComponent({
 				{ keys: 'LMB', needsCtrl: true, description: 'Add / remove an object from the selection.' },
 				{ keys: 'LMB', description: 'Select an object, or drag a gizmo handle (axis, plane, centre or ring).' },
 				{ keys: 'RMB', description: 'Hold to fly the free camera (with WASD).' },
+				{
+					keys: 'RMB',
+					description: 'On a ring of the rotate gizmo: rotate by 90 degrees (with Shift the other way).'
+				},
 				{ keys: 'LMB', description: 'Double-click an item in Scene Instances to focus on it.' }
 			],
 			keyCodeToChar: keyCodeToChar,

@@ -18,20 +18,30 @@ entry or command that does it. Deeper documents are linked where a step has more
   The script also adds the generated superbundles to `mod.json`; do not commit that change. Releases do not
   include the generated files: the editor then loads bundles from the game's own superbundles.
 - Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
-  With the content packs from `prepare_editor.py`, the first join downloads about 2.3 GB from the server, which took
-  8 minutes on one machine. Later joins use the cached files.
+  With the content packs from `prepare_editor.py`, the first join downloads about 150 MB from the server. Later
+  joins use the cached files. Each copied expansion level (section 4) adds 77 to 148 MB.
 
 ## 2. Edit
 
 - **Place:** find a blueprint in the **Project** panel (the level's blueprints, searchable) and click it: it is
   placed where the camera looks. **Select:** click the object, or pick it in the Hierarchy.
   **Move/rotate/scale:** the gizmo, W / E / R. **F** frames the selection, **F** again centres its origin, Alt+LMB orbits that point.
+  **Rotate by 90 degrees:** `[` / `]` turn the selection, with Shift they tilt it. In rotate mode a right click on a ring
+  turns around that axis, with Shift the other way. Copy and paste buttons for position, rotation and scale are in the Inspector.
 - **Undo/redo:** Ctrl+Z / Ctrl+Shift+Z, also in the History panel. Every player on the server sees every edit.
 - **Inspector:** any field of the selected object's blueprint. The first edit clones the blueprint for that one
   object; the Overrides panel lists and reverts them, or applies one to every instance. See `ebx-editing.md`.
+- **Prefabs:** select objects and choose Prefabs > **Save selection as prefab**; **Prefab library** places it. A placed
+  prefab shows its name in the Inspector: **Select all** selects its objects, so that it moves as one, **Update prefab**
+  saves its state as a new version, **Revert instance** builds it again. To add an object, select all and the new
+  object and save under the same name. The library shows how many copies are older and updates them.
 - **Terrain:** the mountain button or **T**: Raise, Lower, Flatten, Smooth. Each stroke is one undo step.
   Painting is off, and the toolbar says why, on a level that loads extra content (a content pack, another
   mod's bundles): VU's terrain editing crashes the client there (VeniceUnleashed#945). See `terrain-editing.md`.
+- **Things the game does not show:** vehicle spawns, spawn points, capture points, triggers and placed logic have a green
+  box with their name and an arrow for their direction. Objects that the editor does not build (weapons, flags) have a
+  blue one. Click it to select the object. The spawns of the level's own world parts cannot be clicked, because the
+  whole world part is one object. **Overlays** in the Viewport turns them off and sets the distance.
 - File > **Hotkeys** lists every key.
 
 ## 3. Extra content: the Bundle Manager
@@ -72,9 +82,24 @@ confirms each one. Headless development loads preserve client-only edits until a
 
 Bundle Manager preserves manually added bundles when reopening a prepared project. During editor
 preparation, MapEditor checks the local BF3 catalog for shared destruction physics. When a building
-is in multiple mounted levels, the editor loads its destruction physics once. Keep about 2.2 GiB
-free for the generated destruction cache on a full DLC install, plus temporary build space.
-These files are local to the editor. Keep them out of gameplay packages and source control.
+is in multiple mounted levels, the editor loads its destruction physics once: the second level loads from
+a copy without it. The copies of the base game's levels are small and always built.
+
+A copy of an expansion level (`xp1_001` to `xp5_004`) takes 77 to 148 MB, which every player downloads on
+joining. It is needed only when that level is an extra source on a level with the same buildings, for example
+`xp5_001` on Kiasar Railroad. The editor then refuses the combination and names the command to run:
+
+```
+python3 tools/content_packs/prepare_editor.py --expansions xp5_001
+```
+
+Then install the mod again and restart the server. Later runs keep the copies, `--expansions none` removes them.
+`MAPEDITOR_EXPANSIONS=xp5_001` does the same where a script runs `prepare_editor.py`, as in vu-devenv.
+A release cannot build copies. It comes with a list of the buildings in every level and refuses every extra bundle
+that shares one with the level or another source. Use another level as the source, or set the server up from the
+source code as in section 1.
+
+The generated files are local to the editor. Keep them out of gameplay packages and source control.
 
 ## 5. Save and export
 
@@ -132,8 +157,8 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
   the base's `gamemode_map.json`); `--shared-bundles` lists bundles another mod loads globally
   or on one level (`level=bundle`). `--content-load main` loads it with the level's main bundle
   instead of just ahead of the level loader's sub-world (the default).
-- **RealityMod servers:** pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from
-  the team's saves. Keep content generation enabled. The vu-devenv level workflow reads the target's
+- **RealityMod servers:** the steps from the first load to a pull request are in [realitymod-map.md](realitymod-map.md).
+  Pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from the team's saves. Keep content generation enabled. The vu-devenv level workflow reads the target's
   global and level-specific Game bundles and passes them to `--shared-bundles`. Leave that option unset for standalone maps.
   In a joint vu-devenv session, open an imported project while the corresponding gameplay mode is
   running. MapEditor resolves the layout from the level pack's mode aliases and saves the original

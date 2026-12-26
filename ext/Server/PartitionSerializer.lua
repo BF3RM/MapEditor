@@ -226,22 +226,24 @@ function PartitionSerializer:_IsRuntimeDc(p_Dc)
 	local s_Guid = nil
 	pcall(function() s_Guid = tostring(p_Dc.instanceGuid):upper() end)
 
-	if s_Guid == nil then
-		return false
-	end
+	return s_Guid ~= nil and self:_IsRuntimeGuid(s_Guid)
+end
 
+---@param p_Guid string upper case instance guid
+---@return boolean
+function PartitionSerializer:_IsRuntimeGuid(p_Guid)
 	-- An editor-authored asset is serialized with a filter that names exactly ITS containers
 	-- (AssetManager:SerializeAsset): another asset it nests is a reference to that asset's own
 	-- partition, not part of this one.
 	if self.m_RuntimeFilter ~= nil then
-		return self.m_RuntimeFilter(s_Guid) == true
+		return self.m_RuntimeFilter(p_Guid) == true
 	end
 
-	if g_RuntimeCloneGuids ~= nil and g_RuntimeCloneGuids[s_Guid] then
+	if g_RuntimeCloneGuids ~= nil and g_RuntimeCloneGuids[p_Guid] then
 		return true
 	end
 
-	return EBXManager ~= nil and EBXManager:IsRuntimeGuid(s_Guid)
+	return EBXManager ~= nil and EBXManager:IsRuntimeGuid(p_Guid)
 end
 
 --- Container types whose field reads are known to kill the realm. Never read into them; the
@@ -589,9 +591,27 @@ function PartitionSerializer:_PairSubtree(p_CloneRoot, p_OriginalRoot)
 	return s_Pairs, s_Order, s_Parents
 end
 
+--- Does the clone's reference point somewhere else than the original's: at nothing, or at another
+--- container of the game? A container that the editor copied is the same reference with a new guid.
+function PartitionSerializer:_IsRepointed(p_Clone, p_Original)
+	if p_Clone == nil or p_Original == nil then
+		return p_Clone ~= p_Original
+	end
+
+	local s_CloneGuid, s_OriginalGuid = nil, nil
+	pcall(function() s_CloneGuid = p_Clone.instanceGuid end)
+	pcall(function() s_OriginalGuid = p_Original.instanceGuid end)
+
+	if s_CloneGuid == nil or s_OriginalGuid == nil or self:_IsRuntimeDc(p_Clone) then
+		return false
+	end
+
+	return tostring(s_CloneGuid) ~= tostring(s_OriginalGuid)
+end
+
 --- Child DataContainers of both sides, paired by field name and array index.
 ---@return table[] { {clone=, original=}, ... }
----@return table children {clone, original|nil}[], boolean structuralChange (an array length differs)
+---@return table children {clone, original|nil}[], boolean structuralChange (an array length or a reference differs)
 function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 	local s_Children = {}
 	local s_StructuralChange = false
@@ -621,7 +641,17 @@ function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 			s_OrigVal = s_OrigCast[s_Name]
 		end)
 
-		if not s_Ok or s_CloneVal == nil or s_OrigVal == nil then
+		if not s_Ok then
+			goto continue
+		end
+
+		-- A reference that was cleared or points at another container of the game. _ValuesDiffer leaves
+		-- references out, so without this the built level kept the old one.
+		if not l_Field.typeInfo.array and self:_IsRepointed(s_CloneVal, s_OrigVal) then
+			s_StructuralChange = true
+		end
+
+		if s_CloneVal == nil or s_OrigVal == nil then
 			goto continue
 		end
 
@@ -658,6 +688,10 @@ function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 				pcall(function() s_OrigIsDc = s_O ~= nil and s_O.instanceGuid ~= nil end)
 
 				if s_CloneIsDc and s_OrigIsDc then
+					if self:_IsRepointed(s_C, s_O) then
+						s_StructuralChange = true
+					end
+
 					s_Children[#s_Children + 1] = { clone = s_C, original = s_O }
 				elseif s_CloneIsDc and i > s_Min then
 					s_Children[#s_Children + 1] = { clone = s_C, original = nil }
@@ -720,9 +754,36 @@ function PartitionSerializer:_ComputeDirty(p_Pairs, p_Order, p_Parents)
 	return s_Dirty
 end
 
---- True when two paired containers differ in any NON-reference field. References are structural
---- edges handled by the pairing, and their guids always differ on a clone, so comparing them would
---- mark everything dirty.
+--- Compares two encoded fields (_EncodeField). A reference to a container the editor made is a structural
+--- edge handled by the pairing, and its guid always differs on a clone, so it counts as the same.
+function PartitionSerializer:_SameField(p_Clone, p_Original)
+	if type(p_Clone) ~= 'table' or type(p_Original) ~= 'table' then
+		return p_Clone == p_Original or (p_Clone ~= p_Clone and p_Original ~= p_Original) -- NaN
+	end
+
+	local s_Guid = p_Clone["$instanceGuid"]
+
+	if s_Guid ~= nil then
+		return s_Guid == p_Original["$instanceGuid"] or self:_IsRuntimeGuid(tostring(s_Guid):upper())
+	end
+
+	for l_Key, l_Value in pairs(p_Clone) do
+		if not self:_SameField(l_Value, p_Original[l_Key]) then
+			return false
+		end
+	end
+
+	for l_Key, _ in pairs(p_Original) do
+		if p_Clone[l_Key] == nil then
+			return false
+		end
+	end
+
+	return true
+end
+
+--- True when two paired containers differ in any field: a value, a struct or an array, or a reference
+--- that names something else than the original does.
 function PartitionSerializer:_ValuesDiffer(p_Clone, p_Original)
 	local s_TypeInfo = nil
 	pcall(function() s_TypeInfo = p_Clone.typeInfo end)
@@ -751,10 +812,10 @@ function PartitionSerializer:_ValuesDiffer(p_Clone, p_Original)
 			goto continue
 		end
 
-		-- Skip anything that is (or contains) a container reference, and the fields reading would
-		-- corrupt the heap (m_IsUnreadableType: a transform edit on a component is therefore not seen
-		-- as a difference here).
-		if not (l_Field.typeInfo.enum or isPrintable(l_Field.typeInfo.name)) or m_IsUnreadableType(l_Field.typeInfo.name) then
+		-- The fields the serializer leaves unread cannot be compared (a transform edit on a component is
+		-- not seen as a difference then).
+		if m_IsUnreadableType(l_Field.typeInfo.name) or (l_Field.typeInfo.array and
+			l_Field.typeInfo.elementType ~= nil and m_IsUnreadableType(l_Field.typeInfo.elementType.name)) then
 			goto continue
 		end
 
@@ -765,11 +826,7 @@ function PartitionSerializer:_ValuesDiffer(p_Clone, p_Original)
 		pcall(function() s_A = self:_EncodeField(l_Field.typeInfo, s_CloneCast[s_Name], 0) end)
 		pcall(function() s_B = self:_EncodeField(l_Field.typeInfo, s_OrigCast[s_Name], 0) end)
 
-		local s_JA, s_JB
-		pcall(function() s_JA = json.encode(s_A) end)
-		pcall(function() s_JB = json.encode(s_B) end)
-
-		if s_JA ~= s_JB then
+		if not self:_SameField(s_A, s_B) then
 			return true
 		end
 
@@ -1271,6 +1328,47 @@ function PartitionSerializer:_SerializeInstanceFallback(p_PartitionGuid, p_Insta
 	}
 end
 
+--- An asset made in the editor is in no partition of the engine: its partition is what AssetFactory built.
+---@param p_PartitionGuid string
+---@param p_Name string|nil
+---@return table|nil nil when the guid is not the partition of an asset
+function PartitionSerializer:_SerializeAsset(p_PartitionGuid, p_Name)
+	local s_Recipe = AssetFactory:RecipeOfPartition(p_PartitionGuid)
+	local s_Blueprint = s_Recipe ~= nil and AssetFactory:Materialize(s_Recipe) or nil
+
+	if s_Blueprint == nil then
+		return nil
+	end
+
+	-- The blueprint and its members.
+	local s_Containers = AssetFactory.m_Pinned[tostring(s_Recipe.guid):upper()]
+	self.m_RefMap = {}
+
+	for _, l_Container in ipairs(s_Containers) do
+		local s_InstanceGuid = tostring(l_Container.instanceGuid)
+		self.m_RefMap[s_InstanceGuid] = { instanceGuid = s_InstanceGuid, partitionGuid = tostring(p_PartitionGuid) }
+	end
+
+	local s_Result = {
+		["$guid"] = tostring(p_PartitionGuid),
+		["$name"] = p_Name or s_Recipe.name,
+		["$primaryInstance"] = tostring(s_Blueprint.instanceGuid),
+		["$instances"] = {},
+	}
+
+	for _, l_Container in ipairs(s_Containers) do
+		local s_Ok, s_Table = pcall(function() return self:_SerializeInstance(l_Container) end)
+
+		if s_Ok and s_Table ~= nil then
+			table.insert(s_Result["$instances"], s_Table)
+		end
+	end
+
+	self.m_RefMap = nil
+
+	return s_Result
+end
+
 --============================ Transport (NetEvent, chunked) ============================--
 
 --- Client requested a partition. Payload is a JSON string { requestId, guid, name }.
@@ -1309,7 +1407,8 @@ function PartitionSerializer:_ServeRequest(p_Player, p_RequestJson)
 	-- not be cached (or is keyed by the instance guid itself, ReferenceProperty.resolveGlobally): a
 	-- miss is expected there and handled by the fallback below, which logs its own error if it
 	-- fails too. Logging the miss as an error made every such lookup look like a failure.
-	local s_Partition = self:SerializePartition(s_Key, s_Request.name, s_Request.instance ~= nil)
+	local s_Partition = self:_SerializeAsset(s_Key, s_Request.name) or
+		self:SerializePartition(s_Key, s_Request.name, s_Request.instance ~= nil)
 
 	-- Fallback for references whose PARTITION isn't in the Partition:Loaded cache (blueprint
 	-- partitions that loaded lazily or before we subscribed — e.g. VehicleSpawnReferenceObjectData

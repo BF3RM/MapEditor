@@ -61,9 +61,14 @@
 					<span
 						><b>{{ selectedPrefab.name }}</b> v{{ selectedPrefab.version }}</span
 					>
-					<span
-						>Place puts the pivot at the last viewport cursor position (same as spawning a blueprint).</span
-					>
+					<span>Place puts the pivot where the camera looks (same as clicking a blueprint).</span>
+				</div>
+				<div class="alert info-bar instance-bar" v-if="selectedPrefab && olderCopies > 0">
+					<span>
+						{{ olderCopies }} placed {{ olderCopies === 1 ? 'copy has' : 'copies have' }} an older version.
+						Updating drops the changes made to {{ olderCopies === 1 ? 'it' : 'them' }}.
+					</span>
+					<button class="btn btn-sm btn-dark" @click="UpdateCopies">Update all copies</button>
 				</div>
 				<div class="alert info-bar instance-bar" v-if="selectedInstance">
 					<span>
@@ -72,6 +77,13 @@
 						}}
 						(instance {{ String(selectedInstance.instanceId).slice(0, 8) }})
 					</span>
+					<button
+						class="btn btn-sm btn-dark"
+						@click="SelectInstance"
+						title="Select all members, to move, copy or delete the placed prefab as one"
+					>
+						Select all
+					</button>
 					<button
 						class="btn btn-sm btn-dark"
 						@click="UpdateFromInstance"
@@ -123,7 +135,7 @@
 	</WindowComponent>
 </template>
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import WindowComponent from './WindowComponent.vue';
 import {
 	DeletePrefabMessage,
@@ -131,6 +143,7 @@ import {
 	PlacePrefabMessage,
 	RevertPrefabMessage,
 	SavePrefabMessage,
+	UpdatePrefabCopiesMessage,
 	UpdatePrefabMessage
 } from '@/script/messages/MessagesIndex';
 import { IPrefabHeader, signals } from '@/script/modules/Signals';
@@ -158,6 +171,7 @@ export default defineComponent({
 			hint: '',
 			confirmDelete: false,
 			selectionCount: 0,
+			olderCopies: 0,
 			selectedInstance: undefined as IPrefabTag | undefined,
 			state: {
 				visible: false
@@ -170,6 +184,11 @@ export default defineComponent({
 		},
 		canSave(): boolean {
 			return this.newName.trim().length > 0 && this.selectionCount > 0;
+		}
+	},
+	watch: {
+		selectedName() {
+			this.countOlderCopies();
 		}
 	},
 	mounted() {
@@ -223,6 +242,7 @@ export default defineComponent({
 				// The list arriving IS the acknowledgement of whatever we just asked for.
 				this.hint = '';
 			}
+			this.countOlderCopies();
 			// A Save tags the selected source objects (SetPrefabTags arrives just before this list),
 			// so the selection may have just become an instance: re-read it.
 			this.onSelectionChanged();
@@ -234,6 +254,17 @@ export default defineComponent({
 			// One selected prefab member is enough to offer Update/Revert on its placed instance.
 			const tagged = selected.find((go) => go.prefab !== undefined);
 			this.selectedInstance = tagged ? tagged.prefab : undefined;
+		},
+		// Not a computed: the objects are not reactive. The list arrives after every change of a prefab.
+		countOlderCopies() {
+			const prefab = this.selectedPrefab;
+			const older = new Set<string>();
+			for (const { prefab: tag } of prefab ? window.editor.gameObjects.values() : []) {
+				if (tag && prefab && tag.name === prefab.name && tag.version !== prefab.version) {
+					older.add(String(tag.instanceId));
+				}
+			}
+			this.olderCopies = older.size;
 		},
 		selectedGuids(): string[] {
 			const group = window.editor.selectionGroup;
@@ -285,6 +316,20 @@ export default defineComponent({
 			window.vext.SendMessage(new DeletePrefabMessage(this.selectedPrefab.name));
 			this.hint = 'Deleting ' + this.selectedPrefab.name + '...';
 			this.confirmDelete = false;
+		},
+		SelectInstance() {
+			if (this.selectedInstance) {
+				window.editor.SelectPrefabInstance(this.selectedInstance.instanceId);
+				this.Close();
+			}
+		},
+		UpdateCopies() {
+			if (!this.selectedPrefab) {
+				return;
+			}
+			window.vext.SendMessage(new UpdatePrefabCopiesMessage(this.selectedPrefab.name));
+			Log(LOGLEVEL.INFO, 'Updating the copies of prefab ' + this.selectedPrefab.name);
+			this.Close();
 		},
 		UpdateFromInstance() {
 			if (!this.selectedInstance) {

@@ -312,6 +312,9 @@ components and 5 `PhysicsPartInfo` entries with `PartComponentIndex 0..4`.
 > **Removing or reordering an element of `components` silently invalidates every
 > `partComponentIndex` past the edit.** A remove-component feature that does not fix these up will
 > mis-assign physics parts, and nothing will report an error.
+>
+> The remove we have does not renumber: it refuses a component up to the last one that
+> `physicsPartInfos` or `partLinks` names (`EBXManager:LastPhysicsComponent`).
 
 **(iv) `runtimeComponentCount` is NOT `#components`.** Corpus-wide: 18 163 equal, **366 unequal**.
 `Objects/Silo_01/Silo_M_01.txt:332-335` has 2 members and `RuntimeComponentCount 1` (the second

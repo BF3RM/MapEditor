@@ -180,7 +180,13 @@ function ServerTransactionManager:SyncClient(p_Player, p_TransactionId)
 			local s_GameObject = GameObjectManager:GetGameObject(s_Guid)
 
 			if s_GameObject == nil then
-				s_UpdatedGameObjectTransferDatas[s_Guid] = nil
+				-- Its prefab builds a deleted part on the client too, so the client has to hear of it.
+				local s_Part = GameObjectManager.m_DeletedParts[s_Guid]
+
+				if s_Part ~= nil and GameObjectManager:GetPrefabOfPart(s_Part) ~= nil then
+					s_UpdatedGameObjectTransferDatas[s_Guid] = { guid = s_Guid, isDeleted = true,
+						origin = GameObjectOriginType.CustomChild, timeStamp = s_Part.timeStamp }
+				end
 			else
 				s_UpdatedGameObjectTransferDatas[s_Guid] = s_GameObject:GetGameObjectTransferData()
 			end
@@ -352,6 +358,8 @@ function ServerTransactionManager:QueueCommands(p_Commands)
 		-- vanilla edits with no server object until the first client supplies its realm.
 		if not self.m_ReadyToProcess and self.m_PendingProjectRecords[l_Command]
 			and l_Command.type ~= CommandActionType.SpawnGameObjectCommand
+			-- not a part: its prefab is spawned earlier in this queue
+			and self.m_PendingProjectRecords[l_Command].origin ~= GameObjectOriginType.CustomChild
 			and not GameObjectManager:GetGameObject(l_Command.guid) then
 			table.insert(self.m_RealmEdits, l_Command)
 		else

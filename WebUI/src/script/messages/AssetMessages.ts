@@ -63,6 +63,13 @@ export class ListAssetsMessage extends Message {
 	}
 }
 
+/** Asks for the sounds that are loaded; the ext answers with `SetSounds`. */
+export class ListSoundsMessage extends Message {
+	constructor() {
+		super('ListSoundsMessage');
+	}
+}
+
 /** Move placed objects under an asset instance: they become members of its asset (every instance gets them). */
 export class ReparentToAssetMessage extends Message {
 	constructor(public guids: string[], public parent: string) {

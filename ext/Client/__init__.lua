@@ -28,6 +28,7 @@ function MapEditorClient:RegisterEvents()
 	--VEXT events
 	Events:Subscribe('Client:UpdateInput', self, self.OnUpdateInput)
 	Events:Subscribe('Extension:Loaded', self, self.OnExtensionLoaded)
+	Events:Subscribe('Extension:Unloading', self, self.OnExtensionUnloading)
 	Events:Subscribe('Engine:Message', self, self.OnEngineMessage)
 	Events:Subscribe('Engine:Update', self, self.OnUpdate)
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
@@ -127,7 +128,10 @@ function MapEditorClient:OnExtensionLoaded()
 end
 
 function MapEditorClient:OnExtensionUnloading()
-	--Editor:OnExtensionUnloading() -- TODO: this was never implemented?
+	-- The page keeps the keyboard after its mod is gone (ReloadExtensions): F1 never opened the editor again.
+	-- Only the input: leaving the camera here (DisableFreeCam) froze the client.
+	WebUI:DisableMouse()
+	WebUI:DisableKeyboard()
 end
 
 function MapEditorClient:OnPartitionLoaded(p_Partition)
@@ -335,11 +339,16 @@ function MapEditorClient:PickAlongRay(p_Ray, p_CullSq)
 	local s_Origin = Vec3(p_Ray.ox, p_Ray.oy, p_Ray.oz)
 	local s_Direction = Vec3(p_Ray.dx, p_Ray.dy, p_Ray.dz)
 	local s_From = s_Origin
+	local s_Marker, s_MarkerDistance = m_NativeViewport:PickMarker(s_Origin, s_Direction)
 
 	for _ = 1, MAX_PICK_CASTS do
 		local s_Hit = RaycastManager:Raycast(s_From, s_Origin + s_Direction * 2000.0, RayCastFlags.DontCheckWater)
 		if s_Hit == nil or s_Hit.position == nil then
-			return ''
+			return s_Marker or ''
+		end
+
+		if s_Marker ~= nil and (s_Hit.position - s_Origin).magnitude > s_MarkerDistance then
+			return s_Marker
 		end
 
 		local s_Guid = self:FindGuidAtPoint(s_Hit.position, s_Hit.rigidBody, p_CullSq)
@@ -350,7 +359,7 @@ function MapEditorClient:PickAlongRay(p_Ray, p_CullSq)
 		s_From = s_Hit.position + s_Direction * 0.1
 	end
 
-	return ''
+	return s_Marker or ''
 end
 
 ---@param p_Json string

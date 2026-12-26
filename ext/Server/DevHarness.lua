@@ -598,6 +598,7 @@ function DevHarness:RegisterCommands()
 			pendingRealm = #ServerTransactionManager.m_RealmEdits,
 			skipped = ServerTransactionManager.m_SkippedDuringLoad or 0,
 			runtimePaths = GetLength(ContentPacks.m_RuntimePaths),
+			markers = GetLength(GameObjectManager.m_Placeholders),
 		}
 		local records = project[DataBaseManager.m_ExportDataName]
 		if not records then return Fail("project data unavailable") end
@@ -674,7 +675,11 @@ function DevHarness:RegisterCommands()
 		-- Inside this RCON handler, on purpose. Deferring it to the next Engine:Update (a one-shot
 		-- subscription that unsubscribes itself) KILLED the server on the load, exit 0, 2 of 2 (MP_001 and
 		-- XP5_001, no vehicle parts involved), while this nested form survives (2026-12-16).
-		ProjectManager:OnRequestProjectLoad(nil, s_Id)
+		local s_Error = ProjectManager:OnRequestProjectLoad(nil, s_Id)
+
+		if s_Error then
+			return Fail(s_Error)
+		end
 
 		return Reply({ loading = s_Id })
 	end)
@@ -847,7 +852,8 @@ function DevHarness:RegisterCommands()
 	-- mapeditor.bundles [get]          -> BundleSync:Status() (manifest, applied, every client's match, level)
 	-- mapeditor.bundles apply <json>   -> persist in the current project and reload as the editor does
 	-- mapeditor.bundles check <json>   -> how many meshes the level would have with them, error when a client cannot
-	--                                     hold that many (ext/Server/MeshBudget.lua); nothing is applied
+	--                                     hold that many (ext/Server/MeshBudget.lua) or a prepared copy of an
+	--                                     expansion level is missing (ContentPacks:CheckCopies); nothing is applied
 	-- mapeditor.bundles set <json>     -> apply a manifest to the running level and reload it, like the Bundle Manager's
 	--                                     Apply with no project loaded (the project's own manifest is not changed)
 	-- mapeditor.bundles clear          -> the same with no packs and no mounts: e.g. a control run of a level without
@@ -875,7 +881,11 @@ function DevHarness:RegisterCommands()
 			end
 
 			s_Manifest = BundleManager:Normalize(s_Decoded)
-			return Reply({ meshes = MeshBudget:Count(s_Manifest), error = MeshBudget:Check(s_Manifest) })
+			return Reply({
+				meshes = MeshBudget:Count(s_Manifest),
+				error = ContentPacks:CheckCopies(SharedUtils:GetLevelName() or '', SharedUtils:GetCurrentGameMode() or '', s_Manifest)
+					or MeshBudget:Check(s_Manifest)
+			})
 		elseif s_Verb == 'set' then
 			local s_Ok, s_Decoded = pcall(function() return json.decode(table.concat(p_Args, ' ', 2)) end)
 
@@ -1009,7 +1019,7 @@ function DevHarness:RegisterCommands()
 	--   mapeditor.probe entities <EntityType>            the engine's LIVE entities of a type, with their data guids
 	--   mapeditor.probe owners <EntityType>              which GameObject owns each live entity of a type
 	--   mapeditor.probe fire <EntityType> <id> <Event>   FireEvent on one live entity (cold-boot experiment)
-	--   mapeditor.probe gedisable <EntityType> <id>      GameEntity:Disable + :Enable on one live entity (the guarded path)
+	--   mapeditor.probe gedisable <EntityType> <id>      EditorEntity:Disable + :Enable on one live entity (the guarded path)
 	--   mapeditor.probe destroyentity <EntityType> <id>  Destroy() one live entity (cold-boot experiment)
 	--   mapeditor.probe clonecomp <objectGuid>           the per-instance clone's object.components, read through Lua
 	--   mapeditor.probe runtime                          EBXManager's runtime guid bookkeeping + the add knobs
@@ -1155,7 +1165,7 @@ function DevHarness:RegisterCommands()
 			})
 		elseif s_What == "entities" then
 			-- The LIVE entities of a type as the engine lists them (EntityManager:GetIterator), with
-			-- the guid of the data each was built from: a GameEntity wrapper whose entity is not in
+			-- the guid of the data each was built from: a EditorEntity wrapper whose entity is not in
 			-- this list is stale, and touching it is a use-after-free.
 			local s_Type = tostring(p_Args[2])
 			local s_Out = {}
@@ -1207,7 +1217,7 @@ function DevHarness:RegisterCommands()
 			-- Which editor GameObject owns each live entity of a type (m_EntityOwners), and whether
 			-- the owner's wrapper would reach it on a Disable/Delete: the question behind the
 			-- Disable/Stop denylist (a vanilla object owning a CompareBoolEntity hides/deletes
-			-- through GameEntity:Disable).
+			-- through EditorEntity:Disable).
 			--   mapeditor.probe owners <EntityType>
 			local s_Type = tostring(p_Args[2])
 			local s_Out = {}
@@ -1231,7 +1241,7 @@ function DevHarness:RegisterCommands()
 
 			return Reply({ type = s_Type, count = #s_Out, entities = s_Out })
 		elseif s_What == "gedisable" then
-			-- Run the editor's OWN disable path (GameEntity:Disable, then :Enable) against one live
+			-- Run the editor's OWN disable path (EditorEntity:Disable, then :Enable) against one live
 			-- entity: the owner's wrapper when the editor has one, else a wrapper built here around
 			-- the found entity. This is the guarded path; `probe fire <Type> <id> Disable` is the
 			-- raw FireEvent control that kills the server on a CompareBoolEntity.
@@ -1254,7 +1264,7 @@ function DevHarness:RegisterCommands()
 			local s_Source = 'owner'
 
 			if s_GE == nil then
-				s_GE = GameEntity { entity = s_Entity, instanceId = s_Id, typeName = s_Entity.typeInfo.name }
+				s_GE = EditorEntity { entity = s_Entity, instanceId = s_Id, typeName = s_Entity.typeInfo.name }
 				s_Source = 'built'
 			end
 

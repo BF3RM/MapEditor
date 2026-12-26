@@ -61,12 +61,15 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 	-- custom at the new one). Mirror the live behaviour: if a native (Vanilla/NoHavok) object
 	-- with the exact same guid already exists, hide it before spawning the custom copy over it.
 	-- Normal custom spawns use fresh guids, so this is a no-op for them.
+	-- The same goes for a part of a placed prefab with a new variation or its own EBX edits: the prefab has
+	-- just built the original part again.
 	local s_ExistingObject = GameObjectManager:GetGameObject(s_SpawnGuid)
 
 	if s_ExistingObject ~= nil and s_ExistingObject.isDeleted ~= true and
 		(s_ExistingObject.origin == GameObjectOriginType.Vanilla or
-			s_ExistingObject.origin == GameObjectOriginType.NoHavok) then
-		m_Logger:Write("Hiding native vanilla before spawning modified copy over guid " .. s_SpawnGuid)
+			s_ExistingObject.origin == GameObjectOriginType.NoHavok or
+			s_ExistingObject.origin == GameObjectOriginType.CustomChild) then
+		m_Logger:Write("Removing the original before spawning modified copy over guid " .. s_SpawnGuid)
 		GameObjectManager:DeleteGameObject(s_SpawnGuid)
 	end
 
@@ -149,6 +152,15 @@ function CommandActions:UndeleteGameObject(p_Command, p_UpdatePass)
 
 	if SanitizeEnum(p_Command.gameObjectTransferData.origin) == GameObjectOriginType.Custom or
 		SanitizeEnum(p_Command.gameObjectTransferData.origin) == GameObjectOriginType.CustomChild then
+		return CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
+	end
+
+	-- A level object that was changed before it was deleted: the change comes back too, not only the original.
+	local s_Original = GameObjectManager:GetGameObject(p_Command.gameObjectTransferData.guid)
+
+	if s_Original ~= nil and s_Original.isDeleted and
+		((p_Command.gameObjectTransferData.variation or 0) ~= (s_Original.variation or 0) or
+			next(p_Command.gameObjectTransferData.overrides or {}) ~= nil) then
 		return CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 	end
 
