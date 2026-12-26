@@ -5,6 +5,7 @@
 
 local viewport = require 'NativeViewport'
 local ObjectBundle = require 'ObjectBundle'
+local AssetFactory = require '__shared/Modules/AssetFactory'
 
 -- creatingPreview is set while a preview creates entities, which the editor's entity creation hooks then skip.
 local DocumentPreview = { creatingPreview = false }
@@ -275,14 +276,10 @@ end
 function DocumentPreview:CameraView()
 	if not self.target or not self.offset then return nil end
 	local camera = self.target.camera
-	local function plain(vector) return {x = vector.x, y = vector.y, z = vector.z} end
-	return {
-		left = plain(camera.left),
-		up = plain(camera.up),
-		forward = plain(camera.forward),
-		trans = plain(camera.trans - self.offset),
-		fov = self.target.fov
-	}
+	local view = AssetFactory.TransformToTable(camera)
+	view.trans = AssetFactory.Vec3Table(camera.trans - self.offset)
+	view.fov = self.target.fov
+	return view
 end
 
 -- Orbits the camera around the world box from low to high, at a distance that fits it in the view. With fromSide a long

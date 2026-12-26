@@ -116,15 +116,7 @@ end
 ---Adds the models that show one of these Blender materials to p_Models.
 ---@param p_Keys table the keys of the Blender materials
 function WeaponMaterials:AddModelsWith(p_Keys, p_Models)
-	local s_IsKey, s_IsAdded = {}, {}
-
-	for _, l_Key in ipairs(p_Keys) do
-		s_IsKey[l_Key] = true
-	end
-
-	for _, l_Model in ipairs(p_Models) do
-		s_IsAdded[l_Model] = true
-	end
+	local s_IsKey, s_IsAdded = Set(p_Keys), Set(p_Models)
 
 	for _, l_List in ipairs({ WeaponReceive:CurrentModels(), VehicleReceive:CurrentModels() }) do
 		for _, l_Model in ipairs(l_List) do

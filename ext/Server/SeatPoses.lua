@@ -977,12 +977,8 @@ end
 ---@param p_Old table|nil the build that the seat has now
 function SeatPoses:Room(p_Build, p_Old)
 	local s_Free = ProjectLevel.FreeSeatNumbers(p_Build.numbers)
-	local s_IsFree = {}
+	local s_IsFree = Set(s_Free)
 	local s_Count = 0
-
-	for _, l_Number in ipairs(s_Free) do
-		s_IsFree[l_Number] = true
-	end
 
 	for _, l_Pose in ipairs(self.m_List) do
 		local s_IsLeft = p_Old ~= nil and l_Pose.bundle == p_Old.name and #l_Pose.seats == 1

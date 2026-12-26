@@ -123,7 +123,7 @@ function Editor:OnLevelPoint(p_Json)
 	end
 
 	local s_Point = self:PointOnRay(LevelView:GetRay(s_Eye, s_X, s_Y))
-	WebUpdater:Reply(s_Request.id, { position = { x = s_Point.x, y = s_Point.y, z = s_Point.z } })
+	WebUpdater:Reply(s_Request.id, { position = AssetFactory.Vec3Table(s_Point) })
 end
 
 ---The WebUI asks for angles from which nothing stands between the camera and a sphere, near the present angle.

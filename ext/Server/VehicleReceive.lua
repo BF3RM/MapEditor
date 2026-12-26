@@ -987,11 +987,8 @@ function VehicleReceive:Plan(p_File, p_Note)
 	local s_Uses = m_Assign(p_File, s_Slots, p_Note)
 	local s_Plan = { uses = {}, transforms = {}, wheels = {}, numbers = {}, remarks = {}, unused = {}, builds = {}, kept = {},
 		rounds = {}, tracks = {} }
-	local s_Body, s_ById, s_Moves, s_IsKept = nil, {}, {}, {}
-
-	for _, l_Guid in ipairs(p_Note ~= nil and p_Note.kept or {}) do
-		s_IsKept[l_Guid] = true
-	end
+	local s_Body, s_ById, s_Moves = nil, {}, {}
+	local s_IsKept = Set(p_Note ~= nil and p_Note.kept or {})
 
 	for i, l_Slot in ipairs(s_Slots) do
 		s_Body = l_Slot == s_Slots.body and i or s_Body
@@ -1614,11 +1611,7 @@ function VehicleReceive:Use(p_Op, p_Args)
 		end
 	end
 
-	local s_IsKept, s_Tracks = {}, {}
-
-	for _, l_Guid in ipairs(s_Plan.kept) do
-		s_IsKept[l_Guid] = true
-	end
+	local s_IsKept, s_Tracks = Set(s_Plan.kept), {}
 
 	for _, l_Track in ipairs(s_Plan.tracks) do
 		s_Tracks[l_Track.target.instance] = l_Track
@@ -1729,11 +1722,7 @@ function VehicleReceive:SetSeats(p_Op, p_Vehicle, p_Old, p_New)
 	local s_Poses = {}
 
 	for _, l_Row in ipairs(SeatPoses:Seats(p_Vehicle) or {}) do
-		local s_IsSeat = {}
-
-		for _, l_Guid in ipairs(m_Sources(l_Row.seat.instance)) do
-			s_IsSeat[l_Guid] = true
-		end
+		local s_IsSeat = Set(m_Sources(l_Row.seat.instance))
 
 		local function s_SitOf(p_Uses)
 			for _, l_Use in pairs(p_Uses) do
@@ -1856,11 +1845,7 @@ function VehicleReceive:Choose(_, p_Args, p_Player)
 		return nil, 'The vehicle doesn\'t have this object any more.'
 	end
 
-	local s_IsChosen = {}
-
-	for _, l_Guid in ipairs(p_Args.parts or {}) do
-		s_IsChosen[l_Guid] = true
-	end
+	local s_IsChosen = Set(p_Args.parts or {})
 
 	-- The object that had the part looks for another one. A gun has a Round and a Muzzle.
 	for _, l_Use in pairs(s_Note.uses) do
