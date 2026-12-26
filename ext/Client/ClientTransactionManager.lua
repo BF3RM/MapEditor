@@ -293,6 +293,12 @@ function ClientTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 		return
 	end
 
+	-- The server can have a new object earlier than this client. Without its data the object would be missing here, and
+	-- with its data but no meshes the game would crash.
+	if StagedBundles:IsLoading() then
+		return
+	end
+
 	local s_Messages = {}
 
 	for _, l_Message in pairs(self.m_Queue.messages) do
