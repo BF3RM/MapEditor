@@ -17,7 +17,7 @@ local associated
 -- The old files can be read only once the compiler runs.
 local compiler = false
 
-local changedMessage = 'The VeniceEditor project changed. Send it again.'
+local changedMessage = 'The project changed. Send it again.'
 local missingSource = 'The saved Blender source is missing. Send the asset from Blender again.'
 local staleMessage = 'The preview changed. Reload before editing.'
 local noLevelMessage = 'The server has no level loaded. Try again when the level has loaded.'
@@ -50,7 +50,7 @@ local function fail(status, message, revision, rimeError)
 end
 
 local function outputError(message)
-	fail(500, 'The compiler output is not usable. ' .. message)
+	fail(500, 'Rime couldn\'t build this. ' .. message)
 end
 
 -- The old Admin/Authoring project as its last finished publication left it. An interrupted publication that wrote
@@ -187,7 +187,7 @@ local function run(operation, request, source)
 	current.job = nil
 	for _, handle in pairs(result.outputs or {}) do table.insert(current.held, handle) end
 	if result.status ~= 200 then
-		fail(result.status, result.message or 'The compiler failed. Check the server log.', nil, result.error)
+		fail(result.status, result.message or 'Rime couldn\'t build this. Check the server log.', nil, result.error)
 	end
 	return result
 end
@@ -228,7 +228,7 @@ local function commit(record, asset, editor)
 		if editor and not DataBaseManager:SetAuthoringEditor(workspace, asset, editor) then return false end
 		return DataBaseManager:SetAuthoring(workspace, json.encode(record))
 	end)
-	if not ok then fail(500, 'Could not save the asset. Check the server log.') end
+	if not ok then fail(500, 'Couldn\'t save the asset. Check the server log.') end
 
 	savedRevision = record.revision
 	local kept = handlesOf(record)
@@ -241,7 +241,7 @@ end
 
 local function store(data)
 	local handle = AssetCompiler:Put(data)
-	if not handle then fail(500, 'Could not store the asset data.') end
+	if not handle then fail(500, 'Couldn\'t store the asset data.') end
 	table.insert(current.held, handle)
 	return handle
 end
@@ -574,7 +574,7 @@ end
 -- ProjectManager, inside the save transaction of a project's first save: the unsaved asset becomes the project's.
 function AuthoringProject:Associate(id)
 	if not DataBaseManager:MoveAuthoring(0, id) or not DataBaseManager:SetAuthoring(0, json.encode({revision = 0, imported = true})) then
-		return false, 'Could not save the Blender asset with the project.'
+		return false, 'Couldn\'t save the Blender asset with the project.'
 	end
 	associated = id
 	return true
@@ -584,7 +584,7 @@ end
 function AuthoringProject:CopyTo(id, copies)
 	local record = readRecord()
 	if record.asset then
-		if not compiler then return false, 'The asset compiler is unavailable.' end
+		if not compiler then return false, 'Rime isn\'t available on the server. Check the server log.' end
 		if not hasFile(record.document) then return false, missingSource end
 		if not snapshotsMatch(record, AssetCompiler:Target()) then
 			record.base, record.overlay = nil, nil
@@ -594,7 +594,7 @@ function AuthoringProject:CopyTo(id, copies)
 		local handles = handlesOf(record)
 		for handle in pairs(handles) do
 			local copy = AssetCompiler:Copy(handle)
-			if not copy then return false, 'Could not copy the Blender asset files.' end
+			if not copy then return false, 'Couldn\'t copy the Blender asset files.' end
 			table.insert(copies, copy)
 			handles[handle] = copy
 		end
@@ -608,7 +608,7 @@ function AuthoringProject:CopyTo(id, copies)
 		record.build, record.buildPath = nil, nil
 	end
 	if not DataBaseManager:CopyAuthoringEditors(workspace, id) or not DataBaseManager:SetAuthoring(id, json.encode(record)) then
-		return false, 'Could not copy the Blender workspace.'
+		return false, 'Couldn\'t copy the Blender workspace.'
 	end
 	return true
 end

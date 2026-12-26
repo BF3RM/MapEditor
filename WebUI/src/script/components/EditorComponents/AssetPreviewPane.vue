@@ -55,7 +55,7 @@
 			<span v-else class="absent">{{ previewText }}</span>
 		</div>
 		<div v-if="renderTarget.id" class="row">
-			<span class="grow" title="Picks and ragdoll run only on this client. Nothing is saved or shared.">
+			<span class="grow" title="Only you see this. Nothing is saved.">
 				{{ pickText }}
 			</span>
 			<template v-if="session.physics.ragdoll">
@@ -101,7 +101,7 @@ export default class AssetPreviewPane extends Vue {
 	slotObserver: ResizeObserver | null = null;
 
 	get previewText() {
-		if (!inEngine) return 'No engine preview. The render target exists only in VeniceEditor in game.';
+		if (!inEngine) return 'The preview only works in the game.';
 		if (this.doc.view === 'map') return 'Map view shows the asset in the level viewport.';
 		return 'Waiting for the engine preview';
 	}

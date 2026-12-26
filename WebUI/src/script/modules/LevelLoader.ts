@@ -134,7 +134,7 @@ export class LevelLoader {
 		const partition = await this.source.partitionByPath(levelPath);
 
 		if (partition === null) {
-			throw new Error('WebX: no partition for level "' + levelPath + '"');
+			throw new Error('WebX: no files for level "' + levelPath + '"');
 		}
 
 		const level = this.source.primaryInstance(partition);

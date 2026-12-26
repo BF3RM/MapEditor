@@ -12,7 +12,7 @@ BuildTest = class 'BuildTest'
 
 local ProjectLevel = require "__shared/ProjectLevel"
 
-BuildTest.RUNNING_ERROR = 'A test of a build is running. Choose File > Return to Editing first.'
+BuildTest.RUNNING_ERROR = 'A Test Build is running. Choose File > Return to Editing first.'
 
 ---@type Logger
 local m_Logger = Logger("BuildTest", false)
@@ -165,13 +165,13 @@ function BuildTest:Refusal()
 	local s_Header = ProjectManager.m_CurrentProjectHeader
 
 	if self.m_ClearOnDestroy then
-		return 'The extension reloaded during this level. Reload the level before testing.'
+		return 'MapEditor was reloaded. Load the level again before you test.'
 	end
 	if s_Build == nil then
 		return 'Build the project first.', true
 	end
 	if s_Header == nil or s_Header.id ~= s_Build.projectId or s_Header.timeStamp ~= s_Build.timeStamp then
-		return 'The loaded project is not the saved revision that was built. Save and build again.', true
+		return 'The project isn\'t the version that was built. Save and build again.', true
 	end
 	if ProjectManager:IsLoading() then
 		return 'Wait for the project to finish loading.'
@@ -186,7 +186,7 @@ function BuildTest:Refusal()
 		s_Baseline = ServerTransactionManager.m_LoadingProjectLastTransactionId or 0
 	end
 	if #ServerTransactionManager.m_Transactions + #ServerTransactionManager.m_Queue > s_Baseline or self.m_Changes ~= s_Build.changes then
-		return 'The level has edits after the build. Save and build again, so Return to Editing keeps them.', true
+		return 'You changed the level after the build. Save and build again, or Return to Editing loses the changes.', true
 	end
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
@@ -216,7 +216,7 @@ end
 ---Tells a player which part of a Test Build runs.
 function BuildTest:SendState(p_Player)
 	if self.m_State == 'testing' then
-		self:SendStatus(p_Player, 'testing', 'Switch to playing mode to spawn. Editing, saving and building wait until Return to Editing.')
+		self:SendStatus(p_Player, 'testing', 'Close the editor to spawn. You can\'t edit, save or build until you choose Return to Editing.')
 	else
 		self:SendStatus(p_Player, self.m_State == 'returning' and 'returning' or 'starting')
 	end
@@ -246,21 +246,21 @@ function BuildTest:OnStart(p_Player)
 	end
 
 	if s_Reason ~= nil then
-		self:SendStatus(p_Player, 'error', 'Could not stage the build: ' .. s_Reason)
+		self:SendStatus(p_Player, 'error', 'Couldn\'t load the build: ' .. s_Reason)
 		return
 	end
 
 	self.m_State = 'preparing'
 	self.m_Author = p_Player.name
 	m_Logger:Write(p_Player.name .. ' started a Test Build of revision ' .. self.m_Build.id)
-	self:SendStatus(nil, 'starting', 'Reading the build.')
+	self:SendStatus(nil, 'starting', 'Reading the mod.')
 end
 
 ---Stages the map that Rime made for the test, then sends it to every player.
 function BuildTest:SendMap(p_Result)
 	if p_Result.status ~= 200 then
 		self.m_State = ''
-		self:SendStatus(nil, 'error', 'Could not make the map for the test: ' .. tostring(p_Result.message))
+		self:SendStatus(nil, 'error', 'Couldn\'t make the map for the test: ' .. tostring(p_Result.message))
 		return
 	end
 
@@ -285,7 +285,7 @@ function BuildTest:SendWhenPrepared()
 	end
 	if s_Name == nil then
 		self.m_State = ''
-		self:SendStatus(nil, 'error', 'Could not stage the build: ' .. tostring(s_Toc))
+		self:SendStatus(nil, 'error', 'Couldn\'t load the build: ' .. tostring(s_Toc))
 		return
 	end
 
@@ -305,7 +305,7 @@ function BuildTest:SendToEveryone(p_Data, p_Name, p_Toc, p_Sb)
 		end
 	end
 
-	self:SendStatus(nil, 'starting', 'Sending the build to every player.')
+	self:SendStatus(nil, 'starting', 'Sending the mod to every player.')
 end
 
 ---A client staged the payload (p_Ok) or could not.
@@ -313,7 +313,7 @@ function BuildTest:OnStaged(p_Player, p_Ok)
 	if self.m_State == 'starting' and self.m_Waiting[p_Player.name] then
 		self.m_Waiting[p_Player.name] = nil
 		if not p_Ok then
-			self:Abort(p_Player.name .. ' could not stage the build. The level was not changed.')
+			self:Abort(p_Player.name .. ' couldn\'t load the mod. The level wasn\'t changed.')
 			return
 		end
 		self:EnterWhenStaged()
@@ -357,11 +357,11 @@ function BuildTest:EnterWhenStaged()
 		ProjectLevel.Stop()
 		ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(s_Build.projectId))
 		TerrainEditManager:CarryForProject(s_Build.projectId)
-		self:Abort('Could not reload the level: ' .. tostring(s_Reason) .. '. The level was not changed.')
+		self:Abort('Couldn\'t reload the level: ' .. tostring(s_Reason) .. '. The level wasn\'t changed.')
 		return
 	end
 
-	self:SendStatus(nil, 'starting', 'Loading the level with the build.')
+	self:SendStatus(nil, 'starting', 'Loading the level with your mod.')
 end
 
 function BuildTest:OnReturn(p_Player)
@@ -381,11 +381,11 @@ function BuildTest:OnReturn(p_Player)
 		self.m_State = 'testing'
 		ProjectLevel.Start(json.decode(self.m_Payload.data))
 		NetEvents:BroadcastRetainedLocal('BuildTest:Payload', self.m_Payload)
-		self:SendStatus(nil, 'error', 'Could not reload the saved project. See the server log.')
+		self:SendStatus(nil, 'error', 'Couldn\'t load the saved project. Check the server log.')
 		return
 	end
 
-	self:SendStatus(nil, 'returning', 'Reloading the saved project.')
+	self:SendStatus(nil, 'returning', 'Loading the saved project.')
 end
 
 ---Puts the author on a side that can choose a weapon of the build.
@@ -436,9 +436,9 @@ function BuildTest:OnLevelDestroy()
 	-- The compiler drops a build it read for this level.
 	if self.m_State == 'preparing' then
 		self.m_State = ''
-		self:SendStatus(nil, 'error', 'The level changed before the build was read. Start the Test Build again.')
+		self:SendStatus(nil, 'error', 'The level changed. Start Test Build again.')
 	elseif self.m_State == 'starting' then
-		self:Abort('The level changed before every player had the build. Start the Test Build again.')
+		self:Abort('The level changed. Start Test Build again.')
 	end
 
 	-- The test level is gone, so nothing uses the staged bundle any more.

@@ -220,7 +220,7 @@ export default class Editor {
 		parentData?: GameObjectParentData
 	) {
 		if (blueprint == null) {
-			window.LogError('Tried to spawn a nonexistent blueprint');
+			window.LogError("This object doesn't exist");
 			return false;
 		}
 

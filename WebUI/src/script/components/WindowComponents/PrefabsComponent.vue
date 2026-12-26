@@ -7,7 +7,8 @@
 			</div>
 			<div class="pe-list">
 				<div v-if="recipes.length === 0" class="pe-empty">
-					No prefabs yet. Select objects and make one of them below.
+					A prefab is a group of objects that you can place many times. Change it once and every use changes.
+					Select objects and make one below.
 				</div>
 				<div
 					v-for="item in recipes"
@@ -53,7 +54,7 @@
 				<span
 					class="pe-action primary"
 					:class="{ disabled: !canApply }"
-					title="Put this local change into the prefab. All uses get it"
+					title="Change the prefab, so all uses get this"
 					@click="Apply([row.change])"
 				>
 					Apply
@@ -61,7 +62,7 @@
 				<span
 					class="pe-action"
 					:class="{ disabled: !row || !row.change }"
-					title="Give this part the state that the prefab has"
+					title="Undo the local changes of this part"
 					@click="Reset([row.change])"
 				>
 					Reset
@@ -74,7 +75,7 @@
 				<span
 					class="pe-action"
 					:class="{ disabled: !canTakeOut }"
-					title="Take this part out of the prefab. Here it stays as an object of its own"
+					title="Remove this part from the prefab, but keep it here as its own object"
 					@click="TakeOut"
 				>
 					Take out
@@ -82,7 +83,7 @@
 				<span
 					class="pe-action danger"
 					:class="{ disabled: !row || !row.member }"
-					title="Delete this part from the prefab and all its uses"
+					title="Delete this part from the prefab and all uses"
 					@click="Remove"
 				>
 					Remove
@@ -92,7 +93,7 @@
 				<span
 					class="pe-action primary"
 					:class="{ disabled: applicable.length === 0 }"
-					title="Put all local changes of this use into the prefab"
+					title="Change the prefab, so all uses get these local changes"
 					@click="Apply(applicable)"
 				>
 					Apply all
@@ -100,7 +101,7 @@
 				<span
 					class="pe-action"
 					:class="{ disabled: state.changes.length === 0 }"
-					title="Take all local changes back"
+					title="Undo all local changes of this use"
 					@click="Reset(state.changes)"
 				>
 					Reset all
@@ -109,7 +110,7 @@
 				<span
 					class="pe-action"
 					:class="{ disabled: addable.length === 0 }"
-					title="Make the other selected objects parts of this prefab"
+					title="Add the other selected objects to this prefab"
 					@click="AddSelection"
 				>
 					Add selection{{ addable.length > 0 ? ' (' + addable.length + ')' : '' }}
@@ -141,7 +142,7 @@
 				<span
 					class="pe-action"
 					:class="{ disabled: uses === 0 }"
-					title="Components and wires of the prefab. It needs a use in the level"
+					title="Edit components and wires. Place the prefab in the level first"
 					@click="OpenBlueprint"
 				>
 					Open Blueprint
@@ -160,7 +161,7 @@
 					<input class="pe-input" v-model="newName" />
 				</InputPlaceholder>
 			</div>
-			<div class="pe-note warn" v-if="isNameTaken">{{ newName.trim() }} exists already.</div>
+			<div class="pe-note warn" v-if="isNameTaken">{{ newName.trim() }} already exists.</div>
 			<div
 				class="pe-option"
 				role="checkbox"
@@ -170,7 +171,7 @@
 				@keydown.space.prevent="leaveObjects = !leaveObjects"
 			>
 				<span class="pe-check" :class="{ checked: leaveObjects }">{{ leaveObjects ? 'x' : '' }}</span>
-				<span class="pe-grow">Leave the objects of the level in place</span>
+				<span class="pe-grow">Keep the selected objects in the level</span>
 			</div>
 			<div class="pe-actions">
 				<span
@@ -195,7 +196,7 @@
 					class="pe-action"
 					v-if="hasUse"
 					:class="{ disabled: !canCreate }"
-					title="A prefab of its own with the local changes of this use, which then belongs to it"
+					title="Makes a new prefab from this use and its local changes"
 					@click="Create('use')"
 				>
 					From this use
@@ -580,7 +581,7 @@ export default defineComponent({
 			if (leftOut.length > 0) {
 				const texts = leftOut.map((change) => `${change.name} (${change.words.join(', ')})`).join(', ');
 				this.Show(
-					name + ' does not have these local changes: ' + texts + '. Only the Blueprint editor can make them.'
+					name + " doesn't have these local changes: " + texts + '. Make them again with Open Blueprint.'
 				);
 			}
 

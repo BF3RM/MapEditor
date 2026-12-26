@@ -20,7 +20,7 @@ export const HOTKEYS: Hotkey[] = [
 			window.vext.SendEvent('DisableEditorMode');
 		},
 		HOTKEY_TYPE.Down,
-		'Disable free camera and take control of your character again.'
+		'Leave the free camera and control your soldier.'
 	),
 	new Hotkey(
 		KEYCODE.F1,
@@ -32,7 +32,7 @@ export const HOTKEYS: Hotkey[] = [
 		HOTKEY_TYPE.Down,
 		'During Play: switch between the game and the panels.'
 	),
-	new Hotkey(KEYCODE.F2, false, false, () => {}, HOTKEY_TYPE.Lua, 'Teleport the player to the camera position.'),
+	new Hotkey(KEYCODE.F2, false, false, () => {}, HOTKEY_TYPE.Lua, 'Move your soldier to the camera.'),
 	new Hotkey(
 		KEYCODE.KEY_X,
 		false,
@@ -41,7 +41,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.threeManager.toggleWorldSpace();
 		},
 		HOTKEY_TYPE.Down,
-		'Switch between world or local space.'
+		'Switch between world and local space.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_F,
@@ -92,7 +92,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.selectionGroup.selectParent();
 		},
 		HOTKEY_TYPE.Down,
-		'Select objects parent.'
+		'Select the parent of the object.'
 	),
 	new Hotkey(
 		KEYCODE.ALT,
@@ -102,7 +102,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.threeManager.cameraControls.mouseButtons.left = CameraControls.ACTION.ROTATE;
 		},
 		HOTKEY_TYPE.Down,
-		'Enable camera rotation.'
+		'Hold and drag to turn the camera.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_D,
@@ -112,7 +112,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.Duplicate();
 		},
 		HOTKEY_TYPE.Down,
-		'Clone selected entity.'
+		'Duplicate the selected object.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_C,
@@ -122,7 +122,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.Copy();
 		},
 		HOTKEY_TYPE.Down,
-		'Copy selected entity.'
+		'Copy the selected object.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_V,
@@ -132,7 +132,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.Paste();
 		},
 		HOTKEY_TYPE.Down,
-		'Paste saved entity to the selected group.'
+		'Paste the copied object.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_X,
@@ -142,7 +142,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.Cut();
 		},
 		HOTKEY_TYPE.Down,
-		'Cut selected entity.'
+		'Cut the selected object.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_S,
@@ -152,7 +152,7 @@ export const HOTKEYS: Hotkey[] = [
 			signals.saveRequested.emit();
 		},
 		HOTKEY_TYPE.Down,
-		'Open up the save window.'
+		'Open the save window.'
 	),
 	new Hotkey(
 		KEYCODE.DELETE,
@@ -164,7 +164,7 @@ export const HOTKEYS: Hotkey[] = [
 			}
 		},
 		HOTKEY_TYPE.Down,
-		'Delete selected entity or terrain stroke.'
+		'Delete the selected object or terrain stroke.'
 	),
 	new Hotkey(
 		KEYCODE.F5,
@@ -174,7 +174,7 @@ export const HOTKEYS: Hotkey[] = [
 			window.location = (window as any).location;
 		},
 		HOTKEY_TYPE.Down,
-		'Reload the VeniceEditor interface.'
+		'Reload the editor.'
 	),
 	new Hotkey(
 		KEYCODE.ESCAPE,
@@ -196,7 +196,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.DeselectAll();
 		},
 		HOTKEY_TYPE.Down,
-		'Clear selection (in terrain mode: leave terrain mode, during Play: stop).'
+		'Clear the selection. In terrain mode: leave it. During Play: stop.'
 	),
 	// Terrain mode (modules/TerrainBrush.ts). Global (Down) rather than canvas-only so they still
 	// work right after a click in the Terrain tab; inputs are excluded by InputControls.
@@ -208,7 +208,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.terrainBrush.toggle();
 		},
 		HOTKEY_TYPE.Down,
-		'Terrain mode on / off (paint with the left mouse button, Shift inverts raise/lower).'
+		'Terrain mode on / off. Left mouse paints, Shift swaps raise and lower.'
 	),
 	new Hotkey(
 		KEYCODE.OPEN_BRACKET,
@@ -275,7 +275,7 @@ export const HOTKEYS: Hotkey[] = [
 			}
 		},
 		HOTKEY_TYPE.Down,
-		'Enable / disable mini brush mode.'
+		'Mini brush on / off.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_Z,
@@ -338,7 +338,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.threeManager.setGizmoMode(GIZMO_MODE.translate);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
-		'Change gizmo mode to translate.'
+		'Move tool.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_E,
@@ -348,7 +348,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.threeManager.setGizmoMode(GIZMO_MODE.rotate);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
-		'Change gizmo mode to rotate.'
+		'Rotate tool.'
 	),
 	new Hotkey(
 		KEYCODE.KEY_R,
@@ -358,7 +358,7 @@ export const HOTKEYS: Hotkey[] = [
 			editor.threeManager.setGizmoMode(GIZMO_MODE.scale);
 		},
 		HOTKEY_TYPE.CanvasOnlyDown,
-		'Change gizmo mode to scale.'
+		'Scale tool.'
 	),
 	// Quick 90-degree rotations of the whole selection around the group pivot. The bracket keys
 	// are used because Q/W/E/R are already taken by the gizmo modes and the freecam. Repeated
@@ -415,7 +415,7 @@ export const HOTKEYS: Hotkey[] = [
 	new Hotkey(KEYCODE.KEY_D, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Move right.'),
 	new Hotkey(KEYCODE.KEY_Q, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Move down.'),
 	new Hotkey(KEYCODE.KEY_E, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Move up.'),
-	new Hotkey(KEYCODE.SHIFT, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Makes the camera move faster.'),
+	new Hotkey(KEYCODE.SHIFT, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Move the camera faster.'),
 	new Hotkey(KEYCODE.PAGE_DOWN, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Change the camera rotation speed.'),
 	new Hotkey(KEYCODE.PAGE_UP, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Change the camera rotation speed.'),
 	new Hotkey(KEYCODE.UP_ARROW, false, false, () => {}, HOTKEY_TYPE.Freecam, 'Change the camera FOV.'),

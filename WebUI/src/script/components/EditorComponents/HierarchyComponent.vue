@@ -1,5 +1,5 @@
 <template>
-	<EditorComponent id="explorer-component" class="tree-panel outliner" title="Scene Instances" :showHeader="false">
+	<EditorComponent id="explorer-component" class="tree-panel outliner" title="Outliner" :showHeader="false">
 		<div class="header">
 			<Search v-model="search" />
 			<!-- Plain element, not <button>: Gameface paints a native white face on a button. -->
@@ -78,7 +78,7 @@ export default class HierarchyComponent extends EditorComponent {
 	data: INode[] = [
 		{
 			type: 'folder',
-			name: 'Vanilla',
+			name: 'Original',
 			id: 'vanilla_root',
 			children: [],
 			content: [

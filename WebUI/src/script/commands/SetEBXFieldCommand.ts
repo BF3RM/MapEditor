@@ -32,7 +32,7 @@ export default class SetEBXFieldCommand extends Command {
 	// The edits of the tick merged in last: the ext holds the tick before it, not `edits[0].expect`.
 	private merged: IEbxEdit[] | null = null;
 
-	constructor(public guid: Guid, public edits: IEbxEdit[], name = 'Change EBX Data') {
+	constructor(public guid: Guid, public edits: IEbxEdit[], name = 'Change property') {
 		super('SetEBXFieldCommand');
 		this.name = name;
 		// Dragging a slider or typing in a numeric field sends one command per tick. Consecutive sets of the same

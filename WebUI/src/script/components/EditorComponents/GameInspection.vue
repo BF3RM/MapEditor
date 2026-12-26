@@ -167,7 +167,7 @@ export default class GameInspection extends Vue {
 				key: 'operation',
 				label: 'New operation',
 				category: 'Shader',
-				disabled: 'Rime changes the existing operations only. Drag an output onto a pin to relink it.'
+				disabled: "You can't add or remove operations. Drag an output onto a pin to relink it."
 			}
 		];
 	}
@@ -225,13 +225,12 @@ export default class GameInspection extends Vue {
 	}
 	get emptyText() {
 		if (this.inspection.kind === 'shader') {
-			if (!this.inspection.shaderReport)
-				return 'Inspect a surface shader of the loaded level. Nothing is changed.';
-			if (!this.inspection.variants.length) return 'The loaded level has no Dx11 program for this shader.';
+			if (!this.inspection.shaderReport) return 'Look at a surface shader of this level.';
+			if (!this.inspection.variants.length) return 'This level has no Dx11 program for this shader.';
 			if (!this.inspection.variant) return 'Choose a pass.';
 			return '';
 		}
-		return 'Inspect the animation records of a weapon, vehicle or other subject in the loaded level.';
+		return 'Look at the animations of a weapon, vehicle or other object of this level.';
 	}
 	get hint() {
 		if (this.inspection.message) return this.inspection.message;
@@ -241,7 +240,7 @@ export default class GameInspection extends Vue {
 				: 'Select a node for its details. Double-click it for its operations.';
 		}
 		if (this.inspection.kind === 'shader' && this.inspection.program && !this.inspection.recovered)
-			return 'Rime recovers pixel programs only.';
+			return 'Only pixel programs can be shown as a graph.';
 		if (this.inspection.kind === 'shader' && this.inspection.editableNodes.length && this.inspection.projected) {
 			return 'Drag an output onto a pin to relink it, or select an operation to edit it in Details. Find "editable" lists what can change.';
 		}

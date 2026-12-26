@@ -9,7 +9,7 @@
 					class="value"
 					:value="literalValue(literal.source, pin.type)"
 					:disabled="!literal.editable"
-					:title="literal.editable ? '' : 'Rime cannot change this value.'"
+					:title="literal.editable ? '' : 'Read-only'"
 					:aria-label="pin.label"
 					@change="setLiteral(literal.source, pin.type, $event)"
 					@keydown.enter="$event.target.blur()"
@@ -106,7 +106,7 @@ export default class ShaderPinEditor extends Vue {
 				lanes,
 				node: ids.length === 1 ? ids[0] : '',
 				options: capable ? this.options(pin.slots) : [],
-				problem: capable ? '' : 'Rime cannot relink this pin.'
+				problem: capable ? '' : "This pin can't be relinked."
 			};
 		});
 	}

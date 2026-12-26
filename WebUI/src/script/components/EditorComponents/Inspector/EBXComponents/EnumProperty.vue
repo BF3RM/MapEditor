@@ -9,7 +9,7 @@
 		</div>
 		<div v-if="open" class="enum-options" @click.stop>
 			<div v-if="loading" class="enum-hint">Loading values...</div>
-			<div v-else-if="options.length === 0" class="enum-hint">No value list for {{ enumTypeName }}</div>
+			<div v-else-if="options.length === 0" class="enum-hint">The values of {{ enumTypeName }} aren't known</div>
 			<div
 				v-for="option in options"
 				:key="option.value"

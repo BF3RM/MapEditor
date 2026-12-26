@@ -384,7 +384,7 @@ const PREVIEW_DELAY_MS = DOUBLE_CLICK_MS;
 const POPUP_DELAY_MS = 350;
 const POPUP_CHANGE_MS = 80;
 const RELOAD_STATE_KEY = 'veContentBrowserReload';
-const CANNOT_BE_PLACED = 'This kind of asset cannot be placed';
+const CANNOT_BE_PLACED = "This asset can't be placed";
 
 function newFolder(name: string): Folder {
 	return { name, children: [], byName: {}, items: [], total: 0 };
@@ -886,21 +886,21 @@ export default class ExplorerComponent extends Vue {
 
 	get emptyText(): string {
 		if (this.source === 'game' && !this.root) {
-			return 'Waiting for the game to send its blueprints';
+			return 'Loading the assets of this level...';
 		}
 		if (this.isCatalogSource) {
 			if (this.catalogError !== '') {
-				return 'The assets of all maps are unavailable: ' + this.catalogError;
+				return "Couldn't load the assets of all maps: " + this.catalogError;
 			}
 			if (this.catalogIndexing && this.catalogTotal === 0) {
-				return 'Indexing all maps. Results appear when the first index is complete';
+				return 'Reading all maps for the first time...';
 			}
 			if (this.catalogLoading) {
 				return 'Searching all maps';
 			}
 			if (this.category === '' && this.typeFilter === '' && this.categoryCounts.length > 0) {
 				const names = this.categoryCounts.map((c) => c.name).join(', ');
-				return 'No main assets match. Matches are under ' + names;
+				return 'No matches here. There are matches in ' + names;
 			}
 			if (this.search.trim() === '' && this.category === '' && this.typeFilter === '') {
 				return 'No assets are installed';
@@ -910,15 +910,15 @@ export default class ExplorerComponent extends Vue {
 			return 'No matching assets';
 		}
 		if (this.isSurfaceSource && this.library.scanning) {
-			return 'Scanning the level for materials';
+			return 'Scanning the level...';
 		}
 		return {
 			game: 'No matching assets',
 			installed: 'No matching assets',
 			favorites: 'No favorites',
-			recent: 'Nothing placed in this session',
-			materials: 'No materials found. Scan the level or select an object to index its materials',
-			shaders: 'No shaders found. Scan the level or select an object to index its shaders',
+			recent: 'Nothing placed yet',
+			materials: 'No materials yet. Scan the level or select an object',
+			shaders: 'No shaders yet. Scan the level or select an object',
 			prefabs: 'No saved prefabs'
 		}[this.source];
 	}
@@ -936,7 +936,7 @@ export default class ExplorerComponent extends Vue {
 		if (this.isCatalogSource) {
 			return 'Double-click an object or drag it into the level to place it';
 		}
-		return 'Double-click to open gameplay assets. Double-click objects or drag them into the level to place them';
+		return 'Double-click to open or place. You can also drag objects into the level';
 	}
 
 	get countText(): string {
@@ -948,10 +948,10 @@ export default class ExplorerComponent extends Vue {
 				text = `${first}-${last} of ${text}`;
 			}
 			if (this.catalogIndexing) {
-				text += ', indexing, results may be incomplete';
+				text += ', still reading, there may be more';
 			}
 			if (this.catalogIndexError !== '') {
-				text += ', last index refresh failed: ' + this.catalogIndexError;
+				text += ', last update failed: ' + this.catalogIndexError;
 			}
 			return text;
 		}
@@ -985,7 +985,7 @@ export default class ExplorerComponent extends Vue {
 
 		if ('entry' in item) {
 			const go = window.editor.getGameObjectByGuidStr(item.entry.objectGuid);
-			const owner = go ? go.name || go.blueprintCtrRef.name : 'an object not in the level';
+			const owner = go ? go.name || go.blueprintCtrRef.name : 'an object that was removed';
 			return `${owner} - ${item.entry.surface}`;
 		}
 
@@ -1437,13 +1437,13 @@ export default class ExplorerComponent extends Vue {
 
 		const dependency = this.dependencyOf(item);
 		if (!dependency) {
-			return this.failures[item.catalog.id.toLowerCase()] || 'From another map. Place gets it for this level';
+			return this.failures[item.catalog.id.toLowerCase()] || 'From another map. You can place it here';
 		}
 		if (dependency.state === 'missing') {
-			return 'The game files of this object are missing: ' + (dependency.reason || 'they are not installed');
+			return "This object's game files are missing: " + (dependency.reason || "they aren't installed");
 		}
 		// A loaded dependency whose blueprint is not registered yet is still waiting for the level load.
-		return 'This object loads with the level. Save and reload to place it';
+		return 'Save and reload to place this object';
 	}
 
 	needsReload(item: InstalledItem): boolean {
@@ -1499,7 +1499,7 @@ export default class ExplorerComponent extends Vue {
 
 	private onLargeObject({ id, bytes }: { id: string; bytes: number }) {
 		if (this.progress[id]) {
-			this.$set(this.progress, id, `This object is large (${Math.round(bytes / 1048576)} MB) and takes longer`);
+			this.$set(this.progress, id, `Loading a large object (${Math.round(bytes / 1048576)} MB)...`);
 		}
 	}
 
@@ -1507,7 +1507,7 @@ export default class ExplorerComponent extends Vue {
 	// it. Returns whether it could.
 	private async getObject(item: InstalledItem, place: boolean): Promise<boolean> {
 		const id = item.catalog.id.toLowerCase();
-		this.$set(this.progress, id, 'Getting the object from the game');
+		this.$set(this.progress, id, 'Loading the object...');
 		this.$delete(this.failures, id);
 		try {
 			const { blueprint } = await window.vext.request('GetObject', { item: item.catalog, place }, 0);
@@ -1530,7 +1530,7 @@ export default class ExplorerComponent extends Vue {
 		const id = item.catalog.id.toLowerCase();
 		const blueprint = this.blueprintsByPartition[id];
 		if (!blueprint) {
-			this.$set(this.failures, id, 'The game loaded this object, but the level cannot place it');
+			this.$set(this.failures, id, "This object can't be placed in this level");
 		}
 		return blueprint || null;
 	}

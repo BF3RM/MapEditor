@@ -240,7 +240,7 @@ function Reader:Check(p_Group)
 		if p_Output ~= nil then
 			p_Group.exits[p_Output] = p_Single
 		elseif p_Fork ~= nil then
-			p_Group.problem = ('The link %s cannot go through %s, because %d wires start there and it takes only one object. ' ..
+			p_Group.problem = ('The link %s can\'t go through %s, because %d wires start there and it only takes one. ' ..
 				'Remove one of them.'):format(p_Single, p_Fork.group.name, p_Fork.count)
 		end
 	end

@@ -24,7 +24,7 @@ end
 ---@return table|nil result { files = names in order }, string|nil error
 function AuthorFiles:List(p_Kind)
 	if AssetCompiler == nil then
-		return nil, 'The server has no asset compiler. Check the server log.'
+		return nil, 'Rime isn\'t available on the server. Check the server log.'
 	end
 
 	local s_Files = {}
@@ -53,11 +53,11 @@ function AuthorFiles:Store(p_Kind, p_Name)
 		if l_Name == p_Name then
 			local s_Handle = AssetCompiler:StoreFile(FOLDERS[p_Kind] .. '/' .. p_Name)
 
-			return s_Handle, s_Handle == nil and p_Name .. ' could not be read.' or nil
+			return s_Handle, s_Handle == nil and p_Name .. ' couldn\'t be read.' or nil
 		end
 	end
 
-	return nil, tostring(p_Name) .. ' is not in Admin/Authoring/' .. FOLDERS[p_Kind] .. ' any more.'
+	return nil, tostring(p_Name) .. ' isn\'t in Admin/Authoring/' .. FOLDERS[p_Kind] .. ' any more.'
 end
 
 local function m_IsChanged(p_Folder, p_Name, p_Handle)

@@ -26,7 +26,7 @@ export default class ToolButtons extends Vue {
 		translate: { name: 'Move', icon: 'cursor-move' },
 		rotate: { name: 'Rotate', icon: 'rotate-3d' },
 		scale: { name: 'Scale', icon: 'arrow-expand' },
-		terrain: { name: 'Terrain (T): raise, lower, flatten or smooth the ground', icon: 'terrain' },
+		terrain: { name: 'Terrain (T): sculpt and paint the ground', icon: 'terrain' },
 		world: { name: 'World space', icon: 'earth' },
 		local: { name: 'Local space', icon: 'cube-outline' }
 	};

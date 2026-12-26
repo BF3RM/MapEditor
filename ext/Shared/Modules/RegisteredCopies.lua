@@ -154,7 +154,7 @@ function RegisteredCopies:Make(p_Records)
 	end
 
 	if #self.m_Entries >= MAX_ENTRIES then
-		return false, 'This level has no room for more new records. Save the project and load the level again.'
+		return false, 'This level is full. Save the project and load the level again.'
 	end
 
 	local s_Ok, s_Why = m_Make(p_Records)
@@ -210,7 +210,7 @@ function RegisteredCopies:Refusal(p_IsForLoaded)
 			elseif s_Confirmed == nil then
 				return 'Wait for ' .. l_Player.name .. ' to finish loading.'
 			elseif s_Confirmed.error ~= nil then
-				return l_Player.name .. ' could not load it: ' .. s_Confirmed.error
+				return l_Player.name .. ' couldn\'t load it: ' .. s_Confirmed.error
 			elseif s_Confirmed.count < #self.m_Entries then
 				return 'Wait for ' .. l_Player.name .. ' to receive it.'
 			end

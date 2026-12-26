@@ -349,7 +349,7 @@ function GameplayOp:Own(p_Item, p_Target)
 	end
 
 	if s_Graph.nodes[s_Target] == nil then
-		return nil, (s_IsVehicle and 'This vehicle' or 'This weapon') .. ' does not use ' .. GameplayRecords:Name(p_Target) .. '.'
+		return nil, (s_IsVehicle and 'This vehicle' or 'This weapon') .. ' doesn\'t use ' .. GameplayRecords:Name(p_Target) .. '.'
 	end
 
 	local s_Node = s_Graph.nodes[s_Target]
@@ -414,7 +414,7 @@ function GameplayOp:Own(p_Item, p_Target)
 
 					if s_Copy == nil then
 						return nil, GameplayRecords:Name({ partition = l_Node.partition, instance = l_Guid }) ..
-							' cannot be separated: ' .. s_CopyError
+							' can\'t be separated: ' .. s_CopyError
 					end
 
 					s_Copies[l_Guid] = s_Copy

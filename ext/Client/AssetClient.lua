@@ -67,7 +67,7 @@ local function updateCamera()
 	})
 	if id == 0 then
 		destroyTarget()
-		reply('status', 'Could not render the inspection view')
+		reply('status', 'Couldn\'t render the inspection view')
 		return
 	end
 	if id ~= shown then reply('target', id) end
@@ -184,7 +184,7 @@ local function updateControls()
 	local event = controls.event
 	if event == 'break' then
 		model.breaking = indexOf(asset.parts, controls.part)
-		if not model.breaking then reply('status', 'This part cannot break in the current model') end
+		if not model.breaking then reply('status', 'This part can\'t break in the current model') end
 	end
 	if event == 'ragdoll' then startRagdoll() end
 	if event == 'ragdollReset' then resetRagdoll() end
@@ -209,7 +209,7 @@ local function updateControls()
 		if breakStatus == 'broken' then
 			model.broken = model.breaking
 		else
-			reply('status', 'This part cannot break in the current model')
+			reply('status', 'This part can\'t break in the current model')
 		end
 		model.breaking = nil
 	end
@@ -235,7 +235,7 @@ local function load(asset)
 	local name = ResourceManager:StagePreviewBundle(native.toc, native.sb)
 	if not name then
 		destroyTarget()
-		reply('status', 'Could not stage the preview bundle')
+		reply('status', 'Couldn\'t stage the preview bundle')
 		return
 	end
 	ResourceManager:MountSuperBundle(name)
@@ -271,7 +271,7 @@ local function spawn()
 		if ok then model.bus = bus else print(bus) end
 	end
 	if not model.bus then
-		reply('status', 'Could not create the model in this level')
+		reply('status', 'Couldn\'t create the model in this level')
 		model.failed = true
 		return
 	end
@@ -393,7 +393,7 @@ Events:Subscribe('Engine:Update', function()
 		model.failed = not ResourceManager:EndLoadData(model.loading)
 		model.loading = nil
 		print('[MapEditor] Preview load ' .. (model.failed and 'failed: ' or 'finished: ') .. model.asset.name)
-		if model.failed then reply('status', 'Could not load preview resources') end
+		if model.failed then reply('status', 'Couldn\'t load preview resources') end
 	end
 	if model and (not active or pending or model.clearing or model.failed or model.discarded) then
 		unload()

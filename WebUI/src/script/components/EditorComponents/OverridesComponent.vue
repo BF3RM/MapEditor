@@ -1,25 +1,28 @@
 <template>
 	<EditorComponent id="overrides-component" class="overrides-panel" title="Overrides" :showHeader="false">
 		<div class="overrides-body">
-			<div v-if="!selectedGameObject" class="overrides-empty">Select an object to see its overrides.</div>
+			<div v-if="!selectedGameObject" class="overrides-empty">
+				A local change is a value that you changed on one object only. Select an object to see its local
+				changes.
+			</div>
 			<div v-else-if="overrideList.length === 0 && appliedList.length === 0" class="overrides-empty">
 				<!-- Separate lines: Gameface wraps an inline name onto its own line and strands the
 				     sentence's punctuation on the next. -->
-				<div>No overrides on</div>
+				<div>No local changes on</div>
 				<div class="ov-name">{{ shortName }}</div>
-				<div>Edit a field to override it.</div>
+				<div>Edit a field to change only this object.</div>
 			</div>
 			<template v-else>
 				<div class="overrides-head">
 					<span class="ov-count"
-						>{{ overrideList.length }} overridden {{ overrideList.length === 1 ? 'field' : 'fields' }} on
+						>{{ overrideList.length }} local {{ overrideList.length === 1 ? 'change' : 'changes' }} on
 						{{ shortName }}</span
 					>
 					<!-- Plain elements, not <button>: Gameface paints a native white face on a button. -->
 					<span
 						class="ov-apply"
 						@click="onApply"
-						title="Apply these overrides onto the base blueprint. Every instance of it rebuilds with these as the new defaults, keeping any of their own overrides not yet applied."
+						title="Changes the blueprint, so every object that uses it gets these values. Objects keep their own local changes."
 					>
 						Apply to Blueprint
 					</span>
@@ -34,7 +37,7 @@
 							<span class="ov-new" :title="String(o.newValue)">{{ formatVal(o.newValue) }}</span>
 						</div>
 					</div>
-					<span class="ov-revert" @click="onRevert(o)" title="Revert this field to the blueprint value"
+					<span class="ov-revert" @click="onRevert(o)" title="Restore the value of the blueprint"
 						><img class="ov-revert-icon" :src="revertIcon" alt=""
 					/></span>
 				</div>
@@ -51,9 +54,9 @@
 					<span
 						class="ov-apply ov-secondary"
 						@click="onRevertAllApplied"
-						title="Revert every applied override on this blueprint back to the value the game shipped."
+						title="Restores the original values of this blueprint."
 					>
-						Revert to Vanilla
+						Restore original
 					</span>
 				</div>
 				<div class="ov-row applied-row" v-for="o in appliedList" :key="'bp-' + o.id">
@@ -173,7 +176,7 @@ export default class OverridesComponent extends EditorComponent {
 	onRevert(o: { id: string }) {
 		const object = this.selectedGameObject;
 		if (!object || !object.overrides[o.id]) return;
-		window.editor.execute(new SetEBXFieldCommand(object.guid, [dropEdit(object, o.id)], 'Revert override'));
+		window.editor.execute(new SetEBXFieldCommand(object.guid, [dropEdit(object, o.id)], 'Undo local change'));
 		this.$forceUpdate();
 	}
 }

@@ -26,7 +26,7 @@ Events:Subscribe('MapEditor:UIReloaded', publishLive)
 NetEvents:Subscribe('MapEditor:ShaderEdit', function(entry)
 	if not ClientUtils:SetSurfaceDatabase(entry.surfaceKey, entry.data) then
 		print('[MapEditor] Could not load the edited surface ' .. tostring(entry.surfaceKey))
-		status('Could not apply the shader edit: the database is invalid or has no programs for this render path.')
+		status('Couldn\'t apply the shader edit: the database is invalid or has no programs for this render path.')
 		return
 	end
 	live[entry.surfaceKey] = {programs = entry.programs, surface = entry.surface, name = entry.name}

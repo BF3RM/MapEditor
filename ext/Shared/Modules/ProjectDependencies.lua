@@ -160,7 +160,7 @@ function ProjectDependencies:Resolve(p_Dependency)
 	end
 
 	if next(s_Available) == nil then
-		return nil, 'superbundle ' .. tostring(p_Dependency.source) .. ' is not installed'
+		return nil, 'superbundle ' .. tostring(p_Dependency.source) .. ' isn\'t installed'
 	end
 
 	local s_MainAvailable = s_Available[_Lower(p_Dependency.source)] == true
@@ -240,7 +240,7 @@ function ProjectDependencies:ResolveNew()
 			elseif _IsPartitionLoaded(l_Dependency.id) then
 				self.m_States[l_Dependency.id] = { state = 'loaded', load = s_Plan }
 			else
-				self.m_States[l_Dependency.id] = { state = 'pending', reason = 'Loads after the next level load', load = s_Plan }
+				self.m_States[l_Dependency.id] = { state = 'pending', reason = 'Save and reload to load it', load = s_Plan }
 			end
 		end
 	end
@@ -260,7 +260,7 @@ function ProjectDependencies:UseServerPlans()
 		if s_Server.load ~= nil then
 			self.m_States[l_Dependency.id] = { state = 'pending', load = s_Server.load }
 		else
-			self.m_States[l_Dependency.id] = { state = 'missing', reason = 'The server cannot load it: ' .. tostring(s_Server.reason) }
+			self.m_States[l_Dependency.id] = { state = 'missing', reason = 'The server can\'t load it: ' .. tostring(s_Server.reason) }
 		end
 	end
 end
@@ -295,7 +295,7 @@ function ProjectDependencies:OnLoadResources(p_LevelName)
 
 		if s_State.state ~= 'missing' then
 			s_State.state = 'pending'
-			s_State.reason = 'The level did not load it'
+			s_State.reason = 'The level didn\'t load it'
 		else
 			m_Logger:Warning('Dependency ' .. tostring(l_Dependency.name) .. ' cannot load: ' .. tostring(s_State.reason))
 		end
@@ -438,7 +438,7 @@ function ProjectDependencies:OnRegisterEntityResources(p_LevelData)
 				s_State.reason = nil
 			else
 				s_State.state = 'missing'
-				s_State.reason = 'Partition ' .. tostring(l_Dependency.name) .. ' did not load from bundle ' .. tostring(s_State.load.registry)
+				s_State.reason = 'Partition ' .. tostring(l_Dependency.name) .. ' didn\'t load from bundle ' .. tostring(s_State.load.registry)
 			end
 		end
 

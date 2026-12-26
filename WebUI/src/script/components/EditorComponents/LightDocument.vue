@@ -1,17 +1,18 @@
 <template>
 	<div class="light-document" :class="{ testing }">
-		<div v-if="testing" class="hint">Return to Editing to change the light.</div>
+		<div v-if="testing" class="hint">Choose Return to Editing to change the light.</div>
 		<div v-if="!fields" class="hint">{{ problem }}</div>
 		<template v-else>
 			<template v-if="names.length > 1">
-				<div class="line">
-					<div class="label">Light</div>
+				<div class="line" title="This level has several lights. You start with the one that you see.">
+					<div class="label"><span class="explained">Light</span></div>
 					<SelectMenu class="grow" :value="name" :options="options" @input="show" />
 				</div>
-				<div class="hint">This map has several lights. The panel opens with the one that you see.</div>
 			</template>
 			<div v-for="section in sections" :key="section.title">
-				<div class="section-title">{{ section.title }}</div>
+				<div class="section-title">
+					<span class="explained" :title="section.hint">{{ section.title }}</span>
+				</div>
 				<div v-for="row in section.rows" :key="row.label" class="line">
 					<div class="label">{{ row.label }}</div>
 					<Slider v-bind="row" @input="row.set" />
@@ -23,10 +24,9 @@
 					/>
 				</div>
 				<div v-if="section.colour" class="line">
-					<div class="label">Colour</div>
+					<div class="label">Color</div>
 					<ColorPicker :value="section.colour" @change="setSun($event, sunStrength)" />
 				</div>
-				<div class="hint">{{ section.hint }}</div>
 			</div>
 			<div class="button" :class="{ off: !changed.length }" @click="reset">Reset the light</div>
 		</template>
@@ -104,7 +104,7 @@ export default class LightDocument extends Vue {
 		if (this.names.length) {
 			await this.show(shown && this.names.includes(shown) ? shown : this.names[0]);
 		} else {
-			this.problem = 'This map has no light that can change.';
+			this.problem = "The light of this level can't be changed.";
 		}
 	}
 
@@ -147,7 +147,7 @@ export default class LightDocument extends Vue {
 		const sections = [
 			{
 				title: 'Sun',
-				hint: 'Direction and height in degrees. The compass of the game shows the same direction. The clouds turn with the sun.',
+				hint: 'Direction and height in degrees, same as the compass in the game. The clouds turn with the sun.',
 				rows: [
 					{ label: 'Direction', value: turned(-sunRotationX, 360), max: 359, set: this.setDirection },
 					{ label: 'Height', value: sunRotationY, min: 0, max: 90, set: this.setHeight },
@@ -170,7 +170,7 @@ export default class LightDocument extends Vue {
 			...sections,
 			{
 				title: 'Sky light',
-				hint: 'The light in the shade. A new map has 1.',
+				hint: 'The light in the shade. New maps have 1.',
 				rows: [
 					{
 						label: 'Strength',

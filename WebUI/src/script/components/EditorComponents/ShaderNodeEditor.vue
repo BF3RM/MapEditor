@@ -199,7 +199,7 @@ export default class ShaderNodeEditor extends Vue {
 		if (word === undefined) {
 			this.problem =
 				this.node.type === 'int' || this.node.type === 'uint'
-					? 'Enter a whole number, or 0x and up to 8 hex digits.'
+					? 'Enter a whole number, or 0x with up to 8 hex digits.'
 					: 'Enter a number, or 0x and up to 8 hex digits.';
 			input.value = this.literalValue(source);
 			return;

@@ -44,7 +44,7 @@ end
 ---@return boolean ok, string|nil error
 function ProjectRecords:WriteProject(p_HeaderId, p_Records)
 	if not self:CreateTable() then
-		return false, 'Could not create the ' .. TABLE .. ' table'
+		return false, 'Couldn\'t create the ' .. TABLE .. ' table'
 	end
 
 	SQL:Query('DELETE FROM ' .. TABLE .. ' WHERE header_id = ? AND module = ?', p_HeaderId, self.m_Module)
@@ -52,7 +52,7 @@ function ProjectRecords:WriteProject(p_HeaderId, p_Records)
 	for l_Index, l_Record in ipairs(p_Records) do
 		if not DataBaseManager:InsertWithFiles('INSERT INTO ' .. TABLE .. ' (header_id, module, ordinal, data) VALUES (?, ?, ?, ?)',
 			p_HeaderId, self.m_Module, l_Index, json.encode(l_Record)) then
-			return false, 'Could not save ' .. self.m_Label .. ' ' .. tostring(l_Record.label or l_Index) .. ': ' .. tostring(SQL:Error())
+			return false, 'Couldn\'t save ' .. self.m_Label .. ' ' .. tostring(l_Record.label or l_Index) .. ': ' .. tostring(SQL:Error())
 		end
 	end
 

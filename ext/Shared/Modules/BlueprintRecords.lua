@@ -119,7 +119,7 @@ end
 -- built from the stock container keep working and new spawns read the value.
 local function m_WriteByReplacement(p_Blueprint, p_Path, p_Value)
 	if p_Value == nil then
-		return false, 'no shipped value is recorded'
+		return false, 'no original value is recorded'
 	end
 
 	local s_Needed = EbxEdits.FindInGameMode(p_Value)
@@ -154,7 +154,7 @@ function BlueprintRecords:SetBlueprintRecords(p_BlueprintGuid, p_Records)
 
 	if s_Blueprint == nil then
 		for l_Id, _ in pairs(p_Records) do
-			s_Failed[l_Id] = 'the blueprint ' .. s_BpGuid .. ' is not loaded'
+			s_Failed[l_Id] = 'the blueprint ' .. s_BpGuid .. ' isn\'t loaded'
 		end
 
 		return s_Failed, false
@@ -184,7 +184,7 @@ function BlueprintRecords:SetBlueprintRecords(p_BlueprintGuid, p_Records)
 
 			if s_Record.op ~= 'set' then
 				if s_New ~= nil and s_Networked then
-					s_Ok, s_Why = false, 'a networked blueprint cannot build or drop components at runtime'
+					s_Ok, s_Why = false, 'you can\'t add or remove components on a vehicle'
 				end
 			else
 				-- The stock value stays the one the first record of this field saw.
@@ -471,13 +471,13 @@ function BlueprintRecords:RestoreBlueprintLayer(p_Records)
 	end
 
 	if #self.m_Kept > 0 then
-		LeftOutObjects:AddLine('Changes of blueprints (Apply to Blueprint) that this level and game mode do not have. ' ..
+		LeftOutObjects:AddLine('Changes of blueprints (Apply to Blueprint) that this level and game mode don\'t have. ' ..
 			'Another map, game mode or mod may have them.', true)
 	end
 
 	for l_BpGuid, l_Records in pairs(s_ByBlueprint) do
 		for l_Id, l_Why in pairs((self:SetBlueprintRecords(l_BpGuid, l_Records))) do
-			table.insert(s_Errors, 'Could not restore the shared record ' .. tostring(l_Id) .. ': ' .. tostring(l_Why))
+			table.insert(s_Errors, 'Couldn\'t restore the shared record ' .. tostring(l_Id) .. ': ' .. tostring(l_Why))
 		end
 	end
 

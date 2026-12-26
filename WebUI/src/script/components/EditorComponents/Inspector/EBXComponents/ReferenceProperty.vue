@@ -25,8 +25,8 @@
 						v-if="isExternal"
 						class="ref-replace"
 						@click.stop="reveal"
-						:title="'Show ' + referencePath + ' in the asset browser'"
-						>Reveal</span
+						:title="'Show ' + referencePath + ' in the Content Browser'"
+						>Show</span
 					>
 					<!-- stop: clicking Replace must not also expand the chip -->
 					<span
@@ -34,14 +34,14 @@
 						class="ref-replace"
 						:class="{ active: picking }"
 						@click.stop="togglePicker"
-						title="Point this field at a different instance"
+						title="Choose another reference"
 						>{{ picking ? 'Cancel' : 'Replace' }}</span
 					>
 					<span
 						v-if="!picking && !propertyAccess.readOnly && !propertyAccess.ownOnly"
 						class="ref-replace"
 						@click.stop="clear"
-						title="Set this field to null"
+						title="Clear this reference"
 						>Clear</span
 					>
 				</div>
@@ -51,7 +51,7 @@
 					<span v-if="isExternal" class="ref-rel">{{ folder }}</span>
 					<span v-else class="guid">{{ shortGuid }}</span>
 				</div>
-				<div class="path hint" v-if="notLoaded">not loaded</div>
+				<div class="path hint" v-if="notLoaded">Not loaded</div>
 			</div>
 
 			<!-- Picker. Compatible candidates only by default, because a reference pointed at the
@@ -69,11 +69,11 @@
 				<!-- A native checkbox does not toggle in Gameface (see BoolControl): clickable row. -->
 				<div class="ref-compat" @click="compatibleOnly = !compatibleOnly">
 					<span class="ref-compat-box" :class="{ checked: compatibleOnly }"></span>
-					compatible only ({{ expectedType || 'any' }})
+					Matching types only ({{ expectedType || 'any' }})
 				</div>
 				<div class="ref-results">
 					<div v-if="candidates.length === 0" class="ref-empty">
-						no matches{{ compatibleOnly ? ', try turning off the type filter' : '' }}
+						No matches{{ compatibleOnly ? '. Turn off the type filter to see more' : '' }}
 					</div>
 					<div
 						v-for="c in candidates"
@@ -86,7 +86,7 @@
 						<span class="ref-r-type">{{ c.typeName }}</span>
 						<span class="ref-r-name">{{ c.name }}</span>
 					</div>
-					<div v-if="truncated" class="ref-empty">Refine the search to see more</div>
+					<div v-if="truncated" class="ref-empty">Type more to narrow the list</div>
 				</div>
 			</div>
 			<template v-if="expanded && partition && instance">

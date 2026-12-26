@@ -680,7 +680,7 @@ end
 ---@return boolean ok, string|nil why
 function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 	if self.blueprintCtrRef.typeName == 'WorldPartData' or self.blueprintCtrRef.typeName == 'SubWorldData' then
-		return false, 'it only holds other objects of the level. Change them one by one'
+		return false, 'It only groups other objects. Change them one by one.'
 	end
 
 	local s_Records = {}
@@ -698,15 +698,15 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 		local s_Record = l_Edit.record
 
 		if not SharedUtils:IsClientModule() and not EbxEdits.SameValue(s_Records[l_Edit.id], l_Edit.expect) then
-			return false, 'this change was already undone or replaced by another edit'
+			return false, 'This change was already undone or replaced.'
 		end
 
 		if s_Record ~= nil and s_Record.op ~= 'set' and s_Networked then
-			return false, 'a networked blueprint cannot build or drop components at runtime'
+			return false, 'You can\'t add or remove components on a vehicle.'
 		end
 
 		if s_Record ~= nil and s_Record.op == 'add' and not EBXManager:IsAddAllowed(s_Record.element.type) then
-			return false, 'the server cannot create a ' .. tostring(s_Record.element.type)
+			return false, 'the server can\'t create a ' .. tostring(s_Record.element.type)
 		end
 
 		local s_Old = s_Records[l_Edit.id]
@@ -757,7 +757,7 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 
 	if not s_Ok or s_Clone == nil then
 		m_Logger:Error("Could not copy the blueprint of '" .. tostring(self.name) .. "': " .. tostring(s_Clone))
-		return false, 'the blueprint of this object cannot be copied'
+		return false, 'the blueprint of this object can\'t be copied'
 	end
 
 	for i, l_Record in ipairs(s_List) do

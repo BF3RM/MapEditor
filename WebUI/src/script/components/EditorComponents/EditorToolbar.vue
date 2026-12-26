@@ -54,9 +54,7 @@
 		</div>
 		<span v-else-if="light.status === 'success'" class="saved">The light is in the mod</span>
 		<div v-if="testing" class="test">
-			<span title="The objects of your project are back in the Outliner after Return to Editing."
-				>Testing the build</span
-			>
+			<span title="Your objects come back to the Outliner after Return to Editing.">Test Build</span>
 			<div class="me-button" @click="returnToEditing">Return to Editing</div>
 		</div>
 		<span v-else-if="changed" class="changed" :title="saved ? 'Saved ' + savedTime : ''">Unsaved changes</span>

@@ -233,7 +233,7 @@ function AssetManager:OnLevelLoaded()
 
 		if s_BP == nil then
 			s_Failed = s_Failed + 1
-			m_Logger:Error('Asset ' .. tostring(l_Recipe.name) .. ' does not build on this level: ' .. tostring(s_Err))
+			m_Logger:Error('Asset ' .. tostring(l_Recipe.name) .. ' can\'t be made in this level: ' .. tostring(s_Err))
 		end
 	end
 
@@ -404,7 +404,7 @@ end
 ---@return boolean ok, table|string recipe or error
 function AssetManager:Create(p_Name, p_Members, p_Connections, p_Author, p_Ops)
 	if not ValidName(p_Name) then
-		return false, 'a prefab needs a name of letters, digits, space, _ - . (max 64)'
+		return false, 'Use only letters, digits, spaces, _, - and . in the name of a prefab, 64 at most.'
 	end
 
 	if AssetFactory:GetRecipe(p_Name) ~= nil then
@@ -450,7 +450,7 @@ end
 ---A variant of `p_Base`: no members of its own, only overrides recorded over the base.
 function AssetManager:CreateVariant(p_Name, p_Base, p_Author)
 	if not ValidName(p_Name) then
-		return false, 'a prefab needs a name of letters, digits, space, _ - . (max 64)'
+		return false, 'Use only letters, digits, spaces, _, - and . in the name of a prefab, 64 at most.'
 	end
 
 	if AssetFactory:GetRecipe(p_Name) ~= nil then
@@ -551,13 +551,13 @@ function AssetManager:GoBack(p_Recipe, p_Version, p_From)
 	local s_Old = self:KeptVersion(p_Recipe.name, p_Version)
 
 	if s_Old == nil then
-		return s_Name .. ' is not in the library any more. It keeps the last ' .. KEPT_VERSIONS .. ' versions.'
+		return s_Name .. ' isn\'t in the library any more. It keeps the last ' .. KEPT_VERSIONS .. ' versions.'
 	end
 
 	local s_From = p_From and self:KeptVersion(p_Recipe.name, p_From)
 
 	if p_From ~= nil and (s_From == nil or not HasSameContent(p_Recipe, s_From)) then
-		return p_Recipe.name .. ' was changed by somebody else since. Go back in the list of versions if you want the old state.'
+		return p_Recipe.name .. ' was changed by someone else since. To get the old version back, choose it in the list of versions.'
 	end
 
 	for l_Name, _ in pairs(AssetFactory:Dependencies(s_Old)) do
@@ -628,7 +628,7 @@ function AssetManager:ApplyOps(p_Recipe, p_Ops)
 			end
 		elseif s_Kind == 'moveMember' then
 			if s_IsVariant then
-				s_Err = 'a variant cannot reorder its base members'
+				s_Err = 'a variant can\'t reorder its base members'
 			else
 				local s_From, s_Member = FindMember(p_Recipe.members, l_Op.key)
 				local s_To = tonumber(l_Op.index)
@@ -879,12 +879,12 @@ local function NoteOf(p_Reports)
 	local s_Notes = {}
 
 	if s_Unwired ~= nil then
-		s_Notes[#s_Notes + 1] = 'The wire does not reach ' .. s_Unwired ..
+		s_Notes[#s_Notes + 1] = 'The wire doesn\'t reach ' .. s_Unwired ..
 			', because of local changes. The changes stay. Reset the part in the panel Prefab to connect it.'
 	end
 
 	if s_Removed ~= nil then
-		s_Notes[#s_Notes + 1] = 'The new version does not have ' .. s_Removed .. ', which had local changes.'
+		s_Notes[#s_Notes + 1] = 'The new version doesn\'t have ' .. s_Removed .. ', which had local changes.'
 	end
 
 	return #s_Notes > 0 and table.concat(s_Notes, ' ') or nil
@@ -946,11 +946,11 @@ function AssetManager:Delete(p_Name)
 	end
 
 	if #self:InstancesOf(p_Name) > 0 then
-		return false, 'prefab ' .. p_Name .. ' still has uses in the level; delete them first'
+		return false, 'prefab ' .. p_Name .. ' is still used in the level. Delete its uses first.'
 	end
 
 	if self:AssetsUsedBy(LeftOutObjects:Kept())[p_Name] then
-		return false, 'The project keeps a use of the prefab ' .. p_Name .. ' that did not load. The Output Log can remove it from the project.'
+		return false, 'This project still has a use of the prefab ' .. p_Name .. ' that didn\'t load. Remove it in the Output Log first.'
 	end
 
 	for l_Name, l_Recipe in pairs(AssetFactory.m_Recipes) do
@@ -982,7 +982,7 @@ function AssetManager:Restore(p_Name)
 	local s_Recipe = s_Rows and s_Rows[1] and json.decode(s_Rows[1].data)
 
 	if not s_Recipe then
-		return false, tostring(p_Name) .. ' is not in the library any more'
+		return false, tostring(p_Name) .. ' isn\'t in the library any more'
 	end
 
 	AssetFactory:SetRecipe(s_Recipe)
@@ -1230,7 +1230,7 @@ function AssetManager:SaveIntoProject(p_HeaderId)
 			m_Logger:Error('Could not bake asset ' .. l_Asset.name .. ': ' .. tostring(s_BakeErr))
 			s_Unbaked[#s_Unbaked + 1] = l_Asset.name
 		elseif not DataBaseManager:SaveProjectEbx(p_HeaderId, '', 'MapEditorAssets/' .. l_Asset.name, s_Json) then
-			return false, 'Could not store the bake of prefab ' .. l_Asset.name .. ' with the project', {}
+			return false, 'Couldn\'t store the bake of prefab ' .. l_Asset.name .. ' with the project', {}
 		end
 	end
 
@@ -1266,7 +1266,7 @@ function AssetManager:RestoreFromProject(p_Assets)
 				s_Imported[#s_Imported + 1] = s_Saved
 
 				if not self:Store(s_Saved) then
-					s_Problems[#s_Problems + 1] = 'Prefab ' .. tostring(s_Saved.name) .. ' could not be added to the library'
+					s_Problems[#s_Problems + 1] = 'Prefab ' .. tostring(s_Saved.name) .. ' couldn\'t be added to the library'
 				end
 
 				self:KeepVersion(s_Saved, nil, 'From a project')
@@ -1285,7 +1285,7 @@ function AssetManager:RestoreFromProject(p_Assets)
 					AssetFactory:SetRecipe(s_Current)
 
 					if not self:Store(s_Current) then
-						s_Problems[#s_Problems + 1] = 'Prefab ' .. tostring(s_Current.name) .. ': its library entry could not be updated'
+						s_Problems[#s_Problems + 1] = 'Prefab ' .. tostring(s_Current.name) .. ': its library entry couldn\'t be updated'
 					end
 				end
 			end
@@ -1298,7 +1298,7 @@ function AssetManager:RestoreFromProject(p_Assets)
 		local s_BP, s_Err = AssetFactory:Materialize(l_Recipe)
 
 		if s_BP == nil then
-			s_Problems[#s_Problems + 1] = 'Imported prefab ' .. tostring(l_Recipe.name) .. ' does not build: ' .. tostring(s_Err)
+			s_Problems[#s_Problems + 1] = 'Imported prefab ' .. tostring(l_Recipe.name) .. ' doesn\'t build: ' .. tostring(s_Err)
 		end
 	end
 
@@ -1328,7 +1328,7 @@ function AssetManager:Authorize(p_Player)
 		return true
 	end
 
-	self:Reply(p_Player, false, 'only a loaded editor client can change assets')
+	self:Reply(p_Player, false, 'Wait until the editor has loaded.')
 
 	return false
 end

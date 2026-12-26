@@ -487,7 +487,7 @@ function SaveConverter.Prefabs(p_ProjectSave)
 	local s_Note = 'Placed prefabs of an older release that were converted: ' .. s_UseCount .. '.'
 
 	if s_ObjectsLeft > 0 then
-		s_Note = s_Note .. ' Objects that are not part of a prefab any more: ' .. s_ObjectsLeft .. '.'
+		s_Note = s_Note .. ' Objects that aren\'t part of a prefab any more: ' .. s_ObjectsLeft .. '.'
 	end
 
 	if #s_NewNames > 0 then

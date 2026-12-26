@@ -188,7 +188,7 @@ export default class InspectionDocument extends Vue {
 		return this.selection[this.selection.length - 1] || '';
 	}
 	get liveProblem() {
-		return this.live.native ? '' : 'Live selection needs VeniceEditor in game.';
+		return this.live.native ? '' : 'You can only select live objects in the game.';
 	}
 	get liveObjects() {
 		if (this.target) return this.targetObject ? [this.targetObject] : [];
@@ -609,11 +609,11 @@ export default class InspectionDocument extends Vue {
 	get editProblem() {
 		const program = this.program;
 		if (!program || !program.graph) return '';
-		if (this.stageName !== 'Pixel') return 'Only pixel programs can be edited.';
-		if (!program.editing) return 'Rime reported no edits for this program.';
+		if (this.stageName !== 'Pixel') return 'You can only edit pixel programs.';
+		if (!program.editing) return "This program can't be edited.";
 		if (!program.editing.editable)
-			return 'Rime cannot regenerate this program: ' + (program.editing.problem || program.editing.status);
-		if (!program.editing.nodes.length) return 'Rime found nothing it can change in this program.';
+			return "This program can't be edited: " + (program.editing.problem || program.editing.status);
+		if (!program.editing.nodes.length) return 'Nothing in this program can be edited.';
 		return '';
 	}
 	get capabilities() {
@@ -725,21 +725,21 @@ export default class InspectionDocument extends Vue {
 		return programs.filter((p) => p.status === 'generated').length + ' of ' + programs.length + ' programs';
 	}
 	get previewProblem() {
-		if (this.pending) return 'An inspection is running.';
+		if (this.pending) return 'Wait until the current inspection is done.';
 		if (!this.draftEdits.length) return 'Make an edit first.';
 		return '';
 	}
 	get applyProblem() {
 		if (this.previewProblem) return this.previewProblem;
-		if (!session.owner) return 'Only the owner of the asset view can change the game.';
+		if (!session.owner) return 'Only the player who opened the asset view can change the game.';
 		if (this.editScope === 'material' && !this.privateName)
-			return 'Open the material from an object in the level to edit it alone.';
-		if (this.editResult?.refusal) return 'Rime refused these edits. Change them first.';
+			return 'To edit it for one object only, open the material from that object.';
+		if (this.editResult?.refusal) return "These edits don't work. Change them first.";
 		return '';
 	}
 	get revertProblem() {
-		if (this.pending) return 'An inspection is running.';
-		if (!session.owner) return 'Only the owner of the asset view can change the game.';
+		if (this.pending) return 'Wait until the current inspection is done.';
+		if (!session.owner) return 'Only the player who opened the asset view can change the game.';
 		return '';
 	}
 	// The passes that run the shown program. The game swaps the program itself, so every user changes.
@@ -773,10 +773,10 @@ export default class InspectionDocument extends Vue {
 		const node = this.shaderNode;
 		if (!node || this.editableNode) return '';
 		if (this.editProblem) return this.editProblem;
-		if (isReadOnly(node)) return 'Read-only code. Rime keeps it unchanged.';
+		if (isReadOnly(node)) return 'Read-only code.';
 		if (node.kind === 'input' || node.kind === 'constant')
 			return 'Change the inputs of the operations that read it.';
-		return 'Rime cannot change this node.';
+		return "This node can't be changed.";
 	}
 	get groupEditable() {
 		return !!this.shaderGroup && this.shaderGroup.members.some((id) => this.editMarks.editable.has(id));
@@ -870,7 +870,7 @@ export default class InspectionDocument extends Vue {
 	}
 	connectProblem(output: PinRef, input: PinRef) {
 		if (!this.graphEditable) return this.editProblem || 'Inspection is read-only.';
-		if (this.pending) return 'An inspection is running.';
+		if (this.pending) return 'Wait until the current inspection is done.';
 		return this.relinkAt(output, input).problem;
 	}
 	// A moved link replaces its source on the same pin. Moved to another pin, it links there and the old pin keeps its
@@ -887,7 +887,7 @@ export default class InspectionDocument extends Vue {
 			if (!problem) this.editNodes(changes);
 		} else if (edit.kind === 'disconnect' || edit.kind === 'delete' || edit.kind === 'cut') {
 			this.message =
-				'Rime cannot remove operands or operations. Drag another output onto the pin to replace its link.';
+				"You can't remove links or operations. Drag another output onto the pin to replace its link.";
 		}
 	}
 	undoEdit() {
@@ -919,16 +919,16 @@ export default class InspectionDocument extends Vue {
 		const edits = this.draftEdits;
 		const key = this.draftKey;
 		this.pending = 'edit';
-		this.message = apply ? 'Regenerating and applying the surface...' : 'Regenerating the surface...';
+		this.message = apply ? 'Applying the edits...' : 'Regenerating the surface...';
 		try {
 			const report = await this.generateSurface([...this.otherLiveEdits, { program, edits }], apply);
 			// Lua writes an empty list as {}.
 			report.programs = asList(report.programs);
 			report.diagnostics = asList(report.diagnostics);
 			this.$set(this.editResults, program, { edits: key, report: Object.freeze(report) });
-			if (report.refusal) this.message = 'Rime refused the edits. See Details.';
+			if (report.refusal) this.message = "The edits don't work. See Details.";
 			else if (!report.surfaceKey) this.message = 'No program of the surface takes these edits. See Details.';
-			else if (!apply) this.message = 'Preview of the regenerated surface.';
+			else if (!apply) this.message = 'Preview of the edited surface.';
 			else {
 				const live = shaderEdits(liveShaders.surfaces[report.surfaceKey]?.programs, program);
 				if (live && editsKey(live.edits) === key) {
@@ -936,7 +936,7 @@ export default class InspectionDocument extends Vue {
 					this.message = 'The game runs the edited surface.' + (missing ? ' ' + missing.message : '');
 					if (report.privateSurface) this.pointMaterial(report.privateSurface);
 				} else {
-					this.message = 'The server accepted the edit. This client has not applied it.';
+					this.message = "The server made the edit, but your game doesn't show it.";
 				}
 			}
 		} catch (error) {
@@ -1170,7 +1170,7 @@ export default class InspectionDocument extends Vue {
 			const slots = await objectSlots(target);
 			if (target === this.target) this.materialSlots = Object.freeze(slots);
 		} catch (error) {
-			if (target === this.target) this.message = 'Could not read the materials: ' + error;
+			if (target === this.target) this.message = "Couldn't read the materials: " + error;
 		}
 	}
 	// The slot last inspected, else the entry's slot on the target, else the first slot of the shown shader.
@@ -1234,7 +1234,7 @@ export default class InspectionDocument extends Vue {
 		return (
 			'Changes apply to ' +
 			(slot.owner === this.target ? 'this object' : slot.owner.getCleanName()) +
-			' only. Changing the default for every user of the shader needs shader generation, which is not available yet.'
+			" only. You can't change the default for every use of the shader yet."
 		);
 	}
 	// The material's own entry for the parameter, when the mesh asset names it.
@@ -1377,7 +1377,7 @@ export default class InspectionDocument extends Vue {
 			if (target !== this.target) return;
 			if (!materials.length) {
 				this.opening = '';
-				this.message = 'No mesh materials found. Enter the surface shader name to inspect it.';
+				this.message = 'No materials found. Enter the name of the surface shader.';
 				return;
 			}
 			const models = new Map<string, SelectedObject['models'][number]>();
@@ -1401,11 +1401,11 @@ export default class InspectionDocument extends Vue {
 			if (this.opening !== 'models') return;
 			this.opening = '';
 			if (first?.shader) this.openSurface(first.shader);
-			else this.message = 'The mesh data names no surface shader. Enter the surface shader name to inspect it.';
+			else this.message = 'This material has no shader name. Enter the name of the surface shader.';
 		} catch (error) {
 			if (target !== this.target) return;
 			this.opening = '';
-			this.message = 'Could not read the mesh materials: ' + error;
+			this.message = "Couldn't read the mesh materials: " + error;
 		}
 	}
 	@Watch('live.objects')

@@ -53,7 +53,7 @@ end
 ---@param p_IsKept boolean whether the next save writes it
 ---@param p_CanRemove boolean|nil
 function LeftOutObjects:AddLine(p_Text, p_IsKept, p_CanRemove)
-	local s_Start = p_IsKept and 'Not loaded. The project keeps it: ' or 'Not loaded, and the next save removes it from the project: '
+	local s_Start = p_IsKept and 'Not loaded, but still in the project: ' or 'Not loaded. It is removed from the project when you save: '
 	local s_Line = s_Start .. p_Text
 	self.m_Lines[s_Line] = self.m_Lines[s_Line] or p_CanRemove and KEPT or ''
 
@@ -86,7 +86,7 @@ function LeftOutObjects:AddObject(p_Guid, p_Text, p_Data)
 	local s_Dependency = ProjectDependencies.m_States[tostring(s_Reference.partitionGuid):lower()]
 
 	if s_Dependency ~= nil and s_Dependency.state == 'missing' then
-		p_Text = p_Text .. ' Its map did not load: ' .. s_Dependency.reason .. '.'
+		p_Text = p_Text .. ' Its map didn\'t load: ' .. s_Dependency.reason .. '.'
 	end
 
 	self:Add(s_Object, self:AddLine(p_Text, true, true))
@@ -277,7 +277,7 @@ function LeftOutObjects:TakeFrom(p_Saves)
 		return s_Objects
 	end
 
-	return s_Objects, 'The mod does not have these objects, because this level could not load them: ' .. table.concat(s_Names, ', ') ..
+	return s_Objects, 'These objects aren\'t in the mod, because this level couldn\'t load them: ' .. table.concat(s_Names, ', ') ..
 		'. The Output Log says why.'
 end
 

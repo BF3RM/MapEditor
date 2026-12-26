@@ -88,11 +88,11 @@ function EBXManager:RefuseAdd(p_Record, p_Copies)
 		local s_Copied = s_Target ~= nil and p_Copies ~= nil and p_Copies[tostring(s_Value.instance):upper()] == s_Target
 
 		if s_Target == nil then
-			return 'the connection target ' .. tostring(s_Value.instance) .. ' could not be resolved'
+			return 'the connection target ' .. tostring(s_Value.instance) .. ' couldn\'t be resolved'
 		end
 
 		if not s_Copied and not m_IsTarget(s_Target, s_TypeName) then
-			return 'the connection target is not reachable from the blueprint and is not a target in both realms'
+			return 'the connection target isn\'t reachable from the blueprint and isn\'t a target in both realms'
 		end
 	end
 

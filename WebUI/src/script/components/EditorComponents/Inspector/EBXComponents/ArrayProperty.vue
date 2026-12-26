@@ -23,7 +23,7 @@
 					<span
 						v-if="isComponentArray && canChangeComponents && !networked && !isRemoved(value)"
 						class="comp-remove"
-						title="Remove this component from this instance (recorded as an override; revert from the Overrides panel)"
+						title="Remove this component from this object. You can undo it in Local Changes"
 						@click.stop="onRemoveComponent(value)"
 						><span class="comp-remove-bar"></span
 					></span>
@@ -49,12 +49,8 @@
 			<div v-if="isComponentArray && canChangeComponents" class="comp-add">
 				<!-- A vehicle (networked blueprint) cannot build a runtime component on either realm, and
 				     the ext refuses the op (GameObject:SetOverrides) -- so offer nothing to click. -->
-				<span
-					v-if="networked"
-					class="comp-add-none comp-add-networked"
-					title="A networked blueprint (vehicle) cannot build or drop components at runtime; the realms refuse the edit"
-				>
-					Components cannot be added or removed on a vehicle
+				<span v-if="networked" class="comp-add-none comp-add-networked">
+					Components can't be added or removed on a vehicle
 				</span>
 				<template v-else-if="allowedTypes.length > 0 || unrestricted">
 					<!-- Gameface port: no native <select>; the allowlisted types are chips, like variations. -->
@@ -68,21 +64,19 @@
 							>{{ t }}</span
 						>
 					</div>
-					<InputPlaceholder v-else :value="addType" text="Type name (unrestricted dev instance)">
+					<InputPlaceholder v-else :value="addType" text="Type name">
 						<input v-model="addType" class="comp-add-type" />
 					</InputPlaceholder>
 					<span
 						class="comp-add-btn"
 						:class="{ disabled: !addType }"
-						title="Append a new component of this type to this instance. Only types the ext allowlists (ME_CONFIG.COMPONENT_ADD_ALLOWED) are offered; anything else is refused by the realm."
+						title="Add a component of this type to this object"
 						@click.stop="onAddComponent"
 					>
 						+ Add component
 					</span>
 				</template>
-				<span v-else class="comp-add-none" title="ME_CONFIG.COMPONENT_ADD_ALLOWED is empty or not received yet">
-					Add component: no type allowlisted
-				</span>
+				<span v-else class="comp-add-none"> No components can be added </span>
 			</div>
 		</div>
 	</div>

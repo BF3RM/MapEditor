@@ -427,11 +427,11 @@ end
 ---@return boolean ok, string|nil error
 function StagedBundles:Add(p_Name, p_Toc, p_Sb, p_Done)
 	if #self.m_Bundles >= MAX_BUNDLES then
-		return false, 'This level has no room for more imported files. Save the project and load it again.'
+		return false, 'This level can\'t load more imported files. Save the project and load it again.'
 	end
 
 	if not self:Stage(#self.m_Bundles + 1, p_Name, p_Toc, p_Sb) then
-		return false, 'The server could not store the files.'
+		return false, 'The server couldn\'t store the files.'
 	end
 
 	table.insert(self.m_Bundles, p_Name)
@@ -522,7 +522,7 @@ end
 
 function StagedBundles:OnReceived(p_Player, p_Ok)
 	self.m_Unsent[p_Player.id] = nil
-	self:ReportSent(not p_Ok and p_Player.name .. ' could not store the files.' or nil)
+	self:ReportSent(not p_Ok and p_Player.name .. ' couldn\'t store the files.' or nil)
 end
 
 ---The bundles of a project save, each once.
@@ -562,7 +562,7 @@ function StagedBundles:MissingProblem(p_Missing)
 
 	table.sort(s_Labels)
 
-	return 'The files of ' .. table.concat(s_Labels, ', ') .. ' were not on this server when the project was loaded. ' ..
+	return 'The files of ' .. table.concat(s_Labels, ', ') .. ' weren\'t on this server when the project was loaded. ' ..
 		'Copy the folder Admin/Authoring/store from the server where the project was made. Then load the project again.'
 end
 
@@ -602,7 +602,7 @@ function StagedBundles:PlaceProblem(p_Name)
 		end
 	end
 
-	return 'This game mode does not have its vehicle.' ..
+	return 'This game mode doesn\'t have its vehicle.' ..
 		(#s_Modes > 0 and ' On this level it is in ' .. table.concat(s_Modes, ', ') .. '.' or '')
 end
 
@@ -610,9 +610,9 @@ end
 ---@return string|nil refusal, boolean|nil failed waiting does not help
 function StagedBundles:Refusal(p_Name)
 	if self.m_Missing[p_Name] ~= nil then
-		return 'Its files were not on the server when the project was loaded.', true
+		return 'Its files weren\'t on the server when the project was loaded.', true
 	elseif self.m_Loaded[p_Name] == false then
-		return self:PlaceProblem(p_Name) or 'The server could not load it.', true
+		return self:PlaceProblem(p_Name) or 'The server couldn\'t load it.', true
 	elseif self.m_Loaded[p_Name] == nil then
 		return 'Wait for the server to load it.'
 	end
@@ -625,7 +625,7 @@ function StagedBundles:Refusal(p_Name)
 			if s_Confirmed == nil then
 				return 'Wait for ' .. l_Player.name .. ' to finish loading.'
 			elseif s_Confirmed[p_Name] == false then
-				return l_Player.name .. ' could not load it.', true
+				return l_Player.name .. ' couldn\'t load it.', true
 			elseif s_Confirmed[p_Name] == nil then
 				return 'Wait for ' .. l_Player.name .. ' to receive it.'
 			end

@@ -57,7 +57,7 @@ async function readRoot(gameObject: GameObject): Promise<{ objectField: Field<an
 	}
 
 	if (blueprint.typeName === 'VehicleBlueprint') {
-		throw new Error('A vehicle cannot build or drop components at runtime');
+		throw new Error("You can't add or remove components on a vehicle.");
 	}
 
 	const objectField = blueprint.fields.object;
@@ -196,7 +196,7 @@ export async function duplicateMember(gameObject: GameObject, member: BlueprintM
 	const partition = await gameObject.partition;
 	const source = partition && partition.getInstance(Guid.parse(member.instanceGuid));
 	if (!source) {
-		throw new Error('Component ' + member.instanceGuid + ' is not in the blueprint partition');
+		throw new Error('Component ' + member.instanceGuid + " isn't in the blueprint partition");
 	}
 
 	const fields: IEbxElement['fields'] = {};

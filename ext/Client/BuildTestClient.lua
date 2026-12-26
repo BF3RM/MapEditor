@@ -41,7 +41,7 @@ NetEvents:Subscribe('BuildTest:Status', function(p_Status)
 	lastStatus = p_Status
 
 	if p_Status.status == 'starting' then
-		loadingTitle = 'Starting the test build'
+		loadingTitle = 'Starting Test Build'
 	elseif p_Status.status == 'returning' then
 		loadingTitle = 'Returning to the editor'
 	elseif p_Status.status == 'error' then

@@ -57,7 +57,7 @@ function ShaderEditServer:Accept(report, apply, original)
 	if not isEntry(entry) then return false, 'The shader edit report has no surface database.' end
 	if type(entry.name) == 'string' then
 		local asset, problem = createAsset(entry)
-		if not asset then return false, 'Could not create the material\'s surface: ' .. problem end
+		if not asset then return false, 'Couldn\'t create the material\'s surface: ' .. problem end
 		result.privateSurface = {
 			name = entry.name,
 			partitionGuid = tostring(asset.partition.guid),

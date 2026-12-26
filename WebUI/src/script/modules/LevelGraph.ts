@@ -220,7 +220,7 @@ export async function readLevelGraph(partitionGuid: string, ownerGuid: string): 
 	const [partition, ownerPartition] = await Promise.all([loadPartition(partitionGuid), loadPartition(ownerGuid)]);
 	const ownerData = ownerPartition && ownerPartition.primaryInstance;
 	if (!partition || !ownerPartition || !ownerData) {
-		throw new Error('Could not load ' + (partitionPath(partitionGuid) || partitionGuid));
+		throw new Error("Couldn't load " + (partitionPath(partitionGuid) || partitionGuid));
 	}
 
 	const ebx = readPartition(partition);

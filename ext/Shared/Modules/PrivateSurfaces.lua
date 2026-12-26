@@ -24,7 +24,7 @@ function PrivateSurfaces.Create(p_Name, p_Surface)
 	originals[p_Name] = p_Surface
 
 	local original = ResourceManager:SearchForDataContainer(p_Surface)
-	if not original or not original:Is('ShaderGraph') then return nil, 'the surface ' .. p_Surface .. ' is not loaded' end
+	if not original or not original:Is('ShaderGraph') then return nil, 'the surface ' .. p_Surface .. ' isn\'t loaded' end
 
 	local copy, problem = EbxEdits.Duplicate({ guid = PrivateSurfaces.Guid(p_Name),
 		target = { partition = tostring(original.partitionGuid), instance = tostring(original.instanceGuid) } })

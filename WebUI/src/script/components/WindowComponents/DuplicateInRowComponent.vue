@@ -69,7 +69,7 @@ export default class DuplicateInRowComponent extends Vue {
 
 	open() {
 		const axes = window.editor.threeManager.isGizmoLocal() ? 'axes of the object' : 'axes of the level';
-		this.hint = `Each copy stands one step further than the one before it, along the ${axes}.`;
+		this.hint = `Each copy is one step further along the ${axes}.`;
 		this.visible = true;
 		// Gameface ignores focus on an input until a frame has shown its window.
 		afterLayout(() => (this.$refs.count as HTMLInputElement)?.focus());

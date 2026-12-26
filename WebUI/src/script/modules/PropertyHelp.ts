@@ -4,14 +4,14 @@ const texts: Record<string, string> = {
 	isEventConnectionTarget:
 		'The side on which this object receives events: Client, Server, both or None. With None, an event wire into this object does nothing.',
 	isPropertyConnectionTarget:
-		'The side on which this object follows a property wire into it: Client, Server, both or None. With None, it does not notice when the value changes.',
-	excluded: 'On: the game does not create this object.',
+		"The side on which this object follows a property wire into it: Client, Server, both or None. With None, it doesn't notice when the value changes.",
+	excluded: "On: the game doesn't create this object.",
 
 	'EntityBusData.needNetworkId':
 		'Lets wires with a "Networked" route send events between the server and the players for this object.',
 
 	'ReferenceObjectData.castSunShadowEnable': 'Whether this object throws a shadow in sunlight.',
-	'ReferenceObjectData.objectVariation': 'Another look for the same object, for example other materials or colours.',
+	'ReferenceObjectData.objectVariation': 'Another look for the same object, for example other materials or colors.',
 	'ReferenceObjectData.streamRealm':
 		'None creates the object with the level. With Client or Both it appears only after the event Stream In, on each player or also on the server.',
 
@@ -24,7 +24,7 @@ const texts: Record<string, string> = {
 		'Whether the object is active at the start. The events Enable and Disable change it later.',
 
 	'StaticModelEntityData.excludeFromNearbyObjectDestruction':
-		'On: a building that breaks next to this object does not destroy it.',
+		"On: a building that breaks next to this object doesn't destroy it.",
 	'StaticModelEntityData.animatePhysics':
 		'On: the collision moves with the object when a wire changes its Transform. Off: only the visible model moves.',
 	'StaticModelEntityData.visible':
@@ -53,13 +53,13 @@ const texts: Record<string, string> = {
 	'DebrisClusterData.onPartCollisionEnable':
 		'Pieces can break further and play the effect when they hit something fast enough.',
 	'DebrisClusterData.onPartCollisionSpeedThreshold':
-		'How fast a piece must hit something, in metres per second, before it breaks or plays the effect.',
+		'How fast a piece must hit something, in meters per second, before it breaks or plays the effect.',
 	'DebrisClusterData.killPartsOnCollision': 'A piece disappears at its first hard hit.',
 	'DebrisClusterData.deactivatePartsOnSleep': 'The physics lets go of pieces that lie still.',
 	'DebrisClusterData.spawnExplosionOnFirstImpactOnly': 'Only the first hit makes the explosion, not every piece.',
 
 	'RigidBodyData.mass': 'Weight of the object in kilograms.',
-	'RigidBodyData.restitution': 'How much the object bounces: 0 does not bounce, 1 bounces back with full speed.',
+	'RigidBodyData.restitution': "How much the object bounces: 0 doesn't bounce, 1 bounces back with full speed.",
 	'RigidBodyData.friction': 'How hard the object slides over others: 0 is like ice.',
 	'RigidBodyData.linearVelocityDamping': 'How fast the object loses speed by itself, for example through air.',
 	'RigidBodyData.angularVelocityDamping': 'How fast the object stops turning by itself.',
@@ -69,7 +69,7 @@ const texts: Record<string, string> = {
 		'How hard it is to turn the object around each axis. 1 is the value that fits its form.',
 
 	'EffectEntityData.cullDistance':
-		'The effect stops when the camera is farther away than this, in metres. 0 never stops it.',
+		'The effect stops when the camera is farther away than this, in meters. 0 never stops it.',
 	'EffectEntityData.startDelay': 'Seconds after the start of the effect until this part begins.',
 	'EffectEntityData.lowEndPc': 'Whether this part shows when the player sets the effect quality to low.',
 	'EffectEntityData.mediumPc': 'Whether this part shows when the player sets the effect quality to medium.',
@@ -84,34 +84,34 @@ const texts: Record<string, string> = {
 
 	'ExplosionEntityData.blastDamage':
 		'Damage inside the Inner Blast Radius. From there it falls to nothing at the Blast Radius.',
-	'ExplosionEntityData.innerBlastRadius': 'Up to this distance, in metres, the full Blast Damage counts.',
-	'ExplosionEntityData.blastRadius': 'Distance in metres at which the Blast Damage ends.',
+	'ExplosionEntityData.innerBlastRadius': 'Up to this distance, in meters, the full Blast Damage counts.',
+	'ExplosionEntityData.blastRadius': 'Distance in meters at which the Blast Damage ends.',
 	'ExplosionEntityData.shockwaveDamage': 'The least damage within the Shockwave Radius. It also hits behind cover.',
-	'ExplosionEntityData.shockwaveRadius': 'Distance in metres that the pressure wave reaches.',
+	'ExplosionEntityData.shockwaveRadius': 'Distance in meters that the pressure wave reaches.',
 	'ExplosionEntityData.shockwaveTime': 'Seconds that the pressure wave needs to reach the Shockwave Radius.',
-	'ExplosionEntityData.cameraShockwaveRadius': 'Up to this distance, in metres, the camera of a player shakes.',
+	'ExplosionEntityData.cameraShockwaveRadius': 'Up to this distance, in meters, the camera of a player shakes.',
 	'ExplosionEntityData.blastImpulse':
 		'How hard the explosion pushes objects. The push falls to nothing at the Blast Radius.',
 	'ExplosionEntityData.shockwaveImpulse': 'The least push on every object within the Shockwave Radius.',
-	'ExplosionEntityData.disableOcclusion': 'On: walls do not protect from the Blast Damage.',
+	'ExplosionEntityData.disableOcclusion': "On: walls don't protect from the Blast Damage.",
 	'ExplosionEntityData.empTime':
 		'Seconds that the electromagnetic pulse of the explosion disables a hit vehicle. 0 turns this off.',
 	'ExplosionEntityData.triggerImpairedHearing': 'Players close to the explosion hear less for a short time.',
 
-	'LocalLightEntityData.radius': 'How far the light reaches, in metres.',
-	'LocalLightEntityData.intensity': 'Strength of the light. It multiplies the colour.',
+	'LocalLightEntityData.radius': 'How far the light reaches, in meters.',
+	'LocalLightEntityData.intensity': 'Strength of the light. It multiplies the color.',
 	'LocalLightEntityData.visible':
 		'Whether the light is on at the start. The events Enable and Disable change it later.',
 	'LocalLightEntityData.specularEnable': 'Whether the light makes bright spots on shiny surfaces.',
 	'LocalLightEntityData.particleColorScale':
-		'How strongly the light colours smoke and other particles. 0 leaves them alone.',
+		'How strongly the light colors smoke and other particles. 0 leaves them alone.',
 	'LocalLightEntityData.enlightenEnable': 'Adds light that bounces from the surfaces around it.',
 	'LocalLightEntityData.enlightenColorMode':
-		'Multiply: the bounced light has the colour of the light times Enlighten Color Scale. Otherwise Enlighten Color Scale is the bounced colour itself.',
-	'LocalLightEntityData.enlightenColorScale': 'Strength or colour of the bounced light, see Enlighten Color Mode.',
+		'Multiply: the bounced light has the color of the light times Enlighten Color Scale. Otherwise Enlighten Color Scale is the bounced color itself.',
+	'LocalLightEntityData.enlightenColorScale': 'Strength or color of the bounced light, see Enlighten Color Mode.',
 
 	'PointLightEntityData.width':
-		'Makes a long light, such as a tube, with this length in metres. 0 is a single point.',
+		'Makes a long light, such as a tube, with this length in meters. 0 is a single point.',
 
 	'SpotLightEntityData.shape':
 		'Cone is a round beam, Frustum a square beam that opens, Ortho Frustum a square beam of equal width. Only the square beams can project a Texture.',
@@ -120,9 +120,9 @@ const texts: Record<string, string> = {
 	'SpotLightEntityData.coneOuterAngle': 'The full angle of the beam in degrees. Only for the shape Cone.',
 	'SpotLightEntityData.frustumFov': 'The angle of the beam in degrees. Only for the shape Frustum.',
 	'SpotLightEntityData.frustumAspect': 'Width of the beam divided by its height. Only for the shape Frustum.',
-	'SpotLightEntityData.orthoWidth': 'Width of the beam in metres. Only for the shape Ortho Frustum.',
-	'SpotLightEntityData.orthoHeight': 'Height of the beam in metres. Only for the shape Ortho Frustum.',
-	'SpotLightEntityData.texture': 'An image that the light projects. It does not work with the shape Cone.',
+	'SpotLightEntityData.orthoWidth': 'Width of the beam in meters. Only for the shape Ortho Frustum.',
+	'SpotLightEntityData.orthoHeight': 'Height of the beam in meters. Only for the shape Ortho Frustum.',
+	'SpotLightEntityData.texture': "An image that the light projects. It doesn't work with the shape Cone.",
 	'SpotLightEntityData.castShadowsEnable':
 		'Whether objects in the beam throw shadows. A beam wider than 150 degrees has none.',
 	'SpotLightEntityData.castShadowsMinLevel':
@@ -148,11 +148,11 @@ const texts: Record<string, string> = {
 	'SpawnReferenceObjectData.locationNameSid':
 		'The name that players see for this place. A linked capture point uses it too.',
 	'SpawnReferenceObjectData.spawnAreaRadius':
-		'Another spawn point is taken when a soldier or vehicle is within this many metres. 0 turns this off.',
+		'Another spawn point is taken when a soldier or vehicle is within this many meters. 0 turns this off.',
 	'SpawnReferenceObjectData.clearBangersOnSpawn':
 		'Removes loose objects within the Spawn Area Radius before the spawn.',
 	'SpawnReferenceObjectData.spawnProtectionRadius':
-		'A player does not spawn at a point with a living enemy within this many metres.',
+		"A player doesn't spawn at a point with a living enemy within this many meters.",
 	'SpawnReferenceObjectData.spawnProtectionFriendlyKilledCount':
 		'The spawn avoids a point where this many teammates died a short time ago. 0 turns this off.',
 	'SpawnReferenceObjectData.spawnProtectionFriendlyKilledTime':
@@ -162,9 +162,9 @@ const texts: Record<string, string> = {
 	'SpawnReferenceObjectData.tryToSpawnOutOfSight':
 		'Bots appear where no player sees them, when that is possible. It does nothing for players and vehicles.',
 	'SpawnReferenceObjectData.onlySendEventForHumanPlayers':
-		'On: bots do not cause the events On Player Enter and On Player Leave.',
+		"On: bots don't cause the events On Player Enter and On Player Leave.",
 	'SpawnReferenceObjectData.initialVelocity':
-		'The speed forward of the vehicle when it appears, in metres per second. Values up to 1 do nothing.',
+		'The speed forward of the vehicle when it appears, in meters per second. Values up to 1 do nothing.',
 	'SpawnReferenceObjectData.throttle': 'The throttle that the level logic gives while it controls the vehicle.',
 	'SpawnReferenceObjectData.overwriteThrottle':
 		'On: the vehicle always drives with the value of Throttle. It works only when Max Count Simultaneously is 1.',
@@ -180,10 +180,10 @@ const texts: Record<string, string> = {
 	'VehicleSpawnReferenceObjectData.applyDamageToAbandonedVehicles':
 		'Destroys a vehicle that nobody uses, so that a new one can appear.',
 	'VehicleSpawnReferenceObjectData.keepAliveRadius':
-		'A soldier within this many metres keeps the vehicle from being abandoned.',
+		'A soldier within this many meters keeps the vehicle from being abandoned.',
 	'VehicleSpawnReferenceObjectData.wreckDuration': 'Seconds that the wreck stays.',
 	'VehicleSpawnReferenceObjectData.respawnRange':
-		'No new vehicle appears while one from this spawn is within this many metres.',
+		'No new vehicle appears while one from this spawn is within this many meters.',
 	'VehicleSpawnReferenceObjectData.setTeamOnSpawn':
 		'Gives the vehicle the team of the spawn. Off: it keeps the default team of the vehicle.',
 	'VehicleSpawnReferenceObjectData.enterRestriction':
@@ -192,7 +192,7 @@ const texts: Record<string, string> = {
 		'The vehicle appears also on a server that turns vehicles off.',
 	'VehicleSpawnReferenceObjectData.affectedByImpulse': 'Whether explosions and hits can push the vehicle.',
 	'VehicleSpawnReferenceObjectData.vehicleIsNearDistance':
-		'The output Vehicle Is Near is on while the vehicle is within this many metres. 0 turns this off.',
+		'The output Vehicle Is Near is on while the vehicle is within this many meters. 0 turns this off.',
 	'VehicleSpawnReferenceObjectData.botBailWhenHealthBelow':
 		'Bots leave the vehicle when its health is below this value.',
 	'VehicleSpawnReferenceObjectData.botBailOutDelay':
@@ -204,9 +204,9 @@ const texts: Record<string, string> = {
 	'CharacterSpawnReferenceObjectData.allowFallbackOnNextAvailabeVehicleEntry':
 		'The soldier takes the next free seat when the seat of Vehicle Entry Index is taken.',
 	'CharacterSpawnReferenceObjectData.checkMaxPlayersInVehicle':
-		'The soldier does not spawn into a vehicle that is full.',
+		"The soldier doesn't spawn into a vehicle that is full.",
 	'CharacterSpawnReferenceObjectData.affectMinimapPosition':
-		'The map on the spawn screen includes this point in its area.',
+		'The map on the deployment screen includes this point in its area.',
 
 	'AlternateSpawnEntityData.team': 'Only this team uses the spawn point. Team Neutral is for every team.',
 	'AlternateSpawnEntityData.enabled': 'Whether the spawn point is in use at the start.',
@@ -216,9 +216,9 @@ const texts: Record<string, string> = {
 		'Default: players can take the flag. Unable To Change Team: it always stays with its first team.',
 	'CapturePointEntityData.onlyTakeableByTeam': 'Only this team can take the flag. Team Neutral is for every team.',
 	'CapturePointEntityData.captureRadius':
-		'The area in which players take the flag, in metres. It counts only when no area is linked to Geometry.',
+		'The area in which players take the flag, in meters. It counts only when no area is linked to Geometry.',
 	'CapturePointEntityData.isCapturedInUpperSphere':
-		'Players below the flag do not count. It works only with the Capture Radius.',
+		"Players below the flag don't count. It works only with the Capture Radius.",
 	'CapturePointEntityData.timeToGetControl': 'Seconds that one player needs to raise the flag.',
 	'CapturePointEntityData.timeToLoseControl': 'Seconds that one player needs to lower the flag of the enemy.',
 	'CapturePointEntityData.minNrToTakeControl': 'How many players of a team must be in the area to move the flag.',
@@ -240,10 +240,10 @@ const texts: Record<string, string> = {
 		'On: Area Values gives each team its own value. Off: Area Value counts for all.',
 	'CapturePointEntityData.intruderWarning': 'Tells the owners of the flag when an enemy enters the area.',
 	'CapturePointEntityData.showRadius':
-		'The icon of the flag is hidden when the player is farther away than this, in metres. 0 takes the normal distance.',
+		'The icon of the flag is hidden when the player is farther away than this, in meters. 0 takes the normal distance.',
 	'CapturePointEntityData.hideRadius':
-		'The icon of the flag is hidden when the player is nearer than this, in metres. 0 takes the normal distance.',
-	'CapturePointEntityData.modify3DIconVerticalOffset': 'Moves the icon of the flag up or down, in metres.',
+		'The icon of the flag is hidden when the player is nearer than this, in meters. 0 takes the normal distance.',
+	'CapturePointEntityData.modify3DIconVerticalOffset': 'Moves the icon of the flag up or down, in meters.',
 	'CapturePointEntityData.forceSnap':
 		'Keeps the icon of the flag at the edge of the screen when the flag is out of view.',
 	'CapturePointEntityData.isVisible': 'Whether the flag and its icon are visible.',
@@ -315,9 +315,9 @@ const texts: Record<string, string> = {
 
 	'AreaTriggerEntityData.include':
 		'Which players the trigger notices: all, only humans, humans on foot, only bots, or the bots of one side.',
-	'AreaTriggerEntityData.radius': 'Players within this many metres are inside. A linked Geometry adds its area.',
+	'AreaTriggerEntityData.radius': 'Players within this many meters are inside. A linked Geometry adds its area.',
 	'AreaTriggerEntityData.insideAreaEventRepeatTime':
-		'Seconds between two events On Inside Area while somebody is inside. 0 turns these events off.',
+		'Seconds between two events On Inside Area while someone is inside. 0 turns these events off.',
 	'AreaTriggerEntityData.oneInsideAreaEventPerSoldier':
 		'On: On Inside Area is sent for each player inside. Off: once for all.',
 	'AreaTriggerEntityData.triggerOnlyOnLeave': 'Sends On Leave but not On Enter.',
@@ -332,21 +332,21 @@ const texts: Record<string, string> = {
 	'SequenceEntityData.sequenceStartTime': 'Where the sequence starts, in milliseconds.',
 	'SequenceEntityData.sequenceLength': 'Where the sequence ends, in milliseconds.',
 	'SequenceEntityData.externalTime':
-		'With a wire to this value, the wire sets the time in seconds and the sequence does not run by itself.',
+		"With a wire to this value, the wire sets the time in seconds and the sequence doesn't run by itself.",
 
 	'MapMarkerEntityData.visibleForTeam': 'Only this team sees the marker. Team Neutral: every team.',
 	'MapMarkerEntityData.useMarkerTransform':
 		'On: the marker follows its own Transform, for example through a wire. Off: it stays where it started.',
 	'MapMarkerEntityData.blinkTime':
 		'Seconds that the marker blinks after the event that starts it. 0 blinks without end.',
-	'MapMarkerEntityData.verticalOffset': 'Moves the icon of the marker up or down, in metres.',
+	'MapMarkerEntityData.verticalOffset': 'Moves the icon of the marker up or down, in meters.',
 
 	'VehicleEntityData.maxPlayersInVehicle': 'How many players may be in the vehicle. -1 allows all seats.',
 	'VehicleEntityData.exitAllowed': 'Whether players can leave the vehicle.',
 	'VehicleEntityData.useAsTeamSpawner':
 		'Teammates can spawn in this vehicle while a player is in it and a seat is left.',
 	'VehicleEntityData.disabledDamageThreshold':
-		'At this health the vehicle is disabled and does not repair itself any more. 0 turns this off.',
+		"At this health the vehicle is disabled and doesn't repair itself any more. 0 turns this off.",
 	'VehicleEntityData.preDestructionDamageThreshold':
 		'The vehicle explodes at once when the hit that takes its last health does more damage than this. 0 turns this off.',
 	'VehicleEntityData.healthZonesShareDamage':

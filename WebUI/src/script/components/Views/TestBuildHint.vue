@@ -1,7 +1,7 @@
 <template>
 	<div v-if="isRunning" class="hint">
-		<div>Test of the build: Shift+F1 to edit</div>
-		<div class="muted">Return to Editing at the top of the editor ends the test</div>
+		<div>Test Build: Shift+F1 to edit</div>
+		<div class="muted">To stop, choose Return to Editing at the top of the editor</div>
 	</div>
 </template>
 <script lang="ts">

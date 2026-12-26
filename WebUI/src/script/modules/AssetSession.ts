@@ -357,7 +357,7 @@ function receiveInspection(id: number, { status, report }: { status: number; rep
 	try {
 		result = JSON.parse(report);
 	} catch {
-		settleInspection(id, 500, { message: 'The inspection reply is unreadable.' });
+		settleInspection(id, 500, { message: "The answer of the server can't be read. Try again." });
 		return;
 	}
 	settleInspection(id, status, result);
@@ -414,7 +414,7 @@ async function refresh() {
 			}
 		}
 	} catch {
-		session.status = 'Join a VeniceEditor server in the local game client';
+		session.status = 'Join a VeniceEditor server in the game';
 	} finally {
 		checking = false;
 	}

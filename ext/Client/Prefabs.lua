@@ -5,7 +5,7 @@ Events:Subscribe('MapEditor:PrefabState', function(p_Json)
 	local s_Request = json.decode(p_Json)
 	local s_Use = GameObjectManager:GetGameObject(s_Request.guid)
 
-	WebUpdater:Reply(s_Request.id, s_Use and AssetParts:StateOf(s_Use) or { error = 'The prefab is not in the level any more.' })
+	WebUpdater:Reply(s_Request.id, s_Use and AssetParts:StateOf(s_Use) or { error = 'The prefab isn\'t in the level any more.' })
 end)
 
 -- { guids, use } The objects as members for the placed prefab use.

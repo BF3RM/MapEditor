@@ -44,7 +44,7 @@ local function load(bundle, name, toc, sb)
 	bundle.superbundle = ResourceManager:StagePreviewBundle(toc, sb)
 	if not bundle.superbundle then
 		bundles[bundle.id] = nil
-		finish(bundle, 'The files could not be stored')
+		finish(bundle, 'The files couldn\'t be stored')
 		return
 	end
 	ResourceManager:MountSuperBundle(bundle.superbundle)
@@ -87,7 +87,7 @@ local function update(bundle)
 		local loaded = ResourceManager:EndLoadData(bundle.loading)
 		bundle.loading = nil
 		if loaded then bundle.variations = readVariations(bundle) end
-		finish(bundle, not loaded and 'The files could not be loaded' or nil)
+		finish(bundle, not loaded and 'The files couldn\'t be loaded' or nil)
 	elseif bundle.clearing then
 		if ResourceManager:PollBundleOperation(bundle.clearing) then finishClear(bundle) end
 	elseif bundle.closed then

@@ -83,7 +83,7 @@ export default class NumberInput extends Vue {
 		else if (Number.isFinite(value)) this.commit(this.limit(value));
 		else
 			this.problem =
-				'"' + text + '" is not a number.' + (special ? ' Type a number or ' + special.label + '.' : '');
+				'"' + text + '" isn\'t a number.' + (special ? ' Type a number or ' + special.label + '.' : '');
 	}
 
 	commit(value: number) {

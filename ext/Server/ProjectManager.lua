@@ -202,7 +202,7 @@ function ProjectManager:UpgradeSaveStructure(p_ProjectSave)
 
 		return p_ProjectSave, SaveConverter.Prefabs(p_ProjectSave)
 	elseif s_SaveVersion > SAVE_VERSION then
-		return nil, 'Importing save with a higher save format version than supported, please update MapEditor before importing'
+		return nil, 'This project comes from a newer MapEditor. Update MapEditor, then import it again.'
 	elseif s_SaveVersion < SAVE_VERSION then
 		-- New version updates are handled here
 		local s_Data = p_ProjectSave[DataBaseManager.m_ExportDataName]
@@ -460,11 +460,11 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 			end
 
 			if not DataBaseManager:SaveProjectDependencies(s_HeaderId, s_ProjectSave.dependencies) then
-				return false, 'Could not store the project dependencies'
+				return false, 'Couldn\'t store the project dependencies'
 			end
 
 			if not DataBaseManager:SaveProjectShaders(s_HeaderId, s_Shaders) then
-				return false, 'Could not store the shader edits'
+				return false, 'Couldn\'t store the shader edits'
 			end
 
 			return DataBaseManager:SaveProjectAssets(s_HeaderId, s_ProjectSave.assets)
@@ -478,13 +478,13 @@ function ProjectManager:OnRequestProjectImport(p_Player, p_ProjectSaveJSON)
 
 		if s_ShadersRefused > 0 then
 			s_Msg = 'Imported save file without ' .. tostring(s_ShadersRefused) ..
-				' shader edit(s) this server did not make. Apply them again in the shader editor.'
+				' shader edit(s) this server didn\'t make. Apply them again in the shader editor.'
 		end
 	else
 		m_Logger:Write('Error importing save file: ' .. tostring(s_Msg))
 	end
 
-	s_Msg = s_Msg or 'Successfully imported save file.'
+	s_Msg = s_Msg or 'Project imported.'
 
 	if s_Success and s_Note ~= nil then
 		s_Msg = s_Msg .. ' ' .. s_Note
@@ -506,11 +506,11 @@ function ProjectManager:ParseJSONProject(p_ProjectSaveJSON)
 	local s_Data = s_ProjectSave[DataBaseManager.m_ExportDataName]
 
 	if s_Header == nil then
-		return nil, 'Save file is missing header '
+		return nil, 'This project is incomplete (no header).'
 	end
 
 	if s_Data == nil then
-		return nil, 'Save file is missing data'
+		return nil, 'This project is incomplete (no data).'
 	end
 
 	if s_Header.projectName == nil or
@@ -518,7 +518,7 @@ function ProjectManager:ParseJSONProject(p_ProjectSaveJSON)
 		s_Header.gameModeName == nil or
 		-- s_Header.saveVersion == nil or -- not required, old saves didn't have it
 		s_Header.requiredBundles == nil then
-		return nil, 'Save header missing necessary field(s)'
+		return nil, 'This project is incomplete (header fields are missing).'
 	end
 
 	-- Old saves keyed their objects by guid. Everything after this walks the list with ipairs.
@@ -875,7 +875,7 @@ function ProjectManager:CanLoadInPlace(p_Project)
 
 	for l_Bundle, _ in pairs(p_Header.requiredBundles or {}) do
 		if type(l_Bundle) == 'string' and not self.m_LoadedBundles[l_Bundle] then
-			return false, 'bundle ' .. l_Bundle .. ' is not mounted'
+			return false, 'bundle ' .. l_Bundle .. ' isn\'t mounted'
 		end
 	end
 
@@ -904,7 +904,7 @@ function ProjectManager:OnRequestProjectSaveAndLoad(p_Player, p_ProjectHeader)
 	if not s_Saved then
 		s_Reason = 'Nothing was saved or reloaded: ' .. tostring(s_Msg or 'the save failed')
 	elseif not self:OnRequestProjectLoad(p_Player, self.m_CurrentProjectHeader.id) then
-		s_Reason = 'The project was saved, but the level did not reload. Load it from File > Open Project.'
+		s_Reason = 'The project was saved, but the level didn\'t load. Choose File > Open Project.'
 	end
 
 	if s_Reason ~= nil and p_Player ~= nil then
@@ -1060,10 +1060,10 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 		end
 
 		if not DataBaseManager:SaveProjectShaders(s_HeaderId, ShaderEditServer:Snapshot()) then
-			return false, 'Could not save shader edits'
+			return false, 'Couldn\'t save shader edits'
 		end
 		if not DataBaseManager:SaveProjectDependencies(s_HeaderId, ProjectDependencies:Get()) then
-			return false, 'Could not store the project dependencies'
+			return false, 'Couldn\'t store the project dependencies'
 		end
 
 		-- Editor-authored assets the project's objects are instances of: recipes + baked partitions.

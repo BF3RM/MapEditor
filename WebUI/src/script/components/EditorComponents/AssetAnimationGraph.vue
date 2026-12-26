@@ -72,7 +72,7 @@ export default class AssetAnimationGraph extends Vue {
 		}));
 	}
 	graphConnection(output: PinRef, input: PinRef) {
-		return output.node === input.node ? 'A state cannot transition to itself.' : '';
+		return output.node === input.node ? "A state can't transition to itself." : '';
 	}
 	rememberView(view: GraphView) {
 		preferences.views[this.doc.viewKey] = view;

@@ -161,7 +161,7 @@ local function buildObjects(build)
 
 	build.superbundles = {objectBundle.files}
 	levelBuild.superbundles = build.superbundles
-	levelBuild.where = levelBuild.where .. string.format('\nThe objects and textures that this level does not have add %.1f MB, ' ..
+	levelBuild.where = levelBuild.where .. string.format('\nThe objects and textures that this level doesn\'t have add %.1f MB, ' ..
 		'which every player downloads.', objectBundle.bytes / 1048576)
 	submitLevelBuild(json.encode(build))
 end
@@ -190,17 +190,17 @@ local function buildProject(player, name, isForTest)
 
 	startCompiler()
 	if not started then
-		return 'The server needs Rime before it can build a mod.'
+		return 'Rime is missing on the server. The server needs it to build mods.'
 	end
 	local saved, reason = ProjectManager:SaveProjectCoroutine({projectName = name})
 	if not saved then
-		return reason or 'Could not save the project.'
+		return reason or 'Couldn\'t save the project.'
 	end
 
 	local save = ProjectManager:ExportProject(ProjectManager.m_CurrentProjectHeader.id)
 	local build, problems = require('BuildLevel').Prepare(save)
 	if not build then
-		return 'Project saved. Cannot build this version.\n' .. table.concat(problems, '\n')
+		return 'Project saved, but it can\'t be built.\n' .. table.concat(problems, '\n')
 	end
 	local text = json.encode(build)
 	local header = ProjectManager.m_CurrentProjectHeader
@@ -222,7 +222,7 @@ local function buildProject(player, name, isForTest)
 		projectResult(player, 'success', 'Project saved.')
 		return
 	end
-	projectResult(player, 'building', 'Project saved. Building the playable mod on the server.')
+	projectResult(player, 'building', 'Project saved. Building the mod on the server.')
 	LevelLight:Forget()
 
 	if build.objects then
@@ -236,7 +236,7 @@ NetEvents:Subscribe('ProjectManager:Build', function(player, name, isForTest)
 	local ok, reason, retry = pcall(buildProject, player, name, isForTest)
 	if not ok then
 		print('Could not prepare the project: ' .. tostring(reason))
-		reason = 'Could not prepare the project. See the server log.'
+		reason = 'Couldn\'t prepare the project. Check the server log.'
 	end
 	if reason then projectResult(player, 'error', reason:sub(1, 4000), nil, retry) end
 end)
@@ -257,10 +257,11 @@ local function finishLevelBuild(result)
 		print('Warning of the build: ' .. warning)
 	end
 	if player then
-		projectResult(player, 'success', build.where .. '\nTest Build plays it on this level.\nTo install it: 1. Copy the folder into ' ..
-			'Admin/Mods of your server. 2. Add its name, ' .. result.path:lastSegment() .. ', as a line to Admin/ModList.txt. 3. Restart ' ..
-			'the server.\nTo play alone, add the line vu.DisablePreRound true to Admin/Startup.txt. Without it the game waits for ' ..
-			'more players.\nThe next build of this project replaces the folder.', result.path)
+		projectResult(player, 'success', build.where .. '\nChoose Test Build to try it in this level.\n' ..
+			'To install it: 1. Copy the folder into Admin/Mods of your server. 2. Add ' .. result.path:lastSegment() .. ' as a line to Admin/ModList.txt. ' ..
+			'3. Restart the server.\n' ..
+			'To play alone, add the line vu.DisablePreRound true to Admin/Startup.txt. Otherwise the game waits for more players.\n' ..
+			'The next build replaces this folder.', result.path)
 	end
 end
 
@@ -273,7 +274,7 @@ local function finishInspection(finished, result)
 	-- A shader edit applies even when its sender has left, since the owner sent it.
 	if finished.kind == 'shader-edit' and status >= 200 and status < 300 then
 		if finished.session ~= AuthoringProject:Session() then
-			status, report = 409, message('The VeniceEditor project changed. Edit the shader again.')
+			status, report = 409, message('The project changed. Edit the shader again.')
 		elseif BuildTest:IsActive() then
 			status, report = 409, message('A Test Build started. Edit the shader again after Return to Editing.')
 		else
@@ -382,7 +383,7 @@ local function handleBlender(player, request)
 		if current then answerBlender(current, request.id, status, body) end
 	end
 	if type(request.method) ~= 'string' or type(request.path) ~= 'string' or type(request.body) ~= 'string' then
-		answer(400, message('The request from Blender is incomplete.'))
+		answer(400, message('Blender sent an incomplete request. Send again.'))
 		return
 	end
 	local route = request.method .. ' ' .. request.path
@@ -391,12 +392,12 @@ local function handleBlender(player, request)
 		answer(409, message('Wait for the level to finish loading, then send again.'))
 		return
 	elseif change and owner and owner ~= name then
-		answer(409, message(owner .. ' owns the asset preview in VeniceEditor. Send again after they close it.'))
+		answer(409, message(owner .. ' is using the asset preview. Send again after they close it.'))
 		return
 	end
 	startCompiler()
 	if not started then
-		answer(503, message('The server has no asset compiler. Check the server log.'))
+		answer(503, message('Rime isn\'t available on the server. Check the server log.'))
 		return
 	end
 
@@ -459,7 +460,7 @@ NetEvents:Subscribe('MapEditor:AssetRequest', function(player, action, data, id)
 		viewers[name] = {name = name, player = player, base = 0}
 		notify(player, 'owner', owner == name and 'yes' or 'no')
 		if not started then
-			notify(player, 'status', 'Asset compiler unavailable. Check the server log.')
+			notify(player, 'status', 'Rime isn\'t available on the server. Check the server log.')
 		elseif not snapshot then
 			notify(player, 'status', 'Send an asset from Blender')
 		end
@@ -477,7 +478,7 @@ NetEvents:Subscribe('MapEditor:AssetRequest', function(player, action, data, id)
 		if not viewer then
 			answerInspection(player, id, 503, 'Open the asset view first.')
 		elseif changesLevel and owner ~= name then
-			answerInspection(player, id, 403, 'Only the asset view owner can edit game shaders.')
+			answerInspection(player, id, 403, 'Only the player who opened the asset view can edit shaders.')
 		elseif changesLevel and BuildTest:IsActive() then
 			answerInspection(player, id, 409, BuildTest.RUNNING_ERROR)
 		elseif request.kind == 'shader-revert' then
@@ -571,7 +572,7 @@ end)
 local function inspectForServer(data, callback)
 	startCompiler()
 	if not started then
-		return false, 'The asset compiler is unavailable. Check the server log.'
+		return false, 'Rime isn\'t available on the server. Check the server log.'
 	end
 	return startInspection(data, {callback = callback})
 end

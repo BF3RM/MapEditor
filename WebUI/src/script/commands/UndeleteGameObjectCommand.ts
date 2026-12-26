@@ -5,7 +5,7 @@ import { VextCommand } from '@/script/types/VextCommand';
 export default class UndeleteGameObjectCommand extends Command {
 	constructor(private gameObjectTransferData: GameObjectTransferData) {
 		super('UndeleteGameObjectCommand');
-		this.name = 'Undelete GameObject';
+		this.name = 'Restore object';
 		this.gameObjectTransferData = gameObjectTransferData;
 	}
 

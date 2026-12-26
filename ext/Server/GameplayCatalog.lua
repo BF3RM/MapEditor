@@ -41,7 +41,7 @@ local function m_Send(p_Player, p_Id, p_Result)
 	-- The editor waits for every answer without a time limit.
 	if not s_Ok then
 		m_Logger:Error('Could not encode a gameplay answer: ' .. tostring(s_Data))
-		s_Data = json.encode({ error = 'The server could not send this answer: ' .. tostring(s_Data) })
+		s_Data = json.encode({ error = 'The server couldn\'t send this answer: ' .. tostring(s_Data) })
 	end
 
 	local s_Reply = { id = p_Id, data = s_Data }
@@ -130,7 +130,7 @@ function GameplayCatalog:OnEngineUpdate()
 
 	if not s_Handled then
 		m_Logger:Error("Gameplay request failed: " .. tostring(s_Result))
-		s_Result = { error = 'The server could not read this asset: ' .. tostring(s_Result) }
+		s_Result = { error = 'The server couldn\'t read this asset: ' .. tostring(s_Result) }
 	end
 
 	self:Reply(s_Player, s_Message.id, s_Result)
@@ -726,7 +726,7 @@ function GameplayCatalog:Asset(p_Kind, p_Path, p_Partition, p_Instance, p_Varian
 	local s_Root = m_FindRoot(p_Path, p_Partition, p_Instance)
 
 	if s_Root == nil then
-		return { error = 'This asset is not loaded in the current level: ' .. tostring(p_Path) }
+		return { error = 'This asset isn\'t loaded in the current level: ' .. tostring(p_Path) }
 	end
 
 	if not m_IsRootOf(p_Kind, s_Root) then
@@ -880,8 +880,8 @@ function GameplayCatalog:_AmmoUses(p_Root)
 	return {
 		uses = m_SortedUses(s_Uses),
 		complete = false,
-		coverage = 'Searched the loaded weapons with their attachments, and the firing data inside ' .. s_Vehicles ..
-			' loaded vehicles. Firing data of vehicles in other partitions and assets not loaded in this level are not counted.',
+		coverage = 'Only loaded weapons and ' .. s_Vehicles ..
+			' loaded vehicles are searched. Some guns of vehicles may be missing.',
 	}
 end
 
@@ -910,7 +910,7 @@ function GameplayCatalog:_VehicleUses(p_Root)
 		uses = s_Uses,
 		complete = false,
 		coverage = 'Level objects placed with this blueprint in the current level and project. ' ..
-			'Spawns created by game logic at runtime are not listed.',
+			'Spawns created by game logic at runtime aren\'t listed.',
 	}
 end
 
@@ -922,7 +922,7 @@ function GameplayCatalog:Uses(p_Partition, p_Instance)
 	end
 
 	if s_Root == nil then
-		return { error = 'This asset is not loaded in the current level.' }
+		return { error = 'This asset isn\'t loaded in the current level.' }
 	end
 
 	s_Root = EbxEdits.Typed(s_Root)
@@ -939,7 +939,7 @@ function GameplayCatalog:Uses(p_Partition, p_Instance)
 	return {
 		uses = m_SortedUses(s_Uses),
 		complete = false,
-		coverage = 'Searched the loaded weapons with their attachments. Vehicles and assets not loaded in this level are not counted.',
+		coverage = 'Only loaded weapons are searched, not vehicles.',
 	}
 end
 

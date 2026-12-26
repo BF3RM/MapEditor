@@ -47,7 +47,7 @@ of `mod.db` (`ext/Server/AssetManager.lua`). A build turns it into a real bluepr
 - **The panel Prefab** (**Prefabs > Prefab library**, `PrefabsComponent.vue`) lists the prefabs. **New prefab** makes
   one from the selection, an empty one, a variant of another, or one from a changed use (**From this use**). The first
   selected object is the pivot. The objects become the first use, and objects of the level itself are replaced by it.
-  With **Leave the objects of the level in place**, these objects stay and are no use of the prefab.
+  With **Keep the selected objects in the level**, these objects stay and are no use of the prefab.
 - **Parts.** A part is an object of its own below the placed prefab, so it can be a vehicle or a capture point and can
   be moved, hidden and edited (`ext/Shared/Modules/AssetParts.lua`). A part that a wire of the prefab ends at is built
   into the blueprint. The guid of a part follows from the guid of the placed prefab and the key of the member.

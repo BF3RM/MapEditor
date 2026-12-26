@@ -109,12 +109,12 @@ export default defineComponent({
 			// here statically rather than pulled from HOTKEYS.
 			mouseHotkeys: [
 				{ keys: 'LMB', needsAlt: true, description: 'Orbit the camera around the selected object.' },
-				{ keys: 'RMB', needsAlt: true, description: 'Zoom the camera toward / away from the selection.' },
-				{ keys: 'LMB', needsCtrl: true, description: 'Add / remove an object from the selection.' },
+				{ keys: 'RMB', needsAlt: true, description: 'Zoom to or from the selection.' },
+				{ keys: 'LMB', needsCtrl: true, description: 'Add or remove an object.' },
 				{ keys: 'LMB', description: 'Select an object, or drag a gizmo axis to move it.' },
 				{ keys: 'CTRL', description: 'Hold during a gizmo drag for steps of 0.5 m or 5 degrees.' },
 				{ keys: 'RMB', description: 'Hold to fly the free camera (with WASD).' },
-				{ keys: 'LMB', description: 'Double-click an item in Scene Instances to focus on it.' }
+				{ keys: 'LMB', description: 'Double-click an object in the Outliner to focus on it.' }
 			],
 			keyCodeToChar: keyCodeToChar,
 			state: {

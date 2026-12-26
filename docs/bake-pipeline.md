@@ -4,7 +4,7 @@ How a save becomes a loadable Venice Unleashed mod, what survives the trip, and 
 whole thing on Linux. Everything here was established by running it, not from upstream docs.
 
 This is the offline LevelLoaderGen path (tools/level.py build, bake_run.sh). The editor's File > Save and Build
-Playable Mod builds in the server instead.
+Mod builds in the server instead.
 
 ---
 

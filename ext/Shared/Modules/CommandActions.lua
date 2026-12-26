@@ -32,7 +32,7 @@ function CommandActions:RegisterVars()
 end
 
 local function PlaceError(p_Kind, p_Name, p_Error)
-	return 'The ' .. p_Kind .. " '" .. tostring(p_Name) .. "' cannot be placed here. " .. p_Error
+	return 'The ' .. p_Kind .. " '" .. tostring(p_Name) .. "' can't be placed here. " .. p_Error
 end
 
 function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
@@ -50,7 +50,7 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 
 	-- Its entities would belong to the bus of the level (EntityBus::createEntityBus), and its spawners crash the game.
 	if s_Type == 'WorldPartData' or s_Type == 'SubWorldData' then
-		return nil, CARResponseType.Failure, 'This is a part of a level, not an object. Place the objects in it one by one.'
+		return nil, CARResponseType.Failure, 'This is part of a level. Place its objects one by one.'
 	end
 
 	local s_Asset = AssetParts:AssetOf(s_GameObjectTransferData)
@@ -122,7 +122,7 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 
 		local _, s_Error = AssetFactory:ResolveMemberBlueprint(s_GameObjectTransferData.blueprintCtrRef, 0)
 		return nil, CARResponseType.Failure, PlaceError(s_Asset and 'prefab' or 'object', s_Asset or s_GameObjectTransferData.name,
-			s_Error or 'The game could not make it.')
+			s_Error or 'The game couldn\'t make it.')
 	end
 
 	local s_ResultGameObjectTransferData = {
@@ -175,7 +175,7 @@ local function GameLogicDeleteRefusal(p_GameObject)
 		return nil
 	end
 
-	local s_Text = "'" .. tostring(p_GameObject.name) .. "' is spawned by game logic, not placed by the level, so it cannot be deleted."
+	local s_Text = "'" .. tostring(p_GameObject.name) .. "' comes from the game mode, so you can't delete it."
 	local s_Owner = CapturePointOf(p_GameObject)
 
 	if s_Owner == nil then
@@ -441,7 +441,7 @@ function CommandActions:SetEBXField(p_Command, p_UpdatePass)
 
 	if not s_GameObject or s_GameObject.isDeleted then
 		m_Logger:Warning('Could not find GameObject: ' .. tostring(s_Data.guid))
-		return nil, CARResponseType.Failure, 'the object no longer exists'
+		return nil, CARResponseType.Failure, 'This object no longer exists.'
 	end
 
 	-- json.decode gives json.null for a JSON null: a null record drops its id, a null expect is no record.
@@ -456,7 +456,7 @@ function CommandActions:SetEBXField(p_Command, p_UpdatePass)
 
 	if not s_Ok then
 		m_Logger:Warning("Refused edit on '" .. tostring(s_GameObject.name) .. "': " .. tostring(s_Why))
-		return nil, CARResponseType.Failure, s_Why or 'the server could not apply this edit'
+		return nil, CARResponseType.Failure, s_Why or 'The server couldn\'t make this change.'
 	end
 
 	return {
@@ -484,7 +484,7 @@ local function BlueprintCommand(p_Command, p_UpdatePass, p_Run)
 	local s_GameObject = GameObjectManager:GetGameObject(s_Data.guid)
 
 	if s_GameObject == nil or s_GameObject.blueprintCtrRef == nil then
-		return nil, CARResponseType.Failure, 'the object no longer exists'
+		return nil, CARResponseType.Failure, 'This object no longer exists.'
 	end
 
 	-- The server sends every client the records it ends with (BlueprintRecords:PublishBlueprintOverrides and the
