@@ -944,6 +944,7 @@ export default class GraphEditor extends Vue {
 		board.addEventListener('mousemove', this.hover);
 		board.addEventListener('wheel', this.wheel, { passive: false });
 		board.addEventListener('mouseleave', this.leave);
+		document.addEventListener('keydown', this.pageKey, true);
 
 		// Gameface can lay out a resized board after its parent's animation frame callbacks, so watch the board itself.
 		if (typeof ResizeObserver !== 'undefined') {
@@ -961,6 +962,7 @@ export default class GraphEditor extends Vue {
 	beforeDestroy() {
 		this.cancel();
 		document.removeEventListener('keydown', this.popupKey, true);
+		document.removeEventListener('keydown', this.pageKey, true);
 		this.observer?.disconnect();
 		window.removeEventListener('resize', this.resized);
 		const board = this.$refs.board as HTMLElement;
@@ -2068,6 +2070,14 @@ export default class GraphEditor extends Vue {
 			e.preventDefault();
 			(e.target as HTMLInputElement).select();
 		}
+	}
+
+	// The graph under the pointer gets the keys when nothing has the focus, such as after Enter in a field.
+	pageKey(e: KeyboardEvent) {
+		if (document.activeElement !== document.body || this.popupOpen) return;
+		const board = this.$refs.board as HTMLElement;
+		// In Gameface a board that gets hidden under a still pointer keeps :hover.
+		if (board.offsetWidth && board.matches(':hover')) this.key(e);
 	}
 
 	key(e: KeyboardEvent) {
