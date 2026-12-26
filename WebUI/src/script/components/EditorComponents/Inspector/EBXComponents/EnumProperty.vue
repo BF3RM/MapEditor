@@ -44,6 +44,11 @@ const BUILTIN_ENUMS: { [type: string]: IEnumOption[] } = {
 		{ name: 'ClientAndServer', value: 2 },
 		{ name: 'None', value: 3 },
 		{ name: 'Pipeline', value: 4 }
+	],
+	StreamRealm: [
+		{ name: 'None', value: 0 },
+		{ name: 'Client', value: 1 },
+		{ name: 'Both', value: 2 }
 	]
 };
 
