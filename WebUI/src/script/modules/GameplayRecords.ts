@@ -4,6 +4,7 @@ import Reference from '@/script/types/ebx/Reference';
 import { Guid } from '@/script/types/Guid';
 import { fieldState, gameplay, readInstance, resetField, storedState, withSources } from './Gameplay';
 import type { FieldTarget, GameplayAsset, GameplayChange, GameplayLink } from './Gameplay';
+import { errorText } from './Utils';
 
 // Reads the records behind a gameplay document with the project's changes to them.
 
@@ -195,6 +196,38 @@ export function referenceEdits() {
 			.join();
 	}
 	return editsText;
+}
+
+// Makes the refresh of a kind of document, which reads the records again when an edit changed which ones it uses, and
+// resolves when they are read. read resolves to a function that puts them into the document.
+export function documentRefresh<T extends { error: string }>(read: (document: T) => Promise<() => unknown>) {
+	// The reference edits each document's records were read with.
+	const readWith = new Map<T, string>();
+	const reads = new Map<T, Promise<void>>();
+
+	async function reload(document: T) {
+		const edits = referenceEdits();
+		readWith.set(document, edits);
+		try {
+			const show = await read(document);
+			if (readWith.get(document) !== edits) return;
+			document.error = '';
+			await show();
+		} catch (error) {
+			if (readWith.get(document) !== edits) return;
+			document.error = errorText(error);
+			// The next refresh tries again.
+			readWith.delete(document);
+		}
+	}
+
+	return async function refresh(document: T): Promise<void> {
+		if (readWith.get(document) !== referenceEdits()) reads.set(document, reload(document));
+		const done = reads.get(document);
+		await done;
+		// A newer edit started another read.
+		if (reads.get(document) !== done) await refresh(document);
+	};
 }
 
 // Goes back to the inherited value.

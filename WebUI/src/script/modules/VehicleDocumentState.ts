@@ -2,9 +2,8 @@ import Vue from 'vue';
 import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
 import { changeFor, onGameplayPush, rowKey, runOp, showWaiting, vehicleArgs } from './Gameplay';
 import type { FieldTarget, GameplayAsset, OpReply, WaitingEdit } from './Gameplay';
-import { referenceEdits, targetOf } from './GameplayRecords';
+import { documentRefresh, targetOf } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
-import { errorText } from './Utils';
 import { readVehicle } from './VehicleModel';
 import type { VehicleModel } from './VehicleModel';
 
@@ -54,9 +53,6 @@ export const vehicleWaits = Vue.observable({ text: '' });
 onGameplayPush('vehicles', ({ waits }) => (vehicleWaits.text = waits || ''));
 
 const states: Record<string, VehicleDocumentState> = Vue.observable({});
-// The reference edits each document's records were read with.
-const readWith = new Map<VehicleDocumentState, string>();
-const reads = new Map<VehicleDocumentState, Promise<void>>();
 
 // Every view of a vehicle shares one state.
 export function vehicleDocument(asset: GameplayAsset): VehicleDocumentState {
@@ -98,30 +94,10 @@ export function openVehiclePage(document: VehicleDocumentState, page: VehiclePag
 	if (page !== 'seats') document.look = '';
 }
 
-async function reloadVehicle(document: VehicleDocumentState) {
-	const edits = referenceEdits();
-	readWith.set(document, edits);
-	try {
-		const model = await readVehicle(document.asset);
-		if (readWith.get(document) !== edits) return;
-		document.model = Object.freeze(model);
-		document.error = '';
-	} catch (error) {
-		if (readWith.get(document) !== edits) return;
-		document.error = errorText(error);
-		// The next refresh tries again.
-		readWith.delete(document);
-	}
-}
-
-// Reads the records again when an edit changed which ones the vehicle uses. Resolves when they are read.
-export async function refreshVehicle(document: VehicleDocumentState) {
-	if (readWith.get(document) !== referenceEdits()) reads.set(document, reloadVehicle(document));
-	const read = reads.get(document);
-	await read;
-	// A newer edit started another read.
-	if (reads.get(document) !== read) await refreshVehicle(document);
-}
+export const refreshVehicle = documentRefresh(async (document: VehicleDocumentState) => {
+	const model = await readVehicle(document.asset);
+	return () => (document.model = Object.freeze(model));
+});
 
 // Changes values for this vehicle only, as one step of the History, which shows name. The document shows a refusal.
 // Resolves to false when nothing was changed.

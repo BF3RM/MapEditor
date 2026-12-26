@@ -1,5 +1,5 @@
 <template>
-	<div class="vehicle-page">
+	<div class="page">
 		<div class="head">
 			<strong class="title" :title="title">{{ title }}</strong>
 			<Search v-model="document.search" class="search" title="Search all settings of this vehicle" />
@@ -202,34 +202,9 @@ export default class VehicleDocumentDetails extends Vue {
 </script>
 <style lang="scss" scoped>
 @import './details';
+@import '../Gameplay/documentDetails';
 
-.vehicle-page {
-	flex: 1 1 auto;
-	min-height: 0;
-	padding: 8px 10px;
-	overflow-y: auto;
-	font-size: 13px;
-	color: #d4d8dd;
-}
-.head {
-	display: flex;
-	align-items: center;
-	margin-bottom: 8px;
-	color: #f2f6fb;
-	font-size: 14px;
-}
-.title {
-	flex: 1 1 auto;
-	min-width: 0;
-	margin-right: 10px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
 .restore-page {
 	margin-left: 8px;
-}
-.search {
-	flex: 0 0 180px;
 }
 </style>
