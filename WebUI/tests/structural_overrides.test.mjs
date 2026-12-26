@@ -122,4 +122,32 @@ test('physicsBoundComponents counts the components the physics names by position
 	assert.equal(S.physicsBoundComponents({}, 5), 0);
 });
 
+const target = (guid) => ({ partitionGuid: 'P', instanceGuid: guid });
+const repoint = (field, to) => ({
+	field: 'object',
+	type: 'GameObjectData',
+	value: { field, type: 'MeshAsset', ref: true, value: target(to), oldValue: target('BASE') }
+});
+
+test('mergeOverride keeps a replaced reference next to the other edits', () => {
+	const tree = {};
+	const radius = { field: 'object', value: { field: 'light', value: { field: 'radius', type: 'Float32', value: 5 } } };
+	const add = { field: 'object', value: S.addComponentNode('components', 'BoolEntityData', {}, 'K') };
+	for (const chain of [repoint('mesh', 'NEW'), repoint('light', 'NEW'), radius, add]) {
+		S.mergeOverride(tree, chain, isPrintable);
+	}
+	assert.deepEqual(tree.object.mesh, { __ref: target('NEW') });
+	assert.deepEqual(tree.object.light, { __ref: target('NEW'), radius: 5 });
+	assert.equal(tree.object.components.__ops.length, 1);
+});
+
+test('revertValueChain sends a reference and a value back to the blueprint', () => {
+	const back = S.revertValueChain(repoint('mesh', 'NEW'), isPrintable);
+	assert.deepEqual(S.valueLeaf(back, isPrintable).value, target('BASE'));
+	assert.equal(S.valueLeaf(back, isPrintable).ref, true);
+	assert.ok(S.sameReference(S.valueLeaf(back, isPrintable).value, target('base')));
+	const value = { field: 'object', value: { field: 'radius', type: 'Float32', value: 5, oldValue: 2 } };
+	assert.equal(S.valueLeaf(S.revertValueChain(value, isPrintable), isPrintable).value, 2);
+});
+
 console.log(passed + ' passed');

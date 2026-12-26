@@ -97,6 +97,8 @@ jobs:
         run: lua5.4 tools/e2e/server/part_changes_test.lua
       - name: Part delete test (a deleted or replaced part of a placed prefab stays that way)
         run: lua5.4 tools/e2e/server/part_delete_test.lua
+      - name: Reference override test (a reference set back is not saved)
+        run: lua5.4 tools/e2e/server/reference_override_test.lua
       - name: Content mod test (tools/level.py build's content mod, its LoadBundles hook under Lua)
         run: python3 tools/e2e/server/content_mod_test.py
       - name: Content pack tests (mod.json lists only superbundles that are committed)
