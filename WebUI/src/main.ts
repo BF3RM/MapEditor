@@ -3,13 +3,9 @@ import '@/script/hacks/EventTimeStamp';
 import Vue from 'vue';
 import App from './App.vue';
 import store from './store';
-// import VTooltip from 'v-tooltip'; // disabled in Gameface (throws) — see Vue.directive below
 import '@/script/hacks/DoubleClick';
-import '@/script/hacks/HTMLDivElement';
 import '@/script/hacks/SelectOnClick';
 import '@/script/hacks/TabKey';
-import ElementUI from 'element-ui';
-import 'element-ui/lib/theme-chalk/index.css';
 import './style/types.scss';
 import { Log, LogError } from '@/script/modules/Logger';
 import VEXTInterface, { inEngine } from '@/script/modules/VEXT';
@@ -21,8 +17,6 @@ import Partition from '@/script/components/EditorComponents/Inspector/EBXCompone
 import Instance from '@/script/components/EditorComponents/Inspector/EBXComponents/InstanceProperty.vue';
 import { overLevel } from '@/script/modules/LevelView';
 import { capitalize, removeExtension } from './filters';
-
-const locale = require('element-ui/lib/locale/lang/en');
 
 const debugMode: boolean = !inEngine;
 
@@ -80,7 +74,6 @@ Vue.directive('over-level', overLevel);
 // exceptions and dropping clicks. Replace it with a tiny hand-rolled `v-tooltip` that
 // shows a single floating <div> above the hovered element. position:fixed + appended to
 // <body> so it's never clipped by a panel's overflow.
-// Vue.use(VTooltip);
 const __TIP_WIDTH = 360;
 let __tipEl: HTMLElement | null = null;
 function __getTip(): HTMLElement {
@@ -166,7 +159,6 @@ if (inEngine) {
 	document.addEventListener('mousedown', leave);
 }
 
-Vue.use(ElementUI, { locale });
 Vue.component('TypeDocumentationLink', TypeDocumentationLink);
 Vue.component('Property', Property);
 Vue.component('Reference', Reference);

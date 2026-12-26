@@ -54,4 +54,3 @@ If the level used NoHavok, run that as well.
 This project is using:
 - [Three.js](https://threejs.org/) as the rendering foundation.
 - [Vue.js](https://vuejs.org/)
-- [Vue GoldenLayout](https://github.com/emedware/vue-golden-layout)
