@@ -72,7 +72,8 @@ function DecodeParams(p_Table)
 	end
 
 	for l_Key, l_Value in pairs(p_Table) do
-		if l_Key == 'transform' then
+		-- In the fields of an added part, 'transform' is a record with the place in its value.
+		if l_Key == 'transform' and l_Value.left ~= nil then
 			local s_LinearTransform = LinearTransform(
 				Vec3(l_Value.left.x, l_Value.left.y, l_Value.left.z),
 				Vec3(l_Value.up.x, l_Value.up.y, l_Value.up.z),
