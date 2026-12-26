@@ -262,7 +262,7 @@ local REINSTANTIATE_PER_TICK = 2
 --
 -- It is not one bad field. A bare ReferenceObjectData with nothing assigned does it too. The representative of a vehicle
 -- needs the same network id on every client, and one that is made here has none. With RegisteredCopies it has one, as the
--- new places of VehicleRecords do.
+-- new places of VehicleRecords and those of NetworkedPrefabs do.
 --
 -- Nothing was proven lost by removing it. The commit that added it said plainly that it was NOT
 -- verified to fix anything — #296/#364 could not be reproduced with it in place — so it was a
@@ -896,6 +896,10 @@ function GameObjectManager:MovePlacement(p_Guid, p_Transform)
 
 	s_Placement.blueprintTransform = p_Transform
 
+	if SharedUtils:IsServerModule() then
+		NetworkedPrefabs:OnMoved(p_Guid, p_Transform)
+	end
+
 	return true
 end
 
@@ -908,11 +912,12 @@ function GameObjectManager:CreateSpawnEntities(p_Blueprint, p_Params, p_Record)
 	p_Record.variation = p_Params.variationNameHash
 	p_Params.variationNameHash, p_Record.isVariationMissing = ObjectVariations.Shown(p_Blueprint, p_Record.variation)
 
-	-- A client can't resolve this reference in what the server sends about a networked blueprint (GH #202).
-	if not p_Params.networked and HasPropertyWires(p_Blueprint) then
-		local s_Guid = tostring(p_Record.customGuid):upper()
+	local s_Guid = tostring(p_Record.customGuid):upper()
+	local s_Registered = NetworkedPrefabs:Place(s_Guid, p_Blueprint)
 
-		self.m_Placements[s_Guid] = self.m_Placements[s_Guid] or ReferenceObjectData()
+	-- A client finds the reference in what the server sends about a networked blueprint only by its network id (GH #202).
+	if s_Registered ~= nil or not p_Params.networked and HasPropertyWires(p_Blueprint) then
+		self.m_Placements[s_Guid] = s_Registered or self.m_Placements[s_Guid] or ReferenceObjectData()
 		self:MovePlacement(s_Guid, p_Params.transform)
 		p_Params.parentRepresentative = self.m_Placements[s_Guid]
 		p_Record.hasPlacement = true
@@ -926,6 +931,9 @@ function GameObjectManager:CreateSpawnEntities(p_Blueprint, p_Params, p_Record)
 		return EntityManager:CreateEntitiesFromBlueprint(p_Blueprint, p_Params)
 	end)
 	self.m_CurrentSpawn = s_PreviousSpawn
+
+	-- What the server sent before this spawn has to move with the object, and the next command can already move it.
+	NetworkedPrefabs:GiveReceived()
 
 	if not s_Ok then
 		m_Logger:Error("CreateEntitiesFromBlueprint threw: " .. tostring(s_EntityBus))
@@ -2126,6 +2134,18 @@ function GameObjectManager:InvokeBlueprintSpawnFromClone(p_GameObjectGuid, p_Sen
 	return true
 end
 
+---Files an entity that the server sent for an editor object. The server also destroys it.
+---@param p_GameObject GameObject
+---@param p_GameEntity GameEntity
+function GameObjectManager:AddReceivedEntity(p_GameObject, p_GameEntity)
+	if not p_GameObject.isEnabled then
+		p_GameEntity:Disable()
+	end
+
+	p_GameObject.gameEntities[p_GameEntity.instanceId] = p_GameEntity
+	self.m_EntityOwners[p_GameEntity.instanceId] = p_GameObject
+end
+
 function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 	local s_Entity = p_Hook:Call()
 
@@ -2163,6 +2183,10 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		instanceGuid = s_DataGuid,
 		partitionGuid = s_PartitionGuid
 	}
+
+	if SharedUtils:IsClientModule() and self.m_CurrentSpawn == nil and NetworkedPrefabs:Take(s_GameEntity, s_Entity.bus) then
+		return
+	end
 
 	-- Prefer the object whose blueprint is being built right now; fall back to the partition slot
 	-- for entities that arrive outside any blueprint creation (level load).

@@ -1089,21 +1089,6 @@ function AssetManager:AssetsUsedBy(p_GameObjects)
 	return s_Out
 end
 
----Whether a networked object is somewhere in the blueprint.
-local function HoldsNetworkedObject(p_Blueprint)
-	for i = 1, #p_Blueprint.objects do
-		local s_Object = p_Blueprint.objects[i]
-		local s_Child = s_Object:Is('ReferenceObjectData') and ReferenceObjectData(s_Object).blueprint or nil
-
-		if s_Child ~= nil and (Blueprint(s_Child).needNetworkId or
-			s_Child:Is('PrefabBlueprint') and HoldsNetworkedObject(PrefabBlueprint(s_Child))) then
-			return true
-		end
-	end
-
-	return false
-end
-
 ---Adds the guids of the new records in the value of a field.
 local function AddRecordGuids(p_Value, p_Guids)
 	if type(p_Value) ~= 'table' then
@@ -1179,14 +1164,6 @@ function AssetManager:SerializeAsset(p_Recipe)
 
 	s_Partition['$guid'] = AssetFactory.PartitionGuidOf(p_Recipe.name)
 	s_Partition['$primaryInstance'] = s_Version
-
-	-- The server names a networked object in a message by the blueprints above it. One with wires and without a network id
-	-- crashes the client. The editor spawns assets without the network, so only the bake has the id.
-	for _, l_Instance in ipairs(s_Partition['$instances']) do
-		if l_Instance['$guid']:upper() == s_Version then
-			l_Instance['$fields'].NeedNetworkId['$value'] = HoldsNetworkedObject(s_BP)
-		end
-	end
 
 	return s_Partition
 end

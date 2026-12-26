@@ -594,12 +594,18 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 		end
 	end
 
-	self.m_MemberGuids[s_Guid:upper()] = tostring(p_VersionGuid):upper()
-	self.m_MemberKeys[s_Guid:upper()] = tostring(p_Member.key):upper()
-	self.m_MemberNames[s_Guid:upper()] = p_Member.label
-	self.m_MemberVariations[s_Guid:upper()] = p_Member.variation or 0
+	self:RememberMember(p_VersionGuid, p_Member)
 
 	return s_New
+end
+
+function AssetFactory:RememberMember(p_VersionGuid, p_Member)
+	local s_Guid = AssetFactory.MemberGuid(p_VersionGuid, p_Member.key):upper()
+
+	self.m_MemberGuids[s_Guid] = tostring(p_VersionGuid):upper()
+	self.m_MemberKeys[s_Guid] = tostring(p_Member.key):upper()
+	self.m_MemberNames[s_Guid] = p_Member.label
+	self.m_MemberVariations[s_Guid] = p_Member.variation or 0
 end
 
 local function FieldId(p_Value)
@@ -632,7 +638,32 @@ function AssetFactory:BuiltMembers(p_Members, p_Connections, p_IsPreview)
 	return s_Built
 end
 
----Build the blueprint of the recipe's CURRENT version on this realm (cached per version guid).
+---Whether the server sends a member, or an object somewhere below it, to the players. It names that object by the blueprints
+---above it, so all of them need network ids.
+local function IsNetworked(p_Member)
+	if not p_Member:Is('ReferenceObjectData') then
+		return GraphTypes:IsNetworked(p_Member.typeInfo.name)
+	end
+
+	local s_Blueprint = ReferenceObjectData(p_Member).blueprint
+
+	if s_Blueprint == nil then
+		return false
+	elseif Blueprint(s_Blueprint).needNetworkId then
+		return true
+	elseif s_Blueprint:Is('PrefabBlueprint') then
+		for _, l_Member in ipairs(PrefabBlueprint(s_Blueprint).objects) do
+			if IsNetworked(l_Member) then
+				return true
+			end
+		end
+	end
+
+	return false
+end
+
+---Build the blueprint of the recipe's CURRENT version on this realm (cached per version guid). A networked one needs the
+---ids of NetworkedPrefabs.
 ---@return DataContainer|nil blueprint, string|nil err
 function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 	p_Depth = p_Depth or 0
@@ -659,6 +690,19 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		return nil, s_Err
 	end
 
+	local s_Registered = not p_IsPreview and RegisteredCopies:FindHeld(s_VersionGuid)
+
+	if s_Registered then
+		for _, l_Member in ipairs(self:BuiltMembers(s_Members, s_Connections)) do
+			self:RememberMember(s_VersionGuid, l_Member)
+		end
+
+		self.m_Built[s_VersionGuid] = s_Registered
+		self:RegisterWithParser(p_Recipe)
+
+		return s_Registered
+	end
+
 	local s_Pins = {}
 	local s_Blueprint = self:Construct(SpatialPrefabBlueprint, s_VersionGuid)
 	s_Pins[#s_Pins + 1] = s_Blueprint
@@ -683,6 +727,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		end
 
 		s_ByKey[tostring(l_Member.key):upper()] = s_DC
+		s_Blueprint.needNetworkId = s_Blueprint.needNetworkId or IsNetworked(s_DC)
 
 		local s_AddOk, s_AddErr = pcall(function() s_Blueprint.objects:add(s_DC) end)
 
@@ -771,6 +816,20 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 	end
 
 	return s_Blueprint
+end
+
+---The blueprint of a version that this realm has built, or nil.
+function AssetFactory:GetBuilt(p_VersionGuid)
+	return self.m_Built[tostring(p_VersionGuid):upper()]
+end
+
+---What another realm needs to build the blueprint of the current version of an asset, without the other assets.
+function AssetFactory:RecipeOfBuilt(p_VersionGuid)
+	local s_Recipe = self.m_Recipes[self:AssetNameOf(p_VersionGuid)]
+	local s_Members, s_Connections = self:Effective(s_Recipe)
+
+	return { name = s_Recipe.name, guid = s_Recipe.guid, members = self:BuiltMembers(s_Members, s_Connections),
+		connections = s_Connections }
 end
 
 ---Give the built containers an ENGINE-side owner in addition to the Lua pins (measurement knobs,
@@ -941,6 +1000,9 @@ function AssetFactory:OnAssets(p_Payload)
 
 		if s_BP == nil then
 			m_Logger:Error('client could not build asset ' .. tostring(l_Recipe.name) .. ': ' .. tostring(s_Err))
+		else
+			-- The build can be older than the recipe (RecipeOfBuilt has no history).
+			self:RegisterWithParser(l_Recipe)
 		end
 	end
 

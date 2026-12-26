@@ -1,7 +1,9 @@
 ---@class RegisteredCopies
 ---New records that need network ids while a level runs, such as a new weapon or projectile (GameplayEdits:MakeCopies), and
 ---the registry of a staged bundle (ProjectObjects), as a record { op = 'registry', bundle }. Also the values of changed
----vehicles (VehicleRecords): a client that does not have them before its first vehicle arrives loses the game.
+---vehicles (VehicleRecords): a client that does not have them before its first vehicle arrives loses the game. The prefabs of
+---the project and the references that place them are the records { op = 'prefab' } and { op = 'reference' } of
+---NetworkedPrefabs.
 ---
 ---A client that receives the id of a copy it has not registered loses its connection. So the server sends every copy
 ---of the level in retained messages, which also reach a joining client before its level loads. Each client makes
@@ -27,6 +29,9 @@ local FILL = 1023
 -- entry does not send the old ones again.
 local MAX_MESSAGES = 256
 
+-- The records that NetworkedPrefabs makes.
+local IS_PREFAB_OP = { prefab = true, reference = true }
+
 -- Each registry counts its own ids. The entries are counted together, which is never too few.
 local REGISTRIES = {
 	{ field = 'entityRegistry', type = GameObjectData },
@@ -49,6 +54,11 @@ function RegisteredCopies:__init()
 	-- from the old ones.
 	self.m_Shared = nil
 	self.m_CompartmentCount = 0
+	-- A registry in the partition of the level with the prefabs and references that scripts made. The engine finds a network
+	-- id by the address of its container, so they outlive a reload of the scripts.
+	self.m_Holder = nil
+	-- Guid -> the prefabs and references in it that the scripts before a reload made
+	self.m_Held = {}
 	-- How many entries have network ids, and how many of them got theirs before the scripts were reloaded.
 	self.m_Count = 0
 	self.m_KeptCount = 0
@@ -77,10 +87,15 @@ function RegisteredCopies:__init()
 	end
 
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
+	Events:Subscribe('Level:LoadResources', self, self.OnLoadResources)
 end
 
 local function m_KeyOf(p_Record)
 	return p_Record.guid or p_Record.bundle or ''
+end
+
+local function m_LevelPartition()
+	return ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName()).partition
 end
 
 ---@return boolean ok, string|nil why nil when a bundle is not loaded yet
@@ -90,6 +105,8 @@ local function m_Make(p_Records)
 
 		if l_Record.op == 'registry' then
 			s_Done = StagedBundles.RegistryOf(l_Record.bundle) ~= nil
+		elseif IS_PREFAB_OP[l_Record.op] then
+			s_Done, s_Why = NetworkedPrefabs:Make(l_Record)
 		else
 			s_Done, s_Why = EbxEdits.Apply(l_Record)
 		end
@@ -102,10 +119,9 @@ local function m_Make(p_Records)
 	return true
 end
 
----The empty records at the start of a shared compartment. The engine finds an id by the address of its record, so they
----stay in the partition of the level, where they also outlive a reload of the scripts.
+---The empty records at the start of a shared compartment. They stay in the partition of the level, as m_Holder does.
 local function m_GetFillers(p_Index)
-	local s_Partition = ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName()).partition
+	local s_Partition = m_LevelPartition()
 	local s_Guid = Guid(EbxEdits.DeriveGuid('RegisteredCopies/' .. p_Index))
 	local s_Fillers = s_Partition:FindInstance(s_Guid)
 
@@ -124,6 +140,31 @@ local function m_GetFillers(p_Index)
 	s_Partition:AddInstance(s_Fillers)
 
 	return s_Fillers
+end
+
+---A prefab or a reference that the scripts registered before they were reloaded, or nil.
+---@param p_Guid string
+function RegisteredCopies:FindHeld(p_Guid)
+	return self.m_Held[p_Guid]
+end
+
+---@return RegistryContainer registry with the prefabs and references of an entry
+function RegisteredCopies:HoldPrefabs(p_Records)
+	local s_Registry = RegistryContainer()
+
+	for _, l_Record in ipairs(p_Records) do
+		for _, l_Container in ipairs(NetworkedPrefabs:ContainersOf(l_Record)) do
+			if self.m_Holder == nil then
+				self.m_Holder = RegistryContainer(MathUtils:RandomGuid())
+				m_LevelPartition():AddInstance(self.m_Holder)
+			end
+
+			EbxEdits.AddToRegistry(s_Registry, l_Container)
+			EbxEdits.AddToRegistry(self.m_Holder, l_Container)
+		end
+	end
+
+	return s_Registry
 end
 
 function RegisteredCopies:AllocateCompartment()
@@ -174,6 +215,7 @@ function RegisteredCopies:Register(p_Records)
 		end
 
 		table.insert(s_Registries, (EbxEdits.RegistryOf(p_Records)))
+		table.insert(s_Registries, self:HoldPrefabs(p_Records))
 
 		local s_Compartment = self:GetCompartment(s_Registries)
 
@@ -232,15 +274,37 @@ function RegisteredCopies:OnLevelDestroy()
 	end
 end
 
+---The entities of the last level are gone.
+function RegisteredCopies:OnLoadResources()
+	if self.m_Holder ~= nil then
+		self.m_Holder.blueprintRegistry:clear()
+		self.m_Holder.referenceObjectRegistry:clear()
+		self.m_Holder.entityRegistry:clear()
+		self.m_Holder = nil
+		self.m_Held = {}
+	end
+end
+
 ---What new scripts of this realm need to go on in a running level, which keeps its network ids.
 function RegisteredCopies:KeepIds()
-	return { count = self.m_Count, shared = self.m_Shared, compartments = self.m_CompartmentCount }
+	return { count = self.m_Count, shared = self.m_Shared, compartments = self.m_CompartmentCount,
+		holder = self.m_Holder and tostring(self.m_Holder.instanceGuid) or nil }
 end
 
 function RegisteredCopies:RestoreIds(p_Kept)
 	self.m_KeptCount = p_Kept.count
 	self.m_Shared = p_Kept.shared
 	self.m_CompartmentCount = p_Kept.compartments
+
+	if p_Kept.holder ~= nil then
+		self.m_Holder = RegistryContainer(m_LevelPartition():FindInstance(Guid(p_Kept.holder)))
+
+		for _, l_Field in ipairs({ 'blueprintRegistry', 'referenceObjectRegistry' }) do
+			for _, l_Container in ipairs(self.m_Holder[l_Field]) do
+				self.m_Held[tostring(l_Container.instanceGuid):upper()] = EbxEdits.Typed(l_Container)
+			end
+		end
+	end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -248,6 +312,9 @@ end
 
 ---What the new scripts need when they are reloaded in a running level.
 function RegisteredCopies:Keep()
+	-- What was made in this frame. The new scripts would take it for sent.
+	self:Flush()
+
 	return { entries = self.m_Entries, values = self.m_Values, made = self.m_Made, ids = self:KeepIds() }
 end
 
@@ -258,6 +325,12 @@ function RegisteredCopies:RestoreKept(p_Kept)
 	self:RestoreIds(p_Kept.ids)
 
 	for _, l_Records in ipairs(self.m_Entries) do
+		for _, l_Record in ipairs(l_Records) do
+			if IS_PREFAB_OP[l_Record.op] then
+				NetworkedPrefabs:Make(l_Record)
+			end
+		end
+
 		self:Register(l_Records)
 	end
 
@@ -278,6 +351,19 @@ function RegisteredCopies:SendEntry(p_Index)
 	end
 
 	NetEvents:BroadcastRetainedLocal('RegisteredCopies:Entries' .. s_First, self.m_Level, s_First, json.encode(s_Entries))
+end
+
+---Sends the entries with these records again.
+---@param p_IsChanged table<table, boolean> by record
+function RegisteredCopies:SendChanged(p_IsChanged)
+	for i, l_Records in ipairs(self.m_Entries) do
+		for _, l_Record in ipairs(l_Records) do
+			if p_IsChanged[l_Record] then
+				self:SendEntry(i)
+				break
+			end
+		end
+	end
 end
 
 function RegisteredCopies:SendValues()
@@ -317,6 +403,12 @@ function RegisteredCopies:Make(p_Records)
 	return s_Ok, s_Why
 end
 
+---Whether this level has the copy that the first record of a list for Make makes.
+---@param p_Key string its guid
+function RegisteredCopies:Has(p_Key)
+	return self.m_Made[p_Key] == true
+end
+
 ---Sends the copies since the last call to every client as one entry.
 function RegisteredCopies:Flush()
 	if #self.m_New > 0 then
@@ -349,7 +441,12 @@ end
 ---Why a registered copy cannot be used yet, or nil.
 ---@param p_IsForLoaded boolean|nil a client that still loads the level does not count, because it gets the copies before
 ---anything else of the level
+---@return string|nil why, boolean|nil isFinal waiting does not help
 function RegisteredCopies:Refusal(p_IsForLoaded)
+	if #self.m_New > 0 then
+		return 'Wait for the last change.'
+	end
+
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
 		-- A bot has onlineId 0 and no client.
 		if #self.m_Entries > 0 and l_Player.onlineId ~= 0 then
@@ -360,7 +457,7 @@ function RegisteredCopies:Refusal(p_IsForLoaded)
 			elseif s_Confirmed == nil then
 				return 'Wait for ' .. l_Player.name .. ' to finish loading.'
 			elseif s_Confirmed.error ~= nil then
-				return l_Player.name .. ' couldn\'t load it: ' .. s_Confirmed.error
+				return l_Player.name .. ' couldn\'t load it: ' .. s_Confirmed.error, true
 			elseif s_Confirmed.count < #self.m_Entries then
 				return 'Wait for ' .. l_Player.name .. ' to receive it.'
 			end

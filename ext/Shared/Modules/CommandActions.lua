@@ -65,6 +65,12 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		if s_Blueprint == nil then
 			return nil, CARResponseType.Failure, PlaceError('prefab', s_Asset, s_Error)
 		end
+
+		local s_Problem = SharedUtils:IsServerModule() and NetworkedPrefabs:Problem(s_GameObjectTransferData)
+
+		if s_Problem then
+			return nil, CARResponseType.Failure, PlaceError('prefab', s_Asset, s_Problem)
+		end
 	end
 
 	local s_VanillaGameObjectGuids = GameObjectManager:GetVanillaGameObjectsGuids()

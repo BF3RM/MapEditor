@@ -34,6 +34,11 @@ function GraphTypes:Problem(p_Place, p_Type, p_Above)
 	return ("%s can't be added here%s"):format(tostring(p_Type), s_Broken ~= nil and ': ' .. s_Broken or '')
 end
 
+---Whether the server sends the objects of a type to the players on their own.
+function GraphTypes:IsNetworked(p_Type)
+	return m_Has(GraphTypes.TABLE.networked, p_Type)
+end
+
 ---The realm that a new object of a type runs in.
 function GraphTypes:Realm(p_Type)
 	return GraphTypes.TABLE.realms[p_Type] or Realm.Realm_ClientAndServer

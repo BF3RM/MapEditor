@@ -319,11 +319,12 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 		local s_Data = l_Command.gameObjectTransferData or {}
 		local s_Parent = s_Data.parentData and s_Data.parentData.guid
 
-		if s_IsWaiting[s_Data.guid] or s_IsWaiting[s_Parent] or VehicleRecords:HoldsSpawn(l_Command) then
-			s_IsWaiting[s_Data.guid] = true
-			table.insert(s_NewQueue, l_Command)
-		elseif s_ObjectCount >= s_BatchSize then
+		if s_ObjectCount >= s_BatchSize then
 			-- Limit reached, shift remaining commands in the queue to the beginning of the array
+			table.insert(s_NewQueue, l_Command)
+		elseif s_IsWaiting[s_Data.guid] or s_IsWaiting[s_Parent] or VehicleRecords:HoldsSpawn(l_Command) or
+			NetworkedPrefabs:HoldsSpawn(l_Command) then
+			s_IsWaiting[s_Data.guid] = true
 			table.insert(s_NewQueue, l_Command)
 		else
 			table.insert(s_CommandsToExecute, l_Command)

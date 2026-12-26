@@ -2147,6 +2147,20 @@ function EbxEdits.NeedsNetworkId(p_TypeInfo)
 		EbxEdits.IsA(p_TypeInfo, 'ReferenceObjectData') or EbxEdits.IsA(p_TypeInfo, 'UnlockAssetBase') or SENT[p_TypeInfo.name] == true
 end
 
+---Puts a container into the registry of its kind.
+---@param p_Registry RegistryContainer
+function EbxEdits.AddToRegistry(p_Registry, p_Container)
+	if p_Container:Is('Blueprint') then
+		p_Registry.blueprintRegistry:add(Typed(p_Container))
+	elseif p_Container:Is('ReferenceObjectData') then
+		p_Registry.referenceObjectRegistry:add(Typed(p_Container))
+	elseif p_Container:Is('GameObjectData') then
+		p_Registry.entityRegistry:add(Typed(p_Container))
+	elseif p_Container:Is('UnlockAssetBase') then
+		p_Registry.assetRegistry:add(Typed(p_Container))
+	end
+end
+
 ---The copies of the duplicate records with register set, in record order. Every realm must give them network ids
 ---(ResourceManager:AddRegistry) at the same point, and before an id of the copies arrives.
 ---@return RegistryContainer registry, table missing the records whose copy does not exist
@@ -2162,16 +2176,7 @@ function EbxEdits.RegistryOf(p_Records)
 			end
 
 			s_Added[Key(p_Copy.instanceGuid)] = true
-
-			if p_Copy:Is('Blueprint') then
-				s_Registry.blueprintRegistry:add(Typed(p_Copy))
-			elseif p_Copy:Is('ReferenceObjectData') then
-				s_Registry.referenceObjectRegistry:add(Typed(p_Copy))
-			elseif p_Copy:Is('GameObjectData') then
-				s_Registry.entityRegistry:add(Typed(p_Copy))
-			elseif p_Copy:Is('UnlockAssetBase') then
-				s_Registry.assetRegistry:add(Typed(p_Copy))
-			end
+			EbxEdits.AddToRegistry(s_Registry, p_Copy)
 		end
 
 		for _, l_Record in ipairs(p_Records) do

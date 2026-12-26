@@ -540,6 +540,10 @@ The size of a network id in a message grows with the number of ids in its compar
 size while a message is on its way. A shared compartment starts with 1023 empty records. Up to 1023 more ids then have the
 same size, and after them the next compartment begins. Making the empty records takes about 15 ms in each realm.
 
+A prefab of the project can have objects that the server sends, such as a map marker. `NetworkedPrefabs` gives network ids to
+the prefab, to its members and to one reference for each place of a version. The client finds the object by that reference,
+so a networked blueprint with wires needs a registered one too.
+
 ## 12. Live preview for networked blueprints, via a temporary shared write
 
 Since a networked entity cannot be built from anything a mod produces at runtime (§11), the live

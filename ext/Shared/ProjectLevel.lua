@@ -1532,6 +1532,12 @@ local function Patch(p_World, p_Added, p_Blueprints, p_Level)
 		local blueprint = Find(reference)
 		if blueprint then
 			registry.blueprintRegistry:add(Blueprint(blueprint))
+			-- The server names an object in a networked prefab by its data and by the references above it.
+			if blueprint:Is('PrefabBlueprint') and Blueprint(blueprint).needNetworkId then
+				for _, member in ipairs(PrefabBlueprint(blueprint).objects) do
+					EbxEdits.AddToRegistry(registry, member)
+				end
+			end
 		else
 			print('Could not find the project blueprint ' .. reference.InstanceGuid)
 		end
