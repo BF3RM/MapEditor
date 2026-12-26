@@ -44,7 +44,7 @@ local PLACEHOLDER_NAME_PATTERNS = {
 	-- The small flags differ from FlagConquestRussia in numbers and references only: the same entities, animation included.
 	'flagsmallconquest',
 
-	-- Back to Karkand keeps the capture points and bases of Capture the Flag outside of level_setups. The capture points
+	-- End Game (XP5) keeps the capture points and bases of Capture the Flag outside of level_setups. The capture points
 	-- have the logic of CapturePointPrefab_HQ, the bases and the ProgressReturn logic place a FlagConquest.
 	'gameplay/capturepointprefab_',
 	'gameplay/ctf_[ru][us]_base',
