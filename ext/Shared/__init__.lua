@@ -25,6 +25,7 @@ require "__shared/ProjectLevel"
 require "__shared/Modules/TerrainEdits"
 require "__shared/Modules/CommandActions"
 require "__shared/Modules/InstanceParser"
+require "__shared/Modules/ObjectVariations"
 require "__shared/Modules/AssetFactory"
 require "__shared/Modules/AssetParts"
 require "__shared/Modules/PrivateSurfaces"
@@ -81,6 +82,7 @@ end
 ---@param p_GameMode string
 function MapEditorShared:OnLevelLoaded(p_LevelName, p_GameMode)
 	FastLoad:OnLevelLoaded(p_LevelName, p_GameMode)
+	InstanceParser.m_IsLevelLoaded = true
 end
 
 function MapEditorShared:OnExtensionUnloading()

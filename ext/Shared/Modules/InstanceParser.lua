@@ -15,10 +15,24 @@ function InstanceParser:RegisterVars()
 	self.m_Blueprints = {}
 	self.m_Meshes = {}
 	self.m_Variations = {}
-	self.m_MeshVariationDatabaseGuids = {}
 	self.m_StaticModelGroupDatabase = {}
 	self.m_StaticModelGroupEntityDataGuids = {}
-	self.m_ObjectVariations = {}
+	-- A new round loads no bundle of the level again, so these two stay. The names are by hash, the databases by partition:
+	-- { partitionGuid, instanceGuid, name }.
+	self.m_ObjectVariations = self.m_ObjectVariations or {}
+	self.m_VariationDatabases = self.m_VariationDatabases or {}
+	-- Those that ReadVariations has not read yet: partition -> the bundle of the project that loads it, or ''.
+	self.m_UnreadDatabases = {}
+
+	for l_Partition, _ in pairs(self.m_VariationDatabases) do
+		self.m_UnreadDatabases[l_Partition] = ''
+	end
+
+	-- The variations that the level has for each mesh: mesh guid -> hash -> the names of the databases that have it.
+	self.m_LevelVariations = {}
+	-- How many databases these come from.
+	self.m_ReadDatabases = 0
+	self.m_IsLevelLoaded = false
 	-- Partition guid by instance guid, in lower case: weapon unlocks and projectile data.
 	self.m_WeaponUnlocks = {}
 	self.m_Projectiles = {}
@@ -128,6 +142,18 @@ local m_IndexTypes = {
 	"StaticModelGroupEntityData", "LevelData"
 }
 
+-- Whether a partition is in a bundle of the project, which every player has. The other bundles that load while the level runs
+-- are for the pictures and previews of one player, and go away with them.
+local function IsOfProject(p_PartitionName)
+	for _, l_Bundle in ipairs(ResourceManager:GetStagedBundles()) do
+		if p_PartitionName:lower():find(l_Bundle:lower() .. '/', 1, true) == 1 then
+			return true
+		end
+	end
+
+	return false
+end
+
 function InstanceParser:OnPartitionLoaded(p_Partition)
 	if p_Partition == nil then
 		return
@@ -190,11 +216,13 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 		end
 
 		-- Catch all variations
-		if s_TypeName == "MeshVariationDatabase" then
-			table.insert(self.m_MeshVariationDatabaseGuids, {
+		if s_TypeName == "MeshVariationDatabase" and (not self.m_IsLevelLoaded or IsOfProject(p_Partition.name)) then
+			self.m_UnreadDatabases[tostring(p_Partition.guid)] = StagedBundles:Loading() or ''
+			self.m_VariationDatabases[tostring(p_Partition.guid)] = {
 				instanceGuid = l_Instance.instanceGuid,
-				partitionGuid = p_Partition.guid
-			})
+				partitionGuid = p_Partition.guid,
+				name = p_Partition.name
+			}
 		end
 
 		if s_TypeName == "ObjectVariation" then
@@ -252,55 +280,73 @@ function InstanceParser:GetDefaultVariation(p_InstanceGuid)
 	end
 end
 
-function InstanceParser:FillVariations()
-	--m_Logger:Write("FILL")
-	--m_Logger:Write(#self.m_MeshVariationDatabaseGuids)
-	--m_Logger:Write(#self.m_Blueprints)
-	--m_Logger:Write(#self.m_BlueprintInstances)
+---@param p_Entries MeshVariationDatabaseEntry[]
+---@param p_Database string
+function InstanceParser:AddVariations(p_Entries, p_Database)
+	for _, l_Entry in ipairs(p_Entries) do
+		local s_Entry = MeshVariationDatabaseEntry(l_Entry)
 
-	for _, l_Data in pairs(self.m_MeshVariationDatabaseGuids) do
-		local s_Instance = ResourceManager:FindInstanceByGuid(l_Data.partitionGuid, l_Data.instanceGuid)
+		if s_Entry.mesh ~= nil then
+			local s_Mesh = tostring(s_Entry.mesh.instanceGuid)
+			local s_Hash = s_Entry.variationAssetNameHash
 
-		if s_Instance == nil then
+			self.m_Variations[s_Mesh] = self.m_Variations[s_Mesh] or {}
+			self.m_Variations[s_Mesh][s_Hash] = { hash = s_Hash, name = self.m_ObjectVariations[s_Hash] }
+
+			self.m_LevelVariations[s_Mesh] = self.m_LevelVariations[s_Mesh] or {}
+			self.m_LevelVariations[s_Mesh][s_Hash] = self.m_LevelVariations[s_Mesh][s_Hash] or {}
+			self.m_LevelVariations[s_Mesh][s_Hash][p_Database] = true
+		end
+	end
+end
+
+---Reads the databases that loaded since the last call. Parts of a bundle can still be missing while it loads.
+function InstanceParser:ReadVariations()
+	if not self.m_IsLevelLoaded then
+		return
+	end
+
+	for l_Partition, l_Bundle in pairs(self.m_UnreadDatabases) do
+		if l_Bundle == StagedBundles:Loading() then
 			goto continue
 		end
 
-		s_Instance = MeshVariationDatabase(s_Instance)
+		self.m_UnreadDatabases[l_Partition] = nil
 
-		for _, l_Entry in ipairs(s_Instance.entries) do
-			local s_MeshVariationDatabaseEntry = MeshVariationDatabaseEntry(l_Entry)
+		local s_Data = self.m_VariationDatabases[l_Partition]
+		local s_Instance = ResourceManager:FindInstanceByGuid(s_Data.partitionGuid, s_Data.instanceGuid)
 
-			if s_MeshVariationDatabaseEntry.mesh == nil then
-				goto nextEntry
-			end
+		if s_Instance == nil then
+			-- It went away with its level.
+			self.m_VariationDatabases[l_Partition] = nil
+		else
+			local s_Database = MeshVariationDatabase(s_Instance)
 
-			local s_MeshGuid = tostring(Asset(s_MeshVariationDatabaseEntry.mesh).instanceGuid)
-			--local s_Mesh = Asset(s_MeshVariationDatabaseEntry.mesh)
-
-			if self.m_Variations[s_MeshGuid] == nil then
-				self.m_Variations[s_MeshGuid] = {}
-			end
-
-			local s_Hash = s_MeshVariationDatabaseEntry.variationAssetNameHash
-			local s_Variation = {
-				hash = s_Hash,
-				name = self.m_ObjectVariations[s_Hash]
-			}
-
-			self.m_Variations[s_MeshGuid][s_Hash] = s_Variation
-
-			::nextEntry::
+			self:AddVariations(s_Database.entries, s_Data.name)
+			-- The game draws these like the normal variation.
+			self:AddVariations(s_Database.redirectEntries, s_Data.name)
+			self.m_ReadDatabases = self.m_ReadDatabases + 1
 		end
 
 		::continue::
 	end
+end
 
-	self.m_MeshVariationDatabaseGuids = {}
+---The loaded ObjectVariation of a variation, or nil.
+function InstanceParser:FindVariation(p_Hash)
+	local s_Name = self.m_ObjectVariations[p_Hash]
+
+	return s_Name and ResourceManager:SearchForDataContainer(s_Name)
+end
+
+function InstanceParser:FillVariations()
+	self.m_IsLevelLoaded = true
+	self:ReadVariations()
 
 	for _, l_Blueprint in pairs(self.m_Blueprints) do
 		local s_MeshGuid = self.m_Meshes[l_Blueprint.name:lower() .. "_mesh"]
 
-		if s_MeshGuid == nil or l_Blueprint.variations[1] ~= nil then
+		if s_MeshGuid == nil then
 			--m_Logger:Write("Missing: " .. v.name .. "_mesh")
 		else
 			if self.m_Variations[s_MeshGuid] ~= nil then
@@ -309,6 +355,9 @@ function InstanceParser:FillVariations()
 				for _, l_Variation in pairs(self.m_Variations[s_MeshGuid]) do
 					table.insert(l_Blueprint.variations, l_Variation)
 				end
+
+				-- The editor places an object with the first one.
+				table.sort(l_Blueprint.variations, function(a, b) return a.hash < b.hash end)
 
 				--- NOTE: json.encode causes a crash when the round restarts for some reason
 				--local jsonTest = (json.encode(self.m_Variations[l_MeshGuid]))

@@ -720,8 +720,7 @@ end
 
 -- The same for the variation of a placed object, by the hash of its name.
 local function AddSubWorldOfVariation(p_Hash, p_Names)
-	local s_Name = InstanceParser.m_ObjectVariations[p_Hash]
-	local s_Variation = s_Name and ResourceManager:SearchForDataContainer(s_Name)
+	local s_Variation = InstanceParser:FindVariation(p_Hash)
 	if s_Variation then
 		AddSubWorld(s_Variation.partitionGuid, p_Names)
 	end

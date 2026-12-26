@@ -159,6 +159,8 @@ function AssetFactory:Reset()
 	self.m_MemberKeys = {}
 	-- member instance guid (upper) -> the name that the author gave the member
 	self.m_MemberNames = {}
+	-- The variation (variation) that the recipe has for it. The level can lack that one (ObjectVariations).
+	self.m_MemberVariations = {}
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -565,20 +567,12 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 		s_New.isPropertyConnectionTarget = Realm.Realm_None
 		s_New.excluded = false
 
-		if p_Member.variation ~= nil and p_Member.variation ~= 0 then
-			-- objectVariation is a reference to an ObjectVariation asset; the editor carries the name
-			-- hash. Resolve the asset by hash through InstanceParser when it knows it.
-			pcall(function()
-				local s_Name = InstanceParser.m_ObjectVariations[p_Member.variation]
+		-- The editor has the hash, and objectVariation is a reference.
+		local s_Shown = ObjectVariations.Shown(s_Blueprint, p_Member.variation or 0)
+		local s_Variation = InstanceParser:FindVariation(s_Shown)
 
-				if s_Name ~= nil then
-					local s_Var = ResourceManager:SearchForDataContainer(s_Name)
-
-					if s_Var ~= nil then
-						s_New.objectVariation = ObjectVariation(s_Var)
-					end
-				end
-			end)
+		if s_Variation then
+			s_New.objectVariation = ObjectVariation(s_Variation)
 		end
 	else
 		-- The realm the entity is built in (the same per-type constants as a runtime component add).
@@ -620,6 +614,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	self.m_MemberGuids[s_Guid:upper()] = tostring(p_VersionGuid):upper()
 	self.m_MemberKeys[s_Guid:upper()] = tostring(p_Member.key):upper()
 	self.m_MemberNames[s_Guid:upper()] = p_Member.label
+	self.m_MemberVariations[s_Guid:upper()] = p_Member.variation or 0
 
 	return s_New
 end
@@ -909,6 +904,10 @@ end
 
 function AssetFactory:MemberNameOf(p_Guid)
 	return p_Guid ~= nil and self.m_MemberNames[tostring(p_Guid):upper()] or nil
+end
+
+function AssetFactory:MemberVariationOf(p_Guid)
+	return self.m_MemberVariations[tostring(p_Guid):upper()]
 end
 
 ---The version guid whose build made the container with this guid (the blueprint itself, a member, or

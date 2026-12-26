@@ -861,6 +861,10 @@ end
 ---again after it. A record the hook did not take waits in m_PendingCustomBlueprintGuids.
 ---@return EntityBus|nil, boolean isMade the engine made the blueprint, with or without entities
 function GameObjectManager:CreateSpawnEntities(p_Blueprint, p_Params, p_Record)
+	-- The object keeps the variation that it should have, also when the level does not have that one.
+	p_Record.variation = p_Params.variationNameHash
+	p_Params.variationNameHash, p_Record.isVariationMissing = ObjectVariations.Shown(p_Blueprint, p_Record.variation)
+
 	local s_Spawn = { blueprintGuid = tostring(p_Blueprint.instanceGuid), record = p_Record }
 	local s_PreviousSpawn = self.m_CurrentSpawn
 
@@ -995,6 +999,7 @@ function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p
 	local s_TimeStamp
 	if p_PendingInfo then
 		s_TimeStamp = p_PendingInfo.timeStamp
+		s_Variation = p_PendingInfo.variation
 	end
 	if not s_TimeStamp then
 		s_TimeStamp = self:NextTimeStamp()
@@ -1020,6 +1025,7 @@ function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p
 
 	if p_PendingInfo ~= nil then
 		s_GameObject.creatorName = p_PendingInfo.creatorName
+		s_GameObject.isVariationMissing = p_PendingInfo.isVariationMissing
 
 		-- Adopt overrides ONLY if the spawn actually carried some. A plain spawn carries none, and
 		-- assigning that nil replaced the constructor's `arg.overrides or {}` with nil -- after
@@ -1417,6 +1423,7 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 			-- A part of an asset keeps its guid when the asset changes.
 			s_CustomGuid = Guid(AssetParts:PartGuid(p_ParentGameObject.guid, s_Asset, s_Key))
 			p_GameObject.name = AssetFactory:MemberNameOf(p_GameObject.originalRef.instanceGuid) or p_GameObject.name
+			p_GameObject.variation = AssetFactory:MemberVariationOf(p_GameObject.originalRef.instanceGuid)
 		else
 			local i = 1
 
