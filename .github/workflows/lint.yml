@@ -69,5 +69,7 @@ jobs:
         run: lua5.4 tools/e2e/server/asset_recipe_test.lua
       - name: Marker list test
         run: lua5.4 tools/e2e/server/placeholders_test.lua
+      - name: Reused entity id test
+        run: lua5.4 tools/e2e/server/reused_entity_id_test.lua
       - name: Save-format upgrade test (RealityMod 0.1.1/0.1.2 saves -> 0.1.3)
         run: lua5.4 tools/e2e/server/save_upgrade_test.lua rm-saves/in/map_saves/*.json
