@@ -105,7 +105,8 @@ const INDEX_WAIT_MS = 2000;
 
 /** The first page of a query, once the catalog of the game is there. */
 export async function searchWhenIndexed(query: CatalogQuery): Promise<CatalogItem[]> {
-	const { items, indexing } = await searchCatalog(query);
+	const { items, indexing, error } = await searchCatalog(query);
+	if (!items.length && !indexing && error) throw new Error(error);
 	if (items.length || !indexing) return items;
 
 	await new Promise((resolve) => window.setTimeout(resolve, INDEX_WAIT_MS));

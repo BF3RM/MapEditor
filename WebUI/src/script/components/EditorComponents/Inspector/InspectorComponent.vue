@@ -108,25 +108,54 @@
 									</span>
 								</div>
 							</div>
-							<div v-if="variations.length > 1 || missingVariation" class="field top">
+							<div v-if="variations.length > 0 || missingVariation" class="field top">
 								<span class="label">Variation</span>
-								<div class="variation-list">
-									<div
-										v-if="missingVariation"
-										class="variation-option active"
-										@click="onMissingVariationClick"
-									>
-										{{ missingNameOf(missingVariation) }}, not in this level
+								<div class="variations">
+									<div class="variation-list">
+										<div
+											v-if="missingVariation"
+											class="variation-option active"
+											@click="onMissingVariationClick"
+										>
+											{{ missingNameOf(missingVariation) }}, not in this level
+										</div>
+										<div
+											v-for="variation of variations"
+											:key="variation.hash"
+											class="variation-option"
+											:class="{ active: target.variation === variation.hash }"
+											:title="variation.name"
+											@click="onVariationClick(variation.hash)"
+										>
+											{{ variation.name ? getFilename(variation.name) : 'Default variation' }}
+										</div>
+										<div v-if="othersToImport.length > 0" class="muted">From other levels</div>
+										<div
+											v-for="other of othersToImport"
+											:key="other.hash"
+											class="variation-option"
+											:title="`${other.name}, from ${other.level}`"
+											@click="onOtherVariationClick(other)"
+										>
+											{{ other.name }}
+										</div>
+									</div>
+									<div v-if="others.importing" class="muted">Importing {{ others.importing }}...</div>
+									<div v-if="others.isSearching" class="muted">
+										Looking in other levels... The first time can take a minute.
 									</div>
 									<div
-										v-for="variation of variations"
-										:key="variation.hash"
-										class="variation-option"
-										:class="{ active: target.variation === variation.hash }"
-										@click="onVariationClick(variation.hash)"
+										v-else-if="!others.variations"
+										class="link"
+										title="Shows variations that this level doesn't have. The one you choose is imported into your project."
+										@click="searchOtherLevels"
 									>
-										{{ variation.name ? variation.name : 'Default variation' }}
+										Show from other levels
 									</div>
+									<div v-else-if="othersToImport.length === 0" class="muted">
+										Other levels have no more variations.
+									</div>
+									<div v-if="others.error" class="error">{{ others.error }}</div>
 								</div>
 							</div>
 						</div>
@@ -262,6 +291,8 @@ import { gameplayKind } from '@/script/types/Blueprint';
 import { openingOf } from '@/script/modules/OpenObject';
 import { GameObject } from '@/script/types/GameObject';
 import { missingNameOf, missingVariationOf, missingVariations } from '@/script/modules/MissingVariations';
+import { importVariation, OtherVariation, variationsInGame } from '@/script/modules/OtherVariations';
+import { errorText, getFilename } from '@/script/modules/Utils';
 import MaterialInspector from './MaterialInspector.vue';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from './EBXComponents/ReferenceProperty.vue';
@@ -271,6 +302,18 @@ import { Vector3 } from 'three';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { WORLD_SPACE } from '@/script/types/Enums';
 import { assetNameOf, prefabAbove, recipeOf } from '@/script/modules/BlueprintAssets';
+
+/** What the Variation list knows about the other levels, for one blueprint. */
+interface OtherLevels {
+	/** Every variation that the game has, once the author asked. */
+	variations: OtherVariation[] | null;
+	isSearching: boolean;
+	/** The name of the variation that is on its way. */
+	importing: string;
+	error: string;
+}
+
+const NOT_ASKED: OtherLevels = { variations: null, isSearching: false, importing: '', error: '' };
 
 @Component({
 	components: {
@@ -303,8 +346,11 @@ export default class InspectorComponent extends EditorComponent {
 	filter = { text: '' };
 	/** Changes when a blueprint can have got another variation. */
 	blueprintUpdates = 0;
+	/** By the instance guid of the blueprint, once the author asked. */
+	otherLevels: Record<string, OtherLevels> = {};
 
 	missingNameOf = missingNameOf;
+	getFilename = getFilename;
 
 	collapsed: { [section: string]: boolean } = {
 		transform: false,
@@ -395,6 +441,58 @@ export default class InspectorComponent extends EditorComponent {
 
 		const bp = window.editor.blueprintManager.getBlueprintByGuid(this.target.blueprintCtrRef.instanceGuid);
 		return bp ? bp.variations : [];
+	}
+
+	get others(): OtherLevels {
+		return this.otherLevels[this.blueprintRecord().instance] || NOT_ASKED;
+	}
+
+	get othersToImport(): OtherVariation[] {
+		const hashes = this.variations.map(({ hash }) => hash);
+		return (this.others.variations || []).filter(({ hash }) => !hashes.includes(hash));
+	}
+
+	async searchOtherLevels() {
+		const blueprint = this.blueprintRecord();
+		const others = { ...NOT_ASKED, isSearching: true };
+		this.$set(this.otherLevels, blueprint.instance, others);
+
+		try {
+			others.variations = await variationsInGame(blueprint);
+		} catch (error) {
+			others.error = errorText(error);
+		} finally {
+			others.isSearching = false;
+		}
+	}
+
+	async onOtherVariationClick(other: OtherVariation) {
+		const { others } = this;
+		if (others.importing) return;
+
+		const target = this.target!;
+		// An object that waits for this variation gets it from the server.
+		const isWaiting = target.variation === other.hash;
+		others.importing = other.name;
+		others.error = '';
+
+		try {
+			await importVariation(this.blueprintRecord(), other);
+
+			if (!isWaiting) {
+				window.editor.execute(new SetVariationCommand(target.getGameObjectTransferData(), other.hash));
+			}
+		} catch (error) {
+			others.error = `${other.name}: ${errorText(error)}`;
+			window.LogError(others.error);
+		} finally {
+			others.importing = '';
+		}
+	}
+
+	private blueprintRecord() {
+		const { partitionGuid, instanceGuid } = this.target!.blueprintCtrRef;
+		return { partition: partitionGuid.toString(), instance: instanceGuid.toString() };
 	}
 
 	get missingVariation() {
@@ -999,9 +1097,29 @@ export default class InspectorComponent extends EditorComponent {
 
 		.value,
 		input,
-		.variation-list {
+		.variations {
 			flex: 1 1 auto;
 			min-width: 0;
+		}
+
+		.variations .link,
+		.variations .muted,
+		.variations .error {
+			padding: 4px 0;
+			font-size: 12px;
+		}
+
+		.variations .link {
+			color: #65b5ed;
+			cursor: pointer;
+		}
+
+		.variations .link:hover {
+			text-decoration: underline;
+		}
+
+		.variations .muted {
+			color: #abb3bd;
 		}
 	}
 
