@@ -19,6 +19,7 @@ SharedUtils, NetEvents, Events, Hooks, DebugRenderer = s_Noop, s_Noop, s_Noop, s
 local s_CameraX = 0
 ClientUtils = { GetCameraTransform = function() return { trans = Vec3(s_CameraX, 0, 0) } end }
 GameObjectManager = { m_Placeholders = {} }
+package.path = 'ext/Client/?.lua;' .. package.path
 local s_Viewport = dofile('ext/Client/NativeViewport.lua')
 if s_Viewport.NearestMarkers == nil or rawget(s_Viewport, 'm_Overlays') == nil then s_Viewport = s_Viewport() end
 
