@@ -172,6 +172,7 @@ packs.m_Projects = {mount='mapeditor/mapeditor_slice', levels={
 }}
 packs.m_ProjectMounted = nil
 packs.m_Refs = {}
+packs.m_Destruction = {mount='physics', bundles={}}
 SharedUtils = {GetLevelName=function() return main end, GetCurrentGameMode=function() return 'TestMode' end}
 local mounted = {}
 ResourceManager = {
@@ -231,6 +232,7 @@ print('PASS: a prepared provider claims its own destruction physics before manua
 -- An expansion level without a prepared copy: loaded as it is, or refused. Never two copies of one resource.
 do
 	local xpA, xpB, base = 'levels/xp5_001/xp5_001', 'levels/xp3_desert/xp3_desert', 'levels/mp_001/mp_001'
+	local main = 'levels/mp_003/mp_003'
 	packs.m_Destruction = {mount='physics', bundles={
 		[main]={physics={'garage'}},
 		[xpA]={missing='xp5_001', physics={'garage','house'}},
@@ -261,6 +263,10 @@ do
 	assert(list == xpA .. ',levels/other/other' and error:find('--expansions xp3_desert ', 1, true))
 	list, error = load(xpA, xpB)
 	assert(list == xpA and error)
+	-- a pack's own set is what RealityMod runs: loaded, and what it brings counts for the mounts after it
+	packs.m_Common.RealityMod = {bundles={[3]={xpA}}}
+	local _, refused = packs:ClaimPhysics({main}, {xpA}, {xpB})
+	assert(refused[xpA] == nil and refused[xpB] == 'shared')
 	-- with the copy it loads
 	packs.m_Destruction.bundles[xpB] = {mount='copyB', clone='copyB/level', physics={'house'}}
 	list, error = load(xpA, xpB)
