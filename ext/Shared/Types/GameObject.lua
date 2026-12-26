@@ -918,7 +918,7 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 	-- first add changed a FRESH clone; the second changed a clone the engine had built from, then
 	-- rebuilt. Value edits survive that (they change no layout), structural ones do not. So: drop
 	-- the built clone, and replay every override this object carries plus the new ones onto a
-	-- fresh copy, in order (adds, removes, values). The clone path below does the rest.
+	-- fresh copy, in order (adds, values, removes). The clone path below does the rest.
 	if not self.isPlaceholder and self.isCloneRespawn and self.internalBlueprint ~= nil then
 		local s_Structural = false
 
@@ -926,6 +926,20 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 			if m_StructuralLeaf(l_Field) ~= nil then
 				s_Structural = true
 				break
+			end
+		end
+
+		-- A value edit names an array element by its position in the STOCK array (the inspector keeps
+		-- showing a removed element, struck through). A built clone that lost an element has the later
+		-- ones at other positions, so the edit has to be replayed with the removes after it.
+		if not s_Structural and p_Overrides ~= nil and next(p_Overrides) ~= nil then
+			for _, l_Field in pairs(m_WithLayer(s_LayerOps, self.overrides)) do
+				local s_Op = m_StructuralLeaf(l_Field)
+
+				if s_Op ~= nil and s_Op.op == 'remove' then
+					s_Structural = true
+					break
+				end
 			end
 		end
 
@@ -1014,7 +1028,10 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 					-- Child guids are minted per realm and never leave this blueprint, so they do
 					-- not need to agree across realms the way the ROOT guid does (that is the G2
 					-- fix, preserved above).
-					s_PathGuids[l_Guid] = s_PathGuids[l_Guid] or GenerateGuid()
+					if s_PathGuids[l_Guid] == nil then
+						s_PathGuids[l_Guid] = GenerateGuid()
+						EBXManager:RememberStockGuid(s_PathGuids[l_Guid], l_Guid)
+					end
 				end
 			end
 
@@ -1120,19 +1137,18 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 
 	local s_AnyApplied = false
 
-	-- Apply in a DEFINED order: structural adds first, then removes, then value edits, each group
-	-- by key. `overrides` is a map, and pairs() order is arbitrary, which is fine for independent
-	-- value edits but not for a value edit addressed by array index into an element that an add in
-	-- the same map creates (components.3.radius after components#add:...). Reloading a save with
-	-- both would then write into the wrong element, or nothing, depending on hash order.
+	-- Apply in a DEFINED order: structural adds first, then value edits, then removes, each group
+	-- by key. `overrides` is a map and pairs() order is arbitrary, but a value edit names an array
+	-- element by its position: an add in the same map must have created that element already
+	-- (components.3.radius after components#add:...), and a remove must not have moved the others yet.
 	local s_Ordered = {}
 
 	for l_Key, l_Field in pairs(p_Overrides) do
-		local s_Rank = 2
+		local s_Rank = 1
 		local s_Op = m_StructuralLeaf(l_Field)
 
 		if s_Op ~= nil then
-			s_Rank = s_Op.op == 'add' and 0 or 1
+			s_Rank = s_Op.op == 'add' and 0 or 2
 		end
 
 		s_Ordered[#s_Ordered + 1] = { rank = s_Rank, key = tostring(l_Key), field = l_Field }
