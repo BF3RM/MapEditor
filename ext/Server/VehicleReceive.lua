@@ -147,23 +147,18 @@ local function m_PartNumbers(p_Component)
 	return s_Numbers
 end
 
----The value of a field in the game's vehicle.
-local function m_GameValue(p_Target, p_Field)
-	return GameplayEdits:StockValue(GameplayEdits:OriginalOf(p_Target), p_Field)
-end
-
 ---How far the end of the barrel is in front of a gun. The guns of a tank are at the turret, and their flash is at the end.
 local function m_BarrelLength(p_Gun)
 	local s_Firing = WeaponComponentData(p_Gun).weaponFiring
 	local s_Shot = s_Firing ~= nil and WeaponFiringData(s_Firing).primaryFire or nil
-	local s_Effects = s_Shot ~= nil and m_GameValue(EbxEdits.Reference(s_Shot), 'FireEffects3p') or {}
+	local s_Effects = s_Shot ~= nil and GameplayEdits:GameValue(EbxEdits.Reference(s_Shot), 'FireEffects3p') or {}
 
 	if #s_Effects == 0 then
 		return 0
 	end
 
 	-- The author can have moved or removed the flash.
-	local s_Offset = m_GameValue(EbxEdits.Reference(s_Shot), 'FireEffects3p[0].Offset') or s_Effects[1].Offset
+	local s_Offset = GameplayEdits:GameValue(EbxEdits.Reference(s_Shot), 'FireEffects3p[0].Offset') or s_Effects[1].Offset
 
 	return math.max(s_Offset.z, 0)
 end
@@ -445,7 +440,7 @@ local function m_RunningTracks(p_Slots)
 	local s_Tracks = {}
 
 	for i, l_Slot in ipairs(p_Slots) do
-		local s_Skeleton = l_Slot.word == 'Track' and m_GameValue(l_Slot.target, 'Skeleton') or nil
+		local s_Skeleton = l_Slot.word == 'Track' and GameplayEdits:GameValue(l_Slot.target, 'Skeleton') or nil
 
 		if s_Skeleton ~= nil and not EbxEdits.IsNullReference(s_Skeleton) then
 			table.insert(s_Tracks, i)
@@ -470,7 +465,7 @@ end
 ---@param p_Row table of SeatPoses:Seats
 ---@return Vec3
 local function m_GameSit(p_Row)
-	local s_Offset, s_Sit = p_Row.isOpen and Vec3(0, 0, 0) or m_GameValue(p_Row.seat, 'SoldierOffset'), {}
+	local s_Offset, s_Sit = p_Row.isOpen and Vec3(0, 0, 0) or GameplayEdits:GameValue(p_Row.seat, 'SoldierOffset'), {}
 
 	for i, l_Axis in ipairs({ 'x', 'y', 'z' }) do
 		s_Sit[i] = s_Offset[l_Axis] + p_Row.stockPlace[l_Axis] + p_Row.stockHips[l_Axis]
@@ -912,7 +907,7 @@ function VehicleReceive:WreckOf(p_Vehicle, p_Slots)
 
 		for i = 1, #s_States do
 			local s_State = HealthStateData(s_States[i])
-			local s_Game = m_GameValue(EbxEdits.Reference(s_State), 'SpawnedBangerBlueprint')
+			local s_Game = GameplayEdits:GameValue(EbxEdits.Reference(s_State), 'SpawnedBangerBlueprint')
 			local s_Banger = s_State.spawnedBangerBlueprint ~= nil and ObjectBlueprint(s_State.spawnedBangerBlueprint) or nil
 
 			if s_Game ~= nil and not EbxEdits.IsNullReference(s_Game) then
@@ -978,7 +973,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 	local s_Slots = self:Slots(p_File.vehicle, function(p_Target, p_Component)
 		for _, l_Guid in ipairs(next(s_IsMoved) ~= nil and m_Sources(p_Target.instance) or {}) do
 			if s_IsMoved[l_Guid] then
-				return AssetFactory.TableToTransform(m_GameValue(p_Target, 'Transform'))
+				return AssetFactory.TableToTransform(GameplayEdits:GameValue(p_Target, 'Transform'))
 			end
 		end
 
@@ -1261,7 +1256,7 @@ function VehicleReceive:PlanBuilds(p_File, p_Plan, p_Slots, p_Parts, p_Lists)
 			local s_Original = m_PartNumbers(EbxEdits.Typed(EbxEdits.Find(GameplayEdits:OriginalOf(l_Slot.target))))
 
 			if l_Slot.drawn.instance ~= l_Slot.target.instance then
-				s_Original = { m_GameValue(GameplayEdits:CurrentValue(l_Slot.drawn, 'HealthStates[0]'), 'PartIndex') }
+				s_Original = { GameplayEdits:GameValue(GameplayEdits:CurrentValue(l_Slot.drawn, 'HealthStates[0]'), 'PartIndex') }
 			end
 
 			local s_IsNew = #l_Slot.numbers == 0 and #s_Original > 0
@@ -1340,7 +1335,7 @@ function VehicleReceive:PlanTracks(p_Plan, p_Slots, p_Tracks)
 	for i, l_Index in ipairs(p_Tracks) do
 		local s_Slot = p_Slots[l_Index]
 		local s_At = s_Slot.newWorld
-		local s_Skeleton = m_GameValue(s_Slot.target, 'Skeleton')
+		local s_Skeleton = GameplayEdits:GameValue(s_Slot.target, 'Skeleton')
 		local s_Bones = SkeletonAsset(EbxEdits.Find(s_Skeleton))
 		local s_Joints, s_Wheels, s_Radius = {}, {}, nil
 
@@ -1578,7 +1573,7 @@ local function m_Writer(p_Op, p_Vehicle, p_Old)
 
 				-- A removed part is not in the tree any more.
 				if s_Target ~= nil and not s_IsWritten[s_Target.instance .. l_Field.field] then
-					s_Set(s_Target, l_Field.field, m_GameValue(s_Target, l_Field.field))
+					s_Set(s_Target, l_Field.field, GameplayEdits:GameValue(s_Target, l_Field.field))
 				end
 			end
 		end

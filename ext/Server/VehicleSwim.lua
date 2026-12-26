@@ -43,7 +43,7 @@ function VehicleSwim:Read(p_Vehicle, p_Kind, p_Source)
 	end
 
 	local s_Config = VehicleRecords:Records(p_Vehicle, 'VehicleConfigData')[1]
-	local s_Stock = GameplayEdits:StockValue(GameplayEdits:OriginalOf(s_Config), 'FloatPhysics')
+	local s_Stock = GameplayEdits:GameValue(s_Config, 'FloatPhysics')
 
 	if p_Source ~= nil then
 		s_Stock = GameplayEdits:CurrentValue(VehicleRecords:Records(p_Source, 'VehicleConfigData')[1], 'FloatPhysics')
@@ -138,7 +138,7 @@ function VehicleSwim:Switch(p_Op, p_Args)
 
 		-- Back to what the game has.
 		for _, l_Change in ipairs(s_Swims.stock and {} or s_Changes) do
-			l_Change[3] = GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Change[1]), l_Change[2])
+			l_Change[3] = GameplayEdits:GameValue(l_Change[1], l_Change[2])
 		end
 	end
 

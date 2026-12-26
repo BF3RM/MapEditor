@@ -230,7 +230,7 @@ end
 
 ---The package that the game's own weapon names, which a copy starts with. It holds the first-person motions.
 local function m_GamePackage(p_Data)
-	return GameplayEdits:StockValue(GameplayEdits:OriginalOf(p_Data), 'AnimationData')
+	return GameplayEdits:GameValue(p_Data, 'AnimationData')
 end
 
 ---The build that a weapon uses, or nil while it has the game's motions.

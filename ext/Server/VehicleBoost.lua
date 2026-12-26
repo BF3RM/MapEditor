@@ -50,7 +50,7 @@ function VehicleBoost:Read(p_Records, p_Kind)
 	end
 
 	s_Boost.strength = GameplayEdits:CurrentValue(s_Target, STRENGTH)
-	s_Boost.stock = GameplayEdits:StockValue(GameplayEdits:OriginalOf(s_Target), STRENGTH)
+	s_Boost.stock = GameplayEdits:GameValue(s_Target, STRENGTH)
 	s_Boost.scale = 1
 
 	if s_Engine[2] == 'power' then
@@ -112,7 +112,7 @@ function VehicleBoost:Set(p_Op, p_Vehicle, p_State, p_Strength)
 		table.insert(s_Changes, { l_Target, STRENGTH, p_Strength })
 
 		-- Backwards it is as strong, where the stock vehicle has that too.
-		if GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Target), REVERSE) ~= 1 then
+		if GameplayEdits:GameValue(l_Target, REVERSE) ~= 1 then
 			table.insert(s_Changes, { l_Target, REVERSE, p_Strength })
 		end
 	end

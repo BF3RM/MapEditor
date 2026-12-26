@@ -695,10 +695,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The Handling page
 
-local function m_StockValue(p_Target)
-	return GameplayEdits:StockValue(GameplayEdits:OriginalOf(p_Target), p_Target.field)
-end
-
 ---How many times the stock value a value is, from its first number that is not 0, or nil when it has none.
 local function m_Factor(p_Value, p_Stock, p_Key)
 	if type(p_Stock) == 'number' then
@@ -720,7 +716,8 @@ end
 
 local function m_FactorOf(p_Targets)
 	for _, l_Target in ipairs(p_Targets) do
-		local s_Factor = m_Factor(GameplayEdits:CurrentValue(l_Target, l_Target.field), m_StockValue(l_Target), l_Target.key)
+		local s_Now, s_Stock = GameplayEdits:CurrentValue(l_Target, l_Target.field), GameplayEdits:GameValue(l_Target, l_Target.field)
+		local s_Factor = m_Factor(s_Now, s_Stock, l_Target.key)
 
 		if s_Factor ~= nil and s_Factor > 0 then
 			return l_Target.isInverse and 1 / s_Factor or s_Factor
@@ -791,7 +788,7 @@ local function m_OtherChanges(p_Records, p_Targets, p_Kind)
 		for _, l_Change in ipairs(m_IsDriving(l_Record.type) and GameplayEdits:EffectiveChanges(l_Record.instance, {}) or {}) do
 			-- A copy of a record in place of a shared one drives the same, and so does a value that is back at that of the game.
 			local s_IsSame = l_Change.redirect or
-				EbxEdits.SameValue(l_Change.value, GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Record), l_Change.field))
+				EbxEdits.SameValue(l_Change.value, GameplayEdits:GameValue(l_Record, l_Change.field))
 
 			if not s_IsSame and not s_IsTarget[l_Record.instance .. l_Change.field] and not m_IsSideline(l_Change.field, p_Kind) then
 				table.insert(s_Others, l_Record.type .. l_Change.field .. json.encode({ l_Change.value }))
@@ -802,7 +799,7 @@ local function m_OtherChanges(p_Records, p_Targets, p_Kind)
 		if GameplayEdits.m_Copies[l_Record.instance] ~= nil and EbxEdits.IsA(_G[l_Record.type].typeInfo, 'ComponentData') then
 			local s_Wheels = m_WheelsOf(GameplayEdits:CurrentValue(l_Record, 'Components'))
 
-			if s_Wheels ~= m_WheelsOf(GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Record), 'Components')) then
+			if s_Wheels ~= m_WheelsOf(GameplayEdits:GameValue(l_Record, 'Components')) then
 				table.insert(s_Others, s_Wheels)
 			end
 		end
@@ -992,7 +989,8 @@ local function m_Protection(p_Kind)
 		return nil
 	end
 
-	return { value = GameplayEdits:CurrentValue(PROTECTION, PROTECTION.field), stock = m_StockValue(PROTECTION), target = PROTECTION }
+	return { value = GameplayEdits:CurrentValue(PROTECTION, PROTECTION.field),
+		stock = GameplayEdits:GameValue(PROTECTION, PROTECTION.field), target = PROTECTION }
 end
 
 ---Answer of the op 'handling'.
@@ -1066,7 +1064,7 @@ end
 function VehicleDrive:SetFactors(p_Op, p_Vehicle, p_State, p_Factors)
 	for l_Factor, l_Value in pairs(p_Factors) do
 		for _, l_Target in ipairs(math.abs(l_Value / p_State.factors[l_Factor] - 1) > 0.0001 and p_State.targets[l_Factor] or {}) do
-			local s_Stock, s_Now = m_StockValue(l_Target), GameplayEdits:CurrentValue(l_Target, l_Target.field)
+			local s_Stock, s_Now = GameplayEdits:GameValue(l_Target, l_Target.field), GameplayEdits:CurrentValue(l_Target, l_Target.field)
 			local s_Value = VehicleHandling.Scaled(s_Stock, l_Target, l_Value)
 
 			-- What the vehicle did not have in the game, such as steering of the rear wheels, changes with the rest.

@@ -42,7 +42,7 @@ end
 ---How far the author moved a part.
 ---@return table|nil by, nil when it is where the game has it
 local function m_MovedBy(p_Op, p_Part)
-	local s_Stock = GameplayEdits:StockValue(GameplayEdits:OriginalOf(p_Part), 'Transform')
+	local s_Stock = GameplayEdits:GameValue(p_Part, 'Transform')
 	local s_Now = p_Op:Get(p_Part, 'Transform')
 
 	if EbxEdits.SameValue(s_Stock, s_Now) then

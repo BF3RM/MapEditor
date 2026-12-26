@@ -538,6 +538,13 @@ function GameplayEdits:StockValue(p_Target, p_Field)
 	return self:CurrentValue(p_Target, p_Field)
 end
 
+---The value that a field has in the game. For a copy it is that of the record that it was made from, and StockValue gives
+---that of the copy.
+---@return any value, string|nil error
+function GameplayEdits:GameValue(p_Target, p_Field)
+	return self:StockValue(self:OriginalOf(p_Target), p_Field)
+end
+
 ---True when a copy never follows its source in a field.
 ---@param p_Copy table an entry of m_Copies
 local function m_HasOwnField(p_Copy, p_Field)

@@ -97,10 +97,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Seats
 
-local function m_StockValue(p_Seat, p_Field)
-	return GameplayEdits:StockValue(GameplayEdits:OriginalOf(p_Seat), p_Field)
-end
-
 local function m_Add(p_A, p_B, p_Factor)
 	return { x = p_A.x + p_B.x * p_Factor, y = p_A.y + p_B.y * p_Factor, z = p_A.z + p_B.z * p_Factor }
 end
@@ -234,7 +230,7 @@ function SeatPoses:Seats(p_Vehicle)
 			end
 
 			if s_IsOpen then
-				local s_Stock = m_StockValue(s_Slot.target, 'Transform').trans
+				local s_Stock = GameplayEdits:GameValue(s_Slot.target, 'Transform').trans
 				s_Seat.place = AssetFactory.Vec3Table(s_Slot.world.trans)
 				s_Seat.stockPlace = AssetFactory.Vec3Table(s_Slots[s_Slot.parent].world * Vec3(s_Stock.x, s_Stock.y, s_Stock.z))
 				s_Seat.stand = AssetFactory.TransformToTable(s_Slot.world)
@@ -667,7 +663,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 
 	if s_Seat.isOpen then
 		s_By = p_Changes.place and m_Add(p_Changes.place, s_Seat.place, -1)
-	elseif not p_Changes.isSeatMoved and (p_Changes.third == nil or m_StockValue(s_Seat.seat, 'ShowSoldierInEntry')) then
+	elseif not p_Changes.isSeatMoved and (p_Changes.third == nil or GameplayEdits:GameValue(s_Seat.seat, 'ShowSoldierInEntry')) then
 		-- In a seat in which the game hides the soldier, his new pose says nothing about the cameras.
 		s_By = m_Add(m_Add(s_Pose.place, s_Pose.hips or s_Seat.stockHips, 1), s_Seat.sit, -1)
 	end
@@ -829,7 +825,7 @@ function SeatPoses:Set(p_Op, p_Args)
 		end
 
 		s_By = s_Old.isOpen and m_Add(s_Place, s_Old.place, -1)
-			or m_StockValue(s_Seat, 'ShowSoldierInEntry') and m_Add(m_Add(s_Place, s_Old.stockHips, 1), s_Old.sit, -1) or ZERO
+			or GameplayEdits:GameValue(s_Seat, 'ShowSoldierInEntry') and m_Add(m_Add(s_Place, s_Old.stockHips, 1), s_Old.sit, -1) or ZERO
 	end
 
 	if p_Args.restore ~= nil then
@@ -847,7 +843,7 @@ function SeatPoses:Set(p_Op, p_Args)
 
 		if s_Pose == nil then
 			s_Offset = m_Add(s_Place, s_Old.stockPlace, -1)
-			local s_Stock = m_StockValue(s_Seat, 'SoldierOffset')
+			local s_Stock = GameplayEdits:GameValue(s_Seat, 'SoldierOffset')
 
 			-- The sums are not exact.
 			if (Vec3(s_Stock.x, s_Stock.y, s_Stock.z) - Vec3(s_Offset.x, s_Offset.y, s_Offset.z)).magnitude < 0.001 then
@@ -860,7 +856,7 @@ function SeatPoses:Set(p_Op, p_Args)
 		-- The game does not draw the soldiers in a tank, and in some seats not the player's own hands.
 		for l_Field, l_IsSeen in pairs({ ShowSoldierInEntry = s_Pose ~= nil, Show1pSoldierInEntry = s_Pose ~= nil and s_Pose.first ~= nil }) do
 			if s_Change ~= nil then
-				s_Change, s_SetError = p_Op:Set(s_Seat, l_Field, l_IsSeen or m_StockValue(s_Seat, l_Field))
+				s_Change, s_SetError = p_Op:Set(s_Seat, l_Field, l_IsSeen or GameplayEdits:GameValue(s_Seat, l_Field))
 			end
 		end
 	end
