@@ -1675,6 +1675,18 @@ local function RegisterCopies()
 	end
 end
 
+local function UseWeapons()
+	if not data.weaponMenu then return end
+	if SharedUtils:IsClientModule() then
+		ProjectLevel.SetWeaponMenu(data.weaponMenu)
+		ProjectLevel.SetScopeLenses(data.scopeLenses)
+	end
+	ProjectLevel.SetLoadouts(data.loadouts)
+	if not ProjectLevel.SetImpacts(data.impacts) then
+		print('Could not give every projectile its own impacts')
+	end
+end
+
 local function OnRegisterEntityResources()
 	if not levelName then return end
 	for missing, partitions in pairs(heldBy) do
@@ -1698,15 +1710,7 @@ local function OnRegisterEntityResources()
 	RegisterCopies()
 	UseSeatPoses(data.seatPoses or {})
 	ProjectLevel.SetVehicleStarts(data.vehicleStarts or {})
-	if not data.weaponMenu then return end
-	if SharedUtils:IsClientModule() then
-		ProjectLevel.SetWeaponMenu(data.weaponMenu)
-		ProjectLevel.SetScopeLenses(data.scopeLenses)
-	end
-	ProjectLevel.SetLoadouts(data.loadouts)
-	if not ProjectLevel.SetImpacts(data.impacts) then
-		print('Could not give every projectile its own impacts')
-	end
+	UseWeapons()
 end
 
 local function OnClientLevelLoaded()
@@ -2002,7 +2006,8 @@ Events:Subscribe('Level:LoadResources', function()
 	end
 end)
 
--- The scripts can reload in a running level. It keeps the material rows, but this file forgets that it added them.
+-- The scripts can reload in a running level. It keeps the material rows, but this file forgets that it added them. VU takes
+-- the menu entries and the lenses back by itself.
 Events:Subscribe('Extension:Unloading', function()
 	ProjectLevel.SetImpacts({})
 	RevertLoadouts()
@@ -2011,8 +2016,7 @@ end)
 Events:Subscribe('Extension:Loaded', function()
 	local level = data and SharedUtils:GetLevelName()
 	if level and IsProjectLevel(level, SharedUtils:GetCurrentGameMode()) then
-		ProjectLevel.SetImpacts(data.impacts or {})
-		ProjectLevel.SetLoadouts(data.loadouts or {})
+		UseWeapons()
 		ProjectLevel.SetVehicleStarts(data.vehicleStarts or {})
 	end
 end)
