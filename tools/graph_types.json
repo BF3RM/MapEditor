@@ -25,15 +25,13 @@
 			"AreaProximityEntityData": "It ends the server without its area",
 			"FollowWaypointsEntityData": "It ends the server without its waypoints",
 			"FriendZoneEntityData": "Nobody can spawn without its zones",
-			"GunMasterKillCounterEntityData": "It ends the server without its levels",
-			"SyncedSequenceEntityData": "It doesn't move anything for the players"
+			"GunMasterKillCounterEntityData": "It ends the server without its levels"
 		},
 		"prefab": {
 			"AreaProximityEntityData": "It ends the server without its area",
 			"FollowWaypointsEntityData": "It ends the server without its waypoints",
 			"FriendZoneEntityData": "Nobody can spawn without its zones",
 			"GunMasterKillCounterEntityData": "It ends the server without its levels",
-			"SyncedSequenceEntityData": "It doesn't move anything for the players",
 			"TerrainEntityData": "The game keeps one for the whole level, and ends when the object goes away",
 			"WaterEntityData": "The game keeps one for the whole level, and ends when the object goes away"
 		},
@@ -47,7 +45,6 @@
 			"FriendZoneEntityData": "Nobody can spawn without its zones",
 			"GunMasterKillCounterEntityData": "It ends the server without its levels",
 			"PredestructionEntityData": "It removes itself, and that ends the game when an object has it",
-			"SyncedSequenceEntityData": "It doesn't move anything for the players",
 			"TerrainEntityData": "The game keeps one for the whole level, and ends when the object goes away",
 			"VeniceExplosionEntityData": "It removes itself, and that ends the game when an object has it",
 			"WaterEntityData": "The game keeps one for the whole level, and ends when the object goes away"

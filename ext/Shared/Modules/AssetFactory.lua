@@ -787,6 +787,8 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		if not s_Ok then
 			return nil, 'connection ' .. i .. ' (' .. tostring(l_C.kind) .. ') refused: ' .. tostring(s_ConnErr)
 		end
+
+		EbxEdits.LinkSyncedSequence(s_Blueprint, s_Source)
 	end
 
 	local s_Problem = SingleLinks.Problem({ s_Blueprint })

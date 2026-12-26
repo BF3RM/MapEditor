@@ -1242,11 +1242,38 @@ function NewElement(p_Owner, p_Array, p_Field, p_Element, p_Copies)
 	return AssignFields(s_New, s_Constructor.typeInfo, p_Element.fields, p_Copies)
 end
 
+---The server names a Synced Sequence by its data when it starts it. A client finds it only when a link or an event goes to it
+---and it says that it takes events. So each one in the game does, and is the target of a link without a source.
+function EbxEdits.LinkSyncedSequence(p_Owner, p_Container)
+	if not p_Container:Is('SyncedSequenceEntityData') then
+		return
+	end
+
+	EbxEdits.RaiseFlag(p_Container, 'isEventConnectionTarget', Realm.Realm_ClientAndServer)
+
+	for i, l_Link in ipairs(p_Owner.linkConnections) do
+		if l_Link.target ~= nil and l_Link.target.instanceGuid == p_Container.instanceGuid then
+			-- After a restart of the round the level has the object again, as a new container.
+			l_Link.target = p_Container
+			p_Owner.linkConnections[i] = l_Link
+			return
+		end
+	end
+
+	local s_Link = LinkConnection()
+	s_Link.target = p_Container
+	p_Owner.linkConnections:add(s_Link)
+end
+
 -- New ends must be registered as receivers, a wire to the owner's descriptor needs its interface bridge
 -- (FullEntityBus) and a networked event needs a network id for its bus (ServerEntityFactory, ClientEntityFactory).
 local function MarkConnection(p_Owner, p_Connection, p_TypeName)
 	if p_Connection.target:Is('GameObjectData') then
 		EbxEdits.RaiseFlag(p_Connection.target, TARGET_FLAGS[p_TypeName], Realm.Realm_ClientAndServer)
+	end
+
+	if p_Connection.source ~= nil then
+		EbxEdits.LinkSyncedSequence(p_Owner, p_Connection.source)
 	end
 
 	local s_Descriptor = p_Owner:Is('Blueprint') and Blueprint(p_Owner).descriptor or nil

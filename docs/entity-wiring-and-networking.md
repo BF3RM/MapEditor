@@ -122,6 +122,9 @@ Buildings.txt: 278× ev=3 pr=3 | 15× ev=0 pr=3 | 10× ev=3 pr=2 | 9× ev=2 pr=3
 - `CapturePointPrefab`'s inner ROD `91D0D7B6-…` → `ev=3`, `pr=2`
 - `LogicReferenceObjectData 49088C70-…` → `ev=1`
 
+A `SyncedSequenceEntityData` starts on a client only with `isEventConnectionTarget = 2` and as the target of a link or an
+event. In the game each one has the flag, and most have a link without a source. MapEditor adds both with its first wire.
+
 ### 1.4 There is no per-object realm flag
 
 Searched for and **not found**: any ROD/GameObjectData field expressing client-only / server-only.
