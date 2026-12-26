@@ -7,7 +7,7 @@ EBX is a folder with the partitions of the whole game as JSON, from the command 
 
 graph_types.json beside this script has what happened when each type was added to a running game with its default values:
 "networked" are the types that the server sends to the players on their own, and "broken" is why a type never works in a
-place, by place and type.
+place, by place and type. "records" are types that the game never puts in a field and that work there.
 """
 import argparse
 import collections
@@ -230,7 +230,12 @@ def main():
         for place in ('level', 'prefab', 'object'):
             tried['broken'][place][kind] = 'It ends the game of each player'
 
+    records = tried.pop('records')
     table = count(parser.parse_args().ebx, tried['broken']) | tried
+
+    for kind, fields in records.items():
+        for field, types in fields.items():
+            table['records'][kind][field] += types
 
     OUTPUT.write_text('-- Made by tools/graph_types.py\n---@type table<string, any>\nreturn ' + lua(table) + '\n')
 

@@ -450,7 +450,7 @@ return {
 		SequenceEntityData = {
 			PropertyTracks = {
 				'TransformPartPropertyTrackData', 'FloatPropertyTrackData', 'Vec4PropertyTrackData', 'Vec3PropertyTrackData',
-				'BoolPropertyTrackData'
+				'BoolPropertyTrackData', 'TransformPropertyTrackData'
 			},
 		},
 		SoldierEntryComponentData = {
@@ -475,7 +475,7 @@ return {
 			AllowedVehicleList = { 'AllowedVehiclesData' },
 		},
 		SyncedSequenceEntityData = {
-			PropertyTracks = { 'TransformPartPropertyTrackData', 'FloatPropertyTrackData' },
+			PropertyTracks = { 'TransformPartPropertyTrackData', 'FloatPropertyTrackData', 'TransformPropertyTrackData' },
 		},
 		TargetCameraEntityData = {
 			Camera = { 'StaticCameraData' },
