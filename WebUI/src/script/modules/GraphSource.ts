@@ -41,7 +41,8 @@ import {
 	idOf,
 	instanceEdits,
 	instanceOverrides,
-	liveConnections
+	liveConnections,
+	nodeRealm
 } from '@/script/modules/BlueprintGraph';
 import {
 	BlueprintMember,
@@ -53,7 +54,7 @@ import {
 } from '@/script/modules/BlueprintMembers';
 import { gameplay } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
-import { GraphPlace, GraphType, RecordValues, graphTypes, newElement } from '@/script/modules/GraphTypes';
+import { GraphPlace, GraphType, RecordValues, graphTypes, isNetworked, newElement } from '@/script/modules/GraphTypes';
 import {
 	LevelConnection,
 	addLevelConnection,
@@ -129,6 +130,9 @@ export interface GraphSource {
 	/** Puts an object below another one, for objects that are parts. */
 	move(id: string, holder: string): Promise<void>;
 }
+
+// EventConnectionTargetType_Server
+const SERVER_ROUTE = 3;
 
 /**
  * What a graph shows and how an edit in it is kept. The graph editor and its Details know nothing else about where the
@@ -231,6 +235,21 @@ export class GraphSource {
 	/** What Details says about an object. */
 	hintOf(_component: BlueprintComponent): string {
 		return '';
+	}
+
+	/** What Details says about a wire. In the editor a player has the networked objects apart from the rest of their prefab or
+	 * object, so a wire between the two does nothing for him. */
+	wireHint(wire: BlueprintConnection): string {
+		if (this.place !== 'prefab' && this.place !== 'object') return '';
+
+		const [source, target] = [wire.source, wire.target].map((end) =>
+			this.components.find((component) => component.id === idOf(end.instanceGuid))
+		);
+		if (!source || !target || !isNetworked(source.typeName) || isNetworked(target.typeName)) return '';
+
+		const isServerOnly =
+			wire.targetType === SERVER_ROUTE || nodeRealm(target, this.overridesOf(target.id)) === 'Server';
+		return isServerOnly ? '' : 'Works in Test Build, not in the editor.';
 	}
 
 	/** The types that the author can add while this object is selected. */

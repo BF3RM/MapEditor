@@ -15,6 +15,7 @@ export type GraphPlace = 'level' | 'prefab' | 'object' | 'vehicle';
 export interface GraphTypeTable extends Record<GraphPlace, { used: string[]; others: string[] }> {
 	vehiclePart: Record<string, string[]>;
 	needs: Record<string, string[]>;
+	networked: string[];
 	/** The types of the records that the game puts in a reference field or a list of them, by type and field. */
 	records: Record<string, Record<string, string[]>>;
 }
@@ -53,6 +54,11 @@ export function graphTypes(place: GraphPlace): GraphType[] {
 	if (!table) return [];
 	const { used, others } = table[place];
 	return [...choices(used, true), ...choices(others, false)];
+}
+
+/** Whether the server sends the objects of a type to the players on their own. */
+export function isNetworked(type: string): boolean {
+	return !!state.table && state.table.networked.includes(type);
 }
 
 /** The parts that a part of a vehicle can carry. */

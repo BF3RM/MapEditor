@@ -59,6 +59,7 @@
 				</div>
 				<div class="muted">{{ routeHint(wire.targetType) }}</div>
 			</template>
+			<div v-if="editor.source.wireHint(wire)" class="muted">{{ editor.source.wireHint(wire) }}</div>
 			<template v-if="siblings.length > 1">
 				<div class="caption">
 					<span

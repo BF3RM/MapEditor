@@ -125,6 +125,9 @@ Buildings.txt: 278× ev=3 pr=3 | 15× ev=0 pr=3 | 10× ev=3 pr=2 | 9× ev=2 pr=3
 A `SyncedSequenceEntityData` starts on a client only with `isEventConnectionTarget = 2` and as the target of a link or an
 event. In the game each one has the flag, and most have a link without a source. MapEditor adds both with its first wire.
 
+In the editor a client has the networked objects of a prefab or a placed object apart from its other parts. A wire from such an
+object to another part works in Test Build and in a built mod, and not in the editor. The Details of such a wire say so.
+
 ### 1.4 There is no per-object realm flag
 
 Searched for and **not found**: any ROD/GameObjectData field expressing client-only / server-only.

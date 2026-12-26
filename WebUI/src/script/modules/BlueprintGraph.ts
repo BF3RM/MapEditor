@@ -485,7 +485,7 @@ function nodeValues(
 }
 
 // The instance's own Realm, where its type has one. Realm_None and unknown values show nothing.
-function nodeRealm(component: BlueprintComponent, overrides: any): GraphNode['realm'] {
+export function nodeRealm(component: BlueprintComponent, overrides: any): GraphNode['realm'] {
 	const field = component.instance && component.instance.fields.realm;
 	if (!field) {
 		return undefined;
