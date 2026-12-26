@@ -85,6 +85,10 @@ python3 tools/content_packs/prepare_editor.py --expansions xp5_001
 
 Then install the mod again and restart the server. Later runs keep the copies, `--expansions none` removes them.
 `MAPEDITOR_EXPANSIONS=xp5_001` does the same where a script runs `prepare_editor.py`, as in vu-devenv.
+A release cannot build copies. It comes with a list of the buildings in every level and refuses every extra bundle
+that shares one with the level or another source. Use another level as the source, or set the server up from the
+source code as in section 1.
+
 The generated files are local to the editor. Keep them out of gameplay packages and source control.
 
 ## 5. Save and export
