@@ -21,7 +21,7 @@
 				:item="item"
 				:active="active"
 				@click.native="onClick(item)"
-				:size-dependencies="[item.expanded, leftOutOf(item)]"
+				:size-dependencies="[item.expanded, leftOutOf(item), missingVariationOf(item)]"
 				:min-item-size="20"
 			>
 				<div :class="'log-wrapper LogLevel-' + logLevelDict[item.level]">
@@ -33,12 +33,13 @@
 							{{ FormatTime(item.time) }}
 						</span>
 						<span class="log-message">
-							{{ item.message }}
+							{{ messageOf(item) }}
 						</span>
 						<span v-if="leftOutOf(item) === 'kept'" class="link" @click.stop="removeLeftOut(item)">
 							Remove from the project
 						</span>
 						<span v-if="leftOutOf(item) === 'removed'">Removed from the project</span>
+						<span v-if="missingVariationOf(item)" class="link" @click.stop="fixVariation">Fix</span>
 					</div>
 					<div v-if="typeof item.message === 'object'" class="message">
 						{{ FormatTime(item.time) }} [{{ logLevelDict[item.level] }}]
@@ -64,6 +65,7 @@ import { signals } from '@/script/modules/Signals';
 import { ConsoleEntry, IConsoleEntry } from '@/script/types/ConsoleEntry';
 import Search from '@/script/components/widgets/Search.vue';
 import RemoveLeftOutCommand from '@/script/commands/RemoveLeftOutCommand';
+import { groupOf, lineOf, missingVariations } from '@/script/modules/MissingVariations';
 import { LOGLEVEL } from '@/script/types/Enums';
 
 // Collected at module scope so the log keeps growing while the panel is closed and is still
@@ -151,6 +153,20 @@ export default class ConsoleComponent extends EditorComponent {
 
 	leftOutOf(item: ConsoleEntry) {
 		return item.info?.leftOut;
+	}
+
+	/** The objects of the line that still wait for a choice. */
+	missingVariationOf(item: ConsoleEntry) {
+		return item.info?.missingVariation && groupOf(item.info.missingVariation);
+	}
+
+	messageOf(item: ConsoleEntry) {
+		const key = item.info?.missingVariation;
+		return key ? lineOf(item.message, key) : item.message;
+	}
+
+	fixVariation() {
+		missingVariations.open = true;
 	}
 
 	removeLeftOut(item: ConsoleEntry) {

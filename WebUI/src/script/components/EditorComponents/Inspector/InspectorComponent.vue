@@ -112,9 +112,16 @@
 									</span>
 								</div>
 							</div>
-							<div v-if="variations.length > 1" class="field top">
+							<div v-if="variations.length > 1 || missingVariation" class="field top">
 								<span class="label">Variation</span>
 								<div class="variation-list">
+									<div
+										v-if="missingVariation"
+										class="variation-option active"
+										@click="onMissingVariationClick"
+									>
+										{{ missingNameOf(missingVariation) }}, not in this level
+									</div>
 									<div
 										v-for="variation of variations"
 										:key="variation.hash"
@@ -256,6 +263,7 @@ import LinearTransformControl from '@/script/components/controls/LinearTransform
 import { gameplayKind } from '@/script/types/Blueprint';
 import { openingOf } from '@/script/modules/OpenObject';
 import { GameObject } from '@/script/types/GameObject';
+import { missingNameOf, missingVariationOf, missingVariations } from '@/script/modules/MissingVariations';
 import MaterialInspector from './MaterialInspector.vue';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from './EBXComponents/ReferenceProperty.vue';
@@ -295,6 +303,10 @@ export default class InspectorComponent extends EditorComponent {
 	localTransform: LinearTransform = new LinearTransform();
 	pendingTransform: LinearTransform | null = null;
 	filter = { text: '' };
+	/** Changes when a blueprint can have got another variation. */
+	blueprintUpdates = 0;
+
+	missingNameOf = missingNameOf;
 
 	collapsed: { [section: string]: boolean } = {
 		transform: false,
@@ -310,6 +322,7 @@ export default class InspectorComponent extends EditorComponent {
 
 	mounted() {
 		this.connections = [
+			signals.blueprintsRegistered.connect(() => this.blueprintUpdates++),
 			signals.selectionGroupChanged.connect(this.onSelectionGroupChanged.bind(this)),
 			signals.pickedFixedPart.connect((isFixed) => (this.isFixedPart = isFixed)),
 			signals.selectedGameObject.connect(this.onSelection.bind(this)),
@@ -378,12 +391,20 @@ export default class InspectorComponent extends EditorComponent {
 	}
 
 	get variations(): { hash: number; name: string }[] {
-		if (!this.target) {
+		if (!this.target || this.blueprintUpdates < 0) {
 			return [];
 		}
 
 		const bp = window.editor.blueprintManager.getBlueprintByGuid(this.target.blueprintCtrRef.instanceGuid);
 		return bp ? bp.variations : [];
+	}
+
+	get missingVariation() {
+		return this.target ? missingVariationOf(this.objectGuid) : undefined;
+	}
+
+	onMissingVariationClick() {
+		missingVariations.open = true;
 	}
 
 	get variationNames(): string {

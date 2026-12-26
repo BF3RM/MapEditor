@@ -6,11 +6,13 @@
  * EditAssetCommand whose undo ops are built here from the recipe as it was before the edit.
  */
 import Vue from 'vue';
+import type Command from '@/script/libs/three/Command';
 import DeleteGameObjectCommand from '@/script/commands/DeleteGameObjectCommand';
 import EditAssetCommand, { EditAssetExtras } from '@/script/commands/EditAssetCommand';
 import ReplacePrefabCommand from '@/script/commands/ReplacePrefabCommand';
 import SpawnGameObjectCommand from '@/script/commands/SpawnGameObjectCommand';
 import { ListAssetsMessage } from '@/script/messages/MessagesIndex';
+import { plural } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
 import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetVersion, signals } from '@/script/modules/Signals';
 import type { BlueprintSource } from '@/script/types/Blueprint';
@@ -340,6 +342,14 @@ export function applyChanges(recipe: IAssetRecipe, use: GameObject, changes: Pre
 	const ops = changes.map(({ op }) => op);
 	const name = 'Apply ' + changeName(changes);
 	execute(recipe, ops, undoOpsOf(recipe, ops), name, { use: use.getSpawnData() });
+}
+
+/** Gives parts of a prefab another variation. `others` belong to the same step. */
+export function memberVariationCommand(recipe: IAssetRecipe, keys: string[], variation: number, others: Command[]) {
+	const ops = keys.map((key) => ({ op: 'setMember', key, member: { ...memberOf(recipe, key)!, variation } }));
+	const name = `Change the variation of ${plural(ops.length, 'part')} of ${recipe.name}`;
+
+	return new EditAssetCommand(recipe.name, ops, undoOpsOf(recipe, ops), name, { others });
 }
 
 /** Gives the parts of a placed prefab the state that the prefab has. */

@@ -38,6 +38,8 @@ function ClientTransactionManager:ResetVars()
 	self.m_AwaitingSync = false
 	-- What the last project load left out (LeftOutObjects.m_Lines), nil until it has ended.
 	self.m_RefusedInLoad = nil
+	-- The objects whose variation the level does not have, as JSON (MissingVariations), and whether this author brought them.
+	self.m_MissingVariations = { groups = '[]', isOwn = true }
 	self.m_LastTransactionId = 0 -- Last synced transaction
 	self.m_CommandActionResults = {}
 	self.m_ExecutedCommandActions = {}
@@ -60,6 +62,7 @@ function ClientTransactionManager:RegisterEvents()
 	NetEvents:Subscribe('ServerTransactionManager:CommandRefused', self, self.OnServerCommandRefused)
 	NetEvents:Subscribe('ServerTransactionManager:SyncClientContext', self, self.OnSyncClientContext)
 	NetEvents:Subscribe('LeftOutObjects:Line', self, self.OnLeftOutLine)
+	NetEvents:Subscribe('MissingVariations:Groups', self, self.OnMissingVariations)
 end
 
 ---@param p_Message Message
@@ -404,6 +407,21 @@ function ClientTransactionManager:ReportRefusedInLoad()
 
 	for _, l_Text in ipairs(s_Texts) do
 		WebUpdater:AddUpdate('CommandRefused', { type = CommandActionType.SpawnGameObjectCommand, reason = l_Text, leftOut = s_Lines[l_Text] })
+	end
+end
+
+---@param p_Groups string JSON
+---@param p_Author string|nil the player whose command changed them. Nil when a load did.
+function ClientTransactionManager:OnMissingVariations(p_Groups, p_Author)
+	local s_IsOwn = p_Author == nil or p_Author == PlayerManager:GetLocalPlayer().name
+	self.m_MissingVariations = { groups = p_Groups, isOwn = s_IsOwn }
+	self:ReportMissingVariations()
+end
+
+---A page that boots later asks for them.
+function ClientTransactionManager:ReportMissingVariations()
+	if WebUpdater.m_TakesResponses then
+		WebUpdater:AddUpdate('SetMissingVariations', self.m_MissingVariations)
 	end
 end
 

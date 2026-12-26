@@ -11,6 +11,7 @@ import type { Panel } from '@/script/modules/DockLayout';
 import type { GameplayRow, GameplayTarget } from '@/script/modules/Gameplay';
 import type { AnimationInspection } from '@/script/modules/RimeRequests';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
+import type { MissingVariation } from '@/script/modules/MissingVariations';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 
 export interface MapStatus {
@@ -137,6 +138,8 @@ export const signals = {
 	commandRefused: new Signal<(refusal: ICommandRefusal) => void>(),
 	// An author took objects that the level could not load out of the project, or put them back.
 	setLeftOut: new Signal<(line: { reason: string; leftOut: 'kept' | 'removed' }) => void>(),
+	// The objects whose variation the level does not have (modules/MissingVariations.ts). isOwn: this author brought them.
+	setMissingVariations: new Signal<(groups: MissingVariation[], isOwn: boolean) => void>(),
 	// Editor knobs the ext pushes on UI init (component add allowlist, ...).
 	setEditorConfig: new Signal<(config: IEditorConfig) => void>(),
 	// Editor-authored blueprint assets (ext AssetManager): recipes pushed on join and on every change.

@@ -506,6 +506,7 @@ function MapEditorClient:OnUIReloaded()
 	Editor:InitializeUIData(ClientTransactionManager:GetExecutedCommandActions())
 	UIManager:OnUIReloaded()
 	ClientTransactionManager:ReportRefusedInLoad()
+	ClientTransactionManager:ReportMissingVariations()
 	TerrainBrush:OnUIReady()
 end
 

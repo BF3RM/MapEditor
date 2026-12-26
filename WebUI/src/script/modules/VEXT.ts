@@ -111,6 +111,16 @@ export default class VEXTInterface {
 				}
 			},
 			SetLeftOut: signals.setLeftOut.emit,
+			SetMissingVariations: ({ groups, isOwn }: { groups: string; isOwn: boolean }) =>
+				signals.setMissingVariations.emit(
+					asList(JSON.parse(groups)).map((group) => ({
+						...group,
+						variations: asList(group.variations),
+						guids: asList(group.guids),
+						members: asList(group.members)
+					})),
+					isOwn
+				),
 			SetAssets: (payload: any) =>
 				signals.setAssets.emit({
 					full: payload?.full === true,

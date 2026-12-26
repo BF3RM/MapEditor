@@ -1,4 +1,4 @@
-import { searchCatalog } from './AssetCatalog';
+import { searchWhenIndexed } from './AssetCatalog';
 import type { CatalogItem } from './AssetCatalog';
 import { createVehicle, createWeapon } from './Gameplay';
 import type { GameplayRow, GameplayTarget } from './Gameplay';
@@ -19,30 +19,22 @@ export interface Creation {
 }
 
 const mostVehicles = 500;
-const indexWait = 2000;
 // What enemies shoot at in single player.
 const targetPath = /dummy/i;
 
-async function installedVehicles(): Promise<CatalogItem[]> {
-	const query = { search: '', offset: 0, limit: mostVehicles, category: '', type: 'VehicleBlueprint' };
-	const { items, indexing } = await searchCatalog(query);
-	if (items.length || !indexing) return items;
-	await new Promise((resolve) => window.setTimeout(resolve, indexWait));
-	return installedVehicles();
-}
-
 // The level that the game loads it from.
-function levelOf({ source }: CatalogItem) {
+export function levelOf({ source }: CatalogItem) {
 	return source.split('/').pop()!.toUpperCase();
 }
 
-function placeOf(level: string, maps: Record<string, string>) {
+export function placeOf(level: string, maps: Record<string, string>) {
 	if (maps[level]) return maps[level];
 	return level.startsWith('COOP_') ? 'co-op' : level.startsWith('SP_') ? 'single player' : level;
 }
 
 async function readVehicles(): Promise<GameplayRow[]> {
-	const items = (await installedVehicles()).filter(({ vehicle }) => vehicle);
+	const query = { search: '', offset: 0, limit: mostVehicles, category: '', type: 'VehicleBlueprint' };
+	const items = (await searchWhenIndexed(query)).filter(({ vehicle }) => vehicle);
 	const { names, maps } = await window.vext.request<{ names: string[]; maps: Record<string, string> }>('GameNames', {
 		identifiers: items.map(({ vehicle }) => vehicle!.identifier)
 	});

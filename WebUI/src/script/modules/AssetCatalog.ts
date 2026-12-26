@@ -49,6 +49,9 @@ export interface CatalogQuery {
 	category: string;
 	// An empty type matches every type in the category.
 	type: string;
+	// The instances of the meshes of an object: only the object variations that one level has for all of them, with that
+	// level as their source.
+	meshes?: string[];
 }
 
 // The blueprint types the editor spawns.
@@ -96,4 +99,15 @@ export async function searchCatalog(query: CatalogQuery): Promise<CatalogPage> {
 	}
 
 	return page;
+}
+
+const INDEX_WAIT_MS = 2000;
+
+/** The first page of a query, once the catalog of the game is there. */
+export async function searchWhenIndexed(query: CatalogQuery): Promise<CatalogItem[]> {
+	const { items, indexing } = await searchCatalog(query);
+	if (items.length || !indexing) return items;
+
+	await new Promise((resolve) => window.setTimeout(resolve, INDEX_WAIT_MS));
+	return searchWhenIndexed(query);
 }
