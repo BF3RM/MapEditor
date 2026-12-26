@@ -164,9 +164,6 @@ function BuildTest:Refusal()
 	local s_Build = self.m_Build
 	local s_Header = ProjectManager.m_CurrentProjectHeader
 
-	if self.m_State ~= '' then
-		return 'A Test Build is already running.'
-	end
 	if self.m_ClearOnDestroy then
 		return 'The extension reloaded during this level. Reload the level before testing.'
 	end
@@ -216,7 +213,22 @@ function BuildTest:SendStatus(p_Player, p_Status, p_Message)
 	end
 end
 
+---Tells a player which part of a Test Build runs.
+function BuildTest:SendState(p_Player)
+	if self.m_State == 'testing' then
+		self:SendStatus(p_Player, 'testing', 'Switch to playing mode to spawn. Editing, saving and building wait until Return to Editing.')
+	else
+		self:SendStatus(p_Player, self.m_State == 'returning' and 'returning' or 'starting')
+	end
+end
+
 function BuildTest:OnStart(p_Player)
+	-- Two authors can press at the same time. An error would end the start for the client of the second one.
+	if self.m_State ~= '' then
+		self:SendState(p_Player)
+		return
+	end
+
 	local s_Refusal, s_NeedsBuild = self:Refusal()
 	if s_Refusal then
 		self:SendStatus(p_Player, s_NeedsBuild and 'unbuilt' or 'error', s_Refusal)
@@ -387,13 +399,11 @@ end
 
 ---A client is in the level: after each level load, and when a player joins during the test.
 function BuildTest:OnClientReady(p_Player)
-	if self.m_State == 'testing' then
-		if p_Player.name == self.m_Author then
-			self:ChooseSide(p_Player)
-		end
-		self:SendStatus(p_Player, 'testing', 'Switch to playing mode to spawn. Editing, saving and building wait until Return to Editing.')
-	elseif self.m_State ~= '' then
-		self:SendStatus(p_Player, self.m_State == 'returning' and 'returning' or 'starting')
+	if self.m_State == 'testing' and p_Player.name == self.m_Author then
+		self:ChooseSide(p_Player)
+	end
+	if self.m_State ~= '' then
+		self:SendState(p_Player)
 	end
 end
 
