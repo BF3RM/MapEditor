@@ -28,7 +28,7 @@ DataBaseManager = { SaveProject = function(_, _, _, mode, required, records)
 	saved, bundles = records, required
 	return true
 end, GetProjectHeaders = noop }
-GameObjectManager = { m_GameObjects = {} }
+GameObjectManager = { m_GameObjects = {}, m_Placeholders = {} }
 GameObjectSaveData = function(o) return { GetAsTable = function() return o end } end
 
 local tx = dofile('ext/Server/ServerTransactionManager.lua')
@@ -144,6 +144,24 @@ assert(#saved == 1 and saved[1] == child)
 project:CreateAndExecuteImitationCommands({})
 assert(not next(tx.m_PendingProjectRecords))
 print('PASS: detached child metadata survives resave without spawning a second object')
+
+-- A prefab over the entity limit is a marker: the edits of its parts, and of their parts, stay in the save
+-- while it is there. A prefab with real parts saves those itself.
+local prefab = {guid = 'PREFAB', origin = 2, IsUserModified = function() return true end}
+local part = {guid = 'part', origin = 3, isDeleted = true, parentData = {guid = 'prefab'}}
+local nested = {guid = 'nested', origin = 3, parentData = {guid = 'part'}}
+for _, scenario in ipairs({ {true, true, 3}, {false, true, 1}, {false, false, 0} }) do
+	tx:RegisterVars()
+	GameObjectManager.m_Placeholders = {PREFAB = scenario[1] and prefab or nil}
+	GameObjectManager.m_GameObjects = {scenario[2] and prefab or nil}
+	project:CreateAndExecuteImitationCommands({{guid = 'prefab', origin = 2}, part, nested})
+	tx.m_PendingProjectRecords, tx.m_LoadingInProgress = {}, false
+	project:SaveProjectCoroutine({projectName = 'marker'})
+	project:SaveProjectCoroutine({projectName = 'marker again'})
+	assert(#saved == scenario[3])
+end
+GameObjectManager.m_GameObjects, GameObjectManager.m_Placeholders = {}, {}
+print('PASS: a marker keeps the edited parts of its prefab')
 
 UpdatePass = { UpdatePass_PreSim = 1 }
 ServerTransactionManager = tx
