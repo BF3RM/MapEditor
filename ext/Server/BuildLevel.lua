@@ -1386,6 +1386,10 @@ function BuildLevel.Prepare(p_Save)
 		table.insert(s_Problems, l_Problem)
 	end
 
+	for _, l_Problem in ipairs(VehicleNeeds:Problems()) do
+		table.insert(s_Problems, l_Problem)
+	end
+
 	for _, l_List in ipairs({ s_Rods, s_Vanilla }) do
 		for _, l_Prefab in ipairs(l_List) do
 			local s_Guid = l_Prefab.id or l_Prefab.guid

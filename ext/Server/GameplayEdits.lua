@@ -1008,11 +1008,6 @@ function GameplayEdits:Edit(p_Args, p_Author)
 
 	local s_Owner = { partition = tostring(p_Args.partition):lower(), instance = tostring(p_Args.instance):lower() }
 	local s_Holding, s_Whole = self:HoldingValue(s_Owner, p_Args.field)
-	local s_Refusal = VehicleRecords:Refusal(s_Owner, p_Args.field, s_Value)
-
-	if s_Refusal ~= nil then
-		return nil, s_Refusal
-	end
 
 	if s_Whole ~= nil then
 		m_SetPart(s_Whole, s_Holding, p_Args.field, s_Value)
@@ -1074,6 +1069,7 @@ function GameplayEdits:Edit(p_Args, p_Author)
 	end
 
 	s_New.conflict = nil
+	s_New.held = nil
 	s_New.loaded = nil
 	s_New.missing = nil
 	s_New.clientError = nil
@@ -2314,6 +2310,16 @@ function GameplayEdits:Request(p_Player, p_Args)
 		return self:Read(p_Args.targets)
 	elseif p_Args.op == 'set' then
 		local s_Error = self:Set(p_Args.steps, p_Args.undo == true)
+
+		if s_Error == nil then
+			s_Error = self:VehicleProblem()
+
+			if s_Error ~= nil then
+				self:Run(p_Args.steps, p_Args.undo and 'after' or 'before')
+				self:HoldVehicles()
+			end
+		end
+
 		self:Flush()
 
 		return s_Error == nil and {} or nil, s_Error
@@ -2334,11 +2340,14 @@ function GameplayEdits:Request(p_Player, p_Args)
 		s_Result, s_Error = nil, tostring(s_Result)
 	end
 
-	if not s_Result then
+	local s_Problem = s_Result and self:VehicleProblem() or nil
+
+	if not s_Result or s_Problem ~= nil then
 		s_Op:Revert()
+		self:HoldVehicles()
 		self:Flush()
 
-		return nil, m_FirstLine(s_Error or 'The server couldn\'t do this.')
+		return nil, m_FirstLine(s_Problem or s_Error or 'The server couldn\'t do this.')
 	end
 
 	self:Flush()
@@ -2510,6 +2519,7 @@ function GameplayEdits:Reconcile(p_Change)
 	p_Change.missing = nil
 	p_Change.conflict = nil
 	p_Change.loaded = nil
+	p_Change.held = nil
 	p_Change.clientError = nil
 	p_Change.clientErrorPlayer = nil
 
@@ -2652,12 +2662,144 @@ function GameplayEdits:OnLevelLoaded()
 		self:Reconcile(self.m_Changes[l_Id])
 	end
 
+	self:HoldVehicles()
 	self:Flush()
 	self:PushChanges()
 end
 
 function GameplayEdits:OnLevelDestroy()
 	self.m_Waiting = {}
+end
+
+---The blueprints of the vehicles that the project changes or adds.
+---@return DataContainer[]
+function GameplayEdits:Vehicles()
+	local s_Vehicles, s_IsThere = {}, {}
+
+	local function Add(p_Vehicle)
+		local s_Guid = p_Vehicle ~= nil and tostring(p_Vehicle.instanceGuid) or nil
+
+		if s_Guid ~= nil and not s_IsThere[s_Guid] and p_Vehicle:Is('VehicleBlueprint') then
+			s_IsThere[s_Guid] = true
+			table.insert(s_Vehicles, VehicleBlueprint(p_Vehicle))
+		end
+	end
+
+	for _, l_Entry in ipairs(self.m_Duplicates) do
+		Add(l_Entry.vehicle ~= nil and EbxEdits.Find(l_Entry.vehicle) or nil)
+	end
+
+	for _, l_Change in pairs(self.m_Changes) do
+		Add(l_Change.kind == 'vehicle' and self.m_Copies[l_Change.instance] == nil and m_PrimaryOf(l_Change.partitionGuid) or nil)
+	end
+
+	return s_Vehicles
+end
+
+---Takes changes of a vehicle out of the game. The project keeps them.
+---@param p_Changes table[] in the order of m_Order
+function GameplayEdits:HoldChanges(p_Changes, p_Vehicle, p_Problem)
+	for i = #p_Changes, 1, -1 do
+		local s_State = m_Copy(p_Changes[i])
+		s_State.held = { vehicle = p_Vehicle.name, problem = p_Problem }
+		s_State.conflict = 'Not used: ' .. p_Problem
+		s_State.loaded = s_State.stock
+		self:SetState(s_State.id, s_State)
+	end
+end
+
+---After a load: a vehicle of an older project can lack something without which the game ends. It then has none of its changes.
+function GameplayEdits:HoldVehicles()
+	for _, l_Vehicle in ipairs(self:Vehicles()) do
+		local s_Problem = VehicleNeeds:Problem(l_Vehicle)
+
+		if s_Problem ~= nil then
+			local s_IsOfVehicle, s_Changes = {}, {}
+
+			for _, l_Record in ipairs(VehicleRecords:Tree(EbxEdits.Reference(l_Vehicle)) or {}) do
+				s_IsOfVehicle[l_Record.instance] = true
+			end
+
+			for _, l_Id in ipairs(self.m_Order) do
+				local s_Change = self.m_Changes[l_Id]
+
+				if s_Change.kind == 'vehicle' and s_Change.scope ~= 'note' and s_Change.conflict == nil and s_IsOfVehicle[s_Change.instance] then
+					table.insert(s_Changes, s_Change)
+				end
+			end
+
+			self:HoldChanges(s_Changes, l_Vehicle, s_Problem)
+			VehicleNeeds:Tell(l_Vehicle, s_Problem)
+		end
+	end
+end
+
+---Uses the changes of HoldVehicles when their vehicles now have what they need.
+function GameplayEdits:ApplyHeld()
+	local s_Held = {}
+
+	for _, l_Id in ipairs(self.m_Order) do
+		local s_Change = self.m_Changes[l_Id]
+
+		if s_Change.held ~= nil then
+			s_Held[s_Change.held.vehicle] = s_Held[s_Change.held.vehicle] or {}
+			table.insert(s_Held[s_Change.held.vehicle], s_Change)
+			self:Reconcile(s_Change)
+		end
+	end
+
+	for _, l_Vehicle in ipairs(next(s_Held) ~= nil and self:Vehicles() or {}) do
+		local s_Changes = s_Held[l_Vehicle.name]
+		local s_Problem = s_Changes ~= nil and VehicleNeeds:Problem(l_Vehicle) or nil
+
+		if s_Problem ~= nil then
+			self:HoldChanges(s_Changes, l_Vehicle, s_Problem)
+		end
+	end
+end
+
+---@return table[] { vehicle, problem }
+function GameplayEdits:HeldVehicles()
+	local s_Vehicles, s_IsThere = {}, {}
+
+	for _, l_Id in ipairs(self.m_Order) do
+		local s_Held = self.m_Changes[l_Id].held
+
+		if s_Held ~= nil and not s_IsThere[s_Held.vehicle] then
+			s_IsThere[s_Held.vehicle] = true
+			table.insert(s_Vehicles, s_Held)
+		end
+	end
+
+	return s_Vehicles
+end
+
+---Why the vehicles of the project cannot stay as the last writes left them, or nil.
+---@return string|nil
+function GameplayEdits:VehicleProblem()
+	if not self.m_HasVehicleChanges then
+		return nil
+	end
+
+	local s_Ok, s_Result = pcall(WithLuaCollectorPaused, function()
+		-- The author can have added what the held changes need.
+		self:ApplyHeld()
+
+		for _, l_Vehicle in ipairs(self:Vehicles()) do
+			local s_Problem = VehicleNeeds:Problem(l_Vehicle)
+
+			if s_Problem ~= nil then
+				return s_Problem
+			end
+		end
+	end)
+
+	if not s_Ok then
+		m_Logger:Error('Could not check the vehicles: ' .. tostring(s_Result))
+		return m_FirstLine(s_Result)
+	end
+
+	return s_Result
 end
 
 -- The records of the copies and new records for the project save.
@@ -2939,6 +3081,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 		end
 	end
 
+	self:HoldVehicles()
 	self:Flush()
 	self:PushChanges()
 	self:PushCopyErrors()

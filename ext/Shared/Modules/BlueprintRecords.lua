@@ -142,6 +142,20 @@ local function m_WriteByReplacement(p_Blueprint, p_Path, p_Value)
 	return s_Copy ~= nil, s_ReplaceWhy
 end
 
+---Why a vehicle cannot have p_New in place of p_Current as its shared records, or nil.
+local function m_VehicleProblem(p_Blueprint, p_Current, p_New)
+	local s_Records = GameObject.RecordsWithLayer(p_New, {})
+
+	-- The blueprint still has the values of the dropped ones.
+	for l_Id, l_Record in pairs(p_Current) do
+		if p_New[l_Id] == nil and l_Record.op == 'set' then
+			table.insert(s_Records, { op = 'set', path = l_Record.path, value = l_Record.stock })
+		end
+	end
+
+	return VehicleNeeds:ProblemWith(p_Blueprint, s_Records)
+end
+
 ---Makes the shared records of a blueprint exactly p_Records. A changed set record is written onto the blueprint by
 ---replacement, and a dropped one writes its stock value back. Add and remove records only change what the instances'
 ---clones get, and for a networked blueprint what a build has, because the running level has no clones of one.
@@ -172,6 +186,16 @@ function BlueprintRecords:SetBlueprintRecords(p_BlueprintGuid, p_Records)
 
 	for l_Id, _ in pairs(p_Records) do
 		s_Ids[l_Id] = true
+	end
+
+	local s_Problem = not SharedUtils:IsClientModule() and m_VehicleProblem(s_Blueprint, s_Current, p_Records) or nil
+
+	for l_Id, _ in pairs(s_Problem ~= nil and s_Ids or {}) do
+		s_Failed[l_Id] = s_Problem
+	end
+
+	if s_Problem ~= nil then
+		return s_Failed, false
 	end
 
 	for l_Id, _ in pairs(s_Ids) do
@@ -471,8 +495,16 @@ function BlueprintRecords:RestoreBlueprintLayer(p_Records)
 	end
 
 	for l_BpGuid, l_Records in pairs(s_ByBlueprint) do
-		for l_Id, l_Why in pairs((self:SetBlueprintRecords(l_BpGuid, l_Records))) do
-			table.insert(s_Errors, 'Couldn\'t restore the shared record ' .. tostring(l_Id) .. ': ' .. tostring(l_Why))
+		local s_Blueprint = ResourceManager:SearchForInstanceByGuid(Guid(l_BpGuid))
+		local s_Problem = m_VehicleProblem(s_Blueprint, self:GetBlueprintOverrides(l_BpGuid), l_Records)
+
+		if s_Problem ~= nil then
+			VehicleNeeds:Tell(VehicleBlueprint(s_Blueprint), s_Problem)
+			table.move(EbxEdits.Ordered(l_Records), 1, GetLength(l_Records), #self.m_Kept + 1, self.m_Kept)
+		else
+			for l_Id, l_Why in pairs((self:SetBlueprintRecords(l_BpGuid, l_Records))) do
+				table.insert(s_Errors, 'Couldn\'t restore the shared record ' .. tostring(l_Id) .. ': ' .. tostring(l_Why))
+			end
 		end
 	end
 

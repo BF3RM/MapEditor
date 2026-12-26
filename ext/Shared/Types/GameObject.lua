@@ -743,6 +743,14 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 		end
 	end
 
+	if s_Networked and not SharedUtils:IsClientModule() then
+		local s_Problem = VehicleNeeds:ProblemOfObject(self, s_Records)
+
+		if s_Problem ~= nil then
+			return false, s_Problem
+		end
+	end
+
 	-- A placeholder has no entities by design (its blueprint faults when instantiated), and a networked entity cannot be
 	-- built from a runtime copy (docs/bake-pipeline.md section 11): their records are kept for the save and the build.
 	if self.isPlaceholder or s_Networked or GameObjectManager:IsModeObject(self) then

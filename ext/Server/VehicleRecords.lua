@@ -303,22 +303,6 @@ function VehicleRecords:Original(p_Vehicle, p_Done)
 	table.insert(self.m_WaitingForCopies, { done = p_Done, blueprint = s_Original })
 end
 
----Why a vehicle cannot have a value, or nil. The game stops when a vehicle without its first seat spawns.
-function VehicleRecords:Refusal(p_Target, p_Field, p_Value)
-	if p_Field ~= 'Excluded' or p_Value ~= true or not EbxEdits.Find(p_Target):Is('EntryComponentData') then
-		return nil
-	end
-
-	local s_Seat = p_Target.instance
-	local s_Entry = GameplayEdits:EntryOf(s_Seat)
-	local s_Partition = ResourceManager:FindDatabasePartition(Guid(p_Target.partition))
-	local s_Vehicle = s_Entry ~= nil and s_Entry.vehicle or
-		s_Partition ~= nil and s_Partition.primaryInstance ~= nil and EbxEdits.Reference(s_Partition.primaryInstance)
-	local s_Seats = s_Vehicle and self:Blueprint(s_Vehicle) ~= nil and self:Records(s_Vehicle, 'EntryComponentData') or {}
-
-	return s_Seats[1] ~= nil and s_Seats[1].instance == s_Seat and 'You can\'t remove the first seat.' or nil
-end
-
 -- ---------------------------------------------------------------------------------------------
 -- Exchange
 

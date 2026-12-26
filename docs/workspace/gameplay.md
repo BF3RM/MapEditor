@@ -153,12 +153,15 @@ The vehicle document works like the weapon document (section 4): a list of pages
 
 **A vehicle that hovers.** Any vehicle can fly like the drone MAV. On a level that has the MAV:
 
-1. Open the graph of the MAV. Select both engines in the list, the second one with Ctrl+click, and press Ctrl+C. Open the graph of your vehicle, select Body, press Ctrl+V and remove the old engine.
-2. Select **Vehicle Config**. Add two elements to **Stabilizers**, one with SPPitchAngle and one with SPRollAngle, each with Strength 10 and **Advanced** on. Do this before anybody gets in: the game crashes when these engines run without a stabilizer. Set **Gravity Modifier** to 1 and turn off **Use Gearbox**. With the gearbox the key for down moves the vehicle up. Set **Center Of Mass Handling Offset** to minus **Center Of Mass**, else the vehicle leans while it flies.
-3. Select **Motion Damping** and set **Linear Modifier** to 1, 1, 1. Without it the vehicle never slows down. A higher number makes it slower.
-4. Select the first seat. At **Input Concept Definition** choose **Clear**, then **Set** and `venicemavinputconcepts`. The player then flies with W, A, S and D, turns with the mouse, and goes up with Space and down with Ctrl.
+1. Open the graph of your vehicle and select **Vehicle Config**. Add two elements to **Stabilizers**, one with SPPitchAngle and one with SPRollAngle, each with Strength 10 and **Advanced** on. The editor refuses the engines of the MAV in a vehicle without stabilizers.
+2. Open the graph of the MAV. Select both engines in the list, the second one with Ctrl+click, and press Ctrl+C. In the graph of your vehicle, select Body, press Ctrl+V and then remove the old engine.
+3. Select **Vehicle Config** again. Set **Gravity Modifier** to 1 and turn off **Use Gearbox**. With the gearbox the key for down moves the vehicle up. Set **Center Of Mass Handling Offset** to minus **Center Of Mass**, else the vehicle leans while it flies.
+4. Select **Motion Damping** and set **Linear Modifier** to 1, 1, 1. Without it the vehicle never slows down. A higher number makes it slower.
+5. Select the first seat. At **Input Concept Definition** choose **Replace** and `venicemavinputconcepts`. The player then flies with W, A, S and D, turns with the mouse, and goes up with Space and down with Ctrl.
 
 **SP Forward Strength**, **SP Sideways Strength** and **SP Vertical Strength** in the config of the first engine set the speed. **Force Magnitude Multiplier** in that of the second engine sets how fast it turns. If the vehicle hardly turns while it flies, turn off **Enable New Helicopter** there. With the values of a new engine config, that setting cuts the turn to a fifth from 20 km/h on.
+
+**What a vehicle cannot lose.** The game crashes when a vehicle lacks some of its parts or values, for example its first seat, an engine for its wheels, the config of an engine, or the stabilizers of the MAV's engines. The editor refuses each change that takes one of them away, also a paste, an undo and a value of one placed vehicle, and says what is missing. When a project from before has such a vehicle, it spawns without its changes. The project keeps them, the Output Log says what is missing, and they work again as soon as you add it. Until then the level cannot be built. The rules are in `ext/Server/VehicleNeeds.lua`.
 
 **A part that opens with a key.** A door, a flap or a ramp turns on a hinge while a player holds a key:
 
