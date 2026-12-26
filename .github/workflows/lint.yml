@@ -77,6 +77,8 @@ jobs:
         run: lua5.4 tools/e2e/server/failed_command_test.lua
       - name: Asset recipe test
         run: lua5.4 tools/e2e/server/asset_recipe_test.lua
+      - name: Prefab copies test (versions, tags, a deleted pivot)
+        run: lua5.4 tools/e2e/server/prefab_copies_test.lua
       - name: Save-format upgrade test (RealityMod 0.1.1/0.1.2 saves -> 0.1.3)
         run: lua5.4 tools/e2e/server/save_upgrade_test.lua rm-saves/in/map_saves/*.json
       - name: Nearest markers test (a project over the entity limit has thousands)
