@@ -514,7 +514,8 @@ local function HasNoEntity(p_Blueprint, p_IsMade)
 	end
 
 	if SharedUtils:IsClientModule() then
-		return false
+		-- The server sends the entities of a networked blueprint.
+		return p_IsMade and Blueprint(p_Blueprint).needNetworkId
 	end
 
 	-- Both are object blueprints too.
