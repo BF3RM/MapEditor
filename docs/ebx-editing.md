@@ -908,9 +908,9 @@ writes the delete and the records as records on that placement's own copy of the
 record on the copy's `blueprintTransform`: the object's world transform in the frame of its editor
 parent, which is the placement of the blueprint that holds its ReferenceObjectData
 (`ToLocal(world, parent world)`). The editor's own localTransform of such an object is not in that
-frame. A variation is set on the copy's ReferenceObjectData by name hash when the level loads
-(`ProjectLevel.lua`, `variations` of the change), since the ObjectVariation can load after the
-level. A level object that the editor copied for its records (a custom object that keeps the level's
+frame. A variation is set on the copy's ReferenceObjectData when the level loads
+(`ProjectLevel.lua`, `variations` of the change). ProjectLevel finds it by its name, so it is also
+found after a reload of the scripts, when no partition loads again. A level object that the editor copied for its records (a custom object that keeps the level's
 ReferenceObjectData as originalRef) is excluded at its placement the same way. If the level places it
 once, the records go to the level's own ReferenceObjectData instead, which keeps its other values and
 connections, for example the priority of a light. An object that game logic spawns, such as

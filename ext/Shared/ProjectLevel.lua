@@ -34,9 +34,6 @@ local dependencies
 local levelName
 local inserted = false
 
--- Dependency bundles this mod added to the level's bundle list, by lowercase name.
-local insertedBundles = {}
-
 -- The primary LevelData stays loaded across a restart of the same level and keeps the patch, so it is patched
 -- once per load of its partition.
 local levelGuids
@@ -48,12 +45,6 @@ local patched = false
 local subWorldGuids
 local subWorldInserted = false
 local subWorldPatched = false
-
--- Where each ObjectVariation is, by the hash of its name. Kept across level restarts, because the level's bundle stays
--- loaded then and its partitions do not load again.
-local variations = {}
--- The references that wait for a variation, by the same hash.
-local pending = {}
 
 -- Event subscriptions and the bundle hook of the running project, for Stop.
 local subscriptions = {}
@@ -85,20 +76,19 @@ local function Transform(v)
 	return LinearTransform(Vec3(v[1], v[2], v[3]), Vec3(v[4], v[5], v[6]), Vec3(v[7], v[8], v[9]), Vec3(v[10], v[11], v[12]))
 end
 
-local function SetVariation(p_Reference, p_NameHash)
-	-- The plain look.
-	if p_NameHash == 0 then
+---@param p_Name string|nil see VariationName in BuildLevel.lua
+local function SetVariation(p_Reference, p_Name)
+	if not p_Name then return end
+	if p_Name == '' then
 		p_Reference.objectVariation = nil
 		return
 	end
-	local variation = variations[p_NameHash]
-	variation = variation and ResourceManager:FindInstanceByGuid(variation.partition, variation.instance)
+	local variation = ResourceManager:SearchForDataContainer(p_Name)
 	if variation then
 		p_Reference.objectVariation = ObjectVariation(variation)
-		return
+	else
+		print('Could not find the variation ' .. p_Name)
 	end
-	pending[p_NameHash] = pending[p_NameHash] or {}
-	table.insert(pending[p_NameHash], p_Reference)
 end
 
 -- The unlock identifiers with an entry of this mod in the client's menu.
@@ -937,7 +927,6 @@ local function OnLevelDestroy()
 		ProjectLevel.SetUpgradeTables(true)
 	end
 	levelName = nil
-	pending = {}
 	assetPosition = nil
 	assetReady = false
 	assetBus = nil
@@ -1188,14 +1177,11 @@ local function OnLoadBundles(hook, bundles, compartment)
 				listed[other:lower()] = true
 			end
 			local position = i
-			-- A restart keeps the level's bundles and does not come here, but their registries need network ids again.
-			insertedBundles = {}
 			local function Insert(p_Bundle)
 				if not listed[p_Bundle:lower()] then
 					table.insert(bundles, position, p_Bundle)
 					position = position + 1
 					listed[p_Bundle:lower()] = true
-					insertedBundles[p_Bundle:lower()] = true
 				end
 			end
 			if data.terrainBundle then
@@ -1251,13 +1237,6 @@ local function OnPartitionLoaded(partition)
 	elseif data.subWorld and primary:Is('SubWorldData') and SubWorldData(primary).name:lower() == data.subWorld.name:lower() then
 		subWorldGuids = { partition = primary.partitionGuid, instance = primary.instanceGuid }
 		subWorldPatched = false
-	elseif primary:Is('ObjectVariation') then
-		local variation = ObjectVariation(primary)
-		variations[variation.nameHash] = { partition = primary.partitionGuid, instance = primary.instanceGuid }
-		for _, reference in ipairs(pending[variation.nameHash] or {}) do
-			reference.objectVariation = variation
-		end
-		pending[variation.nameHash] = nil
 	end
 end
 
@@ -1360,6 +1339,25 @@ local function CloneBlueprint(p_Reference, p_Object, p_Level)
 	p_Reference.blueprint = clone
 	AddToRegistry(registry, 'blueprintRegistry', clone)
 	KeepMaterials(clone, p_Object)
+end
+
+-- What the scripts knew of the copies before they were reloaded.
+local function RememberCopies()
+	for _, objects in ipairs({ data.vanilla, data.objects }) do
+		for _, object in ipairs(objects) do
+			local copy = object.edits and object.guid and ResourceManager:SearchForInstanceByGuid(Guid(object.guid))
+			if copy then
+				EbxEdits.RememberCopy(copy)
+				KeepMaterials(Blueprint(copy), object)
+			end
+		end
+	end
+	for _, record in ipairs(data.edits or {}) do
+		local copy = record.op == 'duplicate' and EbxEdits.Find({ partition = record.target.partition, instance = record.guid })
+		if copy then
+			EbxEdits.RememberCopy(copy)
+		end
+	end
 end
 
 -- The game cannot follow a link to an object that is not there.
@@ -1506,13 +1504,13 @@ end
 local function ChangePlacedObjects(p_World, p_Level)
 	for _, object in ipairs(data.objects) do
 		local instance = p_World.objects[object.id]
-		if instance and (object.variation ~= 0 or object.edits) then
+		if instance and (object.variation ~= '' or object.edits) then
 			local reference = Find({ PartitionGuid = p_World.partition, InstanceGuid = instance })
 			if not reference then
 				print('Could not find the project object ' .. object.id)
 			else
 				reference = Writable(reference)
-				if object.variation ~= 0 then
+				if object.variation ~= '' then
 					SetVariation(reference, object.variation)
 				end
 				if object.edits then
@@ -1672,13 +1670,11 @@ local function OnRegisterEntityResources()
 		PrintNotApplied(records, missing)
 	end
 	for _, registry in ipairs(dependencies.registries) do
-		if insertedBundles[registry:lower()] then
-			local subWorld = ResourceManager:SearchForDataContainer(registry)
-			if subWorld then
-				ResourceManager:AddRegistry(SubWorldData(subWorld).registryContainer, ResourceCompartment.ResourceCompartment_Game)
-			else
-				print('Could not find the SubWorldData of the dependency ' .. registry)
-			end
+		local subWorld = ResourceManager:SearchForDataContainer(registry)
+		if subWorld then
+			ResourceManager:AddRegistry(SubWorldData(subWorld).registryContainer, ResourceCompartment.ResourceCompartment_Game)
+		else
+			print('Could not find the SubWorldData of the dependency ' .. registry)
 		end
 	end
 	RegisterCopies()
@@ -1927,14 +1923,11 @@ function ProjectLevel.Stop()
 	data = nil
 	levelName = nil
 	inserted = false
-	insertedBundles = {}
 	levelGuids = nil
 	patched = false
 	subWorldGuids = nil
 	subWorldInserted = false
 	subWorldPatched = false
-	variations = {}
-	pending = {}
 	materials = {}
 	edits = {}
 	waiting = {}
@@ -1998,6 +1991,7 @@ Events:Subscribe('Extension:Loaded', function()
 		ApplyLevelRecords()
 		UseSeatPoses(data.seatPoses or {})
 		UseWeapons()
+		RememberCopies()
 		if SharedUtils:IsClientModule() then
 			ProjectLevel.SetUpgradeTables()
 			OnClientLevelLoaded()

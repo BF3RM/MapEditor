@@ -2353,7 +2353,8 @@ local function RevertReferences(p_Compartment)
 
 					s_Touched = true
 					s_Target.owner:MakeWritable()
-					local s_Done, s_Why = Set(EbxEdits.Resolve(s_Owner, s_Edit.path), s_Edit.value)
+					-- The old value can also point into p_Compartment, when the scripts before a reload wrote it.
+					local s_Done, s_Why = Set(EbxEdits.Resolve(s_Owner, s_Edit.path), WithoutCompartment(s_Edit.value, p_Compartment))
 
 					if not s_Done then
 						-- A shipped reference that never loaded cannot be assigned.
@@ -2371,6 +2372,33 @@ local function RevertReferences(p_Compartment)
 	end
 
 	return s_Touched
+end
+
+---Remembers the references of a copy of ClonePath that was made before the scripts were reloaded, so that
+---RevertReferences takes them out. Their old values are not known any more, so they become null.
+function EbxEdits.RememberCopy(p_Copy)
+	WithCollectorPaused(function()
+		local s_Compartment = p_Copy.partition.compartment
+		local s_Owners = EbxEdits.Members(p_Copy)
+		table.insert(s_Owners, p_Copy)
+
+		for _, l_Owner in ipairs(s_Owners) do
+			local s_Edits = {}
+
+			EbxEdits.References(l_Owner, function(p_Path, p_Container)
+				local s_Partition = not p_Container.isLazyLoaded and p_Container.partition or nil
+
+				if s_Partition ~= nil and s_Partition.compartment > s_Compartment then
+					table.insert(s_Edits, { partition = PartitionKey(l_Owner), path = p_Path, value = EbxEdits.NULL_REFERENCE })
+				end
+			end)
+
+			-- A record that the copy shares with the level can have its old values already.
+			if #s_Edits > 0 and referenceEdits[Key(l_Owner.instanceGuid)] == nil then
+				referenceEdits[Key(l_Owner.instanceGuid)] = s_Edits
+			end
+		end
+	end)
 end
 
 Events:Subscribe('Level:Destroy', function()

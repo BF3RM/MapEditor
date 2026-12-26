@@ -718,9 +718,18 @@ local function ReferredPartitions(p_Edits, p_AssetGuids)
 	return s_Guids
 end
 
--- The same for the variation of a placed object, by the hash of its name.
-local function AddSubWorldOfVariation(p_Hash, p_Names)
+-- The name by which ProjectLevel finds a variation, '' for the plain look and nil for one that the game draws like it.
+local function VariationName(p_Hash)
+	if p_Hash == 0 then
+		return ''
+	end
 	local s_Variation = InstanceParser:FindVariation(p_Hash)
+	return s_Variation and s_Variation.name
+end
+
+-- Adds the sub-world that has a variation, by its VariationName.
+local function AddSubWorldOfVariation(p_Name, p_Names)
+	local s_Variation = p_Name and p_Name ~= '' and ResourceManager:SearchForDataContainer(p_Name)
 	if s_Variation then
 		AddSubWorld(s_Variation.partitionGuid, p_Names)
 	end
@@ -1302,7 +1311,9 @@ function BuildLevel.Prepare(p_Save)
 					s_Change[l_Key] = l_Value
 				end
 				-- The save leaves out the plain look. An object that the editor did not make again has the look of the level.
-				s_Change.variation = l_Saved.variation or s_Origin == GameObjectOriginType.Custom and 0 or nil
+				if l_Saved.variation or s_Origin == GameObjectOriginType.Custom then
+					s_Change.variation = VariationName(l_Saved.variation or 0)
+				end
 			else
 				table.insert(s_Change.edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'excluded' } }).path,
 					type = 'Boolean', value = s_Excluded, label = s_Label .. ': excluded' })
@@ -1312,7 +1323,7 @@ function BuildLevel.Prepare(p_Save)
 				end
 				if l_Saved.variation and l_Saved.variation ~= 0 then
 					s_Change.variations = s_Change.variations or {}
-					table.insert(s_Change.variations, { path = s_Placement.steps, variation = l_Saved.variation })
+					table.insert(s_Change.variations, { path = s_Placement.steps, variation = VariationName(l_Saved.variation) })
 				end
 			end
 			local s_Below = Prefixed(s_Placement.steps, { path = #s_Placement.steps > 0 and { 'blueprint' } or {} }).path
@@ -1343,7 +1354,8 @@ function BuildLevel.Prepare(p_Save)
 			elseif not l_Saved.isDeleted then
 				local s_Needed = {}
 				AddSubWorldsOfBlueprint(s_Reference, s_Needed)
-				AddSubWorldOfVariation(l_Saved.variation, s_Needed)
+				local s_Variation = VariationName(l_Saved.variation or 0)
+				AddSubWorldOfVariation(s_Variation, s_Needed)
 				for _, l_Guid in ipairs(ReferredPartitions(s_Records or {}, {})) do
 					AddSubWorld(l_Guid, s_Needed)
 				end
@@ -1353,7 +1365,7 @@ function BuildLevel.Prepare(p_Save)
 					variation = s_Map and (l_Saved.variation or 0) or nil })
 				s_Placed[s_Guid] = tostring(l_Saved.name)
 				s_PlacedInMode[s_Guid] = s_IsInMode and s_Placed[s_Guid] or nil
-				table.insert(s_Rods, { id = s_Guid, variation = l_Saved.variation or 0, guid = s_Records and s_Guid,
+				table.insert(s_Rods, { id = s_Guid, variation = s_Variation, guid = s_Records and s_Guid,
 					edits = s_Records, materials = s_Records and s_EditsMaterials })
 			end
 
