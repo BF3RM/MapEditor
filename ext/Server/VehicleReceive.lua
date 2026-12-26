@@ -981,6 +981,25 @@ function VehicleReceive:WreckOf(p_Vehicle, p_Slots)
 	return s_Wreck ~= nil and s_Wreck.number ~= nil and s_Wreck or nil, s_Others
 end
 
+-- What turns a gun and the steering wheel.
+local STEERS = { [EntryInputActionEnum.EIAPitch] = true, [EntryInputActionEnum.EIARoll] = true, [EntryInputActionEnum.EIAYaw] = true }
+
+---Whether a part of the vehicle only carries another one that opens with a key. Guns and steering
+---wheels can have the same parts.
+---@param p_Slot table of VehicleReceive:Slots
+local function m_IsHinge(p_Slot)
+	local s_Hinge = p_Slot.type == 'ChildComponentData' and ChildComponentData(EbxEdits.Find(p_Slot.target)) or nil
+
+	-- A part that jumps back has its picture in a part of its own, such as a barrel that turns while the gun shoots.
+	if s_Hinge == nil or #p_Slot.numbers > 0 or #s_Hinge.healthStates > 0 or #s_Hinge.components ~= 1 or
+		s_Hinge.components[1].typeInfo.name ~= 'PartComponentData' or s_Hinge.movingBody == nil or
+		not s_Hinge.movingBody:Is('ChildRotationBodyData') then
+		return false
+	end
+
+	return not STEERS[ChildRotationBodyData(s_Hinge.movingBody).rotationInput]
+end
+
 ---Decides what Rime builds and what the records of the vehicle get.
 ---@param p_Note table|nil what the vehicle has now
 ---@return table|nil plan { uses, builds = { [use] = the vehicle request without an id }, transforms, wheels, numbers, states, remarks,
@@ -1130,11 +1149,11 @@ function VehicleReceive:Plan(p_File, p_Note)
 		s_Plan.uses[l_Id] = { parts = s_Guids, purpose = l_Use.purpose, chosen = l_Use.chosen }
 	end
 
-	-- The hinge of a part that opens with a key goes with the part.
+	-- The hinge of a part goes with the part.
 	for i, l_Slot in ipairs(s_Slots) do
 		local s_Hinge = s_Slots[l_Slot.parent]
 
-		if s_Moves[i] ~= nil and s_Hinge ~= nil and s_Moves[l_Slot.parent] == nil and VehicleOpenings:IsHinge(s_Hinge) then
+		if s_Moves[i] ~= nil and s_Hinge ~= nil and s_Moves[l_Slot.parent] == nil and m_IsHinge(s_Hinge) then
 			local s_World = s_Hinge.world
 			s_Moves[l_Slot.parent] = LinearTransform(s_World.left, s_World.up, s_World.forward, s_Moves[i].trans)
 		end

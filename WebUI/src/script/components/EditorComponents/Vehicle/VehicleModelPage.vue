@@ -66,7 +66,6 @@
 			This is the original model. To use your own, keep this vehicle open and send the model from the Vehicle
 			panel in Blender.
 		</div>
-		<VehicleOpenings v-if="state" :document="document" />
 	</div>
 </template>
 <script lang="ts">
@@ -90,7 +89,6 @@ import {
 	vehicleModels
 } from './VehicleModels';
 import type { ModelItem } from './VehicleModels';
-import VehicleOpenings from './VehicleOpenings.vue';
 
 function joined(parts: string[]) {
 	return parts
@@ -100,7 +98,7 @@ function joined(parts: string[]) {
 }
 
 // The model from Blender, and which part of the vehicle each of its objects is.
-@Component({ components: { SelectMenu, VehicleOpenings } })
+@Component({ components: { SelectMenu } })
 export default class VehicleModelPage extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 

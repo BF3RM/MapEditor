@@ -134,7 +134,7 @@ function componentsOf(records: VehicleRecord[], parent: VehicleRecord) {
 
 // Between the vehicle and a part that a player opens with a key. Guns and steering wheels can have the
 // same parts.
-export function isHinge(records: VehicleRecord[], record: VehicleRecord) {
+function isHinge(records: VehicleRecord[], record: VehicleRecord) {
 	if (record.type !== 'ChildComponentData' || listLength(record.owner, 'HealthStates')) return false;
 	// A part that jumps back has its picture in a part below it.
 	if (changeFor(targetOf(record.owner, 'HealthStates'))) return false;

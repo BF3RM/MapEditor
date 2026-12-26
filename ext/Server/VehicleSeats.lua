@@ -820,13 +820,7 @@ function VehicleSeats:TakeAway(p_Op, p_Vehicle, p_Slots, p_Seats, p_Seat)
 		end
 	end
 
-	local s_Ok, s_Error = VehicleOpenings:Release(p_Op, p_Vehicle, p_Slots, p_Seat)
-
-	if not s_Ok then
-		return nil, s_Error
-	end
-
-	s_Ok, s_Error = self:SetPart(p_Op, p_Vehicle, p_Slots[s_Holder.parent].target, nil, s_Holder.target)
+	local s_Ok, s_Error = self:SetPart(p_Op, p_Vehicle, p_Slots[s_Holder.parent].target, nil, s_Holder.target)
 
 	if not s_Ok then
 		return nil, s_Error
