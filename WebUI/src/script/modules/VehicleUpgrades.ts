@@ -274,7 +274,8 @@ function labelOf(model: VehicleModel, target: RecordRef, { type, label }: Change
 
 // Every number that can still be added to an upgrade.
 export function addableChanges(model: VehicleModel, all: Upgrade[], upgrade: Upgrade): ChangeOption[] {
-	const giverOf = (record: VehicleRecord) => all.find((other) => partsOf(model, other, 'gun').includes(record));
+	const guns = all.map((other) => ({ other, records: partsOf(model, other, 'gun') }));
+	const giverOf = (record: VehicleRecord) => guns.find(({ records }) => records.includes(record))?.other;
 	return changes.flatMap((change) =>
 		model.records
 			.filter(({ type }) => type === change.type)

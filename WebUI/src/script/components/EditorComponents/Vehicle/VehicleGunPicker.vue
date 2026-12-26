@@ -83,7 +83,8 @@ export default class VehicleGunPicker extends Vue {
 	async read(row: GameplayRow) {
 		this.source = row;
 		this.guns = null;
-		const model = await readVehicle({ row, links: [], placement: '' });
+		const { asset, model: own } = this.document;
+		const model = row === asset.row ? own! : await readVehicle({ row, links: [], placement: '' });
 		if (this.source !== row) return;
 		const guns = model.seats.flatMap((seat) =>
 			seat.guns.map((record) => {

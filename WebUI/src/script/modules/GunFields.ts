@@ -43,6 +43,10 @@ function inMode(...modes: number[]) {
 	return (values: FieldValues) => modes.includes(values('mode'));
 }
 
+const inBurst = { used: inMode(fireModes.burst), unused: 'Used by Burst.' };
+const inBolt = { used: inMode(fireModes.bolt), unused: 'Used by Pump or bolt action.' };
+const inHold = { used: inMode(fireModes.hold), unused: 'Used by Hold and release.' };
+
 export const firingFields: GunField[] = [
 	{
 		id: 'mode',
@@ -78,8 +82,7 @@ export const firingFields: GunField[] = [
 		min: 1,
 		max: 3000,
 		common: true,
-		used: inMode(fireModes.burst),
-		unused: 'Used by Burst.'
+		...inBurst
 	},
 	{
 		id: 'burst',
@@ -91,8 +94,7 @@ export const firingFields: GunField[] = [
 		step: 1,
 		min: 1,
 		max: 50,
-		used: inMode(fireModes.burst),
-		unused: 'Used by Burst.'
+		...inBurst
 	},
 	{
 		id: 'shotsPerPress',
@@ -118,8 +120,7 @@ export const firingFields: GunField[] = [
 		step: 0.01,
 		min: 0,
 		max: 10,
-		used: inMode(fireModes.bolt),
-		unused: 'Used by Pump or bolt action.'
+		...inBolt
 	},
 	{
 		id: 'boltDelay',
@@ -131,8 +132,7 @@ export const firingFields: GunField[] = [
 		step: 0.01,
 		min: 0,
 		max: 10,
-		used: inMode(fireModes.bolt),
-		unused: 'Used by Pump or bolt action.'
+		...inBolt
 	},
 	{
 		id: 'boltLeavesZoom',
@@ -141,8 +141,7 @@ export const firingFields: GunField[] = [
 		owner: 'primary',
 		field: 'FireLogic.BoltAction.UnZoomOnBoltAction',
 		kind: 'bool',
-		used: inMode(fireModes.bolt),
-		unused: 'Used by Pump or bolt action.'
+		...inBolt
 	},
 	{
 		id: 'boltWaitsForZoom',
@@ -151,8 +150,7 @@ export const firingFields: GunField[] = [
 		owner: 'primary',
 		field: 'FireLogic.BoltAction.HoldBoltActionUntilZoomRelease',
 		kind: 'bool',
-		used: inMode(fireModes.bolt),
-		unused: 'Used by Pump or bolt action.'
+		...inBolt
 	},
 	{
 		id: 'minHold',
@@ -164,8 +162,7 @@ export const firingFields: GunField[] = [
 		step: 0.05,
 		min: 0,
 		max: 10,
-		used: inMode(fireModes.hold),
-		unused: 'Used by Hold and release.'
+		...inHold
 	},
 	{
 		id: 'maxHold',
@@ -177,8 +174,7 @@ export const firingFields: GunField[] = [
 		step: 0.5,
 		min: 0,
 		max: 9999,
-		used: inMode(fireModes.hold),
-		unused: 'Used by Hold and release.'
+		...inHold
 	},
 	{
 		id: 'minPower',
@@ -190,8 +186,7 @@ export const firingFields: GunField[] = [
 		step: 0.05,
 		min: 0,
 		max: 10,
-		used: inMode(fireModes.hold),
-		unused: 'Used by Hold and release.',
+		...inHold,
 		hint: 'Multiplies the launch speed when the trigger is released at once.'
 	},
 	{
@@ -204,8 +199,7 @@ export const firingFields: GunField[] = [
 		step: 0.05,
 		min: 0,
 		max: 10,
-		used: inMode(fireModes.hold),
-		unused: 'Used by Hold and release.',
+		...inHold,
 		hint: 'Multiplies the launch speed at most by this, however long the trigger is held.'
 	},
 	{
@@ -218,8 +212,7 @@ export const firingFields: GunField[] = [
 		step: 0.05,
 		min: 0,
 		max: 100,
-		used: inMode(fireModes.hold),
-		unused: 'Used by Hold and release.'
+		...inHold
 	},
 	{
 		id: 'releaseDelay',

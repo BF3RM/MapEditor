@@ -173,8 +173,7 @@ export function attackerNames(attackers: Attacker[]) {
 
 // The weapon of the chart, with those that do the same: the clicked one, or the first rocket or gun of the table that a
 // soldier carries.
-export function chosenGroup(vehicle: Owner): Attacker[] {
-	const groups = harmfulGroups(vehicle, valuesOf(vehicle));
+export function chosenGroup(vehicle: Owner, groups = harmfulGroups(vehicle, valuesOf(vehicle))): Attacker[] {
 	const clicked = (damageSource.attackers || []).find(({ id }) => id === shownHit.attacker);
 	if (clicked) return groups.find((group) => group.includes(clicked)) || [clicked];
 	const isCarried = ({ hit, names }: Attacker) => !!hit && names.some((name) => !name.vehicle);
@@ -295,10 +294,14 @@ export function sidesCountEdits(vehicle: Owner, count: boolean): VehicleEdit[] {
 	);
 }
 
-// The roundest number near a value that still does what is wanted.
-function rounded(value: number, steps: number[], isRight: (value: number) => boolean) {
-	const found = steps.map((step) => Math.round(value / step) / (1 / step)).find(isRight);
-	return found === undefined ? value : found;
+// The change to the roundest number near a value that still does what is wanted.
+function roundest(value: number, steps: number[], change: (value: number) => VehicleEdit[] | null) {
+	for (const step of steps) {
+		const rounded = Math.round(value / step) / (1 / step);
+		const edits = rounded > 0 && change(rounded);
+		if (edits) return edits;
+	}
+	return change(value);
 }
 
 function withEdits(values: Values, edits: VehicleEdit[]): Values {
@@ -327,14 +330,11 @@ export function hitEdits(
 
 	if (side === 'front' || !hasSides(values) || !hit) {
 		const health = ((wanted - 0.5) * shotDamage(attacker, vehicle, side, values)) / loss;
-		const change = (value: number) => takes(healthEdits(model, value));
-		return change(rounded(health, [50, 10, 1], (value) => value > 0 && !!change(value)));
+		return roundest(health, [50, 10, 1], (value) => takes(healthEdits(model, value)));
 	}
 	const factor = ((healthOf(values) * loss) / (wanted - 0.5) - explosion) / hit;
-	const change = (value: number) => takes(sideEdits(vehicle, side, value));
-	return factor > 0
-		? change(rounded(factor, [0.1, 0.05, 0.01, 0.001], (value) => value > 0 && !!change(value)))
-		: null;
+	if (!(factor > 0)) return null;
+	return roundest(factor, [0.1, 0.05, 0.01, 0.001], (value) => takes(sideEdits(vehicle, side, value)));
 }
 
 // The kinds of armor in the game, by the number that every level has for them.

@@ -287,7 +287,7 @@ export default class VehicleDamage extends Vue {
 	}
 
 	get chosen() {
-		return chosenGroup(this.owner)[0];
+		return chosenGroup(this.owner, this.groups)[0];
 	}
 
 	get rows() {
