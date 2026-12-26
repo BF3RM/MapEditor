@@ -51,7 +51,7 @@ export const emitterGroups: FieldGroup[] = [
 			{ type: 'UpdateSizeData', field: '', label: 'Size later' },
 			{ type: 'UpdateSizeXData', field: '', label: 'Width' },
 			{ type: 'UpdateSizeYData', field: '', label: 'Height' },
-			{ type: 'UpdateColorData', field: constant, label: 'Colour' },
+			{ type: 'UpdateColorData', field: constant, label: 'Color' },
 			{ type: 'UpdateTransparencyData', field: '', label: 'Opacity' },
 			{ type: 'SpawnAnimationData', field: 'AnimationSpeed', label: 'Picture speed', step: 0.1, min: 0 }
 		]
@@ -61,7 +61,7 @@ export const emitterGroups: FieldGroup[] = [
 // The author's words for the plain fields of the ranges and shapes.
 export const shapeLabels: Record<string, string> = {
 	Dimensions: 'Box size',
-	Pivot: 'Centre',
+	Pivot: 'Center',
 	Radius: 'Radius',
 	Scale: 'Stretch'
 };

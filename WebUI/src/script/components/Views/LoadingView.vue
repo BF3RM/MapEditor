@@ -1,38 +1,29 @@
 <template>
 	<div id="loading-view">
-		<div id="toolbar">
-			<info-top-bar>
-				<div class="loader">
-					<!--<spinner />-->
-					<p>{{ loadingInfo }} <span /><span /><span /></p>
-				</div>
-			</info-top-bar>
+		<div class="panel">
+			<div class="title">{{ info.title }}</div>
+			<div class="step">{{ info.step }}</div>
+			<div class="track"><div class="runner" /></div>
 		</div>
 	</div>
 </template>
 
 <script lang="ts">
 import { defineComponent } from '@vue/composition-api';
-import InfoTopBar from '@/script/components/InfoTopBar.vue';
-import { signals } from '@/script/modules/Signals';
+import { LoadingInfo, signals } from '@/script/modules/Signals';
 
 export default defineComponent({
-    name: 'LoadingView',
-    components: {
-        InfoTopBar
-    },
-    data() {
-        return {
-            loadingInfo: 'Loading resources'
-        };
-    },
-    mounted() {
-        signals.setLoadingInfo.connect((info: string) => {
-            console.log('Got loading info');
-            this.loadingInfo = info;
-            this.$forceUpdate();
-        });
-    }
+	name: 'LoadingView',
+	data() {
+		return {
+			info: { title: '', step: 'Loading resources' } as LoadingInfo
+		};
+	},
+	mounted() {
+		signals.setLoadingInfo.connect((info) => {
+			this.info = info;
+		});
+	}
 });
 </script>
 
@@ -40,36 +31,56 @@ export default defineComponent({
 #loading-view {
 	width: 100%;
 	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 
-	.loader {
-		display: flex;
+	.panel {
+		width: 480px;
+		padding: 22px 24px 24px;
+		border-radius: 6px;
+		background: rgba(31, 38, 51, 0.98);
+	}
 
-		p {
-			font-size: 1.5em;
-			font-weight: 400;
-			margin: 0;
+	.title {
+		color: #fff;
+		font-size: 20px;
+		font-weight: 700;
+	}
 
-			span {
-				&::after {
-					content: '.';
-				}
+	.step {
+		margin-top: 8px;
+		color: #8fa6c0;
+		font-size: 13px;
+		line-height: 1.5;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 
-				animation: 1s blink infinite;
+	.track {
+		height: 4px;
+		margin-top: 18px;
+		border-radius: 2px;
+		overflow: hidden;
+		background: rgba(22, 25, 36, 1);
+	}
 
-				&:nth-child(2) {
-					animation-delay: 250ms;
-				}
+	.runner {
+		width: 25%;
+		height: 100%;
+		border-radius: 2px;
+		background: #0774e5;
+		animation: run 1.6s linear infinite;
+	}
 
-				&:nth-child(3) {
-					animation-delay: 500ms;
-				}
-			}
+	@keyframes run {
+		from {
+			transform: translateX(-100%);
 		}
 
-		@keyframes blink {
-			50% {
-				color: transparent;
-			}
+		to {
+			transform: translateX(400%);
 		}
 	}
 }

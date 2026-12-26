@@ -26,14 +26,14 @@
 					v-if="animation.clip && animation.view === 'firstPerson'"
 					class="button"
 					:class="{ on: animation.eye }"
-					title="Look through the soldier's camera, as the player sees it"
+					title="See what the player sees"
 					@click="animation.eye = !animation.eye"
 				>
 					Player's view
 				</div>
 				<strong class="name" :title="title">{{ actionName(selected.action) }}</strong>
 				<template v-if="byRound">
-					<span class="muted" title="The rounds in the weapon when the reload starts">Loaded</span>
+					<span class="muted" title="Rounds in the weapon when the reload starts">Loaded</span>
 					<div class="button step" @click="selectRounds(document, Math.max(0, start - 1))">-</div>
 					<span>{{ start }}</span>
 					<div class="button step" @click="selectRounds(document, Math.min(capacity - 1, start + 1))">+</div>
@@ -43,7 +43,7 @@
 				<div
 					v-if="motion"
 					class="button"
-					title="Show what plays this motion in the animation graph"
+					title="Show this motion in the animation graph"
 					@click="openGraph(document, motion, animation.view)"
 				>
 					Graph
@@ -75,7 +75,8 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { assetAnimation, holdAtEnd, playClip, scrub, togglePlay } from '@/script/modules/GameplayAnimationState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { fieldNumber, shortNumber } from '@/script/modules/WeaponFields';
+import { shortNumber } from '@/script/modules/GunFields';
+import { fieldNumber } from '@/script/modules/WeaponFields';
 import {
 	gameMarkers,
 	isContact,
@@ -120,7 +121,7 @@ export default class WeaponMotionTimeline extends Vue {
 	selectRounds = selectRounds;
 	togglePlay = togglePlay;
 	scrub = scrub;
-	tryTitle = 'Aim, move, fire and reload. The game chooses the motions, as in Play.';
+	tryTitle = 'Aim, move, fire and reload like in Play.';
 
 	get animation() {
 		return assetAnimation(this.document.asset);
@@ -151,7 +152,7 @@ export default class WeaponMotionTimeline extends Vue {
 		if (!this.motion) {
 			return 'This action has no motion in ' + viewLabels[this.animation.view].toLowerCase() + '.';
 		}
-		if (!this.animation.clip) return 'This motion cannot play by itself. Play the weapon to see it.';
+		if (!this.animation.clip) return "This motion can't play by itself. Use Play to see it.";
 		return this.seconds < oneFrame ? 'This motion is a still pose.' : '';
 	}
 
@@ -257,7 +258,7 @@ export default class WeaponMotionTimeline extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .timeline {
 	height: 100%;

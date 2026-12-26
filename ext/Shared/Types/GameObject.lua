@@ -2,6 +2,7 @@
 GameObject = class 'GameObject'
 
 local EbxEdits = require '__shared/EbxEdits'
+local SingleLinks = require '__shared/Modules/SingleLinks'
 
 local m_Logger = Logger("GameObject", false)
 
@@ -631,6 +632,24 @@ function GameObject.CanonicalOverrides(p_Overrides)
 	return s_Out
 end
 
+---The edits (SetOverrides) that make an object with the records p_Old have the records p_New.
+---@return table[] edits
+function GameObject.EditsBetween(p_Old, p_New)
+	local s_Edits = {}
+
+	for l_Id in pairs(p_Old or {}) do
+		if (p_New or {})[l_Id] == nil then
+			table.insert(s_Edits, { id = l_Id })
+		end
+	end
+
+	for l_Id, l_Record in pairs(p_New or {}) do
+		table.insert(s_Edits, { id = l_Id, record = l_Record })
+	end
+
+	return s_Edits
+end
+
 ---The records an instance of a blueprint is built with: the blueprint's layer (its shared add and remove records, by
 ---id), then the instance's own records (by id), each in EbxEdits.Ordered order. The build makes the same list for the
 ---objects it places (BuildLevel). The second list holds each entry's own id, or false for a layer record.
@@ -661,7 +680,7 @@ end
 ---@return boolean ok, string|nil why
 function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 	if self.blueprintCtrRef.typeName == 'WorldPartData' or self.blueprintCtrRef.typeName == 'SubWorldData' then
-		return false, 'it only holds other objects of the level. Change them one by one'
+		return false, 'It only groups other objects. Change them one by one.'
 	end
 
 	local s_Records = {}
@@ -671,27 +690,39 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 	end
 
 	local s_New = {}
+	-- The records that can give a link one target more.
+	local s_Links = {}
 	local s_Networked = VehiclePreview:IsNetworkedBlueprint(self)
 
 	for _, l_Edit in ipairs(p_Edits or {}) do
 		local s_Record = l_Edit.record
 
 		if not SharedUtils:IsClientModule() and not EbxEdits.SameValue(s_Records[l_Edit.id], l_Edit.expect) then
-			return false, 'this change was already undone or replaced by another edit'
+			return false, 'This change was already undone or replaced.'
 		end
 
 		if s_Record ~= nil and s_Record.op ~= 'set' and s_Networked then
-			return false, 'a networked blueprint cannot build or drop components at runtime'
+			return false, 'You can\'t add or remove components on a vehicle.'
 		end
 
 		if s_Record ~= nil and s_Record.op == 'add' and not EBXManager:IsAddAllowed(s_Record.element.type) then
-			return false, 'the server cannot create a ' .. tostring(s_Record.element.type)
+			return false, 'the server can\'t create a ' .. tostring(s_Record.element.type)
 		end
 
+		local s_Old = s_Records[l_Edit.id]
+		table.insert(s_Links, s_Record or s_Old ~= nil and s_Old.op ~= 'add' and s_Old or nil)
 		s_Records[l_Edit.id] = s_Record
 
 		if s_Record ~= nil then
 			s_New[l_Edit.id] = true
+		end
+	end
+
+	if not SharedUtils:IsClientModule() and SingleLinks.IsChangedBy(s_Links) then
+		local s_Problem = LevelLinks:Problem(self, s_Records)
+
+		if s_Problem ~= nil then
+			return false, s_Problem
 		end
 	end
 
@@ -726,7 +757,7 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 
 	if not s_Ok or s_Clone == nil then
 		m_Logger:Error("Could not copy the blueprint of '" .. tostring(self.name) .. "': " .. tostring(s_Clone))
-		return false, 'the blueprint of this object cannot be copied'
+		return false, 'the blueprint of this object can\'t be copied'
 	end
 
 	for i, l_Record in ipairs(s_List) do
@@ -753,6 +784,17 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 		end
 	end
 
+	-- Only a project that was saved with such links comes here. It keeps the records, and its build refuses them.
+	local s_Problem = SingleLinks.Problem(s_Copies)
+
+	if s_Problem ~= nil then
+		m_Logger:Error("'" .. tostring(self.name) .. "' is shown without its changes. " .. s_Problem)
+		self.overrides = s_Records
+		self:SetField('overrides', self.overrides)
+
+		return true
+	end
+
 	for _, l_Record in ipairs(s_List) do
 		if l_Record.op == 'add' and l_Record.element.guid ~= nil then
 			EBXManager:MarkRuntime(l_Record.element.guid)
@@ -767,6 +809,7 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 		pcall(function() s_VanillaRef = self.originalRef:GetTable() end)
 	end
 
+	EbxEdits.JoinGameMode(s_Clone, { EbxEdits.Reference(s_Shared), s_List })
 	self.internalBlueprint = s_Clone
 	self.overrides = s_Records
 	GameObjectManager:RegisterInstanceClone(self.guid, s_Clone, s_Copies, self.blueprintCtrRef:GetTable(), s_VanillaRef)

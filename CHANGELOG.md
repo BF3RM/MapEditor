@@ -43,7 +43,7 @@ This entry covers everything since then.
 - Overrides survive save and reload, and they bake. `project_ebx` and `tools/export_save.py` give LevelLoaderGen a per-instance override partition for each edited instance (copy-on-write: only changed fields are emitted).
 - **Reference picker:** search for compatible targets and repoint a reference. A mismatched reference is refused instead of crashing the client.
 - **Prefabs:** make a prefab from the selection, or start with an empty one. A prefab can hold objects, vehicles, other prefabs, logic components and wires, and can be a variant of another one. A change reaches all uses at once, and each use keeps its own local changes. The panel **Prefab** shows the uses and the older versions, and can go back to one of them. Projects with prefabs of an older build are converted when they are opened.
-- **Vehicle parts:** add, offset, edit and remove parts on a vehicle. Parts persist through save and load and through a level reload.
+- **Vehicles:** change a vehicle while the round runs, or make your own one from it, and choose where it spawns.
 - Inspector fields are grouped by the type that declares them, base-most first.
 
 ### Standalone web editor (new)
@@ -59,7 +59,7 @@ This entry covers everything since then.
 - Rename reaches the server.
 - Undo of an inspector field edit restores the old value.
 - The History panel's highlight, duplicate entries and time-travel are fixed.
-- Projects load onto the running level without a round restart when nothing has been edited on it yet: same map and mode, and no commands, blueprint layer, vehicle parts or strokes. Otherwise they reload as before.
+- Projects load onto the running level without a round restart when nothing has been edited on it yet: same map and mode, and no commands, blueprint layer or strokes. Otherwise they reload as before.
 - Project Settings:
   - It refreshes the project list again.
   - It no longer closes as soon as it opens once a project has been saved or loaded.

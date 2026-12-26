@@ -43,11 +43,11 @@
 		<template v-if="gradient">
 			<div class="muted clock">{{ clock }}</div>
 			<div class="line">
-				<div class="label inner">Top colour</div>
+				<div class="label inner">Top color</div>
 				<ColorPicker :value="colourList(pre.values.Color0)" @change="setPre('Color0', colourOf($event))" />
 			</div>
 			<div class="line">
-				<div class="label inner">Bottom colour</div>
+				<div class="label inner">Bottom color</div>
 				<ColorPicker :value="colourList(pre.values.Color1)" @change="setPre('Color1', colourOf($event))" />
 			</div>
 			<EffectCurve
@@ -102,7 +102,7 @@ import {
 	shapeLabels
 } from '@/script/modules/EffectFields';
 import type { Colour, FoundField } from '@/script/modules/EffectFields';
-import NumberInput from '../Weapon/WeaponNumberInput.vue';
+import NumberInput from '@/script/components/widgets/NumberInput.vue';
 import EffectCurve from './EffectCurve.vue';
 
 const gradientSteps = 12;
@@ -222,8 +222,8 @@ export default class EffectValue extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use '../Weapon/rows' as *;
-@import '../Weapon/controls';
+@use '../rows' as *;
+@import '../controls';
 
 @include line;
 .label {

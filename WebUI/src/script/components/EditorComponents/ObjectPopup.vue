@@ -1,6 +1,6 @@
 <template>
 	<div>
-		<div ref="popup" class="object-popup" :style="place">
+		<div ref="popup" v-over-level class="object-popup" :style="place">
 			<div class="object-popup-view">
 				<img v-if="viewId" :src="'fb://render-target/' + viewId" draggable="false" alt="" />
 				<img v-else-if="picture" :src="picture" draggable="false" alt="" />

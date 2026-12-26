@@ -110,6 +110,7 @@ export class VEXTemulator {
 			'SetGizmoBasis',
 			'SetGizmoCenter',
 			'SetGizmoMode',
+			'SetLevelCovers',
 			'SetLevelView',
 			'SetOverlaySettings',
 			'SetSelection',

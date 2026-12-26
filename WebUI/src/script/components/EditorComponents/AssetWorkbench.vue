@@ -3,9 +3,7 @@
 		<div class="head">
 			<div class="field">
 				<div class="title" :title="title">{{ title }}</div>
-				<button v-if="session.guest" title="Go back to the project's Blender asset" @click="closeGuest">
-					Back to Blender imports
-				</button>
+				<button v-if="session.guest" @click="closeGuest">Back to Blender imports</button>
 				<span v-if="doc.asset && !session.guest" class="meta"
 					>r{{ session.revision }}, {{ session.owner ? 'Owner' : 'Viewer' }}</span
 				>
@@ -113,7 +111,7 @@
 								<span class="grow">{{ c.name }}</span>
 								<span class="meta">{{ c.frames }} frames</span>
 							</div>
-							<div v-if="!doc.clip" class="hint">Send named clips from Blender to create states.</div>
+							<div v-if="!doc.clip" class="hint">Send clips from Blender to make states.</div>
 						</template>
 					</div>
 				</div>
@@ -155,8 +153,8 @@
 						<div v-if="!canBreak" class="hint">
 							{{
 								renderTarget.id
-									? 'This preview has no breakable model. Break and Replay are unavailable.'
-									: 'No engine preview, so Break and Replay are unavailable.'
+									? "This model can't break, so Break and Replay are off."
+									: 'You can only use Break and Replay in the game.'
 							}}
 						</div>
 						<div v-if="doc.piece" class="row">

@@ -145,13 +145,14 @@ function NativeViewport:__init()
 	self.m_AxisY = Vec3(0, 1, 0)
 	self.m_AxisZ = Vec3(0, 0, 1)
 
-	-- Which overlays to draw (GH #395). Defaults are "everything on", i.e. the behaviour before
-	-- the toggles existed. maxDistance 0 = unlimited; anything else culls markers further than
-	-- that from the camera, which also bounds the per-frame DebugRenderer cost on a busy level.
+	-- Which overlays to draw (GH #395). maxDistance 0 = unlimited; anything else culls markers
+	-- further than that from the camera, which also bounds the per-frame DebugRenderer cost on a
+	-- busy level.
 	self.m_Overlays = {
 		visible = true,
 		enabled = true,
 		selection = true,
+		collision = false,
 		highlight = true,
 		symbols = true,
 		scenery = false,
@@ -213,6 +214,8 @@ function NativeViewport:SetActive(p_Active)
 	self.m_Active = p_Active
 	if not p_Active then
 		self.m_HighlightedGuid = nil
+		-- Parts of an object can break while the author plays, so its lines are made again after that.
+		SelectionCollision:OnDraw({})
 	end
 end
 
@@ -317,8 +320,12 @@ local function DrawGameObject(p_GameObject, p_Color)
 		if l_GameEntity.entity ~= nil and l_GameEntity.isSpatial then
 			pcall(function()
 				local s_Spatial = SpatialEntity(l_GameEntity.entity)
-				if s_Spatial ~= nil and s_Spatial.aabb ~= nil then
-					DrawBounds(s_Spatial.aabb, s_Spatial.aabbTransform, p_Color)
+				local s_Box = l_GameEntity.aabb
+
+				if s_Spatial ~= nil and s_Box ~= nil then
+					-- The entity can have moved away from its object, for example when it fell.
+					DrawBounds(AxisAlignedBox(s_Box.min, s_Box.max),
+						ToWorld(ToLocal(s_Box.transform, l_GameEntity.transform), s_Spatial.transform), p_Color)
 				end
 			end)
 		elseif l_GameEntity.isSpatial and l_GameEntity.aabb ~= nil then
@@ -470,6 +477,8 @@ function NativeViewport:OnDraw()
 			DrawGameObject(GameObjectManager.m_GameObjects[l_GuidStr], m_ColorSelected)
 		end
 	end
+
+	SelectionCollision:OnDraw(s_Overlays.enabled and s_Overlays.collision and self.m_SelectedGuids or {})
 
 	-- Hover highlight (white), unless it's already selected.
 	if s_Overlays.enabled and s_Overlays.highlight

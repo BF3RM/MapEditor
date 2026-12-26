@@ -11,7 +11,7 @@
 		:focus="view.tab.pinned ? '' : propertyFocus"
 		:visible="view.visible"
 	/>
-	<WeaponPrototypeDetails v-else-if="view.prototype" />
+	<VehiclePrototypeDetails v-else-if="view.prototype" />
 	<BlueprintDetails v-else-if="view.blueprint" :editor="view.blueprint" />
 	<InspectionDetails v-else-if="view.shader" :inspection="view.shader" />
 	<InspectorComponent v-else :pinned-object="view.target" />
@@ -52,7 +52,7 @@ export interface DetailsView {
 		InspectionDetails,
 		InspectorComponent,
 		...(process.env.NODE_ENV !== 'production' && {
-			WeaponPrototypeDetails: () => import('@/prototype/weapon/WeaponPrototypeDetails.vue')
+			VehiclePrototypeDetails: () => import('@/prototype/vehicle/VehiclePrototypeDetails.vue')
 		})
 	}
 })

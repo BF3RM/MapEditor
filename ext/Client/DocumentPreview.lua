@@ -23,12 +23,6 @@ local SIDE_MARGIN = 1.15
 local LIGHT = 30
 local LEVEL_LIGHT = 56
 
--- The types of objects that draw a mesh, besides StaticModelEntityData.
-local MESH_TYPES = {
-	'BreakableModelEntityData', 'DynamicModelEntityData', 'BangerEntityData', 'DebrisClusterData', 'MeshProxyEntityData',
-	'VegetationBaseEntityData', 'VehicleEntityData'
-}
-
 local previews = {}
 local byId = {}
 local frames = 0
@@ -78,15 +72,11 @@ end
 
 -- The mesh of an object as StaticModelEntityData has it, or nil when the object draws none.
 local function meshData(object)
-	if object:Is('StaticModelEntityData') then return StaticModelEntityData(object) end
-	for _, name in ipairs(MESH_TYPES) do
-		if object:Is(name) then
-			local data = _G[name](object)
-			local posed = name == 'MeshProxyEntityData' or name == 'VegetationBaseEntityData'
-			local poses = posed and data.basePoseTransforms or {}
-			return {mesh = data.mesh, boneCount = math.max(1, #poses), basePoseTransforms = poses}
-		end
-	end
+	local data, name = ObjectVariations.MeshData(object)
+	if data == nil or name == 'StaticModelEntityData' then return data end
+	local posed = name == 'MeshProxyEntityData' or name == 'VegetationBaseEntityData'
+	local poses = posed and data.basePoseTransforms or {}
+	return {mesh = data.mesh, boneCount = math.max(1, #poses), basePoseTransforms = poses}
 end
 
 local function collectBlueprint(blueprint, transform, variation, models, depth)
@@ -152,7 +142,8 @@ local function createCopy(model, transform, compartment)
 
 	local params = EntityCreationParams()
 	params.transform = transform
-	params.variationNameHash = model.variation
+	-- A bundle of a preview has the variations of its own meshes.
+	params.variationNameHash = compartment and model.variation or ObjectVariations.ShownOfMesh(source.mesh, model.variation)
 	params.networked = false
 	if compartment then params.compartment = compartment end
 	local entity = EntityManager:CreateEntity(data, params)
@@ -235,7 +226,7 @@ function DocumentPreview:SetSource(source)
 		low, high = origin - Vec3(1, 1, 1), origin + Vec3(1, 1, 1)
 	end
 	self:Frame(low, high)
-	if #self.copies == 0 then return false, 'Could not create the preview models' end
+	if #self.copies == 0 then return false, 'Couldn\'t create the preview models' end
 	return true, ''
 end
 
@@ -399,7 +390,7 @@ function DocumentPreview:Update(view)
 	self:updateLight(camera)
 
 	local id = self.target and self.target.id or ClientUtils:CreateRenderTargetView(width, height)
-	if id == 0 then return 0, 'Could not create the preview view' end
+	if id == 0 then return 0, 'Couldn\'t create the preview view' end
 	if not self.target then
 		self.target = {id = id, width = width, height = height}
 		viewport:SetHighlight(nil)
@@ -416,7 +407,7 @@ function DocumentPreview:Update(view)
 	}
 	if not ClientUtils:UpdateRenderTargetView(id, camera, fov, orthoHeight, view.mode or 'lit', settings) then
 		self:destroyTarget()
-		return 0, 'Could not render the preview'
+		return 0, 'Couldn\'t render the preview'
 	end
 	self.target.camera, self.target.fov, self.target.orthoHeight = camera, fov, orthoHeight
 	return id, ''

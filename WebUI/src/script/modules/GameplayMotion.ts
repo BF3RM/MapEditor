@@ -241,7 +241,7 @@ function reloadTypeOf(values: TimingValue[]): number | null {
 // scale reload time and replace deploy time, and they are not applied here.
 export function weaponTimings(values: TimingValue[]): ReloadTiming[] {
 	const timings: ReloadTiming[] = [];
-	const modifierNote = 'Weapon modifiers are not applied.';
+	const modifierNote = "Weapon modifiers aren't applied.";
 
 	const reloadTime = numberOf(values, 'FireLogic.ReloadTime');
 	const threshold = numberOf(values, 'FireLogic.ReloadThreshold');
@@ -255,7 +255,7 @@ export function weaponTimings(values: TimingValue[]): ReloadTiming[] {
 		const partialField = usesBulletsLeft ? 'FireLogic.ReloadTimeBulletsLeft' : 'FireLogic.ReloadTime';
 		const notes = [modifierNote];
 		if (reloadType === 0) notes.push('Single bullet reload repeats this cycle per round. One cycle is shown.');
-		if (reloadType === null) notes.push('Reload type is unknown, so the short reload rule is not applied.');
+		if (reloadType === null) notes.push("Reload type is unknown, so the short reload rule isn't applied.");
 
 		timings.push({
 			action: 'Reload with rounds left',

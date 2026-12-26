@@ -368,6 +368,43 @@ local function m_SameEdits(p_A, p_B)
 	return true
 end
 
+---Whether p_Next has a link that p_Current does not have.
+local function m_BringsLink(p_Current, p_Next)
+	local s_Gone = {}
+
+	for _, l_Edit in ipairs(p_Current) do
+		if l_Edit.kind == 'link' then
+			table.insert(s_Gone, l_Edit)
+		end
+	end
+
+	for _, l_Edit in ipairs(p_Next) do
+		local s_Position = nil
+
+		for i, l_Old in ipairs(s_Gone) do
+			if m_SameEdits({ l_Old }, { l_Edit }) then
+				s_Position = i
+				break
+			end
+		end
+
+		if s_Position ~= nil then
+			table.remove(s_Gone, s_Position)
+		elseif l_Edit.kind == 'link' and l_Edit.after ~= nil then
+			return true
+		end
+	end
+
+	-- Without its edit, the link of the level is there again.
+	for _, l_Edit in ipairs(s_Gone) do
+		if l_Edit.index > 0 and m_SlotAt(p_Next, 'link', l_Edit.index) == nil then
+			return true
+		end
+	end
+
+	return false
+end
+
 ---The edits of an owner after one request edit, relative to its current state.
 ---@return table|nil edits, string|nil error
 local function m_ApplyEdit(p_Current, p_Originals, p_Edit, p_InsertAt)
@@ -519,6 +556,15 @@ function LevelConnections:ObjectTypes()
 	return s_Types
 end
 
+---Why the game would end with the links of p_Edits, or nil. Other changes work, also when the project has such a link already.
+function LevelConnections:LinkProblem(p_Args, p_Edits)
+	if not m_BringsLink(self:Current(p_Args).edits, p_Edits) then
+		return nil
+	end
+
+	return LevelLinks:Problem(nil, nil, { partitionGuid = p_Args.partitionGuid, instanceGuid = p_Args.instanceGuid, edits = p_Edits })
+end
+
 ---@return table|nil owner, string|nil error
 function LevelConnections:Edit(p_Args)
 	local s_Originals, s_Error = self:Originals(p_Args.partitionGuid, p_Args.instanceGuid)
@@ -532,6 +578,12 @@ function LevelConnections:Edit(p_Args)
 
 	if s_Edits == nil then
 		return nil, s_EditError
+	end
+
+	local s_Problem = self:LinkProblem(p_Args, s_Edits)
+
+	if s_Problem ~= nil then
+		return nil, s_Problem
 	end
 
 	s_Owner = s_Owner or self:AddOwner(p_Args.partitionGuid, p_Args.instanceGuid)
@@ -559,7 +611,7 @@ function LevelConnections:Set(p_Args)
 
 	local s_Edits = m_CopyEdits(s_Next.edits)
 	local s_Problem = self:RecordProblem({ partitionGuid = p_Args.partitionGuid, instanceGuid = p_Args.instanceGuid,
-		edits = s_Edits, objects = s_Next.objects })
+		edits = s_Edits, objects = s_Next.objects }) or self:LinkProblem(p_Args, s_Edits)
 
 	if s_Problem ~= nil then
 		return nil, s_Problem

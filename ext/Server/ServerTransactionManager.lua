@@ -24,6 +24,8 @@ function ServerTransactionManager:RegisterVars()
 	self.m_QueueDelay = 0
 	self.m_Queue = {}
 	self.m_Transactions = {}
+	-- Who sent the last command that ran.
+	self.m_LastSender = nil
 	self.m_PlayersReady = {}
 	self.m_LoadingProjectLastTransactionId = nil
 	self.m_ReadyToProcess = false -- Server is ready to process when the first client has loaded and it has synced client/server only objects with the server
@@ -41,14 +43,33 @@ function ServerTransactionManager:RegisterVars()
 end
 
 ---What clients need to know about a project load: whether the server has finished it, and its progress.
----@return table { done, processed, total, skipped }
+---@return table { done, processed, total, skipped, refused }
 function ServerTransactionManager:LoadState()
 	return {
 		done = not self.m_LoadingInProgress,
 		processed = self.m_LoadProcessed,
 		total = self.m_LoadingProjectLastTransactionId or 0,
-		skipped = self.m_SkippedDuringLoad
+		skipped = self.m_SkippedDuringLoad,
+		refused = LeftOutObjects.m_Lines
 	}
+end
+
+---@param p_Reason string|nil why the command of a project load failed
+function ServerTransactionManager:LeaveOutCommand(p_Command, p_Reason)
+	local s_GameObject = GameObjectManager:GetGameObject(p_Command.guid)
+	local s_Text = p_Reason or 'The server couldn\'t do it.'
+	local s_IsSpawn = p_Command.type == CommandActionType.SpawnGameObjectCommand
+
+	if not s_IsSpawn then
+		s_Text = "The changes of '" .. tostring(p_Command.name) .. "'. " ..
+			(s_GameObject == nil and 'This level and game mode don\'t have this object.' or s_Text)
+	end
+
+	if s_GameObject == nil then
+		LeftOutObjects:AddObject(p_Command.guid, s_Text, s_IsSpawn and p_Command.gameObjectTransferData or nil)
+	else
+		LeftOutObjects:AddLine(s_Text, false)
+	end
 end
 
 --- Client finished spawning the previous batch -> release the next one.
@@ -126,10 +147,9 @@ function ServerTransactionManager:OnClientReady(p_Player)
 	-- Editor-authored assets the same way: a client builds them from their recipes before it replays
 	-- the spawns that name them.
 	AssetManager:SendLibraryTo(p_Player)
-	-- Vehicle parts before the object sync: the vehicles it spawns must build from the parted chassis.
-	VehiclePartManager:SendLayerTo(p_Player)
 	-- The terrain layer: the transaction resync below replays game objects only, never terrain.
 	TerrainEditManager:SendLayerTo(p_Player)
+	MissingVariations:SendTo(p_Player)
 	self:SyncClient(p_Player, 0)
 end
 
@@ -367,7 +387,12 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		-- A command that throws must not take the rest of the batch (or the frame) with it. Before
 		-- this, one bad edit -- a field name the engine type does not have -- raised out of here, the
 		-- remaining commands of the batch were never run, and the client was never told.
-		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = true, nil, CARResponseType.Failure, nil
+
+		-- An object inside one that the load left out is left out with it.
+		if l_Command.sender ~= 'LoadingSaveFile' or not LeftOutObjects:AddInside(l_Command.guid) then
+			s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = pcall(s_CommandAction, self, l_Command, p_UpdatePass)
+		end
 
 		if not s_Called then
 			m_Logger:Error("Command " .. tostring(l_Command.type) .. " threw: " .. tostring(s_CommandActionResult))
@@ -387,6 +412,7 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			end
 
 			table.insert(s_ExecutedCommands, l_Command)
+			self.m_LastSender = l_Command.sender
 
 			-- Every broadcast command is one transaction: the client advances its transaction id by the
 			-- number of commands it receives and compares that with #m_Transactions. A command without a
@@ -402,6 +428,10 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			-- TODO: Handle errors
 			m_Logger:Warning("Failed to execute command: " .. l_Command.type)
 			s_SkippedCount = s_SkippedCount + 1
+
+			if l_Command.sender == 'LoadingSaveFile' then
+				self:LeaveOutCommand(l_Command, s_Reason)
+			end
 
 			-- A handler that names why it refused tells the sender, whose history already holds the edit.
 			local s_Sender = s_Reason ~= nil and PlayerManager:GetPlayerByName(tostring(l_Command.sender)) or nil

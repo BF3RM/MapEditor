@@ -148,21 +148,21 @@ export function relink(
 ): { changes: [string, ShaderEdit | null][]; problem: string } {
 	const refuse = (problem: string) => ({ changes: [], problem });
 	const from = nodes[nodeOf(source)];
-	if (!slots.length) return refuse('This pin is not an operand that Rime can relink.');
+	if (!slots.length) return refuse("This pin can't be relinked.");
 	if (!from || !['input', 'constant', 'operation', 'resource'].includes(from.kind))
-		return refuse('Links come from inputs, parameters, operations and samples.');
+		return refuse('You can only link from inputs, parameters, operations and samples.');
 
 	const old: string[] = [];
 	for (const slot of slots) {
 		const target = nodes[slot.node];
 		if (!editing[slot.node]?.pins?.find((p) => p.pin === slot.pin)?.sources)
-			return refuse('Rime cannot relink this pin.');
+			return refuse("This pin can't be relinked.");
 		const original = target.arguments.find((a) => a.pin === slot.pin)!.sources;
 		if (slot.indices.some((i) => nodes[nodeOf(original[i])]?.kind === 'literal'))
 			return refuse('This pin reads a fixed value. Change the value instead.');
 		const operation = from.kind === 'operation' || from.kind === 'resource';
 		if (from.id === target.id || (operation && (from.instruction ?? -1) >= (target.instruction ?? -1)))
-			return refuse('Links come only from values computed before this operation.');
+			return refuse('You can only link from an operation that comes before this one.');
 		for (const lane of slotSources(slot, nodes, edits)) if (!old.includes(lane)) old.push(lane);
 	}
 

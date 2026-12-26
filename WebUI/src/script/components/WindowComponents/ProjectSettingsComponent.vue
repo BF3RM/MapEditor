@@ -19,6 +19,17 @@
 					<div class="build-line" v-if="test.message">{{ test.message }}</div>
 				</div>
 			</div>
+			<div class="container build-container light" v-if="showsLight">
+				<div class="check" :class="{ on: bakesLight }" :title="lightHint" @click="toggleLight">
+					<div class="box"></div>
+					Bake the light
+				</div>
+				<div class="build-line light-hint" v-if="!light.status">{{ lightNote }}</div>
+				<div class="alert" :class="lightView.style" v-else>
+					<div class="build-title">{{ lightView.title }}</div>
+					<div class="build-line">{{ lightView.text }}</div>
+				</div>
+			</div>
 			<div class="footer">
 				<button @click="Close" class="btn btn-lg btn-dark">Close</button>
 				<button
@@ -27,6 +38,13 @@
 					class="btn btn-lg btn-success"
 				>
 					Retry
+				</button>
+				<button
+					v-if="light.status === 'error' && canTest"
+					@click="bakeLight(true)"
+					class="btn btn-lg btn-success"
+				>
+					Bake Again
 				</button>
 				<button v-if="canTest" @click="TestBuild('start')" class="btn btn-lg btn-success">Test Build</button>
 				<button
@@ -54,11 +72,11 @@
 					@keydown.esc.prevent="Close"
 				/>
 				<div class="build-help" v-if="buildAfterName">
-					Save the current level and build a mod in the server’s Admin/Authoring/builds folder.
+					Saves the project and builds a mod in Admin/Authoring/builds on the server.
 				</div>
 				<div class="build-help" v-if="reloadAfterName">
-					Saves a new revision of this project, then reloads the level with it so added dependencies load. The
-					editor closes for everyone connected (F1 opens it again) and undo history is cleared.
+					Saves the project and loads the level again. The editor closes for everyone (F1 opens it again), and
+					you can't undo earlier changes.
 				</div>
 			</div>
 			<div class="footer">
@@ -76,8 +94,8 @@
 					{{ hint }}
 				</div>
 				<div class="alert" v-if="exportHasFiles">
-					This text does not hold the models, motions, sounds and pictures of the weapons. They are files on
-					this server. To use the weapons on another server, build the project and copy the built mod.
+					Models, motions, sounds and pictures of weapons aren't in this text. To use them on another server,
+					build the project and copy the mod.
 				</div>
 				<InputPlaceholder :value="projectData" text="Loading..." multiline>
 					<textarea class="projectDataInput" readonly @focus="$event.target.select()" v-model="projectData" />
@@ -127,7 +145,7 @@
 					</div>
 				</div>
 				<div class="alert alert-success save-info-bar" v-if="selectedSave">
-					<span class="save-info-label">Selected save info:</span>
+					<span class="save-info-label">Selected save</span>
 					<span>Map: {{ selectedSave.mapTitle }}</span>
 					<span>Game mode: {{ selectedSave.gameModeTitle }}</span>
 					<!--<span v-if="selectedSave">Bundles: {{selectedSave.requiredBundles}}</span>-->
@@ -177,7 +195,7 @@ import {
 	RequestLoadProjectMessage,
 	RequestProjectDataMessage
 } from '@/script/messages/MessagesIndex';
-import { ProjectTest, signals } from '@/script/modules/Signals';
+import { ProjectLight, ProjectTest, signals } from '@/script/modules/Signals';
 import { gameplay, settleGameplayEdits } from '@/script/modules/Gameplay';
 import { renewMotions } from '@/script/components/EditorComponents/Weapon/WeaponMotions';
 import { takeChangedFiles } from '@/script/components/EditorComponents/Weapon/WeaponSounds';
@@ -188,6 +206,10 @@ import { LOGLEVEL } from '@/script/types/Enums';
 import { inEngine, on } from '@/script/modules/VEXT';
 import { afterLayout } from '@/script/modules/Utils';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+
+// Gameface keeps localStorage for the client run.
+const BAKES_LIGHT_KEY = 'mapeditor.bakes-light';
+const LIGHT_STEPS = ['reading the level', 'calculating the light', 'packing it'];
 
 export default defineComponent({
 	name: 'ProjectSettingsComponent',
@@ -221,7 +243,7 @@ export default defineComponent({
 			},
 			// the name typed into New Save (its own field: typing must not rename the loaded project's header)
 			newSaveName: '',
-			// File > Save and Build Playable Mod: the server saves the named project, then builds it and answers
+			// File > Save and Build Mod: the server saves the named project, then builds it and answers
 			// through ProjectBuild
 			showBuild: false,
 			buildAfterName: false,
@@ -238,8 +260,16 @@ export default defineComponent({
 			},
 			// Test Build plays the latest successful build on the loaded level until Return to Editing.
 			test: { status: '', message: '', canReturn: false } as Required<ProjectTest>,
-			// Test Build builds first when the server has no build of the project as it is now.
+			// Test Build saves and builds first when the server has no build of the project as it is now. A new map is
+			// only saved.
 			testAfterBuild: false,
+			// The server bakes the light into the mod after a build.
+			bakesLight: window.localStorage.getItem(BAKES_LIGHT_KEY) === 'yes',
+			light: { status: '' } as ProjectLight,
+			// The author stopped the bake of this build.
+			lightStopped: false,
+			lightSeconds: 0,
+			lightClock: 0,
 			// Counts while this window shows work of the server
 			seconds: 0,
 			clock: 0
@@ -270,14 +300,14 @@ export default defineComponent({
 		},
 		/** The menu entry that started the build. */
 		buildWindowTitle(): string {
-			return this.testAfterBuild ? 'Test Build' : 'Save and Build Playable Mod';
+			return this.testAfterBuild ? 'Test Build' : 'Save and Build Mod';
 		},
 		buildTitle(): string {
 			switch (this.build.status) {
 				case 'building':
-					return 'Saving and building the playable mod...';
+					return 'Building the mod...';
 				case 'success':
-					return 'Playable mod built';
+					return this.build.path ? 'Mod built' : 'Project saved';
 				case 'error':
 					return 'Build failed';
 				default:
@@ -305,11 +335,11 @@ export default defineComponent({
 		testTitle(): string {
 			switch (this.test.status) {
 				case 'starting':
-					return 'Loading the level with the build...';
+					return 'Loading the level with your mod...';
 				case 'testing':
-					return 'Testing the build. Editing is paused.';
+					return 'Test Build is running. Editing is paused.';
 				case 'returning':
-					return 'Reloading the saved project...';
+					return 'Loading the saved project...';
 				case 'error':
 					return 'Test Build failed';
 				default:
@@ -329,6 +359,46 @@ export default defineComponent({
 		},
 		testAlertClass(): string {
 			return this.test.status === 'error' ? '' : 'build-pending';
+		},
+		/** Test Build of a new map only saves the project, so there is no mod for the light. */
+		showsLight(): boolean {
+			return this.canBuild && !this.testRunning && (this.build.path !== '' || this.build.status !== 'success');
+		},
+		lightHint(): string {
+			return (
+				'Bakes the light that bounces into shade and rooms. Takes 30 seconds to 8 minutes ' +
+				'on a fast ray tracing card, and much longer on an older card or without one. You can keep editing. ' +
+				"The mod gets the light when it's done."
+			);
+		},
+		lightNote(): string {
+			return this.lightStopped
+				? this.lightMissing
+				: 'Takes 30 seconds to 8 minutes on a fast ray tracing card, much longer on others. You can keep editing.';
+		},
+		/** What the level looks like without a bake. */
+		lightMissing(): string {
+			return this.hasOwnMap
+				? 'The mod has no baked light. All shade gets the same sky light.'
+				: 'The mod has no baked light. The level keeps its original light.';
+		},
+		lightView(): { title: string; text: string; style: string } {
+			const message = this.light.message || '';
+			if (this.light.status === 'baking') {
+				const seconds = String(this.lightSeconds % 60).padStart(2, '0');
+				const step = this.light.step || 1;
+				return {
+					title: `Baking the light... ${Math.floor(this.lightSeconds / 60)}:${seconds}`,
+					text:
+						`Step ${step} of 3: ${LIGHT_STEPS[step - 1]}\n` +
+						'Copy the mod when the light is done. Until then, Test Build has no baked light.\nYou can keep editing. Clear the box to stop.',
+					style: 'build-pending'
+				};
+			}
+			if (this.light.status === 'success') {
+				return { title: 'The light is in the mod', text: message, style: 'alert-success' };
+			}
+			return { title: 'Light bake failed', text: message + '\n' + this.lightMissing, style: '' };
 		}
 	},
 	watch: {
@@ -336,6 +406,13 @@ export default defineComponent({
 			window.clearInterval(this.clock);
 			this.seconds = 0;
 			if (isWaiting) this.clock = window.setInterval(() => this.seconds++, 1000);
+		},
+		'light.status'(status: string) {
+			window.clearInterval(this.lightClock);
+			if (status === 'baking') {
+				this.lightSeconds = 0;
+				this.lightClock = window.setInterval(() => this.lightSeconds++, 1000);
+			}
 		}
 	},
 	mounted() {
@@ -368,7 +445,7 @@ export default defineComponent({
 			this.state.visible = true;
 		});
 
-		signals.menuRegistered.emit(['File', 'Save and Build Playable Mod'], () => {
+		signals.menuRegistered.emit(['File', 'Save and Build Mod'], () => {
 			this.testAfterBuild = false;
 			this.SaveAndBuild();
 		});
@@ -386,11 +463,22 @@ export default defineComponent({
 					const details = [text, result.message, result.path].filter(Boolean).join(': ');
 					Log(succeeded ? LOGLEVEL.INFO : LOGLEVEL.ERROR, details);
 				}
+				if (result.path && this.bakesLight) this.bakeLight(true);
 				if (result.status === 'success' && this.testAfterBuild) this.TestBuild('start');
 				if (result.status === 'error') this.testAfterBuild = false;
 			}
 		);
 
+		signals.buildShowRequested.connect(() => this.showBuildWindow(this.buildWindowTitle));
+		signals.setProjectLight.connect((light) => {
+			this.light = light;
+			if (light.status === 'success') {
+				Log(LOGLEVEL.INFO, 'The light of ' + this.build.projectName + ' is baked: ' + light.message);
+			} else if (light.status === 'error') {
+				Log(LOGLEVEL.ERROR, 'Light bake failed: ' + light.message);
+				if (!this.testRunning) this.showBuildWindow(this.buildWindowTitle);
+			}
+		});
 		signals.saveAndReloadRequested.connect((beforeReload: () => void) => {
 			this.showBuild = false;
 			this.NewSave();
@@ -418,18 +506,18 @@ export default defineComponent({
 				if (this.testAfterBuild) this.showBuildWindow('Test Build');
 				else this.TestBuild('start');
 			},
-			() => (this.testRunning ? 'A test of a build is running.' : '')
+			() => (this.testRunning ? 'A Test Build is already running.' : '')
 		);
 
 		signals.menuRegistered.emit(
 			['File', 'Return to Editing'],
 			() => this.TestBuild('return'),
-			() => (this.test.canReturn ? '' : 'No test of a build is running.')
+			() => (this.test.canReturn ? '' : 'No Test Build is running.')
 		);
 
 		signals.setMapStatus.connect(({ status, message }) => {
 			if (this.pending !== 'load') return;
-			if (status === 'making') this.hint = 'Making the map for this server. Only the first load needs this.';
+			if (status === 'making') this.hint = 'Making the map. This only happens the first time.';
 			if (status === 'loading') this.hint = 'Loading the level.';
 			if (status === 'error') {
 				this.pending = '';
@@ -452,7 +540,10 @@ export default defineComponent({
 				Log(LOGLEVEL.ERROR, 'Test Build: ' + this.test.message);
 				this.showBuildWindow('Test Build');
 			} else if (status === 'testing') {
-				Log(LOGLEVEL.INFO, 'Testing the build. Return to Editing is at the top and in the File menu.');
+				Log(
+					LOGLEVEL.INFO,
+					'Test Build is running. To stop it, choose Return to Editing at the top or in the File menu.'
+				);
 				if (this.showBuild) this.Close();
 			} else if (status === '') {
 				Log(LOGLEVEL.INFO, 'Test Build ended: ' + (this.test.message || 'back to editing'));
@@ -491,7 +582,7 @@ export default defineComponent({
 			// Records that name a bundle or a picture of the author.
 			const { weaponModels, weaponMotions, gameplayEdits } = projectDataJSON;
 			this.exportHasFiles = /"(toc|image)":/.test(JSON.stringify([weaponModels, weaponMotions, gameplayEdits]));
-			Log(LOGLEVEL.INFO, 'Received project data successfully');
+			Log(LOGLEVEL.INFO, 'Project received');
 		});
 	},
 	methods: {
@@ -547,7 +638,7 @@ export default defineComponent({
 		async renewAssets() {
 			await takeChangedFiles();
 			await renewMotions((name) => {
-				this.build.message = 'Building the motions of ' + name + ' again for this version of the editor...';
+				this.build.message = 'Building the motions of ' + name + ' again...';
 			});
 		},
 		showBuildWindow(title: string) {
@@ -579,16 +670,17 @@ export default defineComponent({
 			this.build.path = '';
 			this.build.retry = false;
 			this.build.projectName = projectName;
+			this.lightStopped = false;
 			this.showBuildWindow(this.buildWindowTitle);
 			if (!this.canBuild) {
 				this.build.status = 'error';
-				this.build.message = 'Building needs the game client. Nothing was saved or built.';
+				this.build.message = 'You can only build in the game. Nothing was saved or built.';
 				return;
 			}
 			if (this.testRunning) {
 				this.build.status = 'error';
 				this.build.message =
-					'A test of a build is running. Choose File > Return to Editing first. Nothing was saved or built.';
+					'A Test Build is running. Choose File > Return to Editing first. Nothing was saved or built.';
 				return;
 			}
 			const problem = await this.editsProblem(this.renewAssets());
@@ -598,15 +690,25 @@ export default defineComponent({
 				return;
 			}
 			Log(LOGLEVEL.INFO, 'Saving and building project: ' + projectName);
-			window.vext.SendEvent('BuildProject', projectName);
+			window.vext.SendEvent('BuildProject', { name: projectName, isForTest: this.testAfterBuild });
 		},
 		/** 'start' plays the project on the loaded level, after a build when it needs one. 'return' reloads the project. */
 		TestBuild(action: 'start' | 'return') {
 			this.showBuildWindow('Test Build');
 			this.test.status = action === 'start' ? 'starting' : 'returning';
 			this.test.message = '';
-			Log(LOGLEVEL.INFO, action === 'start' ? 'Starting a test of the build' : 'Returning to editing');
+			Log(LOGLEVEL.INFO, action === 'start' ? 'Starting Test Build' : 'Returning to editing');
 			window.vext.SendEvent('TestBuild', action);
+		},
+		bakeLight(isWanted: boolean) {
+			this.lightStopped = !isWanted;
+			window.vext.SendEvent('BakeLight', isWanted);
+		},
+		/** Also starts the bake of a mod that is built, or stops the one that runs. */
+		toggleLight() {
+			this.bakesLight = !this.bakesLight;
+			window.localStorage.setItem(BAKES_LIGHT_KEY, this.bakesLight ? 'yes' : 'no');
+			if (this.bakesLight ? this.build.path : this.light.status === 'baking') this.bakeLight(this.bakesLight);
 		},
 		BuildNamed() {
 			const name = this.newSaveName.trim();
@@ -629,7 +731,7 @@ export default defineComponent({
 		/** File > Save saves over the LOADED project (not whichever one is selected in the list); New Save names it. */
 		async Save(newSave: boolean = false) {
 			if (this.testRunning) {
-				Log(LOGLEVEL.WARNING, 'A test of a build is running. Return to Editing before saving.');
+				Log(LOGLEVEL.WARNING, 'A Test Build is running. Choose Return to Editing before you save.');
 				this.showBuildWindow('Test Build');
 				return;
 			}
@@ -745,6 +847,8 @@ export default defineComponent({
 });
 </script>
 <style lang="scss" scoped>
+@use '../EditorComponents/rows';
+
 /*.Container{
 		display: grid;
 		min-width: 30vmin;
@@ -846,6 +950,30 @@ export default defineComponent({
 			margin-bottom: 6px;
 		}
 
+		&.light {
+			flex: 0 0 auto;
+			margin-top: 6px;
+			color: #dce1e6;
+			.alert {
+				margin: 6px 0 0 16px;
+			}
+		}
+		.light-hint {
+			margin-left: 16px;
+			color: #b7bec6;
+		}
+		.check {
+			height: 22px;
+		}
+		.box {
+			flex: 0 0 10px;
+			height: 10px;
+			margin-right: 6px;
+			border: 1px solid #6b737c;
+			border-radius: 2px;
+		}
+		@include rows.check;
+		@include rows.check-on;
 		.build-line {
 			margin-top: 3px;
 			line-height: 18px;

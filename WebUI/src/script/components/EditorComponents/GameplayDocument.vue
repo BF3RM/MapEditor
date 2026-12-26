@@ -16,8 +16,8 @@
 				</div>
 				<div class="field">
 					<Search v-model="filter" class="filter" placeholder="Search by name or path" />
-					<div class="action" title="List again from the loaded level" @click="readList">Refresh</div>
-					<div v-if="kind === 'weapon'" class="action" @click="newWeapon">New weapon</div>
+					<div class="action" @click="readList">Refresh</div>
+					<div v-if="creation" class="action" @click="create">New {{ creation.noun }}</div>
 					<div class="check" :class="{ on: modifiedOnly }" @click="modifiedOnly = !modifiedOnly">
 						<span class="box"></span>Modified only
 					</div>
@@ -27,10 +27,16 @@
 				<div v-if="listError" class="error">{{ listError }}</div>
 				<div v-else-if="!rows" class="hint">Loading {{ kindLabels[kind].toLowerCase() }}...</div>
 				<div v-else-if="!rows.length" class="hint">
-					The loaded level has no {{ kindLabels[kind].toLowerCase() }}. Load a level that uses them, then
-					press Refresh.
+					This level has no {{ kindLabels[kind].toLowerCase() }}. Load a level that has some.
 				</div>
 				<div v-else-if="!filtered.length" class="hint">No {{ kindLabels[kind].toLowerCase() }} match.</div>
+				<VehicleStart
+					v-else-if="kind === 'vehicle'"
+					:rows="filtered"
+					:modified="modifiedPaths"
+					:selected="selectedRow"
+					@open="openRow"
+				/>
 				<template v-else>
 					<div
 						v-for="row in shown"
@@ -55,19 +61,34 @@
 						<span class="open-label">Open</span>
 					</div>
 					<div v-if="shown.length < filtered.length" class="hint">
-						Showing {{ shown.length }} of {{ filtered.length }}. Refine the filter to see the rest.
+						Showing {{ shown.length }} of {{ filtered.length }}. Type more to narrow the list.
 					</div>
 				</template>
 				<div v-if="coverage" class="hint">{{ coverage }}</div>
 			</div>
 		</template>
+		<div v-else-if="isRemoved" class="hint">This was removed. Redo brings it back.</div>
+		<div v-else-if="missing" class="hint">This project has no {{ missing }} in this level.</div>
 		<WeaponDocumentDetails v-else-if="showsWeapon && inspector" :asset="asset" :visible="visible" />
 		<WeaponDocument
 			v-else-if="showsWeapon"
 			:asset="asset"
 			:visible="visible"
 			:focused="focused"
-			@records="weapon.records = true"
+			@records="editor.records = true"
+			@inspect="$emit('inspect', $event)"
+		/>
+		<VehicleDocumentDetails
+			v-else-if="showsVehicle && inspector"
+			:asset="asset"
+			:focus="focus"
+			:visible="visible"
+		/>
+		<VehicleDocument
+			v-else-if="showsVehicle"
+			:asset="asset"
+			:visible="visible"
+			:focused="focused"
 			@inspect="$emit('inspect', $event)"
 		/>
 		<template v-else-if="inspector">
@@ -98,14 +119,15 @@
 					:action="action"
 					@focus="fieldFocus = $event"
 				/>
-				<weapon-details
-					v-if="kind !== 'vehicle'"
+				<VehicleDocumentDetails
+					v-if="kind === 'vehicle'"
 					v-show="!showsAnimation"
+					class="embedded"
 					:asset="asset"
-					:visible="visible && !showsAnimation"
 					:focus="fieldFocus || focus"
+					:visible="visible"
 				/>
-				<vehicle-details
+				<weapon-details
 					v-else
 					v-show="!showsAnimation"
 					:asset="asset"
@@ -119,7 +141,9 @@
 				<div class="field">
 					<div class="action" title="Show the list" @click="openList">{{ kindLabels[kind] }}</div>
 					<div class="value title" :title="path">{{ asset ? asset.row.name : path || instance }}</div>
-					<div v-if="weapon" class="action" @click="weapon.records = false">Weapon editor</div>
+					<div v-if="editor" class="action" @click="editor.records = false">
+						{{ kind === 'weapon' ? 'Weapon editor' : 'Vehicle editor' }}
+					</div>
 					<div class="action" @click="$emit('inspect')">Details</div>
 				</div>
 				<div v-if="asset" class="field">
@@ -128,7 +152,7 @@
 					</div>
 					<div class="label">Path</div>
 					<div class="value" :title="asset.row.type">{{ asset.row.path }}</div>
-					<div class="action" @click="reveal(asset.row.path)">Reveal</div>
+					<div class="action" @click="reveal(asset.row.path)">Show in Content Browser</div>
 				</div>
 				<div v-if="placementName" class="field">
 					<div class="label">Placement</div>
@@ -151,11 +175,14 @@
 				</div>
 				<BulletFlight v-if="section === 'flight'" :projectile="projectile" :launcher="primaryFire" />
 				<div v-else-if="curve && section === 'damage'" class="damage">
-					<div class="title">Damage per projectile</div>
-					<canvas ref="chart" width="960" height="360"></canvas>
-					<div class="hint">
-						Distance from the spawn point in metres. Excludes protection, penetration and hit location.
+					<div class="title">
+						<span
+							class="explained"
+							title="By distance in meters from where the shot starts. Without armor, penetration and hit location."
+							>Damage per projectile</span
+						>
 					</div>
+					<canvas ref="chart" width="960" height="360"></canvas>
 				</div>
 				<gameplay-preview
 					v-else-if="hasModel"
@@ -186,11 +213,11 @@
 						</div>
 					</div>
 					<template v-else>
-						<div v-if="!changes.length" class="hint">No project changes from this asset.</div>
+						<div v-if="!changes.length" class="hint">No changes yet.</div>
 						<div v-else class="changes">
 							<div class="change head">
 								<span class="change-field">Field</span>
-								<span>Stock</span>
+								<span>Original</span>
 								<span>New</span>
 								<span>Scope</span>
 								<span>State</span>
@@ -208,23 +235,8 @@
 								<span>{{ format(change.value) }}</span>
 								<span>{{ scopeLabels[change.scope] || change.scope }}</span>
 								<span v-if="change.live" :title="change.note || ''">Live</span>
-								<span
-									v-else-if="change.kind === 'vehicle'"
-									class="apply"
-									:title="
-										(change.note || 'Draft') +
-										'. Apply writes the shared definition for new spawns.'
-									"
-									@click.stop="applyChange(change)"
-									>Apply</span
-								>
 								<span v-else :title="change.note || ''">Draft</span>
-								<span
-									class="reset"
-									title="Go back to the original value"
-									@click.stop="resetChange(change)"
-									>Restore</span
-								>
+								<span class="reset" @click.stop="resetChange(change)">Restore</span>
 							</div>
 						</div>
 					</template>
@@ -240,7 +252,6 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import WeaponDetails from './WeaponDetails.vue';
-import VehicleDetails from './VehicleDetails.vue';
 import Search from '@/script/components/widgets/Search.vue';
 import BulletFlight from './BulletFlight.vue';
 import GameplayPreview from './GameplayPreview.vue';
@@ -248,15 +259,20 @@ import GameplayAnimation from './GameplayAnimation.vue';
 import ClipTimeline from './ClipTimeline.vue';
 import WeaponDocument from './Weapon/WeaponDocument.vue';
 import WeaponDocumentDetails from './Weapon/WeaponDocumentDetails.vue';
+import VehicleDocument from './Vehicle/VehicleDocument.vue';
+import VehicleDocumentDetails from './Vehicle/VehicleDocumentDetails.vue';
+import VehicleStart from './Vehicle/VehicleStart.vue';
+import { vehicleDocument } from '@/script/modules/VehicleDocumentState';
+import { className } from '@/script/modules/VehicleModel';
 import { weaponDocument } from '@/script/modules/WeaponDocumentState';
 import { assetAnimation, previewAnimation } from '@/script/modules/GameplayAnimationState';
 import type { AssetAnimation } from '@/script/modules/GameplayAnimationState';
-import { currentValue, resolveAmmo } from '@/script/modules/WeaponData';
+import { resolveAmmo } from '@/script/modules/WeaponData';
+import { creations } from '@/script/modules/Creations';
+import type { CreatedKind } from '@/script/modules/Creations';
 import { drawChart } from '@/script/modules/Chart';
 import { keyName } from '@/script/modules/Graph';
-import type { Owner } from '@/script/modules/WeaponData';
 import {
-	applyChange,
 	changesFor,
 	clearError,
 	errorOf,
@@ -271,7 +287,8 @@ import {
 	rowKey,
 	rowTarget,
 	showError,
-	showGameplay
+	showGameplay,
+	targetName
 } from '@/script/modules/Gameplay';
 import type {
 	GameplayAsset,
@@ -281,8 +298,10 @@ import type {
 	GameplayRow,
 	GameplayScope
 } from '@/script/modules/Gameplay';
+import { currentValue } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
 import { signals } from '@/script/modules/Signals';
-import { matcher } from '@/script/modules/Utils';
+import { errorText, matcher } from '@/script/modules/Utils';
 import { Guid } from '@/script/types/Guid';
 
 const listLimit = 300;
@@ -291,19 +310,22 @@ const listLimit = 300;
 	components: {
 		Search,
 		WeaponDetails,
-		VehicleDetails,
 		GameplayPreview,
 		GameplayAnimation,
 		ClipTimeline,
 		BulletFlight,
 		WeaponDocument,
-		WeaponDocumentDetails
+		WeaponDocumentDetails,
+		VehicleDocument,
+		VehicleDocumentDetails,
+		VehicleStart
 	}
 })
 export default class GameplayDocument extends Vue {
 	@Prop() launcher?: GameplayLink;
 	@Prop({ required: true }) kind!: GameplayKind;
 	@Prop({ default: '' }) path!: string;
+	@Prop() name?: string;
 	@Prop({ default: false }) visible!: boolean;
 	@Prop({ default: false }) focused!: boolean;
 	// Set when the root is not the partition's blueprint, such as projectile data inside a weapon partition.
@@ -326,6 +348,7 @@ export default class GameplayDocument extends Vue {
 		private: 'This asset only',
 		placement: 'This placement',
 		weapon: 'This weapon only',
+		vehicle: 'This vehicle only',
 		note: 'Saved with this weapon'
 	};
 
@@ -339,6 +362,8 @@ export default class GameplayDocument extends Vue {
 
 	asset: GameplayAsset | null = null;
 	assetError = '';
+	// The name of an item that is not in the open project.
+	missing = '';
 	@Prop({ default: false }) inspector!: boolean;
 	@Prop({ default: '' }) focus!: string;
 	section = 'preview';
@@ -356,12 +381,32 @@ export default class GameplayDocument extends Vue {
 		return !this.path && !this.instance;
 	}
 
-	get weapon() {
-		return this.kind === 'weapon' && this.asset ? weaponDocument(this.asset) : null;
+	// The state of the weapon or vehicle editor, which covers this view until the author asks for all records.
+	get editor() {
+		if (!this.asset || this.kind === 'ammo') return null;
+		return this.kind === 'weapon' ? weaponDocument(this.asset) : vehicleDocument(this.asset);
+	}
+
+	get projects() {
+		return gameplay.projects;
+	}
+
+	get isRemoved() {
+		if (!this.asset) return false;
+		const { instance, sharedUnlock } = this.asset.row;
+		return [instance, sharedUnlock?.instance].some((guid) => guid && gameplay.removed.includes(guid.toLowerCase()));
+	}
+
+	get creation() {
+		return creations[this.kind as CreatedKind];
 	}
 
 	get showsWeapon() {
-		return !!this.weapon && !this.weapon.records;
+		return this.kind === 'weapon' && !!this.editor && !this.editor.records;
+	}
+
+	get showsVehicle() {
+		return this.kind === 'vehicle' && !!this.editor && !this.editor.records;
 	}
 
 	get modifiedPaths() {
@@ -372,7 +417,8 @@ export default class GameplayDocument extends Vue {
 		const matches = matcher(this.filter);
 		return (this.rows || []).filter((row) => {
 			if (this.modifiedOnly && !this.modifiedPaths.has(row.kind + ':' + row.path.toLowerCase())) return false;
-			return matches([row.name, row.assetName, row.path].join(' '));
+			const sort = row.kind === 'vehicle' ? className(row) : row.category;
+			return matches([row.name, row.assetName, sort, row.path].join(' '));
 		});
 	}
 
@@ -437,7 +483,6 @@ export default class GameplayDocument extends Vue {
 	clearError = clearError;
 	errorOf = errorOf;
 	resetChange = resetChange;
-	applyChange = applyChange;
 	openGameplay = openGameplay;
 
 	beforeDestroy() {
@@ -473,8 +518,8 @@ export default class GameplayDocument extends Vue {
 
 	// The sections a caller asks for, such as animation, belong to the records view.
 	openRecords() {
-		if (this.weapon && !this.inspector && this.initialSection)
-			this.weapon.records = this.initialSection !== 'details';
+		if (this.editor && !this.inspector && this.initialSection)
+			this.editor.records = this.initialSection !== 'details';
 	}
 
 	@Watch('filter')
@@ -485,6 +530,7 @@ export default class GameplayDocument extends Vue {
 
 	@Watch('kind', { immediate: true })
 	@Watch('isList')
+	@Watch('projects')
 	readList() {
 		this.rows = null;
 		this.coverage = '';
@@ -505,7 +551,7 @@ export default class GameplayDocument extends Vue {
 			this.coverage = coverage;
 			this.listError = '';
 		} catch (error) {
-			if (kind === this.kind) this.listError = 'Could not list ' + kindLabels[kind].toLowerCase() + ': ' + error;
+			if (kind === this.kind) this.listError = "Couldn't list " + kindLabels[kind].toLowerCase() + ': ' + error;
 		}
 	}
 
@@ -513,12 +559,14 @@ export default class GameplayDocument extends Vue {
 	@Watch('instance')
 	@Watch('variant')
 	@Watch('placement')
+	@Watch('projects')
 	async readAsset() {
-		const { kind, path, partition, instance, variant, placement } = this;
+		const { kind, path, name, partition, instance, variant, placement } = this;
 		this.asset = null;
 		this.animation = null;
 		this.projectile = null;
 		this.assetError = '';
+		this.missing = '';
 		this.readPlacement();
 		if (this.isList) return;
 		try {
@@ -536,8 +584,12 @@ export default class GameplayDocument extends Vue {
 			this.openRecords();
 			this.sectionChanged();
 		} catch (error) {
-			if (path === this.path && instance === this.instance)
-				this.assetError = 'Could not open ' + (path || instance) + ': ' + error;
+			if (path !== this.path || instance !== this.instance) return;
+			if (/^project\//i.test(path) && /(not|n't) loaded/.test(errorText(error))) {
+				this.missing = targetName({ kind, path, name, partition, instance, variant });
+			} else {
+				this.assetError = `Couldn't open ${path || instance}: ${errorText(error)}`;
+			}
 		}
 	}
 
@@ -566,8 +618,8 @@ export default class GameplayDocument extends Vue {
 		});
 	}
 
-	newWeapon() {
-		signals.newWeapon.emit();
+	create() {
+		signals.createItem.emit(this.kind as CreatedKind);
 	}
 
 	openRow(row: GameplayRow) {
@@ -888,12 +940,6 @@ export default class GameplayDocument extends Vue {
 .change > .reset {
 	flex: 0 0 auto;
 	color: #abb3bd;
-}
-.change > .apply {
-	color: #65b5ed;
-}
-.change > .apply:hover {
-	text-decoration: underline;
 }
 .change > .reset:hover {
 	color: #fff;

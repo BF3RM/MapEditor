@@ -87,8 +87,8 @@
 				{{ inspection.materialScope }}
 			</p>
 			<DocumentPreview v-if="inspection.live.native && inspection.target" class="preview" :guids="previewGuids" />
-			<p v-if="!inspection.live.native && !inspection.target">Live selection needs VeniceEditor in game.</p>
-			<p v-else-if="!inspection.live.native && inspection.targetObject">Read from the blueprint's mesh data.</p>
+			<p v-if="!inspection.live.native && !inspection.target">You can only select live objects in the game.</p>
+			<p v-else-if="!inspection.live.native && inspection.targetObject">From the mesh of the blueprint.</p>
 			<p v-else-if="!inspection.target && inspection.live.models && !inspection.live.models.length">
 				Select an object in the map first.
 			</p>
@@ -110,7 +110,7 @@
 						}}</span>
 						<button
 							:disabled="!slot.shader || !!inspection.pending"
-							:title="slot.shader ? '' : 'The mesh data names no shader for this slot.'"
+							:title="slot.shader ? '' : 'This slot has no shader name.'"
 							@click="inspectSlot(slot)"
 						>
 							Inspect
@@ -244,14 +244,14 @@ export default class ShaderInspectionPane extends Vue {
 	}
 
 	get shaderProblem() {
-		if (this.inspection.pending) return 'An inspection is running.';
+		if (this.inspection.pending) return 'Wait until the current inspection is done.';
 		const f = this.inspection.shaderForm;
 		const key = f.advanced && f.surfaceKey;
 		if (!f.surface && !key) return 'Enter a surface shader name.';
-		if (f.surface && key) return 'Use a surface name or a surface key, not both.';
+		if (f.surface && key) return 'Enter a surface name or a surface key, not both.';
 		if (key && !/^0x[0-9a-f]{1,8}$/i.test(key)) return 'A surface key is 0x and up to 8 hex digits.';
 		if (!f.advanced) return '';
-		if (f.poolIndex && !/^\d+$/.test(f.poolIndex)) return 'A pool index is a whole number.';
+		if (f.poolIndex && !/^\d+$/.test(f.poolIndex)) return 'The pool index must be a whole number.';
 		if (f.poolIndex && !f.database) return 'A pool index needs a database.';
 		if (f.state && !/^0x[0-9a-f]{1,16}$/i.test(f.state)) return 'A state hash is 0x and up to 16 hex digits.';
 		return '';
@@ -337,7 +337,7 @@ export default class ShaderInspectionPane extends Vue {
 		try {
 			const report = JSON.parse(await file.text());
 			if (!Array.isArray(report?.surfaces) || !Array.isArray(report?.programs)) {
-				this.inspection.message = file.name + ' is not a shader inspection report.';
+				this.inspection.message = file.name + " isn't a shader inspection report.";
 				return;
 			}
 			report.request = report.request || {};
@@ -346,7 +346,7 @@ export default class ShaderInspectionPane extends Vue {
 			this.inspection.showShader(report, { kind: 'shader', ...report.request });
 			this.inspection.message = '';
 		} catch (error) {
-			this.inspection.message = 'Could not read ' + file.name + ': ' + error;
+			this.inspection.message = "Couldn't read " + file.name + ': ' + error;
 		}
 	}
 }

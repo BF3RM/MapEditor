@@ -41,7 +41,7 @@ local function m_Send(p_Player, p_Id, p_Result)
 	-- The editor waits for every answer without a time limit.
 	if not s_Ok then
 		m_Logger:Error('Could not encode a gameplay answer: ' .. tostring(s_Data))
-		s_Data = json.encode({ error = 'The server could not send this answer: ' .. tostring(s_Data) })
+		s_Data = json.encode({ error = 'The server couldn\'t send this answer: ' .. tostring(s_Data) })
 	end
 
 	local s_Reply = { id = p_Id, data = s_Data }
@@ -104,7 +104,7 @@ function GameplayCatalog:_NextRequest()
 	end
 
 	for i, l_Request in ipairs(self.m_Requests) do
-		if l_Request.message.op ~= 'uses' or WeaponRecords:IsReady() then
+		if l_Request.message.op ~= 'uses' or GameplayRecords:IsReady() then
 			return table.remove(self.m_Requests, i)
 		end
 	end
@@ -130,7 +130,7 @@ function GameplayCatalog:OnEngineUpdate()
 
 	if not s_Handled then
 		m_Logger:Error("Gameplay request failed: " .. tostring(s_Result))
-		s_Result = { error = 'The server could not read this asset: ' .. tostring(s_Result) }
+		s_Result = { error = 'The server couldn\'t read this asset: ' .. tostring(s_Result) }
 	end
 
 	self:Reply(s_Player, s_Message.id, s_Result)
@@ -297,6 +297,8 @@ end
 local function m_ProjectPath(p_Entry)
 	if p_Entry.parts ~= nil then
 		return 'project/weapons/' .. p_Entry.name:lower()
+	elseif p_Entry.type == 'VehicleBlueprint' then
+		return 'project/vehicles/' .. p_Entry.name:lower()
 	end
 
 	return 'project/ammunition/' .. (p_Entry.name or 'copy'):lower() .. '-' .. p_Entry.instance:sub(1, 8)
@@ -324,7 +326,7 @@ end
 local function m_ReadVariants()
 	local s_ByBlueprint = {}
 
-	for _, l_Target in ipairs(WeaponRecords:Unlocks()) do
+	for _, l_Target in ipairs(GameplayRecords:Unlocks()) do
 		local s_Unlock = GameplayEdits:FindUnlock(l_Target)
 
 		if s_Unlock ~= nil then
@@ -466,6 +468,7 @@ function GameplayCatalog:_Row(p_Kind, p_Root, p_Weapons, p_Variant)
 		-- A category that cannot be read leaves the row without one instead of failing the list.
 		local s_CategoryOk, s_Category = pcall(m_Category, p_Kind, s_Data)
 		s_Row.category = s_CategoryOk and s_Category or nil
+		s_Row.identifier = p_Kind == 'vehicle' and s_Data ~= nil and VehicleEntityData(s_Data).hudData.vehicleItemHash or nil
 	end
 
 	if s_Data ~= nil then
@@ -574,6 +577,11 @@ local function m_FindRoot(p_Path, p_Partition, p_Instance)
 
 	if type(p_Partition) == 'string' and p_Partition ~= '' and type(p_Instance) == 'string' and p_Instance ~= '' then
 		s_Root = ResourceManager:FindInstanceByGuid(Guid(p_Partition), Guid(p_Instance))
+
+		-- What another project made can still be in memory.
+		if tostring(p_Path):find('^project/') and GameplayEdits:EntryOf(p_Instance:lower()) == nil then
+			s_Root = nil
+		end
 	elseif type(p_Partition) == 'string' and p_Partition ~= '' then
 		local s_Partition = ResourceManager:FindDatabasePartition(Guid(p_Partition))
 
@@ -718,7 +726,7 @@ function GameplayCatalog:Asset(p_Kind, p_Path, p_Partition, p_Instance, p_Varian
 	local s_Root = m_FindRoot(p_Path, p_Partition, p_Instance)
 
 	if s_Root == nil then
-		return { error = 'This asset is not loaded in the current level: ' .. tostring(p_Path) }
+		return { error = 'This asset isn\'t loaded in the current level: ' .. tostring(p_Path) }
 	end
 
 	if not m_IsRootOf(p_Kind, s_Root) then
@@ -788,7 +796,7 @@ local function m_VariantUses(p_Data, p_Variant, p_Instance)
 		end
 	end
 
-	return WeaponRecords:Leads(m_Guid(p_Data), p_Instance, function(p_From, p_Reference)
+	return GameplayRecords:Leads(m_Guid(p_Data), p_Instance, function(p_From, p_Reference)
 		return s_Own[p_From] or s_Own[p_Reference.to]
 			or s_Replaced[p_Reference.field] == nil and not p_Reference.field:find('^WeaponModifierData')
 	end)
@@ -799,7 +807,7 @@ end
 function GameplayCatalog:_WeaponUses(p_Instance, p_Uses)
 	local s_Weapons = m_ReadVariants()
 
-	for _, l_Use in ipairs(WeaponRecords:Uses(p_Instance)) do
+	for _, l_Use in ipairs(GameplayRecords:Uses(p_Instance)) do
 		if p_Uses[l_Use.blueprint] == nil then
 			local s_Blueprint = SoldierWeaponUnlockAsset(EbxEdits.Find(l_Use.unlock)).weapon
 			local s_Variants = {}
@@ -872,8 +880,8 @@ function GameplayCatalog:_AmmoUses(p_Root)
 	return {
 		uses = m_SortedUses(s_Uses),
 		complete = false,
-		coverage = 'Searched the loaded weapons with their attachments, and the firing data inside ' .. s_Vehicles ..
-			' loaded vehicles. Firing data of vehicles in other partitions and assets not loaded in this level are not counted.',
+		coverage = 'Only loaded weapons and ' .. s_Vehicles ..
+			' loaded vehicles are searched. Some guns of vehicles may be missing.',
 	}
 end
 
@@ -902,7 +910,7 @@ function GameplayCatalog:_VehicleUses(p_Root)
 		uses = s_Uses,
 		complete = false,
 		coverage = 'Level objects placed with this blueprint in the current level and project. ' ..
-			'Spawns created by game logic at runtime are not listed.',
+			'Spawns created by game logic at runtime aren\'t listed.',
 	}
 end
 
@@ -914,7 +922,7 @@ function GameplayCatalog:Uses(p_Partition, p_Instance)
 	end
 
 	if s_Root == nil then
-		return { error = 'This asset is not loaded in the current level.' }
+		return { error = 'This asset isn\'t loaded in the current level.' }
 	end
 
 	s_Root = EbxEdits.Typed(s_Root)
@@ -931,7 +939,7 @@ function GameplayCatalog:Uses(p_Partition, p_Instance)
 	return {
 		uses = m_SortedUses(s_Uses),
 		complete = false,
-		coverage = 'Searched the loaded weapons with their attachments. Vehicles and assets not loaded in this level are not counted.',
+		coverage = 'Only loaded weapons are searched, not vehicles.',
 	}
 end
 

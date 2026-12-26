@@ -7,6 +7,8 @@ local m_NativeViewport = require "NativeViewport"
 
 -- The visual environment behind the deploy screen. It makes the level dark, blurred and grey.
 local DEPLOY_EFFECT_PRIORITY = 10000001
+-- The crosshair of a soldier.
+local WEAPON_GRAPH = 'UI/Flow/Graph/Ingame/Soldier/UIWeaponGraphMP'
 
 local function m_SetDeployEffect(p_Enabled)
 	for _, l_State in pairs(VisualEnvironmentManager:GetStates()) do
@@ -38,12 +40,16 @@ function UIManager:RegisterVars()
 	-- boot is deferred to the first F1 so its ~400-500MB don't stack on top of the level-load
 	-- memory peak (32-bit process). WebUpdater drops UI updates while this is false.
 	self.m_WebUIBooted = false
+	-- The title of the loading view until the load is complete. nil shows the name of the map.
+	self.m_LoadingTitle = nil
 	-- Lazy boot handshake: F1 (input context) only REQUESTS the boot; PumpPendingBoot does it
 	-- from Engine:Update (clean context); OnUIReady requests the enter; the enter itself runs
 	-- from OnUpdateInput (input context — the proven home of the EnableFreeCam chain).
 	self.m_BootPending = false
 	self.m_EnterAfterReady = false
 	self.m_EnterPending = false
+	-- Seconds that the editor waited for a camera in this level.
+	self.m_CameraWait = 0.0
 	-- Dev/test auto-enter (ME_CONFIG.DEV_AUTO_ENTER_EDITOR): one-shot guard + a delay timer so the
 	-- editor opens a few seconds after Level:Loaded, without deploy or F1.
 	self.m_DevAutoEntered = false
@@ -101,6 +107,15 @@ function UIManager:OnUIReady()
 	if self.m_EnterAfterReady then
 		self.m_EnterAfterReady = false
 		self.m_EnterPending = true
+	else
+		self:SetEditorMode(self.m_ActiveMode)
+	end
+end
+
+---During a Test Build the page shows the keys over the game, so it starts without F1.
+function UIManager:ShowTestHint()
+	if not self.m_WebUIBooted then
+		self.m_BootPending = true
 	end
 end
 
@@ -118,7 +133,10 @@ function UIManager:OnSyncingProgress(p_LoadedObjects, p_TotalObjects)
 end
 
 function UIManager:SetLoadingInfo(p_Info)
-	WebUpdater:AddUpdate('SetLoadingInfo', p_Info)
+	local s_Map = Maps[tostring(SharedUtils:GetLevelName()):match('[^/]*$')]
+	local s_Title = self.m_LoadingTitle or MapProjectClient.Title() or s_Map and s_Map.DisplayName or ''
+
+	WebUpdater:AddUpdate('SetLoadingInfo', { title = s_Title, step = p_Info })
 end
 
 function UIManager:OnLoadingComplete()
@@ -132,6 +150,7 @@ function UIManager:OnLoadingComplete()
 		return
 	end
 
+	self.m_LoadingTitle = nil
 	self:SetEditorMode(EditorMode.Playing)
 
 	-- Dev/test: auto-enter the editor once (see ME_CONFIG.DEV_AUTO_ENTER_EDITOR) so e2e tests can
@@ -171,13 +190,21 @@ function UIManager:OnLevelDestroy()
 	end
 	WebUpdater:RegisterVars()
 	self:RegisterVars()
+
+	local s_Title = BuildTestClient.LoadingTitle()
+	if s_Title ~= nil then
+		self.m_LoadingTitle = s_Title
+		self:BootWebUI()
+		self:SetEditorMode(EditorMode.Loading)
+		self:SetLoadingInfo('Leaving the level')
+	end
 end
 
 function UIManager:SetEditorMode(p_Mode)
 	m_Logger:Write('Setting editor mode to ' .. p_Mode)
 	self.m_ActiveMode = p_Mode
 	if self.m_WebUIBooted then
-		if p_Mode == EditorMode.Playing then
+		if p_Mode == EditorMode.Playing and not BuildTestClient.IsRunning() then
 			WebUI:Hide()
 		else
 			WebUI:Show()
@@ -230,6 +257,14 @@ function UIManager:OnInputConcept(p_Hook)
 	end
 end
 
+---In a vehicle F1 alone is the first seat, and Shift+F1 opens the editor.
+function UIManager:IsSeatKey()
+	local s_Player = PlayerManager:GetLocalPlayer()
+
+	return self.m_ActiveMode == EditorMode.Playing and s_Player ~= nil and s_Player.attachedControllable ~= nil and
+		not InputManager:IsKeyDown(InputDeviceKeys.IDK_LeftShift) and not InputManager:IsKeyDown(InputDeviceKeys.IDK_RightShift)
+end
+
 function UIManager:OnUpdateInput(p_Delta)
 	-- The author can also die and deploy while the editor is open.
 	if self.m_GameUIHidden then
@@ -245,8 +280,13 @@ function UIManager:OnUpdateInput(p_Delta)
 	-- Deferred lazy-boot editor enter (requested by OnUIReady): run it HERE, in the input
 	-- context where the eager-boot F1 path always ran it. It waits for the level, which the camera needs.
 	if self.m_EnterPending and self.m_ActiveMode == EditorMode.Playing then
-		self.m_EnterPending = false
-		self:EnableFreeCam()
+		self.m_CameraWait = self.m_CameraWait + p_Delta
+
+		-- The author can delete the cameras of a level, so the wait has an end.
+		if FreeCam:HasGameCamera() or self.m_CameraWait > 5.0 then
+			self.m_EnterPending = false
+			self:EnableFreeCam()
+		end
 	end
 
 	-- Re-assert the WebUI mouse for a few frames after entering the editor (the first
@@ -259,11 +299,11 @@ function UIManager:OnUpdateInput(p_Delta)
 		WebUI:BringToFront()
 	end
 
-	if WeaponPlay:OnUpdateInput() then
+	if PlayMode:OnUpdateInput() then
 		return
 	end
 
-	if InputManager:WentKeyDown(InputDeviceKeys.IDK_F1) then
+	if InputManager:WentKeyDown(InputDeviceKeys.IDK_F1) and not self:IsSeatKey() then
 		if self.m_ActiveMode == EditorMode.Editor then
 			self:LeaveEditor()
 		else
@@ -299,7 +339,7 @@ end
 
 function UIManager:OnEnableFreeCamMovement()
 	-- The camera is the soldier's during Play.
-	if WeaponPlay:IsActive() then
+	if PlayMode:IsActive() then
 		return
 	end
 
@@ -327,8 +367,8 @@ function UIManager:DisableFreeCamMovement()
 end
 
 function UIManager:OnDisableEditorMode()
-	if WeaponPlay:IsActive() then
-		WeaponPlay.m_Wanted = WeaponPlayState.Game
+	if PlayMode:IsActive() then
+		PlayMode:Resume()
 		return
 	end
 
@@ -393,12 +433,26 @@ function UIManager:ShowPanels()
 	self.m_ForceMouseFrames = 8
 end
 
+---The game hides the crosshair of a soldier without input, and shows it when he can shoot again. In Play the player is in a
+---vehicle by then, so its sights would stay hidden. The start of a round shows the crosshair too.
+local function _ShowCrosshair()
+	for _, l_Entity in ipairs(EntitiesOfType('ClientUIGraphEntity')) do
+		local s_Graph = UIGraphEntityData(l_Entity.data).graphAsset
+
+		if s_Graph ~= nil and UIGraphAsset(s_Graph).name == WEAPON_GRAPH then
+			l_Entity:FireEvent('StartRound')
+			return
+		end
+	end
+end
+
 ---Gives the input to the game.
 function UIManager:HidePanels()
 	NetEvents:SendLocal('DisableInputRestriction')
 	self:SetEditorMode(EditorMode.Playing)
 	WebUI:DisableMouse()
 	WebUI:DisableKeyboard()
+	_ShowCrosshair()
 	-- No flight now, or the next release of the right button in the game would give the input to the page.
 	self.m_MovementActive = false
 end

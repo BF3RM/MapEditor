@@ -35,8 +35,8 @@ export type TerrainOp = 'raise' | 'lower' | 'flatten' | 'smooth' | 'paint' | 'co
 export const TERRAIN_OPS: { op: TerrainOp; label: string; hint: string }[] = [
 	{ op: 'raise', label: 'Raise', hint: 'Raise the ground (Shift: lower)' },
 	{ op: 'lower', label: 'Lower', hint: 'Lower the ground (Shift: raise)' },
-	{ op: 'flatten', label: 'Flatten', hint: 'Pull the ground to the height where the stroke started' },
-	{ op: 'smooth', label: 'Smooth', hint: 'Pull the ground toward the average around it' }
+	{ op: 'flatten', label: 'Flatten', hint: 'Flatten to the height where you start' },
+	{ op: 'smooth', label: 'Smooth', hint: 'Smooth out bumps' }
 ];
 
 const PAINT_OPS: TerrainOp[] = ['paint', 'color', 'material'];
@@ -127,26 +127,6 @@ interface ILiveStroke {
 const STORAGE_KEY = 'mapeditor.terrainBrush';
 const RAY_INTERVAL_MS = 30;
 
-/** ext TerrainBrush:SendStatus: can this game and the server still change their terrain (VU: first level only). */
-export interface ITerrainStatus {
-	clientLive: boolean | null;
-	clientFrozen: boolean;
-	/** the selected layer is painted at the brush, but the game cannot draw it there */
-	layerHidden: boolean;
-	serverLive: boolean | null;
-	serverFrozen: boolean;
-	levelLoads: number;
-	serverLevelLoads: number;
-	/** strokes in the server's terrain */
-	serverCount: number;
-	/** strokes of the loaded project when they are not what the (frozen) server has */
-	projectCount: number | null;
-	/** the project armed for the next server start */
-	boot: { id: number; projectName: string; mapName: string } | null;
-	/** the loaded project's id (null: never saved) */
-	project: number | null;
-}
-
 export class TerrainBrush {
 	public active = false;
 	public op: TerrainOp = 'raise';
@@ -170,25 +150,8 @@ export class TerrainBrush {
 	public selectedStroke: string | null = null;
 	/** Last report from the client Lua (tests / support): window.__terrainReport too. */
 	public lastReport: any = null;
-	/**
-	 * Whether an edit takes on the current level, per realm (null = not known yet). VU applies
-	 * terrain edits on the first level a game process loads only (ext TerrainEdits.lua).
-	 */
-	public status: ITerrainStatus = {
-		clientLive: null,
-		clientFrozen: false,
-		layerHidden: false,
-		serverLive: null,
-		serverFrozen: false,
-		levelLoads: 0,
-		serverLevelLoads: 0,
-		serverCount: 0,
-		projectCount: null,
-		boot: null,
-		project: null
-	};
-	/** performance.now() of the last click the client refused to paint (a frozen realm): the Terrain panel flashes. */
-	public refusedAt = 0;
+	/** The selected layer is painted at the brush, but the game cannot draw it there. */
+	public layerHidden = false;
 	/** A Test Build runs. The server drops every edit until the project is loaded again. */
 	public testing = false;
 
@@ -433,11 +396,6 @@ export class TerrainBrush {
 			// The browser preview has no layer masks or material grid to paint.
 			return false;
 		}
-		if (!this.standalone && !this.canPaint) {
-			// A stroke would change nothing here or on the server (VU: first level only): the Terrain panel says why.
-			this.onPaintRefused();
-			return true;
-		}
 		this.painting = true;
 		this.selectStroke(null);
 		this.invert = e.shiftKey;
@@ -561,37 +519,8 @@ export class TerrainBrush {
 
 	/** ext TerrainBrush:SendStatus. */
 	public onStatus(status: any) {
-		if (!status) {
-			return;
-		}
-		const bool = (v: any) => (typeof v === 'boolean' ? v : null);
-		this.status = {
-			clientLive: bool(status.clientLive),
-			clientFrozen: status.clientFrozen === true,
-			layerHidden: status.layerHidden === true,
-			serverLive: bool(status.serverLive),
-			serverFrozen: status.serverFrozen === true,
-			levelLoads: Number(status.levelLoads) || 0,
-			serverLevelLoads: Number(status.serverLevelLoads) || 0,
-			serverCount: Number(status.serverCount) || 0,
-			projectCount: typeof status.projectCount === 'number' ? status.projectCount : null,
-			boot: status.boot && typeof status.boot === 'object' ? status.boot : null,
-			project: typeof status.project === 'number' ? status.project : null
-		};
-		(window as any).__terrainStatus = this.status;
-		signals.terrainBrushChanged.emit({ status: this.status });
-	}
-
-	/** ext TerrainBrush:OnPaint refused a click: this game or the server can no longer change its terrain. */
-	public onPaintRefused() {
-		this.refusedAt = performance.now();
-		this.endPaint();
-		signals.terrainBrushChanged.emit({ refused: true });
-	}
-
-	/** Whether a stroke painted now changes the terrain on this game and the server. */
-	public get canPaint(): boolean {
-		return !this.status.serverFrozen && !this.status.clientFrozen;
+		this.layerHidden = status.layerHidden === true;
+		signals.terrainBrushChanged.emit({ layerHidden: this.layerHidden });
 	}
 
 	public onReport(report: any) {
@@ -874,10 +803,10 @@ export interface ITerrainReply {
 /** Asks the game about or changes the level terrain (ext/Client terrain request handler). */
 export function terrainRequest(kind: string, args: Record<string, any> = {}): Promise<ITerrainReply> {
 	if (editor.debug) {
-		return Promise.resolve({ ok: false, message: 'Terrain requests need the game.' });
+		return Promise.resolve({ ok: false, message: 'You can only do this in the game.' });
 	}
 	return window.vext.request<ITerrainReply>('TerrainRequest', { ...args, kind }, 0).then((reply) => {
-		if (!reply.ok && !reply.message) reply.message = 'The terrain request failed.';
+		if (!reply.ok && !reply.message) reply.message = "That didn't work, and the game gave no reason.";
 		return reply;
 	});
 }

@@ -76,6 +76,22 @@
 							</div>
 						</div>
 
+						<SettingRow
+							v-if="doc.asset.isVehicle"
+							class="setting"
+							label="Heat in thermal view"
+							hint="Brightness of the material in a thermal sight."
+							unit="%"
+							:min="0"
+							:max="100"
+							slider
+							:value="Math.round(heat * 100)"
+							:was="usualHeat * 100"
+							:changed="heat !== usualHeat"
+							@commit="doc.setHeat($event / 100)"
+							@restore="doc.setHeat(usualHeat)"
+						/>
+
 						<div v-if="doc.graph && !node" class="hint">Select a node to show its details.</div>
 						<template v-if="node">
 							<div class="group-head">
@@ -89,11 +105,10 @@
 								</div>
 							</div>
 							<div v-if="!isSupported(node)" class="note warn">
-								The material compiler does not support this node. It stays in the project and is not
-								compiled while Surface does not use it.
+								This node isn't supported. It stays in the project, but Surface can't use it.
 							</div>
 							<div v-else-if="node.op === 'Color' || node.op === 'MaterialColor'" class="note">
-								Kept from an earlier graph. New graphs use Vector and Custom.
+								This is an old node. Use Vector or Custom in new graphs.
 							</div>
 
 							<template v-if="node.value">
@@ -135,8 +150,8 @@
 							</template>
 
 							<template v-if="node.components !== undefined">
-								<div class="field">
-									<div class="label">Components</div>
+								<div class="field" title="Up to four of x, y, z, w or of r, g, b, a, such as a or zyx.">
+									<div class="label"><span class="explained">Components</span></div>
 									<input
 										class="value input"
 										aria-label="Components"
@@ -146,7 +161,6 @@
 										@keydown.enter="$event.target.blur()"
 									/>
 								</div>
-								<div class="note">Up to four of x, y, z, w or of r, g, b, a, such as a or zyx.</div>
 							</template>
 
 							<template v-if="node.texture !== undefined">
@@ -171,8 +185,8 @@
 								<div class="note">
 									{{
 										node.op === 'Custom'
-											? 'Return a float4 color. Color is the connected input and UV is the mesh texture coordinate.'
-											: 'Return a float4 color from UV, the mesh texture coordinate.'
+											? 'Return a float4 color. Color is the connected input, UV the texture coordinate.'
+											: 'Return a float4 color. UV is the texture coordinate.'
 									}}
 									Press Ctrl+Enter to apply.
 								</div>
@@ -372,23 +386,29 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator';
+import SettingRow from '@/script/components/EditorComponents/Gameplay/SettingRow.vue';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { session } from '@/script/modules/AssetSession';
-import { assetDocument, scopes, channelLabel } from '@/script/modules/AssetDocument';
+import { assetDocument, scopes, channelLabel, usualHeat } from '@/script/modules/AssetDocument';
 import { operationLabel, isSupported } from '@/script/modules/AssetGraph';
 
-@Component({ components: { ColorPicker, SelectMenu } })
+@Component({ components: { ColorPicker, SelectMenu, SettingRow } })
 export default class AssetDetails extends Vue {
 	doc = assetDocument;
 	session = session;
 	scopes = scopes;
 	channelLabel = channelLabel;
+	usualHeat = usualHeat;
 	operationLabel = operationLabel;
 	isSupported = isSupported;
 
 	get scope() {
 		return this.doc.draft.scopes[this.doc.slot] || '';
+	}
+
+	get heat() {
+		return this.doc.draft.heat[this.doc.slot] ?? usualHeat;
 	}
 
 	get slotOptions() {
@@ -494,6 +514,9 @@ export default class AssetDetails extends Vue {
 }
 .read-only {
 	color: #abb3bd;
+}
+.setting {
+	padding-left: 8px;
 }
 .problem .value {
 	color: #ffb3b3;

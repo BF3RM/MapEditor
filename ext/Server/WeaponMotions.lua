@@ -15,7 +15,7 @@
 ---play a sound: { name, event, time } each.
 ---
 ---The note 'motionLinks' has the controllers that follow another one ("Same as" on the page Motions): { [controller] = the
----controller that it follows, or false when the author chose something else }.
+---controller that it follows }.
 WeaponMotions = class 'WeaponMotions'
 
 ---@type Logger
@@ -61,7 +61,7 @@ function WeaponMotions:__init()
 		local s_Build = p_Args.package and self:FindBuild(p_Args.package.partition)
 
 		if p_Args.package and s_Build == nil then
-			return nil, 'The project does not have these motions.'
+			return nil, 'The project doesn\'t have these motions.'
 		end
 
 		return self:Set(p_Op, p_Args.weapon, s_Build, p_Args.links)
@@ -81,7 +81,7 @@ end
 ---@return table|nil motion, string|nil error
 function WeaponMotions:Import(p_Action)
 	if AssetCompiler == nil then
-		return nil, 'The server has no asset compiler.'
+		return nil, 'Rime isn\'t available on the server. Check the server log.'
 	end
 
 	local s_Hash = AssetCompiler:Sha256(p_Action)
@@ -95,7 +95,7 @@ function WeaponMotions:Import(p_Action)
 	local s_Handle = s_Fields ~= nil and s_Fields.id ~= nil and s_Fields.name ~= nil and s_Fields.view ~= nil and AssetCompiler:Put(p_Action)
 
 	if not s_Handle then
-		return nil, 'This is not a motion from Blender.'
+		return nil, 'This isn\'t a motion from Blender.'
 	end
 
 	local s_Action = s_Fields.action ~= nil and json.decode(s_Fields.action)
@@ -247,45 +247,9 @@ function WeaponMotions:Of(p_Weapon)
 	return s_Build ~= nil and s_Build.motions or {}
 end
 
----The motions of one controller, as a text to compare.
-local function m_MotionsOf(p_Motions, p_Controller)
-	local s_Ids = {}
-
-	for _, l_Entry in ipairs(p_Motions) do
-		if l_Entry.controller == p_Controller then
-			table.insert(s_Ids, l_Entry.motion)
-		end
-	end
-
-	table.sort(s_Ids)
-
-	return table.concat(s_Ids, ' ')
-end
-
----The links of a weapon, as in the note. An older project has none, so there "Fire while aiming" follows "Fire" when both have
----the same motions (motionLinks in WeaponMotions.ts).
----@param p_Actions table from Actions
----@param p_Motions table as in Of
-function WeaponMotions:Links(p_Weapon, p_Actions, p_Motions)
-	local s_Links = GameplayEdits:NoteValue(p_Weapon, LINKS) or {}
-	local s_Fire = nil
-
-	for _, l_Clip in ipairs(p_Actions) do
-		if l_Clip.action == 'fire' and l_Clip.views[1] == 'firstPerson' and type(l_Clip.attachment) ~= 'string' then
-			s_Fire = s_Fire or l_Clip.controller
-		end
-	end
-
-	local s_Motions = m_MotionsOf(p_Motions, s_Fire)
-
-	for _, l_Clip in ipairs(p_Actions) do
-		if l_Clip.action == 'aimedFire' and type(l_Clip.attachment) ~= 'string' and s_Links[l_Clip.controller] == nil and s_Motions ~= ''
-			and m_MotionsOf(p_Motions, l_Clip.controller) == s_Motions then
-			s_Links[l_Clip.controller] = s_Fire
-		end
-	end
-
-	return s_Links
+---The links of a weapon, as in the note.
+function WeaponMotions:Links(p_Weapon)
+	return GameplayEdits:NoteValue(p_Weapon, LINKS) or {}
 end
 
 ---@param p_Motions table { controller, motion } each
@@ -349,7 +313,7 @@ end
 ---@return boolean|nil ok, string|nil error
 function WeaponMotions:Submit(p_Operation, p_Request, p_Done)
 	if AssetCompiler == nil then
-		return nil, 'The server has no asset compiler.'
+		return nil, 'Rime isn\'t available on the server. Check the server log.'
 	end
 
 	return CompilerJobs:Submit(p_Operation, json.encode(p_Request), p_Done)
@@ -374,7 +338,7 @@ function WeaponMotions:Build(p_Weapon, p_Motions, p_Callback)
 		local s_Motion = self:Find(l_Entry.motion)
 
 		if s_Motion == nil then
-			return nil, 'The project does not have this motion.'
+			return nil, 'The project doesn\'t have this motion.'
 		end
 
 		table.insert(s_Choices, { controller = l_Entry.controller, action = s_Motion.handle })
@@ -383,7 +347,7 @@ function WeaponMotions:Build(p_Weapon, p_Motions, p_Callback)
 	return self:Submit('build_weapon_motions', { id = tostring(MathUtils:RandomGuid()):lower(), motions = s_Choices,
 		unlock = p_Weapon.instance, weapon = { kind = 'animation', subject = s_Path, character = CHARACTER } }, function(p_Result)
 		if p_Result.status ~= 200 then
-			p_Callback(nil, p_Result.message or 'Rime could not build the motions.')
+			p_Callback(nil, p_Result.message or 'Rime couldn\'t build the motions.')
 			return
 		end
 
@@ -507,7 +471,7 @@ function WeaponMotions:Old(p_MotionBuilder)
 		local s_Build = self:BuildOf(l_Weapon)
 
 		if s_Build ~= nil and s_Build.motionBuilder ~= p_MotionBuilder then
-			table.insert(s_Old, { weapon = l_Weapon, path = WeaponReceive:DocumentPath(l_Weapon), name = WeaponRecords:WeaponName(l_Weapon),
+			table.insert(s_Old, { weapon = l_Weapon, path = WeaponReceive:DocumentPath(l_Weapon), name = GameplayRecords:WeaponName(l_Weapon),
 				motions = s_Build.motions })
 		end
 	end

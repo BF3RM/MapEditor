@@ -12,7 +12,7 @@
 				@mouseenter="onMenuHover(index)"
 			>
 				<div class="fx-menu-title" @click.stop="toggleMenu(index)">{{ item.label }}</div>
-				<div v-if="openMenu === index && item.children" class="fx-menu-dropdown">
+				<div v-if="openMenu === index && item.children" v-over-level class="fx-menu-dropdown">
 					<template v-for="(subItem, subIndex) in item.children">
 						<div
 							v-if="subItem.type === 'separator'"
@@ -48,10 +48,13 @@
 		/>
 		<ToolButtons class="tools" :tools="worldSpaces" :active="worldSpace" @pick="onWorldSpaceClick" />
 		<i class="me-grow"></i>
+		<div v-if="light.status === 'baking'" class="test">
+			<span>Baking the light, step {{ light.step }} of 3</span>
+			<div class="me-button" @click="showBuild">Show</div>
+		</div>
+		<span v-else-if="light.status === 'success'" class="saved">The light is in the mod</span>
 		<div v-if="testing" class="test">
-			<span title="The objects of your project are back in the Outliner after Return to Editing."
-				>Testing the build</span
-			>
+			<span title="Your objects come back to the Outliner after Return to Editing.">Test Build</span>
 			<div class="me-button" @click="returnToEditing">Return to Editing</div>
 		</div>
 		<span v-else-if="changed" class="changed" :title="saved ? 'Saved ' + savedTime : ''">Unsaved changes</span>
@@ -62,7 +65,7 @@
 				<span>{{ currentViewLabel }}</span>
 				<span class="fx-select-caret"></span>
 			</div>
-			<div v-if="viewMenuOpen" class="fx-select-dropdown">
+			<div v-if="viewMenuOpen" v-over-level class="fx-select-dropdown">
 				<div
 					v-for="item in worldViews"
 					:key="item.value"
@@ -79,7 +82,7 @@
 
 <script lang="ts">
 import { Vue, Component, Prop } from 'vue-property-decorator';
-import { signals } from '@/script/modules/Signals';
+import { ProjectLight, signals } from '@/script/modules/Signals';
 import IMenuEntry from '@/script/interfaces/IMenuEntry';
 import RecursiveMenubar from '@/script/components/widgets/RecursiveMenubar.vue';
 import { SetViewModeMessage } from '@/script/messages/SetViewModeMessage';
@@ -113,6 +116,7 @@ export default class EditorToolbar extends Vue {
 
 	// A level with a build runs in place of the project (File > Test Build).
 	testing = false;
+	light: ProjectLight = { status: '' };
 
 	// Index of the currently open top-level menu (File=0/Edit=1...), or null.
 	openMenu: number | null = null;
@@ -261,6 +265,7 @@ export default class EditorToolbar extends Vue {
 		signals.setProjectTest.connect(({ status, canReturn }) => {
 			this.testing = Boolean(canReturn) && status !== 'starting';
 		});
+		signals.setProjectLight.connect((light) => (this.light = light));
 		// Close any open menu when clicking elsewhere (the title/entry handlers use
 		// @click.stop so they don't trigger this).
 		document.addEventListener('click', this.closeMenus);
@@ -272,6 +277,10 @@ export default class EditorToolbar extends Vue {
 		document.removeEventListener('keydown', this.onKey);
 	}
 
+	showBuild() {
+		signals.buildShowRequested.emit();
+	}
+
 	returnToEditing() {
 		window.vext.SendEvent('TestBuild', 'return');
 	}
@@ -281,8 +290,12 @@ export default class EditorToolbar extends Vue {
 		this.viewMenuOpen = false;
 	}
 
+	// Esc closes only the menu and keeps the selection.
 	onKey(event: KeyboardEvent) {
-		if (keyName(event) === 'escape') this.closeMenus();
+		if (keyName(event) !== 'escape' || (this.openMenu === null && !this.viewMenuOpen)) return;
+
+		this.closeMenus();
+		event.stopPropagation();
 	}
 
 	get menus(): IMenuEntry[] {

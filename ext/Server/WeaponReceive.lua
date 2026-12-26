@@ -90,7 +90,7 @@ function WeaponReceive:WeaponFor(p_Player, p_Blueprint)
 		return self.m_Open[p_Player.name]
 	end
 
-	return nil, 'Open the weapon that this is for in VeniceEditor, then send again. For a new weapon, open Gameplay, Weapons and press New weapon.'
+	return nil, 'Open the weapon in VeniceEditor, then send again. For a new weapon, open Gameplay, Weapons and press New weapon.'
 end
 
 ---Blender sends the SHA-256 of a model or a motion in place of it first.
@@ -121,10 +121,10 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 	local s_Actions = s_Fields and AssetCompiler:JsonItems(s_Fields.actions or '[]')
 
 	if s_Models == nil or s_Actions == nil or s_Fields.weapon == nil then
-		s_Refuse(400, 'This is not a weapon file from Blender.')
+		s_Refuse(400, 'This isn\'t a weapon file from Blender.')
 		return
 	elseif tonumber(s_Fields.version) ~= self.VERSION then
-		s_Refuse(409, 'The Blender add-on and VeniceEditor on the server are not from the same version of VU. Install both from the same version.')
+		s_Refuse(409, 'The Blender add-on and the server have different VU versions. Install the same version of both.')
 		return
 	elseif #s_Models + #s_Actions == 0 then
 		-- Blender could not read the motions after it sent the models.
@@ -169,7 +169,7 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 
 	for _, l_Key in ipairs(s_Fields.sceneModels and json.decode(s_Fields.sceneModels) or {}) do
 		if s_Received == nil or s_Received.models[l_Key] == nil then
-			s_File.remarks = { 'VeniceEditor does not have all of your models yet. Press Send to VeniceEditor in Blender to send them.' }
+			s_File.remarks = { 'Some models are missing. Press Send to VeniceEditor in Blender to send them.' }
 		end
 	end
 
@@ -268,7 +268,7 @@ function WeaponReceive:Continue(p_File, p_Step)
 		-- Blender waits for an answer, and the client forwards no other request before it.
 		if not s_Ok then
 			m_Logger:Error('Could not use a file from Blender: ' .. tostring(s_Error))
-			self:Fail(p_File, 500, 'The server could not use the file. Check the server log.')
+			self:Fail(p_File, 500, 'The server couldn\'t use the file. Check the server log.')
 		end
 	end)
 end
@@ -331,7 +331,7 @@ function WeaponReceive:ImportModel(p_File, p_Document, p_Hash)
 	local s_Key = s_Fields ~= nil and s_Fields.id ~= nil and json.decode(s_Fields.id) or nil
 	local s_Name = s_Fields ~= nil and s_Fields.name ~= nil and json.decode(s_Fields.name):lastSegment() or 'A model'
 	local s_HasBones = s_Fields ~= nil and #(AssetCompiler:JsonItems(s_Fields.bones or '[]') or {}) > 0
-	local s_IsHeld = s_HasBones or m_SameName(s_Name, WeaponRecords:WeaponName(p_File.weapon))
+	local s_IsHeld = s_HasBones or m_SameName(s_Name, GameplayRecords:WeaponName(p_File.weapon))
 
 	local function s_Done(p_Model, p_Error)
 		self:ModelDone(p_File, s_Name, p_Model, p_Error)
@@ -470,7 +470,7 @@ function WeaponReceive:FindActions(p_File, p_Before, p_After)
 
 		if s_IsUsed[l_Motion.key] then
 			if s_HasOtherAction then
-				table.insert(p_File.errors, 'Motions: ' .. l_Motion.name .. ' keeps the action that it has in VeniceEditor. Change it there.')
+				table.insert(p_File.errors, 'Motions: ' .. l_Motion.name .. ' keeps its action from VeniceEditor. Change it there.')
 			end
 		elseif s_Entry == nil or s_Entry.open or s_HasOtherAction then
 			table.insert(s_New, l_Motion)
@@ -498,7 +498,7 @@ function WeaponReceive:FindActions(p_File, p_Before, p_After)
 			return
 		end
 
-		p_File.links = WeaponMotions:Links(p_File.weapon, p_Actions, p_Before)
+		p_File.links = WeaponMotions:Links(p_File.weapon)
 
 		for _, l_Motion in ipairs(s_New) do
 			local s_Action = l_Motion.action
@@ -513,7 +513,7 @@ function WeaponReceive:FindActions(p_File, p_Before, p_After)
 				source = l_Motion.source }) or {}) do
 				-- The author made a motion for an action that followed another one.
 				if p_File.links[l_Controller] then
-					p_File.links[l_Controller] = false
+					p_File.links[l_Controller] = nil
 					p_After = WeaponMotions:Without(p_After, l_Controller)
 				end
 
@@ -651,7 +651,7 @@ function WeaponReceive:Finish(p_File)
 	s_Reply.remarks = p_File.remarks
 	self:Push(p_File, s_Reply)
 
-	local s_Text = (s_Reply.again and 'Updated ' or 'Sent to ') .. WeaponRecords:WeaponName(p_File.weapon) .. '.'
+	local s_Text = (s_Reply.again and 'Updated ' or 'Sent to ') .. GameplayRecords:WeaponName(p_File.weapon) .. '.'
 
 	local s_Unused = {}
 
@@ -822,6 +822,13 @@ end
 function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Old)
 	local s_Old = { [p_Old.instance] = { partition = p_Model.partition, instance = p_Model.instance } }
 
+	-- What a vehicle has beside the mesh.
+	for _, l_Name in ipairs({ 'physics', 'inside' }) do
+		if p_Old[l_Name] ~= nil then
+			s_Old[p_Old[l_Name].instance:lower()] = p_Model[l_Name]
+		end
+	end
+
 	return p_Op:ReplaceValues(function(p_Change)
 		local s_Value, s_Changed = nil, false
 
@@ -833,6 +840,9 @@ function WeaponReceive:ReplaceModel(p_Op, p_Model, p_Old)
 			local s_Entry = s_Value.models[p_Model.key]
 			s_Changed = s_Entry ~= nil and s_Old[s_Entry.instance] ~= nil
 			s_Value.models[p_Model.key] = s_Changed and m_Entry(p_Model, s_Entry.attachment) or s_Entry
+		elseif p_Change.field == VehicleReceive.NOTE_FIELD then
+			s_Value = GameplayEdits:NoteValue(p_Change, p_Change.field:sub(2))
+			s_Changed = VehicleReceive:ModelReplaced(s_Value, s_Old, p_Model.id, p_Old.id)
 		elseif p_Change.scope ~= 'note' then
 			s_Value, s_Changed = GameplayEdits.MapReferences(p_Change.value, s_Old)
 		end
@@ -883,7 +893,7 @@ function WeaponReceive:UseFor(p_Op, p_Weapon, p_Model, p_View)
 
 		local s_IsFree = EbxEdits.SameValue(p_Op:Get(s_Data, s_Held), GameplayEdits:StockValue(s_Data, s_Held))
 
-		return s_IsFree and (p_View == 'firstPerson' or m_SameName(p_Model.name, WeaponRecords:WeaponName(p_Weapon))) and 'held' or nil
+		return s_IsFree and (p_View == 'firstPerson' or m_SameName(p_Model.name, GameplayRecords:WeaponName(p_Weapon))) and 'held' or nil
 	end
 
 	local s_Round, s_Name = m_Round(p_Op, p_Weapon)
@@ -960,7 +970,7 @@ function WeaponReceive:Use(p_Op, p_Args)
 			if s_Unlock ~= nil then
 				table.insert(s_Result.attachments, s_Unlock.instance)
 			elseif s_Ok then
-				table.insert(s_File.errors, l_Model.name .. ': this weapon does not have the attachment that was picked in Blender.')
+				table.insert(s_File.errors, l_Model.name .. ': this weapon doesn\'t have the attachment that was picked in Blender.')
 			end
 
 			table.insert(s_Unlock ~= nil and s_Result.used or s_Result.unusedModels, s_Unlock ~= nil and s_Asked.name or l_Model.name)

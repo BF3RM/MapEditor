@@ -30,9 +30,9 @@
 					>
 						{{ barText(row) }}
 						<div
-							v-if="row.emitter && row.length && !row.light"
+							v-if="row.sends && row.length"
 							class="end"
-							title="Drag to change how long it sends particles"
+							:title="'Drag to change how long it ' + (row.light ? 'shines' : 'sends particles')"
 							@mousedown.prevent.stop="startDrag($event, row, 'length')"
 						></div>
 					</div>
@@ -60,7 +60,7 @@ import { editEffect } from '@/script/modules/EffectDocumentState';
 import type { EffectDocumentState, EffectEdit } from '@/script/modules/EffectDocumentState';
 import { effectRows, processorOf } from '@/script/modules/EffectRows';
 import type { EffectRow } from '@/script/modules/EffectRows';
-import { shortNumber } from '@/script/modules/WeaponFields';
+import { shortNumber } from '@/script/modules/GunFields';
 
 type Part = 'start' | 'length' | 'tail';
 
@@ -126,9 +126,10 @@ export default class EffectTimeline extends Vue {
 	}
 
 	describe(row: EffectRow) {
-		if (!this.movable(row)) return row.light ? 'Shines with its emitter' : 'Its particles start it';
-		if (!row.length && row.emitter && !row.frames) return 'Plays until the effect stops. Drag to change the start';
-		return 'Drag to change the start';
+		if (!this.movable(row)) return row.sends ? 'Its particles start it' : 'Shines with its emitter';
+		if (!row.length && row.emitter && !row.frames)
+			return 'Plays until the effect stops. Drag to change when it starts';
+		return 'Drag to change when it starts';
 	}
 
 	startDrag(event: MouseEvent, row: EffectRow, part: Part) {
@@ -137,7 +138,8 @@ export default class EffectTimeline extends Vue {
 		this.dragSpan = this.span;
 		const { width } = (this.$refs.tracks as HTMLElement[])[0].getBoundingClientRect();
 		this.startValue = part === 'start' ? row.component.values.StartDelay || 0 : row[part];
-		this.drag = { key: row.key, part, label: partLabels[part], value: this.startValue };
+		const label = part === 'length' && row.light ? 'Shines for' : partLabels[part];
+		this.drag = { key: row.key, part, label, value: this.startValue };
 		this.stopDrag = trackDrag(
 			event,
 			(dx) => this.move((dx / width) * this.dragSpan),

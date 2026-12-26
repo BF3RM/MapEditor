@@ -26,7 +26,6 @@ function MessageActions:RegisterVars()
 	self.RequestDeleteProjectMessage = self.RequestDeleteProject
 	self.RequestProjectDataMessage = self.RequestProjectData
 	self.RequestImportProjectMessage = self.RequestImportProject
-	self.RequestBootProjectMessage = self.RequestBootProject
 	self.RemoveDependencyMessage = self.RemoveDependency
 	self.ListDependenciesMessage = self.ListDependencies
 	-- Editor-authored blueprint assets (server-side AssetManager). Each message is forwarded as one
@@ -39,22 +38,7 @@ function MessageActions:RegisterVars()
 	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
 	self.ListAssetsMessage = self.ListAssets
 	self.ListAssetVersionsMessage = self.ListAssetVersions
-	-- Vehicle parts (server-side VehiclePartManager): { vehicle, ops } / { vehicle }, answered with
-	-- MapEditorClient:VehiclePartResult.
-	self.VehiclePartEditMessage = self.VehiclePartEdit
-	self.VehiclePartDescribeMessage = self.VehiclePartDescribe
-end
-
----{ vehicle = blueprint name or guid, ops = [...] } (VehiclePartManager:Edit)
-function MessageActions:VehiclePartEdit(p_Message)
-	NetEvents:SendLocal('VehiclePartManager:Edit', json.encode({ vehicle = p_Message.vehicle, ops = p_Message.ops }))
-	return CARResponseType.Success
-end
-
----{ vehicle } -> its chassis components and current parts (the picker's data)
-function MessageActions:VehiclePartDescribe(p_Message)
-	NetEvents:SendLocal('VehiclePartManager:Describe', json.encode({ vehicle = p_Message.vehicle }))
-	return CARResponseType.Success
+	self.SetLeftOutRemovedMessage = self.SetLeftOutRemoved
 end
 
 ---{ name, members?, connections?, ops? }
@@ -78,6 +62,12 @@ end
 ---{ name }
 function MessageActions:RestoreAsset(p_Message)
 	NetEvents:SendLocal('AssetManager:Restore', p_Message.name)
+	return CARResponseType.Success
+end
+
+---{ line, isRemoved }
+function MessageActions:SetLeftOutRemoved(p_Message)
+	NetEvents:SendLocal('LeftOutObjects:SetRemoved', p_Message.line, p_Message.isRemoved)
 	return CARResponseType.Success
 end
 
@@ -128,14 +118,6 @@ end
 function MessageActions:RequestLoadProject(p_Message)
 	m_Logger:Write("Load requested: " .. p_Message.projectId)
 	NetEvents:SendLocal("ProjectManager:RequestProjectLoad", p_Message.projectId)
-	return CARResponseType.Success
-end
-
----Arm (projectId) or disarm (-1) the project the next server start loads with its first level.
----@param p_Message IMessage
----@return integer
-function MessageActions:RequestBootProject(p_Message)
-	NetEvents:SendLocal("ProjectManager:RequestBootProject", tonumber(p_Message.projectId) or -1)
 	return CARResponseType.Success
 end
 

@@ -22,6 +22,8 @@ end
 function BlueprintRecords:ResetVars()
 	-- By blueprint guid in upper case: id -> record.
 	self.m_BlueprintOverrides = {}
+	-- Server: the records of the loaded project whose blueprint the level does not have. The project keeps them.
+	self.m_Kept = {}
 end
 
 ---Send a blueprint's applied-override set to every client so their inspectors can show it.
@@ -37,6 +39,11 @@ end
 ---Client: the server's shared records of a blueprint. The client writes what differs from its own (a client that joined
 ---later never ran the Apply), and the WebUI shows them on every instance of the blueprint.
 function BlueprintRecords:OnBlueprintOverrides(p_Payload)
+	-- The blueprints of the level that this client leaves go away. The records come again with ClientReady.
+	if not ClientTransactionManager.m_IsPlayerReady then
+		return
+	end
+
 	local s_Ok, s_Data = pcall(function() return json.decode(p_Payload) end)
 
 	if not s_Ok or type(s_Data) ~= 'table' or s_Data.guid == nil then
@@ -112,7 +119,14 @@ end
 -- built from the stock container keep working and new spawns read the value.
 local function m_WriteByReplacement(p_Blueprint, p_Path, p_Value)
 	if p_Value == nil then
-		return false, 'no shipped value is recorded'
+		return false, 'no original value is recorded'
+	end
+
+	local s_Needed = EbxEdits.FindInGameMode(p_Value)
+
+	-- Only a copy of the blueprint can join the game mode (EbxEdits.JoinGameMode).
+	if s_Needed ~= nil and s_Needed.partition.compartment > p_Blueprint.partition.compartment then
+		return false, 'the value comes from another map or from the game mode, so only single objects can have it'
 	end
 
 	local s_Target, s_Why = EbxEdits.Resolve(p_Blueprint, p_Path)
@@ -140,7 +154,7 @@ function BlueprintRecords:SetBlueprintRecords(p_BlueprintGuid, p_Records)
 
 	if s_Blueprint == nil then
 		for l_Id, _ in pairs(p_Records) do
-			s_Failed[l_Id] = 'the blueprint ' .. s_BpGuid .. ' is not loaded'
+			s_Failed[l_Id] = 'the blueprint ' .. s_BpGuid .. ' isn\'t loaded'
 		end
 
 		return s_Failed, false
@@ -170,7 +184,7 @@ function BlueprintRecords:SetBlueprintRecords(p_BlueprintGuid, p_Records)
 
 			if s_Record.op ~= 'set' then
 				if s_New ~= nil and s_Networked then
-					s_Ok, s_Why = false, 'a networked blueprint cannot build or drop components at runtime'
+					s_Ok, s_Why = false, 'you can\'t add or remove components on a vehicle'
 				end
 			else
 				-- The stock value stays the one the first record of this field saw.
@@ -243,11 +257,17 @@ function BlueprintRecords:ApplyOverridesToBlueprint(p_GameObject)
 
 	local s_Failed, s_Rebuild = self:SetBlueprintRecords(s_BpGuid, s_Desired)
 	local s_Kept = {}
+	local s_Why = nil
 
 	for l_Id, l_Why in pairs(s_Failed) do
+		s_Why = l_Why
 		m_Logger:Warning("Apply to Blueprint: '" .. tostring(l_Id) .. "' stays on '" .. tostring(p_GameObject.name) ..
 			"': " .. tostring(l_Why))
 		s_Kept[l_Id] = s_Own[l_Id]
+	end
+
+	if GetLength(s_Kept) == GetLength(s_Own) then
+		return false, s_Why
 	end
 
 	p_GameObject.overrides = s_Kept
@@ -420,6 +440,13 @@ function BlueprintRecords:ExportBlueprintLayer()
 		end
 	end
 
+	-- The author may have added the blueprint and changed the same value since the load.
+	for _, l_Record in ipairs(self.m_Kept) do
+		if self:GetBlueprintOverrides(l_Record.target.instance)[EbxEdits.Id(l_Record)] == nil then
+			table.insert(s_Out, l_Record)
+		end
+	end
+
 	return s_Out
 end
 
@@ -430,20 +457,31 @@ end
 function BlueprintRecords:RestoreBlueprintLayer(p_Records)
 	local s_ByBlueprint = {}
 	local s_Errors = {}
+	self.m_Kept = {}
 
 	for _, l_Record in ipairs(p_Records or {}) do
 		local s_BpGuid = tostring(l_Record.target.instance):upper()
-		s_ByBlueprint[s_BpGuid] = s_ByBlueprint[s_BpGuid] or {}
-		s_ByBlueprint[s_BpGuid][EbxEdits.Id(l_Record)] = l_Record
+
+		if ResourceManager:SearchForInstanceByGuid(Guid(s_BpGuid)) == nil then
+			table.insert(self.m_Kept, l_Record)
+		else
+			s_ByBlueprint[s_BpGuid] = s_ByBlueprint[s_BpGuid] or {}
+			s_ByBlueprint[s_BpGuid][EbxEdits.Id(l_Record)] = l_Record
+		end
+	end
+
+	if #self.m_Kept > 0 then
+		LeftOutObjects:AddLine('Changes of blueprints (Apply to Blueprint) that this level and game mode don\'t have. ' ..
+			'Another map, game mode or mod may have them.', true)
 	end
 
 	for l_BpGuid, l_Records in pairs(s_ByBlueprint) do
 		for l_Id, l_Why in pairs((self:SetBlueprintRecords(l_BpGuid, l_Records))) do
-			table.insert(s_Errors, 'Could not restore the shared record ' .. tostring(l_Id) .. ': ' .. tostring(l_Why))
+			table.insert(s_Errors, 'Couldn\'t restore the shared record ' .. tostring(l_Id) .. ': ' .. tostring(l_Why))
 		end
 	end
 
-	return #(p_Records or {}) - #s_Errors, s_Errors
+	return #(p_Records or {}) - #self.m_Kept - #s_Errors, s_Errors
 end
 
 BlueprintRecords = BlueprintRecords()

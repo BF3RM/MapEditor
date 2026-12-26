@@ -16,6 +16,20 @@ NetEvents:Subscribe('ProjectObjects:Reply', function(p_Request, p_Partition, p_E
 	WebUpdater:Reply(p_Request, { error = p_Error, blueprint = BlueprintOf(p_Partition) })
 end)
 
+-- { id, partition, instance } of a blueprint. The answer is { meshes }, the instances of the meshes that get the variation of
+-- an object.
+Events:Subscribe('MapEditor:VariedMeshes', function(p_Request)
+	local s_Request = json.decode(p_Request)
+	local s_Blueprint = ResourceManager:FindInstanceByGuid(Guid(s_Request.partition), Guid(s_Request.instance))
+	local s_Meshes = {}
+
+	for l_Mesh, _ in pairs(s_Blueprint and ObjectVariations.MeshesOf(s_Blueprint) or {}) do
+		table.insert(s_Meshes, l_Mesh)
+	end
+
+	WebUpdater:Reply(s_Request.id, { meshes = s_Meshes })
+end)
+
 NetEvents:Subscribe('ProjectObjects:Large', function(p_Partition, p_Bytes)
 	WebUpdater:AddUpdate('LargeObject', { id = p_Partition, bytes = p_Bytes })
 end)

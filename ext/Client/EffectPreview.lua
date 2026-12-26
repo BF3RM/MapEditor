@@ -13,7 +13,7 @@ local WEAPON_TRAVEL = 1.5
 local SURFACE_REACH = 150
 -- Below this cosine the editor camera sees a surface too flat to be a good place.
 local MIN_FACING = 0.3
-local NO_SURFACE = 'Turn the level view so that it shows this surface.'
+local NO_SURFACE = 'Turn the camera in the level to this surface.'
 -- The speed of the projectile for hit effects.
 local HIT_SPEED = 300
 
@@ -341,7 +341,7 @@ function EffectPreview:_Place(p_Request)
 		local s_Placement = GameplayPreview.PlacementOf(p_Request.asset.partition, p_Request.asset.instance)
 
 		if s_Placement == nil then
-			return nil, 'The weapon is not shown in the preview.'
+			return nil, 'The model isn\'t shown in the preview.'
 		end
 
 		return function(p_Distance)
@@ -355,7 +355,7 @@ function EffectPreview:_Place(p_Request)
 	local s_Room = self.m_Rooms[p_Request.view]
 
 	if s_Room == nil then
-		return nil, 'The preview is not open.'
+		return nil, 'The preview isn\'t open.'
 	end
 
 	if s_Room.surface ~= nil then
@@ -516,7 +516,7 @@ function EffectPreview:OnRequest(p_Json)
 	local s_Data = s_Found ~= nil and EffectBlueprint(s_Found).object or nil
 
 	if s_Data == nil then
-		WebUpdater:Reply(s_Request.id, { error = 'This effect is not loaded in the level.' })
+		WebUpdater:Reply(s_Request.id, { error = 'This effect isn\'t loaded in the level.' })
 		return
 	end
 
@@ -531,7 +531,7 @@ function EffectPreview:OnRequest(p_Json)
 
 	if not self:_Start(EffectBlueprint(s_Found), s_Place(0), s_Request) then
 		self:Stop()
-		WebUpdater:Reply(s_Request.id, { error = 'The game could not play this effect.' })
+		WebUpdater:Reply(s_Request.id, { error = 'The game couldn\'t play this effect.' })
 		return
 	end
 

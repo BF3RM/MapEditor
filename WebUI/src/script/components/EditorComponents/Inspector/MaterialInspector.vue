@@ -10,7 +10,7 @@
 				{{ slot.name }}
 			</button>
 			<template v-if="slotIndex !== undefined || expanded === slot">
-				<div v-if="!groupsOf(slot).length" class="parameter-name">This material has no named parameters.</div>
+				<div v-if="!groupsOf(slot).length" class="parameter-name">This material has no values to change.</div>
 				<div v-for="group in groupsOf(slot)" :key="group.label">
 					<div class="group-label">{{ group.label }}</div>
 					<div v-for="parameter in group.parameters" :key="parameter.name">

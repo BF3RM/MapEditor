@@ -2,6 +2,8 @@
 ---@overload fun():ClientTransactionManager
 ClientTransactionManager = class 'ClientTransactionManager'
 
+local EbxEdits = require '__shared/EbxEdits'
+
 ---@type Logger
 local m_Logger = Logger("ClientTransactionManager", false)
 
@@ -34,6 +36,10 @@ function ClientTransactionManager:ResetVars()
 	}
 	-- A resync was requested and its SyncClientContext has not arrived yet.
 	self.m_AwaitingSync = false
+	-- What the last project load left out (LeftOutObjects.m_Lines), nil until it has ended.
+	self.m_RefusedInLoad = nil
+	-- The objects whose variation the level does not have, as JSON (MissingVariations), and whether this author brought them.
+	self.m_MissingVariations = { groups = '[]', isOwn = true }
 	self.m_LastTransactionId = 0 -- Last synced transaction
 	self.m_CommandActionResults = {}
 	self.m_ExecutedCommandActions = {}
@@ -55,6 +61,8 @@ function ClientTransactionManager:RegisterEvents()
 	NetEvents:Subscribe('ServerTransactionManager:LoadProgress', self, self.OnServerLoadProgress)
 	NetEvents:Subscribe('ServerTransactionManager:CommandRefused', self, self.OnServerCommandRefused)
 	NetEvents:Subscribe('ServerTransactionManager:SyncClientContext', self, self.OnSyncClientContext)
+	NetEvents:Subscribe('LeftOutObjects:Line', self, self.OnLeftOutLine)
+	NetEvents:Subscribe('MissingVariations:Groups', self, self.OnMissingVariations)
 end
 
 ---@param p_Message Message
@@ -157,7 +165,11 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 		local s_Command
 		local s_GameObject = GameObjectManager.m_GameObjects[l_Guid]
 
-		if s_GameObject == nil then
+		-- The server has a copy with the author's values in place of a changed object of the level.
+		local s_IsCopy = s_GameObject ~= nil and s_GameObject.origin == GameObjectOriginType.Vanilla and
+			l_GameObjectTransferData.origin == GameObjectOriginType.Custom
+
+		if s_GameObject == nil or s_IsCopy then
 			if l_GameObjectTransferData ~= nil and l_GameObjectTransferData.isDeleted == false then
 				s_Command = {
 					type = CommandActionType.SpawnGameObjectCommand,
@@ -186,6 +198,16 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 
 				table.insert(s_Commands, s_Command)
 			else
+				if not EbxEdits.SameValue(s_GameObject.overrides or {}, l_GameObjectTransferData.overrides or {}) then
+					table.insert(s_Commands, {
+						type = CommandActionType.SetEBXFieldCommand,
+						gameObjectTransferData = {
+							guid = l_Guid,
+							edits = GameObject.EditsBetween(s_GameObject.overrides, l_GameObjectTransferData.overrides)
+						}
+					})
+				end
+
 				local s_ComparisonGameObjectTransferData = s_GameObject:GetGameObjectTransferData()
 				local s_Changes = GetChanges(s_ComparisonGameObjectTransferData, l_GameObjectTransferData)
 
@@ -242,11 +264,12 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 
 					elseif l_Change == "parentData" then
 						-- TODO: add this when changing parent data is implemented
-					elseif l_Change == "realm" or l_Change == "origin" or l_Change == "gameEntities" or l_Change == "localTransform" or l_Change == "timeStamp" or l_Change == "parts" then
+					elseif l_Change == "realm" or l_Change == "origin" or l_Change == "gameEntities" or l_Change == "localTransform" or l_Change == "timeStamp" or l_Change == "parts" or l_Change == "overrides" then
 						-- Engine-managed / internal fields, not user-editable: realm & origin are set by the
 						-- server, gameEntities/localTransform are derived from the spawn+transform we already
-						-- replay, timeStamp is bookkeeping, and a changed part has its own entry. None map to a client command, so
-						-- intentionally do nothing instead of logging them as unhandled (they fire on every normal update).
+						-- replay, timeStamp is bookkeeping, a changed part has its own entry, and the overrides have
+						-- their command above. None map to a client command, so intentionally do nothing instead of
+						-- logging them as unhandled (they fire on every normal update).
 					else
 						m_Logger:Error("Found an unhandled change: " .. l_Change)
 					end
@@ -367,6 +390,53 @@ function ClientTransactionManager:OnServerCommandRefused(p_Json)
 	end
 end
 
+---Shows what the project load left out, as refused commands of the author. A page that boots later asks for it.
+function ClientTransactionManager:ReportRefusedInLoad()
+	if not WebUpdater.m_TakesResponses then
+		return
+	end
+
+	local s_Lines = self.m_RefusedInLoad or {}
+	local s_Texts = {}
+
+	for l_Text, _ in pairs(s_Lines) do
+		table.insert(s_Texts, l_Text)
+	end
+
+	table.sort(s_Texts)
+
+	for _, l_Text in ipairs(s_Texts) do
+		WebUpdater:AddUpdate('CommandRefused', { type = CommandActionType.SpawnGameObjectCommand, reason = l_Text, leftOut = s_Lines[l_Text] })
+	end
+end
+
+---@param p_Groups string JSON
+---@param p_Author string|nil the player whose command changed them. Nil when a load did.
+function ClientTransactionManager:OnMissingVariations(p_Groups, p_Author)
+	local s_IsOwn = p_Author == nil or p_Author == PlayerManager:GetLocalPlayer().name
+	self.m_MissingVariations = { groups = p_Groups, isOwn = s_IsOwn }
+	self:ReportMissingVariations()
+end
+
+---A page that boots later asks for them.
+function ClientTransactionManager:ReportMissingVariations()
+	if WebUpdater.m_TakesResponses then
+		WebUpdater:AddUpdate('SetMissingVariations', self.m_MissingVariations)
+	end
+end
+
+---An author took what a line names out of the project, or put it back.
+---@param p_State 'kept'|'removed'
+function ClientTransactionManager:OnLeftOutLine(p_Text, p_State)
+	local s_Lines = self.m_RefusedInLoad or (self.m_Syncing.load or {}).refused
+
+	if s_Lines ~= nil then
+		s_Lines[p_Text] = p_State
+	end
+
+	WebUpdater:AddUpdate('SetLeftOut', { reason = p_Text, leftOut = p_State })
+end
+
 ---Queues commands for their execution
 ---@param p_Commands table
 function ClientTransactionManager:QueueCommands(p_Commands)
@@ -469,6 +539,12 @@ function ClientTransactionManager:UpdateSyncingProgress()
 			m_Logger:Warning('Project loaded with ' .. s_Load.skipped .. ' objects skipped: their assets are not loaded on this level (save from another map, or made with extra content/bundle mods?)')
 		end
 
+		-- A resync ends here too, with the load that the author knows already.
+		if self.m_RefusedInLoad == nil then
+			self.m_RefusedInLoad = s_Load.refused
+			self:ReportRefusedInLoad()
+		end
+
 		self.m_Syncing = {
 			inProgress = false,
 			executed = 0,
@@ -480,6 +556,7 @@ function ClientTransactionManager:UpdateSyncingProgress()
 	local s_ServerRemaining = 0
 
 	if not s_Load.done then
+		self.m_RefusedInLoad = nil
 		s_ServerRemaining = math.max(s_Load.total - s_Load.processed, 0)
 	end
 

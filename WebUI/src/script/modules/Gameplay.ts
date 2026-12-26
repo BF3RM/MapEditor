@@ -7,13 +7,14 @@ import { signals } from '@/script/modules/Signals';
 import { errorText } from '@/script/modules/Utils';
 import ServerEditCommand, { settleServerEdits } from '@/script/commands/ServerEditCommand';
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
+import type { ObjectItem } from './AssetCatalog';
 
 export type GameplayKind = 'weapon' | 'ammo' | 'vehicle';
 
 // shared edits the record itself. weapon edits what the opened weapon alone uses, and the server copies shared records
-// for it. private points a reference at a copy. placement edits a level object. note is a value saved with a weapon that
-// no game record holds.
-export type GameplayScope = 'shared' | 'weapon' | 'private' | 'placement' | 'note';
+// for it. vehicle does the same for a vehicle. private points a reference at a copy. placement edits a level object. note
+// is a value saved with a weapon that no game record holds.
+export type GameplayScope = 'shared' | 'weapon' | 'vehicle' | 'private' | 'placement' | 'note';
 
 export interface RecordRef {
 	partition: string;
@@ -55,6 +56,8 @@ export interface GameplayRow {
 	// The unlock that notes about the weapon itself are saved with. All its variants have the same.
 	sharedUnlock?: RecordRef;
 	identifier?: number;
+	// The deployment screen shows a description of this weapon of the game.
+	hasDescription?: boolean;
 	// The guid of the unlock when the row is a variant with an attachment.
 	variant?: string;
 	// All variants of the blueprint, the weapon without an attachment first. Not set when there is only one.
@@ -67,6 +70,10 @@ export interface GameplayRow {
 	data?: string;
 	dataType?: string;
 	dataPartition?: string;
+	// The object in the game's files, when the level does not have it.
+	installed?: ObjectItem;
+	// Where an installed one is, such as Caspian Border.
+	from?: string;
 }
 
 export interface GameplayLink {
@@ -105,7 +112,7 @@ export interface GameplayChange extends FieldTarget {
 	scope: GameplayScope;
 	// It only points the weapon at its own copy of a shared record.
 	redirect?: boolean;
-	// False for a draft that needs a build or a new spawn.
+	// False when the running game does not have the value. note says why.
 	live: boolean;
 	note?: string;
 	label: string;
@@ -135,6 +142,8 @@ export interface GameplayTarget {
 	launcher?: GameplayLink;
 	kind: GameplayKind | 'effect';
 	path: string;
+	// What its tab says while the project does not have it.
+	name?: string;
 	partition?: string;
 	instance?: string;
 	// The guid of the unlock of a weapon's variant with an attachment.
@@ -143,16 +152,14 @@ export interface GameplayTarget {
 	section?: string;
 	entry?: number;
 	action?: string;
-	// Effects only: the place of a weapon that it was opened from.
+	// Effects only: the place of a weapon or a vehicle that it was opened from.
 	use?: EffectUse;
 }
 
-// A place of a weapon that names an effect: a field of a record, or the hits of a projectile on some surfaces.
+// A place that names an effect: a field of a record, or the hits of a projectile on some surfaces.
 export interface EffectUse {
-	weapon: RecordRef;
-	weaponName: string;
-	// The catalog path of the weapon.
-	path: string;
+	item: ItemArgs;
+	itemName: string;
 	label: string;
 	place: { target: RecordRef; field: string } | { projectile: RecordRef; surfaces: number[] };
 }
@@ -190,6 +197,8 @@ export const gameplay = Vue.observable({
 	changes: [] as readonly GameplayChange[],
 	// The source of each copied record, by the copy's guid.
 	sources: {} as Record<string, RecordRef>,
+	// The guids of the new items whose creation is undone.
+	removed: [] as string[],
 	waiting: [] as WaitingEdit[],
 	// The names of the opened assets, for their tabs.
 	names: {} as Record<string, string>,
@@ -198,7 +207,9 @@ export const gameplay = Vue.observable({
 	errors: {} as Record<string, string>,
 	prompt: null as ScopePrompt | null,
 	// What the level does not have because the server had no files for it.
-	missingFiles: ''
+	missingFiles: '',
+	// How many projects were opened since the start.
+	projects: 0
 });
 
 // Shows a problem in the document of this path, or in every document without one.
@@ -220,6 +231,7 @@ function receiveChanges(result: any) {
 	rememberRemoved(changes);
 	gameplay.changes = changes;
 	gameplay.sources = Array.isArray(result.sources) ? {} : result.sources || {};
+	gameplay.removed = asList<string>(result.removed);
 	gameplay.missingFiles = result.missingFiles || '';
 }
 
@@ -236,12 +248,14 @@ on('GameplayPush', (text: string) => {
 	else if (pushListeners[result.event]) pushListeners[result.event](result);
 });
 
+onGameplayPush('projectRestored', () => gameplay.projects++);
+
 onGameplayPush('copyErrors', ({ errors }: { errors: string[] }) =>
 	showError(`Not made in this level: ${errors.join('. ')}`)
 );
 
 export function request<T = any>(op: string, args: Record<string, unknown> = {}): Promise<T> {
-	if (!inEngine) return Promise.reject(new Error('Open VeniceEditor in the game to read gameplay data'));
+	if (!inEngine) return Promise.reject(new Error('Open VeniceEditor in the game to use this'));
 	gameplay.busy++;
 	// No time limit: a change can wait for the server to read the weapon records, and it is applied then. Gameplay.lua
 	// answers every request that is still open when the level ends.
@@ -266,8 +280,12 @@ export function rowKey(row: GameplayRow) {
 	return recordKey(row) + (row.variant ? '/' + row.variant : '');
 }
 
-export function rowTarget({ kind, path, partition, instance, variant }: GameplayRow): GameplayTarget {
-	return { kind, path, partition, instance, variant };
+export function recordOfRow({ partition, instance }: RecordRef): RecordRef {
+	return { partition, instance };
+}
+
+export function rowTarget({ kind, path, name, partition, instance, variant }: GameplayRow): GameplayTarget {
+	return { kind, path, name, partition, instance, variant };
 }
 
 function targetKey({ path, instance, variant }: GameplayTarget) {
@@ -278,7 +296,7 @@ function targetKey({ path, instance, variant }: GameplayTarget) {
 }
 
 export function targetName(target: GameplayTarget) {
-	return gameplay.names[targetKey(target)] || target.path.split('/').pop() || '';
+	return gameplay.names[targetKey(target)] || target.name || target.path.split('/').pop() || '';
 }
 
 const openAssets = new Map<string, Promise<Omit<GameplayAsset, 'placement'>>>();
@@ -427,7 +445,7 @@ export function withSources(record: RecordRef): RecordRef[] {
 	return source ? [record, ...withSources(source)] : [record];
 }
 
-// The records whose waiting edits a field shows. An edit for one weapon can name the record that its copy comes from.
+// The records whose waiting edits a field shows. An edit for one item can name the record that its copy comes from.
 function editedKeys(target: FieldTarget) {
 	return withSources(target).map((record) => fieldKey({ ...record, field: target.field }));
 }
@@ -438,7 +456,7 @@ function withWaiting(state: FieldState, target: FieldTarget): FieldState {
 	for (const edit of gameplay.waiting) {
 		const edited = fieldKey(edit);
 		const isStock = !('value' in edit);
-		for (const key of edit.scope === 'weapon' ? [own, ...sources] : [own]) {
+		for (const key of edit.scope === 'weapon' || edit.scope === 'vehicle' ? [own, ...sources] : [own]) {
 			if (key === edited || isPart(key, edited)) {
 				value = isStock ? state.stock : valueBelow(edit.value, target.field.slice(edit.field.length));
 			} else if (isPart(edited, key)) {
@@ -541,7 +559,7 @@ interface OpStep {
 }
 
 // The server takes each field once in the steps of an entry.
-function joinSteps<T extends OpReply>(earlier: T, later: T): T {
+export function joinSteps<T extends OpReply>(earlier: T, later: T): T {
 	const steps = asList(earlier.steps).slice();
 	for (const step of asList(later.steps)) {
 		const index = step.id ? steps.findIndex(({ id }) => id === step.id) : -1;
@@ -569,7 +587,7 @@ export async function settleGameplayEdits() {
 		await new Promise((resolve) => window.setTimeout(resolve, 50));
 		await settleServerEdits();
 	}
-	if (refusals.length > before) throw new Error('An edit was not stored: ' + refusals.pop());
+	if (refusals.length > before) throw new Error("A change wasn't saved: " + refusals.pop());
 }
 
 // The values that an undo or a redo of an op writes.
@@ -587,18 +605,20 @@ function stepEdits(steps: OpStep[], undo: boolean): WaitingEdit[] {
 
 // Runs an op as one History entry called name. Undo and redo send its steps back with the 'set' op. A refusal is shown
 // in the document of args.path. A function for args is called when the earlier edits are answered. Ops with the
-// same merge key are one entry, see ServerEditCommand.
+// same merge key are one entry, see ServerEditCommand. finish sends the op, and can add to its reply before the next edit
+// goes to the server.
 export function runOp<T extends OpReply = OpReply>(
 	name: string,
 	op: string,
 	args: { path?: string; [key: string]: unknown } | (() => Record<string, unknown>),
 	path = typeof args === 'function' ? '' : args.path,
-	merge?: EditMerge
+	merge?: EditMerge,
+	finish: (send: () => Promise<T>) => Promise<T> = (send) => send()
 ) {
 	clearError(path);
 	const command = new ServerEditCommand<T>(
 		name,
-		async () => request<T>(op, typeof args === 'function' ? args() : args),
+		() => finish(async () => request<T>(op, typeof args === 'function' ? args() : args)),
 		({ steps }, undo) => showWaiting(stepEdits(steps, undo), () => request('set', { steps, undo })),
 		(error) => showRefusal(error, path),
 		merge && { ...merge, join: joinSteps }
@@ -610,6 +630,54 @@ export function runOp<T extends OpReply = OpReply>(
 // The args that name the weapon of an op that changes the weapon itself.
 export function weaponArgs({ kind, path, sharedUnlock }: GameplayRow) {
 	return { kind, path, weapon: sharedUnlock };
+}
+
+// The args that name the vehicle of an op.
+export function vehicleArgs(row: GameplayRow) {
+	return { kind: row.kind, path: row.path, vehicle: recordOfRow(row) };
+}
+
+// The changes that each answer about a vehicle was read with.
+const readWith: Record<string, { changes: typeof gameplay.changes; done: Promise<void> }> = {};
+
+// Asks about a vehicle, and asks again after an edit. Resolves when the answer is there.
+export function readAgain<T>(op: string, row: GameplayRow, receive: (reply: T) => void): Promise<void> {
+	const key = op + ' ' + recordKey(row);
+	const { changes } = gameplay;
+	if (readWith[key]?.changes === changes) return readWith[key].done;
+
+	const read = { changes, done: Promise.resolve() };
+	readWith[key] = read;
+	read.done = request<T>(op, vehicleArgs(row)).then(
+		(reply) => {
+			if (readWith[key] === read) receive(reply);
+		},
+		(error) => {
+			console.error(error);
+			if (readWith[key] === read) delete readWith[key];
+		}
+	);
+	return read.done;
+}
+
+// The args of an op that changes only this weapon or this vehicle.
+export function itemArgs(row: GameplayRow) {
+	return row.kind === 'vehicle' ? { ...vehicleArgs(row), scope: 'vehicle' } : weaponArgs(row);
+}
+
+export type ItemArgs = ReturnType<typeof itemArgs>;
+
+// Puts an op that the server has run already into the History. The first execute only keeps its reply for undo. Gives the
+// entry with a function, because Vue would observe the entry itself.
+export function addToHistory(name: string, result: OpReply) {
+	const command = new ServerEditCommand<OpReply>(
+		name,
+		() => Promise.resolve({ ...result, steps: asList(result.steps) }),
+		({ steps }, undo) => request('set', { steps, undo }),
+		showRefusal
+	);
+	window.editor.execute(command);
+	return () => command;
 }
 
 const answerTimeout = 180000;
@@ -628,7 +696,7 @@ export async function requestAnswer(key: string, op: string, args: Record<string
 		const reply = await request(op, args);
 		if (reply.report) return reply;
 		const noAnswer = new Promise<never>((_, reject) => {
-			setTimeout(() => reject(new Error('The server did not answer. Try again.')), answerTimeout);
+			setTimeout(() => reject(new Error("The server didn't answer. Try again.")), answerTimeout);
 		});
 		const result = await Promise.race([pushed, noAnswer]);
 		if (result.error) throw new Error(result.error);
@@ -722,19 +790,14 @@ export function resetChange(change: GameplayChange, name: string = change.field)
 	return runChangeOp('Restore ' + name, 'reset', change.path, () => change);
 }
 
-// Writes a vehicle draft to the shared definition on the server. Only new spawns use it.
-export function applyChange(change: GameplayChange) {
-	return runChangeOp('Apply ' + change.field, 'apply', change.path, () => change);
-}
-
 // The current engine values of the targets.
 export async function readValues(targets: FieldTarget[]) {
 	const result = await request<{ values: FieldValue[] }>('read', { targets });
 	return asList<FieldValue>(result.values);
 }
 
-// The New weapon window shows the refusal of createWeapon under this name.
-export const newWeapon = 'new weapon';
+// The window that makes a new item shows a refusal of the server under this name.
+export const newItem = 'new item';
 
 // Makes a new weapon from another one, which stays as it is.
 export async function createWeapon(source: GameplayRow, name: string): Promise<GameplayTarget> {
@@ -742,7 +805,32 @@ export async function createWeapon(source: GameplayRow, name: string): Promise<G
 		'Create ' + name,
 		'createWeapon',
 		{ ...source.unlock, name },
-		newWeapon
+		newItem
+	);
+	return rowTarget(reply.row);
+}
+
+// Loads the blueprint of an object that the level does not have.
+async function getInstalled(item: ObjectItem): Promise<RecordRef> {
+	clearError(newItem);
+	try {
+		const { blueprint } = await window.vext.request('GetObject', { item, place: true }, 0);
+		if (!blueprint) throw new Error("This level can't have this vehicle.");
+		return { partition: blueprint.partitionGuid, instance: blueprint.instanceGuid };
+	} catch (error) {
+		showError(error, newItem);
+		throw error;
+	}
+}
+
+// Makes a new vehicle from another one, which stays as it is.
+export async function createVehicle(source: GameplayRow, name: string): Promise<GameplayTarget> {
+	const vehicle = source.installed ? await getInstalled(source.installed) : recordOfRow(source);
+	const reply = await runOp<OpReply & { row: GameplayRow }>(
+		'Create ' + name,
+		'createVehicle',
+		{ kind: 'vehicle', vehicle, name },
+		newItem
 	);
 	return rowTarget(reply.row);
 }

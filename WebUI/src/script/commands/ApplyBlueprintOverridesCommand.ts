@@ -14,7 +14,7 @@ export default class ApplyBlueprintOverridesCommand extends Command {
 
 	constructor(object: GameObject) {
 		super('ApplyBlueprintOverridesCommand');
-		this.name = 'Apply Overrides to Blueprint';
+		this.name = 'Apply to Blueprint';
 		this.guid = object.guid;
 		this.overrides = object.overrides;
 		this.blueprintOverrides = object.blueprintOverrides;

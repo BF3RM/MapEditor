@@ -5,13 +5,14 @@
 -- ResourceManager:StageTestBuild on clients). Both directions reload the level through the map list, so the level
 -- partitions load again: the test patches LevelData, and only a new load of it reverts that.
 --
--- The build of a new map (MapProject) has a level that this server does not know yet. For the test Rime makes it again
--- under the name of the editor's level, and the files go to the clients as those of the project do (StagedBundles).
+-- The build of a new map (MapProject) has a level that this server does not know yet. So the test does not use that build:
+-- Rime makes the map under the name of the editor's level, and the files go to the clients as those of the project do
+-- (StagedBundles).
 BuildTest = class 'BuildTest'
 
 local ProjectLevel = require "__shared/ProjectLevel"
 
-BuildTest.RUNNING_ERROR = 'A test of a build is running. Choose File > Return to Editing first.'
+BuildTest.RUNNING_ERROR = 'A Test Build is running. Choose File > Return to Editing first.'
 
 ---@type Logger
 local m_Logger = Logger("BuildTest", false)
@@ -20,11 +21,14 @@ function BuildTest:__init()
 	m_Logger:Write("Initializing BuildTest")
 
 	-- The latest successful build: { id, data, projectId, timeStamp, map, mode, levelLoad, transactions, changes,
-	-- request }. id names the saved revision as text, the same on every client. request is Rime's for a new map.
+	-- request, light }. id names the saved revision as text, the same on every client. request is Rime's for a new map.
+	-- light is that of SetLight.
 	self.m_Build = nil
 	-- '' | 'preparing' (the compiler reads the build) | 'starting' (clients stage the build) | 'loading' | 'testing' |
 	-- 'returning'
 	self.m_State = ''
+	-- The name of the player who started the test
+	self.m_Author = nil
 	-- Counts successful project edits outside transactions, see Changed
 	self.m_Changes = 0
 	-- What clients stage: { id, data, name, toc, sb }. toc and sb are the bundle files.
@@ -85,18 +89,23 @@ function BuildTest.UseEditorMap(p_Build, p_MapName)
 	return json.encode(p_Build)
 end
 
+---Names the saved revision that a build came from.
+function BuildTest.BuildId(p_Header)
+	return tostring(math.tointeger(p_Header.timeStamp) or p_Header.timeStamp)
+end
+
 ---The data of a build with the identifiers that Rime's report gives the placed objects.
 function BuildTest.WithWorld(p_Data, p_Report)
 	local s_World = p_Report and AssetCompiler:JsonFields(p_Report, { 'world' }).world
 	return s_World and s_World ~= 'null' and AssetCompiler:JsonWith(p_Data, { world = s_World }) or p_Data
 end
 
----AssetServer: a level build of the saved project succeeded. p_Transactions and p_Changes are the transaction count and
----m_Changes right after the save the build came from. p_Request is from UseEditorMap, or nil. p_Superbundles are the
----files { name, toc, sb } of the finished bundles that the build carries.
+---AssetServer: the saved project is built, or it is a new map, which the test makes itself. p_Transactions and p_Changes
+---are the transaction count and m_Changes right after the save the build came from. p_Request is from UseEditorMap, or
+---nil. p_Superbundles are the files { name, toc, sb } of the finished bundles that the build carries.
 function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Request, p_Superbundles)
 	self.m_Build = {
-		id = tostring(math.tointeger(p_Header.timeStamp) or p_Header.timeStamp),
+		id = BuildTest.BuildId(p_Header),
 		data = p_Data,
 		projectId = p_Header.id,
 		timeStamp = p_Header.timeStamp,
@@ -108,6 +117,31 @@ function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Reque
 		request = p_Request,
 		superbundles = p_Superbundles or {}
 	}
+end
+
+---LevelLight: the light of the build is baked. A test that runs goes on without it.
+---@param p_Light table|nil { record, toc, sb } of AssetCompiler:PollLight, nil takes it away
+function BuildTest:SetLight(p_BuildId, p_Light)
+	if self.m_Build ~= nil and self.m_Build.id == p_BuildId then
+		self.m_Build.light = p_Light
+	end
+end
+
+---Stages bundles for the test. The light goes with them, when it is baked by now.
+---@return string data the data of the build for the test
+function BuildTest:UseBundles(p_Bundles)
+	local s_Data = self.m_Build.data
+	local s_Light = self.m_Build.light
+	local s_Bundles = { table.unpack(p_Bundles) }
+
+	if s_Light ~= nil then
+		s_Data = AssetCompiler:JsonWith(s_Data, { light = s_Light.record })
+		table.insert(s_Bundles, { name = json.decode(s_Light.record).superbundle, toc = s_Light.toc, sb = s_Light.sb, label = 'the light' })
+	end
+
+	StagedBundles:Use(s_Bundles)
+
+	return s_Data
 end
 
 ---ProjectManager: a saved project finished loading, so every edit outside transactions was replaced by the save. When
@@ -130,17 +164,14 @@ function BuildTest:Refusal()
 	local s_Build = self.m_Build
 	local s_Header = ProjectManager.m_CurrentProjectHeader
 
-	if self.m_State ~= '' then
-		return 'A Test Build is already running.'
-	end
 	if self.m_ClearOnDestroy then
-		return 'The extension reloaded during this level. Reload the level before testing.'
+		return 'MapEditor was reloaded. Load the level again before you test.'
 	end
 	if s_Build == nil then
 		return 'Build the project first.', true
 	end
 	if s_Header == nil or s_Header.id ~= s_Build.projectId or s_Header.timeStamp ~= s_Build.timeStamp then
-		return 'The loaded project is not the saved revision that was built. Save and build again.', true
+		return 'The project isn\'t the version that was built. Save and build again.', true
 	end
 	if ProjectManager:IsLoading() then
 		return 'Wait for the project to finish loading.'
@@ -155,11 +186,12 @@ function BuildTest:Refusal()
 		s_Baseline = ServerTransactionManager.m_LoadingProjectLastTransactionId or 0
 	end
 	if #ServerTransactionManager.m_Transactions + #ServerTransactionManager.m_Queue > s_Baseline or self.m_Changes ~= s_Build.changes then
-		return 'The level has edits after the build. Save and build again, so Return to Editing keeps them.', true
+		return 'You changed the level after the build. Save and build again, or Return to Editing loses the changes.', true
 	end
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
-		if not ServerTransactionManager:IsPlayerReady(l_Player) then
+		-- A bot has onlineId 0 and no client.
+		if l_Player.onlineId ~= 0 and not ServerTransactionManager:IsPlayerReady(l_Player) then
 			return 'Wait for every player to finish loading.'
 		end
 	end
@@ -181,7 +213,22 @@ function BuildTest:SendStatus(p_Player, p_Status, p_Message)
 	end
 end
 
+---Tells a player which part of a Test Build runs.
+function BuildTest:SendState(p_Player)
+	if self.m_State == 'testing' then
+		self:SendStatus(p_Player, 'testing', 'Close the editor to spawn. You can\'t edit, save or build until you choose Return to Editing.')
+	else
+		self:SendStatus(p_Player, self.m_State == 'returning' and 'returning' or 'starting')
+	end
+end
+
 function BuildTest:OnStart(p_Player)
+	-- Two authors can press at the same time. An error would end the start for the client of the second one.
+	if self.m_State ~= '' then
+		self:SendState(p_Player)
+		return
+	end
+
 	local s_Refusal, s_NeedsBuild = self:Refusal()
 	if s_Refusal then
 		self:SendStatus(p_Player, s_NeedsBuild and 'unbuilt' or 'error', s_Refusal)
@@ -199,20 +246,21 @@ function BuildTest:OnStart(p_Player)
 	end
 
 	if s_Reason ~= nil then
-		self:SendStatus(p_Player, 'error', 'Could not stage the build: ' .. s_Reason)
+		self:SendStatus(p_Player, 'error', 'Couldn\'t load the build: ' .. s_Reason)
 		return
 	end
 
 	self.m_State = 'preparing'
+	self.m_Author = p_Player.name
 	m_Logger:Write(p_Player.name .. ' started a Test Build of revision ' .. self.m_Build.id)
-	self:SendStatus(nil, 'starting', 'Reading the build.')
+	self:SendStatus(nil, 'starting', 'Reading the mod.')
 end
 
 ---Stages the map that Rime made for the test, then sends it to every player.
 function BuildTest:SendMap(p_Result)
 	if p_Result.status ~= 200 then
 		self.m_State = ''
-		self:SendStatus(nil, 'error', 'Could not make the map for the test: ' .. tostring(p_Result.message))
+		self:SendStatus(nil, 'error', 'Couldn\'t make the map for the test: ' .. tostring(p_Result.message))
 		return
 	end
 
@@ -220,13 +268,13 @@ function BuildTest:SendMap(p_Result)
 	self.m_Build.data = BuildTest.WithWorld(self.m_Build.data, p_Result.report)
 
 	local s_Files = p_Result.outputs
-	StagedBundles:Use(MapProject.Superbundles(s_Files, 'the build'))
+	local s_Data = self:UseBundles(MapProject.Superbundles(s_Files, 'the build'))
 
 	for _, l_File in pairs(s_Files) do
 		AssetCompiler:Discard(l_File)
 	end
 
-	self:SendToEveryone('', '', '')
+	self:SendToEveryone(s_Data, '', '', '')
 end
 
 ---Stages the build once the compiler has read it, then sends it to every player.
@@ -237,26 +285,27 @@ function BuildTest:SendWhenPrepared()
 	end
 	if s_Name == nil then
 		self.m_State = ''
-		self:SendStatus(nil, 'error', 'Could not stage the build: ' .. tostring(s_Toc))
+		self:SendStatus(nil, 'error', 'Couldn\'t load the build: ' .. tostring(s_Toc))
 		return
 	end
 
-	StagedBundles:Use(self.m_Build.superbundles)
-	self:SendToEveryone(s_Name, s_Toc, s_Sb)
+	self:SendToEveryone(self:UseBundles(self.m_Build.superbundles), s_Name, s_Toc, s_Sb)
 end
 
-function BuildTest:SendToEveryone(p_Name, p_Toc, p_Sb)
+function BuildTest:SendToEveryone(p_Data, p_Name, p_Toc, p_Sb)
 	self.m_State = 'starting'
 	MapProject:UseChanges(nil)
-	self.m_Payload = { id = self.m_Build.id, data = self.m_Build.data, name = p_Name, toc = p_Toc, sb = p_Sb }
+	self.m_Payload = { id = self.m_Build.id, data = p_Data, name = p_Name, toc = p_Toc, sb = p_Sb }
 	self.m_Waiting = {}
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
-		self.m_Waiting[l_Player.name] = true
-		NetEvents:SendToLocal('BuildTest:Payload', l_Player, self.m_Payload)
+		if l_Player.onlineId ~= 0 then
+			self.m_Waiting[l_Player.name] = true
+			NetEvents:SendToLocal('BuildTest:Payload', l_Player, self.m_Payload)
+		end
 	end
 
-	self:SendStatus(nil, 'starting', 'Sending the build to every player.')
+	self:SendStatus(nil, 'starting', 'Sending the mod to every player.')
 end
 
 ---A client staged the payload (p_Ok) or could not.
@@ -264,7 +313,7 @@ function BuildTest:OnStaged(p_Player, p_Ok)
 	if self.m_State == 'starting' and self.m_Waiting[p_Player.name] then
 		self.m_Waiting[p_Player.name] = nil
 		if not p_Ok then
-			self:Abort(p_Player.name .. ' could not stage the build.')
+			self:Abort(p_Player.name .. ' couldn\'t load the mod. The level wasn\'t changed.')
 			return
 		end
 		self:EnterWhenStaged()
@@ -284,7 +333,7 @@ function BuildTest:Abort(p_Reason)
 	local s_Project = ProjectManager:ExportProject(self.m_Build.projectId) or {}
 	StagedBundles:Restore(s_Project)
 	MapProject:UseChanges(s_Project.data)
-	self:SendStatus(nil, 'error', p_Reason .. ' The level was not changed.')
+	self:SendStatus(nil, 'error', p_Reason)
 end
 
 function BuildTest:EnterWhenStaged()
@@ -295,11 +344,10 @@ function BuildTest:EnterWhenStaged()
 	local s_Build = self.m_Build
 	local s_Header = ProjectManager.m_CurrentProjectHeader
 
-	-- The editor's dependency bundles and vehicle parts stay out of the test level. The build carries its own.
+	-- The editor's dependency bundles stay out of the test level. The build carries its own.
 	ProjectDependencies:Set({})
 	TerrainEditManager:CarryEmptyForTestBuild()
-	VehiclePartManager:UseLayer({})
-	ProjectLevel.Start(json.decode(s_Build.data))
+	ProjectLevel.Start(json.decode(self.m_Payload.data))
 	-- Retained, so a client that joins has the build before its level loads.
 	NetEvents:BroadcastRetainedLocal('BuildTest:Payload', self.m_Payload)
 	self.m_State = 'loading'
@@ -309,13 +357,11 @@ function BuildTest:EnterWhenStaged()
 		ProjectLevel.Stop()
 		ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(s_Build.projectId))
 		TerrainEditManager:CarryForProject(s_Build.projectId)
-		local s_Project = ProjectManager:ExportProject(s_Build.projectId) or {}
-		VehiclePartsProject:Restore(s_Project)
-		self:Abort('Could not reload the level: ' .. tostring(s_Reason) .. '.')
+		self:Abort('Couldn\'t reload the level: ' .. tostring(s_Reason) .. '. The level wasn\'t changed.')
 		return
 	end
 
-	self:SendStatus(nil, 'starting', 'Loading the level with the build.')
+	self:SendStatus(nil, 'starting', 'Loading the level with your mod.')
 end
 
 function BuildTest:OnReturn(p_Player)
@@ -333,21 +379,31 @@ function BuildTest:OnReturn(p_Player)
 	if not ProjectManager:OnRequestProjectLoad(p_Player, self.m_Build.projectId, true) then
 		-- The test level keeps running. Give everyone the build again, so Return to Editing can be tried again.
 		self.m_State = 'testing'
-		ProjectLevel.Start(json.decode(self.m_Build.data))
+		ProjectLevel.Start(json.decode(self.m_Payload.data))
 		NetEvents:BroadcastRetainedLocal('BuildTest:Payload', self.m_Payload)
-		self:SendStatus(nil, 'error', 'Could not reload the saved project. See the server log.')
+		self:SendStatus(nil, 'error', 'Couldn\'t load the saved project. Check the server log.')
 		return
 	end
 
-	self:SendStatus(nil, 'returning', 'Reloading the saved project.')
+	self:SendStatus(nil, 'returning', 'Loading the saved project.')
+end
+
+---Puts the author on a side that can choose a weapon of the build.
+function BuildTest:ChooseSide(p_Player)
+	local s_Teams = WeaponLoadouts:TeamsWith(json.decode(self.m_Build.data).loadouts or {})
+
+	if next(s_Teams) ~= nil and not s_Teams[p_Player.teamId] then
+		p_Player.teamId = next(s_Teams)
+	end
 end
 
 ---A client is in the level: after each level load, and when a player joins during the test.
 function BuildTest:OnClientReady(p_Player)
-	if self.m_State == 'testing' then
-		self:SendStatus(p_Player, 'testing', 'Switch to playing mode to spawn. Editing, saving and building wait until Return to Editing.')
-	elseif self.m_State ~= '' then
-		self:SendStatus(p_Player, self.m_State == 'returning' and 'returning' or 'starting')
+	if self.m_State == 'testing' and p_Player.name == self.m_Author then
+		self:ChooseSide(p_Player)
+	end
+	if self.m_State ~= '' then
+		self:SendState(p_Player)
 	end
 end
 
@@ -380,7 +436,9 @@ function BuildTest:OnLevelDestroy()
 	-- The compiler drops a build it read for this level.
 	if self.m_State == 'preparing' then
 		self.m_State = ''
-		self:SendStatus(nil, 'error', 'The level changed before the build was read. Start the Test Build again.')
+		self:SendStatus(nil, 'error', 'The level changed. Start Test Build again.')
+	elseif self.m_State == 'starting' then
+		self:Abort('The level changed. Start Test Build again.')
 	end
 
 	-- The test level is gone, so nothing uses the staged bundle any more.

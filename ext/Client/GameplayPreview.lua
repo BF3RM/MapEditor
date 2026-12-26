@@ -29,8 +29,8 @@ local POSES = {
 
 local byId = {}
 
--- Soldier weapon bundles by name. Each loads into its own client-only compartment under the Game compartment and
--- stays loaded until the level unloads.
+-- Soldier weapon bundles by name. Each loads into its own client-only compartment under the Game compartment, of which the
+-- engine has 100, and is cleared when no preview uses it any more.
 local weaponBundles = {}
 
 local function reply(id, viewId, message, views, camera)
@@ -62,15 +62,20 @@ local function weaponMesh(data, view, weapon)
 	end
 end
 
--- The guid of the mesh that a view of a weapon shows, nil for other assets.
-local function weaponMeshGuid(object, view, animation)
-	if not object:Is('SoldierWeaponData') then return nil end
-	local mesh = weaponMesh(object, view, animation and math.tointeger(animation.weapon))
+-- The guid of the mesh that a view of a weapon or a vehicle shows, nil for other assets.
+local function shownMeshGuid(object, view, animation)
+	local mesh = nil
+	if object:Is('SoldierWeaponData') then
+		mesh = weaponMesh(object, view, animation and math.tointeger(animation.weapon))
+	elseif object:Is('VehicleEntityData') then
+		mesh = view == 'third' and object.mesh or nil
+	end
 	return mesh and tostring(mesh.instanceGuid)
 end
 
--- A soldier weapon bundle, its load started on first use.
-local function weaponBundle(name)
+-- A soldier weapon bundle, its load started on first use. The entry keeps it until its preview closes.
+local function weaponBundle(entry, name)
+	entry.bundles[name] = true
 	local bundle = weaponBundles[name]
 	if not bundle then
 		local compartment = ResourceManager:AllocateDynamicCompartment(name, ResourceCompartment.ResourceCompartment_Game, true)
@@ -78,6 +83,11 @@ local function weaponBundle(name)
 		weaponBundles[name] = bundle
 	end
 	return bundle
+end
+
+-- A bundle that is being cleared can load again only after that.
+local function isBusy(bundle)
+	return bundle.loading ~= nil or bundle.clearing ~= nil
 end
 
 local function weaponBundleName(data)
@@ -244,10 +254,9 @@ local function viewActor(blueprint, view)
 	end
 end
 
--- The models of a soldier holding the weapon in a view, with the weapon state of the Ant weapon asset weapon. The first
--- carries a client copy of the view's animatable, which poses it and, through pose targets, the others: the soldier's
--- other meshes with the full pose and the weapon with the weapon skeleton subset, as SoldierEntityRenderer poses them.
-local function rig(object, view, actor, weapon)
+-- The models of the level's soldier in a view, with his data and its parts. The first model carries a client copy of the
+-- view's animatable, which poses it and, through pose targets, the others.
+local function levelSoldier(view, actor)
 	local team = teamData()
 	local customization = team and team.soldierCustomization[1]
 	local blueprint = team and team.soldier and SoldierBlueprint(team.soldier)
@@ -258,14 +267,10 @@ local function rig(object, view, actor, weapon)
 
 	local parts = soldierParts(soldier, actor and Guid(actor) or viewActor(blueprint, view))
 	if not parts.actor then return nil, 'The level soldier has no animatable for this view' end
-	if not parts.socketList or not parts.weapons then return nil, 'The level soldier has no sockets or weapons' end
-	if not parts.movement then return nil, 'The level soldier has no movement data' end
+	if not parts.socketList then return nil, 'The level soldier has no sockets' end
 
 	local meshes = appearanceMeshes(parts.socketList, appearanceAssets(typed(customization)), view)
 	if #meshes == 0 then return nil, 'The kit has no meshes for this view' end
-
-	local mesh, state, stateIndex = weaponMesh(object, view, weapon)
-	if not mesh then return nil, 'No weapon state with this view\'s mesh uses the Ant weapon of this clip' end
 
 	local animatable = parts.actor:Clone()
 	animatable.realm = Realm.Realm_Client
@@ -282,6 +287,21 @@ local function rig(object, view, actor, weapon)
 		if index == 1 then model.components = {animatable} end
 		models[#models + 1] = model
 	end
+	return {models = models, parts = parts, data = soldier}
+end
+
+-- The models of a soldier holding the weapon in a view, with the weapon state of the Ant weapon asset weapon. The soldier's
+-- other meshes have the full pose and the weapon the weapon skeleton subset, as in the game.
+local function rig(object, view, actor, weapon)
+	local soldier, message = levelSoldier(view, actor)
+	if not soldier then return nil, message end
+
+	local models, parts = soldier.models, soldier.parts
+	if not parts.weapons then return nil, 'The level soldier has no weapons' end
+	if not parts.movement then return nil, 'The level soldier has no movement data' end
+
+	local mesh, state, stateIndex = weaponMesh(object, view, weapon)
+	if not mesh then return nil, 'No weapon state with this view\'s mesh uses the Ant weapon of this clip' end
 
 	local weaponModel = meshModel(typed(mesh))
 	weaponModel.data.basePoseTransforms = state.mesh3pTransforms
@@ -289,7 +309,7 @@ local function rig(object, view, actor, weapon)
 	models[#models + 1] = weaponModel
 	return {
 		models = models, weapons = parts.weapons, movement = parts.movement, stateIndex = stateIndex, weapon = object,
-		physics = CharacterPhysicsData(soldier.characterPhysics)
+		physics = CharacterPhysicsData(soldier.data.characterPhysics)
 	}
 end
 
@@ -442,18 +462,21 @@ local function updateRun(id, entry, delta)
 	run.time = run.time + delta
 end
 
-local function open(request)
+local function open(entry)
+	local request = entry.request
 	local object = resolve(request)
-	if object == nil then return nil, 'This asset is not loaded in the current level', {} end
+	if object == nil then return nil, 'This asset isn\'t loaded in this level', {} end
 
 	local available = views(object)
 	if #available == 0 then return nil, 'This asset has no loaded model', {} end
 
 	local view = contains(available, request.view) and request.view or available[1]
 	if view == 'first' and object:Is('SoldierWeaponData') then
-		local bundle = weaponBundle(weaponBundleName(object))
-		if bundle.loading then return nil, 'Loading the first person model', available, true end
-		if not bundle.loaded then return nil, 'The first person model could not be loaded', available end
+		local bundle = weaponBundle(entry, weaponBundleName(object))
+		if isBusy(bundle) or StagedBundles:IsLoading() then
+			return nil, 'Loading the first person model', available, true
+		end
+		if not bundle.loaded then return nil, 'The first person model couldn\'t be loaded', available end
 	end
 
 	local shown, gameplay = nil, nil
@@ -472,13 +495,13 @@ local function open(request)
 	if not preview then return nil, status, available end
 	preview.views, preview.meshView, preview.gameplay = available, view, gameplay
 	preview.object = object
-	preview.meshGuid = weaponMeshGuid(object, view, animation)
+	preview.meshGuid = shownMeshGuid(object, view, animation)
 
 	if gameplay then
 		preview.body = preview.modelCopies[1]
 		if not preview.body then
 			preview:Close()
-			return nil, 'Could not create the soldier', available
+			return nil, 'Couldn\'t create the soldier', available
 		end
 		for index = 2, #shown do
 			local copy = preview.modelCopies[index]
@@ -591,21 +614,23 @@ local function usesEye(request)
 	return request.held and request.view == 'first'
 end
 
--- Looks from the soldier's first person camera while the request asks for it, otherwise orbits.
+local function toTransform(value)
+	local function vector(axis) return Vec3(axis.x, axis.y, axis.z) end
+	return LinearTransform(vector(value.left), vector(value.up), vector(value.forward), vector(value.trans))
+end
+
+-- Looks from the soldier's first person camera or from the request's look, otherwise orbits.
 local function placeCamera(entry)
-	local preview = entry.preview
+	local preview, look = entry.preview, entry.request.look
 	local camera = usesEye(entry.request) and preview.body and
 		EntityManager:GetAnimationCameraTransform(preview.body)
 	if camera then
 		preview:SetCamera(camera, eyeFov(entry))
+	elseif look then
+		preview:SetCamera(preview:place(toTransform(look.transform)), look.fov)
 	else
 		preview:SetCamera(nil)
 	end
-end
-
-local function toTransform(value)
-	local function vector(axis) return Vec3(axis.x, axis.y, axis.z) end
-	return LinearTransform(vector(value.left), vector(value.up), vector(value.forward), vector(value.trans))
 end
 
 -- The mesh of a weapon socket object in the preview's view, nil without one.
@@ -652,10 +677,85 @@ local function followBones(preview)
 	end
 end
 
+-- Draws the request's meshes, which a vehicle has besides its body, such as its guns and tracks.
+local function addMeshes(entry)
+	local preview = entry.preview
+	preview.meshes = preview.meshes or {}
+	local wanted = {}
+	for index, item in ipairs(preview.meshView == 'third' and entry.request.meshes or {}) do
+		local key = index .. ' ' .. item.instance
+		wanted[key] = true
+		local transform = preview:place(toTransform(item.transform))
+		if preview.meshes[key] then
+			SpatialEntity(preview.meshes[key]).transform = transform
+		else
+			local mesh = typed(ResourceManager:FindInstanceByGuid(Guid(item.partition), Guid(item.instance)))
+			preview.meshes[key] = mesh and preview:AddModel(meshModel(mesh), transform)
+		end
+	end
+	for key, entity in pairs(preview.meshes) do
+		if not wanted[key] then
+			preview:RemoveModel(entity)
+			preview.meshes[key] = nil
+		end
+	end
+end
+
+-- A soldier for a seat: the entities of his meshes, and the actor that his clips play on.
+local function addPerson(preview, transform)
+	local soldier = levelSoldier('third')
+	if not soldier then return nil end
+
+	local person = {copies = {}, actor = soldier.parts.actor.animationData.animatable.actor.assetId}
+	for index, model in ipairs(soldier.models) do
+		local copy = preview:AddModel(model, transform)
+		if index == 1 and not copy then return nil end
+		if index > 1 and copy then EntityManager:AddAnimationPoseTarget(person.copies[1], copy, nil) end
+		person.copies[#person.copies + 1] = copy
+	end
+	return person
+end
+
+-- Draws the request's people, each with the pose of his seat.
+local function addPeople(entry)
+	local preview = entry.preview
+	preview.people = preview.people or {}
+	local wanted = {}
+	for _, item in ipairs(preview.meshView == 'third' and entry.request.people or {}) do
+		wanted[item.id] = true
+		local transform = preview:place(toTransform(item.stand))
+		local person = preview.people[item.id] or addPerson(preview, transform)
+		preview.people[item.id] = person
+		if person then
+			for _, copy in ipairs(person.copies) do SpatialEntity(copy).transform = transform end
+
+			local clip = item.clip
+			local key = json.encode(item)
+			if person.key ~= key then
+				-- The game finds the controllers of all seats through every loaded package, such as that of the actor.
+				local status = EntityManager:SetAnimationController(person.copies[1],
+					person.actor - (person.actor & 0xfffff) + clip.asset, true, false)
+				EntityManager:SetAnimationTime(person.copies[1], item.playing and -1 or clip.time)
+				person.key = status == '' and key or nil
+			end
+		end
+	end
+	for id, person in pairs(preview.people) do
+		if not wanted[id] then
+			for _, copy in ipairs(person.copies) do preview:RemoveModel(copy) end
+			preview.people[id] = nil
+		end
+	end
+end
+
 -- Draws the request's weapon socket objects on the weapon and follows their transforms.
 local function attach(entry)
 	local preview = entry.preview
-	if not preview.object:Is('SoldierWeaponData') then return end
+	if not preview.object:Is('SoldierWeaponData') then
+		addMeshes(entry)
+		addPeople(entry)
+		return
+	end
 
 	preview.attached = preview.attached or {}
 	local wanted = {}
@@ -663,13 +763,15 @@ local function attach(entry)
 	entry.missing = false
 	-- An attachment of another weapon has its first person model in that weapon's bundle.
 	if preview.meshView == 'first' and #(entry.request.attachments or {}) > 0 then
+		local loading = StagedBundles:IsLoading()
 		for _, name in ipairs(ProjectLevel.AttachmentBundles(weaponBundleName(preview.object))) do
-			if weaponBundle(name).loading then
-				entry.missing = true
-				entry.objectWait = OBJECT_WAIT_UPDATES
-			end
+			loading = isBusy(weaponBundle(entry, name)) or loading
 		end
-		if entry.missing then return end
+		if loading then
+			entry.missing = true
+			entry.objectWait = OBJECT_WAIT_UPDATES
+			return
+		end
 	end
 	for _, item in ipairs(entry.request.attachments or {}) do
 		local object = typed(ResourceManager:FindInstanceByGuid(Guid(item.partition), Guid(item.instance)))
@@ -828,6 +930,7 @@ local function onRequest(message)
 	-- json.decode gives null as json.null, which is truthy.
 	if request.animation == json.null then request.animation = nil end
 	if request.inputs == json.null then request.inputs = nil end
+	if request.look == json.null then request.look = nil end
 
 	local key = tostring(request.partition) .. '/' .. tostring(request.instance) .. '/' .. tostring(request.view) ..
 		'/' .. tostring(request.animation and request.animation.actor) .. '/' ..
@@ -839,8 +942,8 @@ local function onRequest(message)
 	end
 
 	if not entry then
-		entry = {key = key}
-		entry.preview, entry.status, entry.views, entry.pending = open(request)
+		entry = {key = key, bundles = {}, request = request}
+		entry.preview, entry.status, entry.views, entry.pending = open(entry)
 		byId[id] = entry
 	end
 	entry.request = request
@@ -860,13 +963,13 @@ Events:Subscribe('Engine:Update', function(delta)
 
 	for id, entry in pairs(byId) do
 		local shown = entry.preview
-		if shown and shown.meshGuid ~= weaponMeshGuid(shown.object, shown.meshView, entry.request.animation) then
-			-- An edit gave the weapon another model.
+		if shown and shown.meshGuid ~= shownMeshGuid(shown.object, shown.meshView, entry.request.animation) then
+			-- An edit gave the weapon or the vehicle another model.
 			shown:Close()
 			entry.preview, entry.pending = nil, true
 		end
 		if entry.pending then
-			entry.preview, entry.status, entry.views, entry.pending = open(entry.request)
+			entry.preview, entry.status, entry.views, entry.pending = open(entry)
 			if not entry.pending then show(id, entry) end
 		end
 		if entry.preview and entry.missing and entry.objectWait > 0 then
@@ -891,7 +994,7 @@ Events:Subscribe('Engine:Update', function(delta)
 			followBones(entry.preview)
 		end
 		-- The camera bone moves with the soldier's pose.
-		if entry.preview and (entry.preview.camera or usesEye(entry.request)) then
+		if entry.preview and entry.preview.body and (entry.preview.camera or usesEye(entry.request)) then
 			placeCamera(entry)
 			entry.preview:Update(entry.request)
 		end
@@ -901,12 +1004,21 @@ Events:Subscribe('Engine:Update', function(delta)
 		end
 	end
 
-	-- Engine:Update keeps running while the level unloads, and finishes the clears.
+	local used = {}
+	for _, entry in pairs(byId) do
+		for name in pairs(entry.bundles) do used[name] = true end
+	end
+
+	-- A closed preview has destroyed its entities. Engine:Update keeps running while the level unloads, and finishes the
+	-- clears.
+	local collected = false
 	for name, bundle in pairs(weaponBundles) do
-		if bundle.unloading and not bundle.loading then
+		local isUnused = Gameplay.m_IsLevelLoaded and not used[name]
+		if (bundle.unloading or bundle.clearing or isUnused) and not bundle.loading then
 			if not bundle.clearing then
 				-- Lua references to the bundle's containers must be finalized while the containers still exist.
-				collectgarbage('collect')
+				if not collected then collectgarbage('collect') end
+				collected = true
 				bundle.clearing = ResourceManager:BeginClear(bundle.compartment)
 			elseif ResourceManager:PollBundleOperation(bundle.clearing) then
 				ResourceManager:EndClear(bundle.clearing)

@@ -2,10 +2,10 @@
 	<div>
 		<div v-if="error" class="note">{{ error }}</div>
 		<div v-for="text in warnings" :key="text" class="note">{{ text }}</div>
-		<div v-if="!document.asset.row.unlock" class="muted">Nobody can hold this weapon, so it has no motions.</div>
+		<div v-if="!document.asset.row.unlock" class="muted">This weapon can't be held, so it has no motions.</div>
 		<div v-else-if="!actions" class="muted">{{ error ? '' : 'Reading the motions of this weapon...' }}</div>
 		<div v-else-if="!actions.length" class="muted">
-			This weapon has no motions that you can replace. To use your own, make the weapon from another one.
+			You can't replace the motions of this weapon. To use your own, start from another weapon.
 		</div>
 		<template v-else>
 			<div class="status muted">{{ building ? 'Building the motion...' : '' }}</div>
@@ -105,19 +105,6 @@
 				</template>
 			</template>
 
-			<template v-if="unplayed.length">
-				<div class="section">Never played</div>
-				<div class="muted shared">
-					These replace motions of the game that this weapon never plays, so they have no effect there.
-				</div>
-				<div v-for="{ motion, controllers } in unplayed" :key="'unplayed' + motion.id" class="row">
-					<div class="unused">
-						{{ motionName(motion) }}
-						<div class="muted">{{ viewLabels[motion.view] }}</div>
-					</div>
-					<div class="button" :class="{ off: building }" @click="remove(motion, controllers)">Remove</div>
-				</div>
-			</template>
 			<template v-if="unused.length">
 				<div class="section">Not used yet</div>
 				<div v-for="text in missing" :key="text" class="muted shared">{{ text }}</div>
@@ -136,7 +123,7 @@
 				</div>
 			</template>
 			<div v-if="!motions.received.length" class="muted text">
-				To use your own motion, send its Action from the Weapon panel in Blender while this weapon is open.
+				To use your own motion, keep this weapon open and send the Action from the Weapon panel in Blender.
 			</div>
 		</template>
 	</div>
@@ -183,7 +170,6 @@ import {
 	sentMotions,
 	shownReplacement,
 	stanceLabels,
-	unplayedMotions,
 	unusedMotions,
 	usedMotions,
 	viewLabels
@@ -297,10 +283,6 @@ export default class WeaponMotions extends Vue {
 		return unusedMotions(this.document);
 	}
 
-	get unplayed() {
-		return unplayedMotions(this.document);
-	}
-
 	// Why "Use for..." does not list every action.
 	get missing() {
 		const lacks = (view: AnimationView, id?: string) =>
@@ -316,7 +298,7 @@ export default class WeaponMotions extends Vue {
 			);
 		const { classValue } = gameMotions(this.document)!.report.weapons[0];
 		if (!classesWithoutRecoil.includes(classValue!) && lacks('thirdPerson', ':fire'))
-			texts.push('When this weapon fires, other players see only a small recoil.');
+			texts.push('Other players only see a small recoil when this weapon fires.');
 		return texts;
 	}
 
@@ -624,10 +606,6 @@ export default class WeaponMotions extends Vue {
 		} else chooseMotion(this.document, controllers, value === original ? undefined : value, label, rounds);
 	}
 
-	remove(motion: SentMotion, controllers: string[]) {
-		chooseMotion(this.document, controllers, undefined, motionName(motion));
-	}
-
 	use(motion: SentMotion, id: string) {
 		const action = this.actions!.find((item) => item.id === id)!;
 		playMotion(this.document, action, motion.view);
@@ -636,8 +614,8 @@ export default class WeaponMotions extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 @include link;
 @include link-hover;

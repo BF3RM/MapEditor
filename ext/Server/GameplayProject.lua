@@ -44,15 +44,15 @@ end
 ---@return boolean ok, string|nil error
 function ProjectRecords:WriteProject(p_HeaderId, p_Records)
 	if not self:CreateTable() then
-		return false, 'Could not create the ' .. TABLE .. ' table'
+		return false, 'Couldn\'t create the ' .. TABLE .. ' table'
 	end
 
 	SQL:Query('DELETE FROM ' .. TABLE .. ' WHERE header_id = ? AND module = ?', p_HeaderId, self.m_Module)
 
 	for l_Index, l_Record in ipairs(p_Records) do
-		if not SQL:Query('INSERT INTO ' .. TABLE .. ' (header_id, module, ordinal, data) VALUES (?, ?, ?, ?)',
+		if not DataBaseManager:InsertWithFiles('INSERT INTO ' .. TABLE .. ' (header_id, module, ordinal, data) VALUES (?, ?, ?, ?)',
 			p_HeaderId, self.m_Module, l_Index, json.encode(l_Record)) then
-			return false, 'Could not save ' .. self.m_Label .. ' ' .. tostring(l_Record.label or l_Index) .. ': ' .. tostring(SQL:Error())
+			return false, 'Couldn\'t save ' .. self.m_Label .. ' ' .. tostring(l_Record.label or l_Index) .. ': ' .. tostring(SQL:Error())
 		end
 	end
 
@@ -143,32 +143,6 @@ LevelConnectionsProject = ProjectRecords('connections', 'levelConnections', 'lev
 BlueprintRecordsProject = ProjectRecords('blueprint', 'blueprintRecords', 'shared blueprint record',
 	function() return BlueprintRecords:ExportBlueprintLayer() end,
 	function(p_Records) return BlueprintRecords:RestoreBlueprintLayer(p_Records) end)
-
----Vehicle parts, one row per vehicle: { blueprintGuid, name, data = VehicleParts layer entry }. They are restored before
----the level reload, so each vehicle partition gets them at load (VehicleParts:OnPartitionLoaded).
-VehiclePartsProject = ProjectRecords('parts', 'vehicleParts', 'vehicle part entry',
-	function()
-		local s_Rows = {}
-
-		for l_BpGuid, l_Entry in pairs(VehicleParts:Entries()) do
-			table.insert(s_Rows, { blueprintGuid = l_BpGuid, name = l_Entry.name, data = l_Entry })
-		end
-
-		table.sort(s_Rows, function(a, b) return a.blueprintGuid < b.blueprintGuid end)
-
-		return s_Rows
-	end,
-	function(p_Rows)
-		local s_Layer = {}
-
-		for _, l_Row in ipairs(p_Rows) do
-			s_Layer[tostring(l_Row.blueprintGuid):upper()] = l_Row.data
-		end
-
-		VehiclePartManager:UseLayer(s_Layer)
-
-		return #p_Rows
-	end)
 
 ---Imported weapon models (WeaponModels). Their files load with the level (StagedBundles:Restore).
 WeaponModelsProject = ProjectRecords('models', 'weaponModels', 'weapon model',

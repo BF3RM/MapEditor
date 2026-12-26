@@ -1,6 +1,6 @@
 ---@class WeaponListen
----Plays a loaded weapon sound for the author, as the weapon would: a sound entity at the camera gets the weapon's events
----and parameters. Nobody else hears it.
+---Plays a loaded sound of a weapon or a vehicle for the author, as the game would: a sound entity at the camera gets the
+---events and parameters. Nobody else hears it.
 WeaponListen = class 'WeaponListen'
 
 -- How long the last recording may play.
@@ -21,7 +21,8 @@ function WeaponListen:Stop()
 	self.m_Events = nil
 end
 
----{ sound, distance in meters, parameters = name -> number, events = { { name, time in seconds } } in order }
+---{ sound, distance in meters, parameters = name -> number, events = { { name, time in seconds, parameters } } in order }.
+---The parameters of an event count from its time on.
 function WeaponListen:OnRequest(p_Json)
 	local s_Request = json.decode(p_Json)
 	self:Stop()
@@ -34,7 +35,7 @@ function WeaponListen:OnRequest(p_Json)
 	local s_Sound = ResourceManager:FindInstanceByGuid(Guid(s_Request.sound.partition), Guid(s_Request.sound.instance))
 
 	if s_Sound == nil then
-		WebUpdater:Reply(s_Request.id, { error = 'This sound is not loaded in the level.' })
+		WebUpdater:Reply(s_Request.id, { error = 'This sound isn\'t loaded in the level.' })
 		return
 	end
 
@@ -50,7 +51,7 @@ function WeaponListen:OnRequest(p_Json)
 	local s_Entity = EntityManager:CreateEntity(s_Data, s_Transform)
 
 	if s_Entity == nil then
-		WebUpdater:Reply(s_Request.id, { error = 'The game could not play this sound.' })
+		WebUpdater:Reply(s_Request.id, { error = 'The game couldn\'t play this sound.' })
 		return
 	end
 
@@ -80,7 +81,12 @@ function WeaponListen:OnEngineUpdate(p_Delta)
 
 	-- Events of the same time go out together, as in the game. The entity drops a sound that does not play yet.
 	while #self.m_Events > 0 and self.m_Events[1].time <= self.m_Time do
-		self.m_Entity:FireEvent(table.remove(self.m_Events, 1).name)
+		local s_Event = table.remove(self.m_Events, 1)
+		self.m_Entity:FireEvent(s_Event.name)
+
+		for l_Name, l_Value in pairs(s_Event.parameters or {}) do
+			self.m_Parameters[l_Name] = l_Value
+		end
 	end
 
 	for l_Name, l_Value in pairs(self.m_Parameters) do

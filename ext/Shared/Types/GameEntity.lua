@@ -1,3 +1,6 @@
+-- The type of VU with this name. The class below hides it.
+local EngineEntity = GameEntity
+
 ---@class GameEntity
 GameEntity = class 'GameEntity'
 
@@ -23,6 +26,63 @@ end
 
 function GameEntity:__gc()
 	self.entity = nil
+end
+
+local function _HasPartBox(p_Entity)
+	if not p_Entity:Is('GameEntity') then
+		return false
+	end
+
+	for _, l_Component in pairs(EngineEntity(p_Entity).components) do
+		if l_Component.localBoundingBox ~= nil then
+			return true
+		end
+	end
+
+	return false
+end
+
+---Gives the box of an entity the size that it has with p_Place. In the box of a scaled entity, that of the collision has no
+---scale, that of the model has it only when p_BoxPlace does not, and those of the parts have the square of what is left of
+---the scale without that of the left axis.
+local function _CorrectScale(p_Entity, p_Min, p_Max, p_Place, p_BoxPlace)
+	local s_Left, s_Up, s_Forward = p_Place.left.magnitude, p_Place.up.magnitude, p_Place.forward.magnitude
+
+	if math.min(s_Left, s_Up, s_Forward) < 0.001 or
+		math.max(math.abs(s_Left - 1), math.abs(s_Up - 1), math.abs(s_Forward - 1)) < 0.001 then
+		return
+	end
+
+	local s_HasPartBox = _HasPartBox(p_Entity)
+
+	local function Correct(p_Axis, p_Scale, p_BoxScale)
+		local s_Missing = p_Scale / p_BoxScale
+		local s_OnModel = SharedUtils:IsClientModule() and s_Missing or 1
+		local s_OnParts = s_HasPartBox and (p_Scale / s_Left) ^ 2 or 1
+		local s_Least, s_Most = math.min(1, s_OnModel, s_OnParts), math.max(1, s_OnModel, s_OnParts)
+
+		p_Min[p_Axis] = p_Min[p_Axis] * s_Missing / (p_Min[p_Axis] < 0 and s_Most or s_Least)
+		p_Max[p_Axis] = p_Max[p_Axis] * s_Missing / (p_Max[p_Axis] > 0 and s_Most or s_Least)
+	end
+
+	Correct('x', s_Left, p_BoxPlace.left.magnitude)
+	Correct('y', s_Up, p_BoxPlace.up.magnitude)
+	Correct('z', s_Forward, p_BoxPlace.forward.magnitude)
+end
+
+---Keeps the place and the box of a spatial entity, both local to its object.
+---@param p_Entity SpatialEntity
+---@param p_ParentTransform LinearTransform
+function GameEntity:SetSpatial(p_Entity, p_ParentTransform)
+	local s_Box = p_Entity.aabb
+	local s_Min, s_Max = SanitizeVec3(s_Box.min:Clone()), SanitizeVec3(s_Box.max:Clone())
+	local s_Place, s_BoxPlace = p_Entity.transform, p_Entity.aabbTransform
+
+	_CorrectScale(p_Entity, s_Min, s_Max, s_Place, s_BoxPlace)
+
+	self.isSpatial = true
+	self.transform = ToLocal(s_Place, p_ParentTransform)
+	self.aabb = AABB { min = s_Min, max = s_Max, transform = ToLocal(s_BoxPlace, p_ParentTransform) }
 end
 
 function GameEntity:OnDestroyed()
@@ -178,35 +238,39 @@ function GameEntity:Enable()
 end
 
 function GameEntity:Destroy()
-	-- Its instance id can already belong to another entity.
+	-- Its instanceId can already belong to an entity of another object.
 	if self.entity == nil then
 		return
 	end
 
-	-- Reading typeInfo alone throws if the EntityBusPeer is already destroyed -- the same
-	-- dead-handle case Enable/Disable guard against. Four of these fired during a single
-	-- re-instantiate ("entity Destroy failed ... invalid or destroyed EntityBusPeer"), each
-	-- aborting one entity's teardown partway.
-	local s_TypeOk, s_TypeName = pcall(function() return self.entity.typeInfo.name end)
+	-- Read self.entity only after establishing it exists: the log line below used to dereference
+	-- it first, so a nil entity threw before the guard on the next line could do anything.
+	if self.entity ~= nil then
+		-- Reading typeInfo alone throws if the EntityBusPeer is already destroyed -- the same
+		-- dead-handle case Enable/Disable guard against. Four of these fired during a single
+		-- re-instantiate ("entity Destroy failed ... invalid or destroyed EntityBusPeer"), each
+		-- aborting one entity's teardown partway.
+		local s_TypeOk, s_TypeName = pcall(function() return self.entity.typeInfo.name end)
 
-	if not s_TypeOk then
-		self.entity = nil
-		GameObjectManager.m_PendingEntities[self.instanceId] = nil
-		GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
-		return
-	end
+		if not s_TypeOk then
+			self.entity = nil
+			GameObjectManager.m_PendingEntities[self.instanceId] = nil
+			GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
+			return
+		end
 
-	m_Logger:Write("Destroying entity: " .. tostring(s_TypeName))
+		m_Logger:Write("Destroying entity: " .. tostring(s_TypeName))
 
-	-- Not every entity type exposes Destroy. Calling it blind throws "attempt to call a nil
-	-- value (method 'Destroy')", which GameObject:Destroy catches and downgrades to "disabling
-	-- instead" — so the object survived, but the level-destroy path logged an error per entity
-	-- on every project load. Disabling is the correct outcome for these; reach it deliberately
-	-- instead of via an exception.
-	if self.entity.Destroy ~= nil then
-		self.entity:Destroy()
-	elseif self.entity.FireEvent ~= nil and not self:IsEventDenied() then
-		self.entity:FireEvent("Disable")
+		-- Not every entity type exposes Destroy. Calling it blind throws "attempt to call a nil
+		-- value (method 'Destroy')", which GameObject:Destroy catches and downgrades to "disabling
+		-- instead" — so the object survived, but the level-destroy path logged an error per entity
+		-- on every project load. Disabling is the correct outcome for these; reach it deliberately
+		-- instead of via an exception.
+		if self.entity.Destroy ~= nil then
+			self.entity:Destroy()
+		elseif self.entity.FireEvent ~= nil and not self:IsEventDenied() then
+			self.entity:FireEvent("Disable")
+		end
 	end
 
 	GameObjectManager.m_PendingEntities[self.instanceId] = nil

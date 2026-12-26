@@ -330,7 +330,7 @@ The ground changes a few seconds after the brush. If two parts of the path do no
 
 **Goal:** the map runs on a server without the editor.
 
-1. Choose **File > Save and Build Playable Mod**. The window says where the mod is and how to install it.
+1. Choose **File > Save and Build Mod**. The window says where the mod is and how to install it.
 
 ![The finished mod](images/range-built.png)
 

@@ -88,11 +88,9 @@ end
 function WeaponLoadouts:List()
 	local s_Kits = {}
 	local s_ByGuid = {}
-	local s_Iterator = EntityManager:GetIterator('ServerTeamEntity')
-	local s_Entity = s_Iterator:Next()
 
-	while s_Entity ~= nil do
-		local s_TeamData = TeamEntityData(s_Entity.data)
+	for _, l_Entity in ipairs(EntitiesOfType('ServerTeamEntity')) do
+		local s_TeamData = TeamEntityData(l_Entity.data)
 		local s_Team = s_TeamData.team and TeamData(s_TeamData.team)
 
 		for i = 1, s_Team and #s_Team.soldierCustomization or 0 do
@@ -107,8 +105,6 @@ function WeaponLoadouts:List()
 
 			table.insert(s_ByGuid[s_Guid].teams, tonumber(s_TeamData.id))
 		end
-
-		s_Entity = s_Iterator:Next()
 	end
 
 	for _, l_Kit in ipairs(s_Kits) do
@@ -116,6 +112,34 @@ function WeaponLoadouts:List()
 	end
 
 	return { level = SharedUtils:GetLevelName():lastSegment(), mode = SharedUtils:GetCurrentGameMode(), kits = s_Kits }
+end
+
+---The ids of the teams whose kits have one of the weapons that a build adds.
+---@param p_Choices table[] of WeaponLoadouts:Choices
+---@return table<integer, boolean>
+function WeaponLoadouts:TeamsWith(p_Choices)
+	local s_Added = {}
+	local s_Teams = {}
+
+	for _, l_Choice in ipairs(p_Choices) do
+		if l_Choice.weapon ~= nil then
+			s_Added[l_Choice.weapon.instance:lower()] = true
+		end
+	end
+
+	for _, l_Kit in ipairs(self:List().kits) do
+		for _, l_Slot in ipairs(l_Kit.slots) do
+			for _, l_Weapon in ipairs(l_Slot.choices) do
+				if s_Added[l_Weapon.instance:lower()] then
+					for _, l_Team in ipairs(l_Kit.teams) do
+						s_Teams[l_Team] = true
+					end
+				end
+			end
+		end
+	end
+
+	return s_Teams
 end
 
 ---{ weapon = its unlock, part = the slot's part in List, replace = the choice it takes the place of, or nil }
@@ -160,7 +184,7 @@ function WeaponLoadouts:Unassign(p_Op, p_Args)
 	local s_Index = p_Op:Find(p_Args.part, CHOICES, p_Args.weapon)
 
 	if s_Index == nil then
-		return nil, 'This weapon is not a choice in that slot.'
+		return nil, 'This weapon isn\'t a choice in that slot.'
 	end
 
 	return p_Op:Remove(p_Args.part, CHOICES, s_Index)
@@ -266,7 +290,7 @@ local function m_Panel(p_Weapon, p_Stock)
 	}
 end
 
----The menu entries of all new weapons and attachments, for ProjectLevel.SetWeaponMenu, and the images that the build has
+---The menu entries of all new weapons, attachments and vehicles, for ProjectLevel.SetWeaponMenu, and the images that the build has
 ---to make for them, each the texture name of an entry and a file in the store.
 ---@param p_Records table[] of GameplayEdits:ExportForProject
 ---@return table[] menu, table[] images
@@ -323,6 +347,9 @@ function WeaponLoadouts:Menu(p_Records)
 		if l_Record.kind == 'duplicate' and l_Record.parts ~= nil then
 			local s_Entry = Add(s_Unlock, l_Record.name, s_Texts[l_Record.instanceGuid:lower()] or {})
 			s_Entry.panel = m_Panel(s_Unlock, s_Entry.source)
+		elseif l_Record.kind == 'duplicate' and l_Record.name ~= nil and
+			(l_Record.type == 'VehicleBlueprint' or l_Record.type == 'ValueUnlockAsset') then
+			Add(s_Unlock, l_Record.name, s_Texts[l_Record.instanceGuid:lower()] or {})
 		elseif l_Record.scope == 'note' and l_Record.field == '@attachments' then
 			local s_Weapon = GameplayEdits:FindUnlock(s_Unlock)
 

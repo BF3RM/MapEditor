@@ -3,14 +3,24 @@ import ServerEditCommand from '@/script/commands/ServerEditCommand';
 import { closeGuest, session, showGuest } from '@/script/modules/AssetSession';
 import type { GuestEdit } from '@/script/modules/AssetSession';
 import type { Asset } from '@/script/modules/AssetPreview';
-import { gameplay, onGameplayPush, request, showError } from '@/script/modules/Gameplay';
-import type { OpReply } from '@/script/modules/Gameplay';
+import { gameplay, onGameplayPush, request, showError, vehicleArgs } from '@/script/modules/Gameplay';
+import type { GameplayRow, OpReply } from '@/script/modules/Gameplay';
 import { signals } from '@/script/modules/Signals';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { receivedNotes, unlockGuid } from './WeaponModels';
 
-// Shows the materials of a model that Blender sent for a weapon in the material editor of Blender imports. The server
-// side is ext/Server/WeaponMaterials.lua.
+// Shows the materials of a model that Blender sent for a weapon or a vehicle in the material editor of Blender imports.
+// The server side is ext/Server/WeaponMaterials.lua.
+
+// The weapon or vehicle whose model it is.
+interface MaterialOwner {
+	noun: 'weapon' | 'vehicle';
+	// The guid of the record that has the note about the model.
+	guid: string;
+	path: string;
+	// What names it to the server.
+	args: object;
+}
 
 interface Saved extends OpReply {
 	model: string;
@@ -21,21 +31,42 @@ interface Saved extends OpReply {
 }
 
 // The model in the material editor. id is the version whose edits it shows, and every version has the same key.
-let open: { document: WeaponDocumentState; key: string; id: string } | null = null;
+let open: { owner: MaterialOwner; key: string; id: string } | null = null;
 let saving: { resolve: () => void; reject: (error: Error & { details?: unknown }) => void } | null = null;
 
-// The version of the open weapon, or that of another one when this weapon did not get the model itself.
-function currentVersion({ document, key }: NonNullable<typeof open>): string {
-	const guid = unlockGuid(document);
-	const notes = receivedNotes().filter(({ models }) => models[key]);
-	const note = notes.find(({ weapon }) => weapon === guid) || notes[0];
-	return note?.models[key].id || '';
+// The ids of the models of a vehicle. That of what a gun shoots is under its key.
+interface VehicleNote {
+	key: string;
+	models: { Vehicle: string; [use: string]: string };
+}
+
+// The version of the open weapon or vehicle, or that of another one when this one did not get the model itself.
+function currentVersion({ owner, key }: NonNullable<typeof open>): string {
+	const weapons = receivedNotes().map(({ weapon, models }) => ({ guid: weapon, id: models[key]?.id }));
+	const vehicles = gameplay.changes
+		.filter(({ field }) => field === '@model')
+		.map(({ instance, value }) => {
+			const note = value as VehicleNote;
+			return { guid: instance, id: note.models[note.key === key ? 'Vehicle' : key] };
+		});
+	const versions = [...weapons, ...vehicles].filter(({ id }) => id);
+	return (versions.find(({ guid }) => guid === owner.guid) || versions[0])?.id || '';
+}
+
+function openMaterials(owner: MaterialOwner, id: string, key: string) {
+	signals.openPanel.emit('imports');
+	open = { owner, key, id };
+	read();
 }
 
 export function editMaterials(document: WeaponDocumentState, id: string, key: string) {
-	signals.openPanel.emit('imports');
-	open = { document, key, id };
-	read();
+	const { path, sharedUnlock } = document.asset.row;
+	openMaterials({ noun: 'weapon', guid: unlockGuid(document), path, args: { weapon: sharedUnlock } }, id, key);
+}
+
+export function editVehicleMaterials(row: GameplayRow, { id, key }: { id: string; key: string }) {
+	const { path, instance } = row;
+	openMaterials({ noun: 'vehicle', guid: instance.toLowerCase(), path, args: vehicleArgs(row) }, id, key);
 }
 
 function read() {
@@ -43,22 +74,22 @@ function read() {
 }
 
 function showOpenError(error: unknown) {
-	showError(error, open?.document.asset.row.path);
+	showError(error, open?.owner.path);
 }
 
-onGameplayPush('weaponMaterials', ({ model, asset, error }) => {
+onGameplayPush('weaponMaterials', ({ model, asset, error, isVehicle }) => {
 	if (!open || model !== open.id) return;
 	if (error) showOpenError(error);
-	else showGuest({ ...JSON.parse(asset), revision: 1, session: '' } as Asset, save);
+	else showGuest({ ...JSON.parse(asset), revision: 1, session: '', isVehicle } as Asset, save);
 });
 
 function save({ change, editor, library, savedLibrary }: GuestEdit): Promise<void> {
-	const { document, id } = open!;
+	const { owner, id } = open!;
 	const shared = Object.keys(library || {}).filter(
 		(key) => JSON.stringify(library![key]) !== JSON.stringify(savedLibrary[key])
 	);
 	const sent = request('editWeaponMaterials', {
-		weapon: document.asset.row.sharedUnlock,
+		...owner.args,
 		model: id,
 		editor: JSON.stringify(editor),
 		layout: change === 'layout' || undefined,
@@ -83,10 +114,10 @@ onGameplayPush('weaponMaterialsSaved', (result: Saved) => {
 		done?.reject(Object.assign(new Error(result.error), { details }));
 		return;
 	}
-	const path = open?.document.asset.row.path;
+	const { noun, path } = open?.owner || { noun: 'weapon', path: undefined };
 	window.editor.execute(
 		new ServerEditCommand<Saved>(
-			'Edit weapon material',
+			`Edit ${noun} material`,
 			() => Promise.resolve(result),
 			async (reply, undo) => {
 				await request('set', { steps: reply.steps, undo });

@@ -175,7 +175,7 @@ local function PlacementOfCopy(p_Object)
 
 	local s_Rod = s_Original and FindRod(s_Original.originalRef)
 	if s_Rod == nil then
-		return { problem = 'the object that it was copied from is not loaded' }
+		return { problem = 'the object that it was copied from isn\'t loaded' }
 	end
 
 	local s_Parent = ParentOf(s_Original)
@@ -243,7 +243,7 @@ function BuildLevel.PlacementOf(p_Object)
 	elseif not s_IsCustom and p_Object.origin ~= GameObjectOriginType.Vanilla and not s_IsDeletedPart then
 		return nil
 	elseif IsZero(s_Reference.instanceGuid) then
-		return { problem = 'spawned by game logic, not placed by the level, so the build cannot exclude or edit it (a capture ' ..
+		return { problem = 'spawned by game logic, not placed by the level, so the build can\'t exclude or edit it (a capture ' ..
 			'point\'s flagpole goes away when capturePoint is cleared on its capture point)' }
 	end
 
@@ -253,7 +253,7 @@ function BuildLevel.PlacementOf(p_Object)
 
 	while true do
 		if s_Rod == nil then
-			return { problem = 'its level object is not loaded' }
+			return { problem = 'its level object isn\'t loaded' }
 		end
 
 		if IsPlacedOnce(s_Rod) then
@@ -275,7 +275,7 @@ function BuildLevel.PlacementOf(p_Object)
 		local s_IsPlaced = s_Owner ~= nil and s_Owner.origin == GameObjectOriginType.Custom
 
 		if s_Owner == nil or not s_IsPlaced and (s_Owner.originalRef == nil or IsZero(s_Owner.originalRef.instanceGuid)) then
-			return { problem = 'it is inside a blueprint placed more than once, and the editor does not know the placement' }
+			return { problem = 'it is inside a blueprint placed more than once, and the editor doesn\'t know the placement' }
 		end
 
 		local s_Above = { 'objects', { guid = tostring(s_Rod.instanceGuid):upper() } }
@@ -380,7 +380,7 @@ end
 function Converter:Convert()
 	local s_Primary = Lower(self.partition['$primaryInstance'])
 	if not self.localGuids[s_Primary] then
-		self:Problem('the primary instance ' .. s_Primary .. ' is not in the partition')
+		self:Problem('the primary instance ' .. s_Primary .. ' isn\'t in the partition')
 	end
 
 	local s_Instances = {}
@@ -389,7 +389,7 @@ function Converter:Convert()
 		local s_Fields = IsNull(l_Instance['$fields']) and {} or l_Instance['$fields']
 		local s_Lowered = tostring(s_Type):lower()
 		if next(s_Fields) == nil and (s_Lowered:find('sound') or s_Lowered:find('voice')) then
-			self:Problem(s_Type .. ' ' .. tostring(l_Instance['$guid']) .. ': the editor does not serialize sound and voice types')
+			self:Problem(s_Type .. ' ' .. tostring(l_Instance['$guid']) .. ': the editor doesn\'t serialize sound and voice types')
 		end
 
 		local s_Converted = { ['$type'] = s_Type }
@@ -404,7 +404,7 @@ end
 
 function Converter:Field(p_Field, p_Path)
 	if p_Field['$unread'] then
-		self:Problem(p_Path .. ' was not read by the editor')
+		self:Problem(p_Path .. ' wasn\'t read by the editor')
 		return nil
 	end
 
@@ -434,7 +434,7 @@ function Converter:Field(p_Field, p_Path)
 		return self:Primitive(s_Type, s_Value)
 	end
 	if UNSERIALIZED[s_Type] then
-		self:Problem(p_Path .. ' (' .. tostring(s_Type) .. ') is not serialized by the editor')
+		self:Problem(p_Path .. ' (' .. tostring(s_Type) .. ') isn\'t serialized by the editor')
 		return nil
 	end
 	if type(s_Value) ~= 'table' then
@@ -460,7 +460,7 @@ function Converter:Element(p_Type, p_Element, p_Path)
 		return json.null
 	end
 	if UNSERIALIZED[p_Type] then
-		self:Problem(p_Path .. ' (' .. tostring(p_Type) .. ') is not serialized by the editor')
+		self:Problem(p_Path .. ' (' .. tostring(p_Type) .. ') isn\'t serialized by the editor')
 		return json.null
 	end
 	if type(p_Element) == 'table' and p_Element['$instanceGuid'] ~= nil then
@@ -568,10 +568,56 @@ local function Shaders(p_Edits, p_Problems)
 	return s_Out
 end
 
+-- The loaded SubWorldDatas that p_World has. The Conquest of an expansion's level has one more for its size.
+local function SubWorldsIn(p_World)
+	local s_SubWorlds = {}
+	for _, l_Object in pairs(p_World.objects) do
+		if l_Object and l_Object:Is('SubWorldReferenceObjectData') then
+			-- A SubWorldReferenceObjectData names its subworld by bundle: its blueprint reference is not set.
+			local s_SubWorld = ResourceManager:SearchForDataContainer(SubWorldReferenceObjectData(l_Object).bundleName)
+			if s_SubWorld and s_SubWorld:Is('SubWorldData') then
+				table.insert(s_SubWorlds, SubWorldData(s_SubWorld))
+			end
+		end
+	end
+	return s_SubWorlds
+end
+
+BuildLevel.SubWorldsIn = SubWorldsIn
+
+-- The name of the loaded SubWorldData below p_World that is in p_Compartment, or nil.
+local function FindSubWorld(p_World, p_Compartment)
+	for _, l_SubWorld in ipairs(SubWorldsIn(p_World)) do
+		local s_Name = ResourceManager:FindDatabasePartition(l_SubWorld.partitionGuid).compartment == p_Compartment and
+			l_SubWorld.name or FindSubWorld(l_SubWorld, p_Compartment)
+		if s_Name then
+			return s_Name
+		end
+	end
+	return nil
+end
+
+-- Takes each subworld out of the set p_Names that has another one of them inside, because that one finds what the outer
+-- one has too. Returns if one of p_Names is below p_World.
+local function DropOuterSubWorlds(p_World, p_Names)
+	local s_IsAny = false
+	for _, l_SubWorld in ipairs(SubWorldsIn(p_World)) do
+		local s_HasInner = DropOuterSubWorlds(l_SubWorld, p_Names)
+		s_IsAny = s_IsAny or s_HasInner or p_Names[l_SubWorld.name] ~= nil
+		if s_HasInner then
+			p_Names[l_SubWorld.name] = nil
+		end
+	end
+	return s_IsAny
+end
+
 -- The name of the loaded SubWorldData (a game mode's) whose compartment holds the partition p_PartitionGuid, or nil when
--- the level's own bundles load it. ProjectLevel loads the project's bundle with that subworld's bundle, so that the
--- placed objects' references into it resolve.
+-- the level's own bundles load it. ProjectLevel loads what refers to it with that subworld's bundle, so that the
+-- references resolve. A mod loads the objects that the level does not have with the level.
 local function SubWorldOf(p_PartitionGuid)
+	if ProjectObjects:Find(Lower(p_PartitionGuid)) ~= nil then
+		return nil
+	end
 	local s_Guid = EbxEdits.ToGuid(p_PartitionGuid)
 	local s_Partition = s_Guid and ResourceManager:FindDatabasePartition(s_Guid)
 	local s_Level = ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())
@@ -579,17 +625,35 @@ local function SubWorldOf(p_PartitionGuid)
 		ResourceManager:FindDatabasePartition(s_Level.partitionGuid).compartment == s_Partition.compartment then
 		return nil
 	end
-	-- A SubWorldReferenceObjectData names its subworld by bundle: its blueprint reference is not set.
-	for _, l_Object in pairs(LevelData(s_Level).objects) do
-		if l_Object and l_Object:Is('SubWorldReferenceObjectData') then
-			local s_SubWorld = ResourceManager:SearchForDataContainer(SubWorldReferenceObjectData(l_Object).bundleName)
-			if s_SubWorld and s_SubWorld:Is('SubWorldData') and
-				ResourceManager:FindDatabasePartition(s_SubWorld.partitionGuid).compartment == s_Partition.compartment then
-				return SubWorldData(s_SubWorld).name
+	return FindSubWorld(LevelData(s_Level), s_Partition.compartment)
+end
+
+-- Adds the SubWorldOf of a partition to the set p_Names.
+local function AddSubWorld(p_PartitionGuid, p_Names)
+	local s_Name = SubWorldOf(p_PartitionGuid)
+	if s_Name then
+		p_Names[s_Name] = true
+	end
+end
+
+-- The same for the blueprint of a placed object. The members of a prefab of the project can have different ones.
+local function AddSubWorldsOfBlueprint(p_Reference, p_Names)
+	local s_Prefab = AssetFactory:Resolve(p_Reference.instanceGuid)
+	if s_Prefab == nil then
+		AddSubWorld(p_Reference.partitionGuid, p_Names)
+		return
+	end
+	for _, l_Member in pairs(s_Prefab.objects) do
+		if l_Member:Is('ReferenceObjectData') then
+			local s_Object = ReferenceObjectData(l_Member)
+			if s_Object.blueprint then
+				AddSubWorldsOfBlueprint(s_Object.blueprint, p_Names)
+			end
+			if s_Object.objectVariation then
+				AddSubWorld(s_Object.objectVariation.partitionGuid, p_Names)
 			end
 		end
 	end
-	return nil
 end
 
 -- The shared set records of blueprints (Apply to Blueprint, BlueprintRecords:ExportBlueprintLayer), appended to p_Out.
@@ -598,14 +662,11 @@ end
 -- each placed object of the blueprint instead (BlueprintLayers), as the editor builds them: written into the stock
 -- data they also reach the blueprint's entity data where a static model group uses it as a member type, and the group
 -- reads every component there as a PartComponentData. A record converted from an older save may name its blueprint by
--- instance alone.
-local function BlueprintRecords(p_Records, p_Out, p_Problems)
+-- instance alone. A blueprint that this level does not have has no objects in the mod (LeftOutObjects).
+local function BlueprintRecords(p_Records, p_Out)
 	for _, l_Record in ipairs(p_Records) do
 		local s_Blueprint = EbxEdits.Find(l_Record.target)
-		if s_Blueprint == nil then
-			table.insert(p_Problems, tostring(l_Record.label or EbxEdits.Id(l_Record)) .. ': its blueprint ' ..
-				tostring(l_Record.target.instance) .. ' is not loaded, so its Apply to Blueprint edit cannot be built')
-		elseif l_Record.op == 'set' then
+		if s_Blueprint ~= nil and l_Record.op == 'set' then
 			l_Record.target = { partition = Lower(s_Blueprint.partitionGuid), instance = Lower(s_Blueprint.instanceGuid) }
 			table.insert(p_Out, l_Record)
 		end
@@ -624,21 +685,6 @@ local function BlueprintLayers(p_Records)
 		end
 	end
 	return s_Layers
-end
-
--- The vehicle parts (project rows, each with its VehicleParts layer entry as data) as their add records on each vehicle's
--- chassis components (VehicleParts:Records), appended to p_Out.
-local function VehiclePartRecords(p_Rows, p_Out, p_Problems)
-	for _, l_Row in ipairs(p_Rows) do
-		local s_Blueprint, s_Records = VehicleParts:Records(l_Row.data or {})
-		if s_Blueprint == nil then
-			table.insert(p_Problems, 'vehicle parts of ' .. tostring(l_Row.name) .. ': ' .. tostring(s_Records))
-		else
-			for _, l_Record in ipairs(s_Records) do
-				table.insert(p_Out, l_Record)
-			end
-		end
-	end
 end
 
 -- The partitions that edits refer to. For a new map Rime puts them into the map's bundles, where nothing else brings them.
@@ -672,6 +718,14 @@ local function ReferredPartitions(p_Edits, p_AssetGuids)
 	return s_Guids
 end
 
+-- The same for the variation of a placed object, by the hash of its name.
+local function AddSubWorldOfVariation(p_Hash, p_Names)
+	local s_Variation = InstanceParser:FindVariation(p_Hash)
+	if s_Variation then
+		AddSubWorld(s_Variation.partitionGuid, p_Names)
+	end
+end
+
 -- The private surface of each named shader edit (PrivateSurfaces.Create) as EbxEdits records, appended to p_Out: a
 -- copy of the original ShaderGraph in its partition, renamed.
 local function PrivateSurfaceRecords(p_Edits, p_Out, p_Problems)
@@ -680,7 +734,7 @@ local function PrivateSurfaceRecords(p_Edits, p_Out, p_Problems)
 			local s_Label = 'private surface ' .. l_Edit.name
 			local s_Original = type(l_Edit.surface) == 'string' and ResourceManager:SearchForDataContainer(l_Edit.surface)
 			if not s_Original or not s_Original:Is('ShaderGraph') then
-				table.insert(p_Problems, s_Label .. ': the surface ' .. tostring(l_Edit.surface) .. ' is not loaded')
+				table.insert(p_Problems, s_Label .. ': the surface ' .. tostring(l_Edit.surface) .. ' isn\'t loaded')
 			else
 				local s_Partition = Lower(s_Original.partitionGuid)
 				local s_Guid = Lower(PrivateSurfaces.Guid(l_Edit.name))
@@ -693,13 +747,49 @@ local function PrivateSurfaceRecords(p_Edits, p_Out, p_Problems)
 	end
 end
 
+-- The value of a gameplay edit record.
+local function ValueOf(p_Record)
+	if p_Record.ref then
+		return { partition = Lower(p_Record.value.partitionGuid), instance = Lower(p_Record.value.instanceGuid) }
+	end
+	return p_Record.value
+end
+
+-- The new places for vehicles (VehicleRecords:AddPlace) as add records of the level or its game mode, with their changes.
+---@return table[] places, table<string, boolean> isPlace the guids of the places, also of the removed ones
+local function VehiclePlaces(p_Records)
+	local s_Places, s_ByGuid, s_IsPlace = {}, {}, {}
+	for _, l_Record in ipairs(p_Records) do
+		local s_Guid = Lower(l_Record.instanceGuid)
+		if l_Record.kind == 'duplicate' and l_Record.type == 'VehicleSpawnReferenceObjectData' then
+			s_IsPlace[s_Guid] = true
+			local s_Spawner = l_Record.records[1]
+			local s_World = ResourceManager:SearchForDataContainer(SubWorldOf(l_Record.partitionGuid) or SharedUtils:GetLevelName())
+			s_ByGuid[s_Guid] = { op = 'add', label = l_Record.label, target = EbxEdits.Reference(s_World), path = { 'objects' }, element = {
+				guid = s_Guid, type = s_Spawner.type, source = s_Spawner.type == nil and s_Spawner.target or nil,
+				edits = table.move(s_Spawner.edits, 1, #s_Spawner.edits, 1, {}) } }
+			table.insert(s_Places, s_ByGuid[s_Guid])
+		elseif s_IsPlace[s_Guid] and l_Record.scope ~= 'note' then
+			table.insert(s_ByGuid[s_Guid].element.edits, { op = 'set', path = l_Record.path, value = ValueOf(l_Record) })
+			s_ByGuid[s_Guid].isRemoved = l_Record.field == 'Excluded' and l_Record.value or s_ByGuid[s_Guid].isRemoved
+		end
+	end
+	for i = #s_Places, 1, -1 do
+		if s_Places[i].isRemoved then
+			table.remove(s_Places, i)
+		end
+	end
+	return s_Places, s_IsPlace
+end
+
 -- Gameplay edit records (GameplayEdits:ExportForProject) as EbxEdits records, appended to p_Out.
-local function Gameplay(p_Records, p_Out, p_Problems)
+---@param p_IsPlace table<string, boolean> guids that VehiclePlaces has
+local function Gameplay(p_Records, p_IsPlace, p_Out, p_Problems)
 	for l_Index, l_Record in ipairs(p_Records) do
 		local s_Label = tostring(l_Record.label or l_Record.field or ('gameplay edit ' .. l_Index))
 		local s_Target = { partition = Lower(l_Record.partitionGuid), instance = Lower(l_Record.instanceGuid) }
-		if l_Record.scope == 'note' then
-			-- The editor's own data.
+		if l_Record.scope == 'note' or p_IsPlace[s_Target.instance] then
+			-- The editor's own data, or in the new places.
 		elseif IsZero(l_Record.partitionGuid) or IsZero(l_Record.instanceGuid) then
 			table.insert(p_Problems, s_Label .. ': no partition or instance')
 		elseif l_Record.records then
@@ -722,11 +812,7 @@ local function Gameplay(p_Records, p_Out, p_Problems)
 		elseif l_Record.ref and (type(l_Record.value) ~= 'table' or IsNull(l_Record.value.instanceGuid)) then
 			table.insert(p_Problems, s_Label .. ': a reference without its target')
 		else
-			local s_Value = l_Record.value
-			if l_Record.ref then
-				s_Value = { partition = Lower(s_Value.partitionGuid), instance = Lower(s_Value.instanceGuid) }
-			end
-			table.insert(p_Out, { op = 'set', label = s_Label, target = s_Target, path = l_Record.path, value = s_Value,
+			table.insert(p_Out, { op = 'set', label = s_Label, target = s_Target, path = l_Record.path, value = ValueOf(l_Record),
 				seq = l_Record.seq })
 		end
 	end
@@ -892,7 +978,7 @@ local function LevelConnections(p_Records, p_Placed, p_Out, p_Problems)
 	end
 end
 
--- The names of the placed objects that connections of the level end at, in order.
+-- The names of the objects of p_Placed that connections of the level end at, in order.
 local function ConnectedObjects(p_Records, p_Placed)
 	local s_Names = {}
 	for _, l_Record in ipairs(p_Records) do
@@ -910,12 +996,57 @@ local function ConnectedObjects(p_Records, p_Placed)
 	return s_Names
 end
 
+-- What the connections of the level join to p_Object, one of its own objects, as texts for the author.
+-- p_Records has the changes of the connections, and p_Placed the names of the placed objects by id.
+local function ConnectionsOf(p_Object, p_Records, p_Placed)
+	local s_Owner = LinkOwner(ParentOf(p_Object)) or ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())
+	s_Owner = EbxEdits.Typed(s_Owner)
+	local s_Reference = Lower(p_Object.originalRef.instanceGuid)
+	local s_Changed = { event = {}, property = {}, link = {} }
+	local s_Texts = {}
+
+	local function Add(p_Kind, p_Source, p_Target)
+		local s_Other = Lower(p_Source.instanceGuid) == s_Reference and p_Target or p_Source
+		if s_Other == p_Source and Lower(p_Target.instanceGuid) ~= s_Reference then
+			return
+		end
+
+		local s_End = EbxEdits.Find({ partition = tostring(s_Other.partitionGuid), instance = tostring(s_Other.instanceGuid) })
+		local s_Blueprint = s_End and s_End:Is('ReferenceObjectData') and ReferenceObjectData(s_End).blueprint
+		local s_Name = p_Placed[tostring(s_Other.instanceGuid):upper()] or s_Blueprint and Blueprint(s_Blueprint).name or
+			s_End and s_End.typeInfo.name or tostring(s_Other.instanceGuid)
+		table.insert(s_Texts, 'the ' .. p_Kind .. ' connection with ' .. s_Name)
+	end
+
+	for _, l_Record in ipairs(p_Records) do
+		if Lower(l_Record.instanceGuid) == Lower(s_Owner.instanceGuid) then
+			for _, l_Edit in ipairs(l_Record.edits) do
+				s_Changed[l_Edit.kind][l_Edit.index] = true
+				if l_Edit.after then
+					Add(l_Edit.kind, l_Edit.after.source, l_Edit.after.target)
+				end
+			end
+		end
+	end
+
+	for l_Kind, l_Array in pairs(CONNECTION_ARRAYS) do
+		for l_Index, l_Connection in ipairs(s_Owner[l_Array]) do
+			if not s_Changed[l_Kind][l_Index] and l_Connection.source and l_Connection.target then
+				Add(l_Kind, l_Connection.source, l_Connection.target)
+			end
+		end
+	end
+
+	table.sort(s_Texts)
+	return s_Texts
+end
+
 local function Count(p_Count, p_One, p_Many)
 	return p_Count == 1 and '1 ' .. p_One or p_Count .. ' ' .. p_Many
 end
 
 -- What ties the project to the level it was made in, in the words of the author. Empty for a project of weapons.
-local function LevelParts(p_Save, p_Data, p_HasTerrain)
+local function LevelParts(p_Save, p_Data, p_Blueprints, p_HasTerrain)
 	local s_Parts = {}
 
 	local function Add(p_List, p_One, p_Many)
@@ -924,10 +1055,18 @@ local function LevelParts(p_Save, p_Data, p_HasTerrain)
 		end
 	end
 
-	local s_Placements = {}
+	-- One place can have several changes, and VehiclePlaces has those of the new ones.
+	local s_Placements, s_Seen = {}, {}
 	for _, l_Record in ipairs(p_Save.gameplayEdits or {}) do
-		if l_Record.scope == 'placement' then
-			table.insert(s_Placements, l_Record)
+		if l_Record.kind == 'duplicate' and l_Record.type == 'VehicleSpawnReferenceObjectData' then
+			s_Seen[l_Record.instanceGuid] = true
+		elseif l_Record.scope == 'placement' and not s_Seen[l_Record.instanceGuid] then
+			s_Seen[l_Record.instanceGuid] = true
+			local s_Found = EbxEdits.Find({ partition = l_Record.partitionGuid, instance = l_Record.instanceGuid })
+			-- The team of a place is a change of its spawn point too.
+			if s_Found == nil or not s_Found:Is('AlternateSpawnEntityData') then
+				table.insert(s_Placements, l_Record)
+			end
 		end
 	end
 
@@ -936,12 +1075,12 @@ local function LevelParts(p_Save, p_Data, p_HasTerrain)
 	if p_HasTerrain then
 		table.insert(s_Parts, 'terrain changes')
 	end
-	Add(p_Data.blueprints, 'blueprint of your own', 'blueprints of your own')
+	Add(p_Blueprints, 'own blueprint', 'own blueprints')
 	Add(p_Save.blueprintRecords or {}, 'change of a blueprint', 'changes of blueprints')
-	Add(p_Save.levelConnections or {}, 'object with changed connections', 'objects with changed connections')
-	Add(s_Placements, 'change of one placed object', 'changes of single placed objects')
+	Add(p_Save.levelConnections or {}, 'object with changed wires', 'objects with changed wires')
+	Add(s_Placements, 'changed vehicle place', 'changed vehicle places')
+	Add(p_Data.vehiclePlaces, 'new vehicle place', 'new vehicle places')
 	Add(p_Save.shaders or {}, 'shader change', 'shader changes')
-	Add(p_Save.vehicleParts or {}, 'vehicle with new parts', 'vehicles with new parts')
 	Add(p_Save.dependencies or {}, 'object from another level', 'objects from other levels')
 
 	return s_Parts
@@ -960,7 +1099,7 @@ end
 local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data)
 	if #p_Parts > 0 then
 		local s_Mode = tostring(p_Header.gameModeName):gsub('%d+$', ''):gsub('(%l)(%u)', '%1 %2')
-		return 'Works only in ' .. p_Header.mapName .. ', ' .. s_Mode .. ', because the project has: ' ..
+		return 'Only works in ' .. p_Header.mapName .. ', ' .. s_Mode .. ', because of: ' ..
 			table.concat(p_Parts, ', ') .. '.'
 	end
 
@@ -995,7 +1134,7 @@ local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data)
 
 		local s_Content = VehicleContent(p_Value.partition or p_Value.partitionGuid)
 		if s_Content then
-			Add(p_Owner .. ' needs ' .. s_Content .. ', which some levels do not have. There it keeps the original one.')
+			Add(p_Owner .. ' needs ' .. s_Content .. ', which some levels don\'t have. There the original is used.')
 		end
 
 		for _, l_Value in pairs(p_Value) do
@@ -1004,7 +1143,7 @@ local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data)
 	end
 
 	if #p_Data.loadouts > 0 then
-		Add('Players cannot choose your weapons in Gun Master and Scavenger.')
+		Add('Players can\'t choose your weapons in Gun Master and Scavenger.')
 	end
 
 	for _, l_Edit in ipairs(p_Data.edits) do
@@ -1015,20 +1154,20 @@ local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data)
 			AddReferences(s_Names[s_Owner] or s_Owner, l_Edit.value)
 			AddReferences(s_Names[s_Owner] or s_Owner, l_Edit.element)
 		elseif l_Edit.op ~= 'duplicate' and not s_Copies[l_Edit.target.instance:lower()] then
-			Add('The changes of ' .. s_Content .. ' work only in levels that have it.')
+			Add('The changes of ' .. s_Content .. ' only work in levels that have it.')
 		end
 	end
 
 	return table.concat(s_Lines, '\n')
 end
 
----@param p_Save table the project as ProjectManager:OnRequestProjectData exports it
+---@param p_Save table the project that was just saved, as ProjectManager:OnRequestProjectData exports it
 ---@return table|nil result { name, superbundle, partitions, level, world, terrain, data, where, report }. level is the
 ---request for the map of a project that began with New map (MapProject).
 ---@return string[]|nil problems every reason the project cannot be built
 function BuildLevel.Prepare(p_Save)
 	local s_Header = p_Save.header
-	local s_Objects = p_Save.data or {}
+	local s_Objects, s_LeftOut = LeftOutObjects:TakeFrom(p_Save.data or {})
 	local s_Problems = {}
 	local s_Superbundle = 'mapeditor_' .. GuidFor('project:' .. tostring(s_Header.projectName)):gsub('-', ''):sub(1, 16)
 
@@ -1047,35 +1186,62 @@ function BuildLevel.Prepare(p_Save)
 	end
 
 	-- The save leaves out the row of an asset whose bake failed, and an older row can belong to an earlier recipe.
+	local s_IsInLevel = AssetManager:AssetsUsedBy(GameObjectManager.m_GameObjects)
 	for _, l_Asset in ipairs(p_Save.assets or {}) do
 		local s_Recipe = tostring(type(l_Asset.recipe) == 'table' and l_Asset.recipe.guid or ''):upper()
-		if not s_Baked['MapEditorAssets/' .. tostring(l_Asset.name) .. '/' .. s_Recipe] then
-			table.insert(s_Problems, 'prefab ' .. tostring(l_Asset.name) .. ' has no current bake, save again')
+		if s_IsInLevel[l_Asset.name] and not s_Baked['MapEditorAssets/' .. tostring(l_Asset.name) .. '/' .. s_Recipe] then
+			local s_Blueprint, s_Error = AssetFactory:Resolve(s_Recipe)
+			local s_Reason = s_Blueprint and ' is out of date. Save again.' or
+				' can\'t be built. ' .. s_Error .. ' You can remove this part in Prefabs.'
+			table.insert(s_Problems, 'prefab ' .. tostring(l_Asset.name) .. s_Reason)
 		end
 	end
 
 	local s_Partitions = {}
 	local s_Blueprints = {}
+	-- The names of the game modes whose content the project uses. What refers to it loads with the game mode.
+	local s_SubWorlds = {}
+	local s_ModePlacements, s_ModePartitions, s_ModeBundles = {}, {}, {}
+	local s_ModeBlueprints = {}
+
+	-- p_Names is the set of game modes that one thing needs. A new map has one world for all.
+	local function IsInMode(p_Names)
+		if s_Map ~= nil then
+			return false
+		end
+		for l_Name, _ in pairs(p_Names) do
+			s_SubWorlds[l_Name] = true
+		end
+		return next(p_Names) ~= nil
+	end
+
 	for _, l_Row in ipairs(s_Rows) do
 		local s_PartitionGuid = s_AssetGuids[Lower(l_Row.partition['$guid'])]
 		-- A row with an object guid is that object's clone, which its overrides rebuild at load.
 		if not IsZero(l_Row.objectGuid) then
 		elseif s_PartitionGuid == nil then
 			table.insert(s_Problems, tostring(l_Row.name) .. ': an Apply to Blueprint copy saved by an older MapEditor, ' ..
-				'which this build cannot read')
+				'which this build can\'t read')
 		else
 			local s_Name = s_Superbundle .. '/' .. tostring(l_Row.name)
 			local s_Partition = NewConverter(l_Row, s_Name, s_PartitionGuid, s_AssetGuids, s_Problems):Convert()
 			table.insert(s_Partitions, s_Partition)
-			table.insert(s_Blueprints, Ref(s_PartitionGuid, s_Partition.PrimaryInstanceGuid))
+			local s_Needed = {}
+			AddSubWorldsOfBlueprint({
+				partitionGuid = l_Row.partition['$guid'], instanceGuid = l_Row.partition['$primaryInstance'] }, s_Needed)
+			local s_IsInMode = IsInMode(s_Needed)
+			if s_IsInMode then
+				table.insert(s_ModePartitions, s_Name)
+			end
+			table.insert(s_IsInMode and s_ModeBlueprints or s_Blueprints, Ref(s_PartitionGuid, s_Partition.PrimaryInstanceGuid))
 		end
 	end
 
 	local s_Placements = {}
 	local s_Rods = {}
-	-- The names of the placed objects by id.
+	-- The names of the placed objects by id, and of those that load with the game mode.
 	local s_Placed = {}
-	local s_SubWorlds = {}
+	local s_PlacedInMode = {}
 	local s_Vanilla = {}
 	local s_VanillaByRod = {}
 	-- The edits that leave the original parts out of the placed prefabs, by the guid of the prefab.
@@ -1135,9 +1301,8 @@ function BuildLevel.Prepare(p_Save)
 				for l_Key, l_Value in pairs(BuildLevel.PlacementChange(s_Placement, s_Excluded)) do
 					s_Change[l_Key] = l_Value
 				end
-				if l_Saved.variation and l_Saved.variation ~= 0 then
-					s_Change.variation = l_Saved.variation
-				end
+				-- The save leaves out the plain look. An object that the editor did not make again has the look of the level.
+				s_Change.variation = l_Saved.variation or s_Origin == GameObjectOriginType.Custom and 0 or nil
 			else
 				table.insert(s_Change.edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'excluded' } }).path,
 					type = 'Boolean', value = s_Excluded, label = s_Label .. ': excluded' })
@@ -1176,14 +1341,18 @@ function BuildLevel.Prepare(p_Save)
 			if IsZero(s_Reference.instanceGuid) or IsZero(s_Reference.partitionGuid) then
 				table.insert(s_Problems, s_Label .. ': no blueprint reference')
 			elseif not l_Saved.isDeleted then
-				table.insert(s_Placements, { id = s_Guid, blueprint = BlueprintOf(l_Saved),
+				local s_Needed = {}
+				AddSubWorldsOfBlueprint(s_Reference, s_Needed)
+				AddSubWorldOfVariation(l_Saved.variation, s_Needed)
+				for _, l_Guid in ipairs(ReferredPartitions(s_Records or {}, {})) do
+					AddSubWorld(l_Guid, s_Needed)
+				end
+				local s_IsInMode = IsInMode(s_Needed)
+				table.insert(s_IsInMode and s_ModePlacements or s_Placements, { id = s_Guid, blueprint = BlueprintOf(l_Saved),
 					transform = TransformList(l_Saved.transform), excluded = s_Disabled,
 					variation = s_Map and (l_Saved.variation or 0) or nil })
 				s_Placed[s_Guid] = tostring(l_Saved.name)
-				local s_SubWorld = not s_AssetGuids[Lower(s_Reference.partitionGuid)] and SubWorldOf(s_Reference.partitionGuid)
-				if s_SubWorld then
-					s_SubWorlds[s_SubWorld] = true
-				end
+				s_PlacedInMode[s_Guid] = s_IsInMode and s_Placed[s_Guid] or nil
 				table.insert(s_Rods, { id = s_Guid, variation = l_Saved.variation or 0, guid = s_Records and s_Guid,
 					edits = s_Records, materials = s_Records and s_EditsMaterials })
 			end
@@ -1196,19 +1365,23 @@ function BuildLevel.Prepare(p_Save)
 			-- The parts of a disabled prefab are disabled with it.
 			if s_Disabled and (s_ByGuid[s_Parent] or {}).isEnabled ~= false then table.insert(s_Edits, 'disabled') end
 			if #s_Edits > 0 then
-				table.insert(s_Problems, s_Label .. ': a child of a custom object is ' .. table.concat(s_Edits, ', ') ..
-					'; only its parent is placed')
+				table.insert(s_Problems, s_Label .. ' is part of another object, so the mod can\'t keep: ' ..
+					table.concat(s_Edits, ', ') .. '. Change the parent instead.')
 			end
 			if s_ByGuid[s_Parent] == nil then
 				table.insert(s_Problems, s_Label .. ': a child of a custom object whose parent ' .. s_Parent ..
-					' is not in the project')
+					' isn\'t in the project')
 			end
 
 		elseif s_Origin == GameObjectOriginType.NoHavok then
-			table.insert(s_Problems, s_Label .. ': NoHavok objects depend on the NoHavok mod and are not supported')
+			table.insert(s_Problems, s_Label .. ' belongs to the NoHavok mod, which can\'t be built. Delete it to build.')
 		else
 			table.insert(s_Problems, s_Label .. ': unknown origin ' .. tostring(s_Origin))
 		end
+	end
+
+	for _, l_Problem in ipairs(MissingVariations:Problems(s_Objects, p_Save[ProjectObjectsRecords.EXPORT_KEY] or {})) do
+		table.insert(s_Problems, l_Problem)
 	end
 
 	for _, l_List in ipairs({ s_Rods, s_Vanilla }) do
@@ -1222,39 +1395,105 @@ function BuildLevel.Prepare(p_Save)
 		end
 	end
 
+	-- An object of the level cannot use what only a game mode has. Then the level leaves it out, and the mode gets a copy.
+	local function PutInMode(p_Change)
+		local s_Needed = {}
+		AddSubWorld(p_Change.partition, s_Needed)
+		local s_Own = next(s_Needed)
+		for _, l_Guid in ipairs(ReferredPartitions(p_Change.edits, {})) do
+			AddSubWorld(l_Guid, s_Needed)
+		end
+		AddSubWorldOfVariation(p_Change.variation, s_Needed)
+		for _, l_Nested in ipairs(p_Change.variations or {}) do
+			AddSubWorldOfVariation(l_Nested.variation, s_Needed)
+		end
+
+		DropOuterSubWorlds(LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())), s_Needed)
+		local s_Name = next(s_Needed)
+		if s_Name == s_Own and next(s_Needed, s_Name) == nil then
+			return
+		end
+
+		local s_Object = GameObjectManager:GetGameObject(p_Change.guid)
+		local s_Label = s_Object.name .. ' (' .. p_Change.guid .. ')'
+		if next(s_Needed, s_Name) ~= nil then
+			table.insert(s_Problems, s_Label .. ': its changes need two game modes, and the level can only load one. ' ..
+				'Undo some of the changes.')
+			return
+		end
+
+		-- The game mode has another entity bus than the level.
+		local s_Connections = ConnectionsOf(s_Object, p_Save.levelConnections or {}, s_Placed)
+		if #s_Connections > 0 then
+			table.insert(s_Problems, s_Label .. ': its changes need ' .. s_Name .. ', and an object of that game mode can\'t have ' ..
+				table.concat(s_Connections, ', '))
+			return
+		end
+
+		p_Change.excluded = true
+		p_Change.inMode = {
+			op = 'add',
+			label = s_Label,
+			target = EbxEdits.Reference(ResourceManager:SearchForDataContainer(s_Name)),
+			path = { 'objects' },
+			element = {
+				guid = GuidFor('object in the mode', p_Change.guid),
+				source = { partition = p_Change.partition, instance = p_Change.instance },
+				edits = {
+					{ op = 'set', path = { 'excluded' }, value = false },
+					{ op = 'set', path = { 'blueprintTransform' }, value = TransformValue(s_Object.transform) }
+				}
+			}
+		}
+	end
+
+	if s_Map == nil then
+		for _, l_Change in ipairs(s_Vanilla) do
+			if not l_Change.excluded then
+				PutInMode(l_Change)
+			end
+		end
+	end
+
 	for _, l_Change in ipairs(s_Vanilla) do
 		if #l_Change.edits == 0 then
 			l_Change.edits, l_Change.guid, l_Change.materials = nil, nil, nil
 		end
 	end
 
-	local s_SubWorldNames = {}
-	for l_Name, _ in pairs(s_SubWorlds) do
-		table.insert(s_SubWorldNames, l_Name)
-	end
-	table.sort(s_SubWorldNames)
-	if #s_SubWorldNames > 1 and s_Map == nil then
-		table.insert(s_Problems, 'placed objects use blueprints of ' .. table.concat(s_SubWorldNames, ' and ') ..
-			', and the project can load with one of them only')
-	end
-
-	-- The placed objects then load with the game mode, on another entity bus than the level.
-	local s_Connected = s_Map == nil and #s_SubWorldNames > 0 and ConnectedObjects(p_Save.levelConnections or {}, s_Placed) or {}
-	if #s_Connected > 0 then
-		table.insert(s_Problems, 'connections of the level cannot reach ' .. table.concat(s_Connected, ', ') ..
-			', because placed objects use blueprints of ' .. s_SubWorldNames[1])
-	end
-
 	local s_WeaponMenu, s_Images = WeaponLoadouts:Menu(p_Save.gameplayEdits or {})
 	local s_Loadouts, s_GameplayEdits = WeaponLoadouts:Choices(p_Save.gameplayEdits or {})
+	local s_VehiclePlaces, s_IsPlace = VehiclePlaces(s_GameplayEdits)
 
 	-- The mod of a level of the game carries a bundle with the placed objects that the level does not have. Rime puts those
 	-- of a new map into the bundles of the map.
-	local s_Dependencies = Dependencies(p_Save.dependencies or {}, s_Header.mapName, s_Problems)
+	local s_IsKept = ProjectObjects:PartitionsOf(LeftOutObjects:Kept())
+	local s_Records = {}
+	for _, l_Record in ipairs(p_Save.dependencies or {}) do
+		if not IsNull(l_Record.load) or not s_IsKept[Lower(l_Record.id)] then
+			table.insert(s_Records, l_Record)
+		end
+	end
+	local s_Dependencies = Dependencies(s_Records, s_Header.mapName, s_Problems)
 	local s_ObjectBundle = nil
+	local s_GameObjects = {}
+	local s_PictureBundles = {}
+
+	for _, l_Object in ipairs(ProjectObjects:ExportForProject(GameObjectManager.m_GameObjects)) do
+		if l_Object.item.picture ~= nil then
+			table.insert(s_PictureBundles, { toc = l_Object.bundle.toc, sb = l_Object.bundle.sb })
+
+			if not AssetCompiler:HasFile(l_Object.bundle.toc) or not AssetCompiler:HasFile(l_Object.bundle.sb) then
+				table.insert(s_Problems, 'The texture of ' .. l_Object.item.file .. ' isn\'t on this server. Choose the file again ' ..
+					'under Layer Textures in the Terrain panel.')
+			end
+		else
+			table.insert(s_GameObjects, l_Object)
+		end
+	end
 
 	if s_Map == nil then
-		s_ObjectBundle = ObjectBundle(p_Save[ProjectObjectsRecords.EXPORT_KEY] or {}, s_Superbundle)
+		s_ObjectBundle = ObjectBundle(s_GameObjects, s_Superbundle)
 	end
 
 	if s_ObjectBundle ~= nil then
@@ -1266,7 +1505,6 @@ function BuildLevel.Prepare(p_Save)
 	local s_Data = {
 		terrainBundle = s_Terrain and s_Superbundle .. '_terrain',
 		menuBundle = #s_Images > 0 and s_Superbundle .. '_menu' or nil,
-		subWorld = s_SubWorldNames[1],
 		objects = s_Rods,
 		blueprints = s_Blueprints,
 		vanilla = s_Vanilla,
@@ -1275,12 +1513,14 @@ function BuildLevel.Prepare(p_Save)
 		weaponMenu = s_WeaponMenu,
 		scopeLenses = ScopeLens:Lenses(p_Save.gameplayEdits or {}),
 		loadouts = s_Loadouts,
+		vehiclePlaces = s_VehiclePlaces,
 		impacts = WeaponEffects:ImpactList(p_Save.gameplayEdits or {}),
+		seatPoses = SeatPoses:List(p_Save.gameplayEdits or {}),
+		statistics = VehicleRecords:Statistics(p_Save.gameplayEdits or {}),
 		edits = {}
 	}
 	PrivateSurfaceRecords(p_Save.shaders or {}, s_Data.edits, s_Problems)
-	BlueprintRecords(p_Save.blueprintRecords or {}, s_Data.edits, s_Problems)
-	VehiclePartRecords(p_Save.vehicleParts or {}, s_Data.edits, s_Problems)
+	BlueprintRecords(p_Save.blueprintRecords or {}, s_Data.edits)
 
 	-- Without the gameplay edits below: they refer to weapons and gadgets, which load from bundles of their own.
 	local s_ObjectEdits = { s_Data.edits }
@@ -1291,8 +1531,9 @@ function BuildLevel.Prepare(p_Save)
 	end
 	local s_Assets = ReferredPartitions(s_ObjectEdits, s_AssetGuids)
 
-	Gameplay(s_GameplayEdits, s_Data.edits, s_Problems)
+	Gameplay(s_GameplayEdits, s_IsPlace, s_Data.edits, s_Problems)
 	LevelConnections(p_Save.levelConnections or {}, s_Placed, s_Data.edits, s_Problems)
+	table.insert(s_Problems, LevelLinks:Problem())
 
 	for _, l_Record in ipairs(MotionSounds.Records(WeaponSounds:MarkList(p_Save.gameplayEdits or {}))) do
 		l_Record.label = 'sound at a mark'
@@ -1301,29 +1542,63 @@ function BuildLevel.Prepare(p_Save)
 
 	s_Data.edits = InEditOrder(s_Data.edits)
 
-	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts }, s_Problems)
+	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts, s_Data.seatPoses }, s_Problems)
+	for l_Index, l_Bundle in ipairs(s_Bundles) do
+		-- A model of a vehicle refers to what only the vehicle's game mode has.
+		if not StagedBundles.IsBesideObject(l_Bundle.name) then
+			local s_Needed = {}
+			AddSubWorld(l_Bundle.partition, s_Needed)
+			if IsInMode(s_Needed) then
+				table.insert(s_ModeBundles, l_Index - 1)
+			end
+		end
+	end
+	table.move(s_PictureBundles, 1, #s_PictureBundles, #s_Bundles + 1, s_Bundles)
+
+	if next(s_SubWorlds) ~= nil then
+		DropOuterSubWorlds(LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())), s_SubWorlds)
+	end
+	local s_SubWorldNames = {}
+	for l_Name, _ in pairs(s_SubWorlds) do
+		table.insert(s_SubWorldNames, l_Name)
+	end
+	table.sort(s_SubWorldNames)
+	if #s_SubWorldNames > 1 then
+		table.insert(s_Problems, 'Your objects come from ' .. table.concat(s_SubWorldNames, ' and ') ..
+			', and a level can only load one of them. Remove the objects of the others.')
+	end
+
+	-- The game mode has another entity bus than the level.
+	local s_Connected = ConnectedObjects(p_Save.levelConnections or {}, s_PlacedInMode)
+	if #s_Connected > 0 then
+		table.insert(s_Problems, 'connections of the level can\'t reach ' .. table.concat(s_Connected, ', ') ..
+			', which can only load with ' .. s_SubWorldNames[1])
+	end
 
 	-- A project that only changes level objects, shaders, gameplay or connections has no bundle: no Rime job and no
 	-- superbundle in mod.json.
-	if #s_Partitions == 0 and #s_Placements == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 and
-		s_ObjectBundle == nil then
+	if #s_Partitions == 0 and #s_Rods == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 then
 		s_Superbundle = nil
 	end
 
 	s_Data.superbundle = s_Superbundle
 	s_Data.bundle = s_Superbundle
+	if #s_SubWorldNames > 0 then
+		s_Data.subWorld = { name = s_SubWorldNames[1], bundle = s_Superbundle .. '_mode', blueprints = s_ModeBlueprints }
+	end
 
-	local s_LevelParts = LevelParts(p_Save, s_Data, s_Terrain ~= nil)
+	local s_LevelParts = LevelParts(p_Save, s_Data, s_Partitions, s_Terrain ~= nil)
 	if #s_LevelParts > 0 then
 		s_Data.map = s_Header.mapName
 		s_Data.mode = s_Header.gameModeName
 	end
 
-	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Placements == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
+	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Rods == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
 		#s_Data.edits == 0 and #s_Loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil then
-		table.insert(s_Problems, 'Place an object or edit the level before building.')
+		table.insert(s_Problems, 'There is nothing to build yet. Place or change something first.')
 	end
 	if #s_Problems > 0 then
+		table.insert(s_Problems, s_LeftOut)
 		return nil, s_Problems
 	end
 
@@ -1332,6 +1607,13 @@ function BuildLevel.Prepare(p_Save)
 	local s_Level = nil
 	if s_Map ~= nil then
 		s_Level = MapProject:Request(s_Map, s_Map.level)
+
+		-- Rime finds the placed objects itself, but not the textures that only an edited surface names, and not what a new
+		-- vehicle was made from.
+		for _, l_Object in ipairs(s_GameObjects) do
+			table.insert(s_Assets, l_Object.item.variation or l_Object.item.id)
+		end
+
 		s_Level.assets = #s_Assets > 0 and s_Assets or nil
 
 		s_Data.map = s_Map.level
@@ -1340,10 +1622,24 @@ function BuildLevel.Prepare(p_Save)
 		s_Data.level = { name = 'Levels/' .. s_Map.level .. '/' .. s_Map.level, title = s_Map.title, modes = s_Map.modes }
 
 		-- What ProjectLevel would add to a level of the game.
-		for _, l_Field in ipairs({ 'mode', 'subWorld', 'blueprints', 'dependencies', 'bundle', 'terrainBundle' }) do
+		for _, l_Field in ipairs({ 'mode', 'blueprints', 'dependencies', 'bundle', 'terrainBundle' }) do
 			s_Data[l_Field] = nil
 		end
 	end
+
+	local s_Where = s_Level ~= nil and 'To run the map on a server: mapList.add ' .. s_Map.level .. ' ' .. s_Map.modes[1] .. ' 1'
+		or WhereItWorks(s_Header, s_LevelParts, p_Save.gameplayEdits or {}, s_Data)
+
+	-- An empty list would be an empty object in the request.
+	local function Filled(p_List)
+		return #p_List > 0 and p_List or nil
+	end
+
+	local s_World = {
+		placements = Filled(s_Placements),
+		mode = s_Data.subWorld and {
+			placements = Filled(s_ModePlacements), partitions = Filled(s_ModePartitions), bundles = Filled(s_ModeBundles) }
+	}
 
 	local s_PartitionNames = {}
 	for l_Index, l_Partition in ipairs(s_Partitions) do
@@ -1357,16 +1653,15 @@ function BuildLevel.Prepare(p_Save)
 		bundles = #s_Bundles > 0 and s_Bundles or nil,
 		objects = s_ObjectBundle,
 		level = s_Level,
-		world = #s_Placements > 0 and { placements = s_Placements } or nil,
+		world = next(s_World) and s_World,
 		terrain = s_Terrain,
 		images = #s_Images > 0 and s_Images or nil,
 		data = s_Data,
-		where = s_Level ~= nil and 'Add the map to a server with: mapList.add ' .. s_Map.level .. ' ' .. s_Map.modes[1] .. ' 1'
-			or WhereItWorks(s_Header, s_LevelParts, p_Save.gameplayEdits or {}, s_Data),
+		where = s_LeftOut and s_LeftOut .. '\n' .. s_Where or s_Where,
 		report = {
 			project = s_Header.projectName, saveTimeStamp = s_Header.timeStamp, map = s_Header.mapName, mode = s_Header.gameModeName,
 			superbundle = s_Superbundle, partitions = s_PartitionNames, placedObjects = #s_Rods,
-			levelObjectChanges = #s_Vanilla, blueprints = #s_Blueprints, editedObjects = s_Edited,
+			levelObjectChanges = #s_Vanilla, blueprints = #s_Partitions, editedObjects = s_Edited,
 			dependencies = #(p_Save.dependencies or {}), shaders = #s_Data.shaders, edits = #s_Data.edits,
 			terrainStrokes = s_Terrain and #p_Save.terrainEdits or 0
 		}

@@ -6,10 +6,12 @@ import { IDependencyResult, IProjectDependency } from '@/script/messages/Depende
 
 import { GameObject } from '@/script/types/GameObject';
 import { EDITOR_MODE, GIZMO_MODE, VIEW, WORLD_SPACE } from '@/script/types/Enums';
+import type { CreatedKind } from '@/script/modules/Creations';
 import type { Panel } from '@/script/modules/DockLayout';
 import type { GameplayRow, GameplayTarget } from '@/script/modules/Gameplay';
 import type { AnimationInspection } from '@/script/modules/RimeRequests';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
+import type { MissingVariation } from '@/script/modules/MissingVariations';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 
 export interface MapStatus {
@@ -22,6 +24,19 @@ export interface ProjectTest {
 	status: '' | 'unbuilt' | 'starting' | 'testing' | 'returning' | 'error';
 	message?: string;
 	canReturn?: boolean;
+}
+
+/** The bake of the light of the built mod. step counts from 1 to 3. */
+export interface ProjectLight {
+	status: '' | 'baking' | 'success' | 'error';
+	step?: number;
+	message?: string;
+}
+
+/** What the loading view shows: what loads, and the present step. */
+export interface LoadingInfo {
+	title: string;
+	step: string;
 }
 
 export const signals = {
@@ -47,6 +62,9 @@ export const signals = {
 	projectImportFinished: new Signal(),
 	setMapStatus: new Signal<(status: MapStatus) => void>(),
 	setProjectTest: new Signal<(test: ProjectTest) => void>(),
+	setProjectLight: new Signal<(light: ProjectLight) => void>(),
+	/** Shows the window of the last build. */
+	buildShowRequested: new Signal<() => void>(),
 
 	gizmoModeChanged: new Signal<(mode: GIZMO_MODE) => void>(),
 	worldSpaceChanged: new Signal<(mode: WORLD_SPACE) => void>(),
@@ -74,6 +92,8 @@ export const signals = {
 	objectMenuRequested: new Signal<(x: number, y: number) => void>(),
 
 	selectionGroupChanged: new Signal(),
+	// After a click in the level: whether it hit a model that is a fixed part of the level.
+	pickedFixedPart: new Signal<(isFixed: boolean) => void>(),
 
 	setTransform: new Signal(),
 	folderSelected: new Signal(),
@@ -108,7 +128,7 @@ export const signals = {
 
 	historyChanged: new Signal(),
 	setActiveView: new Signal<(mode: VIEW) => void>(),
-	setLoadingInfo: new Signal<(info: string) => void>(),
+	setLoadingInfo: new Signal<(info: LoadingInfo) => void>(),
 	setCurrentProjectHeader: new Signal<(projectHeader: any) => void>(),
 	saveRequested: new Signal<() => void>(),
 	// Opens the Save and Reload dialog. beforeReload runs when the user confirms, before the request is sent.
@@ -116,6 +136,10 @@ export const signals = {
 
 	// The server refused one of this player's commands. It was not applied on any realm.
 	commandRefused: new Signal<(refusal: ICommandRefusal) => void>(),
+	// An author took objects that the level could not load out of the project, or put them back.
+	setLeftOut: new Signal<(line: { reason: string; leftOut: 'kept' | 'removed' }) => void>(),
+	// The objects whose variation the level does not have (modules/MissingVariations.ts). isOwn: this author brought them.
+	setMissingVariations: new Signal<(groups: MissingVariation[], isOwn: boolean) => void>(),
 	// Editor knobs the ext pushes on UI init (component add allowlist, ...).
 	setEditorConfig: new Signal<(config: IEditorConfig) => void>(),
 	// Editor-authored blueprint assets (ext AssetManager): recipes pushed on join and on every change.
@@ -124,8 +148,6 @@ export const signals = {
 	setAssetVersions: new Signal<(payload: { name: string; versions: IAssetVersion[] }) => void>(),
 	// The server's verdict on one asset operation.
 	assetResult: new Signal<(result: { ok: boolean; result: any }) => void>(),
-	// The server's answer to a vehicle-part edit or describe (ext VehiclePartManager).
-	vehiclePartResult: new Signal<(result: any) => void>(),
 	// Terrain mode (modules/TerrainBrush.ts): settings / painting / report changed, and the number of
 	// strokes applied.
 	terrainBrushChanged: new Signal<(change: any) => void>(),
@@ -134,8 +156,8 @@ export const signals = {
 	// Open a dock panel or a document in it.
 	openPanel: new Signal<(panel: Panel | 'reset' | 'new-details') => void>(),
 	openGameplay: new Signal<(target: GameplayTarget) => void>(),
-	// Opens the dialog that makes a weapon, with source picked when it is given.
-	newWeapon: new Signal<(source?: GameplayRow) => void>(),
+	// Opens the window that makes a new item, with source picked when it is given.
+	createItem: new Signal<(kind: CreatedKind, source?: GameplayRow) => void>(),
 	// Shows the aiming soldier in the preview of a weapon.
 	showAiming: new Signal<(document: WeaponDocumentState) => void>(),
 	openDocument: new Signal<(panel: 'blueprint' | 'shader', object: GameObject) => void>(),
@@ -143,7 +165,6 @@ export const signals = {
 	openPrefab: new Signal<(name: string) => void>(),
 	// Show a record of an animation report in the Game inspection.
 	openAnimationRecord: new Signal<(report: AnimationInspection, id: string) => void>(),
-	openVehicleParts: new Signal<(path: string) => void>(),
 	// Show an asset path in the Content Browser.
 	reveal: new Signal<(path: string) => void>()
 };

@@ -31,6 +31,10 @@ function CommandActions:RegisterVars()
 	self.RevertTerrainStrokeCommand = self.RevertTerrainStroke
 end
 
+local function PlaceError(p_Kind, p_Name, p_Error)
+	return 'The ' .. p_Kind .. " '" .. tostring(p_Name) .. "' can't be placed here. " .. p_Error
+end
+
 function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 	if p_Command.gameObjectTransferData == nil then
 		m_Logger:Error("The SpawnGameObjectCommand needs to have a valid gameObjectTransferData set.")
@@ -46,13 +50,32 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 
 	-- Its entities would belong to the bus of the level (EntityBus::createEntityBus), and its spawners crash the game.
 	if s_Type == 'WorldPartData' or s_Type == 'SubWorldData' then
-		return nil, CARResponseType.Failure, 'This is a part of a level, not an object. Place the objects in it one by one.'
+		return nil, CARResponseType.Failure, 'This is part of a level. Place its objects one by one.'
 	end
 
-	-- Set parentData to root if parentData is vanilla
-	local s_VanillaGameObjectGuids = GameObjectManager:GetVanillaGameObjectsGuids()
+	local s_Asset = AssetParts:AssetOf(s_GameObjectTransferData)
 
-	if s_VanillaGameObjectGuids[tostring(s_GameObjectTransferData.parentData.guid)] then
+	if s_Asset ~= nil and AssetFactory:GetRecipe(s_Asset) == nil then
+		return nil, CARResponseType.Failure, "The prefab '" .. s_Asset .. "' was deleted."
+	end
+
+	if s_Asset ~= nil then
+		local s_Blueprint, s_Error = AssetFactory:Resolve(s_GameObjectTransferData.blueprintCtrRef.instanceGuid)
+
+		if s_Blueprint == nil then
+			return nil, CARResponseType.Failure, PlaceError('prefab', s_Asset, s_Error)
+		end
+	end
+
+	local s_VanillaGameObjectGuids = GameObjectManager:GetVanillaGameObjectsGuids()
+	local s_Replaced = s_VanillaGameObjectGuids[tostring(s_GameObjectTransferData.guid)] and
+		GameObjectManager:GetGameObject(s_GameObjectTransferData.guid)
+
+	if s_Replaced then
+		-- A project load spawns a changed object of the level in its place, so it stays in its group.
+		s_GameObjectTransferData.parentData = s_Replaced.parentData:GetTable()
+	elseif s_VanillaGameObjectGuids[tostring(s_GameObjectTransferData.parentData.guid)] then
+		-- A copy of an object of the level is not a part of the level.
 		s_GameObjectTransferData.parentData = GameObjectParentData:GetRootParentData()
 	end
 
@@ -60,15 +83,46 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		AssetParts:Update(s_GameObjectTransferData)
 	end
 
-	local s_IsSpawned = GameObjectManager:SpawnWithParts(p_Command.sender, s_GameObjectTransferData.guid,
-		AssetParts:SpawnsOf(s_GameObjectTransferData), function()
+	local s_Parts = AssetParts:SpawnsOf(s_GameObjectTransferData)
+
+	if s_Asset ~= nil and SharedUtils:IsServerModule() then
+		local s_IsChange = {}
+
+		for _, l_Part in ipairs(s_GameObjectTransferData.parts or {}) do
+			s_IsChange[l_Part] = true
+		end
+
+		for _, l_Part in ipairs(s_Parts) do
+			if not l_Part.isDeleted then
+				local s_Blueprint, s_Error = AssetFactory:ResolveMemberBlueprint(l_Part.blueprintCtrRef, 0)
+
+				if s_Blueprint == nil and not ServerTransactionManager.m_LoadingInProgress then
+					return nil, CARResponseType.Failure, PlaceError('prefab', s_Asset, s_Error)
+				elseif s_Blueprint == nil then
+					-- A project that loads has the prefab with the other parts. The prefab gives an unchanged part again in
+					-- another game mode.
+					if s_IsChange[l_Part] then
+						LeftOutObjects:AddPart(s_GameObjectTransferData, l_Part, "A local change of the prefab '" .. s_Asset .. "'. " .. s_Error)
+					else
+						LeftOutObjects:AddUnchangedPart(s_GameObjectTransferData, l_Part, "A part of the prefab '" .. s_Asset .. "'. " .. s_Error)
+					end
+				end
+			end
+		end
+	end
+
+	local s_IsSpawned = GameObjectManager:SpawnWithParts(p_Command.sender, s_GameObjectTransferData.guid, s_Parts,
+		function()
 			return GameObjectManager:SpawnInPlace(p_Command.sender, s_GameObjectTransferData)
 		end)
 
 	if not s_IsSpawned then
 		-- Send error to webui
 		m_Logger:Warning("Failed to spawn blueprint " .. s_GameObjectTransferData.blueprintCtrRef.name)
-		return nil, CARResponseType.Failure
+
+		local _, s_Error = AssetFactory:ResolveMemberBlueprint(s_GameObjectTransferData.blueprintCtrRef, 0)
+		return nil, CARResponseType.Failure, PlaceError(s_Asset and 'prefab' or 'object', s_Asset or s_GameObjectTransferData.name,
+			s_Error or 'The game couldn\'t make it.')
 	end
 
 	local s_ResultGameObjectTransferData = {
@@ -121,7 +175,7 @@ local function GameLogicDeleteRefusal(p_GameObject)
 		return nil
 	end
 
-	local s_Text = "'" .. tostring(p_GameObject.name) .. "' is spawned by game logic, not placed by the level, so it cannot be deleted."
+	local s_Text = "'" .. tostring(p_GameObject.name) .. "' comes from the game mode, so you can't delete it."
 	local s_Owner = CapturePointOf(p_GameObject)
 
 	if s_Owner == nil then
@@ -387,7 +441,7 @@ function CommandActions:SetEBXField(p_Command, p_UpdatePass)
 
 	if not s_GameObject or s_GameObject.isDeleted then
 		m_Logger:Warning('Could not find GameObject: ' .. tostring(s_Data.guid))
-		return nil, CARResponseType.Failure, 'the object no longer exists'
+		return nil, CARResponseType.Failure, 'This object no longer exists.'
 	end
 
 	-- json.decode gives json.null for a JSON null: a null record drops its id, a null expect is no record.
@@ -402,7 +456,7 @@ function CommandActions:SetEBXField(p_Command, p_UpdatePass)
 
 	if not s_Ok then
 		m_Logger:Warning("Refused edit on '" .. tostring(s_GameObject.name) .. "': " .. tostring(s_Why))
-		return nil, CARResponseType.Failure, s_Why or 'the server could not apply this edit'
+		return nil, CARResponseType.Failure, s_Why or 'The server couldn\'t make this change.'
 	end
 
 	return {
@@ -430,7 +484,7 @@ local function BlueprintCommand(p_Command, p_UpdatePass, p_Run)
 	local s_GameObject = GameObjectManager:GetGameObject(s_Data.guid)
 
 	if s_GameObject == nil or s_GameObject.blueprintCtrRef == nil then
-		return nil, CARResponseType.Failure, 'the object no longer exists'
+		return nil, CARResponseType.Failure, 'This object no longer exists.'
 	end
 
 	-- The server sends every client the records it ends with (BlueprintRecords:PublishBlueprintOverrides and the
@@ -501,25 +555,10 @@ function CommandActions:ApplyTerrainStroke(p_Command, p_UpdatePass)
 	local s_Stroke = s_Data.terrainStroke
 	s_Stroke.author = s_Stroke.author or p_Command.sender
 
-	local s_Ok, s_Err, s_Why = TerrainEdits:ApplyStroke(s_Stroke, s_Data.guid)
+	local s_Ok, s_Err = TerrainEdits:ApplyStroke(s_Stroke, s_Data.guid)
 
 	if not s_Ok then
-		if s_Why == 'frozen' and SharedUtils:IsClientModule() then
-			-- The server applied it (it only broadcasts what it applied); this game process can no longer
-			-- show it. The toolbar says so (TerrainStatus); the command still counts as executed here, or
-			-- the client's transaction count would drift from the server's.
-			m_Logger:Warning("ApplyTerrainStroke " .. tostring(s_Data.guid) .. " not shown on this client: " .. tostring(s_Err))
-			return TerrainResult(p_Command, CARType.TerrainStrokeApplied, s_Stroke), CARResponseType.Success
-		end
-
-		-- On the server a frozen terrain refuses the stroke: recording it would make the server's layer (what a
-		-- late joiner gets, what is saved) disagree with the terrain its physics has.
-		if s_Why == 'frozen' then
-			m_Logger:Warning("ApplyTerrainStroke " .. tostring(s_Data.guid) .. " refused: " .. tostring(s_Err))
-		else
-			m_Logger:Error("ApplyTerrainStroke " .. tostring(s_Data.guid) .. ": " .. tostring(s_Err))
-		end
-
+		m_Logger:Error("ApplyTerrainStroke " .. tostring(s_Data.guid) .. ": " .. tostring(s_Err))
 		return nil, CARResponseType.Failure
 	end
 
@@ -538,17 +577,7 @@ function CommandActions:RevertTerrainStroke(p_Command, p_UpdatePass)
 		return nil, CARResponseType.Queue
 	end
 
-	local s_Ok, s_Err, s_Why = TerrainEdits:RevertStroke(s_Data.guid)
-
-	if not s_Ok then
-		if s_Why == 'frozen' and SharedUtils:IsClientModule() then
-			m_Logger:Warning("RevertTerrainStroke " .. tostring(s_Data.guid) .. " not shown on this client: " .. tostring(s_Err))
-			return TerrainResult(p_Command, CARType.TerrainStrokeReverted, s_Data.terrainStroke), CARResponseType.Success
-		end
-
-		m_Logger:Warning("RevertTerrainStroke " .. tostring(s_Data.guid) .. " refused: " .. tostring(s_Err))
-		return nil, CARResponseType.Failure
-	end
+	TerrainEdits:RevertStroke(s_Data.guid)
 
 	return TerrainResult(p_Command, CARType.TerrainStrokeReverted, s_Data.terrainStroke), CARResponseType.Success
 end

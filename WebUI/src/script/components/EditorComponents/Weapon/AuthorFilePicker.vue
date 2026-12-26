@@ -1,6 +1,7 @@
 <template>
 	<Picker
 		:label="label"
+		:hint="hint"
 		:current="current"
 		:value="value"
 		:options="options"
@@ -11,12 +12,10 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import { authorFiles, folderNotes, readAuthorFiles } from './AuthorFiles';
+import { FILE, authorFiles, folderNotes, readAuthorFiles } from './AuthorFiles';
 import type { AuthorFolder } from './AuthorFiles';
 import Picker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
-
-const FILE = 'file:';
 
 // A choice between other options and the author's files of one folder. Emits file with a name, or input with the key of
 // another option.
@@ -26,6 +25,7 @@ export default class AuthorFilePicker extends Vue {
 	@Prop({ required: true }) folder!: AuthorFolder;
 	@Prop({ required: true }) current!: string;
 	@Prop({ default: '' }) value!: string;
+	@Prop({ default: '' }) hint!: string;
 	// Listed before and after the files.
 	@Prop({ default: () => [] }) before!: PickerOption[];
 	@Prop({ default: () => [] }) after!: PickerOption[];

@@ -1,9 +1,12 @@
--- Client side of Test Build (ext/Server/BuildTest.lua). The client VM reloads with the level, so the staged build
--- lives natively (ResourceManager:StageTestBuild) and every new VM starts ProjectLevel from it before the level loads.
+-- Client side of Test Build (ext/Server/BuildTest.lua). The staged build lives natively (ResourceManager:StageTestBuild),
+-- so a VM that starts during a test, such as after an extension reload, starts ProjectLevel from it.
 local ProjectLevel = require "__shared/ProjectLevel"
 
 local staged = ''
 local lastStatus
+-- The title of the loading view while a Test Build starts or returns, or nil. It stays until the client's level is loaded:
+-- the server can finish its load, and say so, before the client leaves the old level.
+local loadingTitle
 
 local function showStatus()
 	if lastStatus then
@@ -36,7 +39,22 @@ Events:Subscribe('MapEditor:UIReady', showStatus)
 
 NetEvents:Subscribe('BuildTest:Status', function(p_Status)
 	lastStatus = p_Status
+
+	if p_Status.status == 'starting' then
+		loadingTitle = 'Starting Test Build'
+	elseif p_Status.status == 'returning' then
+		loadingTitle = 'Returning to the editor'
+	elseif p_Status.status == 'error' then
+		loadingTitle = nil
+	elseif p_Status.status == 'testing' then
+		UIManager:ShowTestHint()
+	end
+
 	showStatus()
+end)
+
+Events:Subscribe('Level:Loaded', function()
+	loadingTitle = nil
 end)
 
 -- { id, data, name, toc, sb }, or false when no Test Build runs any more. toc and sb are the bundle files.
@@ -57,3 +75,16 @@ NetEvents:Subscribe('BuildTest:Payload', function(payload)
 	end
 	NetEvents:SendLocal('BuildTest:Staged', ok)
 end)
+
+---@class BuildTestClient
+BuildTestClient = {}
+
+---Whether the level runs a Test Build.
+function BuildTestClient.IsRunning()
+	return lastStatus ~= nil and lastStatus.canReturn
+end
+
+---The title of the loading view when the next level load starts a Test Build or returns from one, or nil.
+function BuildTestClient.LoadingTitle()
+	return loadingTitle
+end

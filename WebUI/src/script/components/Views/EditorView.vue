@@ -2,13 +2,14 @@
 	<div>
 		<EditorToolbar :four-views="views.length > 0" @assets="openImports" @four-views="toggleViews" />
 		<div id="ViewportContainer"></div>
-		<DockHost ref="dock" />
+		<!-- Below the dock, so the menus of the Level panel open over the pictures. -->
 		<div v-if="views.length" class="four-views" :style="viewRect">
 			<div v-for="(id, index) in views" :key="id" class="view">
 				<img :src="'fb://render-target/' + id" :alt="labels[index]" />
 				<span>{{ labels[index] }}</span>
 			</div>
 		</div>
+		<DockHost ref="dock" />
 		<ObjectMenu />
 		<!-- Overlays (File menu windows). Each WindowComponent is v-show-hidden until
 		     opened, so the fullscreen backdrop only exists while a window is visible;
@@ -20,8 +21,8 @@
 			<ProjectSettingsComponent />
 			<ImportProjectComponent />
 			<HotkeysComponent />
-			<VehiclePartsComponent />
-			<CreateWeapon />
+			<MissingVariationsComponent />
+			<CreateItem />
 			<SharedEditPrompt />
 		</div>
 	</div>
@@ -38,8 +39,8 @@ import DuplicateInRowComponent from '@/script/components/WindowComponents/Duplic
 import ProjectSettingsComponent from '@/script/components/WindowComponents/ProjectSettingsComponent.vue';
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
-import VehiclePartsComponent from '@/script/components/WindowComponents/VehiclePartsComponent.vue';
-import CreateWeapon from '@/script/components/EditorComponents/Weapon/CreateWeapon.vue';
+import MissingVariationsComponent from '@/script/components/WindowComponents/MissingVariationsComponent.vue';
+import CreateItem from '@/script/components/EditorComponents/Gameplay/CreateItem.vue';
 import ObjectMenu from '@/script/components/EditorComponents/ObjectMenu.vue';
 import SharedEditPrompt from '@/script/components/EditorComponents/SharedEditPrompt.vue';
 
@@ -53,8 +54,8 @@ export default defineComponent({
 		ProjectSettingsComponent,
 		ImportProjectComponent,
 		HotkeysComponent,
-		VehiclePartsComponent,
-		CreateWeapon,
+		MissingVariationsComponent,
+		CreateItem,
 		ObjectMenu,
 		SharedEditPrompt
 	},

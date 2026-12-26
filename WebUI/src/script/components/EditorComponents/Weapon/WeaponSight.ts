@@ -3,8 +3,10 @@ import type { PreviewTransform } from '@/script/components/EditorComponents/Engi
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
 import { onGameplayPush, requestBuild, rowKey, settle } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
-import { assetName, currentValue, follow, readNotes, referenceAt, sameInstance } from '@/script/modules/WeaponData';
-import type { Attachment, Owner } from '@/script/modules/WeaponData';
+import { assetName, currentValue, follow, referenceAt, sameInstance } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
+import { readNotes } from '@/script/modules/WeaponData';
+import type { Attachment } from '@/script/modules/WeaponData';
 import { refreshWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { errorText } from '@/script/modules/Utils';
@@ -218,9 +220,9 @@ function reticleOn(document: WeaponDocumentState, attachment: Attachment, from: 
 }
 
 const refusals: Record<Axis, string> = {
-	x: 'The soldier can only move the weapon 0.7 cm sideways. Move the sight instead.',
-	y: 'The soldier cannot hold the weapon so low or high. Move the sight instead.',
-	z: 'The soldier cannot hold the weapon so near or far.'
+	x: "The soldier can't hold the weapon more than 0.7 cm sideways. Move the sight instead.",
+	y: "The soldier can't hold the weapon that low or high. Move the sight instead.",
+	z: "The soldier can't hold the weapon that near or far."
 };
 
 // Makes the soldier look through the sight there. Needs the eye, which the preview sends in its view Through the sight.

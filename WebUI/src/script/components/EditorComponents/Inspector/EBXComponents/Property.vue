@@ -46,7 +46,7 @@
 				v-if="isOverridden && isLeaf && !isReadOnly"
 				class="field-revert"
 				@click="revert"
-				title="Revert this field to the blueprint value"
+				title="Restore the value of the blueprint"
 				><img class="field-revert-icon" :src="revertIcon" alt=""
 			/></span>
 		</div>
@@ -378,7 +378,7 @@ export default Vue.extend({
 										'span',
 										{
 											class: 'unread-field',
-											attrs: { title: 'Not read: reading transforms off EBX crashes the server' }
+											attrs: { title: 'Not shown, because reading it can crash the server' }
 										},
 										'not read'
 									);

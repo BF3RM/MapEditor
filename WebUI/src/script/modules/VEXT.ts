@@ -98,13 +98,29 @@ export default class VEXTInterface {
 			ProjectImportFinished: signals.projectImportFinished.emit,
 			MapStatus: signals.setMapStatus.emit,
 			ProjectTest: signals.setProjectTest.emit,
+			ProjectLight: signals.setProjectLight.emit,
 			SetDependencies: (payload: any) => signals.setDependencies.emit(asList(payload)),
 			DependencyResult: signals.dependencyResult.emit,
 			SetBlueprintOverrides: (payload: any) => this.SetBlueprintOverrides(payload),
 			CommandRefused: (payload: any) => {
 				editor.history.onCommandRefused(payload || {});
 				signals.commandRefused.emit(payload || {});
+				if (payload?.type === 'SpawnGameObjectCommand') {
+					window.LogError(payload.reason, { leftOut: payload.leftOut });
+					signals.openPanel.emit('output');
+				}
 			},
+			SetLeftOut: signals.setLeftOut.emit,
+			SetMissingVariations: ({ groups, isOwn }: { groups: string; isOwn: boolean }) =>
+				signals.setMissingVariations.emit(
+					asList(JSON.parse(groups)).map((group) => ({
+						...group,
+						variations: asList(group.variations),
+						guids: asList(group.guids),
+						members: asList(group.members)
+					})),
+					isOwn
+				),
 			SetAssets: (payload: any) =>
 				signals.setAssets.emit({
 					full: payload?.full === true,
@@ -121,12 +137,10 @@ export default class VEXTInterface {
 				}
 				signals.assetResult.emit({ ok, result });
 			},
-			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
 			SetEditorConfig: (config: any) => this.SetEditorConfig(config),
 			TerrainStrokeFinished: (stroke: any) => editor.terrainBrush.onStrokeFinished(stroke),
 			SetTerrainLayer: (strokes: any) => editor.terrainBrush.setLayer(strokes),
 			TerrainStatus: (status: any) => editor.terrainBrush.onStatus(status),
-			TerrainPaintRefused: () => editor.terrainBrush.onPaintRefused(),
 			TerrainReport: (report: any) => editor.terrainBrush.onReport(report),
 			TerrainProbeResult: (result: any) => {
 				(window as any).__terrainProbe = result;
@@ -270,7 +284,7 @@ export default class VEXTInterface {
 			if (!timeout) return;
 			setTimeout(() => {
 				if (this.requests.delete(id)) {
-					reject(Object.assign(new Error('The game did not answer ' + eventName), { reply: null }));
+					reject(Object.assign(new Error("The game didn't answer " + eventName), { reply: null }));
 				}
 			}, timeout);
 		});

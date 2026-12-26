@@ -175,7 +175,7 @@ export function connectionProblem(
 	const target = graph.nodes.find((node) => node.id === to);
 	if (!source || !target) return 'Both nodes must exist.';
 	for (const node of [source, target]) {
-		if (!operations[node.op]) return operationLabel(node.op) + ' is not supported here. Its saved links are kept.';
+		if (!operations[node.op]) return operationLabel(node.op) + " isn't supported here. Its saved links are kept.";
 	}
 
 	const pending = [to];

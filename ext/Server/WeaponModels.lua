@@ -19,12 +19,18 @@ local FIELD_LABELS = { Mesh1p = 'held model', Mesh3p = 'seen by others' }
 
 local EbxEdits = require '__shared/EbxEdits'
 
+---The partition that the project's changes refer to. A vehicle refers to the blueprint of its inside view, not to the mesh.
+local function m_PartitionOf(p_Model)
+	return p_Model.inside ~= nil and p_Model.inside.partition:lower() or p_Model.partition
+end
+
 function WeaponModels:__init()
-	-- Finished models, oldest first: { id, key, name, use ('Held', 'Projectile', 'Attachment' or 'Reticle'), joints (names of the weapon
-	-- joints that move geometry), place (the transform of a rigid attachment on the weapon in Blender, nil for a skinned
-	-- one), partition, instance, bundle, document, toc, sb, editor }. document, toc and sb are files of the
-	-- AssetCompiler store. editor has the material edits the model was made with, as JSON text. source is the SHA-256 of the
-	-- data from Blender, which a material edit does not change. warnings is what Rime says about the model.
+	-- Finished models, oldest first: { id, key, name, use ('Held', 'Projectile', 'Attachment' or 'Reticle', or as in
+	-- ImportVehicle), joints (names of the weapon joints that move geometry), place (the transform of a rigid attachment on
+	-- the weapon in Blender, nil for a skinned one), partition, instance, bundle, document, toc, sb, editor }. document, toc
+	-- and sb are files of the AssetCompiler store. editor has the material edits the model was made with, as JSON text.
+	-- source is the SHA-256 of the data from Blender, which a material edit does not change. warnings is what Rime says
+	-- about the model.
 	self.m_Models = {}
 	-- Models in the making: { model, callback }.
 	self.m_Imports = {}
@@ -43,7 +49,7 @@ function WeaponModels:__init()
 		end
 
 		for _, l_Model in ipairs(p_Save.weaponModels or {}) do
-			table.insert(s_Bundles, { name = l_Model.bundle, toc = l_Model.toc, sb = l_Model.sb, partition = l_Model.partition,
+			table.insert(s_Bundles, { name = l_Model.bundle, toc = l_Model.toc, sb = l_Model.sb, partition = m_PartitionOf(l_Model),
 				label = 'the model ' .. l_Model.name .. (s_Uses[l_Model.partition:lower()] or '') })
 		end
 
@@ -60,33 +66,28 @@ end
 -- Import
 
 ---Starts to make a model from an asset document.
----@param p_Document string the document as JSON text
----@param p_Use string 'Held', 'Projectile', 'Attachment' or 'Reticle'
----@param p_Callback nil|fun(p_Model: table|nil, p_Error: string|nil, p_Details: string|nil) called once every player can see
----the model, or with the error and Rime's error object as JSON text
----@param p_Materials table|nil the material edits of the document: { editor, library }, both JSON text
----@param p_Source string|nil the SHA-256 of the data from Blender that the document is made from
----@param p_IsSeparate boolean|nil the project gets the model only when p_Callback gives it to Keep
+---@param p_Operation string the operation of the asset compiler
+---@param p_Request fun(p_Id: string): table the request for a model with this id
 ---@return table|nil result { id }, string|nil error
-function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate)
+function WeaponModels:Submit(p_Operation, p_Request, p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate)
 	if AssetCompiler == nil then
-		return nil, 'The server has no asset compiler.'
+		return nil, 'Rime isn\'t available on the server. Check the server log.'
 	end
 
 	local s_Fields = AssetCompiler:JsonFields(p_Document, { 'id', 'name' })
 	local s_Document = s_Fields ~= nil and s_Fields.id ~= nil and s_Fields.name ~= nil and AssetCompiler:Put(p_Document)
 
 	if not s_Document then
-		return nil, 'This is not a model from Blender.'
+		return nil, 'This isn\'t a model from Blender.'
 	end
 
 	local s_Name = json.decode(s_Fields.name)
 	local s_Model = { id = tostring(MathUtils:RandomGuid()):lower(), key = json.decode(s_Fields.id), name = s_Name:lastSegment(),
 		use = p_Use, document = s_Document, editor = p_Materials and p_Materials.editor, source = p_Source }
-	local s_Request = AssetCompiler:JsonWith(json.encode({ model = { id = s_Model.id, use = p_Use } }), p_Materials or {})
+	local s_Request = AssetCompiler:JsonWith(json.encode(p_Request(s_Model.id)), p_Materials or {})
 	local s_Import = { model = s_Model, callback = p_Callback, isSeparate = p_IsSeparate }
 
-	local s_Submitted, s_Reason = CompilerJobs:Submit('build_weapon_model', s_Request, function(p_Result)
+	local s_Submitted, s_Reason = CompilerJobs:Submit(p_Operation, s_Request, function(p_Result)
 		local s_Ok, s_Error, s_Details = self:Built(s_Import, p_Result)
 
 		if not s_Ok then
@@ -101,6 +102,32 @@ function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Sourc
 	table.insert(self.m_Imports, s_Import)
 
 	return { id = s_Model.id }
+end
+
+---Starts to make a model for a weapon or a projectile.
+---@param p_Document string the document as JSON text
+---@param p_Use string 'Held', 'Projectile', 'Attachment' or 'Reticle'
+---@param p_Callback nil|fun(p_Model: table|nil, p_Error: string|nil, p_Details: string|nil) called once every player can see
+---the model, or with the error and Rime's error object as JSON text
+---@param p_Materials table|nil the material edits of the document: { editor, library }, both JSON text
+---@param p_Source string|nil the SHA-256 of the data from Blender that the document is made from
+---@param p_IsSeparate boolean|nil the project gets the model only when p_Callback gives it to Keep
+---@return table|nil result { id }, string|nil error
+function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate)
+	return self:Submit('build_weapon_model', function(p_Id) return { model = { id = p_Id, use = p_Use } } end, p_Document, p_Use,
+		p_Callback, p_Materials, p_Source, p_IsSeparate)
+end
+
+---Starts to make a model of a vehicle, which the project gets when p_Callback gives it to Keep.
+---@param p_Use string 'Vehicle', 'Inside', 'Wreck' or 'Track 1' and so on
+---@param p_Vehicle table the vehicle of the request (build_vehicle_model), without its id
+---@return table|nil result { id }, string|nil error
+function WeaponModels:ImportVehicle(p_Document, p_Use, p_Vehicle, p_Callback, p_Materials, p_Source)
+	return self:Submit('build_vehicle_model', function(p_Id)
+		p_Vehicle.id = p_Id
+
+		return { vehicle = p_Vehicle }
+	end, p_Document, p_Use, p_Callback, p_Materials, p_Source, true)
 end
 
 -- p_Values has left, up, forward and trans one after the other.
@@ -120,15 +147,20 @@ function WeaponModels:Built(p_Import, p_Result)
 	local s_Outputs = p_Result.outputs or {}
 
 	if p_Result.status ~= 200 or s_Outputs.toc == nil or s_Outputs.sb == nil then
-		return false, p_Result.message or 'Rime could not make the model.', p_Result.error
+		return false, p_Result.message or 'Rime couldn\'t make the model.', p_Result.error
 	end
 
-	local s_Fields = AssetCompiler:JsonFields(p_Result.report, { 'weaponModel', 'warnings' })
-	local s_Report = json.decode(s_Fields.weaponModel)
+	local s_Fields = AssetCompiler:JsonFields(p_Result.report, { 'weaponModel', 'vehicleModel', 'warnings' })
+	local s_IsWeapon = s_Fields.vehicleModel == nil or s_Fields.vehicleModel == 'null'
+	local s_Report = json.decode(s_IsWeapon and s_Fields.weaponModel or s_Fields.vehicleModel)
 	s_Model.warnings = json.decode(s_Fields.warnings)
 	s_Model.partition = s_Report.mesh.partition:lower()
 	s_Model.instance = s_Report.mesh.instance:lower()
 	s_Model.joints = s_Report.joints
+	s_Model.physics = type(s_Report.physics) == 'table' and s_Report.physics or nil
+	s_Model.inside = type(s_Report.inside) == 'table' and s_Report.inside or nil
+	-- Only a track has it: how many times its picture passes for each metre.
+	s_Model.turns = type(s_Report.turns) == 'number' and s_Report.turns or nil
 	s_Model.place = type(s_Report.place) == 'table' and m_Transform(s_Report.place) or nil
 	-- MountSuperBundle and BeginLoadData add the platform prefix.
 	s_Model.bundle = s_Report.bundle:gsub('^[Ww]in32/', '')
@@ -172,7 +204,14 @@ end
 ---Forgets a finished model that the project did not get. The running level keeps its bundle, as that of an earlier version.
 function WeaponModels:Discard(p_Model)
 	if self:Find(p_Model.id) == nil then
-		for _, l_Name in ipairs({ 'document', 'toc', 'sb' }) do
+		self:DiscardBuild(p_Model)
+	end
+end
+
+---Deletes what a build made. Another version can use the same document, so that stays until DeleteUnsavedFiles.
+function WeaponModels:DiscardBuild(p_Model)
+	for _, l_Name in ipairs({ 'toc', 'sb' }) do
+		if p_Model[l_Name] ~= nil then
 			AssetCompiler:Discard(p_Model[l_Name])
 		end
 	end
@@ -181,11 +220,7 @@ end
 ---The next level can have another project.
 function WeaponModels:OnLevelDestroy()
 	for _, l_Import in ipairs(self.m_Imports) do
-		for _, l_Name in ipairs({ 'document', 'toc', 'sb' }) do
-			if l_Import.model[l_Name] ~= nil then
-				AssetCompiler:Discard(l_Import.model[l_Name])
-			end
-		end
+		self:DiscardBuild(l_Import.model)
 	end
 
 	self.m_Imports = {}
@@ -194,13 +229,15 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Choices
 
----The models the project has and the game's own held models of the loaded weapons.
+---The models that the project has for weapons and the game's own held models of the loaded weapons.
 function WeaponModels:List()
 	local s_Models = {}
 
 	for _, l_Model in ipairs(self.m_Models) do
-		table.insert(s_Models, { id = l_Model.id, key = l_Model.key, name = l_Model.name, use = l_Model.use, joints = l_Model.joints,
-			partition = l_Model.partition, instance = l_Model.instance })
+		if not self.IsForVehicle(l_Model) then
+			table.insert(s_Models, { id = l_Model.id, key = l_Model.key, name = l_Model.name, use = l_Model.use, joints = l_Model.joints,
+				partition = l_Model.partition, instance = l_Model.instance })
+		end
 	end
 
 	return { models = s_Models, game = self:GameModels() }
@@ -213,7 +250,7 @@ function WeaponModels:GameModels()
 	local s_Models = {}
 	local s_ByGuid = {}
 
-	for _, l_Target in ipairs(WeaponRecords:Unlocks()) do
+	for _, l_Target in ipairs(GameplayRecords:Unlocks()) do
 		local s_Unlock = GameplayEdits:FindUnlock(l_Target)
 		local s_Data = s_Unlock ~= nil and SoldierWeaponBlueprint(s_Unlock.weapon).object or nil
 		local s_States = s_Data ~= nil and SoldierWeaponData(s_Data).weaponStates or {}
@@ -240,6 +277,10 @@ function WeaponModels:GameModels()
 	table.sort(s_Models, function(a, b) return a.name < b.name end)
 
 	return s_Models
+end
+
+function WeaponModels.IsForVehicle(p_Model)
+	return p_Model.physics ~= nil or p_Model.inside ~= nil or p_Model.turns ~= nil
 end
 
 function WeaponModels:Find(p_Instance)
@@ -273,7 +314,7 @@ function WeaponModels:Set(p_Op, p_Args)
 	local s_Mesh = s_Model or s_IsReference and p_Args.model
 
 	if not s_Mesh then
-		return nil, 'The project does not have this model.'
+		return nil, 'The project doesn\'t have this model.'
 	end
 
 	local s_Refusal = s_Model ~= nil and StagedBundles:Refusal(s_Model.bundle) or nil
@@ -337,7 +378,7 @@ end
 
 function WeaponModels:SetHeld(p_Op, p_Weapon, p_Use, p_Mesh, p_Model)
 	if p_Model ~= nil and p_Model.use ~= 'Held' then
-		return nil, 'This model is not made for the hands of a soldier.'
+		return nil, 'This model can\'t be held by a soldier.'
 	end
 
 	local s_Data, s_Error = GameplayEdits:WeaponData(p_Weapon)
@@ -347,9 +388,9 @@ function WeaponModels:SetHeld(p_Op, p_Weapon, p_Use, p_Mesh, p_Model)
 		local s_Model = self:GameModel(p_Mesh.instance)
 
 		if s_Model == nil then
-			return nil, 'This model is not made for the hands of a soldier.'
+			return nil, 'This model can\'t be held by a soldier.'
 		elseif not s_Model.fields.Mesh3p then
-			return nil, 'This model works only on its own weapon. Start a new weapon from that weapon to use it.'
+			return nil, 'This model only works on its own weapon. Make a new weapon from that one to use it.'
 		end
 	end
 
@@ -498,7 +539,7 @@ function WeaponModels:SetPart(p_Op, p_Args)
 		end
 	end
 
-	return nil, 'This weapon does not have that part.'
+	return nil, 'This weapon doesn\'t have that part.'
 end
 
 function WeaponModels:GameModel(p_Instance)
@@ -524,7 +565,7 @@ function WeaponModels:ExportForProject()
 	end
 
 	for _, l_Model in ipairs(self.m_Models) do
-		if s_Latest[l_Model.key] == l_Model or s_Edits:find(l_Model.partition, 1, true) then
+		if s_Latest[l_Model.key] == l_Model or s_Edits:find(m_PartitionOf(l_Model), 1, true) then
 			table.insert(s_Records, l_Model)
 		end
 	end

@@ -8,6 +8,7 @@ require "WebUpdater"
 require "Freecam"
 require "LevelView"
 require "Symbols"
+require "SelectionCollision"
 require "Editor"
 require "UIManager"
 require "MessageActions"
@@ -19,11 +20,14 @@ local m_AssetClient = require "AssetClient"
 local m_DocumentPreview = require "DocumentPreview"
 require "GameplayPreview"
 require "Gameplay"
+require "PlayMode"
 require "WeaponPlay"
+require "VehiclePlay"
 require "WeaponLoadouts"
 require "WeaponListen"
 require "EffectPreview"
 require "WeaponEffects"
+require "SeatPoses"
 require "AssetThumbnail"
 require "LiveInspection"
 require "ShaderEditClient"
@@ -33,8 +37,9 @@ require "ProjectObjectsClient"
 require "Lights"
 require "Prefabs"
 
-Events:Subscribe('MapEditor:BuildProject', function(p_Name)
-	NetEvents:SendLocal('ProjectManager:Build', json.decode(p_Name))
+Events:Subscribe('MapEditor:BuildProject', function(p_Build)
+	local s_Build = json.decode(p_Build)
+	NetEvents:SendLocal('ProjectManager:Build', s_Build.name, s_Build.isForTest)
 end)
 
 Events:Subscribe('MapEditor:PageError', function(p_Text)
@@ -43,6 +48,14 @@ end)
 
 NetEvents:Subscribe('MapEditorClient:ProjectBuild', function(p_Result)
 	WebUpdater:AddUpdate('ProjectBuild', p_Result)
+end)
+
+Events:Subscribe('MapEditor:BakeLight', function(p_IsWanted)
+	NetEvents:SendLocal('LevelLight:Bake', json.decode(p_IsWanted))
+end)
+
+NetEvents:Subscribe('LevelLight:Status', function(p_Status)
+	WebUpdater:AddUpdate('ProjectLight', p_Status)
 end)
 
 -- The members of an enum as this game version defines them. VEXT makes every enum a global table.
@@ -92,9 +105,7 @@ function MapEditorClient:RegisterEvents()
 	NetEvents:Subscribe('MapEditorClient:ProjectImportFinished', self, self.OnProjectImportFinished)
 	NetEvents:Subscribe('MapEditorClient:AssetResult', self, self.OnAssetResult)
 	NetEvents:Subscribe('MapEditorClient:AssetVersions', self, self.OnAssetVersions)
-	NetEvents:Subscribe('MapEditorClient:VehiclePartResult', self, self.OnVehiclePartResult)
 	NetEvents:Subscribe('MapEditor:TerrainLayer', TerrainBrush, TerrainBrush.OnLayer)
-	NetEvents:Subscribe('MapEditor:TerrainServerStatus', TerrainBrush, TerrainBrush.OnServerStatus)
 
 	-- WebUI events
 	Events:Subscribe('MapEditor:UIReloaded', self, self.OnUIReloaded)
@@ -110,8 +121,10 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:SetGizmoBasis', self, self.OnSetGizmoBasis)
 	Events:Subscribe('MapEditor:SetOverlaySettings', self, self.OnSetOverlaySettings)
 	Events:Subscribe('MapEditor:SetLevelView', self, self.OnSetLevelView)
+	Events:Subscribe('MapEditor:SetLevelCovers', self, self.OnSetLevelCovers)
 	Events:Subscribe('MapEditor:NativePick', self, self.OnNativePick)
 	Events:Subscribe('MapEditor:LevelPoint', Editor, Editor.OnLevelPoint)
+	Events:Subscribe('MapEditor:FreeView', Editor, Editor.OnFreeView)
 	Events:Subscribe('MapEditor:NativeHighlight', self, self.OnNativeHighlight)
 	Events:Subscribe('MapEditor:EnableFreeCamMovement', self, self.OnEnableFreeCamMovement)
 	Events:Subscribe('MapEditor:DisableEditorMode', self, self.OnDisableEditorMode)
@@ -298,6 +311,12 @@ function MapEditorClient:OnSetLevelView(p_Json)
 	Editor:SetPendingRaycast(RaycastType.Camera)
 end
 
+---A menu or popup of the WebUI opened, moved or closed.
+---@param p_Json string
+function MapEditorClient:OnSetLevelCovers(p_Json)
+	LevelView:SetCovers(json.decode(p_Json))
+end
+
 local function hitOwner(p_Entity)
 	if not p_Entity then return nil end
 	local s_Owner = GameObjectManager.m_EntityOwners[p_Entity.instanceId]
@@ -354,10 +373,11 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity)
 	return s_Best
 end
 
----The guid of the object under the cursor, or nil. A symbol is in front of everything.
+---Calls p_Found with the guid of the object under the cursor, or nil. A symbol is in front of everything.
 ---@param p_Json string the ray
 ---@param p_FindOwner function gives the object of a hit of the engine's raycast
-local function objectUnderCursor(p_Json, p_FindOwner)
+---@param p_Found function for a vehicle it can be called later
+local function findUnderCursor(p_Json, p_FindOwner, p_Found)
 	local s_Ok, s_Guid = pcall(function()
 		local s_Ray = json.decode(p_Json)
 		local s_From = Vec3(s_Ray.ox, s_Ray.oy, s_Ray.oz)
@@ -377,26 +397,46 @@ local function objectUnderCursor(p_Json, p_FindOwner)
 		s_From, s_Direction = LevelView:GetRay(s_Eye, s_X, s_Y)
 		local s_Hit = RaycastManager:Raycast(s_From, s_From + s_Direction * 2000.0, RayCastFlags.DontCheckWater)
 
-		return s_Hit and p_FindOwner(s_Hit)
+		if s_Hit == nil then
+			return nil
+		end
+
+		return not VehicleOwners:Find(s_Hit, p_Found) and p_FindOwner(s_Hit)
 	end)
 
-	return s_Ok and s_Guid or nil
+	if not s_Ok or s_Guid ~= false then
+		p_Found(s_Ok and s_Guid or nil)
+	end
 end
 
 ---@param p_Json string
 function MapEditorClient:OnNativePick(p_Json)
-	local s_Guid = objectUnderCursor(p_Json, function(p_Hit)
-		return self:FindGuidAtPoint(p_Hit.position, p_Hit.rigidBody)
+	local s_IsFixed = false
+
+	findUnderCursor(p_Json, function(p_Hit)
+		local s_Guid = self:FindGuidAtPoint(p_Hit.position, p_Hit.rigidBody)
+		-- The game holds most models of a level in groups that are one body each.
+		s_IsFixed = s_Guid == '' and p_Hit.rigidBody ~= nil and p_Hit.rigidBody.typeInfo.name == 'GroupPhysicsEntity'
+
+		return s_Guid
+	end, function(p_Guid)
+		local s_Safe = (p_Guid or ''):gsub("[^%x%-]", "")
+		WebUI:ExecuteJS(string.format("if(window.__onNativePick){window.__onNativePick('%s', %s);}", s_Safe, s_IsFixed))
 	end)
-	local s_Safe = (s_Guid or ''):gsub("[^%x%-]", "")
-	WebUI:ExecuteJS("if(window.__onNativePick){window.__onNativePick('" .. s_Safe .. "');}")
 end
 
 ---@param p_Json string
 function MapEditorClient:OnNativeHighlight(p_Json)
-	m_NativeViewport:SetHighlight(objectUnderCursor(p_Json, function(p_Hit)
+	local s_Hover = {}
+	self.m_Hover = s_Hover
+
+	findUnderCursor(p_Json, function(p_Hit)
 		return hitOwner(p_Hit.rigidBody)
-	end))
+	end, function(p_Guid)
+		if self.m_Hover == s_Hover then
+			m_NativeViewport:SetHighlight(p_Guid)
+		end
+	end)
 end
 
 function MapEditorClient:OnLevelDestroy()
@@ -466,6 +506,8 @@ function MapEditorClient:OnUIReloaded()
 	WebUpdater:OnUIReloaded()
 	Editor:InitializeUIData(ClientTransactionManager:GetExecutedCommandActions())
 	UIManager:OnUIReloaded()
+	ClientTransactionManager:ReportRefusedInLoad()
+	ClientTransactionManager:ReportMissingVariations()
 	TerrainBrush:OnUIReady()
 end
 
@@ -497,15 +539,6 @@ end
 --- The versions of an asset that the library keeps: { name, versions }.
 function MapEditorClient:OnAssetVersions(p_Json)
 	WebUpdater:AddUpdate('SetAssetVersions', json.decode(p_Json))
-end
-
---- The server's answer to a vehicle-part edit or describe (VehiclePartManager): { ok, error?, entry? | describe? }.
-function MapEditorClient:OnVehiclePartResult(p_Json)
-	local s_Ok, s_Data = pcall(function() return json.decode(p_Json) end)
-
-	if s_Ok and type(s_Data) == 'table' then
-		WebUpdater:AddUpdate('VehiclePartResult', s_Data)
-	end
 end
 
 function MapEditorClient:OnEnableFreeCamMovement()

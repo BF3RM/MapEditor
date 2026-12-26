@@ -15,6 +15,7 @@
 		<div
 			v-if="open"
 			ref="popover"
+			v-over-level
 			class="color-picker-popover"
 			:style="popoverStyle"
 			@mousedown.stop
@@ -401,7 +402,7 @@ export default defineComponent({
 			const channel = Number(text);
 
 			if (text === '' || !Number.isFinite(channel)) {
-				this.wrong = { name: CHANNEL_NAMES[index], text, problem: '"' + text + '" is not a number.' };
+				this.wrong = { name: CHANNEL_NAMES[index], text, problem: '"' + text + '" isn\'t a number.' };
 				return;
 			}
 
@@ -421,7 +422,7 @@ export default defineComponent({
 				this.wrong = {
 					name: 'Hex',
 					text,
-					problem: '"' + text + '" is not a color. Type 6 hex digits, such as 2F9E44.'
+					problem: '"' + text + '" isn\'t a color. Type 6 hex digits, such as 2F9E44.'
 				};
 				return;
 			}

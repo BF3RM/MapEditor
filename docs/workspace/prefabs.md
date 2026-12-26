@@ -17,12 +17,15 @@ same file.
   (`EbxEdits.ClonePath`), writes the blueprint's shared records and then the object's own records into the
   copy, and rebuilds only that object from it. Other instances keep the stock blueprint. A new record that
   does not apply refuses the edit. A saved record that no longer applies is dropped with a warning.
+  When the blueprint or a new value is from another map or from the game mode, the copy goes into a partition of the
+  game mode (`EbxEdits.JoinGameMode`), because the server cannot find the collision otherwise.
   A placeholder or a networked blueprint keeps its records for the save and the build only, because a
   networked entity cannot be built from a runtime copy ([bake pipeline](../bake-pipeline.md) section 11).
 - **Apply to Blueprint.** The button in the overrides list (`OverridesComponent.vue`,
   `ApplyBlueprintOverridesCommand.ts`) moves the instance's records to the shared records of its blueprint,
   the blueprint layer. Every instance of the blueprint rebuilds, and keeps its own records not yet applied.
-  Undo puts both sets of records back.
+  Undo puts both sets of records back. A value from another map or from the game mode stays on the object when the
+  blueprint is one of the level, because the objects of such a blueprint cannot find it.
 - **Save.** The project stores the objects with their records, and the blueprint layer in `project_edits`.
   The [bake pipeline](../bake-pipeline.md#0-the-pipeline-in-one-page) lists the tables. A save older than 0.2.0
   is converted when it is read (`ext/Server/SaveConverter.lua`).
@@ -44,7 +47,7 @@ of `mod.db` (`ext/Server/AssetManager.lua`). A build turns it into a real bluepr
 - **The panel Prefab** (**Prefabs > Prefab library**, `PrefabsComponent.vue`) lists the prefabs. **New prefab** makes
   one from the selection, an empty one, a variant of another, or one from a changed use (**From this use**). The first
   selected object is the pivot. The objects become the first use, and objects of the level itself are replaced by it.
-  With **Leave the objects of the level in place**, these objects stay and are no use of the prefab.
+  With **Keep the selected objects in the level**, these objects stay and are no use of the prefab.
 - **Parts.** A part is an object of its own below the placed prefab, so it can be a vehicle or a capture point and can
   be moved, hidden and edited (`ext/Shared/Modules/AssetParts.lua`). A part that a wire of the prefab ends at is built
   into the blueprint. The guid of a part follows from the guid of the placed prefab and the key of the member.
@@ -56,6 +59,14 @@ of `mod.db` (`ext/Server/AssetManager.lua`). A build turns it into a real bluepr
   back** writes an older one as the newest. Undo of a change is refused when the prefab was changed again since. The
   versions stay on the server and are not in an exported project.
 - **Wires.** **Open Blueprint** shows the components and wires of the prefab. It needs a use in the level.
+- **Vehicles.** A vehicle is a part of its own. A prefab cannot have a spawner, because the editor places a prefab
+  without the network ids that the spawner and its vehicle need. The vehicle editor makes places where a vehicle comes
+  back. An older prefab with a spawner is not placed, and a build names it until **Remove** takes the spawner out. A
+  project that loads leaves out its uses and [keeps them](projects.md#objects-that-do-not-load).
+- **Parts of a game mode.** A map has some objects and most vehicles only in some modes. A prefab with such a part can be
+  placed only in these modes, and the Output Log names the missing part in the others. When a project loads, the other
+  parts stay and the Output Log names the missing one. If a wire connects it, the whole use is left out as above. A
+  build with such a prefab needs another game mode, or the prefab without the part.
 - **Known limit.** The server spawns a large paste in steps. A save directly after it stores only the objects that are
   spawned already.
 - **Older projects.** Saves below 0.3.0 can hold prefabs that were flat groups of objects. `SaveConverter.Prefabs` makes

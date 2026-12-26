@@ -50,7 +50,7 @@
 				<div class="pin-row">
 					<span class="field-name">Route</span>
 					<SelectMenu
-						v-if="editor.editable && !editor.isAsset"
+						v-if="editor.editable && editor.source.hasRoutes"
 						:value="wire.targetType"
 						:options="routeOptions"
 						@input="setRoute(wire, $event)"
@@ -85,12 +85,7 @@
 		</template>
 
 		<template v-else-if="component">
-			<div v-if="editor.isAsset && editor.isRoot" class="muted">
-				New object. Add components from the toolbar or the graph, and child blueprints below.
-			</div>
-			<div v-else-if="editor.selectedMember && editor.selectedMember.added" class="muted">
-				Added to this placement. Connect its pins, or use Remove to discard it.
-			</div>
+			<div v-if="editor.source.hintOf(component)" class="muted">{{ editor.source.hintOf(component) }}</div>
 
 			<template v-if="component.instance">
 				<div class="filter">
@@ -130,11 +125,11 @@
 					</div>
 				</div>
 			</template>
-			<div v-else-if="!editor.isAsset && !editor.selectedMember && !editor.fieldProblem" class="muted">
+			<div v-else-if="!editor.source.hintOf(component) && !editor.fieldProblem" class="muted">
 				Instance not loaded
 			</div>
 
-			<div v-if="editor.isAsset && editor.isRoot && editor.editable" class="section">
+			<div v-if="editor.prefab && editor.isRoot && editor.editable" class="section">
 				<div class="section-head" @click="toggle('Child blueprints')">
 					<span class="caret" :class="{ open: isOpen('Child blueprints') }"></span>
 					Child blueprints
@@ -154,7 +149,7 @@
 					</div>
 				</div>
 			</div>
-			<div v-if="!(editor.isAsset && editor.isRoot)" class="section">
+			<div v-if="!(editor.prefab && editor.isRoot)" class="section">
 				<div class="section-head" @click="toggle('Connections')">
 					<span class="caret" :class="{ open: isOpen('Connections') }"></span>
 					<span class="grow">Connections</span>
@@ -218,11 +213,9 @@ import Search from '@/script/components/widgets/Search.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import GuidControl from '@/script/components/controls/GuidControl.vue';
 import Property from './Inspector/EBXComponents/Property.vue';
-import { assetPartition } from '@/script/modules/BlueprintAssets';
 import { groupOf, isSelfLink, kindNames } from '@/script/modules/BlueprintGraph';
 import { keyName, pinColor } from '@/script/modules/Graph';
 import Field from '@/script/types/ebx/Field';
-import { Guid } from '@/script/types/Guid';
 import type { BlueprintConnection, ConnectionKind } from '@/script/modules/BlueprintConnections';
 import type { Blueprint } from '@/script/types/Blueprint';
 import type BlueprintEditor from './BlueprintEditor.vue';
@@ -309,7 +302,7 @@ const routes: Record<number, { label: string; hint: string }> = {
 					return !details.editor.fieldsEditable;
 				},
 				get ownOnly() {
-					return !details.editor.isPlacement;
+					return !details.editor.source?.editsBelow;
 				}
 			}
 		};
@@ -348,7 +341,7 @@ export default class BlueprintDetails extends Vue {
 
 	// Entities of a level or an asset keep their transforms and what the game's own tools wrote.
 	isFixed(field: Field<any>) {
-		return !this.editor.isPlacement && (field.type === 'LinearTransform' || advancedFields.has(field.name));
+		return !this.editor.source!.editsBelow && (field.type === 'LinearTransform' || advancedFields.has(field.name));
 	}
 
 	get wires(): BlueprintConnection[] {
@@ -370,8 +363,10 @@ export default class BlueprintDetails extends Vue {
 
 	// What an edit here changes, or why there is none.
 	get scope(): string {
-		if (!this.editor.editable) return this.editor.current ? 'Read-only: ' + this.editor.readOnlyReason : '';
-		if (this.wire || !this.editor.isLevel) return this.editor.ownerLabel;
+		const { source } = this.editor;
+		if (!source) return '';
+		if (source.readOnlyReason) return 'Read-only: ' + source.readOnlyReason;
+		if (this.wire || !this.editor.isLevel) return source.ownerLabel;
 		return this.editor.fieldProblem || 'Values are used in Test Build and in the built mod';
 	}
 
@@ -379,13 +374,8 @@ export default class BlueprintDetails extends Vue {
 		return this.wire ? 0 : new Set(this.editor.selectedIds).size;
 	}
 
-	// The one that holds the component. An object of another layer is not in the partition of the graph.
 	get partition() {
-		if (this.editor.isAsset) return assetPartition(this.editor.recipe!);
-		return (
-			window.editor.fbdMan.getPartition(new Guid(this.component!.partitionGuid)) ||
-			this.editor.current!.ebx!.partition
-		);
+		return this.editor.source!.partitionOf(this.component!);
 	}
 
 	get filterText(): string {

@@ -42,7 +42,7 @@ local function m_Effect(p_Reference)
 	local s_Effect = EbxEdits.Find(p_Reference)
 
 	if s_Effect == nil or not s_Effect:Is('EffectBlueprint') then
-		return nil, 'This effect is not loaded in the level.'
+		return nil, 'This effect isn\'t loaded in the level.'
 	end
 
 	return EffectBlueprint(s_Effect)
@@ -73,7 +73,7 @@ local function m_Members(p_Source, p_Guid)
 end
 
 ---An entry of GameplayEdits for a copy of an effect with all its records.
----@param p_Owner string|nil the unlock guid of the weapon that the copy is for
+---@param p_Owner string|nil the guid of the weapon's unlock or of the vehicle's blueprint that the copy is for
 ---@return table|nil entry, string|nil error
 function EffectEdits:Entry(p_Effect, p_Owner, p_Author)
 	local s_Source, s_Error = m_Effect(p_Effect)
@@ -87,7 +87,7 @@ function EffectEdits:Entry(p_Effect, p_Owner, p_Author)
 	local s_Members, s_Copies = m_Members(s_Source, s_Guid)
 
 	if s_Members == nil then
-		return nil, 'This effect cannot be copied: ' .. s_Copies
+		return nil, 'This effect can\'t be copied: ' .. s_Copies
 	end
 
 	local s_Records = { { op = 'duplicate', target = EbxEdits.Reference(s_Source), guid = s_Guid, register = true,
@@ -207,12 +207,12 @@ function EffectEdits:AddSourceValues(p_Entry, p_Copies, p_Records)
 	end
 end
 
--- True when an edit of the effect changes nothing but this weapon.
-function EffectEdits:IsOwn(p_Weapon, p_Effect)
-	local s_Weapon = tostring(p_Weapon.instance):lower()
+-- True when an edit of the effect changes nothing but this weapon or vehicle.
+function EffectEdits:IsOwn(p_Item, p_Effect)
+	local s_Owner = tostring(p_Item.instance):lower()
 	local s_Entry = GameplayEdits:EntryOf(p_Effect.instance)
 
-	if s_Entry == nil or s_Entry.owner ~= s_Weapon or WeaponRecords:Graph(p_Weapon) == nil then
+	if s_Entry == nil or s_Entry.owner ~= s_Owner or GameplayRecords:Graph(p_Item) == nil then
 		return false
 	end
 
@@ -226,7 +226,7 @@ function EffectEdits:IsOwn(p_Weapon, p_Effect)
 	for _, l_Change in pairs(GameplayEdits.m_Changes) do
 		local s_Projectile = l_Change.field == '@impacts' and GameplayEdits:EntryOf(l_Change.instance)
 
-		if s_Projectile and s_Projectile.owner ~= s_Weapon then
+		if s_Projectile and s_Projectile.owner ~= s_Owner then
 			for _, l_Impact in ipairs(l_Change.value) do
 				if l_Impact.effect ~= nil and l_Impact.effect.instance == p_Effect.instance then
 					return false
@@ -235,30 +235,31 @@ function EffectEdits:IsOwn(p_Weapon, p_Effect)
 		end
 	end
 
-	return #WeaponRecords:OtherUses(s_Weapon, p_Effect.instance) == 0
+	return #GameplayRecords:OtherUses(s_Owner, p_Effect.instance) == 0
 end
 
----The effect to change for a request: the named one, or with a weapon the one that this weapon alone uses. The place of
----the weapon that names it then gets the copy.
----@param p_Args table effect, and for one weapon: weapon (its unlock) and place, { target, field } for a reference or
----{ projectile, surfaces } for hits
+---The effect to change for a request: the named one, or with a weapon or vehicle the one that this one alone uses. Its place
+---that names the effect then gets the copy.
+---@param p_Args table effect, and for one of them: weapon (its unlock) or vehicle (its blueprint), and place,
+---{ target, field } for a reference or { projectile, surfaces } for hits
 ---@return table|nil effect, string|nil error
 function EffectEdits:Own(p_Op, p_Args)
+	local s_Item = p_Args.vehicle or p_Args.weapon
 	local s_Effect = { partition = tostring(p_Args.effect.partition):lower(), instance = tostring(p_Args.effect.instance):lower() }
 
-	if p_Args.weapon == nil or self:IsOwn(p_Args.weapon, s_Effect) then
+	if s_Item == nil or self:IsOwn(s_Item, s_Effect) then
 		return s_Effect
 	end
 
-	-- The caller can still name the shared effect after an earlier edit made this weapon's copy.
-	local s_Current = p_Args.place ~= nil and self:AtPlace(p_Args.weapon, p_Args.place) or nil
+	-- The caller can still name the shared effect after an earlier edit made this copy.
+	local s_Current = p_Args.place ~= nil and self:AtPlace(s_Item, p_Args.place) or nil
 	local s_Entry = s_Current and GameplayEdits:EntryOf(s_Current.instance)
 
-	if s_Entry and s_Entry.source == s_Effect.instance and self:IsOwn(p_Args.weapon, s_Current) then
+	if s_Entry and s_Entry.source == s_Effect.instance and self:IsOwn(s_Item, s_Current) then
 		return s_Current
 	end
 
-	local s_Copy, s_Error = p_Op:Add(self:Entry(s_Effect, tostring(p_Args.weapon.instance):lower(), p_Op.m_Author))
+	local s_Copy, s_Error = p_Op:Add(self:Entry(s_Effect, tostring(s_Item.instance):lower(), p_Op.m_Author))
 
 	if s_Copy == nil then
 		return nil, s_Error
@@ -270,11 +271,11 @@ function EffectEdits:Own(p_Op, p_Args)
 	local s_Done, s_PlaceError
 
 	if s_Place.projectile ~= nil then
-		s_Done, s_PlaceError = WeaponEffects:SetImpacts(p_Op, { weapon = p_Args.weapon, projectile = s_Place.projectile,
-			surfaces = s_Place.surfaces, part = 'effect', value = s_Copy })
+		s_Done, s_PlaceError = WeaponEffects:SetImpacts(p_Op, { weapon = p_Args.weapon, vehicle = p_Args.vehicle,
+			projectile = s_Place.projectile, surfaces = s_Place.surfaces, part = 'effect', value = s_Copy })
 	else
 		local s_Target
-		s_Target, s_PlaceError = p_Op:Own(p_Args.weapon, s_Place.target)
+		s_Target, s_PlaceError = p_Op:Own(s_Item, s_Place.target)
 		s_Done = s_Target
 
 		if s_Target ~= nil then
@@ -291,7 +292,7 @@ end
 
 ---Changes fields of an effect's records: { effect, weapon, place, edits = list of { partition, instance, field, value,
 ---template } }. template is the emitter template that has to be built again for this change (texture, mesh). With a
----weapon only that weapon shows the change.
+---weapon or vehicle only that one shows the change.
 function EffectEdits:Edit(p_Op, p_Args)
 	local s_Effect, s_Error = self:Own(p_Op, p_Args)
 
@@ -387,7 +388,7 @@ local function m_Record(p_Container)
 end
 
 -- An emitter: { name, template, processors = list of records with pre, mesh, children = emitters that its particles
--- start }.
+-- start, onlyLight = true when its particles are there only to keep its light on }.
 local function m_Emitter(p_Document, p_Seen)
 	local s_Document = EmitterDocument(p_Document)
 	local s_Template = EmitterTemplateData(s_Document.templateData)
@@ -398,6 +399,7 @@ local function m_Emitter(p_Document, p_Seen)
 	end
 
 	p_Seen[m_Guid(s_Document)] = true
+	local s_Unseen = false
 	local s_Next = s_Template.rootProcessor
 
 	while s_Next ~= nil do
@@ -406,6 +408,11 @@ local function m_Emitter(p_Document, p_Seen)
 
 		if s_Processor.pre ~= nil then
 			s_Record.pre = m_Record(s_Processor.pre)
+		end
+
+		-- An author who sets a size to 0 still needs the field.
+		if s_Record.type == 'SpawnSizeData' then
+			s_Unseen = s_Record.values.Size == 0 and GameplayEdits:StockValue(s_Record, 'Size') == 0
 		end
 
 		table.insert(s_Emitter.processors, s_Record)
@@ -429,13 +436,16 @@ local function m_Emitter(p_Document, p_Seen)
 		s_Next = s_Processor.nextProcessor
 	end
 
+	s_Emitter.onlyLight = s_Unseen and s_Template.actAsPointLight and #s_Emitter.children == 0
+
 	return s_Emitter
 end
 
--- The effect at a place of a weapon (see Own) now. The weapon can have got its own record there since the caller read it.
-function EffectEdits:AtPlace(p_Weapon, p_Place)
+-- The effect at a place of a weapon or vehicle (see Own) now. It can have got its own record there since the caller read
+-- it.
+function EffectEdits:AtPlace(p_Item, p_Place)
 	local s_Target = p_Place.projectile or p_Place.target
-	local s_Owned = GameplayEdits:OwnedCopyOf(tostring(p_Weapon.instance):lower(), tostring(s_Target.instance):lower())
+	local s_Owned = GameplayEdits:OwnedCopyOf(tostring(p_Item.instance):lower(), tostring(s_Target.instance):lower())
 
 	if s_Owned ~= nil then
 		s_Target = GameplayEdits:CopyReference(s_Owned)
@@ -456,12 +466,13 @@ function EffectEdits:AtPlace(p_Weapon, p_Place)
 	return nil, 'This projectile shows no effect there.'
 end
 
----{ effect } or the effect at { weapon, place }. Its object and its components in order, each with emitter when it is one.
+---{ effect } or the effect at { weapon or vehicle, place }. Its object and its components in order, each with emitter when
+---it is one.
 function EffectEdits:Describe(p_Args)
 	local s_Reference, s_Error = p_Args.effect, nil
 
-	if p_Args.weapon ~= nil then
-		s_Reference, s_Error = self:AtPlace(p_Args.weapon, p_Args.place)
+	if p_Args.place ~= nil then
+		s_Reference, s_Error = self:AtPlace(p_Args.vehicle or p_Args.weapon, p_Args.place)
 	end
 
 	if s_Reference == nil then

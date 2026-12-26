@@ -27,7 +27,7 @@
 				<div class="box"></div>
 				{{ aims ? 'Yes' : 'No' }}
 			</div>
-			<div v-else class="muted">No. The weapon it was made from cannot aim either.</div>
+			<div v-else class="muted">No. The weapon it was made from can't aim either.</div>
 		</div>
 
 		<WeaponFieldRow v-for="field in fields" :key="field.id" :document="document" :field="field" />
@@ -70,19 +70,19 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import WeaponDetails from '@/script/components/EditorComponents/WeaponDetails.vue';
 import { changeFor } from '@/script/modules/Gameplay';
-import { currentValue, fieldAt, targetOf } from '@/script/modules/WeaponData';
-import type { RefValue } from '@/script/modules/WeaponData';
-import { editWeapon, restoreField } from '@/script/modules/WeaponDocumentState';
+import { currentValue, fieldAt, restoreField, targetOf } from '@/script/modules/GameplayRecords';
+import type { RefValue } from '@/script/modules/GameplayRecords';
+import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import { describePress, modeOptions } from '@/script/modules/GunFields';
 import {
-	describePress,
 	fieldNumber,
 	fieldsOf,
 	isUsed,
-	modeOptions,
 	namedKeys,
 	stanceFields,
 	weaponField,
+	weaponValues,
 	zoomLevelCount
 } from '@/script/modules/WeaponFields';
 import type { Stance } from '@/script/modules/WeaponFields';
@@ -114,7 +114,7 @@ export default class WeaponSettings extends Vue {
 
 	get press() {
 		const shown = this.document.model!.primary && (this.part === 'weapon' || this.part === 'firing');
-		return shown ? describePress(this.document) : '';
+		return shown ? describePress(weaponValues(this.document)) : '';
 	}
 
 	get allFields() {
@@ -139,7 +139,7 @@ export default class WeaponSettings extends Vue {
 		return stanceFields(this.stance, this.stanceAimed);
 	}
 
-	// The modes after the default one, as the engine's Function::setFireMode reads them.
+	// The modes after the default one, as the game reads them.
 	get selectable(): number[] {
 		const modes = currentValue(this.document.model!.primary!, modeList);
 		return Array.isArray(modes) ? modes.map(Number) : [];
@@ -191,8 +191,8 @@ export default class WeaponSettings extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .sentence {
 	margin-bottom: 8px;

@@ -6,25 +6,12 @@
 				<div class="label">Brush</div>
 				<div class="value">
 					<span v-if="painting" class="painting">Painting</span>
-					<span v-else-if="checking" class="muted">Checking terrain...</span>
 					<span v-else>{{ strokeCount }} {{ strokeCount === 1 ? 'stroke' : 'strokes' }}</span>
 				</div>
 				<div class="action" :class="{ on: active }" @click="toggleActive">{{ active ? 'On' : 'Off' }}</div>
 			</div>
-			<div v-if="warning" class="warning" :class="{ flash: flashing }">
-				<div>{{ warning }}</div>
-				<div v-if="serverFrozen" class="warning-actions">
-					<span v-if="boot">Armed: "{{ boot.projectName }}" loads with the next server start.</span>
-					<div
-						v-if="project !== null && (!boot || boot.id !== project)"
-						class="action"
-						@click="armBoot(project)"
-					>
-						Load this project at the next server start
-					</div>
-					<span v-if="project === null">Save the project first (File &gt; Save as).</span>
-					<div v-if="boot" class="action" @click="armBoot(-1)">Disarm</div>
-				</div>
+			<div v-if="testing" class="warning">
+				You can't change terrain during a Test Build. Choose Return to Editing first.
 			</div>
 		</div>
 
@@ -82,7 +69,7 @@
 			</div>
 			<div v-if="op === 'flatten'" class="field">
 				<div class="label">Flatten to</div>
-				<div class="choice" :class="{ active: target === null }" @click="setTarget(null)">First press</div>
+				<div class="choice" :class="{ active: target === null }" @click="setTarget(null)">Where you click</div>
 				<div class="choice" :class="{ active: target !== null }" @click="useTargetElevation">Elevation</div>
 				<template v-if="target !== null">
 					<input
@@ -95,7 +82,7 @@
 					<span class="unit">m</span>
 				</template>
 			</div>
-			<div class="hint">LMB paint, Shift inverts raise and lower, 1-4 tool, Esc exit</div>
+			<div class="hint">Left mouse paints. Shift swaps raise and lower. 1-4 choose a tool. Esc leaves.</div>
 
 			<div class="section-title">
 				Visual Layers
@@ -109,7 +96,7 @@
 					<div class="label">Terrain</div>
 					<div class="value" :title="info.terrain.asset">{{ info.terrain.asset }}</div>
 				</div>
-				<div v-if="!layers.length" class="hint">No visual layers were read from this terrain.</div>
+				<div v-if="!layers.length" class="hint">This terrain has no visual layers.</div>
 				<div
 					v-for="layer in layers"
 					:key="layer.index"
@@ -137,11 +124,11 @@
 					</div>
 				</div>
 				<div v-if="info.paint !== true" class="hint">
-					{{ reason('paint', 'Layer painting is not available on this level.') }}
+					{{ reason('paint', "Layers of this level can't be painted.") }}
 				</div>
 
 				<div v-if="op === 'paint' && paintLayer === 0" class="caution">
-					This layer is the ground under all others. Erase the others to show it.
+					This layer lies under all others. Erase those to show it.
 				</div>
 
 				<div class="section-title">
@@ -164,12 +151,12 @@
 							:value="item.shown.toLowerCase()"
 							:options="textureOptions(item.shown)"
 							:note="textureNote(item.texture)"
-							@open="readLoadedTextures"
+							@open="readTextureChoices"
 							@input="changeTexture(item, $event)"
 						/>
 						<template v-for="entry in item.entries">
 							<div :key="entry.scale" class="field">
-								<div class="label">One repeat</div>
+								<div class="label">Tile size</div>
 								<input
 									class="number"
 									type="text"
@@ -189,7 +176,7 @@
 				<div v-if="layerTextures.pending" class="hint">Working on the textures...</div>
 				<div v-else-if="layerTextures.error" class="error">{{ layerTextures.error }}</div>
 				<div v-else-if="paintLayer === null" class="hint">Select a layer to see its textures.</div>
-				<div v-else-if="!shownTextures.length" class="hint">This layer repeats no textures of its own.</div>
+				<div v-else-if="!shownTextures.length" class="hint">This layer has no textures of its own.</div>
 
 				<div class="section-title">Color</div>
 				<div v-if="info.color === true" class="field">
@@ -198,12 +185,12 @@
 					<div class="action" :class="{ on: op === 'color' }" @click="setOp('color')">Paint color</div>
 				</div>
 				<div v-else class="hint">
-					{{ reason('color', 'Color painting is not available on this level.') }}
+					{{ reason('color', 'This level has no color to paint.') }}
 				</div>
 				<div v-if="op === 'color'" class="hint">Shift erases painted color.</div>
 
 				<div class="section-title">Physical Materials</div>
-				<div v-if="!materials.length" class="hint">No physical materials were read from this terrain.</div>
+				<div v-if="!materials.length" class="hint">This terrain has no physical materials.</div>
 				<div
 					v-for="(index, place) in materials"
 					:key="index"
@@ -225,16 +212,16 @@
 					</div>
 				</div>
 				<div v-if="info.material !== true" class="hint">
-					{{ reason('material', 'Physical material painting is not available on this level.') }}
+					{{ reason('material', "Physical materials of this level can't be painted.") }}
 				</div>
 				<div v-if="op === 'paint' && layerHidden" class="caution">
-					The selected layer does not show here. This map has no shader that draws it together with the layers
-					that are here.
+					The selected layer can't show here, because this level can't draw it together with the layers that
+					are already here.
 				</div>
 				<div v-else-if="op === 'paint'" class="hint">Shift erases a layer.</div>
 				<div v-if="op === 'material'" class="hint">
-					The look of the ground stays the same. Footsteps, bullet impacts and craters change at once. An
-					outline in the color of the material shows where it is painted.
+					Changes footsteps, bullet impacts and craters, but not how the ground looks. The outline in its
+					color shows where it's painted.
 				</div>
 			</template>
 
@@ -247,7 +234,7 @@
 							{{ exported.width }} x {{ exported.height }}, {{ range(exported) }} to {{ exported.path }}
 						</span>
 						<span v-else-if="!canExport" class="muted">{{
-							reason('export', 'Export is not available.')
+							reason('export', "Export isn't available.")
 						}}</span>
 					</div>
 					<div class="action" :class="{ disabled: !canExport || busy }" @click="exportHeightmap">Export</div>
@@ -266,10 +253,9 @@
 						Preview
 					</div>
 				</div>
-				<div v-if="!canImport" class="hint">{{ reason('import', 'Import is not available.') }}</div>
+				<div v-if="!canImport" class="hint">{{ reason('import', "Import isn't available.") }}</div>
 				<div v-else-if="!preview" class="hint">
-					Raw 16-bit .r16 files, with the .json sidecar from an export, in {{ HEIGHTMAP_FOLDER }} on the
-					server.
+					Put a 16-bit .r16 file and the .json file from its export in {{ HEIGHTMAP_FOLDER }} on the server.
 				</div>
 				<div v-if="preview" class="import-preview">
 					<div>
@@ -277,10 +263,10 @@
 					</div>
 					<div v-if="preview.changedSamples !== undefined">{{ preview.changedSamples }} samples change</div>
 					<div v-if="preview.coverage === 'mismatch'" class="caution">
-						The file does not cover the terrain bounds exactly.
+						The file doesn't cover exactly the area of the terrain.
 					</div>
 					<div v-if="preview.outOfRange" class="caution">
-						{{ preview.outOfRange }} samples are out of the native height range.
+						{{ preview.outOfRange }} samples are too high or too low for this terrain.
 					</div>
 					<div v-for="(text, index) in preview.warnings || []" :key="index" class="caution">{{ text }}</div>
 					<div class="field">
@@ -291,7 +277,7 @@
 					</div>
 				</div>
 			</template>
-			<div v-else class="hint">Needs a level with terrain.</div>
+			<div v-else class="hint">This level has no terrain.</div>
 			<div v-if="busy" class="hint">Working...</div>
 			<div v-if="requestError" class="error">{{ requestError }}</div>
 			<div v-if="imported" class="hint">{{ imported }}</div>
@@ -332,19 +318,21 @@ import {
 import { ITerrainStroke, OP_NAMES, TerrainStrokeCommand } from '@/script/commands/TerrainStrokeCommand';
 import {
 	ILayerTextures,
+	LayerTextureChange,
 	LayerTextureCommand,
 	layerTextures,
-	readLoadedTextures,
+	readGroundTextures,
 	requestLayerTextures,
 	textureTitle,
 	textureUse
 } from '@/script/modules/LayerTextures';
+import type { CatalogItem } from '@/script/modules/AssetCatalog';
 import { liveShaders } from '@/script/modules/AssetSession';
 import { texturePreview } from '@/script/modules/ShaderTextures';
 import { openShader } from '@/script/modules/SurfaceLibrary';
-import { RequestBootProjectMessage } from '@/script/messages/MessagesIndex';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import { FILE, authorFiles, folderNotes, readAuthorFiles } from './Weapon/AuthorFiles';
 import Picker from './Weapon/WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './Weapon/WeaponAmmunitionPicker.vue';
 import Slider from '@/script/components/widgets/Slider.vue';
@@ -400,17 +388,7 @@ export default class TerrainDocument extends Vue {
 	strokes: ITerrainStroke[] = [];
 	strokesShown = STROKES_SHOWN;
 	selectedStroke: string | null = null;
-	clientLive: boolean | null = null;
-	serverLive: boolean | null = null;
-	clientFrozen = false;
-	serverFrozen = false;
 	layerHidden = false;
-	levelLoads = 0;
-	serverLevelLoads = 0;
-	projectCount: number | null = null;
-	boot: { id: number; projectName: string } | null = null;
-	project: number | null = null;
-	flashing = false;
 	ops = TERRAIN_OPS;
 	materialColor = materialColor;
 	testing = false;
@@ -420,7 +398,6 @@ export default class TerrainDocument extends Vue {
 	layerTextures = layerTextures;
 	textureTitle = textureTitle;
 	openShader = openShader;
-	readLoadedTextures = readLoadedTextures;
 
 	info: ITerrainReply | null = null;
 	infoError = '';
@@ -431,9 +408,8 @@ export default class TerrainDocument extends Vue {
 	preview: ITerrainReply | null = null;
 	imported = '';
 
-	private flashTimer: any = null;
 	private texturesTimer: any = null;
-	private boundChanged = this.onBrushChanged.bind(this);
+	private boundChanged = this.sync.bind(this);
 	private boundStrokes = this.onStrokes.bind(this);
 	private boundLevel = this.onLevelLoaded.bind(this);
 
@@ -486,6 +462,7 @@ export default class TerrainDocument extends Vue {
 		this.selectMaterial(null);
 		layerTextures.entries = [];
 		layerTextures.loaded = null;
+		layerTextures.catalog = null;
 		if (this.shown) {
 			this.readInfo();
 			this.readTextures();
@@ -532,24 +509,40 @@ export default class TerrainDocument extends Vue {
 		return [...textures, ...layers].join(', ');
 	}
 
-	/** The loaded textures with color and the ones with other data. */
-	get pickerOptions(): PickerOption[][] {
-		return [true, false].map((color) =>
-			(layerTextures.loaded || [])
-				.filter((item) => item.color === color)
-				.map(({ name }) => ({
-					key: name.toLowerCase(),
-					label: textureTitle(name),
-					title: name,
-					picture: texturePreview(name)
-				}))
-		);
+	readTextureChoices() {
+		readGroundTextures();
+		readAuthorFiles('ground').catch(() => undefined);
 	}
 
-	/** The textures that hold the same kind of data as the one that the ground shows. */
+	/** The textures that the level loads, then the ground textures of the other maps. */
+	get pickerOptions(): PickerOption[] {
+		const loaded = (layerTextures.loaded || []).map((name) => ({
+			key: name.toLowerCase(),
+			label: textureTitle(name),
+			title: name,
+			picture: texturePreview(name)
+		}));
+		const keys = new Set(loaded.map(({ key }) => key));
+		const others = (layerTextures.catalog || [])
+			.filter(({ name }) => !keys.has(name.toLowerCase()))
+			.map(({ name, source }) => ({
+				key: name.toLowerCase(),
+				label: textureTitle(name),
+				title: name,
+				detail: source.split('/').pop()!.toUpperCase()
+			}));
+		return [...loaded, ...others];
+	}
+
+	/** The author's pictures, then the textures with the same use as the one that the ground shows. */
 	textureOptions(shown: string): PickerOption[] | null {
 		if (!layerTextures.loaded) return null;
-		return this.pickerOptions.find((options) => options.some(({ key }) => key === shown.toLowerCase())) || [];
+		const pictures = (authorFiles.ground || []).map((name) => ({
+			key: FILE + name,
+			label: name,
+			detail: 'your file'
+		}));
+		return [...pictures, ...this.pickerOptions.filter(({ title }) => textureUse(title!) === textureUse(shown))];
 	}
 
 	/** A texture changes at all its sizes and in all layers that show it. */
@@ -558,18 +551,36 @@ export default class TerrainDocument extends Vue {
 		for (const entry of layerTextures.entries.filter((item) => item.textures.includes(texture))) {
 			entry.layers.forEach((index) => layers.add(index));
 		}
-		return 'Changes ' + Array.from(layers, this.layerName).join(', ') + '.';
+		const note = 'Changes ' + Array.from(layers, this.layerName).join(', ') + '. ' + folderNotes.ground;
+		return layerTextures.catalog ? note : note + ' The list is still loading textures of other maps.';
+	}
+
+	/** The catalog item of a texture that the level does not load. */
+	missingTexture(texture: string): CatalogItem | undefined {
+		const isTexture = (name: string) => name.toLowerCase() === texture.toLowerCase();
+		if (layerTextures.loaded!.some(isTexture)) return undefined;
+		return layerTextures.catalog?.find(({ name }) => isTexture(name));
 	}
 
 	changeTexture({ texture, shown }: ITextureRow, key: string) {
-		const { name } = layerTextures.loaded!.find((item) => item.name.toLowerCase() === key)!;
 		if (key === shown.toLowerCase()) return;
+		const change = (replacement: string): LayerTextureChange => ({
+			textures: [texture],
+			replacement,
+			item: this.missingTexture(replacement)
+		});
+		let title: string;
+		let next: LayerTextureChange;
+		if (key.startsWith(FILE)) {
+			title = key.slice(FILE.length);
+			next = { textures: [texture], picture: title, use: textureUse(texture) };
+		} else {
+			const name = this.pickerOptions.find((option) => option.key === key)!.title!;
+			title = textureTitle(name);
+			next = change(name);
+		}
 		window.editor.execute(
-			new LayerTextureCommand(
-				'Change ' + textureTitle(shown) + ' to ' + textureTitle(name),
-				{ textures: [texture], replacement: name },
-				{ textures: [texture], replacement: shown }
-			)
+			new LayerTextureCommand('Change ' + textureTitle(shown) + ' to ' + title, next, change(shown))
 		);
 	}
 
@@ -689,7 +700,7 @@ export default class TerrainDocument extends Vue {
 		if (!reply) return;
 		window.editor.execute(new TerrainStrokeCommand(reply.stroke));
 		this.preview = null;
-		this.imported = reply.message || 'Heightmap import added. It applies when the project is built.';
+		this.imported = reply.message || 'Heightmap added. It shows in the mod after you build.';
 	}
 
 	selectLayer(index: number | null) {
@@ -712,10 +723,6 @@ export default class TerrainDocument extends Vue {
 
 	toggleActive() {
 		window.editor.terrainBrush.toggle();
-	}
-
-	armBoot(projectId: number) {
-		window.vext.SendMessage(new RequestBootProjectMessage(projectId));
 	}
 
 	private onStrokes() {
@@ -765,61 +772,7 @@ export default class TerrainDocument extends Vue {
 		this.painting = brush.isPainting;
 		this.testing = brush.testing;
 		this.selectedStroke = brush.selectedStroke;
-		const status = brush.status;
-		this.clientLive = status.clientLive;
-		this.serverLive = status.serverLive;
-		this.clientFrozen = status.clientFrozen;
-		this.serverFrozen = status.serverFrozen;
-		this.layerHidden = status.layerHidden;
-		this.levelLoads = status.levelLoads;
-		this.serverLevelLoads = status.serverLevelLoads;
-		this.projectCount = status.projectCount;
-		this.boot = status.boot;
-		this.project = status.project;
-	}
-
-	private onBrushChanged(change?: any) {
-		this.sync();
-		if (change && change.refused) {
-			this.flashing = true;
-			clearTimeout(this.flashTimer);
-			this.flashTimer = setTimeout(() => (this.flashing = false), 600);
-		}
-	}
-
-	/** The game measures whether terrain edits take on this level for each realm. */
-	get checking(): boolean {
-		return !this.clientFrozen && !this.serverFrozen && (this.clientLive !== true || this.serverLive !== true);
-	}
-
-	/** Why painting is off: VU applies terrain edits only on the first level a game process loads. */
-	get warning(): string {
-		if (this.testing) {
-			return 'The brush is off while a Test Build runs. Return to Editing to change the terrain.';
-		}
-		const pending =
-			this.projectCount !== null
-				? ' The loaded project has ' +
-				  this.projectCount +
-				  ' terrain stroke(s) that the server does not have. They stay saved with the project and apply when the server starts with it.'
-				: '';
-		if (this.serverFrozen) {
-			return (
-				'Terrain painting is off: the server can no longer change its terrain. VU applies terrain edits only on the first level a server process loads, and this one has loaded ' +
-				this.serverLevelLoads +
-				'.' +
-				pending +
-				' To edit terrain again, load the project at the next server start, restart the server and rejoin with a freshly started game.'
-			);
-		}
-		if (this.clientFrozen) {
-			return (
-				'Terrain painting is off for you: your game can no longer change or show terrain edits. It has loaded ' +
-				this.levelLoads +
-				' levels. The server and the other players are not affected. Restart your game and rejoin to edit terrain.'
-			);
-		}
-		return '';
+		this.layerHidden = brush.layerHidden;
 	}
 
 	get radiusText(): string {
@@ -1175,15 +1128,6 @@ export default class TerrainDocument extends Vue {
 	color: #ffd9a0;
 	font-size: 11px;
 	line-height: 1.35;
-}
-.warning.flash {
-	background-color: rgba(220, 120, 20, 0.75);
-}
-.warning-actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	margin-top: 4px;
 }
 .hint {
 	padding: 4px 0;

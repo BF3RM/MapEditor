@@ -104,7 +104,7 @@ end
 -- Stops the handler. GameplayEdits takes back what it did and shows the reason.
 local function m_Check(p_Result, p_Error)
 	if p_Result == nil then
-		error({ reason = p_Error or 'The weapon data could not be changed.' }, 0)
+		error({ reason = p_Error or 'The weapon data couldn\'t be changed.' }, 0)
 	end
 
 	return p_Result
@@ -320,7 +320,7 @@ local function m_Off(p_Notes, p_Part)
 end
 
 ---The weapon's lists of attachments. An op changes them here and m_SaveLists writes them, since every write of a
----reference makes WeaponRecords walk the weapon's records again.
+---reference makes GameplayRecords walk the weapon's records again.
 local function m_Lists(p_Op, p_Data)
 	local s_Customization = m_Check(p_Op:Get(p_Data, 'Customization'))
 	local s_Lists = {}
@@ -366,7 +366,7 @@ local function m_FindList(p_Lists, p_Unlock, p_Note)
 end
 
 local function m_ListOf(p_Lists, p_Unlock, p_Note)
-	return m_Check(m_FindList(p_Lists, p_Unlock, p_Note), 'This weapon does not have that attachment.')
+	return m_Check(m_FindList(p_Lists, p_Unlock, p_Note), 'This weapon doesn\'t have that attachment.')
 end
 
 ---The note of an attachment, added when it has none. The list it is in becomes the weapon's own.
@@ -704,7 +704,7 @@ local function m_CopyModifiers(p_Op, p_Weapon, p_Data, p_Unlock, p_Modifiers)
 		m_KeepLaunchers(p_Op, p_Weapon, p_Data, s_Type)
 
 		if s_Type == 'WeaponSoundModifier' then
-			m_Check(WeaponSounds:Keep(p_Op, p_Weapon, l_Modifier))
+			m_Check(WeaponSounds:Keep(p_Op, p_Weapon, l_Modifier, 'Sound'))
 		end
 	end
 end
@@ -981,7 +981,7 @@ local function m_GiveModel(p_Op, p_Weapon, p_Data, p_Notes, p_Unlock, p_Model)
 		return nil
 	elseif p_Model.imported ~= nil then
 		m_AddModel(p_Op, p_Weapon, p_Data, p_Notes, p_Unlock, m_Check(WeaponModels:Find(p_Model.imported),
-			'The project does not have this model.'), p_Model.transform)
+			'The project doesn\'t have this model.'), p_Model.transform)
 		return nil
 	end
 
@@ -1253,12 +1253,12 @@ function WeaponAttachments:Others(p_Op, p_Args)
 		local s_Attachments = {}
 		local s_Game = {}
 
-		for _, l_Unlock in ipairs(WeaponRecords:Unlocks()) do
+		for _, l_Unlock in ipairs(GameplayRecords:Unlocks()) do
 			if GameplayEdits:EntryOf(l_Unlock.instance) == nil then
 				local s_Unlock = GameplayEdits:FindUnlock(l_Unlock)
 
 				if s_Unlock ~= nil then
-					table.insert(s_Game, { reference = l_Unlock, unlock = s_Unlock, name = WeaponRecords:WeaponName(l_Unlock),
+					table.insert(s_Game, { reference = l_Unlock, unlock = s_Unlock, name = GameplayRecords:WeaponName(l_Unlock),
 						identifier = s_Unlock.identifier })
 				end
 			elseif not m_Same(l_Unlock, p_Args.weapon) then
@@ -1268,7 +1268,7 @@ function WeaponAttachments:Others(p_Op, p_Args)
 				for _, l_Note in ipairs(s_Notes) do
 					if l_Note.custom then
 						table.insert(s_Attachments, { unlock = l_Note.unlock, weapon = l_Unlock, name = l_Note.name,
-							type = m_TypeOf(s_Lists, l_Note, s_Notes), weapons = { { name = WeaponRecords:WeaponName(l_Unlock) } } })
+							type = m_TypeOf(s_Lists, l_Note, s_Notes), weapons = { { name = GameplayRecords:WeaponName(l_Unlock) } } })
 					end
 				end
 			end
@@ -1390,7 +1390,7 @@ function WeaponAttachments:CopyNotes(p_Op, p_Weapon, p_Source)
 
 			if l_Note.custom then
 				-- No record refers to a switched off attachment that has no model and changes nothing.
-				if m_Check(WeaponRecords:Graph(p_Weapon)).nodes[l_Note.unlock.instance] ~= nil then
+				if m_Check(GameplayRecords:Graph(p_Weapon)).nodes[l_Note.unlock.instance] ~= nil then
 					Own(l_Note.unlock)
 				else
 					s_Own[l_Note.unlock.instance] = m_Check(p_Op:Copy(l_Note.unlock, nil, p_Weapon.instance))
@@ -1553,7 +1553,7 @@ local function m_OwnObject(p_Op, p_Data, p_Unlock, p_Object)
 		end
 	end
 
-	return m_Check(s_Copy, 'The attachment does not show this object.')
+	return m_Check(s_Copy, 'The attachment doesn\'t show this object.')
 end
 
 ---Moves the attachment. An attachment that was off because of another model is switched on, also without objects, which
@@ -1625,7 +1625,7 @@ local function m_StartAsWeapon(p_Op, p_Weapon, p_Data, p_Modifier, p_Type, p_Fir
 	end
 
 	if p_Type == 'WeaponSoundModifier' then
-		m_Check(WeaponSounds:Keep(p_Op, p_Weapon, p_Modifier))
+		m_Check(WeaponSounds:Keep(p_Op, p_Weapon, p_Modifier, 'Sound'))
 	end
 end
 
@@ -1738,7 +1738,7 @@ function WeaponAttachments:Change(p_Op, p_Args)
 		end
 
 		if not MODIFIERS[p_Args.modifier] then
-			m_Check(nil, 'An attachment cannot change that.')
+			m_Check(nil, 'Attachments can\'t change this value.')
 		end
 
 		local s_Modifier, s_Entry, s_Index = m_Modifier(p_Op, p_Args.weapon, s_Data, p_Args.unlock, p_Args.modifier, s_HasValues)
@@ -1908,7 +1908,7 @@ function WeaponAttachments:ImportReticle(_, p_Args, p_Player)
 
 		-- The header of a PNG file has its size.
 		local s_Data = AssetCompiler:Read(s_File.handle)
-		m_Check(s_Data:sub(2, 4) == 'PNG' or nil, s_File.name .. ' is not a PNG picture.')
+		m_Check(s_Data:sub(2, 4) == 'PNG' or nil, s_File.name .. ' isn\'t a PNG picture.')
 		local s_Width, s_Height = string.unpack('>I4I4', s_Data, 17)
 		local s_X = s_Width / s_Height / 2
 
@@ -1943,7 +1943,7 @@ function WeaponAttachments:SetReticle(p_Op, p_Args)
 		local s_Weapon = p_Args.weapon
 		local s_Data = m_Data(p_Op, s_Weapon)
 		local s_Notes = m_Notes(p_Op, s_Weapon)
-		local s_Model = m_Check(WeaponModels:Find(p_Args.model), 'The project does not have this reticle.')
+		local s_Model = m_Check(WeaponModels:Find(p_Args.model), 'The project doesn\'t have this reticle.')
 		m_SeparateObjects(p_Op, s_Weapon, s_Data, s_Notes, p_Args.unlock)
 
 		local s_Object = m_Reticle(p_Op, s_Data, p_Args.unlock)

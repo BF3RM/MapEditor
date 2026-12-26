@@ -25,10 +25,10 @@
 				<button
 					v-if="animation.view === 'firstPerson'"
 					:class="{ active: animation.eye }"
-					title="Look through the soldier's first person camera, as the player sees it"
+					title="See what the player sees"
 					@click="animation.eye = !animation.eye"
 				>
-					Eye view
+					Player's view
 				</button>
 				<button
 					:disabled="!!pending"
@@ -66,7 +66,7 @@
 		<div class="section">
 			<div class="row">
 				<strong class="grow">Actions</strong>
-				<span v-if="kind === 'weapon'" class="tag">Gameplay timings from the primary fire</span>
+				<span v-if="kind === 'weapon'" class="tag">Times of the primary fire</span>
 			</div>
 			<div class="row wrap">
 				<button
@@ -82,7 +82,7 @@
 				>
 				<span v-if="timingProblem" class="tag">{{ timingProblem }}</span>
 				<span v-if="kind === 'vehicle'" class="tag">
-					Vehicle actions show observed occupant controllers. Enter a seat and record.
+					To see vehicle motions, enter a seat and press Record.
 				</span>
 			</div>
 			<template v-if="selectedTiming">
@@ -113,8 +113,7 @@
 			</div>
 			<p v-if="!live.native" class="note">{{ liveProblem }}</p>
 			<p v-else-if="!samples.length" class="note">
-				Press Record, perform the action in game, then Stop. Each sample is one engine snapshot of the animation
-				controllers. Clips that start and end between samples are missed.
+				Press Record, do the action in the game, then press Stop. Very short clips can be missed.
 			</p>
 			<template v-if="samples.length">
 				<div class="row">
@@ -254,7 +253,13 @@
 
 			<div v-if="kind !== 'weapon'" class="section column">
 				<div class="row">
-					<strong class="grow">Clip candidates</strong>
+					<strong class="grow"
+						><span
+							class="explained"
+							title="Clips that this asset can play. The ones you recorded are marked."
+							>Clips</span
+						></strong
+					>
 					<button
 						:disabled="!!pending"
 						:title="'Rime inspect_animation of ' + (asset.row.source || asset.row).path"
@@ -263,10 +268,6 @@
 						{{ pending ? 'Inspecting...' : report ? 'Inspect again' : 'Inspect with Rime' }}
 					</button>
 				</div>
-				<p class="note">
-					Clips the asset references in the loaded level. Static data lists candidates, not the clips an
-					action plays. Observed clips are marked.
-				</p>
 				<template v-if="report">
 					<div class="row">
 						<InputPlaceholder :value="query" text="Filter clips">
@@ -479,7 +480,7 @@ export default class GameplayAnimation extends Vue {
 	// Live state
 
 	get liveProblem() {
-		return this.live.native ? '' : 'Recording needs VeniceEditor in game.';
+		return this.live.native ? '' : 'You can only record in the game.';
 	}
 
 	get liveSubject() {

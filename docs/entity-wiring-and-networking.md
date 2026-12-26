@@ -54,6 +54,12 @@ NetworkedClientAndServer`. `Levels/MP_001/Rush.txt` uses 12× `_Client`, 4× `_N
 e.g. `838548383 (Geometry)`, `-2001390482 (AlternativeSpawnPoints)`, `2099208964 (OnCaptured)`,
 `1043301209 (CaptureRadius)`.
 
+The game reads some links as one object, such as `Vehicle` of a `CharacterSpawnReferenceObjectData`, and all others as a list.
+A group passes a link on through its `inputLinks` and `outputLinks`. When a link to one object goes on to two of them in a
+group, the game ends as soon as it reads the link, often at level load. `SingleLinks` has the list of these links. The editor
+refuses such a link when it is made, and the build refuses a project with one. No blueprint of the game has it: none of its
+43 899 links does this.
+
 ### 1.2 Where gameplay wiring lives — prefab-internal vs level bus
 
 This distinction is why "I spawned a flag and nothing happens".
@@ -122,6 +128,10 @@ Searched for and **not found**: any ROD/GameObjectData field expressing client-o
 `StreamRealm` is uniformly `StreamRealm_None` across `Buildings` / `FX` / `Extra` in MP_001, and
 `alwaysCreateEntityBusClient` / `Server` track together (`True/True` for `Conquest` and `MP_001`,
 `False/False` for `Buildings` and `CapturePointPrefab`) — neither expresses realm exclusivity.
+
+`alwaysCreateEntityBusServer` keeps a group on the server that has nothing with an entity of its own, such as a group with
+only spawn points. Without it the server stops when a spawner of another group uses such a spawn point. No level of the
+game has such a group. `EbxEdits.Write` sets the flag when a change reaches a group with an interface and a spawn point.
 
 Realm exclusivity in Frostbite comes from the runtime entity **type** and from **bundle membership**,
 not from a field on the ROD. MapEditor's guid-diff handshake between realms is therefore a

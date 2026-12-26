@@ -22,6 +22,7 @@
 			</div>
 			<FilePicker
 				label="Picture"
+				hint="256 x 64 pixels works best."
 				folder="images"
 				:current="pictureName"
 				:value="menu.image ? '' : menu.picture ? menu.picture.instance : 'source'"
@@ -30,15 +31,13 @@
 				@input="setPicture"
 				@file="setMenu({ picture: undefined, image: $event })"
 			/>
-			<div v-if="menu.image" class="muted">
-				The built mod shows this file, best with 256 x 64 pixels. Here you see the picture of {{ sourceName }}.
-			</div>
+			<div v-if="menu.image" class="muted">You only see your picture in the built mod.</div>
 		</template>
 
 		<div class="section">Loadouts</div>
 		<div v-if="error" class="note">{{ error }}</div>
 		<div v-else-if="loaded && !assigned.length" class="muted">
-			In no loadout of this mode. Players cannot choose it in the deployment screen.
+			Players can't choose this weapon yet. Add it to a loadout.
 		</div>
 		<div v-for="item in assigned" :key="item.id" class="line">
 			<div class="grow">{{ item.label }}</div>
@@ -61,11 +60,10 @@
 				<div class="label">Choice</div>
 				<SelectMenu class="grow" :value="replaced" :options="replaceOptions" @input="replaced = $event" />
 			</div>
-			<div v-if="mustReplace" class="muted">The game's menu has no list for this slot.</div>
+			<div v-if="mustReplace" class="muted">The deployment screen has no list for this slot.</div>
 			<div class="muted">{{ affected }}</div>
 			<div v-if="shiftsGadgets" class="note">
-				Players who saved a gadget for this class can get another one, because the game saves its position in
-				the list.
+				Players with a saved gadget may get a different one, because the game saves its place in the list.
 			</div>
 			<div class="line">
 				<div class="button primary" :class="{ off: isAssigned }" @click="assign">
@@ -136,10 +134,6 @@ interface MenuText {
 // The menu shows this list of a class before its other gadgets.
 const firstGadgets = 4;
 
-// The menu shows a description for these and hides it for all other weapons. They have a UIKitItemDescription.
-const described =
-	/^weapons\/(m67|gadgets\/(ammobag|c4|claymore|defibrillator|eodbot|m15|m224|mav|medicbag|radiobeacon|repairtool|soflam|t-ugs))\//;
-
 // USAssault and USAssault_xp4 as US Assault.
 function words(name: string) {
 	return name
@@ -177,10 +171,7 @@ export default class WeaponLoadout extends Vue {
 
 	// A copy, also one of another new weapon, is in the partition of the game's weapon.
 	get hasDescription() {
-		return this.weapons.some(
-			(weapon) =>
-				weapon.origin !== 'project' && weapon.partition === this.row.partition && described.test(weapon.path)
-		);
+		return this.weapons.some((weapon) => weapon.partition === this.row.partition && weapon.hasDescription);
 	}
 
 	get menu(): MenuText {
@@ -276,7 +267,7 @@ export default class WeaponLoadout extends Vue {
 			this.loaded = true;
 			this.error = '';
 		} catch (error) {
-			this.error = 'Could not read the loadouts: ' + errorText(error);
+			this.error = "Couldn't read the loadouts: " + errorText(error);
 		}
 	}
 
@@ -364,7 +355,7 @@ export default class WeaponLoadout extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .section {
 	margin: 12px 0 4px;

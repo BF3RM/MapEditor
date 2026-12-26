@@ -35,7 +35,8 @@ function emptyDraft() {
 		connections: [] as string[][],
 		graphs: {} as Record<string, MaterialGraph>,
 		slots: {} as Record<string, { material: string; name: string }>,
-		animation: { states: [], transitions: [], initial: '' } as AnimationGraph
+		animation: { states: [], transitions: [], initial: '' } as AnimationGraph,
+		heat: {} as Record<string, number>
 	};
 }
 
@@ -49,6 +50,9 @@ export interface SlotConflict {
 	// Blender has no such slot any more.
 	removed: boolean;
 }
+
+// The heat of a material before the author changes it, as in Rime.
+export const usualHeat = 0.5;
 
 export const scopes = { selection: 'Selection', model: 'Model', material: 'Every use' };
 
@@ -183,7 +187,7 @@ class AssetDocument {
 			const text = this.isReplaced(m)
 				? `Blender has the material ${m.name} here now. The slot keeps your changes of ${slots[m.id].name}.`
 				: m.textureError
-				? 'Blender could not export the image: ' +
+				? "Blender couldn't export the image: " +
 				  m.textureError.replace(/\.?$/, '.') +
 				  (m.lastTexture ? ' The slot keeps the last one.' : '')
 				: m.lastTexture && scopes[m.id]
@@ -260,7 +264,7 @@ class AssetDocument {
 			return (at ? at + ': ' : '') + this.diagnostic.message;
 		}
 		if (!session.owner) return 'Viewing the shared asset';
-		if (!this.canEdit) return 'Select where to apply changes before editing the graph.';
+		if (!this.canEdit) return 'Choose what your changes apply to, then edit the graph.';
 		if (!this.nodes.length) return 'Select a clip and add a state.';
 		return this.graph
 			? 'Drag from a pin to connect. Right-click or Tab to add a node. Alt-click a pin to disconnect.'
@@ -480,6 +484,11 @@ class AssetDocument {
 			if (shared.colors) Vue.set(this.draft.colors, this.slot, JSON.parse(JSON.stringify(shared.colors)));
 		}
 		this.chooseSlot(this.slot);
+		this.save();
+	}
+	setHeat(value: number) {
+		if (!session.owner) return;
+		Vue.set(this.draft.heat, this.slot, value);
 		this.save();
 	}
 	setColor(node: ExpressionNode, value: number[]) {
@@ -721,7 +730,7 @@ class AssetDocument {
 			return '';
 		}
 		if (edit.kind === 'connect' || edit.kind === 'reconnect') {
-			if (edit.from === edit.to) return 'A state cannot transition to itself.';
+			if (edit.from === edit.to) return "A state can't transition to itself.";
 			if (edit.kind === 'connect') {
 				a.transitions.push({ from: edit.from, to: edit.to, input: 'Speed', op: '>', value: 0.5, blend: 0.2 });
 			} else {
@@ -742,7 +751,7 @@ class AssetDocument {
 			this.selection = this.selection.filter((id) => !edit.nodes.includes(id));
 		} else if (edit.kind === 'create') {
 			const clip = this.asset?.clips.find((c) => c.id === edit.action);
-			if (!clip) return 'Send named clips from Blender to create states.';
+			if (!clip) return 'Send clips from Blender to make states.';
 			const state: ClipState = { id: this.newId(), name: clip.name, clip: clip.id, x: edit.x, y: edit.y };
 			a.states.push(state);
 			if (!a.initial) a.initial = state.id;

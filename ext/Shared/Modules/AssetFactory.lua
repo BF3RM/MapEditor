@@ -40,6 +40,7 @@
 AssetFactory = class 'AssetFactory'
 
 local EbxEdits = require "__shared/EbxEdits"
+local SingleLinks = require "__shared/Modules/SingleLinks"
 local m_Logger = Logger("AssetFactory", false)
 
 -- Assets live in no engine partition (DatabasePartition cannot be constructed from Lua). Each asset is
@@ -158,6 +159,8 @@ function AssetFactory:Reset()
 	self.m_MemberKeys = {}
 	-- member instance guid (upper) -> the name that the author gave the member
 	self.m_MemberNames = {}
+	-- The variation (variation) that the recipe has for it. The level can lack that one (ObjectVariations).
+	self.m_MemberVariations = {}
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -222,7 +225,7 @@ function AssetFactory:Effective(p_Recipe, p_Depth, p_Recipes)
 	local s_Base = (p_Recipes or self.m_Recipes)[p_Recipe.base]
 
 	if s_Base == nil then
-		return nil, nil, 'variant base ' .. tostring(p_Recipe.base) .. ' is not a known prefab'
+		return nil, nil, 'variant base ' .. tostring(p_Recipe.base) .. ' isn\'t a known prefab'
 	end
 
 	local s_Members, s_Connections, s_Err = self:Effective(s_Base, p_Depth + 1, p_Recipes)
@@ -322,7 +325,7 @@ end
 ---from a runtime blueprint (docs/bake-pipeline.md section 11, Placeholders). A reference cannot hold edits of its blueprint.
 function AssetFactory:BuildRefusal(p_Member)
 	if p_Member.blueprint.asset ~= nil then
-		return 'A prefab has no inputs and outputs, so a wire cannot end at ' .. tostring(p_Member.label or p_Member.blueprint.asset) .. '.'
+		return 'A prefab has no inputs and outputs, so a wire can\'t end at ' .. tostring(p_Member.label or p_Member.blueprint.asset) .. '.'
 	end
 
 	local s_Blueprint, s_Err = self:ResolveMemberBlueprint(p_Member.blueprint, 0)
@@ -334,11 +337,11 @@ function AssetFactory:BuildRefusal(p_Member)
 	local s_Name = tostring(p_Member.label or s_Blueprint.name)
 
 	if s_Blueprint:Is('VehicleBlueprint') then
-		return 'A wire cannot end at the vehicle ' .. s_Name .. '. Add a VehicleSpawnReferenceObjectData for it and wire that.'
+		return 'A wire can\'t end at the vehicle ' .. s_Name .. '.'
 	elseif Placeholders:IsPlaceholderBlueprint(s_Blueprint.name) then
-		return 'A wire cannot end at ' .. s_Name .. ', because the editor cannot run this part of a game mode.'
+		return 'A wire can\'t end at ' .. s_Name .. ', because it belongs to a game mode.'
 	elseif p_Member.isEnabled == false or next(p_Member.overrides or {}) ~= nil or next(p_Member.parts or {}) ~= nil then
-		return 'A wire cannot end at ' .. s_Name .. ', because the prefab hides it or changes its values. Reset it first.'
+		return 'A wire can\'t end at ' .. s_Name .. ', because the prefab hides it or changes its values. Reset it first.'
 	end
 
 	return nil
@@ -471,7 +474,8 @@ function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth, p_IsPreview)
 	end
 
 	if s_DC == nil then
-		return nil, 'blueprint ' .. tostring(p_Ref.name or p_Ref.instanceGuid) .. ' is not loaded on this realm'
+		return nil, 'This level and game mode don\'t have ' .. tostring(p_Ref.name or p_Ref.instanceGuid) ..
+			'. Another map, game mode or mod may have it.'
 	end
 
 	if not s_DC:Is('Blueprint') then
@@ -526,7 +530,13 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	end
 
 	if not s_IsReference and not s_New:Is('GameObjectData') then
-		return nil, s_TypeName .. ' is not a GameObjectData; a prefab member must be one'
+		return nil, s_TypeName .. ' isn\'t a GameObjectData; a prefab member must be one'
+	end
+
+	-- A spawner takes its place from the reference that places its blueprint, and the clients need network ids for both.
+	-- A prefab that the editor places has neither, so the clients stop when the first vehicle comes.
+	if s_New:Is('SpawnReferenceObjectData') then
+		return nil, 'Prefabs can\'t have spawners. Add a place for the vehicle in the vehicle editor.'
 	end
 
 	-- Stock members of a prefab carry their position in the blueprint (0 is the blueprint, members
@@ -557,20 +567,12 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 		s_New.isPropertyConnectionTarget = Realm.Realm_None
 		s_New.excluded = false
 
-		if p_Member.variation ~= nil and p_Member.variation ~= 0 then
-			-- objectVariation is a reference to an ObjectVariation asset; the editor carries the name
-			-- hash. Resolve the asset by hash through InstanceParser when it knows it.
-			pcall(function()
-				local s_Name = InstanceParser.m_ObjectVariations[p_Member.variation]
+		-- The editor has the hash, and objectVariation is a reference.
+		local s_Shown = ObjectVariations.Shown(s_Blueprint, p_Member.variation or 0)
+		local s_Variation = InstanceParser:FindVariation(s_Shown)
 
-				if s_Name ~= nil then
-					local s_Var = ResourceManager:SearchForDataContainer(s_Name)
-
-					if s_Var ~= nil then
-						s_New.objectVariation = ObjectVariation(s_Var)
-					end
-				end
-			end)
+		if s_Variation then
+			s_New.objectVariation = ObjectVariation(s_Variation)
 		end
 	else
 		-- The realm the entity is built in (the same per-type constants as a runtime component add).
@@ -612,6 +614,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	self.m_MemberGuids[s_Guid:upper()] = tostring(p_VersionGuid):upper()
 	self.m_MemberKeys[s_Guid:upper()] = tostring(p_Member.key):upper()
 	self.m_MemberNames[s_Guid:upper()] = p_Member.label
+	self.m_MemberVariations[s_Guid:upper()] = p_Member.variation or 0
 
 	return s_New
 end
@@ -693,7 +696,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		local s_DC, s_MemberErr = self:BuildMember(s_VersionGuid, l_Member, i, s_Pins, p_Depth, p_IsPreview)
 
 		if s_DC == nil then
-			return nil, 'member ' .. tostring(l_Member.key) .. ': ' .. tostring(s_MemberErr)
+			return nil, 'Part ' .. tostring(l_Member.label or l_Member.key) .. ': ' .. tostring(s_MemberErr)
 		end
 
 		s_ByKey[tostring(l_Member.key):upper()] = s_DC
@@ -710,7 +713,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		local s_Target = s_ByKey[tostring(l_C.target):upper()]
 
 		if s_Source == nil or s_Target == nil then
-			return nil, 'connection ' .. i .. ' names a member the prefab does not have'
+			return nil, 'connection ' .. i .. ' names a member the prefab doesn\'t have'
 		end
 
 		local s_Ok, s_ConnErr = pcall(function()
@@ -756,10 +759,25 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		end
 	end
 
+	local s_Problem = SingleLinks.Problem({ s_Blueprint })
+
+	if s_Problem ~= nil then
+		return nil, s_Problem
+	end
+
 	if #s_Connections > 0 then
 		s_Blueprint.interfaceHasConnections = ME_CONFIG.ASSET_INTERFACE_HAS_CONNECTIONS ~= false
 	end
 
+	local s_Needed = {}
+
+	for _, l_Member in ipairs(s_Blueprint.objects) do
+		if l_Member:Is('ReferenceObjectData') then
+			table.insert(s_Needed, EbxEdits.Reference(ReferenceObjectData(l_Member).blueprint))
+		end
+	end
+
+	EbxEdits.JoinGameMode(s_Blueprint, s_Needed)
 	self:Anchor(s_VersionGuid, s_Blueprint, s_Pins)
 
 	self.m_Built[s_VersionGuid] = s_Blueprint
@@ -886,6 +904,10 @@ end
 
 function AssetFactory:MemberNameOf(p_Guid)
 	return p_Guid ~= nil and self.m_MemberNames[tostring(p_Guid):upper()] or nil
+end
+
+function AssetFactory:MemberVariationOf(p_Guid)
+	return self.m_MemberVariations[tostring(p_Guid):upper()]
 end
 
 ---The version guid whose build made the container with this guid (the blueprint itself, a member, or

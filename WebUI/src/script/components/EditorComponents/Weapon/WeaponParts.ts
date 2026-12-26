@@ -1,10 +1,10 @@
 import type { VueConstructor } from 'vue';
 import { getFilename } from '@/script/modules/Utils';
-import { changesIn } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState, WeaponPartId } from '@/script/modules/WeaponDocumentState';
-import { fieldNumber, modeOptions, partChanged, shortNumber, zoomLevelCount } from '@/script/modules/WeaponFields';
+import { modeOptions, shortNumber } from '@/script/modules/GunFields';
+import { fieldNumber, partChanged, zoomLevelCount } from '@/script/modules/WeaponFields';
 import { fireModes } from '@/script/modules/WeaponTiming';
-import { roundOf } from './WeaponAmmunition';
+import { roundOf } from '@/script/modules/Ammunition';
 import WeaponAmmunition from './WeaponAmmunition.vue';
 import WeaponAmmunitionChart from './WeaponAmmunitionChart.vue';
 import WeaponAttachments from './WeaponAttachments.vue';
@@ -12,12 +12,13 @@ import WeaponLoadout from './WeaponLoadout.vue';
 import WeaponModelPart from './WeaponModelPart.vue';
 import { isModelChanged, modelName, modelState } from './WeaponModels';
 import type { ModelUse } from './WeaponModels';
-import { unplayedMotions, usedMotions } from './WeaponMotions';
+import { usedMotions } from './WeaponMotions';
 import WeaponMotions from './WeaponMotions.vue';
 import WeaponMotionTimeline from './WeaponMotionTimeline.vue';
 import WeaponSettings from './WeaponSettings.vue';
 import WeaponSoundsAndEffects from './WeaponSoundsAndEffects.vue';
 import WeaponTimeline from './WeaponTimeline.vue';
+import { changesIn } from '@/script/modules/GameplayRecords';
 
 // One entry of the parts list. Every component gets the props document (WeaponDocumentState) and visible. The
 // functions run only when the document's model is read.
@@ -58,7 +59,7 @@ function reloadSummary(document: WeaponDocumentState) {
 }
 
 function aimingSummary(document: WeaponDocumentState) {
-	return zoomLevelCount(document) > 1 ? shortNumber(fieldNumber(document, 'aimedView')) + ' deg' : 'Cannot aim';
+	return zoomLevelCount(document) > 1 ? shortNumber(fieldNumber(document, 'aimedView')) + ' deg' : "Can't aim";
 }
 
 function handlingSummary(document: WeaponDocumentState) {
@@ -160,7 +161,6 @@ export const weaponParts: WeaponPart[] = [
 			return length ? length + ' replaced' : '';
 		},
 		changed: (document) => usedMotions(document).length > 0,
-		attention: (document) => unplayedMotions(document).length > 0,
 		details: [WeaponMotions],
 		lower: WeaponMotionTimeline
 	},

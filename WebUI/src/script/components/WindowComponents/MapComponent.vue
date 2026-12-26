@@ -11,8 +11,8 @@
 				<div class="label">Name</div>
 				<input ref="name" v-model="name" class="text-input grow" :disabled="busy" @keydown.enter="submit" />
 			</div>
-			<div class="line">
-				<div class="label">File name</div>
+			<div class="line" title="Letters, digits and _. Servers use this name in their map list.">
+				<div class="label"><span class="explained">File name</span></div>
 				<input
 					class="text-input grow"
 					:value="level"
@@ -21,13 +21,26 @@
 					@keydown.enter="submit"
 				/>
 			</div>
-			<div class="hint muted">Letters, digits and _. Servers use the file name to play the built map.</div>
 			<div class="line">
 				<div class="label">Size</div>
-				<input v-model="width" type="number" class="text-input size" :min="minSize" :max="maxSize" :disabled="busy" />
+				<input
+					v-model="width"
+					type="number"
+					class="text-input size"
+					:min="minSize"
+					:max="maxSize"
+					:disabled="busy"
+				/>
 				<div class="unit">wide</div>
-				<input v-model="length" type="number" class="text-input size" :min="minSize" :max="maxSize" :disabled="busy" />
-				<div class="unit">long, in metres</div>
+				<input
+					v-model="length"
+					type="number"
+					class="text-input size"
+					:min="minSize"
+					:max="maxSize"
+					:disabled="busy"
+				/>
+				<div class="unit">long, in meters</div>
 			</div>
 			<div class="line sizes">
 				<div
@@ -42,7 +55,9 @@
 			</div>
 			<div class="hint" :class="sizeProblem ? 'wrong' : 'muted'">{{ sizeProblem || sizeHint }}</div>
 			<div class="line top">
-				<div class="label">Game modes</div>
+				<div class="label">
+					<span class="explained" title="Each game mode starts with its standard spawns.">Game modes</span>
+				</div>
 				<div class="grow modes">
 					<div
 						v-for="mode in offered"
@@ -58,13 +73,6 @@
 			<div v-if="modes.length > 1" class="line">
 				<div class="label">Edit in</div>
 				<SelectMenu class="grow" :value="editIn" :options="chosen" @input="editIn = $event" />
-			</div>
-			<div class="hint muted">
-				{{
-					isNew
-						? 'You start with flat ground, daylight and start positions for each game mode.'
-						: 'A new game mode starts with its standard positions.'
-				}}
 			</div>
 			<div v-if="error" class="note">{{ error }}</div>
 			<div v-if="busy" class="note busy">{{ progress }}</div>
@@ -135,19 +143,21 @@ export default class MapComponent extends Vue {
 	}
 
 	get sizes() {
-		return [256, 512, 1024, 2048, 4096, 8192, 16384, 32768].filter((size) => size >= this.minSize && size <= this.maxSize);
+		return [256, 512, 1024, 2048, 4096, 8192, 16384, 32768].filter(
+			(size) => size >= this.minSize && size <= this.maxSize
+		);
 	}
 
 	get sizeProblem() {
 		const fits = [this.width, this.length].every(
 			(size) => Number.isInteger(+size) && +size >= this.minSize && +size <= this.maxSize
 		);
-		return fits ? '' : `Width and length are whole numbers from ${this.minSize} to ${this.maxSize}.`;
+		return fits ? '' : `Width and length must be whole numbers from ${this.minSize} to ${this.maxSize}.`;
 	}
 
 	get sizeHint() {
-		const limits = `From ${this.minSize} to ${this.maxSize} metres. Flat ground goes on behind the border.`;
-		return this.isNew ? limits : `${limits} Objects stay where they are, also outside a smaller map.`;
+		const limits = `From ${this.minSize} to ${this.maxSize} meters. The ground continues flat past the border.`;
+		return this.isNew ? limits : `${limits} Objects stay in place, even outside a smaller map.`;
 	}
 
 	get chosen() {
@@ -162,8 +172,8 @@ export default class MapComponent extends Vue {
 
 	get progress() {
 		return this.status === 'making'
-			? 'Making the ground, the light and the game modes. This takes about half a minute.'
-			: 'Loading the map. The editor closes and opens again for everybody on this server.';
+			? 'Making the map. This takes about half a minute.'
+			: 'Loading the map. The editor closes and opens again for everyone.';
 	}
 
 	get ready() {
@@ -174,7 +184,7 @@ export default class MapComponent extends Vue {
 	mounted() {
 		signals.menuRegistered.emit(['File', 'New Map'], this.openNew);
 		signals.menuRegistered.emit(['File', 'Map Settings'], this.openSettings, () =>
-			this.map ? '' : 'Only a map that was started with New Map has these settings.'
+			this.map ? '' : 'Only maps made with New Map have settings.'
 		);
 		signals.newMapRequested.connect(this.openNew);
 		signals.mapSettingsRequested.connect(this.openSettings);
@@ -265,7 +275,7 @@ export default class MapComponent extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import '../EditorComponents/Weapon/controls';
+@import '../EditorComponents/controls';
 
 .dialog {
 	color: #d4d8dd;

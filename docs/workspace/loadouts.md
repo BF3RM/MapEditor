@@ -87,7 +87,7 @@ The **Attachments** part of the weapon document edits these records. A tick deci
 
 A weapon made from a rifle with launchers gets its own multi unlock and launcher unlocks, so the player keeps the new rifle in hand when the launcher is out. A changed magazine or shot of an attachment does not change the launcher.
 
-When the weapon gets another held model, the attachments that show a model turn off until the author places them. The earlier model brings its positions back. **Leave them off** at the top of the list accepts that they stay off and clears the warning.
+When the weapon gets another held model, the attachments that show a model turn off until the author places them. The earlier model brings its positions back. **Keep them off** at the top of the list accepts that they stay off and clears the warning.
 
 Show **Base**, **With selected equipment**, and the owner of the change. For the suppressor, modifier 12 replaces the projectile through `d14f7c2d` with the cold round and velocity through `80c7d46d` with (0, 0, 330). The signed projectile count -1 inherits the shot count. Modifier 16 for the heavy barrel replaces the projectile alone. All three rounds store damage 25 to 18.4. Their falloff intervals in metres are 8 to 50, 4 to 35 and 8 to 65 for standard, cold and heavy respectively.
 
@@ -130,7 +130,7 @@ The gun points to `vehicles/common/weapondata/mounted_hmg_firing` instance `78ba
 
 **Upgrades.** The M1 Abrams contains 27 unlock components and eight weapon components. `c0bbb6eb` conditions `b06a095a` on `mbtsmokelaunchers 9f1c0d24`. The weapon uses `tank_smoke_firing 0ce87db2`. Offer the active equipment choice and explain inactive branches. Evaluate inversion, entry ownership and null unlocks as in ServerUnlockComponent. A list of every weapon component would misrepresent the loadout.
 
-**Preview limits.** MapEditor rc-1 `ext/Shared/Modules/VehiclePreview.lua`, lines 399–441 and 544–558, refuses blueprint root replacement and deliberately skips networked preview. A handled result can mean that no preview occurred. Save a draft and keep the live vehicle unchanged. Explicit Apply for supported nested fields affects future spawns. Indicate the need for a respawn. `VehicleParts.lua` and `ext/Server/VehiclePartManager.lua` use a separate chassis copy and client coordination path with `project_vehicle_parts` persistence. Do not promise arbitrary structural edits, private live clones or automatic rollback of other players' vehicles.
+**Preview limits.** MapEditor rc-1 `ext/Shared/Modules/VehiclePreview.lua`, lines 399–441 and 544–558, refuses blueprint root replacement and deliberately skips networked preview. A handled result can mean that no preview occurred. Save a draft and keep the live vehicle unchanged. Explicit Apply for supported nested fields affects future spawns. Indicate the need for a respawn. Do not promise arbitrary structural edits, private live clones or automatic rollback of other players' vehicles.
 
 ## Acceptance and decisions
 

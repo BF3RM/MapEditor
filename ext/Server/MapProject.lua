@@ -13,7 +13,7 @@ local BuildLevel = require 'BuildLevel'
 local m_Logger = Logger("MapProject", false)
 
 local EDITOR_MAP = 'EditorMap'
-local MAKING_ERROR = 'The server is making a map already. Wait until it is ready.'
+local MAKING_ERROR = 'The server is already making a map. Wait until it\'s done.'
 
 function MapProject:__init()
 	-- The level of the current project, or nil: { id, level, title, width, length, modes, files }. level is the name that
@@ -127,7 +127,7 @@ end
 
 ---@param p_Status 'making'|'loading'|'error'
 function MapProject:Tell(p_Player, p_Status, p_Message)
-	-- A server command has no player.
+	-- A server command has no player, and a player can leave before his map is ready.
 	if p_Player == nil then
 		return
 	end
@@ -154,7 +154,7 @@ local function _LevelProblem(p_Level)
 	if not p_Level:find('^%a[%w_]+$') or #p_Level < 3 or #p_Level > 32 then
 		return 'The file name needs 3 to 32 letters, digits or _. The first is a letter.'
 	elseif p_Level:lower():find('^xp%d_') then
-		return 'A file name cannot begin with ' .. p_Level:sub(1, 4) .. ', because the game takes it for an expansion pack.'
+		return 'A file name can\'t begin with ' .. p_Level:sub(1, 4) .. ', because the game uses that for expansion packs.'
 	end
 
 	for l_Map, _ in pairs(Maps) do
@@ -172,7 +172,7 @@ local function _SizeProblem(p_Request)
 
 	for _, l_Size in ipairs({ p_Request.width or 0, p_Request.length or 0 }) do
 		if type(l_Size) ~= 'number' or l_Size % 1 ~= 0 or l_Size < s_Map.MinSize or l_Size > s_Map.MaxSize then
-			return 'Width and length are whole numbers from ' .. s_Map.MinSize .. ' to ' .. s_Map.MaxSize .. ' metres.'
+			return 'Width and length are whole numbers from ' .. s_Map.MinSize .. ' to ' .. s_Map.MaxSize .. ' meters.'
 		end
 	end
 
@@ -187,7 +187,7 @@ local function _ModesProblem(p_Modes)
 
 	for _, l_Mode in ipairs(p_Modes) do
 		if GameModes[l_Mode] == nil then
-			return 'The editor does not know the game mode ' .. tostring(l_Mode) .. '.'
+			return 'The editor doesn\'t know the game mode ' .. tostring(l_Mode) .. '.'
 		end
 	end
 
@@ -329,13 +329,15 @@ function MapProject:Make(p_Player, p_Map, p_Save)
 		level = self:Request(p_Map, EDITOR_MAP)
 	}
 	local s_Start = SharedUtils:GetTimeMS()
+	local s_Name = p_Player and p_Player.name
 
 	local s_Ok, s_Reason = CompilerJobs:Submit('create_level', json.encode(s_Request), function(p_Result)
 		self.m_IsMaking = false
+		local s_Player = s_Name and PlayerManager:GetPlayerByName(s_Name)
 
 		if p_Result.status ~= 200 then
 			m_Logger:Error('Could not make the map: ' .. tostring(p_Result.message))
-			self:Tell(p_Player, 'error', p_Result.message)
+			self:Tell(s_Player, 'error', p_Result.message)
 			return
 		end
 
@@ -345,11 +347,11 @@ function MapProject:Make(p_Player, p_Map, p_Save)
 		local s_ProjectId, s_Error = p_Save()
 
 		if s_ProjectId == nil then
-			self:Tell(p_Player, 'error', s_Error)
-		elseif ProjectManager:OnRequestProjectLoad(p_Player, s_ProjectId) then
-			self:Tell(p_Player, 'loading')
+			self:Tell(s_Player, 'error', s_Error)
+		elseif ProjectManager:OnRequestProjectLoad(s_Player, s_ProjectId) then
+			self:Tell(s_Player, 'loading')
 		else
-			self:Tell(p_Player, 'error', 'The map is saved as a project, but it did not load. See the server log.')
+			self:Tell(s_Player, 'error', 'The map was saved but didn\'t load. Check the server log.')
 		end
 	end)
 

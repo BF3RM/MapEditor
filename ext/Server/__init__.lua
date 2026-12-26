@@ -6,24 +6,32 @@ local m_Logger = Logger("MapEditorServer", false)
 
 require "ServerTransactionManager"
 require "ProjectManager"
+require "LeftOutObjects"
+require "MissingVariations"
 require "DataBaseManager"
 require "ServerGameObjectManager"
 require "PartitionSerializer"
 require "AssetManager"
-require "VehiclePartManager"
 require "TerrainEditManager"
-require "DevVehicleHarness"
 require "BuildTest"
+require "LevelLight"
 require "AssetServer"
 require "GameplayCatalog"
-require "WeaponRecords"
+require "GameplayRecords"
 require "GameplayOp"
 require "GameplayEdits"
+require "VehicleReturn"
+require "VehicleRecords"
 require "WeaponPlay"
+require "VehicleHandling"
+require "VehiclePlay"
+require "VehicleBoost"
+require "VehicleDrive"
 require "WeaponLoadouts"
 require "WeaponAttachments"
 require "ScopeLens"
 require "WeaponAmmunition"
+require "VehicleDamage"
 require "WeaponEffects"
 require "EffectEdits"
 require "WeaponModels"
@@ -36,8 +44,23 @@ require "WeaponSounds"
 require "WeaponMotions"
 require "WeaponReceive"
 require "WeaponMaterials"
+require "VehicleReceive"
+require "SeatPoses"
+require "VehicleSeats"
+require "VehicleUpgrades"
+require "VehicleParts"
+require "VehicleMotions"
+require "VehicleKick"
+require "VehicleOpenings"
+require "VehicleEffects"
+require "VehicleWrecks"
+require "VehicleHover"
+require "VehicleSwim"
+require "VehicleWheels"
 require "LevelConnections"
+require "LevelLinks"
 require "TerrainServer"
+require "DevVehicleDrives"
 require "DevHarness"
 
 function MapEditorServer:__init()
@@ -45,8 +68,6 @@ function MapEditorServer:__init()
 	-- Ids of the players whose editor turned off their game input.
 	self.m_InputRestricted = {}
 	self:RegisterEvents()
-	-- a project armed for this start loads with the first level (before its bundles are requested)
-	ProjectManager:TakeBootProject()
 end
 
 function MapEditorServer:RegisterEvents()
@@ -146,7 +167,6 @@ end
 
 function MapEditorServer:OnLoadResources()
 	ServerTransactionManager:OnLoadResources()
-	ProjectManager:OnLoadResources()
 end
 
 function MapEditorServer:SetInputRestriction(p_Player, p_Enabled)

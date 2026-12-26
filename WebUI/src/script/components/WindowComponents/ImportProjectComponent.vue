@@ -4,13 +4,13 @@
 			<div class="alert" v-if="displayMessage">
 				{{ displayMessage }}
 			</div>
-			<div class="alert alert-success" v-else>Paste the save JSON into the text area.</div>
+			<div class="alert alert-success" v-else>Paste the text from Export below.</div>
 			<div class="textarea-wrapper">
 				<!-- Gameface port: a big save (200k+ lines) pasted into a v-model textarea makes
 				     Cohtml lay out the whole text and CRASH the client. So we intercept the paste,
 				     keep the full JSON in a NON-reactive var (never in the DOM), and only show a
 				     short summary here. `:value` is one-way; @input covers small manual edits. -->
-				<InputPlaceholder :value="displayValue" text="Paste the save JSON here" multiline>
+				<InputPlaceholder :value="displayValue" text="Paste here" multiline>
 					<textarea :value="displayValue" @paste="onPaste" @input="onInput" />
 				</InputPlaceholder>
 			</div>
@@ -88,10 +88,10 @@ export default defineComponent({
 		Import() {
 			const json = ((this as any)._fullJSON as string) || this.displayValue || '';
 			if (this.isValidJSON(json)) {
-				this.displayMessage = 'Valid text format, validating...';
+				this.displayMessage = 'Checking the project...';
 				window.vext.SendMessage(new RequestImportProjectMessage(json));
 			} else {
-				this.displayMessage = 'Invalid text format';
+				this.displayMessage = "This isn't an exported project. Copy the whole text from Export.";
 			}
 		},
 		ProjectImportFinished(msg: string) {

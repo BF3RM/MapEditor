@@ -17,12 +17,12 @@
 						@commit="set('start', row.component, 'StartDelay', $event)"
 					/>
 				</div>
-				<div v-if="!row.emitter" class="muted">Its other values are in the blueprint graph.</div>
+				<div v-if="!row.emitter" class="muted">You can change its other values in the blueprint graph.</div>
 			</template>
 
 			<template v-if="row.light">
 				<div class="line">
-					<div class="label">Colour</div>
+					<div class="label">Color</div>
 					<ColorPicker
 						:value="[light.PointLightColor.x, light.PointLightColor.y, light.PointLightColor.z]"
 						@change="setColour"
@@ -55,7 +55,7 @@
 					/>
 				</div>
 				<div class="muted">
-					{{ light.Lifetime ? 'Brightness over the length of the emitter' : 'Brightness while it plays' }}
+					{{ light.Lifetime ? 'Brightness while the emitter runs' : 'Brightness while it plays' }}
 				</div>
 				<EffectCurve
 					v-if="light.Lifetime"
@@ -66,9 +66,9 @@
 				/>
 			</template>
 
-			<template v-else-if="row.emitter">
+			<template v-if="row.sends">
 				<div class="line">
-					<div class="label">Sends for</div>
+					<div class="label">{{ row.light ? 'Shines for' : 'Sends for' }}</div>
 					<NumberInput
 						:value="template.values.Lifetime"
 						:step="0.05"
@@ -87,7 +87,7 @@
 					/>
 				</div>
 				<div v-if="row.frames" class="muted">It stops after {{ row.frames }} frames.</div>
-				<div class="line">
+				<div v-if="!row.light" class="line">
 					<div class="label">Most at once</div>
 					<NumberInput
 						:value="template.values.MaxCount"
@@ -97,8 +97,8 @@
 						@commit="setCount"
 					/>
 				</div>
-				<div class="line">
-					<div class="label">Plays at</div>
+				<div class="line" title="The timeline includes this speed. The values here don't.">
+					<div class="label"><span class="explained">Plays at</span></div>
 					<NumberInput
 						:value="template.values.TimeScale"
 						:step="0.05"
@@ -106,9 +106,6 @@
 						unit="times speed"
 						@commit="set('speed', template, 'TimeScale', $event)"
 					/>
-				</div>
-				<div v-if="template.values.TimeScale !== 1" class="muted">
-					The times and speeds here are before that. The timeline shows the real times.
 				</div>
 
 				<div v-for="group in groups" :key="group.label">
@@ -141,7 +138,7 @@ import type { FoundField } from '@/script/modules/EffectFields';
 import { effectRows, processorOf } from '@/script/modules/EffectRows';
 import { errorOf, gameplay } from '@/script/modules/Gameplay';
 import type { GameplayTarget } from '@/script/modules/Gameplay';
-import NumberInput from '../Weapon/WeaponNumberInput.vue';
+import NumberInput from '@/script/components/widgets/NumberInput.vue';
 import EffectCurve from './EffectCurve.vue';
 import EffectTexture from './EffectTexture.vue';
 import EffectValue from './EffectValue.vue';
@@ -163,7 +160,7 @@ export default class EffectDetails extends Vue {
 
 	get problem() {
 		const { use, path } = this.document.target;
-		return errorOf(use ? use.path : path);
+		return errorOf(use ? use.item.path : path);
 	}
 
 	@Watch('document', { immediate: true })
@@ -191,7 +188,8 @@ export default class EffectDetails extends Vue {
 	}
 
 	get groups() {
-		const emitter = this.row!.emitter!;
+		const { emitter, light } = this.row!;
+		if (!emitter || light) return [];
 		return emitterGroups
 			.map((group) => ({
 				label: group.label,
@@ -211,7 +209,7 @@ export default class EffectDetails extends Vue {
 	}
 
 	setColour([x, y, z]: number[]) {
-		this.set('light colour', this.template, 'PointLightColor', { x, y, z });
+		this.set('light color', this.template, 'PointLightColor', { x, y, z });
 	}
 
 	// The game reserves room for the particles when it builds the template.
@@ -222,8 +220,8 @@ export default class EffectDetails extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use '../Weapon/rows' as *;
-@import '../Weapon/controls';
+@use '../rows' as *;
+@import '../controls';
 
 .effect-details {
 	padding: 10px 12px;

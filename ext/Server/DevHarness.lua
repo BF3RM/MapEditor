@@ -13,7 +13,7 @@
 ---
 ---Commands (all RequiresLogin; every reply is "OK" + one JSON word, or an error word):
 ---  mapeditor.ping                       liveness
----  mapeditor.status                     counts (objects, clones, queue, pending), recent errors
+---  mapeditor.status                     counts (objects, clones, queue, pending), recent errors, the open project and what its load left out
 ---  mapeditor.cmd <json>                 queue ONE editor command (same JSON the WebUI sends)
 ---  mapeditor.cmds <json-array>          queue several
 ---  mapeditor.objects [substring]        custom objects (or every object whose name matches)
@@ -21,24 +21,30 @@
 ---  mapeditor.blueprint <name>           resolve a blueprint by name: guids, type, needNetworkId
 ---  mapeditor.gameplay <json>            one gameplay request (GameplayEdits:Request) as the first player with a client, or without any
 ---  mapeditor.errors [clear]             the recent Logger:Error lines (ring of 40)
+---  mapeditor.pushes [event]             the recent unrequested updates for the page (ring of 40), and forgets them
 ---  mapeditor.save <projectName>         save the project (ProjectManager)
 ---  mapeditor.projects                   project headers
+---  mapeditor.export <projectId|name>    a saved project as its export has it, in words of 3000 characters
+---  mapeditor.import <json> [more]       a project file as an author imports it. A command has 16 kB, so with more the next one goes on
+---  mapeditor.prepare                    the last save of the open project as a build takes it: its text for the author, or its problems
 ---  mapeditor.load <projectId|name>      load a saved project (round restart + respawn, the WebUI's Load path)
 ---  mapeditor.layer                      the blueprint layer per blueprint (value + structural paths)
 ---  mapeditor.serialize <guid> [offset]  the object's clone/overlay partition JSON, 3000 chars a call
----  mapeditor.terrain [layer|full|live|test|height x z|project id ...]  terrain edits and physics heights
----  mapeditor.boot [projectId|clear]  the project the next server start loads with its first level
+---  mapeditor.terrain [layer|full|height x z|project id ...]  terrain edits and physics heights
 ---  mapeditor.probe <what> ...           fixed probes: globals/knob/ctor/find/partition/addinstance/entities/owners/fire/gedisable/destroyentity/clonecomp/runtime
 DevHarness = class 'DevHarness'
 
 local m_Logger = Logger("DevHarness", false)
+local BuildLevel = require 'BuildLevel'
 
 local ERROR_RING = 40
+local PUSH_RING = 40
 local SERIALIZE_CHUNK = 3000
 
 function DevHarness:__init()
 	self.m_Errors = {}
 	self.m_ErrorTotal = 0
+	self.m_Pushes = {}
 	self.m_SerializeCache = {}
 
 	if ME_CONFIG.DEV_RCON_HARNESS ~= true then
@@ -46,8 +52,9 @@ function DevHarness:__init()
 	end
 
 	self:HookLogger()
+	self:HookPushes()
 	self:RegisterCommands()
-	DevVehicleHarness:Register(self)
+	DevVehicleDrives:Register(self)
 	m_Logger:Warning("DEV RCON harness enabled (ME_CONFIG.DEV_RCON_HARNESS): mapeditor.* RCON commands are live")
 end
 
@@ -69,6 +76,22 @@ function DevHarness:HookLogger()
 	end
 end
 
+--- Keep the last N updates that GameplayCatalog:Push sends to the page without a request.
+function DevHarness:HookPushes()
+	local s_Harness = self
+	local s_Original = GameplayCatalog.Push
+
+	GameplayCatalog.Push = function(p_Catalog, p_Player, p_Result)
+		table.insert(s_Harness.m_Pushes, p_Result)
+
+		if #s_Harness.m_Pushes > PUSH_RING then
+			table.remove(s_Harness.m_Pushes, 1)
+		end
+
+		return s_Original(p_Catalog, p_Player, p_Result)
+	end
+end
+
 local function Reply(p_Table)
 	local s_Ok, s_Json = pcall(function() return json.encode(p_Table) end)
 
@@ -81,6 +104,21 @@ end
 
 local function Fail(p_Message)
 	return { "Error", tostring(p_Message) }
+end
+
+---@param p_Project string the id or the name of a saved project
+local function ProjectId(p_Project)
+	local s_Id = tonumber(p_Project)
+
+	if s_Id == nil then
+		for _, l_Header in ipairs(DataBaseManager:GetProjectHeaders() or {}) do
+			if l_Header.projectName == p_Project then
+				s_Id = l_Header.id
+			end
+		end
+	end
+
+	return s_Id
 end
 
 --- Register one command; the handler runs inside pcall so a harness bug can never take the server
@@ -192,7 +230,14 @@ function DevHarness:RegisterCommands()
 		local s_PendingReinst = GetLength(GameObjectManager.m_PendingReinstantiate or {})
 		local s_Applied = GetLength(GameObjectManager.m_AppliedBlueprints or {})
 
+		local s_Load = ServerTransactionManager:LoadState()
+
 		return Reply({
+			project = ProjectManager.m_CurrentProjectHeader ~= nil and ProjectManager.m_CurrentProjectHeader.projectName or nil,
+			isLoaded = s_Load.done and not ProjectManager:IsLoading(),
+			leftOut = s_Load.refused,
+			missingVariations = json.decode(MissingVariations.m_Groups or '[]'),
+			isGettingObjects = ProjectObjects:IsGetting(),
 			objects = s_Total,
 			custom = s_Custom,
 			deleted = s_Deleted,
@@ -549,6 +594,17 @@ function DevHarness:RegisterCommands()
 		return Reply(s_Out)
 	end)
 
+	self:Register("mapeditor.pushes", function(p_Self, p_Args)
+		local s_Out, s_Rest = {}, {}
+
+		for _, l_Push in ipairs(p_Self.m_Pushes) do
+			table.insert((p_Args[1] == nil or l_Push.event == p_Args[1]) and s_Out or s_Rest, l_Push)
+		end
+
+		p_Self.m_Pushes = s_Rest
+		return Reply({ pushes = s_Out })
+	end)
+
 	self:Register("mapeditor.save", function(p_Self, p_Args)
 		local s_Name = p_Args[1]
 
@@ -568,6 +624,47 @@ function DevHarness:RegisterCommands()
 		return Reply(DataBaseManager:GetProjectHeaders() or {})
 	end)
 
+	self:Register("mapeditor.export", function(_, p_Args)
+		local s_Id = p_Args[1] ~= nil and ProjectId(p_Args[1])
+
+		if not s_Id then
+			return Fail("usage: mapeditor.export <projectId|projectName>")
+		end
+
+		local s_Json = json.encode(ProjectManager:ExportProject(s_Id))
+		local s_Out = { "OK" }
+
+		for l_At = 1, #s_Json, SERIALIZE_CHUNK do
+			table.insert(s_Out, s_Json:sub(l_At, l_At + SERIALIZE_CHUNK - 1))
+		end
+
+		return s_Out
+	end)
+
+	self:Register("mapeditor.import", function(p_Self, p_Args)
+		p_Self.m_Import = (p_Self.m_Import or '') .. (p_Args[1] or '')
+
+		if p_Args[2] == nil then
+			local s_Json = p_Self.m_Import
+			p_Self.m_Import = nil
+			ProjectManager:OnRequestProjectImport(PlayerManager:GetPlayers()[1], s_Json)
+		end
+
+		return Reply({})
+	end)
+
+	self:Register("mapeditor.prepare", function()
+		local s_Header = ProjectManager.m_CurrentProjectHeader
+
+		if s_Header == nil then
+			return Fail("no project is open")
+		end
+
+		local s_Build, s_Problems = BuildLevel.Prepare(ProjectManager:ExportProject(s_Header.id))
+
+		return Reply({ where = s_Build ~= nil and s_Build.where or nil, problems = s_Problems })
+	end)
+
 	-- Load a saved project by id or name: the same path the WebUI's Load takes
 	-- (ProjectManager:OnRequestProjectLoad -> mapList.restartRound -> objects respawned post-load),
 	-- so a driver can measure a save + reload cycle. The RCON connection may drop across the round
@@ -579,15 +676,7 @@ function DevHarness:RegisterCommands()
 			return Fail("usage: mapeditor.load <projectId|projectName>")
 		end
 
-		local s_Id = tonumber(s_Arg)
-
-		if s_Id == nil then
-			for _, l_Header in ipairs(DataBaseManager:GetProjectHeaders() or {}) do
-				if l_Header.projectName == s_Arg then
-					s_Id = l_Header.id
-				end
-			end
-		end
+		local s_Id = ProjectId(s_Arg)
 
 		if s_Id == nil then
 			return Fail("no such project: " .. tostring(s_Arg))
@@ -626,56 +715,13 @@ function DevHarness:RegisterCommands()
 	end)
 
 	-- Terrain edits as the server holds them, and terrain heights as the server's physics sees them.
-	--   mapeditor.terrain                    -> { available, count, strokes = [{id, op, dabs (count), author}] }
+	--   mapeditor.terrain                    -> { count, strokes = [{id, op, dabs (count), author}] }
 	--   mapeditor.terrain height x z [x z..] -> { heights = [{x, z, y|nil, kind}] } (vertical ray, terrain only)
 	--   mapeditor.terrain full               -> the layer with the encoded dabs
-	--   mapeditor.terrain live               -> does an edit take on this level: { live (the level's probe),
-	--                                           probeNow, levelLoads } (VU: first level of a process only)
-	--   mapeditor.terrain test x z [r] [d]   -> one raw edit, measured, reverted: { before, after, back, took }
 	--   mapeditor.terrain project <id>       -> the strokes a saved project holds: { project, count, ids }
-	--   mapeditor.terrain carry | atload x z [r] [d] | revertatload   level-transition experiments (docs/terrain-editing.md)
-	--   mapeditor.terrain apply x z [r] [d] | revertall   raw engine calls (experiments)
 	self:Register("mapeditor.terrain", function(p_Self, p_Args)
 		local s_Verb = p_Args[1] or 'layer'
 
-		-- one raw engine edit, measured and taken back out: does TerrainEditing work here, now?
-		if s_Verb == 'test' then
-			local x, z = tonumber(p_Args[2]), tonumber(p_Args[3])
-			local r, d = tonumber(p_Args[4] or "12") or 12, tonumber(p_Args[5] or "3") or 3
-
-			if x == nil or z == nil then
-				return Fail("usage: mapeditor.terrain test x z [radius] [delta]")
-			end
-
-			local s_Before, s_Kind = TerrainEdits.SampleHeight(x, z)
-			local s_Id = TerrainEditing:ApplyHeightEdit(x, z, r, d)
-			local s_After = TerrainEdits.SampleHeight(x, z)
-			local s_Reverted = TerrainEditing:RevertEdit(s_Id)
-			local s_Back = TerrainEdits.SampleHeight(x, z)
-			return Reply({ kind = s_Kind, before = s_Before, after = s_After, back = s_Back, id = s_Id,
-				reverted = s_Reverted, took = s_Before ~= nil and s_After ~= nil and math.abs(s_After - s_Before) > 0.1 * math.abs(d) })
-		end
-
-		-- one raw engine edit that stays (experiments on how edits survive a level load)
-		if s_Verb == 'apply' or s_Verb == 'revertall' then
-			if s_Verb == 'revertall' then
-				TerrainEditing:RevertAll()
-				return Reply({ revertedAll = true })
-			end
-
-			local x, z = tonumber(p_Args[2]), tonumber(p_Args[3])
-			local r, d = tonumber(p_Args[4] or "12") or 12, tonumber(p_Args[5] or "3") or 3
-
-			if x == nil or z == nil then
-				return Fail("usage: mapeditor.terrain apply x z [radius] [delta]")
-			end
-
-			return Reply({ id = TerrainEditing:ApplyHeightEdit(x, z, r, d), after = TerrainEdits.SampleHeight(x, z) })
-		end
-
-		-- experiments on the level transition: 'carry' keeps the layer (and makes NO engine call) at
-		-- the next Level:Destroy; 'atload x z [r] [d]' applies one raw edit during the next
-		-- Level:LoadResources, before the next level's terrain exists
 		-- the strokes a saved project holds (project_terrain_edits), not the live layer
 		if s_Verb == 'project' then
 			local s_Id = tonumber(p_Args[2])
@@ -691,41 +737,6 @@ function DevHarness:RegisterCommands()
 			end
 
 			return Reply({ project = s_Id, count = #s_Ids, ids = s_Ids })
-		end
-
-		if s_Verb == 'carry' then
-			TerrainEdits.m_Carry = true
-			return Reply({ carry = true, count = TerrainEdits:Count() })
-		end
-
-		if s_Verb == 'revertatload' then
-			local s_Sub
-			s_Sub = Events:Subscribe('Level:LoadResources', function()
-				s_Sub:Unsubscribe()
-				TerrainEditing:RevertAll()
-				print('[terrain-exp] RevertAll at Level:LoadResources')
-			end)
-			return Reply({ armed = true })
-		end
-
-		if s_Verb == 'atload' then
-			local x, z = tonumber(p_Args[2]), tonumber(p_Args[3])
-			local r, d = tonumber(p_Args[4] or "12") or 12, tonumber(p_Args[5] or "3") or 3
-			local s_Sub
-			s_Sub = Events:Subscribe('Level:LoadResources', function()
-				s_Sub:Unsubscribe()
-				local s_Id = TerrainEditing:ApplyHeightEdit(x, z, r, d)
-				print('[terrain-exp] atload edit id ' .. tostring(s_Id))
-			end)
-			return Reply({ armed = true })
-		end
-
-		if s_Verb == 'live' then
-			local s_Probe, x, z = TerrainEdits:ProbeLive()
-			local s_Status = TerrainEditManager:Status()
-			return Reply({ live = TerrainEdits:IsLive(), frozen = TerrainEdits:IsFrozen(), probeNow = s_Probe, x = x, z = z,
-				levelLoads = TerrainEdits.m_LevelLoads, count = TerrainEdits:Count(), projectCount = s_Status.projectCount,
-				refused = s_Status.refused, boot = s_Status.boot, project = s_Status.project })
 		end
 
 		if s_Verb == 'height' then
@@ -755,32 +766,7 @@ function DevHarness:RegisterCommands()
 			}
 		end
 
-		return Reply({ available = TerrainEdits:IsAvailable(), count = #s_Strokes, strokes = s_Strokes })
-	end)
-
-	-- The project the next server start loads with its first level (ProjectManager:ArmBootProject).
-	--   mapeditor.boot                 -> { boot = {id, projectName, mapName} | null }
-	--   mapeditor.boot <projectId>     arm it;  mapeditor.boot clear   disarm
-	self:Register("mapeditor.boot", function(p_Self, p_Args)
-		local s_Arg = p_Args[1]
-
-		if s_Arg ~= nil then
-			local s_Id = s_Arg ~= 'clear' and tonumber(s_Arg) or nil
-
-			if s_Arg ~= 'clear' and s_Id == nil then
-				return Fail("usage: mapeditor.boot [projectId|clear]")
-			end
-
-			local _, s_Err = ProjectManager:ArmBootProject(s_Id)
-
-			if s_Err ~= nil then
-				return Fail(s_Err)
-			end
-
-			TerrainEditManager:SendStatus(nil)
-		end
-
-		return Reply({ boot = ProjectManager:GetBootProject() or false })
+		return Reply({ count = #s_Strokes, strokes = s_Strokes })
 	end)
 
 	self:Register("mapeditor.serialize", function(p_Self, p_Args)

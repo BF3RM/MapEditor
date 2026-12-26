@@ -1,10 +1,10 @@
 <template>
-	<div class="weapon-part">
+	<div class="page">
 		<div class="head">
 			<strong class="title">{{ part.id === 'weapon' ? asset.row.name : part.label }}</strong>
 			<Search v-model="document.search" class="search" title="Search all settings of this weapon" />
 		</div>
-		<div v-if="document.error" class="note">Could not read this weapon: {{ document.error }}</div>
+		<div v-if="document.error" class="note">Couldn't read this weapon: {{ document.error }}</div>
 		<div v-else-if="!document.model" class="muted">Reading weapon data...</div>
 		<template v-else-if="document.search.trim()">
 			<div v-for="group in found" :key="group.part.id">
@@ -28,7 +28,8 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import type { GameplayAsset } from '@/script/modules/Gameplay';
-import { referenceEdits, refreshWeapon, weaponDocument } from '@/script/modules/WeaponDocumentState';
+import { referenceEdits } from '@/script/modules/GameplayRecords';
+import { refreshWeapon, weaponDocument } from '@/script/modules/WeaponDocumentState';
 import Search from '@/script/components/widgets/Search.vue';
 import WeaponDetails from '../WeaponDetails.vue';
 import { namedKeys, searchFields } from '@/script/modules/WeaponFields';
@@ -79,34 +80,9 @@ export default class WeaponDocumentDetails extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
+@import '../Gameplay/documentDetails';
 
-.weapon-part {
-	flex: 1 1 auto;
-	min-height: 0;
-	padding: 8px 10px;
-	overflow-y: auto;
-	font-size: 13px;
-	color: #d4d8dd;
-}
-.head {
-	display: flex;
-	align-items: center;
-	margin-bottom: 8px;
-	color: #f2f6fb;
-	font-size: 14px;
-}
-.title {
-	flex: 1 1 auto;
-	min-width: 0;
-	margin-right: 10px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.search {
-	flex: 0 0 180px;
-}
 .section {
 	margin: 10px 0 4px;
 	color: #65b5ed;

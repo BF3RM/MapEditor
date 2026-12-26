@@ -1,12 +1,16 @@
 ---@class ProjectObjects
 ---Objects of the game that the level does not have. Rime copies an object with all that it needs into a bundle of its own
----(build_object), and every player loads it (StagedBundles) while the level runs.
+---(build_object), and every player loads it (StagedBundles) while the level runs. A texture for the ground comes the same
+---way (TerrainServer), also one that Rime makes from a picture of the author.
 ---
----A bundle stays until a project loads. The project keeps the bundles whose objects it places.
+---A bundle stays until a project loads. The project keeps the bundles whose objects it places or whose texture the ground
+---shows.
 ProjectObjects = class 'ProjectObjects'
 
 ---@type Logger
 local m_Logger = Logger("ProjectObjects", false)
+
+local ShaderEditServer = require "ShaderEditServer"
 
 -- Bundles from this size take long enough to reach the players that the author is told.
 local LARGE_BYTES = 5 * 1024 * 1024
@@ -15,6 +19,8 @@ function ProjectObjects:__init()
 	-- The objects of this level by the partition of their blueprint: { item, bundle, blueprints, waiting }. item is the
 	-- catalog item, bundle the files as { name, toc, sb }, blueprints the partitions that the bundle can place. waiting
 	-- lists what runs once every player has the bundle, and is nil after that.
+	-- An item with a variation brings only that, for an object that the level has. Its blueprint and variation are the
+	-- partitions of both, and hash is the hash of the variation. blueprints then has the _VariationKey of both.
 	self.m_Objects = {}
 	-- What runs once every player has registered the network ids of the objects.
 	self.m_Registering = {}
@@ -67,8 +73,14 @@ end
 ---@param p_Item table a catalog item
 ---@param p_ForPlacing boolean
 function ProjectObjects:OnGet(p_Player, p_Request, p_Item, p_ForPlacing)
+	local s_Name = p_Player.name
+
 	local function s_Reply(p_Error)
-		NetEvents:SendToLocal('ProjectObjects:Reply', p_Player, p_Request, p_Item.id, p_Error)
+		local s_Player = PlayerManager:GetPlayerByName(s_Name)
+
+		if s_Player ~= nil then
+			NetEvents:SendToLocal('ProjectObjects:Reply', s_Player, p_Request, p_Item.id, p_Error)
+		end
 	end
 
 	if BuildTest:IsActive() then
@@ -80,8 +92,10 @@ function ProjectObjects:OnGet(p_Player, p_Request, p_Item, p_ForPlacing)
 		if p_Error ~= nil then
 			m_Logger:Warning(p_Item.name .. ': ' .. p_Error)
 
-			if p_ForPlacing then
-				ProjectDependencies:Add(p_Player, p_Item)
+			local s_Player = PlayerManager:GetPlayerByName(s_Name)
+
+			if p_ForPlacing and s_Player ~= nil then
+				ProjectDependencies:Add(s_Player, p_Item)
 			end
 		end
 
@@ -97,25 +111,53 @@ function ProjectObjects:OnGet(p_Player, p_Request, p_Item, p_ForPlacing)
 	end)
 end
 
----Has Rime make one bundle with all that these objects need.
----@param p_Items table[] catalog items
----@param p_Done fun(p_Error: string|nil, p_Bundle: table|nil, p_Report: table|nil) the bundle is { name, toc, sb }
-function ProjectObjects:Build(p_Name, p_Items, p_Done)
-	local s_Objects = {}
+-- What the names of the textures end in, by what the ground uses them for.
+local PICTURE_ENDS = { Texture = '_d', Normals = '_n', Mask = '_m' }
 
-	for _, l_Item in ipairs(p_Items) do
-		table.insert(s_Objects, { blueprint = l_Item.id, source = l_Item.source })
+---The item of a texture that Rime makes from a file of the author.
+---@param p_File string the name of a file that AuthorFiles lists for the ground
+---@param p_Use string Texture, Normals or Mask
+---@return table|nil item, string|nil error
+function ProjectObjects:PictureItem(p_File, p_Use)
+	local s_Handle, s_Error = AuthorFiles:Store('ground', p_File)
+
+	if s_Handle == nil then
+		return nil, s_Error
 	end
 
-	local s_Request = json.encode({ name = p_Name, objects = s_Objects })
+	local s_End = PICTURE_ENDS[p_Use]
+	local s_Hash = AssetCompiler:Sha256(AssetCompiler:Read(s_Handle) .. s_End)
+	local s_Id = s_Hash:gsub('^(%x%x%x%x%x%x%x%x)(%x%x%x%x)(%x%x%x%x)(%x%x%x%x)(%x%x%x%x%x%x%x%x%x%x%x%x).*', '%1-%2-%3-%4-%5')
 
-	local s_Ok, s_Error = CompilerJobs:Submit('build_object', s_Request, function(p_Result)
+	local s_Object = self.m_Objects[s_Id]
+
+	-- The same picture again.
+	if s_Object ~= nil and (s_Object.waiting ~= nil or _IsLoaded(s_Id)) then
+		AssetCompiler:Discard(s_Handle)
+
+		return s_Object.item
+	end
+
+	-- The level loaded without the project's texture, because its files are not on this server.
+	self.m_Objects[s_Id] = nil
+
+	local s_Title = p_File:sub(1, -5):lower():gsub('[^%w%-]', '_')
+
+	return { id = s_Id, name = 'pictures/' .. s_Hash:sub(1, 8) .. '/' .. s_Title .. s_End, type = 'TextureAsset',
+		file = p_File, picture = s_Handle }
+end
+
+---Has Rime make a bundle.
+---@param p_Request table the request of build_object
+---@param p_Done fun(p_Error: string|nil, p_Bundle: table|nil, p_Report: table|nil) the bundle is { name, toc, sb }
+local function _Build(p_Request, p_Done)
+	local s_Ok, s_Error = CompilerJobs:Submit('build_object', json.encode(p_Request), function(p_Result)
 		if p_Result.status ~= 200 then
-			p_Done(p_Result.message or 'The object could not be read from the game.')
+			p_Done(p_Result.message or 'The object couldn\'t be read from the game.')
 			return
 		end
 
-		p_Done(nil, { name = p_Name, toc = p_Result.outputs.toc, sb = p_Result.outputs.sb }, json.decode(p_Result.report))
+		p_Done(nil, { name = p_Request.name, toc = p_Result.outputs.toc, sb = p_Result.outputs.sb }, json.decode(p_Result.report))
 	end)
 
 	if not s_Ok then
@@ -123,21 +165,48 @@ function ProjectObjects:Build(p_Name, p_Items, p_Done)
 	end
 end
 
+---Has Rime make one bundle with all that these objects need.
+---@param p_Items table[] catalog items
+---@param p_Done fun(p_Error: string|nil, p_Bundle: table|nil, p_Report: table|nil) the bundle is { name, toc, sb }
+function ProjectObjects:Build(p_Name, p_Items, p_Done)
+	local s_Objects = {}
+
+	for _, l_Item in ipairs(p_Items) do
+		table.insert(s_Objects, { blueprint = l_Item.blueprint or l_Item.id, source = l_Item.source,
+			variation = l_Item.variation })
+	end
+
+	_Build({ name = p_Name, objects = s_Objects }, p_Done)
+end
+
+-- A partition with a variation, as PartitionsOf and the blueprints of an item with a variation have it.
+local function _VariationKey(p_Partition, p_Variation)
+	return ('%s/%d'):format(_Lower(p_Partition), p_Variation or 0)
+end
+
 ---Has Rime make the bundle of one object, and puts it into the object.
 ---@param p_Done fun(p_Error: string|nil, p_Bytes: integer|nil)
 function ProjectObjects:BuildObject(p_Object, p_Done)
-	local s_Name = 'object_' .. _Lower(p_Object.item.id):gsub('-', '')
+	local s_Item = p_Object.item
+	-- The ground is in the level's bundle, so its textures do not go to the game mode (StagedBundles).
+	local s_Name = (s_Item.type == 'TextureAsset' and 'texture_' or 'object_') .. _Lower(s_Item.id):gsub('-', '')
 
-	self:Build(s_Name, { p_Object.item }, function(p_Error, p_Bundle, p_Report)
+	local function s_Finish(p_Error, p_Bundle, p_Report)
 		if p_Error ~= nil then
 			p_Done(p_Error)
 			return
 		end
 
 		p_Object.bundle = p_Bundle
-		p_Object.blueprints = p_Report.blueprints
+		p_Object.blueprints = s_Item.variation and { _VariationKey(s_Item.blueprint, s_Item.hash) } or p_Report.blueprints
 		p_Done(nil, p_Report.bytes)
-	end)
+	end
+
+	if s_Item.picture ~= nil then
+		_Build({ name = s_Name, picture = { id = s_Item.id, name = s_Item.name, file = s_Item.picture } }, s_Finish)
+	else
+		self:Build(s_Name, { s_Item }, s_Finish)
+	end
 end
 
 ---The object with this blueprint, or another one whose bundle has it.
@@ -184,7 +253,7 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 		if p_Error ~= nil then
 			self.m_Objects[s_Id] = nil
 		else
-			self:ShareShaders()
+			self:ShareBundles()
 
 			if _RegistryRecord(s_Object) == nil then
 				self:Offer(s_Object)
@@ -196,14 +265,18 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 		end
 	end
 
+	local s_Name = p_Player.name
+
 	self:BuildObject(s_Object, function(p_Error, p_Bytes)
 		if p_Error ~= nil then
 			s_Finish(p_Error)
 			return
 		end
 
-		if p_Bytes > LARGE_BYTES then
-			NetEvents:SendToLocal('ProjectObjects:Large', p_Player, s_Id, p_Bytes)
+		local s_Player = PlayerManager:GetPlayerByName(s_Name)
+
+		if p_Bytes > LARGE_BYTES and s_Player ~= nil then
+			NetEvents:SendToLocal('ProjectObjects:Large', s_Player, s_Id, p_Bytes)
 		end
 
 		local s_Bundle = s_Object.bundle
@@ -215,9 +288,9 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 	end)
 end
 
----Tells every client that it can place the blueprints of an object.
+---Tells every client that it can place the blueprints of an object, or that a blueprint has another variation.
 function ProjectObjects:Offer(p_Object)
-	NetEvents:BroadcastLocal('ProjectObjects:Offer', p_Object.blueprints)
+	NetEvents:BroadcastLocal('ProjectObjects:Offer', p_Object.item.blueprint and { p_Object.item.blueprint } or p_Object.blueprints)
 end
 
 ---Gives the blueprints of a loaded object their network ids. The level has ids for few such objects (RegisteredCopies), so
@@ -242,6 +315,17 @@ function ProjectObjects:Register(p_Id, p_Done)
 		self:Offer(s_Object)
 		p_Done(nil)
 	end)
+end
+
+---If an object is still on its way to the players, or they do not have its network ids yet.
+function ProjectObjects:IsGetting()
+	for _, l_Object in pairs(self.m_Objects) do
+		if l_Object.waiting ~= nil then
+			return true
+		end
+	end
+
+	return #self.m_Registering > 0 or RegisteredCopies:Refusal() ~= nil
 end
 
 function ProjectObjects:OnEngineUpdate()
@@ -273,11 +357,11 @@ function ProjectObjects:OnLevelLoaded()
 		RegisteredCopies:Add(s_Lists)
 	end
 
-	self:ShareShaders()
+	self:ShareBundles()
 end
 
----Lets the shader window read the surfaces of the objects that this level has.
-function ProjectObjects:ShareShaders()
+---Lets Rime read the objects of other maps that this level has.
+function ProjectObjects:ShareBundles()
 	local s_Names = {}
 
 	for _, l_Object in pairs(self.m_Objects) do
@@ -286,7 +370,7 @@ function ProjectObjects:ShareShaders()
 		end
 	end
 
-	AssetCompiler:SetShaderBundles(s_Names)
+	AssetCompiler:SetStagedBundles(s_Names)
 end
 
 function ProjectObjects:OnLevelDestroy()
@@ -305,32 +389,56 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The project
 
----The objects that the level's placed objects use, also inside the author's own assets.
-function ProjectObjects:ExportForProject()
+---The partitions of the game that placed objects use, also inside the author's own assets. Each one is there alone and with
+---the variation of the object (_VariationKey).
+---@return table<string, boolean>
+function ProjectObjects:PartitionsOf(p_Objects)
 	local s_Placed = {}
 
-	for _, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
+	local function Add(p_Partition, p_Variation)
+		s_Placed[_Lower(p_Partition)] = true
+		s_Placed[_VariationKey(p_Partition, p_Variation)] = true
+	end
+
+	for _, l_GameObject in pairs(p_Objects) do
 		if l_GameObject.origin == GameObjectOriginType.Custom and not l_GameObject.isDeleted then
-			s_Placed[_Lower(l_GameObject.blueprintCtrRef.partitionGuid)] = true
+			Add(l_GameObject.blueprintCtrRef.partitionGuid, l_GameObject.variation)
 		end
 	end
 
-	for l_Name in pairs(AssetManager:AssetsUsedBy(GameObjectManager.m_GameObjects)) do
+	for l_Name in pairs(AssetManager:AssetsUsedBy(p_Objects)) do
 		for _, l_Member in ipairs(AssetFactory:Effective(AssetFactory:GetRecipe(l_Name)) or {}) do
 			if l_Member.blueprint ~= nil and l_Member.blueprint.partitionGuid ~= nil then
-				s_Placed[_Lower(l_Member.blueprint.partitionGuid)] = true
+				Add(l_Member.blueprint.partitionGuid, l_Member.variation)
 			end
 		end
 	end
 
+	return s_Placed
+end
+
+---The objects that the project uses: those of the placed objects, those of the gameplay edits, such as the source of a new
+---vehicle, and the textures of the ground.
+---@param p_Placed table|nil the placed objects, by default those of the project
+function ProjectObjects:ExportForProject(p_Placed)
+	if next(self.m_Objects) == nil then
+		return {}
+	end
+
+	local s_Placed = self:PartitionsOf(p_Placed or LeftOutObjects:WithLevel())
+	local s_Edited = GameplayEdits:UsedPartitions()
 	local s_Records = {}
+	local s_Textures = ShaderEditServer:OtherTextures()
 
 	for _, l_Object in pairs(self.m_Objects) do
+		local s_IsUsed = l_Object.bundle ~= nil and s_Textures[_Lower(l_Object.item.name)]
+
 		for _, l_Partition in ipairs(l_Object.blueprints or {}) do
-			if s_Placed[_Lower(l_Partition)] then
-				table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints })
-				break
-			end
+			s_IsUsed = s_IsUsed or s_Placed[_Lower(l_Partition)] or s_Edited[_Lower(l_Partition)]
+		end
+
+		if s_IsUsed then
+			table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints })
 		end
 	end
 
@@ -360,6 +468,9 @@ function ProjectObjects:MakeMissing(p_Player, p_ProjectId, p_Save)
 		local s_HasFiles = AssetCompiler:HasFile(l_Record.bundle.toc) and AssetCompiler:HasFile(l_Record.bundle.sb)
 
 		if not s_HasFiles and not self.m_Unavailable[l_Record.item.id] then
+			-- A server command has no player.
+			local s_Name = p_Player and p_Player.name
+
 			self:BuildObject(l_Record, function(p_Error)
 				if p_Error ~= nil then
 					m_Logger:Error(l_Record.item.name .. ': ' .. p_Error)
@@ -368,7 +479,7 @@ function ProjectObjects:MakeMissing(p_Player, p_ProjectId, p_Save)
 					ProjectObjectsRecords:WriteProject(p_ProjectId, s_Records)
 				end
 
-				ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
+				ProjectManager:OnRequestProjectLoad(s_Name and PlayerManager:GetPlayerByName(s_Name), p_ProjectId)
 			end)
 
 			return true

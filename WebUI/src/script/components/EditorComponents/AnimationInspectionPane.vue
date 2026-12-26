@@ -52,7 +52,7 @@
 					List players
 				</button>
 			</div>
-			<p v-if="!inspection.live.native">Live selection needs VeniceEditor in game.</p>
+			<p v-if="!inspection.live.native">You can only select live objects in the game.</p>
 			<div class="row wrap">
 				<button
 					v-for="player in inspection.live.players || []"
@@ -226,10 +226,11 @@ export default class AnimationInspectionPane extends Vue {
 		return this.inspection.animation;
 	}
 	get animationProblem() {
-		if (this.inspection.pending) return 'An inspection is running.';
-		if (!this.animation.form.subject) return 'Enter a subject partition name.';
+		if (this.inspection.pending) return 'Wait until the current inspection is done.';
+		if (!this.animation.form.subject) return 'Enter the name of a blueprint.';
 		const depth = this.animation.form.depth;
-		if (this.animation.form.advanced && (!Number.isInteger(depth) || depth < 0)) return 'Depth is a whole number.';
+		if (this.animation.form.advanced && (!Number.isInteger(depth) || depth < 0))
+			return 'Depth must be a whole number.';
 		return '';
 	}
 	get selectedBlueprintProblem() {
@@ -329,10 +330,7 @@ export default class AnimationInspectionPane extends Vue {
 	identityText(identity?: { package?: string; key?: string; unresolved?: string }) {
 		if (!identity || identity.unresolved) return '';
 		return (
-			identity.package +
-			' - ' +
-			identity.key +
-			(this.identityNode(identity) ? '' : ' - not in the inspected report')
+			identity.package + ' - ' + identity.key + (this.identityNode(identity) ? '' : ' - not in this inspection')
 		);
 	}
 	recordLabel(id: string) {

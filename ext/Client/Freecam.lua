@@ -54,7 +54,18 @@ function FreeCam:RegisterVars()
 end
 
 function FreeCam:OnLevelDestroy()
+	local s_Transform = self.m_LastTransform
+
+	if self.m_Mode ~= CameraMode.FirstPerson then
+		s_Transform = self.m_CameraData.transform
+	end
+
 	self:RegisterVars()
+
+	-- After a Test Build the author comes back to the same place.
+	if s_Transform ~= nil and BuildTestClient.LoadingTitle() ~= nil then
+		self.m_LastTransform = s_Transform:Clone()
+	end
 end
 
 function FreeCam:Create()
@@ -68,6 +79,13 @@ function FreeCam:Create()
 	self.m_CameraData.transform = ClientUtils:GetCameraTransform()
 	self.m_CameraData.fov = _GetFieldOfView()
 	self.m_Camera = s_Entity
+end
+
+---Until the level has a camera, the game's view stands at (0, 1, 0), which is below the ground of most maps.
+function FreeCam:HasGameCamera()
+	local s_Place = ClientUtils:GetCameraTransform().trans
+
+	return s_Place.x ~= 0 or s_Place.y ~= 1 or s_Place.z ~= 0
 end
 
 function FreeCam:SetCameraMode(p_Mode)
@@ -188,8 +206,6 @@ function FreeCam:UpdateFreeCamVars()
 	self.m_CameraYaw = s_Yaw - math.pi
 	self.m_CameraPitch = -(s_Pitch - math.pi)
 	self.m_CameraRoll = s_Roll - math.pi
-
-	self.m_LastTransform = self.m_CameraData.transform.trans
 end
 
 function FreeCam:OnUpdateInputHook(p_Hook, p_Cache, p_DeltaTime)

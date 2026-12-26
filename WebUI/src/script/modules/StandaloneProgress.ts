@@ -15,12 +15,12 @@
  */
 
 const HINTS = [
-	'First load of a level extracts every mesh and texture from the game — later loads are instant.',
+	'The first load of a level takes long. Later loads are instant.',
 	'Right-drag looks, middle-drag pans, wheel zooms. Left-click selects.',
-	'White objects have their geometry but not their textures yet — those stream in one at a time.',
-	'FX meshes are never drawn: they are particle emitters, not geometry.',
-	'Roads are ribbons painted on the terrain, not meshes — they arrive separately.',
-	'Terrain streams coarse-to-fine, so the ground sharpens as its tiles land.'
+	'White objects are still waiting for their textures.',
+	"Particle effects aren't shown here.",
+	'Roads load after the other objects.',
+	'The ground gets sharper while it loads.'
 ];
 
 const HINT_EVERY = 7000;
@@ -152,34 +152,48 @@ export class StandaloneProgress {
 
 		if (editor.gameObjects) {
 			const size = editor.gameObjects.size;
-			objects = typeof size === 'function'
-				? editor.gameObjects.size()
-				: (typeof size === 'number' ? size : (editor.gameObjects.values() || []).length);
+			objects =
+				typeof size === 'function'
+					? editor.gameObjects.size()
+					: typeof size === 'number'
+					? size
+					: (editor.gameObjects.values() || []).length;
 		}
 		const stats = meshes && meshes.stats ? meshes.stats : { attached: 0, missing: 0 };
 		const waiting = meshes && meshes.pendingCount !== undefined ? meshes.pendingCount : 0;
-		const textures = meshes && meshes.textureProgress !== undefined
-			? meshes.textureProgress : { loaded: 0, total: 0 };
+		const textures =
+			meshes && meshes.textureProgress !== undefined ? meshes.textureProgress : { loaded: 0, total: 0 };
 
 		// A fraction only where a real denominator exists, and none invented where it does not.
 		// Textures are the one that matters: geometry is in within seconds, textures take minutes,
 		// so their share IS the load's progress -- which is why it drives the headline percentage.
 		const rows: Array<[string, string, number]> = [
 			['Objects', String(objects), -1],
-			['Meshes drawn',
+			[
+				'Meshes drawn',
 				String(stats.attached) + (waiting > 0 ? '  (+' + waiting + ' waiting)' : ''),
-				waiting > 0 ? stats.attached / (stats.attached + waiting) : -1],
-			['Textures',
+				waiting > 0 ? stats.attached / (stats.attached + waiting) : -1
+			],
+			[
+				'Textures',
 				textures.total > 0 ? textures.loaded + ' / ' + textures.total : String(textures.loaded),
-				textures.total > 0 ? Math.min(1, textures.loaded / textures.total) : -1],
+				textures.total > 0 ? Math.min(1, textures.loaded / textures.total) : -1
+			],
 			['Terrain tiles', String(count('terrain')), -1],
 			['Roads', String(count('roads')), -1]
 		];
 
-		this.body.innerHTML = rows.map(([k, v, fraction]) =>
-			'<span class="row"><span>' + k + '</span><span class="value">' + v + '</span></span>' +
-			StandaloneProgress.bar(fraction)
-		).join('');
+		this.body.innerHTML = rows
+			.map(
+				([k, v, fraction]) =>
+					'<span class="row"><span>' +
+					k +
+					'</span><span class="value">' +
+					v +
+					'</span></span>' +
+					StandaloneProgress.bar(fraction)
+			)
+			.join('');
 
 		const percent = textures.total > 0 ? Math.round(100 * Math.min(1, textures.loaded / textures.total)) : -1;
 

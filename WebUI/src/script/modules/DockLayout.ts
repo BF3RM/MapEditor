@@ -24,7 +24,7 @@ export const panels = {
 	effect: { title: 'Effect', place: 'document', menu: false },
 	imports: { title: 'Blender imports', place: 'document', menu: false },
 	inspection: { title: 'Game inspection', place: 'document', menu: false },
-	weaponPrototype: { title: 'Weapon prototype', place: 'document', menu: false }
+	vehiclePrototype: { title: 'Vehicle prototype', place: 'document', menu: false }
 } satisfies Record<string, { title: string; place: Place; menu: boolean }>;
 
 export type Panel = keyof typeof panels;

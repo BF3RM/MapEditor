@@ -10,6 +10,8 @@ export interface CatalogItem {
 	source: string;
 	bundles: string[];
 	revision: string;
+	// Of a VehicleBlueprint: its icon on the map, and the number of its name in the menus.
+	vehicle?: { icon: string; identifier: number } | null;
 }
 
 // What Rime needs to read an object from the game.
@@ -47,6 +49,9 @@ export interface CatalogQuery {
 	category: string;
 	// An empty type matches every type in the category.
 	type: string;
+	// The instances of the meshes of an object: only the object variations that one level has for all of them, with that
+	// level as their source.
+	meshes?: string[];
 }
 
 // The blueprint types the editor spawns.
@@ -90,8 +95,19 @@ export async function searchCatalog(query: CatalogQuery): Promise<CatalogPage> {
 	const page = (await inspect({ kind: 'catalog', ...query })) as CatalogPage | null;
 
 	if (!page || typeof page.total !== 'number' || !Array.isArray(page.items)) {
-		throw new Error('The catalog reply is malformed.');
+		throw new Error("The list of assets can't be read. Try again.");
 	}
 
 	return page;
+}
+
+const INDEX_WAIT_MS = 2000;
+
+/** The first page of a query, once the catalog of the game is there. */
+export async function searchWhenIndexed(query: CatalogQuery): Promise<CatalogItem[]> {
+	const { items, indexing } = await searchCatalog(query);
+	if (items.length || !indexing) return items;
+
+	await new Promise((resolve) => window.setTimeout(resolve, INDEX_WAIT_MS));
+	return searchWhenIndexed(query);
 }

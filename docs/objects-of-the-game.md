@@ -14,11 +14,13 @@ The Content Browser lists every object of the installed game under **All maps**.
 
 `ext/Server/ProjectObjects.lua` owns the objects of the current project.
 
-1. It asks Rime for the object (`build_object`, the job of the same name in VU's asset compiler). Rime copies the blueprint and all that it needs into a superbundle with one bundle, `object_ID`. The identifiers stay those of the game.
-2. `StagedBundles` sends the files to every player and loads the bundle on the server and on every client. A player who joins later gets it with the level.
+1. It asks Rime for the object (`build_object`, the job of the same name in VU's asset compiler). Rime copies the blueprint and all that it needs into a superbundle with one bundle, `object_ID`, or `texture_ID` for a texture of the ground. The identifiers stay those of the game.
+2. `StagedBundles` sends the files to every player and loads the bundle on the server and on every client. It loads after the game mode, and a player who joins later gets it in the same place. A texture loads with the level.
 3. The browser hears which blueprints it can place (`ProjectObjects:Offer`). An object with network ids gets them first, and only when it is placed (`RegisteredCopies`), because a level has ids for 80 such objects.
 
-The project keeps a record for each object with a placement: the catalog item, the two files and the blueprints in the bundle. A save without the last placement has no record. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.
+The project keeps a record for each object with a placement: the catalog item, the two files and the blueprints in the bundle. A save without the last placement has no record. An object that the project [keeps without the level](workspace/projects.md#objects-that-do-not-load) counts as a placement. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.
+
+A ground texture of another map (**Layer Textures** in the Terrain panel) comes the same way, as an object without blueprints. So does a picture of the author: Rime makes the texture from the file (`picture` of `build_object`), and the record keeps the copy of the file in the store. The project keeps its record while an edited ground surface shows the texture.
 
 A loaded bundle stays until a project loads, also when the author selected its object and did not place it.
 
@@ -28,7 +30,7 @@ Pictures and the preview under the pointer must not add anything to the level, s
 
 `ext/Client/AssetThumbnail.lua` draws up to 8 objects at a time, each in a view of its own. The answer to an author's own request to Rime comes after the group that Rime works on.
 
-The editor can come with pictures. `WebUI/public/pictures.zip` has one for each object of the game and says which objects have none. An object that is not in the file gets its picture as above.
+The editor can come with pictures. `WebUI/public/pictures.zip` has one for each object of the game and says which objects have none, for example decals and collision shapes, whose picture would show only the background. Their tile has the symbol of the type. An object that is not in the file gets its picture as above.
 
 The file is not in git. To make it, show all objects in the Content Browser, so that the client keeps their pictures in the folder `thumbnail_cache` of the game. Then run `tools/ship_pictures.py` with this folder. Every build of the page takes the file from `WebUI/public`. Without the file the build works, and all pictures are made in the game. The names in the file hold `SETTINGS` of `AssetThumbnail.vue`, so make the file again when it changes.
 

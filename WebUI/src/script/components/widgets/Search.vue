@@ -4,7 +4,6 @@
 			class="search"
 			type="text"
 			:value="value"
-			@change="$emit('search', $event.target.value)"
 			@input="$emit('input', $event.target.value)"
 			@keydown.enter="$event.target.blur()"
 		/>

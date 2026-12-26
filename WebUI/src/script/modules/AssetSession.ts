@@ -357,7 +357,7 @@ function receiveInspection(id: number, { status, report }: { status: number; rep
 	try {
 		result = JSON.parse(report);
 	} catch {
-		settleInspection(id, 500, { message: 'The inspection reply is unreadable.' });
+		settleInspection(id, 500, { message: "The answer of the server can't be read. Try again." });
 		return;
 	}
 	settleInspection(id, status, result);
@@ -414,7 +414,7 @@ async function refresh() {
 			}
 		}
 	} catch {
-		session.status = 'Join a VeniceEditor server in the local game client';
+		session.status = 'Join a VeniceEditor server in the game';
 	} finally {
 		checking = false;
 	}
@@ -540,7 +540,7 @@ export async function showGuest(asset: Asset, save: GuestSave) {
 	session.owner = true;
 	session.revision = asset.revision;
 	session.error = null;
-	session.status = 'The weapon shows a change when its model is built.';
+	session.status = 'You see a change when the model is built.';
 	session.asset = Object.freeze(asset);
 }
 

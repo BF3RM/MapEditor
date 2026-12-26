@@ -26,7 +26,7 @@ Events:Subscribe('MapEditor:UIReloaded', publishLive)
 NetEvents:Subscribe('MapEditor:ShaderEdit', function(entry)
 	if not ClientUtils:SetSurfaceDatabase(entry.surfaceKey, entry.data) then
 		print('[MapEditor] Could not load the edited surface ' .. tostring(entry.surfaceKey))
-		status('Could not apply the shader edit: the database is invalid or has no programs for this render path.')
+		status('Couldn\'t apply the shader edit: the database is invalid or has no programs for this render path.')
 		return
 	end
 	live[entry.surfaceKey] = {programs = entry.programs, surface = entry.surface, name = entry.name}
@@ -34,6 +34,9 @@ NetEvents:Subscribe('MapEditor:ShaderEdit', function(entry)
 end)
 
 NetEvents:Subscribe('MapEditor:PrivateSurface', function(name, surface)
+	-- The server sends them again once the level is loaded.
+	if not Gameplay.m_IsLevelLoaded then return end
+
 	local asset, problem = PrivateSurfaces.Create(name, surface)
 	if not asset then print('[MapEditor] Could not create the surface ' .. name .. ': ' .. problem) end
 end)

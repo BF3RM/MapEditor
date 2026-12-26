@@ -1,6 +1,7 @@
 export interface ChartData {
-	// The x axis runs from 0 to xMax metres.
+	// The x axis runs from 0 to xMax, in metres without xUnit.
 	xMax: number;
+	xUnit?: string;
 	// [x, y] vertices of the curve, joined with straight lines.
 	points: [number, number][];
 	// A second curve on the same axes, in compareColor.
@@ -34,7 +35,27 @@ function label(value: number) {
 	return String(Number(value.toPrecision(6)));
 }
 
+const drawn = new WeakMap<Element, ChartData>();
+const observer =
+	typeof ResizeObserver === 'undefined'
+		? null
+		: new ResizeObserver((entries) =>
+				entries.forEach(({ target }) => paint(target as HTMLCanvasElement, drawn.get(target)!))
+		  );
+
+/** Draws a chart, and again when its canvas gets another size. */
 export function drawChart(canvas: HTMLCanvasElement, chart: ChartData) {
+	drawn.set(canvas, chart);
+	observer?.observe(canvas);
+	paint(canvas, chart);
+}
+
+function paint(canvas: HTMLCanvasElement, chart: ChartData) {
+	// With another size than on the page the text would be stretched. A hidden canvas has none.
+	if (canvas.clientWidth && canvas.clientHeight) {
+		canvas.width = canvas.clientWidth;
+		canvas.height = canvas.clientHeight;
+	}
 	const context = canvas.getContext('2d')!;
 	const right = canvas.width - chartRight;
 	const bottom = canvas.height - chartBottom;
@@ -76,7 +97,7 @@ export function drawChart(canvas: HTMLCanvasElement, chart: ChartData) {
 		context.fillStyle = '#3b4148';
 		context.fillRect(Math.round(x(value)), chartTop, 1, bottom - chartTop);
 		context.fillStyle = '#abb3bd';
-		context.fillText(label(value) + ' m', x(value), bottom + 24);
+		context.fillText(label(value) + (chart.xUnit || ' m'), x(value), bottom + 24);
 	}
 	context.textAlign = 'start';
 

@@ -1,7 +1,7 @@
 <template>
 	<div class="try">
 		<div class="head">
-			<div class="button" title="Go back to the motions" @click="stop">Stop trying</div>
+			<div class="button" @click="stop">Stop trying</div>
 			<div class="button" :class="{ off: !canFire }" @click="fire">Fire</div>
 			<div class="button" :class="{ off: !canReload }" :title="reloadTitle" @click="reload">Reload</div>
 			<div
@@ -17,7 +17,7 @@
 				v-if="animation.view === 'firstPerson'"
 				class="button"
 				:class="{ on: animation.eye }"
-				title="Look through the soldier's camera, as the player sees it"
+				title="See what the player sees"
 				@click="animation.eye = !animation.eye"
 			>
 				Player's view
@@ -32,14 +32,14 @@
 			<SelectMenu v-model="inputs.stance" class="select" :options="stances" />
 			<SelectMenu v-model="inputs.move" class="select" :options="moves" />
 			<template v-if="capacity > 0">
-				<span class="muted" title="The rounds in the weapon">Loaded</span>
+				<span class="muted" title="Rounds in the weapon">Loaded</span>
 				<div class="button step" @click="load(loaded - 1)">-</div>
 				<span>{{ loaded }}</span>
 				<div class="button step" @click="load(loaded + 1)">+</div>
 				<span class="muted">of {{ capacity }}</span>
 			</template>
 		</div>
-		<div v-if="!run" class="muted">Fire or reload to see when the game does what.</div>
+		<div v-if="!run" class="muted">Fire or reload to see the times.</div>
 		<Track v-else class="track" :span="run.seconds * 1.1" :bars="bars" :markers="markers" :cursor="time" />
 	</div>
 </template>
@@ -49,7 +49,8 @@ import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { assetAnimation } from '@/script/modules/GameplayAnimationState';
 import type { WeaponRun } from '@/script/modules/GameplayAnimationState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { fieldNumber, reloadSettings, zoomLevelCount } from '@/script/modules/WeaponFields';
+import { reloadSettings } from '@/script/modules/GunFields';
+import { fieldNumber, weaponValues, zoomLevelCount } from '@/script/modules/WeaponFields';
 import { fireModes, reloadCycles } from '@/script/modules/WeaponTiming';
 import { stanceLabels, viewLabels } from './WeaponMotions';
 import { fireRun, gameMarkers, reloadRun } from './WeaponMotionTimes';
@@ -105,7 +106,7 @@ export default class WeaponTry extends Vue {
 	}
 
 	get canReload() {
-		return reloadCycles(reloadSettings(this.document, this.loaded)).length > 0;
+		return reloadCycles(reloadSettings(weaponValues(this.document), this.loaded)).length > 0;
 	}
 
 	get reloadTitle() {
@@ -154,7 +155,7 @@ export default class WeaponTry extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './controls';
+@import '../controls';
 
 .try {
 	height: 100%;

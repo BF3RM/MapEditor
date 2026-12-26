@@ -1,7 +1,7 @@
 <template>
-	<EditorComponent title="Logs">
+	<EditorComponent title="Output Log">
 		<div class="header">
-			<Search @search="onSearch" />
+			<Search v-model="data.search" />
 			<div class="rangeHolder">
 				<input type="range" min="0" max="6" step="1" :value="data.filterLevel" @input="onUpdateFilter" />
 				<div class="logLevel">{{ logLevelDict[data.filterLevel] }}</div>
@@ -21,7 +21,7 @@
 				:item="item"
 				:active="active"
 				@click.native="onClick(item)"
-				:size-dependencies="[item.expanded]"
+				:size-dependencies="[item.expanded, leftOutOf(item), missingVariationOf(item)]"
 				:min-item-size="20"
 			>
 				<div :class="'log-wrapper LogLevel-' + logLevelDict[item.level]">
@@ -33,8 +33,13 @@
 							{{ FormatTime(item.time) }}
 						</span>
 						<span class="log-message">
-							{{ item.message }}
+							{{ messageOf(item) }}
 						</span>
+						<span v-if="leftOutOf(item) === 'kept'" class="link" @click.stop="removeLeftOut(item)">
+							Remove from the project
+						</span>
+						<span v-if="leftOutOf(item) === 'removed'">Removed from the project</span>
+						<span v-if="missingVariationOf(item)" class="link" @click.stop="fixVariation">Fix</span>
 					</div>
 					<div v-if="typeof item.message === 'object'" class="message">
 						{{ FormatTime(item.time) }} [{{ logLevelDict[item.level] }}]
@@ -59,6 +64,8 @@ import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import { signals } from '@/script/modules/Signals';
 import { ConsoleEntry, IConsoleEntry } from '@/script/types/ConsoleEntry';
 import Search from '@/script/components/widgets/Search.vue';
+import RemoveLeftOutCommand from '@/script/commands/RemoveLeftOutCommand';
+import { groupOf, lineOf, missingVariations } from '@/script/modules/MissingVariations';
 import { LOGLEVEL } from '@/script/types/Enums';
 
 // Collected at module scope so the log keeps growing while the panel is closed and is still
@@ -77,6 +84,13 @@ function addLog(logLevel: LOGLEVEL, message: any, info?: any) {
 }
 
 signals.onLog.connect(addLog);
+signals.setLeftOut.connect(({ reason, leftOut }) => {
+	for (const log of logs) {
+		if (log.message === reason && log.info) {
+			log.info.leftOut = leftOut;
+		}
+	}
+});
 
 @Component({ components: { DynamicScroller, DynamicScrollerItem, Search, EditorComponent } })
 export default class ConsoleComponent extends EditorComponent {
@@ -137,6 +151,28 @@ export default class ConsoleComponent extends EditorComponent {
 		Object.assign(item, this.data.logs[item.id]);
 	}
 
+	leftOutOf(item: ConsoleEntry) {
+		return item.info?.leftOut;
+	}
+
+	/** The objects of the line that still wait for a choice. */
+	missingVariationOf(item: ConsoleEntry) {
+		return item.info?.missingVariation && groupOf(item.info.missingVariation);
+	}
+
+	messageOf(item: ConsoleEntry) {
+		const key = item.info?.missingVariation;
+		return key ? lineOf(item.message, key) : item.message;
+	}
+
+	fixVariation() {
+		missingVariations.open = true;
+	}
+
+	removeLeftOut(item: ConsoleEntry) {
+		window.editor.execute(new RemoveLeftOutCommand(item.message));
+	}
+
 	Inspect(obj: any) {
 		if (obj == null) {
 			return 'null';
@@ -165,10 +201,6 @@ export default class ConsoleComponent extends EditorComponent {
 
 	onUpdateFilter(a: any) {
 		this.data.filterLevel = a.target.value;
-	}
-
-	onSearch(a: any) {
-		this.data.search = a.target.value;
 	}
 
 	filteredItems() {
@@ -304,6 +336,16 @@ export default class ConsoleComponent extends EditorComponent {
 
 		.log-message {
 			color: #fff;
+		}
+
+		.link {
+			margin-left: 5px;
+			color: #65b5ed;
+			cursor: pointer;
+		}
+
+		.link:hover {
+			text-decoration: underline;
 		}
 
 		&.LogLevel-ERROR {

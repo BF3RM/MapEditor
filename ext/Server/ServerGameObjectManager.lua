@@ -56,16 +56,31 @@ function ServerGameObjectManager:OnServerOnlyGameObjectsGuidsReceived(p_Player, 
 	Events:DispatchLocal('ServerGameObjectManager:RealmsSynced')
 end
 
+---A vehicle that the game made after the first client was ready. The clients make only the parts of it.
+function ServerGameObjectManager:OnMadeInPlay(p_GameObject)
+	if self.m_FirstPlayerLoaded then
+		NetEvents:BroadcastLocal("ClientGameObjectManager:ServerOnlyGameObjectsTransferData",
+			self:GetServerOnlyGameObjectsTransferDatas({ tostring(p_GameObject.guid) }))
+	end
+end
+
+---The clients do not see that an object is gone when they only know it from the server.
+function ServerGameObjectManager:OnDestroyed(p_Guid)
+	if self.m_ServerOnlyGameObjectGuids[p_Guid] ~= nil then
+		self.m_ServerOnlyGameObjectGuids[p_Guid] = nil
+		NetEvents:BroadcastLocal("ClientGameObjectManager:ServerOnlyGameObjectDestroyed", p_Guid)
+	end
+end
+
 function ServerGameObjectManager:GetServerOnlyGameObjectsTransferDatas(p_Guids)
 	local s_ServerOnlyGameObjectTransferDatas = {}
 
 	for _, l_GuidString in pairs(p_Guids) do
-		self.m_ServerOnlyGameObjectGuids[tostring(l_GuidString)] = l_GuidString
 		local s_GameObject = GameObjectManager:GetGameObject(l_GuidString)
+		-- The game can have destroyed it since, such as a vehicle.
+		self.m_ServerOnlyGameObjectGuids[tostring(l_GuidString)] = s_GameObject ~= nil and l_GuidString or nil
 
-		if s_GameObject == nil then
-			m_Logger:Error('Received guid of a server-only object that doesn\' exist')
-		else
+		if s_GameObject ~= nil then
 			GameObjectManager:UpdateGameObjectRealm(l_GuidString, Realm.Realm_Server)
 			table.insert(s_ServerOnlyGameObjectTransferDatas, s_GameObject:GetGameObjectData())
 		end

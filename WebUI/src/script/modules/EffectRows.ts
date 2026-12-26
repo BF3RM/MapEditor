@@ -9,7 +9,9 @@ export interface EffectRow {
 	depth: number;
 	component: EffectComponent;
 	emitter: Emitter | null;
-	// The point light of the emitter.
+	// It has the settings of the emitter.
+	sends: boolean;
+	// It has the settings of the emitter's point light.
 	light: boolean;
 	// Seconds from the start of the effect.
 	start: number;
@@ -51,16 +53,25 @@ function emitterRows(component: EffectComponent, emitter: Emitter, key: string, 
 		depth,
 		component,
 		emitter,
-		light: false,
+		sends: true,
+		light: emitter.onlyLight,
 		start,
 		length: values.Lifetime / speed,
-		tail: values.KillParticlesWithEmitter ? 0 : life / speed,
+		tail: values.KillParticlesWithEmitter || emitter.onlyLight ? 0 : life / speed,
 		repeats: !!values.RepeatParticleSpawning,
 		frames: values.LifetimeFrameCount || 0
 	};
 	const rows = [row];
-	if (hasLight(emitter)) {
-		rows.push({ ...row, key: key + '.light', label: 'Light', depth: depth + 1, light: true, tail: 0 });
+	if (hasLight(emitter) && !emitter.onlyLight) {
+		rows.push({
+			...row,
+			key: key + '.light',
+			label: 'Light',
+			depth: depth + 1,
+			sends: false,
+			light: true,
+			tail: 0
+		});
 	}
 	emitter.children.forEach((child, index) => {
 		rows.push(...emitterRows(component, child, key + '.' + index, depth + 1, start));
@@ -71,7 +82,7 @@ function emitterRows(component: EffectComponent, emitter: Emitter, key: string, 
 // Leaves out the words that most emitters of the effect have in their names.
 function shortenLabels(rows: EffectRow[]) {
 	const wordsOf = (row: EffectRow) => row.label.split(' ');
-	const emitters = rows.filter(({ emitter, light }) => emitter && !light);
+	const emitters = rows.filter(({ sends }) => sends);
 	const counts = new Map<string, number>();
 	emitters.forEach((row) => new Set(wordsOf(row)).forEach((word) => counts.set(word, (counts.get(word) || 0) + 1)));
 	emitters.forEach((row) => {
@@ -83,7 +94,7 @@ function shortenLabels(rows: EffectRow[]) {
 
 const componentLabels: Record<string, string> = {
 	SoundEffectEntityData: 'Sound',
-	VisualEnvironmentEffectEntityData: 'Screen colours'
+	VisualEnvironmentEffectEntityData: 'Screen colors'
 };
 
 export function effectRows({ object, components }: Effect): EffectRow[] {
@@ -99,6 +110,7 @@ export function effectRows({ object, components }: Effect): EffectRow[] {
 				depth: 0,
 				component,
 				emitter: null,
+				sends: false,
 				light: false,
 				start,
 				length: component.values.Lifetime || 0,

@@ -1,21 +1,24 @@
 <template>
 	<div v-if="lens || magnifies">
-		<div v-if="!eye.canDrawLens" class="muted text">Real scopes need a newer VU.</div>
+		<div v-if="!eye.canDrawLens" class="muted text">Real scopes need a newer version of VU.</div>
 		<template v-else>
-			<div class="check" :class="{ on: lens }" @click="toggle">
+			<div
+				class="check"
+				:class="{ on: lens }"
+				title="Aiming then uses more of the graphics card."
+				@click="toggle"
+			>
 				<div class="box"></div>
 				Real scope: magnify only inside the lens
 			</div>
-			<div class="muted text">
-				{{ busy ? 'Setting the lens...' : 'Aiming then costs more graphics card time than from the hip.' }}
-			</div>
+			<div v-if="busy" class="muted text">Setting the lens...</div>
 			<div v-if="refusal" class="note">{{ refusal }}</div>
 			<template v-if="lens && values">
 				<div v-if="!values.isFound && !lens.radius" class="note">
-					No opening was found in this model. Set the lens under Advanced.
+					This model has no opening for a lens. Place the lens in Advanced.
 				</div>
 				<div class="muted text">
-					You see the lens when you play. The preview above shows only the weapon.
+					You only see the lens in Play.
 					<span class="link" @click="isAdvanced = !isAdvanced">
 						{{ isAdvanced ? 'Hide advanced' : 'Advanced' }}
 					</span>
@@ -42,7 +45,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { request, weaponArgs } from '@/script/modules/Gameplay';
-import { currentValue, referenceTo } from '@/script/modules/WeaponData';
+import { currentValue, referenceTo } from '@/script/modules/GameplayRecords';
 import type { Attachment } from '@/script/modules/WeaponData';
 import { refreshWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
@@ -106,7 +109,12 @@ export default class WeaponScopeLens extends Vue {
 		const place = { unit: 'cm', step: 0.05, min: -50, max: 50, key: 'center', isOwn: !!lens!.center };
 		return [
 			{ ...place, label: 'Lens, up', value: round(center.y * 100), change: (y: number) => this.move({ y }) },
-			{ ...place, label: 'Lens, right', value: round(-center.x * 100), change: (x: number) => this.move({ x: -x }) },
+			{
+				...place,
+				label: 'Lens, right',
+				value: round(-center.x * 100),
+				change: (x: number) => this.move({ x: -x })
+			},
 			{ ...place, label: 'Lens, forward', value: round(center.z * 100), change: (z: number) => this.move({ z }) },
 			{
 				key: 'radius',
@@ -126,7 +134,7 @@ export default class WeaponScopeLens extends Vue {
 				step: 1,
 				min: 5,
 				max: 100,
-				note: 'With less, the edge gets dark sooner when the scope moves.',
+				note: 'A smaller value darkens the edge sooner when the scope moves.',
 				isOwn: !!lens!.exitPupil,
 				value: Math.round(exitPupil * 100),
 				change: (value: number) => ({ exitPupil: value / 100 })
@@ -207,7 +215,7 @@ export default class WeaponScopeLens extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
+@use '../rows' as *;
 
 @include text;
 @include link;

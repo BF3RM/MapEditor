@@ -8,33 +8,27 @@
 					:current="item.current"
 					:value="item.value"
 					:options="item.options"
+					note="To use your own model, keep this weapon open and send the model from the Weapon panel in Blender."
 					@open="readWeaponModels"
 					@input="choose(item.use, $event)"
 				/>
-				<div
-					v-if="item.changed"
-					class="button"
-					title="Go back to the original model"
-					@click="choose(item.use, '')"
-				>
-					Restore
-				</div>
+				<div v-if="item.changed" class="button" @click="choose(item.use, '')">Restore</div>
 			</div>
 			<div v-if="item.model" :key="item.use + 'materials'" class="link" @click="editMaterials(item.model)">
 				Edit materials
 			</div>
 			<div v-if="item.rigid" :key="item.use + 'rigid'" class="note">
-				No part of this model is on a moving joint, so its parts stay still while the weapon fires and reloads.
+				Nothing in this model moves when the weapon fires or reloads, because no part is on a moving joint.
 			</div>
 		</template>
 		<div v-if="projectile" class="link" @click="document.part = 'ammunition'">Open Ammunition</div>
 		<div v-if="document.model.attachments.some((item) => item.otherModel)" class="note">
-			Some attachments have no place on this model yet, so they are off.
+			Some attachments are off because they have no place on this model yet.
 			<div class="button place" @click="document.part = 'attachments'">Place them</div>
 		</div>
 
 		<template v-if="document.model.parts.length">
-			<div class="section">Parts of the game's model</div>
+			<div class="section">Parts of the original model</div>
 			<div
 				v-for="part in document.model.parts"
 				:key="part.object.instance.guid.toString()"
@@ -51,7 +45,7 @@
 			<div class="section">Not used yet</div>
 			<div v-for="model in unused" :key="model.id" class="line">
 				<div class="label" :title="model.name">{{ model.name }}</div>
-				<div v-if="model.use === 'Attachment'" class="grow muted">Pick it as the Model of an attachment</div>
+				<div v-if="model.use === 'Attachment'" class="grow muted">Choose it as the model of an attachment</div>
 				<SelectMenu
 					v-else
 					class="grow"
@@ -62,15 +56,11 @@
 				<div class="button" @click="editMaterials(model)">Edit materials</div>
 			</div>
 		</template>
-		<div v-if="!received.length" class="muted text">
-			To use your own model, send it from the Weapon panel in Blender while this weapon is open.
-		</div>
 	</div>
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
-import type { RefValue } from '@/script/modules/WeaponData';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import Picker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
@@ -91,6 +81,7 @@ import {
 } from './WeaponModels';
 import type { GameModel, ModelUse, ReceivedModel } from './WeaponModels';
 import { editMaterials } from './WeaponMaterials';
+import type { RefValue } from '@/script/modules/GameplayRecords';
 
 const labels: Record<ModelUse, string> = {
 	held: 'Held model',
@@ -214,8 +205,8 @@ export default class WeaponModelPart extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .row,
 .line {

@@ -16,7 +16,7 @@
 					:title="label(item)"
 					@mousedown.prevent="start($event, item, pane.stack)"
 				>
-					<span class="dock-label">{{ label(item) }}</span>
+					<span class="dock-label">{{ tabText(item) }}</span>
 					<i class="dock-tab-room" />
 					<div class="dock-tab-buttons">
 						<span
@@ -155,7 +155,7 @@
 				@inspect="view.visible && showProperties(view.tab)"
 			/>
 			<history v-else-if="view.tab.panel === 'history'" :visible="view.visible" />
-			<WeaponPrototype v-else-if="view.tab.panel === 'weaponPrototype'" />
+			<VehiclePrototype v-else-if="view.tab.panel === 'vehiclePrototype'" />
 			<component v-else :is="view.tab.panel === 'output' ? 'OutputLog' : view.tab.panel" />
 		</div>
 		<div
@@ -220,7 +220,7 @@ import TerrainDocument from './EditorComponents/TerrainDocument.vue';
 import LightDocument from './EditorComponents/LightDocument.vue';
 import EffectDocument from './EditorComponents/Effect/EffectDocument.vue';
 import GameplayDocument from './EditorComponents/GameplayDocument.vue';
-import { targetName } from '@/script/modules/Gameplay';
+import { gameplay, targetName } from '@/script/modules/Gameplay';
 import { assetNameOf } from '@/script/modules/BlueprintAssets';
 import type { GameplayTarget } from '@/script/modules/Gameplay';
 import blueprint from './EditorComponents/BlueprintEditor.vue';
@@ -265,7 +265,7 @@ interface Drop {
 		blueprint,
 		// The game build leaves the prototype out.
 		...(process.env.NODE_ENV !== 'production' && {
-			WeaponPrototype: () => import('@/prototype/weapon/WeaponPrototype.vue')
+			VehiclePrototype: () => import('@/prototype/vehicle/VehiclePrototype.vue')
 		})
 	}
 })
@@ -338,7 +338,7 @@ export default class DockHost extends Vue {
 	}
 
 	get prototypeFocused() {
-		return this.activeTab?.panel === 'weaponPrototype';
+		return this.activeTab?.panel === 'vehiclePrototype';
 	}
 
 	get activeAsset() {
@@ -499,6 +499,14 @@ export default class DockHost extends Vue {
 		return panels[item.panel].title + (name ? ' - ' + name : '');
 	}
 
+	// The name comes alone, because many open documents leave little room. The tooltip has the whole label.
+	tabText(item: Tab) {
+		const isDocument = item.gameplay && panels[item.panel].place === 'document';
+		if (!isDocument) return this.label(item);
+		const isRemoved = gameplay.removed.includes((item.gameplay!.instance || '').toLowerCase());
+		return (targetName(item.gameplay!) || this.label(item)) + (isRemoved ? ' (removed)' : '');
+	}
+
 	isDetails(item: Tab) {
 		return item.panel === 'details';
 	}
@@ -542,8 +550,9 @@ export default class DockHost extends Vue {
 		signals.menuRegistered.emit(['Gameplay', 'Ammunition'], () => this.open('ammo'));
 		signals.menuRegistered.emit(['Gameplay', 'Vehicles'], () => this.open('vehicle'));
 		if (!inEngine) {
-			signals.menuRegistered.emit(['Gameplay', 'Weapon prototype'], this.openWeaponPrototype);
-			if (new URLSearchParams(window.location.search).get('prototype') === 'weapon') this.openWeaponPrototype();
+			const wanted = new URLSearchParams(window.location.search).get('prototype');
+			signals.menuRegistered.emit(['Gameplay', 'Vehicle prototype'], this.openPrototype);
+			if (wanted === 'vehicle') this.openPrototype();
 		}
 		window.addEventListener('keydown', this.key, true);
 		window.addEventListener('blur', this.cancel);
@@ -648,7 +657,8 @@ export default class DockHost extends Vue {
 			item.gameplay = target;
 			item.id += ':' + (target.instance || path).toLowerCase();
 			if (target.variant) item.id += ':' + target.variant;
-			if (placement) {
+			// All places of a vehicle share its document.
+			if (placement && kind !== 'vehicle') {
 				item.id += ':' + placement;
 			}
 		}
@@ -656,8 +666,8 @@ export default class DockHost extends Vue {
 		if (item.gameplay) this.showProperties(item);
 	}
 
-	openWeaponPrototype() {
-		const item = tab('weaponPrototype');
+	openPrototype() {
+		const item = tab('vehiclePrototype');
 		this.show(item);
 		this.showProperties(item);
 	}
@@ -1121,10 +1131,10 @@ export default class DockHost extends Vue {
 			background: #aeb7c0;
 		}
 	}
-	// Room for the buttons. In a narrow panel it goes first, and the buttons lie over the end of the label, so the
-	// labels never move.
+	// Room for the buttons. In a narrow panel it shrinks with the label, and the buttons lie over the end of the label, so
+	// the labels never move.
 	.dock-tab-room {
-		flex: 0 100 40px;
+		flex: 0 1 40px;
 		min-width: 0;
 	}
 	.dock-tab-buttons {

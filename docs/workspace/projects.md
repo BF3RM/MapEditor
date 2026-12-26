@@ -23,10 +23,10 @@ Use MapEditor `origin/release/rc-1` at `b6b458d6db58c75e1167bc3482c6e7657492b401
 | Brush settings, shortcuts and stroke encoding | `WebUI/src/script/modules/TerrainBrush.ts` and `WebUI/src/script/components/EditorComponents/TerrainDocument.vue` |
 | Game ray, height sampling, ring and live dab preview | `ext/Client/TerrainBrush.lua` |
 | Apply and undo commands | `WebUI/src/script/commands/TerrainStrokeCommand.ts` and `ext/Shared/Modules/CommandActions.lua` |
-| Validation, per-process edit handles and probe | `ext/Shared/Modules/TerrainEdits.lua` |
-| Late join, server status, save, load and import | `ext/Server/TerrainEditManager.lua` and `ext/Server/ProjectManager.lua` |
+| Validation and edit handles | `ext/Shared/Modules/TerrainEdits.lua` |
+| Late join, save, load and import | `ext/Server/TerrainEditManager.lua` and `ext/Server/ProjectManager.lua` |
 | Header, placements and blueprint tables | `ext/Server/DataBaseManager.lua` |
-| Saved asset recipes and vehicle components | `ext/Server/AssetManager.lua` and `ext/Server/VehiclePartManager.lua` |
+| Saved asset recipes | `ext/Server/AssetManager.lua` |
 
 Preserve the current authoring branch's Blender preview and asset compiler integration. Review changes in the shared project and transaction managers method by method. Register the terrain commands once. Route existing renderer and freecam input through the new viewport focus rules before enabling the brush. Keep the release's validation and sequence handling. Check native behavior against VU's TerrainEditing and TerrainEditManager. A return value alone cannot verify a change in height.
 
@@ -53,6 +53,8 @@ The server identifies the author from the connection and applies the same editin
 - The base preview refers to the compiled bundle files, target, runtime records and mesh declarations. A shader update refers to its base revision. New viewers receive the base first.
 
 An import, model edit or material edit advances the revision. Layout saves and playable builds keep it. MapEditor checks the project session, asset, expected revision and level generation before publication. It commits the editor and workspace together after the files are complete. It then discards replaced preview files. A failed operation leaves the previous preview available.
+
+A file in the store of `AssetCompiler` stays on the server only when a saved project or the workspace names it. The server deletes the rest at the end of the session, or at its next start when it was killed. `AssetCompiler` marks every new file in `outputs/<session>` of its folder and removes the mark when the database gets a row that names the file. So every such row is written by `DataBaseManager:InsertWithFiles`. The author's own files in `sounds` and `images` have no mark.
 
 Every project change or restore starts a new session. The development browser polls `GET /session`. Both editors send the session from the asset metadata with every edit and build request. A stale request returns 409. Blender can still read the numeric revision at `GET /revision`.
 
@@ -98,6 +100,21 @@ Each save captures the editable records, terrain base and edited tiles, ordered 
 
 Prune expired saves only after a successful commit. Protect snapshots and files used by active builds and exports until those jobs finish. Reclaim a file only when no retained save, working edit, recovery or undo record, or active job references it. Expiring a save must leave the latest playable build available.
 
+### Objects that do not load
+
+A level can lack what a project places: an object of another map, a part of a game mode or a mod, or an old prefab that cannot be placed any more. `ext/Server/LeftOutObjects.lua` holds the saved objects that the load could not make, with the changed parts of a prefab, and each save writes them again. The project also keeps what they need: the recipe of the prefab, the objects of other maps and the wires. When the level has everything again, the next load makes them at their places with their changes.
+
+- The Output Log has one line for each reason. It says why, and that the project keeps the objects.
+- **Remove from the project** in this line takes them out with the next save. Undo puts them back. All authors see the same state.
+- An object inside another one that did not load is left out with it.
+- A build succeeds without them and names them in its result.
+- The shared changes of a blueprint (**Apply to Blueprint**) stay in the project too while the level does not have the blueprint.
+- A changed value that an object does not accept is not kept. The Output Log says that the next save removes it.
+
+### A server that goes to another map
+
+A round restart loads the project again. When the server goes to another map or mode by itself, such as through its map list, the project closes and the author has an untitled project there. The pages no longer have its vehicles, weapons and changes, and an open tab of one says that the open project does not have it. A save cannot replace the closed project. The Output Log says why, and loading the project again goes back to its map.
+
 ### Portable projects
 
 **File → Export Project** downloads one editable archive from the server. Take a consistent snapshot of `Project.sqlite` and include the source files and resolved project dependencies it references under `Assets/` and `Dependencies/`. Include the retained saves and named checkpoints as of export start. Preserve pending edits separately. Leave out `Cache/` and `Builds/`. Keep references to installed game content and resolve them against the recipient’s installation.
@@ -117,7 +134,7 @@ Keep existing tables and readers. New project data is additive.
 | `project_data` | Object save records in the current serialized format |
 | `project_ebx` | Object GUID, partition name and serialized cloned partition |
 | `project_blueprint_layer` | Blueprint GUID, name and ordered structural overrides |
-| `project_assets` and `project_vehicle_parts` | Existing recipe and part records where already supported |
+| `project_assets` | Existing recipe records where already supported |
 | `project_terrain_edits` | Retain the release stroke id, order, operation, author and encoded dabs for height editing. Identify the level terrain and base revision. Keep edited tile references and layer settings in its project document. |
 | `project_revision` (proposed) | One row per retained save. Primary key `(header_id, revision)`. Store the included sequence, save time, optional checkpoint name and immutable snapshot of editable records and file references. No rows means revision zero. |
 | `project_documents` (proposed) | `header_id INTEGER, asset_key TEXT, document_json TEXT, PRIMARY KEY(header_id, asset_key)`. Editable material and animation graphs, aliases, node layout, links, material scope and asset inputs missing from the existing recipe. Keep a version inside the document. |
@@ -173,7 +190,7 @@ Keep the previous build available while a new build runs or after it fails. A do
 
 - Place a shared building on Caspian Border. Move it in Rush alone. Save and reload Conquest, then Rush. Verify each position in the preview and the built mod. Reset the Rush override and confirm both modes use the shared position. An asset-only build has no preview level assignment.
 - Paint Raise, Lower, Flatten and Smooth. Compare heights at the same points in game, on the server and on a late client. Undo, redo, save, load and reconnect. Verify matching values and no double application. Repeat with a long drag across the 150-dab boundary.
-- Load an older project, then a different project after a level reload. Compare **Visible** and **Saved**. Save while frozen and verify the pending layer, including an empty one, survives the next start. No application of one map's positions on another.
+- Load an older project, then a different project after a level reload. Compare **Visible** and **Saved**. No application of one map's positions on another.
 - Fail a terrain insert during a save. The previous revision, header id, object changes and terrain rows remain intact. Reopen after a successful save. Save As must not move rows out of the source project.
 - Promote an old save to a checkpoint. Exceed the history limit during export. Reopen the archive and verify that the checkpoint, the saves retained at export start and pending work remain distinct. Confirm that shared source files survive expiry of one reference.
 - Start a build of revision A, save B while it runs, and inspect the manifest. The build contains only A. Reject a missing blob, unresolved blueprint and unsupported terrain target independently. Check the original game data and last successful output are unchanged.

@@ -2,13 +2,13 @@ import Vue from 'vue';
 import { close, connect, inspect } from '@/script/modules/AssetSession';
 import { gameplay, onGameplayPush, request, requestBuild, runOp, settle, weaponArgs } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
+import { currentValue } from '@/script/modules/GameplayRecords';
+import type { RefValue } from '@/script/modules/GameplayRecords';
 import { assetAnimation, clipLayers, playClip, weaponCharacter } from '@/script/modules/GameplayAnimationState';
 import type { AnimationView } from '@/script/modules/InspectionGraph';
 import type { AnimationBranch, AnimationInspection, AnimationSequence } from '@/script/modules/RimeRequests';
 import { signals } from '@/script/modules/Signals';
 import { asList } from '@/script/modules/VEXT';
-import { currentValue } from '@/script/modules/WeaponData';
-import type { RefValue } from '@/script/modules/WeaponData';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { weaponActions } from './WeaponActions';
 import type { WeaponAction, WeaponMotion } from './WeaponActions';
@@ -115,7 +115,7 @@ export async function readMotions(document: WeaponDocumentState) {
 		const actions = report.weapons.length ? weaponActions(report, report.weapons[0]) : [];
 		Vue.set(motions.game, path, Object.freeze({ report, actions }));
 	} catch (error) {
-		Vue.set(motions.errors, guid, 'Could not read the motions: ' + (error as Error).message);
+		Vue.set(motions.errors, guid, "Couldn't read the motions: " + (error as Error).message);
 	}
 }
 
@@ -130,7 +130,8 @@ export function motionsOf(action: WeaponAction, view: AnimationView) {
 // What the weapon plays in place of the game's motions. A copy of a weapon uses the build of the weapon it was made
 // from, so the notes of all weapons count.
 export function usedMotions(document: WeaponDocumentState): UsedMotion[] {
-	const data = currentValue(document.model!.data, 'AnimationData') as RefValue | null;
+	if (!document.model) return [];
+	const data = currentValue(document.model.data, 'AnimationData') as RefValue | null;
 	const partition = data?.partition?.toLowerCase();
 	const note = gameplay.changes.find(
 		(change) =>
@@ -138,25 +139,6 @@ export function usedMotions(document: WeaponDocumentState): UsedMotion[] {
 			(change.value as { package: RecordRef } | null)?.package.partition.toLowerCase() === partition
 	);
 	return note ? (note.value as { motions: UsedMotion[] }).motions : [];
-}
-
-// The received motions in the place of game motions that the weapon never plays, with the controllers of those. An older
-// project can have them.
-export function unplayedMotions(document: WeaponDocumentState) {
-	const actions = gameMotions(document)?.actions;
-	if (!actions) return [];
-	const played = new Set(
-		actions
-			.flatMap(({ firstPerson, thirdPerson }) => [...firstPerson, ...thirdPerson])
-			.map((item) => item.controller)
-	);
-	const unplayed = usedMotions(document).filter(({ controller }) => !played.has(controller));
-	return (motions.received || [])
-		.map((motion) => ({
-			motion,
-			controllers: unplayed.filter((entry) => entry.motion === motion.id).map(({ controller }) => controller)
-		}))
-		.filter(({ controllers }) => controllers.length);
 }
 
 export function receivedMotion(id: string | undefined) {
@@ -177,27 +159,13 @@ export function replacements(document: WeaponDocumentState, controller: string) 
 		.sort((a, b) => a.rounds! - b.rounds!);
 }
 
-// The controllers that follow another one, by "Same as". A controller has false when the author chose something else for it.
-type MotionLinks = Record<string, string | false>;
+// The controllers that follow another one, by "Same as".
+type MotionLinks = Record<string, string>;
 
-// An older project has no note, so there "Fire while aiming" follows "Fire" when both have the same motions
-// (WeaponMotions:Links on the server).
 export function motionLinks(document: WeaponDocumentState): MotionLinks {
 	const guid = unlockGuid(document);
 	const note = gameplay.changes.find((change) => change.field === '@motionLinks' && change.instance === guid);
-	const links = { ...(note?.value as MotionLinks | undefined) };
-	const actions = gameMotions(document)?.actions || [];
-	const fire = actions.find(({ id }) => id === ':fire')?.firstPerson[0];
-	const aimed = actions.find(({ id }) => id === ':aimedFire')?.firstPerson || [];
-	const ids = (motion: WeaponMotion) =>
-		replacements(document, motion.controller)
-			.map(({ id }) => id)
-			.join();
-	for (const motion of aimed) {
-		if (fire && links[motion.controller] === undefined && ids(fire) && ids(motion) === ids(fire))
-			links[motion.controller] = fire.controller;
-	}
-	return links;
+	return { ...(note?.value as MotionLinks | undefined) };
 }
 
 // The one of them that the preview shows. As in the game it is the version for the nearest number of rounds.
@@ -277,7 +245,7 @@ export async function renewMotions(onWeapon: (name: string) => void) {
 		for (const { weapon, path, name, motions: used } of asList<any>(weapons)) {
 			onWeapon(name);
 			const built = await build(weapon, asList<UsedMotion>(used)).catch((error) => {
-				throw new Error('The motions of ' + name + ' could not be built again. ' + error.message);
+				throw new Error('The motions of ' + name + " couldn't be built again. " + error.message);
 			});
 			const args = { kind: 'weapon', path, weapon, package: built.package };
 			await runOp('Build motions again: ' + name, 'assignWeaponMotions', args);
@@ -303,7 +271,7 @@ export function chooseMotion(
 	const used = usedMotions(document).filter((entry) => !controllers.includes(entry.controller) || stays(entry));
 	if (chosen) used.push(...controllers.map((controller) => ({ controller, motion: chosen })));
 	const links = motionLinks(document);
-	for (const controller of controllers) links[controller] = false;
+	for (const controller of controllers) delete links[controller];
 	return changeMotions(document, used, links, (chosen ? 'Change motion: ' : 'Restore motion: ') + label);
 }
 
@@ -333,7 +301,7 @@ async function changeMotions(document: WeaponDocumentState, chosen: UsedMotion[]
 	try {
 		Vue.set(motions.warnings, guid, await useMotions(document, used, name, links));
 	} catch (error) {
-		Vue.set(motions.errors, guid, 'The motion was not changed. ' + (error as Error).message);
+		Vue.set(motions.errors, guid, "The motion wasn't changed. " + (error as Error).message);
 	} finally {
 		Vue.delete(motions.building, guid);
 	}

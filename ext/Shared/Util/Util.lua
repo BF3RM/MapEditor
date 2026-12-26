@@ -234,6 +234,21 @@ function Set(p_List)
 	return p_Set
 end
 
+---@param p_Type string such as 'ServerVehicleEntity'
+---@return Entity[]
+function EntitiesOfType(p_Type)
+	local s_Entities = {}
+	local s_Iterator = EntityManager:GetIterator(p_Type)
+	local s_Entity = s_Iterator:Next()
+
+	while s_Entity ~= nil do
+		table.insert(s_Entities, s_Entity)
+		s_Entity = s_Iterator:Next()
+	end
+
+	return s_Entities
+end
+
 function h()
 	local p_Vars = { "A", "B", "C", "D", "E", "F", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" }
 	return p_Vars[math.floor(MathUtils:GetRandomInt(1, 16))] .. p_Vars[math.floor(MathUtils:GetRandomInt(1, 16))]

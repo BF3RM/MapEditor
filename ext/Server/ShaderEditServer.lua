@@ -57,7 +57,7 @@ function ShaderEditServer:Accept(report, apply, original)
 	if not isEntry(entry) then return false, 'The shader edit report has no surface database.' end
 	if type(entry.name) == 'string' then
 		local asset, problem = createAsset(entry)
-		if not asset then return false, 'Could not create the material\'s surface: ' .. problem end
+		if not asset then return false, 'Couldn\'t create the material\'s surface: ' .. problem end
 		result.privateSurface = {
 			name = entry.name,
 			partitionGuid = tostring(asset.partition.guid),
@@ -103,6 +103,17 @@ function ShaderEditServer:Snapshot()
 	for _, entry in pairs(entries) do list[#list + 1] = entry end
 	table.sort(list, function(a, b) return a.surfaceKey < b.surfaceKey end)
 	return list
+end
+
+-- The textures that the ground shows in place of its own, by lowercase name.
+function ShaderEditServer:OtherTextures()
+	local textures = {}
+	for _, entry in pairs(entries) do
+		for _, program in ipairs(entry.programs or {}) do
+			for _, texture in pairs(program.textures or {}) do textures[texture:lower()] = true end
+		end
+	end
+	return textures
 end
 
 -- Replaces the edited surfaces with saved ones from Snapshot. Clients load them once their level has loaded.

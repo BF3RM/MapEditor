@@ -1,11 +1,10 @@
 <template>
 	<div v-if="prompt" class="prompt" :style="area">
 		<div class="prompt-box">
-			<div class="prompt-title">Edit a shared record</div>
+			<div class="prompt-title">Change them all?</div>
 			<div>
-				{{ prompt.name }} belongs to a record used by {{ prompt.uses.length
-				}}{{ prompt.complete ? '' : ' or more' }} {{ prompt.uses.length === 1 ? 'asset' : 'assets' }}. The edit
-				changes all of them.
+				{{ prompt.name }} is used by {{ prompt.uses.length }}{{ prompt.complete ? '' : ' or more' }}
+				{{ prompt.uses.length === 1 ? 'asset' : 'assets' }}. This changes all of them.
 			</div>
 			<div class="uses">
 				<div
@@ -16,10 +15,10 @@
 					{{ use.name }} <span class="role">{{ use.role }}</span>
 				</div>
 			</div>
-			<div v-if="!prompt.complete" class="role">Partial list. {{ prompt.coverage }}</div>
+			<div v-if="!prompt.complete" class="role">There may be more. {{ prompt.coverage }}</div>
 			<div class="buttons">
 				<div class="button" @click="prompt.resolve(false)">Cancel</div>
-				<div class="button primary" @click="prompt.resolve(true)">Edit shared record</div>
+				<div class="button primary" @click="prompt.resolve(true)">Change all</div>
 			</div>
 		</div>
 	</div>
@@ -57,7 +56,7 @@ export default class SharedEditPrompt extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import './Weapon/controls';
+@import './controls';
 
 .prompt {
 	position: fixed;

@@ -10,10 +10,12 @@ require "__shared/Util/DataContainerExt"
 require "__shared/FastLoad"
 require "__shared/FBSettingsManager"
 require "__shared/Modules/EBXManager"
+require "__shared/Modules/VehicleBuses"
 require "__shared/Modules/GameObjectManager"
 require "__shared/Modules/BlueprintRecords"
 require "__shared/Modules/Placeholders"
 require "__shared/Modules/ReplicatedEntities"
+require "__shared/Modules/VehicleOwners"
 require "__shared/Modules/VehiclePreview"
 require "__shared/Modules/ProjectDependencies"
 require "__shared/Modules/RegisteredCopies"
@@ -23,9 +25,9 @@ require "__shared/ProjectLevel"
 require "__shared/Modules/TerrainEdits"
 require "__shared/Modules/CommandActions"
 require "__shared/Modules/InstanceParser"
+require "__shared/Modules/ObjectVariations"
 require "__shared/Modules/AssetFactory"
 require "__shared/Modules/AssetParts"
-require "__shared/Modules/VehicleParts"
 require "__shared/Modules/PrivateSurfaces"
 require "__shared/Enums/Enums"
 require "__shared/GameData/GameModes"
@@ -80,6 +82,7 @@ end
 ---@param p_GameMode string
 function MapEditorShared:OnLevelLoaded(p_LevelName, p_GameMode)
 	FastLoad:OnLevelLoaded(p_LevelName, p_GameMode)
+	InstanceParser.m_IsLevelLoaded = true
 end
 
 function MapEditorShared:OnExtensionUnloading()

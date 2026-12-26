@@ -68,7 +68,7 @@
 				<p v-if="inspection.liveEdit">
 					In game: {{ inspection.liveEdit.edits.length }} edit{{
 						inspection.liveEdit.edits.length === 1 ? '' : 's'
-					}}{{ inspection.draftIsLive ? '' : '. These edits differ, apply them to update the game.' }}
+					}}{{ inspection.draftIsLive ? '' : '. Apply these edits to update the game.' }}
 				</p>
 				<template v-if="inspection.editResult">
 					<div class="row">
@@ -365,7 +365,9 @@
 					}}</span>
 				</div>
 				<template v-if="!inspection.recovered">
-					<p>Rime recovers pixel programs only. The instructions and bindings stay readable.</p>
+					<p>
+						Only pixel programs can be shown as a graph. You can still read the instructions and bindings.
+					</p>
 					<template v-if="inspection.shaderForm.advanced">
 						<div v-for="(binding, i) in inspection.stage.bindings" :key="'s' + i" class="row text">
 							{{ binding.name || binding.kind }} - {{ binding.register || 'no register' }} -
@@ -412,7 +414,7 @@
 				</div>
 				<p v-if="animation.selectedLink.resolution.reason">{{ animation.selectedLink.resolution.reason }}</p>
 				<p v-else-if="animation.selectedLink.resolution.status === 'resolved'">
-					Resolved, but the report does not list this record. Add its package to the request to list it.
+					This record isn't listed. Add its package to the request to see it.
 				</p>
 			</div>
 			<div v-else-if="animation.selectedReferences.length" class="section">

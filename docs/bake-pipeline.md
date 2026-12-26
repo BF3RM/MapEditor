@@ -4,7 +4,7 @@ How a save becomes a loadable Venice Unleashed mod, what survives the trip, and 
 whole thing on Linux. Everything here was established by running it, not from upstream docs.
 
 This is the offline LevelLoaderGen path (tools/level.py build, bake_run.sh). The editor's File > Save and Build
-Playable Mod builds in the server instead.
+Mod builds in the server instead.
 
 ---
 
@@ -16,7 +16,7 @@ and each step is one command.
 
 | step | command | why there |
 |---|---|---|
-| save | in game: File > Save | the editor stores the project in its `mod.db`: the objects with their EbxEdits records, and the records of Apply to Blueprint, vehicle parts, gameplay and level connection edits in `project_edits` (one row per record, a `module` column). A save older than 0.2.0 (override chains, the old record tables) is converted when it is read (`ext/Server/SaveConverter.lua`) |
+| save | in game: File > Save | the editor stores the project in its `mod.db`: the objects with their EbxEdits records, and the records of Apply to Blueprint, gameplay and level connection edits in `project_edits` (one row per record, a `module` column). A save older than 0.2.0 (override chains, the old record tables) is converted when it is read (`ext/Server/SaveConverter.lua`) |
 | export | `tools/level.py export "<project>" [-o FILE]` (run where the server's `mod.db` is; `--db PATH` otherwise) | a game client cannot write files (VEXT has no file access, Gameface no downloads), so the file comes from the database the server wrote. In game, File > Open Project > Export shows the same project, with every section |
 | import | `tools/level.py import FILE [--db PATH] [--replace]`, or in game File > Import Project with the file's text | both store every table the editor reads; the in-game Import keeps every section too |
 | check | `tools/level.py roundtrip FILE`, `tools/level.py diff A B` | import + export through a scratch database must give the same project; `diff` compares two files by object guid, partition and stroke |
@@ -33,9 +33,6 @@ manual workflow there.
 game: edit (object, EBX override, terrain stroke) and save, export to a file, import that file on a fresh
 server and compare, build and install, boot it under RealityMod without MapEditor, and probe the object,
 the override and the terrain heights in engine against a control boot of the released loader.
-
-Terrain strokes apply on the first level a server loads only (an engine limit, see §6), so a level
-with terrain edits must be the server's first map.
 
 ---
 
@@ -116,7 +113,7 @@ generator renames `left` → `right`), and `blueprintCtrRef` already has the gui
 | Objects that cannot be instantiated (capture points — see #394) | ✅ placeholders bake into real RODs |
 | **Per-instance EBX overrides** | ✅ (see §5) |
 | **Apply-to-blueprint** | ✅ for every ROD the bake emits; untouched level objects keep the stock blueprint (§5) |
-| **Terrain strokes** | ✅ applied at runtime by the level loader, on the first level a process loads only |
+| **Terrain strokes** | ✅ applied at runtime by the level loader |
 
 Placeholders are worth calling out: an object the editor deliberately never instantiates still
 bakes into a genuine `ReferenceObjectData` with the correct blueprint pair, because the bake only
@@ -209,8 +206,6 @@ now; `bake_run.sh` still fails loudly if the generated `sb/` ends up empty.
   `rm-levelloader` merges the folders but overwrites `mod.json`, and since that file lists every
   superbundle, a one-level build **disables every other level**. `install.py mods/<name> <Server>/Admin/Mods`
   merges and rewrites `mod.json` from the superbundles actually installed.
-- **Terrain strokes take effect on the first level a process loads.** Restart the server on the map whose
-  terrain was edited; a client sees them on the first level after it launches.
 - **`powos mods vu server start` can exit 0 without starting anything.** Launch the generated
   script directly under a PTY instead: `setsid script -qfec './.powos-server-launch.sh' logs/server.log`.
   The PTY wrap is load-bearing — VU renders its console through wine's terminal backend, so without
@@ -541,14 +536,11 @@ The pool, its manifest, the `mapeditor/shells` superbundle and `tools/shells/gen
 removed: vehicles refresh (Disable/Enable) rather than rebuild. What is missing is a way to give a
 mod-mounted blueprint whatever network marking the level's own content gets.
 
-### The only untested route left
+### What works since then (2026-12-25)
 
-Bake the shells into the LEVEL's own content by shadowing the level partition, rather than shipping
-them in a separate superbundle. VU's custom-content guide says a later-loaded bundle takes priority
-by load order, and §5 already needs that mechanism for apply-to-blueprint. If shells arrive as part
-of the level's own resource set they may inherit whatever stock blueprints have. That is a per-level
-bake and a significantly bigger change; it is NOT verified, and nothing above should be read as
-evidence that it will work.
+A copy of a vehicle that the server and every client make alike and register with the same network ids spawns like a
+vehicle of the game. `RegisteredCopies` sends the records, gives each entry a compartment of its own, and the server
+waits until each client has confirmed them. New vehicles and new places for vehicles (`VehicleRecords`) are made this way.
 
 ## 12. Live preview for networked blueprints, via a temporary shared write
 

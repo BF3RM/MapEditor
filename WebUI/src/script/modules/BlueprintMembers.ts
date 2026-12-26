@@ -28,8 +28,7 @@ export interface BlueprintMember {
 }
 
 export interface BlueprintMembers {
-	/** False when this blueprint has no component array the editor can change. */
-	supported: boolean;
+	/** Why this blueprint has no component array that the editor can change, or ''. */
 	reason: string;
 	members: BlueprintMember[];
 }
@@ -38,7 +37,7 @@ export interface BlueprintMembers {
 const notCopied = ['indexInBlueprint'];
 
 function unsupported(reason: string): BlueprintMembers {
-	return { supported: false, reason, members: [] };
+	return { reason, members: [] };
 }
 
 /** The types the ext will build, as it pushed them (SetEditorConfig). */
@@ -58,7 +57,7 @@ async function readRoot(gameObject: GameObject): Promise<{ objectField: Field<an
 	}
 
 	if (blueprint.typeName === 'VehicleBlueprint') {
-		throw new Error('A vehicle cannot build or drop components at runtime');
+		throw new Error("You can't add or remove components on a vehicle.");
 	}
 
 	const objectField = blueprint.fields.object;
@@ -143,7 +142,7 @@ export async function readMembers(gameObject: GameObject): Promise<BlueprintMemb
 		}
 	}
 
-	return { supported: true, reason: '', members };
+	return { reason: '', members };
 }
 
 function execute(gameObject: GameObject, edits: IEbxEdit[], name: string) {
@@ -197,7 +196,7 @@ export async function duplicateMember(gameObject: GameObject, member: BlueprintM
 	const partition = await gameObject.partition;
 	const source = partition && partition.getInstance(Guid.parse(member.instanceGuid));
 	if (!source) {
-		throw new Error('Component ' + member.instanceGuid + ' is not in the blueprint partition');
+		throw new Error('Component ' + member.instanceGuid + " isn't in the blueprint partition");
 	}
 
 	const fields: IEbxElement['fields'] = {};

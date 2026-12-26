@@ -2,7 +2,8 @@ import type { AnimationBranch, AnimationSequence } from '@/script/modules/RimeRe
 import type { WeaponRun } from '@/script/modules/GameplayAnimationState';
 import type { AnimationView } from '@/script/modules/InspectionGraph';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import { fieldNumber, firingSettings, reloadSettings } from '@/script/modules/WeaponFields';
+import { firingSettings, reloadSettings } from '@/script/modules/GunFields';
+import { fieldNumber, weaponValues } from '@/script/modules/WeaponFields';
 import { fireModes, firingSequence, reloadCycles, reloadTypes } from '@/script/modules/WeaponTiming';
 import type { FiringSequence, FiringSettings } from '@/script/modules/WeaponTiming';
 import type { WeaponAction } from './WeaponActions';
@@ -75,7 +76,7 @@ export function gameMarkers(
 	view: AnimationView
 ): GameMarker[] {
 	if (isReload(action)) {
-		const cycles = reloadCycles(reloadSettings(document, loaded));
+		const cycles = reloadCycles(reloadSettings(weaponValues(document), loaded));
 		const markers: GameMarker[] = cycles.map((cycle) => ({
 			time: cycle.transfer,
 			label: cycle.loaded + ' loaded',
@@ -85,7 +86,7 @@ export function gameMarkers(
 	}
 	if (action === 'equip') return [{ time: fieldNumber(document, 'deploy'), label: 'Can fire' }];
 
-	const { start, shots, bolt, ready } = viewedSequence(firingSettings(document), view);
+	const { start, shots, bolt, ready } = viewedSequence(firingSettings(weaponValues(document)), view);
 	if (action === 'throwStart') return [{ time: start, label: 'Earliest release' }];
 	if (action === 'cycle') return bolt ? [{ time: bolt.to - bolt.from, label: 'Can fire' }] : [];
 	if (!firingActions.includes(action)) return [];
@@ -119,13 +120,13 @@ export function missingVersions(document: WeaponDocumentState, action: string, v
 
 // The round leaves the weapon in the moment that the motion of the shot starts.
 export function firesAtStart(document: WeaponDocumentState, action: string) {
-	const { mode, releaseDelay } = firingSettings(document);
+	const { mode, releaseDelay } = firingSettings(weaponValues(document));
 	return firingActions.includes(action) && (mode === fireModes.automatic || releaseDelay === 0);
 }
 
 // The setting with the time for one round of a reload that loads one at a time, and its value.
 export function roundTime(document: WeaponDocumentState) {
-	const { time, timeWithRounds } = reloadSettings(document, 1);
+	const { time, timeWithRounds } = reloadSettings(weaponValues(document), 1);
 	return timeWithRounds < 0
 		? { id: 'reloadTime', seconds: time }
 		: { id: 'reloadTimeWithRounds', seconds: timeWithRounds };
@@ -140,7 +141,7 @@ export function repeatedSeconds(sequence: AnimationSequence) {
 // An empty weapon that has its first round only after the motion goes on to the second one: the times of both, and the
 // delay that puts the first round in the middle of its time. null when the round is in time, or when no delay helps.
 export function lateFirstRound(document: WeaponDocumentState, sequence: AnimationSequence) {
-	const { time, threshold, emptyDelay } = reloadSettings(document, 0);
+	const { time, threshold, emptyDelay } = reloadSettings(weaponValues(document), 0);
 	// The motion can leave its start with a jump to the same place, which is not the next round.
 	const next = playedParts(sequence, 0, sequence.end).find(({ from }, i, parts) => i > 0 && from !== parts[i - 1].to);
 	if (!next) return null;
@@ -156,7 +157,7 @@ let runs = 0;
 
 // What the game tells the animation of a view during one trigger press. loaded is below 0 when the magazine never empties.
 export function fireRun(document: WeaponDocumentState, loaded: number, view: AnimationView): WeaponRun {
-	const settings = { ...firingSettings(document), loaded };
+	const settings = { ...firingSettings(weaponValues(document)), loaded };
 	const { start, shots, bolt, ready } = viewedSequence(settings, view);
 	const events: WeaponRun['events'] = [{ time: 0, name: 'fire' }];
 	if (settings.mode === fireModes.hold) events.push({ time: start, name: 'release' });
@@ -169,7 +170,7 @@ export function fireRun(document: WeaponDocumentState, loaded: number, view: Ani
 }
 
 export function reloadRun(document: WeaponDocumentState, loaded: number): WeaponRun {
-	const cycles = reloadCycles(reloadSettings(document, loaded));
+	const cycles = reloadCycles(reloadSettings(weaponValues(document), loaded));
 	const seconds = cycles[cycles.length - 1].to;
 	return {
 		id: ++runs,

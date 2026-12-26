@@ -92,16 +92,15 @@
 				</div>
 			</div>
 			<div v-if="open.otherModel" class="note">
-				Off because it was placed for another model. Move it, or keep it where it is.
+				Off because the weapon has a new model. Move it or keep it here.
 				<div class="line fix">
 					<div class="button" @click="place([])">Keep it here</div>
 				</div>
 			</div>
 
 			<template v-if="movable.length">
-				<div class="section texts">
-					<div>Position</div>
-					<div class="muted hint">or drag it in the viewport</div>
+				<div class="section">
+					<span class="explained" title="You can also drag it in the preview">Position</span>
 				</div>
 				<WeaponAttachmentValue
 					v-for="field in placeFields"
@@ -118,7 +117,7 @@
 				/>
 			</template>
 			<div v-else-if="open.objects.length" class="muted source">
-				Its model follows the bones of the weapon, so it has no position of its own.
+				This model moves with the weapon, so you can't position it.
 			</div>
 
 			<div v-if="refusal" class="note">{{ refusal }}</div>
@@ -166,7 +165,7 @@
 				:special="item.change.special"
 				:value="shown(item.change, item.value)"
 				:was="ownValue(item.change)"
-				:note="item.mixed ? 'Different by stance. A new value sets all of them.' : ''"
+				:note="item.mixed ? 'Each stance has its own value. A new value changes all of them.' : ''"
 				@commit="setChange(item.change, $event)"
 				@restore="removeChange(item.change)"
 			/>
@@ -190,6 +189,7 @@
 				</div>
 				<FilePicker
 					label="Picture"
+					hint="Use a PNG that is four times as wide as high, such as 512 x 128."
 					folder="images"
 					:current="pictureName"
 					:value="open.menu.image ? '' : open.menu.picture ? open.menu.picture.instance : 'source'"
@@ -198,10 +198,7 @@
 					@input="setMenu({ picture: refOf($event), image: undefined })"
 					@file="setMenu({ picture: undefined, image: $event })"
 				/>
-				<div v-if="open.menu.image" class="muted source">Only the built mod shows this file.</div>
-				<div v-else-if="open.isBlank" class="muted source">
-					The game shows it four times as wide as high, such as a PNG of 512 x 128.
-				</div>
+				<div v-if="open.menu.image" class="muted source">You only see your picture in the built mod.</div>
 				<div class="line buttons">
 					<div class="button" @click="remove">Remove attachment</div>
 				</div>
@@ -223,12 +220,10 @@
 				{{ fixed ? 'No other attachments.' : 'This weapon has no attachments.' }}
 			</div>
 			<div v-if="unplaced" class="note">
-				{{ unplaced === 1 ? '1 attachment is' : unplaced + ' attachments are' }} off because the weapon has
-				another model. Open one to place it.
+				{{ unplaced === 1 ? '1 attachment is' : unplaced + ' attachments are' }} off because the weapon has a
+				new model. Open one to place it.
 				<div class="line fix">
-					<div class="button" @click="run('Leave attachments off', 'leaveAttachmentsOff')">
-						Leave them off
-					</div>
+					<div class="button" @click="run('Leave attachments off', 'leaveAttachmentsOff')">Keep them off</div>
 				</div>
 			</div>
 			<div v-for="item in listed" :key="attachmentId(item)" class="attachment">
@@ -241,7 +236,7 @@
 						<div class="muted hint">{{ item.slot }}</div>
 					</div>
 					<div class="muted">
-						{{ item.otherModel ? 'Off: placed for another model' : describeAttachment(item) }}
+						{{ item.otherModel ? 'Off: needs a new position' : describeAttachment(item) }}
 					</div>
 				</div>
 				<div
@@ -265,11 +260,17 @@
 				</div>
 			</div>
 			<div v-if="listed.length" class="muted source">
-				Players can pick the ticked attachments, one of each type. Preview only changes this view.
+				Players can choose the ticked attachments, one of each type.
 			</div>
 
 			<template v-if="listed.length">
-				<div class="section">What players start with</div>
+				<div class="section">
+					<span
+						class="explained"
+						title="For players who haven't chosen yet. If one is locked, they get the next. Players can only choose attachments for their primary weapon."
+						>What players start with</span
+					>
+				</div>
 				<div v-for="slot in chosenSlots" :key="slot.label" class="line">
 					<div class="label">{{ slot.label }}</div>
 					<SelectMenu
@@ -279,21 +280,14 @@
 						@input="setFirst(slot, $event)"
 					/>
 				</div>
-				<div v-if="chosenSlots.length" class="muted source">
-					For players who never chose. They get the next one while they have not unlocked it. The game lets
-					players choose attachments for the primary weapon only.
-				</div>
-				<div class="line">
-					<div class="label">Always on the weapon</div>
+				<div class="line" title="Every player has it, even if this isn't their primary weapon.">
+					<div class="label"><span class="explained">Always on the weapon</span></div>
 					<SelectMenu
 						class="grow"
 						:value="alwaysOn ? attachmentId(alwaysOn) : ''"
 						:options="extras"
 						@input="setExtra"
 					/>
-				</div>
-				<div class="muted source">
-					Every player has it, also with a pistol or another weapon that is not the primary one.
 				</div>
 			</template>
 		</template>
@@ -309,8 +303,10 @@ import type { MoveHandle, Placement } from '@/script/components/EditorComponents
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
 import { runOp, showWaiting, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply, RecordRef } from '@/script/modules/Gameplay';
-import { currentValue, firesBlueprint, referenceTo } from '@/script/modules/WeaponData';
-import type { Attachment, AttachmentMenu, AttachmentSlot, RefValue } from '@/script/modules/WeaponData';
+import { currentValue, referenceTo } from '@/script/modules/GameplayRecords';
+import type { RefValue } from '@/script/modules/GameplayRecords';
+import { firesBlueprint } from '@/script/modules/WeaponData';
+import type { Attachment, AttachmentMenu, AttachmentSlot } from '@/script/modules/WeaponData';
 import { signals } from '@/script/modules/Signals';
 import { attachmentId, refreshWeapon, togglePreview } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
@@ -324,7 +320,7 @@ import {
 } from './AttachmentChanges';
 import type { AttachmentChange } from './AttachmentChanges';
 import FilePicker from './AuthorFilePicker.vue';
-import { ammunition, readAmmunition } from './WeaponAmmunition';
+import { ammunition, readAmmunition } from '@/script/modules/Ammunition';
 import WeaponAmmunitionPicker from './WeaponAmmunitionPicker.vue';
 import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import { dragged, movableObjects, moveObjects, placeHandle, placementOf, storedPlacementOf } from './WeaponAttachments';
@@ -342,10 +338,10 @@ const position = { step: 0.1, min: -150, max: 150, unit: 'cm' };
 const angle = { step: 1, min: -180, max: 180, unit: 'deg' };
 
 const typeSummaries: Record<string, string> = {
-	Sight: 'Sits on top and changes the zoom.',
+	Sight: 'Goes on top and changes the zoom.',
 	Accessory: 'Such as a foregrip, a bipod or a laser.',
-	Barrel: 'Fits on the muzzle, such as a suppressor.',
-	Ammunition: 'Makes the weapon fire something else.',
+	Barrel: 'Goes on the muzzle, such as a suppressor.',
+	Ammunition: 'Changes what the weapon fires.',
 	Camouflage: 'Changes how the weapon looks.'
 };
 
@@ -864,8 +860,8 @@ export default class WeaponAttachments extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use './rows' as *;
-@import './controls';
+@use '../rows' as *;
+@import '../controls';
 
 .section {
 	margin: 10px 0 2px;

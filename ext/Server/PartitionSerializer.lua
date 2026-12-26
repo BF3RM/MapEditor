@@ -894,6 +894,9 @@ function PartitionSerializer:_SerializeFields(p_Casted, p_TypeInfo, p_Depth)
 
 		if p_TypeInfo.name == "HealthStateData" and s_MemberName == "health" then
 			s_Value = m_HealthStatePatcher:GetOriginalHealth(p_Casted) or s_Value
+		elseif p_TypeInfo.name == "BreakablePartComponentData" and s_MemberName == "fixed" and
+			BreakablePartPatcher:IsPatched(p_Casted) then
+			s_Value = false
 		end
 
 		local s_FieldOk, s_FieldTable = pcall(function()
