@@ -418,9 +418,10 @@ export default class InspectorComponent extends EditorComponent {
 			// edits accumulate: a Vec2/3/4 control clones its current value + sets one axis, so the
 			// other axes must already reflect the prior edits. Then re-render so the controls read
 			// the fresh value. The ext echo re-applies the same path idempotently.
+			const command = new SetEBXFieldCommand(payload);
 			this.selectedGameObject.setOverride({ field, type: 'GameObjectData', value: value } as IEBXFieldData);
 			this.$forceUpdate();
-			window.editor.execute(new SetEBXFieldCommand(payload));
+			window.editor.execute(command);
 		}
 	}
 
