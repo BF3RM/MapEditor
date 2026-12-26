@@ -225,7 +225,7 @@ function AssetFactory:Effective(p_Recipe, p_Depth, p_Recipes)
 	local s_Base = (p_Recipes or self.m_Recipes)[p_Recipe.base]
 
 	if s_Base == nil then
-		return nil, nil, 'variant base ' .. tostring(p_Recipe.base) .. ' is not a known prefab'
+		return nil, nil, 'variant base ' .. tostring(p_Recipe.base) .. ' isn\'t a known prefab'
 	end
 
 	local s_Members, s_Connections, s_Err = self:Effective(s_Base, p_Depth + 1, p_Recipes)
@@ -325,7 +325,7 @@ end
 ---from a runtime blueprint (docs/bake-pipeline.md section 11, Placeholders). A reference cannot hold edits of its blueprint.
 function AssetFactory:BuildRefusal(p_Member)
 	if p_Member.blueprint.asset ~= nil then
-		return 'A prefab has no inputs and outputs, so a wire cannot end at ' .. tostring(p_Member.label or p_Member.blueprint.asset) .. '.'
+		return 'A prefab has no inputs and outputs, so a wire can\'t end at ' .. tostring(p_Member.label or p_Member.blueprint.asset) .. '.'
 	end
 
 	local s_Blueprint, s_Err = self:ResolveMemberBlueprint(p_Member.blueprint, 0)
@@ -337,11 +337,11 @@ function AssetFactory:BuildRefusal(p_Member)
 	local s_Name = tostring(p_Member.label or s_Blueprint.name)
 
 	if s_Blueprint:Is('VehicleBlueprint') then
-		return 'A wire cannot end at the vehicle ' .. s_Name .. '.'
+		return 'A wire can\'t end at the vehicle ' .. s_Name .. '.'
 	elseif Placeholders:IsPlaceholderBlueprint(s_Blueprint.name) then
-		return 'A wire cannot end at ' .. s_Name .. ', because the editor cannot run this part of a game mode.'
+		return 'A wire can\'t end at ' .. s_Name .. ', because it belongs to a game mode.'
 	elseif p_Member.isEnabled == false or next(p_Member.overrides or {}) ~= nil or next(p_Member.parts or {}) ~= nil then
-		return 'A wire cannot end at ' .. s_Name .. ', because the prefab hides it or changes its values. Reset it first.'
+		return 'A wire can\'t end at ' .. s_Name .. ', because the prefab hides it or changes its values. Reset it first.'
 	end
 
 	return nil
@@ -474,7 +474,7 @@ function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth, p_IsPreview)
 	end
 
 	if s_DC == nil then
-		return nil, 'This level and game mode do not have ' .. tostring(p_Ref.name or p_Ref.instanceGuid) ..
+		return nil, 'This level and game mode don\'t have ' .. tostring(p_Ref.name or p_Ref.instanceGuid) ..
 			'. Another map, game mode or mod may have it.'
 	end
 
@@ -530,13 +530,13 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	end
 
 	if not s_IsReference and not s_New:Is('GameObjectData') then
-		return nil, s_TypeName .. ' is not a GameObjectData; a prefab member must be one'
+		return nil, s_TypeName .. ' isn\'t a GameObjectData; a prefab member must be one'
 	end
 
 	-- A spawner takes its place from the reference that places its blueprint, and the clients need network ids for both.
 	-- A prefab that the editor places has neither, so the clients stop when the first vehicle comes.
 	if s_New:Is('SpawnReferenceObjectData') then
-		return nil, 'A prefab cannot have a spawner. Give a vehicle its place in the vehicle editor.'
+		return nil, 'Prefabs can\'t have spawners. Add a place for the vehicle in the vehicle editor.'
 	end
 
 	-- Stock members of a prefab carry their position in the blueprint (0 is the blueprint, members
@@ -713,7 +713,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		local s_Target = s_ByKey[tostring(l_C.target):upper()]
 
 		if s_Source == nil or s_Target == nil then
-			return nil, 'connection ' .. i .. ' names a member the prefab does not have'
+			return nil, 'connection ' .. i .. ' names a member the prefab doesn\'t have'
 		end
 
 		local s_Ok, s_ConnErr = pcall(function()

@@ -284,7 +284,7 @@ export default class VEXTInterface {
 			if (!timeout) return;
 			setTimeout(() => {
 				if (this.requests.delete(id)) {
-					reject(Object.assign(new Error('The game did not answer ' + eventName), { reply: null }));
+					reject(Object.assign(new Error("The game didn't answer " + eventName), { reply: null }));
 				}
 			}, timeout);
 		});

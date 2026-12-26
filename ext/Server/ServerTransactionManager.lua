@@ -57,12 +57,12 @@ end
 ---@param p_Reason string|nil why the command of a project load failed
 function ServerTransactionManager:LeaveOutCommand(p_Command, p_Reason)
 	local s_GameObject = GameObjectManager:GetGameObject(p_Command.guid)
-	local s_Text = p_Reason or 'The server could not do it.'
+	local s_Text = p_Reason or 'The server couldn\'t do it.'
 	local s_IsSpawn = p_Command.type == CommandActionType.SpawnGameObjectCommand
 
 	if not s_IsSpawn then
 		s_Text = "The changes of '" .. tostring(p_Command.name) .. "'. " ..
-			(s_GameObject == nil and 'This level and game mode do not have this object.' or s_Text)
+			(s_GameObject == nil and 'This level and game mode don\'t have this object.' or s_Text)
 	end
 
 	if s_GameObject == nil then

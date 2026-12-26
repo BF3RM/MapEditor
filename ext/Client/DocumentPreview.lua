@@ -226,7 +226,7 @@ function DocumentPreview:SetSource(source)
 		low, high = origin - Vec3(1, 1, 1), origin + Vec3(1, 1, 1)
 	end
 	self:Frame(low, high)
-	if #self.copies == 0 then return false, 'Could not create the preview models' end
+	if #self.copies == 0 then return false, 'Couldn\'t create the preview models' end
 	return true, ''
 end
 
@@ -390,7 +390,7 @@ function DocumentPreview:Update(view)
 	self:updateLight(camera)
 
 	local id = self.target and self.target.id or ClientUtils:CreateRenderTargetView(width, height)
-	if id == 0 then return 0, 'Could not create the preview view' end
+	if id == 0 then return 0, 'Couldn\'t create the preview view' end
 	if not self.target then
 		self.target = {id = id, width = width, height = height}
 		viewport:SetHighlight(nil)
@@ -407,7 +407,7 @@ function DocumentPreview:Update(view)
 	}
 	if not ClientUtils:UpdateRenderTargetView(id, camera, fov, orthoHeight, view.mode or 'lit', settings) then
 		self:destroyTarget()
-		return 0, 'Could not render the preview'
+		return 0, 'Couldn\'t render the preview'
 	end
 	self.target.camera, self.target.fov, self.target.orthoHeight = camera, fov, orthoHeight
 	return id, ''

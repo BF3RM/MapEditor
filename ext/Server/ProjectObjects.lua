@@ -153,7 +153,7 @@ end
 local function _Build(p_Request, p_Done)
 	local s_Ok, s_Error = CompilerJobs:Submit('build_object', json.encode(p_Request), function(p_Result)
 		if p_Result.status ~= 200 then
-			p_Done(p_Result.message or 'The object could not be read from the game.')
+			p_Done(p_Result.message or 'The object couldn\'t be read from the game.')
 			return
 		end
 

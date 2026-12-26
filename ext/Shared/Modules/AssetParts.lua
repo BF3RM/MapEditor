@@ -783,7 +783,7 @@ end
 ---member cannot hold those.
 local function MemberRefusal(p_GO)
 	if p_GO.blueprintCtrRef == nil or p_GO.transform == nil then
-		return tostring(p_GO.name) .. ' has no blueprint, so a prefab cannot hold it.'
+		return tostring(p_GO.name) .. ' has no blueprint, so a prefab can\'t hold it.'
 	end
 
 	local function ChangedPart(p_Parent)
@@ -803,7 +803,7 @@ local function MemberRefusal(p_GO)
 	local s_Changed = p_GO.origin ~= GameObjectOriginType.Custom and ChangedPart(p_GO) or nil
 
 	return s_Changed and tostring(s_Changed.name) .. ' in ' .. tostring(p_GO.name) ..
-		' was changed, and a prefab cannot hold a change in an object of the level. Undo the change, or place a copy of the object.'
+		' is a changed object of the level, and prefabs can\'t keep that change. Undo the change or place a copy of the object.'
 end
 
 ---Placed objects as members of an asset. An object below another one of them comes with that one.
@@ -822,7 +822,7 @@ function AssetParts:MembersOf(p_Guids, p_Use)
 
 		if p_Use ~= nil and (s_GO == p_Use or GameObjectManager:IsDescendantOf(s_GO, p_Use) or
 			GameObjectManager:IsDescendantOf(p_Use, s_GO)) then
-			return nil, tostring(s_GO.name) .. ' is in this prefab already.'
+			return nil, tostring(s_GO.name) .. ' is already in this prefab.'
 		end
 
 		local s_Refusal = MemberRefusal(s_GO)
@@ -859,7 +859,7 @@ function AssetParts:MembersOf(p_Guids, p_Use)
 			local s_Asset = s_Member.blueprint.asset
 
 			if s_Name ~= nil and s_Asset ~= nil and (s_Asset == s_Name or AssetFactory:DependsOn(s_Asset, s_Name)) then
-				return nil, s_Asset .. ' holds ' .. s_Name .. ', so ' .. s_Name .. ' cannot hold it.'
+				return nil, s_Asset .. ' holds ' .. s_Name .. ', so ' .. s_Name .. ' can\'t hold it.'
 			end
 
 			s_Members[#s_Members + 1] = s_Member

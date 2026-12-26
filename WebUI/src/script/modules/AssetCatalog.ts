@@ -95,7 +95,7 @@ export async function searchCatalog(query: CatalogQuery): Promise<CatalogPage> {
 	const page = (await inspect({ kind: 'catalog', ...query })) as CatalogPage | null;
 
 	if (!page || typeof page.total !== 'number' || !Array.isArray(page.items)) {
-		throw new Error('The catalog reply is malformed.');
+		throw new Error("The list of assets can't be read. Try again.");
 	}
 
 	return page;

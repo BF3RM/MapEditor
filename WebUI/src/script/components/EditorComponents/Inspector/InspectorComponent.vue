@@ -3,9 +3,7 @@
 		<div class="panel-body">
 			<div v-if="!target && !multiSelection" class="empty">
 				{{
-					isFixedPart
-						? 'This model is a fixed part of the level. It cannot be selected or moved.'
-						: 'Nothing selected'
+					isFixedPart ? "This is a fixed part of the level. You can't select or move it." : 'Nothing selected'
 				}}
 			</div>
 			<template v-else>
@@ -27,7 +25,7 @@
 							<span class="type">{{ target.blueprintCtrRef.typeName || 'No type' }}</span>
 							<span
 								class="link"
-								:title="'Show ' + blueprintPath + ' in the asset browser'"
+								:title="'Show ' + blueprintPath + ' in the Content Browser'"
 								@click="onReveal"
 							>
 								{{ blueprintPath }}
@@ -47,7 +45,9 @@
 						<span class="section-note">{{ isPinnedAway ? 'world' : worldSpace }}</span>
 					</div>
 					<div v-if="!collapsed.transform" class="section-body transform-container">
-						<div v-if="isModeGroup" class="hint">Players see a new place, a copy or a delete after Save and Reload.</div>
+						<div v-if="isModeGroup" class="hint">
+							If you move, copy or delete this, players see it after Save and Reload.
+						</div>
 						<linear-transform-control
 							v-if="isPinnedAway"
 							:hideLabel="false"
@@ -72,11 +72,7 @@
 							@dragend="onEndDrag"
 							@blur="onEndDrag"
 						/>
-						<div
-							v-if="target"
-							class="size"
-							title="Width, height and length of the object along its own X, Y and Z"
-						>
+						<div v-if="target" class="size" title="Width, height and length of the object">
 							<span class="size-label">Size</span>
 							{{ sizeText() }}
 						</div>
@@ -181,11 +177,13 @@
 						<div class="section-head" @click="toggle(propertiesSection)">
 							<span class="fx-caret" :class="{ open: !collapsed[propertiesSection] }"></span>
 							Properties
-							<span class="section-note" title="Editing blueprint EBX is experimental">experimental</span>
+							<span class="section-note" title="Some changes here may not work in the game"
+								>experimental</span
+							>
 						</div>
 						<div v-if="!collapsed[propertiesSection]" class="section-body ebx-wrapper">
 							<div v-if="holdsLevelObjects" class="hint">
-								It only holds other objects of the level. Select one of them in the Outliner to change it.
+								This only groups other objects. Select one of them in the Outliner.
 							</div>
 							<Promised v-else :promise="partition">
 								<template v-slot:pending>

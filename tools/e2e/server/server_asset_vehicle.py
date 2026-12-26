@@ -28,7 +28,7 @@ def main():
     except RuntimeError as error:
         refusal = str(error)
 
-    rep.step("a spawner member is refused", "cannot have a spawner" in refusal, refusal)
+    rep.step("a spawner member is refused", "can't have spawners" in refusal, refusal)
     h.check(rep, "alive after the refusal", 2)
 
     return rep.summary()

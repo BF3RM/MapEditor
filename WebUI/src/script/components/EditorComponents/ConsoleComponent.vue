@@ -1,5 +1,5 @@
 <template>
-	<EditorComponent title="Logs">
+	<EditorComponent title="Output Log">
 		<div class="header">
 			<Search v-model="data.search" />
 			<div class="rangeHolder">
