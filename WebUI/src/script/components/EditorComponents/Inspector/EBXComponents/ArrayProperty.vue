@@ -374,10 +374,6 @@ export default Vue.extend({
 
 .value {
 	vertical-align: text-top;
-
-	::v-deep .el-select {
-		width: 100%;
-	}
 }
 
 .table-container {

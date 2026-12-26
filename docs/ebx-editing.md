@@ -24,7 +24,7 @@ listed explicitly in §10 so another session can probe them.
 | Remove *one* element / insert at index / reorder | ❓ **no API observed** | must rebuild via `clear()` + `add()`; see §1.2 |
 | Assign to an array slot | ✅ `arr[i] = v`, verified in-repo | — |
 | Express any of the above through `SetEBXFieldCommand` | ❌ **no** | wire format is field-name recursion to a printable leaf (§3) |
-| Resolve a connection `sourceFieldId` to a field **name** | ✅ **already shipped**, unused | `EventHashes.json`, 19 704 entries (§1.5) |
+| Resolve a connection `sourceFieldId` to a field **name** | ✅ done | `WebUI/src/data/eventHashes.json`, 19 704 entries (§1.5) |
 | Compute a field id from a name (to *author* a connection) | ✅ 6 lines of code | `fb::hashQuick`, verified reproduces real ids (§1.5) |
 | Enumerate candidate reference targets by type, offline | ⚠️ **blueprints/assets only** | the shipped index records only each partition's *primary* instance type (§6.1) |
 | Enumerate candidate targets that are sub-instances (a light inside a prefab) | ❌ offline; ✅ live | needs a server-side scan (§6.2) |
@@ -167,20 +167,10 @@ wiring doc — computed and checked:
 So **authoring** a connection from a field name is a six-line function on either realm. Note the
 `uint`→`int` reinterpret is required (`PropertyConnection.sourceFieldId` is `int`).
 
-**Reverse (id → name).** `WebUI/public/data.zip` already ships `EventHashes.json` with **19 704**
-entries, and `FrostbiteDataManager` already loads it into `this.eventHashes`
-(`WebUI/src/script/modules/FrostbiteDataManager.ts:18`). All four ids above resolve through it
-correctly. The file is loaded and then never read — `_HandleFile`'s switch
-(`FrostbiteDataManager.ts:102-122`) has cases for `superbundles`, `bundles`, and `partitions` only;
-`eventhashes`, `assethashes`, and `interfaceids` fall through to the empty `default`.
+**Reverse (id → name).** `WebUI/src/data/eventHashes.json` has **19 704** entries, and all four ids
+above resolve through it correctly. `BlueprintConnections.ts` and `BlueprintGraph.ts` read it.
 
-> **G6 is a WebUI-only change of maybe 20 lines**: add the three missing `case` arms, then have the
-> inspector render `838548383 (Geometry)` instead of the bare number. No new data, no ext change,
-> no Venice-EBX scraping. It should be re-scored from "Med" to "trivial".
-
-Also in `data.zip`: `AssetHashes.json` (23 055), `InterfaceIDs.json` (2 744, mapping an interface
-field id to a `"<Type> <value>"` default string), `Partitions.json` (70 093 — see §6.1),
-`Bundles.json` (1 159), `SuperBundles.json` (64).
+`WebUI/public/data.zip` has `Partitions.json` (70 093 entries, see §6.1).
 
 ---
 
@@ -647,9 +637,7 @@ assignment**.
 (`WebUI/src/script/modules/FrostbiteDataManager.ts:104-111`). Each entry is exactly:
 
 ```json
-{ "bundlesReferencedIn": ["levels/mp_001/conquest"],
-  "guid": "C98941E6-B300-4D5F-BC2E-ECA03DBF855D",
-  "instanceCount": 7,
+{ "guid": "C98941E6-B300-4D5F-BC2E-ECA03DBF855D",
   "name": "Levels/MP_001/Conquest",
   "primaryInstance": "539342BE-2504-4D4F-A60B-8EC27DB005C2",
   "typeName": "SubWorldData" }
@@ -1011,11 +999,7 @@ found by compiling real data):
   `Geometry` → `838548383`, `AlternativeSpawnPoints` → `-2001390482`, `OnCaptured` → `2099208964`,
   `CaptureRadius` → `1043301209`. Computed, not assumed. Source
   `/tmp/rime-src/RimeLibLite/Frostbite/Utils.cs:13-30`.
-- `WebUI/public/data.zip` ships `EventHashes.json` (19 704), `AssetHashes.json` (23 055),
-  `InterfaceIDs.json` (2 744), `Partitions.json` (70 093), `Bundles.json` (1 159),
-  `SuperBundles.json` (64). `EventHashes.json` resolves all four ids above. It is loaded into
-  `FrostbiteDataManager.eventHashes` (`FrostbiteDataManager.ts:18`) and **never read** —
-  `_HandleFile`'s switch (`:102-122`) has no case for it. **G6 is a WebUI-only fix.**
+- `WebUI/src/data/eventHashes.json` (19 704) resolves all four ids above.
 - `Partitions.json` entries carry `typeName` for the **primary instance only**; no per-instance list.
   268 distinct primary types. `SpotLightEntityData` / `PointLightEntityData` are the primary
   instance of **zero** partitions.
@@ -1161,8 +1145,7 @@ engineering days for someone already fluent in this codebase, and **exclude** th
 
 ### Phase 0 — free wins, no structural change (≈1.5 d)
 
-1. **G6, properly.** Wire the three unread `data.zip` files into `FrostbiteDataManager._HandleFile`
-   and render `838548383 (Geometry)` in the inspector. `EventHashes.json` is already loaded. **~0.5 d.**
+1. **G6: done.** The connection rows read their names from `WebUI/src/data/eventHashes.json`.
 2. **Concrete endpoint types.** `PartitionSerializer._EncodeField` (`:433`): use
    `p_Value.typeInfo.name` when the value is a live container. One line, makes every connection row
    readable. **~0.25 d.**

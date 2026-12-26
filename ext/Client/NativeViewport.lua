@@ -156,6 +156,7 @@ function NativeViewport:__init()
 		highlight = true,
 		symbols = true,
 		scenery = false,
+		others = true,
 		maxDistance = 0,
 	}
 end
@@ -469,6 +470,10 @@ function NativeViewport:OnDraw()
 		if #s_Wanted > 0 then
 			NetEvents:SendLocal('MapEditor:RequestBoxes', json.encode(s_Wanted))
 		end
+	end
+
+	if s_Overlays.enabled and s_Overlays.others then
+		OtherAuthors:OnDraw(self.m_SelectedGuids, DrawGameObject)
 	end
 
 	-- Selected objects (orange).

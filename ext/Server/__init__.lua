@@ -63,6 +63,7 @@ require "LevelConnections"
 require "BlueprintLayouts"
 require "LevelLinks"
 require "TerrainServer"
+require "OtherAuthors"
 require "DevVehicleDrives"
 require "DevHarness"
 

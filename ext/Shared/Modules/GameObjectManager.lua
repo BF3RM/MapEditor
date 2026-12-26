@@ -952,9 +952,44 @@ function GameObjectManager:TakeSpawnRecord(p_Blueprint)
 	return s_Record
 end
 
+---The reference of the level that places a blueprint, for an object that the game made without telling it. Without it a save
+---cannot say which object of the level it changes (GH #336). The world part, sub world or prefab that is being built holds it.
+---@return DataContainer|nil
+function GameObjectManager:FindReference(p_Blueprint, p_Transform)
+	local s_Owner = self.m_BlueprintStack[#self.m_BlueprintStack]
+
+	if s_Owner == nil or s_Owner.origin ~= GameObjectOriginType.Vanilla or s_Owner.blueprintCtrRef.partitionGuid == nil then
+		return nil
+	end
+
+	local s_OwnerBlueprint = s_Owner.blueprintCtrRef:Get()
+
+	if s_OwnerBlueprint == nil or not s_OwnerBlueprint:Is('PrefabBlueprint') then
+		return nil
+	end
+
+	for _, l_Member in pairs(PrefabBlueprint(s_OwnerBlueprint).objects) do
+		-- A reference whose object was made is no longer in m_ReferenceObjectDatas.
+		if l_Member ~= nil and l_Member:Is('ReferenceObjectData') and self.m_ReferenceObjectDatas[tostring(l_Member.instanceGuid)] ~= nil then
+			local s_Reference = ReferenceObjectData(l_Member)
+
+			if s_Reference.blueprint ~= nil and s_Reference.blueprint.instanceGuid == p_Blueprint.instanceGuid and
+				GameObject.IsSameTransform(ToWorld(s_Reference.blueprintTransform, s_Owner.transform), p_Transform) then
+				return l_Member
+			end
+		end
+	end
+
+	return nil
+end
+
 ---Creates the GameObject for a blueprint being built and resolves its owner (root or parent object).
 ---@return GameObject
 function GameObjectManager:CreateBlueprintGameObject(p_Blueprint, p_Transform, p_Variation, p_Parent, p_PendingInfo)
+	if p_Parent == nil and p_PendingInfo == nil then
+		p_Parent = self:FindReference(p_Blueprint, p_Transform)
+	end
+
 	if p_Parent ~= nil and p_Parent.instanceGuid == HAVOK_GUID then
 		m_Logger:Write("Loading havok WorldPartData")
 	end
@@ -1889,7 +1924,22 @@ function GameObjectManager:SetObjectName(p_Guid, p_Name)
 	return true
 end
 
+---Whether an object is an effect that the author placed and that plays. An effect that was turned or scaled stops, also
+---after Stop and Start. One that is made again plays (GH #289). Only the client has effects.
+function GameObjectManager:IsPlacedEffect(p_Guid)
+	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
+
+	return SharedUtils:IsClientModule() and s_GameObject ~= nil and s_GameObject.origin == GameObjectOriginType.Custom and
+		s_GameObject.isEnabled and s_GameObject.blueprintCtrRef.typeName == 'EffectBlueprint'
+end
+
 function GameObjectManager:SetVariation(p_Guid, p_Variation)
+	return self:Respawn(p_Guid, p_Variation)
+end
+
+---Makes the entities of an object again.
+---@param p_Variation number|nil the new variation, or nil to keep the one it has
+function GameObjectManager:Respawn(p_Guid, p_Variation)
 	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
 
 	if s_GameObject == nil then
@@ -1898,7 +1948,7 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	end
 
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
-	s_TransferData.variation = p_Variation
+	s_TransferData.variation = p_Variation or s_TransferData.variation
 
 	local s_Parts = self:GetChangedParts(s_GameObject)
 

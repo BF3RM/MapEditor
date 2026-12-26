@@ -2,8 +2,6 @@ import Vue from 'vue';
 import { signals } from '@/script/modules/Signals';
 import JSZip from 'jszip';
 import { JSZipUtils } from '@/script/libs/jszip-utils';
-import { FBBundle } from '@/script/types/gameData/FBBundle';
-import { FBSuperBundle } from '@/script/types/gameData/FBSuperBundle';
 import { Dictionary } from 'typescript-collections';
 import { FBPartition } from '@/script/types/gameData/FBPartition';
 import { Guid } from '@/script/types/Guid';
@@ -11,38 +9,14 @@ import Instance from '@/script/types/ebx/Instance';
 import { CommandActionResult } from '@/script/types/CommandActionResult';
 
 export class FrostbiteDataManager {
-	public superBundles = new Dictionary<string, FBSuperBundle>();
-	public bundles = new Dictionary<string, FBBundle>();
 	public partitions = new Dictionary<string, FBPartition>();
-
-	public assetHashes = new Dictionary<string, string>();
-	public eventHashes = new Dictionary<string, string>();
-	public InterfaceIDs = new Dictionary<string, string>();
 	public partitionGuids = new Dictionary<string, FBPartition>();
 	// The dictionaries are not reactive. Views that show partition names watch this instead.
 	public revision = Vue.observable({ partitions: 0 });
 
-	private files = new Dictionary<string, any>();
 	private data: JSZip;
 
 	constructor() {
-		this.superBundles.setValue(
-			'all',
-			new FBSuperBundle({
-				name: 'all',
-				chunkCount: 0,
-				bundleCount: 0
-			})
-		);
-		this.bundles.setValue(
-			'all',
-			new FBBundle({
-				name: 'all',
-				partitionCount: 0,
-				size: 0
-			})
-		);
-
 		this.data = new JSZip();
 
 		signals.editor.Initializing.connect(this._onEditorInitializing.bind(this));
@@ -97,25 +71,17 @@ export class FrostbiteDataManager {
 				.file(fileNameJson)
 				.async('string')
 				.then((text) => {
-					this.files.setValue(fileName.toLowerCase(), JSON.parse(text));
-					this._HandleFile(fileName.toLowerCase());
+					this._HandleFile(fileName, JSON.parse(text));
 				});
 		});
 	}
 
-	public async _HandleFile(fileName: string) {
+	public async _HandleFile(fileName: string, file: any) {
 		fileName = fileName.toLowerCase();
 		const scope = this;
-		const file = this.files.getValue(fileName);
 		Object.keys(file).forEach((entryName) => {
 			const entry = file[entryName];
 			switch (fileName) {
-				case 'superbundles':
-					scope.superBundles.setValue(entryName, new FBSuperBundle(entry));
-					break;
-				case 'bundles':
-					scope.bundles.setValue(entryName, new FBBundle(entry));
-					break;
 				case 'partitions':
 					// eslint-disable-next-line no-case-declarations
 					const partition =
@@ -134,50 +100,6 @@ export class FrostbiteDataManager {
 			this.revision.partitions++;
 		}
 		console.log('Loaded ' + fileName);
-	}
-
-	public getBundle(path: string) {
-		/*
-		return this.bundles[path];
-		 */
-	}
-
-	public getSuperBundles() {
-		/*
-		const scope = this;
-		const superBundles = {};
-		Object.keys(scope._files.superbundles).forEach(function(superBundleName) {
-			superBundles[superBundleName] = scope.superBundles[superBundleName];
-		});
-		return superBundles;
-
-		 */
-	}
-
-	public getBundles(superBundleName?: string) {
-		/*
-		const scope = this;
-		const bundles = [];
-
-		if (p_SuperBundleName === undefined || p_SuperBundleName.toLowerCase() === 'all') {
-			return scope.bundles;
-		} else if (scope.superBundles[p_SuperBundleName.toLowerCase()] !== undefined) {
-			const bundlesRaw = scope.getBundlesRaw(p_SuperBundleName);
-			Object.values(bundlesRaw).forEach((bundle) => {
-				bundles.push(scope.getBundle(bundle));
-			});
-		}
-		return bundles;
-
-		 */
-	}
-
-	public getBundlesRaw(superBundleName?: string) {
-		/*
-		const scope = this;
-		return scope._files.superbundles[p_SuperBundleName.toLowerCase()].bundles;
-
-		 */
 	}
 
 	public getPartitionByName(partitionName: string = ''): FBPartition | null {
@@ -215,58 +137,6 @@ export class FrostbiteDataManager {
 		if (!partition) return;
 		this.partitions.remove(name.toLowerCase());
 		this.partitionGuids.remove(partition.id.toLowerCase());
-	}
-
-	public getSuperBundle(superBundleName: string) {
-		// return this.superBundles[superBundleName.toLowerCase()];
-	}
-
-	public getPartitions(bundleName?: string) {
-		/*
-		const scope = this;
-		const partitions = {};
-
-		if (p_BundleName === undefined || p_BundleName.toLowerCase() === 'all') {
-			Object.keys(scope.files.bundles).forEach(function(bundleName) {
-				const bundle = scope.files.bundles[bundleName.toLowerCase()];
-				Object.values(bundle.partitions).forEach(function(partitionName) {
-					const partition = scope.getPartitionByName(partitionName);
-					if (partition !== undefined) {
-						partitions[partitionName] = scope.partitions[partitionName];
-					}
-				});
-			});
-		} else if (scope.files.bundles[p_BundleName.toLowerCase()] !== undefined) {
-			const bundle = scope.files.bundles[p_BundleName.toLowerCase()];
-			Object.values(bundle.partitions).forEach(function(partitionName) {
-				const partition = scope.getPartitionByName(partitionName);
-				if (partition !== undefined) {
-					partitions[partitionName] = scope.partitions[partitionName];
-				}
-			});
-		} else {
-			for (const key of Object.keys(scope.files.bundles)) {
-				if (key.startsWith(p_BundleName)) {
-					const bundle = scope.files.bundles[key];
-					Object.values(bundle.partitions).forEach( (partitionName) => {
-						const partition = scope.getPartitionByName(partitionName);
-						if (partition !== undefined) {
-							partitions[partition.name] = partition;
-						}
-					});
-				}
-			}
-		}
-		return partitions;
-		 */
-	}
-
-	public getBundlesReferencedIn(partitionName: string) {
-		/*
-		const superBundle = this.files.partitions[p_PartitionName.toLowerCase()];
-		return superBundle.bundlesReferencedIn;
-
-		 */
 	}
 
 	public getInstance(partitionGuid: Guid, instanceGuid: Guid): Instance | null {
