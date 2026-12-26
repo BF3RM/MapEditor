@@ -136,10 +136,6 @@ interface MenuText {
 // The menu shows this list of a class before its other gadgets.
 const firstGadgets = 4;
 
-// The menu shows a description for these and hides it for all other weapons. They have a UIKitItemDescription.
-const described =
-	/^weapons\/(m67|gadgets\/(ammobag|c4|claymore|defibrillator|eodbot|m15|m224|mav|medicbag|radiobeacon|repairtool|soflam|t-ugs))\//;
-
 // USAssault and USAssault_xp4 as US Assault.
 function words(name: string) {
 	return name
@@ -177,10 +173,7 @@ export default class WeaponLoadout extends Vue {
 
 	// A copy, also one of another new weapon, is in the partition of the game's weapon.
 	get hasDescription() {
-		return this.weapons.some(
-			(weapon) =>
-				weapon.origin !== 'project' && weapon.partition === this.row.partition && described.test(weapon.path)
-		);
+		return this.weapons.some((weapon) => weapon.partition === this.row.partition && weapon.hasDescription);
 	}
 
 	get menu(): MenuText {

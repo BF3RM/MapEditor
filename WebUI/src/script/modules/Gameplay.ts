@@ -56,6 +56,8 @@ export interface GameplayRow {
 	// The unlock that notes about the weapon itself are saved with. All its variants have the same.
 	sharedUnlock?: RecordRef;
 	identifier?: number;
+	// The deployment screen shows a description of this weapon of the game.
+	hasDescription?: boolean;
 	// The guid of the unlock when the row is a variant with an attachment.
 	variant?: string;
 	// All variants of the blueprint, the weapon without an attachment first. Not set when there is only one.

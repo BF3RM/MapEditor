@@ -170,10 +170,10 @@ local function FindItemDescription(p_Asset, p_Identifier)
 	end
 end
 
----The names of weapons, vehicles and upgrades of vehicles in the menus, in the language of the player's game, by their MenuIdentifier.
----Client only.
-function ProjectLevel.MenuNames()
-	local names = {}
+---What the menus say about weapons, vehicles and upgrades of vehicles, by their MenuIdentifier: the names in the language of
+---the player's game, and true for each item that the deployment screen shows a description of. Client only.
+function ProjectLevel.MenuTexts()
+	local names, described = {}, {}
 	local function Add(p_Asset)
 		for _, item in pairs(p_Asset.items) do
 			local description = item:Is('UIWeaponDescription') and UIWeaponDescription(item) or
@@ -186,6 +186,10 @@ function ProjectLevel.MenuNames()
 						names[identifier] = name
 					end
 				end
+			elseif item:Is('UIKitItemDescription') then
+				for _, identifier in pairs(UIKitItemDescription(item).itemIds) do
+					described[identifier] = true
+				end
 			end
 		end
 		for _, child in pairs(p_Asset.children) do
@@ -194,7 +198,7 @@ function ProjectLevel.MenuNames()
 	end
 	local metadata = ResourceManager:SearchForDataContainer('UI/UIMetadata')
 	if metadata then Add(UIItemDescriptionAsset(metadata)) end
-	return names
+	return names, described
 end
 
 -- Puts a weapon's own magazine, rate and fire modes into the texts of its source. Those are written like

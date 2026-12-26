@@ -46,8 +46,9 @@ function Gameplay:__init()
 	self.m_IsLevelLoaded = false
 	-- The ops of the WebUI's requests without an answer yet, by the id of the request.
 	self.m_Open = {}
-	-- ProjectLevel.MenuNames, once the level needed it.
+	-- ProjectLevel.MenuTexts, once the level needed it.
 	self.m_MenuNames = nil
+	self.m_Described = nil
 	-- Edit requests that wait until the server accepts this client, in their order.
 	self.m_Held = {}
 	-- What each preview shows once the level is loaded, a function by the id of the preview.
@@ -105,8 +106,15 @@ function Gameplay:ShowWhenLoaded(p_Id, p_Show)
 	self.m_WaitingPreviews[p_Id] = p_Show
 end
 
----Gives the weapons of the game in an answer the names that players know. Only the client has these texts, so the server
----sends the name of the asset and the identifier of the unlock.
+function Gameplay:_ReadMenuTexts()
+	if self.m_MenuNames == nil then
+		self.m_MenuNames, self.m_Described = ProjectLevel.MenuTexts()
+	end
+end
+
+---Gives the weapons of the game in an answer the names that players know, and says which ones have a description in the
+---deployment screen. Only the client has these texts, so the server sends the name of the asset and the identifier of the
+---unlock.
 function Gameplay:_NameWeapons(p_Value)
 	local s_MenuName = self.m_MenuNames[p_Value.identifier]
 
@@ -114,6 +122,8 @@ function Gameplay:_NameWeapons(p_Value)
 		p_Value.assetName = p_Value.name
 		p_Value.name = s_MenuName
 	end
+
+	p_Value.hasDescription = self.m_Described[p_Value.identifier]
 
 	for _, l_Value in pairs(p_Value) do
 		if type(l_Value) == 'table' then
@@ -138,7 +148,7 @@ end
 function Gameplay:OnNames(p_Json)
 	local s_Request = json.decode(p_Json)
 	local s_Reply = { names = {}, maps = {} }
-	self.m_MenuNames = self.m_MenuNames or ProjectLevel.MenuNames()
+	self:_ReadMenuTexts()
 
 	for i, l_Identifier in ipairs(s_Request.identifiers) do
 		s_Reply.names[i] = self.m_MenuNames[l_Identifier] or ''
@@ -160,7 +170,7 @@ function Gameplay:OnReply(p_Reply)
 	else
 		if m_NamesWeapons[self.m_Open[s_Id]] then
 			local s_Answer = json.decode(s_Text)
-			self.m_MenuNames = self.m_MenuNames or ProjectLevel.MenuNames()
+			self:_ReadMenuTexts()
 			self:_NameWeapons(s_Answer)
 			s_Text = json.encode(s_Answer)
 		end
