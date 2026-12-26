@@ -51,7 +51,7 @@ local function _TextOf(p_Group)
 	local s_Variation = p_Group.variation == 0 and 'the default variation' or
 		p_Group.variationName and 'variation ' .. p_Group.variationName or 'a variation without a name'
 
-	return p_Group.name .. ': ' .. s_Variation .. ' isn\'t in this level.'
+	return p_Group.name .. ': ' .. s_Variation .. ' is not in this level.'
 end
 
 ---The objects without their variation, those with the same blueprint and variation together.
