@@ -897,8 +897,34 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_Manifest)
 		end
 	end
 
+	-- Deleted parts of placed prefabs are no objects any more, but the prefab builds them again on every load.
+	for _, l_Record in ipairs(GameObjectManager:GetDeletedParts()) do
+		-- A copy: TranslateProjectRefs below changes the references in it.
+		local s_Record = {}
+
+		for l_Key, l_Value in pairs(l_Record) do
+			s_Record[l_Key] = l_Value
+		end
+
+		for _, l_Key in ipairs({ 'blueprintCtrRef', 'parentData', 'originalRef' }) do
+			if s_Record[l_Key] ~= nil then
+				s_Record[l_Key] = {}
+
+				for l_Field, l_Value in pairs(l_Record[l_Key]) do
+					s_Record[l_Key][l_Field] = l_Value
+				end
+			end
+		end
+
+		s_Record.timeStamp = self.m_GUID_To_Timestamps[s_Record.guid] or s_Record.timeStamp
+		self.m_GUID_To_Timestamps[s_Record.guid] = s_Record.timeStamp
+		table.insert(s_GameObjectSaveDatas, s_Record)
+	end
+
 	-- Missing bundles can leave valid RealityMod objects out of the live scene.
 	-- Preserve their full records on save, with any live replacement taking precedence.
+	-- Their edited blueprints cannot be made here either: carry over the ones the open project holds.
+	local s_KeptGuids, s_KeptEbx = {}, {}
 	local s_RequiredBundles = {}
 	for l_Name, l_Value in pairs(self.m_ProjectBundles) do
 		s_RequiredBundles[l_Name] = l_Value
@@ -913,6 +939,14 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_Manifest)
 			if not s_Present[s_Guid] then
 				table.insert(s_GameObjectSaveDatas, l_Record)
 				s_Present[s_Guid] = true
+				s_KeptGuids[s_Guid] = true
+			end
+		end
+		if self.m_CurrentProjectHeader.id ~= nil and next(s_KeptGuids) ~= nil then
+			for _, l_Entry in ipairs(DataBaseManager:GetProjectEbx(self.m_CurrentProjectHeader.id)) do
+				if s_KeptGuids[tostring(l_Entry.objectGuid):upper()] then
+					table.insert(s_KeptEbx, l_Entry)
+				end
 			end
 		end
 		for l_Name, l_Value in pairs(self.m_CurrentProjectHeader.requiredBundles or {}) do
@@ -965,7 +999,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_Manifest)
 		-- The saved header as the database has it (id, timeStamp): the project list marks it current,
 		-- and the terrain status can offer it for the next server start.
 		self.m_CurrentProjectHeader = DataBaseManager:GetProjectHeader(s_HeaderId) or self.m_CurrentProjectHeader
-		self:SaveClonedBlueprints(s_HeaderId)
+		self:SaveClonedBlueprints(s_HeaderId, s_KeptEbx)
 		self:SaveBlueprintLayer(s_HeaderId)
 		-- Editor-authored assets the project's objects are instances of: recipes + baked partitions.
 		AssetManager:SaveIntoProject(s_HeaderId)
@@ -993,14 +1027,61 @@ end
 --- Failures are logged and skipped rather than aborting the save: losing an override in the bake is
 --- bad, losing the whole project save is worse.
 ---@param p_HeaderId number
-function ProjectManager:SaveClonedBlueprints(p_HeaderId)
+---@param p_Kept table[]|nil rows of the project that was open, for objects this level could not place
+function ProjectManager:SaveClonedBlueprints(p_HeaderId, p_Kept)
 	if PartitionSerializer == nil or GameObjectManager.m_InstanceClones == nil then
 		return
 	end
 
 	local s_Saved = 0
 
+	for _, l_Entry in ipairs(p_Kept or {}) do
+		local s_JsonOk, s_Json = pcall(function() return json.encode(l_Entry.partition) end)
+
+		if s_JsonOk and s_Json ~= nil and DataBaseManager:SaveProjectEbx(p_HeaderId, l_Entry.objectGuid, l_Entry.name, s_Json) then
+			s_Saved = s_Saved + 1
+		end
+	end
+
+	local s_Clones = {}
+
 	for l_Guid, l_Entry in pairs(GameObjectManager.m_InstanceClones) do
+		s_Clones[tostring(l_Guid)] = l_Entry
+	end
+
+	-- An edited object that was not built from a clone: a placeholder (a capture point) is never built, and
+	-- the edits of a loaded project are applied a few objects per frame. Copy its blueprint for the save.
+	for l_Guid, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
+		if l_GameObject:HasOverrides() and (s_Clones[l_Guid] == nil or s_Clones[l_Guid].dc == nil) then
+			local s_Dc, s_Error = l_GameObject:CopyBlueprintWithOverrides()
+
+			if s_Dc ~= nil then
+				s_Clones[l_Guid] = { dc = s_Dc, originalRef = l_GameObject.blueprintCtrRef:GetTable() }
+			else
+				m_Logger:Error("The edits of '" .. tostring(l_GameObject.name) .. "' (" .. l_Guid ..
+					") will be missing in a built level: " .. tostring(s_Error))
+			end
+		end
+	end
+
+	-- A placed prefab with changes on its parts: the built level gets it as one object, and its blueprint is
+	-- shared with every other instance. So this one gets its own, with the changes in it.
+	for l_Guid, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
+		local s_Changed = l_GameObject.origin == GameObjectOriginType.Custom and GameObjectManager:GetChangedParts(l_GameObject) or {}
+
+		if #s_Changed > 0 then
+			local s_Dc, s_Parts = GameObjectManager:CopyPrefabWithParts(l_GameObject, s_Changed)
+
+			if s_Dc ~= nil then
+				s_Clones[l_Guid] = { dc = s_Dc, originalRef = l_GameObject.blueprintCtrRef:GetTable(), parts = s_Parts }
+			else
+				m_Logger:Error("The changes on parts of '" .. tostring(l_GameObject.name) .. "' (" .. l_Guid ..
+					") cannot be built into a level: " .. tostring(s_Parts))
+			end
+		end
+	end
+
+	for l_Guid, l_Entry in pairs(s_Clones) do
 		local s_Dc = l_Entry ~= nil and l_Entry.dc or nil
 
 		-- A clone with no overrides behind it is byte-identical to the blueprint it came from, so
@@ -1020,7 +1101,7 @@ function ProjectManager:SaveClonedBlueprints(p_HeaderId)
 		local s_HasLayer = s_GameObject ~= nil and s_GameObject.blueprintCtrRef ~= nil and
 			GameObjectManager:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid)
 
-		if s_Dc ~= nil and (s_HasOverrides or s_HasLayer) then
+		if s_Dc ~= nil and (s_HasOverrides or s_HasLayer or l_Entry.parts ~= nil) then
 			-- Partition names must be unique within the bundle and stable across saves, so key it
 			-- on the editor guid rather than the blueprint name (several instances of one prefab
 			-- can each carry different overrides).
@@ -1058,6 +1139,9 @@ function ProjectManager:SaveClonedBlueprints(p_HeaderId)
 			end
 
 			if s_Ok and s_Partition ~= nil then
+				-- Which reference in here is which part, for LevelLoaderGen.
+				s_Partition["$parts"] = l_Entry.parts
+
 				local s_JsonOk, s_Json = pcall(function() return json.encode(s_Partition) end)
 
 				if s_JsonOk and s_Json ~= nil then
@@ -1248,7 +1332,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 			ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
 			table.insert(s_SaveFileCommands, s_Command)
 		elseif l_GameObjectSaveData.origin == GameObjectOriginType.CustomChild then
-			-- TODO Fool: Handle custom objects' children, they should be handled after the parent is spawned
+			-- Its prefab builds it. What the author changed on it follows below, after all spawns.
 		else
 			s_Command = {
 				guid = s_Guid,
@@ -1271,6 +1355,7 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				}
 			}
 
+			GameObjectManager:KeepOriginalRef(s_Guid, l_GameObjectSaveData.originalRef)
 			ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
 			table.insert(s_SaveFileCommands, s_Command)
 		end
@@ -1283,7 +1368,31 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 	-- injection carries the name or the enabled flag: a renamed object came back with its blueprint's name
 	-- and a disabled one came back enabled (vu-devenv mapeditor_check, "reload project matches (server)").
 	for _, l_GameObjectSaveData in ipairs(p_ProjectSaveData) do
-		if l_GameObjectSaveData.isDeleted ~= true and l_GameObjectSaveData.origin ~= GameObjectOriginType.CustomChild then
+		-- A part of a placed prefab: only what the author changed on the part itself. A disabled prefab, for
+		-- example, disables its parts with it. Saves from before `changedFields` do not say, their parts stay as
+		-- the prefab builds them.
+		local s_IsPart = l_GameObjectSaveData.origin == GameObjectOriginType.CustomChild
+		local s_Changed = {}
+
+		for _, l_Field in ipairs(s_IsPart and l_GameObjectSaveData.changedFields or {}) do
+			s_Changed[l_Field] = true
+		end
+
+		-- Detached parts (see above) have no prefab that builds them.
+		if s_IsPart and ServerTransactionManager.m_PendingProjectRecords[l_GameObjectSaveData] ~= nil then
+			-- only kept for the next save
+		elseif s_IsPart and l_GameObjectSaveData.isDeleted == true then
+			local s_Command = {
+				guid = l_GameObjectSaveData.guid:upper(),
+				sender = "LoadingSaveFile",
+				type = CommandActionType.DeleteGameObjectCommand,
+				gameObjectTransferData = { guid = l_GameObjectSaveData.guid:upper() }
+			}
+
+			-- Saved again when it fails, for example because the bundle of the prefab is missing.
+			ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
+			table.insert(s_SaveFileCommands, s_Command)
+		elseif l_GameObjectSaveData.isDeleted ~= true and (not s_IsPart or next(s_Changed) ~= nil) then
 			local s_Guid = l_GameObjectSaveData.guid:upper()
 			local s_BpName = l_GameObjectSaveData.blueprintCtrRef and l_GameObjectSaveData.blueprintCtrRef.name
 
@@ -1297,7 +1406,8 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 
 				-- The server may not have a vanilla object before the first client joins: a command with a
 				-- record waits for that (ServerTransactionManager:QueueCommands), without one it fails.
-				if l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
+				-- A part's record is kept for the next save when its prefab could not be built.
+				if s_IsPart or l_GameObjectSaveData.origin == GameObjectOriginType.Vanilla or
 					l_GameObjectSaveData.origin == GameObjectOriginType.NoHavok then
 					ServerTransactionManager.m_PendingProjectRecords[s_Command] = l_GameObjectSaveData
 				end
@@ -1305,15 +1415,19 @@ function ProjectManager:CreateAndExecuteImitationCommands(p_ProjectSaveData)
 				table.insert(s_SaveFileCommands, s_Command)
 			end
 
-			if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName then
+			if s_Changed.transform then
+				AddCommand(CommandActionType.SetTransformCommand, { guid = s_Guid, transform = l_GameObjectSaveData.transform })
+			end
+
+			if l_GameObjectSaveData.name ~= nil and l_GameObjectSaveData.name ~= s_BpName and (not s_IsPart or s_Changed.name) then
 				AddCommand(CommandActionType.SetObjectNameCommand, { guid = s_Guid, name = l_GameObjectSaveData.name })
 			end
 
-			if l_GameObjectSaveData.isEnabled == false then
+			if l_GameObjectSaveData.isEnabled == false and (not s_IsPart or s_Changed.isEnabled) then
 				AddCommand(CommandActionType.DisableGameObjectCommand, { guid = s_Guid })
 			end
 
-			if l_GameObjectSaveData.isSelectable == false then
+			if l_GameObjectSaveData.isSelectable == false and (not s_IsPart or s_Changed.isSelectable) then
 				AddCommand(CommandActionType.SetSelectableCommand, { guid = s_Guid, isSelectable = false })
 			end
 		end
