@@ -30,6 +30,9 @@ const texts: Record<string, string> = {
 	'StaticModelEntityData.visible':
 		'Whether the model is visible at the start. The collision stays when it is hidden.',
 
+	'MeshAsset.cullScale':
+		'How far away the model still shows. More than 1 shows it from farther away, less than 1 hides it sooner, which saves frames.',
+
 	'PartComponentData.healthStates':
 		'The steps of damage of this part, from whole to destroyed. Each step can show another mesh.',
 	'PartComponentData.isSupported':

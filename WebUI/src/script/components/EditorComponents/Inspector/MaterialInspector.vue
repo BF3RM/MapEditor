@@ -1,5 +1,14 @@
 <template>
-	<div class="materials" v-if="shown.length">
+	<div class="materials" v-if="shown.length || cullScale">
+		<property
+			v-if="cullScale"
+			:field="cullScale"
+			:partition="mesh.partition"
+			:instance="mesh.instance"
+			:currentPath="mesh.partition.name"
+			:overrides="overrides && overrides.mesh && overrides.mesh.cullScale"
+			@input="editMesh"
+		/>
 		<div v-for="slot in shown" :key="slot.field.name">
 			<button
 				v-if="slotIndex === undefined"
@@ -114,7 +123,7 @@ function step(field: Field<any>): PathStep {
 	return fieldStep(field.name, value instanceof Reference ? value.instanceGuid.toString() : undefined);
 }
 
-// Edits are per-object overrides of the static model's mesh materials. With slotIndex set, only that mesh
+// Edits are per-object overrides of the static model's mesh and its materials. With slotIndex set, only that mesh
 // material is shown, without the slot list.
 @Component({ components: { Property } })
 export default class MaterialInspector extends Vue {
@@ -124,6 +133,7 @@ export default class MaterialInspector extends Vue {
 	object!: Target;
 	mesh!: Target;
 	slots: Slot[] = [];
+	cullScale: Field<number> | null = null;
 	expanded: Slot | null = null;
 
 	get shown() {
@@ -137,6 +147,7 @@ export default class MaterialInspector extends Vue {
 			if (resolved) {
 				this.object = resolved.object;
 				this.mesh = resolved.mesh;
+				if (this.slotIndex === undefined) this.cullScale = resolved.mesh.instance.fields.cullScale || null;
 				for (const material of resolved.materials) {
 					const name = (material.surface && getFilename(material.surface)) || 'Material';
 					this.slots.push({
@@ -209,6 +220,10 @@ export default class MaterialInspector extends Vue {
 		const { x, y, z, w } = draft.value as Vec4;
 		const fields = { ...added.record.element!.fields, value: { value: { x, y, z, w } } };
 		this.editShader(slot, addRecord(['vectorParameters'], 'VectorShaderParameter', fields, added.key));
+	}
+
+	editMesh(draft: IEbxRecordDraft) {
+		this.$emit('input', withSteps([step(this.object.instance.fields.mesh)], draft));
 	}
 
 	// `draft` has its path from the shader. The path from the object's mesh field goes in front.
