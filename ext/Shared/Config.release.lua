@@ -92,6 +92,7 @@ ME_CONFIG = {
 	-- they reference whole blueprints. ALLOWLIST for the same reason as above: each type listed was
 	-- measured through build / spawn / delete on the dedicated server (docs/VERIFICATION.md).
 	ASSET_MEMBER_ALLOWED = {
+		SoundEntityData = true,
 	},
 	ASSET_MEMBER_UNRESTRICTED = false,
 	-- Set interfaceHasConnections on an asset that has connections (stock prefabs with internal wiring
@@ -150,6 +151,7 @@ ME_CONFIG = {
 		['*'] = 2,
 		SpotLightEntityData = 0,
 		PointLightEntityData = 0,
+		SoundEntityData = 0,
 	},
 	-- Entity types the editor must never fire Disable/Stop (or Enable/Start) at, by live entity
 	-- type name (entity.typeInfo.name). DENYLIST: every other type is treated exactly as before.

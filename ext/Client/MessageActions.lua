@@ -43,6 +43,7 @@ function MessageActions:RegisterVars()
 	self.CreateAssetFromSelectionMessage = self.CreateAssetFromSelection
 	self.PlaceAssetMessage = self.PlaceAsset
 	self.ListAssetsMessage = self.ListAssets
+	self.ListSoundsMessage = self.ListSounds
 	self.ReparentToAssetMessage = self.ReparentToAsset
 	self.UnparentFromAssetMessage = self.UnparentFromAsset
 	-- Vehicle parts (server-side VehiclePartManager): { vehicle, ops } / { vehicle }, answered with
@@ -134,6 +135,11 @@ end
 
 function MessageActions:ListAssets(p_Message)
 	NetEvents:SendLocal('AssetManager:List')
+	return CARResponseType.Success
+end
+
+function MessageActions:ListSounds(p_Message)
+	WebUpdater:AddUpdate('SetSounds', InstanceParser:GetLoadedSounds())
 	return CARResponseType.Success
 end
 
