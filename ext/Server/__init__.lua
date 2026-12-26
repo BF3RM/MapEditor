@@ -60,6 +60,7 @@ require "VehicleWheels"
 require "LevelConnections"
 require "LevelLinks"
 require "TerrainServer"
+require "OtherAuthors"
 require "DevVehicleDrives"
 require "DevHarness"
 
