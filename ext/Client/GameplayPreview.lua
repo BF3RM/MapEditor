@@ -4,6 +4,7 @@
 -- soldier that equips the weapon. A weapon request that is held or has an animation shows the weapon in the hands of
 -- the level's soldier, playing the requested controller or doing what the request's inputs say.
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
 local DocumentPreview = require 'DocumentPreview'
 local ProjectLevel = require '__shared/ProjectLevel'
 
@@ -614,11 +615,6 @@ local function usesEye(request)
 	return request.held and request.view == 'first'
 end
 
-local function toTransform(value)
-	local function vector(axis) return Vec3(axis.x, axis.y, axis.z) end
-	return LinearTransform(vector(value.left), vector(value.up), vector(value.forward), vector(value.trans))
-end
-
 -- Looks from the soldier's first person camera or from the request's look, otherwise orbits.
 local function placeCamera(entry)
 	local preview, look = entry.preview, entry.request.look
@@ -627,7 +623,7 @@ local function placeCamera(entry)
 	if camera then
 		preview:SetCamera(camera, eyeFov(entry))
 	elseif look then
-		preview:SetCamera(preview:place(toTransform(look.transform)), look.fov)
+		preview:SetCamera(preview:place(AssetFactory.TableToTransform(look.transform)), look.fov)
 	else
 		preview:SetCamera(nil)
 	end
@@ -685,7 +681,7 @@ local function addMeshes(entry)
 	for index, item in ipairs(preview.meshView == 'third' and entry.request.meshes or {}) do
 		local key = index .. ' ' .. item.instance
 		wanted[key] = true
-		local transform = preview:place(toTransform(item.transform))
+		local transform = preview:place(AssetFactory.TableToTransform(item.transform))
 		if preview.meshes[key] then
 			SpatialEntity(preview.meshes[key]).transform = transform
 		else
@@ -723,7 +719,7 @@ local function addPeople(entry)
 	local wanted = {}
 	for _, item in ipairs(preview.meshView == 'third' and entry.request.people or {}) do
 		wanted[item.id] = true
-		local transform = preview:place(toTransform(item.stand))
+		local transform = preview:place(AssetFactory.TableToTransform(item.stand))
 		local person = preview.people[item.id] or addPerson(preview, transform)
 		preview.people[item.id] = person
 		if person then
@@ -784,7 +780,7 @@ local function attach(entry)
 			local attached = preview.attached[key]
 			if not attached then
 				local model = socketModel(preview, object, mesh)
-				attached = {transform = toTransform(item.transform), isBeam = mesh.name:lower():match('beam_[13]p') ~= nil}
+				attached = {transform = AssetFactory.TableToTransform(item.transform), isBeam = mesh.name:lower():match('beam_[13]p') ~= nil}
 				if not model.skeleton and preview.body then attached.bone = socketBone(preview.object, item) end
 				attached.entity = preview:AddModel(model, socketTransform(preview, attached))
 				if attached.entity and model.skeleton then
@@ -792,7 +788,7 @@ local function attach(entry)
 				end
 				preview.attached[key] = attached
 			elseif attached.entity then
-				attached.transform = toTransform(item.transform)
+				attached.transform = AssetFactory.TableToTransform(item.transform)
 				SpatialEntity(attached.entity).transform = socketTransform(preview, attached)
 			end
 		end

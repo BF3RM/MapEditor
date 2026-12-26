@@ -93,16 +93,6 @@ local function LinkOwner(p_Parent)
 	return p_Parent and p_Parent.blueprintCtrRef:Get()
 end
 
--- A record's value of a LinearTransform or of the table that a save has in its place.
-local function TransformValue(p_Transform)
-	local s_Value = {}
-	for _, l_Column in ipairs({ 'left', 'up', 'forward', 'trans' }) do
-		local s_Vec = p_Transform[l_Column]
-		s_Value[l_Column] = { x = s_Vec.x, y = s_Vec.y, z = s_Vec.z }
-	end
-	return s_Value
-end
-
 -- Adds the records that give a copy of the group p_Blueprint members of its own, as the running level has them.
 local function AddMemberRecords(p_Records, p_Blueprint, p_Path)
 	for _, l_Member in pairs(PrefabBlueprint(p_Blueprint).objects) do
@@ -121,7 +111,7 @@ local function AddMemberRecords(p_Records, p_Blueprint, p_Path)
 			local s_Reference = ReferenceObjectData(l_Member)
 			local s_Object = GameObjectManager:GetGameObject(s_Guid)
 			local s_Transform = s_Object and LocalTransform(s_Object, ParentOf(s_Object)) or s_Reference.blueprintTransform
-			Set('blueprintTransform', 'LinearTransform', TransformValue(s_Transform))
+			Set('blueprintTransform', 'LinearTransform', AssetFactory.TransformToTable(s_Transform))
 			Set('excluded', 'Boolean', s_Object == nil or s_Object.isDeleted == true)
 
 			if s_Reference.blueprint and GameObjectManager:IsOfNewMap(s_Reference.blueprint.partitionGuid) then
@@ -1319,7 +1309,7 @@ function BuildLevel.Prepare(p_Save)
 					type = 'Boolean', value = s_Excluded, label = s_Label .. ': excluded' })
 				if s_Placement.transform then
 					table.insert(s_Change.edits, { op = 'set', path = Prefixed(s_Placement.steps, { path = { 'blueprintTransform' } }).path,
-						value = TransformValue(s_Placement.transform), label = s_Label .. ': transform' })
+						value = AssetFactory.TransformToTable(s_Placement.transform), label = s_Label .. ': transform' })
 				end
 				if l_Saved.variation and l_Saved.variation ~= 0 then
 					s_Change.variations = s_Change.variations or {}
@@ -1453,7 +1443,7 @@ function BuildLevel.Prepare(p_Save)
 				source = { partition = p_Change.partition, instance = p_Change.instance },
 				edits = {
 					{ op = 'set', path = { 'excluded' }, value = false },
-					{ op = 'set', path = { 'blueprintTransform' }, value = TransformValue(s_Object.transform) }
+					{ op = 'set', path = { 'blueprintTransform' }, value = AssetFactory.TransformToTable(s_Object.transform) }
 				}
 			}
 		}

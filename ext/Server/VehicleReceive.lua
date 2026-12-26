@@ -78,8 +78,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Places
 
-local COLUMNS = { 'left', 'up', 'forward', 'trans' }
-
 ---@param p_Values number[] 12 values
 local function m_Matrix(p_Values)
 	local s_Columns = {}
@@ -94,33 +92,12 @@ end
 local function m_Numbers(p_Matrix)
 	local s_Values = {}
 
-	for _, l_Name in ipairs(COLUMNS) do
+	for _, l_Name in ipairs({ 'left', 'up', 'forward', 'trans' }) do
 		local s_Column = p_Matrix[l_Name]
 		table.move({ s_Column.x, s_Column.y, s_Column.z }, 1, 3, #s_Values + 1, s_Values)
 	end
 
 	return s_Values
-end
-
----p_Value as EbxEdits.Encode makes it.
-local function m_FromValue(p_Value)
-	local s_Values = {}
-
-	for _, l_Name in ipairs(COLUMNS) do
-		table.move({ p_Value[l_Name].x, p_Value[l_Name].y, p_Value[l_Name].z }, 1, 3, #s_Values + 1, s_Values)
-	end
-
-	return m_Matrix(s_Values)
-end
-
-local function m_ToValue(p_Matrix)
-	local s_Value = {}
-
-	for _, l_Name in ipairs(COLUMNS) do
-		s_Value[l_Name] = { x = p_Matrix[l_Name].x, y = p_Matrix[l_Name].y, z = p_Matrix[l_Name].z }
-	end
-
-	return s_Value
 end
 
 ---p_Matrix at another point.
@@ -1001,7 +978,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 	local s_Slots = self:Slots(p_File.vehicle, function(p_Target, p_Component)
 		for _, l_Guid in ipairs(next(s_IsMoved) ~= nil and m_Sources(p_Target.instance) or {}) do
 			if s_IsMoved[l_Guid] then
-				return m_FromValue(m_GameValue(p_Target, 'Transform'))
+				return AssetFactory.TableToTransform(m_GameValue(p_Target, 'Transform'))
 			end
 		end
 
@@ -1177,7 +1154,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 		if s_Move ~= nil then
 			l_Slot.newWorld = s_Move
 			table.insert(s_Plan.transforms, { target = l_Slot.target,
-				value = m_ToValue(s_Above ~= nil and s_Move * s_Above.newWorld:Inverse() or s_Move) })
+				value = AssetFactory.TransformToTable(s_Above ~= nil and s_Move * s_Above.newWorld:Inverse() or s_Move) })
 		else
 			l_Slot.newWorld = s_Above ~= nil and l_Slot.transform * s_Above.newWorld or l_Slot.transform
 		end
@@ -1185,7 +1162,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 
 	for l_Id, l_Sit in pairs(s_Sits) do
 		local s_Sit = l_Sit.carrier ~= nil and l_Sit.carrier.newWorld:Inverse() * l_Sit.at or l_Sit.at
-		s_Plan.uses[l_Id].sit = { x = s_Sit.x, y = s_Sit.y, z = s_Sit.z }
+		s_Plan.uses[l_Id].sit = AssetFactory.Vec3Table(s_Sit)
 	end
 
 	-- An object from Blender takes the place of a part of the game.
@@ -1786,7 +1763,7 @@ function VehicleReceive:SetSeats(p_Op, p_Vehicle, p_Old, p_New)
 				local s_Seat, s_Error = p_Op:Own(p_Vehicle, l_Row.seat)
 
 				if s_Seat ~= nil then
-					s_Seat, s_Error = p_Op:Set(s_Seat, 'SoldierOffset', { x = s_Offset.x, y = s_Offset.y, z = s_Offset.z })
+					s_Seat, s_Error = p_Op:Set(s_Seat, 'SoldierOffset', AssetFactory.Vec3Table(s_Offset))
 				end
 
 				if s_Seat == nil then

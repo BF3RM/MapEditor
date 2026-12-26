@@ -3,6 +3,7 @@
 ---its own: an empty room, or a surface of the level.
 EffectPreview = class 'EffectPreview'
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
 local DocumentPreview = require 'DocumentPreview'
 local GameplayPreview = require 'GameplayPreview'
 
@@ -199,14 +200,6 @@ local function m_Reach(p_Data)
 	return math.min(s_Reach, MAX_SIZE)
 end
 
-local function m_ToTransform(p_Value)
-	local function Vector(p_Axis)
-		return Vec3(p_Axis.x, p_Axis.y, p_Axis.z)
-	end
-
-	return LinearTransform(Vector(p_Value.left), Vector(p_Value.up), Vector(p_Value.forward), Vector(p_Value.trans))
-end
-
 ---A transform at a position with p_Forward as its forward axis.
 local function m_Facing(p_Position, p_Forward)
 	local s_Up = math.abs(p_Forward.y) > 0.99 and Vec3(1, 0, 0) or Vec3(0, 1, 0)
@@ -335,7 +328,7 @@ end
 ---Where the effect plays: a function that gives the level transform after the source has moved p_Distance, and the
 ---distance that a moving source covers. nil and the reason when it cannot play there.
 function EffectPreview:_Place(p_Request)
-	local s_Own = p_Request.transform and m_ToTransform(p_Request.transform) or LinearTransform()
+	local s_Own = p_Request.transform and AssetFactory.TableToTransform(p_Request.transform) or LinearTransform()
 
 	if p_Request.where == 'weapon' then
 		local s_Placement = GameplayPreview.PlacementOf(p_Request.asset.partition, p_Request.asset.instance)

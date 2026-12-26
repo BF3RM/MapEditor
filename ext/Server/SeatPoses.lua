@@ -105,10 +105,6 @@ local function m_Add(p_A, p_B, p_Factor)
 	return { x = p_A.x + p_B.x * p_Factor, y = p_A.y + p_B.y * p_Factor, z = p_A.z + p_B.z * p_Factor }
 end
 
-local function m_Vector(p_Vec3)
-	return { x = p_Vec3.x, y = p_Vec3.y, z = p_Vec3.z }
-end
-
 ---The note of a seat, or of the seat that it is a copy of. nil for the pose of the game.
 ---@param p_Seat table { partition, instance }
 function SeatPoses:PoseOf(p_Seat)
@@ -239,11 +235,11 @@ function SeatPoses:Seats(p_Vehicle)
 
 			if s_IsOpen then
 				local s_Stock = m_StockValue(s_Slot.target, 'Transform').trans
-				s_Seat.place = m_Vector(s_Slot.world.trans)
-				s_Seat.stockPlace = m_Vector(s_Slots[s_Slot.parent].world * Vec3(s_Stock.x, s_Stock.y, s_Stock.z))
+				s_Seat.place = AssetFactory.Vec3Table(s_Slot.world.trans)
+				s_Seat.stockPlace = AssetFactory.Vec3Table(s_Slots[s_Slot.parent].world * Vec3(s_Stock.x, s_Stock.y, s_Stock.z))
 				s_Seat.stand = AssetFactory.TransformToTable(s_Slot.world)
 			else
-				s_Seat.place = s_Pose ~= nil and s_Pose.place or m_Add(m_Vector(s_Entry.soldierOffset), s_Seat.stockPlace, 1)
+				s_Seat.place = s_Pose ~= nil and s_Pose.place or m_Add(AssetFactory.Vec3Table(s_Entry.soldierOffset), s_Seat.stockPlace, 1)
 				s_Seat.stand = AssetFactory.TransformToTable(LinearTransform(s_Above.left, s_Above.up, s_Above.forward,
 					s_Above * Vec3(s_Seat.place.x, s_Seat.place.y, s_Seat.place.z)))
 			end
@@ -258,7 +254,7 @@ function SeatPoses:Seats(p_Vehicle)
 				end
 
 				if l_Camera.word == 'Camera' and s_Holder == l_Index and s_Seat.camera == nil then
-					s_Seat.camera = m_Vector((l_Camera.world * s_Above:Inverse()).trans)
+					s_Seat.camera = AssetFactory.Vec3Table((l_Camera.world * s_Above:Inverse()).trans)
 				end
 			end
 

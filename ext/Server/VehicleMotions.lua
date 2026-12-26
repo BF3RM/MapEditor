@@ -13,21 +13,6 @@ local MOVER = 'TransformMultiplierEntityData'
 local TRANSFORM, IN, OUT = AssetFactory.NameHash('Transform'), AssetFactory.NameHash('In1'), AssetFactory.NameHash('Out')
 local NOT_MOVED = { left = { x = 1, y = 0, z = 0 }, up = { x = 0, y = 1, z = 0 }, forward = { x = 0, y = 0, z = 1 }, trans = { x = 0, y = 0, z = 0 } }
 
----@param p_Value table as EbxEdits.Encode makes it
-local function m_Matrix(p_Value)
-	local s_Columns = {}
-
-	for i, l_Name in ipairs({ 'left', 'up', 'forward', 'trans' }) do
-		s_Columns[i] = Vec3(p_Value[l_Name].x, p_Value[l_Name].y, p_Value[l_Name].z)
-	end
-
-	return LinearTransform(table.unpack(s_Columns))
-end
-
-local function m_Value(p_Vec3)
-	return { x = p_Vec3.x, y = p_Vec3.y, z = p_Vec3.z }
-end
-
 ---@param p_By table what comes after the motion
 ---@return table|nil mover, string|nil error
 local function m_NewMover(p_Op, p_Vehicle, p_By)
@@ -64,9 +49,7 @@ local function m_MovedBy(p_Op, p_Part)
 		return nil
 	end
 
-	local s_By = m_Matrix(s_Stock):Inverse() * m_Matrix(s_Now)
-
-	return { left = m_Value(s_By.left), up = m_Value(s_By.up), forward = m_Value(s_By.forward), trans = m_Value(s_By.trans) }
+	return AssetFactory.TransformToTable(AssetFactory.TableToTransform(s_Stock):Inverse() * AssetFactory.TableToTransform(s_Now))
 end
 
 ---The parts that move by themselves.

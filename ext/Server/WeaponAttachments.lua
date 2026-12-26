@@ -14,6 +14,7 @@
 ---setReticle: { file, color }. lens makes a sight magnify only inside its lens, see ScopeLens.
 WeaponAttachments = class 'WeaponAttachments'
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
 
 local NOTE = 'attachments'
@@ -841,28 +842,7 @@ local function m_Split(p_Op, p_Objects)
 	return s_Model, s_Parts
 end
 
-local ROWS = { 'left', 'up', 'forward', 'trans' }
-
-local function m_Matrix(p_Transform)
-	local s_Rows = {}
-
-	for i, l_Row in ipairs(ROWS) do
-		s_Rows[i] = Vec3(p_Transform[l_Row].x, p_Transform[l_Row].y, p_Transform[l_Row].z)
-	end
-
-	return LinearTransform(table.unpack(s_Rows))
-end
-
-local function m_Values(p_Matrix)
-	local s_Values = {}
-
-	for _, l_Row in ipairs(ROWS) do
-		local s_Row = p_Matrix[l_Row]
-		s_Values[l_Row] = { x = s_Row.x, y = s_Row.y, z = s_Row.z }
-	end
-
-	return s_Values
-end
+local m_Matrix, m_Values = AssetFactory.TableToTransform, AssetFactory.TransformToTable
 
 ---What each attachment of m_Shown shows, in the order of the weapon's lists.
 ---@return table[] attachments { unlock (its guid), model, parts }, the last two as m_Split gives them

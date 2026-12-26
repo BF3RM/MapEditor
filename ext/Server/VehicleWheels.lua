@@ -2,6 +2,7 @@
 ---The wheels of a vehicle in pairs: where they are, and which ones steer and drive.
 VehicleWheels = class 'VehicleWheels'
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
 
 local ROLLS, DRIVES = 0, 1
@@ -95,9 +96,8 @@ local function m_Moved(p_Slots, p_Wheel, p_By)
 	local s_World = p_Wheel.world:Clone()
 	local s_Above = p_Slots[p_Wheel.parent]
 	s_World.trans = s_World.trans + Vec3(0, 0, p_By)
-	local s_At = (s_Above ~= nil and s_World * s_Above.world:Inverse() or s_World).trans
 
-	return { x = s_At.x, y = s_At.y, z = s_At.z }
+	return AssetFactory.Vec3Table((s_Above ~= nil and s_World * s_Above.world:Inverse() or s_World).trans)
 end
 
 ---{ vehicle }: two more wheels behind the last ones, which they are copies of.

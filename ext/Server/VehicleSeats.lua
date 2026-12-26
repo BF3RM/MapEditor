@@ -224,15 +224,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Changes of the structure
 
-local function m_Value(p_Vec3)
-	return { x = p_Vec3.x, y = p_Vec3.y, z = p_Vec3.z }
-end
-
-local function m_ToValue(p_Transform)
-	return { left = m_Value(p_Transform.left), up = m_Value(p_Transform.up), forward = m_Value(p_Transform.forward),
-		trans = m_Value(p_Transform.trans) }
-end
-
 local function m_Values(p_Op, p_Target, p_Fields)
 	local s_Values = {}
 
@@ -700,7 +691,7 @@ local function m_Shift(p_Op, p_Vehicle, p_Slots, p_Slot, p_By, p_Turn)
 		return nil, s_Error
 	end
 
-	return p_Op:Set(s_Target, 'Transform', m_ToValue(s_Above ~= nil and s_World * s_Above.world:Inverse() or s_World))
+	return p_Op:Set(s_Target, 'Transform', AssetFactory.TransformToTable(s_Above ~= nil and s_World * s_Above.world:Inverse() or s_World))
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -726,7 +717,7 @@ function VehicleSeats:CopyView(p_Op, p_Vehicle, p_Slots, p_Seats, p_Seat)
 		local s_Change = nil
 
 		if s_Copy ~= nil then
-			s_Change, s_CopyError = p_Op:Set(s_Copy, 'Transform', m_ToValue(l_Slot.world * p_Slots[1].world:Inverse()))
+			s_Change, s_CopyError = p_Op:Set(s_Copy, 'Transform', AssetFactory.TransformToTable(l_Slot.world * p_Slots[1].world:Inverse()))
 		end
 
 		if s_Change ~= nil and l_Slot == p_Seat then
@@ -910,9 +901,7 @@ end
 
 ---Where the soldier of a seat sits, in the space of the vehicle.
 local function m_SitOf(p_Row)
-	local s_Above = p_Row.above
-
-	return LinearTransform(m_Vec3(s_Above.left), m_Vec3(s_Above.up), m_Vec3(s_Above.forward), m_Vec3(s_Above.trans)) * m_Vec3(p_Row.sit)
+	return AssetFactory.TableToTransform(p_Row.above) * m_Vec3(p_Row.sit)
 end
 
 ---Moves the turret of a gunner, or the views of another seat and where people get in.
@@ -1054,7 +1043,7 @@ function VehicleSeats:SetKind(p_Op, p_Args, p_Player)
 	if p_Args.ownWeapon then
 		s_New, s_Error = m_New(p_Op, p_Args.vehicle, 'PartComponentData')
 		s_Copy = s_New ~= nil and m_New(p_Op, p_Args.vehicle, 'SoldierEntryComponentData') or nil
-		s_Values.Transform = m_ToValue(s_Seat.world * s_Slots[1].world:Inverse())
+		s_Values.Transform = AssetFactory.TransformToTable(s_Seat.world * s_Slots[1].world:Inverse())
 
 		for l_Field, l_Value in pairs(OWN_WEAPON) do
 			s_Values[l_Field] = l_Value
@@ -1504,7 +1493,7 @@ function VehicleSeats:SetBarrels(p_Op, p_Args)
 	end
 
 	local s_Barrels = {}
-	local s_Place = m_ToValue(LinearTransform(Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1), Vec3(0, 0, 0)))
+	local s_Place = AssetFactory.TransformToTable(LinearTransform())
 
 	for _, l_Barrel in ipairs(m_Below(s_Slots, s_Gun, 'ChildBarrelComponentData')) do
 		table.insert(s_Barrels, l_Barrel.target)

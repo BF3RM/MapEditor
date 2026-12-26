@@ -126,6 +126,8 @@ local function Vec3Table(p_Vec)
 	return { x = p_Vec.x, y = p_Vec.y, z = p_Vec.z }
 end
 
+AssetFactory.Vec3Table = Vec3Table
+
 function AssetFactory.TransformToTable(p_LT)
 	return { left = Vec3Table(p_LT.left), up = Vec3Table(p_LT.up), forward = Vec3Table(p_LT.forward), trans = Vec3Table(p_LT.trans) }
 end
