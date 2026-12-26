@@ -4,7 +4,7 @@
 ---vehicles (VehicleRecords): a client that does not have them before its first vehicle arrives loses the game.
 ---
 ---A client that receives the id of a copy it has not registered loses its connection. So the server sends every copy
----of the level in one retained message, which also reaches a joining client before its level loads. Each client makes
+---of the level in retained messages, which also reach a joining client before its level loads. Each client makes
 ---the copies at its Level:Loaded, or at once in a running level, and confirms how many it has. Refusal says why a copy
 ---cannot be used yet. A client writes the values once, at its Level:Loaded. Later ones come with GameplayEdits:Apply.
 ---
@@ -23,6 +23,10 @@ local MAX_COMPARTMENTS = 80
 
 local FILL = 1023
 
+-- Each entry goes into the next of these retained messages, and the entry after the last one into the first again. So a new
+-- entry does not send the old ones again.
+local MAX_MESSAGES = 256
+
 -- Each registry counts its own ids. The entries are counted together, which is never too few.
 local REGISTRIES = {
 	{ field = 'entityRegistry', type = GameObjectData },
@@ -36,6 +40,9 @@ function RegisteredCopies:__init()
 	self.m_Entries = {}
 	-- EbxEdits records that a client writes after it made the entries.
 	self.m_Values = {}
+	-- Counts the levels. Client and server can leave a level at different times, and the files of a project (StagedBundles)
+	-- can hold a message back until the client has loaded the next level. So each message has the number of its level.
+	self.m_Level = 1
 	-- The compartments that these scripts allocated. The engine clears those of the scripts before a reload.
 	self.m_Compartments = {}
 	-- { compartment, used } that the next entries go to, and how many compartments the level has. New scripts get both
@@ -49,12 +56,14 @@ function RegisteredCopies:__init()
 	if SharedUtils:IsClientModule() then
 		-- True from the client's Level:Loaded until the server leaves that level.
 		self.m_Active = false
-		-- True after the client left a level, until the server's message that it left that level too. The files of a
-		-- project (StagedBundles) can hold the message back until the client has loaded the next level.
-		self.m_IsAhead = false
 		-- True when this level has m_Values.
 		self.m_HasValues = false
-		NetEvents:Subscribe('RegisteredCopies:Set', self, self.OnSet)
+
+		for i = 1, MAX_MESSAGES do
+			NetEvents:Subscribe('RegisteredCopies:Entries' .. i, self, self.OnEntries)
+		end
+
+		NetEvents:Subscribe('RegisteredCopies:Values', self, self.OnValues)
 		Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 		Events:Subscribe('StagedBundles:LoadedLate', self, self.OnBundlesLoaded)
 	else
@@ -199,7 +208,7 @@ function RegisteredCopies:OnLevelDestroy()
 
 	if SharedUtils:IsClientModule() then
 		if self.m_Active then
-			self.m_IsAhead = true
+			self.m_Level = self.m_Level + 1
 			self.m_Entries = {}
 			self.m_Values = {}
 		end
@@ -207,12 +216,19 @@ function RegisteredCopies:OnLevelDestroy()
 		self.m_Active = false
 		self.m_HasValues = false
 	else
+		local s_Count = math.min(#self.m_Entries, MAX_MESSAGES)
 		self.m_Entries = {}
 		self.m_Values = {}
 		self.m_Confirmed = {}
 		self.m_Made = {}
 		self.m_New = {}
-		NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode({}))
+		self.m_Level = self.m_Level + 1
+
+		for i = 1, s_Count do
+			self:SendEntry(i)
+		end
+
+		self:SendValues()
 	end
 end
 
@@ -245,11 +261,27 @@ function RegisteredCopies:RestoreKept(p_Kept)
 		self:Register(l_Records)
 	end
 
-	self:Send()
+	for i = 1, math.min(#self.m_Entries, MAX_MESSAGES) do
+		self:SendEntry(i)
+	end
+
+	self:SendValues()
 end
 
-function RegisteredCopies:Send()
-	NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode({ entries = self.m_Entries, values = self.m_Values }))
+---Sends an entry, and the others of its message.
+function RegisteredCopies:SendEntry(p_Index)
+	local s_First = (p_Index - 1) % MAX_MESSAGES + 1
+	local s_Entries = {}
+
+	for i = s_First, #self.m_Entries, MAX_MESSAGES do
+		table.insert(s_Entries, self.m_Entries[i])
+	end
+
+	NetEvents:BroadcastRetainedLocal('RegisteredCopies:Entries' .. s_First, self.m_Level, s_First, json.encode(s_Entries))
+end
+
+function RegisteredCopies:SendValues()
+	NetEvents:BroadcastRetainedLocal('RegisteredCopies:Values', self.m_Level, json.encode(self.m_Values))
 end
 
 ---Sets what a client that joins later writes before its first vehicle arrives.
@@ -257,7 +289,7 @@ end
 function RegisteredCopies:SetValues(p_Records)
 	if #p_Records > 0 or #self.m_Values > 0 then
 		self.m_Values = p_Records
-		self:Send()
+		self:SendValues()
 	end
 end
 
@@ -291,7 +323,7 @@ function RegisteredCopies:Flush()
 		self:Register(self.m_New)
 		table.insert(self.m_Entries, self.m_New)
 		self.m_New = {}
-		self:Send()
+		self:SendEntry(#self.m_Entries)
 	end
 end
 
@@ -354,22 +386,40 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Client
 
-function RegisteredCopies:OnSet(p_Json)
-	local s_Set = json.decode(p_Json)
-	-- The server sends no lists when it leaves the level. What follows belongs to the next level.
-	local s_HasLeft = s_Set.entries == nil
+---Whether a message belongs to the level of the client, or to one that the client loads next.
+function RegisteredCopies:IsCurrent(p_Level)
+	if p_Level > self.m_Level then
+		self.m_Active = false
+		self.m_Level = p_Level
+		self.m_Entries = {}
+		self.m_Values = {}
+	end
 
-	if self.m_IsAhead then
-		self.m_IsAhead = not s_HasLeft
+	return p_Level == self.m_Level
+end
+
+function RegisteredCopies:OnEntries(p_Level, p_First, p_Json)
+	if not self:IsCurrent(p_Level) then
 		return
 	end
 
-	self.m_Entries = s_Set.entries or {}
-	self.m_Values = s_Set.values or {}
+	for i, l_Records in ipairs(json.decode(p_Json)) do
+		self.m_Entries[p_First + (i - 1) * MAX_MESSAGES] = l_Records
+	end
 
-	if s_HasLeft then
-		self.m_Active = false
-	elseif self.m_Active then
+	if self.m_Active then
+		self:Update()
+	end
+end
+
+function RegisteredCopies:OnValues(p_Level, p_Json)
+	if not self:IsCurrent(p_Level) then
+		return
+	end
+
+	self.m_Values = json.decode(p_Json)
+
+	if self.m_Active then
 		self:Update()
 	end
 end
@@ -388,7 +438,7 @@ end
 function RegisteredCopies:Update()
 	local s_Ok, s_Error = true, nil
 
-	while s_Ok and self.m_Count < #self.m_Entries do
+	while s_Ok and self.m_Entries[self.m_Count + 1] ~= nil do
 		local s_Records = self.m_Entries[self.m_Count + 1]
 		s_Ok, s_Error = m_Make(s_Records)
 
