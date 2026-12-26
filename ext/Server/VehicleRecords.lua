@@ -482,6 +482,18 @@ function VehicleRecords:TakeExchange()
 	s_Exchange.time = 0
 	VehicleBuses:EndShots(s_Exchange.rewired)
 
+	return self:OpenExchange()
+end
+
+---The exchange that the clients have to answer, or nil.
+---@return table|nil { id, gone, rewired }
+function VehicleRecords:OpenExchange()
+	local s_Exchange = self.m_Exchange
+
+	if s_Exchange == nil or not s_Exchange.isSent then
+		return nil
+	end
+
 	return { id = s_Exchange.id, gone = s_Exchange.gone, rewired = s_Exchange.rewired }
 end
 
@@ -510,6 +522,43 @@ function VehicleRecords:Waits()
 	end
 
 	return nil
+end
+
+local function m_IsVehicle(p_Reference)
+	local s_Blueprint = EbxEdits.Find({ partition = p_Reference.partitionGuid, instance = p_Reference.instanceGuid })
+
+	return s_Blueprint ~= nil and s_Blueprint:Is('VehicleBlueprint')
+end
+
+---True when a command would place a vehicle during an exchange. A client waits until the old vehicles are gone, and would
+---take the new one for one of them.
+---@return boolean
+function VehicleRecords:HoldsSpawn(p_Command)
+	if self.m_Exchange == nil or p_Command.type ~= CommandActionType.SpawnGameObjectCommand and
+		p_Command.type ~= CommandActionType.UndeleteGameObjectCommand then
+		return false
+	end
+
+	local s_Data = p_Command.gameObjectTransferData
+
+	if m_IsVehicle(s_Data.blueprintCtrRef) then
+		return true
+	end
+
+	local s_Name = AssetParts:AssetOf(s_Data)
+	local s_Recipe = s_Name and AssetFactory:GetRecipe(s_Name)
+
+	if s_Recipe == nil then
+		return false
+	end
+
+	for _, l_Part in ipairs(AssetParts:Expand(s_Data.guid, s_Recipe, AssetFactory.m_Recipes).list) do
+		if m_IsVehicle(l_Part.blueprint) then
+			return true
+		end
+	end
+
+	return false
 end
 
 function VehicleRecords:OnEngineUpdate(p_Delta)

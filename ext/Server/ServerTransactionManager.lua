@@ -311,28 +311,39 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 	local s_CommandsToExecute = {}
 	local s_NewQueue = {}
 
-	local s_nProcessedCommands = 0
 	local s_ObjectCount = 0
+	-- Guid -> true for the objects with a command that waits. Later ones for them and their children wait too.
+	local s_IsWaiting = {}
 
-	for i, l_Command in pairs(self.m_Queue) do
-		if s_ObjectCount >= s_BatchSize then
+	for _, l_Command in ipairs(self.m_Queue) do
+		local s_Data = l_Command.gameObjectTransferData or {}
+		local s_Parent = s_Data.parentData and s_Data.parentData.guid
+
+		if s_IsWaiting[s_Data.guid] or s_IsWaiting[s_Parent] or VehicleRecords:HoldsSpawn(l_Command) then
+			s_IsWaiting[s_Data.guid] = true
+			table.insert(s_NewQueue, l_Command)
+		elseif s_ObjectCount >= s_BatchSize then
 			-- Limit reached, shift remaining commands in the queue to the beginning of the array
 			table.insert(s_NewQueue, l_Command)
 		else
 			table.insert(s_CommandsToExecute, l_Command)
-			s_nProcessedCommands = i
 			s_ObjectCount = s_ObjectCount + AssetParts:CountObjects(l_Command.gameObjectTransferData)
 		end
 	end
 
 	self.m_Queue = s_NewQueue
-	m_Logger:Write('Executing ' .. s_nProcessedCommands .. ' queued commands, ' .. #self.m_Queue .. ' left in queue')
+
+	if #s_CommandsToExecute == 0 then
+		return
+	end
+
+	m_Logger:Write('Executing ' .. #s_CommandsToExecute .. ' queued commands, ' .. #self.m_Queue .. ' left in queue')
 
 	if self.m_LoadingInProgress then
 		self.m_WaitingForBatchAck = true
 		self.m_BatchAckSafety = 20
 	else
-		self.m_QueueDelay = ME_CONFIG.QUEUE_DELAY_PER_COMMAND * s_nProcessedCommands
+		self.m_QueueDelay = ME_CONFIG.QUEUE_DELAY_PER_COMMAND * #s_CommandsToExecute
 	end
 
 	local s_ExecutedCount = self:_executeCommands(s_CommandsToExecute, p_UpdatePass)

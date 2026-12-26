@@ -2462,7 +2462,7 @@ function GameplayEdits:LiveRecords(p_OfVehicles)
 end
 
 ---A client finished loading the level: give it every live edit, copies first. It has those of the vehicles already
----(RegisteredCopies:SetValues).
+---(RegisteredCopies:SetValues), but not the exchange that came while it was loading or that its old scripts got.
 function GameplayEdits:OnSync(p_Player)
 	local s_Cleared = false
 
@@ -2476,7 +2476,7 @@ function GameplayEdits:OnSync(p_Player)
 		end
 	end
 
-	self:Broadcast(self:LiveRecords(false), p_Player)
+	self:Broadcast(self:LiveRecords(false), p_Player, VehicleRecords:OpenExchange())
 	self:PushCopyErrors(p_Player)
 
 	if s_Cleared then
