@@ -546,6 +546,9 @@ so a networked blueprint with wires needs a registered one too.
 The own blueprint of a placed object (`GameObject:SetOverrides`) gets them in the same way when an object that the server
 sends is added to it.
 
+Objects that are added to the level's own graph are only in the build. `ProjectLevel` registers the records that have
+`register` when the level loads.
+
 ## 12. Live preview for networked blueprints, via a temporary shared write
 
 Since a networked entity cannot be built from anything a mod produces at runtime (§11), the live

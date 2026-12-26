@@ -1565,7 +1565,7 @@ function BuildLevel.Prepare(p_Save)
 		table.insert(s_Data.edits, l_Record)
 	end
 
-	s_Data.edits = InEditOrder(s_Data.edits)
+	s_Data.edits = WithNetworkIds(InEditOrder(s_Data.edits))
 
 	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts, s_Data.seatPoses }, s_Problems)
 	for l_Index, l_Bundle in ipairs(s_Bundles) do

@@ -1653,7 +1653,7 @@ local copies = nil
 
 local function RegisterCopies()
 	for _, record in ipairs(data.edits or {}) do
-		if record.op == 'duplicate' then
+		if record.op == 'duplicate' or record.register then
 			copies = ResourceManager:AllocateDynamicCompartment('ProjectCopies', ResourceCompartment.ResourceCompartment_Game, false)
 			break
 		end

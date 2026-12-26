@@ -2161,9 +2161,9 @@ function EbxEdits.AddToRegistry(p_Registry, p_Container)
 	end
 end
 
----The copies of the duplicate records with register set, in record order. Every realm must give them network ids
----(ResourceManager:AddRegistry) at the same point, and before an id of the copies arrives.
----@return RegistryContainer registry, table missing the records whose copy does not exist
+---The copies of the duplicate records and the new objects of the add records with register set, in record order. Every
+---realm must give them network ids (ResourceManager:AddRegistry) at the same point, and before an id of them arrives.
+---@return RegistryContainer registry, table missing the records whose copy or object does not exist
 function EbxEdits.RegistryOf(p_Records)
 	return WithCollectorPaused(function()
 		local s_Registry = RegistryContainer()
@@ -2180,8 +2180,9 @@ function EbxEdits.RegistryOf(p_Records)
 		end
 
 		for _, l_Record in ipairs(p_Records) do
-			if l_Record.op == 'duplicate' and l_Record.register then
-				local s_Copy = EbxEdits.Find({ partition = l_Record.target.partition, instance = l_Record.guid })
+			if l_Record.register then
+				local s_Copy = EbxEdits.Find({ partition = l_Record.target.partition,
+					instance = l_Record.op == 'add' and l_Record.element.guid or l_Record.guid })
 
 				if s_Copy == nil then
 					table.insert(s_Missing, l_Record)

@@ -24,7 +24,9 @@
 		"level": {
 			"AreaProximityEntityData": "It ends the server without its area",
 			"FollowWaypointsEntityData": "It ends the server without its waypoints",
-			"FriendZoneEntityData": "Nobody can spawn without its zones"
+			"FriendZoneEntityData": "Nobody can spawn without its zones",
+			"GunMasterKillCounterEntityData": "It ends the server without its levels",
+			"SyncedSequenceEntityData": "It doesn't move anything for the players"
 		},
 		"prefab": {
 			"AreaProximityEntityData": "It ends the server without its area",
