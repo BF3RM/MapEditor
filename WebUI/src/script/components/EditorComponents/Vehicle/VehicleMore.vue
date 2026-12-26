@@ -2,7 +2,7 @@
 	<div v-if="named.length || hasMore">
 		<div class="section link" @click="isOpen = !isOpen">{{ isOpen ? 'Fewer settings' : 'More settings' }}</div>
 		<template v-if="isOpen">
-			<VehicleSettingRow v-for="setting in named" :key="setting.label" :document="document" :setting="setting" />
+			<VehicleSettingList :document="document" :settings="named" />
 			<VehicleRecords :document="document" :groups="groups" />
 		</template>
 	</div>
@@ -14,10 +14,10 @@ import { keysOfSetting } from '@/script/modules/VehicleFields';
 import { placedSettings } from '@/script/modules/VehicleSettings';
 import { moreGroups } from '@/script/modules/VehicleRecordFields';
 import VehicleRecords from './VehicleRecords.vue';
-import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 
 // The settings of the open page that few authors need.
-@Component({ components: { VehicleRecords, VehicleSettingRow } })
+@Component({ components: { VehicleRecords, VehicleSettingList } })
 export default class VehicleMore extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 

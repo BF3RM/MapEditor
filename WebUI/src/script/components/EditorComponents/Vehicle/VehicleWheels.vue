@@ -69,7 +69,4 @@ export default class VehicleWheels extends Vue {
 .label {
 	flex: 0 1 40%;
 }
-.gap {
-	margin-left: 6px;
-}
 </style>

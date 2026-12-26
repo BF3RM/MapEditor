@@ -11,12 +11,7 @@
 			<template v-if="i === document.gun">
 				<VehicleGun :document="document" :gun="gun.owner" />
 				<VehicleNeed v-if="!seat.needsUpgrade" :document="document" :part="gun" />
-				<VehicleSettingRow
-					v-for="setting in mountSettings(document.model, row, gun)"
-					:key="setting.label"
-					:document="document"
-					:setting="setting"
-				/>
+				<VehicleSettingList :document="document" :settings="mountSettings(document.model, row, gun)" />
 				<VehicleGunPicker
 					:key="'other ' + guidOf(gun.owner)"
 					:document="document"
@@ -49,10 +44,10 @@ import { keyOfGun, mountSettings } from '@/script/modules/VehicleSeatSettings';
 import VehicleGun from './VehicleGun.vue';
 import VehicleGunPicker from './VehicleGunPicker.vue';
 import VehicleNeed from './VehicleNeed.vue';
-import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 
 // The guns of the open seat, one of them with its settings.
-@Component({ components: { VehicleGun, VehicleGunPicker, VehicleNeed, VehicleSettingRow } })
+@Component({ components: { VehicleGun, VehicleGunPicker, VehicleNeed, VehicleSettingList } })
 export default class VehicleGuns extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
@@ -83,18 +78,8 @@ export default class VehicleGuns extends Vue {
 }
 </script>
 <style lang="scss" scoped>
+@use '../rows' as *;
 @import './details';
 
-.item.on {
-	background-color: #2f4b63;
-}
-.upgrade {
-	margin-left: 8px;
-	font-size: 11px;
-}
-.summary {
-	flex: 1 1 auto;
-	margin-left: 10px;
-	text-align: right;
-}
+@include summary;
 </style>

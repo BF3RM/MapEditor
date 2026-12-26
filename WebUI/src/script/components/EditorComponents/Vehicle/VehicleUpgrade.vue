@@ -68,18 +68,15 @@
 		<template v-for="{ owner } in guns">
 			<div :key="guidOf(owner)">
 				<div class="section">{{ gunName(model, owner) }}</div>
-				<template v-if="isDevice(owner)">
-					<VehicleSettingRow
-						v-for="setting in deviceSettings(model, owner)"
-						:key="setting.label"
-						:document="document"
-						:setting="setting"
-					/>
-				</template>
+				<VehicleSettingList
+					v-if="isDevice(owner)"
+					:document="document"
+					:settings="deviceSettings(model, owner)"
+				/>
 				<VehicleGun v-else :document="document" :gun="owner" />
 			</div>
 		</template>
-		<VehicleSettingRow v-for="setting in jammer" :key="setting.label" :document="document" :setting="setting" />
+		<VehicleSettingList :document="document" :settings="jammer" />
 
 		<template v-if="upgrade.isNew">
 			<div class="section">In the deployment screen</div>
@@ -138,10 +135,10 @@ import SettingRow from '../Gameplay/SettingRow.vue';
 import FilePicker from '../Weapon/AuthorFilePicker.vue';
 import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
 import VehicleGun from './VehicleGun.vue';
-import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 
 // One upgrade: who has it, what it does and how the menu shows it.
-@Component({ components: { FilePicker, SelectMenu, SettingRow, TextInput, VehicleGun, VehicleSettingRow } })
+@Component({ components: { FilePicker, SelectMenu, SettingRow, TextInput, VehicleGun, VehicleSettingList } })
 export default class VehicleUpgrade extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 	@Prop({ required: true }) upgrade!: Upgrade;

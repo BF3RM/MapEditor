@@ -38,12 +38,7 @@
 		<VehicleSeatPose :row="document.asset.row" :seat="record" />
 		<template v-if="settings.length">
 			<div class="section">What does this seat see?</div>
-			<VehicleSettingRow
-				v-for="setting in settings"
-				:key="seat.index + setting.label"
-				:document="document"
-				:setting="setting"
-			/>
+			<VehicleSettingList :key="'settings ' + seat.index" :document="document" :settings="settings" />
 		</template>
 		<VehicleSight v-if="eye && !seat.isOpen" :document="document" :camera="eye" />
 		<div class="section">What does it shoot?</div>
@@ -71,6 +66,7 @@ import VehicleNeed from './VehicleNeed.vue';
 import { seatSummary } from './VehiclePages';
 import VehicleSeatPose from './VehicleSeatPose.vue';
 import VehicleSeatWho from './VehicleSeatWho.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 import VehicleSettingRow from './VehicleSettingRow.vue';
 import VehicleSight from './VehicleSight.vue';
 
@@ -83,6 +79,7 @@ import VehicleSight from './VehicleSight.vue';
 		VehicleNeed,
 		VehicleSeatPose,
 		VehicleSeatWho,
+		VehicleSettingList,
 		VehicleSettingRow,
 		VehicleSight
 	}
@@ -149,25 +146,16 @@ export default class VehicleSeats extends Vue {
 }
 </script>
 <style lang="scss" scoped>
+@use '../rows' as *;
 @import './details';
+
+@include summary;
 
 .number {
 	flex: 0 0 26px;
 	color: #65b5ed;
 }
-.upgrade {
-	margin-left: 8px;
-	font-size: 11px;
-}
-.gap {
-	margin-left: 6px;
-}
 .end {
 	margin-top: 10px;
-}
-.summary {
-	flex: 1 1 auto;
-	margin-left: 10px;
-	text-align: right;
 }
 </style>

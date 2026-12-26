@@ -1,7 +1,5 @@
 <template>
-	<div>
-		<VehicleSettingRow v-for="setting in settings" :key="setting.label" :document="document" :setting="setting" />
-	</div>
+	<VehicleSettingList :document="document" :settings="settings" />
 </template>
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
@@ -11,10 +9,10 @@ import type { Owner } from '@/script/modules/GameplayRecords';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { kickSettings, readKick } from '@/script/modules/VehicleKicks';
 import type { Kick } from '@/script/modules/VehicleKicks';
-import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 
 // What jumps back with each shot of a gun, how far and how fast.
-@Component({ components: { VehicleSettingRow } })
+@Component({ components: { VehicleSettingList } })
 export default class VehicleKick extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 	// Its WeaponComponentData.

@@ -29,6 +29,14 @@
 		text-decoration: underline;
 	}
 }
+// What an item of a list is, at its right end.
+@mixin summary {
+	.summary {
+		flex: 1 1 auto;
+		margin-left: 10px;
+		text-align: right;
+	}
+}
 @mixin check {
 	.check {
 		display: flex;

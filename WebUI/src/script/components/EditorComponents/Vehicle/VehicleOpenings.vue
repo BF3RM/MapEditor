@@ -6,12 +6,7 @@
 				<span class="cut">{{ opening.name }}</span>
 			</div>
 			<div v-if="opening.id === document.opening" class="place">
-				<VehicleSettingRow
-					v-for="setting in openingSettings(row, document.model, opening)"
-					:key="setting.label"
-					:document="document"
-					:setting="setting"
-				/>
+				<VehicleSettingList :document="document" :settings="openingSettings(row, document.model, opening)" />
 				<div class="muted small">{{ howItOpens(opening) }}</div>
 				<div class="line">
 					<div class="link" @click="fixPart(row, opening)">Keep it closed</div>
@@ -44,10 +39,10 @@ import {
 	openingsOf,
 	pickPart
 } from '@/script/modules/VehicleOpenings';
-import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 
 // The parts that a player opens with a key, such as doors and ramps.
-@Component({ components: { VehicleSettingRow } })
+@Component({ components: { VehicleSettingList } })
 export default class VehicleOpenings extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
@@ -79,11 +74,4 @@ export default class VehicleOpenings extends Vue {
 </script>
 <style lang="scss" scoped>
 @import './details';
-
-.item.on {
-	background-color: #2f4b63;
-}
-.place {
-	padding: 0 8px;
-}
 </style>

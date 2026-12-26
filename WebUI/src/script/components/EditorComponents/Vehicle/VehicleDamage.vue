@@ -72,7 +72,7 @@
 			@commit="save('Burns below', burnsAtEdits(vehicle, $event, health))"
 			@restore="restore('Burns below', burnsAtEdits(vehicle, burns, health))"
 		/>
-		<VehicleFieldRow v-for="field in fire" :key="field.field" :document="document" :field="field" />
+		<VehicleSettingList :document="document" :settings="fire" />
 
 		<div class="section">Armor</div>
 		<Picker label="Armor" :current="armorName" :value="String(armor)" :options="armorOptions" @input="setArmor" />
@@ -104,13 +104,13 @@
 			/>
 		</template>
 
-		<VehicleFieldRow :document="document" :field="strength" />
+		<VehicleSettingRow :document="document" :setting="strength" />
 
 		<div class="section">Repairs itself</div>
-		<VehicleFieldRow v-for="field in repair" :key="field.field" :document="document" :field="field" />
+		<VehicleSettingList :document="document" :settings="repair" />
 
 		<div class="section">Other damage</div>
-		<VehicleFieldRow v-for="field in accidents" :key="field.field" :document="document" :field="field" />
+		<VehicleSettingList :document="document" :settings="accidents" />
 		<div class="muted small">{{ crashText }}</div>
 
 		<Picker
@@ -133,6 +133,7 @@ import { guidOf, targetOf } from '@/script/modules/GameplayRecords';
 import { errorText, nameList, plural } from '@/script/modules/Utils';
 import { editVehicle, restoreVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState, VehicleEdit } from '@/script/modules/VehicleDocumentState';
+import { fieldSetting } from '@/script/modules/VehicleFields';
 import {
 	armorOf,
 	armors,
@@ -158,13 +159,14 @@ import {
 } from './VehicleDamage';
 import type { Attacker, Side } from './VehicleDamage';
 import VehicleDangers from './VehicleDangers.vue';
-import VehicleFieldRow from './VehicleFieldRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
+import VehicleSettingRow from './VehicleSettingRow.vue';
 
 // More than this many hits are of no use to a player, so these weapons are listed on demand.
 const usefulHits = 20;
 
 // How much the vehicle takes. The table is calculated from the settings below it, and + and - change these.
-@Component({ components: { Picker, SettingRow, VehicleDangers, VehicleFieldRow } })
+@Component({ components: { Picker, SettingRow, VehicleDangers, VehicleSettingList, VehicleSettingRow } })
 export default class VehicleDamage extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
@@ -357,7 +359,7 @@ export default class VehicleDamage extends Vue {
 	}
 
 	get strength() {
-		return {
+		return fieldSetting({
 			label: 'Armor strength',
 			owner: this.owner,
 			field: 'ArmorMultiplier',
@@ -366,7 +368,7 @@ export default class VehicleDamage extends Vue {
 			min: 0.01,
 			max: 99999,
 			hint: 'All damage is divided by this number.'
-		};
+		});
 	}
 
 	get fire() {
@@ -392,7 +394,7 @@ export default class VehicleDamage extends Vue {
 				min: 0,
 				max: 600
 			}
-		];
+		].map(fieldSetting);
 	}
 
 	get repair() {
@@ -416,7 +418,7 @@ export default class VehicleDamage extends Vue {
 				max: 10000,
 				special: { value: 0, label: 'Never' }
 			}
-		];
+		].map(fieldSetting);
 	}
 
 	get accidents() {
@@ -462,7 +464,7 @@ export default class VehicleDamage extends Vue {
 				max: 1000,
 				hint: 'Multiplies the damage of a slower crash.'
 			}
-		];
+		].map(fieldSetting);
 	}
 
 	get crashText() {

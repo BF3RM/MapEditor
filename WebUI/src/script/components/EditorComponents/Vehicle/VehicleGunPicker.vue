@@ -110,16 +110,12 @@ export default class VehicleGunPicker extends Vue {
 @import './details';
 
 @include label;
+@include summary;
 
 .offers {
 	margin: 4px 0 8px;
 	padding: 6px 8px;
 	background-color: #22262a;
 	border-radius: 3px;
-}
-.summary {
-	flex: 1 1 auto;
-	margin-left: 10px;
-	text-align: right;
 }
 </style>

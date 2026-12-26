@@ -4,7 +4,7 @@
 			<div class="label">Name</div>
 			<TextInput class="text-input grow" :value="seat.name" @commit="nameSeat(row, seat, $event)" />
 		</div>
-		<VehicleSettingRow v-for="setting in settings" :key="setting.label" :document="document" :setting="setting" />
+		<VehicleSettingList :document="document" :settings="settings" />
 	</div>
 </template>
 <script lang="ts">
@@ -14,10 +14,10 @@ import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState
 import type { VehicleSeat } from '@/script/modules/VehicleModel';
 import { nameSeat } from '@/script/modules/VehicleSeatEdits';
 import { whoSettings } from '@/script/modules/VehicleSeatSettings';
-import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 
 // Who sits in a seat.
-@Component({ components: { TextInput, VehicleSettingRow } })
+@Component({ components: { TextInput, VehicleSettingList } })
 export default class VehicleSeatWho extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 	@Prop({ required: true }) seat!: VehicleSeat;

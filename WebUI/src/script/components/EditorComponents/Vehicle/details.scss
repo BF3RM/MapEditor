@@ -26,6 +26,20 @@
 .item:hover {
 	background-color: #30353b;
 }
+.item.on {
+	background-color: #2f4b63;
+}
+// The settings of the open item of a list.
+.place {
+	padding: 0 8px;
+}
+.upgrade {
+	margin-left: 8px;
+	font-size: 11px;
+}
+.gap {
+	margin-left: 6px;
+}
 .cut {
 	min-width: 0;
 	overflow: hidden;

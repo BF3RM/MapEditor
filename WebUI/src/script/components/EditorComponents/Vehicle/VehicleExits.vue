@@ -6,12 +6,7 @@
 				<span class="cut">{{ exit.name }}</span>
 			</div>
 			<div v-if="exit.id === document.exit" class="place">
-				<VehicleSettingRow
-					v-for="setting in exit.settings"
-					:key="setting.label"
-					:document="document"
-					:setting="setting"
-				/>
+				<VehicleSettingList :document="document" :settings="exit.settings" />
 				<div class="line">
 					<div class="link" @click="removeExit(row, exit.record)">Remove</div>
 				</div>
@@ -30,10 +25,10 @@ import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState
 import { exitsOf } from '@/script/modules/VehicleMoves';
 import { addExit, removeExit } from '@/script/modules/VehicleSeatEdits';
 import { exitSettings } from '@/script/modules/VehicleSeatSettings';
-import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 
 // The places beside the vehicle where people get out. All seats share them.
-@Component({ components: { VehicleSettingRow } })
+@Component({ components: { VehicleSettingList } })
 export default class VehicleExits extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;
 
@@ -60,11 +55,4 @@ export default class VehicleExits extends Vue {
 </script>
 <style lang="scss" scoped>
 @import './details';
-
-.item.on {
-	background-color: #2f4b63;
-}
-.place {
-	padding: 0 8px;
-}
 </style>

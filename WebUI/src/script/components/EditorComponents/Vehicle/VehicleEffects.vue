@@ -68,12 +68,7 @@
 					Restore
 				</span>
 			</div>
-			<VehicleSettingRow
-				v-for="setting in light.settings"
-				:key="setting.label"
-				:document="document"
-				:setting="setting"
-			/>
+			<VehicleSettingList :document="document" :settings="light.settings" />
 			<div class="line">
 				<span class="link" @click="remove(light.part, 'Remove the light')">Remove</span>
 				<span class="link" @click="place('light ' + i)">
@@ -124,7 +119,7 @@ import { fromMatrix, matrixOf } from '../Weapon/WeaponAttachments';
 import { engineEffects, explosionEffect, lightSettings, lightsOf, placeOf, turnedRound } from './VehicleEffects';
 import type { VehicleEffect, VehicleLight } from './VehicleEffects';
 import VehiclePosition from './VehiclePosition.vue';
-import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 
 interface Row extends VehicleEffect {
 	key: string;
@@ -143,7 +138,7 @@ const places = {
 
 // The exhausts, the explosion and the lights of a vehicle.
 @Component({
-	components: { ColorPicker, EffectPreview, EffectRow, Picker, SelectMenu, VehiclePosition, VehicleSettingRow }
+	components: { ColorPicker, EffectPreview, EffectRow, Picker, SelectMenu, VehiclePosition, VehicleSettingList }
 })
 export default class VehicleEffects extends Vue {
 	@Prop({ required: true }) document!: VehicleDocumentState;

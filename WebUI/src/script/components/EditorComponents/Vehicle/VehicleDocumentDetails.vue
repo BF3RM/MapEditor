@@ -11,12 +11,7 @@
 				<div class="section link" @click="openVehiclePage(document, group.page, group.seat, '', group.gun)">
 					{{ group.title }}
 				</div>
-				<VehicleSettingRow
-					v-for="setting in group.settings"
-					:key="setting.label"
-					:document="document"
-					:setting="setting"
-				/>
+				<VehicleSettingList :document="document" :settings="group.settings" />
 			</div>
 			<div v-if="named.length && records.length" class="section">Single values</div>
 			<VehicleRecords :document="document" :groups="records" :opened="!!document.search.trim()" />
@@ -68,7 +63,7 @@ import VehicleMore from './VehicleMore.vue';
 import { pageLabels, placeName } from './VehiclePages';
 import VehicleRecords from './VehicleRecords.vue';
 import VehicleSeats from './VehicleSeats.vue';
-import VehicleSettingRow from './VehicleSettingRow.vue';
+import VehicleSettingList from './VehicleSettingList.vue';
 import VehicleSounds from './VehicleSounds.vue';
 import VehicleSpawning from './VehicleSpawning.vue';
 import VehicleSummary from './VehicleSummary.vue';
@@ -97,7 +92,7 @@ interface SettingGroup {
 }
 
 // Details of the vehicle document's open page, or what a search finds in all pages.
-@Component({ components: { Search, VehicleMore, VehicleRecords, VehicleSettingRow } })
+@Component({ components: { Search, VehicleMore, VehicleRecords, VehicleSettingList } })
 export default class VehicleDocumentDetails extends Vue {
 	@Prop({ required: true }) asset!: GameplayAsset;
 	@Prop({ default: false }) visible!: boolean;
