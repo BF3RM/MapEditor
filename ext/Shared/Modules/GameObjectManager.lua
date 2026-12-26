@@ -859,9 +859,10 @@ function GameObjectManager:SpawnChangedParts(p_SenderName, p_Parts, p_Taken)
 	end
 end
 
+---Whether a prefab, or one inside it, has property wires.
 ---@param p_Blueprint DataContainer
 ---@return boolean
-local function HasPropertyWires(p_Blueprint)
+function GameObjectManager.HasPropertyWires(p_Blueprint)
 	if not p_Blueprint:Is('PrefabBlueprint') then
 		return false
 	end
@@ -875,7 +876,7 @@ local function HasPropertyWires(p_Blueprint)
 	for _, l_Member in pairs(s_Prefab.objects) do
 		local s_Child = l_Member ~= nil and l_Member:Is('ReferenceObjectData') and ReferenceObjectData(l_Member).blueprint or nil
 
-		if s_Child ~= nil and HasPropertyWires(s_Child) then
+		if s_Child ~= nil and GameObjectManager.HasPropertyWires(s_Child) then
 			return true
 		end
 	end
@@ -916,7 +917,7 @@ function GameObjectManager:CreateSpawnEntities(p_Blueprint, p_Params, p_Record)
 	local s_Registered = NetworkedPrefabs:Place(s_Guid, p_Blueprint)
 
 	-- A client finds the reference in what the server sends about a networked blueprint only by its network id (GH #202).
-	if s_Registered ~= nil or not p_Params.networked and HasPropertyWires(p_Blueprint) then
+	if s_Registered ~= nil or not p_Params.networked and GameObjectManager.HasPropertyWires(p_Blueprint) then
 		self.m_Placements[s_Guid] = s_Registered or self.m_Placements[s_Guid] or ReferenceObjectData()
 		self:MovePlacement(s_Guid, p_Params.transform)
 		p_Params.parentRepresentative = self.m_Placements[s_Guid]

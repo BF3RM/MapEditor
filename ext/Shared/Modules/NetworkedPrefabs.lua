@@ -3,7 +3,8 @@
 ---that the server sends to the players on its own, such as a map marker. The server names it by the network ids of its data,
 ---of its blueprint and of the reference that places the blueprint, so each client needs all of them before the server makes
 ---the object. RegisteredCopies gives them the ids: one record for each version of a prefab, one for each place of such a
----version, and one for each version of a placed object.
+---version, and one for each version of a placed object. A networked prefab of the game has ids, but the reference that
+---places it needs one too when the prefab has property wires, because a wired Transform counts from it.
 NetworkedPrefabs = class 'NetworkedPrefabs'
 
 local EbxEdits = require '__shared/EbxEdits'
@@ -56,7 +57,7 @@ function NetworkedPrefabs:Make(p_Record)
 		return self:MakeObject(p_Record)
 	end
 
-	local s_Prefab = AssetFactory:GetBuilt(p_Record.prefab)
+	local s_Prefab = p_Record.blueprint and EbxEdits.Find(p_Record.blueprint) or AssetFactory:GetBuilt(p_Record.prefab)
 
 	if s_Prefab == nil then
 		return nil, 'The prefab is missing.'
@@ -203,17 +204,33 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Server
 
----The networked prefabs that a spawn places: { object, prefab, transform }, itself and the parts below it.
+---The networked prefabs that a spawn places: { object, prefab, transform }, itself and the parts below it. One of the game
+---also has blueprint.
 local function m_PlacesOf(p_Data)
 	local s_Places = {}
 
 	local function Add(p_Part)
 		local s_Name = AssetParts:AssetOf(p_Part)
 		local s_Recipe = s_Name and AssetFactory:GetRecipe(s_Name)
-		local s_Prefab = s_Recipe and not p_Part.isDeleted and AssetFactory:Materialize(s_Recipe)
+		local s_Prefab, s_Blueprint
+
+		if p_Part.isDeleted then
+			return
+		elseif s_Recipe then
+			s_Prefab = AssetFactory:Materialize(s_Recipe)
+		else
+			s_Prefab = CtrRef(p_Part.blueprintCtrRef):Get()
+
+			if s_Prefab == nil or not s_Prefab.needNetworkId or Placeholders:IsPlaceholderBlueprint(s_Prefab.name) or
+				not GameObjectManager.HasPropertyWires(s_Prefab) then
+				return
+			end
+
+			s_Blueprint = EbxEdits.Reference(s_Prefab)
+		end
 
 		if s_Prefab and s_Prefab.needNetworkId then
-			table.insert(s_Places, { object = Upper(p_Part.guid), prefab = Upper(s_Recipe.guid),
+			table.insert(s_Places, { object = Upper(p_Part.guid), prefab = Upper(s_Prefab.instanceGuid), blueprint = s_Blueprint,
 				transform = AssetFactory.TransformToTable(AssetParts.AsTransform(p_Part.transform)) })
 		end
 	end
@@ -245,14 +262,14 @@ function NetworkedPrefabs:HoldsSpawn(p_Command)
 		local s_Guid = m_ReferenceGuid(l_Place.object, l_Place.prefab)
 		local s_Ok, s_Why = true, nil
 
-		if not RegisteredCopies:Has(l_Place.prefab) then
+		if l_Place.blueprint == nil and not RegisteredCopies:Has(l_Place.prefab) then
 			s_Ok, s_Why = RegisteredCopies:Make({ { op = 'prefab', guid = l_Place.prefab,
 				recipe = AssetFactory:RecipeOfBuilt(l_Place.prefab) } })
 		end
 
 		if s_Ok and not RegisteredCopies:Has(s_Guid) then
 			s_Ok, s_Why = RegisteredCopies:Make({ { op = 'reference', guid = s_Guid, object = l_Place.object, prefab = l_Place.prefab,
-				transform = l_Place.transform } })
+				blueprint = l_Place.blueprint, transform = l_Place.transform } })
 		end
 
 		self.m_Refused[s_Guid] = s_Why
