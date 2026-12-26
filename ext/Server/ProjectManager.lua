@@ -44,6 +44,9 @@ function ProjectManager:__init()
 	-- Whether the scripts were reloaded in the running level. They do not know its own objects then.
 	self.m_IsReloaded = false
 
+	-- What RestoreKept got. Until its objects are placed again, the next reload keeps the project from here.
+	self.m_Kept = nil
+
 	self:RegisterVars()
 	self:RegisterEvents()
 end
@@ -89,16 +92,24 @@ end
 
 ---The scripts can be reloaded in a running level, which goes on with the edits of the project. Keeps what the new scripts
 ---need, see RestoreKept.
-function ProjectManager:Keep()
+---@param p_Clients table<string, table> what MapEditorServer:OnKeep got
+function ProjectManager:Keep(p_Clients)
 	if self.m_MapName == nil then
 		return
 	end
 
 	local s_Ok, s_Error = DataBaseManager:Transaction(function()
-		local s_Kept = { partitions = InstanceParser:GetPartitions() }
+		local s_Kept = { partitions = InstanceParser:GetPartitions(), copies = RegisteredCopies:Keep(),
+			staged = StagedBundles:Keep(), clients = p_Clients }
 
+		if self.m_Kept ~= nil and ServerTransactionManager.m_LoadingInProgress then
+			for l_Key, l_Value in pairs(self.m_Kept) do
+				if s_Kept[l_Key] == nil then
+					s_Kept[l_Key] = l_Value
+				end
+			end
 		-- In the form of ExportProject. A Test Build and a load have the project in the database.
-		if not BuildTest:IsActive() and not self:IsLoading() then
+		elseif not BuildTest:IsActive() and not self:IsLoading() then
 			s_Kept.header = self.m_CurrentProjectHeader
 			s_Kept.bundles = self.m_LoadedBundles
 			s_Kept.data = self:GetObjectsToSave()
@@ -159,6 +170,7 @@ function ProjectManager:RestoreKept(p_Kept)
 	MapProjectRecords:Restore(p_Kept)
 	ProjectObjectsRecords:Restore(p_Kept)
 	ShaderEditServer:Restore(p_Kept.shaders)
+	self.m_Kept = p_Kept
 	self:RestoreOntoLevel(p_Kept, s_Placed)
 	LeftOutObjects:Tell('The scripts of MapEditor were reloaded. The project is still complete, but you can\'t select the objects of ' ..
 		'the level itself. To change them, save the project and load it again.')
@@ -690,6 +702,7 @@ end
 ---The server also loads the level by itself, for example for a new round. The saved project then loads again with it.
 function ProjectManager:OnLevelDestroy()
 	local s_Header = self.m_CurrentProjectHeader
+	self.m_Kept = nil
 
 	if self.m_ProjectLoadingState ~= ProjectLoadingState.Loaded or BuildTest:IsLevelRunning() then
 		return

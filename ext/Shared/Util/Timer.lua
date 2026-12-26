@@ -56,11 +56,6 @@ function Timer:GetTimeLeft(p_TimerName)
 end
 
 function Timer:GetNewRandomString()
-	if m_CurrentTime == 0 then
-		m_Logger:Error('CurrentTime was 0, that means the OnEngineUpdate didnt start yet. No way you should be spawning stuff already.')
-		return
-	end
-
 	local s_Pseudorandom = nil
 
 	while(true) do

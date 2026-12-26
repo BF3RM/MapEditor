@@ -197,15 +197,36 @@ function MapEditorClient:OnExtensionLoaded()
 	UIManager:BootWebUI()
 end
 
----The scripts were reloaded in a running level, so the events of its load do not come.
-function MapEditorClient:OnReceivePartitions(p_Partitions)
+---After a reload of the scripts in a running level the events of its load do not come, so this also does their work.
+---@param p_Kept table|nil what OnExtensionUnloading sent, nil before the level of a client that joins has begun to load
+function MapEditorClient:OnReceivePartitions(p_Partitions, p_Kept)
 	InstanceParser:ReadPartitions(p_Partitions)
+
+	-- After two reloads the answers to both can come to the same scripts.
+	if p_Kept == nil or RegisteredCopies.m_Active then
+		return
+	end
+
+	StagedBundles:RestoreKept(p_Kept.staged)
+
+	-- This client still loads the level, and gets the events.
+	if p_Kept.copies == nil then
+		return
+	end
+
+	RegisteredCopies.m_KeptCount = p_Kept.copies
 	Events:DispatchLocal('Level:Loaded', SharedUtils:GetLevelName(), SharedUtils:GetCurrentGameMode())
 	ClientTransactionManager:ClientReady()
 end
 
 function MapEditorClient:OnExtensionUnloading()
 	--Editor:OnExtensionUnloading() -- TODO: this was never implemented?
+	-- Scripts that wait for the answer to an earlier reload know nothing yet, and the server still has what the last ones sent.
+	if StagedBundles.m_LevelName ~= nil then
+		NetEvents:SendLocal('MapEditor:Keep', { copies = RegisteredCopies.m_Active and RegisteredCopies.m_Count or nil,
+			staged = StagedBundles:Keep() })
+	end
+
 	GameObjectManager:DeleteCustomObjects()
 end
 

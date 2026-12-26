@@ -292,9 +292,31 @@ function StagedBundles:OnLevelDestroy()
 		ResourceManager:CancelBundleOperation(self.m_Loading.operation)
 	end
 
-	if not SharedUtils:IsClientModule() then
+	if SharedUtils:IsClientModule() then
+		self.m_LevelName = nil
+	else
 		self.m_Parts = {}
 		NetEvents:BroadcastRetainedLocal('StagedBundles:Parts', self.m_Parts)
+	end
+end
+
+---What the new scripts need when they are reloaded in a running level.
+function StagedBundles:Keep()
+	return { loaded = self.m_Loaded, places = self.m_Places, loading = self.m_Loading }
+end
+
+---Before the new scripts get Level:Loaded, or they would load every bundle again and into another compartment. The level of a
+---client can still load, so what these scripts have already stays.
+function StagedBundles:RestoreKept(p_Kept)
+	self.m_LevelName = SharedUtils:GetLevelName():lower()
+	self.m_Loading = p_Kept.loading
+
+	for l_Name, l_IsLoaded in pairs(p_Kept.loaded) do
+		self.m_Loaded[l_Name] = l_IsLoaded
+	end
+
+	for l_Bundle, l_Compartment in pairs(p_Kept.places) do
+		self.m_Places[l_Bundle] = l_Compartment
 	end
 end
 
@@ -448,11 +470,9 @@ end
 ---@param p_Name string the name of the bundle
 ---@param p_Done fun(p_Error: string|nil) as in Add
 function StagedBundles:LoadPart(p_Name, p_Done)
-	if self.m_Loaded[p_Name] == nil then
-		table.insert(self.m_Parts, p_Name)
-		NetEvents:BroadcastRetainedLocal('StagedBundles:Parts', self.m_Parts)
-	end
-
+	-- After a reload of the scripts the level can have the part already, but a client that joins needs the list.
+	table.insert(self.m_Parts, p_Name)
+	NetEvents:BroadcastRetainedLocal('StagedBundles:Parts', self.m_Parts)
 	self.m_Waiting[p_Name] = p_Done
 	self:LoadNext()
 end

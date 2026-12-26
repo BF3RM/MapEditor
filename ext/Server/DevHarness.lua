@@ -253,6 +253,7 @@ function DevHarness:RegisterCommands()
 			map = ProjectManager.m_MapName,
 			gameMode = ProjectManager.m_GameMode,
 			vehicleWaits = VehicleRecords:Waits(),
+			registeredCopies = #RegisteredCopies.m_Entries,
 		})
 	end)
 

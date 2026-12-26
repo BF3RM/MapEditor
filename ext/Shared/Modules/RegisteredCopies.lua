@@ -27,6 +27,10 @@ function RegisteredCopies:__init()
 	-- EbxEdits records that a client writes after it made the entries.
 	self.m_Values = {}
 	self.m_Compartments = {}
+	-- How many entries have network ids, and how many of them got theirs before the scripts were reloaded. A
+	-- client gets the second number in MapEditorClient:OnReceivePartitions.
+	self.m_Count = 0
+	self.m_KeptCount = 0
 
 	if SharedUtils:IsClientModule() then
 		-- True from the client's Level:Loaded until the server leaves that level.
@@ -76,17 +80,21 @@ local function m_Make(p_Records)
 end
 
 function RegisteredCopies:Register(p_Records)
-	local s_Compartment = ResourceManager:AllocateDynamicCompartment('RegisteredCopies' .. (#self.m_Compartments + 1),
-		ResourceCompartment.ResourceCompartment_Game, false)
-	table.insert(self.m_Compartments, s_Compartment)
+	self.m_Count = self.m_Count + 1
 
-	for _, l_Record in ipairs(p_Records) do
-		if l_Record.op == 'registry' then
-			ResourceManager:AddRegistry(StagedBundles.RegistryOf(l_Record.bundle), s_Compartment)
+	if self.m_Count > self.m_KeptCount then
+		local s_Compartment = ResourceManager:AllocateDynamicCompartment('RegisteredCopies' .. self.m_Count,
+			ResourceCompartment.ResourceCompartment_Game, false)
+		table.insert(self.m_Compartments, s_Compartment)
+
+		for _, l_Record in ipairs(p_Records) do
+			if l_Record.op == 'registry' then
+				ResourceManager:AddRegistry(StagedBundles.RegistryOf(l_Record.bundle), s_Compartment)
+			end
 		end
-	end
 
-	EbxEdits.Register(p_Records, s_Compartment)
+		EbxEdits.Register(p_Records, s_Compartment)
+	end
 
 	-- The parts of a new vehicle belong to it, and not to the vehicle whose partition the copy is in.
 	for _, l_Record in ipairs(p_Records) do
@@ -107,6 +115,8 @@ function RegisteredCopies:OnLevelDestroy()
 	end
 
 	self.m_Compartments = {}
+	self.m_Count = 0
+	self.m_KeptCount = 0
 
 	if SharedUtils:IsClientModule() then
 		if self.m_Active then
@@ -129,6 +139,24 @@ end
 
 -- ---------------------------------------------------------------------------------------------
 -- Server
+
+---What the new scripts need when they are reloaded in a running level. The level keeps the network ids.
+function RegisteredCopies:Keep()
+	return { entries = self.m_Entries, values = self.m_Values, made = self.m_Made }
+end
+
+function RegisteredCopies:RestoreKept(p_Kept)
+	self.m_Entries = p_Kept.entries
+	self.m_Values = p_Kept.values
+	self.m_Made = p_Kept.made
+	self.m_KeptCount = #self.m_Entries
+
+	for _, l_Records in ipairs(self.m_Entries) do
+		self:Register(l_Records)
+	end
+
+	self:Send()
+end
 
 function RegisteredCopies:Send()
 	NetEvents:BroadcastRetainedLocal('RegisteredCopies:Set', json.encode({ entries = self.m_Entries, values = self.m_Values }))
@@ -270,8 +298,8 @@ end
 function RegisteredCopies:Update()
 	local s_Ok, s_Error = true, nil
 
-	while s_Ok and #self.m_Compartments < #self.m_Entries do
-		local s_Records = self.m_Entries[#self.m_Compartments + 1]
+	while s_Ok and self.m_Count < #self.m_Entries do
+		local s_Records = self.m_Entries[self.m_Count + 1]
 		s_Ok, s_Error = m_Make(s_Records)
 
 		if s_Ok then
@@ -280,7 +308,7 @@ function RegisteredCopies:Update()
 	end
 
 	if s_Error ~= nil then
-		m_Logger:Error('Could not make copy ' .. (#self.m_Compartments + 1) .. ': ' .. tostring(s_Error))
+		m_Logger:Error('Could not make copy ' .. (self.m_Count + 1) .. ': ' .. tostring(s_Error))
 	end
 
 	if s_Ok and not self.m_HasValues then
@@ -290,7 +318,7 @@ function RegisteredCopies:Update()
 	-- The data of a bundle can be found before its meshes are there, and drawing an object without them stops the game.
 	-- OnBundlesLoaded comes here again.
 	if not StagedBundles:IsLoading() then
-		NetEvents:SendLocal('RegisteredCopies:Confirm', #self.m_Compartments, s_Error)
+		NetEvents:SendLocal('RegisteredCopies:Confirm', self.m_Count, s_Error)
 	end
 
 	Events:DispatchLocal('RegisteredCopies:Updated')

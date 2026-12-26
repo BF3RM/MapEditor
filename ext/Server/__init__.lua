@@ -68,6 +68,8 @@ function MapEditorServer:__init()
 	m_Logger:Write("Initializing MapEditorServer")
 	-- Ids of the players whose editor turned off their game input.
 	self.m_InputRestricted = {}
+	-- Player name -> what the scripts of that client knew of the level before they were reloaded.
+	self.m_KeptOfClients = {}
 	self:RegisterEvents()
 end
 
@@ -75,6 +77,7 @@ function MapEditorServer:RegisterEvents()
 	NetEvents:Subscribe('EnableInputRestriction', self, self.OnEnableInputRestriction)
 	NetEvents:Subscribe('DisableInputRestriction', self, self.OnDisableInputRestriction)
 	NetEvents:Subscribe('TeleportSoldierToPosition', self, self.OnTeleportSoldierToPosition)
+	NetEvents:Subscribe('MapEditor:Keep', self, self.OnKeep)
 	NetEvents:Subscribe('MapEditor:RequestPartitions', self, self.OnRequestPartitions)
 
 	Events:Subscribe('Extension:Loaded', self, self.OnExtensionLoaded)
@@ -122,7 +125,7 @@ end
 
 ----------- Game functions----------------
 function MapEditorServer:OnExtensionUnloading()
-	ProjectManager:Keep()
+	ProjectManager:Keep(self.m_KeptOfClients)
 	GameObjectManager:DeleteCustomObjects()
 end
 
@@ -135,12 +138,21 @@ function MapEditorServer:OnExtensionLoaded()
 
 	-- The scripts were reloaded in a running level, so the events of its load do not come.
 	InstanceParser:ReadPartitions(s_Kept.partitions)
+	RegisteredCopies:RestoreKept(s_Kept.copies)
+	StagedBundles:RestoreKept(s_Kept.staged)
+	self.m_KeptOfClients = s_Kept.clients
 	Events:DispatchLocal('Level:Loaded', SharedUtils:GetLevelName(), SharedUtils:GetCurrentGameMode())
 	ProjectManager:RestoreKept(s_Kept)
 end
 
+---The scripts of a client are reloaded after those of the server, so this comes from the old ones.
+function MapEditorServer:OnKeep(p_Player, p_Kept)
+	self.m_KeptOfClients[p_Player.name] = p_Kept
+end
+
 function MapEditorServer:OnRequestPartitions(p_Player)
-	NetEvents:SendToLocal('MapEditorClient:ReceivePartitions', p_Player, InstanceParser:GetPartitions())
+	NetEvents:SendToLocal('MapEditorClient:ReceivePartitions', p_Player, InstanceParser:GetPartitions(),
+		self.m_KeptOfClients[p_Player.name])
 end
 
 function MapEditorServer:OnUpdatePass(p_DeltaTime, p_UpdatePass)
@@ -158,6 +170,7 @@ end
 
 function MapEditorServer:OnLevelDestroy()
 	m_Logger:Write("Destroy!")
+	self.m_KeptOfClients = {}
 	ProjectManager:OnLevelDestroy()
 	GameObjectManager:OnLevelDestroy()
 	ServerTransactionManager:OnLevelDestroy()
@@ -188,6 +201,7 @@ end
 
 function MapEditorServer:OnPlayerLeft(p_Player)
 	self.m_InputRestricted[p_Player.id] = nil
+	self.m_KeptOfClients[p_Player.name] = nil
 	ServerTransactionManager:OnPlayerLeft(p_Player)
 end
 
