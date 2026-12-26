@@ -154,7 +154,7 @@ The vehicle document works like the weapon document (section 4): a list of pages
 **A vehicle that hovers.** Any vehicle can fly like the drone MAV. On a level that has the MAV:
 
 1. Open the graph of the MAV. Select both engines in the list, the second one with Ctrl+click, and press Ctrl+C. Open the graph of your vehicle, select Body, press Ctrl+V and remove the old engine.
-2. Select **Vehicle Config**. Add two elements to **Stabilizers**, one with SPPitchAngle and one with SPRollAngle, each with Strength 10 and **Advanced** on. Do this before anybody gets in: the game crashes when these engines run without a stabilizer. Set **Gravity Modifier** to 1 and turn off **Use Gearbox**. With the gearbox the key for down moves the vehicle up.
+2. Select **Vehicle Config**. Add two elements to **Stabilizers**, one with SPPitchAngle and one with SPRollAngle, each with Strength 10 and **Advanced** on. Do this before anybody gets in: the game crashes when these engines run without a stabilizer. Set **Gravity Modifier** to 1 and turn off **Use Gearbox**. With the gearbox the key for down moves the vehicle up. Set **Center Of Mass Handling Offset** to minus **Center Of Mass**, else the vehicle leans while it flies.
 3. Select **Motion Damping** and set **Linear Modifier** to 1, 1, 1. Without it the vehicle never slows down. A higher number makes it slower.
 4. Select the first seat. At **Input Concept Definition** choose **Clear**, then **Set** and `venicemavinputconcepts`. The player then flies with W, A, S and D, turns with the mouse, and goes up with Space and down with Ctrl.
 
