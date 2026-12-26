@@ -337,6 +337,8 @@ export default Vue.extend({
 </script>
 
 <style lang="scss" scoped>
+$actions-width: 62px;
+
 /* Array field: a collapsible "N elements" header row, then an indented list of
    entries sharing the same left-guide nesting cue as structs/instances. */
 .elements {
@@ -456,7 +458,24 @@ export default Vue.extend({
 	flex: 0 0 auto;
 	display: flex;
 	flex-direction: row;
-	width: 62px;
+	width: $actions-width;
+}
+
+/* Lists in lists would leave no room for the numbers. The fields of an open record start below its buttons, and so does
+   a vector or a transform in a nested list. */
+.element-actions
+	+ .arrayEntry::v-deep
+	> .field-value
+	> .field-spacer
+	> .reference-property
+	> .instance-property
+	> .table-container {
+	margin-left: 1px - $actions-width;
+}
+
+.array-row .array-row > .element-actions + .row-wide {
+	margin-top: 24px;
+	margin-left: -$actions-width;
 }
 
 .move {
