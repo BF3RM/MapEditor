@@ -25,7 +25,7 @@ function Logger()
 end
 
 function Vec3(p_X, p_Y, p_Z)
-	return { x = p_X, y = p_Y, z = p_Z, Clone = function(self) return Vec3(self.x, self.y, self.z) end,
+	return { x = p_X, y = p_Y, z = p_Z, magnitude = (p_X * p_X + p_Y * p_Y + p_Z * p_Z) ^ 0.5, Clone = function(self) return Vec3(self.x, self.y, self.z) end,
 		Dot = function(self, p_Other) return self.x * p_Other.x + self.y * p_Other.y + self.z * p_Other.z end }
 end
 
@@ -85,6 +85,8 @@ for _, l_File in ipairs { "Util/matrix", "Util/StringExtensions" } do
 end
 
 package.preload["__shared/EbxEdits"] = function() return {} end
+package.preload["__shared/Modules/SingleLinks"] = function() return { IsChangedBy = NoOp, Problem = NoOp } end
+ObjectVariations = { Shown = function(_, p_Variation) return p_Variation, false end }
 BlueprintRecords = { BlueprintHasLayer = function() return false end, GetBlueprintOverrides = NoOp }
 AssetFactory = { IsAssetGuid = NoOp }
 AssetParts = { OwnMemberOf = NoOp }

@@ -83,7 +83,8 @@ local m_Partitions = { ["world-part"] = "level", ["leaves"] = "leaves-partition"
 	["4C49C191"] = "level", ["810F41E0"] = "level", ["world-part-ref"] = "level-root" }
 InstanceParser = {
 	GetPartition = function(_, p_Guid) return m_Partitions[tostring(p_Guid)] end,
-	GetPrimaryInstance = NoOp
+	GetPrimaryInstance = NoOp,
+	GetOwner = NoOp
 }
 
 local function LoadShared(p_File) return dofile("ext/Shared/" .. p_File .. ".lua") end
@@ -93,6 +94,8 @@ for _, l_File in ipairs { "Util/matrix", "Util/StringExtensions" } do
 end
 
 package.preload["__shared/EbxEdits"] = function() return {} end
+package.preload["__shared/Modules/SingleLinks"] = function() return { IsChangedBy = NoOp, Problem = NoOp } end
+ObjectVariations = { Shown = function(_, p_Variation) return p_Variation, false end }
 BlueprintRecords = { BlueprintHasLayer = function() return false end, GetBlueprintOverrides = NoOp }
 AssetFactory = { IsAssetGuid = NoOp }
 AssetParts = { OwnMemberOf = NoOp }

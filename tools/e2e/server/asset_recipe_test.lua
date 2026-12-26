@@ -47,6 +47,7 @@ function GenerateGuid()
 end
 
 package.preload['__shared/EbxEdits'] = function() return dofile(ROOT .. '/ext/Shared/EbxEdits.lua') end
+package.preload['__shared/Modules/SingleLinks'] = function() return { Problem = function() end } end
 package.preload['SaveConverter'] = function() return dofile(ROOT .. '/ext/Server/SaveConverter.lua') end
 
 dofile(ROOT .. '/ext/Shared/Modules/AssetFactory.lua')
