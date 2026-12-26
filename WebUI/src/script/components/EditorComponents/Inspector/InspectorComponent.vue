@@ -231,6 +231,7 @@
 											:field="data.primaryInstance.fields.object"
 											:reference="data.primaryInstance.fields.object.value"
 											:partition="data"
+											:instance="data.primaryInstance"
 										></reference-property>
 										<array-property
 											v-else-if="

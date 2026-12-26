@@ -5,7 +5,8 @@
 -- field name, a number a 1-based array index and { guid = G } the array element with instance guid G, so that a
 -- removal before it does not shift the edit. The path may cross references. Ops:
 --   set        value: a scalar, { x, y, z[, w] }, an enum number, a reference { partition, instance } (the zero instance
---              guid for null), a struct as { FieldName = value } with EBX names, or a list for a whole array
+--              guid for null) or a new record { type, guid, fields } as add has it, a struct as { FieldName = value }
+--              with EBX names, or a list for a whole array
 --   add        element = { type, guid, fields = { name = { value[, ref] } } } appended to the array the path names, or
 --              inserted at index. With source = { partition, instance } in place of type, the element is a copy of
 --              that container. Its own records (edits, paths from the element) are written into a copy of their
@@ -567,6 +568,9 @@ function EbxEdits.SameValue(p_A, p_B)
 	return true
 end
 
+-- Defined below, because it coerces the fields of the new element.
+local NewElement
+
 ---The engine value for a resolved target, or why p_Value does not fit. A wrong value in a typed field takes the realm
 ---down natively, so nothing that does not fit is assigned. A null reference is nil without a why.
 ---@return any value, string|nil why
@@ -673,14 +677,24 @@ function EbxEdits.Coerce(p_Target, p_Value, p_Copies)
 			return nil
 		end
 
-		if type(s_Value) ~= 'table' or s_Value.instance == nil then
+		if type(s_Value) ~= 'table' or s_Value.instance == nil and s_Value.type == nil then
 			return nil, 'expected a reference'
 		end
 
-		local s_Target = EbxEdits.Find(s_Value, p_Copies)
+		local s_Target, s_Why
+
+		if s_Value.type ~= nil then
+			s_Target, s_Why = NewElement(nil, nil, nil, s_Value, p_Copies)
+
+			if s_Target ~= nil then
+				table.insert(pinned, { container = s_Target })
+			end
+		else
+			s_Target, s_Why = EbxEdits.Find(s_Value, p_Copies), 'instance ' .. tostring(s_Value.instance) .. ' is not loaded'
+		end
 
 		if s_Target == nil then
-			return nil, 'instance ' .. tostring(s_Value.instance) .. ' is not loaded'
+			return nil, s_Why
 		end
 
 		if not s_Target:Is(s_Name) then
@@ -886,14 +900,18 @@ function EbxEdits.Equal(p_A, p_B)
 	return true
 end
 
+local function StepKey(p_Step)
+	-- A decoded JSON number is a float: 1.0 must print as 1, as the WebUI writes it.
+	return type(p_Step) == 'table' and Key(p_Step.guid) or tostring(math.tointeger(p_Step) or p_Step)
+end
+
 ---The key of a record in a map of records: the path's steps joined with '.' ({ guid } steps as the guid in upper case),
 ---then '#add:<element guid>' or '#remove:<key>'. WebUI StructuralOverrides.recordId builds the same string.
 function EbxEdits.Id(p_Record)
 	local s_Steps = {}
 
 	for _, l_Step in ipairs(p_Record.path) do
-		-- A decoded JSON number is a float: 1.0 must print as 1, as the WebUI writes it.
-		table.insert(s_Steps, type(l_Step) == 'table' and Key(l_Step.guid) or tostring(math.tointeger(l_Step) or l_Step))
+		table.insert(s_Steps, StepKey(l_Step))
 	end
 
 	local s_Id = table.concat(s_Steps, '.')
@@ -918,28 +936,67 @@ local function Rank(p_Record)
 	return OP_RANK[p_Record.op] or 4
 end
 
----The records of a map (id -> record) as a list in the order they apply, each group by id. A set below an element
----that a remove in the map takes out is left out: it stays in the map, so that undoing the remove brings the element
----back with its values.
+-- True when p_Set, which has a table as its value, sets a list or a new record in place of what p_Record changes. What is
+-- behind a reference that the list still has stays.
+local function IsReplaced(p_Record, p_Set)
+	local s_Path, s_Value = p_Record.path, p_Set.value
+	local s_Depth = #p_Set.path
+
+	if #s_Path <= s_Depth then
+		return false
+	end
+
+	for i = 1, s_Depth do
+		if StepKey(s_Path[i]) ~= StepKey(p_Set.path[i]) then
+			return false
+		end
+	end
+
+	if next(s_Value) ~= nil and #s_Value == 0 then
+		return s_Value.type ~= nil and s_Value.guid ~= nil
+	end
+
+	local s_Step = s_Path[s_Depth + 1]
+
+	if type(s_Step) == 'table' and #s_Path > s_Depth + 1 then
+		for _, l_Element in ipairs(s_Value) do
+			if Key(l_Element.instance) == Key(s_Step.guid) then
+				return false
+			end
+		end
+	end
+
+	return true
+end
+
+---The records of a map (id -> record) as a list in the order they apply, each group by id. A set below an element that
+---a remove in the map takes out, or below a list or a new record that another one sets, is left out: it stays in the
+---map, so that undoing the other brings the value back.
 function EbxEdits.Ordered(p_Records)
-	local s_Removed = {}
+	local s_Removed, s_TableSets = {}, {}
 
 	for _, l_Record in pairs(p_Records) do
 		if l_Record.op == 'remove' then
 			s_Removed[Key(l_Record.key)] = true
+		elseif l_Record.op == 'set' and type(l_Record.value) == 'table' then
+			table.insert(s_TableSets, l_Record)
 		end
 	end
 
 	local s_Ids = {}
 
 	for l_Id, l_Record in pairs(p_Records) do
-		local s_NamesRemoved = false
+		local s_IsLeftOut = false
 
 		for _, l_Step in ipairs(l_Record.op == 'set' and l_Record.path or {}) do
-			s_NamesRemoved = s_NamesRemoved or (type(l_Step) == 'table' and s_Removed[Key(l_Step.guid)] == true)
+			s_IsLeftOut = s_IsLeftOut or (type(l_Step) == 'table' and s_Removed[Key(l_Step.guid)] == true)
 		end
 
-		if not s_NamesRemoved then
+		for _, l_Set in ipairs(s_TableSets) do
+			s_IsLeftOut = s_IsLeftOut or IsReplaced(l_Record, l_Set)
+		end
+
+		if not s_IsLeftOut then
 			table.insert(s_Ids, l_Id)
 		end
 	end
@@ -1096,7 +1153,7 @@ local function CopyElement(p_Root, p_Element)
 	return CopyWithEdits(p_Root, s_Guid, p_Element.edits or {})
 end
 
-local function NewElement(p_Owner, p_Array, p_Field, p_Element, p_Copies)
+function NewElement(p_Owner, p_Array, p_Field, p_Element, p_Copies)
 	if p_Element.source ~= nil then
 		local s_Source = EbxEdits.Find(p_Element.source, p_Copies)
 
@@ -1141,7 +1198,7 @@ local function NewElement(p_Owner, p_Array, p_Field, p_Element, p_Copies)
 		s_New = s_Constructor(s_Guid)
 
 		-- A stock entity data carries its position in the blueprint's entity list, a constructed one 65535.
-		if s_New:Is('GameObjectData') then
+		if p_Owner ~= nil and s_New:Is('GameObjectData') then
 			local s_Max = MaxIndexInBlueprint(p_Owner, p_Array)
 
 			if s_Max ~= nil then
@@ -1986,10 +2043,34 @@ function EbxEdits.ClonePath(p_Root, p_Records, p_RootGuid)
 			return true
 		end
 
+		local s_Added = {}
+
+		local function IsBelowAdded(p_Path)
+			for _, l_Step in ipairs(p_Path) do
+				if type(l_Step) == 'table' and s_Added[Key(l_Step.guid)] then
+					return true
+				end
+			end
+
+			return false
+		end
+
 		local s_Failed = {}
+		local s_BelowAdded = {}
 
 		for i, l_Record in ipairs(p_Records) do
-			local s_Ok, s_Why = CopyAlong(l_Record.path, CopiedSteps(l_Record))
+			local s_Ok, s_Why = true, nil
+
+			if l_Record.op == 'add' then
+				s_Added[Key(l_Record.element.guid)] = true
+			end
+
+			if IsBelowAdded(l_Record.path) then
+				-- The element of an earlier record is there only when that record is written.
+				s_BelowAdded[i] = true
+			else
+				s_Ok, s_Why = CopyAlong(l_Record.path, CopiedSteps(l_Record))
+			end
 
 			if s_Ok and l_Record.follow == 'partition' then
 				s_Ok, s_Why = CopyMembers()
@@ -2033,7 +2114,15 @@ function EbxEdits.ClonePath(p_Root, p_Records, p_RootGuid)
 
 		for i, l_Record in ipairs(p_Records) do
 			if s_Failed[i] == nil and l_Record.op ~= 'copy' then
-				local s_Done, s_Why = EbxEdits.Write(s_Clone, l_Record, s_Copies)
+				local s_Done, s_Why = true, nil
+
+				if s_BelowAdded[i] then
+					s_Done, s_Why = CopyAlong(l_Record.path, CopiedSteps(l_Record))
+				end
+
+				if s_Done then
+					s_Done, s_Why = EbxEdits.Write(s_Clone, l_Record, s_Copies)
+				end
 
 				if not s_Done then
 					s_Failed[i] = s_Why

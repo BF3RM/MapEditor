@@ -384,7 +384,7 @@ function withPart(value: any, [key, ...below]: string[], part: unknown): any {
 	return copy;
 }
 
-function isPart(key: string, whole: string) {
+export function isPart(key: string, whole: string) {
 	return key.startsWith(whole) && '.['.includes(key[whole.length]);
 }
 

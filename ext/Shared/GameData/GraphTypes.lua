@@ -303,6 +303,252 @@ return {
 		TransformSelectorEntityData = 1,
 		UIMessageTriggerData = 0,
 	},
+	records = {
+		AIEntryData = {
+			Armament = { 'ArmamentData' },
+			Mobility = { 'MobilityData' },
+		},
+		AlternateCameraViewData = {
+			HudPropertyList = { 'UIPartPropertyList' },
+		},
+		AnimationEnumerationEntityData = {
+			AntEnum = { 'AntEnumeration' },
+		},
+		ArmamentData = {
+			TurretData = { 'TurretData' },
+		},
+		BoneFakePhysicsData = {
+			FakePhysics = { 'FakeSpringData' },
+		},
+		BulletEntityData = {
+			DudExplosion = { 'VeniceExplosionEntityData' },
+			Explosion = { 'VeniceExplosionEntityData' },
+			SuppressionData = { 'WeaponSuppressionData' },
+		},
+		CameraComponentData = {
+			AlternateView = { 'AlternateCameraViewData' },
+			Camera = { 'StaticCameraData', 'ChaseCameraData' },
+			CameraSoundData = { 'CameraComponentSoundData' },
+		},
+		CameraLoosePartPhysicsData = {
+			FakePhysics = { 'FakeHingeData' },
+		},
+		ChassisComponentData = {
+			GearboxConfig = { 'GearboxConfigData' },
+			HealthStates = { 'HealthStateData' },
+			LandingGearLogic = { 'LandingGearLogicData' },
+			VehicleConfig = { 'VehicleConfigData' },
+		},
+		ChildComponentData = {
+			AlignmentSettings = { 'AlignmentData' },
+			HealthStates = { 'HealthStateData' },
+			MovingBody = { 'ChildRotationBodyData', 'ChildMovingBodyData' },
+		},
+		ChildRotationBodyData = {
+			ExtendedConstraints = { 'ExtendedConstraintsData' },
+		},
+		DestructionVolumeComponentData = {
+			DestructionVolumeData = { 'DestructionVolumeData' },
+		},
+		EngineComponentData = {
+			Config = { 'CombustionEngineConfigData', 'PropellerEngineConfigData', 'JetEngineConfigData' },
+		},
+		EntryInputActionMapData = {
+			Actions = { 'InputActionsData' },
+		},
+		EntryInputActionMapsData = {
+			InputActionMaps = { 'EntryInputActionMapData' },
+		},
+		ExplosionPackEntityData = {
+			Explosion = { 'VeniceExplosionEntityData' },
+			PhysicsData = { 'PhysicsEntityData' },
+		},
+		FiringFunctionData = {
+			MuzzleExplosion = { 'VeniceExplosionEntityData' },
+			ProjectileData = { 'BulletEntityData', 'VehicleProjectileEntityData' },
+		},
+		FlapComponentData = {
+			HealthStates = { 'HealthStateData' },
+		},
+		GrenadeEntityData = {
+			Explosion = { 'VeniceExplosionEntityData' },
+		},
+		GunSwayData = {
+			CameraRecoil = { 'CameraRecoilData' },
+		},
+		HealthStateData = {
+			LoosePartPhysics = { 'NetworkableLoosePartPhysicsData' },
+			SpawnedBangerImpulseParams = { 'BangerSpawnImpulseParams' },
+		},
+		InputActionMappingsData = {
+			Mappings = { 'EntryInputActionMappingData' },
+		},
+		InputActionsData = {
+			InputActions = { 'PadInputActionData', 'KeyboardInputActionData', 'MouseInputActionData' },
+		},
+		LaserPainterData = {
+			LockingController = { 'LockingControllerData' },
+		},
+		LensFlareComponentData = {
+			LensFlare = { 'LensFlareEntityData' },
+		},
+		LightComponentData = {
+			Light = { 'PointLightEntityData', 'SpotLightEntityData' },
+		},
+		LockingWeaponData = {
+			LockingController = { 'LockingControllerData' },
+			SecondaryLockingController = { 'LockingControllerData' },
+		},
+		MeleeTriggerEntityData = {
+			MeleeType = { 'AntEnumeration' },
+		},
+		MeshComponentData = {
+			BoneFakePhysics = { 'BoneFakePhysicsData' },
+		},
+		MissileEntityData = {
+			DudExplosion = { 'VeniceExplosionEntityData' },
+			Explosion = { 'VeniceExplosionEntityData', 'ExplosionEntityData' },
+			LockingController = { 'LockingControllerData' },
+			PhysicsData = { 'PhysicsEntityData' },
+			SuppressionData = { 'WeaponSuppressionData' },
+		},
+		NetworkableLoosePartPhysicsData = {
+			FakePhysics = { 'FakeHingeData', 'FakeSpringData' },
+		},
+		ObjectiveEntityData = {
+			HudData = { 'VeniceMissionObjectiveHudData', 'MissionObjectiveHudData' },
+		},
+		PartComponentData = {
+			HealthStates = { 'HealthStateData' },
+			PartLinks = { 'PartLinkData' },
+		},
+		PatrolOrderEntityData = {
+			StartingWaypoint = { 'StandardMoveWaypointData' },
+		},
+		PhysicsEntityData = {
+			Asset = { 'GroupHavokAsset' },
+			RigidBodies = { 'RigidBodyData' },
+			ScaledAssets = { 'HavokAsset' },
+		},
+		PlayerEntryComponentData = {
+			AIData = { 'AIEntryData' },
+			AntEntryEnumeration = { 'AntEnumeration' },
+			EntryComponentSound = { 'EntryComponentSoundData' },
+			InputCurves = { 'InputCurveData' },
+		},
+		PropellerEngineConfigData = {
+			RotorConfig = { 'RotorParameters' },
+		},
+		RemoteEntryComponentData = {
+			AIData = { 'AIEntryData' },
+			InputCurves = { 'InputCurveData' },
+		},
+		RigidBodyData = {
+			Constraints = { 'RigidBodyHingeConstraintData', 'RigidBodyConeConstraintData' },
+			FloatPhysics = { 'BoxFloatPhysicsData' },
+		},
+		SequenceEntityData = {
+			PropertyTracks = {
+				'TransformPartPropertyTrackData', 'FloatPropertyTrackData', 'Vec4PropertyTrackData', 'Vec3PropertyTrackData',
+				'BoolPropertyTrackData'
+			},
+		},
+		SoldierEntryComponentData = {
+			AntEntryEnumeration = { 'AntEnumeration' },
+		},
+		SoldierTestEntityData = {
+			StartSequence = { 'SoldierMovementSequenceData' },
+		},
+		StaticCameraData = {
+			HudPropertyList = { 'UIPartPropertyList' },
+			UIParts = { 'HudVehicleTrackerData', 'AirRadarData' },
+		},
+		StaticModelGroupEntityData = {
+			MeshEntityType = { 'RigidMeshEntityData', 'CompositeMeshEntityData' },
+			PhysicsData = { 'PhysicsEntityData' },
+		},
+		SupplySphereEntityData = {
+			Explosion = { 'VeniceExplosionEntityData' },
+			PhysicsData = { 'PhysicsEntityData' },
+		},
+		SurroundingGeometryEntityData = {
+			AllowedVehicleList = { 'AllowedVehiclesData' },
+		},
+		SyncedSequenceEntityData = {
+			PropertyTracks = { 'TransformPartPropertyTrackData', 'FloatPropertyTrackData' },
+		},
+		TargetCameraEntityData = {
+			Camera = { 'StaticCameraData' },
+		},
+		TrackComponentData = {
+			BoneFakePhysics = { 'BoneFakePhysicsData' },
+		},
+		TrackWheelComponentData = {
+			Config = { 'WheelConfigData' },
+			HealthStates = { 'HealthStateData' },
+		},
+		TurretData = {
+			AimingConstraints = { 'AIAimingConstraintsData' },
+		},
+		VehicleComponentData = {
+			GearboxConfig = { 'GearboxConfigData' },
+			HealthStates = { 'HealthStateData' },
+			LandingGearLogic = { 'LandingGearLogicData' },
+			VehicleConfig = { 'VehicleConfigData' },
+		},
+		VehicleConfigData = {
+			AeroDynamicPhysics = { 'AeroDynamicPhysicsData' },
+			FloatPhysics = { 'BoatFloatPhysicsData' },
+			Front = { 'AntiRollBar' },
+			MotionDamping = { 'MotionDampingData' },
+			MotorbikePhysics = { 'MotorbikeData' },
+			ParachutePhysics = { 'VehicleParachuteData' },
+			Rear = { 'AntiRollBar' },
+			Stabilizer = { 'StabilizerData' },
+		},
+		VehicleEntityData = {
+			Explosion = { 'VeniceExplosionEntityData', 'ExplosionEntityData' },
+			PhysicsData = { 'PhysicsEntityData' },
+			Sound = { 'VehicleSoundData' },
+			VoiceOverInfo = { 'EntityVoiceOverInfo' },
+		},
+		VehicleProjectileEntityData = {
+			Explosion = { 'VeniceExplosionEntityData' },
+		},
+		VoiceOverObject = {
+			Properties = { 'VoiceOverNamedValue' },
+		},
+		WaypointsShapeData = {
+			Waypoints = {
+				'StandardMoveWaypointData', 'CoverWaypointData', 'VehicleWaypointData', 'ScenarioWaypointData', 'VaultWaypointData'
+			},
+		},
+		WeaponComponentData = {
+			AIData = { 'AIWeaponData' },
+			CustomWeaponType = { 'LockingWeaponData', 'ArtilleryStrikeWeaponData', 'LaserPainterData', 'PowerToolWeaponData' },
+			WeaponFiring = { 'WeaponFiringData' },
+		},
+		WeaponFiringData = {
+			PrimaryFire = { 'FiringFunctionData' },
+			WeaponSway = { 'GunSwayData' },
+		},
+		WheelComponentData = {
+			Config = { 'WheelConfigData' },
+			HealthStates = { 'HealthStateData' },
+		},
+		WheelConfigData = {
+			SteerInertia = { 'Curve2D' },
+		},
+		WingComponentData = {
+			Config = { 'WingPhysicsData' },
+			HealthStates = { 'HealthStateData' },
+		},
+		WingPhysicsData = {
+			DragCoefficient = { 'Curve2D' },
+			LiftCoefficient = { 'Curve2D' },
+			MaxFlapAngleScaleFactor = { 'Curve2D' },
+		},
+	},
 	broken = {
 		level = {
 			AreaProximityEntityData = "It ends the server without its area",

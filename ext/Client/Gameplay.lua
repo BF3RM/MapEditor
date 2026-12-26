@@ -25,6 +25,7 @@ local m_CatalogOps = {
 	uses = true,
 	newInstance = true,
 	examples = true,
+	loadedObjects = true,
 }
 
 -- The answers with weapons of the game.

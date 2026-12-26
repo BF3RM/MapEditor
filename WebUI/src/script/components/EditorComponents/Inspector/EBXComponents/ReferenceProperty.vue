@@ -4,7 +4,7 @@
 	     ABOVE its children — the reference rendered as a tall bar with fields crammed to
 	     its right and off the panel). -->
 	<div class="reference-property">
-		<template v-if="reference">
+		<template v-if="reference || newRecord">
 			<!-- One consistent chip in every state (loading / loaded / unresolved) so the
 			     inspector doesn't visually jump as data streams in. Loading just adds a
 			     faint pulse; the data fills into the same layout in the background. Only a
@@ -30,15 +30,15 @@
 					>
 					<!-- stop: clicking Replace must not also expand the chip -->
 					<span
-						v-if="!propertyAccess.readOnly"
+						v-if="!propertyAccess.readOnly && !newRecord"
 						class="ref-replace"
 						:class="{ active: picking }"
-						@click.stop="togglePicker"
+						@click.stop="picking = !picking"
 						title="Choose another reference"
 						>{{ picking ? 'Cancel' : 'Replace' }}</span
 					>
 					<span
-						v-if="!picking && !propertyAccess.readOnly && !propertyAccess.ownOnly"
+						v-if="!picking && !propertyAccess.readOnly && canClear"
 						class="ref-replace"
 						@click.stop="clear"
 						title="Clear this reference"
@@ -49,62 +49,43 @@
 				<div class="path ref-loc" :title="fullPath">
 					<span v-if="title !== typeName" class="ref-kind">{{ typeName }}</span>
 					<span v-if="isExternal" class="ref-rel">{{ folder }}</span>
-					<span v-else class="guid">{{ shortGuid }}</span>
+					<span v-else class="guid">{{ newRecord ? 'new' : shortGuid }}</span>
 				</div>
 				<div class="path hint" v-if="notLoaded">Not loaded</div>
 			</div>
 
-			<!-- Picker. Compatible candidates only by default, because a reference pointed at the
-			     wrong type is not an edit the engine can use -- but the filter is a guess based on
-			     the declared type name, so it can be switched off rather than hiding the one entry
-			     someone actually needs. -->
-			<div class="ref-picker" v-if="picking" @click.stop>
-				<InputPlaceholder
-					class="ref-query"
-					:value="query"
-					:text="'Search ' + (expectedType || 'instances') + '...'"
-				>
-					<input ref="refSearch" class="ref-search" v-model="query" type="text" />
-				</InputPlaceholder>
-				<!-- A native checkbox does not toggle in Gameface (see BoolControl): clickable row. -->
-				<div class="ref-compat" @click="compatibleOnly = !compatibleOnly">
-					<span class="ref-compat-box" :class="{ checked: compatibleOnly }"></span>
-					Matching types only ({{ expectedType || 'any' }})
-				</div>
-				<div class="ref-results">
-					<div v-if="candidates.length === 0" class="ref-empty">
-						No matches{{ compatibleOnly ? '. Turn off the type filter to see more' : '' }}
-					</div>
-					<div
-						v-for="c in candidates"
-						:key="c.partitionGuid + '/' + c.instanceGuid"
-						class="ref-result"
-						:class="{ current: c.instanceGuid === currentInstanceGuid }"
-						@click="pick(c)"
-						:title="c.name"
-					>
-						<span class="ref-r-type">{{ c.typeName }}</span>
-						<span class="ref-r-name">{{ c.name }}</span>
-					</div>
-					<div v-if="truncated" class="ref-empty">Type more to narrow the list</div>
-				</div>
-			</div>
+			<AddType
+				v-if="picking"
+				label=""
+				:types="recordTypes"
+				:loaded="type || typeName"
+				@close="picking = false"
+				@add="addRecord"
+				@choose="setValue"
+			/>
 			<template v-if="expanded && partition && instance">
 				<InstanceProperty
-					:overrides="overrides"
+					:overrides="innerOverrides"
 					:instance="instance"
 					:partition="partition"
 					:reference-links="link"
-					@input="$emit('input', $event)"
+					@input="onInnerInput"
 				></InstanceProperty>
 			</template>
 		</template>
 		<template v-else>
-			<div class="ReferenceBox" @click="expanded = !expanded">
-				<div>
-					<div class="type">{{ instance ? instance.typeName : type }}</div>
-					<div class="path null">null</div>
-				</div>
+			<div class="nothing">
+				<span v-if="!picking" class="path" :title="type">None</span>
+				<AddType
+					v-if="!propertyAccess.readOnly"
+					label="Set"
+					:types="recordTypes"
+					:loaded="type"
+					@open="onSetPicker(true)"
+					@close="onSetPicker(false)"
+					@add="addRecord"
+					@choose="setValue"
+				/>
 			</div>
 		</template>
 	</div>
@@ -119,9 +100,15 @@ import Reference from '@/script/types/ebx/Reference';
 import { GameObject } from '@/script/types/GameObject';
 import { signals } from '@/script/modules/Signals';
 import { getFilename, getPaths } from '@/script/modules/Utils';
-import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
+import type { IEbxElement, IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
+import { GraphType, RecordValues, isNeeded, newElement, newObject, recordTypes } from '@/script/modules/GraphTypes';
+import { noRecord } from '@/script/modules/Gameplay';
+import type { RecordRef } from '@/script/modules/Gameplay';
+import { objectOverrides, withField } from '@/script/modules/LevelFields';
+import { refValue } from '@/script/modules/GameplayRecords';
+import { plainValue } from '@/script/modules/ListValues';
 import { isPartOpen, setPartOpen } from '@/script/modules/OpenParts';
-import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import AddType from '@/script/components/widgets/AddType.vue';
 
 @Component({
 	name: 'ReferenceProperty',
@@ -129,21 +116,28 @@ import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 	inject: {
 		propertyAccess: {
 			default: () => ({ readOnly: false, ownOnly: false })
+		},
+		// Set where the data behind a reference has edits of its own.
+		recordAccess: {
+			default: () => ({ overridesOf: null })
 		}
 	},
 	provide() {
+		const reference = this as ReferenceComponent;
 		const access = (this as any).propertyAccess;
 		return {
 			propertyAccess: {
 				get readOnly() {
-					return access.readOnly || access.ownOnly;
+					return access.readOnly || (access.ownOnly && !reference.newRecord && !reference.ownRecords);
 				},
-				ownOnly: false
+				get ownOnly() {
+					return access.ownOnly;
+				}
 			}
 		};
 	},
 	components: {
-		InputPlaceholder,
+		AddType,
 		InstanceProperty: () => import('./InstanceProperty.vue')
 	},
 	props: {
@@ -157,10 +151,6 @@ import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 	}
 })
 export default class ReferenceComponent extends Vue {
-	// A level holds tens of thousands of instances; Gameface renders a list that long slowly
-	// enough to read as a hang. Searching is how you get past this, and the list says so.
-	static MAX_RESULTS = 60;
-
 	@Prop({
 		type: Object as PropType<GameObject>,
 		required: false
@@ -178,6 +168,8 @@ export default class ReferenceComponent extends Vue {
 		required: false
 	})
 	reference: Reference;
+
+	@Prop({ default: null }) newRecord: IEbxElement | null;
 
 	@Prop({
 		type: Object as PropType<Field<any>>,
@@ -203,10 +195,7 @@ export default class ReferenceComponent extends Vue {
 	})
 	autoOpen: boolean;
 
-	// Picker state. Deliberately local: a half-typed search should not survive reselecting.
 	picking = false;
-	query = '';
-	compatibleOnly = true;
 
 	data(): {
 		loading: boolean;
@@ -243,17 +232,10 @@ export default class ReferenceComponent extends Vue {
 		}
 	}
 
-	togglePicker() {
-		this.picking = !this.picking;
-
-		if (this.picking) {
-			this.query = '';
-			// Focus after the panel exists, or the input is not in the DOM yet.
-			this.$nextTick(() => {
-				const el = this.$refs.refSearch as HTMLInputElement | undefined;
-				if (el && el.focus) el.focus();
-			});
-		}
+	// The picker of an empty reference.
+	onSetPicker(isOpen: boolean) {
+		this.picking = isOpen;
+		this.$emit(isOpen ? 'open' : 'close');
 	}
 
 	reveal() {
@@ -279,7 +261,6 @@ export default class ReferenceComponent extends Vue {
 		return [this.$data.referenceName || this.$data.referencePath, this.fullGuid].filter((line) => line).join('\n');
 	}
 
-	/** The type this field wants, used to filter candidates. */
 	get fullGuid(): string {
 		return String(this.$data.guid || (this.reference ? this.reference.instanceGuid : ''));
 	}
@@ -289,108 +270,62 @@ export default class ReferenceComponent extends Vue {
 		return g.length > 8 ? g.substring(0, 8) : g;
 	}
 
-	get expectedType(): string {
-		const inst = this.$data.instance;
-		return (inst && inst.typeName) || this.type || '';
-	}
-
-	get currentInstanceGuid(): string {
-		return this.reference ? String(this.reference.instanceGuid) : '';
-	}
-
-	/**
-	 * Candidates to point this reference at.
-	 *
-	 * Two sources, because a reference can target either: BLUEPRINTS (what the browser lists, and
-	 * what a ReferenceObjectData.blueprint wants) and INSTANCES already loaded in partitions. The
-	 * ext accepts {partitionGuid, instanceGuid} either way -- it does not care which list the user
-	 * found it in.
-	 *
-	 * Capped, because a level holds tens of thousands of instances and Gameface renders a long list
-	 * slowly enough to look hung. Refining the search is the way to see past the cap; the list says
-	 * so rather than silently stopping.
-	 */
-	get candidates(): { partitionGuid: string; instanceGuid: string; typeName: string; name: string }[] {
-		const q = (this.query || '').toLowerCase().trim();
-		const want = (this.expectedType || '').toLowerCase();
-		const out: { partitionGuid: string; instanceGuid: string; typeName: string; name: string }[] = [];
-
-		const matches = (typeName: string, name: string) => {
-			if (this.compatibleOnly && want && String(typeName).toLowerCase() !== want) return false;
-			if (!q) return true;
-			return String(name).toLowerCase().indexOf(q) !== -1 || String(typeName).toLowerCase().indexOf(q) !== -1;
-		};
-
-		try {
-			const bm = (window as any).editor && (window as any).editor.blueprintManager;
-			const bps = bm && bm.getBlueprints ? bm.getBlueprints() : bm ? bm.blueprints.values() : [];
-			for (const bp of bps || []) {
-				if (out.length >= ReferenceComponent.MAX_RESULTS + 1) break;
-				if (!bp || !matches(bp.typeName, bp.name)) continue;
-				out.push({
-					partitionGuid: String(bp.partitionGuid),
-					instanceGuid: String(bp.instanceGuid),
-					typeName: String(bp.typeName),
-					name: String(bp.name)
-				});
-			}
-		} catch (e) {
-			// A missing browser must not take the inspector down; instances below may still serve.
-		}
-
-		try {
-			const partition = (this as any).$props.partition;
-			const insts = partition && partition.instances ? partition.instances : {};
-			for (const guid of Object.keys(insts)) {
-				if (out.length >= ReferenceComponent.MAX_RESULTS + 1) break;
-				const inst = insts[guid];
-				if (!inst) continue;
-				const name = inst.name || inst.typeName || guid;
-				if (!matches(inst.typeName, name)) continue;
-				if (String(guid) === this.currentInstanceGuid) continue;
-				out.push({
-					partitionGuid: String(partition.guid),
-					instanceGuid: String(guid),
-					typeName: String(inst.typeName),
-					name: String(name)
-				});
-			}
-		} catch (e) {
-			// same rationale as above
-		}
-
-		return out.slice(0, ReferenceComponent.MAX_RESULTS);
-	}
-
-	get truncated(): boolean {
-		return this.candidates.length >= ReferenceComponent.MAX_RESULTS;
-	}
-
-	// Point the field at `c`: a set of this reference, which the enclosing Property names.
-	pick(c: { partitionGuid: string; instanceGuid: string }) {
-		// The loaded reference. The shown one can come from an earlier edit.
-		const loaded = this.field.value;
-		const stock =
-			loaded instanceof Reference
-				? { partition: String(loaded.partitionGuid), instance: String(loaded.instanceGuid) }
-				: null;
+	// The stock value is the loaded one. The shown one can come from an earlier edit.
+	setValue(value: { partition: string; instance: string } | IEbxElement) {
 		const draft: IEbxRecordDraft = {
 			op: 'set',
 			path: [],
 			type: this.type,
 			ref: true,
-			value: { partition: c.partitionGuid, instance: c.instanceGuid },
-			stock
+			value,
+			stock: plainValue(this.field)
 		};
 		this.$emit('input', draft);
+	}
 
-		this.picking = false;
+	get recordTypes(): GraphType[] {
+		const { instance } = this.$attrs as any;
+		return recordTypes(instance.typeName, this.field.name);
+	}
+
+	/** An element of a list has Remove. */
+	get canClear(): boolean {
+		const { name } = this.field;
+		return isNaN(Number(name)) && !isNeeded((this.$attrs as any).instance.typeName, name);
+	}
+
+	async addRecord(type: string, values: RecordValues) {
+		this.setValue(await newElement(type, values));
+	}
+
+	/** The edits of the data behind the reference, where it has edits of its own. */
+	get ownRecords(): ((reference: RecordRef) => any) | null {
+		return (this as any).recordAccess.overridesOf;
+	}
+
+	get innerOverrides(): any {
+		if (this.newRecord) return objectOverrides(this.newRecord.fields);
+		return this.ownRecords ? this.ownRecords(this.target) : (this as any).overrides;
+	}
+
+	get target(): RecordRef {
+		return refValue(this.reference);
+	}
+
+	onInnerInput(draft: IEbxRecordDraft) {
+		if (this.newRecord) {
+			const fields = withField(this.newRecord.fields, draft.path, { value: draft.value });
+			this.setValue({ ...this.newRecord, fields });
+		} else if (this.ownRecords && !draft.behind) {
+			this.$emit('input', { ...draft, behind: { reference: this.target, path: draft.path } });
+		} else {
+			this.$emit('input', draft);
+		}
 	}
 
 	// The zero guid is a null reference on the wire (EbxEdits.Write).
 	clear() {
-		const zero = '00000000-0000-0000-0000-000000000000';
-		this.pick({ partitionGuid: zero, instanceGuid: zero });
+		this.setValue(noRecord);
 	}
 
 	mounted() {
@@ -426,7 +361,26 @@ export default class ReferenceComponent extends Vue {
 		this.resolve();
 	}
 
+	@Watch('newRecord.type')
+	onNewRecord(type?: string) {
+		this.$data.instance = null;
+		if (type) this.resolve();
+	}
+
+	async showNewRecord() {
+		const { guid, type } = this.newRecord!;
+		const { partition } = this.$attrs as any;
+		this.$data.instance = await newObject(partition, type, guid);
+		this.$data.partition = partition;
+		this.$data.loading = false;
+		this.$data.expanded = isPartOpen(this, true);
+	}
+
 	resolve() {
+		if (this.newRecord) {
+			this.showNewRecord().catch(() => (this.$data.notLoaded = true));
+			return;
+		}
 		if (!this.reference) {
 			// A null reference is a FINISHED state, not a pending one. Leaving loading true here is
 			// what made empty reference fields pulse indefinitely.
@@ -670,10 +624,6 @@ export default class ReferenceComponent extends Vue {
 		color: #5f6f80;
 	}
 
-	.path.null {
-		color: #7a8797;
-	}
-
 	.path.hint {
 		color: #7a8797;
 	}
@@ -714,8 +664,6 @@ export default class ReferenceComponent extends Vue {
 	}
 }
 
-/* Reference picker. Kept inside the chip's own block so it scrolls with the inspector rather
-   than floating over it — Gameface has no portal/overlay layer to rely on. */
 .ref-replace {
 	flex: 0 0 auto;
 	margin-left: 8px;
@@ -734,79 +682,21 @@ export default class ReferenceComponent extends Vue {
 	color: #dfe4ea;
 	border-color: #037fff;
 }
-.ref-picker {
-	padding: 6px;
-	border: 1px solid rgba(120, 170, 255, 0.25);
-	border-top: none;
-	background: rgba(0, 0, 0, 0.22);
-}
-.ref-picker .ref-query {
-	flex: none;
-}
-.ref-search {
-	width: 100%;
-	box-sizing: border-box;
-	padding: 3px 5px;
-	background: rgba(0, 0, 0, 0.35);
-	border: 1px solid rgba(255, 255, 255, 0.15);
-	color: #e8edf5;
-	font-size: 11px;
-}
-.ref-compat {
+.nothing {
 	display: flex;
+	flex-direction: row;
 	align-items: center;
-	font-size: 10px;
-	color: #8da1b6;
-	margin: 4px 0;
-	cursor: pointer;
-}
-.ref-compat-box {
-	flex: 0 0 auto;
-	width: 10px;
-	height: 10px;
-	margin-right: 6px;
-	box-sizing: border-box;
-	border: 1px solid rgba(255, 255, 255, 0.35);
-	border-radius: 2px;
-	background-color: #161924;
 
-	&.checked {
-		background-color: #037fff;
-		border-color: #037fff;
+	.path {
+		margin-right: 8px;
+		font-size: 12px;
+		color: #7a8797;
 	}
-}
-.ref-results {
-	max-height: 180px;
-	overflow-y: auto;
-}
-.ref-result {
-	display: flex;
-	justify-content: space-between;
-	gap: 8px;
-	padding: 2px 4px;
-	font-size: 11px;
-	cursor: pointer;
-}
-.ref-result:hover {
-	background: rgba(120, 170, 255, 0.18);
-}
-.ref-result.current {
-	opacity: 0.5;
-}
-.ref-r-type {
-	color: #9ec5ff;
-	flex: 0 0 auto;
-}
-.ref-r-name {
-	display: block;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	opacity: 0.85;
-}
-.ref-empty {
-	font-size: 10px;
-	opacity: 0.6;
-	padding: 4px;
+
+	.add-type {
+		flex: 1 1 auto;
+		min-width: 0;
+		margin: 0;
+	}
 }
 </style>

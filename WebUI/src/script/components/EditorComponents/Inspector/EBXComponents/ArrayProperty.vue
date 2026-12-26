@@ -4,13 +4,13 @@
 			<!-- CSS-triangle caret. This was element-ui's arrow icon (an <i> with an icon-font class), whose glyph
 			     is `content: "\e6df"` in the icon font: Gameface prints a CSS escape in `content`
 			     literally, so the header read "\e6df 2 elements". -->
-			<span v-if="field.value.length" class="elements-caret" :class="{ open: visible }"></span>
+			<span v-if="elements.length" class="elements-caret" :class="{ open: visible }"></span>
 			<span class="elements-count">{{ countLabel }}</span>
 		</div>
 		<div class="table-container" v-if="visible">
 			<div class="table is-array-element">
 				<div
-					v-for="value in field.value"
+					v-for="(value, i) in elements"
 					:key="value.name"
 					class="array-row"
 					:class="{ 'runtime-removed': isRemoved(value) }"
@@ -29,15 +29,30 @@
 						@click.stop="onRemoveComponent(value)"
 						><span class="comp-remove-bar"></span
 					></span>
+					<div v-if="canChangeList" class="element-actions">
+						<span class="comp-remove" title="Remove this element" @click.stop="removeElement(i)"
+							><span class="comp-remove-bar"></span
+						></span>
+						<span v-if="i" class="move" title="Move up" @click.stop="moveElement(i, i - 1)"
+							><span class="move-arrow up"></span
+						></span>
+						<span
+							v-if="i < elements.length - 1"
+							class="move"
+							title="Move down"
+							@click.stop="moveElement(i, i + 1)"
+							><span class="move-arrow"></span
+						></span>
+					</div>
 					<property
-						:overrides="getOverrides(value.name)"
+						:overrides="overridesAt(value, i)"
 						class="arrayEntry"
 						:autoOpen="autoOpen"
 						:currentPath="currentPath"
 						:partition="partition"
 						:field="value"
 						:instance="instance"
-						@input="onInput($event, value)"
+						@input="onInput"
 					></property>
 				</div>
 				<!-- They are not in the blueprint, so they have no fields here. -->
@@ -61,7 +76,17 @@
 				:place="vehicle ? 'vehicles' : 'objects'"
 				@add="onAddComponent"
 			/>
-			<div v-if="vehicle && vehicle.notice" class="comp-problem">{{ vehicle.notice }}</div>
+			<AddType
+				v-else-if="canChangeList && holdsReferences"
+				:types="recordTypes"
+				:loaded="field.type"
+				@add="addRecord"
+				@choose="addElement"
+			/>
+			<span v-else-if="canChangeList" class="add-element" @click="addValue">Add</span>
+			<div v-if="problem || (vehicle && vehicle.notice)" class="comp-problem">
+				{{ problem || vehicle.notice }}
+			</div>
 		</div>
 	</div>
 </template>
@@ -75,11 +100,30 @@ import Field from '../../../../types/ebx/Field';
 import Property from './Property.vue';
 import Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
-import { addRecord, IEbxRecord, removeRecord } from '@/script/modules/StructuralOverrides';
-import { GraphType, RecordValues, graphTypes, newElement } from '@/script/modules/GraphTypes';
+import {
+	addRecord,
+	IEbxRecord,
+	IEbxRecordDraft,
+	isNewRecord,
+	removeRecord
+} from '@/script/modules/StructuralOverrides';
+import { GraphType, RecordValues, graphTypes, newElement, recordTypes } from '@/script/modules/GraphTypes';
+import {
+	elementOverrides,
+	fieldWith,
+	innerLists,
+	newElementField,
+	plainValue,
+	setList
+} from '@/script/modules/ListValues';
+import { withPart } from '@/script/modules/LevelFields';
 import { isPartOpen, setPartOpen } from '@/script/modules/OpenParts';
 import type { RecordSource } from '@/script/modules/RecordSource';
+import { errorText, plural } from '@/script/modules/Utils';
 import AddType from '@/script/components/widgets/AddType.vue';
+
+// The graph and the hierarchy change these.
+const otherEditors = ['components', 'objects', 'eventConnections', 'propertyConnections', 'linkConnections'];
 
 export default Vue.extend({
 	name: 'ArrayProperty',
@@ -120,9 +164,7 @@ export default Vue.extend({
 		},
 		overrides: {
 			type: Object,
-			default() {
-				return {};
-			},
+			default: null,
 			required: false
 		}
 	},
@@ -133,8 +175,31 @@ export default Vue.extend({
 			return !propertyAccess.readOnly && !propertyAccess.ownOnly && !isLoading;
 		},
 		countLabel(): string {
-			const n = this.field.value.length;
-			return n + (n === 1 ? ' element' : ' elements');
+			return plural(this.elements.length, 'element');
+		},
+		canChangeList(): boolean {
+			return !(this as any).propertyAccess.readOnly && !otherEditors.includes(this.field.name);
+		},
+		/** The whole list as the author changed it, or null. */
+		list(): any[] | null {
+			return this.isComponentArray ? null : setList(this.overrides);
+		},
+		/** What an element is like. Its value is null when the elements are references. */
+		template(): Field<any> | null {
+			const first = this.field.value[0];
+			const hasReferences = first ? first.value instanceof Reference : this.recordTypes.length > 0;
+			return hasReferences ? new Field<any>('1', this.field.type, null) : first || this.newTemplate;
+		},
+		elements(): Field<any>[] {
+			const { list, template } = this;
+			if (!list) return this.field.value;
+			return template ? list.map((value, i) => fieldWith(template, String(i + 1), value)) : [];
+		},
+		recordTypes(): GraphType[] {
+			return recordTypes(this.instance.typeName, this.field.name);
+		},
+		holdsReferences(): boolean {
+			return !!this.template && this.template.value === null;
 		},
 		/** The `components` array of a GameObjectData (or any nested one): element refs to component data. */
 		isComponentArray(): boolean {
@@ -175,13 +240,54 @@ export default Vue.extend({
 			this.visible = !this.visible;
 			setPartOpen(this, this.visible);
 		},
-		onInput(event: any) {
-			this.$emit('input', event);
+		// What changes in an element of a changed list is a part of that list, except the data behind a reference.
+		onInput(draft: IEbxRecordDraft) {
+			const [step] = draft.path;
+			const index = typeof step === 'object' ? step.index! : Number(step);
+			const element = this.list && this.list[index - 1];
+			if (!this.list || (draft.path.length > 1 && element.instance)) this.$emit('input', draft);
+			else this.setElements(withPart(this.list, [index, ...draft.path.slice(1)], draft.value));
 		},
-		getOverrides(field: string): any {
-			if (this.overrides) {
-				return this.overrides[Number(field)];
+		overridesAt(element: Field<any>, i: number): any {
+			const value = this.list && this.list[i];
+			if (!this.list || value.instance) return elementOverrides(this.overrides, element);
+			if (isNewRecord(value)) return value;
+			return this.template ? innerLists(this.template, value) : undefined;
+		},
+		values(): any[] {
+			return plainValue(this.field, this.overrides).slice();
+		},
+		setElements(value: any[]) {
+			this.$emit('input', { op: 'set', path: [], type: this.field.type, value, stock: plainValue(this.field) });
+		},
+		addElement(value: any) {
+			this.setElements([...this.values(), value]);
+		},
+		async addRecord(type: string, values: RecordValues) {
+			this.addElement(await newElement(type, values));
+		},
+		// A new element starts as the last one.
+		async addValue() {
+			this.problem = '';
+			try {
+				const last = this.values().pop();
+				if (!this.template) await this.readTemplate();
+				if (!this.holdsReferences) this.addElement(last === undefined ? plainValue(this.template!) : last);
+			} catch (error) {
+				this.problem = errorText(error);
 			}
+		},
+		// An empty list does not say what it holds.
+		async readTemplate() {
+			this.newTemplate = await newElementField(this.field.type);
+		},
+		removeElement(index: number) {
+			this.setElements(this.values().filter((_, i) => i !== index));
+		},
+		moveElement(from: number, to: number) {
+			const values = this.values();
+			values.splice(to, 0, ...values.splice(from, 1));
+			this.setElements(values);
 		},
 		isRemoved(element: Field<any>): boolean {
 			const ref = element && (element.value as any);
@@ -211,8 +317,15 @@ export default Vue.extend({
 			else this.$emit('input', removeRecord([], guid));
 		}
 	},
+	created() {
+		if (this.list && !this.template) {
+			this.readTemplate().catch((error) => (this.problem = errorText(error)));
+		}
+	},
 	data() {
 		return {
+			problem: '',
+			newTemplate: null as Field<any> | null,
 			visible: isPartOpen(
 				this,
 				this.field.value.length <= 10 &&
@@ -336,6 +449,59 @@ export default Vue.extend({
 		.comp-remove-bar {
 			background-color: #ff6b6b;
 		}
+	}
+}
+
+.element-actions {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: row;
+	width: 62px;
+}
+
+.move {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	margin: 5px 2px 0 0;
+	border-radius: 4px;
+	cursor: pointer;
+
+	&:hover {
+		background-color: rgba(141, 161, 182, 0.2);
+	}
+}
+
+.move-arrow {
+	width: 0;
+	height: 0;
+	border-left: 4px solid transparent;
+	border-right: 4px solid transparent;
+	border-top: 5px solid #8da1b6;
+	pointer-events: none;
+
+	&.up {
+		transform: rotate(180deg);
+	}
+}
+
+.add-element {
+	display: inline-block;
+	margin: 4px 0 0;
+	padding: 2px 8px;
+	font-size: 12px;
+	color: #8da1b6;
+	background-color: #1f2633;
+	border: 1px solid rgba(255, 255, 255, 0.15);
+	border-radius: 4px;
+	cursor: pointer;
+
+	&:hover {
+		color: #dfe4ea;
+		border-color: #037fff;
 	}
 }
 

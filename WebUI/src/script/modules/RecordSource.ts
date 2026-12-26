@@ -7,6 +7,7 @@ import { connectionFields, connectionKey, hashName, readPartition } from '@/scri
 import type { BlueprintConnection, ConnectionEndRef, ConnectionKind } from '@/script/modules/BlueprintConnections';
 import {
 	editedFields,
+	fieldState,
 	gameplay,
 	itemArgs,
 	loadAsset,
@@ -28,7 +29,7 @@ import { GraphPlace, GraphType, RecordValues, partTypes } from '@/script/modules
 import { editedValues, elementFields, fieldText } from '@/script/modules/LevelFields';
 import { levelConnections, loadLevelConnections } from '@/script/modules/LevelConnections';
 import { loadPartition } from '@/script/modules/LevelGraph';
-import { isStock } from '@/script/modules/StructuralOverrides';
+import { isNewRecord, isStock } from '@/script/modules/StructuralOverrides';
 import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
 import { refreshVehicle, vehicleDocument } from '@/script/modules/VehicleDocumentState';
 import { isAdded } from '@/script/modules/VehicleModel';
@@ -198,6 +199,15 @@ export class RecordSource extends GraphSource {
 			return isEdited ? [{ field, type, value }] : [];
 		});
 	}
+
+	readonly overridesBehind = (reference: RecordRef) => {
+		const record = this.recordOf(reference.instance);
+		if (record) return this.overridesOf(guidOf(record.owner));
+		const edits = editedFields(reference).map(({ field, type }) => {
+			return { field, type, ...fieldState({ ...reference, field }, undefined) };
+		});
+		return editedValues(edits.filter(({ changed }) => changed));
+	};
 
 	fieldProblem(component: BlueprintComponent) {
 		return component === this.components[0] ? 'Edit the objects of the vehicle' : '';
@@ -386,15 +396,26 @@ export class RecordSource extends GraphSource {
 
 	async setField(component: BlueprintComponent, draft: IEbxRecordDraft) {
 		if (draft.op !== 'set') throw new Error('Change this list on the pages of the vehicle');
-		const field = gameField(fieldText(draft.path));
-		const target = { ...this.target(component.id), field };
-		if (isStock(draft)) {
+		const { reference, path } = draft.behind || { reference: this.target(component.id), path: draft.path };
+		const field = gameField(fieldText(path));
+		const target = { ...reference, field };
+
+		const list = Array.isArray(draft.value) ? draft.value : null;
+		const record = (list || [draft.value]).find(isNewRecord);
+		if (record) {
+			const index = list ? list.indexOf(record) : undefined;
+			const args = { holder: reference, field, type: record.type, index };
+			await this.make('Add ' + friendlyType(record.type), 'addRecord', args);
+			return;
+		}
+
+		if (!draft.behind && isStock(draft)) {
 			await resetField(target, field);
 			return;
 		}
 		const edit = { ...target, value: plain(draft.value) };
 		const args = { ...itemArgs(this.vehicle.row), ...edit };
-		const merge = { key: component.id + '/' + field };
+		const merge = { key: reference.instance + '/' + field };
 		const name = 'Edit ' + component.name + ' ' + field;
 		await showWaiting([{ ...edit, type: draft.type }], () => runOp(name, 'edit', args, this.errorKey, merge));
 	}

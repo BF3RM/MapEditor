@@ -17,6 +17,11 @@ export interface IEbxElement {
 	fields: { [name: string]: { value: any; ref?: boolean } };
 }
 
+/** Is `value` a reference value that makes a new record? */
+export function isNewRecord(value: any): value is IEbxElement {
+	return !!value && typeof value.type === 'string' && typeof value.guid === 'string' && !!value.fields;
+}
+
 export interface IEbxRecord {
 	id: string;
 	op: 'set' | 'add' | 'remove';
@@ -32,7 +37,10 @@ export interface IEbxRecord {
 }
 
 /** A record whose path is not complete yet: each inspector level prepends its step, the top sets the id. */
-export type IEbxRecordDraft = Omit<IEbxRecord, 'id'>;
+export type IEbxRecordDraft = Omit<IEbxRecord, 'id'> & {
+	/** The object behind a reference that the field belongs to, and the path below it, where such an object has its own edits. */
+	behind?: { reference: { partition: string; instance: string }; path: PathStep[] };
+};
 
 export function isRecord(value: any): value is IEbxRecordDraft {
 	return (
@@ -137,24 +145,36 @@ export function describe(record: IEbxRecord): { path: string; label: string; new
 	return { path, label: field, newValue: record.value, oldValue: record.stock };
 }
 
+// The element of a list has its index and its guid, because the list can be in another order now.
+function putChild(node: any, step: PathStep, child: any) {
+	node[treeKey(step)] = child;
+	if (typeof step === 'object') node[step.guid.toUpperCase()] = child;
+	return child;
+}
+
 /**
  * Put `record` into the inspector's override tree at `path` (record.path, or the part of it below the instance a
- * tree is built for). A set puts its value at the leaf. Adds and removes are listed under `__ops` of their array.
+ * tree is built for). A set puts its value at the leaf, a whole list under `__list` of its array. Adds and removes are
+ * listed under `__ops` of their array.
  */
 export function addToTree(out: any, path: PathStep[], record: IEbxRecord) {
-	const keys = path.map(treeKey);
-	const nodeKeys = record.op === 'set' ? keys.slice(0, -1) : keys;
+	const nodeSteps = record.op === 'set' ? path.slice(0, -1) : path;
 
 	let node = out;
-	for (const key of nodeKeys) {
-		if (!node[key] || typeof node[key] !== 'object') {
-			node[key] = {};
-		}
-		node = node[key];
+	for (const step of nodeSteps) {
+		const child = node[treeKey(step)];
+		// A new record in this place has its values in its own record.
+		if (isNewRecord(child)) return;
+		node = child && typeof child === 'object' ? child : putChild(node, step, {});
 	}
 
 	if (record.op === 'set') {
-		node[keys[keys.length - 1]] = record.value;
+		const step = path[path.length - 1];
+		const { value } = record;
+		const below = node[treeKey(step)];
+		if (Array.isArray(value)) putChild(node, step, { ...below, __list: value });
+		else if (value && value.instance) putChild(node, step, { ...below, ...value });
+		else putChild(node, step, value);
 	} else {
 		node.__ops = [...(node.__ops || []), record];
 	}

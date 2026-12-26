@@ -34,6 +34,11 @@ PLACES = {
 # parts, so a type with a place in the world does not move with it.
 OTHERS = {'level': ['prefab', 'logic'], 'prefab': ['logic'], 'object': ['prefab', 'logic'], 'vehicle': ['logic']}
 
+# The graph and the pages of the editor make these.
+NOT_RECORDS = {'Components', 'Objects', 'EventConnections', 'PropertyConnections', 'LinkConnections', 'Descriptor'}
+# They come from the Content Browser and have editors of their own.
+SHARED = ('Asset', 'Blueprint')
+
 REALMS = {'Realm_Client': 0, 'Realm_Server': 1, 'Realm_ClientAndServer': 2}
 
 
@@ -74,12 +79,68 @@ def objects_of(path):
     return PLACES[primary['$type']], primary['$type'] == 'LogicPrefabBlueprint', rows
 
 
+def references_of(path):
+    """The type of each record of one partition by guid, and the rows (type, field, guid, is in this partition) of its references."""
+    partition = json.loads(path.read_text(encoding='utf-8'))
+    rows = set()
+
+    def add(kind, field, value):
+        if isinstance(value, list):
+            for one in value:
+                add(kind, field, one)
+        elif isinstance(value, dict) and 'InstanceGuid' in value:
+            rows.add((kind, field, value['InstanceGuid'], value['PartitionGuid'] == partition['PartitionGuid']))
+        elif isinstance(value, dict):
+            for name, one in value.items():
+                add(kind, name, one)
+
+    for record in partition['Instances'].values():
+        for field, value in record.items():
+            if field not in NOT_RECORDS:
+                add(record['$type'], field, value)
+
+    return {guid: record['$type'] for guid, record in partition['Instances'].items()}, rows
+
+
+def records_of(files, objects, parts):
+    """The types of the records that the game puts in each reference field, for the objects of the graph and what is below them.
+    The parts of a vehicle also get their own copies of what they share with others."""
+    types, rows = {}, collections.Counter()
+
+    with Pool() as pool:
+        for kinds, references in pool.imap_unordered(references_of, files, 200):
+            types |= kinds
+            rows.update(references)
+
+    own, shared = (collections.defaultdict(lambda: collections.defaultdict(collections.Counter)) for _ in range(2))
+
+    for (kind, field, guid, is_own), number in rows.items():
+        if guid in types and (is_own or not types[guid].endswith(SHARED)):
+            (own if is_own else shared)[kind][field][types[guid]] += number
+
+    def below(kinds):
+        found, queue = set(kinds), list(kinds)
+
+        while queue:
+            new = {kind for counter in own[queue.pop()].values() for kind in counter} - found
+            found |= new
+            queue += new
+
+        return found
+
+    copied = {kind for part in below(parts) for counter in shared[part].values() for kind in counter}
+
+    return {kind: {field: ordered(counter) for field, counter in sorted(own[kind].items())}
+            for kind in sorted(below(objects | parts | copied)) if own[kind]}
+
+
 def ordered(counter):
     return sorted(counter, key=lambda kind: (-counter[kind], kind))
 
 
 def count(folder, broken):
     """The table. A place has what the game has there and what it has only in other places."""
+    files = sorted(folder.rglob('*.json'))
     used = collections.defaultdict(collections.Counter)
     parts = collections.defaultdict(collections.Counter)
     everywhere = collections.Counter()
@@ -88,7 +149,7 @@ def count(folder, broken):
     needs = {}
 
     with Pool() as pool:
-        found = [one for one in pool.imap_unordered(objects_of, sorted(folder.rglob('*.json')), 200) if one]
+        found = [one for one in pool.imap_unordered(objects_of, files, 200) if one]
 
     # A type counts once for each blueprint and part of a level, so a level full of one type does not put it first.
     for place, is_logic_prefab, rows in found:
@@ -134,6 +195,8 @@ def count(folder, broken):
     # A new object runs in both realms, so only the types that the game never has in both are in the table.
     table['realms'] = {kind: REALMS[next(iter(names))] for kind, names in sorted(realms.items())
                        if len(names) == 1 and names <= {'Realm_Client', 'Realm_Server'}}
+    table['records'] = records_of(files, set(everywhere), {'VehicleEntityData', *parts, *used['vehicle']}.union(*parts.values()))
+
     return table
 
 

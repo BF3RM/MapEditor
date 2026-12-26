@@ -304,6 +304,11 @@ const routes: Record<number, { label: string; hint: string }> = {
 				get ownOnly() {
 					return !details.editor.source?.editsBelow;
 				}
+			},
+			recordAccess: {
+				get overridesOf() {
+					return details.editor.source!.overridesBehind;
+				}
 			}
 		};
 	}

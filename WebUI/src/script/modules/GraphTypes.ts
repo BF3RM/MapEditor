@@ -3,6 +3,9 @@ import type { RecordRef } from '@/script/modules/Gameplay';
 import { request } from '@/script/modules/Gameplay';
 import { signals } from '@/script/modules/Signals';
 import { asList } from '@/script/modules/VEXT';
+import Instance from '@/script/types/ebx/Instance';
+import { normalizeFieldName } from '@/script/types/ebx/Field';
+import type Partition from '@/script/types/ebx/Partition';
 import { newElementKey } from '@/script/modules/StructuralOverrides';
 import type { IEbxElement } from '@/script/modules/StructuralOverrides';
 
@@ -12,6 +15,8 @@ export type GraphPlace = 'level' | 'prefab' | 'object' | 'vehicle';
 export interface GraphTypeTable extends Record<GraphPlace, { used: string[]; others: string[] }> {
 	vehiclePart: Record<string, string[]>;
 	needs: Record<string, string[]>;
+	/** The types of the records that the game puts in a reference field or a list of them, by type and field. */
+	records: Record<string, Record<string, string[]>>;
 }
 
 export interface GraphType {
@@ -56,15 +61,61 @@ export function partTypes(above: string): GraphType[] {
 	return table ? choices(table.vehiclePart[above] || [], true) : [];
 }
 
-const instances: Record<string, Promise<EBX.JSON.Instance>> = {};
+/** The records that the author can add in a reference field or a list of them. `field` is as the page names it. */
+export function recordTypes(owner: string, field: string): GraphType[] {
+	const fields = (state.table && state.table.records[owner]) || {};
+	const name = Object.keys(fields).find((key) => normalizeFieldName(key) === field);
+	return name ? choices(fields[name], true) : [];
+}
+
+/** Objects of this type do not work without a value in this field. `field` is as the page names it. */
+export function isNeeded(owner: string, field: string): boolean {
+	const fields = (state.table && state.table.needs[owner]) || [];
+	return fields.some((key) => normalizeFieldName(key) === field);
+}
+
+interface NewValue {
+	/** For a type that references point at. */
+	instance?: EBX.JSON.Instance;
+	/** The fields of a struct. */
+	struct?: EBX.JSON.Instance['$fields'];
+}
+const newValues: Record<string, Promise<NewValue>> = {};
+
+function newValue(type: string): Promise<NewValue> {
+	if (!newValues[type]) {
+		newValues[type] = request<NewValue>('newInstance', { type });
+		newValues[type].catch(() => delete newValues[type]);
+	}
+	return newValues[type];
+}
 
 /** A new object of a type with its default values, as the inspector shows an instance. */
-export function newInstance(type: string): Promise<EBX.JSON.Instance> {
-	if (!instances[type]) {
-		instances[type] = request('newInstance', { type }).then(({ instance }) => instance);
-		instances[type].catch(() => delete instances[type]);
-	}
-	return instances[type];
+export async function newInstance(type: string): Promise<EBX.JSON.Instance> {
+	return (await newValue(type)).instance!;
+}
+
+/** A new object as the inspector shows it, with the guid that it has in the project. */
+export async function newObject(partition: Partition, type: string, guid: string): Promise<Instance> {
+	return Instance.fromJSON(partition, { ...(await newInstance(type)), $guid: guid });
+}
+
+/** The fields of a new struct, or null when the type is one that references point at. */
+export async function newStruct(type: string) {
+	return (await newValue(type)).struct || null;
+}
+
+/** An object of the level that a reference can point at. */
+export interface LoadedObject {
+	name: string;
+	type: string;
+	reference: RecordRef;
+}
+
+/** The loaded objects of a type and of those that extend it, and whether there are more. */
+export async function loadedObjects(type: string): Promise<{ objects: LoadedObject[]; isCut: boolean }> {
+	const { objects, isCut } = await request<{ objects: LoadedObject[]; isCut: boolean }>('loadedObjects', { type });
+	return { objects: asList(objects), isCut };
 }
 
 export async function objectExamples(type: string): Promise<ObjectExample[]> {

@@ -398,24 +398,17 @@ export function takeOut(recipe: IAssetRecipe, use: GameObject, member: IAssetMem
 	});
 }
 
-export interface AssetFieldValue {
-	type: string;
-	value: any;
-}
+export type AssetFields = NonNullable<IAssetMember['fields']>;
 
-/** Sets a member's initial value, or clears it when `leaf` is null. */
-export function setAssetField(recipe: IAssetRecipe, member: IAssetMember, field: string, leaf: AssetFieldValue | null) {
-	const old = member.fields && member.fields[field];
-	const set = (value: AssetFieldValue) => ({
-		op: 'setField',
-		key: member.key,
-		field,
-		type: value.type,
-		value: value.value
-	});
-	const clear = { op: 'clearField', key: member.key, field };
+/** Gives a member other initial values. `field` is the one that the author changed. */
+export function setAssetFields(recipe: IAssetRecipe, member: IAssetMember, fields: AssetFields, field: string) {
+	const old: AssetFields = member.fields || {};
+	const opsTo = (from: AssetFields, to: AssetFields) =>
+		[...new Set([...Object.keys(from), ...Object.keys(to)])]
+			.filter((name) => from[name] !== to[name])
+			.map((name) => ({ op: to[name] ? 'setField' : 'clearField', key: member.key, field: name, ...to[name] }));
 
-	execute(recipe, [leaf ? set(leaf) : clear], [old ? set(old) : clear], (leaf ? 'Set ' : 'Clear ') + field);
+	execute(recipe, opsTo(old, fields), opsTo(fields, old), (fields[field] ? 'Set ' : 'Clear ') + field);
 }
 
 // A known name reads better in the recipe and the bake. FieldId on the server hashes it back.

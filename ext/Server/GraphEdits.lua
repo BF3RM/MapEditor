@@ -29,6 +29,7 @@ local ROUTES = {
 
 function GraphEdits:__init()
 	GameplayEdits:AddOp('addObjects', function(...) return self:Add(...) end)
+	GameplayEdits:AddOp('addRecord', function(...) return self:AddRecord(...) end)
 	GameplayEdits:AddOp('removeObjects', function(...) return self:Remove(...) end)
 	GameplayEdits:AddOp('copyObjects', function(...) return self:Copy(...) end)
 	GameplayEdits:AddOp('changeWires', function(...) return self:ChangeWires(...) end)
@@ -162,6 +163,32 @@ function GraphEdits:Add(p_Op, p_Args)
 	local s_Ok, s_WireError = self:ChangeWires(p_Op, { vehicle = p_Args.vehicle, wires = s_Wires })
 
 	return s_Ok and { copies = s_Copies }, s_WireError
+end
+
+---{ vehicle, holder = the record that gets the new one, field, type, index = the zero-based place in a list, or nil }
+---@return table|nil result { copies = { new = guid } }, string|nil error
+function GraphEdits:AddRecord(p_Op, p_Args)
+	local s_Holder, s_Error = p_Op:Own(p_Args.vehicle, p_Args.holder)
+
+	if s_Holder == nil then
+		return nil, s_Error
+	end
+
+	local s_Record, s_AddError = m_New(p_Op, p_Args.vehicle, p_Args.type)
+
+	if s_Record == nil then
+		return nil, s_AddError
+	end
+
+	local s_Change, s_SetError
+
+	if p_Args.index ~= nil then
+		s_Change, s_SetError = p_Op:Insert(s_Holder, p_Args.field, s_Record, p_Args.index)
+	else
+		s_Change, s_SetError = p_Op:Set(s_Holder, p_Args.field, s_Record)
+	end
+
+	return s_Change and { copies = { new = s_Record.instance } }, s_SetError
 end
 
 ---The records that the author means, with everything below them.

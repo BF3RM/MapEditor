@@ -35,6 +35,9 @@
 					@input="onChangeValue(field.name, $event)"
 					:instance="instance"
 					:reference="reference"
+					:newRecord="newRecord"
+					@open="isAdding = true"
+					@close="isAdding = false"
 					:overrides="getOverrides()"
 					:enumType="enumType || undefined"
 					:axes="channels ? ['R', 'G', 'B', 'A'] : undefined"
@@ -74,34 +77,22 @@ import Vec4Control from '@/script/components/controls/Vec4Control.vue';
 import GuidControl from '@/script/components/controls/GuidControl.vue';
 import Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
+import { isEmptyReference } from '@/script/modules/GameplayRecords';
+import { NUMBER_TYPES } from '@/script/modules/ListValues';
 import { propertyHelp } from '@/script/modules/PropertyHelp';
-import { fieldStep, IEbxRecordDraft, isRecord, withSteps } from '@/script/modules/StructuralOverrides';
+import {
+	fieldStep,
+	IEbxElement,
+	IEbxRecordDraft,
+	isNewRecord,
+	isRecord,
+	withSteps
+} from '@/script/modules/StructuralOverrides';
 
 // Frostbite scalar type-names. The live VEXT serializer emits engine names
 // (Uint32, Float32, Int64, CString, ...) while the old webx JSON used pipeline
 // names (Single, Int32, UInt32, String). Handle BOTH so scalars never fall through
 // to ObjectProperty (which would iterate a string's characters / render a number blank).
-const NUMBER_TYPES = new Set([
-	'Single',
-	'Double',
-	'Float8',
-	'Float16',
-	'Float32',
-	'Float64',
-	'Int8',
-	'Int16',
-	'Int32',
-	'Int64',
-	'Uint8',
-	'Uint16',
-	'Uint32',
-	'Uint64',
-	'UInt16',
-	'UInt32',
-	'UInt64',
-	'SByte',
-	'Byte'
-]);
 const STRING_TYPES = new Set(['String', 'CString']);
 const BOOL_TYPES = new Set(['Boolean', 'Bool']);
 // Fields Frostbite declares as a plain integer but which hold an enum. WebX types
@@ -118,6 +109,28 @@ const REVERT_ICON = require('@/icons/editor/new/revert.svg');
 const INLINE_TYPES = new Set([...NUMBER_TYPES, ...STRING_TYPES, ...BOOL_TYPES, 'Guid']);
 // Full-width label-above-control row (grouped vector/transform editors).
 const WIDE_TYPES = new Set(['Vec2', 'Vec3', 'Vec4', 'LinearTransform']);
+
+// A new loader makes the control again, and the author loses the focus.
+const loadArray = () => import('./ArrayProperty.vue');
+const loadReference = () => import('./ReferenceProperty.vue');
+const loadEnum = () => import('./EnumProperty.vue');
+const loadObject = () => import('./ObjectProperty.vue');
+
+const CONTROLS: Record<string, typeof Vue> = {
+	Vec2: Vec2Control,
+	Vec3: Vec3Control,
+	Vec4: Vec4Control,
+	LinearTransform: LinearTransformControl,
+	Guid: GuidControl
+};
+
+// The server left the value unread on purpose (see Field.parseValue, $unread).
+const UnreadField = Vue.extend({
+	render(h) {
+		const title = 'Not shown, because reading it can crash the server';
+		return h('span', { class: 'unread-field', attrs: { title } }, 'not read');
+	}
+});
 
 // A value shown as text. The label tells the lines of a transform apart.
 interface PlainLine {
@@ -154,8 +167,8 @@ function transformLines(transform: any): PlainLine[] {
 
 export default Vue.extend({
 	name: 'Property',
-	// readOnly shows values as text instead of controls. ownOnly keeps the data behind references, components and set
-	// references as they are. Absent where every field can change.
+	// readOnly shows values as text instead of controls. ownOnly keeps the data behind references and components as
+	// they are. Absent where every field can change.
 	inject: {
 		propertyAccess: {
 			default: () => ({ readOnly: false, ownOnly: false })
@@ -197,6 +210,11 @@ export default Vue.extend({
 			},
 			required: false
 		}
+	},
+	data() {
+		return {
+			isAdding: false
+		};
 	},
 	methods: {
 		valueLines(value: any): PlainLine[] {
@@ -258,24 +276,30 @@ export default Vue.extend({
 		reference(): Reference | null {
 			const value: any = this.field.value;
 			const set: any = this.overrides;
-			const isSet = set && typeof set.partition === 'string' && typeof set.instance === 'string';
-			return isSet && value instanceof Reference ? new Reference(set.partition, set.instance) : value;
+			if (this.newRecord) return null;
+			if (!set || !set.instance) return value;
+			return isEmptyReference(set) ? null : new Reference(set.partition, set.instance);
+		},
+		/** What the author made for this reference field. */
+		newRecord(): IEbxElement | null {
+			const values: any[] = [this.overrides, this.field.value];
+			return values.find(isNewRecord) || null;
+		},
+		holdsReference(): boolean {
+			const { value, type } = this.field;
+			return value instanceof Reference || isNewRecord(value) || (value === null && type !== 'LinearTransform');
 		},
 		// Nothing to show, and nothing to add here.
 		isEmpty(): boolean {
 			const value: any = this.field.value;
-			if (Array.isArray(value)) {
-				const canAdd =
-					this.field.name === 'components' && !this.isReadOnly && !(this as any).propertyAccess.ownOnly;
-				return !value.length && !canAdd;
-			}
-			return value === null && this.field.type !== 'LinearTransform';
+			if (Array.isArray(value)) return !value.length && !this.overrides && this.isReadOnly;
+			return this.holdsReference && !this.reference && !this.newRecord;
 		},
 		// Text in place of a control: a value nobody can edit here, or nothing to show.
 		plainLines(): PlainLine[] | null {
 			const value: any = this.field.value;
 			const type = this.field.type;
-			if (this.isEmpty) {
+			if (this.isEmpty && this.isReadOnly) {
 				return [
 					Array.isArray(value)
 						? { text: 'Empty', hint: type + '[]', faint: true }
@@ -332,10 +356,10 @@ export default Vue.extend({
 		//   wide      -> label above a full-width control (Vec3 / LinearTransform)
 		//   container -> label above an indented, nested block (arrays, refs, structs)
 		rowKind(): string {
-			if (this.isEmpty) {
+			if (this.isEmpty && !this.isAdding) {
 				return 'inline';
 			}
-			if (Array.isArray(this.field.value) || this.field.isReference()) {
+			if (Array.isArray(this.field.value) || this.holdsReference) {
 				return 'container';
 			}
 			if (this.field.isEnum()) {
@@ -349,60 +373,19 @@ export default Vue.extend({
 			}
 			return 'container';
 		},
-		propertyComponent() {
-			if (Array.isArray(this.field.value)) {
-				return () => import('./ArrayProperty.vue');
-			} else if (this.field.isReference()) {
-				return () => import('./ReferenceProperty.vue');
-			}
-
-			const type: any = async () => {
-				// Enums first: their $type is the enum's own name, so it must not be
-				// mistaken for an unknown struct and fall through to ObjectProperty.
-				if (this.field.isEnum() || this.enumType) {
-					return import('./EnumProperty.vue');
-				}
-				switch (this.field.type) {
-					case 'Vec2':
-						return Vec2Control;
-					case 'Vec3':
-						return Vec3Control;
-					case 'Vec4':
-						return Vec4Control;
-					case 'LinearTransform':
-						// null = the server left it unread on purpose (see Field.parseValue, $unread).
-						if (this.field.value == null) {
-							return {
-								render(h: any) {
-									return h(
-										'span',
-										{
-											class: 'unread-field',
-											attrs: { title: 'Not shown, because reading it can crash the server' }
-										},
-										'not read'
-									);
-								}
-							};
-						}
-						return LinearTransformControl;
-					case 'Boolean':
-					case 'Bool':
-						return BoolControl;
-					case 'Guid':
-						return GuidControl;
-				}
-				if (STRING_TYPES.has(this.field.type)) {
-					return StringControl;
-				}
-				if (NUMBER_TYPES.has(this.field.type)) {
-					return NumberControl;
-				}
-				// Unknown / composite type -> generic nested key/value renderer.
-				return import('./ObjectProperty.vue');
-			};
-
-			return type;
+		propertyComponent(): any {
+			const { type, value } = this.field;
+			if (Array.isArray(value)) return loadArray;
+			if (this.holdsReference) return loadReference;
+			// Enums first: their type is the enum's own name, so it must not be taken for an unknown struct.
+			if (this.field.isEnum() || this.enumType) return loadEnum;
+			if (type === 'LinearTransform' && !value) return UnreadField;
+			if (type in CONTROLS) return CONTROLS[type];
+			if (STRING_TYPES.has(type)) return StringControl;
+			if (BOOL_TYPES.has(type)) return BoolControl;
+			if (NUMBER_TYPES.has(type)) return NumberControl;
+			// A struct: its fields below its name.
+			return loadObject;
 		},
 		help(): string {
 			return propertyHelp(this.field.name, this.field.declaringType);

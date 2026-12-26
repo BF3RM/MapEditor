@@ -147,6 +147,8 @@ function GameplayCatalog:_Serve(p_Message)
 		return GraphObjects:NewInstance(p_Message.type)
 	elseif p_Message.op == 'examples' then
 		return GraphObjects:Examples(p_Message.type)
+	elseif p_Message.op == 'loadedObjects' then
+		return GraphObjects:Loaded(p_Message.type)
 	end
 
 	return { error = 'Unknown gameplay op: ' .. tostring(p_Message.op) }

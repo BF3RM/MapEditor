@@ -933,6 +933,11 @@ local function m_Normalize(p_Target, p_Value)
 			return nil, s_Error
 		end
 
+		-- A new record stays a description, because every write makes it again.
+		if s_Value ~= nil and type(p_Value) == 'table' and p_Value.type ~= nil then
+			return p_Value
+		end
+
 		return m_Encode(p_Target, s_Value)
 	end
 

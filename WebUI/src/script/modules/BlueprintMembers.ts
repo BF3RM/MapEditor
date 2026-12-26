@@ -10,8 +10,9 @@ import Field from '@/script/types/ebx/Field';
 import Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
 import { GameObject } from '@/script/types/GameObject';
-import SetEBXFieldCommand, { dropEdit, IEbxEdit, recordEdit } from '@/script/commands/SetEBXFieldCommand';
+import SetEBXFieldCommand, { dropEdits, IEbxEdit, recordEdit } from '@/script/commands/SetEBXFieldCommand';
 import { BlueprintConnection, NewConnection, addEdit, removeEdit } from '@/script/modules/BlueprintConnections';
+import { newObject } from '@/script/modules/GraphTypes';
 import { isPrintable } from '@/script/modules/Utils';
 import { addRecord, IEbxElement, IEbxRecord, removeRecord } from '@/script/modules/StructuralOverrides';
 
@@ -24,6 +25,8 @@ export interface BlueprintMember {
 	removed: boolean;
 	/** The add record of an added component: removing it drops this record. */
 	addRecord?: IEbxRecord;
+	/** An added component with the default values of its type. */
+	instance?: Instance;
 }
 
 export interface BlueprintMembers {
@@ -114,7 +117,8 @@ export async function readMembers(gameObject: GameObject): Promise<BlueprintMemb
 				instanceGuid: guid.toUpperCase(),
 				added: true,
 				removed: false,
-				addRecord: record
+				addRecord: record,
+				instance: await newObject(partition!._data, type, guid)
 			});
 		}
 	}
@@ -168,10 +172,10 @@ export async function removeMembers(
 	wires: BlueprintConnection[] = []
 ) {
 	await readRoot(gameObject);
-	const edits = members.map((member) =>
+	const edits = members.flatMap((member) =>
 		member.addRecord
-			? dropEdit(gameObject, member.addRecord.id)
-			: recordEdit(gameObject, removeRecord(componentsPath, member.instanceGuid))
+			? dropEdits(gameObject, member.addRecord)
+			: [recordEdit(gameObject, removeRecord(componentsPath, member.instanceGuid))]
 	);
 
 	const name = members.length === 1 ? members[0].typeName : members.length + ' components';

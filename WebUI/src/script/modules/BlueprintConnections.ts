@@ -419,11 +419,18 @@ function instancePath(ebx: BlueprintEbx, instanceGuid: string): PathStep[] | nul
 
 /**
  * Edit a field of one instance in the placed object's blueprint. `draft` is the record an
- * Inspector/EBXComponents property emits for that instance.
+ * Inspector/EBXComponents property emits for that instance. `added` is the add record of a component that the
+ * author added.
  */
-export async function setInstanceField(gameObject: GameObject, instanceGuid: string, draft: IEbxRecordDraft) {
-	const ebx = await readBlueprint(gameObject);
-	const path = instancePath(ebx, instanceGuid);
+export async function setInstanceField(
+	gameObject: GameObject,
+	instanceGuid: string,
+	draft: IEbxRecordDraft,
+	added?: IEbxRecord
+) {
+	const path = added
+		? [...added.path, { guid: added.element!.guid }]
+		: instancePath(await readBlueprint(gameObject), instanceGuid);
 	if (path === null) {
 		throw new Error('Instance ' + instanceGuid + ' is not reachable from the blueprint');
 	}

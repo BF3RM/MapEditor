@@ -54,7 +54,7 @@ export function fieldAt(instance: Instance, path: string): Field<any> | undefine
 	return field;
 }
 
-function refValue(reference: Reference): RefValue {
+export function refValue(reference: Reference): RefValue {
 	return {
 		partition: reference.partitionGuid.toString().toLowerCase(),
 		instance: reference.instanceGuid.toString().toLowerCase()

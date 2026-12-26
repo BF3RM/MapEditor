@@ -27,6 +27,14 @@ export function dropEdit(object: GameObject, id: string): IEbxEdit {
 	return { id, record: null, expect: object.overrides[id] || null };
 }
 
+/** The edits that drop `record` of `object`, for an added element with the values set in it. */
+export function dropEdits(object: GameObject, record: IEbxRecord): IEbxEdit[] {
+	const guid = record.element?.guid;
+	const isBelow = ({ path }: IEbxRecord) => path.some((step) => typeof step === 'object' && step.guid === guid);
+	const below = Object.values(object.overrides).filter(isBelow);
+	return [...below, record].map(({ id }) => dropEdit(object, id));
+}
+
 // Several edits are one step: the ext applies all of them or refuses the command.
 export default class SetEBXFieldCommand extends Command {
 	// The edits of the tick merged in last: the ext holds the tick before it, not `edits[0].expect`.

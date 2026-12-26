@@ -9,7 +9,8 @@
  */
 import Vue from 'vue';
 import { onGameplayPush, request } from '@/script/modules/Gameplay';
-import { IEbxElement } from '@/script/modules/StructuralOverrides';
+import { fieldText, withField } from '@/script/modules/LevelFields';
+import { IEbxElement, PathStep } from '@/script/modules/StructuralOverrides';
 import { errorText } from '@/script/modules/Utils';
 import { asList, inEngine, ReplyError } from '@/script/modules/VEXT';
 import ServerEditCommand, { settleServerEdits } from '@/script/commands/ServerEditCommand';
@@ -560,9 +561,10 @@ export function removeLevelObjects(owner: LevelOwnerRef, ids: string[]) {
 	}));
 }
 
-/** Sets one field of an added object. field is a name, or names with dots for a value inside a struct. */
-export function setLevelObjectField(owner: LevelOwnerRef, id: string, field: string, value: any) {
+/** Sets one field of an added object. */
+export function setLevelObjectField(owner: LevelOwnerRef, id: string, path: PathStep[], value: any) {
 	const set = (object: IEbxElement) =>
-		object.guid.toLowerCase() === id ? { ...object, fields: { ...object.fields, [field]: { value } } } : object;
+		object.guid.toLowerCase() === id ? { ...object, fields: withField(object.fields, path, { value }) } : object;
+	const field = fieldText(path);
 	return change(owner, 'Edit ' + field, (now) => ({ ...now, objects: now.objects.map(set) }), id + '/' + field);
 }

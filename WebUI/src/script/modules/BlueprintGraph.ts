@@ -192,7 +192,7 @@ export function components(ebx: BlueprintEbx, members: BlueprintMember[] = []): 
 				name: friendlyType(member.typeName),
 				typeName: member.typeName,
 				partitionGuid,
-				instance: null,
+				instance: member.instance || null,
 				nested: null,
 				drawnUnwired: true
 			});
@@ -858,7 +858,13 @@ function pathAt(ebx: BlueprintEbx, path: PathStep[], instanceGuid: string): Path
 			return path.slice(i);
 		}
 
-		const value = stepValue(fields, path[i]);
+		// The blueprint does not have an object that the author added.
+		const step = path[i];
+		if (typeof step === 'object' && idOf(step.guid) === instanceGuid) {
+			return path.slice(i + 1);
+		}
+
+		const value = stepValue(fields, step);
 		if (value instanceof Reference) {
 			const instance =
 				idOf(value.partitionGuid) === partitionGuid && ebx.partition.getInstance(value.instanceGuid);
@@ -888,9 +894,8 @@ export function instanceEdits(ebx: BlueprintEbx, records: IEbxRecord[], instance
 	});
 }
 
-// The blueprint's shared records and the object's own records of one instance, the object's last.
-export function instanceOverrides(ebx: BlueprintEbx, records: IEbxRecord[], instanceGuid: string): any {
-	const out: any = {};
+// The blueprint's shared records and the object's own records of one instance, the object's last, on top of `out`.
+export function instanceOverrides(ebx: BlueprintEbx, records: IEbxRecord[], instanceGuid: string, out: any = {}): any {
 	for (const record of records) {
 		const path = pathAt(ebx, record.path, instanceGuid);
 		if (path && path.length) {

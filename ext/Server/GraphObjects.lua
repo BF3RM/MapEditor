@@ -4,16 +4,55 @@ GraphObjects = class 'GraphObjects'
 
 local EbxEdits = require '__shared/EbxEdits'
 
----A new record of a type with its default values, as the inspector shows an instance.
----@return table result { instance } or { error }
+-- A type such as DataContainer has so many objects that the server would stand still for minutes.
+local MAX_LOADED = 5000
+
+---A new value of a type with its default values, as the inspector shows it.
+---@return table result { instance } for a type that references point at, { struct }, or { error }
 function GraphObjects:NewInstance(p_Type)
 	local s_Constructor = _G[tostring(p_Type)]
 
-	if s_Constructor == nil or s_Constructor.typeInfo == nil or not EbxEdits.IsA(s_Constructor.typeInfo, 'DataContainer') then
+	if s_Constructor == nil or s_Constructor.typeInfo == nil then
 		return { error = 'There is no type ' .. tostring(p_Type) }
+	elseif EbxEdits.IsA(s_Constructor.typeInfo, 'DataContainer') then
+		return { instance = PartitionSerializer:_SerializeInstance(AssetFactory:NewComponent(p_Type)) }
 	end
 
-	return { instance = PartitionSerializer:_SerializeInstance(AssetFactory:NewComponent(p_Type)) }
+	return { struct = PartitionSerializer:_SerializeFields(s_Constructor(), s_Constructor.typeInfo, 0) }
+end
+
+local function m_NameOf(p_Partition)
+	return p_Partition.name:lastSegment()
+end
+
+---The loaded objects that a reference field of a type can point at.
+---@return table result { objects = { name, type, reference }[], isCut = whether the level has more }
+function GraphObjects:Loaded(p_Type)
+	local s_Objects, s_Keys = {}, {}
+
+	local function CollectAll()
+		for _, l_Partition in pairs(PartitionSerializer.m_Partitions) do
+			for _, l_Object in ipairs(l_Partition:GetInstancesByType({ p_Type })) do
+				if #s_Objects == MAX_LOADED then
+					return false
+				end
+
+				local s_Object = { name = m_NameOf(l_Partition), type = l_Object.typeInfo.name, reference = EbxEdits.Reference(l_Object) }
+				s_Keys[s_Object] = s_Object.name .. s_Object.type .. s_Object.reference.instance
+				table.insert(s_Objects, s_Object)
+			end
+		end
+
+		return true
+	end
+
+	local s_IsCut = not CollectAll()
+
+	table.sort(s_Objects, function(a, b)
+		return s_Keys[a] < s_Keys[b]
+	end)
+
+	return { objects = s_Objects, isCut = s_IsCut }
 end
 
 ---What the objects of a type in this level have in the fields that a new one needs, each combination once.
@@ -46,7 +85,7 @@ function GraphObjects:Examples(p_Type)
 
 	for _, l_Partition in pairs(PartitionSerializer.m_Partitions) do
 		for _, l_Object in ipairs(l_Partition:GetInstancesByType({ p_Type })) do
-			Add(EbxEdits.Typed(l_Object), l_Partition.name:lastSegment())
+			Add(EbxEdits.Typed(l_Object), m_NameOf(l_Partition))
 		end
 	end
 

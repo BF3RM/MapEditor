@@ -4,9 +4,16 @@
  * The server keeps them with the gameplay edits (ext/Server/GameplayEdits.lua, kind 'level'). They reach the game only
  * through a project build. A placed object keeps its edits on its GameObject instead.
  */
-import { clearError, gameplay, keysOf, loadChanges, runOp, showError } from '@/script/modules/Gameplay';
+import { clearError, gameplay, isPart, keysOf, loadChanges, runOp, showError } from '@/script/modules/Gameplay';
 import { BlueprintComponent, partitionPath } from '@/script/modules/BlueprintGraph';
-import { addToTree, IEbxElement, IEbxRecord, IEbxRecordDraft, PathStep } from '@/script/modules/StructuralOverrides';
+import {
+	addToTree,
+	IEbxElement,
+	IEbxRecord,
+	IEbxRecordDraft,
+	isNewRecord,
+	PathStep
+} from '@/script/modules/StructuralOverrides';
 import { errorText } from '@/script/modules/Utils';
 import { inEngine } from '@/script/modules/VEXT';
 import { normalizeFieldName } from '@/script/types/ebx/Field';
@@ -109,4 +116,36 @@ export function objectOverrides(fields: IEbxElement['fields'] = {}): any {
 		addToTree(out, fieldPath(field), { op: 'set', value } as IEbxRecord);
 	}
 	return out;
+}
+
+/** A copy of `value` with `part` at the path. A step counts the elements of a list from one. */
+export function withPart(value: any, path: PathStep[], part: any): any {
+	if (!path.length) return part;
+	if (isNewRecord(value)) return { ...value, fields: withField(value.fields, path, { value: part }) };
+	const [step, ...rest] = path;
+	const list = Array.isArray(value);
+	let key: string | number = typeof step === 'object' ? step.index! : step;
+	if (list) key = Number(key) - 1;
+	// The server names the fields of a struct as the game does.
+	else key = Object.keys(value).find((name) => name.toLowerCase() === String(key).toLowerCase()) || key;
+	const copy = list ? value.slice() : { ...value };
+	copy[key] = withPart(value[key], rest, part);
+	return copy;
+}
+
+/** `fields` of an object with the entry at the path in place of everything below it. */
+export function withField<T extends { value: any }>(
+	fields: Record<string, T>,
+	path: PathStep[],
+	entry: T
+): Record<string, T> {
+	const text = fieldText(path);
+	const holder = Object.keys(fields).find((name) => isPart(text, name));
+	if (holder) {
+		const depth = holder.split(/[.[]/).length;
+		const value = withPart(fields[holder].value, path.slice(depth), entry.value);
+		return { ...fields, [holder]: { ...fields[holder], value } };
+	}
+	const kept = Object.entries(fields).filter(([name]) => !isPart(name, text));
+	return { ...Object.fromEntries(kept), [text]: entry };
 }

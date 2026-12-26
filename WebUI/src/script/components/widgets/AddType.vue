@@ -1,6 +1,6 @@
 <template>
 	<div class="add-type">
-		<span class="add-button" @click="isOpen ? close() : open()">{{ isOpen ? 'Cancel' : label }}</span>
+		<span v-if="label" class="add-button" @click="isOpen ? close() : open()">{{ isOpen ? 'Cancel' : label }}</span>
 		<div v-if="isOpen" class="picker">
 			<Search v-model="query" :placeholder="needy ? 'Search ' + needy.needs.join(' and ') : 'Search types'" />
 			<div class="choices">
@@ -17,9 +17,12 @@
 						<span class="faint">{{ choice.note }}</span>
 					</div>
 				</template>
-				<div v-if="!listed.length" class="faint">{{ needy && !query ? emptyText : 'No match' }}</div>
+				<div v-if="!listed.length" class="faint">{{ choices.length ? 'No match' : emptyText }}</div>
 				<div v-if="matches.length > listed.length" class="faint">
 					{{ matches.length - listed.length }} more. Type to narrow the list.
+				</div>
+				<div v-if="!needy && isCut" class="faint">
+					Only {{ objects.length }} objects of this level are listed
 				</div>
 			</div>
 		</div>
@@ -30,7 +33,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import Search from '@/script/components/widgets/Search.vue';
 import { friendlyType } from '@/script/modules/BlueprintGraph';
-import { GraphType, ObjectExample, objectExamples } from '@/script/modules/GraphTypes';
+import { GraphType, LoadedObject, ObjectExample, loadedObjects, objectExamples } from '@/script/modules/GraphTypes';
 import { errorText, matcher } from '@/script/modules/Utils';
 
 interface Choice {
@@ -54,13 +57,18 @@ function numbered(choices: Choice[]): Choice[] {
 	});
 }
 
-/** A button that asks for the type of a new object, and for the values that the type needs. Emits add with both. */
+/**
+ * A button that asks for the type of a new object, and for the values that the type needs. Emits add with both. With
+ * `loaded` it also lists the objects of the level that a field of this type can have, and emits choose with a reference.
+ * Without a label it has no button and is open.
+ */
 @Component({ components: { Search } })
 export default class AddType extends Vue {
 	@Prop({ required: true }) types!: GraphType[];
 	@Prop({ default: 'Add' }) label!: string;
 	/** What the heading above the types says that the game does not have here. */
 	@Prop({ default: '' }) place!: string;
+	@Prop({ default: '' }) loaded!: string;
 
 	isOpen = false;
 	query = '';
@@ -68,27 +76,59 @@ export default class AddType extends Vue {
 	needy: GraphType | null = null;
 	examples: ObjectExample[] = [];
 	emptyText = '';
+	objects: LoadedObject[] = [];
+	isCut = false;
 
-	open() {
+	created() {
+		if (!this.label) this.open();
+	}
+
+	async open() {
 		this.isOpen = true;
 		this.query = '';
 		this.needy = null;
+		this.emptyText = this.loaded ? 'Loading' : 'Nothing can be added here';
+		this.$emit('open');
+		if (!this.loaded) return;
+		try {
+			const { objects, isCut } = await loadedObjects(this.loaded);
+			this.objects = Object.freeze(objects) as LoadedObject[];
+			this.isCut = isCut;
+			this.emptyText = 'This level has none';
+		} catch (error) {
+			this.emptyText = errorText(error);
+		}
 	}
 
 	close() {
 		this.isOpen = false;
+		this.$emit('close');
+	}
+
+	private get newObjects(): Choice[] {
+		return this.types.map((choice) => ({
+			key: choice.type,
+			name: friendlyType(choice.type),
+			note: choice.needs.length ? 'Needs ' + choice.needs.join(' and ') : '',
+			group: this.loaded ? 'New' : choice.isUsed ? undefined : 'Not used in stock ' + this.place,
+			pick: () => this.pickType(choice)
+		}));
+	}
+
+	private get loadedObjects(): Choice[] {
+		return numbered(
+			this.objects.map(({ name, type, reference }) => ({
+				key: reference.instance,
+				name,
+				note: friendlyType(type),
+				group: 'In this level',
+				pick: () => this.choose(reference)
+			}))
+		);
 	}
 
 	get choices(): Choice[] {
-		if (!this.needy) {
-			return this.types.map((choice) => ({
-				key: choice.type,
-				name: friendlyType(choice.type),
-				note: choice.needs.length ? 'Needs ' + choice.needs.join(' and ') : '',
-				group: choice.isUsed ? undefined : 'Not used in stock ' + this.place,
-				pick: () => this.pickType(choice)
-			}));
-		}
+		if (!this.needy) return [...this.newObjects, ...this.loadedObjects];
 		const { type } = this.needy;
 		return numbered(
 			this.examples.map(({ name, about, values }, i) => ({
@@ -125,6 +165,11 @@ export default class AddType extends Vue {
 		} catch (error) {
 			this.emptyText = errorText(error);
 		}
+	}
+
+	choose(reference: LoadedObject['reference']) {
+		this.close();
+		this.$emit('choose', reference);
 	}
 
 	add(type: string, values: ObjectExample['values']) {

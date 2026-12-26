@@ -78,9 +78,10 @@ import { Component } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
 import { GameObject } from '@/script/types/GameObject';
-import SetEBXFieldCommand, { dropEdit } from '@/script/commands/SetEBXFieldCommand';
+import SetEBXFieldCommand, { dropEdits } from '@/script/commands/SetEBXFieldCommand';
+import { isNewRecord } from '@/script/modules/StructuralOverrides';
 import ApplyBlueprintOverridesCommand from '@/script/commands/ApplyBlueprintOverridesCommand';
-import { fixed } from '@/script/modules/Utils';
+import { fixed, plural } from '@/script/modules/Utils';
 
 const REVERT_ICON = require('@/icons/editor/new/revert.svg');
 
@@ -160,6 +161,8 @@ export default class OverridesComponent extends EditorComponent {
 					.map((k) => this.formatVal(v[k]))
 					.join(', ');
 			}
+			if (Array.isArray(v)) return plural(v.length, 'element');
+			if (isNewRecord(v)) return 'New ' + v.type;
 			return JSON.stringify(v);
 		}
 		return String(v);
@@ -175,8 +178,9 @@ export default class OverridesComponent extends EditorComponent {
 	// Drops the record: the field goes back to the blueprint value, an add or remove is undone.
 	onRevert(o: { id: string }) {
 		const object = this.selectedGameObject;
-		if (!object || !object.overrides[o.id]) return;
-		window.editor.execute(new SetEBXFieldCommand(object.guid, [dropEdit(object, o.id)], 'Undo local change'));
+		const record = object && object.overrides[o.id];
+		if (!record) return;
+		window.editor.execute(new SetEBXFieldCommand(object!.guid, dropEdits(object!, record), 'Undo local change'));
 		this.$forceUpdate();
 	}
 }

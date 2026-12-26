@@ -17,7 +17,7 @@ import {
 	removeAssetMembers,
 	rewireAssetConnection,
 	rootIdOf,
-	setAssetField
+	setAssetFields
 } from '@/script/modules/BlueprintAssets';
 import {
 	BlueprintConnection,
@@ -77,7 +77,8 @@ import {
 	levelOverrides,
 	objectOverrides,
 	setLevelField,
-	unfitLevelFields
+	unfitLevelFields,
+	withField
 } from '@/script/modules/LevelFields';
 import { focusConnections, readLevelGraph } from '@/script/modules/LevelGraph';
 import { isStock, newElementKey } from '@/script/modules/StructuralOverrides';
@@ -206,6 +207,9 @@ export class GraphSource {
 	overridesOf(_id: string): any {
 		return {};
 	}
+
+	/** The edited values of the data behind a reference, where that data has edits of its own. */
+	readonly overridesBehind: ((reference: RecordRef) => any) | null = null;
 
 	/** Why the values of an object cannot change, or ''. */
 	fieldProblem(_component: BlueprintComponent): string {
@@ -497,7 +501,7 @@ export class LevelSource extends GraphSource {
 
 	async setField(component: BlueprintComponent, draft: IEbxRecordDraft) {
 		if (this.holds(component.id)) {
-			await setLevelObjectField(this.owner, component.id, fieldText(draft.path), draft.value);
+			await setLevelObjectField(this.owner, component.id, draft.path, draft.value);
 		} else {
 			await setLevelField(component, draft);
 		}
@@ -636,8 +640,11 @@ export class PrefabSource extends GraphSource {
 
 	async setField(component: BlueprintComponent, draft: IEbxRecordDraft) {
 		const type = component.instance!.fields[String(draft.path[0])].type;
-		const leaf = isStock(draft) ? null : { type, value: draft.value };
-		setAssetField(this.recipe!, memberOf(this.recipe!, component.id)!, fieldText(draft.path), leaf);
+		const member = memberOf(this.recipe!, component.id)!;
+		const field = fieldText(draft.path);
+		const fields = withField(member.fields || {}, draft.path, { type, value: draft.value });
+		if (isStock(draft)) delete fields[field];
+		setAssetFields(this.recipe!, member, fields, field);
 	}
 }
 
@@ -691,8 +698,12 @@ export class PlacementSource extends GraphSource {
 		return this.members.members.find((m) => !m.removed && idOf(m.instanceGuid) === id);
 	}
 
+	private addedFields(id: string) {
+		return this.member(id)?.addRecord?.element?.fields;
+	}
+
 	overridesOf(id: string) {
-		return instanceOverrides(this.ebx!, this.records, id);
+		return instanceOverrides(this.ebx!, this.records, id, objectOverrides(this.addedFields(id)));
 	}
 
 	hintOf(component: BlueprintComponent) {
@@ -723,8 +734,10 @@ export class PlacementSource extends GraphSource {
 
 	protected valuesOf({ id }: BlueprintComponent) {
 		const edits = instanceEdits(this.ebx!, this.records, id);
-		const added = this.member(id)?.addRecord?.element?.fields;
-		return { ...added, ...Object.fromEntries(edits.map(({ path, value }) => [fieldText(path), { value }])) };
+		return {
+			...this.addedFields(id),
+			...Object.fromEntries(edits.map(({ path, value }) => [fieldText(path), { value }]))
+		};
 	}
 
 	async paste(clip: GraphClip) {
@@ -762,6 +775,8 @@ export class PlacementSource extends GraphSource {
 	}
 
 	async setField(component: BlueprintComponent, draft: IEbxRecordDraft) {
-		await setInstanceField(this.object, component.id, draft);
+		const given = this.addedFields(component.id)?.[fieldText(draft.path)];
+		const edit = given ? { ...draft, stock: given.value } : draft;
+		await setInstanceField(this.object, component.id, edit, this.member(component.id)?.addRecord);
 	}
 }
