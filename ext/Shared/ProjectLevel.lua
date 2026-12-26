@@ -309,7 +309,7 @@ function ProjectLevel.SetWeaponMenu(p_Weapons)
 	end
 end
 
--- The engine disconnects a player who sends more choices, and one of the message is that of the soldier.
+-- The game disconnects a player who sends more than 37 choices, and one of them is that of the soldier.
 local MAX_VEHICLE_CHOICES = 36
 
 -- The upgrade tables that SetUpgradeTables gave the teams, as strings of their guids.
