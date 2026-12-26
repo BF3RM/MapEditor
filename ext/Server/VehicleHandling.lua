@@ -70,8 +70,6 @@ local SETTINGS = {
 	boat = { { 'topSpeed', 'glide' }, { 'toSpeed', 'thrust' }, { 'turning', 'rudder' } },
 	rotor = { { 'topSpeed', 'push' }, { 'climb', 'lift' }, { 'yawRate', 'tail' } },
 	jet = { { 'topSpeed', 'thrust' }, { 'pitchRate', 'elevator' } },
-	-- VehicleHover calculates its own.
-	hover = {},
 	fixed = {},
 }
 
@@ -90,10 +88,6 @@ end
 ---@param p_Blueprint VehicleBlueprint
 ---@return string kind 'wheels', 'tracks', 'rotor', 'jet', 'boat', 'hover', or 'fixed' for one that a player cannot move
 function VehicleHandling.KindOf(p_Blueprint)
-	if VehicleHover:Records(EbxEdits.Reference(p_Blueprint)) ~= nil then
-		return 'hover'
-	end
-
 	local s_Found = {}
 
 	m_EachComponent(VehicleEntityData(p_Blueprint.object).components, function(p_Component)
@@ -108,6 +102,8 @@ function VehicleHandling.KindOf(p_Blueprint)
 				s_Found[s_Config.isWaterJetEngine and 'boat' or 'jet'] = true
 			elseif s_Config:Is('PropellerEngineConfigData') and s_Config.rotorConfig ~= nil then
 				s_Found.rotor = true
+			elseif s_Config:Is('PropellerEngineConfigData') and s_Config.propellerType == PropellerType.PropellerType_Rotor then
+				s_Found.hover = true
 			end
 		end
 	end)
@@ -117,7 +113,7 @@ function VehicleHandling.KindOf(p_Blueprint)
 		return s_Found.tracks and 'tracks' or 'wheels'
 	end
 
-	return s_Found.jet and 'jet' or s_Found.rotor and 'rotor' or s_Found.boat and 'boat' or 'fixed'
+	return s_Found.jet and 'jet' or s_Found.rotor and 'rotor' or s_Found.boat and 'boat' or s_Found.hover and 'hover' or 'fixed'
 end
 
 -- ---------------------------------------------------------------------------------------------

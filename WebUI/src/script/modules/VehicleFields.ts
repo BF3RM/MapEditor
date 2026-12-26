@@ -329,11 +329,7 @@ export function handlingSettings(model: VehicleModel): VehicleSetting[] {
 			min: 50,
 			max: 60000,
 			hint: 'The game uses lower weights than real vehicles have.'
-		})
-	];
-	// The rest decides how it hovers, and the settings of the page write it.
-	if (model.kind === 'hover') return settings;
-	settings.push(
+		}),
 		sameSetting([config.owner], 'GravityModifier', {
 			label: 'Falls',
 			unit: 'x normal',
@@ -349,7 +345,7 @@ export function handlingSettings(model: VehicleModel): VehicleSetting[] {
 			max: 3,
 			hint: 'Lower values make it roll over less.'
 		})
-	);
+	];
 	if (wheels.length && hasField(wheels[0], 'Spring.Stiffness')) {
 		settings.push(
 			sameSetting(wheels, 'Spring.Stiffness', { label: 'Stiff springs', step: 0.05, min: 0.05, max: 3 })

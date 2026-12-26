@@ -90,7 +90,7 @@ local function m_Set(p_Input, p_Levels)
 end
 
 -- These drives start in the air.
-local FLIES = { rotor = true, jet = true, hover = true }
+local FLIES = { rotor = true, jet = true }
 
 ---Holds the nose at an angle and the wings level.
 local function m_Nose(p_Input, p_State, p_Degrees)
@@ -157,15 +157,6 @@ local STEPS = {
 			m_Nose(p_Input, p_State, CLIMB_NOSE)
 			m_FullThrottle(p_Input)
 		end, seconds = 6, label = 'Climbs' },
-	},
-	hover = {
-		{ drive = m_Rest, seconds = 1.5, isHome = true, label = 'Gets ready' },
-		{ name = 'speed', drive = function(p_Input) m_Set(p_Input, { EIAStrafe = 1 }) end, seconds = 20, untilSteady = true,
-			isStraight = true, label = 'Full speed' },
-		{ drive = m_Rest, seconds = 1, isHome = true, label = 'Turns' },
-		{ name = 'spin', drive = function(p_Input) m_Set(p_Input, { EIAYaw = 1 }) end, seconds = 4, label = 'Turns' },
-		{ drive = m_Rest, seconds = 1, isHome = true, label = 'Climbs' },
-		{ name = 'climb', drive = m_FullThrottle, seconds = 6, label = 'Climbs' },
 	},
 	jet = {
 		-- The engine needs some seconds to its full thrust.
@@ -862,15 +853,6 @@ function VehicleDrive:State(p_Vehicle)
 
 	local s_State = { kind = VehicleHandling.KindOf(s_Blueprint), targets = {}, factors = {}, ratios = {} }
 
-	if s_State.kind == 'hover' then
-		-- Its numbers are calculated, so no table and no other change counts. row tells the callers that it moves.
-		s_State.row, s_State.other = {}, ''
-		s_State.factors = VehicleHover:Controls(p_Vehicle)
-		s_State.values = s_State.factors
-
-		return s_State
-	end
-
 	s_State.row, s_State.isKnown = VehicleHandling:Row(tostring(s_Blueprint.partitionGuid), s_State.kind)
 
 	if s_State.row == nil then
@@ -1040,21 +1022,6 @@ function VehicleDrive:Handling(p_Vehicle)
 	local s_Drive = self:Measured(p_Vehicle, s_State)
 	local s_Source = VehicleParts:SourceOf(p_Vehicle)
 	local s_SourceState = self:SourceState(p_Vehicle, s_State)
-	local s_Hovering = VehicleHover:Read(p_Vehicle, s_State.kind, s_Source)
-
-	if s_State.kind == 'hover' then
-		local s_Stock = s_SourceState ~= nil and s_SourceState.values or VehicleHover.DEFAULTS
-		local s_Hovers = VehicleHover:Settings(p_Vehicle, s_Stock)
-
-		for _, l_Setting in ipairs(s_Hovers) do
-			l_Setting.measured = m_Miss(s_Drive, l_Setting.id, l_Setting.value)
-		end
-
-		return { kind = s_State.kind, hovers = s_Hovering, settings = s_Hovers, isExact = true, isMeasured = s_Drive ~= nil, like = {},
-			fit = self:FitOf(p_Vehicle, s_State, s_SourceState, s_Drive),
-			points = s_Drive ~= nil and s_Drive.points or VehicleHover.Curve(s_State.values),
-			stockPoints = VehicleHover.Curve(s_Stock) }
-	end
 
 	local s_Row = s_State.row
 	local _, s_Stock = self:StockOf(s_State, s_SourceState)
@@ -1101,7 +1068,6 @@ function VehicleDrive:Handling(p_Vehicle)
 
 	return { kind = s_State.kind, settings = s_Settings, isExact = s_State.isExact, isMeasured = s_Drive ~= nil, like = s_Like,
 		fit = self:FitOf(p_Vehicle, s_State, s_SourceState, s_Drive),
-		hovers = s_State.kind ~= 'fixed' and s_Hovering or nil,
 		swims = VehicleSwim:Read(p_Vehicle, s_State.kind, s_Source),
 		protection = m_Protection(s_State.kind),
 		wheels = s_State.kind == 'wheels' and VehicleWheels:Read(p_Vehicle) or nil,
@@ -1137,10 +1103,6 @@ end
 ---other wheels or another weight than in the game also those that the vehicle should keep.
 ---@return table<string, number> misses id -> the number that it should reach
 function VehicleDrive:MissesOf(p_Vehicle, p_State, p_Source, p_Drive)
-	if p_State.kind == 'hover' then
-		return { yawRate = m_Miss(p_Drive, 'yawRate', p_State.values.yawRate) and p_State.values.yawRate }
-	end
-
 	local s_Wishes = self:Wishes(p_Vehicle, p_State, p_Source, {})
 	local _, s_Kept = self:StockOf(p_State, p_Source)
 	local s_IsPlain = p_State.isKnown and p_State.other == ''
@@ -1248,7 +1210,7 @@ function VehicleDrive:Handle(p_Op, p_Args)
 	if s_State == nil then
 		return nil, s_Error
 	elseif s_State.row == nil then
-		return nil, 'Nobody drives this vehicle.'
+		return nil, 'There are no numbers for this vehicle.'
 	end
 
 	local s_Drive = p_Args.correct and self:Measured(p_Args.vehicle, s_State) or nil
@@ -1261,9 +1223,6 @@ function VehicleDrive:Handle(p_Op, p_Args)
 
 	if p_Args.correct and self:IsNoBetter(p_Args.vehicle, s_State, s_Source, s_Drive) then
 		return self:TakeFitBack(p_Op, p_Args.vehicle, s_State)
-	elseif s_State.kind == 'hover' then
-		return VehicleHover:Handle(p_Op, p_Args.vehicle, p_Args.values or {}, s_Source ~= nil and s_Source.values or VehicleHover.DEFAULTS,
-			s_Drive ~= nil and s_Drive.values.yawRate or nil)
 	end
 
 	local s_BoostSpeed = p_Args.values and p_Args.values.boostSpeed
@@ -1509,7 +1468,7 @@ function VehicleDrive:TestDrive(p_Vehicle)
 	if s_State == nil then
 		return nil, s_StateError
 	elseif s_State.row == nil then
-		return nil, 'Nobody drives this vehicle.'
+		return nil, 'There are no numbers for this vehicle.'
 	end
 
 	local s_Own, s_All = m_PlacesOf(p_Vehicle)
@@ -1551,10 +1510,6 @@ function VehicleDrive:SearchStart()
 			if s_State.row.speed ~= nil then
 				p_Result.toSpeed = VehicleHandling.TimeInCurve(p_Result.points, s_State.row.speed)
 				p_Result.brakes = p_Result.stops and p_Result.stops[tostring(s_State.row.speed)]
-			end
-
-			if s_State.kind == 'hover' then
-				p_Result.ease = VehicleHandling.TimeInCurve(p_Result.points, p_Result.topSpeed * (1 - math.exp(-1)))
 			end
 
 			self.m_Measured[tostring(s_Vehicle.instance):lower()] = { key = m_Key(s_State), values = p_Result, points = p_Result.points }

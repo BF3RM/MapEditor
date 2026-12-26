@@ -43,7 +43,7 @@ export interface WheelPair {
 }
 
 // A way of moving that the author switches on and off.
-export interface HandlingSwitch {
+interface HandlingSwitch {
 	value: boolean;
 	stock: boolean;
 	// What it changed.
@@ -59,8 +59,6 @@ export interface Handling {
 	// What "Make it fit" can do. half and back: the last time did not help, so it takes back half or all of it.
 	fit?: 'possible' | 'half' | 'back' | 'closest';
 	like: HandlingLike[];
-	// Not for one that cannot move.
-	hovers?: HandlingSwitch;
 	// Only for a vehicle on land.
 	swims?: HandlingSwitch;
 	// The seconds without damage after the start. Only for a jet, and the same for all jets.
@@ -134,17 +132,7 @@ const settings: Record<string, HandlingSetting> = {
 		isMain: true,
 		hint: 'With A or D, in place. 360 is once around in a second.'
 	},
-	pitchRate: { ...slider, label: 'Pulls up', unit: '°/s', isMain: true, hint: 'At 300 km/h.' },
-	ease: {
-		...slider,
-		label: 'Follows the keys in',
-		unit: 's',
-		step: 0.1,
-		isMain: true,
-		hint: 'Time to reach two thirds of its speed, and to lose two thirds when you let go.'
-	},
-	lean: { ...slider, label: 'Leans forward', unit: '°', hint: 'At top speed.' },
-	sinks: { ...slider, label: 'Sinks without a driver', unit: 'm/s', step: 0.1 }
+	pitchRate: { ...slider, label: 'Pulls up', unit: '°/s', isMain: true, hint: 'At 300 km/h.' }
 };
 
 export function handlingSetting({ id, min, max, speed }: HandlingValue): HandlingSetting | null {
@@ -203,7 +191,6 @@ export async function refreshHandling(row: GameplayRow) {
 			isMeasured: reply.isMeasured,
 			fit: reply.fit,
 			like: asList(reply.like),
-			hovers: reply.hovers,
 			swims: reply.swims,
 			protection: reply.protection,
 			wheels: asList<WheelPair>(reply.wheels).map((pair) => ({ ...pair, wheels: asList(pair.wheels) })),
@@ -235,11 +222,6 @@ function handle(row: GameplayRow, args: Record<string, unknown>, name: string) {
 // Sets one or more numbers. false goes back to the original.
 export function setHandling(row: GameplayRow, values: Record<string, number | false>, name: string) {
 	return handle(row, { values }, name);
-}
-
-// Takes the wheels, rotor or wings away and lets the vehicle hover, or gives them back.
-export function setHovering(row: GameplayRow, isOn: boolean) {
-	return changeParts(row, 'Edit hovering', 'hover', { isOn });
 }
 
 export function setSwimming(row: GameplayRow, isOn: boolean) {

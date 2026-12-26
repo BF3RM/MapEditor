@@ -19,10 +19,8 @@ import {
 	handlingText,
 	isHandlingChanged,
 	setHandling,
-	setHovering,
 	setSwimming
 } from '@/script/modules/VehicleHandling';
-import type { HandlingSwitch } from '@/script/modules/VehicleHandling';
 import { isAdded, pageOf } from '@/script/modules/VehicleModel';
 import type { VehicleSeat } from '@/script/modules/VehicleModel';
 import { fixPart, openingsOf } from '@/script/modules/VehicleOpenings';
@@ -91,25 +89,23 @@ function shown(setting: VehicleSetting, value: unknown) {
 function handlingChanges(document: VehicleDocumentState, covered: Set<string>): VehicleChange[] {
 	const { row } = document.asset;
 	const wishes = { partition: row.partition, instance: row.instance, field: '@wishes' };
-	const { hovers, swims, settings = [] } = handlingOf(row) || {};
-	const switched = (label: string, state: HandlingSwitch | undefined, set: typeof setHovering) => {
-		if (!state || state.value === state.stock) return [];
-		const targets = asList<FieldTarget>(state.targets);
+	const { swims, settings = [] } = handlingOf(row) || {};
+	const changes: VehicleChange[] = [];
+	if (swims && swims.value !== swims.stock) {
+		const targets = asList<FieldTarget>(swims.targets);
 		targets.forEach((target) => covered.add(fieldKey(target)));
-		return [
-			{
-				id: '@' + label,
-				page: 'handling' as VehiclePageId,
-				seat: -1,
-				label,
-				value: state.value ? 'Yes' : 'No',
-				was: state.stock ? 'Yes' : 'No',
-				focus: label,
-				targets,
-				restore: () => set(row, state.stock)
-			}
-		];
-	};
+		changes.push({
+			id: '@Swims',
+			page: 'handling',
+			seat: -1,
+			label: 'Swims',
+			value: swims.value ? 'Yes' : 'No',
+			was: swims.stock ? 'Yes' : 'No',
+			focus: 'Swims',
+			targets,
+			restore: () => setSwimming(row, swims.stock)
+		});
+	}
 	const numbers = settings.flatMap((item) => {
 		const setting = handlingSetting(item);
 		(item.targets || []).forEach((target) => covered.add(fieldKey(target)));
@@ -126,7 +122,7 @@ function handlingChanges(document: VehicleDocumentState, covered: Set<string>): 
 			restore: () => setHandling(row, { [item.id]: false }, setting.label)
 		};
 	});
-	return [...switched('Hovers', hovers, setHovering), ...switched('Swims', swims, setSwimming), ...numbers];
+	return [...changes, ...numbers];
 }
 
 // What the model from Blender writes is one change.

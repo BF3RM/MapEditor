@@ -124,7 +124,6 @@ function VehicleSwim:Switch(p_Op, p_Args)
 	else
 		table.insert(s_Changes, { s_Config, 'FloatPhysics', EbxEdits.NULL_REFERENCE })
 
-		-- Also a jet that is off while the vehicle hovers.
 		for _, l_Jet in ipairs(VehicleRecords:Records(s_Vehicle, 'EngineComponentData')) do
 			-- Without its hull it sinks, so a jet of the game can stay.
 			if m_IsJet(l_Jet) and VehicleParts:IsNew(l_Jet) then

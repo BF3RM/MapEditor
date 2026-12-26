@@ -3,15 +3,6 @@
 		<div v-if="error" class="note">Couldn't measure this vehicle: {{ error }}</div>
 		<div v-else-if="!state" class="muted small">Reading how it drives...</div>
 		<template v-else>
-			<SettingRow
-				v-if="state.hovers"
-				v-bind="hovers"
-				:value="state.hovers.value"
-				:was="state.hovers.stock"
-				:changed="state.hovers.value !== state.hovers.stock"
-				@commit="setHovering(document.asset.row, $event)"
-				@restore="setHovering(document.asset.row, state.hovers.stock)"
-			/>
 			<VehicleHandlingRow v-for="item in shown" :key="item.id" :document="document" :item="item" />
 			<SettingRow
 				v-if="state.swims"
@@ -59,7 +50,6 @@ import {
 	handlingOf,
 	handlingSetting,
 	setHandling,
-	setHovering,
 	setProtection,
 	setSwimming
 } from '@/script/modules/VehicleHandling';
@@ -79,7 +69,6 @@ export default class VehicleHandling extends Vue {
 	// The names that players know, by the path of the vehicle. The game has more vehicles than the level.
 	names: Record<string, string> = {};
 
-	setHovering = setHovering;
 	setProtection = setProtection;
 	setSwimming = setSwimming;
 	protection = {
@@ -89,11 +78,6 @@ export default class VehicleHandling extends Vue {
 		min: 0,
 		max: 60,
 		hint: 'It takes no damage for this long after a pilot gets in. This changes all jets.'
-	};
-	hovers = {
-		label: 'Hovers',
-		kind: 'bool',
-		hint: 'Floats in the air without wheels, rotor or wings. W and S fly, A and D turn, Space goes up and Ctrl goes down.'
 	};
 
 	get state() {

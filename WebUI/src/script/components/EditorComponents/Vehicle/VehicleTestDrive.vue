@@ -1,5 +1,5 @@
 <template>
-	<div v-if="state" class="drive">
+	<div v-if="state && state.settings.length" class="drive">
 		<div class="left">
 			<div v-if="drive" class="button" @click="stopTestDrive">Stop</div>
 			<div v-else class="button primary" :class="{ off: isBusy }" @click="start">Test drive</div>
@@ -102,7 +102,6 @@ export default class VehicleTestDrive extends Vue {
 	}
 
 	get remark() {
-		if (!this.state!.settings.length) return '';
 		if (this.state!.fit === 'closest') return 'This is as close as the vehicle gets.';
 		if (this.state!.isMeasured) return 'Measured with these settings.';
 		return this.isChanged || !this.state!.isExact
