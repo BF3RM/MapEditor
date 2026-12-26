@@ -364,6 +364,7 @@ end
 --- Apply saved overrides to load-injected objects, a few per frame.
 function GameObjectManager:OnPendingOverridesPump(p_DeltaTime)
 	self.m_PumpClock = (self.m_PumpClock or 0) + (p_DeltaTime or 0.016)
+	self:DestroyRemovedParts(function(p_Entry) return p_Entry.due <= self.m_PumpClock end)
 
 	local s_Queue = self.m_PendingOverrides
 
@@ -501,6 +502,17 @@ function GameObjectManager:RegisterVars()
 	-- overrides of its own, RestoreReplacedVanilla can put the level's object back untracked instead
 	-- of leaving a tracked custom object that is stock in every way but its bookkeeping.
 	self.m_ReplacedVanilla = {}
+
+	-- Editor guid -> the level's ReferenceObjectData this object took the place of (CtrRef). An object that
+	-- is built anew under its guid (a changed variation, a loaded project) comes without one, and a save
+	-- without it makes the built level show the original next to the changed object.
+	---@type table<string, CtrRef>
+	self.m_ReplacedRefs = {}
+	-- Parts of placed prefabs that the author deleted or replaced (new variation, own EBX edits), by guid:
+	-- their save record. The prefab builds them again on every load, so the save has to name them.
+	self.m_DeletedParts = {}
+	-- Deleted right after they were built: hidden now, destroyed later (see RemovePart).
+	self.m_RemovedParts = {}
 
 	-- Set to the editor guid while one of OUR CreateEntitiesFromBlueprint calls is in flight.
 	-- The generic EntityFactory:Create hook fires for every entity the engine makes and carries no
@@ -644,7 +656,7 @@ function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bl
 		children = {},
 		realm = Realm.Realm_ClientAndServer,
 		originalRef = CtrRef({}),
-		overrides = p_Overrides,
+		overrides = GameObject.CanonicalOverrides(p_Overrides),
 		creatorName = p_SenderName,
 		isPlaceholder = true,
 	}
@@ -1453,9 +1465,32 @@ function GameObjectManager:ResolveRootObject(p_GameObject, p_PendingInfo)
 	if s_Existing ~= nil and s_Existing ~= p_GameObject and p_GameObject.origin == GameObjectOriginType.Custom and
 		(s_Existing.origin == GameObjectOriginType.Vanilla or s_Existing.origin == GameObjectOriginType.NoHavok) then
 		self.m_ReplacedVanilla[tostring(p_GameObject.guid)] = s_Existing
+		self:KeepOriginalRef(p_GameObject.guid, s_Existing.originalRef)
+	end
+
+	if p_GameObject.origin == GameObjectOriginType.Custom and self.m_ReplacedRefs[tostring(p_GameObject.guid):upper()] ~= nil then
+		p_GameObject.originalRef = self.m_ReplacedRefs[tostring(p_GameObject.guid):upper()]
 	end
 
 	self.m_GameObjects[tostring(p_GameObject.guid)] = p_GameObject
+
+	-- It took the place of a part of a prefab: it moves and goes with that prefab, as the part did.
+	local s_Part = self.m_DeletedParts[tostring(p_GameObject.guid)]
+	local s_Prefab = s_Part ~= nil and self:GetPrefabOfPart(s_Part) or nil
+
+	if s_Prefab ~= nil then
+		table.insert(s_Prefab.children, p_GameObject)
+	end
+end
+
+---Remembers which ReferenceObjectData of the level the object under this guid takes the place of
+---(m_ReplacedRefs). A reference that names nothing is ignored; saves hold those as the text 'nil'.
+---@param p_Guid Guid|string
+---@param p_Ref CtrRef|table|nil
+function GameObjectManager:KeepOriginalRef(p_Guid, p_Ref)
+	if p_Ref ~= nil and p_Ref.instanceGuid ~= nil and tostring(p_Ref.instanceGuid) ~= 'nil' then
+		self.m_ReplacedRefs[tostring(p_Guid):upper()] = CtrRef(p_Ref)
+	end
 end
 
 ---@param p_GameObject GameObject
@@ -1510,6 +1545,8 @@ function GameObjectManager:ResolveChildObject(p_GameObject, p_ParentGameObject)
 
 		p_GameObject.guid = s_CustomGuid
 		p_GameObject.origin = GameObjectOriginType.CustomChild
+		p_GameObject.builtAt = self.m_PumpClock or 0
+		self.m_DeletedParts[tostring(s_CustomGuid)] = nil
 
 		-- if not p_GameObject.timeStamp or p_GameObject.timeStamp == 0 then
 		-- 	self:InsertTimestamp(p_GameObject)
@@ -2473,6 +2510,267 @@ function GameObjectManager:UntrackDescendants(p_GameObject)
 	return s_Stale
 end
 
+---The live prefab that a record of m_DeletedParts belongs to. Nil when the prefab is gone, or when it is
+---the level's own object again: its parts are saved as level objects.
+---@param p_Record ProjectDataEntry
+---@return GameObject|nil
+function GameObjectManager:GetPrefabOfPart(p_Record)
+	local s_Prefab = p_Record.parentData ~= nil and self.m_GameObjects[tostring(p_Record.parentData.guid)] or nil
+
+	if s_Prefab ~= nil and s_Prefab.isDeleted ~= true and
+		(s_Prefab.origin == GameObjectOriginType.Custom or s_Prefab.origin == GameObjectOriginType.CustomChild) then
+		return s_Prefab
+	end
+end
+
+---Save records of the parts that the author deleted from prefabs that are still there. A replaced part has
+---a live object at its guid, which is saved itself.
+---@return ProjectDataEntry[]
+function GameObjectManager:GetDeletedParts()
+	local s_Records = {}
+
+	for l_Guid, l_Record in pairs(self.m_DeletedParts) do
+		if self.m_GameObjects[l_Guid] == nil and self:GetPrefabOfPart(l_Record) ~= nil then
+			table.insert(s_Records, l_Record)
+		end
+	end
+
+	return s_Records
+end
+
+---Take a part out of its placed prefab: remember it for the save, then destroy it. Entities must not be
+---torn down right after they were built (SPAWN_OVERRIDES_SETTLE), and a load deletes parts as soon as their
+---prefab is there: those are hidden first and destroyed once they have settled.
+function GameObjectManager:RemovePart(p_GameObject)
+	local s_Guid = tostring(p_GameObject.guid)
+
+	if p_GameObject.origin == GameObjectOriginType.CustomChild then
+		local s_Record = GameObjectSaveData(p_GameObject):GetAsTable()
+		s_Record.isDeleted = true
+		s_Record.changedFields = nil
+		s_Record.overrides = nil
+		self.m_DeletedParts[s_Guid] = s_Record
+	end
+
+	local s_Prefab = self:GetPrefabOfPart(self.m_DeletedParts[s_Guid])
+
+	for i = #(s_Prefab and s_Prefab.children or {}), 1, -1 do
+		if s_Prefab.children[i] == p_GameObject then
+			table.remove(s_Prefab.children, i)
+		end
+	end
+
+	local s_Due = (p_GameObject.builtAt or 0) + (ME_CONFIG.SPAWN_OVERRIDES_SETTLE or 0)
+
+	if p_GameObject.builtAt == nil or s_Due <= (self.m_PumpClock or 0) then
+		p_GameObject:Destroy()
+		return
+	end
+
+	local s_Owners = {}
+
+	while s_Prefab ~= nil and s_Owners[tostring(s_Prefab.guid)] == nil do
+		s_Owners[tostring(s_Prefab.guid)] = true
+		s_Prefab = s_Prefab.parentData ~= nil and self.m_GameObjects[tostring(s_Prefab.parentData.guid)] or nil
+	end
+
+	p_GameObject:Disable(true)
+	-- The children too: UntrackDescendants empties the list of the object itself.
+	table.insert(self.m_RemovedParts, { object = p_GameObject, children = p_GameObject.children, owners = s_Owners, due = s_Due })
+end
+
+---@param p_IsDue fun(p_Entry: table): boolean
+function GameObjectManager:DestroyRemovedParts(p_IsDue)
+	for i = #self.m_RemovedParts, 1, -1 do
+		local s_Entry = self.m_RemovedParts[i]
+
+		if p_IsDue(s_Entry) then
+			table.remove(self.m_RemovedParts, i)
+			s_Entry.object.children = s_Entry.children
+			s_Entry.object:Destroy()
+			s_Entry.object.children = {}
+		end
+	end
+end
+
+---The parts of a placed prefab that differ from its blueprint, for the level build. Not the parts below a
+---replaced one: that is an object of its own, with its own parts.
+---@param p_Prefab GameObject
+---@return { ref: CtrRef|table, guid: string, removed: boolean|nil, part: GameObject|nil, parts: table }[]
+function GameObjectManager:GetChangedParts(p_Prefab)
+	local s_Changed = {}
+
+	for _, l_Part in pairs(p_Prefab.children or {}) do
+		if l_Part.origin == GameObjectOriginType.CustomChild then
+			local s_Fields = l_Part.userModifiedFields
+			local s_Removed = s_Fields.isEnabled == true and l_Part.isEnabled == false
+			local s_Parts = s_Removed and {} or self:GetChangedParts(l_Part)
+
+			if s_Removed or s_Fields.transform == true or #s_Parts > 0 then
+				table.insert(s_Changed, { ref = l_Part.originalRef, guid = tostring(l_Part.guid), removed = s_Removed,
+					part = l_Part, parts = s_Parts })
+			end
+		end
+	end
+
+	-- Deleted, or replaced by an object of its own (new variation, own EBX edits), which is built next to it.
+	for l_Guid, l_Record in pairs(self.m_DeletedParts) do
+		if tostring(l_Record.parentData.guid) == tostring(p_Prefab.guid) then
+			table.insert(s_Changed, { ref = l_Record.originalRef, guid = l_Guid, removed = true, parts = {} })
+		end
+	end
+
+	-- The same order on every save.
+	table.sort(s_Changed, function(a, b) return a.guid < b.guid end)
+
+	return s_Changed
+end
+
+---A copy of a placed prefab's blueprint with the changes on its parts in it, for the level build only. The
+---reference to a changed part is copied and gets the part's place, or is excluded when the part is gone. A part
+---inside a nested prefab needs a copy of that prefab too. One copy per place it is used: a prefab can hold the
+---same nested prefab twice.
+---@param p_GameObject GameObject
+---@param p_Changed table[] from GetChangedParts
+---@return DataContainer|nil copy
+---@return table<string, string>|string parts part guid -> guid of its reference in the copy, or the error
+function GameObjectManager:CopyPrefabWithParts(p_GameObject, p_Changed)
+	local s_Copy, s_Error = p_GameObject:CopyBlueprintWithOverrides()
+
+	if s_Copy == nil then
+		return nil, s_Error
+	end
+
+	local s_Parts = {}
+
+	-- p_Others: the blueprints this copy, or the live prefab, was made from. A part names its reference in
+	-- the blueprint it was built from, and edits of a prefab's own fields can have copied that reference.
+	local function Apply(p_Blueprint, p_Others, p_Prefab, p_PartChanges)
+		for _, l_Change in ipairs(p_PartChanges) do
+			local s_Guid = l_Change.ref ~= nil and tostring(l_Change.ref.instanceGuid) or 'nil'
+			local s_Index
+
+			for i = 1, #p_Blueprint.objects do
+				local s_Found = tostring(p_Blueprint.objects[i].instanceGuid) == s_Guid
+
+				for _, l_Other in ipairs(p_Others) do
+					s_Found = s_Found or (#l_Other.objects == #p_Blueprint.objects and tostring(l_Other.objects[i].instanceGuid) == s_Guid)
+				end
+
+				if s_Found then
+					s_Index = i
+					break
+				end
+			end
+
+			if s_Index == nil then
+				error("its part " .. l_Change.guid .. " is not in its blueprint", 0)
+			end
+
+			local s_Reference = g_DataContainerExt:ShallowCopy(p_Blueprint.objects[s_Index], GenerateGuid())
+
+			if l_Change.removed then
+				s_Reference.excluded = true
+			else
+				if l_Change.part.userModifiedFields.transform == true then
+					s_Reference.blueprintTransform = ToLocal(l_Change.part.transform, p_Prefab.transform)
+				end
+
+				if #l_Change.parts > 0 then
+					local s_Nested = g_DataContainerExt:Cast(s_Reference.blueprint)
+					local s_NestedCopy = g_DataContainerExt:ShallowCopy(s_Nested, GenerateGuid())
+					Apply(s_NestedCopy, {}, l_Change.part, l_Change.parts)
+					s_Reference.blueprint = s_NestedCopy
+				end
+			end
+
+			p_Blueprint.objects[s_Index] = s_Reference
+			s_Parts[l_Change.guid] = tostring(s_Reference.instanceGuid)
+		end
+	end
+
+	local s_Ok, s_ApplyError = pcall(function()
+		local s_Others = {}
+
+		for _, l_Dc in pairs({ p_GameObject.blueprintCtrRef:Get(), self:GetInstanceClone(p_GameObject.guid) }) do
+			table.insert(s_Others, g_DataContainerExt:Cast(l_Dc))
+		end
+
+		WithLuaCollectorPaused(function() Apply(s_Copy, s_Others, p_GameObject, p_Changed) end)
+	end)
+
+	if not s_Ok then
+		return nil, tostring(s_ApplyError)
+	end
+
+	return s_Copy, s_Parts
+end
+
+---What the author changed on the parts of a placed prefab, for RedoPartChanges after it is built anew.
+function GameObjectManager:GetPartChanges(p_GameObject)
+	local s_Changes = {}
+	local s_Prefabs = { [tostring(p_GameObject.guid)] = true }
+
+	local function Collect(p_Object)
+		for _, l_Child in pairs(p_Object.children or {}) do
+			if l_Child.origin == GameObjectOriginType.CustomChild then
+				local s_Record = GameObjectSaveData(l_Child):GetAsTable()
+				s_Prefabs[tostring(l_Child.guid)] = true
+
+				if s_Record.changedFields ~= nil then
+					table.insert(s_Changes, s_Record)
+				end
+
+				Collect(l_Child)
+			elseif self.m_DeletedParts[tostring(l_Child.guid)] ~= nil then
+				table.insert(s_Changes, { guid = tostring(l_Child.guid), blueprintCtrRef = l_Child.blueprintCtrRef:GetTable(),
+					replacement = l_Child:GetGameObjectTransferData() })
+			end
+		end
+	end
+
+	Collect(p_GameObject)
+
+	for _, l_Record in ipairs(self:GetDeletedParts()) do
+		if s_Prefabs[tostring(l_Record.parentData.guid)] then
+			table.insert(s_Changes, l_Record)
+		end
+	end
+
+	return s_Changes
+end
+
+function GameObjectManager:RedoPartChanges(p_Changes)
+	for _, l_Record in ipairs(p_Changes) do
+		local s_Part = self.m_GameObjects[l_Record.guid]
+
+		-- An edit of the prefab can have changed which parts it has.
+		if s_Part == nil or s_Part.origin ~= GameObjectOriginType.CustomChild or
+			s_Part.blueprintCtrRef.name ~= l_Record.blueprintCtrRef.name then
+			m_Logger:Warning("RedoPartChanges: '" .. tostring(l_Record.blueprintCtrRef.name) .. "' is not a part any more")
+		elseif l_Record.replacement ~= nil then
+			local s_Data = l_Record.replacement
+			self:DeleteGameObject(l_Record.guid, true)
+			self:InvokeBlueprintSpawn(l_Record.guid, "server", s_Data.blueprintCtrRef.partitionGuid, s_Data.blueprintCtrRef.instanceGuid,
+				s_Data.parentData, s_Data.transform, s_Data.variation, false, s_Data.overrides, s_Data.timeStamp, s_Data.prefab)
+		elseif l_Record.isDeleted then
+			self:DeleteGameObject(l_Record.guid)
+		else
+			for _, l_Field in ipairs(l_Record.changedFields) do
+				if l_Field == 'transform' then
+					s_Part:SetTransform(l_Record.transform, true)
+				elseif l_Field == 'name' then
+					s_Part:SetField('name', l_Record.name)
+				elseif l_Field == 'isEnabled' and l_Record.isEnabled == false then
+					s_Part:Disable()
+				elseif l_Field == 'isSelectable' and l_Record.isSelectable == false then
+					s_Part:SetSelectable(false)
+				end
+			end
+		end
+	end
+end
+
 ---@param p_Guid string|Guid
 ---@param p_KeepClone boolean|nil true when the caller respawns the same editor object right after
 ---(ReinstantiateFromClone, SetVariation): the per-instance clone must survive the delete. A USER
@@ -2494,7 +2792,15 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		s_GameObject:MarkAsDeleted()
 	else
 		self.m_DeletedTimeStamps[tostring(p_Guid):upper()] = s_GameObject.timeStamp
-		s_GameObject:Destroy()
+		-- Parts of it that wait to be destroyed go first, as they do in Destroy.
+		self:DestroyRemovedParts(function(p_Entry) return p_Entry.owners[tostring(s_GameObject.guid)] == true end)
+
+		if s_GameObject.origin == GameObjectOriginType.CustomChild or self.m_DeletedParts[tostring(s_GameObject.guid)] ~= nil then
+			self:RemovePart(s_GameObject)
+		else
+			s_GameObject:Destroy()
+		end
+
 		self:UntrackDescendants(s_GameObject)
 		self.m_GameObjects[tostring(p_Guid)] = nil
 
@@ -2674,9 +2980,12 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 		end
 	end
 
+	self:KeepOriginalRef(p_Guid, s_GameObject.originalRef)
+	local s_PartChanges = self:GetPartChanges(s_GameObject)
 	self:DeleteGameObject(p_Guid, true)
 	--function GameObjectManager:InvokeBlueprintSpawn(p_GameObjectGuid, p_SenderName, p_BlueprintPartitionGuid, p_BlueprintInstanceGuid, p_ParentData, p_LinearTransform, p_Variation, p_IsPreviewSpawn)
 	self:InvokeBlueprintSpawn(p_Guid, "server", s_TransferData.blueprintCtrRef.partitionGuid, s_TransferData.blueprintCtrRef.instanceGuid, s_TransferData.parentData, s_TransferData.transform, p_Variation, false, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
+	self:RedoPartChanges(s_PartChanges)
 	return true
 end
 
@@ -2740,9 +3049,11 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 	-- Respawning a prefab creates fresh child GameObjects with new guids; the delete untracks the
 	-- current incarnation's descendants (UntrackDescendants) and tells the WebUI to drop them, and
 	-- KEEPS the per-instance clone, which is what the respawn below builds from.
+	local s_PartChanges = self:GetPartChanges(s_GameObject)
 	self:DeleteGameObject(p_Guid, true)
 
 	self:InvokeBlueprintSpawnFromClone(p_Guid, "server", p_CloneDC, s_TransferData.parentData, s_TransferData.transform, s_TransferData.variation, s_TransferData.overrides, s_TransferData.timeStamp, s_TransferData.prefab)
+	self:RedoPartChanges(s_PartChanges)
 	return true
 end
 
