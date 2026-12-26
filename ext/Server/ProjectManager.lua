@@ -112,7 +112,12 @@ function ProjectManager:TakeBootProject()
 		return
 	end
 
-	self:SelectProjectHeader(s_Project)
+	local s_Error = self:SelectProjectHeader(s_Project)
+	if s_Error then
+		m_Logger:Error('Not loading project ' .. tostring(s_Project.header.projectName) .. ': ' .. s_Error)
+		return
+	end
+
 	self.m_HeadlessLoad = false
 	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
 	self.m_BootLoading = s_Id
@@ -168,6 +173,7 @@ end
 
 -- Projects already in mod.db predate bundle manifests. Resolve them on selection,
 -- without changing the stored project until the mapper saves it.
+---@return string|nil error why the project's level cannot load with its content; nothing is selected then
 function ProjectManager:SelectProjectHeader(p_Project)
 	local s_Header = p_Project.header
 	-- A prepared project may need its own bundle on another host. Keep manual choices explicit.
@@ -185,6 +191,9 @@ function ProjectManager:SelectProjectHeader(p_Project)
 		end
 		s_Header.bundleManifest = s_Resolved
 	end
+	local s_Error = ContentPacks:CheckCopies(s_Header.mapName or '', s_Header.gameModeName or '',
+		BundleManager:Normalize(s_Header.bundleManifest or { packs = ME_CONFIG.DEFAULT_CONTENT_PACKS or {} }))
+	if s_Error then return s_Error end
 	self.m_CurrentProjectHeader = s_Header
 end
 
@@ -716,10 +725,16 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId)
 		return
 	end
 
+	local s_Error = self:SelectProjectHeader(s_Project)
+	if s_Error then
+		m_Logger:Error('Not loading project ' .. tostring(s_Project.header.projectName) .. ': ' .. s_Error)
+		BundleSync:SendStatus(p_Player, { error = s_Error })
+		return s_Error
+	end
+
 	-- Only the explicit server harness runs a project without a game client.
 	self.m_HeadlessLoad = p_Player == nil and ME_CONFIG.DEV_RCON_HARNESS and not ServerTransactionManager:_HasConnectedPlayers()
 	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
-	self:SelectProjectHeader(s_Project)
 
 	-- A level that is not one of the 29 vanilla maps (a custom level from another mod) still loads:
 	-- the server's map list decides whether it exists, and its answer is logged below.
