@@ -208,13 +208,6 @@ function PartitionSerializer:_IsRuntimeDc(p_Dc)
 	return EBXManager ~= nil and EBXManager:IsRuntimeGuid(s_Guid)
 end
 
---- Container types whose field reads are known to kill the realm. Never read into them; the
---- same guard _SerializeFields and DataContainerExt already apply.
-local function m_UnsafeType(p_TypeName)
-	local s_Lower = tostring(p_TypeName):lower()
-	return string.match(s_Lower, "voice") ~= nil or string.match(s_Lower, "sound") ~= nil
-end
-
 --- Collect every runtime DataContainer reachable from p_Root (inclusive), following only fields
 --- that are themselves runtime — references into real partitions are endpoints, not edges.
 ---@param p_Root DataContainer
@@ -563,7 +556,7 @@ function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 	local s_TypeInfo = nil
 	pcall(function() s_TypeInfo = p_Clone.typeInfo end)
 
-	if s_TypeInfo == nil or p_Original == nil or m_UnsafeType(s_TypeInfo.name) then
+	if s_TypeInfo == nil or p_Original == nil then
 		return s_Children, s_StructuralChange
 	end
 
@@ -702,10 +695,6 @@ function PartitionSerializer:_ValuesDiffer(p_Clone, p_Original)
 		return true
 	end
 
-	if m_UnsafeType(s_TypeInfo.name) then
-		return false
-	end
-
 	local s_CloneCast, s_OrigCast = p_Clone, p_Original
 	pcall(function() s_CloneCast = _G[s_TypeInfo.name](p_Clone) end)
 	pcall(function() s_OrigCast = _G[s_TypeInfo.name](p_Original) end)
@@ -805,8 +794,7 @@ end
 --- #order, and the WebUI slices one from the other.
 ---
 --- Only names actually present in p_Fields are listed, so a field the serializer skipped
---- (MaterialPairs, a nil typeInfo, an entire "sound"/"voice" type) can never show up as a header
---- with nothing underneath it.
+--- (MaterialPairs, a nil typeInfo) can never show up as a header with nothing underneath it.
 ---@param p_TypeInfo TypeInfo
 ---@param p_Fields table the emitted { FieldName -> field } map
 ---@return table order, table groups
@@ -858,12 +846,6 @@ function PartitionSerializer:_SerializeFields(p_Casted, p_TypeInfo, p_Depth)
 	local s_Fields = {}
 
 	if p_Depth > MAX_DEPTH or p_TypeInfo == nil then
-		return s_Fields
-	end
-
-	-- Skip container types known to crash on field reads (mirrors DataContainerExt guards).
-	-- WeaponSoundModifier holds only a reference to the sound of an attachment.
-	if m_UnsafeType(p_TypeInfo.name) and p_TypeInfo.name ~= "WeaponSoundModifier" then
 		return s_Fields
 	end
 

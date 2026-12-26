@@ -986,10 +986,6 @@ found by compiling real data):
   constructed component will have many unset fields; the serializer's existing behaviour (emit
   `{"$type":T,"$ref":true}` for both genuine nulls and read failures, which the converter drops)
   handles this — but only if the converter keeps dropping them.
-- **Sound/voice instances serialize empty** — `_SerializeFields` skips types matching `sound`/`voice`
-  because reading their fields crashes the game (`PartitionSerializer.lua:356-359`). So **adding a
-  sound component is a known-lossy operation**: it will appear in the editor and bake as an empty
-  instance. Either block those types in the picker or warn loudly.
 
 ---
 

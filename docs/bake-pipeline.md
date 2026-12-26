@@ -266,12 +266,6 @@ it — a bare `NullReferenceException` at `fb.OutputNodeData.Serialize` (audio g
 its fallback for any field it could not read, and the two are indistinguishable downstream, so
 omitting the key and letting Rime default it is correct for both.
 
-**Sound/voice instances come out empty.** `_SerializeFields` deliberately skips types whose names
-match `sound`/`voice` because reading their fields crashes the game, so they serialize with a
-`$type` and nothing else. They compile, but a cloned blueprint's audio sub-graph is therefore not
-faithfully reproduced. Not yet observed to misbehave at runtime — worth checking if a modified
-object loses its sounds.
-
 Building Rime from source pays for itself here: every one of these was diagnosed by reading the
 exact line in the stack trace, which a prebuilt binary would not have given.
 

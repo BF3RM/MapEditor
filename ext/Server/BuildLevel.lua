@@ -387,11 +387,6 @@ function Converter:Convert()
 	for _, l_Instance in ipairs(self.partition['$instances'] or {}) do
 		local s_Type = l_Instance['$type']
 		local s_Fields = IsNull(l_Instance['$fields']) and {} or l_Instance['$fields']
-		local s_Lowered = tostring(s_Type):lower()
-		if next(s_Fields) == nil and (s_Lowered:find('sound') or s_Lowered:find('voice')) then
-			self:Problem(s_Type .. ' ' .. tostring(l_Instance['$guid']) .. ': the editor doesn\'t serialize sound and voice types')
-		end
-
 		local s_Converted = { ['$type'] = s_Type }
 		for l_Name, l_Field in pairs(s_Fields) do
 			s_Converted[l_Name] = self:Field(l_Field, s_Type .. '.' .. l_Name)
@@ -651,6 +646,11 @@ local function AddSubWorldsOfBlueprint(p_Reference, p_Names)
 			end
 			if s_Object.objectVariation then
 				AddSubWorld(s_Object.objectVariation.partitionGuid, p_Names)
+			end
+		else
+			-- Such as the sound of a SoundEntityData.
+			for _, l_Value in ipairs(PartitionSerializer:_ChildDataContainers(l_Member)) do
+				AddSubWorld(PartitionSerializer:_RefPartitionGuid(l_Value), p_Names)
 			end
 		end
 	end
