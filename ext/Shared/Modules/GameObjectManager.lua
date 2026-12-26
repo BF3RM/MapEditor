@@ -319,7 +319,7 @@ function GameObjectManager:OnReinstantiatePump(p_Delta)
 	for l_Guid, l_Entry in pairs(self.m_PendingReinstantiate) do
 		l_Entry.timer = l_Entry.timer - (p_Delta or 0.016)
 
-		if l_Entry.timer <= 0 then
+		if l_Entry.timer <= 0 and not (SharedUtils:IsServerModule() and NetworkedPrefabs:IsWaitingFor(l_Guid, l_Entry.dc)) then
 			s_Due = s_Due or {}
 			s_Due[l_Guid] = l_Entry.dc
 		end

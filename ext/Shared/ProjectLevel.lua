@@ -1295,7 +1295,8 @@ end
 
 -- Points p_Reference at a copy of its blueprint with the object's own records (EbxEdits.ClonePath) written in. The
 -- copies go into the blueprint's partition and registry. A networked blueprint's copied entity data joins the entity
--- registry, in source guid order, so both realms give them the same network ids.
+-- registry, in source guid order, so both realms give them the same network ids. A record with register adds an object that
+-- needs them, so the copies become networked.
 local function CloneBlueprint(p_Reference, p_Object, p_Level)
 	local blueprint = p_Reference.blueprint
 	if not blueprint then
@@ -1322,11 +1323,18 @@ local function CloneBlueprint(p_Reference, p_Object, p_Level)
 	end
 	local registry = RegistryOf(p_Level, ResourceManager:FindDatabasePartition(blueprint.partitionGuid).compartment)
 	local sources = {}
+	local added = false
+	for _, record in ipairs(p_Object.edits) do
+		added = added or record.register
+	end
 	-- A path into a nested blueprint copies it too: a networked one needs its entity data registered as well.
-	local networked = blueprint.needNetworkId
+	local networked = blueprint.needNetworkId or added
 	for source, copy in pairs(copies) do
 		table.insert(sources, source)
 		networked = networked or (copy:Is('Blueprint') and Blueprint(copy).needNetworkId)
+		if added and copy:Is('Blueprint') then
+			Blueprint(copy).needNetworkId = true
+		end
 	end
 	table.sort(sources)
 	for _, source in ipairs(sources) do
@@ -1334,6 +1342,9 @@ local function CloneBlueprint(p_Reference, p_Object, p_Level)
 		EbxEdits.AddToPartition(copy, blueprint)
 		if networked and copy:Is('GameObjectData') then
 			AddToRegistry(registry, 'entityRegistry', copy)
+			if added and copy:Is('ReferenceObjectData') then
+				AddToRegistry(registry, 'referenceObjectRegistry', copy)
+			end
 		end
 	end
 	p_Reference.blueprint = clone

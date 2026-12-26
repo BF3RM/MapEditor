@@ -30,7 +30,7 @@ local FILL = 1023
 local MAX_MESSAGES = 256
 
 -- The records that NetworkedPrefabs makes.
-local IS_PREFAB_OP = { prefab = true, reference = true }
+local IS_PREFAB_OP = { prefab = true, reference = true, object = true }
 
 -- Each registry counts its own ids. The entries are counted together, which is never too few.
 local REGISTRIES = {

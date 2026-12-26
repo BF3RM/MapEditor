@@ -977,6 +977,19 @@ local function LevelConnections(p_Records, p_Placed, p_Out, p_Problems)
 	end
 end
 
+-- The records with register on each one that adds an object with a network id of its own.
+local function WithNetworkIds(p_Records)
+	local s_Records = {}
+	for l_Index, l_Record in ipairs(p_Records) do
+		if l_Record.op == 'add' and GraphTypes:IsNetworked(l_Record.element.type) then
+			l_Record = AssetFactory.ShallowCopy(l_Record)
+			l_Record.register = true
+		end
+		s_Records[l_Index] = l_Record
+	end
+	return s_Records
+end
+
 -- The names of the objects of p_Placed that connections of the level end at, in order.
 local function ConnectedObjects(p_Records, p_Placed)
 	local s_Names = {}
@@ -1458,6 +1471,12 @@ function BuildLevel.Prepare(p_Save)
 			if not l_Change.excluded then
 				PutInMode(l_Change)
 			end
+		end
+	end
+
+	for _, l_List in ipairs({ s_Rods, s_Vanilla }) do
+		for _, l_Object in ipairs(l_List) do
+			l_Object.edits = l_Object.edits and WithNetworkIds(l_Object.edits)
 		end
 	end
 

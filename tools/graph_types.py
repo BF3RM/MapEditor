@@ -227,7 +227,7 @@ def main():
 
     # Only the objects of a vehicle get network numbers while the game runs.
     for kind in tried['networked']:
-        for place in ('level', 'object'):
+        for place in ('level',):
             tried['broken'][place][kind] = 'It ends the game of each player'
 
     records = tried.pop('records')

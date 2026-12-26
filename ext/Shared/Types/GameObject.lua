@@ -689,6 +689,12 @@ function GameObject.RecordsWithLayer(p_Layer, p_Records)
 	return s_List, s_Ids
 end
 
+---The records that this object is built with, the shared ones of its blueprint first.
+---@return table[] list
+function GameObject:RecordList()
+	return (GameObject.RecordsWithLayer(BlueprintRecords:GetBlueprintLayerOps(self.blueprintCtrRef.instanceGuid), self.overrides or {}))
+end
+
 --- Makes this object's records (self.overrides, EbxEdits records by id) take p_Edits ({ id, record, expect }, a nil
 --- record drops the id) and builds the object again from a fresh copy of its blueprint path with the blueprint's
 --- shared structural records and its own records written in (EbxEdits.ClonePath, the copy ProjectLevel makes at load).
@@ -778,7 +784,14 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 	local s_List, s_Ids = GameObject.RecordsWithLayer(s_Layer, s_Records)
 
 	local s_Shared = self.blueprintCtrRef:Get()
-	local s_Ok, s_Clone, s_Copies, s_Failed = pcall(EbxEdits.ClonePath, s_Shared, s_List, Guid(tostring(self.guid)))
+	local s_Place = NetworkedPrefabs:FindObject(self.guid, s_List)
+	local s_Ok, s_Clone, s_Copies, s_Failed
+
+	if s_Place ~= nil then
+		s_Ok, s_Clone, s_Copies, s_Failed = true, s_Place.clone, s_Place.copies, {}
+	else
+		s_Ok, s_Clone, s_Copies, s_Failed = pcall(EbxEdits.ClonePath, s_Shared, s_List, Guid(tostring(self.guid)))
+	end
 
 	if not s_Ok or s_Clone == nil then
 		m_Logger:Error("Could not copy the blueprint of '" .. tostring(self.name) .. "': " .. tostring(s_Clone))
@@ -825,6 +838,17 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 			EBXManager:MarkRuntime(l_Record.element.guid)
 		end
 	end
+
+	if SharedUtils:IsServerModule() and s_Place == nil then
+		local s_Why
+		s_Place, s_Why = NetworkedPrefabs:RegisterObject(self, s_Clone, s_Copies, s_List)
+
+		if s_Why ~= nil then
+			return false, s_Why
+		end
+	end
+
+	NetworkedPrefabs:SetCurrent(self.guid, s_Place)
 
 	-- The respawn rebuilds this object as Custom: pass the level's ReferenceObjectData along, so the build still
 	-- excludes the vanilla object it replaces.

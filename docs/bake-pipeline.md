@@ -543,6 +543,8 @@ same size, and after them the next compartment begins. Making the empty records 
 A prefab of the project can have objects that the server sends, such as a map marker. `NetworkedPrefabs` gives network ids to
 the prefab, to its members and to one reference for each place of a version. The client finds the object by that reference,
 so a networked blueprint with wires needs a registered one too.
+The own blueprint of a placed object (`GameObject:SetOverrides`) gets them in the same way when an object that the server
+sends is added to it.
 
 ## 12. Live preview for networked blueprints, via a temporary shared write
 
