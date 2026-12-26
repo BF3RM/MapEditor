@@ -34,6 +34,10 @@ entry or command that does it. Deeper documents are linked where a step has more
 - **Terrain:** the mountain button or **T**: Raise, Lower, Flatten, Smooth. Each stroke is one undo step.
   Painting is off, and the toolbar says why, on a level that loads extra content (a content pack, another
   mod's bundles): VU's terrain editing crashes the client there (VeniceUnleashed#945). See `terrain-editing.md`.
+- **Things the game does not show:** vehicle spawns, spawn points, capture points, triggers and placed logic have a green
+  box with their name and an arrow for their direction. Objects that the editor does not build (weapons, flags) have a
+  blue one. Click it to select the object. The spawns of the level's own world parts cannot be clicked, because the
+  whole world part is one object. **Overlays** in the Viewport turns them off and sets the distance.
 - File > **Hotkeys** lists every key.
 
 ## 3. Extra content: the Bundle Manager
