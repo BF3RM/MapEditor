@@ -63,8 +63,8 @@ import { Component, Prop, Vue } from 'vue-property-decorator';
 import { recordKey } from '@/script/modules/Gameplay';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { airSettings, gameSettings, placeSettings } from '@/script/modules/VehicleFields';
+import { addPlace } from '@/script/modules/VehicleCopies';
 import {
-	addPlace,
 	isAt,
 	movePlace,
 	placesOf,

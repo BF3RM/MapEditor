@@ -7,7 +7,7 @@ import { Guid } from '@/script/types/Guid';
 import { gameplay, loadCatalog, request, runOp, vehicleArgs } from './Gameplay';
 import type { GameplayRow, OpReply, RecordRef } from './Gameplay';
 import { signals } from './Signals';
-import { editPlaces, refreshPlaces, removePlace, vehiclePlaces } from './VehiclePlaces';
+import { atCamera, editPlaces, refreshPlaces, removePlace, vehiclePlaces } from './VehiclePlaces';
 import type { VehiclePlace } from './VehiclePlaces';
 import { errorText } from './Utils';
 import { asList } from './VEXT';
@@ -138,7 +138,7 @@ function inTurn(copy: () => Promise<void>) {
 }
 
 /** Makes a new place there, beside the vehicles that stand there already, and selects the one that comes. */
-export function addPlaceAt(row: GameplayRow, transform: Spot) {
+function addPlaceAt(row: GameplayRow, transform: Spot) {
 	return inTurn(async () => {
 		const spot = freeSpot(transform, usualWidth, await takenSpots());
 		const { place } = await runOp<OpReply & { place: RecordRef }>(`Add a place of ${row.name}`, 'addPlace', {
@@ -147,6 +147,10 @@ export function addPlaceAt(row: GameplayRow, transform: Spot) {
 		});
 		selectNext([place], [spot]);
 	});
+}
+
+export function addPlace(row: GameplayRow) {
+	return addPlaceAt(row, atCamera()).catch(() => undefined);
 }
 
 /** Makes a new place for each copied vehicle, and selects the vehicles that come there. */

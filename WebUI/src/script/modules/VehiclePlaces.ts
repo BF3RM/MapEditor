@@ -17,7 +17,6 @@ import { Guid } from '@/script/types/Guid';
 import { readRecord } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import { signals } from './Signals';
-import { addPlaceAt } from './VehicleCopies';
 import { asList } from './VEXT';
 import { errorText } from './Utils';
 
@@ -150,7 +149,7 @@ export function placeVehicle(row: GameplayRow, vehicle: RecordRef, list: RecordR
 }
 
 // The ground in the middle of the level view, turned as the camera looks. A vehicle falls the last metre.
-function atCamera() {
+export function atCamera() {
 	const { x, y, z } = window.editor.editorCore.getRaycastTransform().trans;
 	const right = new Vector3().setFromMatrixColumn(window.editor.threeManager.camera.matrixWorld, 0);
 	right.setY(0).normalize();
@@ -160,10 +159,6 @@ function atCamera() {
 		forward: { x: right.z, y: 0, z: -right.x },
 		trans: { x, y: y + 1, z }
 	};
-}
-
-export function addPlace(row: GameplayRow) {
-	return addPlaceAt(row, atCamera()).catch(() => undefined);
 }
 
 export function movePlace(row: GameplayRow, place: VehiclePlace) {
