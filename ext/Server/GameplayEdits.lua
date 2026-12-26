@@ -2131,7 +2131,7 @@ local READ_OPS = { changes = true, read = true, equip = true }
 
 ---Adds an op for the WebUI (Gameplay.ts request). It is one undo step.
 ---@param p_Handler fun(p_Op: GameplayOp, p_Args: table, p_Player: Player): table|nil, string|nil result, error
----@param p_IsRead boolean|nil the op changes nothing, so it also runs during a Test Build
+---@param p_IsRead boolean|nil the op changes nothing that a build has, so it also runs during a Test Build
 function GameplayEdits:AddOp(p_Name, p_Handler, p_IsRead)
 	self.m_Ops[p_Name] = p_Handler
 	READ_OPS[p_Name] = p_IsRead

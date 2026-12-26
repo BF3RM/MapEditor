@@ -100,6 +100,18 @@ Each save captures the editable records, terrain base and edited tiles, ordered 
 
 Prune expired saves only after a successful commit. Protect snapshots and files used by active builds and exports until those jobs finish. Reclaim a file only when no retained save, working edit, recovery or undo record, or active job references it. Expiring a save must leave the latest playable build available.
 
+### Graph layouts
+
+The project keeps where the authors put the nodes of a graph, the pins they added to nodes and their comments (`ext/Server/BlueprintLayouts.lua`). There is one record per graph in `project_edits`, also for a blueprint of the game. A graph that nobody arranged has none, so opening one changes nothing.
+
+- One drag is one change and one step in the history. All authors see it at once, and changes merge by node.
+- The first drag also stores where the other nodes are. The automatic layout would move the nodes that the dragged one covers. No author chose these places, so undo of an earlier **Arrange** may replace them.
+- Undo is refused when another author moved the same node since.
+- A saved project stores a change at once. An untitled project keeps it until the first save.
+- A build has no layouts, so a move after a build does not ask for a new one.
+- A copy of a vehicle and a prefab made from another one take the layout along.
+- A new prefab with the name of a deleted one starts without a layout.
+
 ### Objects that do not load
 
 A level can lack what a project places: an object of another map, a part of a game mode or a mod, or an old prefab that cannot be placed any more. `ext/Server/LeftOutObjects.lua` holds the saved objects that the load could not make, with the changed parts of a prefab, and each save writes them again. The project also keeps what they need: the recipe of the prefab, the objects of other maps and the wires. When the level has everything again, the next load makes them at their places with their changes.

@@ -2,7 +2,7 @@
 	<div
 		ref="board"
 		class="graph"
-		:class="{ far: zoom < 0.5, panning: gesture && gesture.kind === 'pan' && gesture.moved }"
+		:class="{ far: zoom < 0.5, 'over-dot': overDot, panning: gesture && gesture.kind === 'pan' && gesture.moved }"
 		tabindex="0"
 		:style="gridStyle"
 		@contextmenu.prevent
@@ -133,7 +133,7 @@
 							<span class="dot" :style="dotStyle(node.id, 'in', node.headPin)"></span>
 						</div>
 					</div>
-					<div class="body">
+					<div class="body" :class="{ movable }">
 						<div class="pins">
 							<div
 								v-for="pin in node.inputs"
@@ -256,6 +256,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import type {
 	GraphAction,
+	GraphComment,
 	GraphEdge,
 	GraphEdit,
 	GraphNode,
@@ -295,14 +296,6 @@ interface Wire extends GraphEdge {
 	labelY: number;
 	rank?: number;
 	rankAt?: Point;
-}
-
-// A box around a group of nodes with a title and text. Editor metadata only, kept in local storage per comment scope.
-interface GraphComment {
-	id: string;
-	title: string;
-	text: string;
-	members: string[];
 }
 
 interface CommentBox extends Box {
@@ -400,8 +393,9 @@ function clip(origin: Point, direction: Point, box: Box): [number, number] | nul
 	return near <= far ? [near, far] : null;
 }
 
-const commentStorage = 'graphComments:';
 const COMMENT_PAD = 16;
+// A press this many pixels from the middle of a dot is on the dot.
+const DOT_REACH = 8;
 // A drag this close to the edge of the board pans the view.
 const EDGE_PAN = 32;
 const MAX_LISTED_ACTIONS = 100;
@@ -559,8 +553,8 @@ export default class GraphEditor extends Vue {
 	@Prop({ default: null }) view!: GraphView | null;
 	// Smallest zoom when the graph opens. A graph that needs less to fit opens on a part of it instead.
 	@Prop({ default: 0.2 }) openZoom!: number;
-	// Local storage key for comment boxes. Empty disables comments.
-	@Prop({ default: '' }) commentScope!: string;
+	// Null when the graph has no comments.
+	@Prop({ default: null }) comments!: GraphComment[] | null;
 	// Entries above the usual ones in the context menu of a node. Choosing one emits node-action.
 	@Prop({ default: () => () => [] }) nodeActions!: (node: string) => GraphAction[];
 	// Why these nodes cannot be deleted or duplicated, or '' when they can.
@@ -586,11 +580,12 @@ export default class GraphEditor extends Vue {
 	framing: string[] = [];
 	observer: ResizeObserver | null = null;
 	tip: Tip | null = null;
-	comments: GraphComment[] = [];
 	editing: { id: string; title: string; text: string } | null = null;
 	lastPress = '';
 	// The wires under the pointer, or of the pin under it. The others fade.
 	hoveredWires: string[] = [];
+	overDot = false;
+	origin: Point = { x: 0, y: 0 };
 
 	get gridStyle() {
 		const large = 100 * this.zoom + 'px';
@@ -742,7 +737,7 @@ export default class GraphEditor extends Vue {
 	// A comment without a visible member is kept but not drawn.
 	get commentBoxes(): CommentBox[] {
 		const boxes: CommentBox[] = [];
-		for (const comment of this.comments) {
+		for (const comment of this.comments || []) {
 			const members = comment.members.filter((id) => this.byId[id]);
 			if (!members.length) continue;
 
@@ -911,19 +906,6 @@ export default class GraphEditor extends Vue {
 		return !!this.menu || !!this.itemMenu || !!this.finding;
 	}
 
-	@Watch('commentScope', { immediate: true })
-	loadComments() {
-		this.editing = null;
-		this.comments = [];
-		if (!this.commentScope) return;
-		try {
-			const raw = window.localStorage.getItem(commentStorage + this.commentScope);
-			if (raw) this.comments = JSON.parse(raw);
-		} catch {
-			// Gameface can disable local storage.
-		}
-	}
-
 	@Watch('popupOpen')
 	popupToggled(open: boolean) {
 		if (open) document.addEventListener('keydown', this.popupKey, true);
@@ -1044,13 +1026,17 @@ export default class GraphEditor extends Vue {
 		return { w: board.clientWidth, h: board.clientHeight };
 	}
 
-	// Keeps the graph point at the centre of the board in place when the board changes size. A board that was mounted
-	// in a hidden tab has no size and no measured nodes, so it measures and frames the graph once it is first shown.
+	// Keeps the graph point at the centre of the board in place when the board changes size. During a gesture the graph
+	// keeps its place on the screen: a press can select a node, and the toolbar above may then take a second row. A
+	// board that was mounted in a hidden tab has no size and no measured nodes, so it measures and frames the graph once
+	// it is first shown.
 	resized() {
 		const size = this.boardSize();
 		if (!size.w || !size.h) return;
 		this.measure();
-		if (this.size.w && this.size.h) {
+		if (this.gesture) {
+			this.holdStill(this.gesture);
+		} else if (this.size.w && this.size.h) {
 			this.panX += (size.w - this.size.w) / 2;
 			this.panY += (size.h - this.size.h) / 2;
 		} else if (!this.view) {
@@ -1058,6 +1044,25 @@ export default class GraphEditor extends Vue {
 			else this.frameOpening();
 		}
 		this.size = size;
+	}
+
+	holdStill(gesture: Gesture) {
+		const before = this.origin;
+		this.origin = this.boardOrigin();
+		const x = before.x - this.origin.x;
+		const y = before.y - this.origin.y;
+		this.panX += x;
+		this.panY += y;
+		if (gesture.kind === 'pan') {
+			gesture.panX += x;
+			gesture.panY += y;
+		}
+		if (gesture.kind !== 'wire') gesture.start = { x: gesture.start.x + x, y: gesture.start.y + y };
+	}
+
+	boardOrigin(): Point {
+		const { left, top } = (this.$refs.board as HTMLElement).getBoundingClientRect();
+		return { x: left, y: top };
 	}
 
 	// Pin offsets do not change during a gesture, so the wires follow without measuring each frame.
@@ -1086,8 +1091,8 @@ export default class GraphEditor extends Vue {
 	}
 
 	local(e: { clientX: number; clientY: number }): Point {
-		const rect = (this.$refs.board as HTMLElement).getBoundingClientRect();
-		return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+		const origin = this.boardOrigin();
+		return { x: e.clientX - origin.x, y: e.clientY - origin.y };
 	}
 
 	toGraph(p: Point): Point {
@@ -1249,17 +1254,47 @@ export default class GraphEditor extends Vue {
 		this.closeMenus();
 
 		const element = this.itemAt(e.target);
-		const pin = this.pinOf(element);
+		const pin = this.pressedPin(element, e);
 		const node = this.byId[element?.getAttribute('data-node') ?? ''];
 		const wire = this.wires.find((wire) => wire.id === element?.getAttribute('data-edge'));
 		const comment = element?.getAttribute('data-comment');
 
 		if (e.button !== 0) this.pressBoard(e);
-		else if (pin) this.pressPin(pin, e);
+		else if (pin && this.editable) this.pressPin(pin, e);
 		else if (node) this.pressNode(node, e);
 		else if (wire) this.selectWire(wire, e);
 		else if (comment) this.pressComment(comment, e);
 		else this.pressBoard(e);
+	}
+
+	// A press on the name of a pin drags the node. Only the dot starts a wire, or the whole pin with Alt or Ctrl.
+	pressedPin(element: HTMLElement | null, e: MouseEvent): PinRef | null {
+		return this.dotAt(element, e) ?? (e.altKey || e.ctrlKey ? this.pinOf(element) : null);
+	}
+
+	// A small graph has small dots, so the reach around a dot has a least size on the screen. The dots of a node that
+	// another item covers do not count, and a name is never part of a dot.
+	dotAt(element: HTMLElement | null, e: MouseEvent): PinRef | null {
+		const isText = ['label', 'grow', 'line-title'].some((name) =>
+			(e.target as HTMLElement).classList.contains(name)
+		);
+		if (isText || element?.getAttribute('data-edge')) return null;
+		const covering = element?.getAttribute('data-node');
+		const p = this.toGraph(this.local(e));
+		let nearest = Math.max(DOT_REACH, DOT_REACH * this.zoom) / this.zoom;
+		let found: PinRef | null = null;
+		for (const node of covering ? [this.byId[covering]] : this.nodes) {
+			for (const key of Object.keys(this.layout[node?.id]?.pins ?? {})) {
+				const [, direction, pin] = key.split('\n');
+				const ref = { node: node.id, pin, direction } as PinRef;
+				const dot = this.pinPoint(ref);
+				const distance = Math.hypot(dot.x - p.x, dot.y - p.y);
+				if (distance > nearest) continue;
+				nearest = distance;
+				found = ref;
+			}
+		}
+		return found;
 	}
 
 	// Gameface may return '' or undefined instead of null for a missing attribute, so only a non-empty value counts.
@@ -1315,7 +1350,7 @@ export default class GraphEditor extends Vue {
 			return;
 		}
 
-		const comment = this.comments.find((comment) => comment.id === id);
+		const comment = this.comments!.find((comment) => comment.id === id);
 		if (!comment) return;
 		const additive = e.shiftKey || e.ctrlKey;
 		const members = comment.members.filter((member) => this.byId[member]);
@@ -1326,28 +1361,18 @@ export default class GraphEditor extends Vue {
 			this.begin(e, { kind: 'move', start: this.local(e), ids, dx: 0, dy: 0, moved: false, only: '', open: '' });
 	}
 
-	saveComments() {
-		try {
-			const key = commentStorage + this.commentScope;
-			if (this.comments.length) window.localStorage.setItem(key, JSON.stringify(this.comments));
-			else window.localStorage.removeItem(key);
-		} catch {
-			// Gameface can disable local storage.
-		}
-	}
-
 	addComment() {
 		this.closeMenus();
 		if (!this.selection.length) return;
 		const id = 'comment' + Date.now().toString(36);
-		this.comments = [...this.comments, { id, title: 'Comment', text: '', members: this.selection.slice() }];
-		this.saveComments();
-		this.editComment(id);
+		const comment = { id, title: 'Comment', text: '', members: this.selection.slice() };
+		this.edit({ kind: 'comment', id, comment });
+		this.$nextTick(() => this.editComment(id));
 	}
 
 	editComment(id: string) {
 		this.closeMenus();
-		const comment = this.comments.find((comment) => comment.id === id);
+		const comment = this.comments!.find((comment) => comment.id === id);
 		if (!comment) return;
 		this.editing = { id, title: comment.title, text: comment.text };
 
@@ -1361,14 +1386,17 @@ export default class GraphEditor extends Vue {
 		}, 0);
 	}
 
+	changeComment(id: string, change: Partial<GraphComment>) {
+		const old = this.comments!.find((comment) => comment.id === id);
+		const comment = { ...old!, ...change };
+		if (old && JSON.stringify(comment) !== JSON.stringify(old)) this.edit({ kind: 'comment', id, comment });
+	}
+
 	commitComment() {
 		const editing = this.editing;
 		if (!editing) return;
 		this.editing = null;
-		this.comments = this.comments.map((comment) =>
-			comment.id === editing.id ? { ...comment, title: editing.title.trim(), text: editing.text.trim() } : comment
-		);
-		this.saveComments();
+		this.changeComment(editing.id, { title: editing.title.trim(), text: editing.text.trim() });
 	}
 
 	// Enter in the title or Ctrl+Enter in the text keeps the edit, Escape drops it.
@@ -1395,16 +1423,12 @@ export default class GraphEditor extends Vue {
 	}
 
 	fitComment(id: string) {
-		this.comments = this.comments.map((comment) =>
-			comment.id === id ? { ...comment, members: this.selection.slice() } : comment
-		);
-		this.saveComments();
+		this.changeComment(id, { members: this.selection.slice() });
 		this.focus();
 	}
 
 	removeComment(id: string) {
-		this.comments = this.comments.filter((comment) => comment.id !== id);
-		this.saveComments();
+		this.edit({ kind: 'comment', id });
 		this.focus();
 	}
 
@@ -1431,7 +1455,6 @@ export default class GraphEditor extends Vue {
 
 	pressPin(ref: PinRef, e: MouseEvent) {
 		const linked = this.edgesAt(ref);
-		if (!this.editable) return;
 		if (e.altKey) {
 			if (linked.length) this.edit({ kind: 'disconnect', edges: linked.map((edge) => edge.id) });
 			return;
@@ -1463,6 +1486,7 @@ export default class GraphEditor extends Vue {
 	begin(e: MouseEvent, gesture: Gesture) {
 		this.cancel();
 		this.gesture = gesture;
+		this.origin = this.boardOrigin();
 		let latest: MouseEvent | null = null;
 
 		const apply = () => {
@@ -1624,6 +1648,7 @@ export default class GraphEditor extends Vue {
 		const inPopup = this.popupOpen || this.inPopup(e.target);
 		const element = inPopup ? null : this.itemAt(e.target);
 		const wires = inPopup ? [] : this.wiresUnder(element);
+		this.overDot = !inPopup && this.editable && !!this.pressedPin(element, e);
 		if (wires.join('\n') !== this.hoveredWires.join('\n')) this.hoveredWires = wires;
 
 		// The hint stays where it first appeared until the pointer reaches another item, so moving within an item does
@@ -1635,6 +1660,7 @@ export default class GraphEditor extends Vue {
 
 	leave() {
 		this.tip = null;
+		this.overDot = false;
 		this.hoveredWires = [];
 	}
 
@@ -1859,7 +1885,7 @@ export default class GraphEditor extends Vue {
 		}));
 
 		items.push({ label: 'Frame selection', shortcut: 'F', startsGroup: !!items.length, run: this.frameSelection });
-		if (this.commentScope) items.push({ label: 'Comment selection', shortcut: 'C', run: this.addComment });
+		if (this.comments) items.push({ label: 'Comment selection', shortcut: 'C', run: this.addComment });
 
 		if (this.movable) {
 			items.push({ label: 'Straighten wires', shortcut: 'Q', startsGroup: true, run: this.straighten });
@@ -2062,7 +2088,7 @@ export default class GraphEditor extends Vue {
 		} else if (key === 'f' && !control) this.frameSelection();
 		else if (key === 'home') this.frameNodes([]);
 		else if (control && key === 'a') this.select(this.nodes.map((node) => node.id));
-		else if (key === 'c' && !control && this.commentScope) this.addComment();
+		else if (key === 'c' && !control && this.comments) this.addComment();
 		else if (key === 'enter' && nodes.length === 1) this.$emit('open', nodes[0]);
 		else if (key === 'q' && !control && this.movable) this.straighten();
 		else if (e.shiftKey && !control && this.movable && alignKeys[key]) this.align(alignKeys[key]);
@@ -2394,8 +2420,16 @@ export default class GraphEditor extends Vue {
 	background-color: #2e5249;
 }
 .head.movable,
+.body.movable,
 .line.movable {
 	cursor: move;
+}
+.body .value {
+	cursor: default;
+}
+.graph.over-dot,
+.graph.over-dot .node * {
+	cursor: crosshair;
 }
 .grow {
 	flex: 1;
@@ -2446,7 +2480,6 @@ export default class GraphEditor extends Vue {
 	font-size: 12px;
 	white-space: nowrap;
 	color: #c9ced5;
-	cursor: crosshair;
 }
 .outputs .pin {
 	padding-right: 0;

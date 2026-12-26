@@ -16,7 +16,7 @@ and each step is one command.
 
 | step | command | why there |
 |---|---|---|
-| save | in game: File > Save | the editor stores the project in its `mod.db`: the objects with their EbxEdits records, and the records of Apply to Blueprint, gameplay and level connection edits in `project_edits` (one row per record, a `module` column). A save older than 0.2.0 (override chains, the old record tables) is converted when it is read (`ext/Server/SaveConverter.lua`) |
+| save | in game: File > Save | the editor stores the project in its `mod.db`: the objects with their EbxEdits records, and the records of Apply to Blueprint, gameplay and level connection edits and graph layouts in `project_edits` (one row per record, a `module` column). A save older than 0.2.0 (override chains, the old record tables) is converted when it is read (`ext/Server/SaveConverter.lua`) |
 | export | `tools/level.py export "<project>" [-o FILE]` (run where the server's `mod.db` is; `--db PATH` otherwise) | a game client cannot write files (VEXT has no file access, Gameface no downloads), so the file comes from the database the server wrote. In game, File > Open Project > Export shows the same project, with every section |
 | import | `tools/level.py import FILE [--db PATH] [--replace]`, or in game File > Import Project with the file's text | both store every table the editor reads; the in-game Import keeps every section too |
 | check | `tools/level.py roundtrip FILE`, `tools/level.py diff A B` | import + export through a scratch database must give the same project; `diff` compares two files by object guid, partition and stroke |

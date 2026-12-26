@@ -50,13 +50,32 @@ function ProjectRecords:WriteProject(p_HeaderId, p_Records)
 	SQL:Query('DELETE FROM ' .. TABLE .. ' WHERE header_id = ? AND module = ?', p_HeaderId, self.m_Module)
 
 	for l_Index, l_Record in ipairs(p_Records) do
-		if not DataBaseManager:InsertWithFiles('INSERT INTO ' .. TABLE .. ' (header_id, module, ordinal, data) VALUES (?, ?, ?, ?)',
-			p_HeaderId, self.m_Module, l_Index, json.encode(l_Record)) then
-			return false, 'Couldn\'t save ' .. self.m_Label .. ' ' .. tostring(l_Record.label or l_Index) .. ': ' .. tostring(SQL:Error())
+		local s_Ok, s_Error = self:Insert(p_HeaderId, l_Index, l_Record)
+
+		if not s_Ok then
+			return false, s_Error
 		end
 	end
 
 	return true
+end
+
+---@return boolean ok, string|nil error
+function ProjectRecords:Insert(p_HeaderId, p_Ordinal, p_Record)
+	if DataBaseManager:InsertWithFiles('INSERT INTO ' .. TABLE .. ' (header_id, module, ordinal, data) VALUES (?, ?, ?, ?)',
+		p_HeaderId, self.m_Module, p_Ordinal, json.encode(p_Record)) then
+		return true
+	end
+
+	return false, 'Couldn\'t save ' .. self.m_Label .. ' ' .. tostring(p_Record.label or p_Ordinal) .. ': ' .. tostring(SQL:Error())
+end
+
+---Replaces one record that WriteProject or this function wrote. No record removes the row.
+---@return boolean ok, string|nil error
+function ProjectRecords:WriteRecord(p_HeaderId, p_Ordinal, p_Record)
+	SQL:Query('DELETE FROM ' .. TABLE .. ' WHERE header_id = ? AND module = ? AND ordinal = ?', p_HeaderId, self.m_Module, p_Ordinal)
+
+	return p_Record == nil or self:Insert(p_HeaderId, p_Ordinal, p_Record)
 end
 
 ---@return boolean ok, string|nil error
@@ -143,6 +162,11 @@ LevelConnectionsProject = ProjectRecords('connections', 'levelConnections', 'lev
 BlueprintRecordsProject = ProjectRecords('blueprint', 'blueprintRecords', 'shared blueprint record',
 	function() return BlueprintRecords:ExportBlueprintLayer() end,
 	function(p_Records) return BlueprintRecords:RestoreBlueprintLayer(p_Records) end)
+
+---How the authors arranged the graphs of blueprints (BlueprintLayouts), one record per graph.
+BlueprintLayoutsProject = ProjectRecords('layouts', 'blueprintLayouts', 'graph layout',
+	function() return BlueprintLayouts:ExportForProject() end,
+	function(p_Records) return BlueprintLayouts:RestoreFromProject(p_Records) end)
 
 ---Imported weapon models (WeaponModels). Their files load with the level (StagedBundles:Restore).
 WeaponModelsProject = ProjectRecords('models', 'weaponModels', 'weapon model',

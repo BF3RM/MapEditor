@@ -109,8 +109,17 @@ export interface GraphView {
 	zoom: number;
 }
 
+// A box around a group of nodes with a title and text.
+export interface GraphComment {
+	id: string;
+	title: string;
+	text: string;
+	members: string[];
+}
+
 export type GraphEdit =
 	| { kind: 'move'; positions: { id: string; x: number; y: number }[] }
+	| { kind: 'comment'; id: string; comment?: GraphComment }
 	| { kind: 'connect'; from: string; output: string; to: string; input: string }
 	| { kind: 'reconnect'; edge: string; from: string; output: string; to: string; input: string }
 	| { kind: 'disconnect'; edges: string[] }

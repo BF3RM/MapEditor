@@ -654,6 +654,14 @@ function VehicleRecords:Create(p_Op, p_Args)
 		return nil, s_AddError
 	end
 
+	local s_Ids = {}
+
+	for _, l_Copy in ipairs(s_Entry.copies) do
+		s_Ids[l_Copy.source] = l_Copy.instance
+	end
+
+	BlueprintLayouts:Copy(s_Entry.copies[1].source, s_Entry.copies[1].instance, s_Ids)
+
 	return { row = GameplayCatalog:_Row('vehicle', EbxEdits.Find(s_Copy)) }
 end
 

@@ -44,7 +44,7 @@ MapEditor reads the palette from `WebUI/src/script/modules/MaterialPalette.json`
 
 ### Canvas
 
-Right-click, Tab, or release a pin on empty space opens the searchable action menu. Pin drag connects, with the reason shown at an incompatible target. Ctrl-drag moves a link. Alt-click disconnects. Marquee, Shift and Ctrl selection. Delete, Ctrl+C, X, V, D, Z, Y, A. F frames selection, Home frames all. Escape, blur or focus loss cancels a gesture. Inline values hide below zoom 0.5. Board listeners are native to work around the Vue event timestamp check. Gameface behavior is not verified.
+Right-click, Tab, or release a pin on empty space opens the searchable action menu. A drag from the dot of a pin connects, with the reason shown at an incompatible target. A drag from the name of a pin moves the node. A wire can be dropped on both. Ctrl-drag moves a link. Alt-click disconnects. Marquee, Shift and Ctrl selection. Delete, Ctrl+C, X, V, D, Z, Y, A. F frames selection, Home frames all. Escape, blur or focus loss cancels a gesture. Inline values hide below zoom 0.5. Board listeners are native to work around the Vue event timestamp check. Gameface behavior is not verified.
 
 ### Inspect the loaded game
 

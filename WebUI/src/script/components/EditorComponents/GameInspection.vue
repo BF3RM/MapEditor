@@ -38,6 +38,9 @@
 					</button>
 				</template>
 				<button :disabled="!inspection.projected" title="Find nodes (Ctrl+F)" @click="find">Find</button>
+				<button :disabled="!inspection.projected" title="Lay out the graph again" @click="arrangeNodes">
+					Arrange
+				</button>
 				<button :aria-pressed="maximized" @click="toggleMaximize">
 					{{ maximized ? 'Restore' : 'Maximize' }}
 				</button>
@@ -64,18 +67,19 @@
 				v-if="inspection.projected"
 				ref="graph"
 				:key="graphKey"
-				:nodes="inspection.projected.nodes"
+				:nodes="nodes"
 				:edges="inspection.projected.edges"
 				:selection="selection"
 				:actions="graphActions"
 				:can-connect="inspection.connectProblem"
 				:editable="inspection.graphEditable"
+				:movable="true"
 				:view="savedView"
 				@view="rememberView"
 				@select="selectNodes"
 				@undo="inspection.undoEdit"
 				@redo="inspection.redoEdit"
-				@edit="inspection.graphEdit"
+				@edit="edit"
 				@problem="inspection.message = $event"
 			>
 				<template #body="{ node }">
@@ -112,9 +116,10 @@ import GraphEditor from './GraphEditor.vue';
 import ShaderInspectionPane from './ShaderInspectionPane.vue';
 import AnimationInspectionPane from './AnimationInspectionPane.vue';
 import InspectionDocument from '@/script/modules/InspectionDocument';
+import { blueprintLayouts, editLayout, layoutOf, loadLayouts, moveNodes } from '@/script/modules/BlueprintLayouts';
 import { animationTitle } from '@/script/modules/InspectionGraph';
 import { afterLayout } from '@/script/modules/Utils';
-import type { GraphAction, GraphView } from '@/script/modules/Graph';
+import type { GraphAction, GraphEdit, GraphNode, GraphView } from '@/script/modules/Graph';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
 import type { GameObject } from '@/script/types/GameObject';
 
@@ -138,6 +143,7 @@ export default class GameInspection extends Vue {
 	maximized = false;
 
 	created() {
+		loadLayouts();
 		this.inspection.$on('frame', (ids: string[]) =>
 			this.$nextTick(() => (this.$refs.graph as GraphEditor | undefined)?.frameNodes(ids))
 		);
@@ -191,6 +197,23 @@ export default class GameInspection extends Vue {
 			].join(':');
 		return 'animation:' + this.inspection.animation.report?.request.subject + ':' + this.inspection.animation.focus;
 	}
+	get nodes(): GraphNode[] {
+		const { positions } = layoutOf(this.graphKey);
+		return this.inspection.projected!.nodes.map((node) => ({ ...node, ...positions[node.id] }));
+	}
+	edit(edit: GraphEdit) {
+		if (edit.kind === 'move') moveNodes(this.graphKey, edit.positions, this.nodes);
+		else this.inspection.graphEdit(edit);
+	}
+	// Automatic layout again.
+	arrangeNodes() {
+		const ids = Object.keys(layoutOf(this.graphKey).positions);
+		editLayout(
+			this.graphKey,
+			'Arrange the graph',
+			ids.map((id) => ({ kind: 'node', id }))
+		);
+	}
 	// The shader and animation sides keep their own selection.
 	get selection() {
 		return this.inspection.kind === 'shader' ? this.inspection.selection : this.inspection.animation.selection;
@@ -233,6 +256,7 @@ export default class GameInspection extends Vue {
 		return 'Look at the animations of a weapon, vehicle or other object of this level.';
 	}
 	get hint() {
+		if (blueprintLayouts.error) return blueprintLayouts.error;
 		if (this.inspection.message) return this.inspection.message;
 		if (this.inspection.kind === 'shader' && this.inspection.overview && !this.inspection.outputFocus) {
 			return this.inspection.graphEditable

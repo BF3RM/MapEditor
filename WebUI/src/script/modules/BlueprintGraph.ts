@@ -1,5 +1,5 @@
 import type { BlueprintMember } from '@/script/modules/BlueprintMembers';
-import type { GraphEdge, GraphNode, GraphPin, PinRef } from '@/script/modules/Graph';
+import type { GraphComment, GraphEdge, GraphNode, GraphPin, PinRef } from '@/script/modules/Graph';
 import { propertyHelp } from '@/script/modules/PropertyHelp';
 import type Instance from '@/script/types/ebx/Instance';
 import Field from '@/script/types/ebx/Field';
@@ -39,11 +39,17 @@ export interface AddedPin {
 	id: number;
 }
 
-// Per blueprint partition, kept across reopen.
+export interface Position {
+	x: number;
+	y: number;
+}
+
+// How the authors arranged a graph.
 export interface BlueprintLayout {
 	// By graph node id. An unwired object is drawn when it has an entry, and the automatic layout places a null.
-	positions: Record<string, { x: number; y: number } | null>;
+	positions: Record<string, Position | null>;
 	pins: Record<string, AddedPin[]>;
+	comments: GraphComment[];
 }
 
 type PinIds = Record<ConnectionKind, number[]>;
@@ -252,7 +258,7 @@ export function numberSiblings(list: BlueprintComponent[]) {
 }
 
 // A pin of the interface or of an object outside the graph is a node of its own.
-function pinNode(id: string, direction: 'in' | 'out', kind: ConnectionKind, pin: number) {
+export function pinNode(id: string, direction: 'in' | 'out', kind: ConnectionKind, pin: number) {
 	return [id, direction, pinKey(kind, pin)].join(':');
 }
 
@@ -742,29 +748,6 @@ export function connectionError(output: PinRef, input: PinRef): string {
 		return 'Connect ' + from.kind + ' pins only to ' + from.kind + ' pins';
 	}
 	return '';
-}
-
-const layoutStorage = 'schematicLayout:';
-
-export function loadLayout(partitionGuid: string): BlueprintLayout {
-	const layout: BlueprintLayout = { positions: {}, pins: {} };
-	try {
-		const raw = window.localStorage.getItem(layoutStorage + partitionGuid);
-		if (raw) {
-			Object.assign(layout, JSON.parse(raw));
-		}
-	} catch {
-		// Gameface can disable local storage.
-	}
-	return layout;
-}
-
-export function saveLayout(partitionGuid: string, layout: BlueprintLayout) {
-	try {
-		window.localStorage.setItem(layoutStorage + partitionGuid, JSON.stringify(layout));
-	} catch {
-		// Gameface can disable local storage.
-	}
 }
 
 // A typed pin: a 0x hash, a decimal id or a name to hash.

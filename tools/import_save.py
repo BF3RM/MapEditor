@@ -19,6 +19,7 @@ list of File > Open Project (reopen the window) and loads like one saved in game
     gameplayEdits     project_edits        gameplay field edits and duplicates (module gameplay)
     levelConnections  project_edits        level connection edits per owner (module connections)
     blueprintRecords  project_edits        shared records of blueprints, Apply to Blueprint (module blueprint)
+    blueprintLayouts  project_edits        places of nodes, added pins and comments of graphs (module layouts)
 
 A file older than save version 0.2.0 keeps its version, and the editor converts it when it reads the project.
 
@@ -80,7 +81,8 @@ PROJECT_TABLES = [('project_data', 'project_header_id'), ('project_ebx', 'projec
 
 # project_edits.module -> export key (ext/Server/GameplayProject.lua).
 RECORD_EXPORT_KEYS = {'gameplay': 'gameplayEdits', 'connections': 'levelConnections',
-                      'blueprint': 'blueprintRecords'}
+                      'blueprint': 'blueprintRecords', 'models': 'weaponModels', 'motions': 'weaponMotions',
+                      'map': 'map', 'objects': 'projectObjects', 'layouts': 'blueprintLayouts'}
 
 
 def compact(value):

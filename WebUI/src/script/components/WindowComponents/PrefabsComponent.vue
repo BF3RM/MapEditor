@@ -547,7 +547,7 @@ export default defineComponent({
 			} else if (source === 'use') {
 				const { members, connections } = effectiveOf(this.recipe!);
 				const ops = this.applicable.map(({ op }) => op);
-				window.vext.SendMessage(new CreateAssetMessage(name, members, connections, ops));
+				window.vext.SendMessage(new CreateAssetMessage(name, members, connections, ops, this.selectedName));
 			} else {
 				window.vext.SendMessage(new CreateAssetMessage(name));
 			}

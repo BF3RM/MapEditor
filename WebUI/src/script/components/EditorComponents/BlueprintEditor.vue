@@ -133,7 +133,7 @@
 					:node-actions="nodeActions"
 					:edit-problem="editProblem"
 					:can-connect="canConnect"
-					:comment-scope="source.id"
+					:comments="layout.comments"
 					:open-zoom="0.6"
 					@select="onNodeSelection"
 					@wire-selection="onWireSelection"
@@ -172,7 +172,6 @@ import { inputPins, keyName } from '@/script/modules/Graph';
 import type { GraphAction, GraphEdit, GraphView, PinRef } from '@/script/modules/Graph';
 import {
 	BlueprintComponent,
-	BlueprintLayout,
 	ComponentPins,
 	componentOf,
 	connectionError,
@@ -183,15 +182,25 @@ import {
 	idOf,
 	interfacePins,
 	isSelfLink,
-	loadLayout,
 	parsePin,
 	partitionPath,
 	pinChoices,
 	pinIdOf,
-	saveLayout,
+	pinNode,
 	toGraph,
 	undrawnPins
 } from '@/script/modules/BlueprintGraph';
+import type { Position } from '@/script/modules/BlueprintGraph';
+import {
+	addToLayout,
+	blueprintLayouts,
+	editLayout,
+	keepPlaces,
+	layoutOf,
+	loadLayouts,
+	moveNodes,
+	nodeAt
+} from '@/script/modules/BlueprintLayouts';
 import { readPartition } from '@/script/modules/BlueprintConnections';
 import type {
 	BlueprintConnection,
@@ -218,8 +227,6 @@ import {
 import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
 import { matcher } from '@/script/modules/Utils';
 
-type Position = { x: number; y: number };
-
 // What Copy took, for all graphs.
 let clipboard: { clip: GraphClip; positions: Record<string, Position> } | null = null;
 
@@ -236,7 +243,6 @@ interface Entry {
 	selection: string[];
 	// The selected component when nothing else would draw it.
 	unwiredId: string;
-	layout: BlueprintLayout;
 }
 
 interface TreeGroup {
@@ -484,7 +490,7 @@ export default class BlueprintEditor extends Vue {
 	get drawn(): BlueprintComponent[] {
 		const entry = this.current;
 		if (!entry) return [];
-		return drawnComponents(entry.source.components, this.connectionList, entry.layout, entry.unwiredId);
+		return drawnComponents(entry.source.components, this.connectionList, this.layout, entry.unwiredId);
 	}
 
 	get drawnIds(): Set<string> {
@@ -618,6 +624,10 @@ export default class BlueprintEditor extends Vue {
 		return this.current ? this.current.selection.map(componentOf) : [];
 	}
 
+	get layout() {
+		return layoutOf(this.source ? this.source.id : '');
+	}
+
 	get graph() {
 		const entry = this.current;
 		if (!entry) {
@@ -625,8 +635,8 @@ export default class BlueprintEditor extends Vue {
 		}
 
 		// Nodes show the effective values.
-		const { source, layout } = entry;
-		return toGraph(source.components, this.drawn, this.connectionList, layout, this.interfaces, (id) =>
+		const { source } = entry;
+		return toGraph(source.components, this.drawn, this.connectionList, this.layout, this.interfaces, (id) =>
 			source.overridesOf(id)
 		);
 	}
@@ -693,7 +703,7 @@ export default class BlueprintEditor extends Vue {
 	}
 
 	get notice(): string {
-		return this.problem || (this.source ? this.source.notice : '');
+		return this.problem || blueprintLayouts.error || (this.source ? this.source.notice : '');
 	}
 
 	componentName(instanceGuid: string): string {
@@ -748,11 +758,12 @@ export default class BlueprintEditor extends Vue {
 		this.keepPositions();
 		try {
 			const { copies, note } = await make(entry.source);
-			for (const [id, copy] of Object.entries(copies)) {
-				const old = positions[id];
-				if (old) this.$set(entry.layout.positions, idOf(copy), { x: old.x + offset.x, y: old.y + offset.y });
-			}
-			this.saveLayout(entry);
+			const places = Object.entries(copies)
+				.filter(([id]) => positions[id])
+				.map(([id, copy]) =>
+					nodeAt(idOf(copy), { x: positions[id].x + offset.x, y: positions[id].y + offset.y })
+				);
+			addToLayout(entry.source.id, places);
 			const made = Object.values(copies).map(idOf);
 			if (entry === this.current && made.length) this.select(made);
 			this.problem = note || '';
@@ -761,17 +772,20 @@ export default class BlueprintEditor extends Vue {
 		}
 	}
 
-	// Removes components in one history step. An object that only waits in the graph for a wire leaves the graph.
+	// An object that only waits in the graph for a wire leaves the graph, in a history step of its own.
 	async removeComponents(nodes: string[]) {
 		this.problem = this.editProblem('delete', nodes);
 		if (this.problem) return;
 
-		const { source, layout } = this.current!;
+		const source = this.source!;
 		const ids = [...new Set(nodes.map(componentOf))];
 		const waiting = ids.filter((id) => !source.holds(id));
 		if (waiting.length) {
-			for (const id of waiting) this.$delete(layout.positions, id);
-			this.saveLayout(this.current!);
+			editLayout(
+				source.id,
+				'Take out of the graph',
+				waiting.filter((id) => id in this.layout.positions).map((id) => ({ kind: 'node', id }))
+			);
 			this.select([]);
 		}
 
@@ -843,7 +857,7 @@ export default class BlueprintEditor extends Vue {
 		try {
 			const id = await entry.source.add(type, values, this.selectedIds[this.selectedIds.length - 1] || '');
 			if (entry !== this.current) return;
-			this.$set(entry.layout.positions, id, { x: position.x, y: position.y });
+			addToLayout(entry.source.id, [nodeAt(id, position)]);
 			this.select([id]);
 		} catch (e) {
 			this.problem = errorText(e);
@@ -859,7 +873,7 @@ export default class BlueprintEditor extends Vue {
 		this.message = '';
 		this.problem = '';
 		this.undone = [];
-		this.stack.push({ source, path: [], selection: [], unwiredId: '', layout: loadLayout(source.id) });
+		this.stack.push({ source, path: [], selection: [], unwiredId: '' });
 		if (source.object && !source.asset) this.loadPath(this.current!, source.object);
 	}
 
@@ -870,7 +884,8 @@ export default class BlueprintEditor extends Vue {
 
 	// Loads the pins of the referenced blueprints before a schematic is shown, so its nodes do not change size after.
 	async prepare({ id, components, connections }: GraphSource) {
-		await this.loadInterfaces(drawnComponents(components, connections, loadLayout(id)));
+		await loadLayouts();
+		await this.loadInterfaces(drawnComponents(components, connections, layoutOf(id)));
 	}
 
 	// Opens a level, a subworld or a layer, with one of its objects selected.
@@ -944,6 +959,7 @@ export default class BlueprintEditor extends Vue {
 	}
 
 	pushAsset() {
+		loadLayouts();
 		this.push(new PrefabSource(this.assetName, this.target));
 		this.select([this.source!.components[0].id]);
 	}
@@ -970,10 +986,6 @@ export default class BlueprintEditor extends Vue {
 		this.placedObjectsTimer = window.setTimeout(() => {
 			if (this.isLevel) this.refresh(this.current!);
 		}, 100);
-	}
-
-	saveLayout(entry: Entry) {
-		saveLayout(entry.source.id, entry.layout);
 	}
 
 	canOpen(component: BlueprintComponent): boolean {
@@ -1163,11 +1175,14 @@ export default class BlueprintEditor extends Vue {
 				if (!drop || entry !== this.current || drop.x < area.left || drop.x > area.right) return;
 				if (drop.y < area.top || drop.y > area.bottom) return;
 
-				this.$set(entry.layout.positions, component.id, this.graphEditor()!.pointAt(drop.x, drop.y));
-				this.saveLayout(entry);
+				this.placeInGraph(component.id, this.graphEditor()!.pointAt(drop.x, drop.y));
 				this.select([component.id]);
 			}
 		);
+	}
+
+	placeInGraph(id: string, position: Position) {
+		editLayout(this.source!.id, 'Place in the graph', [nodeAt(id, position)]);
 	}
 
 	// A method, not a getter: Vue would cache a getter, and $refs is not reactive.
@@ -1189,9 +1204,12 @@ export default class BlueprintEditor extends Vue {
 		if (!entry) {
 			return;
 		}
-		const waiting = Object.keys(entry.layout.positions).filter((id) => this.isWaiting(id));
-		entry.layout.positions = Object.fromEntries(waiting.map((id) => [id, null]));
-		this.saveLayout(entry);
+		const placed = Object.entries(this.layout.positions).filter(([, position]) => position);
+		editLayout(
+			entry.source.id,
+			'Arrange the graph',
+			placed.map(([id]) => ({ kind: 'node', id, value: this.isWaiting(id) ? { auto: true } : undefined }))
+		);
 		this.$nextTick(() => this.fit());
 	}
 
@@ -1217,7 +1235,7 @@ export default class BlueprintEditor extends Vue {
 	select(ids: string[]) {
 		const entry = this.current!;
 		const id = ids.length ? componentOf(ids[ids.length - 1]) : '';
-		const drawn = drawnComponents(entry.source.components, this.connectionList, entry.layout);
+		const drawn = drawnComponents(entry.source.components, this.connectionList, this.layout);
 		entry.unwiredId = drawn.some((component) => component.id === id) ? '' : id;
 		entry.selection = ids;
 	}
@@ -1292,12 +1310,8 @@ export default class BlueprintEditor extends Vue {
 		}
 
 		const pin = { kind, direction, id: pinIdOf(name.trim()) };
-		const pins = entry.layout.pins[component.id] || [];
-		const known = pins.some((p) => p.kind === pin.kind && p.direction === pin.direction && p.id === pin.id);
-		if (!known) {
-			this.$set(entry.layout.pins, component.id, [...pins, pin]);
-			this.saveLayout(entry);
-		}
+		const id = pinNode(component.id, direction, kind, pin.id);
+		addToLayout(entry.source.id, [{ kind: 'pin', id, value: pin }]);
 	}
 
 	graphActions(pin?: PinRef): GraphAction[] {
@@ -1372,10 +1386,8 @@ export default class BlueprintEditor extends Vue {
 			return;
 		}
 
-		const entry = this.current!;
 		if (!this.drawnIds.has(componentOf(id))) {
-			this.$set(entry.layout.positions, id, { x: edit.x, y: edit.y });
-			this.saveLayout(entry);
+			this.placeInGraph(id, edit);
 			this.select([id]);
 		}
 		if (action !== 'connect') return;
@@ -1422,10 +1434,12 @@ export default class BlueprintEditor extends Vue {
 		}
 
 		if (edit.kind === 'move') {
-			for (const position of edit.positions) {
-				this.$set(entry.layout.positions, position.id, { x: position.x, y: position.y });
-			}
-			this.saveLayout(entry);
+			moveNodes(entry.source.id, edit.positions, this.graph.nodes);
+			return;
+		}
+		if (edit.kind === 'comment') {
+			const name = edit.comment ? 'Edit comment' : 'Remove comment';
+			editLayout(entry.source.id, name, [{ kind: 'comment', id: edit.id, value: edit.comment }]);
 			return;
 		}
 		if (edit.kind === 'copy') {
@@ -1459,11 +1473,7 @@ export default class BlueprintEditor extends Vue {
 
 	// Before an edit: the automatic layout would move the other nodes, and a node without a wire would leave the graph.
 	keepPositions() {
-		const entry = this.current!;
-		const positions = { ...entry.layout.positions };
-		for (const { id, x, y } of this.graph.nodes) positions[id] = { x, y };
-		entry.layout.positions = positions;
-		this.saveLayout(entry);
+		keepPlaces(this.source!.id, this.graph.nodes);
 	}
 
 	connect(kind: ConnectionKind, source: ConnectionEndRef, target: ConnectionEndRef) {

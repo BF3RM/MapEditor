@@ -8,13 +8,17 @@ import { ICommandHistory, VextCommand } from '@/script/types/VextCommand';
  * recipes with `SetAssets`. Field names are what the Lua decodes.
  */
 
-/** A new asset: empty (a GameObject from nothing) or with initial members, on which `ops` run. */
+/**
+ * A new asset: empty (a GameObject from nothing) or with initial members, on which `ops` run. It gets the graph layout of
+ * the prefab `from`.
+ */
 export class CreateAssetMessage extends Message {
 	constructor(
 		public name: string,
 		public members?: Partial<IAssetMember>[],
 		public connections?: Partial<IAssetConnection>[],
-		public ops?: any[]
+		public ops?: any[],
+		public from?: string
 	) {
 		super('CreateAssetMessage');
 	}

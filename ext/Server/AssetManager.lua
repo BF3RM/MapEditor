@@ -441,6 +441,7 @@ function AssetManager:Create(p_Name, p_Members, p_Connections, p_Author, p_Ops)
 		return false, s_Err
 	end
 
+	BlueprintLayouts:ClearPrefab(p_Name)
 	self:Publish({ s_Recipe })
 	m_Logger:Write('Created asset ' .. p_Name .. ' (' .. #(s_Recipe.members or {}) .. ' members) ' .. s_Recipe.guid)
 
@@ -473,7 +474,9 @@ function AssetManager:CreateVariant(p_Name, p_Base, p_Author)
 		return false, s_Err
 	end
 
+	BlueprintLayouts:ClearPrefab(p_Name)
 	self:Publish({ s_Recipe })
+	BlueprintLayouts:CopyPrefab(p_Base, p_Name)
 
 	return true, s_Recipe
 end
@@ -1340,6 +1343,11 @@ function AssetManager:OnNetCreate(p_Player, p_Json)
 
 	local s_Args = json.decode(p_Json or '{}') or {}
 	local s_Ok, s_Result = self:Create(s_Args.name, s_Args.members, s_Args.connections, p_Player.name, s_Args.ops)
+
+	if s_Ok and s_Args.from ~= nil then
+		BlueprintLayouts:CopyPrefab(s_Args.from, s_Args.name)
+	end
+
 	self:Reply(p_Player, s_Ok, s_Ok and { name = s_Result.name } or s_Result)
 end
 

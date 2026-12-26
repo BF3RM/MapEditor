@@ -10,10 +10,11 @@ local AuthoringProject = require "AuthoringProject"
 
 -- Record rows of editor modules in project_edits, saved, exported and imported the same way (GameplayProject.lua).
 local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRecordsProject, WeaponModelsProject,
-	WeaponMotionsProject, MapProjectRecords, ProjectObjectsRecords }
+	WeaponMotionsProject, MapProjectRecords, ProjectObjectsRecords, BlueprintLayoutsProject }
 
 -- Those that stay in effect when the level changes, in the order that a project restores them.
-local LIVE_RECORDS = { WeaponModelsProject, WeaponMotionsProject, GameplayProject, LevelConnectionsProject }
+local LIVE_RECORDS = { WeaponModelsProject, WeaponMotionsProject, GameplayProject, LevelConnectionsProject,
+	BlueprintLayoutsProject }
 
 -- What the scripts know of the project when they are reloaded in a running level, one row, under an id that no saved
 -- project has.

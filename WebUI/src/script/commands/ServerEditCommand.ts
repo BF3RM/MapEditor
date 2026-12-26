@@ -3,7 +3,7 @@ import Command from '@/script/libs/three/Command';
 // Requests of these commands go one at a time in History order, so an undo is sent after the reply it takes back.
 let queue: Promise<unknown> = Promise.resolve();
 
-function enqueue<T>(send: () => Promise<T>): Promise<T> {
+export function queueServerEdit<T>(send: () => Promise<T>): Promise<T> {
 	const sent = queue.then(send);
 	queue = sent.catch(() => undefined);
 	return sent;
@@ -52,7 +52,7 @@ export default class ServerEditCommand<T> extends Command {
 	public execute() {
 		if (!this.reply) {
 			const generation = this.generation;
-			this.reply = enqueue(this.first);
+			this.reply = queueServerEdit(this.first);
 			this.reply.catch((error) => this.refuse(error, false, generation));
 			return;
 		}
@@ -72,7 +72,7 @@ export default class ServerEditCommand<T> extends Command {
 	private append(command: ServerEditCommand<T>) {
 		const generation = this.generation;
 		const earlier = this.reply.catch(() => null);
-		const later = enqueue(command.first);
+		const later = queueServerEdit(command.first);
 		command.reply = later;
 
 		this.reply = earlier.then((reply) => {
@@ -90,7 +90,7 @@ export default class ServerEditCommand<T> extends Command {
 		const generation = this.generation;
 		// An entry whose first execute was refused changed nothing, so its undo and redo send nothing.
 		const reply = this.reply.catch(() => null);
-		enqueue(async () => {
+		queueServerEdit(async () => {
 			const result = await reply;
 			if (result !== null) {
 				await this.set(result, undo);
