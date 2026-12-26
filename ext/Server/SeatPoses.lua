@@ -109,11 +109,6 @@ local function m_Vector(p_Vec3)
 	return { x = p_Vec3.x, y = p_Vec3.y, z = p_Vec3.z }
 end
 
-local function m_Transform(p_Transform)
-	return { left = m_Vector(p_Transform.left), up = m_Vector(p_Transform.up), forward = m_Vector(p_Transform.forward),
-		trans = m_Vector(p_Transform.trans) }
-end
-
 ---The note of a seat, or of the seat that it is a copy of. nil for the pose of the game.
 ---@param p_Seat table { partition, instance }
 function SeatPoses:PoseOf(p_Seat)
@@ -240,7 +235,7 @@ function SeatPoses:Seats(p_Vehicle)
 			local s_Third, s_First = s_Pose and s_Pose.third or {}, s_Pose and s_Pose.first or {}
 			local s_Seat = { seat = s_Slot.target, number = l_Number, index = s_Slot.seat, isOpen = s_IsOpen,
 				isSeen = s_Entry.showSoldierInEntry, isCarried = s_Carrier ~= nil,
-				above = m_Transform(s_Above), stockPlace = s_Row.place or ZERO, stockHips = s_Row.hips or ZERO,
+				above = AssetFactory.TransformToTable(s_Above), stockPlace = s_Row.place or ZERO, stockHips = s_Row.hips or ZERO,
 				start = { third = s_Third.isGame and s_Third.name or s_Row.name, first = s_First.isGame and s_First.name or s_Row.first },
 				pose = s_Pose,
 				problem = s_Pose ~= nil and self:Problem(s_Pose.build) or nil }
@@ -257,10 +252,10 @@ function SeatPoses:Seats(p_Vehicle)
 				local s_Stock = m_StockValue(s_Slot.target, 'Transform').trans
 				s_Seat.place = m_Vector(s_Slot.world.trans)
 				s_Seat.stockPlace = m_Vector(s_Slots[s_Slot.parent].world * Vec3(s_Stock.x, s_Stock.y, s_Stock.z))
-				s_Seat.stand = m_Transform(s_Slot.world)
+				s_Seat.stand = AssetFactory.TransformToTable(s_Slot.world)
 			else
 				s_Seat.place = s_Pose ~= nil and s_Pose.place or m_Add(m_Vector(s_Entry.soldierOffset), s_Seat.stockPlace, 1)
-				s_Seat.stand = m_Transform(LinearTransform(s_Above.left, s_Above.up, s_Above.forward,
+				s_Seat.stand = AssetFactory.TransformToTable(LinearTransform(s_Above.left, s_Above.up, s_Above.forward,
 					s_Above * Vec3(s_Seat.place.x, s_Seat.place.y, s_Seat.place.z)))
 			end
 
@@ -283,6 +278,19 @@ function SeatPoses:Seats(p_Vehicle)
 	end
 
 	return s_Seats
+end
+
+---@return table|nil seat one of Seats, string|nil error
+function SeatPoses:SeatOf(p_Vehicle, p_Seat)
+	local s_Seats, s_Error = self:Seats(p_Vehicle)
+
+	for _, l_Seat in ipairs(s_Seats or {}) do
+		if l_Seat.seat.instance:lower() == tostring(p_Seat.instance):lower() then
+			return l_Seat
+		end
+	end
+
+	return nil, s_Error
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -527,29 +535,27 @@ end
 
 ---@return table|nil changes for Build, string|nil error
 function SeatPoses:GameChanges(p_Args)
-	local s_Seats, s_Error = self:Seats(p_Args.vehicle)
+	local s_Seat, s_Error = self:SeatOf(p_Args.vehicle, p_Args.seat)
 
-	for _, l_Seat in ipairs(s_Seats or {}) do
-		if l_Seat.seat.instance:lower() == tostring(p_Args.seat.instance):lower() then
-			local s_Pose = self.m_Game[l_Seat.isOpen and 'open' or 'closed'][p_Args.name]
-
-			if s_Pose == nil then
-				return nil, 'No vehicle of this level has this pose.'
-			end
-
-			-- The author's own hands stay.
-			local s_First = l_Seat.pose ~= nil and l_Seat.pose.first or nil
-
-			if s_First == nil or s_First.isGame then
-				s_First = s_Pose.first ~= nil and l_Seat.camera ~= nil and m_GameAction(s_Pose.first)
-			end
-
-			return { third = m_GameAction(s_Pose.third), first = s_First, hips = s_Pose.row.hips,
-				place = m_Add(l_Seat.sit, s_Pose.row.hips, -1) }
-		end
+	if s_Seat == nil then
+		return nil, s_Error or 'This vehicle doesn\'t have this seat.'
 	end
 
-	return nil, s_Error or 'This vehicle doesn\'t have this seat.'
+	local s_Pose = self.m_Game[s_Seat.isOpen and 'open' or 'closed'][p_Args.name]
+
+	if s_Pose == nil then
+		return nil, 'No vehicle of this level has this pose.'
+	end
+
+	-- The author's own hands stay.
+	local s_First = s_Seat.pose ~= nil and s_Seat.pose.first or nil
+
+	if s_First == nil or s_First.isGame then
+		s_First = s_Pose.first ~= nil and s_Seat.camera ~= nil and m_GameAction(s_Pose.first)
+	end
+
+	return { third = m_GameAction(s_Pose.third), first = s_First, hips = s_Pose.row.hips,
+		place = m_Add(s_Seat.sit, s_Pose.row.hips, -1) }
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -648,12 +654,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 		return s_Fail(BuildTest.RUNNING_ERROR)
 	end
 
-	local s_Seats, s_Error = self:Seats(p_Vehicle)
-	local s_Seat = nil
-
-	for _, l_Seat in ipairs(s_Seats or {}) do
-		s_Seat = l_Seat.seat.instance:lower() == tostring(p_Seat.instance):lower() and l_Seat or s_Seat
-	end
+	local s_Seat, s_Error = self:SeatOf(p_Vehicle, p_Seat)
 
 	if s_Seat == nil then
 		return s_Fail(s_Error or 'This vehicle doesn\'t have this seat any more. Press Find Seats and pick it again.')
@@ -825,11 +826,7 @@ end
 ---cameras go with them, but not in a turret. restore is that of Build.
 function SeatPoses:Set(p_Op, p_Args)
 	local s_Seat, s_Error = p_Op:Own(p_Args.vehicle, p_Args.seat)
-	local s_Old = nil
-
-	for _, l_Seat in ipairs(s_Seat and self:Seats(p_Args.vehicle) or {}) do
-		s_Old = l_Seat.seat.instance:lower() == s_Seat.instance and l_Seat or s_Old
-	end
+	local s_Old = s_Seat and self:SeatOf(p_Args.vehicle, s_Seat)
 
 	if s_Old == nil then
 		return nil, s_Error or 'This vehicle doesn\'t have this seat.'

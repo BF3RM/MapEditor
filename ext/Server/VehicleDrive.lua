@@ -7,6 +7,7 @@
 ---metres away, which changes nothing in the numbers.
 VehicleDrive = class 'VehicleDrive'
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
 local AuthorSoldier = require 'AuthorSoldier'
 
@@ -1113,12 +1114,6 @@ end
 function VehicleDrive:SetFactors(p_Op, p_Vehicle, p_State, p_Factors)
 	for l_Factor, l_Value in pairs(p_Factors) do
 		for _, l_Target in ipairs(math.abs(l_Value / p_State.factors[l_Factor] - 1) > 0.0001 and p_State.targets[l_Factor] or {}) do
-			local s_Own, s_OwnError = p_Op:Own(p_Vehicle, l_Target)
-
-			if s_Own == nil then
-				return nil, s_OwnError
-			end
-
 			local s_Stock, s_Now = m_StockValue(l_Target), GameplayEdits:CurrentValue(l_Target, l_Target.field)
 			local s_Value = VehicleHandling.Scaled(s_Stock, l_Target, l_Value)
 
@@ -1127,10 +1122,10 @@ function VehicleDrive:SetFactors(p_Op, p_Vehicle, p_State, p_Factors)
 				s_Value = VehicleHandling.Scaled(s_Now, l_Target, l_Value / p_State.factors[l_Factor])
 			end
 
-			local s_Done, s_SetError = p_Op:Set(s_Own, l_Target.field, s_Value)
+			local s_Ok, s_Error = VehicleParts:Set(p_Op, p_Vehicle, { { l_Target, l_Target.field, s_Value } })
 
-			if s_Done == nil then
-				return nil, s_SetError
+			if not s_Ok then
+				return nil, s_Error
 			end
 		end
 	end
@@ -1438,15 +1433,11 @@ end
 ---@param p_Goals table<string, number>|nil values of the table to reach instead, for a correction
 function VehicleDrive:FactorsFor(p_State, p_Wishes, p_Stock, p_StockValues, p_Goals)
 	local s_Settings = VehicleHandling:Settings(p_State.kind)
-	local s_Goals, s_Factors = {}, {}
+	local s_Goals, s_Factors = {}, AssetFactory.ShallowCopy(p_State.factors)
 
 	for _, l_Setting in ipairs(s_Settings) do
 		local s_Goal = p_Wishes[l_Setting[1]] or p_StockValues[l_Setting[1]]
 		s_Goals[l_Setting[1]] = p_Goals ~= nil and p_Goals[l_Setting[1]] or s_Goal ~= nil and s_Goal / (p_State.ratios[l_Setting[1]] or 1) or nil
-	end
-
-	for l_Factor, l_Value in pairs(p_State.factors) do
-		s_Factors[l_Factor] = l_Value
 	end
 
 	-- Other engines can give the numbers of the stock vehicle too, but it has its own one.

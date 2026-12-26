@@ -53,9 +53,10 @@ function VehicleSwim:Read(p_Vehicle, p_Kind, p_Source)
 
 	if s_Swims.value ~= s_Swims.stock then
 		local s_Changes = { { s_Config, 'FloatPhysics' } }
+		local s_Body = VehicleRecords:Records(p_Vehicle, 'VehicleEntityData')[1]
 
 		for l_Field in pairs(DROWNS) do
-			table.insert(s_Changes, { VehicleRecords:Records(p_Vehicle, 'VehicleEntityData')[1], l_Field })
+			table.insert(s_Changes, { s_Body, l_Field })
 		end
 
 		s_Swims.targets = VehicleParts:Targets(p_Vehicle, s_Changes)

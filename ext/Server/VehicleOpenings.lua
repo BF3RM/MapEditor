@@ -6,6 +6,7 @@
 ---or a passenger, for whom the hinge goes beside his seat. Key, axis, angle and speed are values of the hinge's body.
 VehicleOpenings = class 'VehicleOpenings'
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
 
 local HINGE = 'ChildComponentData'
@@ -27,18 +28,11 @@ function VehicleOpenings:__init()
 	GameplayEdits:AddOp('moveOpening', function(...) return self:Move(...) end)
 end
 
-local function m_Value(p_Vec3)
-	return { x = p_Vec3.x, y = p_Vec3.y, z = p_Vec3.z }
-end
-
 ---Where something is as seen from what carries it.
 ---@param p_World LinearTransform
 ---@param p_Above LinearTransform
 local function m_Local(p_World, p_Above)
-	local s_Transform = p_World * p_Above:Inverse()
-
-	return { left = m_Value(s_Transform.left), up = m_Value(s_Transform.up), forward = m_Value(s_Transform.forward),
-		trans = m_Value(s_Transform.trans) }
+	return AssetFactory.TransformToTable(p_World * p_Above:Inverse())
 end
 
 local function m_SlotOf(p_Slots, p_Target)

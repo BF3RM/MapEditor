@@ -351,15 +351,7 @@ function VehicleHandling:Row(p_Partition, p_Kind)
 		return s_Row, true
 	end
 
-	local s_Other = nil
-
-	for _, l_Row in pairs(DRIVES) do
-		if l_Row.kind == p_Kind and (s_Other == nil or l_Row.name < s_Other.name) then
-			s_Other = l_Row
-		end
-	end
-
-	return s_Other, false
+	return self:RowsOf(p_Kind)[1], false
 end
 
 ---What a vehicle does with some factors.
@@ -459,7 +451,7 @@ function VehicleHandling.TimeInCurve(p_Curve, p_Speed)
 	return nil
 end
 
----Rows of the same kind, for "Drives like the ...".
+---Rows of the same kind by name, for "Drives like the ...".
 ---@return table[] rows
 function VehicleHandling:RowsOf(p_Kind)
 	local s_Rows = {}

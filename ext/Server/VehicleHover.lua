@@ -107,7 +107,7 @@ function VehicleHover:Records(p_Vehicle)
 end
 
 ---What the vehicle does now, in the units of the author.
----@return table<string, number> controls
+---@return table<string, number> controls, table records
 function VehicleHover:Controls(p_Vehicle)
 	local s_Records = self:Records(p_Vehicle)
 
@@ -121,7 +121,7 @@ function VehicleHover:Controls(p_Vehicle)
 	return { ease = s_Ease, topSpeed = Read('engine', 'SPForwardStrength') * m_Reach(s_Ease) * 3.6,
 		climb = Read('engine', 'SPVerticalStrength') * s_Up, lean = Read('engine', 'PitchFromVel'),
 		sinks = Read('config', 'GravityModifier') * GRAVITY * s_Up,
-		yawRate = Read('turn', 'ForceMagnitudeMultiplier') * m_Reach(TURN_EASE) }
+		yawRate = Read('turn', 'ForceMagnitudeMultiplier') * m_Reach(TURN_EASE) }, s_Records
 end
 
 ---The speed from standstill with full keys: { seconds, km/h }[].
@@ -139,8 +139,7 @@ end
 ---Settings for the page as VehicleDrive:Handling has them.
 ---@param p_Stock table<string, number> the controls that the author compares with
 function VehicleHover:Settings(p_Vehicle, p_Stock)
-	local s_Controls = self:Controls(p_Vehicle)
-	local s_Records = self:Records(p_Vehicle)
+	local s_Controls, s_Records = self:Controls(p_Vehicle)
 	local s_Settings = {}
 
 	for _, l_Field in ipairs(FIELDS) do
@@ -407,8 +406,7 @@ end
 ---@param p_Turned number|nil the degrees a second that the last test drive reached, to correct the turning
 ---@return table|nil result, string|nil error
 function VehicleHover:Handle(p_Op, p_Vehicle, p_Wishes, p_Stock, p_Turned)
-	local s_Controls = self:Controls(p_Vehicle)
-	local s_Records = self:Records(p_Vehicle)
+	local s_Controls, s_Records = self:Controls(p_Vehicle)
 	local s_Changes = {}
 
 	if p_Turned ~= nil then

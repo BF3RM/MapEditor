@@ -20,7 +20,7 @@ function VehicleEffects:__init()
 	GameplayEdits:AddOp('addExhaust', function(...) return self:AddExhaust(...) end)
 	GameplayEdits:AddOp('addLight', function(...) return self:AddLight(...) end)
 	GameplayEdits:AddOp('setLightOn', function(...) return self:SetLightOn(...) end)
-	GameplayEdits:AddOp('removeVehicleEffect', function(...) return self:Remove(...) end)
+	GameplayEdits:AddOp('removeVehicleEffect', function(p_Op, p_Args) return VehicleSeats:Remove(p_Op, p_Args, 'part') end)
 end
 
 local function m_Wire(p_Source, p_Event, p_Target, p_Action)
@@ -138,11 +138,6 @@ function VehicleEffects:SetLightOn(p_Op, p_Args)
 	end
 
 	return s_Ok, s_Error
-end
-
----{ vehicle, part }: takes an exhaust or a light away.
-function VehicleEffects:Remove(p_Op, p_Args)
-	return VehicleSeats:Remove(p_Op, p_Args, 'part')
 end
 
 VehicleEffects = VehicleEffects()

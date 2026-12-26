@@ -128,7 +128,6 @@ local function m_Notes(p_Vehicle)
 
 	while s_Vehicle ~= nil do
 		local s_Notes = GameplayEdits:NoteValue(s_Vehicle, NOTE)
-		local s_Copy = GameplayEdits.m_Copies[m_Guid(s_Vehicle)]
 
 		if s_Notes ~= nil then
 			for _, l_Note in ipairs(s_Notes) do
@@ -138,7 +137,7 @@ local function m_Notes(p_Vehicle)
 			return s_Notes
 		end
 
-		s_Vehicle = s_Copy ~= nil and { partition = s_Copy.sourcePartition, instance = s_Copy.source } or nil
+		s_Vehicle = VehicleParts:SourceOf(s_Vehicle)
 	end
 
 	return {}
@@ -1215,16 +1214,6 @@ local function m_TakeWires(p_Op, p_Vehicle, p_State, p_From, p_Copies)
 	end
 end
 
-local function m_ToValue(p_Transform)
-	local s_Value = {}
-
-	for _, l_Side in ipairs({ 'left', 'up', 'forward', 'trans' }) do
-		s_Value[l_Side] = { x = p_Transform[l_Side].x, y = p_Transform[l_Side].y, z = p_Transform[l_Side].z }
-	end
-
-	return s_Value
-end
-
 ---Gives a new unlock what an upgrade of another vehicle does. Its guns shoot where the main gun of the driver does.
 function VehicleUpgrades:TakeOver(p_Op, p_Vehicle, p_From, p_CopyOf, p_Unlock)
 	local s_Source, s_State = m_Read(p_Op, p_From), m_Read(p_Op, p_Vehicle)
@@ -1248,7 +1237,10 @@ function VehicleUpgrades:TakeOver(p_Op, p_Vehicle, p_From, p_CopyOf, p_Unlock)
 			local s_Slot, s_Slots = m_PartFor(p_Vehicle, s_New.gun)
 			local s_Copy = m_Check(VehicleSeats:CopyRecord(p_Op, p_Vehicle, l_Switch.target))
 
-			for l_Field, l_Value in pairs({ UnlockAsset = p_Unlock, Transform = m_ToValue(LinearTransform()), Components = { s_Slot.target } }) do
+			local s_Values = { UnlockAsset = p_Unlock, Transform = AssetFactory.TransformToTable(LinearTransform()),
+				Components = { s_Slot.target } }
+
+			for l_Field, l_Value in pairs(s_Values) do
 				m_Check(p_Op:Set(s_Copy, l_Field, l_Value))
 			end
 
@@ -1256,7 +1248,7 @@ function VehicleUpgrades:TakeOver(p_Op, p_Vehicle, p_From, p_CopyOf, p_Unlock)
 		elseif not m_IsRelay(s_Source, l_Switch, s_IsTurnedOn) then
 			local s_Copies = {}
 			local s_Copy = m_CopySwitch(p_Op, p_Vehicle, s_Source, l_Switch, s_IsTurnedOn, p_Unlock, s_Copies)
-			m_Check(p_Op:Set(s_Copy, 'Transform', m_ToValue(l_Switch.slot.world * s_Holder.world:Inverse())))
+			m_Check(p_Op:Set(s_Copy, 'Transform', AssetFactory.TransformToTable(l_Switch.slot.world * s_Holder.world:Inverse())))
 			m_Check(VehicleSeats:SetPart(p_Op, p_Vehicle, s_Holder.target, s_Copy))
 			m_TakeWires(p_Op, p_Vehicle, s_State, p_From, s_Copies)
 		end

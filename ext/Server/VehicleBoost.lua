@@ -6,6 +6,7 @@
 ---has no losses.
 VehicleBoost = class 'VehicleBoost'
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
 
 local STRENGTH = 'Boost.ForwardStrength'
@@ -63,12 +64,7 @@ end
 ---@param p_State table VehicleDrive:State
 function VehicleBoost:SpeedOf(p_State, p_Strength)
 	local s_Boost = p_State.boost
-	local s_Factors = {}
-
-	for l_Factor, l_Value in pairs(p_State.factors) do
-		s_Factors[l_Factor] = l_Value
-	end
-
+	local s_Factors = AssetFactory.ShallowCopy(p_State.factors)
 	s_Factors[s_Boost.factor] = s_Factors[s_Boost.factor] * ((p_Strength - 1) * s_Boost.scale + 1)
 
 	return VehicleHandling:ValuesOf(p_State.row, s_Factors).topSpeed * (p_State.ratios.topSpeed or 1) +
@@ -110,25 +106,18 @@ end
 
 ---@return boolean|nil ok, string|nil error
 function VehicleBoost:Set(p_Op, p_Vehicle, p_State, p_Strength)
+	local s_Changes = {}
+
 	for _, l_Target in ipairs(p_State.boost.targets) do
-		local s_Own, s_Error = p_Op:Own(p_Vehicle, l_Target)
-		local s_Done = s_Own
+		table.insert(s_Changes, { l_Target, STRENGTH, p_Strength })
 
 		-- Backwards it is as strong, where the stock vehicle has that too.
-		for _, l_Field in ipairs({ STRENGTH, REVERSE }) do
-			local s_Stock = GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Target), l_Field)
-
-			if s_Done and (l_Field == STRENGTH or s_Stock ~= 1) then
-				s_Done, s_Error = p_Op:Set(s_Own, l_Field, p_Strength)
-			end
-		end
-
-		if not s_Done then
-			return nil, s_Error
+		if GameplayEdits:StockValue(GameplayEdits:OriginalOf(l_Target), REVERSE) ~= 1 then
+			table.insert(s_Changes, { l_Target, REVERSE, p_Strength })
 		end
 	end
 
-	return true
+	return VehicleParts:Set(p_Op, p_Vehicle, s_Changes)
 end
 
 VehicleBoost = VehicleBoost()

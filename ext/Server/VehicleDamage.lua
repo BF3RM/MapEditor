@@ -47,14 +47,16 @@ local function m_Armor(p_Data)
 	return p_Data.materialPair ~= nil and MaterialContainerPair(p_Data.materialPair).physicsPropertyIndex & 0xFF or 0
 end
 
----What a hit or an explosion with a material does to each armor: { [armor] = { factor, threshold } }.
-local function m_Factors(p_Pair, p_Armors)
+---What a hit, an explosion or a crash does to each armor: { [armor] = { factor, threshold } }.
+---@param p_Pair MaterialContainerPair|nil the material that hits it, nil for the usual ground
+---@param p_Kind string 'damageProtection', or 'collisionDamage' for a crash, by the speed in metres per second
+local function m_Factors(p_Pair, p_Armors, p_Kind)
 	local s_Factors = {}
 
 	for l_Armor in pairs(p_Armors) do
 		local s_Damage = ProjectLevel.DamageOf(p_Pair, l_Armor)
 		s_Factors[tostring(l_Armor)] = s_Damage and
-			{ factor = s_Damage.damageProtectionMultiplier, threshold = s_Damage.damageProtectionThreshold }
+			{ factor = s_Damage[p_Kind .. 'Multiplier'], threshold = s_Damage[p_Kind .. 'Threshold'] }
 	end
 
 	return s_Factors
@@ -118,7 +120,7 @@ local function m_Damage(p_Projectile, p_Armors)
 		p_Projectile:Is('MissileEntityData') and p_Projectile.damage or 0
 
 	if s_Hit > 0 then
-		s_Damage.hit = { damage = s_Hit, armors = m_Factors(p_Projectile.materialPair, p_Armors) }
+		s_Damage.hit = { damage = s_Hit, armors = m_Factors(p_Projectile.materialPair, p_Armors, 'damageProtection') }
 	end
 
 	local s_Explosion = p_Projectile.explosion
@@ -128,7 +130,7 @@ local function m_Damage(p_Projectile, p_Armors)
 	if s_Explosion ~= nil and s_Explosion.blastDamage > 0 then
 		s_Damage.explosion = { damage = s_Explosion.blastDamage, inner = s_Explosion.innerBlastRadius,
 			radius = s_Explosion.blastRadius, least = s_Explosion.shockwaveDamage,
-			armors = m_Factors(s_Explosion.materialPair, p_Armors) }
+			armors = m_Factors(s_Explosion.materialPair, p_Armors, 'damageProtection') }
 	end
 
 	return s_Damage
@@ -143,20 +145,6 @@ function VehicleDamage:MeasureStanding()
 			self.m_SurfaceDistances[tostring(s_Data.instanceGuid):lower()] = ((s_Box.min + s_Box.max) * 0.5).magnitude
 		end
 	end
-end
-
----What a crash into the usual ground does to each armor, by the speed in metres per second: { [armor] = { factor,
----threshold } }.
-local function m_Crash(p_Armors)
-	local s_Factors = {}
-
-	for l_Armor in pairs(p_Armors) do
-		local s_Damage = ProjectLevel.DamageOf(nil, l_Armor)
-		s_Factors[tostring(l_Armor)] = s_Damage and
-			{ factor = s_Damage.collisionDamageMultiplier, threshold = s_Damage.collisionDamageThreshold }
-	end
-
-	return s_Factors
 end
 
 ---The weapons of soldiers, those without an attachment of their own first.
@@ -230,7 +218,7 @@ function VehicleDamage:Read()
 			values = s_Values, effects = m_Effects(l_Vehicle.row), surface = self.m_SurfaceDistances[s_Target.instance] })
 	end
 
-	s_Answer.crash = m_Crash(s_Armors)
+	s_Answer.crash = m_Factors(nil, s_Armors, 'collisionDamage')
 
 	local s_Damages = {}
 	local s_Attackers = {}

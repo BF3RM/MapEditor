@@ -78,14 +78,14 @@ end
 ---@return LinearTransform|nil nil when it does not fit there
 local function m_Stand(p_Point, p_Forward, p_Bounds, p_IsBoat)
 	local s_Left = Vec3(p_Forward.z, 0, -p_Forward.x)
-	local s_Height = m_HeightBelow(p_Point, p_IsBoat and SOLID or GROUND)
+	local s_Floor = m_HeightBelow(p_Point, GROUND)
+	local s_Water = m_HeightBelow(p_Point, SOLID)
+	local s_Height = p_IsBoat and s_Water or s_Floor
 
 	if s_Height == nil then
 		return nil
 	end
 
-	local s_Floor = m_HeightBelow(p_Point, GROUND)
-	local s_Water = m_HeightBelow(p_Point, SOLID)
 	local s_Depth = s_Water - (s_Floor or -math.huge)
 
 	if p_IsBoat and s_Depth < MIN_WATER_DEPTH or not p_IsBoat and s_Depth > 0.5 then

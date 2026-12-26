@@ -106,27 +106,16 @@ function VehicleWrecks:Set(p_Op, p_Args)
 	end
 
 	p_Op.m_Args.scope = 'vehicle'
+	local s_Changes = {}
 
 	for i, l_Part in ipairs(s_Parts) do
-		local s_Own, s_OwnError = p_Op:Own(p_Args.vehicle, l_Part.target)
-		local s_Done = s_Own
-
-		if s_Own ~= nil then
-			-- A part cannot be told to leave nothing, so one that the other vehicle does not have keeps its own wreck.
-			s_Done, s_OwnError = p_Op:Set(s_Own, FIELD, s_Others[i] ~= nil and s_Others[i].stock or l_Part.stock)
-		end
-
-		if s_Done then
-			-- The parts have other numbers in the wreck of another vehicle. It could lose its body and fall through the ground.
-			s_Done, s_OwnError = p_Op:Set(s_Own, COPY_FIELD, s_Others[i] == nil and l_Part.copies)
-		end
-
-		if not s_Done then
-			return nil, s_OwnError
-		end
+		-- A part cannot be told to leave nothing, so one that the other vehicle does not have keeps its own wreck.
+		table.insert(s_Changes, { l_Part.target, FIELD, s_Others[i] ~= nil and s_Others[i].stock or l_Part.stock })
+		-- The parts have other numbers in the wreck of another vehicle. It could lose its body and fall through the ground.
+		table.insert(s_Changes, { l_Part.target, COPY_FIELD, s_Others[i] == nil and l_Part.copies })
 	end
 
-	return true
+	return VehicleParts:Set(p_Op, p_Args.vehicle, s_Changes)
 end
 
 VehicleWrecks = VehicleWrecks()
