@@ -233,8 +233,13 @@ export class GraphSource {
 	}
 
 	/** What Details says about an object. */
-	hintOf(_component: BlueprintComponent): string {
-		return '';
+	hintOf(component: BlueprintComponent): string {
+		if (this.place !== 'prefab' && this.place !== 'object') return '';
+		if (component.typeName !== 'MapMarkerEntityData') return '';
+
+		return treeValue(this.overridesOf(component.id).useMarkerTransform)
+			? 'Use Marker Transform is on, so its place counts from the origin of the map. Turn it off to keep the marker here.'
+			: '';
 	}
 
 	/** What Details says about a wire. In the editor a player has the networked objects apart from the rest of their prefab or
@@ -590,7 +595,7 @@ export class PrefabSource extends GraphSource {
 	}
 
 	hintOf(component: BlueprintComponent) {
-		if (component !== this.components[0]) return '';
+		if (component !== this.components[0]) return super.hintOf(component);
 		return 'Add components from the toolbar or the graph, and child blueprints below.';
 	}
 
@@ -744,7 +749,7 @@ export class PlacementSource extends GraphSource {
 
 	hintOf(component: BlueprintComponent) {
 		const isAdded = this.member(component.id)?.added;
-		return isAdded ? 'Added to this placement. Connect its pins or remove it.' : '';
+		return super.hintOf(component) || (isAdded ? 'Added to this placement. Connect its pins or remove it.' : '');
 	}
 
 	get addProblem() {
