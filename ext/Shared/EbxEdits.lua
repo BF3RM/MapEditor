@@ -2045,10 +2045,19 @@ function EbxEdits.ClonePath(p_Root, p_Records, p_RootGuid)
 	end)
 end
 
----True when a container is sent between the realms by a network id, so that a copy of it must be registered.
+-- Objects without a place in the world that the server sends to clients on their own. Clients make the others, such as a
+-- sequence or a component, with the object that holds them.
+local SENT = {
+	AnimatedTransformEntityData = true, GunMasterKillCounterEntityData = true, RoundOverEntityData = true,
+	SyncAnimationsEntityData = true, SyncedBoolEntityData = true, SyncedFloatEntityData = true, SyncedIntEntityData = true,
+	SyncedSequenceEntityData = true, SyncedTransformEntityData = true,
+}
+
+---True when a container is sent between the realms by a network id, so that a copy of it must be registered. A level has ids
+---for few copies that are made one by one (RegisteredCopies).
 function EbxEdits.NeedsNetworkId(p_TypeInfo)
-	return EbxEdits.IsA(p_TypeInfo, 'Blueprint') or EbxEdits.IsA(p_TypeInfo, 'GameObjectData') or
-		EbxEdits.IsA(p_TypeInfo, 'UnlockAssetBase')
+	return EbxEdits.IsA(p_TypeInfo, 'Blueprint') or EbxEdits.IsA(p_TypeInfo, 'GameEntityData') or
+		EbxEdits.IsA(p_TypeInfo, 'ReferenceObjectData') or EbxEdits.IsA(p_TypeInfo, 'UnlockAssetBase') or SENT[p_TypeInfo.name] == true
 end
 
 ---Gives the copies of the duplicate records with register set network ids in p_Compartment, in record order. Every
