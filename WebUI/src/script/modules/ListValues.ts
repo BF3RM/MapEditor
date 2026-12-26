@@ -120,6 +120,5 @@ export async function newElementField(type: string): Promise<Field<any>> {
 	const [first] = await enumMembers(type);
 	if (first) return new Field('1', type, first.value, first.name);
 	const value = await newStruct(type);
-	if (!value) return new Field('1', type, null);
-	return Field.fromJSON('1', { $type: type, $value: value } as EBX.JSON.Field<any>);
+	return value ? Field.fromJSON('1', value) : new Field('1', type, null);
 }

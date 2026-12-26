@@ -18,7 +18,7 @@ function GraphObjects:NewInstance(p_Type)
 		return { instance = PartitionSerializer:_SerializeInstance(AssetFactory:NewComponent(p_Type)) }
 	end
 
-	return { struct = PartitionSerializer:_SerializeFields(s_Constructor(), s_Constructor.typeInfo, 0) }
+	return { struct = PartitionSerializer:_EncodeField(s_Constructor.typeInfo, s_Constructor(), 0) }
 end
 
 local function m_NameOf(p_Partition)

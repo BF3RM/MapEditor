@@ -12,6 +12,7 @@
 --- plus two keys webx never had, because a JSON object cannot carry field order (see _FieldOrder):
 ---   "$fieldOrder"  : [ "<Field>", ... ]                 declaration order, base-most type first
 ---   "$fieldGroups" : [ { "$type": "EntityData", "$count": 7 }, ... ]   slices of $fieldOrder
+--- A struct, and an array of structs, has "$fieldOrder" too.
 --- where <field> is one of:
 ---   primitive : { "$type": "Single", "$value": 1.0 }
 ---   struct    : { "$type": "SomeStruct", "$value": { "<SubField>": <field>, ... } }
@@ -958,9 +959,12 @@ function PartitionSerializer:_EncodeField(p_TypeInfo, p_Value, p_Depth)
 	local s_Casted = p_Value
 	pcall(function() s_Casted = _G[s_StructTypeInfo.name](p_Value) end)
 
+	local s_Fields = self:_SerializeFields(s_Casted, s_StructTypeInfo, p_Depth + 1)
+
 	return {
 		["$type"] = p_TypeInfo.name,
-		["$value"] = self:_SerializeFields(s_Casted, s_StructTypeInfo, p_Depth + 1),
+		["$fieldOrder"] = (self:_FieldOrder(s_StructTypeInfo, s_Fields)),
+		["$value"] = s_Fields,
 	}
 end
 
@@ -1004,7 +1008,9 @@ function PartitionSerializer:_EncodeArray(p_TypeInfo, p_Value, p_Depth)
 					pcall(function() s_MemberType = s_Member.typeInfo or s_ElementType end)
 					local s_Casted = s_Member
 					pcall(function() s_Casted = _G[s_MemberType.name](s_Member) end)
-					s_Values[#s_Values + 1] = self:_SerializeFields(s_Casted, s_MemberType, p_Depth + 1)
+					local s_Fields = self:_SerializeFields(s_Casted, s_MemberType, p_Depth + 1)
+					s_Values[#s_Values + 1] = s_Fields
+					s_Field["$fieldOrder"] = s_Field["$fieldOrder"] or self:_FieldOrder(s_MemberType, s_Fields)
 				end
 			end
 

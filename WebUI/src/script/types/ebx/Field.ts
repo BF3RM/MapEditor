@@ -28,6 +28,12 @@ export function normalizeFieldName(name: string): string {
 	return name.charAt(0).toLowerCase() + name.slice(1);
 }
 
+/** The entries of `values`, which a JSON object has in any order, in the order of the type. */
+export function inFieldOrder<T>(values: { [name: string]: T }, order?: string[]): [string, T][] {
+	const names = new Set([...(Array.isArray(order) ? order : []), ...Object.keys(values)]);
+	return [...names].map((name) => [name, values[name]]);
+}
+
 function parseValue(json: EBX.JSON.Field<any>): any {
 	// `$array` is authoritative, NOT Array.isArray($value).
 	//
@@ -53,6 +59,7 @@ function parseValue(json: EBX.JSON.Field<any>): any {
 			return items.map((value: EBX.JSON.Field<any>, i: number) =>
 				Field.fromJSON(`${i + 1}`, {
 					$type: json.$type,
+					$fieldOrder: json.$fieldOrder,
 					$value: value
 				})
 			);
@@ -78,8 +85,8 @@ function parseValue(json: EBX.JSON.Field<any>): any {
 	if (typeof json.$value === 'object') {
 		const fields: { [field: string]: Field<any> } = {};
 		// eslint-disable-next-line no-return-assign
-		Object.keys(json.$value)
-			.map((name) => Field.fromJSON(name, { ...json.$value[name] }))
+		inFieldOrder<EBX.JSON.Field<any>>(json.$value, json.$fieldOrder)
+			.map(([name, data]) => Field.fromJSON(name, { ...data }))
 			.forEach((field) => {
 				field.declaringType = json.$type;
 				fields[field.name] = field;

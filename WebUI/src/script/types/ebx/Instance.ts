@@ -1,4 +1,4 @@
-import Field, { normalizeFieldName } from './Field';
+import Field, { inFieldOrder, normalizeFieldName } from './Field';
 import Partition from './Partition';
 import { Guid } from '@/script/types/Guid';
 
@@ -33,7 +33,7 @@ export default class Instance {
 		// $fields can be absent on a partially-serialized / placeholder instance;
 		// guard the iteration so one bad instance can't crash the inspector.
 		if (json.$fields) {
-			for (const [name, data] of Object.entries(json.$fields)) {
+			for (const [name, data] of inFieldOrder(json.$fields, json.$fieldOrder)) {
 				const field = Field.fromJSON(name, data);
 				fields[field.name] = field;
 			}

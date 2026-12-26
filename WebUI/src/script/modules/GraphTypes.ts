@@ -77,8 +77,7 @@ export function isNeeded(owner: string, field: string): boolean {
 interface NewValue {
 	/** For a type that references point at. */
 	instance?: EBX.JSON.Instance;
-	/** The fields of a struct. */
-	struct?: EBX.JSON.Instance['$fields'];
+	struct?: EBX.JSON.Field<any>;
 }
 const newValues: Record<string, Promise<NewValue>> = {};
 
@@ -100,7 +99,7 @@ export async function newObject(partition: Partition, type: string, guid: string
 	return Instance.fromJSON(partition, { ...(await newInstance(type)), $guid: guid });
 }
 
-/** The fields of a new struct, or null when the type is one that references point at. */
+/** A new struct, or null when the type is one that references point at. */
 export async function newStruct(type: string) {
 	return (await newValue(type)).struct || null;
 }

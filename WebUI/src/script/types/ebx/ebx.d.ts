@@ -7,6 +7,8 @@ declare namespace EBX {
 			$enum?: boolean;
 			$enumValue?: string;
 			$ref?: boolean;
+			// The fields of a struct, or of each struct of an array, in the order of the type.
+			$fieldOrder?: string[];
 		}
 		interface Instance {
 			$guid: string;
