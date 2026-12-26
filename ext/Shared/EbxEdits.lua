@@ -823,6 +823,22 @@ local function AssignArray(p_Target, p_List, p_Copies)
 	return true
 end
 
+local function Set(p_Target, p_Value, p_Copies)
+	if p_Target.typeInfo.array then
+		return AssignArray(p_Target, p_Value, p_Copies)
+	end
+
+	local s_Value, s_Why = EbxEdits.Coerce(p_Target, p_Value, p_Copies)
+
+	if s_Why ~= nil then
+		return nil, s_Why
+	end
+
+	Assign(p_Target, s_Value)
+
+	return true
+end
+
 ---Sets a flag and remembers the shipped value once, for RestoreFlags.
 function EbxEdits.RaiseFlag(p_Container, p_Field, p_Value)
 	local s_Container = Typed(p_Container)
@@ -1114,13 +1130,11 @@ local function AssignFields(p_New, p_TypeInfo, p_Fields, p_Copies)
 			return nil, s_Why
 		end
 
-		local s_Value, s_CoerceWhy = EbxEdits.Coerce(s_Target, l_Field.value, p_Copies)
+		local s_Done, s_SetWhy = Set(s_Target, l_Field.value, p_Copies)
 
-		if s_CoerceWhy ~= nil then
-			return nil, l_Name .. ': ' .. s_CoerceWhy
+		if not s_Done then
+			return nil, l_Name .. ': ' .. s_SetWhy
 		end
-
-		Assign(s_Target, s_Value)
 	end
 
 	return p_New
@@ -1495,22 +1509,6 @@ local function CopyReferenceEdits(p_Source, p_Copy)
 		referenceEdits[s_Copy] = referenceEdits[s_Copy] or {}
 		table.insert(referenceEdits[s_Copy], { partition = PartitionKey(p_Source), path = l_Edit.path, value = l_Edit.value })
 	end
-end
-
-local function Set(p_Target, p_Value, p_Copies)
-	if p_Target.typeInfo.array then
-		return AssignArray(p_Target, p_Value, p_Copies)
-	end
-
-	local s_Value, s_Why = EbxEdits.Coerce(p_Target, p_Value, p_Copies)
-
-	if s_Why ~= nil then
-		return nil, s_Why
-	end
-
-	Assign(p_Target, s_Value)
-
-	return true
 end
 
 -- A spawner of another group reaches a spawn point through the interface of its group. The server stops when such a group

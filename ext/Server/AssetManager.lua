@@ -1104,6 +1104,21 @@ local function HoldsNetworkedObject(p_Blueprint)
 	return false
 end
 
+---Adds the guids of the new records in the value of a field.
+local function AddRecordGuids(p_Value, p_Guids)
+	if type(p_Value) ~= 'table' then
+		return
+	end
+
+	if p_Value.type ~= nil and p_Value.guid ~= nil then
+		p_Guids[tostring(p_Value.guid):upper()] = true
+	end
+
+	for _, l_Value in pairs(p_Value) do
+		AddRecordGuids(l_Value, p_Guids)
+	end
+end
+
 ---An asset's CURRENT version as a standalone partition (PartitionSerializer's JSON shape): the
 ---blueprint, its members, their connections. References to stock blueprints keep their own partition;
 ---a nested asset is a reference into that asset's partition. `$guid` is the asset's partition guid
@@ -1119,10 +1134,12 @@ function AssetManager:SerializeAsset(p_Recipe)
 
 	local s_Version = tostring(p_Recipe.guid):upper()
 	local s_RefMap = {}
+	local s_RecordGuids = {}
 	local s_Members = AssetFactory:Effective(p_Recipe) or {}
 
 	for _, l_Member in ipairs(s_Members) do
 		local s_Ref = l_Member.blueprint
+		AddRecordGuids(l_Member.fields, s_RecordGuids)
 
 		if type(s_Ref) == 'table' and s_Ref.asset ~= nil then
 			local s_Nested = AssetFactory:GetRecipe(s_Ref.asset)
@@ -1147,7 +1164,7 @@ function AssetManager:SerializeAsset(p_Recipe)
 
 	PartitionSerializer.m_RefMap = s_RefMap
 	PartitionSerializer.m_RuntimeFilter = function(p_Guid)
-		return AssetFactory:OwnerVersionOf(p_Guid) == s_Version
+		return s_RecordGuids[p_Guid] or AssetFactory:OwnerVersionOf(p_Guid) == s_Version
 	end
 
 	local s_Ok, s_Partition = pcall(function()
