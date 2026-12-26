@@ -43,19 +43,9 @@
 				@open="readModels"
 				@input="setModel"
 			/>
-			<template v-if="type !== 'bullet' || hasModel">
-				<div class="muted text">
-					It hits where the centre of the model is. The size of the model does not count.
-				</div>
-				<div class="line">
-					<div class="label">Model starts</div>
-					<SelectMenu class="grow" :value="startsAtJoint" :options="startOptions" @input="setStart" />
-				</div>
-				<div v-if="startsAtJoint" class="muted text">
-					The joint is Wep_Mag. A firing motion from Blender can move it, for example into the hand.
-				</div>
-				<WeaponFieldRow v-if="startsAtJoint && type === 'bullet'" :document="document" :field="convergeField" />
-			</template>
+			<div v-if="type !== 'bullet' || hasModel" class="muted text">
+				It hits where the centre of the model is. The size of the model does not count.
+			</div>
 		</template>
 
 		<template v-for="group in groups">
@@ -84,7 +74,7 @@
 			{{ showMore ? 'Fewer settings' : 'More settings' }}
 		</div>
 		<template v-if="showMore">
-			<WeaponFieldRow v-for="field in startFields" :key="field.id" :document="document" :field="field" />
+			<WeaponFieldRow v-for="field in launchDetailFields" :key="field.id" :document="document" :field="field" />
 			<WeaponDetails :asset="document.asset" :visible="visible" :focus="document.focus" part="ammunition" />
 		</template>
 	</div>
@@ -92,8 +82,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import WeaponDetails from '@/script/components/EditorComponents/WeaponDetails.vue';
-import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
-import { noRecord, recordKey, recordOf, runOp, usesOf, weaponArgs } from '@/script/modules/Gameplay';
+import { noRecord, recordKey, recordOf, usesOf, weaponArgs } from '@/script/modules/Gameplay';
 import type { GameplayLink, RecordRef } from '@/script/modules/Gameplay';
 import { currentValue, fieldAt, referenceAt, targetOf } from '@/script/modules/GameplayRecords';
 import type { RefValue } from '@/script/modules/GameplayRecords';
@@ -109,7 +98,6 @@ import {
 	ammunition,
 	ammunitionGroups,
 	assignRound,
-	convergeField,
 	explosionFields,
 	launchDetailFields,
 	launchVelocity,
@@ -129,19 +117,15 @@ function isWeaponPart(path: string) {
 }
 
 // Which ammunition the weapon fires, new ammunition, and its settings.
-@Component({ components: { NewAmmunition, Picker, SelectMenu, WeaponDetails, WeaponFieldRow, WeaponOwnAmmunition } })
+@Component({ components: { NewAmmunition, Picker, WeaponDetails, WeaponFieldRow, WeaponOwnAmmunition } })
 export default class WeaponAmmunition extends Vue {
 	@Prop({ required: true }) document!: WeaponDocumentState;
 	@Prop({ default: false }) visible!: boolean;
 
 	readAmmunition = readAmmunition;
 	weaponArgs = weaponArgs;
-	convergeField = convergeField;
 	explosionFields = explosionFields;
-	startOptions = [
-		{ value: 0, label: 'Where the shot starts' },
-		{ value: 1, label: 'At the magazine' }
-	];
+	launchDetailFields = launchDetailFields;
 	showMore = false;
 	uses: readonly GameplayLink[] | null = null;
 
@@ -299,30 +283,6 @@ export default class WeaponAmmunition extends Vue {
 
 	get explosionOptions() {
 		return recordOptions(ammunition.explosions);
-	}
-
-	get startsAtJoint() {
-		const primary = this.document.model!.primary!;
-		const starts = ['Shot.SpawnVisualAtWeaponBone', 'Shot.ForceSpawnToCamera'].every((field) =>
-			currentValue(primary, field)
-		);
-		return starts ? 1 : 0;
-	}
-
-	// The offset of the shot does nothing for a round that starts at the joint.
-	get startFields() {
-		return launchDetailFields.filter(
-			(field) => !this.startsAtJoint || !field.field.startsWith('Shot.InitialPosition')
-		);
-	}
-
-	setStart(value: number) {
-		if (value === this.startsAtJoint) return;
-		runOp('Model starts', 'startAmmunition', {
-			...weaponArgs(this.document.asset.row),
-			shot: targetOf(this.document.model!.primary!, ''),
-			atJoint: !!value
-		}).catch(() => undefined);
 	}
 
 	setReference(field: string, value: string) {

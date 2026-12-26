@@ -465,20 +465,46 @@ export const explosionFields: GunField[] = [
 	})
 ];
 
-export const startFields: GunField[] = [
-	field('startSide', 'Starts, to the left', 'primary', 'Shot.InitialPosition.x', {
-		...metres,
-		step: 0.01,
-		min: -10,
-		max: 10
+export const startsInViewField = field(
+	'startsInView',
+	'Starts in the middle of the view',
+	'primary',
+	'Shot.ForceSpawnToCamera',
+	{ kind: 'bool', hint: 'From there it flies where the player looks.' }
+);
+
+// The game reads these only for a round that starts in the view.
+const modelStart: FieldRest = {
+	used: (values) => !!values('startsInView'),
+	unused: 'Used when the round starts in the middle of the view.'
+};
+
+const modelFields: GunField[] = [
+	field('startsAtMagazine', 'Model starts at the magazine', 'primary', 'Shot.SpawnVisualAtWeaponBone', {
+		...modelStart,
+		kind: 'bool',
+		hint: 'At the joint Wep_Mag of the weapon.'
 	}),
-	field('startUp', 'Starts, up', 'primary', 'Shot.InitialPosition.y', { ...metres, step: 0.01, min: -10, max: 10 }),
-	field('startForward', 'Starts, forward', 'primary', 'Shot.InitialPosition.z', {
+	field('converge', 'Model joins the shot after', 'projectile', 'VisualConvergeDistance', {
+		...modelStart,
 		...metres,
-		step: 0.01,
-		min: -10,
-		max: 10
+		hint: 'At this distance from the player the model is on the path of the shot.'
 	})
+];
+
+const offset: FieldRest = {
+	unit: 'm',
+	step: 0.01,
+	min: -10,
+	max: 10,
+	used: (values) => !values('startsInView') || !values('startsAtMagazine'),
+	unused: 'Not used while the model starts at the magazine.'
+};
+
+export const startFields: GunField[] = [
+	field('startSide', 'Starts, to the left', 'primary', 'Shot.InitialPosition.x', offset),
+	field('startUp', 'Starts, up', 'primary', 'Shot.InitialPosition.y', offset),
+	field('startForward', 'Starts, forward', 'primary', 'Shot.InitialPosition.z', offset)
 ];
 
 export const missileFields: GunField[] = [
@@ -495,16 +521,8 @@ export const missileFields: GunField[] = [
 ];
 
 // Under More settings.
-export const launchDetailFields = [...startFields, ...missileFields];
-
-// For a bullet whose model starts at the magazine.
-export const convergeField = field('converge', 'Model joins the shot after', 'projectile', 'VisualConvergeDistance', {
-	...metres,
-	hint:
-		'The model starts at the magazine, but the shot starts in the middle of the screen. ' +
-		'At this distance from the player the model is on the path of the shot.'
-});
+export const launchDetailFields = [startsInViewField, ...modelFields, ...startFields, ...missileFields];
 
 export const ammunitionFields: GunField[] = ammunitionGroups
 	.flatMap((group) => group.fields)
-	.concat(explosionFields, launchDetailFields, convergeField);
+	.concat(explosionFields, launchDetailFields);

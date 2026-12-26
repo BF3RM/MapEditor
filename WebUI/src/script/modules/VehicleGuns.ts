@@ -5,7 +5,8 @@ import {
 	launchWarnings,
 	missileFields,
 	roundType,
-	startFields
+	startFields,
+	startsInViewField
 } from './Ammunition';
 import { fieldState } from './Gameplay';
 import { currentValue, referenceAt, sameInstance, targetOf, valueAt } from './GameplayRecords';
@@ -146,14 +147,7 @@ const heatFields: VehicleGunField[] = [
 ];
 
 const placeFields: VehicleGunField[] = [
-	{
-		id: 'startsInView',
-		label: 'Starts in the middle of the view',
-		owner: 'primary',
-		field: 'Shot.ForceSpawnToCamera',
-		kind: 'bool',
-		hint: 'Off, the round starts at the gun and flies where the gun points.'
-	},
+	startsInViewField,
 	...startFields.map((field) => ({ ...field, used: (value: FieldValues) => !value('startsInView') }))
 ];
 

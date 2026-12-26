@@ -43,7 +43,6 @@ local TEMPLATES = {
 function WeaponAmmunition:__init()
 	GameplayEdits:AddOp('createAmmunition', function(...) return self:Create(...) end)
 	GameplayEdits:AddOp('assignAmmunition', function(...) return self:Assign(...) end)
-	GameplayEdits:AddOp('startAmmunition', function(...) return self:SetStart(...) end)
 	GameplayEdits:AddOp('ammunitionChoices', function() return self:Choices() end, true)
 end
 
@@ -93,23 +92,6 @@ function WeaponAmmunition:Assign(p_Op, p_Args)
 	end
 
 	local s_Done, s_Error = m_SetAll(p_Op, s_Shot, 'Shot.', { Projectile = s_Round.blueprint, ProjectileData = s_Round.data })
-
-	return s_Done and { shot = s_Shot }, s_Error
-end
-
----Where the visible round starts: at the joint Wep_Mag of the weapon, or where the shot starts.
----{ weapon = its unlock, shot = its FiringFunctionData, atJoint }
-function WeaponAmmunition:SetStart(p_Op, p_Args)
-	local s_Shot, s_ShotError = p_Op:Own(p_Args.weapon, p_Args.shot)
-
-	if s_Shot == nil then
-		return nil, s_ShotError
-	end
-
-	-- getProjectileInfo reads the joint only for a shot from the camera, which guns do not have.
-	local s_Values = p_Args.atJoint and { SpawnVisualAtWeaponBone = true, ForceSpawnToCamera = true }
-		or { SpawnVisualAtWeaponBone = false }
-	local s_Done, s_Error = m_SetAll(p_Op, s_Shot, 'Shot.', s_Values)
 
 	return s_Done and { shot = s_Shot }, s_Error
 end
