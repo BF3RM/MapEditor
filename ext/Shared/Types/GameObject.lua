@@ -530,13 +530,13 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 	if self.gameEntities ~= nil then
 		for _, l_GameEntity in pairs(self.gameEntities) do
 			if l_GameEntity == nil then
-				m_Logger:Error("GameEntity is nil?")
+				m_Logger:Error("EditorEntity is nil?")
 				return false
 			end
 
 			-- The drag PREVIEW is a ghost that follows the cursor: it is re-transformed constantly
 			-- while dragging, and it must not be cycled through the physics enable/disable that a
-			-- real vehicle move needs (GameEntity:SetTransform). Firing Disable/Stop/Enable/Start
+			-- real vehicle move needs (EditorEntity:SetTransform). Firing Disable/Stop/Enable/Start
 			-- on a just-created preview vehicle, every update, is both pointless and the kind of
 			-- thing that takes the realm down mid-drag.
 			local s_CycleAllowed = self.isEnabled and self.guid ~= PREVIEW_GUID
