@@ -332,13 +332,10 @@ export function removeConnections(gameObject: GameObject, connections: Blueprint
 export function rewireConnection(
 	gameObject: GameObject,
 	connection: BlueprintConnection,
-	end: 'source' | 'target',
-	to: ConnectionEndRef,
-	targetType = connection.targetType === null ? undefined : connection.targetType
+	source: ConnectionEndRef,
+	target: ConnectionEndRef,
+	targetType?: number
 ) {
-	const source = end === 'source' ? to : connection.source;
-	const target = end === 'target' ? to : connection.target;
-
 	execute(
 		gameObject,
 		[removeEdit(gameObject, connection), addEdit(gameObject, connection.kind, source, target, targetType)],

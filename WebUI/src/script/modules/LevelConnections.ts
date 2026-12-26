@@ -58,7 +58,7 @@ interface LevelRequest extends LevelEdit {
 	insertAt?: number;
 }
 
-export interface LevelOwnerState extends LevelOwnerRef, OwnerEdits {
+interface LevelOwnerState extends LevelOwnerRef, OwnerEdits {
 	/** As stored by the server. In the standalone browser, the requests in the order they were made. */
 	edits: LevelRequest[];
 	buildRequired: boolean;
@@ -225,7 +225,9 @@ export async function watchOwner(owner: LevelOwnerRef): Promise<LevelOwnerState>
 	return stateOf(owner);
 }
 
-export function wireOf(connection: BlueprintConnection): LevelWire {
+export function wireOf(
+	connection: Pick<BlueprintConnection, 'kind' | 'targetType'> & Pick<LevelWire, 'source' | 'target'>
+): LevelWire {
 	const end = (ref: ConnectionEndRef): WireEnd => ({
 		partitionGuid: ref.partitionGuid.toUpperCase(),
 		instanceGuid: ref.instanceGuid.toUpperCase(),
