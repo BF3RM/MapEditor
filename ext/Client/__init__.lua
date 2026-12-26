@@ -74,7 +74,13 @@ Events:Subscribe('MapEditor:EnumValues', function(p_Json)
 			table.insert(s_Members, { name = l_Name, value = l_Value })
 		end
 	end
-	table.sort(s_Members, function(a, b) return a.value < b.value end)
+	table.sort(s_Members, function(a, b)
+		if a.value ~= b.value then
+			return a.value < b.value
+		end
+
+		return a.name:lower() < b.name:lower()
+	end)
 	WebUpdater:Reply(s_Request.id, s_Members)
 end)
 

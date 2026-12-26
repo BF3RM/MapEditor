@@ -1117,20 +1117,23 @@ function PartitionSerializer:_ToNumber(p_Value)
 	return s_Num or 0
 end
 
---- Best-effort enum value -> member name via the global enum table (e.g. _G["Realm"]).
+--- Best-effort enum value -> member name via the global enum table (e.g. _G["Realm"]). The first by name, as some
+--- enums have two names for a value.
 function PartitionSerializer:_ReverseEnum(p_EnumType, p_Value)
 	local s_Table = _G[p_EnumType]
 	if type(s_Table) ~= "table" then
 		return nil
 	end
 
+	local s_Name = nil
+
 	for k, v in pairs(s_Table) do
-		if v == p_Value and type(k) == "string" then
-			return k
+		if v == p_Value and type(k) == "string" and (s_Name == nil or k:lower() < s_Name:lower()) then
+			s_Name = k
 		end
 	end
 
-	return nil
+	return s_Name
 end
 
 --============================ Partition lookup ============================--

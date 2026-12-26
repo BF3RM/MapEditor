@@ -191,7 +191,9 @@ export function shortName(path: string) {
 export function receivedModels(document: WeaponDocumentState): ReceivedModel[] {
 	const guid = unlockGuid(document);
 	const note = receivedNotes().find(({ weapon }) => weapon === guid);
-	return Object.entries(note?.models || {}).map(([key, model]) => ({ ...model, key }));
+	return Object.entries(note?.models || {})
+		.map(([key, model]) => ({ ...model, key }))
+		.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.key.localeCompare(b.key));
 }
 
 // The received models that no record of the project uses.

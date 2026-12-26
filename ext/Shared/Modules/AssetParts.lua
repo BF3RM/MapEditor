@@ -990,16 +990,25 @@ function AssetParts:StateOf(p_Use)
 		end
 	end
 
-	for l_Id, l_Record in pairs(s_Data.overrides) do
-		local s_Member, s_Field = FieldOfRecord(s_Recipe, s_Members, l_Record)
-		local s_Row = { key = '', record = l_Id, name = s_Name, words = { tostring(l_Record.path[#l_Record.path]) } }
+	local s_Ids = {}
+
+	for l_Id in pairs(s_Data.overrides) do
+		table.insert(s_Ids, l_Id)
+	end
+
+	table.sort(s_Ids)
+
+	for _, l_Id in ipairs(s_Ids) do
+		local s_Record = s_Data.overrides[l_Id]
+		local s_Member, s_Field = FieldOfRecord(s_Recipe, s_Members, s_Record)
+		local s_Row = { key = '', record = l_Id, name = s_Name, words = { tostring(s_Record.path[#s_Record.path]) } }
 
 		if s_Member ~= nil then
 			s_Row.key = s_Member.key
 			s_Row.name = NameOf(s_Member)
 
-			if l_Record.op == 'set' and l_Record.value ~= nil then
-				s_Row.op = { op = 'setField', key = s_Member.key, field = s_Field, type = l_Record.type, value = l_Record.value }
+			if s_Record.op == 'set' and s_Record.value ~= nil then
+				s_Row.op = { op = 'setField', key = s_Member.key, field = s_Field, type = s_Record.type, value = s_Record.value }
 			end
 		end
 

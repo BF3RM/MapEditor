@@ -202,7 +202,9 @@ export function unusedMotions(document: WeaponDocumentState) {
 	const guid = unlockGuid(document);
 	const used = usedMotions(document).map(({ motion }) => motion);
 	const note = receivedNotes().find(({ weapon }) => weapon === guid);
-	return Object.values(note?.motions || {}).filter(({ id }) => !used.includes(id));
+	return Object.values(note?.motions || {})
+		.filter(({ id }) => !used.includes(id))
+		.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id));
 }
 
 interface BuildResult {

@@ -21,6 +21,26 @@ function GraphObjects:NewInstance(p_Type)
 	return { struct = PartitionSerializer:_EncodeField(s_Constructor.typeInfo, s_Constructor(), 0) }
 end
 
+---The loaded partitions, in the same order in every session.
+---@return DatabasePartition[]
+local function m_Partitions()
+	local s_Guids = {}
+
+	for l_Guid in pairs(PartitionSerializer.m_Partitions) do
+		table.insert(s_Guids, l_Guid)
+	end
+
+	table.sort(s_Guids)
+
+	local s_Partitions = {}
+
+	for i, l_Guid in ipairs(s_Guids) do
+		s_Partitions[i] = PartitionSerializer.m_Partitions[l_Guid]
+	end
+
+	return s_Partitions
+end
+
 local function m_NameOf(p_Partition)
 	return p_Partition.name:lastSegment()
 end
@@ -31,7 +51,7 @@ function GraphObjects:Loaded(p_Type)
 	local s_Objects, s_Keys = {}, {}
 
 	local function CollectAll()
-		for _, l_Partition in pairs(PartitionSerializer.m_Partitions) do
+		for _, l_Partition in ipairs(m_Partitions()) do
 			for _, l_Object in ipairs(l_Partition:GetInstancesByType({ p_Type })) do
 				if #s_Objects == MAX_LOADED then
 					return false
@@ -83,7 +103,7 @@ function GraphObjects:Examples(p_Type)
 		end
 	end
 
-	for _, l_Partition in pairs(PartitionSerializer.m_Partitions) do
+	for _, l_Partition in ipairs(m_Partitions()) do
 		for _, l_Object in ipairs(l_Partition:GetInstancesByType({ p_Type })) do
 			Add(EbxEdits.Typed(l_Object), m_NameOf(l_Partition))
 		end

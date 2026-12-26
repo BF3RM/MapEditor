@@ -35,9 +35,10 @@ export function typedTable(type: string, value: any) {
 	return fromTable && plain ? fromTable(value) : value;
 }
 
+// By id, because the game sends them in any order.
 function recordMap(records: { [id: string]: IEbxRecord } | IEbxRecord[] | undefined) {
 	const out: { [id: string]: IEbxRecord } = {};
-	for (const record of Object.values(records || {})) {
+	for (const record of Object.values(records || {}).sort((a, b) => (a.id < b.id ? -1 : 1))) {
 		out[record.id] = record;
 	}
 	return out;
