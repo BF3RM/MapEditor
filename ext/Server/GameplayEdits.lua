@@ -96,16 +96,6 @@ local function m_Copy(p_Table)
 	return s_Copy
 end
 
-local function m_Set(p_List)
-	local s_Set = {}
-
-	for _, l_Value in ipairs(p_List) do
-		s_Set[l_Value] = true
-	end
-
-	return s_Set
-end
-
 local function m_FieldKey(p_Partition, p_Instance, p_Field)
 	return tostring(p_Partition):lower() .. '/' .. tostring(p_Instance):lower() .. '/' .. tostring(p_Field)
 end
@@ -1329,7 +1319,7 @@ function GameplayEdits:KeepValues(p_Entry)
 
 	for _, l_Copy in ipairs(p_Entry.copies) do
 		local s_Source = { partition = l_Copy.sourcePartition, instance = l_Copy.source }
-		local s_Own = m_Set(l_Copy.own)
+		local s_Own = Set(l_Copy.own)
 		local s_Changes = self:ChangesOf(l_Copy.instance)
 
 		for _, l_Change in ipairs(l_Copy.source ~= nil and self:EffectiveChanges(l_Copy.source, s_Memo) or {}) do
@@ -1569,7 +1559,7 @@ function GameplayEdits:VehicleEntry(p_Vehicle, p_Name, p_Author)
 
 	-- The fields that lead to other records of the vehicle lead to their copies.
 	for _, l_Copy in ipairs(s_Copies) do
-		local s_IsOwn = m_Set(l_Copy.own)
+		local s_IsOwn = Set(l_Copy.own)
 
 		EbxEdits.References(m_Find(l_Copy.sourcePartition, l_Copy.source), function(p_Path, p_Container)
 			if s_IsMember[tostring(p_Container.instanceGuid)] and not s_IsOwn[p_Path[1]] then
@@ -1786,7 +1776,7 @@ function GameplayEdits:TrackCopies(p_Entry)
 
 	for _, l_Copy in ipairs(p_Entry.copies) do
 		self.m_Copies[l_Copy.instance] = { entry = p_Entry, source = l_Copy.source, sourcePartition = l_Copy.sourcePartition,
-			own = m_Set(l_Copy.own) }
+			own = Set(l_Copy.own) }
 	end
 end
 

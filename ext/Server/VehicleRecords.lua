@@ -740,12 +740,10 @@ function VehicleRecords:SetPlaces(p_Op, p_Places, p_Values)
 	p_Op.m_Args.scope = 'placement'
 
 	for _, l_Place in ipairs(p_Places) do
-		for l_Field, l_Value in pairs(p_Values) do
-			local s_Change, s_Error = p_Op:Set({ partition = l_Place.partition, instance = l_Place.instance:lower() }, l_Field, l_Value)
+		local s_Ok, s_Error = p_Op:SetAll({ partition = l_Place.partition, instance = l_Place.instance:lower() }, p_Values)
 
-			if s_Change == nil then
-				return nil, s_Error
-			end
+		if not s_Ok then
+			return nil, s_Error
 		end
 	end
 

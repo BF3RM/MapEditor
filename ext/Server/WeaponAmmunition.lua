@@ -64,19 +64,6 @@ local function m_Round(p_Target)
 	return { blueprint = s_Blueprint and EbxEdits.Reference(s_Blueprint) or EbxEdits.NULL_REFERENCE, data = EbxEdits.Reference(s_Data) }
 end
 
----Writes p_Values, a map of field to value, into a record.
-local function m_SetAll(p_Op, p_Target, p_Prefix, p_Values)
-	for l_Field, l_Value in pairs(p_Values) do
-		local s_Change, s_Error = p_Op:Set(p_Target, p_Prefix .. l_Field, l_Value)
-
-		if s_Error ~= nil then
-			return nil, s_Error
-		end
-	end
-
-	return true
-end
-
 ---{ weapon = its unlock or vehicle = its blueprint, shot = its FiringFunctionData, round = a blueprint or data record }
 function WeaponAmmunition:Assign(p_Op, p_Args)
 	local s_Round, s_RoundError = m_Round(p_Args.round)
@@ -91,7 +78,7 @@ function WeaponAmmunition:Assign(p_Op, p_Args)
 		return nil, s_ShotError
 	end
 
-	local s_Done, s_Error = m_SetAll(p_Op, s_Shot, 'Shot.', { Projectile = s_Round.blueprint, ProjectileData = s_Round.data })
+	local s_Done, s_Error = p_Op:SetAll(s_Shot, { Projectile = s_Round.blueprint, ProjectileData = s_Round.data }, 'Shot.')
 
 	return s_Done and { shot = s_Shot }, s_Error
 end
@@ -154,7 +141,7 @@ function WeaponAmmunition:Create(p_Op, p_Args)
 	end
 
 	if s_Template ~= nil then
-		local s_Done, s_Error = m_SetAll(p_Op, s_Round.object or s_Round, '', s_Template.values)
+		local s_Done, s_Error = p_Op:SetAll(s_Round.object or s_Round, s_Template.values)
 
 		if not s_Done then
 			return nil, s_Error
@@ -173,7 +160,7 @@ function WeaponAmmunition:Create(p_Op, p_Args)
 	end
 
 	if s_Template ~= nil then
-		local s_Done, s_ShotError = m_SetAll(p_Op, s_Assigned.shot, 'Shot.', s_Template.shot)
+		local s_Done, s_ShotError = p_Op:SetAll(s_Assigned.shot, s_Template.shot, 'Shot.')
 
 		if not s_Done then
 			return nil, s_ShotError

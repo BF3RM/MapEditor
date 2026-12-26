@@ -154,7 +154,7 @@ function VehicleSeats:Find(p_Vehicle, p_Target)
 end
 
 ---Whether p_Slot is below p_Above or the same.
-local function m_IsIn(p_Slots, p_Slot, p_Above)
+function VehicleSeats.IsIn(p_Slots, p_Slot, p_Above)
 	while p_Slot ~= nil and p_Slot ~= p_Above do
 		p_Slot = p_Slots[p_Slot.parent]
 	end
@@ -167,7 +167,7 @@ local function m_Below(p_Slots, p_Above, p_Type)
 	local s_Found = {}
 
 	for _, l_Slot in ipairs(p_Slots) do
-		if l_Slot.type == p_Type and m_IsIn(p_Slots, l_Slot, p_Above) then
+		if l_Slot.type == p_Type and VehicleSeats.IsIn(p_Slots, l_Slot, p_Above) then
 			table.insert(s_Found, l_Slot)
 		end
 	end
@@ -209,18 +209,6 @@ function VehicleSeats:Cameras(p_Slots, p_Seats, p_Seat)
 	return s_Found
 end
 
-local function m_CountParts(p_Components)
-	local s_Count = 0
-
-	for i = 1, #p_Components do
-		if p_Components[i]:Is('ComponentData') then
-			s_Count = s_Count + 1 + m_CountParts(ComponentData(p_Components[i]).components)
-		end
-	end
-
-	return s_Count
-end
-
 -- ---------------------------------------------------------------------------------------------
 -- Changes of the structure
 
@@ -257,20 +245,6 @@ local function m_New(p_Op, p_Vehicle, p_Type, p_Transform)
 	end
 
 	return m_Add(p_Op, p_Vehicle, s_Entry, s_Error)
-end
-
----@param p_Values table<string, any> field -> value
----@return boolean|nil ok, string|nil error
-local function m_SetAll(p_Op, p_Target, p_Values)
-	for l_Field, l_Value in pairs(p_Values) do
-		local s_Change, s_Error = p_Op:Set(p_Target, l_Field, l_Value)
-
-		if s_Change == nil then
-			return nil, s_Error
-		end
-	end
-
-	return true
 end
 
 local function m_SetOwn(p_Op, p_Vehicle, p_Target, p_Field, p_Value)
@@ -339,7 +313,7 @@ function VehicleSeats:CopyPart(p_Op, p_Vehicle, p_Target, p_Copies, p_IsAlone)
 		end
 	end
 
-	local s_Ok, s_SetError = m_SetAll(p_Op, s_Copy, s_New)
+	local s_Ok, s_SetError = p_Op:SetAll(s_Copy, s_New)
 
 	return s_Ok and s_Copy or nil, s_SetError
 end
@@ -631,7 +605,7 @@ end
 function VehicleSeats:Count(p_Op, p_Vehicle)
 	local s_Entity = VehicleEntityData(VehicleBlueprint(EbxEdits.Find(p_Vehicle)).object)
 	local s_Count = nil
-	WithLuaCollectorPaused(function() s_Count = m_CountParts(s_Entity.components) end)
+	WithLuaCollectorPaused(function() s_Count = EbxEdits.ComponentCount(s_Entity.components) end)
 
 	if s_Count > LIMIT then
 		return nil, ('This makes %d parts, and the game allows %d. Remove a seat or a gun first.'):format(s_Count, LIMIT)
@@ -806,7 +780,7 @@ function VehicleSeats:TakeAway(p_Op, p_Vehicle, p_Slots, p_Seats, p_Seat)
 	local s_Holder = p_Slots[p_Seat.parent]
 
 	for i, l_Other in ipairs(p_Seats) do
-		if l_Other ~= p_Seat and m_IsIn(p_Slots, l_Other, s_Holder) then
+		if l_Other ~= p_Seat and VehicleSeats.IsIn(p_Slots, l_Other, s_Holder) then
 			return nil, ('Seat %d is on this one. Remove that seat first.'):format(i)
 		end
 	end
@@ -920,7 +894,7 @@ function VehicleSeats:Shift(p_Op, p_Vehicle, p_Seat, p_By, p_Turn)
 
 	if s_Turret == nil then
 		for _, l_Camera in ipairs(self:Cameras(s_Slots, s_Seats, s_Seat)) do
-			if not m_IsIn(s_Slots, l_Camera, s_Seat) then
+			if not VehicleSeats.IsIn(s_Slots, l_Camera, s_Seat) then
 				table.insert(s_Parts, l_Camera)
 			end
 		end
@@ -1062,7 +1036,7 @@ function VehicleSeats:SetKind(p_Op, p_Args, p_Player)
 	end
 
 	local s_Ok = nil
-	s_Ok, s_Error = m_SetAll(p_Op, s_Copy, s_Values)
+	s_Ok, s_Error = p_Op:SetAll(s_Copy, s_Values)
 
 	if s_Ok and p_Args.ownWeapon then
 		s_Ok, s_Error = p_Op:Set(s_New, 'Components', { s_Copy })
@@ -1104,7 +1078,7 @@ function VehicleSeats:SetZoom(p_Op, p_Args)
 		local s_Ok = s_Values.AlternateView
 
 		if s_Ok then
-			s_Ok, s_Error = m_SetAll(p_Op, s_Values.AlternateView, ZOOM)
+			s_Ok, s_Error = p_Op:SetAll(s_Values.AlternateView, ZOOM)
 		end
 
 		if s_Ok then
@@ -1117,7 +1091,7 @@ function VehicleSeats:SetZoom(p_Op, p_Args)
 		end
 	end
 
-	return m_SetAll(p_Op, s_Camera, s_Values)
+	return p_Op:SetAll(s_Camera, s_Values)
 end
 
 ---The same for all players: no upgrade gives this view its zoom any more.
@@ -1343,7 +1317,7 @@ local function m_NewChoice(p_Op, p_Vehicle, p_Gun, p_Choice)
 	local s_Ok = s_Filter
 
 	if s_Ok then
-		s_Ok, s_Error = m_SetAll(p_Op, s_Filter, { ValidStances = { p_Choice }, StanceChangeTime = SWITCH_TIME, Components = { p_Gun } })
+		s_Ok, s_Error = p_Op:SetAll(s_Filter, { ValidStances = { p_Choice }, StanceChangeTime = SWITCH_TIME, Components = { p_Gun } })
 	end
 
 	return s_Ok and s_Filter or nil, s_Error
@@ -1367,7 +1341,7 @@ function VehicleSeats:AddChoice(p_Op, p_Vehicle, p_Slots, p_Seats, p_Seat)
 
 	local s_Holder = p_Slots[p_Seat.parent]
 	local s_Ok = nil
-	s_Ok, s_Error = m_SetAll(p_Op, s_Seat, { StancesEnabled = true, NumberOfStances = s_Choice + 1 })
+	s_Ok, s_Error = p_Op:SetAll(s_Seat, { StancesEnabled = true, NumberOfStances = s_Choice + 1 })
 
 	for _, l_Gun in ipairs(s_HasChoices and {} or m_Below(p_Slots, s_Holder, 'WeaponComponentData')) do
 		local s_Firing = WeaponComponentData(EbxEdits.Find(l_Gun.target)).weaponFiring
@@ -1541,7 +1515,7 @@ function VehicleSeats:SetClear(p_Op, p_Args)
 	if not p_Args.isOn then
 		local s_Values = m_Values(p_Op, p_Op:Get(s_Body, 'ExtendedConstraints'), s_Limits)
 		local s_Ok = nil
-		s_Ok, s_Error = m_SetAll(p_Op, s_Body, s_Values)
+		s_Ok, s_Error = p_Op:SetAll(s_Body, s_Values)
 
 		if s_Ok then
 			s_Ok, s_Error = p_Op:Set(s_Body, 'ExtendedConstraints', EbxEdits.NULL_REFERENCE)
@@ -1555,15 +1529,15 @@ function VehicleSeats:SetClear(p_Op, p_Args)
 	local s_Ok = s_Ahead
 
 	if s_Ok then
-		s_Ok, s_Error = m_SetAll(p_Op, s_Ahead, m_Values(p_Op, s_Body, s_Limits))
+		s_Ok, s_Error = p_Op:SetAll(s_Ahead, m_Values(p_Op, s_Body, s_Limits))
 	end
 
 	if s_Ok then
-		s_Ok, s_Error = m_SetAll(p_Op, s_Ahead, CLEAR)
+		s_Ok, s_Error = p_Op:SetAll(s_Ahead, CLEAR)
 	end
 
 	if s_Ok then
-		s_Ok, s_Error = m_SetAll(p_Op, s_Body, { ExtendedConstraints = s_Ahead, AngularConstraintMax = 0 })
+		s_Ok, s_Error = p_Op:SetAll(s_Body, { ExtendedConstraints = s_Ahead, AngularConstraintMax = 0 })
 	end
 
 	return s_Ok, s_Error

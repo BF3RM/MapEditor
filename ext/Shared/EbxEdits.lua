@@ -1371,14 +1371,15 @@ local function Remove(p_Target, p_Record, p_Copies)
 	return nil, 'no element ' .. tostring(p_Record.key) .. ' in ' .. StepText(p_Target.key)
 end
 
-local function ComponentCount(p_Components)
+---How many ComponentData are in a components array and below them.
+function EbxEdits.ComponentCount(p_Components)
 	local s_Count = 0
 
 	for i = 1, #p_Components do
 		local s_Member = p_Components[i]
 
 		if s_Member ~= nil and s_Member:Is('ComponentData') then
-			s_Count = s_Count + 1 + ComponentCount(Typed(s_Member).components)
+			s_Count = s_Count + 1 + EbxEdits.ComponentCount(Typed(s_Member).components)
 		end
 	end
 
@@ -1390,7 +1391,7 @@ end
 ---empty slots the entity reads as components. Stock data holds the same count (measured on the M1A2: 153).
 function EbxEdits.CountComponents(p_Entity)
 	local s_Entity = Writable(p_Entity)
-	local s_Count = ComponentCount(s_Entity.components)
+	local s_Count = EbxEdits.ComponentCount(s_Entity.components)
 	s_Entity.runtimeComponentCount = s_Count > 127 and s_Count - 256 or s_Count
 end
 

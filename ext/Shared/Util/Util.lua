@@ -226,14 +226,6 @@ function IsVanilla(p_Guid)
 	return p_Guid:sub(1, 8):upper() == VANILLA_GUID_PREFIX
 end
 
-function Set(p_List)
-	local p_Set = {}
-
-	for _, l_Value in ipairs(p_List) do p_Set[l_Value] = true end
-
-	return p_Set
-end
-
 ---@param p_Type string such as 'ServerVehicleEntity'
 ---@return Entity[]
 function EntitiesOfType(p_Type)

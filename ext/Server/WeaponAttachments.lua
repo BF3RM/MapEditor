@@ -111,18 +111,7 @@ local function m_Check(p_Result, p_Error)
 	return p_Result
 end
 
--- Runs a handler body whose steps stop at the first failure.
-local function m_Run(p_Body)
-	local s_Ok, s_Result = pcall(p_Body)
-
-	if s_Ok then
-		return s_Result or {}
-	elseif type(s_Result) == 'table' and s_Result.reason ~= nil then
-		return nil, s_Result.reason
-	end
-
-	error(s_Result, 0)
-end
+local m_Run = GameplayOp.RunSteps
 
 -- ---------------------------------------------------------------------------------------------
 -- The weapon's records
@@ -1731,9 +1720,7 @@ function WeaponAttachments:Change(p_Op, p_Args)
 				end
 			end
 
-			for l_Field, l_Value in pairs(p_Args.values) do
-				m_Check(p_Op:Set(s_Modifier, l_Field, l_Value))
-			end
+			m_Check(p_Op:SetAll(s_Modifier, p_Args.values))
 		elseif s_Modifier ~= nil then
 			m_Check(p_Op:Remove(s_Data, 'WeaponModifierData[' .. s_Entry .. '].Modifiers', s_Index))
 		end

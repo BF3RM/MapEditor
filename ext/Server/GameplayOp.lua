@@ -68,6 +68,20 @@ function GameplayOp:Revert()
 	self.m_Steps = {}
 end
 
+---Runs a handler body that stops at the first failure with error({ reason = text }, 0).
+---@return any|nil result, string|nil error
+function GameplayOp.RunSteps(p_Body)
+	local s_Ok, s_Result = pcall(p_Body)
+
+	if s_Ok then
+		return s_Result or {}
+	elseif type(s_Result) == 'table' and s_Result.reason ~= nil then
+		return nil, s_Result.reason
+	end
+
+	error(s_Result, 0)
+end
+
 ---@param p_Field string a field, or '@' and the key of a note
 ---@return any value, string|nil error
 function GameplayOp:Get(p_Target, p_Field)
@@ -121,6 +135,22 @@ function GameplayOp:Set(p_Target, p_Field, p_Value, p_Extra)
 	local s_Last = s_Steps[#s_Steps]
 
 	return s_Last ~= nil and s_Last.after or {}
+end
+
+---Sets several fields of a record.
+---@param p_Values table<string, any> field -> value
+---@param p_Prefix string|nil what comes before the name of each field
+---@return boolean|nil ok, string|nil error
+function GameplayOp:SetAll(p_Target, p_Values, p_Prefix)
+	for l_Field, l_Value in pairs(p_Values) do
+		local s_Change, s_Error = self:Set(p_Target, (p_Prefix or '') .. l_Field, l_Value)
+
+		if s_Change == nil then
+			return nil, s_Error
+		end
+	end
+
+	return true
 end
 
 ---Runs p_Change with its changes in the document of a copy.

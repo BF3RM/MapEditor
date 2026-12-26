@@ -84,18 +84,7 @@ local function m_Check(p_Result, p_Error)
 	return p_Result
 end
 
--- Runs a handler body whose steps stop at the first failure.
-local function m_Run(p_Body)
-	local s_Ok, s_Result = pcall(p_Body)
-
-	if s_Ok then
-		return s_Result or {}
-	elseif type(s_Result) == 'table' and s_Result.reason ~= nil then
-		return nil, s_Result.reason
-	end
-
-	error(s_Result, 0)
-end
+local m_Run = GameplayOp.RunSteps
 
 -- ---------------------------------------------------------------------------------------------
 -- What a vehicle has
@@ -262,22 +251,13 @@ local function m_AddWired(p_Op, p_State, p_Switch, p_Effects)
 	end
 end
 
----Whether p_Slot is below p_Above or the same.
-local function m_IsIn(p_Slots, p_Slot, p_Above)
-	while p_Slot ~= nil and p_Slot ~= p_Above do
-		p_Slot = p_Slots[p_Slot.parent]
-	end
-
-	return p_Slot ~= nil
-end
-
 ---What the author sees of the parts below a switch.
 local SHOWN = { WeaponComponentData = 'gun', JammingComponentData = 'jammer', RadarSweepComponentData = 'scan', CameraComponentData = 'view',
 	PlayerEntryComponentData = 'seat', SoldierEntryComponentData = 'seat' }
 
 local function m_AddParts(p_State, p_Switch, p_Effects)
 	for _, l_Slot in ipairs(p_State.slots) do
-		if SHOWN[l_Slot.type] ~= nil and m_IsIn(p_State.slots, l_Slot, p_Switch.slot) then
+		if SHOWN[l_Slot.type] ~= nil and VehicleSeats.IsIn(p_State.slots, l_Slot, p_Switch.slot) then
 			table.insert(p_Effects, { kind = SHOWN[l_Slot.type], target = l_Slot.target, isReplaced = p_Switch.isInverted or nil })
 		end
 	end
@@ -382,9 +362,7 @@ end
 local function m_NameUnlock(p_Op, p_Unlock, p_Name)
 	local s_Name = 'Vehicles/' .. p_Unlock.instance:sub(1, 8) .. '/' .. p_Name
 
-	for l_Field, l_Value in pairs({ Name = s_Name, DebugUnlockId = p_Name, Identifier = GameplayEdits.HashString(s_Name) }) do
-		m_Check(p_Op:Set(p_Unlock, l_Field, l_Value))
-	end
+	m_Check(p_Op:SetAll(p_Unlock, { Name = s_Name, DebugUnlockId = p_Name, Identifier = GameplayEdits.HashString(s_Name) }))
 end
 
 ---The vehicle's own unlock. One that the author made for the source of the vehicle becomes a new upgrade here too.
@@ -632,9 +610,7 @@ end
 local function m_New(p_Op, p_Vehicle, p_Type, p_Partition, p_Values)
 	local s_Record = m_Add(p_Op, p_Vehicle, GameplayEdits:NewEntry(p_Type, p_Partition, nil, m_Guid(p_Vehicle), p_Op.m_Author))
 
-	for l_Field, l_Value in pairs(p_Values) do
-		m_Check(p_Op:Set(s_Record, l_Field, l_Value))
-	end
+	m_Check(p_Op:SetAll(s_Record, p_Values))
 
 	return s_Record
 end
@@ -681,7 +657,7 @@ local function m_PartFor(p_Vehicle, p_Part)
 	local s_IsAlone = s_Above.type == 'ChildComponentData' or s_Above.type == 'PartComponentData'
 
 	for _, l_Seat in ipairs(s_Seats) do
-		s_IsAlone = s_IsAlone and (l_Seat == s_Slot or not m_IsIn(s_Slots, l_Seat, s_Above))
+		s_IsAlone = s_IsAlone and (l_Seat == s_Slot or not VehicleSeats.IsIn(s_Slots, l_Seat, s_Above))
 	end
 
 	return s_IsAlone and s_Above or s_Slot, s_Slots
@@ -714,9 +690,7 @@ function VehicleUpgrades:Need(p_Op, p_Args)
 		if s_IsHeld then
 			local s_Switch = m_Check(p_Op:Own(s_Vehicle, s_Above.target))
 
-			for l_Field, l_Value in pairs(s_Values) do
-				m_Check(p_Op:Set(s_Switch, l_Field, l_Value))
-			end
+			m_Check(p_Op:SetAll(s_Switch, s_Values))
 		else
 			s_Values.Components = { s_Slot.target }
 			m_Replace(p_Op, s_Vehicle, s_Slots, s_Slot, m_New(p_Op, s_Vehicle, 'UnlockComponentData', p_Args.vehicle.partition, s_Values))
@@ -1106,7 +1080,7 @@ local function m_WhyNot(p_State, p_Switches)
 		end
 
 		for _, l_Other in ipairs(p_State.order) do
-			if l_Other ~= l_Switch and m_IsIn(p_State.slots, l_Other.slot, l_Switch.slot) then
+			if l_Other ~= l_Switch and VehicleSeats.IsIn(p_State.slots, l_Other.slot, l_Switch.slot) then
 				return 'It belongs to the body of its vehicle.'
 			end
 		end
@@ -1117,7 +1091,7 @@ end
 
 local function m_FirstBelow(p_State, p_Type, p_Above)
 	for _, l_Slot in ipairs(p_State.slots) do
-		if l_Slot.type == p_Type and (p_Above == nil or m_IsIn(p_State.slots, l_Slot, p_Above)) then
+		if l_Slot.type == p_Type and (p_Above == nil or VehicleSeats.IsIn(p_State.slots, l_Slot, p_Above)) then
 			return l_Slot.target
 		end
 	end
@@ -1130,7 +1104,7 @@ local function m_MainGun(p_State)
 	local s_Holder = p_State.slots[p_State.seats[1].parent]
 
 	for _, l_Slot in ipairs(p_State.slots) do
-		if l_Slot.type == 'WeaponComponentData' and m_IsIn(p_State.slots, l_Slot, s_Holder) then
+		if l_Slot.type == 'WeaponComponentData' and VehicleSeats.IsIn(p_State.slots, l_Slot, s_Holder) then
 			local s_Above = p_State.slots[l_Slot.parent]
 
 			while s_Above ~= s_Holder and s_Above.type ~= 'UnlockComponentData' do
@@ -1230,9 +1204,7 @@ function VehicleUpgrades:TakeOver(p_Op, p_Vehicle, p_From, p_CopyOf, p_Unlock)
 			local s_Values = { UnlockAsset = p_Unlock, Transform = AssetFactory.TransformToTable(LinearTransform()),
 				Components = { s_Slot.target } }
 
-			for l_Field, l_Value in pairs(s_Values) do
-				m_Check(p_Op:Set(s_Copy, l_Field, l_Value))
-			end
+			m_Check(p_Op:SetAll(s_Copy, s_Values))
 
 			m_Replace(p_Op, p_Vehicle, s_Slots, s_Slot, s_Copy)
 		elseif not m_IsRelay(s_Source, l_Switch, s_IsTurnedOn) then
