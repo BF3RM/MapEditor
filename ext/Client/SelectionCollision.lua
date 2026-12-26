@@ -12,15 +12,10 @@ end
 
 ---@return Entity|nil
 local function FindVehicle(p_NetworkId)
-	local s_Iterator = EntityManager:GetIterator('ClientVehicleEntity')
-	local s_Vehicle = s_Iterator:Next()
-
-	while s_Vehicle ~= nil do
-		if s_Vehicle.bus.networkId == p_NetworkId then
-			return s_Vehicle
+	for _, l_Vehicle in ipairs(EntitiesOfType('ClientVehicleEntity')) do
+		if l_Vehicle.bus.networkId == p_NetworkId then
+			return l_Vehicle
 		end
-
-		s_Vehicle = s_Iterator:Next()
 	end
 end
 

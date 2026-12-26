@@ -201,15 +201,10 @@ end
 ---@param p_Data table<string, boolean> the guids of VehicleEntityData
 ---@return boolean
 local function m_HasVehicle(p_Data)
-	local s_Iterator = EntityManager:GetIterator('ClientVehicleEntity')
-	local s_Entity = s_Iterator:Next()
-
-	while s_Entity ~= nil do
-		if s_Entity.data ~= nil and p_Data[tostring(s_Entity.data.instanceGuid):lower()] then
+	for _, l_Entity in ipairs(EntitiesOfType('ClientVehicleEntity')) do
+		if l_Entity.data ~= nil and p_Data[tostring(l_Entity.data.instanceGuid):lower()] then
 			return true
 		end
-
-		s_Entity = s_Iterator:Next()
 	end
 
 	return false

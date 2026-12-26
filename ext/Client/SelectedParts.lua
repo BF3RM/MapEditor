@@ -29,17 +29,12 @@ function SelectedParts:Find()
 		return
 	end
 
-	local s_Iterator = EntityManager:GetIterator('ClientVehicleEntity')
-	local s_Vehicle = s_Iterator:Next()
-
-	while s_Vehicle ~= nil do
-		for _, l_Part in pairs(ControllableEntity(s_Vehicle).components) do
+	for _, l_Vehicle in ipairs(EntitiesOfType('ClientVehicleEntity')) do
+		for _, l_Part in pairs(ControllableEntity(l_Vehicle).components) do
 			if self.m_Guids[tostring(l_Part.componentData.instanceGuid):lower()] then
 				table.insert(self.m_Found, l_Part)
 			end
 		end
-
-		s_Vehicle = s_Iterator:Next()
 	end
 end
 

@@ -153,12 +153,9 @@ end
 
 -- The level's team 1 data. The preview soldier wears its first kit.
 local function teamData()
-	local iterator = EntityManager:GetIterator('ClientTeamEntity')
-	local entity = iterator:Next()
-	while entity do
+	for _, entity in ipairs(EntitiesOfType('ClientTeamEntity')) do
 		local data = TeamEntityData(entity.data)
 		if data.id == TeamId.Team1 then return typed(data.team) end
-		entity = iterator:Next()
 	end
 end
 

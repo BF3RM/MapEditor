@@ -113,17 +113,6 @@ local function m_Guid(p_Container)
 	return tostring(p_Container.instanceGuid):lower()
 end
 
----Calls p_Visit for every entity of a type.
-local function m_Entities(p_Type, p_Visit)
-	local s_Iterator = EntityManager:GetIterator(p_Type)
-	local s_Entity = s_Iterator:Next()
-
-	while s_Entity ~= nil do
-		p_Visit(s_Entity)
-		s_Entity = s_Iterator:Next()
-	end
-end
-
 -- ---------------------------------------------------------------------------------------------
 -- Questions
 
@@ -171,11 +160,11 @@ function VehicleRecords:Standing(p_Vehicle)
 	local s_Guid = tostring(p_Vehicle.instance):lower()
 	local s_Standing = {}
 
-	m_Entities('ServerVehicleEntity', function(p_Entity)
-		if self:BlueprintOf(p_Entity) == s_Guid then
-			table.insert(s_Standing, p_Entity)
+	for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleEntity')) do
+		if self:BlueprintOf(l_Entity) == s_Guid then
+			table.insert(s_Standing, l_Entity)
 		end
-	end)
+	end
 
 	return s_Standing
 end
@@ -393,20 +382,20 @@ function VehicleRecords:BeforeWrite(p_Container, p_Path)
 	local s_Users = {}
 	local s_HasUsers = false
 
-	m_Entities('ServerVehicleEntity', function(p_Entity)
-		local s_Blueprint = self:BlueprintOf(p_Entity)
+	for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleEntity')) do
+		local s_Blueprint = self:BlueprintOf(l_Entity)
 
 		if s_Blueprint ~= nil and s_Users[s_Blueprint] == nil then
 			if GameplayRecords:IsRead(s_Blueprint) then
 				s_Users[s_Blueprint] = s_Above[s_Blueprint] == true
 			else
-				local s_Graph = GameplayRecords:Graph({ partition = tostring(p_Entity.data.partitionGuid), instance = s_Blueprint })
+				local s_Graph = GameplayRecords:Graph({ partition = tostring(l_Entity.data.partitionGuid), instance = s_Blueprint })
 				s_Users[s_Blueprint] = s_Graph ~= nil and s_Graph.nodes[s_Guid] ~= nil
 			end
 
 			s_HasUsers = s_HasUsers or s_Users[s_Blueprint]
 		end
-	end)
+	end
 
 	-- A spawner could make one before every client has the value.
 	local s_Entry = GameplayEdits:EntryOf(s_Guid)
@@ -678,35 +667,33 @@ function VehicleRecords:Places()
 	local s_ByRecord = {}
 	local s_Points = self:_SpawnPoints()
 
-	m_Entities('ServerVehicleSpawnEntity', function(p_Entity)
-		local s_Data = VehicleSpawnReferenceObjectData(p_Entity.data)
+	for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleSpawnEntity')) do
+		local s_Data = VehicleSpawnReferenceObjectData(l_Entity.data)
 
-		if s_Data.blueprint == nil then
-			return
+		if s_Data.blueprint ~= nil then
+			local s_Place = EbxEdits.Reference(s_Data)
+			local s_At = SpatialEntity(l_Entity).transform.trans
+			local s_Stock = GameplayEdits:StockValue(s_Place, 'Blueprint')
+			local s_Other = s_ByRecord[s_Place.instance]
+			s_ByRecord[s_Place.instance] = s_Place
+
+			if s_Other ~= nil then
+				s_Other.isShared = true
+			end
+
+			s_Place.at = { s_At.x, s_At.y, s_At.z }
+			s_Place.team = s_Data.team
+			s_Place.points = s_Points[s_Place.instance]
+			s_Place.delay = s_Data.spawnDelay
+			s_Place.vehicle = EbxEdits.Reference(s_Data.blueprint)
+			s_Place.name = m_Name(s_Data.blueprint)
+			s_Place.stock = s_Stock
+			s_Place.stockName = m_Name(EbxEdits.Find(s_Stock))
+			s_Place.isShared = s_Other ~= nil
+			s_Place.isAdded = GameplayEdits:EntryOf(s_Place.instance) ~= nil
+			table.insert(s_Places, s_Place)
 		end
-
-		local s_Place = EbxEdits.Reference(s_Data)
-		local s_At = SpatialEntity(p_Entity).transform.trans
-		local s_Stock = GameplayEdits:StockValue(s_Place, 'Blueprint')
-		local s_Other = s_ByRecord[s_Place.instance]
-		s_ByRecord[s_Place.instance] = s_Place
-
-		if s_Other ~= nil then
-			s_Other.isShared = true
-		end
-
-		s_Place.at = { s_At.x, s_At.y, s_At.z }
-		s_Place.team = s_Data.team
-		s_Place.points = s_Points[s_Place.instance]
-		s_Place.delay = s_Data.spawnDelay
-		s_Place.vehicle = EbxEdits.Reference(s_Data.blueprint)
-		s_Place.name = m_Name(s_Data.blueprint)
-		s_Place.stock = s_Stock
-		s_Place.stockName = m_Name(EbxEdits.Find(s_Stock))
-		s_Place.isShared = s_Other ~= nil
-		s_Place.isAdded = GameplayEdits:EntryOf(s_Place.instance) ~= nil
-		table.insert(s_Places, s_Place)
-	end)
+	end
 
 	return s_Places
 end
@@ -958,18 +945,18 @@ end
 ---The places can have changed.
 function VehicleRecords:ChangePlaces()
 	if next(self.m_NewValues) ~= nil then
-		m_Entities('ServerVehicleSpawnEntity', function(p_Entity)
-			local s_New = self.m_NewValues[m_Guid(p_Entity.data)]
-			local s_Spawner = SpawnEntity(p_Entity)
+		for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleSpawnEntity')) do
+			local s_New = self.m_NewValues[m_Guid(l_Entity.data)]
+			local s_Spawner = SpawnEntity(l_Entity)
 
 			if s_New ~= nil and s_New.team then
-				s_Spawner.teamId = VehicleSpawnReferenceObjectData(p_Entity.data).team
+				s_Spawner.teamId = VehicleSpawnReferenceObjectData(l_Entity.data).team
 			end
 
 			if s_New ~= nil and s_New.spawnDelay then
 				s_Spawner.spawnTimer = s_Spawner.spawnDelay
 			end
-		end)
+		end
 
 		self.m_NewValues = {}
 	end

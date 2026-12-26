@@ -1009,19 +1009,16 @@ function DevHarness:RegisterCommands()
 			-- this list is stale, and touching it is a use-after-free.
 			local s_Type = tostring(p_Args[2])
 			local s_Out = {}
-			local s_Iterator = EntityManager:GetIterator(s_Type)
-			local s_Entity = s_Iterator:Next()
 
-			while s_Entity ~= nil do
-				local s_Row = { instanceId = s_Entity.instanceId, type = s_Entity.typeInfo.name }
+			for _, l_Entity in ipairs(EntitiesOfType(s_Type)) do
+				local s_Row = { instanceId = l_Entity.instanceId, type = l_Entity.typeInfo.name }
 
 				pcall(function()
-					s_Row.dataGuid = tostring(s_Entity.data.instanceGuid)
-					s_Row.dataType = s_Entity.data.typeInfo.name
+					s_Row.dataGuid = tostring(l_Entity.data.instanceGuid)
+					s_Row.dataType = l_Entity.data.typeInfo.name
 				end)
 
 				s_Out[#s_Out + 1] = s_Row
-				s_Entity = s_Iterator:Next()
 			end
 
 			return Reply({ type = s_Type, count = #s_Out, entities = s_Out })
@@ -1061,22 +1058,19 @@ function DevHarness:RegisterCommands()
 			--   mapeditor.probe owners <EntityType>
 			local s_Type = tostring(p_Args[2])
 			local s_Out = {}
-			local s_Iterator = EntityManager:GetIterator(s_Type)
-			local s_Entity = s_Iterator:Next()
 
-			while s_Entity ~= nil do
-				local s_Row = { instanceId = s_Entity.instanceId }
-				local s_Owner = GameObjectManager.m_EntityOwners[s_Entity.instanceId]
+			for _, l_Entity in ipairs(EntitiesOfType(s_Type)) do
+				local s_Row = { instanceId = l_Entity.instanceId }
+				local s_Owner = GameObjectManager.m_EntityOwners[l_Entity.instanceId]
 
 				if s_Owner ~= nil then
 					s_Row.owner = tostring(s_Owner.guid)
 					s_Row.ownerName = s_Owner.name
 					s_Row.ownerOrigin = s_Owner.origin
-					s_Row.wrapped = s_Owner.gameEntities ~= nil and s_Owner.gameEntities[s_Entity.instanceId] ~= nil
+					s_Row.wrapped = s_Owner.gameEntities ~= nil and s_Owner.gameEntities[l_Entity.instanceId] ~= nil
 				end
 
 				s_Out[#s_Out + 1] = s_Row
-				s_Entity = s_Iterator:Next()
 			end
 
 			return Reply({ type = s_Type, count = #s_Out, entities = s_Out })
