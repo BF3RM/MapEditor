@@ -43,8 +43,8 @@ const unread: Record<string, RegExp> = {
 	WingPhysicsData: /^LandingFlapLift/i,
 	VehicleEntityData:
 		/^(FLIRKeyColor|FLIRValue|ExitSpeedThreshold|ExitCameraSwitchDelay|ExitDirectionSpeedThreshold|EnableGroundmapLighting)/i,
-	PlayerEntryComponentData: /^(EntrySpottingSettings|ShowSoldierGearInEntry|AntEntryID)/i,
-	SoldierEntryComponentData: /^(EntrySpottingSettings|ShowSoldierGearInEntry|AntEntryID)/i,
+	PlayerEntryComponentData: /^(EntrySpottingSettings|ShowSoldierGearInEntry)/i,
+	SoldierEntryComponentData: /^(EntrySpottingSettings|ShowSoldierGearInEntry)/i,
 	VehicleExitPointComponentData: /^InheritCameraDirection/i,
 	CameraComponentData: /^FieldOfView/i,
 	AlternateCameraViewData: /^FLIREnabled/i,
@@ -76,6 +76,11 @@ function titleOf(type: string) {
 	return words(type.replace(/(Component|Entity|Config)?Data$/, ''));
 }
 
+// A seat uses its AntEntryId only without an AntEntryEnumeration.
+function isUnread({ instance }: Owner, type: string, path: string) {
+	return !!unread[type]?.test(path) || (path === 'antEntryId' && !!instance.fields.antEntryEnumeration?.value);
+}
+
 const maxDepth = 4;
 
 function readFields(owner: Owner, type: string): RecordField[] {
@@ -94,7 +99,7 @@ function readFields(owner: Owner, type: string): RecordField[] {
 			kind,
 			enumType: enumValue === undefined ? undefined : field.type,
 			enumValue,
-			isUnread: !!unread[type]?.test(path)
+			isUnread: isUnread(owner, type, path)
 		});
 	}
 
