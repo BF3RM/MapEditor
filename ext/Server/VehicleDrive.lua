@@ -491,7 +491,7 @@ function VehicleDrive:Start(p_Blueprint, p_Kind, p_Start, p_Done, p_Progress, p_
 	local s_Vehicle = VehiclePlay.NewVehicle(p_Blueprint, s_Transform)
 
 	if s_Vehicle == nil then
-		return nil, 'The game could not make this vehicle here.'
+		return nil, 'The game couldn\'t make this vehicle here.'
 	end
 
 	local s_Drive = { vehicle = s_Vehicle, kind = p_Kind, steps = m_StepsOf(p_Kind, p_HasBoost), start = s_Transform,
@@ -501,7 +501,7 @@ function VehicleDrive:Start(p_Blueprint, p_Kind, p_Start, p_Done, p_Progress, p_
 	if s_Drive.bot == nil then
 		s_Vehicle:Destroy()
 
-		return nil, 'The game could not make a driver.'
+		return nil, 'The game couldn\'t make a driver.'
 	end
 
 	s_Vehicle:RegisterDestroyCallback(function()
@@ -540,7 +540,7 @@ function VehicleDrive:Finish(p_Drive, p_Error)
 	self:Stop(p_Drive)
 
 	local s_Result = p_Error == nil and m_Evaluate(p_Drive.kind, p_Drive.samples) or nil
-	p_Drive.done(s_Result, s_Result == nil and (p_Error or 'The vehicle did not move.') or nil)
+	p_Drive.done(s_Result, s_Result == nil and (p_Error or 'The vehicle didn\'t move.') or nil)
 end
 
 local function m_Move(p_Drive, p_Transform, p_Velocity, p_Spin)
@@ -1502,7 +1502,7 @@ end
 ---@return table|nil result, string|nil error
 function VehicleDrive:TestDrive(p_Vehicle)
 	if self:IsDriving() then
-		return nil, 'Another test drive runs. Wait until it ends.'
+		return nil, 'Another test drive is running. Wait until it ends.'
 	elseif VehiclePlay.m_TimeScale ~= 1 then
 		return nil, 'Stop the slow motion first.'
 	end
@@ -1573,8 +1573,8 @@ function VehicleDrive:SearchStart()
 	end
 
 	if s_State ~= nil and s_Start == nil then
-		s_Error = s_State.kind == 'boat' and 'This map has no open water near its vehicles.' or
-			'This map has no free and even ground near its vehicles.'
+		s_Error = s_State.kind == 'boat' and 'This level has no open water near its vehicles.' or
+			'This level has no free, flat ground near its vehicles.'
 	elseif s_State ~= nil then
 		s_TestDrive.drive, s_Error = self:Start(s_Blueprint, s_State.kind, s_Start, Done, function(p_Label, p_Share)
 			m_Push(s_Vehicle, { step = p_Label, share = p_Share })

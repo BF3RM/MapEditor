@@ -276,7 +276,7 @@ function VehiclePlay:Create(p_Session, p_Played, p_Transform)
 	local s_Entity = VehiclePlay.NewVehicle(s_Blueprint, p_Transform)
 
 	if s_Entity == nil then
-		return 'The game could not make this vehicle here.'
+		return 'The game couldn\'t make this vehicle here.'
 	end
 
 	local s_Bus = s_Entity.bus.instanceId
@@ -317,7 +317,7 @@ function VehiclePlay:Place(p_Player, p_Session)
 		AuthorSoldier.Remove(p_Player)
 
 		if AuthorSoldier.Spawn(p_Player, p_Session.start) == nil then
-			return 'The game could not spawn a soldier here.'
+			return 'The game couldn\'t spawn a soldier here.'
 		end
 	end
 
@@ -391,7 +391,7 @@ function VehiclePlay:Start(p_Player, p_Vehicle, p_Upgrades, p_Camera)
 	local s_Entity = VehiclePlay.NewVehicle(s_Blueprint, s_High)
 
 	if s_Entity == nil then
-		return 'The game could not make this vehicle here.'
+		return 'The game couldn\'t make this vehicle here.'
 	end
 
 	local s_Bounds = s_Entity.aabb
@@ -401,8 +401,8 @@ function VehiclePlay:Start(p_Player, p_Vehicle, p_Upgrades, p_Camera)
 	local s_Start = m_FindPlace(p_Camera, p_Vehicle, s_Bounds, s_Kind)
 
 	if s_Start == nil then
-		return s_Kind == 'boat' and 'There is no free water before the camera or where vehicles spawn. Move the camera and try again.' or
-			'There is no free ground before the camera or where vehicles spawn. Move the camera and try again.'
+		return s_Kind == 'boat' and 'There is no free water in front of the camera. Move the camera and try again.' or
+			'There is no free ground in front of the camera. Move the camera and try again.'
 	end
 
 	local s_Session = {
@@ -491,7 +491,7 @@ function VehiclePlay:TakeSeat(p_Player, p_Session, p_Seat)
 	end
 
 	if s_Vehicle:GetPlayerInEntry(p_Seat) ~= nil then
-		return 'Somebody sits there.'
+		return 'Someone sits there.'
 	end
 
 	p_Player:ExitVehicle(true, true)
@@ -574,7 +574,7 @@ function VehiclePlay:Shoot(p_Player, p_Session, p_Projectile, p_Side, p_Reply)
 	local s_Data = EbxEdits.Find(p_Projectile)
 
 	if s_Data == nil then
-		p_Reply('This level does not have this projectile.')
+		p_Reply('This level doesn\'t have this projectile.')
 		return
 	end
 
@@ -587,7 +587,7 @@ function VehiclePlay:Shoot(p_Player, p_Session, p_Projectile, p_Side, p_Reply)
 	local s_Aim = m_FindAim(s_At, s_Bounds, s_Reach)
 
 	if s_Aim == nil then
-		p_Reply('A shot from this side does not meet the vehicle.')
+		p_Reply('A shot from this side doesn\'t hit the vehicle.')
 		return
 	end
 
@@ -596,7 +596,7 @@ function VehiclePlay:Shoot(p_Player, p_Session, p_Projectile, p_Side, p_Reply)
 	local s_Distance = s_Obstacle and (s_Obstacle.position - s_Edge).magnitude - 1 or SHOT_DISTANCE
 
 	if s_Distance < MIN_SHOT_DISTANCE then
-		p_Reply('Something stands too close to this side. Drive to a free place.')
+		p_Reply('Something blocks this side. Drive to a free place.')
 		return
 	end
 

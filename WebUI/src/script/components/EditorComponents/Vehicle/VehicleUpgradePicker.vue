@@ -2,7 +2,7 @@
 	<div>
 		<Search v-model="search" title="Search by upgrade or vehicle" />
 		<div v-if="error" class="note">{{ error }}</div>
-		<div v-else-if="!rows" class="muted small">Reading the list ...</div>
+		<div v-else-if="!rows" class="muted small">Reading the list...</div>
 		<div v-else-if="!found.length" class="muted small">Nothing matches "{{ search }}".</div>
 		<div
 			v-for="row in found"
@@ -56,7 +56,7 @@ export default class VehicleUpgradePicker extends Vue {
 			const rank = ({ why }: OtherUpgrade) => (why ? 1 : 0);
 			this.rows = Object.freeze(rows.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)));
 		} catch (error) {
-			this.error = 'Could not read the upgrades: ' + errorText(error);
+			this.error = "Couldn't read the upgrades: " + errorText(error);
 		}
 	}
 }

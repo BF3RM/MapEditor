@@ -178,7 +178,7 @@ function secondsOf(owner: Owner, kind: 'value' | 'stock') {
 export function howItOpens({ body }: Opening) {
 	return Number(currentValue(body, 'ResetForceModifier'))
 		? 'It is open while the player holds the key, and closes after.'
-		: 'It stays where it is when the player lets go.';
+		: 'It stays where it is when the player lets go of the key.';
 }
 
 export function openingSettings(row: GameplayRow, model: VehicleModel, opening: Opening): VehicleSetting[] {

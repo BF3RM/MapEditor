@@ -146,7 +146,7 @@ function VehicleWheels:Remove(p_Op, p_Args)
 	if s_Pair == nil then
 		return nil, s_Slots
 	elseif #s_Pairs == 1 then
-		return nil, 'A vehicle on wheels needs a pair of them.'
+		return nil, 'A vehicle needs at least one pair of wheels.'
 	end
 
 	for _, l_Wheel in ipairs(s_Pair) do

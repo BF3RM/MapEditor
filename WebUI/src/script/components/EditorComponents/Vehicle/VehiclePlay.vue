@@ -7,7 +7,7 @@
 			<div
 				class="button"
 				:class="{ on: play.info && play.info.original }"
-				title="B in the game. Puts the original beside it and you in it"
+				title="Press B in the game. You get in the original, right beside yours"
 				@click="send('compare')"
 			>
 				Compare with the original

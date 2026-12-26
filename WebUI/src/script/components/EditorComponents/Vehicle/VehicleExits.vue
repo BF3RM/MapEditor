@@ -1,6 +1,6 @@
 <template>
 	<div>
-		<div class="section" title="The game takes the nearest place that is free.">Where do people get out?</div>
+		<div class="section" title="Players get out at the nearest free place.">Where do players get out?</div>
 		<div v-for="exit in exits" :key="exit.id">
 			<div class="item" :class="{ on: exit.id === document.exit }" @click="toggle(exit.id)">
 				<span class="cut">{{ exit.name }}</span>

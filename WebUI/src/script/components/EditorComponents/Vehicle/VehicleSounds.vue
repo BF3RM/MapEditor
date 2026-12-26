@@ -5,7 +5,7 @@
 			<span class="grow cut">{{ item.label }}</span>
 			<span class="muted cut summary">{{ summaryOf(item) }}</span>
 		</div>
-		<div v-if="!places.length" class="muted small">It has no engine and no gun.</div>
+		<div v-if="!places.length" class="muted small">This vehicle has no engine and no gun.</div>
 		<VehicleEffects :document="document" :visible="visible" />
 	</div>
 	<div v-else>

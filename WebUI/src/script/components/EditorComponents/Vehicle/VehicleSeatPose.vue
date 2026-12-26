@@ -1,9 +1,16 @@
 <template>
 	<div v-if="pose">
-		<div class="section">How does the soldier sit?</div>
+		<div class="section">
+			<span
+				class="explained"
+				title="To make your own pose, use Soldier in a Seat in the Vehicle panel in Blender."
+				>How does the soldier sit?</span
+			>
+		</div>
 		<SelectMenu :value="value" :options="options" @input="set" />
-		<div class="muted small">Make an own pose in Blender: Vehicle panel, Soldier in a Seat.</div>
-		<div v-if="!pose.isSeen" class="muted small">Nobody sees the soldier in this seat. With a pose he is seen.</div>
+		<div v-if="!pose.isSeen" class="muted small">
+			Players can't see the soldier in this seat. If you add a pose, they can.
+		</div>
 		<div v-if="problem" class="note">{{ problem }}</div>
 	</div>
 </template>
@@ -55,7 +62,7 @@ export default class VehicleSeatPose extends Vue {
 			game.push({ value: third.name, label: third.name });
 		}
 		return [
-			{ value: '', label: 'The pose of this seat in the game' },
+			{ value: '', label: 'Original pose' },
 			...(third && !third.isGame ? [{ value: own, label: this.ownText }] : []),
 			...game.sort((a, b) => a.label.localeCompare(b.label))
 		];

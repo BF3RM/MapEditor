@@ -316,10 +316,10 @@ function SeatPoses:Receive(p_Player, p_Body, p_Answer)
 	local s_Fields = AssetCompiler:JsonFields(p_Body, { 'version', 'vehicle', 'seat', 'third', 'first', 'place', 'hips' })
 
 	if s_Fields == nil or s_Fields.vehicle == nil or s_Fields.seat == nil then
-		m_Refuse(p_Answer, 400, 'This is not a pose from Blender.')
+		m_Refuse(p_Answer, 400, 'This isn\'t a pose from Blender.')
 		return
 	elseif tonumber(s_Fields.version) ~= VehicleReceive.VERSION then
-		m_Refuse(p_Answer, 409, 'The Blender add-on and VeniceEditor on the server are not from the same version of VU. Install both from the same version.')
+		m_Refuse(p_Answer, 409, 'The Blender add-on and the server have different VU versions. Install the same version of both.')
 		return
 	end
 
@@ -332,7 +332,7 @@ function SeatPoses:Receive(p_Player, p_Body, p_Answer)
 		if s_Named ~= nil and s_Named.name ~= nil and tonumber(s_Named.frames) ~= nil then
 			s_Changes[l_View] = { handle = AssetCompiler:Put(s_Action), name = json.decode(s_Named.name), frames = tonumber(s_Named.frames) }
 		elseif s_Action ~= nil then
-			m_Refuse(p_Answer, 400, 'This is not a pose from Blender.')
+			m_Refuse(p_Answer, 400, 'This isn\'t a pose from Blender.')
 			return
 		end
 	end
@@ -419,7 +419,7 @@ function SeatPoses:ReadGame(p_Done)
 
 	return CompilerJobs:Submit('inspect', json.encode({ kind = 'seat-poses' }), function(p_Result)
 		if p_Result.status ~= 200 then
-			p_Done(p_Result.message or 'Rime could not read the poses of the game.')
+			p_Done(p_Result.message or 'Rime couldn\'t read the poses of the game.')
 			return
 		end
 
@@ -549,7 +549,7 @@ function SeatPoses:GameChanges(p_Args)
 		end
 	end
 
-	return nil, s_Error or 'This vehicle does not have this seat.'
+	return nil, s_Error or 'This vehicle doesn\'t have this seat.'
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -656,7 +656,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 	end
 
 	if s_Seat == nil then
-		return s_Fail(s_Error or 'This vehicle does not have this seat any more. Press Find Seats and pick it again.')
+		return s_Fail(s_Error or 'This vehicle doesn\'t have this seat any more. Press Find Seats and pick it again.')
 	end
 
 	local s_Old = s_Seat.pose or {}
@@ -672,7 +672,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 	if s_Pose.third == nil then
 		return s_Fail('Send the pose that other players see first.')
 	elseif s_Pose.first ~= nil and s_Seat.isOpen then
-		return s_Fail('In a seat with the own weapon the soldier sees the hands of his weapon. Only other players see a pose there.')
+		return s_Fail('In this seat the soldier holds his own weapon, so he doesn\'t see the pose. Only other players do.')
 	elseif s_Pose.first ~= nil and s_Seat.camera == nil then
 		return s_Fail('This seat has no camera, so it has no first person view.')
 	end
@@ -734,7 +734,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 
 			if not s_Ok then
 				m_Logger:Error('Could not use a pose for a seat: ' .. tostring(s_Error))
-				s_Fail('The server could not use the pose. Check the server log.')
+				s_Fail('The server couldn\'t use the pose. Check the server log.')
 			end
 		end)
 	end
@@ -750,7 +750,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 	local s_Ok, s_SubmitError = CompilerJobs:Submit('build_seat_pose', s_Job,
 		function(p_Result)
 			if p_Result.status ~= 200 then
-				s_Fail(p_Result.message or 'Rime could not build the pose.')
+				s_Fail(p_Result.message or 'Rime couldn\'t build the pose.')
 				return
 			end
 
@@ -774,7 +774,7 @@ function SeatPoses:Build(p_Player, p_Vehicle, p_Seat, p_Changes, p_Answer)
 			end
 		end)
 
-	return s_Ok or s_Fail(s_SubmitError or 'The server has no asset compiler.')
+	return s_Ok or s_Fail(s_SubmitError or 'Rime isn\'t available on the server. Check the server log.')
 end
 
 ---The game puts the steering wheel where the pose of the driver has it. An own pose has it anywhere, so there it keeps the place
@@ -832,7 +832,7 @@ function SeatPoses:Set(p_Op, p_Args)
 	end
 
 	if s_Old == nil then
-		return nil, s_Error or 'This vehicle does not have this seat.'
+		return nil, s_Error or 'This vehicle doesn\'t have this seat.'
 	end
 
 	local s_Pose = p_Args.pose
@@ -1022,11 +1022,11 @@ function SeatPoses:Room(p_Build, p_Old)
 		return nil
 	end
 
-	local s_Kind = p_Build.isOpen and 'seats with the own weapon' or #p_Build.numbers == #Stock.loops and 'seats with a motion' or
+	local s_Kind = p_Build.isOpen and 'seats with own weapon' or #p_Build.numbers == #Stock.loops and 'seats with a motion' or
 		'closed seats'
 
-	return ('The vehicles of this level leave %d numbers for the poses of %s, and %d other poses use them. ' ..
-		'Give two seats the same pose, or use a level with fewer kinds of vehicles.'):format(#s_Free, s_Kind, s_Count)
+	return ('This level has room for %d own poses of %s, and %d are in use. ' ..
+		'Use the same pose for two seats, or use a level with fewer kinds of vehicles.'):format(#s_Free, s_Kind, s_Count)
 end
 
 ---Why a seat shows the pose of the game in place of its own one, or nil.

@@ -28,15 +28,13 @@
 		<VehicleUpgradePicker :row="row" :busy="busy" @pick="take" />
 	</div>
 	<div v-else>
-		<div v-if="error" class="note">Could not read the upgrades: {{ error }}</div>
-		<div v-else-if="!upgrades" class="muted small">Reading the upgrades ...</div>
+		<div v-if="error" class="note">Couldn't read the upgrades: {{ error }}</div>
+		<div v-else-if="!upgrades" class="muted small">Reading the upgrades...</div>
 		<template v-else>
 			<div v-if="!groups.length" class="muted small">
-				This vehicle has no upgrades. With the first one, players can choose upgrades for it.
+				This vehicle has no upgrades. Add one so players can choose it.
 			</div>
-			<div v-else class="muted small">
-				Players choose one of each group when they spawn. The ticked ones are allowed.
-			</div>
+			<div v-else class="muted small">Players can choose the ticked upgrades, one from each group.</div>
 			<div v-for="group in groups" :key="group.index">
 				<div class="section">{{ group.name }}</div>
 				<div v-if="!listed(group).length" class="muted small">Nothing yet.</div>
@@ -59,7 +57,7 @@
 						v-if="upgrade.choice !== 'always'"
 						class="link show"
 						:class="{ lit: isInPlay(document, upgrade) }"
-						title="You have it when you press Play here"
+						title="Have this upgrade in Play"
 						@click.stop="useInPlay(document, upgrade)"
 						>{{ isInPlay(document, upgrade) ? 'In Play' : 'Use in Play' }}</span
 					>
@@ -70,7 +68,7 @@
 				<div v-if="allowed.length" class="button" :class="{ off: busy }" @click="turnOff">Turn off all</div>
 			</div>
 			<template v-if="startGroups.length">
-				<div class="section">Players who never chose get</div>
+				<div class="section">Players who haven't chosen get</div>
 				<div v-for="group in startGroups" :key="group.index" class="line">
 					<div class="label">{{ group.name }}</div>
 					<SelectMenu

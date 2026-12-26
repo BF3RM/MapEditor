@@ -79,7 +79,7 @@ export function kickSettings(document: VehicleDocumentState, gun: Owner, kick: K
 		],
 		value: now,
 		stock: now,
-		note: part && isOwn && !objectOf(document, part) ? 'Your model has no object for this part.' : '',
+		note: part && isOwn && !objectOf(document, part) ? "Your model doesn't have this part." : '',
 		commit: (next: number) => setKick(document, gun, next < 0 ? {} : { part: parts[next], distance, seconds })
 	};
 	if (!part) return [what];

@@ -536,17 +536,17 @@ function VehicleReceive:Receive(p_Player, p_Body, p_Answer)
 	local s_Documents = s_Fields and AssetCompiler:JsonItems(s_Fields.models or '[]') or {}
 
 	if #s_Documents == 0 or s_Fields.vehicle == nil or s_Fields.objects == nil then
-		s_Refuse(400, 'This is not a vehicle from Blender.')
+		s_Refuse(400, 'This isn\'t a vehicle from Blender.')
 		return
 	elseif tonumber(s_Fields.version) ~= self.VERSION then
-		s_Refuse(409, 'The Blender add-on and VeniceEditor on the server are not from the same version of VU. Install both from the same version.')
+		s_Refuse(409, 'The Blender add-on and the server have different VU versions. Install the same version of both.')
 		return
 	end
 
 	local s_Blueprint = VehicleRecords:Blueprint(json.decode(s_Fields.vehicle))
 
 	if s_Blueprint == nil then
-		s_Refuse(409, 'This level does not have the vehicle that is picked in Blender. Press Find Vehicles there and pick it again.')
+		s_Refuse(409, 'The vehicle chosen in Blender isn\'t in this level. Press Find Vehicles in Blender and choose again.')
 		return
 	end
 
@@ -642,7 +642,7 @@ function VehicleReceive:Continue(p_File, p_Step)
 
 		if not s_Ok then
 			m_Logger:Error('Could not use a vehicle from Blender: ' .. tostring(s_Error))
-			self:Fail(p_File, 500, 'The server could not use the vehicle. Check the server log.')
+			self:Fail(p_File, 500, 'The server couldn\'t use the vehicle. Check the server log.')
 		end
 	end)
 end
@@ -1004,7 +1004,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 	end)
 
 	if s_Slots.body == nil then
-		return nil, 'This vehicle has no part that can carry a body.'
+		return nil, 'This vehicle can\'t have a model of your own.'
 	end
 
 	local s_Uses = m_Assign(p_File, s_Slots, p_Note)
@@ -1068,7 +1068,7 @@ function VehicleReceive:Plan(p_File, p_Note)
 	end
 
 	if #s_Lists.Body == #s_Tracks.objects then
-		return nil, 'No object is the Body. Give the main object of the vehicle the purpose Body in Blender, then send again.'
+		return nil, 'No object is the Body. In Blender, set the purpose of the main object to Body, then send again.'
 	end
 
 	for _, l_Object in ipairs(p_File.objects) do
@@ -1211,8 +1211,8 @@ function VehicleReceive:Plan(p_File, p_Note)
 
 	for _, l_Word in ipairs({ 'Wheel', 'Seat', 'Muzzle' }) do
 		if s_Left[l_Word] ~= nil then
-			table.insert(s_Plan.remarks, ('The game\'s vehicle has %d more %s. They stay where they are%s.'):format(s_Left[l_Word],
-				LEFT_OVER[l_Word], l_Word == 'Wheel' and ' and nobody sees them' or ''))
+			table.insert(s_Plan.remarks, ('The original has %d more %s. They stay where they are%s.'):format(s_Left[l_Word],
+				LEFT_OVER[l_Word], l_Word == 'Wheel' and ' but can\'t be seen' or ''))
 		end
 	end
 
@@ -1227,14 +1227,14 @@ function VehicleReceive:Plan(p_File, p_Note)
 
 	for _, l_Object in ipairs(p_File.objects) do
 		if s_IsSeen[l_Object.id] == false then
-			table.insert(s_Plan.remarks, l_Object.name .. ' is only there with an upgrade, like the part of the game that it ' ..
-				'replaces. The Model page can give it another part.')
+			table.insert(s_Plan.remarks, l_Object.name .. ' only shows with an upgrade, like the part that it replaces. ' ..
+				'You can choose another part on the Model page.')
 		end
 	end
 
 	for _, l_Index in ipairs(#s_Tracks > 0 and m_RunningTracks(s_Slots) or {}) do
 		if not s_IsTrack[l_Index] and not s_Slots[l_Index].isKept then
-			table.insert(s_Plan.remarks, ('The %s side has no track. The Model page can show the one of the game there.'):format(
+			table.insert(s_Plan.remarks, ('The %s side has no track. You can show the original one on the Model page.'):format(
 				s_Slots[l_Index].world.trans.x > 0 and 'left' or 'right'))
 		end
 	end
@@ -1292,8 +1292,8 @@ function VehicleReceive:PlanBuilds(p_File, p_Plan, p_Slots, p_Parts, p_Lists)
 			end
 
 			if s_IsNew and #l_Slot.numbers == 0 then
-				table.insert(p_Plan.remarks, ('The game draws %d parts of a vehicle, and all are used. Nobody sees %s.'):format(DRAWN_PARTS,
-					s_Part ~= nil and s_Part.object.name or 'a copy of a part'))
+				table.insert(p_Plan.remarks, ('A vehicle can have %d parts, and all are used. %s can\'t be seen.'):format(DRAWN_PARTS,
+					s_Part ~= nil and s_Part.object.name or 'A copy of a part'))
 			elseif l_Slot.numbers[1] ~= s_Original[1] then
 				table.insert(p_Plan.numbers, { target = l_Slot.drawn, number = l_Slot.numbers[1], isNew = s_IsNew })
 			end
@@ -1348,7 +1348,7 @@ function VehicleReceive:PlanBuilds(p_File, p_Plan, p_Slots, p_Parts, p_Lists)
 			number = p_Plan.wreck.number, objects = s_IsOwn and p_Lists.Wreck or s_All, place = p_Plan.wreck.place,
 			origin = { table.unpack(p_Plan.wreck.place, 10, 12) } } } }
 	elseif #p_Lists.Wreck > 0 then
-		table.insert(p_Plan.remarks, 'The game\'s vehicle leaves no wreck, so the wreck from Blender is not used.')
+		table.insert(p_Plan.remarks, 'The original leaves no wreck, so the wreck from Blender isn\'t used.')
 	end
 end
 
@@ -1414,7 +1414,7 @@ function VehicleReceive:Build(p_File, p_Note, p_Document)
 	local s_Earlier = self.m_Files[p_File.vehicle.instance]
 
 	if s_Earlier ~= nil then
-		self:Fail(s_Earlier, 409, 'A newer version of this vehicle came in the meantime.')
+		self:Fail(s_Earlier, 409, 'A newer version of this vehicle arrived.')
 	end
 
 	self.m_Files[p_File.vehicle.instance] = p_File
@@ -1706,10 +1706,10 @@ function VehicleReceive:Use(p_Op, p_Args)
 		local s_Other = s_Shot ~= nil and s_RoundOf[s_Shot.instance] or nil
 
 		if s_Shot == nil then
-			table.insert(s_Plan.remarks, 'The gun of ' .. l_Round.object.name .. ' shoots nothing that can have a model.')
+			table.insert(s_Plan.remarks, 'The gun of ' .. l_Round.object.name .. ' fires nothing that can have a model.')
 		elseif s_Other ~= nil then
 			if s_Other ~= l_Round.object then
-				table.insert(s_Plan.remarks, ('The guns of %s and %s shoot the same, so both show %s.'):format(s_Other.name,
+				table.insert(s_Plan.remarks, ('The guns of %s and %s fire the same round, so both show %s.'):format(s_Other.name,
 					l_Round.object.name, s_Other.name))
 			end
 		elseif s_Model ~= nil then
@@ -1806,7 +1806,7 @@ function VehicleReceive:SetWheels(p_Plan, p_Write)
 			s_Sizes[s_Config.instance] = l_Wheel
 			p_Write(s_Config, 'Radius', l_Wheel.radius)
 		elseif math.abs(s_Size.radius - l_Wheel.radius) > 0.02 then
-			table.insert(p_Plan.remarks, ('%s drives with the size of %s, because both share their values in the game.'):format(l_Wheel.name,
+			table.insert(p_Plan.remarks, ('%s uses the wheel size of %s, because they share it.'):format(l_Wheel.name,
 				s_Size.name))
 		end
 	end
@@ -1824,7 +1824,7 @@ function VehicleReceive:Remove(p_Op, p_Args, p_Player)
 	local s_Note = self:NoteOf(p_Args.vehicle)
 
 	if s_Note == nil then
-		return nil, 'This vehicle has the model of the game.'
+		return nil, 'This vehicle has the original model.'
 	end
 
 	local _, s_Finish = m_Writer(p_Op, p_Args.vehicle, s_Note.fields)
@@ -1876,7 +1876,7 @@ function VehicleReceive:Choose(_, p_Args, p_Player)
 	end
 
 	if s_Item == nil then
-		return nil, 'The vehicle does not have this object any more.'
+		return nil, 'The vehicle doesn\'t have this object any more.'
 	end
 
 	local s_IsChosen = {}

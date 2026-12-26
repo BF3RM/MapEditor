@@ -380,7 +380,7 @@ export function jammerSettings(model: VehicleModel, upgrade: Upgrade): VehicleSe
 
 const flagTexts: Record<string, string> = {
 	AlternateViewEnabled: 'Zoom',
-	UseLowAltitudeHeatSignature: 'Hard to lock on to near the ground'
+	UseLowAltitudeHeatSignature: 'Hard to lock on near the ground'
 };
 
 // Such as "Coaxial machine gun" or "Reload time 85%".

@@ -83,7 +83,7 @@ export default class VehicleGunLower extends Vue {
 	}
 
 	lockOf(id: string) {
-		return id === 'threshold' ? 'The gun fires again only at the end of the reload.' : '';
+		return id === 'threshold' ? "The gun can't fire until the reload ends." : '';
 	}
 
 	focus(id: string) {

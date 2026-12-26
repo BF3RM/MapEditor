@@ -39,7 +39,7 @@ export async function readVehicleSeats(path: string): Promise<VehicleSeatLabel[]
 	if (!partition) return [];
 	await partition.data;
 	const blueprint = partition.primaryInstance;
-	if (!blueprint || blueprint.typeName !== 'VehicleBlueprint') throw new Error(path + ' is not a VehicleBlueprint');
+	if (!blueprint || blueprint.typeName !== 'VehicleBlueprint') throw new Error(path + " isn't a VehicleBlueprint");
 	const entity = await resolve(partition, blueprint.fields.object?.value);
 	if (!entity) throw new Error(path + ' has no VehicleEntityData');
 	const entries = await entriesBelow(entity);

@@ -80,7 +80,7 @@ export function whoSettings(row: GameplayRow, seat: VehicleSeat): VehicleSetting
 			min: 0.5,
 			max: 15,
 			slider: true,
-			hint: 'How near a player must stand.'
+			hint: 'How close a player must be.'
 		})
 	];
 	if (seat.index && !seat.guns.length) {
@@ -197,7 +197,7 @@ export function turretSettings(model: VehicleModel, row: GameplayRow, seat: Vehi
 			label: 'Lifts over the back of the vehicle',
 			kind: 'bool',
 			value: !!ahead,
-			hint: 'The gun does not look down there, so that it does not hit its own vehicle.',
+			hint: "The gun doesn't aim down there, so it doesn't hit its own vehicle.",
 			commit: (isOn) => changeParts(row, 'Lifts over the back', 'setClear', { body, isOn })
 		})
 	);

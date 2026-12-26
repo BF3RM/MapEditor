@@ -1,7 +1,7 @@
 <template>
 	<div>
-		<div v-if="error" class="note">Could not read the model: {{ error }}</div>
-		<div v-else-if="!state" class="muted small">Reading the model ...</div>
+		<div v-if="error" class="note">Couldn't read the model: {{ error }}</div>
+		<div v-else-if="!state" class="muted small">Reading the model...</div>
 		<template v-else-if="state.model">
 			<div class="line">
 				<div class="grow cut" :title="state.model.name">{{ state.model.name }}</div>
@@ -14,13 +14,13 @@
 					<div class="label cut" :title="item.name">{{ item.name }}</div>
 					<SelectMenu
 						class="grow"
-						placeholder="Use as ..."
+						placeholder="Use as..."
 						:options="optionsFor(item)"
 						@input="choose(item, $event)"
 					/>
 				</div>
 			</template>
-			<div v-if="used.length" class="section">What each object is</div>
+			<div v-if="used.length" class="section">What each object does</div>
 			<div v-for="item in used" :key="item.id" class="line">
 				<div class="label cut" :title="item.name">{{ item.name }}</div>
 				<SelectMenu
@@ -42,29 +42,29 @@
 				{{ plural(rest.length, 'other object') }}
 				{{
 					rest.length === 1
-						? 'belongs to the body or moves with what it hangs on in Blender.'
-						: 'belong to the body or move with what they hang on in Blender.'
+						? 'belongs to the body or moves with its parent in Blender.'
+						: 'belong to the body or move with their parent in Blender.'
 				}}
 			</div>
-			<div class="section">Parts of the game</div>
+			<div class="section">Original parts</div>
 			<div v-for="part in shownParts" :key="part.key" class="line">
 				<div class="grow cut">{{ part.label }}</div>
 				<div class="link auto" @click="hide(part.key)">Hide</div>
 			</div>
 			<div v-if="missingTrack" class="line">
 				<div class="grow muted small">The {{ missingTrack.side }} side has no track.</div>
-				<div class="link auto" @click="show(missingTrack.key)">Use the one of the game</div>
+				<div class="link auto" @click="show(missingTrack.key)">Use the original one</div>
 			</div>
 			<SelectMenu
 				v-if="hiddenOptions.length"
-				placeholder="Show a part of the game ..."
+				placeholder="Show an original part..."
 				:options="hiddenOptions"
 				@input="show"
 			/>
 		</template>
 		<div v-else class="muted small">
-			It has the model of the game. To use your own, send it from the Vehicle panel in Blender while this vehicle
-			is open.
+			This is the original model. To use your own, keep this vehicle open and send the model from the Vehicle
+			panel in Blender.
 		</div>
 		<VehicleOpenings v-if="state" :document="document" />
 	</div>

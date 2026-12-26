@@ -89,7 +89,7 @@ function VehicleSwim:Switch(p_Op, p_Args)
 	local s_Swims = self:Read(s_Vehicle, VehicleHandling.KindOf(s_Blueprint), VehicleParts:SourceOf(s_Vehicle))
 
 	if s_Swims == nil then
-		return nil, 'Only a vehicle on wheels or tracks can learn to swim.'
+		return nil, 'Only vehicles on wheels or tracks can swim.'
 	elseif s_Swims.value == p_Args.isOn then
 		return {}
 	end

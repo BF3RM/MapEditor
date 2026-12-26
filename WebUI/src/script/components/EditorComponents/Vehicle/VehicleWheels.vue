@@ -25,12 +25,12 @@
 				label="Forward"
 				unit="m"
 				:step="0.05"
-				hint="From the middle of the vehicle. Less than 0 is behind it."
+				hint="Distance from the middle of the vehicle. Below 0 is behind it."
 				:value="Math.round(pair.forward * 100) / 100"
 				@commit="setWheels(row, pair, { forward: $event })"
 			/>
 			<div v-if="!pair.isDrawn" class="muted small">
-				You cannot see these wheels in the game yet. Send a model with wheels at this place from Blender.
+				These wheels aren't visible yet. Send a model with wheels in this place from Blender.
 			</div>
 		</div>
 		<div class="line">

@@ -13,7 +13,7 @@
 			<span>The test drive reached {{ handlingText(item, item.measured) }}</span>
 		</div>
 		<div v-if="missed" class="origin">
-			<span>This is the closest that it can get to {{ handlingText(item, missed.wish) }}</span>
+			<span>This is as close as it gets to {{ handlingText(item, missed.wish) }}</span>
 		</div>
 	</SettingRow>
 </template>

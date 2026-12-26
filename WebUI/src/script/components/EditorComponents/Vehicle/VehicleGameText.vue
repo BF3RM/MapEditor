@@ -6,6 +6,7 @@
 		</div>
 		<FilePicker
 			label="Picture"
+			hint="256 x 64 pixels works best."
 			folder="images"
 			:current="pictureName"
 			:value="text.image ? '' : text.picture ? text.picture.instance : 'source'"
@@ -14,9 +15,7 @@
 			@input="setPicture"
 			@file="setText({ picture: undefined, image: $event }, 'Picture')"
 		/>
-		<div v-if="text.image" class="muted small">
-			The built mod shows this file, best with 256 x 64 pixels. Here you see the picture of the original.
-		</div>
+		<div v-if="text.image" class="muted small">You only see your picture in the built mod.</div>
 	</div>
 </template>
 <script lang="ts">

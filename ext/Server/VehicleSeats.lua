@@ -150,7 +150,7 @@ function VehicleSeats:Find(p_Vehicle, p_Target)
 		end
 	end
 
-	return nil, 'This vehicle does not have this part any more.'
+	return nil, 'This vehicle doesn\'t have this part any more.'
 end
 
 ---Whether p_Slot is below p_Above or the same.
@@ -643,7 +643,7 @@ function VehicleSeats:Count(p_Op, p_Vehicle)
 	WithLuaCollectorPaused(function() s_Count = m_CountParts(s_Entity.components) end)
 
 	if s_Count > LIMIT then
-		return nil, ('This vehicle would have %d parts, and the game allows %d. Remove a seat or a gun first.'):format(s_Count, LIMIT)
+		return nil, ('This makes %d parts, and the game allows %d. Remove a seat or a gun first.'):format(s_Count, LIMIT)
 	end
 
 	-- The game saves it in a signed byte.
@@ -842,7 +842,7 @@ function VehicleSeats:RemoveSeat(p_Op, p_Args)
 	if s_Seat == nil then
 		return nil, s_Slots
 	elseif s_Seat == s_Seats[1] then
-		return nil, 'A vehicle cannot be without its first seat.'
+		return nil, 'You can\'t remove the first seat.'
 	end
 
 	return self:TakeAway(p_Op, p_Args.vehicle, s_Slots, s_Seats, s_Seat)
@@ -855,7 +855,7 @@ function VehicleSeats:Order(p_Op, p_Args)
 	if s_First == nil then
 		return nil, s_Slots
 	elseif s_First ~= s_Seats[1] then
-		return nil, 'The first seat drives the vehicle, so it stays the first.'
+		return nil, 'The driver\'s seat always comes first.'
 	elseif #p_Args.seats ~= #s_Seats then
 		return nil, 'The seats of this vehicle changed. Try again.'
 	end
@@ -1028,7 +1028,7 @@ function VehicleSeats:OnEngineUpdate()
 			if not s_Ok then
 				m_Logger:Error('Could not move the pose of a seat: ' .. tostring(s_Error))
 				GameplayCatalog:PushTo(l_Pose.player, { event = 'seatPose', vehicle = l_Pose.vehicle, seat = l_Pose.row.seat, isMove = true,
-					error = 'The server could not use the pose. Check the server log.' })
+					error = 'The server couldn\'t use the pose. Check the server log.' })
 			end
 		end
 	end
@@ -1042,7 +1042,7 @@ function VehicleSeats:SetKind(p_Op, p_Args, p_Player)
 	if s_Seat == nil then
 		return nil, s_Slots
 	elseif s_Seat == s_Seats[1] then
-		return nil, 'The first seat drives the vehicle, so its soldier cannot use his own weapon.'
+		return nil, 'The driver can\'t use his own weapon.'
 	end
 
 	local s_Holder = s_Slots[s_Seat.parent]
@@ -1322,7 +1322,7 @@ end
 ---Makes the gun p_Gun shoot like the gun p_From of any vehicle.
 local function m_SetGun(p_Op, p_Gun, p_From)
 	if p_From == nil or p_Op:Type(p_From) ~= 'WeaponComponentData' then
-		return nil, 'This level does not have this gun.'
+		return nil, 'This level doesn\'t have this gun.'
 	end
 
 	for _, l_Field in ipairs(GUN_FIELDS) do
@@ -1444,7 +1444,7 @@ function VehicleSeats:AddGun(p_Op, p_Args)
 	if s_Slot == nil then
 		return nil, s_Slots
 	elseif s_Slot.type == 'SoldierEntryComponentData' then
-		return nil, 'In this seat the soldier uses his own weapon. Give the gun to another seat.'
+		return nil, 'The soldier uses his own weapon in this seat. Add the gun to another seat.'
 	end
 
 	local s_Gun, s_Error, s_Copies = nil, nil, {}

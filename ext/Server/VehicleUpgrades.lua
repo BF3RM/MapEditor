@@ -78,7 +78,7 @@ end
 -- Stops the handler. GameplayEdits takes back what it did and shows the reason.
 local function m_Check(p_Result, p_Error)
 	if p_Result == nil then
-		error({ reason = p_Error or 'The upgrades could not be changed.' }, 0)
+		error({ reason = p_Error or 'The upgrades couldn\'t be changed.' }, 0)
 	end
 
 	return p_Result
@@ -342,7 +342,7 @@ function VehicleUpgrades:RefusalFor(p_Added)
 	local s_Count = m_CountChoices(p_Added)
 
 	if s_Count > CHOICES then
-		return ('A player can choose %d upgrades in one level, and the vehicles here would need %d. ' ..
+		return ('The game allows %d upgrades in one level, and these vehicles need %d. ' ..
 			'Remove a vehicle with its own upgrades first.'):format(CHOICES, s_Count)
 	end
 
@@ -493,7 +493,7 @@ local function m_TakeOut(p_Op, p_Vehicle, p_Unlock)
 
 	local s_Groups = m_Groups(p_Vehicle)
 	local s_Group, s_Index = m_PlaceOf(s_Groups, p_Unlock)
-	m_Check(s_Group, 'This vehicle does not have this upgrade any more.')
+	m_Check(s_Group, 'This vehicle doesn\'t have this upgrade any more.')
 	table.remove(s_Groups[s_Group].unlocks, s_Index)
 	table.insert(s_Notes, { unlock = p_Unlock, group = s_Group, index = s_Index })
 	m_SetGroup(p_Op, p_Vehicle, s_Group, s_Groups[s_Group].unlocks)
@@ -677,7 +677,7 @@ local function m_PartFor(p_Vehicle, p_Part)
 	m_Check(s_Slot, s_Slots)
 
 	if s_Slot == s_Seats[1] then
-		m_Check(nil, 'The first seat drives the vehicle, so it cannot need an upgrade.')
+		m_Check(nil, 'The driver\'s seat can\'t need an upgrade.')
 	end
 
 	local s_Above = s_Slots[s_Slot.parent]
@@ -709,7 +709,7 @@ function VehicleUpgrades:Need(p_Op, p_Args)
 		local s_IsHeld = s_Above.type == 'UnlockComponentData' and #m_ChildrenOf(s_Slots, s_Above) == 1
 
 		if s_Above.type == 'UnlockComponentData' and not s_IsHeld then
-			m_Check(nil, 'Other parts come with the same upgrade, so this one cannot change alone.')
+			m_Check(nil, 'This upgrade has other parts too, so this one can\'t change alone.')
 		end
 
 		if s_Unlock == nil then
@@ -978,7 +978,7 @@ end
 
 ---Puts the unlock of an upgrade into a group of the table, before the entry for nothing.
 local function m_PutInto(p_Op, p_Vehicle, p_Group, p_Unlock)
-	local s_Unlocks = m_Check(m_Groups(p_Vehicle)[p_Group], 'This vehicle does not have this group.').unlocks
+	local s_Unlocks = m_Check(m_Groups(p_Vehicle)[p_Group], 'This vehicle doesn\'t have this group.').unlocks
 	local s_Last = s_Unlocks[#s_Unlocks]
 	table.insert(s_Unlocks, s_Last ~= nil and m_IsNothing(s_Last) and #s_Unlocks or #s_Unlocks + 1, p_Unlock)
 	m_SetGroup(p_Op, p_Vehicle, p_Group, s_Unlocks)
@@ -1067,7 +1067,7 @@ function VehicleUpgrades:Remove(p_Op, p_Args)
 		local s_Entry = GameplayEdits:EntryOf(m_Guid(s_Unlock))
 
 		if s_Entry == nil or s_Entry.name == nil then
-			m_Check(nil, 'This upgrade belongs to the game. Take the tick away to forbid it.')
+			m_Check(nil, 'You can\'t remove an original upgrade. Untick it to forbid it.')
 		end
 
 		self:RemoveSwitches(p_Op, s_Vehicle, s_Unlock)
@@ -1113,7 +1113,7 @@ local HELPERS = { DelayEntityData = true, BoolToEventEntityData = true }
 local function m_WhyNot(p_State, p_Switches)
 	for _, l_Switch in ipairs(p_Switches) do
 		if l_Switch.isInverted then
-			return 'It takes the place of a part that only its vehicle has.'
+			return 'It replaces a part that only its vehicle has.'
 		end
 
 		for _, l_Other in ipairs(p_State.order) do
@@ -1123,7 +1123,7 @@ local function m_WhyNot(p_State, p_Switches)
 		end
 	end
 
-	return #p_Switches == 0 and 'Its vehicle does not use it.' or nil
+	return #p_Switches == 0 and 'Its vehicle doesn\'t use it.' or nil
 end
 
 local function m_FirstBelow(p_State, p_Type, p_Above)

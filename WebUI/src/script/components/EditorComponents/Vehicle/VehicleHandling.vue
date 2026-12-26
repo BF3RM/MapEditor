@@ -1,7 +1,7 @@
 <template>
 	<div>
-		<div v-if="error" class="note">Could not measure this vehicle: {{ error }}</div>
-		<div v-else-if="!state" class="muted small">Reading how it drives ...</div>
+		<div v-if="error" class="note">Couldn't measure this vehicle: {{ error }}</div>
+		<div v-else-if="!state" class="muted small">Reading how it drives...</div>
 		<template v-else>
 			<SettingRow
 				v-if="state.hovers"
@@ -35,8 +35,8 @@
 			/>
 			<div v-if="!shown.length" class="muted small">There are no numbers for this vehicle yet.</div>
 			<div v-else-if="!state.isExact" class="note">
-				These numbers can be wrong, because the weight, the wheels or the model have changed. A test drive
-				measures them.
+				The weight, wheels or model have changed, so these numbers may be wrong. Start a test drive to measure
+				them.
 			</div>
 			<Picker
 				v-if="state.like.length"
@@ -88,12 +88,12 @@ export default class VehicleHandling extends Vue {
 		step: 0.5,
 		min: 0,
 		max: 60,
-		hint: 'It takes no damage for this time after a pilot got in. The same for all jets.'
+		hint: 'It takes no damage for this long after a pilot gets in. This changes all jets.'
 	};
 	hovers = {
 		label: 'Hovers',
 		kind: 'bool',
-		hint: 'Stands still in the air and needs no wheels, rotor or wings. W and S fly, A and D turn, Space rises and Ctrl sinks.'
+		hint: 'Floats in the air without wheels, rotor or wings. W and S fly, A and D turn, Space goes up and Ctrl goes down.'
 	};
 
 	get state() {

@@ -4,7 +4,7 @@
 			<div v-if="drive" class="button" @click="stopTestDrive">Stop</div>
 			<div v-else class="button primary" :class="{ off: isBusy }" @click="start">Test drive</div>
 			<template v-if="drive">
-				<div class="muted small">{{ drive.step || 'Starting ...' }}</div>
+				<div class="muted small">{{ drive.step || 'Starting...' }}</div>
 				<div class="progress"><div class="done" :style="{ width: drive.share * 100 + '%' }"></div></div>
 			</template>
 			<template v-else>
@@ -15,8 +15,13 @@
 				<div v-if="error" class="note">{{ error }}</div>
 				<div v-else class="muted small">{{ remark }}</div>
 				<template v-if="state.fit && state.fit !== 'closest'">
-					<div class="button" @click="correctHandling(row)">Make it fit</div>
-					<div class="muted small">Tunes the vehicle until it reaches your numbers.</div>
+					<div
+						class="button"
+						title="Adjusts the vehicle until it reaches your numbers"
+						@click="correctHandling(row)"
+					>
+						Make it fit
+					</div>
 				</template>
 			</template>
 		</div>
@@ -100,7 +105,9 @@ export default class VehicleTestDrive extends Vue {
 		if (!this.state!.settings.length) return '';
 		if (this.state!.fit === 'closest') return 'This is as close as the vehicle gets.';
 		if (this.state!.isMeasured) return 'Measured with these settings.';
-		return this.isChanged || !this.state!.isExact ? 'Calculated. A test drive measures it.' : 'As in the game.';
+		return this.isChanged || !this.state!.isExact
+			? 'Calculated. Start a test drive to measure it.'
+			: 'Same as the original.';
 	}
 
 	start() {

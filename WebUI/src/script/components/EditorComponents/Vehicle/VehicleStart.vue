@@ -61,15 +61,15 @@ export default class VehicleStart extends Vue {
 		const drives = this.items.filter((item) => isDriven(item.row) && !isOwn(item));
 		return [
 			{ title: 'Your vehicles', hint: '', items: this.items.filter(isOwn) },
-			{ title: 'On this map', hint: '', items: drives.filter(({ places }) => places) },
+			{ title: 'In this level', hint: '', items: drives.filter(({ places }) => places) },
 			{
-				title: 'Also in this level',
-				hint: 'They have no place in this game mode. A vehicle that you make can use them.',
+				title: 'Not in this game mode',
+				hint: "These don't spawn in this game mode, but you can start a new vehicle from them.",
 				items: drives.filter(({ places }) => !places)
 			},
 			{
 				title: 'Brought by soldiers',
-				hint: 'A soldier or another vehicle puts them there. They have no place on the map.',
+				hint: 'Soldiers or other vehicles bring these. They have no place of their own.',
 				items: this.items.filter((item) => !isDriven(item.row) && !isOwn(item))
 			}
 		].filter(({ items }) => items.length);

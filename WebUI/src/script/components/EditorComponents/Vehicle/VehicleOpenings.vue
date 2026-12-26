@@ -14,7 +14,7 @@
 				/>
 				<div class="muted small">{{ howItOpens(opening) }}</div>
 				<div class="line">
-					<div class="link" @click="fixPart(row, opening)">Fix it again</div>
+					<div class="link" @click="fixPart(row, opening)">Keep it closed</div>
 				</div>
 			</div>
 		</div>
@@ -24,7 +24,7 @@
 		</div>
 		<template v-if="isChoosing">
 			<div class="muted small">
-				{{ parts.length ? 'Click a part here or in the picture.' : 'This vehicle has no other part.' }}
+				{{ parts.length ? 'Click a part here or in the picture.' : 'This vehicle has no more parts.' }}
 			</div>
 			<div v-for="part in parts" :key="part.id" class="item" @click="pickPart(document, part.id)">
 				<span class="cut">{{ part.name }}</span>

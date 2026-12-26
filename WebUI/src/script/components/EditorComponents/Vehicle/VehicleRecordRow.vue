@@ -1,6 +1,6 @@
 <template>
 	<VehicleFieldRow :document="document" :field="shown">
-		<div v-if="field.isUnread" class="origin"><span>Has no effect. The game never reads it.</span></div>
+		<div v-if="field.isUnread" class="origin"><span>The game doesn't use this value.</span></div>
 	</VehicleFieldRow>
 </template>
 <script lang="ts">

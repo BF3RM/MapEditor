@@ -6,7 +6,7 @@
 				v-if="upgrade.choice !== 'always'"
 				class="button"
 				:class="{ on: isInPlay(document, upgrade) }"
-				title="You have it when you press Play here"
+				title="Have this upgrade in Play"
 				@click="useInPlay(document, upgrade)"
 			>
 				Use in Play
@@ -31,9 +31,11 @@
 			<SelectMenu class="grow" :value="upgrade.choice" :options="choices" @input="setChoice" />
 		</div>
 
-		<div class="section">What it changes</div>
+		<div class="section">
+			<span class="explained" title="100% is the value without the upgrade.">What it changes</span>
+		</div>
 		<div v-if="!values.length && !texts" class="muted small">
-			{{ upgrade.isNew ? 'Nothing yet.' : 'It has no number that can change here.' }}
+			{{ upgrade.isNew ? 'Nothing yet.' : 'This upgrade has no values to change here.' }}
 		</div>
 		<div v-else-if="!values.length" class="muted small">{{ texts }}</div>
 		<SettingRow
@@ -50,7 +52,6 @@
 				<span class="link" @click="setValue(item)">Remove</span>
 			</div>
 		</SettingRow>
-		<div v-if="values.length" class="muted small">100% is the vehicle without the upgrade.</div>
 		<SelectMenu
 			v-if="addable.length"
 			class="add"
@@ -81,7 +82,7 @@
 		<VehicleSettingRow v-for="setting in jammer" :key="setting.label" :document="document" :setting="setting" />
 
 		<template v-if="upgrade.isNew">
-			<div class="section">In the menu of the game</div>
+			<div class="section">In the deployment screen</div>
 			<div class="line">
 				<div class="label">Description</div>
 				<TextInput
@@ -101,7 +102,7 @@
 				@input="setMenu({ picture: unlockOf($event), image: undefined })"
 				@file="setMenu({ picture: undefined, image: $event })"
 			/>
-			<div v-if="upgrade.menu.image" class="muted small">Only the built mod shows this file.</div>
+			<div v-if="upgrade.menu.image" class="muted small">You only see your picture in the built mod.</div>
 			<div class="line">
 				<div class="button" @click="remove">Remove upgrade</div>
 			</div>
@@ -166,7 +167,7 @@ export default class VehicleUpgrade extends Vue {
 		const options: { value: UpgradeChoice; label: string }[] = [
 			{ value: 'on', label: 'Can choose it' },
 			{ value: 'always', label: 'All have it without choosing' },
-			{ value: 'off', label: 'Cannot have it' }
+			{ value: 'off', label: "Can't have it" }
 		];
 		return options;
 	}
@@ -227,7 +228,7 @@ export default class VehicleUpgrade extends Vue {
 		const names: Record<UpgradeChoice, string> = {
 			on: 'Allow ',
 			off: 'Forbid ',
-			always: 'Give everybody '
+			always: 'Give everyone '
 		};
 		if (choice !== this.upgrade.choice) this.run(names[choice] + this.upgrade.name, 'chooseUpgrade', { choice });
 	}

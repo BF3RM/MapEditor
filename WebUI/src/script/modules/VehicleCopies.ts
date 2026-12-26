@@ -40,7 +40,7 @@ function addedPlaceOf(gameObject: GameObject) {
 async function rowOf(vehicle: Guid) {
 	const { rows } = await loadCatalog('vehicle');
 	const row = rows.find(({ instance }) => isSame(vehicle, instance));
-	if (!row) throw new Error('This vehicle is not in the Gameplay list.');
+	if (!row) throw new Error("This vehicle isn't in the Gameplay list.");
 	return row;
 }
 

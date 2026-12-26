@@ -298,7 +298,7 @@ function VehicleHover:Switch(p_Op, p_Args)
 	if (s_Kind == 'hover') == p_Args.isOn then
 		return {}
 	elseif s_Kind == 'fixed' then
-		return nil, 'This vehicle stands on the ground and cannot move. Start from one that drives or flies.'
+		return nil, 'This vehicle can\'t move. Start from one that drives or flies.'
 	end
 
 	local s_Source = VehicleParts:SourceOf(s_Vehicle)

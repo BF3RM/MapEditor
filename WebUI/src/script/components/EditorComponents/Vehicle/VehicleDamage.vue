@@ -1,8 +1,8 @@
 <template>
-	<div v-if="!source.attackers" class="muted">{{ problem || 'Reading the weapons of the level ...' }}</div>
+	<div v-if="!source.attackers" class="muted">{{ problem || 'Reading the weapons of the level...' }}</div>
 	<div v-else>
 		<div class="line">
-			<div class="grow">Hits until it</div>
+			<div class="grow"><span class="explained" :title="hitsHint">Hits until it</span></div>
 			<div class="button" :class="{ on: shown.until === 'burns' }" @click="shown.until = 'burns'">Burns</div>
 			<div class="button gap" :class="{ on: shown.until === 'wreck' }" @click="shown.until = 'wreck'">
 				Is a wreck
@@ -35,11 +35,7 @@
 			{{ showAll ? 'Fewer weapons' : plural(others.length, 'weapon') + ' that need more hits' }}
 		</div>
 		<div class="muted small">
-			Straight hits from near. Rockets count with their explosion.
-			<template v-if="sided">
-				More hits in front change the health, the sides follow. A hit on a turret counts like one from the top.
-			</template>
-			<template v-else>More hits change the health.</template>
+			If you change the hits{{ sided ? ' from the front' : '' }}, the health changes too.
 		</div>
 		<template v-if="harmless.length">
 			<div class="line link" @click="showHarmless = !showHarmless">
@@ -57,7 +53,7 @@
 			:min="1"
 			:max="100000"
 			slider
-			hint="It keeps burning below the same part of its health."
+			hint="It still burns below the same percentage."
 			@commit="save('Health', healthEdits(vehicle, $event))"
 			@restore="restore('Health', healthEdits(vehicle, health))"
 		/>
@@ -72,7 +68,7 @@
 			:max="health - 1"
 			slider
 			:special="{ value: 0, label: 'Never' }"
-			hint="From here it loses health by itself until somebody repairs it."
+			hint="Below this it burns and loses health until someone repairs it."
 			@commit="save('Burns below', burnsAtEdits(vehicle, $event, health))"
 			@restore="restore('Burns below', burnsAtEdits(vehicle, burns, health))"
 		/>
@@ -86,7 +82,7 @@
 			:value="sided"
 			:was="stockSided"
 			:changed="sided !== stockSided"
-			hint="A hit does another damage in front, from the side and from the back, as on a tank."
+			hint="Hits do different damage from the front, side and back, like on a tank."
 			@commit="save('Sides count', sidesCountEdits(owner, $event))"
 			@restore="restore('Sides count', sidesCountEdits(owner, sided))"
 		/>
@@ -102,7 +98,7 @@
 				:step="0.05"
 				:min="0"
 				:max="20"
-				hint="Times the damage of a straight hit. An explosion does the same from everywhere."
+				hint="Multiplies the damage of a straight hit. Explosions do the same damage from all sides."
 				@commit="save(item.label, sideEdits(owner, item.side, $event))"
 				@restore="restore(item.label, sideEdits(owner, item.side, 1))"
 			/>
@@ -119,9 +115,9 @@
 
 		<Picker
 			label="As tough as"
-			current="Choose a vehicle ..."
+			current="Choose a vehicle..."
 			:options="vehicleOptions"
-			note="Takes the health, the armor, the fire and the repair of another vehicle."
+			note="Copies health, armor, fire and repair from another vehicle."
 			@input="takeFrom"
 		/>
 		<VehicleDangers :document="document" />
@@ -249,6 +245,15 @@ export default class VehicleDamage extends Vue {
 		return hasSides(this.stock);
 	}
 
+	get hitsHint() {
+		return (
+			'For straight hits up close. Rockets include their explosion.' +
+			(this.sided
+				? ' If you change the hits from the front, the other sides change too. A hit on a turret counts like one from the top.'
+				: '')
+		);
+	}
+
 	get sides(): Side[] {
 		return this.sided ? ['front', 'side', 'back', 'top'] : ['front'];
 	}
@@ -360,7 +365,7 @@ export default class VehicleDamage extends Vue {
 			step: 0.1,
 			min: 0.01,
 			max: 99999,
-			hint: 'Every damage is divided by this number.'
+			hint: 'All damage is divided by this number.'
 		};
 	}
 
@@ -369,7 +374,7 @@ export default class VehicleDamage extends Vue {
 			{
 				label: 'Fire costs',
 				hint: this.sided
-					? 'On a slope this is also multiplied with the number of the side that faces the middle of the map.'
+					? 'On a slope, this is also multiplied by the value of the side that faces the middle of the map.'
 					: undefined,
 				owner: this.owner,
 				field: 'DecayRate',
@@ -400,7 +405,7 @@ export default class VehicleDamage extends Vue {
 				step: 1,
 				min: 0,
 				max: 600,
-				hint: 'Seconds without a hit. While it burns it does not repair itself.'
+				hint: "Seconds without a hit. It doesn't repair itself while it burns."
 			},
 			{
 				label: 'Health each second',
@@ -436,7 +441,7 @@ export default class VehicleDamage extends Vue {
 				min: 0,
 				max: 10000,
 				special: never,
-				hint: 'From the moment when the middle of the vehicle is under water.'
+				hint: 'Starts when the middle of the vehicle is under water.'
 			},
 			{
 				label: 'Hard crash above',
@@ -455,16 +460,14 @@ export default class VehicleDamage extends Vue {
 				step: 0.5,
 				min: 0,
 				max: 1000,
-				hint: 'Times the damage of a slower crash.'
+				hint: 'Multiplies the damage of a slower crash.'
 			}
 		];
 	}
 
 	get crashText() {
 		const costs = [50, 100, 200].map((speed) => `${Math.round(crashDamage(this.values, speed))} at ${speed} km/h`);
-		return `A straight crash into the ground or a wall costs about ${costs.join(
-			', '
-		)} for each part that touches it.`;
+		return `A straight crash into the ground or a wall costs about ${costs.join(', ')} for each part that hits it.`;
 	}
 
 	save(name: string, edits: VehicleEdit[]) {

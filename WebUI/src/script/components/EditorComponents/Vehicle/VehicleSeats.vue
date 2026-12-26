@@ -47,7 +47,7 @@
 		</template>
 		<VehicleSight v-if="eye && !seat.isOpen" :document="document" :camera="eye" />
 		<div class="section">What does it shoot?</div>
-		<div v-if="seat.isOpen" class="muted small">The weapon of the soldier.</div>
+		<div v-if="seat.isOpen" class="muted small">The soldier's own weapon.</div>
 		<VehicleGuns v-else :key="'guns ' + seat.index" :document="document" />
 		<VehicleMore :key="'more ' + seat.index" :document="document" />
 		<div class="line end">
@@ -96,9 +96,9 @@ export default class VehicleSeats extends Vue {
 	openVehiclePage = openVehiclePage;
 	removeSeat = removeSeat;
 	seatSummary = seatSummary;
-	unseenHint = 'Its turret works but nobody sees it. A model from Blender can have a second turret.';
-	upgradeHint =
-		'This seat exists only for players who chose the upgrade for it. For others the next seat has its key.';
+	unseenHint =
+		"This turret works, but players can't see it. To show it, send a model with a second turret from Blender.";
+	upgradeHint = 'Only players with its upgrade have this seat. For everyone else, the next seat uses its key.';
 
 	get model() {
 		return this.document.model!;
@@ -116,7 +116,7 @@ export default class VehicleSeats extends Vue {
 	}
 
 	get addHint() {
-		return `It is like ${this.usualSeat.name}. Then move it to its place in the picture.`;
+		return `Copies ${this.usualSeat.name}. Then move it to its place in the preview.`;
 	}
 
 	get record() {

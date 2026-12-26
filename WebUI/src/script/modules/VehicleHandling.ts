@@ -114,7 +114,7 @@ const settings: Record<string, HandlingSetting> = {
 		step: 0.1,
 		isMain: true,
 		special: { value: never, label: 'Never' },
-		hint: 'Sets how strong the engine is.'
+		hint: 'Changes the power of the engine.'
 	},
 	brakes: { ...slider, label: 'Brakes from', unit: 'm', step: 0.5, hint: 'Changes the grip of the wheels.' },
 	turning: {
@@ -123,7 +123,7 @@ const settings: Record<string, HandlingSetting> = {
 		unit: 'm',
 		step: 0.5,
 		isMain: true,
-		hint: 'With full steering, at 30 km/h on land and at full throttle on water.'
+		hint: 'With full steering, at 30 km/h on land or full throttle on water.'
 	},
 	spin: { ...slider, label: 'Turns on the spot', unit: '°/s', isMain: true, hint: 'With A or D, standing still.' },
 	climb: { ...slider, label: 'Climbs', unit: 'm/s', isMain: true, hint: 'At full lift.' },
@@ -141,7 +141,7 @@ const settings: Record<string, HandlingSetting> = {
 		unit: 's',
 		step: 0.1,
 		isMain: true,
-		hint: 'After this time it has two thirds of its speed, and after the same time without a key it has lost two thirds.'
+		hint: 'Time to reach two thirds of its speed, and to lose two thirds when you let go.'
 	},
 	lean: { ...slider, label: 'Leans forward', unit: '°', hint: 'At top speed.' },
 	sinks: { ...slider, label: 'Sinks without a driver', unit: 'm/s', step: 0.1 }

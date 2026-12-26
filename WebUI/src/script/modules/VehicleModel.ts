@@ -253,7 +253,7 @@ export async function readVehicle(asset: GameplayAsset): Promise<VehicleModel> {
 	const records = made.filter(Boolean) as VehicleRecord[];
 	const blueprint = records.find(({ type }) => type === 'VehicleBlueprint');
 	const data = records.find(({ type }) => type === 'VehicleEntityData');
-	if (!blueprint || !data) throw new Error('The server did not send the vehicle.');
+	if (!blueprint || !data) throw new Error("The server didn't send the vehicle.");
 	const { kind } = reply;
 	return {
 		blueprint: blueprint.owner,

@@ -1,7 +1,7 @@
 <template>
 	<div
 		class="line"
-		title="Another sight takes the place of all that the game shows here, such as the name of the gun, the scales and the rounds."
+		title="A different sight replaces everything the game shows here, including gun name, scales and ammo."
 	>
 		<div class="label muted">Sight</div>
 		<SelectMenu class="grow" :value="value" :options="options" @input="set" />
@@ -25,7 +25,7 @@ export default class VehicleSight extends Vue {
 
 	// As in VehicleSeats.lua.
 	options: SelectOption[] = [
-		{ value: '', label: 'The one of this vehicle' },
+		{ value: '', label: 'Original' },
 		{ value: 'dot', label: 'Dot' },
 		{ value: 'brackets', label: 'Brackets' },
 		{ value: 'cross', label: 'Cross' },

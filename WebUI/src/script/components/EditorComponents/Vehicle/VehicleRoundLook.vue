@@ -30,7 +30,7 @@ export default class VehicleRoundLook extends Vue {
 	}
 
 	get current() {
-		return this.model?.name || 'As in the game';
+		return this.model?.name || 'Original';
 	}
 
 	get value() {
@@ -54,7 +54,7 @@ export default class VehicleRoundLook extends Vue {
 			label: model.name,
 			detail: 'From Blender'
 		}));
-		return [{ key: original, label: 'As in the game' }, ...own];
+		return [{ key: original, label: 'Original' }, ...own];
 	}
 
 	mounted() {
