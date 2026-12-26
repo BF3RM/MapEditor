@@ -2,15 +2,16 @@ import type { PreviewMarker } from '@/script/components/EditorComponents/EngineP
 import { namedParts, ownModel } from '@/script/components/EditorComponents/Vehicle/VehicleModels';
 import { changeFor, runOp, vehicleArgs } from './Gameplay';
 import type { GameplayRow, OpReply, RecordRef } from './Gameplay';
-import { currentValue, guidOf, targetOf } from './GameplayRecords';
+import { currentValue, referenceTo, targetOf } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import { refreshVehicle } from './VehicleDocumentState';
 import type { VehicleDocumentState, VehicleEdit } from './VehicleDocumentState';
 import { childOf, sameSetting, stateOf } from './VehicleFields';
 import type { VehicleSetting } from './VehicleFields';
-import { isHinge } from './VehicleModel';
+import { isHinge, recordOfModel } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
-import { changeParts, recordAt } from './VehicleSeatEdits';
+import { changeParts } from './VehicleSeatEdits';
+import { opSetting } from './VehicleSeatSettings';
 import { placeOfPart } from './VehicleShape';
 
 // The parts of a vehicle that a player opens with a key, such as a door or a ramp (ext/Server/VehicleOpenings.lua).
@@ -36,7 +37,7 @@ function movingParts(row: GameplayRow, model: VehicleModel): VehiclePart[] {
 	return namedParts(own, model)
 		.filter(({ word }) => word === 'Moving Part')
 		.flatMap(({ key, label }) => {
-			const record = model.records.find(({ owner }) => guidOf(owner) === key);
+			const record = recordOfModel(model, key);
 			const item = own.model?.items.find(({ parts }) => parts.includes(key));
 			const name = item?.name || label.replace('Moving Part, ', 'Part, ');
 			const isKept = own.parts.some((part) => part.isKept && part.instance.toLowerCase() === key);
@@ -71,7 +72,7 @@ function seatAbove(model: VehicleModel, part: VehicleRecord | null | undefined) 
 // The seat whose player has the part when no other one is chosen.
 function usualSeat(model: VehicleModel, { hinge }: Opening) {
 	const before = changeFor(targetOf(hinge.owner, '@opening'))?.value as RecordRef | undefined;
-	const carrier = model.records.find(({ owner }) => guidOf(owner) === before?.instance.toLowerCase());
+	const carrier = before && recordOfModel(model, before.instance);
 	return seatAbove(model, carrier);
 }
 
@@ -93,13 +94,13 @@ export const choosing = 'choose';
 
 // A click on a part in the picture or in the list.
 export async function pickPart(document: VehicleDocumentState, id: string) {
-	const part = document.opening === choosing && document.model!.records.find(({ owner }) => guidOf(owner) === id);
+	const part = document.opening === choosing && recordOfModel(document.model!, id);
 	document.opening = part || document.opening !== id ? id : '';
 	if (!part) return;
 	const { row } = document.asset;
 	const name = movingParts(row, document.model!).find((other) => other.id === id)?.name || '';
 	const axis = /door/i.test(name) ? likeADoor : likeARamp;
-	const args = { ...vehicleArgs(row), scope: 'vehicle', part: recordAt(part.owner), axis };
+	const args = { ...vehicleArgs(row), scope: 'vehicle', part: referenceTo(part.owner), axis };
 	try {
 		const { part: own } = await runOp<OpReply & { part: RecordRef }>('Let a part open', 'addOpening', args);
 		await refreshVehicle(document);
@@ -110,7 +111,7 @@ export async function pickPart(document: VehicleDocumentState, id: string) {
 }
 
 function hingeArgs({ hinge }: Opening) {
-	return { hinge: recordAt(hinge.owner) };
+	return { hinge: referenceTo(hinge.owner) };
 }
 
 export function fixPart(row: GameplayRow, opening: Opening) {
@@ -122,7 +123,7 @@ function giveOpening(row: GameplayRow, model: VehicleModel, opening: Opening, se
 	const now = Number(currentValue(opening.body, 'RotationInput'));
 	const [first, ...others] = keysOf(seat);
 	const { value: key } = others.find(({ value }) => value === now) || first;
-	const other = seat === usualSeat(model, opening) ? {} : { seat: recordAt(seat.record.owner) };
+	const other = seat === usualSeat(model, opening) ? {} : { seat: referenceTo(seat.record.owner) };
 	const args = { ...hingeArgs(opening), ...other, key };
 	return changeParts(row, 'Who opens ' + opening.name, 'moveOpening', args);
 }
@@ -201,15 +202,12 @@ export function openingSettings(row: GameplayRow, model: VehicleModel, opening: 
 		].map((field) => targetOf(body, field))
 	};
 	return [
-		{
+		opSetting({
 			label: 'Who opens it',
 			options: seats.map(({ index, name }) => ({ value: index, label: name })),
 			value: seat.index,
-			stock: seat.index,
-			targets: [],
-			edits: () => [],
 			commit: (index: number) => giveOpening(row, model, opening, model.seats[index])
-		},
+		}),
 		{
 			...sameSetting([body], 'RotationInput', { label: 'Key', options: keysOf(seat) }),
 			edits: (key: number) => [

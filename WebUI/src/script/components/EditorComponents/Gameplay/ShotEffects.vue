@@ -97,9 +97,9 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import { fieldState, recordOf } from '@/script/modules/Gameplay';
+import { recordOf } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
-import { currentValue, fieldAt, referenceAt, targetOf, valueAt } from '@/script/modules/GameplayRecords';
+import { currentValue, fieldAt, referenceAt, stateAt, targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { matcher } from '@/script/modules/Utils';
 import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
@@ -197,7 +197,7 @@ export default class ShotEffects extends Vue {
 	}
 
 	row(owner: Owner, field: string, label: string): Row {
-		const state = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+		const state = stateAt(owner, field);
 		const stock = state.stock as RefValue | null | undefined;
 		return {
 			key: targetOf(owner, field).instance + field,
@@ -213,7 +213,7 @@ export default class ShotEffects extends Vue {
 	fireRows(view: FireView): FireRow[] {
 		const owner = this.shot;
 		const list = fireLists[view];
-		const { stock } = fieldState(targetOf(owner, list), valueAt(owner.instance, list));
+		const { stock } = stateAt(owner, list);
 		const shipped = Array.isArray(stock) ? stock.length : 0;
 		return Array.from({ length: listLength(owner, list) }, (_, index) => {
 			const entry = `${list}[${index}]`;

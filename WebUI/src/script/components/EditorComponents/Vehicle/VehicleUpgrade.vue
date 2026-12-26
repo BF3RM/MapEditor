@@ -121,6 +121,7 @@ import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState
 import { gunName } from '@/script/modules/VehicleGuns';
 import {
 	addableChanges,
+	allUpgrades,
 	describeUpgrade,
 	deviceSettings,
 	isDevice,
@@ -155,12 +156,12 @@ export default class VehicleUpgrade extends Vue {
 		return this.document.model!;
 	}
 
-	get groups() {
-		return upgradesOf(this.document.asset.row)!.groups;
+	get all() {
+		return allUpgrades(this.document.asset.row);
 	}
 
 	get group() {
-		return this.groups[this.upgrade.group - 1];
+		return upgradesOf(this.document.asset.row)!.groups[this.upgrade.group - 1];
 	}
 
 	get choices(): SelectOption[] {
@@ -181,8 +182,7 @@ export default class VehicleUpgrade extends Vue {
 	}
 
 	get addable() {
-		const all = this.groups.flatMap(({ upgrades }) => upgrades);
-		return addableChanges(this.model, all, this.upgrade);
+		return addableChanges(this.model, this.all, this.upgrade);
 	}
 
 	get guns() {
@@ -199,8 +199,7 @@ export default class VehicleUpgrade extends Vue {
 
 	// The upgrades of the game have pictures.
 	get pictures(): PickerOption[] {
-		return this.groups
-			.flatMap(({ upgrades }) => upgrades)
+		return this.all
 			.filter(({ isNew, isNothing }) => !isNew && !isNothing)
 			.map(({ unlock, name }) => ({ key: unlock.instance, label: name }));
 	}
@@ -216,8 +215,7 @@ export default class VehicleUpgrade extends Vue {
 	}
 
 	unlockOf(instance: string) {
-		return this.groups.flatMap(({ upgrades }) => upgrades).find(({ unlock }) => unlock.instance === instance)
-			?.unlock;
+		return this.all.find(({ unlock }) => unlock.instance === instance)?.unlock;
 	}
 
 	run(name: string, op: string, args: Record<string, unknown> = {}) {

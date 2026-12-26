@@ -1,7 +1,7 @@
 import Vue from 'vue';
 import { gameplay, recordKey, request, runOp, vehicleArgs } from './Gameplay';
 import type { GameplayRow, OpReply, RecordRef } from './Gameplay';
-import { currentValue, guidOf } from './GameplayRecords';
+import { currentValue, guidOf, referenceTo } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { Setting } from './Settings';
 import { errorText } from './Utils';
@@ -10,6 +10,7 @@ import type { VehicleDocumentState } from './VehicleDocumentState';
 import { fieldSetting } from './VehicleFields';
 import type { VehicleSetting } from './VehicleFields';
 import { gunName, gunRecords, gunSetting } from './VehicleGuns';
+import { recordOfModel } from './VehicleModel';
 import type { VehicleModel, VehicleRecord } from './VehicleModel';
 import { isDriving, sendVehiclePlay } from './VehiclePlay';
 import type { AttachmentMenu } from './WeaponData';
@@ -104,10 +105,13 @@ export function upgradesOf(row: GameplayRow): VehicleUpgrades | undefined {
 	return vehicleUpgrades.of[recordKey(row)];
 }
 
+export function allUpgrades(row: GameplayRow) {
+	return upgradesOf(row)?.groups.flatMap(({ upgrades }) => upgrades) || [];
+}
+
 // The upgrades that players can choose or have.
 export function allowedUpgrades(row: GameplayRow) {
-	const upgrades = upgradesOf(row)?.groups.flatMap((group) => group.upgrades) || [];
-	return upgrades.filter(({ choice, isNothing }) => choice !== 'off' && !isNothing);
+	return allUpgrades(row).filter(({ choice, isNothing }) => choice !== 'off' && !isNothing);
 }
 
 export interface NeedOption {
@@ -122,7 +126,7 @@ export interface NeedOption {
 // Who can have a seat or a gun: everybody, or the players with or without one of the upgrades.
 export function needOptions(row: GameplayRow, { owner }: VehicleRecord): NeedOption[] {
 	const id = guidOf(owner);
-	const upgrades = upgradesOf(row)?.groups.flatMap((group) => group.upgrades) || [];
+	const upgrades = allUpgrades(row);
 	const isHeld = (effects: UpgradeEffect[], isInverted: boolean) =>
 		effects.some(
 			({ kind, target, isReplaced }) =>
@@ -263,12 +267,8 @@ export interface ChangeOption {
 	field: string;
 }
 
-function recordOfModel(model: VehicleModel, { instance }: RecordRef) {
-	return model.records.find((record) => guidOf(record.owner) === instance);
-}
-
 function labelOf(model: VehicleModel, target: RecordRef, { type, label }: Change) {
-	const gun = type === 'WeaponComponentData' && recordOfModel(model, target);
+	const gun = type === 'WeaponComponentData' && recordOfModel(model, target.instance);
 	return gun ? `${gunName(model, gun.owner)}, ${label.toLowerCase()}` : label;
 }
 
@@ -280,7 +280,7 @@ export function addableChanges(model: VehicleModel, all: Upgrade[], upgrade: Upg
 			.filter(({ type }) => type === change.type)
 			.flatMap((record) => {
 				const { owner } = record;
-				const target = { partition: owner.partition, instance: guidOf(owner) };
+				const target = referenceTo(owner);
 				const giver = giverOf(record);
 				const isOther = giver && giver.identifier !== upgrade.identifier;
 				const isThere = upgrade.effects.some(
@@ -339,7 +339,7 @@ export function valuesOf(model: VehicleModel, { effects }: Upgrade): UpgradeValu
 export function partsOf(model: VehicleModel, { effects }: Upgrade, kind: UpgradeEffect['kind']) {
 	return effects
 		.filter((effect) => effect.kind === kind && !effect.isReplaced)
-		.map(({ target }) => recordOfModel(model, target)!)
+		.map(({ target }) => recordOfModel(model, target.instance)!)
 		.filter(Boolean);
 }
 

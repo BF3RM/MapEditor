@@ -2,15 +2,16 @@ import { Euler, Matrix4 } from 'three';
 import Vue from 'vue';
 import type { PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
 import type { MoveHandle } from '@/script/components/EditorComponents/PreviewMoveHandle.vue';
-import { fieldState, gameplay, itemArgs, noRecord, recordKey, runOp, showGameplay } from '@/script/modules/Gameplay';
+import { gameplay, itemArgs, noRecord, recordKey, runOp, showGameplay } from '@/script/modules/Gameplay';
 import type { EffectUse, GameplayRow, RecordRef } from '@/script/modules/Gameplay';
 import {
 	currentValue,
 	isEmptyReference,
 	referenceAt,
+	referenceTo,
 	restoreField,
-	targetOf,
-	valueAt
+	stateAt,
+	targetOf
 } from '@/script/modules/GameplayRecords';
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { errorText } from '@/script/modules/Utils';
@@ -132,13 +133,13 @@ export function isFlash(owner: Owner, field: string, effects: readonly LoadedEff
 
 // The effect that a field had before the author changed it.
 export function stockEffect(owner: Owner, field: string): RefValue | null {
-	const { stock } = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+	const { stock } = stateAt(owner, field);
 	return isEmptyReference(stock as RefValue | null) ? null : (stock as RefValue);
 }
 
 // A field inside a list that has a change is part of that change, so only its own value goes back.
 export function restoreEffect({ edit }: EffectHolder, owner: Owner, field: string) {
-	const state = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+	const state = stateAt(owner, field);
 	if (state.change?.field === field) return restoreField(owner, field);
 	return edit(owner, field, state.stock || noRecord);
 }
@@ -250,11 +251,10 @@ export function setImpacts(
 	part: 'effect' | 'sound',
 	value: RecordRef | null
 ) {
-	const { partition, instance } = targetOf(projectile, '');
 	const where = surfaces.length === 1 ? surfaces[0].name : 'every surface';
 	return runOp((value ? 'Change' : 'Restore') + ' the hit ' + part + ' on ' + where, 'setImpacts', {
 		...itemArgs(row),
-		projectile: { partition, instance },
+		projectile: referenceTo(projectile),
 		surfaces: surfaces.map(({ index }) => index),
 		part,
 		value: value || undefined

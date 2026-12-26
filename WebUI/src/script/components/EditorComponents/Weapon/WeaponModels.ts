@@ -1,16 +1,8 @@
 import Vue from 'vue';
 import type ServerEditCommand from '@/script/commands/ServerEditCommand';
-import {
-	addToHistory,
-	fieldState,
-	gameplay,
-	onGameplayPush,
-	request,
-	runOp,
-	weaponArgs
-} from '@/script/modules/Gameplay';
+import { addToHistory, gameplay, onGameplayPush, request, runOp, weaponArgs } from '@/script/modules/Gameplay';
 import type { OpReply, RecordRef } from '@/script/modules/Gameplay';
-import { targetOf, valueAt } from '@/script/modules/GameplayRecords';
+import { stateAt } from '@/script/modules/GameplayRecords';
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { getFilename } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
@@ -135,7 +127,7 @@ export function sameRecord(a: RefValue | RecordRef | null | undefined, b: RefVal
 }
 
 function meshState(owner: Owner, field: string) {
-	const state = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+	const state = stateAt(owner, field);
 	return { value: state.value as RefValue | null, original: state.stock as RefValue | null };
 }
 

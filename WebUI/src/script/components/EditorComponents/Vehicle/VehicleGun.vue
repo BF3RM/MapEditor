@@ -60,7 +60,7 @@ import {
 } from '@/script/modules/Ammunition';
 import { itemArgs, noRecord, recordKey, recordOf, usesOf } from '@/script/modules/Gameplay';
 import type { GameplayLink } from '@/script/modules/Gameplay';
-import { referenceAt, targetOf } from '@/script/modules/GameplayRecords';
+import { referenceAt, referenceTo } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { describePress } from '@/script/modules/GunFields';
 import { shortList } from '@/script/modules/Utils';
@@ -158,7 +158,7 @@ export default class VehicleGun extends Vue {
 
 	get usedRecord() {
 		const { projectile } = this.records;
-		return projectile ? recordKey(targetOf(projectile, '')) : '';
+		return projectile ? recordKey(referenceTo(projectile)) : '';
 	}
 
 	@Watch('usedRecord', { immediate: true })

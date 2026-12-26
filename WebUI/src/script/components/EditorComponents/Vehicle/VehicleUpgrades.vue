@@ -90,6 +90,7 @@ import { recordKey } from '@/script/modules/Gameplay';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import {
 	allowedUpgrades,
+	allUpgrades,
 	describeUpgrade,
 	groupKind,
 	groupName,
@@ -136,7 +137,7 @@ export default class VehicleUpgrades extends Vue {
 	}
 
 	get all() {
-		return this.groups.flatMap(({ upgrades }) => upgrades);
+		return allUpgrades(this.row);
 	}
 
 	get open() {

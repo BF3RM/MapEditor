@@ -100,9 +100,9 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
-import { fieldState, itemArgs, recordOf, runOp } from '@/script/modules/Gameplay';
+import { itemArgs, recordOf, runOp } from '@/script/modules/Gameplay';
 import type { OpReply, RecordRef } from '@/script/modules/Gameplay';
-import { currentValue, guidOf, referenceAt, referenceTo, targetOf, valueAt } from '@/script/modules/GameplayRecords';
+import { currentValue, guidOf, referenceAt, referenceTo, stateAt } from '@/script/modules/GameplayRecords';
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { editVehicle, refreshVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
@@ -184,7 +184,7 @@ export default class VehicleEffects extends Vue {
 		const explosion = explosionEffect(this.model);
 		return [...engineEffects(this.model), ...(explosion ? [explosion] : [])].map((row, i) => {
 			const { owner, field } = row;
-			const { stock, changed } = fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+			const { stock, changed } = stateAt(owner, field);
 			const near = stock ? nameOf(this.effects, stock as RefValue) : '';
 			return { ...row, key: 'effect ' + i, effect: referenceAt(owner, field), near, changed };
 		});
@@ -197,7 +197,7 @@ export default class VehicleEffects extends Vue {
 	get lights() {
 		return lightsOf(this.model).map((light) => {
 			const { x, y, z } = currentValue(light.light, 'Color') as { x: number; y: number; z: number };
-			const { changed } = fieldState(targetOf(light.light, 'Color'), valueAt(light.light.instance, 'Color'));
+			const { changed } = stateAt(light.light, 'Color');
 			return { ...light, colour: [x, y, z], isRecoloured: changed, settings: lightSettings(light) };
 		});
 	}

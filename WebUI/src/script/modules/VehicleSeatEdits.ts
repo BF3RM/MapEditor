@@ -1,7 +1,6 @@
 import { runOp, vehicleArgs } from './Gameplay';
 import type { FieldTarget, GameplayRow, OpReply, RecordRef } from './Gameplay';
-import { targetOf } from './GameplayRecords';
-import type { Owner } from './GameplayRecords';
+import { referenceTo } from './GameplayRecords';
 import { sendMove } from './SeatPoses';
 import { openVehiclePage, refreshVehicle } from './VehicleDocumentState';
 import type { VehicleDocumentState } from './VehicleDocumentState';
@@ -18,11 +17,6 @@ export interface Way {
 
 // How the player uses a gun that is beside another one.
 export type GunUse = 'together' | 'choice';
-
-export function recordAt(owner: Owner): RecordRef {
-	const { partition, instance } = targetOf(owner, '');
-	return { partition, instance };
-}
 
 // Resolves to false when it was refused, which the document shows.
 export async function changeParts(row: GameplayRow, name: string, op: string, args: Record<string, unknown>) {
@@ -49,7 +43,7 @@ async function changeSeats(
 }
 
 function seatArgs(seat: VehicleSeat) {
-	return { seat: recordAt(seat.record.owner) };
+	return { seat: referenceTo(seat.record.owner) };
 }
 
 export function duplicateSeat(document: VehicleDocumentState, seat: VehicleSeat) {
@@ -71,7 +65,7 @@ export function shiftSeat(document: VehicleDocumentState, seat: VehicleSeat, by:
 	const seats = document.model!.seats.filter((item) => item !== seat);
 	const index = seat.index + by;
 	seats.splice(index, 0, seat);
-	const args = { seats: seats.map(({ record }) => recordAt(record.owner)) };
+	const args = { seats: seats.map(({ record }) => referenceTo(record.owner)) };
 	return changeSeats(document, 'Order of the seats', 'orderSeats', args, () => index);
 }
 
@@ -94,19 +88,19 @@ export function setSeatKind(row: GameplayRow, seat: VehicleSeat, ownWeapon: bool
 }
 
 export function replaceGun(row: GameplayRow, gun: VehicleRecord, from: VehicleRecord) {
-	const args = { gun: recordAt(gun.owner), from: recordAt(from.owner) };
+	const args = { gun: referenceTo(gun.owner), from: referenceTo(from.owner) };
 	return changeParts(row, 'Another gun', 'setGun', args);
 }
 
 export function addGun(row: GameplayRow, seat: VehicleSeat, from: VehicleRecord, use: GunUse) {
 	const [gun] = seat.guns;
-	const beside = gun ? { gun: recordAt(gun.owner) } : seatArgs(seat);
-	const args = { ...beside, from: recordAt(from.owner), isChoice: use === 'choice' };
+	const beside = gun ? { gun: referenceTo(gun.owner) } : seatArgs(seat);
+	const args = { ...beside, from: referenceTo(from.owner), isChoice: use === 'choice' };
 	return changeParts(row, 'Add a gun', 'addGun', args);
 }
 
 export function removeGun(row: GameplayRow, gun: VehicleRecord) {
-	return changeParts(row, 'Remove a gun', 'removeGun', { gun: recordAt(gun.owner) });
+	return changeParts(row, 'Remove a gun', 'removeGun', { gun: referenceTo(gun.owner) });
 }
 
 // At the left side of the vehicle, open for the author to move.
@@ -128,5 +122,5 @@ export async function addExit(document: VehicleDocumentState) {
 }
 
 export function removeExit(row: GameplayRow, exit: VehicleRecord) {
-	return changeParts(row, 'Remove a place to get out', 'removeExit', { exit: recordAt(exit.owner) });
+	return changeParts(row, 'Remove a place to get out', 'removeExit', { exit: referenceTo(exit.owner) });
 }

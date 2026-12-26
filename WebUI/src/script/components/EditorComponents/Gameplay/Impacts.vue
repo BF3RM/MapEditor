@@ -58,7 +58,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { changeFor, request, showError } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
-import { targetOf } from '@/script/modules/GameplayRecords';
+import { referenceTo, targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { errorText } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
@@ -100,9 +100,8 @@ export default class Impacts extends Vue {
 	@Watch('choices', { immediate: true })
 	async read() {
 		const { choices } = this;
-		const { partition, instance } = targetOf(this.projectile, '');
 		try {
-			const reply = await request('impacts', { projectile: { partition, instance } });
+			const reply = await request('impacts', { projectile: referenceTo(this.projectile) });
 			if (choices !== this.choices) return;
 			const surfaces = asList<ImpactSurface>(reply.surfaces).map((surface) => ({
 				...surface,
@@ -206,10 +205,9 @@ export default class Impacts extends Vue {
 	}
 
 	edit() {
-		const { partition, instance } = targetOf(this.projectile, '');
 		const label = this.edited.length === 1 ? 'Hit on ' + this.surfaceName(this.edited[0]) : 'Every hit';
 		openEffect(this.holder, label, this.effect!, {
-			projectile: { partition, instance },
+			projectile: referenceTo(this.projectile),
 			surfaces: this.edited.map(({ index }) => index)
 		});
 	}

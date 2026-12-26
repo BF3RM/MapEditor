@@ -129,7 +129,7 @@ import SettingRow from '@/script/components/EditorComponents/Gameplay/SettingRow
 import Picker from '@/script/components/EditorComponents/Weapon/WeaponAmmunitionPicker.vue';
 import type { PickerOption } from '@/script/components/EditorComponents/Weapon/WeaponAmmunitionPicker.vue';
 import { gameplay, recordKey } from '@/script/modules/Gameplay';
-import { targetOf } from '@/script/modules/GameplayRecords';
+import { guidOf, targetOf } from '@/script/modules/GameplayRecords';
 import { errorText, nameList, plural } from '@/script/modules/Utils';
 import { editVehicle, restoreVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState, VehicleEdit } from '@/script/modules/VehicleDocumentState';
@@ -341,7 +341,7 @@ export default class VehicleDamage extends Vue {
 	}
 
 	get vehicleOptions(): PickerOption[] {
-		const own = targetOf(this.owner, '').instance;
+		const own = guidOf(this.owner);
 		return this.source.vehicles
 			.filter(({ data }) => data.instance !== own)
 			.map((vehicle) => ({

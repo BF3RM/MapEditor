@@ -236,6 +236,11 @@ export function recordsOf(records: VehicleRecord[], ...types: string[]) {
 	return records.filter((record) => types.includes(record.type));
 }
 
+export function recordOfModel({ records }: VehicleModel, instance: string) {
+	const guid = instance.toLowerCase();
+	return records.find(({ owner }) => guidOf(owner) === guid);
+}
+
 export async function readVehicle(asset: GameplayAsset): Promise<VehicleModel> {
 	const reply = await request<VehicleReply>('vehicle', vehicleArgs(asset.row));
 	const read = await Promise.all(

@@ -58,7 +58,7 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
-import { guidOf } from '@/script/modules/GameplayRecords';
+import { referenceTo } from '@/script/modules/GameplayRecords';
 import { openVehiclePage } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { entrySetting, eyeOf, seatSettings } from '@/script/modules/VehicleFields';
@@ -120,8 +120,7 @@ export default class VehicleSeats extends Vue {
 	}
 
 	get record() {
-		const { owner } = this.seat!.record;
-		return { partition: owner.partition, instance: guidOf(owner) };
+		return referenceTo(this.seat!.record.owner);
 	}
 
 	get eye() {

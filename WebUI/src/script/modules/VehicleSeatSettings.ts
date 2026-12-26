@@ -1,6 +1,6 @@
 import { changeFor } from './Gameplay';
 import type { GameplayRow, RecordRef } from './Gameplay';
-import { currentValue, sameInstance, targetOf, valueAt } from './GameplayRecords';
+import { currentValue, referenceTo, sameInstance, targetOf, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import {
 	aheadOf,
@@ -16,10 +16,10 @@ import {
 import type { VehicleSetting } from './VehicleFields';
 import { recordsOf } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
-import { changeParts, moveSeat, recordAt, setSeatKind } from './VehicleSeatEdits';
+import { changeParts, moveSeat, setSeatKind } from './VehicleSeatEdits';
 import type { Way } from './VehicleSeatEdits';
 import { placeOfSeat } from './VehicleShape';
-import { upgradesOf } from './VehicleUpgrades';
+import { allUpgrades } from './VehicleUpgrades';
 import { asList } from './VEXT';
 
 // The settings of a seat that say who sits there, how he sees and where, and how its guns turn.
@@ -60,7 +60,7 @@ function isSourceOf(owner: Owner, wires: Wire[], isInput: (wire: Wire) => boolea
 }
 
 // A setting that an op of the server changes.
-function opSetting(setting: Omit<VehicleSetting, 'stock' | 'targets' | 'edits'>): VehicleSetting {
+export function opSetting(setting: Omit<VehicleSetting, 'stock' | 'targets' | 'edits'>): VehicleSetting {
 	return { ...setting, stock: setting.value, targets: [], edits: () => [] };
 }
 
@@ -124,8 +124,7 @@ export function seatPlaceSettings(model: VehicleModel, row: GameplayRow, seat: V
 
 // The upgrade that players need to zoom with this camera.
 function upgradeForZoom(row: GameplayRow, camera: RecordRef) {
-	const upgrades = upgradesOf(row)?.groups.flatMap((group) => group.upgrades) || [];
-	return upgrades.find(
+	return allUpgrades(row).find(
 		({ choice, effects }) =>
 			choice !== 'always' &&
 			effects.some(({ field, target }) => field === 'AlternateViewEnabled' && target.instance === camera.instance)
@@ -137,7 +136,7 @@ export function zoomSwitches(model: VehicleModel, row: GameplayRow, seat: Vehicl
 	const eye = eyeOf(model, seat);
 	if (!eye || seat.isOpen) return [];
 	const { owner } = eye.record;
-	const camera = recordAt(owner);
+	const camera = referenceTo(owner);
 	const zooms = !!childOf(model, eye.record, 'AlternateView') && !!currentValue(owner, 'AlternateViewEnabled');
 	const upgrade = zooms && upgradeForZoom(row, camera);
 	const canZoom = opSetting({
@@ -191,7 +190,7 @@ export function turretSettings(model: VehicleModel, row: GameplayRow, seat: Vehi
 	];
 	if (!side || !height) return settings;
 	const ahead = aheadOf(model, height);
-	const body = recordAt(height);
+	const body = referenceTo(height);
 	settings.push(
 		opSetting({
 			label: 'Lifts over the back of the vehicle',
@@ -230,7 +229,7 @@ export function keyOfGun(gun: VehicleRecord) {
 
 export function mountSettings(model: VehicleModel, row: GameplayRow, gun: VehicleRecord): VehicleSetting[] {
 	const barrels = recordsOf(model.records, 'ChildBarrelComponentData').filter(({ parent }) => parent === gun);
-	const args = { gun: recordAt(gun.owner) };
+	const args = { gun: referenceTo(gun.owner) };
 	const settings = [
 		opSetting({
 			label: 'Barrels',

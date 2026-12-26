@@ -94,9 +94,13 @@ export function targetOf(owner: Owner, field: string): FieldTarget {
 	return { partition: owner.partition, instance: guidOf(owner), field };
 }
 
-// The current value: the project's change when there is one, else the value the partition was read with.
+// The project's change when there is one, else the value the partition was read with.
+export function stateAt(owner: Owner, field: string) {
+	return fieldState(targetOf(owner, field), valueAt(owner.instance, field));
+}
+
 export function currentValue(owner: Owner, field: string) {
-	return fieldState(targetOf(owner, field), valueAt(owner.instance, field)).value;
+	return stateAt(owner, field).value;
 }
 
 export function isEmptyReference(value: RefValue | null | undefined): value is null | undefined {
@@ -200,8 +204,8 @@ export function restoreField(owner: Owner, field: string, name = field) {
 
 // The project's changes to these records.
 export function changesIn(...owners: (Owner | null)[]): GameplayChange[] {
-	const guids = owners.filter((owner) => owner && !owner.isInherited).map((owner) => guidOf(owner!));
-	return gameplay.changes.filter((change) => !change.redirect && guids.includes(change.instance.toLowerCase()));
+	const guids = new Set(owners.filter((owner) => owner && !owner.isInherited).map((owner) => guidOf(owner!)));
+	return gameplay.changes.filter((change) => !change.redirect && guids.has(change.instance.toLowerCase()));
 }
 
 // Whether the author changed a record, or one that it is a copy of.

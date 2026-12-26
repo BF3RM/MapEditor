@@ -7,11 +7,11 @@ import type {
 } from '@/script/components/EditorComponents/EnginePreview';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import type { Vec3 } from '@/script/types/primitives/Vec3';
-import { currentValue, guidOf, referenceAt } from './GameplayRecords';
+import { currentValue, guidOf, referenceAt, referenceTo } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import { seatPoseOf } from './SeatPoses';
 import { chaseOf, eyeOf, lookLimits, transformOf } from './VehicleFields';
-import { hasUpgrade } from './VehicleModel';
+import { hasUpgrade, recordOfModel } from './VehicleModel';
 import type { VehicleModel, VehicleRecord, VehicleSeat } from './VehicleModel';
 
 // Where the parts of a vehicle are, in the space of its body: metres, with the nose along z.
@@ -33,7 +33,7 @@ function plain(matrix: Matrix4) {
 
 // Where the shots of a gun start, with several barrels at the first one.
 export function muzzleOf(model: VehicleModel, gun: Owner): Matrix4 {
-	const record = model.records.find(({ owner }) => guidOf(owner) === guidOf(gun))!;
+	const record = recordOfModel(model, guidOf(gun))!;
 	const barrel = model.records.find(({ type, parent }) => type === 'ChildBarrelComponentData' && parent === record);
 	const at = barrel ? new Vector3().setFromMatrixPosition(matrixOf(barrel)) : vectorAt(gun, 'ProjectileSpawnOffset');
 	return placeOf(record).multiply(new Matrix4().setPosition(at));
@@ -111,7 +111,7 @@ export function looksOf(model: VehicleModel, seat: VehicleSeat): PreviewLook[] {
 const chestHeight = 0.4;
 
 function chestOf({ owner }: VehicleRecord) {
-	const pose = seatPoseOf({ partition: owner.partition, instance: owner.instance.guid.toString() });
+	const pose = seatPoseOf(referenceTo(owner));
 	if (!pose?.isOpen && !pose?.pose) return undefined;
 	const { x, y, z } = pose.sit;
 	return new Vector3(x, y + chestHeight, z).applyMatrix4(LinearTransform.setFromTable(pose.above).toMatrix());

@@ -1,8 +1,8 @@
 import Vue from 'vue';
-import { fieldState, request } from '@/script/modules/Gameplay';
+import { request } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
 import { asList } from '@/script/modules/VEXT';
-import { listLength, targetOf, valueAt } from '@/script/modules/GameplayRecords';
+import { guidOf, listLength, stateAt, valueAt } from '@/script/modules/GameplayRecords';
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import type { VehicleEdit } from '@/script/modules/VehicleDocumentState';
 import { recordsOf } from '@/script/modules/VehicleModel';
@@ -77,7 +77,7 @@ const allZones = [...zones.front, ...zones.back, ...zones.side];
 type Values = (field: string) => unknown;
 
 export function valuesOf(vehicle: Owner, side: 'value' | 'stock' = 'value'): Values {
-	return (field) => fieldState(targetOf(vehicle, field), valueAt(vehicle.instance, field))[side];
+	return (field) => stateAt(vehicle, field)[side];
 }
 
 export function healthOf(values: Values) {
@@ -121,8 +121,8 @@ function explosionAt(distance: number, { damage, inner, radius, least }: NonNull
 // The distance of an explosion on the surface of a vehicle. Before one stands in the level it is not known. That of a
 // small vehicle is between 1 and 2 metres.
 function surfaceOf(vehicle: Owner) {
-	const { instance } = targetOf(vehicle, '');
-	return damageSource.vehicles.find(({ data }) => data.instance === instance)?.surface ?? 1.5;
+	const guid = guidOf(vehicle);
+	return damageSource.vehicles.find(({ data }) => data.instance === guid)?.surface ?? 1.5;
 }
 
 // The damage of one shot up close, without the factor of the side. An explosion does not know a side.
