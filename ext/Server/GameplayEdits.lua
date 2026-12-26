@@ -2294,7 +2294,8 @@ function GameplayEdits:Request(p_Player, p_Args)
 	end
 
 	local s_Op = GameplayOp(p_Player.name, p_Args)
-	local s_Ok, s_Result, s_Error = pcall(s_Handler, s_Op, p_Args, p_Player)
+	-- One pause of the collector for all walks of the op, because every restart runs a collection step of 10 to 30 ms.
+	local s_Ok, s_Result, s_Error = pcall(WithLuaCollectorPaused, function() return s_Handler(s_Op, p_Args, p_Player) end)
 
 	if not s_Ok then
 		m_Logger:Error(tostring(p_Args.op) .. ' failed: ' .. tostring(s_Result))
