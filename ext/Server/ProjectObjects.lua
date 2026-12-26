@@ -426,7 +426,7 @@ function ProjectObjects:ExportForProject(p_Placed)
 	end
 
 	local s_Placed = self:PartitionsOf(p_Placed or LeftOutObjects:WithLevel())
-	local s_Edited = GameplayEdits:UsedPartitions()
+	local s_Edits = ProjectManager:EditsText(p_Placed)
 	local s_Records = {}
 	local s_Textures = ShaderEditServer:OtherTextures()
 
@@ -434,7 +434,7 @@ function ProjectObjects:ExportForProject(p_Placed)
 		local s_IsUsed = l_Object.bundle ~= nil and s_Textures[_Lower(l_Object.item.name)]
 
 		for _, l_Partition in ipairs(l_Object.blueprints or {}) do
-			s_IsUsed = s_IsUsed or s_Placed[_Lower(l_Partition)] or s_Edited[_Lower(l_Partition)]
+			s_IsUsed = s_IsUsed or s_Placed[_Lower(l_Partition)] or s_Edits:find(_Lower(l_Partition), 1, true) ~= nil
 		end
 
 		if s_IsUsed then

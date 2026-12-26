@@ -51,6 +51,11 @@ function WeaponSounds:__init()
 			end
 		end
 
+		for _, l_Recipe in ipairs(p_Save.ownSounds or {}) do
+			table.insert(s_Bundles, { name = l_Recipe.bundle.name, toc = l_Recipe.bundle.toc, sb = l_Recipe.bundle.sb,
+				partition = l_Recipe.sound.partition, label = 'an own sound' })
+		end
+
 		return s_Bundles
 	end)
 end
@@ -185,6 +190,35 @@ function WeaponSounds:Recipes(p_Changes)
 	end
 
 	return s_Recipes
+end
+
+---The recipes of the sounds that the project names, also in a prefab or on an object, which have no note.
+function WeaponSounds:ExportForProject()
+	if next(self.m_Built) == nil then
+		return {}
+	end
+
+	local s_Edits = ProjectManager:EditsText()
+	local s_Recipes = {}
+
+	for l_Partition, l_Recipe in pairs(self.m_Built) do
+		if s_Edits:find(l_Partition, 1, true) then
+			table.insert(s_Recipes, l_Recipe)
+		end
+	end
+
+	table.sort(s_Recipes, function(a, b) return a.sound.partition < b.sound.partition end)
+
+	return s_Recipes
+end
+
+---The files of these sounds came with the level (StagedBundles:Restore).
+function WeaponSounds:RestoreFromProject(p_Records)
+	for _, l_Recipe in ipairs(p_Records) do
+		self.m_Built[l_Recipe.sound.partition] = l_Recipe
+	end
+
+	return #p_Records
 end
 
 -- Older projects have one recording in a layer.

@@ -178,6 +178,11 @@ WeaponMotionsProject = ProjectRecords('motions', 'weaponMotions', 'weapon motion
 	function() return WeaponMotions:ExportForProject() end,
 	function(p_Records) return WeaponMotions:RestoreFromProject(p_Records) end)
 
+---Built sounds that the project uses (WeaponSounds). Their files load with the level (StagedBundles:Restore).
+OwnSoundsProject = ProjectRecords('sounds', 'ownSounds', 'sound',
+	function() return WeaponSounds:ExportForProject() end,
+	function(p_Records) return WeaponSounds:RestoreFromProject(p_Records) end)
+
 ---The level of a project that began with New map (MapProject), one row. Its files load with the level
 ---(StagedBundles:Restore).
 MapProjectRecords = ProjectRecords('map', 'map', 'map',

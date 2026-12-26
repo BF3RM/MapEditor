@@ -556,7 +556,11 @@ end
 -- Project
 
 function WeaponModels:ExportForProject()
-	local s_Edits = json.encode({ GameplayEdits:CopyRecords(), GameplayEdits:ChangeRecords() }):lower()
+	if #self.m_Models == 0 then
+		return {}
+	end
+
+	local s_Edits = ProjectManager:EditsText()
 	local s_Latest = {}
 	local s_Records = {}
 

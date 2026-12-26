@@ -10,10 +10,10 @@ local AuthoringProject = require "AuthoringProject"
 
 -- Record rows of editor modules in project_edits, saved, exported and imported the same way (GameplayProject.lua).
 local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRecordsProject, WeaponModelsProject,
-	WeaponMotionsProject, MapProjectRecords, ProjectObjectsRecords, BlueprintLayoutsProject }
+	WeaponMotionsProject, OwnSoundsProject, MapProjectRecords, ProjectObjectsRecords, BlueprintLayoutsProject }
 
 -- Those that stay in effect when the level changes, in the order that a project restores them.
-local LIVE_RECORDS = { WeaponModelsProject, WeaponMotionsProject, GameplayProject, LevelConnectionsProject,
+local LIVE_RECORDS = { WeaponModelsProject, WeaponMotionsProject, OwnSoundsProject, GameplayProject, LevelConnectionsProject,
 	BlueprintLayoutsProject }
 
 -- What the scripts know of the project when they are reloaded in a running level, one row, under an id that no saved
@@ -1134,6 +1134,35 @@ function ProjectManager:GetObjectsToSave()
 	end)
 
 	return s_GameObjectSaveDatas
+end
+
+---What the edits of the project name: those of weapons and vehicles, of objects, of the prefabs that they use, of blueprints
+---and of connections. An imported file stays in the project while its partition is in here.
+---@param p_Objects table|nil the objects that count, by default all of the project
+---@return string JSON in lower case
+function ProjectManager:EditsText(p_Objects)
+	local s_Objects = p_Objects or LeftOutObjects:WithLevel()
+	local s_Edits = { GameplayEdits:UsedPartitions(), GameplayEdits:CopyRecords(), GameplayEdits:ChangeRecords(),
+		LevelConnections:ExportForProject() }
+
+	-- A blueprint that nothing places does not count, so its record counts without its target.
+	for _, l_Record in ipairs(BlueprintRecords:ExportBlueprintLayer()) do
+		table.insert(s_Edits, { l_Record.value, l_Record.element })
+	end
+
+	for _, l_List in ipairs({ s_Objects, self.m_MapChanges }) do
+		for _, l_Object in pairs(l_List) do
+			if not l_Object.isDeleted and l_Object.overrides ~= nil and next(l_Object.overrides) ~= nil then
+				table.insert(s_Edits, l_Object.overrides)
+			end
+		end
+	end
+
+	for l_Name, _ in pairs(AssetManager:AssetsUsedBy(s_Objects)) do
+		table.insert(s_Edits, AssetFactory:GetRecipe(l_Name))
+	end
+
+	return json.encode(s_Edits):lower()
 end
 
 ---@param p_ProjectHeader ProjectHeader

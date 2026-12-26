@@ -1558,7 +1558,8 @@ function BuildLevel.Prepare(p_Save)
 
 	s_Data.edits = WithNetworkIds(InEditOrder(s_Data.edits))
 
-	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts, s_Data.seatPoses }, s_Problems)
+	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts, s_Data.seatPoses, s_Rods, s_Vanilla, s_Partitions },
+		s_Problems)
 	for l_Index, l_Bundle in ipairs(s_Bundles) do
 		-- A model of a vehicle refers to what only the vehicle's game mode has.
 		if not StagedBundles.IsBesideObject(l_Bundle.name) then

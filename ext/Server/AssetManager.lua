@@ -517,6 +517,13 @@ local function StreamProblem(p_Member)
 	return s_Leaf and EbxEdits.StreamProblem('streamRealm', s_Leaf.value)
 end
 
+---Why an author cannot give a field of a member this value, or nil. A saved prefab can have it (AssetManager:LeftOutValues).
+---@param p_Leaf table { value, ref }
+local function ValueProblem(p_Field, p_Leaf)
+	return EbxEdits.StreamProblem(p_Field, p_Leaf.value) or
+		AssetFactory.IsLost(p_Leaf) and 'This level does not have what ' .. tostring(p_Field) .. ' refers to.' or nil
+end
+
 ---Normalize a member definition coming from a client/harness: a key, a type, a blueprint reference
 ---for references, plain tables only.
 local function NormalizeMember(p_Member)
@@ -532,10 +539,12 @@ local function NormalizeMember(p_Member)
 		return nil, 'unknown type ' .. s_Member.typeName
 	end
 
-	local s_Problem = StreamProblem(s_Member)
+	for l_Name, l_Leaf in pairs(s_Member.fields or {}) do
+		local s_Problem = ValueProblem(l_Name, l_Leaf)
 
-	if s_Problem ~= nil then
-		return nil, s_Problem
+		if s_Problem ~= nil then
+			return nil, s_Problem
+		end
 	end
 
 	return s_Member
@@ -657,7 +666,7 @@ function AssetManager:ApplyOps(p_Recipe, p_Ops)
 				end
 			end
 		elseif s_Kind == 'setField' or s_Kind == 'clearField' then
-			s_Err = s_Kind == 'setField' and EbxEdits.StreamProblem(l_Op.field, l_Op.value) or nil
+			s_Err = s_Kind == 'setField' and ValueProblem(l_Op.field, l_Op) or nil
 
 			if s_Err ~= nil then
 				-- Refused below.
@@ -1336,6 +1345,13 @@ function AssetManager:LeftOutValues(p_Assets)
 			if s_Problem ~= nil then
 				table.insert(s_Lines, ('%s in the prefab %s is shown without its Stream Realm. %s'):format(
 					l_Member.label or l_Member.key, s_Recipe.name, s_Problem))
+			end
+
+			for l_Name, l_Leaf in pairs(l_Member.fields or {}) do
+				if AssetFactory.IsLost(l_Leaf) then
+					table.insert(s_Lines, ('%s in the prefab %s is shown without its %s, because this level does not have it.'):format(
+						l_Member.label or l_Member.key, s_Recipe.name, l_Name))
+				end
 			end
 		end
 	end

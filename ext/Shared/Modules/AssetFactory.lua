@@ -485,6 +485,26 @@ function AssetFactory:NewComponent(p_TypeName)
 	return s_New
 end
 
+-- The value of a field, with a reference in the form of EbxEdits.
+local function ReferenceOf(p_Leaf)
+	local s_Value = p_Leaf.value
+
+	if p_Leaf.ref and type(s_Value) == 'table' then
+		return { partition = s_Value.partitionGuid, instance = s_Value.instanceGuid }
+	end
+
+	return s_Value
+end
+
+---If a field of a member refers to something that the level does not have, such as a file that is gone.
+---@param p_Leaf table an entry of the member's fields
+function AssetFactory.IsLost(p_Leaf)
+	local s_Value = ReferenceOf(p_Leaf)
+
+	return type(s_Value) == 'table' and s_Value.instance ~= nil and s_Value.type == nil and
+		not EbxEdits.IsNullReference(s_Value) and EbxEdits.Find(s_Value) == nil
+end
+
 ---Build one member container. Returns the typed container or nil, err.
 function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_Depth, p_IsPreview)
 	local s_TypeName = tostring(p_Member.typeName or 'ReferenceObjectData')
@@ -573,7 +593,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	end
 
 	for l_Name, l_Leaf in pairs(p_Member.fields or {}) do
-		if EbxEdits.StreamProblem(l_Name, l_Leaf.value) ~= nil then
+		if EbxEdits.StreamProblem(l_Name, l_Leaf.value) ~= nil or self.IsLost(l_Leaf) then
 			-- Only a prefab that was saved with it comes here (AssetManager:LeftOutValues).
 		elseif s_Enums[tostring(l_Name)] then
 			local s_Number = tonumber(l_Leaf.value)
@@ -582,12 +602,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 				return nil, 'enum value for ' .. tostring(l_Name) .. ' refused (' .. tostring(l_Leaf.value) .. ')'
 			end
 		else
-			local s_Value = l_Leaf.value
-
-			if l_Leaf.ref and type(s_Value) == 'table' then
-				s_Value = { partition = s_Value.partitionGuid, instance = s_Value.instanceGuid }
-			end
-
+			local s_Value = ReferenceOf(l_Leaf)
 			local s_Done, s_Why = EbxEdits.Write(s_New, { op = 'set', path = EbxEdits.FieldPath(l_Name), value = s_Value })
 
 			if not s_Done then

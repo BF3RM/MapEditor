@@ -833,6 +833,11 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 
 			if s_Ids[i] then
 				s_Records[s_Ids[i]] = nil
+
+				if SharedUtils:IsServerModule() then
+					LeftOutObjects:Tell(('%s is shown without a change of its %s, because %s. The next save removes the change.'):format(
+						tostring(self.name):lastSegment(), l_Record.label or s_Id, s_Why))
+				end
 			end
 		end
 	end
