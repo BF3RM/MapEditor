@@ -155,20 +155,6 @@ function VehicleRecords:BlueprintOf(p_Entity)
 	return s_Partition ~= nil and s_Partition.primaryInstance ~= nil and m_Guid(s_Partition.primaryInstance) or nil
 end
 
----@return Entity[] the vehicles in the level that were made from this blueprint
-function VehicleRecords:Standing(p_Vehicle)
-	local s_Guid = tostring(p_Vehicle.instance):lower()
-	local s_Standing = {}
-
-	for _, l_Entity in ipairs(EntitiesOfType('ServerVehicleEntity')) do
-		if self:BlueprintOf(l_Entity) == s_Guid then
-			table.insert(s_Standing, l_Entity)
-		end
-	end
-
-	return s_Standing
-end
-
 -- Fields that connect records of the vehicle and hold none.
 local function m_IsConnection(p_Field)
 	return p_Field:find('Connections[', 1, true) ~= nil
