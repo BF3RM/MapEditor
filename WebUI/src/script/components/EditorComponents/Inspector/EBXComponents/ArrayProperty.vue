@@ -107,6 +107,7 @@ import {
 	isNewRecord,
 	removeRecord
 } from '@/script/modules/StructuralOverrides';
+import { nameHash } from '@/script/modules/BlueprintConnections';
 import { GraphType, RecordValues, graphTypes, newElement, recordTypes } from '@/script/modules/GraphTypes';
 import {
 	elementOverrides,
@@ -264,7 +265,10 @@ export default Vue.extend({
 			this.setElements([...this.values(), value]);
 		},
 		async addRecord(type: string, values: RecordValues) {
-			this.addElement(await newElement(type, values));
+			const element = await newElement(type, values);
+			// A track of a sequence writes the output with its id. The hash of its guid is one that no other track has.
+			if (this.field.name === 'propertyTracks') element.fields.id = { value: nameHash(element.guid) };
+			this.addElement(element);
 		},
 		// A new element starts as the last one.
 		async addValue() {

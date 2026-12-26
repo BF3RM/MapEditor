@@ -190,6 +190,7 @@ import {
 	pinIdOf,
 	pinNode,
 	toGraph,
+	trackPins,
 	undrawnPins
 } from '@/script/modules/BlueprintGraph';
 import type { Position } from '@/script/modules/BlueprintGraph';
@@ -643,9 +644,21 @@ export default class BlueprintEditor extends Vue {
 
 		// Nodes show the effective values.
 		const { source } = entry;
-		return toGraph(source.components, this.drawn, this.connectionList, this.layout, this.interfaces, (id) =>
-			source.overridesOf(id)
+		const overrides = (id: string) => source.overridesOf(id);
+		return toGraph(
+			source.components,
+			this.drawn,
+			this.connectionList,
+			this.layout,
+			this.interfaces,
+			overrides,
+			this.trackPins
 		);
+	}
+
+	get trackPins() {
+		const source = this.source!;
+		return trackPins(source.components, this.connectionList, (id) => source.overridesOf(id));
 	}
 
 	get selectedComponent(): BlueprintComponent | null {
@@ -720,7 +733,10 @@ export default class BlueprintEditor extends Vue {
 	}
 
 	pinLabel(connection: BlueprintConnection, end: 'source' | 'target'): string {
-		return isSelfLink(connection.kind, connection[end].id) ? 'Self' : connection[end].name;
+		const { kind, [end]: pin } = connection;
+		if (isSelfLink(kind, pin.id)) return 'Self';
+		const track = kind === 'property' && end === 'source' && this.trackPins[pin.instanceGuid.toLowerCase()];
+		return (track && track.get(pin.id)?.label) || pin.name;
 	}
 
 	async duplicateComponent(nodes: string[]) {
@@ -1432,7 +1448,7 @@ export default class BlueprintEditor extends Vue {
 			}
 		}
 		for (const component of this.undrawn) {
-			for (const end of undrawnPins(component, direction, this.interfaces)) {
+			for (const end of undrawnPins(component, direction, this.interfaces, this.trackPins[component.id])) {
 				add(component.id, component.name, end.key, end.label, 'Place and connect');
 			}
 		}

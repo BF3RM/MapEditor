@@ -432,7 +432,8 @@ export class RecordSource extends GraphSource {
 		const record = (list || [draft.value]).find(isNewRecord);
 		if (record) {
 			const index = list ? list.indexOf(record) : undefined;
-			const args = { holder: reference, field, type: record.type, index };
+			const values = Object.entries(record.fields).map(([name, { value }]) => [gameField(name), plain(value)]);
+			const args = { holder: reference, field, type: record.type, index, fields: Object.fromEntries(values) };
 			await this.make('Add ' + friendlyType(record.type), 'addRecord', args);
 			return;
 		}

@@ -167,7 +167,8 @@ function GraphEdits:Add(p_Op, p_Args)
 	return s_Ok and { copies = s_Copies }, s_WireError
 end
 
----{ vehicle, holder = the record that gets the new one, field, type, index = the zero-based place in a list, or nil }
+---{ vehicle, holder = the record that gets the new one, field, type, index = the zero-based place in a list, or nil,
+---fields = field -> value of the new record, or nil }
 ---@return table|nil result { copies = { new = guid } }, string|nil error
 function GraphEdits:AddRecord(p_Op, p_Args)
 	local s_Holder, s_Error = p_Op:Own(p_Args.vehicle, p_Args.holder)
@@ -176,7 +177,7 @@ function GraphEdits:AddRecord(p_Op, p_Args)
 		return nil, s_Error
 	end
 
-	local s_Record, s_AddError = m_New(p_Op, p_Args.vehicle, p_Args.type)
+	local s_Record, s_AddError = m_New(p_Op, p_Args.vehicle, p_Args.type, p_Args.fields)
 
 	if s_Record == nil then
 		return nil, s_AddError

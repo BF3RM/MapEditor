@@ -7,7 +7,8 @@ import Reference from '@/script/types/ebx/Reference';
 import { normalizeFieldName } from '@/script/types/ebx/Field';
 import { typedTable } from '@/script/types/GameObject';
 import { Guid } from '@/script/types/Guid';
-import { addToTree } from '@/script/modules/StructuralOverrides';
+import { plainValue } from '@/script/modules/ListValues';
+import { addToTree, isNewRecord, treeValue } from '@/script/modules/StructuralOverrides';
 import type { IEbxRecord, PathStep } from '@/script/modules/StructuralOverrides';
 import { hashName, idOf as fieldId, nameHash } from '@/script/modules/BlueprintConnections';
 import type { BlueprintConnection, BlueprintEbx, ConnectionKind } from '@/script/modules/BlueprintConnections';
@@ -348,14 +349,15 @@ function pinLabel(list: GraphPin[], kind: ConnectionKind, id: number) {
 	return count ? label + ' ' + (count + 1) : label;
 }
 
-function addPin(list: GraphPin[], kind: ConnectionKind, id: number, defaultValue?: string) {
+function addPin(list: GraphPin[], kind: ConnectionKind, id: number, tracks?: TrackPins) {
 	const key = pinKey(kind, id);
+	const track = kind === 'property' && tracks?.get(id);
 	if (!list.some((pin) => pin.key === key)) {
 		list.push({
 			key,
-			label: pinLabel(list, kind, id),
+			label: track ? track.label : pinLabel(list, kind, id),
 			type: kind,
-			hint: pinHint(kind, id, defaultValue)
+			hint: track ? track.hint + '\n' + pinHint(kind, id) : pinHint(kind, id)
 		});
 	}
 }
@@ -566,14 +568,67 @@ function knownPins(
 	return component.nested ? interfaces[component.nested] : pinsOfType(component.typeName);
 }
 
+// The outputs that the tracks of a sequence write, by pin id and in the order of the tracks.
+export type TrackPins = Map<number, { label: string; hint: string }>;
+
+export function trackPins(
+	list: BlueprintComponent[],
+	connections: BlueprintConnection[],
+	overrides: (id: string) => any
+): Record<string, TrackPins> {
+	const byId = new Map(list.map((component) => [component.id, component] as [string, BlueprintComponent]));
+	const pins: Record<string, TrackPins> = {};
+
+	for (const { id: sequence, instance } of list) {
+		const field = instance && instance.fields.propertyTracks;
+		if (!field) continue;
+
+		pins[sequence] = new Map();
+		plainValue(field, overrides(sequence).propertyTracks).forEach((track: any, i: number) => {
+			const { type, id } = isNewRecord(track)
+				? { type: track.type, id: fieldId(track.fields.id?.value || 0) }
+				: trackOf(byId.get(idOf(track.instance)), overrides);
+			if (!id) return;
+
+			const pin = pins[sequence].get(id);
+			// Several tracks can write parts of one output.
+			if (pin) {
+				pin.hint += ', ' + (i + 1);
+				return;
+			}
+			const name = friendlyType(type.replace(/PropertyTrackData$/, '')) + ' track ' + (i + 1);
+			pins[sequence].set(id, { label: hasName(id) ? hashName(id) : name, hint: 'From track ' + (i + 1) });
+		});
+	}
+
+	for (const { kind, source, target } of connections) {
+		const pin = kind === 'property' && pins[source.instanceGuid.toLowerCase()]?.get(source.id);
+		const to = byId.get(target.instanceGuid.toLowerCase());
+		if (pin && to) pin.hint += '\nGoes to ' + to.name;
+	}
+	return pins;
+}
+
+function trackOf(track: BlueprintComponent | undefined, overrides: (id: string) => any) {
+	if (!track || !track.instance) return { type: '', id: 0 };
+	const id = treeValue(overrides(track.id).id) ?? fieldValue(track.instance.fields, 'id');
+	return { type: track.typeName, id: fieldId(id) };
+}
+
 // The pins on one side of an object that the graph does not draw, with the object itself as the first input.
 export function undrawnPins(
 	component: BlueprintComponent,
 	direction: 'in' | 'out',
-	interfaces: Record<string, ComponentPins>
+	interfaces: Record<string, ComponentPins>,
+	tracks?: TrackPins
 ): GraphPin[] {
-	const pins = toPins((knownPins(component, interfaces) || noPins())[direction]);
-	return direction === 'in' ? [headPin(), ...pins] : pins;
+	const pins = (knownPins(component, interfaces) || noPins())[direction];
+	if (direction === 'in') return [headPin(), ...toPins(pins)];
+	return toPins(withTracks(pins, tracks), tracks);
+}
+
+function withTracks(pins: PinIds, tracks?: TrackPins): PinIds {
+	return tracks ? { ...pins, property: [...new Set([...pins.property, ...tracks.keys()])] } : pins;
 }
 
 function headPin(): GraphPin {
@@ -581,11 +636,11 @@ function headPin(): GraphPin {
 }
 
 // Links first, then events, then properties, with a gap between the groups.
-function toPins(ids: PinIds): GraphPin[] {
+function toPins(ids: PinIds, tracks?: TrackPins): GraphPin[] {
 	const pins: GraphPin[] = [];
 	for (const kind of kinds) {
 		const first = pins.length;
-		for (const id of ids[kind]) addPin(pins, kind, id);
+		for (const id of ids[kind]) addPin(pins, kind, id, tracks);
 		if (first && pins.length > first) pins[first].startsGroup = true;
 	}
 	return pins;
@@ -617,7 +672,8 @@ function entityNode(
 	component: BlueprintComponent,
 	owner: BlueprintComponent,
 	pins: ComponentPins,
-	overrides: any
+	overrides: any,
+	tracks?: TrackPins
 ): GraphNode {
 	const { values, help, full } = nodeValues(component, overrides);
 	const type = friendlyType(component.typeName);
@@ -638,7 +694,7 @@ function entityNode(
 		x: 0,
 		y: 0,
 		inputs: toPins(pins.in),
-		outputs: toPins(pins.out),
+		outputs: toPins(pins.out, tracks),
 		headPin: headPin()
 	};
 }
@@ -651,7 +707,8 @@ export function toGraph(
 	allConnections: BlueprintConnection[],
 	layout: BlueprintLayout,
 	interfaces: Record<string, ComponentPins>,
-	overrides: (id: string) => any = () => ({})
+	overrides: (id: string) => any,
+	tracks: Record<string, TrackPins>
 ): { nodes: GraphNode[]; edges: GraphEdge[] } {
 	const owner = list[0];
 	const byId = new Map(drawn.map((component) => [component.id, component] as [string, BlueprintComponent]));
@@ -670,6 +727,7 @@ export function toGraph(
 				if (known) own[direction][kind] = known[direction][kind].slice();
 			}
 		}
+		if (!splitsPins(component)) own.out = withTracks(own.out, tracks[component.id]);
 		for (const pin of layout.pins[component.id] || []) {
 			addId(own[pin.direction][pin.kind], pin.id);
 		}
@@ -701,12 +759,12 @@ export function toGraph(
 	for (const component of drawn) {
 		const own = pins.get(component.id)!;
 		if (!splitsPins(component)) {
-			nodes.push(entityNode(component, owner, own, overrides(component.id) || {}));
+			nodes.push(entityNode(component, owner, own, overrides(component.id) || {}, tracks[component.id]));
 			continue;
 		}
 
 		for (const direction of ['out', 'in'] as const) {
-			for (const pin of toPins(own[direction])) {
+			for (const pin of toPins(own[direction], direction === 'out' ? tracks[component.id] : undefined)) {
 				const { kind, id } = parsePin(pin.key);
 				pin.startsGroup = undefined;
 				if (component.isInterface && kind === 'property') pin.hint = pinHint(kind, id, defaults[id]);
