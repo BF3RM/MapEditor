@@ -251,7 +251,7 @@ local OVERRIDES_PER_TICK = 1
 -- bulk edit from spiking a frame badly enough to take the client down.
 local REINSTANTIATE_PER_TICK = 2
 
--- parentRepresentative is deliberately NOT set on spawns, except for prefabs with property wires (m_Placements). See GH #202.
+-- parentRepresentative is deliberately NOT set on spawns, except for blueprints with wired places (m_Placements). See GH #202.
 --
 -- #202 asks for a unique ReferenceObjectData per spawn, handed to
 -- EntityCreationParams.parentRepresentative, so entities from the same blueprint stop sharing
@@ -461,7 +461,7 @@ function GameObjectManager:RegisterVars()
 	-- own from the level's own geometry — and that distinction is what makes destroying them safe.
 	self.m_CurrentSpawn = nil
 
-	-- Object guid -> the reference that places a prefab with property wires. The entities of a deleted object still
+	-- Object guid -> the reference that places a blueprint with wired places. The entities of a deleted object still
 	-- use theirs, so each stays until the level ends.
 	self.m_Placements = {}
 
@@ -859,10 +859,22 @@ function GameObjectManager:SpawnChangedParts(p_SenderName, p_Parts, p_Taken)
 	end
 end
 
----Whether a prefab, or one inside it, has property wires.
+---Whether a wire can give a part of the blueprint its place: a property wire in a prefab or in one inside it, or a wire to
+---a Transform in an object. A component counts from its object, and a vehicle drives away from its place, so they do not
+---need it.
 ---@param p_Blueprint DataContainer
 ---@return boolean
-function GameObjectManager.HasPropertyWires(p_Blueprint)
+function GameObjectManager.HasWiredPlaces(p_Blueprint)
+	if p_Blueprint:Is('ObjectBlueprint') and not p_Blueprint:Is('VehicleBlueprint') then
+		local s_Transform = AssetFactory.NameHash('Transform')
+
+		for _, l_Wire in ipairs(ObjectBlueprint(p_Blueprint).propertyConnections) do
+			if l_Wire.targetFieldId == s_Transform and l_Wire.target ~= nil and not l_Wire.target:Is('ComponentData') then
+				return true
+			end
+		end
+	end
+
 	if not p_Blueprint:Is('PrefabBlueprint') then
 		return false
 	end
@@ -876,7 +888,7 @@ function GameObjectManager.HasPropertyWires(p_Blueprint)
 	for _, l_Member in pairs(s_Prefab.objects) do
 		local s_Child = l_Member ~= nil and l_Member:Is('ReferenceObjectData') and ReferenceObjectData(l_Member).blueprint or nil
 
-		if s_Child ~= nil and GameObjectManager.HasPropertyWires(s_Child) then
+		if s_Child ~= nil and GameObjectManager.HasWiredPlaces(s_Child) then
 			return true
 		end
 	end
@@ -884,7 +896,7 @@ function GameObjectManager.HasPropertyWires(p_Blueprint)
 	return false
 end
 
----Moves the reference that places a prefab with property wires. A wired Transform is a place in the prefab and counts from it.
+---Moves the reference that places a blueprint with wired places. A wired Transform is a place in the blueprint and counts from it.
 ---@param p_Guid string|Guid
 ---@param p_Transform LinearTransform
 ---@return boolean isPlaced false for another object
@@ -917,7 +929,8 @@ function GameObjectManager:CreateSpawnEntities(p_Blueprint, p_Params, p_Record)
 	local s_Registered = NetworkedPrefabs:Place(s_Guid, p_Blueprint)
 
 	-- A client finds the reference in what the server sends about a networked blueprint only by its network id (GH #202).
-	if s_Registered ~= nil or not p_Params.networked and GameObjectManager.HasPropertyWires(p_Blueprint) then
+	if s_Registered ~= nil or not p_Params.networked and p_Params.parentRepresentative == nil and
+		GameObjectManager.HasWiredPlaces(p_Blueprint) then
 		self.m_Placements[s_Guid] = s_Registered or self.m_Placements[s_Guid] or ReferenceObjectData()
 		self:MovePlacement(s_Guid, p_Params.transform)
 		p_Params.parentRepresentative = self.m_Placements[s_Guid]

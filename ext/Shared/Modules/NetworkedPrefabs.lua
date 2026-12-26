@@ -222,7 +222,7 @@ local function m_PlacesOf(p_Data)
 			s_Prefab = CtrRef(p_Part.blueprintCtrRef):Get()
 
 			if s_Prefab == nil or not s_Prefab.needNetworkId or Placeholders:IsPlaceholderBlueprint(s_Prefab.name) or
-				not GameObjectManager.HasPropertyWires(s_Prefab) then
+				not GameObjectManager.HasWiredPlaces(s_Prefab) then
 				return
 			end
 
