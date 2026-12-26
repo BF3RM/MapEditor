@@ -79,6 +79,10 @@ jobs:
         run: lua5.4 tools/e2e/server/save_upgrade_test.lua rm-saves/in/map_saves/*.json
       - name: Selectable flag test (saved only when off, older saves are selectable)
         run: lua5.4 tools/e2e/server/selectable_test.lua
+      - name: Reference override test (a reference set back is not saved)
+        run: lua5.4 tools/e2e/server/reference_override_test.lua
+      - name: Enum edit test
+        run: lua5.4 tools/e2e/server/enum_edit_test.lua
       - name: Content mod test (tools/level.py build's content mod, its LoadBundles hook under Lua)
         run: python3 tools/e2e/server/content_mod_test.py
       - name: Content pack tests (mod.json lists only superbundles that are committed)
