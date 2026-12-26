@@ -1,6 +1,8 @@
+from pathlib import Path
+import tempfile
 import unittest
 
-from destruction import commands, shared_resources
+from destruction import MOUNT, commands, selected, shared_resources
 
 
 class SharedDestructionTest(unittest.TestCase):
@@ -25,11 +27,27 @@ class SharedDestructionTest(unittest.TestCase):
         self.assertIn("['prepared'] = { physics", lua)
         self.assertNotIn('clone_bundle win32/prepared 1', sum(files.values(), []))
 
-    def test_expansion_levels_get_their_own_files(self):
-        base = {f'levels/mp_{i:03}': ['garage'] for i in range(38)}
-        expansions = {f'levels/xp_{i:03}': ['garage'] for i in range(19)}
-        files, _ = commands({**base, **expansions})
-        self.assertLessEqual(max(sum('win32/levels/xp_' in line for line in lines) for lines in files.values()), 1)
+    def test_expansion_levels_are_copied_only_on_request(self):
+        groups = {'levels/mp_001/mp_001': ['garage'], 'levels/xp5_001/xp5_001': ['garage'], 'levels/xp5_003/xp5_003': ['garage']}
+        files, lua = commands(groups)
+        self.assertEqual(list(files), [MOUNT])
+        self.assertFalse(any('levels/xp' in line for line in files[MOUNT]))
+        self.assertIn("['levels/xp5_003/xp5_003'] = { missing = 'xp5_003', physics", lua)
+        files, lua = commands(groups, (), ['xp5_003'])
+        self.assertEqual(list(files), [MOUNT, MOUNT + '_xp5_003'])
+        self.assertIn('clone_bundle win32/levels/xp5_003/xp5_003 1', files[MOUNT + '_xp5_003'])
+        self.assertIn("missing = 'xp5_001'", lua)
+        self.assertNotIn("missing = 'xp5_003'", lua)
+
+    def test_built_copies_are_kept_until_dropped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            files = Path(folder) / 'sb/Win32/mapeditor'
+            files.mkdir(parents=True)
+            for name in ('destruction_refs.sb', 'destruction_refs_7.sb', 'destruction_refs_xp5_003.sb'):
+                (files / name).touch()
+            self.assertEqual(selected(Path(folder), []), ['xp5_003'])
+            self.assertEqual(selected(Path(folder), ['xp1_001', 'xp5_003']), ['xp1_001', 'xp5_003'])
+            self.assertEqual(selected(Path(folder), ['none']), [])
 
     def test_missing_result_is_an_error(self):
         with self.assertRaises(ValueError):

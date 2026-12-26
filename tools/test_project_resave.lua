@@ -10,8 +10,10 @@ Logger = function() return { Write = noop, Warning = noop, Error = noop } end
 NetEvents = { BroadcastLocal = noop }
 json = { encode = function() return '{}' end }
 ME_CONFIG = {}
+ResourceCompartment = { ResourceCompartment_Game = 3 }
 ProjectLoadingState = { PendingProjectLoad = 1, Loaded = 2 }
 ContentPacks = dofile("ext/Shared/ContentPacks/ContentPacks.lua")
+ContentPacks.m_Destruction, ContentPacks.m_Common = {}, {}
 ContentPacks.m_LayoutModes = { ["xp1_002/advanceandsecurestd"] = "ConquestLarge0" }
 GameObjectOriginType = { Custom = 2 }
 CommandActionType = { SpawnGameObjectCommand = 'spawn' }
@@ -85,6 +87,9 @@ assert(child.originalRef.partitionGuid == 'ABC' and child.originalRef.instanceGu
 assert(sibling.originalRef.instanceGuid == 'XYZ')
 print('PASS: original child references follow only their owning fork and round-trip to source GUIDs')
 
+BundleManager = { Catalog = function() return {} end, Normalize = function(_, manifest)
+	return { packs = manifest.packs or {}, mounts = {}, packBundles = manifest.packBundles }
+end }
 local inferred = 0
 ContentPacks.InferManifest = function()
 	inferred = inferred + 1
@@ -109,6 +114,15 @@ ContentPacks.InferManifest = function() return nil end
 project:SelectProjectHeader({header = {bundleManifest = manual}})
 resolved = project.m_CurrentProjectHeader.bundleManifest
 assert(resolved.resolveProject and resolved.mounts[1].superBundle == 'myassets' and not resolved.packBundles)
+
+-- A project whose content cannot load leaves the current one selected.
+do
+	local current, check = project.m_CurrentProjectHeader, ContentPacks.CheckCopies
+	ContentPacks.CheckCopies = function() return 'missing copy' end
+	assert(project:SelectProjectHeader({header = {}}) == 'missing copy' and project.m_CurrentProjectHeader == current)
+	ContentPacks.CheckCopies = check
+end
+print('PASS: a refused project is not selected')
 
 -- A headless load must preserve client-only vanilla edits until the first realm sync.
 GameObjectOriginType.Vanilla = 1

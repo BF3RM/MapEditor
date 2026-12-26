@@ -85,3 +85,5 @@ jobs:
         run: |
           python3 tools/content_packs/test_prepare_editor.py
           python3 tools/content_packs/test_destruction.py
+      - name: Release package test (it refuses a source that loads a building twice, or one it does not know)
+        run: python3 tools/content_packs/test_release.py
