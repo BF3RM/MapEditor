@@ -2,6 +2,7 @@
 ---Edits of the graph of a vehicle: its objects, its parts and the wires between them. They change every vehicle of its kind.
 GraphEdits = class 'GraphEdits'
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
 
 local FIELDS = { event = 'EventConnections', property = 'PropertyConnections', link = 'LinkConnections' }
@@ -32,6 +33,7 @@ function GraphEdits:__init()
 	GameplayEdits:AddOp('addRecord', function(...) return self:AddRecord(...) end)
 	GameplayEdits:AddOp('removeObjects', function(...) return self:Remove(...) end)
 	GameplayEdits:AddOp('copyObjects', function(...) return self:Copy(...) end)
+	GameplayEdits:AddOp('moveObject', function(...) return self:Move(...) end)
 	GameplayEdits:AddOp('changeWires', function(...) return self:ChangeWires(...) end)
 end
 
@@ -219,7 +221,7 @@ function GraphEdits:Find(p_Vehicle, p_Objects)
 			s_IsMeant[l_Record.instance] = true
 
 			if m_IsType(l_Record.type, 'EntryComponentData') or m_IsType(l_Record.type, 'WeaponComponentData') then
-				return nil, 'Add and remove seats and guns on the page Seats', {}
+				return nil, 'Change seats and guns on the page Seats', {}
 			elseif l_Record.type == 'ChassisComponentData' or s_Parent == nil then
 				return nil, 'A vehicle needs its body', {}
 			elseif not s_IsBelow and not l_Record.field:find('^Components%[') then
@@ -354,6 +356,69 @@ function GraphEdits:Copy(p_Op, p_Args)
 	local s_Ok, s_Error = VehicleParts:Set(p_Op, p_Args.vehicle, s_Changes)
 
 	return s_Ok and { copies = s_Guids }, s_Error
+end
+
+---Takes a part from what carries it and puts it at the same place on something else.
+---@param p_Slot table of VehicleSeats:Find
+---@param p_From table a slot
+---@param p_To table a slot
+local function m_Carry(p_Op, p_Vehicle, p_Slot, p_From, p_To)
+	local s_Ok, s_Error = m_ChangeHolders(p_Op, p_Vehicle,
+		{ { holder = p_From.target, gone = p_Slot.target }, { holder = p_To.target, new = p_Slot.target } })
+
+	if s_Ok then
+		s_Ok, s_Error = p_Op:Set(p_Slot.target, 'Transform', AssetFactory.TransformToTable(p_Slot.world * p_To.world:Inverse()))
+	end
+
+	if s_Ok then
+		s_Ok, s_Error = VehicleMotions:Fit(p_Op, p_Vehicle)
+	end
+
+	return s_Ok, s_Error
+end
+
+---{ vehicle, object, holder }: a part goes below another part and keeps its place on the vehicle. When the other one is below it,
+---the two change places.
+function GraphEdits:Move(p_Op, p_Args)
+	local s_Part, s_PartError = p_Op:Own(p_Args.vehicle, p_Args.object)
+	local s_Holder, s_HolderError = p_Op:Own(p_Args.vehicle, p_Args.holder)
+
+	if s_Part == nil or s_Holder == nil then
+		return nil, s_PartError or s_HolderError
+	end
+
+	local s_Tree, s_FindError, s_IsBelow = self:Find(p_Args.vehicle, { s_Part })
+
+	if s_Tree == nil then
+		return nil, s_FindError
+	end
+
+	local s_Slot, s_Slots = VehicleSeats:Find(p_Args.vehicle, s_Part)
+	local s_To, s_ToError = VehicleSeats:Find(p_Args.vehicle, s_Holder)
+
+	if s_Slot == nil or s_To == nil then
+		return nil, s_Slot == nil and s_Slots or s_ToError
+	elseif s_Slot.index == s_To.index then
+		return nil, "A part can't go below itself"
+	end
+
+	local s_From, s_Swaps = s_Slots[s_Slot.parent], s_IsBelow[s_To.target.instance]
+	local s_Problem = GraphTypes:Problem('vehiclePart', s_Slot.type, s_To.type) or
+		s_Swaps and GraphTypes:Problem('vehiclePart', s_To.type, s_From.type)
+
+	if s_Problem then
+		return nil, s_Problem
+	end
+
+	if s_Swaps then
+		local s_Ok, s_Error = m_Carry(p_Op, p_Args.vehicle, s_To, s_Slots[s_To.parent], s_From)
+
+		if not s_Ok then
+			return nil, s_Error
+		end
+	end
+
+	return m_Carry(p_Op, p_Args.vehicle, s_Slot, s_From, s_To)
 end
 
 ---A wire of the page { kind, source, sourceId, target, targetId, targetType } as the game has it.

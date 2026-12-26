@@ -209,6 +209,10 @@ export class RecordSource extends GraphSource {
 		return editedValues(edits.filter(({ changed }) => changed));
 	};
 
+	isPart(id: string) {
+		return /ComponentData$/.test(this.records.get(id)?.type || '');
+	}
+
 	fieldProblem(component: BlueprintComponent) {
 		return component === this.components[0] ? 'Edit the objects of the vehicle' : '';
 	}
@@ -351,6 +355,11 @@ export class RecordSource extends GraphSource {
 			targetType: targetType ?? undefined
 		}));
 		return { copies: await this.make(name, 'addObjects', { objects: elements, wires: inner }), note };
+	}
+
+	async move(id: string, holder: string) {
+		if (this.parents.get(id) === holder) return;
+		await this.run('Move part', 'moveObject', { object: this.target(id), holder: this.target(holder) });
 	}
 
 	async remove(ids: string[]) {

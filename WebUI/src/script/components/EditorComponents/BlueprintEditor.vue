@@ -93,8 +93,10 @@
 								v-for="{ component, depth, parent, open: isRowOpen, drawn: isDrawn } in group.rows"
 								:key="component.id"
 								class="row"
+								:data-id="component.id"
 								:class="{
 									selected: selectedIds.includes(component.id),
+									target: dragged && dragged.holder === component.id,
 									hidden: !isDrawn
 								}"
 								:style="{ paddingLeft: 8 + depth * 12 + 'px' }"
@@ -270,6 +272,11 @@ const errorText = (e: any) => (e && e.message ? e.message : String(e));
 const byName = (a: BlueprintComponent, b: BlueprintComponent) =>
 	a.name.localeCompare(b.name, undefined, { numeric: true });
 
+function isAt(element: Element, x: number, y: number) {
+	const { left, right, top, bottom } = element.getBoundingClientRect();
+	return x >= left && x <= right && y >= top && y <= bottom;
+}
+
 @Component({ components: { GraphEditor, Search } })
 export default class BlueprintEditor extends Vue {
 	@Prop({ required: true }) target!: GameObject;
@@ -291,8 +298,8 @@ export default class BlueprintEditor extends Vue {
 	query = '';
 	// Those of the type that the author chose last.
 	examples: ObjectExample[] = [];
-	// The list row being dragged to the graph, at the pointer.
-	dragged: { name: string; x: number; y: number } | null = null;
+	// The list row being dragged to the graph or onto another row, at the pointer.
+	dragged: { name: string; x: number; y: number; holder: string } | null = null;
 	// Graph wire selection, the latest last. Node and wire selection exclude each other.
 	wireKeys: string[] = [];
 	// Pan and zoom per graph. Vue does not observe Map entries, so a pan does not re-render the panel.
@@ -994,7 +1001,11 @@ export default class BlueprintEditor extends Vue {
 	}
 
 	rowHint(component: BlueprintComponent): string {
-		return component.typeName + (this.canOpen(component) ? ' (double click to open)' : '');
+		if (this.canOpen(component)) return component.typeName + ' (double click to open)';
+		return (
+			component.typeName +
+			(this.canMove(component.id) ? '. Drag it onto another part to put it below that part.' : '')
+		);
 	}
 
 	// The object in the level that a component of the shown schematic places.
@@ -1155,25 +1166,44 @@ export default class BlueprintEditor extends Vue {
 		else window.editor.Select(this.placedObject(component)!.guid, false, true);
 	}
 
-	// Puts an unwired object into the graph where the list row is dropped.
+	// A part of a vehicle other than its body.
+	canMove(id: string) {
+		return this.source!.isPart(id) && this.source!.holds(id);
+	}
+
+	// Puts an unwired object into the graph where the list row is dropped, or a part below the one of that row.
 	dragRow(e: MouseEvent, component: BlueprintComponent) {
 		const entry = this.current;
-		if (!entry || e.button !== 0 || component === entry.source.components[0] || this.drawnIds.has(component.id)) {
-			return;
-		}
+		if (!entry || e.button !== 0 || component === entry.source.components[0]) return;
+		const isDrawn = this.drawnIds.has(component.id);
+		const canMove = this.canMove(component.id);
+		if (isDrawn && !canMove) return;
+
+		const dragTo = (x: number, y: number) => {
+			const row = canMove ? this.rowAt(x, y) : '';
+			const holder = row !== component.id && entry.source.isPart(row) ? row : '';
+			this.dragged = { name: component.name, x, y, holder };
+		};
+		const scroller = window.setInterval(() => {
+			if (canMove && this.dragged && this.scrollRows(this.dragged)) dragTo(this.dragged.x, this.dragged.y);
+		}, 30);
 
 		trackDrag(
 			e,
 			(dx, dy) => {
 				if (!this.dragged && Math.hypot(dx, dy) < 4) return;
-				this.dragged = { name: component.name, x: e.clientX + dx, y: e.clientY + dy };
+				dragTo(e.clientX + dx, e.clientY + dy);
 			},
-			() => {
+			(_released, end) => {
+				window.clearInterval(scroller);
 				const drop = this.dragged;
 				this.dragged = null;
-				const area = (this.$refs.center as HTMLElement).getBoundingClientRect();
-				if (!drop || entry !== this.current || drop.x < area.left || drop.x > area.right) return;
-				if (drop.y < area.top || drop.y > area.bottom) return;
+				if (!drop || end?.type !== 'mouseup' || entry !== this.current) return;
+				if (drop.holder) {
+					this.movePart(component.id, drop.holder);
+					return;
+				}
+				if (isDrawn || !isAt(this.$refs.center as HTMLElement, drop.x, drop.y)) return;
 
 				this.placeInGraph(component.id, this.graphEditor()!.pointAt(drop.x, drop.y));
 				this.select([component.id]);
@@ -1183,6 +1213,35 @@ export default class BlueprintEditor extends Vue {
 
 	placeInGraph(id: string, position: Position) {
 		editLayout(this.source!.id, 'Place in the graph', [nodeAt(id, position)]);
+	}
+
+	// Scrolls the list while a row is dragged to its top or bottom edge.
+	scrollRows({ x, y }: { x: number; y: number }): boolean {
+		const list = this.$refs.rows as HTMLElement;
+		const { left, right, top, bottom } = list.getBoundingClientRect();
+		if (x < left || x > right) return false;
+		const before = list.scrollTop;
+		if (y < top + 24) list.scrollTop -= 40;
+		else if (y > bottom - 24) list.scrollTop += 40;
+		return list.scrollTop !== before;
+	}
+
+	// The row of the list at a point, or ''.
+	rowAt(x: number, y: number): string {
+		const list = this.$refs.rows as HTMLElement;
+		const row = isAt(list, x, y) && Array.from(list.querySelectorAll('.row')).find((one) => isAt(one, x, y));
+		return (row && row.getAttribute('data-id')) || '';
+	}
+
+	async movePart(id: string, holder: string) {
+		this.problem = this.source!.readOnlyReason;
+		if (this.problem) return;
+		this.keepPositions();
+		try {
+			await this.source!.move(id, holder);
+		} catch (e) {
+			this.problem = errorText(e);
+		}
 	}
 
 	// A method, not a getter: Vue would cache a getter, and $refs is not reactive.
@@ -1691,6 +1750,9 @@ export default class BlueprintEditor extends Vue {
 }
 .row:hover {
 	background-color: #32373d;
+}
+.row.target {
+	box-shadow: inset 0 0 0 1px #65b5ed;
 }
 .row.selected {
 	background-color: #1e2125;

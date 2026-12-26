@@ -126,6 +126,8 @@ export interface GraphSource {
 		targetType: number | null
 	): void;
 	setField(component: BlueprintComponent, draft: IEbxRecordDraft): Promise<void>;
+	/** Puts an object below another one, for objects that are parts. */
+	move(id: string, holder: string): Promise<void>;
 }
 
 /**
@@ -214,6 +216,11 @@ export class GraphSource {
 	/** Why the values of an object cannot change, or ''. */
 	fieldProblem(_component: BlueprintComponent): string {
 		return '';
+	}
+
+	/** Whether an object is a part of a vehicle, which can go below another part. */
+	isPart(_id: string): boolean {
+		return false;
 	}
 
 	/** What Details says about an object. */
