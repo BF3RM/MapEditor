@@ -73,5 +73,7 @@ jobs:
         run: lua5.4 tools/e2e/server/reused_entity_id_test.lua
       - name: Moved effect test
         run: lua5.4 tools/e2e/server/moved_effect_test.lua
+      - name: Other authors test
+        run: lua5.4 tools/e2e/server/other_authors_test.lua
       - name: Save-format upgrade test (RealityMod 0.1.1/0.1.2 saves -> 0.1.3)
         run: lua5.4 tools/e2e/server/save_upgrade_test.lua rm-saves/in/map_saves/*.json

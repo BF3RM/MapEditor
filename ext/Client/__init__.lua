@@ -36,6 +36,7 @@ require "MapProjectClient"
 require "ProjectObjectsClient"
 require "Lights"
 require "Prefabs"
+require "OtherAuthors"
 
 Events:Subscribe('MapEditor:BuildProject', function(p_Build)
 	local s_Build = json.decode(p_Build)
@@ -161,6 +162,7 @@ function MapEditorClient:OnUpdate(p_Delta, p_SimulationDelta)
 	UIManager:PumpPendingBoot()
 	UIManager:TickAutoEnter(p_Delta)
 	WebUpdater:OnUpdate(p_Delta, p_SimulationDelta)
+	OtherAuthors:OnUpdate(p_Delta, UIManager.m_ActiveMode == EditorMode.Editor, m_NativeViewport.m_SelectedGuids)
 end
 
 function MapEditorClient:OnLevelLoaded(p_MapName, p_GameModeName)
