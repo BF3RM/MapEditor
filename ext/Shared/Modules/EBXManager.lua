@@ -43,9 +43,13 @@ local m_ConnectionTypes = { EventConnection = true, PropertyConnection = true, L
 -- default. Like a connection, the engine builds no entity from one.
 local m_ParameterTypes = { VectorShaderParameter = true }
 
-function EBXManager:IsAddAllowed(p_TypeName)
-	return ME_CONFIG.COMPONENT_ADD_UNRESTRICTED == true or m_ConnectionTypes[p_TypeName] == true or
-		m_ParameterTypes[p_TypeName] == true or (ME_CONFIG.COMPONENT_ADD_ALLOWED or {})[p_TypeName] == true
+---Why an add record cannot make a type on a placed object, or nil.
+function EBXManager:TypeProblem(p_TypeName)
+	if m_ConnectionTypes[p_TypeName] or m_ParameterTypes[p_TypeName] then
+		return nil
+	end
+
+	return GraphTypes:Problem('object', p_TypeName)
 end
 
 --- The engine registers an entity as the receiver of events and links (EntityBusPeer) and of
@@ -75,9 +79,10 @@ end
 function EBXManager:RefuseAdd(p_Record, p_Copies)
 	local s_TypeName = p_Record.element.type
 
-	if not self:IsAddAllowed(s_TypeName) then
-		return 'refusing to add a ' .. s_TypeName .. ': not in ME_CONFIG.COMPONENT_ADD_ALLOWED (only types ' ..
-			'measured to survive teardown are built at runtime)'
+	local s_Problem = self:TypeProblem(s_TypeName)
+
+	if s_Problem ~= nil then
+		return s_Problem
 	end
 
 	local s_TargetField = p_Record.element.fields.target

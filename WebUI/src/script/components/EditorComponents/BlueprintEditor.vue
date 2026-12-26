@@ -27,14 +27,9 @@
 				{{ editable ? source.ownerLabel : 'Read-only: ' + source.readOnlyReason }}
 			</span>
 			<template v-if="source && !source.addProblem">
-				<SelectMenu
-					v-if="source.types.length"
-					class="add-component"
-					value=""
-					:placeholder="source.addLabel"
-					:options="source.types.map((value) => ({ value, label: friendlyType(value) }))"
-					@input="createMember"
-				/>
+				<span v-if="types.length" class="action" @click="graphEditor().showActions()">{{
+					source.addLabel
+				}}</span>
 				<template v-if="selectedComponent && source.holds(selectedComponent.id)">
 					<span
 						v-if="!source.copyProblem([selectedComponent.id])"
@@ -169,7 +164,6 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import GraphEditor from './GraphEditor.vue';
 import Search from '@/script/components/widgets/Search.vue';
-import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import { GameObject } from '@/script/types/GameObject';
 import type { Blueprint } from '@/script/types/Blueprint';
 import { signals } from '@/script/modules/Signals';
@@ -210,6 +204,7 @@ import type { GameplayTarget } from '@/script/modules/Gameplay';
 import type { Copies, GraphClip } from '@/script/modules/GraphSource';
 import { GraphSource, LevelSource, PlacementSource, PrefabSource } from '@/script/modules/GraphSource';
 import { RecordSource } from '@/script/modules/RecordSource';
+import { GraphType, ObjectExample, RecordValues, objectExamples } from '@/script/modules/GraphTypes';
 import { vehicleOf } from '@/script/modules/OpenObject';
 import {
 	SchematicPlace,
@@ -269,7 +264,7 @@ const errorText = (e: any) => (e && e.message ? e.message : String(e));
 const byName = (a: BlueprintComponent, b: BlueprintComponent) =>
 	a.name.localeCompare(b.name, undefined, { numeric: true });
 
-@Component({ components: { GraphEditor, Search, SelectMenu } })
+@Component({ components: { GraphEditor, Search } })
 export default class BlueprintEditor extends Vue {
 	@Prop({ required: true }) target!: GameObject;
 	// Shown in place of the target.
@@ -281,7 +276,6 @@ export default class BlueprintEditor extends Vue {
 	// Closed groups by name and closed components by id. Other holds data that is rarely wired.
 	collapsed: Record<string, boolean> = { Other: true };
 	groupOf = groupOf;
-	friendlyType = friendlyType;
 	// Pins of the referenced blueprints, by partition guid.
 	interfaces: Record<string, ComponentPins> = {};
 	message = '';
@@ -289,6 +283,8 @@ export default class BlueprintEditor extends Vue {
 	// Refused field edits. Details draws its rows again, so no box keeps the refused text.
 	refusals = 0;
 	query = '';
+	// Those of the type that the author chose last.
+	examples: ObjectExample[] = [];
 	// The list row being dragged to the graph, at the pointer.
 	dragged: { name: string; x: number; y: number } | null = null;
 	// Graph wire selection, the latest last. Node and wire selection exclude each other.
@@ -314,8 +310,6 @@ export default class BlueprintEditor extends Vue {
 			signals.objectChanged.connect((_object, field) => {
 				if (field === 'name') this.onPlacedObjects();
 			}),
-			// Vue does not observe the config, which has the types to add.
-			signals.setEditorConfig.connect(() => this.$forceUpdate()),
 			signals.assetResult.connect((result) => {
 				if (!this.prefab) return;
 				if (!result.ok) this.problem = String(result.result);
@@ -808,18 +802,47 @@ export default class BlueprintEditor extends Vue {
 			: source.copyProblem(ids);
 	}
 
-	async createMember(type: string, position?: { x: number; y: number }) {
+	// The types that the author can add now.
+	get types(): GraphType[] {
+		const { source, selectedIds } = this;
+		return source && !source.addProblem ? source.typesFor(selectedIds[selectedIds.length - 1] || '') : [];
+	}
+
+	// Some types need values that only the game has. The author takes them from an object of the level.
+	async chooseType(type: string, position: { x: number; y: number }) {
+		const { needs } = this.types.find((choice) => choice.type === type)!;
+		if (!needs.length) {
+			this.createMember(type, {}, position);
+			return;
+		}
+
+		try {
+			this.examples = await objectExamples(type);
+			this.problem = this.examples.length ? '' : `No object of this level has a ${needs.join(' and ')} for it`;
+		} catch (e) {
+			this.problem = errorText(e);
+		}
+		if (this.problem) return;
+
+		const actions = this.examples.map(({ name, about }, i) => ({
+			key: ['add', type, i].join('\n'),
+			label: name,
+			category: '',
+			note: about,
+			keywords: about,
+			group: needs.join(' and ') + ' of'
+		}));
+		this.graphEditor()?.showActions(position, actions);
+	}
+
+	async createMember(type: string, values: RecordValues, position: { x: number; y: number }) {
 		const entry = this.current;
-		if (!entry || entry.source.addProblem || !entry.source.types.includes(type)) return;
+		if (!entry) return;
 		this.problem = '';
 		this.keepPositions();
 		try {
-			const id = await entry.source.add(type, this.selectedIds[0] || '');
+			const id = await entry.source.add(type, values, this.selectedIds[this.selectedIds.length - 1] || '');
 			if (entry !== this.current) return;
-			if (!position) {
-				this.selectComponent(id);
-				return;
-			}
 			this.$set(entry.layout.positions, id, { x: position.x, y: position.y });
 			this.select([id]);
 		} catch (e) {
@@ -1280,12 +1303,14 @@ export default class BlueprintEditor extends Vue {
 	graphActions(pin?: PinRef): GraphAction[] {
 		if (pin) return this.connectActions(pin);
 
-		const { types, addLabel, addProblem } = this.source!;
-		const actions: GraphAction[] = (addProblem ? [] : types).map((name) => ({
-			key: 'add\n' + name,
-			label: friendlyType(name),
-			category: addLabel,
-			keywords: name
+		const { addLabel, addProblem, place } = this.source!;
+		const actions: GraphAction[] = this.types.map(({ type, isUsed, needs }) => ({
+			key: 'add\n' + type,
+			label: friendlyType(type),
+			category: isUsed ? addLabel : '',
+			keywords: type,
+			group: isUsed ? undefined : `Not used in stock ${place}s`,
+			note: needs.length ? 'Needs ' + needs.join(' and ') : undefined
 		}));
 		for (const component of this.undrawn) {
 			actions.push({
@@ -1297,7 +1322,7 @@ export default class BlueprintEditor extends Vue {
 		}
 		if (actions.length) return actions;
 
-		const reason = addProblem || 'No component types enabled by the server';
+		const reason = addProblem || 'Nothing can be added here';
 		return [{ key: 'component', label: 'Add component', category: 'Blueprint', disabled: reason }];
 	}
 
@@ -1342,7 +1367,8 @@ export default class BlueprintEditor extends Vue {
 	runGraphAction(edit: Extract<GraphEdit, { kind: 'create' }>) {
 		const [action, id, end] = edit.action.split('\n');
 		if (action === 'add') {
-			this.createMember(id, edit);
+			if (end) this.createMember(id, this.examples[Number(end)].values, edit);
+			else this.chooseType(id, edit);
 			return;
 		}
 
@@ -1568,9 +1594,6 @@ export default class BlueprintEditor extends Vue {
 }
 .action.arrow.disabled {
 	color: #5b636d;
-}
-.add-component {
-	width: 160px;
 }
 .crumb {
 	margin-left: 6px;

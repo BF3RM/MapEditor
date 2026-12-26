@@ -40,7 +40,7 @@ ProjectLoadingState = { Loaded = 0 }
 DataBaseManager = { m_ExportHeaderName = 'header', m_ExportDataName = 'data' }
 dofile(ROOT .. '/ext/Shared/Enums/Enums.lua')
 
-ME_CONFIG = { COMPONENT_ADD_DEFAULT_REALM = {} }
+ME_CONFIG = {}
 SharedUtils = { IsClientModule = function() return false end, IsServerModule = function() return true end }
 ResourceManager = { SearchForInstanceByGuid = function() return nil end }
 Guid = function(p_Text) return p_Text end
@@ -50,6 +50,8 @@ package.preload['GameplayProject'] = function() return true end
 package.preload['BuildLevel'] = function() return {} end
 package.preload['AuthoringProject'] = function() return {} end
 package.preload['__shared/EbxEdits'] = function() return dofile(ROOT .. '/ext/Shared/EbxEdits.lua') end
+package.preload['__shared/GameData/GraphTypes'] = function() return dofile(ROOT .. '/ext/Shared/GameData/GraphTypes.lua') end
+dofile(ROOT .. '/ext/Shared/Modules/GraphTypes.lua')
 package.preload['SaveConverter'] = function() return dofile(ROOT .. '/ext/Server/SaveConverter.lua') end
 
 -- ---- minimal JSON decoder (objects, arrays, strings, numbers, true/false/null) ------------------

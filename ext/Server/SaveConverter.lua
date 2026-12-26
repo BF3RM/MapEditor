@@ -32,7 +32,7 @@ local function IsChain(p_Value)
 	return type(p_Value) == 'table' and p_Value.field ~= nil and p_Value.path == nil
 end
 
----A new component's entity is built in the realm Config names for its type, as the WebUI sets it on an add today.
+---A new component's entity is built in the realm GraphTypes names for its type, as the WebUI sets it on an add today.
 local function AddRecord(p_Steps, p_Node)
 	local s_TypeName = tostring(p_Node.typeName)
 	local s_Fields = {}
@@ -52,8 +52,7 @@ local function AddRecord(p_Steps, p_Node)
 	local s_Constructor = _G[s_TypeName]
 
 	if s_Fields.realm == nil and s_Constructor ~= nil and EbxEdits.IsA(s_Constructor.typeInfo, 'GameObjectData') then
-		local s_Defaults = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM or {}
-		s_Fields.realm = { value = s_Defaults[s_TypeName] or s_Defaults['*'] or Realm.Realm_ClientAndServer }
+		s_Fields.realm = { value = GraphTypes:Realm(s_TypeName) }
 	end
 
 	return { op = 'add', path = p_Steps, element = { type = s_TypeName, guid = tostring(p_Node.key):upper(), fields = s_Fields } }

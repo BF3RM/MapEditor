@@ -220,7 +220,7 @@ def component_arm(run, bp, label, origin_dx, n0, with_lights=True, with_dup=True
 
     k_spot = k_point = None
     if with_lights:
-        # 2. lights: realm Client by default (COMPONENT_ADD_DEFAULT_REALM) -> ONLY the client builds them
+        # 2. lights: realm Client by default (GraphTypes:Realm) -> ONLY the client builds them
         k_spot = fresh_guid(n); n += 1
         send_edit(a, op_add("components", "SpotLightEntityData", k_spot,
                             {"radius": {"type": "Float32", "value": 12.0}, "intensity": {"type": "Float32", "value": 5.0}}))

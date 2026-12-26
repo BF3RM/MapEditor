@@ -21,9 +21,11 @@
 					<!-- Gameface draws a native <button> with its own white face, ignoring our colours:
 					     every inspector action is a plain element instead. -->
 					<span
-						v-if="isComponentArray && canChangeComponents && !networked && !isRemoved(value)"
+						v-if="isComponentArray && canChangeComponents && !isRemoved(value)"
 						class="comp-remove"
-						title="Remove this component from this object. You can undo it in Local Changes"
+						:title="
+							'Remove this component from ' + (vehicle ? 'every vehicle of this kind' : 'this object')
+						"
 						@click.stop="onRemoveComponent(value)"
 						><span class="comp-remove-bar"></span
 					></span>
@@ -38,46 +40,28 @@
 						@input="onInput($event, value)"
 					></property>
 				</div>
-				<!-- Components this instance added at runtime (structural overrides). They are not in
-				     the base partition, so they cannot render as fields; list them so the add is visible. -->
-				<div v-for="op in runtimeAdds" :key="'add-' + op.element.guid" class="array-row runtime-added">
-					<span class="comp-badge">runtime</span>
-					<span class="comp-type">{{ op.element.type }}</span>
-					<span class="comp-key">{{ op.element.guid.slice(0, 8) }}</span>
+				<!-- They are not in the blueprint, so they have no fields here. -->
+				<div v-for="{ type, guid } in added" :key="'add-' + guid" class="array-row runtime-added">
+					<span
+						v-if="vehicle && canChangeComponents"
+						class="comp-remove"
+						title="Remove this component from every vehicle of this kind"
+						@click.stop="vehicle.remove([guid]).catch(() => undefined)"
+						><span class="comp-remove-bar"></span
+					></span>
+					<span class="comp-badge">added</span>
+					<span class="comp-type">{{ type }}</span>
+					<span class="comp-key">{{ guid.slice(0, 8) }}</span>
 				</div>
 			</div>
-			<div v-if="isComponentArray && canChangeComponents" class="comp-add">
-				<!-- A vehicle (networked blueprint) cannot build a runtime component on either realm, and
-				     the ext refuses the op (GameObject:SetOverrides) -- so offer nothing to click. -->
-				<span v-if="networked" class="comp-add-none comp-add-networked">
-					Components can't be added or removed on a vehicle
-				</span>
-				<template v-else-if="allowedTypes.length > 0 || unrestricted">
-					<!-- Gameface port: no native <select>; the allowlisted types are chips, like variations. -->
-					<div v-if="!unrestricted" class="comp-add-types">
-						<span
-							v-for="t in allowedTypes"
-							:key="t"
-							class="comp-add-chip"
-							:class="{ active: addType === t }"
-							@click.stop="addType = t"
-							>{{ t }}</span
-						>
-					</div>
-					<InputPlaceholder v-else :value="addType" text="Type name">
-						<input v-model="addType" class="comp-add-type" />
-					</InputPlaceholder>
-					<span
-						class="comp-add-btn"
-						:class="{ disabled: !addType }"
-						title="Add a component of this type to this object"
-						@click.stop="onAddComponent"
-					>
-						+ Add component
-					</span>
-				</template>
-				<span v-else class="comp-add-none"> No components can be added </span>
-			</div>
+			<AddType
+				v-if="isComponentArray && canChangeComponents"
+				:types="types"
+				:label="vehicle ? 'Add component to every vehicle of this kind' : 'Add component'"
+				:place="vehicle ? 'vehicles' : 'objects'"
+				@add="onAddComponent"
+			/>
+			<div v-if="vehicle && vehicle.notice" class="comp-problem">{{ vehicle.notice }}</div>
 		</div>
 	</div>
 </template>
@@ -92,9 +76,10 @@ import Property from './Property.vue';
 import Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
 import { addRecord, IEbxRecord, removeRecord } from '@/script/modules/StructuralOverrides';
-import { IEditorConfig, signals } from '@/script/modules/Signals';
+import { GraphType, RecordValues, graphTypes, newElement } from '@/script/modules/GraphTypes';
 import { isPartOpen, setPartOpen } from '@/script/modules/OpenParts';
-import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import type { RecordSource } from '@/script/modules/RecordSource';
+import AddType from '@/script/components/widgets/AddType.vue';
 
 export default Vue.extend({
 	name: 'ArrayProperty',
@@ -102,10 +87,14 @@ export default Vue.extend({
 	inject: {
 		propertyAccess: {
 			default: () => ({ readOnly: false, ownOnly: false })
+		},
+		// Has the graph of the vehicle whose blueprint this shows.
+		vehicleAccess: {
+			default: () => ({ isVehicle: false, source: null })
 		}
 	},
 	components: {
-		InputPlaceholder,
+		AddType,
 		Property
 	},
 	props: {
@@ -139,8 +128,9 @@ export default Vue.extend({
 	},
 	computed: {
 		canChangeComponents(): boolean {
-			const access = (this as any).propertyAccess;
-			return !access.readOnly && !access.ownOnly;
+			const { propertyAccess, vehicleAccess } = this as any;
+			const isLoading = vehicleAccess.isVehicle && !vehicleAccess.source;
+			return !propertyAccess.readOnly && !propertyAccess.ownOnly && !isLoading;
 		},
 		countLabel(): string {
 			const n = this.field.value.length;
@@ -159,25 +149,18 @@ export default Vue.extend({
 			const ops = this.overrides && (this.overrides as any).__ops;
 			return Array.isArray(ops) ? ops : [];
 		},
-		/**
-		 * Is this array on a NETWORKED blueprint (a vehicle)? The partition being inspected is the
-		 * blueprint's, so its primary instance names the type; the selected object's blueprint ref
-		 * is the fallback while the partition is still loading.
-		 */
-		networked(): boolean {
-			const p: any = this.partition;
-			const primary = p && p.primaryInstance;
-			if (primary && primary.typeName) {
-				return primary.typeName === 'VehicleBlueprint';
-			}
-			const e: any = (window as any).editor;
-			const sel = e && e.selectionGroup ? e.selectionGroup.selectedGameObjects : [];
-			return sel.some(
-				(go: any) => go && go.blueprintCtrRef && go.blueprintCtrRef.typeName === 'VehicleBlueprint'
-			);
+		vehicle(): RecordSource | null {
+			return this.isComponentArray ? (this as any).vehicleAccess.source : null;
 		},
-		runtimeAdds(): IEbxRecord[] {
-			return this.runtimeOps.filter((op: IEbxRecord) => op.op === 'add');
+		id(): string {
+			return this.instance.guid.toString().toLowerCase();
+		},
+		types(): GraphType[] {
+			return this.vehicle ? this.vehicle.typesBelow(this.id) : graphTypes('object');
+		},
+		added(): { type: string; guid: string }[] {
+			if (this.vehicle) return this.vehicle.addedBelow(this.id);
+			return this.runtimeOps.filter((op) => op.op === 'add').map((op) => op.element!);
 		},
 		removedGuids(): Set<string> {
 			return new Set(
@@ -205,56 +188,37 @@ export default Vue.extend({
 			if (!(ref instanceof Reference)) {
 				return false;
 			}
-			return this.removedGuids.has(ref.instanceGuid.toString().toUpperCase());
+			const guid = ref.instanceGuid.toString();
+			if (this.vehicle) return !this.vehicle.hasPart(guid.toLowerCase());
+			return this.removedGuids.has(guid.toUpperCase());
 		},
 		// The records name this array with an empty path: the enclosing Property prepends its field.
-		onAddComponent() {
-			if (!this.addType) {
+		async onAddComponent(type: string, values: RecordValues) {
+			if (this.vehicle) {
+				this.vehicle.add(type, values, this.id).catch(() => undefined);
 				return;
 			}
-			const realm = { value: window.editor.config.componentRealm(this.addType) };
-			this.$emit('input', addRecord([], this.addType, { realm }));
+			const { fields, guid } = await newElement(type, values);
+			this.$emit('input', addRecord([], type, fields, guid));
 		},
 		onRemoveComponent(element: Field<any>) {
 			const ref = element.value as any;
 			if (!(ref instanceof Reference)) {
 				return;
 			}
-			this.$emit('input', removeRecord([], ref.instanceGuid.toString()));
+			const guid = ref.instanceGuid.toString();
+			if (this.vehicle) this.vehicle.remove([guid.toLowerCase()]).catch(() => undefined);
+			else this.$emit('input', removeRecord([], guid));
 		}
 	},
 	data() {
-		// The allowlist the ext pushed (SetEditorConfig). Kept in data, not read off editor.config
-		// in a computed: editor.config is a plain object, so a computed would freeze on whatever it
-		// held when this array first rendered -- empty, when the inspector opened before the push.
-		const cfg = (window as any).editor && (window as any).editor.config;
-		const allowed: string[] = cfg && Array.isArray(cfg.componentAddAllowed) ? cfg.componentAddAllowed.slice() : [];
 		return {
-			allowedTypes: allowed,
-			unrestricted: !!(cfg && cfg.componentAddUnrestricted),
-			addType: allowed.length > 0 ? allowed[0] : '',
 			visible: isPartOpen(
 				this,
 				this.field.value.length <= 10 &&
 					['propertyConnections', 'linkConnections', 'eventConnections'].indexOf(this.field.name) < 0
 			)
 		};
-	},
-	mounted() {
-		const onConfig = (config: IEditorConfig) => {
-			this.allowedTypes = (config.componentAddAllowed || []).slice();
-			this.unrestricted = !!config.componentAddUnrestricted;
-			if (!this.addType || (!this.unrestricted && this.allowedTypes.indexOf(this.addType) < 0)) {
-				this.addType = this.allowedTypes.length > 0 ? this.allowedTypes[0] : '';
-			}
-		};
-		(this as any).configConnection = signals.setEditorConfig.connect(onConfig);
-	},
-	beforeDestroy() {
-		const c = (this as any).configConnection;
-		if (c) {
-			c.disconnect();
-		}
 	}
 });
 </script>
@@ -396,77 +360,9 @@ export default Vue.extend({
 	font-size: 11px;
 }
 
-.comp-add {
-	display: flex;
-	flex-direction: row;
-	align-items: center;
-	gap: 6px;
-	margin: 6px 0 2px 10px;
+.comp-problem {
+	margin: 4px 0 0 10px;
 	font-size: 12px;
-
-	.comp-add-types {
-		flex: 1 1 auto;
-		min-width: 0;
-		display: flex;
-		flex-direction: row;
-		flex-wrap: wrap;
-		gap: 4px;
-	}
-
-	.comp-add-chip {
-		padding: 2px 8px;
-		color: #8da1b6;
-		background: #161924;
-		border: 1px solid rgba(255, 255, 255, 0.15);
-		border-radius: 10px;
-		cursor: pointer;
-		white-space: nowrap;
-
-		&.active {
-			color: #037fff;
-			border-color: #037fff;
-			background: #313848;
-		}
-	}
-
-	.comp-add-type {
-		flex: 1 1 auto;
-		min-width: 0;
-		height: 24px;
-		color: #dfe4ea;
-		background: #161924;
-		border: 1px solid rgba(255, 255, 255, 0.15);
-		border-radius: 4px;
-		padding: 0 6px;
-	}
-
-	.comp-add-btn {
-		flex: 0 0 auto;
-		display: flex;
-		align-items: center;
-		height: 24px;
-		box-sizing: border-box;
-		padding: 0 10px;
-		color: #dfe4ea;
-		background-color: #313848;
-		border: 1px solid rgba(255, 255, 255, 0.15);
-		border-radius: 4px;
-		cursor: pointer;
-		white-space: nowrap;
-
-		&:hover {
-			color: #037fff;
-			border-color: #037fff;
-		}
-
-		&.disabled {
-			opacity: 0.5;
-			cursor: default;
-		}
-	}
-
-	.comp-add-none {
-		color: #7a8797;
-	}
+	color: #ff6b6b;
 }
 </style>

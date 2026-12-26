@@ -16,19 +16,22 @@ import {
 	runOp,
 	showWaiting,
 	storedState,
-	vehicleArgs
+	vehicleArgs,
+	withSources
 } from '@/script/modules/Gameplay';
 import type { GameplayAsset, GameplayTarget, OpReply, RecordRef } from '@/script/modules/Gameplay';
 import { guidOf, referenceEdits, referenceTo, stateAt, valueAt } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { GraphSource } from '@/script/modules/GraphSource';
 import type { GraphClip } from '@/script/modules/GraphSource';
+import { GraphPlace, GraphType, RecordValues, partTypes } from '@/script/modules/GraphTypes';
 import { editedValues, elementFields, fieldText } from '@/script/modules/LevelFields';
 import { levelConnections, loadLevelConnections } from '@/script/modules/LevelConnections';
 import { loadPartition } from '@/script/modules/LevelGraph';
 import { isStock } from '@/script/modules/StructuralOverrides';
 import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
 import { refreshVehicle, vehicleDocument } from '@/script/modules/VehicleDocumentState';
+import { isAdded } from '@/script/modules/VehicleModel';
 import type { VehicleRecord } from '@/script/modules/VehicleModel';
 
 const kinds = Object.keys(connectionFields) as ConnectionKind[];
@@ -73,6 +76,7 @@ function connectionOf(kind: ConnectionKind, wire: WireRecord, i: number): Bluepr
 
 /** The records of a vehicle. An edit is one of the vehicle's document and changes all vehicles of its kind. */
 export class RecordSource extends GraphSource {
+	readonly place: GraphPlace = 'vehicle';
 	readonly addLabel: string = 'Add object';
 	readonly movesObjects: boolean = true;
 	private records = new Map<string, VehicleRecord>();
@@ -199,8 +203,47 @@ export class RecordSource extends GraphSource {
 		return component === this.components[0] ? 'Edit the objects of the vehicle' : '';
 	}
 
-	get types() {
-		return Object.keys(levelConnections.objectTypes);
+	// By the guid of the record, or of one of the game that the vehicle has a copy of.
+	private recordOf(id: string) {
+		const isIt = ({ instance }: RecordRef) => instance.toLowerCase() === id;
+		return (
+			this.records.get(id) ||
+			[...this.records.values()].find(({ owner }) => withSources(referenceTo(owner)).some(isIt))
+		);
+	}
+
+	// A part goes below the selected one when the game puts parts below it, else below the body.
+	private holderOf(selected: string) {
+		const record = this.recordOf(selected);
+		return record && partTypes(record.type).length ? record : undefined;
+	}
+
+	hasPart(id: string) {
+		return !!this.recordOf(id);
+	}
+
+	/** What the list of components of a part can get. */
+	typesBelow(id: string): GraphType[] {
+		const record = this.recordOf(id);
+		if (!record) return [];
+		return record.type === 'VehicleEntityData' ? this.typesFor(id) : partTypes(record.type);
+	}
+
+	/** The components of a part that the game does not have there. */
+	addedBelow(id: string) {
+		const holder = this.recordOf(id);
+		return [...this.records.values()]
+			.filter((record) => record.parent === holder && this.isHeld(record.field) && isAdded(record))
+			.map(({ type, owner }) => ({ type, guid: guidOf(owner) }));
+	}
+
+	typesFor(selected: string) {
+		const holder = this.holderOf(selected);
+		const parts = partTypes(holder ? holder.type : 'ChassisComponentData');
+		const logic = super.typesFor(selected);
+		const used = logic.filter(({ isUsed }) => isUsed);
+		const others = logic.filter(({ isUsed }) => !isUsed);
+		return holder ? [...parts, ...used, ...others] : [...used, ...parts, ...others];
 	}
 
 	holds(id: string) {
@@ -257,16 +300,17 @@ export class RecordSource extends GraphSource {
 	}
 
 	private target(id: string): RecordRef {
-		return referenceTo(this.records.get(id)!.owner);
+		return referenceTo(this.recordOf(id)!.owner);
 	}
 
 	private nameOf(ids: string[]) {
 		return ids.length === 1 ? 'object' : ids.length + ' objects';
 	}
 
-	async add(type: string, selected: string) {
-		const holder = this.records.has(selected) ? this.target(selected) : undefined;
-		const objects = [{ type, guid: 'new', fields: {} }];
+	async add(type: string, values: RecordValues, selected: string) {
+		const record = this.holderOf(selected);
+		const holder = record && referenceTo(record.owner);
+		const objects = [{ type, guid: 'new', fields: values }];
 		const copies = await this.make('Add ' + friendlyType(type), 'addObjects', { objects, holder });
 		return copies.new;
 	}

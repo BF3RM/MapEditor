@@ -3,8 +3,8 @@
  *
  * Every edit is an add or remove record on `object.components`, the same record ArrayProperty
  * sends and the only component array whose add, remove and save/load were measured
- * (docs/VERIFICATION.md, "Component adding"). A prefab's `objects` array and a vehicle are refused.
- * The ext builds only the types in ME_CONFIG.COMPONENT_ADD_ALLOWED (Config.componentAddAllowed).
+ * (docs/VERIFICATION.md, "Component adding"). The `objects` array of a prefab is refused, and a vehicle has a RecordSource.
+ * The ext builds only the types that GraphTypes has for a placed object.
  */
 import Field from '@/script/types/ebx/Field';
 import Instance from '@/script/types/ebx/Instance';
@@ -39,11 +39,6 @@ function unsupported(reason: string): BlueprintMembers {
 	return { reason, members: [] };
 }
 
-/** The types the ext will build, as it pushed them (SetEditorConfig). */
-export function allowedMemberTypes(): string[] {
-	return window.editor.config.componentAddAllowed.slice();
-}
-
 async function readRoot(gameObject: GameObject): Promise<{ objectField: Field<any>; object: Instance }> {
 	const partition = await gameObject.partition;
 	if (!partition) {
@@ -53,10 +48,6 @@ async function readRoot(gameObject: GameObject): Promise<{ objectField: Field<an
 	const blueprint = partition.primaryInstance;
 	if (!blueprint) {
 		throw new Error(partition.name + ' has no primary instance');
-	}
-
-	if (blueprint.typeName === 'VehicleBlueprint') {
-		throw new Error("You can't add or remove components on a vehicle.");
 	}
 
 	const objectField = blueprint.fields.object;

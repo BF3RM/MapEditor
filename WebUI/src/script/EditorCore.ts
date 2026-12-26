@@ -230,6 +230,7 @@ export class EditorCore {
 	}
 
 	public select(guid: Guid, multiSelection: boolean, scrollTo: boolean = false) {
+		if (!multiSelection) this.pendingSelections = [];
 		// When selecting nothing, deselect all if its not multi selection.
 		if (guid.isEmpty()) {
 			if (!multiSelection) {

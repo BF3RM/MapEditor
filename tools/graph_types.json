@@ -1,0 +1,62 @@
+{
+	"networked": [
+		"AmmoCrateEntityData",
+		"CapturePointEntityData",
+		"CombatAreaTriggerEntityData",
+		"CoopLobbyEntityData",
+		"FlagCounterEntityData",
+		"GameInteractionEntityData",
+		"GunMasterKillCounterEntityData",
+		"KillCounterEntityData",
+		"LifeCounterEntityData",
+		"MapMarkerEntityData",
+		"ObjectiveEntityData",
+		"PreRoundEntityData",
+		"RoundOverEntityData",
+		"SyncedBoolEntityData",
+		"SyncedTransformEntityData",
+		"TicketCounterEntityData",
+		"TrackPlayerEntityData",
+		"WeaponUnlockPickupEntityData"
+	],
+	"broken": {
+		"level": {
+			"AreaProximityEntityData": "It ends the server without its area",
+			"FollowWaypointsEntityData": "It ends the server without its waypoints",
+			"FriendZoneEntityData": "Nobody can spawn without its zones"
+		},
+		"prefab": {
+			"AreaProximityEntityData": "It ends the server without its area",
+			"FollowWaypointsEntityData": "It ends the server without its waypoints",
+			"FriendZoneEntityData": "Nobody can spawn without its zones",
+			"TerrainEntityData": "The game keeps one for the whole level, and ends when the object goes away",
+			"WaterEntityData": "The game keeps one for the whole level, and ends when the object goes away"
+		},
+		"object": {
+			"AreaProximityEntityData": "It ends the server without its area",
+			"BreakableControllerComponentData": "It ends the server when the model has no parts that break",
+			"BreakablePartComponentData": "It ends the server when the model has no parts that break",
+			"EmitterEntityData": "It ends the game when an object has it",
+			"ExplosionEntityData": "It removes itself, and that ends the game when an object has it",
+			"FollowWaypointsEntityData": "It ends the server without its waypoints",
+			"FriendZoneEntityData": "Nobody can spawn without its zones",
+			"PredestructionEntityData": "It removes itself, and that ends the game when an object has it",
+			"TerrainEntityData": "The game keeps one for the whole level, and ends when the object goes away",
+			"VeniceExplosionEntityData": "It removes itself, and that ends the game when an object has it",
+			"WaterEntityData": "The game keeps one for the whole level, and ends when the object goes away"
+		},
+		"vehicle": {
+			"AreaProximityEntityData": "It ends the server without its area",
+			"FollowWaypointsEntityData": "It ends the server without its waypoints",
+			"FriendZoneEntityData": "Nobody can spawn without its zones",
+			"GunMasterKillCounterEntityData": "It ends the server without its levels"
+		},
+		"vehiclePart": {
+			"ChassisComponentData": "A vehicle has exactly one body",
+			"PlayerEntryComponentData": "Add seats on the page Seats",
+			"RemoteEntryComponentData": "Add seats on the page Seats",
+			"SoldierEntryComponentData": "Add seats on the page Seats",
+			"WeaponComponentData": "Add guns on the page Seats"
+		}
+	}
+}

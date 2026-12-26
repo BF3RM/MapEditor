@@ -100,8 +100,6 @@ export const levelConnections = Vue.observable({
 	online: inEngine,
 	// The server's records are loaded and current. Edits wait for this.
 	synced: false,
-	// The types that can be added to a level, each with its default values.
-	objectTypes: {} as Record<string, EBX.JSON.Instance>,
 	// A Test Build runs: the level arrays already hold the built edits, so the server sends no records.
 	testing: false
 });
@@ -188,12 +186,10 @@ async function loadRecords() {
 	try {
 		const result = await request<{
 			records: OwnerRecord[];
-			objectTypes: Record<string, EBX.JSON.Instance>;
 			generation?: number;
 			testing?: boolean;
 		}>('levelConnections');
 		const records = asList<OwnerRecord>(result.records);
-		levelConnections.objectTypes = result.objectTypes;
 		const testing = result.testing === true;
 
 		if (levelConnections.error.startsWith(loadFailure)) {
@@ -521,7 +517,7 @@ export function levelObject(owner: LevelOwnerRef, id: string): IEbxElement | und
 	return stateOf(owner).objects.find((object) => object.guid.toLowerCase() === id);
 }
 
-/** Adds objects of the objectTypes and wires between them to the owner. Resolves false when refused. */
+/** Adds objects and wires between them to the owner. Resolves false when refused. */
 export function addLevelObjects(owner: LevelOwnerRef, objects: IEbxElement[], wires: NewConnection[] = []) {
 	const edits = wires.map((wire) => ({ kind: wire.kind, index: 0, after: wireOf(wire) }));
 	return change(owner, 'Add ' + (objects.length === 1 ? objects[0].type : objects.length + ' objects'), (now) => ({

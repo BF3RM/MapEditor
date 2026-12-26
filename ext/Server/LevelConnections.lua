@@ -29,12 +29,6 @@ local ZERO_GUID = '00000000-0000-0000-0000-000000000000'
 local INT32_MIN = -2147483648
 local INT32_MAX = 2147483647
 
--- Logic without a place in the world. Each type was seen working in a built level.
-local OBJECT_TYPES = {
-	'BoolEntityData', 'CompareBoolEntityData', 'DelayEntityData', 'EventAndGateEntityData', 'EventGateEntityData',
-	'EventSplitterEntityData'
-}
-
 local m_Arrays = {
 	event = { field = 'eventConnections', type = 'EventConnection' },
 	property = { field = 'propertyConnections', type = 'PropertyConnection' },
@@ -315,13 +309,7 @@ local function m_ObjectProblem(p_Object)
 		return 'an added object needs a guid and fields'
 	end
 
-	for _, l_Type in ipairs(OBJECT_TYPES) do
-		if l_Type == p_Object.type then
-			return nil
-		end
-	end
-
-	return 'a ' .. tostring(p_Object.type) .. ' cannot be added to a level'
+	return GraphTypes:Problem('level', p_Object.type)
 end
 
 ---Position in p_Edits of the n-th addition, or nil.
@@ -543,19 +531,6 @@ function LevelConnections:States()
 	return s_States
 end
 
----The default values of the types that can be added to a level, as the inspector shows an instance.
-function LevelConnections:ObjectTypes()
-	local s_Types = {}
-
-	WithLuaCollectorPaused(function()
-		for _, l_Type in ipairs(OBJECT_TYPES) do
-			s_Types[l_Type] = PartitionSerializer:_SerializeInstance(_G[l_Type]())
-		end
-	end)
-
-	return s_Types
-end
-
 ---Why the game would end with the links of p_Edits, or nil. Other changes work, also when the project has such a link already.
 function LevelConnections:LinkProblem(p_Args, p_Edits)
 	if not m_BringsLink(self:Current(p_Args).edits, p_Edits) then
@@ -641,8 +616,6 @@ function LevelConnections:OnRequest(p_Player, p_Args)
 		else
 			s_Result = { records = self:States() }
 		end
-
-		s_Result.objectTypes = self:ObjectTypes()
 	elseif BuildTest:IsActive() then
 		s_Result = { error = BuildTest.RUNNING_ERROR }
 	elseif not self.m_LevelLoaded or ProjectManager.m_ProjectLoadingState ~= ProjectLoadingState.Loaded then

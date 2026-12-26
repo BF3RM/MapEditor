@@ -403,6 +403,8 @@ export default class Editor {
 		}
 
 		if (gameObject.selected) {
+			// A change of its blueprint makes a vehicle again, with the same guid.
+			if (this.selectionGroup.isSelected(gameObject)) this.editorCore.setPendingSelection(gameObjectGuid);
 			this.selectionGroup.deselect(gameObject);
 		}
 

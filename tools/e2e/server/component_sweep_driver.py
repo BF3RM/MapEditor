@@ -9,7 +9,7 @@ per type (survived / died at step / refused by the engine).
 The boot command must restage + boot the instance and return when RCON answers. The knob is set over
 RCON before each type (`mapeditor.probe knob COMPONENT_ADD_UNRESTRICTED true`), so the staged config
 is unchanged. A type the engine refuses to BUILD (the add is rejected, nothing dies) is recorded as
-refused, not as safe. A survivor still needs its own look before it goes on COMPONENT_ADD_ALLOWED:
+refused, not as safe. A survivor still needs its own look before it goes into the lists of tools/graph_types.py:
 this proves the add/edit/remove/revert/delete cycle does not kill the server realm, nothing about
 the client realm.
 """

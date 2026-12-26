@@ -47,13 +47,13 @@ import {
 	BlueprintMember,
 	BlueprintMembers,
 	addMembers,
-	allowedMemberTypes,
 	copiedValues,
 	readMembers,
 	removeMembers
 } from '@/script/modules/BlueprintMembers';
 import { gameplay } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
+import { GraphPlace, GraphType, RecordValues, graphTypes, newElement } from '@/script/modules/GraphTypes';
 import {
 	LevelConnection,
 	addLevelConnection,
@@ -106,18 +106,13 @@ export interface Copies {
 	note?: string;
 }
 
-function newObject(type: string): IEbxElement {
-	const realm = { value: window.editor.config.componentRealm(type) };
-	return { type, guid: newElementKey(), fields: { realm } };
-}
-
 // The field of an object that a path begins with.
 const rootOf = (path: string) => path.split(/[.[]/)[0];
 
 /** The edits of a source that can change. */
 export interface GraphSource {
-	/** Returns the graph id of the new object, or '' when it was refused. */
-	add(type: string, selected: string): Promise<string>;
+	/** `values` has what the type needs. Returns the graph id of the new object, or '' when it was refused. */
+	add(type: string, values: RecordValues, selected: string): Promise<string>;
 	paste(clip: GraphClip): Promise<Copies>;
 	remove(ids: string[]): Promise<void>;
 	connect(kind: ConnectionKind, source: ConnectionEndRef, target: ConnectionEndRef): void;
@@ -140,6 +135,8 @@ export class GraphSource {
 	components: BlueprintComponent[];
 	/** The name of the prefab when the author made this one, or ''. */
 	readonly asset: string = '';
+	/** The place whose types the author can add. */
+	readonly place: GraphPlace | null = null;
 	/** Label of the menu that adds an object. */
 	readonly addLabel: string = 'Add component';
 	readonly copyHint: string = 'Copy the objects with the wires between them';
@@ -220,9 +217,9 @@ export class GraphSource {
 		return '';
 	}
 
-	/** The types that the author can add. */
-	get types(): string[] {
-		return [];
+	/** The types that the author can add while this object is selected. */
+	typesFor(_selected: string): GraphType[] {
+		return this.place ? graphTypes(this.place) : [];
 	}
 
 	/** Why no object can be added, or ''. */
@@ -291,7 +288,8 @@ export class GraphSource {
 
 	/** Why the objects of a clip cannot be in this graph, or ''. */
 	pasteProblem({ objects }: GraphClip): string {
-		const other = objects.find(({ type }) => !this.types.includes(type));
+		const types = new Set(this.typesFor('').map(({ type }) => type));
+		const other = objects.find(({ type }) => !types.has(type));
 		return other ? "This graph can't have a " + friendlyType(other.type) : '';
 	}
 
@@ -333,6 +331,7 @@ export class GraphSource {
 
 /** The wires of a level or subworld around one of its layers. They run after a build. */
 export class LevelSource extends GraphSource {
+	readonly place: GraphPlace = 'level';
 	readonly addLabel: string = 'Add object';
 	private reads = 0;
 
@@ -401,10 +400,6 @@ export class LevelSource extends GraphSource {
 		return levelFieldProblem(component, component === this.components[0]);
 	}
 
-	get types() {
-		return Object.keys(levelConnections.objectTypes);
-	}
-
 	// A layer has no wires of its own, so new objects go into the level or subworld that holds them.
 	get addProblem() {
 		const isOwner = this.id === idOf(this.owner.partitionGuid);
@@ -428,8 +423,8 @@ export class LevelSource extends GraphSource {
 		return this.touchesRoot(source, target) ? 'Connect the components of this object' : '';
 	}
 
-	async add(type: string) {
-		const object = newObject(type);
+	async add(type: string, values: RecordValues) {
+		const object = await newElement(type, values);
 		const isAdded = await addLevelObjects(this.owner, [object]);
 		await this.refresh();
 		return isAdded ? idOf(object.guid) : '';
@@ -511,6 +506,7 @@ export class LevelSource extends GraphSource {
 
 /** A prefab of the author, shown from its recipe. */
 export class PrefabSource extends GraphSource {
+	readonly place: GraphPlace = 'prefab';
 	readonly hasRoutes: boolean = false;
 
 	constructor(readonly asset: string, object: GameObject) {
@@ -558,10 +554,6 @@ export class PrefabSource extends GraphSource {
 		return 'New object. Add components from the toolbar or the graph, and child blueprints below.';
 	}
 
-	get types() {
-		return window.editor.config.assetMemberAllowed.slice();
-	}
-
 	holds(id: string) {
 		return !!this.recipe && !!memberOf(this.recipe, id);
 	}
@@ -576,8 +568,9 @@ export class PrefabSource extends GraphSource {
 		return super.connectProblem(kind, source, target, connections);
 	}
 
-	async add(typeName: string) {
-		return addAssetMember(this.recipe!, { typeName });
+	async add(typeName: string, values: RecordValues) {
+		const fields = Object.entries(values).map(([field, value]) => [field, { type: 'DataContainer', value }]);
+		return addAssetMember(this.recipe!, { typeName, fields: Object.fromEntries(fields) });
 	}
 
 	/** Adds a blueprint below the root and returns its graph id. */
@@ -650,6 +643,7 @@ export class PrefabSource extends GraphSource {
 
 /** The blueprint of a placed object with the edits of this placement. */
 export class PlacementSource extends GraphSource {
+	readonly place: GraphPlace = 'object';
 	readonly editsBelow: boolean = true;
 	readonly movesObjects: boolean = true;
 
@@ -664,13 +658,12 @@ export class PlacementSource extends GraphSource {
 	}
 
 	get readOnlyReason() {
-		const { typeName, fields } = this.ebx!.blueprint;
-		const isNetworked = typeName === 'VehicleBlueprint' || fields.needNetworkId?.value === true;
-		return isNetworked ? 'Networked blueprint' : '';
+		return '';
 	}
 
 	get ownerLabel() {
-		return 'This placement only';
+		const isNetworked = this.ebx!.blueprint.fields.needNetworkId?.value === true;
+		return 'This placement only' + (isNetworked ? ' / runs in Test Build and in the built mod' : '');
 	}
 
 	async refresh() {
@@ -707,12 +700,8 @@ export class PlacementSource extends GraphSource {
 		return isAdded ? 'Added to this placement. Connect its pins, or use Remove to discard it.' : '';
 	}
 
-	get types() {
-		return allowedMemberTypes();
-	}
-
 	get addProblem() {
-		return this.readOnlyReason || this.members.reason;
+		return this.members.reason;
 	}
 
 	holds(id: string) {
@@ -721,12 +710,13 @@ export class PlacementSource extends GraphSource {
 
 	copyProblem(ids: string[]) {
 		const problem = super.copyProblem(ids);
-		if (problem || ids.every((id) => this.types.includes(this.member(id)!.typeName))) return problem;
+		const types = this.typesFor('').map(({ type }) => type);
+		if (problem || ids.every((id) => types.includes(this.member(id)!.typeName))) return problem;
 		return 'The server cannot create this component type';
 	}
 
-	async add(type: string) {
-		const member = newObject(type);
+	async add(type: string, values: RecordValues) {
+		const member = await newElement(type, values);
 		await addMembers(this.object, [member]);
 		return idOf(member.guid);
 	}

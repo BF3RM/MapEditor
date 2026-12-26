@@ -224,40 +224,7 @@ function Editor:InitializeUIData(p_CommandActionResults)
 
 	WebUpdater:AddUpdate('RegisterBlueprints', json.encode(InstanceParser.m_Blueprints))
 
-	-- Editor knobs the WebUI has to agree with the ext on. The component allowlist is the one that
-	-- matters: the ext refuses an "add component" of any other type (EBXManager:RefuseAdd), so
-	-- the inspector offers exactly the types the realm will build rather than a refused edit.
-	local s_AllowedTypes = {}
-
-	for l_TypeName, l_Allowed in pairs(ME_CONFIG.COMPONENT_ADD_ALLOWED or {}) do
-		if l_Allowed then
-			s_AllowedTypes[#s_AllowedTypes + 1] = tostring(l_TypeName)
-		end
-	end
-
-	table.sort(s_AllowedTypes)
-
-	-- Member types an editor-authored asset may carry (AssetFactory:IsMemberAllowed): the component
-	-- allowlist plus ASSET_MEMBER_ALLOWED. References (ReferenceObjectData and subtypes) are always
-	-- allowed and are not listed.
-	local s_AssetTypes, s_Seen = {}, {}
-
-	for _, l_Table in ipairs({ ME_CONFIG.COMPONENT_ADD_ALLOWED or {}, ME_CONFIG.ASSET_MEMBER_ALLOWED or {} }) do
-		for l_TypeName, l_Allowed in pairs(l_Table) do
-			if l_Allowed and not s_Seen[l_TypeName] then
-				s_Seen[l_TypeName] = true
-				s_AssetTypes[#s_AssetTypes + 1] = tostring(l_TypeName)
-			end
-		end
-	end
-
-	table.sort(s_AssetTypes)
-	WebUpdater:AddUpdate('SetEditorConfig', {
-		componentAddAllowed = s_AllowedTypes,
-		componentAddUnrestricted = ME_CONFIG.COMPONENT_ADD_UNRESTRICTED == true,
-		assetMemberAllowed = s_AssetTypes,
-		componentAddDefaultRealm = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM or {},
-	})
+	WebUpdater:AddUpdate('SetGraphTypes', GraphTypes.TABLE)
 
 	for _, l_CommandActionResult in ipairs(p_CommandActionResults) do
 		WebUpdater:AddResponse(l_CommandActionResult)

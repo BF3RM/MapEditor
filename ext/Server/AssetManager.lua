@@ -252,7 +252,7 @@ local function ComponentTypes(p_Recipes)
 			for _, l_Member in ipairs(AssetFactory:Effective(l_Recipe) or {}) do
 				local s_Type = l_Member.typeName
 
-				if l_Member.blueprint == nil and s_Types[s_Type] == nil and AssetFactory:IsMemberAllowed(s_Type) then
+				if l_Member.blueprint == nil and s_Types[s_Type] == nil and GraphTypes:Problem('prefab', s_Type) == nil then
 					s_Types[s_Type] = PartitionSerializer:_SerializeInstance(AssetFactory:NewComponent(s_Type))
 				end
 			end

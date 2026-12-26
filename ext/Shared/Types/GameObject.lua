@@ -701,12 +701,10 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 			return false, 'This change was already undone or replaced.'
 		end
 
-		if s_Record ~= nil and s_Record.op ~= 'set' and s_Networked then
-			return false, 'You can\'t add or remove components on a vehicle.'
-		end
+		local s_TypeProblem = s_Record ~= nil and s_Record.op == 'add' and EBXManager:TypeProblem(s_Record.element.type)
 
-		if s_Record ~= nil and s_Record.op == 'add' and not EBXManager:IsAddAllowed(s_Record.element.type) then
-			return false, 'the server can\'t create a ' .. tostring(s_Record.element.type)
+		if s_TypeProblem then
+			return false, s_TypeProblem
 		end
 
 		local s_Old = s_Records[l_Edit.id]

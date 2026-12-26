@@ -23,6 +23,8 @@ local m_CatalogOps = {
 	catalog = true,
 	asset = true,
 	uses = true,
+	newInstance = true,
+	examples = true,
 }
 
 -- The answers with weapons of the game.

@@ -91,14 +91,24 @@ end
 ---Finds the record that a new object goes below: a part below p_Holder or the body, an object below the vehicle.
 ---@param p_Holder table|nil the part that the author means
 ---@return fun(p_Type: string): table
-local function m_HolderOf(p_Op, p_Vehicle, p_Holder)
+local function m_HolderOf(p_Vehicle, p_Holder)
 	local s_Object = EbxEdits.Reference(VehicleBlueprint(EbxEdits.Find(p_Vehicle)).object)
-	local s_IsPart = p_Holder ~= nil and m_IsType(p_Op:Type(p_Holder), 'ComponentData')
-	local s_Part = s_IsPart and p_Holder or VehicleRecords:Records(p_Vehicle, 'ChassisComponentData')[1]
+	local s_Part = p_Holder or VehicleRecords:Records(p_Vehicle, 'ChassisComponentData')[1]
 
 	return function(p_Type)
 		return m_IsType(p_Type, 'ComponentData') and s_Part or s_Object
 	end
+end
+
+-- A record that no page of the vehicle takes for its own.
+local function m_New(p_Op, p_Vehicle, p_Type, ...)
+	local s_Entry, s_Error = VehicleParts:Entry(p_Op, p_Vehicle, p_Type, ...)
+
+	if s_Entry ~= nil then
+		s_Entry.isOfGraph = true
+	end
+
+	return p_Op:Add(s_Entry, s_Error)
 end
 
 ---{ vehicle, objects = list of { type, guid = the name of the object in the wires, fields = field -> value },
@@ -106,9 +116,8 @@ end
 ---holder = the part that new parts go below, or nil for the body }
 ---@return table|nil result { copies = guid -> guid }, string|nil error
 function GraphEdits:Add(p_Op, p_Args)
-	local s_Realms = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM
 	local s_Objects, s_Copies, s_Changes = {}, {}, {}
-	local HolderOf = m_HolderOf(p_Op, p_Args.vehicle, p_Args.holder)
+	local HolderOf = m_HolderOf(p_Args.vehicle, p_Args.holder)
 
 	for i, l_Object in ipairs(p_Args.objects) do
 		local s_Constructor = _G[tostring(l_Object.type)]
@@ -117,20 +126,22 @@ function GraphEdits:Add(p_Op, p_Args)
 			return nil, "Vehicles can't have a " .. tostring(l_Object.type) .. '.'
 		end
 
-		local s_Realm = s_Constructor().realm ~= nil and { Realm = s_Realms[l_Object.type] or s_Realms['*'] } or {}
-		local s_Entry, s_Error = VehicleParts:Entry(p_Op, p_Args.vehicle, l_Object.type, s_Realm, l_Object.fields)
+		local s_Holder = HolderOf(l_Object.type)
+		local s_Problem = GraphTypes:Problem(m_IsType(l_Object.type, 'ComponentData') and 'vehiclePart' or 'vehicle', l_Object.type,
+			p_Op:Type(s_Holder))
 
-		if s_Entry ~= nil then
-			s_Entry.isOfGraph = true
+		if s_Problem ~= nil then
+			return nil, s_Problem
 		end
 
-		local s_Record, s_AddError = p_Op:Add(s_Entry, s_Error)
+		local s_Realm = s_Constructor().realm ~= nil and { Realm = GraphTypes:Realm(l_Object.type) } or {}
+		local s_Record, s_Error = m_New(p_Op, p_Args.vehicle, l_Object.type, s_Realm, l_Object.fields)
 
 		if s_Record == nil then
-			return nil, s_AddError
+			return nil, s_Error
 		end
 
-		s_Changes[i] = { holder = HolderOf(l_Object.type), new = s_Record }
+		s_Changes[i] = { holder = s_Holder, new = s_Record }
 		s_Objects[l_Object.guid] = { partition = s_Record.partition, instance = s_Record.instance }
 		s_Copies[l_Object.guid] = s_Record.instance
 	end
@@ -283,7 +294,7 @@ function GraphEdits:Copy(p_Op, p_Args)
 		end
 	end
 
-	local HolderOf = m_HolderOf(p_Op, p_Args.vehicle)
+	local HolderOf = m_HolderOf(p_Args.vehicle)
 	local s_Holders = {}
 
 	for i, l_Record in ipairs(s_Tops) do

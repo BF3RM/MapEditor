@@ -1,5 +1,6 @@
 import type { VEXTemulator } from '@/script/modules/VEXTemulator';
 import { CommandActionResult } from '@/script/types/CommandActionResult';
+import type { GraphTypeTable } from '@/script/modules/GraphTypes';
 import { signals } from '@/script/modules/Signals';
 import { VextCommand } from '@/script/types/VextCommand';
 import { IVec3, Vec3 } from '@/script/types/primitives/Vec3';
@@ -137,7 +138,7 @@ export default class VEXTInterface {
 				}
 				signals.assetResult.emit({ ok, result });
 			},
-			SetEditorConfig: (config: any) => this.SetEditorConfig(config),
+			SetGraphTypes: (table: GraphTypeTable) => signals.setGraphTypes.emit(table),
 			TerrainStrokeFinished: (stroke: any) => editor.terrainBrush.onStrokeFinished(stroke),
 			SetTerrainLayer: (strokes: any) => editor.terrainBrush.setLayer(strokes),
 			TerrainStatus: (status: any) => editor.terrainBrush.onStatus(status),
@@ -334,17 +335,5 @@ export default class VEXTInterface {
 			}
 			gameObject.setBlueprintOverrides(raw);
 		}
-	}
-
-	private SetEditorConfig(config: any) {
-		editor.config.componentAddAllowed = asList(config && config.componentAddAllowed).map(String);
-		editor.config.componentAddUnrestricted = !!(config && config.componentAddUnrestricted);
-		editor.config.componentAddDefaultRealm = (config && config.componentAddDefaultRealm) || {};
-		editor.config.assetMemberAllowed = asList(config && config.assetMemberAllowed).map(String);
-		signals.setEditorConfig.emit({
-			componentAddAllowed: editor.config.componentAddAllowed,
-			componentAddUnrestricted: editor.config.componentAddUnrestricted,
-			assetMemberAllowed: editor.config.assetMemberAllowed
-		});
 	}
 }

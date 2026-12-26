@@ -9,6 +9,7 @@ import { EDITOR_MODE, GIZMO_MODE, VIEW, WORLD_SPACE } from '@/script/types/Enums
 import type { CreatedKind } from '@/script/modules/Creations';
 import type { Panel } from '@/script/modules/DockLayout';
 import type { GameplayRow, GameplayTarget } from '@/script/modules/Gameplay';
+import type { GraphTypeTable } from '@/script/modules/GraphTypes';
 import type { AnimationInspection } from '@/script/modules/RimeRequests';
 import type { MaterialEntry } from '@/script/modules/SurfaceLibrary';
 import type { MissingVariation } from '@/script/modules/MissingVariations';
@@ -140,8 +141,8 @@ export const signals = {
 	setLeftOut: new Signal<(line: { reason: string; leftOut: 'kept' | 'removed' }) => void>(),
 	// The objects whose variation the level does not have (modules/MissingVariations.ts). isOwn: this author brought them.
 	setMissingVariations: new Signal<(groups: MissingVariation[], isOwn: boolean) => void>(),
-	// Editor knobs the ext pushes on UI init (component add allowlist, ...).
-	setEditorConfig: new Signal<(config: IEditorConfig) => void>(),
+	// The types that an author can add.
+	setGraphTypes: new Signal<(table: GraphTypeTable) => void>(),
 	// Editor-authored blueprint assets (ext AssetManager): recipes pushed on join and on every change.
 	setAssets: new Signal<(payload: IAssetsPayload) => void>(),
 	// The versions that the library keeps of an asset, the answer to ListAssetVersionsMessage.
@@ -230,10 +231,4 @@ export interface ICommandRefusal {
 	type: string;
 	reason: string;
 	history?: ICommandHistory;
-}
-
-export interface IEditorConfig {
-	componentAddAllowed: string[];
-	componentAddUnrestricted: boolean;
-	assetMemberAllowed?: string[];
 }

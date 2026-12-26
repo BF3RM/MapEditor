@@ -411,19 +411,6 @@ local function EnumFieldsOf(p_DC)
 	return s_Out
 end
 
----Is `p_TypeName` allowed as an asset member? ReferenceObjectData and its subtypes are references to
----whole blueprints (what the editor spawns anyway); entity data types share the measured runtime-add
----allowlist (Config ASSET_MEMBER_ALLOWED, plus COMPONENT_ADD_ALLOWED), or anything with
----ASSET_MEMBER_UNRESTRICTED on a dev instance.
-function AssetFactory:IsMemberAllowed(p_TypeName)
-	if ME_CONFIG.ASSET_MEMBER_UNRESTRICTED == true then
-		return true
-	end
-
-	return (ME_CONFIG.ASSET_MEMBER_ALLOWED or {})[p_TypeName] == true or
-		(ME_CONFIG.COMPONENT_ADD_ALLOWED or {})[p_TypeName] == true
-end
-
 ---Construct a container of a type under a guid. ME_CONFIG.ASSET_BUILD (measurement knob):
 ---'ctor' (the type's guid constructor) or 'clone' (DataContainer:Clone of a constructed template,
 ---the way DataContainerExt makes the per-instance clones whose entities are torn down safely).
@@ -485,19 +472,12 @@ function AssetFactory:ResolveMemberBlueprint(p_Ref, p_Depth, p_IsPreview)
 	return Cast(s_DC)
 end
 
----The realm that a component is built in when its member names none.
-local function DefaultRealm(p_TypeName)
-	local s_Defaults = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM or {}
-
-	return s_Defaults[p_TypeName] or s_Defaults['*'] or Realm.Realm_ClientAndServer
-end
-
 ---A component as a new member of this type starts, for the inspector.
 function AssetFactory:NewComponent(p_TypeName)
 	local s_New = _G[p_TypeName]()
 
 	if EnumFieldsOf(s_New).realm then
-		s_New.realm = DefaultRealm(p_TypeName)
+		s_New.realm = GraphTypes:Realm(p_TypeName)
 	end
 
 	return s_New
@@ -524,9 +504,10 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 
 	local s_IsReference = s_New:Is('ReferenceObjectData')
 
-	if not s_IsReference and not self:IsMemberAllowed(s_TypeName) then
-		return nil, 'refusing a ' .. s_TypeName .. ' member: not in ME_CONFIG.ASSET_MEMBER_ALLOWED / ' ..
-			'COMPONENT_ADD_ALLOWED (only measured types are built at runtime)'
+	local s_Problem = not s_IsReference and GraphTypes:Problem('prefab', s_TypeName)
+
+	if s_Problem then
+		return nil, s_Problem
 	end
 
 	if not s_IsReference and not s_New:Is('GameObjectData') then
@@ -577,7 +558,7 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	else
 		-- The realm the entity is built in (the same per-type constants as a runtime component add).
 		if s_Enums.realm then
-			pcall(function() s_New.realm = p_Member.realm or DefaultRealm(s_TypeName) end)
+			pcall(function() s_New.realm = p_Member.realm or GraphTypes:Realm(s_TypeName) end)
 		end
 
 		if p_Member.transform ~= nil then

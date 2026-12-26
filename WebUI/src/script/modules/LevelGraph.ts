@@ -24,6 +24,7 @@ import {
 	ownerKey,
 	watchOwner
 } from '@/script/modules/LevelConnections';
+import { newInstance } from '@/script/modules/GraphTypes';
 import { loadLevelFields } from '@/script/modules/LevelFields';
 import { assetNameOf } from '@/script/modules/BlueprintAssets';
 import {
@@ -189,13 +190,15 @@ export function focusConnections(ebx: BlueprintEbx): LevelConnection[] {
 }
 
 // The objects that the author added to the owner, and for a level also the ones placed in it.
-function authoredObjects(owner: LevelOwnerRef, ownerPartition: FBPartition): BlueprintComponent[] {
-	const added = levelConnections.owners[ownerKey(owner)].objects.map(({ guid, type }) => ({
+async function authoredObjects(owner: LevelOwnerRef, ownerPartition: FBPartition): Promise<BlueprintComponent[]> {
+	const { objects } = levelConnections.owners[ownerKey(owner)];
+	const instances = await Promise.all(objects.map(({ type }) => newInstance(type)));
+	const added = objects.map(({ guid, type }, i) => ({
 		id: guid.toLowerCase(),
 		name: friendlyType(type),
 		typeName: type,
 		partitionGuid: idOf(owner.partitionGuid),
-		instance: Instance.fromJSON(ownerPartition._data, { ...levelConnections.objectTypes[type], $guid: guid }),
+		instance: Instance.fromJSON(ownerPartition._data, { ...instances[i], $guid: guid }),
 		nested: null,
 		drawnUnwired: true
 	}));
@@ -235,7 +238,7 @@ export async function readLevelGraph(partitionGuid: string, ownerGuid: string): 
 	};
 
 	await Promise.all([watchOwner(owner), loadLevelFields()]);
-	const ownerObjects = authoredObjects(owner, ownerPartition);
+	const ownerObjects = await authoredObjects(owner, ownerPartition);
 	ebx.authored = partition === ownerPartition ? ownerObjects : [];
 	ebx.connections = focusConnections(ebx);
 

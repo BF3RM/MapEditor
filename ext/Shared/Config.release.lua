@@ -43,34 +43,9 @@ ME_CONFIG = {
 	-- ([LoadProfile] lines in the server console; ext/Shared/Util/LoadProfile.lua).
 	DEV_LOAD_PROFILE = false,
 
-	-- Component types "add component" may build at runtime, by exact type name. ALLOWLIST: each
-	-- listed type was measured through add / value edit / second add / remove / structural revert /
-	-- re-add / delete on the dedicated server with the engine's live-entity list confirming no leak
-	-- (tools/e2e/server/server_component_sweep.py, docs/VERIFICATION.md 2026-12-09). The teardown
-	-- rule that made this possible is COMPONENT_ADD_TEARDOWN below; what is still per type is
-	-- whether the engine can BUILD the entity from a constructed container at all (TimerEntityData
-	-- is refused by the engine on add; an unknown type could fault on the build). Types not listed
-	-- are refused with a logged error. COMPONENT_ADD_UNRESTRICTED = true on a dev instance to
-	-- measure a new type, then add it here.
-	COMPONENT_ADD_ALLOWED = {
-		BoolEntityData = true,
-		CompareBoolEntityData = true,
-		EventSplitterEntityData = true,
-		DelayEntityData = true,
-		EventGateEntityData = true,
-		SpotLightEntityData = true,
-		PointLightEntityData = true,
-	},
+	-- Dev: lets the editor add an object of any type, for measuring one. Else GraphTypes says what each place can have.
 	COMPONENT_ADD_UNRESTRICTED = false,
 
-	-- Editor-authored assets (AssetFactory): entity data types an asset may carry as a MEMBER (a
-	-- component of a new GameObject), by exact type name, in ADDITION to COMPONENT_ADD_ALLOWED.
-	-- ReferenceObjectData and its subtypes (a nested blueprint) are always allowed, except spawners:
-	-- they reference whole blueprints. ALLOWLIST for the same reason as above: each type listed was
-	-- measured through build / spawn / delete on the dedicated server (docs/VERIFICATION.md).
-	ASSET_MEMBER_ALLOWED = {
-	},
-	ASSET_MEMBER_UNRESTRICTED = false,
 	-- Set interfaceHasConnections on an asset that has connections (stock prefabs with internal wiring
 	-- carry True).
 	ASSET_INTERFACE_HAS_CONNECTIONS = true,
@@ -107,16 +82,6 @@ ME_CONFIG = {
 	--             CompareBoolEntity -- stock ones included -- on either event).
 	--   'destroy' Destroy() it ourselves (fatal together with the root's teardown, either order).
 	COMPONENT_ADD_TEARDOWN = 'leave',
-	-- Realm a runtime-built component's entity is built in when the add carries no `realm` field
-	-- (Realm enum values: 0 Client, 1 Server, 2 ClientAndServer). The constructor leaves Server,
-	-- which makes the dedicated server build an entity for a client-only type: a SpotLightEntityData
-	-- added that way killed it on the add. '*' is the default for unlisted types. Constants, not a
-	-- lookup into loaded data, so both realms build the same thing from the same override.
-	COMPONENT_ADD_DEFAULT_REALM = {
-		['*'] = 2,
-		SpotLightEntityData = 0,
-		PointLightEntityData = 0,
-	},
 	-- Entity types the editor must never fire Disable/Stop (or Enable/Start) at, by live entity
 	-- type name (entity.typeInfo.name). DENYLIST: every other type is treated exactly as before.
 	-- FireEvent("Disable") or ("Stop") on a CompareBoolEntity kills the dedicated server, STOCK

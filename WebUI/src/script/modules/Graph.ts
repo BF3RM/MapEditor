@@ -95,6 +95,10 @@ export interface GraphAction {
 	label: string;
 	category: string;
 	keywords?: string;
+	// The heading above the first action of a group.
+	group?: string;
+	// What the author has to know before.
+	note?: string;
 	// Why the action cannot be used here. The menu shows it with this reason and does not create it.
 	disabled?: string;
 }

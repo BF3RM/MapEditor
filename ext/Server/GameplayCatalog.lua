@@ -143,6 +143,10 @@ function GameplayCatalog:_Serve(p_Message)
 		return self:Asset(p_Message.kind, p_Message.path, p_Message.partition, p_Message.instance, p_Message.variant)
 	elseif p_Message.op == 'uses' then
 		return self:Uses(p_Message.partition, p_Message.instance)
+	elseif p_Message.op == 'newInstance' then
+		return GraphObjects:NewInstance(p_Message.type)
+	elseif p_Message.op == 'examples' then
+		return GraphObjects:Examples(p_Message.type)
 	end
 
 	return { error = 'Unknown gameplay op: ' .. tostring(p_Message.op) }

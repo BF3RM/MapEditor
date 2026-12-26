@@ -191,20 +191,24 @@
 				/>
 			</InputPlaceholder>
 			<div class="items">
-				<div
-					v-for="(action, i) in listedActions"
-					:key="action.key"
-					class="item"
-					:class="{ active: i === menu.index, disabled: !!action.disabled }"
-					@mousemove="menu.index = i"
-					@mousedown.prevent.stop="create(action)"
-				>
-					<div class="row">
-						<span class="grow">{{ action.label }}</span>
-						<span class="category">{{ action.category }}</span>
+				<template v-for="(action, i) in listedActions">
+					<div v-if="startsGroup(i)" :key="action.group" class="empty">{{ action.group }}</div>
+					<div
+						:key="action.key"
+						class="item"
+						:class="{ active: i === menu.index, disabled: !!action.disabled }"
+						@mousemove="menu.index = i"
+						@mousedown.prevent.stop="create(action)"
+					>
+						<div class="row">
+							<span class="grow">{{ action.label }}</span>
+							<span class="category">{{ action.category }}</span>
+						</div>
+						<div v-if="action.disabled || action.note" class="why">
+							{{ action.disabled || action.note }}
+						</div>
 					</div>
-					<div v-if="action.disabled" class="why">{{ action.disabled }}</div>
-				</div>
+				</template>
 				<div v-if="!menuActions.length" class="empty">No matching actions</div>
 				<div v-if="menuActions.length > listedActions.length" class="empty">
 					{{ menuActions.length - listedActions.length }} more. Type to narrow the list.
@@ -313,6 +317,18 @@ interface Tip {
 	x: number;
 	y: number;
 	lines: string[];
+}
+
+interface ActionMenu {
+	x: number;
+	y: number;
+	// Where the new node goes.
+	at: Point;
+	pin?: PinRef;
+	// In place of the actions of the graph.
+	actions?: GraphAction[];
+	query: string;
+	index: number;
 }
 
 // An entry of the context menu of a node, pin, wire or comment.
@@ -560,7 +576,7 @@ export default class GraphEditor extends Vue {
 	pointer: Point = { x: 0, y: 0 };
 	reason = '';
 	edgeSelection: string[] = [];
-	menu: { x: number; y: number; at: Point; pin?: PinRef; query: string; index: number } | null = null;
+	menu: ActionMenu | null = null;
 	itemMenu: { x: number; y: number; items: MenuItem[] } | null = null;
 	frame = 0;
 	stopGesture: (() => void) | null = null;
@@ -835,7 +851,7 @@ export default class GraphEditor extends Vue {
 
 	// Apart from the search, so typing does not build the list again.
 	get openActions() {
-		return this.menu ? this.actions(this.menu.pin) : [];
+		return this.menu ? this.menu.actions || this.actions(this.menu.pin) : [];
 	}
 
 	get menuActions() {
@@ -849,6 +865,11 @@ export default class GraphEditor extends Vue {
 
 	get listedActions() {
 		return this.menuActions.slice(0, MAX_LISTED_ACTIONS);
+	}
+
+	startsGroup(i: number) {
+		const { group } = this.listedActions[i];
+		return !!group && (i === 0 || this.listedActions[i - 1].group !== group);
 	}
 
 	get matches() {
@@ -1709,13 +1730,22 @@ export default class GraphEditor extends Vue {
 		this.panY = board.clientHeight / 2 - (area.y + area.h / 2) * this.zoom;
 	}
 
-	openMenu(p: Point, pin?: PinRef) {
+	/** Opens the action menu in the middle of the view, or where a node of an earlier choice goes. */
+	showActions(at?: Point, actions?: GraphAction[]) {
+		const p = at
+			? { x: at.x * this.zoom + this.panX, y: at.y * this.zoom + this.panY }
+			: { x: this.size.w / 2, y: this.size.h / 3 };
+		this.openMenu(p, undefined, actions);
+	}
+
+	openMenu(p: Point, pin?: PinRef, actions?: GraphAction[]) {
 		const board = this.$refs.board as HTMLElement;
 		this.menu = {
 			x: Math.max(0, Math.min(p.x, board.clientWidth - 230)),
 			y: Math.max(0, Math.min(p.y, board.clientHeight - ACTION_MENU_HEIGHT)),
 			at: this.toGraph(p),
 			pin,
+			actions,
 			query: '',
 			index: 0
 		};

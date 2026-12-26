@@ -220,6 +220,7 @@
 								</template>
 								<template v-slot="data">
 									<div>
+										<div v-if="vehicleProblem" class="error">{{ vehicleProblem }}</div>
 										<reference-property
 											v-if="data && data.primaryInstance && data.primaryInstance.fields.object"
 											:overrides="target.EBXOverrides"
@@ -288,7 +289,8 @@ import SetEBXFieldCommand, { recordEdit } from '@/script/commands/SetEBXFieldCom
 import { describe, IEbxRecordDraft, withId, withSteps } from '@/script/modules/StructuralOverrides';
 import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
 import { gameplayKind } from '@/script/types/Blueprint';
-import { openingOf } from '@/script/modules/OpenObject';
+import { openingOf, vehicleOf } from '@/script/modules/OpenObject';
+import { RecordSource } from '@/script/modules/RecordSource';
 import { GameObject } from '@/script/types/GameObject';
 import { missingNameOf, missingVariationOf, missingVariations } from '@/script/modules/MissingVariations';
 import { importVariation, OtherVariation, variationsInGame } from '@/script/modules/OtherVariations';
@@ -325,8 +327,19 @@ const NOT_ASKED: OtherLevels = { variations: null, isSearching: false, importing
 		Search
 	},
 	provide() {
-		// Read by InstanceProperty at every depth of the EBX tree.
-		return { inspectorFilter: (this as InspectorComponent).filter };
+		const inspector = this as InspectorComponent;
+		return {
+			// Read by InstanceProperty at every depth of the EBX tree.
+			inspectorFilter: inspector.filter,
+			vehicleAccess: {
+				get isVehicle() {
+					return !!inspector.vehicleTarget;
+				},
+				get source() {
+					return inspector.vehicle;
+				}
+			}
+		};
 	}
 })
 export default class InspectorComponent extends EditorComponent {
@@ -351,6 +364,8 @@ export default class InspectorComponent extends EditorComponent {
 
 	missingNameOf = missingNameOf;
 	getFilename = getFilename;
+	vehicle: RecordSource | null = null;
+	vehicleProblem = '';
 
 	collapsed: { [section: string]: boolean } = {
 		transform: false,
@@ -575,6 +590,36 @@ export default class InspectorComponent extends EditorComponent {
 		return target && gameplayKind(target.blueprintCtrRef.typeName) === 'vehicle'
 			? 'vehicleProperties'
 			: 'properties';
+	}
+
+	get vehicleTarget() {
+		return this.target ? vehicleOf(this.target) : undefined;
+	}
+
+	// Its components belong to the document of the vehicle.
+	@Watch('vehicleTarget')
+	@Watch('collapsed.vehicleProperties')
+	async readVehicle() {
+		const { target, vehicleTarget } = this;
+		this.vehicle = null;
+		this.vehicleProblem = '';
+		if (!vehicleTarget || this.collapsed.vehicleProperties) return;
+		try {
+			const vehicle = await RecordSource.read(vehicleTarget, target);
+			if (target === this.target) this.vehicle = vehicle;
+		} catch (error) {
+			if (target === this.target) this.vehicleProblem = errorText(error);
+		}
+	}
+
+	// Edits of this editor, another one, undo or redo.
+	get shownVehicle() {
+		return { vehicle: this.vehicle, state: this.vehicle && this.vehicle.state() };
+	}
+
+	@Watch('shownVehicle')
+	refreshVehicle(now: { vehicle: unknown; state: unknown }, before: { vehicle: unknown; state: unknown }) {
+		if (now.vehicle === before.vehicle && now.state !== before.state) this.vehicle!.refresh();
 	}
 
 	get opening() {

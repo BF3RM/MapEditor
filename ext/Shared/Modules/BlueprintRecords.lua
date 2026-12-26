@@ -144,7 +144,7 @@ end
 
 ---Makes the shared records of a blueprint exactly p_Records. A changed set record is written onto the blueprint by
 ---replacement, and a dropped one writes its stock value back. Add and remove records only change what the instances'
----clones get. Networked blueprints take no add or remove (their instances cannot be built from a clone).
+---clones get, and for a networked blueprint what a build has, because the running level has no clones of one.
 ---@return table failed id -> why (those records keep their old state), boolean rebuild (instances must be rebuilt)
 function BlueprintRecords:SetBlueprintRecords(p_BlueprintGuid, p_Records)
 	local s_BpGuid = tostring(p_BlueprintGuid):upper()
@@ -162,7 +162,6 @@ function BlueprintRecords:SetBlueprintRecords(p_BlueprintGuid, p_Records)
 
 	s_Blueprint = _G[s_Blueprint.typeInfo.name](s_Blueprint)
 
-	local s_Networked = s_Blueprint.needNetworkId == true
 	local s_Result = {}
 	local s_Changed = false
 	local s_Ids = {}
@@ -182,11 +181,7 @@ function BlueprintRecords:SetBlueprintRecords(p_BlueprintGuid, p_Records)
 		if not EbxEdits.Equal(s_Old, s_New) then
 			local s_Record = s_New or s_Old
 
-			if s_Record.op ~= 'set' then
-				if s_New ~= nil and s_Networked then
-					s_Ok, s_Why = false, 'you can\'t add or remove components on a vehicle'
-				end
-			else
+			if s_Record.op == 'set' then
 				-- The stock value stays the one the first record of this field saw.
 				if s_New ~= nil and s_Old ~= nil then
 					s_New.stock = s_Old.stock
@@ -221,7 +216,7 @@ function BlueprintRecords:SetBlueprintRecords(p_BlueprintGuid, p_Records)
 		self:PublishBlueprintOverrides(s_BpGuid)
 	end
 
-	return s_Failed, s_Changed and not s_Networked
+	return s_Failed, s_Changed and not s_Blueprint.needNetworkId
 end
 
 ---Apply to Blueprint: the object's records become shared records of its blueprint, and every instance is rebuilt with
