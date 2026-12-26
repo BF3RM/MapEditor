@@ -7,6 +7,7 @@ local m_Logger = Logger("MapEditorServer", false)
 require "ServerTransactionManager"
 require "ProjectManager"
 require "LeftOutObjects"
+require "MissingVariations"
 require "DataBaseManager"
 require "ServerGameObjectManager"
 require "PartitionSerializer"

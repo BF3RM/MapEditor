@@ -19,6 +19,8 @@ function ProjectObjects:__init()
 	-- The objects of this level by the partition of their blueprint: { item, bundle, blueprints, waiting }. item is the
 	-- catalog item, bundle the files as { name, toc, sb }, blueprints the partitions that the bundle can place. waiting
 	-- lists what runs once every player has the bundle, and is nil after that.
+	-- An item with a variation brings only that, for an object that the level has. Its blueprint and variation are the
+	-- partitions of both, and hash is the hash of the variation. blueprints then has the _VariationKey of both.
 	self.m_Objects = {}
 	-- What runs once every player has registered the network ids of the objects.
 	self.m_Registering = {}
@@ -170,10 +172,16 @@ function ProjectObjects:Build(p_Name, p_Items, p_Done)
 	local s_Objects = {}
 
 	for _, l_Item in ipairs(p_Items) do
-		table.insert(s_Objects, { blueprint = l_Item.id, source = l_Item.source })
+		table.insert(s_Objects, { blueprint = l_Item.blueprint or l_Item.id, source = l_Item.source,
+			variation = l_Item.variation })
 	end
 
 	_Build({ name = p_Name, objects = s_Objects }, p_Done)
+end
+
+-- A partition with a variation, as PartitionsOf and the blueprints of an item with a variation have it.
+local function _VariationKey(p_Partition, p_Variation)
+	return ('%s/%d'):format(_Lower(p_Partition), p_Variation or 0)
 end
 
 ---Has Rime make the bundle of one object, and puts it into the object.
@@ -190,7 +198,7 @@ function ProjectObjects:BuildObject(p_Object, p_Done)
 		end
 
 		p_Object.bundle = p_Bundle
-		p_Object.blueprints = p_Report.blueprints
+		p_Object.blueprints = s_Item.variation and { _VariationKey(s_Item.blueprint, s_Item.hash) } or p_Report.blueprints
 		p_Done(nil, p_Report.bytes)
 	end
 
@@ -280,9 +288,9 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 	end)
 end
 
----Tells every client that it can place the blueprints of an object.
+---Tells every client that it can place the blueprints of an object, or that a blueprint has another variation.
 function ProjectObjects:Offer(p_Object)
-	NetEvents:BroadcastLocal('ProjectObjects:Offer', p_Object.blueprints)
+	NetEvents:BroadcastLocal('ProjectObjects:Offer', p_Object.item.blueprint and { p_Object.item.blueprint } or p_Object.blueprints)
 end
 
 ---Gives the blueprints of a loaded object their network ids. The level has ids for few such objects (RegisteredCopies), so
@@ -381,21 +389,27 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The project
 
----The partitions of the game that placed objects use, also inside the author's own assets.
+---The partitions of the game that placed objects use, also inside the author's own assets. Each one is there alone and with
+---the variation of the object (_VariationKey).
 ---@return table<string, boolean>
 function ProjectObjects:PartitionsOf(p_Objects)
 	local s_Placed = {}
 
+	local function Add(p_Partition, p_Variation)
+		s_Placed[_Lower(p_Partition)] = true
+		s_Placed[_VariationKey(p_Partition, p_Variation)] = true
+	end
+
 	for _, l_GameObject in pairs(p_Objects) do
 		if l_GameObject.origin == GameObjectOriginType.Custom and not l_GameObject.isDeleted then
-			s_Placed[_Lower(l_GameObject.blueprintCtrRef.partitionGuid)] = true
+			Add(l_GameObject.blueprintCtrRef.partitionGuid, l_GameObject.variation)
 		end
 	end
 
 	for l_Name in pairs(AssetManager:AssetsUsedBy(p_Objects)) do
 		for _, l_Member in ipairs(AssetFactory:Effective(AssetFactory:GetRecipe(l_Name)) or {}) do
 			if l_Member.blueprint ~= nil and l_Member.blueprint.partitionGuid ~= nil then
-				s_Placed[_Lower(l_Member.blueprint.partitionGuid)] = true
+				Add(l_Member.blueprint.partitionGuid, l_Member.variation)
 			end
 		end
 	end
@@ -407,6 +421,10 @@ end
 ---vehicle, and the textures of the ground.
 ---@param p_Placed table|nil the placed objects, by default those of the project
 function ProjectObjects:ExportForProject(p_Placed)
+	if next(self.m_Objects) == nil then
+		return {}
+	end
+
 	local s_Placed = self:PartitionsOf(p_Placed or LeftOutObjects:WithLevel())
 	local s_Edited = GameplayEdits:UsedPartitions()
 	local s_Records = {}

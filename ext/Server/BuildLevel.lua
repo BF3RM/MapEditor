@@ -1380,6 +1380,10 @@ function BuildLevel.Prepare(p_Save)
 		end
 	end
 
+	for _, l_Problem in ipairs(MissingVariations:Problems(s_Objects, p_Save[ProjectObjectsRecords.EXPORT_KEY] or {})) do
+		table.insert(s_Problems, l_Problem)
+	end
+
 	for _, l_List in ipairs({ s_Rods, s_Vanilla }) do
 		for _, l_Prefab in ipairs(l_List) do
 			local s_Guid = l_Prefab.id or l_Prefab.guid
@@ -1606,7 +1610,7 @@ function BuildLevel.Prepare(p_Save)
 		-- Rime finds the placed objects itself, but not the textures that only an edited surface names, and not what a new
 		-- vehicle was made from.
 		for _, l_Object in ipairs(s_GameObjects) do
-			table.insert(s_Assets, l_Object.item.id)
+			table.insert(s_Assets, l_Object.item.variation or l_Object.item.id)
 		end
 
 		s_Level.assets = #s_Assets > 0 and s_Assets or nil

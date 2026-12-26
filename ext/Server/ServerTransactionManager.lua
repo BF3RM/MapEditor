@@ -24,6 +24,8 @@ function ServerTransactionManager:RegisterVars()
 	self.m_QueueDelay = 0
 	self.m_Queue = {}
 	self.m_Transactions = {}
+	-- Who sent the last command that ran.
+	self.m_LastSender = nil
 	self.m_PlayersReady = {}
 	self.m_LoadingProjectLastTransactionId = nil
 	self.m_ReadyToProcess = false -- Server is ready to process when the first client has loaded and it has synced client/server only objects with the server
@@ -147,6 +149,7 @@ function ServerTransactionManager:OnClientReady(p_Player)
 	AssetManager:SendLibraryTo(p_Player)
 	-- The terrain layer: the transaction resync below replays game objects only, never terrain.
 	TerrainEditManager:SendLayerTo(p_Player)
+	MissingVariations:SendTo(p_Player)
 	self:SyncClient(p_Player, 0)
 end
 
@@ -409,6 +412,7 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			end
 
 			table.insert(s_ExecutedCommands, l_Command)
+			self.m_LastSender = l_Command.sender
 
 			-- Every broadcast command is one transaction: the client advances its transaction id by the
 			-- number of commands it receives and compares that with #m_Transactions. A command without a

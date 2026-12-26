@@ -236,6 +236,7 @@ function DevHarness:RegisterCommands()
 			project = ProjectManager.m_CurrentProjectHeader ~= nil and ProjectManager.m_CurrentProjectHeader.projectName or nil,
 			isLoaded = s_Load.done and not ProjectManager:IsLoading(),
 			leftOut = s_Load.refused,
+			missingVariations = json.decode(MissingVariations.m_Groups or '[]'),
 			isGettingObjects = ProjectObjects:IsGetting(),
 			objects = s_Total,
 			custom = s_Custom,
