@@ -13,7 +13,8 @@
 ---
 ---Commands (all RequiresLogin; every reply is "OK" + one JSON word, or an error word):
 ---  mapeditor.ping                       liveness
----  mapeditor.status                     counts (objects, clones, queue, pending), recent errors, the open project and what its load left out
+---  mapeditor.status                     counts (objects, clones, queue, pending), recent errors, the open project,
+---                                       what its load left out, and why no vehicle may spawn now
 ---  mapeditor.cmd <json>                 queue ONE editor command (same JSON the WebUI sends)
 ---  mapeditor.cmds <json-array>          queue several
 ---  mapeditor.objects [substring]        custom objects (or every object whose name matches)
@@ -251,6 +252,7 @@ function DevHarness:RegisterCommands()
 			errorsTotal = p_Self.m_ErrorTotal,
 			map = ProjectManager.m_MapName,
 			gameMode = ProjectManager.m_GameMode,
+			vehicleWaits = VehicleRecords:Waits(),
 		})
 	end)
 
