@@ -35,8 +35,8 @@ export type TerrainOp = 'raise' | 'lower' | 'flatten' | 'smooth' | 'paint' | 'co
 export const TERRAIN_OPS: { op: TerrainOp; label: string; hint: string }[] = [
 	{ op: 'raise', label: 'Raise', hint: 'Raise the ground (Shift: lower)' },
 	{ op: 'lower', label: 'Lower', hint: 'Lower the ground (Shift: raise)' },
-	{ op: 'flatten', label: 'Flatten', hint: 'Pull the ground to the height where the stroke started' },
-	{ op: 'smooth', label: 'Smooth', hint: 'Pull the ground toward the average around it' }
+	{ op: 'flatten', label: 'Flatten', hint: 'Flatten to the height where you start' },
+	{ op: 'smooth', label: 'Smooth', hint: 'Smooth out bumps' }
 ];
 
 const PAINT_OPS: TerrainOp[] = ['paint', 'color', 'material'];
@@ -803,10 +803,10 @@ export interface ITerrainReply {
 /** Asks the game about or changes the level terrain (ext/Client terrain request handler). */
 export function terrainRequest(kind: string, args: Record<string, any> = {}): Promise<ITerrainReply> {
 	if (editor.debug) {
-		return Promise.resolve({ ok: false, message: 'Terrain requests need the game.' });
+		return Promise.resolve({ ok: false, message: 'You can only do this in the game.' });
 	}
 	return window.vext.request<ITerrainReply>('TerrainRequest', { ...args, kind }, 0).then((reply) => {
-		if (!reply.ok && !reply.message) reply.message = 'The terrain request failed.';
+		if (!reply.ok && !reply.message) reply.message = "That didn't work, and the game gave no reason.";
 		return reply;
 	});
 }

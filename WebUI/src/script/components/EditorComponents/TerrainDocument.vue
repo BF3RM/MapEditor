@@ -11,7 +11,7 @@
 				<div class="action" :class="{ on: active }" @click="toggleActive">{{ active ? 'On' : 'Off' }}</div>
 			</div>
 			<div v-if="testing" class="warning">
-				The brush is off while a Test Build runs. Return to Editing to change the terrain.
+				You can't change terrain during a Test Build. Choose Return to Editing first.
 			</div>
 		</div>
 
@@ -69,7 +69,7 @@
 			</div>
 			<div v-if="op === 'flatten'" class="field">
 				<div class="label">Flatten to</div>
-				<div class="choice" :class="{ active: target === null }" @click="setTarget(null)">First press</div>
+				<div class="choice" :class="{ active: target === null }" @click="setTarget(null)">Where you click</div>
 				<div class="choice" :class="{ active: target !== null }" @click="useTargetElevation">Elevation</div>
 				<template v-if="target !== null">
 					<input
@@ -82,7 +82,7 @@
 					<span class="unit">m</span>
 				</template>
 			</div>
-			<div class="hint">LMB paint, Shift inverts raise and lower, 1-4 tool, Esc exit</div>
+			<div class="hint">Left mouse paints. Shift swaps raise and lower. 1-4 choose a tool. Esc leaves.</div>
 
 			<div class="section-title">
 				Visual Layers
@@ -96,7 +96,7 @@
 					<div class="label">Terrain</div>
 					<div class="value" :title="info.terrain.asset">{{ info.terrain.asset }}</div>
 				</div>
-				<div v-if="!layers.length" class="hint">No visual layers were read from this terrain.</div>
+				<div v-if="!layers.length" class="hint">This terrain has no visual layers.</div>
 				<div
 					v-for="layer in layers"
 					:key="layer.index"
@@ -124,11 +124,11 @@
 					</div>
 				</div>
 				<div v-if="info.paint !== true" class="hint">
-					{{ reason('paint', 'Layer painting is not available on this level.') }}
+					{{ reason('paint', "Layers of this level can't be painted.") }}
 				</div>
 
 				<div v-if="op === 'paint' && paintLayer === 0" class="caution">
-					This layer is the ground under all others. Erase the others to show it.
+					This layer lies under all others. Erase those to show it.
 				</div>
 
 				<div class="section-title">
@@ -156,7 +156,7 @@
 						/>
 						<template v-for="entry in item.entries">
 							<div :key="entry.scale" class="field">
-								<div class="label">One repeat</div>
+								<div class="label">Tile size</div>
 								<input
 									class="number"
 									type="text"
@@ -176,7 +176,7 @@
 				<div v-if="layerTextures.pending" class="hint">Working on the textures...</div>
 				<div v-else-if="layerTextures.error" class="error">{{ layerTextures.error }}</div>
 				<div v-else-if="paintLayer === null" class="hint">Select a layer to see its textures.</div>
-				<div v-else-if="!shownTextures.length" class="hint">This layer repeats no textures of its own.</div>
+				<div v-else-if="!shownTextures.length" class="hint">This layer has no textures of its own.</div>
 
 				<div class="section-title">Color</div>
 				<div v-if="info.color === true" class="field">
@@ -185,12 +185,12 @@
 					<div class="action" :class="{ on: op === 'color' }" @click="setOp('color')">Paint color</div>
 				</div>
 				<div v-else class="hint">
-					{{ reason('color', 'Color painting is not available on this level.') }}
+					{{ reason('color', 'This level has no color to paint.') }}
 				</div>
 				<div v-if="op === 'color'" class="hint">Shift erases painted color.</div>
 
 				<div class="section-title">Physical Materials</div>
-				<div v-if="!materials.length" class="hint">No physical materials were read from this terrain.</div>
+				<div v-if="!materials.length" class="hint">This terrain has no physical materials.</div>
 				<div
 					v-for="(index, place) in materials"
 					:key="index"
@@ -212,16 +212,16 @@
 					</div>
 				</div>
 				<div v-if="info.material !== true" class="hint">
-					{{ reason('material', 'Physical material painting is not available on this level.') }}
+					{{ reason('material', "Physical materials of this level can't be painted.") }}
 				</div>
 				<div v-if="op === 'paint' && layerHidden" class="caution">
-					The selected layer does not show here. This map has no shader that draws it together with the layers
-					that are here.
+					The selected layer can't show here, because this level can't draw it together with the layers that
+					are already here.
 				</div>
 				<div v-else-if="op === 'paint'" class="hint">Shift erases a layer.</div>
 				<div v-if="op === 'material'" class="hint">
-					The look of the ground stays the same. Footsteps, bullet impacts and craters change at once. An
-					outline in the color of the material shows where it is painted.
+					Changes footsteps, bullet impacts and craters, but not how the ground looks. The outline in its
+					color shows where it's painted.
 				</div>
 			</template>
 
@@ -234,7 +234,7 @@
 							{{ exported.width }} x {{ exported.height }}, {{ range(exported) }} to {{ exported.path }}
 						</span>
 						<span v-else-if="!canExport" class="muted">{{
-							reason('export', 'Export is not available.')
+							reason('export', "Export isn't available.")
 						}}</span>
 					</div>
 					<div class="action" :class="{ disabled: !canExport || busy }" @click="exportHeightmap">Export</div>
@@ -253,10 +253,9 @@
 						Preview
 					</div>
 				</div>
-				<div v-if="!canImport" class="hint">{{ reason('import', 'Import is not available.') }}</div>
+				<div v-if="!canImport" class="hint">{{ reason('import', "Import isn't available.") }}</div>
 				<div v-else-if="!preview" class="hint">
-					Raw 16-bit .r16 files, with the .json sidecar from an export, in {{ HEIGHTMAP_FOLDER }} on the
-					server.
+					Put a 16-bit .r16 file and the .json file from its export in {{ HEIGHTMAP_FOLDER }} on the server.
 				</div>
 				<div v-if="preview" class="import-preview">
 					<div>
@@ -264,10 +263,10 @@
 					</div>
 					<div v-if="preview.changedSamples !== undefined">{{ preview.changedSamples }} samples change</div>
 					<div v-if="preview.coverage === 'mismatch'" class="caution">
-						The file does not cover the terrain bounds exactly.
+						The file doesn't cover exactly the area of the terrain.
 					</div>
 					<div v-if="preview.outOfRange" class="caution">
-						{{ preview.outOfRange }} samples are out of the native height range.
+						{{ preview.outOfRange }} samples are too high or too low for this terrain.
 					</div>
 					<div v-for="(text, index) in preview.warnings || []" :key="index" class="caution">{{ text }}</div>
 					<div class="field">
@@ -278,7 +277,7 @@
 					</div>
 				</div>
 			</template>
-			<div v-else class="hint">Needs a level with terrain.</div>
+			<div v-else class="hint">This level has no terrain.</div>
 			<div v-if="busy" class="hint">Working...</div>
 			<div v-if="requestError" class="error">{{ requestError }}</div>
 			<div v-if="imported" class="hint">{{ imported }}</div>
@@ -553,7 +552,7 @@ export default class TerrainDocument extends Vue {
 			entry.layers.forEach((index) => layers.add(index));
 		}
 		const note = 'Changes ' + Array.from(layers, this.layerName).join(', ') + '. ' + folderNotes.ground;
-		return layerTextures.catalog ? note : note + ' The server still reads the textures of other maps.';
+		return layerTextures.catalog ? note : note + ' The list is still loading textures of other maps.';
 	}
 
 	/** The catalog item of a texture that the level does not load. */
@@ -701,7 +700,7 @@ export default class TerrainDocument extends Vue {
 		if (!reply) return;
 		window.editor.execute(new TerrainStrokeCommand(reply.stroke));
 		this.preview = null;
-		this.imported = reply.message || 'Heightmap import added. It applies when the project is built.';
+		this.imported = reply.message || 'Heightmap added. It shows in the mod after you build.';
 	}
 
 	selectLayer(index: number | null) {
