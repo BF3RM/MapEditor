@@ -2016,6 +2016,10 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 	self.m_GameObjects[s_Guid] = s_Vanilla
 	self.m_VanillaGameObjectGuids[s_Guid] = s_Vanilla.guid
 
+	-- The edit that led to the copy was recorded here first. The copy had it, this object never did.
+	s_Vanilla:RegisterUserModifiableField("overrides", {})
+	s_Vanilla.internalBlueprint = nil
+
 	-- ForgetEntitiesOf dropped these when the vanilla object was marked deleted.
 	for l_InstanceId, _ in pairs(s_Vanilla.gameEntities or {}) do
 		self.m_EntityOwners[l_InstanceId] = s_Vanilla
@@ -2038,6 +2042,26 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_Vanilla)
 
 	return true
+end
+
+---Puts the level's own object back when nothing is left of the changes that replaced it with a copy: not
+---its fields, not its variation. The copy would stay a custom object and be saved. The copy can have been
+---moved, so the position goes along. A prefab member stays a copy: the level's own object would not be
+---saved with its tag.
+---@param p_Variation number the variation the object gets
+---@return boolean restored
+function GameObjectManager:PutLevelObjectBack(p_Guid, p_Variation)
+	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
+	local s_Vanilla = self.m_ReplacedVanilla[tostring(p_Guid)]
+
+	if s_Vanilla == nil or s_Vanilla.variation ~= p_Variation or s_Vanilla.isEnabled == false or s_GameObject.prefab ~= nil or
+		s_GameObject:HasOverrides() or self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) then
+		return false
+	end
+
+	s_Vanilla:SetTransform(s_GameObject.transform, false)
+
+	return self:RestoreReplacedVanilla(p_Guid)
 end
 
 ---Everything a client joining NOW has to be told about the blueprint layer: one entry per blueprint
@@ -2719,19 +2743,9 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
 	s_TransferData.variation = p_Variation
 
-	-- Back to the variation of the level's own object (undo): put that object back. A respawn would
-	-- stay a custom object and be saved. The copy can have been moved, so the position goes along.
-	-- A prefab member keeps the respawn: the level's own object would not be saved with its tag.
-	local s_Vanilla = self.m_ReplacedVanilla[tostring(p_Guid)]
-
-	if s_Vanilla ~= nil and s_Vanilla.variation == p_Variation and s_Vanilla.isEnabled ~= false and s_GameObject.prefab == nil and
-		not s_Vanilla:HasOverrides() and not s_GameObject:HasOverrides() and
-		not self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) then
-		s_Vanilla:SetTransform(s_GameObject.transform, false)
-
-		if self:RestoreReplacedVanilla(p_Guid) then
-			return true
-		end
+	-- Back to the variation of the level's own object (undo).
+	if self:PutLevelObjectBack(p_Guid, p_Variation) then
+		return true
 	end
 
 	self:DeleteGameObject(p_Guid, true)
@@ -2793,6 +2807,20 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC)
 	if s_GameObject == nil then
 		m_Logger:Error('ReinstantiateFromClone: object ' .. tostring(p_Guid) .. ' does not exist')
 		return false
+	end
+
+	-- Every field is back to what the level has (undo, or the old value typed in again).
+	if self:PutLevelObjectBack(p_Guid, s_GameObject.variation) then
+		return true
+	end
+
+	-- ...before a copy was built: the level's own object is still there and never had the edit.
+	if s_GameObject.origin ~= GameObjectOriginType.Custom and s_GameObject.origin ~= GameObjectOriginType.CustomChild and
+		not s_GameObject:HasOverrides() and not self:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid) then
+		self.m_InstanceClones[tostring(p_Guid)] = nil
+		s_GameObject.internalBlueprint = nil
+
+		return true
 	end
 
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
