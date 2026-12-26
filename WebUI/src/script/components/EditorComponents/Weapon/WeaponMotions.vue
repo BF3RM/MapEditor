@@ -2,10 +2,10 @@
 	<div>
 		<div v-if="error" class="note">{{ error }}</div>
 		<div v-for="text in warnings" :key="text" class="note">{{ text }}</div>
-		<div v-if="!document.asset.row.unlock" class="muted">Nobody can hold this weapon, so it has no motions.</div>
+		<div v-if="!document.asset.row.unlock" class="muted">This weapon can't be held, so it has no motions.</div>
 		<div v-else-if="!actions" class="muted">{{ error ? '' : 'Reading the motions of this weapon...' }}</div>
 		<div v-else-if="!actions.length" class="muted">
-			This weapon has no motions that you can replace. To use your own, make the weapon from another one.
+			You can't replace the motions of this weapon. To use your own, start from another weapon.
 		</div>
 		<template v-else>
 			<div class="status muted">{{ building ? 'Building the motion...' : '' }}</div>
@@ -123,7 +123,7 @@
 				</div>
 			</template>
 			<div v-if="!motions.received.length" class="muted text">
-				To use your own motion, send its Action from the Weapon panel in Blender while this weapon is open.
+				To use your own motion, keep this weapon open and send the Action from the Weapon panel in Blender.
 			</div>
 		</template>
 	</div>
@@ -298,7 +298,7 @@ export default class WeaponMotions extends Vue {
 			);
 		const { classValue } = gameMotions(this.document)!.report.weapons[0];
 		if (!classesWithoutRecoil.includes(classValue!) && lacks('thirdPerson', ':fire'))
-			texts.push('When this weapon fires, other players see only a small recoil.');
+			texts.push('Other players only see a small recoil when this weapon fires.');
 		return texts;
 	}
 

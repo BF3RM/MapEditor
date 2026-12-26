@@ -123,7 +123,7 @@ export const engineLayers: LayerNames = {
 	partsText: (count) => `${count} more sounds`
 };
 
-export const hornLayers: LayerNames = { ...weaponLayers, partsText: () => 'the recording of the game' };
+export const hornLayers: LayerNames = { ...weaponLayers, partsText: () => 'the original recording' };
 
 // What Listen sends to the sound of an engine, as the game does for a running one.
 export function engineActions({ model, asset }: VehicleDocumentState): NamedAction[] {

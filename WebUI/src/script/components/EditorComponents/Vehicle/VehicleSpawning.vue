@@ -1,11 +1,13 @@
 <template>
 	<div>
-		<div v-if="error" class="note">Could not read the places: {{ error }}</div>
-		<div v-else-if="!places" class="muted small">Reading the places of this map ...</div>
+		<div v-if="error" class="note">Couldn't read the places: {{ error }}</div>
+		<div v-else-if="!places" class="muted small">Reading the places of this level...</div>
 		<template v-else>
-			<div v-if="!used.length" class="note">Nobody gets this vehicle yet. Choose a place for it.</div>
-			<div class="section first">Where it stands on this map</div>
-			<div v-if="!places.length" class="muted small">This map has no place for vehicles in this game mode.</div>
+			<div v-if="!used.length" class="note">This vehicle isn't in the level yet. Choose a place for it.</div>
+			<div class="section first">Where it spawns</div>
+			<div v-if="!places.length" class="muted small">
+				This level has no places for vehicles in this game mode.
+			</div>
 			<template v-for="place in places">
 				<div :key="keyOf(place)" class="item" :title="titleOf(place)" @click="toggle(place)">
 					<div class="box" :class="{ on: isHere(place) }"></div>
@@ -16,36 +18,32 @@
 					<template v-if="place.isAdded">
 						<span
 							class="link show"
-							title="Move it to the middle of the level view"
+							title="Move this place to the middle of the view"
 							@click.stop="movePlace(row, place)"
 							>Move to the camera</span
 						>
 						<span class="link show" @click.stop="removePlace(row, place)">Remove</span>
 					</template>
-					<span class="link show" title="Look at the place in the level" @click.stop="show(place)">Show</span>
+					<span class="link show" @click.stop="show(place)">Show</span>
 				</div>
 				<div v-if="place.at.length > 1" :key="keyOf(place) + ' spots'" class="muted shared">
-					Stands at {{ place.at.length }} spots, which change together
+					Has {{ place.at.length }} spots, which change together
 				</div>
 			</template>
 			<div class="line">
-				<div
-					class="button"
-					title="Makes a new place on this map, in the middle of the level view"
-					@click="addPlace(row)"
-				>
+				<div class="button" title="Add a place in the middle of the view" @click="addPlace(row)">
 					Add one at the camera
 				</div>
 			</div>
 			<template v-if="used.length">
-				<div class="section">How it comes</div>
+				<div class="section">When it spawns</div>
 				<VehicleSettingRow
 					v-for="setting in settings"
 					:key="setting.label"
 					:document="document"
 					:setting="setting"
 				/>
-				<div v-if="used.length > 1" class="muted small">A change is for all {{ used.length }} places.</div>
+				<div v-if="used.length > 1" class="muted small">Changes apply to all {{ used.length }} places.</div>
 			</template>
 		</template>
 		<div class="section">In the game</div>

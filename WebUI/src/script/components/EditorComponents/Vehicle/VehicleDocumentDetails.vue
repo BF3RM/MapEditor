@@ -4,8 +4,8 @@
 			<strong class="title" :title="title">{{ title }}</strong>
 			<Search v-model="document.search" class="search" title="Search all settings of this vehicle" />
 		</div>
-		<div v-if="document.error" class="note">Could not read this vehicle: {{ document.error }}</div>
-		<div v-else-if="!document.model" class="muted">Reading the vehicle ...</div>
+		<div v-if="document.error" class="note">Couldn't read this vehicle: {{ document.error }}</div>
+		<div v-else-if="!document.model" class="muted">Reading the vehicle...</div>
 		<template v-else-if="document.search.trim() || document.records">
 			<div v-for="group in named" :key="group.id">
 				<div class="section link" @click="openVehiclePage(document, group.page, group.seat, '', group.gun)">
@@ -16,7 +16,7 @@
 			<div v-if="named.length && records.length" class="section">Single values</div>
 			<VehicleRecords :document="document" :groups="records" :opened="!!document.search.trim()" />
 			<div v-if="!named.length && !records.length" class="muted">Nothing matches "{{ document.search }}".</div>
-			<div v-if="isCut" class="muted small">There are more. Type more of the name.</div>
+			<div v-if="isCut" class="muted small">Type more to narrow the list.</div>
 		</template>
 		<template v-else>
 			<div v-if="pageChanges.length > 1" class="line muted small">

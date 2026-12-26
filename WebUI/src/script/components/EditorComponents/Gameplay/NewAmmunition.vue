@@ -24,7 +24,7 @@
 			<div class="muted">{{ kind.summary }}</div>
 		</div>
 		<div v-if="kindId !== 'copy'" class="muted text">
-			The {{ shooter }} gets the damage and flight of the new ammunition. To keep the present ones, choose the
+			The {{ shooter }} gets the damage and flight of the new ammunition. To keep the current ones, choose the
 			copy.
 		</div>
 		<div class="line">
@@ -66,13 +66,13 @@ export default class NewAmmunition extends Vue {
 			{
 				id: 'bullet',
 				label: 'Bullet',
-				summary: 'For what hits once, also when it is thrown.'
+				summary: 'Hits once. Can also be thrown.'
 			},
-			{ id: 'grenade', label: 'Grenade', summary: 'For what bounces until its fuse ends.' },
+			{ id: 'grenade', label: 'Grenade', summary: 'Bounces until its fuse ends.' },
 			{
 				id: 'missile',
 				label: 'Rocket',
-				summary: 'For what has an engine and explodes when it hits.'
+				summary: 'Has an engine and explodes when it hits.'
 			}
 		];
 	}

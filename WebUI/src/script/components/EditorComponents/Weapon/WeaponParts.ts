@@ -59,7 +59,7 @@ function reloadSummary(document: WeaponDocumentState) {
 }
 
 function aimingSummary(document: WeaponDocumentState) {
-	return zoomLevelCount(document) > 1 ? shortNumber(fieldNumber(document, 'aimedView')) + ' deg' : 'Cannot aim';
+	return zoomLevelCount(document) > 1 ? shortNumber(fieldNumber(document, 'aimedView')) + ' deg' : "Can't aim";
 }
 
 function handlingSummary(document: WeaponDocumentState) {

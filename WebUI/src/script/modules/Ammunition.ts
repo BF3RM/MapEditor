@@ -70,7 +70,7 @@ export function roundOf(projectile: Owner) {
 }
 
 const roundWords: Record<string, string> = {
-	apfsds: 'armour piercing shell',
+	apfsds: 'armor piercing shell',
 	atgm: 'anti-tank missile',
 	coax: 'coaxial',
 	coaxmg: 'coaxial machine gun',
@@ -178,10 +178,10 @@ export function launchVelocity(value: (field: string) => unknown): Velocity {
 // Why the path of a round cannot be calculated, or ''.
 export function unpredictable(projectile: Owner) {
 	const type = roundType(projectile);
-	if (type === 'other') return 'This projectile moves with the physics engine.';
+	if (type === 'other') return "The path of this projectile can't be calculated.";
 	if (type === 'grenade' && currentValue(projectile, 'IsAttachable')) return 'It sticks to what it hits.';
 	if (type !== 'missile') return '';
-	if (referenceAt(projectile, 'LockingController')) return 'It looks for a target in flight.';
+	if (referenceAt(projectile, 'LockingController')) return 'It finds a target in flight.';
 	return '';
 }
 
@@ -194,8 +194,8 @@ export function launchWarnings(projectile: Owner, velocity: Velocity) {
 	if (speed > maxSpeed)
 		warnings.push(`The weapon launches it at ${Math.round(speed)} m/s, but its highest speed is ${maxSpeed} m/s.`);
 	if (!currentValue(projectile, 'ApplyGravityWhenGuided'))
-		warnings.push('It does not fall until its engine stops. Change that under More settings.');
-	if (!referenceAt(projectile, 'Mesh')) warnings.push('It has no model, so players cannot see it.');
+		warnings.push("It doesn't fall until its engine stops. You can change that in More settings.");
+	if (!referenceAt(projectile, 'Mesh')) warnings.push("It has no model, so players can't see it.");
 	return warnings;
 }
 
@@ -372,7 +372,7 @@ export const ammunitionGroups: FieldGroup[] = [
 				step: 0.5,
 				min: -100,
 				max: 500,
-				hint: 'Speed upward that is added to the launch speed, so that a slow round starts in an arc.'
+				hint: 'Extra upward speed, so a slow round flies in an arc.'
 			}),
 			field('pellets', 'Projectiles per shot', 'primary', 'Shot.NumberOfBulletsPerShell', {
 				kind: 'int',
@@ -380,7 +380,7 @@ export const ammunitionGroups: FieldGroup[] = [
 				min: 1,
 				max: 50,
 				common: true,
-				hint: 'Projectiles that leave together with one shot. They spend one round.'
+				hint: 'Projectiles fired by one round, like the pellets of a shotgun.'
 			})
 		]
 	},
@@ -392,22 +392,22 @@ export const ammunitionGroups: FieldGroup[] = [
 				step: 0.1,
 				min: -200,
 				max: 200,
-				hint: 'How fast the round falls. About -9.8 is a natural fall, with 0 it flies straight.'
+				hint: '-9.8 falls naturally, 0 flies straight.'
 			}),
 			field('lifetime', 'Lifetime', 'projectile', 'TimeToLive', {
 				...seconds,
-				hint: 'The round disappears after this time, or explodes when that is on.'
+				hint: "The round disappears after this time, or explodes if that's on."
 			}),
 			field('maxSpeed', 'Highest speed', 'projectile', 'MaxSpeed', {
 				...speed,
-				hint: 'The round never flies faster than this. A faster launch is slowed to it.'
+				hint: "The round never flies faster than this, even if it's launched faster."
 			}),
 			field('thrust', 'Engine thrust', 'projectile', 'EngineStrength', {
 				unit: 'm/s per s',
 				step: 1,
 				min: 0,
 				max: 5000,
-				hint: 'How hard the engine of the round pushes it. 0 is a thrown object without an engine.'
+				hint: 'How hard its engine pushes. 0 has no engine.'
 			}),
 			field('ignition', 'Engine starts after', 'projectile', 'EngineTimeToIgnition', seconds),
 			field('burnTime', 'Engine runs for', 'projectile', 'EngineTimeToLive', seconds)
@@ -420,7 +420,7 @@ export const ammunitionGroups: FieldGroup[] = [
 				step: 0.05,
 				min: 0,
 				max: 1,
-				hint: 'The part of its speed that the round keeps when it bounces. 0 stops at the first hit, 1 loses nothing.'
+				hint: '0 stops at the first hit, 1 keeps all speed.'
 			}),
 			field('bounceStop', 'Stops below', 'projectile', 'MinBounceSpeed', { ...speed, step: 0.1 })
 		]
@@ -431,7 +431,7 @@ export const ammunitionGroups: FieldGroup[] = [
 			field('damage', 'Damage', 'projectile', 'StartDamage', {
 				...amount,
 				common: true,
-				hint: 'Damage of each projectile up close, before armour and hit location.',
+				hint: 'Damage of each projectile up close, before armor and hit location.',
 				note: hitNote
 			}),
 			field('farDamage', 'Damage far away', 'projectile', 'EndDamage', amount),
@@ -440,7 +440,7 @@ export const ammunitionGroups: FieldGroup[] = [
 			field('impactDamage', 'Damage', 'projectile', 'Damage', {
 				...amount,
 				common: true,
-				hint: 'Damage of a direct hit, before armour and hit location.',
+				hint: 'Damage of a direct hit, before armor and hit location.',
 				note: hitNote
 			}),
 			field('push', 'Push on hit', 'projectile', 'ImpactImpulse', amount)
@@ -456,12 +456,12 @@ export const explosionFields: GunField[] = [
 	field('blastPush', 'Explosion push', 'explosion', 'BlastImpulse', { ...amount, max: 100000 }),
 	field('explodesAtEnd', 'Explodes at the end', 'projectile', 'DetonateOnTimeout', {
 		kind: 'bool',
-		hint: 'The round explodes when its lifetime ends without a hit.'
+		hint: 'Explodes when its lifetime ends without a hit.'
 	}),
 	field('fuseVariation', 'Random extra time, up to', 'projectile', 'DetonationTimeVariation', seconds),
 	field('armTime', 'Arms after', 'projectile', 'TimeToArm', {
 		...seconds,
-		hint: 'A hit before this time does not use this explosion.'
+		hint: "A hit before this time doesn't set off this explosion."
 	})
 ];
 
@@ -488,7 +488,7 @@ const modelFields: GunField[] = [
 	field('converge', 'Model joins the shot after', 'projectile', 'VisualConvergeDistance', {
 		...modelStart,
 		...metres,
-		hint: 'At this distance from the player the model is on the path of the shot.'
+		hint: 'The model reaches the path of the shot at this distance.'
 	})
 ];
 
@@ -510,7 +510,7 @@ export const startFields: GunField[] = [
 export const missileFields: GunField[] = [
 	field('missileFalls', 'Falls before and while the engine runs', 'projectile', 'ApplyGravityWhenGuided', {
 		kind: 'bool',
-		hint: 'The game names it ApplyGravityWhenGuided but reads it in unguided flight.'
+		hint: "The game calls this ApplyGravityWhenGuided, but it's for unguided flight."
 	}),
 	field('missileDrag', 'Speed lost per tick after the engine stops', 'projectile', 'Drag', {
 		unit: 'm/s',

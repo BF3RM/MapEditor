@@ -61,7 +61,7 @@ function WeaponMotions:__init()
 		local s_Build = p_Args.package and self:FindBuild(p_Args.package.partition)
 
 		if p_Args.package and s_Build == nil then
-			return nil, 'The project does not have these motions.'
+			return nil, 'The project doesn\'t have these motions.'
 		end
 
 		return self:Set(p_Op, p_Args.weapon, s_Build, p_Args.links)
@@ -81,7 +81,7 @@ end
 ---@return table|nil motion, string|nil error
 function WeaponMotions:Import(p_Action)
 	if AssetCompiler == nil then
-		return nil, 'The server has no asset compiler.'
+		return nil, 'Rime isn\'t available on the server. Check the server log.'
 	end
 
 	local s_Hash = AssetCompiler:Sha256(p_Action)
@@ -95,7 +95,7 @@ function WeaponMotions:Import(p_Action)
 	local s_Handle = s_Fields ~= nil and s_Fields.id ~= nil and s_Fields.name ~= nil and s_Fields.view ~= nil and AssetCompiler:Put(p_Action)
 
 	if not s_Handle then
-		return nil, 'This is not a motion from Blender.'
+		return nil, 'This isn\'t a motion from Blender.'
 	end
 
 	local s_Action = s_Fields.action ~= nil and json.decode(s_Fields.action)
@@ -313,7 +313,7 @@ end
 ---@return boolean|nil ok, string|nil error
 function WeaponMotions:Submit(p_Operation, p_Request, p_Done)
 	if AssetCompiler == nil then
-		return nil, 'The server has no asset compiler.'
+		return nil, 'Rime isn\'t available on the server. Check the server log.'
 	end
 
 	return CompilerJobs:Submit(p_Operation, json.encode(p_Request), p_Done)
@@ -338,7 +338,7 @@ function WeaponMotions:Build(p_Weapon, p_Motions, p_Callback)
 		local s_Motion = self:Find(l_Entry.motion)
 
 		if s_Motion == nil then
-			return nil, 'The project does not have this motion.'
+			return nil, 'The project doesn\'t have this motion.'
 		end
 
 		table.insert(s_Choices, { controller = l_Entry.controller, action = s_Motion.handle })
@@ -347,7 +347,7 @@ function WeaponMotions:Build(p_Weapon, p_Motions, p_Callback)
 	return self:Submit('build_weapon_motions', { id = tostring(MathUtils:RandomGuid()):lower(), motions = s_Choices,
 		unlock = p_Weapon.instance, weapon = { kind = 'animation', subject = s_Path, character = CHARACTER } }, function(p_Result)
 		if p_Result.status ~= 200 then
-			p_Callback(nil, p_Result.message or 'Rime could not build the motions.')
+			p_Callback(nil, p_Result.message or 'Rime couldn\'t build the motions.')
 			return
 		end
 

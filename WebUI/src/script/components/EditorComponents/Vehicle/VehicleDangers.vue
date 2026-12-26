@@ -1,10 +1,12 @@
 <template>
 	<div>
 		<template v-if="effects.length">
-			<div class="section">Smoke and fire</div>
-			<div class="muted small">
-				The light smoke starts below 85 percent of the health and the heavy fire below 25 percent. This is the
-				same for every vehicle. The fire starts at "Burns below".
+			<div class="section">
+				<span
+					class="explained"
+					title='Light smoke starts below 85% health and heavy fire below 25%, on every vehicle. Fire starts at "Burns below".'
+					>Smoke and fire</span
+				>
 			</div>
 			<VehicleSettingRow
 				v-for="setting in effects"
@@ -137,7 +139,7 @@ export default class VehicleDangers extends Vue {
 			min: 0.1,
 			max: unbreakable,
 			special: { value: unbreakable, label: 'Everything' },
-			hint: 'The doors, windows and panels.',
+			hint: 'Doors, windows and panels.',
 			value: Number(value) / Number(stock),
 			stock: 1,
 			targets: states.map((state) => targetOf(state, 'Health')),
@@ -157,18 +159,18 @@ export default class VehicleDangers extends Vue {
 			kind: 'bool',
 			owner: this.owner,
 			field: 'IsLockable',
-			hint: 'All vehicles where this is on can also be marked with a laser.'
+			hint: 'If this is on, the vehicle can also be marked with a laser.'
 		});
 		const settings = [isLockable];
 		if (isLockable.value) {
 			settings.push(
 				this.lockSetting('VehicleLockableInfo.HeatSignature', 0.5, {
 					label: 'Heat-seeking missiles',
-					hint: 'The missiles against aircraft, such as the Stinger.'
+					hint: 'Missiles against aircraft, such as the Stinger.'
 				}),
 				this.lockSetting('VehicleLockableInfo.RadarSignature', 8, {
 					label: 'Radar missiles',
-					hint: 'The missiles against ground vehicles, such as the Javelin.'
+					hint: 'Missiles against ground vehicles, such as the Javelin.'
 				}),
 				fieldSetting({
 					label: 'A lock takes',
@@ -209,7 +211,7 @@ export default class VehicleDangers extends Vue {
 			min: 0,
 			max: 360,
 			special: { value: 360, label: 'Never' },
-			hint: 'A vehicle that drives slower goes over the mines of the enemy.',
+			hint: "A slower vehicle doesn't set off enemy mines.",
 			value: Number(value) * 3.6,
 			stock: Number(stock) * 3.6,
 			targets: [targetOf(this.owner, field)],

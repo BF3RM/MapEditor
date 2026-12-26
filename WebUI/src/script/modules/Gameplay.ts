@@ -255,7 +255,7 @@ onGameplayPush('copyErrors', ({ errors }: { errors: string[] }) =>
 );
 
 export function request<T = any>(op: string, args: Record<string, unknown> = {}): Promise<T> {
-	if (!inEngine) return Promise.reject(new Error('Open VeniceEditor in the game to read gameplay data'));
+	if (!inEngine) return Promise.reject(new Error('Open VeniceEditor in the game to use this'));
 	gameplay.busy++;
 	// No time limit: a change can wait for the server to read the weapon records, and it is applied then. Gameplay.lua
 	// answers every request that is still open when the level ends.
@@ -587,7 +587,7 @@ export async function settleGameplayEdits() {
 		await new Promise((resolve) => window.setTimeout(resolve, 50));
 		await settleServerEdits();
 	}
-	if (refusals.length > before) throw new Error('An edit was not stored: ' + refusals.pop());
+	if (refusals.length > before) throw new Error("A change wasn't saved: " + refusals.pop());
 }
 
 // The values that an undo or a redo of an op writes.
@@ -696,7 +696,7 @@ export async function requestAnswer(key: string, op: string, args: Record<string
 		const reply = await request(op, args);
 		if (reply.report) return reply;
 		const noAnswer = new Promise<never>((_, reject) => {
-			setTimeout(() => reject(new Error('The server did not answer. Try again.')), answerTimeout);
+			setTimeout(() => reject(new Error("The server didn't answer. Try again.")), answerTimeout);
 		});
 		const result = await Promise.race([pushed, noAnswer]);
 		if (result.error) throw new Error(result.error);
@@ -815,7 +815,7 @@ async function getInstalled(item: ObjectItem): Promise<RecordRef> {
 	clearError(newItem);
 	try {
 		const { blueprint } = await window.vext.request('GetObject', { item, place: true }, 0);
-		if (!blueprint) throw new Error('This level cannot have this vehicle.');
+		if (!blueprint) throw new Error("This level can't have this vehicle.");
 		return { partition: blueprint.partitionGuid, instance: blueprint.instanceGuid };
 	} catch (error) {
 		showError(error, newItem);

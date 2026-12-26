@@ -115,7 +115,7 @@ export async function readMotions(document: WeaponDocumentState) {
 		const actions = report.weapons.length ? weaponActions(report, report.weapons[0]) : [];
 		Vue.set(motions.game, path, Object.freeze({ report, actions }));
 	} catch (error) {
-		Vue.set(motions.errors, guid, 'Could not read the motions: ' + (error as Error).message);
+		Vue.set(motions.errors, guid, "Couldn't read the motions: " + (error as Error).message);
 	}
 }
 
@@ -245,7 +245,7 @@ export async function renewMotions(onWeapon: (name: string) => void) {
 		for (const { weapon, path, name, motions: used } of asList<any>(weapons)) {
 			onWeapon(name);
 			const built = await build(weapon, asList<UsedMotion>(used)).catch((error) => {
-				throw new Error('The motions of ' + name + ' could not be built again. ' + error.message);
+				throw new Error('The motions of ' + name + " couldn't be built again. " + error.message);
 			});
 			const args = { kind: 'weapon', path, weapon, package: built.package };
 			await runOp('Build motions again: ' + name, 'assignWeaponMotions', args);
@@ -301,7 +301,7 @@ async function changeMotions(document: WeaponDocumentState, chosen: UsedMotion[]
 	try {
 		Vue.set(motions.warnings, guid, await useMotions(document, used, name, links));
 	} catch (error) {
-		Vue.set(motions.errors, guid, 'The motion was not changed. ' + (error as Error).message);
+		Vue.set(motions.errors, guid, "The motion wasn't changed. " + (error as Error).message);
 	} finally {
 		Vue.delete(motions.building, guid);
 	}

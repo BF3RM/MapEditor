@@ -133,7 +133,7 @@ function VehicleRecords:Blueprint(p_Vehicle)
 	local s_Blueprint = p_Vehicle ~= nil and EbxEdits.Find(p_Vehicle) or nil
 
 	if s_Blueprint == nil or not s_Blueprint:Is('VehicleBlueprint') then
-		return nil, 'This level does not have this vehicle.'
+		return nil, 'This level doesn\'t have this vehicle.'
 	elseif GameplayEdits.m_Undone[m_Guid(s_Blueprint)] ~= nil then
 		return nil, GameplayEdits.REMOVED_ERROR
 	end
@@ -327,7 +327,7 @@ function VehicleRecords:Refusal(p_Target, p_Field, p_Value)
 		s_Partition ~= nil and s_Partition.primaryInstance ~= nil and EbxEdits.Reference(s_Partition.primaryInstance)
 	local s_Seats = s_Vehicle and self:Blueprint(s_Vehicle) ~= nil and self:Records(s_Vehicle, 'EntryComponentData') or {}
 
-	return s_Seats[1] ~= nil and s_Seats[1].instance == s_Seat and 'A vehicle cannot be without its first seat.' or nil
+	return s_Seats[1] ~= nil and s_Seats[1].instance == s_Seat and 'You can\'t remove the first seat.' or nil
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -507,9 +507,9 @@ function VehicleRecords:Waits()
 	if s_Refusal ~= nil or self.m_Exchange == nil then
 		return s_Refusal
 	elseif not self.m_Exchange.isSent then
-		return 'The vehicles are being exchanged. Try again.'
+		return 'The vehicles are changing. Try again in a moment.'
 	elseif next(self.m_Exchange.held) ~= nil then
-		return 'The last shots and wrecks of the old vehicle must end first.'
+		return 'Wait until the shots and wrecks of the old vehicle are gone.'
 	end
 
 	for _, l_Player in pairs(PlayerManager:GetPlayers()) do
@@ -777,7 +777,7 @@ function VehicleRecords:ForPlace(p_Vehicle)
 	local s_Vehicle, s_Error = self:Blueprint(p_Vehicle)
 
 	if s_Vehicle ~= nil and not m_KnowsArmor(VehicleEntityData(s_Vehicle.object)) then
-		return nil, 'Weapons do nothing to this vehicle in this level. Duplicate it, and place the copy.'
+		return nil, 'Weapons can\'t damage this vehicle in this level. Duplicate it and place the copy.'
 	end
 
 	local s_Refusal = s_Vehicle ~= nil and VehicleUpgrades:RefusalFor(s_Vehicle) or nil
@@ -941,7 +941,7 @@ end
 ---@return table|nil result, string|nil error
 function VehicleRecords:RemovePlace(p_Op, p_Args)
 	if GameplayEdits:EntryOf(p_Args.place.instance:lower()) == nil then
-		return nil, 'Only a place that you added can be removed.'
+		return nil, 'You can only remove places that you added.'
 	end
 
 	return self:SetPlaces(p_Op, { p_Args.place }, { Excluded = true })
@@ -1043,7 +1043,7 @@ function VehicleRecords:Narrow(p_Op, p_Args)
 	local s_Places = p_Args.places
 
 	if GameplayEdits:EntryOf(s_Stock) ~= nil then
-		return nil, 'This is a vehicle of your own already. Duplicate it.'
+		return nil, 'This is already your own vehicle. Duplicate it.'
 	end
 
 	if s_Places == nil then

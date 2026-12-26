@@ -15,7 +15,7 @@
 				<VehicleGunPicker
 					:key="'other ' + guidOf(gun.owner)"
 					:document="document"
-					label="Another gun ..."
+					label="Another gun..."
 					@take="replaceGun(row, gun, $event)"
 				/>
 				<div class="line">
@@ -25,7 +25,7 @@
 		</div>
 		<VehicleGunPicker
 			:document="document"
-			:label="guns.length ? 'Add a second gun ...' : 'Add a gun ...'"
+			:label="guns.length ? 'Add a second gun...' : 'Add a gun...'"
 			:asks-use="guns.length > 0"
 			@take="add"
 		/>

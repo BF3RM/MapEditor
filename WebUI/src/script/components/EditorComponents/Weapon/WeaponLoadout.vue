@@ -22,6 +22,7 @@
 			</div>
 			<FilePicker
 				label="Picture"
+				hint="256 x 64 pixels works best."
 				folder="images"
 				:current="pictureName"
 				:value="menu.image ? '' : menu.picture ? menu.picture.instance : 'source'"
@@ -30,15 +31,13 @@
 				@input="setPicture"
 				@file="setMenu({ picture: undefined, image: $event })"
 			/>
-			<div v-if="menu.image" class="muted">
-				The built mod shows this file, best with 256 x 64 pixels. Here you see the picture of {{ sourceName }}.
-			</div>
+			<div v-if="menu.image" class="muted">You only see your picture in the built mod.</div>
 		</template>
 
 		<div class="section">Loadouts</div>
 		<div v-if="error" class="note">{{ error }}</div>
 		<div v-else-if="loaded && !assigned.length" class="muted">
-			In no loadout of this mode. Players cannot choose it in the deployment screen.
+			Players can't choose this weapon yet. Add it to a loadout.
 		</div>
 		<div v-for="item in assigned" :key="item.id" class="line">
 			<div class="grow">{{ item.label }}</div>
@@ -61,11 +60,10 @@
 				<div class="label">Choice</div>
 				<SelectMenu class="grow" :value="replaced" :options="replaceOptions" @input="replaced = $event" />
 			</div>
-			<div v-if="mustReplace" class="muted">The game's menu has no list for this slot.</div>
+			<div v-if="mustReplace" class="muted">The deployment screen has no list for this slot.</div>
 			<div class="muted">{{ affected }}</div>
 			<div v-if="shiftsGadgets" class="note">
-				Players who saved a gadget for this class can get another one, because the game saves its position in
-				the list.
+				Players with a saved gadget may get a different one, because the game saves its place in the list.
 			</div>
 			<div class="line">
 				<div class="button primary" :class="{ off: isAssigned }" @click="assign">
@@ -269,7 +267,7 @@ export default class WeaponLoadout extends Vue {
 			this.loaded = true;
 			this.error = '';
 		} catch (error) {
-			this.error = 'Could not read the loadouts: ' + errorText(error);
+			this.error = "Couldn't read the loadouts: " + errorText(error);
 		}
 	}
 

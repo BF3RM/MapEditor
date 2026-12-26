@@ -1,7 +1,7 @@
 <template>
 	<div>
 		<div class="sentence">{{ sentence }}</div>
-		<div v-if="tie" class="muted small">A built mod of this project works only on this map, because {{ tie }}.</div>
+		<div v-if="tie" class="muted small">The mod will only work in this level, because {{ tie }}.</div>
 		<VehicleHandlingRow v-for="item in main" :key="item.id" :document="document" :item="item" />
 		<div class="section">{{ source ? 'Changed from the ' + source.name : 'Changed' }}</div>
 		<div v-if="!changes.length" class="muted small">Nothing yet.</div>
@@ -10,7 +10,7 @@
 			<span class="link restore" :title="'Go back to ' + change.was" @click.stop="change.restore">Restore</span>
 		</div>
 		<div v-if="changes.length > 1" class="line">
-			<div class="button" title="Go back to the original in everything" @click="restoreAll">Restore all</div>
+			<div class="button" @click="restoreAll">Restore all</div>
 		</div>
 	</div>
 </template>
@@ -40,9 +40,9 @@ export default class VehicleSummary extends Vue {
 
 	// What makes the project one for this map.
 	get tie() {
-		if ((vehiclePlaces.places || []).some(({ isAdded }) => isAdded)) return 'it has new places of vehicles';
+		if ((vehiclePlaces.places || []).some(({ isAdded }) => isAdded)) return 'you added places for vehicles';
 		const isPlaced = gameplay.changes.some(({ scope }) => scope === 'placement');
-		return isPlaced ? 'places of vehicles have changed' : '';
+		return isPlaced ? 'you changed places of vehicles' : '';
 	}
 
 	get source() {

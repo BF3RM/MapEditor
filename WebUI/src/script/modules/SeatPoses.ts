@@ -93,7 +93,7 @@ onGameplayPush('seatPoses', () => {
 
 export function removeSeatPose(row: GameplayRow, seat: RecordRef) {
 	Vue.delete(seatPoses.errors, recordKey(seat));
-	return runOp('Use the pose of the game', 'setSeatPose', { ...itemArgs(row), seat }).catch(() => undefined);
+	return runOp('Use the original pose', 'setSeatPose', { ...itemArgs(row), seat }).catch(() => undefined);
 }
 
 export function readGamePoses() {

@@ -143,7 +143,7 @@ local function m_ParseField(p_Field)
 		local s_Name, s_Indices = l_Segment:match('^([%a_][%w_]*)(.*)$')
 
 		if s_Name == nil then
-			return nil, "'" .. p_Field .. "' is not a field path"
+			return nil, "'" .. p_Field .. "' isn't a field path"
 		end
 
 		table.insert(s_Path, firstToLower(s_Name))
@@ -154,7 +154,7 @@ local function m_ParseField(p_Field)
 		end)
 
 		if s_Rest ~= '' then
-			return nil, "'" .. p_Field .. "' is not a field path"
+			return nil, "'" .. p_Field .. "' isn't a field path"
 		end
 	end
 
@@ -250,12 +250,12 @@ function GameplayEdits:ResolveTarget(p_Partition, p_Instance, p_Field)
 	local s_Container = self:BaseContainer(p_Partition, p_Instance)
 
 	if s_Container == nil then
-		return nil, 'instance ' .. tostring(p_Instance) .. ' is not loaded'
+		return nil, 'instance ' .. tostring(p_Instance) .. ' isn\'t loaded'
 	end
 
 	-- A vehicle that is made again has new connections.
 	if s_Container:Is('Blueprint') and not (s_Container:Is('VehicleBlueprint') and CONNECTIONS[p_Field]) then
-		return nil, 'blueprint fields are not editable here: edit the data it points at'
+		return nil, 'blueprint fields aren\'t editable here: edit the data it points at'
 	end
 
 	local s_Path, s_PathError = m_ParseField(p_Field)
@@ -291,7 +291,7 @@ function GameplayEdits:LevelProblem(p_Resolved)
 	end
 
 	if p_Resolved.container:Is('ReferenceObjectData') then
-		return 'select this object in the level to edit it'
+		return 'Select this object in the level to edit it.'
 	end
 
 	if tostring(p_Resolved.target.owner.instanceGuid) ~= tostring(p_Resolved.container.instanceGuid) then
@@ -299,7 +299,7 @@ function GameplayEdits:LevelProblem(p_Resolved)
 	end
 
 	if p_Resolved.target.typeInfo.name == 'LinearTransform' then
-		return 'transforms of level entities are not editable yet'
+		return 'Objects of the level can\'t be moved here.'
 	end
 
 	return nil
@@ -379,7 +379,7 @@ function GameplayEdits:WriteLive(p_Target, p_Field, p_Value, p_Id)
 	local s_Container = m_Find(p_Target.partition, p_Target.instance)
 
 	if s_Container == nil then
-		return false, 'instance ' .. tostring(p_Target.instance) .. ' is not loaded'
+		return false, 'instance ' .. tostring(p_Target.instance) .. ' isn\'t loaded'
 	end
 
 	VehicleRecords:BeforeWrite(s_Container, m_ParseField(p_Field))
@@ -413,7 +413,7 @@ function GameplayEdits:CurrentValue(p_Target, p_Field)
 	local s_Path, s_Error = m_ParseField(p_Field)
 
 	if s_Container == nil then
-		return nil, 'instance ' .. tostring(p_Target.instance) .. ' is not loaded'
+		return nil, 'instance ' .. tostring(p_Target.instance) .. ' isn\'t loaded'
 	elseif s_Path == nil then
 		return nil, s_Error
 	end
@@ -956,7 +956,7 @@ local function m_Normalize(p_Target, p_Value)
 			if s_Element == nil then
 				return nil, 'element ' .. i .. ': ' .. tostring(s_Error)
 			elseif EbxEdits.IsNullReference(s_Element) then
-				return nil, 'an empty reference cannot be added to a list'
+				return nil, 'an empty reference can\'t be added to a list'
 			end
 
 			s_List[i] = s_Element
@@ -1236,7 +1236,7 @@ function GameplayEdits:CopyEntry(p_Target, p_Name, p_Owner, p_Author, p_IsReplac
 	local s_Source = m_Find(p_Target.partition, p_Target.instance)
 
 	if s_Source == nil or s_Source.isLazyLoaded then
-		return nil, 'instance ' .. tostring(p_Target.instance) .. ' is not loaded'
+		return nil, 'instance ' .. tostring(p_Target.instance) .. ' isn\'t loaded'
 	end
 
 	s_Source = EbxEdits.Typed(s_Source)
@@ -1414,7 +1414,7 @@ function GameplayEdits:WeaponEntry(p_Args, p_Author)
 	local s_Firing = s_Weapon.weaponFiring
 
 	if s_Firing == nil or WeaponFiringData(s_Firing).primaryFire == nil then
-		return nil, s_Unlock.name .. ' does not fire, so it cannot be the start of a new weapon'
+		return nil, s_Unlock.name .. ' doesn\'t fire, so you can\'t make a new weapon from it'
 	end
 
 	s_Firing = WeaponFiringData(s_Firing)
@@ -1652,13 +1652,13 @@ function GameplayEdits:FindUnlock(p_Args)
 	local s_Unlock = m_Find(p_Args.partition, p_Args.instance)
 
 	if s_Unlock == nil or not s_Unlock:Is('SoldierWeaponUnlockAsset') then
-		return nil, 'instance ' .. tostring(p_Args.instance) .. ' is not a loaded weapon unlock'
+		return nil, 'instance ' .. tostring(p_Args.instance) .. ' isn\'t a loaded weapon unlock'
 	end
 
 	s_Unlock = SoldierWeaponUnlockAsset(s_Unlock)
 
 	if s_Unlock.weapon == nil or s_Unlock.weapon.isLazyLoaded then
-		return nil, 'the weapon of ' .. s_Unlock.name .. ' is not loaded in this level'
+		return nil, 'the weapon of ' .. s_Unlock.name .. ' isn\'t loaded in this level'
 	end
 
 	return s_Unlock
@@ -1680,7 +1680,7 @@ function GameplayEdits:FindWeapon(p_Args)
 		local s_Attachment = m_Find(l_Attachment.partition, l_Attachment.instance)
 
 		if s_Attachment == nil or not s_Attachment:Is('UnlockAssetBase') then
-			return nil, 'instance ' .. tostring(l_Attachment.instance) .. ' is not a loaded attachment'
+			return nil, 'instance ' .. tostring(l_Attachment.instance) .. ' isn\'t a loaded attachment'
 		end
 
 		table.insert(s_Attachments, EbxEdits.Typed(s_Attachment))
@@ -2003,7 +2003,7 @@ function GameplayEdits:Set(p_Steps, p_Undo)
 	-- The states come back from a client: each must be the state of its own field.
 	for _, l_Step in ipairs(p_Steps) do
 		if l_Step.duplicate == nil and not (m_IsStateOf(l_Step.id, l_Step.before) and m_IsStateOf(l_Step.id, l_Step.after)) then
-			return 'a step does not match its field'
+			return 'a step doesn\'t match its field'
 		end
 	end
 
@@ -2030,7 +2030,7 @@ function GameplayEdits:Read(p_Targets)
 		local s_Resolved = nil
 
 		if s_Container == nil then
-			s_Error = 'instance ' .. tostring(l_Target.instance) .. ' is not loaded'
+			s_Error = 'instance ' .. tostring(l_Target.instance) .. ' isn\'t loaded'
 		elseif s_Path ~= nil then
 			s_Resolved, s_Error = EbxEdits.Resolve(s_Container, s_Path)
 		end
@@ -2134,7 +2134,7 @@ function GameplayEdits:RegisterOps()
 				local s_Item = p_Args[p_Args.scope]
 
 				if s_Item == nil then
-					return nil, 'this ' .. p_Args.scope .. ' cannot be edited by itself: this level does not have it'
+					return nil, 'this ' .. p_Args.scope .. ' can\'t be edited by itself: this level doesn\'t have it'
 				end
 
 				s_Target, s_Error = p_Op:Own(s_Item, l_Edit)
@@ -2267,7 +2267,7 @@ end
 ---@return table|nil result, string|nil error
 function GameplayEdits:Request(p_Player, p_Args)
 	if p_Player == nil or not ServerTransactionManager:IsPlayerReady(p_Player) then
-		return nil, 'only a loaded editor client can edit gameplay data'
+		return nil, 'Wait until the editor has loaded.'
 	end
 
 	if not READ_OPS[p_Args.op] and BuildTest:IsActive() then
@@ -2306,7 +2306,7 @@ function GameplayEdits:Request(p_Player, p_Args)
 		s_Op:Revert()
 		self:Flush()
 
-		return nil, m_FirstLine(s_Error or 'the server could not do this')
+		return nil, m_FirstLine(s_Error or 'The server couldn\'t do this.')
 	end
 
 	self:Flush()
@@ -2514,7 +2514,7 @@ function GameplayEdits:Reconcile(p_Change)
 			local s_Ok, s_WriteError = self:WriteLive(p_Change, p_Change.field, p_Change.value, p_Change.id)
 
 			if not s_Ok then
-				p_Change.conflict = 'Could not apply: ' .. tostring(s_WriteError)
+				p_Change.conflict = 'Couldn\'t apply: ' .. tostring(s_WriteError)
 				s_Problem = p_Change.label .. ': ' .. tostring(s_WriteError)
 			end
 		end
@@ -2555,7 +2555,7 @@ function GameplayEdits:MakeAllCopies()
 		local s_IsAbsent = s_Source.instance ~= nil and EbxEdits.Find(s_Source) == nil
 
 		if s_IsAbsent then
-			p_Why = 'this level does not have what it was made from'
+			p_Why = 'this level doesn\'t have what it was made from'
 			m_Logger:Warning(s_Item.label .. ': ' .. p_Why)
 		else
 			m_Logger:Error(p_Entry.label .. ': ' .. p_Why)

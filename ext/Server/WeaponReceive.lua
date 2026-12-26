@@ -90,7 +90,7 @@ function WeaponReceive:WeaponFor(p_Player, p_Blueprint)
 		return self.m_Open[p_Player.name]
 	end
 
-	return nil, 'Open the weapon that this is for in VeniceEditor, then send again. For a new weapon, open Gameplay, Weapons and press New weapon.'
+	return nil, 'Open the weapon in VeniceEditor, then send again. For a new weapon, open Gameplay, Weapons and press New weapon.'
 end
 
 ---Blender sends the SHA-256 of a model or a motion in place of it first.
@@ -121,10 +121,10 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 	local s_Actions = s_Fields and AssetCompiler:JsonItems(s_Fields.actions or '[]')
 
 	if s_Models == nil or s_Actions == nil or s_Fields.weapon == nil then
-		s_Refuse(400, 'This is not a weapon file from Blender.')
+		s_Refuse(400, 'This isn\'t a weapon file from Blender.')
 		return
 	elseif tonumber(s_Fields.version) ~= self.VERSION then
-		s_Refuse(409, 'The Blender add-on and VeniceEditor on the server are not from the same version of VU. Install both from the same version.')
+		s_Refuse(409, 'The Blender add-on and the server have different VU versions. Install the same version of both.')
 		return
 	elseif #s_Models + #s_Actions == 0 then
 		-- Blender could not read the motions after it sent the models.
@@ -169,7 +169,7 @@ function WeaponReceive:Receive(p_Player, p_Body, p_Answer)
 
 	for _, l_Key in ipairs(s_Fields.sceneModels and json.decode(s_Fields.sceneModels) or {}) do
 		if s_Received == nil or s_Received.models[l_Key] == nil then
-			s_File.remarks = { 'VeniceEditor does not have all of your models yet. Press Send to VeniceEditor in Blender to send them.' }
+			s_File.remarks = { 'Some models are missing. Press Send to VeniceEditor in Blender to send them.' }
 		end
 	end
 
@@ -268,7 +268,7 @@ function WeaponReceive:Continue(p_File, p_Step)
 		-- Blender waits for an answer, and the client forwards no other request before it.
 		if not s_Ok then
 			m_Logger:Error('Could not use a file from Blender: ' .. tostring(s_Error))
-			self:Fail(p_File, 500, 'The server could not use the file. Check the server log.')
+			self:Fail(p_File, 500, 'The server couldn\'t use the file. Check the server log.')
 		end
 	end)
 end
@@ -470,7 +470,7 @@ function WeaponReceive:FindActions(p_File, p_Before, p_After)
 
 		if s_IsUsed[l_Motion.key] then
 			if s_HasOtherAction then
-				table.insert(p_File.errors, 'Motions: ' .. l_Motion.name .. ' keeps the action that it has in VeniceEditor. Change it there.')
+				table.insert(p_File.errors, 'Motions: ' .. l_Motion.name .. ' keeps its action from VeniceEditor. Change it there.')
 			end
 		elseif s_Entry == nil or s_Entry.open or s_HasOtherAction then
 			table.insert(s_New, l_Motion)
@@ -970,7 +970,7 @@ function WeaponReceive:Use(p_Op, p_Args)
 			if s_Unlock ~= nil then
 				table.insert(s_Result.attachments, s_Unlock.instance)
 			elseif s_Ok then
-				table.insert(s_File.errors, l_Model.name .. ': this weapon does not have the attachment that was picked in Blender.')
+				table.insert(s_File.errors, l_Model.name .. ': this weapon doesn\'t have the attachment that was picked in Blender.')
 			end
 
 			table.insert(s_Unlock ~= nil and s_Result.used or s_Result.unusedModels, s_Unlock ~= nil and s_Asked.name or l_Model.name)

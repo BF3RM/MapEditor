@@ -96,7 +96,7 @@ const viewFields: VehicleGunField[] = [
 		id: 'shakeUp',
 		label: 'View kicks up, at most',
 		field: 'FireLogic.Recoil.MaxRecoilAngleX',
-		hint: 'Each shot shakes the view of the seat by a random angle. The aim of the gun stays.'
+		hint: "Each shot shakes the player's view by a random angle. The gun still aims at the same place."
 	},
 	{ ...recoil, id: 'shakeDown', label: 'View kicks up, at least', field: 'FireLogic.Recoil.MinRecoilAngleX' }
 ];
@@ -121,7 +121,7 @@ const heatFields: VehicleGunField[] = [
 		step: 0.05,
 		min: 0,
 		max: 100,
-		hint: 'The part of its heat that the gun loses each second, when 1 is too hot.'
+		hint: "Heat that the gun loses each second. At 1 it's too hot."
 	},
 	{
 		id: 'penalty',
@@ -142,7 +142,7 @@ const heatFields: VehicleGunField[] = [
 		step: 0.05,
 		min: 0,
 		max: 1,
-		hint: 'The heat, from 0 to 1, that a gun that was too hot must fall below.'
+		hint: 'After it got too hot, it fires again below this heat (0 to 1).'
 	}
 ];
 
@@ -214,7 +214,7 @@ function heatNote(primary: Owner) {
 	const shots = Math.ceil((1 - cooled) / (heat - cooled));
 	const wait = value('OverHeat.OverHeatPenaltyTime') + (1 - value('OverHeat.OverHeatThreshold')) / drop;
 	const time = shortNumber((shots - 1) * between);
-	return `Fires ${shots} shots in ${time} s, then waits ${drop ? shortNumber(wait) + ' s' : 'for ever'}.`;
+	return `Fires ${shots} shots in ${time} s, then waits ${drop ? shortNumber(wait) + ' s' : 'forever'}.`;
 }
 
 // The heat of a shot as the number of shots that make the gun too hot.
@@ -231,7 +231,7 @@ function heatSetting({ primary }: GunRecords): GunSetting[] {
 		min: 1,
 		max: 1000,
 		special: { value: 0, label: 'Never' },
-		hint: 'In a row. The gun cools between shots, so it takes more shots at a slow rate.'
+		hint: 'Without a pause. A slow gun cools between shots, so it can fire more.'
 	});
 	return [
 		{
@@ -291,7 +291,7 @@ export function gunWarnings(records: GunRecords) {
 		launchVelocity((field) => currentValue(primary, field))
 	);
 	if (values('mode') === fireModes.burst && values('capacity') < 0) {
-		warnings.push('It does not fire. A burst needs a number for Rounds loaded.');
+		warnings.push("It doesn't fire. Set Rounds loaded for a burst.");
 	}
 	return warnings;
 }

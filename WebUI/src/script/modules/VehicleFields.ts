@@ -328,7 +328,7 @@ export function handlingSettings(model: VehicleModel): VehicleSetting[] {
 			step: 50,
 			min: 50,
 			max: 60000,
-			hint: 'The weight that the game uses. It is lower than that of the real vehicle.'
+			hint: 'The game uses lower weights than real vehicles have.'
 		})
 	];
 	// The rest decides how it hovers, and the settings of the page write it.
@@ -342,12 +342,12 @@ export function handlingSettings(model: VehicleModel): VehicleSetting[] {
 			max: 5
 		}),
 		sameSetting([config.owner], 'CenterOfMass.y', {
-			label: 'Centre of weight',
+			label: 'Center of weight',
 			unit: 'm up',
 			step: 0.05,
 			min: -3,
 			max: 3,
-			hint: 'Lower rolls over less.'
+			hint: 'Lower values make it roll over less.'
 		})
 	);
 	if (wheels.length && hasField(wheels[0], 'Spring.Stiffness')) {
@@ -477,7 +477,7 @@ export function placeSettings(row: GameplayRow): VehicleSetting[] {
 	if (lasts) {
 		stays.special = { value: 0, label: `As usual, ${lasts} s` };
 		const wreck = Number(stays.value) || lasts;
-		back.note = `About ${wreck + Number(back.value)} s after it was destroyed, because its wreck stays ${wreck} s.`;
+		back.note = `About ${wreck + Number(back.value)} s after it was destroyed. Its wreck stays for ${wreck} s.`;
 	}
 	return [sideSetting(row, places), ...settings];
 }

@@ -51,14 +51,14 @@ local function m_Round(p_Target)
 	local s_Root = type(p_Target) == 'table' and EbxEdits.Find(p_Target) or nil
 
 	if s_Root == nil then
-		return nil, 'This ammunition is not loaded in the level.'
+		return nil, 'This ammunition isn\'t loaded in the level.'
 	end
 
 	local s_Blueprint = s_Root:Is('ProjectileBlueprint') and ProjectileBlueprint(s_Root) or nil
 	local s_Data = s_Blueprint and s_Blueprint.object or s_Root
 
 	if not ROUND_TYPES[s_Data.typeInfo.name] then
-		return nil, 'A weapon cannot fire a ' .. s_Data.typeInfo.name .. ' as ammunition.'
+		return nil, 'A weapon can\'t fire a ' .. s_Data.typeInfo.name .. ' as ammunition.'
 	end
 
 	return { blueprint = s_Blueprint and EbxEdits.Reference(s_Blueprint) or EbxEdits.NULL_REFERENCE, data = EbxEdits.Reference(s_Data) }
@@ -119,7 +119,7 @@ function WeaponAmmunition:Create(p_Op, p_Args)
 
 	if s_Template ~= nil then
 		s_Source = m_Round(s_Template.source)
-		s_SourceError = 'The ' .. s_Template.name .. ' it starts from is not in this level. Copy a round of this level instead.'
+		s_SourceError = 'The ' .. s_Template.name .. ' it starts from isn\'t in this level. Copy ammunition of this level instead.'
 	else
 		s_Source, s_SourceError = m_RoundOfShot(p_Op, p_Args.shot)
 	end

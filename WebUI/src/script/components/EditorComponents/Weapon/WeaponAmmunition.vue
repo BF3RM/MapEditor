@@ -1,5 +1,5 @@
 <template>
-	<div v-if="!projectile" class="muted">The ammunition of this weapon is not loaded.</div>
+	<div v-if="!projectile" class="muted">This weapon's ammunition isn't loaded.</div>
 	<div v-else>
 		<template v-if="ownRound">
 			<div class="line">
@@ -39,13 +39,11 @@
 				:current="modelName"
 				:value="keyOf('Mesh')"
 				:options="modelOptions"
-				note="To use your own model, send it from the Weapon panel in Blender while this weapon is open."
+				note="To use your own model, keep this weapon open and send the model from the Weapon panel in Blender."
+				hint="Only the center of the model hits things. Its size doesn't matter."
 				@open="readModels"
 				@input="setModel"
 			/>
-			<div v-if="type !== 'bullet' || hasModel" class="muted text">
-				It hits where the centre of the model is. The size of the model does not count.
-			</div>
 		</template>
 
 		<template v-for="group in groups">
@@ -176,13 +174,13 @@ export default class WeaponAmmunition extends Vue {
 		);
 		if (!choices.length) return '';
 		const list = choices.map((item) => [item.label, ownAmmunition(item)].filter(Boolean).join(', ')).join(' / ');
-		return `Players can also choose: ${list}. Change them or switch them off in Attachments.`;
+		return `Players can also choose: ${list}. Change them or turn them off in Attachments.`;
 	}
 
 	get previewed() {
 		const supplier = this.document.effective?.records.projectile.attachment;
 		if (!supplier || supplier.isAlwaysOn) return '';
-		return `${supplier.label} is previewed, so the chart shows its ammunition.`;
+		return `The chart shows the ammunition of ${supplier.label}, which is previewed.`;
 	}
 
 	get sharing() {
@@ -227,10 +225,6 @@ export default class WeaponAmmunition extends Vue {
 
 	get hasMesh() {
 		return !!fieldAt(this.projectile!.instance, 'Mesh');
-	}
-
-	get hasModel() {
-		return !!referenceAt(this.projectile!, 'Mesh');
 	}
 
 	get canExplode() {

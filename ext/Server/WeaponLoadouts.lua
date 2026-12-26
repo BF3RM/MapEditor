@@ -184,7 +184,7 @@ function WeaponLoadouts:Unassign(p_Op, p_Args)
 	local s_Index = p_Op:Find(p_Args.part, CHOICES, p_Args.weapon)
 
 	if s_Index == nil then
-		return nil, 'This weapon is not a choice in that slot.'
+		return nil, 'This weapon isn\'t a choice in that slot.'
 	end
 
 	return p_Op:Remove(p_Args.part, CHOICES, s_Index)
