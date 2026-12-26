@@ -39,6 +39,14 @@ export function isStructuralNode(node: any): node is IStructuralNode {
 	return !!node && typeof node === 'object' && (node.op === 'add' || node.op === 'remove');
 }
 
+/**
+ * Does this node carry a value of its own? A printable type, a new target of a reference (`ref`), or an enum: its
+ * type is the name of the enum, and its value a number instead of the next node.
+ */
+function isValueNode(node: any, isPrintable: (type: any) => boolean): boolean {
+	return isPrintable(node.type) || node.ref === true || typeof node.value === 'number';
+}
+
 /** Walk a chain to its terminal op node, or null when it ends in a value leaf. */
 export function structuralLeaf(chain: any): IStructuralNode | null {
 	let node = chain;
@@ -70,7 +78,7 @@ export function chainPath(chain: any, isPrintable: (type: any) => boolean): stri
 		if (isStructuralNode(node)) {
 			return parts.join('.') + structuralSuffix(node);
 		}
-		if (isPrintable(node.type) || node.ref === true) {
+		if (isValueNode(node, isPrintable)) {
 			break;
 		}
 		node = node.value;
@@ -100,14 +108,14 @@ export function overridesByPath<T>(
 }
 
 /**
- * The node a value chain ends in: one with a printable value, or one that points a field at another
+ * The node a value chain ends in: one with a value (an enum too), or one that points a field at another
  * instance (`ref`, value = {partitionGuid, instanceGuid}). null for a chain that has neither.
  */
 export function valueLeaf(chain: any, isPrintable: (type: any) => boolean): any {
 	let node = chain;
 	let guard = 0;
 	while (node && typeof node === 'object' && guard++ < 64) {
-		if (isPrintable(node.type) || node.ref === true) {
+		if (isValueNode(node, isPrintable)) {
 			return node;
 		}
 		node = node.value;
@@ -125,7 +133,7 @@ export function revertValueChain(node: any, isPrintable: (type: any) => boolean)
 	if (!node || typeof node !== 'object') {
 		return node;
 	}
-	if (isPrintable(node.type) || node.ref === true) {
+	if (isValueNode(node, isPrintable)) {
 		return { ...node, value: node.oldValue };
 	}
 	return { ...node, value: revertValueChain(node.value, isPrintable) };
@@ -141,7 +149,7 @@ export function mergeOverride(out: any, override: any, isPrintable: (type: any) 
 		return;
 	}
 	const special = isStructuralNode(override) || override.ref === true;
-	if (!special && isPrintable(override.type)) {
+	if (!special && isValueNode(override, isPrintable)) {
 		out[override.field] = override.value;
 		return;
 	}
