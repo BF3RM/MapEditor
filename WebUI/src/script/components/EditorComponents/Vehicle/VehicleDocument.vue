@@ -1,5 +1,5 @@
 <template>
-	<div class="vehicle-document">
+	<div class="vehicle-document document">
 		<div class="toolbar">
 			<div class="button" title="All vehicles" @click="openGameplay('vehicle')">All</div>
 			<strong class="name" :title="row.name">{{ row.name }}</strong>
@@ -297,53 +297,16 @@ export default class VehicleDocument extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import '../controls';
+@import '../Gameplay/document';
 
-.vehicle-document {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	flex: 1 1 auto;
-	min-height: 0;
-	color: #d4d8dd;
-}
-.toolbar {
-	flex: 0 0 36px;
-	display: flex;
-	align-items: center;
-	padding: 0 8px;
-	border-bottom: 1px solid #15181b;
-}
-.toolbar > .button {
-	margin-right: 4px;
-}
 .name {
-	flex: 0 1 auto;
-	min-width: 0;
-	margin: 0 8px 0 6px;
-	font-size: 14px;
-	color: #f2f6fb;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.link {
-	color: #8d96a0;
-	cursor: pointer;
-}
-.link:hover {
-	color: #65b5ed;
+	margin-left: 6px;
 }
 .reach {
 	flex: 0 1 220px;
 	min-width: 120px;
 	margin-right: 6px;
 	color: #f2b354;
-}
-.body {
-	flex: 1 1 auto;
-	display: flex;
-	min-height: 0;
 }
 .left {
 	flex: 0 0 250px;
@@ -361,20 +324,5 @@ export default class VehicleDocument extends Vue {
 	flex: 0 0 auto;
 	padding: 6px 10px;
 	font-size: 12px;
-}
-.middle {
-	flex: 1 1 auto;
-	display: flex;
-	flex-direction: column;
-	min-width: 0;
-}
-.preview {
-	flex: 1 1 auto;
-	padding: 0 8px;
-}
-.lower {
-	flex: 0 0 216px;
-	border-top: 1px solid #15181b;
-	overflow: hidden;
 }
 </style>

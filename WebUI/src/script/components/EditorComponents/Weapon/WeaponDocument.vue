@@ -1,5 +1,5 @@
 <template>
-	<div class="weapon-document">
+	<div class="weapon-document document">
 		<div class="toolbar">
 			<strong class="name">{{ asset.row.name }}</strong>
 			<span v-if="asset.row.source" class="link" @click="openSource">from {{ asset.row.source.name }}</span>
@@ -217,57 +217,11 @@ export default class WeaponDocument extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@import '../controls';
+@import '../Gameplay/document';
 
-.weapon-document {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	flex: 1 1 auto;
-	min-height: 0;
-	color: #d4d8dd;
-}
-.toolbar {
-	flex: 0 0 36px;
-	display: flex;
-	align-items: center;
-	padding: 0 8px;
-	border-bottom: 1px solid #15181b;
-}
-.name {
-	flex: 0 1 auto;
-	min-width: 0;
-	margin-right: 8px;
-	font-size: 14px;
-	color: #f2f6fb;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.link {
-	color: #8d96a0;
-	cursor: pointer;
-}
-.link:hover {
-	color: #65b5ed;
-}
 .stock {
 	margin-right: 8px;
 	color: #f2b354;
-}
-.toolbar > .button {
-	margin-right: 4px;
-}
-.body {
-	flex: 1 1 auto;
-	display: flex;
-	min-height: 0;
-}
-.middle {
-	flex: 1 1 auto;
-	display: flex;
-	flex-direction: column;
-	min-width: 0;
 }
 .viewport {
 	position: relative;
@@ -275,15 +229,6 @@ export default class WeaponDocument extends Vue {
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-}
-.preview {
-	flex: 1 1 auto;
-	padding: 0 8px;
-}
-.lower {
-	flex: 0 0 216px;
-	border-top: 1px solid #15181b;
-	overflow: hidden;
 }
 .chips {
 	position: absolute;
