@@ -125,8 +125,16 @@ function LevelView:OnDraw()
 	end
 
 	self.m_Planes = Planes(self.m_Eye, s_Left, s_Top, s_Right, s_Bottom)
+	-- The menus for the engine, which wants window coordinates from 0 to 1, y down.
+	self.m_CoverAreas = {}
+
+	for i, l_Cover in ipairs(self.m_Covers) do
+		self.m_CoverAreas[i] = Vec4((1 + l_Cover.left) / 2, (1 - l_Cover.top) / 2, (1 + l_Cover.right) / 2,
+			(1 - l_Cover.bottom) / 2)
+	end
 
 	for _, l_Eye in ipairs(self.m_Eyes) do
+		l_Eye.area = Vec4(l_Eye.left / s_Window.x, l_Eye.top / s_Window.y, l_Eye.right / s_Window.x, l_Eye.bottom / s_Window.y)
 		l_Eye.covers = {}
 
 		for i, l_Cover in ipairs(self.m_Covers) do
@@ -293,6 +301,19 @@ function LevelView:DrawLine(p_From, p_To, p_Color)
 	DrawUncovered(self.m_Eye.covers, p_From, p_To, s_Start, s_End, function(p_Start, p_End)
 		DebugRenderer:DrawLine(p_Start, p_End, p_Color, p_Color)
 	end)
+end
+
+---The same for lines that the engine cuts, which is much faster for thousands of them.
+---@param p_Lines DebugLines
+---@param p_Transform LinearTransform the axes of the lines
+function LevelView:DrawLines(p_Lines, p_Transform, p_Color)
+	for i, l_Eye in ipairs(self.m_Eyes) do
+		if self.m_Views ~= nil then
+			DebugRenderer:DrawRenderTargetLines(self.m_Views[i].id, p_Lines, p_Transform, p_Color, l_Eye.area, self.m_CoverAreas)
+		else
+			DebugRenderer:DrawLines(p_Lines, p_Transform, p_Color, l_Eye.area, self.m_CoverAreas)
+		end
+	end
 end
 
 ---@return boolean whether a whole ball is inside the Level panel and not behind a menu. False while the four views are

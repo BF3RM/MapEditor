@@ -53,9 +53,10 @@ local function ToAabb(p_T)
 end
 
 
----@param p_Arg table { instanceId, typeName, transform, aabb }
+---@param p_Arg table { instanceId, networkId, typeName, transform, aabb }, networkId is the same in both realms
 function ReplicatedSpatialEntity:__init(p_Arg)
 	self.instanceId = p_Arg.instanceId
+	self.networkId = p_Arg.networkId
 	self.typeName = p_Arg.typeName or 'ReplicatedSpatial'
 	self.indexInBlueprint = p_Arg.indexInBlueprint or 0
 	self.isSpatial = true

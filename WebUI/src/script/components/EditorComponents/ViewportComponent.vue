@@ -29,6 +29,7 @@
 						<span
 							v-for="cat in categories"
 							:key="cat.key"
+							v-tooltip="cat.hint"
 							class="row"
 							:class="{ muted: !settings.enabled }"
 							@click="toggle(cat.key)"
@@ -77,6 +78,7 @@ const STORAGE_KEY = 'mapeditor.overlaySettings';
 interface OverlaySettings {
 	enabled: boolean;
 	selection: boolean;
+	collision: boolean;
 	highlight: boolean;
 	symbols: boolean;
 	scenery: boolean;
@@ -86,6 +88,7 @@ interface OverlaySettings {
 const DEFAULTS: OverlaySettings = {
 	enabled: true,
 	selection: true,
+	collision: false,
 	highlight: true,
 	symbols: true,
 	scenery: false,
@@ -102,6 +105,11 @@ export default class ViewportComponent extends EditorComponent {
 	// lights, sounds and effects, so their symbols are off at first. Those that the author placed always show.
 	private readonly categories = [
 		{ key: 'selection', label: 'Selection boxes' },
+		{
+			key: 'collision',
+			label: 'Selection collision',
+			hint: 'What vehicles and other objects bump into. Soldiers and bullets can have another shape.'
+		},
 		{ key: 'highlight', label: 'Hover highlight' },
 		{ key: 'symbols', label: 'Symbols' },
 		{ key: 'scenery', label: 'Lights, sounds of the level' }

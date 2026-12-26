@@ -165,8 +165,17 @@ function ReplicatedEntities:ReplicateSpatialEntities(p_GameObject, p_Player)
 				goto skip
 			end
 
+			-- Read only until it is known, for the reason above. It is 0 before the vehicle has one.
+			if l_GameEntity.typeName == 'ServerVehicleEntity' and l_GameEntity.networkId == nil then
+				pcall(function()
+					local s_NetworkId = l_GameEntity.entity.bus.networkId
+					l_GameEntity.networkId = s_NetworkId ~= 0 and s_NetworkId or nil
+				end)
+			end
+
 			table.insert(s_Entities, {
 				instanceId = l_GameEntity.instanceId,
+				networkId = l_GameEntity.networkId,
 				typeName = l_GameEntity.typeName,
 				indexInBlueprint = l_GameEntity.indexInBlueprint,
 				transform = PlainTransform(s_Transform),
@@ -254,6 +263,7 @@ function ReplicatedEntities:OnReplicatedEntities(p_Payload)
 			-- Never clobber an entity the client genuinely owns; this only fills a gap.
 			s_GameObject.gameEntities[l_Entity.instanceId] = ReplicatedSpatialEntity {
 				instanceId = l_Entity.instanceId,
+				networkId = l_Entity.networkId,
 				typeName = l_Entity.typeName,
 				indexInBlueprint = l_Entity.indexInBlueprint,
 				transform = l_Entity.transform,
@@ -264,6 +274,7 @@ function ReplicatedEntities:OnReplicatedEntities(p_Payload)
 			-- A refresh: the vehicle drives away under physics and the box has to follow it. Only
 			-- ever update our OWN stub -- a real GameEntity is the client's and is left alone.
 			s_Existing:Update(l_Entity.transform, l_Entity.aabb)
+			s_Existing.networkId = l_Entity.networkId
 		end
 	end
 
