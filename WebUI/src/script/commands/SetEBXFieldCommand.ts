@@ -2,7 +2,7 @@ import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 import { VextCommand } from '@/script/types/VextCommand';
 import Command from '@/script/libs/three/Command';
 import { Guid } from '@/script/types/Guid';
-import type { GameObject } from '@/script/types/GameObject';
+import { GameObject, typedTable } from '@/script/types/GameObject';
 import { IEbxRecord, IEbxRecordDraft, isStock, withId } from '@/script/modules/StructuralOverrides';
 
 /** One record change. `expect` is what the object holds for `id` before it, null for nothing. */
@@ -12,12 +12,14 @@ export interface IEbxEdit {
 	expect: IEbxRecord | null;
 }
 
-/** The edit that makes `object` hold `draft`. A set back to stock removes the record. */
-export function recordEdit(object: GameObject, draft: IEbxRecordDraft): IEbxEdit {
+/** The edit that makes `object` hold `draft`. A set back to the value of the blueprint removes the record. */
+export function recordEdit(object: GameObject, { restores, ...draft }: IEbxRecordDraft): IEbxEdit {
 	const record = withId(draft);
+	const shared = object.blueprintOverrides[record.id];
+	if (shared) record.stock = typedTable(shared.type || '', shared.value);
 	return {
 		id: record.id,
-		record: isStock(record) ? null : record,
+		record: restores || isStock(record) ? null : record,
 		expect: object.overrides[record.id] || null
 	};
 }

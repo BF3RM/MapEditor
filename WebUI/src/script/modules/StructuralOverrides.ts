@@ -34,13 +34,27 @@ export interface IEbxRecord {
 	key?: string;
 	target?: { partition: string; instance: string };
 	label?: string;
+	/** It is from "Apply to Blueprint", and the object has no change of its own here. */
+	isShared?: boolean;
 }
 
 /** A record whose path is not complete yet: each inspector level prepends its step, the top sets the id. */
 export type IEbxRecordDraft = Omit<IEbxRecord, 'id'> & {
 	/** The object behind a reference that the field belongs to, and the path below it, where such an object has its own edits. */
 	behind?: { reference: { partition: string; instance: string }; path: PathStep[] };
+	/** Drops the change of this object. `value` is the one of the game. */
+	restores?: boolean;
 };
+
+/** A value in the inspector's override tree that comes from a shared record. */
+export class SharedValue {
+	constructor(readonly value: any) {}
+}
+
+/** A value of the inspector's override tree, wherever it comes from. */
+export function treeValue(value: any): any {
+	return value instanceof SharedValue ? value.value : value;
+}
 
 export function isRecord(value: any): value is IEbxRecordDraft {
 	return (
@@ -174,7 +188,7 @@ export function addToTree(out: any, path: PathStep[], record: IEbxRecord) {
 		const below = node[treeKey(step)];
 		if (Array.isArray(value)) putChild(node, step, { ...below, __list: value });
 		else if (value && value.instance) putChild(node, step, { ...below, ...value });
-		else putChild(node, step, value);
+		else putChild(node, step, record.isShared && !isNewRecord(value) ? new SharedValue(value) : value);
 	} else {
 		node.__ops = [...(node.__ops || []), record];
 	}

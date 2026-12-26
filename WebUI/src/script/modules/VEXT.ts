@@ -335,5 +335,6 @@ export default class VEXTInterface {
 			}
 			gameObject.setBlueprintOverrides(raw);
 		}
+		signals.setBlueprintOverrides.emit();
 	}
 }

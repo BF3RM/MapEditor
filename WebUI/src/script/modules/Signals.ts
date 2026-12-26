@@ -79,6 +79,8 @@ export const signals = {
 	disabledGameObject: new Signal(),
 
 	setEBXField: new Signal(),
+	/** The changes that all objects of a blueprint share. */
+	setBlueprintOverrides: new Signal<() => void>(),
 
 	duplicateInRowRequested: new Signal(),
 	createGroupRequested: new Signal(),

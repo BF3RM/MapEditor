@@ -46,7 +46,7 @@
 			<!-- An <img>, not a glyph: the revert arrow is in no font Gameface has. A plain element,
 			     not a <button>: Gameface paints a native white button face over our colours. -->
 			<span
-				v-if="isOverridden && isLeaf && !isReadOnly"
+				v-if="isOverridden && !isShared && isLeaf && !isReadOnly"
 				class="field-revert"
 				@click="revert"
 				title="Restore the value of the blueprint"
@@ -86,6 +86,8 @@ import {
 	IEbxRecordDraft,
 	isNewRecord,
 	isRecord,
+	SharedValue,
+	treeValue,
 	withSteps
 } from '@/script/modules/StructuralOverrides';
 
@@ -254,18 +256,19 @@ export default Vue.extend({
 			this.$emit('input', withSteps([step], draft));
 		},
 		getValue() {
-			return this.isOverridden ? this.overrides : this.field.value;
+			return this.isOverridden ? treeValue(this.overrides) : this.field.value;
 		},
 		getOverrides() {
 			if (this.overrides) {
-				return this.overrides;
+				return treeValue(this.overrides);
 			}
 		},
 		// Revert an overridden field back to the blueprint's value (this.field.value is the base
 		// partition value; getValue() only shows the override on top). Round-trips through the
 		// normal edit path so the ext writes the base value back onto this instance's clone.
 		revert() {
-			this.onChangeValue(this.field.name, this.field.value);
+			const { name, type, value } = this.field;
+			this.onChangeValue(name, { op: 'set', path: [], type, value, stock: value, restores: true });
 		}
 	},
 	computed: {
@@ -319,6 +322,10 @@ export default Vue.extend({
 		// revert button (revert is per-value, shown only on leaves).
 		isOverridden(): boolean {
 			return this.overrides !== null && this.overrides !== undefined;
+		},
+		// The value of the blueprint after "Apply to Blueprint". This object has no change to restore.
+		isShared(): boolean {
+			return (this.overrides as any) instanceof SharedValue;
 		},
 		// A concrete value row (scalar / enum / vector), not a container (array/reference/struct).
 		isLeaf(): boolean {

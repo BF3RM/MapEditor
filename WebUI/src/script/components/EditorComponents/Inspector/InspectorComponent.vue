@@ -293,6 +293,7 @@ import { gameplayKind } from '@/script/types/Blueprint';
 import { openingOf, vehicleOf } from '@/script/modules/OpenObject';
 import { RecordSource } from '@/script/modules/RecordSource';
 import { GameObject } from '@/script/types/GameObject';
+import type { CommandActionResult } from '@/script/types/CommandActionResult';
 import { missingNameOf, missingVariationOf, missingVariations } from '@/script/modules/MissingVariations';
 import { importVariation, OtherVariation, variationsInGame } from '@/script/modules/OtherVariations';
 import { errorText, getFilename } from '@/script/modules/Utils';
@@ -353,6 +354,8 @@ export default class InspectorComponent extends EditorComponent {
 	pivotName = '';
 	enabled = true;
 	partition: Promise<any> | null = null;
+	/** The blueprint that partition is of. */
+	partitionBlueprint = '';
 	worldSpace: WORLD_SPACE = WORLD_SPACE.local;
 	transform: LinearTransform = new LinearTransform();
 	localTransform: LinearTransform = new LinearTransform();
@@ -393,7 +396,9 @@ export default class InspectorComponent extends EditorComponent {
 			// GameObject just before us) so EBXOverrides re-fans the accumulated value into the field
 			// controls. Without this a Vec3 control keeps cloning the base value and only the last
 			// channel edit survives.
-			signals.setEBXField.connect(this.onEBXFieldEchoed.bind(this))
+			signals.setEBXField.connect(this.onEBXFieldEchoed.bind(this)),
+			signals.setBlueprintOverrides.connect(this.onEBXFieldEchoed.bind(this)),
+			signals.spawnedGameObject.connect(this.onSpawnedGameObject.bind(this))
 		];
 
 		// The tab can open after the selection was made, so read the current state.
@@ -563,7 +568,7 @@ export default class InspectorComponent extends EditorComponent {
 
 	@Watch('target', { immediate: true })
 	onTargetChanged() {
-		this.partition = this.target ? this.target.partition : null;
+		this.readPartition();
 		this.enabled = this.target ? this.target.enabled : true;
 		this.pendingTransform = null;
 	}
@@ -641,6 +646,19 @@ export default class InspectorComponent extends EditorComponent {
 
 	onEBXFieldEchoed() {
 		this.$nextTick(() => this.$forceUpdate());
+	}
+
+	/** An object that is placed again keeps its guid. A prefab has another blueprint when it changed. */
+	private onSpawnedGameObject({ gameObjectTransferData }: CommandActionResult) {
+		if (!this.target?.guid.equals(gameObjectTransferData.guid)) return;
+
+		if (this.target.blueprintCtrRef.instanceGuid.toString() !== this.partitionBlueprint) this.readPartition();
+		this.$forceUpdate();
+	}
+
+	private readPartition() {
+		this.partition = this.target ? this.target.partition : null;
+		this.partitionBlueprint = this.target ? this.target.blueprintCtrRef.instanceGuid.toString() : '';
 	}
 
 	private onWorldSpaceUpdated(ws: WORLD_SPACE) {

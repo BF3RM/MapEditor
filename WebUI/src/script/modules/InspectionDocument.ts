@@ -46,7 +46,7 @@ import type { GraphEdit, PinRef } from '@/script/modules/Graph';
 import { objectSlots, privateSurfaceName } from '@/script/modules/SurfaceLibrary';
 import { meshMaterials } from '@/script/modules/MeshMaterials';
 import type { MeshMaterial, Target } from '@/script/modules/MeshMaterials';
-import { addRecord, displayPath, fieldStep, withSteps } from '@/script/modules/StructuralOverrides';
+import { addRecord, displayPath, fieldStep, treeValue, withSteps } from '@/script/modules/StructuralOverrides';
 import type { IEbxRecordDraft, PathStep } from '@/script/modules/StructuralOverrides';
 import type Field from '@/script/types/ebx/Field';
 import Reference from '@/script/types/ebx/Reference';
@@ -1265,7 +1265,7 @@ export default class InspectionDocument extends Vue {
 			const overrides = this.materialSlot?.owner?.EBXOverrides?.mesh?.materials;
 			const override =
 				overrides?.[this.materialData!.material.field.name]?.shader?.vectorParameters?.[existing.name]?.value;
-			return vector(override || existing.value.value.value);
+			return vector(treeValue(override) || existing.value.value.value);
 		}
 		return parameter.defaults;
 	}

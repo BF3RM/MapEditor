@@ -3,7 +3,7 @@ import { noRecord } from '@/script/modules/Gameplay';
 import { enumMembers } from '@/script/modules/GameEnums';
 import { isEmptyReference } from '@/script/modules/GameplayRecords';
 import { newStruct } from '@/script/modules/GraphTypes';
-import { isNewRecord } from '@/script/modules/StructuralOverrides';
+import { isNewRecord, treeValue } from '@/script/modules/StructuralOverrides';
 import Field from '@/script/types/ebx/Field';
 import Reference from '@/script/types/ebx/Reference';
 import { typedTable } from '@/script/types/GameObject';
@@ -78,7 +78,7 @@ export function plainValue({ value }: Field<any>, overrides?: any): any {
 			Object.entries(value).map(([name, field]) => [name, plainValue(field, overrides && overrides[name])])
 		);
 	}
-	const now = overrides === undefined ? value : overrides;
+	const now = overrides === undefined ? value : treeValue(overrides);
 	return now && now.toTable ? now.toTable() : now;
 }
 

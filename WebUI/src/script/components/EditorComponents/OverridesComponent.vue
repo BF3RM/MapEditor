@@ -102,7 +102,8 @@ export default class OverridesComponent extends EditorComponent {
 			signals.deselectedGameObject.connect(this.onSelectionChanged.bind(this)),
 			// Fires after the ext echoes an EBX edit (FrostbiteDataManager applied the override just
 			// before us), so the list refreshes as you edit.
-			signals.setEBXField.connect(this.refresh.bind(this))
+			signals.setEBXField.connect(this.refresh.bind(this)),
+			signals.setBlueprintOverrides.connect(this.refresh.bind(this))
 		];
 		this.onSelectionChanged();
 	}

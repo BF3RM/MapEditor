@@ -81,7 +81,7 @@ import {
 	withField
 } from '@/script/modules/LevelFields';
 import { focusConnections, readLevelGraph } from '@/script/modules/LevelGraph';
-import { isStock, newElementKey } from '@/script/modules/StructuralOverrides';
+import { isStock, newElementKey, treeValue } from '@/script/modules/StructuralOverrides';
 import type { IEbxElement, IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
 
 // EventConnectionTargetType of a new event wire. Details changes it.
@@ -695,7 +695,7 @@ export class PlacementSource extends GraphSource {
 		const records = this.records;
 		for (const component of list) {
 			if (component.typeName !== 'HealthStateData') continue;
-			const health = instanceOverrides(this.ebx!, records, component.id).health;
+			const health = treeValue(instanceOverrides(this.ebx!, records, component.id).health);
 			if (health !== undefined) component.name = 'Health ' + health;
 		}
 		this.components = list;
@@ -703,7 +703,7 @@ export class PlacementSource extends GraphSource {
 
 	// Vue cannot observe changes to the game object's overrides.
 	private get records() {
-		return [...Object.values(this.object.blueprintOverrides || {}), ...Object.values(this.object.overrides || {})];
+		return this.object.records;
 	}
 
 	private member(id: string): BlueprintMember | undefined {

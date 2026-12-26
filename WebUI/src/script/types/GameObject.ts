@@ -360,6 +360,12 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		return Object.values(this.overrides).map((record) => ({ id: record.id, ...describe(record) }));
 	}
 
+	/** The shared records of the blueprint and the object's own ones, which replace them. */
+	public get records(): IEbxRecord[] {
+		const shared = Object.values(this.blueprintOverrides).filter(({ id }) => !this.overrides[id]);
+		return [...shared.map((record) => ({ ...record, isShared: true })), ...Object.values(this.overrides)];
+	}
+
 	/** Adds and removes (component, connection and parameter adds) recorded on this object. */
 	public get structuralOverrides(): IEbxRecord[] {
 		return Object.values(this.overrides).filter((record) => record.op !== 'set');
@@ -486,7 +492,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 
 	public get EBXOverrides(): any {
 		const out: any = {};
-		for (const record of Object.values(this.overrides)) {
+		for (const record of this.records) {
 			addToTree(out, record.path, { ...record, value: typedTable(record.type || '', record.value) });
 		}
 		// A blueprint has one object or, as a prefab, a list of them.
