@@ -78,6 +78,65 @@ export function chainPath(chain: any, isPrintable: (type: any) => boolean): stri
 	return parts.join('.');
 }
 
+/**
+ * The node a value chain ends in: one with a printable value, or one that points a field at another
+ * instance (`ref`, value = {partitionGuid, instanceGuid}). null for a chain that has neither.
+ */
+export function valueLeaf(chain: any, isPrintable: (type: any) => boolean): any {
+	let node = chain;
+	let guard = 0;
+	while (node && typeof node === 'object' && guard++ < 64) {
+		if (isPrintable(node.type) || node.ref === true) {
+			return node;
+		}
+		node = node.value;
+	}
+	return null;
+}
+
+/** Do both {partitionGuid, instanceGuid} name the same instance? The partition may be left zero, the instance never. */
+export function sameReference(a: any, b: any): boolean {
+	return !!a && !!b && String(a.instanceGuid).toUpperCase() === String(b.instanceGuid).toUpperCase();
+}
+
+/** The same chain with its leaf set back to the value it had before the edit. */
+export function revertValueChain(node: any, isPrintable: (type: any) => boolean): any {
+	if (!node || typeof node !== 'object') {
+		return node;
+	}
+	if (isPrintable(node.type) || node.ref === true) {
+		return { ...node, value: node.oldValue };
+	}
+	return { ...node, value: revertValueChain(node.value, isPrintable) };
+}
+
+/**
+ * Put one override chain into the tree that the inspector reads: field -> field -> value. What is not a value of
+ * its own is parked on the node of its field: structural ops of an array under `__ops`, the new target of a
+ * reference under `__ref`.
+ */
+export function mergeOverride(out: any, override: any, isPrintable: (type: any) => boolean): void {
+	if (!override || typeof override !== 'object') {
+		return;
+	}
+	const special = isStructuralNode(override) || override.ref === true;
+	if (!special && isPrintable(override.type)) {
+		out[override.field] = override.value;
+		return;
+	}
+	if (!out[override.field] || typeof out[override.field] !== 'object') {
+		out[override.field] = {};
+	}
+	const node = out[override.field];
+	if (isStructuralNode(override)) {
+		node.__ops = [...(node.__ops || []), override];
+	} else if (override.ref === true) {
+		node.__ref = override.value;
+	} else {
+		mergeOverride(node, override.value, isPrintable);
+	}
+}
+
 /** The same chain with its op node's `revert` flag toggled (undo of an add/remove, redo of an undo). */
 export function invertStructuralChain(chain: any): any {
 	if (isStructuralNode(chain)) {
