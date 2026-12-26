@@ -1064,6 +1064,23 @@ function ProjectManager:SaveClonedBlueprints(p_HeaderId, p_Kept)
 		end
 	end
 
+	-- A placed prefab with changes on its parts: the built level gets it as one object, and its blueprint is
+	-- shared with every other instance. So this one gets its own, with the changes in it.
+	for l_Guid, l_GameObject in pairs(GameObjectManager.m_GameObjects) do
+		local s_Changed = l_GameObject.origin == GameObjectOriginType.Custom and GameObjectManager:GetChangedParts(l_GameObject) or {}
+
+		if #s_Changed > 0 then
+			local s_Dc, s_Parts = GameObjectManager:CopyPrefabWithParts(l_GameObject, s_Changed)
+
+			if s_Dc ~= nil then
+				s_Clones[l_Guid] = { dc = s_Dc, originalRef = l_GameObject.blueprintCtrRef:GetTable(), parts = s_Parts }
+			else
+				m_Logger:Error("The changes on parts of '" .. tostring(l_GameObject.name) .. "' (" .. l_Guid ..
+					") cannot be built into a level: " .. tostring(s_Parts))
+			end
+		end
+	end
+
 	for l_Guid, l_Entry in pairs(s_Clones) do
 		local s_Dc = l_Entry ~= nil and l_Entry.dc or nil
 
@@ -1084,7 +1101,7 @@ function ProjectManager:SaveClonedBlueprints(p_HeaderId, p_Kept)
 		local s_HasLayer = s_GameObject ~= nil and s_GameObject.blueprintCtrRef ~= nil and
 			GameObjectManager:BlueprintHasLayer(s_GameObject.blueprintCtrRef.instanceGuid)
 
-		if s_Dc ~= nil and (s_HasOverrides or s_HasLayer) then
+		if s_Dc ~= nil and (s_HasOverrides or s_HasLayer or l_Entry.parts ~= nil) then
 			-- Partition names must be unique within the bundle and stable across saves, so key it
 			-- on the editor guid rather than the blueprint name (several instances of one prefab
 			-- can each carry different overrides).
@@ -1122,6 +1139,9 @@ function ProjectManager:SaveClonedBlueprints(p_HeaderId, p_Kept)
 			end
 
 			if s_Ok and s_Partition ~= nil then
+				-- Which reference in here is which part, for LevelLoaderGen.
+				s_Partition["$parts"] = l_Entry.parts
+
 				local s_JsonOk, s_Json = pcall(function() return json.encode(s_Partition) end)
 
 				if s_JsonOk and s_Json ~= nil then

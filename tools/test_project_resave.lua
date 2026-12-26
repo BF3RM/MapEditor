@@ -30,7 +30,7 @@ DataBaseManager = { SaveProject = function(_, _, _, mode, required, records)
 	saved, bundles = records, required
 	return true
 end, GetProjectHeaders = noop }
-GameObjectManager = { m_GameObjects = {}, m_Placeholders = {}, KeepOriginalRef = noop }
+GameObjectManager = { m_GameObjects = {}, m_Placeholders = {}, KeepOriginalRef = noop, GetDeletedParts = function() return {} end }
 GameObjectSaveData = function(o) return { GetAsTable = function() return o end } end
 
 local tx = dofile('ext/Server/ServerTransactionManager.lua')

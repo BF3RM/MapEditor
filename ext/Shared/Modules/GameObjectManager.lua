@@ -2684,6 +2684,119 @@ function GameObjectManager:DestroyRemovedParts(p_IsDue)
 	end
 end
 
+---The parts of a placed prefab that differ from its blueprint, for the level build. Not the parts below a
+---replaced one: that is an object of its own, with its own parts.
+---@param p_Prefab GameObject
+---@return { ref: CtrRef|table, guid: string, removed: boolean|nil, part: GameObject|nil, parts: table }[]
+function GameObjectManager:GetChangedParts(p_Prefab)
+	local s_Changed = {}
+
+	for _, l_Part in pairs(p_Prefab.children or {}) do
+		if l_Part.origin == GameObjectOriginType.CustomChild then
+			local s_Fields = l_Part.userModifiedFields
+			local s_Removed = s_Fields.isEnabled == true and l_Part.isEnabled == false
+			local s_Parts = s_Removed and {} or self:GetChangedParts(l_Part)
+
+			if s_Removed or s_Fields.transform == true or #s_Parts > 0 then
+				table.insert(s_Changed, { ref = l_Part.originalRef, guid = tostring(l_Part.guid), removed = s_Removed,
+					part = l_Part, parts = s_Parts })
+			end
+		end
+	end
+
+	-- Deleted, or replaced by an object of its own (new variation, own EBX edits), which is built next to it.
+	for l_Guid, l_Record in pairs(self.m_DeletedParts) do
+		if tostring(l_Record.parentData.guid) == tostring(p_Prefab.guid) then
+			table.insert(s_Changed, { ref = l_Record.originalRef, guid = l_Guid, removed = true, parts = {} })
+		end
+	end
+
+	-- The same order on every save.
+	table.sort(s_Changed, function(a, b) return a.guid < b.guid end)
+
+	return s_Changed
+end
+
+---A copy of a placed prefab's blueprint with the changes on its parts in it, for the level build only. The
+---reference to a changed part is copied and gets the part's place, or is excluded when the part is gone. A part
+---inside a nested prefab needs a copy of that prefab too. One copy per place it is used: a prefab can hold the
+---same nested prefab twice.
+---@param p_GameObject GameObject
+---@param p_Changed table[] from GetChangedParts
+---@return DataContainer|nil copy
+---@return table<string, string>|string parts part guid -> guid of its reference in the copy, or the error
+function GameObjectManager:CopyPrefabWithParts(p_GameObject, p_Changed)
+	local s_Copy, s_Error = p_GameObject:CopyBlueprintWithOverrides()
+
+	if s_Copy == nil then
+		return nil, s_Error
+	end
+
+	local s_Parts = {}
+
+	-- p_Others: the blueprints this copy, or the live prefab, was made from. A part names its reference in
+	-- the blueprint it was built from, and edits of a prefab's own fields can have copied that reference.
+	local function Apply(p_Blueprint, p_Others, p_Prefab, p_PartChanges)
+		for _, l_Change in ipairs(p_PartChanges) do
+			local s_Guid = l_Change.ref ~= nil and tostring(l_Change.ref.instanceGuid) or 'nil'
+			local s_Index
+
+			for i = 1, #p_Blueprint.objects do
+				local s_Found = tostring(p_Blueprint.objects[i].instanceGuid) == s_Guid
+
+				for _, l_Other in ipairs(p_Others) do
+					s_Found = s_Found or (#l_Other.objects == #p_Blueprint.objects and tostring(l_Other.objects[i].instanceGuid) == s_Guid)
+				end
+
+				if s_Found then
+					s_Index = i
+					break
+				end
+			end
+
+			if s_Index == nil then
+				error("its part " .. l_Change.guid .. " is not in its blueprint", 0)
+			end
+
+			local s_Reference = g_DataContainerExt:ShallowCopy(p_Blueprint.objects[s_Index], GenerateGuid())
+
+			if l_Change.removed then
+				s_Reference.excluded = true
+			else
+				if l_Change.part.userModifiedFields.transform == true then
+					s_Reference.blueprintTransform = ToLocal(l_Change.part.transform, p_Prefab.transform)
+				end
+
+				if #l_Change.parts > 0 then
+					local s_Nested = g_DataContainerExt:Cast(s_Reference.blueprint)
+					local s_NestedCopy = g_DataContainerExt:ShallowCopy(s_Nested, GenerateGuid())
+					Apply(s_NestedCopy, {}, l_Change.part, l_Change.parts)
+					s_Reference.blueprint = s_NestedCopy
+				end
+			end
+
+			p_Blueprint.objects[s_Index] = s_Reference
+			s_Parts[l_Change.guid] = tostring(s_Reference.instanceGuid)
+		end
+	end
+
+	local s_Ok, s_ApplyError = pcall(function()
+		local s_Others = {}
+
+		for _, l_Dc in pairs({ p_GameObject.blueprintCtrRef:Get(), self:GetInstanceClone(p_GameObject.guid) }) do
+			table.insert(s_Others, g_DataContainerExt:Cast(l_Dc))
+		end
+
+		WithLuaCollectorPaused(function() Apply(s_Copy, s_Others, p_GameObject, p_Changed) end)
+	end)
+
+	if not s_Ok then
+		return nil, tostring(s_ApplyError)
+	end
+
+	return s_Copy, s_Parts
+end
+
 ---What the author changed on the parts of a placed prefab, for RedoPartChanges after it is built anew.
 function GameObjectManager:GetPartChanges(p_GameObject)
 	local s_Changes = {}

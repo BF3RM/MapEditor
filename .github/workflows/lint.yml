@@ -75,6 +75,8 @@ jobs:
         run: lua5.4 tools/e2e/server/transform_edit_test.lua
       - name: Baked edits test (what the level build gets of an edited object)
         run: lua5.4 tools/e2e/server/bake_edits_test.lua
+      - name: Bake parts test (changed parts of a placed prefab reach the level build)
+        run: lua5.4 tools/e2e/server/bake_parts_test.lua
       - name: Failed command test (the sender is told, the page drops it)
         run: lua5.4 tools/e2e/server/failed_command_test.lua
       - name: Marker test (spawns, capture points and triggers get a marker in the viewport)
