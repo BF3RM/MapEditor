@@ -159,7 +159,7 @@ ME_CONFIG = {
 	-- entities it did not build -- GameObject:Disable, MarkAsDeleted (deleting a vanilla object),
 	-- the Disable/Enable refresh after an edit, the Destroy fallback for a type without Destroy --
 	-- so a vanilla object owning one of these would take the server down on a plain hide or delete.
-	-- GameEntity:_fire checks this list; the entity is left untouched (invisible to the toggle).
+	-- EditorEntity:_fire checks this list; the entity is left untouched (invisible to the toggle).
 	EVENT_DENIED_ENTITY_TYPES = {
 		CompareBoolEntity = true,
 		-- Disabling the Conquest gamemode object with CompareBoolEntity already denied died here
@@ -191,7 +191,7 @@ ME_CONFIG = {
 	DEV_DESTROY_SKIP = nil,
 	-- Re-measure knob: true restores destroying component entities their owner also frees (GameObject:Destroy).
 	DESTROY_OWNED_COMPONENTS = false,
-	-- Dev: print one line per Disable/Stop/Enable/Start before GameEntity fires it (type, event,
+	-- Dev: print one line per Disable/Stop/Enable/Start before EditorEntity fires it (type, event,
 	-- instanceId), so a native death on a disable path names the entity type it followed. This is
 	-- how the EVENT_DENIED_ENTITY_TYPES list is extended: flip it with `mapeditor.probe knob`.
 	DEV_EVENT_TRACE = false,

@@ -1010,7 +1010,7 @@ function DevHarness:RegisterCommands()
 	--   mapeditor.probe entities <EntityType>            the engine's LIVE entities of a type, with their data guids
 	--   mapeditor.probe owners <EntityType>              which GameObject owns each live entity of a type
 	--   mapeditor.probe fire <EntityType> <id> <Event>   FireEvent on one live entity (cold-boot experiment)
-	--   mapeditor.probe gedisable <EntityType> <id>      GameEntity:Disable + :Enable on one live entity (the guarded path)
+	--   mapeditor.probe gedisable <EntityType> <id>      EditorEntity:Disable + :Enable on one live entity (the guarded path)
 	--   mapeditor.probe destroyentity <EntityType> <id>  Destroy() one live entity (cold-boot experiment)
 	--   mapeditor.probe clonecomp <objectGuid>           the per-instance clone's object.components, read through Lua
 	--   mapeditor.probe runtime                          EBXManager's runtime guid bookkeeping + the add knobs
@@ -1156,7 +1156,7 @@ function DevHarness:RegisterCommands()
 			})
 		elseif s_What == "entities" then
 			-- The LIVE entities of a type as the engine lists them (EntityManager:GetIterator), with
-			-- the guid of the data each was built from: a GameEntity wrapper whose entity is not in
+			-- the guid of the data each was built from: a EditorEntity wrapper whose entity is not in
 			-- this list is stale, and touching it is a use-after-free.
 			local s_Type = tostring(p_Args[2])
 			local s_Out = {}
@@ -1208,7 +1208,7 @@ function DevHarness:RegisterCommands()
 			-- Which editor GameObject owns each live entity of a type (m_EntityOwners), and whether
 			-- the owner's wrapper would reach it on a Disable/Delete: the question behind the
 			-- Disable/Stop denylist (a vanilla object owning a CompareBoolEntity hides/deletes
-			-- through GameEntity:Disable).
+			-- through EditorEntity:Disable).
 			--   mapeditor.probe owners <EntityType>
 			local s_Type = tostring(p_Args[2])
 			local s_Out = {}
@@ -1232,7 +1232,7 @@ function DevHarness:RegisterCommands()
 
 			return Reply({ type = s_Type, count = #s_Out, entities = s_Out })
 		elseif s_What == "gedisable" then
-			-- Run the editor's OWN disable path (GameEntity:Disable, then :Enable) against one live
+			-- Run the editor's OWN disable path (EditorEntity:Disable, then :Enable) against one live
 			-- entity: the owner's wrapper when the editor has one, else a wrapper built here around
 			-- the found entity. This is the guarded path; `probe fire <Type> <id> Disable` is the
 			-- raw FireEvent control that kills the server on a CompareBoolEntity.
@@ -1255,7 +1255,7 @@ function DevHarness:RegisterCommands()
 			local s_Source = 'owner'
 
 			if s_GE == nil then
-				s_GE = GameEntity { entity = s_Entity, instanceId = s_Id, typeName = s_Entity.typeInfo.name }
+				s_GE = EditorEntity { entity = s_Entity, instanceId = s_Id, typeName = s_Entity.typeInfo.name }
 				s_Source = 'built'
 			end
 
