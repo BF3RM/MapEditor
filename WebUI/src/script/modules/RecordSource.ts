@@ -1,3 +1,4 @@
+import { namedParts, ownModel, refreshModel } from '@/script/components/EditorComponents/Vehicle/VehicleModels';
 import type { GameObject } from '@/script/types/GameObject';
 import { asList } from '@/script/modules/VEXT';
 import { isLogic, components, friendlyType, idOf } from '@/script/modules/BlueprintGraph';
@@ -107,7 +108,8 @@ export class RecordSource extends GraphSource {
 	async refresh() {
 		const { row } = this.vehicle;
 		const document = vehicleDocument(this.vehicle);
-		const [partition] = await Promise.all([loadPartition(row.partition), refreshVehicle(document)]);
+		const reads = [refreshVehicle(document), refreshModel(row)];
+		const [partition] = await Promise.all([loadPartition(row.partition), ...reads]);
 		if (!document.model || !partition) throw new Error(document.error || 'The vehicle is not in this level');
 
 		const { blueprint, records } = document.model;
@@ -124,13 +126,25 @@ export class RecordSource extends GraphSource {
 
 	rename() {
 		const list = components(this.ebx!);
+		const names = this.partNames();
 		for (const component of list) {
+			component.name = names[component.id] || component.name;
 			const { owner, field } = this.records.get(component.id)!;
 			component.partitionGuid = owner.partition;
 			component.outside = undefined;
 			component.drawnUnwired = isLogic(owner.instance) && this.isHeld(field);
 		}
+		list[0].name = this.vehicle.row.name;
 		this.components = list;
+	}
+
+	// The names that the pages of the vehicle use, and those of the objects from Blender.
+	private partNames(): Record<string, string> {
+		const own = ownModel(this.vehicle.row);
+		if (!own) return {};
+		const parts = namedParts(own, vehicleDocument(this.vehicle).model!).map(({ key, label }) => [key, label]);
+		const items = own.model ? own.model.items.flatMap((item) => item.parts.map((part) => [part, item.name])) : [];
+		return Object.fromEntries([...parts, ...items]);
 	}
 
 	private isHeld(field: string) {
