@@ -28,6 +28,7 @@ function MapEditorClient:RegisterEvents()
 	--VEXT events
 	Events:Subscribe('Client:UpdateInput', self, self.OnUpdateInput)
 	Events:Subscribe('Extension:Loaded', self, self.OnExtensionLoaded)
+	Events:Subscribe('Extension:Unloading', self, self.OnExtensionUnloading)
 	Events:Subscribe('Engine:Message', self, self.OnEngineMessage)
 	Events:Subscribe('Engine:Update', self, self.OnUpdate)
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
@@ -127,7 +128,10 @@ function MapEditorClient:OnExtensionLoaded()
 end
 
 function MapEditorClient:OnExtensionUnloading()
-	--Editor:OnExtensionUnloading() -- TODO: this was never implemented?
+	-- The page keeps the keyboard after its mod is gone (ReloadExtensions): F1 never opened the editor again.
+	-- Only the input: leaving the camera here (DisableFreeCam) froze the client.
+	WebUI:DisableMouse()
+	WebUI:DisableKeyboard()
 end
 
 function MapEditorClient:OnPartitionLoaded(p_Partition)
