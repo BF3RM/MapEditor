@@ -308,16 +308,7 @@ export class RecordSource extends GraphSource {
 		connections: BlueprintConnection[]
 	) {
 		if (this.touchesRoot(source, target)) return 'Connect the objects of the vehicle';
-		const isTaken = connections.some(
-			(c) =>
-				c.kind === kind &&
-				c.target.id === target.id &&
-				idOf(c.target.instanceGuid) === idOf(target.instanceGuid)
-		);
-		const problem = super.connectProblem(kind, source, target, connections);
-		return (
-			problem || (kind === 'property' && isTaken ? 'This input already has a wire. Remove that one first.' : '')
-		);
+		return super.connectProblem(kind, source, target, connections);
 	}
 
 	private run<T extends OpReply>(name: string, op: string, args: Record<string, unknown>) {
@@ -392,8 +383,21 @@ export class RecordSource extends GraphSource {
 		this.run(name, 'changeWires', { wires }).catch(() => undefined);
 	}
 
+	// An input takes one property wire, so a wire that gets there replaces the one it has.
+	replacedWires(kind: ConnectionKind, target: ConnectionEndRef) {
+		if (kind !== 'property') return [];
+		return this.connections.filter(
+			(c) =>
+				c.kind === kind &&
+				c.target.id === target.id &&
+				idOf(c.target.instanceGuid) === idOf(target.instanceGuid)
+		);
+	}
+
 	connect(kind: ConnectionKind, source: ConnectionEndRef, target: ConnectionEndRef) {
-		this.changeWires('Add ' + kind + ' wire', [{ after: this.wire(kind, source, target) }]);
+		const replaced = this.replacedWires(kind, target).map((wire) => ({ before: this.wireOf(wire) }));
+		const added = { after: this.wire(kind, source, target) };
+		this.changeWires('Add ' + kind + ' wire', [...replaced, added]);
 	}
 
 	disconnect(connections: BlueprintConnection[]) {
@@ -411,7 +415,11 @@ export class RecordSource extends GraphSource {
 	) {
 		const { kind, targetType: route } = connection;
 		const after = this.wire(kind, source, target, targetType === route ? undefined : targetType ?? undefined);
-		this.changeWires('Rewire ' + kind + ' wire', [{ before: this.wireOf(connection), after }]);
+		const replaced = this.replacedWires(kind, target)
+			.filter(({ key }) => key !== connection.key)
+			.map((wire) => ({ before: this.wireOf(wire) }));
+		const moved = { before: this.wireOf(connection), after };
+		this.changeWires('Rewire ' + kind + ' wire', [...replaced, moved]);
 	}
 
 	async setField(component: BlueprintComponent, draft: IEbxRecordDraft) {

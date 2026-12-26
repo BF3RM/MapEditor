@@ -339,6 +339,11 @@ export class GraphSource {
 		return isThere ? 'These pins are already connected' : '';
 	}
 
+	/** The wires that go away when another wire gets to `target`. */
+	replacedWires(_kind: ConnectionKind, _target: ConnectionEndRef): BlueprintConnection[] {
+		return [];
+	}
+
 	protected touchesRoot(...ends: ConnectionEndRef[]) {
 		const root = idOf(this.components[0].id);
 		return ends.some((end) => idOf(end.instanceGuid) === root);

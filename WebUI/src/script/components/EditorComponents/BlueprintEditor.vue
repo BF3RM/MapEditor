@@ -1413,11 +1413,16 @@ export default class BlueprintEditor extends Vue {
 		const actions: GraphAction[] = [];
 		const add = (node: string, title: string, key: string, label: string, category: string) => {
 			const end: PinRef = { node, pin: key, direction };
-			if (direction === 'in' ? this.canConnect(pin, end) : this.canConnect(end, pin)) return;
+			const [output, input] = direction === 'in' ? [pin, end] : [end, pin];
+			if (this.canConnect(output, input)) return;
+
+			const { kind } = parsePin(input.pin);
+			const replaced = this.source!.replacedWires(kind, this.end(input.node, input.pin));
 			actions.push({
 				key: ['connect', node, key].join('\n'),
 				label: label ? title + ' / ' + label : title,
-				category
+				category,
+				note: replaced.length ? 'Replaces a wire' : undefined
 			});
 		};
 
