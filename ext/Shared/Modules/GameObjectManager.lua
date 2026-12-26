@@ -1871,7 +1871,22 @@ function GameObjectManager:SetObjectName(p_Guid, p_Name)
 	return true
 end
 
+---Whether an object is an effect that the author placed and that plays. An effect that was turned or scaled stops, also
+---after Stop and Start. One that is made again plays (GH #289). Only the client has effects.
+function GameObjectManager:IsPlacedEffect(p_Guid)
+	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
+
+	return SharedUtils:IsClientModule() and s_GameObject ~= nil and s_GameObject.origin == GameObjectOriginType.Custom and
+		s_GameObject.isEnabled and s_GameObject.blueprintCtrRef.typeName == 'EffectBlueprint'
+end
+
 function GameObjectManager:SetVariation(p_Guid, p_Variation)
+	return self:Respawn(p_Guid, p_Variation)
+end
+
+---Makes the entities of an object again.
+---@param p_Variation number|nil the new variation, or nil to keep the one it has
+function GameObjectManager:Respawn(p_Guid, p_Variation)
 	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
 
 	if s_GameObject == nil then
@@ -1880,7 +1895,7 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	end
 
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
-	s_TransferData.variation = p_Variation
+	s_TransferData.variation = p_Variation or s_TransferData.variation
 
 	local s_Parts = self:GetChangedParts(s_GameObject)
 
