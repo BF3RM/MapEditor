@@ -26,7 +26,7 @@ end
 ---The pairs of wheels from the front to the rear, as lists of slots.
 ---@return table[] pairs, table[] slots VehicleReceive:Slots
 local function m_Pairs(p_Vehicle)
-	local s_Slots = VehicleReceive:Slots(p_Vehicle, function(_, p_Component) return p_Component.transform end)
+	local s_Slots = VehicleReceive:Slots(p_Vehicle)
 	local s_Wheels = {}
 
 	for _, l_Slot in ipairs(s_Slots) do

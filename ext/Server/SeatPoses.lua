@@ -162,10 +162,6 @@ function SeatPoses:Carrier(p_Slots, p_Seat)
 	return nil
 end
 
-local function m_Slots(p_Vehicle)
-	return VehicleReceive:Slots(p_Vehicle, function(_, p_Component) return p_Component.transform end)
-end
-
 ---The seats in the order of their keys, as indices in p_Slots.
 local function m_SeatOrder(p_Slots)
 	local s_Order = {}
@@ -200,7 +196,7 @@ function SeatPoses:Seats(p_Vehicle)
 		return nil, s_Error
 	end
 
-	local s_Slots = m_Slots(p_Vehicle)
+	local s_Slots = VehicleReceive:Slots(p_Vehicle)
 	local s_Seats = {}
 
 	for l_Number, l_Index in ipairs(m_SeatOrder(s_Slots)) do
@@ -335,7 +331,7 @@ end
 ---The seats of a vehicle in the order of their keys, with the names that the page of the vehicle has:
 ---{ isOpen, pose = the name of its pose or nil, name }.
 local function m_NamedSeats(p_Vehicle)
-	local s_Slots = m_Slots(p_Vehicle)
+	local s_Slots = VehicleReceive:Slots(p_Vehicle)
 	local s_Kind = VehicleHandling.KindOf(VehicleBlueprint(EbxEdits.Find(p_Vehicle)))
 	local s_SeatIn, s_HasGun, s_Counts, s_Seats = {}, {}, {}, {}
 

@@ -239,7 +239,7 @@ end
 ---word, first (the index of an earlier place of this kind at the same point, which leads it), length (of the barrel of a gun),
 ---seat, isUpgrade (only a player with an upgrade has it), transform, world, drawn (the target, or the part of VehicleKick below it
 ---that has its picture) }. A copy of a part that needs a number of its own to be seen has no numbers.
----@param p_Transform fun(p_Target: table, p_Component: DataContainer): LinearTransform the transform to use
+---@param p_Transform nil|fun(p_Target: table, p_Component: DataContainer): LinearTransform what gives the transform in place of the component
 function VehicleReceive:Slots(p_Vehicle, p_Transform)
 	local s_Slots, s_IsTaken, s_ByPlace, s_HasOriginal = {}, {}, {}, {}
 
@@ -262,7 +262,7 @@ function VehicleReceive:Slots(p_Vehicle, p_Transform)
 					s_Slot.isUpgrade = true
 				end
 
-				s_Slot.transform = p_Transform(s_Slot.target, s_Component)
+				s_Slot.transform = p_Transform ~= nil and p_Transform(s_Slot.target, s_Component) or s_Component.transform
 				s_Slot.world = s_Above ~= nil and s_Slot.transform * s_Above.world or s_Slot.transform
 				local s_Original = GameplayEdits:OriginalOf(s_Slot.target)
 				local s_IsCopy = s_HasOriginal[s_Original.instance:lower()] and s_Slot.type ~= 'RotorComponentData'
@@ -1926,7 +1926,7 @@ function VehicleReceive:Describe(p_Vehicle)
 	end
 
 	local s_Result = { vehicle = EbxEdits.Reference(s_Blueprint), parts = {} }
-	local s_Slots = self:Slots(s_Result.vehicle, function(_, p_Component) return p_Component.transform:Clone() end)
+	local s_Slots = self:Slots(s_Result.vehicle)
 
 	for _, l_Slot in ipairs(s_Slots) do
 		if l_Slot.word ~= nil and l_Slot.first == nil then

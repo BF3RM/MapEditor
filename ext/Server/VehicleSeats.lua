@@ -114,7 +114,7 @@ function VehicleSeats:Read(p_Vehicle)
 		return nil, s_Error
 	end
 
-	local s_Slots = VehicleReceive:Slots(p_Vehicle, function(_, p_Component) return p_Component.transform end)
+	local s_Slots = VehicleReceive:Slots(p_Vehicle)
 	local s_Seats = {}
 
 	for i, l_Slot in ipairs(s_Slots) do

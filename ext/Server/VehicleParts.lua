@@ -8,7 +8,7 @@ local EbxEdits = require '__shared/EbxEdits'
 function VehicleParts:Of(p_Vehicle, p_Type)
 	local s_Found = {}
 
-	for _, l_Slot in ipairs(VehicleReceive:Slots(p_Vehicle, function(_, p_Component) return p_Component.transform end)) do
+	for _, l_Slot in ipairs(VehicleReceive:Slots(p_Vehicle)) do
 		if EbxEdits.IsA(_G[l_Slot.type].typeInfo, p_Type) then
 			table.insert(s_Found, l_Slot.target)
 		end
