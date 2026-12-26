@@ -251,7 +251,7 @@ local OVERRIDES_PER_TICK = 1
 -- bulk edit from spiking a frame badly enough to take the client down.
 local REINSTANTIATE_PER_TICK = 2
 
--- parentRepresentative is deliberately NOT set on spawns. See GH #202.
+-- parentRepresentative is deliberately NOT set on spawns, except for prefabs with property wires (m_Placements). See GH #202.
 --
 -- #202 asks for a unique ReferenceObjectData per spawn, handed to
 -- EntityCreationParams.parentRepresentative, so entities from the same blueprint stop sharing
@@ -461,6 +461,9 @@ function GameObjectManager:RegisterVars()
 	-- own from the level's own geometry — and that distinction is what makes destroying them safe.
 	self.m_CurrentSpawn = nil
 
+	-- Object guid -> the reference that places a prefab with property wires. The entities of a deleted object still
+	-- use theirs, so each stays until the level ends.
+	self.m_Placements = {}
 
 	self.m_ProcessedEntities = {}
 	self.m_PendingEntities = {}
@@ -856,6 +859,46 @@ function GameObjectManager:SpawnChangedParts(p_SenderName, p_Parts, p_Taken)
 	end
 end
 
+---@param p_Blueprint DataContainer
+---@return boolean
+local function HasPropertyWires(p_Blueprint)
+	if not p_Blueprint:Is('PrefabBlueprint') then
+		return false
+	end
+
+	local s_Prefab = PrefabBlueprint(p_Blueprint)
+
+	if #s_Prefab.propertyConnections > 0 then
+		return true
+	end
+
+	for _, l_Member in pairs(s_Prefab.objects) do
+		local s_Child = l_Member ~= nil and l_Member:Is('ReferenceObjectData') and ReferenceObjectData(l_Member).blueprint or nil
+
+		if s_Child ~= nil and HasPropertyWires(s_Child) then
+			return true
+		end
+	end
+
+	return false
+end
+
+---Moves the reference that places a prefab with property wires. A wired Transform is a place in the prefab and counts from it.
+---@param p_Guid string|Guid
+---@param p_Transform LinearTransform
+---@return boolean isPlaced false for another object
+function GameObjectManager:MovePlacement(p_Guid, p_Transform)
+	local s_Placement = self.m_Placements[tostring(p_Guid):upper()]
+
+	if s_Placement == nil then
+		return false
+	end
+
+	s_Placement.blueprintTransform = p_Transform
+
+	return true
+end
+
 ---Runs CreateEntitiesFromBlueprint for one editor spawn. While it runs, the creation hook takes p_Record for
 ---p_Blueprint from m_CurrentSpawn. A spawn started inside the call has its own record, and this one is current
 ---again after it. A record the hook did not take waits in m_PendingCustomBlueprintGuids.
@@ -864,6 +907,16 @@ function GameObjectManager:CreateSpawnEntities(p_Blueprint, p_Params, p_Record)
 	-- The object keeps the variation that it should have, also when the level does not have that one.
 	p_Record.variation = p_Params.variationNameHash
 	p_Params.variationNameHash, p_Record.isVariationMissing = ObjectVariations.Shown(p_Blueprint, p_Record.variation)
+
+	-- A client can't resolve this reference in what the server sends about a networked blueprint (GH #202).
+	if not p_Params.networked and HasPropertyWires(p_Blueprint) then
+		local s_Guid = tostring(p_Record.customGuid):upper()
+
+		self.m_Placements[s_Guid] = self.m_Placements[s_Guid] or ReferenceObjectData()
+		self:MovePlacement(s_Guid, p_Params.transform)
+		p_Params.parentRepresentative = self.m_Placements[s_Guid]
+		p_Record.hasPlacement = true
+	end
 
 	local s_Spawn = { blueprintGuid = tostring(p_Blueprint.instanceGuid), record = p_Record }
 	local s_PreviousSpawn = self.m_CurrentSpawn
@@ -902,6 +955,10 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	-- We dont load vanilla objects if the flag is active
 	if ME_CONFIG.LOAD_VANILLA == false and s_PendingCustomBlueprintInfo == nil then
 		return
+	end
+
+	if s_PendingCustomBlueprintInfo and s_PendingCustomBlueprintInfo.hasPlacement then
+		p_Parent = nil
 	end
 
 	local s_GameObject = self:CreateBlueprintGameObject(p_Blueprint, p_Transform, p_Variation, p_Parent, s_PendingCustomBlueprintInfo)

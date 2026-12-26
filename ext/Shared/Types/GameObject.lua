@@ -498,7 +498,22 @@ function GameObject:Destroy() -- this will effectively destroy all entities and 
 
 end
 
-function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoModified)
+---A wire can have moved the entity in its object since it was made, and a sequence that has ended does not move it again.
+---@param p_GameEntity GameEntity
+---@param p_ParentTransform LinearTransform where the object is now
+local function KeepWiredPlace(p_GameEntity, p_ParentTransform)
+	local s_Entity = p_GameEntity.entity
+
+	if s_Entity ~= nil and p_GameEntity.isSpatial and
+		GameObjectData(s_Entity.data).isPropertyConnectionTarget ~= Realm.Realm_None then
+		p_GameEntity:SetSpatial(SpatialEntity(s_Entity), p_ParentTransform)
+	end
+end
+
+---@param p_IsInPlacement boolean|nil it is in a prefab that has a placement (GameObjectManager:MovePlacement)
+function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoModified, p_IsInPlacement)
+	local s_HasPlacement = GameObjectManager:MovePlacement(self.guid, p_LinearTransform) or p_IsInPlacement
+
 	if self.children ~= nil then
 		for _, l_ChildGameObject in pairs(self.children) do
 			if l_ChildGameObject == nil then
@@ -510,7 +525,7 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 				ToLocal(l_ChildGameObject.transform, self.transform)
 			local s_LinearTransform = ToWorld(l_ChildGameObject.localTransform, p_LinearTransform)
 
-			local s_Response = l_ChildGameObject:SetTransform(s_LinearTransform, p_UpdateCollision, true)
+			local s_Response = l_ChildGameObject:SetTransform(s_LinearTransform, p_UpdateCollision, true, s_HasPlacement)
 
 			if not s_Response then
 				return false
@@ -523,6 +538,10 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 			if l_GameEntity == nil then
 				m_Logger:Error("GameEntity is nil?")
 				return false
+			end
+
+			if s_HasPlacement then
+				KeepWiredPlace(l_GameEntity, self.transform)
 			end
 
 			-- The drag PREVIEW is a ghost that follows the cursor: it is re-transformed constantly
