@@ -26,6 +26,8 @@ entry or command that does it. Deeper documents are linked where a step has more
 - **Place:** find a blueprint in the **Project** panel (the level's blueprints, searchable) and click it: it is
   placed where the camera looks. **Select:** click the object, or pick it in the Hierarchy.
   **Move/rotate/scale:** the gizmo, W / E / R. **F** frames the selection, **F** again centres its origin, Alt+LMB orbits that point.
+  **Rotate by 90 degrees:** `[` / `]` turn the selection, with Shift they tilt it. In rotate mode a right click on a ring
+  turns around that axis, with Shift the other way. Copy and paste buttons for position, rotation and scale are in the Inspector.
 - **Undo/redo:** Ctrl+Z / Ctrl+Shift+Z, also in the History panel. Every player on the server sees every edit.
 - **Inspector:** any field of the selected object's blueprint. The first edit clones the blueprint for that one
   object; the Overrides panel lists and reverts them, or applies one to every instance. See `ebx-editing.md`.

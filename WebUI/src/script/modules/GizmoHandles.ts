@@ -178,6 +178,11 @@ export function pickGizmoHandle(view: IGizmoView, cursor: IPoint2): GizmoHandle 
 	});
 }
 
+/** Index (X, Y, Z) of the axis whose rotate ring is under the cursor, or -1. */
+export function pickRotateAxis(view: IGizmoView, cursor: IPoint2): number {
+	return view.mode === 'rotate' ? AXES.indexOf(pickGizmoHandle(view, cursor) as GizmoHandle) : -1;
+}
+
 /** `value` rounded to a multiple of `step`. */
 export function snap(value: number, step: number): number {
 	return Math.round(value / step) * step;
