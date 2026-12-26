@@ -39,6 +39,11 @@ end
 ---Client: the server's shared records of a blueprint. The client writes what differs from its own (a client that joined
 ---later never ran the Apply), and the WebUI shows them on every instance of the blueprint.
 function BlueprintRecords:OnBlueprintOverrides(p_Payload)
+	-- The blueprints of the level that this client leaves go away. The records come again with ClientReady.
+	if not ClientTransactionManager.m_IsPlayerReady then
+		return
+	end
+
 	local s_Ok, s_Data = pcall(function() return json.decode(p_Payload) end)
 
 	if not s_Ok or type(s_Data) ~= 'table' or s_Data.guid == nil then

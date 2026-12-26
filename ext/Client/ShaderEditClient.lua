@@ -34,6 +34,9 @@ NetEvents:Subscribe('MapEditor:ShaderEdit', function(entry)
 end)
 
 NetEvents:Subscribe('MapEditor:PrivateSurface', function(name, surface)
+	-- The server sends them again once the level is loaded.
+	if not Gameplay.m_IsLevelLoaded then return end
+
 	local asset, problem = PrivateSurfaces.Create(name, surface)
 	if not asset then print('[MapEditor] Could not create the surface ' .. name .. ': ' .. problem) end
 end)
