@@ -389,9 +389,9 @@ export default class ReferenceComponent extends Vue {
 		}
 		// Frostbite INTERNAL references carry a ZERO partition guid
 		// (00000000-0000-0000-0000-000000000000): the target instance lives in the SAME
-		// partition as the field. Resolve those against the containing partition (whose
-		// name is currentPath) — a global getPartition(zero-guid) returns null, which is
-		// why every internal reference was wrongly rendering "not loaded". External refs
+		// partition as the field. Resolve those against the partition that was passed with the
+		// field. A lookup by name can miss it: it can be registered under its guid, and the one
+		// of a prefab is forgotten each time its recipe arrives. External refs
 		// (non-zero guid) still resolve by guid; if that partition isn't registered it
 		// genuinely isn't loaded client-side, so the placeholder is correct there.
 		const ZERO_GUID = '00000000-0000-0000-0000-000000000000';
@@ -400,7 +400,7 @@ export default class ReferenceComponent extends Vue {
 			: ZERO_GUID;
 		let partition =
 			refPartitionGuid === ZERO_GUID
-				? window.editor.fbdMan.getPartitionByName(this.currentPath)
+				? (this.$attrs as any).partition
 				: window.editor.fbdMan.getPartition(this.reference.partitionGuid);
 		// External reference (non-zero partition guid) not cached yet: REGISTER it so it fetches
 		// on demand from the game (getPartition is a pure lookup). Pass the target instance guid as
@@ -420,7 +420,8 @@ export default class ReferenceComponent extends Vue {
 		// const so TS keeps it non-null inside the async closure below.
 		const resolved = partition;
 		this.$data.partition = resolved;
-		resolved.data
+		// The components of a prefab have a partition without data.
+		Promise.resolve(resolved.data)
 			.then(() => {
 				const inst = resolved.instances[this.reference.instanceGuid.toString().toLowerCase()];
 				if (!inst) {
