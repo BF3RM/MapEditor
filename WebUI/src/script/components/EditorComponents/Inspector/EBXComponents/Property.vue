@@ -202,8 +202,13 @@ export default Vue.extend({
 	computed: {
 		/** The instance this field points at: the replaced target when there is one. */
 		shownReference(): any {
-			const target = this.overrides && (this.overrides as any).__ref;
-			return target ? new Reference(String(target.partitionGuid), String(target.instanceGuid)) : this.field.value;
+			const overrides = this.overrides as any;
+			if (!overrides || typeof overrides !== 'object' || !('__ref' in overrides)) {
+				return this.field.value;
+			}
+			const target = overrides.__ref;
+			// null: the reference was cleared
+			return target ? new Reference(String(target.partitionGuid), String(target.instanceGuid)) : null;
 		},
 		// An override exists for THIS field (getOverrides fanned a value down to us). Also true
 		// for the container rows on the path to a leaf override, which get the highlight but no

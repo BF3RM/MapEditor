@@ -591,9 +591,27 @@ function PartitionSerializer:_PairSubtree(p_CloneRoot, p_OriginalRoot)
 	return s_Pairs, s_Order, s_Parents
 end
 
+--- Does the clone's reference point somewhere else than the original's: at nothing, or at another
+--- container of the game? A container that the editor copied is the same reference with a new guid.
+function PartitionSerializer:_IsRepointed(p_Clone, p_Original)
+	if p_Clone == nil or p_Original == nil then
+		return p_Clone ~= p_Original
+	end
+
+	local s_CloneGuid, s_OriginalGuid = nil, nil
+	pcall(function() s_CloneGuid = p_Clone.instanceGuid end)
+	pcall(function() s_OriginalGuid = p_Original.instanceGuid end)
+
+	if s_CloneGuid == nil or s_OriginalGuid == nil or self:_IsRuntimeDc(p_Clone) then
+		return false
+	end
+
+	return tostring(s_CloneGuid) ~= tostring(s_OriginalGuid)
+end
+
 --- Child DataContainers of both sides, paired by field name and array index.
 ---@return table[] { {clone=, original=}, ... }
----@return table children {clone, original|nil}[], boolean structuralChange (an array length differs)
+---@return table children {clone, original|nil}[], boolean structuralChange (an array length or a reference differs)
 function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 	local s_Children = {}
 	local s_StructuralChange = false
@@ -623,7 +641,17 @@ function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 			s_OrigVal = s_OrigCast[s_Name]
 		end)
 
-		if not s_Ok or s_CloneVal == nil or s_OrigVal == nil then
+		if not s_Ok then
+			goto continue
+		end
+
+		-- A reference that was cleared or points at another container of the game. _ValuesDiffer leaves
+		-- references out, so without this the built level kept the old one.
+		if not l_Field.typeInfo.array and self:_IsRepointed(s_CloneVal, s_OrigVal) then
+			s_StructuralChange = true
+		end
+
+		if s_CloneVal == nil or s_OrigVal == nil then
 			goto continue
 		end
 
@@ -660,6 +688,10 @@ function PartitionSerializer:_PairedChildren(p_Clone, p_Original)
 				pcall(function() s_OrigIsDc = s_O ~= nil and s_O.instanceGuid ~= nil end)
 
 				if s_CloneIsDc and s_OrigIsDc then
+					if self:_IsRepointed(s_C, s_O) then
+						s_StructuralChange = true
+					end
+
 					s_Children[#s_Children + 1] = { clone = s_C, original = s_O }
 				elseif s_CloneIsDc and i > s_Min then
 					s_Children[#s_Children + 1] = { clone = s_C, original = nil }
