@@ -1569,6 +1569,12 @@ function GameplayEdits:VehicleEntry(p_Vehicle, p_Name, p_Author)
 		for _, l_Change in ipairs(self:EffectiveChanges(l_Copy.source, s_Memo)) do
 			local s_Path = m_ParseField(l_Change.field)
 
+			-- The copy has its own wires, so the records that they lead to go on receiving them when the source loses its wires.
+			if (s_Path[1] == 'isEventConnectionTarget' or s_Path[1] == 'isPropertyConnectionTarget') and not s_IsOwn[s_Path[1]] then
+				s_IsOwn[s_Path[1]] = true
+				table.insert(l_Copy.own, s_Path[1])
+			end
+
 			if s_IsOwn[s_Path[1]] and l_Change.conflict == nil and not l_Change.draft and not l_Change.missing then
 				table.insert(s_With, { op = 'set', target = { partition = l_Copy.sourcePartition, instance = l_Copy.source },
 					path = s_Path, value = AssetFactory.DeepCopyTable(l_Change.value) })
@@ -2653,6 +2659,7 @@ function GameplayEdits:CopyRecords()
 			isReplacement = l_Entry.isReplacement,
 			parts = l_Entry.parts,
 			vehicle = l_Entry.vehicle,
+			isOfGraph = l_Entry.isOfGraph,
 			records = l_Entry.records,
 			copies = l_Entry.copies,
 		})
@@ -2820,6 +2827,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 				isReplacement = l_Record.isReplacement,
 				parts = l_Record.parts,
 				vehicle = l_Record.vehicle,
+				isOfGraph = l_Record.isOfGraph,
 				-- Saves from before entries had records and copies.
 				records = l_Record.records and self.LastWrites(l_Record.records) or { { op = 'duplicate', target = { partition = l_Record.partitionGuid, instance = s_Source },
 					guid = s_Instance } },

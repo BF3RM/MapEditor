@@ -170,6 +170,7 @@ export interface WaitingEdit extends FieldTarget {
 	path?: string;
 	// The new value. Without one the field goes back to its stock value.
 	value?: unknown;
+	type?: string;
 	scope?: GameplayScope;
 	// False when the author cancelled the scope prompt.
 	confirmed?: Promise<boolean>;
@@ -484,6 +485,15 @@ export async function showWaiting<T>(edits: WaitingEdit[], run: () => Promise<T>
 	} finally {
 		gameplay.waiting = gameplay.waiting.filter((edit) => !edits.includes(edit));
 	}
+}
+
+// The fields of a record that have a change, had one or wait for one, also those of a record that it is a copy of.
+export function editedFields(record: RecordRef) {
+	const lists = [gameplay.changes, removedChanges];
+	const found = withSources(record).flatMap((each) => lists.flatMap((list) => recordChanges(list, each)));
+	const waiting = gameplay.waiting.filter((edit) => recordKey(edit) === recordKey(record));
+	const types = new Map([...waiting, ...found].map(({ field, type }) => [field, type] as const));
+	return Array.from(types, ([field, type]) => ({ field, type }));
 }
 
 export function changesFor(asset: GameplayAsset) {

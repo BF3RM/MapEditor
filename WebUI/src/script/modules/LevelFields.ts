@@ -9,6 +9,7 @@ import { BlueprintComponent, partitionPath } from '@/script/modules/BlueprintGra
 import { addToTree, IEbxElement, IEbxRecord, IEbxRecordDraft, PathStep } from '@/script/modules/StructuralOverrides';
 import { errorText } from '@/script/modules/Utils';
 import { inEngine } from '@/script/modules/VEXT';
+import { normalizeFieldName } from '@/script/types/ebx/Field';
 import { typedTable } from '@/script/types/GameObject';
 
 // The level graphs show an error under this name.
@@ -43,7 +44,7 @@ export function fieldText(path: PathStep[]): string {
 }
 
 function fieldPath(text: string): PathStep[] {
-	return keysOf(text).map((key) => (/^\d+$/.test(key) ? Number(key) + 1 : key));
+	return keysOf(text).map((key) => (/^\d+$/.test(key) ? Number(key) + 1 : normalizeFieldName(key)));
 }
 
 export function setLevelField(component: BlueprintComponent, draft: IEbxRecordDraft) {
@@ -76,16 +77,19 @@ export function unfitLevelFields(): string {
 		.join('. ');
 }
 
-/** The edited values of one entity, as the property rows show them. Reactive on the edits. */
-export function levelOverrides(id: string): any {
+/** Values by field, as the property rows show them. */
+export function editedValues(edits: { field: string; type?: string; value?: unknown }[]): any {
 	const out: any = {};
-	for (const change of gameplay.changes) {
-		if (change.kind === 'level' && change.instance === id) {
-			const record = { op: 'set', value: typedTable(change.type || '', change.value) } as IEbxRecord;
-			addToTree(out, fieldPath(change.field), record);
-		}
+	for (const { field, type, value } of edits) {
+		const record = { op: 'set', value: typedTable(type || '', value) } as IEbxRecord;
+		addToTree(out, fieldPath(field), record);
 	}
 	return out;
+}
+
+/** The edited values of one entity. Reactive on the edits. */
+export function levelOverrides(id: string): any {
+	return editedValues(gameplay.changes.filter((change) => change.kind === 'level' && change.instance === id));
 }
 
 /** The values of an object that the author added to a level or an asset, as the property rows show them. */

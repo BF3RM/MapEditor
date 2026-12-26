@@ -151,6 +151,7 @@
 			<blueprint
 				v-else-if="view.tab.panel === 'blueprint'"
 				:target="view.target"
+				:vehicle="view.tab.vehicle"
 				@ready="setBlueprint(view.tab.id, $event)"
 				@inspect="view.visible && showProperties(view.tab)"
 			/>
@@ -494,6 +495,7 @@ export default class DockHost extends Vue {
 		if (item.panel === 'shader' && item.surface && !item.target) name = item.surface.split('/').pop() || '';
 		if (item.panel === 'shader' && item.entry) name = item.entry.name;
 		if (item.gameplay) name = targetName(item.gameplay);
+		if (item.vehicle) name = targetName(item.vehicle);
 		if (item.panel === 'prefab') name = item.prefabName || '';
 		if (item.asset && session.asset?.id === item.asset) name = session.asset.name;
 		return panels[item.panel].title + (name ? ' - ' + name : '');
@@ -534,6 +536,7 @@ export default class DockHost extends Vue {
 			signals.openPanel.connect((panel) => this.open(panel)),
 			signals.openGameplay.connect(this.openGameplay),
 			signals.openDocument.connect((panel, object) => this.open(panel, object)),
+			signals.openVehicleGraph.connect(this.openVehicleGraph),
 			signals.openSurface.connect(this.openSurface),
 			signals.openPrefab.connect(this.openPrefab),
 			signals.openAnimationRecord.connect(this.openAnimationRecord),
@@ -664,6 +667,13 @@ export default class DockHost extends Vue {
 		}
 		this.show(item);
 		if (item.gameplay) this.showProperties(item);
+	}
+
+	openVehicleGraph(vehicle: GameplayTarget) {
+		const item = tab('blueprint');
+		item.id += ':' + vehicle.instance!.toLowerCase();
+		item.vehicle = vehicle;
+		this.show(item);
 	}
 
 	openPrototype() {

@@ -37,6 +37,8 @@ export interface Tab {
 	entry?: MaterialEntry;
 	prefabName?: string;
 	gameplay?: GameplayTarget;
+	// The vehicle whose graph a blueprint tab shows.
+	vehicle?: GameplayTarget;
 	asset?: string;
 }
 

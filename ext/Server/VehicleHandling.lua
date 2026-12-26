@@ -340,14 +340,14 @@ function VehicleHandling:Settings(p_Kind)
 	return SETTINGS[p_Kind]
 end
 
----What the test drives of a stock vehicle gave. A vehicle without any gets those of another one of its kind, which are only
----good for the way from one value to another.
+---What the test drives of a stock vehicle gave. A vehicle without any, or that moves in another way than its source, gets
+---those of another one of its kind, which are only good for the way from one value to another.
 ---@param p_Partition string the partition guid of its blueprint. A copy has the one of its source
 ---@return table|nil row, boolean isKnown
 function VehicleHandling:Row(p_Partition, p_Kind)
 	local s_Row = DRIVES[p_Partition:lower()]
 
-	if s_Row ~= nil then
+	if s_Row ~= nil and s_Row.kind == p_Kind then
 		return s_Row, true
 	end
 

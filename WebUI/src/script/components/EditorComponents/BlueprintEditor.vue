@@ -198,7 +198,7 @@ import {
 	toGraph,
 	undrawnPins
 } from '@/script/modules/BlueprintGraph';
-import { ownedInstances, readPartition } from '@/script/modules/BlueprintConnections';
+import { readPartition } from '@/script/modules/BlueprintConnections';
 import type {
 	BlueprintConnection,
 	BlueprintEbx,
@@ -206,7 +206,10 @@ import type {
 	ConnectionKind
 } from '@/script/modules/BlueprintConnections';
 import { assetNameOf, recipeOf } from '@/script/modules/BlueprintAssets';
+import type { GameplayTarget } from '@/script/modules/Gameplay';
 import { GraphSource, LevelSource, PlacementSource, PrefabSource } from '@/script/modules/GraphSource';
+import { RecordSource } from '@/script/modules/RecordSource';
+import { vehicleOf } from '@/script/modules/OpenObject';
 import {
 	SchematicPlace,
 	holderOf,
@@ -263,6 +266,8 @@ const byName = (a: BlueprintComponent, b: BlueprintComponent) =>
 @Component({ components: { GraphEditor, Search, SelectMenu } })
 export default class BlueprintEditor extends Vue {
 	@Prop({ required: true }) target!: GameObject;
+	// Shown in place of the target.
+	@Prop() vehicle?: GameplayTarget;
 
 	stack: Entry[] = [];
 	// Schematics that Back left, the next one last.
@@ -341,6 +346,10 @@ export default class BlueprintEditor extends Vue {
 		this.wireKeys = [];
 		this.message = '';
 		this.problem = '';
+		if (this.vehicle) {
+			await this.pushVehicle(this.vehicle, null).catch((e) => (this.message = errorText(e)));
+			return;
+		}
 		if (!this.target) {
 			this.message = 'Select an object to open its blueprint';
 			return;
@@ -515,11 +524,11 @@ export default class BlueprintEditor extends Vue {
 	// The owner of each component, when that is not the blueprint itself.
 	get owners(): Record<string, BlueprintComponent> {
 		const owners: Record<string, BlueprintComponent> = {};
-		if (!this.source || !this.source.ebx) return owners;
+		if (!this.source) return owners;
 
 		const parents = this.source.components.slice(1).filter((component) => !component.isInterface);
 		const byId = new Map(parents.map((component) => [component.id, component] as [string, BlueprintComponent]));
-		ownedInstances(this.source.ebx).forEach(({ owner }, id) => {
+		this.source.parents.forEach((owner, id) => {
 			const component = byId.get(owner);
 			if (component) owners[id] = component;
 		});
@@ -765,7 +774,7 @@ export default class BlueprintEditor extends Vue {
 		this.problem = '';
 		this.keepPositions();
 		try {
-			const id = await entry.source.add(type);
+			const id = await entry.source.add(type, this.selectedIds[0] || '');
 			if (entry !== this.current) return;
 			if (!position) {
 				this.selectComponent(id);
@@ -821,8 +830,18 @@ export default class BlueprintEditor extends Vue {
 			return;
 		}
 
+		const vehicle = vehicleOf(object);
+		if (vehicle) await this.pushVehicle(vehicle, object, selectedId);
+		else await this.pushSource(PlacementSource.read(object), selectedId);
+	}
+
+	pushVehicle(vehicle: GameplayTarget, object: GameObject | null, selectedId = '') {
+		return this.pushSource(RecordSource.read(vehicle, object), selectedId);
+	}
+
+	async pushSource(reading: Promise<GraphSource>, selectedId: string) {
 		const opening = ++this.opening;
-		const source = await PlacementSource.read(object);
+		const source = await reading;
 		await this.prepare(source);
 		if (opening !== this.opening) return;
 

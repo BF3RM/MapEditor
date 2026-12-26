@@ -39,10 +39,10 @@ function VehicleParts:Probe(p_Vehicle, p_Ask)
 	return s_Answer
 end
 
----Adds a record that belongs to the vehicle, with values that are its own and no changes of the author.
+---An entry for a record that belongs to the vehicle, with values that are its own and no changes of the author.
 ---@param ... table<string, any> field -> value
----@return table|nil target, string|nil error
-function VehicleParts:New(p_Op, p_Vehicle, p_Type, ...)
+---@return table|nil entry, string|nil error
+function VehicleParts:Entry(p_Op, p_Vehicle, p_Type, ...)
 	local s_Instance = tostring(p_Vehicle.instance):lower()
 	local s_Entry, s_Error = GameplayEdits:NewEntry(p_Type, p_Vehicle.partition, nil, s_Instance, p_Op.m_Author)
 
@@ -60,8 +60,13 @@ function VehicleParts:New(p_Op, p_Vehicle, p_Type, ...)
 		end
 	end
 
-	local s_Record = nil
-	s_Record, s_Error = p_Op:Add(s_Entry)
+	return s_Entry
+end
+
+---Adds a record of an entry.
+---@return table|nil target, string|nil error
+function VehicleParts:New(p_Op, ...)
+	local s_Record, s_Error = p_Op:Add(self:Entry(p_Op, ...))
 
 	return s_Record ~= nil and { partition = s_Record.partition, instance = s_Record.instance } or nil, s_Error
 end
@@ -125,9 +130,19 @@ function VehicleParts:SourceOf(p_Vehicle)
 	return s_Copy ~= nil and { partition = s_Copy.sourcePartition, instance = s_Copy.source } or nil
 end
 
----True for a record that the editor made, not for a copy of one of the game.
+---True for a record that a page of the editor made, not for a copy of one of the game or for what the author added to the graph.
 function VehicleParts:IsNew(p_Record)
-	return GameplayEdits.m_Copies[GameplayEdits:OriginalOf(p_Record).instance] ~= nil
+	local s_Copy = GameplayEdits.m_Copies[p_Record.instance]
+
+	while s_Copy ~= nil and not s_Copy.entry.isOfGraph do
+		if s_Copy.source == nil then
+			return true
+		end
+
+		s_Copy = GameplayEdits.m_Copies[s_Copy.source]
+	end
+
+	return false
 end
 
 ---Gives a vehicle again the parts and values that it was made with, after a switch.

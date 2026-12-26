@@ -217,11 +217,12 @@ async function loadRecords() {
 }
 
 /** Loads the server's records once. Pushes keep them current after that. Rejects when they could not be loaded. */
+export async function loadLevelConnections() {
+	if (levelConnections.online) await (loading = loading || loadRecords());
+}
+
 export async function watchOwner(owner: LevelOwnerRef): Promise<LevelOwnerState> {
-	if (levelConnections.online) {
-		loading = loading || loadRecords();
-		await loading;
-	}
+	await loadLevelConnections();
 	return stateOf(owner);
 }
 

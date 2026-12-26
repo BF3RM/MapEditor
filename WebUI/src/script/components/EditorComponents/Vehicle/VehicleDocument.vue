@@ -22,6 +22,7 @@
 			</template>
 			<div class="grow"></div>
 			<WaitingText :text="waits" />
+			<div class="button" title="The objects of this vehicle and their wires" @click="openGraph">Graph</div>
 			<div class="button" title="Every value of this vehicle" @click="openRecords">All records</div>
 			<VehiclePlay :document="document" :visible="visible" />
 		</div>
@@ -58,7 +59,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { GameplayAsset } from '@/script/modules/Gameplay';
-import { gameplay, openGameplay, recordKey, showError, showGameplay } from '@/script/modules/Gameplay';
+import { gameplay, openGameplay, recordKey, rowTarget, showError, showGameplay } from '@/script/modules/Gameplay';
 import { guidOf, referenceEdits } from '@/script/modules/GameplayRecords';
 import { refreshSeatPoses, seatPoseOf } from '@/script/modules/SeatPoses';
 import { signals } from '@/script/modules/Signals';
@@ -268,6 +269,10 @@ export default class VehicleDocument extends Vue {
 		if (seat) openVehiclePage(this.document, 'seats', Number(seat[1]));
 		else openVehiclePage(this.document, id as VehiclePageId);
 		this.$emit('inspect');
+	}
+
+	openGraph() {
+		signals.openVehicleGraph.emit(rowTarget(this.row));
 	}
 
 	openRecords() {

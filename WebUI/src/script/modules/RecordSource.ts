@@ -1,0 +1,305 @@
+import type { GameObject } from '@/script/types/GameObject';
+import { asList } from '@/script/modules/VEXT';
+import { isLogic, components, friendlyType, idOf } from '@/script/modules/BlueprintGraph';
+import type { BlueprintComponent } from '@/script/modules/BlueprintGraph';
+import { connectionFields, connectionKey, hashName, readPartition } from '@/script/modules/BlueprintConnections';
+import type { BlueprintConnection, ConnectionEndRef, ConnectionKind } from '@/script/modules/BlueprintConnections';
+import {
+	editedFields,
+	fieldState,
+	gameplay,
+	itemArgs,
+	loadAsset,
+	loadChanges,
+	recordOfRow,
+	resetField,
+	runOp,
+	showWaiting,
+	storedState,
+	vehicleArgs
+} from '@/script/modules/Gameplay';
+import type { GameplayAsset, GameplayTarget, OpReply, RecordRef } from '@/script/modules/Gameplay';
+import { guidOf, referenceEdits, targetOf, valueAt } from '@/script/modules/GameplayRecords';
+import { GraphSource } from '@/script/modules/GraphSource';
+import { editedValues, fieldText } from '@/script/modules/LevelFields';
+import { levelConnections, loadLevelConnections } from '@/script/modules/LevelConnections';
+import { loadPartition } from '@/script/modules/LevelGraph';
+import { isStock } from '@/script/modules/StructuralOverrides';
+import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
+import { refreshVehicle, vehicleDocument } from '@/script/modules/VehicleDocumentState';
+import type { VehicleRecord } from '@/script/modules/VehicleModel';
+
+const kinds = Object.keys(connectionFields) as ConnectionKind[];
+
+// The changes of the server name a field as the game does, such as Keyframes[2].Value.
+function gameField(field: string) {
+	return field.replace(/(^|\.)([a-z])(?=\w)/g, (_, dot, letter) => dot + letter.toUpperCase());
+}
+
+// An end of a wire in the changes of the server.
+interface WireRecord {
+	Source: RecordRef;
+	Target: RecordRef;
+	SourceEvent?: { Id: number };
+	TargetEvent?: { Id: number };
+	SourceFieldId?: number;
+	TargetFieldId?: number;
+	TargetType?: number;
+}
+
+function endOf({ partition, instance }: RecordRef, id = 0) {
+	return { partitionGuid: partition, instanceGuid: instance.toUpperCase(), id, name: hashName(id) };
+}
+
+function connectionOf(kind: ConnectionKind, wire: WireRecord, i: number): BlueprintConnection {
+	return {
+		kind,
+		key: '',
+		index: i + 1,
+		source: endOf(wire.Source, wire.SourceEvent ? wire.SourceEvent.Id : wire.SourceFieldId),
+		target: endOf(wire.Target, wire.TargetEvent ? wire.TargetEvent.Id : wire.TargetFieldId),
+		targetType: wire.TargetType ?? null,
+		added: false,
+		removed: false
+	};
+}
+
+/** The records of a vehicle. An edit is one of the vehicle's document and changes all vehicles of its kind. */
+export class RecordSource extends GraphSource {
+	readonly addLabel: string = 'Add object';
+	readonly copyHint: string = 'Copy the objects with the wires between them';
+	readonly movesObjects: boolean = true;
+	private records = new Map<string, VehicleRecord>();
+	// The wires that the vehicle was read with.
+	private loaded: BlueprintConnection[] = [];
+
+	private constructor(private vehicle: GameplayAsset, object: GameObject | null) {
+		super(vehicle.row.instance.toLowerCase(), null, object);
+	}
+
+	static async read(target: GameplayTarget, object: GameObject | null) {
+		const [asset] = await Promise.all([loadAsset(target), loadChanges(), loadLevelConnections()]);
+		const source = new RecordSource(asset, object);
+		await source.refresh();
+		return source;
+	}
+
+	get readOnlyReason() {
+		return levelConnections.testing ? 'Test Build running' : '';
+	}
+
+	get ownerLabel() {
+		return 'All vehicles of this kind';
+	}
+
+	private get errorKey() {
+		return 'graph ' + this.id;
+	}
+
+	get notice() {
+		return gameplay.errors[this.errorKey] || '';
+	}
+
+	state() {
+		return referenceEdits();
+	}
+
+	async refresh() {
+		const { row } = this.vehicle;
+		const document = vehicleDocument(this.vehicle);
+		const [partition] = await Promise.all([loadPartition(row.partition), refreshVehicle(document)]);
+		if (!document.model || !partition) throw new Error(document.error || 'The vehicle is not in this level');
+
+		const { blueprint, records } = document.model;
+		const own = records.filter(({ isShared }) => !isShared);
+		const ebx = {
+			...readPartition(partition, blueprint.instance),
+			instances: own.map(({ owner }) => owner.instance)
+		};
+		this.loaded = ebx.connections;
+		this.records = new Map(own.map((record) => [guidOf(record.owner), record]));
+		this.ebx = { ...ebx, connections: [] };
+		this.rename();
+	}
+
+	rename() {
+		const list = components(this.ebx!);
+		for (const component of list) {
+			const { owner, field } = this.records.get(component.id)!;
+			component.partitionGuid = owner.partition;
+			component.outside = undefined;
+			component.drawnUnwired = isLogic(owner.instance) && this.isHeld(field);
+		}
+		this.components = list;
+	}
+
+	private isHeld(field: string) {
+		return /^components\[/i.test(field);
+	}
+
+	get connections() {
+		const list = kinds.flatMap((kind) => {
+			const { value } = storedState({ ...recordOfRow(this.vehicle.row), field: connectionFields[kind] }, null);
+			if (!value) return this.loaded.filter((connection) => connection.kind === kind);
+			return asList<WireRecord>(value).map((wire, i) => connectionOf(kind, wire, i));
+		});
+
+		// A removed seat or gun leaves its wires behind.
+		const isThere = ({ instanceGuid }: ConnectionEndRef) => this.records.has(instanceGuid.toLowerCase());
+		const counts: Record<string, number> = {};
+		return list
+			.filter(({ source, target }) => isThere(source) && isThere(target))
+			.map((connection) => {
+				const key = connection.kind + ':' + connectionKey(connection);
+				counts[key] = (counts[key] || 0) + 1;
+				return { ...connection, key: counts[key] > 1 ? key + ':' + counts[key] : key };
+			});
+	}
+
+	get parents() {
+		const parents = new Map<string, string>();
+		this.records.forEach(({ parent }, id) => parent && parents.set(id, guidOf(parent.owner)));
+		return parents;
+	}
+
+	overridesOf(id: string) {
+		const record = this.records.get(id);
+		if (!record) return {};
+		return editedValues(
+			editedFields(targetOf(record.owner, '')).flatMap(({ field, type }) => {
+				const loaded = valueAt(record.owner.instance, field);
+				const { value, changed } = fieldState(targetOf(record.owner, field), loaded);
+				return changed || JSON.stringify(value) !== JSON.stringify(loaded) ? [{ field, type, value }] : [];
+			})
+		);
+	}
+
+	fieldProblem(component: BlueprintComponent) {
+		return component === this.components[0] ? 'Edit the objects of the vehicle' : '';
+	}
+
+	get types() {
+		return Object.keys(levelConnections.objectTypes);
+	}
+
+	holds(id: string) {
+		const record = this.records.get(id);
+		return !!record && this.isHeld(record.field) && record.type !== 'ChassisComponentData';
+	}
+
+	removeProblem(ids: string[]) {
+		return super.removeProblem(ids) && 'This belongs to another object';
+	}
+
+	copyProblem(ids: string[]) {
+		return this.removeProblem(ids);
+	}
+
+	connectProblem(
+		kind: ConnectionKind,
+		source: ConnectionEndRef,
+		target: ConnectionEndRef,
+		connections: BlueprintConnection[]
+	) {
+		if (this.touchesRoot(source, target)) return 'Connect the objects of the vehicle';
+		const isTaken = connections.some(
+			(c) =>
+				c.kind === kind &&
+				c.target.id === target.id &&
+				idOf(c.target.instanceGuid) === idOf(target.instanceGuid)
+		);
+		const problem = super.connectProblem(kind, source, target, connections);
+		return (
+			problem || (kind === 'property' && isTaken ? 'This input already has a wire. Remove that one first.' : '')
+		);
+	}
+
+	private run<T extends OpReply>(name: string, op: string, args: Record<string, unknown>) {
+		return runOp<T>(name, op, { ...vehicleArgs(this.vehicle.row), ...args }, this.errorKey);
+	}
+
+	private target(id: string): RecordRef {
+		const { owner } = this.records.get(id)!;
+		return { partition: owner.partition, instance: id };
+	}
+
+	private nameOf(ids: string[]) {
+		return ids.length === 1 ? 'object' : ids.length + ' objects';
+	}
+
+	async add(type: string, selected: string) {
+		const holder = this.records.has(selected) ? this.target(selected) : undefined;
+		const name = 'Add ' + friendlyType(type);
+		const { object } = await this.run<OpReply & { object: RecordRef }>(name, 'addObject', { type, holder });
+		await this.refresh();
+		return object.instance;
+	}
+
+	async copy(ids: string[]) {
+		const objects = ids.map((id) => this.target(id));
+		const reply = await this.run<OpReply & { copies: Record<string, string> }>(
+			'Copy ' + this.nameOf(ids),
+			'copyObjects',
+			{ objects }
+		);
+		await this.refresh();
+		return { copies: Object.fromEntries(ids.map((id) => [id, reply.copies[id]]).filter(([, copy]) => copy)) };
+	}
+
+	async remove(ids: string[]) {
+		await this.run('Remove ' + this.nameOf(ids), 'removeObjects', { objects: ids.map((id) => this.target(id)) });
+	}
+
+	private wire(kind: ConnectionKind, source: ConnectionEndRef, target: ConnectionEndRef, targetType?: number) {
+		const end = ({ instanceGuid }: ConnectionEndRef) => this.target(idOf(instanceGuid));
+		return { kind, source: end(source), sourceId: source.id, target: end(target), targetId: target.id, targetType };
+	}
+
+	// Two wires can differ only in their route.
+	private wireOf({ kind, source, target, targetType }: BlueprintConnection) {
+		return this.wire(kind, source, target, targetType ?? undefined);
+	}
+
+	// The server's refusal is in the notice.
+	private changeWires(name: string, wires: { before?: unknown; after?: unknown }[]) {
+		this.run(name, 'changeWires', { wires }).catch(() => undefined);
+	}
+
+	connect(kind: ConnectionKind, source: ConnectionEndRef, target: ConnectionEndRef) {
+		this.changeWires('Add ' + kind + ' wire', [{ after: this.wire(kind, source, target) }]);
+	}
+
+	disconnect(connections: BlueprintConnection[]) {
+		const name = connections.length === 1 ? connections[0].kind + ' wire' : connections.length + ' wires';
+		const wires = connections.map((connection) => ({ before: this.wireOf(connection) }));
+		this.changeWires('Remove ' + name, wires);
+	}
+
+	// Only the author chooses a route, so a wire that moves gets the one that fits its new ends.
+	rewire(
+		connection: BlueprintConnection,
+		source: ConnectionEndRef,
+		target: ConnectionEndRef,
+		targetType: number | null
+	) {
+		const { kind, targetType: route } = connection;
+		const after = this.wire(kind, source, target, targetType === route ? undefined : targetType ?? undefined);
+		this.changeWires('Rewire ' + kind + ' wire', [{ before: this.wireOf(connection), after }]);
+	}
+
+	async setField(component: BlueprintComponent, draft: IEbxRecordDraft) {
+		if (draft.op !== 'set') throw new Error('Change this list on the pages of the vehicle');
+		const field = gameField(fieldText(draft.path));
+		const target = { ...this.target(component.id), field };
+		if (isStock(draft)) {
+			await resetField(target, field);
+			return;
+		}
+		const value = draft.value?.toTable ? draft.value.toTable() : draft.value;
+		const edit = { ...target, value };
+		const args = { ...itemArgs(this.vehicle.row), ...edit };
+		const merge = { key: component.id + '/' + field };
+		const name = 'Edit ' + component.name + ' ' + field;
+		await showWaiting([{ ...edit, type: draft.type }], () => runOp(name, 'edit', args, this.errorKey, merge));
+	}
+}

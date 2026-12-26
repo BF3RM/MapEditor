@@ -26,6 +26,7 @@ import {
 	ConnectionKind,
 	addConnection,
 	connectionKey,
+	ownedInstances,
 	readBlueprint,
 	removeConnections,
 	rewireConnection,
@@ -82,7 +83,7 @@ const clientAndServer = 1;
 /** The edits of a source that can change. */
 export interface GraphSource {
 	/** Returns the graph id of the new object, or '' when it was refused. */
-	add(type: string): Promise<string>;
+	add(type: string, selected: string): Promise<string>;
 	/** Returns the graph ids of the copies by those of the originals, and what the author has to know about them. */
 	copy(ids: string[]): Promise<{ copies: Record<string, string>; note?: string }>;
 	remove(ids: string[]): Promise<void>;
@@ -109,8 +110,10 @@ export class GraphSource {
 	/** Label of the menu that adds an object. */
 	readonly addLabel: string = 'Add component';
 	readonly copyHint: string = '';
-	/** Details also changes transforms and the data behind the references of an object. */
+	/** Details also changes the data behind the references of an object. */
 	readonly editsBelow: boolean = false;
+	/** Details also changes where an object is. */
+	readonly movesObjects: boolean = false;
 	/** An event wire keeps its route. */
 	readonly hasRoutes: boolean = true;
 
@@ -144,6 +147,13 @@ export class GraphSource {
 
 	get connections(): BlueprintConnection[] {
 		return liveConnections(this.ebx!);
+	}
+
+	/** The object that holds each other one, by graph id. */
+	get parents(): Map<string, string> {
+		const parents = new Map<string, string>();
+		if (this.ebx) ownedInstances(this.ebx).forEach(({ owner }, id) => parents.set(id, owner));
+		return parents;
 	}
 
 	/** The editor reads the objects again when this changes. */
@@ -504,6 +514,7 @@ export class PrefabSource extends GraphSource {
 export class PlacementSource extends GraphSource {
 	readonly copyHint: string = 'Copy simple values without references or connections';
 	readonly editsBelow: boolean = true;
+	readonly movesObjects: boolean = true;
 
 	constructor(ebx: BlueprintEbx, readonly object: GameObject, private members: BlueprintMembers) {
 		super(idOf(ebx.partition.guid), ebx, object, []);

@@ -161,6 +161,7 @@ export const signals = {
 	// Shows the aiming soldier in the preview of a weapon.
 	showAiming: new Signal<(document: WeaponDocumentState) => void>(),
 	openDocument: new Signal<(panel: 'blueprint' | 'shader', object: GameObject) => void>(),
+	openVehicleGraph: new Signal<(vehicle: GameplayTarget) => void>(),
 	openSurface: new Signal<(panel: 'material' | 'shader', surface: string, entry?: MaterialEntry) => void>(),
 	openPrefab: new Signal<(name: string) => void>(),
 	// Show a record of an animation report in the Game inspection.

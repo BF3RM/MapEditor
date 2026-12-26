@@ -112,7 +112,7 @@ export function groupOf(component: BlueprintComponent): string {
 }
 
 // An entity without a place in the world, such as a delay or an event gate.
-function isLogic(instance: Instance) {
+export function isLogic(instance: Instance) {
 	if (/^Logic.*ReferenceObjectData$/.test(instance.typeName)) {
 		return true;
 	}

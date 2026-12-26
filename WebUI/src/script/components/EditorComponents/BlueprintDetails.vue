@@ -341,7 +341,8 @@ export default class BlueprintDetails extends Vue {
 
 	// Entities of a level or an asset keep their transforms and what the game's own tools wrote.
 	isFixed(field: Field<any>) {
-		return !this.editor.source!.editsBelow && (field.type === 'LinearTransform' || advancedFields.has(field.name));
+		const { editsBelow, movesObjects } = this.editor.source!;
+		return field.type === 'LinearTransform' ? !movesObjects : !editsBelow && advancedFields.has(field.name);
 	}
 
 	get wires(): BlueprintConnection[] {
@@ -366,8 +367,9 @@ export default class BlueprintDetails extends Vue {
 		const { source } = this.editor;
 		if (!source) return '';
 		if (source.readOnlyReason) return 'Read-only: ' + source.readOnlyReason;
-		if (this.wire || !this.editor.isLevel) return source.ownerLabel;
-		return this.editor.fieldProblem || 'Values are used in Test Build and in the built mod';
+		if (this.wire) return source.ownerLabel;
+		const label = this.editor.isLevel ? 'Values are used in Test Build and in the built mod' : source.ownerLabel;
+		return this.editor.fieldProblem || label;
 	}
 
 	get selectedCount(): number {

@@ -39,9 +39,15 @@ function VehicleKick:PictureOf(p_Component)
 	return nil
 end
 
----Whether a record is the sequence of a part that jumps back.
+---Whether a record is the sequence of a part that jumps back. One with other keys belongs to the author, who changed it in the graph.
 local function m_IsKick(p_Record)
-	return VehicleParts:IsNew(p_Record) and EbxEdits.Find(p_Record):Is('SequenceEntityData')
+	if not VehicleParts:IsNew(p_Record) or not EbxEdits.Find(p_Record):Is('SequenceEntityData') then
+		return false
+	end
+
+	local s_Tracks = GameplayEdits:CurrentValue(p_Record, 'PropertyTracks')
+
+	return #s_Tracks == 1 and #GameplayEdits:CurrentValue(s_Tracks[1], 'Times') == 3
 end
 
 ---Whether a connection of the vehicle belongs to a part that jumps back. The copy of a gun gets its own with Copy.
@@ -244,6 +250,11 @@ end
 ---Gives the picture of a part to a new part below it.
 ---@return table|nil picture, string|nil error
 local function m_Picture(p_Op, p_Vehicle, p_Part)
+	-- The author removed only the sequence in the graph.
+	if p_Part.drawn.instance ~= p_Part.target.instance then
+		return p_Part.drawn
+	end
+
 	local s_Part, s_Error = p_Op:Own(p_Vehicle, p_Part.target)
 	local s_Picture = nil
 
@@ -363,6 +374,12 @@ function VehicleKick:Set(p_Op, p_Args)
 	end
 
 	local s_New = m_SequenceOf(s_Vehicle, s_Part)
+
+	for _, l_Wire in ipairs(s_New == nil and GameplayEdits:CurrentValue(s_Vehicle, 'PropertyConnections') or {}) do
+		if l_Wire.Target.instance == s_Part.drawn.instance and l_Wire.TargetFieldId == HASH('Transform') then
+			return nil, 'A wire in the graph already moves this part. Remove that one first.'
+		end
+	end
 
 	if s_New == nil then
 		s_New, s_Error = m_Add(p_Op, s_Vehicle, s_Guns[1], s_Part, p_Args.distance, p_Args.seconds)
