@@ -56,6 +56,8 @@ function GameplayEdits:RegisterVars()
 	self.m_Changes = {}
 	-- Change ids in the order they were first made, which is also the apply order of the records.
 	self.m_Order = {}
+	-- Guid of a record -> its changes in that order, without notes, see ChangesOf. nil after every change of the two above.
+	self.m_ChangesByRecord = nil
 	-- The copied and new records, in the order they were made: { partition, instance, source, type, label, author, seq,
 	-- records, copies }. records are the EbxEdits records that make it. copies has { instance, source, sourcePartition, own }
 	-- for every container they make, the entry's own instance first. own lists the fields that never follow the source,
@@ -505,19 +507,23 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Copies that follow their source
 
----The changes of one record in the order they were made.
+---The changes of one record in the order they were made. The list is shared: do not change it.
 function GameplayEdits:ChangesOf(p_Instance)
-	local s_Changes = {}
+	if self.m_ChangesByRecord == nil then
+		self.m_ChangesByRecord = {}
 
-	for _, l_Id in ipairs(self.m_Order) do
-		local s_Change = self.m_Changes[l_Id]
+		for _, l_Id in ipairs(self.m_Order) do
+			local s_Change = self.m_Changes[l_Id]
 
-		if s_Change.instance == p_Instance and s_Change.scope ~= 'note' then
-			table.insert(s_Changes, s_Change)
+			if s_Change.scope ~= 'note' then
+				local s_Changes = self.m_ChangesByRecord[s_Change.instance] or {}
+				self.m_ChangesByRecord[s_Change.instance] = s_Changes
+				table.insert(s_Changes, s_Change)
+			end
 		end
 	end
 
-	return s_Changes
+	return self.m_ChangesByRecord[p_Instance] or {}
 end
 
 ---The value of a field without the project's change of it.
@@ -866,6 +872,7 @@ function GameplayEdits:SetState(p_Id, p_State)
 	end
 
 	self.m_Changes[p_Id] = p_State
+	self.m_ChangesByRecord = nil
 
 	if p_State ~= nil then
 		m_RefreshState(p_State)
@@ -2773,6 +2780,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 			m_Logger:Warning('Could not revert ' .. s_Id .. ': ' .. tostring(s_Error))
 			self.m_Changes[s_Id] = nil
 			table.remove(self.m_Order, i)
+			self.m_ChangesByRecord = nil
 		end
 	end
 
@@ -2787,6 +2795,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 
 	self.m_Changes = {}
 	self.m_Order = {}
+	self.m_ChangesByRecord = nil
 	self.m_Duplicates = {}
 	self.m_Copies = {}
 
@@ -2865,6 +2874,7 @@ function GameplayEdits:RestoreFromProject(p_Records)
 
 			self.m_Changes[s_Change.id] = s_Change
 			table.insert(self.m_Order, s_Change.id)
+			self.m_ChangesByRecord = nil
 		else
 			table.insert(s_Errors, tostring(l_Record.label or l_Record.kind) .. ': record without a field')
 		end
