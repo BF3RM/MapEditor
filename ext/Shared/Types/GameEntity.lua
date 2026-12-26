@@ -238,6 +238,11 @@ function GameEntity:Enable()
 end
 
 function GameEntity:Destroy()
+	-- Its instanceId can already belong to an entity of another object.
+	if self.entity == nil then
+		return
+	end
+
 	-- Read self.entity only after establishing it exists: the log line below used to dereference
 	-- it first, so a nil entity threw before the guard on the next line could do anything.
 	if self.entity ~= nil then
