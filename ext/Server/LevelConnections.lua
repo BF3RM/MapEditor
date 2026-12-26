@@ -152,11 +152,11 @@ local function m_FindOwner(p_PartitionGuid, p_InstanceGuid)
 	local s_Container = EbxEdits.Find({ partition = p_PartitionGuid, instance = p_InstanceGuid })
 
 	if s_Container == nil then
-		return nil, 'owner ' .. tostring(p_InstanceGuid) .. ' is not loaded in this level'
+		return nil, 'owner ' .. tostring(p_InstanceGuid) .. ' isn\'t loaded in this level'
 	end
 
 	if m_Lower(s_Container.partitionGuid) ~= m_Lower(p_PartitionGuid) then
-		return nil, 'owner ' .. tostring(p_InstanceGuid) .. ' is not in partition ' .. tostring(p_PartitionGuid)
+		return nil, 'owner ' .. tostring(p_InstanceGuid) .. ' isn\'t in partition ' .. tostring(p_PartitionGuid)
 	end
 
 	-- LevelData is a SubWorldData.
@@ -238,14 +238,14 @@ local function m_CheckEnd(p_Side, p_End, p_Originals, p_Objects)
 	local s_Container = EbxEdits.Find({ partition = p_End.partitionGuid, instance = p_End.instanceGuid })
 
 	if s_Container == nil then
-		return nil, 'the ' .. p_Side .. ' ' .. s_Guid .. ' is not loaded in this level'
+		return nil, 'the ' .. p_Side .. ' ' .. s_Guid .. ' isn\'t loaded in this level'
 	end
 
 	local s_Partition = m_Lower(s_Container.partitionGuid)
 	local s_Given = m_Lower(p_End.partitionGuid)
 
 	if s_Given ~= nil and s_Given ~= ZERO_GUID and s_Given ~= s_Partition then
-		return nil, 'the ' .. p_Side .. ' ' .. s_Guid .. ' is not in partition ' .. s_Given
+		return nil, 'the ' .. p_Side .. ' ' .. s_Guid .. ' isn\'t in partition ' .. s_Given
 	end
 
 	if not p_Originals.partitions[s_Partition] then
@@ -581,7 +581,7 @@ function LevelConnections:Set(p_Args)
 	local s_Current = self:Current(p_Args)
 
 	if not m_SameEdits(s_Current.edits, s_Expect.edits) or not EbxEdits.SameValue(s_Current.objects, s_Expect.objects) then
-		return nil, 'the connections of this owner were changed by someone else'
+		return nil, 'Someone else changed these connections, so your change wasn\'t made.'
 	end
 
 	local s_Edits = m_CopyEdits(s_Next.edits)
@@ -608,7 +608,7 @@ function LevelConnections:OnRequest(p_Player, p_Args)
 	local s_Result = nil
 
 	if p_Player == nil or not ServerTransactionManager:IsPlayerReady(p_Player) then
-		s_Result = { error = 'only a loaded editor client can edit level connections' }
+		s_Result = { error = 'Wait until the editor has loaded.' }
 	elseif p_Args.op == 'levelConnections' then
 		-- The test level's arrays already hold the built edits, so editors show them without the records.
 		if BuildTest:IsLevelRunning() then
@@ -621,7 +621,7 @@ function LevelConnections:OnRequest(p_Player, p_Args)
 	elseif not self.m_LevelLoaded or ProjectManager.m_ProjectLoadingState ~= ProjectLoadingState.Loaded then
 		s_Result = { error = 'The level or a project is loading. Try again when it has loaded.' }
 	elseif math.tointeger(tonumber(p_Args.generation)) ~= self.m_Generation then
-		s_Result = { error = 'The project or level changed. Reload the connections.' }
+		s_Result = { error = 'The project or level changed. Open the graph again.' }
 	else
 		local s_Before = self:Current(p_Args)
 		local s_Owner, s_Error = nil, nil

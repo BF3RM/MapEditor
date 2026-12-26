@@ -28,7 +28,7 @@ export async function loadLevelFields() {
 	try {
 		await loadChanges();
 	} catch (error) {
-		showError('Could not load the field edits: ' + errorText(error), levelFields);
+		showError("Couldn't load the field edits: " + errorText(error), levelFields);
 	}
 }
 
@@ -56,7 +56,7 @@ function fieldPath(text: string): PathStep[] {
 
 export function setLevelField(component: BlueprintComponent, draft: IEbxRecordDraft) {
 	if (draft.op !== 'set') {
-		return Promise.reject(new Error('Components of a level entity cannot be added or removed'));
+		return Promise.reject(new Error("Components of a level entity can't be added or removed"));
 	}
 
 	const field = fieldText(draft.path);

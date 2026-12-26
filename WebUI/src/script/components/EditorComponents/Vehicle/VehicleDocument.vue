@@ -9,16 +9,10 @@
 					class="reach"
 					value="stock"
 					:options="reaches"
-					title="Which vehicles a change is for"
+					title="Choose which vehicles your changes are for"
 					@input="narrow"
 				/>
-				<div
-					class="button"
-					title="Make a new vehicle from this one and leave this one as it is"
-					@click="duplicate"
-				>
-					Duplicate
-				</div>
+				<div class="button" @click="duplicate">Duplicate</div>
 			</template>
 			<div class="grow"></div>
 			<WaitingText :text="waits" />
@@ -27,11 +21,13 @@
 			<VehiclePlay :document="document" :visible="visible" />
 		</div>
 		<VehicleArrival :document="document" :visible="visible" :focused="focused" />
-		<div v-if="document.error" class="note">Could not read this vehicle: {{ document.error }}</div>
+		<div v-if="document.error" class="note">Couldn't read this vehicle: {{ document.error }}</div>
 		<div class="body">
 			<div class="left">
 				<PartsList class="list" :parts="rows" :current="current" @open="open" />
-				<div v-if="count" class="muted count" title="The game allows no more in one vehicle">{{ count }}</div>
+				<div v-if="count" class="muted count" title="The most that the game allows in one vehicle">
+					{{ count }}
+				</div>
 			</div>
 			<div class="middle">
 				<GameplayPreview
@@ -137,8 +133,8 @@ export default class VehicleDocument extends Vue {
 	}
 
 	attentionOf(page: VehiclePageId) {
-		if (page === 'spawning' && this.isNowhere) return 'Nobody gets this vehicle yet';
-		if (page === 'model' && ownModel(this.row)?.model?.items.some(isUnused)) return 'Some objects are not used yet';
+		if (page === 'spawning' && this.isNowhere) return "This vehicle isn't in the level yet";
+		if (page === 'model' && ownModel(this.row)?.model?.items.some(isUnused)) return "Some objects aren't used yet";
 		return '';
 	}
 
@@ -177,9 +173,9 @@ export default class VehicleDocument extends Vue {
 	get reaches() {
 		const { opened, places } = this;
 		return [
-			{ value: 'stock', label: 'Changes the stock vehicle' },
+			{ value: 'stock', label: 'Changes the original vehicle' },
 			...(opened && places.length > 1 ? [{ value: places.indexOf(opened), label: 'Change only this one' }] : []),
-			...(this.places.length ? [{ value: 'map', label: 'Change it only on this map' }] : []),
+			...(this.places.length ? [{ value: 'map', label: 'Change it only in this level' }] : []),
 			...(this.places.length > 1
 				? places
 						.map((place, value) => ({ value, label: 'Change only the one at ' + place.label }))
@@ -293,7 +289,7 @@ export default class VehicleDocument extends Vue {
 		if (reach === 'stock') return;
 		const { name, path } = this.row;
 		const place = typeof reach === 'number' ? this.places[reach] : null;
-		const where = place ? place.label.replace(name + ', ', '') : 'on this map';
+		const where = place ? place.label.replace(name + ', ', '') : 'in this level';
 		narrowVehicle(this.row, `${name} (${where})`, place ? [place] : undefined).catch((error) =>
 			showError(error, path)
 		);

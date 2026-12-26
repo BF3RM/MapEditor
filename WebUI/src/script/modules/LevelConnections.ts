@@ -181,7 +181,7 @@ onGameplayPush('levelConnection', (result: EditReply) => {
 
 onGameplayPush('levelConnections', (result) => receiveReset(asList<OwnerRecord>(result.records), result.generation));
 
-const loadFailure = 'Could not load the level connection edits: ';
+const loadFailure = "Couldn't load the wires of the level: ";
 
 async function loadRecords() {
 	try {
@@ -415,7 +415,7 @@ function isEditable(state: LevelOwnerState) {
 	state.error = '';
 
 	if (!state.local && !levelConnections.synced) {
-		state.error = 'The level connection edits are not loaded. Reopen the graph to retry';
+		state.error = "The wires of the level aren't loaded. Open the graph again";
 		levelConnections.error = state.error;
 		return false;
 	}
@@ -477,7 +477,7 @@ export async function settleLevelConnections() {
 
 	if (refusals > before) {
 		const reason = levelConnections.error ? ': ' + levelConnections.error : '';
-		throw new Error('A level connection edit was not stored' + reason);
+		throw new Error("A change of a wire wasn't saved" + reason);
 	}
 }
 

@@ -57,7 +57,7 @@
 				<span class="action" title="Find nodes in this graph (Ctrl+F)" @click="find">Find</span>
 				<span
 					class="action"
-					title="Lay out the graph again. Objects without a wire go back to the list"
+					title="Arrange the graph again. Objects without wires go back to the list"
 					@click="arrange"
 					>Arrange</span
 				>
@@ -389,7 +389,7 @@ export default class BlueprintEditor extends Vue {
 			else if (!this.source || this.source.object !== target) await this.pushObject(target);
 		} catch (e: any) {
 			if (target !== this.target) return;
-			const error = 'Could not load the blueprint: ' + errorText(e);
+			const error = "Couldn't load the blueprint: " + errorText(e);
 			if (this.stack.length) this.problem = error;
 			else this.message = error;
 		}
@@ -414,7 +414,7 @@ export default class BlueprintEditor extends Vue {
 			const ids = new Set(entry.source.components.map((component) => component.id));
 			entry.selection = entry.selection.filter((id) => ids.has(componentOf(id)));
 		} catch (e: any) {
-			if (this.stack.includes(entry)) this.problem = 'Could not reload the graph: ' + errorText(e);
+			if (this.stack.includes(entry)) this.problem = "Couldn't reload the graph: " + errorText(e);
 		}
 	}
 
@@ -1065,7 +1065,7 @@ export default class BlueprintEditor extends Vue {
 			const partitionGuid = placed ? idOf(placed.blueprintCtrRef.partitionGuid) : component.nested;
 			const partition = partitionGuid ? await loadPartition(partitionGuid) : null;
 			if (!partition || !partition.primaryInstance) {
-				throw new Error('Could not load ' + component.name);
+				throw new Error("Couldn't load " + component.name);
 			}
 			if (entry !== this.current) return;
 
@@ -1382,7 +1382,7 @@ export default class BlueprintEditor extends Vue {
 			label: friendlyType(type),
 			category: isUsed ? addLabel : '',
 			keywords: type,
-			group: isUsed ? undefined : `Not used in stock ${place}s`,
+			group: isUsed ? undefined : `Not used in original ${place}s`,
 			note: needs.length ? 'Needs ' + needs.join(' and ') : undefined
 		}));
 		for (const component of this.undrawn) {

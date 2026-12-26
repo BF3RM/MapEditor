@@ -30,7 +30,7 @@ function VehicleParts:Probe(p_Vehicle, p_Ask)
 	local s_New = VehiclePlay.NewVehicle(s_Blueprint, LinearTransform(Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1), Vec3(0, 900, 0)))
 
 	if s_New == nil then
-		return nil, 'The game could not make this vehicle.'
+		return nil, 'The game couldn\'t make this vehicle.'
 	end
 
 	local s_Answer = p_Ask(s_New)

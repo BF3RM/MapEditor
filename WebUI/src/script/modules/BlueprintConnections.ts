@@ -432,8 +432,8 @@ export async function setInstanceField(
 		? [...added.path, { guid: added.element!.guid }]
 		: instancePath(await readBlueprint(gameObject), instanceGuid);
 	if (path === null) {
-		throw new Error('Instance ' + instanceGuid + ' is not reachable from the blueprint');
+		throw new Error('Instance ' + instanceGuid + " isn't reachable from the blueprint");
 	}
 
-	execute(gameObject, [recordEdit(gameObject, withSteps(path, draft))], 'Change EBX Data');
+	execute(gameObject, [recordEdit(gameObject, withSteps(path, draft))], 'Change property');
 }

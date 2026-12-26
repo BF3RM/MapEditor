@@ -110,7 +110,7 @@ export default class AddType extends Vue {
 			key: choice.type,
 			name: friendlyType(choice.type),
 			note: choice.needs.length ? 'Needs ' + choice.needs.join(' and ') : '',
-			group: this.loaded ? 'New' : choice.isUsed ? undefined : 'Not used in stock ' + this.place,
+			group: this.loaded ? 'New' : choice.isUsed ? undefined : 'Not used in original ' + this.place,
 			pick: () => this.pickType(choice)
 		}));
 	}

@@ -60,7 +60,16 @@
 				<div class="muted">{{ routeHint(wire.targetType) }}</div>
 			</template>
 			<template v-if="siblings.length > 1">
-				<div class="caption">Order from this output</div>
+				<div class="caption">
+					<span
+						class="explained"
+						:title="
+							'The numbers match those on the wires.' +
+							(editor.isLevel ? ' Wires outside this graph aren\'t counted.' : '')
+						"
+						>Order from this output</span
+					>
+				</div>
 				<div
 					v-for="(sibling, i) in siblings"
 					:key="sibling.key"
@@ -76,10 +85,6 @@
 						{{ editor.componentName(sibling.target.instanceGuid) }} /
 						{{ editor.pinLabel(sibling, 'target') }}
 					</span>
-				</div>
-				<div class="muted hint">
-					Numbers match the badges on the wires and follow the owner's array order.
-					<template v-if="editor.isLevel">Wires outside this graph are not counted.</template>
 				</div>
 			</template>
 		</template>
@@ -284,12 +289,12 @@ function matchesField(field: Field<any>, text: string): boolean {
 
 // EventConnectionTargetType, in Frostbite's value order.
 const routes: Record<number, { label: string; hint: string }> = {
-	0: { label: 'Invalid', hint: 'Neither realm delivers this event.' },
-	1: { label: 'Client and server', hint: 'Each realm fires it locally. Nothing crosses the network.' },
-	2: { label: 'Client', hint: 'Only clients fire it locally. The server skips it.' },
-	3: { label: 'Server', hint: 'Only the server fires it. Clients skip it.' },
-	4: { label: 'Networked client', hint: 'The server sends it to clients and does not fire it itself.' },
-	5: { label: 'Networked client and server', hint: 'The server fires it and also sends it to clients.' }
+	0: { label: 'Invalid', hint: 'This event is never sent.' },
+	1: { label: 'Client and server', hint: 'Server and clients each run it themselves.' },
+	2: { label: 'Client', hint: 'Only clients run it.' },
+	3: { label: 'Server', hint: 'Only the server runs it.' },
+	4: { label: 'Networked client', hint: "The server sends it to the clients, but doesn't run it." },
+	5: { label: 'Networked client and server', hint: 'The server runs it and sends it to the clients.' }
 };
 
 @Component({

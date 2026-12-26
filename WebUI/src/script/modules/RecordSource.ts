@@ -120,7 +120,7 @@ export class RecordSource extends GraphSource {
 		const document = vehicleDocument(this.vehicle);
 		const reads = [refreshVehicle(document), refreshModel(row)];
 		const [partition] = await Promise.all([loadPartition(row.partition), ...reads]);
-		if (!document.model || !partition) throw new Error(document.error || 'The vehicle is not in this level');
+		if (!document.model || !partition) throw new Error(document.error || "This vehicle isn't in this level");
 
 		const { blueprint, records } = document.model;
 		const own = records.filter(({ isShared }) => !isShared);

@@ -244,7 +244,7 @@ export class GraphSource {
 	}
 
 	removeProblem(ids: string[]): string {
-		return ids.every((id) => this.holds(id)) ? '' : 'Only the components of this object can be removed';
+		return ids.every((id) => this.holds(id)) ? '' : 'You can only remove components of this object';
 	}
 
 	/** Why Duplicate cannot copy the objects within this graph, or ''. */
@@ -360,7 +360,7 @@ export class LevelSource extends GraphSource {
 
 	get ownerLabel() {
 		let where = 'run in Test Build and in the built mod';
-		if (this.edits && this.edits.local) where = 'not saved, browser only';
+		if (this.edits && this.edits.local) where = 'not saved, only on this page';
 		else if (this.edits && this.edits.pending.length) where = 'saving';
 		return 'Wires of ' + this.ebx!.level!.ownerName + ' / ' + where;
 	}
@@ -422,12 +422,12 @@ export class LevelSource extends GraphSource {
 	}
 
 	removeProblem(ids: string[]) {
-		return super.removeProblem(ids) && 'Only objects that you added in this graph can be removed here';
+		return super.removeProblem(ids) && 'You can only remove objects that you added in this graph';
 	}
 
 	copyProblem(ids: string[]) {
 		const isAuthored = (id: string) => this.ebx!.authored!.some((c) => c.id === id && !c.outside);
-		return ids.every(isAuthored) ? '' : 'Only objects that you added or placed can be copied';
+		return ids.every(isAuthored) ? '' : 'You can only copy objects that you added or placed';
 	}
 
 	connectProblem(_kind: ConnectionKind, source: ConnectionEndRef, target: ConnectionEndRef) {
@@ -531,7 +531,7 @@ export class PrefabSource extends GraphSource {
 
 	// A variant records overrides by position, so its undo cannot address them by key.
 	get readOnlyReason() {
-		return this.recipe && this.recipe.base ? 'Variant: edit its overrides in the panel Prefab' : '';
+		return this.recipe && this.recipe.base ? 'Variant. Change it in the Prefab panel' : '';
 	}
 
 	get ownerLabel() {
@@ -562,7 +562,7 @@ export class PrefabSource extends GraphSource {
 
 	hintOf(component: BlueprintComponent) {
 		if (component !== this.components[0]) return '';
-		return 'New object. Add components from the toolbar or the graph, and child blueprints below.';
+		return 'Add components from the toolbar or the graph, and child blueprints below.';
 	}
 
 	holds(id: string) {
@@ -715,7 +715,7 @@ export class PlacementSource extends GraphSource {
 
 	hintOf(component: BlueprintComponent) {
 		const isAdded = this.member(component.id)?.added;
-		return isAdded ? 'Added to this placement. Connect its pins, or use Remove to discard it.' : '';
+		return isAdded ? 'Added to this placement. Connect its pins or remove it.' : '';
 	}
 
 	get addProblem() {
