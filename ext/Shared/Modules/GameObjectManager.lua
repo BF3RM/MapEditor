@@ -513,6 +513,7 @@ function GameObjectManager:RegisterVars()
 	-- without it makes the built level show the original next to the changed object.
 	---@type table<string, CtrRef>
 	self.m_ReplacedRefs = {}
+
 	-- Parts of placed prefabs that the author deleted or replaced (new variation, own EBX edits), by guid:
 	-- their save record. The prefab builds them again on every load, so the save has to name them.
 	self.m_DeletedParts = {}
@@ -2622,6 +2623,12 @@ function GameObjectManager:GetDeletedParts()
 	return s_Records
 end
 
+---Destroys an object and takes its entities off the count that the entity limit is checked against.
+function GameObjectManager:DestroyObject(p_GameObject)
+	p_GameObject:Destroy()
+	self.m_SpatialEntityCount = math.max(0, (self.m_SpatialEntityCount or 0) - (p_GameObject.spatialEntityCount or 0))
+end
+
 ---Take a part out of its placed prefab: remember it for the save, then destroy it. Entities must not be
 ---torn down right after they were built (SPAWN_OVERRIDES_SETTLE), and a load deletes parts as soon as their
 ---prefab is there: those are hidden first and destroyed once they have settled.
@@ -2647,7 +2654,7 @@ function GameObjectManager:RemovePart(p_GameObject)
 	local s_Due = (p_GameObject.builtAt or 0) + (ME_CONFIG.SPAWN_OVERRIDES_SETTLE or 0)
 
 	if p_GameObject.builtAt == nil or s_Due <= (self.m_PumpClock or 0) then
-		p_GameObject:Destroy()
+		self:DestroyObject(p_GameObject)
 		return
 	end
 
@@ -2671,7 +2678,7 @@ function GameObjectManager:DestroyRemovedParts(p_IsDue)
 		if p_IsDue(s_Entry) then
 			table.remove(self.m_RemovedParts, i)
 			s_Entry.object.children = s_Entry.children
-			s_Entry.object:Destroy()
+			self:DestroyObject(s_Entry.object)
 			s_Entry.object.children = {}
 		end
 	end
@@ -2882,10 +2889,9 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		if s_GameObject.origin == GameObjectOriginType.CustomChild or self.m_DeletedParts[tostring(s_GameObject.guid)] ~= nil then
 			self:RemovePart(s_GameObject)
 		else
-			s_GameObject:Destroy()
+			self:DestroyObject(s_GameObject)
 		end
 
-		self.m_SpatialEntityCount = math.max(0, self.m_SpatialEntityCount - (s_GameObject.spatialEntityCount or 0))
 		self:UntrackDescendants(s_GameObject)
 		self.m_GameObjects[tostring(p_Guid)] = nil
 

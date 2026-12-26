@@ -114,14 +114,6 @@ test('describeStructural labels adds and removes', () => {
 	assert.equal(d2.newValue, 'removed');
 });
 
-test('physicsBoundComponents counts the components the physics names by position', () => {
-	const part = (index) => ({ value: { partComponentIndex: { value: index } } });
-	const fields = { physicsPartInfos: { value: [part(0), part(2), part(4294967295)] } };
-	assert.equal(S.physicsBoundComponents(fields, 5), 3);
-	assert.equal(S.physicsBoundComponents({ physicsPartInfos: { value: [] } }, 5), 0);
-	assert.equal(S.physicsBoundComponents({}, 5), 0);
-});
-
 const target = (guid) => ({ partitionGuid: 'P', instanceGuid: guid });
 const repoint = (field, to) => ({
 	field: 'object',
@@ -158,6 +150,14 @@ test('an enum is a value: its type is the name of the enum', () => {
 	assert.equal(S.valueLeaf(chain, isPrintable).value, 0);
 	assert.equal(S.valueLeaf(S.revertValueChain(chain, isPrintable), isPrintable).value, 2);
 	assert.equal(S.chainPath(chain, isPrintable), 'object.realm');
+});
+
+test('physicsBoundComponents counts the components the physics names by position', () => {
+	const part = (index) => ({ value: { partComponentIndex: { value: index } } });
+	const fields = { physicsPartInfos: { value: [part(0), part(2), part(4294967295)] } };
+	assert.equal(S.physicsBoundComponents(fields, 5), 3);
+	assert.equal(S.physicsBoundComponents({ physicsPartInfos: { value: [] } }, 5), 0);
+	assert.equal(S.physicsBoundComponents({}, 5), 0);
 });
 
 console.log(passed + ' passed');

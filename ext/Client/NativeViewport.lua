@@ -627,10 +627,10 @@ function NativeViewport:PickMarker(p_Origin, p_Direction)
 	local s_Markers = {}
 
 	if self.m_Overlays.enabled and self.m_Overlays.placeholders then
-		for l_Guid, l_GameObject in pairs(GameObjectManager.m_Placeholders) do
+		for _, l_GameObject in ipairs(self:NearestMarkers()) do
 			if l_GameObject.transform ~= nil and l_GameObject.isDeleted ~= true and l_GameObject.isSelectable ~= false
 				and self:WithinDrawDistance(l_GameObject.transform) then
-				table.insert(s_Markers, { guid = l_Guid, transform = l_GameObject.transform, clickable = true })
+				table.insert(s_Markers, { guid = tostring(l_GameObject.guid), transform = l_GameObject.transform, clickable = true })
 			end
 		end
 	end
