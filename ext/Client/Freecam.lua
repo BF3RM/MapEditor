@@ -23,6 +23,7 @@ end
 
 function FreeCam:__init()
 	m_Logger:Write("Initializing FreeCam module")
+	self.m_Level = nil
 	self:RegisterVars()
 end
 
@@ -62,10 +63,21 @@ function FreeCam:OnLevelDestroy()
 
 	self:RegisterVars()
 
-	-- After a Test Build the author comes back to the same place.
-	if s_Transform ~= nil and BuildTestClient.LoadingTitle() ~= nil then
+	if s_Transform ~= nil then
 		self.m_LastTransform = s_Transform:Clone()
 	end
+end
+
+---When the same level loads again, the author comes back to the same place.
+function FreeCam:OnLevelLoaded(p_LevelName)
+	-- The own maps of all projects have the same level name.
+	local s_Level = p_LevelName .. (MapProjectClient.Id() or '')
+
+	if s_Level ~= self.m_Level then
+		self.m_LastTransform = nil
+	end
+
+	self.m_Level = s_Level
 end
 
 function FreeCam:Create()

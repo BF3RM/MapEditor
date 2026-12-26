@@ -172,6 +172,7 @@ function MapEditorClient:OnLevelLoaded(p_MapName, p_GameModeName)
 		UIManager:BootWebUI()
 	end
 	InstanceParser:OnLevelLoaded(p_MapName, p_GameModeName)
+	FreeCam:OnLevelLoaded(p_MapName)
 	-- Dev/test: schedule the auto-enter (fires ~5s later via TickAutoEnter in OnUpdate).
 	UIManager:RequestDevAutoEnter()
 

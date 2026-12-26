@@ -70,3 +70,8 @@ MapProjectClient = {}
 function MapProjectClient.Title()
 	return map and map.title or nil
 end
+
+---The id of the project's own map, or nil on a level of the game.
+function MapProjectClient.Id()
+	return map and map.id or nil
+end
