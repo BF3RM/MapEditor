@@ -132,8 +132,8 @@ tools/level.py install mods/rm-levelloader <Server>/Admin/Mods
   the base's `gamemode_map.json`); `--shared-bundles` lists bundles another mod loads globally
   or on one level (`level=bundle`). `--content-load main` loads it with the level's main bundle
   instead of just ahead of the level loader's sub-world (the default).
-- **RealityMod servers:** pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from
-  the team's saves. Keep content generation enabled. The vu-devenv level workflow reads the target's
+- **RealityMod servers:** the steps from the first load to a pull request are in [realitymod-map.md](realitymod-map.md).
+  Pass `--base <RMLevelLoaderGen checkout>` so the other RealityMod levels come from the team's saves. Keep content generation enabled. The vu-devenv level workflow reads the target's
   global and level-specific Game bundles and passes them to `--shared-bundles`. Leave that option unset for standalone maps.
   In a joint vu-devenv session, open an imported project while the corresponding gameplay mode is
   running. MapEditor resolves the layout from the level pack's mode aliases and saves the original
