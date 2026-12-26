@@ -1423,7 +1423,7 @@ export default class BlueprintEditor extends Vue {
 
 		for (const node of this.graph.nodes) {
 			for (const end of direction === 'out' ? node.outputs : inputPins(node)) {
-				add(node.id, node.title, end.key, node.shape ? '' : end.label, 'Connect');
+				add(node.id, node.subtitle || node.title, end.key, node.shape ? '' : end.label, 'Connect');
 			}
 		}
 		for (const component of this.undrawn) {
