@@ -2,9 +2,9 @@ import Vue from 'vue';
 import type ServerEditCommand from '@/script/commands/ServerEditCommand';
 import {
 	addToHistory,
-	gameplay,
 	onGameplayPush,
 	recordKey,
+	refreshAnswer,
 	request,
 	runOp,
 	showError,
@@ -12,7 +12,6 @@ import {
 } from '@/script/modules/Gameplay';
 import type { GameplayRow, OpReply, RecordRef } from '@/script/modules/Gameplay';
 import { guidOf } from '@/script/modules/GameplayRecords';
-import { errorText } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
 import { gunName } from '@/script/modules/VehicleGuns';
 import type { VehicleModel } from '@/script/modules/VehicleModel';
@@ -77,28 +76,11 @@ export function ownModel(row: GameplayRow): OwnModel | undefined {
 	return vehicleModels.of[recordKey(row)];
 }
 
-// The changes that the model of each vehicle was read with.
-const readWith: Record<string, typeof gameplay.changes> = {};
-
-// Reads the model again after an edit. Every view of a vehicle asks for it.
-export async function refreshModel(row: GameplayRow) {
-	const key = recordKey(row);
-	const { changes } = gameplay;
-	if (readWith[key] === changes) return;
-	readWith[key] = changes;
-	try {
-		const { parts, model } = await request('vehicleModel', vehicleArgs(row));
-		if (readWith[key] !== changes) return;
-		const items = asList<ModelItem>(model?.items).map((item) => ({ ...item, parts: asList(item.parts) }));
-		const read: OwnModel = { parts: asList(parts), model: model && { ...model, items } };
-		Vue.set(vehicleModels.of, key, Object.freeze(read));
-		Vue.delete(vehicleModels.errors, key);
-	} catch (error) {
-		if (readWith[key] !== changes) return;
-		Vue.set(vehicleModels.errors, key, errorText(error));
-		// The next refresh tries again.
-		delete readWith[key];
-	}
+export function refreshModel(row: GameplayRow) {
+	return refreshAnswer(vehicleModels, 'vehicleModel', row, ({ parts, model }: OwnModel): OwnModel => {
+		const items = asList<ModelItem>(model?.items).map((item) => ({ ...item, parts: asList<string>(item.parts) }));
+		return { parts: asList(parts), model: model && { ...model, items } };
+	});
 }
 
 function arrived({ vehicle, isChoice }: { vehicle: RecordRef; isChoice?: boolean }): Arrival {

@@ -651,23 +651,59 @@ export function vehicleArgs(row: GameplayRow) {
 const readWith: Record<string, { changes: typeof gameplay.changes; done: Promise<void> }> = {};
 
 // Asks about a vehicle, and asks again after an edit. Resolves when the answer is there.
-export function readAgain<T>(op: string, row: GameplayRow, receive: (reply: T) => void): Promise<void> {
+export function readAgain<T>(
+	op: string,
+	row: GameplayRow,
+	receive: (reply: T) => void,
+	fail: (error: unknown) => void = console.error
+): Promise<void> {
 	const key = op + ' ' + recordKey(row);
 	const { changes } = gameplay;
 	if (readWith[key]?.changes === changes) return readWith[key].done;
 
 	const read = { changes, done: Promise.resolve() };
 	readWith[key] = read;
-	read.done = request<T>(op, vehicleArgs(row)).then(
-		(reply) => {
+	read.done = request<T>(op, vehicleArgs(row))
+		.then((reply) => {
 			if (readWith[key] === read) receive(reply);
-		},
-		(error) => {
-			console.error(error);
-			if (readWith[key] === read) delete readWith[key];
-		}
-	);
+		})
+		.catch((error) => {
+			if (readWith[key] !== read) return;
+			fail(error);
+			// The next call tries again.
+			delete readWith[key];
+		});
 	return read.done;
+}
+
+// The next readAgain asks also without an edit.
+export function forgetAnswer(op: string, vehicle: RecordRef) {
+	delete readWith[op + ' ' + recordKey(vehicle)];
+}
+
+// The answers about the vehicles, and why the last one did not come, by the key of the vehicle.
+interface VehicleAnswers<T> {
+	of: Record<string, T>;
+	errors: Record<string, string>;
+}
+
+// readAgain for an answer that is kept in a store, with the error when it does not come.
+export function refreshAnswer<R, T>(
+	{ of, errors }: VehicleAnswers<T>,
+	op: string,
+	row: GameplayRow,
+	convert: (reply: R) => T
+) {
+	const key = recordKey(row);
+	return readAgain<R>(
+		op,
+		row,
+		(reply) => {
+			Vue.set(of, key, Object.freeze(convert(reply)));
+			Vue.delete(errors, key);
+		},
+		(error) => Vue.set(errors, key, errorText(error))
+	);
 }
 
 // The args of an op that changes only this weapon or this vehicle.

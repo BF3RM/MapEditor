@@ -1,5 +1,5 @@
 import Vue from 'vue';
-import { gameplay, onGameplayPush, recordKey, request, runOp, vehicleArgs } from './Gameplay';
+import { forgetAnswer, onGameplayPush, recordKey, refreshAnswer, request, runOp, vehicleArgs } from './Gameplay';
 import type { FieldTarget, GameplayRow, OpReply } from './Gameplay';
 import { formatSetting } from './Settings';
 import type { Setting } from './Settings';
@@ -172,40 +172,22 @@ export function handlingOf(row: GameplayRow): Handling | undefined {
 	return handling.of[recordKey(row)];
 }
 
-// The changes that the numbers of each vehicle were read with.
-const readWith: Record<string, typeof gameplay.changes> = {};
 const rows: Record<string, GameplayRow> = {};
 
-// Reads the numbers again after an edit. Every view of a vehicle asks for it.
-export async function refreshHandling(row: GameplayRow) {
-	const key = recordKey(row);
-	const { changes } = gameplay;
-	if (readWith[key] === changes) return;
-	readWith[key] = changes;
-	rows[key] = row;
-	try {
-		const reply = await request<Handling>('handling', vehicleArgs(row));
-		if (readWith[key] !== changes) return;
-		const read: Handling = {
-			isExact: reply.isExact,
-			isMeasured: reply.isMeasured,
-			fit: reply.fit,
-			like: asList(reply.like),
-			swims: reply.swims,
-			protection: reply.protection,
-			wheels: asList<WheelPair>(reply.wheels).map((pair) => ({ ...pair, wheels: asList(pair.wheels) })),
-			settings: asList<HandlingValue>(reply.settings).map((item) => ({ ...item, value: item.value ?? never })),
-			points: asList(reply.points),
-			stockPoints: asList(reply.stockPoints)
-		};
-		Vue.set(handling.of, key, Object.freeze(read));
-		Vue.delete(handling.errors, key);
-	} catch (error) {
-		if (readWith[key] !== changes) return;
-		Vue.set(handling.errors, key, errorText(error));
-		// The next refresh tries again.
-		delete readWith[key];
-	}
+export function refreshHandling(row: GameplayRow) {
+	rows[recordKey(row)] = row;
+	return refreshAnswer(handling, 'handling', row, (reply: Handling) => ({
+		isExact: reply.isExact,
+		isMeasured: reply.isMeasured,
+		fit: reply.fit,
+		like: asList(reply.like),
+		swims: reply.swims,
+		protection: reply.protection,
+		wheels: asList<WheelPair>(reply.wheels).map((pair) => ({ ...pair, wheels: asList(pair.wheels) })),
+		settings: asList<HandlingValue>(reply.settings).map((item) => ({ ...item, value: item.value ?? never })),
+		points: asList(reply.points),
+		stockPoints: asList(reply.stockPoints)
+	}));
 }
 
 // One step of the History. Resolves to false when it is refused, which the document shows.
@@ -282,7 +264,7 @@ onGameplayPush('testDrive', async ({ vehicle, step, share, done, error }) => {
 	handling.driveError = error || '';
 	handling.failed = error ? key : '';
 	if (!done || !rows[key]) return;
-	delete readWith[key];
+	forgetAnswer('handling', vehicle);
 	await refreshHandling(rows[key]);
 	if (handling.fits !== key) return;
 	handling.fits = '';

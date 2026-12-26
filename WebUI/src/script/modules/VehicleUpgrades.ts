@@ -1,10 +1,9 @@
 import Vue from 'vue';
-import { gameplay, recordKey, request, runOp, vehicleArgs } from './Gameplay';
+import { recordKey, refreshAnswer, runOp, vehicleArgs } from './Gameplay';
 import type { GameplayRow, OpReply, RecordRef } from './Gameplay';
 import { currentValue, guidOf, referenceTo } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import type { Setting } from './Settings';
-import { errorText } from './Utils';
 import { asList } from './VEXT';
 import type { VehicleDocumentState } from './VehicleDocumentState';
 import { fieldSetting } from './VehicleFields';
@@ -153,18 +152,13 @@ export function needOptions(row: GameplayRow, { owner }: VehicleRecord): NeedOpt
 	return [everybody, ...options];
 }
 
-// The changes that the upgrades of each vehicle were read with.
-const readWith: Record<string, typeof gameplay.changes> = {};
+interface UpgradesReply extends Omit<VehicleUpgrades, 'groups'> {
+	upgrades: Upgrade[];
+	groups: { name: string }[];
+}
 
-// Reads the upgrades again after an edit. Every view of a vehicle asks for it.
-export async function refreshUpgrades(row: GameplayRow) {
-	const key = recordKey(row);
-	const { changes } = gameplay;
-	if (readWith[key] === changes) return;
-	readWith[key] = changes;
-	try {
-		const reply = await request('upgrades', vehicleArgs(row));
-		if (readWith[key] !== changes) return;
+export function refreshUpgrades(row: GameplayRow) {
+	return refreshAnswer(vehicleUpgrades, 'upgrades', row, (reply: UpgradesReply) => {
 		const upgrades = asList<Upgrade>(reply.upgrades).map((upgrade) => ({
 			...upgrade,
 			effects: asList<UpgradeEffect>(upgrade.effects)
@@ -175,18 +169,8 @@ export async function refreshUpgrades(row: GameplayRow) {
 			name: groupName(name),
 			upgrades: upgrades.filter((upgrade) => upgrade.group === i + 1)
 		}));
-		Vue.set(
-			vehicleUpgrades.of,
-			key,
-			Object.freeze({ groups, choices: reply.choices, limit: reply.limit } as VehicleUpgrades)
-		);
-		Vue.delete(vehicleUpgrades.errors, key);
-	} catch (error) {
-		if (readWith[key] !== changes) return;
-		Vue.set(vehicleUpgrades.errors, key, errorText(error));
-		// The next refresh tries again.
-		delete readWith[key];
-	}
+		return { groups, choices: reply.choices, limit: reply.limit };
+	});
 }
 
 // Runs an op as one History entry. The document shows a refusal, and the result is null then.
