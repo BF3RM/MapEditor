@@ -88,6 +88,7 @@ function MapEditorClient:RegisterEvents()
 	--VEXT events
 	Events:Subscribe('Client:UpdateInput', self, self.OnUpdateInput)
 	Events:Subscribe('Extension:Loaded', self, self.OnExtensionLoaded)
+	Events:Subscribe('Extension:Unloading', self, self.OnExtensionUnloading)
 	Events:Subscribe('Engine:Message', self, self.OnEngineMessage)
 	Events:Subscribe('Engine:Update', self, self.OnUpdate)
 	Events:Subscribe('Partition:Loaded', self, self.OnPartitionLoaded)
@@ -99,6 +100,7 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('Level:LoadResources', self, self.OnLoadResources)
 
 	-- Editor Events
+	NetEvents:Subscribe('MapEditorClient:ReceivePartitions', self, self.OnReceivePartitions)
 	NetEvents:Subscribe('MapEditorClient:ReceiveProjectData', self, self.OnReceiveProjectData)
 	NetEvents:Subscribe('MapEditorClient:ReceiveProjectHeaders', self, self.OnReceiveProjectHeaders)
 	NetEvents:Subscribe('MapEditorClient:ReceiveCurrentProjectHeader', self, self.OnReceiveCurrentProjectHeader)
@@ -174,6 +176,13 @@ function MapEditorClient:OnLevelLoaded(p_MapName, p_GameModeName)
 end
 
 function MapEditorClient:OnExtensionLoaded()
+	local s_Level = SharedUtils:GetLevelName()
+
+	-- A client that joins loads the scripts in the loading screen, before the level of the server.
+	if s_Level ~= nil and s_Level ~= 'Levels/Web_Loading/Web_Loading' then
+		NetEvents:SendLocal('MapEditor:RequestPartitions')
+	end
+
 	-- Lazy WebUI: defer the boot to the first F1 (UIManager:BootWebUI) so the Gameface
 	-- app's ~400-500MB never stack on top of the level-load memory peak (32-bit process).
 	if ME_CONFIG.LAZY_WEBUI then
@@ -186,8 +195,16 @@ function MapEditorClient:OnExtensionLoaded()
 	UIManager:BootWebUI()
 end
 
+---The scripts were reloaded in a running level, so the events of its load do not come.
+function MapEditorClient:OnReceivePartitions(p_Partitions)
+	InstanceParser:ReadPartitions(p_Partitions)
+	Events:DispatchLocal('Level:Loaded', SharedUtils:GetLevelName(), SharedUtils:GetCurrentGameMode())
+	ClientTransactionManager:ClientReady()
+end
+
 function MapEditorClient:OnExtensionUnloading()
 	--Editor:OnExtensionUnloading() -- TODO: this was never implemented?
+	GameObjectManager:DeleteCustomObjects()
 end
 
 function MapEditorClient:OnPartitionLoaded(p_Partition)

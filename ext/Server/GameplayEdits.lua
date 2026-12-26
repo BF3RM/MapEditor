@@ -2520,7 +2520,8 @@ function GameplayEdits:Reconcile(p_Change)
 	end
 
 	if m_Equal(s_Current, p_Change.value) then
-		-- In place already, for example after a round restart that kept the partitions.
+		-- In place already, for example after a round restart that kept the partitions. A client that joins later needs it.
+		self.m_HasVehicleChanges = self.m_HasVehicleChanges or p_Change.kind == 'vehicle' and not p_Change.draft
 	elseif s_IsCopy or m_Equal(s_Current, p_Change.stock) then
 		-- The project made a copy, so no other data can have changed it.
 		if not p_Change.draft then

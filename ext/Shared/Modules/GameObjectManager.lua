@@ -1695,6 +1695,24 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 	return true
 end
 
+---Deletes every object that the editor made. The new scripts make them again after a reload (ProjectManager:RestoreKept).
+function GameObjectManager:DeleteCustomObjects()
+	local s_Guids = {}
+
+	for l_Guid, l_GameObject in pairs(self.m_GameObjects) do
+		if l_GameObject.origin == GameObjectOriginType.Custom then
+			table.insert(s_Guids, l_Guid)
+		end
+	end
+
+	for _, l_Guid in ipairs(s_Guids) do
+		-- It can be gone with its parent.
+		if self.m_GameObjects[l_Guid] ~= nil then
+			self:DeleteGameObject(l_Guid)
+		end
+	end
+end
+
 local function HasLiveEntity(p_GameObject)
 	for _, l_GameEntity in pairs(p_GameObject.gameEntities) do
 		if l_GameEntity.entity ~= nil then

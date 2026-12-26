@@ -251,6 +251,26 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 	end
 end
 
+---The guids of the partitions that the level has loaded.
+---@return string[]
+function InstanceParser:GetPartitions()
+	local s_Guids = {}
+
+	for l_Guid, _ in pairs(self.m_PrimaryInstances) do
+		table.insert(s_Guids, l_Guid)
+	end
+
+	return s_Guids
+end
+
+---Reads the partitions that a running level loaded before these scripts started.
+---@param p_Guids string[]
+function InstanceParser:ReadPartitions(p_Guids)
+	for _, l_Guid in ipairs(p_Guids) do
+		self:OnPartitionLoaded(ResourceManager:FindDatabasePartition(Guid(l_Guid)))
+	end
+end
+
 function InstanceParser:IsValidVariation(p_InstanceGuid, p_VariationHash)
 	local s_Blueprint = self.m_Blueprints[tostring(p_InstanceGuid)]
 

@@ -15,6 +15,11 @@ local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRec
 -- Those that stay in effect when the level changes, in the order that a project restores them.
 local LIVE_RECORDS = { WeaponModelsProject, WeaponMotionsProject, GameplayProject, LevelConnectionsProject }
 
+-- What the scripts know of the project when they are reloaded in a running level, one row, under an id that no saved
+-- project has.
+local KeptProject = ProjectRecords('kept', 'kept', 'project')
+local KEPT_ID = 0
+
 -- 0.1.3: object order is now guaranteed by unique, strictly-increasing creation timestamps.
 -- Saves written before this can contain COLLIDING timestamps (bulk spawns landed in the same
 -- millisecond), so upgrading re-spaces them once — see RespaceDuplicateTimestamps.
@@ -31,8 +36,12 @@ function ProjectManager:__init()
 	self.m_EditorPlayer = nil
 
 	-- Object guid -> its record in the project, for the objects of a new map (MapProject). The level loads with these changes
-	-- in its data (MapProject:UseChanges). The running level does not have the objects of other game modes.
+	-- in its data (MapProject:UseChanges). The running level does not have the objects of other game modes. After a reload
+	-- of the scripts also the changed objects of the level itself, see RestoreKept.
 	self.m_MapChanges = {}
+
+	-- Whether the scripts were reloaded in the running level. They do not know its own objects then.
+	self.m_IsReloaded = false
 
 	self:RegisterVars()
 	self:RegisterEvents()
@@ -55,6 +64,16 @@ function ProjectManager:NextEditSeq()
 	return self.m_EditSeq
 end
 
+function ProjectManager:ReadEditSeq(p_ProjectSave)
+	self.m_EditSeq = 0
+
+	for _, l_Key in ipairs({ BlueprintRecordsProject.EXPORT_KEY, GameplayProject.EXPORT_KEY }) do
+		for _, l_Record in ipairs(p_ProjectSave[l_Key] or {}) do
+			self.m_EditSeq = math.max(self.m_EditSeq, tonumber(l_Record.seq) or 0)
+		end
+	end
+end
+
 function ProjectManager:RegisterEvents()
 	NetEvents:Subscribe('ProjectManager:RequestProjectHeaders', self, self.OnRequestProjectHeaders)
 	NetEvents:Subscribe('ProjectManager:RequestProjectHeaderUpdate', self, self.UpdateClientProjectHeader)
@@ -65,6 +84,100 @@ function ProjectManager:RegisterEvents()
 	NetEvents:Subscribe('ClientTransactionManager:ClientReady', self, self.OnClientReady)
 	NetEvents:Subscribe('ProjectManager:RequestProjectDelete', self, self.OnRequestProjectDelete)
 	NetEvents:Subscribe('ProjectManager:RequestProjectImport', self, self.OnRequestProjectImport)
+end
+
+---The scripts can be reloaded in a running level, which goes on with the edits of the project. Keeps what the new scripts
+---need, see RestoreKept.
+function ProjectManager:Keep()
+	if self.m_MapName == nil then
+		return
+	end
+
+	local s_Ok, s_Error = DataBaseManager:Transaction(function()
+		local s_Kept = { partitions = InstanceParser:GetPartitions() }
+
+		-- In the form of ExportProject. A Test Build and a load have the project in the database.
+		if not BuildTest:IsActive() and not self:IsLoading() then
+			s_Kept.header = self.m_CurrentProjectHeader
+			s_Kept.bundles = self.m_LoadedBundles
+			s_Kept.data = self:GetObjectsToSave()
+			s_Kept.dependencies = ProjectDependencies:Get()
+			s_Kept.shaders = ShaderEditServer:Snapshot()
+			s_Kept[TerrainEditManager.EXPORT_KEY] = TerrainEditManager:ProjectStrokes()
+
+			for _, l_Records in ipairs(PROJECT_RECORDS) do
+				s_Kept[l_Records.EXPORT_KEY] = l_Records.m_Export()
+			end
+		end
+
+		return KeptProject:WriteProject(KEPT_ID, { s_Kept })
+	end)
+
+	if not s_Ok then
+		m_Logger:Error('Could not keep the project for the new scripts: ' .. tostring(s_Error))
+	end
+end
+
+---What Keep has kept for the running level, once. Keep also runs when the server stops.
+---@return table|nil
+function ProjectManager:TakeKept()
+	local s_Kept = SharedUtils:GetLevelName() ~= nil and KeptProject:ReadProject(KEPT_ID)[1] or nil
+	KeptProject:WriteProject(KEPT_ID, {})
+
+	return s_Kept
+end
+
+---Goes on with the project that Keep has kept. The new scripts do not know the objects of the level, so a save writes the
+---changed ones as it does with the objects of other game modes (m_MapChanges).
+function ProjectManager:RestoreKept(p_Kept)
+	self.m_IsReloaded = true
+
+	if p_Kept.data == nil then
+		LeftOutObjects:Tell('The scripts of MapEditor were reloaded, and no project is open now. Load your project again.')
+		return
+	end
+
+	self:SetCurrentProjectHeader(p_Kept.header)
+	self.m_LoadedBundles = p_Kept.bundles
+
+	local s_Placed = {}
+
+	for _, l_Object in ipairs(DecodeParams(p_Kept.data)) do
+		self.m_GUID_To_Timestamps[l_Object.guid] = l_Object.timeStamp
+
+		if l_Object.origin == GameObjectOriginType.Custom or l_Object.origin == GameObjectOriginType.CustomChild then
+			table.insert(s_Placed, l_Object)
+		else
+			self.m_MapChanges[l_Object.guid] = l_Object
+		end
+	end
+
+	self:ReadEditSeq(p_Kept)
+	ProjectDependencies:Set(p_Kept.dependencies)
+	StagedBundles:Restore(p_Kept)
+	MapProjectRecords:Restore(p_Kept)
+	ProjectObjectsRecords:Restore(p_Kept)
+	ShaderEditServer:Restore(p_Kept.shaders)
+	self:RestoreOntoLevel(p_Kept, s_Placed)
+	LeftOutObjects:Tell('The scripts of MapEditor were reloaded. The project is still complete, but you can\'t select the objects of ' ..
+		'the level itself. To change them, save the project and load it again.')
+end
+
+---The part of a load that the running level gets: the records, the terrain and the objects.
+---@param p_Objects table[] saved objects
+function ProjectManager:RestoreOntoLevel(p_ProjectSave, p_Objects)
+	p_Objects = AssetParts:GatherSaved(p_Objects)
+	LeftOutObjects:Begin(p_Objects)
+	BlueprintRecordsProject:Restore(p_ProjectSave)
+	-- The terrain first: objects are placed by absolute transform, but anything that settles on
+	-- the ground (physics, a spawn's raycast) should meet the edited surface.
+	TerrainEditManager:SetLayer(p_ProjectSave[TerrainEditManager.EXPORT_KEY] or {})
+
+	for _, l_Records in ipairs(LIVE_RECORDS) do
+		l_Records:Restore(p_ProjectSave)
+	end
+
+	self:CreateAndExecuteImitationCommands(p_Objects)
 end
 
 function ProjectManager:OnLoadBundles(p_Bundles, p_Compartment)
@@ -565,6 +678,7 @@ function ProjectManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
 	self.m_MapName = p_Map:gsub(".*/", "")
 	self.m_GameMode = p_GameMode:gsub(".*/", "")
 	self.m_MapChanges = {}
+	self.m_IsReloaded = false
 end
 
 ---Whether the level does not have all objects of the current project yet.
@@ -663,12 +777,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		end
 
 		-- The assets the project uses, then the shared blueprint records: the spawns queued below build from both.
-		self.m_EditSeq = 0
-		for _, l_Key in ipairs({ BlueprintRecordsProject.EXPORT_KEY, GameplayProject.EXPORT_KEY }) do
-			for _, l_Record in ipairs(s_ProjectSave[l_Key] or {}) do
-				self.m_EditSeq = math.max(self.m_EditSeq, tonumber(l_Record.seq) or 0)
-			end
-		end
+		self:ReadEditSeq(s_ProjectSave)
 
 		ShaderEditServer:Restore(s_ProjectSave.shaders)
 
@@ -677,18 +786,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		end
 
 		AuthoringProject:ProjectRestored(self.m_CurrentProjectHeader.id)
-		s_Objects = AssetParts:GatherSaved(s_Objects)
-		LeftOutObjects:Begin(s_Objects)
-		BlueprintRecordsProject:Restore(s_ProjectSave)
-		-- The terrain first: objects are placed by absolute transform, but anything that settles on
-		-- the ground (physics, a spawn's raycast) should meet the edited surface.
-		TerrainEditManager:LoadForProject(self.m_CurrentProjectHeader.id)
-
-		for _, l_Records in ipairs(LIVE_RECORDS) do
-			l_Records:Restore(s_ProjectSave)
-		end
-
-		self:CreateAndExecuteImitationCommands(s_Objects)
+		self:RestoreOntoLevel(s_ProjectSave, s_Objects)
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
 	end
 end
@@ -851,6 +949,10 @@ function ProjectManager:CanLoadInPlace(p_Project)
 		return false, 'another map or mode'
 	end
 
+	if self.m_IsReloaded then
+		return false, 'the scripts were reloaded in this level'
+	end
+
 	if #ServerTransactionManager.m_Transactions > 0 or #ServerTransactionManager.m_Queue > 0 then
 		return false, 'this level has been edited'
 	end
@@ -955,21 +1057,8 @@ function ProjectManager:PlacementOf(p_GameObject)
 	return s_Change.placement
 end
 
----@param p_ProjectHeader ProjectHeader
----@param p_GameModeName string|nil the mode that the project loads with, when it is not the running one
-function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
-	m_Logger:Write("Save requested: " .. p_ProjectHeader.projectName)
-
-	-- The test level holds the build, not the editor's objects: saving it would replace the project.
-	if BuildTest:IsActive() then
-		m_Logger:Warning('Save refused: a Test Build is running')
-		return false, BuildTest.RUNNING_ERROR
-	end
-
-	if self:IsLoading() then
-		return false, 'Wait for the project to finish loading.'
-	end
-
+---The changed objects of the project, in the order of their creation.
+function ProjectManager:GetObjectsToSave()
 	local s_GameObjectSaveDatas = {}
 	local s_GameObjects = GameObjectManager:GetDeletedParts()
 
@@ -1024,6 +1113,26 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 
 		return s_A < s_B
 	end)
+
+	return s_GameObjectSaveDatas
+end
+
+---@param p_ProjectHeader ProjectHeader
+---@param p_GameModeName string|nil the mode that the project loads with, when it is not the running one
+function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
+	m_Logger:Write("Save requested: " .. p_ProjectHeader.projectName)
+
+	-- The test level holds the build, not the editor's objects: saving it would replace the project.
+	if BuildTest:IsActive() then
+		m_Logger:Warning('Save refused: a Test Build is running')
+		return false, BuildTest.RUNNING_ERROR
+	end
+
+	if self:IsLoading() then
+		return false, 'Wait for the project to finish loading.'
+	end
+
+	local s_GameObjectSaveDatas = self:GetObjectsToSave()
 
 	-- m_Logger:Write("vvvvvvvvvvvvvvvvv")
 	-- m_Logger:Write("GameObjectSaveDatas: " .. count)

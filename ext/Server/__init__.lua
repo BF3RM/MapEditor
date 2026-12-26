@@ -75,7 +75,10 @@ function MapEditorServer:RegisterEvents()
 	NetEvents:Subscribe('EnableInputRestriction', self, self.OnEnableInputRestriction)
 	NetEvents:Subscribe('DisableInputRestriction', self, self.OnDisableInputRestriction)
 	NetEvents:Subscribe('TeleportSoldierToPosition', self, self.OnTeleportSoldierToPosition)
+	NetEvents:Subscribe('MapEditor:RequestPartitions', self, self.OnRequestPartitions)
 
+	Events:Subscribe('Extension:Loaded', self, self.OnExtensionLoaded)
+	Events:Subscribe('Extension:Unloading', self, self.OnExtensionUnloading)
 	Events:Subscribe('UpdateManager:Update', self, self.OnUpdatePass)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
@@ -118,6 +121,28 @@ function MapEditorServer:OnChat(p_Player, p_RecipientMask, p_Message)
 end
 
 ----------- Game functions----------------
+function MapEditorServer:OnExtensionUnloading()
+	ProjectManager:Keep()
+	GameObjectManager:DeleteCustomObjects()
+end
+
+function MapEditorServer:OnExtensionLoaded()
+	local s_Kept = ProjectManager:TakeKept()
+
+	if s_Kept == nil then
+		return
+	end
+
+	-- The scripts were reloaded in a running level, so the events of its load do not come.
+	InstanceParser:ReadPartitions(s_Kept.partitions)
+	Events:DispatchLocal('Level:Loaded', SharedUtils:GetLevelName(), SharedUtils:GetCurrentGameMode())
+	ProjectManager:RestoreKept(s_Kept)
+end
+
+function MapEditorServer:OnRequestPartitions(p_Player)
+	NetEvents:SendToLocal('MapEditorClient:ReceivePartitions', p_Player, InstanceParser:GetPartitions())
+end
+
 function MapEditorServer:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 	ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 	ProjectManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)

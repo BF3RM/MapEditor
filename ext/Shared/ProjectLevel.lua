@@ -1111,6 +1111,22 @@ local function HasLight()
 	return data.light ~= nil and levelName == data.light.level
 end
 
+-- Writes the records of the partitions that are loaded already. They do not load again. Their copies come first, because the
+-- records of any of them may name one.
+local function ApplyLoadedPartitions()
+	local loaded = {}
+	for partitionGuid, records in pairs(edits) do
+		local partition = ResourceManager:FindDatabasePartition(Guid(partitionGuid))
+		if partition and not Hold(partitionGuid, records) then
+			ApplyDuplicates(records)
+			loaded[partition] = records
+		end
+	end
+	for partition, records in pairs(loaded) do
+		ApplyEdits(partition, records)
+	end
+end
+
 local function OnLoadResources(name, gameMode)
 	RevertArrayEdits()
 	waiting = {}
@@ -1132,19 +1148,7 @@ local function OnLoadResources(name, gameMode)
 		if HasLight() then
 			ResourceManager:MountSuperBundle(data.light.superbundle)
 		end
-		-- Partitions that stay loaded from an earlier level do not load again. Their copies come first, because the
-		-- records of any of them may name one.
-		local loaded = {}
-		for partitionGuid, records in pairs(edits) do
-			local partition = ResourceManager:FindDatabasePartition(Guid(partitionGuid))
-			if partition and not Hold(partitionGuid, records) then
-				ApplyDuplicates(records)
-				loaded[partition] = records
-			end
-		end
-		for partition, records in pairs(loaded) do
-			ApplyEdits(partition, records)
-		end
+		ApplyLoadedPartitions()
 	elseif SharedUtils:IsServerModule() then
 		print('Built for ' .. data.map .. (data.mode and ' ' .. data.mode or '') .. ', so it does nothing on this level')
 	end
@@ -1304,6 +1308,12 @@ local function AddToRegistry(p_Registry, p_List, p_Copy)
 	end
 end
 
+local function KeepMaterials(p_Blueprint, p_Object)
+	if p_Object.materials and p_Blueprint:Is('ObjectBlueprint') then
+		materials[tostring(ObjectBlueprint(p_Blueprint).object.instanceGuid)] = true
+	end
+end
+
 -- Points p_Reference at a copy of its blueprint with the object's own records (EbxEdits.ClonePath) written in. The
 -- copies go into the blueprint's partition and registry. A networked blueprint's copied entity data joins the entity
 -- registry, in source guid order, so both realms give them the same network ids.
@@ -1315,6 +1325,7 @@ local function CloneBlueprint(p_Reference, p_Object, p_Level)
 	end
 	blueprint = Blueprint(blueprint)
 	if tostring(blueprint.instanceGuid):upper() == p_Object.guid:upper() then
+		KeepMaterials(blueprint, p_Object)
 		return
 	end
 	local clone, copies, failed = EbxEdits.ClonePath(blueprint, p_Object.edits, Guid(p_Object.guid))
@@ -1348,9 +1359,7 @@ local function CloneBlueprint(p_Reference, p_Object, p_Level)
 	end
 	p_Reference.blueprint = clone
 	AddToRegistry(registry, 'blueprintRegistry', clone)
-	if p_Object.materials and clone:Is('ObjectBlueprint') then
-		materials[tostring(ObjectBlueprint(clone).object.instanceGuid)] = true
-	end
+	KeepMaterials(clone, p_Object)
 end
 
 -- The game cannot follow a link to an object that is not there.
@@ -1969,17 +1978,30 @@ Events:Subscribe('Level:LoadResources', function()
 	end
 end)
 
--- The scripts can reload in a running level. It keeps the material rows, but this file forgets that it added them. VU takes
--- the menu entries and the lenses back by itself.
+-- The scripts can reload in a running level. Its data keeps the changes, but the new scripts do not know them and make them
+-- again.
 Events:Subscribe('Extension:Unloading', function()
-	ProjectLevel.SetImpacts({})
+	OnLevelDestroy()
 	RevertLoadouts()
+	RevertArrayEdits()
 end)
 
 Events:Subscribe('Extension:Loaded', function()
 	local level = data and SharedUtils:GetLevelName()
-	if level and IsProjectLevel(level, SharedUtils:GetCurrentGameMode()) then
+	-- A client that joins loads the scripts in the loading screen, before the level of the server.
+	if level and level ~= 'Levels/Web_Loading/Web_Loading' and IsProjectLevel(level, SharedUtils:GetCurrentGameMode()) then
+		local primary = ResourceManager:SearchForDataContainer(level)
+		levelName = level:lower()
+		levelGuids = { partition = primary.partitionGuid, instance = primary.instanceGuid }
+		patched = true
+		ApplyLoadedPartitions()
+		ApplyLevelRecords()
+		UseSeatPoses(data.seatPoses or {})
 		UseWeapons()
+		if SharedUtils:IsClientModule() then
+			ProjectLevel.SetUpgradeTables()
+			OnClientLevelLoaded()
+		end
 	end
 end)
 

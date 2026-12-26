@@ -9,7 +9,7 @@
 ---    the transaction resync only replays game objects;
 ---  * the layer is saved with the project (table project_terrain_edits) and goes in on every realm when
 ---    a project loads -- BEFORE the level reload (CarryForProject), so the engine applies it to the new
----    level's terrain as soon as that loads; the after-load SetLayer (LoadForProject) then only reconciles
+---    level's terrain as soon as that loads; the after-load SetLayer then only reconciles
 ---    and tells clients the layer;
 ---  * the layer rides along in the exported project JSON ("terrainEdits") and comes back on import;
 ---  * MapEditor:TerrainRequest from the WebUI (through the client) is answered here, by kind. Other
@@ -302,22 +302,19 @@ function TerrainEditManager:CarryEmptyForTestBuild()
 	m_Logger:Write('Test Build: ' .. #s_Strokes .. ' terrain stroke(s) kept with the project, none carried into the built level')
 end
 
----A project finished loading its level (ProjectManager, PendingProjectLoad): its strokes become the
----layer on the server now, and on every client that is already in (clients joining later get it
----in their ClientReady handshake). Runs before the object commands are queued.
-function TerrainEditManager:LoadForProject(p_HeaderId)
-	local s_Strokes = self:ReadProject(p_HeaderId)
+---The level of a project runs (ProjectManager:RestoreOntoLevel): its strokes become the layer on the server now, and on
+---every client that is already in (clients joining later get it in their ClientReady handshake). Runs before the object
+---commands are queued.
+function TerrainEditManager:SetLayer(p_Strokes)
 	self.m_ProjectLayer = nil
-	local s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(s_Strokes)
+	local s_Applied, s_Reverted, s_Failed = TerrainEdits:SetLayer(p_Strokes)
 
-	if #s_Strokes > 0 or s_Reverted > 0 then
-		m_Logger:Write('Project ' .. tostring(p_HeaderId) .. ': terrain layer of ' .. #s_Strokes .. ' stroke(s) (' ..
-			s_Applied .. ' applied, ' .. s_Reverted .. ' reverted, ' .. s_Failed .. ' failed)')
+	if #p_Strokes > 0 or s_Reverted > 0 then
+		m_Logger:Write('Terrain layer of ' .. #p_Strokes .. ' stroke(s) (' .. s_Applied .. ' applied, ' .. s_Reverted ..
+			' reverted, ' .. s_Failed .. ' failed)')
 	end
 
 	self:SendLayer(nil, TerrainEdits:Strokes())
-
-	return #s_Strokes
 end
 
 -- ---------------------------------------------------------------------------------------------
