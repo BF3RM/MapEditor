@@ -293,8 +293,8 @@ function ProjectObjects:Offer(p_Object)
 	NetEvents:BroadcastLocal('ProjectObjects:Offer', p_Object.item.blueprint and { p_Object.item.blueprint } or p_Object.blueprints)
 end
 
----Gives the blueprints of a loaded object their network ids. The level has ids for few such objects (RegisteredCopies), so
----only an object that is placed gets them.
+---Gives the blueprints of a loaded object their network ids. Only an object that is placed gets them, because a
+---level has ids for a limited number of objects (RegisteredCopies).
 function ProjectObjects:Register(p_Id, p_Done)
 	local s_Object = self:Find(p_Id)
 	local s_Record = s_Object and _RegistryRecord(s_Object)

@@ -2141,17 +2141,16 @@ local SENT = {
 	SyncedSequenceEntityData = true, SyncedTransformEntityData = true,
 }
 
----True when a container is sent between the realms by a network id, so that a copy of it must be registered. A level has ids
----for few copies that are made one by one (RegisteredCopies).
+---True when a container is sent between the realms by a network id, so that a copy of it must be registered.
 function EbxEdits.NeedsNetworkId(p_TypeInfo)
 	return EbxEdits.IsA(p_TypeInfo, 'Blueprint') or EbxEdits.IsA(p_TypeInfo, 'GameEntityData') or
 		EbxEdits.IsA(p_TypeInfo, 'ReferenceObjectData') or EbxEdits.IsA(p_TypeInfo, 'UnlockAssetBase') or SENT[p_TypeInfo.name] == true
 end
 
----Gives the copies of the duplicate records with register set network ids in p_Compartment, in record order. Every
----realm must call it with the same records at the same point, and before an id of the copies arrives.
----@return table missing the records whose copy does not exist
-function EbxEdits.Register(p_Records, p_Compartment)
+---The copies of the duplicate records with register set, in record order. Every realm must give them network ids
+---(ResourceManager:AddRegistry) at the same point, and before an id of the copies arrives.
+---@return RegistryContainer registry, table missing the records whose copy does not exist
+function EbxEdits.RegistryOf(p_Records)
 	return WithCollectorPaused(function()
 		local s_Registry = RegistryContainer()
 		local s_Added = {}
@@ -2211,11 +2210,7 @@ function EbxEdits.Register(p_Records, p_Compartment)
 			end
 		end
 
-		if next(s_Added) ~= nil then
-			ResourceManager:AddRegistry(s_Registry, p_Compartment)
-		end
-
-		return s_Missing
+		return s_Registry, s_Missing
 	end)
 end
 

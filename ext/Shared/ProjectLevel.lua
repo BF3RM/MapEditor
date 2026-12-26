@@ -1642,7 +1642,9 @@ local function RegisterCopies()
 		end
 	end
 	if not copies then return end
-	for _, record in ipairs(EbxEdits.Register(data.edits, copies)) do
+	local registry, missing = EbxEdits.RegistryOf(data.edits)
+	ResourceManager:AddRegistry(registry, copies)
+	for _, record in ipairs(missing) do
 		print((record.label or record.guid) .. ' is missing: this level does not have what it was made from')
 	end
 end

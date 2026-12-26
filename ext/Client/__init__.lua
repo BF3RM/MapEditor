@@ -221,7 +221,7 @@ function MapEditorClient:OnReceivePartitions(p_Partitions, p_Kept)
 		return
 	end
 
-	RegisteredCopies.m_KeptCount = p_Kept.copies
+	RegisteredCopies:RestoreIds(p_Kept.copies)
 	Events:DispatchLocal('Level:Loaded', SharedUtils:GetLevelName(), SharedUtils:GetCurrentGameMode())
 	ClientTransactionManager:ClientReady()
 end
@@ -230,7 +230,7 @@ function MapEditorClient:OnExtensionUnloading()
 	--Editor:OnExtensionUnloading() -- TODO: this was never implemented?
 	-- Scripts that wait for the answer to an earlier reload know nothing yet, and the server still has what the last ones sent.
 	if StagedBundles.m_LevelName ~= nil then
-		NetEvents:SendLocal('MapEditor:Keep', { copies = RegisteredCopies.m_Active and RegisteredCopies.m_Count or nil,
+		NetEvents:SendLocal('MapEditor:Keep', { copies = RegisteredCopies.m_Active and RegisteredCopies:KeepIds() or nil,
 			staged = StagedBundles:Keep() })
 	end
 

@@ -533,8 +533,12 @@ mod-mounted blueprint whatever network marking the level's own content gets.
 ### What works since then (2026-12-25)
 
 A copy of a vehicle that the server and every client make alike and register with the same network ids spawns like a
-vehicle of the game. `RegisteredCopies` sends the records, gives each entry a compartment of its own, and the server
-waits until each client has confirmed them. New vehicles and new places for vehicles (`VehicleRecords`) are made this way.
+vehicle of the game. `RegisteredCopies` sends the records, and the server waits until each client has confirmed them. New
+vehicles and new places for vehicles (`VehicleRecords`) are made this way.
+
+The size of a network id in a message grows with the number of ids in its compartment, so a new id must not change that
+size while a message is on its way. A shared compartment starts with 1023 empty records. Up to 1023 more ids then have the
+same size, and after them the next compartment begins. Making the empty records takes about 15 ms in each realm.
 
 ## 12. Live preview for networked blueprints, via a temporary shared write
 

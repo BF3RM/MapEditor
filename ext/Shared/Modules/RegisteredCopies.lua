@@ -8,9 +8,9 @@
 ---the copies at its Level:Loaded, or at once in a running level, and confirms how many it has. Refusal says why a copy
 ---cannot be used yet. A client writes the values once, at its Level:Loaded. Later ones come with GameplayEdits:Apply.
 ---
----A network id's size on the wire depends on how many ids its compartment holds. So each entry has a compartment of its
----own, and both realms register the entries in the same order. The copies that a project has when the level loads are one
----entry, because the engine has ids for few compartments.
+---Both realms register the entries in the same order. The size of a network id on the wire grows with the number of ids in
+---its compartment: with 1024 to 2047 ids it stays the same. So the entries share a compartment that starts with FILL empty
+---records, and the next one begins when FILL more are used. Then an id that is on its way can still be read.
 RegisteredCopies = class 'RegisteredCopies'
 
 local EbxEdits = require '__shared/EbxEdits'
@@ -19,16 +19,30 @@ local EbxEdits = require '__shared/EbxEdits'
 local m_Logger = Logger("RegisteredCopies", false)
 
 -- The engine has 100 compartments that both realms number alike (ResourceCompartment_Dynamic_Synchronized_End_).
-local MAX_ENTRIES = 80
+local MAX_COMPARTMENTS = 80
+
+local FILL = 1023
+
+-- Each registry counts its own ids. The entries are counted together, which is never too few.
+local REGISTRIES = {
+	{ field = 'entityRegistry', type = GameObjectData },
+	{ field = 'assetRegistry', type = Asset },
+	{ field = 'blueprintRegistry', type = Blueprint },
+	{ field = 'referenceObjectRegistry', type = ReferenceObjectData },
+}
 
 function RegisteredCopies:__init()
 	-- The EbxEdits records of each entry, in the order they were made in this level.
 	self.m_Entries = {}
 	-- EbxEdits records that a client writes after it made the entries.
 	self.m_Values = {}
+	-- The compartments that these scripts allocated. The engine clears those of the scripts before a reload.
 	self.m_Compartments = {}
-	-- How many entries have network ids, and how many of them got theirs before the scripts were reloaded. A
-	-- client gets the second number in MapEditorClient:OnReceivePartitions.
+	-- { compartment, used } that the next entries go to, and how many compartments the level has. New scripts get both
+	-- from the old ones.
+	self.m_Shared = nil
+	self.m_CompartmentCount = 0
+	-- How many entries have network ids, and how many of them got theirs before the scripts were reloaded.
 	self.m_Count = 0
 	self.m_KeptCount = 0
 
@@ -79,21 +93,84 @@ local function m_Make(p_Records)
 	return true
 end
 
+---The empty records at the start of a shared compartment. The engine finds an id by the address of its record, so they
+---stay in the partition of the level, where they also outlive a reload of the scripts.
+local function m_GetFillers(p_Index)
+	local s_Partition = ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName()).partition
+	local s_Guid = Guid(EbxEdits.DeriveGuid('RegisteredCopies/' .. p_Index))
+	local s_Fillers = s_Partition:FindInstance(s_Guid)
+
+	if s_Fillers ~= nil then
+		return RegistryContainer(s_Fillers)
+	end
+
+	s_Fillers = RegistryContainer(s_Guid)
+
+	for _, l_Registry in ipairs(REGISTRIES) do
+		for _ = 1, FILL do
+			s_Fillers[l_Registry.field]:add(l_Registry.type())
+		end
+	end
+
+	s_Partition:AddInstance(s_Fillers)
+
+	return s_Fillers
+end
+
+function RegisteredCopies:AllocateCompartment()
+	self.m_CompartmentCount = self.m_CompartmentCount + 1
+
+	local s_Compartment = ResourceManager:AllocateDynamicCompartment('RegisteredCopies' .. self.m_CompartmentCount,
+		ResourceCompartment.ResourceCompartment_Game, false)
+	table.insert(self.m_Compartments, s_Compartment)
+
+	return s_Compartment
+end
+
+---@param p_Registries RegistryContainer[] those of one entry
+function RegisteredCopies:GetCompartment(p_Registries)
+	local s_Size = 0
+
+	for _, l_Container in ipairs(p_Registries) do
+		for _, l_Registry in ipairs(REGISTRIES) do
+			s_Size = s_Size + #l_Container[l_Registry.field]
+		end
+	end
+
+	-- Nothing else is added to its compartment, so its ids keep their size.
+	if s_Size > FILL then
+		return self:AllocateCompartment()
+	end
+
+	if self.m_Shared == nil or self.m_Shared.used + s_Size > FILL then
+		self.m_Shared = { compartment = self:AllocateCompartment(), used = 0 }
+		ResourceManager:AddRegistry(m_GetFillers(self.m_CompartmentCount), self.m_Shared.compartment)
+	end
+
+	self.m_Shared.used = self.m_Shared.used + s_Size
+
+	return self.m_Shared.compartment
+end
+
 function RegisteredCopies:Register(p_Records)
 	self.m_Count = self.m_Count + 1
 
 	if self.m_Count > self.m_KeptCount then
-		local s_Compartment = ResourceManager:AllocateDynamicCompartment('RegisteredCopies' .. self.m_Count,
-			ResourceCompartment.ResourceCompartment_Game, false)
-		table.insert(self.m_Compartments, s_Compartment)
+		local s_Registries = {}
 
 		for _, l_Record in ipairs(p_Records) do
 			if l_Record.op == 'registry' then
-				ResourceManager:AddRegistry(StagedBundles.RegistryOf(l_Record.bundle), s_Compartment)
+				table.insert(s_Registries, StagedBundles.RegistryOf(l_Record.bundle))
 			end
 		end
 
-		EbxEdits.Register(p_Records, s_Compartment)
+		table.insert(s_Registries, (EbxEdits.RegistryOf(p_Records)))
+
+		local s_Compartment = self:GetCompartment(s_Registries)
+
+		for _, l_Registry in ipairs(s_Registries) do
+			ResourceManager:AddRegistry(l_Registry, s_Compartment)
+		end
 	end
 
 	-- The parts of a new vehicle belong to it, and not to the vehicle whose partition the copy is in.
@@ -115,6 +192,8 @@ function RegisteredCopies:OnLevelDestroy()
 	end
 
 	self.m_Compartments = {}
+	self.m_Shared = nil
+	self.m_CompartmentCount = 0
 	self.m_Count = 0
 	self.m_KeptCount = 0
 
@@ -137,19 +216,30 @@ function RegisteredCopies:OnLevelDestroy()
 	end
 end
 
+---What new scripts of this realm need to go on in a running level, which keeps its network ids.
+function RegisteredCopies:KeepIds()
+	return { count = self.m_Count, shared = self.m_Shared, compartments = self.m_CompartmentCount }
+end
+
+function RegisteredCopies:RestoreIds(p_Kept)
+	self.m_KeptCount = p_Kept.count
+	self.m_Shared = p_Kept.shared
+	self.m_CompartmentCount = p_Kept.compartments
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Server
 
----What the new scripts need when they are reloaded in a running level. The level keeps the network ids.
+---What the new scripts need when they are reloaded in a running level.
 function RegisteredCopies:Keep()
-	return { entries = self.m_Entries, values = self.m_Values, made = self.m_Made }
+	return { entries = self.m_Entries, values = self.m_Values, made = self.m_Made, ids = self:KeepIds() }
 end
 
 function RegisteredCopies:RestoreKept(p_Kept)
 	self.m_Entries = p_Kept.entries
 	self.m_Values = p_Kept.values
 	self.m_Made = p_Kept.made
-	self.m_KeptCount = #self.m_Entries
+	self:RestoreIds(p_Kept.ids)
 
 	for _, l_Records in ipairs(self.m_Entries) do
 		self:Register(l_Records)
@@ -181,7 +271,7 @@ function RegisteredCopies:Make(p_Records)
 		return true
 	end
 
-	if #self.m_Entries >= MAX_ENTRIES then
+	if self.m_CompartmentCount >= MAX_COMPARTMENTS then
 		return false, 'This level is full. Save the project and load the level again.'
 	end
 
