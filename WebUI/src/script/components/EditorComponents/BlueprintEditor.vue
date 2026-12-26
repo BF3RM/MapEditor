@@ -105,7 +105,7 @@
 								:style="{ paddingLeft: 8 + depth * 12 + 'px' }"
 								:title="rowHint(component)"
 								@mousedown="dragRow($event, component)"
-								@click="pickRow(component.id)"
+								@click="pickRow(component.id, $event.ctrlKey)"
 								@dblclick="open(component)"
 							>
 								<span
@@ -207,6 +207,7 @@ import type {
 } from '@/script/modules/BlueprintConnections';
 import { assetNameOf, recipeOf } from '@/script/modules/BlueprintAssets';
 import type { GameplayTarget } from '@/script/modules/Gameplay';
+import type { Copies, GraphClip } from '@/script/modules/GraphSource';
 import { GraphSource, LevelSource, PlacementSource, PrefabSource } from '@/script/modules/GraphSource';
 import { RecordSource } from '@/script/modules/RecordSource';
 import { vehicleOf } from '@/script/modules/OpenObject';
@@ -221,6 +222,11 @@ import {
 } from '@/script/modules/LevelGraph';
 import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
 import { matcher } from '@/script/modules/Utils';
+
+type Position = { x: number; y: number };
+
+// What Copy took, for all graphs.
+let clipboard: { clip: GraphClip; positions: Record<string, Position> } | null = null;
 
 // A schematic above the shown one: around the placed object, or the entry it was opened from.
 interface Crumb {
@@ -710,13 +716,47 @@ export default class BlueprintEditor extends Vue {
 		this.problem = this.editProblem('duplicate', nodes);
 		if (this.problem) return;
 
+		const ids = [...new Set(nodes.map(componentOf))];
+		await this.showCopies((source) => source.copy(ids), this.positionsOf(ids), { x: 40, y: 40 });
+	}
+
+	copyComponents(nodes: string[]) {
+		const source = this.source!;
+		const ids = [...new Set(nodes.map(componentOf))];
+		this.problem = source.clipProblem(ids);
+		if (!this.problem) clipboard = { clip: source.clip(ids), positions: this.positionsOf(ids) };
+	}
+
+	positionsOf(ids: string[]): Record<string, Position> {
+		const nodes = this.graph.nodes.filter(({ id }) => ids.includes(id));
+		return Object.fromEntries(nodes.map(({ id, x, y }) => [id, { x, y }]));
+	}
+
+	async paste({ x, y }: Position) {
+		if (!clipboard) return;
+		const { clip, positions } = clipboard;
+		this.problem = this.source!.addProblem || this.source!.pasteProblem(clip);
+		if (this.problem) return;
+
+		const places = Object.values(positions);
+		const left = Math.min(...places.map((place) => place.x));
+		const top = Math.min(...places.map((place) => place.y));
+		await this.showCopies((source) => source.paste(clip), positions, { x: x - left, y: y - top });
+	}
+
+	// Puts copies where the originals are, moved by an offset.
+	async showCopies(
+		make: (source: GraphSource) => Promise<Copies>,
+		positions: Record<string, Position>,
+		offset: Position
+	) {
 		const entry = this.current!;
 		this.keepPositions();
 		try {
-			const { copies, note } = await entry.source.copy([...new Set(nodes.map(componentOf))]);
+			const { copies, note } = await make(entry.source);
 			for (const [id, copy] of Object.entries(copies)) {
-				const old = entry.layout.positions[id];
-				if (old) this.$set(entry.layout.positions, idOf(copy), { x: old.x + 40, y: old.y + 40 });
+				const old = positions[id];
+				if (old) this.$set(entry.layout.positions, idOf(copy), { x: old.x + offset.x, y: old.y + offset.y });
 			}
 			this.saveLayout(entry);
 			const made = Object.values(copies).map(idOf);
@@ -1176,12 +1216,21 @@ export default class BlueprintEditor extends Vue {
 		});
 	}
 
-	pickRow(id: string) {
-		this.selectComponent(id);
+	pickRow(id: string, additive = false) {
+		if (additive) {
+			const { selection } = this.current!;
+			const others = selection.filter((node) => componentOf(node) !== id);
+			this.select(others.length < selection.length ? others : [...selection, id]);
+		} else {
+			this.selectComponent(id);
+		}
+		// A press on a row starts a drag, which leaves the keys with the level editor.
+		(this.$refs.tree as HTMLElement).focus({ preventScroll: true });
 		this.$emit('inspect');
 	}
 
-	// Arrow keys walk the tree rows, Enter opens a nested blueprint, F frames the selection, Delete removes it.
+	// Arrow keys walk the tree rows, Enter opens a nested blueprint, F frames the selection, Delete removes it. The keys that
+	// copy and paste work as in the graph.
 	treeKey(e: KeyboardEvent) {
 		if ((e.target as HTMLElement).tagName === 'INPUT') return;
 		const rows = this.treeRows;
@@ -1202,6 +1251,9 @@ export default class BlueprintEditor extends Vue {
 			this.graphEditor()?.frameSelection();
 		} else if (key === 'delete' && this.selectedIds.length) {
 			this.removeComponents(this.selectedIds);
+		} else if (control && ['c', 'x', 'd', 'v'].includes(key)) {
+			this.graphEditor()?.key(e);
+			return;
 		} else {
 			return;
 		}
@@ -1350,6 +1402,10 @@ export default class BlueprintEditor extends Vue {
 			this.saveLayout(entry);
 			return;
 		}
+		if (edit.kind === 'copy') {
+			this.copyComponents(edit.nodes);
+			return;
+		}
 		if (!this.editable) {
 			this.problem = this.source!.readOnlyReason;
 			return;
@@ -1368,8 +1424,10 @@ export default class BlueprintEditor extends Vue {
 			this.removeComponents(edit.nodes);
 		} else if (edit.kind === 'duplicate') {
 			this.duplicateComponent(edit.nodes);
+		} else if (edit.kind === 'paste') {
+			this.paste(edit);
 		} else {
-			this.problem = 'Copy and paste are not supported in blueprints yet';
+			this.problem = 'Use Copy and then Remove';
 		}
 	}
 

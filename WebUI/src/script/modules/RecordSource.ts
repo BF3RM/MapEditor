@@ -7,7 +7,6 @@ import { connectionFields, connectionKey, hashName, readPartition } from '@/scri
 import type { BlueprintConnection, ConnectionEndRef, ConnectionKind } from '@/script/modules/BlueprintConnections';
 import {
 	editedFields,
-	fieldState,
 	gameplay,
 	itemArgs,
 	loadAsset,
@@ -20,9 +19,11 @@ import {
 	vehicleArgs
 } from '@/script/modules/Gameplay';
 import type { GameplayAsset, GameplayTarget, OpReply, RecordRef } from '@/script/modules/Gameplay';
-import { guidOf, referenceEdits, targetOf, valueAt } from '@/script/modules/GameplayRecords';
+import { guidOf, referenceEdits, referenceTo, stateAt, valueAt } from '@/script/modules/GameplayRecords';
+import type { Owner } from '@/script/modules/GameplayRecords';
 import { GraphSource } from '@/script/modules/GraphSource';
-import { editedValues, fieldText } from '@/script/modules/LevelFields';
+import type { GraphClip } from '@/script/modules/GraphSource';
+import { editedValues, elementFields, fieldText } from '@/script/modules/LevelFields';
 import { levelConnections, loadLevelConnections } from '@/script/modules/LevelConnections';
 import { loadPartition } from '@/script/modules/LevelGraph';
 import { isStock } from '@/script/modules/StructuralOverrides';
@@ -35,6 +36,11 @@ const kinds = Object.keys(connectionFields) as ConnectionKind[];
 // The changes of the server name a field as the game does, such as Keyframes[2].Value.
 function gameField(field: string) {
 	return field.replace(/(^|\.)([a-z])(?=\w)/g, (_, dot, letter) => dot + letter.toUpperCase());
+}
+
+// Vectors and transforms go to the server as plain tables.
+function plain(value: any) {
+	return value?.toTable ? value.toTable() : value;
 }
 
 // An end of a wire in the changes of the server.
@@ -68,7 +74,6 @@ function connectionOf(kind: ConnectionKind, wire: WireRecord, i: number): Bluepr
 /** The records of a vehicle. An edit is one of the vehicle's document and changes all vehicles of its kind. */
 export class RecordSource extends GraphSource {
 	readonly addLabel: string = 'Add object';
-	readonly copyHint: string = 'Copy the objects with the wires between them';
 	readonly movesObjects: boolean = true;
 	private records = new Map<string, VehicleRecord>();
 	// The wires that the vehicle was read with.
@@ -178,14 +183,16 @@ export class RecordSource extends GraphSource {
 
 	overridesOf(id: string) {
 		const record = this.records.get(id);
-		if (!record) return {};
-		return editedValues(
-			editedFields(targetOf(record.owner, '')).flatMap(({ field, type }) => {
-				const loaded = valueAt(record.owner.instance, field);
-				const { value, changed } = fieldState(targetOf(record.owner, field), loaded);
-				return changed || JSON.stringify(value) !== JSON.stringify(loaded) ? [{ field, type, value }] : [];
-			})
-		);
+		return record ? editedValues(this.editsOf(record.owner)) : {};
+	}
+
+	// The changes of a record, with the values that it now has.
+	private editsOf(owner: Owner) {
+		return editedFields(referenceTo(owner)).flatMap(({ field, type }) => {
+			const { value, changed } = stateAt(owner, field);
+			const isEdited = changed || JSON.stringify(value) !== JSON.stringify(valueAt(owner.instance, field));
+			return isEdited ? [{ field, type, value }] : [];
+		});
 	}
 
 	fieldProblem(component: BlueprintComponent) {
@@ -207,6 +214,23 @@ export class RecordSource extends GraphSource {
 
 	copyProblem(ids: string[]) {
 		return this.removeProblem(ids);
+	}
+
+	clipProblem(ids: string[]) {
+		return this.removeProblem(ids);
+	}
+
+	protected valuesOf({ id }: BlueprintComponent) {
+		return elementFields(this.editsOf(this.records.get(id)!.owner));
+	}
+
+	clip(ids: string[]) {
+		const from = { vehicle: recordOfRow(this.vehicle.row), objects: ids.map((id) => this.target(id)) };
+		return { ...super.clip(ids), from };
+	}
+
+	pasteProblem(clip: GraphClip) {
+		return clip.from ? '' : super.pasteProblem(clip);
 	}
 
 	connectProblem(
@@ -233,8 +257,7 @@ export class RecordSource extends GraphSource {
 	}
 
 	private target(id: string): RecordRef {
-		const { owner } = this.records.get(id)!;
-		return { partition: owner.partition, instance: id };
+		return referenceTo(this.records.get(id)!.owner);
 	}
 
 	private nameOf(ids: string[]) {
@@ -243,21 +266,37 @@ export class RecordSource extends GraphSource {
 
 	async add(type: string, selected: string) {
 		const holder = this.records.has(selected) ? this.target(selected) : undefined;
-		const name = 'Add ' + friendlyType(type);
-		const { object } = await this.run<OpReply & { object: RecordRef }>(name, 'addObject', { type, holder });
-		await this.refresh();
-		return object.instance;
+		const objects = [{ type, guid: 'new', fields: {} }];
+		const copies = await this.make('Add ' + friendlyType(type), 'addObjects', { objects, holder });
+		return copies.new;
 	}
 
-	async copy(ids: string[]) {
-		const objects = ids.map((id) => this.target(id));
-		const reply = await this.run<OpReply & { copies: Record<string, string> }>(
-			'Copy ' + this.nameOf(ids),
-			'copyObjects',
-			{ objects }
-		);
+	private async make(name: string, op: string, args: Record<string, unknown>) {
+		const { copies } = await this.run<OpReply & { copies: Record<string, string> }>(name, op, args);
 		await this.refresh();
-		return { copies: Object.fromEntries(ids.map((id) => [id, reply.copies[id]]).filter(([, copy]) => copy)) };
+		return copies;
+	}
+
+	// The server copies the objects of a vehicle with all their values and the objects below them.
+	async paste({ from, objects, wires, note }: GraphClip) {
+		const ids = objects.map(({ guid }) => guid);
+		const name = 'Copy ' + this.nameOf(ids);
+		if (from) {
+			const copies = await this.make(name, 'copyObjects', { from: from.vehicle, objects: from.objects });
+			return { copies: Object.fromEntries(ids.map((id) => [id, copies[id]]).filter(([, copy]) => copy)) };
+		}
+
+		const elements = objects.map(({ type, guid, fields }) => ({
+			type,
+			guid,
+			fields: Object.fromEntries(Object.entries(fields).map(([field, { value }]) => [field, plain(value)]))
+		}));
+		const end = ({ instanceGuid }: ConnectionEndRef) => idOf(instanceGuid);
+		const inner = wires.map(({ kind, source, target, targetType }) => ({
+			...{ kind, source: end(source), sourceId: source.id, target: end(target), targetId: target.id },
+			targetType: targetType ?? undefined
+		}));
+		return { copies: await this.make(name, 'addObjects', { objects: elements, wires: inner }), note };
 	}
 
 	async remove(ids: string[]) {
@@ -309,8 +348,7 @@ export class RecordSource extends GraphSource {
 			await resetField(target, field);
 			return;
 		}
-		const value = draft.value?.toTable ? draft.value.toTable() : draft.value;
-		const edit = { ...target, value };
+		const edit = { ...target, value: plain(draft.value) };
 		const args = { ...itemArgs(this.vehicle.row), ...edit };
 		const merge = { key: component.id + '/' + field };
 		const name = 'Edit ' + component.name + ' ' + field;

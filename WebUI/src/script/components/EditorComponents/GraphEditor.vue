@@ -2036,15 +2036,16 @@ export default class GraphEditor extends Vue {
 		else if (key === 'enter' && nodes.length === 1) this.$emit('open', nodes[0]);
 		else if (key === 'q' && !control && this.movable) this.straighten();
 		else if (e.shiftKey && !control && this.movable && alignKeys[key]) this.align(alignKeys[key]);
-		else if (!this.editable) handled = false;
+		else if (control && key === 'c') {
+			if (nodes.length) this.edit({ kind: 'copy', nodes: nodes.slice() });
+		} else if (!this.editable) handled = false;
 		else if (key === 'delete' || key === 'backspace') {
 			if (nodes.length || this.edgeSelection.length)
 				this.edit({ kind: 'delete', nodes: nodes.slice(), edges: this.edgeSelection.slice() });
 		} else if (control && key === 'z') this.$emit(e.shiftKey ? 'redo' : 'undo');
 		else if (control && key === 'y') this.$emit('redo');
-		else if (control && (key === 'c' || key === 'x' || key === 'd')) {
-			const kind = key === 'c' ? 'copy' : key === 'x' ? 'cut' : 'duplicate';
-			if (nodes.length) this.edit({ kind, nodes: nodes.slice() });
+		else if (control && (key === 'x' || key === 'd')) {
+			if (nodes.length) this.edit({ kind: key === 'x' ? 'cut' : 'duplicate', nodes: nodes.slice() });
 		} else if (control && key === 'v') this.edit({ kind: 'paste', x: Math.round(at.x), y: Math.round(at.y) });
 		else handled = false;
 

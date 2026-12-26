@@ -2,15 +2,15 @@ import { GameObject } from '@/script/types/GameObject';
 import type Partition from '@/script/types/ebx/Partition';
 import { Guid } from '@/script/types/Guid';
 import type { Blueprint } from '@/script/types/Blueprint';
-import type { IAssetRecipe } from '@/script/modules/Signals';
+import type { IAssetMember, IAssetRecipe } from '@/script/modules/Signals';
 import {
 	addAssetMember,
+	addAssetMembers,
 	assetComponents,
 	assetConnections,
 	assetPartition,
 	connectAssetMembers,
 	disconnectAssetMembers,
-	duplicateAssetMember,
 	effectiveOf,
 	memberOf,
 	recipeOf,
@@ -24,6 +24,7 @@ import {
 	BlueprintEbx,
 	ConnectionEndRef,
 	ConnectionKind,
+	NewConnection,
 	addConnection,
 	connectionKey,
 	ownedInstances,
@@ -36,24 +37,27 @@ import {
 	BlueprintComponent,
 	components,
 	fileNameOfPartition,
+	friendlyType,
 	idOf,
+	instanceEdits,
 	instanceOverrides,
 	liveConnections
 } from '@/script/modules/BlueprintGraph';
 import {
 	BlueprintMember,
 	BlueprintMembers,
-	addMember,
+	addMembers,
 	allowedMemberTypes,
-	duplicateMember,
+	copiedValues,
 	readMembers,
 	removeMembers
 } from '@/script/modules/BlueprintMembers';
 import { gameplay } from '@/script/modules/Gameplay';
+import type { RecordRef } from '@/script/modules/Gameplay';
 import {
 	LevelConnection,
 	addLevelConnection,
-	addLevelObject,
+	addLevelObjects,
 	copyLevelObjects,
 	levelConnections,
 	levelObject,
@@ -65,7 +69,9 @@ import {
 	wireOf
 } from '@/script/modules/LevelConnections';
 import {
+	elementFields,
 	fieldText,
+	levelEdits,
 	levelFieldProblem,
 	levelFields,
 	levelOverrides,
@@ -75,17 +81,44 @@ import {
 } from '@/script/modules/LevelFields';
 import { focusConnections, readLevelGraph } from '@/script/modules/LevelGraph';
 import { isStock, newElementKey } from '@/script/modules/StructuralOverrides';
-import type { IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
+import type { IEbxElement, IEbxRecordDraft } from '@/script/modules/StructuralOverrides';
 
 // EventConnectionTargetType of a new event wire. Details changes it.
 const clientAndServer = 1;
+
+/** An object as Copy takes it, also as a prefab keeps one. */
+export type CopiedObject = IEbxElement & { member: Omit<IAssetMember, 'key'> };
+
+/** What Copy takes from a graph: objects by their graph ids and the wires between them. */
+export interface GraphClip {
+	objects: CopiedObject[];
+	wires: BlueprintConnection[];
+	/** What the copies will not have, or ''. */
+	note: string;
+	/** The records of a vehicle that the objects are. */
+	from?: { vehicle: RecordRef; objects: RecordRef[] };
+}
+
+export interface Copies {
+	/** The graph ids of the copies by those of the originals. */
+	copies: Record<string, string>;
+	/** What the author has to know about them. */
+	note?: string;
+}
+
+function newObject(type: string): IEbxElement {
+	const realm = { value: window.editor.config.componentRealm(type) };
+	return { type, guid: newElementKey(), fields: { realm } };
+}
+
+// The field of an object that a path begins with.
+const rootOf = (path: string) => path.split(/[.[]/)[0];
 
 /** The edits of a source that can change. */
 export interface GraphSource {
 	/** Returns the graph id of the new object, or '' when it was refused. */
 	add(type: string, selected: string): Promise<string>;
-	/** Returns the graph ids of the copies by those of the originals, and what the author has to know about them. */
-	copy(ids: string[]): Promise<{ copies: Record<string, string>; note?: string }>;
+	paste(clip: GraphClip): Promise<Copies>;
 	remove(ids: string[]): Promise<void>;
 	connect(kind: ConnectionKind, source: ConnectionEndRef, target: ConnectionEndRef): void;
 	disconnect(connections: BlueprintConnection[]): void;
@@ -109,7 +142,7 @@ export class GraphSource {
 	readonly asset: string = '';
 	/** Label of the menu that adds an object. */
 	readonly addLabel: string = 'Add component';
-	readonly copyHint: string = '';
+	readonly copyHint: string = 'Copy the objects with the wires between them';
 	/** Details also changes the data behind the references of an object. */
 	readonly editsBelow: boolean = false;
 	/** Details also changes where an object is. */
@@ -206,9 +239,79 @@ export class GraphSource {
 		return ids.every((id) => this.holds(id)) ? '' : 'Only the components of this object can be removed';
 	}
 
+	/** Why Duplicate cannot copy the objects within this graph, or ''. */
 	copyProblem(ids: string[]): string {
-		if (ids.length > 1) return 'Select a single component';
-		return this.holds(ids[0]) ? '' : 'Select a direct component of this object';
+		return ids.every((id) => this.holds(id)) ? '' : 'Only the components of this object can be copied';
+	}
+
+	/** Why the objects cannot be copied to another graph, or ''. */
+	clipProblem(ids: string[]): string {
+		const [root, ...components] = this.components;
+		if (ids.includes(root.id)) return 'Select the objects inside this one';
+		const isPlain = (c: BlueprintComponent) => !c.isInterface && !c.outside && !c.nested;
+		const other = components.find((c) => ids.includes(c.id) && !isPlain(c));
+		return other ? "Can't copy " + other.name : '';
+	}
+
+	clip(ids: string[]): GraphClip {
+		const left: string[] = [];
+		const objects = this.components
+			.filter(({ id }) => ids.includes(id))
+			.map((component) => {
+				const { fields, skipped } = component.instance
+					? copiedValues(component.instance)
+					: { fields: {}, skipped: [] };
+				left.push(...skipped);
+				const values = { ...fields };
+				for (const [path, value] of Object.entries(this.valuesOf(component))) {
+					const field = component.instance?.fields[rootOf(path)];
+					// The copy has no such record or element.
+					const isWhole = !field || path === field.name || !(field.isReference() || field.isArray());
+					if (isWhole) values[path] = value;
+					else left.push(field.name);
+				}
+				const typed = Object.entries(values).map(([path, { value }]) => {
+					return [path, { type: component.instance?.fields[rootOf(path)]?.type, value }];
+				});
+				const member = { typeName: component.typeName, fields: Object.fromEntries(typed) };
+				return { type: component.typeName, guid: component.id, fields: values, member };
+			});
+		const isIn = ({ instanceGuid }: ConnectionEndRef) => ids.includes(idOf(instanceGuid));
+		return {
+			objects,
+			wires: this.connections.filter(({ source, target }) => isIn(source) && isIn(target)),
+			note: left.length ? 'Left at defaults: ' + [...new Set(left)].join(', ') : ''
+		};
+	}
+
+	/** The edited values of an object by field. */
+	protected valuesOf(_component: BlueprintComponent): IEbxElement['fields'] {
+		return {};
+	}
+
+	/** Why the objects of a clip cannot be in this graph, or ''. */
+	pasteProblem({ objects }: GraphClip): string {
+		const other = objects.find(({ type }) => !this.types.includes(type));
+		return other ? "This graph can't have a " + friendlyType(other.type) : '';
+	}
+
+	/** New ids for the objects of a clip, and its wires between them. */
+	protected renew({ objects, wires }: GraphClip, partitionGuid = '') {
+		const copies = Object.fromEntries(objects.map(({ guid }) => [guid, newElementKey()]));
+		const end = ({ instanceGuid, id }: ConnectionEndRef) => ({
+			partitionGuid,
+			instanceGuid: copies[idOf(instanceGuid)],
+			id
+		});
+		return {
+			copies,
+			objects: objects.map(({ type, guid, fields }) => ({ type, guid: copies[guid], fields })),
+			wires: wires.map((wire): NewConnection => ({ ...wire, source: end(wire.source), target: end(wire.target) }))
+		};
+	}
+
+	copy(ids: string[]): Promise<Copies> {
+		return this.paste(this.clip(ids));
 	}
 
 	connectProblem(
@@ -231,7 +334,6 @@ export class GraphSource {
 /** The wires of a level or subworld around one of its layers. They run after a build. */
 export class LevelSource extends GraphSource {
 	readonly addLabel: string = 'Add object';
-	readonly copyHint: string = 'Copy the object and the wires between copied objects';
 	private reads = 0;
 
 	get readOnlyReason() {
@@ -327,9 +429,22 @@ export class LevelSource extends GraphSource {
 	}
 
 	async add(type: string) {
-		const id = await addLevelObject(this.owner, type);
+		const object = newObject(type);
+		const isAdded = await addLevelObjects(this.owner, [object]);
 		await this.refresh();
-		return id;
+		return isAdded ? idOf(object.guid) : '';
+	}
+
+	protected valuesOf({ id }: BlueprintComponent) {
+		const added = levelObject(this.owner, id);
+		return added ? added.fields : elementFields(levelEdits(id));
+	}
+
+	async paste(clip: GraphClip) {
+		const { copies, objects, wires } = this.renew(clip, this.owner.partitionGuid.toUpperCase());
+		const isAdded = await addLevelObjects(this.owner, objects, wires);
+		await this.refresh();
+		return { copies: isAdded ? copies : {}, note: clip.note };
 	}
 
 	// Placed objects come from the editor's own copy, which also selects them in the level.
@@ -397,7 +512,6 @@ export class LevelSource extends GraphSource {
 /** A prefab of the author, shown from its recipe. */
 export class PrefabSource extends GraphSource {
 	readonly hasRoutes: boolean = false;
-	readonly copyHint: string = 'Copy the component and its values without connections';
 
 	constructor(readonly asset: string, object: GameObject) {
 		super(rootIdOf(asset), null, object, assetComponents(recipeOf(asset)!));
@@ -479,8 +593,32 @@ export class PrefabSource extends GraphSource {
 		});
 	}
 
-	async copy([id]: string[]) {
-		return { copies: { [id]: duplicateAssetMember(this.recipe!, memberOf(this.recipe!, id)!) } };
+	clipProblem(ids: string[]) {
+		return ids.includes(this.components[0].id) ? 'Select the objects inside this one' : '';
+	}
+
+	clip(ids: string[]) {
+		const clip = super.clip(ids);
+		for (const object of clip.objects) Object.assign(object.member, memberOf(this.recipe!, object.guid));
+		return clip;
+	}
+
+	protected valuesOf({ id }: BlueprintComponent) {
+		return memberOf(this.recipe!, id)!.fields || {};
+	}
+
+	pasteProblem(clip: GraphClip) {
+		return super.pasteProblem({ ...clip, objects: clip.objects.filter(({ member }) => !member.blueprint) });
+	}
+
+	async paste(clip: GraphClip) {
+		const { copies, wires } = this.renew(clip);
+		const members = clip.objects.map(({ guid, member }) => ({
+			...JSON.parse(JSON.stringify(member)),
+			key: copies[guid]
+		}));
+		addAssetMembers(this.recipe!, members, wires);
+		return { copies, note: clip.note };
 	}
 
 	async remove(ids: string[]) {
@@ -512,7 +650,6 @@ export class PrefabSource extends GraphSource {
 
 /** The blueprint of a placed object with the edits of this placement. */
 export class PlacementSource extends GraphSource {
-	readonly copyHint: string = 'Copy simple values without references or connections';
 	readonly editsBelow: boolean = true;
 	readonly movesObjects: boolean = true;
 
@@ -584,17 +721,26 @@ export class PlacementSource extends GraphSource {
 
 	copyProblem(ids: string[]) {
 		const problem = super.copyProblem(ids);
-		if (problem || this.types.includes(this.member(ids[0])!.typeName)) return problem;
+		if (problem || ids.every((id) => this.types.includes(this.member(id)!.typeName))) return problem;
 		return 'The server cannot create this component type';
 	}
 
-	add(type: string) {
-		return addMember(this.object, type);
+	async add(type: string) {
+		const member = newObject(type);
+		await addMembers(this.object, [member]);
+		return idOf(member.guid);
 	}
 
-	async copy([id]: string[]) {
-		const skipped = await duplicateMember(this.object, this.member(id)!);
-		return { copies: {}, note: skipped.length ? 'Left at defaults: ' + skipped.join(', ') : '' };
+	protected valuesOf({ id }: BlueprintComponent) {
+		const edits = instanceEdits(this.ebx!, this.records, id);
+		const added = this.member(id)?.addRecord?.element?.fields;
+		return { ...added, ...Object.fromEntries(edits.map(({ path, value }) => [fieldText(path), { value }])) };
+	}
+
+	async paste(clip: GraphClip) {
+		const { copies, objects, wires } = this.renew(clip, idOf(this.ebx!.partition.guid).toUpperCase());
+		await addMembers(this.object, objects, wires);
+		return { copies, note: clip.note };
 	}
 
 	async remove(ids: string[]) {

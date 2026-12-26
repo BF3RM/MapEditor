@@ -87,9 +87,19 @@ export function editedValues(edits: { field: string; type?: string; value?: unkn
 	return out;
 }
 
+/** Edited values as an added object keeps them. */
+export function elementFields(edits: { field: string; value?: unknown }[]): IEbxElement['fields'] {
+	return Object.fromEntries(edits.map(({ field, value }) => [fieldText(fieldPath(field)), { value }]));
+}
+
+/** The edits of one entity. Reactive. */
+export function levelEdits(id: string) {
+	return gameplay.changes.filter((change) => change.kind === 'level' && change.instance === id);
+}
+
 /** The edited values of one entity. Reactive on the edits. */
 export function levelOverrides(id: string): any {
-	return editedValues(gameplay.changes.filter((change) => change.kind === 'level' && change.instance === id));
+	return editedValues(levelEdits(id));
 }
 
 /** The values of an object that the author added to a level or an asset, as the property rows show them. */

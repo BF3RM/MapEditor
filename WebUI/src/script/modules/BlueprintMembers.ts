@@ -10,9 +10,8 @@ import Field from '@/script/types/ebx/Field';
 import Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
 import { GameObject } from '@/script/types/GameObject';
-import { Guid } from '@/script/types/Guid';
 import SetEBXFieldCommand, { dropEdit, IEbxEdit, recordEdit } from '@/script/commands/SetEBXFieldCommand';
-import { BlueprintConnection, removeEdit } from '@/script/modules/BlueprintConnections';
+import { BlueprintConnection, NewConnection, addEdit, removeEdit } from '@/script/modules/BlueprintConnections';
 import { isPrintable } from '@/script/modules/Utils';
 import { addRecord, IEbxElement, IEbxRecord, removeRecord } from '@/script/modules/StructuralOverrides';
 
@@ -149,17 +148,23 @@ function execute(gameObject: GameObject, edits: IEbxEdit[], name: string) {
 	window.editor.execute(new SetEBXFieldCommand(gameObject.guid, edits, name));
 }
 
-// A new component gets the realm the ext configures for its type, unless `fields` has one.
-async function add(gameObject: GameObject, type: string, fields: IEbxElement['fields'] = {}) {
+/** Adds components and wires between them in one history step. */
+export async function addMembers(gameObject: GameObject, members: IEbxElement[], wires: NewConnection[] = []) {
 	await readRoot(gameObject);
-	const realm = { value: window.editor.config.componentRealm(type) };
-	const record = addRecord(componentsPath, type, { realm, ...fields });
-	execute(gameObject, [recordEdit(gameObject, record)], 'Add ' + type);
-	return record.element!.guid;
-}
-
-export async function addMember(gameObject: GameObject, typeName: string) {
-	return (await add(gameObject, typeName)).toLowerCase();
+	const edits = members.map(({ type, guid, fields }) =>
+		recordEdit(gameObject, addRecord(componentsPath, type, fields, guid))
+	);
+	const name = members.length === 1 ? members[0].type : members.length + ' components';
+	execute(
+		gameObject,
+		[
+			...edits,
+			...wires.map((wire) =>
+				addEdit(gameObject, wire.kind, wire.source, wire.target, wire.targetType ?? undefined)
+			)
+		],
+		'Add ' + name
+	);
 }
 
 /**
@@ -183,39 +188,20 @@ export async function removeMembers(
 }
 
 /**
- * Add a new component of the member's type with the member's scalar, vector, transform and enum
- * values. References, arrays and structs are not copied: a copied reference to an object of this
- * blueprint would share that object. Returns the names of the fields left at their defaults.
+ * The scalar, vector, transform and enum values of an object for a copy of it, and the names of its other fields.
+ * References, arrays and structs are not copied: a copied reference to an object of this blueprint would share it.
  */
-export async function duplicateMember(gameObject: GameObject, member: BlueprintMember): Promise<string[]> {
-	if (member.addRecord) {
-		await add(gameObject, member.typeName, { ...member.addRecord.element!.fields });
-		return [];
-	}
-
-	const partition = await gameObject.partition;
-	const source = partition && partition.getInstance(Guid.parse(member.instanceGuid));
-	if (!source) {
-		throw new Error('Component ' + member.instanceGuid + " isn't in the blueprint partition");
-	}
-
+export function copiedValues(instance: Instance) {
 	const fields: IEbxElement['fields'] = {};
 	const skipped: string[] = [];
 
-	for (const field of Object.values(source.fields)) {
-		if (notCopied.includes(field.name) || field.value === null || field.value === undefined) {
-			continue;
-		}
+	for (const field of Object.values(instance.fields)) {
+		const isEmpty = field.value === null || field.value === undefined;
+		if (notCopied.includes(field.name) || isEmpty || (Array.isArray(field.value) && !field.value.length)) continue;
 
 		const isEnum = field.isEnum() && typeof field.value === 'number';
-
-		if (isEnum || isPrintable(field.type)) {
-			fields[field.name] = { value: field.value };
-		} else {
-			skipped.push(field.name);
-		}
+		if (isEnum || isPrintable(field.type)) fields[field.name] = { value: field.value };
+		else skipped.push(field.name);
 	}
-
-	await add(gameObject, source.typeName, fields);
-	return skipped;
+	return { fields, skipped };
 }

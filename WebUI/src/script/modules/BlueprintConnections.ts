@@ -239,6 +239,12 @@ function applyOverrides(gameObject: GameObject, base: BlueprintConnection[]): Bl
 	return result;
 }
 
+/** A wire to add. */
+export type NewConnection = Pick<BlueprintConnection, 'kind' | 'targetType'> & {
+	source: ConnectionEndRef;
+	target: ConnectionEndRef;
+};
+
 /** The blueprint as stored, no overrides. The partition must be loaded (await partition.data). */
 export function readPartition(partition: FBPartition, blueprint = partition.primaryInstance): BlueprintEbx {
 	if (!blueprint) {
@@ -266,7 +272,7 @@ export async function readBlueprint(gameObject: GameObject): Promise<BlueprintEb
 	return ebx;
 }
 
-function addEdit(
+export function addEdit(
 	gameObject: GameObject,
 	kind: ConnectionKind,
 	source: ConnectionEndRef,

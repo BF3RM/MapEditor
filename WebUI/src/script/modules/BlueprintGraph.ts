@@ -880,6 +880,14 @@ function pathAt(ebx: BlueprintEbx, path: PathStep[], instanceGuid: string): Path
 	return null;
 }
 
+/** The values that the records set in one instance. */
+export function instanceEdits(ebx: BlueprintEbx, records: IEbxRecord[], instanceGuid: string) {
+	return records.flatMap((record) => {
+		const path = record.op === 'set' && pathAt(ebx, record.path, instanceGuid);
+		return path && path.length ? [{ path, value: record.value }] : [];
+	});
+}
+
 // The blueprint's shared records and the object's own records of one instance, the object's last.
 export function instanceOverrides(ebx: BlueprintEbx, records: IEbxRecord[], instanceGuid: string): any {
 	const out: any = {};

@@ -9,7 +9,7 @@
  */
 import Vue from 'vue';
 import { onGameplayPush, request } from '@/script/modules/Gameplay';
-import { IEbxElement, newElementKey } from '@/script/modules/StructuralOverrides';
+import { IEbxElement } from '@/script/modules/StructuralOverrides';
 import { errorText } from '@/script/modules/Utils';
 import { asList, inEngine, ReplyError } from '@/script/modules/VEXT';
 import ServerEditCommand, { settleServerEdits } from '@/script/commands/ServerEditCommand';
@@ -17,6 +17,7 @@ import {
 	BlueprintConnection,
 	ConnectionEndRef,
 	ConnectionKind,
+	NewConnection,
 	connectionKey,
 	hashName
 } from '@/script/modules/BlueprintConnections';
@@ -226,9 +227,7 @@ export async function watchOwner(owner: LevelOwnerRef): Promise<LevelOwnerState>
 	return stateOf(owner);
 }
 
-export function wireOf(
-	connection: Pick<BlueprintConnection, 'kind' | 'targetType'> & Pick<LevelWire, 'source' | 'target'>
-): LevelWire {
+export function wireOf(connection: NewConnection): LevelWire {
 	const end = (ref: ConnectionEndRef): WireEnd => ({
 		partitionGuid: ref.partitionGuid.toUpperCase(),
 		instanceGuid: ref.instanceGuid.toUpperCase(),
@@ -522,12 +521,13 @@ export function levelObject(owner: LevelOwnerRef, id: string): IEbxElement | und
 	return stateOf(owner).objects.find((object) => object.guid.toLowerCase() === id);
 }
 
-/** Adds an object of one of the objectTypes to the owner. Resolves its graph id, or '' when refused. */
-export async function addLevelObject(owner: LevelOwnerRef, type: string): Promise<string> {
-	const realm = { value: window.editor.config.componentRealm(type) };
-	const object: IEbxElement = { type, guid: newElementKey(), fields: { realm } };
-	const added = await change(owner, 'Add ' + type, (now) => ({ ...now, objects: [...now.objects, object] }));
-	return added ? object.guid.toLowerCase() : '';
+/** Adds objects of the objectTypes and wires between them to the owner. Resolves false when refused. */
+export function addLevelObjects(owner: LevelOwnerRef, objects: IEbxElement[], wires: NewConnection[] = []) {
+	const edits = wires.map((wire) => ({ kind: wire.kind, index: 0, after: wireOf(wire) }));
+	return change(owner, 'Add ' + (objects.length === 1 ? objects[0].type : objects.length + ' objects'), (now) => ({
+		edits: [...now.edits, ...edits],
+		objects: [...now.objects, ...objects]
+	}));
 }
 
 /**

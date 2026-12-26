@@ -28,7 +28,7 @@ local ROUTES = {
 }
 
 function GraphEdits:__init()
-	GameplayEdits:AddOp('addObject', function(...) return self:Add(...) end)
+	GameplayEdits:AddOp('addObjects', function(...) return self:Add(...) end)
 	GameplayEdits:AddOp('removeObjects', function(...) return self:Remove(...) end)
 	GameplayEdits:AddOp('copyObjects', function(...) return self:Copy(...) end)
 	GameplayEdits:AddOp('changeWires', function(...) return self:ChangeWires(...) end)
@@ -88,43 +88,69 @@ local function m_ChangeHolders(p_Op, p_Vehicle, p_Changes)
 	return true
 end
 
----{ vehicle, type, holder = the part that a new part goes below, or nil for the body }
----@return table|nil result { object }, string|nil error
+---Finds the record that a new object goes below: a part below p_Holder or the body, an object below the vehicle.
+---@param p_Holder table|nil the part that the author means
+---@return fun(p_Type: string): table
+local function m_HolderOf(p_Op, p_Vehicle, p_Holder)
+	local s_Object = EbxEdits.Reference(VehicleBlueprint(EbxEdits.Find(p_Vehicle)).object)
+	local s_IsPart = p_Holder ~= nil and m_IsType(p_Op:Type(p_Holder), 'ComponentData')
+	local s_Part = s_IsPart and p_Holder or VehicleRecords:Records(p_Vehicle, 'ChassisComponentData')[1]
+
+	return function(p_Type)
+		return m_IsType(p_Type, 'ComponentData') and s_Part or s_Object
+	end
+end
+
+---{ vehicle, objects = list of { type, guid = the name of the object in the wires, fields = field -> value },
+---wires = list of { kind, source, sourceId, target, targetId, targetType } between them,
+---holder = the part that new parts go below, or nil for the body }
+---@return table|nil result { copies = guid -> guid }, string|nil error
 function GraphEdits:Add(p_Op, p_Args)
-	local s_Constructor = _G[tostring(p_Args.type)]
-
-	if s_Constructor == nil or s_Constructor.typeInfo == nil or not m_IsType(p_Args.type, 'GameObjectData') then
-		return nil, "Vehicles can't have a " .. tostring(p_Args.type) .. '.'
-	end
-
-	local s_Holder = nil
-
-	if not m_IsType(p_Args.type, 'ComponentData') then
-		s_Holder = VehicleRecords:Records(p_Args.vehicle, 'VehicleEntityData')[1]
-	elseif p_Args.holder ~= nil and m_IsType(p_Op:Type(p_Args.holder), 'ComponentData') then
-		s_Holder = p_Args.holder
-	else
-		s_Holder = VehicleRecords:Records(p_Args.vehicle, 'ChassisComponentData')[1]
-	end
-
 	local s_Realms = ME_CONFIG.COMPONENT_ADD_DEFAULT_REALM
-	local s_Entry, s_Error = VehicleParts:Entry(p_Op, p_Args.vehicle, p_Args.type,
-		s_Constructor().realm ~= nil and { Realm = s_Realms[p_Args.type] or s_Realms['*'] } or nil)
+	local s_Objects, s_Copies, s_Changes = {}, {}, {}
+	local HolderOf = m_HolderOf(p_Op, p_Args.vehicle, p_Args.holder)
 
-	if s_Entry ~= nil then
-		s_Entry.isOfGraph = true
+	for i, l_Object in ipairs(p_Args.objects) do
+		local s_Constructor = _G[tostring(l_Object.type)]
+
+		if s_Constructor == nil or s_Constructor.typeInfo == nil or not m_IsType(l_Object.type, 'GameObjectData') then
+			return nil, "Vehicles can't have a " .. tostring(l_Object.type) .. '.'
+		end
+
+		local s_Realm = s_Constructor().realm ~= nil and { Realm = s_Realms[l_Object.type] or s_Realms['*'] } or {}
+		local s_Entry, s_Error = VehicleParts:Entry(p_Op, p_Args.vehicle, l_Object.type, s_Realm, l_Object.fields)
+
+		if s_Entry ~= nil then
+			s_Entry.isOfGraph = true
+		end
+
+		local s_Record, s_AddError = p_Op:Add(s_Entry, s_Error)
+
+		if s_Record == nil then
+			return nil, s_AddError
+		end
+
+		s_Changes[i] = { holder = HolderOf(l_Object.type), new = s_Record }
+		s_Objects[l_Object.guid] = { partition = s_Record.partition, instance = s_Record.instance }
+		s_Copies[l_Object.guid] = s_Record.instance
 	end
 
-	local s_Object = nil
-	s_Object, s_Error = p_Op:Add(s_Entry, s_Error)
+	local s_Placed, s_PlaceError = m_ChangeHolders(p_Op, p_Args.vehicle, s_Changes)
 
-	if s_Object == nil then
-		return nil, s_Error
+	if not s_Placed then
+		return nil, s_PlaceError
 	end
 
-	local s_Ok, s_PartError = m_ChangeHolders(p_Op, p_Args.vehicle, { { holder = s_Holder, new = s_Object } })
+	local s_Wires = {}
 
-	return s_Ok and { object = s_Object }, s_PartError
+	for i, l_Wire in ipairs(p_Args.wires or {}) do
+		s_Wires[i] = { after = { kind = l_Wire.kind, source = s_Objects[l_Wire.source], sourceId = l_Wire.sourceId,
+			target = s_Objects[l_Wire.target], targetId = l_Wire.targetId, targetType = l_Wire.targetType } }
+	end
+
+	local s_Ok, s_WireError = self:ChangeWires(p_Op, { vehicle = p_Args.vehicle, wires = s_Wires })
+
+	return s_Ok and { copies = s_Copies }, s_WireError
 end
 
 ---The records that the author means, with everything below them.
@@ -138,15 +164,17 @@ function GraphEdits:Find(p_Vehicle, p_Objects)
 	end
 
 	local s_Item = tostring(p_Vehicle.instance):lower()
-	local s_IsMeant, s_Tops = {}, {}
+	local s_IsMeant, s_IsGone, s_Tops = {}, {}, {}
 
 	for _, l_Object in ipairs(p_Objects) do
 		local s_Instance = tostring(l_Object.instance):lower()
-		s_IsMeant[GameplayEdits:OwnedCopyOf(s_Item, s_Instance) or s_Instance] = true
+		s_Instance = GameplayEdits:OwnedCopyOf(s_Item, s_Instance) or s_Instance
+		s_IsMeant[s_Instance], s_IsGone[s_Instance] = true, true
 	end
 
 	for _, l_Record in ipairs(s_Tree) do
 		local s_Parent = s_Tree[l_Record.parent]
+		s_IsGone[l_Record.instance] = nil
 		local s_IsBelow = s_Parent ~= nil and s_IsMeant[s_Parent.instance]
 
 		if s_IsBelow or s_IsMeant[l_Record.instance] then
@@ -162,6 +190,10 @@ function GraphEdits:Find(p_Vehicle, p_Objects)
 				table.insert(s_Tops, l_Record)
 			end
 		end
+	end
+
+	if next(s_IsGone) ~= nil then
+		return nil, 'This object was removed from its vehicle. Undo that first.', {}
 	end
 
 	return s_Tree, s_Tops, s_IsMeant
@@ -206,16 +238,18 @@ function GraphEdits:Remove(p_Op, p_Args)
 	return m_ChangeHolders(p_Op, p_Args.vehicle, s_Holders)
 end
 
----{ vehicle, objects }: copies objects and parts with everything below them and the wires between them.
+---{ vehicle, objects, from = the vehicle that has them }: copies objects and parts with everything below them and the wires
+---between them.
 ---@return table|nil result { copies = guid -> guid }, string|nil error
 function GraphEdits:Copy(p_Op, p_Args)
-	local s_Tree, s_Tops, s_IsMeant = self:Find(p_Args.vehicle, p_Args.objects)
+	local s_Tree, s_Tops, s_IsMeant = self:Find(p_Args.from, p_Args.objects)
 
 	if s_Tree == nil then
 		return nil, s_Tops
 	end
 
 	local s_Item = tostring(p_Args.vehicle.instance):lower()
+	local s_IsSame = tostring(p_Args.from.instance):lower() == s_Item
 	local s_Copies, s_Guids = {}, {}
 
 	-- What is below a record comes first, because its copy names the copies of them.
@@ -249,10 +283,11 @@ function GraphEdits:Copy(p_Op, p_Args)
 		end
 	end
 
+	local HolderOf = m_HolderOf(p_Op, p_Args.vehicle)
 	local s_Holders = {}
 
 	for i, l_Record in ipairs(s_Tops) do
-		s_Holders[i] = { holder = s_Tree[l_Record.parent], new = s_Copies[l_Record.instance] }
+		s_Holders[i] = { holder = s_IsSame and s_Tree[l_Record.parent] or HolderOf(l_Record.type), new = s_Copies[l_Record.instance] }
 	end
 
 	local s_Placed, s_PlaceError = m_ChangeHolders(p_Op, p_Args.vehicle, s_Holders)
@@ -261,23 +296,26 @@ function GraphEdits:Copy(p_Op, p_Args)
 		return nil, s_PlaceError
 	end
 
+	local s_Changes = {}
+
 	for _, l_Field in pairs(FIELDS) do
 		local s_Wires = p_Op:Get(p_Args.vehicle, l_Field)
+		local s_Count = #s_Wires
 
-		for i = 1, #s_Wires do
-			if s_Copies[s_Wires[i].Source.instance] ~= nil and s_Copies[s_Wires[i].Target.instance] ~= nil then
-				table.insert(s_Wires, (GameplayEdits.MapReferences(s_Wires[i], s_Copies)))
+		for _, l_Wire in ipairs(p_Op:Get(p_Args.from, l_Field)) do
+			if s_Copies[l_Wire.Source.instance] ~= nil and s_Copies[l_Wire.Target.instance] ~= nil then
+				table.insert(s_Wires, (GameplayEdits.MapReferences(l_Wire, s_Copies)))
 			end
 		end
 
-		local s_Set, s_Error = p_Op:Set(p_Args.vehicle, l_Field, s_Wires)
-
-		if s_Set == nil then
-			return nil, s_Error
+		if #s_Wires > s_Count then
+			table.insert(s_Changes, { p_Args.vehicle, l_Field, s_Wires })
 		end
 	end
 
-	return { copies = s_Guids }
+	local s_Ok, s_Error = VehicleParts:Set(p_Op, p_Args.vehicle, s_Changes)
+
+	return s_Ok and { copies = s_Guids }, s_Error
 end
 
 ---A wire of the page { kind, source, sourceId, target, targetId, targetType } as the game has it.

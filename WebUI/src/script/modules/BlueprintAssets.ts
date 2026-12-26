@@ -29,6 +29,7 @@ import {
 	BlueprintConnection,
 	ConnectionEndRef,
 	ConnectionKind,
+	NewConnection,
 	hashName,
 	idOf
 } from '@/script/modules/BlueprintConnections';
@@ -253,22 +254,24 @@ export function goBackToVersion(recipe: IAssetRecipe, version: number) {
 	execute(recipe, [{ op: 'goBack', version }], undoByVersion(recipe), 'Go back to version ' + version);
 }
 
+/** Adds components, child blueprints and wires between them. */
+export function addAssetMembers(recipe: IAssetRecipe, members: IAssetMember[], wires: NewConnection[] = []) {
+	const connections = wires.map(({ kind, source, target, targetType }) =>
+		connectionOf(kind, source, target, targetType ?? undefined)
+	);
+	const ops = [
+		...members.map((member) => ({ op: 'addMember', member })),
+		...connections.map((connection) => ({ op: 'connect', connection }))
+	];
+	const name = members.length === 1 ? memberName(members[0]) : members.length + ' components';
+	execute(recipe, ops, undoOpsOf(recipe, ops), 'Add ' + name);
+}
+
 /** Adds a component or child blueprint and returns its node id. */
 export function addAssetMember(recipe: IAssetRecipe, member: Omit<IAssetMember, 'key'>): string {
 	const key = newKey();
-	execute(
-		recipe,
-		[{ op: 'addMember', member: { ...member, key } }],
-		[{ op: 'removeMember', key }],
-		'Add ' + memberName(member as IAssetMember)
-	);
+	addAssetMembers(recipe, [{ ...member, key }]);
 	return key.toLowerCase();
-}
-
-export function duplicateAssetMember(recipe: IAssetRecipe, member: IAssetMember): string {
-	const copy = JSON.parse(JSON.stringify(member));
-	delete copy.key;
-	return addAssetMember(recipe, copy);
 }
 
 /**
