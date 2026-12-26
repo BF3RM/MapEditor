@@ -62,15 +62,6 @@ local function TransformList(p_Saved)
 	return s_Out
 end
 
--- A ReferenceObjectData in the level's own data (its LevelData, a SubWorldData or a WorldPartData) places one object, and
--- so does one in a group of a new map. One inside another blueprint is shared by every placement of that blueprint.
-local function IsPlacedOnce(p_Rod)
-	local s_Partition = ResourceManager:FindDatabasePartition(p_Rod.partitionGuid)
-	local s_Primary = s_Partition and s_Partition.primaryInstance
-	return s_Primary ~= nil and (s_Primary:Is('SubWorldData') or s_Primary:Is('WorldPartData') or
-		GameObjectManager:IsOfNewMap(p_Rod.partitionGuid))
-end
-
 local function FindRod(p_Reference)
 	return EbxEdits.Find({ partition = not IsZero(p_Reference.partitionGuid) and tostring(p_Reference.partitionGuid) or nil,
 		instance = tostring(p_Reference.instanceGuid) })
@@ -246,7 +237,7 @@ function BuildLevel.PlacementOf(p_Object)
 			return { problem = 'its level object isn\'t loaded' }
 		end
 
-		if IsPlacedOnce(s_Rod) then
+		if GameObjectManager:PlacesOnce(s_Rod) then
 			local s_IsOwn = #s_Steps == 0
 			local s_Parent = ParentOf(p_Object)
 			local s_LinkOwner = s_IsOwn and LinkOwner(s_Parent)

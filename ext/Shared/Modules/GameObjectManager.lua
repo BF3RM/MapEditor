@@ -916,6 +916,29 @@ function GameObjectManager:MovePlacement(p_Guid, p_Transform)
 	return true
 end
 
+---Moves the level's own reference to an object with wired places, as a build does. The next load of the level brings the old
+---place back.
+---@param p_GameObject GameObject
+---@param p_Transform LinearTransform
+---@return boolean isMoved false for an object without wired places, and for one whose reference places other objects too
+function GameObjectManager:MoveLevelReference(p_GameObject, p_Transform)
+	if p_GameObject.origin ~= GameObjectOriginType.Vanilla or p_GameObject.originalRef.instanceGuid == nil then
+		return false
+	end
+
+	local s_Blueprint, s_Reference = p_GameObject.blueprintCtrRef:Get(), p_GameObject.originalRef:Get()
+
+	if s_Blueprint == nil or s_Reference == nil or not self.HasWiredPlaces(s_Blueprint) or not self:PlacesOnce(s_Reference) then
+		return false
+	end
+
+	local s_Parent = self:GetGameObject(p_GameObject.parentData.guid)
+	s_Reference:MakeWritable()
+	s_Reference.blueprintTransform = s_Parent and ToLocal(p_Transform, s_Parent.transform) or p_Transform
+
+	return true
+end
+
 ---Runs CreateEntitiesFromBlueprint for one editor spawn. While it runs, the creation hook takes p_Record for
 ---p_Blueprint from m_CurrentSpawn. A spawn started inside the call has its own record, and this one is current
 ---again after it. A record the hook did not take waits in m_PendingCustomBlueprintGuids.
@@ -1557,6 +1580,17 @@ function GameObjectManager:IsOfNewMap(p_PartitionGuid)
 	local s_Partition = ResourceManager:FindDatabasePartition(Guid(tostring(p_PartitionGuid)))
 
 	return s_Partition ~= nil and s_Partition.name:lower():find('^levels/editormap/') ~= nil
+end
+
+---A ReferenceObjectData in the level's own data (its LevelData, a SubWorldData or a WorldPartData) places one object, and
+---so does one in a group of a new map. One inside another blueprint is shared by every placement of that blueprint.
+---@param p_Reference DataContainer
+function GameObjectManager:PlacesOnce(p_Reference)
+	local s_Partition = ResourceManager:FindDatabasePartition(p_Reference.partitionGuid)
+	local s_Primary = s_Partition and s_Partition.primaryInstance
+
+	return s_Primary ~= nil and (s_Primary:Is('SubWorldData') or s_Primary:Is('WorldPartData') or
+		self:IsOfNewMap(p_Reference.partitionGuid))
 end
 
 ---The guid of an object that came with the level. A project puts the changes of a new map's own objects into the data of the

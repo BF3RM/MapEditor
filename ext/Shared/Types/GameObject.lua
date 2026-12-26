@@ -510,9 +510,10 @@ local function KeepWiredPlace(p_GameEntity, p_ParentTransform)
 	end
 end
 
----@param p_IsInPlacement boolean|nil it is in a prefab that has a placement (GameObjectManager:MovePlacement)
+---@param p_IsInPlacement boolean|nil it is in an object whose reference moved too
 function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoModified, p_IsInPlacement)
-	local s_HasPlacement = GameObjectManager:MovePlacement(self.guid, p_LinearTransform) or p_IsInPlacement
+	local s_HasPlacement = GameObjectManager:MovePlacement(self.guid, p_LinearTransform) or p_IsInPlacement or
+		not p_AutoModified and GameObjectManager:MoveLevelReference(self, p_LinearTransform)
 
 	if self.children ~= nil then
 		for _, l_ChildGameObject in pairs(self.children) do
