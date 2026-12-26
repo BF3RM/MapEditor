@@ -150,4 +150,14 @@ test('revertValueChain sends a reference and a value back to the blueprint', () 
 	assert.equal(S.valueLeaf(S.revertValueChain(value, isPrintable), isPrintable).value, 2);
 });
 
+test('an enum is a value: its type is the name of the enum', () => {
+	const chain = { field: 'object', value: { field: 'realm', type: 'Realm', value: 0, oldValue: 2 } };
+	const tree = {};
+	S.mergeOverride(tree, chain, isPrintable);
+	assert.deepEqual(tree, { object: { realm: 0 } });
+	assert.equal(S.valueLeaf(chain, isPrintable).value, 0);
+	assert.equal(S.valueLeaf(S.revertValueChain(chain, isPrintable), isPrintable).value, 2);
+	assert.equal(S.chainPath(chain, isPrintable), 'object.realm');
+});
+
 console.log(passed + ' passed');

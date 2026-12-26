@@ -28,6 +28,9 @@ const STUBS = {
 		}
 	}
 };
+for (const type of ['LinearTransform', 'Vec2', 'Vec3', 'Vec4']) {
+	STUBS['@/script/types/primitives/' + type] = { [type]: {} };
+}
 function load(name) {
 	const { outputText } = ts.transpileModule(readFileSync(join(src, 'script', name + '.ts'), 'utf8'), {
 		compilerOptions: { target: 'es2019', module: 'commonjs', esModuleInterop: true }
@@ -113,6 +116,16 @@ again.undo();
 assert.equal(shown('mesh').instanceGuid, 'ONE', 'a reference goes back one edit too');
 mesh('BASE').undo();
 assert.equal(shown('mesh').instanceGuid, 'ONE', 'and comes back after a revert');
+
+const realm = (value) => edit('realm', { type: 'Realm', value, oldValue: 2 });
+realm(0);
+realm(1).undo();
+assert.equal(shown('realm'), 0, 'an enum too');
+
+// The inspector shows the list of names for an enum. The server marks it, but cannot always name its value.
+const { default: Field } = load('types/ebx/Field');
+assert(Field.fromJSON('Realm', { $type: 'Realm', $enum: true, $value: 2 }).isEnum(), 'an enum without a name');
+assert(!Field.fromJSON('Radius', { $type: 'Float32', $value: 2 }).isEnum(), 'a number is no enum');
 
 // The ext respawns the object after an edit and sends its changes back: a map whose keys start with a dot.
 radius(5);
