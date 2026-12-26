@@ -1,4 +1,4 @@
--- Changing the variation of an original map object and undoing it leaves nothing to save. Run from the
+-- Changing the variation or a field of an original map object and undoing it leaves nothing to save. Run from the
 -- repo root: lua5.4 <this file>
 local s_Noop = setmetatable({}, { __index = function() return function() end end })
 
@@ -127,4 +127,38 @@ local s_Prefab = { name = "Trees" }
 Current().prefab = s_Prefab
 GOM:SetVariation("TREE", 5)
 assert(Current().origin == GameObjectOriginType.Custom and Current().prefab == s_Prefab, "a prefab member keeps its tag")
+
+-- A field: SetOverrides records it, and a moment later the object is built anew from its edited blueprint.
+GOM.InvokeBlueprintSpawnFromClone = function(p_Self, _, _, _, _, p_Transform, p_Variation, p_Overrides, _, p_Prefab)
+	local s_Copied = {}
+	for l_Path, l_Field in pairs(p_Overrides) do s_Copied[l_Path] = l_Field end
+	p_Self:InvokeBlueprintSpawn(nil, nil, nil, nil, nil, p_Transform, p_Variation, nil, s_Copied, nil, p_Prefab)
+end
+local function SetRadius(p_Value)
+	Current().overrides[".object.radius"] = p_Value
+	Current():SetField("overrides", Current().overrides)
+	GOM.m_InstanceClones.TREE = { dc = "CLONE" }
+	GOM:ReinstantiateFromClone("TREE", "CLONE")
+end
+
+s_Tree = Reset()
+SetRadius(25)
+assert(Current() ~= s_Tree and Current():IsUserModified() and Current():HasOverrides(), "a changed field is saved")
+SetRadius(nil)
+assert(Current() == s_Tree and not s_Tree.isDeleted and GOM.m_InstanceClones.TREE == nil, "the level's own object is back")
+assert(not Current():IsUserModified() and not Current():HasOverrides(), "a field change that was undone must not be saved")
+
+SetRadius(25)
+assert(s_Tree.isDeleted and Current().overrides[".object.radius"] == 25, "redo")
+SetRadius(30)
+GOM:SetVariation("TREE", 7)
+SetRadius(nil)
+assert(Current().origin == GameObjectOriginType.Custom and Current().variation == 7, "a changed variation is kept")
+GOM:SetVariation("TREE", 5)
+assert(Current() == s_Tree and not Current():IsUserModified() and not Current():HasOverrides(), "both undone")
+
+-- Undone before the object was built anew.
+s_Tree = Reset()
+SetRadius(nil)
+assert(Current() == s_Tree and not Current():IsUserModified() and GOM.m_InstanceClones.TREE == nil, "nothing is built")
 print("undone_variation_test: ok")
