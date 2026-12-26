@@ -686,7 +686,8 @@ local function OwnReferences(p_Recipe)
 			if l_Member.isOwn then
 				s_References[AssetParts:PartGuid(EMPTY_GUID, p_Recipe.name, l_Member.key)] = { typeName = 'ReferenceObjectData',
 					instanceGuid = AssetFactory.MemberGuid(p_Recipe.guid, l_Member.key),
-					partitionGuid = AssetFactory.PartitionGuidOf(p_Recipe.name), variation = l_Member.variation or 0 }
+					partitionGuid = AssetFactory.PartitionGuidOf(p_Recipe.name), variation = l_Member.variation or 0,
+					overrides = l_Member.overrides }
 			end
 		end
 
@@ -702,7 +703,7 @@ function AssetParts:IsOwnPart(p_GameObject)
 end
 
 ---The reference that the part has in its asset, when the part is an object of its own.
----@return table|nil reference, with the variation (variation) that the asset gives the part
+---@return table|nil reference, with the variation (variation) and the edits (overrides) that the asset gives the part
 function AssetParts:OwnMemberOf(p_GameObject)
 	local s_Parent = p_GameObject.parentData.guid and GameObjectManager:GetGameObject(p_GameObject.parentData.guid)
 	local s_Name = s_Parent and s_Parent.origin == GameObjectOriginType.Custom and self:AssetOf(s_Parent)

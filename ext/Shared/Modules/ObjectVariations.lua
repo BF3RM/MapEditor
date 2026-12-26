@@ -95,10 +95,15 @@ function ObjectVariations.MeshesOf(p_Blueprint)
 end
 
 ---Those whose variations the level tells.
-local function _KnownMeshes(p_Blueprint)
+---@param p_Model string|nil the instance guid of the mesh that an object has in place of that of its blueprint
+local function _KnownMeshes(p_Blueprint, p_Model)
 	InstanceParser:ReadVariations()
 
 	local s_Meshes = ObjectVariations.MeshesOf(p_Blueprint)
+
+	if p_Model ~= nil and next(s_Meshes) ~= nil then
+		s_Meshes = { [p_Model] = true }
+	end
 
 	for l_Mesh, _ in pairs(s_Meshes) do
 		if InstanceParser.m_LevelVariations[l_Mesh] == nil then
@@ -121,15 +126,15 @@ end
 
 ---The variations that an object of this blueprint can have, the default one first.
 ---@return integer[]
-function ObjectVariations.Of(p_Blueprint, p_Counts)
-	return _VariationsOf(_KnownMeshes(p_Blueprint), p_Counts)
+function ObjectVariations.Of(p_Blueprint, p_Counts, p_Model)
+	return _VariationsOf(_KnownMeshes(p_Blueprint, p_Model), p_Counts)
 end
 
 ---The variation to make an object with: p_Variation, or the first one that is there.
 ---@return integer variation 0 when the meshes have none in common
 ---@return boolean isMissing whether the level does not have p_Variation
-function ObjectVariations.Shown(p_Blueprint, p_Variation, p_Counts)
-	return _Shown(_KnownMeshes(p_Blueprint), p_Variation, p_Counts)
+function ObjectVariations.Shown(p_Blueprint, p_Variation, p_Counts, p_Model)
+	return _Shown(_KnownMeshes(p_Blueprint, p_Model), p_Variation, p_Counts)
 end
 
 ---The same for one mesh, or nil for an object without one.

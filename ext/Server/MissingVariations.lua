@@ -28,6 +28,14 @@ local function _BlueprintOf(p_Reference)
 	return ResourceManager:FindInstanceByGuid(Guid(tostring(p_Reference.partitionGuid)), Guid(tostring(p_Reference.instanceGuid)))
 end
 
+---The mesh that an author gave the object in place of that of its blueprint.
+---@return string|nil instance
+local function _ModelOf(p_Object)
+	local s_Record = (p_Object.overrides or {})['object.mesh']
+
+	return s_Record and tostring(Guid(s_Record.value.instance))
+end
+
 local function _IsPlaced(p_Object)
 	return p_Object.origin == GameObjectOriginType.Custom and not p_Object.isDeleted
 end
@@ -40,8 +48,8 @@ local function _NameOf(p_Variation)
 end
 
 ---@return boolean
-local function _IsMissing(p_Blueprint, p_Variation, p_Counts)
-	local _, s_IsMissing = ObjectVariations.Shown(p_Blueprint, p_Variation, p_Counts)
+local function _IsMissing(p_Blueprint, p_Variation, p_Counts, p_Model)
+	local _, s_IsMissing = ObjectVariations.Shown(p_Blueprint, p_Variation, p_Counts, p_Model)
 
 	return s_IsMissing
 end
@@ -58,8 +66,9 @@ end
 ---@param p_Objects table game objects or saved objects
 ---@param p_Records table[] the objects of other levels that a save has (ProjectObjects:ExportForProject). A variation of
 ---another bundle does not count, because it is only in this session.
----@return table[] groups { key, name, blueprint, variation, variationName, variations, guids, members, text }. blueprint is
----{ partition, instance }, variations are those that the level has, and members the parts of prefabs, as { prefab, key }.
+---@return table[] groups { key, name, blueprint, hasOtherModel, variation, variationName, variations, guids, members, text }.
+---blueprint is { partition, instance }, variations are those that the level has, and members the parts of prefabs, as
+---{ prefab, key }.
 function MissingVariations:Find(p_Objects, p_Records)
 	local s_Groups, s_ByKey = {}, {}
 	local s_Bundles = {}
@@ -74,20 +83,24 @@ function MissingVariations:Find(p_Objects, p_Records)
 		return s_Bundle == nil or s_Bundles[s_Bundle] == true
 	end
 
-	local function GroupOf(p_Reference, p_Variation)
+	local function GroupOf(p_Reference, p_Object)
 		-- A variation from a saved project is a float.
-		p_Variation = math.tointeger(p_Variation or 0)
+		local s_Variation = math.tointeger(p_Object.variation or 0)
+		local s_Model = _ModelOf(p_Object)
+		local s_Key = tostring(p_Reference.instanceGuid):upper() .. '/' .. s_Variation
 
-		local s_Key = tostring(p_Reference.instanceGuid):upper() .. '/' .. p_Variation
+		if s_Model ~= nil then
+			s_Key = s_Key .. '/' .. s_Model
+		end
 
 		if s_ByKey[s_Key] == nil then
 			local s_Blueprint = _BlueprintOf(p_Reference)
 			s_ByKey[s_Key] = false
 
-			if s_Blueprint ~= nil and _IsMissing(s_Blueprint, p_Variation, IsInMod) then
+			if s_Blueprint ~= nil and _IsMissing(s_Blueprint, s_Variation, IsInMod, s_Model) then
 				local s_Variations = {}
 
-				for _, l_Variation in ipairs(ObjectVariations.Of(s_Blueprint, IsInMod)) do
+				for _, l_Variation in ipairs(ObjectVariations.Of(s_Blueprint, IsInMod, s_Model)) do
 					table.insert(s_Variations, { hash = l_Variation, name = _NameOf(l_Variation) })
 				end
 
@@ -95,8 +108,9 @@ function MissingVariations:Find(p_Objects, p_Records)
 					key = s_Key,
 					name = Blueprint(s_Blueprint).name:lastSegment(),
 					blueprint = { partition = tostring(p_Reference.partitionGuid), instance = tostring(p_Reference.instanceGuid) },
-					variation = p_Variation,
-					variationName = _NameOf(p_Variation),
+					hasOtherModel = s_Model ~= nil,
+					variation = s_Variation,
+					variationName = _NameOf(s_Variation),
 					variations = s_Variations,
 					guids = {},
 					members = {}
@@ -115,8 +129,9 @@ function MissingVariations:Find(p_Objects, p_Records)
 			l_Object.blueprintCtrRef ~= nil and not AssetFactory:IsAssetGuid(l_Object.blueprintCtrRef.instanceGuid) then
 			-- A part with the variation of its prefab is in members.
 			local s_Part = l_Object.parentData ~= nil and AssetParts:OwnMemberOf(l_Object) or nil
-			local s_IsMember = s_Part ~= nil and s_Part.variation == (l_Object.variation or 0)
-			local s_Group = not s_IsMember and GroupOf(l_Object.blueprintCtrRef, l_Object.variation) or nil
+			local s_IsMember = s_Part ~= nil and s_Part.variation == (l_Object.variation or 0) and
+				_ModelOf(s_Part) == _ModelOf(l_Object)
+			local s_Group = not s_IsMember and GroupOf(l_Object.blueprintCtrRef, l_Object) or nil
 
 			if s_Group ~= nil then
 				table.insert(s_Group.guids, tostring(l_Object.guid):upper())
@@ -129,7 +144,7 @@ function MissingVariations:Find(p_Objects, p_Records)
 			local s_Reference = l_Member.blueprint
 			local s_Group = s_Reference ~= nil and s_Reference.partitionGuid ~= nil and
 				not AssetFactory:IsAssetGuid(s_Reference.instanceGuid) and l_Member.isEnabled ~= false and
-				GroupOf(s_Reference, l_Member.variation) or nil
+				GroupOf(s_Reference, l_Member) or nil
 
 			if s_Group ~= nil then
 				table.insert(s_Group.members, { prefab = l_Name, key = l_Member.key })

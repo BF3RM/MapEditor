@@ -16,6 +16,8 @@ export interface MissingVariation {
 	key: string;
 	name: string;
 	blueprint: RecordRef;
+	/** The author gave the objects another model than the blueprint has. */
+	hasOtherModel: boolean;
 	variation: number;
 	variationName?: string;
 	/** Those that the level has. The objects show the first one. */
@@ -64,9 +66,9 @@ signals.setMissingVariations.connect((groups, isOwn) => {
 	missingVariations.open = groups.length > 0 && (missingVariations.open || (isOwn && added.length > 0));
 });
 
-async function findOther({ key, blueprint, variation }: MissingVariation) {
-	// No level has the default variation as a variation of its own.
-	if (variation === 0) return;
+async function findOther({ key, blueprint, hasOtherModel, variation }: MissingVariation) {
+	// No level has the default variation as a variation of its own. The game is only searched for the model of the blueprint.
+	if (variation === 0 || hasOtherModel) return;
 
 	Vue.set(missingVariations.searching, key, true);
 	const others = await variationsInGame(blueprint).catch(() => []);
