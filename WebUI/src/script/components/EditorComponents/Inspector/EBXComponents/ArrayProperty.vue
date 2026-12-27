@@ -380,10 +380,6 @@ $actions-width: 62px;
 
 .value {
 	vertical-align: text-top;
-
-	::v-deep .el-select {
-		width: 100%;
-	}
 }
 
 .table-container {
