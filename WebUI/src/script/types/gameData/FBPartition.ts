@@ -17,7 +17,6 @@ function requestPartitionFromGame(guid: string, name: string, instance?: string)
 
 export class FBPartition {
 	public typeName: string;
-	public instanceCount: number;
 	public _data: any = undefined;
 	public isLoaded = false;
 	// Set when loading threw, so callers can distinguish a failure from a genuinely empty partition.
@@ -39,10 +38,6 @@ export class FBPartition {
 			return this.instances[this.primaryInstanceGuid.toString().toLowerCase()];
 		}
 		return null;
-	}
-
-	get bundlesReferencedIn() {
-		return editor.fbdMan.getBundlesReferencedIn(this.name);
 	}
 
 	get paths() {

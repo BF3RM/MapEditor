@@ -65,6 +65,7 @@ require "BlueprintLayouts"
 require "LevelLinks"
 require "MapBorder"
 require "TerrainServer"
+require "OtherAuthors"
 require "DevVehicleDrives"
 require "DevHarness"
 

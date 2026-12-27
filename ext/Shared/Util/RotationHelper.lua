@@ -12,57 +12,19 @@ function RotationHelper:GetYawfromForward(forward)
 end
 
 function RotationHelper:GetYPRfromLUF(p_Left, p_Up, p_Forward)
-	-- Reference: http://www.jldoty.com/code/DirectX/YPRfromUF/YPRfromUF.html
-
-	-- Special case, forward is (0,1,0) or (0,-1,0)
-	if p_Forward.x == 0 and p_Forward.z == 0 then
-		local s_Yaw = 0
-		local s_Pitch = p_Forward.y * math.pi/2
-		local s_Roll = math.asin(-p_Up.x)
-
-		return s_Yaw, s_Pitch, s_Roll
-	end
-
 	-- Ranges: (0, 2*PI)
-	local s_Pitch = math.asin(-p_Forward.y) + math.pi
-	local s_Yaw = math.atan(p_Forward.x,p_Forward.z) + math.pi
-	local s_Roll = math.pi
+	-- A 32-bit forward can be a little longer than 1.
+	local s_Pitch = math.asin(math.max(-1, math.min(1, -p_Forward.y))) + math.pi
+	local s_Yaw = math.atan(p_Forward.x, p_Forward.z) + math.pi
 
-	local y = Vec3(0, 1, 0)
-
-	-- r0 is the right vector before pitch rotation
-	local r0 = Vec3(0, 0, 0)
-	local r1 = y:Cross(p_Forward)
-
-	-- Normalizing r0
-	local mod_r1 = math.sqrt(r1.x^2 + r1.y^2 + r1.z^2)
-
-	r0.x = r1.x / mod_r1
-	r0.y = r1.y / mod_r1
-	r0.z = r1.z / mod_r1
-
-	-- u0 is the up vector before pitch rotation
-	local u0 = p_Forward:Cross(r0)
-
-	local cosPitch = u0:Dot(p_Up)
-
-	if r0.x > r0.y and r0.x > r0.z and r0.x ~= 0 then
-		s_Roll = s_Roll + math.asin( (u0.x * cosPitch - p_Up.x) / r0.x)
-	elseif r0.y > r0.x and r0.y > r0.z and r0.y ~= 0 then
-		s_Roll = s_Roll + math.asin( (u0.y * cosPitch - p_Up.y) / r0.y)
-	elseif r0.z > r0.x and r0.z > r0.y and r0.z ~= 0 then
-		s_Roll = s_Roll + math.asin( (u0.z * cosPitch - p_Up.z) / r0.z)
-	else
-		if r0.x ~= 0 then
-			s_Roll = s_Roll + math.asin( (u0.x * cosPitch - p_Up.x) / r0.x)
-		elseif r0.y ~= 0 then
-			s_Roll = s_Roll + math.asin( (u0.y * cosPitch - p_Up.y) / r0.y)
-		elseif r0.z ~= 0 then
-			s_Roll = s_Roll + math.asin( (u0.z * cosPitch - p_Up.z) / r0.z)
-		else
-			m_Logger:Write("All denominators are 0, something went wrong")
-		end
+	-- Straight up or down, only the up vector tells the heading.
+	if p_Forward.x == 0 and p_Forward.z == 0 then
+		s_Yaw = math.atan(-p_Up.x * p_Forward.y, -p_Up.z * p_Forward.y) + math.pi
 	end
+
+	-- The right and up vectors before the roll. GetLUFfromYPR turns the up vector from the second to the first.
+	local s_Right = Vec3(-math.cos(s_Yaw), 0, math.sin(s_Yaw))
+	local s_Roll = math.atan(-p_Up:Dot(s_Right), p_Up:Dot(p_Forward:Cross(s_Right))) + math.pi
 
 	return self:AdjustRangeRad(s_Yaw), self:AdjustRangeRad(s_Pitch), self:AdjustRangeRad(s_Roll)
 end
