@@ -17,6 +17,7 @@ require "ClientTransactionManager"
 require "ClientGameObjectManager"
 require "PartitionInspector"
 require "TerrainBrush"
+require "OutlineEditor"
 local m_AssetClient = require "AssetClient"
 local m_DocumentPreview = require "DocumentPreview"
 require "GameplayPreview"
@@ -279,6 +280,7 @@ function MapEditorClient:OnDrawHud()
 	m_NativeViewport:OnDraw()
 
 	if m_NativeViewport.m_Overlays.visible then
+		OutlineEditor:OnDraw()
 		TerrainBrush:OnDraw()
 	end
 end

@@ -11,6 +11,7 @@
 Gameplay = class 'Gameplay'
 
 local EbxEdits = require '__shared/EbxEdits'
+local FlightHeight = require '__shared/Modules/FlightHeight'
 local GameplayPreview = require 'GameplayPreview'
 local ProjectLevel = require '__shared/ProjectLevel'
 
@@ -251,6 +252,7 @@ function Gameplay:Write(p_Records)
 	WeaponLoadouts:OnEditsApplied()
 	ProjectLevel.SetUpgradeTables()
 	GameplayPreview.OnEditsApplied()
+	FlightHeight.Apply()
 
 	if #s_Errors > 0 then
 		self.m_HasFailedEdits = true

@@ -145,6 +145,11 @@ for _, l_Kind in pairs(KINDS) do
 	l_Kind.weak = Vec4(l_Kind.color.x, l_Kind.color.y, l_Kind.color.z, 0.35)
 end
 
+local s_Dot = {}
+Circle(s_Dot, 0, 0, 1 - SOFT, DARK)
+Circle(s_Dot, 0, 0, 0.7)
+Symbols.DOT = DebugShape(s_Dot)
+
 -- The kind of an entity by the name of its data. The kinds with alone often belong to something else, like the sound of
 -- an engine or the start position of a base, so they need an object with nothing else.
 local ENTITY_KINDS = {

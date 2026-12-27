@@ -31,6 +31,7 @@ import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
 import { TerrainBrush } from './modules/TerrainBrush';
+import { OutlineEditor } from '@/script/modules/OutlineEditor';
 import { deleteVehicle } from './modules/VehicleCopies';
 
 export default class Editor {
@@ -44,6 +45,7 @@ export default class Editor {
 	public fbdMan = new FrostbiteDataManager();
 	/** Terrain mode: the brush, its settings and the strokes applied (modules/TerrainBrush.ts). */
 	public terrainBrush = new TerrainBrush();
+	public outlineEditor = new OutlineEditor();
 
 	public playerName: string;
 	public gameObjects = new Collections.Dictionary<Guid, GameObject>();

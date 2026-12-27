@@ -1498,12 +1498,14 @@ function BuildLevel.Prepare(p_Save)
 	local s_IsOwn = {}
 
 	for _, l_Object in ipairs(ProjectObjects:ExportForProject(GameObjectManager.m_GameObjects)) do
-		if l_Object.item.picture ~= nil then
+		if l_Object.item.picture ~= nil or l_Object.item.border ~= nil then
 			table.insert(s_PictureBundles, { toc = l_Object.bundle.toc, sb = l_Object.bundle.sb })
 			s_IsOwn[l_Object.item.id] = true
 
 			if not AssetCompiler:HasFile(l_Object.bundle.toc) or not AssetCompiler:HasFile(l_Object.bundle.sb) then
-				table.insert(s_Problems, 'The texture of ' .. l_Object.item.file .. ' isn\'t on this server. Choose the file again ' ..
+				table.insert(s_Problems, l_Object.item.border ~= nil and
+					'The minimap picture of a border isn\'t on this server. Move a corner of the border.' or
+					'The texture of ' .. l_Object.item.file .. ' isn\'t on this server. Choose the file again ' ..
 					'under Layer Textures in the Terrain panel.')
 			end
 		else

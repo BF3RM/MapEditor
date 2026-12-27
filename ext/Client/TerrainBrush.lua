@@ -267,6 +267,8 @@ local function GroundOnRay(p_From, p_Dir)
 	return nil
 end
 
+TerrainBrush.GroundOnRay = GroundOnRay
+
 function TerrainBrush:UpdateHit()
 	-- The camera of the last frame, because LevelView finds the view under the cursor with it.
 	local s_Camera = LevelView.m_Eye ~= nil and LevelView.m_Eye.camera or nil

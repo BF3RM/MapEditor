@@ -159,12 +159,12 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		false,
 		() => {
-			if (!editor.terrainBrush.deleteSelectedStroke()) {
+			if (!editor.terrainBrush.deleteSelectedStroke() && !editor.outlineEditor.deleteCorner()) {
 				editor.DeleteSelected();
 			}
 		},
 		HOTKEY_TYPE.Down,
-		'Delete the selected object or terrain stroke.'
+		'Delete the selected object, terrain stroke or corner of a border.'
 	),
 	new Hotkey(
 		KEYCODE.F5,
@@ -193,10 +193,21 @@ export const HOTKEYS: Hotkey[] = [
 				editor.terrainBrush.setActive(false);
 				return;
 			}
+			if (editor.outlineEditor.cancel()) return;
 			editor.DeselectAll();
 		},
 		HOTKEY_TYPE.Down,
 		'Clear the selection. In terrain mode: leave it. During Play: stop.'
+	),
+	new Hotkey(
+		KEYCODE.ENTER,
+		false,
+		false,
+		() => {
+			editor.outlineEditor.finish();
+		},
+		HOTKEY_TYPE.Down,
+		'Close the outline that you draw.'
 	),
 	// Terrain mode (modules/TerrainBrush.ts). Global (Down) rather than canvas-only so they still
 	// work right after a click in the Terrain tab; inputs are excluded by InputControls.

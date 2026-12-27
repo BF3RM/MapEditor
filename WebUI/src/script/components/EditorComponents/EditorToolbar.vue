@@ -46,6 +46,7 @@
 			:active="terrainActive ? 'terrain' : ''"
 			@pick="onTerrainClick"
 		/>
+		<ToolButtons class="tools" :tools="['map']" @pick="showMap" />
 		<ToolButtons class="tools" :tools="worldSpaces" :active="worldSpace" @pick="onWorldSpaceClick" />
 		<i class="me-grow"></i>
 		<div v-if="light.status === 'baking'" class="test">
@@ -451,6 +452,10 @@ export default class EditorToolbar extends Vue {
 
 	onTerrainClick() {
 		window.editor.terrainBrush.toggle();
+	}
+
+	showMap() {
+		signals.openPanel.emit('map');
 	}
 
 	onWorldSpaceClick(item: string) {

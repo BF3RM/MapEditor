@@ -112,6 +112,10 @@ function ProjectObjects:OnGet(p_Player, p_Request, p_Item, p_ForPlacing)
 	end)
 end
 
+local function _IdOf(p_Hash)
+	return (p_Hash:gsub('^(%x%x%x%x%x%x%x%x)(%x%x%x%x)(%x%x%x%x)(%x%x%x%x)(%x%x%x%x%x%x%x%x%x%x%x%x).*', '%1-%2-%3-%4-%5'))
+end
+
 -- What the names of the textures end in, by what the ground uses them for.
 local PICTURE_ENDS = { Texture = '_d', Normals = '_n', Mask = '_m' }
 
@@ -128,8 +132,7 @@ function ProjectObjects:PictureItem(p_File, p_Use)
 
 	local s_End = PICTURE_ENDS[p_Use]
 	local s_Hash = AssetCompiler:Sha256(AssetCompiler:Read(s_Handle) .. s_End)
-	local s_Id = s_Hash:gsub('^(%x%x%x%x%x%x%x%x)(%x%x%x%x)(%x%x%x%x)(%x%x%x%x)(%x%x%x%x%x%x%x%x%x%x%x%x).*', '%1-%2-%3-%4-%5')
-
+	local s_Id = _IdOf(s_Hash)
 	local s_Object = self.m_Objects[s_Id]
 
 	-- The same picture again.
@@ -146,6 +149,22 @@ function ProjectObjects:PictureItem(p_File, p_Use)
 
 	return { id = s_Id, name = 'pictures/' .. s_Hash:sub(1, 8) .. '/' .. s_Title .. s_End, type = 'TextureAsset',
 		file = p_File, picture = s_Handle }
+end
+
+---The item of the picture that shows a border on the minimap.
+---@param p_Points table[] { x, z }
+---@param p_Minimap UIMinimapData
+function ProjectObjects:BorderItem(p_Points, p_Minimap)
+	local s_Corners = {}
+
+	for i, l_Point in ipairs(p_Points) do
+		s_Corners[i] = { l_Point.x, l_Point.z }
+	end
+
+	local s_Border = { corners = s_Corners, center = { p_Minimap.worldCenter.x, p_Minimap.worldCenter.y }, size = p_Minimap.worldSize }
+	local s_Hash = AssetCompiler:Sha256(json.encode(s_Border))
+
+	return { id = _IdOf(s_Hash), name = 'borders/' .. s_Hash:sub(1, 8), type = 'VeniceUICombatAreaAsset', border = s_Border }
 end
 
 ---Has Rime make a bundle.
@@ -189,8 +208,9 @@ end
 ---@param p_Done fun(p_Error: string|nil, p_Report: table|nil)
 function ProjectObjects:BuildObject(p_Object, p_Done)
 	local s_Item = p_Object.item
-	-- The ground is in the level's bundle, so its textures do not go to the game mode (StagedBundles).
-	local s_Name = (s_Item.type == 'TextureAsset' and 'texture_' or 'object_') .. _Lower(s_Item.id):gsub('-', '')
+	-- The ground is in the level's bundle, so its textures do not go to the game mode (StagedBundles). The minimap looks for
+	-- its pictures there too.
+	local s_Name = ((s_Item.type == 'TextureAsset' or s_Item.border ~= nil) and 'texture_' or 'object_') .. _Lower(s_Item.id):gsub('-', '')
 
 	local function s_Finish(p_Error, p_Bundle, p_Report)
 		if p_Error ~= nil then
@@ -205,6 +225,9 @@ function ProjectObjects:BuildObject(p_Object, p_Done)
 
 	if s_Item.picture ~= nil then
 		_Build({ name = s_Name, picture = { id = s_Item.id, name = s_Item.name, file = s_Item.picture } }, s_Finish)
+	elseif s_Item.border ~= nil then
+		_Build({ name = s_Name, border = { id = s_Item.id, name = s_Item.name, corners = s_Item.border.corners,
+			center = s_Item.border.center, size = s_Item.border.size } }, s_Finish)
 	else
 		self:Build(s_Name, { s_Item }, s_Finish)
 	end

@@ -137,6 +137,7 @@
 			/>
 			<TerrainDocument v-else-if="view.tab.panel === 'terrain'" :shown="view.visible" :visible="terrainVisible" />
 			<LightDocument v-else-if="view.tab.panel === 'light'" :visible="view.visible" />
+			<MapDocument v-else-if="view.tab.panel === 'map'" :visible="view.visible" />
 			<AssetWorkbench
 				v-else-if="view.tab.panel === 'imports'"
 				:visible="view.visible"
@@ -219,6 +220,7 @@ import { session, build } from '@/script/modules/AssetSession';
 import { assetDocument } from '@/script/modules/AssetDocument';
 import TerrainDocument from './EditorComponents/TerrainDocument.vue';
 import LightDocument from './EditorComponents/LightDocument.vue';
+import MapDocument from './EditorComponents/Map/MapDocument.vue';
 import EffectDocument from './EditorComponents/Effect/EffectDocument.vue';
 import GameplayDocument from './EditorComponents/GameplayDocument.vue';
 import { gameplay, targetName } from '@/script/modules/Gameplay';
@@ -253,6 +255,7 @@ interface Drop {
 		GameplayDocument,
 		TerrainDocument,
 		LightDocument,
+		MapDocument,
 		AssetWorkbench,
 		DetailsPanel,
 		level,

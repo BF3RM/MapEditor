@@ -24,6 +24,7 @@ GameplayEdits = class 'GameplayEdits'
 
 local EbxEdits = require '__shared/EbxEdits'
 local ProjectLevel = require '__shared/ProjectLevel'
+local FlightHeight = require '__shared/Modules/FlightHeight'
 
 local m_Logger = Logger('GameplayEdits', false)
 
@@ -245,8 +246,9 @@ function GameplayEdits:ResolveTarget(p_Partition, p_Instance, p_Field)
 		return nil, 'instance ' .. tostring(p_Instance) .. ' isn\'t loaded'
 	end
 
-	-- A vehicle that is made again has new connections.
-	if s_Container:Is('Blueprint') and not (s_Container:Is('VehicleBlueprint') and CONNECTIONS[p_Field:match('^%a+')]) then
+	-- A vehicle that is made again has new connections. FlightHeight gives the game a new height.
+	if s_Container:Is('Blueprint') and not (s_Container:Is('VehicleBlueprint') and CONNECTIONS[p_Field:match('^%a+')]) and
+		not (s_Container:Is('LevelData') and p_Field == 'MaxVehicleHeight') then
 		return nil, 'blueprint fields aren\'t editable here: edit the data it points at'
 	end
 
@@ -363,6 +365,7 @@ function GameplayEdits:Flush()
 	end
 
 	VehicleRecords:ChangePlaces()
+	FlightHeight.Apply()
 end
 
 ---Write a live value on the server and, at the next Flush, on every client.

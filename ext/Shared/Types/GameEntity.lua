@@ -3,6 +3,7 @@ local EngineEntity = GameEntity
 
 ---@class GameEntity
 GameEntity = class 'GameEntity'
+GameEntity.Engine = EngineEntity
 
 local m_Logger = Logger("GameEntity", false)
 

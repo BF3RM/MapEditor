@@ -319,7 +319,12 @@ end
 ---@return boolean whether a whole ball is inside the Level panel and not behind a menu. False while the four views are
 ---open.
 function LevelView:Contains(p_Center, p_Radius)
-	if self.m_Views ~= nil or DepthIn(self.m_Planes, p_Center) < p_Radius then
+	return DepthIn(self.m_Planes, p_Center) >= p_Radius and self:IsUncovered(p_Center, p_Radius)
+end
+
+---@return boolean whether no part of a ball is behind a menu. False while the four views are open.
+function LevelView:IsUncovered(p_Center, p_Radius)
+	if self.m_Views ~= nil then
 		return false
 	end
 
@@ -330,6 +335,37 @@ function LevelView:Contains(p_Center, p_Radius)
 	end
 
 	return true
+end
+
+---The part of a flat shape that is inside the Level panel.
+---@param p_Corners table[] { place: Vec3, color: Vec4 }, in the order around the shape, which has no corner to the inside
+---@return table[] corners as p_Corners, none when all of it is outside
+function LevelView:Cut(p_Corners)
+	for _, l_Plane in ipairs(self.m_Planes) do
+		local s_Corners = {}
+		local s_Last = p_Corners[#p_Corners]
+		local s_LastDepth = s_Last and DepthIn({ l_Plane }, s_Last.place)
+
+		for _, l_Corner in ipairs(p_Corners) do
+			local s_Depth = DepthIn({ l_Plane }, l_Corner.place)
+
+			if s_Depth < 0 ~= (s_LastDepth < 0) then
+				local s_Part = s_LastDepth / (s_LastDepth - s_Depth)
+				table.insert(s_Corners, { place = s_Last.place + (l_Corner.place - s_Last.place) * s_Part,
+					color = s_Last.color + (l_Corner.color - s_Last.color) * s_Part })
+			end
+
+			if s_Depth >= 0 then
+				table.insert(s_Corners, l_Corner)
+			end
+
+			s_Last, s_LastDepth = l_Corner, s_Depth
+		end
+
+		p_Corners = s_Corners
+	end
+
+	return p_Corners
 end
 
 ---@return boolean whether a part of a ball can be inside the Level panel. True while the four views are open.

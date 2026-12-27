@@ -430,6 +430,7 @@ export class THREEManager {
 				editor.terrainBrush.onMouseMove(e, overUi(e));
 				return;
 			}
+			if (editor.outlineEditor.onMouseMove(e, overUi(e))) return;
 			if (overUi(e)) return;
 			if (this.highlightingEnabled && !this.miniBrushEnabled) {
 				this.highlight(this.getMousePos(e));
@@ -456,6 +457,11 @@ export class THREEManager {
 					this.renderer.domElement.focus();
 					e.preventDefault();
 				}
+				return;
+			}
+			if (editor.outlineEditor.onMouseDown(e)) {
+				this.renderer.domElement.focus();
+				e.preventDefault();
 				return;
 			}
 			// UE-style Ctrl + drag (any button): move/rotate/scale the selection along
@@ -525,6 +531,7 @@ export class THREEManager {
 
 	public onMouseUp(event: MouseEvent) {
 		editor.terrainBrush.onMouseUp();
+		editor.outlineEditor.onMouseUp();
 		if (this.orbitActive) {
 			this.endOrbit();
 		}
