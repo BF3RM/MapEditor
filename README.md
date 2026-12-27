@@ -32,6 +32,9 @@ Alternatively, the mod can be installed manually by downloading the zip file att
 **[docs/user-guide.md](docs/user-guide.md)**: install, edit, the Bundle Manager, RealityMod maps in one click,
 save and export, building a level a server runs, and what to do when something goes wrong.
 
+**[docs/map-to-realitymod.md](docs/map-to-realitymod.md)**: for mappers, step by step from an empty server to your changed
+map on a Reality Mod server.
+
 ## Controls:
 
 A list of controls can be found in-game. To reveal it, navigate in the toolbar to File->Hotkeys
