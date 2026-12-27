@@ -176,7 +176,9 @@ export default class VehicleTestDrive extends Vue {
 }
 .caption {
 	display: flex;
-	flex: 0 0 22px;
+	flex: 0 0 auto;
+	flex-wrap: wrap;
+	min-height: 22px;
 	color: #abb3bd;
 	white-space: nowrap;
 }

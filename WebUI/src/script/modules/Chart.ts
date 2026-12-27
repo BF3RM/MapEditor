@@ -21,10 +21,13 @@ export const chartLeft = 64;
 export const chartRight = 40;
 const chartTop = 16;
 const chartBottom = 38;
+// The room that a label of an axis needs, in canvas pixels.
+const labelWidth = 60;
+const labelHeight = 16;
 
-// 1, 2 or 5 times a power of ten, so that the span has about five steps.
-function niceStep(span: number) {
-	const rough = span / 5;
+// 1, 2 or 5 times a power of ten, so that the span has about five steps, or as many as there is room for.
+function niceStep(span: number, room: number) {
+	const rough = span / Math.min(5, room);
 	const power = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10));
 	const scaled = rough / power;
 	// The margin absorbs rounding, such as 0.2 / 0.1 giving 2.0000000000000004.
@@ -71,12 +74,12 @@ function paint(canvas: HTMLCanvasElement, chart: ChartData) {
 		low -= 0.1;
 		high += 0.1;
 	}
-	const yStep = niceStep(high - low);
+	const yStep = niceStep(high - low, (bottom - chartTop) / labelHeight);
 	const firstLine = Math.floor(low / yStep + 0.001);
 	const lastLine = Math.ceil(high / yStep - 0.001);
 	low = firstLine * yStep;
 	high = lastLine * yStep;
-	const xStep = niceStep(chart.xMax);
+	const xStep = niceStep(chart.xMax, (right - chartLeft) / labelWidth);
 
 	const x = (value: number) => chartLeft + ((right - chartLeft) * value) / chart.xMax;
 	const y = (value: number) => bottom - ((bottom - chartTop) * (value - low)) / (high - low);

@@ -153,6 +153,7 @@ export default class VehicleHitSteps extends Vue {
 	background-color: #d9822b;
 }
 .end {
+	flex: 1 0 150px;
 	margin-left: 14px;
 	align-self: center;
 	line-height: 20px;
