@@ -122,7 +122,7 @@ function ProjectManager:Keep(p_Clients)
 			end
 		end
 
-		ProjectObjects:KeepPlacing(s_Kept)
+		ProjectObjects:Keep(s_Kept)
 
 		return KeptProject:WriteProject(KEPT_ID, { s_Kept })
 	end)
@@ -176,7 +176,7 @@ function ProjectManager:RestoreKept(p_Kept)
 	ShaderEditServer:Restore(p_Kept.shaders)
 	self.m_Kept = p_Kept
 	self:RestoreOntoLevel(p_Kept, s_Placed)
-	ProjectObjects:RestorePlacing(p_Kept.placing)
+	ProjectObjects:RestoreKept(p_Kept)
 	LeftOutObjects:Tell('The scripts of MapEditor were reloaded. The project is still complete, but you can\'t select the objects of ' ..
 		'the level itself. To change them, save the project and load it again.')
 end

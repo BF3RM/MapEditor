@@ -545,10 +545,12 @@ function ProjectObjects:ExportForProject(p_Placed)
 	return s_Records
 end
 
----Adds what authors are placing to the project that is kept over a reload of the scripts, with the objects that load for it.
-function ProjectObjects:KeepPlacing(p_Kept)
+---Adds what authors are placing to the project that is kept over a reload of the scripts, and the objects that no part of the
+---project uses yet. The level still has those, and an author can place them later.
+function ProjectObjects:Keep(p_Kept)
 	local s_Records = p_Kept[ProjectObjectsRecords.EXPORT_KEY]
 	p_Kept.placing = {}
+	p_Kept.loadingObjects = {}
 
 	-- A Test Build and a load of a project end what authors are placing.
 	if s_Records == nil then
@@ -561,47 +563,49 @@ function ProjectObjects:KeepPlacing(p_Kept)
 		s_IsKept[_Lower(l_Record.item.id)] = true
 	end
 
-	for _, l_Placing in ipairs(self.m_Placing) do
-		local s_Id = _Lower(l_Placing.item.id)
-		local s_Object = self.m_Objects[s_Id]
+	for l_Id, l_Object in pairs(self.m_Objects) do
+		if l_Object.bundle ~= nil then
+			if not s_IsKept[l_Id] then
+				table.insert(s_Records, _Record(l_Object))
+			end
 
+			if l_Object.waiting ~= nil then
+				table.insert(p_Kept.loadingObjects, l_Id)
+			end
+		end
+	end
+
+	for _, l_Placing in ipairs(self.m_Placing) do
 		if l_Placing.transform ~= nil then
 			table.insert(p_Kept.placing, l_Placing)
-
-			if s_Object ~= nil and s_Object.bundle ~= nil and not s_IsKept[s_Id] then
-				s_IsKept[s_Id] = true
-				table.insert(s_Records, _Record(s_Object))
-			end
 		end
 	end
 end
 
----Goes on with what KeepPlacing has kept. The client places the object, because the page has forgotten it.
-function ProjectObjects:RestorePlacing(p_Placing)
-	for _, l_Placing in ipairs(p_Placing) do
-		local s_Item = l_Placing.item
-		local s_Object = self.m_Objects[_Lower(s_Item.id)]
+---Goes on with what Keep has kept. The client places the objects, because the page has forgotten them.
+function ProjectObjects:RestoreKept(p_Kept)
+	for _, l_Id in ipairs(p_Kept.loadingObjects) do
+		local s_Object = self.m_Objects[l_Id]
+		s_Object.waiting = {}
 
-		-- Its bundle can still be on the way to the players.
-		if s_Object ~= nil and s_Object.waiting == nil then
-			s_Object.waiting = {}
-			StagedBundles:WhenLoaded(s_Object.bundle.name, function(p_Error)
-				-- The bundle can have loaded while no scripts ran.
-				InstanceParser:ReadPartitions(s_Object.partitions)
-				NetEvents:BroadcastLocal('ProjectObjects:Loaded', s_Object.partitions)
-				self:FinishLoad(s_Object, p_Error)
-			end)
-		end
+		StagedBundles:WhenLoaded(s_Object.bundle.name, function(p_Error)
+			-- The bundle can have loaded while no scripts ran.
+			InstanceParser:ReadPartitions(s_Object.partitions)
+			NetEvents:BroadcastLocal('ProjectObjects:Loaded', s_Object.partitions)
+			self:FinishLoad(s_Object, p_Error)
+		end)
+	end
 
+	for _, l_Placing in ipairs(p_Kept.placing) do
 		if PlayerManager:GetPlayerByName(l_Placing.player) ~= nil then
 			self:GetForPlacing(l_Placing, function(p_Error)
 				local s_Player = PlayerManager:GetPlayerByName(l_Placing.player)
 
 				if p_Error ~= nil then
-					LeftOutObjects:TellNow("'" .. s_Item.name .. "' was still loading when the scripts of MapEditor were reloaded, and can't be " ..
+					LeftOutObjects:TellNow("'" .. l_Placing.item.name .. "' was still loading when the scripts of MapEditor were reloaded, and can't be " ..
 						'placed now. ' .. p_Error)
 				elseif s_Player ~= nil then
-					NetEvents:SendToLocal('ProjectObjects:Place', s_Player, s_Item.id, l_Placing.transform)
+					NetEvents:SendToLocal('ProjectObjects:Place', s_Player, l_Placing.item.id, l_Placing.transform)
 				end
 			end)
 		end
@@ -613,7 +617,8 @@ function ProjectObjects:RestoreFromProject(p_Records)
 	self.m_Objects = {}
 
 	for _, l_Record in ipairs(p_Records) do
-		self.m_Objects[_Lower(l_Record.item.id)] = l_Record
+		-- A copy, because a second reload of the scripts during the load keeps the records again, which can't have waiting.
+		self.m_Objects[_Lower(l_Record.item.id)] = _Record(l_Record)
 	end
 
 	return #p_Records
