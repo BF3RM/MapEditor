@@ -568,7 +568,7 @@ local function Outline(p_Dabs, p_Color)
 			AddCrossing(s_Line, x + 1, z + 1, x, z + 1)
 			AddCrossing(s_Line, x, z + 1, x, z)
 
-			-- An end below an object has no height. That line is left out.
+			-- An end without ground has no height. That line is left out.
 			if #s_Line % 2 == 0 then
 				local s_Key = math.floor(x * s_Step / OUTLINE_PART) .. ',' .. math.floor(z * s_Step / OUTLINE_PART)
 				local s_Vertices = s_Parts[s_Key] or {}

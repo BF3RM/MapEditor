@@ -520,35 +520,31 @@ end
 
 local TERRAIN_TYPE = 'TerrainPhysicsEntity'
 local RAY_FLAGS = 52 -- DontCheckWater (4) + DontCheckRagdoll (16) + DontCheckCharacter (32)
+local MAX_OBJECTS = 32
+local OBJECT_STEP = 0.05
 
----Terrain height at (x, z) by a vertical ray from p_Top down to p_Bottom, or nil when the first
----thing the ray meets is not the terrain (an object stands there) or nothing is hit.
+---Terrain height at (x, z) by a vertical ray from p_Top down to p_Bottom, also under objects, or nil
+---when the ray meets no terrain.
 ---@return number|nil height, string kind ('terrain' | 'object' | 'none')
 function TerrainEdits.SampleHeight(p_X, p_Z, p_Top, p_Bottom)
 	local s_From = Vec3(p_X, p_Top or 1000, p_Z)
 	local s_To = Vec3(p_X, p_Bottom or -500, p_Z)
-	local s_Hits = nil
-
-	local s_Ok = pcall(function()
-		s_Hits = RaycastManager:DetailedRaycast(s_From, s_To, 4, 0, RAY_FLAGS)
-	end)
-
-	if not s_Ok or s_Hits == nil then
-		return nil, 'none'
-	end
-
 	local s_Kind = 'none'
 
-	for _, l_Hit in ipairs(s_Hits) do
-		local s_Type = nil
+	-- One ray leaves out the terrain below some objects, so the next one starts under what this one met.
+	for _ = 1, MAX_OBJECTS do
+		local s_Hit = RaycastManager:DetailedRaycast(s_From, s_To, 1, 0, RAY_FLAGS)[1]
 
-		pcall(function() s_Type = l_Hit.rigidBody.typeInfo.name end)
+		if s_Hit == nil then
+			return nil, s_Kind
+		end
 
-		if s_Type == TERRAIN_TYPE then
-			return l_Hit.position.y, 'terrain'
+		if s_Hit.rigidBody ~= nil and s_Hit.rigidBody.typeInfo.name == TERRAIN_TYPE then
+			return s_Hit.position.y, 'terrain'
 		end
 
 		s_Kind = 'object'
+		s_From = Vec3(p_X, s_Hit.position.y - OBJECT_STEP, p_Z)
 	end
 
 	return nil, s_Kind

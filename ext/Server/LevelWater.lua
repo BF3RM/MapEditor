@@ -105,7 +105,7 @@ function LevelWater:Push(p_Error)
 	GameplayCatalog:Push(nil, s_Push)
 end
 
----The lowest ground at some points. No height where an object stands.
+---The lowest ground at some points.
 local function _LowestGround(p_Points)
 	local s_Lowest = nil
 
