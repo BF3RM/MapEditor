@@ -506,7 +506,9 @@ export default Vue.extend({
 	}
 
 	> .field-value {
-		flex: 0 0 52%;
+		// Gameface keeps a flex-basis in percent when the panel gets narrower.
+		flex: 0 0 auto;
+		width: 52%;
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;
@@ -520,6 +522,7 @@ export default Vue.extend({
 	   whole row, squeezing the label to nothing (a bare checkbox with no name). */
 	&.row-type-bool > .field-value {
 		flex: 0 0 auto;
+		width: auto;
 
 		> .field-spacer {
 			width: auto;

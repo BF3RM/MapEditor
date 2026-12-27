@@ -1201,7 +1201,9 @@ export default class InspectorComponent extends EditorComponent {
 
 		.label {
 			display: block;
-			flex: 0 0 37%;
+			// Gameface keeps a flex-basis in percent when the panel gets narrower.
+			flex: 0 0 auto;
+			width: 37%;
 			min-width: 0;
 			overflow: hidden;
 			white-space: nowrap;

@@ -876,7 +876,9 @@ export default class GameplayDocument extends Vue {
 }
 .names {
 	display: flex;
-	flex: 0 0 34%;
+	// Gameface keeps a flex-basis in percent when the panel gets narrower.
+	flex: 0 0 auto;
+	width: 34%;
 	min-width: 0;
 	white-space: nowrap;
 }
@@ -902,7 +904,8 @@ export default class GameplayDocument extends Vue {
 }
 .category {
 	display: block;
-	flex: 0 0 22%;
+	flex: 0 0 auto;
+	width: 22%;
 	margin-right: 12px;
 	white-space: nowrap;
 	color: #abb3bd;
