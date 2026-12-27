@@ -246,6 +246,7 @@ end
 
 local function m_LightRoom(p_ViewId)
 	local s_Light = OutdoorLightData()
+	s_Light.enable = true
 	s_Light.sunColor = ROOM_SUN
 
 	local s_State = VisualEnvironmentState()
