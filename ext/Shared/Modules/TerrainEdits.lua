@@ -521,7 +521,7 @@ end
 local MAX_RAY = 3000
 local RAY_FLAGS = 180 -- DontCheckWater 4 + DontCheckRagdoll 16 + DontCheckCharacter 32 + DontCheckPhantoms 128
 local MAX_OBJECTS = 64 -- surfaces of objects in front of the ground
-local OBJECT_STEP = 0.05 -- metres behind the surface of an object where the search for the ground goes on
+local OBJECT_STEP = 0.001 -- metres behind the surface of an object where the search goes on. The ground can be 5 mm below it
 local SKY = 2100 -- metres, above every ground: the one of a large map can reach 1024, a lake 2048
 
 ---The first point of the terrain on a ray, also behind objects.

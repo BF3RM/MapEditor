@@ -31,8 +31,7 @@ local PREVIEW_TIMEOUT = 15 -- seconds a sent stroke may stay unconfirmed before 
 local RING_SEGMENTS = 72
 local PLUMB_COUNT = 12
 local PLUMB_REFRESH = 0.15 -- seconds between plumb-line height samples
-local OUTLINE_REFRESH = 0.15 -- seconds between the outlines of the stroke that is being painted
-local OUTLINE_PART = 32 -- metres of ground whose lines are drawn together
+local OUTLINE_NS = 2000000 -- the part of a frame in which outlines are made
 
 local m_Colors = {
 	raise = Vec4(0.35, 1.0, 0.45, 1.0),
@@ -84,10 +83,11 @@ function TerrainBrush:ResetVars()
 	self.m_Outlines = {}
 	self.m_OutlinedCount = 0
 	self.m_OutlinedHeights = 0
+	self.m_HasGroundMoved = false
 	self.m_LastOutlined = nil
 	self.m_SelectedOutline = nil
+	-- The stroke that is painted, until the project has it: { id, outline }.
 	self.m_StrokeOutline = nil
-	self.m_StrokeOutlineAge = 0
 end
 
 function TerrainBrush:OnLevelDestroy()
@@ -222,7 +222,6 @@ function TerrainBrush:OnUpdatePassPreSim(p_Delta)
 
 	self:UpdateLayerHidden()
 	self:UpdatePlumbs(p_Delta)
-	self:UpdateStrokeOutline(p_Delta)
 end
 
 ---Whether the selected layer is painted at the brush but the game has no shader that draws it there.
@@ -482,107 +481,19 @@ local function Ring(p_Center, p_Y, p_R, p_Color, p_Segments)
 	end
 end
 
----How far each point of the ground is inside a stroke: [z][x] = distance to its border, in steps of p_Step metres.
----Points outside have a negative distance, -p_Step at most, or none.
-local function DistanceInside(p_Dabs, p_Step)
-	local s_Rows = {}
-
-	for _, l_Dab in ipairs(p_Dabs) do
-		local s_X, s_Z, s_R = l_Dab[1], l_Dab[2], l_Dab[3]
-
-		for z = math.ceil((s_Z - s_R) / p_Step) - 1, math.floor((s_Z + s_R) / p_Step) + 1 do
-			s_Rows[z] = s_Rows[z] or {}
-
-			for x = math.ceil((s_X - s_R) / p_Step) - 1, math.floor((s_X + s_R) / p_Step) + 1 do
-				local s_Distance = math.sqrt((x * p_Step - s_X) ^ 2 + (z * p_Step - s_Z) ^ 2)
-				s_Rows[z][x] = math.max(s_Rows[z][x] or -p_Step, s_R - s_Distance)
-			end
-		end
-	end
-
-	return s_Rows
-end
-
----The border of the ground that a stroke covers.
----@return table[] parts { vertices, center, radius } for each square of OUTLINE_PART metres. A line goes from every
----odd vertex to the next.
-local function Outline(p_Dabs, p_Color)
-	local s_Step = p_Dabs[1][3] / 6
-	local s_Rows = DistanceInside(p_Dabs, s_Step)
-	local s_Parts = {}
-
-	local function AddCrossing(p_Line, p_X1, p_Z1, p_X2, p_Z2)
-		local s_From = s_Rows[p_Z1] and s_Rows[p_Z1][p_X1] or -s_Step
-		local s_To = s_Rows[p_Z2] and s_Rows[p_Z2][p_X2] or -s_Step
-
-		if (s_From < 0) ~= (s_To < 0) then
-			local s_Along = s_From / (s_From - s_To)
-			local x, z = (p_X1 + (p_X2 - p_X1) * s_Along) * s_Step, (p_Z1 + (p_Z2 - p_Z1) * s_Along) * s_Step
-			local s_Height = TerrainEdits.SampleHeight(x, z)
-
-			if s_Height ~= nil then
-				table.insert(p_Line, DebugVertex(Vec3(x, s_Height + 0.1, z), p_Color))
-			end
-		end
-	end
-
-	for z, l_Row in pairs(s_Rows) do
-		for x in pairs(l_Row) do
-			local s_Line = {}
-			AddCrossing(s_Line, x, z, x + 1, z)
-			AddCrossing(s_Line, x + 1, z, x + 1, z + 1)
-			AddCrossing(s_Line, x + 1, z + 1, x, z + 1)
-			AddCrossing(s_Line, x, z + 1, x, z)
-
-			-- An end without ground has no height. That line is left out.
-			if #s_Line % 2 == 0 then
-				local s_Key = math.floor(x * s_Step / OUTLINE_PART) .. ',' .. math.floor(z * s_Step / OUTLINE_PART)
-				local s_Vertices = s_Parts[s_Key] or {}
-				s_Parts[s_Key] = s_Vertices
-
-				for _, l_Vertex in ipairs(s_Line) do
-					table.insert(s_Vertices, l_Vertex)
-				end
-			end
-		end
-	end
-
-	local s_Outline = {}
-
-	for _, l_Vertices in pairs(s_Parts) do
-		if #l_Vertices > 0 then
-			local s_Min, s_Max = l_Vertices[1].pos, l_Vertices[1].pos
-
-			for _, l_Vertex in ipairs(l_Vertices) do
-				local s_Pos = l_Vertex.pos
-				s_Min = Vec3(math.min(s_Min.x, s_Pos.x), math.min(s_Min.y, s_Pos.y), math.min(s_Min.z, s_Pos.z))
-				s_Max = Vec3(math.max(s_Max.x, s_Pos.x), math.max(s_Max.y, s_Pos.y), math.max(s_Max.z, s_Pos.z))
-			end
-
-			table.insert(s_Outline, {
-				vertices = l_Vertices,
-				center = (s_Min + s_Max) * 0.5,
-				radius = (s_Max - s_Min).magnitude / 2
-			})
-		end
-	end
-
-	return s_Outline
-end
-
 ---The outline of a material stroke in the color of its material.
 function TerrainBrush:MaterialOutline(p_Stroke, p_Dabs)
 	local s_Rgb = self.m_Settings.materialColors[tostring(p_Stroke.material)]
 
-	return Outline(p_Dabs, s_Rgb and Vec4(s_Rgb[1] / 255, s_Rgb[2] / 255, s_Rgb[3] / 255, 1) or m_White)
+	return TerrainOutline(p_Dabs, s_Rgb and Vec4(s_Rgb[1] / 255, s_Rgb[2] / 255, s_Rgb[3] / 255, 1) or m_White)
 end
 
----Makes the outlines of new strokes. A height stroke can move the ground under all of them.
-function TerrainBrush:UpdateOutlines()
+---Finds the strokes that need an outline. A height stroke can move the ground under all of them.
+function TerrainBrush:FindOutlines()
 	local s_Strokes = TerrainEdits.m_Order
 	local s_Last = s_Strokes[#s_Strokes]
 
-	if #s_Strokes == self.m_OutlinedCount and s_Last == self.m_LastOutlined then
+	if #s_Strokes == self.m_OutlinedCount and s_Last == self.m_LastOutlined and not self.m_HasGroundMoved then
 		return
 	end
 
@@ -595,7 +506,19 @@ function TerrainBrush:UpdateOutlines()
 	end
 
 	local s_Heights = #s_Strokes - #s_Materials
-	local s_Known = s_Heights == self.m_OutlinedHeights and self.m_Outlines or {}
+	local s_Known = self.m_Outlines
+
+	if self.m_StrokeOutline ~= nil then
+		s_Known[self.m_StrokeOutline.id] = self.m_StrokeOutline.outline
+	end
+
+	if self.m_HasGroundMoved then
+		s_Known = {}
+		self.m_StrokeOutline = nil
+	end
+
+	-- The new heights are there one frame after the stroke, so that all outlines are made again then.
+	self.m_HasGroundMoved = s_Heights ~= self.m_OutlinedHeights
 	self.m_OutlinedCount = #s_Strokes
 	self.m_OutlinedHeights = s_Heights
 	self.m_LastOutlined = s_Last
@@ -613,36 +536,48 @@ function TerrainBrush:SelectedOutline()
 	local s_Entry = TerrainEdits.m_Applied[self.m_Settings.stroke]
 
 	if self.m_SelectedOutline == nil and s_Entry ~= nil and s_Entry.stroke.op ~= 'heightmap' then
-		self.m_SelectedOutline = Outline(TerrainEdits.DecodeDabs(s_Entry.stroke.dabs), m_White)
+		self.m_SelectedOutline = TerrainOutline(TerrainEdits.DecodeDabs(s_Entry.stroke.dabs), m_White)
 	end
 
-	return self.m_SelectedOutline or {}
+	return self.m_SelectedOutline
 end
 
-function TerrainBrush:UpdateStrokeOutline(p_Delta)
-	if self.m_Stroke == nil or self.m_Stroke.op ~= 'material' then
-		self.m_StrokeOutline = nil
-		return
-	end
+function TerrainBrush:UpdateStrokeOutline()
+	local s_Stroke = self.m_Stroke
+	local s_Shown = self.m_StrokeOutline
 
-	self.m_StrokeOutlineAge = self.m_StrokeOutlineAge + p_Delta
-
-	if self.m_StrokeOutline == nil or self.m_StrokeOutlineAge >= OUTLINE_REFRESH then
-		self.m_StrokeOutline = self:MaterialOutline(self.m_Stroke, self.m_Stroke.dabs)
-		self.m_StrokeOutlineAge = 0
-	end
-end
-
-local function DrawOutline(p_Outline)
-	for _, l_Part in ipairs(p_Outline) do
-		if LevelView:Contains(l_Part.center, l_Part.radius) then
-			DebugRenderer:DrawVertices(DebugGeometryType.Line3d, l_Part.vertices)
-		elseif LevelView:Touches(l_Part.center, l_Part.radius) then
-			for i = 1, #l_Part.vertices, 2 do
-				local s_From, s_To = l_Part.vertices[i], l_Part.vertices[i + 1]
-				LevelView:DrawLine(s_From.pos, s_To.pos, s_From.color)
-			end
+	if s_Stroke ~= nil and s_Stroke.op == 'material' then
+		if s_Shown == nil or s_Shown.id ~= s_Stroke.id then
+			self.m_StrokeOutline = { id = s_Stroke.id, outline = self:MaterialOutline(s_Stroke, s_Stroke.dabs) }
 		end
+	elseif s_Shown ~= nil and TerrainEdits.m_Previews[s_Shown.id] == nil then
+		self.m_StrokeOutline = nil
+	end
+end
+
+---Draws the outlines, and goes on with those that are not finished.
+function TerrainBrush:DrawOutlines()
+	local s_Outlines = { self:SelectedOutline() }
+
+	-- The page selects a material only after it knows the colours.
+	if self:Op() == 'material' and self.m_Settings.material ~= nil then
+		self:FindOutlines()
+		self:UpdateStrokeOutline()
+
+		if self.m_StrokeOutline ~= nil then
+			table.insert(s_Outlines, self.m_StrokeOutline.outline)
+		end
+
+		for _, l_Outline in pairs(self.m_Outlines) do
+			table.insert(s_Outlines, l_Outline)
+		end
+	end
+
+	local s_Until = SharedUtils:GetTimeNS() + OUTLINE_NS
+
+	for _, l_Outline in ipairs(s_Outlines) do
+		l_Outline:Update(s_Until)
+		l_Outline:Draw()
 	end
 end
 
@@ -651,20 +586,7 @@ function TerrainBrush:OnDraw()
 		return
 	end
 
-	-- The page selects a material only after it knows the colours.
-	if self:Op() == 'material' and self.m_Settings.material ~= nil then
-		self:UpdateOutlines()
-
-		for _, l_Outline in pairs(self.m_Outlines) do
-			DrawOutline(l_Outline)
-		end
-
-		if self.m_StrokeOutline ~= nil then
-			DrawOutline(self.m_StrokeOutline)
-		end
-	end
-
-	DrawOutline(self:SelectedOutline())
+	self:DrawOutlines()
 
 	if self.m_Hit == nil then
 		return
