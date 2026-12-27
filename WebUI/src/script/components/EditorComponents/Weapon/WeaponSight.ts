@@ -86,7 +86,7 @@ const MEASURE_ERROR = 0.001;
 const OFFSETS = 'AnimationConfiguration.WeaponOffsetModuleData';
 
 const state = Vue.observable({
-	eyes: {} as Record<string, Eye>,
+	eyes: {} as Record<string, Eye | null>,
 	// The weapon with a sight open in Details.
 	open: null as WeaponDocumentState | null
 });
@@ -101,15 +101,18 @@ export function eyeOf(document: WeaponDocumentState): Eye | null {
 	return state.eyes[rowKey(document.asset.row)] || null;
 }
 
-function setEye(document: WeaponDocumentState, eye: Eye) {
+function setEye(document: WeaponDocumentState, eye: Eye | null) {
 	Vue.set(state.eyes, rowKey(document.asset.row), eye);
 }
 
-// Takes the eye that the preview measured. One that the author already has stays, so that his numbers do not move.
-export function takeMeasuredEye(document: WeaponDocumentState, eye: Eye) {
+// Takes the eye that the preview measured, or null before it measures another hold. One that the author already has stays,
+// so that his numbers do not move.
+export function takeMeasuredEye(document: WeaponDocumentState, eye: Eye | null) {
 	const known = eyeOf(document)?.position;
-	const { x, y, z } = eye.position;
-	if (known && Math.hypot(x - known.x, y - known.y, z - known.z) < MEASURE_ERROR) return;
+	if (known && eye) {
+		const { x, y, z } = eye.position;
+		if (Math.hypot(x - known.x, y - known.y, z - known.z) < MEASURE_ERROR) return;
+	}
 
 	setEye(document, eye);
 }
