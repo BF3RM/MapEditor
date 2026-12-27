@@ -683,7 +683,13 @@ export class THREEManager {
 		const to = point.clone().sub(this.camera.position).normalize();
 
 		const rise = to.y / Math.hypot(axis.y, axis.z);
-		const pitch = Math.asin(THREE.MathUtils.clamp(rise, -1, 1)) - Math.atan2(axis.y, -axis.z);
+		// The middle of the panel is not that of the screen. Past straight up or down the view would be upside down.
+		const steepest = THREE.MathUtils.degToRad(89.9);
+		const pitch = THREE.MathUtils.clamp(
+			Math.asin(THREE.MathUtils.clamp(rise, -1, 1)) - Math.atan2(axis.y, -axis.z),
+			-steepest,
+			steepest
+		);
 		axis.applyEuler(new THREE.Euler(pitch, 0, 0));
 		const yaw = Math.atan2(to.x, to.z) - Math.atan2(axis.x, axis.z);
 
