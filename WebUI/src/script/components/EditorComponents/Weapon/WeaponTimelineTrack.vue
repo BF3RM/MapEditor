@@ -72,6 +72,24 @@ export default class WeaponTimelineTrack extends Vue {
 	@Prop({ default: () => [] }) contacts!: TimelineMarker[];
 	@Prop({ default: null }) cursor!: number | null;
 
+	width = 0;
+	observer: ResizeObserver | null = null;
+
+	mounted() {
+		this.measure();
+		if (typeof ResizeObserver === 'undefined') return;
+		this.observer = new ResizeObserver(this.measure);
+		this.observer.observe(this.$el);
+	}
+
+	beforeDestroy() {
+		this.observer?.disconnect();
+	}
+
+	measure() {
+		this.width = this.$el.clientWidth;
+	}
+
 	get ticks() {
 		const steps = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 1000];
 		const step = steps.find((item) => this.span / item <= 12) || steps[steps.length - 1];
@@ -89,9 +107,9 @@ export default class WeaponTimelineTrack extends Vue {
 		return this.lines(this.contacts);
 	}
 
-	// The width of a character is about 0.9% of the shortest ruler.
+	// The seconds that a label covers. A character is about 6.5 pixels wide.
 	labelWidth(label: string) {
-		return (label.length + 2) * 0.009 * this.span;
+		return (((label.length + 2) * 6.5) / this.width) * this.span;
 	}
 
 	// A label that does not fit is only in the title.

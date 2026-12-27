@@ -142,7 +142,7 @@ export default defineComponent({
 	> .label {
 		flex: 0 0 auto;
 		width: 20%;
-		min-width: 0;
+		min-width: 50px;
 		overflow: hidden;
 	}
 
@@ -174,6 +174,7 @@ export default defineComponent({
 
 		&::v-deep input {
 			margin-left: 0;
+			padding: 0 2px;
 		}
 
 		&::v-deep label {

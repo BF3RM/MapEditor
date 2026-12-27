@@ -240,7 +240,9 @@ export default class EffectDetails extends Vue {
 }
 @include line;
 .label {
-	flex: 0 0 40%;
+	flex: 0 0 auto;
+	// Gameface keeps a flex-basis in percent when the panel gets narrower.
+	width: 40%;
 	color: #abb3bd;
 }
 .range ::v-deep .input {

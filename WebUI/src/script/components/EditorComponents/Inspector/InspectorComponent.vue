@@ -1332,6 +1332,9 @@ export default class InspectorComponent extends EditorComponent {
 			flex-basis: auto !important;
 			min-width: 30px !important;
 		}
+		.Vec3Control > .label {
+			min-width: 50px !important;
+		}
 
 		/* Copy/paste stays on the object transform at the top. */
 		.transformControls .actions {

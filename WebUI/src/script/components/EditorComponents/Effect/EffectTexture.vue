@@ -73,6 +73,6 @@ export default class EffectTexture extends Vue {
 </script>
 <style lang="scss" scoped>
 .picker ::v-deep .label {
-	flex-basis: 40%;
+	width: 40%;
 }
 </style>

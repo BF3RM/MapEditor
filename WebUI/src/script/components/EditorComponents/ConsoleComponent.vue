@@ -38,7 +38,7 @@
 						<span v-if="leftOutOf(item) === 'kept'" class="link" @click.stop="removeLeftOut(item)">
 							Remove from the project
 						</span>
-						<span v-if="leftOutOf(item) === 'removed'">Removed from the project</span>
+						<span v-if="leftOutOf(item) === 'removed'" class="removed">Removed from the project</span>
 						<span v-if="missingVariationOf(item)" class="link" @click.stop="fixVariation">Fix</span>
 					</div>
 					<div v-if="typeof item.message === 'object'" class="message">
@@ -320,7 +320,13 @@ export default class ConsoleComponent extends EditorComponent {
 	.log-wrapper {
 		width: 100%;
 
+		.message {
+			display: flex;
+			align-items: flex-start;
+		}
+
 		.log-level {
+			flex: 0 0 auto;
 			font-size: 10px;
 			border-radius: 6px;
 			padding: 0 5px;
@@ -330,16 +336,24 @@ export default class ConsoleComponent extends EditorComponent {
 		}
 
 		.log-time {
-			color: #fff;
-			opacity: 0.25;
+			flex: 0 0 auto;
+			margin-right: 5px;
+			color: #abb3bd;
 		}
 
 		.log-message {
+			flex: 0 1 auto;
+			min-width: 0;
 			color: #fff;
 		}
 
-		.link {
+		.link,
+		.removed {
+			flex: 0 0 auto;
 			margin-left: 5px;
+		}
+
+		.link {
 			color: #65b5ed;
 			cursor: pointer;
 		}

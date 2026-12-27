@@ -1,18 +1,20 @@
 <template>
 	<div class="number">
-		<input
-			ref="input"
-			class="input"
-			:class="{ wide: isSpecial && dragged === null, changed }"
-			:value="typed === null ? text : typed"
-			@mousedown="startDrag"
-			@focus="focus"
-			@input="typed = $event.target.value"
-			@keydown.enter="$event.target.blur()"
-			@keydown.esc.stop="cancel"
-			@blur="submit"
-		/>
-		<span v-if="unit && !isSpecial" class="unit">{{ unit }}</span>
+		<div class="entry">
+			<input
+				ref="input"
+				class="input"
+				:class="{ wide: isSpecial && dragged === null, changed }"
+				:value="typed === null ? text : typed"
+				@mousedown="startDrag"
+				@focus="focus"
+				@input="typed = $event.target.value"
+				@keydown.enter="$event.target.blur()"
+				@keydown.esc.stop="cancel"
+				@blur="submit"
+			/>
+			<span v-if="unit && !isSpecial" class="unit">{{ unit }}</span>
+		</div>
 		<div v-if="problem" class="problem">{{ problem }}</div>
 	</div>
 </template>
@@ -130,15 +132,19 @@ export default class NumberInput extends Vue {
 }
 </script>
 <style lang="scss" scoped>
+// Gameface shrinks only what has a flex-shrink.
 .number {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
+	flex-shrink: 1;
 	min-width: 0;
 }
+.entry {
+	display: flex;
+	align-items: center;
+}
 .input {
-	flex: 0 0 auto;
+	flex: 0 1 auto;
 	width: 80px;
+	min-width: 36px;
 	height: 22px;
 	padding: 0 6px;
 	background: #1e2125 !important;
@@ -161,12 +167,12 @@ export default class NumberInput extends Vue {
 	cursor: text;
 }
 .unit {
+	flex: 0 0 auto;
 	margin-left: 6px;
 	color: #8d96a0;
 	white-space: nowrap;
 }
 .problem {
-	flex: 0 0 100%;
 	padding: 3px 0;
 	color: #ecd9b4;
 	font-size: 12px;

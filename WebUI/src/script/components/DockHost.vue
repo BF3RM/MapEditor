@@ -1085,6 +1085,7 @@ export default class DockHost extends Vue {
 		position: relative;
 		flex: 0 1 auto;
 		min-width: 48px;
+		max-width: 292px;
 		padding: 0 8px;
 		border-right: 1px solid #15181b;
 		border-top: 2px solid transparent;
@@ -1104,7 +1105,7 @@ export default class DockHost extends Vue {
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-		max-width: 235px;
+		max-width: 100%;
 		min-width: 0;
 	}
 	.dock-pin,
@@ -1231,6 +1232,7 @@ export default class DockHost extends Vue {
 	.dock-window .dock-tab {
 		flex: 1;
 		min-width: 0;
+		max-width: none;
 		cursor: default;
 	}
 	.dock-return {
