@@ -83,10 +83,12 @@ for _, l_File in ipairs { "Util/matrix", "Util/StringExtensions" } do
 end
 
 package.preload["__shared/EbxEdits"] = function() return {} end
+package.preload["__shared/ProjectLevel"] = function() return { AddLevelWater = NoOp } end
+NetworkedPrefabs = { Place = NoOp, GiveReceived = NoOp, Take = NoOp }
 package.preload["__shared/Modules/SingleLinks"] = function() return { IsChangedBy = NoOp, Problem = NoOp } end
 ObjectVariations = { Shown = function(_, p_Variation) return p_Variation, false end }
 BlueprintRecords = { BlueprintHasLayer = function() return false end, GetBlueprintOverrides = NoOp }
-AssetFactory = { IsAssetGuid = NoOp }
+AssetFactory = { IsAssetGuid = NoOp, NameHash = NoOp }
 AssetParts = { OwnMemberOf = NoOp }
 Placeholders = { IsPlaceholderBlueprint = NoOp, IsStartPosition = NoOp }
 Symbols = { Add = NoOp }
@@ -114,6 +116,7 @@ end
 local m_RockModel = Data("StaticModelEntityData", "rock-model")
 local m_Rock = Data("ObjectBlueprint", "rock-blueprint")
 m_Rock.name = "Props/Rock"
+m_Rock.propertyConnections = {}
 m_Rock.object = m_RockModel
 ResourceManager = { FindInstanceByGuid = function() return m_Rock end }
 EntityCreationParams = function() return {} end

@@ -47,6 +47,7 @@ Guid = function(p_Text) return p_Text end
 isPrintable = function(p_Type) return p_Type == 'Boolean' end
 package.preload['ShaderEditServer'] = function() return {} end
 package.preload['GameplayProject'] = function() return true end
+ProjectRecords = function() return {} end
 package.preload['BuildLevel'] = function() return {} end
 package.preload['AuthoringProject'] = function() return {} end
 package.preload['__shared/EbxEdits'] = function() return dofile(ROOT .. '/ext/Shared/EbxEdits.lua') end

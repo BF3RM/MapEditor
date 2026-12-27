@@ -94,6 +94,7 @@ for _, l_File in ipairs { "Util/matrix", "Util/StringExtensions" } do
 end
 
 package.preload["__shared/EbxEdits"] = function() return {} end
+package.preload["__shared/ProjectLevel"] = function() return { AddLevelWater = NoOp } end
 package.preload["__shared/Modules/SingleLinks"] = function() return { IsChangedBy = NoOp, Problem = NoOp } end
 ObjectVariations = { Shown = function(_, p_Variation) return p_Variation, false end }
 BlueprintRecords = { BlueprintHasLayer = function() return false end, GetBlueprintOverrides = NoOp }
