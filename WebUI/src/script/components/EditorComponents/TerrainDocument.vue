@@ -951,8 +951,11 @@ export default class TerrainDocument extends Vue {
 	margin: 2px 0;
 }
 .label {
-	flex: 0 0 90px;
+	flex: 0 0 70px;
 	color: #abb3bd;
+}
+.field ::v-deep .slider {
+	min-width: 30px;
 }
 .value {
 	flex: 1 1 auto;
