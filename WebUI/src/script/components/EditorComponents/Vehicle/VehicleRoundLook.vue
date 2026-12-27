@@ -10,8 +10,8 @@ import { referenceAt, targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { editVehicle, restoreVehicle } from '@/script/modules/VehicleDocumentState';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 import { editVehicleMaterials } from '../Weapon/WeaponMaterials';
 import { importedModel, readWeaponModels, weaponModels } from '../Weapon/WeaponModels';
 

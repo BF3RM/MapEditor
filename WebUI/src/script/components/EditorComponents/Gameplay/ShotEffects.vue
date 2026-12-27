@@ -102,7 +102,7 @@ import type { RecordRef } from '@/script/modules/Gameplay';
 import { currentValue, fieldAt, referenceAt, stateAt, targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { matcher } from '@/script/modules/Utils';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
 import EffectPosition from './EffectPosition.vue';
 import EffectPreview from './EffectPreview.vue';
 import EffectRow from './EffectRow.vue';

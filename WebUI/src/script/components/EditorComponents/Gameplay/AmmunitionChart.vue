@@ -47,8 +47,8 @@ import {
 	unpredictable
 } from '@/script/modules/Ammunition';
 import type { Flight } from '@/script/modules/Ammunition';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 import type { GameplayRow } from '@/script/modules/Gameplay';
 import { currentValue, follow, readLink, referenceAt } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';

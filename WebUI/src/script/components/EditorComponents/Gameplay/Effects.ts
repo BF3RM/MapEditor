@@ -16,7 +16,7 @@ import {
 import type { Owner, RefValue } from '@/script/modules/GameplayRecords';
 import { errorText } from '@/script/modules/Utils';
 import { asList, on } from '@/script/modules/VEXT';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import type { PickerOption } from '../Picker.vue';
 import { fromMatrix } from '../Weapon/WeaponAttachments';
 import type { SoundRecipe } from '../Weapon/WeaponSounds';
 

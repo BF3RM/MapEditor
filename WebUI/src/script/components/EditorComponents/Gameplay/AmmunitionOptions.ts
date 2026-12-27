@@ -1,7 +1,7 @@
 import { ammunition, rowType } from '@/script/modules/Ammunition';
 import { noRecord, recordKey } from '@/script/modules/Gameplay';
 import type { GameplayRow, RecordRef } from '@/script/modules/Gameplay';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import type { PickerOption } from '../Picker.vue';
 import { shortName } from '../Weapon/WeaponModels';
 
 // The lists of ammunition, models and explosions to pick from. null while they are read.

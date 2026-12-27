@@ -29,8 +29,8 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import { noRecord, recordKey, recordOf } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 import { effectName, effectOptions, loadedEffects, nameOf, playing, playNotes, stopEffect } from './Effects';
 import type { LoadedEffect } from './Effects';
 

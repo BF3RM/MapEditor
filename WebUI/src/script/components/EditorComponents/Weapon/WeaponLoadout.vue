@@ -85,8 +85,8 @@ import type { GameplayRow, RecordRef } from '@/script/modules/Gameplay';
 import { errorText } from '@/script/modules/Utils';
 import { asList } from '@/script/modules/VEXT';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import type { PickerOption } from '../Picker.vue';
 import FilePicker from './AuthorFilePicker.vue';
-import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import { sameRecord } from './WeaponModels';
 
 interface Choice extends RecordRef {

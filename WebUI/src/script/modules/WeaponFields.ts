@@ -11,10 +11,10 @@ import { changesIn, currentValue, fieldAt, guidOf, sameInstance, targetOf, value
 import type { Owner } from './GameplayRecords';
 import { firingFields, reloadFields } from './GunFields';
 import type { FieldValues, GunField } from './GunFields';
+import { reloadTypes } from './GunTiming';
 import { matcher } from './Utils';
 import type { Attachment, WeaponModel, WeaponOwner } from './WeaponData';
 import type { WeaponDocumentState, WeaponPartId } from './WeaponDocumentState';
-import { reloadTypes } from './WeaponTiming';
 
 // The settings the weapon document shows by name. Every other field is in WEAPON_SECTIONS of WeaponData.ts.
 

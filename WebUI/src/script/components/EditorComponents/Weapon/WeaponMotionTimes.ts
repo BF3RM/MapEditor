@@ -1,11 +1,11 @@
+import { fireModes, firingSequence, reloadCycles, reloadTypes } from '@/script/modules/GunTiming';
+import type { FiringSequence, FiringSettings } from '@/script/modules/GunTiming';
 import type { AnimationBranch, AnimationSequence } from '@/script/modules/RimeRequests';
 import type { WeaponRun } from '@/script/modules/GameplayAnimationState';
 import type { AnimationView } from '@/script/modules/InspectionGraph';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { firingSettings, reloadSettings } from '@/script/modules/GunFields';
 import { fieldNumber, weaponValues } from '@/script/modules/WeaponFields';
-import { fireModes, firingSequence, reloadCycles, reloadTypes } from '@/script/modules/WeaponTiming';
-import type { FiringSequence, FiringSettings } from '@/script/modules/WeaponTiming';
 import type { WeaponAction } from './WeaponActions';
 import type { TimelineBar, TimelineMarker } from './WeaponTimelineTrack.vue';
 

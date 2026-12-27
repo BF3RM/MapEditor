@@ -91,6 +91,7 @@ import { readField } from '@/script/modules/WeaponFields';
 import type { WeaponField } from '@/script/modules/WeaponFields';
 import { recordOptions, roundOptions } from '../Gameplay/AmmunitionOptions';
 import NewAmmunition from '../Gameplay/NewAmmunition.vue';
+import Picker from '../Picker.vue';
 import { isAmmunition, ownAmmunition } from './AttachmentChanges';
 import {
 	ammunition,
@@ -104,7 +105,6 @@ import {
 	roundOf,
 	roundType
 } from '@/script/modules/Ammunition';
-import Picker from './WeaponAmmunitionPicker.vue';
 import WeaponFieldRow from './WeaponFieldRow.vue';
 import { chooseModel, importedModel, modelsFor, readWeaponModels, shortName, weaponModels } from './WeaponModels';
 import WeaponOwnAmmunition from './WeaponOwnAmmunition.vue';

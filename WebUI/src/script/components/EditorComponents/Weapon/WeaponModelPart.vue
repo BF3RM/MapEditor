@@ -62,8 +62,8 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
-import Picker from './WeaponAmmunitionPicker.vue';
-import type { PickerOption } from './WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 import {
 	chooseModel,
 	importedModel,

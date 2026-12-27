@@ -17,8 +17,8 @@ import { noRecord, recordKey, recordOf } from '@/script/modules/Gameplay';
 import { fieldAt, referenceAt } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { getFilename } from '@/script/modules/Utils';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 import { readSoundChoices, sounds } from '../Weapon/WeaponSounds';
 
 // The sound of the round that passes a player.

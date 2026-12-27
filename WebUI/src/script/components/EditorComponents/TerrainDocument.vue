@@ -339,8 +339,8 @@ import { openShader } from '@/script/modules/SurfaceLibrary';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import { FILE, authorFiles, folderNotes, readAuthorFiles } from './Weapon/AuthorFiles';
-import Picker from './Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from './Weapon/WeaponAmmunitionPicker.vue';
+import Picker from './Picker.vue';
+import type { PickerOption } from './Picker.vue';
 import Slider from '@/script/components/widgets/Slider.vue';
 
 // Radius and strength are logarithmic: a 3 m brush and a 150 m brush both need fine control.

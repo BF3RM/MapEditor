@@ -1,9 +1,9 @@
 import type { VueConstructor } from 'vue';
+import { fireModes } from '@/script/modules/GunTiming';
 import { getFilename } from '@/script/modules/Utils';
 import type { WeaponDocumentState, WeaponPartId } from '@/script/modules/WeaponDocumentState';
 import { modeOptions, shortNumber } from '@/script/modules/GunFields';
 import { fieldNumber, partChanged, zoomLevelCount } from '@/script/modules/WeaponFields';
-import { fireModes } from '@/script/modules/WeaponTiming';
 import { roundOf } from '@/script/modules/Ammunition';
 import WeaponAmmunition from './WeaponAmmunition.vue';
 import WeaponAmmunitionChart from './WeaponAmmunitionChart.vue';

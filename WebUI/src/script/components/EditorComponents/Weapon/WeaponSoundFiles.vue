@@ -21,8 +21,8 @@
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import type { RecordRef } from '@/script/modules/Gameplay';
 import { showError } from '@/script/modules/Gameplay';
+import type { PickerOption } from '../Picker.vue';
 import FilePicker from './AuthorFilePicker.vue';
-import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import { listen, takeChangedFiles } from './WeaponSounds';
 import type { SoundFile } from './WeaponSounds';
 

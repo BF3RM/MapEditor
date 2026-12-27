@@ -72,6 +72,7 @@ import WeaponDetails from '@/script/components/EditorComponents/WeaponDetails.vu
 import { changeFor } from '@/script/modules/Gameplay';
 import { currentValue, fieldAt, restoreField, targetOf } from '@/script/modules/GameplayRecords';
 import type { RefValue } from '@/script/modules/GameplayRecords';
+import { fireModes } from '@/script/modules/GunTiming';
 import { editWeapon } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import { describePress, modeOptions } from '@/script/modules/GunFields';
@@ -86,7 +87,6 @@ import {
 	zoomLevelCount
 } from '@/script/modules/WeaponFields';
 import type { Stance } from '@/script/modules/WeaponFields';
-import { fireModes } from '@/script/modules/WeaponTiming';
 import WeaponFieldRow from './WeaponFieldRow.vue';
 import WeaponOwnAmmunition from './WeaponOwnAmmunition.vue';
 

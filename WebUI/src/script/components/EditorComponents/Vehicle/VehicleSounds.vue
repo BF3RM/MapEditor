@@ -51,7 +51,7 @@ import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState
 import { gunRecords } from '@/script/modules/VehicleGuns';
 import PassingSound from '../Gameplay/PassingSound.vue';
 import SoundParts from '../Gameplay/SoundParts.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import type { PickerOption } from '../Picker.vue';
 import { plainName, readSoundChoices, sounds, weaponLayers } from '../Weapon/WeaponSounds';
 import VehicleEffects from './VehicleEffects.vue';
 import VehicleGunEffects from './VehicleGunEffects.vue';

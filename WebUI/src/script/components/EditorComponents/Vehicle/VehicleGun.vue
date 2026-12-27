@@ -69,7 +69,7 @@ import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState
 import { gunGroups, gunRecords, gunSettings, gunValues, gunWarnings } from '@/script/modules/VehicleGuns';
 import { recordOptions, roundOptions } from '../Gameplay/AmmunitionOptions';
 import NewAmmunition from '../Gameplay/NewAmmunition.vue';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
 import VehicleKick from './VehicleKick.vue';
 import VehicleRoundLook from './VehicleRoundLook.vue';
 import VehicleSettingRow from './VehicleSettingRow.vue';

@@ -1,7 +1,7 @@
 import type { Owner } from './GameplayRecords';
+import { fireModes, firingSequence, reloadTypes } from './GunTiming';
+import type { FiringSettings, ReloadSettings } from './GunTiming';
 import type { Setting, SettingOption } from './Settings';
-import { fireModes, firingSequence, reloadTypes } from './WeaponTiming';
-import type { FiringSettings, ReloadSettings } from './WeaponTiming';
 
 // The settings that a weapon of a soldier and a gun of a vehicle have in common.
 

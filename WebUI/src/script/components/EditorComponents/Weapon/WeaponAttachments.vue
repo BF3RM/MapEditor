@@ -130,7 +130,7 @@
 
 			<div class="section">What it changes</div>
 			<WeaponAttachmentOwn :document="document" :attachment="open" />
-			<WeaponAmmunitionPicker
+			<Picker
 				v-if="round !== null"
 				label="Ammunition"
 				:current="roundName"
@@ -310,6 +310,8 @@ import type { Attachment, AttachmentMenu, AttachmentSlot } from '@/script/module
 import { signals } from '@/script/modules/Signals';
 import { attachmentId, refreshWeapon, togglePreview } from '@/script/modules/WeaponDocumentState';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 import {
 	attachmentChanges,
 	describeAttachment,
@@ -321,8 +323,6 @@ import {
 import type { AttachmentChange } from './AttachmentChanges';
 import FilePicker from './AuthorFilePicker.vue';
 import { ammunition, readAmmunition } from '@/script/modules/Ammunition';
-import WeaponAmmunitionPicker from './WeaponAmmunitionPicker.vue';
-import type { PickerOption } from './WeaponAmmunitionPicker.vue';
 import { dragged, movableObjects, moveObjects, placeHandle, placementOf, storedPlacementOf } from './WeaponAttachments';
 import WeaponAttachmentOwn from './WeaponAttachmentOwn.vue';
 import WeaponAttachmentPicker from './WeaponAttachmentPicker.vue';
@@ -352,9 +352,9 @@ const optionOf = (item: Attachment) => ({ value: attachmentId(item), label: item
 	components: {
 		FilePicker,
 		InputPlaceholder,
+		Picker,
 		SelectMenu,
 		TextInput,
-		WeaponAmmunitionPicker,
 		WeaponAttachmentOwn,
 		WeaponAttachmentPicker,
 		WeaponAttachmentValue,

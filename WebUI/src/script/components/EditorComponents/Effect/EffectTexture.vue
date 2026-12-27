@@ -14,8 +14,8 @@ import { editEffect } from '@/script/modules/EffectDocumentState';
 import type { EffectDocumentState, Emitter, Processor } from '@/script/modules/EffectDocumentState';
 import { request } from '@/script/modules/Gameplay';
 import { asList } from '@/script/modules/VEXT';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 
 interface ParticleTexture {
 	TextureName: string;

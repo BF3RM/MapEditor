@@ -58,7 +58,7 @@ let closeOpen: (() => void) | null = null;
 
 // A choice from a long list, with a search.
 @Component({ components: { InputPlaceholder } })
-export default class WeaponAmmunitionPicker extends Vue {
+export default class Picker extends Vue {
 	@Prop({ required: true }) label!: string;
 	@Prop({ required: true }) current!: string;
 	// Shown over the current choice instead of its name.
@@ -135,8 +135,8 @@ export default class WeaponAmmunitionPicker extends Vue {
 }
 </script>
 <style lang="scss" scoped>
-@use '../rows' as *;
-@import '../controls';
+@use './rows' as *;
+@import './controls';
 
 @include line;
 @include label;

@@ -12,11 +12,11 @@ import { currentValue, stateAt, valueAt } from './GameplayRecords';
 import type { Owner } from './GameplayRecords';
 import { firingFields, reloadFields, shortNumber } from './GunFields';
 import type { FieldValues, GunField } from './GunFields';
+import { fireModes } from './GunTiming';
 import { fieldSetting } from './VehicleFields';
 import type { VehicleSetting } from './VehicleFields';
 import { recordAt } from './VehicleModel';
 import type { VehicleModel } from './VehicleModel';
-import { fireModes } from './WeaponTiming';
 
 // A gun of a vehicle: its records, its settings and its name.
 

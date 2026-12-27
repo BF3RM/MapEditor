@@ -93,8 +93,8 @@ import type { GameplayRow } from '@/script/modules/Gameplay';
 import { referenceAt, targetOf } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { errorText } from '@/script/modules/Utils';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 import SoundFiles from '../Weapon/WeaponSoundFiles.vue';
 import {
 	assignSound,

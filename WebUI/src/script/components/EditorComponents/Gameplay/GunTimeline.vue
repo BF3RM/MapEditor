@@ -20,8 +20,8 @@ import { Component, Prop, Vue } from 'vue-property-decorator';
 import { trackDrag } from '@/script/modules/Drag';
 import { firingSettings, reloadSettings, shortNumber } from '@/script/modules/GunFields';
 import type { FieldValues } from '@/script/modules/GunFields';
-import { fireModes, firingSequence, reloadCycles, reloadTypes } from '@/script/modules/WeaponTiming';
-import type { FiringSettings, ReloadSettings } from '@/script/modules/WeaponTiming';
+import { fireModes, firingSequence, reloadCycles, reloadTypes } from '@/script/modules/GunTiming';
+import type { FiringSettings, ReloadSettings } from '@/script/modules/GunTiming';
 import Track from '../Weapon/WeaponTimelineTrack.vue';
 import type { TimelineBar, TimelineMarker } from '../Weapon/WeaponTimelineTrack.vue';
 

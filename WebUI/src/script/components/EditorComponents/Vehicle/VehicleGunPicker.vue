@@ -35,8 +35,8 @@ import { gunName, gunSummary } from '@/script/modules/VehicleGuns';
 import { readVehicle } from '@/script/modules/VehicleModel';
 import type { VehicleRecord } from '@/script/modules/VehicleModel';
 import type { GunUse } from '@/script/modules/VehicleSeatEdits';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 
 interface OfferedGun {
 	key: string;

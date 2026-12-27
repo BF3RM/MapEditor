@@ -114,7 +114,7 @@ import {
 	restoreEffect
 } from '../Gameplay/Effects';
 import type { EffectHolder, LoadedEffect } from '../Gameplay/Effects';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
 import { fromMatrix, matrixOf } from '../Weapon/WeaponAttachments';
 import { engineEffects, explosionEffect, lightSettings, lightsOf, placeOf, turnedRound } from './VehicleEffects';
 import type { VehicleEffect, VehicleLight } from './VehicleEffects';

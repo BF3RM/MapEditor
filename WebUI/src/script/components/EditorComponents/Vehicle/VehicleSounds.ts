@@ -1,11 +1,11 @@
 import { guidOf, referenceAt, valueAt } from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
+import { fireModes } from '@/script/modules/GunTiming';
 import type { VehicleDocumentState } from '@/script/modules/VehicleDocumentState';
 import { gunName, gunRecords, gunValues } from '@/script/modules/VehicleGuns';
 import { handlingOf } from '@/script/modules/VehicleHandling';
 import { recordsOf } from '@/script/modules/VehicleModel';
 import type { VehicleModel } from '@/script/modules/VehicleModel';
-import { fireModes } from '@/script/modules/WeaponTiming';
 import { plainName, shotAction, weaponLayers } from '../Weapon/WeaponSounds';
 import type { LayerNames, NamedAction, SoundLayer } from '../Weapon/WeaponSounds';
 

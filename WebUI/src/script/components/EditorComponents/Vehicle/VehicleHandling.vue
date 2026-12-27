@@ -55,8 +55,8 @@ import {
 } from '@/script/modules/VehicleHandling';
 import { canFly } from '@/script/modules/VehicleModel';
 import SettingRow from '../Gameplay/SettingRow.vue';
-import Picker from '../Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '../Picker.vue';
+import type { PickerOption } from '../Picker.vue';
 import VehicleHandlingRow from './VehicleHandlingRow.vue';
 import VehicleMore from './VehicleMore.vue';
 import VehicleWheels from './VehicleWheels.vue';

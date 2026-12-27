@@ -133,7 +133,7 @@ import {
 import type { Upgrade, UpgradeChoice, UpgradeMenu, UpgradeValue } from '@/script/modules/VehicleUpgrades';
 import SettingRow from '../Gameplay/SettingRow.vue';
 import FilePicker from '../Weapon/AuthorFilePicker.vue';
-import type { PickerOption } from '../Weapon/WeaponAmmunitionPicker.vue';
+import type { PickerOption } from '../Picker.vue';
 import VehicleGun from './VehicleGun.vue';
 import VehicleSettingList from './VehicleSettingList.vue';
 

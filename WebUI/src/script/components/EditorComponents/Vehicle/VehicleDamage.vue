@@ -126,8 +126,8 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SettingRow from '@/script/components/EditorComponents/Gameplay/SettingRow.vue';
-import Picker from '@/script/components/EditorComponents/Weapon/WeaponAmmunitionPicker.vue';
-import type { PickerOption } from '@/script/components/EditorComponents/Weapon/WeaponAmmunitionPicker.vue';
+import Picker from '@/script/components/EditorComponents/Picker.vue';
+import type { PickerOption } from '@/script/components/EditorComponents/Picker.vue';
 import { gameplay, recordKey } from '@/script/modules/Gameplay';
 import { guidOf, targetOf } from '@/script/modules/GameplayRecords';
 import { errorText, nameList, plural } from '@/script/modules/Utils';
