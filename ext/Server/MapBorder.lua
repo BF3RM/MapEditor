@@ -13,6 +13,7 @@ MapBorder = class 'MapBorder'
 local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
 local FlightHeight = require '__shared/Modules/FlightHeight'
+local MinimapData = require '__shared/Modules/MinimapData'
 local BuildLevel = require 'BuildLevel'
 
 local GEOMETRY = AssetFactory.NameHash('Geometry')
@@ -287,29 +288,20 @@ local function m_Prepare(p_Op)
 	p_Op.m_Args.kind, p_Op.m_Args.path = 'map', 'map'
 end
 
----@return UIMinimapData|nil
-local function m_Minimap()
-	for _, l_Component in ipairs(FlightHeight.Level().levelDescription.components) do
-		if l_Component:Is('UILevelDescriptionComponent') then
-			return UILevelDescriptionComponent(l_Component).minimapData
-		end
-	end
-end
-
 ---Has Rime draw the picture for new corners, and loads it for every player. The page then sends it with setMapBorder, so
 ---that both are one step.
 ---@param p_Args table { build, points }
 function MapBorder:BuildPicture(p_Args, p_Player)
 	local s_Name = p_Player.name
-	local s_Minimap = m_Minimap()
+	local s_Component = MinimapData.Component()
 
 	if BuildTest:IsActive() then
 		return nil, BuildTest.RUNNING_ERROR
-	elseif s_Minimap == nil then
+	elseif s_Component == nil then
 		return nil, 'This level has no minimap.'
 	end
 
-	local s_Item = ProjectObjects:BorderItem(p_Args.points, s_Minimap)
+	local s_Item = ProjectObjects:BorderItem(p_Args.points, s_Component.minimapData)
 
 	ProjectObjects:Load(p_Player, s_Item, function(p_Error)
 		local s_Picture = nil

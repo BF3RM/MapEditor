@@ -13,17 +13,19 @@
 		</div>
 		<div v-if="testing" class="hint">Choose Return to Editing to change the map.</div>
 		<MapBorder v-show="page === 'Border'" :class="{ testing }" :visible="shows('Border')" />
+		<Minimap v-show="page === 'Minimap'" :class="{ testing }" :visible="shows('Minimap')" />
 	</div>
 </template>
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator';
 import { signals } from '@/script/modules/Signals';
 import MapBorder from './MapBorder.vue';
+import Minimap from './Minimap.vue';
 
-const pages = ['Border'];
+const pages = ['Border', 'Minimap'];
 
 // What belongs to the whole map. Each page gets visible while the author sees it, and shows its marks in the level then.
-@Component({ components: { MapBorder } })
+@Component({ components: { MapBorder, Minimap } })
 export default class MapDocument extends Vue {
 	@Prop({ default: false }) visible!: boolean;
 

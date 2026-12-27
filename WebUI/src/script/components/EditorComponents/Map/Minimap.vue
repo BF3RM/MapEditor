@@ -1,0 +1,141 @@
+<template>
+	<div>
+		<div v-if="problem" class="note">{{ problem }}</div>
+		<template v-if="state">
+			<img v-if="png" class="preview" :src="png" />
+			<div v-else class="text">The map has no minimap of its own yet.</div>
+			<div v-if="making.id" class="line">
+				<div class="track"><div class="fill" :style="{ width: making.done * 100 + '%' }"></div></div>
+				<div class="percent">{{ Math.round(making.done * 100) }}%</div>
+				<div class="button" @click="cancelMinimap">Cancel</div>
+			</div>
+			<div v-else class="line">
+				<div
+					class="button"
+					title="Takes a photo of the level as it is now, and finds its houses, roads and water."
+					@click="make()"
+				>
+					Make minimap
+				</div>
+			</div>
+			<AuthorFilePicker
+				label="Own picture"
+				hint="Shown in place of the photo. It must cover the whole map, with north at the top. Players see it when the minimap type in their game options has a photo."
+				folder="images"
+				:current="state.picture || 'None'"
+				@file="make"
+			/>
+			<SettingRow
+				label="Photo"
+				hint="How strong the photo is behind the shapes of the houses and roads. Players see it when the minimap type in their game options has a photo."
+				kind="int"
+				unit="%"
+				slider
+				:min="0"
+				:max="100"
+				:value="Math.round(state.photo * 100)"
+				@commit="setLook({ photo: $event / 100 })"
+			/>
+			<SettingRow
+				label="Houses and roads"
+				kind="bool"
+				:value="state.shapes"
+				@commit="setLook({ shapes: $event })"
+			/>
+		</template>
+	</div>
+</template>
+<script lang="ts">
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
+import SettingRow from '../Gameplay/SettingRow.vue';
+import AuthorFilePicker from '../Weapon/AuthorFilePicker.vue';
+import { errorOf, gameplay, request, runOp, showError } from '@/script/modules/Gameplay';
+import { cancelMinimap, makeMinimap, making } from '@/script/modules/Minimap';
+import type { MinimapState } from '@/script/modules/Minimap';
+import { signals } from '@/script/modules/Signals';
+
+@Component({ components: { AuthorFilePicker, SettingRow } })
+export default class Minimap extends Vue {
+	@Prop({ default: false }) visible!: boolean;
+
+	making = making;
+	cancelMinimap = cancelMinimap;
+	state: MinimapState | null = null;
+	png = '';
+	connection: { disconnect(): void } | null = null;
+
+	mounted() {
+		this.connection = signals.levelLoaded.connect(() => this.read());
+	}
+
+	beforeDestroy() {
+		this.connection!.disconnect();
+	}
+
+	get changes() {
+		return gameplay.changes;
+	}
+
+	get problem() {
+		return errorOf('map');
+	}
+
+	@Watch('visible', { immediate: true })
+	@Watch('changes')
+	async read() {
+		if (!this.visible) return;
+		try {
+			const known = this.state?.preview;
+			const state = await request<MinimapState>('minimap', { known });
+			if (state.png) this.png = 'data:image/png;base64,' + state.png;
+			else if (!state.preview) this.png = '';
+			this.state = state;
+		} catch (error) {
+			this.state = null;
+			showError(error, 'map');
+		}
+	}
+
+	make(picture?: string) {
+		if (!making.id) makeMinimap(picture);
+	}
+
+	setLook(look: { photo?: number; shapes?: boolean }) {
+		runOp('Change the minimap', 'setMinimapLook', { ...look, path: 'map' }).catch(() => undefined);
+	}
+}
+</script>
+<style lang="scss" scoped>
+@use '../rows' as *;
+@import '../controls';
+
+@include line;
+@include text;
+.text,
+.percent {
+	color: #abb3bd;
+	font-size: 12px;
+}
+.preview {
+	display: block;
+	width: 100%;
+	max-width: 320px;
+	margin-bottom: 6px;
+	border-radius: 3px;
+}
+.track {
+	flex: 1 1 auto;
+	height: 6px;
+	border-radius: 3px;
+	background-color: #1b1e22;
+}
+.fill {
+	height: 100%;
+	border-radius: 3px;
+	background-color: #65b5ed;
+}
+.percent {
+	flex: 0 0 40px;
+	margin-left: 8px;
+}
+</style>

@@ -6,7 +6,7 @@
 
 To start the next map from this one, save the project under another name with **File > Save as**. Then give the copy its own name and file name in **Map Settings**, because one server cannot have two maps with the same file name.
 
-You fill the map with the usual tools: objects, prefabs, terrain, light and mode objects. The **Map** panel has the [border and the flight height](map-border.md). **Build** gives a mod with a real map superbundle, and a server adds it with `mapList.add NAME MODE ROUNDS`. That server and its players need only this mod.
+You fill the map with the usual tools: objects, prefabs, terrain, light and mode objects. The **Map** panel has the [border and the flight height](map-border.md) and makes the [minimap](minimap.md). **Build** gives a mod with a real map superbundle, and a server adds it with `mapList.add NAME MODE ROUNDS`. That server and its players need only this mod.
 
 ## What the author can choose
 
