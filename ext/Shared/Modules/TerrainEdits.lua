@@ -516,38 +516,43 @@ function TerrainEdits:AgePreviews(p_Delta, p_Timeout, p_Painting)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Height sampling (flatten / smooth brushes, tests)
+-- The ground
 
-local TERRAIN_TYPE = 'TerrainPhysicsEntity'
-local RAY_FLAGS = 52 -- DontCheckWater (4) + DontCheckRagdoll (16) + DontCheckCharacter (32)
-local MAX_OBJECTS = 32
-local OBJECT_STEP = 0.05
+local MAX_RAY = 3000
+local RAY_FLAGS = 180 -- DontCheckWater 4 + DontCheckRagdoll 16 + DontCheckCharacter 32 + DontCheckPhantoms 128
+local MAX_OBJECTS = 64 -- surfaces of objects in front of the ground
+local OBJECT_STEP = 0.05 -- metres behind the surface of an object where the search for the ground goes on
+local SKY = 2100 -- metres, above every ground: the one of a large map can reach 1024, a lake 2048
 
----Terrain height at (x, z) by a vertical ray from p_Top down to p_Bottom, also under objects, or nil
----when the ray meets no terrain.
----@return number|nil height, string kind ('terrain' | 'object' | 'none')
-function TerrainEdits.SampleHeight(p_X, p_Z, p_Top, p_Bottom)
-	local s_From = Vec3(p_X, p_Top or 1000, p_Z)
-	local s_To = Vec3(p_X, p_Bottom or -500, p_Z)
-	local s_Kind = 'none'
+---The first point of the terrain on a ray, also behind objects.
+---@return Vec3|nil
+function TerrainEdits.GroundOnRay(p_From, p_Dir)
+	local s_From = p_From
+	local s_To = p_From + p_Dir * MAX_RAY
 
-	-- One ray leaves out the terrain below some objects, so the next one starts under what this one met.
+	-- One ray leaves out the terrain behind some objects, so the next one starts behind what this one met.
 	for _ = 1, MAX_OBJECTS do
 		local s_Hit = RaycastManager:DetailedRaycast(s_From, s_To, 1, 0, RAY_FLAGS)[1]
 
 		if s_Hit == nil then
-			return nil, s_Kind
+			return nil
 		end
 
-		if s_Hit.rigidBody ~= nil and s_Hit.rigidBody.typeInfo.name == TERRAIN_TYPE then
-			return s_Hit.position.y, 'terrain'
+		if s_Hit.rigidBody ~= nil and s_Hit.rigidBody.typeInfo.name == 'TerrainPhysicsEntity' then
+			return s_Hit.position
 		end
 
-		s_Kind = 'object'
-		s_From = Vec3(p_X, s_Hit.position.y - OBJECT_STEP, p_Z)
+		s_From = s_Hit.position + p_Dir * OBJECT_STEP
 	end
 
-	return nil, s_Kind
+	return nil
+end
+
+---@return number|nil height of the terrain at a point, also under objects
+function TerrainEdits.SampleHeight(p_X, p_Z)
+	local s_Ground = TerrainEdits.GroundOnRay(Vec3(p_X, SKY, p_Z), Vec3(0, -1, 0))
+
+	return s_Ground ~= nil and s_Ground.y or nil
 end
 
 TerrainEdits = TerrainEdits()

@@ -719,7 +719,7 @@ function DevHarness:RegisterCommands()
 
 	-- Terrain edits as the server holds them, and terrain heights as the server's physics sees them.
 	--   mapeditor.terrain                    -> { count, strokes = [{id, op, dabs (count), author}] }
-	--   mapeditor.terrain height x z [x z..] -> { heights = [{x, z, y|nil, kind}] } (vertical ray, terrain only)
+	--   mapeditor.terrain height x z [x z..] -> { heights = [{x, z, y|nil}] } (vertical ray, terrain only)
 	--   mapeditor.terrain full               -> the layer with the encoded dabs
 	--   mapeditor.terrain project <id>       -> the strokes a saved project holds: { project, count, ids }
 	self:Register("mapeditor.terrain", function(p_Self, p_Args)
@@ -752,8 +752,7 @@ function DevHarness:RegisterCommands()
 					return Fail("height wants pairs of numbers: x z [x z ...]")
 				end
 
-				local y, s_Kind = TerrainEdits.SampleHeight(x, z)
-				s_Out[#s_Out + 1] = { x = x, z = z, y = y, kind = s_Kind }
+				s_Out[#s_Out + 1] = { x = x, z = z, y = TerrainEdits.SampleHeight(x, z) }
 			end
 
 			return Reply({ heights = s_Out })

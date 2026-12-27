@@ -25,10 +25,6 @@ TerrainBrush = class 'TerrainBrush'
 
 local m_Logger = Logger("TerrainBrush", true)
 
-local MAX_RAY = 3000
-local RAY_FLAGS = 180 -- DontCheckWater 4 + DontCheckRagdoll 16 + DontCheckCharacter 32 + DontCheckPhantoms 128
-local MAX_OBJECTS = 64 -- surfaces of objects between the camera and the ground
-local OBJECT_STEP = 0.05 -- metres behind the surface of an object where the search for the ground goes on
 local SPACING = 0.25 -- of the radius: how far the cursor moves before a new dab starts
 local MAX_NEW_DABS = 64 -- between two frames. After a longer way, such as over a ridge, the stroke goes on at the end
 local PREVIEW_TIMEOUT = 15 -- seconds a sent stroke may stay unconfirmed before its preview is taken out
@@ -245,30 +241,6 @@ function TerrainBrush:SendStatus()
 	WebUpdater:AddUpdate('TerrainStatus', { layerHidden = self.m_LayerHidden }, true)
 end
 
----The first point of the terrain on a ray, also behind objects.
-local function GroundOnRay(p_From, p_Dir)
-	local s_From = p_From
-	local s_To = p_From + p_Dir * MAX_RAY
-
-	for _ = 1, MAX_OBJECTS do
-		local s_Hit = RaycastManager:Raycast(s_From, s_To, RAY_FLAGS)
-
-		if s_Hit == nil then
-			return nil
-		end
-
-		if s_Hit.rigidBody ~= nil and s_Hit.rigidBody.typeInfo.name == 'TerrainPhysicsEntity' then
-			return s_Hit.position
-		end
-
-		s_From = s_Hit.position + p_Dir * OBJECT_STEP
-	end
-
-	return nil
-end
-
-TerrainBrush.GroundOnRay = GroundOnRay
-
 function TerrainBrush:UpdateHit()
 	-- The camera of the last frame, because LevelView finds the view under the cursor with it.
 	local s_Camera = LevelView.m_Eye ~= nil and LevelView.m_Eye.camera or nil
@@ -282,7 +254,7 @@ function TerrainBrush:UpdateHit()
 	local s_Dir = s_Camera.left * l[1] + s_Camera.up * l[2] + s_Camera.forward * l[3]
 	local s_Eye, s_X, s_Y = LevelView:FindCursor(s_Camera.trans, s_Dir)
 
-	self.m_Hit = s_Eye ~= nil and GroundOnRay(LevelView:GetRay(s_Eye, s_X, s_Y)) or nil
+	self.m_Hit = s_Eye ~= nil and TerrainEdits.GroundOnRay(LevelView:GetRay(s_Eye, s_X, s_Y)) or nil
 end
 
 function TerrainBrush:Op()
@@ -297,13 +269,6 @@ function TerrainBrush:Op()
 	end
 
 	return s_Op
-end
-
----Height of the terrain at a point.
-function TerrainBrush:GroundAt(p_X, p_Z, p_Hint)
-	local s_Ground = GroundOnRay(Vec3(p_X, p_Hint + 200, p_Z), Vec3(0, -1, 0))
-
-	return s_Ground ~= nil and s_Ground.y or nil
 end
 
 ---How much a dab changes in p_Delta seconds. Heights in metres, for flatten the most that the ground moves. Paint
@@ -323,14 +288,14 @@ function TerrainBrush:DabDelta(p_Dab, p_Delta)
 	end
 
 	-- smooth: toward the mean of the ground at half the radius (and the centre)
-	local s_X, s_Z, s_Y = p_Dab[1], p_Dab[2], self.m_Hit.y
-	local s_Here = self:GroundAt(s_X, s_Z, s_Y) or s_Y
+	local s_X, s_Z = p_Dab[1], p_Dab[2]
+	local s_Here = TerrainEdits.SampleHeight(s_X, s_Z) or self.m_Hit.y
 	local s_Sum, s_N = s_Here, 1
 	local s_R = self.m_Settings.radius * 0.5
 
 	for i = 0, 7 do
 		local a = i * math.pi / 4
-		local y = self:GroundAt(s_X + math.cos(a) * s_R, s_Z + math.sin(a) * s_R, s_Y)
+		local y = TerrainEdits.SampleHeight(s_X + math.cos(a) * s_R, s_Z + math.sin(a) * s_R)
 
 		if y ~= nil then
 			s_Sum, s_N = s_Sum + y, s_N + 1
@@ -352,7 +317,8 @@ function TerrainBrush:BeginStroke()
 		op = s_Op,
 		radius = TerrainEdits.QuantiseDab(0, 0, self.m_Settings.radius, 0)[3],
 		dabs = {},
-		target = s_Op == 'flatten' and (self.m_Settings.target or self:GroundAt(s_Hit.x, s_Hit.z, s_Hit.y) or s_Hit.y) or nil,
+		target = s_Op == 'flatten' and
+			(self.m_Settings.target or TerrainEdits.SampleHeight(s_Hit.x, s_Hit.z) or s_Hit.y) or nil,
 		layer = s_Op == 'paint' and self.m_Settings.layer or nil,
 		color = s_Op == 'color' and self.m_Settings.color or nil,
 		material = s_Op == 'material' and self.m_Settings.material or nil,
@@ -492,7 +458,7 @@ function TerrainBrush:UpdatePlumbs(p_Delta)
 	for i = 1, PLUMB_COUNT do
 		local a = (i - 1) / PLUMB_COUNT * math.pi * 2
 		local x, z = s_Hit.x + math.cos(a) * r, s_Hit.z + math.sin(a) * r
-		s_Plumbs[i] = { x = x, z = z, y = self:GroundAt(x, z, s_Hit.y) }
+		s_Plumbs[i] = { x = x, z = z, y = TerrainEdits.SampleHeight(x, z) }
 	end
 
 	self.m_Plumbs = s_Plumbs
@@ -856,7 +822,7 @@ function TerrainBrush:OnReport()
 	})
 end
 
----MapEditor:TerrainProbe { points = [[x, z], ...] } -> 'TerrainProbeResult' { heights = [{x, z, y, kind}] }
+---MapEditor:TerrainProbe { points = [[x, z], ...] } -> 'TerrainProbeResult' { heights = [{x, z, y}] }
 ---(the client's own physics heights, for checks that the client terrain matches the server's).
 function TerrainBrush:OnProbe(p_Json)
 	local s_Ok, s_Req = pcall(function() return json.decode(p_Json) end)
@@ -867,8 +833,7 @@ function TerrainBrush:OnProbe(p_Json)
 			local x, z = tonumber(l_P[1]), tonumber(l_P[2])
 
 			if x ~= nil and z ~= nil then
-				local y, s_Kind = TerrainEdits.SampleHeight(x, z)
-				table.insert(s_Out, { x = x, z = z, y = y, kind = s_Kind })
+				table.insert(s_Out, { x = x, z = z, y = TerrainEdits.SampleHeight(x, z) })
 			end
 		end
 	end

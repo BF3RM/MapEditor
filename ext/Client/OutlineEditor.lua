@@ -15,8 +15,6 @@ local STEP = 10 -- metres between two heights of the ground on a side
 local MAX_STEPS = 100 -- of a side
 local PIECE = 8 -- steps that go to the engine at once, as hundreds of single ones take milliseconds
 local LIFT = 0.3 -- metres above the ground
-local SKY = 1000 -- metres, above every ground
-local DOWN = Vec3(0, -1, 0)
 local BAND = 5 -- pixels
 local WALL = 6 -- metres, on the ground only, and not so far away that the band is wider
 local CROSSED = Vec4(1, 0.2, 0.15, 1)
@@ -264,7 +262,7 @@ function OutlineEditor:PointUnderCursor(p_Height, p_Fallback)
 	end
 
 	local s_From, s_Direction = LevelView:GetRay(s_Eye, s_X, s_Y)
-	local s_Ground = p_Height == nil and TerrainBrush.GroundOnRay(s_From, s_Direction) or nil
+	local s_Ground = p_Height == nil and TerrainEdits.GroundOnRay(s_From, s_Direction) or nil
 
 	if s_Ground ~= nil then
 		return s_Ground
@@ -416,8 +414,7 @@ local function Side(p_Outline, p_From, p_To, p_Hint)
 		local s_PointX, s_PointZ = p_From.x + s_X * i / s_Steps, p_From.z + s_Z * i / s_Steps
 
 		if p_Outline.height == nil then
-			local s_Ground = TerrainBrush.GroundOnRay(Vec3(s_PointX, SKY, s_PointZ), DOWN)
-			s_Height = s_Ground ~= nil and s_Ground.y or s_Height
+			s_Height = TerrainEdits.SampleHeight(s_PointX, s_PointZ) or s_Height
 		end
 
 		s_Points[i + 1] = Vec3(s_PointX, s_Height + LIFT, s_PointZ)
