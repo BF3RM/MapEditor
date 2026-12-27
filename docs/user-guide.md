@@ -32,7 +32,39 @@ entry or command that does it. Deeper documents are linked where a step has more
 - **Terrain:** the mountain button or **T**: Raise, Lower, Flatten, Smooth. Each stroke is one undo step.
   Painting is off, and the toolbar says why, on a level that loads extra content (a content pack, another
   mod's bundles): VU's terrain editing crashes the client there (VeniceUnleashed#945). See `terrain-editing.md`.
-- File > **Hotkeys** lists every key.
+- File > **Hotkeys** lists every key. **F1** opens and leaves the editor, **F2** puts your soldier where the camera is.
+- **Markers:** capture points, weapons, flags and other blueprints that need a running game mode are placed as a
+  marker only, because creating them in the editor crashes the game. They can be moved and are saved. The built level
+  contains the real thing.
+- Do not place a level's own group, such as `Levels/MP_001/Buildings`. It creates every building of the map a second
+  time and has crashed the client. Nothing in the editor stops you.
+
+### Prefabs: a selection you can place again
+
+- **Make one:** select the objects, then Prefabs > **Save selection as prefab...** and give it a name. The first object
+  you selected is the pivot. Positions, variations, hidden objects and inspector changes are stored with it. The selected
+  objects become the first copy. An existing name is overwritten as a new version.
+- **Place one:** Prefabs > **Prefab library**, **Place**. It appears where the camera looks.
+- **Change one:** edit a placed copy, select one of its objects and press **Update prefab** in the inspector. New copies
+  use the new version. Copies already placed **stay as they are**.
+- **Revert instance** replaces that copy with the prefab's current version, at the place of its first object.
+- **Delete** in the library removes the prefab. Placed copies stay.
+
+The library belongs to the server (`mod.db`), not to a project, and is not part of an export. Placed copies are normal
+objects: they are saved, exported and built like any other, also on a server that does not know the prefab.
+
+### Assets: objects you put together yourself
+
+Assets > **Asset library**, **New empty object...** or **Group selection under new root...**. An asset is a new blueprint
+made of others, with its own members, components and connections. Unlike with prefabs, placed copies **follow** every
+change. An asset can contain other assets (up to 8 deep) and can have variants. Only a small list of tested component
+types is offered. Assets a project uses are saved with it and built into the level. An asset cannot be deleted while
+a copy of it is placed or another asset uses it.
+
+### Vehicle parts
+
+Vehicles > **Vehicle parts...** adds parts such as wings or meshes to a vehicle. This changes the vehicle **type**: every
+vehicle of that type gets them. They are saved with the project. An added mesh has no collision.
 
 ## 3. Extra content: the Bundle Manager
 
@@ -51,6 +83,11 @@ File > **Bundle Manager** chooses what else the level loads, saved with the proj
   RealityMod's maps need (other levels' vehicles, buildings and props, the terrain of those levels left out).
 - **Extra bundles**: any bundle of any level, from the catalog (search e.g. `xp1_002`). A level's main bundle
   carries that whole level and is marked as such.
+
+Only bundles of the game's own levels can be chosen here. Content of another mod has to be loaded by that mod.
+
+If the console says **Too many meshes**, the chosen bundles would crash every client (see [Limits](#8-limits)). Take
+one out, or pick a smaller one than a whole level.
 
 **Apply and reload level** reloads the level with the new content on the server and every client; the Players
 list shows each client loaded the same. Save first: the reload starts from the saved project.
@@ -76,6 +113,16 @@ is in multiple mounted levels, the editor loads its destruction physics once. Ke
 free for the generated destruction cache on a full DLC install, plus temporary build space.
 These files are local to the editor. Keep them out of gameplay packages and source control.
 
+### Other levels, also ones that are not from the game
+
+A project belongs to one map and mode, and **Load** in Project Settings switches the server to it. To start on another
+map, change to that map on the server and open the editor there.
+
+A level from another mod works the same way if its mod runs on the server and the server knows the map and mode. MapEditor
+only writes a warning that it does not list them and lets the server decide. If the level does not load, check the
+mod and the map list first. Building a level on top of such a map (section 6) has not been tested: the build reads
+the content from the game's files, where that map is missing.
+
 ## 5. Save and export
 
 - File > **Save** (Ctrl+S) adds a revision to the project in the server's `mod.db`. **Save as** with a new name starts a separate history. Each revision has a permanent ID.
@@ -87,6 +134,12 @@ These files are local to the editor. Keep them out of gameplay packages and sour
   and the three commands that build it, filled in for that save. A game client cannot write files, so the
   build runs where the server's `mod.db` is.
 - File > **Import Project** takes a project file's text back in, on any server.
+- Export and Import in the game leave out **assets and vehicle parts**. To move a project that uses them to another
+  server, use `tools/level.py export` and `tools/level.py import`, which carry everything.
+- Saving is refused while a project is still loading. Wait until its objects are placed.
+- A project stores what you changed, not the whole level. Objects that could not be placed because their content is not
+  loaded are kept in the project and saved again.
+- Deleting the open project's saves does not remove its objects from the running level.
 
 ### Collision on scaled objects
 
@@ -153,4 +206,26 @@ The whole pipeline, its guarantees and the engine limits behind them: `bake-pipe
 | terrain painting is off | the toolbar's text says why: extra content loaded (VU#945), or a level reload that kept its resources (load the project again) |
 | a client shows "loaded different content" in the Bundle Manager | it joined with an older manifest: rejoin |
 | the round restarts on join and the editor breaks | `vu.DisablePreRound true` is missing |
+| the client seems stuck after "Connecting to VU server" | it is downloading mod files that changed, up to 2.3 GB with the content packs. Let it finish. "Received VeniceEXT module" in the client's log marks the end |
+| "Too many meshes" in the Bundle Manager | see [Limits](#8-limits) |
+| the client closes while the level loads | too many meshes from content packs, which are not counted beforehand: load fewer |
+| the inspector says a partition is not loaded, for every object | the mods were reloaded on a running server. Restart the server |
+| a placed flag, weapon or capture point is only a marker | intended, see section 2 |
+| a project does not open: "No compatible gameplay mode registered" in the server log | the gameplay mod on this server offers no mode that fits the project's layout |
 | a built level loads without its extra content | the map's mod is not in `ModList.txt` (`ship` adds it) |
+
+## 8. Limits
+
+| what | limit | what happens |
+|---|---|---|
+| meshes loaded at once | 2047 per client | past it the client closes during the load. A level has 700 to 1300, a whole extra level up to about 1290 more. The Bundle Manager counts extra bundles and refuses; a content pack on its own is not counted |
+| placed objects in one spot | about 15,000 of one kind close together closed a server | the editor does not warn. Spread over the map more may fit, but large numbers are slow for every client |
+| one terrain stroke | 150 dabs | see [terrain-editing.md](terrain-editing.md) |
+| terrain brush radius | 2.5 to 200 m | |
+| terrain editing | off with any extra content loaded | paint the terrain in a project without packs or extra bundles |
+| changes to a single part inside a placed game prefab | not restored when the project is loaded | the prefab comes back whole. Place the parts as separate objects instead |
+| editing vehicles in the inspector | not every change can be shown live | see [vehicle-edit-crash.md](vehicle-edit-crash.md) |
+
+The object number comes from one test on one server. Take it as a warning, not as an exact border.
+
+Developers: how it works inside, and how to test it, is in [developer-guide.md](developer-guide.md).
