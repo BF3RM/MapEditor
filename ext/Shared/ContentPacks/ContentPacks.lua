@@ -162,6 +162,32 @@ local function _PackConfigs(l_Pack, s_LevelPath, s_Level, s_GameMode)
 	return { s_LevelConfig, s_LevelModeConfig, s_ModeConfig }
 end
 
+---The bundles the packs of a manifest add to the running level (MeshBudget). A prepared project bundle is not
+---in a pack's lists, so it is not among them.
+---@param p_Manifest table normalized
+---@return string[] lowercase names
+function ContentPacks:PackBundles(p_Manifest)
+	local s_LevelPath = SharedUtils:GetLevelName() or ""
+	local s_Names = {}
+
+	for _, l_Pack in ipairs(p_Manifest.packs) do
+		local s_Configs = _PackConfigs(l_Pack, s_LevelPath, s_LevelPath:gsub(".*/", ""), SharedUtils:GetCurrentGameMode() or "")
+		table.insert(s_Configs, self.m_Common[l_Pack])
+
+		for _, l_Config in ipairs(s_Configs) do
+			for _, l_Bundles in pairs(l_Config.bundles or {}) do
+				for _, l_Bundle in ipairs(l_Bundles) do
+					if p_Manifest.packBundles == nil or _Contains(p_Manifest.packBundles, l_Bundle) then
+						table.insert(s_Names, l_Bundle:lower())
+					end
+				end
+			end
+		end
+	end
+
+	return s_Names
+end
+
 -- Gameplay variants can share a single authored layout. Scope each alias to its level.
 function ContentPacks:LayoutMode(p_Map, p_Mode)
 	local s_Level = (p_Map or ''):gsub('.*/', ''):lower()
