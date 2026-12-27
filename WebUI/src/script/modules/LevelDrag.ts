@@ -22,6 +22,8 @@ export interface DragSource {
 	refusal?: string;
 	/** Null when the level cannot get it. The source shows the reason itself. */
 	load(): Promise<Placeable | null>;
+	/** The button was released there while the object still loads. */
+	dropLoading?(transform: LinearTransform): void;
 }
 
 /** The text beside the pointer. */
@@ -108,8 +110,12 @@ export function dragIntoLevel(press: MouseEvent, source: DragSource, showLabel: 
 	};
 
 	const drop = async () => {
-		const [transform, loaded] = await Promise.all([placeUnder(pointer), loading]);
-		if (loaded && transform) loaded.place(transform);
+		const transform = await placeUnder(pointer);
+		if (!transform) return;
+		if (!placeable) source.dropLoading?.(transform);
+
+		const loaded = await loading;
+		loaded?.place(transform);
 	};
 
 	const onKey = (e: KeyboardEvent) => {

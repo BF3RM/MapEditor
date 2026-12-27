@@ -25,6 +25,9 @@ function ProjectObjects:__init()
 	self.m_Objects = {}
 	-- What runs once every player has registered the network ids of the objects.
 	self.m_Registering = {}
+	-- What authors are placing while its object still loads: { player, item, transform }. transform is what the page sent, and
+	-- nil until a dragged object is dropped.
+	self.m_Placing = {}
 	-- Objects that Rime could not make again since the level loaded (MakeMissing).
 	self.m_Unavailable = {}
 
@@ -40,6 +43,8 @@ function ProjectObjects:__init()
 	end)
 
 	NetEvents:Subscribe('ProjectObjects:Get', self, self.OnGet)
+	NetEvents:Subscribe('ProjectObjects:PlaceWhenLoaded', self, self.OnPlaceWhenLoaded)
+	Events:Subscribe('Player:Left', self, self.OnPlayerLeft)
 	Events:Subscribe('Engine:Update', self, self.OnEngineUpdate)
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
 	Events:Subscribe('Level:Destroy', self, self.OnLevelDestroy)
@@ -89,27 +94,71 @@ function ProjectObjects:OnGet(p_Player, p_Request, p_Item, p_ForPlacing)
 		return
 	end
 
-	local function s_Finish(p_Error)
-		if p_Error ~= nil then
-			m_Logger:Warning(p_Item.name .. ': ' .. p_Error)
-
-			local s_Player = PlayerManager:GetPlayerByName(s_Name)
-
-			if p_ForPlacing and s_Player ~= nil then
-				ProjectDependencies:Add(s_Player, p_Item)
-			end
-		end
-
-		s_Reply(p_Error)
+	if p_ForPlacing then
+		self:GetForPlacing({ player = s_Name, item = p_Item }, s_Reply)
+		return
 	end
 
 	self:Load(p_Player, p_Item, function(p_Error)
-		if p_Error == nil and p_ForPlacing then
-			self:Register(_Lower(p_Item.id), s_Finish)
+		if p_Error ~= nil then
+			m_Logger:Warning(p_Item.name .. ': ' .. p_Error)
+		end
+
+		s_Reply(p_Error)
+	end)
+end
+
+---@param p_Placing table an entry for m_Placing
+---@param p_Done fun(p_Error: string|nil) runs once the object can be placed
+function ProjectObjects:GetForPlacing(p_Placing, p_Done)
+	local s_Item = p_Placing.item
+	table.insert(self.m_Placing, p_Placing)
+
+	local function s_Finish(p_Error)
+		self:RemovePlacing(function(p_Other) return p_Other == p_Placing end)
+
+		if p_Error ~= nil then
+			m_Logger:Warning(s_Item.name .. ': ' .. p_Error)
+
+			local s_Player = PlayerManager:GetPlayerByName(p_Placing.player)
+
+			if s_Player ~= nil then
+				ProjectDependencies:Add(s_Player, s_Item)
+			end
+		end
+
+		p_Done(p_Error)
+	end
+
+	self:Load(PlayerManager:GetPlayerByName(p_Placing.player), s_Item, function(p_Error)
+		if p_Error == nil then
+			self:Register(_Lower(s_Item.id), s_Finish)
 		else
 			s_Finish(p_Error)
 		end
 	end)
+end
+
+function ProjectObjects:RemovePlacing(p_IsRemoved)
+	for i = #self.m_Placing, 1, -1 do
+		if p_IsRemoved(self.m_Placing[i]) then
+			table.remove(self.m_Placing, i)
+		end
+	end
+end
+
+---Where the page places an object once it has loaded. The page forgets it when the scripts are reloaded.
+function ProjectObjects:OnPlaceWhenLoaded(p_Player, p_Id, p_Transform)
+	for _, l_Placing in ipairs(self.m_Placing) do
+		if l_Placing.player == p_Player.name and l_Placing.item.id == p_Id and l_Placing.transform == nil then
+			l_Placing.transform = p_Transform
+			return
+		end
+	end
+end
+
+function ProjectObjects:OnPlayerLeft(p_Player)
+	self:RemovePlacing(function(p_Placing) return p_Placing.player == p_Player.name end)
 end
 
 local function _IdOf(p_Hash)
@@ -273,22 +322,11 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 	self.m_Objects[s_Id] = s_Object
 
 	local function s_Finish(p_Error)
-		local s_Waiting = s_Object.waiting
-		s_Object.waiting = nil
-
 		if p_Error ~= nil then
 			self.m_Objects[s_Id] = nil
-		else
-			self:ShareBundles()
-
-			if _RegistryRecord(s_Object) == nil then
-				self:Offer(s_Object)
-			end
 		end
 
-		for _, l_Done in ipairs(s_Waiting) do
-			l_Done(p_Error)
-		end
+		self:FinishLoad(s_Object, p_Error)
 	end
 
 	local s_Name = p_Player.name
@@ -320,6 +358,23 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 			s_Finish(s_Refused)
 		end
 	end)
+end
+
+function ProjectObjects:FinishLoad(p_Object, p_Error)
+	local s_Waiting = p_Object.waiting
+	p_Object.waiting = nil
+
+	if p_Error == nil then
+		self:ShareBundles()
+
+		if _RegistryRecord(p_Object) == nil then
+			self:Offer(p_Object)
+		end
+	end
+
+	for _, l_Done in ipairs(s_Waiting) do
+		l_Done(p_Error)
+	end
 end
 
 ---Tells every client that it can place the blueprints of an object, or that a blueprint has another variation.
@@ -409,6 +464,7 @@ end
 
 function ProjectObjects:OnLevelDestroy()
 	self.m_Registering = {}
+	self.m_Placing = {}
 	self.m_Unavailable = {}
 
 	for l_Id, l_Object in pairs(self.m_Objects) do
@@ -451,6 +507,10 @@ function ProjectObjects:PartitionsOf(p_Objects)
 	return s_Placed
 end
 
+local function _Record(p_Object)
+	return { item = p_Object.item, bundle = p_Object.bundle, blueprints = p_Object.blueprints, partitions = p_Object.partitions }
+end
+
 ---The objects that the project uses: those of the placed objects, those of which an edit names something, such as the source
 ---of a new vehicle or a model, and the textures of the ground.
 ---@param p_Placed table|nil the placed objects, by default those of the project
@@ -476,14 +536,76 @@ function ProjectObjects:ExportForProject(p_Placed)
 		end
 
 		if s_IsUsed then
-			table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints,
-				partitions = l_Object.partitions })
+			table.insert(s_Records, _Record(l_Object))
 		end
 	end
 
 	table.sort(s_Records, function(a, b) return a.item.id < b.item.id end)
 
 	return s_Records
+end
+
+---Adds what authors are placing to the project that is kept over a reload of the scripts, with the objects that load for it.
+function ProjectObjects:KeepPlacing(p_Kept)
+	local s_Records = p_Kept[ProjectObjectsRecords.EXPORT_KEY]
+	p_Kept.placing = {}
+
+	-- A Test Build and a load of a project end what authors are placing.
+	if s_Records == nil then
+		return
+	end
+
+	local s_IsKept = {}
+
+	for _, l_Record in ipairs(s_Records) do
+		s_IsKept[_Lower(l_Record.item.id)] = true
+	end
+
+	for _, l_Placing in ipairs(self.m_Placing) do
+		local s_Id = _Lower(l_Placing.item.id)
+		local s_Object = self.m_Objects[s_Id]
+
+		if l_Placing.transform ~= nil then
+			table.insert(p_Kept.placing, l_Placing)
+
+			if s_Object ~= nil and s_Object.bundle ~= nil and not s_IsKept[s_Id] then
+				s_IsKept[s_Id] = true
+				table.insert(s_Records, _Record(s_Object))
+			end
+		end
+	end
+end
+
+---Goes on with what KeepPlacing has kept. The client places the object, because the page has forgotten it.
+function ProjectObjects:RestorePlacing(p_Placing)
+	for _, l_Placing in ipairs(p_Placing) do
+		local s_Item = l_Placing.item
+		local s_Object = self.m_Objects[_Lower(s_Item.id)]
+
+		-- Its bundle can still be on the way to the players.
+		if s_Object ~= nil and s_Object.waiting == nil then
+			s_Object.waiting = {}
+			StagedBundles:WhenLoaded(s_Object.bundle.name, function(p_Error)
+				-- The bundle can have loaded while no scripts ran.
+				InstanceParser:ReadPartitions(s_Object.partitions)
+				NetEvents:BroadcastLocal('ProjectObjects:Loaded', s_Object.partitions)
+				self:FinishLoad(s_Object, p_Error)
+			end)
+		end
+
+		if PlayerManager:GetPlayerByName(l_Placing.player) ~= nil then
+			self:GetForPlacing(l_Placing, function(p_Error)
+				local s_Player = PlayerManager:GetPlayerByName(l_Placing.player)
+
+				if p_Error ~= nil then
+					LeftOutObjects:TellNow("'" .. s_Item.name .. "' was still loading when the scripts of MapEditor were reloaded, and can't be " ..
+						'placed now. ' .. p_Error)
+				elseif s_Player ~= nil then
+					NetEvents:SendToLocal('ProjectObjects:Place', s_Player, s_Item.id, l_Placing.transform)
+				end
+			end)
+		end
+	end
 end
 
 ---The objects of a project that is about to load. Their files load with the level (StagedBundles:Restore).

@@ -483,6 +483,11 @@ function StagedBundles:Add(p_Name, p_Toc, p_Sb, p_Done)
 	return true
 end
 
+---@param p_Done fun(p_Error: string|nil) as in Add, for a bundle that Restore staged
+function StagedBundles:WhenLoaded(p_Name, p_Done)
+	self.m_Waiting[p_Name] = p_Done
+end
+
 ---Loads a part of a superbundle that Add or Restore staged into the running level, on the server and on every client.
 ---@param p_Name string the name of the bundle
 ---@param p_Done fun(p_Error: string|nil) as in Add

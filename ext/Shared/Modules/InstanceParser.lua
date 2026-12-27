@@ -263,11 +263,15 @@ function InstanceParser:GetPartitions()
 	return s_Guids
 end
 
----Reads the partitions that a running level loaded before these scripts started.
+---Reads the partitions that a running level loaded before these scripts started, without those that they know.
 ---@param p_Guids string[]
 function InstanceParser:ReadPartitions(p_Guids)
 	for _, l_Guid in ipairs(p_Guids) do
-		self:OnPartitionLoaded(ResourceManager:FindDatabasePartition(Guid(l_Guid)))
+		local s_Guid = Guid(l_Guid:upper())
+
+		if self.m_PrimaryInstances[tostring(s_Guid)] == nil then
+			self:OnPartitionLoaded(ResourceManager:FindDatabasePartition(s_Guid))
+		end
 	end
 end
 

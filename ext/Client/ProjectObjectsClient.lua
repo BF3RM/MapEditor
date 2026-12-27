@@ -12,6 +12,39 @@ Events:Subscribe('MapEditor:GetObject', function(p_Request)
 	NetEvents:SendLocal('ProjectObjects:Get', s_Request.id, s_Request.item, s_Request.place)
 end)
 
+-- { id, transform } of an object that still loads
+Events:Subscribe('MapEditor:PlaceWhenLoaded', function(p_Args)
+	local s_Args = json.decode(p_Args)
+	NetEvents:SendLocal('ProjectObjects:PlaceWhenLoaded', s_Args.id, s_Args.transform)
+end)
+
+NetEvents:Subscribe('ProjectObjects:Loaded', function(p_Partitions)
+	InstanceParser:ReadPartitions(p_Partitions)
+	InstanceParser:FillVariations()
+end)
+
+NetEvents:Subscribe('ProjectObjects:Place', function(p_Partition, p_Transform)
+	local s_Blueprint = BlueprintOf(p_Partition)
+
+	if s_Blueprint == nil then
+		return
+	end
+
+	ClientTransactionManager:OnSendCommandsToServer(json.encode({ {
+		type = CommandActionType.SpawnGameObjectCommand,
+		gameObjectTransferData = {
+			guid = tostring(GenerateGuid()):upper(),
+			name = s_Blueprint.name,
+			blueprintCtrRef = CtrRef(s_Blueprint):GetTable(),
+			parentData = GameObjectParentData(GameObjectParentData:GetRootParentData()):GetTable(),
+			transform = p_Transform,
+			variation = InstanceParser:GetDefaultVariation(s_Blueprint.instanceGuid) or 0,
+			isDeleted = false,
+			isEnabled = true,
+		},
+	} }))
+end)
+
 NetEvents:Subscribe('ProjectObjects:Reply', function(p_Request, p_Partition, p_Error)
 	WebUpdater:Reply(p_Request, { error = p_Error, blueprint = BlueprintOf(p_Partition) })
 end)

@@ -1328,7 +1328,12 @@ export default class ExplorerComponent extends Vue {
 		if (!('recipe' in item) && !this.canPlaceSelected) {
 			refusal = this.canGet(item) ? this.dependencyText(item) : CANNOT_BE_PLACED;
 		}
-		return { name: item.fileName, refusal, load: () => this.loadPlaceable(item) };
+		return {
+			name: item.fileName,
+			refusal,
+			load: () => this.loadPlaceable(item),
+			dropLoading: (transform) => this.placeWhenLoaded(item as InstalledItem, transform)
+		};
 	}
 
 	private async loadPlaceable(item: Item): Promise<Placeable | null> {
@@ -1535,8 +1540,15 @@ export default class ExplorerComponent extends Vue {
 		return blueprint || null;
 	}
 
+	// The game places the object there if this page starts again before the object has loaded.
+	private placeWhenLoaded(item: InstalledItem, transform: LinearTransform) {
+		window.vext.SendEvent('PlaceWhenLoaded', { id: item.catalog.id, transform });
+	}
+
 	async placeInstalled(item: InstalledItem) {
-		const blueprint = await this.getBlueprint(item);
+		const loading = this.getBlueprint(item);
+		this.placeWhenLoaded(item, window.editor.editorCore.getRaycastTransform());
+		const blueprint = await loading;
 		if (blueprint) {
 			this.place(blueprint);
 		}

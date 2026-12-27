@@ -431,16 +431,22 @@ function ClientTransactionManager:ReportMissingVariations()
 	end
 end
 
----An author took what a line names out of the project, or put it back.
----@param p_State 'kept'|'removed'
+---The server has a new line for the Output Log, or an author took what a line names out of the project or put it back.
+---@param p_State 'kept'|'removed'|''
 function ClientTransactionManager:OnLeftOutLine(p_Text, p_State)
 	local s_Lines = self.m_RefusedInLoad or (self.m_Syncing.load or {}).refused
+	-- Until the load has ended, ReportRefusedInLoad shows it.
+	local s_IsNew = self.m_RefusedInLoad ~= nil and s_Lines[p_Text] == nil
 
 	if s_Lines ~= nil then
 		s_Lines[p_Text] = p_State
 	end
 
-	WebUpdater:AddUpdate('SetLeftOut', { reason = p_Text, leftOut = p_State })
+	if s_IsNew then
+		WebUpdater:AddUpdate('CommandRefused', { type = CommandActionType.SpawnGameObjectCommand, reason = p_Text, leftOut = p_State })
+	else
+		WebUpdater:AddUpdate('SetLeftOut', { reason = p_Text, leftOut = p_State })
+	end
 end
 
 ---Queues commands for their execution

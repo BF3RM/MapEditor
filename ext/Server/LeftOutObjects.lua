@@ -49,6 +49,12 @@ function LeftOutObjects:Tell(p_Text)
 	self.m_Lines[p_Text] = ''
 end
 
+---The same while the level runs.
+function LeftOutObjects:TellNow(p_Text)
+	self:Tell(p_Text)
+	NetEvents:BroadcastLocal('LeftOutObjects:Line', p_Text, '')
+end
+
 ---Text for the Output Log.
 ---@param p_IsKept boolean whether the next save writes it
 ---@param p_CanRemove boolean|nil
