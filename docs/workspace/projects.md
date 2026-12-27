@@ -121,7 +121,7 @@ A level can lack what a project places: an object of another map, a part of a ga
 - An object inside another one that did not load is left out with it.
 - A build succeeds without them and names them in its result.
 - The shared changes of a blueprint (**Apply to Blueprint**) stay in the project too while the level does not have the blueprint.
-- A changed value that an object does not accept is not kept. The Output Log says that the next save removes it.
+- An object is shown without a changed value that does not fit, for example an own sound whose files are missing. The Output Log says so, and the project keeps the value.
 
 ### A server that goes to another map
 

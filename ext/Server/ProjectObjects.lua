@@ -16,9 +16,10 @@ local ShaderEditServer = require "ShaderEditServer"
 local LARGE_BYTES = 5 * 1024 * 1024
 
 function ProjectObjects:__init()
-	-- The objects of this level by the partition of their blueprint: { item, bundle, blueprints, waiting }. item is the
-	-- catalog item, bundle the files as { name, toc, sb }, blueprints the partitions that the bundle can place. waiting
-	-- lists what runs once every player has the bundle, and is nil after that.
+	-- The objects of this level by the partition of their blueprint: { item, bundle, blueprints, partitions, waiting }. item
+	-- is the catalog item, bundle the files as { name, toc, sb }, blueprints the partitions that the bundle can place,
+	-- partitions those that only the bundle brought into the level. waiting lists what runs once every player has the
+	-- bundle, and is nil after that.
 	-- An item with a variation brings only that, for an object that the level has. Its blueprint and variation are the
 	-- partitions of both, and hash is the hash of the variation. blueprints then has the _VariationKey of both.
 	self.m_Objects = {}
@@ -185,7 +186,7 @@ local function _VariationKey(p_Partition, p_Variation)
 end
 
 ---Has Rime make the bundle of one object, and puts it into the object.
----@param p_Done fun(p_Error: string|nil, p_Bytes: integer|nil)
+---@param p_Done fun(p_Error: string|nil, p_Report: table|nil)
 function ProjectObjects:BuildObject(p_Object, p_Done)
 	local s_Item = p_Object.item
 	-- The ground is in the level's bundle, so its textures do not go to the game mode (StagedBundles).
@@ -199,7 +200,7 @@ function ProjectObjects:BuildObject(p_Object, p_Done)
 
 		p_Object.bundle = p_Bundle
 		p_Object.blueprints = s_Item.variation and { _VariationKey(s_Item.blueprint, s_Item.hash) } or p_Report.blueprints
-		p_Done(nil, p_Report.bytes)
+		p_Done(nil, p_Report)
 	end
 
 	if s_Item.picture ~= nil then
@@ -209,16 +210,18 @@ function ProjectObjects:BuildObject(p_Object, p_Done)
 	end
 end
 
----The object with this blueprint, or another one whose bundle has it.
+---The object with this blueprint, or another one whose bundle has this partition.
 function ProjectObjects:Find(p_Id)
 	if self.m_Objects[p_Id] ~= nil then
 		return self.m_Objects[p_Id]
 	end
 
 	for _, l_Object in pairs(self.m_Objects) do
-		for _, l_Partition in ipairs(l_Object.blueprints or {}) do
-			if _Lower(l_Partition) == p_Id then
-				return l_Object
+		for _, l_List in ipairs({ l_Object.blueprints or {}, l_Object.partitions or {} }) do
+			for _, l_Partition in ipairs(l_List) do
+				if _Lower(l_Partition) == p_Id then
+					return l_Object
+				end
 			end
 		end
 	end
@@ -267,16 +270,24 @@ function ProjectObjects:Load(p_Player, p_Item, p_Done)
 
 	local s_Name = p_Player.name
 
-	self:BuildObject(s_Object, function(p_Error, p_Bytes)
+	self:BuildObject(s_Object, function(p_Error, p_Report)
 		if p_Error ~= nil then
 			s_Finish(p_Error)
 			return
 		end
 
+		s_Object.partitions = {}
+
+		for _, l_Partition in ipairs(p_Report.partitions) do
+			if not _IsLoaded(l_Partition) then
+				table.insert(s_Object.partitions, l_Partition)
+			end
+		end
+
 		local s_Player = PlayerManager:GetPlayerByName(s_Name)
 
-		if p_Bytes > LARGE_BYTES and s_Player ~= nil then
-			NetEvents:SendToLocal('ProjectObjects:Large', s_Player, s_Id, p_Bytes)
+		if p_Report.bytes > LARGE_BYTES and s_Player ~= nil then
+			NetEvents:SendToLocal('ProjectObjects:Large', s_Player, s_Id, p_Report.bytes)
 		end
 
 		local s_Bundle = s_Object.bundle
@@ -417,8 +428,8 @@ function ProjectObjects:PartitionsOf(p_Objects)
 	return s_Placed
 end
 
----The objects that the project uses: those of the placed objects, those of the gameplay edits, such as the source of a new
----vehicle, and the textures of the ground.
+---The objects that the project uses: those of the placed objects, those of which an edit names something, such as the source
+---of a new vehicle or a model, and the textures of the ground.
 ---@param p_Placed table|nil the placed objects, by default those of the project
 function ProjectObjects:ExportForProject(p_Placed)
 	if next(self.m_Objects) == nil then
@@ -437,8 +448,13 @@ function ProjectObjects:ExportForProject(p_Placed)
 			s_IsUsed = s_IsUsed or s_Placed[_Lower(l_Partition)] or s_Edits:find(_Lower(l_Partition), 1, true) ~= nil
 		end
 
+		for _, l_Partition in ipairs(l_Object.partitions or {}) do
+			s_IsUsed = s_IsUsed or s_Edits:find(_Lower(l_Partition), 1, true) ~= nil
+		end
+
 		if s_IsUsed then
-			table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints })
+			table.insert(s_Records, { item = l_Object.item, bundle = l_Object.bundle, blueprints = l_Object.blueprints,
+				partitions = l_Object.partitions })
 		end
 	end
 

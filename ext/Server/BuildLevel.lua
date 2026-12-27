@@ -1494,10 +1494,13 @@ function BuildLevel.Prepare(p_Save)
 	local s_ObjectBundle = nil
 	local s_GameObjects = {}
 	local s_PictureBundles = {}
+	-- The partitions that the mod's own bundles bring. The game does not have them.
+	local s_IsOwn = {}
 
 	for _, l_Object in ipairs(ProjectObjects:ExportForProject(GameObjectManager.m_GameObjects)) do
 		if l_Object.item.picture ~= nil then
 			table.insert(s_PictureBundles, { toc = l_Object.bundle.toc, sb = l_Object.bundle.sb })
+			s_IsOwn[l_Object.item.id] = true
 
 			if not AssetCompiler:HasFile(l_Object.bundle.toc) or not AssetCompiler:HasFile(l_Object.bundle.sb) then
 				table.insert(s_Problems, 'The texture of ' .. l_Object.item.file .. ' isn\'t on this server. Choose the file again ' ..
@@ -1545,7 +1548,7 @@ function BuildLevel.Prepare(p_Save)
 			table.insert(s_ObjectEdits, l_Object.edits)
 		end
 	end
-	local s_Assets = ReferredPartitions(s_ObjectEdits, s_AssetGuids)
+	local s_Referred = ReferredPartitions(s_ObjectEdits, s_AssetGuids)
 
 	Gameplay(s_GameplayEdits, s_IsPlace, s_Data.edits, s_Problems)
 	LevelConnections(p_Save.levelConnections or {}, s_Placed, s_Data.edits, s_Problems)
@@ -1561,6 +1564,8 @@ function BuildLevel.Prepare(p_Save)
 	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts, s_Data.seatPoses, s_Rods, s_Vanilla, s_Partitions },
 		s_Problems)
 	for l_Index, l_Bundle in ipairs(s_Bundles) do
+		s_IsOwn[l_Bundle.partition] = true
+
 		-- A model of a vehicle refers to what only the vehicle's game mode has.
 		if not StagedBundles.IsBesideObject(l_Bundle.name) then
 			local s_Needed = {}
@@ -1624,6 +1629,13 @@ function BuildLevel.Prepare(p_Save)
 	local s_Level = nil
 	if s_Map ~= nil then
 		s_Level = MapProject:Request(s_Map, s_Map.level)
+		local s_Assets = {}
+
+		for _, l_Guid in ipairs(s_Referred) do
+			if not s_IsOwn[l_Guid] then
+				table.insert(s_Assets, l_Guid)
+			end
+		end
 
 		-- Rime finds the placed objects itself, but not the textures that only an edited surface names, and not what a new
 		-- vehicle was made from.

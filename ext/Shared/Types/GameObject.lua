@@ -829,15 +829,11 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 			end
 
 			-- A saved record that no longer applies must not stop the others from loading.
-			m_Logger:Warning("Dropping '" .. s_Id .. "' from '" .. tostring(self.name) .. "': " .. tostring(s_Why))
+			m_Logger:Warning("Leaving out '" .. s_Id .. "' of '" .. tostring(self.name) .. "': " .. tostring(s_Why))
 
-			if s_Ids[i] then
-				s_Records[s_Ids[i]] = nil
-
-				if SharedUtils:IsServerModule() then
-					LeftOutObjects:Tell(('%s is shown without a change of its %s, because %s. The next save removes the change.'):format(
-						tostring(self.name):lastSegment(), l_Record.label or s_Id, s_Why))
-				end
+			if s_Ids[i] and SharedUtils:IsServerModule() then
+				LeftOutObjects:Tell(('%s is shown without a change of its %s, because %s. The project keeps the change.'):format(
+					tostring(self.name):lastSegment(), l_Record.label or s_Id, s_Why))
 			end
 		end
 	end

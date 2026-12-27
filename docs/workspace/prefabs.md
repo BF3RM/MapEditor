@@ -16,7 +16,7 @@ same file.
 - **Local edit.** `GameObject:SetOverrides` copies the object's blueprint along the record paths
   (`EbxEdits.ClonePath`), writes the blueprint's shared records and then the object's own records into the
   copy, and rebuilds only that object from it. Other instances keep the stock blueprint. A new record that
-  does not apply refuses the edit. A saved record that no longer applies is dropped with a warning.
+  does not apply refuses the edit. A saved record that no longer applies stays in the project, and the object is built without it.
   When the blueprint or a new value is from another map or from the game mode, the copy goes into a partition of the
   game mode (`EbxEdits.JoinGameMode`), because the server cannot find the collision otherwise.
   A placeholder or a networked blueprint keeps its records for the save and the build only, because a
