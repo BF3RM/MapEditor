@@ -67,7 +67,7 @@
 				/>
 				<span class="unit">{{ usesCoverage ? '%' : 'm/s' }}</span>
 			</div>
-			<div v-if="op === 'flatten'" class="field">
+			<div v-if="op === 'flatten'" class="field choices">
 				<div class="label">Flatten to</div>
 				<div class="choice" :class="{ active: target === null }" @click="setTarget(null)">Where you click</div>
 				<div class="choice" :class="{ active: target !== null }" @click="useTargetElevation">Elevation</div>
@@ -105,14 +105,16 @@
 					@click="selectLayer(paintLayer === layer.index ? null : layer.index)"
 				>
 					<span class="row-name">{{ layerName(layer.index) }}</span>
-					<span v-if="layerArea(layer)" class="row-detail">{{ layerArea(layer) }}</span>
-					<span
-						v-if="layer.scatter && layer.scatter.length"
-						class="row-detail"
-						:title="layer.scatter.join('\n')"
-					>
-						{{ layer.scatter.length }} scatter {{ layer.scatter.length === 1 ? 'mesh' : 'meshes' }}
-					</span>
+					<div class="row-details">
+						<span v-if="layerArea(layer)" class="row-detail">{{ layerArea(layer) }}</span>
+						<span
+							v-if="layer.scatter && layer.scatter.length"
+							class="row-detail"
+							:title="layer.scatter.join('\n')"
+						>
+							{{ layer.scatter.length }} scatter {{ layer.scatter.length === 1 ? 'mesh' : 'meshes' }}
+						</span>
+					</div>
 				</div>
 				<div v-if="layers.length" class="field">
 					<div
@@ -179,11 +181,15 @@
 				<div v-else-if="!shownTextures.length" class="hint">This layer has no textures of its own.</div>
 
 				<div class="section-title">Color</div>
-				<div v-if="info.color === true" class="field">
-					<div class="label">Color</div>
-					<ColorPicker :value="colorValue" hex-only @change="setColor" />
-					<div class="action" :class="{ on: op === 'color' }" @click="setOp('color')">Paint color</div>
-				</div>
+				<template v-if="info.color === true">
+					<div class="field">
+						<div class="label">Color</div>
+						<ColorPicker :value="colorValue" hex-only @change="setColor" />
+					</div>
+					<div class="field">
+						<div class="action" :class="{ on: op === 'color' }" @click="setOp('color')">Paint color</div>
+					</div>
+				</template>
 				<div v-else class="hint">
 					{{ reason('color', 'This level has no color to paint.') }}
 				</div>
@@ -1027,8 +1033,11 @@ export default class TerrainDocument extends Vue {
 .op-smooth.active {
 	background-color: #ffe04d;
 }
+.choices {
+	flex-wrap: wrap;
+}
 .choice {
-	margin-right: 6px;
+	margin: 1px 6px 1px 0;
 	padding: 0 8px;
 	height: 22px;
 	line-height: 22px;
@@ -1069,7 +1078,7 @@ export default class TerrainDocument extends Vue {
 .row {
 	display: flex;
 	align-items: center;
-	height: 24px;
+	min-height: 24px;
 	padding: 0 6px;
 	border: 1px solid transparent;
 	border-radius: 3px;
@@ -1095,6 +1104,15 @@ export default class TerrainDocument extends Vue {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.row-details {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+}
+.row-details .row-detail {
+	margin-left: 2px;
 }
 .row-detail {
 	flex: 0 0 auto;
