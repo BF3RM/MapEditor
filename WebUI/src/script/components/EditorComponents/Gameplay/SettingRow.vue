@@ -130,7 +130,9 @@ export default class SettingRow extends Vue {
 	min-height: 26px;
 }
 .label {
-	flex: 0 0 44%;
+	flex: 0 0 auto;
+	// Gameface keeps a flex-basis in percent when the panel gets narrower.
+	width: 44%;
 	min-width: 0;
 	padding-right: 6px;
 	color: #abb3bd;

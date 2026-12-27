@@ -8,7 +8,9 @@
 }
 @mixin label {
 	.label {
-		flex: 0 0 44%;
+		flex: 0 0 auto;
+		// Gameface keeps a flex-basis in percent when the panel gets narrower.
+		width: 44%;
 		color: #abb3bd;
 	}
 }
