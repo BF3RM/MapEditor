@@ -415,7 +415,7 @@ function ClientTransactionManager:OnServerCommandsFailed(p_FailedCommands)
 			})
 		end
 
-		table.insert(s_Failures, { id = l_Command.id, type = l_Command.type, name = l_Command.name })
+		table.insert(s_Failures, { id = l_Command.id, type = l_Command.type, name = l_Command.name, reason = l_Command.reason })
 	end
 
 	if #s_CommandActionResults > 0 then

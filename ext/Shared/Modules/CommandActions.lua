@@ -70,6 +70,18 @@ function CommandActions:SpawnGameObject(p_Command, p_UpdatePass)
 		GameObjectManager:DeleteGameObject(s_SpawnGuid)
 	end
 
+	-- A client only runs what the server accepted. A changed copy that takes the place of the level's own group
+	-- does not add a second one.
+	if SharedUtils:IsServerModule() and s_ExistingObject == nil then
+		local s_Reason = GameObjectManager:LevelGroupReason(s_GameObjectTransferData.blueprintCtrRef.partitionGuid,
+			s_GameObjectTransferData.blueprintCtrRef.instanceGuid)
+
+		if s_Reason ~= nil then
+			m_Logger:Warning(s_Reason)
+			return nil, CARResponseType.Failure, s_Reason
+		end
+	end
+
 	local s_SpawnResult = GameObjectManager:InvokeBlueprintSpawn(s_SpawnGuid,
 		p_Command.sender,
 		s_GameObjectTransferData.blueprintCtrRef.partitionGuid,

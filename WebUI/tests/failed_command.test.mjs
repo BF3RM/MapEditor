@@ -103,4 +103,7 @@ history.execute(new Move('F', 'F:x'));
 fail('F');
 assert.deepEqual(names(history.undos), ['A', 'C', 'F'], 'a merged entry stays while one of its edits was accepted');
 
+vext.CommandsFailed([{ id: 0, type: 'SpawnGameObjectCommand', reason: 'too big' }]);
+assert.equal(errors.pop(), 'The server could not run: SpawnGameObjectCommand (too big)', 'the page says why');
+
 console.log('failed_command.test: ok');
