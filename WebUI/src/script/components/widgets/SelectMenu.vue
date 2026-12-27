@@ -10,10 +10,11 @@
 				v-for="option in choices"
 				:key="String(option.value)"
 				class="select-option"
-				:class="{ active: option.value === value }"
+				:class="{ active: option.value === value, pictured: option.picture }"
 				:title="option.label"
 				@click="pick(option.value)"
 			>
+				<img v-if="option.picture" :src="option.picture" />
 				{{ option.label }}
 			</div>
 		</div>
@@ -27,10 +28,13 @@ import { desktopBounds } from '@/script/modules/DesktopWindows';
 export interface SelectOption {
 	value: any;
 	label: string;
+	picture?: string;
 }
 
 const optionHeight = 22;
-const maxHeight = 260;
+// Of an option with a picture.
+const picturedHeight = 42;
+const maxHeight = 320;
 
 @Component
 export default class SelectMenu extends Vue {
@@ -73,7 +77,11 @@ export default class SelectMenu extends Vue {
 		const area = desktopBounds(rect.left, rect.top);
 		const below = area.y + area.height - rect.bottom;
 		const above = rect.top - area.y;
-		const wanted = Math.min(this.options.length * optionHeight + 10, maxHeight);
+		const heights = this.choices.map(({ picture }) => (picture ? picturedHeight : optionHeight));
+		const wanted = Math.min(
+			heights.reduce((sum, height) => sum + height, 10),
+			maxHeight
+		);
 		const up = below < wanted && above > below;
 		const height = Math.min(wanted, up ? above : below);
 
@@ -216,6 +224,19 @@ export default class SelectMenu extends Vue {
 	white-space: nowrap;
 	cursor: pointer;
 	user-select: none;
+}
+
+.select-option.pictured {
+	display: flex;
+	align-items: center;
+	height: 42px;
+}
+
+.select-option img {
+	width: 64px;
+	height: 36px;
+	margin-right: 8px;
+	border-radius: 2px;
 }
 
 .select-option:hover {

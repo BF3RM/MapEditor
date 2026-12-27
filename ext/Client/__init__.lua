@@ -58,6 +58,15 @@ Events:Subscribe('MapEditor:BakeLight', function(p_IsWanted)
 	NetEvents:SendLocal('LevelLight:Bake', json.decode(p_IsWanted))
 end)
 
+local ProjectLevel = require '__shared/ProjectLevel'
+
+NetEvents:Subscribe('LevelWater:Show', function(p_Water)
+	-- The server sends it again when the level of this client is ready.
+	if Gameplay.m_IsLevelLoaded then
+		ProjectLevel.ShowWater(p_Water)
+	end
+end)
+
 NetEvents:Subscribe('LevelLight:Status', function(p_Status)
 	WebUpdater:AddUpdate('ProjectLight', p_Status)
 end)

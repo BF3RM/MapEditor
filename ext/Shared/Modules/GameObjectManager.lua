@@ -4,6 +4,9 @@ GameObjectManager = class 'GameObjectManager'
 
 ---@type Logger
 local m_Logger = Logger("GameObjectManager", false)
+
+local ProjectLevel = require '__shared/ProjectLevel'
+
 -- Adoption of prefabs whose owning blueprint has not arrived yet: how often to retry, how long to
 -- wait before announcing them where they are, and the most that may be held at once.
 local ADOPT_EVERY_FRAMES = 30
@@ -2204,6 +2207,8 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 
 	if p_EntityData:Is('VehicleEntityData') then
 		VehicleBuses:Add(p_EntityData, s_Entity.bus)
+	elseif p_EntityData:Is('WaterEntityData') then
+		ProjectLevel.AddLevelWater(p_EntityData, s_Entity)
 	end
 
 	local s_InstanceId = s_Entity.instanceId

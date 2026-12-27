@@ -195,4 +195,9 @@ ProjectObjectsRecords = ProjectRecords('objects', 'projectObjects', 'object',
 	function() return ProjectObjects:ExportForProject() end,
 	function(p_Records) return ProjectObjects:RestoreFromProject(p_Records) end)
 
+---The water of the level (LevelWater), one row. Its files load with the level (StagedBundles:Restore).
+WaterRecords = ProjectRecords('water', 'water', 'water',
+	function() return LevelWater:ExportForProject() end,
+	function(p_Records) return LevelWater:RestoreFromProject(p_Records) end)
+
 return GameplayProject

@@ -10,7 +10,7 @@ local AuthoringProject = require "AuthoringProject"
 
 -- Record rows of editor modules in project_edits, saved, exported and imported the same way (GameplayProject.lua).
 local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRecordsProject, WeaponModelsProject,
-	WeaponMotionsProject, OwnSoundsProject, MapProjectRecords, ProjectObjectsRecords, BlueprintLayoutsProject }
+	WeaponMotionsProject, OwnSoundsProject, MapProjectRecords, ProjectObjectsRecords, WaterRecords, BlueprintLayoutsProject }
 
 -- Those that stay in effect when the level changes, in the order that a project restores them.
 local LIVE_RECORDS = { WeaponModelsProject, WeaponMotionsProject, OwnSoundsProject, GameplayProject, LevelConnectionsProject,
@@ -169,6 +169,7 @@ function ProjectManager:RestoreKept(p_Kept)
 	StagedBundles:Restore(p_Kept)
 	MapProjectRecords:Restore(p_Kept)
 	ProjectObjectsRecords:Restore(p_Kept)
+	WaterRecords:Restore(p_Kept)
 	ShaderEditServer:Restore(p_Kept.shaders)
 	self.m_Kept = p_Kept
 	self:RestoreOntoLevel(p_Kept, s_Placed)
@@ -882,6 +883,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 	StagedBundles:Restore(s_Project)
 	MapProjectRecords:Restore(s_Project)
 	ProjectObjectsRecords:Restore(s_Project)
+	WaterRecords:Restore(s_Project)
 	MapProject:UseChanges(s_Project.data)
 
 	-- The terrain of the new level then has the strokes of the project from the start.
@@ -976,7 +978,8 @@ function ProjectManager:CanLoadInPlace(p_Project)
 		return false, 'this level has been edited'
 	end
 
-	for _, l_Records in ipairs({ BlueprintRecordsProject, GameplayProject, LevelConnectionsProject, WeaponModelsProject, WeaponMotionsProject }) do
+	for _, l_Records in ipairs({ BlueprintRecordsProject, GameplayProject, LevelConnectionsProject, WeaponModelsProject, WeaponMotionsProject,
+		WaterRecords }) do
 		if #l_Records.m_Export() > 0 then
 			return false, 'a ' .. l_Records.m_Label .. ' is in effect'
 		end

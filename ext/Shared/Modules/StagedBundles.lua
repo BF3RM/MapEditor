@@ -126,6 +126,8 @@ function StagedBundles:__init()
 	self.m_Places = {}
 	-- The names of the parts that this level needs (LoadPart).
 	self.m_Parts = {}
+	-- The names of the project's bundles. One can refer to those before it.
+	self.m_Bundles = {}
 	-- The bundle that loads into the running level: { name, operation }.
 	self.m_Loading = nil
 	-- True while a client loads bundles into the running level.
@@ -153,8 +155,6 @@ function StagedBundles:__init()
 	else
 		-- What finds the bundles in a project save (AddSource).
 		self.m_Sources = {}
-		-- The names of the project's bundles.
-		self.m_Bundles = {}
 		-- Bundle name -> label of each bundle that the project has but its files were not on this server at the load.
 		self.m_Missing = {}
 		-- Player id -> the m_Loaded of that client.
@@ -223,6 +223,23 @@ function StagedBundles:MountMap()
 	ResourceManager:KeepStagedBundles(s_Kept)
 end
 
+---The staged bundles in the order of the project. The files reach a client that joins in any order.
+---@return string[]
+function StagedBundles:InOrder()
+	local s_Places = {}
+
+	for i, l_Name in ipairs(self.m_Bundles) do
+		s_Places[l_Name] = i
+	end
+
+	local s_Names = ResourceManager:GetStagedBundles()
+	table.sort(s_Names, function(p_First, p_Second)
+		return (s_Places[p_First] or math.huge) < (s_Places[p_Second] or math.huge)
+	end)
+
+	return s_Names
+end
+
 ---Lists each staged bundle after the bundle of the level that has what it refers to.
 function StagedBundles:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 	-- What only this client shows, such as a held weapon, is not a part of the level.
@@ -260,7 +277,7 @@ function StagedBundles:OnLoadBundles(p_Hook, p_Bundles, p_Compartment)
 	while not s_IsDone do
 		s_IsDone = true
 
-		for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
+		for _, l_Name in ipairs(self:InOrder()) do
 			if self.m_Loaded[l_Name] == nil and _PlaceOf(l_Name, self.m_Places) == p_Compartment then
 				if _MapOf(l_Name) == nil and not s_IsListed[l_Name] and not _Mount(l_Name) then
 					table.insert(p_Bundles, l_Name)
@@ -328,7 +345,7 @@ function StagedBundles:LoadNext()
 
 	local s_Name = nil
 
-	for _, l_Name in ipairs(ResourceManager:GetStagedBundles()) do
+	for _, l_Name in ipairs(self:InOrder()) do
 		if s_Name == nil and self.m_Loaded[l_Name] == nil then
 			if _MapOf(l_Name) ~= nil or _Mount(l_Name) then
 				self.m_Loaded[l_Name] = true
@@ -705,6 +722,7 @@ function StagedBundles:OnFile(p_Name, p_Toc, p_Sb)
 end
 
 function StagedBundles:OnNames(p_Names)
+	self.m_Bundles = p_Names
 	_Keep(p_Names)
 end
 

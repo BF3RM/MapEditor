@@ -48,6 +48,7 @@ local subWorldPatched = false
 
 -- Event subscriptions and the bundle hook of the running project, for Stop.
 local subscriptions = {}
+local waterHook
 local bundleHook
 local replacedShaders = false
 
@@ -912,6 +913,104 @@ Events:Subscribe('Engine:Update', function()
 		seatPoseLoad = nil
 	end
 end)
+
+-- What water can look like: the surface shader with which a level of the game draws its water, and the level. clarity is how
+-- many meters deep the ground can be seen. Without it the water looks the same at each depth.
+ProjectLevel.WATER_LOOKS = {
+	sea = { surface = 'Levels/MP_017/Terrain/Shaders/Sea_Shader', source = 'Win32/Levels/MP_017/MP_017', clarity = 0.5 },
+	clear = { surface = 'Levels/XP1_004/Shaders/Wake_Water_01', source = 'Win32/Levels/XP1_004/XP1_004', clarity = 3 },
+	lake = { surface = 'Levels/XP5_001/Terrain/Shaders/Water_Lake_01', source = 'Win32/Levels/XP5_001/XP5_001', clarity = 5 },
+	river = { surface = 'Levels/MP_007/Terrain/MP_007_River', source = 'Win32/Levels/MP_007/MP_007' },
+	calm = { surface = 'Levels/MP_Subway/Terrain/Shader/Water', source = 'Win32/Levels/MP_Subway/MP_Subway' },
+	muddy = { surface = 'Levels/XP1_002/Shaders/Water', source = 'Win32/Levels/XP1_002/XP1_002', clarity = 3 },
+	icy = { surface = 'Levels/MP_WhitePeak/Terrain/Shaders/MP_WhitePeak_Water_01', source = 'Win32/Levels/XP3_Alborz/XP3_Alborz', clarity = 3 }
+}
+
+-- The entities of the level's own water, the names of their collision resources, and the entities of ShowWater.
+local levelWater = {}
+local levelWaterResources = {}
+local shownWater = {}
+
+---Also hides the puddles and fountains of the level.
+---@return VisualTerrainSettings|nil settings the game makes them with its first terrain
+local function SetLevelWaterDrawn(p_IsDrawn)
+	local settings = SharedUtils:IsClientModule() and ResourceManager:GetSettings('VisualTerrainSettings')
+	if not settings then return end
+
+	settings = VisualTerrainSettings(settings)
+	settings.drawWaterEnable = p_IsDrawn
+	return settings
+end
+
+---The terrain of the running level reads its settings again when another entity for it comes.
+local function ApplyTerrainSettings(p_Settings)
+	local terrain = EntityManager:GetIterator('VisualTerrainEntity'):Next()
+	if not terrain then return end
+
+	local terrainData = VisualTerrainEntityData(terrain.data:Clone())
+	terrainData.settings = p_Settings
+	EntityManager:CreateEntity(terrainData, LinearTransform()):Destroy()
+end
+
+---Keeps an entity of the level's own water, so that ShowWater can take it away.
+function ProjectLevel.AddLevelWater(p_Data, p_Entity)
+	if p_Data.partition.name:sub(1, 6) == 'water_' then return end
+
+	local asset = WaterEntityData(p_Data).asset
+	table.insert(levelWater, p_Entity)
+	table.insert(levelWaterResources, asset and asset.name:lower())
+end
+
+---The names of the collision resources of the level's own water.
+function ProjectLevel.LevelWater()
+	return levelWaterResources
+end
+
+---Changes the level to the water of a bundle that Rime made: { name, hidesLevel }. What it had before goes away. The
+---collision of the bundle has the level's own water too, unless hidesLevel is true.
+---@return boolean whether the level has the bundle
+function ProjectLevel.ShowWater(p_Water)
+	local root = ResourceManager:SearchForDataContainer(p_Water.name)
+	if not root then return false end
+
+	-- The game keeps the last water that it got, so the old one goes after that.
+	local old = shownWater
+	shownWater = {}
+	local isClient = SharedUtils:IsClientModule()
+	for _, object in ipairs(SubWorldData(root).objects) do
+		if isClient or object:Is('WaterEntityData') then
+			local entity = EntityManager:CreateEntity(object, LinearTransform())
+			entity:Init(isClient and Realm.Realm_Client or Realm.Realm_Server, true)
+			table.insert(shownWater, entity)
+		end
+	end
+	for _, list in ipairs({ old, levelWater }) do
+		for _, entity in ipairs(list) do
+			entity:Destroy()
+		end
+	end
+	levelWater = {}
+
+	local settings = SetLevelWaterDrawn(not p_Water.hidesLevel)
+	if settings then
+		ApplyTerrainSettings(settings)
+	end
+
+	return true
+end
+
+Events:Subscribe('Level:Destroy', function()
+	levelWater = {}
+	levelWaterResources = {}
+	shownWater = {}
+	SetLevelWaterDrawn(true)
+end)
+
+local function OnShowWater()
+	if levelName and not ProjectLevel.ShowWater(data.water) then
+		print('Could not find the water')
+	end
+end
 
 -- Release the level's containers before the engine clears their compartment.
 local function OnLevelDestroy()
@@ -1910,6 +2009,15 @@ function ProjectLevel.Start(p_Data)
 		Events:Subscribe('Level:RegisterEntityResources', OnRegisterEntityResources)
 	}
 
+	if data.water then
+		waterHook = Hooks:Install('EntityFactory:Create', 100, function(p_Hook, p_Data)
+			if p_Data:Is('WaterEntityData') then
+				ProjectLevel.AddLevelWater(p_Data, p_Hook:Call())
+			end
+		end)
+		table.insert(subscriptions, Events:Subscribe('Level:Loaded', OnShowWater))
+	end
+
 	if SharedUtils:IsClientModule() then
 		table.insert(subscriptions, Events:Subscribe('Level:Loaded', OnClientLevelLoaded))
 		table.insert(subscriptions, Events:Subscribe('Player:TeamChange', ProjectLevel.OnTeamChange))
@@ -1922,6 +2030,10 @@ end
 
 ---Removes the handlers and reverts the pixel shaders. The running level keeps its loaded objects.
 function ProjectLevel.Stop()
+	if waterHook then
+		waterHook:Uninstall()
+		waterHook = nil
+	end
 	for _, subscription in ipairs(subscriptions) do
 		subscription:Unsubscribe()
 	end

@@ -1078,6 +1078,9 @@ local function LevelParts(p_Save, p_Data, p_Blueprints, p_HasTerrain)
 	if p_HasTerrain then
 		table.insert(s_Parts, 'terrain changes')
 	end
+	if p_Data.water ~= nil then
+		table.insert(s_Parts, 'water')
+	end
 	Add(p_Blueprints, 'own blueprint', 'own blueprints')
 	Add(p_Save.blueprintRecords or {}, 'change of a blueprint', 'changes of blueprints')
 	Add(p_Save.levelConnections or {}, 'object with changed wires', 'objects with changed wires')
@@ -1579,6 +1582,19 @@ function BuildLevel.Prepare(p_Save)
 	end
 	table.move(s_PictureBundles, 1, #s_PictureBundles, #s_Bundles + 1, s_Bundles)
 
+	local s_Water = LevelWater.InSave(p_Save)
+
+	if s_Water ~= nil then
+		local s_WaterBundles = LevelWater.BundlesOf(s_Water)
+
+		if s_Water.shown == nil or #s_WaterBundles ~= #s_Water.bundles then
+			table.insert(s_Problems, 'The water isn\'t ready yet. Wait until the level shows it, then build again.')
+		end
+
+		table.move(s_WaterBundles, 1, #s_WaterBundles, #s_Bundles + 1, s_Bundles)
+		s_Data.water = { name = s_Water.shown, hidesLevel = not s_Water.state.level }
+	end
+
 	if next(s_SubWorlds) ~= nil then
 		DropOuterSubWorlds(LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())), s_SubWorlds)
 	end
@@ -1618,7 +1634,7 @@ function BuildLevel.Prepare(p_Save)
 	end
 
 	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Rods == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
-		#s_Data.edits == 0 and #s_Loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil then
+		#s_Data.edits == 0 and #s_Loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil and s_Water == nil then
 		table.insert(s_Problems, 'There is nothing to build yet. Place or change something first.')
 	end
 	if #s_Problems > 0 then
