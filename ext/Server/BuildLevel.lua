@@ -1645,6 +1645,7 @@ function BuildLevel.Prepare(p_Save)
 	-- Rime puts the placed objects and all that they need into the map's bundles. The changes of the map's own objects and
 	-- the edits of placed objects stay in the mod, as on a map of the game.
 	local s_Level = nil
+	local s_Levels = nil
 	if s_Map ~= nil then
 		s_Level = MapProject:Request(s_Map, s_Map.level)
 		local s_Assets = {}
@@ -1667,6 +1668,14 @@ function BuildLevel.Prepare(p_Save)
 		s_Data.superbundle = 'Chunks/' .. s_Map.level
 		s_Data.menuBundle = s_Data.menuBundle and 'Chunks/' .. s_Map.level .. '_menu'
 		s_Data.level = { name = 'Levels/' .. s_Map.level .. '/' .. s_Map.level, title = s_Map.title, modes = s_Map.modes }
+
+		local s_Modes = {}
+
+		for _, l_Mode in ipairs(s_Map.modes) do
+			table.insert(s_Modes, { Name = l_Mode, Title = GameModes[l_Mode].DisplayName })
+		end
+
+		s_Levels = { { Name = s_Data.level.name, Title = s_Data.level.title, Modes = s_Modes } }
 
 		-- What ProjectLevel would add to a level of the game.
 		for _, l_Field in ipairs({ 'mode', 'blueprints', 'dependencies', 'bundle', 'terrainBundle' }) do
@@ -1700,6 +1709,7 @@ function BuildLevel.Prepare(p_Save)
 		bundles = #s_Bundles > 0 and s_Bundles or nil,
 		objects = s_ObjectBundle,
 		level = s_Level,
+		levels = s_Levels,
 		world = next(s_World) and s_World,
 		terrain = s_Terrain,
 		images = #s_Images > 0 and s_Images or nil,
