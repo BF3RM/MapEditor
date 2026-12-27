@@ -6,14 +6,16 @@ FastLoad = class 'FastLoad'
 local m_InitialSimFPS = nil
 
 function FastLoad:__init()
-	local s_Update
+	local s_IsSet = false
 
 	-- Use Lua's default pause. With the short pause of the engine the collector scans all data of the editor again each
 	-- time it grew by 5%, which stops the game for a moment, also after the load when the client makes many pictures.
 	-- The engine sets its pause after the scripts have loaded, and again when they are reloaded in a running level.
-	s_Update = Events:Subscribe('Engine:Update', function()
-		s_Update:Unsubscribe()
-		collectgarbage("setpause", 200)
+	Events:Subscribe('Engine:Update', function()
+		if not s_IsSet then
+			s_IsSet = true
+			collectgarbage("setpause", 200)
+		end
 	end)
 end
 
