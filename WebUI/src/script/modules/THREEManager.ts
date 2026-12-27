@@ -1495,24 +1495,22 @@ export class THREEManager {
 			const nc = this.gizmoDragCenter0.clone().addScaledVector(dir, along);
 			group.setPosition(nc.x, nc.y, nc.z);
 		} else if (this.gizmoDragMode === 'scale') {
+			// A drag makes nothing smaller than 0.01. An object of the level can be smaller or mirrored already.
+			const least = (scale: number) => Math.min(1, 0.01 / Math.abs(scale));
+			group.scale.copy(this.gizmoScaleStart);
 			if (this.gizmoScaleUniform) {
 				// Centre box: uniform scale on all axes by VERTICAL mouse movement --
 				// drag up = bigger, drag down = smaller. Factor 1 at grab time.
 				const dy = this.gizmoDragStartMouseY - e.clientY; // up (smaller Y) => positive
-				let factor = 1 + dy / 200;
-				if (factor < 0.01) factor = 0.01;
-				group.scale.copy(this.gizmoScaleStart).multiplyScalar(factor);
+				const { x, y, z } = this.gizmoScaleStart;
+				group.scale.multiplyScalar(Math.max(least(x), least(y), least(z), 1 + dy / 200));
 			} else {
 				// Per-axis: factor = (end . axis) / (start . axis), relative to centre.
 				const startProj = this.gizmoDragStartHit.clone().sub(this.gizmoDragCenter0).dot(dir);
 				const endProj = hit.clone().sub(this.gizmoDragCenter0).dot(dir);
-				let factor = Math.abs(startProj) > 1e-4 ? endProj / startProj : 1;
-				if (factor < 0.01) factor = 0.01;
-				const ns = this.gizmoScaleStart.clone();
-				if (this.gizmoDragAxisName === 'X') ns.x *= factor;
-				else if (this.gizmoDragAxisName === 'Y') ns.y *= factor;
-				else ns.z *= factor;
-				group.scale.copy(ns);
+				const factor = Math.abs(startProj) > 1e-4 ? endProj / startProj : 1;
+				const axis = this.gizmoDragAxisName === 'X' ? 'x' : this.gizmoDragAxisName === 'Y' ? 'y' : 'z';
+				group.scale[axis] *= Math.max(least(group.scale[axis]), factor);
 			}
 			group.onClientOnlyMove();
 		} else if (this.gizmoDragMode === 'rotate') {
