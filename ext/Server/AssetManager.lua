@@ -1101,6 +1101,47 @@ function AssetManager:SaveIntoProject(p_HeaderId)
 	return s_Saved
 end
 
+---Adds the recipes of the project's assets to an exported project table ({ header, data } -> + assets), in
+---the shape tools/export_save.py writes. Projects without assets export without the key.
+function AssetManager:AddToExport(p_ProjectSave, p_HeaderId)
+	if p_ProjectSave == nil or not self:EnsureProjectTable() then
+		return p_ProjectSave
+	end
+
+	local s_Assets = {}
+
+	for _, l_Row in ipairs(SQL:Query('SELECT name, recipe_json FROM ' .. PROJECT_TABLE .. ' WHERE project_header_id = ? ORDER BY id',
+		math.floor(p_HeaderId)) or {}) do
+		local s_Ok, s_Recipe = pcall(function() return json.decode(l_Row.recipe_json) end)
+
+		if s_Ok and type(s_Recipe) == 'table' then
+			s_Assets[#s_Assets + 1] = { name = l_Row.name, recipe = s_Recipe }
+		else
+			m_Logger:Error('Asset ' .. tostring(l_Row.name) .. ' of project ' .. tostring(p_HeaderId) .. ' does not decode')
+		end
+	end
+
+	if #s_Assets > 0 then
+		p_ProjectSave.assets = s_Assets
+	end
+
+	return p_ProjectSave
+end
+
+---Stores an imported project's assets (if it has any) under its new header id.
+function AssetManager:ImportInto(p_HeaderId, p_ProjectSave)
+	if type(p_ProjectSave.assets) ~= 'table' or not self:EnsureProjectTable() then
+		return
+	end
+
+	for _, l_Asset in ipairs(p_ProjectSave.assets) do
+		if type(l_Asset.recipe) == 'table' and not SQL:Query('INSERT INTO ' .. PROJECT_TABLE ..
+			' (project_header_id, name, recipe_json) VALUES (?, ?, ?)', p_HeaderId, l_Asset.name, json.encode(l_Asset.recipe)) then
+			m_Logger:Error('Could not import asset ' .. tostring(l_Asset.name) .. ': ' .. tostring(SQL:Error()))
+		end
+	end
+end
+
 ---Load: before the project's objects spawn, make sure every asset it saved is known. An asset the
 ---library lacks is imported as saved (same guids, so the saved objects resolve). One the library has
 ---is NOT overwritten: the library's current version is what instances follow; the saved version's guid

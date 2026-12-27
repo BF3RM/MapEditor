@@ -293,6 +293,9 @@ function ProjectManager:OnRequestProjectData(p_Player, p_ProjectId)
 	-- ("blueprintLayer"): the same file tools/export_save.py writes, so an export is a complete
 	-- LevelLoaderGen input and an import of it is the same project.
 	s_ProjectData = self:AddEbxToExport(s_ProjectData, p_ProjectId)
+	-- ...and what else an import needs to be the same project: asset recipes ("assets") and vehicle parts ("vehicleParts").
+	s_ProjectData = AssetManager:AddToExport(s_ProjectData, p_ProjectId)
+	s_ProjectData = VehiclePartManager:AddToExport(s_ProjectData, p_ProjectId)
 
 	NetEvents:SendToLocal("MapEditorClient:ReceiveProjectData", p_Player, s_ProjectData)
 end
@@ -510,6 +513,8 @@ function ProjectManager:ImportProjectJSON(p_ProjectSaveJSON, p_ProjectName)
 			DataBaseManager:SetProjectBundleManifest(s_HeaderId, s_Manifest and BundleManager:Normalize(s_Manifest) or nil)
 			TerrainEditManager:ImportInto(s_HeaderId, s_ProjectSave)
 			self:ImportEbxInto(s_HeaderId, s_ProjectSave)
+			AssetManager:ImportInto(s_HeaderId, s_ProjectSave)
+			VehiclePartManager:ImportInto(s_HeaderId, s_ProjectSave)
 		end
 	end
 
@@ -552,14 +557,16 @@ function ProjectManager:ParseJSONProject(p_ProjectSaveJSON)
 		return nil, 'Save header missing necessary field(s)'
 	end
 
-	-- Keep the terrain strokes ("terrainEdits"), the cloned blueprints ("ebx") and the blueprint layer
-	-- ("blueprintLayer"): dropping them here imported every project without them.
+	-- Keep the terrain strokes ("terrainEdits"), the cloned blueprints ("ebx"), the blueprint layer
+	-- ("blueprintLayer"), the assets and the vehicle parts: dropping them here imported every project without them.
 	return {
 		[DataBaseManager.m_ExportHeaderName] = s_Header,
 		[DataBaseManager.m_ExportDataName] = s_Data,
 		[TerrainEditManager.EXPORT_KEY] = s_ProjectSave[TerrainEditManager.EXPORT_KEY],
 		ebx = s_ProjectSave.ebx,
 		blueprintLayer = s_ProjectSave.blueprintLayer,
+		assets = s_ProjectSave.assets,
+		vehicleParts = s_ProjectSave.vehicleParts,
 	}
 end
 
