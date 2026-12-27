@@ -299,7 +299,15 @@ function GameplayEdits:LevelProblem(p_Resolved)
 	return nil
 end
 
+-- What the Map window calls its fields.
+local MAP_LABELS = { Points = 'The border', Asset = 'The border', TimeToReturn = 'The time to return',
+	MaxVehicleHeight = 'The flight height' }
+
 local function m_Label(p_Change)
+	if p_Change.kind == 'map' then
+		return MAP_LABELS[p_Change.field] or 'The minimap'
+	end
+
 	local s_Name = tostring(p_Change.path or ''):match('([^/]+)$') or tostring(p_Change.instance)
 
 	return s_Name .. ': ' .. tostring(p_Change.field)

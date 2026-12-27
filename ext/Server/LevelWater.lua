@@ -416,7 +416,14 @@ function LevelWater:OnLevelLoaded()
 		return
 	elseif self.m_Shown ~= nil then
 		self:Show(self.m_Shown.state, self.m_Shown.bundle)
-	elseif not EbxEdits.SameValue(self.m_State, _Default()) then
+	end
+
+	self:MakeUnfinished()
+end
+
+---Makes the last change when the level or the scripts loaded again before it was made.
+function LevelWater:MakeUnfinished()
+	if not EbxEdits.SameValue(self.m_State, self.m_Shown and self.m_Shown.state or _Default()) then
 		self:Make()
 	end
 end

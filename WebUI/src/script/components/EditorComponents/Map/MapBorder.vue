@@ -47,17 +47,16 @@
 				</div>
 			</div>
 			<div class="text">Drag corners. Click a side to add one, Delete removes it.</div>
-			<div v-if="corner" class="line corner" :title="`Corner ${selected + 1}, in metres`">
-				<template v-for="axis in ['x', 'z']">
-					<div :key="axis" class="axis">{{ axis.toUpperCase() }}</div>
+			<template v-if="corner">
+				<div v-for="axis in ['x', 'z']" :key="axis" class="line">
+					<div class="label" :title="`Corner ${selected + 1}`">{{ axis.toUpperCase() }}</div>
 					<NumberInput
-						:key="axis + '-value'"
-						class="value"
 						:value="Math.round(corner[axis] * 10) / 10"
+						unit="m"
 						@commit="moveCorner(axis, $event)"
 					/>
-				</template>
-			</div>
+				</div>
+			</template>
 			<div class="line">
 				<div
 					class="button"
@@ -91,7 +90,7 @@
 					:value="borders.returnTime"
 					:min="1"
 					:max="120"
-					integer
+					:integer="true"
 					unit="s"
 					@commit="run('Change the time to return', 'setReturnTime', { seconds: $event })"
 				/>
@@ -134,8 +133,15 @@ const placeNames: Record<BorderPlace['kind'], [string, string]> = {
 
 onGameplayPush('mapBorderBuilt', (result) => settle(result.id, result));
 
-// It stays when another level loads.
+// Another level or game mode builds the page again, but Gameface keeps localStorage for the client run.
+const CLIPBOARD_KEY = 'mapeditor.copiedBorder';
 const clipboard = Vue.observable({ points: [] as OutlinePoint[] });
+
+try {
+	clipboard.points = JSON.parse(window.localStorage.getItem(CLIPBOARD_KEY) || '[]');
+} catch {
+	// Gameface can disable local storage.
+}
 
 // The borders of the loaded game mode, and the height limit of aircraft.
 @Component({ components: { NumberInput } })
@@ -332,6 +338,12 @@ export default class MapBorder extends Vue {
 
 	copy() {
 		clipboard.points = this.area!.points;
+
+		try {
+			window.localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clipboard.points));
+		} catch {
+			// Gameface can disable local storage.
+		}
 	}
 
 	show({ places }: { places: BorderPlace[] }) {
@@ -356,13 +368,6 @@ export default class MapBorder extends Vue {
 }
 .label.short {
 	flex-basis: 60px;
-}
-.axis {
-	margin-right: 4px;
-	color: #abb3bd;
-}
-.corner ::v-deep .input {
-	width: 58px;
 }
 .text {
 	color: #abb3bd;

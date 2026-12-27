@@ -170,6 +170,7 @@ function ProjectManager:RestoreKept(p_Kept)
 	MapProjectRecords:Restore(p_Kept)
 	ProjectObjectsRecords:Restore(p_Kept)
 	WaterRecords:Restore(p_Kept)
+	LevelWater:MakeUnfinished()
 	ShaderEditServer:Restore(p_Kept.shaders)
 	self.m_Kept = p_Kept
 	self:RestoreOntoLevel(p_Kept, s_Placed)

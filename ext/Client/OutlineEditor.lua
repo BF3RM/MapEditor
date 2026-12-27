@@ -13,9 +13,12 @@ local SIDE_PIXELS = 9
 local CORNER_RADIUS = 9 -- pixels
 local STEP = 10 -- metres between two heights of the ground on a side
 local MAX_STEPS = 100 -- of a side
+local PIECE = 8 -- steps that go to the engine at once, as hundreds of single ones take milliseconds
 local LIFT = 0.3 -- metres above the ground
+local SKY = 1000 -- metres, above every ground
+local DOWN = Vec3(0, -1, 0)
 local BAND = 5 -- pixels
-local WALL = 6 -- metres, on the ground only
+local WALL = 6 -- metres, on the ground only, and not so far away that the band is wider
 local CROSSED = Vec4(1, 0.2, 0.15, 1)
 local WHITE = Vec4(1, 1, 1, 1)
 
@@ -109,9 +112,12 @@ function OutlineEditor:OnOutlines(p_Json)
 		-- Something else changed during the drag.
 		self.m_Edited.points, self.m_Edited.sides, self.m_Edited.isCrossed = s_LastEdited.points, s_LastEdited.sides, s_LastEdited.isCrossed
 	elseif not s_IsSameOutline or not IsSame(s_LastEdited, self.m_Edited) then
-		-- Another author changed the outline, or the page shows another one.
+		-- Someone typed a number or used Undo, another author changed the outline, or the page shows another one.
 		self.m_Dragged = nil
-		self.m_Selected = nil
+
+		if not s_IsSameOutline or #s_LastEdited.points ~= #self.m_Edited.points then
+			self.m_Selected = nil
+		end
 	end
 
 	if s_View.draw == nil then
@@ -398,8 +404,9 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The picture
 
----@return Vec3[] points of a side from one corner to the next
-local function SidePoints(p_Outline, p_From, p_To, p_Hint)
+---A side from one corner to the next.
+---@return table { points: Vec3[], pieces }
+local function Side(p_Outline, p_From, p_To, p_Hint)
 	local s_X, s_Z = p_To.x - p_From.x, p_To.z - p_From.z
 	local s_Steps = math.max(1, math.min(MAX_STEPS, math.ceil(math.sqrt(s_X * s_X + s_Z * s_Z) / STEP)))
 	local s_Points = {}
@@ -409,13 +416,49 @@ local function SidePoints(p_Outline, p_From, p_To, p_Hint)
 		local s_PointX, s_PointZ = p_From.x + s_X * i / s_Steps, p_From.z + s_Z * i / s_Steps
 
 		if p_Outline.height == nil then
-			s_Height = TerrainEdits.SampleHeight(s_PointX, s_PointZ) or s_Height
+			local s_Ground = TerrainBrush.GroundOnRay(Vec3(s_PointX, SKY, s_PointZ), DOWN)
+			s_Height = s_Ground ~= nil and s_Ground.y or s_Height
 		end
 
 		s_Points[i + 1] = Vec3(s_PointX, s_Height + LIFT, s_PointZ)
 	end
 
-	return s_Points
+	local s_Pieces = {}
+
+	for i = 1, s_Steps, PIECE do
+		local s_Last = math.min(i + PIECE, s_Steps + 1)
+		local s_Center = (s_Points[i] + s_Points[s_Last]) * 0.5
+		local s_Radius = 0
+
+		for j = i, s_Last do
+			s_Radius = math.max(s_Radius, s_Center:Distance(s_Points[j]))
+		end
+
+		table.insert(s_Pieces, { first = i, last = s_Last, center = s_Center, radius = s_Radius })
+	end
+
+	return { points = s_Points, pieces = s_Pieces }
+end
+
+local function DrawLines(p_Points, p_Piece, p_Color)
+	if not LevelView:Contains(p_Piece.center, p_Piece.radius) then
+		for i = p_Piece.first, p_Piece.last - 1 do
+			LevelView:DrawLine(p_Points[i], p_Points[i + 1], p_Color)
+		end
+
+		return
+	end
+
+	if p_Piece.lines == nil or p_Piece.lineColor ~= p_Color then
+		p_Piece.lines, p_Piece.lineColor = {}, p_Color
+
+		for i = p_Piece.first, p_Piece.last - 1 do
+			table.insert(p_Piece.lines, DebugVertex(p_Points[i], p_Color))
+			table.insert(p_Piece.lines, DebugVertex(p_Points[i + 1], p_Color))
+		end
+	end
+
+	DebugRenderer:DrawVertices(DebugGeometryType.Line3d, p_Piece.lines)
 end
 
 ---The metres of BAND at a point. They grow in steps, so that few movements of the camera need new triangles.
@@ -448,7 +491,7 @@ local function Part(p_From, p_To, p_Across, p_FromWidth, p_ToWidth, p_Color, p_H
 	local s_FromSide, s_ToSide = p_Across * (p_FromWidth / 2), p_Across * (p_ToWidth / 2)
 	local s_Band = Faded(p_Color, 0.75)
 	local s_Up = Vec3(0, p_HasWall and WALL or 0, 0)
-	local s_Part = { fromWidth = p_FromWidth, toWidth = p_ToWidth, color = p_Color, center = (p_From + p_To + s_Up) * 0.5,
+	local s_Part = { center = (p_From + p_To + s_Up) * 0.5,
 		radius = ((p_To - p_From).magnitude + s_Up.y + math.max(p_FromWidth, p_ToWidth)) / 2, vertices = {}, shapes = {
 			{ { place = p_From - s_FromSide, color = s_Band }, { place = p_To - s_ToSide, color = s_Band },
 				{ place = p_To + s_ToSide, color = s_Band }, { place = p_From + s_FromSide, color = s_Band } },
@@ -485,24 +528,34 @@ local function DrawPart(p_Part)
 	end
 end
 
----Draws the band of a side, and makes the parts again that have another width or color.
-local function DrawBand(p_Side, p_Color, p_HasWall)
-	local s_Points = p_Side.points
-	local s_Along = s_Points[#s_Points] - s_Points[1]
-	local s_Across = Vec3(-s_Along.z, 0, s_Along.x) * (1 / math.max(0.01, math.sqrt(s_Along.x ^ 2 + s_Along.z ^ 2)))
-	local s_FromWidth = WidthAt(s_Points[1])
+---Draws the band of a piece, and makes its parts again when they have another width or color.
+local function DrawBand(p_Points, p_Piece, p_Color, p_HasWall)
+	local s_First, s_Last = p_Piece.first, p_Piece.last
+	local s_FromWidth, s_ToWidth = WidthAt(p_Points[s_First]), WidthAt(p_Points[s_Last])
 
-	for i = 1, #s_Points - 1 do
-		local s_ToWidth = WidthAt(s_Points[i + 1])
-		local s_Part = p_Side.parts[i]
+	if p_Piece.fromWidth ~= s_FromWidth or p_Piece.toWidth ~= s_ToWidth or p_Piece.color ~= p_Color then
+		p_Piece.fromWidth, p_Piece.toWidth, p_Piece.color = s_FromWidth, s_ToWidth, p_Color
+		p_Piece.parts, p_Piece.vertices = {}, {}
+		local s_Along = p_Points[s_Last] - p_Points[s_First]
+		local s_Across = Vec3(-s_Along.z, 0, s_Along.x) * (1 / math.max(0.01, math.sqrt(s_Along.x ^ 2 + s_Along.z ^ 2)))
+		local s_Growth = (s_ToWidth - s_FromWidth) / (s_Last - s_First)
 
-		if s_Part == nil or s_Part.fromWidth ~= s_FromWidth or s_Part.toWidth ~= s_ToWidth or s_Part.color ~= p_Color then
-			s_Part = Part(s_Points[i], s_Points[i + 1], s_Across, s_FromWidth, s_ToWidth, p_Color, p_HasWall)
-			p_Side.parts[i] = s_Part
+		for i = s_First, s_Last - 1 do
+			local s_Width = s_FromWidth + s_Growth * (i - s_First)
+			local s_Part = Part(p_Points[i], p_Points[i + 1], s_Across, s_Width, s_Width + s_Growth, p_Color,
+				p_HasWall and s_Width < WALL)
+			table.insert(p_Piece.parts, s_Part)
+			table.move(s_Part.vertices, 1, #s_Part.vertices, #p_Piece.vertices + 1, p_Piece.vertices)
 		end
+	end
 
-		DrawPart(s_Part)
-		s_FromWidth = s_ToWidth
+	if LevelView:Contains(p_Piece.center, p_Piece.radius + WALL + math.max(s_FromWidth, s_ToWidth)) then
+		DebugRenderer:DrawVertices(DebugGeometryType.Triangle3d, p_Piece.vertices)
+		return
+	end
+
+	for _, l_Part in ipairs(p_Piece.parts) do
+		DrawPart(l_Part)
 	end
 end
 
@@ -517,18 +570,20 @@ function OutlineEditor:DrawOutline(p_Outline, p_IsStrong)
 
 		if s_Side == nil then
 			local s_Next = s_Points[i + 1] or p_Outline ~= self.m_Drawn and s_Points[1] or l_Point
-			s_Side = { points = SidePoints(p_Outline, l_Point, s_Next, s_Hint), parts = {} }
+			s_Side = Side(p_Outline, l_Point, s_Next, s_Hint)
 			p_Outline.sides[i] = s_Side
 		end
 
 		s_Hint = s_Side.points[1].y - LIFT
 
-		if p_IsStrong then
-			DrawBand(s_Side, s_Color, p_Outline.height == nil)
-		end
+		for _, l_Piece in ipairs(s_Side.pieces) do
+			if LevelView:Touches(l_Piece.center, l_Piece.radius + WALL) then
+				if p_IsStrong then
+					DrawBand(s_Side.points, l_Piece, s_Color, p_Outline.height == nil)
+				end
 
-		for j = 1, #s_Side.points - 1 do
-			LevelView:DrawLine(s_Side.points[j], s_Side.points[j + 1], s_Color)
+				DrawLines(s_Side.points, l_Piece, s_Color)
+			end
 		end
 	end
 end

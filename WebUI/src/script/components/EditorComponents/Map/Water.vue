@@ -164,6 +164,8 @@ export default class Water extends Vue {
 	@Watch('state')
 	@Watch('selected')
 	@Watch('drawing')
+	// The server can refuse a dragged corner, which then goes back.
+	@Watch('levelWater.error')
 	showOutlines() {
 		const { outlineEditor } = window.editor;
 		if (!this.visible || !this.state) {

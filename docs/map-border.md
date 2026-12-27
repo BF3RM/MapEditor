@@ -6,7 +6,7 @@ The map button in the toolbar, or **Window > Map**, opens the **Map** panel. Its
 
 ## Change the border
 
-The thick line in the level is the border that you edit. Thin lines are the other borders of the same stage.
+The thick line in the level is the border that you edit. Thin lines are the other borders of the same stage. When fog hides the map from above, choose the view mode **Diffuse** at the top right.
 
 - Drag a corner. Everything is one undo step from the click to the release.
 - Click a side to add a corner. **Delete** removes the selected one. A border has at least three.

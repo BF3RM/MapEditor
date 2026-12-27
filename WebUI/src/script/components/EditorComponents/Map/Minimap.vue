@@ -2,7 +2,9 @@
 	<div>
 		<div v-if="problem" class="note">{{ problem }}</div>
 		<template v-if="state">
-			<img v-if="png" class="preview" :src="png" />
+			<div v-if="png" class="preview">
+				<div class="picture" :style="{ backgroundImage: `url(${png})` }"></div>
+			</div>
 			<div v-else class="text">The map has no minimap of its own yet.</div>
 			<div v-if="making.id" class="line">
 				<div class="track"><div class="fill" :style="{ width: making.done * 100 + '%' }"></div></div>
@@ -117,11 +119,15 @@ export default class Minimap extends Vue {
 	font-size: 12px;
 }
 .preview {
-	display: block;
-	width: 100%;
 	max-width: 320px;
 	margin-bottom: 6px;
+}
+// Gameface gives an image its own size in place of a width in percent, and aspect-ratio does not follow a max-width.
+.picture {
+	width: 100%;
+	aspect-ratio: 1;
 	border-radius: 3px;
+	background-size: 100% 100%;
 }
 .track {
 	flex: 1 1 auto;
