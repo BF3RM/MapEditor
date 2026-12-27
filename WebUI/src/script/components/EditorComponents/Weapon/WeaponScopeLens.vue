@@ -177,7 +177,7 @@ export default class WeaponScopeLens extends Vue {
 
 	// Fills the lens with the picture.
 	async reticleFor({ reticle, values, place }: LensReply) {
-		const { model, file } = await importReticle(referenceTo(this.attachment.unlock), reticle!, BLACK);
+		const { model, file } = await importReticle(this.document, this.attachment, reticle!, BLACK);
 		const position = pointAt(this.eye, sightPosition(this.attachment).z + RETICLE_DISTANCE);
 		const from = this.eye.position.z;
 		const size = (2 * values.radius * (position.z - from)) / (place.z - from);

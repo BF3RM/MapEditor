@@ -30,7 +30,8 @@ function WeaponModels:__init()
 	-- the weapon in Blender, nil for a skinned one), partition, instance, bundle, document, toc, sb, editor }. document, toc
 	-- and sb are files of the AssetCompiler store. editor has the material edits the model was made with, as JSON text.
 	-- source is the SHA-256 of the data from Blender, which a material edit does not change. warnings is what Rime says
-	-- about the model.
+	-- about the model. scope is for a reticle: { partition, instance } of the game's aiming model without its own reticle, nil when
+	-- that model shows none.
 	self.m_Models = {}
 	-- Models in the making: { model, callback }.
 	self.m_Imports = {}
@@ -112,10 +113,12 @@ end
 ---@param p_Materials table|nil the material edits of the document: { editor, library }, both JSON text
 ---@param p_Source string|nil the SHA-256 of the data from Blender that the document is made from
 ---@param p_IsSeparate boolean|nil the project gets the model only when p_Callback gives it to Keep
+---@param p_Scope string|nil the partition of the game's aiming model that a reticle is for
 ---@return table|nil result { id }, string|nil error
-function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate)
-	return self:Submit('build_weapon_model', function(p_Id) return { model = { id = p_Id, use = p_Use } } end, p_Document, p_Use,
-		p_Callback, p_Materials, p_Source, p_IsSeparate)
+function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate, p_Scope)
+	return self:Submit('build_weapon_model', function(p_Id)
+		return { model = { id = p_Id, use = p_Use, scope = p_Scope } }
+	end, p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate)
 end
 
 ---Starts to make a model of a vehicle, which the project gets when p_Callback gives it to Keep.
@@ -162,6 +165,11 @@ function WeaponModels:Built(p_Import, p_Result)
 	-- Only a track has it: how many times its picture passes for each metre.
 	s_Model.turns = type(s_Report.turns) == 'number' and s_Report.turns or nil
 	s_Model.place = type(s_Report.place) == 'table' and m_Transform(s_Report.place) or nil
+
+	if type(s_Report.scope) == 'table' then
+		s_Model.scope = { partition = s_Report.scope.partition:lower(), instance = s_Report.scope.instance:lower() }
+	end
+
 	-- MountSuperBundle and BeginLoadData add the platform prefix.
 	s_Model.bundle = s_Report.bundle:gsub('^[Ww]in32/', '')
 	s_Model.toc = s_Outputs.toc

@@ -1,9 +1,16 @@
 import Vue from 'vue';
 import type { PreviewTransform } from '@/script/components/EditorComponents/EnginePreview';
 import type { EditMerge } from '@/script/commands/ServerEditCommand';
-import { onGameplayPush, requestBuild, rowKey, settle } from '@/script/modules/Gameplay';
+import { onGameplayPush, requestBuild, rowKey, settle, weaponArgs } from '@/script/modules/Gameplay';
 import type { RecordRef } from '@/script/modules/Gameplay';
-import { assetName, currentValue, follow, referenceAt, sameInstance } from '@/script/modules/GameplayRecords';
+import {
+	assetName,
+	currentValue,
+	follow,
+	referenceAt,
+	referenceTo,
+	sameInstance
+} from '@/script/modules/GameplayRecords';
 import type { Owner } from '@/script/modules/GameplayRecords';
 import { readNotes } from '@/script/modules/WeaponData';
 import type { Attachment } from '@/script/modules/WeaponData';
@@ -183,6 +190,15 @@ export function reticleObject(attachment: Attachment) {
 	return attachment.objects.find(isReticle) || null;
 }
 
+// The scopes of the game have their reticle in the model for aiming.
+export function hasScopeModel(attachment: Attachment) {
+	return attachment.objects.some((object) => {
+		const hip = referenceAt(object, 'Asset1p');
+		const aiming = referenceAt(object, 'Asset1pzoom');
+		return !!hip && !!aiming && hip.instance !== aiming.instance;
+	});
+}
+
 // Null when the attachment has no sight of the game.
 export async function sightHeight(attachment: Attachment) {
 	for (const object of attachment.objects) {
@@ -270,6 +286,12 @@ export function flatTransform(position: Point, size: number): PreviewTransform {
 
 onGameplayPush('reticleBuilt', (result) => settle(result.id, result));
 
-export function importReticle(unlock: RecordRef, file: string | Reticle['file'], color: number[]) {
-	return requestBuild('importReticle', { unlock, file, color }) as Promise<{ file: Reticle['file']; model: string }>;
+export function importReticle(
+	document: WeaponDocumentState,
+	attachment: Attachment,
+	file: string | Reticle['file'],
+	color: number[]
+) {
+	const args = { ...weaponArgs(document.asset.row), unlock: referenceTo(attachment.unlock), file, color };
+	return requestBuild('importReticle', args) as Promise<{ file: Reticle['file']; model: string }>;
 }

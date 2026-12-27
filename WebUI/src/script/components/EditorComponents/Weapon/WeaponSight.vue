@@ -21,8 +21,10 @@
 				label="Reticle"
 				hint="Bright parts of the picture show in the color below. Black and transparent parts don't. Shots always go to the reticle."
 				folder="images"
-				:current="reticle ? reticle.file.name : object ? 'Original' : 'None'"
+				:current="reticle ? reticle.file.name : original"
+				:before="canRemove ? [{ key: 'remove', label: 'Remove this picture' }] : []"
 				@file="draw($event, color)"
+				@input="remove"
 			/>
 			<template v-if="reticle">
 				<div class="line">
@@ -69,13 +71,16 @@ import {
 	aimAt,
 	eyeOf,
 	flatTransform,
+	hasScopeModel,
 	importReticle,
+	lensOf,
 	lookOf,
 	openSight,
 	pointAt,
 	reticleObject,
 	reticleOf,
 	RETICLE_DISTANCE,
+	sightHeight,
 	sightPosition
 } from './WeaponSight';
 import type { Look, Reticle } from './WeaponSight';
@@ -108,6 +113,15 @@ export default class WeaponSight extends Vue {
 
 	get object() {
 		return reticleObject(this.attachment);
+	}
+
+	get original() {
+		return this.object || hasScopeModel(this.attachment) ? 'Original' : 'None';
+	}
+
+	// The lens of a real scope is empty without a reticle.
+	get canRemove() {
+		return !!this.reticle && (!lensOf(this.document, this.attachment) || hasScopeModel(this.attachment));
 	}
 
 	get color() {
@@ -144,7 +158,7 @@ export default class WeaponSight extends Vue {
 		this.refusal = '';
 		try {
 			const rgb = color.slice(0, 3);
-			const built = await importReticle(referenceTo(this.attachment.unlock), file, rgb);
+			const built = await importReticle(this.document, this.attachment, file, rgb);
 			const isOwn = !!this.reticle;
 			const reply = await runAttachmentOp(this.document, this.attachment, 'Reticle', 'setReticle', {
 				model: built.model,
@@ -157,6 +171,20 @@ export default class WeaponSight extends Vue {
 			this.refusal = errorText(error);
 		} finally {
 			this.busy = false;
+		}
+	}
+
+	async remove() {
+		this.refusal = '';
+		try {
+			const position = pointAt(this.eye!, this.sight.z + RETICLE_DISTANCE);
+			position.y -= ((await sightHeight(this.attachment)) || 0) / 100;
+			const reply = await runAttachmentOp(this.document, this.attachment, 'Reticle', 'removeReticle', {
+				position
+			});
+			if (reply?.copied) await refreshWeapon(this.document);
+		} catch (error) {
+			this.refusal = errorText(error);
 		}
 	}
 

@@ -83,6 +83,7 @@ function WeaponAttachments:__init()
 	GameplayEdits:AddOp('aimAttachment', function(...) return self:Aim(...) end)
 	GameplayEdits:AddOp('importReticle', function(...) return self:ImportReticle(...) end, true)
 	GameplayEdits:AddOp('setReticle', function(...) return self:SetReticle(...) end)
+	GameplayEdits:AddOp('removeReticle', function(...) return self:RemoveReticle(...) end)
 	GameplayEdits:AddOp('setScopeLens', function(...) return self:SetScopeLens(...) end)
 	GameplayEdits:AddOp('firstAttachment', function(...) return self:PutFirst(...) end)
 	GameplayEdits:AddOp('extraAttachment', function(...) return self:SetExtra(...) end)
@@ -1831,6 +1832,29 @@ local function m_Reticle(p_Op, p_Data, p_Unlock)
 	end
 end
 
+---The object of a sight of the game that has another model for aiming, and that model of the game. The reticle of a scope
+---is a part of it.
+---@return table|nil object, table|nil model
+local function m_AimingModel(p_Op, p_Data, p_Unlock)
+	for _, l_Item in ipairs(m_ObjectsOf(p_Op, m_Sockets(p_Op, p_Data, p_Unlock))) do
+		local s_Hip = GameplayEdits:GameValue(l_Item.object, 'Asset1p')
+		local s_Aiming = GameplayEdits:GameValue(l_Item.object, 'Asset1pzoom')
+
+		if not m_IsEmpty(s_Hip) and not m_IsEmpty(s_Aiming) and not m_Same(s_Hip, s_Aiming) then
+			return l_Item.object, s_Aiming
+		end
+	end
+end
+
+---Shows another aiming model. A real scope that keeps its model from the hip gets it back with the usual zoom.
+local function m_SetAimingModel(p_Op, p_Weapon, p_Note, p_Object, p_Model)
+	if p_Note.lens ~= nil and p_Note.lens.aimingModel ~= nil then
+		p_Note.lens.aimingModel = p_Model
+	else
+		m_Check(p_Op:Set(m_Check(p_Op:Own(p_Weapon, p_Object)), 'Asset1pzoom', p_Model))
+	end
+end
+
 ---Sets how the weapon is held while aiming with the attachment.
 ---@param p_Args table { weapon, unlock, offset = { x, y, z } (see WeaponSight.ts), reticle = the new transform of the
 ---reticle or nil, eye = where the soldier then looks from, in the space of the weapon }
@@ -1862,10 +1886,10 @@ function WeaponAttachments:Aim(p_Op, p_Args)
 end
 
 ---Starts to make a reticle from a picture. The push 'reticleBuilt' brings { id = build, model (for setReticle) or error }.
----@param p_Args table { build, unlock, file (a name in images, or { name, handle } of an earlier reticle),
+---@param p_Args table { build, weapon, unlock, file (a name in images, or { name, handle } of an earlier reticle),
 ---color = { r, g, b } }
 ---@return table|nil result { file = { name, handle } }
-function WeaponAttachments:ImportReticle(_, p_Args, p_Player)
+function WeaponAttachments:ImportReticle(p_Op, p_Args, p_Player)
 	return m_Run(function()
 		local s_File = p_Args.file
 
@@ -1893,11 +1917,12 @@ function WeaponAttachments:ImportReticle(_, p_Args, p_Player)
 		}), { materials = '[{"id":"reticle","name":"Reticle","color":' .. json.encode(p_Args.color) ..
 			',"texture":"data:image/png;base64,' .. AssetCompiler:ReadBase64(s_File.handle) .. '"}]' })
 
+		local _, s_AimingModel = m_AimingModel(p_Op, m_Check(GameplayEdits:WeaponData(p_Args.weapon)), p_Args.unlock)
 		local s_Player = p_Player.name
 		m_Check(WeaponModels:Import(s_Document, 'Reticle', function(p_Model, p_Error)
 			GameplayCatalog:PushTo(s_Player, { event = 'reticleBuilt', id = p_Args.build, model = p_Model and p_Model.id,
 				error = p_Error })
-		end))
+		end, nil, nil, nil, s_AimingModel and s_AimingModel.partition))
 
 		return { file = s_File }
 	end)
@@ -1931,6 +1956,12 @@ function WeaponAttachments:SetReticle(p_Op, p_Args)
 			s_Note.lens.reticle = p_Args.isOfLens
 		end
 
+		local s_Sight = m_AimingModel(p_Op, s_Data, p_Args.unlock)
+
+		if s_Sight ~= nil and s_Model.scope ~= nil and not p_Args.isOfLens then
+			m_SetAimingModel(p_Op, s_Weapon, s_Note, s_Sight, s_Model.scope)
+		end
+
 		m_SaveNotes(p_Op, s_Weapon, s_Notes)
 
 		return { copied = p_Op.m_Copied }
@@ -1953,6 +1984,7 @@ local function m_KeepHipModel(p_Op, p_Weapon, p_Data, p_Unlock, p_AimingModel)
 	end
 end
 
+---Takes away the object with the reticle.
 local function m_RemoveReticle(p_Op, p_Weapon, p_Data, p_Unlock)
 	local s_Object, s_Socket = m_Reticle(p_Op, p_Data, p_Unlock)
 
@@ -1964,6 +1996,42 @@ local function m_RemoveReticle(p_Op, p_Weapon, p_Data, p_Unlock)
 	else
 		m_Check(p_Op:Remove(p_Data, 'Sockets', m_Check(p_Op:Find(p_Data, 'Sockets', s_Socket))))
 	end
+end
+
+---Gives the attachment the reticle back that it has in the game, or none.
+---@param p_Args table { weapon, unlock, position = where a reticle of the game sits }
+function WeaponAttachments:RemoveReticle(p_Op, p_Args)
+	return m_Run(function()
+		local s_Weapon = p_Args.weapon
+		local s_Data = m_Data(p_Op, s_Weapon)
+		local s_Notes = m_Notes(p_Op, s_Weapon)
+		local s_Note = m_Check(m_NoteOf(s_Notes, p_Args.unlock))
+		m_SeparateObjects(p_Op, s_Weapon, s_Data, s_Notes, p_Args.unlock)
+
+		local s_Object = m_Check(m_Reticle(p_Op, s_Data, p_Args.unlock))
+		local s_Model = GameplayEdits:GameValue(s_Object, 'Asset1pzoom')
+
+		if m_IsEmpty(s_Model) then
+			m_RemoveReticle(p_Op, s_Weapon, s_Data, p_Args.unlock)
+		else
+			local s_Game = GameplayEdits:GameValue(s_Object, 'Transform')
+
+			m_Check(p_Op:Set(m_Check(p_Op:Own(s_Weapon, s_Object)), 'Asset1pzoom', s_Model))
+			m_SetTransform(p_Op, s_Weapon, s_Data, s_Object,
+				{ left = s_Game.left, up = s_Game.up, forward = s_Game.forward, trans = p_Args.position })
+		end
+
+		local s_Sight, s_AimingModel = m_AimingModel(p_Op, s_Data, p_Args.unlock)
+
+		if s_Sight ~= nil then
+			m_SetAimingModel(p_Op, s_Weapon, s_Note, s_Sight, s_AimingModel)
+		end
+
+		s_Note.reticle = nil
+		m_SaveNotes(p_Op, s_Weapon, s_Notes)
+
+		return { copied = p_Op.m_Copied }
+	end)
 end
 
 ---Makes a sight magnify only inside its lens, changes the lens, or gives the usual zoom back.
