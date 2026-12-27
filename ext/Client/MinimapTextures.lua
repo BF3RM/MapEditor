@@ -16,7 +16,7 @@ function MinimapTextures:__init()
 end
 
 function MinimapTextures:Reset()
-	-- The game waits for ever when a texture is looked up while the level loads.
+	-- The data of the level is complete only when the level has loaded.
 	self.m_IsLoaded = false
 	self.m_Waited = 0
 	-- Picture -> the name of its texture in this level's data.
@@ -66,14 +66,20 @@ function MinimapTextures:Show(p_Picture, p_Name)
 		return
 	end
 
+	local s_IsShown = true
+
 	for l_Name in pairs(s_Names) do
-		if l_Name ~= p_Name then
-			ClientUtils:SetTexture(l_Name, p_Name)
+		if l_Name ~= p_Name and not ClientUtils:SetTexture(l_Name, p_Name) then
+			s_IsShown = false
 		end
 	end
 
 	s_Names[p_Name] = true
-	self.m_Shown[p_Picture] = p_Name
+
+	-- A texture can be out of reach while the game loads a bundle. The next update tries again then.
+	if s_IsShown then
+		self.m_Shown[p_Picture] = p_Name
+	end
 end
 
 function MinimapTextures:OnLevelDestroy()
