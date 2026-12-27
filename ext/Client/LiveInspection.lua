@@ -2,7 +2,6 @@
 -- animation controllers of a player. Engine results are passed on unchanged.
 
 local draw
-local update
 
 local function reply(kind, data)
 	WebUpdater:AddUpdate('LiveInspection', { kind = kind, data = data })
@@ -75,25 +74,19 @@ local function describe(guid)
 	}
 end
 
-local function stopDraw()
-	if update then
-		update:Unsubscribe()
-		update = nil
-	end
+local function cancelDraw()
+	if draw then ClientUtils:CancelDrawInspection() end
 	draw = nil
 end
 
-local function cancelDraw()
-	if draw then ClientUtils:CancelDrawInspection() end
-	stopDraw()
-end
-
 local function pollDraw()
+	if draw == nil then return end
+
 	local result = ClientUtils:GetDrawInspection(draw.id)
 	if result == nil then return end
 
 	local request = draw.request
-	stopDraw()
+	draw = nil
 	reply('draw', {request = request, status = result.status, result = result})
 end
 
@@ -126,8 +119,9 @@ Events:Subscribe('MapEditor:LiveDraw', function(message)
 		return
 	end
 	draw = {id = id, request = target.request}
-	update = Events:Subscribe('Engine:Update', pollDraw)
 end)
+
+Events:Subscribe('Engine:Update', pollDraw)
 
 Events:Subscribe('MapEditor:LiveDrawCancel', cancelDraw)
 
