@@ -17,6 +17,7 @@ end
 local m_Players = {}
 local m_Server = { events = {}, net = {} }
 local m_Sent = {}
+local m_Right = 1000
 
 local function Listener(p_List)
 	return function(_, p_Event, p_Context, p_Method)
@@ -59,10 +60,12 @@ local function Join(p_Name, p_Id)
 		},
 		ClientUtils = { GetCameraTransform = function() return s_Player.camera end },
 		GameObjectManager = { GetGameObject = function(_, p_Guid) return p_Guid end },
-		DebugRenderer = { DrawText2D = function(_, _, _, p_Text) table.insert(s_Player.drawn, p_Text) end },
+		DebugRenderer = { DrawText2D = function(_, p_X, _, p_Text) s_Player.textX = p_X; table.insert(s_Player.drawn, p_Text) end },
 		LevelView = {
 			m_Eye = s_Player.camera.trans, m_Eyes = { {} },
 			ToScreen = function() return 100, 100 end,
+			-- The Level panel ends at m_Right.
+			GetRoom = function(_, _, p_X) return m_Right - p_X end,
 			DrawLine = function(_, _, p_To) s_Player.lines = s_Player.lines + 1; s_Player.lastLine = p_To end,
 		},
 	}
@@ -107,6 +110,14 @@ Run(1)
 Sees('Bob sees the selection and the camera of Ann', s_Bob, 'Ann rock')
 Sees('Ann sees the camera of Bob and not her own things', s_Ann, 'Bob')
 Check('a camera looks along the back of its transform', s_Ann.lastLine.z < 0)
+Check('the name is on the right of the camera', s_Ann.textX > 100, s_Ann.textX)
+m_Right = 120
+Sees('a name without room there is still drawn', s_Ann, 'Bob')
+Check('on the left', s_Ann.textX < 100, s_Ann.textX)
+m_Right = 90
+Sees('a name that does not fit in the Level panel is not drawn', s_Ann, '')
+Check('its camera is', s_Ann.lines > 0)
+m_Right = 1000
 
 s_Bob.selection = { rock = true, tree = true }
 Run(1)

@@ -6,6 +6,8 @@ OtherAuthors = class 'OtherAuthors'
 local SEND_TIME = 0.1
 -- The most selected objects that are sent.
 local MAX_SELECTION = 100
+-- Pixels of a letter of a name.
+local LETTER_WIDTH = 8
 
 -- Not the orange and white of the own selection and highlight.
 local COLORS = {
@@ -120,7 +122,15 @@ local function DrawCamera(p_Author)
 		local s_X, s_Y = LevelView:ToScreen(l_Eye, s_Camera.trans)
 
 		if s_X ~= nil then
-			DebugRenderer:DrawText2D(math.floor(s_X) + 10, math.floor(s_Y) - 8, p_Author.name, p_Author.color, 1.0)
+			local s_Width = #p_Author.name * LETTER_WIDTH
+
+			-- The game draws text over the page, so the name goes to the side where it covers no menu and no other panel.
+			for _, l_Start in ipairs({ s_X + 10, s_X - 10 - s_Width }) do
+				if math.min(LevelView:GetRoom(l_Eye, l_Start, s_Y), LevelView:GetRoom(l_Eye, l_Start + s_Width, s_Y)) >= LETTER_WIDTH then
+					DebugRenderer:DrawText2D(math.floor(l_Start), math.floor(s_Y) - 8, p_Author.name, p_Author.color, 1.0)
+					break
+				end
+			end
 		end
 	end
 end
