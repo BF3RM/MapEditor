@@ -2,7 +2,7 @@
 	<div v-if="group.length" class="hits">
 		<div class="caption">Shots of {{ name }}{{ where }}. Health after each shot.</div>
 		<div v-if="steps.length === 1" class="muted">It does no damage.</div>
-		<div v-else class="steps">
+		<div v-else class="steps" :class="{ many: shown.length > 12 }">
 			<div v-for="(step, i) in shown" :key="i" class="step">
 				<div class="number">{{ Math.round(step.left) }}</div>
 				<div class="column">
@@ -136,6 +136,9 @@ export default class VehicleHitSteps extends Vue {
 }
 .number {
 	font-size: 12px;
+}
+.many .number {
+	font-size: 10px;
 }
 .column {
 	flex: 1 1 auto;

@@ -20,7 +20,7 @@
 		</template>
 	</div>
 	<div v-else>
-		<div class="line">
+		<div class="line wraps">
 			<div class="link" @click="openVehiclePage(document, 'seats')">All seats</div>
 			<div class="grow"></div>
 			<div v-if="eye" class="button" @click="document.look = document.look ? '' : 'seat'">

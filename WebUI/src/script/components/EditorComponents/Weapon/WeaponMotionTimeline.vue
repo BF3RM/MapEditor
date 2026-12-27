@@ -268,13 +268,14 @@ export default class WeaponMotionTimeline extends Vue {
 	box-sizing: border-box;
 }
 .head {
-	flex: 0 0 24px;
+	flex: 0 0 auto;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	margin-bottom: 4px;
 }
 .head > * {
 	flex: 0 0 auto;
+	margin-bottom: 4px;
 }
 .head .button {
 	margin-right: 6px;
@@ -282,7 +283,7 @@ export default class WeaponMotionTimeline extends Vue {
 .head .name {
 	flex: 0 1 auto;
 	min-width: 0;
-	margin: 0 16px 0 10px;
+	margin: 0 16px 4px 10px;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -292,7 +293,7 @@ export default class WeaponMotionTimeline extends Vue {
 }
 .head .step {
 	height: 20px;
-	margin: 0 6px;
+	margin: 0 6px 4px;
 	padding: 0 7px;
 }
 .time {

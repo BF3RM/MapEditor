@@ -5,6 +5,13 @@
 		align-items: center;
 		min-height: 28px;
 	}
+	.line.wraps {
+		flex-wrap: wrap;
+	}
+	.line.wraps > * {
+		margin-top: 2px;
+		margin-bottom: 2px;
+	}
 }
 @mixin label {
 	.label {

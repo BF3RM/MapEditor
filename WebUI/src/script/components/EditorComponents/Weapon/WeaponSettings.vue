@@ -36,7 +36,7 @@
 
 		<template v-if="part === 'handling' && document.model.sway">
 			<div class="section">Recoil and spread by stance</div>
-			<div class="line">
+			<div class="line wraps">
 				<div
 					v-for="item in stances"
 					:key="item.value"

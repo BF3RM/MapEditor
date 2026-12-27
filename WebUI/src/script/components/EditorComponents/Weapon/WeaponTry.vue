@@ -165,9 +165,12 @@ export default class WeaponTry extends Vue {
 	box-sizing: border-box;
 }
 .head {
-	flex: 0 0 24px;
+	flex: 0 0 auto;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
+}
+.head > * {
 	margin-bottom: 4px;
 }
 .head .button {
@@ -179,7 +182,7 @@ export default class WeaponTry extends Vue {
 }
 .head .step {
 	height: 20px;
-	margin: 0 6px;
+	margin: 0 6px 4px;
 	padding: 0 7px;
 }
 .track {

@@ -10,11 +10,17 @@
 	color: #d4d8dd;
 }
 .toolbar {
-	flex: 0 0 36px;
+	flex: 0 0 auto;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
+	min-height: 36px;
 	padding: 0 8px;
 	border-bottom: 1px solid #15181b;
+}
+.toolbar > * {
+	margin-top: 2px;
+	margin-bottom: 2px;
 }
 .toolbar > .button {
 	margin-right: 4px;
