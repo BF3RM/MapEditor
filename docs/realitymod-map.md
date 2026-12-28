@@ -3,6 +3,9 @@
 How to change a map in MapEditor and play it in Reality Mod. How to use the editor itself is in the
 [user guide](user-guide.md).
 
+New to this, or on Windows with the release zip? [map-to-realitymod.md](map-to-realitymod.md) has every single step. This page is
+the short way with the MapEditor source, where `level.py ship` builds and installs in one command.
+
 Written for MapEditor 0.4.0-rc.1, RealityMod 0.999.2 and rm-levelloader 0.7.9.
 
 ## Who owns what
