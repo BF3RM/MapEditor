@@ -88,9 +88,6 @@
 							<span class="size-label">Size</span>
 							{{ sizeText() }}
 						</div>
-						<div v-if="target && breaksAndIsScaled()" class="hint">
-							Objects that break can't be scaled yet. Players and bullets still hit the normal size.
-						</div>
 					</div>
 				</div>
 
@@ -814,16 +811,6 @@ export default class InspectorComponent extends EditorComponent {
 
 		const size = bounds.getSize(new Vector3()).multiply(new Vector3().setFromMatrixScale(matrixWorld));
 		return size.toArray().map((length) => length.toFixed(2)).join(' x ') + ' m';
-	}
-
-	breaksAndIsScaled() {
-		const isScaled = this.target!.transform.scale.toArray().some((scale) => Math.abs(scale - 1) > 0.001);
-		return (
-			isScaled &&
-			[this.target!, ...this.target!.getAllChildren()].some(({ gameEntitiesData }) =>
-				gameEntitiesData.some(({ typeName }) => typeName === 'ClientBreakableModelEntity')
-			)
-		);
 	}
 
 	onToggleEnable() {
