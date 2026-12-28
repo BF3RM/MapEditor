@@ -214,8 +214,13 @@ function UIManager:OnUpdateInput(p_Delta)
 	end
 
 	if InputManager:WentKeyDown(InputDeviceKeys.IDK_F1) then
+		local s_LocalPlayer = PlayerManager:GetLocalPlayer()
+
 		if self.m_ActiveMode == EditorMode.Editor then
 			self:DisableFreeCam()
+		elseif s_LocalPlayer ~= nil and s_LocalPlayer.attachedControllable ~= nil then
+			-- F1 is the driver's seat here
+			m_Logger:Write('F1 in a vehicle changes the seat, not opening the editor')
 		elseif self.m_ActiveMode == EditorMode.Playing then
 			self:EnableFreeCam()
 		else

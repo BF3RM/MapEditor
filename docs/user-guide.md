@@ -19,7 +19,8 @@ Making a map for Reality Mod? Follow [From MapEditor to Reality Mod](map-to-real
   They include local game data and must stay out of source control. Subsequent runs reuse cached builds.
   The script also adds the generated superbundles to `mod.json`; do not commit that change. Releases do not
   include the generated files: the editor then loads bundles from the game's own superbundles.
-- Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
+- Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily). In a vehicle F1
+  changes the seat, so get out first.
   With the content packs from `prepare_editor.py`, the first join downloads about 150 MB from the server. Later
   joins use the cached files. Each copied expansion level (section 4) adds 77 to 148 MB.
 
