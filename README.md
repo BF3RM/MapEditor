@@ -27,6 +27,9 @@ Alternatively, the mod can be installed manually by downloading the zip file att
 - Open cmd, cd to ``.../Server/Admin/Mods/MapEditor/WebUI`` and run `pnpm i`.
 - After all the dependencies are installed run ``pnpm build``.
 
+**[docs/developer-guide.md](docs/developer-guide.md)** explains how data moves between page, client and server, what must
+not be kept across a level change, how to test, and the known traps.
+
 ## Using it
 
 **[docs/user-guide.md](docs/user-guide.md)**: install, edit, the Bundle Manager, RealityMod maps in one click,
@@ -39,9 +42,7 @@ A list of controls can be found in-game. To reveal it, navigate in the toolbar t
 ## Server setup
 - Disable the pre-round on the server (`vu.DisablePreRound true` in `Admin/Startup.txt`),
   otherwise the round restarts on join and the editor crashes mid-init on spawn.
-- The inspector loads EBX partition data as JSON from `https://webx.powback.com/Games/Venice/<name>.json`
-  (see `WebUI/src/script/types/gameData/FBPartition.ts`). A serverside serializer to
-  produce these live from the running game is the intended replacement (WIP).
+- The inspector's data comes from the running game: the server reads it and sends it to the editor.
 
 ## Optional: NoHavok
 Converting vanilla Havok objects into editable Frostbite objects is optional (MapEditor

@@ -15,6 +15,7 @@ const REAL = [
 	'script/types/SelectionGroup',
 	'script/types/GameObject',
 	'script/modules/Ancestry',
+	'script/modules/StructuralOverrides',
 	'script/types/Guid',
 	'script/types/primitives/LinearTransform',
 	'script/types/primitives/Vec3',

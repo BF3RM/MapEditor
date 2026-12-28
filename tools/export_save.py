@@ -168,8 +168,7 @@ def load_project(con, pid):
         pass
 
     # The rest of what makes up a project in the editor, so a file imported back with
-    # tools/import_save.py is the same project (the in-game Import carries header, data and terrain
-    # only). Raw rows, read back by the editor: editor-authored asset recipes (AssetManager) and
+    # tools/import_save.py or the in-game Import is the same project. Raw rows, read back by the editor: editor-authored asset recipes (AssetManager) and
     # vehicle parts (VehiclePartManager). LevelLoaderGen ignores both; it bakes the ebx section.
     assets = optional_rows(con, "SELECT name, recipe_json FROM project_assets WHERE project_header_id=? ORDER BY id",
                            pid, lambda n, r: {"name": n, "recipe": json.loads(r) if r else None})

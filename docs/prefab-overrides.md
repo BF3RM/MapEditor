@@ -1,7 +1,13 @@
 # Prefab / EBX override system — design (Unity-style)
 
-Status: **design only, not implemented.** Captures the plan for per-instance vs.
-prefab-wide EBX overrides.
+Status: **the original plan; most of it is built.** An inspector edit clones the blueprint for that one object, Apply
+puts it on every instance of the blueprint, both are saved with the project, and the level build includes them. The
+text below was written before that: read "today" and the line numbers as history. The current code is
+`ext/Shared/Types/GameObject.lua` (`SetOverrides`) and `ext/Shared/Modules/GameObjectManager.lua`
+(`ReinstantiateFromClone`, `ApplyOverridesToBlueprint`).
+
+This is about overrides on the game's own blueprints. Prefabs made in the editor (the Prefabs menu,
+`ext/Server/PrefabManager.lua`) are something else, see [user-guide.md](user-guide.md#2-edit).
 
 ## The problem
 

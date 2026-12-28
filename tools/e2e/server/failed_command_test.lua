@@ -48,7 +48,7 @@ local function Run(p_Fails)
 	return function(_, p_Command)
 		table.insert(m_Ran, { realm = m_Realm, command = p_Command })
 		if m_Realm == "server" and p_Fails == "throws" then error("no such field") end
-		if m_Realm == "server" and p_Fails then return nil, CARResponseType.Failure end
+		if m_Realm == "server" and p_Fails then return nil, CARResponseType.Failure, "it is locked" end
 		return { type = "Done", gameObjectTransferData = p_Command.gameObjectTransferData }, CARResponseType.Success
 	end
 end
@@ -82,6 +82,7 @@ Tick()
 local s_Failed = Update("CommandsFailed")
 assert(s_Failed ~= nil, "the page is not told that a command failed")
 assert(#s_Failed == 2 and s_Failed[1].id == 1 and s_Failed[2].id == 2 and s_Failed[1].name == "Tree", "the page is told which ones")
+assert(s_Failed[1].reason == "it is locked", "the page is told why")
 assert(#Server.m_Transactions == 1 and Client.m_LastTransactionId == 1, "the rest of the batch still runs")
 
 -- What the page and the client showed ahead of the server goes back to the server's state.

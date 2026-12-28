@@ -1,7 +1,27 @@
 <template>
 	<WindowComponent :visible="state.visible" :title="title" :isDestructible="true" @update:visible="Close">
+		<!-- A click on a sound places it: it becomes an asset with this one sound. -->
+		<template v-if="mode === 'sound'">
+			<div class="container prompt">
+				<div class="alert">
+					Click a sound to place it at the viewport cursor. How far and how loud it plays comes from the
+					sound.
+				</div>
+				<input placeholder="Search sounds" v-model="soundSearch" class="input-large" ref="nameInput" />
+				<ul class="asset-list sounds">
+					<li v-for="sound in shownSounds" :key="sound.partitionGuid" @click="PlaceSound(sound)">
+						<span class="a-name">{{ sound.name }}</span>
+					</li>
+				</ul>
+				<div class="alert">{{ soundCount }}</div>
+			</div>
+			<div class="footer">
+				<button @click="mode = 'list'" class="btn btn-lg btn-dark">Cancel</button>
+			</div>
+		</template>
+
 		<!-- Name prompt for new / from-selection / variant. -->
-		<template v-if="mode !== 'list'">
+		<template v-else-if="mode !== 'list'">
 			<div class="container prompt">
 				<div class="alert">{{ promptText }}</div>
 				<input
@@ -253,7 +273,7 @@
 	</WindowComponent>
 </template>
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import WindowComponent from './WindowComponent.vue';
 import {
 	CreateAssetFromSelectionMessage,
@@ -262,13 +282,19 @@ import {
 	DeleteAssetMessage,
 	EditAssetMessage,
 	ListAssetsMessage,
+	ListSoundsMessage,
 	PlaceAssetMessage,
 	ReparentToAssetMessage,
 	UnparentFromAssetMessage
 } from '@/script/messages/MessagesIndex';
 import { IAssetConnection, IAssetMember, IAssetRecipe, IAssetsPayload, signals } from '@/script/modules/Signals';
 import { Log } from '@/script/modules/Logger';
+import { ILoadedSound, searchSounds, soundAsset, soundMember } from '@/script/modules/SoundAssets';
 import { LOGLEVEL } from '@/script/types/Enums';
+
+type AssetsMode = 'list' | 'new' | 'selection' | 'variant' | 'sound';
+
+const MAX_SHOWN_SOUNDS = 200;
 
 /**
  * Editor-authored blueprint assets (ext/Server/AssetManager.lua): create a GameObject from nothing,
@@ -282,7 +308,7 @@ export default defineComponent({
 	data() {
 		return {
 			title: 'Assets',
-			mode: 'list' as 'list' | 'new' | 'selection' | 'variant',
+			mode: 'list' as AssetsMode,
 			recipes: {} as { [name: string]: IAssetRecipe },
 			selectedName: '',
 			newName: '',
@@ -302,6 +328,8 @@ export default defineComponent({
 			fieldType: 'Float32',
 			fieldValue: '',
 			fieldTypes: ['Float32', 'Int32', 'UInt32', 'Boolean', 'CString', 'Vec3', 'Vec4'],
+			sounds: [] as ILoadedSound[],
+			soundSearch: '',
 			conn: { kind: 'event', source: '', sourceField: '', target: '', targetField: '' } as any,
 			state: { visible: false }
 		};
@@ -328,6 +356,17 @@ export default defineComponent({
 		},
 		blueprintMatch(): any {
 			return window.editor ? window.editor.blueprintManager.findByName(this.addBlueprint) : null;
+		},
+		foundSounds(): ILoadedSound[] {
+			return searchSounds(this.sounds, this.soundSearch);
+		},
+		shownSounds(): ILoadedSound[] {
+			return this.foundSounds.slice(0, MAX_SHOWN_SOUNDS);
+		},
+		soundCount(): string {
+			return this.foundSounds.length > MAX_SHOWN_SOUNDS
+				? 'The first ' + MAX_SHOWN_SOUNDS + ' of ' + this.foundSounds.length + ' sounds. Search for more.'
+				: this.foundSounds.length + ' of ' + this.sounds.length + ' loaded sounds';
 		},
 		nameTaken(): boolean {
 			return !!this.recipes[this.newName.trim()];
@@ -378,6 +417,7 @@ export default defineComponent({
 	},
 	mounted() {
 		signals.setAssets.connect(this.onSetAssets.bind(this));
+		signals.setSounds.connect((sounds) => (this.sounds = sounds));
 		signals.assetResult.connect(this.onAssetResult.bind(this));
 		signals.selectedGameObject.connect(this.onSelectionChanged.bind(this));
 		signals.deselectedGameObject.connect(this.onSelectionChanged.bind(this));
@@ -385,15 +425,19 @@ export default defineComponent({
 		signals.menuRegistered.emit(['Assets', 'Asset library'], () => this.Open('list'));
 		signals.menuRegistered.emit(['Assets', 'New empty object...'], () => this.Open('new'));
 		signals.menuRegistered.emit(['Assets', 'Group selection under new root...'], () => this.Open('selection'));
+		signals.menuRegistered.emit(['Assets', 'Place sound...'], () => this.Open('sound'));
 	},
 	methods: {
-		Open(mode: 'list' | 'new' | 'selection' | 'variant') {
+		Open(mode: AssetsMode) {
 			this.onSelectionChanged();
 			this.state.visible = true;
 			this.Begin(mode);
 			window.vext.SendMessage(new ListAssetsMessage());
+			if (mode === 'sound') {
+				window.vext.SendMessage(new ListSoundsMessage());
+			}
 		},
-		Begin(mode: 'list' | 'new' | 'selection' | 'variant') {
+		Begin(mode: AssetsMode) {
 			this.mode = mode;
 			this.confirmDelete = false;
 			this.title =
@@ -403,6 +447,8 @@ export default defineComponent({
 					? 'New empty object'
 					: mode === 'selection'
 					? 'Group selection'
+					: mode === 'sound'
+					? 'Place sound'
 					: 'New variant';
 			this.newName = mode === 'variant' && this.selectedName ? this.selectedName + ' Variant' : '';
 			if (mode !== 'list') {
@@ -511,6 +557,18 @@ export default defineComponent({
 			}
 			Log(LOGLEVEL.INFO, 'Asset ' + this.mode + ': ' + name);
 			this.status = 'Creating ' + name + '...';
+			this.lastError = false;
+			this.selectedName = name;
+			this.Begin('list');
+		},
+		PlaceSound(sound: ILoadedSound) {
+			const { name, exists } = soundAsset(sound, this.recipes);
+			window.vext.SendMessage(
+				exists
+					? new PlaceAssetMessage(name, this.placement())
+					: new CreateAssetMessage(name, [soundMember(sound)], [], this.placement())
+			);
+			this.status = 'Placing ' + name + '...';
 			this.lastError = false;
 			this.selectedName = name;
 			this.Begin('list');
@@ -665,6 +723,14 @@ export default defineComponent({
 .library {
 	flex: 0 0 220px;
 	height: 420px;
+	overflow-y: auto;
+	background: #161924;
+	padding: 7px;
+	border-radius: 6px;
+}
+
+.sounds {
+	height: 320px;
 	overflow-y: auto;
 	background: #161924;
 	padding: 7px;

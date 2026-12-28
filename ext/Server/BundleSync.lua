@@ -150,11 +150,12 @@ function BundleSync:OnRequestApply(p_Player, p_Json)
 		end
 	end
 
-	local s_TooMany = MeshBudget:Check(s_Manifest)
+	local s_Refused = ContentPacks:CheckCopies(SharedUtils:GetLevelName() or '', SharedUtils:GetCurrentGameMode() or '', s_Manifest)
+		or MeshBudget:Check(s_Manifest)
 
-	if s_TooMany ~= nil then
-		self:SendStatus(p_Player, { error = s_TooMany })
-		return false, s_TooMany
+	if s_Refused ~= nil then
+		self:SendStatus(p_Player, { error = s_Refused })
+		return false, s_Refused
 	end
 
 	local s_Header = ProjectManager.m_CurrentProjectHeader

@@ -62,6 +62,7 @@ interface OverlaySettings {
 	selection: boolean;
 	highlight: boolean;
 	placeholders: boolean;
+	gameplay: boolean;
 	maxDistance: number;
 }
 
@@ -70,6 +71,7 @@ const DEFAULTS: OverlaySettings = {
 	selection: true,
 	highlight: true,
 	placeholders: true,
+	gameplay: true,
 	maxDistance: 0
 };
 
@@ -77,12 +79,12 @@ const DEFAULTS: OverlaySettings = {
 export default class ViewportComponent extends EditorComponent {
 	private menuOpen = false;
 	private settings: OverlaySettings = { ...DEFAULTS };
-	// Categories the ext can currently draw. #392 adds lights / spawn points / vehicle spawns /
-	// triggers here; each new entry needs a matching flag in NativeViewport.m_Overlays.
+	// Categories the ext can currently draw. Each new entry needs a matching flag in NativeViewport.m_Overlays.
 	private readonly categories = [
 		{ key: 'selection', label: 'Selection boxes' },
 		{ key: 'highlight', label: 'Hover highlight' },
-		{ key: 'placeholders', label: 'Placeholders' }
+		{ key: 'placeholders', label: 'Placeholders' },
+		{ key: 'gameplay', label: 'Spawns, flags, triggers' }
 	];
 
 	mounted() {

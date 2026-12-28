@@ -193,6 +193,19 @@ function AssetFactory:GetRecipe(p_Name)
 	return self.m_Recipes[p_Name]
 end
 
+---The recipe of the asset with this partition guid (PartitionGuidOf), or nil.
+function AssetFactory:RecipeOfPartition(p_PartitionGuid)
+	local s_Guid = tostring(p_PartitionGuid):upper()
+
+	for l_Name, l_Recipe in pairs(self.m_Recipes) do
+		if AssetFactory.PartitionGuidOf(l_Name) == s_Guid then
+			return l_Recipe
+		end
+	end
+
+	return nil
+end
+
 ---Is this blueprint guid an asset (any version)?
 function AssetFactory:IsAssetGuid(p_Guid)
 	return p_Guid ~= nil and self.m_VersionOwner[tostring(p_Guid):upper()] ~= nil
@@ -525,6 +538,12 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 	end
 
 	for l_Name, l_Leaf in pairs(p_Member.fields or {}) do
+		local s_Target = l_Leaf.ref == true and l_Leaf.value or nil
+
+		if s_Target ~= nil and ResourceManager:SearchForInstanceByGuid(Guid(tostring(s_Target.instanceGuid))) == nil then
+			return nil, tostring(l_Name) .. ' ' .. tostring(s_Target.instanceGuid) .. ' is not loaded'
+		end
+
 		if s_Enums[tostring(l_Name)] then
 			local s_Number = tonumber(l_Leaf.value)
 

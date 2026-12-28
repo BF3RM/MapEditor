@@ -69,7 +69,7 @@ function MeshBudget:WithoutMounts()
 	return self.m_Own.meshes
 end
 
----How many meshes this level has once it loads with the mounts of a manifest.
+---How many meshes this level has once it loads with the packs and mounts of a manifest.
 ---@param p_Manifest table normalized
 ---@return integer
 function MeshBudget:Count(p_Manifest)
@@ -77,6 +77,13 @@ function MeshBudget:Count(p_Manifest)
 
 	for l_Hash in pairs(self:WithoutMounts()) do
 		s_Meshes[l_Hash] = true
+	end
+
+	-- The packs that are loaded already are in there, others are not.
+	for _, l_Bundle in ipairs(ContentPacks:PackBundles(p_Manifest)) do
+		for _, l_Hash in ipairs(self:MeshesOf(l_Bundle)) do
+			s_Meshes[l_Hash] = true
+		end
 	end
 
 	for _, l_Mount in ipairs(p_Manifest.mounts) do
@@ -96,10 +103,29 @@ function MeshBudget:Count(p_Manifest)
 	return s_Count
 end
 
+---Whether the packs of a manifest bring a bundle that this level was not loaded with.
+function MeshBudget:AddsPackBundles(p_Manifest)
+	local s_Applied = BundleManager:GetApplied()
+	local s_Loaded = {}
+
+	for _, l_Bundle in ipairs(s_Applied and ContentPacks:PackBundles(s_Applied) or {}) do
+		s_Loaded[l_Bundle] = true
+	end
+
+	for _, l_Bundle in ipairs(ContentPacks:PackBundles(p_Manifest)) do
+		if not s_Loaded[l_Bundle] then
+			return true
+		end
+	end
+
+	return false
+end
+
 ---@param p_Manifest table normalized
 ---@return string|nil error why a client could not load the level with this manifest
 function MeshBudget:Check(p_Manifest)
-	if #p_Manifest.mounts == 0 then
+	-- Taking something out is always possible, also when the count is too high (see WithoutMounts).
+	if #p_Manifest.mounts == 0 and not self:AddsPackBundles(p_Manifest) then
 		return nil
 	end
 
@@ -107,7 +133,8 @@ function MeshBudget:Check(p_Manifest)
 
 	if s_Count > CLIENT_MESHES then
 		return string.format("Too many meshes: this level would have %d with these bundles and the game client can hold %d. " ..
-			"Remove a bundle and apply, or add a smaller one than a whole level.", s_Count, CLIENT_MESHES)
+			(#p_Manifest.mounts == 0 and "Take out a content pack and apply." or
+			"Remove a bundle and apply, or add a smaller one than a whole level."), s_Count, CLIENT_MESHES)
 	end
 end
 

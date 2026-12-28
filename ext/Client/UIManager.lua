@@ -158,6 +158,8 @@ function UIManager:OnLevelDestroy()
 		WebUI:ExecuteJS("window.location.reload()")
 		WebUpdater:OnLevelDestroy()
 	end
+	-- Only closing the editor did this: after a map change with it open, the overlay was drawn over the game.
+	m_NativeViewport:SetActive(false)
 	self:SetEditorMode(EditorMode.Loading)
 end
 

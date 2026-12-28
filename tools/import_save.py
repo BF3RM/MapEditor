@@ -16,7 +16,7 @@ Project Settings list (reopen the window) and loads like one saved in game:
     vehicleParts      project_vehicle_parts
     ebx               project_ebx          the baked clone partitions (the editor rewrites them on its next save)
 
-The in-game Import (Project Settings, paste) carries header, data and terrain only. A project of the same
+The in-game Import (Project Settings, paste) stores the same sections. A project of the same
 name gets a new revision with --replace. Earlier revisions remain available. Safe with the server
 running: SQLite locks the file for the one transaction this is, and the editor reads projects from the
 database on demand.

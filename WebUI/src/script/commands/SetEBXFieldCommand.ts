@@ -4,7 +4,12 @@ import Command from '@/script/libs/three/Command';
 import { CtrRef } from '@/script/types/CtrRef';
 import { Guid } from '@/script/types/Guid';
 import { isPrintable } from '@/script/modules/Utils';
-import { chainPath, invertStructuralChain, structuralLeaf } from '@/script/modules/StructuralOverrides';
+import {
+	chainPath,
+	invertStructuralChain,
+	revertValueChain,
+	structuralLeaf
+} from '@/script/modules/StructuralOverrides';
 
 export interface IEBXFieldData {
 	guid?: Guid;
@@ -27,26 +32,6 @@ export interface IEBXFieldData {
 	fields?: { [name: string]: { type: string; value: any } };
 	revert?: boolean;
 }
-/**
- * The undo of a value edit: the same chain with the leaf's value and oldValue swapped. The inspector sends its edit as a
- * chain whose LEAF carries oldValue (InspectorComponent.onEBXInput); the top-level oldValue is unset, and sending that
- * as the undo made the ext log "SetField: nil field at path '.object'" and keep the edit (vu-devenv mapeditor_check,
- * step "EBX override (inspector) + undo/redo").
- */
-function invertValueChain(node: any): any {
-	if (node === null || typeof node !== 'object') {
-		return node;
-	}
-	const copy = { ...node };
-	const v = node.value;
-	if (v !== null && typeof v === 'object' && v.field !== undefined) {
-		copy.value = invertValueChain(v);
-	} else {
-		copy.value = node.oldValue;
-		copy.oldValue = node.value;
-	}
-	return copy;
-}
 
 /** Dot-path of the edited leaf (e.g. "objects.2.radius"), used as the merge identity. */
 function describePath(node: any): string {
@@ -54,8 +39,14 @@ function describePath(node: any): string {
 }
 
 export default class SetEBXFieldCommand extends Command {
+	/** The change that this field of the object had before the edit; none when it had the blueprint's value. */
+	private readonly previous?: IEBXFieldData;
+
+	/** Make the command before the page applies the edit: it reads what the field is now, for undo. */
 	constructor(public EBXFieldUpdateData: IEBXFieldData) {
 		super('SetEBXFieldCommand');
+		const gameObject = window.editor.getGameObjectByGuid(EBXFieldUpdateData.guid!);
+		this.previous = gameObject && gameObject.overrides[describePath(EBXFieldUpdateData)];
 		this.name = 'Change EBX Data';
 		// Dragging a slider or typing in a numeric field fires one command per tick/keystroke,
 		// which used to flood History with near-identical entries. Consecutive edits to the SAME
@@ -72,9 +63,9 @@ export default class SetEBXFieldCommand extends Command {
 	}
 
 	/**
-	 * Fold a newer edit of the same field into this command. Deliberately keeps the ORIGINAL
-	 * value chain's oldValue, so undoing the merged entry returns to the value the field had
-	 * before the drag started rather than to the previous tick.
+	 * Fold a newer edit of the same field into this command. Deliberately keeps its own `previous`,
+	 * so undoing the merged entry returns to the value the field had before the drag started rather
+	 * than to the previous tick.
 	 */
 	public update(cmd: SetEBXFieldCommand) {
 		this.EBXFieldUpdateData.value = cmd.EBXFieldUpdateData.value;
@@ -90,6 +81,7 @@ export default class SetEBXFieldCommand extends Command {
 					value: this.EBXFieldUpdateData.value,
 					type: this.EBXFieldUpdateData.type,
 					ref: this.EBXFieldUpdateData.ref,
+					oldValue: this.EBXFieldUpdateData.oldValue,
 					reference: this.EBXFieldUpdateData.reference
 				}
 			]
@@ -116,21 +108,18 @@ export default class SetEBXFieldCommand extends Command {
 			window.vext.SendCommand(new VextCommand(this.type, gameObjectTransferData));
 			return;
 		}
-		// A reference change has to be undone AS a reference change. Without `ref` the ext walks
-		// the node as a normal field chain, and oldValue is a {partitionGuid, instanceGuid} table
-		// rather than a scalar — so the undo would either do nothing or null the field. Both look
-		// like the picker half-worked.
+		// Back to the change that was there. Without one, back to the blueprint: the value and its
+		// oldValue are then the same, which tells the page and the ext that there is no change to keep.
+		const before = this.previous || revertValueChain(this.EBXFieldUpdateData, isPrintable);
 		const gameObjectTransferData = new GameObjectTransferData({
 			guid: this.EBXFieldUpdateData.guid,
 			overrides: [
 				{
-					field: this.EBXFieldUpdateData.field,
-					value:
-						this.EBXFieldUpdateData.oldValue !== undefined || this.EBXFieldUpdateData.ref
-							? this.EBXFieldUpdateData.oldValue
-							: invertValueChain(this.EBXFieldUpdateData.value),
-					type: this.EBXFieldUpdateData.type,
-					ref: this.EBXFieldUpdateData.ref,
+					field: before.field,
+					value: before.value,
+					oldValue: before.oldValue,
+					type: before.type,
+					ref: before.ref,
 					reference: this.EBXFieldUpdateData.reference
 				}
 			]

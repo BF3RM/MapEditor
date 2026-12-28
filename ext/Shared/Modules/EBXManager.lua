@@ -13,6 +13,7 @@ function EBXManager:OnLevelDestroy()
 	-- holds no reference the collector respects, so they are pinned here for the level's lifetime.
 	self.m_Pinned = {}
 	self.m_RuntimeGuids = {}
+	self.m_StockGuids = {}
 end
 
 --- Was the container with this instance guid constructed at runtime by an add op?
@@ -71,6 +72,52 @@ function EBXManager:MaxIndexInBlueprint(p_Instance, p_Array)
 	end
 
 	return s_Max
+end
+
+--- The highest position (from 0) in `components` that the physics of this entity data names:
+--- physicsPartInfos and partLinks count the components instead of pointing at them. nil without one.
+function EBXManager:LastPhysicsComponent(p_Instance)
+	local s_Last = nil
+	local s_Count = 0
+
+	pcall(function() s_Count = #p_Instance.components end)
+
+	local function Visit(p_ArrayName, p_Names)
+		local s_Array = nil
+		local s_Length = 0
+
+		-- most types with components have neither array
+		pcall(function()
+			s_Array = p_Instance[p_ArrayName]
+			s_Length = #s_Array
+		end)
+
+		for i = 1, s_Length do
+			local s_Element = s_Array[i]
+			pcall(function() s_Element = _G[s_Element.typeInfo.name](s_Element) end)
+
+			for _, l_Name in ipairs(p_Names) do
+				local s_Position = nil
+				pcall(function() s_Position = s_Element[l_Name] end)
+
+				-- a number past the end names no component
+				if type(s_Position) == 'number' and s_Position < s_Count and (s_Last == nil or s_Position > s_Last) then
+					s_Last = s_Position
+				end
+			end
+		end
+	end
+
+	Visit('physicsPartInfos', { 'partComponentIndex' })
+	Visit('partLinks', { 'partComponentIndex1', 'partComponentIndex2' })
+
+	return s_Last
+end
+
+--- An edited container is copied under a new guid, but a remove names the stock one.
+function EBXManager:RememberStockGuid(p_CloneGuid, p_StockGuid)
+	self.m_StockGuids = self.m_StockGuids or {}
+	self.m_StockGuids[tostring(p_CloneGuid)] = tostring(p_StockGuid)
 end
 
 --- Is this override node a STRUCTURAL edit (add/remove an array element) rather than a value?
@@ -241,6 +288,7 @@ function EBXManager:ApplyArrayOp(p_Instance, p_Field, p_Path)
 	local s_Kept = {}
 	local s_Removed = false
 	local s_Count = 0
+	local s_LastPhysics = s_FieldName == 'components' and self:LastPhysicsComponent(p_Instance) or nil
 
 	pcall(function() s_Count = #s_Array end)
 
@@ -251,7 +299,15 @@ function EBXManager:ApplyArrayOp(p_Instance, p_Field, p_Path)
 			local s_Guid = nil
 			pcall(function() s_Guid = tostring(s_Member.instanceGuid) end)
 
-			if s_Guid == s_Target and not s_Removed then
+			local s_IsTarget = s_Guid ~= nil and (s_Guid == s_Target or (self.m_StockGuids or {})[s_Guid] == s_Target)
+
+			if s_IsTarget and not s_Removed then
+				if s_LastPhysics ~= nil and i - 1 <= s_LastPhysics then
+					m_Logger:Error("ApplyArrayOp: not removing component " .. i .. ": the physics of this model counts " ..
+						"its parts by position up to component " .. (s_LastPhysics + 1))
+					return nil
+				end
+
 				s_Removed = true
 			else
 				local s_Typed = s_Member
@@ -315,7 +371,7 @@ function EBXManager:CollectPathContainers(p_Instance, p_Field, p_Out)
 	-- A reference assignment terminates here just like a printable leaf: its `value` is a
 	-- {partitionGuid, instanceGuid} descriptor, not another node to descend into. So does an
 	-- array op: the container that OWNS the array is the last one that has to be cloned.
-	if isPrintable(p_Field.type) or p_Field.ref == true or self:IsArrayOp(p_Field) then
+	if isPrintable(p_Field.type) or p_Field.ref == true or type(p_Field.value) ~= 'table' or self:IsArrayOp(p_Field) then
 		return
 	end
 
@@ -537,29 +593,30 @@ function EBXManager:SetField(p_Instance, p_Field, p_Path)
 			end
 
 			return p_Path .. '.' .. p_Field.field
+		elseif p_Field.value ~= nil and type(p_Field.value) ~= 'table' then
+			-- An enum: its type is the name of the enum, and its value a number instead of the next node.
+			local s_Enum = tonumber(p_Field.value)
+
+			if s_Enum == nil then
+				m_Logger:Error("Refusing to write enum " .. tostring(p_Field.field) ..
+					": '" .. tostring(p_Field.value) .. "' is not a number")
+				return nil
+			end
+
+			local s_AssignOk, s_AssignErr = m_Assign(p_Instance, p_Field.field, s_Enum)
+
+			if not s_AssignOk then
+				m_Logger:Error("Refusing to write enum '" .. tostring(p_Field.field) .. "': " .. tostring(s_AssignErr))
+				return nil
+			end
+
+			return p_Path .. '.' .. p_Field.field
 		else
 			local s_TypeInfo = p_Instance.typeInfo
 
 			if s_TypeInfo then
 				if s_TypeInfo.array then -- Go to the array index
 					return self:SetField(p_Instance[p_Field.field], p_Field.value, p_Path .. '.' .. p_Field.field)
-				elseif s_TypeInfo.enum then
-					local s_Enum = tonumber(p_Field.value)
-
-					if s_Enum == nil then
-						m_Logger:Error("Refusing to write enum " .. tostring(p_Field.field) ..
-							": '" .. tostring(p_Field.value) .. "' is not a number")
-						return nil
-					end
-
-					local s_AssignOk, s_AssignErr = m_Assign(p_Instance, p_Field.field, s_Enum)
-
-					if not s_AssignOk then
-						m_Logger:Error("Refusing to write enum '" .. tostring(p_Field.field) .. "': " .. tostring(s_AssignErr))
-						return nil
-					end
-
-					return p_Path .. '.' .. p_Field.field
 				else
 					return self:SetField(p_Instance[p_Field.field], p_Field.value, p_Path .. '.' .. p_Field.field)
 				end
@@ -632,6 +689,21 @@ function ParseType(p_Type, p_Val)
 		if p_Type == "Vec2" then return Vec2(s_Parts[1], s_Parts[2]) end
 		if p_Type == "Vec3" then return Vec3(s_Parts[1], s_Parts[2], s_Parts[3]) end
 		return Vec4(s_Parts[1], s_Parts[2], s_Parts[3], s_Parts[4])
+	end
+
+	-- A transform arrives as a plain table too, and a typed field does not take one.
+	if p_Type == "LinearTransform" and type(p_Val) == "table" then
+		local s_Vectors = {}
+
+		for i, l_Key in ipairs({ "left", "up", "forward", "trans" }) do
+			s_Vectors[i] = ParseType("Vec3", p_Val[l_Key])
+
+			if s_Vectors[i] == nil then
+				return nil
+			end
+		end
+
+		return LinearTransform(s_Vectors[1], s_Vectors[2], s_Vectors[3], s_Vectors[4])
 	end
 
 	if p_Type == "Guid" then
