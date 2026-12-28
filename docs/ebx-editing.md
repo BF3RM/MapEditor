@@ -1,6 +1,8 @@
 # EBX editing — add/remove components, array mutation, reference picking
 
-Status: **specification + audit.** Nothing here is implemented. Companion to
+Status: **specification + audit**, written before the work began. Since then adding and removing allowed components and
+array elements was built (`EBXManager:ApplyArrayOp`, `COMPONENT_ADD_ALLOWED` in `Config.lua`); check the code before
+taking a "not possible" below as current. Companion to
 `docs/entity-wiring-and-networking.md` (gap analysis G1–G11) and `docs/bake-pipeline.md`.
 
 Goal: Unity-like structural editing in the inspector — add a light to a prefab, delete a component,
