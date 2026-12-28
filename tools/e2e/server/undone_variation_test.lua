@@ -35,7 +35,7 @@ GameObjectOriginType = { Vanilla = 1, Custom = 2, CustomChild = 3, NoHavok = 4 }
 Realm, ME_CONFIG = {}, {}
 function GetLength(p_Table) local s_Count = 0 for _ in pairs(p_Table) do s_Count = s_Count + 1 end return s_Count end
 Events, ShellPool, VehiclePreview = s_Noop, s_Noop, s_Noop
-SharedUtils = { IsClientModule = function() return false end }
+SharedUtils = { IsClientModule = function() return false end, IsServerModule = function() return true end }
 
 dofile("ext/Shared/Types/GameObject.lua")
 dofile("ext/Shared/Modules/GameObjectManager.lua")

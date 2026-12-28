@@ -15,7 +15,8 @@ end
 function Logger() return s_Noop end
 function Guid(p_Value) return p_Value end
 Events, Hooks, VehiclePreview, ShellPool, WebUpdater = s_Noop, s_Noop, s_Noop, s_Noop, s_Noop
-SharedUtils = { IsClientModule = function() return false end }
+SharedUtils = { IsClientModule = function() return false end, IsServerModule = function() return true end }
+ResourceManager = { FindInstanceByGuid = function() end }
 Realm = { Realm_Server = 1 }
 UpdatePass = { UpdatePass_PreSim = 1 }
 CARResponseType = { Success = 1, Queue = 2, Failure = 3 }
