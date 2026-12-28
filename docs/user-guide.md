@@ -3,6 +3,8 @@
 From an empty server to a level other people play: install, edit, save, build, run. Each step names the menu
 entry or command that does it. Deeper documents are linked where a step has more to it.
 
+Making a map for Reality Mod? Follow [From MapEditor to Reality Mod](map-to-realitymod.md) instead.
+
 ## 1. Install
 
 - A Venice Unleashed dedicated server, set up as in VU's hosting docs.
