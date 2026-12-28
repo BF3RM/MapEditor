@@ -94,7 +94,7 @@ export default class AddType extends Vue {
 			const { objects, isCut } = await loadedObjects(this.loaded);
 			this.objects = Object.freeze(objects) as LoadedObject[];
 			this.isCut = isCut;
-			this.emptyText = 'This level has none';
+			this.emptyText = 'None in this level';
 		} catch (error) {
 			this.emptyText = errorText(error);
 		}

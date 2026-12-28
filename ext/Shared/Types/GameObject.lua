@@ -751,7 +751,7 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 			s_Records[l_Id] = nil
 
 			if SharedUtils:IsServerModule() then
-				LeftOutObjects:Tell(('%s is shown without the Stream Realm of a part. %s'):format(self.name:lastSegment(), s_Problem))
+				LeftOutObjects:Tell(('The Stream Realm of a part of %s isn\'t used. %s'):format(self.name:lastSegment(), s_Problem))
 			end
 		end
 	end
@@ -832,7 +832,7 @@ function GameObject:SetOverrides(p_Edits, p_ForceReclone)
 			m_Logger:Warning("Leaving out '" .. s_Id .. "' of '" .. tostring(self.name) .. "': " .. tostring(s_Why))
 
 			if s_Ids[i] and SharedUtils:IsServerModule() then
-				LeftOutObjects:Tell(('%s is shown without a change of its %s, because %s. The project keeps the change.'):format(
+				LeftOutObjects:Tell(('%s doesn\'t show your change of %s: %s. The change is still in the project.'):format(
 					tostring(self.name):lastSegment(), l_Record.label or s_Id, s_Why))
 			end
 		end

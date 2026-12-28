@@ -25,7 +25,7 @@
 		<div class="body">
 			<div class="left">
 				<PartsList class="list" :parts="rows" :current="current" @open="open" />
-				<div v-if="count" class="muted count" title="The most that the game allows in one vehicle">
+				<div v-if="count" class="muted count" title="The limit for one vehicle">
 					{{ count }}
 				</div>
 			</div>

@@ -521,7 +521,7 @@ end
 ---@param p_Leaf table { value, ref }
 local function ValueProblem(p_Field, p_Leaf)
 	return EbxEdits.StreamProblem(p_Field, p_Leaf.value) or
-		AssetFactory.IsLost(p_Leaf) and 'This level does not have what ' .. tostring(p_Field) .. ' refers to.' or nil
+		AssetFactory.IsLost(p_Leaf) and 'This level doesn\'t have the ' .. tostring(p_Field) .. ' that this object uses.' or nil
 end
 
 ---Normalize a member definition coming from a client/harness: a key, a type, a blueprint reference
@@ -1343,13 +1343,13 @@ function AssetManager:LeftOutValues(p_Assets)
 			local s_Problem = StreamProblem(l_Member)
 
 			if s_Problem ~= nil then
-				table.insert(s_Lines, ('%s in the prefab %s is shown without its Stream Realm. %s'):format(
+				table.insert(s_Lines, ('The Stream Realm of %s in the prefab %s isn\'t used. %s'):format(
 					l_Member.label or l_Member.key, s_Recipe.name, s_Problem))
 			end
 
 			for l_Name, l_Leaf in pairs(l_Member.fields or {}) do
 				if AssetFactory.IsLost(l_Leaf) then
-					table.insert(s_Lines, ('%s in the prefab %s is shown without its %s, because this level does not have it.'):format(
+					table.insert(s_Lines, ('%s in the prefab %s has no %s here, because this level doesn\'t have it.'):format(
 						l_Member.label or l_Member.key, s_Recipe.name, l_Name))
 				end
 			end

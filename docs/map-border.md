@@ -14,7 +14,7 @@ The thick line in the level is the border that you edit. Thin lines are the othe
 - **Draw new** replaces the border with the corners that you click. **Enter** closes it, **Escape** cancels.
 - **Copy** and **Paste** take a border to another team, game mode or level.
 
-**Border of** chooses the team. In Rush, **Stage** chooses the stage, and each stage has a border for the attackers and one for the defenders. Many borders have the same corners. **Move equal borders together** changes all of them, so turn it off when a team or a stage needs its own.
+**Border of** chooses the team. In Rush, **Stage** chooses the stage, and each stage has a border for the attackers and one for the defenders. Many borders have the same corners. **Change matching borders together** changes all of them, so turn it off when a team or a stage needs its own.
 
 **Outside the border** lists flags and spawns that the border leaves out. A click shows them.
 

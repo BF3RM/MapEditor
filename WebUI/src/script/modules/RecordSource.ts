@@ -423,7 +423,7 @@ export class RecordSource extends GraphSource {
 	}
 
 	async setField(component: BlueprintComponent, draft: IEbxRecordDraft) {
-		if (draft.op !== 'set') throw new Error('Change this list on the pages of the vehicle');
+		if (draft.op !== 'set') throw new Error("Change this list on the vehicle's own pages");
 		const { reference, path } = draft.behind || { reference: this.target(component.id), path: draft.path };
 		const field = gameField(fieldText(path));
 		const target = { ...reference, field };

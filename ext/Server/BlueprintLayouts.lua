@@ -59,7 +59,7 @@ function BlueprintLayouts:Change(p_Args)
 
 	if type(p_Args.graph) ~= 'string' or not m_AreItems(p_Args.changes) or not m_AreItems(s_Keep) or
 		not m_AreItems(s_Expect) then
-		return nil, 'The layout change is not valid.'
+		return nil, 'This layout isn\'t valid.'
 	elseif ProjectManager:IsLoading() then
 		return nil, 'Wait for the project to finish loading.'
 	end

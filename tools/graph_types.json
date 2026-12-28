@@ -22,45 +22,45 @@
 	],
 	"broken": {
 		"level": {
-			"AreaProximityEntityData": "It ends the server without its area",
-			"FollowWaypointsEntityData": "It ends the server without its waypoints",
-			"FriendZoneEntityData": "Nobody can spawn without its zones",
-			"GunMasterKillCounterEntityData": "It ends the server without its levels"
+			"AreaProximityEntityData": "It crashes the server if it has no area",
+			"FollowWaypointsEntityData": "It crashes the server if it has no waypoints",
+			"FriendZoneEntityData": "Nobody can spawn if it has no zones",
+			"GunMasterKillCounterEntityData": "It crashes the server if it has no levels"
 		},
 		"prefab": {
-			"AreaProximityEntityData": "It ends the server without its area",
-			"FollowWaypointsEntityData": "It ends the server without its waypoints",
-			"FriendZoneEntityData": "Nobody can spawn without its zones",
-			"GunMasterKillCounterEntityData": "It ends the server without its levels",
-			"TerrainEntityData": "The game keeps one for the whole level, and ends when the object goes away",
-			"WaterEntityData": "The game keeps one for the whole level, and ends when the object goes away"
+			"AreaProximityEntityData": "It crashes the server if it has no area",
+			"FollowWaypointsEntityData": "It crashes the server if it has no waypoints",
+			"FriendZoneEntityData": "Nobody can spawn if it has no zones",
+			"GunMasterKillCounterEntityData": "It crashes the server if it has no levels",
+			"TerrainEntityData": "A level has only one, and the game crashes when its object is removed",
+			"WaterEntityData": "A level has only one, and the game crashes when its object is removed"
 		},
 		"object": {
-			"AreaProximityEntityData": "It ends the server without its area",
-			"BreakableControllerComponentData": "It ends the server when the model has no parts that break",
-			"BreakablePartComponentData": "It ends the server when the model has no parts that break",
-			"EmitterEntityData": "It ends the game when an object has it",
-			"ExplosionEntityData": "It removes itself, and that ends the game when an object has it",
-			"FollowWaypointsEntityData": "It ends the server without its waypoints",
-			"FriendZoneEntityData": "Nobody can spawn without its zones",
-			"GunMasterKillCounterEntityData": "It ends the server without its levels",
-			"PredestructionEntityData": "It removes itself, and that ends the game when an object has it",
-			"TerrainEntityData": "The game keeps one for the whole level, and ends when the object goes away",
-			"VeniceExplosionEntityData": "It removes itself, and that ends the game when an object has it",
-			"WaterEntityData": "The game keeps one for the whole level, and ends when the object goes away"
+			"AreaProximityEntityData": "It crashes the server if it has no area",
+			"BreakableControllerComponentData": "It crashes the server if the model has no breakable parts",
+			"BreakablePartComponentData": "It crashes the server if the model has no breakable parts",
+			"EmitterEntityData": "It crashes the game when an object has it",
+			"ExplosionEntityData": "It removes itself, which crashes the game when an object has it",
+			"FollowWaypointsEntityData": "It crashes the server if it has no waypoints",
+			"FriendZoneEntityData": "Nobody can spawn if it has no zones",
+			"GunMasterKillCounterEntityData": "It crashes the server if it has no levels",
+			"PredestructionEntityData": "It removes itself, which crashes the game when an object has it",
+			"TerrainEntityData": "A level has only one, and the game crashes when its object is removed",
+			"VeniceExplosionEntityData": "It removes itself, which crashes the game when an object has it",
+			"WaterEntityData": "A level has only one, and the game crashes when its object is removed"
 		},
 		"vehicle": {
-			"AreaProximityEntityData": "It ends the server without its area",
-			"FollowWaypointsEntityData": "It ends the server without its waypoints",
-			"FriendZoneEntityData": "Nobody can spawn without its zones",
-			"GunMasterKillCounterEntityData": "It ends the server without its levels"
+			"AreaProximityEntityData": "It crashes the server if it has no area",
+			"FollowWaypointsEntityData": "It crashes the server if it has no waypoints",
+			"FriendZoneEntityData": "Nobody can spawn if it has no zones",
+			"GunMasterKillCounterEntityData": "It crashes the server if it has no levels"
 		},
 		"vehiclePart": {
-			"ChassisComponentData": "A vehicle has exactly one body",
-			"PlayerEntryComponentData": "Add seats on the page Seats",
-			"RemoteEntryComponentData": "Add seats on the page Seats",
-			"SoldierEntryComponentData": "Add seats on the page Seats",
-			"WeaponComponentData": "Add guns on the page Seats"
+			"ChassisComponentData": "A vehicle can only have one body",
+			"PlayerEntryComponentData": "Add seats on the Seats page",
+			"RemoteEntryComponentData": "Add seats on the Seats page",
+			"SoldierEntryComponentData": "Add seats on the Seats page",
+			"WeaponComponentData": "Add guns on the Seats page"
 		}
 	},
 	"records": {

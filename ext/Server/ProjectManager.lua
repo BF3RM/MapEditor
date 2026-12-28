@@ -128,7 +128,7 @@ function ProjectManager:Keep(p_Clients)
 	end)
 
 	if not s_Ok then
-		m_Logger:Error('Could not keep the project for the new scripts: ' .. tostring(s_Error))
+		m_Logger:Error('Could not keep the project after the reload: ' .. tostring(s_Error))
 	end
 end
 
@@ -147,7 +147,7 @@ function ProjectManager:RestoreKept(p_Kept)
 	self.m_IsReloaded = true
 
 	if p_Kept.data == nil then
-		LeftOutObjects:Tell('The scripts of MapEditor were reloaded, and no project is open now. Load your project again.')
+		LeftOutObjects:Tell('MapEditor was reloaded. Load your project again.')
 		return
 	end
 
@@ -177,8 +177,8 @@ function ProjectManager:RestoreKept(p_Kept)
 	self.m_Kept = p_Kept
 	self:RestoreOntoLevel(p_Kept, s_Placed)
 	ProjectObjects:RestoreKept(p_Kept)
-	LeftOutObjects:Tell('The scripts of MapEditor were reloaded. The project is still complete, but you can\'t select the objects of ' ..
-		'the level itself. To change them, save the project and load it again.')
+	LeftOutObjects:Tell('MapEditor was reloaded. Your project is still open, but you can\'t select the original objects of the level. ' ..
+		'Save and load the project to change them.')
 end
 
 ---The part of a load that the running level gets: the records, the terrain and the objects.
@@ -975,7 +975,7 @@ function ProjectManager:CanLoadInPlace(p_Project)
 	end
 
 	if self.m_IsReloaded then
-		return false, 'the scripts were reloaded in this level'
+		return false, 'MapEditor was reloaded in this level'
 	end
 
 	if #ServerTransactionManager.m_Transactions > 0 or #ServerTransactionManager.m_Queue > 0 then

@@ -38,7 +38,7 @@
 					</button>
 				</template>
 				<button :disabled="!inspection.projected" title="Find nodes (Ctrl+F)" @click="find">Find</button>
-				<button :disabled="!inspection.projected" title="Lay out the graph again" @click="arrangeNodes">
+				<button :disabled="!inspection.projected" title="Arrange the graph" @click="arrangeNodes">
 					Arrange
 				</button>
 				<button :aria-pressed="maximized" @click="toggleMaximize">

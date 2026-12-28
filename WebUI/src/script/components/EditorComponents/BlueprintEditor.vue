@@ -57,7 +57,7 @@
 				<span class="action" title="Find nodes in this graph (Ctrl+F)" @click="find">Find</span>
 				<span
 					class="action"
-					title="Arrange the graph again. Objects without wires go back to the list"
+					title="Arranges the graph. Objects without wires go back to the list."
 					@click="arrange"
 					>Arrange</span
 				>
@@ -806,7 +806,7 @@ export default class BlueprintEditor extends Vue {
 		if (waiting.length) {
 			editLayout(
 				source.id,
-				'Take out of the graph',
+				'Remove from graph',
 				waiting.filter((id) => id in this.layout.positions).map((id) => ({ kind: 'node', id }))
 			);
 			this.select([]);
@@ -1228,7 +1228,7 @@ export default class BlueprintEditor extends Vue {
 	}
 
 	placeInGraph(id: string, position: Position) {
-		editLayout(this.source!.id, 'Place in the graph', [nodeAt(id, position)]);
+		editLayout(this.source!.id, 'Add to graph', [nodeAt(id, position)]);
 	}
 
 	// Scrolls the list while a row is dragged to its top or bottom edge.
@@ -1547,7 +1547,7 @@ export default class BlueprintEditor extends Vue {
 		} else if (edit.kind === 'paste') {
 			this.paste(edit);
 		} else {
-			this.problem = 'Use Copy and then Remove';
+			this.problem = 'Copy it, then remove it';
 		}
 	}
 

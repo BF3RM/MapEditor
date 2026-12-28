@@ -319,7 +319,7 @@ end
 ---@param p_Args table { shapes = { reference, ... }, points = { { x, z }, ... }, pictures = { reference, ... }, picture }
 function MapBorder:Set(p_Op, p_Args)
 	if #p_Args.points < 3 then
-		return nil, 'A border needs three corners.'
+		return nil, 'A border needs at least three corners.'
 	end
 
 	m_Prepare(p_Op)

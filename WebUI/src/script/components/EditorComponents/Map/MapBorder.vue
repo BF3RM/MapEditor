@@ -43,7 +43,7 @@
 			<div v-if="equal.length" class="line">
 				<div class="check" :class="{ on: together }" :title="equalNames" @click="together = !together">
 					<div class="box"></div>
-					Move equal borders together
+					Change matching borders together
 				</div>
 			</div>
 			<div class="text">Drag corners. Click a side to add one, Delete removes it.</div>
@@ -66,7 +66,7 @@
 				>
 					Draw new
 				</div>
-				<div class="button" title="For another team, game mode or level." @click="copy">Copy</div>
+				<div class="button" title="Use it for another team, game mode or level." @click="copy">Copy</div>
 				<div
 					class="button"
 					:class="{ off: !copied.length }"
@@ -82,7 +82,7 @@
 				</div>
 			</div>
 			<div class="line">
-				<div class="label" title="How long a player can stay outside before he dies.">
+				<div class="label" title="How long players can stay outside before they die.">
 					<span class="explained">Time to return</span>
 				</div>
 				<NumberInput
@@ -97,7 +97,7 @@
 			</div>
 		</template>
 		<div v-if="borders" class="line">
-			<div class="label" title="Aircraft lose power above this height. 50 m higher they have none.">
+			<div class="label" title="Aircraft start to lose power at this height, and have none 50 m above it.">
 				<span class="explained">Flight height</span>
 			</div>
 			<NumberInput
@@ -190,7 +190,7 @@ export default class MapBorder extends Vue {
 	}
 
 	get problem() {
-		if (this.borders && !this.borders.areas.length) return 'This game mode has no border that can be changed.';
+		if (this.borders && !this.borders.areas.length) return "You can't change the border of this game mode.";
 		return errorOf('map');
 	}
 

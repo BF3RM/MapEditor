@@ -66,17 +66,17 @@ local function _Problem(p_Water)
 	local s_Look = ProjectLevel.WATER_LOOKS[p_Water.look]
 
 	if s_Look == nil then
-		return 'There is no water look ' .. tostring(p_Water.look) .. '.'
+		return 'Unknown water look ' .. tostring(p_Water.look) .. '.'
 	elseif type(p_Water.height) ~= 'number' or p_Water.height < -MAX_HEIGHT or p_Water.height > MAX_HEIGHT then
-		return 'The height is a number from ' .. -MAX_HEIGHT .. ' to ' .. MAX_HEIGHT .. '.'
+		return 'The height must be from ' .. -MAX_HEIGHT .. ' to ' .. MAX_HEIGHT .. '.'
 	elseif p_Water.color ~= nil and #p_Water.color ~= 3 then
-		return 'A color has red, green and blue.'
+		return 'A color needs red, green and blue.'
 	elseif p_Water.clarity ~= nil and (s_Look.clarity == nil or p_Water.clarity < MIN_CLARITY or p_Water.clarity > MAX_CLARITY) then
-		return 'The clarity is a number from ' .. MIN_CLARITY .. ' to ' .. MAX_CLARITY .. '.'
+		return 'The clarity must be from ' .. MIN_CLARITY .. ' to ' .. MAX_CLARITY .. '.'
 	elseif p_Water.waves ~= nil and (p_Water.waves < 0 or p_Water.waves > MAX_WAVES) then
-		return 'The waves are a number from 0 to ' .. MAX_WAVES * 100 .. '.'
+		return 'The waves must be from 0 to ' .. MAX_WAVES * 100 .. '.'
 	elseif p_Water.outline ~= nil and (#p_Water.outline < 3 or #p_Water.outline > MAX_CORNERS) then
-		return 'An outline has 3 to ' .. MAX_CORNERS .. ' corners.'
+		return 'An outline needs 3 to ' .. MAX_CORNERS .. ' corners.'
 	end
 
 	for _, l_Corner in ipairs(p_Water.outline or {}) do

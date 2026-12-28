@@ -624,8 +624,8 @@ export default class InspectorComponent extends EditorComponent {
 	get vehicleHint() {
 		if (this.readsVehicle) return 'Loading...';
 		return this.sharesValues
-			? 'All vehicles of this kind get these changes.'
-			: 'Only this vehicle gets these changes. They show in Test Build.';
+			? 'Changes all vehicles of this kind.'
+			: 'Changes only this vehicle. Use Test Build to see it.';
 	}
 
 	// Its components belong to the document of the vehicle.

@@ -238,7 +238,7 @@ export class GraphSource {
 		if (component.typeName !== 'MapMarkerEntityData') return '';
 
 		return treeValue(this.overridesOf(component.id).useMarkerTransform)
-			? 'Use Marker Transform is on, so its place counts from the origin of the map. Turn it off to keep the marker here.'
+			? 'Its position counts from the origin of the map because Use Marker Transform is on. Turn that off to keep the marker here.'
 			: '';
 	}
 
@@ -749,7 +749,7 @@ export class PlacementSource extends GraphSource {
 
 	hintOf(component: BlueprintComponent) {
 		const isAdded = this.member(component.id)?.added;
-		return super.hintOf(component) || (isAdded ? 'Added to this placement. Connect its pins or remove it.' : '');
+		return super.hintOf(component) || (isAdded ? 'You added this here. Connect its pins or remove it.' : '');
 	}
 
 	get addProblem() {

@@ -5,7 +5,7 @@
 			<div v-if="png" class="preview">
 				<div class="picture" :style="{ backgroundImage: `url(${png})` }"></div>
 			</div>
-			<div v-else class="text">The map has no minimap of its own yet.</div>
+			<div v-else class="text">You haven't made a minimap for this map yet.</div>
 			<div v-if="making.id" class="line">
 				<div class="track"><div class="fill" :style="{ width: making.done * 100 + '%' }"></div></div>
 				<div class="percent">{{ Math.round(making.done * 100) }}%</div>
@@ -14,7 +14,7 @@
 			<div v-else class="line">
 				<div
 					class="button"
-					title="Takes a photo of the level as it is now, and finds its houses, roads and water."
+					title="Takes a photo of the level as it is now, and draws its houses, roads and water."
 					@click="make()"
 				>
 					Make minimap
@@ -22,14 +22,14 @@
 			</div>
 			<AuthorFilePicker
 				label="Own picture"
-				hint="Shown in place of the photo. It must cover the whole map, with north at the top. Players see it when the minimap type in their game options has a photo."
+				hint="Replaces the photo. It must show the whole map with north at the top. Only players whose minimap type has a photo see it."
 				folder="images"
 				:current="state.picture || 'None'"
 				@file="make"
 			/>
 			<SettingRow
 				label="Photo"
-				hint="How strong the photo is behind the shapes of the houses and roads. Players see it when the minimap type in their game options has a photo."
+				hint="How strong the photo is behind the houses and roads. Only players whose minimap type has a photo see it."
 				kind="int"
 				unit="%"
 				slider

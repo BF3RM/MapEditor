@@ -110,7 +110,7 @@ export default class ViewportComponent extends EditorComponent {
 		{
 			key: 'collision',
 			label: 'Selection collision',
-			hint: 'What vehicles and other objects bump into. Soldiers and bullets can have another shape.'
+			hint: 'What vehicles and objects collide with. It can differ for soldiers and bullets.'
 		},
 		{ key: 'highlight', label: 'Hover highlight' },
 		{ key: 'symbols', label: 'Symbols' },

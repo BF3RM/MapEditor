@@ -532,7 +532,7 @@ end
 
 -- On Level:Destroy. Queued requests never move to the next level. A running job is reported stale by VU.
 function AuthoringProject:LevelChanged()
-	for _, task in ipairs(queue) do settle(task, 503, replyBody('The level changed. Send it again.')) end
+	for _, task in ipairs(queue) do settle(task, 503, replyBody('The level changed. Try again.')) end
 	queue = {}
 end
 

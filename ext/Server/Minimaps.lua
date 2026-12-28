@@ -278,7 +278,7 @@ function Minimaps:Use(p_Op, p_Args)
 	local s_Minimap = self.m_Made[p_Args.build]
 
 	if s_Minimap == nil then
-		return nil, 'This minimap isn\'t in the level any more. Make it again.'
+		return nil, 'This minimap is no longer in the level. Make it again.'
 	end
 
 	local s_Component = MinimapData.Component()

@@ -287,7 +287,7 @@ function Minimap:SendPhotos(p_Job, p_Share)
 
 		local function s_Render()
 			if not ClientUtils:UpdateRenderTargetView(s_View, s_Camera, 1, s_Size, 'lit', PHOTO_SETTINGS) then
-				error('The game can\'t show the level from above.', 0)
+				error('The game couldn\'t take a photo of the level.', 0)
 			end
 
 			coroutine.yield()

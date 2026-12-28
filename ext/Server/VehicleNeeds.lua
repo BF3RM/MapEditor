@@ -121,7 +121,7 @@ function VehicleNeeds:Problem(p_Blueprint)
 
 	for _, l_Wheel in ipairs(s_Wheels) do
 		if m_NeedsEngine(l_Wheel) and s_Engines[WheelConfigData(l_Wheel.config).engineIndex + 1] == nil then
-			return 'The wheels need an engine. Add the new one before you remove the old one.'
+			return 'The wheels need an engine. Add the new one first, then remove the old one.'
 		end
 	end
 
@@ -151,7 +151,7 @@ end
 
 ---Tells the author that a load did not use the changes of a vehicle.
 function VehicleNeeds:Tell(p_Blueprint, p_Problem)
-	LeftOutObjects:Tell(('The changes of %s are not used, but still in the project. %s'):format(p_Blueprint.name:lastSegment(), p_Problem))
+	LeftOutObjects:Tell(('Your changes to %s aren\'t used. They\'re still in the project. %s'):format(p_Blueprint.name:lastSegment(), p_Problem))
 end
 
 ---Why the project cannot be built.

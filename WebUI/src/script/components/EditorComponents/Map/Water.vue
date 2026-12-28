@@ -4,13 +4,14 @@
 			<div v-if="levelWater.hasLevelWater" class="line">
 				<div class="check" :class="{ on: state.level }" @click="keepLevelWater(!state.level)">
 					<span class="box"></span>
-					<span title="Turn it off and add a sea to change its height. Puddles and fountains go too."
+					<span
+						title="To change its height, turn this off and add a sea. This also removes puddles and fountains."
 						>Water of this level</span
 					>
 				</div>
 			</div>
 			<div class="line buttons">
-				<div class="button" title="Shows wherever the ground is lower." @click="addSea">Add sea</div>
+				<div class="button" title="Covers all ground below its height." @click="addSea">Add sea</div>
 				<div class="button" :class="{ on: drawing }" @click="drawing = !drawing">
 					{{ drawing ? 'Cancel' : 'Draw lake' }}
 				</div>
@@ -28,7 +29,7 @@
 			</div>
 			<template v-if="current">
 				<div class="line">
-					<div class="label" title="Another look takes back its color, clarity and waves.">Look</div>
+					<div class="label" title="Changing the look resets the color, clarity and waves.">Look</div>
 					<SelectMenu class="grow" :value="current.look" :options="looks" @input="setLook" />
 				</div>
 				<div class="line">
@@ -46,7 +47,7 @@
 					<ColorPicker :value="current.color || lookOf(current).color" @change="edit('color', $event)" />
 				</div>
 				<div v-if="clarity" class="line">
-					<div class="label" title="How deep you can see the ground.">Clarity</div>
+					<div class="label" title="How far down you can see the ground.">Clarity</div>
 					<NumberInput
 						class="grow"
 						:value="current.clarity || clarity"

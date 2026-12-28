@@ -477,7 +477,7 @@ export async function settleLevelConnections() {
 
 	if (refusals > before) {
 		const reason = levelConnections.error ? ': ' + levelConnections.error : '';
-		throw new Error("A change of a wire wasn't saved" + reason);
+		throw new Error("A wire change wasn't saved" + reason);
 	}
 }
 

@@ -1507,7 +1507,7 @@ function BuildLevel.Prepare(p_Save)
 
 			if not AssetCompiler:HasFile(l_Object.bundle.toc) or not AssetCompiler:HasFile(l_Object.bundle.sb) then
 				table.insert(s_Problems, l_Object.item.border ~= nil and
-					'The minimap picture of a border isn\'t on this server. Move a corner of the border.' or
+					'The minimap picture of a border is missing on this server. Move a corner of the border to make it again.' or
 					'The texture of ' .. l_Object.item.file .. ' isn\'t on this server. Choose the file again ' ..
 					'under Layer Textures in the Terrain panel.')
 			end

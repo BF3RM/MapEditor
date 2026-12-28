@@ -602,8 +602,7 @@ function ProjectObjects:RestoreKept(p_Kept)
 				local s_Player = PlayerManager:GetPlayerByName(l_Placing.player)
 
 				if p_Error ~= nil then
-					LeftOutObjects:TellNow("'" .. l_Placing.item.name .. "' was still loading when the scripts of MapEditor were reloaded, and can't be " ..
-						'placed now. ' .. p_Error)
+					LeftOutObjects:TellNow("'" .. l_Placing.item.name .. "' was still loading when MapEditor was reloaded, and couldn't be placed. " .. p_Error)
 				elseif s_Player ~= nil then
 					NetEvents:SendToLocal('ProjectObjects:Place', s_Player, l_Placing.item.id, l_Placing.transform)
 				end

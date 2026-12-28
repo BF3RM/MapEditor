@@ -53,7 +53,7 @@ function WeaponSounds:__init()
 
 		for _, l_Recipe in ipairs(p_Save.ownSounds or {}) do
 			table.insert(s_Bundles, { name = l_Recipe.bundle.name, toc = l_Recipe.bundle.toc, sb = l_Recipe.bundle.sb,
-				partition = l_Recipe.sound.partition, label = 'an own sound' })
+				partition = l_Recipe.sound.partition, label = 'one of your sounds' })
 		end
 
 		return s_Bundles

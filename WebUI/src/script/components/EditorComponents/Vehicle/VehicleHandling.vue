@@ -24,7 +24,7 @@
 				@commit="setProtection(document.asset.row, state.protection.target, $event)"
 				@restore="setProtection(document.asset.row, state.protection.target, state.protection.stock)"
 			/>
-			<div v-if="!shown.length" class="muted small">There are no numbers for this vehicle yet.</div>
+			<div v-if="!shown.length" class="muted small">There is no driving data for this vehicle yet.</div>
 			<div v-else-if="!state.isExact" class="note">
 				The weight, wheels or model have changed, so these numbers may be wrong. Start a test drive to measure
 				them.

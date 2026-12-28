@@ -222,7 +222,7 @@ function GraphEdits:Find(p_Vehicle, p_Objects)
 			s_IsMeant[l_Record.instance] = true
 
 			if m_IsType(l_Record.type, 'EntryComponentData') or m_IsType(l_Record.type, 'WeaponComponentData') then
-				return nil, 'Change seats and guns on the page Seats', {}
+				return nil, 'Change seats and guns on the Seats page', {}
 			elseif l_Record.type == 'ChassisComponentData' or s_Parent == nil then
 				return nil, 'A vehicle needs its body', {}
 			elseif not s_IsBelow and not l_Record.field:find('^Components%[') then
@@ -539,7 +539,7 @@ function GraphEdits:ChangeWires(p_Op, p_Args)
 		end
 
 		if s_Index == nil then
-			return nil, 'This wire is gone'
+			return nil, 'This wire no longer exists'
 		elseif s_New[i] == nil then
 			table.remove(s_Wires, s_Index)
 		else

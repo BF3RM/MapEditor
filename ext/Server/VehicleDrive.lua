@@ -1194,7 +1194,7 @@ function VehicleDrive:Handle(p_Op, p_Args)
 	if s_State == nil then
 		return nil, s_Error
 	elseif s_State.row == nil then
-		return nil, 'There are no numbers for this vehicle.'
+		return nil, 'There is no driving data for this vehicle.'
 	end
 
 	local s_Drive = p_Args.correct and self:Measured(p_Args.vehicle, s_State) or nil
@@ -1452,7 +1452,7 @@ function VehicleDrive:TestDrive(p_Vehicle)
 	if s_State == nil then
 		return nil, s_StateError
 	elseif s_State.row == nil then
-		return nil, 'There are no numbers for this vehicle.'
+		return nil, 'There is no driving data for this vehicle.'
 	end
 
 	local s_Own, s_All = m_PlacesOf(p_Vehicle)
