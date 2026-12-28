@@ -38,7 +38,7 @@
 					<Search v-model="filter.text" placeholder="Filter properties" />
 				</div>
 
-				<div v-if="shows('Transform', ['Position', 'Rotation', 'Scale', 'Size'])" class="section">
+				<div v-if="shows('Transform', ['Position', 'Rotation', 'Scale', 'Mirror', 'Size'])" class="section">
 					<div class="section-head" @click="toggle('transform')">
 						<span class="fx-caret" :class="{ open: !collapsed.transform }"></span>
 						Transform
@@ -72,9 +72,24 @@
 							@dragend="onEndDrag"
 							@blur="onEndDrag"
 						/>
+						<div v-if="!isPinnedAway && !hasVehicle" class="mirror">
+							<span class="size-label">Mirror</span>
+							<div
+								v-for="axis in ['x', 'y', 'z']"
+								:key="axis"
+								class="action"
+								:title="'Mirrors along the ' + axis.toUpperCase() + ' axis of the object'"
+								@click="onMirror(axis)"
+							>
+								{{ axis.toUpperCase() }}
+							</div>
+						</div>
 						<div v-if="target" class="size" title="Width, height and length of the object">
 							<span class="size-label">Size</span>
 							{{ sizeText() }}
+						</div>
+						<div v-if="target && breaksAndIsScaled()" class="hint">
+							Objects that break can't be scaled yet. Players and bullets still hit the normal size.
 						</div>
 					</div>
 				</div>
@@ -360,6 +375,8 @@ export default class InspectorComponent extends EditorComponent {
 	nOfObjectsInGroup = 0;
 	isFixedPart = false;
 	pivotName = '';
+	/** VU can turn a vehicle over, but not mirror it. */
+	hasVehicle = false;
 	enabled = true;
 	partition: Promise<any> | null = null;
 	/** A new vehicle is in the partition of the vehicle that it was made from. */
@@ -718,6 +735,9 @@ export default class InspectorComponent extends EditorComponent {
 		this.nOfObjectsInGroup = group.selectedGameObjects.length;
 		this.selectedGameObject = this.nOfObjectsInGroup === 1 ? group.selectedGameObjects[0] : null;
 		this.pivotName = group.selectedGameObjects[0]?.getCleanName() ?? '';
+		this.hasVehicle = group.selectedGameObjects.some(
+			({ blueprintCtrRef }) => blueprintCtrRef.typeName === 'VehicleBlueprint'
+		);
 	}
 
 	private onSelectionGroupChanged() {
@@ -747,13 +767,20 @@ export default class InspectorComponent extends EditorComponent {
 	}
 
 	onLocalInput(newTrans: LinearTransform) {
-		const { parent } = window.editor.selectionGroup.selectedGameObjects[0];
+		const group = window.editor.selectionGroup;
+		const { parent } = group.selectedGameObjects[0];
 		const matrix = newTrans.toMatrix();
+		// Below a mirrored parent the scale has other signs in the level. An axis that changes its sign does so in both.
+		const signs = group.scale.clone().multiply(this.localTransform.scale).multiply(newTrans.scale);
 
 		if (parent) {
 			matrix.premultiply(parent.matrixWorld);
 		}
-		this.onInput(new LinearTransform().setFromMatrix(matrix));
+		this.onInput(new LinearTransform().setFromMatrix(matrix, signs));
+	}
+
+	onMirror(axis: 'x' | 'y' | 'z') {
+		window.editor.selectionGroup.mirror(axis);
 	}
 
 	onEndDrag() {
@@ -787,6 +814,16 @@ export default class InspectorComponent extends EditorComponent {
 
 		const size = bounds.getSize(new Vector3()).multiply(new Vector3().setFromMatrixScale(matrixWorld));
 		return size.toArray().map((length) => length.toFixed(2)).join(' x ') + ' m';
+	}
+
+	breaksAndIsScaled() {
+		const isScaled = this.target!.transform.scale.toArray().some((scale) => Math.abs(scale - 1) > 0.001);
+		return (
+			isScaled &&
+			[this.target!, ...this.target!.getAllChildren()].some(({ gameEntitiesData }) =>
+				gameEntitiesData.some(({ typeName }) => typeName === 'ClientBreakableModelEntity')
+			)
+		);
 	}
 
 	onToggleEnable() {
@@ -1065,6 +1102,18 @@ export default class InspectorComponent extends EditorComponent {
 		height: 24px;
 		font-size: 12px;
 		color: #dfe4ea;
+	}
+
+	.mirror {
+		display: flex;
+		align-items: center;
+		margin-top: 4px;
+
+		.action {
+			width: 28px;
+			margin: 0 4px 0 0;
+			padding: 0;
+		}
 	}
 
 	.size-label {

@@ -1,4 +1,4 @@
-import { Euler, Matrix4, Quaternion } from 'three';
+import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { IVec3, Vec3 } from '@/script/types/primitives/Vec3';
 import { Quat } from '@/script/types/primitives/Quat';
 
@@ -7,6 +7,33 @@ export interface ILinearTransform {
 	left: IVec3;
 	trans: IVec3;
 	up: IVec3;
+}
+
+const MIRRORED_AXES = [new Vector3(-1, 1, 1), new Vector3(1, -1, 1), new Vector3(1, 1, -1)];
+
+/**
+ * Splits a matrix into position, rotation and scale. The matrix of a mirrored object fits a negative scale on any of its
+ * axes, each with another rotation. The signs of `scale` stay when they fit. If not, the axis that changes `rotation` least
+ * becomes negative.
+ */
+export function decompose(matrix: Matrix4, position: Vector3, rotation: Quaternion, scale: Vector3) {
+	const oldRotation = rotation.clone();
+	const split = (signs: Vector3) => {
+		matrix.clone().scale(signs).decompose(position, rotation, scale);
+		scale.multiply(signs);
+		return Math.abs(rotation.dot(oldRotation));
+	};
+
+	const isMirrored = matrix.determinant() < 0;
+	const signs = new Vector3(scale.x < 0 ? -1 : 1, scale.y < 0 ? -1 : 1, scale.z < 0 ? -1 : 1);
+
+	if (signs.x * signs.y * signs.z < 0 === isMirrored) {
+		split(signs);
+	} else if (isMirrored) {
+		split(MIRRORED_AXES.reduce((best, axis) => (split(axis) > split(best) ? axis : best)));
+	} else {
+		matrix.decompose(position, rotation, scale);
+	}
 }
 
 export class LinearTransform {
@@ -112,7 +139,8 @@ export class LinearTransform {
 	}
 
 	// TODO: change to static
-	public setFromMatrix(matrix: Matrix4) {
+	/** The scale keeps the signs of `scale` when they fit the matrix. */
+	public setFromMatrix(matrix: Matrix4, scale: Vector3 = this.scale) {
 		this.left.set(matrix.elements[0], matrix.elements[1], matrix.elements[2]);
 
 		this.up.set(matrix.elements[4], matrix.elements[5], matrix.elements[6]);
@@ -120,6 +148,7 @@ export class LinearTransform {
 		this.forward.set(matrix.elements[8], matrix.elements[9], matrix.elements[10]);
 
 		this.trans.set(matrix.elements[12], matrix.elements[13], matrix.elements[14]);
+		this.scale.copy(scale);
 		this.UpdateMeta();
 		return this;
 	}
@@ -153,11 +182,11 @@ export class LinearTransform {
 	}
 
 	public clone() {
-		return new LinearTransform(this.left.clone(), this.up.clone(), this.forward.clone(), this.trans.clone());
+		return new LinearTransform().setFromMatrix(this.toMatrix(), this.scale);
 	}
 
 	public UpdateMeta() {
-		this.toMatrix().decompose(this.position, this.rotation, this.scale);
+		decompose(this.toMatrix(), this.position, this.rotation, this.scale);
 	}
 
 	get position(): Vec3 {

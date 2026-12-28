@@ -68,6 +68,10 @@ export default defineComponent({
 		min: {
 			type: Number
 		},
+		/** The smallest size of a number that can also be negative. */
+		leastSize: {
+			type: Number
+		},
 		step: {
 			type: Number,
 			default: 1
@@ -130,6 +134,10 @@ export default defineComponent({
 					newVal = Math.round(newVal);
 				}
 
+				if (this.leastSize !== undefined) {
+					const isNegative = newVal < 0 || (newVal === 0 && this.value < 0);
+					newVal = Math.max(Math.abs(newVal), this.leastSize) * (isNegative ? -1 : 1);
+				}
 				if (this.min !== undefined && !Number.isNaN(this.min) && newVal < this.min) {
 					newVal = Math.max(newVal, this.min);
 				}
@@ -142,8 +150,6 @@ export default defineComponent({
 		}
 	},
 	methods: {
-		// A negative scale turns a model of the game inside out. The least scale in its place would make the object
-		// almost vanish, so the field keeps its value.
 		onTyped(val: string | number): void {
 			if (this.min !== undefined && this.min > 0 && Number(val) < 0) {
 				(this.$refs.input as any).inputValue = this.formattedValue;
@@ -179,7 +185,10 @@ export default defineComponent({
 				if (active && active.blur) active.blur();
 				this.$emit('dragstart');
 			}
-			this.formattedValue = (this.fieldStartVal + dx * this.dragStep).toFixed(2);
+			const dragged = this.fieldStartVal + dx * this.dragStep;
+			// A drag stops at zero, so that it does not mirror the object by accident.
+			const isPastZero = this.leastSize !== undefined && dragged * this.fieldStartVal < 0;
+			this.formattedValue = isPastZero ? '0' : dragged.toFixed(2);
 			e.preventDefault();
 		},
 		onFieldUp(): void {

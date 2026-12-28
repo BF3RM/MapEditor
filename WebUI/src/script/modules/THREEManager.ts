@@ -33,6 +33,9 @@ import { SpatialGameEntity } from '@/script/types/SpatialGameEntity';
  */
 export let WEBGL_AVAILABLE = false;
 
+/** A drag makes nothing smaller than 0.01. An object of the level can be smaller or mirrored already. */
+const leastScaleFactor = (scale: number) => Math.min(1, 0.01 / Math.abs(scale));
+
 function createRenderer(): THREE.WebGLRenderer {
 	try {
 		const r = new THREE.WebGLRenderer({ alpha: true, antialias: true });
@@ -1305,11 +1308,9 @@ export class THREEManager {
 		const p = new THREE.Vector3().setFromMatrixPosition(group.matrixWorld);
 		// Basis: world axes, or (local space, single selection) the object's local axes.
 		if (this.isGizmoLocal()) {
-			const q = new THREE.Quaternion();
-			group.selectedGameObjects[0].getWorldQuaternion(q);
-			this.gizmoBasisX.set(1, 0, 0).applyQuaternion(q).normalize();
-			this.gizmoBasisY.set(0, 1, 0).applyQuaternion(q).normalize();
-			this.gizmoBasisZ.set(0, 0, 1).applyQuaternion(q).normalize();
+			this.gizmoBasisX.set(1, 0, 0).applyQuaternion(group.quaternion).normalize();
+			this.gizmoBasisY.set(0, 1, 0).applyQuaternion(group.quaternion).normalize();
+			this.gizmoBasisZ.set(0, 0, 1).applyQuaternion(group.quaternion).normalize();
 		} else {
 			this.gizmoBasisX.set(1, 0, 0);
 			this.gizmoBasisY.set(0, 1, 0);
@@ -1495,22 +1496,21 @@ export class THREEManager {
 			const nc = this.gizmoDragCenter0.clone().addScaledVector(dir, along);
 			group.setPosition(nc.x, nc.y, nc.z);
 		} else if (this.gizmoDragMode === 'scale') {
-			// A drag makes nothing smaller than 0.01. An object of the level can be smaller or mirrored already.
-			const least = (scale: number) => Math.min(1, 0.01 / Math.abs(scale));
 			group.scale.copy(this.gizmoScaleStart);
 			if (this.gizmoScaleUniform) {
 				// Centre box: uniform scale on all axes by VERTICAL mouse movement --
 				// drag up = bigger, drag down = smaller. Factor 1 at grab time.
 				const dy = this.gizmoDragStartMouseY - e.clientY; // up (smaller Y) => positive
-				const { x, y, z } = this.gizmoScaleStart;
-				group.scale.multiplyScalar(Math.max(least(x), least(y), least(z), 1 + dy / 200));
+				group.scale.multiplyScalar(
+					Math.max(...this.gizmoScaleStart.toArray().map(leastScaleFactor), 1 + dy / 200)
+				);
 			} else {
 				// Per-axis: factor = (end . axis) / (start . axis), relative to centre.
 				const startProj = this.gizmoDragStartHit.clone().sub(this.gizmoDragCenter0).dot(dir);
 				const endProj = hit.clone().sub(this.gizmoDragCenter0).dot(dir);
 				const factor = Math.abs(startProj) > 1e-4 ? endProj / startProj : 1;
 				const axis = this.gizmoDragAxisName === 'X' ? 'x' : this.gizmoDragAxisName === 'Y' ? 'y' : 'z';
-				group.scale[axis] *= Math.max(least(group.scale[axis]), factor);
+				group.scale[axis] *= Math.max(leastScaleFactor(group.scale[axis]), factor);
 			}
 			group.onClientOnlyMove();
 		} else if (this.gizmoDragMode === 'rotate') {
@@ -1577,10 +1577,8 @@ export class THREEManager {
 			const q = new THREE.Quaternion().setFromAxisAngle(axis, delta * 0.01);
 			group.quaternion.premultiply(q).normalize();
 		} else if (this.gizmoMode === GIZMO_MODE.scale) {
-			const f = 1 + delta * 0.005;
-			if (idx === 0) group.scale.x = Math.max(0.01, group.scale.x * f);
-			else if (idx === 1) group.scale.y = Math.max(0.01, group.scale.y * f);
-			else group.scale.z = Math.max(0.01, group.scale.z * f);
+			const axisName = idx === 0 ? 'x' : idx === 1 ? 'y' : 'z';
+			group.scale[axisName] *= Math.max(leastScaleFactor(group.scale[axisName]), 1 + delta * 0.005);
 		}
 		group.onClientOnlyMove();
 		this.pushGizmoCenter();
