@@ -14,8 +14,9 @@
 ---  RevertEdit(id) -> bool                       takes exactly that edit back out
 ---  RevertAll()                                  takes every edit back out
 ---  GetTerrainInfo() -> table|nil                the loaded heightfield's bounds and scale, nil without terrain
----The engine keeps one edit list per process and applies it to whatever terrain is loaded, also to terrain that
----loads later. VU empties the list after Level:Destroy. On the dedicated server a ray of a script sees an edit at once.
+---Each realm has its own edit list. VU applies it to whatever terrain is loaded, also to terrain that loads later, and
+---empties it after Level:Destroy. In a hosted game one terrain gets the lists of both realms, and an edit that both made
+---with the same numbers counts once. On the dedicated server a ray of a script sees an edit at once.
 ---A client changes its heights at its next terrain update, one frame later.
 ---
 ---Height edits are built from raise/lower "dabs" ({x, z, radius, delta}). A flatten dab has the height that it
@@ -485,6 +486,17 @@ function TerrainEdits:PreviewDab(p_Stroke, p_Dab, p_D)
 	table.insert(s_Preview.engineIds, s_EngineId)
 
 	return true
+end
+
+---The brush finished the stroke: preview the dabs that every realm applies, in place of the parts that were painted.
+function TerrainEdits:FinishPreview(p_Stroke)
+	local s_Preview = self.m_Previews[p_Stroke.id]
+	local s_Ids = self:ApplyDabs(TerrainEdits.DecodeDabs(p_Stroke.dabs), p_Stroke)
+
+	if s_Ids ~= nil then
+		self:RevertIds(s_Preview.engineIds)
+		s_Preview.engineIds = s_Ids
+	end
 end
 
 function TerrainEdits:DropPreview(p_StrokeId)

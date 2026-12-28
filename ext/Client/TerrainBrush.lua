@@ -14,9 +14,9 @@
 ---    down/up to the ground so the ring reads correctly on a slope;
 ---  * painting: while the button is held, every PreSim frame adds strength * dt to the current dab
 ---    (a new dab starts once the cursor has moved a quarter radius) and previews it on this client
----    at once. On release the stroke goes to the WebUI (TerrainStrokeFinished), which turns it into
----    one undoable ApplyTerrainStrokeCommand. When that command comes back from the server the
----    preview is swapped for the real stroke (TerrainEdits:ApplyStroke), in the same frame.
+---    at once. On release the preview becomes the final dabs of the stroke, and the stroke goes to the WebUI
+---    (TerrainStrokeFinished), which turns it into one undoable ApplyTerrainStrokeCommand. When that command comes
+---    back from the server the preview is swapped for the real stroke (TerrainEdits:ApplyStroke), in the same frame.
 ---    A material does not change the look of the ground, so outlines show where the materials are painted,
 ---    in the colours of the panel;
 ---  * MapEditor:TerrainRequest from the WebUI goes to the server (TerrainEditManager:OnRequest) and its
@@ -418,7 +418,7 @@ function TerrainBrush:EndStroke()
 
 	self.m_StrokesSent = self.m_StrokesSent + 1
 
-	WebUpdater:AddUpdate('TerrainStrokeFinished', {
+	local s_Finished = {
 		id = s_Stroke.id,
 		op = s_Stroke.op,
 		dabs = TerrainEdits.EncodeDabs(s_Dabs),
@@ -426,7 +426,10 @@ function TerrainBrush:EndStroke()
 		layer = s_Stroke.layer,
 		color = s_Stroke.color,
 		material = s_Stroke.material,
-	})
+	}
+
+	TerrainEdits:FinishPreview(s_Finished)
+	WebUpdater:AddUpdate('TerrainStrokeFinished', s_Finished)
 end
 
 ---Ground heights under PLUMB_COUNT points of the ring, for the plumb lines. Re-sampled a few times a
