@@ -76,7 +76,7 @@ import { Vec3 } from '@/script/types/primitives/Vec3';
 import { Quat } from '@/script/types/primitives/Quat';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 
 // MODULE-SCOPED clipboard (resolves the old "TODO: Instead of localStorage we must use a state!"
 // scaffolding in Vec3Control). Component data would be wiped every time the Inspector re-mounts

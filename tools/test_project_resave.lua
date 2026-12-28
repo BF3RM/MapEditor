@@ -10,8 +10,10 @@ Logger = function() return { Write = noop, Warning = noop, Error = noop } end
 NetEvents = { BroadcastLocal = noop }
 json = { encode = function() return '{}' end }
 ME_CONFIG = {}
+ResourceCompartment = { ResourceCompartment_Game = 3 }
 ProjectLoadingState = { PendingProjectLoad = 1, Loaded = 2 }
 ContentPacks = dofile("ext/Shared/ContentPacks/ContentPacks.lua")
+ContentPacks.m_Destruction, ContentPacks.m_Common = {}, {}
 ContentPacks.m_LayoutModes = { ["xp1_002/advanceandsecurestd"] = "ConquestLarge0" }
 GameObjectOriginType = { Custom = 2 }
 CommandActionType = { SpawnGameObjectCommand = 'spawn' }
@@ -28,7 +30,7 @@ DataBaseManager = { SaveProject = function(_, _, _, mode, required, records)
 	saved, bundles = records, required
 	return true
 end, GetProjectHeaders = noop }
-GameObjectManager = { m_GameObjects = {} }
+GameObjectManager = { m_GameObjects = {}, m_Placeholders = {}, KeepOriginalRef = noop, GetDeletedParts = function() return {} end }
 GameObjectSaveData = function(o) return { GetAsTable = function() return o end } end
 
 local tx = dofile('ext/Server/ServerTransactionManager.lua')
@@ -58,6 +60,24 @@ tx.m_LoadingInProgress = false
 project:SaveProjectCoroutine({ projectName = 'copy' })
 assert(#saved == 1 and saved[1] == unavailable and saved[1].overrides.example == 3)
 assert(not bundles.gameplay and bundles.editor and bundles.foreign and bundles.localBundle and not project.m_LoadedBundles.foreign)
+-- Its edited blueprint comes along too, or a level built from the new save has it unedited.
+local before = { SaveProject = DataBaseManager.SaveProject, header = project.m_CurrentProjectHeader, clones = project.SaveClonedBlueprints }
+DataBaseManager.SaveProject = function() return true, nil, 8 end
+DataBaseManager.GetProjectHeader = function(_, id) return { id = id } end
+DataBaseManager.SetProjectBundleManifest = noop
+DataBaseManager.GetProjectEbx = function(_, id)
+	assert(id == 7, 'read from the project that was open')
+	return { { objectGuid = 'Unavailable', partition = 'edited' }, { objectGuid = 'deleted', partition = 'stale' } }
+end
+BundleManager = { GetApplied = function() return {} end }
+AssetManager, VehiclePartManager, TerrainEditManager = { SaveIntoProject = noop }, { SaveIntoProject = noop }, { SaveIntoProject = noop }
+project.SaveBlueprintLayer = noop
+local kept
+project.SaveClonedBlueprints = function(_, id, rows) assert(id == 8) kept = rows end
+project.m_CurrentProjectHeader = { id = 7, requiredBundles = { foreign = true } }
+project:SaveProjectCoroutine({ projectName = 'copy' })
+assert(#kept == 1 and kept[1].partition == 'edited')
+DataBaseManager.SaveProject, project.m_CurrentProjectHeader, project.SaveClonedBlueprints = before.SaveProject, before.header, before.clones
 local replacement = { guid = 'UNAVAILABLE', IsUserModified = function() return true end }
 GameObjectManager.m_GameObjects = { replacement }
 project:SaveProjectCoroutine({ projectName = 'replacement' })
@@ -85,6 +105,9 @@ assert(child.originalRef.partitionGuid == 'ABC' and child.originalRef.instanceGu
 assert(sibling.originalRef.instanceGuid == 'XYZ')
 print('PASS: original child references follow only their owning fork and round-trip to source GUIDs')
 
+BundleManager = { Catalog = function() return {} end, Normalize = function(_, manifest)
+	return { packs = manifest.packs or {}, mounts = {}, packBundles = manifest.packBundles }
+end }
 local inferred = 0
 ContentPacks.InferManifest = function()
 	inferred = inferred + 1
@@ -109,6 +132,15 @@ ContentPacks.InferManifest = function() return nil end
 project:SelectProjectHeader({header = {bundleManifest = manual}})
 resolved = project.m_CurrentProjectHeader.bundleManifest
 assert(resolved.resolveProject and resolved.mounts[1].superBundle == 'myassets' and not resolved.packBundles)
+
+-- A project whose content cannot load leaves the current one selected.
+do
+	local current, check = project.m_CurrentProjectHeader, ContentPacks.CheckCopies
+	ContentPacks.CheckCopies = function() return 'missing copy' end
+	assert(project:SelectProjectHeader({header = {}}) == 'missing copy' and project.m_CurrentProjectHeader == current)
+	ContentPacks.CheckCopies = check
+end
+print('PASS: a refused project is not selected')
 
 -- A headless load must preserve client-only vanilla edits until the first realm sync.
 GameObjectOriginType.Vanilla = 1
@@ -144,6 +176,24 @@ assert(#saved == 1 and saved[1] == child)
 project:CreateAndExecuteImitationCommands({})
 assert(not next(tx.m_PendingProjectRecords))
 print('PASS: detached child metadata survives resave without spawning a second object')
+
+-- A prefab over the entity limit is a marker: the edits of its parts, and of their parts, stay in the save
+-- while it is there. A prefab with real parts saves those itself.
+local prefab = {guid = 'PREFAB', origin = 2, IsUserModified = function() return true end}
+local part = {guid = 'part', origin = 3, isDeleted = true, parentData = {guid = 'prefab'}}
+local nested = {guid = 'nested', origin = 3, parentData = {guid = 'part'}}
+for _, scenario in ipairs({ {true, true, 3}, {false, true, 1}, {false, false, 0} }) do
+	tx:RegisterVars()
+	GameObjectManager.m_Placeholders = {PREFAB = scenario[1] and prefab or nil}
+	GameObjectManager.m_GameObjects = {scenario[2] and prefab or nil}
+	project:CreateAndExecuteImitationCommands({{guid = 'prefab', origin = 2}, part, nested})
+	tx.m_PendingProjectRecords, tx.m_LoadingInProgress = {}, false
+	project:SaveProjectCoroutine({projectName = 'marker'})
+	project:SaveProjectCoroutine({projectName = 'marker again'})
+	assert(#saved == scenario[3])
+end
+GameObjectManager.m_GameObjects, GameObjectManager.m_Placeholders = {}, {}
+print('PASS: a marker keeps the edited parts of its prefab')
 
 UpdatePass = { UpdatePass_PreSim = 1 }
 ServerTransactionManager = tx

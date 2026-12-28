@@ -530,13 +530,13 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 	if self.gameEntities ~= nil then
 		for _, l_GameEntity in pairs(self.gameEntities) do
 			if l_GameEntity == nil then
-				m_Logger:Error("GameEntity is nil?")
+				m_Logger:Error("EditorEntity is nil?")
 				return false
 			end
 
 			-- The drag PREVIEW is a ghost that follows the cursor: it is re-transformed constantly
 			-- while dragging, and it must not be cycled through the physics enable/disable that a
-			-- real vehicle move needs (GameEntity:SetTransform). Firing Disable/Stop/Enable/Start
+			-- real vehicle move needs (EditorEntity:SetTransform). Firing Disable/Stop/Enable/Start
 			-- on a just-created preview vehicle, every update, is both pointless and the kind of
 			-- thing that takes the realm down mid-drag.
 			local s_CycleAllowed = self.isEnabled and self.guid ~= PREVIEW_GUID
@@ -625,14 +625,17 @@ function GameObject:GetEntities()
 	return s_Entities
 end
 
+-- Vector axes, and the vectors of a transform. Other keys are the page's own (_rotation, _scale).
+local m_ValueKeys = { "x", "y", "z", "w", "left", "up", "forward", "trans" }
+
 local function m_ValuesEqual(a, b)
 	if a == b then
 		return true
 	end
 
 	if type(a) == "table" and type(b) == "table" then
-		for _, l_Key in ipairs({ "x", "y", "z", "w" }) do
-			if a[l_Key] ~= b[l_Key] then
+		for _, l_Key in ipairs(m_ValueKeys) do
+			if not m_ValuesEqual(a[l_Key], b[l_Key]) then
 				return false
 			end
 		end
@@ -649,12 +652,18 @@ end
 local function m_IsRevertToBase(p_Field)
 	local s_Leaf = p_Field
 
-	while s_Leaf ~= nil and type(s_Leaf) == "table" and not isPrintable(s_Leaf.type) do
+	-- An enum is a leaf too: its type is not printable, but its value is a number instead of the next node.
+	while type(s_Leaf) == "table" and type(s_Leaf.value) == "table" and not isPrintable(s_Leaf.type) and s_Leaf.ref ~= true do
 		s_Leaf = s_Leaf.value
 	end
 
 	if type(s_Leaf) ~= "table" or s_Leaf.oldValue == nil then
 		return false
+	end
+
+	if s_Leaf.ref == true then
+		return type(s_Leaf.value) == "table" and type(s_Leaf.oldValue) == "table" and
+			tostring(s_Leaf.value.instanceGuid):upper() == tostring(s_Leaf.oldValue.instanceGuid):upper()
 	end
 
 	return m_ValuesEqual(s_Leaf.value, s_Leaf.oldValue)
@@ -762,6 +771,57 @@ local function m_WithLayer(p_LayerOps, p_Own)
 	end
 
 	return s_Merged
+end
+
+--- What a copy of a blueprint has to copy to hold these edits: guid of the original -> guid of the copy,
+--- for every container on the way to an edited field.
+local function m_PathGuids(p_Shared, p_RootGuid, p_Overrides)
+	local s_PathGuids = { [tostring(p_Shared.instanceGuid)] = Guid(tostring(p_RootGuid)) }
+
+	for _, l_Field in pairs(p_Overrides) do
+		local s_Found = {}
+		pcall(function() EBXManager:CollectPathContainers(p_Shared, l_Field, s_Found) end)
+
+		for l_Guid, _ in pairs(s_Found) do
+			-- Child guids are minted per realm and never leave this blueprint, so they do
+			-- not need to agree across realms the way the ROOT guid does (GH #391).
+			if s_PathGuids[l_Guid] == nil then
+				s_PathGuids[l_Guid] = GenerateGuid()
+				EBXManager:RememberStockGuid(s_PathGuids[l_Guid], l_Guid)
+			end
+		end
+	end
+
+	return s_PathGuids
+end
+
+--- Apply in a DEFINED order: structural adds first, then value edits, then removes, each group
+--- by key. `overrides` is a map and pairs() order is arbitrary, but a value edit names an array
+--- element by its position: an add in the same map must have created that element already
+--- (components.3.radius after components#add:...), and a remove must not have moved the others yet.
+local function m_InOrder(p_Overrides)
+	local s_Ordered = {}
+
+	for l_Key, l_Field in pairs(p_Overrides) do
+		local s_Rank = 1
+		local s_Op = m_StructuralLeaf(l_Field)
+
+		if s_Op ~= nil then
+			s_Rank = s_Op.op == 'add' and 0 or 2
+		end
+
+		s_Ordered[#s_Ordered + 1] = { rank = s_Rank, key = tostring(l_Key), field = l_Field }
+	end
+
+	table.sort(s_Ordered, function(a, b)
+		if a.rank ~= b.rank then
+			return a.rank < b.rank
+		end
+
+		return a.key < b.key
+	end)
+
+	return s_Ordered
 end
 
 --- p_ForceReclone: rebuild from a fresh clone even with nothing to apply (the caller dropped this
@@ -918,7 +978,7 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 	-- first add changed a FRESH clone; the second changed a clone the engine had built from, then
 	-- rebuilt. Value edits survive that (they change no layout), structural ones do not. So: drop
 	-- the built clone, and replay every override this object carries plus the new ones onto a
-	-- fresh copy, in order (adds, removes, values). The clone path below does the rest.
+	-- fresh copy, in order (adds, values, removes). The clone path below does the rest.
 	if not self.isPlaceholder and self.isCloneRespawn and self.internalBlueprint ~= nil then
 		local s_Structural = false
 
@@ -926,6 +986,20 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 			if m_StructuralLeaf(l_Field) ~= nil then
 				s_Structural = true
 				break
+			end
+		end
+
+		-- A value edit names an array element by its position in the STOCK array (the inspector keeps
+		-- showing a removed element, struck through). A built clone that lost an element has the later
+		-- ones at other positions, so the edit has to be replayed with the removes after it.
+		if not s_Structural and p_Overrides ~= nil and next(p_Overrides) ~= nil then
+			for _, l_Field in pairs(m_WithLayer(s_LayerOps, self.overrides)) do
+				local s_Op = m_StructuralLeaf(l_Field)
+
+				if s_Op ~= nil and s_Op.op == 'remove' then
+					s_Structural = true
+					break
+				end
 			end
 		end
 
@@ -1004,19 +1078,7 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 			-- every container from the root down to the edited one must be listed, which is what
 			-- CollectPathContainers gathers. Unlisted children stay SHARED with the stock
 			-- blueprint, which is correct: they are unmodified and already registered.
-			local s_PathGuids = { [tostring(s_Shared.instanceGuid)] = Guid(tostring(self.guid)) }
-
-			for _, l_Field in pairs(p_Overrides) do
-				local s_Found = {}
-				pcall(function() EBXManager:CollectPathContainers(s_Shared, l_Field, s_Found) end)
-
-				for l_Guid, _ in pairs(s_Found) do
-					-- Child guids are minted per realm and never leave this blueprint, so they do
-					-- not need to agree across realms the way the ROOT guid does (that is the G2
-					-- fix, preserved above).
-					s_PathGuids[l_Guid] = s_PathGuids[l_Guid] or GenerateGuid()
-				end
-			end
+			local s_PathGuids = m_PathGuids(s_Shared, self.guid, p_Overrides)
 
 			-- Always clone ONLY the edited path.
 			--
@@ -1120,33 +1182,7 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 
 	local s_AnyApplied = false
 
-	-- Apply in a DEFINED order: structural adds first, then removes, then value edits, each group
-	-- by key. `overrides` is a map, and pairs() order is arbitrary, which is fine for independent
-	-- value edits but not for a value edit addressed by array index into an element that an add in
-	-- the same map creates (components.3.radius after components#add:...). Reloading a save with
-	-- both would then write into the wrong element, or nothing, depending on hash order.
-	local s_Ordered = {}
-
-	for l_Key, l_Field in pairs(p_Overrides) do
-		local s_Rank = 2
-		local s_Op = m_StructuralLeaf(l_Field)
-
-		if s_Op ~= nil then
-			s_Rank = s_Op.op == 'add' and 0 or 1
-		end
-
-		s_Ordered[#s_Ordered + 1] = { rank = s_Rank, key = tostring(l_Key), field = l_Field }
-	end
-
-	table.sort(s_Ordered, function(a, b)
-		if a.rank ~= b.rank then
-			return a.rank < b.rank
-		end
-
-		return a.key < b.key
-	end)
-
-	for _, l_Entry in ipairs(s_Ordered) do
+	for _, l_Entry in ipairs(m_InOrder(p_Overrides)) do
 		local s_Ok, s_Path = self:SetOverride(l_Entry.field)
 
 		if s_Ok and s_Path ~= nil and s_Path ~= '' then
@@ -1271,6 +1307,39 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 	end
 
 	return true
+end
+
+--- A copy of this object's blueprint with its edits in it, for the level build only. The live object is
+--- built from one already, except where nothing can be built: a placeholder, or an object whose edits still
+--- wait for their turn. Those edits would be saved without a blueprint that has them, and the built level
+--- would get the object unedited.
+---@return DataContainer|nil copy, string|nil error
+function GameObject:CopyBlueprintWithOverrides()
+	local s_Shared = self.blueprintCtrRef:Get()
+
+	if s_Shared == nil then
+		return nil, 'its blueprint is not loaded'
+	end
+
+	local s_Overrides = m_WithLayer(m_LayerOps(self), self.overrides)
+
+	local s_Ok, s_Copy = pcall(function()
+		return g_DataContainerExt:DeepCopy(s_Shared, m_PathGuids(s_Shared, self.guid, s_Overrides))
+	end)
+
+	if not s_Ok or s_Copy == nil or tostring(s_Copy.instanceGuid) == tostring(s_Shared.instanceGuid) then
+		return nil, 'its blueprint cannot be copied: ' .. tostring(s_Copy)
+	end
+
+	for _, l_Entry in ipairs(m_InOrder(s_Overrides)) do
+		local s_Path = EBXManager:SetField(s_Copy, l_Entry.field, '')
+
+		if s_Path == nil or s_Path == '' then
+			return nil, 'the edit ' .. l_Entry.key .. ' does not fit its blueprint'
+		end
+	end
+
+	return s_Copy
 end
 
 -- Compares an override leaf's new value against the base value it captured (oldValue). Handles

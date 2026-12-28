@@ -33,6 +33,8 @@ import { Quat } from './types/primitives/Quat';
 import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
 import { TerrainBrush } from './modules/TerrainBrush';
+import { overridesByPath } from './modules/StructuralOverrides';
+import { isPrintable } from './modules/Utils';
 
 export default class Editor {
 	public config = new Config();
@@ -351,6 +353,17 @@ export default class Editor {
 		});
 	}
 
+	/** Select every object of a placed prefab, so that it moves, copies and deletes as one. The pivot comes first. */
+	public SelectPrefabInstance(instanceId: string) {
+		const members = this.gameObjects
+			.values()
+			.filter((gameObject) => gameObject.prefab && String(gameObject.prefab.instanceId) === String(instanceId))
+			.sort((a, b) => a.prefab!.member - b.prefab!.member);
+		this.DeselectAll();
+		this.SelectMultiple(members.map((gameObject) => gameObject.guid));
+		this.threeManager.syncNativeSelection();
+	}
+
 	public Deselect(guid: Guid) {
 		this.editorCore.deselect(guid);
 	}
@@ -491,7 +504,7 @@ export default class Editor {
 		gameObject.updateMatrixWorld();
 
 		if (transferData.overrides) {
-			gameObject.overrides = transferData.overrides as any;
+			gameObject.overrides = overridesByPath(transferData.overrides as any, isPrintable);
 		}
 		// A respawn carries the prefab tag the ext re-adopted (or none, after a prefab is deleted).
 		gameObject.prefab = transferData.prefab;

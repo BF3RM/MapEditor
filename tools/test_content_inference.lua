@@ -1,6 +1,6 @@
 -- From the editor root, run vu-devenv/tools/lua54 tools/test_content_inference.lua.
 local function noop() end
-Logger = function() return { Write = noop, Warning = noop } end
+Logger = function() return { Write = noop, Warning = noop, Error = noop } end
 Hooks, Events = { Install = noop }, { Subscribe = noop }
 ResourceCompartment = { ResourceCompartment_Game = 3 }
 ME_CONFIG = { CONTENT_PACKS = { "RealityMod" } }
@@ -172,6 +172,7 @@ packs.m_Projects = {mount='mapeditor/mapeditor_slice', levels={
 }}
 packs.m_ProjectMounted = nil
 packs.m_Refs = {}
+packs.m_Destruction = {mount='physics', bundles={}}
 SharedUtils = {GetLevelName=function() return main end, GetCurrentGameMode=function() return 'TestMode' end}
 local mounted = {}
 ResourceManager = {
@@ -227,3 +228,48 @@ assert(table.concat(native, ',') == 'gameplay,' .. main .. ',next')
 assert(table.concat(result, ',') == 'garage,copy1,gameplay,' .. main .. ',' .. slice .. ',next')
 packs:OnLevelDestroy()
 print('PASS: a prepared provider claims its own destruction physics before manual mounts')
+
+-- An expansion level without a prepared copy: loaded as it is, or refused. Never two copies of one resource.
+do
+	local xpA, xpB, base = 'levels/xp5_001/xp5_001', 'levels/xp3_desert/xp3_desert', 'levels/mp_001/mp_001'
+	local main = 'levels/mp_003/mp_003'
+	packs.m_Destruction = {mount='physics', bundles={
+		[main]={physics={'garage'}},
+		[xpA]={missing='xp5_001', physics={'garage','house'}},
+		[xpB]={missing='xp3_desert', physics={'house'}},
+		[base]={mount='copies', clone='copy', physics={'house','fence'}}
+	}}
+	local function load(own, ...)
+		local mounts = {}
+		for _, name in ipairs({...}) do table.insert(mounts, {superBundle=name, bundles={name}}) end
+		bundles.m_Manifest = bundles:Normalize({mounts=mounts})
+		SharedUtils.GetLevelName = function() return own end
+		local error = packs:CheckCopies(own, 'TestMode', bundles.m_Manifest)
+		local list = table.concat(packs:GetBundles({own}, 3) or {own}, ',')
+		packs:OnLevelDestroy()
+		return list, error
+	end
+	-- nothing shared: the game's own bundle
+	local list, error = load(main, xpB)
+	assert(list == xpB .. ',' .. main and error == nil)
+	-- shared with the level: left out, and refused with the command to run
+	list, error = load(main, xpA)
+	assert(list == main and error:find('prepare_editor.py --expansions xp5_001 ', 1, true))
+	-- shared with a base game source: that one has a copy, whatever the order
+	list, error = load('levels/other/other', base, xpB)
+	assert(list == 'fence,copy,' .. xpB .. ',levels/other/other' and error == nil)
+	-- shared by two expansion levels: the second is refused; on its own level too
+	list, error = load('levels/other/other', xpA, xpB)
+	assert(list == xpA .. ',levels/other/other' and error:find('--expansions xp3_desert ', 1, true))
+	list, error = load(xpA, xpB)
+	assert(list == xpA and error)
+	-- a pack's own set is what RealityMod runs: loaded, and what it brings counts for the mounts after it
+	packs.m_Common.RealityMod = {bundles={[3]={xpA}}}
+	local _, refused = packs:ClaimPhysics({main}, {xpA}, {xpB})
+	assert(refused[xpA] == nil and refused[xpB] == 'shared')
+	-- with the copy it loads
+	packs.m_Destruction.bundles[xpB] = {mount='copyB', clone='copyB/level', physics={'house'}}
+	list, error = load(xpA, xpB)
+	assert(list == 'copyB/level,' .. xpA and error == nil and mounted.copyB == 1)
+end
+print('PASS: an expansion level without a prepared copy is loaded only when nothing overlaps')

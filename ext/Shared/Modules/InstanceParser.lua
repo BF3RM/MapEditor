@@ -28,6 +28,8 @@ function InstanceParser:RegisterVars()
 	self.m_BlueprintInstances = {}
 	self.m_PrimaryInstances = {}
 	self.m_LevelDatas = {}
+	-- partition guid -> { name, partitionGuid, instanceGuid } of each sound an entity can play
+	self.m_Sounds = {}
 end
 
 function InstanceParser:OnLevelDestroy()
@@ -142,6 +144,14 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 
 	self.m_PrimaryInstances[tostring(p_Partition.guid)] = tostring(s_PrimaryInstance.instanceGuid);
 
+	if s_PrimaryInstance:Is("SoundAsset") then
+		self.m_Sounds[tostring(p_Partition.guid)] = {
+			name = SoundAsset(s_PrimaryInstance).name,
+			partitionGuid = tostring(p_Partition.guid),
+			instanceGuid = tostring(s_PrimaryInstance.instanceGuid)
+		}
+	end
+
 	for _, l_Instance in ipairs(s_Instances) do
 		if l_Instance == nil then
 			m_Logger:Write('Instance is null?')
@@ -212,6 +222,21 @@ function InstanceParser:OnPartitionLoaded(p_Partition)
 
 		::continue::
 	end
+end
+
+--- The sounds that are loaded now, by name. An entry of an earlier level may be gone.
+function InstanceParser:GetLoadedSounds()
+	local s_Sounds = {}
+
+	for _, l_Sound in pairs(self.m_Sounds) do
+		if ResourceManager:FindInstanceByGuid(Guid(l_Sound.partitionGuid), Guid(l_Sound.instanceGuid)) ~= nil then
+			s_Sounds[#s_Sounds + 1] = l_Sound
+		end
+	end
+
+	table.sort(s_Sounds, function(a, b) return a.name < b.name end)
+
+	return s_Sounds
 end
 
 function InstanceParser:IsValidVariation(p_InstanceGuid, p_VariationHash)

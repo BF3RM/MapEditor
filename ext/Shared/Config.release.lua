@@ -28,6 +28,19 @@ ME_CONFIG = {
 
 	SAVE_LOAD_DELAY = 5,
 
+	-- Most spatial entities (static meshes, props, trees) the editor may spawn into one level. VU's
+	-- entity grid keeps every static spatial entity of a level in one cell of at most 512 blocks x
+	-- 64 entries, each editor-spawned static takes two entries, and the engine does not check the
+	-- limit: past it the server corrupts its own memory and dies (on that load, or at the next level
+	-- teardown). Measured: ~15,600 copies of one tree on Kiasar kill the server, and a Kiasar project
+	-- capped at 14,000 still died on its 7th load; 11,799 survived 8 loads. 10,000 leaves room
+	-- for the level's own entities. The physics world has its own unchecked limit of 16,383 bodies,
+	-- shared with the level. Raise only on a server build that checks both limits.
+	MAX_SPATIAL_ENTITIES = 10000,
+
+	-- How many more may be placed once the project is loaded, so that a project at the limit can still be edited.
+	SPATIAL_ENTITIES_FOR_EDITING = 1000,
+
 	LOADING_TIMEOUT = 1000,
 
 	-- Boot the Gameface WebUI lazily, on the FIRST F1 (editor enter), instead of at
@@ -79,6 +92,7 @@ ME_CONFIG = {
 	-- they reference whole blueprints. ALLOWLIST for the same reason as above: each type listed was
 	-- measured through build / spawn / delete on the dedicated server (docs/VERIFICATION.md).
 	ASSET_MEMBER_ALLOWED = {
+		SoundEntityData = true,
 	},
 	ASSET_MEMBER_UNRESTRICTED = false,
 	-- Set interfaceHasConnections on an asset that has connections (stock prefabs with internal wiring
@@ -137,6 +151,7 @@ ME_CONFIG = {
 		['*'] = 2,
 		SpotLightEntityData = 0,
 		PointLightEntityData = 0,
+		SoundEntityData = 0,
 	},
 	-- Entity types the editor must never fire Disable/Stop (or Enable/Start) at, by live entity
 	-- type name (entity.typeInfo.name). DENYLIST: every other type is treated exactly as before.
@@ -146,7 +161,7 @@ ME_CONFIG = {
 	-- entities it did not build -- GameObject:Disable, MarkAsDeleted (deleting a vanilla object),
 	-- the Disable/Enable refresh after an edit, the Destroy fallback for a type without Destroy --
 	-- so a vanilla object owning one of these would take the server down on a plain hide or delete.
-	-- GameEntity:_fire checks this list; the entity is left untouched (invisible to the toggle).
+	-- EditorEntity:_fire checks this list; the entity is left untouched (invisible to the toggle).
 	EVENT_DENIED_ENTITY_TYPES = {
 		CompareBoolEntity = true,
 		-- Disabling the Conquest gamemode object with CompareBoolEntity already denied died here
@@ -178,7 +193,7 @@ ME_CONFIG = {
 	DEV_DESTROY_SKIP = nil,
 	-- Re-measure knob: true restores destroying component entities their owner also frees (GameObject:Destroy).
 	DESTROY_OWNED_COMPONENTS = false,
-	-- Dev: print one line per Disable/Stop/Enable/Start before GameEntity fires it (type, event,
+	-- Dev: print one line per Disable/Stop/Enable/Start before EditorEntity fires it (type, event,
 	-- instanceId), so a native death on a disable path names the entity type it followed. This is
 	-- how the EVENT_DENIED_ENTITY_TYPES list is extended: flip it with `mapeditor.probe knob`.
 	DEV_EVENT_TRACE = false,

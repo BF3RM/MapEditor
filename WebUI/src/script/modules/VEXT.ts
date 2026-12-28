@@ -57,6 +57,8 @@ export default class VEXTInterface {
 			SetCurrentProjectHeader: signals.setCurrentProjectHeader.emit,
 			SetPrefabs: signals.setPrefabs.emit,
 			SetAssets: (payload: any) => this.SetAssets(payload),
+			SetSounds: (payload: any) =>
+				signals.setSounds.emit(Array.isArray(payload) ? payload : Object.values(payload || {})),
 			AssetResult: (payload: any) => this.AssetResult(payload),
 			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
 			BundleCatalog: (payload: any) => signals.bundleCatalog.emit(payload || {}),
@@ -170,8 +172,10 @@ export default class VEXTInterface {
 	}
 
 	/** The server could not run these commands of ours (ext ClientTransactionManager). */
-	public CommandsFailed(failures: { id: number; type: string; name?: string }[]) {
-		const names = failures.slice(0, 5).map((f) => (f.name ? f.type + ' on ' + f.name : f.type));
+	public CommandsFailed(failures: { id: number; type: string; name?: string; reason?: string }[]) {
+		const names = failures
+			.slice(0, 5)
+			.map((f) => f.type + (f.name ? ' on ' + f.name : '') + (f.reason ? ' (' + f.reason + ')' : ''));
 		if (failures.length > names.length) {
 			names.push(failures.length - names.length + ' more');
 		}

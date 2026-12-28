@@ -48,6 +48,7 @@ function PrefabManager:RegisterEvents()
 	NetEvents:Subscribe('PrefabManager:Place', self, self.OnPlace)
 	NetEvents:Subscribe('PrefabManager:Update', self, self.OnUpdate)
 	NetEvents:Subscribe('PrefabManager:Revert', self, self.OnRevert)
+	NetEvents:Subscribe('PrefabManager:UpdateCopies', self, self.OnUpdateCopies)
 	NetEvents:Subscribe('PrefabManager:Delete', self, self.OnDelete)
 end
 
@@ -172,8 +173,9 @@ end
 -- Definition from live objects
 
 ---Build a definition from the given editor objects. The first object is the pivot.
+---@param p_Pivot LinearTransform|nil another pivot than the first object
 ---@return table|nil data, string|nil err
-function PrefabManager:Capture(p_Guids)
+function PrefabManager:Capture(p_Guids, p_Pivot)
 	local s_Objects = {}
 
 	for _, l_Guid in ipairs(p_Guids or {}) do
@@ -194,7 +196,7 @@ function PrefabManager:Capture(p_Guids)
 		return nil, 'nothing selected'
 	end
 
-	local s_Pivot = s_Objects[1].transform
+	local s_Pivot = p_Pivot or s_Objects[1].transform
 	local s_Members = {}
 
 	for i, l_GO in ipairs(s_Objects) do
@@ -228,6 +230,40 @@ function PrefabManager:InstanceMembers(p_InstanceId)
 	table.sort(s_Out, function(a, b) return (a.prefab.member or 0) < (b.prefab.member or 0) end)
 
 	return s_Out
+end
+
+---Where the pivot of a placed instance is: at member 1, or where member 1 was if that object was deleted.
+---@param p_Members table[] InstanceMembers, not empty
+---@param p_Data table the definition
+---@return LinearTransform
+function PrefabManager:PivotOf(p_Members, p_Data)
+	local s_First = p_Members[1]
+
+	if s_First.prefab.member ~= 1 then
+		for _, l_Member in ipairs(p_Data.members or {}) do
+			if l_Member.member == s_First.prefab.member then
+				local s_Inverse = ToLocal(LinearTransform(), TableToTransform(l_Member.localTransform))
+
+				return ToWorld(s_Inverse, s_First.transform)
+			end
+		end
+	end
+
+	return s_First.transform
+end
+
+---Tell the clients (and so the WebUI) which prefab these objects belong to now.
+---@param p_Objects GameObject[]
+function PrefabManager:BroadcastTags(p_Objects)
+	local s_Tags = {}
+
+	for _, l_GO in ipairs(p_Objects) do
+		s_Tags[#s_Tags + 1] = { guid = tostring(l_GO.guid), prefab = l_GO.prefab }
+	end
+
+	if #s_Tags > 0 then
+		NetEvents:BroadcastLocal('MapEditorClient:PrefabTags', s_Tags)
+	end
 end
 
 ---Every instance id of a prefab currently placed.
@@ -277,14 +313,14 @@ function PrefabManager:Save(p_Name, p_Guids)
 	-- The objects it was captured from ARE an instance of it from now on (member 1 is the pivot),
 	-- so Update/Revert work on them without placing a copy first.
 	local s_InstanceId = tostring(GenerateCustomGuid())
-	local s_Tags = {}
+	local s_Tagged = {}
 
 	for i, l_Guid in ipairs(p_Guids) do
 		local s_GO = GameObjectManager:GetGameObject(tostring(l_Guid):upper())
 
 		if s_GO ~= nil then
 			s_GO.prefab = { name = p_Name, instanceId = s_InstanceId, member = i, version = s_Version }
-			s_Tags[#s_Tags + 1] = { guid = tostring(s_GO.guid), prefab = s_GO.prefab }
+			s_Tagged[#s_Tagged + 1] = s_GO
 		end
 	end
 
@@ -292,9 +328,7 @@ function PrefabManager:Save(p_Name, p_Guids)
 	-- that the source objects became an instance, so selecting them offered no Update/Revert until a
 	-- reload (measured 2026-12-10, tools/e2e/client_prefab_e2e.py). Placements carry their tag in the
 	-- spawn transfer data; the source objects get it here.
-	if #s_Tags > 0 then
-		NetEvents:BroadcastLocal('MapEditorClient:PrefabTags', s_Tags)
-	end
+	self:BroadcastTags(s_Tagged)
 
 	self:Broadcast()
 	m_Logger:Write('Saved prefab ' .. p_Name .. ' v' .. s_Version .. ' (' .. #s_Data.members .. ' members)')
@@ -369,23 +403,29 @@ function PrefabManager:Update(p_InstanceId)
 		s_Guids[#s_Guids + 1] = tostring(l_GO.guid)
 	end
 
-	local s_Data, s_Err = self:Capture(s_Guids)
+	local s_Existing = self:Get(s_Name)
+	local s_Data, s_Err = self:Capture(s_Guids, self:PivotOf(s_Members, s_Existing ~= nil and s_Existing.data or {}))
 
 	if s_Data == nil then
 		return false, s_Err
 	end
 
-	local s_Existing = self:Get(s_Name)
+	-- The members keep their numbers when one was deleted, so that the other copies still match.
+	for i, l_GO in ipairs(s_Members) do
+		s_Data.members[i].member = l_GO.prefab.member
+	end
+
 	local s_Version = (s_Existing ~= nil and (s_Existing.version or 0) or 0) + 1
 
 	if not self:Store(s_Name, s_Data, s_Version) then
 		return false, 'database write failed'
 	end
 
-	for i, l_GO in ipairs(s_Members) do
-		l_GO.prefab = { name = s_Name, instanceId = tostring(p_InstanceId), member = i, version = s_Version }
+	for _, l_GO in ipairs(s_Members) do
+		l_GO.prefab = { name = s_Name, instanceId = tostring(p_InstanceId), member = l_GO.prefab.member, version = s_Version }
 	end
 
+	self:BroadcastTags(s_Members)
 	self:Broadcast()
 
 	return true, s_Version
@@ -402,7 +442,14 @@ function PrefabManager:Revert(p_InstanceId, p_Sender)
 	end
 
 	local s_Name = s_Members[1].prefab.name
-	local s_Pivot = s_Members[1].transform
+	local s_Prefab = self:Get(s_Name)
+
+	-- Before anything is deleted: without a definition nothing could take the place of the members.
+	if s_Prefab == nil then
+		return false, 'no such prefab: ' .. tostring(s_Name)
+	end
+
+	local s_Pivot = self:PivotOf(s_Members, s_Prefab.data)
 	local s_Commands = {}
 
 	for _, l_GO in ipairs(s_Members) do
@@ -423,6 +470,32 @@ function PrefabManager:Revert(p_InstanceId, p_Sender)
 	end
 
 	return true, tostring(p_InstanceId)
+end
+
+---Rebuild every placed instance that is older than the current version of prefab `p_Name`.
+---@return boolean ok, string|number result (error text or the number of instances)
+function PrefabManager:UpdateCopies(p_Name, p_Sender)
+	local s_Prefab = self:Get(p_Name)
+
+	if s_Prefab == nil then
+		return false, 'no such prefab: ' .. tostring(p_Name)
+	end
+
+	local s_Count = 0
+
+	for _, l_InstanceId in ipairs(self:InstancesOf(p_Name)) do
+		if self:InstanceMembers(l_InstanceId)[1].prefab.version ~= s_Prefab.version then
+			local s_Ok, s_Err = self:Revert(l_InstanceId, p_Sender)
+
+			if not s_Ok then
+				return false, s_Err
+			end
+
+			s_Count = s_Count + 1
+		end
+	end
+
+	return true, s_Count
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -461,6 +534,14 @@ function PrefabManager:OnRevert(p_Player, p_InstanceId)
 
 	if not s_Ok then
 		m_Logger:Error('Prefab revert failed: ' .. tostring(s_Result))
+	end
+end
+
+function PrefabManager:OnUpdateCopies(p_Player, p_Name)
+	local s_Ok, s_Result = self:UpdateCopies(p_Name, p_Player ~= nil and p_Player.name or nil)
+
+	if not s_Ok then
+		m_Logger:Error('Prefab copies update failed: ' .. tostring(s_Result))
 	end
 end
 

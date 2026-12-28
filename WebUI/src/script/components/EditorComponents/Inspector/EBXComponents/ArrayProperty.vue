@@ -18,10 +18,11 @@
 					<!-- Component arrays get a per-element Remove (a structural override the ext
 					     applies on this instance's clone). A removed element stays listed, struck
 					     through, until the ext echoes the rebuilt object; Revert lives in Overrides. -->
+					<!-- No Remove on the parts the physics counts by position: the ext refuses it. -->
 					<!-- Gameface draws a native <button> with its own white face, ignoring our colours:
 					     every inspector action is a plain element instead. -->
 					<span
-						v-if="isComponentArray && !networked && !isRemoved(value)"
+						v-if="isComponentArray && !networked && !isRemoved(value) && Number(value.name) > physicsBound"
 						class="comp-remove"
 						title="Remove this component from this instance (recorded as an override; revert from the Overrides panel)"
 						@click.stop="onRemoveComponent(value)"
@@ -100,7 +101,12 @@ import Field from '../../../../types/ebx/Field';
 import Property from './Property.vue';
 import Instance from '@/script/types/ebx/Instance';
 import Reference from '@/script/types/ebx/Reference';
-import { addComponentNode, IStructuralNode, removeComponentNode } from '@/script/modules/StructuralOverrides';
+import {
+	addComponentNode,
+	IStructuralNode,
+	physicsBoundComponents,
+	removeComponentNode
+} from '@/script/modules/StructuralOverrides';
 import { IEditorConfig, signals } from '@/script/modules/Signals';
 
 export default Vue.extend({
@@ -169,6 +175,9 @@ export default Vue.extend({
 			const e: any = (window as any).editor;
 			const sel = e && e.selectionGroup ? e.selectionGroup.selectedGameObjects : [];
 			return sel.some((go: any) => go && go.blueprintCtrRef && go.blueprintCtrRef.typeName === 'VehicleBlueprint');
+		},
+		physicsBound(): number {
+			return physicsBoundComponents(this.instance.fields, this.field.value.length);
 		},
 		runtimeAdds(): IStructuralNode[] {
 			return this.runtimeOps.filter((op: IStructuralNode) => op.op === 'add');
