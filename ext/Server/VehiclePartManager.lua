@@ -399,6 +399,48 @@ function VehiclePartManager:ReadProject(p_HeaderId)
 	return s_Layer
 end
 
+---Adds the project's vehicle parts to an exported project table ({ header, data } -> + vehicleParts), in the
+---shape tools/export_save.py writes. Projects without parts export without the key.
+function VehiclePartManager:AddToExport(p_ProjectSave, p_HeaderId)
+	if p_ProjectSave == nil or not self:CreateTable() then
+		return p_ProjectSave
+	end
+
+	local s_Parts = {}
+
+	for _, l_Row in ipairs(SQL:Query('SELECT blueprint_guid, blueprint_name, data FROM ' .. PROJECT_TABLE ..
+		' WHERE header_id = ? ORDER BY id', p_HeaderId) or {}) do
+		local s_Ok, s_Entry = pcall(function() return json.decode(l_Row.data) end)
+
+		if s_Ok and type(s_Entry) == 'table' then
+			s_Parts[#s_Parts + 1] = { blueprintGuid = l_Row.blueprint_guid, name = l_Row.blueprint_name, data = s_Entry }
+		else
+			m_Logger:Error('parts row for ' .. tostring(l_Row.blueprint_guid) .. ' does not decode')
+		end
+	end
+
+	if #s_Parts > 0 then
+		p_ProjectSave.vehicleParts = s_Parts
+	end
+
+	return p_ProjectSave
+end
+
+---Stores an imported project's vehicle parts (if it has any) under its new header id.
+function VehiclePartManager:ImportInto(p_HeaderId, p_ProjectSave)
+	if type(p_ProjectSave.vehicleParts) ~= 'table' or not self:CreateTable() then
+		return
+	end
+
+	for _, l_Part in ipairs(p_ProjectSave.vehicleParts) do
+		if type(l_Part.data) == 'table' and not SQL:Query('INSERT INTO ' .. PROJECT_TABLE ..
+			' (header_id, blueprint_guid, blueprint_name, data) VALUES (?, ?, ?, ?)',
+			p_HeaderId, l_Part.blueprintGuid, l_Part.name, json.encode(l_Part.data)) then
+			m_Logger:Error('Could not import the parts of ' .. tostring(l_Part.name) .. ': ' .. tostring(SQL:Error()))
+		end
+	end
+end
+
 ---A project is about to load (before its level reload): its parts become the layer now, so each
 ---vehicle partition gets them AT LOAD, before anything is built from it; a partition that stays
 ---mounted is replaced at Level:Loaded (VehicleParts). Clients get the layer in their join handshake
