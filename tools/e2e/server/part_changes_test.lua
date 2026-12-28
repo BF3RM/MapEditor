@@ -97,7 +97,7 @@ assert(SaveAndLoad() == 'A SpawnGameObjectCommand, A DisableGameObjectCommand')
 local _, s_B, s_C = Build()
 s_B:SetTransform(At(15), true)
 s_C:Disable()
-for _ = 1, 2 do
+for l_Save = 1, 2 do
 	local s_Right, s_Save
 	s_Types, _, s_Left, s_Right, s_Save = SaveAndLoad()
 	assert(s_Types == 'A SpawnGameObjectCommand, B SetTransformCommand, C DisableGameObjectCommand', s_Types)
