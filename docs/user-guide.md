@@ -17,7 +17,7 @@ entry or command that does it. Deeper documents are linked where a step has more
   They include local game data and must stay out of source control. Subsequent runs reuse cached builds.
   The script also adds the generated superbundles to `mod.json`; do not commit that change. Releases do not
   include the generated files: the editor then loads bundles from the game's own superbundles.
-- Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily).
+- Join the server, deploy, press **F1**. The first open takes a few seconds (the editor loads lazily). In a vehicle F1 changes the seat, so get out first.
   With the content packs from `prepare_editor.py`, the first join downloads about 2.3 GB from the server, which took
   8 minutes on one machine. Later joins use the cached files.
 
