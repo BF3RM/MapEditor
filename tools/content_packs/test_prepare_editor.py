@@ -27,8 +27,8 @@ class ModJsonTest(unittest.TestCase):
             def names(path):
                 return json.loads((path / 'mod.json').read_text())['Superbundles']
             shells = ['Win32/mapeditor/shells']
-            declare(root, ['mapeditor/old_refs', 'mapeditor/destruction_refs_3'])
-            self.assertEqual(names(root)[1:], ['Win32/mapeditor/old_refs', 'Win32/mapeditor/destruction_refs_3'])
+            declare(root, ['mapeditor/old_refs', 'mapeditor/destruction_refs_xp5_003'])
+            self.assertEqual(names(root)[1:], ['Win32/mapeditor/old_refs', 'Win32/mapeditor/destruction_refs_xp5_003'])
             declare(root, ['mapeditor/mapeditor_slice'], output)
             self.assertEqual(names(output), shells + ['Win32/mapeditor/mapeditor_slice'])
             self.assertEqual(len(names(root)), 3)

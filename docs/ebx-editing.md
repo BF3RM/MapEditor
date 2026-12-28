@@ -1,6 +1,8 @@
 # EBX editing — add/remove components, array mutation, reference picking
 
-Status: **specification + audit.** Nothing here is implemented. Companion to
+Status: **specification + audit**, written before the work began. Since then adding and removing allowed components and
+array elements was built (`EBXManager:ApplyArrayOp`, `COMPONENT_ADD_ALLOWED` in `Config.lua`); check the code before
+taking a "not possible" below as current. Companion to
 `docs/entity-wiring-and-networking.md` (gap analysis G1–G11) and `docs/bake-pipeline.md`.
 
 Goal: Unity-like structural editing in the inspector — add a light to a prefab, delete a component,
@@ -312,6 +314,9 @@ components and 5 `PhysicsPartInfo` entries with `PartComponentIndex 0..4`.
 > **Removing or reordering an element of `components` silently invalidates every
 > `partComponentIndex` past the edit.** A remove-component feature that does not fix these up will
 > mis-assign physics parts, and nothing will report an error.
+>
+> The remove we have does not renumber: it refuses a component up to the last one that
+> `physicsPartInfos` or `partLinks` names (`EBXManager:LastPhysicsComponent`).
 
 **(iv) `runtimeComponentCount` is NOT `#components`.** Corpus-wide: 18 163 equal, **366 unequal**.
 `Objects/Silo_01/Silo_M_01.txt:332-335` has 2 members and `RuntimeComponentCount 1` (the second

@@ -7,7 +7,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import KeyTip from '@/script/components/KeyTip.vue';
 import InfoTopBar from '@/script/components/InfoTopBar.vue';
 

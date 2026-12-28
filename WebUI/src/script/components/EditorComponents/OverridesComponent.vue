@@ -76,10 +76,9 @@ import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
 import { GameObject } from '@/script/types/GameObject';
 import { isPrintable } from '@/script/modules/Utils';
-import { IEBXFieldData } from '@/script/commands/SetEBXFieldCommand';
 import SetEBXFieldCommand from '@/script/commands/SetEBXFieldCommand';
 import ApplyBlueprintOverridesCommand from '@/script/commands/ApplyBlueprintOverridesCommand';
-import { invertStructuralChain, structuralLeaf } from '@/script/modules/StructuralOverrides';
+import { invertStructuralChain, revertValueChain, structuralLeaf } from '@/script/modules/StructuralOverrides';
 
 const REVERT_ICON = require('@/icons/editor/new/revert.svg');
 
@@ -148,6 +147,9 @@ export default class OverridesComponent extends EditorComponent {
 					.map((k) => this.formatVal(v[k]))
 					.join(', ');
 			}
+			if (v.instanceGuid) {
+				return 'instance ' + String(v.instanceGuid).slice(0, 8);
+			}
 			return JSON.stringify(v);
 		}
 		return String(v);
@@ -167,7 +169,7 @@ export default class OverridesComponent extends EditorComponent {
 	}
 
 	// Revert a single field to its blueprint value: re-send the SAME override chain with the
-	// printable leaf set back to its captured oldValue, then drop the local entry.
+	// leaf set back to its captured oldValue, then drop the local entry.
 	onRevert(o: { path: string }) {
 		if (!this.selectedGameObject) return;
 		const stored = this.selectedGameObject.overrides[o.path];
@@ -193,23 +195,16 @@ export default class OverridesComponent extends EditorComponent {
 			return;
 		}
 
-		const revertLeaf = (node: IEBXFieldData): IEBXFieldData => {
-			const clone: IEBXFieldData = { ...node };
-			if (isPrintable(node.type)) {
-				clone.value = (node as any).oldValue;
-			} else {
-				clone.value = revertLeaf(node.value as IEBXFieldData);
-			}
-			return clone;
-		};
-
+		const reverted = revertValueChain(stored, isPrintable);
 		window.editor.execute(
 			new SetEBXFieldCommand({
 				guid: this.selectedGameObject.guid,
 				reference: this.selectedGameObject.originalRef,
-				field: stored.field,
-				type: stored.type,
-				value: revertLeaf(stored.value as IEBXFieldData)
+				field: reverted.field,
+				type: reverted.type,
+				ref: reverted.ref,
+				value: reverted.value,
+				oldValue: reverted.oldValue
 			})
 		);
 

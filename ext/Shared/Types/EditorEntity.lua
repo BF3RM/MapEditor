@@ -1,9 +1,9 @@
----@class GameEntity
-GameEntity = class 'GameEntity'
+---@class EditorEntity
+EditorEntity = class 'EditorEntity'
 
-local m_Logger = Logger("GameEntity", false)
+local m_Logger = Logger("EditorEntity", false)
 
-function GameEntity:__init(arg)
+function EditorEntity:__init(arg)
 	---@type Entity
 	self.entity = arg.entity
 	self.indexInBlueprint = arg.indexInBlueprint
@@ -21,11 +21,11 @@ function GameEntity:__init(arg)
 	self.entity:RegisterDestroyCallback(self, self.OnDestroyed)
 end
 
-function GameEntity:__gc()
+function EditorEntity:__gc()
 	self.entity = nil
 end
 
-function GameEntity:OnDestroyed()
+function EditorEntity:OnDestroyed()
 	self.entity = nil
 
 	-- The instanceId is the entity's address, the next entity can get the same one from now on.
@@ -33,7 +33,7 @@ function GameEntity:OnDestroyed()
 	GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
 end
 
-function GameEntity:GetGameEntityTransferData()
+function EditorEntity:GetGameEntityTransferData()
 	local s_GameEntityTransferData = {
 		indexInBlueprint = self.indexInBlueprint,
 		instanceId = self.instanceId,
@@ -106,7 +106,7 @@ end
 --- name comes from the create hook and is the same thing for entities the hook saw, but a wrapper
 --- built around a found entity (DevHarness) may not carry one. A dead handle throws on typeInfo;
 --- that reads as "not denied" and _fire's own pcall then drops the handle as before.
-function GameEntity:IsEventDenied()
+function EditorEntity:IsEventDenied()
 	if self.entity == nil then
 		return false
 	end
@@ -151,15 +151,15 @@ function GameEntity:IsEventDenied()
 	return false
 end
 
-function GameEntity:Disable()
+function EditorEntity:Disable()
 	_fire(self, { "Disable", "Stop" })
 end
 
-function GameEntity:Enable()
+function EditorEntity:Enable()
 	_fire(self, { "Enable", "Start" })
 end
 
-function GameEntity:Destroy()
+function EditorEntity:Destroy()
 	-- Read self.entity only after establishing it exists: the log line below used to dereference
 	-- it first, so a nil entity threw before the guard on the next line could do anything.
 	if self.entity ~= nil then
@@ -198,7 +198,7 @@ function GameEntity:Destroy()
 	GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
 end
 
-function GameEntity:SetTransform(p_LinearTransform, p_UpdateCollision, p_Enabled)
+function EditorEntity:SetTransform(p_LinearTransform, p_UpdateCollision, p_Enabled)
 	-- TODO: update self.transform
 	local s_Entity = self.entity
 
@@ -253,4 +253,4 @@ function GameEntity:SetTransform(p_LinearTransform, p_UpdateCollision, p_Enabled
 	return true
 end
 
-return GameEntity
+return EditorEntity

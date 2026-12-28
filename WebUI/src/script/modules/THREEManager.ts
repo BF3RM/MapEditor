@@ -13,7 +13,15 @@ import { GIZMO_MODE, LOGLEVEL, WORLD_SPACE } from '@/script/types/Enums';
 import { Blueprint } from '@/script/types/Blueprint';
 import InstanceManager from '@/script/modules/InstanceManager';
 import BoxSelectionWrapper from '@/script/modules/three/BoxSelectionWrapper';
-import { AXES, GizmoHandle, IGizmoView, pickGizmoHandle, snap, snapPosition } from '@/script/modules/GizmoHandles';
+import {
+	AXES,
+	GizmoHandle,
+	IGizmoView,
+	pickGizmoHandle,
+	pickRotateAxis,
+	snap,
+	snapPosition
+} from '@/script/modules/GizmoHandles';
 import { focalPointFor, isLookingAt, nextFocus } from '@/script/modules/FocalPoint';
 import { Intersection } from 'three';
 import { AssetDrag } from '@/script/modules/AssetDrag';
@@ -1298,6 +1306,32 @@ export class THREEManager {
 		if (WEBGL_AVAILABLE || this.miniBrushEnabled) return null;
 		const view = this.gizmoView();
 		return view && pickGizmoHandle(view, { x: e.clientX, y: e.clientY });
+	}
+
+	/**
+	 * A right click on the X, Y or Z ring of the rotate gizmo turns the selection by 90 degrees around that axis,
+	 * with Shift the other way. Returns false when the click is not on a ring: it then starts the free camera.
+	 */
+	public rotateByRightClick(e: MouseEvent): boolean {
+		if (
+			WEBGL_AVAILABLE ||
+			!this.highlightingEnabled ||
+			this.miniBrushEnabled ||
+			editor.terrainBrush.active ||
+			this.isOverUi(e)
+		) {
+			return false;
+		}
+		// Nothing else may be going on with the other mouse buttons.
+		if (this.gizmoDragMode !== null || this.ctrlDragActive || this.orbitActive || this.dollyActive) return false;
+		editor.selectionGroup.updateMatrixWorld(true);
+		this.camera.updateMatrixWorld();
+		const view = this.gizmoView();
+		const axis = view ? pickRotateAxis(view, { x: e.clientX, y: e.clientY }) : -1;
+		if (!view || axis === -1) return false;
+		const { x, y, z } = view.basis[axis];
+		editor.selectionGroup.rotateBy(new THREE.Vector3(x, y, z), e.shiftKey ? -90 : 90);
+		return true;
 	}
 
 	// Tell Lua which handle to draw highlighted (the one under the cursor or being dragged).

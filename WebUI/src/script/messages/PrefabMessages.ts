@@ -41,6 +41,13 @@ export class RevertPrefabMessage extends Message {
 	}
 }
 
+/** Rebuild every placed instance of prefab `name` that is older than its current version. */
+export class UpdatePrefabCopiesMessage extends Message {
+	constructor(public name: string) {
+		super('UpdatePrefabCopiesMessage');
+	}
+}
+
 export class DeletePrefabMessage extends Message {
 	constructor(public name: string) {
 		super('DeletePrefabMessage');

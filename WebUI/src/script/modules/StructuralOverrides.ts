@@ -39,6 +39,14 @@ export function isStructuralNode(node: any): node is IStructuralNode {
 	return !!node && typeof node === 'object' && (node.op === 'add' || node.op === 'remove');
 }
 
+/**
+ * Does this node carry a value of its own? A printable type, a new target of a reference (`ref`), or an enum: its
+ * type is the name of the enum, and its value a number instead of the next node.
+ */
+function isValueNode(node: any, isPrintable: (type: any) => boolean): boolean {
+	return isPrintable(node.type) || node.ref === true || typeof node.value === 'number';
+}
+
 /** Walk a chain to its terminal op node, or null when it ends in a value leaf. */
 export function structuralLeaf(chain: any): IStructuralNode | null {
 	let node = chain;
@@ -70,12 +78,92 @@ export function chainPath(chain: any, isPrintable: (type: any) => boolean): stri
 		if (isStructuralNode(node)) {
 			return parts.join('.') + structuralSuffix(node);
 		}
-		if (isPrintable(node.type) || node.ref === true) {
+		if (isValueNode(node, isPrintable)) {
 			break;
 		}
 		node = node.value;
 	}
 	return parts.join('.');
+}
+
+/**
+ * The changes of an object by path, as the page keeps them. The ext sends a list, or a map whose keys start with a dot;
+ * the dot has to go, or a change that came back from a respawn or a load is not found by its path.
+ */
+export function overridesByPath<T>(
+	overrides: { [path: string]: T } | T[] | null | undefined,
+	isPrintable: (type: any) => boolean
+): { [path: string]: T } {
+	const out: { [path: string]: T } = {};
+	if (Array.isArray(overrides)) {
+		for (const o of overrides) {
+			out[chainPath(o, isPrintable)] = o;
+		}
+	} else {
+		for (const [path, o] of Object.entries(overrides || {})) {
+			out[path.replace(/^\./, '')] = o;
+		}
+	}
+	return out;
+}
+
+/**
+ * The node a value chain ends in: one with a value (an enum too), or one that points a field at another
+ * instance (`ref`, value = {partitionGuid, instanceGuid}). null for a chain that has neither.
+ */
+export function valueLeaf(chain: any, isPrintable: (type: any) => boolean): any {
+	let node = chain;
+	let guard = 0;
+	while (node && typeof node === 'object' && guard++ < 64) {
+		if (isValueNode(node, isPrintable)) {
+			return node;
+		}
+		node = node.value;
+	}
+	return null;
+}
+
+/** Do both {partitionGuid, instanceGuid} name the same instance? The partition may be left zero, the instance never. */
+export function sameReference(a: any, b: any): boolean {
+	return !!a && !!b && String(a.instanceGuid).toUpperCase() === String(b.instanceGuid).toUpperCase();
+}
+
+/** The same chain with its leaf set back to the value it had before the edit. */
+export function revertValueChain(node: any, isPrintable: (type: any) => boolean): any {
+	if (!node || typeof node !== 'object') {
+		return node;
+	}
+	if (isValueNode(node, isPrintable)) {
+		return { ...node, value: node.oldValue };
+	}
+	return { ...node, value: revertValueChain(node.value, isPrintable) };
+}
+
+/**
+ * Put one override chain into the tree that the inspector reads: field -> field -> value. What is not a value of
+ * its own is parked on the node of its field: structural ops of an array under `__ops`, the new target of a
+ * reference under `__ref`.
+ */
+export function mergeOverride(out: any, override: any, isPrintable: (type: any) => boolean): void {
+	if (!override || typeof override !== 'object') {
+		return;
+	}
+	const special = isStructuralNode(override) || override.ref === true;
+	if (!special && isValueNode(override, isPrintable)) {
+		out[override.field] = override.value;
+		return;
+	}
+	if (!out[override.field] || typeof out[override.field] !== 'object') {
+		out[override.field] = {};
+	}
+	const node = out[override.field];
+	if (isStructuralNode(override)) {
+		node.__ops = [...(node.__ops || []), override];
+	} else if (override.ref === true) {
+		node.__ref = override.value;
+	} else {
+		mergeOverride(node, override.value, isPrintable);
+	}
 }
 
 /** The same chain with its op node's `revert` flag toggled (undo of an add/remove, redo of an undo). */
@@ -133,4 +221,21 @@ export function describeStructural(node: IStructuralNode): { label: string; newV
 	}
 	const short = String(node.guid || '').slice(0, 8);
 	return { label: `${node.field} − ${short}`, oldValue: 'present', newValue: 'removed' };
+}
+
+/**
+ * How many components, counted from the first, the physics of this instance names by POSITION
+ * (physicsPartInfos[].partComponentIndex, from 0). Removing one of those would turn the parts after it into
+ * other parts, and the ext refuses it. `fields` are the parsed fields of the instance that owns the array.
+ */
+export function physicsBoundComponents(fields: any, componentCount: number): number {
+	const parts = fields && fields.physicsPartInfos && fields.physicsPartInfos.value;
+	let bound = 0;
+	for (const part of Array.isArray(parts) ? parts : []) {
+		const index = part && part.value && part.value.partComponentIndex && part.value.partComponentIndex.value;
+		if (typeof index === 'number' && index < componentCount) {
+			bound = Math.max(bound, index + 1);
+		}
+	}
+	return bound;
 }

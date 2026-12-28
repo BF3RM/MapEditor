@@ -67,6 +67,7 @@ export class VEXTemulator {
 		this.messages.PlacePrefabMessage = this.ListPrefabsMessage.bind(this);
 		this.messages.UpdatePrefabMessage = this.UpdatePrefabMessage.bind(this);
 		this.messages.RevertPrefabMessage = this.ListPrefabsMessage.bind(this);
+		this.messages.UpdatePrefabCopiesMessage = this.ListPrefabsMessage.bind(this);
 		this.messages.DeletePrefabMessage = this.DeletePrefabMessage.bind(this);
 		// Editor-authored assets: an in-memory stand-in for the server's AssetManager (recipes only;
 		// nothing is built or placed standalone). Every change answers with the changed recipe.
@@ -80,6 +81,14 @@ export class VEXTemulator {
 			payload: { ok: true, result: 'placed (standalone: nothing to build)' }
 		});
 		this.messages.ListAssetsMessage = this.ListAssetsMessage.bind(this);
+		this.messages.ListSoundsMessage = () => ({
+			type: 'SetSounds',
+			payload: ['Rain/WaterDrip_01', 'Rain/WaterDrip_02', 'Fire/Fire_Medium'].map((name) => ({
+				name: 'Sound/Levels/Shared/' + name,
+				partitionGuid: VEXTemulator.Guid(),
+				instanceGuid: VEXTemulator.Guid()
+			}))
+		});
 
 		this.events = {};
 		this.events.UIReloaded = this.UIReloaded;

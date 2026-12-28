@@ -109,7 +109,9 @@ export default class Field<Type> {
 	}
 
 	static fromJSON<Type>(name: string, json: EBX.JSON.Field<Type>): Field<Type> {
-		return new Field(normalizeFieldName(name), json.$type, parseValue(json), json.$enumValue);
+		// The server cannot always name the value of an enum ($enumValue); $enum is always there.
+		const enumValue = json.$enumValue === undefined && json.$enum ? '' : json.$enumValue;
+		return new Field(normalizeFieldName(name), json.$type, parseValue(json), enumValue);
 	}
 
 	setValue(newValue: any) {

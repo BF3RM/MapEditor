@@ -7,7 +7,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import { VIEW } from '../../types/Enums';
 import { signals } from '@/script/modules/Signals';
 import EditorView from '@/script/components/Views/EditorView.vue';

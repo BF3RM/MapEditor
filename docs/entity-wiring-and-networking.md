@@ -157,7 +157,7 @@ Level-**global** across world parts, not per-blueprint. Disjoint ranges observed
 | Vanilla delete | `LevelInjector` | `excluded = true` on the ROD |
 | Serializer | `ext/Server/PartitionSerializer.lua` | **does** inline connection structs; `source`/`target` become `$ref` typed `"DataContainer"` (declared type, not concrete) |
 | Inspector | `ArrayProperty.vue` | connection arrays are **collapsed by default, not hidden** |
-| Destroy | `GameObject:Destroy` | calls `Disable()` on entities; `GameEntity:Destroy` has **zero callers** |
+| Destroy | `GameObject:Destroy` | calls `Disable()` on entities; `EditorEntity:Destroy` has **zero callers** |
 
 ---
 
@@ -167,7 +167,7 @@ Level-**global** across world parts, not per-blueprint. Disjoint ranges observed
 |---|---|---|---|
 | **G1** | **Level-bus connections are never authored.** `CreateWorldParts` builds a `WorldPartData` with only `objects`; spawning wires the new bus into nothing. | Spawn a CapturePointPrefab / vehicle spawner / MCOM: it renders, internal wiring works, but the game mode never sees it. Flags never capture, spawners never spawn. | **High** |
 | **G2** | **Clone respawn drops the network id.** Any EBX edit re-instantiates with `networked = false`, client-only. `CapturePointPrefab` is `NeedNetworkId True`. | Edit one field on a networked object → client renders a local non-networked copy while the server still owns the real one. Ghost doubles / non-interactive objects. | **High** |
-| **G3** | **Entities are disabled, never destroyed.** `GameEntity:Destroy` is dead code. Each debounced re-instantiation leaks an entity bus. **Disabling is deliberate: destroying a VANILLA entity crashes the game** — that constraint is why the code is the way it is, and any fix must preserve it (see §4.1). | Long editing sessions degrade; deleted custom objects still occupy their bus. | **High, but constrained** |
+| **G3** | **Entities are disabled, never destroyed.** `EditorEntity:Destroy` is dead code. Each debounced re-instantiation leaks an entity bus. **Disabling is deliberate: destroying a VANILLA entity crashes the game** — that constraint is why the code is the way it is, and any fix must preserve it (see §4.1). | Long editing sessions degrade; deleted custom objects still occupy their bus. | **High, but constrained** |
 | **G4** | **Deleting a wired vanilla object leaves dangling connections** (`excluded = true` on a ROD that is a connection endpoint). | Game-mode logic still holds connections to a deleted object. Consequence unverified. | **Med** (uncertain) |
 | **G5** | **Connections cannot be authored.** `EBXManager:SetField` has no array append/remove; endpoints serialize as `$ref` typed `"DataContainer"`. | You can see connections and edit a raw `sourceFieldId`, but cannot add/remove/repoint one — so G1 has no manual workaround. | **Med** |
 | **G6** | **Field-id hashes shown raw.** No hash→name table. | Rows read `SourceFieldId 838548383` instead of `Geometry`. | **Med** |
@@ -199,7 +199,7 @@ Ordered by value / effort. Each item names the function to change.
 ### 4.1 G3 in detail — why entities are only disabled
 
 **Destroying a vanilla entity crashes the game.** That is the reason `GameObject:Destroy` calls
-`l_GameEntity:Disable()` and why `GameEntity:Destroy` has no callers. It is a deliberate constraint,
+`l_GameEntity:Disable()` and why `EditorEntity:Destroy` has no callers. It is a deliberate constraint,
 not an oversight, and it must survive any fix. `GameObject:Destroy` already refuses vanilla objects
 outright (`"Cant destroy vanilla object, use disable instead"`), so the guard exists at the object
 level — the entity-level call was simply never made safe.
@@ -214,7 +214,7 @@ fix must be sure it is destroying only entities *we* created via `CreateEntities
 entities the level shipped with.
 
 Suggested approach (unverified — probe before shipping):
-- Tag entities created by our own spawns (e.g. a flag on `GameEntity` set in the create hook when
+- Tag entities created by our own spawns (e.g. a flag on `EditorEntity` set in the create hook when
   `s_PendingCustomBlueprintInfo ~= nil`), and destroy **only** those.
 - Keep `Disable()` for everything else, unconditionally.
 - Test specifically: repeatedly edit a *vanilla* object (which becomes `Custom` after the first
@@ -261,7 +261,7 @@ Suggested approach (unverified — probe before shipping):
 - `ArrayProperty.vue` **collapses, does not hide** connection arrays.
 - `PartitionSerializer` **does** inline connection structs; `MAX_DEPTH = 24` is irrelevant (they sit
   at depth 1). It loses the concrete endpoint type, not the data.
-- `GameEntity:Destroy` has no callers.
+- `EditorEntity:Destroy` has no callers.
 - **Destroying a vanilla entity crashes the game** (maintainer knowledge, learned the hard way).
   This is why entities are only ever `Disable()`d — see §4.1. Not something to "fix" naively.
 

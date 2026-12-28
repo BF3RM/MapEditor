@@ -37,7 +37,7 @@
 // original Chromium layout. The three "filler" regions (viewport, inspector, the
 // top row) keep flex:1; only the fixed panels take a reactive flex-basis that the
 // draggable dividers adjust -- so resizing never breaks the flex model.
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import ViewportComponent from '@/script/components/EditorComponents/ViewportComponent.vue';
 import InspectorComponent from '@/script/components/EditorComponents/Inspector/InspectorComponent.vue';
 import HistoryComponent from '@/script/components/EditorComponents/HistoryComponent.vue';

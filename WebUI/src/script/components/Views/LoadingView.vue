@@ -12,7 +12,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import InfoTopBar from '@/script/components/InfoTopBar.vue';
 import { signals } from '@/script/modules/Signals';
 
