@@ -21,7 +21,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from '@vue/composition-api';
+import { defineComponent } from 'vue';
 import EditorToolbar from '../EditorComponents/EditorToolbar.vue';
 import TerrainToolbar from '../EditorComponents/TerrainToolbar.vue';
 import GoldenLayoutHolder from '@/script/components/GoldenLayoutHolder.vue';

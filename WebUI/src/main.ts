@@ -66,6 +66,8 @@ document.addEventListener('mousedown', (e: MouseEvent) => {
 	// Ctrl+RMB (axis drag) and Alt+RMB (dolly zoom) are handled in THREEManager, not
 	// freecam.
 	if (e.button === 2 && !e.ctrlKey && !e.altKey && (window as any).vext) {
+		// On a ring of the rotate gizmo the click turns the selection instead.
+		if (window.editor.threeManager.rotateByRightClick(e)) return;
 		(window as any).vext.SendEvent('EnableFreeCamMovement');
 	}
 });

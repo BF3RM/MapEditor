@@ -4,6 +4,7 @@ import { Guid } from '@/script/types/Guid';
 
 import { GameObject } from '@/script/types/GameObject';
 import { EDITOR_MODE, GIZMO_MODE, VIEW, WORLD_SPACE } from '@/script/types/Enums';
+import { ILoadedSound } from '@/script/modules/SoundAssets';
 
 export const signals = {
 	editor: {
@@ -97,6 +98,8 @@ export const signals = {
 	setEditorConfig: new Signal<(config: IEditorConfig) => void>(),
 	// Editor-authored blueprint assets (ext AssetManager): recipes pushed on join and on every change.
 	setAssets: new Signal<(payload: IAssetsPayload) => void>(),
+	// The sounds that are loaded in the level (ext InstanceParser:GetLoadedSounds).
+	setSounds: new Signal<(sounds: ILoadedSound[]) => void>(),
 	// The server's verdict on one asset operation.
 	assetResult: new Signal<(result: { ok: boolean; result: any }) => void>(),
 	// The server's answer to a vehicle-part edit or describe (ext VehiclePartManager).

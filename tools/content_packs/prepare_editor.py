@@ -18,7 +18,7 @@ import project_content
 TYPES = "PrefabBlueprint,EffectBlueprint,ObjectBlueprint,SpatialPrefabBlueprint,VehicleBlueprint,SoldierBlueprint"
 
 # What this script builds (.gitignore): never in the committed mod.json.
-GENERATED = re.compile(r'Win32/mapeditor/(\w+_refs(_\d+)?|mapeditor_slice)$')
+GENERATED = re.compile(r'Win32/mapeditor/(\w+_refs(_\w+)?|mapeditor_slice)$')
 
 
 def index(root, packs, game, cmd):
@@ -77,6 +77,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--shared-bundles', help='comma-separated guaranteed gameplay bundles')
     parser.add_argument('--project-output', type=Path, help='separate directory for provider-specific bundles')
+    parser.add_argument('--expansions', default=os.getenv('MAPEDITOR_EXPANSIONS', ''),
+                        help='comma-separated expansion levels (xp5_003) to copy, so that they can be mounted together with '
+                             'a level that has the same destructible buildings. Every player downloads each copy once '
+                             '(77 to 148 MB). Copies built before are kept; "none" removes them')
     args = parser.parse_args()
     if bool(args.shared_bundles) != bool(args.project_output):
         parser.error('--shared-bundles and --project-output must be used together')
@@ -94,9 +98,10 @@ def main():
         shared = args.shared_bundles.split(',') if args.shared_bundles else ()
         project_content.prepare(root, game, shared, args.project_output)
         # The content build keeps non-CAS DLC chunks and their bundle metadata.
-        destruction.prepare(args.project_output or root, game, build_refs.rime_command(level.content_rime()))
+        expansions = [name.strip().lower() for name in args.expansions.split(',') if name.strip()]
+        copies = destruction.prepare(args.project_output or root, game, build_refs.rime_command(level.content_rime()), expansions)
         slice_mount = content_mod.names(project_content.NAME)[1]
-        declare(root, [m for m in refs if m] + [slice_mount, *destruction.MOUNTS], args.project_output)
+        declare(root, [m for m in refs if m] + [slice_mount, *copies], args.project_output)
 
 
 if __name__ == "__main__":

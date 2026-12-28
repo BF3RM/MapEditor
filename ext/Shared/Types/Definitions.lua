@@ -23,6 +23,7 @@
 ---@field parentData table|nil
 ---@field originalRef table|nil
 ---@field overrides table|nil
+---@field changedFields string[]|nil what the author changed on a part of a placed prefab: transform, name, isEnabled, isSelectable
 
 ---@class ProjectSave
 ---@field header ProjectHeader

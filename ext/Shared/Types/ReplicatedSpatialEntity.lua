@@ -76,7 +76,7 @@ function ReplicatedSpatialEntity:Update(p_Transform, p_Aabb)
 	end
 end
 
---- Same shape GameEntity produces, so the WebUI treats it as an ordinary spatial entity.
+--- Same shape EditorEntity produces, so the WebUI treats it as an ordinary spatial entity.
 function ReplicatedSpatialEntity:GetGameEntityTransferData()
 	return {
 		indexInBlueprint = self.indexInBlueprint,
