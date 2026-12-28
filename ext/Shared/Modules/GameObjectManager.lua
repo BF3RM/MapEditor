@@ -601,17 +601,56 @@ local PLACEHOLDER_NAME_PATTERNS = {
 	'flagconquest',
 }
 
----A level's own top-level GROUP prefab ("Levels/MP_001/Buildings"), as opposed to a prop inside
----one ("Levels/MP_001/Props/MP001_Stair_Custom/...").
+---A level's own GROUP ("Levels/MP_001/Buildings"), as opposed to a prop ("Levels/MP_001/Props/...").
 ---
----Spawning a group means instantiating every building, road or tree in the map a second time.
----Levels/MP_001/Buildings took the CLIENT down, and it is the best explanation for the "your game
----has run out of memory" exit seen while spawning at random: this is one click in the blueprint
----browser, and the level groups sit right at the top of the list.
----
----Depth is the discriminator, not a name list: every level has these groups under its own name, so
----matching "levels/<level>/<group>" covers maps this build has never seen. Props live deeper and
----spawn fine.
+---Spawning a group means instantiating every building, road or tree in it a second time.
+---Levels/MP_001/Buildings (317 objects) took the CLIENT down, and it is one click in the blueprint browser.
+---Small groups are fine: Levels/MP_001/PolesAndWires and Levels/MP_001/PreDestruction (under 20 objects)
+---spawned in the same run (tools/e2e/spawn_sweep_e2e.py). So neither the name nor the type alone decides, the
+---size does. Nothing between 20 and 317 objects was measured: the limit is just under the one that is known to crash.
+local LEVEL_GROUP_TYPES = { WorldPartData = true, SubWorldData = true, LevelData = true }
+local MAX_LEVEL_GROUP_OBJECTS = 300
+
+---The objects of a level group, those of the groups inside it included.
+local function CountGroupObjects(p_Group)
+	local s_Count = 0
+
+	for _, l_Object in pairs(_G[p_Group.typeInfo.name](p_Group).objects) do
+		s_Count = s_Count + 1
+
+		-- Null entries are legal in a Frostbite object array.
+		if l_Object ~= nil and l_Object:Is("ReferenceObjectData") then
+			local s_Blueprint = ReferenceObjectData(l_Object).blueprint
+
+			if s_Blueprint ~= nil and not s_Blueprint.isLazyLoaded and LEVEL_GROUP_TYPES[s_Blueprint.typeInfo.name] then
+				s_Count = s_Count + CountGroupObjects(s_Blueprint)
+			end
+		end
+	end
+
+	return s_Count
+end
+
+---Why a blueprint must not be placed: it is a group of a level that is too big (see above).
+---@param p_PartitionGuid string|Guid
+---@param p_InstanceGuid string|Guid
+---@return string|nil reason
+function GameObjectManager:LevelGroupReason(p_PartitionGuid, p_InstanceGuid)
+	local s_Blueprint = ResourceManager:FindInstanceByGuid(Guid(tostring(p_PartitionGuid)), Guid(tostring(p_InstanceGuid)))
+
+	if s_Blueprint == nil or not LEVEL_GROUP_TYPES[s_Blueprint.typeInfo.name] then
+		return nil
+	end
+
+	local s_Count = CountGroupObjects(s_Blueprint)
+
+	if s_Count < MAX_LEVEL_GROUP_OBJECTS then
+		return nil
+	end
+
+	return _G[s_Blueprint.typeInfo.name](s_Blueprint).name .. " is a whole group of a level with " .. s_Count ..
+		" objects, a second one can crash the game. Place the objects you need one by one"
+end
 
 ---@param p_Name string blueprint name
 ---@return boolean
