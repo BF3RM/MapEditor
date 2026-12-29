@@ -362,9 +362,10 @@ function NetworkedPrefabs:Take(p_GameEntity, p_Bus)
 		return false
 	end
 
-	-- Now, because the server can move it before its object is there.
+	-- Now, because the server can move it before its object is there. In a listen server the game made it with the reference of
+	-- the server part, which can be at another place than the one here.
 	if p_GameEntity.entity:Is('SpatialEntity') then
-		p_GameEntity:SetSpatial(SpatialEntity(p_GameEntity.entity), s_Place.reference.blueprintTransform)
+		p_GameEntity:SetSpatial(SpatialEntity(p_GameEntity.entity), ReferenceObjectData(s_Reference).blueprintTransform)
 	end
 
 	table.insert(self.m_Received, { gameEntity = p_GameEntity, place = s_Place })

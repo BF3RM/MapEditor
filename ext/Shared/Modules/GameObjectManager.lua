@@ -2101,6 +2101,8 @@ function GameObjectManager:RegisterInstanceClone(p_Guid, p_CloneDC, p_Copies, p_
 		copies = p_Copies,
 		originalRef = p_OriginalRefTable,
 		vanillaRef = p_VanillaRef or (s_Existing ~= nil and s_Existing.vanillaRef or nil),
+		-- The server part of a listen server can take the clone out later (ReinstantiateFromClone).
+		wasInPartition = p_CloneDC.partition ~= nil,
 	}
 end
 
@@ -2140,6 +2142,13 @@ function GameObjectManager:ReinstantiateFromClone(p_Guid, p_CloneDC, p_Variation
 	if s_GameObject == nil then
 		m_Logger:Error('ReinstantiateFromClone: object ' .. tostring(p_Guid) .. ' does not exist')
 		return false
+	end
+
+	-- In a listen server the server part can already have replaced this clone in the partition, and its objects get their
+	-- collision from there. The client part gets the same change next, which makes the object again.
+	if self.m_InstanceClones[tostring(p_Guid)].wasInPartition and p_CloneDC.partition == nil then
+		s_GameObject.variation = p_Variation or s_GameObject.variation
+		return true
 	end
 
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
