@@ -70,6 +70,10 @@ export default class InstanceManager {
 	}
 
 	AddFromSpatialEntity(entity: SpatialGameEntity) {
+		if (entity.deleted) {
+			return;
+		}
+
 		if (this.entityIds.includes(entity.instanceId)) {
 			console.error('Entity with id ' + entity.instanceId + ' already exists');
 			return;
