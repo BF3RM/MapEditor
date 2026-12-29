@@ -49,7 +49,7 @@
 				label="Scale"
 				:hideLabel="hideLabel"
 				:value="value.scale"
-				:min="0.01"
+				:leastSize="0.01"
 				:step="0.014"
 				@input="onChangeScale"
 				@blur="$emit('blur')"

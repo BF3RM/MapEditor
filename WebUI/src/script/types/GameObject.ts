@@ -4,7 +4,7 @@ import { Guid } from '@/script/types/Guid';
 import { CtrRef } from '@/script/types/CtrRef';
 import { GameObjectParentData } from '@/script/types/GameObjectParentData';
 import { GameEntityData } from '@/script/types/GameEntityData';
-import { LinearTransform } from '@/script/types/primitives/LinearTransform';
+import { decompose, LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { signals } from '@/script/modules/Signals';
 import * as THREE from 'three';
 import { IGameEntity } from '@/script/interfaces/IGameEntity';
@@ -95,10 +95,11 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		if (this.parent) {
 			const parentWorldInverse = new THREE.Matrix4().copy(this.parent.matrixWorld).invert();
 			return new LinearTransform().setFromMatrix(
-				new THREE.Matrix4().multiplyMatrices(parentWorldInverse, this.matrixWorld)
+				new THREE.Matrix4().multiplyMatrices(parentWorldInverse, this.matrixWorld),
+				this.scale
 			);
 		} else {
-			return new LinearTransform().setFromMatrix(this.matrixWorld);
+			return this.getLinearTransform();
 		}
 	}
 
@@ -288,7 +289,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	 */
 	public updateChildrenMatrices(updateTransform: boolean) {
 		if (updateTransform) {
-			this.transform = new LinearTransform().setFromMatrix(this.matrixWorld);
+			this.transform = this.getLinearTransform();
 		}
 
 		for (const child of this.children) {
@@ -311,7 +312,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			worldMatrix.multiplyMatrices(parentWorldInverse, worldMatrix);
 		}
 
-		worldMatrix.decompose(this.position, this.quaternion, this.scale);
+		decompose(worldMatrix, this.position, this.quaternion, this.scale);
 		this.updateMatrix(); // Matrix will be updated in next render call.
 		this.updateMatrixWorld(true);
 		// Update matrices of spatial entities and update gameobjects' transforms if it's not
@@ -319,6 +320,12 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		editor.threeManager.nextFrame(() => {
 			this.updateChildrenMatrices(updateTransform);
 		});
+	}
+
+	/** THREE calls this when the object gets a parent. Its own version always puts the negative scale on X. */
+	public applyMatrix4(matrix: THREE.Matrix4) {
+		this.matrix.premultiply(matrix);
+		decompose(this.matrix, this.position, this.quaternion, this.scale);
 	}
 
 	public setTransform(linearTransform: LinearTransform) {
@@ -392,7 +399,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	public getLinearTransform() {
-		new LinearTransform().setFromMatrix(this.matrixWorld);
+		return new LinearTransform().setFromMatrix(this.matrixWorld, this.scale);
 	}
 
 	set raycastEnabled(value: boolean) {

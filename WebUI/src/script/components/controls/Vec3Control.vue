@@ -13,7 +13,7 @@
 			:hideLabel="hideLabel"
 			:value="local.x"
 			:step="step"
-			:min="min"
+			:leastSize="leastSize"
 			@input="onChangeValue('x', $event)"
 			@blur="$emit('blur')"
 			@dragstart="$emit('dragstart')"
@@ -27,7 +27,7 @@
 			:hideLabel="hideLabel"
 			:value="local.y"
 			:step="step"
-			:min="min"
+			:leastSize="leastSize"
 			@input="onChangeValue('y', $event)"
 			@blur="$emit('blur')"
 			@dragstart="$emit('dragstart')"
@@ -41,7 +41,7 @@
 			:hideLabel="hideLabel"
 			:value="local.z"
 			:step="step"
-			:min="min"
+			:leastSize="leastSize"
 			@input="onChangeValue('z', $event)"
 			@blur="$emit('blur')"
 			@dragstart="$emit('dragstart')"
@@ -76,7 +76,7 @@ export default defineComponent({
             type: Object as () => Vec3,
             required: true
         },
-        min: {
+        leastSize: {
             type: Number,
             required: false
         },

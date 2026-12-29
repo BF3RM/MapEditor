@@ -41,7 +41,7 @@ export class SelectionGroup extends THREE.Object3D {
 				// their moves were silently dropped.
 				continue; // No position change for this object
 			}
-			const transform = new LinearTransform().setFromMatrix(gameObject.matrixWorld);
+			const transform = gameObject.getLinearTransform();
 			if (moveVehicle(gameObject, transform)) continue;
 			const command = new SetTransformCommand(
 				new GameObjectTransferData({
@@ -52,6 +52,8 @@ export class SelectionGroup extends THREE.Object3D {
 				transform
 			);
 			commands.push(command);
+			// The next change starts here, also when the server has not answered yet.
+			gameObject.transform = transform;
 		}
 
 		if (commands.length === 0) {
@@ -83,7 +85,16 @@ export class SelectionGroup extends THREE.Object3D {
 			THREE.MathUtils.degToRad(degrees)
 		);
 		this.quaternion.premultiply(delta).normalize();
+		this.commitMove();
+	}
 
+	/** Mirrors the selection along an axis of the first selected object, which stays in its place. */
+	public mirror(axis: 'x' | 'y' | 'z') {
+		this.scale[axis] *= -1;
+		this.commitMove();
+	}
+
+	private commitMove() {
 		this.onClientOnlyMove();
 		editor.editorCore.RequestUpdate();
 		this.onClientOnlyMoveEnd();
@@ -109,23 +120,28 @@ export class SelectionGroup extends THREE.Object3D {
 		const childLocal = new THREE.Matrix4();
 		const childLocalNew = new THREE.Matrix4();
 		const childWorldNew = new THREE.Matrix4();
+		// Negative on the axes that got another sign.
+		const signChange = this.scale.clone().multiply(this.transform.scale);
 
 		for (const go of this.selectedGameObjects) {
 			go.updateMatrixWorld(true);
 			childLocal.multiplyMatrices(go.matrixWorld, selectionOldMatrixInverse); // calculates go's matrix relative to selection group
 			childLocalNew.multiplyMatrices(transformMatrix, childLocal); // calculates go's new matrix with transformation matrix
 			childWorldNew.multiplyMatrices(childLocalNew, selectionGroupWorld); // local to world transform
+			go.scale.multiply(signChange);
 			go.setWorldMatrix(childWorldNew, false);
 			go.updateMatrixWorld(true);
 			signals.objectChanged.emit(go, 'transform', go.transform);
 		}
 		// Save new matrix.
-		this.transform = new LinearTransform().setFromMatrix(selectionGroupWorldNew);
+		this.transform = new LinearTransform().setFromMatrix(selectionGroupWorldNew, this.scale);
 	}
 
-	public setMatrix(matrix: THREE.Matrix4) {
-		this.transform = new LinearTransform().setFromMatrix(matrix);
-		matrix.decompose(this.position, this.quaternion, this.scale);
+	public followObject(gameObject: GameObject) {
+		this.transform = gameObject.getLinearTransform();
+		this.position.copy(this.transform.position);
+		this.quaternion.copy(this.transform.rotation);
+		this.scale.copy(this.transform.scale);
 		this.updateMatrix();
 		editor.threeManager.nextFrame(() => signals.selectionGroupChanged.emit(this, 'transform', this.transform));
 	}
@@ -139,7 +155,7 @@ export class SelectionGroup extends THREE.Object3D {
 
 	public RefreshTransform(): void {
 		if (this.selectedGameObjects.length !== 0) {
-			this.setMatrix(this.selectedGameObjects[0].matrixWorld);
+			this.followObject(this.selectedGameObjects[0]);
 		}
 	}
 
@@ -180,7 +196,7 @@ export class SelectionGroup extends THREE.Object3D {
 
 		// The first object is the pivot, so the group has its transform.
 		if (this.selectedGameObjects.length === 0) {
-			this.setMatrix(gameObject.matrixWorld);
+			this.followObject(gameObject);
 		}
 		this.selectedGameObjects.push(gameObject);
 		gameObject.onSelect();

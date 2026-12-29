@@ -24,6 +24,8 @@ function ServerTransactionManager:RegisterVars()
 	self.m_QueueDelay = 0
 	self.m_Queue = {}
 	self.m_Transactions = {}
+	-- The last transaction that did more than move an object.
+	self.m_LastChange = 0
 	-- Who sent the last command that ran.
 	self.m_LastSender = nil
 	self.m_PlayersReady = {}
@@ -400,6 +402,8 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 		-- this, one bad edit -- a field name the engine type does not have -- raised out of here, the
 		-- remaining commands of the batch were never run, and the client was never told.
 		local s_Called, s_CommandActionResult, s_CARResponseType, s_Reason = true, nil, CARResponseType.Failure, nil
+		local s_GameObject = GameObjectManager:GetGameObject((l_Command.gameObjectTransferData or {}).guid)
+		local s_Origin = s_GameObject and s_GameObject.origin
 
 		-- An object inside one that the load left out is left out with it.
 		if l_Command.sender ~= 'LoadingSaveFile' or not LeftOutObjects:AddInside(l_Command.guid) then
@@ -433,6 +437,11 @@ function ServerTransactionManager:_executeCommands(p_Commands, p_UpdatePass)
 			-- requested a resync, and that resync's LoadingComplete closed its open editor (2026-12-16,
 			-- the editor check's apply-to-blueprint step). `false` keeps the count with no object to resend.
 			table.insert(self.m_Transactions, s_GameObjectTransferData ~= nil and s_GameObjectTransferData.guid or false)
+
+			-- The first move of a part of a placed prefab makes it an object of its own.
+			if l_Command.type ~= CommandActionType.SetTransformCommand or s_GameObjectTransferData.origin ~= s_Origin then
+				self.m_LastChange = #self.m_Transactions
+			end
 		elseif s_CARResponseType == CARResponseType.Queue then
 			m_Logger:Write("Queued command: " .. l_Command.type)
 			table.insert(self.m_Queue, l_Command)

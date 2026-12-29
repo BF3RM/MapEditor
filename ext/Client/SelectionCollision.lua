@@ -6,7 +6,7 @@ SelectionCollision = class 'SelectionCollision'
 local COLOR = Vec4(0.1, 1.0, 0.4, 1.0)
 
 function SelectionCollision:__init()
-	-- What the last frame drew, by the entity of the object: { entity, lines }, or {} for one without a collision.
+	-- What the last frame drew, by the entity of the object. One without a collision has no lines.
 	self.m_Drawn = {}
 end
 
@@ -19,7 +19,15 @@ local function FindVehicle(p_NetworkId)
 	end
 end
 
----The lines are in the axes of the entity and already have the scale of the collision, so they are made once.
+---The lines already have the scale of the collision, which is negative on the left axis for each mirrored place.
+local function WithoutScale(p_Place)
+	local s_Side = p_Place.left:Cross(p_Place.up):Dot(p_Place.forward) < 0 and -1 or 1
+
+	return LinearTransform(p_Place.left:Normalize() * s_Side, p_Place.up:Normalize(), p_Place.forward:Normalize(),
+		p_Place.trans)
+end
+
+---The lines are in the axes of the entity and already have the scale of the collision, so they are made once for each spawn.
 ---@return table|nil nothing for an entity that is not on the client, no lines for one without a collision
 local function Create(p_GameEntity)
 	local s_Entity = p_GameEntity.entity
@@ -34,7 +42,11 @@ local function Create(p_GameEntity)
 
 	local s_Body = s_Entity:Is('ClientPhysicsEntity') and PhysicsEntity(s_Entity).physicsEntityBase or nil
 
-	return s_Body and { entity = SpatialEntity(s_Entity), lines = s_Body:GetCollisionLines() } or {}
+	return {
+		entity = s_Body and SpatialEntity(s_Entity),
+		spawnCount = p_GameEntity.spawnCount,
+		lines = s_Body and s_Body:GetCollisionLines(),
+	}
 end
 
 function SelectionCollision:DrawObject(p_GameObject, p_Drawn)
@@ -45,12 +57,14 @@ function SelectionCollision:DrawObject(p_GameObject, p_Drawn)
 	for _, l_GameEntity in pairs(p_GameObject.gameEntities or {}) do
 		-- An entity that the game freed raises an error.
 		pcall(function()
-			local s_Collision = self.m_Drawn[l_GameEntity] or Create(l_GameEntity)
+			local s_Collision = self.m_Drawn[l_GameEntity]
+
+			if s_Collision == nil or s_Collision.spawnCount ~= l_GameEntity.spawnCount then
+				s_Collision = Create(l_GameEntity)
+			end
 
 			if s_Collision ~= nil and s_Collision.lines ~= nil then
-				local s_Place = s_Collision.entity.transform
-				LevelView:DrawLines(s_Collision.lines, LinearTransform(s_Place.left:Normalize(), s_Place.up:Normalize(),
-					s_Place.forward:Normalize(), s_Place.trans), COLOR)
+				LevelView:DrawLines(s_Collision.lines, WithoutScale(s_Collision.entity.transform), COLOR)
 			end
 
 			p_Drawn[l_GameEntity] = s_Collision

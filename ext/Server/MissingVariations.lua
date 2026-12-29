@@ -16,7 +16,7 @@ end
 
 function MissingVariations:Reset()
 	self.m_Elapsed = 0
-	-- How many commands and databases of variations the last check knew.
+	-- The last change of an object and the number of databases of variations that the last check knew.
 	self.m_Checked = nil
 	-- How many databases of variations _UseVariationsThatCame knew.
 	self.m_UsedDatabases = nil
@@ -212,7 +212,7 @@ function MissingVariations:OnEngineUpdate(p_DeltaTime)
 
 	InstanceParser:ReadVariations()
 
-	local s_State = #ServerTransactionManager.m_Transactions .. '/' .. InstanceParser.m_ReadDatabases
+	local s_State = ServerTransactionManager.m_LastChange .. '/' .. InstanceParser.m_ReadDatabases
 
 	if s_State == self.m_Checked then
 		return

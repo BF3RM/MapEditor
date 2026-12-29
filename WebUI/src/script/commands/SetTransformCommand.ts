@@ -11,10 +11,11 @@ export class SetTransformCommand extends Command {
 	}
 
 	private verb() {
-		const { position, rotation } = this.gameObjectTransferData.transform;
+		const { transform } = this.gameObjectTransferData;
 
-		if (position.distanceTo(this.newTransform.position) > 0.001) return 'Move';
-		return rotation.angleTo(this.newTransform.rotation) > 0.001 ? 'Rotate' : 'Scale';
+		if (transform.toMatrix().determinant() * this.newTransform.toMatrix().determinant() < 0) return 'Mirror';
+		if (transform.position.distanceTo(this.newTransform.position) > 0.001) return 'Move';
+		return transform.rotation.angleTo(this.newTransform.rotation) > 0.001 ? 'Rotate' : 'Scale';
 	}
 
 	public execute() {
