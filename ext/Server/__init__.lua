@@ -184,7 +184,12 @@ function MapEditorServer:OnLevelDestroy()
 
 	-- Every editor closes with the level, but the restriction belongs to the player and would stay.
 	for l_PlayerId, _ in pairs(self.m_InputRestricted) do
-		self:SetInputRestriction(PlayerManager:GetPlayerById(l_PlayerId), true)
+		local s_Player = PlayerManager:GetPlayerById(l_PlayerId)
+
+		-- When a hosted game ends, its players are gone before the level.
+		if s_Player ~= nil then
+			self:SetInputRestriction(s_Player, true)
+		end
 	end
 end
 
