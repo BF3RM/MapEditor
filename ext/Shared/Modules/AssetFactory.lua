@@ -824,7 +824,7 @@ function AssetFactory:Materialize(p_Recipe, p_Depth, p_IsPreview)
 		end
 	end
 
-	EbxEdits.JoinGameMode(s_Blueprint, s_Needed)
+	s_Blueprint = EbxEdits.JoinGameMode(s_Blueprint, s_Needed)
 	self:Anchor(s_VersionGuid, s_Blueprint, s_Pins)
 
 	self.m_Built[s_VersionGuid] = s_Blueprint

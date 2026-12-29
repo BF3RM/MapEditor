@@ -669,6 +669,9 @@ end
 ---reference, empty for no effect, sound = a reference }. A surface keeps the game's effect or sound without one.
 ---@return boolean complete false when a projectile, an effect or a sound is not here yet
 function ProjectLevel.SetImpacts(p_List)
+	-- In a listen server the server part does it for both.
+	if SharedUtils:IsListenServer() and SharedUtils:IsClientModule() then return true end
+
 	RevertImpacts()
 	local grid = #p_List > 0 and ImpactGrid()
 	if not grid then return #p_List == 0 end
@@ -1296,8 +1299,9 @@ local function OnLoadBundles(hook, bundles, compartment)
 			for _, dependency in ipairs(dependencies.after) do
 				Insert(dependency)
 			end
+			-- In a listen server both parts of the mod get this list, so it can be in it already.
 			if data.bundle then
-				table.insert(bundles, position, data.bundle)
+				Insert(data.bundle)
 			end
 			inserted = true
 			hook:Pass(bundles, compartment)

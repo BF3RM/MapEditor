@@ -818,8 +818,8 @@ local function AssignArray(p_Target, p_List, p_Copies)
 		end
 	end
 
-	while #s_Array > #s_Plan do
-		s_Array:erase(#s_Array)
+	for i = #s_Array, #s_Plan + 1, -1 do
+		s_Array:erase(i)
 	end
 
 	WriteParents(p_Target)
@@ -1341,12 +1341,24 @@ end
 ---The objects of a blueprint get their collision from the part of the level that has the blueprint, and the server stops
 ---without it. The game mode finds what the level has too.
 ---@param p_Needed table the references of the blueprint, as values or records
+---@return DataContainer the blueprint to use
 function EbxEdits.JoinGameMode(p_New, p_Needed)
 	local s_Owner = EbxEdits.FindInGameMode(p_Needed)
 
-	if s_Owner ~= nil then
-		EbxEdits.AddToPartition(p_New, s_Owner)
+	if s_Owner == nil then
+		return p_New
 	end
+
+	-- In a listen server the server part put its own there for both.
+	local s_Shared = SharedUtils:IsListenServer() and SharedUtils:IsClientModule() and
+		s_Owner.partition:FindInstance(p_New.instanceGuid)
+
+	if s_Shared then
+		return EbxEdits.Typed(s_Shared)
+	end
+
+	EbxEdits.AddToPartition(p_New, s_Owner)
+	return p_New
 end
 
 local function Add(p_Target, p_Record, p_Copies)

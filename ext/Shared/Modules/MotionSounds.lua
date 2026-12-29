@@ -152,9 +152,17 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The places in the editor. The event of a place is its number, and its tag that of the mark that has it.
 
+-- When the soldier gets the places. The client part of a listen server gets no 'Registering entity resources'.
+local STAGE = SharedUtils:IsListenServer() and 'Creating material grid' or 'Registering entity resources'
+
 -- The soldier's data can stay loaded for the next level, with its places.
 function MotionSounds:OnLoadingInfo(p_Info)
-	if p_Info ~= 'Registering entity resources' or EbxEdits.Find(m_Reference(SOLDIER)) == nil then
+	if p_Info ~= STAGE or EbxEdits.Find(m_Reference(SOLDIER)) == nil then
+		return
+	end
+
+	-- In a listen server the client part gives the places to the marks, so it also makes them.
+	if SharedUtils:IsListenServer() and SharedUtils:IsServerModule() then
 		return
 	end
 
