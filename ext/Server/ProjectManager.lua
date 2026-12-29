@@ -47,6 +47,9 @@ function ProjectManager:__init()
 	-- What RestoreKept got. Until its objects are placed again, the next reload keeps the project from here.
 	self.m_Kept = nil
 
+	-- Whether the project that RestoreKept got had edits that were not saved.
+	self.m_HasUnsavedKept = false
+
 	self:RegisterVars()
 	self:RegisterEvents()
 end
@@ -110,6 +113,7 @@ function ProjectManager:Keep(p_Clients)
 			end
 		-- In the form of ExportProject. A Test Build and a load have the project in the database.
 		elseif not BuildTest:IsActive() and not self:IsLoading() then
+			s_Kept.hasUnsavedEdits = self:HasUnsavedEdits()
 			s_Kept.header = self.m_CurrentProjectHeader
 			s_Kept.bundles = self.m_LoadedBundles
 			s_Kept.data = self:GetObjectsToSave()
@@ -151,6 +155,7 @@ function ProjectManager:RestoreKept(p_Kept)
 		return
 	end
 
+	self.m_HasUnsavedKept = p_Kept.hasUnsavedEdits
 	self:SetCurrentProjectHeader(p_Kept.header)
 	self.m_LoadedBundles = p_Kept.bundles
 
@@ -706,12 +711,22 @@ end
 
 ---The project in the database has all edits of the level now.
 function ProjectManager:MarkSaved()
+	self.m_HasUnsavedKept = false
+	self:MarkLoaded()
+end
+
+---The level has all objects of the project now. Later transactions are edits.
+function ProjectManager:MarkLoaded()
 	self.m_SavedEdits = CountEdits()
+end
+
+function ProjectManager:HasUnsavedEdits()
+	return self.m_HasUnsavedKept or CountEdits() ~= self.m_SavedEdits
 end
 
 ---The level ends, for example because the server stops. Edits that were not saved become a project of their own.
 function ProjectManager:SaveUnsavedCopy()
-	if self.m_MapName == nil or self:IsLoading() or BuildTest:IsActive() or CountEdits() == self.m_SavedEdits then
+	if self.m_MapName == nil or self:IsLoading() or BuildTest:IsActive() or not self:HasUnsavedEdits() then
 		return
 	end
 
