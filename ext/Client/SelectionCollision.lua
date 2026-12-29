@@ -6,7 +6,7 @@ SelectionCollision = class 'SelectionCollision'
 local COLOR = Vec4(0.1, 1.0, 0.4, 1.0)
 
 function SelectionCollision:__init()
-	-- What the last frame drew, by the entity of the object: { entity, lines }, or {} for one without a collision.
+	-- What the last frame drew, by the entity of the object. One without a collision has no lines.
 	self.m_Drawn = {}
 end
 
@@ -19,11 +19,12 @@ local function FindVehicle(p_NetworkId)
 	end
 end
 
----The length of each axis. The left one is negative for a mirrored place, on whichever axis the mirror is.
-local function ScaleOf(p_Place)
-	local s_IsMirrored = p_Place.left:Cross(p_Place.up):Dot(p_Place.forward) < 0
+---The lines already have the scale of the collision, which is negative on the left axis for each mirrored place.
+local function WithoutScale(p_Place)
+	local s_Side = p_Place.left:Cross(p_Place.up):Dot(p_Place.forward) < 0 and -1 or 1
 
-	return Vec3(p_Place.left.magnitude * (s_IsMirrored and -1 or 1), p_Place.up.magnitude, p_Place.forward.magnitude)
+	return LinearTransform(p_Place.left:Normalize() * s_Side, p_Place.up:Normalize(), p_Place.forward:Normalize(),
+		p_Place.trans)
 end
 
 ---The lines are in the axes of the entity and already have the scale of the collision, so they are made once for each spawn.
@@ -41,11 +42,11 @@ local function Create(p_GameEntity)
 
 	local s_Body = s_Entity:Is('ClientPhysicsEntity') and PhysicsEntity(s_Entity).physicsEntityBase or nil
 
-	if s_Body == nil then
-		return { spawnCount = p_GameEntity.spawnCount }
-	end
-
-	return { entity = SpatialEntity(s_Entity), spawnCount = p_GameEntity.spawnCount, lines = s_Body:GetCollisionLines() }
+	return {
+		entity = s_Body and SpatialEntity(s_Entity),
+		spawnCount = p_GameEntity.spawnCount,
+		lines = s_Body and s_Body:GetCollisionLines(),
+	}
 end
 
 function SelectionCollision:DrawObject(p_GameObject, p_Drawn)
@@ -63,11 +64,7 @@ function SelectionCollision:DrawObject(p_GameObject, p_Drawn)
 			end
 
 			if s_Collision ~= nil and s_Collision.lines ~= nil then
-				local s_Place = s_Collision.entity.transform
-				local s_Scale = ScaleOf(s_Place)
-
-				LevelView:DrawLines(s_Collision.lines, LinearTransform(s_Place.left / s_Scale.x, s_Place.up / s_Scale.y,
-					s_Place.forward / s_Scale.z, s_Place.trans), COLOR)
+				LevelView:DrawLines(s_Collision.lines, WithoutScale(s_Collision.entity.transform), COLOR)
 			end
 
 			p_Drawn[l_GameEntity] = s_Collision
