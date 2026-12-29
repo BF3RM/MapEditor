@@ -563,6 +563,11 @@ end
 
 ---@return boolean done false when a record needs a bundle that is not loaded yet
 function RegisteredCopies:WriteValues()
+	-- In a listen server the server part wrote them for both.
+	if SharedUtils:IsListenServer() then
+		return true
+	end
+
 	local s_IsDone = true
 
 	for _, l_Record in ipairs(self.m_Values) do

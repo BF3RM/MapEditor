@@ -239,7 +239,8 @@ end
 function Gameplay:Write(p_Records)
 	local s_Errors = {}
 
-	for _, l_Record in ipairs(p_Records) do
+	-- In a listen server the server part wrote them for both.
+	for _, l_Record in ipairs(SharedUtils:IsListenServer() and {} or p_Records) do
 		local s_Done, s_Error = EbxEdits.Apply(l_Record)
 
 		if not s_Done then
