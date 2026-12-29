@@ -147,7 +147,7 @@ export default defineComponent({
 		onTyped(val: string | number): void {
 			if (this.min !== undefined && this.min > 0 && Number(val) < 0) {
 				(this.$refs.input as any).inputValue = this.formattedValue;
-				LogError(`The lowest value here is ${this.min}.`);
+				LogError(`${val} is not possible here. The least value is ${this.min}.`);
 				return;
 			}
 			this.formattedValue = String(val);
