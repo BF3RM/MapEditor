@@ -367,6 +367,7 @@ function ServerTransactionManager:OnUpdatePass(p_DeltaTime, p_UpdatePass)
 	if #self.m_Queue == 0 then
 		self.m_LoadingInProgress = false
 		self.m_WaitingForBatchAck = false
+		ProjectManager:MarkSaved()
 
 		if self.m_SkippedDuringLoad > 0 then
 			m_Logger:Warning('Project load finished with ' .. self.m_SkippedDuringLoad .. ' skipped commands (assets not found on this level, see errors above)')

@@ -4,6 +4,14 @@ MapEditorShared = class 'MapEditorShared'
 require "__shared/Config"
 require "__shared/Util/LoadProfile"   -- first after Config: it wraps Events/Hooks for every module below
 require "__shared/Util/Logger"
+
+-- In front of the modules, which forget at this event what the level has.
+if SharedUtils:IsServerModule() then
+	Events:Subscribe('Level:Destroy', function()
+		ProjectManager:SaveUnsavedCopy()
+	end)
+end
+
 -- require "__shared/Util/Coroutiner"
 require "__shared/Util/Util"
 require "__shared/Util/DataContainerExt"

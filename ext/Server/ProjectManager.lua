@@ -697,6 +697,36 @@ function ProjectManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
 	self.m_GameMode = p_GameMode:gsub(".*/", "")
 	self.m_MapChanges = {}
 	self.m_IsReloaded = false
+	self:MarkSaved()
+end
+
+local function CountEdits()
+	return #ServerTransactionManager.m_Transactions + #ServerTransactionManager.m_Queue + BuildTest.m_Changes
+end
+
+---The project in the database has all edits of the level now.
+function ProjectManager:MarkSaved()
+	self.m_SavedEdits = CountEdits()
+end
+
+---The level ends, for example because the server stops. Edits that were not saved become a project of their own.
+function ProjectManager:SaveUnsavedCopy()
+	if self.m_MapName == nil or self:IsLoading() or BuildTest:IsActive() or CountEdits() == self.m_SavedEdits then
+		return
+	end
+
+	local s_Header = self.m_CurrentProjectHeader
+	local s_Name = (s_Header and s_Header.projectName or 'Untitled Project'):gsub(' %(unsaved%)[ %d]*$', '') .. ' (unsaved)'
+	local s_FreeName, s_Number = s_Name, 1
+
+	while DataBaseManager:ProjectNameTaken(s_FreeName) do
+		s_Number = s_Number + 1
+		s_FreeName = s_Name .. ' ' .. s_Number
+	end
+
+	self:SaveProjectCoroutine({ projectName = s_FreeName })
+	-- The next round loads the project again, not the copy.
+	self:SetCurrentProjectHeader(s_Header)
 end
 
 ---Whether the level does not have all objects of the current project yet.
@@ -812,6 +842,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 		end
 
 		BuildTest:ProjectLoaded(self.m_CurrentProjectHeader)
+		self:MarkSaved()
 	end
 end
 
@@ -1274,6 +1305,7 @@ function ProjectManager:SaveProjectCoroutine(p_ProjectHeader, p_GameModeName)
 		-- The saved header as the database has it (id, timeStamp): the project list marks it current.
 		s_Header.id = s_HeaderId
 		self:SetCurrentProjectHeader(DataBaseManager:GetProjectHeader(s_HeaderId) or s_Header)
+		self:MarkSaved()
 
 		-- A Save As switched to the copied workspace: show its preview again.
 		if s_CurrentId ~= nil and s_HeaderId ~= s_CurrentId then
