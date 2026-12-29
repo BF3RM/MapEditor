@@ -729,6 +729,15 @@ function DataBaseManager:CopyAuthoringEditors(p_From, p_To)
 	return true
 end
 
+---Older databases can have several projects with one name. The newest counts.
+---@param p_ProjectName string
+---@return integer|nil id
+function DataBaseManager:FindProject(p_ProjectName)
+	local s_Rows = SQL:Query('SELECT id FROM ' .. m_DB_Header_Table_Name .. ' WHERE ' .. m_ProjectName_Text_Column_Name .. ' = ? ORDER BY id DESC', p_ProjectName) or {}
+
+	return s_Rows[1] and s_Rows[1].id
+end
+
 ---True when a saved project other than p_CurrentId has the name p_ProjectName.
 ---@param p_ProjectName string
 ---@param p_CurrentId integer|nil

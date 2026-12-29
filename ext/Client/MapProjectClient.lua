@@ -3,6 +3,7 @@ local ProjectLevel = require "__shared/ProjectLevel"
 
 local map = false
 local lastStatus
+local newMap
 local hasChanges = false
 
 local offered = {}
@@ -22,7 +23,23 @@ local function showMap()
 	end
 end
 
-Events:Subscribe('MapEditor:UIReady', showMap)
+-- The map that a server command asked for. The New map window makes it as soon as the page runs.
+local function showNewMap()
+	if newMap and UIManager.m_WebUIBooted then
+		WebUpdater:AddUpdate('NewMap', newMap)
+		newMap = nil
+	end
+end
+
+Events:Subscribe('MapEditor:UIReady', function()
+	showMap()
+	showNewMap()
+end)
+
+NetEvents:Subscribe('MapProject:NewMap', function(p_Map)
+	newMap = p_Map
+	showNewMap()
+end)
 
 Events:Subscribe('MapEditor:NewMap', function(p_Request)
 	NetEvents:SendLocal('MapProject:Create', json.decode(p_Request))

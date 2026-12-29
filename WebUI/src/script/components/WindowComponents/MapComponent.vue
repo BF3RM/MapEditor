@@ -197,6 +197,16 @@ export default class MapComponent extends Vue {
 			this.maxSize = maxSize;
 		});
 
+		on('NewMap', (map: Pick<ProjectMap, 'width' | 'length' | 'modes'> & { name: string }) => {
+			this.openNew();
+			this.name = map.name;
+			this.width = map.width;
+			this.length = map.length;
+			this.modes = asList(map.modes);
+			this.editIn = this.modes[0];
+			this.submit();
+		});
+
 		signals.setMapStatus.connect(({ status, message }) => {
 			if (status === 'loaded' && this.busy) this.close();
 			this.status = status;
