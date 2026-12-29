@@ -294,9 +294,6 @@ local function spawn()
 end
 
 local function beginClear()
-	-- VU collects garbage only when it clears a static compartment. Lua references to the preview's containers
-	-- must be finalized while the containers still exist.
-	collectgarbage('collect')
 	model.clearing = ResourceManager:BeginClear(model.compartment)
 end
 

@@ -67,8 +67,6 @@ local function readVariations(bundle)
 end
 
 local function beginClear(bundle)
-	-- Lua references to the data must be finalized while the data still exists.
-	collectgarbage('collect')
 	bundle.clearing = ResourceManager:BeginClear(bundle.compartment)
 end
 

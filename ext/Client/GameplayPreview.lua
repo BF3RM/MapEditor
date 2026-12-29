@@ -1004,14 +1004,10 @@ Events:Subscribe('Engine:Update', function(delta)
 
 	-- A closed preview has destroyed its entities. Engine:Update keeps running while the level unloads, and finishes the
 	-- clears.
-	local collected = false
 	for name, bundle in pairs(weaponBundles) do
 		local isUnused = Gameplay.m_IsLevelLoaded and not used[name]
 		if (bundle.unloading or bundle.clearing or isUnused) and not bundle.loading then
 			if not bundle.clearing then
-				-- Lua references to the bundle's containers must be finalized while the containers still exist.
-				if not collected then collectgarbage('collect') end
-				collected = true
 				bundle.clearing = ResourceManager:BeginClear(bundle.compartment)
 			elseif ResourceManager:PollBundleOperation(bundle.clearing) then
 				ResourceManager:EndClear(bundle.clearing)
