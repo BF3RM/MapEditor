@@ -25,15 +25,15 @@ export function decompose(matrix: Matrix4, position: Vector3, rotation: Quaterni
 	};
 
 	const isMirrored = matrix.determinant() < 0;
-	const signs = new Vector3(scale.x < 0 ? -1 : 1, scale.y < 0 ? -1 : 1, scale.z < 0 ? -1 : 1);
+	let signs = new Vector3(scale.x < 0 ? -1 : 1, scale.y < 0 ? -1 : 1, scale.z < 0 ? -1 : 1);
 
-	if (signs.x * signs.y * signs.z < 0 === isMirrored) {
-		split(signs);
-	} else if (isMirrored) {
-		split(MIRRORED_AXES.reduce((best, axis) => (split(axis) > split(best) ? axis : best)));
-	} else {
-		matrix.decompose(position, rotation, scale);
+	if (signs.x * signs.y * signs.z < 0 !== isMirrored) {
+		signs = isMirrored
+			? MIRRORED_AXES.reduce((best, axis) => (split(axis) > split(best) ? axis : best))
+			: new Vector3(1, 1, 1);
 	}
+
+	split(signs);
 }
 
 export class LinearTransform {
