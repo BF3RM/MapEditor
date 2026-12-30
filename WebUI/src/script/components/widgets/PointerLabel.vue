@@ -1,8 +1,16 @@
 <template>
-	<div class="pointer-label" :style="{ left: x + 'px', top: y + 'px' }">{{ text }}</div>
+	<div class="anchor">
+		<div ref="label" class="pointer-label" :style="{ left: x + 'px', top: y + 'px' }">{{ text }}</div>
+	</div>
 </template>
 
 <style scoped>
+.anchor {
+	position: absolute;
+	width: 0;
+	height: 0;
+	pointer-events: none;
+}
 .pointer-label {
 	position: fixed;
 	z-index: 1000;
@@ -26,13 +34,13 @@ export default class PointerLabel extends Vue {
 	@Prop({ required: true }) y!: number;
 	@Prop({ required: true }) text!: string;
 
-	// Gameface clips fixed elements to a scrolling ancestor.
+	// Gameface clips fixed elements to a scrolling ancestor. Vue needs the root beside its siblings for insertBefore.
 	mounted() {
-		document.body.appendChild(this.$el);
+		document.body.appendChild(this.$refs.label as HTMLElement);
 	}
 
 	beforeDestroy() {
-		this.$el.remove();
+		(this.$refs.label as HTMLElement).remove();
 	}
 }
 </script>

@@ -10,12 +10,8 @@
 		</div>
 		<div class="hint">{{ definition.text }}</div>
 		<div v-for="(problem, i) in problems" :key="i" class="row problem">
-			<span>{{ problem.text }}</span>
-			<div
-				v-if="problem.action"
-				class="button"
-				@click="changeReady('fix', { objectId: item.id, fix: problem.action })"
-			>
+			<span class="grow">{{ problem.text }}</span>
+			<div v-if="problem.action" class="button" @click="repair(item.id, problem.action)">
 				{{ problem.fix }}
 			</div>
 		</div>
@@ -46,9 +42,11 @@
 		</template>
 
 		<div class="section">Settings</div>
+		<div v-if="item.hint" class="hint">{{ item.hint }}</div>
 		<template v-for="row in rows">
 			<div
 				v-if="row.kind === 'check'"
+				:data-setting="row.key"
 				:key="row.key"
 				class="row"
 				:title="row.hint"
@@ -67,6 +65,13 @@
 					:min="row.min"
 					:max="row.max"
 					@commit="set(row, $event)"
+				/>
+				<input
+					v-else-if="row.kind === 'text'"
+					class="grow"
+					:value="item.v[row.key]"
+					@change="set(row, $event.target.value)"
+					@keydown.enter="$event.target.blur()"
 				/>
 				<ColorPicker
 					v-else-if="row.kind === 'color'"
@@ -114,6 +119,66 @@
 			</div>
 		</template>
 
+		<template v-if="definition.outputs || definition.actions">
+			<div class="section">
+				<span class="grow">Connections</span>
+				<span
+					class="link"
+					@click="
+						ready.output = '';
+						ready.graphOpen = true;
+					"
+					>Show in graph</span
+				>
+			</div>
+			<div v-for="(label, key) in definition.outputs" :key="'output-' + key" class="row">
+				<span class="grow">{{ label }}</span>
+				<div
+					class="button connect"
+					tabindex="0"
+					@click="ready.output = key"
+					@keydown.enter.stop="ready.output = key"
+				>
+					Connect
+				</div>
+			</div>
+			<div v-if="ready.output" class="row">
+				<span class="grow">Pick a target in the view or Outliner.</span>
+				<div class="button" @click="ready.output = ''">Cancel</div>
+			</div>
+			<template v-for="entry in connections">
+				<div :key="entry.id" class="row">
+					<span class="grow link" @click="selectReady(entry.other.id)">
+						{{ entry.incoming ? 'From' : 'To' }} {{ entry.other.name }}
+					</span>
+					<div class="button" @click="update(entry)">Remove</div>
+				</div>
+				<div :key="entry.id + '-pins'" class="row">
+					<SelectMenu
+						class="grow"
+						:value="entry.link.output"
+						:options="entry.outputs"
+						@input="update(entry, { output: $event })"
+					/>
+					<SelectMenu
+						class="grow"
+						:value="entry.link.action"
+						:options="entry.actions"
+						@input="update(entry, { action: $event })"
+					/>
+					<NumberInput
+						class="delay"
+						title="Delay in seconds"
+						:value="entry.link.delay"
+						:step="0.1"
+						:min="0"
+						unit="s"
+						@commit="update(entry, { delay: $event })"
+					/>
+				</div>
+			</template>
+		</template>
+
 		<!-- A map has one water for all modes. -->
 		<template v-if="item.type !== 'water'">
 			<div class="section">Game modes</div>
@@ -145,13 +210,13 @@
 		</template>
 		<div class="row">
 			<div v-if="hasPlace" class="button" @click="copyReady(item)">Copy</div>
-			<div class="button" @click="changeReady('delete', { objectId: item.id })">Delete</div>
+			<div class="button delete" @click="changeReady('delete', { objectId: item.id })">Delete</div>
 		</div>
 	</div>
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator';
+import { Component, Vue, Watch } from 'vue-property-decorator';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import NumberInput from '@/script/components/widgets/NumberInput.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
@@ -172,6 +237,8 @@ import {
 	modeName,
 	openReadyMode,
 	ready,
+	repair,
+	ReadyLink,
 	ReadyObject,
 	selectedObject,
 	selectReady
@@ -181,6 +248,7 @@ import {
 @Component({ components: { ColorPicker, NumberInput, SelectMenu } })
 export default class ReadyDetails extends Vue {
 	ready = ready;
+	repair = repair;
 	readyIcon = readyIcon;
 	selectReady = selectReady;
 	changeReady = changeReady;
@@ -192,12 +260,62 @@ export default class ReadyDetails extends Vue {
 	showMore = false;
 	showProperties = false;
 
+	mounted() {
+		this.openProtection();
+	}
+
+	// Spawn protection is under More of a flag, base or score rule.
+	@Watch('ready.protection')
+	openProtection() {
+		if (ready.protection !== ready.selected) return;
+
+		this.showTransform = false;
+		this.showMore = true;
+		ready.protection = '';
+	}
+
 	get item() {
 		return selectedObject()!;
 	}
 
 	get definition() {
 		return definitions[this.item.type];
+	}
+
+	/** The connections from this object and to it. ready.problems has those that do not work. */
+	get connections() {
+		const objects = new Map(ready.objects.map((item) => [item.id, item]));
+		const entries = [];
+
+		for (const source of ready.objects) {
+			for (const [index, link] of source.links.entries()) {
+				const incoming = link.target === this.item.id;
+				if (!incoming && source.id !== this.item.id) continue;
+
+				const target = objects.get(link.target);
+				if (!target || !target.modes.some((mode) => source.modes.includes(mode))) continue;
+
+				entries.push({
+					id: source.id + '-' + index,
+					source,
+					link,
+					incoming,
+					other: incoming ? source : target,
+					outputs: this.choices(definitions[source.type].outputs!),
+					actions: this.choices(definitions[target.type].actions!)
+				});
+			}
+		}
+		return entries;
+	}
+
+	/** Changes a connection, or removes it without values. */
+	update({ source, link }: { source: ReadyObject; link: ReadyLink }, values?: Partial<ReadyLink>) {
+		const links = source.links.slice();
+		const index = links.indexOf(link);
+		if (values) links[index] = { ...link, ...values };
+		else links.splice(index, 1);
+		editReady(source, { links });
 	}
 
 	get problems() {
@@ -251,7 +369,11 @@ export default class ReadyDetails extends Vue {
 		if (row.kind === 'height') {
 			return this.heightsOf(this.item.v.style).map((height) => ({ value: height, label: height + ' m' }));
 		}
-		return Object.entries(row.options!).map(([value, label]) => ({ value, label }));
+		return this.choices(row.options!);
+	}
+
+	choices(options: Record<string, string>) {
+		return Object.entries(options).map(([value, label]) => ({ value, label }));
 	}
 
 	// The names of the ladders have the height, so it is a text.
@@ -329,6 +451,12 @@ input {
 	border: 1px solid #14171a;
 }
 
+.delay {
+	flex: 0 0 76px;
+}
+.delay ::v-deep .input {
+	width: 54px;
+}
 .section {
 	background: #343a40;
 	cursor: pointer;
@@ -346,8 +474,14 @@ input {
 	padding: 5px 8px;
 }
 .problem {
+	white-space: normal;
 	background: #4a391d;
 	color: #ffce75;
+}
+
+.problem .button {
+	max-width: 48%;
+	white-space: normal;
 }
 
 .button {

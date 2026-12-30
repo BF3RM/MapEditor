@@ -1,6 +1,10 @@
 <template>
 	<div class="ready-overlay" :style="offset">
 		<template v-if="camera">
+			<PointerLabel v-if="output && pointer" :x="pointer.x" :y="pointer.y" :text="hint" />
+			<div v-for="wire in wires" :key="wire.id" class="wire" :style="wire.style">
+				<div class="arrow"></div>
+			</div>
 			<div v-for="line in lines" :key="line.id" class="direction" :style="line.style">
 				<div v-if="line.arrow" class="arrow"></div>
 			</div>
@@ -8,17 +12,32 @@
 				v-for="mark in markers"
 				:key="'symbol-' + mark.item.id"
 				class="mark"
-				:class="{ selected: mark.selected, dot: mark.dot, warning: mark.warning }"
+				:data-id="mark.item.id"
+				:class="{
+					selected: mark.selected,
+					dot: mark.dot,
+					warning: mark.warning,
+					possible: output && mark.target,
+					dim: output && !mark.target && !mark.selected
+				}"
 				:style="at(mark)"
 				:title="mark.members.map((member) => member.name).join(', ')"
 				@mousedown.left.stop="pick(mark)"
+				@mouseenter="hover = mark.target"
+				@mouseleave="hover = null"
 			>
 				<img v-if="!mark.dot" :src="readyIcon(mark.item.type)" />
 				<div v-if="mark.members.length > 1" class="count">{{ mark.members.length }}</div>
 				<div v-if="mark.selected || mark.item.type === 'flag'" class="caption">{{ mark.item.name }}</div>
 				<div v-if="mark.warning" class="alert">!</div>
+				<div
+					v-if="mark.selected && !output && definitions[mark.item.type].outputs"
+					class="pin"
+					title="Drag to connect"
+					@mousedown.left.stop="startLink(mark.item)"
+				></div>
 			</div>
-			<template v-if="selection">
+			<template v-if="selection && !output">
 				<TransformHandle
 					v-if="mode !== 'select' && selection.type !== 'score'"
 					:camera="camera"
@@ -46,17 +65,20 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { MathUtils, Vector3 } from 'three';
 import { desktopWindows } from '@/script/modules/DesktopWindows';
+import PointerLabel from '@/script/components/widgets/PointerLabel.vue';
 import { trackDrag } from '@/script/modules/Drag';
 import { levelView } from '@/script/modules/LevelView';
 import type { Outline } from '@/script/modules/OutlineEditor';
-import { canJoin, ladderHeights, readyIcon } from '@/script/modules/ReadyDefinitions';
+import { canJoin, definitions, ladderHeights, readyIcon } from '@/script/modules/ReadyDefinitions';
 import {
 	currentObjects,
 	editReady,
+	linkTarget,
+	pickReady,
 	ready,
 	ReadyObject,
 	selectedObject,
-	selectReady
+	startLink
 } from '@/script/modules/ReadyObjects';
 import { signals } from '@/script/modules/Signals';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
@@ -75,6 +97,7 @@ interface Marker extends Pixel {
 	selected: boolean;
 	dot: boolean;
 	warning: boolean;
+	target: ReadyObject | null;
 }
 
 /** A point to drag that changes a setting. dx and dy are the pixels of one meter. */
@@ -95,20 +118,58 @@ const ARROW_METERS = 3;
 // Meters. What is nearer to the camera, or behind it, is not shown.
 const LEAST_DEPTH = 0.1;
 
+// The setting that has the radius.
+function radiusKey({ type, v }: ReadyObject) {
+	return type === 'pickup' && v.kind !== 'ammo' ? 'reach' : 'radius';
+}
+
 // The radius that the view shows, or 0.
-function radiusOf({ type, v }: ReadyObject) {
+function radiusOf(item: ReadyObject) {
+	const { type, v } = item;
 	const isShown =
-		type === 'lamp' || (type === 'flag' && v.shape === 'circle') || (type === 'base' && Boolean(v.enemies));
-	return isShown ? Number(v.radius) : 0;
+		['lamp', 'switch', 'pickup'].includes(type) ||
+		v.shape === 'circle' ||
+		(type === 'explosive' && v.explodes) ||
+		(type === 'door' && v.opens === 'near') ||
+		(type === 'base' && v.enemies);
+	return isShown ? Number(v[radiusKey(item)]) : 0;
 }
 
 function hasCorners({ type, v }: ReadyObject) {
 	return type === 'border' || v.shape === 'corners';
 }
 
+function isBox({ type, v }: ReadyObject) {
+	return type === 'zone' || v.shape === 'box';
+}
+
+function boxAxes(rot: number) {
+	const angle = MathUtils.degToRad(rot);
+	const cos = Math.cos(angle);
+	const sin = Math.sin(angle);
+	return { right: { x: cos, y: 0, z: -sin }, forward: { x: sin, y: 0, z: cos } };
+}
+
 function outlineOf(item: ReadyObject): Outline | null {
 	const { id, x, y, z, points } = item;
 	if (points && hasCorners(item)) return { id, points, color: OUTLINE_COLOR };
+
+	if (isBox(item)) {
+		const { right, forward } = boxAxes(item.rot);
+		const width = Number(item.v.w) / 2;
+		const depth = Number(item.v.d) / 2;
+		const offsets = [
+			[width, depth],
+			[width, -depth],
+			[-width, -depth],
+			[-width, depth]
+		];
+		const corners = offsets.map(([w, d]) => ({
+			x: x + w * right.x + d * forward.x,
+			z: z + w * right.z + d * forward.z
+		}));
+		return { id, points: corners, color: OUTLINE_COLOR, height: y, ceiling: y + Number(item.v.h) };
+	}
 
 	const radius = radiusOf(item);
 	if (!radius) return null;
@@ -121,7 +182,7 @@ function outlineOf(item: ReadyObject): Outline | null {
 }
 
 // The symbols, areas and handles of the ready-made objects over the level. Nothing of them is in the level itself.
-@Component({ components: { TransformHandle } })
+@Component({ components: { PointerLabel, TransformHandle } })
 export default class ReadyView extends Vue {
 	@Prop() symbols!: boolean;
 	/** Whether to show the areas and lines of all objects, not only of the selected ones. */
@@ -129,6 +190,10 @@ export default class ReadyView extends Vue {
 	/** The symbols end at this many meters. 0 is no end. */
 	@Prop() distance!: number;
 	readyIcon = readyIcon;
+	definitions = definitions;
+	startLink = startLink;
+	pointer: Pixel | null = null;
+	hover: ReadyObject | null = null;
 	screen = desktopWindows;
 	camera: PreviewCameraView | null = null;
 	mode = 'translate';
@@ -137,6 +202,8 @@ export default class ReadyView extends Vue {
 	connections: { disconnect(): void }[] = [];
 
 	mounted() {
+		document.addEventListener('mousemove', this.movePointer);
+		document.addEventListener('mouseup', this.release);
 		this.connections = [
 			signals.gizmoChanged.connect(this.readCamera),
 			signals.gizmoModeChanged.connect(this.readCamera)
@@ -146,6 +213,9 @@ export default class ReadyView extends Vue {
 	}
 
 	beforeDestroy() {
+		document.removeEventListener('mousemove', this.movePointer);
+		document.removeEventListener('mouseup', this.release);
+		ready.output = '';
 		this.connections.forEach((connection) => connection.disconnect());
 		window.editor.outlineEditor.hide(this);
 	}
@@ -158,6 +228,34 @@ export default class ReadyView extends Vue {
 		const view = new LinearTransform().setFromMatrix(camera.matrixWorld);
 		this.camera = Object.freeze({ ...view, fov: MathUtils.degToRad(camera.fov) });
 		this.mode = gizmoMode;
+	}
+
+	/** The output that waits for a target. */
+	get output() {
+		return ready.output;
+	}
+
+	movePointer(e: MouseEvent) {
+		if (this.output) this.pointer = { x: e.clientX, y: e.clientY };
+	}
+
+	// The end of a drag from the pin.
+	release(e: MouseEvent) {
+		if (e.button === 0 && this.output && this.hover) pickReady(this.hover);
+	}
+
+	@Watch('output')
+	clearPointer() {
+		this.pointer = null;
+		this.hover = null;
+	}
+
+	get hint() {
+		const target = this.hover;
+		if (!target) return 'Pick a blue symbol or an object in the Outliner. Escape cancels.';
+		const actions = definitions[target.type].actions!;
+		const output = definitions[this.selection!.type].outputs![this.output];
+		return output + ': ' + Object.values(actions)[0] + ' ' + target.name;
 	}
 
 	get selection() {
@@ -230,7 +328,7 @@ export default class ReadyView extends Vue {
 		const problems = new Set(ready.problems.map((problem) => problem.id));
 		for (const item of this.objects) {
 			const selected = item.id === ready.selected;
-			if (item.type === 'score' || (!this.symbols && !selected)) continue;
+			if (item.type === 'score' || (!this.symbols && !selected && !this.output)) continue;
 
 			const { x, y, depth } = this.project(item);
 			if (depth < LEAST_DEPTH || (this.distance && depth > this.distance)) continue;
@@ -238,27 +336,35 @@ export default class ReadyView extends Vue {
 
 			const warning = problems.has(item.id);
 			const dot = item.type === 'spawn' && !!item.parent && !warning && !this.hasDetails(item);
+			const target = this.output && linkTarget(item) ? item : null;
 			const marker = markers.find((other) => {
 				const distance = dot && other.dot ? DOT_DISTANCE : SYMBOL_DISTANCE;
 				return Math.hypot(x - other.x, y - other.y) < distance;
 			});
 
 			if (!marker) {
-				markers.push({ item, x, y, selected, members: [item], dot, warning });
+				markers.push({ item, x, y, selected, members: [item], dot, warning, target });
 				continue;
 			}
 
 			marker.members.push(item);
+			marker.target ||= target;
 			marker.warning ||= warning;
-			if (selected || (marker.dot && !dot)) Object.assign(marker, { item, x, y, selected, dot });
+			if (selected || (target && !marker.selected) || (marker.dot && !dot)) {
+				Object.assign(marker, { item, x, y, selected, dot });
+			}
 		}
 		return markers;
 	}
 
 	// More clicks on one symbol go through the objects under it.
-	pick({ members }: Marker) {
+	pick({ members, target }: Marker) {
+		if (this.output) {
+			if (target) pickReady(target);
+			return;
+		}
 		const index = members.findIndex((member) => member.id === ready.selected);
-		selectReady(members[(index + 1) % members.length].id);
+		pickReady(members[(index + 1) % members.length]);
 	}
 
 	// From each object to its flag or base, and an arrow in its direction.
@@ -278,7 +384,7 @@ export default class ReadyView extends Vue {
 			const parent = item.parent && objects.get(item.parent);
 			if (parent) add(item.id, parent, false);
 
-			if (canJoin(item.type) || item.type === 'ladder') {
+			if (canJoin(item.type) || ['ladder', 'door', 'camera', 'target'].includes(item.type)) {
 				const angle = MathUtils.degToRad(item.rot);
 				const x = item.x + Math.sin(angle) * ARROW_METERS;
 				const z = item.z + Math.cos(angle) * ARROW_METERS;
@@ -286,6 +392,31 @@ export default class ReadyView extends Vue {
 			}
 		}
 		return lines;
+	}
+
+	get wires() {
+		const wires: { id: string; style: ReturnType<typeof lineStyle> }[] = [];
+		const objects = new Map(this.objects.map((item) => [item.id, item]));
+		for (const source of this.objects) {
+			for (const [index, link] of source.links.entries()) {
+				if (!this.areas && source.id !== ready.selected && link.target !== ready.selected) continue;
+				const target = objects.get(link.target);
+				if (!target) continue;
+				const from = this.project(source);
+				const to = this.project(target);
+				if (from.depth < LEAST_DEPTH || to.depth < LEAST_DEPTH) continue;
+
+				wires.push({ id: source.id + '-wire-' + index, style: lineStyle(from, to) });
+			}
+		}
+
+		if (this.output && this.selection && this.pointer) {
+			const from = this.project(this.selection);
+			const { left, top } = this.$el.getBoundingClientRect();
+			const to = { x: this.pointer.x - left, y: this.pointer.y - top };
+			if (from.depth >= LEAST_DEPTH) wires.push({ id: 'drawing', style: lineStyle(from, to) });
+		}
+		return wires;
 	}
 
 	get outlines() {
@@ -329,11 +460,18 @@ export default class ReadyView extends Vue {
 
 		const radius = radiusOf(item);
 		if (radius) {
-			add('Radius', 'radius', radius, { x: 1, y: 0, z: 0 });
-			add('Radius', 'radius', radius, { x: -1, y: 0, z: 0 });
-			add('Radius', 'radius', radius, { x: 0, y: 0, z: 1 });
-			add('Radius', 'radius', radius, { x: 0, y: 0, z: -1 });
+			const key = radiusKey(item);
+			add('Radius', key, radius, { x: 1, y: 0, z: 0 });
+			add('Radius', key, radius, { x: -1, y: 0, z: 0 });
+			add('Radius', key, radius, { x: 0, y: 0, z: 1 });
+			add('Radius', key, radius, { x: 0, y: 0, z: -1 });
 		}
+		if (isBox(item)) {
+			const { right, forward } = boxAxes(item.rot);
+			add('Width', 'w', Number(item.v.w) / 2, right);
+			add('Depth', 'd', Number(item.v.d) / 2, forward);
+		}
+		if (item.v.h && item.v.shape !== 'circle') add('Height', 'h', Number(item.v.h), { x: 0, y: 1, z: 0 });
 		if (item.type === 'ladder') add('Height', 'height', Number(item.v.height), { x: 0, y: 1, z: 0 });
 
 		return knobs;
@@ -346,7 +484,10 @@ export default class ReadyView extends Vue {
 			e,
 			(dx, dy) => {
 				const meters = start + (dx * x + dy * y) / (x * x + y * y);
-				let value: number | string = Math.max(1, Math.round(meters * 2) / 2);
+				// The object is in the middle of its box.
+				const size = key === 'w' || key === 'd' ? meters * 2 : meters;
+				const least = ['w', 'd', 'h'].includes(key) ? 0.5 : 1;
+				let value: number | string = Math.max(least, Math.round(size * 2) / 2);
 				if (item.type === 'ladder') {
 					const heights = ladderHeights[String(item.v.style)];
 					const distance = (height: number) => Math.abs(height - meters);
@@ -381,7 +522,7 @@ export default class ReadyView extends Vue {
 				this.preview = { ...item, rot: item.rot + amount };
 			} else if (mode === 'scale') {
 				const radius = Math.max(1, radiusOf(item) * amount);
-				this.preview = { ...item, v: { ...item.v, radius } };
+				this.preview = { ...item, v: { ...item.v, [radiusKey(item)]: radius } };
 			} else {
 				const distance = event.ctrlKey ? Math.round(amount * 2) / 2 : amount;
 				const { x, y, z } = new Vector3(item.x, item.y, item.z).addScaledVector(axis, distance);
@@ -397,7 +538,7 @@ export default class ReadyView extends Vue {
 			if (released && this.preview) {
 				const { x, y, z, rot, v } = this.preview;
 				if (item.type === 'water') editReady(item, { v: { height: y } });
-				else if (mode === 'scale') editReady(item, { v: { radius: v.radius } });
+				else if (mode === 'scale') editReady(item, { v: { [radiusKey(item)]: v[radiusKey(item)] } });
 				else editReady(item, { x, y, z, rot });
 			}
 			this.preview = null;
@@ -476,6 +617,26 @@ export default class ReadyView extends Vue {
 	color: #14171b;
 }
 
+.pin {
+	position: absolute;
+	left: 26px;
+	top: 5px;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	border: 2px solid #14171a;
+	background: #65b5ed;
+	cursor: crosshair;
+}
+.mark.possible {
+	border: 2px solid #65b5ed;
+	border-radius: 50%;
+	cursor: crosshair;
+}
+.mark.dim {
+	opacity: 0.25;
+}
+.wire,
 .direction {
 	position: absolute;
 	height: 2px;
@@ -491,5 +652,12 @@ export default class ReadyView extends Vue {
 	border-top: 2px solid #8ce699;
 	border-right: 2px solid #8ce699;
 	transform: rotate(45deg);
+}
+.wire {
+	background: #65b5ed;
+}
+.wire .arrow {
+	right: 15px;
+	border-color: #65b5ed;
 }
 </style>

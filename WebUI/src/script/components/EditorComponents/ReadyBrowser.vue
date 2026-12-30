@@ -69,7 +69,9 @@
 				<div class="button" @click="toggleFavorite">
 					{{ stars.includes(selected) ? 'Remove favorite' : 'Favorite' }}
 				</div>
-				<div v-if="!picked.refusal" class="button primary" @click="place()">Place</div>
+				<div v-if="!picked.refusal" class="button primary" @click="place()">
+					{{ selected === 'protection' ? 'Settings' : 'Place' }}
+				</div>
 				<div v-else-if="otherMode" class="button primary" @click="openReadyMode(otherMode)">
 					Open {{ modeName(otherMode) }}
 				</div>
@@ -83,7 +85,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { keyName } from '@/script/modules/Graph';
 import { DragLabel, dragIntoLevel } from '@/script/modules/LevelDrag';
-import { canJoin, definitions, groups, readyIcon, supports } from '@/script/modules/ReadyDefinitions';
+import { canJoin, definitions, groups, hasSet, readyIcon, supports } from '@/script/modules/ReadyDefinitions';
 import {
 	changeReady,
 	currentObjects,
@@ -91,6 +93,7 @@ import {
 	openReadyMode,
 	ownerAt,
 	ready,
+	selectedObject,
 	selectReady
 } from '@/script/modules/ReadyObjects';
 import { signals } from '@/script/modules/Signals';
@@ -188,6 +191,10 @@ export default class ReadyBrowser extends Vue {
 	}
 
 	refusal(type: string) {
+		// Without a score rule in this mode, only a flag or base can have it.
+		if (type === 'protection' && !supports('score', ready.mode) && !hasSet(selectedObject()?.type || '')) {
+			return 'Select a flag or base';
+		}
 		if (!supports(type, ready.mode)) return 'Only ' + definitions[type].modesText;
 		return type === 'flag' && !ready.nextLetter ? 'Flags A to G in use' : '';
 	}
@@ -256,6 +263,8 @@ export default class ReadyBrowser extends Vue {
 			return;
 		}
 
+		if (type === 'protection') return;
+
 		const { name, asset, refusal } = this.picked!;
 		const source = {
 			name,
@@ -282,6 +291,20 @@ export default class ReadyBrowser extends Vue {
 	place(transform = window.editor.editorCore.getRaycastTransform()) {
 		const type = this.selected;
 		if (this.refusal(type)) return;
+
+		// A setting of the selected flag or base, or else of the score rule.
+		if (type === 'protection') {
+			const selected = selectedObject();
+			const owner =
+				selected && hasSet(selected.type) ? selected : currentObjects().find((item) => item.type === 'score');
+			if (owner) {
+				selectReady(owner.id);
+				ready.protection = owner.id;
+			} else {
+				changeReady('place', { type: 'score', protection: true });
+			}
+			return;
+		}
 
 		// A mode has only one of these.
 		if (type === 'score' || type === 'water') {
@@ -323,7 +346,6 @@ export default class ReadyBrowser extends Vue {
 .button,
 .picture,
 .large,
-
 .name {
 	display: flex;
 	align-items: center;

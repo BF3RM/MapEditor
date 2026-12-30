@@ -3,7 +3,7 @@ import type { ReadyObject } from './ReadyObjects';
 type Values = ReadyObject['v'];
 
 export interface Setting {
-	kind: 'num' | 'pick' | 'check' | 'color' | 'owner' | 'height';
+	kind: 'num' | 'pick' | 'check' | 'color' | 'owner' | 'height' | 'text';
 	key: string;
 	label: string;
 	hint?: string;
@@ -31,6 +31,10 @@ export interface Definition {
 	modesText: string;
 	rows: Setting[];
 	more: Setting[];
+	/** What can start a connection. */
+	outputs?: Record<string, string>;
+	/** What a connection can make it do. */
+	actions?: Record<string, string>;
 }
 
 type Extra = Partial<Setting>;
@@ -121,6 +125,50 @@ export const groups = [
 	{ id: 'use', name: 'Things to use' }
 ];
 
+const PROTECTION = [
+	check('protect', 'Spawn protection', 'A flag or base with its own settings overrides the game mode.'),
+	num('enemy', 'No enemy within', 'm', 'Start value: Rush.', { max: 100, when: (v) => v.protect }),
+	num('deaths', 'Deaths of teammates', '', 'Avoid a spawn after this many deaths. 0 turns this off.', {
+		max: 20,
+		when: (v) => v.protect
+	}),
+	num('deathTime', 'In the last', 's', 'How long each death counts.', { when: (v) => v.protect && v.deaths }),
+	check('allTeams', 'Count deaths of both teams', '', { when: (v) => v.protect && v.deaths })
+];
+
+// A sound zone is always a box.
+const BOX_SIZE: Extra = { min: 0.5, step: 0.5, when: (v) => v.shape === 'box' || v.room };
+const BOX_HEIGHT: Extra = { ...BOX_SIZE, when: (v) => v.shape !== 'circle' };
+const BOX = [
+	num('w', 'Width', 'm', 'Drag the sides in the view.', BOX_SIZE),
+	num('d', 'Depth', 'm', 'Drag the sides in the view.', BOX_SIZE),
+	num('h', 'Height', 'm', 'Drag the top in the view.', BOX_HEIGHT)
+];
+
+const AREA = [
+	pick(
+		'shape',
+		'Area',
+		{ box: 'Box', circle: 'Circle', corners: 'Corners' },
+		'Drag the sides or corners in the view.'
+	),
+	num('radius', 'Radius', 'm', 'Drag a point on the circle in the view.', {
+		min: 1,
+		max: 150,
+		step: 0.5,
+		when: (v) => v.shape === 'circle'
+	}),
+	...BOX
+];
+
+const SIDE = pick('team', 'Which side', SIDES);
+const OFTEN = pick('often', 'How often', { always: 'Every time', once: 'Once in a round' });
+const ENABLED = check('enabled', 'Works at the start', 'A connection can turn it on later.');
+const ENTERED = { entered: 'When somebody gets in' };
+const POWER = { on: 'Turn on', off: 'Turn off' };
+const SPAWN = { spawn: 'Spawn', ...POWER };
+const PLAY = { start: 'Start', stop: 'Stop' };
+
 export const definitions: Record<string, Definition> = {
 	spawn: {
 		name: 'Soldier spawn',
@@ -131,6 +179,55 @@ export const definitions: Record<string, Definition> = {
 		...ALL_MODES,
 		rows: [OWNER, pick('team', 'Who spawns here', SIDES, 'Both sides: the team that owns the flag.')],
 		more: [check('enabled', 'Enabled')]
+	},
+	protection: {
+		name: 'Spawn protection',
+		group: 'players',
+		icon: 'Area',
+		find: 'safe enemy near spawn kill',
+		text: 'Keeps players from spawning near an enemy. Choose a flag, base or score rule.',
+		...ALL_MODES,
+		rows: PROTECTION,
+		more: []
+	},
+	pickup: {
+		name: 'Ammo and weapon pickup',
+		group: 'players',
+		icon: 'Pickup',
+		find: 'ammo crate weapon scavenger supply refill',
+		text: 'A crate that refills ammunition, or a weapon to take.',
+		...ALL_MODES,
+		rows: [
+			pick(
+				'kind',
+				'Gives',
+				{
+					ammo: 'Ammunition',
+					t1: 'Pistol or shotgun',
+					t2: 'Carbine or submachine gun',
+					t3: 'Rifle or machine gun'
+				},
+				'One weapon from the chosen list in Scavenger appears each time.'
+			),
+			num('refill', 'Next refill after', 's', 'Start value: Scavenger on Epicenter.', {
+				when: (v) => v.kind === 'ammo'
+			}),
+			num('radius', 'Reach', 'm', 'Start value: Scavenger on Epicenter.', {
+				max: 10,
+				step: 0.1,
+				when: (v) => v.kind === 'ammo'
+			}),
+			num('again', 'Comes back after', 's', 'Start value: Scavenger on Epicenter.', {
+				when: (v) => v.kind !== 'ammo'
+			}),
+			num('reach', 'Reach', 'm', 'Start value: Scavenger on Epicenter.', {
+				max: 10,
+				step: 0.1,
+				when: (v) => v.kind !== 'ammo'
+			}),
+			check('marker', 'Show on the map')
+		],
+		more: []
 	},
 	vehicle: {
 		name: 'Vehicle spawner',
@@ -163,7 +260,9 @@ export const definitions: Record<string, Definition> = {
 				'A soldier within this many meters keeps the vehicle from breaking.'
 			),
 			num('enemy', 'No enemy within', 'm', 'The vehicle waits while an enemy is this near.')
-		]
+		],
+		outputs: ENTERED,
+		actions: SPAWN
 	},
 	gun: {
 		name: 'Fixed gun',
@@ -178,7 +277,9 @@ export const definitions: Record<string, Definition> = {
 			pick('team', 'Who can take it', SIDES),
 			num('delay', 'Comes back after', 's', 'After it was destroyed. Start value: Grand Bazaar.', { max: 600 })
 		],
-		more: [num('first', 'The first one after', 's', 'After the start of the round.', { max: 600 })]
+		more: [num('first', 'The first one after', 's', 'After the start of the round.', { max: 600 })],
+		outputs: ENTERED,
+		actions: SPAWN
 	},
 	flag: {
 		name: 'Capture flag',
@@ -221,8 +322,11 @@ export const definitions: Record<string, Definition> = {
 				'How much the flag counts. The more the flags of the other team count, the faster a team loses tickets.',
 				{ step: 0.5 }
 			),
-			num('icon', 'Hide the icon within', 'm', '')
-		]
+			num('icon', 'Hide the icon within', 'm', ''),
+			...PROTECTION
+		],
+		outputs: { taken: 'When taken', lost: 'When lost' },
+		actions: { on: 'Allow capture', off: 'Prevent capture' }
 	},
 	base: {
 		name: 'Team base',
@@ -240,7 +344,7 @@ export const definitions: Record<string, Definition> = {
 				when: (v) => v.enemies
 			})
 		],
-		more: [num('radius', 'Border at', 'm', '', { when: (v) => v.enemies })]
+		more: [num('radius', 'Border at', 'm', '', { when: (v) => v.enemies }), ...PROTECTION]
 	},
 	score: {
 		name: 'Score rule',
@@ -262,7 +366,48 @@ export const definitions: Record<string, Definition> = {
 			num('kills', 'Kills to win', '', 'Start value: all Team Deathmatch maps.', { modes: /^TeamDeathMatch/ }),
 			num('kills2', 'Kills to win', '', 'Start value: all Squad Deathmatch maps.', { modes: /^SquadDeathMatch/ })
 		],
-		more: []
+		more: PROTECTION
+	},
+	trigger: {
+		name: 'Area trigger',
+		group: 'areas',
+		icon: 'Area',
+		find: 'zone enter leave start event box',
+		text: 'Starts something when a player enters or leaves an area.',
+		...ALL_MODES,
+		rows: [
+			...AREA,
+			pick('who', 'Who counts', {
+				players: 'Players',
+				foot: 'Players on foot',
+				all: 'Players and bots',
+				bots: 'Bots'
+			}),
+			SIDE,
+			OFTEN
+		],
+		more: [ENABLED],
+		outputs: { enter: 'On enter', leave: 'On leave' },
+		actions: POWER
+	},
+	damage: {
+		name: 'Damage zone',
+		group: 'areas',
+		icon: 'Danger',
+		find: 'hurt kill death fire radiation',
+		text: 'Hurts everybody inside.',
+		...ALL_MODES,
+		rows: [
+			...AREA,
+			check('kill', 'Kills at once'),
+			num('dps', 'Damage', 'per second', 'A soldier has 100. Start value: the fires of the game.', {
+				max: 1000,
+				when: (v) => !v.kill
+			}),
+			check('vehicles', 'Vehicles too')
+		],
+		more: [num('after', 'Starts after', 's', 'Seconds inside before the first damage.'), ENABLED],
+		actions: POWER
 	},
 	border: {
 		name: 'Border',
@@ -308,7 +453,8 @@ export const definitions: Record<string, Definition> = {
 		text: 'A sound at a place in the map.',
 		...ALL_MODES,
 		rows: [pick('sound', 'Sound', SOUNDS), check('auto', 'Starts by itself')],
-		more: []
+		more: [],
+		actions: PLAY
 	},
 	fire: {
 		name: 'Smoke or fire',
@@ -331,7 +477,8 @@ export const definitions: Record<string, Definition> = {
 			}),
 			check('auto', 'Starts by itself')
 		],
-		more: []
+		more: [],
+		actions: PLAY
 	},
 	lamp: {
 		name: 'Lamp',
@@ -354,7 +501,130 @@ export const definitions: Record<string, Definition> = {
 		more: [
 			check('shadow', 'Casts shadows', 'Costs frames for each player.', { when: (v) => v.kind === 'spot' }),
 			check('enabled', 'On at the start')
+		],
+		actions: POWER
+	},
+	zone: {
+		name: 'Sound zone',
+		group: 'sound',
+		icon: 'Reverb',
+		find: 'reverb echo room indoor interior acoustics',
+		text: 'Makes sounds inside it echo as in a room.',
+		...ALL_MODES,
+		rows: [
+			pick('room', 'Sounds like', {
+				store: 'Store room',
+				house: 'House',
+				office: 'Office building',
+				warehouse: 'Warehouse',
+				container: 'Container'
+			}),
+			...BOX,
+			num('fade', 'Fades over', 'm', 'At the edge. Start value: most rooms of the game.', { step: 0.5 })
+		],
+		more: [
+			num('gain', 'Echo', 'dB', 'Lower is quieter. Start value: most rooms of the game.', { min: -60, max: 0 })
 		]
+	},
+	camera: {
+		name: 'Camera',
+		group: 'sound',
+		icon: 'Camera',
+		find: 'view overview spawn screen cinematic',
+		text: 'A view for the spawn screen or a view that a connection shows.',
+		...ALL_MODES,
+		rows: [
+			pick('use', 'Shows', {
+				link: 'Through a connection',
+				us: 'On the US spawn screen',
+				ru: 'On the RU spawn screen'
+			}),
+			num('fov', 'Angle', '°', '', { min: 5, max: 120 }),
+			num('time', 'Goes back after', 's', '', { when: (v) => v.use === 'link' })
+		],
+		more: [],
+		actions: { show: 'Show', back: 'Go back' }
+	},
+	target: {
+		name: 'Target',
+		group: 'use',
+		icon: 'Target',
+		find: 'shooting range popper practice',
+		text: 'Falls when hit and stands up again.',
+		...ALL_MODES,
+		rows: [
+			check('again', 'Stands up again'),
+			num('delay', 'Stands up after', 's', '', { step: 0.5, when: (v) => v.again })
+		],
+		more: [],
+		outputs: { fall: 'When it falls' },
+		actions: { stand: 'Stand up' }
+	},
+	explosive: {
+		name: 'Explosive prop',
+		group: 'use',
+		icon: 'Danger',
+		find: 'barrel breakable destroy gas tank explode',
+		text: 'Breaks or explodes when shot.',
+		...ALL_MODES,
+		rows: [
+			pick('prop', 'Prop', {
+				barrel: 'Fuel barrel',
+				gas: 'Gas bottle',
+				tank: 'Fuel tank',
+				crate: 'Wooden crate'
+			}),
+			num('health', 'Health', '', 'Start value: most breakable props of the game.', { min: 1, max: 5000 }),
+			check('explodes', 'Explodes', 'Off: it only breaks.'),
+			num('blast', 'Damage', '', 'At the center. A soldier has 100.', { max: 1000, when: (v) => v.explodes }),
+			num('radius', 'Blast reach', 'm', '', { max: 60, step: 0.5, when: (v) => v.explodes })
+		],
+		more: [num('inner', 'Full damage within', 'm', '', { when: (v) => v.explodes })],
+		outputs: { break: 'When it breaks' },
+		actions: { explode: 'Explode' }
+	},
+	switch: {
+		name: 'Use switch',
+		group: 'use',
+		icon: 'Switch',
+		find: 'button lever interact press key e',
+		text: 'Players press the use key here to start something.',
+		...ALL_MODES,
+		rows: [
+			{ kind: 'text', key: 'label', label: 'Text', hint: 'What the player reads beside the key.' },
+			num('hold', 'Hold the key for', 's', '0 is one press. Rush stations have 2.5 and 5.', {
+				step: 0.5,
+				max: 60
+			}),
+			num('radius', 'Reach', 'm', 'Start value: Rush stations.', { max: 10, step: 0.1 }),
+			SIDE,
+			OFTEN
+		],
+		more: [ENABLED],
+		outputs: { use: 'On use' },
+		actions: POWER
+	},
+	door: {
+		name: 'Door',
+		group: 'use',
+		icon: 'Door',
+		find: 'gate open close lift elevator',
+		text: 'A door that opens near a player or through a connection.',
+		...ALL_MODES,
+		rows: [
+			pick(
+				'door',
+				'Door',
+				{ wire: 'Wire door', gate: 'Metro gate', narrow: 'Narrow metro gate' },
+				'From Operation Firestorm and Operation Metro.'
+			),
+			pick('opens', 'Opens', { near: 'When a player is near', link: 'Through a connection' }),
+			num('radius', 'Near is', 'm', '', { max: 20, step: 0.5, when: (v) => v.opens === 'near' }),
+			num('close', 'Closes after', 's', '0 stays open.')
+		],
+		more: [],
+		outputs: { open: 'When it opens' },
+		actions: { open: 'Open', close: 'Close' }
 	},
 	ladder: {
 		name: 'Ladder',

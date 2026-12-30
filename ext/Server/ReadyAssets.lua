@@ -1,6 +1,42 @@
 -- The assets of the game that ready-made objects use (ReadyObjects), with the superbundle that has them. A level that does
 -- not have one gets it with the build. id is the guid of the partition.
 return {
+	['levels/mp_012/props/targets/poppertarget_figure'] =
+		{ id = 'a9225cd0-60e3-434d-b29e-bd5736474f63', source = 'win32/levels/mp_012/mp_012' },
+	['gameplay/gamemodes/xp4/scavenger_ammocrate'] =
+		{ id = '183efd57-cdef-4e27-b798-9515e4a45084', source = 'win32/levels/xp4_fd/xp4_fd' },
+	['gameplay/gamemodes/xp4/scavengerweaponpickup_tier1'] =
+		{ id = '934620b1-6731-4c2c-91d7-bc8fbdcff7b7', source = 'win32/levels/xp4_fd/xp4_fd' },
+	['gameplay/gamemodes/xp4/scavengerweaponpickup_tier2'] =
+		{ id = '44ce5228-c787-48b8-bb1c-3e799d0b39e5', source = 'win32/levels/xp4_fd/xp4_fd' },
+	['gameplay/gamemodes/xp4/scavengerweaponpickup_tier3'] =
+		{ id = '0937a5b8-6d9c-43a0-a410-f46893296296', source = 'win32/levels/xp4_fd/xp4_fd' },
+	['objects/oilbarrel_01/oilbarrel_01'] =
+		{ id = 'dba2a49c-5af6-11e0-9268-cb46cbbbbc4d', source = 'win32/levels/mp_001/mp_001' },
+	['props/streetprops/propanetube_02/propanetube_02'] =
+		{ id = '4e56bfb1-566b-11de-ac96-f389d24fceef', source = 'win32/levels/mp_001/mp_001' },
+	['objects/crate_01/crate_01'] =
+		{ id = '2a3e4eb5-de56-11dd-ae2c-d53d253aef63', source = 'win32/levels/mp_012/mp_012' },
+	['objects/fueltank_01/fueltank_01'] =
+		{ id = '9938377c-1fd7-11e0-b409-c9e268e5105c', source = 'win32/levels/mp_007/mp_007' },
+	['levels/mp_012/props/shoothouse/shoothousewiredoor'] =
+		{ id = 'a172c05a-0b5c-4d91-9824-b6761f75af31', source = 'win32/levels/mp_012/mp_012' },
+	['objects/subwaygate_01/subwaygate_nongroupable_autogen'] =
+		{ id = '5e6a4093-2d08-47cb-d6ce-e0d729086ccf', source = 'win32/levels/mp_subway/mp_subway' },
+	['objects/subwaygate_01/subwaygatenarrow'] =
+		{ id = '36035d39-3a73-11e0-8015-b92465d33d5b', source = 'win32/levels/mp_subway/mp_subway' },
+	['sound/levels/shared/object_interiors/shared_ambients_object_int_securitybooth_01'] =
+		{ id = '7f74c80a-01ec-427d-b59d-a7d951bb01df', source = 'win32/levels/xp4_fd/xp4_fd' },
+	['sound/levels/shared/object_interiors/shared_ambients_object_int_mehouse_01_garage_01'] =
+		{ id = 'e0208eff-3407-4a23-b3ce-78f743cd32e2', source = 'win32/levels/mp_001/mp_001' },
+	['sound/levels/shared/object_interiors/shared_ambients_object_int_officeannex_01'] =
+		{ id = '75a4d8b1-dc73-4833-845d-5a58b34befcd', source = 'win32/levels/xp4_fd/xp4_fd' },
+	['sound/levels/shared/object_interiors/shared_ambients_object_int_warehouse_02'] =
+		{ id = '973d2a80-bb14-435c-b3a6-44974b9f6dac', source = 'win32/levels/mp_007/mp_007' },
+	['sound/levels/shared/object_interiors/shared_ambients_object_int_container03_open_01'] =
+		{ id = '80526ed1-0329-42d0-b387-b75e6a64879b', source = 'win32/levels/mp_007/mp_007' },
+	['sound/impulse_responses/ir_indoor_big_room'] =
+		{ id = '5b4a30f4-4a5d-11e0-b61f-e04a5cbbb00f', source = 'win32/levels/mp_001/mp_001' },
 	['fx/ambient/generic/firesmoke/fire/generic/fx_amb_generic_fire_area_s_01'] =
 		{ id = '2b1a07b2-555d-453e-8c26-1fae060f1794', source = 'win32/levels/xp3_desert/xp3_desert' },
 	['fx/ambient/generic/firesmoke/fire/generic/fx_amb_generic_fire_l_01'] =

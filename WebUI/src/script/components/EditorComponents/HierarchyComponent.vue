@@ -18,10 +18,17 @@
 			<template v-if="readyOpen || search">
 				<div
 					v-for="item in readyRows"
+					:data-id="item.id"
 					:key="item.id"
 					class="branch"
-					:class="{ chosen: ready.selected === item.id, child: !!item.parent }"
-					@click="selectReady(item.id)"
+					:class="{
+						chosen: ready.selected === item.id,
+						child: !!item.parent,
+						possible: ready.output && linkTarget(item)
+					}"
+					tabindex="0"
+					@click="pickReady(item)"
+					@keydown.enter.stop="pickReady(item)"
 					@dblclick="focusReady(item)"
 				>
 					<img :src="readyIcon(item.type)" />
@@ -91,7 +98,7 @@ import ExpandableTreeSlot from '@/script/components/EditorComponents/ExpandableT
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import { Vector3 } from 'three';
 import { definitions, readyIcon } from '@/script/modules/ReadyDefinitions';
-import { currentObjects, ready, ReadyObject, selectReady } from '@/script/modules/ReadyObjects';
+import { currentObjects, ready, linkTarget, pickReady, ReadyObject } from '@/script/modules/ReadyObjects';
 import { matcher } from '@/script/modules/Utils';
 
 @Component({
@@ -143,7 +150,8 @@ export default class HierarchyComponent extends EditorComponent {
 
 	ready = ready;
 	readyIcon = readyIcon;
-	selectReady = selectReady;
+	pickReady = pickReady;
+	linkTarget = linkTarget;
 	readyOpen = true;
 
 	public mounted() {
@@ -707,6 +715,9 @@ export default class HierarchyComponent extends EditorComponent {
 }
 .branch:hover {
 	background: #373c43;
+}
+.branch.possible {
+	color: #65b5ed;
 }
 .branch.chosen {
 	background: #304c64;

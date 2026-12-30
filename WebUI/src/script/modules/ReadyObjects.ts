@@ -3,16 +3,26 @@ import ServerEditCommand from '@/script/commands/ServerEditCommand';
 import { onGameplayPush, request, settleGameplayEdits } from './Gameplay';
 import { settleLevelConnections } from './LevelConnections';
 import type { OutlinePoint } from './OutlineEditor';
-import { hasSet } from './ReadyDefinitions';
+import { definitions, hasSet } from './ReadyDefinitions';
 import { signals } from './Signals';
 import { errorText } from './Utils';
 import { asList, inEngine } from './VEXT';
+
+/** A connection to another object. The delay is in seconds. */
+export interface ReadyLink {
+	output: string;
+	target: string;
+	action: string;
+	delay: number;
+}
 
 /** One of the ready-made objects of the project. ReadyObjects.lua keeps them and explains the fields. */
 export interface ReadyObject {
 	id: string;
 	type: string;
 	name: string;
+	/** What the author should know about it in the open mode. */
+	hint?: string;
 	parent?: string;
 	modes: string[];
 	v: Record<string, string | number | boolean | number[]>;
@@ -21,6 +31,7 @@ export interface ReadyObject {
 	z: number;
 	rot: number;
 	points?: OutlinePoint[];
+	links: ReadyLink[];
 }
 
 interface Problem {
@@ -73,6 +84,11 @@ export const ready = Vue.observable({
 	/** The asset whose picture a type shows. */
 	pictures: {} as Record<string, string>,
 	selected: '',
+	/** The output waiting for a target in the view or Outliner. */
+	output: '',
+	graphOpen: false,
+	/** The object whose spawn protection Details should open. */
+	protection: '',
 	error: ''
 });
 
@@ -86,8 +102,40 @@ export function selectedObject() {
 }
 
 export function selectReady(id: string) {
+	ready.output = '';
+	ready.protection = '';
 	window.editor.DeselectAll();
 	ready.selected = id;
+}
+
+/** Waits for a target of the object's first output. */
+export function startLink(item: ReadyObject) {
+	selectReady(item.id);
+	ready.output = Object.keys(definitions[item.type].outputs!)[0];
+}
+
+/** What a connection from the selected object can make this one do. */
+export function linkTarget(item: ReadyObject) {
+	return item.id !== ready.selected && definitions[item.type].actions;
+}
+
+/** Connects the object while an output waits for a target, and else selects it. */
+export function pickReady(item: ReadyObject) {
+	if (!ready.output) return selectReady(item.id);
+
+	const actions = linkTarget(item);
+	if (!actions) return;
+
+	const source = selectedObject()!;
+	const link = { output: ready.output, target: item.id, action: Object.keys(actions)[0], delay: 0 };
+	ready.output = '';
+	editReady(source, { links: [...source.links, link] });
+}
+
+/** Repairs one of the problems. */
+export function repair(id: string, action: string) {
+	if (action === 'connect') startLink(ready.objects.find((object) => object.id === id)!);
+	else changeReady('fix', { objectId: id, fix: action });
 }
 
 export function modeName(mode: string) {
@@ -101,6 +149,7 @@ function receive(reply: Reply) {
 	ready.objects = asList<ReadyObject>(reply.objects).map((item) => ({
 		...item,
 		modes: asList<string>(item.modes),
+		links: asList<ReadyLink>(item.links),
 		points: item.points && asList<OutlinePoint>(item.points)
 	}));
 	ready.problems = asList<Problem>(reply.problems);
@@ -108,6 +157,7 @@ function receive(reply: Reply) {
 	ready.pictures = reply.pictures;
 	ready.error = '';
 	if (!currentObjects().some((item) => item.id === ready.selected)) ready.selected = '';
+	if (!ready.selected) ready.output = '';
 }
 
 function refused(error: unknown) {
@@ -121,7 +171,10 @@ function load() {
 onGameplayPush('readyObjects', receive);
 signals.levelLoaded.connect(load);
 signals.editor.Ready.connect(load);
-signals.selectedGameObject.connect(() => (ready.selected = ''));
+signals.selectedGameObject.connect(() => {
+	ready.output = '';
+	ready.selected = '';
+});
 
 /** Saves the project and loads it in another game mode. */
 export async function openReadyMode(mode: string) {
@@ -150,7 +203,10 @@ export function changeReady(action: keyof typeof ACTIONS, args: Record<string, u
 
 	if (action === 'edit' || action === 'delete') return;
 	command.reply.then(
-		({ id }) => selectReady(id),
+		({ id }) => {
+			selectReady(id);
+			if (args.protection) ready.protection = id;
+		},
 		() => undefined
 	);
 }

@@ -36,7 +36,10 @@
 							<span
 								v-if="problem.action"
 								class="viewport-button"
-								@click.stop="changeReady('fix', { objectId: problem.id, fix: problem.action })"
+								@click.stop="
+									problemsOpen = false;
+									repair(problem.id, problem.action);
+								"
 							>
 								{{ problem.fix }}
 							</span>
@@ -91,8 +94,9 @@
 				</span>
 			</span>
 		</template>
+		<ReadyGraph v-if="visible && ready.graphOpen" />
 		<ReadyView
-			v-if="isUncovered && settings.enabled"
+			v-if="isUncovered && (settings.enabled || ready.output)"
 			:symbols="settings.symbols"
 			:areas="areas"
 			:distance="settings.maxDistance"
@@ -124,8 +128,9 @@ import TransformHandle from './TransformHandle.vue';
 import type { Axis } from './TransformHandle.vue';
 import type { PreviewCameraView } from './EnginePreview';
 import EditorComponent from './EditorComponent.vue';
+import ReadyGraph from './ReadyGraph.vue';
 import ReadyView from './ReadyView.vue';
-import { changeReady, modeName, openReadyMode, ready, selectReady } from '@/script/modules/ReadyObjects';
+import { modeName, openReadyMode, ready, repair, selectReady } from '@/script/modules/ReadyObjects';
 import { signals } from '@/script/modules/Signals';
 import { dialogs } from '@/script/modules/Dialogs';
 import { levelView, readLevelView } from '@/script/modules/LevelView';
@@ -167,7 +172,7 @@ interface LevelHandle {
 	offset: { left: string; top: string };
 }
 
-@Component({ components: { EditorComponent, TransformHandle, ReadyView } })
+@Component({ components: { EditorComponent, TransformHandle, ReadyGraph, ReadyView } })
 export default class ViewportComponent extends EditorComponent {
 	@Prop({ default: true }) readonly visible!: boolean;
 	private screen = desktopWindows;
@@ -175,7 +180,7 @@ export default class ViewportComponent extends EditorComponent {
 	private handle: LevelHandle | null = null;
 	private ready = ready;
 	private modeName = modeName;
-	private changeReady = changeReady;
+	private repair = repair;
 	private areas = false;
 	private modesOpen = false;
 	private problemsOpen = false;
@@ -281,7 +286,7 @@ export default class ViewportComponent extends EditorComponent {
 	}
 
 	get isUncovered() {
-		return this.visible && dialogs.open === 0;
+		return this.visible && !ready.graphOpen && dialogs.open === 0;
 	}
 
 	@Watch('isUncovered')
@@ -303,7 +308,14 @@ export default class ViewportComponent extends EditorComponent {
 
 	// Esc closes only the menu and keeps the selection.
 	private onKey(e: KeyboardEvent) {
-		if (keyName(e) !== 'escape' || !this.menuOpen) return;
+		if (keyName(e) !== 'escape') return;
+		if (ready.output || ready.graphOpen) {
+			ready.output = '';
+			ready.graphOpen = false;
+			e.stopPropagation();
+			return;
+		}
+		if (!this.menuOpen) return;
 
 		this.menuOpen = false;
 		e.stopPropagation();
@@ -579,6 +591,16 @@ export default class ViewportComponent extends EditorComponent {
 	width: 310px;
 	max-height: 260px;
 	overflow-y: auto;
+}
+.overlay-popover.problems .row .label {
+	flex: 1 1 0;
+	min-width: 0;
+}
+.overlay-popover.problems .viewport-button {
+	flex: 0 0 auto;
+	max-width: 48%;
+	height: auto;
+	white-space: normal;
 }
 .overlay-popover.problems .row {
 	height: auto;

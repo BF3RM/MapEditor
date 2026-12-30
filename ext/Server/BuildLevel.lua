@@ -1129,7 +1129,7 @@ local function VehicleContent(p_Guid)
 	return s_Name and ('/' .. s_Name):find('/vehicles/', 1, true) and s_Name:match('[^/]+$') or nil
 end
 
--- Where the mod works, as lines for the author. p_Rules has the borders and score rules.
+-- Where the mod works, as lines for the author. p_Rules has the borders, score rules and deployment cameras.
 local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data, p_Rules)
 	if #p_Parts > 0 then
 		local s_Mode = tostring(p_Header.gameModeName):gsub('%d+$', ''):gsub('(%l)(%u)', '%1 %2')
@@ -1138,14 +1138,14 @@ local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data, p_Rules)
 		for _, l_Rule in ipairs(p_Rules) do
 			for _, l_Mode in ipairs(l_Rule.modes) do
 				if l_Mode ~= p_Header.gameModeName then
-					return s_Text .. ' Borders and score rules also work in their other modes on this map.'
+					return s_Text .. ' Borders, score rules and spawn screen cameras also work in their other modes on this map.'
 				end
 			end
 		end
 		return s_Text
 	end
 
-	-- Borders and score rules are for one map, each in its modes.
+	-- Those rules are for one map, each in its modes.
 	local s_Lines = { p_Data.map and 'Only works in ' .. p_Header.mapName .. '.' or 'Works in every level and mode.' }
 	local s_Seen = {}
 	local s_Names = {}
@@ -1305,14 +1305,15 @@ function BuildLevel.Prepare(p_Save)
 	local s_Superbundle = SuperbundleName('project:' .. tostring(s_Header.projectName))
 
 	local s_Map = MapProject.InSave(p_Save)
-	-- A map of the game gets the ready-made objects of the open mode, and the borders and score rules of every mode.
+	-- A map of the game gets the ready-made objects of the open mode, and the borders, score rules and deployment cameras of
+	-- every mode.
 	local s_Ready, s_Rules = ReadyObjects.ForBuild(p_Save, s_Map == nil and s_Header.gameModeName or nil)
-	local s_LevelReady, s_ModeReady = {}, {}
-	for _, l_Object in ipairs(s_Ready) do
-		local s_LoadsWithMode = s_Map == nil and (l_Object.type == 'flag' or l_Object.type == 'base' or l_Object.parent ~= nil or
-			#l_Object.modes < #Maps[s_Header.mapName].GameModes)
-		table.insert(s_LoadsWithMode and s_ModeReady or s_LevelReady, l_Object)
+	local s_LevelReady, s_ModeReady = s_Ready, {}
+
+	if s_Map == nil then
+		s_LevelReady, s_ModeReady = ReadyObjects.SplitByMode(s_Ready, #Maps[s_Header.mapName].GameModes)
 	end
+
 	local s_Terrain = require('TerrainBuild').Prepare(p_Save, s_Problems)
 
 	-- Every partition gets a fresh guid. References to an editor asset from another partition are mapped to it.
@@ -1833,7 +1834,7 @@ function BuildLevel.Prepare(p_Save)
 			placements = Filled(s_ModePlacements), partitions = Filled(s_ModePartitions), bundles = Filled(s_ModeBundles) }
 	}
 
-	-- For the changes of the level that borders, score rules, flags and bases need.
+	-- For the changes of the level that borders, score rules, cameras, flags and bases need.
 	if #s_Rules > 0 or #s_ModeReady > 0 then
 		local s_Component = MinimapData.Component()
 		local s_Frame = s_Component and MinimapData.Frame(s_Component)

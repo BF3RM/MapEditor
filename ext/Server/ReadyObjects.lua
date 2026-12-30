@@ -2,10 +2,11 @@
 ---The ready-made objects of the project, such as a spawn, a flag or a lamp. The editor only shows their symbols. A build
 ---places them in the level: Rime makes prefabs of them, and edits of the level's own data.
 ---
----An object is { id, type, name, parent, modes, v, x, y, z, rot, points, waterId }. v has the settings that
+---An object is { id, type, name, parent, modes, v, x, y, z, rot, points, links, waterId }. v has the settings that
 ---ReadyDefinitions.ts of the page lists. rot is the direction in degrees from 0 to 360, and 0 looks along z. points has the
 ---corners { x, z } of a border or a flag. A spawn, vehicle or gun of a flag or base has its id as parent, and moves and goes
----with it. waterId is the water of LevelWater that a water object made.
+---with it. links has { output, target, action, delay } with the target id and delay in seconds.
+---waterId is the water of LevelWater that a water object made.
 ReadyObjects = class 'ReadyObjects'
 
 local ASSETS = require 'ReadyAssets'
@@ -27,7 +28,48 @@ local DEFAULTS = {
 	sound = { sound = 'hum', auto = true },
 	fire = { effect = 'smoke', size = 'm', hurts = false, auto = true },
 	lamp = { kind = 'point', color = { 0.95, 0.84, 0.57 }, bright = 3, radius = 4, angle = 60, shadow = false, enabled = true },
-	ladder = { style = 'l2', height = '5' }
+	ladder = { style = 'l2', height = '5' },
+	trigger = {
+		shape = 'box', radius = 4, w = 5, d = 5, h = 5, who = 'players', team = 'any', often = 'always', enabled = true
+	},
+	damage = {
+		shape = 'box', radius = 4, w = 5, d = 5, h = 3, kill = false, dps = 20, vehicles = true, after = 2, enabled = true
+	},
+	switch = {
+		label = 'Open the gate', hold = 0, radius = 1.5, team = 'any', often = 'always', enabled = true
+	},
+	door = { door = 'wire', opens = 'near', radius = 3, close = 5 },
+	zone = { room = 'store', w = 10, d = 8, h = 4, fade = 2, gain = -12 },
+	camera = { use = 'link', fov = 55, time = 5 },
+	target = { again = true, delay = 3 },
+	explosive = {
+		prop = 'barrel', health = 100, explodes = true, blast = 100, radius = 7, inner = 3
+	},
+	pickup = { kind = 'ammo', refill = 10, radius = 1.7, again = 15, reach = 2.5, marker = true }
+}
+
+-- Spawn protection.
+for _, l_Type in ipairs({ 'flag', 'base', 'score' }) do
+	local s_Values = DEFAULTS[l_Type]
+	s_Values.protect = false
+	s_Values.enemy = 20
+	s_Values.deaths = 3
+	s_Values.deathTime = 30
+	s_Values.allTeams = false
+end
+
+-- What each type can start, and what a connection can make it do. ReadyDefinitions.ts has the texts.
+local OUTPUTS = {
+	vehicle = { 'entered' }, gun = { 'entered' }, flag = { 'taken', 'lost' },
+	trigger = { 'enter', 'leave' }, switch = { 'use' }, door = { 'open' },
+	target = { 'fall' }, explosive = { 'break' }
+}
+
+local ACTIONS = {
+	vehicle = { 'spawn', 'on', 'off' }, gun = { 'spawn', 'on', 'off' }, flag = { 'on', 'off' },
+	sound = { 'start', 'stop' }, fire = { 'start', 'stop' }, lamp = { 'on', 'off' },
+	trigger = { 'on', 'off' }, damage = { 'on', 'off' }, switch = { 'on', 'off' }, door = { 'open', 'close' },
+	target = { 'stand' }, camera = { 'show', 'back' }, explosive = { 'explode' }
 }
 
 local NAMES = {
@@ -40,13 +82,46 @@ local NAMES = {
 	sound = 'Sound',
 	fire = 'Smoke or fire',
 	lamp = 'Lamp',
-	ladder = 'Ladder'
+	ladder = 'Ladder',
+	trigger = 'Area trigger',
+	damage = 'Damage zone',
+	switch = 'Use switch',
+	door = 'Door',
+	zone = 'Sound zone',
+	camera = 'Camera',
+	target = 'Target',
+	explosive = 'Explosive prop',
+	pickup = 'Ammo and weapon pickup'
 }
 
 local COMPONENTS = 'gameplay/level_setups/components/'
 
 -- The assets that a setting chooses. The names of ladders and of some effects go on with their height or size.
 local CHOICES = {
+	prop = {
+		barrel = 'objects/oilbarrel_01/oilbarrel_01',
+		gas = 'props/streetprops/propanetube_02/propanetube_02',
+		tank = 'objects/fueltank_01/fueltank_01',
+		crate = 'objects/crate_01/crate_01'
+	},
+	kind = {
+		ammo = 'gameplay/gamemodes/xp4/scavenger_ammocrate',
+		t1 = 'gameplay/gamemodes/xp4/scavengerweaponpickup_tier1',
+		t2 = 'gameplay/gamemodes/xp4/scavengerweaponpickup_tier2',
+		t3 = 'gameplay/gamemodes/xp4/scavengerweaponpickup_tier3'
+	},
+	door = {
+		wire = 'levels/mp_012/props/shoothouse/shoothousewiredoor',
+		gate = 'objects/subwaygate_01/subwaygate_nongroupable_autogen',
+		narrow = 'objects/subwaygate_01/subwaygatenarrow'
+	},
+	room = {
+		store = 'sound/levels/shared/object_interiors/shared_ambients_object_int_securitybooth_01',
+		house = 'sound/levels/shared/object_interiors/shared_ambients_object_int_mehouse_01_garage_01',
+		office = 'sound/levels/shared/object_interiors/shared_ambients_object_int_officeannex_01',
+		warehouse = 'sound/levels/shared/object_interiors/shared_ambients_object_int_warehouse_02',
+		container = 'sound/levels/shared/object_interiors/shared_ambients_object_int_container03_open_01'
+	},
 	vehicle = {
 		t90 = 'vehicles/t90/t90',
 		m1 = 'vehicles/m1a2/m1abrams',
@@ -182,6 +257,11 @@ local function HasSet(p_Object)
 	return p_Object.type == 'flag' or p_Object.type == 'base'
 end
 
+---Whether a camera is the view of a team on the spawn screen.
+local function IsDeploymentCamera(p_Object)
+	return p_Object.type == 'camera' and p_Object.v.use ~= 'link'
+end
+
 ---The game modes of the map.
 local function Modes()
 	if MapProject:IsLoaded() then
@@ -201,7 +281,15 @@ end
 
 ---The name of the asset that an object uses, or nil.
 local function AssetOf(p_Type, p_Values)
-	if p_Type == 'flag' then
+	if p_Type == 'target' then
+		return 'levels/mp_012/props/targets/poppertarget_figure'
+	elseif p_Type == 'explosive' then
+		return CHOICES.prop[p_Values.prop]
+	elseif p_Type == 'pickup' then
+		return CHOICES.kind[p_Values.kind]
+	elseif p_Type == 'zone' then
+		return CHOICES.room[p_Values.room]
+	elseif p_Type == 'flag' then
 		return COMPONENTS .. 'capturepointprefabflagpole'
 	elseif p_Type == 'base' then
 		return COMPONENTS .. 'capturepointprefab_hq_' .. p_Values.team .. '_xp'
@@ -326,16 +414,79 @@ local function SetForSpawn(p_Objects, p_Spawn)
 	return nil
 end
 
+local function SharesMode(p_Source, p_Target)
+	for _, l_Mode in ipairs(p_Source.modes) do
+		if Has(p_Target.modes, l_Mode) then
+			return true
+		end
+	end
+
+	return false
+end
+
+---Whether the teams have one view on the spawn screen of the open mode.
+local function TeamsShareView()
+	local s_Mode = ProjectManager.m_GameMode:lower()
+
+	return s_Mode:find('deathmatch', 1, true) ~= nil or s_Mode == 'gunmaster0' or s_Mode == 'domination0' or s_Mode == 'scavenger0'
+end
+
+---What is wrong with the connections of an object, or nil.
+---@return string|nil text, string|nil fix, string|nil action
+local function LinkProblem(p_Object, p_ById)
+	local s_HasTarget = false
+
+	for _, l_Link in ipairs(p_Object.links or {}) do
+		local s_Target = p_ById[l_Link.target]
+
+		if s_Target == nil then
+			return 'The connected object was deleted.', 'Remove', 'links'
+		elseif not SharesMode(p_Object, s_Target) then
+			return 'The connected object is not in the same game modes.', 'Remove', 'links'
+		end
+
+		s_HasTarget = s_HasTarget or IsInMode(s_Target)
+	end
+
+	if not s_HasTarget and (p_Object.type == 'trigger' or p_Object.type == 'switch') then
+		return 'Nothing is connected in this mode.', 'Connect', 'connect'
+	end
+end
+
 ---What does not work in the open mode: { id, text, fix, action }. fix is the text of the button that sends action, both are
 ---nil when the author has to repair it himself.
 local function Problems(p_Objects)
 	local s_Problems = {}
 	local s_Letters, s_Bases = LevelPoints()
 	local s_HasSpawns = {}
+	local s_ById = ById(p_Objects)
 	local s_HasFlag = false
+	-- The deployment camera of each team, or of 'both'.
+	local s_Cameras = {}
 
 	local function Add(p_Object, p_Text, p_Fix, p_Action)
 		table.insert(s_Problems, { id = p_Object and p_Object.id, text = p_Text, fix = p_Fix, action = p_Fix and p_Action })
+	end
+
+	local function CheckCamera(p_Object)
+		local s_View = TeamsShareView() and 'both' or p_Object.v.use
+
+		if s_Cameras[s_View] ~= nil then
+			Add(p_Object, s_View == 'both' and 'Both teams share this view. Keep one deployment camera in this mode.' or
+				'This team already has a deployment camera in this mode.')
+		end
+
+		s_Cameras[s_View] = p_Object
+
+		-- The bases of these maps are one prefab for both teams, with one camera.
+		local s_Map = ProjectManager.m_MapName
+		local s_HasOldBases = not MapProject:IsLoaded() and (s_Map:match('^MP_') or s_Map:match('^XP1_')) and
+			ProjectManager.m_GameMode:find('Conquest')
+		local s_Us, s_Ru = s_Cameras.us, s_Cameras.ru
+
+		if s_HasOldBases and s_Us ~= nil and s_Ru ~= nil and s_Us.v.fov ~= s_Ru.v.fov then
+			Add(p_Object, 'Both teams share the field of view on this map.')
+		end
 	end
 
 	for _, l_Object in ipairs(p_Objects) do
@@ -353,6 +504,16 @@ local function Problems(p_Objects)
 	for _, l_Object in ipairs(p_Objects) do
 		if IsInMode(l_Object) then
 			local s_Set = Find(p_Objects, l_Object.parent)
+
+			local s_Text, s_Fix, s_Action = LinkProblem(l_Object, s_ById)
+
+			if s_Text ~= nil then
+				Add(l_Object, s_Text, s_Fix, s_Action)
+			end
+
+			if IsDeploymentCamera(l_Object) then
+				CheckCamera(l_Object)
+			end
 
 			if HasSet(l_Object) and not s_HasSpawns[l_Object.id] then
 				Add(l_Object, 'Nobody can spawn at this ' .. l_Object.type .. '.', 'Add spawns', 'spawns')
@@ -394,11 +555,22 @@ function ReadyObjects:Read()
 		s_ModeNames[l_Mode] = GameModes[l_Mode] and GameModes[l_Mode].DisplayName
 	end
 
+	local s_Objects = {}
+
+	for i, l_Object in ipairs(self.m_Objects) do
+		s_Objects[i] = l_Object
+
+		if IsDeploymentCamera(l_Object) and IsInMode(l_Object) and TeamsShareView() then
+			s_Objects[i] = Copy(l_Object)
+			s_Objects[i].hint = 'Both teams share this view in this mode.'
+		end
+	end
+
 	return {
 		mode = ProjectManager.m_GameMode,
 		modes = s_Modes,
 		modeNames = s_ModeNames,
-		objects = self.m_Objects,
+		objects = s_Objects,
 		problems = Problems(self.m_Objects),
 		nextLetter = FreeLetter(self.m_Objects) or '',
 		pictures = Pictures()
@@ -628,7 +800,7 @@ local function Place(p_Objects, p_Args)
 		s_Object.v[l_Key] = l_Value
 	end
 
-	if s_Type == 'border' or s_Type == 'flag' then
+	if s_Type == 'border' or s_Type == 'flag' or s_Type == 'trigger' or s_Type == 'damage' then
 		local s_Radius = s_Object.v.radius or 50
 		s_Object.points = {}
 
@@ -708,11 +880,23 @@ local function CopySet(p_Objects, p_Object, p_To)
 
 	Insert(p_Objects, s_Copy)
 
+	-- By the id of the original.
+	local s_Copies = { [p_Object.id] = s_Copy }
+
 	for i = 1, #p_Objects do
 		if p_Objects[i].parent == p_Object.id then
 			local s_Member = Copy(p_Objects[i])
 			s_Member.parent = s_Copy.id
 			Insert(p_Objects, s_Member)
+			s_Copies[p_Objects[i].id] = s_Member
+		end
+	end
+
+	-- Connections inside the set stay inside the copy.
+	for _, l_Copy in pairs(s_Copies) do
+		for _, l_Link in ipairs(l_Copy.links or {}) do
+			local s_Target = s_Copies[l_Link.target]
+			l_Link.target = s_Target and s_Target.id or l_Link.target
 		end
 	end
 
@@ -724,6 +908,22 @@ end
 ---@return table|nil object, string|nil error
 local function Change(p_Objects, p_Object, p_Args)
 	local s_Values = p_Args.v or {}
+
+	if p_Args.links ~= nil then
+		for _, l_Link in ipairs(p_Args.links) do
+			local s_Target = Find(p_Objects, l_Link.target)
+
+			if s_Target == nil then
+				return nil, 'Choose an object to connect.'
+			elseif not Has(OUTPUTS[p_Object.type] or {}, l_Link.output) or not Has(ACTIONS[s_Target.type] or {}, l_Link.action) then
+				return nil, 'Choose an output and an action.'
+			elseif type(l_Link.delay) ~= 'number' or l_Link.delay < 0 then
+				return nil, 'Choose a delay of zero seconds or more.'
+			end
+		end
+
+		p_Object.links = #p_Args.links > 0 and p_Args.links or nil
+	end
 
 	if p_Args.modes ~= nil and #p_Args.modes == 0 then
 		return nil, 'Choose at least one mode.'
@@ -797,6 +997,18 @@ local function Fix(p_Objects, p_Object, p_Action)
 		SetName(p_Objects, p_Object)
 	elseif p_Action == 'parent' then
 		Join(p_Object, SetForSpawn(p_Objects, p_Object))
+	elseif p_Action == 'links' then
+		for i = #p_Object.links, 1, -1 do
+			local s_Target = Find(p_Objects, p_Object.links[i].target)
+
+			if s_Target == nil or not SharesMode(p_Object, s_Target) then
+				table.remove(p_Object.links, i)
+			end
+		end
+
+		if #p_Object.links == 0 then
+			p_Object.links = nil
+		end
 	elseif p_Action == 'mode' then
 		for i, l_Mode in ipairs(p_Object.modes) do
 			if l_Mode == ProjectManager.m_GameMode then
@@ -1016,22 +1228,94 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The build
 
+---Whether new flags and bases take something from an object: spawn protection or the view on the spawn screen.
+local function IsForSets(p_Object)
+	return p_Object.type == 'score' or IsDeploymentCamera(p_Object)
+end
+
 ---The objects of a project save that a build needs, with their assets. LevelWater builds the water.
 ---@param p_Mode string|nil the open mode of a map of the game. A new map has all objects of all modes in the first list.
----@return table[] objects, table[] rules the borders and score rules of a map of the game, for all modes
+---@return table[] objects, table[] rules the borders, score rules and deployment cameras of a map of the game, for all modes
 function ReadyObjects.ForBuild(p_Save, p_Mode)
 	local s_Objects, s_Rules = {}, {}
+	-- The score rule and the deployment cameras of the open mode.
+	local s_ForSets = {}
+	local s_HasSet, s_IsTarget = false, {}
 
 	for _, l_Object in ipairs(p_Save[ReadyRecords.EXPORT_KEY] or {}) do
-		if p_Mode ~= nil and (l_Object.type == 'border' or l_Object.type == 'score') then
+		local s_IsInMode = p_Mode == nil or Has(l_Object.modes, p_Mode)
+
+		if p_Mode ~= nil and (l_Object.type == 'border' or IsForSets(l_Object)) then
 			table.insert(s_Rules, l_Object)
-		elseif l_Object.type ~= 'water' and (p_Mode == nil or Has(l_Object.modes, p_Mode)) then
+
+			if s_IsInMode and IsForSets(l_Object) then
+				table.insert(s_ForSets, l_Object)
+			end
+		elseif l_Object.type ~= 'water' and s_IsInMode then
 			l_Object.asset = AssetOf(l_Object.type, l_Object.v)
+			table.insert(s_Objects, l_Object)
+			s_HasSet = s_HasSet or HasSet(l_Object)
+
+			for _, l_Link in ipairs(l_Object.links or {}) do
+				s_IsTarget[l_Link.target] = true
+			end
+		end
+	end
+
+	for _, l_Object in ipairs(s_ForSets) do
+		if s_HasSet or s_IsTarget[l_Object.id] then
 			table.insert(s_Objects, l_Object)
 		end
 	end
 
 	return s_Objects, s_Rules
+end
+
+---Splits the objects of a map of the game into those that load with the level and those that load with the game mode.
+---Connected objects have to be in the same prefab, so all of them load with the mode when one does.
+---@param p_ModeCount number the game modes of the map
+---@return table[] level, table[] mode
+function ReadyObjects.SplitByMode(p_Objects, p_ModeCount)
+	local s_Neighbors, s_InMode = {}, {}
+
+	for _, l_Object in ipairs(p_Objects) do
+		s_Neighbors[l_Object.id] = {}
+	end
+
+	for _, l_Object in ipairs(p_Objects) do
+		for _, l_Link in ipairs(l_Object.links or {}) do
+			if s_Neighbors[l_Link.target] ~= nil then
+				table.insert(s_Neighbors[l_Object.id], l_Link.target)
+				table.insert(s_Neighbors[l_Link.target], l_Object.id)
+			end
+		end
+	end
+
+	local function LoadWithMode(p_Id)
+		if s_InMode[p_Id] then
+			return
+		end
+
+		s_InMode[p_Id] = true
+
+		for _, l_Id in ipairs(s_Neighbors[p_Id]) do
+			LoadWithMode(l_Id)
+		end
+	end
+
+	for _, l_Object in ipairs(p_Objects) do
+		if HasSet(l_Object) or IsForSets(l_Object) or l_Object.parent ~= nil or #l_Object.modes < p_ModeCount then
+			LoadWithMode(l_Object.id)
+		end
+	end
+
+	local s_Level, s_Mode = {}, {}
+
+	for _, l_Object in ipairs(p_Objects) do
+		table.insert(s_InMode[l_Object.id] and s_Mode or s_Level, l_Object)
+	end
+
+	return s_Level, s_Mode
 end
 
 ---Adds the assets that the level does not have to the objects of a build (ObjectBundle in BuildLevel).
@@ -1042,8 +1326,8 @@ function ReadyObjects.AddAssets(p_Objects, p_GameObjects)
 		s_IsAdded[l_Record.item.id] = true
 	end
 
-	for _, l_Object in ipairs(p_Objects) do
-		local s_Item = ASSETS[l_Object.asset]
+	local function Add(p_Name)
+		local s_Item = ASSETS[p_Name]
 
 		if s_Item ~= nil and not s_IsAdded[s_Item.id] then
 			s_IsAdded[s_Item.id] = true
@@ -1052,6 +1336,17 @@ function ReadyObjects.AddAssets(p_Objects, p_GameObjects)
 			if ProjectObjects:Find(s_Item.id) ~= nil or ResourceManager:FindDatabasePartition(Guid(s_Item.id)) == nil then
 				table.insert(p_GameObjects, { item = s_Item })
 			end
+		end
+	end
+
+	for _, l_Object in ipairs(p_Objects) do
+		Add(l_Object.asset)
+
+		if l_Object.type == 'explosive' and l_Object.v.prop == 'crate' and l_Object.v.explodes then
+			-- The crate has no explosion of its own.
+			Add(CHOICES.prop.barrel)
+		elseif l_Object.type == 'zone' then
+			Add('sound/impulse_responses/ir_indoor_big_room')
 		end
 	end
 end

@@ -1197,7 +1197,8 @@ local function SelectProject(p_Name, p_GameMode)
 		local rules = project.world and project.world.rules
 		if not rules or not rules[p_GameMode:lower()] then return false end
 
-		-- Borders and score rules, whose pictures are in the main bundle. All else belongs to the mode of the project.
+		-- Borders, score rules and deployment cameras. The main bundle has the pictures of the borders. All else belongs to the
+		-- mode of the project.
 		data = { superbundle = project.superbundle, bundle = project.bundle, world = { rules = rules }, vanilla = {}, objects = {} }
 	end
 
@@ -1687,6 +1688,8 @@ local function Patch(p_World, p_Added, p_Blueprints, p_Level)
 				for _, member in ipairs(PrefabBlueprint(blueprint).objects) do
 					EbxEdits.AddToRegistry(registry, member)
 				end
+			elseif blueprint:Is('ObjectBlueprint') and Blueprint(blueprint).needNetworkId then
+				EbxEdits.AddToRegistry(registry, ObjectBlueprint(blueprint).object)
 			end
 		else
 			print('Could not find the project blueprint ' .. reference.InstanceGuid)
