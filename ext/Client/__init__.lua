@@ -167,7 +167,7 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:UIReady', TerrainBrush, TerrainBrush.OnUIReady)
 
 	-- Hooks
-	Hooks:Install('Input:PreUpdate', 200, self, self.OnUpdateInputHook)
+	Hooks:Install('Client:UpdateCameraTransform', 200, FreeCam, FreeCam.OnUpdateCameraTransform)
 	Hooks:Install('UI:PushScreen', 999, self, self.OnPushScreen)
 
 	Hooks:Install('ResourceManager:LoadBundles', 900, self, self.OnLoadBundles)
@@ -265,10 +265,6 @@ end
 
 function MapEditorClient:OnPushScreen(p_Hook, p_Screen, p_GraphPriority, p_ParentGraph)
 	UIManager:OnPushScreen(p_Hook, p_Screen, p_GraphPriority, p_ParentGraph)
-end
-
-function MapEditorClient:OnUpdateInputHook(p_Hook, p_Cache, p_DeltaTime)
-	FreeCam:OnUpdateInputHook(p_Hook, p_Cache, p_DeltaTime)
 end
 
 function MapEditorClient:OnUpdateInput(p_Delta)

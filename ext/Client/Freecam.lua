@@ -220,20 +220,18 @@ function FreeCam:UpdateFreeCamVars()
 	self.m_CameraRoll = s_Roll - math.pi
 end
 
-function FreeCam:OnUpdateInputHook(p_Hook, p_Cache, p_DeltaTime)
-	if self.m_FocusActive then
-		return -- don't let mouse-look fight the F-focus glide
-	end
-	if self.m_Camera ~= nil and self.m_Mode == CameraMode.FreeCam then
-		local s_NewYaw = self.m_CameraYaw - p_Cache:GetLevel(InputConceptIdentifiers.ConceptYaw) * (p_DeltaTime * self.m_RotationSpeedMultiplier)
-		local s_NewPitch = self.m_CameraPitch - p_Cache:GetLevel(InputConceptIdentifiers.ConceptPitch) * (p_DeltaTime * self.m_RotationSpeedMultiplier)
+---The angles with the mouse motion since the last input tick.
+function FreeCam:GetRotation()
+	-- Without the cache an axis is the distance of the mouse, not its speed. 0.0002 gives both the same turn.
+	local s_Scale = 0.0002 * self.m_RotationSpeedMultiplier
+	local s_Yaw = self.m_CameraYaw - InputManager:GetLevel(InputConceptIdentifiers.ConceptYaw, false) * s_Scale
+	local s_Pitch = self.m_CameraPitch - InputManager:GetLevel(InputConceptIdentifiers.ConceptPitch, false) * s_Scale
 
-		self.m_CameraYaw = s_NewYaw
-
-		if math.abs(s_NewPitch)* 2 < math.pi then
-			self.m_CameraPitch = s_NewPitch
-		end
+	if math.abs(s_Pitch) * 2 >= math.pi then
+		s_Pitch = self.m_CameraPitch
 	end
+
+	return s_Yaw, s_Pitch
 end
 
 function FreeCam:Create()
@@ -308,23 +306,12 @@ function FreeCam:RotateX(p_Transform, p_Vector)
 end
 
 function FreeCam:OnUpdateInput(p_Delta)
-	-- F-focus glide runs regardless of WASD input (and before the mode gate).
-	if self.m_FocusActive then
-		self:UpdateFocus(p_Delta)
+	if self.m_FocusActive or self.m_Mode ~= CameraMode.FreeCam then
 		return
 	end
 
-	if self.m_Mode == CameraMode.FirstPerson or self.m_Mode == CameraMode.Editor then
-		return
-	end
-
-	-- Update the controls.
+	self.m_CameraYaw, self.m_CameraPitch = self:GetRotation()
 	self:UpdateCameraControls(p_Delta)
-
-	-- Update FreeCam
-	if self.m_Mode == CameraMode.FreeCam then
-		self:UpdateFreeCamera(p_Delta)
-	end
 
 	if InputManager:WentKeyDown(InputDeviceKeys.IDK_F3) then
 		--m_Logger:Write("Reseting camera")
@@ -339,13 +326,6 @@ function FreeCam:OnUpdateInput(p_Delta)
 		self.m_ThirdPersonRotX = 0.0
 		self.m_ThirdPersonRotY = 0.0
 	end
-
-	-- Reset movement.
-	self.m_RotateX = 0.0
-	self.m_RotateY = 0.0
-	self.m_MoveX = 0.0
-	self.m_MoveY = 0.0
-	self.m_MoveZ = 0.0
 end
 
 function FreeCam:UpdateCameraControls(p_Delta)
@@ -386,9 +366,9 @@ function FreeCam:UpdateCameraControls(p_Delta)
 		self:SetCameraFOV(self:GetCameraFOV() - 5)
 	end
 
-	self.m_MoveX = self.m_MoveX + s_MoveX
-	self.m_MoveY = self.m_MoveY + s_MoveY
-	self.m_MoveZ = self.m_MoveZ + s_MoveZ
+	self.m_MoveX = s_MoveX
+	self.m_MoveY = s_MoveY
+	self.m_MoveZ = s_MoveZ
 
 	-- Camera speed and distance controls.
 	self.m_Sprint = InputManager:IsKeyDown(InputDeviceKeys.IDK_LeftShift)
@@ -418,8 +398,24 @@ function FreeCam:UpdateEditor(p_Transform)
 	end
 end
 
+function FreeCam:OnUpdateCameraTransform(p_Hook, p_Transform, p_Delta)
+	if self.m_Mode ~= CameraMode.FreeCam or self.m_Camera == nil or p_Delta <= 0 then
+		return
+	end
+
+	if self.m_FocusActive then
+		self:UpdateFocus(p_Delta)
+	else
+		self:UpdateFreeCamera(p_Delta)
+	end
+
+	p_Hook:Pass(self.m_CameraData.transform)
+end
+
 function FreeCam:UpdateFreeCamera(p_Delta)
-	local s_Left, s_Up, s_Forward = m_RotationHelper:GetLUFfromYPR(self.m_CameraYaw, self.m_CameraPitch, self.m_CameraRoll)
+	-- The next input tick adds the same mouse motion to the angles, so they do not change here.
+	local s_Yaw, s_Pitch = self:GetRotation()
+	local s_Left, s_Up, s_Forward = m_RotationHelper:GetLUFfromYPR(s_Yaw, s_Pitch, self.m_CameraRoll)
 	self.m_CameraData.transform.left = s_Left
 	self.m_CameraData.transform.up = s_Up
 	self.m_CameraData.transform.forward = s_Forward
