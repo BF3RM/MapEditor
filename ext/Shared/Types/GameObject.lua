@@ -168,7 +168,8 @@ function GameObject:Enable(p_AutoModified)
 		end
 	end
 
-	if self.gameEntities ~= nil then
+	-- A deleted object of the level is only disabled: it stays that way when the object it belongs to is enabled.
+	if self.gameEntities ~= nil and not self.isDeleted then
 		for _, l_GameEntity in pairs(self.gameEntities) do
 			if l_GameEntity ~= nil then
 				l_GameEntity:Enable()
@@ -220,11 +221,14 @@ function GameObject:MarkAsUndeleted(p_AutoModified)
 
 	if self.children ~= nil then
 		for _, l_ChildGameObject in pairs(self.children) do
-			l_ChildGameObject:MarkAsUndeleted(true)
+			-- A part that was deleted on its own before is not part of this undo.
+			if not l_ChildGameObject.userModifiedFields.isDeleted then
+				l_ChildGameObject:MarkAsUndeleted(true)
+			end
 		end
 	end
 
-	if self.gameEntities ~= nil then
+	if self.gameEntities ~= nil and self.isEnabled ~= false then
 		for _, l_GameEntity in pairs(self.gameEntities) do
 			if l_GameEntity ~= nil then
 				l_GameEntity:Enable()
@@ -539,7 +543,9 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 			-- real vehicle move needs (EditorEntity:SetTransform). Firing Disable/Stop/Enable/Start
 			-- on a just-created preview vehicle, every update, is both pointless and the kind of
 			-- thing that takes the realm down mid-drag.
-			local s_CycleAllowed = self.isEnabled and self.guid ~= PREVIEW_GUID
+			-- Nor must a deleted object of the level: its entities are only disabled, and the Enable of the cycle
+			-- would bring it back when the object it belongs to is moved.
+			local s_CycleAllowed = self.isEnabled and not self.isDeleted and self.guid ~= PREVIEW_GUID
 
 			local s_Response = l_GameEntity:SetTransform(p_LinearTransform, p_UpdateCollision, s_CycleAllowed)
 
