@@ -282,28 +282,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	public setTransform(linearTransform: LinearTransform) {
-		const oldTransform = this.transform.clone();
 		this.setWorldMatrix(linearTransform.toMatrix(), true);
-
-		if (this.originalRef !== undefined && this.parent && this.parent.partition) {
-			this.parent.partition.then((res) => {
-				// @ts-ignore
-				const instance = res.getInstance(this.originalRef.instanceGuid);
-				console.log(instance);
-				if (instance) {
-					const transform = new LinearTransform().setFromMatrix(this.matrix);
-					if (this.originalRef) {
-						this.parent.setOverride({
-							field: 'blueprintTransform',
-							value: transform,
-							oldValue: oldTransform,
-							type: 'LinearTransform'
-						});
-					}
-					instance.fields.blueprintTransform.value.set(transform);
-				}
-			});
-		}
 		editor.threeManager.setPendingRender();
 		editor.threeManager.nextFrame(() => signals.objectChanged.emit(this, 'transform', linearTransform));
 	}

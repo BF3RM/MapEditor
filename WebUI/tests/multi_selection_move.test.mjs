@@ -42,10 +42,12 @@ for (const file of REAL) {
 	}
 }
 stubNames.delete('signals');
+stubNames.delete('isPrintable');
 const STUB =
 	[...stubNames].map((name) => `export class ${name} { constructor(...args) { this.args = args; } }`).join('\n') +
 	`\nexport default class { constructor(...args) { this.args = args; } }
-	export const signals = new Proxy({}, { get: () => ({ emit() {}, connect() {} }) });`;
+	export const signals = new Proxy({}, { get: () => ({ emit() {}, connect() {} }) });
+	export const isPrintable = () => false;`;
 
 registerHooks({
 	resolve(specifier, context, next) {
@@ -308,13 +310,35 @@ const tests = {
 		frame();
 		group.onClientOnlyMoveEnd();
 		assert.equal(executed.length, 1, 'the move of the child was lost');
+	},
+	// The overrides go out with a copy of the parent and with the undo of its delete, which then built a copy of the
+	// level's own object. The server keeps the move of a part itself.
+	async 'moving a part of a level object is not a change of the object it belongs to'() {
+		const { frame } = setup();
+		const parent = spawn('house', 10, 0, 0);
+		const door = spawn('door', 11, 0, 0, parent);
+		const shared = at(1, 0, 0);
+		const partition = {
+			data: Promise.resolve(),
+			getInstance: () => ({ fields: { blueprintTransform: { value: shared } } })
+		};
+		editor.fbdMan = { registerPartition: () => partition };
+		window.editor = editor;
+		door.originalRef = { instanceGuid: 'the reference to the door in the blueprint of the house' };
+		door.setTransform(at(20, 0, 0));
+		frame();
+		await new Promise((done) => setTimeout(done));
+		assertAt(door, [20, 0, 0]);
+		assert.deepEqual(parent.overrides, {});
+		// This is the blueprint: other houses have it too.
+		assert.deepEqual(shared.trans.toArray(), [1, 0, 0]);
 	}
 };
 
 let failed = 0;
 for (const [name, test] of Object.entries(tests)) {
 	try {
-		test();
+		await test();
 		console.log('ok   ' + name);
 	} catch (error) {
 		failed++;
