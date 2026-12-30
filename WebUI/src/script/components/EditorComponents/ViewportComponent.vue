@@ -4,6 +4,7 @@
 		     NativeViewport; without an off switch a level full of them sits permanently between
 		     you and the geometry you are placing them against. -->
 		<template #header-actions>
+			<LightingMenu :open="lightingOpen" @toggle="toggleLighting" />
 			<span class="overlay-menu">
 				<span class="overlay-button" :class="{ open: menuOpen, off: !settings.enabled }" @click="toggleMenu">
 					Overlays<span class="caret">▾</span>
@@ -50,6 +51,7 @@
 <script lang="ts">
 import { Component } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
+import LightingMenu from './LightingMenu.vue';
 import { signals } from '@/script/modules/Signals';
 
 // Session-scoped, NOT durable: Gameface starts each client run with an empty localStorage
@@ -75,9 +77,10 @@ const DEFAULTS: OverlaySettings = {
 	maxDistance: 0
 };
 
-@Component({ components: { EditorComponent } })
+@Component({ components: { EditorComponent, LightingMenu } })
 export default class ViewportComponent extends EditorComponent {
 	private menuOpen = false;
+	private lightingOpen = false;
 	private settings: OverlaySettings = { ...DEFAULTS };
 	// Categories the ext can currently draw. Each new entry needs a matching flag in NativeViewport.m_Overlays.
 	private readonly categories = [
@@ -121,6 +124,12 @@ export default class ViewportComponent extends EditorComponent {
 
 	private toggleMenu() {
 		this.menuOpen = !this.menuOpen;
+		this.lightingOpen = false;
+	}
+
+	private toggleLighting() {
+		this.lightingOpen = !this.lightingOpen;
+		this.menuOpen = false;
 	}
 
 	private toggle(key: string) {

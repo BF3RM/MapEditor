@@ -107,6 +107,8 @@ export const signals = {
 	// Bundle Manager: the local catalog, and the server's state (ext BundleSync).
 	bundleCatalog: new Signal<(catalog: any) => void>(),
 	bundleStatus: new Signal<(status: any) => void>(),
+	// The lighting presets of the level (ext LightingPresets), pushed after every change.
+	setLightingPresets: new Signal<(presets: any) => void>(),
 	// Terrain mode (modules/TerrainBrush.ts): settings / painting / report changed, and the number of
 	// strokes applied.
 	terrainBrushChanged: new Signal<(change: any) => void>(),
