@@ -84,6 +84,7 @@ function BuildTest.UseEditorMap(p_Build, p_MapName)
 	p_Build.data.map = p_MapName
 	p_Build.data.superbundle = nil
 	p_Build.data.menuBundle = p_Build.data.menuBundle and 'Chunks/' .. p_MapName .. '_menu'
+	p_Build.data.shaderBundle = p_Build.data.shaderBundle and 'Chunks/' .. p_MapName .. '_shaders'
 	p_Build.data.level = nil
 
 	return json.encode(p_Build)

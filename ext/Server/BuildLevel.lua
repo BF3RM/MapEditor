@@ -532,14 +532,14 @@ local function ObjectBundle(p_Records, p_Superbundle)
 	return { name = p_Superbundle .. '_' .. s_Content, items = s_Items }
 end
 
--- The edited surfaces, as ClientUtils:SetSurfaceDatabase takes them.
+-- The shader databases of the edited surfaces, in base64.
 local function Shaders(p_Edits, p_Problems)
 	local s_Out = {}
 	for l_Index, l_Edit in ipairs(p_Edits) do
-		if type(l_Edit.surfaceKey) ~= 'string' or type(l_Edit.data) ~= 'string' then
-			table.insert(p_Problems, 'shader edit ' .. l_Index .. ': no surfaceKey or data')
+		if type(l_Edit.data) ~= 'string' then
+			table.insert(p_Problems, 'shader edit ' .. l_Index .. ': no data')
 		else
-			table.insert(s_Out, { surfaceKey = l_Edit.surfaceKey, data = l_Edit.data })
+			table.insert(s_Out, l_Edit.data)
 		end
 	end
 	return s_Out
@@ -1224,7 +1224,6 @@ function BuildLevel.PrepareAsset(p_Save, p_Instance)
 		objects = {},
 		blueprints = {},
 		vanilla = {},
-		shaders = {},
 		dependencies = Dependencies(s_Save.dependencies or {}, p_Save.header.mapName, s_Problems)
 	}
 	local s_Images = AddGameplay(s_Save.gameplayEdits, s_Data, s_Problems)
@@ -1614,13 +1613,14 @@ function BuildLevel.Prepare(p_Save)
 		end
 	end
 
+	local s_Shaders = Shaders(p_Save.shaders or {}, s_Problems)
 	local s_Data = {
 		terrainBundle = s_Terrain and s_Superbundle .. '_terrain',
+		shaderBundle = #s_Shaders > 0 and s_Superbundle .. '_shaders' or nil,
 		objects = s_Rods,
 		blueprints = s_Blueprints,
 		vanilla = s_Vanilla,
 		dependencies = s_Dependencies,
-		shaders = Shaders(p_Save.shaders or {}, s_Problems),
 		edits = {}
 	}
 	PrivateSurfaceRecords(p_Save.shaders or {}, s_Data.edits, s_Problems)
@@ -1690,9 +1690,9 @@ function BuildLevel.Prepare(p_Save)
 			', which can only load with ' .. s_SubWorldNames[1])
 	end
 
-	-- A project that only changes level objects, shaders, gameplay or connections has no bundle: no Rime job and no
+	-- A project that only changes level objects, gameplay or connections has no bundle: no Rime job and no
 	-- superbundle in mod.json.
-	if #s_Partitions == 0 and #s_Rods == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 then
+	if #s_Partitions == 0 and #s_Rods == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 and #s_Shaders == 0 then
 		s_Superbundle = nil
 	end
 
@@ -1708,7 +1708,7 @@ function BuildLevel.Prepare(p_Save)
 		s_Data.mode = s_Header.gameModeName
 	end
 
-	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Rods == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
+	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Rods == 0 and #s_Vanilla == 0 and #s_Shaders == 0 and
 		#s_Data.edits == 0 and #s_Data.loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil and s_Water == nil then
 		table.insert(s_Problems, 'There is nothing to build yet. Place or change something first.')
 	end
@@ -1742,6 +1742,7 @@ function BuildLevel.Prepare(p_Save)
 		s_Data.map = s_Map.level
 		s_Data.superbundle = 'Chunks/' .. s_Map.level
 		s_Data.menuBundle = s_Data.menuBundle and 'Chunks/' .. s_Map.level .. '_menu'
+		s_Data.shaderBundle = s_Data.shaderBundle and 'Chunks/' .. s_Map.level .. '_shaders'
 		s_Data.level = { name = 'Levels/' .. s_Map.level .. '/' .. s_Map.level, title = s_Map.title, modes = s_Map.modes }
 
 		local s_Modes = {}
@@ -1788,13 +1789,14 @@ function BuildLevel.Prepare(p_Save)
 		world = next(s_World) and s_World,
 		terrain = s_Terrain,
 		images = #s_Images > 0 and s_Images or nil,
+		shaders = #s_Shaders > 0 and s_Shaders or nil,
 		data = s_Data,
 		where = s_LeftOut and s_LeftOut .. '\n' .. s_Where or s_Where,
 		report = {
 			project = s_Header.projectName, saveTimeStamp = s_Header.timeStamp, map = s_Header.mapName, mode = s_Header.gameModeName,
 			superbundle = s_Superbundle, partitions = s_PartitionNames, placedObjects = #s_Rods,
 			levelObjectChanges = #s_Vanilla, blueprints = #s_Partitions, editedObjects = s_Edited,
-			dependencies = #(p_Save.dependencies or {}), shaders = #s_Data.shaders, edits = #s_Data.edits,
+			dependencies = #(p_Save.dependencies or {}), shaders = #s_Shaders, edits = #s_Data.edits,
 			terrainStrokes = s_Terrain and #p_Save.terrainEdits or 0
 		}
 	}

@@ -5,7 +5,8 @@
 -- The placed objects are ReferenceObjectData in WorldPartData from the project's own bundle. The changes to the
 -- level's own objects are applied to their ReferenceObjectData while the level loads.
 -- Bundles of other levels that placed objects come from load before the level bundle and add their registry, as
--- MapEditor's ProjectDependencies does. The client applies material overrides and edited pixel shaders. The edits of
+-- MapEditor's ProjectDependencies does. The bundle data.shaderBundle has the edited shaders. It loads after the level, because
+-- the game takes a shader from the last bundle that has it. The client applies material overrides. The edits of
 -- stock containers (EbxEdits records: field writes, array adds and removes, duplicates) are written in place, on both
 -- realms, when their partition loads with the level or at Level:LoadResources when it is already loaded, before any
 -- entity exists. Level and subworld owners get theirs just before the level creates its buses. An object with its own
@@ -50,7 +51,6 @@ local subWorldPatched = false
 local subscriptions = {}
 local waterHook
 local bundleHook
-local replacedShaders = false
 
 -- Static models whose copied mesh carries edited materials, by the instance guid of their StaticModelEntityData.
 local materials = {}
@@ -1232,7 +1232,7 @@ local function OnLoadResources(name, gameMode)
 			ResourceManager:MountSuperBundle(superBundle)
 		end
 		ProjectLevel.MountExpansionChunks()
-		-- A project that only changes level objects or shaders has no bundle of its own.
+		-- A project that only changes level objects has no bundle of its own.
 		if data.superbundle then
 			ResourceManager:MountSuperBundle(data.superbundle)
 		end
@@ -1302,6 +1302,11 @@ local function OnLoadBundles(hook, bundles, compartment)
 			-- In a listen server both parts of the mod get this list, so it can be in it already.
 			if data.bundle then
 				Insert(data.bundle)
+			end
+			if data.shaderBundle then
+				-- At the end, so that of several mods with the same shader the one whose handler runs last wins.
+				position = #bundles + 1
+				Insert(data.shaderBundle)
 			end
 			inserted = true
 			hook:Pass(bundles, compartment)
@@ -1807,14 +1812,6 @@ end
 local function OnClientLevelLoaded()
 	if not levelName then return end
 
-	for _, shader in ipairs(data.shaders or {}) do
-		if ClientUtils:SetSurfaceDatabase(shader.surfaceKey, shader.data) then
-			replacedShaders = true
-		else
-			print('Could not load the edited surface ' .. shader.surfaceKey)
-		end
-	end
-
 	-- The game takes the strength back at the end of the level.
 	if HasLight() then
 		LightGrid:SetStrength(data.light.strength, data.light.strength, data.light.strength)
@@ -1902,14 +1899,6 @@ local function SubscribeAsset()
 			assetPosition = p_Position
 		end))
 		table.insert(subscriptions, Events:Subscribe(data.superbundle .. ':Input', OnAssetInput))
-	end
-end
-
--- Global shader databases outlive the level, so the edits leave with it.
-local function RevertShaders()
-	if replacedShaders then
-		ClientUtils:ClearSurfaceDatabases()
-		replacedShaders = false
 	end
 end
 
@@ -2025,7 +2014,6 @@ function ProjectLevel.Start(p_Data)
 	if SharedUtils:IsClientModule() then
 		table.insert(subscriptions, Events:Subscribe('Level:Loaded', OnClientLevelLoaded))
 		table.insert(subscriptions, Events:Subscribe('Player:TeamChange', ProjectLevel.OnTeamChange))
-		table.insert(subscriptions, Events:Subscribe('Level:Destroy', RevertShaders))
 	end
 	-- MapEditor beside this mod lists the weapon or vehicle.
 	if data.gameplayAsset and SharedUtils:IsServerModule() then
@@ -2038,7 +2026,7 @@ function ProjectLevel.Start(p_Data)
 	end
 end
 
----Removes the handlers and reverts the pixel shaders. The running level keeps its loaded objects.
+---Removes the handlers. The running level keeps its loaded objects and shaders.
 function ProjectLevel.Stop()
 	if waterHook then
 		waterHook:Uninstall()
@@ -2054,7 +2042,6 @@ function ProjectLevel.Stop()
 	end
 
 	if SharedUtils:IsClientModule() then
-		RevertShaders()
 		ProjectLevel.SetWeaponMenu({})
 		ProjectLevel.SetScopeLenses({})
 	end
