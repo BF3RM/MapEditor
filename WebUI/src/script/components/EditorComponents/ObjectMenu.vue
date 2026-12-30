@@ -68,6 +68,14 @@ export default class ObjectMenu extends Vue {
 			...(single && !hasParent && canBecomeSpawn(single)
 				? [{ label: 'Turn into vehicle spawn', keys: '', run: () => turnIntoSpawn(single) }]
 				: []),
+			{
+				label: 'Paint with This',
+				keys: '',
+				run: () => {
+					if (editor.objectPainter.active) editor.objectPainter.addSelected();
+					else editor.objectPainter.setActive(true);
+				}
+			},
 			{ label: 'Delete', keys: 'Delete', run: () => editor.DeleteSelected() }
 		];
 

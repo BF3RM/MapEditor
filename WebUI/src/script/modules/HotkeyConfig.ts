@@ -195,10 +195,14 @@ export const HOTKEYS: Hotkey[] = [
 				return;
 			}
 			if (editor.outlineEditor.cancel()) return;
+			if (editor.objectPainter.active) {
+				editor.objectPainter.setActive(false);
+				return;
+			}
 			editor.DeselectAll();
 		},
 		HOTKEY_TYPE.Down,
-		'Clear the selection. In terrain mode: leave it. During Play: stop.'
+		'Clear the selection. In terrain mode or the object painter: leave it. During Play: stop.'
 	),
 	new Hotkey(
 		KEYCODE.ENTER,
@@ -228,9 +232,10 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		() => {
 			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1 / 1.15);
+			if (editor.objectPainter.active) editor.objectPainter.changeRadius(-1);
 		},
 		HOTKEY_TYPE.Down,
-		'Terrain mode: smaller brush.'
+		'Terrain mode and object painter: smaller brush.'
 	),
 	new Hotkey(
 		KEYCODE.CLOSE_BRACKET,
@@ -238,9 +243,10 @@ export const HOTKEYS: Hotkey[] = [
 		false,
 		() => {
 			if (editor.terrainBrush.active) editor.terrainBrush.scaleRadius(1.15);
+			if (editor.objectPainter.active) editor.objectPainter.changeRadius(1);
 		},
 		HOTKEY_TYPE.Down,
-		'Terrain mode: bigger brush.'
+		'Terrain mode and object painter: bigger brush.'
 	),
 	new Hotkey(
 		KEYCODE.OPEN_BRACKET,
@@ -280,14 +286,10 @@ export const HOTKEYS: Hotkey[] = [
 		true,
 		false,
 		() => {
-			if (editor.threeManager.miniBrushEnabled) {
-				editor.threeManager.DisableMiniBrushMode();
-			} else {
-				editor.threeManager.EnableMiniBrushMode();
-			}
+			editor.objectPainter.toggle();
 		},
 		HOTKEY_TYPE.Down,
-		'Mini brush on / off.'
+		'Object painter on / off (paints copies of the selected objects or of a list).'
 	),
 	new Hotkey(
 		KEYCODE.KEY_Z,

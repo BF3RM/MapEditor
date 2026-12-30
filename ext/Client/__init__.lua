@@ -20,6 +20,7 @@ require "PartitionInspector"
 require "TerrainOutline"
 require "TerrainBrush"
 require "OutlineEditor"
+require "PlacementTools"
 local m_AssetClient = require "AssetClient"
 local m_DocumentPreview = require "DocumentPreview"
 require "GameplayPreview"
@@ -149,6 +150,8 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:SetLevelCovers', self, self.OnSetLevelCovers)
 	Events:Subscribe('MapEditor:NativePick', self, self.OnNativePick)
 	Events:Subscribe('MapEditor:LevelPoint', Editor, Editor.OnLevelPoint)
+	Events:Subscribe('MapEditor:SurfacePoints', PlacementTools, PlacementTools.OnSurfacePoints)
+	Events:Subscribe('MapEditor:PlacementPreview', PlacementTools, PlacementTools.OnPreview)
 	Events:Subscribe('MapEditor:FreeView', Editor, Editor.OnFreeView)
 	Events:Subscribe('MapEditor:NativeHighlight', self, self.OnNativeHighlight)
 	Events:Subscribe('MapEditor:EnableFreeCamMovement', self, self.OnEnableFreeCamMovement)
@@ -297,6 +300,7 @@ function MapEditorClient:OnDrawHud()
 	if m_NativeViewport.m_Overlays.visible then
 		OutlineEditor:OnDraw()
 		TerrainBrush:OnDraw()
+		PlacementTools:OnDraw()
 	end
 end
 
@@ -523,6 +527,7 @@ function MapEditorClient:OnLevelDestroy()
 	UIManager:OnLevelDestroy()
 	TerrainBrush:OnLevelDestroy()
 	SelectedParts:Set({})
+	PlacementTools:OnLevelDestroy()
 end
 
 function MapEditorClient:OnLoadResources()

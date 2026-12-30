@@ -10,6 +10,7 @@
 			</div>
 		</div>
 		<DockHost ref="dock" />
+		<PainterPanel />
 		<ObjectMenu />
 		<!-- Overlays (File menu windows). Each WindowComponent is v-show-hidden until
 		     opened, so the fullscreen backdrop only exists while a window is visible;
@@ -40,6 +41,7 @@ import ProjectSettingsComponent from '@/script/components/WindowComponents/Proje
 import ImportProjectComponent from '@/script/components/WindowComponents/ImportProjectComponent.vue';
 import HotkeysComponent from '@/script/components/WindowComponents/HotkeysComponent.vue';
 import MissingVariationsComponent from '@/script/components/WindowComponents/MissingVariationsComponent.vue';
+import PainterPanel from '@/script/components/EditorComponents/PainterPanel.vue';
 import CreateItem from '@/script/components/EditorComponents/Gameplay/CreateItem.vue';
 import ObjectMenu from '@/script/components/EditorComponents/ObjectMenu.vue';
 import SharedEditPrompt from '@/script/components/EditorComponents/SharedEditPrompt.vue';
@@ -55,6 +57,7 @@ export default defineComponent({
 		ImportProjectComponent,
 		HotkeysComponent,
 		MissingVariationsComponent,
+		PainterPanel,
 		CreateItem,
 		ObjectMenu,
 		SharedEditPrompt
