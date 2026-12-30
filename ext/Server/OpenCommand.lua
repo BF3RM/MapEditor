@@ -3,10 +3,10 @@
 --   mapeditor.open project NAME  with a saved project
 --   mapeditor.open map JSON      with a new map { name, width, length, modes }, see MapProject:OnCreate
 --
--- mapeditor.prepare gets the first level of a listen server ready before it loads. mapeditor.open then opens the editor:
---   mapeditor.prepare project NAME MODE  with a saved project
---   mapeditor.prepare map JSON MODE      with a new map
---   mapeditor.prepare                    asks again for a new map after the answer Making
+-- mapeditor.prepareLevel gets the first level of a listen server ready before it loads. mapeditor.open then opens the editor:
+--   mapeditor.prepareLevel project NAME MODE  with a saved project
+--   mapeditor.prepareLevel map JSON MODE      with a new map
+--   mapeditor.prepareLevel                    asks again for a new map after the answer Making
 -- It answers OK MAP MODE, Making, or an error and its text.
 local m_Logger = Logger("OpenCommand", false)
 
@@ -98,7 +98,7 @@ local function _Start(p_Args)
 	return result or { 'Making' }
 end
 
-RCON:RegisterCommand('mapeditor.prepare', RemoteCommandFlag.RequiresLogin, function(p_Command, p_Args)
+RCON:RegisterCommand('mapeditor.prepareLevel', RemoteCommandFlag.RequiresLogin, function(p_Command, p_Args)
 	if not SharedUtils:IsListenServer() or SharedUtils:GetLevelName() ~= nil then
 		return { 'InvalidArguments' }
 	end
