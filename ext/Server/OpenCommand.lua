@@ -6,6 +6,103 @@ local m_Logger = Logger("OpenCommand", false)
 
 local request = nil
 
+local function _PrepareProject(p_Id, p_Mode)
+	if p_Id == nil then
+		return { 'MissingProject', 'The project could not be found.' }
+	end
+
+	local s_Project, s_Error = ProjectManager:ExportProject(p_Id)
+
+	if s_Project == nil then
+		return { 'InvalidProject', s_Error or 'The project could not be read.' }
+	end
+
+	local s_Name = s_Project.header.mapName
+	local s_Map = Maps[s_Name]
+
+	if s_Map == nil then
+		return { 'MissingMap', 'The map of this project is missing.' }
+	end
+
+	local s_OwnMap = MapProject.InSave(s_Project)
+
+	if s_Name == 'EditorMap' and s_OwnMap == nil then
+		return { 'MissingMap', 'The project has no map settings.' }
+	end
+
+	local s_Mode = p_Mode
+	local s_Supported = false
+	for _, l_Mode in ipairs(s_OwnMap and s_OwnMap.modes or s_Map.GameModes) do
+		if (s_OwnMap and l_Mode or l_Mode.GameModeName) == s_Mode then
+			s_Supported = true
+			break
+		end
+	end
+
+	if not s_Supported then
+		return { 'InvalidMode', 'Choose a game mode that this map has.' }
+	end
+
+	s_Project.header.gameModeName = s_Mode
+	ProjectManager:SelectProject(s_Project)
+	ProjectManager:StageProject(s_Project)
+
+	local s_Problem = StagedBundles:MissingProblem()
+
+	if s_Problem ~= nil then
+		return { 'MissingFiles', s_Problem }
+	end
+
+	return { 'OK', s_Name, s_Mode }
+end
+
+local result = nil
+
+local function _Start(p_Args)
+	if p_Args[1] == 'project' then
+		return _PrepareProject(DataBaseManager:FindProject(p_Args[2]), p_Args[3])
+	end
+
+	if p_Args[1] == 'map' then
+		local s_Map = json.decode(p_Args[2])
+		local s_Mode = p_Args[3]
+
+		for i, l_Mode in ipairs(s_Map.modes) do
+			if l_Mode == s_Mode then
+				s_Map.modes[1], s_Map.modes[i] = l_Mode, s_Map.modes[1]
+				break
+			end
+		end
+
+		MapProject:Create(nil, s_Map, function(p_Id, p_Error)
+			if p_Id == nil then
+				result = { 'MapError', p_Error }
+			else
+				result = _PrepareProject(p_Id, s_Mode)
+			end
+		end)
+	else
+		CompilerJobs:OnEngineUpdate()
+	end
+
+	return result or { 'Making' }
+end
+
+RCON:RegisterCommand('mapeditor.prepare', RemoteCommandFlag.RequiresLogin, function(p_Command, p_Args)
+	if not SharedUtils:IsListenServer() or SharedUtils:GetLevelName() ~= nil then
+		return { 'InvalidArguments' }
+	end
+
+	local s_Ok, s_Result = pcall(_Start, p_Args)
+
+	if not s_Ok then
+		m_Logger:Error(tostring(s_Result))
+		return { 'InvalidProject', 'The project could not be read. Check the server log.' }
+	end
+
+	return s_Result
+end)
+
 RCON:RegisterCommand('mapeditor.open', RemoteCommandFlag.RequiresLogin, function(p_Command, p_Args)
 	local s_Kind, s_Value = p_Args[1], p_Args[2]
 	local s_Map = s_Kind == 'map' and json.decode(s_Value or '')

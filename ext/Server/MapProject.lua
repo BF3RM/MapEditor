@@ -232,15 +232,29 @@ end
 
 ---@param p_Request table { name, level, width, length, modes }
 function MapProject:OnCreate(p_Player, p_Request)
+	local s_Problem = self:Refusal(p_Player)
+
+	if s_Problem ~= nil then
+		self:Tell(p_Player, 'error', s_Problem)
+		return
+	end
+
+	self:Create(p_Player, p_Request)
+end
+
+function MapProject:Create(p_Player, p_Request, p_Done)
 	local s_Map, s_Problem = _Settings(p_Request)
-	s_Problem = self:Refusal(p_Player) or s_Problem
 
 	if s_Problem == nil and DataBaseManager:ProjectNameTaken(s_Map.title) then
 		s_Problem = 'A project named ' .. s_Map.title .. ' already exists. Choose another name.'
 	end
 
 	if s_Problem ~= nil then
-		self:Tell(p_Player, 'error', s_Problem)
+		if p_Done then
+			p_Done(nil, s_Problem)
+		else
+			self:Tell(p_Player, 'error', s_Problem)
+		end
 		return
 	end
 
@@ -248,7 +262,7 @@ function MapProject:OnCreate(p_Player, p_Request)
 
 	self:Make(p_Player, s_Map, function()
 		return ProjectManager:SaveNewMap(s_Map.title, EDITOR_MAP, s_Map)
-	end)
+	end, p_Done)
 end
 
 ---Saves the project with other settings of its map, and loads it in gameMode.
@@ -321,7 +335,26 @@ end
 
 ---Has Rime make the level, then saves it with p_Save and loads that project.
 ---@param p_Save fun(): integer|nil, string|nil the id of the saved project, or nil and why not
-function MapProject:Make(p_Player, p_Map, p_Save)
+function MapProject:Make(p_Player, p_Map, p_Save, p_Done)
+	local s_Name = p_Player and p_Player.name
+
+	local function _Done(p_Id, p_Error)
+		if p_Done then
+			p_Done(p_Id, p_Error)
+			return
+		end
+
+		local s_Player = s_Name and PlayerManager:GetPlayerByName(s_Name)
+
+		if p_Id == nil then
+			self:Tell(s_Player, 'error', p_Error)
+		elseif ProjectManager:OnRequestProjectLoad(s_Player, p_Id) then
+			self:Tell(s_Player, 'loading')
+		else
+			self:Tell(s_Player, 'error', 'The map was saved but didn\'t load. Check the server log.')
+		end
+	end
+
 	local s_Request = {
 		name = p_Map.title,
 		data = {},
@@ -329,34 +362,24 @@ function MapProject:Make(p_Player, p_Map, p_Save)
 		level = self:Request(p_Map, EDITOR_MAP)
 	}
 	local s_Start = SharedUtils:GetTimeMS()
-	local s_Name = p_Player and p_Player.name
 
 	local s_Ok, s_Reason = CompilerJobs:Submit('create_level', json.encode(s_Request), function(p_Result)
 		self.m_IsMaking = false
-		local s_Player = s_Name and PlayerManager:GetPlayerByName(s_Name)
 
 		if p_Result.status ~= 200 then
 			m_Logger:Error('Could not make the map: ' .. tostring(p_Result.message))
-			self:Tell(s_Player, 'error', p_Result.message)
+			_Done(nil, p_Result.message)
 			return
 		end
 
 		m_Logger:Write('Made the map in ' .. tostring(SharedUtils:GetTimeMS() - s_Start) .. ' ms')
 		p_Map.files = p_Result.outputs
 
-		local s_ProjectId, s_Error = p_Save()
-
-		if s_ProjectId == nil then
-			self:Tell(s_Player, 'error', s_Error)
-		elseif ProjectManager:OnRequestProjectLoad(s_Player, s_ProjectId) then
-			self:Tell(s_Player, 'loading')
-		else
-			self:Tell(s_Player, 'error', 'The map was saved but didn\'t load. Check the server log.')
-		end
+		_Done(p_Save())
 	end)
 
 	if not s_Ok then
-		self:Tell(p_Player, 'error', s_Reason)
+		_Done(nil, s_Reason)
 		return
 	end
 

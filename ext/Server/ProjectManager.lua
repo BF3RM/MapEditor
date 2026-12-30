@@ -290,7 +290,7 @@ function ProjectManager:ExportProject(p_ProjectId)
 		m_Logger:Error('Project ' .. tostring(p_ProjectId) .. ': ' .. tostring(s_Msg))
 	end
 
-	return s_Upgraded
+	return s_Upgraded, s_Msg
 end
 
 ---@param p_Player Player
@@ -816,6 +816,9 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 			return
 		end
 
+		SQL:Query('UPDATE project_header SET gamemode_name = ? WHERE id = ? AND gamemode_name <> ?',
+			self.m_GameMode, s_Header.id, self.m_GameMode)
+
 		local s_Objects = {}
 
 		if s_ProjectSave.data ~= nil then
@@ -869,6 +872,24 @@ function ProjectManager:OnClientReady(p_Player)
 	end
 end
 
+function ProjectManager:SelectProject(p_Project)
+	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
+	self:SetCurrentProjectHeader(p_Project.header)
+	-- Before the reload: clients need the list before their level's bundles are requested.
+	ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(p_Project.header.id))
+end
+
+function ProjectManager:StageProject(p_Project)
+	StagedBundles:Restore(p_Project)
+	MapProjectRecords:Restore(p_Project)
+	ProjectObjectsRecords:Restore(p_Project)
+	WaterRecords:Restore(p_Project)
+	MapProject:UseChanges(p_Project.data)
+
+	-- The terrain of the new level then has the strokes of the project from the start.
+	TerrainEditManager:CarryForProject(p_Project.header.id)
+end
+
 ---@param p_Player Player
 ---@param p_ProjectId integer
 ---p_FreshLevel: the level must load again from its partitions, never in place or with restartRound. Test Build
@@ -905,11 +926,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 		return false
 	end
 
-	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
-	self:SetCurrentProjectHeader(s_Project.header)
-	-- Before the reload: clients need the list before their level's bundles are requested.
-	ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(p_ProjectId))
-
+	self:SelectProject(s_Project)
 	self:UpdateClientProjectHeader(nil)
 
 	local s_InPlace, s_Why = false, 'the level must load again'
@@ -930,14 +947,7 @@ function ProjectManager:OnRequestProjectLoad(p_Player, p_ProjectId, p_FreshLevel
 	m_Logger:Write('Loading project ' .. tostring(s_Project.header.projectName) .. ' with a level reload: ' .. tostring(s_Why))
 	self.m_EditorPlayer = p_Player and p_Player.name
 
-	StagedBundles:Restore(s_Project)
-	MapProjectRecords:Restore(s_Project)
-	ProjectObjectsRecords:Restore(s_Project)
-	WaterRecords:Restore(s_Project)
-	MapProject:UseChanges(s_Project.data)
-
-	-- The terrain of the new level then has the strokes of the project from the start.
-	TerrainEditManager:CarryForProject(p_ProjectId)
+	self:StageProject(s_Project)
 
 	if MapProject.InSave(s_Project) ~= nil then
 		-- Every client needs the files of the map before its level loads.
