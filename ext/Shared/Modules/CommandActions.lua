@@ -294,6 +294,7 @@ function CommandActions:SetTransform(p_Command, p_UpdatePass)
 	local s_CommandActionResult = {
 		sender = p_Command.sender,
 		type = CARType.SetTransform,
+		id = p_Command.id, -- the page only applies the answer to its last move of the object
 		gameObjectTransferData = s_GameObjectTransferData
 	}
 

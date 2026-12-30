@@ -391,6 +391,14 @@ export default class Editor {
 		);
 
 		if (gameObject !== undefined) {
+			const pendingId = gameObject.pendingTransformId;
+			if (pendingId !== 0 && commandActionResult.id !== undefined && commandActionResult.id !== pendingId) {
+				// The object was moved again since. The answers of a big selection take seconds: applying this one would
+				// put a part of the selection back while the rest is at its new place. The last answer decides.
+				return;
+			}
+			gameObject.pendingTransformId = 0;
+
 			if (this.selectionGroup.isMoving && this.selectionGroup.isSelected(gameObject)) {
 				// The user is already moving it again. Applying an earlier transform now would break the offsets in the
 				// selection. The end of the move sends the final transform.
