@@ -1,8 +1,13 @@
 # EBX editing — add/remove components, array mutation, reference picking
 
-Status: **specification + audit**, written before the work began. Since then adding and removing allowed components and
-array elements was built (`EBXManager:ApplyArrayOp`, `COMPONENT_ADD_ALLOWED` in `Config.lua`); check the code before
-taking a "not possible" below as current. Companion to
+Status: **specification + audit**, written before the work began. Built since then:
+
+- Add and remove a component of a placed object: `EBXManager:ApplyArrayOp`, types in `COMPONENT_ADD_ALLOWED`
+  (`Config.lua`). A removal is refused for a part that the physics counts by position. Not on vehicles.
+- Choose the target of a reference from a list, or clear it.
+
+Not built: change the order of an array, and add to or remove from another array than `components`. The order matters
+to the game: see point 2 below. Check the code before taking a "not possible" below as current. Companion to
 `docs/entity-wiring-and-networking.md` (gap analysis G1–G11) and `docs/bake-pipeline.md`.
 
 Goal: Unity-like structural editing in the inspector — add a light to a prefab, delete a component,
@@ -23,9 +28,10 @@ listed explicitly in §10 so another session can probe them.
 | Construct a new container of any Frostbite type at runtime | ✅ **yes**, verified in-repo | — |
 | Append to a Frostbite array | ✅ **yes** — `array:add(x)`, verified in-repo | — |
 | Empty a Frostbite array | ✅ **yes** — `array:clear()`, verified in-repo | — |
-| Remove *one* element / insert at index / reorder | ❓ **no API observed** | must rebuild via `clear()` + `add()`; see §1.2 |
+| Remove *one* element | ✅ built, by `clear()` + `add()` (`ApplyArrayOp`) | components only |
+| Insert at index / reorder | ❓ **no API observed** | must rebuild via `clear()` + `add()`; see §1.2 |
 | Assign to an array slot | ✅ `arr[i] = v`, verified in-repo | — |
-| Express any of the above through `SetEBXFieldCommand` | ❌ **no** | wire format is field-name recursion to a printable leaf (§3) |
+| Express any of the above through `SetEBXFieldCommand` | ✅ add and remove, as the last node of a chain (`op`) | `WebUI/src/script/modules/StructuralOverrides.ts` |
 | Resolve a connection `sourceFieldId` to a field **name** | ✅ **already shipped**, unused | `EventHashes.json`, 19 704 entries (§1.5) |
 | Compute a field id from a name (to *author* a connection) | ✅ 6 lines of code | `fb::hashQuick`, verified reproduces real ids (§1.5) |
 | Enumerate candidate reference targets by type, offline | ⚠️ **blueprints/assets only** | the shipped index records only each partition's *primary* instance type (§6.1) |
