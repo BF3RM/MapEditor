@@ -64,6 +64,8 @@ registerHooks({
 	}
 });
 
+// Before window exists, or Vue takes this for a browser.
+const { default: Vue } = await import('vue/dist/vue.runtime.common.js');
 globalThis.window = { addEventListener() {}, vext: { executing: false } };
 const load = (path) => import(pathToFileURL(join(SRC, 'script', path)).href);
 const THREE = await import('three');
@@ -120,6 +122,26 @@ const sentCommands = ([command]) =>
 	);
 
 const tests = {
+	// The inspector and the overrides panel keep the selected object in their Vue data.
+	'Vue watches only the selected object, not the rest of the level'() {
+		const { scene, group, frame } = setup();
+		const objects = Array.from({ length: 20 }, (_, i) => spawn('object' + i, i, 0, 0));
+		objects.forEach((go) => scene.add(go));
+		const child = spawn('child', 1, 1, 0, objects[0]);
+		frame();
+		group.select(objects[0], false, false, false);
+		const panel = new Vue({
+			data: { selected: null },
+			computed: { overridden: (vm) => Object.keys(vm.selected.overrides) }
+		});
+		panel.selected = objects[0];
+		assert.deepEqual(panel.overridden, []);
+		objects[0].overrides = { 'object.color': {} };
+		assert.deepEqual(panel.overridden, ['object.color'], 'the panel no longer follows the selected object');
+		assert.deepEqual([scene, child, ...objects.slice(1)].filter((o) => '__ob__' in o).map((o) => o.name), []);
+		assert.equal(child.parent, objects[0]);
+		assert.deepEqual(objects[0].children, [child]);
+	},
 	'selecting a parent deselects all its children, and they move once'() {
 		const { group, executed, frame } = setup();
 		const parent = spawn('parent', 10, 0, 0);
