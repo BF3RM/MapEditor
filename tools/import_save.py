@@ -82,7 +82,8 @@ PROJECT_TABLES = [('project_data', 'project_header_id'), ('project_ebx', 'projec
 # project_edits.module -> export key (ext/Server/GameplayProject.lua).
 RECORD_EXPORT_KEYS = {'gameplay': 'gameplayEdits', 'connections': 'levelConnections',
                       'blueprint': 'blueprintRecords', 'models': 'weaponModels', 'motions': 'weaponMotions',
-                      'map': 'map', 'objects': 'projectObjects', 'layouts': 'blueprintLayouts'}
+                      'map': 'map', 'objects': 'projectObjects', 'layouts': 'blueprintLayouts',
+                      'sounds': 'ownSounds', 'water': 'water'}
 
 
 def compact(value):
