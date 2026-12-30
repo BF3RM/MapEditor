@@ -15,16 +15,11 @@ local EbxEdits = require '__shared/EbxEdits'
 local FlightHeight = require '__shared/Modules/FlightHeight'
 local MinimapData = require '__shared/Modules/MinimapData'
 local BuildLevel = require 'BuildLevel'
+local ModePrefabs = require 'ModePrefabs'
 
 local GEOMETRY = AssetFactory.NameHash('Geometry')
 local SURROUNDING = AssetFactory.NameHash('SurroundingGeometries')
 local PICTURE = AssetFactory.NameHash('VisualRepresentation')
-
--- The interface fields of the Rush prefabs of the game with the borders of each stage, for the attackers and defenders.
-local STAGES = {
-	[-364345660] = 1, [214003652] = 1, [-216942297] = 2, [77721383] = 2, [-1223928058] = 3, [-1508233082] = 3,
-	[-363018399] = 4, [-79647519] = 4, [1955227456] = 5, [-737120704] = 5,
-}
 
 local TEAMS = { [TeamId.Team1] = 1, [TeamId.Team2] = 2 }
 
@@ -85,7 +80,7 @@ local function m_Outside(p_Ends, p_Links, p_Object, p_Stage)
 		if l_End.object ~= nil then
 			table.insert(s_Ends, l_End)
 		else
-			p_Stage.stage = p_Stage.stage or STAGES[l_End.field]
+			p_Stage.stage = p_Stage.stage or (ModePrefabs.AREAS[l_End.field] or {}).stage
 
 			for _, l_Outer in ipairs(m_Ends(p_Links, p_Object, l_End.field)) do
 				table.insert(s_Ends, l_Outer)

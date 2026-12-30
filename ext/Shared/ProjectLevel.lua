@@ -1194,12 +1194,12 @@ local function SelectProject(p_Name, p_GameMode)
 	if map and p_Name:gsub('.*/', ''):lower() ~= map then return false end
 
 	if mode and p_GameMode:lower() ~= mode then
-		local rules = project.world and project.world.rules
+		local rules = project.rules
 		if not rules or not rules[p_GameMode:lower()] then return false end
 
 		-- Borders, score rules and deployment cameras. The main bundle has the pictures of the borders. All else belongs to the
 		-- mode of the project.
-		data = { superbundle = project.superbundle, bundle = project.bundle, world = { rules = rules }, vanilla = {}, objects = {} }
+		data = { superbundle = project.superbundle, bundle = project.bundle, rules = rules, vanilla = {}, objects = {} }
 	end
 
 	dependencies = data.dependencies or { superBundles = {}, before = {}, after = {}, registries = {} }
@@ -1238,7 +1238,7 @@ end
 
 -- Lists the edits of the project and those that ready-made objects need in this game mode, by partition.
 local function ListEdits(p_GameMode)
-	local rules = data.world and data.world.rules
+	local rules = data.rules
 	edits = {}
 	for _, records in ipairs({ data.edits or {}, rules and rules[p_GameMode:lower()] or {} }) do
 		for _, record in ipairs(records) do
@@ -1698,11 +1698,6 @@ local function Patch(p_World, p_Added, p_Blueprints, p_Level)
 
 	for _, reference in ipairs(p_Blueprints) do
 		Register(reference)
-	end
-
-	-- What Rime made of the ready-made objects.
-	for _, reference in ipairs(p_Added and p_Added.prefabs or {}) do
-		Register({ PartitionGuid = reference.partition, InstanceGuid = reference.instance })
 	end
 
 	-- Indices above the world's own objects.

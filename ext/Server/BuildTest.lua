@@ -77,17 +77,20 @@ function BuildTest:Changed()
 	self.m_Changes = self.m_Changes + 1
 end
 
----Gives the build of a new map (BuildLevel.Prepare) the name of the editor's level.
----@return string request for Rime's create_level
+---The build of a new map (BuildLevel.Prepare) under the name of the editor's level.
+---@return table request for Rime's create_level
 function BuildTest.UseEditorMap(p_Build, p_MapName)
-	p_Build.level.level = p_MapName
-	p_Build.data.map = p_MapName
-	p_Build.data.superbundle = nil
-	p_Build.data.menuBundle = p_Build.data.menuBundle and 'Chunks/' .. p_MapName .. '_menu'
-	p_Build.data.shaderBundle = p_Build.data.shaderBundle and 'Chunks/' .. p_MapName .. '_shaders'
-	p_Build.data.level = nil
+	local s_Build = AssetFactory.ShallowCopy(p_Build)
+	s_Build.level, s_Build.data = AssetFactory.ShallowCopy(p_Build.level), AssetFactory.ShallowCopy(p_Build.data)
+	s_Build.partitions = AssetFactory.ShallowCopy(p_Build.partitions)
+	s_Build.level.level = p_MapName
+	s_Build.data.map = p_MapName
+	s_Build.data.superbundle = nil
+	s_Build.data.menuBundle = s_Build.data.menuBundle and 'Chunks/' .. p_MapName .. '_menu'
+	s_Build.data.shaderBundle = s_Build.data.shaderBundle and 'Chunks/' .. p_MapName .. '_shaders'
+	s_Build.data.level = nil
 
-	return json.encode(p_Build)
+	return s_Build
 end
 
 ---Names the saved revision that a build came from.

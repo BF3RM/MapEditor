@@ -87,7 +87,7 @@ The server and each player run the logic on their own. A player who joins while 
 
 `ext/Server/MapProject.lua` owns the map of the current project.
 
-1. It sends a short request to Rime (`create_level`, the job of the same name in VU's asset compiler). Rime returns two superbundles: `Levels/NAME/NAME` with the complete level, and `Chunks/NAME` with the fine parts of the terrain, which the game streams while a player moves.
+1. `NewMapModes.lua` makes the game modes, see [Game modes](#game-modes). Their partitions go to Rime with a short request (`create_level`, the job of the same name in VU's asset compiler). Rime returns two superbundles: `Levels/NAME/NAME` with the complete level, and `Chunks/NAME` with the fine parts of the terrain, which the game streams while a player moves.
 2. The project gets one record with the request and the four files (`.toc` and `.sb` of both) of the asset compiler's store (`MapProjectRecords` in `GameplayProject.lua`). An export has the record without the files. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.
 3. `StagedBundles` stages both superbundles on the server and sends them to every player. The level changes when all of them have it. A player who joins later gets it before the level's bundles load.
 
@@ -97,11 +97,47 @@ Two maps therefore have the same bundle names. The game takes a bundle from the 
 
 Making a map again keeps the ids of its objects. A change in Map Settings makes the level again, saves the project and loads it. It is not an undo step.
 
+### Game modes
+
+`NewMapModes.lua` has a table with the modes. `ModeBuild.lua` puts them into the request, and Rime only writes them. Each one is a sub-world with a bundle of its own, which the level loads when the server starts the mode.
+
+| Mode | At the start | A round ends when |
+| --- | --- | --- |
+| `ConquestLarge0` | Two bases, five flags in a zigzag between them, 300 tickets | A team has no tickets |
+| `ConquestSmall0` | Two bases, three flags, 250 tickets | A team has no tickets |
+| `TeamDeathMatch0` | Four zones with spawns around the middle | A team has 100 kills |
+| `GunMaster0` | As Team Deathmatch | A player has gone through the 17 weapons, 32 kills |
+| `SquadDeathMatch0` | As Team Deathmatch, for four teams | A team has 50 kills |
+| `RushLarge0` | Four stages with two stations each, 75 lives | The attackers destroy the last stage or have no lives |
+| `SquadRush0` | Two stages, 20 lives. The mode uses the first station of a stage only | As Rush |
+| `CaptureTheFlag0` | Two bases with a flag each, 20 minutes | A team has 3 captures or the time is over |
+
+The logic, teams, score, screens and voices are prefabs of the game (`gameplay/gamemodes/conquest`, `gameplay/level_setups/...`). The mode of a map holds only what differs between maps.
+
+`NewMapPlaces.lua` calculates the places from the two sides of the map. The mode follows the longer side:
+
+- The bases stand 3/8 of the longer side from the middle, 250 m at most. The flags or stages lie between them.
+- The combat area is the whole rectangle. In Conquest each team has its own shape for it, and in Rush also each stage, so that one can change alone.
+- Each base, flag, zone and stage has 8 spawns.
+- A flag has a radius of 10 m. On a map below about 120 m (Conquest Large) or 92 m (Conquest Small) the circles end where they would touch.
+
+The partitions of a mode:
+
+- `levels/<name>/<mode>` is the `SubWorldData`. It links the prefabs to spawns and areas, and it holds their fixed values in its interface: tickets, cameras of the spawn screen, the places of the Rush stations.
+- `levels/<name>/<mode>/objects` is the world part with the objects: `ReferenceObjectData` for prefabs, `VolumeVectorShapeData` for the combat areas and the zones, and a `UICombatAreaEntityData` for each combat area. That one shows the outside of the area on the minimap, with a picture that all modes share.
+- `levels/<name>/<mode>/flag_a`, `base_us` and so on are prefabs with a flag or base, its fixed values and its spawns, so that they move together.
+- `levels/<name>/<mode>/flag_a_spawn_1` and so on are prefabs with one `AlternateSpawnEntityData`. The interface takes the link `Spawn`. The editor shows objects that place a prefab, so a spawn is one. The spawns of the other modes are the same, placed in the world part.
+- `levels/<name>/<mode>/stage_1_station_a` and so on are prefabs without objects that show the places of the Rush stations. The game makes the station from a value in the interface of the sub-world. The id of that field is the hash of the guid of the object that places the prefab. `ProjectLevel.lua` writes the value when the object moves: the place relative to the Rush prefab, which is 50 m below the ground.
+
+The prefab of a spawn has `AlwaysCreateEntityBusServer` and `InterfaceHasConnections` set. Without them the server finds no entity bus for the spawn and crashes at the deploy. A spawn works only through its link. To take one away in a running level, disable the entity in its prefab: the game crashes when a linked spawn has no entity.
+
+To add a mode, add a row to `MODES` in `NewMapModes.lua`. Read the links and fields from a level of the game that has the mode.
+
 ## Build and Test Build
 
 Props do not break, fall or move while you edit, on every map, so a test shot cannot destroy your work. They do in Test Build and in the built mod.
 
-`BuildLevel.lua` sends Rime the request together with the content: placed objects, changes of the map's own objects, terrain strokes and imported assets. Nothing of the edited level's file is read back, so a build depends on the project only.
+`BuildLevel.lua` sends Rime the request together with the content: the game modes with the ready-made objects, placed objects, changes of the map's own objects, terrain strokes and imported assets. Nothing of the edited level's file is read back, so a build depends on the project only.
 
 The server does not know the author's file name, so Test Build has Rime make the same content as `EditorMap` and stages it like the map of a project. It only saves the project first. **Save and Build Mod** is what writes the mod folder. **Return to Editing** loads the saved project again.
 

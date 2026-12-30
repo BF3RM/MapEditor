@@ -6,7 +6,7 @@ local started = false
 -- The Rime inspections that wait for a result, by job. The asset compiler runs them one after the other.
 local inspections = {}
 -- The level build in progress, for Test Build: { job, player, data, request, where, superbundles, header, transactions,
--- changes, map }. job is nil while Rime makes the bundle with the placed objects. map is the name of a new map.
+-- changes, map }. job is nil while Rime reads the game's modes or makes the bundle with the placed objects. map is the name of a new map.
 local levelBuild
 -- The bundle with the placed objects of the last build: {files, bytes}. A build of the same objects uses it again.
 local objectBundle
@@ -219,6 +219,23 @@ local function setTestBuild(report)
 		build.superbundles)
 end
 
+-- Gives a prepared build to Rime.
+-- test is the request for the test of a new map: it does not use the mod, but has Rime make the map again under the name of the editor's level.
+local function startLevelBuild(build, test, isForTest)
+	-- For Test Build, which selects the project by the name of the level.
+	levelBuild.data = json.encode((test or build).data)
+	levelBuild.request = test and json.encode(test)
+	if isForTest and test then
+		local player = PlayerManager:GetPlayerByName(levelBuild.player)
+		setTestBuild()
+		if player then projectResult(player, 'success', 'Project saved.') end
+	elseif build.objects then
+		buildObjects(build)
+	else
+		submitLevelBuild(json.encode(build))
+	end
+end
+
 -- instance is the weapon or vehicle to build by itself, or nil for the whole project.
 local function buildProject(player, name, isForTest, instance)
 	if type(name) ~= 'string' or not name:find('%S') then
@@ -254,37 +271,29 @@ local function buildProject(player, name, isForTest, instance)
 	if not build then
 		return 'Project saved, but it can\'t be built.\n' .. table.concat(problems, '\n')
 	end
-	local text = json.encode(build)
 	local header = ProjectManager.m_CurrentProjectHeader
-	local map = build.level and build.level.level
-	local request = build.level and BuildTest.UseEditorMap(build, header.mapName)
 	levelBuild = {
 		player = player.name,
-		data = json.encode(build.data),
-		request = request,
 		instance = instance,
 		where = build.where,
 		header = {id = header.id, timeStamp = header.timeStamp, mapName = header.mapName, gameModeName = header.gameModeName},
 		transactions = #ServerTransactionManager.m_Transactions,
 		changes = BuildTest.m_Changes,
-		map = map
+		map = build.level and build.level.level
 	}
-	-- The test of a new map does not use the mod: Rime makes the map again under the name of the editor's level.
-	if isForTest and request then
-		setTestBuild()
-		projectResult(player, 'success', 'Project saved.')
-		return
-	end
 	projectResult(player, 'building', 'Project saved. Building the mod on the server.')
-	if not instance then
+	-- The test of a new map keeps the light.
+	if not instance and not (isForTest and build.level) then
 		LevelLight:Forget()
 	end
 
-	if build.objects then
-		buildObjects(build)
-	else
-		submitLevelBuild(text)
-	end
+	BuildLevel.AddModes(build, header.mapName, function(problem, test)
+		if problem then
+			failLevelBuild(problem)
+		else
+			startLevelBuild(build, test, isForTest)
+		end
+	end)
 end
 
 NetEvents:Subscribe('ProjectManager:Build', function(player, name, isForTest, instance)

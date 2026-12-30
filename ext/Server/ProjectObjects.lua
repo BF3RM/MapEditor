@@ -10,6 +10,7 @@ ProjectObjects = class 'ProjectObjects'
 ---@type Logger
 local m_Logger = Logger("ProjectObjects", false)
 
+local ModeBorders = require "ModeBorders"
 local ShaderEditServer = require "ShaderEditServer"
 
 -- Bundles from this size take long enough to reach the players that the author is told.
@@ -204,16 +205,11 @@ end
 ---@param p_Points table[] { x, z }
 ---@param p_Minimap UIMinimapData
 function ProjectObjects:BorderItem(p_Points, p_Minimap)
-	local s_Corners = {}
+	local s_Corners, s_Center = ModeBorders.Corners(p_Points), { p_Minimap.worldCenter.x, p_Minimap.worldCenter.y }
+	local s_Hash = AssetCompiler:Sha256(json.encode({ s_Corners, s_Center, p_Minimap.worldSize }))
+	local s_Border = ModeBorders.Request(_IdOf(s_Hash), 'borders/' .. s_Hash:sub(1, 8), s_Corners, s_Center, p_Minimap.worldSize)
 
-	for i, l_Point in ipairs(p_Points) do
-		s_Corners[i] = { l_Point.x, l_Point.z }
-	end
-
-	local s_Border = { corners = s_Corners, center = { p_Minimap.worldCenter.x, p_Minimap.worldCenter.y }, size = p_Minimap.worldSize }
-	local s_Hash = AssetCompiler:Sha256(json.encode(s_Border))
-
-	return { id = _IdOf(s_Hash), name = 'borders/' .. s_Hash:sub(1, 8), type = 'VeniceUICombatAreaAsset', border = s_Border }
+	return { id = s_Border.id, name = s_Border.name, type = 'VeniceUICombatAreaAsset', border = s_Border }
 end
 
 ---Has Rime make a bundle.
@@ -275,8 +271,7 @@ function ProjectObjects:BuildObject(p_Object, p_Done)
 	if s_Item.picture ~= nil then
 		_Build({ name = s_Name, picture = { id = s_Item.id, name = s_Item.name, file = s_Item.picture } }, s_Finish)
 	elseif s_Item.border ~= nil then
-		_Build({ name = s_Name, border = { id = s_Item.id, name = s_Item.name, corners = s_Item.border.corners,
-			center = s_Item.border.center, size = s_Item.border.size } }, s_Finish)
+		_Build({ name = s_Name, border = s_Item.border }, s_Finish)
 	else
 		self:Build(s_Name, { s_Item }, s_Finish)
 	end

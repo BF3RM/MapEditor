@@ -14,6 +14,8 @@ local BuildLevel = {}
 local EbxEdits = require '__shared/EbxEdits'
 local MinimapData = require '__shared/Modules/MinimapData'
 local GameplayAsset = require 'GameplayAsset'
+local GamePartitions = require 'GamePartitions'
+local ModeBuild = require 'ModeBuild'
 
 local ZERO_GUID = '00000000-0000-0000-0000-000000000000'
 
@@ -1295,7 +1297,7 @@ end
 
 ---@param p_Save table the project that was just saved, as ProjectManager:OnRequestProjectData exports it
 ---@return table|nil result { name, superbundle, partitions, level, world, terrain, data, where, report }. level is the
----request for the map of a project that began with New map (MapProject).
+---request for the map of a project that began with New map (MapProject). AddModes completes it.
 ---@return string[]|nil problems every reason the project cannot be built
 function BuildLevel.Prepare(p_Save)
 	local s_Header = p_Save.header
@@ -1749,8 +1751,11 @@ function BuildLevel.Prepare(p_Save)
 
 	-- A project that only changes level objects, gameplay or connections has no bundle: no Rime job and no
 	-- superbundle in mod.json.
-	if #s_Ready == 0 and #s_Rules == 0 and #s_Partitions == 0 and #s_Rods == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 and
-		#s_Shaders == 0 then
+	local s_HasContent = #s_Ready > 0 or #s_Partitions > 0 or #s_Rods > 0 or s_Terrain ~= nil or #s_Images > 0 or #s_Bundles > 0 or
+		#s_Shaders > 0
+	local s_ProjectBundle = s_Superbundle
+
+	if not s_HasContent then
 		s_Superbundle = nil
 	end
 
@@ -1829,22 +1834,23 @@ function BuildLevel.Prepare(p_Save)
 	end
 
 	local s_World = {
-		readyObjects = Filled(s_LevelReady),
 		placements = Filled(s_Placements),
 		mode = s_Data.subWorld and {
-			readyObjects = Filled(s_ModeReady),
 			placements = Filled(s_ModePlacements), partitions = Filled(s_ModePartitions), bundles = Filled(s_ModeBundles) }
 	}
 
-	-- For the changes of the level that borders, score rules, cameras, flags and bases need.
-	if #s_Rules > 0 or #s_ModeReady > 0 then
+	-- For AddModes.
+	local s_Modes = nil
+	if s_Map ~= nil then
+		s_Modes = MapProject.ModeRequest(s_Map, s_Map.level, s_Ready,
+			EbxEdits.Reference(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())))
+	elseif #s_Rules > 0 or #s_Ready > 0 then
 		local s_Component = MinimapData.Component()
 		local s_Frame = s_Component and MinimapData.Frame(s_Component)
-		s_World.levelName = SharedUtils:GetLevelName()
-		s_World.openMode = s_Header.gameModeName
-		s_World.rules = Filled(s_Rules)
-		s_World.center = s_Frame and { s_Frame.x, s_Frame.z }
-		s_World.size = s_Frame and s_Frame.size
+		s_Modes = {
+			level = SharedUtils:GetLevelName(), mode = s_Header.gameModeName, rules = s_Rules, levelObjects = s_LevelReady, objects = s_ModeReady,
+			name = s_ProjectBundle, center = s_Frame and { s_Frame.x, s_Frame.z }, size = s_Frame and s_Frame.size
+		}
 	end
 
 	local s_PartitionNames = {}
@@ -1861,6 +1867,7 @@ function BuildLevel.Prepare(p_Save)
 		level = s_Level,
 		levels = s_Levels,
 		world = next(s_World) and s_World,
+		modes = s_Modes,
 		terrain = s_Terrain,
 		images = #s_Images > 0 and s_Images or nil,
 		shaders = #s_Shaders > 0 and s_Shaders or nil,
@@ -1874,6 +1881,88 @@ function BuildLevel.Prepare(p_Save)
 			terrainStrokes = s_Terrain and #p_Save.terrainEdits or 0
 		}
 	}
+end
+
+---Runs a function of ModeBuild. Rime reads the partitions of the game for it while the server goes on.
+---@param p_Function fun(p_Game: GamePartitions)
+---@param p_Done function (problem, ...) problem is nil, or why the build cannot go on. The others are the results of p_Function.
+function BuildLevel.ReadModes(p_Function, p_Done)
+	GamePartitions.Run(function()
+		return p_Function(GamePartitions.New())
+	end, function(p_Names, p_Answer)
+		CompilerJobs:ReadPartitions(p_Names, p_Answer)
+	end, function(p_Error, ...)
+		if type(p_Error) == 'string' then
+			print('Could not make the game modes: ' .. p_Error)
+			p_Error = { problem = 'Couldn\'t prepare the project. Check the server log.' }
+		end
+
+		p_Done(p_Error and p_Error.problem, ...)
+	end)
+end
+
+---Lists partitions for the registry of the level or game mode.
+local function AddBlueprints(p_Data, p_Partitions)
+	for _, l_Partition in ipairs(p_Partitions) do
+		table.insert(p_Data.blueprints, Ref(l_Partition.PartitionGuid, l_Partition.PrimaryInstanceGuid))
+	end
+end
+
+---Completes a build of Prepare with the game modes of a new map, or with the ready-made objects of a map of the game and what they
+---change in the game's own data.
+---@param p_EditorMap string the name of the level in the editor
+---@param p_Done function (problem, test) problem is nil, or why the build cannot go on. test is the request that makes a new map for
+---Test Build.
+function BuildLevel.AddModes(p_Build, p_EditorMap, p_Done)
+	local s_Request = p_Build.modes
+	p_Build.modes = nil
+
+	if s_Request == nil then
+		p_Done()
+		return
+	end
+
+	BuildLevel.ReadModes(function(p_Game)
+		local s_Made = ModeBuild.Make(p_Game, s_Request)
+
+		if p_Build.level == nil then
+			return s_Made
+		end
+
+		s_Request.level = p_EditorMap
+
+		return s_Made, ModeBuild.Make(p_Game, s_Request)
+	end, function(p_Problem, p_Made, p_Test)
+		if p_Problem ~= nil then
+			p_Done(p_Problem)
+			return
+		end
+
+		p_Build.data.rules = next(p_Made.rules) and p_Made.rules
+
+		if p_Test ~= nil then
+			local s_Test = BuildTest.UseEditorMap(p_Build, p_EditorMap)
+			ModeBuild.Add(p_Build, p_Made)
+			ModeBuild.Add(s_Test, p_Test)
+			p_Done(nil, s_Test)
+			return
+		end
+
+		ModeBuild.Add(p_Build, p_Made)
+
+		AddBlueprints(p_Build.data, p_Made.level)
+		AddBlueprints(p_Build.data.subWorld, p_Made.mode)
+
+		-- A project can have a superbundle only for the pictures of borders.
+		if p_Build.borders ~= nil then
+			p_Build.superbundle = s_Request.name
+			p_Build.report.superbundle = s_Request.name
+			p_Build.data.superbundle = s_Request.name
+			p_Build.data.bundle = s_Request.name
+		end
+
+		p_Done()
+	end)
 end
 
 return BuildLevel

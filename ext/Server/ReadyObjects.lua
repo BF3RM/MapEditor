@@ -1,6 +1,6 @@
 ---@class ReadyObjects
 ---The ready-made objects of the project, such as a spawn, a flag or a lamp. The editor only shows their symbols. A build
----places them in the level: Rime makes prefabs of them, and edits of the level's own data.
+---places them in the level: ModeBuild makes prefabs of them, and edits of the level's own data.
 ---
 ---An object is { id, type, name, parent, modes, v, x, y, z, rot, points, links, waterId }. v has the settings that
 ---ReadyDefinitions.ts of the page lists. rot is the direction in degrees from 0 to 360, and 0 looks along z. points has the
@@ -13,6 +13,9 @@ local AssetFactory = require '__shared/Modules/AssetFactory'
 local BuildLevel = require 'BuildLevel'
 local ASSETS = require 'ReadyAssets'
 local EbxEdits = require '__shared/EbxEdits'
+local ModePrefabs = require 'ModePrefabs'
+local ModeRules = require 'ModeRules'
+local RushRules = require 'RushRules'
 
 -- The settings that a new object starts with.
 local DEFAULTS = {
@@ -101,7 +104,7 @@ local NAMES = {
 	pickup = 'Ammo and weapon pickup'
 }
 
-local COMPONENTS = 'gameplay/level_setups/components/'
+local COMPONENTS = ModePrefabs.COMPONENTS
 
 -- The assets that a setting chooses. The names of ladders and of some effects go on with their height or size.
 local CHOICES = {
@@ -260,10 +263,6 @@ local function ById(p_Objects)
 	end
 
 	return s_ById
-end
-
-local function IsRush(p_Mode)
-	return p_Mode == 'RushLarge0' or p_Mode == 'SquadRush0'
 end
 
 local function IsCtf()
@@ -435,7 +434,7 @@ end
 
 ---The number of stages that the level itself has in the open mode, 0 for a new map.
 local function StageCount()
-	if not IsRush(ProjectManager.m_GameMode) or MapProject:IsLoaded() then
+	if not ModePrefabs.IsRush(ProjectManager.m_GameMode) or MapProject:IsLoaded() then
 		return 0
 	end
 
@@ -576,7 +575,7 @@ end
 local function TeamsShareView()
 	local s_Mode = ProjectManager.m_GameMode:lower()
 
-	return s_Mode:find('deathmatch', 1, true) ~= nil or s_Mode == 'gunmaster0' or s_Mode == 'domination0' or s_Mode == 'scavenger0'
+	return ModePrefabs.IsDeathmatch(s_Mode) or s_Mode == 'gunmaster0' or s_Mode == 'domination0' or s_Mode == 'scavenger0'
 end
 
 ---What is wrong with the connections of an object, or nil.
@@ -601,73 +600,15 @@ local function LinkProblem(p_Object, p_ById)
 	end
 end
 
----What is missing of the two teams: p_None without both, else p_One with the name of the team.
-local function MissingTeams(p_Missing, p_Us, p_Ru, p_None, p_One)
-	if not p_Us and not p_Ru then
-		table.insert(p_Missing, p_None)
-	elseif not p_Us or not p_Ru then
-		table.insert(p_Missing, p_One:format(p_Us and 'RU' or 'US'))
-	end
-end
-
 ---What is wrong with the stations of Rush, and what the added stages do not have.
 ---@param p_Add fun(p_Object: table|nil, p_Text: string, p_Fix: string|nil, p_Action: string|nil)
 local function StageProblems(p_Objects, p_Add)
-	local s_IsSquad = ProjectManager.m_GameMode == 'SquadRush0'
-	-- Stations by stage and letter, the others by stage and team.
-	local s_Stations, s_Bases, s_Borders = {}, {}, {}
-	local s_LastStage = 0
+	local s_Mode = ProjectManager.m_GameMode
+	local s_Problems = RushRules.Problems(ModeRules.OfMode(p_Objects, s_Mode), ModePrefabs.IsSquad(s_Mode), LevelStages(), MapProject:IsLoaded())
 
-	for _, l_Object in ipairs(p_Objects) do
-		if IsInMode(l_Object) then
-			if l_Object.type == 'base' then
-				s_Bases[l_Object.v.stage .. l_Object.v.team] = true
-			elseif l_Object.type == 'border' then
-				s_Borders[l_Object.v.stage .. l_Object.v.team] = true
-			elseif l_Object.type == 'station' then
-				local s_Key = l_Object.v.stage .. ' ' .. l_Object.v.letter
-				local s_Free = FreeStation(p_Objects, l_Object.modes)
-
-				if s_IsSquad and l_Object.v.letter == 'B' then
-					p_Add(l_Object, 'Squad Rush uses only A.', s_Free and 'Use ' .. s_Free, 'station')
-				elseif s_Stations[s_Key] then
-					p_Add(l_Object, 'Another station uses ' .. s_Key .. '.', s_Free and 'Use ' .. s_Free, 'station')
-				end
-
-				s_Stations[s_Key] = l_Object
-				s_LastStage = math.max(s_LastStage, tonumber(l_Object.v.stage))
-			end
-		end
-	end
-
-	for l_Stage = LevelStages() + 1, s_LastStage do
-		local s_A, s_B = s_Stations[l_Stage .. ' A'], s_Stations[l_Stage .. ' B']
-		local s_Missing = {}
-
-		if s_A == nil and s_B == nil then
-			table.insert(s_Missing, 'a station')
-		elseif s_A == nil then
-			table.insert(s_Missing, 'station A')
-		elseif s_B == nil and not s_IsSquad then
-			table.insert(s_Missing, 'station B')
-		end
-
-		-- A new map brings bases and borders for each stage.
-		if not MapProject:IsLoaded() then
-			MissingTeams(s_Missing, s_Bases[l_Stage .. 'us'], s_Bases[l_Stage .. 'ru'],
-				'a base with spawns for each team', 'a %s base with spawns')
-
-			if not s_Borders[l_Stage .. 'any'] then
-				MissingTeams(s_Missing, s_Borders[l_Stage .. 'us'], s_Borders[l_Stage .. 'ru'],
-					'a border for each team', 'a border for %s')
-			end
-		end
-
-		if #s_Missing > 0 then
-			local s_Last = table.remove(s_Missing)
-			local s_Others = #s_Missing > 0 and table.concat(s_Missing, ', ') .. ' and ' or ''
-			p_Add(s_A or s_B, 'Stage ' .. l_Stage .. ' needs ' .. s_Others .. s_Last .. '.')
-		end
+	for _, l_Problem in ipairs(s_Problems) do
+		local s_Free = l_Problem.isTaken and FreeStation(p_Objects, l_Problem.object.modes)
+		p_Add(l_Problem.object, l_Problem.text, s_Free and 'Use ' .. s_Free or nil, 'station')
 	end
 end
 
@@ -818,7 +759,7 @@ function ReadyObjects:Read()
 	local s_ModeNames = {}
 	local s_NextStation = ''
 
-	if IsRush(ProjectManager.m_GameMode) then
+	if ModePrefabs.IsRush(ProjectManager.m_GameMode) then
 		s_NextStation = FreeStation(self.m_Objects, { ProjectManager.m_GameMode }) or ''
 	end
 
@@ -1068,7 +1009,7 @@ local function Place(p_Objects, p_Args)
 		rot = Direction(p_Args.rot or 0), modes = ONE_MODE[s_Type] and { ProjectManager.m_GameMode } or Copy(Modes()) }
 
 	if s_Type == 'station' then
-		if not IsRush(ProjectManager.m_GameMode) then
+		if not ModePrefabs.IsRush(ProjectManager.m_GameMode) then
 			return nil, 'Open Rush or Squad Rush to place a station.'
 		elseif not AssignStation(p_Objects, s_Object) then
 			return nil, NO_STATION
@@ -1260,7 +1201,7 @@ local function Change(p_Objects, p_Object, p_Args)
 		end
 
 		for _, l_Mode in ipairs(p_Args.modes or {}) do
-			if not IsRush(l_Mode) then
+			if not ModePrefabs.IsRush(l_Mode) then
 				return nil, 'Choose Rush or Squad Rush.'
 			end
 		end
@@ -1523,7 +1464,7 @@ end
 ---@param p_IsNew boolean the border takes the time of the others instead
 local function ShareRushTime(p_Objects, p_Border, p_IsNew)
 	for _, l_Mode in ipairs(p_Border.modes) do
-		if IsRush(l_Mode) then
+		if ModePrefabs.IsRush(l_Mode) then
 			local s_Objects = {}
 			local s_Team = p_Border.v.team
 

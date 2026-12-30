@@ -8,6 +8,7 @@ MapProject = class 'MapProject'
 
 local ProjectLevel = require '__shared/ProjectLevel'
 local BuildLevel = require 'BuildLevel'
+local ModeBuild = require 'ModeBuild'
 
 ---@type Logger
 local m_Logger = Logger("MapProject", false)
@@ -71,8 +72,16 @@ function MapProject:Request(p_Map, p_Level)
 		level = p_Level,
 		title = p_Map.title,
 		width = p_Map.width,
-		length = p_Map.length,
-		modes = p_Map.modes
+		length = p_Map.length
+	}
+end
+
+---What ModeBuild.Make needs for the level.
+---@param p_Level string the name of the level
+---@param p_Objects table[] its ready-made objects
+function MapProject.ModeRequest(p_Map, p_Level, p_Objects, p_Data)
+	return {
+		id = p_Map.id, level = p_Level, width = p_Map.width, length = p_Map.length, modes = p_Map.modes, objects = p_Objects, data = p_Data
 	}
 end
 
@@ -358,36 +367,44 @@ end
 function MapProject:Make(p_Player, p_Map, p_Save, p_Done)
 	p_Done = p_Done or self:LoadFor(p_Player)
 
-	local s_Request = {
-		name = p_Map.title,
-		data = {},
-		partitions = {},
-		level = self:Request(p_Map, EDITOR_MAP)
-	}
+	self.m_IsMaking = true
+	self:Tell(p_Player, 'making')
 	local s_Start = SharedUtils:GetTimeMS()
 
-	local s_Ok, s_Reason = CompilerJobs:Submit('create_level', json.encode(s_Request), function(p_Result)
+	local function Fail(p_Problem)
 		self.m_IsMaking = false
+		m_Logger:Error('Could not make the map: ' .. tostring(p_Problem))
+		p_Done(nil, p_Problem)
+	end
 
-		if p_Result.status ~= 200 then
-			m_Logger:Error('Could not make the map: ' .. tostring(p_Result.message))
-			p_Done(nil, p_Result.message)
+	BuildLevel.ReadModes(function(p_Game)
+		return ModeBuild.Make(p_Game, MapProject.ModeRequest(p_Map, EDITOR_MAP, {}))
+	end, function(p_Problem, p_Modes)
+		if p_Problem ~= nil then
+			Fail(p_Problem)
 			return
 		end
 
-		m_Logger:Write('Made the map in ' .. tostring(SharedUtils:GetTimeMS() - s_Start) .. ' ms')
-		p_Map.files = p_Result.outputs
+		local s_Request = { name = p_Map.title, data = {}, partitions = {}, level = self:Request(p_Map, EDITOR_MAP) }
+		ModeBuild.Add(s_Request, p_Modes)
 
-		p_Done(p_Save())
+		local s_Ok, s_Reason = CompilerJobs:Submit('create_level', json.encode(s_Request), function(p_Result)
+			if p_Result.status ~= 200 then
+				Fail(p_Result.message)
+				return
+			end
+
+			self.m_IsMaking = false
+			m_Logger:Write('Made the map in ' .. tostring(SharedUtils:GetTimeMS() - s_Start) .. ' ms')
+			p_Map.files = p_Result.outputs
+
+			p_Done(p_Save())
+		end)
+
+		if not s_Ok then
+			Fail(s_Reason)
+		end
 	end)
-
-	if not s_Ok then
-		p_Done(nil, s_Reason)
-		return
-	end
-
-	self.m_IsMaking = true
-	self:Tell(p_Player, 'making')
 end
 
 ---The names of the superbundles of the current project's map while that map is the running level, else none.
