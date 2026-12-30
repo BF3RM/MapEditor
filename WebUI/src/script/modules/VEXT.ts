@@ -65,6 +65,7 @@ export default class VEXTInterface {
 	constructor(public emulator: VEXTemulator | null) {
 		this.commands = {
 			SpawnedGameObject: editor.onSpawnedGameObject.bind(editor),
+			SetRealm: editor.onSetRealm.bind(editor),
 			BlueprintSpawnInvoked: signals.blueprintSpawnInvoked.emit,
 			DeletedGameObject: signals.deletedGameObject.emit,
 			CreatedGroup: signals.createdGroup.emit,
@@ -80,7 +81,6 @@ export default class VEXTInterface {
 
 		Object.assign(handlers, {
 			HandleResponse: (results: object[]) => this.HandleResponse(results),
-			HandleRealmUpdate: (payload: any) => editor.UpdateGameObjectRealm(payload.guid, payload.realm),
 			Reply: (payload: { id: number; reply: any }) => this.settle(payload.id, payload.reply),
 			LoadLevel: (levelRaw: string) => editor.gameContext.loadLevel(JSON.parse(levelRaw)),
 			RegisterBlueprints: (blueprintsRaw: string) => editor.blueprintManager.RegisterBlueprints(blueprintsRaw),

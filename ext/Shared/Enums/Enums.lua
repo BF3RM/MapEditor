@@ -62,6 +62,7 @@ CommandActionType = {
 ---@class CARType
 CARType = {
 	SpawnedGameObject = "SpawnedGameObject",
+	SetRealm = "SetRealm",
 	DeletedGameObject = "DeletedGameObject",
 	UndeletedGameObject = "UndeletedGameObject",
 	EnabledGameObject = "EnabledGameObject",

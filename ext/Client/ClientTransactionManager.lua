@@ -663,6 +663,7 @@ function ClientTransactionManager:CreateCommandActionResultsRecursively(p_GameOb
 	end
 
 	table.insert(self.m_CommandActionResults, s_CommandActionResult)
+	p_GameObject.isAnnounced = true
 end
 
 ---@param p_GameObject GameObject
@@ -685,10 +686,18 @@ function ClientTransactionManager:OnUpdateGameObjectRealm(p_GameObject)
 		return
 	end
 
-	WebUpdater:AddUpdate('HandleRealmUpdate', {
-		guid = tostring(p_GameObject.guid),
-		realm = p_GameObject.realm
-	})
+	-- A deferred spawn will carry the current realm when it reaches the page.
+	if not p_GameObject.isAnnounced then
+		return
+	end
+
+	self:AddResponse({ {
+		type = CARType.SetRealm,
+		gameObjectTransferData = {
+			guid = tostring(p_GameObject.guid),
+			realm = p_GameObject.realm
+		}
+	} })
 end
 
 function ClientTransactionManager:OnSendCommandsToServer(p_Commands)

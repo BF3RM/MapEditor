@@ -24,7 +24,7 @@ import { FrostbiteDataManager } from './modules/FrostbiteDataManager';
 import { LinearTransform } from './types/primitives/LinearTransform';
 import { Vec3 } from './types/primitives/Vec3';
 import { signals } from '@/script/modules/Signals';
-import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
+import { GAMEOBJECT_ORIGIN } from '@/script/types/Enums';
 import DisableGameObjectCommand from '@/script/commands/DisableGameObjectCommand';
 import EnableGameObjectCommand from '@/script/commands/EnableGameObjectCommand';
 import { Quat } from './types/primitives/Quat';
@@ -256,13 +256,13 @@ export default class Editor {
 		this.execute(new SpawnGameObjectCommand(gameObjectTransferData));
 	}
 
-	public UpdateGameObjectRealm(guidString: string, realm: REALM) {
-		const guid: Guid = new Guid(guidString);
+	public onSetRealm(commandActionResult: CommandActionResult) {
+		const { guid, realm } = commandActionResult.gameObjectTransferData;
 		const go = this.getGameObjectByGuid(guid);
 		if (go) {
 			go.setRealm(realm);
 		} else {
-			console.error("Tried updating realm of a gameobject that doesn't exist. Guid: " + guidString);
+			console.error("Tried updating realm of a gameobject that doesn't exist. Guid: " + guid);
 		}
 	}
 
