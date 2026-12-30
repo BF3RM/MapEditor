@@ -754,6 +754,12 @@ function DataBaseManager:ProjectNameTaken(p_ProjectName, p_CurrentId)
 	return s_Rows[1] ~= nil
 end
 
+---The mode that the project opens with the next time.
+function DataBaseManager:SaveGameMode(p_ProjectId, p_GameModeName)
+	SQL:Query('UPDATE ' .. m_DB_Header_Table_Name .. ' SET ' .. m_GameModeName_Text_Column_Name .. ' = ? WHERE id = ? AND ' ..
+		m_GameModeName_Text_Column_Name .. ' <> ?', p_GameModeName, p_ProjectId, p_GameModeName)
+end
+
 ---@param p_ProjectId number
 ---@return boolean success
 function DataBaseManager:DeleteProject(p_ProjectId)

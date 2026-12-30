@@ -242,7 +242,9 @@ function MapProject:OnCreate(p_Player, p_Request)
 	self:Create(p_Player, p_Request)
 end
 
+---@param p_Done nil|fun(p_Id: integer|nil, p_Error: string|nil) see Make
 function MapProject:Create(p_Player, p_Request, p_Done)
+	p_Done = p_Done or self:LoadFor(p_Player)
 	local s_Map, s_Problem = _Settings(p_Request)
 
 	if s_Problem == nil and DataBaseManager:ProjectNameTaken(s_Map.title) then
@@ -250,11 +252,7 @@ function MapProject:Create(p_Player, p_Request, p_Done)
 	end
 
 	if s_Problem ~= nil then
-		if p_Done then
-			p_Done(nil, s_Problem)
-		else
-			self:Tell(p_Player, 'error', s_Problem)
-		end
+		p_Done(nil, s_Problem)
 		return
 	end
 
@@ -333,17 +331,12 @@ function MapProject:MakeMissing(p_Player, p_ProjectId, p_Save)
 	return true
 end
 
----Has Rime make the level, then saves it with p_Save and loads that project.
----@param p_Save fun(): integer|nil, string|nil the id of the saved project, or nil and why not
-function MapProject:Make(p_Player, p_Map, p_Save, p_Done)
+---Loads the project of a new map in the running level, and tells the player how it goes.
+---@return fun(p_Id: integer|nil, p_Error: string|nil)
+function MapProject:LoadFor(p_Player)
 	local s_Name = p_Player and p_Player.name
 
-	local function _Done(p_Id, p_Error)
-		if p_Done then
-			p_Done(p_Id, p_Error)
-			return
-		end
-
+	return function(p_Id, p_Error)
 		local s_Player = s_Name and PlayerManager:GetPlayerByName(s_Name)
 
 		if p_Id == nil then
@@ -354,6 +347,13 @@ function MapProject:Make(p_Player, p_Map, p_Save, p_Done)
 			self:Tell(s_Player, 'error', 'The map was saved but didn\'t load. Check the server log.')
 		end
 	end
+end
+
+---Has Rime make the level, then saves it with p_Save.
+---@param p_Save fun(): integer|nil, string|nil the id of the saved project, or nil and why not
+---@param p_Done nil|fun(p_Id: integer|nil, p_Error: string|nil) gets what p_Save returns. Without it, the project loads.
+function MapProject:Make(p_Player, p_Map, p_Save, p_Done)
+	p_Done = p_Done or self:LoadFor(p_Player)
 
 	local s_Request = {
 		name = p_Map.title,
@@ -368,18 +368,18 @@ function MapProject:Make(p_Player, p_Map, p_Save, p_Done)
 
 		if p_Result.status ~= 200 then
 			m_Logger:Error('Could not make the map: ' .. tostring(p_Result.message))
-			_Done(nil, p_Result.message)
+			p_Done(nil, p_Result.message)
 			return
 		end
 
 		m_Logger:Write('Made the map in ' .. tostring(SharedUtils:GetTimeMS() - s_Start) .. ' ms')
 		p_Map.files = p_Result.outputs
 
-		_Done(p_Save())
+		p_Done(p_Save())
 	end)
 
 	if not s_Ok then
-		_Done(nil, s_Reason)
+		p_Done(nil, s_Reason)
 		return
 	end
 

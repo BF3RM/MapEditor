@@ -2,9 +2,29 @@
 --   mapeditor.open               with the level of the server
 --   mapeditor.open project NAME  with a saved project
 --   mapeditor.open map JSON      with a new map { name, width, length, modes }, see MapProject:OnCreate
+--
+-- mapeditor.prepare gets the first level of a listen server ready before it loads. mapeditor.open then opens the editor:
+--   mapeditor.prepare project NAME MODE  with a saved project
+--   mapeditor.prepare map JSON MODE      with a new map
+--   mapeditor.prepare                    asks again for a new map after the answer Making
+-- It answers OK MAP MODE, Making, or an error and its text.
 local m_Logger = Logger("OpenCommand", false)
 
 local request = nil
+
+-- The answer for a new map, when it is done.
+local result = nil
+
+---@param p_OwnMap table|nil the settings of a project with its own map
+local function _HasMode(p_Map, p_OwnMap, p_Mode)
+	for _, l_Mode in ipairs(p_OwnMap and p_OwnMap.modes or p_Map.GameModes) do
+		if (p_OwnMap and l_Mode or l_Mode.GameModeName) == p_Mode then
+			return true
+		end
+	end
+
+	return false
+end
 
 local function _PrepareProject(p_Id, p_Mode)
 	if p_Id == nil then
@@ -30,20 +50,11 @@ local function _PrepareProject(p_Id, p_Mode)
 		return { 'MissingMap', 'The project has no map settings.' }
 	end
 
-	local s_Mode = p_Mode
-	local s_Supported = false
-	for _, l_Mode in ipairs(s_OwnMap and s_OwnMap.modes or s_Map.GameModes) do
-		if (s_OwnMap and l_Mode or l_Mode.GameModeName) == s_Mode then
-			s_Supported = true
-			break
-		end
-	end
-
-	if not s_Supported then
+	if not _HasMode(s_Map, s_OwnMap, p_Mode) then
 		return { 'InvalidMode', 'Choose a game mode that this map has.' }
 	end
 
-	s_Project.header.gameModeName = s_Mode
+	s_Project.header.gameModeName = p_Mode
 	ProjectManager:SelectProject(s_Project)
 	ProjectManager:StageProject(s_Project)
 
@@ -53,10 +64,8 @@ local function _PrepareProject(p_Id, p_Mode)
 		return { 'MissingFiles', s_Problem }
 	end
 
-	return { 'OK', s_Name, s_Mode }
+	return { 'OK', s_Name, p_Mode }
 end
-
-local result = nil
 
 local function _Start(p_Args)
 	if p_Args[1] == 'project' then
@@ -67,6 +76,7 @@ local function _Start(p_Args)
 		local s_Map = json.decode(p_Args[2])
 		local s_Mode = p_Args[3]
 
+		-- MapProject saves the project with the first mode.
 		for i, l_Mode in ipairs(s_Map.modes) do
 			if l_Mode == s_Mode then
 				s_Map.modes[1], s_Map.modes[i] = l_Mode, s_Map.modes[1]

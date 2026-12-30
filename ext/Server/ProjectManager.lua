@@ -816,8 +816,7 @@ function ProjectManager:OnUpdatePass(p_Delta, p_Pass)
 			return
 		end
 
-		SQL:Query('UPDATE project_header SET gamemode_name = ? WHERE id = ? AND gamemode_name <> ?',
-			self.m_GameMode, s_Header.id, self.m_GameMode)
+		DataBaseManager:SaveGameMode(s_Header.id, self.m_GameMode)
 
 		local s_Objects = {}
 
@@ -872,6 +871,7 @@ function ProjectManager:OnClientReady(p_Player)
 	end
 end
 
+---Makes this the project of the next level.
 function ProjectManager:SelectProject(p_Project)
 	self.m_ProjectLoadingState = ProjectLoadingState.PendingLevelLoad
 	self:SetCurrentProjectHeader(p_Project.header)
@@ -879,6 +879,7 @@ function ProjectManager:SelectProject(p_Project)
 	ProjectDependencies:Set(DataBaseManager:GetProjectDependencies(p_Project.header.id))
 end
 
+---Gives the next level the files and changes of the project.
 function ProjectManager:StageProject(p_Project)
 	StagedBundles:Restore(p_Project)
 	MapProjectRecords:Restore(p_Project)
