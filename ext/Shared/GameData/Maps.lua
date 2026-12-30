@@ -377,8 +377,6 @@ Maps = {
 		GameModes = {
 			GameModes.AirSuperiority0,
 			GameModes.CaptureTheFlag0,
-			GameModes.ConquestAssaultLarge0,
-			GameModes.ConquestAssaultSmall0,
 			GameModes.ConquestLarge0,
 			GameModes.ConquestSmall0,
 			GameModes.RushLarge0,
@@ -395,8 +393,6 @@ Maps = {
 		GameModes = {
 			GameModes.AirSuperiority0,
 			GameModes.CaptureTheFlag0,
-			GameModes.ConquestAssaultLarge0,
-			GameModes.ConquestAssaultSmall0,
 			GameModes.ConquestLarge0,
 			GameModes.ConquestSmall0,
 			GameModes.RushLarge0,
@@ -413,8 +409,6 @@ Maps = {
 		GameModes = {
 			GameModes.AirSuperiority0,
 			GameModes.CaptureTheFlag0,
-			GameModes.ConquestAssaultLarge0,
-			GameModes.ConquestAssaultSmall0,
 			GameModes.ConquestLarge0,
 			GameModes.ConquestSmall0,
 			GameModes.RushLarge0,
@@ -431,8 +425,6 @@ Maps = {
 		GameModes = {
 			GameModes.AirSuperiority0,
 			GameModes.CaptureTheFlag0,
-			GameModes.ConquestAssaultLarge0,
-			GameModes.ConquestAssaultSmall0,
 			GameModes.ConquestLarge0,
 			GameModes.ConquestSmall0,
 			GameModes.RushLarge0,
