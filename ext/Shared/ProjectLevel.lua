@@ -946,7 +946,7 @@ local function SetLevelWaterDrawn(p_IsDrawn)
 end
 
 ---The terrain of the running level reads its settings again when another entity for it comes.
-local function ApplyTerrainSettings(p_Settings)
+function ProjectLevel.ApplyTerrainSettings(p_Settings)
 	local terrain = EntityManager:GetIterator('VisualTerrainEntity'):Next()
 	if not terrain then return end
 
@@ -996,7 +996,7 @@ function ProjectLevel.ShowWater(p_Water)
 
 	local settings = SetLevelWaterDrawn(not p_Water.hidesLevel)
 	if settings then
-		ApplyTerrainSettings(settings)
+		ProjectLevel.ApplyTerrainSettings(settings)
 	end
 
 	return true

@@ -4,11 +4,20 @@ UIManager = class 'UIManager'
 
 local m_Logger = Logger("UIManager", false)
 local m_NativeViewport = require "NativeViewport"
+local m_ProjectLevel = require "__shared/ProjectLevel"
 
 -- The visual environment behind the deploy screen. It makes the level dark, blurred and grey.
 local DEPLOY_EFFECT_PRIORITY = 10000001
 -- The crosshair of a soldier.
 local WEAPON_GRAPH = 'UI/Flow/Graph/Ingame/Soldier/UIWeaponGraphMP'
+
+-- The level keeps too few tiles for a distant view and makes only one per frame.
+local EDITOR_TERRAIN_SETTINGS = {
+	textureAtlasSampleCountXFactor = 2,
+	textureAtlasSampleCountYFactor = 2,
+	textureRenderJobCount = 8,
+	textureRenderJobsLaunchedPerFrameCountMax = 8
+}
 
 local function m_SetDeployEffect(p_Enabled)
 	for _, l_State in pairs(VisualEnvironmentManager:GetStates()) do
@@ -42,6 +51,8 @@ function UIManager:RegisterVars()
 	self.m_WebUIBooted = false
 	-- The title of the loading view until the load is complete. nil shows the name of the map.
 	self.m_LoadingTitle = nil
+	-- What EDITOR_TERRAIN_SETTINGS replaced in this level.
+	self.m_OriginalTerrainSettings = nil
 	-- Lazy boot handshake: F1 (input context) only REQUESTS the boot; PumpPendingBoot does it
 	-- from Engine:Update (clean context); OnUIReady requests the enter; the enter itself runs
 	-- from OnUpdateInput (input context — the proven home of the EnableFreeCam chain).
@@ -90,6 +101,7 @@ function UIManager:BootWebUI()
 end
 
 function UIManager:RegisterEvents()
+	Events:Subscribe('Extension:Unloading', self, self.RestoreTerrainSettings)
 	Events:Subscribe('UIManager:LoadingComplete', self, self.OnLoadingComplete)
 	Events:Subscribe('UIManager:SyncingProgress', self, self.OnSyncingProgress)
 	Events:Subscribe('MapEditor:UIReady', self, self.OnUIReady)
@@ -182,6 +194,8 @@ function UIManager:TickAutoEnter(p_Delta)
 end
 
 function UIManager:OnLevelDestroy()
+	self:RestoreTerrainSettings()
+
 	if self.m_WebUIBooted then
 		WebUI:Destroy()
 	end
@@ -410,8 +424,41 @@ function UIManager:EnableFreeCam()
 	return true
 end
 
+---Changing the atlas discards its tiles. Keep it when the author switches back and forth with F1.
+function UIManager:IncreaseTerrainDetail()
+	if self.m_OriginalTerrainSettings or BuildTestClient.IsRunning() then
+		return
+	end
+
+	local s_Settings = ResourceManager:GetSettings('VisualTerrainSettings')
+	if not s_Settings then
+		return
+	end
+
+	local s_Terrain = VisualTerrainSettings(s_Settings)
+	self.m_OriginalTerrainSettings = {}
+	for l_Name, l_Value in pairs(EDITOR_TERRAIN_SETTINGS) do
+		self.m_OriginalTerrainSettings[l_Name] = s_Terrain[l_Name]
+		s_Terrain[l_Name] = math.max(s_Terrain[l_Name], l_Value)
+	end
+	m_ProjectLevel.ApplyTerrainSettings(s_Terrain)
+end
+
+function UIManager:RestoreTerrainSettings()
+	if not self.m_OriginalTerrainSettings then
+		return
+	end
+
+	local s_Terrain = VisualTerrainSettings(ResourceManager:GetSettings('VisualTerrainSettings'))
+	for l_Name, l_Value in pairs(self.m_OriginalTerrainSettings) do
+		s_Terrain[l_Name] = l_Value
+	end
+	self.m_OriginalTerrainSettings = nil
+end
+
 ---The editor camera, the panels and the native viewport, without the game's HUD.
 function UIManager:EnterEditor()
+	self:IncreaseTerrainDetail()
 	self:ShowGameUI(false)
 	-- Enable the native DebugRenderer viewport overlay (object boxes).
 	pcall(function() m_NativeViewport:SetActive(true) end)
