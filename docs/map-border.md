@@ -30,6 +30,8 @@ On most large maps of the game, vehicles from some spawns have a larger border o
 
 **Time to return** is how long a player can stay outside before he dies, in seconds. It is one number for the whole mode.
 
+You can stay outside the border in the editor, in Play and in Test Build. To check the countdown, play the built mod on a server that enforces the border.
+
 Aircraft lose power above the **Flight height**, and 50 m higher they have none. The height is measured from 0, not from the ground. Thin lines in the level show the border at this height.
 
 ## Limits

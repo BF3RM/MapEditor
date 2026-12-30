@@ -9,7 +9,6 @@ VehicleDrive = class 'VehicleDrive'
 
 local AssetFactory = require '__shared/Modules/AssetFactory'
 local EbxEdits = require '__shared/EbxEdits'
-local AuthorSoldier = require 'AuthorSoldier'
 
 local ROPE = 3.0
 local AIR_ROPE = 300.0
@@ -500,8 +499,6 @@ function VehicleDrive:Start(p_Blueprint, p_Kind, p_Start, p_Done, p_Progress, p_
 		s_Drive.isLost = true
 	end)
 
-	-- A bot outside of the area of its team would be killed.
-	AuthorSoldier.AllowOutside(self, true)
 	table.insert(self.m_Drives, s_Drive)
 
 	return s_Drive
@@ -514,10 +511,6 @@ function VehicleDrive:Stop(p_Drive)
 			table.remove(self.m_Drives, i)
 			break
 		end
-	end
-
-	if #self.m_Drives == 0 then
-		AuthorSoldier.AllowOutside(self, false)
 	end
 
 	p_Drive.bot:ExitVehicle(true, true)

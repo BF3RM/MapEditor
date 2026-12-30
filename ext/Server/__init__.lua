@@ -131,6 +131,10 @@ end
 
 ----------- Game functions----------------
 function MapEditorServer:OnExtensionUnloading()
+	if self.m_WasDesertingAllowed ~= nil then
+		ServerSettings(ResourceManager:GetSettings('ServerSettings')).isDesertingAllowed = self.m_WasDesertingAllowed
+	end
+
 	ProjectManager:Keep(self.m_KeptOfClients)
 	GameObjectManager:DeleteCustomObjects()
 end
@@ -169,6 +173,15 @@ end
 function MapEditorServer:OnLevelLoaded(p_Map, p_GameMode, p_Round)
 	--ServerTransactionManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
 	ProjectManager:OnLevelLoaded(p_Map, p_GameMode, p_Round)
+
+	-- Play and Test Build can start outside the combat area that the author is editing.
+	local s_Settings = ServerSettings(ResourceManager:GetSettings('ServerSettings'))
+
+	if self.m_WasDesertingAllowed == nil then
+		self.m_WasDesertingAllowed = s_Settings.isDesertingAllowed
+	end
+
+	s_Settings.isDesertingAllowed = true
 
 	-- Clicks and keys in the editor are no input for the game, so it would kick an author as idle.
 	RCON:SendCommand('vars.idleTimeout', { '0' })
