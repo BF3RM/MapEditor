@@ -19,6 +19,7 @@ import {
 	compatibleOutput,
 	createNode,
 	createMaterialGraph,
+	untexturedTint,
 	fromLegacy,
 	connectNodes,
 	newLinkId
@@ -370,7 +371,18 @@ class AssetDocument {
 		const edited = this.draft.scopes[m.id] && this.draft.slots[m.id];
 		return !!edited && edited.material !== materialKey(m);
 	}
+	setImage(file: { name: string; image: string }) {
+		const graph = this.graph;
+		if (!graph) return;
+		this.change(false, () => {
+			const tint = !this.image && untexturedTint(graph);
+			if (tint) Vue.set(this.draft.graphs, this.slot, createMaterialGraph(tint, true));
+			Vue.set(this.draft.graphs[this.slot], 'image', { name: file.name, data: file.image });
+		});
+	}
 	imageOf(m: Material) {
+		const image = this.draft.graphs[m.id]?.image;
+		if (image && this.draft.scopes[m.id]) return image.data;
 		return (m.textureError || this.draft.scopes[m.id] ? m.lastTexture : undefined) || m.texture;
 	}
 	setScope(scope: string) {

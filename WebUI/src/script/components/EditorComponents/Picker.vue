@@ -5,7 +5,9 @@
 				<span :class="{ explained: hint }" :title="hint">{{ label }}</span>
 			</div>
 			<div class="current grow" :class="{ open }" :title="title || current" @click="toggle">{{ current }}</div>
+			<OpenFile v-if="folder" :kind="folder" @problem="fileProblem = $event" @file="$emit('file', $event)" />
 		</div>
+		<div v-if="fileProblem" class="file-problem">{{ fileProblem }}</div>
 		<div v-if="open" class="choices">
 			<InputPlaceholder class="search" :value="search" text="Search">
 				<input
@@ -40,6 +42,8 @@
 </template>
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
+import OpenFile from './OpenFile.vue';
+import type { AuthorFolder } from './Weapon/AuthorFiles';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 import { afterLayout, matcher } from '@/script/modules/Utils';
 
@@ -57,7 +61,7 @@ const listLimit = 60;
 let closeOpen: (() => void) | null = null;
 
 // A choice from a long list, with a search.
-@Component({ components: { InputPlaceholder } })
+@Component({ components: { InputPlaceholder, OpenFile } })
 export default class Picker extends Vue {
 	@Prop({ required: true }) label!: string;
 	@Prop({ required: true }) current!: string;
@@ -70,9 +74,12 @@ export default class Picker extends Vue {
 	@Prop({ default: null }) options!: PickerOption[] | null;
 	// Shown above the list.
 	@Prop({ default: '' }) note!: string;
+	// With it the author can also open a file from their own computer. Emits file with an UploadedFile.
+	@Prop({ default: '' }) folder!: AuthorFolder | '';
 
 	open = false;
 	search = '';
+	fileProblem = '';
 
 	get found() {
 		const matches = matcher(this.search);
@@ -156,6 +163,11 @@ export default class Picker extends Vue {
 .current:hover,
 .current.open {
 	border-color: #65b5ed;
+}
+.file-problem {
+	margin: 4px 0;
+	color: #ffbaaa;
+	white-space: normal;
 }
 .choices {
 	margin: 2px 0 8px;

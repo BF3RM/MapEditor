@@ -169,24 +169,24 @@ end
 local PICTURE_ENDS = { Texture = '_d', Normals = '_n', Mask = '_m' }
 
 ---The item of a texture that Rime makes from a file of the author.
----@param p_File string the name of a file that AuthorFiles lists for the ground
+---@param p_File string|table a file for the ground, as AuthorFiles:Store takes it
 ---@param p_Use string Texture, Normals or Mask
 ---@return table|nil item, string|nil error
 function ProjectObjects:PictureItem(p_File, p_Use)
-	local s_Handle, s_Error = AuthorFiles:Store('ground', p_File)
+	local s_File, s_Error = AuthorFiles:Store('ground', p_File)
 
-	if s_Handle == nil then
+	if s_File == nil then
 		return nil, s_Error
 	end
 
 	local s_End = PICTURE_ENDS[p_Use]
-	local s_Hash = AssetCompiler:Sha256(AssetCompiler:Read(s_Handle) .. s_End)
+	local s_Hash = AssetCompiler:Sha256(AssetCompiler:Read(s_File.handle) .. s_End)
 	local s_Id = _IdOf(s_Hash)
 	local s_Object = self.m_Objects[s_Id]
 
 	-- The same picture again.
 	if s_Object ~= nil and (s_Object.waiting ~= nil or _IsLoaded(s_Id)) then
-		AssetCompiler:Discard(s_Handle)
+		AssetCompiler:Discard(s_File.handle)
 
 		return s_Object.item
 	end
@@ -194,10 +194,10 @@ function ProjectObjects:PictureItem(p_File, p_Use)
 	-- The level loaded without the project's texture, because its files are not on this server.
 	self.m_Objects[s_Id] = nil
 
-	local s_Title = p_File:sub(1, -5):lower():gsub('[^%w%-]', '_')
+	local s_Title = s_File.name:sub(1, -5):lower():gsub('[^%w%-]', '_')
 
 	return { id = s_Id, name = 'pictures/' .. s_Hash:sub(1, 8) .. '/' .. s_Title .. s_End, type = 'TextureAsset',
-		file = p_File, picture = s_Handle }
+		file = s_File.name, picture = s_File.handle, uploaded = s_File.uploaded }
 end
 
 ---The item of the picture that shows a border on the minimap.

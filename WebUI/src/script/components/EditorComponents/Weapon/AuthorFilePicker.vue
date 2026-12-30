@@ -6,8 +6,10 @@
 		:value="value"
 		:options="options"
 		:note="folderNotes[folder]"
+		:folder="folder"
 		@open="readAuthorFiles(folder).catch(() => undefined)"
 		@input="pick"
+		@file="$emit('file', $event)"
 	/>
 </template>
 <script lang="ts">
@@ -17,8 +19,8 @@ import type { PickerOption } from '../Picker.vue';
 import { FILE, authorFiles, folderNotes, readAuthorFiles } from './AuthorFiles';
 import type { AuthorFolder } from './AuthorFiles';
 
-// A choice between other options and the author's files of one folder. Emits file with a name, or input with the key of
-// another option.
+// A choice between other options and the author's files of one folder. Emits file with a name or an UploadedFile, or
+// input with the key of another option.
 @Component({ components: { Picker } })
 export default class AuthorFilePicker extends Vue {
 	@Prop({ required: true }) label!: string;

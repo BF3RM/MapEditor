@@ -51,6 +51,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import SettingRow from '../Gameplay/SettingRow.vue';
 import AuthorFilePicker from '../Weapon/AuthorFilePicker.vue';
+import type { UploadedFile } from '../Weapon/AuthorFiles';
 import { errorOf, gameplay, request, runOp, showError } from '@/script/modules/Gameplay';
 import { cancelMinimap, makeMinimap, making } from '@/script/modules/Minimap';
 import type { MinimapState } from '@/script/modules/Minimap';
@@ -98,7 +99,7 @@ export default class Minimap extends Vue {
 		}
 	}
 
-	make(picture?: string) {
+	make(picture?: string | UploadedFile) {
 		if (!making.id) makeMinimap(picture);
 	}
 

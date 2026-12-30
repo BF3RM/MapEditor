@@ -1894,7 +1894,7 @@ function WeaponAttachments:ImportReticle(p_Op, p_Args, p_Player)
 		local s_File = p_Args.file
 
 		if type(s_File) == 'string' then
-			s_File = { name = s_File, handle = m_Check(AuthorFiles:Store('images', s_File)) }
+			s_File = m_Check(AuthorFiles:Store('images', s_File))
 		end
 
 		-- The header of a PNG file has its size.

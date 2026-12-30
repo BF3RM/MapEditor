@@ -14,6 +14,7 @@ import type { FieldTarget, GameplayRow, OpReply, RecordRef } from '@/script/modu
 import { takeGroundPicture } from '@/script/modules/LayerTextures';
 import { asList } from '@/script/modules/VEXT';
 import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
+import type { UploadedFile } from './AuthorFiles';
 import { giveOwnMotions, receivedMotion, usedMotions } from './WeaponMotions';
 
 // What the sound of a weapon or a vehicle plays, as Rime reports it (SoundLayer in SoundBuild.cs).
@@ -43,6 +44,8 @@ export interface SoundLayer {
 // A file of the author. recording is its copy in the project, which a file that was just chosen does not have yet.
 export interface SoundFile {
 	name: string;
+	// The file on the server that the recording is made from, when the author just opened it from their computer.
+	source?: UploadedFile;
 	recording?: string;
 }
 

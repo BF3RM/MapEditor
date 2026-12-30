@@ -62,6 +62,8 @@ export interface ExpressionLink {
 
 // nodes, links and output go to Rime unchanged. layout is editor-only and VU never reads it.
 export interface MaterialGraph {
+	// The PNG that the author opened for the slot instead of the Blender texture. data is a data URL.
+	image?: { name: string; data: string };
 	nodes: ExpressionNode[];
 	links: ExpressionLink[];
 	output: string;
@@ -262,6 +264,18 @@ export function createMaterialGraph(color: number[], textured: boolean): Materia
 		output: 'surface',
 		layout: { nodes: { texture: [24, 22], tint: [24, 210], tint_multiply: [264, 110], surface: [504, 110] } }
 	};
+}
+
+// The tint of a graph that is still as createMaterialGraph makes it without a texture.
+export function untexturedTint({ nodes, links }: MaterialGraph) {
+	const [tint, surface] = nodes;
+	const isNew =
+		nodes.length === 2 &&
+		links.length === 1 &&
+		links[0].from === 'tint' &&
+		links[0].to === surface.id &&
+		links[0].input === 'diffuse';
+	return isNew ? tint.value : undefined;
 }
 
 const legacyInputs: Record<string, string> = { 'Base color': 'diffuse', A: 'a', B: 'b', Color: 'color' };

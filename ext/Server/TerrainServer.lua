@@ -211,7 +211,14 @@ TerrainEditManager:RegisterRequest('exportHeightmap', function(p_Player, p_Args,
 end)
 
 TerrainEditManager:RegisterRequest('previewHeightmap', function(p_Player, p_Args, p_Reply)
-	if type(p_Args.file) ~= 'string' or p_Args.file == '' then
+	local s_File, s_Metadata = p_Args.file, nil
+
+	-- A file of AuthorFiles:Upload.
+	if type(s_File) == 'table' then
+		s_File, s_Metadata = s_File.handle, s_File.metadata
+	end
+
+	if type(s_File) ~= 'string' or s_File == '' then
 		Failed(p_Reply, 'Name a heightmap file in ' .. TERRAIN_FOLDER .. ' on the server.')
 		return
 	end
@@ -223,7 +230,9 @@ TerrainEditManager:RegisterRequest('previewHeightmap', function(p_Player, p_Args
 		return
 	end
 
-	Inspect({ kind = 'terrain-preview', file = p_Args.file, edits = { strokes = s_Strokes } }, function(p_Report, p_Message)
+	local s_Request = { kind = 'terrain-preview', file = s_File, metadata = s_Metadata, edits = { strokes = s_Strokes } }
+
+	Inspect(s_Request, function(p_Report, p_Message)
 		if p_Report == nil then
 			Failed(p_Reply, p_Message)
 			return

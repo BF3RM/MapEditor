@@ -462,6 +462,9 @@ local function handleBlender(player, request)
 		answer(200, VehicleReceive:List(player))
 	elseif route == 'POST /seats' then
 		SeatPoses:Describe(request.body, answer)
+	elseif route == 'POST /file' then
+		local file, reason = AuthorFiles:Upload(request)
+		answer(file and 200 or 400, file and json.encode(file) or message(reason))
 	elseif route == 'POST /inspect' then
 		local ok, reason = startInspection(request.body, {callback = answer})
 		if not ok then answer(503, message(reason)) end

@@ -197,13 +197,13 @@ function WeaponLoadouts:MenuNote(p_Args)
 	local s_Image = p_Args.image
 
 	if type(s_Image) == 'string' then
-		local s_Handle, s_StoreError = AuthorFiles:Store('images', s_Image)
+		local s_File, s_StoreError = AuthorFiles:Store('images', s_Image)
 
-		if s_Handle == nil then
+		if s_File == nil then
 			return nil, s_StoreError
 		end
 
-		s_Image = { name = s_Image, handle = s_Handle }
+		s_Image = s_File
 	end
 
 	return {

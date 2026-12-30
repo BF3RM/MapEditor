@@ -4,7 +4,7 @@
 ---
 ---Picking one copies it into the asset compiler's store. The project keeps the handle of that copy, so it still builds
 ---after the author removed the file. When the file changed, the editor takes it again before the author plays, listens or
----builds (changedFiles and takeChangedFiles).
+---builds (changedFiles and takeChangedFiles). A file that the author opens from their own computer goes into the store too.
 AuthorFiles = class 'AuthorFiles'
 
 local FOLDERS = { sounds = 'sounds', images = 'images', ground = 'images' }
@@ -13,6 +13,47 @@ local EXTENSIONS = {
 	images = { ['.png'] = true },
 	ground = { ['.png'] = true, ['.dds'] = true }
 }
+
+-- In MB.
+local UPLOAD_LIMITS = { png = 32, dds = 64, wav = 64, r16 = 120 }
+
+---Puts a file from the author's computer into the store.
+---@param p_Request table { kind (of the Open file button), name, body, metadataName and metadata (the .json file of a
+---heightmap) }
+---@return table|nil file { name, handle, uploaded, metadata (a handle), image (data URL of a material) }, string|nil error
+function AuthorFiles:Upload(p_Request)
+	local s_Name, s_Data = p_Request.name, p_Request.body
+	local s_Extension = s_Name:lower():match('%.(%w+)$')
+	local s_Limit = UPLOAD_LIMITS[s_Extension]
+
+	if s_Limit == nil or #s_Data == 0 or #s_Data > s_Limit * 1024 * 1024 then
+		return nil, 'Check the file type and size.'
+	end
+
+	local s_File = { name = s_Name, uploaded = true }
+
+	if s_Extension == 'r16' then
+		if p_Request.metadataName:lower() ~= s_Name:sub(1, -5):lower() .. '.json' then
+			return nil, 'Choose the .r16 file and its .json file together.'
+		end
+
+		s_File.metadata = AssetCompiler:Put(p_Request.metadata)
+	elseif p_Request.kind == 'material' and s_Data:sub(1, 8) ~= '\137PNG\r\n\26\n' then
+		return nil, 'Choose a PNG file.'
+	end
+
+	s_File.handle = AssetCompiler:Put(s_Data)
+
+	if s_File.handle == nil then
+		return nil, 'Could not store the file.'
+	end
+
+	if p_Request.kind == 'material' then
+		s_File.image = 'data:image/png;base64,' .. AssetCompiler:ReadBase64(s_File.handle)
+	end
+
+	return s_File
+end
 
 function AuthorFiles:__init()
 	GameplayEdits:AddOp('authorFiles', function(_, p_Args) return self:List(p_Args.folder) end, true)
@@ -40,9 +81,19 @@ function AuthorFiles:List(p_Kind)
 	return { files = s_Files }
 end
 
----@param p_Name string the name of a file that List gives
----@return string|nil handle of a new copy in the store, string|nil error
-function AuthorFiles:Store(p_Kind, p_Name)
+---@param p_File string|table the name of a file that List gives, or a file of Upload
+---@return table|nil file { name, handle = a new copy in the store, uploaded }, string|nil error
+function AuthorFiles:Store(p_Kind, p_File)
+	if type(p_File) == 'table' then
+		local s_Handle = AssetCompiler:Copy(p_File.handle)
+
+		if s_Handle == nil then
+			return nil, 'Choose the file again.'
+		end
+
+		return { name = p_File.name, handle = s_Handle, uploaded = true }
+	end
+
 	local s_Files, s_Error = self:List(p_Kind)
 
 	if s_Files == nil then
@@ -50,14 +101,18 @@ function AuthorFiles:Store(p_Kind, p_Name)
 	end
 
 	for _, l_Name in ipairs(s_Files.files) do
-		if l_Name == p_Name then
-			local s_Handle = AssetCompiler:StoreFile(FOLDERS[p_Kind] .. '/' .. p_Name)
+		if l_Name == p_File then
+			local s_Handle = AssetCompiler:StoreFile(FOLDERS[p_Kind] .. '/' .. p_File)
 
-			return s_Handle, s_Handle == nil and p_Name .. ' couldn\'t be read.' or nil
+			if s_Handle == nil then
+				return nil, p_File .. ' couldn\'t be read.'
+			end
+
+			return { name = p_File, handle = s_Handle }
 		end
 	end
 
-	return nil, tostring(p_Name) .. ' isn\'t in Admin/Authoring/' .. FOLDERS[p_Kind] .. ' any more.'
+	return nil, tostring(p_File) .. ' isn\'t in Admin/Authoring/' .. FOLDERS[p_Kind] .. ' any more.'
 end
 
 local function m_IsChanged(p_Folder, p_Name, p_Handle)
@@ -69,7 +124,7 @@ end
 local function m_HasChangedImage(p_Change)
 	local s_Image = p_Change.field == '@menu' and p_Change.value.image
 
-	return s_Image and m_IsChanged('images', s_Image.name, s_Image.handle)
+	return s_Image and not s_Image.uploaded and m_IsChanged('images', s_Image.name, s_Image.handle)
 end
 
 ---What the project has an old copy of: { sounds, image, ground }. sounds has the recipe of each sound (WeaponSounds), without the
@@ -89,7 +144,7 @@ function AuthorFiles:Changed()
 
 			for _, l_Layer in ipairs(s_Recipe.layers) do
 				for _, l_File in ipairs(l_Layer.files or {}) do
-					if m_IsChanged('sounds', l_File.name, l_File.recording) then
+					if not l_File.uploaded and m_IsChanged('sounds', l_File.name, l_File.recording) then
 						l_File.recording = nil
 						s_IsChanged = true
 					end
@@ -109,7 +164,7 @@ function AuthorFiles:Changed()
 	for _, l_Record in ipairs(ProjectObjects:ExportForProject()) do
 		local s_Item = l_Record.item
 
-		if s_Item.picture ~= nil and m_IsChanged('images', s_Item.file, s_Item.picture) then
+		if s_Item.picture ~= nil and not s_Item.uploaded and m_IsChanged('images', s_Item.file, s_Item.picture) then
 			table.insert(s_Ground, { name = s_Item.name, file = s_Item.file })
 		end
 	end
@@ -151,14 +206,13 @@ function AuthorFiles:TakeChanged(p_Op, p_Args)
 
 	for _, l_Change in pairs(GameplayEdits.m_Changes) do
 		if m_HasChangedImage(l_Change) then
-			local s_Name = l_Change.value.image.name
-			local s_Handle, s_Error = self:Store('images', s_Name)
+			local s_File, s_Error = self:Store('images', l_Change.value.image.name)
 
-			if s_Handle == nil then
+			if s_File == nil then
 				return nil, s_Error
 			end
 
-			s_Images[l_Change] = { name = s_Name, handle = s_Handle }
+			s_Images[l_Change] = s_File
 		end
 	end
 

@@ -1,5 +1,6 @@
 import Vue from 'vue';
 import Command from '@/script/libs/three/Command';
+import type { UploadedFile } from '@/script/components/EditorComponents/Weapon/AuthorFiles';
 import type { CatalogItem } from '@/script/modules/AssetCatalog';
 import { terrainRequest } from '@/script/modules/TerrainBrush';
 import type { ITerrainReply } from '@/script/modules/TerrainBrush';
@@ -35,7 +36,7 @@ export type LayerTextureChange =
 	/** item is there for a texture that the level does not load. */
 	| { textures: [string]; replacement: string; item?: CatalogItem }
 	/** picture is a file of the author (AuthorFiles, ground). */
-	| { textures: [string]; picture: string; use: string };
+	| { textures: [string]; picture: string | UploadedFile; use: string };
 
 /** Reads the layer textures of the loaded level. With a change, the server makes it first. */
 export async function requestLayerTextures(change?: LayerTextureChange) {

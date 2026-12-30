@@ -281,15 +281,17 @@ function WeaponSounds:Build(_, p_Args, p_Player)
 
 		for _, l_File in ipairs(l_Layer.files or {}) do
 			if l_File.recording == nil then
-				local s_Handle, s_Error = AuthorFiles:Store('sounds', l_File.name)
+				local s_File, s_Error = AuthorFiles:Store('sounds', l_File.source or l_File.name)
 
-				if s_Handle == nil then
+				if s_File == nil then
 					m_Discard(s_New)
 					return nil, s_Error
 				end
 
-				l_File.recording = s_Handle
-				table.insert(s_New, s_Handle)
+				l_File.source = nil
+				l_File.uploaded = s_File.uploaded
+				l_File.recording = s_File.handle
+				table.insert(s_New, s_File.handle)
 				table.insert(s_NewNames, l_File.name)
 			end
 

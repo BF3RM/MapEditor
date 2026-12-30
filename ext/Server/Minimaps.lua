@@ -106,14 +106,14 @@ function Minimaps:Make(_, p_Args, p_Player)
 		frame = MinimapData.Frame(s_Component) }
 
 	if p_Args.picture ~= nil then
-		local s_Handle, s_Error = AuthorFiles:Store('images', p_Args.picture)
+		local s_File, s_Error = AuthorFiles:Store('images', p_Args.picture)
 
-		if s_Handle == nil then
+		if s_File == nil then
 			return nil, s_Error
 		end
 
-		s_Job.picture = { name = p_Args.picture, handle = s_Handle }
-		table.insert(s_Job.files, s_Handle)
+		s_Job.picture = s_File
+		table.insert(s_Job.files, s_File.handle)
 	end
 
 	self.m_Job = s_Job

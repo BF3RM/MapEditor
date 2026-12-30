@@ -426,11 +426,40 @@ end
 local bridge = AssetBridge ~= nil and AssetBridge:Start()
 local forward
 
+local function sendRequest(request)
+	forward = {id = request.id, import = request.method == 'POST' and request.path == '/asset'}
+	NetEvents:SendLocal('MapEditor:BlenderRequest', request)
+end
+
+local fileKind
+Events:Subscribe('MapEditor:FileKind', function(kind)
+	fileKind = json.decode(kind)
+end)
+
+-- The listener never gives the id 0, so the answer to it goes to the page. The window gives two files for a heightmap,
+-- and no name when the author closed it.
+Events:Subscribe('WebUI:FileOpened', function(error, name, data, otherName, otherData)
+	if error ~= '' or name == '' then
+		WebUpdater:AddUpdate('FileOpened', {message = error})
+	elseif fileKind == 'project' then
+		WebUpdater:AddUpdate('FileOpened', {text = data})
+	elseif forward then
+		WebUpdater:AddUpdate('FileOpened', {message = 'Wait for the other file to finish.'})
+	else
+		if name:lower():sub(-5) == '.json' then
+			name, data, otherName, otherData = otherName, otherData, name, data
+		end
+		sendRequest({
+			id = 0, method = 'POST', path = '/file', kind = fileKind, name = name, body = data,
+			metadataName = otherName, metadata = otherData
+		})
+	end
+end)
+
 local function nextForward()
 	local id, method, path, body = AssetBridge:Poll()
 	if id == 0 then return end
-	forward = {id = id, import = method == 'POST' and path == '/asset'}
-	NetEvents:SendLocal('MapEditor:BlenderRequest', {id = id, method = method, path = path, body = body})
+	sendRequest({id = id, method = method, path = path, body = body})
 	if forward.import then reply('status', 'Building preview') end
 end
 
@@ -441,6 +470,11 @@ end)
 NetEvents:Subscribe('MapEditor:BlenderReply', function(answer)
 	if not forward or answer.id ~= forward.id then return end
 	local status = math.tointeger(answer.status) or 500
+	if forward.id == 0 then
+		forward = nil
+		WebUpdater:AddUpdate('FileOpened', json.decode(answer.data))
+		return
+	end
 	if forward.import and (status < 200 or status >= 300) then
 		local ok, result = pcall(json.decode, answer.data)
 		reply('status', ok and type(result) == 'table' and result.message or 'The Blender import failed')
@@ -451,6 +485,7 @@ end)
 
 -- A request never moves to the next level or session. Blender sends it again.
 local function refuseForwards()
+	if forward and forward.id == 0 then forward = nil end
 	if not bridge then return end
 	local message = '{"message":"The VeniceEditor level changed. Send it again."}'
 	if forward then AssetBridge:Reply(forward.id, 409, message) end

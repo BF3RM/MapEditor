@@ -2,6 +2,13 @@ import Vue from 'vue';
 import { request } from '@/script/modules/Gameplay';
 import { asList } from '@/script/modules/VEXT';
 
+// A file that the author opened from their own computer. handle is its copy on the server.
+export interface UploadedFile {
+	name: string;
+	handle: string;
+	uploaded: true;
+}
+
 // Files that the author put in a folder of Admin/Authoring on the server (ext/Server/AuthorFiles.lua).
 // The ground takes more kinds of pictures than the menu.
 export type AuthorFolder = 'sounds' | 'images' | 'ground';

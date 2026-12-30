@@ -56,8 +56,15 @@
 						<div class="field">
 							<div class="label">Base texture</div>
 							<img v-if="doc.image" :src="doc.image" class="swatch" alt="Base texture" />
-							<div class="value">{{ doc.image ? 'From Blender' : 'None' }}</div>
+							<div class="value">{{ imageName }}</div>
+							<OpenFile
+								v-if="doc.canEdit"
+								kind="material"
+								@problem="fileProblem = $event"
+								@file="doc.setImage($event)"
+							/>
 						</div>
+						<div v-if="fileProblem" class="note warn">{{ fileProblem }}</div>
 						<div class="field">
 							<div class="label">Apply to</div>
 							<div v-if="session.owner" class="choices">
@@ -178,6 +185,7 @@
 								</div>
 								<div v-if="!doc.textures.length" class="note">
 									This slot has no Blender texture. Assign an image in Blender to sample Diffuse.
+									Or open a PNG file under Base texture.
 								</div>
 							</template>
 
@@ -386,6 +394,7 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator';
+import OpenFile from '@/script/components/EditorComponents/OpenFile.vue';
 import SettingRow from '@/script/components/EditorComponents/Gameplay/SettingRow.vue';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
@@ -393,7 +402,7 @@ import { session } from '@/script/modules/AssetSession';
 import { assetDocument, scopes, channelLabel, usualHeat } from '@/script/modules/AssetDocument';
 import { operationLabel, isSupported } from '@/script/modules/AssetGraph';
 
-@Component({ components: { ColorPicker, SelectMenu, SettingRow } })
+@Component({ components: { ColorPicker, OpenFile, SelectMenu, SettingRow } })
 export default class AssetDetails extends Vue {
 	doc = assetDocument;
 	session = session;
@@ -402,6 +411,12 @@ export default class AssetDetails extends Vue {
 	usualHeat = usualHeat;
 	operationLabel = operationLabel;
 	isSupported = isSupported;
+	fileProblem = '';
+
+	get imageName() {
+		const own = this.doc.graph?.image;
+		return own ? own.name : this.doc.image ? 'From Blender' : 'None';
+	}
 
 	get scope() {
 		return this.doc.draft.scopes[this.doc.slot] || '';

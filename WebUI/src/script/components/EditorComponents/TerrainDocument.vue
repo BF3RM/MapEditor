@@ -153,8 +153,10 @@
 							:value="item.shown.toLowerCase()"
 							:options="textureOptions(item.shown)"
 							:note="textureNote(item.texture)"
+							folder="ground"
 							@open="readTextureChoices"
 							@input="changeTexture(item, $event)"
+							@file="changeTexture(item, $event)"
 						/>
 						<template v-for="entry in item.entries">
 							<div :key="entry.scale" class="field">
@@ -247,6 +249,12 @@
 				</div>
 				<div v-if="!preview" class="field">
 					<div class="label">Import file</div>
+					<OpenFile
+						kind="heightmap"
+						:disabled="!canImport || busy"
+						@problem="requestError = $event"
+						@file="openHeightmap"
+					/>
 					<InputPlaceholder :value="importPath" text="name.r16">
 						<input
 							class="path"
@@ -261,7 +269,8 @@
 				</div>
 				<div v-if="!canImport" class="hint">{{ reason('import', "Import isn't available.") }}</div>
 				<div v-else-if="!preview" class="hint">
-					Put a 16-bit .r16 file and the .json file from its export in {{ HEIGHTMAP_FOLDER }} on the server.
+					Put a 16-bit .r16 file and the .json file from its export in {{ HEIGHTMAP_FOLDER }} on the server. Or
+					choose both files with Open file.
 				</div>
 				<div v-if="preview" class="import-preview">
 					<div>
@@ -338,7 +347,9 @@ import { texturePreview } from '@/script/modules/ShaderTextures';
 import { openShader } from '@/script/modules/SurfaceLibrary';
 import ColorPicker from '@/script/components/controls/ColorPicker.vue';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import OpenFile from './OpenFile.vue';
 import { FILE, authorFiles, folderNotes, readAuthorFiles } from './Weapon/AuthorFiles';
+import type { UploadedFile } from './Weapon/AuthorFiles';
 import Picker from './Picker.vue';
 import type { PickerOption } from './Picker.vue';
 import Slider from '@/script/components/widgets/Slider.vue';
@@ -373,7 +384,7 @@ interface ITextureRow {
 	entries: ILayerTextures[];
 }
 
-@Component({ components: { ColorPicker, InputPlaceholder, Picker, Slider } })
+@Component({ components: { ColorPicker, InputPlaceholder, OpenFile, Picker, Slider } })
 export default class TerrainDocument extends Vue {
 	@Prop({ default: false }) shown!: boolean;
 	/** The page and the level view are both shown, so the brush can paint. */
@@ -411,6 +422,7 @@ export default class TerrainDocument extends Vue {
 	requestError = '';
 	exported: ITerrainReply | null = null;
 	importPath = '';
+	openedHeightmap: UploadedFile | null = null;
 	preview: ITerrainReply | null = null;
 	imported = '';
 
@@ -568,8 +580,8 @@ export default class TerrainDocument extends Vue {
 		return layerTextures.catalog?.find(({ name }) => isTexture(name));
 	}
 
-	changeTexture({ texture, shown }: ITextureRow, key: string) {
-		if (key === shown.toLowerCase()) return;
+	changeTexture({ texture, shown }: ITextureRow, choice: string | UploadedFile) {
+		if (choice === shown.toLowerCase()) return;
 		const change = (replacement: string): LayerTextureChange => ({
 			textures: [texture],
 			replacement,
@@ -577,11 +589,14 @@ export default class TerrainDocument extends Vue {
 		});
 		let title: string;
 		let next: LayerTextureChange;
-		if (key.startsWith(FILE)) {
-			title = key.slice(FILE.length);
+		if (typeof choice !== 'string') {
+			title = choice.name;
+			next = { textures: [texture], picture: choice, use: textureUse(texture) };
+		} else if (choice.startsWith(FILE)) {
+			title = choice.slice(FILE.length);
 			next = { textures: [texture], picture: title, use: textureUse(texture) };
 		} else {
-			const name = this.pickerOptions.find((option) => option.key === key)!.title!;
+			const name = this.pickerOptions.find((option) => option.key === choice)!.title!;
 			title = textureTitle(name);
 			next = change(name);
 		}
@@ -687,8 +702,15 @@ export default class TerrainDocument extends Vue {
 		}
 	}
 
+	openHeightmap(file: UploadedFile) {
+		this.setImportPath(file.name);
+		this.openedHeightmap = file;
+		this.previewImport();
+	}
+
 	setImportPath(path: string) {
 		this.importPath = path.trim();
+		this.openedHeightmap = null;
 		this.preview = null;
 		this.imported = '';
 	}
@@ -696,7 +718,7 @@ export default class TerrainDocument extends Vue {
 	async previewImport() {
 		if (!this.canImport || this.busy || !this.importPath) return;
 		this.imported = '';
-		this.preview = await this.run('previewHeightmap', { file: this.importPath });
+		this.preview = await this.run('previewHeightmap', { file: this.openedHeightmap || this.importPath });
 	}
 
 	/** The server answers with a heightmap stroke. It goes through history like a brush stroke. */

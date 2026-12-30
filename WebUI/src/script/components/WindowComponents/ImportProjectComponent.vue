@@ -16,6 +16,7 @@
 			</div>
 		</div>
 		<div class="footer">
+			<OpenFile kind="project" @problem="displayMessage = $event" @text="setFull" />
 			<button @click="Close" class="btn btn-lg btn-dark">Close</button>
 			<button @click="Import" class="btn btn-lg btn-dark">Import</button>
 		</div>
@@ -28,11 +29,13 @@ import { RequestImportProjectMessage } from '@/script/messages/MessagesIndex';
 
 import { signals } from '@/script/modules/Signals';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
+import OpenFile from '@/script/components/EditorComponents/OpenFile.vue';
 
 export default defineComponent({
 	name: 'ImportProjectComponent',
 	components: {
 		InputPlaceholder,
+		OpenFile,
 		WindowComponent
 	},
 	data() {

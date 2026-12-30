@@ -1,4 +1,5 @@
 import Vue from 'vue';
+import type { UploadedFile } from '@/script/components/EditorComponents/Weapon/AuthorFiles';
 import { clearError, onGameplayPush, request, runOp, showError } from './Gameplay';
 
 export interface MinimapState {
@@ -21,7 +22,7 @@ const path = 'map';
 export const making = Vue.observable({ id: '', done: 0 });
 
 // Takes up to half a minute. The minimap is one step of the History.
-export async function makeMinimap(picture?: string) {
+export async function makeMinimap(picture?: string | UploadedFile) {
 	const id = 'minimap' + Date.now();
 	clearError(path);
 	making.id = id;

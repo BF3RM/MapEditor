@@ -24,6 +24,7 @@ import { showError } from '@/script/modules/Gameplay';
 import type { PickerOption } from '../Picker.vue';
 import FilePicker from './AuthorFilePicker.vue';
 import { listen, takeChangedFiles } from './WeaponSounds';
+import type { UploadedFile } from './AuthorFiles';
 import type { SoundFile } from './WeaponSounds';
 
 const remove = { key: 'remove', label: 'Remove this file' };
@@ -66,12 +67,13 @@ export default class WeaponSoundFiles extends Vue {
 		this.$emit('input', key);
 	}
 
-	// Without a name the file goes.
-	setFile(row: number, name?: string) {
+	// Without a file the row goes.
+	setFile(row: number, file?: string | UploadedFile) {
 		this.adding = false;
-		if (!name && row === this.files.length) return;
+		if (!file && row === this.files.length) return;
 		const files = [...this.files];
-		files.splice(row, 1, ...(name ? [{ name }] : []));
+		if (!file) files.splice(row, 1);
+		else files.splice(row, 1, typeof file === 'string' ? { name: file } : { name: file.name, source: file });
 		this.$emit('files', files);
 	}
 
