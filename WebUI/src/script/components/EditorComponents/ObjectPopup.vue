@@ -21,8 +21,6 @@ import type { BlueprintSource } from '@/script/types/Blueprint';
 import type { ObjectItem } from '@/script/modules/AssetCatalog';
 
 const SIZE = 256;
-// With a title of four lines.
-const MAX_HEIGHT = SIZE + 66;
 const GAP = 6;
 // The camera of ext/Client/AssetThumbnail.lua, so the object starts to turn from its picture.
 const YAW = 35;
@@ -41,6 +39,7 @@ export default class ObjectPopup extends EnginePreview {
 	// An object that the level does not have.
 	@Prop({ default: null }) item!: ObjectItem | null;
 
+	popupHeight = SIZE;
 	width = SIZE;
 	height = SIZE;
 	camera = { ...defaultCamera, yaw: YAW };
@@ -70,11 +69,11 @@ export default class ObjectPopup extends EnginePreview {
 		const { left, top, bottom, width } = this.anchor;
 		const area = desktopBounds(left, top);
 		const x = Math.max(area.x, Math.min(left + width / 2 - SIZE / 2, area.x + area.width - SIZE));
-		if (top - GAP - MAX_HEIGHT >= area.y) {
+		if (top - GAP - this.popupHeight >= area.y) {
 			return { left: x + 'px', bottom: window.innerHeight - top + GAP + 'px' };
 		}
 
-		return { left: x + 'px', top: Math.min(bottom + GAP, area.y + area.height - MAX_HEIGHT) + 'px' };
+		return { left: x + 'px', top: Math.min(bottom + GAP, area.y + area.height - this.popupHeight) + 'px' };
 	}
 
 	created() {
@@ -84,6 +83,7 @@ export default class ObjectPopup extends EnginePreview {
 	// Gameface clips fixed elements to the panel. The root stays, because Vue needs it there to place its neighbors.
 	mounted() {
 		document.body.appendChild(this.$refs.popup);
+		this.popupHeight = this.$refs.popup.getBoundingClientRect().height;
 	}
 
 	beforeDestroy() {
@@ -121,7 +121,6 @@ export default class ObjectPopup extends EnginePreview {
 }
 
 .object-popup-title {
-	max-height: 66px;
 	line-height: 15px;
 	padding: 3px 8px;
 	box-sizing: border-box;

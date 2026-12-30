@@ -41,12 +41,14 @@ export interface PickResult {
 // A read-only Rime inspection of the loaded level or, for catalog, of all installed content. surfaceKey and poolIndex name a live draw's exact solution.
 // shader-edit makes the edits of a surface's pixel programs in every pixel program that renders in the same mode, and
 // makes the game run the edited surface when apply is set. shader-revert restores the level's own surface of an edited
-// surface key.
+// surface key. saved-maps and saved-map are the maps that the author saved, and the installed assets of one of them.
 export type InspectRequest =
 	| ({ kind: 'shader' } & ShaderInspectionRequest)
 	| ({ kind: 'shader-edit' } & ShaderEditRequest)
 	| { kind: 'shader-revert'; target: string }
 	| ({ kind: 'animation' } & Omit<AnimationInspectionRequest, 'level' | 'configuration'>)
+	| { kind: 'saved-maps' }
+	| { kind: 'saved-map'; project: number }
 	| ({ kind: 'catalog' } & Omit<CatalogRequest, 'cache'>);
 
 // A failed inspection. status is the HTTP status of the server's reply.

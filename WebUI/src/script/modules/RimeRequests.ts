@@ -35,6 +35,8 @@ export interface CatalogRequest {
 	category?: string;
 	type?: string;
 	meshes?: string[];
+	map?: string;
+	partitions?: string[];
 	offset?: number;
 	limit?: number;
 }

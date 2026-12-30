@@ -29,6 +29,51 @@ local function message(text)
 	return json.encode({message = text})
 end
 
+-- The installed assets that a saved map uses.
+local function savedMapPartitions(project)
+	local partitions = {}
+	for _, object in ipairs(DataBaseManager:GetProjectDataByProjectId(project) or {}) do
+		if not object.isDeleted and object.blueprintCtrRef then
+			table.insert(partitions, tostring(object.blueprintCtrRef.partitionGuid))
+		end
+	end
+
+	for _, dependency in ipairs(DataBaseManager:GetProjectDependencies(project)) do
+		table.insert(partitions, dependency.id)
+	end
+
+	for _, object in ipairs(ProjectObjectsRecords:ReadProject(project)) do
+		table.insert(partitions, object.item.id)
+		for _, id in ipairs(object.partitions or {}) do
+			table.insert(partitions, id)
+		end
+	end
+
+	return partitions
+end
+
+-- The last save of each map that authors made, and the title of the running one.
+local function savedMaps()
+	local latest = {}
+	for _, header in ipairs(DataBaseManager:GetProjectHeaders() or {}) do
+		local other = latest[header.projectName]
+		if header.mapName == 'EditorMap' and (not other or header.id > other.id) then
+			latest[header.projectName] = header
+		end
+	end
+
+	local projects = {}
+	for _, header in pairs(latest) do
+		local map = MapProjectRecords:ReadProject(header.id)[1]
+		if map then
+			table.insert(projects, { id = header.id, title = map.title })
+		end
+	end
+
+	local current = MapProject:ExportForProject()[1]
+	return { projects = projects, title = current and current.title }
+end
+
 local function startCompiler()
 	if not started and AssetCompiler ~= nil then
 		started = AssetCompiler:Start()
@@ -477,6 +522,10 @@ NetEvents:Subscribe('MapEditor:AssetRequest', function(player, action, data, id)
 		local changesLevel = request.kind == 'shader-edit' or request.kind == 'shader-revert'
 		if not viewer then
 			answerInspection(player, id, 503, 'Open the asset view first.')
+		elseif request.kind == 'saved-maps' then
+			sendInspection(player, id, 200, json.encode(savedMaps()))
+		elseif request.kind == 'saved-map' then
+			sendInspection(player, id, 200, json.encode({ partitions = savedMapPartitions(request.project) }))
 		elseif changesLevel and owner ~= name then
 			answerInspection(player, id, 403, 'Only the player who opened the asset view can edit shaders.')
 		elseif changesLevel and BuildTest:IsActive() then

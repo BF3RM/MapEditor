@@ -2,6 +2,10 @@
 
 The Content Browser lists every object of the installed game under **All maps**. **This level** has only what the running level loaded. A search there ends with a line such as `34 in all maps`, which opens **All maps** with the same search. The author selects one, sees it in the preview, and places it with **Place**, a double click, or by dragging it into the level. A drag shows the object under the mouse. Escape ends it without placing anything. The level does not load again for this. It works on the maps of the game and on [new maps](new-map.md).
 
+Use the map menu beside the type filters to keep the same search and category while changing maps. **This map** opens the folders of the running level. **All maps** searches the installed game. The menu lists saved maps of the author by title, then maps of the game by name.
+
+A game map includes the assets in its level bundles for all modes. **Shared** marks assets that these bundles reference in shared game files, including through other shared assets. They follow the level's own assets. Select an asset to see its maps. A saved map lists installed objects and dependencies from its latest save. **This map** includes live changes.
+
 ## What the author sees
 
 - An object that the level does not have has a small arrow beside its type. After it is selected for 0.5 seconds, the game loads it and the preview shows it. An effect plays there.

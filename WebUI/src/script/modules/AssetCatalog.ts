@@ -10,6 +10,9 @@ export interface CatalogItem {
 	source: string;
 	bundles: string[];
 	revision: string;
+	// The levels that have it in their own files, and those that only take it from the shared files of the game.
+	maps: string[];
+	sharedMaps: string[];
 	// Of a VehicleBlueprint: its icon on the map, and the number of its name in the menus.
 	vehicle?: { icon: string; identifier: number } | null;
 }
@@ -42,6 +45,10 @@ export interface CatalogPage {
 }
 
 export interface CatalogQuery {
+	// Only the assets of this level, such as MP_007.
+	map?: string;
+	// Only these assets.
+	partitions?: string[];
 	search: string;
 	offset: number;
 	limit: number;

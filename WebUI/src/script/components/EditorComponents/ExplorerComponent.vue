@@ -30,6 +30,14 @@
 		</div>
 
 		<div class="cb-filters">
+			<SelectMenu
+				v-if="hasCategories"
+				class="cb-map"
+				:value="source === 'game' ? 'current' : mapFilter"
+				:options="mapOptions"
+				@mousedown.native="loadMaps"
+				@input="chooseMap"
+			/>
 			<div class="cb-chip" :class="{ active: typeFilter === '' }" @click="typeFilter = ''">
 				All {{ allCount }}
 			</div>
@@ -194,7 +202,7 @@
 			<template v-if="selected">
 				<img class="cb-row-icon" v-if="hasTypeIcon(selected)" :src="iconSrc(selected.typeName)" />
 				<span class="cb-status-path">{{ selected.name }}</span>
-				<span class="cb-references">{{ references }}</span>
+				<span class="cb-references" :title="references">{{ references }}</span>
 				<template v-if="selectedBlueprint">
 					<div class="cb-button" @click="toggleFavorite">
 						{{ selectedIsFavorite ? 'Unfavorite' : 'Favorite' }}
@@ -296,10 +304,10 @@ import {
 	typeLabel
 } from '@/script/modules/AssetCatalog';
 import { createBlueprint } from '@/script/modules/BlueprintManager';
-import { inEngine, on } from '@/script/modules/VEXT';
+import { asList, inEngine, on } from '@/script/modules/VEXT';
 import { isLevelPart } from '@/script/modules/LevelGraph';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
-import { close as closeAssetSession, connect as connectAssetSession } from '@/script/modules/AssetSession';
+import { close as closeAssetSession, connect as connectAssetSession, inspect } from '@/script/modules/AssetSession';
 import type { CreatedKind } from '@/script/modules/Creations';
 
 interface Folder {
@@ -365,6 +373,12 @@ interface Hovered extends PopupSource {
 	anchor: DOMRect;
 	picture: string;
 	title: string;
+}
+
+// title is that of the running level, when it is a map of the author.
+interface SavedMaps {
+	projects: { id: number; title: string }[];
+	title?: string;
 }
 
 type Source = 'game' | 'installed' | 'favorites' | 'recent' | 'materials' | 'shaders' | 'prefabs';
@@ -437,6 +451,13 @@ export default class ExplorerComponent extends Vue {
 	levelRevision = 0;
 	// Assigned frozen. Loaded blueprints by lowercase partition guid, to match catalog items.
 	blueprintsByPartition: { [partitionGuid: string]: Blueprint } = {};
+	// All maps only. A level of the game, the project of a saved map, or empty for all of them.
+	mapFilter: string | number = '';
+	// The names of the game's levels.
+	mapNames: Record<string, string> = {};
+	savedMaps: SavedMaps = { projects: [] };
+	// The installed assets of the saved maps that were chosen, by project.
+	savedPartitions: Record<number, string[]> = {};
 	catalogItems: CatalogItem[] = [];
 	catalogCategories: CatalogFacet[] = [];
 	catalogTypes: CatalogFacet[] = [];
@@ -639,6 +660,20 @@ export default class ExplorerComponent extends Vue {
 		return this.source === 'installed';
 	}
 
+	get mapOptions() {
+		const { projects, title } = this.savedMaps;
+		const installed = Object.entries(this.mapNames).map(([value, label]) => ({ value, label }));
+		const saved = projects.map((project) => ({ value: project.id, label: project.title }));
+		const byLabel = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label);
+
+		return [
+			{ value: 'current', label: title ? 'This map · ' + title : 'This map' },
+			{ value: '', label: 'All maps' },
+			...saved.sort(byLabel),
+			...installed.sort(byLabel)
+		];
+	}
+
 	get hasPreviousPage(): boolean {
 		return this.catalogOffset > 0 && !this.catalogLoading;
 	}
@@ -671,7 +706,7 @@ export default class ExplorerComponent extends Vue {
 	get sourceLabel(): string {
 		return {
 			game: 'This level',
-			installed: 'All maps',
+			installed: this.mapOptions.find((option) => option.value === this.mapFilter)?.label || 'All maps',
 			favorites: 'Favorites',
 			recent: 'Recent',
 			materials: 'Materials',
@@ -902,7 +937,7 @@ export default class ExplorerComponent extends Vue {
 				const names = this.categoryCounts.map((c) => c.name).join(', ');
 				return 'No matches here. There are matches in ' + names;
 			}
-			if (this.search.trim() === '' && this.category === '' && this.typeFilter === '') {
+			if (!this.mapFilter && this.search.trim() === '' && this.category === '' && this.typeFilter === '') {
 				return 'No assets are installed';
 			}
 		}
@@ -977,10 +1012,10 @@ export default class ExplorerComponent extends Vue {
 		}
 
 		if ('catalog' in item) {
-			if (item.blueprint) {
-				return this.placements(item.blueprint);
-			}
-			return 'From ' + item.catalog.source.substring(item.catalog.source.lastIndexOf('/') + 1);
+			const { source } = item.catalog;
+			const placed = item.blueprint && this.placements(item.blueprint);
+			const texts = [this.itemMaps(item.catalog), placed].filter(Boolean);
+			return texts.join(' · ') || 'From ' + source.substring(source.lastIndexOf('/') + 1);
 		}
 
 		if ('entry' in item) {
@@ -1083,6 +1118,31 @@ export default class ExplorerComponent extends Vue {
 		}
 	}
 
+	async loadMaps() {
+		this.connectCatalog();
+		try {
+			const [{ maps }, saved] = await Promise.all([
+				window.vext.request<{ maps: Record<string, string> }>('GameNames', { identifiers: [] }),
+				inspect({ kind: 'saved-maps' }) as Promise<SavedMaps>
+			]);
+			// The level that new maps run in.
+			delete maps.EDITORMAP;
+			this.mapNames = maps;
+			this.savedMaps = { ...saved, projects: asList(saved.projects) };
+			this.savedPartitions = {};
+		} catch (error) {
+			console.warn('The map names are unavailable: ' + (error as Error).message);
+		}
+	}
+
+	chooseMap(value: string | number) {
+		if (value === 'current') {
+			this.openSource('game');
+		} else {
+			this.openSource('installed', value);
+		}
+	}
+
 	async queryCatalog(offset: number) {
 		window.clearTimeout(this.catalogTimer);
 		this.connectCatalog();
@@ -1092,7 +1152,18 @@ export default class ExplorerComponent extends Vue {
 		this.catalogError = '';
 
 		try {
+			const map = this.mapFilter;
+			let partitions: string[] | undefined;
+			if (typeof map === 'number') {
+				partitions = this.savedPartitions[map] || (await this.readSavedMap(map));
+				if (query !== this.catalogQuery) {
+					return;
+				}
+			}
+
 			const page = await searchCatalog({
+				map: typeof map === 'string' ? map : undefined,
+				partitions,
 				search: this.search.trim(),
 				offset,
 				limit: CATALOG_PAGE_SIZE,
@@ -1131,6 +1202,13 @@ export default class ExplorerComponent extends Vue {
 				this.catalogLoading = false;
 			}
 		}
+	}
+
+	private async readSavedMap(project: number) {
+		const reply = (await inspect({ kind: 'saved-map', project })) as { partitions: string[] };
+		const partitions = asList<string>(reply.partitions);
+		this.savedPartitions[project] = partitions;
+		return partitions;
 	}
 
 	previousPage() {
@@ -1208,7 +1286,7 @@ export default class ExplorerComponent extends Vue {
 		signals.createItem.emit(kind);
 	}
 
-	openSource(source: Source) {
+	openSource(source: Source, map: string | number = '') {
 		if (source !== this.source) {
 			this.view = source === 'materials' || source === 'shaders' ? 'list' : 'grid';
 		}
@@ -1217,6 +1295,9 @@ export default class ExplorerComponent extends Vue {
 		if (source === 'prefabs') {
 			requestAssets();
 		} else if (source === 'installed') {
+			this.mapFilter = map;
+			this.scrollTo(0);
+			if (!map) this.loadMaps();
 			this.queryCatalog(0);
 		} else if (this.isSurfaceSource && this.library.materials.length === 0) {
 			this.scan();
@@ -1426,8 +1507,30 @@ export default class ExplorerComponent extends Vue {
 		return this.isUnloaded(item) && !this.canGet(item);
 	}
 
+	// The maps that have the asset, the chosen one first.
+	itemMaps({ maps, sharedMaps }: CatalogItem): string {
+		const chosen = this.mapFilter;
+		const names = (levels: string[]) =>
+			[...levels]
+				.sort((a, b) => Number(b === chosen) - Number(a === chosen))
+				.map((level) => this.mapNames[level])
+				.filter(Boolean);
+		const own = names(maps);
+		const shared = names(sharedMaps);
+		const project = this.savedMaps.projects.find(({ id }) => id === chosen);
+		if (project) own.unshift(project.title);
+
+		const labels = [];
+		if (own.length) labels.push('Maps: ' + own.join(', '));
+		if (shared.length) labels.push('Shared: ' + shared.join(', '));
+		if (typeof chosen === 'string' && sharedMaps.includes(chosen)) labels.reverse();
+		return labels.join(' · ');
+	}
+
 	itemTitle(item: Item): string {
-		return this.canGet(item) ? item.name + '\n' + this.dependencyText(item) : item.name;
+		const title = this.canGet(item) ? item.name + '\n' + this.dependencyText(item) : item.name;
+		const maps = 'catalog' in item && this.itemMaps(item.catalog);
+		return maps ? title + '\n' + maps : title;
 	}
 
 	dependencyOf(item: InstalledItem): IProjectDependency | null {
@@ -1691,6 +1794,10 @@ export default class ExplorerComponent extends Vue {
 }
 .cb-toolbar {
 	height: 32px;
+}
+.cb-map {
+	flex: 0 0 168px;
+	margin-right: 6px;
 }
 .cb-filters {
 	height: 28px;
