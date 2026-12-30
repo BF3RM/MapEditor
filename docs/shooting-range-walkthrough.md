@@ -343,6 +343,16 @@ Do you want to play alone? The game waits for more players before a round starts
 
 **You should see now:** the server loads your map. The players need only the game, not the editor.
 
+## Share one weapon or vehicle
+
+Open the weapon or vehicle you made and choose **Build Mod** by its name. The editor saves the project and builds just that item with the files it uses. Copy the folder and add it to the mod list as in steps 2 and 3 above.
+
+A weapon keeps the kits you added it to. You can leave it out of all kits. A vehicle has no place until another mod or map gives it one. The level must have the game content the item uses.
+
+To use the mod in another project, install it alongside MapEditor. Open **Weapons** or **Vehicles**, choose the item marked **Mod**, and add it to a kit or choose where it goes. Install the same mod alongside the map you build. A new build of the item keeps its identifiers.
+
+To give someone a copy they can edit, choose **Export Copy** in the document. Take the zip from `Admin/Authoring/projects` on the server and put it in that folder on the other server. In the destination project, choose **File > Import Copy** and select the zip. The editor saves the project first and reloads the level for everyone. If it finds an earlier copy, choose **Replace** to discard local changes to the item or **Cancel** to keep them. If another item has the same name, rename it first. To use the copy when the mod is installed, remove the mod from the server first.
+
 ## If something looks wrong
 
 | What you see | What helps |

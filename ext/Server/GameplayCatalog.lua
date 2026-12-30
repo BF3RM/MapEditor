@@ -12,6 +12,8 @@ local m_Logger = Logger("GameplayCatalog", false)
 
 local EbxEdits = require '__shared/EbxEdits'
 
+local GameplayAsset = require 'GameplayAsset'
+
 local MAX_COMPONENT_DEPTH = 12
 
 local m_RootTypes = {
@@ -488,6 +490,13 @@ function GameplayCatalog:_Row(p_Kind, p_Root, p_Weapons, p_Variant)
 		end
 	end
 
+	local s_Mod = GameplayAsset.installed[s_Guid] or s_Row.unlock and GameplayAsset.installed[s_Row.unlock.instance]
+	if s_Mod then
+		s_Row.name = s_Mod.name
+		s_Row.isMod = true
+		s_Row.path = 'mods/' .. s_Mod.instance
+	end
+
 	return s_Row, s_Data, s_Variant
 end
 
@@ -537,14 +546,25 @@ function GameplayCatalog:List(p_Kind)
 		end
 	end
 
-	-- A record that a weapon got for itself is part of that weapon and has no row.
-	for _, l_Entry in ipairs(GameplayEdits.m_Duplicates) do
-		local s_Instance = l_Entry.owner == nil and EbxEdits.Find({ partition = l_Entry.partition,
-			instance = l_Entry.parts ~= nil and l_Entry.parts.blueprint or l_Entry.instance })
+	-- An entry of the project or an installed mod.
+	local function AddItem(p_Item)
+		local s_Parts = p_Item.parts or { partition = p_Item.partition, blueprint = p_Item.instance }
+		local s_Instance = EbxEdits.Find({ partition = s_Parts.partition, instance = s_Parts.blueprint })
 
 		if s_Instance and m_IsRootOf(p_Kind, s_Instance) then
 			Add(s_Instance)
 		end
+	end
+
+	-- A record that a weapon got for itself is part of that weapon and has no row.
+	for _, l_Entry in ipairs(GameplayEdits.m_Duplicates) do
+		if l_Entry.owner == nil then
+			AddItem(l_Entry)
+		end
+	end
+
+	for _, l_Mod in pairs(GameplayAsset.installed) do
+		AddItem(l_Mod)
 	end
 
 	if p_Kind == 'ammo' then

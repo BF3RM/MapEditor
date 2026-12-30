@@ -2027,6 +2027,12 @@ function ProjectLevel.Start(p_Data)
 		table.insert(subscriptions, Events:Subscribe('Player:TeamChange', ProjectLevel.OnTeamChange))
 		table.insert(subscriptions, Events:Subscribe('Level:Destroy', RevertShaders))
 	end
+	-- MapEditor beside this mod lists the weapon or vehicle.
+	if data.gameplayAsset and SharedUtils:IsServerModule() then
+		table.insert(subscriptions, Events:Subscribe('MapEditor:ListAssets', function()
+			Events:Dispatch('MapEditor:GameplayAsset', data.gameplayAsset)
+		end))
+	end
 	if data.asset then
 		SubscribeAsset()
 	end

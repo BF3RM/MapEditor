@@ -12,6 +12,7 @@
 local BuildLevel = {}
 
 local EbxEdits = require '__shared/EbxEdits'
+local GameplayAsset = require 'GameplayAsset'
 
 local ZERO_GUID = '00000000-0000-0000-0000-000000000000'
 
@@ -1167,6 +1168,96 @@ local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data)
 	return table.concat(s_Lines, '\n')
 end
 
+local function SuperbundleName(p_Key)
+	return 'mapeditor_' .. GuidFor(p_Key):gsub('-', ''):sub(1, 16)
+end
+
+---Adds what the gameplay edits change to the data of a mod.
+---@return table[] images of the weapon menu, for Rime
+local function AddGameplay(p_Records, p_Data, p_Problems)
+	local s_WeaponMenu, s_Images = WeaponLoadouts:Menu(p_Records)
+	local s_Loadouts, s_GameplayEdits = WeaponLoadouts:Choices(p_Records)
+	local s_VehiclePlaces, s_IsPlace = VehiclePlaces(s_GameplayEdits)
+
+	p_Data.weaponMenu = s_WeaponMenu
+	p_Data.scopeLenses = ScopeLens:Lenses(p_Records)
+	p_Data.loadouts = s_Loadouts
+	p_Data.vehiclePlaces = s_VehiclePlaces
+	p_Data.impacts = WeaponEffects:ImpactList(p_Records)
+	p_Data.seatPoses = SeatPoses:List(p_Records)
+	p_Data.statistics = VehicleRecords:Statistics(p_Records)
+	Gameplay(s_GameplayEdits, s_IsPlace, p_Data.edits, p_Problems)
+
+	return s_Images
+end
+
+---Runs when p_Data.edits has all other records.
+local function FinishEdits(p_Records, p_Data)
+	for _, l_Record in ipairs(MotionSounds.Records(WeaponSounds:MarkList(p_Records))) do
+		l_Record.label = 'sound at a mark'
+		table.insert(p_Data.edits, l_Record)
+	end
+
+	p_Data.edits = WithNetworkIds(InEditOrder(p_Data.edits))
+end
+
+---The mod of one weapon or vehicle.
+---@param p_Save table as in Prepare
+---@param p_Instance string the unlock of the weapon or the blueprint of the vehicle, in lower case
+---@return table|nil result as of Prepare, string[]|nil problems
+function BuildLevel.PrepareAsset(p_Save, p_Instance)
+	local s_Save, s_Asset, s_Loadouts = GameplayAsset.Select(p_Save, p_Instance)
+	if s_Save == nil then
+		return nil, { s_Asset }
+	end
+
+	local s_Problems = {}
+	table.insert(s_Problems, GameplayAsset.Conflict(s_Save))
+	local s_Data = {
+		gameplayAsset = {
+			partition = s_Asset.partitionGuid,
+			instance = p_Instance,
+			name = s_Asset.name,
+			parts = s_Asset.parts
+		},
+		edits = {},
+		objects = {},
+		blueprints = {},
+		vanilla = {},
+		shaders = {},
+		dependencies = Dependencies(s_Save.dependencies or {}, p_Save.header.mapName, s_Problems)
+	}
+	local s_Images = AddGameplay(s_Save.gameplayEdits, s_Data, s_Problems)
+	-- Select took the kits out of the records.
+	s_Data.loadouts = s_Loadouts
+	FinishEdits(s_Save.gameplayEdits, s_Data)
+
+	local s_Bundles = StagedBundles:ForBuild(s_Save, { s_Data.edits, s_Data.impacts, s_Data.seatPoses }, s_Problems)
+	if #s_Problems > 0 then
+		return nil, s_Problems
+	end
+
+	if #s_Images > 0 or #s_Bundles > 0 then
+		s_Data.superbundle = SuperbundleName('asset:' .. p_Instance)
+		s_Data.bundle = s_Data.superbundle
+		s_Data.menuBundle = #s_Images > 0 and s_Data.superbundle .. '_menu' or nil
+	end
+
+	return {
+		name = 'MapEditor ' .. s_Asset.name .. ' ' .. p_Instance:sub(1, 8),
+		superbundle = s_Data.superbundle,
+		partitions = {},
+		bundles = #s_Bundles > 0 and s_Bundles or nil,
+		images = #s_Images > 0 and s_Images or nil,
+		data = s_Data,
+		where = WhereItWorks(p_Save.header, {}, s_Save.gameplayEdits, s_Data),
+		report = {
+			project = s_Asset.name, saveTimeStamp = p_Save.header.timeStamp, superbundle = s_Data.superbundle,
+			partitions = {}, edits = #s_Data.edits
+		}
+	}
+end
+
 ---@param p_Save table the project that was just saved, as ProjectManager:OnRequestProjectData exports it
 ---@return table|nil result { name, superbundle, partitions, level, world, terrain, data, where, report }. level is the
 ---request for the map of a project that began with New map (MapProject).
@@ -1175,7 +1266,8 @@ function BuildLevel.Prepare(p_Save)
 	local s_Header = p_Save.header
 	local s_Objects, s_LeftOut = LeftOutObjects:TakeFrom(p_Save.data or {})
 	local s_Problems = {}
-	local s_Superbundle = 'mapeditor_' .. GuidFor('project:' .. tostring(s_Header.projectName)):gsub('-', ''):sub(1, 16)
+	table.insert(s_Problems, GameplayAsset.Conflict(p_Save))
+	local s_Superbundle = SuperbundleName('project:' .. tostring(s_Header.projectName))
 
 	local s_Map = MapProject.InSave(p_Save)
 	local s_Terrain = require('TerrainBuild').Prepare(p_Save, s_Problems)
@@ -1480,10 +1572,6 @@ function BuildLevel.Prepare(p_Save)
 		end
 	end
 
-	local s_WeaponMenu, s_Images = WeaponLoadouts:Menu(p_Save.gameplayEdits or {})
-	local s_Loadouts, s_GameplayEdits = WeaponLoadouts:Choices(p_Save.gameplayEdits or {})
-	local s_VehiclePlaces, s_IsPlace = VehiclePlaces(s_GameplayEdits)
-
 	-- The mod of a level of the game carries a bundle with the placed objects that the level does not have. Rime puts those
 	-- of a new map into the bundles of the map.
 	local s_IsKept = ProjectObjects:PartitionsOf(LeftOutObjects:Kept())
@@ -1528,19 +1616,11 @@ function BuildLevel.Prepare(p_Save)
 
 	local s_Data = {
 		terrainBundle = s_Terrain and s_Superbundle .. '_terrain',
-		menuBundle = #s_Images > 0 and s_Superbundle .. '_menu' or nil,
 		objects = s_Rods,
 		blueprints = s_Blueprints,
 		vanilla = s_Vanilla,
 		dependencies = s_Dependencies,
 		shaders = Shaders(p_Save.shaders or {}, s_Problems),
-		weaponMenu = s_WeaponMenu,
-		scopeLenses = ScopeLens:Lenses(p_Save.gameplayEdits or {}),
-		loadouts = s_Loadouts,
-		vehiclePlaces = s_VehiclePlaces,
-		impacts = WeaponEffects:ImpactList(p_Save.gameplayEdits or {}),
-		seatPoses = SeatPoses:List(p_Save.gameplayEdits or {}),
-		statistics = VehicleRecords:Statistics(p_Save.gameplayEdits or {}),
 		edits = {}
 	}
 	PrivateSurfaceRecords(p_Save.shaders or {}, s_Data.edits, s_Problems)
@@ -1555,16 +1635,11 @@ function BuildLevel.Prepare(p_Save)
 	end
 	local s_Referred = ReferredPartitions(s_ObjectEdits, s_AssetGuids)
 
-	Gameplay(s_GameplayEdits, s_IsPlace, s_Data.edits, s_Problems)
+	local s_Images = AddGameplay(p_Save.gameplayEdits or {}, s_Data, s_Problems)
+	s_Data.menuBundle = #s_Images > 0 and s_Superbundle .. '_menu' or nil
 	LevelConnections(p_Save.levelConnections or {}, s_Placed, s_Data.edits, s_Problems)
 	table.insert(s_Problems, LevelLinks:Problem())
-
-	for _, l_Record in ipairs(MotionSounds.Records(WeaponSounds:MarkList(p_Save.gameplayEdits or {}))) do
-		l_Record.label = 'sound at a mark'
-		table.insert(s_Data.edits, l_Record)
-	end
-
-	s_Data.edits = WithNetworkIds(InEditOrder(s_Data.edits))
+	FinishEdits(p_Save.gameplayEdits or {}, s_Data)
 
 	local s_Bundles = StagedBundles:ForBuild(p_Save, { s_Data.edits, s_Data.impacts, s_Data.seatPoses, s_Rods, s_Vanilla, s_Partitions },
 		s_Problems)
@@ -1634,7 +1709,7 @@ function BuildLevel.Prepare(p_Save)
 	end
 
 	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Rods == 0 and #s_Vanilla == 0 and #s_Data.shaders == 0 and
-		#s_Data.edits == 0 and #s_Loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil and s_Water == nil then
+		#s_Data.edits == 0 and #s_Data.loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil and s_Water == nil then
 		table.insert(s_Problems, 'There is nothing to build yet. Place or change something first.')
 	end
 	if #s_Problems > 0 then

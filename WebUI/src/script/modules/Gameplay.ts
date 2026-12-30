@@ -50,6 +50,8 @@ export interface GameplayRow {
 	instance: string;
 	type: string;
 	origin?: 'game' | 'project';
+	// An installed mod of one weapon or vehicle has it.
+	isMod?: boolean;
 	category?: string;
 	// Weapons only: the unlock that createWeapon, equip and the weapon scope take. Without it nobody can hold the weapon.
 	unlock?: RecordRef;

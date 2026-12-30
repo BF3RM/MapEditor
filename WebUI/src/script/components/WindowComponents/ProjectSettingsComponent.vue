@@ -2,11 +2,32 @@
 	<WindowComponent
 		:visible="state.visible"
 		:title="title"
-		:class="{ compact: showBuild || showNewSave }"
+		:class="{ compact: showBuild || showNewSave || copies }"
 		:isDestructible="true"
 		@update:visible="Close"
 	>
-		<template v-if="showBuild">
+		<template v-if="copies">
+			<div class="container build-container copies">
+				<div class="build-line">{{ copies.message }}</div>
+				<div class="build-line" v-if="copies.files.length">Admin/Authoring/projects</div>
+				<div class="project-list" v-if="copies.files.length && !copies.conflict">
+					<div v-for="file in copies.files" :key="file" class="button" @click="importCopy(file)">
+						{{ file }}
+					</div>
+				</div>
+			</div>
+			<div class="footer">
+				<button class="btn btn-lg btn-dark" @click="Close">{{ copies.conflict ? 'Cancel' : 'Close' }}</button>
+				<button
+					v-if="copies.conflict"
+					class="btn btn-lg btn-success"
+					@click="importCopy(copies.conflict, true)"
+				>
+					Replace
+				</button>
+			</div>
+		</template>
+		<template v-else-if="showBuild">
 			<div class="container build-container">
 				<div class="alert" :class="buildAlertClass" v-if="build.status">
 					<div class="build-title">{{ buildTitle }}{{ build.status === 'building' ? elapsed : '' }}</div>
@@ -196,14 +217,14 @@ import {
 	RequestProjectDataMessage
 } from '@/script/messages/MessagesIndex';
 import { ProjectLight, ProjectTest, signals } from '@/script/modules/Signals';
-import { gameplay, settleGameplayEdits } from '@/script/modules/Gameplay';
+import { gameplay, request, settleGameplayEdits } from '@/script/modules/Gameplay';
 import { renewMotions } from '@/script/components/EditorComponents/Weapon/WeaponMotions';
 import { takeChangedFiles } from '@/script/components/EditorComponents/Weapon/WeaponSounds';
 import { settleLevelConnections } from '@/script/modules/LevelConnections';
 import { IDependencyResult } from '@/script/messages/DependencyMessages';
 import { Log } from '@/script/modules/Logger';
 import { LOGLEVEL } from '@/script/types/Enums';
-import { inEngine, on } from '@/script/modules/VEXT';
+import { asList, inEngine, on } from '@/script/modules/VEXT';
 import { afterLayout } from '@/script/modules/Utils';
 import InputPlaceholder from '@/script/components/widgets/InputPlaceholder.vue';
 
@@ -247,6 +268,10 @@ export default defineComponent({
 			// through ProjectBuild
 			showBuild: false,
 			buildAfterName: false,
+			// Import Copy and Export Copy. conflict is the file that would replace an item of the project.
+			copies: null as { message: string; files: string[]; conflict: string } | null,
+			// The weapon or vehicle that is built by itself
+			buildAsset: null as { name: string; instance: string } | null,
 			// Content Browser > Save and Reload: the server saves the named project, then loads that revision
 			reloadAfterName: false,
 			beforeReload: null as (() => void) | null,
@@ -300,6 +325,7 @@ export default defineComponent({
 		},
 		/** The menu entry that started the build. */
 		buildWindowTitle(): string {
+			if (this.buildAsset) return 'Build Mod: ' + this.buildAsset.name;
 			return this.testAfterBuild ? 'Test Build' : 'Save and Build Mod';
 		},
 		buildTitle(): string {
@@ -330,7 +356,7 @@ export default defineComponent({
 		},
 		/** The server keeps the latest successful build and explains when it cannot be tested. */
 		canTest(): boolean {
-			return this.canBuild && this.build.status !== 'building' && !this.testRunning;
+			return this.canBuild && !this.buildAsset && this.build.status !== 'building' && !this.testRunning;
 		},
 		testTitle(): string {
 			switch (this.test.status) {
@@ -362,7 +388,12 @@ export default defineComponent({
 		},
 		/** Test Build of a new map only saves the project, so there is no mod for the light. */
 		showsLight(): boolean {
-			return this.canBuild && !this.testRunning && (this.build.path !== '' || this.build.status !== 'success');
+			return (
+				this.canBuild &&
+				!this.buildAsset &&
+				!this.testRunning &&
+				(this.build.path !== '' || this.build.status !== 'success')
+			);
 		},
 		lightHint(): string {
 			return (
@@ -441,6 +472,7 @@ export default defineComponent({
 			this.hint = '';
 			this.showNewSave = false;
 			this.showBuild = false;
+			this.copies = null;
 			this.title = 'Open Project';
 			this.state.visible = true;
 		});
@@ -463,12 +495,15 @@ export default defineComponent({
 					const details = [text, result.message, result.path].filter(Boolean).join(': ');
 					Log(succeeded ? LOGLEVEL.INFO : LOGLEVEL.ERROR, details);
 				}
-				if (result.path && this.bakesLight) this.bakeLight(true);
+				if (result.path && !this.buildAsset && this.bakesLight) this.bakeLight(true);
 				if (result.status === 'success' && this.testAfterBuild) this.TestBuild('start');
 				if (result.status === 'error') this.testAfterBuild = false;
 			}
 		);
 
+		signals.exportCopyRequested.connect((instance) => this.exportCopy(instance));
+		signals.menuRegistered.emit(['File', 'Import Copy'], () => this.listCopies());
+		signals.buildAssetRequested.connect((asset) => this.SaveAndBuild(asset));
 		signals.buildShowRequested.connect(() => this.showBuildWindow(this.buildWindowTitle));
 		signals.setProjectLight.connect((light) => {
 			this.light = light;
@@ -502,6 +537,10 @@ export default defineComponent({
 		signals.menuRegistered.emit(
 			['File', 'Test Build'],
 			() => {
+				if (this.buildAsset && this.build.status === 'building') {
+					this.showBuildWindow(this.buildWindowTitle);
+					return;
+				}
 				this.testAfterBuild = this.build.status === 'building';
 				if (this.testAfterBuild) this.showBuildWindow('Test Build');
 				else this.TestBuild('start');
@@ -617,6 +656,7 @@ export default defineComponent({
 			this.hint = '';
 			this.buildAfterName = false;
 			this.reloadAfterName = false;
+			this.copies = null;
 			this.showNewSave = true;
 			// Gameface ignores focus on an input until a frame has shown its window.
 			afterLayout(() => (this.$refs.projectName as HTMLInputElement)?.focus());
@@ -643,15 +683,65 @@ export default defineComponent({
 		},
 		showBuildWindow(title: string) {
 			this.showNewSave = false;
+			this.copies = null;
 			this.showBuild = true;
 			this.title = title;
 			this.state.visible = true;
 		},
-		SaveAndBuild() {
+		/** Shows the window of a copy and runs its request, which needs a saved project. */
+		async runCopy(title: string, message: string, run: (projectName: string) => Promise<any>): Promise<void> {
+			const copies = { message, files: [] as string[], conflict: '' };
+			this.copies = copies;
+			this.title = title;
+			this.state.visible = true;
+
+			const { projectName } = this.currentProjectHeader;
+			if (!projectName || projectName === 'Untitled Project') {
+				copies.message = 'Choose File > Save and name your project first.';
+				return;
+			}
+
+			try {
+				Object.assign(copies, await run(projectName));
+			} catch (error) {
+				copies.message = (error as Error).message;
+			}
+		},
+		listCopies(): Promise<void> {
+			return this.runCopy('Import Copy', 'Reading files...', async () => {
+				const files = asList<string>((await request('assetCopy', { action: 'list' })).files);
+				const message = files.length
+					? 'Choose a copy. The editor saves this project and reloads the level for everyone.'
+					: 'Put the zip on the server in Admin/Authoring/projects.';
+				return { files, message };
+			});
+		},
+		exportCopy(instance: string): Promise<void> {
+			return this.runCopy('Export Copy', 'Exporting the copy...', async (projectName) => {
+				const problem = await this.editsProblem(this.renewAssets());
+				if (problem) return { message: problem };
+				return request('assetCopy', { action: 'export', instance, projectName });
+			});
+		},
+		importCopy(file: string, replace = false): Promise<void> {
+			return this.runCopy('Import Copy', 'Importing the copy...', async (projectName) => {
+				const problem = await this.editsProblem();
+				if (problem) return { message: problem };
+				const result = await request('assetCopy', { action: 'import', file, replace, projectName });
+				if (!result.conflict) return result;
+				return {
+					message: 'Replace ' + result.conflict + ' in this project? This discards your changes to it.',
+					conflict: file
+				};
+			});
+		},
+		SaveAndBuild(asset?: { name: string; instance: string }) {
 			if (this.build.status === 'building') {
 				this.showBuildWindow(this.buildWindowTitle);
 				return;
 			}
+			this.buildAsset = asset || null;
+			if (asset) this.testAfterBuild = false;
 			const name = this.currentProjectHeader.projectName;
 			if (name && name !== 'Untitled Project') {
 				this.Build(name);
@@ -690,7 +780,11 @@ export default defineComponent({
 				return;
 			}
 			Log(LOGLEVEL.INFO, 'Saving and building project: ' + projectName);
-			window.vext.SendEvent('BuildProject', { name: projectName, isForTest: this.testAfterBuild });
+			window.vext.SendEvent('BuildProject', {
+				name: projectName,
+				isForTest: this.testAfterBuild,
+				instance: this.buildAsset?.instance
+			});
 		},
 		/** 'start' plays the project on the loaded level, after a build when it needs one. 'return' reloads the project. */
 		TestBuild(action: 'start' | 'return') {
@@ -841,6 +935,7 @@ export default defineComponent({
 			return date.toDateString() + ' - ' + formattedTime;
 		},
 		Close() {
+			this.copies = null;
 			this.state.visible = false;
 		}
 	}
@@ -948,6 +1043,10 @@ export default defineComponent({
 		.build-title {
 			font-weight: 700;
 			margin-bottom: 6px;
+		}
+
+		&.copies {
+			color: #dce1e6;
 		}
 
 		&.light {

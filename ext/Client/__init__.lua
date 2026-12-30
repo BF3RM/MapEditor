@@ -45,7 +45,7 @@ require "OtherAuthors"
 
 Events:Subscribe('MapEditor:BuildProject', function(p_Build)
 	local s_Build = json.decode(p_Build)
-	NetEvents:SendLocal('ProjectManager:Build', s_Build.name, s_Build.isForTest)
+	NetEvents:SendLocal('ProjectManager:Build', s_Build.name, s_Build.isForTest, s_Build.instance)
 end)
 
 Events:Subscribe('MapEditor:PageError', function(p_Text)

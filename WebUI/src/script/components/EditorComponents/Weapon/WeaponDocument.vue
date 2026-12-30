@@ -7,6 +7,14 @@
 				<span class="stock">{{ changes }}</span>
 				<div v-if="asset.row.unlock" class="button" @click="duplicate">Duplicate</div>
 			</template>
+			<template v-if="asset.row.origin === 'project' && asset.row.unlock">
+				<div class="button" title="Save the project and build this weapon as a mod" @click="buildMod">
+					Build Mod
+				</div>
+				<div class="button" title="Save an editable copy with its files on the server" @click="exportCopy">
+					Export Copy
+				</div>
+			</template>
 			<div class="grow"></div>
 			<WaitingText />
 			<div class="button" title="Every value of this weapon" @click="$emit('records')">All records</div>
@@ -196,6 +204,15 @@ export default class WeaponDocument extends Vue {
 	@Watch('document.previewed')
 	previewedChanged() {
 		resolvePreviewed(this.document);
+	}
+
+	exportCopy() {
+		signals.exportCopyRequested.emit(this.asset.row.unlock!.instance);
+	}
+
+	buildMod() {
+		const row = this.asset.row;
+		signals.buildAssetRequested.emit({ name: row.name, instance: row.unlock!.instance });
 	}
 
 	openSource() {

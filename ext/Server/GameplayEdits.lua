@@ -25,6 +25,7 @@ GameplayEdits = class 'GameplayEdits'
 local EbxEdits = require '__shared/EbxEdits'
 local ProjectLevel = require '__shared/ProjectLevel'
 local FlightHeight = require '__shared/Modules/FlightHeight'
+local GameplayAsset = require 'GameplayAsset'
 
 local m_Logger = Logger('GameplayEdits', false)
 
@@ -2160,6 +2161,8 @@ end
 
 function GameplayEdits:RegisterOps()
 	self.m_Ops = {}
+
+	self:AddOp('assetCopy', function(_, p_Args, p_Player) return GameplayAsset.Copy(p_Args, p_Player) end)
 
 	-- One field, or several in edits. With scope 'weapon' only p_Args.weapon gets the value, with scope 'vehicle' only
 	-- p_Args.vehicle.

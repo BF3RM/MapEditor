@@ -9,6 +9,8 @@ GameplayRecords = class 'GameplayRecords'
 
 local EbxEdits = require '__shared/EbxEdits'
 
+local GameplayAsset = require 'GameplayAsset'
+
 -- Records with a resource of their own or that belong to another asset. The walk lists them and goes no further.
 local LEAVES = { 'MeshAsset', 'TextureBaseAsset', 'SoundAsset', 'AntPackageAsset', 'SurfaceShaderBaseAsset', 'MaterialGrid',
 	'UnlockAssetBase', 'EntityVoiceOverInfo' }
@@ -267,6 +269,12 @@ function GameplayRecords:Unlocks()
 	for _, l_Entry in ipairs(GameplayEdits.m_Duplicates) do
 		if l_Entry.type == 'SoldierWeaponUnlockAsset' then
 			table.insert(s_Unlocks, { partition = l_Entry.partition, instance = l_Entry.instance })
+		end
+	end
+
+	for _, l_Mod in pairs(GameplayAsset.installed) do
+		if l_Mod.parts then
+			table.insert(s_Unlocks, { partition = l_Mod.partition, instance = l_Mod.instance })
 		end
 	end
 

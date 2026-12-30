@@ -14,6 +14,14 @@
 				/>
 				<div class="button" @click="duplicate">Duplicate</div>
 			</template>
+			<template v-if="row.origin === 'project'">
+				<div class="button" title="Save the project and build this vehicle as a mod" @click="buildMod">
+					Build Mod
+				</div>
+				<div class="button" title="Save an editable copy with its files on the server" @click="exportCopy">
+					Export Copy
+				</div>
+			</template>
 			<div class="grow"></div>
 			<WaitingText :text="waits" />
 			<div class="button" title="The objects of this vehicle and their wires" @click="openGraph">Graph</div>
@@ -273,6 +281,14 @@ export default class VehicleDocument extends Vue {
 		this.document.records = true;
 		this.document.search = '';
 		this.$emit('inspect');
+	}
+
+	exportCopy() {
+		signals.exportCopyRequested.emit(this.row.instance);
+	}
+
+	buildMod() {
+		signals.buildAssetRequested.emit(this.row);
 	}
 
 	openSource() {

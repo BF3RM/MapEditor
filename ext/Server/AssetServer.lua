@@ -219,7 +219,8 @@ local function setTestBuild(report)
 		build.superbundles)
 end
 
-local function buildProject(player, name, isForTest)
+-- instance is the weapon or vehicle to build by itself, or nil for the whole project.
+local function buildProject(player, name, isForTest, instance)
 	if type(name) ~= 'string' or not name:find('%S') then
 		return 'Enter a project name.'
 	end
@@ -243,7 +244,13 @@ local function buildProject(player, name, isForTest)
 	end
 
 	local save = ProjectManager:ExportProject(ProjectManager.m_CurrentProjectHeader.id)
-	local build, problems = require('BuildLevel').Prepare(save)
+	local BuildLevel = require('BuildLevel')
+	local build, problems
+	if instance then
+		build, problems = BuildLevel.PrepareAsset(save, instance:lower())
+	else
+		build, problems = BuildLevel.Prepare(save)
+	end
 	if not build then
 		return 'Project saved, but it can\'t be built.\n' .. table.concat(problems, '\n')
 	end
@@ -255,6 +262,7 @@ local function buildProject(player, name, isForTest)
 		player = player.name,
 		data = json.encode(build.data),
 		request = request,
+		instance = instance,
 		where = build.where,
 		header = {id = header.id, timeStamp = header.timeStamp, mapName = header.mapName, gameModeName = header.gameModeName},
 		transactions = #ServerTransactionManager.m_Transactions,
@@ -268,7 +276,9 @@ local function buildProject(player, name, isForTest)
 		return
 	end
 	projectResult(player, 'building', 'Project saved. Building the mod on the server.')
-	LevelLight:Forget()
+	if not instance then
+		LevelLight:Forget()
+	end
 
 	if build.objects then
 		buildObjects(build)
@@ -277,8 +287,8 @@ local function buildProject(player, name, isForTest)
 	end
 end
 
-NetEvents:Subscribe('ProjectManager:Build', function(player, name, isForTest)
-	local ok, reason, retry = pcall(buildProject, player, name, isForTest)
+NetEvents:Subscribe('ProjectManager:Build', function(player, name, isForTest, instance)
+	local ok, reason, retry = pcall(buildProject, player, name, isForTest, instance)
 	if not ok then
 		print('Could not prepare the project: ' .. tostring(reason))
 		reason = 'Couldn\'t prepare the project. Check the server log.'
@@ -293,8 +303,13 @@ local function finishLevelBuild(result)
 		return
 	end
 	local build = levelBuild
-	setTestBuild(result.report)
-	LevelLight:Built(build, result.path)
+	if build.instance then
+		levelBuild = nil
+	else
+		setTestBuild(result.report)
+		LevelLight:Built(build, result.path)
+		build.where = build.where .. '\nChoose Test Build to try it in this level.'
+	end
 	local player = PlayerManager:GetPlayerByName(build.player)
 
 	local report = result.report and AssetCompiler:JsonFields(result.report, {'warnings'}) or {}
@@ -302,7 +317,7 @@ local function finishLevelBuild(result)
 		print('Warning of the build: ' .. warning)
 	end
 	if player then
-		projectResult(player, 'success', build.where .. '\nChoose Test Build to try it in this level.\n' ..
+		projectResult(player, 'success', build.where .. '\n' ..
 			'To install it: 1. Copy the folder into Admin/Mods of your server. 2. Add ' .. result.path:lastSegment() .. ' as a line to Admin/ModList.txt. ' ..
 			'3. Restart the server.\n' ..
 			'To play alone, add the line vu.DisablePreRound true to Admin/Startup.txt. Otherwise the game waits for more players.\n' ..

@@ -56,7 +56,7 @@
 								row.assetName
 							}}</span>
 						</div>
-						<span class="category">{{ row.source ? 'From ' + row.source.name : row.category || '' }}</span>
+						<span class="category">{{ categoryOf(row) }}</span>
 						<span class="path">{{ row.path }}</span>
 						<span class="open-label">Open</span>
 					</div>
@@ -620,6 +620,11 @@ export default class GameplayDocument extends Vue {
 
 	create() {
 		signals.createItem.emit(this.kind as CreatedKind);
+	}
+
+	categoryOf(row: GameplayRow) {
+		if (row.isMod) return 'Mod: ' + row.name;
+		return row.source ? 'From ' + row.source.name : row.category || '';
 	}
 
 	openRow(row: GameplayRow) {

@@ -66,6 +66,8 @@ export const signals = {
 	setProjectLight: new Signal<(light: ProjectLight) => void>(),
 	/** Shows the window of the last build. */
 	buildShowRequested: new Signal<() => void>(),
+	exportCopyRequested: new Signal<(instance: string) => void>(),
+	buildAssetRequested: new Signal<(asset: { name: string; instance: string }) => void>(),
 
 	gizmoChanged: new Signal(),
 	gizmoModeChanged: new Signal<(mode: GIZMO_MODE) => void>(),
