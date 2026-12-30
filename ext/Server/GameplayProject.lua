@@ -200,4 +200,9 @@ WaterRecords = ProjectRecords('water', 'water', 'water',
 	function() return LevelWater:ExportForProject() end,
 	function(p_Records) return LevelWater:RestoreFromProject(p_Records) end)
 
+---The ready-made objects of the level (ReadyObjects), one row each.
+ReadyRecords = ProjectRecords('ready', 'readyObjects', 'ready-made object',
+	function() return ReadyObjects:ExportForProject() end,
+	function(p_Records) return ReadyObjects:RestoreFromProject(p_Records) end)
+
 return GameplayProject

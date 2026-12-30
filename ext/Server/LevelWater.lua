@@ -50,7 +50,12 @@ function LevelWater:__init()
 
 	GameplayEdits:AddOp('water', function() return self:Reply() end, true)
 	GameplayEdits:AddOp('waterHeight', function(_, p_Args) return { height = self:FittingHeight(p_Args.outline) } end, true)
-	GameplayEdits:AddOp('setWater', function(_, p_Args) return self:OnSet(p_Args) end)
+	GameplayEdits:AddOp('setWater', function(_, p_Args)
+		local s_Result, s_Error = self:OnSet(p_Args)
+		ReadyObjects:SyncWater()
+
+		return s_Result, s_Error
+	end)
 	GameplayEdits:AddOp('setLevelWater', function(_, p_Args) return self:OnSetLevel(p_Args) end)
 
 	Events:Subscribe('Level:Loaded', self, self.OnLevelLoaded)
@@ -373,6 +378,7 @@ end
 function LevelWater:Refuse(p_Error)
 	m_Logger:Warning(p_Error)
 	self.m_State = self.m_Shown and self.m_Shown.state or _Default()
+	ReadyObjects:SyncWater()
 	self:Push(p_Error)
 end
 

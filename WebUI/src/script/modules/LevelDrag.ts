@@ -11,8 +11,13 @@ const DRAG_PIXELS = 5;
 
 /** What a drag puts into the level. */
 export interface Placeable {
-	blueprint: CtrRef;
+	/** What the preview shows. Without it, only the label follows the pointer. */
+	blueprint?: CtrRef;
 	variation: number;
+	/** The text beside the pointer over a place of the level. Without it, the name of the source. */
+	labelAt?(transform: LinearTransform): string;
+	/** Shift at the drop goes on placing: each click puts another one, until Shift is up. */
+	repeats?: boolean;
 	place(transform: LinearTransform): void;
 }
 
@@ -61,6 +66,7 @@ async function placeUnder(e: MouseEvent): Promise<LinearTransform | null> {
 export function dragIntoLevel(press: MouseEvent, source: DragSource, showLabel: (label: DragLabel | null) => void) {
 	const guid = window.editor.config.PreviewGameObjectGuid;
 	let pointer = press;
+	let levelText = source.name;
 	let isDragging = false;
 	let isPreviewed = false;
 	let isOver = false;
@@ -77,6 +83,12 @@ export function dragIntoLevel(press: MouseEvent, source: DragSource, showLabel: 
 		const transform = await placeUnder(target);
 		if (isOver || !placeable || !transform || target !== pointer || !isOverLevel(target)) return;
 
+		if (placeable.labelAt) {
+			levelText = placeable.labelAt(transform);
+			showLabel({ x: target.clientX, y: target.clientY, text: levelText });
+		}
+		if (!placeable.blueprint) return;
+
 		if (isPreviewed) {
 			window.vext.SendMessage(new MoveObjectMessage(new GameObjectTransferData({ guid, transform })));
 		} else {
@@ -91,7 +103,7 @@ export function dragIntoLevel(press: MouseEvent, source: DragSource, showLabel: 
 		const isInLevel = isOverLevel(pointer);
 		let text = source.name;
 		if (isInLevel && source.refusal) text = source.refusal;
-		else if (isInLevel && !placeable) text = 'Loading ' + text;
+		else if (isInLevel) text = placeable ? levelText : 'Loading ' + text;
 		showLabel({ x: pointer.clientX, y: pointer.clientY, text });
 
 		if (!isInLevel) hidePreview();
@@ -116,6 +128,42 @@ export function dragIntoLevel(press: MouseEvent, source: DragSource, showLabel: 
 
 		const loaded = await loading;
 		loaded?.place(transform);
+		if (loaded?.repeats && pointer.shiftKey) repeat();
+	};
+
+	const repeat = () => {
+		const onMove = (e: MouseEvent) => {
+			pointer = e;
+			update();
+		};
+		const onPress = (e: MouseEvent) => {
+			end();
+			if (e.button !== 0 || !isOverLevel(e)) return;
+			e.stopImmediatePropagation();
+			pointer = e;
+			drop();
+		};
+		const onEscape = (e: KeyboardEvent) => {
+			if (keyName(e) !== 'escape') return;
+			e.stopPropagation();
+			end();
+		};
+		const end = () => {
+			isOver = true;
+			window.removeEventListener('mousemove', onMove, true);
+			window.removeEventListener('mousedown', onPress, true);
+			window.removeEventListener('keydown', onEscape, true);
+			window.removeEventListener('blur', end);
+			showLabel(null);
+			hidePreview();
+		};
+
+		isOver = false;
+		window.addEventListener('mousemove', onMove, true);
+		window.addEventListener('mousedown', onPress, true);
+		window.addEventListener('keydown', onEscape, true);
+		window.addEventListener('blur', end);
+		update();
 	};
 
 	const onKey = (e: KeyboardEvent) => {

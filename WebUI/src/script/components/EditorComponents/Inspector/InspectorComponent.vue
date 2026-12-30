@@ -1,7 +1,8 @@
 <template>
 	<div class="EditorComponent panel inspector-component">
 		<div class="panel-body">
-			<div v-if="!target && !multiSelection" class="empty">
+			<ReadyDetails v-if="ready.selected && !pinnedObject" :key="ready.selected" />
+			<div v-else-if="!target && !multiSelection" class="empty">
 				{{
 					isFixedPart ? "This is a fixed part of the level. You can't select or move it." : 'Nothing selected'
 				}}
@@ -312,12 +313,14 @@ import { errorText, getFilename } from '@/script/modules/Utils';
 import MaterialInspector from './MaterialInspector.vue';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from './EBXComponents/ReferenceProperty.vue';
+import ReadyDetails from '../ReadyDetails.vue';
 import Search from '@/script/components/widgets/Search.vue';
 import { Promised } from 'vue-promised';
 import { Vector3 } from 'three';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { WORLD_SPACE } from '@/script/types/Enums';
 import { assetNameOf, prefabAbove, recipeOf } from '@/script/modules/BlueprintAssets';
+import { ready } from '@/script/modules/ReadyObjects';
 
 /** What the Variation list knows about the other levels, for one blueprint. */
 interface OtherLevels {
@@ -337,6 +340,7 @@ const NOT_ASKED: OtherLevels = { variations: null, isSearching: false, importing
 		ArrayProperty,
 		ReferenceProperty,
 		MaterialInspector,
+		ReadyDetails,
 		Promised,
 		Search
 	},
@@ -365,6 +369,7 @@ const NOT_ASKED: OtherLevels = { variations: null, isSearching: false, importing
 	}
 })
 export default class InspectorComponent extends EditorComponent {
+	ready = ready;
 	// Shown instead of the selection while set, for a pinned Details tab.
 	@Prop({ default: null }) readonly pinnedObject!: GameObject | null;
 

@@ -3,12 +3,46 @@
 		<!-- The tab already says what this is, so the header holds the viewport's tools. The
 		     dock-controls class keeps clicks on them from picking the object behind. -->
 		<template #header-actions>
-			<span class="viewport-tools dock-controls">
+			<span ref="tools" class="viewport-tools dock-controls">
 				<!-- Standalone only. StandaloneUI and StandaloneProgress fill these. Vue renders
 				     nothing inside them, so it leaves what they add alone. -->
 				<span id="standalone-tools" class="standalone-tools" />
 				<span id="standalone-progress-slot" class="standalone-progress-slot" />
 				<span class="viewport-button" :class="{ open: showStats }" @click="showStats = !showStats">Stats</span>
+				<span v-if="ready.error" class="viewport-button" :title="ready.error" @click="ready.error = ''">
+					{{ ready.error }}
+				</span>
+				<span class="viewport-button" :class="{ open: areas }" @click="areas = !areas">All areas</span>
+				<span v-if="ready.mode" class="overlay-menu">
+					<span class="viewport-button" @click="modesOpen = !modesOpen">{{ modeName(ready.mode) }}</span>
+					<span v-if="modesOpen" v-over-level class="overlay-popover">
+						<span v-for="mode in ready.modes" :key="mode" class="row" @click="openMode(mode)">
+							{{ modeName(mode) }}
+						</span>
+					</span>
+				</span>
+				<span v-if="ready.problems.length" class="overlay-menu">
+					<span class="viewport-button warning" @click="problemsOpen = !problemsOpen">
+						{{ ready.problems.length }} {{ ready.problems.length === 1 ? 'problem' : 'problems' }}
+					</span>
+					<span v-if="problemsOpen" v-over-level class="overlay-popover problems">
+						<span
+							v-for="(problem, index) in ready.problems"
+							:key="index"
+							class="row"
+							@click="showProblem(problem.id)"
+						>
+							<span class="label">{{ problem.text }}</span>
+							<span
+								v-if="problem.action"
+								class="viewport-button"
+								@click.stop="changeReady('fix', { objectId: problem.id, fix: problem.action })"
+							>
+								{{ problem.fix }}
+							</span>
+						</span>
+					</span>
+				</span>
 				<!-- Overlay visibility menu (GH #395). Markers are drawn natively every frame by
 				     NativeViewport; without an off switch a level full of them sits permanently
 				     between you and the geometry you are placing them against. -->
@@ -57,6 +91,12 @@
 				</span>
 			</span>
 		</template>
+		<ReadyView
+			v-if="isUncovered && settings.enabled"
+			:symbols="settings.symbols"
+			:areas="areas"
+			:distance="settings.maxDistance"
+		/>
 		<TransformHandle
 			v-if="isUncovered && handle"
 			class="level-handle"
@@ -84,6 +124,8 @@ import TransformHandle from './TransformHandle.vue';
 import type { Axis } from './TransformHandle.vue';
 import type { PreviewCameraView } from './EnginePreview';
 import EditorComponent from './EditorComponent.vue';
+import ReadyView from './ReadyView.vue';
+import { changeReady, modeName, openReadyMode, ready, selectReady } from '@/script/modules/ReadyObjects';
 import { signals } from '@/script/modules/Signals';
 import { dialogs } from '@/script/modules/Dialogs';
 import { levelView, readLevelView } from '@/script/modules/LevelView';
@@ -125,12 +167,18 @@ interface LevelHandle {
 	offset: { left: string; top: string };
 }
 
-@Component({ components: { EditorComponent, TransformHandle } })
+@Component({ components: { EditorComponent, TransformHandle, ReadyView } })
 export default class ViewportComponent extends EditorComponent {
 	@Prop({ default: true }) readonly visible!: boolean;
 	private screen = desktopWindows;
 	private canPlace = WEBGL_AVAILABLE;
 	private handle: LevelHandle | null = null;
+	private ready = ready;
+	private modeName = modeName;
+	private changeReady = changeReady;
+	private areas = false;
+	private modesOpen = false;
+	private problemsOpen = false;
 	private menuOpen = false;
 	private showStats = false;
 	private settings: OverlaySettings = { ...DEFAULTS };
@@ -202,6 +250,16 @@ export default class ViewportComponent extends EditorComponent {
 		return window.editor.threeManager.beginGizmoDrag(e, name, axis);
 	}
 
+	private openMode(mode: string) {
+		this.modesOpen = false;
+		if (mode !== ready.mode) openReadyMode(mode);
+	}
+
+	private showProblem(id?: string) {
+		this.problemsOpen = false;
+		if (id) selectReady(id);
+	}
+
 	private restore() {
 		try {
 			const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -236,6 +294,10 @@ export default class ViewportComponent extends EditorComponent {
 	}
 
 	private onMouseDown(e: MouseEvent) {
+		if (!(this.$refs.tools as HTMLElement).contains(e.target as Node)) {
+			this.problemsOpen = false;
+			this.modesOpen = false;
+		}
 		if (!(this.$refs.overlayMenu as HTMLElement).contains(e.target as Node)) this.menuOpen = false;
 	}
 
@@ -509,5 +571,18 @@ export default class ViewportComponent extends EditorComponent {
 .overlay-popover .overlay-slider {
 	width: 170px;
 	margin: 0 10px;
+}
+.viewport-button.warning {
+	color: #ffce75;
+}
+.overlay-popover.problems {
+	width: 310px;
+	max-height: 260px;
+	overflow-y: auto;
+}
+.overlay-popover.problems .row {
+	height: auto;
+	white-space: normal;
+	padding: 6px;
 }
 </style>

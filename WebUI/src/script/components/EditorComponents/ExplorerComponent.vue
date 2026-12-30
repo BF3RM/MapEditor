@@ -29,7 +29,7 @@
 			<div class="cb-toggle" :class="{ active: view === 'list' }" @click="view = 'list'">List</div>
 		</div>
 
-		<div class="cb-filters">
+		<div class="cb-filters" v-if="source !== 'ready'">
 			<SelectMenu
 				v-if="hasCategories"
 				class="cb-map"
@@ -54,6 +54,9 @@
 
 		<div class="cb-body">
 			<div class="cb-side">
+				<div class="cb-side-item" :class="{ active: source === 'ready' }" @click="openSource('ready')">
+					Ready-made
+				</div>
 				<div class="cb-side-item" :class="{ active: source === 'game' }" @click="openSource('game')">
 					This level
 				</div>
@@ -115,8 +118,16 @@
 				</div>
 			</div>
 
+			<ReadyBrowser v-if="source === 'ready'" :search="search" :view="view" />
 			<!-- Gameface drops clicks on listeners of single tiles and rows, so the list listens for all of them. -->
-			<div class="cb-main" ref="scroller" @scroll="onScroll" @mousedown="onItemMouseDown" @mouseleave="endHover">
+			<div
+				v-show="source !== 'ready'"
+				class="cb-main"
+				ref="scroller"
+				@scroll="onScroll"
+				@mousedown="onItemMouseDown"
+				@mouseleave="endHover"
+			>
 				<div :style="{ height: windowed.top + 'px' }"></div>
 				<template v-if="view === 'grid'">
 					<div class="cb-grid-row" v-for="row in windowed.rows" :key="row.index">
@@ -197,7 +208,7 @@
 			<ObjectPopup v-if="hovered" v-bind="hovered" />
 		</div>
 
-		<div class="cb-status">
+		<div v-if="source !== 'ready'" class="cb-status">
 			<span class="cb-count">{{ countText }}</span>
 			<template v-if="selected">
 				<img class="cb-row-icon" v-if="hasTypeIcon(selected)" :src="iconSrc(selected.typeName)" />
@@ -292,6 +303,7 @@ import AssetThumbnail from './AssetThumbnail.vue';
 import ObjectPopup from './ObjectPopup.vue';
 import DocumentPreview from './DocumentPreview.vue';
 import EffectPreview from './Gameplay/EffectPreview.vue';
+import ReadyBrowser from './ReadyBrowser.vue';
 import {
 	CatalogCategory,
 	CatalogFacet,
@@ -381,7 +393,7 @@ interface SavedMaps {
 	title?: string;
 }
 
-type Source = 'game' | 'installed' | 'favorites' | 'recent' | 'materials' | 'shaders' | 'prefabs';
+type Source = 'ready' | 'game' | 'installed' | 'favorites' | 'recent' | 'materials' | 'shaders' | 'prefabs';
 
 const TILE_WIDTH = 112;
 const TILE_HEIGHT = 170;
@@ -424,13 +436,22 @@ function collect(folder: Folder, out: Blueprint[]) {
 }
 
 @Component({
-	components: { PointerLabel, Search, SelectMenu, AssetThumbnail, ObjectPopup, DocumentPreview, EffectPreview }
+	components: {
+		PointerLabel,
+		Search,
+		SelectMenu,
+		AssetThumbnail,
+		ObjectPopup,
+		DocumentPreview,
+		EffectPreview,
+		ReadyBrowser
+	}
 })
 export default class ExplorerComponent extends Vue {
 	// Assigned frozen: Vue does not observe the tree or the blueprints in it.
 	root: Folder | null = null;
 	path: string[] = [];
-	source: Source = 'game';
+	source: Source = 'ready';
 	search = '';
 	// This level and All maps only. Empty lists every blueprint, or for All maps the high-level categories.
 	category = '';
@@ -705,6 +726,7 @@ export default class ExplorerComponent extends Vue {
 
 	get sourceLabel(): string {
 		return {
+			ready: 'Ready-made',
 			game: 'This level',
 			installed: this.mapOptions.find((option) => option.value === this.mapFilter)?.label || 'All maps',
 			favorites: 'Favorites',
@@ -716,6 +738,10 @@ export default class ExplorerComponent extends Vue {
 	}
 
 	get scopeItems(): Item[] {
+		if (this.source === 'ready') {
+			return [];
+		}
+
 		if (this.source === 'favorites') {
 			return this.favorites;
 		}
@@ -948,6 +974,7 @@ export default class ExplorerComponent extends Vue {
 			return 'Scanning the level...';
 		}
 		return {
+			ready: '',
 			game: 'No matching assets',
 			installed: 'No matching assets',
 			favorites: 'No favorites',

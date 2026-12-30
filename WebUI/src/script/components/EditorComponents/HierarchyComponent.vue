@@ -11,6 +11,25 @@
 				>Find selected</span
 			>
 		</div>
+		<div v-if="readyObjects.length" class="ready-tree">
+			<div class="branch" @click="readyOpen = !readyOpen">
+				<span class="fx-caret" :class="{ open: readyOpen }"></span>Ready-made ({{ readyObjects.length }})
+			</div>
+			<template v-if="readyOpen || search">
+				<div
+					v-for="item in readyRows"
+					:key="item.id"
+					class="branch"
+					:class="{ chosen: ready.selected === item.id, child: !!item.parent }"
+					@click="selectReady(item.id)"
+					@dblclick="focusReady(item)"
+				>
+					<img :src="readyIcon(item.type)" />
+					<span>{{ item.name }}</span>
+					<span v-if="hasProblem(item)" class="issue">!</span>
+				</div>
+			</template>
+		</div>
 		<infinite-tree-component
 			class="scrollable datafont"
 			ref="infiniteTreeComponent"
@@ -70,6 +89,10 @@ import { Guid } from '@/script/types/Guid';
 import Search from '@/script/components/widgets/Search.vue';
 import ExpandableTreeSlot from '@/script/components/EditorComponents/ExpandableTreeSlot.vue';
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
+import { Vector3 } from 'three';
+import { definitions, readyIcon } from '@/script/modules/ReadyDefinitions';
+import { currentObjects, ready, ReadyObject, selectReady } from '@/script/modules/ReadyObjects';
+import { matcher } from '@/script/modules/Utils';
 
 @Component({
 	components: { InfiniteTreeComponent, ListComponent, Highlighter, Search, ExpandableTreeSlot, EditorComponent }
@@ -117,6 +140,11 @@ export default class HierarchyComponent extends EditorComponent {
 	infiniteTreeComponent: any;
 
 	private connections: { disconnect(): void }[] = [];
+
+	ready = ready;
+	readyIcon = readyIcon;
+	selectReady = selectReady;
+	readyOpen = true;
 
 	public mounted() {
 		console.log('Mounted');
@@ -343,6 +371,30 @@ export default class HierarchyComponent extends EditorComponent {
 			node.state.selected = false;
 		});
 		this.selected = [];
+	}
+
+	get readyObjects() {
+		return currentObjects();
+	}
+
+	// What the search finds, or each object with those that belong to it below.
+	get readyRows() {
+		const objects = this.readyObjects;
+		if (this.search) {
+			const matches = matcher(this.search);
+			return objects.filter(({ name, type }) => matches(name + ' ' + definitions[type].name));
+		}
+
+		const roots = objects.filter((item) => !objects.some(({ id }) => id === item.parent));
+		return roots.flatMap((root) => [root, ...objects.filter(({ parent }) => parent === root.id)]);
+	}
+
+	hasProblem({ id }: ReadyObject) {
+		return ready.problems.some((problem) => problem.id === id);
+	}
+
+	focusReady({ x, y, z, v }: ReadyObject) {
+		window.editor.threeManager.frame(new Vector3(x, y, z), Number(v.radius) || 5);
 	}
 
 	onFindSelected() {
@@ -633,5 +685,37 @@ export default class HierarchyComponent extends EditorComponent {
 	border-top: 1px solid #15181b;
 	color: #abb3bd;
 	font-size: 12px;
+}
+
+.ready-tree {
+	flex: 0 1 auto;
+	max-height: 40%;
+	overflow-y: auto;
+}
+.branch {
+	display: flex;
+	align-items: center;
+	height: 25px;
+	padding: 0 8px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.branch img {
+	width: 18px;
+	height: 18px;
+	margin-right: 5px;
+}
+.branch:hover {
+	background: #373c43;
+}
+.branch.chosen {
+	background: #304c64;
+}
+.branch.child {
+	padding-left: 28px;
+}
+.issue {
+	margin-left: auto;
+	color: #ffce75;
 }
 </style>

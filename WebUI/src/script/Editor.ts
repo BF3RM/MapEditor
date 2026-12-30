@@ -32,6 +32,7 @@ import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
 import { TerrainBrush } from './modules/TerrainBrush';
 import { OutlineEditor } from '@/script/modules/OutlineEditor';
+import { changeReady, copyReady, ready, selectedObject } from './modules/ReadyObjects';
 import { deleteVehicle } from './modules/VehicleCopies';
 
 export default class Editor {
@@ -184,6 +185,9 @@ export default class Editor {
 	}
 
 	public Duplicate() {
+		const item = selectedObject();
+		if (item) return copyReady(item);
+
 		const commands = this.editorCore.CopySelectedObjects();
 		// The copy of a vehicle comes a moment later. Until then the next Ctrl+D copies the same vehicle again.
 		if (commands.some(({ gameObjectTransferData }) => !gameObjectTransferData.vehicle)) this.DeselectAll();
@@ -267,6 +271,8 @@ export default class Editor {
 	}
 
 	public DeleteSelected() {
+		if (ready.selected) return changeReady('delete', { objectId: ready.selected });
+
 		const scope = this;
 		const commands: Command[] = [];
 		this.selectionGroup.selectedGameObjects.forEach((selectedGameObject) => {
@@ -335,6 +341,7 @@ export default class Editor {
 	}
 
 	public DeselectAll() {
+		ready.selected = '';
 		editor.Select(Guid.createEmpty(), false); // Deselects everything.
 	}
 

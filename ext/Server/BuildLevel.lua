@@ -12,6 +12,7 @@
 local BuildLevel = {}
 
 local EbxEdits = require '__shared/EbxEdits'
+local MinimapData = require '__shared/Modules/MinimapData'
 local GameplayAsset = require 'GameplayAsset'
 
 local ZERO_GUID = '00000000-0000-0000-0000-000000000000'
@@ -638,6 +639,31 @@ local function AddSubWorldsOfBlueprint(p_Reference, p_Names)
 	end
 end
 
+-- If a level loads a sub-world only in some game modes, p_Mode among them.
+local function IsForMode(p_Reference, p_Mode)
+	local s_Settings = p_Reference.inclusionSettings
+	for _, l_Setting in ipairs(s_Settings and s_Settings.settings or {}) do
+		for _, l_Option in ipairs(l_Setting.enabledOptions) do
+			if l_Option == p_Mode then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Adds the sub-worlds below p_World that load only in some game modes, p_Mode among them, to the set p_Names.
+local function AddSubWorldsOfMode(p_World, p_Mode, p_Names)
+	for _, l_Object in pairs(p_World.objects) do
+		if l_Object and l_Object:Is('SubWorldReferenceObjectData') and IsForMode(SubWorldReferenceObjectData(l_Object), p_Mode) then
+			p_Names[SubWorldReferenceObjectData(l_Object).bundleName] = true
+		end
+	end
+	for _, l_SubWorld in ipairs(SubWorldsIn(p_World)) do
+		AddSubWorldsOfMode(l_SubWorld, p_Mode, p_Names)
+	end
+end
+
 -- The shared set records of blueprints (Apply to Blueprint, BlueprintRecords:ExportBlueprintLayer), appended to p_Out.
 -- ProjectLevel writes them in place when the blueprint's partition loads, before any entity exists, so they reach every
 -- instance, the level's own included. The shared add and remove records (the blueprint layer) go into the records of
@@ -1050,7 +1076,7 @@ local function Count(p_Count, p_One, p_Many)
 end
 
 -- What ties the project to the level it was made in, in the words of the author. Empty for a project of weapons.
-local function LevelParts(p_Save, p_Data, p_Blueprints, p_HasTerrain)
+local function LevelParts(p_Save, p_Data, p_Ready, p_Blueprints, p_HasTerrain)
 	local s_Parts = {}
 
 	local function Add(p_List, p_One, p_Many)
@@ -1074,6 +1100,7 @@ local function LevelParts(p_Save, p_Data, p_Blueprints, p_HasTerrain)
 		end
 	end
 
+	Add(p_Ready, 'ready-made object', 'ready-made objects')
 	Add(p_Data.objects, 'placed object', 'placed objects')
 	Add(p_Data.vanilla, 'changed object of the level', 'changed objects of the level')
 	if p_HasTerrain then
@@ -1102,15 +1129,24 @@ local function VehicleContent(p_Guid)
 	return s_Name and ('/' .. s_Name):find('/vehicles/', 1, true) and s_Name:match('[^/]+$') or nil
 end
 
--- Where the mod works, as lines for the author.
-local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data)
+-- Where the mod works, as lines for the author. p_Rules has the borders and score rules.
+local function WhereItWorks(p_Header, p_Parts, p_Records, p_Data, p_Rules)
 	if #p_Parts > 0 then
 		local s_Mode = tostring(p_Header.gameModeName):gsub('%d+$', ''):gsub('(%l)(%u)', '%1 %2')
-		return 'Only works in ' .. p_Header.mapName .. ', ' .. s_Mode .. ', because of: ' ..
+		local s_Text = 'Only works in ' .. p_Header.mapName .. ', ' .. s_Mode .. ', because of: ' ..
 			table.concat(p_Parts, ', ') .. '.'
+		for _, l_Rule in ipairs(p_Rules) do
+			for _, l_Mode in ipairs(l_Rule.modes) do
+				if l_Mode ~= p_Header.gameModeName then
+					return s_Text .. ' Borders and score rules also work in their other modes on this map.'
+				end
+			end
+		end
+		return s_Text
 	end
 
-	local s_Lines = { 'Works in every level and mode.' }
+	-- Borders and score rules are for one map, each in its modes.
+	local s_Lines = { p_Data.map and 'Only works in ' .. p_Header.mapName .. '.' or 'Works in every level and mode.' }
 	local s_Seen = {}
 	local s_Names = {}
 	local s_Copies = {}
@@ -1249,7 +1285,7 @@ function BuildLevel.PrepareAsset(p_Save, p_Instance)
 		bundles = #s_Bundles > 0 and s_Bundles or nil,
 		images = #s_Images > 0 and s_Images or nil,
 		data = s_Data,
-		where = WhereItWorks(p_Save.header, {}, s_Save.gameplayEdits, s_Data),
+		where = WhereItWorks(p_Save.header, {}, s_Save.gameplayEdits, s_Data, {}),
 		report = {
 			project = s_Asset.name, saveTimeStamp = p_Save.header.timeStamp, superbundle = s_Data.superbundle,
 			partitions = {}, edits = #s_Data.edits
@@ -1269,6 +1305,14 @@ function BuildLevel.Prepare(p_Save)
 	local s_Superbundle = SuperbundleName('project:' .. tostring(s_Header.projectName))
 
 	local s_Map = MapProject.InSave(p_Save)
+	-- A map of the game gets the ready-made objects of the open mode, and the borders and score rules of every mode.
+	local s_Ready, s_Rules = ReadyObjects.ForBuild(p_Save, s_Map == nil and s_Header.gameModeName or nil)
+	local s_LevelReady, s_ModeReady = {}, {}
+	for _, l_Object in ipairs(s_Ready) do
+		local s_LoadsWithMode = s_Map == nil and (l_Object.type == 'flag' or l_Object.type == 'base' or l_Object.parent ~= nil or
+			#l_Object.modes < #Maps[s_Header.mapName].GameModes)
+		table.insert(s_LoadsWithMode and s_ModeReady or s_LevelReady, l_Object)
+	end
 	local s_Terrain = require('TerrainBuild').Prepare(p_Save, s_Problems)
 
 	-- Every partition gets a fresh guid. References to an editor asset from another partition are mapped to it.
@@ -1604,6 +1648,7 @@ function BuildLevel.Prepare(p_Save)
 	end
 
 	if s_Map == nil then
+		ReadyObjects.AddAssets(s_Ready, s_GameObjects)
 		s_ObjectBundle = ObjectBundle(s_GameObjects, s_Superbundle)
 	end
 
@@ -1670,6 +1715,15 @@ function BuildLevel.Prepare(p_Save)
 		s_Data.water = { name = s_Water.shown, hidesLevel = not s_Water.state.level }
 	end
 
+	if #s_ModeReady > 0 then
+		AddSubWorldsOfMode(LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())), s_Header.gameModeName,
+			s_SubWorlds)
+
+		if next(s_SubWorlds) == nil then
+			table.insert(s_Problems, 'Ready-made objects of one game mode can\'t be built in this mode of the map yet.')
+		end
+	end
+
 	if next(s_SubWorlds) ~= nil then
 		DropOuterSubWorlds(LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())), s_SubWorlds)
 	end
@@ -1692,7 +1746,8 @@ function BuildLevel.Prepare(p_Save)
 
 	-- A project that only changes level objects, gameplay or connections has no bundle: no Rime job and no
 	-- superbundle in mod.json.
-	if #s_Partitions == 0 and #s_Rods == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 and #s_Shaders == 0 then
+	if #s_Ready == 0 and #s_Rules == 0 and #s_Partitions == 0 and #s_Rods == 0 and s_Terrain == nil and #s_Images == 0 and #s_Bundles == 0 and
+		#s_Shaders == 0 then
 		s_Superbundle = nil
 	end
 
@@ -1702,14 +1757,17 @@ function BuildLevel.Prepare(p_Save)
 		s_Data.subWorld = { name = s_SubWorldNames[1], bundle = s_Superbundle .. '_mode', blueprints = s_ModeBlueprints }
 	end
 
-	local s_LevelParts = LevelParts(p_Save, s_Data, s_Partitions, s_Terrain ~= nil)
+	local s_LevelParts = LevelParts(p_Save, s_Data, s_Ready, s_Partitions, s_Terrain ~= nil)
 	if #s_LevelParts > 0 then
 		s_Data.map = s_Header.mapName
 		s_Data.mode = s_Header.gameModeName
+	elseif #s_Rules > 0 then
+		s_Data.map = s_Header.mapName
 	end
 
-	if s_Map == nil and #s_Problems == 0 and #s_Partitions == 0 and #s_Rods == 0 and #s_Vanilla == 0 and #s_Shaders == 0 and
-		#s_Data.edits == 0 and #s_Data.loadouts == 0 and #s_Data.scopeLenses == 0 and s_Terrain == nil and s_Water == nil then
+	if s_Map == nil and #s_Ready == 0 and #s_Rules == 0 and #s_Problems == 0 and #s_Partitions == 0 and #s_Rods == 0 and #s_Vanilla == 0 and
+		#s_Shaders == 0 and #s_Data.edits == 0 and #s_Data.loadouts == 0 and #s_Data.scopeLenses == 0 and
+		s_Terrain == nil and s_Water == nil then
 		table.insert(s_Problems, 'There is nothing to build yet. Place or change something first.')
 	end
 	if #s_Problems > 0 then
@@ -1760,7 +1818,7 @@ function BuildLevel.Prepare(p_Save)
 	end
 
 	local s_Where = s_Level ~= nil and 'To run the map on a server: mapList.add ' .. s_Map.level .. ' ' .. s_Map.modes[1] .. ' 1'
-		or WhereItWorks(s_Header, s_LevelParts, p_Save.gameplayEdits or {}, s_Data)
+		or WhereItWorks(s_Header, s_LevelParts, p_Save.gameplayEdits or {}, s_Data, s_Rules)
 
 	-- An empty list would be an empty object in the request.
 	local function Filled(p_List)
@@ -1768,10 +1826,23 @@ function BuildLevel.Prepare(p_Save)
 	end
 
 	local s_World = {
+		readyObjects = Filled(s_LevelReady),
 		placements = Filled(s_Placements),
 		mode = s_Data.subWorld and {
+			readyObjects = Filled(s_ModeReady),
 			placements = Filled(s_ModePlacements), partitions = Filled(s_ModePartitions), bundles = Filled(s_ModeBundles) }
 	}
+
+	-- For the changes of the level that borders, score rules, flags and bases need.
+	if #s_Rules > 0 or #s_ModeReady > 0 then
+		local s_Component = MinimapData.Component()
+		local s_Frame = s_Component and MinimapData.Frame(s_Component)
+		s_World.levelName = SharedUtils:GetLevelName()
+		s_World.openMode = s_Header.gameModeName
+		s_World.rules = Filled(s_Rules)
+		s_World.center = s_Frame and { s_Frame.x, s_Frame.z }
+		s_World.size = s_Frame and s_Frame.size
+	end
 
 	local s_PartitionNames = {}
 	for l_Index, l_Partition in ipairs(s_Partitions) do

@@ -10,7 +10,8 @@ local AuthoringProject = require "AuthoringProject"
 
 -- Record rows of editor modules in project_edits, saved, exported and imported the same way (GameplayProject.lua).
 local PROJECT_RECORDS = { GameplayProject, LevelConnectionsProject, BlueprintRecordsProject, WeaponModelsProject,
-	WeaponMotionsProject, OwnSoundsProject, MapProjectRecords, ProjectObjectsRecords, WaterRecords, BlueprintLayoutsProject }
+	WeaponMotionsProject, OwnSoundsProject, MapProjectRecords, ProjectObjectsRecords, WaterRecords, ReadyRecords,
+	BlueprintLayoutsProject }
 
 -- Those that stay in effect when the level changes, in the order that a project restores them.
 local LIVE_RECORDS = { WeaponModelsProject, WeaponMotionsProject, OwnSoundsProject, GameplayProject, LevelConnectionsProject,
@@ -192,6 +193,7 @@ function ProjectManager:RestoreOntoLevel(p_ProjectSave, p_Objects)
 	p_Objects = AssetParts:GatherSaved(p_Objects)
 	LeftOutObjects:Begin(p_Objects)
 	BlueprintRecordsProject:Restore(p_ProjectSave)
+	ReadyRecords:Restore(p_ProjectSave)
 	-- The terrain first: objects are placed by absolute transform, but anything that settles on
 	-- the ground (physics, a spawn's raycast) should meet the edited surface.
 	TerrainEditManager:SetLayer(p_ProjectSave[TerrainEditManager.EXPORT_KEY] or {})
@@ -1040,7 +1042,7 @@ function ProjectManager:CanLoadInPlace(p_Project)
 	end
 
 	for _, l_Records in ipairs({ BlueprintRecordsProject, GameplayProject, LevelConnectionsProject, WeaponModelsProject, WeaponMotionsProject,
-		WaterRecords }) do
+		WaterRecords, ReadyRecords }) do
 		if #l_Records.m_Export() > 0 then
 			return false, 'a ' .. l_Records.m_Label .. ' is in effect'
 		end
