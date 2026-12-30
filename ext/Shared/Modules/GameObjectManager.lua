@@ -599,6 +599,15 @@ local PLACEHOLDER_NAME_PATTERNS = {
 	-- blueprint itself rather than a directory. A flag expects a gamemode's capture-point logic
 	-- around it; instantiated on its own it takes the server with it.
 	'flagconquest',
+
+	-- The small flags differ from FlagConquestRussia in numbers and references only: the same entities, animation included.
+	'flagsmallconquest',
+
+	-- Back to Karkand keeps the capture points and bases of Capture the Flag outside of level_setups. The capture points
+	-- have the logic of CapturePointPrefab_HQ, the bases and the ProgressReturn logic place a FlagConquest.
+	'gameplay/capturepointprefab_',
+	'gameplay/ctf_[ru][us]_base',
+	'gameplay/ctf_flag_team%d_progressreturn',
 }
 
 ---A level's own GROUP ("Levels/MP_001/Buildings"), as opposed to a prop ("Levels/MP_001/Props/...").
