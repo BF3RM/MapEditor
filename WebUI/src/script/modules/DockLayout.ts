@@ -75,11 +75,12 @@ function split(first: Layout, second: Layout, ratio: number, vertical = false): 
 }
 
 export function defaults(): Layout {
-	return split(
+	const top = split(
 		stack(tab('outliner')),
 		split(stack(tab('level')), stack(tab('details'), tab('overrides'), tab('history')), 0.74),
 		0.175
 	);
+	return split(top, stack(tab('browser')), 0.7, true);
 }
 
 export function stacks(layout: Layout): Stack[] {
