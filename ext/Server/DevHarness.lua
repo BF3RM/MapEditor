@@ -634,7 +634,12 @@ function DevHarness:RegisterCommands()
 			return Fail("usage: mapeditor.export <projectId|projectName>")
 		end
 
-		local s_Json = json.encode(ProjectManager:ExportProject(s_Id))
+		local s_Project, s_Error = ProjectManager:ExportProject(s_Id)
+		if not s_Project then
+			return Fail(s_Error or 'Project not found.')
+		end
+
+		local s_Json = json.encode(s_Project)
 		local s_Out = { "OK" }
 
 		for l_At = 1, #s_Json, SERIALIZE_CHUNK do
