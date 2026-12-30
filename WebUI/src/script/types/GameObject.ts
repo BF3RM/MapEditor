@@ -44,8 +44,11 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 
 	public guid: Guid;
 
-	// Holds the transform of the last client update. It doesn't update if its a web-only move (like moving before releasing left-click)
+	// Holds the transform of the last client update, or of the last move that was sent. It doesn't update if its a web-only
+	// move (like moving before releasing left-click)
 	public transform: LinearTransform;
+	/** Id of the last SetTransformCommand sent for this object, 0 when it is answered. */
+	public pendingTransformId = 0;
 	public parentData: GameObjectParentData;
 	public blueprintCtrRef: CtrRef;
 	public variation: number;
@@ -248,11 +251,11 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			// nesting again instead of listing everything flat under Vanilla.
 			if (child.constructor !== GameObject) continue;
 
-			// NOTE: deliberately called with no argument, exactly as before -- so a descendant does
-			// not refresh its own transform from its matrix. That looks wrong (a child's world
-			// matrix did change) but changing it alters what gets saved, so it is left alone here
-			// and kept separate from the crash fix.
-			(child as GameObject).updateChildrenMatrices(undefined as any);
+			// This child is being dragged itself: its matrix is not its confirmed place.
+			if (editor.selectionGroup.isMoving && editor.selectionGroup.isSelected(child as GameObject)) continue;
+
+			// The children moved along. Undo, copy and duplicate use their transform.
+			(child as GameObject).updateChildrenMatrices(updateTransform);
 		}
 	}
 

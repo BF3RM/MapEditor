@@ -54,6 +54,8 @@ export class SelectionGroup extends THREE.Object3D {
 				transform
 			);
 			commands.push(command);
+			// The next move, copy or undo starts here, also when the server has not answered yet.
+			gameObject.transform = transform;
 		}
 
 		if (commands.length === 0) {
