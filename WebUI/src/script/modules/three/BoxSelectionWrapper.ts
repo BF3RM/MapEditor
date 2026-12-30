@@ -23,7 +23,7 @@ export default class BoxSelectionWrapper {
 
 	public initBoxSelection(event: MouseEvent) {
 		if (
-			editor.threeManager.gizmoControls.selected ||
+			editor.threeManager.isGizmoDragging ||
 			window.editor.threeManager.inputControls.IsKeyDown(KEYCODE.ALT)
 		) {
 			this.helper.isDown = false;
@@ -43,7 +43,7 @@ export default class BoxSelectionWrapper {
 
 	public onMouseMove(event: MouseEvent) {
 		if (
-			editor.threeManager.gizmoControls.selected ||
+			editor.threeManager.isGizmoDragging ||
 			window.editor.threeManager.inputControls.IsKeyDown(KEYCODE.ALT)
 		) {
 			this.helper.isDown = false;
@@ -89,7 +89,7 @@ export default class BoxSelectionWrapper {
 		if (
 			event.which !== 1 ||
 			!this.boxSelectinInProgress ||
-			editor.threeManager.gizmoControls.selected ||
+			editor.threeManager.isGizmoDragging ||
 			this.gizmoWasSelected ||
 			window.editor.threeManager.inputControls.IsKeyDown(KEYCODE.ALT)
 		) {

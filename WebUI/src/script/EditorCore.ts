@@ -235,7 +235,6 @@ export class EditorCore {
 		if (guid.isEmpty()) {
 			if (!multiSelection) {
 				editor.selectionGroup.deselectAll();
-				editor.threeManager.hideGizmo();
 			}
 			return;
 		}
@@ -247,9 +246,6 @@ export class EditorCore {
 			return false;
 		}
 
-		if (editor.selectionGroup.selectedGameObjects.length === 0) {
-			editor.threeManager.showGizmo();
-		}
 		this.unhighlight(gameObject.guid);
 		editor.selectionGroup.select(gameObject, multiSelection, scrollTo);
 		editor.threeManager.setPendingRender();
@@ -262,9 +258,6 @@ export class EditorCore {
 			return;
 		}
 		editor.selectionGroup.deselect(gameObject);
-		if (scope.selectionGroup.selectedGameObjects.length === 0) {
-			scope.threeManager.hideGizmo();
-		}
 	}
 
 	public highlight(guid: Guid, multiple = false) {

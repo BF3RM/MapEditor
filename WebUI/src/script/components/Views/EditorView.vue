@@ -117,6 +117,7 @@ export default defineComponent({
 			on('FourViews', (ids: number[]) => {
 				this.views = asList(ids);
 				window.editor.threeManager.fourViews = this.views.length > 0;
+				window.editor.threeManager.setPendingRender();
 			})
 		];
 		window.addEventListener('resize', this.resizeViewport);

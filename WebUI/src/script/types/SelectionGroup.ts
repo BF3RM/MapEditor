@@ -69,11 +69,6 @@ export class SelectionGroup extends THREE.Object3D {
 	/**
 	 * Rotates the whole selection by `degrees` around `axis` (a world-space direction), pivoting on
 	 * the selection group's own origin — the same pivot the rotate gizmo uses.
-	 *
-	 * This deliberately mirrors the gizmo drag path (THREEManager.updateGizmoDrag ->
-	 * endGizmoDrag): premultiply the delta quaternion onto the group, push the result out to the
-	 * selected objects with onClientOnlyMove(), then commit with onClientOnlyMoveEnd() so the
-	 * result lands in the history as an undoable SetTransformCommand instead of a client-only nudge.
 	 */
 	public rotateBy(axis: THREE.Vector3, degrees: number) {
 		if (this.selectedGameObjects.length === 0) {
@@ -99,7 +94,6 @@ export class SelectionGroup extends THREE.Object3D {
 		editor.editorCore.RequestUpdate();
 		this.onClientOnlyMoveEnd();
 
-		// Keep the natively-drawn gizmo on the (unchanged) pivot and repaint.
 		editor.threeManager.pushGizmoCenter();
 		editor.threeManager.setPendingRender();
 	}

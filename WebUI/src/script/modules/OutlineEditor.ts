@@ -108,9 +108,13 @@ export class OutlineEditor {
 		return this.isPressed || !!draw;
 	}
 
+	public get takesPress() {
+		return this.isOver || this.isDrawing;
+	}
+
 	/** Returns true when the outline took the click. */
 	public onMouseDown(event: MouseEvent) {
-		if (event.button !== 0 || event.altKey || (!this.isOver && !this.isDrawing)) return false;
+		if (event.button !== 0 || event.altKey || !this.takesPress) return false;
 		this.sendRay(event);
 		window.vext.SendEvent('OutlinePress', { down: true });
 		this.isPressed = true;

@@ -86,7 +86,7 @@ export class VEXTemulator {
 		this.events.controlStart = () => {};
 
 		// Everything else the WebUI sends is a message to the NATIVE side: it draws the selection
-		// boxes and the gizmo through VEXT's DebugRenderer, restricts input, flies the freecam.
+		// boxes through VEXT's DebugRenderer, restricts input, flies the freecam.
 		// Standalone there is no native side, and three.js already draws all of it in the
 		// viewport, so these are genuinely nothing to do here -- but going through the
 		// unimplemented path logged console.error on every mouse move (NativeHighlight) and every
@@ -107,15 +107,12 @@ export class VEXTemulator {
 			'FocusCamera',
 			'NativeHighlight',
 			'NativePick',
-			'SetGizmoBasis',
 			'SetGizmoCenter',
-			'SetGizmoMode',
 			'SetLevelCovers',
 			'SetLevelView',
 			'SetOverlaySettings',
 			'SetSelectedParts',
-			'SetSelection',
-			'SetWorldSpace'
+			'SetSelection'
 		];
 
 		s_NativeOnly.forEach((l_Name: string) => {

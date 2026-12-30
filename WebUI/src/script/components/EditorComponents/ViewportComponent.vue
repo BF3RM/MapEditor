@@ -57,17 +57,38 @@
 				</span>
 			</span>
 		</template>
+		<TransformHandle
+			v-if="isUncovered && handle"
+			class="level-handle"
+			:style="handle.offset"
+			:camera="handle.camera"
+			:mode="handle.mode"
+			:space="handle.space"
+			:width="screen.width"
+			:height="screen.height"
+			:can-place="canPlace"
+			:begin="begin"
+		/>
 		<div v-show="showStats" id="stats" ref="stats" />
 	</EditorComponent>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Watch } from 'vue-property-decorator';
+import { MathUtils } from 'three';
+import type { Matrix4, Vector3 } from 'three';
+import { LinearTransform } from '@/script/types/primitives/LinearTransform';
+import { WEBGL_AVAILABLE } from '@/script/modules/THREEManager';
+import { desktopWindows } from '@/script/modules/DesktopWindows';
+import TransformHandle from './TransformHandle.vue';
+import type { Axis } from './TransformHandle.vue';
+import type { PreviewCameraView } from './EnginePreview';
 import EditorComponent from './EditorComponent.vue';
 import { signals } from '@/script/modules/Signals';
 import { dialogs } from '@/script/modules/Dialogs';
-import { readLevelView } from '@/script/modules/LevelView';
+import { levelView, readLevelView } from '@/script/modules/LevelView';
 import { afterLayout } from '@/script/modules/Utils';
+import type { GIZMO_MODE } from '@/script/types/Enums';
 import { keyName } from '@/script/modules/Graph';
 
 // Session-scoped, NOT durable: Gameface starts each client run with an empty localStorage
@@ -97,9 +118,19 @@ const DEFAULTS: OverlaySettings = {
 	maxDistance: 0
 };
 
-@Component({ components: { EditorComponent } })
+interface LevelHandle {
+	camera: PreviewCameraView;
+	space: Matrix4;
+	mode: GIZMO_MODE;
+	offset: { left: string; top: string };
+}
+
+@Component({ components: { EditorComponent, TransformHandle } })
 export default class ViewportComponent extends EditorComponent {
 	@Prop({ default: true }) readonly visible!: boolean;
+	private screen = desktopWindows;
+	private canPlace = WEBGL_AVAILABLE;
+	private handle: LevelHandle | null = null;
 	private menuOpen = false;
 	private showStats = false;
 	private settings: OverlaySettings = { ...DEFAULTS };
@@ -125,19 +156,50 @@ export default class ViewportComponent extends EditorComponent {
 		// otherwise only take effect after the first manual toggle.
 		signals.editor.Ready.connect(this.push.bind(this));
 		signals.editor.Ready.connect(this.resized);
+		signals.gizmoChanged.connect(this.drawHandle);
 		window.addEventListener('resize', this.resized);
 		document.addEventListener('mousedown', this.onMouseDown, true);
 		document.addEventListener('keydown', this.onKey, true);
 	}
 
 	beforeDestroy() {
+		signals.gizmoChanged.disconnect(this.drawHandle);
 		window.removeEventListener('resize', this.resized);
 		document.removeEventListener('mousedown', this.onMouseDown, true);
 		document.removeEventListener('keydown', this.onKey, true);
 	}
 
 	private resized() {
-		afterLayout(() => readLevelView(this.$el.querySelector('.panel-body') as HTMLElement));
+		afterLayout(() => {
+			readLevelView(this.$el.querySelector('.panel-body') as HTMLElement);
+			this.drawHandle();
+		});
+	}
+
+	private drawHandle() {
+		const manager = window.editor.threeManager;
+		if (!manager.showsGizmo) {
+			this.handle = null;
+			return;
+		}
+
+		const { camera, gizmoMode } = manager;
+		const { width, height } = this.screen;
+		const view = new LinearTransform().setFromMatrix(camera.matrixWorld);
+		this.handle = Object.freeze({
+			camera: { ...view, fov: MathUtils.degToRad(camera.fov) },
+			space: manager.gizmoMatrix(),
+			mode: gizmoMode,
+			// The game camera fills the screen, and the panel shows a part of it.
+			offset: {
+				left: (-(1 + levelView.left) * width) / 2 + 'px',
+				top: (-(1 - levelView.top) * height) / 2 + 'px'
+			}
+		});
+	}
+
+	private begin(e: MouseEvent, name: Axis, axis: Vector3) {
+		return window.editor.threeManager.beginGizmoDrag(e, name, axis);
 	}
 
 	private restore() {
@@ -211,6 +273,11 @@ export default class ViewportComponent extends EditorComponent {
 </script>
 
 <style lang="scss">
+#viewport-component > .panel-body {
+	position: relative;
+	overflow: hidden;
+}
+
 /* Gameface: no CSS Grid, no :not()/:last-child, no dashed borders, and native checkboxes do not
    toggle — so the checkbox is a clickable span, matching BoolControl. */
 /* The tab names the view, so the header gives its whole width to the tools. */

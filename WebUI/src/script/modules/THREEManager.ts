@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { ILinearTransform, LinearTransform } from '@/script/types/primitives/LinearTransform';
 import { GameObject } from '@/script/types/GameObject';
 import { Vec2 } from '@/script/types/primitives/Vec2';
+import type { Axis, HandleDrag } from '@/script/components/EditorComponents/TransformHandle.vue';
 import { signals } from '@/script/modules/Signals';
 import { renderTarget } from './AssetPreview';
 
 import CameraControlWrapper from '@/script/modules/three/CameraControlWrapper';
-import GizmoWrapper from '@/script/modules/three/GizmoWrapper';
 import { InputControls } from '@/script/modules/InputControls';
 import { Guid } from '@/script/types/Guid';
 import { GIZMO_MODE, LOGLEVEL, WORLD_SPACE } from '@/script/types/Enums';
@@ -26,15 +26,21 @@ import { SpatialGameEntity } from '@/script/types/SpatialGameEntity';
  * We keep three.js as the CPU-side math / scene-graph / raycaster (all of which
  * work fine headless) and only lose the *visual* rasterization. When WebGL is
  * unavailable we fall back to a headless stub that still exposes a real DOM
- * `domElement` (so the camera controls, gizmo, box-select and input bindings all
+ * `domElement` (so the camera controls, box-select and input bindings all
  * get a valid event surface) with no-op render calls. The in-world visuals
- * (selection boxes, gizmo, grid) are instead drawn natively via VEXT's
+ * (selection boxes, grid) are instead drawn natively via VEXT's
  * DebugRenderer -- see the NativeRenderer bridge.
  */
 export let WEBGL_AVAILABLE = false;
 
 /** A drag makes nothing smaller than 0.01. An object of the level can be smaller or mirrored already. */
 const leastScaleFactor = (scale: number) => Math.min(1, 0.01 / Math.abs(scale));
+
+function isInSelection(object: THREE.Object3D) {
+	let part: THREE.Object3D | null = object;
+	while (part && !(part as GameObject).selected) part = part.parent;
+	return part !== null;
+}
 
 function createRenderer(): THREE.WebGLRenderer {
 	try {
@@ -107,31 +113,6 @@ function makeCameraControlsStub(camera: THREE.PerspectiveCamera): CameraControlW
 	return stub as CameraControlWrapper;
 }
 
-/**
- * three.js `TransformControls` (the gizmo) builds a large sub-scene and binds
- * many pointer listeners; in Gameface this hard-crashes. Stub it as a plain
- * Object3D exposing the members the editor touches. The real transform gizmo
- * is reimplemented natively via VEXT DebugRenderer in a later phase.
- */
-function makeGizmoStub(): GizmoWrapper {
-	const stub: any = new THREE.Object3D();
-	stub.visible = false;
-	stub.selected = false;
-	stub.enabled = false;
-	stub.raycastPlacing = false;
-	stub.axis = null;
-	stub.dragging = false;
-	stub.setMode = () => {};
-	stub.setSpace = () => {};
-	stub.setSize = () => {};
-	stub.attach = () => stub;
-	stub.detach = () => stub;
-	stub.OnMouseMove = () => {};
-	stub.OnMouseUp = () => {};
-	stub.SetPosition = () => {};
-	return stub as GizmoWrapper;
-}
-
 /** SelectionHelper binds pointer events / builds a helper div; stubbed in Gameface. */
 function makeSelectionStub(): BoxSelectionWrapper {
 	const stub: any = {
@@ -151,13 +132,11 @@ export class THREEManager {
 	// These were field initializers; moved into the constructor so we can log
 	// between each and pinpoint which one triggers the Gameface native crash.
 	public cameraControls!: CameraControlWrapper;
-	public gizmoControls!: GizmoWrapper;
 	public inputControls!: InputControls;
 	public worldSpace = WORLD_SPACE.local;
 	public selectionWrapper!: BoxSelectionWrapper;
 
 	private highlightingEnabled = true;
-	private raycastPlacing = false;
 	private lastRaycastTime = new Date();
 	private pendingRaycast = false;
 	private pendingRender = true;
@@ -177,20 +156,7 @@ export class THREEManager {
 
 	private raycaster = new THREE.Raycaster();
 
-	// ---- Native gizmo drag (Gameface port) --------------------------------
-	// The gizmo is drawn natively (Lua DebugRenderer) but the transform math stays
-	// in JS on the synced three.js camera + selectionGroup -- the SAME path the
-	// Inspector uses (setPosition -> onClientOnlyMove, commit via onClientOnlyMoveEnd).
-	private gizmoDragMode: 'translate' | 'rotate' | 'scale' | null = null;
-	private gizmoDragDir = new THREE.Vector3();
-	private gizmoDragAxisName: 'X' | 'Y' | 'Z' = 'X';
-	private gizmoDragPlane = new THREE.Plane();
-	private gizmoDragStartHit = new THREE.Vector3();
-	private gizmoDragCenter0 = new THREE.Vector3();
-	private gizmoQuatStart = new THREE.Quaternion();
-	private gizmoScaleStart = new THREE.Vector3();
-	private gizmoScaleUniform = false; // scale drag grabbed the centre box (all axes)
-	private gizmoDragStartMouseY = 0; // screen Y at drag start (uniform scale)
+	public isGizmoDragging = false;
 
 	// UE-style Ctrl+drag: move/rotate/scale the selection along an axis chosen by the
 	// mouse button (LMB=X, RMB=Y, both=Z), in the current gizmo mode.
@@ -217,12 +183,6 @@ export class THREEManager {
 	private dollyLastX = 0;
 	private dollyLastY = 0;
 
-	// Gizmo axis basis (world axes, or the selection's local axes in local space).
-	// Kept in sync in pushGizmoCenter and used by the drag math + drawn natively.
-	private gizmoBasisX = new THREE.Vector3(1, 0, 0);
-	private gizmoBasisY = new THREE.Vector3(0, 1, 0);
-	private gizmoBasisZ = new THREE.Vector3(0, 0, 1);
-
 	constructor(debugMode: boolean) {
 		// The three.js/WebGL viewport wrappers hard-crash Gameface (native stack
 		// overflow) because there is no WebGL context; they are replaced by stubs
@@ -231,9 +191,6 @@ export class THREEManager {
 		this.cameraControls = WEBGL_AVAILABLE
 			? new CameraControlWrapper(this.camera, this.renderer.domElement)
 			: makeCameraControlsStub(this.camera);
-		this.gizmoControls = WEBGL_AVAILABLE
-			? new GizmoWrapper(this.camera, this.renderer.domElement, GIZMO_MODE.select)
-			: makeGizmoStub();
 		// Standalone (browser/emulator): there is no Lua freecam to hand the camera to, so let the
 		// library drive it with the mouse. In game this stays off -- the freecam is authoritative
 		// and pushes its transform in through updateCameraTransform.
@@ -308,12 +265,12 @@ export class THREEManager {
 		editor.terrainBrush.tick();
 		const delta = scope.clock.getDelta();
 		const hasControlsUpdated = scope.cameraControls.update(delta);
-		this.gizmoControls.updateMatrixWorld();
 		if (scope.pendingRender) {
 			this.scene.updateMatrixWorld();
 		}
 		if (hasControlsUpdated || scope.pendingRender || scope.cameraHasMoved) {
 			scope.render();
+			signals.gizmoChanged.emit();
 			for (const fun of this.nextFramePendingCalls) {
 				fun();
 			}
@@ -423,11 +380,7 @@ export class THREEManager {
 				this.updateCtrlDrag(e);
 				return;
 			}
-			// A gizmo drag keeps going even if the cursor slides over a panel.
-			if (this.gizmoDragMode !== null) {
-				this.updateGizmoDrag(e);
-				return;
-			}
+			if (this.isGizmoDragging) return;
 			// Terrain mode owns the viewport's mouse: the brush follows it, nothing is highlighted.
 			if (editor.terrainBrush.active) {
 				editor.terrainBrush.onMouseMove(e, overUi(e));
@@ -482,10 +435,6 @@ export class THREEManager {
 				return;
 			}
 			if (e.button === 0 && this.highlightingEnabled) {
-				// Grab a gizmo axis first; if we do, drag instead of selecting.
-				if (this.tryBeginGizmoDrag(e)) {
-					return;
-				}
 				// Ctrl/Shift = add to the multi-selection (covers 'select' mode + first pick).
 				this.onMouseDown(true, e.shiftKey || e.ctrlKey, this.getMousePos(e));
 			}
@@ -523,10 +472,6 @@ export class THREEManager {
 	}
 
 	public onMouseOver(event: any) {
-		if (this.gizmoControls.raycastPlacing) {
-			editor.editorCore.GetMouseToScreenPosition(event);
-			this.gizmoControls.OnMouseMove(event);
-		}
 		if (this.miniBrushEnabled) {
 			editor.editorCore.GetMouseToScreenPosition(event);
 		}
@@ -553,10 +498,6 @@ export class THREEManager {
 			editor.selectionGroup.onClientOnlyMoveEnd();
 			window.vext.SendEvent('controlEnd');
 		}
-		if (this.gizmoDragMode !== null) {
-			this.endGizmoDrag();
-		}
-		this.gizmoControls.OnMouseUp(event);
 	}
 
 	public EnableMiniBrushMode() {
@@ -903,18 +844,6 @@ export class THREEManager {
 		}
 	}
 
-	public hideGizmo() {
-		this.gizmoControls.enabled = false;
-		this.gizmoControls.visible = false;
-		this.setPendingRender();
-	}
-
-	public showGizmo() {
-		this.gizmoControls.enabled = true;
-		this.gizmoControls.visible = true;
-		this.setPendingRender();
-	}
-
 	public setPendingRender() {
 		this.pendingRender = true;
 	}
@@ -933,28 +862,11 @@ export class THREEManager {
 	public setGizmoMode(mode: GIZMO_MODE) {
 		// console.log('Changing gizmo mode to ' + mode);
 
-		// Gameface port: the gizmo is drawn natively via DebugRenderer, so tell Lua
-		// which mode is active ('select' hides it). Mirrors the SetSelection bridge.
-		window.vext.SendEvent('SetGizmoMode', mode);
-
 		// Picking a gizmo tool leaves terrain mode (the terrain tool itself switches to select).
 		if (mode !== GIZMO_MODE.select && editor.terrainBrush.active) {
 			editor.terrainBrush.setActive(false);
 		}
 
-		if (mode === GIZMO_MODE.select) {
-			this.hideGizmo();
-			this.setPendingRender();
-			this.gizmoMode = mode;
-			signals.gizmoModeChanged.emit(mode);
-			return;
-		}
-
-		if (!this.gizmoControls.visible && editor.selectionGroup.selectedGameObjects.length !== 0) {
-			this.showGizmo();
-		}
-
-		this.gizmoControls.setMode(mode);
 		this.gizmoMode = mode;
 
 		signals.gizmoModeChanged.emit(mode);
@@ -963,13 +875,9 @@ export class THREEManager {
 
 	public setWorldSpace(space: WORLD_SPACE) {
 		if (space === WORLD_SPACE.local || space === WORLD_SPACE.world) {
-			this.gizmoControls.setSpace(space);
 			// console.log('Changed worldspace to ' + space);
 			this.worldSpace = space;
-			// Gameface port: forward to the native gizmo (see setGizmoMode) + re-push
-			// the basis so the gizmo re-orients between world and local immediately.
-			window.vext.SendEvent('SetWorldSpace', space);
-			this.pushGizmoCenter();
+			this.setPendingRender();
 			signals.worldSpaceChanged.emit(space);
 		} else {
 			console.error('Tried to set an invalid world space');
@@ -984,25 +892,13 @@ export class THREEManager {
 		}
 	}
 
-	public enableCameraControls() {
-		if (this.raycastPlacing) {
-			this.showGizmo();
-			this.raycastPlacing = false;
-			this.cameraControls.enabled = true;
-		}
-	}
-
 	public onMouseDown(selectionEnabled: boolean, multiSelection: boolean, mousePos: Vec2) {
 		const scope = this;
 
 		// focus on canvas again
 		scope.renderer.domElement.focus();
 
-		if (scope.raycastPlacing) {
-			scope.cameraControls.enabled = false;
-		} else if (this.gizmoControls.selected) {
-			// console.log('Control selected');
-		} else if (selectionEnabled && !this.miniBrushEnabled) {
+		if (selectionEnabled && !this.miniBrushEnabled && !this.isGizmoDragging) {
 			this.selectWithRaycast(mousePos, multiSelection);
 		}
 
@@ -1077,9 +973,7 @@ export class THREEManager {
 		const gameObject = guidStr ? editor.getGameObjectByGuid(new Guid(guidStr)) : undefined;
 		if (!gameObject) return;
 
-		let selected: THREE.Object3D | null = gameObject;
-		while (selected && !(selected as GameObject).selected) selected = selected.parent;
-		if (!selected) editor.Select(gameObject.guid, false, true);
+		if (!isInSelection(gameObject)) editor.Select(gameObject.guid, false, true);
 
 		signals.objectMenuRequested.emit(clientX, clientY);
 	}
@@ -1116,9 +1010,11 @@ export class THREEManager {
 		});
 	}
 
-	// Push the current selection to Lua so it draws the native selection boxes + the gizmo.
+	// Push the current selection to Lua so it draws the native selection boxes.
 	private syncNativeSelection() {
-		// Browser/emulator: there is no native side to draw selection boxes / the gizmo.
+		this.pushGizmoCenter();
+
+		// Browser/emulator: there is no native side to draw selection boxes.
 		// The JS selection already colours the instanced meshes (SpatialGameEntity.onSelect),
 		// so skip the native push (which would otherwise log NotImplemented in the emulator).
 		if (editor.debug) {
@@ -1126,7 +1022,6 @@ export class THREEManager {
 		}
 		const guids = editor.selectionGroup.selectedGameObjects.map((go: GameObject) => go.guid.toString());
 		window.vext.SendEvent('SetSelection', guids);
-		this.pushGizmoCenter();
 	}
 
 	private highlightWithRaycast(mousePos: Vec2) {
@@ -1268,66 +1163,12 @@ export class THREEManager {
 		this.cameraHasMoved = true;
 	}
 
-	// gizmoScale in world units, matching NativeViewport.lua exactly.
-	private gizmoWorldScale(center: THREE.Vector3): number {
-		const dist = this.camera.position.distanceTo(center);
-		const factor = dist * Math.min(1.9 * Math.tan((Math.PI * this.camera.fov) / 360), 7);
-		return (factor * 0.8) / 4;
-	}
-
-	private worldToScreen(v: THREE.Vector3): { x: number; y: number } {
-		const p = v.clone().project(this.camera);
-		return {
-			x: (p.x * 0.5 + 0.5) * desktopWindows.width,
-			y: (-p.y * 0.5 + 0.5) * desktopWindows.height
-		};
-	}
-
-	// Shortest distance (px) from point P to segment AB.
-	private distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-		const dx = bx - ax;
-		const dy = by - ay;
-		const len2 = dx * dx + dy * dy;
-		let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
-		t = Math.max(0, Math.min(1, t));
-		const cx = ax + t * dx;
-		const cy = ay + t * dy;
-		return Math.hypot(px - cx, py - cy);
-	}
-
-	// Push the current gizmo centre (selectionGroup world origin, like the original
-	// TransformControls attach point) to Lua so the native gizmo is drawn exactly
-	// where the JS hit-test expects it. Empty selection clears it.
+	// The four views open at the pivot of the selection.
 	public pushGizmoCenter() {
 		const group = editor.selectionGroup;
-		if (group.selectedGameObjects.length === 0) {
-			window.vext.SendEvent('SetGizmoCenter', []);
-			return;
-		}
-		group.updateMatrixWorld(true);
-		const p = new THREE.Vector3().setFromMatrixPosition(group.matrixWorld);
-		// Basis: world axes, or (local space, single selection) the object's local axes.
-		if (this.isGizmoLocal()) {
-			this.gizmoBasisX.set(1, 0, 0).applyQuaternion(group.quaternion).normalize();
-			this.gizmoBasisY.set(0, 1, 0).applyQuaternion(group.quaternion).normalize();
-			this.gizmoBasisZ.set(0, 0, 1).applyQuaternion(group.quaternion).normalize();
-		} else {
-			this.gizmoBasisX.set(1, 0, 0);
-			this.gizmoBasisY.set(0, 1, 0);
-			this.gizmoBasisZ.set(0, 0, 1);
-		}
-		window.vext.SendEvent('SetGizmoCenter', [p.x, p.y, p.z]);
-		window.vext.SendEvent('SetGizmoBasis', [
-			this.gizmoBasisX.x,
-			this.gizmoBasisX.y,
-			this.gizmoBasisX.z,
-			this.gizmoBasisY.x,
-			this.gizmoBasisY.y,
-			this.gizmoBasisY.z,
-			this.gizmoBasisZ.x,
-			this.gizmoBasisZ.y,
-			this.gizmoBasisZ.z
-		]);
+		const centre = group.selectedGameObjects.length ? group.position.toArray() : [];
+		window.vext.SendEvent('SetGizmoCenter', centre);
+		this.setPendingRender();
 	}
 
 	/** The gizmo has the axes of the object. It has those of the level for several objects, also in local space. */
@@ -1337,205 +1178,81 @@ export class THREEManager {
 
 	/** The centre and the axes of the gizmo. */
 	public gizmoMatrix() {
-		return new THREE.Matrix4()
-			.makeBasis(this.gizmoBasisX, this.gizmoBasisY, this.gizmoBasisZ)
-			.setPosition(editor.selectionGroup.position);
+		const group = editor.selectionGroup;
+		const matrix = new THREE.Matrix4();
+		if (this.isGizmoLocal()) matrix.makeRotationFromQuaternion(group.quaternion);
+		return matrix.setPosition(group.position);
 	}
 
-	// Axes for the drag/hit-test in the current space (world or the object's local).
-	private currentAxes(): { name: 'X' | 'Y' | 'Z'; dir: THREE.Vector3 }[] {
-		return [
-			{ name: 'X', dir: this.gizmoBasisX },
-			{ name: 'Y', dir: this.gizmoBasisY },
-			{ name: 'Z', dir: this.gizmoBasisZ }
-		];
+	public get showsGizmo() {
+		return (
+			this.gizmoMode !== GIZMO_MODE.select &&
+			!this.fourViews &&
+			editor.selectionGroup.selectedGameObjects.length > 0
+		);
 	}
 
-	// Two unit vectors spanning the plane perpendicular to a world axis (used to
-	// sample the rotate rings, matching NativeViewport.lua's DrawArc bases).
-	private axisPerps(dir: THREE.Vector3): [THREE.Vector3, THREE.Vector3] {
-		const ref = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-		const u = new THREE.Vector3().crossVectors(dir, ref).normalize();
-		const v = new THREE.Vector3().crossVectors(dir, u).normalize();
-		return [u, v];
-	}
+	public beginGizmoDrag(e: MouseEvent, name: Axis, direction: THREE.Vector3): HandleDrag | null {
+		if (e.altKey || e.ctrlKey || !this.highlightingEnabled || this.miniBrushEnabled) return null;
+		if (editor.terrainBrush.active || editor.outlineEditor.takesPress) return null;
 
-	private readonly gizmoAxes: { name: 'X' | 'Y' | 'Z'; dir: THREE.Vector3 }[] = [
-		{ name: 'X', dir: new THREE.Vector3(1, 0, 0) },
-		{ name: 'Y', dir: new THREE.Vector3(0, 1, 0) },
-		{ name: 'Z', dir: new THREE.Vector3(0, 0, 1) }
-	];
-
-	// Pick the axis whose LINE (translate/scale: -0.5..+0.5) is under the cursor.
-	private axisLineHitTest(center: THREE.Vector3, g: number, mx: number, my: number) {
-		let best = null;
-		let bestDist = 9;
-		// The arrow heads begin at the ends of the lines.
-		const reach = (this.gizmoMode === GIZMO_MODE.translate ? 0.6 : 0.5) * g;
-		for (const a of this.currentAxes()) {
-			const tp = this.worldToScreen(center.clone().addScaledVector(a.dir, reach));
-			const tn = this.worldToScreen(center.clone().addScaledVector(a.dir, -reach));
-			const d = this.distToSegment(mx, my, tn.x, tn.y, tp.x, tp.y);
-			if (d < bestDist) {
-				bestDist = d;
-				best = a;
-			}
-		}
-		return best;
-	}
-
-	// Pick the axis whose RING (rotate: circle r0.5 perpendicular to the axis) is
-	// under the cursor.
-	private ringHitTest(center: THREE.Vector3, g: number, mx: number, my: number) {
-		let best = null;
-		let bestDist = 9;
-		for (const a of this.currentAxes()) {
-			const [u, v] = this.axisPerps(a.dir);
-			let prev: { x: number; y: number } | null = null;
-			for (let i = 0; i <= 32; i++) {
-				const ang = (i / 32) * Math.PI * 2;
-				const p = center
-					.clone()
-					.addScaledVector(u, Math.cos(ang) * 0.5 * g)
-					.addScaledVector(v, Math.sin(ang) * 0.5 * g);
-				const s = this.worldToScreen(p);
-				if (prev) {
-					const d = this.distToSegment(mx, my, prev.x, prev.y, s.x, s.y);
-					if (d < bestDist) {
-						bestDist = d;
-						best = a;
-					}
-				}
-				prev = s;
-			}
-		}
-		return best;
-	}
-
-	// Returns true if the click grabbed a gizmo handle (a drag has begun), so the
-	// caller skips the normal select/deselect. Handles translate/rotate/scale, all
-	// reusing the Inspector's selectionGroup path (onClientOnlyMove -> ...MoveEnd).
-	private tryBeginGizmoDrag(e: MouseEvent): boolean {
-		if (this.fourViews) return false;
+		const group = editor.selectionGroup;
 		const mode = this.gizmoMode;
-		if (mode !== GIZMO_MODE.translate && mode !== GIZMO_MODE.rotate && mode !== GIZMO_MODE.scale) {
-			return false;
-		}
-		const group = editor.selectionGroup;
-		if (group.selectedGameObjects.length === 0) return false;
+		const position = group.position.clone();
+		const rotation = group.quaternion.clone();
+		const scale = group.scale.clone();
+		const axis = direction.clone().transformDirection(this.gizmoMatrix());
 
-		group.updateMatrixWorld(true);
-		const center = new THREE.Vector3().setFromMatrixPosition(group.matrixWorld);
-		this.camera.updateMatrixWorld();
-		const g = this.gizmoWorldScale(center);
-		const mx = e.clientX;
-		const my = e.clientY;
-
-		// Scale: grabbing the centre box scales all three axes uniformly.
-		this.gizmoScaleUniform = false;
-		if (mode === GIZMO_MODE.scale) {
-			const cs = this.worldToScreen(center);
-			if (Math.hypot(mx - cs.x, my - cs.y) < 14) {
-				this.gizmoScaleUniform = true;
-			}
-		}
-
-		const best = this.gizmoScaleUniform
-			? { name: 'X' as const, dir: new THREE.Vector3(1, 0, 0) } // placeholder; unused for uniform
-			: mode === GIZMO_MODE.rotate
-			? this.ringHitTest(center, g, mx, my)
-			: this.axisLineHitTest(center, g, mx, my);
-		if (!best) return false;
-
-		if (mode === GIZMO_MODE.rotate || this.gizmoScaleUniform) {
-			// Rotate drag plane: parallel to the camera (normal towards the camera).
-			const normal = new THREE.Vector3().subVectors(this.camera.position, center).normalize();
-			this.gizmoDragPlane.setFromNormalAndCoplanarPoint(normal, center);
-		} else {
-			// Translate/scale drag plane: contains the axis, faces the camera.
-			const viewDir = new THREE.Vector3();
-			this.camera.getWorldDirection(viewDir);
-			const cross = new THREE.Vector3().crossVectors(best.dir, viewDir);
-			let normal = new THREE.Vector3().crossVectors(cross, best.dir);
-			if (normal.lengthSq() < 1e-6) normal = viewDir.clone();
-			normal.normalize();
-			this.gizmoDragPlane.setFromNormalAndCoplanarPoint(normal, center);
-		}
-
-		this.raycaster.setFromCamera(this.getMousePos(e) as any, this.camera);
-		const hit = new THREE.Vector3();
-		if (!this.raycaster.ray.intersectPlane(this.gizmoDragPlane, hit)) return false;
-
-		this.gizmoDragMode = mode === GIZMO_MODE.rotate ? 'rotate' : mode === GIZMO_MODE.scale ? 'scale' : 'translate';
-		this.gizmoDragDir = best.dir;
-		this.gizmoDragAxisName = best.name;
-		this.gizmoDragStartHit.copy(hit);
-		this.gizmoDragCenter0.copy(center);
-		this.gizmoQuatStart.copy(group.quaternion);
-		this.gizmoScaleStart.copy(group.scale);
-		this.gizmoDragStartMouseY = e.clientY;
+		const placing = mode === GIZMO_MODE.translate && name === 'middle' && e.shiftKey;
+		const controlsEnabled = this.cameraControls.enabled;
+		this.cameraControls.enabled = false;
+		this.isGizmoDragging = true;
 		window.vext.SendEvent('controlStart');
-		return true;
-	}
 
-	private updateGizmoDrag(e: MouseEvent) {
-		// Self-heal a dropped mouseup so the drag can't get stuck and eat later clicks.
-		if (e.buttons === 0) {
-			this.endGizmoDrag();
-			return;
-		}
-		this.raycaster.setFromCamera(this.getMousePos(e) as any, this.camera);
-		const hit = new THREE.Vector3();
-		if (!this.raycaster.ray.intersectPlane(this.gizmoDragPlane, hit)) return;
-		const group = editor.selectionGroup;
-		const dir = this.gizmoDragDir;
-		const snap = (value: number, step: number) => (e.ctrlKey ? Math.round(value / step) * step : value);
+		const update = (amount: number, event: MouseEvent) => {
+			const snap = (step: number) => (event.ctrlKey ? Math.round(amount / step) * step : amount);
 
-		if (this.gizmoDragMode === 'translate') {
-			const along = snap(hit.clone().sub(this.gizmoDragStartHit).dot(dir), 0.5);
-			const nc = this.gizmoDragCenter0.clone().addScaledVector(dir, along);
-			group.setPosition(nc.x, nc.y, nc.z);
-		} else if (this.gizmoDragMode === 'scale') {
-			group.scale.copy(this.gizmoScaleStart);
-			if (this.gizmoScaleUniform) {
-				// Centre box: uniform scale on all axes by VERTICAL mouse movement --
-				// drag up = bigger, drag down = smaller. Factor 1 at grab time.
-				const dy = this.gizmoDragStartMouseY - e.clientY; // up (smaller Y) => positive
-				group.scale.multiplyScalar(
-					Math.max(...this.gizmoScaleStart.toArray().map(leastScaleFactor), 1 + dy / 200)
-				);
-			} else {
-				// Per-axis: factor = (end . axis) / (start . axis), relative to centre.
-				const startProj = this.gizmoDragStartHit.clone().sub(this.gizmoDragCenter0).dot(dir);
-				const endProj = hit.clone().sub(this.gizmoDragCenter0).dot(dir);
-				const factor = Math.abs(startProj) > 1e-4 ? endProj / startProj : 1;
-				const axis = this.gizmoDragAxisName === 'X' ? 'x' : this.gizmoDragAxisName === 'Y' ? 'y' : 'z';
-				group.scale[axis] *= Math.max(leastScaleFactor(group.scale[axis]), factor);
+			if (placing) {
+				this.raycaster.setFromCamera(this.getMousePos(event), this.camera);
+				const hit = this.raycaster
+					.intersectObjects(this.scene.children, true)
+					.find(({ object }) => object instanceof THREE.Mesh && !isInSelection(object));
+				if (!hit) return;
+				group.position.copy(hit.point);
+			} else if (mode === GIZMO_MODE.translate) {
+				group.position.copy(position).addScaledVector(axis, snap(0.5));
+			} else if (mode === GIZMO_MODE.rotate) {
+				const angle = THREE.MathUtils.degToRad(snap(5));
+				group.quaternion.setFromAxisAngle(axis, angle).multiply(rotation).normalize();
+			} else if (mode === GIZMO_MODE.scale) {
+				group.scale.copy(scale);
+				if (name === 'middle') {
+					group.scale.multiplyScalar(Math.max(...scale.toArray().map(leastScaleFactor), amount));
+				} else {
+					const keys = { right: 'x', up: 'y', forward: 'z' } as const;
+					const key = keys[name as keyof typeof keys];
+					group.scale[key] *= Math.max(leastScaleFactor(scale[key]), amount);
+				}
 			}
 			group.onClientOnlyMove();
-		} else if (this.gizmoDragMode === 'rotate') {
-			// Linear screen-drag -> angle model, matching TransformControls exactly:
-			// angle = offset . (axis x eye) * (2 / dist(camera, centre)).
-			const offset = hit.clone().sub(this.gizmoDragStartHit);
-			const eye = new THREE.Vector3().subVectors(this.camera.position, this.gizmoDragCenter0).normalize();
-			const speed = 2 / this.camera.position.distanceTo(this.gizmoDragCenter0);
-			const tangent = new THREE.Vector3().crossVectors(dir, eye).normalize();
-			const angle = snap(offset.dot(tangent) * speed, THREE.MathUtils.degToRad(5));
-			const q = new THREE.Quaternion().setFromAxisAngle(dir, angle);
-			group.quaternion.copy(q).multiply(this.gizmoQuatStart).normalize();
-			group.onClientOnlyMove();
-		}
-		this.pushGizmoCenter();
-	}
+			this.pushGizmoCenter();
+		};
 
-	private endGizmoDrag() {
-		this.gizmoDragMode = null;
-		editor.selectionGroup.onClientOnlyMoveEnd();
-		window.vext.SendEvent('controlEnd');
-	}
-
-	public get isGizmoDragging(): boolean {
-		return this.gizmoDragMode !== null;
+		const end = (released: boolean) => {
+			this.isGizmoDragging = false;
+			this.cameraControls.enabled = controlsEnabled;
+			if (released) {
+				group.onClientOnlyMoveEnd();
+			} else {
+				group.position.copy(position);
+				group.quaternion.copy(rotation);
+				group.scale.copy(scale);
+				group.onClientOnlyMove();
+				this.pushGizmoCenter();
+			}
+			window.vext.SendEvent('controlEnd');
+		};
+		return { update, end };
 	}
 
 	// UE-style Ctrl+drag: axis from mouse buttons (LMB=X, RMB=Y, both=Z), amount from
@@ -1551,7 +1268,7 @@ export class THREEManager {
 		}
 		// By colour: LMB = red (X=0), RMB = blue (Z=2), both = green (Y=1).
 		const idx = b === 3 ? 1 : b === 2 ? 2 : 0;
-		const axis = (idx === 0 ? this.gizmoBasisX : idx === 1 ? this.gizmoBasisY : this.gizmoBasisZ).clone();
+		const axis = new THREE.Vector3().setFromMatrixColumn(this.gizmoMatrix(), idx);
 		const group = editor.selectionGroup;
 
 		// Project the axis into SCREEN space and move by the mouse displacement ALONG that

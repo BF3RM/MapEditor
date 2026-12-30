@@ -16,7 +16,6 @@ export class InputControls {
 		window.addEventListener('mousemove', this.onMouseMove.bind(this));
 		element.addEventListener('keyup', this.onKeyUp.bind(this));
 		element.addEventListener('mousemove', this.onCanvasMouseMove.bind(this));
-		element.addEventListener('mouseup', this.onMouseUp.bind(this));
 		element.addEventListener('mousedown', this.onMouseDown.bind(this));
 	}
 
@@ -52,13 +51,6 @@ export class InputControls {
 		}
 
 		editor.threeManager.onMouseDown(selectionEnabled, multiSelection, InputControls.getMousePos(e));
-	}
-
-	onMouseUp(e: MouseEvent) {
-		const scope = this;
-		if (e.button === 0) {
-			editor.threeManager.enableCameraControls();
-		}
 	}
 
 	prevX = 0;

@@ -139,10 +139,7 @@ function MapEditorClient:RegisterEvents()
 	Events:Subscribe('MapEditor:SetSelection', self, self.OnSetSelection)
 	Events:Subscribe('MapEditor:SetSelectedParts', self, self.OnSetSelectedParts)
 	Events:Subscribe('MapEditor:BoxReport', self, self.OnBoxReport)
-	Events:Subscribe('MapEditor:SetGizmoMode', self, self.OnSetGizmoMode)
-	Events:Subscribe('MapEditor:SetWorldSpace', self, self.OnSetWorldSpace)
 	Events:Subscribe('MapEditor:SetGizmoCenter', self, self.OnSetGizmoCenter)
-	Events:Subscribe('MapEditor:SetGizmoBasis', self, self.OnSetGizmoBasis)
 	Events:Subscribe('MapEditor:SetOverlaySettings', self, self.OnSetOverlaySettings)
 	Events:Subscribe('MapEditor:SetLevelView', self, self.OnSetLevelView)
 	Events:Subscribe('MapEditor:SetLevelCovers', self, self.OnSetLevelCovers)
@@ -333,32 +330,12 @@ function MapEditorClient:OnSetSelectedParts(p_Json)
 end
 
 ---@param p_Json string
-function MapEditorClient:OnSetGizmoMode(p_Json)
-	local s_Ok, s_Mode = pcall(function() return json.decode(p_Json) end)
-	m_NativeViewport:SetGizmoMode((s_Ok and type(s_Mode) == 'string') and s_Mode or 'select')
-end
-
----@param p_Json string
-function MapEditorClient:OnSetWorldSpace(p_Json)
-	local s_Ok, s_Space = pcall(function() return json.decode(p_Json) end)
-	m_NativeViewport:SetWorldSpace((s_Ok and type(s_Space) == 'string') and s_Space or 'world')
-end
-
----@param p_Json string
 function MapEditorClient:OnSetGizmoCenter(p_Json)
 	local s_Ok, s_List = pcall(function() return json.decode(p_Json) end)
 	m_NativeViewport:SetGizmoCenter((s_Ok and type(s_List) == 'table') and s_List or nil)
 end
 
----@param p_Json string
-function MapEditorClient:OnSetGizmoBasis(p_Json)
-	local s_Ok, s_List = pcall(function() return json.decode(p_Json) end)
-	if s_Ok and type(s_List) == 'table' then
-		m_NativeViewport:SetGizmoBasis(s_List)
-	end
-end
-
----Overlay/gizmo visibility toggles from the viewport header (GH #395).
+---Overlay visibility toggles from the viewport header (GH #395).
 ---@param p_Json string
 function MapEditorClient:OnSetOverlaySettings(p_Json)
 	local s_Ok, s_Settings = pcall(function() return json.decode(p_Json) end)

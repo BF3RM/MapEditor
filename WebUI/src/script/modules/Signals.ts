@@ -67,6 +67,7 @@ export const signals = {
 	/** Shows the window of the last build. */
 	buildShowRequested: new Signal<() => void>(),
 
+	gizmoChanged: new Signal(),
 	gizmoModeChanged: new Signal<(mode: GIZMO_MODE) => void>(),
 	worldSpaceChanged: new Signal<(mode: WORLD_SPACE) => void>(),
 	objectChanged: new Signal<(gameObject: GameObject, field: string, value: any) => void>(),

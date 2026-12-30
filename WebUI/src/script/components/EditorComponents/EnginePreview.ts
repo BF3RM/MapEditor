@@ -1,4 +1,6 @@
 import { Component, Vue, Watch } from 'vue-property-decorator';
+import { Vector3 } from 'three';
+import type { Matrix4 } from 'three';
 import { on } from '@/script/modules/VEXT';
 
 export interface PreviewReply {
@@ -61,10 +63,18 @@ export function focalLength(camera: PreviewCameraView, height: number) {
 	return height / 2 / Math.tan(camera.fov / 2);
 }
 
-// Where a point of the models' space is in the view, in pixels. depth is in metres, and not above 0 behind the camera.
-export function projectPoint(camera: PreviewCameraView, width: number, height: number, point: PreviewMarker['at']) {
+// Where a point is in the view, in pixels. It is in the models' space, or in another space with its place in that one.
+// depth is in metres, and not above 0 behind the camera.
+export function projectPoint(
+	camera: PreviewCameraView,
+	width: number,
+	height: number,
+	point: PreviewMarker['at'],
+	space?: Matrix4 | null
+) {
 	const { left, up, forward, trans } = camera;
-	const [x, y, z] = [point.x - trans.x, point.y - trans.y, point.z - trans.z];
+	const at = space ? new Vector3(point.x, point.y, point.z).applyMatrix4(space) : point;
+	const [x, y, z] = [at.x - trans.x, at.y - trans.y, at.z - trans.z];
 	const along = (axis: PreviewMarker['at']) => x * axis.x + y * axis.y + z * axis.z;
 	// The camera looks along -forward, with left to the right of the view.
 	const depth = -along(forward);

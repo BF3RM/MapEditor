@@ -36,7 +36,7 @@ export const overLevel: DirectiveOptions = {
 	}
 };
 
-/** Reads the place of the Level panel's body. The game draws boxes and handles only there. */
+/** Reads the place of the Level panel's body. The game draws boxes only there. */
 export function readLevelView(body: HTMLElement) {
 	if (body.getBoundingClientRect().width === 0) return;
 
