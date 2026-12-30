@@ -9,6 +9,7 @@
 				<span id="standalone-tools" class="standalone-tools" />
 				<span id="standalone-progress-slot" class="standalone-progress-slot" />
 				<span class="viewport-button" :class="{ open: showStats }" @click="showStats = !showStats">Stats</span>
+				<ToolSettingsMenu />
 				<!-- Overlay visibility menu (GH #395). Markers are drawn natively every frame by
 				     NativeViewport; without an off switch a level full of them sits permanently
 				     between you and the geometry you are placing them against. -->
@@ -64,6 +65,7 @@
 <script lang="ts">
 import { Component, Prop, Watch } from 'vue-property-decorator';
 import EditorComponent from './EditorComponent.vue';
+import ToolSettingsMenu from './ToolSettingsMenu.vue';
 import { signals } from '@/script/modules/Signals';
 import { dialogs } from '@/script/modules/Dialogs';
 import { readLevelView } from '@/script/modules/LevelView';
@@ -80,6 +82,7 @@ interface OverlaySettings {
 	selection: boolean;
 	collision: boolean;
 	highlight: boolean;
+	reach: boolean;
 	symbols: boolean;
 	scenery: boolean;
 	others: boolean;
@@ -91,13 +94,14 @@ const DEFAULTS: OverlaySettings = {
 	selection: true,
 	collision: false,
 	highlight: true,
+	reach: true,
 	symbols: true,
 	scenery: false,
 	others: true,
 	maxDistance: 0
 };
 
-@Component({ components: { EditorComponent } })
+@Component({ components: { EditorComponent, ToolSettingsMenu } })
 export default class ViewportComponent extends EditorComponent {
 	@Prop({ default: true }) readonly visible!: boolean;
 	private menuOpen = false;
@@ -113,6 +117,7 @@ export default class ViewportComponent extends EditorComponent {
 			hint: 'What vehicles and objects collide with. It can differ for soldiers and bullets.'
 		},
 		{ key: 'highlight', label: 'Hover highlight' },
+		{ key: 'reach', label: 'Reach of lights, cameras' },
 		{ key: 'symbols', label: 'Symbols' },
 		{ key: 'scenery', label: 'Lights, sounds of the level' },
 		{ key: 'others', label: 'Other authors' }
