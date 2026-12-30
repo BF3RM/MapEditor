@@ -70,6 +70,7 @@ export default class OpenFile extends Vue {
 <style lang="scss" scoped>
 @import './controls';
 .open-file.button {
+	font-size: 13px;
 	padding: 0 6px;
 }
 .open-file:disabled {
