@@ -28,6 +28,8 @@ local EbxEdits = require '__shared/EbxEdits'
 -- MapEditor's client replaces this global with a class of its own after it loads this file.
 local UIManager = UIManager
 
+-- The build's data, and what of it is in effect in the current game mode (SelectProject).
+local project
 local data
 local map
 local mode
@@ -1010,7 +1012,7 @@ Events:Subscribe('Level:Destroy', function()
 end)
 
 local function OnShowWater()
-	if levelName and not ProjectLevel.ShowWater(data.water) then
+	if levelName and data.water and not ProjectLevel.ShowWater(data.water) then
 		print('Could not find the water')
 	end
 end
@@ -1161,11 +1163,13 @@ local function ApplyEdits(p_Partition, p_Records)
 	end
 end
 
--- Gives each end of a connection that names a placed object ({ object = id }) the reference that the build made for it.
+-- Gives each end of a connection that names a placed object ({ object = id }) the reference that the build made for it. One
+-- with mode = true loads with the game mode.
 local function FindPlacedEnds(p_Element)
 	for _, field in pairs(p_Element.fields) do
 		if type(field.value) == 'table' and field.value.object then
-			field.value = { partition = data.world.partition, instance = data.world.objects[field.value.object] }
+			local world = field.value.mode and data.world.mode or data.world
+			field.value = { partition = world.partition, instance = world.objects[field.value.object] }
 		end
 	end
 end
@@ -1184,8 +1188,21 @@ local function ApplyLevelRecords()
 	end
 end
 
-local function IsProjectLevel(p_Name, p_GameMode)
-	return (not map or p_Name:gsub('.*/', ''):lower() == map) and (not mode or p_GameMode:lower() == mode)
+-- Sets data to what the project has for a level and game mode. Returns if there is anything.
+local function SelectProject(p_Name, p_GameMode)
+	data = project
+	if map and p_Name:gsub('.*/', ''):lower() ~= map then return false end
+
+	if mode and p_GameMode:lower() ~= mode then
+		local rules = project.world and project.world.rules
+		if not rules or not rules[p_GameMode:lower()] then return false end
+
+		-- Borders and score rules, whose pictures are in the main bundle. All else belongs to the mode of the project.
+		data = { superbundle = project.superbundle, bundle = project.bundle, world = { rules = rules }, vanilla = {}, objects = {} }
+	end
+
+	dependencies = data.dependencies or { superBundles = {}, before = {}, after = {}, registries = {} }
+	return true
 end
 
 -- The full detail of the models and textures of each expansion pack. The game mounts one of these superbundles only for the
@@ -1218,6 +1235,19 @@ local function ApplyLoadedPartitions()
 	end
 end
 
+-- Lists the edits of the project and those that ready-made objects need in this game mode, by partition.
+local function ListEdits(p_GameMode)
+	local rules = data.world and data.world.rules
+	edits = {}
+	for _, records in ipairs({ data.edits or {}, rules and rules[p_GameMode:lower()] or {} }) do
+		for _, record in ipairs(records) do
+			local partitionGuid = record.target.partition:lower()
+			edits[partitionGuid] = edits[partitionGuid] or {}
+			table.insert(edits[partitionGuid], record)
+		end
+	end
+end
+
 local function OnLoadResources(name, gameMode)
 	RevertArrayEdits()
 	waiting = {}
@@ -1226,8 +1256,9 @@ local function OnLoadResources(name, gameMode)
 	inserted = false
 	subWorldInserted = false
 	levelName = nil
-	if IsProjectLevel(name, gameMode) then
+	if SelectProject(name, gameMode) then
 		levelName = name:lower()
+		ListEdits(gameMode)
 		for _, superBundle in ipairs(dependencies.superBundles) do
 			ResourceManager:MountSuperBundle(superBundle)
 		end
@@ -1647,7 +1678,7 @@ local function Patch(p_World, p_Added, p_Blueprints, p_Level)
 	local registry = RegistryContainer(p_World.registryContainer)
 	registry:MakeWritable()
 
-	for _, reference in ipairs(p_Blueprints) do
+	local function Register(reference)
 		local blueprint = Find(reference)
 		if blueprint then
 			registry.blueprintRegistry:add(Blueprint(blueprint))
@@ -1660,6 +1691,15 @@ local function Patch(p_World, p_Added, p_Blueprints, p_Level)
 		else
 			print('Could not find the project blueprint ' .. reference.InstanceGuid)
 		end
+	end
+
+	for _, reference in ipairs(p_Blueprints) do
+		Register(reference)
+	end
+
+	-- What Rime made of the ready-made objects.
+	for _, reference in ipairs(p_Added and p_Added.prefabs or {}) do
+		Register({ PartitionGuid = reference.partition, InstanceGuid = reference.instance })
 	end
 
 	-- Indices above the world's own objects.
@@ -1979,19 +2019,12 @@ function ProjectLevel.Start(p_Data)
 		ProjectLevel.AddLevel(p_Data.level)
 	end
 
+	project = p_Data
 	data = p_Data
 	map = data.map and data.map:lower()
 	mode = data.mode and data.mode:lower()
-	dependencies = data.dependencies or { superBundles = {}, before = {}, after = {}, registries = {} }
 
 	materials = {}
-
-	edits = {}
-	for _, record in ipairs(data.edits or {}) do
-		local partitionGuid = record.target.partition:lower()
-		edits[partitionGuid] = edits[partitionGuid] or {}
-		table.insert(edits[partitionGuid], record)
-	end
 
 	bundleHook = Hooks:Install('ResourceManager:LoadBundles', ProjectLevel.BUNDLES_PRIORITY, OnLoadBundles)
 	subscriptions = {
@@ -2004,7 +2037,7 @@ function ProjectLevel.Start(p_Data)
 
 	if data.water then
 		waterHook = Hooks:Install('EntityFactory:Create', 100, function(p_Hook, p_Data)
-			if p_Data:Is('WaterEntityData') then
+			if data.water and p_Data:Is('WaterEntityData') then
 				ProjectLevel.AddLevelWater(p_Data, p_Hook:Call())
 			end
 		end)
@@ -2048,6 +2081,7 @@ function ProjectLevel.Stop()
 	ProjectLevel.SetImpacts({})
 	ProjectLevel.SetSeatNumbers({})
 
+	project = nil
 	data = nil
 	levelName = nil
 	inserted = false
@@ -2110,11 +2144,12 @@ end)
 Events:Subscribe('Extension:Loaded', function()
 	local level = data and SharedUtils:GetLevelName()
 	-- A client that joins loads the scripts in the loading screen, before the level of the server.
-	if level and level ~= 'Levels/Web_Loading/Web_Loading' and IsProjectLevel(level, SharedUtils:GetCurrentGameMode()) then
+	if level and level ~= 'Levels/Web_Loading/Web_Loading' and SelectProject(level, SharedUtils:GetCurrentGameMode()) then
 		local primary = ResourceManager:SearchForDataContainer(level)
 		levelName = level:lower()
 		levelGuids = { partition = primary.partitionGuid, instance = primary.instanceGuid }
 		patched = true
+		ListEdits(SharedUtils:GetCurrentGameMode())
 		ApplyLoadedPartitions()
 		ApplyLevelRecords()
 		UseSeatPoses(data.seatPoses or {})
