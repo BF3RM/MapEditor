@@ -656,7 +656,10 @@ function ClientTransactionManager:CreateCommandActionResultsRecursively(p_GameOb
 
 	if p_GameObject.children then
 		for _, s_ChildGameObject in pairs(p_GameObject.children) do
-			self:CreateCommandActionResultsRecursively(s_ChildGameObject)
+			-- The page has no deleted objects. One can be here: an undeleted object keeps the parts deleted before it.
+			if not s_ChildGameObject.isDeleted then
+				self:CreateCommandActionResultsRecursively(s_ChildGameObject)
+			end
 		end
 	end
 
