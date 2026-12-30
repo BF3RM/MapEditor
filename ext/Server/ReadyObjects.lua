@@ -9,6 +9,8 @@
 ---waterId is the water of LevelWater that a water object made.
 ReadyObjects = class 'ReadyObjects'
 
+local AssetFactory = require '__shared/Modules/AssetFactory'
+local BuildLevel = require 'BuildLevel'
 local ASSETS = require 'ReadyAssets'
 local EbxEdits = require '__shared/EbxEdits'
 
@@ -22,6 +24,7 @@ local DEFAULTS = {
 		empty = true, value = 1, icon = 50
 	},
 	base = { team = 'us', stage = '1', enemies = true, time = 10, radius = 40 },
+	station = { stage = '1', letter = 'A', arm = 2.5, defuse = 5 },
 	score = { us = 300, ru = 250, lives = 75, lives2 = 20, kills = 100, kills2 = 50 },
 	border = { team = 'any', stage = '1', time = 10, height = 0 },
 	water = {},
@@ -60,6 +63,7 @@ end
 
 -- What each type can start, and what a connection can make it do. ReadyDefinitions.ts has the texts.
 local OUTPUTS = {
+	station = { 'armed', 'defused', 'destroyed' },
 	vehicle = { 'entered' }, gun = { 'entered' }, flag = { 'taken', 'lost' },
 	trigger = { 'enter', 'leave' }, switch = { 'use' }, door = { 'open' },
 	target = { 'fall' }, explosive = { 'break' }
@@ -164,7 +168,7 @@ local CHOICES = {
 }
 
 -- New ones belong to the open game mode only, all others to every mode of the map.
-local ONE_MODE = { spawn = true, vehicle = true, gun = true, flag = true, base = true, score = true }
+local ONE_MODE = { spawn = true, vehicle = true, gun = true, flag = true, base = true, station = true, score = true }
 -- What a flag or base can have.
 local CAN_JOIN = { spawn = true, vehicle = true, gun = true }
 
@@ -183,6 +187,10 @@ local BASE_SPAWN_DISTANCE = 9
 local SPAWN_GAP = 1.5
 local SPAWN_FLAGS = RayCastFlags.DontCheckCharacter | RayCastFlags.DontCheckRagdoll | RayCastFlags.DontCheckPhantoms
 
+-- The field of a Rush sub-world for the number of its stages.
+local BASE_COUNT = AssetFactory.NameHash('BaseCount')
+
+local NO_STATION = 'All stations in use.'
 local NO_LETTER = 'A map has seven flags at most.'
 local CHANGED = 'Someone else changed these objects.'
 
@@ -199,6 +207,7 @@ end
 
 ---The objects of the last level go. Those of a project come a moment later (ProjectManager:RestoreOntoLevel).
 function ReadyObjects:OnLevelLoaded()
+	self.m_LevelStages = nil
 	self.m_Objects = {}
 end
 
@@ -249,6 +258,10 @@ local function ById(p_Objects)
 	return s_ById
 end
 
+local function IsRush(p_Mode)
+	return p_Mode == 'RushLarge0' or p_Mode == 'SquadRush0'
+end
+
 local function IsInMode(p_Object)
 	return Has(p_Object.modes, ProjectManager.m_GameMode)
 end
@@ -272,11 +285,48 @@ local function Modes()
 	-- Nil for a map that a mod brings.
 	local s_Map = Maps[ProjectManager.m_MapName]
 
-	for _, l_Mode in ipairs(s_Map and s_Map.GameModes or {}) do
+	if s_Map == nil then
+		return { ProjectManager.m_GameMode }
+	end
+
+	for _, l_Mode in ipairs(s_Map.GameModes) do
 		table.insert(s_Modes, l_Mode.GameModeName)
 	end
 
 	return s_Modes
+end
+
+---Whether an object is in all of these modes and has to be in a new one too. A new spawn, vehicle or gun has just the open
+---mode, so on a map with one mode that does not mean all modes.
+local function IsForAllModes(p_Object, p_Modes)
+	if ONE_MODE[p_Object.type] and (not CAN_JOIN[p_Object.type] or p_Object.parent ~= nil or #p_Modes == 1) then
+		return false
+	end
+
+	for _, l_Mode in ipairs(p_Modes) do
+		if not Has(p_Object.modes, l_Mode) then
+			return false
+		end
+	end
+
+	return true
+end
+
+---Gives the new modes of a map to the objects that are in all of its old ones.
+function ReadyObjects:ChangeModes(p_Old, p_New)
+	local s_Objects = Copy(self.m_Objects)
+
+	for _, l_Object in ipairs(s_Objects) do
+		if IsForAllModes(l_Object, p_Old) then
+			for _, l_Mode in ipairs(p_New) do
+				if not Has(l_Object.modes, l_Mode) then
+					table.insert(l_Object.modes, l_Mode)
+				end
+			end
+		end
+	end
+
+	self.m_Objects = s_Objects
 end
 
 ---The name of the asset that an object uses, or nil.
@@ -375,6 +425,83 @@ local function FreeLetter(p_Objects)
 	return nil
 end
 
+---The number of stages that the level itself has in the open mode, 0 for a new map.
+local function StageCount()
+	if not IsRush(ProjectManager.m_GameMode) or MapProject:IsLoaded() then
+		return 0
+	end
+
+	local s_Worlds = { LevelData(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())) }
+
+	for _, l_World in ipairs(s_Worlds) do
+		for _, l_Child in ipairs(BuildLevel.SubWorldsIn(l_World)) do
+			table.insert(s_Worlds, l_Child)
+
+			for _, l_Field in ipairs(l_Child.descriptor and l_Child.descriptor.fields or {}) do
+				if l_Field.id == BASE_COUNT then
+					return tonumber(l_Field.value:match('^Int32 (%d+)$')) or 0
+				end
+			end
+		end
+	end
+
+	return 0
+end
+
+---The same, without a search each time.
+local function LevelStages()
+	if ReadyObjects.m_LevelStages == nil then
+		ReadyObjects.m_LevelStages = StageCount()
+	end
+
+	return ReadyObjects.m_LevelStages
+end
+
+---The first stage and letter that no station has in any of the modes, such as "5 A", or nil. Those after the last stage of
+---the level come first.
+local function FreeStation(p_Objects, p_Modes)
+	local s_Used = {}
+
+	for _, l_Object in ipairs(p_Objects) do
+		if l_Object.type == 'station' then
+			for _, l_Mode in ipairs(p_Modes) do
+				if Has(l_Object.modes, l_Mode) then
+					s_Used[l_Object.v.stage .. ' ' .. l_Object.v.letter] = true
+				end
+			end
+		end
+	end
+
+	local s_Letters = Has(p_Modes, 'SquadRush0') and { 'A' } or { 'A', 'B' }
+
+	for i = 1, 5 do
+		local s_Stage = (LevelStages() + i - 1) % 5 + 1
+
+		for _, l_Letter in ipairs(s_Letters) do
+			local s_Name = s_Stage .. ' ' .. l_Letter
+
+			if not s_Used[s_Name] then
+				return s_Name
+			end
+		end
+	end
+
+	return nil
+end
+
+---Gives a station a free stage and letter.
+---@return boolean whether there was one
+local function AssignStation(p_Objects, p_Object)
+	local s_Name = FreeStation(p_Objects, p_Object.modes)
+
+	if s_Name == nil then
+		return false
+	end
+
+	p_Object.v.stage, p_Object.v.letter = s_Name:match('(%d) (%a)')
+	return true
+end
+
 ---The flag or base of the open mode that an object at this place joins: the nearest one, or the selected one also when it
 ---is farther away.
 local function NearestSet(p_Objects, p_X, p_Z, p_Selected)
@@ -450,6 +577,76 @@ local function LinkProblem(p_Object, p_ById)
 
 	if not s_HasTarget and (p_Object.type == 'trigger' or p_Object.type == 'switch') then
 		return 'Nothing is connected in this mode.', 'Connect', 'connect'
+	end
+end
+
+---What is missing of the two teams: p_None without both, else p_One with the name of the team.
+local function MissingTeams(p_Missing, p_Us, p_Ru, p_None, p_One)
+	if not p_Us and not p_Ru then
+		table.insert(p_Missing, p_None)
+	elseif not p_Us or not p_Ru then
+		table.insert(p_Missing, p_One:format(p_Us and 'RU' or 'US'))
+	end
+end
+
+---What is wrong with the stations of Rush, and what the added stages do not have.
+---@param p_Add fun(p_Object: table|nil, p_Text: string, p_Fix: string|nil, p_Action: string|nil)
+local function StageProblems(p_Objects, p_Add)
+	local s_IsSquad = ProjectManager.m_GameMode == 'SquadRush0'
+	-- Stations by stage and letter, the others by stage and team.
+	local s_Stations, s_Bases, s_Borders = {}, {}, {}
+	local s_LastStage = 0
+
+	for _, l_Object in ipairs(p_Objects) do
+		if IsInMode(l_Object) then
+			if l_Object.type == 'base' then
+				s_Bases[l_Object.v.stage .. l_Object.v.team] = true
+			elseif l_Object.type == 'border' then
+				s_Borders[l_Object.v.stage .. l_Object.v.team] = true
+			elseif l_Object.type == 'station' then
+				local s_Key = l_Object.v.stage .. ' ' .. l_Object.v.letter
+				local s_Free = FreeStation(p_Objects, l_Object.modes)
+
+				if s_IsSquad and l_Object.v.letter == 'B' then
+					p_Add(l_Object, 'Squad Rush uses only A.', s_Free and 'Use ' .. s_Free, 'station')
+				elseif s_Stations[s_Key] then
+					p_Add(l_Object, 'Another station uses ' .. s_Key .. '.', s_Free and 'Use ' .. s_Free, 'station')
+				end
+
+				s_Stations[s_Key] = l_Object
+				s_LastStage = math.max(s_LastStage, tonumber(l_Object.v.stage))
+			end
+		end
+	end
+
+	for l_Stage = LevelStages() + 1, s_LastStage do
+		local s_A, s_B = s_Stations[l_Stage .. ' A'], s_Stations[l_Stage .. ' B']
+		local s_Missing = {}
+
+		if s_A == nil and s_B == nil then
+			table.insert(s_Missing, 'a station')
+		elseif s_A == nil then
+			table.insert(s_Missing, 'station A')
+		elseif s_B == nil and not s_IsSquad then
+			table.insert(s_Missing, 'station B')
+		end
+
+		-- A new map brings bases and borders for each stage.
+		if not MapProject:IsLoaded() then
+			MissingTeams(s_Missing, s_Bases[l_Stage .. 'us'], s_Bases[l_Stage .. 'ru'],
+				'a base with spawns for each team', 'a %s base with spawns')
+
+			if not s_Borders[l_Stage .. 'any'] then
+				MissingTeams(s_Missing, s_Borders[l_Stage .. 'us'], s_Borders[l_Stage .. 'ru'],
+					'a border for each team', 'a border for %s')
+			end
+		end
+
+		if #s_Missing > 0 then
+			local s_Last = table.remove(s_Missing)
+			local s_Others = #s_Missing > 0 and table.concat(s_Missing, ', ') .. ' and ' or ''
+			p_Add(s_A or s_B, 'Stage ' .. l_Stage .. ' needs ' .. s_Others .. s_Last .. '.')
+		end
 	end
 end
 
@@ -538,6 +735,8 @@ local function Problems(p_Objects)
 		end
 	end
 
+	StageProblems(p_Objects, Add)
+
 	for _, l_Team in ipairs({ 'us', 'ru' }) do
 		if s_HasFlag and not s_Bases[l_Team] then
 			Add(nil, l_Team:upper() .. ' has no base.')
@@ -550,9 +749,14 @@ end
 function ReadyObjects:Read()
 	local s_Modes = Modes()
 	local s_ModeNames = {}
+	local s_NextStation = ''
+
+	if IsRush(ProjectManager.m_GameMode) then
+		s_NextStation = FreeStation(self.m_Objects, { ProjectManager.m_GameMode }) or ''
+	end
 
 	for _, l_Mode in ipairs(s_Modes) do
-		s_ModeNames[l_Mode] = GameModes[l_Mode] and GameModes[l_Mode].DisplayName
+		s_ModeNames[l_Mode] = GameModes[l_Mode] and GameModes[l_Mode].DisplayName or l_Mode
 	end
 
 	local s_Objects = {}
@@ -563,6 +767,9 @@ function ReadyObjects:Read()
 		if IsDeploymentCamera(l_Object) and IsInMode(l_Object) and TeamsShareView() then
 			s_Objects[i] = Copy(l_Object)
 			s_Objects[i].hint = 'Both teams share this view in this mode.'
+		elseif l_Object.type == 'station' and IsInMode(l_Object) and tonumber(l_Object.v.stage) <= LevelStages() then
+			s_Objects[i] = Copy(l_Object)
+			s_Objects[i].hint = 'Replaces station ' .. l_Object.v.stage .. ' ' .. l_Object.v.letter .. ' of this map.'
 		end
 	end
 
@@ -572,6 +779,7 @@ function ReadyObjects:Read()
 		modeNames = s_ModeNames,
 		objects = s_Objects,
 		problems = Problems(self.m_Objects),
+		nextStation = s_NextStation,
 		nextLetter = FreeLetter(self.m_Objects) or '',
 		pictures = Pictures()
 	}
@@ -611,6 +819,9 @@ end
 local function SetName(p_Objects, p_Object)
 	if p_Object.type == 'flag' then
 		p_Object.name = 'Flag ' .. p_Object.v.letter
+		return
+	elseif p_Object.type == 'station' then
+		p_Object.name = 'Rush ' .. p_Object.v.stage .. ' ' .. p_Object.v.letter
 		return
 	end
 
@@ -777,7 +988,13 @@ local function Place(p_Objects, p_Args)
 	local s_Object = { type = s_Type, v = Copy(DEFAULTS[s_Type]), x = p_Args.x or 0, y = p_Args.y or 0, z = p_Args.z or 0,
 		rot = Direction(p_Args.rot or 0), modes = ONE_MODE[s_Type] and { ProjectManager.m_GameMode } or Copy(Modes()) }
 
-	if s_Type == 'flag' then
+	if s_Type == 'station' then
+		if not IsRush(ProjectManager.m_GameMode) then
+			return nil, 'Open Rush or Squad Rush to place a station.'
+		elseif not AssignStation(p_Objects, s_Object) then
+			return nil, NO_STATION
+		end
+	elseif s_Type == 'flag' then
 		s_Object.v.letter = FreeLetter(p_Objects)
 
 		if s_Object.v.letter == nil then
@@ -870,7 +1087,9 @@ local function CopySet(p_Objects, p_Object, p_To)
 
 	local s_Copy = Copy(p_Object)
 
-	if s_Copy.type == 'flag' then
+	if s_Copy.type == 'station' and not AssignStation(p_Objects, s_Copy) then
+		return nil, NO_STATION
+	elseif s_Copy.type == 'flag' then
 		s_Copy.v.letter = FreeLetter(p_Objects)
 
 		if s_Copy.v.letter == nil then
@@ -927,6 +1146,26 @@ local function Change(p_Objects, p_Object, p_Args)
 
 	if p_Args.modes ~= nil and #p_Args.modes == 0 then
 		return nil, 'Choose at least one mode.'
+	elseif p_Object.type == 'station' then
+		if s_Values.stage ~= nil and not tostring(s_Values.stage):match('^[1-5]$') then
+			return nil, 'Choose a stage from 1 to 5.'
+		elseif s_Values.letter ~= nil and s_Values.letter ~= 'A' and s_Values.letter ~= 'B' then
+			return nil, 'Choose A or B.'
+		end
+
+		for _, l_Key in ipairs({ 'arm', 'defuse' }) do
+			local s_Time = s_Values[l_Key]
+
+			if s_Time ~= nil and (type(s_Time) ~= 'number' or s_Time < 0.1 or s_Time > 60) then
+				return nil, 'Choose a time from 0.1 to 60 seconds.'
+			end
+		end
+
+		for _, l_Mode in ipairs(p_Args.modes or {}) do
+			if not IsRush(l_Mode) then
+				return nil, 'Choose Rush or Squad Rush.'
+			end
+		end
 	elseif s_Values.letter ~= nil and not s_Values.letter:match('^[A-G]$') then
 		return nil, 'Choose a letter from A to G.'
 	elseif p_Object.type == 'score' and p_Args.modes ~= nil then
@@ -957,7 +1196,9 @@ local function Change(p_Objects, p_Object, p_Args)
 	p_Object.points = p_Args.points or p_Object.points
 	p_Object.modes = p_Args.modes or p_Object.modes
 
-	if HasSet(p_Object) and (s_Values.letter ~= nil or s_Values.team ~= nil) then
+	if p_Object.type == 'station' and (s_Values.stage ~= nil or s_Values.letter ~= nil) then
+		SetName(p_Objects, p_Object)
+	elseif HasSet(p_Object) and (s_Values.letter ~= nil or s_Values.team ~= nil) then
 		SetName(p_Objects, p_Object)
 	elseif p_Object.type == 'water' then
 		p_Object.v.height = s_Values.height or p_Object.y
@@ -992,6 +1233,9 @@ local function Fix(p_Objects, p_Object, p_Action)
 		return nil, 'This problem has already changed.'
 	elseif p_Action == 'spawns' then
 		AddSpawns(p_Objects, p_Object)
+	elseif p_Action == 'station' then
+		AssignStation(p_Objects, p_Object)
+		SetName(p_Objects, p_Object)
 	elseif p_Action == 'letter' then
 		p_Object.v.letter = FreeLetter(p_Objects)
 		SetName(p_Objects, p_Object)
@@ -1174,7 +1418,7 @@ end
 ---@param p_IsNew boolean the border takes the time of the others instead
 local function ShareRushTime(p_Objects, p_Border, p_IsNew)
 	for _, l_Mode in ipairs(p_Border.modes) do
-		if l_Mode:find('Rush') then
+		if IsRush(l_Mode) then
 			local s_Objects = {}
 			local s_Team = p_Border.v.team
 
@@ -1304,7 +1548,8 @@ function ReadyObjects.SplitByMode(p_Objects, p_ModeCount)
 	end
 
 	for _, l_Object in ipairs(p_Objects) do
-		if HasSet(l_Object) or IsForSets(l_Object) or l_Object.parent ~= nil or #l_Object.modes < p_ModeCount then
+		if HasSet(l_Object) or l_Object.type == 'station' or IsForSets(l_Object) or
+			l_Object.parent ~= nil or #l_Object.modes < p_ModeCount then
 			LoadWithMode(l_Object.id)
 		end
 	end

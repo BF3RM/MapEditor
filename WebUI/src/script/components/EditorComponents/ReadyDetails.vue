@@ -1,181 +1,191 @@
 <template>
 	<div class="details">
-		<div class="row heading">
+		<div class="row heading" :class="{ muted: !active }">
 			<img class="icon" :src="readyIcon(item.type)" />
 			<input
+				v-if="active"
 				:value="item.name"
 				@change="edit({ name: $event.target.value })"
 				@keydown.enter="$event.target.blur()"
 			/>
+			<span v-else>{{ item.name }}</span>
 		</div>
-		<div class="hint">{{ definition.text }}</div>
-		<div v-for="(problem, i) in problems" :key="i" class="row problem">
-			<span class="grow">{{ problem.text }}</span>
-			<div v-if="problem.action" class="button" @click="repair(item.id, problem.action)">
-				{{ problem.fix }}
+		<div v-if="!active" class="row">
+			<span class="grow">Not in {{ modeName(ready.mode) }}</span>
+			<div v-if="otherMode" class="button" @click="openReadyMode(otherMode)">
+				Open {{ modeName(otherMode) }}
 			</div>
 		</div>
-		<div class="hint">{{ item.type === 'water' ? 'Shows at once' : 'Shows in a Test Build' }}</div>
-
-		<template v-if="hasPlace">
-			<div class="section" @click="showTransform = !showTransform">
-				<span class="fx-caret" :class="{ open: showTransform }"></span>Transform
-			</div>
-			<template v-if="showTransform">
-				<div class="row">
-					<div class="label">Position</div>
-					<NumberInput
-						v-for="axis in ['x', 'y', 'z']"
-						:key="axis"
-						class="grow"
-						:value="item[axis]"
-						:step="0.1"
-						:title="axis.toUpperCase()"
-						@commit="edit({ [axis]: $event })"
-					/>
+		<template v-else>
+			<div class="hint">{{ definition.text }}</div>
+			<div v-for="(problem, i) in problems" :key="i" class="row problem">
+				<span class="grow">{{ problem.text }}</span>
+				<div v-if="problem.action" class="button" @click="repair(item.id, problem.action)">
+					{{ problem.fix }}
 				</div>
-				<div class="row">
-					<div class="label">Direction</div>
-					<NumberInput class="grow" :value="item.rot" unit="°" @commit="edit({ rot: $event })" />
+			</div>
+			<div class="hint">{{ item.type === 'water' ? 'Shows at once' : 'Shows in a Test Build' }}</div>
+
+			<template v-if="hasPlace">
+				<div class="section" @click="showTransform = !showTransform">
+					<span class="fx-caret" :class="{ open: showTransform }"></span>Transform
+				</div>
+				<template v-if="showTransform">
+					<div class="row">
+						<div class="label">Position</div>
+						<NumberInput
+							v-for="axis in ['x', 'y', 'z']"
+							:key="axis"
+							class="grow"
+							:value="item[axis]"
+							:step="0.1"
+							:title="axis.toUpperCase()"
+							@commit="edit({ [axis]: $event })"
+						/>
+					</div>
+					<div class="row">
+						<div class="label">Direction</div>
+						<NumberInput class="grow" :value="item.rot" unit="°" @commit="edit({ rot: $event })" />
+					</div>
+				</template>
+			</template>
+
+			<div class="section">Settings</div>
+			<div v-if="item.hint" class="hint">{{ item.hint }}</div>
+			<template v-for="row in rows">
+				<div
+					v-if="row.kind === 'check'"
+					:data-setting="row.key"
+					:key="row.key"
+					class="row"
+					:title="row.hint"
+					@click="set(row, !item.v[row.key])"
+				>
+					<span class="box" :class="{ on: item.v[row.key] }"></span>{{ row.label }}
+				</div>
+				<div v-else :key="row.key" class="row" :title="row.hint">
+					<div class="label">{{ row.label }}</div>
+					<NumberInput
+						v-if="row.kind === 'num'"
+						class="grow"
+						:value="item.v[row.key]"
+						:step="row.step"
+						:unit="row.unit"
+						:min="row.min"
+						:max="row.max"
+						@commit="set(row, $event)"
+					/>
+					<input
+						v-else-if="row.kind === 'text'"
+						class="grow"
+						:value="item.v[row.key]"
+						@change="set(row, $event.target.value)"
+						@keydown.enter="$event.target.blur()"
+					/>
+					<ColorPicker
+						v-else-if="row.kind === 'color'"
+						:value="item.v[row.key]"
+						hex-only
+						@change="set(row, $event)"
+					/>
+					<SelectMenu
+						v-else-if="row.kind === 'owner'"
+						class="grow"
+						:value="item.parent || ''"
+						:options="owners"
+						@input="edit({ parent: $event })"
+					/>
+					<SelectMenu
+						v-else
+						class="grow"
+						:value="item.v[row.key]"
+						:options="options(row)"
+						@input="set(row, $event)"
+					/>
 				</div>
 			</template>
-		</template>
-
-		<div class="section">Settings</div>
-		<div v-if="item.hint" class="hint">{{ item.hint }}</div>
-		<template v-for="row in rows">
-			<div
-				v-if="row.kind === 'check'"
-				:data-setting="row.key"
-				:key="row.key"
-				class="row"
-				:title="row.hint"
-				@click="set(row, !item.v[row.key])"
-			>
-				<span class="box" :class="{ on: item.v[row.key] }"></span>{{ row.label }}
-			</div>
-			<div v-else :key="row.key" class="row" :title="row.hint">
-				<div class="label">{{ row.label }}</div>
-				<NumberInput
-					v-if="row.kind === 'num'"
-					class="grow"
-					:value="item.v[row.key]"
-					:step="row.step"
-					:unit="row.unit"
-					:min="row.min"
-					:max="row.max"
-					@commit="set(row, $event)"
-				/>
-				<input
-					v-else-if="row.kind === 'text'"
-					class="grow"
-					:value="item.v[row.key]"
-					@change="set(row, $event.target.value)"
-					@keydown.enter="$event.target.blur()"
-				/>
-				<ColorPicker
-					v-else-if="row.kind === 'color'"
-					:value="item.v[row.key]"
-					hex-only
-					@change="set(row, $event)"
-				/>
-				<SelectMenu
-					v-else-if="row.kind === 'owner'"
-					class="grow"
-					:value="item.parent || ''"
-					:options="owners"
-					@input="edit({ parent: $event })"
-				/>
-				<SelectMenu
-					v-else
-					class="grow"
-					:value="item.v[row.key]"
-					:options="options(row)"
-					@input="set(row, $event)"
-				/>
-			</div>
-		</template>
-		<div v-if="hasCorners" class="hint">
-			Drag a corner in the view. Click between corners to add one. Delete removes the selected corner.
-		</div>
-		<div v-if="hasSet" class="row">
-			<div class="button" @click="changeReady('spawns', { objectId: item.id })">Add eight spawns</div>
-		</div>
-
-		<template v-if="hasSet || parent">
-			<div class="section">{{ hasSet ? 'Belongs to it' : 'Belongs to' }}</div>
-			<div v-if="parent" class="row link" @click="selectReady(parent.id)">{{ parent.name }}</div>
-			<div v-for="child in children" :key="child.id" class="row link" @click="selectReady(child.id)">
-				<img class="small" :src="readyIcon(child.type)" />{{ child.name }}
-				<div class="button" @click.stop="editReady(child, { parent: '' })">Detach</div>
+			<div v-if="hasCorners" class="hint">
+				Drag a corner in the view. Click between corners to add one. Delete removes the selected corner.
 			</div>
 			<div v-if="hasSet" class="row">
-				<SelectMenu
-					class="grow"
-					placeholder="Add to set"
-					:options="candidates"
-					@input="changeReady('edit', { objectId: $event, parent: item.id })"
-				/>
+				<div class="button" @click="changeReady('spawns', { objectId: item.id })">Add eight spawns</div>
 			</div>
-		</template>
 
-		<template v-if="definition.outputs || definition.actions">
-			<div class="section">
-				<span class="grow">Connections</span>
-				<span
-					class="link"
-					@click="
-						ready.output = '';
-						ready.graphOpen = true;
-					"
-					>Show in graph</span
-				>
-			</div>
-			<div v-for="(label, key) in definition.outputs" :key="'output-' + key" class="row">
-				<span class="grow">{{ label }}</span>
-				<div
-					class="button connect"
-					tabindex="0"
-					@click="ready.output = key"
-					@keydown.enter.stop="ready.output = key"
-				>
-					Connect
+			<template v-if="hasSet || parent">
+				<div class="section">{{ hasSet ? 'Belongs to it' : 'Belongs to' }}</div>
+				<div v-if="parent" class="row link" @click="selectReady(parent.id)">{{ parent.name }}</div>
+				<div v-for="child in children" :key="child.id" class="row link" @click="selectReady(child.id)">
+					<img class="small" :src="readyIcon(child.type)" />{{ child.name }}
+					<div class="button" @click.stop="editReady(child, { parent: '' })">Detach</div>
 				</div>
-			</div>
-			<div v-if="ready.output" class="row">
-				<span class="grow">Pick a target in the view or Outliner.</span>
-				<div class="button" @click="ready.output = ''">Cancel</div>
-			</div>
-			<template v-for="entry in connections">
-				<div :key="entry.id" class="row">
-					<span class="grow link" @click="selectReady(entry.other.id)">
-						{{ entry.incoming ? 'From' : 'To' }} {{ entry.other.name }}
-					</span>
-					<div class="button" @click="update(entry)">Remove</div>
-				</div>
-				<div :key="entry.id + '-pins'" class="row">
+				<div v-if="hasSet" class="row">
 					<SelectMenu
 						class="grow"
-						:value="entry.link.output"
-						:options="entry.outputs"
-						@input="update(entry, { output: $event })"
-					/>
-					<SelectMenu
-						class="grow"
-						:value="entry.link.action"
-						:options="entry.actions"
-						@input="update(entry, { action: $event })"
-					/>
-					<NumberInput
-						class="delay"
-						title="Delay in seconds"
-						:value="entry.link.delay"
-						:step="0.1"
-						:min="0"
-						unit="s"
-						@commit="update(entry, { delay: $event })"
+						placeholder="Add to set"
+						:options="candidates"
+						@input="changeReady('edit', { objectId: $event, parent: item.id })"
 					/>
 				</div>
+			</template>
+
+			<template v-if="definition.outputs || definition.actions">
+				<div class="section">
+					<span class="grow">Connections</span>
+					<span
+						class="link"
+						@click="
+							ready.output = '';
+							ready.graphOpen = true;
+						"
+						>Show in graph</span
+					>
+				</div>
+				<div v-for="(label, key) in definition.outputs" :key="'output-' + key" class="row">
+					<span class="grow">{{ label }}</span>
+					<div
+						class="button connect"
+						tabindex="0"
+						@click="ready.output = key"
+						@keydown.enter.stop="ready.output = key"
+					>
+						Connect
+					</div>
+				</div>
+				<div v-if="ready.output" class="row">
+					<span class="grow">Pick a target in the view or Outliner.</span>
+					<div class="button" @click="ready.output = ''">Cancel</div>
+				</div>
+				<template v-for="entry in connections">
+					<div :key="entry.id" class="row">
+						<span class="grow link" @click="selectReady(entry.other.id)">
+							{{ entry.incoming ? 'From' : 'To' }} {{ entry.other.name }}
+						</span>
+						<div class="button" @click="update(entry)">Remove</div>
+					</div>
+					<div :key="entry.id + '-pins'" class="row">
+						<SelectMenu
+							class="grow"
+							:value="entry.link.output"
+							:options="entry.outputs"
+							@input="update(entry, { output: $event })"
+						/>
+						<SelectMenu
+							class="grow"
+							:value="entry.link.action"
+							:options="entry.actions"
+							@input="update(entry, { action: $event })"
+						/>
+						<NumberInput
+							class="delay"
+							title="Delay in seconds"
+							:value="entry.link.delay"
+							:step="0.1"
+							:min="0"
+							unit="s"
+							@commit="update(entry, { delay: $event })"
+						/>
+					</div>
+				</template>
 			</template>
 		</template>
 
@@ -197,19 +207,21 @@
 			</div>
 		</template>
 
-		<div v-if="definition.more.length" class="section" @click="showMore = !showMore">
-			<span class="fx-caret" :class="{ open: showMore }"></span>More
-		</div>
-		<div class="section" @click="showProperties = !showProperties">
-			<span class="fx-caret" :class="{ open: showProperties }"></span>Properties
-		</div>
-		<template v-if="showProperties">
-			<div v-for="(value, key) in item.v" :key="key" class="row">
-				<span class="label">{{ key }}</span>{{ value }}
+		<template v-if="active">
+			<div v-if="definition.more.length" class="section" @click="showMore = !showMore">
+				<span class="fx-caret" :class="{ open: showMore }"></span>More
 			</div>
+			<div class="section" @click="showProperties = !showProperties">
+				<span class="fx-caret" :class="{ open: showProperties }"></span>Properties
+			</div>
+			<template v-if="showProperties">
+				<div v-for="(value, key) in item.v" :key="key" class="row">
+					<span class="label">{{ key }}</span>{{ value }}
+				</div>
+			</template>
 		</template>
 		<div class="row">
-			<div v-if="hasPlace" class="button" @click="copyReady(item)">Copy</div>
+			<div v-if="active && hasPlace" class="button" @click="copyReady(item)">Copy</div>
 			<div class="button delete" @click="changeReady('delete', { objectId: item.id })">Delete</div>
 		</div>
 	</div>
@@ -234,6 +246,7 @@ import {
 	copyReady,
 	currentObjects,
 	editReady,
+	inMode,
 	modeName,
 	openReadyMode,
 	ready,
@@ -276,6 +289,14 @@ export default class ReadyDetails extends Vue {
 
 	get item() {
 		return selectedObject()!;
+	}
+
+	get active() {
+		return inMode(this.item);
+	}
+
+	get otherMode() {
+		return this.item.modes.find((mode) => ready.modes.includes(mode));
 	}
 
 	get definition() {
@@ -366,6 +387,9 @@ export default class ReadyDetails extends Vue {
 	}
 
 	options(row: Setting) {
+		if (this.item.type === 'station' && row.key === 'letter' && this.item.modes.includes('SquadRush0')) {
+			return this.choices({ A: 'A' });
+		}
 		if (row.kind === 'height') {
 			return this.heightsOf(this.item.v.style).map((height) => ({ value: height, label: height + ' m' }));
 		}
@@ -427,6 +451,9 @@ export default class ReadyDetails extends Vue {
 .heading {
 	background: #23272b;
 	padding: 6px;
+}
+.heading.muted .icon {
+	opacity: 0.45;
 }
 .icon {
 	width: 30px;

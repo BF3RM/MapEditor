@@ -15,6 +15,7 @@
 				:data-id="mark.item.id"
 				:class="{
 					selected: mark.selected,
+					muted: !inMode(mark.item),
 					dot: mark.dot,
 					warning: mark.warning,
 					possible: output && mark.target,
@@ -28,10 +29,15 @@
 			>
 				<img v-if="!mark.dot" :src="readyIcon(mark.item.type)" />
 				<div v-if="mark.members.length > 1" class="count">{{ mark.members.length }}</div>
-				<div v-if="mark.selected || mark.item.type === 'flag'" class="caption">{{ mark.item.name }}</div>
+				<div
+					v-if="mark.selected || mark.item.type === 'flag' || mark.item.type === 'station'"
+					class="caption"
+				>
+					{{ mark.item.name }}
+				</div>
 				<div v-if="mark.warning" class="alert">!</div>
 				<div
-					v-if="mark.selected && !output && definitions[mark.item.type].outputs"
+					v-if="mark.selected && inMode(mark.item) && !output && definitions[mark.item.type].outputs"
 					class="pin"
 					title="Drag to connect"
 					@mousedown.left.stop="startLink(mark.item)"
@@ -71,8 +77,8 @@ import { levelView } from '@/script/modules/LevelView';
 import type { Outline } from '@/script/modules/OutlineEditor';
 import { canJoin, definitions, ladderHeights, readyIcon } from '@/script/modules/ReadyDefinitions';
 import {
-	currentObjects,
 	editReady,
+	inMode,
 	linkTarget,
 	pickReady,
 	ready,
@@ -190,6 +196,7 @@ export default class ReadyView extends Vue {
 	/** The symbols end at this many meters. 0 is no end. */
 	@Prop() distance!: number;
 	readyIcon = readyIcon;
+	inMode = inMode;
 	definitions = definitions;
 	startLink = startLink;
 	pointer: Pixel | null = null;
@@ -259,19 +266,20 @@ export default class ReadyView extends Vue {
 	}
 
 	get selection() {
-		return this.preview || selectedObject();
+		const item = this.preview || selectedObject();
+		return item && inMode(item) ? item : undefined;
 	}
 
 	// During a drag, what belongs to the selected object moves with it, as the server does it at the end.
 	get objects() {
 		const { preview } = this;
 		const start = selectedObject();
-		if (!preview || !start) return currentObjects();
+		if (!preview || !start) return ready.objects;
 
 		const turn = preview.rot - start.rot;
 		const cos = Math.cos(MathUtils.degToRad(turn));
 		const sin = Math.sin(MathUtils.degToRad(turn));
-		return currentObjects().map((item) => {
+		return ready.objects.map((item) => {
 			if (item.id === preview.id) return preview;
 			if (item.parent !== preview.id) return item;
 
@@ -313,6 +321,7 @@ export default class ReadyView extends Vue {
 
 	// The areas and lines of the selected object, its flag or base, and what belongs to that.
 	hasDetails(item: ReadyObject) {
+		if (!inMode(item)) return false;
 		if (this.areas) return true;
 
 		const selected = this.selection;
@@ -335,7 +344,7 @@ export default class ReadyView extends Vue {
 			if (x < 0 || y < 0 || x > this.screen.width || y > this.screen.height) continue;
 
 			const warning = problems.has(item.id);
-			const dot = item.type === 'spawn' && !!item.parent && !warning && !this.hasDetails(item);
+			const dot = item.type === 'spawn' && !!item.parent && !warning && !selected && !this.hasDetails(item);
 			const target = this.output && linkTarget(item) ? item : null;
 			const marker = markers.find((other) => {
 				const distance = dot && other.dot ? DOT_DISTANCE : SYMBOL_DISTANCE;
@@ -350,7 +359,9 @@ export default class ReadyView extends Vue {
 			marker.members.push(item);
 			marker.target ||= target;
 			marker.warning ||= warning;
-			if (selected || (target && !marker.selected) || (marker.dot && !dot)) {
+			if (marker.selected) continue;
+			const prefer = inMode(item) && (!inMode(marker.item) || (marker.dot && !dot));
+			if (selected || target || prefer) {
 				Object.assign(marker, { item, x, y, selected, dot });
 			}
 		}
@@ -396,8 +407,8 @@ export default class ReadyView extends Vue {
 
 	get wires() {
 		const wires: { id: string; style: ReturnType<typeof lineStyle> }[] = [];
-		const objects = new Map(this.objects.map((item) => [item.id, item]));
-		for (const source of this.objects) {
+		const objects = new Map(this.objects.filter(inMode).map((item) => [item.id, item]));
+		for (const source of objects.values()) {
 			for (const [index, link] of source.links.entries()) {
 				if (!this.areas && source.id !== ready.selected && link.target !== ready.selected) continue;
 				const target = objects.get(link.target);
@@ -632,6 +643,12 @@ export default class ReadyView extends Vue {
 	border: 2px solid #65b5ed;
 	border-radius: 50%;
 	cursor: crosshair;
+}
+.mark.muted {
+	opacity: 0.45;
+}
+.mark.muted.dot {
+	background: #939ca6;
 }
 .mark.dim {
 	opacity: 0.25;

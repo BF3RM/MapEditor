@@ -286,11 +286,14 @@ function MapProject:OnChange(p_Player, p_Request)
 	s_Map.id = s_Old.id
 
 	self:Make(p_Player, s_Map, function()
+		local s_Objects = ReadyObjects.m_Objects
+		ReadyObjects:ChangeModes(s_Old.modes, s_Map.modes)
 		self.m_Map = s_Map
 		local s_Saved, s_Error = ProjectManager:SaveProjectCoroutine(ProjectManager.m_CurrentProjectHeader, p_Request.gameMode)
 
 		if not s_Saved then
 			self.m_Map = s_Old
+			ReadyObjects.m_Objects = s_Objects
 			return nil, s_Error
 		end
 

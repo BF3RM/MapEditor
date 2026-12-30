@@ -49,6 +49,7 @@ interface Reply {
 	objects: ReadyObject[];
 	problems: Problem[];
 	nextLetter: string;
+	nextStation: string;
 	pictures: Record<string, string>;
 }
 
@@ -81,6 +82,8 @@ export const ready = Vue.observable({
 	problems: [] as Problem[],
 	/** The first letter that no flag has. Empty when all are in use. */
 	nextLetter: '',
+	/** The same for a station of Rush, such as "5 A". */
+	nextStation: '',
 	/** The asset whose picture a type shows. */
 	pictures: {} as Record<string, string>,
 	selected: '',
@@ -94,7 +97,11 @@ export const ready = Vue.observable({
 
 /** The objects of the open mode. */
 export function currentObjects() {
-	return ready.objects.filter((item) => item.modes.includes(ready.mode));
+	return ready.objects.filter(inMode);
+}
+
+export function inMode(item: ReadyObject) {
+	return item.modes.includes(ready.mode);
 }
 
 export function selectedObject() {
@@ -116,7 +123,7 @@ export function startLink(item: ReadyObject) {
 
 /** What a connection from the selected object can make this one do. */
 export function linkTarget(item: ReadyObject) {
-	return item.id !== ready.selected && definitions[item.type].actions;
+	return item.id !== ready.selected && inMode(item) && definitions[item.type].actions;
 }
 
 /** Connects the object while an output waits for a target, and else selects it. */
@@ -154,10 +161,12 @@ function receive(reply: Reply) {
 	}));
 	ready.problems = asList<Problem>(reply.problems);
 	ready.nextLetter = reply.nextLetter;
+	ready.nextStation = reply.nextStation;
 	ready.pictures = reply.pictures;
 	ready.error = '';
-	if (!currentObjects().some((item) => item.id === ready.selected)) ready.selected = '';
-	if (!ready.selected) ready.output = '';
+	const selected = selectedObject();
+	if (!selected) ready.selected = '';
+	if (!selected || !inMode(selected)) ready.output = '';
 }
 
 function refused(error: unknown) {

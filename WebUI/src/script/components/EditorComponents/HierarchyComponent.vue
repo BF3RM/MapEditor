@@ -23,6 +23,7 @@
 					class="branch"
 					:class="{
 						chosen: ready.selected === item.id,
+						muted: !inMode(item),
 						child: !!item.parent,
 						possible: ready.output && linkTarget(item)
 					}"
@@ -98,7 +99,7 @@ import ExpandableTreeSlot from '@/script/components/EditorComponents/ExpandableT
 import { GAMEOBJECT_ORIGIN, REALM } from '@/script/types/Enums';
 import { Vector3 } from 'three';
 import { definitions, readyIcon } from '@/script/modules/ReadyDefinitions';
-import { currentObjects, ready, linkTarget, pickReady, ReadyObject } from '@/script/modules/ReadyObjects';
+import { inMode, linkTarget, pickReady, ready, ReadyObject } from '@/script/modules/ReadyObjects';
 import { matcher } from '@/script/modules/Utils';
 
 @Component({
@@ -151,6 +152,7 @@ export default class HierarchyComponent extends EditorComponent {
 	ready = ready;
 	readyIcon = readyIcon;
 	pickReady = pickReady;
+	inMode = inMode;
 	linkTarget = linkTarget;
 	readyOpen = true;
 
@@ -382,7 +384,7 @@ export default class HierarchyComponent extends EditorComponent {
 	}
 
 	get readyObjects() {
-		return currentObjects();
+		return ready.objects;
 	}
 
 	// What the search finds, or each object with those that belong to it below.
@@ -700,6 +702,13 @@ export default class HierarchyComponent extends EditorComponent {
 	max-height: 40%;
 	overflow-y: auto;
 }
+.ready-tree::-webkit-scrollbar {
+	width: 8px;
+}
+.ready-tree::-webkit-scrollbar-thumb {
+	background-color: #4a5058;
+	border-radius: 4px;
+}
 .branch {
 	display: flex;
 	align-items: center;
@@ -715,6 +724,12 @@ export default class HierarchyComponent extends EditorComponent {
 }
 .branch:hover {
 	background: #373c43;
+}
+.branch.muted {
+	color: #939ca6;
+}
+.branch.muted img {
+	opacity: 0.45;
 }
 .branch.possible {
 	color: #65b5ed;

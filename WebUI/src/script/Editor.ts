@@ -32,7 +32,7 @@ import { DEG2RAD } from 'three/src/math/MathUtils';
 import { Euler } from 'three';
 import { TerrainBrush } from './modules/TerrainBrush';
 import { OutlineEditor } from '@/script/modules/OutlineEditor';
-import { changeReady, copyReady, ready, selectedObject } from './modules/ReadyObjects';
+import { changeReady, copyReady, inMode, ready, selectedObject } from './modules/ReadyObjects';
 import { deleteVehicle } from './modules/VehicleCopies';
 
 export default class Editor {
@@ -186,7 +186,10 @@ export default class Editor {
 
 	public Duplicate() {
 		const item = selectedObject();
-		if (item) return copyReady(item);
+		if (item) {
+			if (inMode(item)) copyReady(item);
+			return;
+		}
 
 		const commands = this.editorCore.CopySelectedObjects();
 		// The copy of a vehicle comes a moment later. Until then the next Ctrl+D copies the same vehicle again.

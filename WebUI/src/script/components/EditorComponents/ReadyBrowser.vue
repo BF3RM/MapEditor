@@ -89,6 +89,7 @@ import { canJoin, definitions, groups, hasSet, readyIcon, supports } from '@/scr
 import {
 	changeReady,
 	currentObjects,
+	inMode,
 	modeName,
 	openReadyMode,
 	ownerAt,
@@ -192,11 +193,17 @@ export default class ReadyBrowser extends Vue {
 
 	refusal(type: string) {
 		// Without a score rule in this mode, only a flag or base can have it.
-		if (type === 'protection' && !supports('score', ready.mode) && !hasSet(selectedObject()?.type || '')) {
+		if (type === 'protection' && !supports('score', ready.mode) && !this.selectedSet) {
 			return 'Select a flag or base';
 		}
 		if (!supports(type, ready.mode)) return 'Only ' + definitions[type].modesText;
+		if (type === 'station' && !ready.nextStation) return 'All stations in use';
 		return type === 'flag' && !ready.nextLetter ? 'Flags A to G in use' : '';
+	}
+
+	get selectedSet() {
+		const item = selectedObject();
+		return item && inMode(item) && hasSet(item.type) ? item : undefined;
 	}
 
 	get assets() {
@@ -294,9 +301,7 @@ export default class ReadyBrowser extends Vue {
 
 		// A setting of the selected flag or base, or else of the score rule.
 		if (type === 'protection') {
-			const selected = selectedObject();
-			const owner =
-				selected && hasSet(selected.type) ? selected : currentObjects().find((item) => item.type === 'score');
+			const owner = this.selectedSet || currentObjects().find((item) => item.type === 'score');
 			if (owner) {
 				selectReady(owner.id);
 				ready.protection = owner.id;

@@ -1311,7 +1311,9 @@ function BuildLevel.Prepare(p_Save)
 	local s_LevelReady, s_ModeReady = s_Ready, {}
 
 	if s_Map == nil then
-		s_LevelReady, s_ModeReady = ReadyObjects.SplitByMode(s_Ready, #Maps[s_Header.mapName].GameModes)
+		-- The modes of a map that a mod brings are not known, so all objects load with the open one.
+		local s_Level = Maps[s_Header.mapName]
+		s_LevelReady, s_ModeReady = ReadyObjects.SplitByMode(s_Ready, s_Level and #s_Level.GameModes or math.huge)
 	end
 
 	local s_Terrain = require('TerrainBuild').Prepare(p_Save, s_Problems)

@@ -346,6 +346,23 @@ export const definitions: Record<string, Definition> = {
 		],
 		more: [num('radius', 'Border at', 'm', '', { when: (v) => v.enemies }), ...PROTECTION]
 	},
+	station: {
+		name: 'Rush station',
+		group: 'modes',
+		icon: 'Station',
+		find: 'mcom m-com bomb arm defuse objective',
+		text: 'A station that the attackers arm and the defenders defuse.',
+		modes: RUSH,
+		modesText: 'Rush',
+		rows: [
+			pick('stage', 'Stage', STAGES, 'Destroy all stations in a stage to open the next one.'),
+			pick('letter', 'Station', { A: 'A', B: 'B' }),
+			num('arm', 'Time to arm', 's', '', { min: 0.1, max: 60, step: 0.5 }),
+			num('defuse', 'Time to defuse', 's', '', { min: 0.1, max: 60, step: 0.5 })
+		],
+		more: [],
+		outputs: { armed: 'When armed', defused: 'When defused', destroyed: 'When destroyed' }
+	},
 	score: {
 		name: 'Score rule',
 		group: 'modes',
