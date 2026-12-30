@@ -69,6 +69,10 @@ jobs:
         run: lua5.4 tools/e2e/server/level_group_test.lua
       - name: Undelete test (undo of a delete keeps the object's place in the saved order)
         run: lua5.4 tools/e2e/server/undelete_order_test.lua
+      - name: Marker list test (gameplay objects that crash the game are placed as markers)
+        run: lua5.4 tools/e2e/server/placeholders_test.lua
+      - name: Reused entity id test
+        run: lua5.4 tools/e2e/server/reused_entity_id_test.lua
       - name: Undone move test
         run: lua5.4 tools/e2e/server/undone_move_test.lua
       - name: Deleted part test (a deleted part of a level object stays away)

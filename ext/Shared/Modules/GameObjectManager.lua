@@ -603,6 +603,15 @@ local PLACEHOLDER_NAME_PATTERNS = {
 	-- blueprint itself rather than a directory. A flag expects a gamemode's capture-point logic
 	-- around it; instantiated on its own it takes the server with it.
 	'flagconquest',
+
+	-- The small flags differ from FlagConquestRussia in numbers and references only: the same entities, animation included.
+	'flagsmallconquest',
+
+	-- Back to Karkand keeps the capture points and bases of Capture the Flag outside of level_setups. The capture points
+	-- have the logic of CapturePointPrefab_HQ, the bases and the ProgressReturn logic place a FlagConquest.
+	'gameplay/capturepointprefab_',
+	'gameplay/ctf_[ru][us]_base',
+	'gameplay/ctf_flag_team%d_progressreturn',
 }
 
 ---A level's own GROUP ("Levels/MP_001/Buildings"), as opposed to a prop ("Levels/MP_001/Props/...").
@@ -2996,10 +3005,15 @@ function GameObjectManager:ForgetEntitiesOf(p_GameObject)
 
 	if p_GameObject.gameEntities ~= nil then
 		for l_InstanceId, _ in pairs(p_GameObject.gameEntities) do
-			self.m_EntityOwners[l_InstanceId] = nil
-			self.m_ProcessedEntities[l_InstanceId] = nil
-			self.m_PendingEntities[l_InstanceId] = nil
-			s_Dropped = s_Dropped + 1
+			local s_Owner = self.m_EntityOwners[l_InstanceId]
+
+			-- The game can have destroyed the entity and given its id to one of another object.
+			if s_Owner == nil or s_Owner == p_GameObject then
+				self.m_EntityOwners[l_InstanceId] = nil
+				self.m_ProcessedEntities[l_InstanceId] = nil
+				self.m_PendingEntities[l_InstanceId] = nil
+				s_Dropped = s_Dropped + 1
+			end
 		end
 	end
 

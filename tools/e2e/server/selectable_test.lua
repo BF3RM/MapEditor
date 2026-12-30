@@ -117,6 +117,7 @@ RaycastManager = { Raycast = function(_, p_From)
 	end
 end }
 dofile('ext/Client/__init__.lua')
+local FindGuidAtPoint = MapEditorClient.FindGuidAtPoint
 MapEditorClient.FindGuidAtPoint = function(_, _, p_Body) return p_Body end
 GameObjectManager.m_GameObjects = { NEAR = NewObject('NEAR', 1), FAR = NewObject('FAR', 1) }
 local function Pick() return MapEditorClient:PickAlongRay({ ox = 0, oy = 0, oz = 0, dx = 1, dy = 0, dz = 0 }) end
@@ -125,5 +126,15 @@ Run('NEAR', false)
 assert(Pick() == 'FAR')
 Run('FAR', false)
 assert(Pick() == '')
+
+-- A destroyed vehicle keeps the id of its entity, and the game gives that id to the next object.
+local s_Wreck, s_New = NewObject('WRECK', 1), NewObject('NEW', 1)
+s_Wreck.gameEntities, s_New.gameEntities = { [7] = { instanceId = 7 } }, { [7] = { instanceId = 7, entity = {} } }
+for _, l_Objects in ipairs({ { WRECK = s_Wreck, NEW = s_New }, { WRECK = s_Wreck } }) do
+	GameObjectManager.m_GameObjects = l_Objects
+	local s_Wanted = l_Objects.NEW and 'NEW' or ''
+	s_Wreck.transform, s_New.transform = { trans = Vec3(1000, 0, 0) }, { trans = Vec3(1000, 0, 0) }
+	assert(FindGuidAtPoint(MapEditorClient, Vec3(0, 0, 0), { instanceId = 7 }) == s_Wanted, 'a click selects the new object')
+end
 
 print('selectable_test: all passed')

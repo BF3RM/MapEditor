@@ -276,7 +276,8 @@ function MapEditorClient:FindGuidAtPoint(p_Point, p_HitEntity, p_CullSq)
 			for l_GuidStr, l_GO in pairs(GameObjectManager.m_GameObjects) do
 				if l_GO ~= nil and l_GO.gameEntities ~= nil then
 					for _, l_GE in pairs(l_GO.gameEntities) do
-						if l_GE.instanceId == s_HitId then
+						-- Without its entity (destroyed by the game) the id can belong to another object by now.
+						if l_GE.entity ~= nil and l_GE.instanceId == s_HitId then
 							return l_GuidStr
 						end
 					end
