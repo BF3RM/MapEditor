@@ -175,6 +175,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			gameObjectTransferData.prefab
 		);
 		gameObject._raycastEnabled = gameObjectTransferData.isSelectable !== false;
+		gameObject._enabled = gameObjectTransferData.isEnabled !== false;
 		return gameObject;
 	}
 
