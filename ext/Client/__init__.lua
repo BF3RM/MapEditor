@@ -92,7 +92,9 @@ function MapEditorClient:RegisterEvents()
 
 	Hooks:Install('ResourceManager:LoadBundles', 900, self, self.OnLoadBundles)
     Hooks:Install('EntityFactory:CreateFromBlueprint', 900, self, self.OnEntityCreateFromBlueprint)
-	Hooks:Install('EntityFactory:Create', 999, self, self.OnEntityCreate)
+	-- Low priority: the handler creates every entity itself with Call(), and no mod with a lower priority hears about
+	-- that entity any more. The other mods on the server come first. BlueprintManager uses 1.
+	Hooks:Install('EntityFactory:Create', 2, self, self.OnEntityCreate)
 end
 
 ----------- Game functions----------------

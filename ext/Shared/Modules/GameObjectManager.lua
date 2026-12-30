@@ -528,7 +528,8 @@ function GameObjectManager:RegisterVars()
 
 
 	self.m_ProcessedEntities = {}
-	self.m_PendingEntities = {}
+	-- True while the game makes a soldier, a weapon or a projectile, with everything inside it
+	self.m_IsCreatingGameplayObject = false
 	self.m_VanillaGameObjectGuids = {}
 
 	--- key: child (ReferenceObjectData) guid, value: parent GameObject guid
@@ -578,6 +579,14 @@ end
 --- costs a live preview, a false negative costs the client.
 -- Most entity boxes replicated for one object's outline.
 local MAX_OUTLINE_ENTITIES = 32
+
+-- What the game makes and throws away all round long. These are no map objects, and nothing here hears when they are gone:
+-- a server with 24 bots collected 300 of them a minute, and every client did too, until it ran out of memory.
+local GAMEPLAY_BLUEPRINT_TYPES = {
+	ProjectileBlueprint = true,
+	SoldierBlueprint = true,
+	SoldierWeaponBlueprint = true,
+}
 
 local PLACEHOLDER_NAME_PATTERNS = {
 	-- UNANCHORED on purpose. These were '^gameplay/level_setups/' and '^weapons/', which match
@@ -979,6 +988,18 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 		return
 	end
 
+	if self.m_IsCreatingGameplayObject then
+		return
+	end
+
+	-- Inside another object they stay, for example the weapons of a vehicle
+	if s_PendingCustomBlueprintInfo == nil and #self.m_BlueprintStack == 0 and GAMEPLAY_BLUEPRINT_TYPES[p_Blueprint.typeInfo.name] then
+		self.m_IsCreatingGameplayObject = true
+		p_HookCtx:Call()
+		self.m_IsCreatingGameplayObject = false
+		return
+	end
+
 	if p_Parent ~= nil and p_Parent.instanceGuid == HAVOK_GUID then
 		m_Logger:Write("Loading havok WorldPartData")
 	end
@@ -1273,6 +1294,9 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 	-- of the same blueprint exists.
 	table.insert(self.m_BlueprintStack, s_GameObject)
 
+	-- The arguments of a hook are only good until Call(), and the transform is needed after it
+	local s_Transform = p_Transform:Clone()
+
 	---@type EntityBus|nil
 	local s_EntityBus = p_HookCtx:Call()
 
@@ -1352,21 +1376,16 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			goto continue
 		end
 
-		s_GameEntity = self.m_PendingEntities[l_Entity.instanceId]
-		if s_GameEntity == nil then
-			---@type EditorEntity
-			s_GameEntity = EditorEntity {
-				entity = l_Entity,
-				instanceId = l_Entity.instanceId,
-				typeName = l_Entity.typeInfo.name,
-				-- Pending info present == this spawn was requested by the editor, so the entity is
-				-- ours to free later. Level-load entities arrive with no pending info and stay
-				-- untagged, which keeps them on the Disable-only path.
-				isEditorSpawned = s_PendingCustomBlueprintInfo ~= nil,
-			}
-		else
-			m_Logger:Write('Processing an entity that was pending')
-		end
+		---@type EditorEntity
+		s_GameEntity = EditorEntity {
+			entity = l_Entity,
+			instanceId = l_Entity.instanceId,
+			typeName = l_Entity.typeInfo.name,
+			-- Pending info present == this spawn was requested by the editor, so the entity is
+			-- ours to free later. Level-load entities arrive with no pending info and stay
+			-- untagged, which keeps them on the Disable-only path.
+			isEditorSpawned = s_PendingCustomBlueprintInfo ~= nil,
+		}
 
 		s_GameEntity.indexInBlueprint = l_Index
 
@@ -1378,11 +1397,11 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 			-- ME_CONFIG.DEV_HOOK_READS = false: do not read the new entity's transform / aabb at all
 			-- (A/B for the LinearTransform-read heap corruption; outlines lose their boxes).
 			if ME_CONFIG.DEV_HOOK_READS ~= false then
-				s_GameEntity.transform = ToLocal(s_Entity.transform, p_Transform)
+				s_GameEntity.transform = ToLocal(s_Entity.transform, s_Transform)
 				s_GameEntity.aabb = AABB {
 					min = SanitizeVec3(s_Entity.aabb.min:Clone()),
 					max = SanitizeVec3(s_Entity.aabb.max:Clone()),
-					transform = ToLocal(s_Entity.aabbTransform, p_Transform)
+					transform = ToLocal(s_Entity.aabbTransform, s_Transform)
 				}
 			end
 		end
@@ -1397,7 +1416,6 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 
 		s_GameObject.gameEntities[l_Entity.instanceId] = s_GameEntity
 		self.m_EntityOwners[l_Entity.instanceId] = s_GameObject
-		self.m_PendingEntities[l_Entity.instanceId] = nil
 		self.m_ProcessedEntities[l_Entity.instanceId] = true
 
 		::continue::
@@ -1493,7 +1511,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 
 	if s_GameObject.guid == PREVIEW_GUID then -- Set collision to 0,0,0 so we don't hit the same object over and over
 		s_GameObject:SetTransform(LinearTransform(), true)
-		s_GameObject:SetTransform(p_Transform, false)
+		s_GameObject:SetTransform(s_Transform, false)
 	end
 
 	-- Re-apply saved overrides on a fresh spawn (e.g. load-injected objects). Skip clone
@@ -2955,7 +2973,7 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 
 	-- Forget this object's entities.
 	--
-	-- m_EntityOwners / m_ProcessedEntities / m_PendingEntities were written per entity and NEVER
+	-- m_EntityOwners / m_ProcessedEntities were written per entity and NEVER
 	-- pruned, so every entity the editor ever saw kept an entry -- and m_EntityOwners holds a
 	-- strong reference to the GameObject, which kept the whole object alive after deletion too.
 	-- Spawning freely for a couple of minutes was enough to exhaust the game's memory
@@ -2986,7 +3004,6 @@ function GameObjectManager:ForgetEntitiesOf(p_GameObject)
 		for l_InstanceId, _ in pairs(p_GameObject.gameEntities) do
 			self.m_EntityOwners[l_InstanceId] = nil
 			self.m_ProcessedEntities[l_InstanceId] = nil
-			self.m_PendingEntities[l_InstanceId] = nil
 			s_Dropped = s_Dropped + 1
 		end
 	end
@@ -3628,35 +3645,14 @@ function GameObjectManager:ApplyOverridesToBlueprint(p_Guid)
 end
 
 function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
-	local s_Entity = p_Hook:Call()
-
-	if not s_Entity then
+	if self.m_IsCreatingGameplayObject then
 		return
 	end
 
-	---@type EditorEntity|nil
-	local s_GameEntity = self.m_PendingEntities[s_Entity.instanceId]
-
-	if s_GameEntity ~= nil then
-		m_Logger:Write('Entity already pending its processing')
-		return
-	end
-
-	---@type EditorEntity
-	s_GameEntity = EditorEntity {
-		entity = s_Entity,
-		instanceId = s_Entity.instanceId,
-		typeName = s_Entity.typeInfo.name,
-		-- Created while one of our own spawns was in flight, so it's ours to free later.
-		-- Everything the level creates on its own falls outside the window and stays untagged.
-		isEditorSpawned = self.m_SpawningForGuid ~= nil,
-	}
-	local s_PartitionGuid = InstanceParser:GetPartition(p_EntityData.instanceGuid);
-	s_GameEntity.initiatorRef = CtrRef {
-		typeName = p_EntityData.typeInfo.name,
-		instanceGuid = tostring(p_EntityData.instanceGuid),
-		partitionGuid = s_PartitionGuid
-	}
+	-- The arguments of a hook are only good until Call(): afterwards the engine may have freed the data, and reading it
+	-- crashed server and client now and then while a map loaded. So read everything first.
+	local s_InitiatorGuid = p_EntityData.instanceGuid
+	local s_PartitionGuid = InstanceParser:GetPartition(s_InitiatorGuid)
 
 	-- Prefer the object whose blueprint is being built right now; fall back to the partition slot
 	-- for entities that arrive outside any blueprint creation (level load).
@@ -3687,11 +3683,39 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		return
 	end
 
+	-- Nobody's entity. Leave the hook alone: Call() here would keep it from the mods with a lower priority.
+	if s_PendingGameObject == nil then
+		return
+	end
+
+	local s_InitiatorRef = CtrRef {
+		typeName = p_EntityData.typeInfo.name,
+		instanceGuid = tostring(s_InitiatorGuid),
+		partitionGuid = s_PartitionGuid
+	}
+
+	local s_Entity = p_Hook:Call()
+
+	if not s_Entity then
+		return
+	end
+
+	---@type EditorEntity
+	local s_GameEntity = EditorEntity {
+		entity = s_Entity,
+		instanceId = s_Entity.instanceId,
+		typeName = s_Entity.typeInfo.name,
+		-- Created while one of our own spawns was in flight, so it's ours to free later.
+		-- Everything the level creates on its own falls outside the window and stays untagged.
+		isEditorSpawned = self.m_SpawningForGuid ~= nil,
+	}
+	s_GameEntity.initiatorRef = s_InitiatorRef
+
 	-- TEMP DIAG (AABB mis-association, reported 2026-08-26): the outline follows the WRONG vehicle.
 	-- m_PendingBlueprint is keyed by PARTITION, and two BMP2s share one partition, so this slot is
 	-- a single cell two objects fight over. Log every time the entity we are about to attach lands
 	-- on an object other than the one being spawned. Silence here means this route is innocent.
-	if s_PendingGameObject ~= nil and self.m_SpawningForGuid ~= nil and
+	if self.m_SpawningForGuid ~= nil and
 		tostring(s_PendingGameObject.guid) ~= self.m_SpawningForGuid then
 		local s_Line = 'MISMATCH entity->object=' .. tostring(s_PendingGameObject.guid):sub(-6) ..
 			' spawningFor=' .. tostring(self.m_SpawningForGuid):sub(-6)
@@ -3701,7 +3725,7 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		else
 			m_Diag('AABB-DIAG SERVER ' .. s_Line)
 		end
-	elseif s_PendingGameObject ~= nil and self.m_SpawningForGuid == nil then
+	elseif self.m_SpawningForGuid == nil then
 		local s_Line = 'LATE entity->object=' .. tostring(s_PendingGameObject.guid):sub(-6) ..
 			' (no spawn in flight)'
 
@@ -3712,49 +3736,42 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		end
 	end
 
-	if s_PendingGameObject then
-		if s_Entity:Is("SpatialEntity") and s_Entity.typeInfo.name ~= "OccluderVolumeEntity" then
-			s_Entity = SpatialEntity(s_Entity)
-			s_GameEntity.isSpatial = true
-			s_GameEntity.transform = ToLocal(s_Entity.transform, s_PendingGameObject.transform)
-			s_GameEntity.aabb = AABB {
-				min = SanitizeVec3(s_Entity.aabb.min:Clone()),
-				max = SanitizeVec3(s_Entity.aabb.max:Clone()),
-				transform = ToLocal(s_Entity.aabbTransform, s_PendingGameObject.transform)
-			}
-		end
-
-		-- Set custom objects' entities enabled by default. This can't be done in CreateEntitiesFromBlueprint, for
-		-- some reason it doesn't work
-		if not s_PendingGameObject.wasInjected and (s_PendingGameObject.origin == GameObjectOriginType.Custom or s_PendingGameObject.origin == GameObjectOriginType.CustomChild) and
-			(s_Entity:Is('GameEntity') or s_Entity:Is('EffectEntity')) and
-			s_Entity.typeInfo.name ~= "ServerVehicleEntity" then
-			-- Small delay before firing an event, otherwise it may crash
-			Timer:Simple(0.2, function()
-				s_GameEntity:Enable()
-			end)
-		end
-
-		s_PendingGameObject.gameEntities[s_Entity.instanceId] = s_GameEntity
-		self.m_EntityOwners[s_Entity.instanceId] = s_PendingGameObject
-		self.m_PendingEntities[s_Entity.instanceId] = nil
-		self.m_ProcessedEntities[s_Entity.instanceId] = true
-
-
-		-- No GameObjectReady re-dispatch here, deliberately.
-		--
-		-- It was added so a vehicle's entity data would reach the WebUI, but it fired on EVERY late
-		-- attach, including level objects streaming in. Each dispatch makes the UI tear down and
-		-- rebuild that object's spatial children, and inspector_sweep_e2e caught the result: 199
-		-- "Entity with id ... already exists" errors across a 40-blueprint sweep.
-		--
-		-- It is redundant now anyway: a vehicle's boxes arrive through OnReplicatedEntities, which
-		-- dispatches once, for the one object that actually changed.
-	else
-		self.m_PendingEntities[s_Entity.instanceId] = s_GameEntity
-
-		m_Logger:Write('Couldnt find entity\'s pending GO, saving')
+	if s_Entity:Is("SpatialEntity") and s_Entity.typeInfo.name ~= "OccluderVolumeEntity" then
+		s_Entity = SpatialEntity(s_Entity)
+		s_GameEntity.isSpatial = true
+		s_GameEntity.transform = ToLocal(s_Entity.transform, s_PendingGameObject.transform)
+		s_GameEntity.aabb = AABB {
+			min = SanitizeVec3(s_Entity.aabb.min:Clone()),
+			max = SanitizeVec3(s_Entity.aabb.max:Clone()),
+			transform = ToLocal(s_Entity.aabbTransform, s_PendingGameObject.transform)
+		}
 	end
+
+	-- Set custom objects' entities enabled by default. This can't be done in CreateEntitiesFromBlueprint, for
+	-- some reason it doesn't work
+	if not s_PendingGameObject.wasInjected and (s_PendingGameObject.origin == GameObjectOriginType.Custom or s_PendingGameObject.origin == GameObjectOriginType.CustomChild) and
+		(s_Entity:Is('GameEntity') or s_Entity:Is('EffectEntity')) and
+		s_Entity.typeInfo.name ~= "ServerVehicleEntity" then
+		-- Small delay before firing an event, otherwise it may crash
+		Timer:Simple(0.2, function()
+			s_GameEntity:Enable()
+		end)
+	end
+
+	s_PendingGameObject.gameEntities[s_Entity.instanceId] = s_GameEntity
+	self.m_EntityOwners[s_Entity.instanceId] = s_PendingGameObject
+	self.m_ProcessedEntities[s_Entity.instanceId] = true
+
+
+	-- No GameObjectReady re-dispatch here, deliberately.
+	--
+	-- It was added so a vehicle's entity data would reach the WebUI, but it fired on EVERY late
+	-- attach, including level objects streaming in. Each dispatch makes the UI tear down and
+	-- rebuild that object's spatial children, and inspector_sweep_e2e caught the result: 199
+	-- "Entity with id ... already exists" errors across a 40-blueprint sweep.
+	--
+	-- It is redundant now anyway: a vehicle's boxes arrive through OnReplicatedEntities, which
+	-- dispatches once, for the one object that actually changed.
 end
 
 if SharedUtils:IsClientModule() then
