@@ -84,6 +84,7 @@ local function RecordsOf(p_Records, p_Instance)
 					s_Used[s_Creator] = true
 				end
 
+				AddReferences(l_Record.partitionGuid, s_Used)
 				AddReferences(l_Record.value, s_Used)
 
 				if l_Record.kind == 'duplicate' then
@@ -312,6 +313,25 @@ local function ListCopies()
 	return { files = s_Files }
 end
 
+---The dependencies of a copy that a save does not have.
+local function NewDependencies(p_Save, p_Copy)
+	local s_Known = {}
+
+	for _, l_Dependency in ipairs(p_Save.dependencies or {}) do
+		s_Known[l_Dependency.id] = true
+	end
+
+	local s_New = {}
+
+	for _, l_Dependency in ipairs(p_Copy.dependencies or {}) do
+		if not s_Known[l_Dependency.id] then
+			table.insert(s_New, l_Dependency)
+		end
+	end
+
+	return s_New
+end
+
 local function ReadCopy(p_File, p_Save, p_HeaderId, p_Replace, p_Player)
 	local s_Archive = AssetCompiler:ReadProject(p_File)
 
@@ -346,6 +366,10 @@ local function ReadCopy(p_File, p_Save, p_HeaderId, p_Replace, p_Player)
 			if not s_Written then
 				return false, s_WriteError
 			end
+		end
+
+		if not DataBaseManager:SaveProjectDependencies(p_HeaderId, NewDependencies(p_Save, s_Copy)) then
+			return false, 'Couldn\'t store the project dependencies'
 		end
 
 		return true
