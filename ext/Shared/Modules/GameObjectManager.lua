@@ -486,6 +486,10 @@ function GameObjectManager:RegisterVars()
 	-- variation or an EBX field changes and when its delete is undone.
 	self.m_Unselectable = {}
 
+	-- The name of a deleted object, and whether it was hidden, for when it is built again (GUID in upper case).
+	self.m_DeletedNames = {}
+	self.m_DeletedHidden = {}
+
 	-- Guids whose saved overrides still need applying after a load-time spawn (see the queue site
 	-- in ResolveRootObject). Drained a few per frame by OnPendingOverridesPump.
 	self.m_PendingOverrides = {}
@@ -729,7 +733,7 @@ function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bl
 
 	m_Logger:Write('Placed (not instantiated) ' .. tostring(p_ObjectBlueprint.name))
 
-	self:RestoreSelectable(s_GameObject)
+	self:RestoreKeptState(s_GameObject)
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_GameObject)
 
 	return true
@@ -1486,7 +1490,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 				self:ReplicateSpatialEntities(s_GameObject)
 			end
 
-			self:RestoreSelectable(s_GameObject)
+			self:RestoreKeptState(s_GameObject)
 			Events:DispatchLocal("GameObjectManager:GameObjectReady", s_GameObject)
 		end
 	end
@@ -2116,6 +2120,11 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 
 	-- It can have changed on the object that stood in for this one.
 	s_Vanilla:SetSelectable(self.m_Unselectable[s_Guid] == nil)
+	s_Vanilla:SetField("name", s_Custom.name)
+
+	if s_Custom.isEnabled == false then
+		s_Vanilla:Disable()
+	end
 
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_Vanilla)
 
@@ -2918,6 +2927,9 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		return true
 	end
 
+	self.m_DeletedNames[tostring(p_Guid):upper()] = s_GameObject.name
+	self.m_DeletedHidden[tostring(p_Guid):upper()] = s_GameObject.isEnabled == false or nil
+
 	if s_GameObject.origin == GameObjectOriginType.Vanilla or s_GameObject.origin == GameObjectOriginType.NoHavok then
 		s_GameObject:MarkAsDeleted()
 	else
@@ -3067,6 +3079,36 @@ end
 function GameObjectManager:RestoreSelectable(p_GameObject)
 	if self.m_Unselectable[tostring(p_GameObject.guid):upper()] then
 		p_GameObject:SetSelectable(false)
+	end
+end
+
+local function MarkHidden(p_GameObject)
+	p_GameObject:SetField("isEnabled", false)
+
+	for _, l_Child in pairs(p_GameObject.children) do
+		MarkHidden(l_Child)
+	end
+end
+
+-- An object that was built anew (another variation, a field edit, undo of a delete) has the name of its blueprint and
+-- is visible; make it what it was.
+function GameObjectManager:RestoreKeptState(p_GameObject)
+	self:RestoreSelectable(p_GameObject)
+
+	local s_Guid = tostring(p_GameObject.guid):upper()
+
+	if self.m_DeletedNames[s_Guid] ~= nil then
+		p_GameObject:SetField("name", self.m_DeletedNames[s_Guid])
+	end
+
+	if self.m_DeletedHidden[s_Guid] then
+		MarkHidden(p_GameObject)
+		-- New entities do not take events yet, see OnEntityCreate.
+		Timer:Simple(0.2, function()
+			if self.m_GameObjects[tostring(p_GameObject.guid)] == p_GameObject and not p_GameObject.isEnabled then
+				p_GameObject:Disable()
+			end
+		end)
 	end
 end
 
@@ -3731,7 +3773,10 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 			s_Entity.typeInfo.name ~= "ServerVehicleEntity" then
 			-- Small delay before firing an event, otherwise it may crash
 			Timer:Simple(0.2, function()
-				s_GameEntity:Enable()
+				-- It can be hidden by now, for example by the project that is loading.
+				if s_PendingGameObject.isEnabled ~= false then
+					s_GameEntity:Enable()
+				end
 			end)
 		end
 

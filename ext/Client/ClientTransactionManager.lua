@@ -193,7 +193,14 @@ function ClientTransactionManager:SyncClientTransferDatas(p_UpdatedGameObjectTra
 
 				table.insert(s_Commands, s_Command)
 
-				-- The spawn makes a visible, selectable object.
+				-- The spawn makes a visible, selectable object with the name of its blueprint.
+				if l_GameObjectTransferData.name ~= l_GameObjectTransferData.blueprintCtrRef.name then
+					table.insert(s_Commands, {
+						type = CommandActionType.SetObjectNameCommand,
+						gameObjectTransferData = { guid = l_Guid, name = l_GameObjectTransferData.name }
+					})
+				end
+
 				if l_GameObjectTransferData.isEnabled == false then
 					table.insert(s_Commands, {
 						type = CommandActionType.DisableGameObjectCommand,

@@ -31,7 +31,7 @@ local function NewManager()
 	s_Manager.m_PendingCustomBlueprintGuids, s_Manager.m_DeletedTimeStamps = {}, {}
 	-- Stops InvokeBlueprintSpawn after it queued the spawn, before it needs the engine.
 	s_Manager.m_WritableBlueprints = { BLUEPRINT = 'Objects/Test' }
-	s_Manager.m_DeletedParts, s_Manager.m_RemovedParts = {}, {}
+	s_Manager.m_DeletedParts, s_Manager.m_RemovedParts, s_Manager.m_DeletedNames, s_Manager.m_DeletedHidden = {}, {}, {}, {}
 	return s_Manager
 end
 

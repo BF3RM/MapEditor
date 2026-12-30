@@ -95,6 +95,8 @@ jobs:
         run: lua5.4 tools/e2e/server/project_export_test.lua
       - name: Selectable flag test (saved only when off, older saves are selectable)
         run: lua5.4 tools/e2e/server/selectable_test.lua
+      - name: Rebuilt object test (an object that is built anew keeps its name and stays hidden)
+        run: lua5.4 tools/e2e/server/rebuilt_object_test.lua
       - name: Asset partition test (the inspector shows an asset that was made in the editor)
         run: lua5.4 tools/e2e/server/asset_partition_test.lua
       - name: Reference override test (a reference set back is not saved)
