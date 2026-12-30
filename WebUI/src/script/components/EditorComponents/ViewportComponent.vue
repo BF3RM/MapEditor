@@ -82,6 +82,7 @@ interface OverlaySettings {
 	selection: boolean;
 	collision: boolean;
 	highlight: boolean;
+	reach: boolean;
 	symbols: boolean;
 	scenery: boolean;
 	others: boolean;
@@ -93,6 +94,7 @@ const DEFAULTS: OverlaySettings = {
 	selection: true,
 	collision: false,
 	highlight: true,
+	reach: true,
 	symbols: true,
 	scenery: false,
 	others: true,
@@ -115,6 +117,7 @@ export default class ViewportComponent extends EditorComponent {
 			hint: 'What vehicles and objects collide with. It can differ for soldiers and bullets.'
 		},
 		{ key: 'highlight', label: 'Hover highlight' },
+		{ key: 'reach', label: 'Reach of lights, cameras' },
 		{ key: 'symbols', label: 'Symbols' },
 		{ key: 'scenery', label: 'Lights, sounds of the level' },
 		{ key: 'others', label: 'Other authors' }

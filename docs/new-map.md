@@ -50,6 +50,8 @@ A click on a symbol selects its object, also when the symbol is far away or behi
 
 **Overlays > Selection collision** shows with green lines what vehicles and other objects bump into, for each selected object. It is off at first. The lines have the scale that the collision has in the game, so they show when it differs from the model.
 
+A selected light shows how far it shines, and a selected camera what it sees. **Overlays > Reach of lights, cameras** turns this off.
+
 An object without a place of its own, such as a light directly in a world part of the level, has no symbol, because a click could only select the whole world part.
 
 ## Objects of the game modes

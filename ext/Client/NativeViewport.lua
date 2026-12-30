@@ -15,8 +15,11 @@ NativeViewport = class 'NativeViewport'
 local BOX_REFRESH_FRAMES = 15
 -- Most guids asked for in one RequestBoxes message; the server measures each one it is sent.
 local BOX_REQUEST_LIMIT = 64
+-- Most selected objects whose lights and cameras show their reach.
+local REACH_LIMIT = 16
 
 local m_ColorSelected  = Vec4(1.0, 0.45, 0.1, 1.0)  -- orange: selected
+local m_ColorReach     = Vec4(1.0, 0.83, 0.4, 0.8)   -- yellow: reach of a light or camera
 local m_ColorHighlight = Vec4(0.95, 0.95, 0.95, 0.9) -- white: hover highlight
 
 -- Transform gizmo axis colours (pure R/G/B like the original TransformControls
@@ -153,6 +156,7 @@ function NativeViewport:__init()
 		enabled = true,
 		selection = true,
 		collision = false,
+		reach = true,
 		highlight = true,
 		symbols = true,
 		scenery = false,
@@ -490,6 +494,21 @@ function NativeViewport:OnDraw()
 	end
 
 	SelectionCollision:OnDraw(s_Overlays.enabled and s_Overlays.collision and self.m_SelectedGuids or {})
+
+	-- How far the selected lights shine and what the selected cameras see (yellow).
+	if s_Overlays.enabled and s_Overlays.reach then
+		local s_Drawn = 0
+
+		for l_GuidStr, _ in pairs(self.m_SelectedGuids) do
+			s_Drawn = s_Drawn + 1
+
+			if s_Drawn > REACH_LIMIT then
+				break
+			end
+
+			Reach:Draw(GameObjectManager.m_GameObjects[l_GuidStr], m_ColorReach)
+		end
+	end
 
 	-- Hover highlight (white), unless it's already selected.
 	if s_Overlays.enabled and s_Overlays.highlight
