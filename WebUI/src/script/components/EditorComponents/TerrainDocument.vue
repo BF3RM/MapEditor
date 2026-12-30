@@ -951,8 +951,8 @@ export default class TerrainDocument extends Vue {
 .caret.open {
 	transform: rotate(90deg);
 }
-.layer-textures ::v-deep .picker .label {
-	flex-basis: 90px;
+.layer-textures .field {
+	flex-wrap: wrap;
 }
 .section-title {
 	display: flex;
