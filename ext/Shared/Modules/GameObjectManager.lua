@@ -2984,10 +2984,15 @@ function GameObjectManager:ForgetEntitiesOf(p_GameObject)
 
 	if p_GameObject.gameEntities ~= nil then
 		for l_InstanceId, _ in pairs(p_GameObject.gameEntities) do
-			self.m_EntityOwners[l_InstanceId] = nil
-			self.m_ProcessedEntities[l_InstanceId] = nil
-			self.m_PendingEntities[l_InstanceId] = nil
-			s_Dropped = s_Dropped + 1
+			local s_Owner = self.m_EntityOwners[l_InstanceId]
+
+			-- The game can have destroyed the entity and given its id to one of another object.
+			if s_Owner == nil or s_Owner == p_GameObject then
+				self.m_EntityOwners[l_InstanceId] = nil
+				self.m_ProcessedEntities[l_InstanceId] = nil
+				self.m_PendingEntities[l_InstanceId] = nil
+				s_Dropped = s_Dropped + 1
+			end
 		end
 	end
 
