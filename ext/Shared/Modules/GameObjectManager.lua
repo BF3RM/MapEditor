@@ -1319,12 +1319,22 @@ function GameObjectManager:AdoptBlueprintEntities(p_GameObject, p_EntityBus, p_T
 			-- owner was left with no entities -- no entities means no AABB, which means clicking the
 			-- vehicle draws no selection outline while the PREVIOUS vehicle draws two.
 			--
-			-- This bus belongs to p_GameObject, so it is the authority: take the entity back. A
-			-- nested child blueprint is the one legitimate other owner (its entities appear in the
-			-- parent's bus as well), so those are left alone.
+			-- Several parts of a level can share one bus. Only the first blueprint that
+			-- lists the entity can correct a guess made by OnEntityCreate.
 			local s_Owner = self.m_EntityOwners[s_InstanceId]
 
-			if s_Owner == nil or s_Owner == p_GameObject or self:IsDescendantOf(s_Owner, p_GameObject) then
+			if s_Owner == nil then
+				goto continue
+			end
+
+			local s_ClaimedEntity = s_Owner.gameEntities[s_InstanceId]
+
+			if s_Owner == p_GameObject then
+				s_ClaimedEntity.indexInBlueprint = l_Index
+				goto continue
+			end
+
+			if s_ClaimedEntity.indexInBlueprint ~= nil or self:IsDescendantOf(s_Owner, p_GameObject) then
 				goto continue
 			end
 
