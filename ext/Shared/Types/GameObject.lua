@@ -985,8 +985,19 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 	-- rebuilt. Value edits survive that (they change no layout), structural ones do not. So: drop
 	-- the built clone, and replay every override this object carries plus the new ones onto a
 	-- fresh copy, in order (adds, values, removes). The clone path below does the rest.
-	if not self.isPlaceholder and self.isCloneRespawn and self.internalBlueprint ~= nil then
-		local s_Structural = false
+	-- The same goes for an edit of a part that the copy still shares with the blueprint (EBXManager:LeavesCopy):
+	-- it needs a copy that has that part too.
+	local s_Copy = GameObjectManager:GetInstanceClone(self.guid)
+	local s_LeavesCopy = false
+
+	if s_Copy ~= nil then
+		for _, l_Field in pairs(p_Overrides or {}) do
+			s_LeavesCopy = s_LeavesCopy or EBXManager:LeavesCopy(s_Copy, l_Field)
+		end
+	end
+
+	if not self.isPlaceholder and (s_LeavesCopy or self.isCloneRespawn and self.internalBlueprint ~= nil) then
+		local s_Structural = s_LeavesCopy
 
 		for _, l_Field in pairs(p_Overrides or {}) do
 			if m_StructuralLeaf(l_Field) ~= nil then
@@ -1021,7 +1032,7 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 			end
 
 			-- Warning, not Write: a re-clone is a notable event and this logger is class-gated.
-			m_Logger:Warning("Structural edit on a built clone of '" .. tostring(self.name) ..
+			m_Logger:Warning((s_LeavesCopy and "Edit of another part" or "Structural edit") .. " on a built clone of '" .. tostring(self.name) ..
 				"': re-cloning and replaying " .. tostring(GetLength(s_Merged)) .. " override(s)")
 
 			self.internalBlueprint = nil
