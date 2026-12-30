@@ -44,6 +44,7 @@ interface Problem {
 
 interface Reply {
 	mode: string;
+	newMap: boolean;
 	modes: string[];
 	modeNames: Record<string, string>;
 	objects: ReadyObject[];
@@ -77,6 +78,8 @@ export const ready = Vue.observable({
 	mode: '',
 	modes: [] as string[],
 	modeNames: {} as Record<string, string>,
+	/** Whether the map was made with New Map. */
+	newMap: false,
 	/** Of all modes. */
 	objects: [] as ReadyObject[],
 	problems: [] as Problem[],
@@ -102,6 +105,15 @@ export function currentObjects() {
 
 export function inMode(item: ReadyObject) {
 	return item.modes.includes(ready.mode);
+}
+
+/** The game modes of this map that can have the type, and their text. */
+export function modesOf(type: string) {
+	return (ready.newMap && definitions[type].newMap) || definitions[type];
+}
+
+export function supports(type: string, mode: string) {
+	return modesOf(type).modes.test(mode);
 }
 
 export function selectedObject() {
@@ -151,6 +163,7 @@ export function modeName(mode: string) {
 
 function receive(reply: Reply) {
 	ready.mode = reply.mode;
+	ready.newMap = reply.newMap;
 	ready.modes = asList<string>(reply.modes);
 	ready.modeNames = reply.modeNames;
 	ready.objects = asList<ReadyObject>(reply.objects).map((item) => ({

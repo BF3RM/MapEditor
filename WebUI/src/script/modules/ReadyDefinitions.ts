@@ -29,6 +29,8 @@ export interface Definition {
 	/** The game modes that can have it. */
 	modes: RegExp;
 	modesText: string;
+	/** Those of a map made with New Map, when they differ. */
+	newMap?: { modes: RegExp; modesText: string };
 	rows: Setting[];
 	more: Setting[];
 	/** What can start a connection. */
@@ -56,6 +58,7 @@ const OWNER: Setting = { kind: 'owner', key: 'parent', label: 'Belongs to' };
 const ALL_MODES = { modes: /^/, modesText: 'All' };
 const CONQUEST = /^Conquest/;
 const RUSH = /^(Rush|SquadRush)/;
+const CTF = /^CaptureTheFlag/;
 
 const TEAMS = { us: 'US', ru: 'RU' };
 const SIDES = { any: 'Both sides', ...TEAMS };
@@ -108,6 +111,14 @@ const LADDERS = {
 	l4xp: 'Expansion ladder'
 };
 
+/** From and to of each fog, in meters. */
+export const fogDistances: Record<string, { from: number; to: number }> = {
+	mist: { from: 20, to: 250 },
+	dust: { from: 5, to: 120 },
+	smoke: { from: 0, to: 35 },
+	dark: { from: 0, to: 25 }
+};
+
 /** The game has the ladders in these heights, in meters. */
 export const ladderHeights: Record<string, number[]> = {
 	l2: [5, 10, 20],
@@ -136,8 +147,8 @@ const PROTECTION = [
 	check('allTeams', 'Count deaths of both teams', '', { when: (v) => v.protect && v.deaths })
 ];
 
-// A sound zone is always a box.
-const BOX_SIZE: Extra = { min: 0.5, step: 0.5, when: (v) => v.shape === 'box' || v.room };
+// A sound zone and a fog zone are always boxes.
+const BOX_SIZE: Extra = { min: 0.5, step: 0.5, when: (v) => v.shape === 'box' || v.room || v.look };
 const BOX_HEIGHT: Extra = { ...BOX_SIZE, when: (v) => v.shape !== 'circle' };
 const BOX = [
 	num('w', 'Width', 'm', 'Drag the sides in the view.', BOX_SIZE),
@@ -336,6 +347,10 @@ export const definitions: Record<string, Definition> = {
 		text: 'Where a team starts. Nobody can take it. It comes with eight spawns.',
 		modes: /^(Conquest|Rush|SquadRush)/,
 		modesText: 'Conquest or Rush',
+		newMap: {
+			modes: /^(Conquest|Rush|SquadRush|CaptureTheFlag)/,
+			modesText: 'Conquest, Rush or Capture the Flag'
+		},
 		rows: [
 			pick('team', 'Team', TEAMS),
 			pick('stage', 'Stage', STAGES, 'Rush: each stage has its own bases.', { modes: RUSH }),
@@ -363,6 +378,18 @@ export const definitions: Record<string, Definition> = {
 		more: [],
 		outputs: { armed: 'When armed', defused: 'When defused', destroyed: 'When destroyed' }
 	},
+	ctf: {
+		name: 'Capture the Flag base',
+		group: 'modes',
+		icon: 'Flag',
+		find: 'ctf flag carry bring home objective',
+		text: 'The flag of a team, and the place to bring the other flag to.',
+		modes: /^$/,
+		modesText: 'new maps',
+		newMap: { modes: CTF, modesText: 'Capture the Flag' },
+		rows: [pick('team', 'Team', TEAMS)],
+		more: []
+	},
 	score: {
 		name: 'Score rule',
 		group: 'modes',
@@ -371,6 +398,10 @@ export const definitions: Record<string, Definition> = {
 		text: 'Tickets or kills to win. One for each game mode.',
 		modes: /^(Conquest|Rush|SquadRush|TeamDeathMatch|SquadDeathMatch)/,
 		modesText: 'Conquest, Rush or Deathmatch',
+		newMap: {
+			modes: /^(Conquest|Rush|SquadRush|TeamDeathMatch|SquadDeathMatch|CaptureTheFlag)/,
+			modesText: 'Conquest, Rush, Deathmatch or Capture the Flag'
+		},
 		rows: [
 			num('us', 'Tickets of US', '', 'Start value: a new map.', { modes: CONQUEST }),
 			num('ru', 'Tickets of RU', '', 'Start value: a new map.', { modes: CONQUEST }),
@@ -381,7 +412,12 @@ export const definitions: Record<string, Definition> = {
 				modes: /^SquadRush/
 			}),
 			num('kills', 'Kills to win', '', 'Start value: all Team Deathmatch maps.', { modes: /^TeamDeathMatch/ }),
-			num('kills2', 'Kills to win', '', 'Start value: all Squad Deathmatch maps.', { modes: /^SquadDeathMatch/ })
+			num('kills2', 'Kills to win', '', 'Start value: all Squad Deathmatch maps.', { modes: /^SquadDeathMatch/ }),
+			num('captures', 'Captures to win', '', 'Start value: all Capture the Flag maps.', { min: 1, modes: CTF }),
+			num('minutes', 'Time of the round', 'min', 'The team with more captures wins at the end.', {
+				min: 1,
+				modes: CTF
+			})
 		],
 		more: PROTECTION
 	},
@@ -543,6 +579,27 @@ export const definitions: Record<string, Definition> = {
 			num('gain', 'Echo', 'dB', 'Lower is quieter. Start value: most rooms of the game.', { min: -60, max: 0 })
 		]
 	},
+	fog: {
+		name: 'Fog zone',
+		group: 'sound',
+		icon: 'Fog',
+		find: 'smoke mist dust dark haze weather visual environment',
+		text: 'Fog that a player sees while inside.',
+		...ALL_MODES,
+		rows: [
+			pick(
+				'look',
+				'Look',
+				{ mist: 'Mist', dust: 'Dust', smoke: 'Smoke', dark: 'Dark' },
+				'Also sets the distances of the fog.'
+			),
+			num('from', 'Fog from', 'm', 'Distance from the player.'),
+			num('to', 'Fog to', 'm', 'The fog is full behind this distance.', { min: 1 }),
+			...BOX,
+			num('fade', 'Fades over', 'm', 'Outside the edge.', { min: 0.5, step: 0.5 })
+		],
+		more: []
+	},
 	camera: {
 		name: 'Camera',
 		group: 'sound',
@@ -666,10 +723,6 @@ export const definitions: Record<string, Definition> = {
 export function readyIcon(type: string): string {
 	// eslint-disable-next-line @typescript-eslint/no-var-requires
 	return require('@/icons/ready/' + definitions[type].icon + '.svg');
-}
-
-export function supports(type: string, mode: string) {
-	return definitions[type].modes.test(mode);
 }
 
 /** Whether objects can belong to one of this type. */

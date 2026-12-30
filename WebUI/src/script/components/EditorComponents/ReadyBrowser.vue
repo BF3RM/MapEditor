@@ -55,7 +55,7 @@
 				</AssetThumbnail>
 				<strong>{{ picked.name }}</strong>
 				<p>{{ picked.refusal || picked.text }}</p>
-				<div>Modes <span>{{ picked.modesText }}</span></div>
+				<div>Modes <span>{{ modesOf(picked.type).modesText }}</span></div>
 				<div>To try it <span>{{ picked.type === 'water' ? 'Shows at once' : 'Test Build' }}</span></div>
 				<div>In this map <span>{{ used || 'None' }}</span></div>
 			</div>
@@ -85,17 +85,19 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator';
 import { keyName } from '@/script/modules/Graph';
 import { DragLabel, dragIntoLevel } from '@/script/modules/LevelDrag';
-import { canJoin, definitions, groups, hasSet, readyIcon, supports } from '@/script/modules/ReadyDefinitions';
+import { canJoin, definitions, groups, hasSet, readyIcon } from '@/script/modules/ReadyDefinitions';
 import {
 	changeReady,
 	currentObjects,
 	inMode,
 	modeName,
+	modesOf,
 	openReadyMode,
 	ownerAt,
 	ready,
 	selectedObject,
-	selectReady
+	selectReady,
+	supports
 } from '@/script/modules/ReadyObjects';
 import { signals } from '@/script/modules/Signals';
 import { afterLayout, DOUBLE_CLICK_MS, matcher } from '@/script/modules/Utils';
@@ -118,6 +120,7 @@ export default class ReadyBrowser extends Vue {
 	ready = ready;
 	items = items;
 	modeName = modeName;
+	modesOf = modesOf;
 	openReadyMode = openReadyMode;
 	readyIcon = readyIcon;
 	group = '';
@@ -196,7 +199,10 @@ export default class ReadyBrowser extends Vue {
 		if (type === 'protection' && !supports('score', ready.mode) && !this.selectedSet) {
 			return 'Select a flag or base';
 		}
-		if (!supports(type, ready.mode)) return 'Only ' + definitions[type].modesText;
+		if (!supports(type, ready.mode)) return 'Only ' + modesOf(type).modesText;
+		if (type === 'ctf' && currentObjects().filter((item) => item.type === 'ctf').length > 1) {
+			return 'Both teams have a flag';
+		}
 		if (type === 'station' && !ready.nextStation) return 'All stations in use';
 		return type === 'flag' && !ready.nextLetter ? 'Flags A to G in use' : '';
 	}

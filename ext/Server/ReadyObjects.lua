@@ -25,7 +25,8 @@ local DEFAULTS = {
 	},
 	base = { team = 'us', stage = '1', enemies = true, time = 10, radius = 40 },
 	station = { stage = '1', letter = 'A', arm = 2.5, defuse = 5 },
-	score = { us = 300, ru = 250, lives = 75, lives2 = 20, kills = 100, kills2 = 50 },
+	ctf = { team = 'us' },
+	score = { us = 300, ru = 250, lives = 75, lives2 = 20, kills = 100, kills2 = 50, captures = 3, minutes = 20 },
 	border = { team = 'any', stage = '1', time = 10, height = 0 },
 	water = {},
 	sound = { sound = 'hum', auto = true },
@@ -43,6 +44,7 @@ local DEFAULTS = {
 	},
 	door = { door = 'wire', opens = 'near', radius = 3, close = 5 },
 	zone = { room = 'store', w = 10, d = 8, h = 4, fade = 2, gain = -12 },
+	fog = { look = 'mist', from = 20, to = 250, w = 60, d = 60, h = 40, fade = 2 },
 	camera = { use = 'link', fov = 55, time = 5 },
 	target = { again = true, delay = 3 },
 	explosive = {
@@ -92,6 +94,7 @@ local NAMES = {
 	switch = 'Use switch',
 	door = 'Door',
 	zone = 'Sound zone',
+	fog = 'Fog zone',
 	camera = 'Camera',
 	target = 'Target',
 	explosive = 'Explosive prop',
@@ -168,7 +171,7 @@ local CHOICES = {
 }
 
 -- New ones belong to the open game mode only, all others to every mode of the map.
-local ONE_MODE = { spawn = true, vehicle = true, gun = true, flag = true, base = true, station = true, score = true }
+local ONE_MODE = { spawn = true, vehicle = true, gun = true, flag = true, base = true, station = true, ctf = true, score = true }
 -- What a flag or base can have.
 local CAN_JOIN = { spawn = true, vehicle = true, gun = true }
 
@@ -191,6 +194,7 @@ local SPAWN_FLAGS = RayCastFlags.DontCheckCharacter | RayCastFlags.DontCheckRagd
 local BASE_COUNT = AssetFactory.NameHash('BaseCount')
 
 local NO_STATION = 'All stations in use.'
+local NO_TEAM = 'Both teams have a flag.'
 local NO_LETTER = 'A map has seven flags at most.'
 local CHANGED = 'Someone else changed these objects.'
 
@@ -260,6 +264,10 @@ end
 
 local function IsRush(p_Mode)
 	return p_Mode == 'RushLarge0' or p_Mode == 'SquadRush0'
+end
+
+local function IsCtf()
+	return ProjectManager.m_GameMode == 'CaptureTheFlag0'
 end
 
 local function IsInMode(p_Object)
@@ -502,6 +510,19 @@ local function AssignStation(p_Objects, p_Object)
 	return true
 end
 
+---The team without a flag in Capture the Flag, or nil.
+local function FreeTeam(p_Objects)
+	local s_Used = {}
+
+	for _, l_Object in ipairs(p_Objects) do
+		if l_Object.type == 'ctf' and IsInMode(l_Object) then
+			s_Used[l_Object.v.team] = true
+		end
+	end
+
+	return not s_Used.us and 'us' or not s_Used.ru and 'ru' or nil
+end
+
 ---The flag or base of the open mode that an object at this place joins: the nearest one, or the selected one also when it
 ---is farther away.
 local function NearestSet(p_Objects, p_X, p_Z, p_Selected)
@@ -650,6 +671,50 @@ local function StageProblems(p_Objects, p_Add)
 	end
 end
 
+---What is wrong with the flags and bases of Capture the Flag.
+---@param p_Add fun(p_Object: table, p_Text: string, p_Fix: string|nil, p_Action: string|nil)
+local function TeamFlagProblems(p_Objects, p_Add)
+	if not IsCtf() then
+		return
+	end
+
+	local s_Flags, s_Bases = {}, {}
+	local s_Free = FreeTeam(p_Objects)
+	local s_HasTwo = false
+
+	for _, l_Object in ipairs(p_Objects) do
+		local s_Found = l_Object.type == 'ctf' and s_Flags or l_Object.type == 'base' and s_Bases or nil
+
+		if s_Found ~= nil and IsInMode(l_Object) then
+			local s_Team = l_Object.v.team
+
+			if s_Found[s_Team] == nil then
+				s_Found[s_Team] = l_Object
+			elseif s_Found == s_Bases then
+				p_Add(l_Object, s_Team:upper() .. ' already has a base.')
+			else
+				p_Add(l_Object, s_Team:upper() .. ' already has a flag.', s_Free and 'Use ' .. s_Free:upper(), 'team')
+				s_HasTwo = true
+			end
+		end
+	end
+
+	local s_Only = s_Flags.us or s_Flags.ru
+
+	if s_Only ~= nil and s_Free ~= nil and not s_HasTwo then
+		p_Add(s_Only, s_Free:upper() .. ' has no flag.', 'Add flag', 'flag')
+	end
+
+	for _, l_Team in ipairs({ 'us', 'ru' }) do
+		local s_Flag, s_Base = s_Flags[l_Team], s_Bases[l_Team]
+
+		if s_Flag ~= nil and s_Base ~= nil and s_Base.v.enemies and
+			math.sqrt((s_Flag.x - s_Base.x) ^ 2 + (s_Flag.z - s_Base.z) ^ 2) < s_Base.v.radius then
+			p_Add(s_Base, 'Enemies cannot reach the ' .. l_Team:upper() .. ' flag.', 'Let them in', 'enemies')
+		end
+	end
+end
+
 ---What does not work in the open mode: { id, text, fix, action }. fix is the text of the button that sends action, both are
 ---nil when the author has to repair it himself.
 local function Problems(p_Objects)
@@ -728,7 +793,7 @@ local function Problems(p_Objects)
 			elseif s_Set ~= nil and not IsInMode(s_Set) then
 				local s_CanLeave = #l_Object.modes > 1
 				Add(l_Object, s_Set.name .. ' is not in this mode.', s_CanLeave and 'Take it out of this mode' or nil, 'mode')
-			elseif l_Object.type == 'spawn' and s_Set == nil and ProjectManager.m_GameMode:find('Conquest') then
+			elseif l_Object.type == 'spawn' and s_Set == nil and (ProjectManager.m_GameMode:find('Conquest') or IsCtf()) then
 				local s_New = SetForSpawn(p_Objects, l_Object)
 				Add(l_Object, 'No flag or base uses this spawn.', s_New and 'Give it to ' .. s_New.name, 'parent')
 			end
@@ -742,6 +807,8 @@ local function Problems(p_Objects)
 			Add(nil, l_Team:upper() .. ' has no base.')
 		end
 	end
+
+	TeamFlagProblems(p_Objects, Add)
 
 	return s_Problems
 end
@@ -775,6 +842,7 @@ function ReadyObjects:Read()
 
 	return {
 		mode = ProjectManager.m_GameMode,
+		newMap = MapProject:IsLoaded(),
 		modes = s_Modes,
 		modeNames = s_ModeNames,
 		objects = s_Objects,
@@ -822,6 +890,9 @@ local function SetName(p_Objects, p_Object)
 		return
 	elseif p_Object.type == 'station' then
 		p_Object.name = 'Rush ' .. p_Object.v.stage .. ' ' .. p_Object.v.letter
+		return
+	elseif p_Object.type == 'ctf' then
+		p_Object.name = p_Object.v.team:upper() .. ' flag'
 		return
 	end
 
@@ -971,6 +1042,14 @@ local function AddSpawns(p_Objects, p_Set)
 	end
 end
 
+---The flag of the other team, on the other side of the center of the map.
+local function AddTeamFlag(p_Objects, p_Flag)
+	local s_X, s_Z = -p_Flag.x, -p_Flag.z
+
+	return Insert(p_Objects, { type = 'ctf', v = { team = FreeTeam(p_Objects) }, modes = Copy(p_Flag.modes),
+		x = s_X, y = SpawnGround(s_X, p_Flag.y, s_Z) or p_Flag.y, z = s_Z, rot = Direction(p_Flag.rot + 180) })
+end
+
 ---@return table|nil object, string|nil error
 local function Place(p_Objects, p_Args)
 	local s_Type = p_Args.type
@@ -1000,12 +1079,25 @@ local function Place(p_Objects, p_Args)
 		if s_Object.v.letter == nil then
 			return nil, NO_LETTER
 		end
+	elseif s_Type == 'ctf' then
+		if not IsCtf() or not MapProject:IsLoaded() then
+			return nil, 'Open Capture the Flag on a new map to place a flag.'
+		end
+
+		s_Object.v.team = FreeTeam(p_Objects)
+
+		if s_Object.v.team == nil then
+			return nil, NO_TEAM
+		end
 	elseif s_Type == 'base' then
 		for _, l_Object in ipairs(p_Objects) do
 			if l_Object.type == 'base' and l_Object.v.team == 'us' and IsInMode(l_Object) then
 				s_Object.v.team = 'ru'
 			end
 		end
+
+		-- The enemies have to reach the flag of the base.
+		s_Object.v.enemies = not IsCtf()
 	elseif s_Type == 'water' then
 		s_Object.y = p_Args.y or LevelWater:FittingHeight()
 		s_Object.v.height = s_Object.y
@@ -1094,6 +1186,12 @@ local function CopySet(p_Objects, p_Object, p_To)
 
 		if s_Copy.v.letter == nil then
 			return nil, NO_LETTER
+		end
+	elseif s_Copy.type == 'ctf' then
+		s_Copy.v.team = FreeTeam(p_Objects)
+
+		if s_Copy.v.team == nil then
+			return nil, NO_TEAM
 		end
 	end
 
@@ -1198,7 +1296,7 @@ local function Change(p_Objects, p_Object, p_Args)
 
 	if p_Object.type == 'station' and (s_Values.stage ~= nil or s_Values.letter ~= nil) then
 		SetName(p_Objects, p_Object)
-	elseif HasSet(p_Object) and (s_Values.letter ~= nil or s_Values.team ~= nil) then
+	elseif (HasSet(p_Object) or p_Object.type == 'ctf') and (s_Values.letter ~= nil or s_Values.team ~= nil) then
 		SetName(p_Objects, p_Object)
 	elseif p_Object.type == 'water' then
 		p_Object.v.height = s_Values.height or p_Object.y
@@ -1236,6 +1334,13 @@ local function Fix(p_Objects, p_Object, p_Action)
 	elseif p_Action == 'station' then
 		AssignStation(p_Objects, p_Object)
 		SetName(p_Objects, p_Object)
+	elseif p_Action == 'team' then
+		p_Object.v.team = FreeTeam(p_Objects)
+		SetName(p_Objects, p_Object)
+	elseif p_Action == 'flag' then
+		return AddTeamFlag(p_Objects, p_Object)
+	elseif p_Action == 'enemies' then
+		p_Object.v.enemies = false
 	elseif p_Action == 'letter' then
 		p_Object.v.letter = FreeLetter(p_Objects)
 		SetName(p_Objects, p_Object)

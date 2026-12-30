@@ -235,11 +235,11 @@ import SelectMenu from '@/script/components/widgets/SelectMenu.vue';
 import {
 	canJoin,
 	definitions,
+	fogDistances,
 	hasSet,
 	ladderHeights,
 	readyIcon,
-	Setting,
-	supports
+	Setting
 } from '@/script/modules/ReadyDefinitions';
 import {
 	changeReady,
@@ -254,7 +254,8 @@ import {
 	ReadyLink,
 	ReadyObject,
 	selectedObject,
-	selectReady
+	selectReady,
+	supports
 } from '@/script/modules/ReadyObjects';
 
 // The Details of the selected ready-made object.
@@ -411,6 +412,9 @@ export default class ReadyDetails extends Vue {
 
 	set(row: Setting, value: ReadyObject['v'][string]) {
 		const v = { [row.key]: value };
+		if (row.key === 'look') Object.assign(v, fogDistances[String(value)]);
+		if (row.key === 'from' && Number(value) >= Number(this.item.v.to)) v.to = Number(value) + 1;
+		if (row.key === 'to' && Number(value) <= Number(this.item.v.from)) v.from = Number(value) - 1;
 		if (row.key === 'style') {
 			// Not every ladder has the same heights.
 			const heights = this.heightsOf(value);

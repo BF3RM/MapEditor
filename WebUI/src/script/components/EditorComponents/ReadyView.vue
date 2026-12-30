@@ -30,7 +30,7 @@
 				<img v-if="!mark.dot" :src="readyIcon(mark.item.type)" />
 				<div v-if="mark.members.length > 1" class="count">{{ mark.members.length }}</div>
 				<div
-					v-if="mark.selected || mark.item.type === 'flag' || mark.item.type === 'station'"
+					v-if="mark.selected || ['flag', 'station', 'ctf'].includes(mark.item.type)"
 					class="caption"
 				>
 					{{ mark.item.name }}
@@ -146,7 +146,7 @@ function hasCorners({ type, v }: ReadyObject) {
 }
 
 function isBox({ type, v }: ReadyObject) {
-	return type === 'zone' || v.shape === 'box';
+	return type === 'zone' || type === 'fog' || v.shape === 'box';
 }
 
 function boxAxes(rot: number) {

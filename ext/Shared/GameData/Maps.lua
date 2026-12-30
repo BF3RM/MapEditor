@@ -13,7 +13,8 @@ Maps = {
 			GameModes.RushLarge0,
 			GameModes.SquadDeathMatch0,
 			GameModes.SquadRush0,
-			GameModes.TeamDeathMatch0
+			GameModes.TeamDeathMatch0,
+			GameModes.CaptureTheFlag0
 		}
 	},
 
