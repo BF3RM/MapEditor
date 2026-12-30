@@ -188,8 +188,8 @@ export default class AssetPreviewPane extends Vue {
 				doc.panY = panY + dy / height;
 			} else {
 				const angle = orbit - dx * degrees;
-				const yaw = Math.round(angle - 360 * Math.floor((angle + 180) / 360));
-				const pitch = Math.round(Math.max(-90, Math.min(90, tilt + dy * degrees)));
+				const yaw = angle - 360 * Math.floor((angle + 180) / 360);
+				const pitch = Math.max(-90, Math.min(90, tilt + dy * degrees));
 				if (yaw === doc.orbit && pitch === doc.tilt) return;
 				doc.orbit = yaw;
 				doc.tilt = pitch;
