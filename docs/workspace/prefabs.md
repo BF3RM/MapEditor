@@ -58,6 +58,9 @@ of `mod.db` (`ext/Server/AssetManager.lua`). A build turns it into a real bluepr
 - **Versions.** The table `asset_versions` holds the last 50 versions of each prefab with date, author and change. **Go
   back** writes an older one as the newest. Undo of a change is refused when the prefab was changed again since. The
   versions stay on the server and are not in an exported project.
+- **Vehicle spawns.** **Turn into vehicle spawn** in the menu of a placed vehicle puts a prefab in its place that spawns
+  the vehicle again and again. All spawns of one vehicle share the prefab. **Open Blueprint** has the team and the times.
+  For another team, make a variant.
 - **Wires.** **Open Blueprint** shows the components and wires of the prefab. It needs a use in the level.
 - **Vehicles.** A vehicle is a part of its own. A prefab cannot have a spawner, because the editor places a prefab
   without the network ids that the spawner and its vehicle need. The vehicle editor makes places where a vehicle comes
