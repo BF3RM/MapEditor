@@ -34,6 +34,8 @@ Making a map for Reality Mod? Follow [From MapEditor to Reality Mod](map-to-real
 - **Undo/redo:** Ctrl+Z / Ctrl+Shift+Z, also in the History panel. Every player on the server sees every edit.
 - **Inspector:** any field of the selected object's blueprint. The first edit clones the blueprint for that one
   object; the Overrides panel lists and reverts them, or applies one to every instance. See `ebx-editing.md`.
+- **Sounds:** an object with a sound (**Assets > Place sound...**) has **Volume**, **Radius** (full volume up to here) and
+  **Fade** (softer over this distance) above its fields. They belong to that one object.
 - **Prefabs:** see below. To add an object to one, select all and the new object and save under the same name.
 - **Terrain:** the mountain button or **T**: Raise, Lower, Flatten, Smooth. Each stroke is one undo step.
   Painting is off, and the toolbar says why, on a level that loads extra content (a content pack, another
