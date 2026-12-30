@@ -1,7 +1,7 @@
 <template>
 	<div class="picker">
-		<div class="line">
-			<div class="label">
+		<div class="line" :class="{ 'file-choice': folder }">
+			<div v-if="!folder || label" class="label">
 				<span :class="{ explained: hint }" :title="hint">{{ label }}</span>
 			</div>
 			<div class="current grow" :class="{ open }" :title="title || current" @click="toggle">{{ current }}</div>
@@ -147,6 +147,20 @@ export default class Picker extends Vue {
 
 @include line;
 @include label;
+.file-choice {
+	flex-wrap: wrap;
+	margin-bottom: 4px;
+}
+.file-choice .label {
+	width: 100%;
+	margin-bottom: 3px;
+}
+.file-choice .current {
+	flex-basis: 0;
+}
+.file-choice .open-file {
+	margin-left: 5px;
+}
 .current {
 	height: 22px;
 	padding: 0 8px;
