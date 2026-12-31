@@ -1,3 +1,6 @@
+-- The UIManager of VU. The class below takes its name.
+local VuUIManager = UIManager
+
 ---@class UIManager
 ---@overload fun():MessageActions
 UIManager = class 'UIManager'
@@ -254,7 +257,7 @@ end
 ---The game's screens stay as they are, also the deploy screen. While hidden they get no input.
 function UIManager:ShowGameUI(p_Show)
 	self.m_GameUIHidden = not p_Show
-	UISettings(ResourceManager:GetSettings('UISettings')).drawEnable = p_Show
+	VuUIManager:SetHudVisible(p_Show)
 	m_SetDeployEffect(p_Show)
 	_ShowOwnSoldier(p_Show)
 end
